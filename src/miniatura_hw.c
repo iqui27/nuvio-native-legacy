@@ -61,8 +61,8 @@ void miniatura_preaquecer_cancelar(void) {}
 #define PISO_KB (300L * 1024)        // MemAvailable kept free for the player and the app
 #define SIG_N (32 * 18)
 #define CAB 9                        // result header: 8 bytes pts + 1 flag
-#define NTEX 8
-#define VIZINHO_SLOTS 30             // the bar shows the nearest made tile up to 5 min away
+#define NTEX 20                      // the strip's 3 + the chapter row's 13 + the held frame + spares
+#define TEX_EM_TELA_MS 250u          // a texture handed out this recently is on screen: never deleted under it
 // timeline check (OpenSeek timeline.py)
 #define N_ANCORAS 20
 #define MIN_CORR 0.60
@@ -1922,7 +1922,9 @@ static void prepararPixelsDireto(Job *j, long long h, int k, long pts) {
   pthread_mutex_unlock(&mu);
   if (surface) SDL_FreeSurface(surface);
 }
-static struct { GLuint tex; MiniPixKey key; unsigned uso; } texs[NTEX];
+// `visto`: when it was last handed out to be drawn. Deleting one on screen made
+// a chapter card draw a dead or another card's picture, the row's twitch (owner 27/11).
+static struct { GLuint tex; MiniPixKey key; unsigned uso; Uint32 visto; } texs[NTEX];
 static unsigned usoTex;
 static int velho;
 
@@ -1936,12 +1938,18 @@ static void texLimpar(void) {
 static GLuint texDe(Job *j, int k) {
   Tile *tile = &j->tiles[k];
   MiniPixKey key = { j->g, k, tile->n, tile->pts, tile->revision };
-  int livreI = 0;
+  int livreI = -1;
+  Uint32 agora = SDL_GetTicks();
   for (int i = 0; i < NTEX; i++) {
-    if (texs[i].tex && pixEqual(texs[i].key, key)) { texs[i].uso = ++usoTex; return texs[i].tex; }
-    if (!texs[i].tex || texs[i].uso < texs[livreI].uso) livreI = i;
+    if (texs[i].tex && pixEqual(texs[i].key, key)) { texs[i].uso = ++usoTex; texs[i].visto = agora | 1u; return texs[i].tex; }
+  }
+  for (int i = 0; i < NTEX; i++) {
+    if (!texs[i].tex) { livreI = i; break; }
+    if (texs[i].visto && agora - texs[i].visto < TEX_EM_TELA_MS) continue;
+    if (livreI < 0 || texs[i].uso < texs[livreI].uso) livreI = i;
   }
   if (!j->tiles[k].jpg) return 0;
+  if (livreI < 0) return 0;                            // all on screen: it waits for a free one
   SDL_Surface *c = pixTake(key);
   if (!c) { pixRequest(key, tile->jpg); return 0; }
   if (texs[livreI].tex) {
@@ -1959,7 +1967,7 @@ static GLuint texDe(Job *j, int k) {
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, c->w, c->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, c->pixels);
   gfx_tex_esquecer(0);  // raw GL binding changed behind the renderer's cache
   SDL_FreeSurface(c);
-  texs[livreI].tex = t; texs[livreI].key = key; texs[livreI].uso = ++usoTex;
+  texs[livreI].tex = t; texs[livreI].key = key; texs[livreI].uso = ++usoTex; texs[livreI].visto = agora | 1u;
   return t;
 }
 
@@ -1983,7 +1991,7 @@ static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) {
       if (alias >= 0 && alias < j->n && TILE_VISIVEL(j, alias) &&
           mini_coverage_valid(&j->coverage, k, j->tiles[alias].pts)) atual = alias;
       if (atual < 0) for (int s = 0; s < j->n; s++) {
-        if (!TILE_VISIVEL(j, s) || labs(j->tiles[s].pts - k * GRADE_MS) > VIZINHO_SLOTS * GRADE_MS) continue;
+        if (!TILE_VISIVEL(j, s)) continue;             // however far (owner 27/11)
         if (atual < 0 || labs(j->tiles[s].pts - k * GRADE_MS) < labs(j->tiles[atual].pts - k * GRADE_MS)) atual = s;
       }
       // The ring means "a closer thumbnail is still coming". Once the job has ended nothing more will come: the
@@ -1992,7 +2000,7 @@ static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) {
       velho = j->vivo && atual >= 0 && !mini_coverage_valid(&j->coverage, k, j->tiles[atual].pts);
     } else if (TILE_VISIVEL(j, k)) atual = k;
     else {
-      for (int d = 1; d <= VIZINHO_SLOTS && atual < 0; d++) {
+      for (int d = 1; d < j->n && atual < 0; d++) {     // however far (owner 27/11)
         if (k - d >= 0 && TILE_VISIVEL(j, k - d)) atual = k - d;
         else if (k + d < j->n && TILE_VISIVEL(j, k + d)) atual = k + d;
       }
@@ -2005,7 +2013,7 @@ static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) {
     if (n > 1 && atual >= 0) {
       long pts = j->tiles[atual].pts;
       for (int s = 0; s < j->n; s++) {
-        if (!TILE_VISIVEL(j, s) || labs(j->tiles[s].pts - pts) > VIZINHO_SLOTS * GRADE_MS) continue;
+        if (!TILE_VISIVEL(j, s)) continue;             // a made picture is always shown (owner 27/11)
         if (j->tiles[s].pts < pts && (alvos[0] < 0 || j->tiles[s].pts > j->tiles[alvos[0]].pts)) alvos[0] = s;
         if (j->tiles[s].pts > pts && (alvos[2] < 0 || j->tiles[s].pts < j->tiles[alvos[2]].pts)) alvos[2] = s;
       }

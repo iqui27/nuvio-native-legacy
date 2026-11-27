@@ -193,6 +193,7 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 // final". A regra e os degraus estao em salto.h.
 #include "salto.h"
 #include "seekgesto.h"    // .tpk: seek gesture (owner-tuned values, SEEKG_PADRAO)
+#include "seekprev.h"     // the scrub strip: target, or the predicted landing when fast
 #include "video_seekretry.h"
 #include "queda.h"
 // Sem tecla por este tempo, o avanco termina: manda a posicao ao pipeline e
@@ -299,6 +300,10 @@ static Uint32 vooDecorrido(Uint32 agora, Uint32 desde) {
 static float  posVis, posVisV;
 static int    posVisSolto;   // 1 = ainda deslizando ate o alvo
 #define PLR_BUSCA_MOLA 18.0f // rad/s: assenta em ~300 ms depois da ultima tecla
+// The point the scrub strip shows (seekprev.h): the target, or while seeking
+// fast the predicted landing. posSeg outside a scrub.
+static float  posMini;
+static SeekPrev seekPrev;
 
 static int   aberto = 0, saindo = 0, pediuSair = 0;
 static int   idx = 0;
@@ -5800,6 +5805,8 @@ void player_atualizar(float dt, Uint32 agora) {
       posVisSolto = 0;
   }
   if (!posVisSolto) { posVis = posSeg; posVisV = 0.0f; }
+  if (scrubbing) posMini = seekprev_passo(&seekPrev, posSeg, agora, barraMin(), barraMax());
+  else { seekprev_zerar(&seekPrev); posMini = posSeg; }
 
   // TRAKT "NOW WATCHING" (#179). Ate a 1.5.3 o Trakt so ouvia pause/stop, ao
   // SAIR: nunca havia /scrobble/start, e sem ele o episodio nao aparece em
@@ -6229,7 +6236,7 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
   if (ehCanal() || !(scrubbing || posVisSolto) || a < 0.05f || sa <= 0.01f || !ajustes_seekr_habilitado()) return;
   // Barra do filme inteiro sobre OUTRA parte: as miniaturas sao do arquivo
   // aberto; ali, so o tempo.
-  { float pv0 = posVisSolto ? posVis : posSeg;
+  { float pv0 = scrubbing ? posMini : posSeg;
     if (pv0 < 0.0f || pv0 > duracaoSeg) return; }
   est = seekr_tem_chave() ? seekr_estado() : SEEKR_DESLIGADO;
   if (est != SEEKR_PRONTO && est != SEEKR_BUSCANDO) {
@@ -6239,7 +6246,9 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
   seekr_definir_ajuste_ms((long)ajustes_seekr_ajuste_s() * 1000L);
   fita = ajustes_seekr_fita();
   n = fita ? 3 : 1;
-  { float pv = posVisSolto ? posVis : posSeg;
+  // The target, or the predicted landing while seeking fast (seekprev.h), never
+  // the bar's in-between glide: that flipped ~50 pictures a second (owner 27/11).
+  { float pv = scrubbing ? posMini : posSeg;
   if (est == SEEKR_PRONTO) seekr_quadros(pv, n, t, cue);
   if (cue[n == 1 ? 0 : 1] < 0.0) cue[n == 1 ? 0 : 1] = pv + ajustes_seekr_ajuste_s(); }
   // The strip follows the knob like before, kept inside the screen; in chapter
