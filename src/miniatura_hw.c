@@ -780,7 +780,7 @@ static void esperarFolga(Job *j) {
 #define RECHECK_MIN 0.45
 
 // ---- the set on this device's storage: a rewatch or a resume shows it at once and reads nothing ----
-// <data>/miniaturas/<fnv64 of the file identity>.nvm : "NVM3" (older NVM1/NVM2 sets are ignored: squeezed 320x180, or saved before the re-check existed), n, dur, complete, then (k, pts, len, jpeg)...
+// <data>/miniaturas/<fnv64 of the file identity>.nvm : "NVM4" (older NVM1/NVM2/NVM3 sets are ignored: squeezed 320x180, saved before the re-check existed, or with black bars before they were cut, owner 27/11), n, dur, complete, then (k, pts, len, jpeg)...
 // Identity: the file name + exact size the add-on declared (the same file through any link), else the link.
 // Kept 2 hours after the last use (long enough to come back to the film the same evening), then deleted; never
 // more than 200 MB in total, least recently used first.
@@ -826,7 +826,7 @@ static int carregar0(Job *j) {
   if (!f) return 0;
   char mag[4]; long n, dur, completo, k, pts, len;
   int lidos = 0;
-  if (fread(mag, 1, 4, f) != 4 || memcmp(mag, "NVM3", 4) || !lerI32(f, &n) || !lerI32(f, &dur) || !lerI32(f, &completo) ||
+  if (fread(mag, 1, 4, f) != 4 || memcmp(mag, "NVM4", 4) || !lerI32(f, &n) || !lerI32(f, &dur) || !lerI32(f, &completo) ||
       n != j->n || (j->direto && dur != j->dur)) { fclose(f); return 0; }
   while (lerI32(f, &k) && lerI32(f, &pts) && lerI32(f, &len)) {
     if (k < 0 || k >= j->n || len <= 0 || len > (1 << 20) || (j->direto && (pts < 0 || pts > j->dur))) break;
@@ -935,7 +935,7 @@ static void salvar0(Job *j, int completo) {
     escreverI32(f, 0);
     if (fflush(f) || fseek(f, 0, SEEK_END)) { fclose(f); j->appendPronto = 0; return; }
   } else {
-    fwrite("NVM3", 1, 4, f);
+    fwrite("NVM4", 1, 4, f);
     escreverI32(f, j->n); escreverI32(f, j->dur); escreverI32(f, 0);
   }
   for (int k = 0; k < j->n; k++) {

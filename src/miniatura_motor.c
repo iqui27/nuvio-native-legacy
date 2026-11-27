@@ -25,6 +25,9 @@
 #define TS_ANTES_MS 300L             // MPEG-TS: aim this far before the target (read forward to a keyframe)
 #define TS_MAX_LER (24 << 20)        // MPEG-TS: bytes read looking for one keyframe before giving up
 #define TS_MAPA 1024                 // MPEG-TS: keyframe positions remembered (16 KB)
+#define BAR_AMOSTRAS 64              // black bars: samples read per line
+#define BAR_LIMITE 35                // black bars: % of the height / width one bar may take
+#define BAR_VOTOS 8                  // black bars: different bar sizes remembered per axis for the title
 
 typedef struct { int64_t bloco; int n; unsigned uso; unsigned char *dados; } Bloco;
 
@@ -72,6 +75,10 @@ struct MiniMotor {
   int64_t proxPos;                  // -1 = no target
   pthread_t preT; int preVivo;
   int64_t preIni; long preQuer, preGot; unsigned char *preBuf;
+  // Black bars (MiniConfig.corte): the sizes frames that showed them clearly agreed on, per axis (0 top/bottom,
+  // 1 left/right), in thousandths of the picture. Only a dark frame that cannot tell by itself uses them.
+  struct { short a, b; int n; } barVotos[2][BAR_VOTOS];
+  int nBarVotos[2];
 };
 
 void mini_motor_config_padrao(MiniConfig *c) {
@@ -664,8 +671,115 @@ static float media(const AVFrame *f, int p, int prof, int x0, int x1, int y0, in
   return n ? (float)acc / (float)n : 0.0f;
 }
 
-// Shrinks the decoded frame into m->saida (yuvj420p m->outW x m->outH, 320x180 by default, letter/pillarboxed).
-static int reduzir(MiniMotor *m) {
+// ------------------------------------------------------------------ black bars
+// (owner 27/11) Every tile looks for black bars painted into the picture (a 2.39:1 film in a 1920x1080 file, a 4:3
+// show in a 16:9 one) and they are cut, then the rest FILLS the 16:9 tile, trimmed and centred: no black in a tile.
+// Each tile decides for itself, because many films widen or drop their bars for a few scenes: a frame that fills
+// the picture is never cut for bars other scenes had. Cost: ~64 samples per line, only lines from each edge until
+// the first one that is not black (a frame with no bars stops at once); no memory.
+
+// 1 when one line is bar: near black on average and nowhere bright (8-bit scale: mean <= black + 6, every sample
+// <= black + 24). p = its first sample, n samples, `passo` samples apart. *media = its average when asked.
+static int barLinha(const uint8_t *p, int alto, int n, ptrdiff_t passo, int preto, int esc, long *media) {
+  int st = n / BAR_AMOSTRAS, c = 0, mx = 0;
+  long acc = 0;
+  if (st < 1) st = 1;
+  for (int i = 0; i < n; i += st, c++) {
+    int v = alto ? ((const uint16_t *)p)[(ptrdiff_t)i * passo] : p[(ptrdiff_t)i * passo];
+    acc += v;
+    if (v > mx) mx = v;
+  }
+  if (media) *media = c ? acc / c : 0;
+  return c && acc <= (long)(preto + 6 * esc) * c && mx <= preto + 24 * esc;
+}
+static const uint8_t *barPonteiro(const AVFrame *f, int lado, int i, int bps) {
+  if (lado == 0) return f->data[0] + (ptrdiff_t)i * f->linesize[0];
+  if (lado == 1) return f->data[0] + (ptrdiff_t)(f->height - 1 - i) * f->linesize[0];
+  if (lado == 2) return f->data[0] + (ptrdiff_t)i * bps;
+  return f->data[0] + (ptrdiff_t)(f->width - 1 - i) * bps;
+}
+// Bar lines from one edge inwards (lado 0 top, 1 bottom, 2 left, 3 right). *firme = 1 when the run ends on a
+// clearly lit line (a real edge: average >= black + 16 within 3 lines), 0 when it fades into dim picture or reaches
+// the limit. No bar (0) is always firm.
+static int barLado(const AVFrame *f, int alto, int lado, int preto, int esc, int *firme) {
+  int bps = alto ? 2 : 1, ext = lado < 2 ? f->height : f->width, n = lado < 2 ? f->width : f->height;
+  int lim = ext * BAR_LIMITE / 100, k = 0;
+  ptrdiff_t passo = lado < 2 ? 1 : f->linesize[0] / bps;
+  while (k < lim && barLinha(barPonteiro(f, lado, k, bps), alto, n, passo, preto, esc, NULL)) k++;
+  *firme = k == 0;
+  if (k == 0 || k >= lim) return k;
+  for (int d = 0; d < 3 && k + d < ext; d++) {
+    long med;
+    barLinha(barPonteiro(f, lado, k + d, bps), alto, n, passo, preto, esc, &med);
+    if (med >= preto + 16 * esc) { *firme = 1; break; }
+  }
+  return k;
+}
+// Both bars of one axis from the two runs (a, b; fa, fb firm). 1 = known: *A, *B set (*desigual = 1 when they were
+// uneven); 0 = this frame cannot tell.
+static int barPar(int a, int fa, int b, int fb, int ext, int *A, int *B, int *desigual) {
+  int tol = ext / 50 > 4 ? ext / 50 : 4;
+  *desigual = 0;
+  // Picture right at one edge: no letterbox on this axis, whatever the other side holds (a dark floor).
+  if ((fa && a == 0) || (fb && b == 0)) { *A = *B = 0; return 1; }
+  if (fa && fb) {
+    if (abs(a - b) <= tol) { *A = a; *B = b; return 1; }
+    // Both end on lit picture but uneven: subtitles burned into one bar end that run early. The larger on both sides.
+    *A = *B = a > b ? a : b; *desigual = 1; return 1;
+  }
+  // One side ends on lit picture, the other fades into dim picture at least as far in: the bars mirror the firm side.
+  if (fa && b >= a - tol) { *A = *B = a; return 1; }
+  if (fb && a >= b - tol) { *A = *B = b; return 1; }
+  return 0;
+}
+static void barVotar(MiniMotor *m, int eixo, int A, int B, int ext) {
+  short a = (short)(A * 1000L / ext), b = (short)(B * 1000L / ext);
+  int i, menor = 0;
+  for (i = 0; i < m->nBarVotos[eixo]; i++)
+    if (abs(m->barVotos[eixo][i].a - a) <= 10 && abs(m->barVotos[eixo][i].b - b) <= 10) { m->barVotos[eixo][i].n++; return; }
+  if (m->nBarVotos[eixo] < BAR_VOTOS) i = m->nBarVotos[eixo]++;
+  else {                                         // full: the least agreed size makes room
+    for (i = 1; i < BAR_VOTOS; i++) if (m->barVotos[eixo][i].n < m->barVotos[eixo][menor].n) menor = i;
+    i = menor;
+  }
+  m->barVotos[eixo][i].a = a; m->barVotos[eixo][i].b = b; m->barVotos[eixo][i].n = 1;
+}
+// The title's usual bars on one axis (in pixels of this frame): the size most clear frames agreed on, two at least.
+static int barMemoria(const MiniMotor *m, int eixo, int ext, int *A, int *B) {
+  int melhor = -1;
+  for (int i = 0; i < m->nBarVotos[eixo]; i++)
+    if (m->barVotos[eixo][i].n >= 2 && (melhor < 0 || m->barVotos[eixo][i].n > m->barVotos[eixo][melhor].n)) melhor = i;
+  if (melhor < 0) return 0;
+  *A = (int)((long)m->barVotos[eixo][melhor].a * ext / 1000);
+  *B = (int)((long)m->barVotos[eixo][melhor].b * ext / 1000);
+  return 1;
+}
+// One axis: the bars to cut (margin included) and how they were known (MiniQuadro.corteFonte).
+static int barEixo(MiniMotor *m, const AVFrame *f, int alto, int eixo, int preto, int esc, int *A, int *B) {
+  int ext = eixo ? f->width : f->height, fa, fb, desigual, fonte;
+  int a = barLado(f, alto, eixo * 2, preto, esc, &fa), b = barLado(f, alto, eixo * 2 + 1, preto, esc, &fb);
+  int tol = ext / 50 > 4 ? ext / 50 : 4;
+  if (barPar(a, fa, b, fb, ext, A, B, &desigual)) {
+    barVotar(m, eixo, *A, *B, ext);
+    fonte = desigual ? 2 : 1;
+  } else {
+    // A dark frame: the title's usual bars, only where this frame's own lines are black that far in too (a dark
+    // full-frame scene of a mixed-ratio film is not cut for the bars of its other scenes).
+    int am, bm;
+    if (barMemoria(m, eixo, ext, &am, &bm) && a >= am - tol && b >= bm - tol) { *A = am; *B = bm; fonte = 3; }
+    else { *A = *B = 0; fonte = 4; }
+  }
+  // A small margin inside a cut edge: no grey line left from the encoder's soft edge.
+  int marg = ext / 200 > 2 ? ext / 200 : 2;
+  if (*A > 0) *A += marg;
+  if (*B > 0) *B += marg;
+  if (*A + *B > ext * 70 / 100) *A = *B = 0;
+  return fonte;
+}
+
+// Shrinks the decoded frame into m->saida (yuvj420p m->outW x m->outH, 320x180 by default): letter/pillarboxed, or
+// with MiniConfig.corte the bars cut and the tile filled.
+static int reduzir(MiniMotor *m, MiniQuadro *q) {
   AVFrame *f = m->quadro, *o = m->saida;
   const AVPixFmtDescriptor *d = av_pix_fmt_desc_get((enum AVPixelFormat)f->format);
   if (!d || (d->flags & AV_PIX_FMT_FLAG_RGB) || d->nb_components < 3 || d->log2_chroma_w != 1 || d->log2_chroma_h != 1)
@@ -683,13 +797,37 @@ static int reduzir(MiniMotor *m) {
   if (pq || hlg) prepararLuts(m, pq);
   // Display aspect: sample aspect ratio from the frame, else the stream.
   AVRational sar = f->sample_aspect_ratio.num ? f->sample_aspect_ratio : m->st->sample_aspect_ratio;
-  double dw = f->width * (sar.num > 0 && sar.den > 0 ? (double)sar.num / sar.den : 1.0);
+  double sv = sar.num > 0 && sar.den > 0 ? (double)sar.num / sar.den : 1.0;
   const int OW = m->outW, OH = m->outH;
-  double s = fmin(OW / dw, (double)OH / f->height);
-  int sw = (int)lround(dw * s), sh = (int)lround(f->height * s);
-  sw = sw < 2 ? 2 : sw > OW ? OW : sw & ~1;
-  sh = sh < 2 ? 2 : sh > OH ? OH : sh & ~1;
-  int ox = ((OW - sw) / 2) & ~1, oy = ((OH - sh) / 2) & ~1;
+  int rx = 0, ry = 0, rw = f->width, rh = f->height;   // the part of the source shown
+  int sw, sh, ox, oy;
+  q->srcW = f->width; q->srcH = f->height;
+  if (m->cfg.corte) {
+    int esc = 1 << (prof - 8), preto = cheio ? 0 : 16 * esc, t, b, l, r;
+    int fv = barEixo(m, f, prof > 8, 0, preto, esc, &t, &b);
+    int fh = barEixo(m, f, prof > 8, 1, preto, esc, &l, &r);
+    q->barras[0] = t; q->barras[1] = b; q->barras[2] = l; q->barras[3] = r;
+    q->corteFonte = fv > fh ? fv : fh;
+    rx = l; ry = t; rw = f->width - l - r; rh = f->height - t - b;
+    // Fill: what is left trimmed to the tile's shape (display aspect, sample aspect included), centred.
+    double dw = rw * sv;
+    if (dw * OH > (double)rh * OW) { int nw = (int)lround((double)rh * OW / OH / sv); rx += (rw - nw) / 2; rw = nw; }
+    else { int nh = (int)lround(dw * OH / OW); ry += (rh - nh) / 2; rh = nh; }
+    if (rw < 2) rw = 2;
+    if (rh < 2) rh = 2;
+    if (rx < 0) rx = 0;
+    if (ry < 0) ry = 0;
+    if (rx + rw > f->width) rw = f->width - rx;
+    if (ry + rh > f->height) rh = f->height - ry;
+    sw = OW; sh = OH; ox = oy = 0;
+  } else {
+    double dw = f->width * sv;
+    double s = fmin(OW / dw, (double)OH / f->height);
+    sw = (int)lround(dw * s); sh = (int)lround(f->height * s);
+    sw = sw < 2 ? 2 : sw > OW ? OW : sw & ~1;
+    sh = sh < 2 ? 2 : sh > OH ? OH : sh & ~1;
+    ox = ((OW - sw) / 2) & ~1; oy = ((OH - sh) / 2) & ~1;
+  }
 
   av_frame_unref(o);
   o->format = AV_PIX_FMT_YUVJ420P; o->width = OW; o->height = OH;
@@ -706,8 +844,8 @@ static int reduzir(MiniMotor *m) {
       float cbAcc = 0, crAcc = 0;
       for (int dy = 0; dy < 2; dy++) for (int dx = 0; dx < 2; dx++) {
         int x = bx + dx, y = by + dy;
-        int x0 = (int)((long)x * f->width / sw), x1 = (int)((long)(x + 1) * f->width / sw);
-        int y0 = (int)((long)y * f->height / sh), y1 = (int)((long)(y + 1) * f->height / sh);
+        int x0 = rx + (int)((long)x * rw / sw), x1 = rx + (int)((long)(x + 1) * rw / sw);
+        int y0 = ry + (int)((long)y * rh / sh), y1 = ry + (int)((long)(y + 1) * rh / sh);
         if (x1 <= x0) x1 = x0 + 1;
         if (y1 <= y0) y1 = y0 + 1;
         float Y = media(f, 0, prof, x0, x1, y0, y1);
@@ -817,7 +955,7 @@ int mini_motor_quadro(MiniMotor *m, long alvoMs, long tolMs, int threads, volati
   if (pacotes >= MAX_PACOTES) { erroDe(erro, nerro, "no keyframe found near the target"); goto fim; }
   q->ptsMs = msDe(m, m->quadro->best_effort_timestamp != AV_NOPTS_VALUE ? m->quadro->best_effort_timestamp : m->quadro->pts);
   if (q->ptsMs < 0) q->ptsMs = msDe(m, ts);
-  if (reduzir(m) < 0) { erroDe(erro, nerro, "pixel format not supported"); goto fim; }
+  if (reduzir(m, q) < 0) { erroDe(erro, nerro, "pixel format not supported"); goto fim; }
   av_frame_unref(m->quadro);                     // the big frame goes away before the JPEG work
   if (codificar(m, jpg, njpg) < 0) { erroDe(erro, nerro, "jpeg encode failed"); goto fim; }
   r = 0;
