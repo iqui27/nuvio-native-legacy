@@ -193,7 +193,7 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 // final". A regra e os degraus estao em salto.h.
 #include "salto.h"
 #include "seekgesto.h"    // .tpk: seek gesture (owner-tuned values, SEEKG_PADRAO)
-#include "seekprev.h"     // the scrub strip: target, or the predicted landing when fast
+#include "seekrolo.h"     // the scrub strip: a reel of landings that slides
 #include "video_seekretry.h"
 #include "queda.h"
 // Sem tecla por este tempo, o avanco termina: manda a posicao ao pipeline e
@@ -300,10 +300,8 @@ static Uint32 vooDecorrido(Uint32 agora, Uint32 desde) {
 static float  posVis, posVisV;
 static int    posVisSolto;   // 1 = ainda deslizando ate o alvo
 #define PLR_BUSCA_MOLA 18.0f // rad/s: assenta em ~300 ms depois da ultima tecla
-// The point the scrub strip shows (seekprev.h): the target, or while seeking
-// fast the predicted landing. posSeg outside a scrub.
-static float  posMini;
-static SeekPrev seekPrev;
+// The scrub strip's reel (seekrolo.h): alive while the strip is up.
+static SeekRolo rolo;
 
 static int   aberto = 0, saindo = 0, pediuSair = 0;
 static int   idx = 0;
@@ -5805,8 +5803,13 @@ void player_atualizar(float dt, Uint32 agora) {
       posVisSolto = 0;
   }
   if (!posVisSolto) { posVis = posSeg; posVisV = 0.0f; }
-  if (scrubbing) posMini = seekprev_passo(&seekPrev, posSeg, agora, barraMin(), barraMax());
-  else { seekprev_zerar(&seekPrev); posMini = posSeg; }
+  if (scrubbing || posVisSolto) {
+    float passo = 0.0f;
+#ifdef NV_TPK
+    passo = gesto.passo;      // the remembered step: the next press lands this far
+#endif
+    seekrolo_passo(&rolo, posSeg, passo, agora, dt, barraMin(), barraMax());
+  } else seekrolo_zerar(&rolo);
 
   // TRAKT "NOW WATCHING" (#179). Ate a 1.5.3 o Trakt so ouvia pause/stop, ao
   // SAIR: nunca havia /scrobble/start, e sem ele o episodio nao aparece em
@@ -6227,6 +6230,49 @@ static GLuint capQuadroEm(double t, double *cue) {
   return tx;
 }
 
+// THE REEL (seekrolo.h, owner 27/11): the strip's cards are landings that
+// slide one place per press, each keeping its picture; the one ahead is where
+// the next press lands. Same sizes and places as the 3-card strip (capX,
+// capLarg); a card past +-1 fades out as it leaves, the new one fades in.
+static void seekrRolo(float bx, float bw, float frac, float yBarra, float a, int est) {
+  float sa = 1.0f - capAnim, cx, top;
+  int ordem[SEEKROLO_N], no = 0, i, j, alvo;
+  { float tot = CAP_W1 * 2.0f + CAP_MW + CAP_VAO * 2.0f;
+    float xk = bx + bw * frac, lo = PLR_MARGEM + tot * 0.5f, hi = bx + bw - tot * 0.5f;
+    cx = anim_mistura(anim_clamp(xk, lo, hi), capCx >= 0.0f ? capCx : NV_VTELA_W * 0.5f, capAnim); }
+  top = yBarra - 24.0f - CAP_LINHA - CAP_MH - CAP_SUBIDA * capAnim;
+  // The tile maker follows the LAST picture asked: the card ahead while the
+  // reel moves (ready on arrival), the centre once it rests.
+  alvo = fabsf(rolo.off) > 0.05f ? rolo.dir : 0;
+  for (i = -3; i <= 3; i++) if (i != alvo && fabsf(seekrolo_lugar(&rolo, i)) < 1.9f) ordem[no++] = i;
+  ordem[no++] = alvo;
+  for (j = 0; j < no; j++) {
+    int c = ordem[j], velho = 0;
+    float d = seekrolo_lugar(&rolo, c), ad = fabsf(d), tt = seekrolo_tempo(&rolo, c);
+    GLuint tex = 0;
+    double cue = -1.0;
+    char rot[32];
+    if (est == SEEKR_PRONTO) { seekr_quadros(tt, 1, &tex, &cue); velho = tex && seekr_quadro_velho(); }
+    if (ad >= 1.9f) continue;                          // only asked (the tile maker's target)
+    if (cue < 0.0) cue = tt + ajustes_seekr_ajuste_s();
+    // In chapter mode the centre is the row's (it holds this same frame).
+    if (ad < 0.5f && capAnim > 0.01f) continue;
+    { float w = capLarg(ad), h = w * 9.0f / 16.0f, x = capX(cx, d) - w * 0.5f, y = top + (CAP_MH - h) * 0.5f;
+      float ca = ad <= 1.0f ? anim_mistura(1.0f, 0.6f, ad) : 0.6f * anim_clamp((1.9f - ad) / 0.9f, 0.0f, 1.0f);
+      float la = ad <= 1.0f ? 1.0f : anim_clamp((1.9f - ad) / 0.9f, 0.0f, 1.0f);
+      float yc = top + CAP_MH + CAP_LINHA * 0.5f;
+      capCartao((GfxRect){ x, y, w, h }, tex, a * ca * sa * (ad < 0.5f && velho ? 0.7f : 1.0f));
+      plrui_tempo(rot, sizeof rot, cue);
+      if (ad < 0.5f) {
+        TxtLinha lt = txt_linha(TXT_G26B, rot, 243, 242, 239, 255);
+        txt_desenhar_alpha(lt, x + (w - (float)lt.w) * 0.5f, yc - (float)lt.h * 0.5f, a * sa * (1.0f - ad));
+      } else {
+        TxtLinha lt = txt_linha(TXT_G20B, rot, 243, 242, 239, 140);
+        txt_desenhar_alpha(lt, x + (w - (float)lt.w) * 0.5f, yc - (float)lt.h * 0.5f, a * sa * la * anim_clamp(ad * 2.0f - 0.5f, 0.0f, 1.0f));
+      } }
+  }
+}
+
 static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a) {
   GLuint t[3] = { 0, 0, 0 };
   double cue[3] = { -1, -1, -1 };
@@ -6236,7 +6282,7 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
   if (ehCanal() || !(scrubbing || posVisSolto) || a < 0.05f || sa <= 0.01f || !ajustes_seekr_habilitado()) return;
   // Barra do filme inteiro sobre OUTRA parte: as miniaturas sao do arquivo
   // aberto; ali, so o tempo.
-  { float pv0 = scrubbing ? posMini : posSeg;
+  { float pv0 = posSeg;
     if (pv0 < 0.0f || pv0 > duracaoSeg) return; }
   est = seekr_tem_chave() ? seekr_estado() : SEEKR_DESLIGADO;
   if (est != SEEKR_PRONTO && est != SEEKR_BUSCANDO) {
@@ -6246,9 +6292,10 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
   seekr_definir_ajuste_ms((long)ajustes_seekr_ajuste_s() * 1000L);
   fita = ajustes_seekr_fita();
   n = fita ? 3 : 1;
-  // The target, or the predicted landing while seeking fast (seekprev.h), never
-  // the bar's in-between glide: that flipped ~50 pictures a second (owner 27/11).
-  { float pv = scrubbing ? posMini : posSeg;
+  // The target, never the bar's in-between glide: that flipped ~50 pictures a
+  // second (owner 27/11). With the strip on, the reel below draws instead.
+  { float pv = posSeg;
+  if (fita && rolo.on) { seekrRolo(bx, bw, frac, yBarra, a, est); return; }
   if (est == SEEKR_PRONTO) seekr_quadros(pv, n, t, cue);
   if (cue[n == 1 ? 0 : 1] < 0.0) cue[n == 1 ? 0 : 1] = pv + ajustes_seekr_ajuste_s(); }
   // The strip follows the knob like before, kept inside the screen; in chapter
