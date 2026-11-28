@@ -469,7 +469,7 @@ static int slotLivre(const int *proteger, int n) {
 // 1 quando a atual devolvida e a ULTIMA USADA no lugar da que ainda chega.
 static int quadroVelho;
 int seekr_quadro_velho(void) { return quadroVelho; }
-double seekr_encaixe(double posSeg) { (void)posSeg; return -1.0; }   // seekr.tv cues are not this file's keyframes: the 10 s mark
+double seekr_encaixe(double posSeg, double de, double ate) { (void)posSeg; (void)de; (void)ate; return -1.0; }   // seekr.tv cues are not this file's keyframes: the 10 s mark
 #ifdef NV_SHOT_HOOKS
 // Capturas: quadros fixos (anterior, atual, seguinte), sem rede nem cota.
 static int shotVelho;

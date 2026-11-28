@@ -2014,7 +2014,11 @@ static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) {
     int k = (int)((posSeg * 1000.0 + GRADE_MS / 2) / GRADE_MS);
     if (k >= j->n) k = j->n - 1;
     if (k < 0) k = 0;
-    int atual = pAtual(j, k, &velho);
+    int atual = -1;
+    // A landing (seekr_encaixe): exactly its tile, never a neighbour's (owner 28/11).
+    { long pos = (long)(posSeg * 1000.0);
+      for (int s = 0; s < j->n && atual < 0; s++) if (TILE_VISIVEL(j, s) && labs(j->tiles[s].pts - pos) <= 50L) atual = s; }
+    if (atual < 0) atual = pAtual(j, k, &velho);
     // Slots can be empty after cue deduplication or during the sparse pass.
     // The strip follows actual picture times, not adjacent grid positions.
     int alvos[3] = { -1, atual, -1 }, base = n == 1 ? 1 : 0;
@@ -2152,17 +2156,20 @@ static void pUso(SeekrUso *u) { memset(u, 0, sizeof *u); u->persistente = 1; u->
 static void pTentar(void) { encerrar(); }
 static void pDesligar(void) { encerrar(); }
 
-// seekr_encaixe: the pts of the 10 s slot's own thumbnail, as pQuadros picks it, -1 when none yet.
-static double pEncaixe(double posSeg) {
+// seekr_encaixe (seekr.h): the nearest shown tile with pts in [de, ate], -1 none
+// (or, while still making, over 10 s away).
+static double pEncaixe(double posSeg, double de, double ate) {
   double r = -1.0;
+  long pos = (long)(posSeg * 1000.0), lo = (long)(de * 1000.0), hi = (long)(ate * 1000.0);
   pthread_mutex_lock(&mu);
   Job *j = job;
-  if (j && j->n > 0 && posSeg >= 0.0) {
-    int k = (int)((posSeg * 1000.0 + GRADE_MS / 2) / GRADE_MS), v = 0;
-    if (k >= j->n) k = j->n - 1;
-    int s = pAtual(j, k, &v);
-    // The picture shown, unless it only stands in for a slot still being made.
-    if (s >= 0 && labs(j->tiles[s].pts - k * GRADE_MS) <= TOL_COPIA_MS) r = j->tiles[s].pts / 1000.0;
+  if (j && j->n > 0) {
+    int m = -1;
+    for (int s = 0; s < j->n; s++) {
+      if (!TILE_VISIVEL(j, s) || j->tiles[s].pts < lo || j->tiles[s].pts > hi) continue;
+      if (m < 0 || labs(j->tiles[s].pts - pos) <= labs(j->tiles[m].pts - pos)) m = s;
+    }
+    if (m >= 0 && (!j->vivo || labs(j->tiles[m].pts - pos) <= GRADE_MS)) r = j->tiles[m].pts / 1000.0;
   }
   pthread_mutex_unlock(&mu);
   return r;

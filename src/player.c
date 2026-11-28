@@ -4751,12 +4751,31 @@ static void saltar(int dir, int repeticao, Uint32 quando) {
   recuarAutomatico(de, posSeg);
 }
 
-// Where a seek to t lands (seekencaixe.h, owner 28/11): the keyframe of t's
-// 10 s thumbnail slot, or the 10 s mark while that slot is not made. Only in
-// this file's own range (another part of a whole-film bar keeps its point).
-static double encaixarBusca(double t) {
+// Where a seek to t from `inicio` lands (seekencaixe.h, owner 28/11): the
+// nearest made thumbnail on the side t moved to (a forward seek never lands
+// back on its start), or the 10 s mark while none is made near. Only in this
+// file's own range (another part of a whole-film bar keeps its point).
+static double encaixarBusca(double t, double inicio) {
+  double de = 0.0, ate = duracaoSeg;
   if (!comVideo || ehCanal() || duracaoSeg <= 0.0f || t < 0.0 || t > duracaoSeg) return t;
-  return seekencaixe_ponto(t, seekr_encaixe(t), 0.0, duracaoSeg);
+  if (t > inicio + 0.5) de = inicio + 0.5;
+  else if (t < inicio - 0.5) ate = inicio - 0.5;
+  return seekencaixe_ponto(t, seekr_encaixe(t, de, ate), 0.0, duracaoSeg);
+}
+
+// 1 = this scrub is the 1:27 intro skip so far (.tpk presses): its point stays exact.
+static int scrubIntro(double t) {
+#ifdef NV_TPK
+  return !scrubToque && seekencaixe_abertura(scrubSoFrente, scrubPassos, scrubPicoVel > 0.0f, scrubInicio, t);
+#else
+  (void)t; return 0;
+#endif
+}
+
+// What the cards show and the seek commits: where raw point t lands now.
+static double pousoScrub(double t) {
+  if (!scrubbing) return t;                    // committed: posSeg already is the landing
+  return scrubIntro(t) ? t : encaixarBusca(t, scrubInicio);
 }
 
 // Fim do avanco: manda a posicao escolhida e devolve o estado de antes.
@@ -4777,12 +4796,10 @@ static void terminarSalto(void) {
   seekgesto_zerar(&gesto);   // the memory lives until the commit
 #endif
   if (comVideo && !saltoOutraParte(posSeg)) {
-    int intro = 0;
     double cru = posSeg;
-#ifdef NV_TPK
-    intro = !scrubToque && seekencaixe_abertura(scrubSoFrente, scrubPassos, scrubPicoVel > 0.0f, scrubInicio, posSeg);
-#endif
-    if (!intro) posSeg = (float)encaixarBusca(posSeg);
+    int intro;
+    intro = scrubIntro(posSeg);
+    if (!intro) posSeg = (float)encaixarBusca(posSeg, scrubInicio);
     printf("[seek] landing: %.2f s (%s, raw %.1f)\n", (double)posSeg, intro ? "intro skip, exact" : "10 s grid", cru);
     fflush(stdout);
   }
@@ -6276,9 +6293,10 @@ static void seekrRolo(float bx, float bw, float frac, float yBarra, float a, int
     GLuint tex = 0;
     double cue = -1.0;
     char rot[32];
-    if (est == SEEKR_PRONTO) { seekr_quadros(tt, 1, &tex, &cue); velho = tex && seekr_quadro_velho(); }
+    double pouso = pousoScrub(tt);                     // the card shows and says where it lands (owner 28/11)
+    if (est == SEEKR_PRONTO) { seekr_quadros(pouso, 1, &tex, &cue); velho = tex && seekr_quadro_velho(); }
     if (ad >= 1.9f) continue;                          // only asked (the tile maker's target)
-    if (cue < 0.0) cue = tt + ajustes_seekr_ajuste_s();
+    cue = pouso;
     // In chapter mode the centre is the row's (it holds this same frame).
     if (ad < 0.5f && capAnim > 0.01f) continue;
     { float w = capLarg(ad), h = w * 9.0f / 16.0f, x = capX(cx, d) - w * 0.5f, y = top + (CAP_MH - h) * 0.5f;
@@ -6318,10 +6336,10 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
   n = fita ? 3 : 1;
   // The target, never the bar's in-between glide: that flipped ~50 pictures a
   // second (owner 27/11). With the strip on, the reel below draws instead.
-  { float pv = posSeg;
+  { float pv = (float)pousoScrub(posSeg);        // the landing (owner 28/11)
   if (fita && rolo.on) { seekrRolo(bx, bw, frac, yBarra, a, est); return; }
   if (est == SEEKR_PRONTO) seekr_quadros(pv, n, t, cue);
-  if (cue[n == 1 ? 0 : 1] < 0.0) cue[n == 1 ? 0 : 1] = pv + ajustes_seekr_ajuste_s(); }
+  cue[n == 1 ? 0 : 1] = pv; }
   // The strip follows the knob like before, kept inside the screen; in chapter
   // mode it glides to where the row is (capCx, desenharFileiraCap).
   { float tot = fita ? CAP_W1 * 2.0f + CAP_MW + CAP_VAO * 2.0f : CAP_MW;
@@ -7032,7 +7050,7 @@ static void ponteiroBuscar(int a, int b) {
   posSeg = barraMin() + f * (barraMax() - barraMin());
   if (comVideo && saltoOutraParte(posSeg)) return;
   posSeg = anim_clamp(posSeg, 0.0f, duracaoSeg);
-  posSeg = (float)encaixarBusca(posSeg);
+  posSeg = (float)encaixarBusca(posSeg, de);
   recuarAutomatico(de, posSeg);
   if (comVideo) {
     if (posSeg >= de) creditosauto_buscar(&creditosAuto, posSeg);

@@ -77,10 +77,12 @@ int seekr_quadros(double posSeg, int n, GLuint *texs, double *cueSeg);
 // ainda esta chegando (a tela mostra que esta carregando).
 int seekr_quadro_velho(void);
 // Where a seek to `posSeg` lands (seekencaixe.h, owner 28/11): the pts (s) of
-// the thumbnail seekr_quadros shows for it, -1 when that picture only stands
-// in from more than 8 s away (the caller lands on the 10 s mark). Reads only:
-// asks nothing to be made.
-double seekr_encaixe(double posSeg);
+// the made thumbnail nearest to it with pts in [de, ate] (the scrub's own
+// direction: a forward scrub never lands back on its start), -1 when there is
+// none or, while tiles are still being made, the nearest is over 10 s away
+// (the caller lands on the 10 s mark). seekr_quadros(that pts) shows exactly
+// that tile. Reads only: asks nothing to be made.
+double seekr_encaixe(double posSeg, double de, double ate);
 #ifdef NV_SHOT_HOOKS
 // Capturas: `est` (SEEKR_*), os quadros anterior/atual/seguinte fixos e se a
 // atual e a "ultima usada".

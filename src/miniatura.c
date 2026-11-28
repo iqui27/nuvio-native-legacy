@@ -981,24 +981,33 @@ static int vizinho(const Job *j, int k, int raio) {
   return -1;
 }
 
-double seekr_encaixe(double posSeg) {
+double seekr_encaixe(double posSeg, double de, double ate) {
 #ifdef NV_ANDROID
-  if (hwTitulo) return miniatura_provedor()->encaixe(posSeg);
+  if (hwTitulo) return miniatura_provedor()->encaixe(posSeg, de, ate);
 #endif
   double r = -1.0;
-  long pos = (long)(posSeg * 1000.0);
+  long pos = (long)(posSeg * 1000.0), lo = (long)(de * 1000.0), hi = (long)(ate * 1000.0);
   pthread_mutex_lock(&mu);
-  if (job && pos >= 0) {
-    // The same pick as seekr_quadros (the centre card): the seek lands on the
-    // picture shown (owner 28/11: 12:23 showed 12:30 but landed on 12:20).
-    int k = (int)((pos + BASE_MS / 2) / BASE_MS);
-    if (k >= job->n) k = job->n - 1;
-    int s = k >= 0 ? vizinho(job, k, job->n) : -1;
-    // A picture further than 8 s only stands in (the next tap would land on it again): the 10 s mark.
-    if (s >= 0 && labs(job->tiles[s].pts - pos) <= 8000L) r = job->tiles[s].pts / 1000.0;
+  if (job) {
+    int m = -1;
+    // Nearest made tile in range (the later one on a tie, as vizinho).
+    for (int k = 0; k < job->n; k++) {
+      if (!pronto(job, k) || job->tiles[k].pts < lo || job->tiles[k].pts > hi) continue;
+      if (m < 0 || labs(job->tiles[k].pts - pos) <= labs(job->tiles[m].pts - pos)) m = k;
+    }
+    // While tiles are still being made, a far one only stands in for this spot.
+    if (m >= 0 && (!job->vivo || labs(job->tiles[m].pts - pos) <= 10000L)) r = job->tiles[m].pts / 1000.0;
   }
   pthread_mutex_unlock(&mu);
   return r;
+}
+
+// The made tile whose pts is t (a landing, seekr_encaixe), -1 none. Caller holds mu.
+static int exato(const Job *j, long pos) {
+  int k = (int)(pos / BASE_MS);
+  for (int d = -3; d <= 3; d++)
+    if (pronto(j, k + d) && labs(j->tiles[k + d].pts - pos) <= 50L) return k + d;
+  return -1;
 }
 
 int seekr_quadros(double posSeg, int n, GLuint *texs, double *cueSeg) {
@@ -1022,9 +1031,10 @@ int seekr_quadros(double posSeg, int n, GLuint *texs, double *cueSeg) {
   int k = (int)((pos + BASE_MS / 2) / BASE_MS);
   if (k >= job->n) k = job->n - 1;
   if (k < 0) k = 0;
-  atualK = vizinho(job, k, job->n);                // nearest made tile, however far (owner 27/11)
+  atualK = exato(job, pos);                        // a landing: its own tile (owner 28/11)
+  if (atualK < 0) atualK = vizinho(job, k, job->n); // nearest made tile, however far (owner 27/11)
   // Dimmed when it is not this spot's own slot on the title's grid.
-  longe = atualK >= 0 && abs(atualK - k) > (job->passo > 0 ? job->passo : DEZ);
+  longe = atualK >= 0 && labs(job->tiles[atualK].pts - pos) > 50L && abs(atualK - k) > (job->passo > 0 ? job->passo : DEZ);
   if (atualK >= 0) {
     // Strip neighbours: the nearest made tile on each side, however far: a
     // made picture is always shown, never the plain card (owner 27/11).
