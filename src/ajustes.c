@@ -21,7 +21,7 @@
 #include "player.h"
 #include "legenda.h"
 #include "legenda2.h"
-#include "audsync.h"
+#include "audiooffset.h"
 #include "legsync.h"
 #include "vertudo.h"
 #include "ajlog.h"
@@ -30,6 +30,7 @@
 #include "ajustes_ux.h"
 #include "resolver.h"
 #include "trailerfonte.h"   // NV_TRAILER_CONTINUA_DETALHE, nas ajudas do trailer
+#include "tbburn.h"       // NV_TB_QUEIMA: which players burn in (TorBox rows)
 #include "dados.h"
 #include "androidcache.h"
 #include "extplayer.h"
@@ -483,11 +484,11 @@ typedef enum {
   // principal ("Da conta" segue subtitle_secondary_language do perfil). No fim
   // pelo mesmo motivo dos outros: valor[] e CHAVE[] sao posicionais.
   AJ_LEG_LINGUA2,
-  // SINCRONIA POR AUDIO (F06, 1.8): oferece "Por audio" na linha de
-  // sincronizacao automatica do seletor de legendas, onde o backend entrega o
-  // PCM decodificado (hoje so Android). LOCAL (o PCM e o passthrough sao desta
-  // TV), padrao DESLIGADO. No fim pelo mesmo motivo: valor[] e CHAVE[] sao
-  // posicionais.
+  // SINCRONIA POR AUDIO: a reserva automatica do Android (06/11, a do
+  // NuvioTV-Reshaped; legsync.h): quando a legenda incorporada nao serve, a
+  // externa e acertada pelas falas do audio. LOCAL, padrao LIGADO desde 06/11
+  // (migrado: legSyncAudioVersao). No fim pelo mesmo motivo: valor[] e CHAVE[]
+  // sao posicionais.
   AJ_LEG_SYNC_AUDIO,
   // F07 (1.8): seek cache on disk for the Android player (cacheboost.h). LOCAL
   // (disk and backend are this TV's), append-only like every option above.
@@ -947,6 +948,17 @@ typedef enum {
   // "From another source" (2.0.9, #866): copies of one file shown once, sort
   // like the addons, and the other version's ring. LOCAL, append-only.
   AJ_EXT_AUDIO_COPIAS, AJ_EXT_AUDIO_ORDEM, AJ_EXT_AUDIO_BUFOR,
+  // Sincronia por audio (Android): ler os trechos do filme a frente tambem em
+  // rede movel (Reshaped: "sampling on mobile data"). LOCAL, append-only, Desligado (2.0.9).
+  AJ_LEG_SYNC_AUDIO_MOVEL,
+  // TorBox burn-in (tbburn.h, 2.0.9): the TorBox plan (Standard / Pro)
+  // and "burn embedded ASS in with TorBox" (On by default, needs Pro + key).
+  // LOCAL, append-only.
+  AJ_TB_PLANO,
+  AJ_LEG_QUEIMAR,
+  // Original audio with TorBox burn-in (dts/tbaudio_tpk.h, 2.0.9):
+  // Passthrough (default) / TorBox audio = TBA_*. LOCAL, append-only; .tpk.
+  AJ_TB_AUDIO,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1023,6 +1035,9 @@ static const char *V_GUIA_DIAS[] = { "Um dia", "Três dias", "Sete dias" };
 // (textoValor) and OK opens a check sheet (capFolha), owner 25/11.
 static const char *V_CAP_TIPOS[]  = { "Desligado", "Filmes", "Séries", "Filmes e séries", "Anime",
                                       "Filmes e anime", "Séries e anime", "Todos" };
+// Plano do TorBox (tbburn.h): so o Pro converte video, o que a legenda queimada precisa.
+static const char *V_TB_PLANO[]  = { "Standard", "Pro" };
+static const char *V_TB_AUDIO[]  = { "Passthrough", "Áudio do TorBox" };
 static const char *V_LIGA_AUTO[] = { "Ligado", "Desligado", "Automático" };
 // Estilo da fileira de formato do player; o indice e o PLR_FMT_* de ajustes.h
 // e o gravado em "plrFormatoLocal".
@@ -1068,6 +1083,11 @@ static const char *V_DV_AUDIO[] = { "Original", "Estéreo (AAC)", "5.1 (Dolby Di
 #ifdef NV_TPK
 static const char *V_DTS_SAIDA[] = { "Desligado", "5.1 (Dolby Digital)", "Estéreo (Dolby Digital)" };
 #define N_DTS_SAIDA 3
+#elif defined(NV_ANDROID)
+// Android: o FFmpeg do app ja decodifica o DTS em PCM. 0 = Original (todos os
+// canais), 1 = Estereo (StereoDownmixProcessor do NvPlayer, ajustes_android_estereo).
+static const char *V_DTS_SAIDA[] = { "Original", "Estéreo" };
+#define N_DTS_SAIDA 2
 #else
 // 3 = Desligado (Matis94 cba4365a0), appended so stored 0..2 keep meaning.
 static const char *V_DTS_SAIDA[] = { "Original", "Estéreo (AAC)", "5.1 (Dolby Digital)", "Desligado" };
@@ -1136,7 +1156,9 @@ static const char *V_FONTE_CARGA[] = { "Padrao", "Mais claro" };
 static int dtsConversaoExiste(void) {
 #if defined(NV_TPK)
   return dts_tpk_disponivel();
-#elif defined(__APPLE__) || defined(NV_LINUX_DESKTOP) || defined(NV_ANDROID) || defined(__EMSCRIPTEN__)
+#elif defined(NV_ANDROID)
+  return 1;   // FFmpeg de audio no APK; a linha escolhe Original ou Estereo
+#elif defined(__APPLE__) || defined(NV_LINUX_DESKTOP) || defined(__EMSCRIPTEN__)
   return 0;
 #else
   return 1;
@@ -1259,7 +1281,7 @@ static const char *V_ANIM[]      = { "Completas", "Reduzidas", "Automático" };
 static const char *V_FONTE_UI[]  = { "Inter", "LG Display", "Droid Sans",
                                      "Montserrat", "Roboto",
                                      "Atkinson Hyperlegible Next",
-                                     "JetBrains Sans" };
+                                     "JetBrains Sans", "Plus Jakarta Sans" };
 // A ORDEM IMPORTA: o indice 0 e o padrao (ver a lista de padroes, que e
 // posicional), e o padrao tem de ser 1080p. Numa TV que NAO concede a
 // superficie 4K a escolha nao faz nada, e numa que concede ela quadruplica o
@@ -1276,14 +1298,15 @@ static const char *V_LEG_COR[] = { "Branco", "Amarelo", "Verde", "Azul", "Vermel
 static const char *V_LEG_COR_BORDA[] = { "Preto", "Branco", "Amarelo", "Verde", "Azul", "Vermelho" };
 static const char *V_LEG_FUNDO[] = { "Nenhum", "Escuro 25%", "Escuro 50%", "Escuro 75%", "Escuro 100%" };
 static const char *V_LEG_BORDA[] = { "Nenhuma", "Contorno", "Sombra" };
-static const char *V_LEG_OPAC[] = { LEG_OPAC_ROTULOS };
 static const char *V_LEG_POS[] = { "1", "2", "3", "4", "5", "6", "7", "8" };
-static const char *V_LEG2_FONTE[] = { "Igual à principal", "Inter", "LG Display", "Droid Sans", "Montserrat", "Roboto", "Atkinson Hyperlegible Next", "JetBrains Sans" };
+static const char *V_LEG_OPAC[] = { LEG_OPAC_ROTULOS };
+static const char *V_LEG2_FONTE[] = { "Igual à principal", "Inter", "LG Display", "Droid Sans", "Montserrat", "Roboto", "Atkinson Hyperlegible Next", "JetBrains Sans", "Plus Jakarta Sans" };
 static const char *V_LEG2_OPAC[] = { "Igual à principal", LEG_OPAC_ROTULOS };
 _Static_assert(sizeof V_LEG_OPAC / sizeof *V_LEG_OPAC == LEG_OPAC_N,
                "Primary opacity labels match the fine-grained scale");
 _Static_assert(sizeof V_LEG2_OPAC / sizeof *V_LEG2_OPAC == LEG_OPAC_N + 1,
                "Secondary opacity retains the inheritance choice");
+_Static_assert(sizeof V_LEG2_FONTE / sizeof *V_LEG2_FONTE == TXT_FAMILIA_N + 1, "second subtitle: Same + each family");
 static const char *V_LEG2_COR_BORDA[] = { "Igual à principal", "Preto", "Branco", "Amarelo", "Verde", "Azul", "Vermelho" };
 static const char *V_LEG2_NEGRITO[] = { "Igual à principal", "Ligado", "Desligado" };
 static const char *V_LEG2_POSICAO[] = { "Automático", "1", "2", "3", "4", "5", "6", "7", "8" };
@@ -1836,7 +1859,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Perfil e Stats na barra lateral", V_LIGA, 2),   // local: menuPerfilLocal
   ESC("Trailer do cartaz em foco",       V_FOCO_TRAILER, 3),   // trailerCartazModo (conta: focusedPosterBackdropTrailerEnabled)
   ESC("Itens por fileira",               V_ITENS_FIL, 3), // local: itensFileiraLocal
-  ESC("Fonte da interface", V_FONTE_UI, 7),
+  ESC("Fonte da interface", V_FONTE_UI, TXT_FAMILIA_N),
   ESC("Efeitos visuais", V_GPU_EF, 4),   // local: gpuEfeitosLocal; append values for compatibility
   ESC("Interface de vidro",              V_LIGA_AUTO, 3),   // local: vidroLocal
   // EXPERIMENTAL (p2p.h). Tocar torrent sem debrid, por um servidor de
@@ -2107,7 +2130,7 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Remover a escolhida"),
   ESC("Nota nos episódios", V_NT_EP, 5),   // local: notaEpisodio
   ESC("Sugerir categorias dos canais", V_LIGA, 2),   // local: liveTvSugerirLocal
-  NUM("Ajuste do áudio (ms)", -AUDSYNC_OFFSET_MAX_MS, AUDSYNC_OFFSET_MAX_MS, AUDSYNC_OFFSET_STEP_MS, " ms"),
+  NUM("Ajuste do áudio (ms)", -AUDIO_OFFSET_MAX_MS, AUDIO_OFFSET_MAX_MS, AUDIO_OFFSET_STEP_MS, " ms"),
   ESC("Conta com limite de conexões", V_CONEXOES, 3),
   ESC("Ampliar interface", V_AMPLIAR_UI, 3),
   ESC("Fontes do Guia de TV", V_GUIA_FONTE, 5),
@@ -2243,6 +2266,10 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Hide duplicates", V_LIGA, 2),                        // local: externalAudioHideCopiesLocal (2.0.9)
   ESC("Sort like the addons", V_LIGA, 2),                   // local: externalAudioSortAddonsLocal (2.0.9)
   ESC("Other version buffer", V_EXT_AUDIO_BUFOR, 3),        // local: externalAudioBufferLocal (2.0.9)
+  ESC("Sincronia por áudio em rede móvel", V_LIGA, 2),   // local: legendaSyncAudioMovelLocal (Android, 2.0.9)
+  ESC("Plano do TorBox", V_TB_PLANO, 2),                 // local: torboxPlanoLocal (2.0.9)
+  ESC("Queimar ASS pelo TorBox", V_LIGA, 2),             // local: legendaQueimarLocal (2.0.9)
+  ESC("Áudio original com a queima", V_TB_AUDIO, 2),     // local: torboxAudioModoLocal (2.0.9)
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2661,6 +2688,10 @@ static const char *CHAVE[] = {
   "externalAudioHideCopiesLocal",
   "externalAudioSortAddonsLocal",   // new key in 2.0.9: the old one held an index of another list
   "externalAudioBufferLocal",
+  "legendaSyncAudioMovelLocal",
+  "torboxPlanoLocal",
+  "legendaQueimarLocal",
+  "torboxAudioModoLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -2862,12 +2893,19 @@ static int valor[] = {
 static const int valorPadrao[] = {
 #include "ajustes_ux_padrao.inc"
 };
-static int performanceAutoVersao, vidroOpacVersao;
+static int performanceAutoVersao, vidroOpacVersao, legSyncAudioVersao;
 static const int performanceAuto[] = {
   AJ_AMPLIACAO_ALGO, AJ_AMPLIAR_UI, AJ_RESOLUCAO, AJ_GPU_EFEITOS,
   AJ_ANIM, AJ_VIDRO, AJ_VIDRO_FOSCO, AJ_VIDRO_QUALIDADE
 };
 static void performanceAutoMigrar(void) {
+  // 06/11 (dono): a sincronia por audio (agora a reserva do Reshaped, Android)
+  // passa a vir LIGADA; quem tinha o padrao antigo (desligado) migra uma vez.
+  if (legSyncAudioVersao < 1) {
+    valor[AJ_LEG_SYNC_AUDIO] = 0;
+    legSyncAudioVersao = 1;
+    gravar();
+  }
   if (vidroOpacVersao < 1) {
     valor[AJ_VIDRO_OPAC] = 0;
     vidroOpacVersao = 1;
@@ -3534,6 +3572,13 @@ int ajustes_descanso_fonte(void)   { int v = valor[AJ_DESCANSO_FONTE]; return v 
 int ajustes_proporcao_padrao(void) { int v = valor[AJ_PROPORCAO_PADRAO]; return v < 1 || v > 8 ? -1 : v - 1; }
 // Experimental HDR menus left the menu: off everywhere, even if saved as on.
 int ajustes_hdr_interface(void) { return 0; }
+int ajustes_android_estereo(void) {
+#ifdef NV_ANDROID
+  return valor[AJ_DTS_AC3] == 1;   // "DTS convertido em": Estereo
+#else
+  return 0;
+#endif
+}
 int ajustes_tunneling(void) {
 #ifdef NV_ANDROID
   return valor[AJ_TUNNELING] == 1;
@@ -3881,15 +3926,59 @@ int ajustes_legenda_estilo_ligado(void) { return lig(AJ_LEG_ESTILO_LIGADO); }
 static void ajPenFeaturesApply(void) {
   debrid_habilitar(lig(AJ_DEBRID_LIGADO));addons_habilitar(lig(AJ_ADDONS_LIGADO));
 }
-int ajustes_audio_offset_ms(void) { return audsync_offset_ms(valor[AJ_AUDIO_OFFSET]); }
+int ajustes_audio_offset_ms(void) { return audio_offset_ms(valor[AJ_AUDIO_OFFSET]); }
 int ajustes_legenda_sync_auto(void) { return lig(AJ_LEG_SYNC_AUTO); }
+static const char *rotuloOpcao(int op);
+static int passoAdiante(int op, int dir);
+static int definirValorDireto(int op, int novo);
+int ajustes_tb_pro(void) { return valor[AJ_TB_PLANO] == 1; }
+static void riscoNotar(int op, int antes);
+int ajustes_tb_audio_modo(void) { return valor[AJ_TB_AUDIO] >= 0 && valor[AJ_TB_AUDIO] < 2 ? valor[AJ_TB_AUDIO] : 0; }
+void ajustes_definir_tb_audio_modo(int modo) {
+  int a = valor[AJ_TB_AUDIO];
+  valor[AJ_TB_AUDIO] = modo >= 0 && modo < 2 ? modo : 0;
+  AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+  riscoNotar(AJ_TB_AUDIO, a);
+}
+int ajustes_leg_queimar(void) {
+#ifdef NV_TPK
+  return lig(AJ_LEG_QUEIMAR) && ajustes_tb_pro();
+#else
+  return 0;
+#endif
+}
+// Generic read/step of a setting by op (the Style column's Second rows):
+// the same effect as Left/Right in Settings, saved and applied live.
+const char *ajustes_op_rotulo(int op) { return op >= 0 && op < AJ_N ? rotuloOpcao(op) : ""; }
+const char *ajustes_op_texto(int op) { return op >= 0 && op < AJ_N ? textoValor(op) : ""; }
+int ajustes_op_indice(int op) { return op >= 0 && op < AJ_N ? valor[op] : 0; }
+int ajustes_op_definir(int op, int v) { return op >= 0 && op < AJ_N ? definirValorDireto(op, v) : 0; }
+int ajustes_op_n(int op) { return op >= 0 && op < AJ_N ? nValores(op) : 0; }
+int ajustes_op_passo(int op, int dir) { return op >= 0 && op < AJ_N ? definirValorDireto(op, passoAdiante(op, dir < 0 ? -1 : 1)) : 0; }
+int ajustes_leg2_op(int campo) {
+  static const int OP[AJ2_N] = {
+    [AJ2_TAMANHO] = AJ_LEG2_TAMANHO, [AJ2_FONTE] = AJ_LEG2_FONTE, [AJ2_COR] = AJ_LEG2_COR,
+    [AJ2_OPACIDADE] = AJ_LEG2_OPACIDADE, [AJ2_FUNDO] = AJ_LEG2_FUNDO, [AJ2_POSICAO] = AJ_LEG2_POSICAO,
+    [AJ2_LUGAR] = AJ_LEG2_POS, [AJ2_BORDA] = AJ_LEG2_BORDA, [AJ2_COR_BORDA] = AJ_LEG2_COR_BORDA,
+    [AJ2_NEGRITO] = AJ_LEG2_NEGRITO };
+  return campo >= 0 && campo < AJ2_N ? OP[campo] : -1;
+}
+void ajustes_leg2_restaurar(void) {
+  int i;
+  for (i = 0; i < AJ2_N; i++) { int op = ajustes_leg2_op(i); if (op >= 0) valor[op] = valorPadrao[op]; }
+  gravar();
+}
 int ajustes_teclado_android(void) { int v = valor[AJ_TECLADO_ANDROID]; return v < 0 || v > 2 ? 0 : v; }   // 0 auto, 1 do app, 2 do Android
 int ajustes_peca(void) { return valor[AJ_PECA] == 0; }
 int ajustes_mic_busca(void) { return valor[AJ_MIC_BUSCA]; }   // 0 auto, 1 ligado, 2 desligado
 int ajustes_trailer_zoom_tpk(void) { return lig(AJ_TRAILER_ZOOM_TPK); }   // 1 = Ligado
 #ifdef NV_ANDROID
 int ajustes_legenda_sync_audio(void) { return lig(AJ_LEG_SYNC_AUDIO); }
+int ajustes_legenda_sync_audio_movel(void) { return lig(AJ_LEG_SYNC_AUDIO_MOVEL); }
 #else
+int ajustes_legenda_sync_audio_movel(void) { return 0; }
+// 06/11 (dono): sincronia por audio so no Android. No .tpk ela saiu inteira
+// (o tap do conversor DTS/TrueHD foi apagado); na LG nunca houve audio.
 int ajustes_legenda_sync_audio(void) { return 0; }   // escondida fora do Android
 #endif
 int ajustes_legenda_forcada_auto(void) { return lig(AJ_LEG_FORCADA); }   // #287, padrao Ligado
@@ -4100,6 +4189,13 @@ unsigned ajustes_leg_borda_rgb(int corBorda) {
   if (corBorda >= 0) return video_legenda_borda_rgb(corBorda);
   ajustes_leg_contorno_rgb(&r, &g, &b);
   return (unsigned)(r << 16 | g << 8 | b);
+}
+// Outline is Stremio's soft shadow (owner 14/11/2026): with no border colour
+// chosen it is Stremio's rgb(34,34,34), not pure black; a chosen colour (or
+// the legacy outline colour when it isn't Black) stays as it is.
+unsigned ajustes_leg_borda_cor(int corBorda, int borda) {
+  unsigned rgb = ajustes_leg_borda_rgb(corBorda);
+  return borda == 1 && corBorda < 0 && rgb == 0 ? 0x222222u : rgb;
 }
 int ajustes_leg2_posicao(void) { int v = valor[AJ_LEG2_POSICAO]; return v >= 1 && v <= 8 ? v - 1 : -1; }
 int ajustes_leg2_atraso(void) { return valor[AJ_LEG2_ATRASO]; }
@@ -5754,7 +5850,7 @@ void ajustes_dir(const char *dir) {
   char caminho[600], linha[96];
   int viuLingua[3] = { 0, 0, 0 };
   int escalaVersao = 0;
-  performanceAutoVersao = vidroOpacVersao = 0;
+  performanceAutoVersao = vidroOpacVersao = legSyncAudioVersao = 0;
   for (unsigned i = 0; i < sizeof performanceAuto / sizeof *performanceAuto; i++)
     valor[performanceAuto[i]] = valorPadrao[performanceAuto[i]];
   /* viuLingua: [AJ_LEG_LINGUA, AJ_LEG_LINGUA2, AJ_AUD_LINGUA] vistos no
@@ -5871,6 +5967,7 @@ void ajustes_dir(const char *dir) {
     if (!strcmp(chave, "texturasEscolhaLocal")) { memoriaEscolhida = v == 1; continue; }
     if (!strcmp(chave, "escalaTextoVersaoLocal")) { escalaVersao = v; continue; }
     if (!strcmp(chave, "vidroOpacVersaoLocal")) { vidroOpacVersao = v; continue; }
+    if (!strcmp(chave, "legSyncAudioVersaoLocal")) { legSyncAudioVersao = v; continue; }
     if (!strcmp(chave, "performanceAutoVersaoLocal")) { performanceAutoVersao = v; continue; }
     // "resolucao_ui" (ate a 2.0.1) virou "resolucaoUi" com Automatica na
     // frente: ver res_migrar. A chave nova, quando existe, vence.
@@ -5905,10 +6002,6 @@ void ajustes_dir(const char *dir) {
     }
     if (!strcmp(chave, "legenda2TamanhoLocal")) {
       if (v >= 0 && v <= 20) leg2TamanhoAntigo = v;
-      continue;
-    }
-    if (!strcmp(chave, "legenda2OpacidadeLocal")) {
-      if (v >= 0 && v <= 4) leg2OpacidadeAntiga = v;
       continue;
     }
     // Outline is aesthetic: migrate its removed Automatic value to On.
@@ -6251,6 +6344,7 @@ static int gravar(void) {
   fprintf(f, "\n");
   fprintf(f, "escalaTextoVersaoLocal 1\n");
   fprintf(f, "vidroOpacVersaoLocal %d\n", vidroOpacVersao);
+  fprintf(f, "legSyncAudioVersaoLocal %d\n", legSyncAudioVersao);
   fprintf(f, "performanceAutoVersaoLocal %d\n", performanceAutoVersao);
   if (memoriaEscolhida) fprintf(f, "texturasEscolhaLocal 1\n");
   if (bibliotecaFonteEscolhida) fprintf(f, "bibliotecaFonteEscolhidaLocal 1\n");
@@ -7209,7 +7303,8 @@ static int somenteDesteAparelho(int op) {
     case AJ_MIC_BUSCA:     /* o microfone e o controle sao desta TV */
     case AJ_PECA:          /* a porta na rede local e desta TV */
     case AJ_TECLADO_ANDROID: /* o web nao tem; o teclado e deste aparelho */
-    case AJ_LEG_SYNC_AUDIO: /* PCM e passthrough sao desta TV; o web nao tem */
+    case AJ_LEG_SYNC_AUDIO: case AJ_LEG_SYNC_AUDIO_MOVEL: /* a reserva por audio e desta TV; o web nao tem */
+    case AJ_TB_PLANO: case AJ_LEG_QUEIMAR: case AJ_TB_AUDIO: /* TorBox burn-in: o web nao tem */
     case AJ_LEG_FORCADA:    /* #287: o web nao tem esta escolha */
     case AJ_LEG_EVITAR_SDH: /* #743: idem */
     case AJ_LEG_TEMPORARIA: /* idem */
@@ -8671,6 +8766,9 @@ static int inativa(int op) {
     case AJ_DESCOBRIR:    return 1;
     // Comentarios do Trakt no painel de pausa: a linha fica apagada sem o painel.
     case AJ_PAUSA_COMENTARIOS: return !lig(AJ_PAUSA_OVERLAY);
+    // TorBox burn-in: only with plan Pro and a TorBox key on this TV.
+    case AJ_LEG_QUEIMAR: return valor[AJ_TB_PLANO] != 1 || debrid_tb_disponivel() == 0;
+    case AJ_TB_AUDIO: return valor[AJ_TB_PLANO] != 1 || debrid_tb_disponivel() == 0 || !lig(AJ_LEG_QUEIMAR);
     case AJ_PAUSA_NOTAS: return !lig(AJ_PAUSA_OVERLAY);
     case AJ_PAUSA_ELENCO: return !lig(AJ_PAUSA_OVERLAY);
     case AJ_PAUSA_AMBIENTE: return !lig(AJ_PAUSA_OVERLAY);
@@ -9011,7 +9109,11 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_QUALIDADE: return "Define a preferência de resolução. A disponibilidade depende das fontes do addon.";
     case AJ_DV: case AJ_ATMOS: return "Preferência para fontes compatíveis. O formato disponível também depende do arquivo e da TV.";
     case AJ_LEG_SYNC_AUTO: return "Ajusta a legenda automaticamente. Desligue para manter a escolhida. Vale só nesta TV.";
-    case AJ_LEG_SYNC_AUDIO: return "Compara as falas do áudio com a legenda externa para acertar o atraso. Só onde o player entrega o áudio decodificado e sem passthrough; vale só nesta TV.";
+    case AJ_LEG_SYNC_AUDIO: return "Quando a legenda incorporada não serve para sincronizar, acerta a legenda externa pelas falas do áudio. Vale só nesta TV.";
+    case AJ_LEG_SYNC_AUDIO_MOVEL: return "Para a sincronia por áudio: lê alguns trechos do filme à frente também em rede móvel (até 150 MB). Desligado, só no Wi-Fi ou cabo. Vale só nesta TV.";
+    case AJ_TB_PLANO: return "O seu plano no TorBox. Só o Pro converte o vídeo, que é o que a legenda queimada precisa. Vale só nesta TV.";
+    case AJ_TB_AUDIO: return inativa(op) ? "Precisa de Queimar ASS pelo TorBox ligado, do TorBox Pro e da chave do TorBox." : "Com a legenda queimada, de onde vem o som. Passthrough: o áudio original do arquivo, pelo Nuvio, com a imagem do TorBox. Áudio do TorBox: o áudio convertido pelo TorBox. Vale só nesta TV.";
+    case AJ_LEG_QUEIMAR: return inativa(op) ? "Precisa do TorBox Pro e da chave do TorBox." : "Legendas ASS do arquivo, em fontes do TorBox, tocam como um vídeo do TorBox com a legenda dentro da imagem. Imagem com menos qualidade; tamanho, opacidade e atraso não valem nela. Vale só nesta TV.";
     case AJ_LEG_FORCADA: return "Quando o áudio já está no idioma da legenda, liga só a legenda forçada desse idioma (falas em outra língua e placas), ou nenhuma se o arquivo não tiver. Desligado, liga a legenda completa como antes.";
     case AJ_LEG_ASS_PESO: return "Legendas ASS trazem posição, cores, fontes e efeitos do autor, comuns em anime. Automático mantém o estilo e baixa só a nitidez enquanto uma cena pesa demais para a TV. Sempre completo nunca baixa a nitidez. Texto simples mostra só o texto, com o estilo que você escolheu nos Ajustes.";
     case AJ_ABRIR_TOCANDO: return "Ligado, o app abre já tocando a Minha noite: um canal montado nesta TV com o que você está assistindo e a sua lista. Voltar leva à tela inicial. Nada é marcado como assistido até você apertar OK e escolher. Vale só nesta TV.";
@@ -9023,7 +9125,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_LEG_CONTORNO_COR: return "Cor do contorno e da sombra da legenda desenhada pelo app. Preto é o padrão; vale só nesta TV.";
     case AJ_LEG2_TAMANHO: case AJ_LEG2_COR: case AJ_LEG2_FUNDO: case AJ_LEG2_BORDA:
       return "Aparência só da segunda legenda. \"Igual à principal\" segue o estilo da principal, definido no player.";
-    case AJ_LEG_LINGUA: return "Idioma ligado sozinho quando o vídeo começa. Legendas dos addons aparecem em inglês e no idioma escolhido aqui. \"Da conta\" segue o que está no seu perfil.";
+    case AJ_LEG_LINGUA: return "Idioma ligado sozinho quando o vídeo começa. As legendas neste idioma aparecem primeiro na lista. \"Da conta\" segue o que está no seu perfil.";
     case AJ_AUD_LINGUA: return "Faixa de áudio escolhida quando o arquivo tem mais de uma. Sem esse idioma no arquivo, vale o segundo idioma, depois o idioma original do título.";
     case AJ_AUD_LINGUA2: return "Usado quando o arquivo não tem o idioma de áudio principal. \"Da conta\" segue o que está no seu perfil.";
     case AJ_PAUSA_OVERLAY: return "Ao pausar, sobe uma ficha com a sinopse e os dados do que você está vendo.";
@@ -9388,7 +9490,9 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_AMPLIACAO_ALGO: return "Como o app amplia a interface para a tela. Automático escolhe sozinho; SGSR nítido e FSR 1 usam mais GPU. Vale na hora.";
     case AJ_AMPLIACAO_NITIDEZ: return "Reforço de contorno do SGSR nítido e do FSR 1. 0 desliga.";
     case AJ_TAM_MIN: return "Na escolha automática, fontes menores que este tamanho ficam para o fim da fila. Se for maior que o tamanho máximo, o mínimo é ignorado. Só vale para arquivos com tamanho conhecido; se só houver fontes fora da faixa, a melhor delas ainda toca.";
-#ifdef NV_TPK
+#ifdef NV_ANDROID
+    case AJ_DTS_AC3: return "O som DTS é decodificado no próprio app. Original mantém todos os canais para barra de som e receiver. Estéreo mistura tudo em dois canais para os alto-falantes da TV; vale também para outro som surround decodificado no app e desliga a passagem direta e a reprodução em túnel. Vale a partir do próximo vídeo.";
+#elif defined(NV_TPK)
     case AJ_DTS_AC3: return "Esta TV não toca DTS nem TrueHD: o app converte o som na hora. 5.1 (Dolby Digital) mantém o surround para barra de som e receiver; 7.1, Atmos e DTS:X viram 5.1, sem os objetos. Estéreo (Dolby Digital) serve qualquer TV. Desligado: esses vídeos tocam sem som, como antes. Vale a partir do próximo vídeo.";
 #else
     case AJ_DTS_AC3: return "Como o áudio DTS é entregue à TV quando o app o converte (só na LG). Estéreo (AAC) é o modo provado e serve qualquer TV. 5.1 (Dolby Digital) mantém o som surround para barra de som e receiver por ARC/eARC; vale a partir do próximo vídeo.";
@@ -13271,7 +13375,7 @@ int ajustes_teste_quadro(const char *id) {
 void ajustes_teste_arte(int n) { ajArteFundoN = n; }
 
 void ajustes_teste_fonte_interface(int familia) {
-  if (familia < TXT_FAMILIA_INTER || familia > TXT_FAMILIA_JETBRAINS) return;
+  if (familia < TXT_FAMILIA_INTER || familia >= TXT_FAMILIA_N) return;
   valor[AJ_FONTE_UI] = familia;
   txt_definir_fonte_interface((TxtFamilia)familia);
 }

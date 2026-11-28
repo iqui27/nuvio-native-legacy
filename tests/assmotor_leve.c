@@ -35,8 +35,8 @@ int main(void) {
 
   // MkvFaixa: os dois campos novos moram no fim, nesta ordem, e o tamanho
   // e o do contrato C x Rust (src/mkvcore.h, rust/mkvcore/src/lib.rs).
-  // transferencia fecha os dados; depois dele so vem o padding do u64.
-  assert(sizeof(MkvFaixa) == (sizeof(long) == 8 ? 176 : 168));
+  // depois de transferencia vem matriz/faixaCor (2.0.9) e o padding do u64.
+  assert(sizeof(MkvFaixa) == (sizeof(long) == 8 ? 184 : 176));
   assert(offsetof(MkvFaixa, quadroNs) + 8 == offsetof(MkvFaixa, transferencia));
   assert(offsetof(MkvFaixa, transferencia) + sizeof(int) <= sizeof(MkvFaixa));
 

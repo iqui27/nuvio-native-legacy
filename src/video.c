@@ -5,6 +5,7 @@
 #include "nv_ticks.h"
 #include "mediaurl.h"
 #include "webosver.h"
+#include "assperf.h"   // ASS_NOVO: the TV class for the new subtitle engine
 #include "audioinfo.h"
 #include "esmaecer.h"
 #include "video_escala.h"
@@ -47,6 +48,7 @@
 #include "ilha.h"
 #include "vazao.h"
 #include "trailer.h"
+#include "tbqueima.h"   // TorBox burn-in (owner 26/11/2026)
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -213,6 +215,7 @@ int video_dts_estado(void) {
 #ifdef NV_TPK
   { int e = video_tpk_dts_estado(); if (e) return e; }
 #endif
+  if (tbq_ativo()) return VIDEO_DTS_NENHUM;   // TorBox's burned stream plays TorBox's audio
   if (!video_pronto() || !video_faixa_dts(video_audio(video_audio_atual()))) return VIDEO_DTS_NENHUM;
   return video_audio_nao_suportado() ? VIDEO_DTS_SEM_SOM : VIDEO_DTS_NATIVO;
 }
@@ -330,6 +333,10 @@ static char  legUrlAtual[1024];
 static _Atomic int pausaPedida;   // 1 enquanto a pausa foi pedida por nos
 static int    pausaConfirmada;
 static int    recarregarPausa = -1;
+// TorBox burn-in reopen landing (tbq_host_reabrir): the point video_pos holds
+// until the reloaded pipeline plays (-1 none).
+static double tbqSegura = -1;
+static Uint32 tbqSeguraEm;
 // SAIDA E VOLTA DO APP NA LG (owner 18/11, a mesma regra do .tpk): Home tira o
 // app da tela e a regra e supor que o video morreu. Filme/episodio (com
 // reconexao, nao trailer nem canal): o ponto e as faixas ficam guardados, o
@@ -1267,6 +1274,66 @@ static void recorteNoPrimeiroQuadro(void) {
 }
 
 // Definida junto da tela do DV (video_dv_tela), chamada no load e no playing.
+/* SUBTITLE CLOCK (LG port of the new engine, 25/11/2026). The .tpk host
+ * reads the TV's position every 40 ms and stamps each reading; the libass
+ * engine and the subtitle clock (relogio.c) use the stamp. On webOS nothing
+ * can be asked: uMS PUSHES currentTime (~5/s on the C9, the subscription's
+ * own pace), so a 40 ms polling thread would only re-read the same number.
+ * What helps is the stamp: the moment each event ARRIVED (CLOCK_MONOTONIC),
+ * not the next frame that happened to read posSeg (up to a frame late, and
+ * the same reading taken again on every frame until the next event).
+ * Readings while a seek is in flight are counted as dropped and not stamped:
+ * uMS still reports the old place until seekDone. */
+static pthread_mutex_t amTrava = PTHREAD_MUTEX_INITIALIZER;
+static struct { unsigned seq; double pos, carimbo; } am;
+static struct { int n, fora, maxMs; long somaMs; } amMed;   // since the last video_ass_leituras
+static double amUltChegada;
+static double amMono(void) {
+  struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (double)ts.tv_sec + ts.tv_nsec / 1e9;
+}
+static void amPublicar(double pos) {
+  double agora = amMono();
+  int emVoo = seekEm || seekEnvEm || seekRetryEm;
+  pthread_mutex_lock(&amTrava);
+  if (emVoo) amMed.fora++;
+  else {
+    am.pos = pos; am.carimbo = agora; am.seq++; if (!am.seq) am.seq = 1;
+    amMed.n++;
+    /* No query to time on webOS: the "query" numbers of [ass] 10s tv are the
+     * gap between two pushed readings (what a 40 ms clock would shorten). */
+    if (amUltChegada > 0.0) {
+      int gap = (int)((agora - amUltChegada) * 1000.0 + 0.5);
+      if (gap < 5000) { amMed.somaMs += gap; if (gap > amMed.maxMs) amMed.maxMs = gap; }
+    }
+    amUltChegada = agora;
+  }
+  pthread_mutex_unlock(&amTrava);
+}
+static void amZerar(void) {
+  pthread_mutex_lock(&amTrava);
+  am.seq = 0; amUltChegada = 0.0;
+  pthread_mutex_unlock(&amTrava);
+}
+int video_relogio_amostra(double *pos, double *carimbo, double *incerteza, unsigned *seq) {
+  unsigned sq;
+  if (!pronto || fundoRet || fundoSusp || dtsSessao) return 0;
+  if (seekEm || seekEnvEm || seekRetryEm) return 0;   // uMS still reports the old place
+  pthread_mutex_lock(&amTrava);
+  sq = am.seq; *pos = am.pos; *carimbo = am.carimbo;
+  pthread_mutex_unlock(&amTrava);
+  if (!sq) return 0;
+  *incerteza = 0.0;   // the arrival is the stamp; uMS's own delay is in the offset
+  *seq = sq;
+  return 1;
+}
+void video_ass_leituras(int *n, int *fora, long *somaMs, int *maxMs) {
+  pthread_mutex_lock(&amTrava);
+  *n = amMed.n; *fora = amMed.fora; *somaMs = amMed.somaMs; *maxMs = amMed.maxMs;
+  memset(&amMed, 0, sizeof amMed);
+  pthread_mutex_unlock(&amTrava);
+}
+
 static void dvSilenciarTv(void);
 // FAROL (issue 7; PLANO 2.2, produtores player/LG): cada erro REAL do uMS
 // vira UM evento no anel, com o cod NORMALIZADO do farolerro — o texto nativo
@@ -1490,7 +1557,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     // DTS/TrueHD antes (DTS que a TV recusa converte, ver audioNaoSup). Sem
     // regra que decida, NAO se mexe: a escolha do pipeline (faixa 0) e melhor
     // que uma trocada por chute — quem quer outra abre a folha de faixas.
-    if (nAudio > 1) {
+    if (nAudio > 1 && !tbq_ativo()) {   // burned: the menus keep the file's tracks
       AudioCand c[NV_FAIXA_MAX];
       int i, o, k;
       for (i = 0; i < nAudio; i++) {
@@ -1542,7 +1609,8 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       // regra dos 2 min finais e sobe antes dos creditos — o #34, de volta como
       // #73. O Tizen sempre sondou todo MKV (video_tizen.c: mkvPendente =
       // !fonteMp4), e e por isso que la o cartao acerta.
-      if (!fonteMp4 && !nv_url_e_mp4(urlAtual)) mkvPendente = 1;
+      if (tbq_ativo()) { /* TorBox's stream: the file's header was read before the switch */ }
+      else if (!fonteMp4 && !nv_url_e_mp4(urlAtual)) mkvPendente = 1;
       else if (faltando) marco("mkv: fonte e MP4, sonda dispensada"); }
   }
 
@@ -1820,6 +1888,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       posAmostra = posSeg;
       posAmostraEm = nv_ticks64();
       pthread_mutex_unlock(&travaAmostra);
+      amPublicar(v / 1000.0);
       // Primeiro quadro com avanco: o numero de inicio de verdade.
       if (cronPediu && !cronQuadro && posSeg > 0.0) {
         cronQuadro = 1;
@@ -2319,8 +2388,31 @@ int video_iniciar(void)      { mkvass_aceitar_imagem(1); dts_engine_set_external
 int video_iniciar_auto(void) { mkvass_aceitar_imagem(1); dts_engine_set_external_open_hook(doaw_fontes_abertas); if (dts_playback_enabled()) audioext_definir_sonda_segura(extSondaFaixas); return iniciar(1); }
 int video_registro_negado(void) { return regNegado; }
 
+/* SLOW-TV RULES for the new subtitle engine (LG port, owner 25/11/2026):
+ * the same processor class as Tizen 4-6, the same rules. webOS 4 and older
+ * (2017-2019: the owner's C9 is webOS 4) count as slow: busy ASS scenes at
+ * 50 % and further ahead. The default render mode follows the Tizen table
+ * (assperf_tizen_definir): webOS 4 and older Low auto (as Tizen 4/5),
+ * 5-6 (2020-2021) Medium auto, 7+ (webOS 22 and later) High auto, unknown
+ * Medium. Once, from the first start of the player. */
+static void assTvDefinir(void) {
+#if ASS_NOVO
+  static int feito;
+  int w;
+  if (feito) return;
+  feito = 1;
+  w = nv_webos_major();
+  assperf_tv_lenta_definir(w > 0 && w <= 4);
+  assperf_tizen_definir(w <= 0 ? 0 : w <= 4 ? 4 : w <= 6 ? 6 : 7);
+  printf("[ass] webos %d: slow-TV rules %s, default render mode %s\n", w,
+         w > 0 && w <= 4 ? "on" : "off", w <= 0 ? "Medium (version unknown)" : w <= 4 ? "Low" : w <= 6 ? "Medium" : "High");
+  fflush(stdout);
+#endif
+}
+
 static int iniciar(int automatico) {
   void *L, *G, *A;
+  assTvDefinir();
   if (ligado) return 1;
   if (!lsreg_pode_tentar(&regEstado, SDL_GetTicks(), automatico)) {
     if (lsreg_desistiu(&regEstado) && !regAvisouDesistir) {
@@ -2861,7 +2953,10 @@ static void pararSessao(void);
 static int recarregarMesmaFonte(double alvo, int aud, int leg, const char *legUrl) {
   char lu[sizeof legUrlAoCarregar];
   snprintf(lu, sizeof lu, "%s", legUrl ? legUrl : "");
-  if (!tocarInterno(urlAtual, !semDVForcado)) return 0;
+  // TorBox burn-in (tbqueima.h): the pipeline reads TorBox's playlist; the
+  // media URL (urlAtual) stays the original.
+  if (tbq_url_player()) { if (!tocarInterno(tbq_url_player(), 0)) return 0; }
+  else if (!tocarInterno(urlAtual, !semDVForcado)) return 0;
   audioAoCarregar = aud;
   legAoCarregar   = leg;
   snprintf(legUrlAoCarregar, sizeof legUrlAoCarregar, "%s", lu);
@@ -2915,6 +3010,11 @@ int video_webos_fundo(double alvoPlayer, const char *porque) {
     fundoEraDts = dtsSessao != NULL && !dtsModoDv;
     fundoEraDv = dtsModoDv;
   }
+  // TorBox burn-in: the original reopens (with the file's audio pick) at the
+  // burned picture's time; TorBox is asked again once it plays.
+  { int eraTb = tbq_ativo();
+    if (eraTb && !fundoRet) { fundoAudio = tbq_audio_atual(); fundoLeg = -1; fundoLegUrl[0] = 0; fundoEraDts = fundoEraDv = 0; }
+    tbq_fundo(eraTb ? &alvo : NULL); }
   if (durSeg > 1.0) fundoDur = durSeg;
   fundoAlvo = alvo;
   printf("[fundo] app left the screen (%s): suspended at %.3f s (%s) state: ready=%d playing=%d pause=%d buffering=%d "
@@ -3127,8 +3227,25 @@ int  video_reconectando(void) {
   return nv_recon_ativa(&recon) && (recon.pendente || !pronto) ? recon.tentativa : 0;
 }
 
+#ifdef NV_TBQ
+// TorBox burn-in (tbqueima.h): the pipeline reloads at `alvo` on TorBox's
+// playlist (burned) or the original; `audio` = the file track to pick there.
+void tbq_host_reabrir(double alvo, int audio) {
+  int pausado = pausaPedida;
+  if (!isfinite(alvo) || alvo < 0) alvo = 0;
+  nv_recon_zerar(&recon);
+  reconErroPend = 0;
+  if (!recarregarMesmaFonte(alvo, audio, -1, "")) { reconErroRede = 1; reconErroPend = 1; return; }
+  posAoCarregar = alvo;
+  pausaPedida = pausado;
+  recarregarPausa = pausado;   // the loadCompleted seeks to alvo, then pauses if it was
+  tbqSegura = alvo; tbqSeguraEm = SDL_GetTicks();
+}
+#endif
+
 int video_tocar(const char *url) {
   fundoZerar();
+  tbq_tocar(); tbqSegura = -1;
   dvRecuado = 0;
   dtsTentou = 0; dtsRevisao = dtsCargaRevisao = 0; dtsSaida[0] = 0; dtsNativePending = 0; dtsEstado = 0;
   extSoAudio = 0; extReabrirPend = 0;
@@ -3501,6 +3618,12 @@ void video_bombear(void) {
   // sessao suspensa ou desistida.
   if (fundoVoltouPend) { fundoVoltouPend = 0; if (fundoSusp) fundoComecar(); }
   if (fundoSusp || fundoDesistiu) return;
+  if (tbqSegura >= 0 && (falhou || (pronto && tocando && !seekEnvEm) || SDL_GetTicks() - tbqSeguraEm > 20000u)) tbqSegura = -1;
+  { TbqVista v;
+    v.ativo = ligado && midia[0] && !falhou && !terminou; v.pronto = video_pronto(); v.tocando = tocando;
+    v.permitido = reconPermitida && !modoLoad; v.trailer = !reconPermitida;
+    v.pos = video_pos(); v.dur = video_duracao();
+    tbq_bombear(&v); }
   velBombear();
   mkvRetryBombear();
   acbBindRecolher();
@@ -3553,6 +3676,7 @@ void video_bombear(void) {
   }
   if (!dtsSessao) audioMkvOmitidas();
   if (dtsSessao) bombearDts();
+  else if (tbq_ativo()) { /* TorBox's stream (AAC, SDR): no DTS converter, no Dolby Vision path */ }
 #ifdef NV_MP4_BD_TEST
   else if(mp4TestPending && ligado && !modoLoad && urlAtual[0] && !dtsTentou) {
     dtsModoDv=1;
@@ -3666,6 +3790,8 @@ void video_bombear(void) {
   // Reabrindo depois da volta: a maquina dela decide erro, prazo e pausa; a
   // reconexao de sempre fica de fora ate ela terminar.
   if (fundoVigiar(SDL_GetTicks()) && (fundoRet || fundoDesistiu)) return;
+  // An error (or stall) on TorBox's burned stream: back to the original.
+  if (reconErroPend && tbq_ativo()) { reconErroPend = 0; nv_recon_zerar(&recon); (void)tbq_erro_player(reconErroRede ? 1 : 0); }
   if (reconErroPend) {
     int antes = recon.tentativa;
     reconErroPend = 0;
@@ -3859,6 +3985,7 @@ static int tocarInterno(const char *url, int comDV) {
   pthread_mutex_lock(&travaAmostra);
   posAmostra = 0; posAmostraEm = nv_ticks64();
   pthread_mutex_unlock(&travaAmostra);
+  amZerar();
   ackMidia = 0; ack_publicar();
   velEnviada = 100;   // pipeline novo nasce em 1x; video_bombear reaplica
   bufferandoDesde = 0;
@@ -3952,12 +4079,14 @@ static int tocarInterno(const char *url, int comDV) {
   dts_engine_set_source_workers(ajustes_buffer_native_connections());
   int nativePreset = ajustes_buffer_preset();
   if (!nativePreset && ajustes_buffer_native_connections() > 1) nativePreset = 1;
-  int ownBuffer = !modoLoad && moviebuffer_url(url,cabsHttp,
+  int ehTb = tbq_url_player() && !strcmp(url, tbq_url_player());   // TorBox's playlist: HLS, no add-on headers
+  int ownBuffer = !ehTb && !modoLoad && moviebuffer_url(url,cabsHttp,
       cacheboost_buffer_mb(nativePreset,memlog_livre_mb()),
       bufferedUrl,sizeof bufferedUrl);
   if(ownBuffer)loadUrl=bufferedUrl;
   { char hh[768];
     montarHttpHeader(hh, sizeof hh);
+    if (tbq_url_player() && !strcmp(url, tbq_url_player())) hh[0] = 0;   // TorBox's playlist: no add-on headers
     montarCarga(carga, sizeof carga, nv_media_url(loadUrl), modoLoad, dolby, hh,
                 expWin[0] ? expWin : "window_id_dummy",
                 ownBuffer ? 0 : ajustes_buffer_preset(), memlog_livre_mb());
@@ -4027,6 +4156,7 @@ void video_parar(void) {
   mp4TestPending=0;
 #endif
   fundoZerar();
+  tbq_tocar(); tbqSegura = -1;
   nv_recon_zerar(&recon);
   reconErroPend = 0;
   capmkv_zerar();   // fio de capitulos em voo nao alimenta o proximo titulo (como no .tpk)
@@ -4716,6 +4846,7 @@ static void seekAgora(double segundos) {
   if (dtsSessao) { dts_playback_seek(dtsSessao, segundos); return; }
 
   if (!ligado || !midia[0]) return;
+  tbq_buscar(segundos);   // the subtitle clock on TorBox's burned stream
   snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"position\":%d}",
            midia, (int)(segundos * 1000.0));
   chamar("seek", b, soLog);
@@ -4916,7 +5047,7 @@ void video_janela_fonte(int sx, int sy, int sw, int sh,
 }
 
 // Reabrindo depois da volta, o pipeline novo nasce em 0: a barra fica no ponto.
-double video_pos(void)      { return fundoRet || fundoSusp ? fundoAlvo : posSeg; }
+double video_pos(void)      { return fundoRet || fundoSusp ? fundoAlvo : tbqSegura >= 0 ? tbqSegura : posSeg; }
 double video_pos_amostra(Uint64 *t) {
   double p;
   pthread_mutex_lock(&travaAmostra);
@@ -5113,11 +5244,12 @@ unsigned video_bufferando_ms(void) {
   { Uint32 v = SDL_GetTicks() - d; return v ? (unsigned)v : 1u; }
 }
 
-int  video_n_audio(void)   { return nAudio; }
-int  video_n_legenda(void) { return nLeg; }
-const VideoFaixa *video_audio(int i)   { return (i >= 0 && i < nAudio) ? &faixaAudio[i] : NULL; }
-const VideoFaixa *video_legenda(int i) { return (i >= 0 && i < nLeg) ? &faixaLeg[i] : NULL; }
-int video_legenda_ordinal_mkv(int i) { return (i >= 0 && i < nLeg) ? faixaLeg[i].ordinalMkv : -1; }
+// While burned the menus are the file's tracks (tbqueima.h).
+int  video_n_audio(void)   { return tbq_ativo() ? tbq_n_audio() : nAudio; }
+int  video_n_legenda(void) { return tbq_ativo() ? tbq_n_legenda() : nLeg; }
+const VideoFaixa *video_audio(int i)   { if (tbq_ativo()) return tbq_audio(i); return (i >= 0 && i < nAudio) ? &faixaAudio[i] : NULL; }
+const VideoFaixa *video_legenda(int i) { if (tbq_ativo()) return tbq_legenda(i); return (i >= 0 && i < nLeg) ? &faixaLeg[i] : NULL; }
+int video_legenda_ordinal_mkv(int i) { const VideoFaixa *f = video_legenda(i); return f ? f->ordinalMkv : -1; }
 
 // Ver video.h. Derivado dos dois sinais que ja existem, sem estado novo: a
 // sonda "voltou" quando nao esta pendente nem rodando. Antes do sourceInfo os
@@ -5148,8 +5280,8 @@ void video_sondar_mkv_agora(void) {
   if (pthread_create(&fioMkv, NULL, lerMkv, NULL) != 0) fioMkvVivo = 0;
   else pthread_detach(fioMkv);
 }
-int  video_audio_atual(void)   { return audioAtual; }
-int  video_legenda_atual(void) { return legAtual; }
+int  video_audio_atual(void)   { return tbq_ativo() ? tbq_audio_atual() : audioAtual; }
+int  video_legenda_atual(void) { return tbq_ativo() ? -1 : legAtual; }
 int  video_tem_atmos(void)        { return vidAtmos; }
 // O SELO agora sai do PIPELINE, nao da afirmacao da fonte.
 //
@@ -5204,6 +5336,7 @@ void video_definir_dv(int dv) {
 
 void video_escolher_audio(int i) {
   char b[192];
+  if (tbq_escolher_audio(i) || tbq_ativo()) return;   // burned: another TorBox stream
   const VideoFaixa *f = video_audio(i);
   // The audio of another version: the rows are that file's tracks. Another one
   // reopens with it (audioext_escolher_faixa); the playing one does nothing.
@@ -5261,6 +5394,8 @@ void video_escolher_audio(int i) {
 
 void video_escolher_legenda(int i) {
   char b[192];
+  // TorBox's burned stream has no subtitle tracks: nothing goes to the pipeline.
+  if (tbq_ativo()) { legAtual = -1; legUrlAtual[0] = 0; return; }
   if (dtsSessao) {
     const VideoFaixa *f = video_legenda(i);
     if (i >= 0 && (!f || f->stream_index < 0)) return;
@@ -5296,7 +5431,7 @@ void video_escolher_legenda(int i) {
 // O estilo escolhido, guardado porque o PIPELINE NASCE A CADA LOAD e nao herda
 // nada do video anterior. Reaplicado em loadCompleted e sempre que a legenda e
 // (re)selecionada.
-static VideoLegendaEstilo estilo = { 120, 0, 0, 3, 1, 0, 0, 0 };
+static VideoLegendaEstilo estilo = { 120, 0, 0, 3, 1, 0, 100, 0 };
 static int temEstilo;
 
 static void aplicarEstilo(void) {

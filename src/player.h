@@ -152,6 +152,7 @@ void player_toast(const char *texto, unsigned ms);
 // O mesmo aviso com o icone (art/icones) e, `ambar` = 1, a cor de aviso: a
 // pilula da ilha abre com ele (plrilha.h). player_toast e o informativo.
 void player_toast_ex(const char *texto, unsigned ms, const char *icone, int ambar);
+void player_toast_apagar_se(const char *texto);
 void player_limpar_erro_fonte(void);   // fonte "morta" que voltou a entregar
 // FAROL (6B): o erro nativo ja normalizado do ultimo player_erro_fonte
 // (mesma idade da falha de resolverregra_falha_recente). `*foiDebrid` diz se a
@@ -241,6 +242,10 @@ int player_recarregar_vod(void);
 // fechar e abrir.
 void player_voltar_a_esperar(void);
 
+// An app-drawn text subtitle (main or second) is on screen or about to be
+// (tpkborda.c: the premultiplied layer). Marked by whoever draws one.
+void player_legenda_app_marcar(void);
+int  player_legenda_app_quer(void);
 int  player_aberto(void);   // 1 enquanto a tela existe, inclusive durante o fade de saida
 // Pedidos que so existem com um CANAL no ar (tipo "channel"/"tv"):
 // Live OK without controls, DOWN or BLUE requested the mini guide.

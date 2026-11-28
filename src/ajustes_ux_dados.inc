@@ -330,7 +330,10 @@ static const char *uxSinonimos(int op) {
     case AJ_LEG_ASS_PESO: return "legenda ass ssa anime estilo libass styled subtitles karaoke placas efeitos travando lenta pesada texto simples nitidez";
     case AJ_ABRIR_TOCANDO: return "abrir tocando ligou tocou minha noite canal pessoal autoplay iniciar reproduzindo tv linear zapping";
     case AJ_LEG_EVITAR_SDH: return "sdh cc surdos surdo hearing impaired descricao som legenda sem descricoes evitar nao escolher";
-    case AJ_LEG_SYNC_AUTO: case AJ_LEG_SYNC_AUDIO: return "sincronia sincronizar legenda audio fala falas atraso automatico sync subtitle speech";
+    case AJ_LEG_SYNC_AUTO: case AJ_LEG_SYNC_AUDIO: case AJ_LEG_SYNC_AUDIO_MOVEL: return "sincronia sincronizar legenda audio fala falas atraso automatico sync subtitle speech";
+    case AJ_LEG_QUEIMAR: return "queimar queimada legenda ass torbox burn burned in subtitle pro";
+    case AJ_TB_AUDIO: return "audio original passthrough torbox queimar burn in flac dts";
+    case AJ_TB_PLANO: return "torbox plano plan pro standard debrid";
     case AJ_AVANCADAS: return "avancado avancada avancados avancadas tecnico tecnica opcoes ocultas mostrar esconder advanced";
     case AJ_LOGO_TRAILER: return "trailer trailers logo marca titulo oled queimar burn-in esconder canto";
     case AJ_TRAILER_FONTE: return "trailer trailers fonte origem provedor apple imdb youtube";

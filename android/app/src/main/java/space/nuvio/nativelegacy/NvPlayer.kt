@@ -51,6 +51,9 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import space.nuvio.nativelegacy.audiosync.SyncLog
+import space.nuvio.nativelegacy.audiosync.selectedAudioFormat
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.WrappingMediaSource
 import androidx.media3.exoplayer.source.preload.PreloadException
@@ -98,6 +101,10 @@ object NvPlayer {
     private const val TELA_H = 1080
     private const val FAIXAS_MAX = 64 // NV_FAIXA_MAX do C
     private const val TIQUE_MS = 250L
+    // libass subtitle clock (src/video_android.c relogioRapido). currentPosition
+    // is used, not VideoFrameMetadataListener: with tunneling on, frame
+    // metadata never arrives (NuvioTV needed a position renderer for that).
+    private const val RELOGIO_MS = 40L
     private const val RETRY_DECODER_MS = 5000L
 
     private val principal = Handler(Looper.getMainLooper())
@@ -186,6 +193,8 @@ object NvPlayer {
     @JvmStatic external fun nativeLiveRequest(geracao: Int)
     @JvmStatic external fun nativePos(ms: Long, bufferFimMs: Long, live: Boolean,
                                       sampleBytes: Int, geracao: Int)
+    // Subtitle clock while libass draws (escolher(3, 1)): position only, 40 ms.
+    @JvmStatic external fun nativeRelogio(ms: Long, geracao: Int)
     @JvmStatic external fun nativeDecoder4k(hevc: Int, avc: Int, vp9: Int, av1: Int)
     @JvmStatic external fun nativeTela(hdr: Int, dv: Int)
     @JvmStatic external fun nativeAudioCap(truehd: Int, dts: Int, dtshd: Int, eac3: Int, ac3: Int)
@@ -195,8 +204,15 @@ object NvPlayer {
     @JvmStatic external fun nativeAudioLog(texto: String)
     @JvmStatic external fun nativeRetomada(geracao: Int, aceita: Int)
     @JvmStatic external fun nativeFitPassiva(rede: Long, geracao: Int, origem: String, kbps: IntArray, fimMs: Long)
-    @JvmStatic external fun nativeAudioPcm(pcm: ShortArray, n: Int, ptsUs: Long)
     @JvmStatic external fun nativeAudioEstado(fmt: Int)
+    // Reserva por audio da sincronia de legenda (ReservaAudio.kt, src/legsync.h).
+    @JvmStatic external fun nativeAudioSyncModelo(chave: String, de: LongArray, escala: DoubleArray,
+                                                  desloc: DoubleArray, estimado: Boolean)
+    @JvmStatic external fun nativeAudioSyncFalhou(chave: String, motivo: String)
+    @JvmStatic external fun nativeAudioSyncTrocar(chave: String, url: String)
+    @JvmStatic external fun nativeAudioSyncCandidatas(): String?
+    @JvmStatic external fun nativeAudioSyncFalas(url: String): String?
+    @JvmStatic external fun nativeAudioSyncLog(texto: String)
     // Estatisticas ao vivo (src/estatvivo.h), 1x/s pelo tique: bytes do socket
     // (-1 = esta abertura nao passou pelo ParaleloDataSource, ex. HLS), buffer
     // a frente e o alvo do DefaultLoadControl em ms, downloads ativos e pool, 1o byte,
@@ -205,12 +221,6 @@ object NvPlayer {
                                         primeiroByteMs: Int, perdidos: Long, quadros: Long, host: String,
                                         minMs: Int, alvoMb: Int, carregando: Int)
 
-    // F06 sincronia por audio (AudioSyncTap.kt / AudioSyncSink.kt). Fio de
-    // reproducao; o C so copia para um anel limitado (src/audsync.c).
-    private var tap = AudioSyncTap(
-        { pcm, n, pts -> try { nativeAudioPcm(pcm, n, pts) } catch (t: UnsatisfiedLinkError) { } },
-        { fmt -> try { nativeAudioEstado(fmt) } catch (t: UnsatisfiedLinkError) { } }
-    )
     private var recursosAtuais: RecursosPlayer? = null
 
     // F07 (src/video_android.c -> cacheboost.h): seek cache state of this open.
@@ -293,8 +303,11 @@ object NvPlayer {
             val b = try { Bitmap.createBitmap(160, (160 * videoH / videoW).coerceIn(16, 160), Bitmap.Config.ARGB_8888) }
                     catch (_: OutOfMemoryError) { pronto.countDown(); return@post }
             val pos = p.currentPosition
+            val inicioCopia = SystemClock.elapsedRealtime()
             try {
                 PixelCopy.request(sv, b, { r ->
+                    // The frame label is the position BEFORE the copy; log how far the player moved while it ran.
+                    Log.i("nuvio-miniatura", "[screen-capture] posBefore=$pos posAfter=${player?.currentPosition ?: -1} copyMs=${SystemClock.elapsedRealtime() - inicioCopia} result=$r")
                     if (r == PixelCopy.SUCCESS) saida = MiniaturaMotor.assinaturaDe(b, pos)
                     b.recycle(); pronto.countDown()
                 }, principal)
@@ -697,6 +710,7 @@ object NvPlayer {
     }
 
     private class RecursosPlayer(val carga: CargaPlayer, val alvoMs: Int, val idiomaAudio: String = "") {
+        val stereoDownmix = nativeStereoDownmix()
         lateinit var p: ExoPlayer
         lateinit var origem: OrigemPlayer
         lateinit var rede: (Long) -> DataSource.Factory
@@ -712,17 +726,17 @@ object NvPlayer {
         var bandaPreparo: DefaultBandwidthMeter? = null
         var liberado = false
         @Volatile var adotado = carga.adotada
-        @Volatile var audioFormato = AudioSyncTap.FMT_NENHUM
+        @Volatile var audioFormato = SaidaAudioSink.FMT_NENHUM
         @Volatile var velocidadePcm = false
         val proc = GanhoAudioProcessor().also { it.normalizar = normalizarVolume }
         val noite = NoiteAudioProcessor()
-        val tap = AudioSyncTap(
-            { pcm, n, pts -> if (adotado) try { nativeAudioPcm(pcm, n, pts) } catch (_: UnsatisfiedLinkError) {} },
-            { fmt ->
-                audioFormato = fmt
-                if (adotado) try { nativeAudioEstado(fmt) } catch (_: UnsatisfiedLinkError) {}
-            }
-        )
+        val estadoAudio: (Int) -> Unit = { fmt ->
+            audioFormato = fmt
+            if (adotado) try { nativeAudioEstado(fmt) } catch (_: UnsatisfiedLinkError) {}
+        }
+        // Reserva por audio da sincronia de legenda (Reshaped): uma por player,
+        // como o controlador dele; so ouve depois que o legsync arma.
+        var reserva: ReservaAudio? = null
         var cache: CacheMidia? = null
         var cacheEstado = CacheSessao.DESLIGADO
         fun construido() = ::p.isInitialized
@@ -786,6 +800,8 @@ object NvPlayer {
         if (r.construido()) liberarEmFundo(r.p, null) { liberarFontePreparo(r) }
         else liberarFontePreparo(r)
         r.cache?.liberar()
+        r.reserva?.let { principal.post { it.liberar() } }
+        r.reserva = null
     }
 
     @JvmOverloads @JvmStatic fun preparar(url: String, cabecalhos: String, inicioMs: Int, fracao: Int,
@@ -1026,7 +1042,7 @@ object NvPlayer {
             val r = s?.recursos
             if (preparoPedido == pedidosPreparo.get() && s != null && r != null && s.token == token &&
                 s.url == url && s.cab == cabecalhos && s.inicioMs == inicio && s.fracao == f &&
-                s.idiomaAudio == idiomaAudio &&
+                s.idiomaAudio == idiomaAudio && r.stereoDownmix == nativeStereoDownmix() &&
                 s.buffer == bufferPreset && s.cacheMb == cacheMbPedido && (!r.construido() || r.p.playerError == null) &&
                 (f == 0 || s.inicioAceito || s.fracaoPendente > 0)) {
                 preparo = null
@@ -1068,6 +1084,7 @@ object NvPlayer {
         camada.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or2, ob ->
             if (r - l != or2 - ol || b - t != ob - ot) reaplicarJanela()
         }
+        SyncLog.sink = { linha -> try { nativeAudioSyncLog(linha) } catch (_: UnsatisfiedLinkError) {} }
         try { nativeIniciar() } catch (e: UnsatisfiedLinkError) {
             Log.w(TAG, "nativeIniciar sem a lib ainda; o C acha a classe pelo ClassLoader da Activity: $e")
         }
@@ -1449,6 +1466,25 @@ object NvPlayer {
     }
     @JvmStatic fun escolher(tipo: Int, idx: Int) { principal.post { escolherMain(tipo, idx) } }
 
+    // --- reserva por audio da sincronia de legenda (src/legsync.c decide) ----
+    // Chamadas do fio do player C; tudo vai ao fio principal, no player atual.
+    @JvmStatic fun audioSyncArmar(dadosMoveis: Int) {
+        principal.post { recursosAtuais?.reserva?.armar(dadosMoveis != 0) }
+    }
+    @JvmStatic fun audioSyncAssumir(chave: String, idioma: String, inicios: LongArray, fins: LongArray,
+                                    textos: Array<String?>) {
+        val n = minOf(inicios.size, fins.size, textos.size)
+        val falas = List(n) { Triple(inicios[it], fins[it], textos[it].orEmpty()) }
+        principal.post { recursosAtuais?.reserva?.assumir(chave, idioma, falas) }
+    }
+    @JvmStatic fun audioSyncParar() {
+        principal.post { recursosAtuais?.reserva?.parar() }
+    }
+    private fun urlLocal(url: String): Boolean {
+        val host = runCatching { Uri.parse(url).host }.getOrNull()?.lowercase() ?: return false
+        return host == "localhost" || host == "::1" || host == "[::1]" || host.startsWith("127.")
+    }
+
     // --- abrir / liberar ------------------------------------------------------
 
     private fun itemMidia(url: String): MediaItem {
@@ -1634,20 +1670,26 @@ object NvPlayer {
             val token = if (preparando) 0L else medidor.sessao(geracao).also { medidorToken = it }
             val network = if (preparando) origemPreparo else r.rede(token)
             r.origem = OrigemPlayer(network, r.carga)
+            // The sync-by-audio listener (Reshaped's PlaybackAudioTap) and the PCM/bitstream
+            // report sit at the sink input (2.0.9).
+            val reserva = ReservaAudio(act).also { r.reserva = it }
             // Prefer FFmpeg only on the single retry after an audio decoder failure.
             // F06 tap is at the sink input; F07 gain stays in its processors.
             r.renderizadores = object : androidx.media3.exoplayer.DefaultRenderersFactory(act) {
                 override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
                                             enableAudioTrackPlaybackParams: Boolean): AudioSink =
                     // Sonic needs integer PCM; float output bypasses audio processors.
-                    AudioSyncSink(DefaultAudioSink.Builder(context).setEnableFloatOutput(false)
+                    SaidaAudioSink(reserva.controlador.wrapAudioSink(DefaultAudioSink.Builder(context).setEnableFloatOutput(false)
                         .setEnableAudioTrackPlaybackParams(false)
-                        .setAudioProcessors(arrayOf(r.noite, r.proc)).build(), r.tap, { r.velocidadePcm }, { r.adotado })
+                        .setAudioProcessors(if (r.stereoDownmix) arrayOf(stereoDownmixProcessor(), r.noite, r.proc) else arrayOf(r.noite, r.proc)).build()),
+                        r.estadoAudio, { r.velocidadePcm || r.stereoDownmix }, { r.adotado })
             }.setExtensionRendererMode(if (!preparando && preferirFfmpegAudio)
                 androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
                 else androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 .setEnableDecoderFallback(true)
-            r.fabricaMidia = DefaultMediaSourceFactory(act, ExtratoresSemRange(r.semRange))
+            // Reshaped's audio tap: compressed audio is copied as it is demuxed (ahead of playback).
+            // ExtratoresSemRange: a server that ignores Range plays MKV without the Cues.
+            r.fabricaMidia = DefaultMediaSourceFactory(act, reserva.controlador.wrap(ExtratoresSemRange(r.semRange)))
                 // ParaleloDataSource faz as tres tentativas de transporte;
                 // nao empilhar outra rodada invisivel do Loader antes da
                 // maquina de reconexao 3/10/25 s do nucleo.
@@ -1662,7 +1704,13 @@ object NvPlayer {
                     report = { Log.i(TAG, it) },
                     liveTsUri = Uri.parse(url).takeIf { live && LivePlaylistDataSource.isLiveTs(it) },
                 ))
+            // Spots across the film (Reshaped's AudioSpotSampler) read over their
+            // own plain connections; never with the limited (one-connection) mode.
+            reserva.controlador.onSourceChanged(url)
+            reserva.controlador.setSpotSource(url, url, http, DefaultExtractorsFactory(),
+                localEngine = limited || adaptativo || urlLocal(url))
             if (construir) construirPlayer(act, r)
+            Log.i(TAG, "[audio] stereoDownmix=${r.stereoDownmix} forcePcm=${r.stereoDownmix} tunnelingAllowed=${!r.stereoDownmix}")
             Log.i(TAG, "[player] buffer preset=$preset min=${minMs / 1000}s max=${maxMs / 1000}s teto=${bytes shr 20}MB preparo=$preparando")
             return r
         } catch (e: Exception) {
@@ -1679,7 +1727,7 @@ object NvPlayer {
         val seletor = if (r.idiomaAudio.isNotEmpty()) SeletorAudioPreparo(act, r.idiomaAudio)
                       else DefaultTrackSelector(act)
         seletor.parameters = seletor.parameters.buildUpon()
-            .setTunnelingEnabled(nativeTunneling()).build()
+            .setTunnelingEnabled(nativeTunneling() && !r.stereoDownmix).build()
         builder.setTrackSelector(seletor)
         r.fioPreparo?.let { builder.setPlaybackLooper(it.looper) }
         r.bandaPreparo?.let { builder.setBandwidthMeter(it) }
@@ -1769,8 +1817,6 @@ object NvPlayer {
             thumbnailLoading = true
 
             processador = r.proc
-            r.tap.ligado = tap.ligado
-            tap = r.tap
             cacheMidia = r.cache; cacheEstado = r.cacheEstado
             if (preparada == null && r.cache != null) { tituloAberto = titulo; chaveAberta = url.substringBefore('#') }
             bufferAlvoMs = r.alvoMs; bufferMinMs = r.carga.minMs; bufferBytes = r.carga.bytes
@@ -1903,7 +1949,10 @@ object NvPlayer {
             try { sv?.layoutParams = FrameLayout.LayoutParams(1, 1) } catch (e: Exception) { }
             // A superficie velha fica com o player velho; a proxima abertura cria outra.
             superficie = null
-            liberarEmFundo(p, sv) { recursos?.let { liberarFontePreparo(it) } }
+            liberarEmFundo(p, sv) {
+                recursos?.let { liberarFontePreparo(it) }
+                recursos?.reserva?.liberar(); recursos?.reserva = null
+            }
         }
         // F07: the session cache goes with its player (released and deleted
         // off the main thread, after the canceled loaders unwind).
@@ -1915,8 +1964,7 @@ object NvPlayer {
         cacheTiques = 0
         processador = null
         // Depois do release (o fio de reproducao ja parou): sem audio decodificado.
-        tap.encerrar()
-        try { nativeAudioEstado(AudioSyncTap.FMT_NENHUM) } catch (_: UnsatisfiedLinkError) {}
+        try { nativeAudioEstado(SaidaAudioSink.FMT_NENHUM) } catch (_: UnsatisfiedLinkError) {}
         superficie?.visibility = View.GONE
         afrTitulo = ""
         afrRestaurar()
@@ -1985,6 +2033,28 @@ object NvPlayer {
         Handler(p.applicationLooper).post(corpo)
     }
 
+    // Relogio rapido da legenda ASS: so com o libass desenhando (o C liga e
+    // desliga). Uma unica corrida por vez; morre sozinho com a sessao.
+    private var relogioRapido = false
+    private var relogioSessao = -1
+    private fun relogioLigar(sim: Boolean) {
+        relogioRapido = sim
+        if (sim && relogioSessao != sessao) {
+            relogioSessao = sessao
+            principal.postDelayed(relogio(sessao), RELOGIO_MS)
+        }
+    }
+    private fun relogio(minha: Int): Runnable = object : Runnable {
+        override fun run() {
+            if (!atual(minha) || !relogioRapido) { if (relogioSessao == minha) relogioSessao = -1; return }
+            val p = player ?: run { relogioSessao = -1; return }
+            if (p.isPlaying && !p.isCurrentMediaItemLive) {
+                try { nativeRelogio(p.currentPosition, geracaoNative) } catch (e: UnsatisfiedLinkError) { }
+            }
+            principal.postDelayed(this, RELOGIO_MS)
+        }
+    }
+
     // Tique de 250 ms: a posicao que o C le sem esperar ninguem.
     private fun tique(minha: Int): Runnable = object : Runnable {
         override fun run() {
@@ -1995,6 +2065,7 @@ object NvPlayer {
             try { nativePos(p.currentPosition, p.bufferedPosition, p.isCurrentMediaItemLive,
                 recursosAtuais?.carga?.allocator?.totalBytesAllocated ?: -1, geracaoNative)
             } catch (e: UnsatisfiedLinkError) { }
+            recursosAtuais?.reserva?.tique(p.currentPosition, p.duration.takeIf { it != C.TIME_UNSET } ?: 0L)
             thumbnailBufferMs = (p.bufferedPosition - p.currentPosition).coerceAtLeast(0)
             thumbnailAllocatedBytes = recursosAtuais?.carga?.allocator?.totalBytesAllocated?.toLong() ?: -1L
             thumbnailTargetBytes = recursosAtuais?.carga?.bytes?.toLong() ?: -1L
@@ -2390,7 +2461,7 @@ object NvPlayer {
 
     private fun escolherMain(tipo: Int, idx: Int) {
         if (tipo == 2) { atrasoMs = idx; return }
-        if (tipo == 3) { tap.ligado = idx != 0; return }   // F06: escuta de PCM liga/desliga
+        if (tipo == 3) { relogioLigar(idx != 0); return }
         val p = player ?: return
         try {
             val par = p.trackSelectionParameters.buildUpon()
@@ -2546,6 +2617,7 @@ object NvPlayer {
             if (!atual(minha)) return
             publicarFaixas(tracks)
             relatarPreviewAudio()
+            recursosAtuais?.reserva?.controlador?.onAudioTrackSelected(tracks.selectedAudioFormat())
             for (g in tracks.groups) if (g.type == C.TRACK_TYPE_AUDIO) {
                 for (i in 0 until g.length) if (g.isTrackSelected(i)) {
                     val f = g.getTrackFormat(i)

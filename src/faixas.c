@@ -14,6 +14,7 @@
 #else
 #endif
 #include "video.h"
+#include "passo.h"
 #include "xtream.h"
 #include "addons.h"
 #include "gfx.h"
@@ -22,8 +23,10 @@
 #include "layout.h"
 #include "legenda.h"
 #include "mkvass.h"
+#include "tbburn.h"
 #include "assrender.h"
 #include "ajustes.h"
+#include "legenda2.h"
 #include "catalogo.h"
 #include "linguas.h"
 #include "video_faixa_rotulo.h"
@@ -58,10 +61,8 @@
 #include <stdlib.h>
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
-#ifdef NV_TPK
-#include "assperf.h"
+#include "assperf.h"   // ASS_NOVO: the new engine's Subtitles > Style rows
 #include "legimagem.h"
-#endif
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -162,6 +163,11 @@ static int legOverlay = -1, legOverlayNoGo = -1;
 // sonda corre (disparada na hora); quando ela volta, faixas_atualizar decide
 // e diz no log por que ficou onde ficou.
 static int legOverlayEsperando = -1;
+// The probe came back while the player was being reopened on the same source
+// (owner 23/11/2026, log 11): the TV's track list was empty or reset, so the
+// decision waits for it - from that moment, at most LEG_ESPERA_REAB_MS.
+#define LEG_ESPERA_REAB_MS 6000u
+static Uint32 legOverlayEsperaReab;   // 0 = not waiting
 
 // LEGENDA AUTOMATICA DA SESSAO (#129): 1 do inicio de uma reproducao ate a
 // decisao (ligou, nao havia o que ligar, ou a pessoa escolheu na folha).
@@ -206,13 +212,17 @@ static int ehAss(const VideoFaixa *f) {
 // #421: texto embutido usa o mesmo overlay das externas. Android ja recebe
 // os cues do Media3; la so ASS continua pelo colhedor.
 #ifdef NV_ANDROID
-#define FX_TEXTO_OVERLAY 0
+// TorBox burn-in (tbqueima.h): TorBox's stream has no subtitle tracks, so the
+// file's text tracks come to the app while burned.
+#include "tbqueima.h"
+#define FX_TEXTO_OVERLAY (tbq_ativo())
 #else
 #define FX_TEXTO_OVERLAY 1
 #endif
-// PGS: o app decodifica e desenha (imgsub) no .tpk e na LG; as outras seguem.
+// PGS: o app decodifica e desenha (imgsub) no .tpk, na LG e no Android (o
+// Media3 so entrega o bitmap como cue, que o nativeLegenda nao le).
 static int ehPgs(const VideoFaixa *f) {
-#if defined(NV_TPK) || defined(NV_WEBOS)
+#if defined(NV_TPK) || defined(NV_WEBOS) || defined(NV_ANDROID)
   return f && faixasmkv_imagem_overlay(f->codec);
 #else
   (void)f; return 0;
@@ -494,9 +504,31 @@ static int autoTroca(const char *idioma, const uint64_t *tent, int n, int voltar
   return 0;
 }
 
+// A troca pedida pela RESERVA POR AUDIO (Android, 06/11): o audio encaixa a
+// legenda de add-on com esta URL. Liga pelo mesmo caminho; a pilula segue.
+static int autoTrocaUrl(const char *url, char *nome, unsigned tamNome) {
+  Legenda *v = malloc(sizeof *v * LEG_MAX);
+  int nv, j, ok = 0;
+  if (!v || !url || !url[0]) { free(v); return 0; }
+  nv = addons_legendas_copiar(v, LEG_MAX, NULL, NULL);
+  for (j = 0; j < nv && !ok; j++) {
+    if (strcmp(v[j].url, url)) continue;
+    snprintf(nome, tamNome, "%s", v[j].provedor[0] ? v[j].provedor : v[j].rotulo);
+    pil.troca = 1;
+    emTroca = 1; faixas_escolher_externa(&v[j]); emTroca = 0;
+    pilProvedorCurto(nome, pilProvedor, sizeof pilProvedor); pilHash = legsync_hash_url(v[j].url);
+    if (pil.espera) pilEsperaHash = pilHash;
+    if (pil.estado == PIL_APLICADA && !pil.espera) pilIr(PIL_SINCRONIZANDO, pilAgora());
+    ok = 1;
+  }
+  free(v);
+  return ok;
+}
+
 static void reiniciarFaixas(int preservarPrebusca) {
   legsync_definir_trocador(autoTroca);
-  legExterna = -1; legExternaId[0] = 0; legOverlay = legOverlayNoGo = legOverlayEsperando = -1; aberta = 0;
+  legsync_definir_trocador_url(autoTrocaUrl);
+  legExterna = -1; legExternaId[0] = 0; legOverlay = legOverlayNoGo = legOverlayEsperando = -1; legOverlayEsperaReab = 0; aberta = 0;
   legOverlayFalhas = legOverlayRecusas = legOverlayNoGoEstado = 0; legOverlayRetomar = 0;
   legOverlayTV = legOverlayColhidos = 0;
   if (!preservarPrebusca) mkvass_parar();
@@ -611,6 +643,9 @@ void faixas_idioma_principal_atualizar(void) {
   audioext_idioma_principal_definir(f ? f->idioma : "");
 }
 void faixas_abrir_em(int col) {
+#ifdef NV_TB_QUEIMA
+  video_tpk_tba_soltar();   // a value changed without OK last time is not kept
+#endif
   int n;
 #if defined(NV_TPK) || defined(NV_WEBOS)
   printf("[faixas] sheet opened: %s\n", col == 1 ? "subtitles" : "audio"); fflush(stdout);
@@ -834,8 +869,18 @@ static unsigned extGeracao, extRevisao, extAddonsVer, extVersaoLista;
 static unsigned extGeracao, extRevisao, extAddonsVer;
 #endif
 static int extListaN = -1;
+// Original audio with TorBox burn-in (tbburn.h): rows under the audio tracks
+// (.tpk only; tbqueima.c answers 0 elsewhere). While they show, the audio
+// sheet is the plain track list: the donor's language pages do not apply to
+// TorBox's stream.
+#ifdef NV_TB_QUEIMA
+static int nTba(void) { return video_tpk_tba_linhas(); }
+#else
+static int nTba(void) { return 0; }
+#endif
 #if defined(NV_TPK) || defined(NV_WEBOS)
 static int extMenu(void) {
+  if (nTba()) return 0;
 #if defined(NV_TPK) || defined(NV_WEBOS)   /* the donor server (dts/doador_tpk.h; doador_webos.c on LG) */
   // The donor server opens MKV and MP4 only: a playing file of another kind
   // (owner's log 6, a TS/M2TS REMUX) gets no "other source" versions.
@@ -1127,7 +1172,8 @@ static int nEst(void);
 static int nLinhas(int col) {
   if (col == FX_COL_ESTILO) return nEst();
 #if defined(NV_TPK) || defined(NV_WEBOS)
-  if (col == 0) { if (extMenu()) { auMontar(); return auLN; } return video_n_audio(); }
+  // Original audio with TorBox burn-in: its row under the tracks (extMenu() is 0 then).
+  if (col == 0) { if (extMenu()) { auMontar(); return auLN; } return video_n_audio() + nTba(); }
 #else
   if (col == 0) { int n = video_n_audio(); return n + nExtras(); }
 #endif
@@ -1141,26 +1187,61 @@ static int nLinhas(int col) {
 // linha restaura o conjunto inteiro sem exigir dezenas de toques no controle.
 enum { EST_FONTE = 1, EST_COR = 2, EST_RESTAURAR = 9, EST_COR_BORDA = 10,
        EST_ESPACO, EST_FUNDO_OPAC,
-#ifdef NV_TPK
+#if ASS_NOVO
        /* ASS/SSA tracks on the .tpk (owner 26-27/10): with libass on, the
         * column is size and opacity of the dialogue, delay, contrast, gamma,
         * render resolution, picture sync, libass itself and Restore
         * defaults (always the last cell). With libass off it is the ordinary
         * column plus the libass row, Restore defaults last. */
        EST_LIBASS, EST_ASS_TAM, EST_ASS_OPAC, EST_CONTRASTE, EST_GAMA, EST_ESCALA, EST_SINC,
+       /* The renderer test rows (Custom auto's text / blur, Every frame,
+        * Renderer preset and the KeijoMika rows) are gone: fixed values
+        * since 23/11/2026 (assperf.h). */
 #endif
+       /* MAIN / SECOND (owner 12/11): "Edit" switches the column between the
+        * main subtitle and the second one (shown only while a second subtitle
+        * is on). The second's cells are the same saved values as Settings >
+        * Second subtitle. EST_QUEIMADA: the main is burned in by TorBox
+        * (tbburn.h), nothing of it to style here. */
+       EST_ALVO,
+       EST2_TAM, EST2_FONTE, EST2_COR, EST2_OPAC, EST2_FUNDO, EST2_POSICAO, EST2_LUGAR,
+       EST2_BORDA, EST2_COR_BORDA, EST2_NEGRITO, EST2_ATRASO, EST2_RESTAURAR,
        EST_TOTAL };
 static const char *const EST_ROT[EST_TOTAL] = {
   "Tamanho", "Fonte OpenSubtitles", "Cor", "Opacidade", "Fundo", "Posição", "Borda", "Atraso",
   "Negrito", "Restaurar padrão", "Cor da borda", "Espaçamento", "Opacidade do fundo"
-#ifdef NV_TPK
+#if ASS_NOVO
   , "libass", "Tamanho", "Opacidade", "Contraste", "Gama", "Resolução das legendas", "Sincronia com a imagem"
 #endif
+  , "Editar",
+  "Tamanho", "Fonte da legenda", "Cor", "Opacidade", "Fundo", "Posição", "Posição da segunda legenda",
+  "Borda", "Cor da borda", "Negrito", "Atraso", "Restaurar padrão"
 };
+/* The second subtitle's setting behind each EST2_ cell (ajustes.h AJ2_*); -1 for
+ * Delay (legenda2's manual offset, like the selector's Delay row) and Restore. */
+static int est2Op(int i) {
+  switch (i) {
+    case EST2_TAM: return ajustes_leg2_op(AJ2_TAMANHO);
+    case EST2_FONTE: return ajustes_leg2_op(AJ2_FONTE);
+    case EST2_COR: return ajustes_leg2_op(AJ2_COR);
+    case EST2_OPAC: return ajustes_leg2_op(AJ2_OPACIDADE);
+    case EST2_FUNDO: return ajustes_leg2_op(AJ2_FUNDO);
+    case EST2_POSICAO: return ajustes_leg2_op(AJ2_POSICAO);
+    case EST2_LUGAR: return ajustes_leg2_op(AJ2_LUGAR);
+    case EST2_BORDA: return ajustes_leg2_op(AJ2_BORDA);
+    case EST2_COR_BORDA: return ajustes_leg2_op(AJ2_COR_BORDA);
+    case EST2_NEGRITO: return ajustes_leg2_op(AJ2_NEGRITO);
+    default: return -1;
+  }
+}
+static int estAlvo;          // 0 = the main subtitle, 1 = the second
+static int estAlvoMexeu;     // the person picked; burn-in no longer opens on Second
+static int estSegunda(void) { return legenda2_estado() == LEG2_ATIVA; }
+
 
 /* The rows on screen (positions in the grid) -> row ids above. */
 static int estLinhas[EST_TOTAL], estNLinhas;
-#ifdef NV_TPK
+#if ASS_NOVO
 static int sincPesada;   // Picture sync: 0 = Left/Right edit normal scenes, 1 = busy scenes
 static void escolherLegenda(int i);
 static int legendaAtiva(void);
@@ -1172,15 +1253,27 @@ static int estFaixaAss(void) {
 static void estMapa(void) {
   int i;
   estNLinhas = 0;
-#ifdef NV_TPK
-  /* As linhas de ASS (contraste, gama, resolucao, sync...) so existem com o
-   * motor novo ligado (chave dos Ajustes): no motor antigo e o painel de
-   * sempre, como antes de 23/10. */
+  if (!estSegunda()) { estAlvo = 0; estAlvoMexeu = 0; }
+  else {
+    estLinhas[estNLinhas++] = EST_ALVO;
+  }
+  if (estAlvo == 1) {
+    for (i = EST2_TAM; i <= EST2_RESTAURAR; i++) estLinhas[estNLinhas++] = i;
+    return;
+  }
+
+#if ASS_NOVO
   if (ass_novo_ligado() && estFaixaAss()) {
     if (assperf_get(AP_LIBASS)) {
-      static const int L[] = { EST_ASS_TAM, EST_ASS_OPAC, 7, EST_CONTRASTE, EST_GAMA, EST_ESCALA, EST_SINC,
+      /* libass's dialogue Size/Opacity, then the engine rows. */
+      /* Picture sync (legimagem.c) is the Samsung TV's picture delay: .tpk only. */
+      static const int L[] = { EST_ASS_TAM, EST_ASS_OPAC, 7, EST_CONTRASTE, EST_GAMA, EST_ESCALA,
+#ifdef NV_TPK
+                               EST_SINC,
+#endif
                                EST_LIBASS, EST_RESTAURAR };
-      for (i = 0; i < (int)(sizeof L / sizeof L[0]); i++) estLinhas[estNLinhas++] = L[i];
+      int nL = (int)(sizeof L / sizeof L[0]);
+      for (i = 0; i < nL; i++) estLinhas[estNLinhas++] = L[i];
       return;
     }
     /* Restore defaults stays the last cell (owner 27/10), after libass. */
@@ -1194,14 +1287,12 @@ static void estMapa(void) {
 }
 static int nEst(void) { estMapa(); return estNLinhas; }
 static int estId(int pos) { estMapa(); return pos >= 0 && pos < estNLinhas ? estLinhas[pos] : -1; }
-#ifdef NV_TPK
 static int estPos(int id) {
   int i;
   estMapa();
   for (i = 0; i < estNLinhas; i++) if (estLinhas[i] == id) return i;
   return 0;
 }
-#endif
 static const char *const EST_BORDA[3] = { "Nenhuma", "Contorno", "Sombra" };
 
 /* Com o ASS desenhado pelo libass, fonte, cor, fundo, posicao, borda, negrito
@@ -1225,7 +1316,7 @@ static int estCampoAss(int linha) {
 static int estiloPreservadoAss(int linha) {
   int campo = estCampoAss(linha);
   if (!campo || !assrender_ativo() || assrender_texto_simples()) return 0;
-#ifdef NV_TPK
+#if ASS_NOVO
   /* Styled ASS is drawn as the author made it (new engine, assperf.h). */
   if (ass_novo_ligado()) return 1;
 #endif
@@ -1265,16 +1356,16 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
       int c = e->corBorda >= 0 && e->corBorda < VIDEO_LEG_NCORES ? e->corBorda : 0;
       snprintf(dst, tam, "%s", VIDEO_LEG_CORES_PT[c ? c - 1 : VIDEO_LEG_NCORES - 1]);
       break; }
-#ifdef NV_TPK
+#if ASS_NOVO
     case EST_LIBASS: snprintf(dst, tam, "%s", i18n(assperf_get(AP_LIBASS) ? "Ligado" : "Desligado")); break;
     case EST_ASS_TAM: snprintf(dst, tam, "%d%%", assperf_get(AP_ASSTAM)); break;
     case EST_ASS_OPAC: snprintf(dst, tam, "%d%%", assperf_get(AP_ASSOPAC)); break;
-    case EST_CONTRASTE: snprintf(dst, tam, "%d", 30 - assperf_get(AP_CONTRASTE)); break;
-    case EST_GAMA: { int g = assperf_get(AP_GAMA); g = g <= 5 ? -g : 11 - g;
+    case EST_CONTRASTE: snprintf(dst, tam, "%d", 30 + assperf_get(AP_CONTRASTE)); break;
+    case EST_GAMA: { int g = assperf_get(AP_GAMA);
       if (g) snprintf(dst, tam, "%+d", g); else snprintf(dst, tam, "%s", i18n("Desligado"));
       break; }
     case EST_ESCALA: { int v = assperf_get(AP_ESCALA);
-      snprintf(dst, tam, "%s", v == 5 ? i18n("Automático") : v == 2 ? "75%" : "100%");
+      snprintf(dst, tam, "%s", i18n(v == AP_RES_MEDIO ? "Auto médio" : v == AP_RES_ALTO ? "Auto alto" : "Auto baixo"));
       break; }
     case EST_SINC: { int lv, ps, ag;
       legimagem_valores(&lv, &ps, &ag);
@@ -1282,6 +1373,15 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
       else snprintf(dst, tam, "%d / %d ms", lv, ps);
       break; }
 #endif
+    case EST_ALVO: snprintf(dst, tam, "%s", i18n(estAlvo ? "Segunda legenda" : "Legenda principal")); break;
+    case EST2_ATRASO: {
+      int a = legenda2_offset_manual();
+      if (!a) snprintf(dst, tam, "0 s");
+      else    { snprintf(dst, tam, "%+.2f s", a / 1000.0f); plrui_decimal(dst); }
+      break; }
+    case EST2_TAM: case EST2_FONTE: case EST2_COR: case EST2_OPAC: case EST2_FUNDO: case EST2_POSICAO:
+    case EST2_LUGAR: case EST2_BORDA: case EST2_COR_BORDA: case EST2_NEGRITO:
+      snprintf(dst, tam, "%s", i18n(ajustes_op_texto(est2Op(linha)))); break;
     case EST_ESPACO: snprintf(dst, tam, "%d px", video_leg_espaco(e)); break;
     case EST_FUNDO_OPAC: snprintf(dst, tam, "%d%%", video_leg_fundo_opacidade(e)); break;
     default: dst[0] = 0; break;   // "Restaurar padrao" e acao, nao valor
@@ -1293,12 +1393,18 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
 // Atraso) abrem um controle dentro do painel (ver estiloTecla).
 static void ciclarEstilo(int linha) {
   VideoLegendaEstilo *e = player_leg_estilo();
+  if (linha == EST_ALVO) { estAlvo = !estAlvo; estAlvoMexeu = 1; foco[FX_COL_ESTILO] = 0; return; }
+  if (linha == EST2_RESTAURAR) {
+    ajustes_leg2_restaurar();
+    legenda2_definir_offset_manual(0);
+    return;
+  }
   switch (linha) {
     case 4: e->fundo   = e->fundo ? 0 : 1; player_leg_estilo_tocou(PLR_LEG_FUNDO); break;
     case 6: e->borda   = (e->borda + 1) % 3; player_leg_estilo_tocou(PLR_LEG_BORDA); break;
     case 8: e->negrito = !e->negrito; player_leg_estilo_tocou(PLR_LEG_NEGRITO); break;
     case EST_RESTAURAR:
-#ifdef NV_TPK
+#if ASS_NOVO
       if (estFaixaAss() && assperf_get(AP_LIBASS)) {
         assperf_restaurar();
         legimagem_restaurar();
@@ -1309,10 +1415,11 @@ static void ciclarEstilo(int linha) {
 #endif
       player_leg_estilo_restaurar();
       return;
-#ifdef NV_TPK
-    case EST_ESCALA: {   // Auto -> 100 % -> 75 %
+#if ASS_NOVO
+    case EST_ESCALA: {   // Low -> Medium -> High auto (owner 23/11/2026: Custom auto gone)
       int v = assperf_get(AP_ESCALA);
-      assperf_definir(AP_ESCALA, v == 5 ? 0 : v == 0 ? 2 : 5);
+      assperf_definir(AP_ESCALA, v == AP_RES_BAIXO ? AP_RES_MEDIO : v == AP_RES_MEDIO ? AP_RES_ALTO : AP_RES_BAIXO);
+      foco[FX_COL_ESTILO] = estPos(EST_ESCALA);
       return; }
     case EST_LIBASS:
       /* The same track again, so libass takes it (or lets it go). */
@@ -1340,19 +1447,26 @@ static const EstSlider EST_SL[EST_TOTAL] = {
   [3] = { 5, 100, 5, 5, 1 },                                      // Opacidade: 5..100%, step 5%
   [5] = { 0, 7, 1, 1, 1 },                                        // Posicao: 8 niveis
   [7] = { -LEGUI_ATRASO_MAX, LEGUI_ATRASO_MAX, 100, 500, 4 },     // Atraso: 0,1 s / 0,5 s
-#ifdef NV_TPK
+#if ASS_NOVO
   [EST_ASS_TAM] = { 50, 200, 5, 10, 2 },                          // dialogue size %
   [EST_ASS_OPAC] = { 20, 100, 5, 10, 1 },                         // dialogue opacity %
-  [EST_CONTRASTE] = { 0, 30, 1, 1, 1 },                           // the TV's numbers
-  [EST_GAMA] = { -5, 5, 1, 1, 1 },
+  [EST_CONTRASTE] = { 0, 50, 1, 5, 2 },                           // the TV's numbers, its whole range
+  [EST_GAMA] = { -20, 20, 1, 5, 2 },                              // past the TV's -5..+5 (owner 16/11/2026)
 #endif
+  // The second subtitle: steps through the choices of its setting (the value
+  // shown is the setting's own text); Delay in ms like the main.
+  [EST2_TAM] = { 0, 26, 1, 1, 1 }, [EST2_FONTE] = { 0, TXT_FAMILIA_N, 1, 1, 1 },
+  [EST2_COR] = { 0, 6, 1, 1, 1 }, [EST2_OPAC] = { 0, LEG_OPAC_N, 1, 1, 1 }, [EST2_FUNDO] = { 0, 5, 1, 1, 1 },
+  [EST2_POSICAO] = { 0, 8, 1, 1, 1 }, [EST2_LUGAR] = { 0, 1, 1, 1, 1 }, [EST2_BORDA] = { 0, 3, 1, 1, 1 },
+  [EST2_COR_BORDA] = { 0, VIDEO_LEG_NCORES, 1, 1, 1 }, [EST2_NEGRITO] = { 0, 2, 1, 1, 1 },
+  [EST2_ATRASO] = { -LEGUI_ATRASO_MAX, LEGUI_ATRASO_MAX, 100, 500, 4 },
   [EST_ESPACO] = { VIDEO_LEG_ESPACO_MIN, VIDEO_LEG_ESPACO_MAX, 1, 5, 4 },  // Espacamento: 1 px / 5 px
   [EST_FUNDO_OPAC] = { 0, 100, 5, 10, 4 },                        // Opacidade do fundo: 5% / 10%
 };
 static int estSlider(int i) { return i >= 0 && i < EST_TOTAL && EST_SL[i].max > EST_SL[i].min; }
 // 0 = sem controle, 1 = slider, 2 = paleta, 3 = lista de fontes, 4 = picture sync.
 static int estTipo(int i) {
-#ifdef NV_TPK
+#if ASS_NOVO
   if (i == EST_SINC) return 4;
 #endif
   return estSlider(i) ? 1 : i == EST_COR || i == EST_COR_BORDA ? 2 : i == EST_FONTE ? 3 : 0;
@@ -1367,12 +1481,14 @@ static float ctlAmostra[VIDEO_LEG_NCORES];   // 0..1: a amostra em foco cresce
 
 static int estLer(int i) {
   const VideoLegendaEstilo *e = player_leg_estilo();
+  if (i == EST2_ATRASO) return legenda2_offset_manual();
+  if (est2Op(i) >= 0) return ajustes_op_indice(est2Op(i));
   switch (i) {
-#ifdef NV_TPK
+#if ASS_NOVO
     case EST_ASS_TAM: return assperf_get(AP_ASSTAM);
     case EST_ASS_OPAC: return assperf_get(AP_ASSOPAC);
-    case EST_CONTRASTE: return 30 - assperf_get(AP_CONTRASTE);
-    case EST_GAMA: { int g = assperf_get(AP_GAMA); return g <= 5 ? -g : 11 - g; }
+    case EST_CONTRASTE: return 30 + assperf_get(AP_CONTRASTE);
+    case EST_GAMA: return assperf_get(AP_GAMA);
 #endif
     case 0: return e->tamanho;
     case 3: return leg_opacidade_pct(e->opacidade);
@@ -1386,12 +1502,19 @@ static void estGravar(int i, int v) {
   VideoLegendaEstilo *e = player_leg_estilo();
   const EstSlider *s = &EST_SL[i];
   v = v < s->min ? s->min : v > s->max ? s->max : v;
+  if (i == EST2_ATRASO) { legenda2_definir_offset_manual(v); return; }
+  if (est2Op(i) >= 0) {
+    int n = ajustes_op_n(est2Op(i));
+    if (n > 0 && v >= n) v = n - 1;
+    ajustes_op_definir(est2Op(i), v);
+    return;
+  }
   switch (i) {
-#ifdef NV_TPK
+#if ASS_NOVO
     case EST_ASS_TAM: assperf_definir(AP_ASSTAM, v); return;
     case EST_ASS_OPAC: assperf_definir(AP_ASSOPAC, v); return;
-    case EST_CONTRASTE: assperf_definir(AP_CONTRASTE, 30 - v); return;
-    case EST_GAMA: assperf_definir(AP_GAMA, v == 0 ? 0 : v < 0 ? -v : 11 - v); return;
+    case EST_CONTRASTE: assperf_definir(AP_CONTRASTE, v - 30); return;
+    case EST_GAMA: assperf_definir(AP_GAMA, v); return;
 #endif
     case 0: e->tamanho = v; break;
     case 3: e->opacidade = leg_opacidade_modo(v); break;
@@ -1520,7 +1643,7 @@ static void escolherLegenda(int i) {
     // v1.4.7), adota o fio vivo com o que ele ja leu antes do video — parar
     // aqui jogaria isso fora.
     if (!vaiAoApp) mkvass_parar();
-    legOverlay = -1; legOverlayEsperando = -1; legOverlayRetomar = 0; legOverlayTV = 0;
+    legOverlay = -1; legOverlayEsperando = -1; legOverlayEsperaReab = 0; legOverlayRetomar = 0; legOverlayTV = 0;
     if (i < 0)        { pilZerar(); pil.espera = 0; video_escolher_legenda(-1); legenda_desligar(); legExterna = -1; legExternaId[0] = 0;
                         legsync_primaria_outra(0); }   // F05: sem externa, sem AutoSync
     else if (i < emb) {
@@ -1553,7 +1676,7 @@ static void escolherLegenda(int i) {
           // NAO recebe a faixa por enquanto. Se for ASS/PGS o app desenha; o
           // desenhista da TV com ASS trava (pedido do dono, 23/10). Quando a
           // sonda voltar, faixas_atualizar decide: app ou TV.
-          legOverlayEsperando = i;
+          legOverlayEsperando = i; legOverlayEsperaReab = 0;
           video_sondar_mkv_agora();
           printf("[legenda] faixa %d (%s): waiting for the file check before choosing app or TV (TV subtitles off meanwhile)\n",
                  i, f->rotulo);
@@ -1641,8 +1764,6 @@ static void lembrarManual(int i) {
 
 // A escolha de audio da pessoa (folha de faixas) e a do Farol (#16) passam por aqui.
 static void escolherAudioLembrando(int i) {
-  // F06: outra faixa de audio = outras falas; a escuta em curso nao vale mais.
-  if (video_audio_atual() != i) legsync_audio_trocou();
   // A ordem automatica (audioescolha.h) volta a esta faixa neste titulo, e
   // nos outros episodios: gravada no perfil (audiomemoria.h), com o numero
   // dela para a mesma release (bingeGroup).
@@ -1699,7 +1820,6 @@ static void extUsar(const AudioExtCand *c, const AudioExtFaixa *faixa) {
   const AudioExtEntrada *en = c ? extEntIdx(c->indice) : NULL;
   char t[224];
   if (!st || !en) return;
-  legsync_audio_trocou();
   // The pick first: the series memory takes the series from the mark it sets
   // (the first pick of an episode had none, and nothing was remembered).
 #if defined(NV_TPK) || defined(NV_WEBOS)
@@ -1766,7 +1886,6 @@ static void aplicar(void) {
   if (coluna == 0 && extMenu() && audioext_tocando()) {
     if (foco[0] != video_audio_atual()) {
 #endif
-      legsync_audio_trocou();
 #if defined(NV_TPK) || defined(NV_WEBOS)
       video_escolher_audio(i);
 #else
@@ -1786,7 +1905,6 @@ static void aplicarFaixaArquivo(int i) {
   const VideoFaixa *f = arqFaixa(i);
   if (!f) return;
   if (i == video_audio_arquivo_atual()) return;
-  legsync_audio_trocou();
   if (!player_id_canal()[0])
     audioesc_lembrar_faixa(f->idioma, f->codec, f->rotulo, f->canais, video_audio_numero_memoria(f));
   if (audioext_tocando() || audioext_carregando()) player_toast(i18n("Back to this file's own audio…"), 2500);
@@ -1794,6 +1912,9 @@ static void aplicarFaixaArquivo(int i) {
   arqLidoEm = 0; arqAtualEm = 0;
 }
 static void aplicar(void) {
+#ifdef NV_TB_QUEIMA
+  if (coluna == 0 && nTba() && foco[0] >= video_n_audio()) { video_tpk_tba_ok(foco[0] - video_n_audio()); return; }
+#endif
   if (coluna == 0 && tipoLinha(foco[0], NULL) != FXA_FAIXA) return;   // the language rows open their page (faixas_evento)
 #else
 #endif
@@ -1857,7 +1978,7 @@ static void legendaAutomatica(Uint32 agora) {
   const CatItem *ci;
   const LegMem *mt;
   char tit[64], addIdiomas[LEG_MAX][sizeof ((Legenda *)0)->idioma];
-  int tipos[NV_FAIXA_MAX];
+  int tipos[NV_FAIXA_MAX], formatos[NV_FAIXA_MAX];
   int nEmb, nAdd = 0, embFechado, addFechado = 1, i, r, soForcada, origem, forcadaAuto;
   Uint32 passou;
   if (!legAuto || aberta || !player_aberto() || !player_com_video()) return;
@@ -1887,7 +2008,12 @@ static void legendaAutomatica(Uint32 agora) {
   for (i = 0; i < nEmb; i++) {
     const VideoFaixa *f = video_legenda(i);
     emb[i] = f ? f->idioma : "";
+#ifdef NV_TB_QUEIMA
+    // Burned in (tbburn.h): every burnable ASS track is out of Main's pick.
+    if (video_tpk_leg_oculta(i)) emb[i] = "zxx";
+#endif
     tipos[i] = !f ? LING_LEG_COMUM : f->tipoLeg ? f->tipoLeg : f->letreiro ? LING_LEG_LETREIROS : LING_LEG_COMUM;
+    formatos[i] = ling_formato_legenda(f ? f->codec : "");
   }
   fa = video_audio(video_audio_atual());
   audio = fa ? fa->idioma : "";
@@ -1921,6 +2047,18 @@ static void legendaAutomatica(Uint32 agora) {
   if (origem == LEGMEM_DE_TITULO && mt->tipo) {
     r = legendaExata(mt, nEmb, nAdd);
     if (r < 0 && !(mt->tipo == 'e' ? embFechado : addFechado)) return;
+#ifdef NV_TB_QUEIMA
+    /* Burned in (owner 23/11/2026, LOG 2: Kaguya and Married Couple): the
+     * exact track of this title skipped the burned-in mask below, so Nuvio
+     * drew an embedded ASS track over TorBox's burned picture. While burned
+     * the remembered track counts only if it is not an ASS track; else the
+     * usual pick runs over the other tracks. */
+    if (r >= 0 && r < nEmb && video_tpk_leg_oculta(r)) {
+      printf("[legenda] automatica: faixa exata deste titulo (embutida %d) e ASS com a queima ligada: fora; escolha normal sobre as outras\n", r);
+      fflush(stdout);
+      r = -1;
+    }
+#endif
     if (r >= 0) {
       legAuto = 0;
       printf("[legenda] automatica: ultima escolha '%s' -> %s %d (faixa exata deste titulo) aos %u ms\n",
@@ -1934,8 +2072,8 @@ static void legendaAutomatica(Uint32 agora) {
       return;
     }
   }
-  r = ling_legenda_auto_tipo2(pref, audio, forcadaAuto, ajustes_legenda_evitar_sdh(),
-                              emb, tipos, nEmb, embFechado, add, nAdd, addFechado);
+  r = ling_legenda_auto_fmt2(pref, audio, forcadaAuto, ajustes_legenda_evitar_sdh(),
+                             emb, tipos, formatos, nEmb, embFechado, add, nAdd, addFechado);
   if (ajustes_legenda_evitar_sdh() && r >= 0 && r < nEmb &&
       tipos[r] == LING_LEG_SDH)
     r = LING_AUTO_NADA;
@@ -1959,6 +2097,23 @@ static void legendaAutomatica(Uint32 agora) {
     // A PESSOA DESLIGOU A MAO (neste titulo, ou por ultimo): nenhuma, mesmo
     // que o arquivo marque uma faixa como padrao.
     if (!strcasecmp(pref, "none") && (origem == LEGMEM_DE_TITULO || origem == LEGMEM_DE_ULTIMA)) {
+#ifdef NV_TB_QUEIMA
+      /* Log 13 (23/11/2026): "none" was saved because burn-in carries the
+       * signs. Burn-in is wanted but not on (the file is not in TorBox, it
+       * failed): Nuvio draws the track it would burn (Signs & Songs / forced).
+       * The saved "none" stays; if burn-in comes on later, the burned-picture
+       * rule takes Main off this embedded ASS track. */
+      { int q = video_tpk_queimar_desejada();
+        if (q >= 0 && q < nEmb) {
+          printf("[legenda] automatica: burn-in wanted but not on: drawing the track it would burn (faixa %d)\n", q);
+          fflush(stdout);
+          if (q == legendaAtiva() &&
+              !(legOverlay != q && vaiOverlay(video_legenda(q)) && video_legenda_ordinal_mkv(q) >= 0))
+            return;
+          escolherLegenda(q);
+          return;
+        } }
+#endif
       printf("[legenda] automatica: ultima escolha 'none' -> nenhuma\n");
       fflush(stdout);
       if (legendaAtiva() >= 0) escolherLegenda(-1);
@@ -2044,6 +2199,10 @@ static void legendaAutomatica(Uint32 agora) {
            r < nEmb && tipos[r] == LING_LEG_FORCADA ? ", forcada: audio no mesmo idioma" :
            r < nEmb && tipos[r] == LING_LEG_LETREIROS ? ", letreiros: audio no mesmo idioma" : "",
            (unsigned)passou);
+  if (r >= 0 && r < nEmb)
+    printf("[legenda] automatica: formato=%s tipo=%d (%d embutida(s) no idioma)\n",
+           formatos[r] == LING_FMT_ASS ? "ass" : formatos[r] == LING_FMT_IMAGEM ? "imagem" : "texto",
+           tipos[r], ({ int c = 0; for (int x = 0; x < nEmb; x++) if (emb[x][0] && ling_casa(emb[x], emb[r])) c++; c; }));
   fflush(stdout);
   escolherLegenda(r);
 }
@@ -2071,7 +2230,7 @@ static int estiloTecla(SDL_Keycode k, int rep) {
   if (ctl >= 0) {
     int t = estTipo(ctl);
     if (voltar) { ctl = -1; return 1; }
-#ifdef NV_TPK
+#if ASS_NOVO
     if (t == 4) {   // picture sync: Left/Right 1 ms (held: faster), OK switches normal / busy
       if (ok) sincPesada = !sincPesada;
       else if (dx) legimagem_ajustar(dx * (!rep ? 1 : ctlRep > 24 ? 10 : ctlRep > 8 ? 5 : 1), sincPesada);
@@ -2347,6 +2506,14 @@ void faixas_evento(const SDL_Event *e) {
   // Na de audio nao ha para onde ir — antes elas pulavam para a coluna de
   // legenda, que e justamente o que fazia os dois botoes do player parecerem o
   // mesmo botao.
+#ifdef NV_TB_QUEIMA
+  // Original audio row (tbburn.h): Left/Right change the value shown,
+  // OK applies it (aplicar).
+  if (!modo && coluna == 0 && nTba() && foco[0] >= video_n_audio() && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+    video_tpk_tba_passo(foco[0] - video_n_audio(), k == SDLK_RIGHT ? 1 : -1);
+    return;
+  }
+#endif
   if ((k == SDLK_LEFT || k == SDLK_RIGHT) && !modo && coluna == 0 && tipoLinha(foco[0], NULL) == FXA_SINC) {
     static int rep;
     rep = e->key.repeat ? rep + 1 : 0;   // held: 100 ms, 1 s, then 10 s
@@ -2414,6 +2581,12 @@ static void avisarQueda(int e) {
   player_toast_ex(b, 6000, "aj_triangle-alert", 1);
 }
 
+void faixas_legenda_reaplicar(void) {
+  int a = legendaAtiva();
+  if (a >= 0) escolherLegenda(a);
+}
+
+
 void faixas_atualizar(float dt, Uint32 agora) {
 #if defined(NV_TPK) || defined(NV_WEBOS)
   NV_PASSO("faixas_atualizar");
@@ -2448,6 +2621,38 @@ void faixas_atualizar(float dt, Uint32 agora) {
     ajustarRolagem();
   }
   if (aberta && modo && coluna == 1) legendasui_atualizar(dt);
+  NV_PASSO("faixas: queimada/velocidade");
+#ifdef NV_TB_QUEIMA
+  // Burned in stopped (TorBox failed: toast; or Burn in Off): the ASS tracks
+  // are back in Main's list, so with Main off the automatic pick runs again
+  // (e.g. Signs & Songs drawn by Nuvio).
+  { int v = video_tpk_queimar_voltou();
+    if (v == 1) player_toast_ex(i18n("Legenda queimada do TorBox indisponível: o Nuvio desenha a legenda"), 6000, "pl_captions", 1);
+    if (v && legendaAtiva() < 0) { legAuto = 1; legAutoDesde = 0; } }
+  /* Re-added file ready mid-episode (owner 19/11/2026): a notice; OK switches
+   * (player.c). After the switch, Main leaves the ASS track TorBox now burns. */
+  { int v = video_tpk_queimar_aviso();
+    if (v == 1) player_toast_ex(i18n("Legenda queimada pronta: aperte OK para trocar"), 20000, "pl_captions", 0);
+    /* The file is being registered in TorBox after a re-add (log 12): Nuvio
+     * draws meanwhile and switches (with the notice) when it's ready. */
+    if (v == 2) player_toast_ex(i18n("Preparando no TorBox…"), 6000, "pl_captions", 0);
+    /* The switched-to burned stream has no picture after 10 s (owner
+     * 24/11/2026): OK goes back to the original (player.c -> tardio_ok). The
+     * notice goes when the stream starts or playback goes back (4). */
+    if (v == 3) player_toast_ex(i18n("Queima lenta: aperte OK para voltar ao original"), 25000, "pl_captions", 1);
+    if (v == 4) player_toast_apagar_se(i18n("Queima lenta: aperte OK para voltar ao original")); }
+  /* The burned picture is on (owner 22/11/2026): Nuvio stops drawing Main
+   * whenever it is an embedded ASS track (burned or not); the automatic
+   * pick then runs over the non-ASS tracks. */
+  if (video_tpk_queimar_tirar_main()) {
+    int a = legendaAtiva(), q = video_tpk_queimada();
+    if (a >= 0 && a < video_n_legenda() && video_tpk_leg_queimavel(a)) {
+      escolherLegenda(-1); legAuto = 1; legAutoDesde = 0;
+      printf("[tbburn] burned picture on: Main was embedded ASS track %d (burned: %d) -> off, automatic pick over the other tracks\n", a, q);
+    } else printf("[tbburn] burned picture on: Main %d is not an embedded ASS track -> kept\n", a);
+    fflush(stdout);
+  }
+#endif
   // #202: the platform refused the speed (LG/.tpk answer after the request):
   // the row is gone and playback is back at 1x; say it once.
 #if defined(NV_TPK) || defined(NV_WEBOS)
@@ -2598,13 +2803,28 @@ void faixas_atualizar(float dt, Uint32 agora) {
     // desistir da escolha.
     if (video_mkv_sondado() != 0 && video_url_atual()[0]) {
       int ord = video_legenda_ordinal_mkv(i);
-      legOverlayEsperando = -1;
-      // A TV pode ter perdido a faixa no meio (o mkvfix reabre com as
-      // legendas de texto ESCONDIDAS dela: sel=-1). Qualquer troca da pessoa
-      // passa por escolherLegenda, que zera legOverlayEsperando; entao -1 aqui
-      // nao e "desligou", e a faixa sumiu da TV (log da TV, 23/10: a legenda
-      // lembrada ficava "na TV: ?" e nao aparecia ate escolher de novo).
-      if (f && vaiOverlay(f) && ord >= 0 && (video_legenda_atual() == i || video_legenda_atual() < 0)) {
+      int reab = 0;
+#ifdef NV_TPK
+      reab = video_tpk_reabrindo();
+#endif
+      /* A reopen in progress (the local fix hides the ASS tracks from the TV,
+       * a CDN renewal): the list is empty or about to change. Wait for the
+       * track, once said in the log. The wait ends the frame the track is
+       * there; it gives up LEG_ESPERA_REAB_MS after the reopen finished
+       * (log 11: the reopen alone took 4.2-4.8 s). */
+      if (!f || (reab && !(vaiOverlay(f) && ord >= 0))) {
+        if (!legOverlayEsperaReab) {
+          printf("[legenda] sonda voltou during a reopen: waiting for the track list (faixa %d)\n", i);
+          fflush(stdout);
+        }
+        if (!legOverlayEsperaReab || reab) legOverlayEsperaReab = agora | 1u;
+        if (agora - legOverlayEsperaReab < LEG_ESPERA_REAB_MS) return;
+      }
+      legOverlayEsperando = -1; legOverlayEsperaReab = 0;
+      /* Decided by the app's own pick: any newer pick has already cleared
+       * legOverlayEsperando. The TV's selection is not asked: after a reopen
+       * with the ASS tracks hidden it is -1 by design (log 11, session 2). */
+      if (f && vaiOverlay(f) && ord >= 0 && video_url_atual()[0]) {
         printf("[legenda] sonda voltou: faixa %d (%s), o app assume\n", i, f->codec);
         overlayAssumir(i, ord);
       } else {
@@ -2939,8 +3159,13 @@ static void linhaLista(int col, int i, float x, float y, float w, float a) {
   int ativo;
   GfxRect lr = { x, y, w, IL_LN_H };
   nome[0] = sub[0] = 0;
-  if (!col && tipoLinha(i, NULL) != FXA_FAIXA) { linhaExterna(i, x, y, w, sel, a); return; }
-  if (!col) {
+  if (!col && nTba() && i >= video_n_audio()) {
+#ifdef NV_TB_QUEIMA
+    video_tpk_tba_rotulo(i - video_n_audio(), nome, sizeof nome, sub, sizeof sub);
+#endif
+    icone = "pl_audio-lines";
+  } else if (!col && tipoLinha(i, NULL) != FXA_FAIXA) { linhaExterna(i, x, y, w, sel, a); return; }
+  else if (!col) {
     const VideoFaixa *f = video_audio(i);
     partirRotulo(f ? f->rotulo : "", nome, sizeof nome, sub, sizeof sub);
     idioma = f ? f->idioma : NULL;
@@ -2959,7 +3184,7 @@ static void linhaLista(int col, int i, float x, float y, float w, float a) {
   }
   if (sel) plrui_linha_foco(lr, 22.0f, a);
   rostoIdioma((GfxRect){ x + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, sel, a);
-  ativo = col == 0 ? i == video_audio_atual() : legDaLinha(i - 1) == legendaAtiva();
+  ativo = col == 0 ? i < video_n_audio() && i == video_audio_atual() : legDaLinha(i - 1) == legendaAtiva();
   { float tx = x + 22.0f + 52.0f + 18.0f, tw = w - (tx - x) - 22.0f - (ativo ? 46.0f : 0.0f);
     int c = sel ? 255 : 219, cs = 122;
     TxtLinha ln = txt_linha_corta(TXT_ILHA_FORTE, nome, c, c, c - 2, 255, tw);
@@ -3255,7 +3480,7 @@ static void celulaEstiloTelefone(int i, int pos, GfxRect r, float a, int ativa) 
   float x = r.x + 20, w = r.w - 40;
   if (sel) plrui_linha_foco(r, 22, a);
   if (ativa && pos >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEstilo, NULL, pos, 0);
-  if (i == EST_RESTAURAR) {
+  if (i == EST_RESTAURAR || i == EST2_RESTAURAR) {
     int compacto = r.w < 154;
     float tx = compacto ? r.x + 10 : r.x + 54, tw = compacto ? r.w - 20 : r.w - 74;
     float h = txt_bloco_corta(TXT_G20B, EST_ROT[i], 243, 242, 239, 0, 0, tw, 24, 0, compacto ? 2 : 3);
@@ -3295,7 +3520,7 @@ static void celulaEstilo(int i, int pos, GfxRect r, float a, int ativa) {
   int pres = estiloPreservadoAss(i);
   if (sel) plrui_linha_foco(r, 22.0f, a);
   if (ativa && pos >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEstilo, NULL, pos, 0);
-  if (i == EST_RESTAURAR) {
+  if (i == EST_RESTAURAR || i == EST2_RESTAURAR) {
     TxtLinha l = txt_linha(TXT_G20B, EST_ROT[i], 243, 242, 239, sel ? 255 : 191);
     gfx_icone((GfxRect){ r.x + 20.0f, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_rotate-ccw", 1, 1, 1, (sel ? 1.0f : 0.75f) * a);
     txt_desenhar_alpha(l, r.x + 20.0f + 22.0f + 12.0f, r.y + (r.h - (float)l.h) * 0.5f, a);
@@ -3367,9 +3592,9 @@ static void sliderCtl(int i, GfxRect r, float a, int ativo) {
   } else {
     char lo[24], hi[24];
     if (i == 7) { snprintf(lo, sizeof lo, "-%d s", LEGUI_ATRASO_MAX / 1000); snprintf(hi, sizeof hi, "+%d s", LEGUI_ATRASO_MAX / 1000); }
-#ifdef NV_TPK
-    else if (i == EST_CONTRASTE) { snprintf(lo, sizeof lo, "0"); snprintf(hi, sizeof hi, "30"); }
-    else if (i == EST_GAMA) { snprintf(lo, sizeof lo, "-5"); snprintf(hi, sizeof hi, "+5"); }
+#if ASS_NOVO
+    else if (i == EST_CONTRASTE) { snprintf(lo, sizeof lo, "0"); snprintf(hi, sizeof hi, "50"); }
+    else if (i == EST_GAMA) { snprintf(lo, sizeof lo, "-20"); snprintf(hi, sizeof hi, "+20"); }
 #endif
     else if (i == EST_ESPACO) { snprintf(lo, sizeof lo, "%d px", EST_SL[i].min); snprintf(hi, sizeof hi, "%d px", EST_SL[i].max); }
     else { snprintf(lo, sizeof lo, "%d%%", i == 3 ? 25 : EST_SL[i].min); snprintf(hi, sizeof hi, "%d%%", i == 3 ? 100 : EST_SL[i].max); }
@@ -3382,18 +3607,18 @@ static void sliderCtl(int i, GfxRect r, float a, int ativo) {
   px = x1 + (x2 - x1) * f;
   gfx_cor((GfxRect){ x1, cy - 4.0f, x2 - x1, 8.0f }, 0.5f, 1, 1, 1, 0.16f * a);
   { int centro = i == 7;
-#ifdef NV_TPK
+#if ASS_NOVO
     centro |= i == EST_GAMA;
 #endif
   { float z = centro ? 0.5f : 0.0f, fa = (z < f ? z : f), fb = (z < f ? f : z);
     if (fb - fa > 0.001f) gfx_cor((GfxRect){ x1 + (x2 - x1) * fa, cy - 4.0f, (x2 - x1) * (fb - fa), 8.0f }, 0.5f, ar, ag, ab, a); }
   if (centro) gfx_cor((GfxRect){ (x1 + x2) * 0.5f - 1.0f, cy - 11.0f, 2.0f, 22.0f }, 0, 1, 1, 1, 0.38f * a); }
   if (i == 3 || i == 5
-#ifdef NV_TPK
+#if ASS_NOVO
       || i == EST_GAMA
 #endif
       ) {   // niveis discretos: um ponto por parada
-    int n = i == 3 ? 4 : i == 5 ? 8 : 11, k;
+    int n = i == 3 ? 4 : i == 5 ? 8 : 9, k;   // gamma: a dot every 5
     for (k = 0; k < n; k++) {
       float tx = x1 + (x2 - x1) * (float)k / (float)(n - 1);
       if (fabsf(tx - px) > 18.0f) gfx_cor((GfxRect){ tx - 3.0f, cy - 3.0f, 6.0f, 6.0f }, 0.5f, 1, 1, 1, 0.45f * a);
@@ -3472,7 +3697,7 @@ static void fontesCtl(GfxRect r, float a, int ativo) {
   }
 }
 
-#ifdef NV_TPK
+#if ASS_NOVO
 /* Picture sync: the two values of this kind of video side by side; the one
  * Left/Right edit is lit, OK switches. */
 static void ponteiroSinc(int i, int b) { (void)b; if (ctl == EST_SINC) sincPesada = i; }
@@ -3504,7 +3729,7 @@ static void controleEstilo(int i, GfxRect g, float a, int ativo) {
       rb.h = g.h - (rb.y - g.y);
     celulaEstilo(i, -1, ra, a, 0);                      // o item, com o valor ao vivo
     if (ativo) ponteiro_alvo(ra.x, ra.y, ra.w, ra.h, NULL, ponteiroFecharCtl, 0, 0);
-#ifdef NV_TPK
+#if ASS_NOVO
     if (estTipo(i) == 4) { sincCtl(rb, a, ativo); return; }
 #endif
     if (estTipo(i) == 1) sliderCtl(i, rb, a, ativo); else paletaCtl(rb, a, ativo); }
@@ -3832,7 +4057,7 @@ void faixas_escolher_externa(const Legenda *l) {
   if (!emTroca) legTempDona = 0;
   legAuto = 0;
   mkvass_parar();
-  legOverlay = -1; legOverlayEsperando = -1; legOverlayRetomar = 0; legOverlayTV = 0;
+  legOverlay = -1; legOverlayEsperando = -1; legOverlayEsperaReab = 0; legOverlayRetomar = 0; legOverlayTV = 0;
   video_escolher_legenda(-1);
   legsync_primaria_externa(l->url, legenda_idioma(l->idioma, l->arquivo), l->provedor);   // F05: carrega e vira documento do AutoSync
   // emTroca = o AutoSync trocando sozinho: nao e escolha da pessoa.
