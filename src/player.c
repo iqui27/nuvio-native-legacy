@@ -4737,13 +4737,19 @@ static void saltar(int dir, int repeticao, Uint32 quando) {
 // nearest made thumbnail on the side t moved to (a forward seek never lands
 // back on its start), or the 10 s mark while none is made near. Only in this
 // file's own range (another part of a whole-film bar keeps its point).
-static double encaixarBusca(double t, double inicio) {
-  double de = 0.0, ate = duracaoSeg;
+// The keyframe time of the picture last drawn in the centre card (-1 none): logged with the landing.
+static double centroCue = -1.0;
+// `piso`: the least distance from the start, SEEKENCAIXE_MIN_S for remote
+// presses (owner 28/11: a press never moves under 10 s), 0.5 for the pointer.
+static double encaixarBusca(double t, double inicio, double piso) {
+  double de, ate;
   if (!comVideo || ehCanal() || duracaoSeg <= 0.0f || t < 0.0 || t > duracaoSeg) return t;
-  if (t > inicio + 0.5) de = inicio + 0.5;
-  else if (t < inicio - 0.5) ate = inicio - 0.5;
-  return seekencaixe_ponto(t, seekr_encaixe(t, de, ate), 0.0, duracaoSeg);
+  seekencaixe_faixa(t, inicio, piso, 0.0, duracaoSeg, &de, &ate);
+  return seekencaixe_ponto_em(t, seekr_encaixe(t, de, ate), de, ate, 0.0, duracaoSeg);
 }
+static double pisoScrub(void) { return scrubToque ? 0.5 : SEEKENCAIXE_MIN_S; }
+// 1 = remote presses that came back to the start (back then forward): no seek (owner 28/11, log 4).
+static int scrubParado(double t) { return !scrubToque && seekencaixe_parado(t, scrubInicio); }
 
 // 1 = this scrub is the 1:27 intro skip so far (.tpk presses): its point stays exact.
 static int scrubIntro(double t) {
@@ -4753,7 +4759,8 @@ static int scrubIntro(double t) {
 // What the cards show and the seek commits: where raw point t lands now.
 static double pousoScrub(double t) {
   if (!scrubbing) return t;                    // committed: posSeg already is the landing
-  return scrubIntro(t) ? t : encaixarBusca(t, scrubInicio);
+  if (scrubParado(t)) return scrubInicio;      // back at the start: nothing moves
+  return scrubIntro(t) ? t : encaixarBusca(t, scrubInicio, pisoScrub());
 }
 
 // Where the NEXT press in the scrub's direction lands (the faded card past the
@@ -4765,7 +4772,7 @@ static double proximoPouso(int *dir) {
   cru = anim_clamp((float)(posSeg + gesto.dir * gesto.passo), barraMin(), barraMax());
   if (seekencaixe_abertura(scrubSoFrente && gesto.dir > 0, scrubPassos + 1, scrubPicoVel > 0.0f, scrubInicio, cru))
     return cru;                                 // the 5th press of the intro skip: exact
-  return encaixarBusca(cru, scrubInicio);
+  return encaixarBusca(cru, scrubInicio, SEEKENCAIXE_MIN_S);
 }
 
 // Fim do avanco: manda a posicao escolhida e devolve o estado de antes.
@@ -4783,12 +4790,22 @@ static void terminarSalto(void) {
          scrubInicio, (double)posSeg);
   fflush(stdout);
   seekgesto_zerar(&gesto);   // the memory lives until the commit
+  if (comVideo && !saltoOutraParte(posSeg) && scrubParado(posSeg)) {
+    // Back where it started (back then forward): no seek, no reload (owner 28/11, log 4).
+    printf("[seek] landing: none (back at the start %.2f s, raw %.1f)\n", scrubInicio, (double)posSeg);
+    fflush(stdout);
+    posSeg = (float)scrubInicio;
+    if (scrubTocava) { video_pausar(0); tocando = 1; }
+    scrubToque = 0; scrubInicio = 0.0;
+    return;
+  }
   if (comVideo && !saltoOutraParte(posSeg)) {
     double cru = posSeg;
     int intro;
     intro = scrubIntro(posSeg);
-    if (!intro) posSeg = (float)encaixarBusca(posSeg, scrubInicio);
-    printf("[seek] landing: %.2f s (%s, raw %.1f)\n", (double)posSeg, intro ? "intro skip, exact" : "10 s grid", cru);
+    if (!intro) posSeg = (float)encaixarBusca(posSeg, scrubInicio, pisoScrub());
+    printf("[seek] landing: %.2f s (%s, raw %.1f, start %.2f, moved %+.2f s, centre card %.2f)\n", (double)posSeg,
+           intro ? "intro skip, exact" : "10 s grid", cru, scrubInicio, (double)posSeg - scrubInicio, centroCue);
     fflush(stdout);
   }
   if (comVideo && saltoOutraParte(posSeg)) {
@@ -5721,6 +5738,7 @@ void player_atualizar(float dt, Uint32 agora) {
       }
 #endif
     }
+    NV_PASSO("player: playing state");
     tocando = video_tocando();
     if (tocando && retomadaAplicada && medirAbertura && !tocouMedido && !ehCanal()) {
       tocouMedido = 1;
@@ -5734,6 +5752,7 @@ void player_atualizar(float dt, Uint32 agora) {
       // every 10 s, pause/resume immediately. Asked for EVERY title because a
       // regular "tt..." title can be playing from a Plex source; each module
       // ignores URLs it did not hand out, so addon playback is untouched.
+      NV_PASSO("player: servers/activity");
       if (ci) servidores_reproducao_tick(video_url_atual(), posSeg, duracaoSeg,
                                          video_pronto() && tocando && !scrubbing);
       // A server-native item is not a social/Trakt title: never fed onward.
@@ -5890,8 +5909,14 @@ void player_atualizar(float dt, Uint32 agora) {
     if (scrubAnterior && !scrubbing) parcialSeek = PLR_PARCIAL_SEEK_S;
     scrubAnterior = scrubbing;
     if (parcialSeek > 0.0f && (parcialSeek -= dt) <= 0.0f) {
+      // Timed (owner 28/11, log 4: a 783 ms + 614 ms freeze right after this save).
+      Uint64 g0 = SDL_GetPerformanceCounter();
       parcialSeek = 0.0f;
+      NV_PASSO("player: progress save after a seek");
       gravarProgressoParcial(1, "seek");
+      NV_PASSO("player: after the progress save");
+      { double ms = (double)(SDL_GetPerformanceCounter() - g0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+        if (ms >= 50.0) { printf("[seek] progress save took %.0f ms (main thread)\n", ms); fflush(stdout); } }
     } }
 
   // "A SEGUIR" QUE SOME (#151). Aberto pelo Continuar assistindo, o episodio
@@ -6272,7 +6297,7 @@ static void seekrRolo(float bx, float bw, float frac, float yBarra, float a, int
     tex[i + 3] = 0; cue[i + 3] = -1.0; velho[i + 3] = 0;
     if (seekrolo_e_alvo(&rolo, i)) { alvoI = i; continue; }
     if (est != SEEKR_PRONTO || !seekrolo_visivel(&rolo, i) || fabsf(seekrolo_lugar(&rolo, i)) >= 1.9f) continue;
-    seekr_quadros(seekrolo_tempo(&rolo, i), 1, &tex[i + 3], &cue[i + 3]);
+    seekr_quadro_lado(seekrolo_tempo(&rolo, i), &tex[i + 3], &cue[i + 3]);   // within the upload budget (log 4)
     velho[i + 3] = tex[i + 3] && seekr_quadro_velho();
   }
   // THE NEXT LANDING (owner 28/11): when the next press lands past the side
@@ -6285,17 +6310,26 @@ static void seekrRolo(float bx, float bw, float frac, float yBarra, float a, int
       GLuint tg = 0; double cg = -1.0;
       float d = 2.0f * (float)pd, w = capLarg(2.0f), h = w * 9.0f / 16.0f, x = capX(cx, d) - w * 0.5f;
       float y = top + (CAP_MH - h) * 0.5f + PROX_DESCE, yc = top + CAP_MH + CAP_LINHA * 0.5f + PROX_DESCE;
-      if (est == SEEKR_PRONTO) seekr_quadros(prox, 1, &tg, &cg);
+      if (est == SEEKR_PRONTO) seekr_quadro_lado(prox, &tg, &cg);
       if (x >= 0.0f && x + w <= NV_VTELA_W) {
         char rot[32];
         capCartao((GfxRect){ x, y, w, h }, tg, a * sa * ga);
-        plrui_tempo(rot, sizeof rot, prox);
+        plrui_tempo(rot, sizeof rot, tg && fabs(prox - cg - SEEKENCAIXE_FOLGA_S) < 0.01 ? cg : prox);
         { TxtLinha lt = txt_linha(TXT_G20B, rot, 243, 242, 239, 140);
           txt_desenhar_alpha(lt, x + (w - (float)lt.w) * 0.5f, yc - (float)lt.h * 0.5f, a * sa * ga); }
       } } }
   if (est == SEEKR_PRONTO) {
     GLuint t0 = 0; double c0 = -1.0;
     seekr_quadros(rolo.alvo, 1, &t0, &c0);             // asked even when off screen
+    centroCue = t0 ? c0 : -1.0;
+    // AHEAD (owner 28/11, log 4): on frames with upload budget left, the tiles
+    // around the next landing, so the jump after the next press finds them.
+    { int pd = 0; double prox = proximoPouso(&pd);
+      if (prox >= 0.0)
+        for (int k = 0; k <= 3; k++) {
+          seekr_preparar(prox + pd * k * SEEKROLO_GRADE_S);
+          if (k) seekr_preparar(prox - pd * k * SEEKROLO_GRADE_S);
+        } }
     if (alvoI > -99) { tex[alvoI + 3] = t0; cue[alvoI + 3] = c0; velho[alvoI + 3] = t0 && seekr_quadro_velho(); }
   }
   for (i = -3; i <= 3; i++) {
@@ -6309,7 +6343,12 @@ static void seekrRolo(float bx, float bw, float frac, float yBarra, float a, int
           fabs(cue[i + 3] - cue[viz + 3]) < 0.05) continue; }
     // In chapter mode the centre is the row's (it holds this same frame).
     if (ad < 0.5f && capAnim > 0.01f) continue;
-    rotT = i == alvoI ? (double)rolo.alvo : cue[i + 3] >= 0.0 && !velho[i + 3] ? cue[i + 3] : (double)seekrolo_tempo(&rolo, i);
+    // Every label is the time of the keyframe its picture shows (owner 28/11);
+    // the landing card says the landing, which is that keyframe (+5 ms) when it
+    // is on a thumbnail, else the exact point (intro skip, a 10 s mark).
+    if (i == alvoI) rotT = cue[i + 3] >= 0.0 && tex[i + 3] && fabs((double)rolo.alvo - cue[i + 3] - SEEKENCAIXE_FOLGA_S) < 0.01
+                           ? cue[i + 3] : (double)rolo.alvo;
+    else rotT = cue[i + 3] >= 0.0 && tex[i + 3] ? cue[i + 3] : (double)seekrolo_tempo(&rolo, i);
     { float w = capLarg(ad), h = w * 9.0f / 16.0f, x = capX(cx, d) - w * 0.5f, y = top + (CAP_MH - h) * 0.5f;
       float ca = ad <= 1.0f ? anim_mistura(1.0f, 0.6f, ad) : 0.6f * anim_clamp((1.9f - ad) / 0.9f, 0.0f, 1.0f);
       float la = ad <= 1.0f ? 1.0f : anim_clamp((1.9f - ad) / 0.9f, 0.0f, 1.0f);
@@ -6350,7 +6389,9 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
   { float pv = (float)pousoScrub(posSeg);        // the landing (owner 28/11)
   if (fita && rolo.on) { seekrRolo(bx, bw, frac, yBarra, a, est); return; }
   if (est == SEEKR_PRONTO) seekr_quadros(pv, n, t, cue);
-  cue[n == 1 ? 0 : 1] = pv; }
+  centroCue = t[n == 1 ? 0 : 1] ? cue[n == 1 ? 0 : 1] : -1.0;
+  // The label: the keyframe's own time when the landing is on it, else the landing.
+  if (!(centroCue >= 0.0 && fabs((double)pv - centroCue - SEEKENCAIXE_FOLGA_S) < 0.01)) cue[n == 1 ? 0 : 1] = pv; }
   // The strip follows the knob like before, kept inside the screen; in chapter
   // mode it glides to where the row is (capCx, desenharFileiraCap).
   { float tot = fita ? CAP_W1 * 2.0f + CAP_MW + CAP_VAO * 2.0f : CAP_MW;
@@ -6758,6 +6799,11 @@ static void desenharLegendaExternaCorpo(void) {
    * offset. R4: "No topo" draws it first, in the top band; "Junto da
    * principal" draws it AFTER the primary, stacked right above it, so it needs
    * where the primary's bottom stack starts (topo). Geometry is explicit. */
+  // HIDDEN WHILE SCRUBBING (owner 28/11, log 4): the picture stays where the
+  // scrub began, so lines of the scrub point were the wrong scene, and each new
+  // one cost a rasterization (frames of 30-65 ms). They return the frame the
+  // seek is sent (on the .tpk, as soon as the TV says where it landed).
+  if (scrubbing && comVideo) return;
 #ifdef NV_TPK
   if (video_pos_incerta()) return;   // the same wait as the primary (seek not landed yet)
 #endif
@@ -7061,7 +7107,7 @@ static void ponteiroBuscar(int a, int b) {
   posSeg = barraMin() + f * (barraMax() - barraMin());
   if (comVideo && saltoOutraParte(posSeg)) return;
   posSeg = anim_clamp(posSeg, 0.0f, duracaoSeg);
-  posSeg = (float)encaixarBusca(posSeg, de);
+  posSeg = (float)encaixarBusca(posSeg, de, 0.5);
   recuarAutomatico(de, posSeg);
   if (comVideo) {
     if (posSeg >= de) creditosauto_buscar(&creditosAuto, posSeg);

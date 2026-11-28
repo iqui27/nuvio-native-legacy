@@ -14,21 +14,55 @@
 #define SEEKENCAIXE_GRADE_S   10.0   // the thumbnail grid
 #define SEEKENCAIXE_ABERTURA_S 87.0  // 1:27, the intro skip of 5 presses
 #define SEEKENCAIXE_PRESSES   5
-#define SEEKENCAIXE_FOLGA_S   0.02   // past the keyframe: its pts is in whole ms, and a target a hair
-                                     // before it would send a keyframe seek to the one 10 s earlier
+#define SEEKENCAIXE_FOLGA_S   0.005  // past the keyframe: its pts is in whole ms, and a target a hair
+                                     // before it would send a keyframe seek to the one 10 s earlier.
+                                     // 5 ms (was 20): the label rounds to the keyframe's own second
+#define SEEKENCAIXE_MIN_S     9.5    // a remote press lands at least this far from the scrub's start
+                                     // (owner 28/11: never under 10 s; 0.5 = how far the keyframe
+                                     // nearest a 10 s mark can sit from it at ~1 keyframe a second)
+#define SEEKENCAIXE_PARADO_S  0.5    // a remote scrub ending this close to its start is no seek
 
 // The 10 s mark nearest to t (the slot seekr_encaixe is asked for).
 static inline double seekencaixe_marca(double t) {
   return floor(t / SEEKENCAIXE_GRADE_S + 0.5) * SEEKENCAIXE_GRADE_S;
 }
 
-// The landing for raw point t: the slot's keyframe when made, else the mark;
+// Where a scrub from `inicio` to raw point t may land: [*de, *ate] inside
+// [lo, hi], at least `piso` s from the start on t's side (SEEKENCAIXE_MIN_S
+// for remote presses, 0.5 for the pointer and touch). t within
+// SEEKENCAIXE_PARADO_S of the start: the whole bar.
+static inline void seekencaixe_faixa(double t, double inicio, double piso, double lo, double hi,
+                                     double *de, double *ate) {
+  *de = lo; *ate = hi;
+  if (t > inicio + SEEKENCAIXE_PARADO_S) *de = inicio + piso;
+  else if (t < inicio - SEEKENCAIXE_PARADO_S) *ate = inicio - piso;
+  if (*de > hi) *de = hi;
+  if (*ate < lo) *ate = lo;
+}
+
+// The landing for raw point t: the keyframe of the tile found in [de, ate]
+// (`tile`, -1 none), else the 10 s mark nearest t moved inside [de, ate];
 // kept inside [lo, hi].
-static inline double seekencaixe_ponto(double t, double tile, double lo, double hi) {
-  double e = tile >= 0.0 ? tile + SEEKENCAIXE_FOLGA_S : seekencaixe_marca(t);
+static inline double seekencaixe_ponto_em(double t, double tile, double de, double ate, double lo, double hi) {
+  double e;
+  if (tile >= 0.0) e = tile + SEEKENCAIXE_FOLGA_S;
+  else {
+    e = seekencaixe_marca(t);
+    // Past a range end set by the start: the next mark inside; past a bar end: that end.
+    if (e < de) e = de <= lo ? lo : ceil(de / SEEKENCAIXE_GRADE_S - 1e-9) * SEEKENCAIXE_GRADE_S;
+    if (e > ate) e = ate >= hi ? hi : floor(ate / SEEKENCAIXE_GRADE_S + 1e-9) * SEEKENCAIXE_GRADE_S;
+  }
   if (e < lo) e = lo;
   if (e > hi) e = hi;
   return e;
+}
+static inline double seekencaixe_ponto(double t, double tile, double lo, double hi) {
+  return seekencaixe_ponto_em(t, tile, lo, hi, lo, hi);
+}
+
+// 1 = a remote scrub from `inicio` ended at raw t back where it started: no seek.
+static inline int seekencaixe_parado(double t, double inicio) {
+  return fabs(t - inicio) <= SEEKENCAIXE_PARADO_S;
 }
 
 // 1 = this scrub is the intro skip: keep the exact point. `soFrente` = every

@@ -470,6 +470,8 @@ static int slotLivre(const int *proteger, int n) {
 static int quadroVelho;
 int seekr_quadro_velho(void) { return quadroVelho; }
 double seekr_encaixe(double posSeg, double de, double ate) { (void)posSeg; (void)de; (void)ate; return -1.0; }   // seekr.tv cues are not this file's keyframes: the 10 s mark
+int seekr_quadro_lado(double posSeg, GLuint *tex, double *cueSeg) { return seekr_quadros(posSeg, 1, tex, cueSeg); }
+void seekr_preparar(double posSeg) { (void)posSeg; }
 #ifdef NV_SHOT_HOOKS
 // Capturas: quadros fixos (anterior, atual, seguinte), sem rede nem cota.
 static int shotVelho;

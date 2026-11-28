@@ -83,6 +83,13 @@ int seekr_quadro_velho(void);
 // (the caller lands on the 10 s mark). seekr_quadros(that pts) shows exactly
 // that tile. Reads only: asks nothing to be made.
 double seekr_encaixe(double posSeg, double de, double ate);
+// A reel side card (owner 28/11, log 4): as seekr_quadros(posSeg, 1, ...), but
+// loaded within the per-frame upload budget and never another card's picture
+// in its place (0 / tex 0 until its own tile is loaded).
+int seekr_quadro_lado(double posSeg, GLuint *tex, double *cueSeg);
+// Loads the tile seekr_quadros(posSeg) would show, within the budget, without
+// drawing it or moving the tile maker's target (the tiles around the next landing).
+void seekr_preparar(double posSeg);
 #ifdef NV_SHOT_HOOKS
 // Capturas: `est` (SEEKR_*), os quadros anterior/atual/seguinte fixos e se a
 // atual e a "ultima usada".
