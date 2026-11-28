@@ -116,6 +116,8 @@ int video_tocando(void) { registrarChamada(); return __atomic_load_n(&fakeTocand
 unsigned video_bufferando_ms(void) { registrarChamada(); return __atomic_load_n(&fakeBufferando, __ATOMIC_ACQUIRE); }
 double video_pos(void) { registrarChamada(); return fakePos; }
 int video_dts_estado(void) { registrarChamada(); return __atomic_load_n(&fakeDts, __ATOMIC_ACQUIRE); }
+// 2.0.9: the player reconnecting/reopening (playerReabrindo), read on the player thread.
+int video_reconectando(void) { registrarChamada(); return 0; }
 int ajustes_miniatura_largura(void) { registrarChamada(); return __atomic_load_n(&fakeLargura, __ATOMIC_ACQUIRE); }
 const char *video_url_atual(void) { registrarChamada(); return fakeUrl; }
 const char *video_cabecalhos(void) { registrarChamada(); return ""; }
@@ -180,6 +182,7 @@ int mini_motor_quadro(MiniMotor *m, long alvoMs, long tolMs, int threads,
 }
 void mini_motor_soltar_decoder(MiniMotor *m) { (void)m; motorDecAberto = 0; __atomic_fetch_add(&motorSoltadas, 1, __ATOMIC_ACQ_REL); }
 int mini_motor_decoder_aberto(const MiniMotor *m) { (void)m; return motorDecAberto; }
+void mini_motor_decoder_mem(const MiniMotor *m, MiniDecMem *d) { (void)m; memset(d, 0, sizeof *d); d->aberto = motorDecAberto; }
 void mini_motor_config_padrao(MiniConfig *c) { memset(c, 0, sizeof *c); c->lerBlocos = 4; c->tsBlocos = 7; c->prefetch = 1; }
 void mini_motor_config(MiniMotor *m, const MiniConfig *c) { (void)m; (void)c; }
 void mini_motor_proximo(MiniMotor *m, long alvoMs, long tolMs) { (void)m; (void)alvoMs; (void)tolMs; }
