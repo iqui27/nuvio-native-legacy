@@ -224,6 +224,24 @@ static void testReconcileConflictDiffAndUndo(void) {
   assert(aiojson_parse(&arena, jb, strlen(jb), &db) == AIOJSON_OK);
   assert(!aiojson_equal(&da, da.root, &db, db.root));
 
+  // Array-indexed path mutation & reconciliation (e.g. presets.0.enabled / presets.1.enabled)
+  const char *arrR0 = "{\"presets\":[{\"type\":\"Torrentio\",\"enabled\":true},{\"type\":\"Comet\"}],\"keep\":9007199254740993}";
+  char *arrDraft = NULL; size_t arrDraftLen = 0;
+  assert(aiojson_set_path_raw(&arena, arrR0, strlen(arrR0), "presets.0.enabled", "false", &arrDraft, &arrDraftLen) == AIOJSON_OK);
+  assert(aiojson_set_path_raw(&arena, arrDraft, arrDraftLen, "presets.1.enabled", "false", &arrDraft, &arrDraftLen) == AIOJSON_OK);
+  const char *arrPaths[] = {"presets.0.enabled", "presets.1.enabled"};
+  const char *arrR1 = "{\"presets\":[{\"type\":\"Torrentio\",\"enabled\":true},{\"type\":\"Comet\"}],\"keep\":9007199254740993,\"remoteAdd\":42}";
+  char *arrMerged = NULL; size_t arrMergedLen = 0;
+  assert(aiojson_reconcile(&arena, arrR0, strlen(arrR0), arrDraft, arrDraftLen,
+                           arrR1, strlen(arrR1), arrPaths, 2,
+                           conflict, sizeof conflict, &arrMerged, &arrMergedLen) == AIOJSON_RECONCILE_MERGED);
+  AioJsonDoc dArr;
+  assert(aiojson_parse(&arena, arrMerged, arrMergedLen, &dArr) == AIOJSON_OK);
+  int b0 = 1, b1 = 1;
+  assert(aiojson_node_bool(aiojson_path(dArr.root, "presets.0.enabled"), &b0) && b0 == 0);
+  assert(aiojson_node_bool(aiojson_path(dArr.root, "presets.1.enabled"), &b1) && b1 == 0);
+  assert(aiojson_obj_get(dArr.root, "remoteAdd") != NULL);
+
   aiojson_arena_free(&arena);
 }
 

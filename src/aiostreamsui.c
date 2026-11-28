@@ -81,9 +81,12 @@ static void navEnsure(int need) {
   int next = navigationCap ? navigationCap * 2 : 256;
   while (next < need) next *= 2;
   GfxRect *nr = realloc(navigationRects, (size_t)next * sizeof *nr);
+  if (!nr) return;
+  navigationRects = nr;
   AioNavFoco *nt = realloc(navigationTargets, (size_t)next * sizeof *nt);
-  if (nr && nt) { navigationRects = nr; navigationTargets = nt; navigationCap = next; }
-  else { free(nr ? nr : NULL); free(nt ? nt : NULL); }
+  if (!nt) return;
+  navigationTargets = nt;
+  navigationCap = next;
 }
 static void navigationTarget(float x,float y,float w,float h,PonteiroFn focusFn,PonteiroFn activate,int a,int b) {
   if (focusFn) {
@@ -224,13 +227,14 @@ static int entregaWriteConflict, entregaWriteOk, entregaAuthMode, entregaSearchN
 static int entregaHasParent, entregaHasVariants, entregaNTouched;
 static char *entregaRawJson, *entregaAfterJson, *entregaR1Json;
 static size_t entregaRawLen, entregaAfterLen, entregaR1Len;
-static char entregaTouchedPaths[AIO_EDIT_MAX_PATHS][128], entregaConflictPath[128], entregaCreatedUuid[128], entregaVariantSummary[64];
+static char entregaTouchedPaths[AIO_EDIT_MAX_PATHS][128], entregaConflictPath[128], entregaCreatedUuid[128], entregaCreatedAuth[2048], entregaVariantSummary[64];
+static char proximaEp[1024];
 
 typedef struct {
   unsigned geracao;
-  int op, instalar, diagnostic, forceOverwrite, authMode, pendingSessionUpgrade, nTouched;
+  int op, instalar, diagnostic, forceOverwrite, authMode, pendingSessionUpgrade, nTouched, scopePerfil;
   char base[2048], host[256], apiBase[1024], id[128], tipo[32];
-  char auth[2048], authOrigin[256], authApiBase[1024], scope[96], createPassword[768];
+  char auth[2048], authOrigin[256], authApiBase[1024], scope[96], scopeUser[128], createPassword[768];
   char *r0Json, *payloadJson;
   size_t r0Len, payloadLen;
   char touchedPaths[AIO_EDIT_MAX_PATHS][128];
@@ -240,14 +244,17 @@ static void wipeBuf(void *p, size_t n) {
   volatile unsigned char *v = p;
   while (n--) *v++ = 0;
 }
-static void updateScope(void) {
+static void buildScope(const char *user, int prof, const char *epUrl, const char *cfgId, char *out, size_t n) {
   char raw[1400];
   snprintf(raw, sizeof raw, "%s|%d|%s|%s",
-    usuario[0] ? usuario : "@local", perfil, apiBase[0] ? apiBase : host, identidade.config_id);
+    (user && *user) ? user : "@local", prof, epUrl ? epUrl : "", cfgId ? cfgId : "");
   unsigned long long h = 14695981039346656037ULL;
   for (const unsigned char *p = (const unsigned char *)raw; *p; p++) { h ^= *p; h *= 1099511628211ULL; }
-  snprintf(sessScope, sizeof sessScope, "aio-%016llx", h);
+  snprintf(out, n, "aio-%016llx", h);
   wipeBuf(raw, sizeof raw);
+}
+static void updateScope(void) {
+  buildScope(usuario, perfil, apiBase[0] ? apiBase : host, identidade.config_id, sessScope, sizeof sessScope);
 }
 static void rateCooldownSet(const char *ep, int resource, int retryS, Uint32 agora) {
   if (!ep || !*ep || retryS <= 0) return;
@@ -292,6 +299,7 @@ static void rateCooldownClear(const char *ep) {
     if (!ep || !*ep || !strcmp(rateSlots[i].apiBase, ep)) rateSlots[i].active = 0;
   }
   proximaConsulta = 0;
+  proximaEp[0] = 0;
 }
 static const char *const gruposNome[]={"Resolução e qualidade","Tamanho e bitrate","Idiomas","Cache e tipos de fonte","Semeadores","Regex e palavras-chave","Ordenação","Formatador","Proxy","Serviços e preferências"};
 static int regraPertence(const AioRegra *r) {
@@ -362,7 +370,7 @@ static void qrAtual(void) {
 static void editRefreshCache(void) {
   editState.cachedPendingCount = 0;
   editState.cachedDiffN = 0;
-  editState.cachedExcludeUncached = snap.regraUncached ? 1 : 0;
+  editState.cachedExcludeUncached = snap.regraUncached;
   editState.cachedCleanResults = -1;
   for (int i = 0; i < AIO_MAX; i++) editState.cachedPresetActive[i] = -1;
   const char *viewSrc = editState.draftJson ? editState.draftJson : editState.r0Json;
@@ -430,23 +438,25 @@ static void instanceHost(const char *originOrBase) {
   }
 }
 static void loadHistory(void) {
-  AddonAioRequest m[10], se[10];
+  AddonAioRequest *buf = calloc(40, sizeof *buf);
+  if (!buf) return;
+  AddonAioRequest *m = buf, *se = buf + 10, *merged = buf + 20;
   int nm = indice >= 0 ? addons_aio_history(indice, "movie", m, 10) : 0;
   int ns = indice >= 0 ? addons_aio_history(indice, "series", se, 10) : 0;
-  AddonAioRequest merged[20];
-  int tot = 0;
-  for (int i = 0; i < nm && tot < 20; i++) merged[tot++] = m[i];
-  for (int i = 0; i < ns && tot < 20; i++) merged[tot++] = se[i];
+  int tot = 0, ord[20];
+  for (int i = 0; i < nm && tot < 20; i++) { merged[tot] = m[i]; ord[tot] = tot; tot++; }
+  for (int i = 0; i < ns && tot < 20; i++) { merged[tot] = se[i]; ord[tot] = tot; tot++; }
   for (int i = 0; i < tot; i++) {
     for (int j = i + 1; j < tot; j++) {
-      if (merged[j].completed > merged[i].completed) {
-        AddonAioRequest tmp = merged[i]; merged[i] = merged[j]; merged[j] = tmp;
+      if (merged[ord[j]].completed > merged[ord[i]].completed) {
+        int t = ord[i]; ord[i] = ord[j]; ord[j] = t;
       }
     }
   }
   histCount = tot > 10 ? 10 : tot;
-  for (int i = 0; i < histCount; i++) histCache[i] = merged[i];
+  for (int i = 0; i < histCount; i++) histCache[i] = merged[ord[i]];
   if (histSel >= histCount) histSel = histCount - 1;
+  free(buf);
 }
 static void buscarComScope(AioSnapshot *s, const char *u, const char *auth, const char *scope,
                            int k, char **corpo, char **hdrOut) {
@@ -498,28 +508,6 @@ static void pedirJson(const char *metodo, const char *u, const char *auth, const
   if (hdrOut && r.cabecalhos) { *hdrOut = r.cabecalhos; r.cabecalhos = NULL; }
   if (bodyOut && r.erro == REDE_OK && r.status >= 200 && r.status < 300 && r.corpo) { *bodyOut = r.corpo; r.corpo = NULL; }
   rede_resposta_limpar(&r);
-}
-static int decodeBasicCreds(const char *authHeader, char *uuidOut, size_t nUuid, char *passOut, size_t nPass) {
-  if (!authHeader || strncmp(authHeader, "Authorization: Basic ", 21)) return 0;
-  const char *b64 = authHeader + 21;
-  static const char alpha[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  char decoded[1024]; size_t out = 0; unsigned bits = 0; int cnt = 0;
-  for (size_t i = 0; b64[i] && b64[i] != '=' && out + 1 < sizeof decoded; i++) {
-    const char *p = strchr(alpha, b64[i]);
-    if (!p) break;
-    bits = (bits << 6) | (unsigned)(p - alpha); cnt += 6;
-    if (cnt >= 8) { cnt -= 8; decoded[out++] = (char)(bits >> cnt); }
-  }
-  decoded[out] = 0;
-  char *colon = strchr(decoded, ':');
-  if (!colon || colon == decoded || !colon[1]) { wipeBuf(decoded, sizeof decoded); return 0; }
-  *colon = 0;
-  size_t uLen = (size_t)(colon - decoded), pLen = strlen(colon + 1);
-  if (uLen >= nUuid || pLen >= nPass) { wipeBuf(decoded, sizeof decoded); return 0; }
-  memcpy(uuidOut, decoded, uLen + 1);
-  memcpy(passOut, colon + 1, pLen + 1);
-  wipeBuf(decoded, sizeof decoded);
-  return 1;
 }
 static int manifestConfig(AioSnapshot *s, const char *manifest) {
   char *expanded = nv_longa_expandir(manifest);
@@ -580,7 +568,7 @@ static void *worker(void *arg) {
   Pedido *p = arg;
   AioSnapshot *s = calloc(1, sizeof *s);
   char *body = NULL, *hdrs = NULL;
-  char url[3072], auth[4096] = "";
+  char url[3072], auth[4096] = "", wCreatedAuth[2048] = "";
   const char *ep = p->apiBase[0] ? p->apiBase : p->host;
   char *rawCopy = NULL, *afterCopy = NULL, *r1Copy = NULL;
   size_t rawLen = 0, afterLen = 0, r1Len = 0;
@@ -612,12 +600,58 @@ static void *worker(void *arg) {
           pedirJson("POST", url, NULL, p->scope, cBody, cLen, &st, &rt, &body, &hdrs);
           s->http[2] = st; s->retry[2] = rt;
           if (body && aio_user_created_info(body, wUuid, sizeof wUuid)) {
-            char cookieVal[256] = "";
+            char newScope[96] = "", cookieVal[256] = "";
+            buildScope(p->scopeUser, p->scopePerfil, ep, wUuid, newScope, sizeof newScope);
+            int hasSess = 0;
             if (hdrs && aio_extrair_cookie_sessao(hdrs, strlen(hdrs), cookieVal, sizeof cookieVal)) {
-              rede_aio_sessao_definir(p->scope, url, cookieVal, 0);
+              rede_aio_sessao_definir(newScope, url, cookieVal, -1);
               wipeBuf(cookieVal, sizeof cookieVal);
+              hasSess = 1;
             }
-            wMode = AIO_AUTH_SESSION; wDiscard = 1;
+            free(body); body = NULL; free(hdrs); hdrs = NULL;
+            char creds[1024] = "";
+            snprintf(creds, sizeof creds, "%s:%s", wUuid, p->createPassword);
+            if (aio_basic(creds, auth, sizeof auth)) {
+              if (!hasSess) {
+                snprintf(url, sizeof url, "%s/api/v1/user/session", ep);
+                static const char sessJson[] = "{\"remember\":false}";
+                int sst = 0;
+                pedirJson("POST", url, auth, newScope, sessJson, sizeof sessJson - 1, &sst, NULL, &body, &hdrs);
+                if (sst >= 200 && sst < 300 && aio_session_response_valid(body)) {
+                  if (hdrs && aio_extrair_cookie_sessao(hdrs, strlen(hdrs), cookieVal, sizeof cookieVal)) {
+                    rede_aio_sessao_definir(newScope, url, cookieVal, -1);
+                    wipeBuf(cookieVal, sizeof cookieVal);
+                  }
+                  hasSess = 1;
+                }
+                free(body); body = NULL; free(hdrs); hdrs = NULL;
+              }
+              snprintf(url, sizeof url, "%s/api/v1/user?raw=true", ep);
+              if (hasSess) {
+                buscarComScope(s, url, NULL, newScope[0] ? newScope : NULL, 2, &body, NULL);
+                if (!body && newScope[0]) rede_aio_sessao_limpar(newScope);
+              }
+              if (!body) {
+                hasSess = 0;
+                buscarComScope(s, url, auth, NULL, 2, &body, NULL);
+              }
+              if (body) {
+                aio_configuracao(s, body);
+                extractRawUserData(body, strlen(body), &rawCopy, &rawLen, &wParent, &wVariants, wVarSum, sizeof wVarSum);
+                wipeBuf(body, strlen(body)); free(body); body = NULL;
+                if (hasSess) { wMode = AIO_AUTH_SESSION; wDiscard = 1; }
+                else if (s->configAccess == AIO_AVAILABLE && strlen(auth) < sizeof wCreatedAuth) {
+                  wMode = AIO_AUTH_BASIC; wDiscard = 0;
+                  memcpy(wCreatedAuth, auth, strlen(auth) + 1);
+                }
+              }
+              snprintf(url, sizeof url, "%s/api/v1/status", ep);
+              buscarComScope(s, url, NULL, NULL, 1, &body, NULL);
+              if (body) { aio_status(s, body); free(body); body = NULL; }
+              if (s->http[1] >= 200 && s->http[1] < 300) s->valida = 1;
+              if (s->valida && s->configAccess == AIO_AVAILABLE) s->configurada = 1;
+            }
+            wipeBuf(creds, sizeof creds); wipeBuf(auth, sizeof auth);
           }
           free(body); body = NULL; free(hdrs); hdrs = NULL;
           wipeBuf(cBody, cLen); free(cBody);
@@ -705,29 +739,19 @@ static void *worker(void *arg) {
       }
 
       if (s->valida && p->pendingSessionUpgrade && authorized && !strncmp(ep, "https://", 8) && aio_transporte_permite_edicao()) {
-        char uId[128] = "", uPass[768] = "";
-        if (decodeBasicCreds(auth, uId, sizeof uId, uPass, sizeof uPass)) {
-          Jsw sw; jsw_iniciar(&sw); jsw_obj_ini(&sw);
-          jsw_cs(&sw, "uuid", uId); jsw_cs(&sw, "password", uPass); jsw_cb(&sw, "remember", 0);
-          jsw_obj_fim(&sw);
-          const char *sb = jsw_texto_final(&sw);
-          if (sb) {
-            snprintf(url, sizeof url, "%s/api/v1/user/session", ep);
-            int sst = 0;
-            pedirJson("POST", url, NULL, p->scope, sb, strlen(sb), &sst, NULL, &body, &hdrs);
-            if (sst >= 200 && sst < 300 && aio_session_response_valid(body)) {
-              char cookieVal[256] = "";
-              if (hdrs && aio_extrair_cookie_sessao(hdrs, strlen(hdrs), cookieVal, sizeof cookieVal)) {
-                rede_aio_sessao_definir(p->scope, url, cookieVal, 0);
-                wipeBuf(cookieVal, sizeof cookieVal);
-              }
-              hasSessionCookie = 1;
-            }
-            free(body); body = NULL; free(hdrs); hdrs = NULL;
+        snprintf(url, sizeof url, "%s/api/v1/user/session", ep);
+        static const char sessJson[] = "{\"remember\":false}";
+        int sst = 0;
+        pedirJson("POST", url, auth, p->scope, sessJson, sizeof sessJson - 1, &sst, NULL, &body, &hdrs);
+        if (sst >= 200 && sst < 300 && aio_session_response_valid(body)) {
+          char cookieVal[256] = "";
+          if (hdrs && aio_extrair_cookie_sessao(hdrs, strlen(hdrs), cookieVal, sizeof cookieVal)) {
+            rede_aio_sessao_definir(p->scope, url, cookieVal, -1);
+            wipeBuf(cookieVal, sizeof cookieVal);
           }
-          jsw_livre(&sw);
-          wipeBuf(uId, sizeof uId); wipeBuf(uPass, sizeof uPass);
+          hasSessionCookie = 1;
         }
+        free(body); body = NULL; free(hdrs); hdrs = NULL;
       }
 
       if (s->valida && (authorized || hasSessionCookie) && !strncmp(ep, "https://", 8)) {
@@ -792,6 +816,8 @@ static void *worker(void *arg) {
   snprintf(entregaVariantSummary, sizeof entregaVariantSummary, "%s", wVarSum);
   snprintf(entregaConflictPath, sizeof entregaConflictPath, "%s", wConflictPath);
   snprintf(entregaCreatedUuid, sizeof entregaCreatedUuid, "%s", wUuid);
+  snprintf(entregaCreatedAuth, sizeof entregaCreatedAuth, "%s", wCreatedAuth);
+  wipeBuf(wCreatedAuth, sizeof wCreatedAuth);
   entregaNTouched = wTouched;
   memcpy(entregaTouchedPaths, wPaths, sizeof entregaTouchedPaths);
   if (entregaRawJson) { wipeBuf(entregaRawJson, entregaRawLen); free(entregaRawJson); }
@@ -839,7 +865,8 @@ static void iniciarRede(void) {
   int install = pendente - 1;
   const char *ep = apiBase[0] ? apiBase : host;
   if (!pendente) return;
-  if (rateMaxActive(ep, SDL_GetTicks()) > 0 || (proximaConsulta && !SDL_TICKS_PASSED(SDL_GetTicks(), proximaConsulta))) return;
+  if (rateMaxActive(ep, SDL_GetTicks()) > 0 ||
+      (proximaConsulta && (!proximaEp[0] || !strcmp(ep, proximaEp)) && !SDL_TICKS_PASSED(SDL_GetTicks(), proximaConsulta))) return;
   pthread_mutex_lock(&trava);
   if (ocupado) { pthread_mutex_unlock(&trava); return; }
   Pedido *p = calloc(1, sizeof *p);
@@ -979,7 +1006,8 @@ static int editToggleBool(const char *dotPath) {
     return 0;
   }
   if (!editEnsureDraft() || !editRecordPath(dotPath)) return 0;
-  int cur = editReadBool(dotPath, 0);
+  int fallback = !strncmp(dotPath, "presets.", 8) ? 1 : 0;
+  int cur = editReadBool(dotPath, fallback);
   char *nextText = NULL; size_t nextLen = 0;
   aiojson_arena_reset(&editState.arena);
   if (aiojson_set_path_raw(&editState.arena, editState.draftJson, editState.draftLen,
@@ -1072,6 +1100,8 @@ static void startCreateAccount(const char *password) {
   snprintf(p->host, sizeof p->host, "%s", host);
   snprintf(p->apiBase, sizeof p->apiBase, "%s", ep);
   snprintf(p->scope, sizeof p->scope, "%s", sessScope);
+  snprintf(p->scopeUser, sizeof p->scopeUser, "%s", usuario);
+  p->scopePerfil = perfil;
   snprintf(p->createPassword, sizeof p->createPassword, "%s", password);
   snprintf(mensagem, sizeof mensagem, "%s", i18n("Criando configuração…"));
   dispatchPedido(p);
@@ -1148,7 +1178,7 @@ void aioui_abrir(int i) {
   clearAuthorization();
   aberto=1; geracao++; foco=0; lateral=0; entrada=pendente=0; indice=i;
   if (i >= 0) { instanciaSelecionada = i; instanciaVersao = addons_versao(); }
-  alvo[0]=0; proximaConsulta=0; buscaTermo[0]=0; histCount=0; histSel=-1; nuvioSyncState=0;
+  alvo[0]=0; proximaConsulta=0; proximaEp[0]=0; buscaTermo[0]=0; histCount=0; histSel=-1; nuvioSyncState=0;
   regraSelecionada=linkSelecionado=-1; evidenciaSelecionada=0; soManifesto=0; ultimaAtualizacao=0;
   memset(dashboardLinha,0,sizeof dashboardLinha);
   memset(dashboardScroll,0,sizeof dashboardScroll); memset(dashboardVel,0,sizeof dashboardVel);
@@ -1558,7 +1588,7 @@ void aioui_evento(const SDL_Event *e) {
       int j=i+(k==SDLK_UP?-1:1); if(j>=0 && j<n) foco=v[j]; return;
     }
   }
-  if(k==SDLK_LEFT && pagina>=PAINEL) { lateral=1; foco=pagina<=AVANCADO?pagina-PAINEL:0; }
+  if(k==SDLK_LEFT && pagina>=PAINEL && pagina!=REVISAR && pagina!=TITULO_BUSCA) { lateral=1; foco=pagina<=AVANCADO?pagina-PAINEL:0; }
   else if(k==SDLK_RIGHT && lateral) { lateral=0; foco=0; }
   else if(k==SDLK_UP && foco>0) foco--;
   else if(k==SDLK_DOWN && foco<(lateral?7:nLinhas())-1) foco++;
@@ -1691,14 +1721,41 @@ void aioui_atualizar(float dt,Uint32 agora) {
           snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), entrega.http[2]);
         }
       } else if (entregaOp != AIO_OP_LOGOUT_SESSION) {
+        AioSnapshot *prevSnap = NULL;
+        int prevValid = snap.valida;
+        if (entregaOp == AIO_OP_CREATE_USER && prevValid && !entrega.catalogos) {
+          prevSnap = malloc(sizeof *prevSnap);
+          if (prevSnap) *prevSnap = snap;
+        }
         snap=entrega; ultimaAtualizacao=time(NULL); trace();
+        if (entregaOp == AIO_OP_CREATE_USER) {
+          if (prevSnap) {
+            snap.manifestAccess = prevSnap->manifestAccess;
+            snap.catalogos = prevSnap->catalogos;
+            memcpy(snap.catalogo, prevSnap->catalogo, sizeof snap.catalogo);
+            snap.catalogTotal = prevSnap->catalogTotal;
+            snap.catalogOmitted = prevSnap->catalogOmitted;
+            snap.recursos = prevSnap->recursos;
+            snprintf(snap.nome, sizeof snap.nome, "%s", prevSnap->nome);
+            snprintf(snap.versao, sizeof snap.versao, "%s", prevSnap->versao);
+            free(prevSnap);
+          }
+          snap.valida = entrega.valida || prevValid;
+          if (snap.valida && snap.configAccess == AIO_AVAILABLE) snap.configurada = 1;
+        }
         authMode = entregaAuthMode;
         searchNeedsAuth = entregaSearchNeedsAuth;
         if (entregaDiscardPass) { wipeBuf(configAuth, sizeof configAuth); }
+        else if (entregaCreatedAuth[0]) { snprintf(configAuth, sizeof configAuth, "%s", entregaCreatedAuth); }
+        wipeBuf(entregaCreatedAuth, sizeof entregaCreatedAuth);
         if (entregaCreatedUuid[0]) {
           snprintf(identidade.config_id, sizeof identidade.config_id, "%s", entregaCreatedUuid);
+          snprintf(configOrigin, sizeof configOrigin, "%s", host);
+          snprintf(configApiBase, sizeof configApiBase, "%s", apiBase[0] ? apiBase : host);
           updateScope();
           snprintf(mensagem, sizeof mensagem, "%s", i18n("Nova configuração criada no AIOStreams."));
+        } else if (entregaOp == AIO_OP_CREATE_USER) {
+          snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), entrega.http[2]);
         }
         if (entregaRawJson) {
           if (editState.r0Json) { wipeBuf(editState.r0Json, editState.r0Len); free(editState.r0Json); }
@@ -1722,6 +1779,7 @@ void aioui_atualizar(float dt,Uint32 agora) {
         for(int k=0;k<6;k++) if(snap.retry[k]>0) {
           unsigned wait=(unsigned)(snap.retry[k]>3600?3600:snap.retry[k]);
           proximaConsulta=agora+wait*1000u;
+          snprintf(proximaEp, sizeof proximaEp, "%s", ep);
           rateCooldownSet(ep, k, (int)wait, agora);
           pendente = 0; // Stop spinner immediately on HTTP 429!
         }
@@ -2011,6 +2069,12 @@ static const char *motivo(const AioResultado *r) {
   snprintf(b,sizeof b,i18n("%s %s %s"),modo,video,fim);
   return b;
 }
+static const char *evidenciaStatusTxt(int st) {
+  if (st == 1) return i18n("Sucesso");
+  if (st == 2) return i18n("Parcial");
+  if (st == 3) return i18n("Falha");
+  return i18n("Não informado");
+}
 static void tituloDesenhar(void) {
   painel(72,148,1362,824); painel(1458,148,390,824);
   texto(TXT_ILHA_TITULO,i18n("Inspeção do título"),108,184,1080,242);
@@ -2034,33 +2098,44 @@ static void tituloDesenhar(void) {
       texto(TXT_ILHA_NOME,rowTitle,168,y+12,1200,239);
       char rowSub[512];
       if (e->status >= 0 || e->streams >= 0 || e->points > 0) {
-        snprintf(rowSub, sizeof rowSub, "%s%sHTTP %d · %d streams · %d pts", e->descricao, e->descricao[0]?" · ":"",
-                 e->status >= 0 ? e->status : 0, e->streams >= 0 ? e->streams : 0, e->points);
+        snprintf(rowSub, sizeof rowSub, "%s%s%s · %d streams · %d pts", e->descricao, e->descricao[0]?" · ":"",
+                 evidenciaStatusTxt(e->status), e->streams >= 0 ? e->streams : 0, e->points);
       } else snprintf(rowSub, sizeof rowSub, "%s", e->descricao);
       texto(TXT_ILHA_SUB,rowSub,168,y+48,1200,174);
       ponteiro_alvo(108,y,1290,90,pointer,click,i+2,0);
       gfx_opacidade_grupo=alpha;
     }
-    if(!snap.evidencias) bloco(i18n("Não informado"),125,390,1100,2);
+    if(!snap.evidencias) bloco(searchNeedsAuth?i18n("Busca /api/v1/search exige autorização; entre novamente para diagnóstico completo."):i18n("Não informado"),125,390,1100,3);
     texto(TXT_ILHA_SECAO,i18n("Estatísticas"),1490,184,326,238);
     int sel = (foco >= 2 && foco - 2 < snap.evidencias) ? foco - 2 : 0;
     if (snap.evidencias > 0) {
       AioEvidencia *se = &snap.evidencia[sel];
       float py = 240;
-      char mline[192];
-      snprintf(mline, sizeof mline, "%s · %s %d · %.0f ms · %d",
-               se->provider[0]?se->provider:"AIOStreams",
-               "HTTP", se->status>=0?se->status:snap.http[3],
-               se->elapsedMs>=0?se->elapsedMs:(double)snap.ms[3],
+      char mline[256];
+      double totMs = se->elapsedMs >= 0 ? se->elapsedMs : (snap.ms[3] >= 0 ? (double)snap.ms[3] : 0.0);
+      snprintf(mline, sizeof mline, "%s: %s · %s · %s: %.0f ms · %d streams",
+               i18n("Provedor"), se->provider[0]?se->provider:"AIOStreams",
+               evidenciaStatusTxt(se->status),
+               i18n("Tempo total"), totMs,
                se->streams>=0?se->streams:0);
       texto(TXT_ILHA_SUB, mline, 1490, py, 326, 222); py += 34;
       for (int p = 0; p < se->points && p < 6 && py < 710; p++) {
         AioPoint *pt = &se->point[p];
-        char ptxt[224];
-        snprintf(ptxt, sizeof ptxt, "%s · %.0fms · n=%d · c=%d/%d · err=%d",
-                 pt->label, pt->ms >= 0 ? pt->ms : 0.0, pt->count >= 0 ? pt->count : 0,
-                 pt->cached >= 0 ? pt->cached : 0, pt->uncached >= 0 ? pt->uncached : 0,
-                 pt->error >= 0 ? pt->error : 0);
+        char ptxt[320];
+        if (pt->unclassified >= 0) {
+          snprintf(ptxt, sizeof ptxt, "%s · %.0f ms · %d · %s %d · %s %d · %s %d · %s %d",
+                   pt->label, pt->ms >= 0 ? pt->ms : 0.0, pt->count >= 0 ? pt->count : 0,
+                   i18n("Em cache"), pt->cached >= 0 ? pt->cached : 0,
+                   i18n("Fora de cache"), pt->uncached >= 0 ? pt->uncached : 0,
+                   i18n("Removidos"), pt->unclassified,
+                   i18n("Erros"), pt->error >= 0 ? pt->error : 0);
+        } else {
+          snprintf(ptxt, sizeof ptxt, "%s · %.0f ms · %d · %s %d · %s %d · %s %d",
+                   pt->label, pt->ms >= 0 ? pt->ms : 0.0, pt->count >= 0 ? pt->count : 0,
+                   i18n("Em cache"), pt->cached >= 0 ? pt->cached : 0,
+                   i18n("Fora de cache"), pt->uncached >= 0 ? pt->uncached : 0,
+                   i18n("Erros"), pt->error >= 0 ? pt->error : 0);
+        }
         texto(TXT_ILHA_NUM, ptxt, 1490, py, 326, pt->error > 0 ? 230 : 184);
         py += 28;
       }
@@ -2113,10 +2188,10 @@ static void tituloDesenhar(void) {
     bloco(motivo(r),1490,436,326,6);
   }
   char stats[192]; snprintf(stats,sizeof stats,i18n("%d estatísticas · %d erros · %d sem campos obrigatórios"),snap.estatisticas,snap.erros,snap.filtrados);
-  bloco(snap.search?stats:i18n("Não informado"),1490,706,326,2);
+  bloco(snap.search?stats:(searchNeedsAuth?i18n("Busca /api/v1/search exige autorização; entre novamente para diagnóstico completo."):i18n("Não informado")),1490,706,326,3);
   bloco(i18n("Ordem e regras dependem desta TV. A inspeção não abre links para verificar reprodução."),1490,780,326,5);
   if(linkSelecionado>=0) qrDesenhar(celular_url(),1490,580,176);
-  if(!snap.resultados) bloco(i18n("Escolha um ID de título para consultar as fontes. Nenhum link de reprodução será aberto."),124,420,1100,4);
+  if(!snap.resultados) bloco(searchNeedsAuth?i18n("Busca /api/v1/search exige autorização; entre novamente para diagnóstico completo."):i18n("Escolha um ID de título para consultar as fontes. Nenhum link de reprodução será aberto."),124,420,1100,4);
 }
 static int dashboardDetail(int card,int index) {
   for(int i=0;i<snap.detalhes;i++) {
@@ -2804,11 +2879,13 @@ static void secoes(void) {
     if(snap.detalhesOmitidos) { snprintf(tmp,sizeof tmp,i18n("Ocultos · %d"),snap.detalhesOmitidos); secTexto(tmp,secFY,1); }
     secBotoesFatos(nLinhas()-2,nLinhas()-1);
   } else if(pagina==FILTROS) {
-    int exUnc = editState.cachedExcludeUncached >= 0 ? editState.cachedExcludeUncached : snap.regraUncached;
+    int exUncKnown = editState.cachedExcludeUncached >= 0 ? editState.cachedExcludeUncached : snap.regraUncached;
+    int exUnc = exUncKnown == 1;
     SecLinha *eu = secAdd(0, i18n("Cache e tipos de fonte"), "aj_sliders-horizontal", NULL,
                           i18n("Excluir resultados fora de cache"), "excludeUncached");
     eu->tipo = SV_SELO; eu->on = exUnc;
-    snprintf(eu->val, sizeof eu->val, "%s", i18n(exUnc ? "Ativado" : "Desligado"));
+    snprintf(eu->val, sizeof eu->val, "%s",
+             exUncKnown < 0 ? i18n("Não informado") : i18n(exUnc ? "Ativado" : "Desligado"));
     static const char *const ic[]={"aj_monitor","aj_gauge","aj_languages","aj_database","aj_users","aj_type","aj_list-ordered","aj_file-text","aj_network","aj_settings-2"};
     for(int i=0;i<10;i++) {
       int saved=regraSelecionada,count=0; regraSelecionada=i;
@@ -2847,7 +2924,7 @@ static void secoes(void) {
       AddonAioRequest *h = &histCache[k];
       char hTitle[128], hSub[160];
       snprintf(hTitle, sizeof hTitle, "#%d · HTTP %d · %lu ms", k + 1, h->http, h->clientMs);
-      snprintf(hSub, sizeof hSub, i18n("%d estatísticas · %d erros · %d sem campos obrigatórios"), h->statistics, h->errors, h->playable);
+      snprintf(hSub, sizeof hSub, "%d %s · %d %s · %d %s", h->statistics, i18n("Estatísticas"), h->errors, i18n("Erros"), h->playable, i18n("Fontes"));
       SecLinha *he = secAdd(3 + k, i18n("Histórico (últimas 10)"), "aj_activity", NULL, hTitle, hSub);
       he->tipo = SV_SETA;
     }
@@ -2873,6 +2950,7 @@ static void secoes(void) {
     secFato(i18n("Estatísticas"),n,NULL);
     if(snap.erros<0) snprintf(n,sizeof n,"—"); else snprintf(n,sizeof n,"%d",snap.erros);
     secFato(i18n("Erros"),n,snap.erros>0?aioErr:NULL);
+    if (searchNeedsAuth) secFato(i18n("Consulta de fontes"), i18n("Exige autorização (HTTP 401)"), aioWarn);
     secBotoesFatos(nLinhas()-2,nLinhas()-1);
   } else if(pagina==AVANCADO) {
     char pSub[64]; snprintf(pSub, sizeof pSub, "%d", editState.cachedPendingCount);

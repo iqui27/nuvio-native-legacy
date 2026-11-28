@@ -514,6 +514,16 @@ const AioJsonNode *aiojson_arr_get(const AioJsonNode *arr, size_t idx) {
   return NULL;
 }
 
+static int parseArrIndex(const char *seg, size_t *outIdx) {
+  char *endPtr = NULL;
+  unsigned long idx;
+  if (!seg || !isdigit((unsigned char)seg[0])) return 0;
+  idx = strtoul(seg, &endPtr, 10);
+  if (!endPtr || *endPtr) return 0;
+  *outIdx = (size_t)idx;
+  return 1;
+}
+
 const AioJsonNode *aiojson_path(const AioJsonNode *root, const char *dotPath) {
   const AioJsonNode *cur = root;
   const char *p = dotPath;
@@ -528,12 +538,9 @@ const AioJsonNode *aiojson_path(const AioJsonNode *root, const char *dotPath) {
     if (cur->type == AIOJSON_OBJECT) {
       cur = aiojson_obj_get(cur, seg);
     } else if (cur->type == AIOJSON_ARRAY) {
-      char *endPtr = NULL;
-      unsigned long idx;
-      if (!isdigit((unsigned char)seg[0])) return NULL;
-      idx = strtoul(seg, &endPtr, 10);
-      if (!endPtr || *endPtr) return NULL;
-      cur = aiojson_arr_get(cur, (size_t)idx);
+      size_t idx = 0;
+      if (!parseArrIndex(seg, &idx)) return NULL;
+      cur = aiojson_arr_get(cur, idx);
     } else {
       return NULL;
     }
@@ -904,20 +911,42 @@ AioJsonErr aiojson_set_path_raw(AioJsonArena *arena, const char *srcJson, size_t
   }
 
   if (!rawValue) {
-    const AioJsonNode *obj = doc.root;
+    const AioJsonNode *cur = doc.root;
     for (size_t i = 0; i + 1 < nSegs; i++) {
-      obj = aiojson_obj_get(obj, segs[i]);
-      if (!obj) { *outJson = curText; if (outLen) *outLen = curLen; return AIOJSON_OK; }
-      if (obj->type != AIOJSON_OBJECT) return AIOJSON_ERR_SHAPE;
-    }
-    if (!aiojson_obj_get(obj, segs[nSegs - 1])) {
-      *outJson = curText;
-      if (outLen) *outLen = curLen;
-      return AIOJSON_OK;
+      if (cur->type != AIOJSON_OBJECT && cur->type != AIOJSON_ARRAY) return AIOJSON_ERR_SHAPE;
+      size_t idx = 0;
+      if (cur->type == AIOJSON_ARRAY && !parseArrIndex(segs[i], &idx)) return AIOJSON_ERR_SHAPE;
+      cur = aiojson_path(cur, segs[i]);
+      if (!cur) { *outJson = curText; if (outLen) *outLen = curLen; return AIOJSON_OK; }
     }
     AioJsonPatchList patches;
     aiojson_patch_init(&patches);
-    int ok = aiojson_patch_delete_key(obj, segs[nSegs - 1], &patches);
+    int ok = 0;
+    if (cur->type == AIOJSON_OBJECT) {
+      if (!aiojson_obj_get(cur, segs[nSegs - 1])) {
+        aiojson_patch_free(&patches);
+        *outJson = curText;
+        if (outLen) *outLen = curLen;
+        return AIOJSON_OK;
+      }
+      ok = aiojson_patch_delete_key(cur, segs[nSegs - 1], &patches);
+    } else if (cur->type == AIOJSON_ARRAY) {
+      size_t idx = 0;
+      if (!parseArrIndex(segs[nSegs - 1], &idx)) {
+        aiojson_patch_free(&patches);
+        return AIOJSON_ERR_SHAPE;
+      }
+      if (idx >= cur->u.arr.count) {
+        aiojson_patch_free(&patches);
+        *outJson = curText;
+        if (outLen) *outLen = curLen;
+        return AIOJSON_OK;
+      }
+      ok = aiojson_patch_array_remove(cur, idx, &patches);
+    } else {
+      aiojson_patch_free(&patches);
+      return AIOJSON_ERR_SHAPE;
+    }
     err = ok ? aiojson_apply(arena, &doc, &patches, &curText, &curLen) : AIOJSON_ERR_PATCH;
     aiojson_patch_free(&patches);
     if (err != AIOJSON_OK) return err;
@@ -928,20 +957,50 @@ AioJsonErr aiojson_set_path_raw(AioJsonArena *arena, const char *srcJson, size_t
 
   // Create any missing parent objects incrementally so spans remain exact.
   for (size_t i = 0; i < nSegs; i++) {
-    const AioJsonNode *obj = doc.root;
+    const AioJsonNode *cur = doc.root;
     for (size_t j = 0; j < i; j++) {
-      obj = aiojson_obj_get(obj, segs[j]);
-      if (!obj || obj->type != AIOJSON_OBJECT) return AIOJSON_ERR_SHAPE;
+      if (cur->type != AIOJSON_OBJECT && cur->type != AIOJSON_ARRAY) return AIOJSON_ERR_SHAPE;
+      size_t idx = 0;
+      if (cur->type == AIOJSON_ARRAY && !parseArrIndex(segs[j], &idx)) return AIOJSON_ERR_SHAPE;
+      cur = aiojson_path(cur, segs[j]);
+      if (!cur) return AIOJSON_ERR_SHAPE;
     }
     int isLeaf = (i + 1 == nSegs);
-    const AioJsonNode *existing = aiojson_obj_get(obj, segs[i]);
-    if (!isLeaf && existing) {
-      if (existing->type != AIOJSON_OBJECT) return AIOJSON_ERR_SHAPE;
-      continue;
-    }
     AioJsonPatchList patches;
     aiojson_patch_init(&patches);
-    int ok = aiojson_patch_set_key(&doc, obj, segs[i], isLeaf ? rawValue : "{}", &patches);
+    int ok = 0;
+    if (cur->type == AIOJSON_OBJECT) {
+      const AioJsonNode *existing = aiojson_obj_get(cur, segs[i]);
+      if (!isLeaf && existing) {
+        aiojson_patch_free(&patches);
+        if (existing->type != AIOJSON_OBJECT && existing->type != AIOJSON_ARRAY) return AIOJSON_ERR_SHAPE;
+        continue;
+      }
+      ok = aiojson_patch_set_key(&doc, cur, segs[i], isLeaf ? rawValue : "{}", &patches);
+    } else if (cur->type == AIOJSON_ARRAY) {
+      size_t idx = 0;
+      if (!parseArrIndex(segs[i], &idx)) {
+        aiojson_patch_free(&patches);
+        return AIOJSON_ERR_SHAPE;
+      }
+      const AioJsonNode *existing = aiojson_arr_get(cur, idx);
+      if (!isLeaf && existing) {
+        aiojson_patch_free(&patches);
+        if (existing->type != AIOJSON_OBJECT && existing->type != AIOJSON_ARRAY) return AIOJSON_ERR_SHAPE;
+        continue;
+      }
+      if (existing) {
+        ok = aiojson_patch_array_replace(cur, idx, isLeaf ? rawValue : "{}", &patches);
+      } else if (idx == cur->u.arr.count) {
+        ok = aiojson_patch_array_insert(&doc, cur, idx, isLeaf ? rawValue : "{}", &patches);
+      } else {
+        aiojson_patch_free(&patches);
+        return AIOJSON_ERR_SHAPE;
+      }
+    } else {
+      aiojson_patch_free(&patches);
+      return AIOJSON_ERR_SHAPE;
+    }
     err = ok ? aiojson_apply(arena, &doc, &patches, &curText, &curLen) : AIOJSON_ERR_PATCH;
     aiojson_patch_free(&patches);
     if (err != AIOJSON_OK) return err;

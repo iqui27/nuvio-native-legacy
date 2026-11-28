@@ -102,7 +102,7 @@ static void *run(void *arg) {
       if(uuid[0] && active(p)) {
         publish(p,AIOPAIR_CHECKING);
         int originOk = !strcasecmp(origin,p->origin);
-        int nonceOk = !nonce[0] || !strcmp(nonce,p->nonce);
+        int nonceOk = !p->nonce[0] || (nonce[0] && !strcmp(nonce,p->nonce));
         const char *reason = (originOk && nonceOk) ? "auth" : "origin";
         int valid = originOk && nonceOk &&
           strspn(uuid,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")==strlen(uuid) && password[0];
