@@ -41,9 +41,9 @@ int main(void) {
   CHECK(PERTO(seekgesto_tecla(&g, &p, 1, 1500, ep, &m), 10.5f) && m == SEEKG_TOQUE, "second tap = 10.5 s");
   CHECK(PERTO(seekgesto_tecla(&g, &p, 1, 2000, ep, &m), 11.025f), "third tap = 11.025 s");
 
-  // Direction flip halves the remembered step.
+  // Direction flip halves the remembered step, never under the tap step (owner 28/11: 10 s grid).
   { float s = seekgesto_tecla(&g, &p, -1, 2600, ep, &m);
-    CHECK(m == SEEKG_VIRADA && PERTO(s, -11.57625f * 0.5f), "flip = -half, got %.3f", s); }
+    CHECK(m == SEEKG_VIRADA && PERTO(s, -10.0f), "flip = -half floored at the tap, got %.3f", s); }
 
   // Cap: never more than 10% of the duration per step.
   seekgesto_zerar(&g);
@@ -167,6 +167,21 @@ int main(void) {
       seekgesto_tecla(&c, &d, 1, 1000, ep3, NULL); seekgesto_tecla(&c, &d, 1, 1040, ep3, NULL);
       v = seekgesto_vel(&c, &d);
       CHECK(c.segurando && PERTO(v, c.passo * 10.0f), "40 ms keyboard: glide = step per 100 ms (%.1f s/s)", v); } }
+
+  // LG / Android (SEEKG_OUTROS, owner 28/11): paced like the Smart Remote.
+  { SeekParams o = SEEKG_OUTROS; const float ep4 = 1497.0f; SeekGesto c; int modo, jumps = 0, t; float soma = 0;
+    // 40 ms repeats for 1 s: one press per 100 ms, every one a jump (no glide).
+    seekgesto_zerar(&c);
+    for (t = 0; t < 1000; t += 40) { float s = seekgesto_tecla(&c, &o, 1, 1000 + t, ep4, &modo); if (s != 0.0f) jumps++; CHECK(!c.segurando, "outros: no glide at %d", t); }
+    CHECK(jumps >= 9 && jumps <= 10, "outros 40 ms: %d jumps in 1 s", jumps);
+    // 5 taps 400 ms apart = 1:27.
+    seekgesto_zerar(&c);
+    for (t = 0; t < 5; t++) soma += seekgesto_tecla(&c, &o, 1, 5000 + 400 * t, 100000.0f, NULL);
+    CHECK(fabsf(soma - 87.0f) < 0.2f, "outros: 5 taps = %.1f s", soma);
+    // A 100 ms remote: every repeat counts, same as the Smart Remote.
+    seekgesto_zerar(&c); jumps = 0;
+    for (t = 0; t < 1000; t += 110) if (seekgesto_tecla(&c, &o, 1, 9000 + t, ep4, NULL) != 0.0f) jumps++;
+    CHECK(jumps == 10, "outros 110 ms: %d jumps", jumps); }
 
   if (falhas) { printf("seekgesto: %d falha(s)\n", falhas); return 1; }
   printf("seekgesto: ok\n");

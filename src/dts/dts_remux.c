@@ -82,6 +82,7 @@ int dts_remux_queue_budget_mib(void) { return 0; }
 #else
 
 #include <math.h>
+#include "dts_grade.h"
 #include <time.h>
 #include <stdarg.h>
 #include <pthread.h>
@@ -429,6 +430,20 @@ static int floorIdx(const int64_t *t, int n, int64_t v) {
   return r;
 }
 
+/* Thumbnail keyframes start a segment, with a short piece cut before each one
+ * so a seek fetches ~1 s ahead of the picture, not ~2 s (dts_grade.h; owner
+ * 28/11/2026, log 10: resume ~1.3 s vs 2.0-2.5 s). */
+static unsigned char *gradeCortes(const DtsRemux *r, double tb) {
+  unsigned char *c = r->nkf > 0 ? calloc((size_t)r->nkf, 1) : NULL;
+  if (c) {
+    dts_grade_cortes(r->kf, r->nkf, tb, c);
+    int k = dts_grade_antes(r->kf, r->nkf, tb, 0.5, c);
+    printf("[dts-tpk] short piece before each thumbnail: %d more cuts\n", k);
+    fflush(stdout);
+  }
+  return c;
+}
+
 static void buildSegments(DtsRemux *r, double target) {
   double tb = av_q2d(r->vtb);
   r->nseg = 0;
@@ -438,14 +453,17 @@ static void buildSegments(DtsRemux *r, double target) {
   r->segS = malloc((size_t)r->nkf * sizeof *r->segS);
   if (!r->segTs || !r->segB48 || !r->segS) return;
   int64_t cur = r->kf[0];
+  unsigned char *corte = gradeCortes(r, tb);
   r->segTs[r->nseg++] = cur;
   for (int i = 1; i < r->nkf; i++) {
     double t = r->kf[i] * tb;
-    if ((r->kf[i] - cur) * tb >= target && r->endS - t >= (target < 2.0 ? target : 2.0)) {
+    if ((corte && corte[i] && r->endS - t >= 0.5) ||
+        ((r->kf[i] - cur) * tb >= target && r->endS - t >= (target < 2.0 ? target : 2.0))) {
       cur = r->kf[i];
       r->segTs[r->nseg++] = cur;
     }
   }
+  free(corte);
   r->info.max_segment_s = 0;
   for (int k = 0; k < r->nseg; k++) {
     r->segS[k] = k ? r->segTs[k] * tb : 0.0;
@@ -1537,6 +1555,7 @@ int dts_remux_webos_select_audio(DtsRemux *r, int ordinal) { (void)r; (void)ordi
 #else
 
 #include <math.h>
+#include "dts_grade.h"
 #include <time.h>
 #include <stdarg.h>
 #include <pthread.h>
@@ -1891,6 +1910,20 @@ static int floorIdx(const int64_t *t, int n, int64_t v) {
   return r;
 }
 
+/* Thumbnail keyframes start a segment, with a short piece cut before each one
+ * so a seek fetches ~1 s ahead of the picture, not ~2 s (dts_grade.h; owner
+ * 28/11/2026, log 10: resume ~1.3 s vs 2.0-2.5 s). */
+static unsigned char *gradeCortes(const DtsRemux *r, double tb) {
+  unsigned char *c = r->nkf > 0 ? calloc((size_t)r->nkf, 1) : NULL;
+  if (c) {
+    dts_grade_cortes(r->kf, r->nkf, tb, c);
+    int k = dts_grade_antes(r->kf, r->nkf, tb, 0.5, c);
+    printf("[dts-tpk] short piece before each thumbnail: %d more cuts\n", k);
+    fflush(stdout);
+  }
+  return c;
+}
+
 
 static void buildSegments(DtsRemux *r, double target) {
   double tb = av_q2d(r->vtb);
@@ -1901,14 +1934,17 @@ static void buildSegments(DtsRemux *r, double target) {
   r->segS = malloc((size_t)r->nkf * sizeof *r->segS);
   if (!r->segTs || !r->segB48 || !r->segS) return;
   int64_t cur = r->kf[0];
+  unsigned char *corte = gradeCortes(r, tb);
   r->segTs[r->nseg++] = cur;
   for (int i = 1; i < r->nkf; i++) {
     double t = r->kf[i] * tb;
-    if ((r->kf[i] - cur) * tb >= target && r->endS - t >= (target < 2.0 ? target : 2.0)) {
+    if ((corte && corte[i] && r->endS - t >= 0.5) ||
+        ((r->kf[i] - cur) * tb >= target && r->endS - t >= (target < 2.0 ? target : 2.0))) {
       cur = r->kf[i];
       r->segTs[r->nseg++] = cur;
     }
   }
+  free(corte);
   r->info.max_segment_s = 0;
   for (int k = 0; k < r->nseg; k++) {
     r->segS[k] = k ? r->segTs[k] * tb : 0.0;

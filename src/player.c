@@ -192,7 +192,9 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 // — foi a queixa — mas a primeira versao disparava a ~20 min/s e "ja voava pro
 // final". A regra e os degraus estao em salto.h.
 #include "salto.h"
-#include "seekgesto.h"    // .tpk: seek gesture (owner-tuned values, SEEKG_PADRAO)
+#include "seekgesto.h"    // seek gesture, every platform (owner-tuned values, SEEKG_PADRAO)
+#include "seekrolo.h"     // the scrub strip: a reel of landings that slides
+#include "seekencaixe.h"  // landings snap to the 10 s thumbnail grid, 1:27 intro skip kept
 #include "video_seekretry.h"
 #include "queda.h"
 // Sem tecla por este tempo, o avanco termina: manda a posicao ao pipeline e
@@ -257,17 +259,23 @@ enum { PLR_PLAY, PLR_CC, PLR_AUDIO, PLR_ASPECTO,
 
 // Avanco em curso: enquanto vale, posSeg e do DONO e nao do pipeline.
 static int    scrubbing, scrubPassos, scrubTocava, scrubDir, scrubToque;
+static int    scrubSoFrente;   // every press of this scrub went forward (the 1:27 intro skip)
 static double scrubInicio;
 static Uint32 scrubUltimo;
-static SaltoEst scrubSalto;   // rajada do teclado (salto.h)
-#ifdef NV_TPK
-// .tpk SEEK GESTURE (seekgesto.h, owner 20/10): taps and holds share one
+// SEEK GESTURE (seekgesto.h, owner 20/10): taps and holds share one
 // remembered step; the memory lives until the seek commits (terminarSalto).
+// Every platform since 28/11 (owner: feature parity); LG/Android count at most
+// one press per Smart Remote repeat (SEEKG_OUTROS), whatever their remote.
 static SeekGesto gesto;
+#ifdef NV_TPK
 static const SeekParams seekPar = SEEKG_PADRAO;
+#else
+static const SeekParams seekPar = SEEKG_OUTROS;
+#endif
 /* One "[seek] scrub:" line per committed scrub (owner 23/11/2026): how many
  * presses, whether the glide ran and how fast, and the largest jump. */
 static float scrubPicoVel, scrubMaiorSalto;
+#ifdef NV_TPK
 // SEEK IN FLIGHT. The host only updates its position cache once
 // SetPlayPositionAsync finishes, so for a while after a seek video_pos() is
 // the OLD position. Copying it into posSeg made the bar slide back to where
@@ -299,6 +307,8 @@ static Uint32 vooDecorrido(Uint32 agora, Uint32 desde) {
 static float  posVis, posVisV;
 static int    posVisSolto;   // 1 = ainda deslizando ate o alvo
 #define PLR_BUSCA_MOLA 18.0f // rad/s: assenta em ~300 ms depois da ultima tecla
+// The scrub strip's reel (seekrolo.h): alive while the strip is up.
+static SeekRolo rolo;
 
 static int   aberto = 0, saindo = 0, pediuSair = 0;
 static int   idx = 0;
@@ -2053,8 +2063,8 @@ void player_abrir(int indiceCatalogo, const char *url) {
   // pipeline novo assim que o silencio vencesse.
   scrubbing = 0; scrubPassos = 0; scrubTocava = 0; scrubDir = 0; scrubToque = 0; scrubInicio = 0.0;
   posVis = 0.0f; posVisV = 0.0f; posVisSolto = 0;
-#ifdef NV_TPK
   seekgesto_zerar(&gesto);
+#ifdef NV_TPK
   vooAtivo = 0; vooRetryEm = 0;
 #endif
   encolhe = 1.0f; encolheAlvo = 0.0f; encolheT = 0.0f; encolheEm = 0;
@@ -4686,14 +4696,13 @@ static void iniciarSalto(int toque) {
   // A seek still in flight: start from where the person sent it, not from the
   // stale position the TV is still reporting (the second half of the bug).
   if (vooAtivo) { scrubInicio = vooAlvo; posSeg = (float)scrubInicio; }
-  seekgesto_zerar(&gesto);
 #endif
+  seekgesto_zerar(&gesto);
   scrubToque = toque;
   scrubbing = 1;
   scrubPassos = 0;
-#ifdef NV_TPK
+  scrubSoFrente = 1;
   scrubPicoVel = scrubMaiorSalto = 0.0f;
-#endif
   scrubTocava = tocando || retomandoSalto;
   pausao_fechar();
   if (tocando && comVideo) { video_pausar(1); tocando = 0; }
@@ -4704,23 +4713,18 @@ static void iniciarSalto(int toque) {
  * after a main-thread stall keeps the time it was pressed, so the queued
  * repeats don't read as a fast remote (seekgesto.h, owner 23/11/2026). */
 static void saltar(int dir, int repeticao, Uint32 quando) {
-  int novo = 0;
-  if (!scrubbing) {
-    iniciarSalto(0);
-    novo = 1;
-  }
-  // Trocar de direcao no meio da rajada recomeca a rampa: quem passou do ponto
-  // e volta quer o passo pequeno de novo, nao o de 2 minutos.
-  if (dir != scrubDir) novo = 1;
+  // Steps for the [parado] watchdog (owner 28/11, log 6: 1.2 s frozen at a scrub's first press).
+  NV_PASSO("player: seek press");
+  if (!scrubbing) { iniciarSalto(0); NV_PASSO("player: seek press, scrub started"); }
+  (void)repeticao;   // seekgesto tells a repeat from a tap by the key times
   scrubToque = 0;
   scrubDir = dir;
+  if (dir < 0) scrubSoFrente = 0;
   Uint32 agora = SDL_GetTicks();
-#ifdef NV_TPK
   { const SeekParams *sp = &seekPar;
     /* Older than 2 s or ahead of the clock: not a usable stamp. */
     Uint32 t = quando && (Sint32)(agora - quando) >= 0 && agora - quando < 2000u ? quando : agora;
     float s = seekgesto_tecla(&gesto, sp, dir, t, duracaoSeg, NULL);
-    (void)novo; (void)repeticao;
     scrubUltimo = agora;
     if (s != 0.0f) {
       double de = posSeg;
@@ -4728,20 +4732,79 @@ static void saltar(int dir, int repeticao, Uint32 quando) {
       scrubPassos++;
       posSeg = anim_clamp(posSeg + s, barraMin(), barraMax());
       recuarAutomatico(de, posSeg);
-    }
-    return; }
+    } }
+  NV_PASSO("player: after the seek press");
+}
+
+// The card a scrub from `inicio` starts on (seekencaixe_base).
+static double cartaoDe(double inicio) {
+  double meia = SEEKENCAIXE_GRADE_S * 0.5;
+  return seekencaixe_base(inicio, seekr_encaixe(inicio, inicio - meia, inicio + meia));
+}
+
+// Where a seek to t from `inicio` lands (seekencaixe.h, owner 28/11): the
+// nearest made thumbnail on the side t moved to (a forward seek never lands
+// back on its start), or the 10 s mark while none is made near. Only in this
+// file's own range (another part of a whole-film bar keeps its point).
+// The keyframe time of the picture last drawn in the centre card (-1 none): logged with the landing.
+static double centroCue = -1.0;
+// `piso`: the least distance from the start, SEEKENCAIXE_MIN_S for remote
+// presses (owner 28/11: a press never moves under 10 s), 0.5 for the pointer.
+// Remote presses measure that distance from the card the scrub starts on
+// (seekencaixe_base, owner 28/11 log 5), not from the playhead: one press =
+// one card, never a skipped thumbnail.
+static double encaixarBusca(double t, double inicio, double piso) {
+  double de, ate, ref = inicio;
+  if (!comVideo || ehCanal() || duracaoSeg <= 0.0f || t < 0.0 || t > duracaoSeg) return t;
+  if (piso >= SEEKENCAIXE_MIN_S) ref = cartaoDe(inicio);
+  seekencaixe_faixa_ref(t, inicio, ref, piso, 0.0, duracaoSeg, &de, &ate);
+  return seekencaixe_ponto_em(t, seekr_encaixe(t, de, ate), de, ate, 0.0, duracaoSeg);
+}
+
+// HOLD THE LANDING PICTURE (owner 28/11, logs 5-6): from a grid landing's
+// seek until the video plays past its target, the landing tile fills the
+// video hole instead of the old frame (capaPouso). seguraTile -1 = none.
+static int buscaEmVoo(void) {
+#ifdef NV_TPK
+  return video_busca_em_voo();
+#else
+  return 0;   // LG / Android: no in-flight signal; buffering and the position decide
 #endif
-  (void)quando;
-  // Repeticao de tecla segurada entre dois passos: so mantem o avanco vivo (scrubUltimo), nao anda.
-  float passo = salto_tecla(&scrubSalto, novo, repeticao, agora, duracaoSeg);
-  scrubUltimo = agora;
-  // Repeticao so mantem o avanco vivo: quem anda e salto_quadro, por quadro.
-  if (passo <= 0.0f || scrubSalto.rep) return;
-  scrubPassos++;
-  double de = posSeg;
-  posSeg += dir * passo;
-  posSeg = anim_clamp(posSeg, barraMin(), barraMax());
-  recuarAutomatico(de, posSeg);
+}
+static double seguraTile = -1.0, seguraAlvo = -1.0;
+static Uint32 seguraEm;
+static void segurarPouso(double pouso, double alvo) {
+  seguraTile = pouso; seguraAlvo = alvo; seguraEm = SDL_GetTicks();
+}
+static double pisoScrub(void) { return scrubToque ? 0.5 : SEEKENCAIXE_MIN_S; }
+// 1 = remote presses that came back to the start (back then forward): no seek (owner 28/11, log 4).
+// Near the card it started on counts too (seekencaixe_parado_card, owner 28/11, log 6).
+static int scrubParado(double t) {
+  return !scrubToque && seekencaixe_parado_card(t, scrubInicio, cartaoDe(scrubInicio));
+}
+
+// 1 = this scrub is the 1:27 intro skip so far (.tpk presses): its point stays exact.
+static int scrubIntro(double t) {
+  return !scrubToque && seekencaixe_abertura(scrubSoFrente, scrubPassos, scrubPicoVel > 0.0f, scrubInicio, t);
+}
+
+// What the cards show and the seek commits: where raw point t lands now.
+static double pousoScrub(double t) {
+  if (!scrubbing) return t;                    // committed: posSeg already is the landing
+  if (scrubParado(t)) return scrubInicio;      // back at the start: nothing moves
+  return scrubIntro(t) ? t : encaixarBusca(t, scrubInicio, pisoScrub());
+}
+
+// Where the NEXT press in the scrub's direction lands (the faded card past the
+// side card, owner 28/11), *dir its side; -1 when no press has set a step yet.
+static double proximoPouso(int *dir) {
+  double cru;
+  if (!scrubbing || scrubToque || !gesto.ativo || gesto.passo <= 0.0f || !gesto.dir) return -1.0;
+  *dir = gesto.dir;
+  cru = anim_clamp((float)(posSeg + gesto.dir * gesto.passo), barraMin(), barraMax());
+  if (seekencaixe_abertura(scrubSoFrente && gesto.dir > 0, scrubPassos + 1, scrubPicoVel > 0.0f, scrubInicio, cru))
+    return cru;                                 // the 5th press of the intro skip: exact
+  return encaixarBusca(cru, scrubInicio, SEEKENCAIXE_MIN_S);
 }
 
 // Fim do avanco: manda a posicao escolhida e devolve o estado de antes.
@@ -4754,18 +4817,55 @@ static void terminarSalto(void) {
   retomandoSalto = scrubTocava;
   pausao_fechar();
   seekr_ocioso();   // solta a folha decodificada (~22 MB), fica o JPEG
-#ifdef NV_TPK
   printf("[seek] scrub: %d presses (%d jumps), glide %s (peak %.0f s/s), largest jump %.1f s, from %.1f to %.1f s\n",
          gesto.contadas, scrubPassos, scrubPicoVel > 0.0f ? "yes" : "no", scrubPicoVel, scrubMaiorSalto,
          scrubInicio, (double)posSeg);
   fflush(stdout);
   seekgesto_zerar(&gesto);   // the memory lives until the commit
-#endif
+  if (comVideo && !saltoOutraParte(posSeg) && scrubParado(posSeg)) {
+    // Back where it started (back then forward): no seek, no reload (owner 28/11, log 4).
+    printf("[seek] landing: none (back at the start %.2f s, raw %.1f)\n", scrubInicio, (double)posSeg);
+    fflush(stdout);
+    posSeg = (float)scrubInicio;
+    if (scrubTocava) { video_pausar(0); tocando = 1; }
+    scrubToque = 0; scrubInicio = 0.0;
+    return;
+  }
+  int pousoGrade = 0;
+  if (comVideo && !saltoOutraParte(posSeg)) {
+    double cru = posSeg;
+    int intro;
+    intro = scrubIntro(posSeg);
+    if (!intro) { posSeg = (float)encaixarBusca(posSeg, scrubInicio, pisoScrub()); pousoGrade = 1; }
+    { double base = cartaoDe(scrubInicio);
+      printf("[seek] landing: %.2f s (%s, raw %.1f, start %.2f, start card %.2f, moved %+.2f s, centre card %.2f)\n",
+             (double)posSeg, intro ? "intro skip, exact" : "10 s grid", cru, scrubInicio, base,
+             (double)posSeg - scrubInicio, centroCue); }
+    fflush(stdout);
+  }
   if (comVideo && saltoOutraParte(posSeg)) {
     if (scrubTocava) { video_pausar(0); tocando = 1; }
   } else if (comVideo) {
     posSeg = anim_clamp(posSeg, 0.0f, duracaoSeg);
     if (posSeg >= scrubInicio) creditosauto_buscar(&creditosAuto, posSeg);
+    // A grid landing is sought SEEKENCAIXE_LEAD_S before its tile and the tile
+    // is held on screen until the video plays (owner 28/11, log 6).
+    // Lead per player (owner 28/11, log 10): Samsung's converter 0.5 s; Samsung's
+    // own player and LG's none (they start a seek at a keyframe and the tile is
+    // one: tile - lead started at the keyframe before); Android (Media3 seeks
+    // exactly) 0.2 s.
+    if (pousoGrade) {
+      double pouso = posSeg, lead = SEEKENCAIXE_LEAD_S;
+#if defined(NV_TPK)
+      if (!video_tpk_convertendo()) lead = 0.0;
+#elif defined(NV_ANDROID)
+      lead = SEEKENCAIXE_LEAD_ANDROID_S;
+#else
+      lead = 0.0;
+#endif
+      posSeg = (float)fmax(0.0, pouso - lead);
+      if (scrubTocava) segurarPouso(pouso, posSeg);   // paused: the TV shows the new frame itself
+    }
     buscarUsuario(posSeg);
     if (scrubTocava) { video_pausar(0); tocando = 1; }
   }
@@ -5691,6 +5791,7 @@ void player_atualizar(float dt, Uint32 agora) {
       }
 #endif
     }
+    NV_PASSO("player: playing state");
     tocando = video_tocando();
     if (tocando && retomadaAplicada && medirAbertura && !tocouMedido && !ehCanal()) {
       tocouMedido = 1;
@@ -5704,6 +5805,7 @@ void player_atualizar(float dt, Uint32 agora) {
       // every 10 s, pause/resume immediately. Asked for EVERY title because a
       // regular "tt..." title can be playing from a Plex source; each module
       // ignores URLs it did not hand out, so addon playback is untouched.
+      NV_PASSO("player: servers/activity");
       if (ci) servidores_reproducao_tick(video_url_atual(), posSeg, duracaoSeg,
                                          video_pronto() && tocando && !scrubbing);
       // A server-native item is not a social/Trakt title: never fed onward.
@@ -5782,13 +5884,8 @@ void player_atualizar(float dt, Uint32 agora) {
   if (scrubbing) {
     posVisSolto = 1;
     double de = posSeg;
-#ifdef NV_TPK
     posSeg = anim_clamp(posSeg + seekgesto_quadro(&gesto, &seekPar, agora, dt), barraMin(), barraMax());
     { float v = seekgesto_vel(&gesto, &seekPar); if (v > scrubPicoVel) scrubPicoVel = v; }
-#else
-    posSeg = anim_clamp(posSeg + salto_quadro(&scrubSalto, scrubDir, agora, dt, duracaoSeg),
-                        barraMin(), barraMax());
-#endif
     if (!scrubToque) recuarAutomatico(de, posSeg);
   }
   if (posVisSolto) {
@@ -5800,6 +5897,9 @@ void player_atualizar(float dt, Uint32 agora) {
       posVisSolto = 0;
   }
   if (!posVisSolto) { posVis = posSeg; posVisV = 0.0f; }
+  if (scrubbing || posVisSolto)    // the reel follows the landing (snapped), every 10 s card passing by
+    seekrolo_passo(&rolo, (float)pousoScrub(posSeg), dt, barraMin(), barraMax());
+  else seekrolo_zerar(&rolo);
 
   // TRAKT "NOW WATCHING" (#179). Ate a 1.5.3 o Trakt so ouvia pause/stop, ao
   // SAIR: nunca havia /scrobble/start, e sem ele o episodio nao aparece em
@@ -5861,10 +5961,29 @@ void player_atualizar(float dt, Uint32 agora) {
     // scheduleProgressSyncAfterSeek). Vale pausado ou tocando.
     if (scrubAnterior && !scrubbing) parcialSeek = PLR_PARCIAL_SEEK_S;
     scrubAnterior = scrubbing;
+    if (scrubbing) seguraTile = -1.0;   // a new scrub ends the old landing's hold
     if (parcialSeek > 0.0f && (parcialSeek -= dt) <= 0.0f) {
+      static float esperou;
+      // Never while the new picture is coming (owner 28/11, log 5: a 1522 ms
+      // freeze before the first picture) nor next to a press (log 6: a 356 ms
+      // write, then 1.2 s frozen, as a new scrub began): playback, then 3 s
+      // without a press; at most 8 s for the playback. A scrub drops it (its
+      // own commit saves again).
+      if (scrubbing) { parcialSeek = 0.0f; esperou = 0.0f; }
+      else if ((((buscaEmVoo() || video_bufferando_ms()) && esperou < 8.0f)) ||
+               (Sint32)(SDL_GetTicks() - scrubUltimo) < 3000) {
+        esperou += 0.1f; parcialSeek = 0.1f;
+      } else {
+      // Timed (owner 28/11, log 4: a 783 ms + 614 ms freeze right after this save).
+      Uint64 g0 = SDL_GetPerformanceCounter();
       parcialSeek = 0.0f;
+      esperou = 0.0f;
+      NV_PASSO("player: progress save after a seek");
       gravarProgressoParcial(1, "seek");
-    } }
+      NV_PASSO("player: after the progress save");
+      { double ms = (double)(SDL_GetPerformanceCounter() - g0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+        if (ms >= 50.0) { printf("[seek] progress save took %.0f ms (main thread)\n", ms); fflush(stdout); } }
+      } } }
 
   // "A SEGUIR" QUE SOME (#151). Aberto pelo Continuar assistindo, o episodio
   // pode chegar ao player sem a lista de episodios da serie (o card do CW nao
@@ -6185,6 +6304,8 @@ static void seekrStatus(float bx, float bw, float frac, float yBarra, float a, i
 #define CAP_W1 304.0f              // beside the centre: the strip's cards and chapters +-1
 #define CAP_W2 280.0f              // chapters +-2 and beyond
 #define CAP_VAO 14.0f
+#define PROX_ALFA 0.35f            // the faded next-landing card (seekrRolo): opacity
+#define PROX_DESCE 16.0f           //   and how much lower than the side cards
 #define CAP_LINHA 52.0f
 #define CAP_SUBIDA 16.0f
 
@@ -6220,6 +6341,99 @@ static GLuint capQuadroEm(double t, double *cue) {
   return tx;
 }
 
+// THE REEL (seekrolo.h, owner 27-28/11): every 10 s thumbnail on a reel that
+// slides to the landing (at most SEEKROLO_MAX_CPS cards a second); at rest the
+// centre is the landing. Same sizes and places as the 3-card strip (capX,
+// capLarg); a card past +-1 fades out as it leaves, the new one fades in.
+// Labels: the landing card says where you land; every other card its own
+// thumbnail's time (where a seek there lands). A card repeating the picture
+// of its neighbour on the landing side (sparse keyframes) is not drawn.
+static void seekrRolo(float bx, float bw, float frac, float yBarra, float a, int est) {
+  float sa = 1.0f - capAnim, cx, top;
+  GLuint tex[SEEKROLO_N];
+  double cue[SEEKROLO_N];
+  int velho[SEEKROLO_N], i, alvoI = -99;
+  { float tot = CAP_W1 * 2.0f + CAP_MW + CAP_VAO * 2.0f;
+    float xk = bx + bw * frac, lo = PLR_MARGEM + tot * 0.5f, hi = bx + bw - tot * 0.5f;
+    cx = anim_mistura(anim_clamp(xk, lo, hi), capCx >= 0.0f ? capCx : NV_VTELA_W * 0.5f, capAnim); }
+  top = yBarra - 24.0f - CAP_LINHA - CAP_MH - CAP_SUBIDA * capAnim;
+  // Pictures: the side cards first, the landing last (the tile maker follows
+  // the LAST picture asked: the landing is made first).
+  NV_PASSO("player: reel side pictures");
+  for (i = -3; i <= 3; i++) {
+    tex[i + 3] = 0; cue[i + 3] = -1.0; velho[i + 3] = 0;
+    if (seekrolo_e_alvo(&rolo, i)) { alvoI = i; continue; }
+    if (est != SEEKR_PRONTO || !seekrolo_visivel(&rolo, i) || fabsf(seekrolo_lugar(&rolo, i)) >= 1.9f) continue;
+    seekr_quadro_lado(seekrolo_tempo(&rolo, i), &tex[i + 3], &cue[i + 3]);   // within the upload budget (log 4)
+    velho[i + 3] = tex[i + 3] && seekr_quadro_velho();
+  }
+  // THE NEXT LANDING (owner 28/11): when the next press lands past the side
+  // card, a faded card one place further out (smaller, a little lower) shows
+  // it. It fades out as the reel brings that card in, so it never shows twice.
+  { int pd = 0; double prox = proximoPouso(&pd);
+    float real = prox >= 0.0 ? (float)(prox - rolo.v) / SEEKROLO_GRADE_S * (float)pd : 0.0f;
+    float ga = anim_clamp((real - 1.6f) / 0.4f, 0.0f, 1.0f) * PROX_ALFA;   // gone as the real card comes in (1.9)
+    if (prox >= 0.0 && ga > 0.01f && capAnim < 0.01f && fabs(prox - rolo.alvo) > SEEKROLO_GRADE_S * 1.5) {
+      GLuint tg = 0; double cg = -1.0;
+      float d = 2.0f * (float)pd, w = capLarg(2.0f), h = w * 9.0f / 16.0f, x = capX(cx, d) - w * 0.5f;
+      float y = top + (CAP_MH - h) * 0.5f + PROX_DESCE, yc = top + CAP_MH + CAP_LINHA * 0.5f + PROX_DESCE;
+      if (est == SEEKR_PRONTO) seekr_quadro_lado(prox, &tg, &cg);
+      if (x >= 0.0f && x + w <= NV_VTELA_W) {
+        char rot[32];
+        capCartao((GfxRect){ x, y, w, h }, tg, a * sa * ga);
+        plrui_tempo(rot, sizeof rot, tg && fabs(prox - cg - SEEKENCAIXE_FOLGA_S) < 0.01 ? cg : prox);
+        { TxtLinha lt = txt_linha(TXT_G20B, rot, 243, 242, 239, 140);
+          txt_desenhar_alpha(lt, x + (w - (float)lt.w) * 0.5f, yc - (float)lt.h * 0.5f, a * sa * ga); }
+      } } }
+  if (est == SEEKR_PRONTO) {
+    GLuint t0 = 0; double c0 = -1.0;
+    NV_PASSO("player: reel landing picture");
+    seekr_quadros(rolo.alvo, 1, &t0, &c0);             // asked even when off screen
+    centroCue = t0 ? c0 : -1.0;
+    // AHEAD (owner 28/11, log 4): on frames with upload budget left, the tiles
+    // around the next landing, so the jump after the next press finds them.
+    { int pd = 0; double prox = proximoPouso(&pd);
+      if (prox >= 0.0)
+        for (int k = 0; k <= 3; k++) {
+          seekr_preparar(prox + pd * k * SEEKROLO_GRADE_S);
+          if (k) seekr_preparar(prox - pd * k * SEEKROLO_GRADE_S);
+        } }
+    if (alvoI > -99) { tex[alvoI + 3] = t0; cue[alvoI + 3] = c0; velho[alvoI + 3] = t0 && seekr_quadro_velho(); }
+  }
+  NV_PASSO("player: reel cards");
+  for (i = -3; i <= 3; i++) {
+    float d = seekrolo_lugar(&rolo, i), ad = fabsf(d);
+    double rotT;
+    char rot[32];
+    if (ad >= 1.9f || !seekrolo_visivel(&rolo, i)) continue;
+    // Same picture as the card next to it on the landing side: shown once.
+    { int viz = alvoI > -99 ? (i > alvoI ? i - 1 : i < alvoI ? i + 1 : i) : i;
+      if (viz != i && viz >= -3 && viz <= 3 && tex[i + 3] && cue[i + 3] >= 0.0 &&
+          fabs(cue[i + 3] - cue[viz + 3]) < 0.05) continue; }
+    // In chapter mode the centre is the row's (it holds this same frame).
+    if (ad < 0.5f && capAnim > 0.01f) continue;
+    // Every label is the time of the keyframe its picture shows (owner 28/11);
+    // the landing card says the landing, which is that keyframe (+5 ms) when it
+    // is on a thumbnail, else the exact point (intro skip, a 10 s mark).
+    if (i == alvoI) rotT = cue[i + 3] >= 0.0 && tex[i + 3] && fabs((double)rolo.alvo - cue[i + 3] - SEEKENCAIXE_FOLGA_S) < 0.01
+                           ? cue[i + 3] : (double)rolo.alvo;
+    else rotT = cue[i + 3] >= 0.0 && tex[i + 3] ? cue[i + 3] : (double)seekrolo_tempo(&rolo, i);
+    { float w = capLarg(ad), h = w * 9.0f / 16.0f, x = capX(cx, d) - w * 0.5f, y = top + (CAP_MH - h) * 0.5f;
+      float ca = ad <= 1.0f ? anim_mistura(1.0f, 0.6f, ad) : 0.6f * anim_clamp((1.9f - ad) / 0.9f, 0.0f, 1.0f);
+      float la = ad <= 1.0f ? 1.0f : anim_clamp((1.9f - ad) / 0.9f, 0.0f, 1.0f);
+      float yc = top + CAP_MH + CAP_LINHA * 0.5f;
+      capCartao((GfxRect){ x, y, w, h }, tex[i + 3], a * ca * sa * (ad < 0.5f && velho[i + 3] ? 0.7f : 1.0f));
+      plrui_tempo(rot, sizeof rot, rotT);
+      if (ad < 0.5f) {
+        TxtLinha lt = txt_linha(TXT_G26B, rot, 243, 242, 239, 255);
+        txt_desenhar_alpha(lt, x + (w - (float)lt.w) * 0.5f, yc - (float)lt.h * 0.5f, a * sa * (1.0f - ad));
+      } else {
+        TxtLinha lt = txt_linha(TXT_G20B, rot, 243, 242, 239, 140);
+        txt_desenhar_alpha(lt, x + (w - (float)lt.w) * 0.5f, yc - (float)lt.h * 0.5f, a * sa * la * anim_clamp(ad * 2.0f - 0.5f, 0.0f, 1.0f));
+      } }
+  }
+}
+
 static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a) {
   GLuint t[3] = { 0, 0, 0 };
   double cue[3] = { -1, -1, -1 };
@@ -6229,7 +6443,7 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
   if (ehCanal() || !(scrubbing || posVisSolto) || a < 0.05f || sa <= 0.01f || !ajustes_seekr_habilitado()) return;
   // Barra do filme inteiro sobre OUTRA parte: as miniaturas sao do arquivo
   // aberto; ali, so o tempo.
-  { float pv0 = posVisSolto ? posVis : posSeg;
+  { float pv0 = posSeg;
     if (pv0 < 0.0f || pv0 > duracaoSeg) return; }
   est = seekr_tem_chave() ? seekr_estado() : SEEKR_DESLIGADO;
   if (est != SEEKR_PRONTO && est != SEEKR_BUSCANDO) {
@@ -6239,9 +6453,14 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
   seekr_definir_ajuste_ms((long)ajustes_seekr_ajuste_s() * 1000L);
   fita = ajustes_seekr_fita();
   n = fita ? 3 : 1;
-  { float pv = posVisSolto ? posVis : posSeg;
+  // The target, never the bar's in-between glide: that flipped ~50 pictures a
+  // second (owner 27/11). With the strip on, the reel below draws instead.
+  { float pv = (float)pousoScrub(posSeg);        // the landing (owner 28/11)
+  if (fita && rolo.on) { seekrRolo(bx, bw, frac, yBarra, a, est); return; }
   if (est == SEEKR_PRONTO) seekr_quadros(pv, n, t, cue);
-  if (cue[n == 1 ? 0 : 1] < 0.0) cue[n == 1 ? 0 : 1] = pv + ajustes_seekr_ajuste_s(); }
+  centroCue = t[n == 1 ? 0 : 1] ? cue[n == 1 ? 0 : 1] : -1.0;
+  // The label: the keyframe's own time when the landing is on it, else the landing.
+  if (!(centroCue >= 0.0 && fabs((double)pv - centroCue - SEEKENCAIXE_FOLGA_S) < 0.01)) cue[n == 1 ? 0 : 1] = pv; }
   // The strip follows the knob like before, kept inside the screen; in chapter
   // mode it glides to where the row is (capCx, desenharFileiraCap).
   { float tot = fita ? CAP_W1 * 2.0f + CAP_MW + CAP_VAO * 2.0f : CAP_MW;
@@ -6649,6 +6868,11 @@ static void desenharLegendaExternaCorpo(void) {
    * offset. R4: "No topo" draws it first, in the top band; "Junto da
    * principal" draws it AFTER the primary, stacked right above it, so it needs
    * where the primary's bottom stack starts (topo). Geometry is explicit. */
+  // HIDDEN WHILE SCRUBBING (owner 28/11, log 4): the picture stays where the
+  // scrub began, so lines of the scrub point were the wrong scene, and each new
+  // one cost a rasterization (frames of 30-65 ms). They return the frame the
+  // seek is sent (on the .tpk, as soon as the TV says where it landed).
+  if (scrubbing && comVideo) return;
 #ifdef NV_TPK
   if (video_pos_incerta()) return;   // the same wait as the primary (seek not landed yet)
 #endif
@@ -6952,6 +7176,7 @@ static void ponteiroBuscar(int a, int b) {
   posSeg = barraMin() + f * (barraMax() - barraMin());
   if (comVideo && saltoOutraParte(posSeg)) return;
   posSeg = anim_clamp(posSeg, 0.0f, duracaoSeg);
+  posSeg = (float)encaixarBusca(posSeg, de, 0.5);
   recuarAutomatico(de, posSeg);
   if (comVideo) {
     if (posSeg >= de) creditosauto_buscar(&creditosAuto, posSeg);
@@ -7534,6 +7759,53 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
 #endif
 }
 
+// HOLD THE LANDING PICTURE (seguraTile): until the video plays 0.3 s past
+// its target, the landing thumbnail fills the video hole. At most 8 s.
+static void capaPouso(GfxRect furo, Uint32 agora) {
+  static float a; static Uint32 ult; static int usou;
+  float dt = ult && agora - ult < 100u ? (float)(agora - ult) / 1000.0f : 1.0f / 60.0f;
+  int on = seguraTile >= 0.0;
+  ult = agora;
+  if (on) {
+    double p = video_pos();
+    int pronto = 0;
+    Sint32 ms = (Sint32)(agora - seguraEm);
+#ifdef NV_TPK
+    // .tpk (owner 28/11, log 8): as soon as the TV confirmed the seek and
+    // stopped buffering, it has the new frame; no wait for 0.3 s of playback.
+    { static Uint32 visto;   // the hold whose TV seek was seen pending
+      if (video_tpk_busca_tv() || video_bufferando_ms()) visto = seguraEm;
+      else if (visto == seguraEm && ms >= 100) pronto = 1; }
+#endif
+    // Signed: `agora` is this frame's tick, older than a hold set during it (log 6:
+    // unsigned, every hold ended on its first frame). Past the target but not
+    // far past it: where the TV still reports the old point after a back seek
+    // (no in-flight signal off the .tpk), the hold waits for the new one.
+    if (pronto || (!buscaEmVoo() && !video_bufferando_ms() && p > seguraAlvo + 0.3 && p < seguraAlvo + 3.0) ||
+        ms > 8000) {
+      seguraTile = -1.0; on = 0;
+    }
+  }
+  a += (on ? 1.0f : -dt / 0.10f);   // in at once, out in 100 ms (owner 28/11, log 8)
+  if (a > 1.0f) a = 1.0f;
+  if (a <= 0.0f) {
+    a = 0.0f;
+    if (usou && !scrubbing) { seekr_ocioso(); usou = 0; }   // never under a new scrub's reel
+    return;
+  }
+  { static double tile = -1.0;
+    GLuint tex;
+    double cue = -1.0;
+    if (on) tile = seguraTile;
+    if (tile < 0.0 || seekr_estado() != SEEKR_PRONTO) return;
+    tex = seekr_quadro(tile, &cue);
+    if (!tex || fabs(cue + SEEKENCAIXE_FOLGA_S - tile) > 0.06) return;   // only the landing's own picture
+    usou = 1;
+    gfx_tex_aspect_atual = 16.0f / 9.0f;
+    gfx_rect(furo, tex, GFX_CARD, 0, 0, 0, 0.0f, 0, 0, 0, a);
+    gfx_tex_aspect_atual = 0.0f; }
+}
+
 #ifdef NV_TPK
 int video_tpk_capa(void);   // video_tpk.c
 // CAPA DA REABERTURA (DTS/TrueHD convertido). No TS continuo cada seek, a
@@ -7729,6 +8001,7 @@ void player_desenhar(Uint32 agora) {
 #ifdef NV_TPK
         if (!recuado) capaReabertura(furo, c, agora);
 #endif
+        if (!recuado) capaPouso(furo, agora);   // every platform (owner 28/11)
       }
     }
   } else {

@@ -13,7 +13,8 @@
 //  - TAP AFTER HOLD: the hold ended (no key for SEEKG_VIVO_MS) but the scrub
 //    is still open, so a tap jumps the remembered (grown) step: same speed as
 //    the hold.
-//  - DIRECTION FLIP: the remembered step is multiplied by flipPct (homing in).
+//  - DIRECTION FLIP: the remembered step is multiplied by flipPct (homing in),
+//    never below the tap step (10 s: the thumbnail grid, owner 28/11).
 //  - The memory lives until the seek commits (seekgesto_zerar).
 //
 // THE NUMBERS (SEEKG_PADRAO) are the owner's, tuned on the TV with a live
@@ -39,9 +40,15 @@ typedef struct {
   int holdGapMs;   // keydown this close to the previous one = held key
   int capPct;      // step never above this percent of the duration
   int flipPct;     // direction change: step *= flipPct/100
+  int minPressMs;  // 0 = off; else a keydown this soon after the last counted press is dropped
 } SeekParams;
 
-#define SEEKG_PADRAO { 10, 28, 40, 80, 4, 65 }
+#define SEEKG_PADRAO { 10, 28, 40, 80, 4, 65, 0 }
+// LG / Android (owner 28/11, parity): the same numbers, paced like a held
+// Smart (Solar) Remote whatever the remote repeats at: every keydown is a
+// press (no glide), at most one per SEEKG_DESLIZE_MS (the Smart Remote's
+// ~100 ms repeat). 5 taps are still 1:27.
+#define SEEKG_OUTROS { 10, 28, 40, 0, 4, 65, 100 }
 #define SEEKG_MIN_S  1.0f
 #define SEEKG_DESLIZE_MS 100u   // the Smart Remote's repeat: the glide's slowest tick
 
@@ -103,7 +110,10 @@ static inline float seekgesto_tecla(SeekGesto *g, const SeekParams *p, int dir, 
   if (dir != g->dir) {
     g->dir = dir; g->segurando = 0; g->contadas++;
     g->passo *= (float)p->flipPct / 100.0f;
-    if (g->passo < SEEKG_MIN_S) g->passo = SEEKG_MIN_S;
+    // Never under the tap step (owner 28/11): landings snap to the 10 s grid
+    // (seekencaixe.h), so a smaller step lands on the same slot again.
+    { float base = p->tapS > 0 ? (float)p->tapS : SEEKG_MIN_S;
+      if (g->passo < base) g->passo = base; }
     g->ultTecla = g->ultContada = agora;
     if (modo) *modo = SEEKG_VIRADA;
     return dir * g->passo;
@@ -122,6 +132,10 @@ static inline float seekgesto_tecla(SeekGesto *g, const SeekParams *p, int dir, 
       g->contadas++; g->passo = seekgesto_crescer(p, g->passo, dur); m = SEEKG_REPETICAO;
     }
     if (modo) *modo = m;
+    return 0.0f;
+  }
+  if (p->minPressMs > 0 && agora - g->ultContada < (unsigned)p->minPressMs) {
+    if (modo) *modo = SEEKG_REP_IGNORADA;       // faster than the Smart Remote: dropped
     return 0.0f;
   }
   if (p->holdGapMs > 0 && gap <= (unsigned)p->holdGapMs) {
