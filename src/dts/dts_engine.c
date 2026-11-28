@@ -3325,8 +3325,12 @@ static void *match_job_run(void *arg) {
   }
   /* The offset map: between the nearest known points before and after this
    * place (the offset only moves one way through another cut). Searched
-   * first, in windows from the middle outwards; the windows around the
-   * offset playing then skip what it covered. */
+   * first, in windows from the middle outwards, or from the known side when
+   * only one side has a point (owner's log 28/11, build4: one point at 986 s,
+   * the span up to all the extra scenes, 981..3003 s; from the middle the
+   * window next to 986 s came fifth, and the offset there was about 1108 s
+   * in an earlier log). The windows around the offset playing then skip
+   * what it covered. */
   double map_lo=0, map_hi=-1;
   if(abs(j->cut_s)>10 && j->anc_n>0) {
     double dir=j->cut_s<0?1.0:-1.0, a=-1e18, b=1e18;
@@ -3335,6 +3339,9 @@ static void *match_job_run(void *arg) {
       if(j->anc_t[i]<=tm) { if(dir>0) a=j->anc_o[i]; else b=j->anc_o[i]; }
       else if(dir>0 ? b>=1e17 : a<=-1e17) { if(dir>0) b=j->anc_o[i]; else a=j->anc_o[i]; }
     }
+    int lo_known=a>-1e17, hi_known=b<1e17;
+    /* -1: from the low side up, 1: from the high side down, 0: from the middle */
+    int from=lo_known && !hi_known ? -1 : hi_known && !lo_known ? 1 : 0;
     if(a<=-1e17) a=dir>0?edge0:edge1;
     if(b>=1e17) b=dir>0?edge1:edge0;
     if(a>b) { double t=a; a=b; b=t; }
@@ -3342,7 +3349,8 @@ static void *match_job_run(void *arg) {
     if(j->donor_dur>0 && a<tm-j->donor_dur) a=tm-j->donor_dur;
     a-=5.0; b+=5.0;
     if(b>a) {
-      printf("[ext-audio] match: the offset map puts it between %.0f and %.0f s (%d point(s))\n",a-j->base,b-j->base,j->anc_n);
+      printf("[ext-audio] match: the offset map puts it between %.0f and %.0f s (%d point(s))%s\n",a-j->base,b-j->base,j->anc_n,
+             from<0?", from the low side":from>0?", from the high side":"");
       fflush(stdout);
     }
     /* A capture in a missing scene, the span small enough: one contiguous
@@ -3350,11 +3358,23 @@ static void *match_job_run(void *arg) {
     if(b>a && j->quick && nk==1 && dc_search(j,&sm,tm,pad,a,b,bps,&spent,&map_best)) {
       map_lo=a; map_hi=b;
       if(!j->found && match_job_flat(j,1,1,map_best)) goto done;
+    } else if(b>a && b-a<=2.0*rr) {
+      st[n].c=(a+b)/2.0; st[n].r=(b-a)/2.0; st[n].cap_mb=310; st[n++].how=4;
+      map_lo=a; map_hi=b; nmap=n;
+    } else if(b>a && from) {   /* from the known side, window after window */
+      double c=from<0?a+rr:b-rr;
+      for(;;) {
+        st[n].c=c; st[n].r=rr; st[n].cap_mb=310; st[n++].how=4;
+        if(n>=12 || (from<0 ? c+rr>=b : c-rr<=a)) break;
+        c+=from<0?2.0*rr:-2.0*rr;
+        if(from<0 && c+rr>b) c=b-rr;
+        if(from>0 && c-rr<a) c=a+rr;
+      }
+      map_lo=a; map_hi=b; nmap=n;
     } else if(b>a) {
-      double mid=(a+b)/2.0, dlo, dhi;
+      double mid=(a+b)/2.0, dlo=mid-rr, dhi=mid+rr;
       int down=1;
-      if(b-a<=2.0*rr) { st[n].c=mid; st[n].r=(b-a)/2.0; st[n].cap_mb=310; st[n++].how=4; dlo=a; dhi=b; }
-      else { st[n].c=mid; st[n].r=rr; st[n].cap_mb=310; st[n++].how=4; dlo=mid-rr; dhi=mid+rr; }
+      st[n].c=mid; st[n].r=rr; st[n].cap_mb=310; st[n++].how=4;
       while(n<12 && (dlo>a || dhi<b)) {
         double c;
         if((down && dlo>a) || dhi>=b) { c=dlo-rr; if(c-rr<a) c=a+rr; dlo=c-rr; }
