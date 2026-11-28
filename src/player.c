@@ -4850,9 +4850,14 @@ static void terminarSalto(void) {
     if (posSeg >= scrubInicio) creditosauto_buscar(&creditosAuto, posSeg);
     // A grid landing is sought SEEKENCAIXE_LEAD_S before its tile and the tile
     // is held on screen until the video plays (owner 28/11, log 6).
+    // Samsung's own player (no converter) gets no lead: the tile is a keyframe
+    // and tile - lead made it start at the keyframe before (owner 28/11, log 10).
     if (pousoGrade) {
-      double pouso = posSeg;
-      posSeg = (float)fmax(0.0, pouso - SEEKENCAIXE_LEAD_S);
+      double pouso = posSeg, lead = SEEKENCAIXE_LEAD_S;
+#ifdef NV_TPK
+      if (!video_tpk_convertendo()) lead = 0.0;
+#endif
+      posSeg = (float)fmax(0.0, pouso - lead);
       if (scrubTocava) segurarPouso(pouso, posSeg);   // paused: the TV shows the new frame itself
     }
     buscarUsuario(posSeg);
