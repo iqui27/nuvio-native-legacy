@@ -168,6 +168,21 @@ int main(void) {
       v = seekgesto_vel(&c, &d);
       CHECK(c.segurando && PERTO(v, c.passo * 10.0f), "40 ms keyboard: glide = step per 100 ms (%.1f s/s)", v); } }
 
+  // LG / Android (SEEKG_OUTROS, owner 28/11): paced like the Smart Remote.
+  { SeekParams o = SEEKG_OUTROS; const float ep4 = 1497.0f; SeekGesto c; int modo, jumps = 0, t; float soma = 0;
+    // 40 ms repeats for 1 s: one press per 100 ms, every one a jump (no glide).
+    seekgesto_zerar(&c);
+    for (t = 0; t < 1000; t += 40) { float s = seekgesto_tecla(&c, &o, 1, 1000 + t, ep4, &modo); if (s != 0.0f) jumps++; CHECK(!c.segurando, "outros: no glide at %d", t); }
+    CHECK(jumps >= 9 && jumps <= 10, "outros 40 ms: %d jumps in 1 s", jumps);
+    // 5 taps 400 ms apart = 1:27.
+    seekgesto_zerar(&c);
+    for (t = 0; t < 5; t++) soma += seekgesto_tecla(&c, &o, 1, 5000 + 400 * t, 100000.0f, NULL);
+    CHECK(fabsf(soma - 87.0f) < 0.2f, "outros: 5 taps = %.1f s", soma);
+    // A 100 ms remote: every repeat counts, same as the Smart Remote.
+    seekgesto_zerar(&c); jumps = 0;
+    for (t = 0; t < 1000; t += 110) if (seekgesto_tecla(&c, &o, 1, 9000 + t, ep4, NULL) != 0.0f) jumps++;
+    CHECK(jumps == 10, "outros 110 ms: %d jumps", jumps); }
+
   if (falhas) { printf("seekgesto: %d falha(s)\n", falhas); return 1; }
   printf("seekgesto: ok\n");
   return 0;
