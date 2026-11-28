@@ -38,6 +38,7 @@
 #include "jellyfin.h"
 #include "rede.h"
 #include "streams.h"
+#include "vistoep.h"
 
 enum {
   PX_OK = 0,
@@ -118,7 +119,7 @@ typedef struct {
   char versao[24];
   char usuario[96];        // plex.tv display name (never the e-mail)
   SrvPlayback playback;    // local connection + Nuvio profile; never account sync
-  char bibliotecas[256];   // selected section IDs, newline-delimited; empty means all
+  char bibliotecas[1024];  // selected section IDs, newline-delimited; empty means all
   char tokenConta[96];     // plex.tv account token — never logged
   char token[96];          // server access token — never logged
   char dispositivoId[80];  // X-Plex-Client-Identifier, per device + profile
@@ -221,6 +222,7 @@ int px_reportar(const PxConta *c, RedeJob *job, int evento, const PxSessaoPlay *
 int  plex_disponivel(void);
 void plex_carregar(void);
 void plex_perfil_trocou(void);
+void plex_suspender(void);         // drops active workers/rows, preserves disk config
 void plex_esquecer(void);          // sign out this profile (forgets the tokens)
 void plex_esquecer_todos(void);    // Nuvio account logout: every profile file
 void plex_encerrar(void);
@@ -249,8 +251,10 @@ int  plex_entrar(void);               // starts the PIN flow (queued)
 void plex_cancelar_entrada(void);
 int  plex_proximo_servidor(void);     // cycle to the next server of the account
 
-#define PX_FIL_MAX 6
+#define PX_FIL_MAX 32
 #define PX_POR_FILEIRA 24
+#define PX_ITENS_MAX (6 * PX_POR_FILEIRA)
+#define PX_SELECAO_MAX 1024
 unsigned plex_fileiras_versao(void);
 int  plex_fileiras_copiar(CatItem *itens, int maxItens, CatFileira *fils, int maxFils, int *nItens);
 int  plex_chave_fileira(const char *chave);   // "plex_<section>"
@@ -303,6 +307,11 @@ int  plex_indice_n(void);              // entries in the index (tests)
 #define PX_PROGRESSO_MS 10000u
 void plex_reproducao_tick(const char *url, double posSeg, double durSeg, int tocando);
 void plex_reproducao_fim(const char *url, double posSeg, double durSeg);
+int  plex_url_ativa(const char *url, char *itemOut, size_t tam);
 int  plex_relatorios_pendentes(void);
+int  px_marcar_visto(const PxConta *c, RedeJob *job, const char *rk, int visto);
+int  plex_marcar_visto(const char *id, const char *tipo, const VistoPar *pares, int n, int visto);
+int  plex_visto_pendentes(void);
+void plex_sincronizar_visto(void);
 
 #endif

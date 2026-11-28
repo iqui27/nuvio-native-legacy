@@ -32,6 +32,20 @@ int main(void) {
   assert(em_connect_ler_conta("{\"AccessToken\":\"fixture\",\"User\":{\"Id\":\"123\"}}", token, sizeof token, user, sizeof user));
   assert(!em_connect_ler_conta("{\"ConnectAccessToken\":\"fixture\"}", token, sizeof token, user, sizeof user));
   assert(!token[0] && !user[0]);
+  // Docker bridge 172.17.x.x discovery URL rewrites to source IP for Jellyfin/Emby, not Plex.
+  memset(&s, 0, sizeof s);
+  strcpy(s.url, "http://172.17.0.2:8096/jellyfin");
+  srv_descoberta_origem(1, "192.168.1.50", &s);
+  assert(!strcmp(s.url, "http://192.168.1.50:8096/jellyfin"));
+  strcpy(s.url, "https://172.17.0.5:8920");
+  srv_descoberta_origem(2, "10.0.0.9", &s);
+  assert(!strcmp(s.url, "https://10.0.0.9:8920"));
+  strcpy(s.url, "http://192.168.1.99:8096");
+  srv_descoberta_origem(1, "192.168.1.50", &s);
+  assert(!strcmp(s.url, "http://192.168.1.99:8096"));
+  strcpy(s.url, "http://172.17.0.2:32400");
+  srv_descoberta_origem(0, "192.168.1.50", &s);
+  assert(!strcmp(s.url, "http://172.17.0.2:32400"));
   puts("Server setup: discovery URL validation and Connect credentials: PASS");
   return 0;
 }

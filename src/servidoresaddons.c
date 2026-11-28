@@ -34,29 +34,50 @@ static int origem(const char *id, const char *tipo, int (*cancelado)(void *), vo
   if (aviso) aviso(avisoU, ORIGEM_SERVIDOR, "", "", 1, NULL, 0);
   int n = servidores_consultar(id, tipo, cancelado, ctx, l);
   if (n > 0 && *l) servidores_rotular(*l, n);
-  if (aviso) aviso(avisoU, ORIGEM_SERVIDOR, "", "", 2, *l, n);
+  if (aviso) aviso(avisoU, ORIGEM_SERVIDOR, "", "", n < 0 ? 3 : 2, *l, n);
   return n;
 }
 
-static void *preparoCapturar(void) { return plex_preparo_capturar(); }
-static int preparoAtual(const void *p) { return plex_preparo_atual(p); }
+static void *preparoCapturar(void) { return servidores_preparo_capturar(); }
+static int preparoAtual(const void *p) { return servidores_preparo_atual(p); }
 static int preparoConsultar(const void *p, const char *id, const char *tipo,
                             int (*cancelado)(void *), void *ctx,
                             OrigemAviso aviso, void *avisoU, Stream **saida) {
   if (aviso) aviso(avisoU, ORIGEM_SERVIDOR, "", "", 1, NULL, 0);
-  int n = plex_preparo_consultar(p, id, tipo, cancelado, ctx, saida);
+  int n = servidores_preparo_consultar(p, id, tipo, cancelado, ctx, saida);
   if (n > 0 && *saida) servidores_rotular(*saida, n);
-  if (aviso) aviso(avisoU, ORIGEM_SERVIDOR, "", "", 2, *saida, n);
+  if (aviso) aviso(avisoU, ORIGEM_SERVIDOR, "", "", n < 0 ? 3 : 2, *saida, n);
   return n;
 }
-static void preparoLiberar(void *p) { plex_preparo_liberar(p); }
+static void preparoLiberar(void *p) { servidores_preparo_liberar(p); }
 static int legendasServidor(const char *url, Legenda *out, int max, char *id, size_t tam) {
   int n = jellyfin_legendas(url, out, max, id, tam);
   return n >= 0 ? n : emby_legendas(url, out, max, id, tam);
 }
+typedef void (*SrvVistoOuvinte)(const char *imdb, const char *tipo, const VistoPar *pares, int n, int visto);
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void visto_ao_marcar(SrvVistoOuvinte fn) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+extern void visto_ao_marcar(SrvVistoOuvinte fn) __attribute__((weak));
+#else
+extern void visto_ao_marcar(SrvVistoOuvinte fn);
+#endif
+
+static void aoMarcarVisto(const char *imdb, const char *tipo, const VistoPar *pares, int n, int visto) {
+  servidores_marcar_visto(imdb, tipo, pares, n, visto);
+}
+
 void servidores_ligar_aos_addons(void) {
+  static int vistoLigado;
   addons_legendas_servidor(legendasServidor);
   static const OrigemPreparoOps ops = {preparoCapturar, preparoAtual, preparoConsultar, preparoLiberar};
   addons_definir_origem_extra(origem, servidores_casamento_ativo);
   addons_definir_origem_extra_preparo(origem, &ops);
+  if (!vistoLigado) {
+    vistoLigado = 1;
+#if defined(__GNUC__) || defined(__clang__)
+    if (visto_ao_marcar)
+#endif
+      visto_ao_marcar(aoMarcarVisto);
+  }
 }

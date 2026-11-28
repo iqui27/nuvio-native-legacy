@@ -1093,8 +1093,7 @@ static int daOrigem(int fontes) {
 // Source selection belongs to this screen; Settings controls where + writes.
 static int noModo(int m, const CatItem *ci, int i) {
   switch (m) {
-    case MODO_PARAVER:    return (ci->naLista || (i >= 0 && i < CAT_MAX && serverMembership[i] &&
-             (!jfid_e(ci->imdb) || serverFilter >= 0))) && !emAndamento(ci);
+    case MODO_PARAVER:    return (ci->naLista || (serverFilter >= 0 && i >= 0 && i < CAT_MAX && serverMembership[i])) && !emAndamento(ci);
     case MODO_ANDAMENTO:  return emAndamento(ci);
     case MODO_ASSISTIDOS: return cat_visto(ci);
     case MODO_COLECOES:   return ci->naColecao || (i >= 0 && i < CAT_MAX && comprado[i]);
@@ -1195,7 +1194,8 @@ static void reconstruirFonte(int novaFonte) {
     bibIdsLimpar();
     for (int i = 0; i < n; i++) {
       const CatItem *ci = cat_item(i);
-      if (!ci || !noModo(modo, ci, i) || !(serverMembership[i] & (1 << p)) || bibIdJaContado(i)) continue;
+      int visivel = !ci ? 0 : modo == MODO_PARAVER ? !emAndamento(ci) : noModo(modo, ci, i);
+      if (!visivel || !(serverMembership[i] & (1 << p)) || bibIdJaContado(i)) continue;
       contados[nContados++] = i; contaServidor[p]++;
     }
   }

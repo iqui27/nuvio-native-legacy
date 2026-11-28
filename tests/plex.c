@@ -18,6 +18,7 @@
 static char dirDados[512];
 static int perfilAtivo = 1;
 int perfis_ativo(void) { return perfilAtivo; }
+int ajustes_jellyfin_ligado(void) { return 1; }
 char *dados_caminho(char *dst, unsigned tam, const char *nome) {
   snprintf(dst, tam, "%s/%s", dirDados, nome);
   return dst;
@@ -51,14 +52,19 @@ void dados_fs_travar(void) {}
 void dados_fs_liberar(void) {}
 // The index feeds the catalogue watched history (issue #617): record it.
 static int partialShowHistoryCalls;
-static int nHistVistos;
-static char histId[8][16];
+static int nHistVistos, nHistDesmarcados;
+static char histId[8][16], unmarkId[8][16];
 static long long histMs[8];
 void cat_historico_definir_tempo(const char *imdb, const char *tipo,
                                  int visto, long long ms) {
   (void)tipo;
   if (imdb && !strcmp(imdb, "tt0000201")) partialShowHistoryCalls++;
-  if (!visto || nHistVistos >= 8) return;
+  if (!visto) {
+    if (nHistDesmarcados < 8)
+      snprintf(unmarkId[nHistDesmarcados++], sizeof unmarkId[0], "%s", imdb ? imdb : "");
+    return;
+  }
+  if (nHistVistos >= 8) return;
   snprintf(histId[nHistVistos], sizeof histId[0], "%s", imdb ? imdb : "");
   histMs[nHistVistos] = ms;
   nHistVistos++;
@@ -630,7 +636,8 @@ static void integracao(void) {
   assert(plex_consultar("tt4444444", "movie", "No External Id", 2013, nuncaCancela, NULL, &lista) == 0);
   { SrvAchado a;
     assert(plex_tem("tt0000101", "movie", &a) && !strcmp(a.servidor, "Home PMS") && !strcmp(a.tipoSrv, "Plex") &&
-           a.altura == 1080 && a.local);
+           a.altura == 1080 && a.hdr == SRVIDX_HDR_HDR10 && a.local);
+    assert(plex_tem("px:01234567.101", "movie", NULL));
     assert(plex_tem("tt0000201:1:2", "series", NULL) && !plex_tem("tt0000201", "movie", NULL)); }
   { char arqIdx[700]; struct stat sx;
     snprintf(arqIdx, sizeof arqIdx, "%s/srvidx-p1-px.txt", dirDados);
@@ -690,6 +697,51 @@ static void integracao(void) {
   assert(plex_indice_n() >= 5);
 
   testarPlaybackPlex();
+
+  // ---- >6 libraries (PX_FIL_MAX=32) & #617 Plex bidirectional scrobble/unscrobble + manual tokenConta
+  { free(controle("sections?n=10"));
+    plex_recarregar_bibliotecas();
+    fim = ms() + 5000;
+    while ((nf = plex_fileiras_copiar(itens, PX_FIL_MAX * PX_POR_FILEIRA, fils, PX_FIL_MAX, &nItens)) < 10 && ms() < fim)
+      dormir(20);
+    assert(nf >= 10 && nf <= PX_FIL_MAX);
+    free(controle("sections?n=0"));
+    plex_recarregar_bibliotecas();
+    for (fim = ms() + 5000; plex_fileiras_copiar(itens, PX_FIL_MAX * PX_POR_FILEIRA, fils, PX_FIL_MAX, &nItens) != 2 && ms() < fim;)
+      dormir(20); }
+  { PxConta manual = {0};
+    snprintf(manual.tokenConta, sizeof manual.tokenConta, "keep-acct-token");
+    assert(px_setup_manual(&manual, "http://127.0.0.1:1", NULL) != PX_OK);
+    assert(!strcmp(manual.tokenConta, "keep-acct-token")); }
+  { unsigned long long wfim; struct stat xs; char ppath[700]; SrvAchado av;
+    #define PX_VISTO(id, tp) (plex_tem((id), (tp), &av) ? av.visto : -1)
+    assert(plex_marcar_visto("tmdb:5102", "movie", NULL, 0, 1) > 0);
+    for (wfim = ms() + 4000; plex_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(plex_visto_pendentes() == 0 && PX_VISTO("tmdb:5102", "movie") == 1);
+    ev = controle("events");
+    assert(strstr(ev, "\"state\": \"scrobble\"") && strstr(ev, "\"rk\": \"102\""));
+    free(ev);
+    assert(plex_marcar_visto("tmdb:5102", "movie", NULL, 0, 0) > 0);
+    for (wfim = ms() + 4000; plex_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(plex_visto_pendentes() == 0 && PX_VISTO("tmdb:5102", "movie") == 0);
+    ev = controle("events"); assert(strstr(ev, "\"state\": \"unscrobble\"")); free(ev);
+    free(controle("played?fail=1"));
+    assert(plex_marcar_visto("tmdb:5102", "movie", NULL, 0, 1) > 0);
+    dormir(200);
+    dados_caminho(ppath, sizeof ppath, "srvvisto-p1-px.txt");
+    assert(plex_visto_pendentes() >= 1 && stat(ppath, &xs) == 0);
+    free(controle("played?fail=0"));
+    plex_sincronizar_visto();
+    for (wfim = ms() + 4000; plex_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(plex_visto_pendentes() == 0 && stat(ppath, &xs) != 0);
+    assert(PX_VISTO("tt0000101", "movie") == 1);
+    free(controle("played?rk=101&v=0&updated=1700009999"));
+    nHistDesmarcados = 0;
+    plex_recarregar_bibliotecas();
+    for (wfim = ms() + 5000; PX_VISTO("tt0000101", "movie") != 0 && ms() < wfim;) dormir(20);
+    assert(PX_VISTO("tt0000101", "movie") == 0 && nHistDesmarcados >= 1);
+    #undef PX_VISTO
+  }
 
   // ---- sign out: file gone, state clean
   plex_esquecer();
