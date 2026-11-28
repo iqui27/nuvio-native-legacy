@@ -20,7 +20,7 @@ prewarm = cut("static pthread_mutex_t muPre", "\n// 1 = direct mode ran")
 direto = cut("static int trabalharDireto(Job *j, long long *hA) {", "\n// Copy-first: the first copy")
 encerrar = cut("static void jobFree(Job *j) {", "\nstatic void pPedir")
 tentar = cut("static void pTentar(void)", "\nstatic void pDesligar") + "\n"
-desligar = cut("static void pDesligar(void)", "\nstatic const SeekrProvedor") + "\n"
+desligar = cut("static void pDesligar(void)", "\n// seekr_encaixe (seekr.h)") + "\n"
 pedir = cut("static void pPedir(const SeekrFonte *f) {", "\nstatic int pTemChave") + "\n"
 
 prefix = r'''

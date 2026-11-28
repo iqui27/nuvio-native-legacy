@@ -5126,6 +5126,12 @@ int video_busca_em_voo(void) {
          (cv.ativo && cv.seekPend) || mf.pend;
 }
 unsigned video_busca_falhas(void) { return atomic_load(&buscaFalhas); }
+// The TV itself still seeking (sent, not confirmed, or reopening): without the
+// converter's wait for playback (cv.seekPend). The landing hold (player.c
+// capaPouso) hands over when this and buffering end (owner 28/11, log 8).
+int video_tpk_busca_tv(void) {
+  return atomic_load(&buscaAlvoMs) >= 0 || reconBuscarMs >= 0 || cv.reabrindo || mf.pend;
+}
 int video_tpk_reabrindo(void) { return cv.reabrindo || reconFaixasPend; }
 int video_relogio_amostra(double *pos, double *carimbo, double *incerteza, unsigned *seq) {
   int ms; unsigned sq;

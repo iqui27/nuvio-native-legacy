@@ -1593,6 +1593,7 @@ object MiniaturaMotor {
         var errosCodec = 0
         // reused per session: the frame's planes copied in one go (see montar)
         var yArr = ByteArray(0); var uArr = ByteArray(0); var vArr = ByteArray(0)
+        val corte = ThumbnailCrop()   // black bars of this title (owner 27/11): cut, the tile filled (montar)
         var ultimoPts = Long.MIN_VALUE
         var ultimoRes: ByteArray? = null
         // direct mode (quadroDireto): hardware decoder -> SurfaceTexture -> 480x270 on the GPU
@@ -2550,20 +2551,23 @@ object MiniaturaMotor {
             val outputH = outputW * 9 / 16
             s.uArr = copia(pu.buffer, s.uArr); s.vArr = copia(pv.buffer, s.vArr)
             val ua8 = s.uArr; val va8 = s.vArr
-            // The picture keeps ITS shape inside the 16:9 thumbnail, with black bars, as it looks on the TV. Measured
-            // 22/10: a 1280x536 (2.39:1) copy squeezed into 480x270 stretched everything vertically.
+            // The picture keeps ITS shape (never squeezed: measured 22/10, a 1280x536 copy squeezed into 480x270
+            // stretched everything vertically). Black bars (owner 27/11, every title): the bars painted into this
+            // frame are cut (ThumbnailCrop, on the raw luma, black 16) and the rest FILLS the 16:9 tile, centred.
             val px = IntArray(outputW * outputH) { 0xff000000.toInt() }
-            val dw: Int; val dh: Int
-            if (w.toLong() * outputH >= h.toLong() * outputW) { dw = outputW; dh = ((outputW.toLong() * h / w).toInt() / 2 * 2).coerceIn(2, outputH) }
-            else { dh = outputH; dw = ((outputH.toLong() * w / h).toInt() / 2 * 2).coerceIn(2, outputW) }
-            val ox = (outputW - dw) / 2; val oy = (outputH - dh) / 2
+            val barras = s.corte.detectar(w, h, 16) { x, yy -> ya8[(yy + cy) * rs + (x + cx) * ps + off].toInt() and 0xff }
+            val parte = ThumbnailCrop.preencher(w, h, w.toDouble() / h, barras, outputW, outputH)
+            val rx = (parte[0] * w).toInt().coerceIn(0, w - 2); val ry = (parte[1] * h).toInt().coerceIn(0, h - 2)
+            val rw = (parte[2] * w).toInt().coerceIn(2, w - rx); val rh = (parte[3] * h).toInt().coerceIn(2, h - ry)
+            val dw = outputW; val dh = outputH
+            val ox = 0; val oy = 0
             // 2x2 samples per output pixel (not one): far less aliasing on edges and text, for 3 more reads each
-            val qx = maxOf(1, w / (dw * 4)); val qy = maxOf(1, h / (dh * 4))
+            val qx = maxOf(1, rw / (dw * 4)); val qy = maxOf(1, rh / (dh * 4))
             for (ty in 0 until dh) {
-                val sy = (ty * h + h / 2) / dh
+                val sy = ry + (ty * rh + rh / 2) / dh
                 val ya = maxOf(0, sy - qy); val yb = minOf(h - 1, sy + qy)
                 for (tx in 0 until dw) {
-                    val sx = (tx * w + w / 2) / dw
+                    val sx = rx + (tx * rw + rw / 2) / dw
                     val xa = maxOf(0, sx - qx); val xb = minOf(w - 1, sx + qx)
                     val yv = (y(xa, ya) + y(xb, ya) + y(xa, yb) + y(xb, yb) + 2) shr 2
                     val ci = ((sy + cy) / 2) * crs + ((sx + cx) / 2) * cps + off
