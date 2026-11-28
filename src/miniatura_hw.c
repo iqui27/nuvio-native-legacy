@@ -61,7 +61,8 @@ void miniatura_preaquecer_cancelar(void) {}
 #define PISO_KB (300L * 1024)        // MemAvailable kept free for the player and the app
 #define SIG_N (32 * 18)
 #define CAB 9                        // result header: 8 bytes pts + 1 flag
-#define NTEX 20                      // the strip's 3 + the chapter row's 13 + the held frame + spares
+#define NTEX 32                      // the reel's 7 + the landing + the next landing + the chapter row's 13
+                                     // + the held frame + the tiles around the next landing loaded ahead
 #define TEX_EM_TELA_MS 250u          // a texture handed out this recently is on screen: never deleted under it
 // timeline check (OpenSeek timeline.py)
 #define N_ANCORAS 20
@@ -1927,6 +1928,19 @@ static void prepararPixelsDireto(Job *j, long long h, int k, long pts) {
 static struct { GLuint tex; MiniPixKey key; unsigned uso; Uint32 visto; } texs[NTEX];
 static unsigned usoTex;
 static int velho;
+// UPLOAD BUDGET, as miniatura.c subir (owner 28/11): per frame the landing always;
+// beyond it at most TEX_MAX uploads while the frame has spent under TEX_MS on
+// them. A card past the budget draws the plain card for a frame, never another
+// card's picture. est*: one scrub's uploads, logged by pOcioso.
+#define TEX_MAX 3
+#define TEX_MS  6.0
+static unsigned texQuadro;
+static int texN; static double texMs;
+static int estN, estAdiadas, estCheio, estPre; static double estMs, estPior;
+static int texSemVerba(void) {
+  if (texQuadro != gfx_quadro_n) { texQuadro = gfx_quadro_n; texN = 0; texMs = 0.0; }
+  return texN > 0 && (texN >= TEX_MAX || texMs >= TEX_MS);
+}
 
 static void texLimpar(void) {
   pixReset();
@@ -1935,13 +1949,20 @@ static void texLimpar(void) {
     glDeleteTextures(1, &texs[i].tex); texs[i].tex = 0;
   }
 }
-static GLuint texDe(Job *j, int k) {
+// `urgente`: the landing, past the budget. `pre` (pPreparar): loaded ahead, not
+// drawn: not marked on screen, and its JPEG is only queued when the decode queue
+// is idle (the queue holds MINI_PIX_QUEUE and drops what does not fit).
+static GLuint texDe(Job *j, int k, int urgente, int pre) {
   Tile *tile = &j->tiles[k];
   MiniPixKey key = { j->g, k, tile->n, tile->pts, tile->revision };
   int livreI = -1;
   Uint32 agora = SDL_GetTicks();
   for (int i = 0; i < NTEX; i++) {
-    if (texs[i].tex && pixEqual(texs[i].key, key)) { texs[i].uso = ++usoTex; texs[i].visto = agora | 1u; return texs[i].tex; }
+    if (texs[i].tex && pixEqual(texs[i].key, key)) {
+      texs[i].uso = ++usoTex;
+      if (!pre) texs[i].visto = agora | 1u;
+      return texs[i].tex;
+    }
   }
   for (int i = 0; i < NTEX; i++) {
     if (!texs[i].tex) { livreI = i; break; }
@@ -1949,9 +1970,19 @@ static GLuint texDe(Job *j, int k) {
     if (livreI < 0 || texs[i].uso < texs[livreI].uso) livreI = i;
   }
   if (!j->tiles[k].jpg) return 0;
-  if (livreI < 0) return 0;                            // all on screen: it waits for a free one
+  if (livreI < 0) { if (!pre) estCheio++; return 0; }  // all on screen: it waits for a free one
+  if (texSemVerba() && !urgente) { if (!pre) estAdiadas++; return 0; }
   SDL_Surface *c = pixTake(key);
-  if (!c) { pixRequest(key, tile->jpg); return 0; }
+  if (!c) {
+    if (pre) {
+      int livre;
+      pthread_mutex_lock(&pixMu); livre = !pixCount && !pixWorking; pthread_mutex_unlock(&pixMu);
+      if (!livre) return 0;
+    }
+    pixRequest(key, tile->jpg);
+    return 0;
+  }
+  Uint64 t0 = SDL_GetPerformanceCounter();
   if (texs[livreI].tex) {
     gfx_tex_esquecer(texs[livreI].tex);
     glDeleteTextures(1, &texs[livreI].tex);
@@ -1967,7 +1998,9 @@ static GLuint texDe(Job *j, int k) {
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, c->w, c->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, c->pixels);
   gfx_tex_esquecer(0);  // raw GL binding changed behind the renderer's cache
   SDL_FreeSurface(c);
-  texs[livreI].tex = t; texs[livreI].key = key; texs[livreI].uso = ++usoTex; texs[livreI].visto = agora | 1u;
+  texs[livreI].tex = t; texs[livreI].key = key; texs[livreI].uso = ++usoTex; texs[livreI].visto = pre ? 0u : agora | 1u;
+  { double ms = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+    texN++; texMs += ms; estN++; estMs += ms; if (ms > estPior) estPior = ms; if (pre) estPre++; }
   return t;
 }
 
@@ -2004,7 +2037,9 @@ static int pAtual(Job *j, int k, int *vOut) {
   return atual;
 }
 
-static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) {
+// `lado` (a reel side card or a chapter card, seekr_quadro_lado): within the
+// upload budget; only the landing (the centre of a plain call) goes past it.
+static int quadrosHw(double posSeg, int n, GLuint *out, double *cueSeg, int lado) {
   int achou = 0;
   for (int i = 0; i < n; i++) { out[i] = 0; if (cueSeg) cueSeg[i] = -1.0; }
   pthread_mutex_lock(&mu);
@@ -2034,7 +2069,7 @@ static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) {
       int i = n == 3 ? (pass == 0 ? 1 : pass == 1 ? 0 : 2) : pass;  // centre queues first
       int s = alvos[base + i];
       if (s < 0 || s >= j->n || !TILE_VISIVEL(j, s)) continue;
-      out[i] = texDe(j, s);
+      out[i] = texDe(j, s, !lado && i == (n == 1 ? 0 : 1), 0);
       if (cueSeg && out[i]) cueSeg[i] = j->tiles[s].pts / 1000.0;
     }
     achou = out[n == 1 ? 0 : 1] != 0;
@@ -2042,8 +2077,36 @@ static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) {
   pthread_mutex_unlock(&mu);
   return achou;
 }
+static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) { return quadrosHw(posSeg, n, out, cueSeg, 0); }
+static int pQuadroLado(double posSeg, GLuint *out, double *cueSeg) { return quadrosHw(posSeg, 1, out, cueSeg, 1); }
+// seekr_preparar: loads the tile pQuadros(posSeg, 1) would show, within the
+// budget, without drawing it. Leaves `velho` and the tile maker's target alone.
+static void pPreparar(double posSeg) {
+  if (texSemVerba()) return;
+  pthread_mutex_lock(&mu);
+  Job *j = job;
+  if (j && j->n > 0) {
+    int k = (int)((posSeg * 1000.0 + GRADE_MS / 2) / GRADE_MS), v = 0, a = -1;
+    if (k >= j->n) k = j->n - 1;
+    if (k < 0) k = 0;
+    { long pos = (long)(posSeg * 1000.0);
+      for (int s = 0; s < j->n && a < 0; s++) if (TILE_VISIVEL(j, s) && labs(j->tiles[s].pts - pos) <= 50L) a = s; }
+    if (a < 0) a = pAtual(j, k, &v);
+    if (a >= 0 && TILE_VISIVEL(j, a)) texDe(j, a, 0, 1);
+  }
+  pthread_mutex_unlock(&mu);
+}
 static int pVelho(void) { return velho; }
-static void pOcioso(void) { texLimpar(); }
+static void pOcioso(void) {
+  // One line per scrub, the same as the CPU route's (miniatura.c seekr_ocioso).
+  if (estN || estAdiadas || estCheio) {
+    printf("[miniatura] scrub uploads: %d (%.1f ms in all, worst %.1f ms), past the frame budget %d, no free slot %d, "
+           "loaded ahead %d (GPU route)\n", estN, estMs, estPior, estAdiadas, estCheio, estPre);
+    fflush(stdout);
+  }
+  estN = estAdiadas = estCheio = estPre = 0; estMs = estPior = 0.0;
+  texLimpar();
+}
 
 static void encerrar(void) {
   pthread_mutex_lock(&mu);
@@ -2176,7 +2239,8 @@ static double pEncaixe(double posSeg, double de, double ate) {
 }
 
 static const SeekrProvedor PROVEDOR = {
-  pTemChave, pEstado, pRotulo, pUso, pTentar, pPedir, pDesligar, pQuadros, pVelho, pOcioso, pEncaixe
+  pTemChave, pEstado, pRotulo, pUso, pTentar, pPedir, pDesligar, pQuadros, pVelho, pOcioso, pEncaixe,
+  pQuadroLado, pPreparar
 };
 const SeekrProvedor *miniatura_provedor(void) { return &PROVEDOR; }
 int miniatura_status_agora(void) {
