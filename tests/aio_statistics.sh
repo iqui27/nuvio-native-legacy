@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-aio-statistics.XXXXXX")
 server=""
 trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$work"' EXIT
-cc -O1 -g -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -ffunction-sections -fdata-sections -Wl,-dead_strip tests/aio_statistics.c src/aiostreams.c src/addonstats.c src/js.c src/stream_parse.c src/fontefiltro.c src/linguas.c src/badges.c -DNV_ADDONSTATS_PURO -o "$work/test"
+cc -O1 -g -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -ffunction-sections -fdata-sections -Wl,-dead_strip tests/aio_statistics.c src/aiostreams.c src/addonstats.c src/js.c src/stream_parse.c src/cachemarca.c src/dobra.c src/fontefiltro.c src/linguas.c src/badges.c -DNV_ADDONSTATS_PURO -o "$work/test"
 "$work/test"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -keyout "$work/key.pem" -out "$work/cert.pem" > "$work/certificate.log" 2>&1
 python3 tests/aio_network_server.py "$work/ports" "$work/cert.pem" "$work/key.pem" &

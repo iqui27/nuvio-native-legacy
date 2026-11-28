@@ -26,7 +26,7 @@ flags_sonda=(-O1 -g -I. -Isrc -Itests -pthread -I/opt/homebrew/include -I/opt/ho
 
 # Debrid: um evento por transicao de estado da conta.
 ${CC:-cc} "${flags_sonda[@]}" -Dtime=debrid_test_time -Wno-deprecated-declarations \
-  src/debrid.c src/farolanel.c src/stream_parse.c src/fontefiltro.c src/linguas.c \
+  src/debrid.c src/farolanel.c src/stream_parse.c src/cachemarca.c src/dobra.c src/fontefiltro.c src/linguas.c \
   src/js.c src/redeurl.c tests/farol_sonda_debrid.c -o "$dir/debrid-sonda"
 for caso in rd-chave rd-plano ad fora-cache; do "$dir/debrid-sonda" "$caso"; done
 
