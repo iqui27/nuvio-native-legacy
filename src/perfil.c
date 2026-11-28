@@ -414,11 +414,12 @@ static void duelo(int i, int novo) {
   recarregarDuelo();
   dLido = SDL_GetTicks();
   tBarra = 0;
-  if (novo) tCena = 0;
+  if (novo) { ponteiro_ocultar(); tCena = 0; }
 }
 static void sairDuelo(void) {
   int m = rostosCabem();
   modo = PF_RESUMO; secao = PF_SEC_COMPARAR; tCena = 0;
+  ponteiro_ocultar();
   pfToqueLimpar();
   if (amigo >= m) amigo = m > 0 ? m - 1 : 0;
   if (m <= 0) secao = nCards() ? 1 : 0;
@@ -473,7 +474,7 @@ int perfil_pediu_amigo(char *id, size_t tam) {
   return dId[0] != 0;
 }
 
-static void irPagina2(void) { pagina2 = 1; travaui_perfil_entrar(); }
+static void irPagina2(void) { pagina2 = 1; ponteiro_ocultar(); travaui_perfil_entrar(); }
 
 // Sobe para o botao Conquistas, guardando a parada de onde veio.
 static void subirConquistas(void) { secao = PF_SEC_CONQ; }
@@ -492,7 +493,7 @@ void perfil_evento(const SDL_Event *e) {
   SDL_Keycode k = e->key.keysym.sym;
   int ok = k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;
   if (pagina2) {
-    if (!travaui_perfil_evento(e)) { pagina2 = 0; secao = PF_SEC_TRAVAS; }
+    if (!travaui_perfil_evento(e)) { pagina2 = 0; secao = PF_SEC_TRAVAS; ponteiro_ocultar(); }
     return;
   }
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE ||
