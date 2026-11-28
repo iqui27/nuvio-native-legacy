@@ -75,7 +75,15 @@ int main(void) {
   // 7. End of the bar: predictions clamped.
   seekrolo_zerar(&r); seekrolo_passo(&r, 1370, 0, 0, 0.016f, 0, 1380);
   seekrolo_passo(&r, 1380, 56.9f, 16, 0.016f, 0, 1380);
-  CHECA(seekrolo_tempo(&r, 1) <= 1380 && seekrolo_tempo(&r, 2) <= 1380, "end: past the end");
+  CHECA(!seekrolo_visivel(&r, 1) && !seekrolo_visivel(&r, 2) && seekrolo_visivel(&r, 0), "end: cards past the end are hidden");
+  // 7b. Start (owner 28/11: duplicate 00:00): at 0 the cards behind are hidden, not three 0:00s.
+  seekrolo_zerar(&r); seekrolo_passo(&r, 0, 0, 0, 0.016f, 0, 1380);
+  CHECA(seekrolo_visivel(&r, 0) && !seekrolo_visivel(&r, -1) && !seekrolo_visivel(&r, -2) && seekrolo_visivel(&r, 1), "start: only the centre and ahead");
+  // One tap forward: the 0:00 card slides in behind, the ones before it stay hidden.
+  seekrolo_passo(&r, 10, 10.0f, 16, 0.016f, 0, 1380);
+  CHECA(seekrolo_tempo(&r, -1) == 0 && seekrolo_visivel(&r, -1) && !seekrolo_visivel(&r, -2), "start: 0:00 behind after a tap (%.1f)", seekrolo_tempo(&r, -1));
+  { int zeros = 0; for (int i = -3; i <= 3; i++) if (seekrolo_visivel(&r, i) && seekrolo_tempo(&r, i) == 0) zeros++;
+    CHECA(zeros == 1, "start: %d visible 0:00 cards", zeros); }
   // 8. LG/Android glide at 200 s/s: a card every ~50 s, smooth lag.
   seekrolo_zerar(&r); { float pos = 100; unsigned t = 0; int shifts = 0; float c = 0;
     seekrolo_passo(&r, pos, 0, t, 0.016f, 0, 100000); c = seekrolo_tempo(&r, 0);

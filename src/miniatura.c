@@ -67,6 +67,7 @@
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include <pthread.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stddef.h>
@@ -978,6 +979,22 @@ static int vizinho(const Job *j, int k, int raio) {
     if (d && pronto(j, k - d)) return k - d;
   }
   return -1;
+}
+
+double seekr_encaixe(double posSeg) {
+#ifdef NV_ANDROID
+  if (hwTitulo) return miniatura_provedor()->encaixe(posSeg);
+#endif
+  double r = -1.0;
+  long marca = (long)floor(posSeg / 10.0 + 0.5) * 10000L;
+  pthread_mutex_lock(&mu);
+  if (job && marca >= 0) {
+    int k = (int)(marca / BASE_MS);
+    // Its own tile only: within half a slot of the mark (a far stand-in is not this spot's frame).
+    if (pronto(job, k) && labs(job->tiles[k].pts - marca) <= 5000L) r = job->tiles[k].pts / 1000.0;
+  }
+  pthread_mutex_unlock(&mu);
+  return r;
 }
 
 int seekr_quadros(double posSeg, int n, GLuint *texs, double *cueSeg) {

@@ -10,6 +10,9 @@
 //    so at ~9 presses a second the reel scrolls steadily.
 //  - Taps: step 10 s, same as before. LG/Android glide (no presses): a "press"
 //    every time the target has moved one step, the step from the glide speed.
+//  - Cards keep their real time, even past the bar's ends; a card outside the
+//    bar is simply not drawn (seekrolo_visivel). Clamping them made two or
+//    three "00:00" cards at the start (owner 28/11).
 // Pure: no SDL, no globals (tests/seekrolo.c).
 #ifndef NV_SEEKROLO_H
 #define NV_SEEKROLO_H
@@ -27,6 +30,7 @@ typedef struct {
   float off, offV;                // slide offset (cards) and its speed
   float ultPos, vel;              // target speed (s/s), for the glide step
   float base;                     // the target at the last shift
+  float lo, hi;                   // the bar's range (cards outside it are not drawn)
   unsigned ultMexeu;
 } SeekRolo;
 
@@ -45,10 +49,11 @@ static inline float seekrolo_degrau(const SeekRolo *r, float passo) {
 // speed), `agora` in ms, `dt` in s, [lo, hi] the bar's range.
 static inline void seekrolo_passo(SeekRolo *r, float pos, float passo, unsigned agora, float dt, float lo, float hi) {
   int i, k;
+  r->lo = lo; r->hi = hi;
   if (!r->on) {
     r->on = 1; r->dir = 1; r->off = r->offV = 0.0f; r->vel = 0.0f;
     r->ultPos = r->base = pos; r->ultMexeu = agora;
-    for (i = 0; i < SEEKROLO_N; i++) r->t[i] = seekrolo_lim(pos + (float)(i - 3) * SEEKROLO_TAP_S, lo, hi);
+    for (i = 0; i < SEEKROLO_N; i++) r->t[i] = pos + (float)(i - 3) * SEEKROLO_TAP_S;
     return;
   }
   // Speed (only the glide needs it): jump / time since the previous move.
@@ -69,7 +74,7 @@ static inline void seekrolo_passo(SeekRolo *r, float pos, float passo, unsigned 
       if (s > 0) for (i = 0; i < SEEKROLO_N - 1; i++) r->t[i] = r->t[i + 1];
       else for (i = SEEKROLO_N - 1; i > 0; i--) r->t[i] = r->t[i - 1];
       r->t[3] = r->base = pos;
-      for (k = 1; k <= 3; k++) r->t[3 + s * k] = seekrolo_lim(pos + (float)(s * k) * p, lo, hi);
+      for (k = 1; k <= 3; k++) r->t[3 + s * k] = pos + (float)(s * k) * p;
       r->dir = s;
       r->off += (float)s;
       if (r->off > SEEKROLO_OFF_MAX) r->off = SEEKROLO_OFF_MAX;
@@ -90,5 +95,15 @@ static inline void seekrolo_passo(SeekRolo *r, float pos, float passo, unsigned 
 // Card i (-3..3): its time, and where it is drawn (cards from the centre).
 static inline float seekrolo_tempo(const SeekRolo *r, int i) { return r->t[3 + i]; }
 static inline float seekrolo_lugar(const SeekRolo *r, int i) { return (float)i + r->off; }
+// 1 when card i is drawn: inside the bar, and past its neighbour on the
+// centre side (at the end the centre stops on the last second and the card
+// ahead would repeat it). 0 = hidden.
+static inline int seekrolo_visivel(const SeekRolo *r, int i) {
+  float t = r->t[3 + i];
+  if (t < r->lo - 0.05f || t > r->hi + 0.05f) return 0;
+  if (i > 0 && t < r->t[3 + i - 1] + 0.5f) return 0;
+  if (i < 0 && t > r->t[3 + i + 1] - 0.5f) return 0;
+  return 1;
+}
 
 #endif

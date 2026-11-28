@@ -2144,8 +2144,27 @@ static void pUso(SeekrUso *u) { memset(u, 0, sizeof *u); u->persistente = 1; u->
 static void pTentar(void) { encerrar(); }
 static void pDesligar(void) { encerrar(); }
 
+// seekr_encaixe: the pts of the 10 s slot's own thumbnail, as pQuadros picks it, -1 when none yet.
+static double pEncaixe(double posSeg) {
+  double r = -1.0;
+  pthread_mutex_lock(&mu);
+  Job *j = job;
+  if (j && j->n > 0 && posSeg >= 0.0) {
+    int k = (int)((posSeg * 1000.0 + GRADE_MS / 2) / GRADE_MS), s = -1;
+    if (k < j->n) {
+      if (j->direto) {
+        int alias = j->slotFrame[k];
+        if (alias >= 0 && alias < j->n && TILE_VISIVEL(j, alias) && mini_coverage_valid(&j->coverage, k, j->tiles[alias].pts)) s = alias;
+      } else if (TILE_VISIVEL(j, k)) s = k;
+      if (s >= 0 && labs(j->tiles[s].pts - k * GRADE_MS) <= GRADE_MS / 2) r = j->tiles[s].pts / 1000.0;
+    }
+  }
+  pthread_mutex_unlock(&mu);
+  return r;
+}
+
 static const SeekrProvedor PROVEDOR = {
-  pTemChave, pEstado, pRotulo, pUso, pTentar, pPedir, pDesligar, pQuadros, pVelho, pOcioso
+  pTemChave, pEstado, pRotulo, pUso, pTentar, pPedir, pDesligar, pQuadros, pVelho, pOcioso, pEncaixe
 };
 const SeekrProvedor *miniatura_provedor(void) { return &PROVEDOR; }
 int miniatura_status_agora(void) {

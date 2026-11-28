@@ -50,6 +50,7 @@ typedef struct {
   int  (*quadros)(double posSeg, int n, GLuint *texs, double *cueSeg);
   int  (*quadro_velho)(void);
   void (*ocioso)(void);
+  double (*encaixe)(double posSeg);   // seekr_encaixe
 } SeekrProvedor;
 
 // NULL outside the Android build.

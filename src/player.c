@@ -194,6 +194,7 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 #include "salto.h"
 #include "seekgesto.h"    // .tpk: seek gesture (owner-tuned values, SEEKG_PADRAO)
 #include "seekrolo.h"     // the scrub strip: a reel of landings that slides
+#include "seekencaixe.h"  // landings snap to the 10 s thumbnail grid, 1:27 intro skip kept
 #include "video_seekretry.h"
 #include "queda.h"
 // Sem tecla por este tempo, o avanco termina: manda a posicao ao pipeline e
@@ -258,6 +259,7 @@ enum { PLR_PLAY, PLR_CC, PLR_AUDIO, PLR_ASPECTO,
 
 // Avanco em curso: enquanto vale, posSeg e do DONO e nao do pipeline.
 static int    scrubbing, scrubPassos, scrubTocava, scrubDir, scrubToque;
+static int    scrubSoFrente;   // every press of this scrub went forward (the 1:27 intro skip)
 static double scrubInicio;
 static Uint32 scrubUltimo;
 static SaltoEst scrubSalto;   // rajada do teclado (salto.h)
@@ -4694,6 +4696,7 @@ static void iniciarSalto(int toque) {
   scrubToque = toque;
   scrubbing = 1;
   scrubPassos = 0;
+  scrubSoFrente = 1;
 #ifdef NV_TPK
   scrubPicoVel = scrubMaiorSalto = 0.0f;
 #endif
@@ -4717,6 +4720,7 @@ static void saltar(int dir, int repeticao, Uint32 quando) {
   if (dir != scrubDir) novo = 1;
   scrubToque = 0;
   scrubDir = dir;
+  if (dir < 0) scrubSoFrente = 0;
   Uint32 agora = SDL_GetTicks();
 #ifdef NV_TPK
   { const SeekParams *sp = &seekPar;
@@ -4747,6 +4751,14 @@ static void saltar(int dir, int repeticao, Uint32 quando) {
   recuarAutomatico(de, posSeg);
 }
 
+// Where a seek to t lands (seekencaixe.h, owner 28/11): the keyframe of t's
+// 10 s thumbnail slot, or the 10 s mark while that slot is not made. Only in
+// this file's own range (another part of a whole-film bar keeps its point).
+static double encaixarBusca(double t) {
+  if (!comVideo || ehCanal() || duracaoSeg <= 0.0f || t < 0.0 || t > duracaoSeg) return t;
+  return seekencaixe_ponto(t, seekr_encaixe(t), 0.0, duracaoSeg);
+}
+
 // Fim do avanco: manda a posicao escolhida e devolve o estado de antes.
 static void terminarSalto(void) {
   if (!scrubbing) return;
@@ -4764,6 +4776,16 @@ static void terminarSalto(void) {
   fflush(stdout);
   seekgesto_zerar(&gesto);   // the memory lives until the commit
 #endif
+  if (comVideo && !saltoOutraParte(posSeg)) {
+    int intro = 0;
+    double cru = posSeg;
+#ifdef NV_TPK
+    intro = !scrubToque && seekencaixe_abertura(scrubSoFrente, scrubPassos, scrubPicoVel > 0.0f, scrubInicio, posSeg);
+#endif
+    if (!intro) posSeg = (float)encaixarBusca(posSeg);
+    printf("[seek] landing: %.2f s (%s, raw %.1f)\n", (double)posSeg, intro ? "intro skip, exact" : "10 s grid", cru);
+    fflush(stdout);
+  }
   if (comVideo && saltoOutraParte(posSeg)) {
     if (scrubTocava) { video_pausar(0); tocando = 1; }
   } else if (comVideo) {
@@ -6244,7 +6266,9 @@ static void seekrRolo(float bx, float bw, float frac, float yBarra, float a, int
   // The tile maker follows the LAST picture asked: the card ahead while the
   // reel moves (ready on arrival), the centre once it rests.
   alvo = fabsf(rolo.off) > 0.05f ? rolo.dir : 0;
-  for (i = -3; i <= 3; i++) if (i != alvo && fabsf(seekrolo_lugar(&rolo, i)) < 1.9f) ordem[no++] = i;
+  // A card past the bar's ends is not there (owner 28/11: no duplicate 00:00).
+  if (!seekrolo_visivel(&rolo, alvo)) alvo = 0;
+  for (i = -3; i <= 3; i++) if (i != alvo && fabsf(seekrolo_lugar(&rolo, i)) < 1.9f && seekrolo_visivel(&rolo, i)) ordem[no++] = i;
   ordem[no++] = alvo;
   for (j = 0; j < no; j++) {
     int c = ordem[j], velho = 0;
@@ -7008,6 +7032,7 @@ static void ponteiroBuscar(int a, int b) {
   posSeg = barraMin() + f * (barraMax() - barraMin());
   if (comVideo && saltoOutraParte(posSeg)) return;
   posSeg = anim_clamp(posSeg, 0.0f, duracaoSeg);
+  posSeg = (float)encaixarBusca(posSeg);
   recuarAutomatico(de, posSeg);
   if (comVideo) {
     if (posSeg >= de) creditosauto_buscar(&creditosAuto, posSeg);
