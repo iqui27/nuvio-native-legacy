@@ -24,6 +24,8 @@
 #define SEEKENCAIXE_LEAD_S    0.5    // a grid landing is sought this far before its tile: the TV
                                      // starts ~0.45 s past the target, on the tile's keyframe
                                      // (owner 28/11, log 6; 0 started 0.9 s past it)
+                                     // Samsung converter only; its own player and LG get 0
+#define SEEKENCAIXE_LEAD_ANDROID_S 0.2  // Android (Media3 seeks exactly): just before the tile (owner 28/11)
 
 // The 10 s mark nearest to t (the slot seekr_encaixe is asked for).
 static inline double seekencaixe_marca(double t) {

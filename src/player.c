@@ -4850,12 +4850,18 @@ static void terminarSalto(void) {
     if (posSeg >= scrubInicio) creditosauto_buscar(&creditosAuto, posSeg);
     // A grid landing is sought SEEKENCAIXE_LEAD_S before its tile and the tile
     // is held on screen until the video plays (owner 28/11, log 6).
-    // Samsung's own player (no converter) gets no lead: the tile is a keyframe
-    // and tile - lead made it start at the keyframe before (owner 28/11, log 10).
+    // Lead per player (owner 28/11, log 10): Samsung's converter 0.5 s; Samsung's
+    // own player and LG's none (they start a seek at a keyframe and the tile is
+    // one: tile - lead started at the keyframe before); Android (Media3 seeks
+    // exactly) 0.2 s.
     if (pousoGrade) {
       double pouso = posSeg, lead = SEEKENCAIXE_LEAD_S;
-#ifdef NV_TPK
+#if defined(NV_TPK)
       if (!video_tpk_convertendo()) lead = 0.0;
+#elif defined(NV_ANDROID)
+      lead = SEEKENCAIXE_LEAD_ANDROID_S;
+#else
+      lead = 0.0;
 #endif
       posSeg = (float)fmax(0.0, pouso - lead);
       if (scrubTocava) segurarPouso(pouso, posSeg);   // paused: the TV shows the new frame itself
