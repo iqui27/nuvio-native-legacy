@@ -15,7 +15,7 @@
 #include <time.h>
 
 int partes_disponivel(void) {
-#ifdef NV_TPK
+#ifndef __EMSCRIPTEN__
   return 1;
 #else
   return 0;
@@ -1416,6 +1416,12 @@ int partes_resultado(PartesLista *l) {
   return e;
 }
 
+typedef struct { int usenet, item, ligar; unsigned geracao, uiGen, conta; } PedidoAirlock;
+static unsigned geracaoAirlock, airUiGen, airConta;
+static int airEstado = -2;             // ver partes_airlock_estado
+static int airLigado, airItem, airUsenet;
+static char airDetalhe[160];
+
 void partes_cancelar(void) {
   pthread_mutex_lock(&trava);
   if (ultima.estado == PARTES_BUSCANDO) {
@@ -1423,6 +1429,9 @@ void partes_cancelar(void) {
     partes_lista_limpar(&ultima);
     chaveUltima[0] = 0;
   }
+  airUiGen++;
+  airEstado = -2;
+  airDetalhe[0] = 0;
   pthread_mutex_unlock(&trava);
 }
 
@@ -1526,11 +1535,7 @@ void partes_link_cancelar(void) {
 // Liga/desliga o Airlock do item da lista (debrid_tb_airlock), em fio proprio:
 // a rede nao pode parar o desenho. Um pedido por vez; o pedido novo durante um
 // em curso e ignorado (o toque repetido no OK nao empilha PUTs).
-typedef struct { int usenet, item, ligar; unsigned geracao, conta; } PedidoAirlock;
-static unsigned geracaoAirlock, airConta;
-static int airEstado = -2;             // ver partes_airlock_estado
-static int airLigado;
-static char airDetalhe[160];
+// (estado declarado acima de partes_cancelar para zerar corridas ao fechar)
 
 // Update memo entries and bypass TorBox's stale list cache on the next fetch.
 static void airlockNaMemoria(int usenet, int item, int ligar) {
@@ -1551,12 +1556,30 @@ static void *fioAirlock(void *u) {
   PedidoAirlock *pd = u;
   char det[160] = "";
   int ok = pd->conta == debrid_tb_geracao() && debrid_tb_airlock(pd->usenet, pd->item, pd->ligar, det, sizeof det);
-  if (ok && pd->conta == debrid_tb_geracao()) airlockNaMemoria(pd->usenet, pd->item, pd->ligar);
   pthread_mutex_lock(&trava);
-  if (pd->geracao == geracaoAirlock && pd->conta == debrid_tb_geracao()) {
+  int aindaAtual = pd->geracao == geracaoAirlock && pd->conta == debrid_tb_geracao();
+  pthread_mutex_unlock(&trava);
+  if (ok && aindaAtual) airlockNaMemoria(pd->usenet, pd->item, pd->ligar);
+  pthread_mutex_lock(&trava);
+  if (pd->uiGen == airUiGen && pd->conta == debrid_tb_geracao()) {
     airEstado = ok ? 1 : -1;
     airLigado = pd->ligar;
-    snprintf(airDetalhe, sizeof airDetalhe, "%s", det);
+    if (ok) {
+      snprintf(airDetalhe, sizeof airDetalhe, "%s",
+               pd->ligar ? "Item guardado no Airlock." : "Item retirado do Airlock.");
+    } else if (strstr(det, "PLAN") || strstr(det, "feature") || strstr(det, "Pro")) {
+      snprintf(airDetalhe, sizeof airDetalhe, "%s", "Sua conta TorBox não libera o Airlock.");
+    } else if (strstr(det, "AUTH") || strstr(det, "TOKEN") || strstr(det, "Unauthorized")) {
+      snprintf(airDetalhe, sizeof airDetalhe, "%s", "Chave TorBox recusada ou expirada.");
+    } else if (strstr(det, "NOT_FOUND") || strstr(det, "not found")) {
+      snprintf(airDetalhe, sizeof airDetalhe, "%s", "Este item não existe mais na sua conta TorBox.");
+    } else if (det[0]) {
+      snprintf(airDetalhe, sizeof airDetalhe, "%s", det);
+    } else {
+      snprintf(airDetalhe, sizeof airDetalhe, "%s",
+               pd->ligar ? "Não foi possível guardar este item no Airlock."
+                         : "Não foi possível retirar este item do Airlock.");
+    }
   }
   pthread_mutex_unlock(&trava);
   free(pd);
@@ -1567,13 +1590,23 @@ void partes_airlock_pedir(int usenet, int item, int ligar) {
   PedidoAirlock *pd;
   pthread_t t;
   pthread_mutex_lock(&trava);
-  if (airEstado == 0 && airConta == debrid_tb_geracao()) { pthread_mutex_unlock(&trava); return; }
+  if (airEstado == 0 && airConta == debrid_tb_geracao() &&
+      airItem == item && airUsenet == usenet) {
+    pthread_mutex_unlock(&trava);
+    return;
+  }
   pd = calloc(1, sizeof *pd);
   geracaoAirlock++;
+  airUiGen++;
   airEstado = pd ? 0 : -1;
   airConta = debrid_tb_geracao();
+  airItem = item;
+  airUsenet = usenet;
   airDetalhe[0] = 0;
-  if (pd) { pd->usenet = usenet; pd->item = item; pd->ligar = ligar; pd->geracao = geracaoAirlock; pd->conta = airConta; }
+  if (pd) {
+    pd->usenet = usenet; pd->item = item; pd->ligar = ligar;
+    pd->geracao = geracaoAirlock; pd->uiGen = airUiGen; pd->conta = airConta;
+  }
   pthread_mutex_unlock(&trava);
   if (!pd) return;
   if (pthread_create(&t, NULL, fioAirlock, pd) != 0) {

@@ -15,18 +15,36 @@
 // diz, os canais. O que nao estiver no texto fica de fora — sem chute.
 static void audioDo(const Stream *s, char *dst, size_t n) {
   static const struct { const char *bit, *rot; } T[] = {
+    { "a-atmos", "Atmos" }, { "a-atmos-dv", "Atmos" },
     { "a-truehd", "TrueHD" }, { "a-truehd-dv", "TrueHD" },
-    { "a-atmos", "Atmos" }, { "a-atmos-dv", "Atmos" }, { "a-dtshdma", "DTS-HD MA" },
-    { "a-dtshd", "DTS-HD" }, { "a-dtsx", "DTS:X" }, { "a-dts", "DTS" },
-    { "a-eac3", "EAC3" }, { "a-ddp", "EAC3" }, { "a-dd-dv", "EAC3" }, { "a-dd", "AC3" },
-    { "a-ac3", "AC3" }, { "a-aac", "AAC" },
+    { "a-dtshdma", "DTS-HD MA" }, { "a-dtshd", "DTS-HD" },
+    { "a-dtsx", "DTS:X" }, { "a-dts", "DTS" },
+    { "a-ddp", "EAC3" }, { "a-dd-dv", "EAC3" }, { "a-dd", "AC3" },
   };
+  uint64_t b = s->badges;
+  int atmos = s->dolbyAtmos || (b & (badges_bit("a-atmos") | badges_bit("a-atmos-dv")));
+  int thd = (b & (badges_bit("a-truehd") | badges_bit("a-truehd-dv"))) != 0;
   dst[0] = 0;
-  for (size_t i = 0; i < sizeof T / sizeof T[0]; i++)
-    if (s->badges & badges_bit(T[i].bit)) { snprintf(dst, n, "%s", T[i].rot); break; }
+  if (atmos && thd) {
+    snprintf(dst, n, "Atmos TrueHD");
+  } else {
+    for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) {
+      if (b & badges_bit(T[i].bit)) {
+        if (!strcmp(T[i].bit, "a-dd-dv") && !(b & badges_bit("a-ddp")) &&
+            (stream_texto_tem(s, "ac3") || stream_texto_tem(s, "ac-3") || stream_texto_tem(s, "dd5.1") || stream_texto_tem(s, "dd2.0")) &&
+            !stream_texto_tem(s, "ddp") && !stream_texto_tem(s, "dd+") && !stream_texto_tem(s, "eac3") && !stream_texto_tem(s, "e-ac-3"))
+          snprintf(dst, n, "AC3");
+        else
+          snprintf(dst, n, "%s", T[i].rot);
+        break;
+      }
+    }
+    if (!dst[0] && atmos) snprintf(dst, n, "Atmos");
+    else if (!dst[0] && (stream_texto_tem(s, "aac") || stream_texto_tem(s, "qaac"))) snprintf(dst, n, "AAC");
+  }
   if (!dst[0]) return;
-  if (stream_texto_tem(s, "5.1")) strncat(dst, " 5.1", n - strlen(dst) - 1);
-  else if (stream_texto_tem(s, "7.1")) strncat(dst, " 7.1", n - strlen(dst) - 1);
+  if ((b & badges_bit("c-71")) || stream_texto_tem(s, "7.1")) strncat(dst, " 7.1", n - strlen(dst) - 1);
+  else if ((b & badges_bit("c-51")) || stream_texto_tem(s, "5.1")) strncat(dst, " 5.1", n - strlen(dst) - 1);
 }
 
 // IDIOMA como a pessoa le: "Português" quando ha faixa em PT (dublado ou dual),

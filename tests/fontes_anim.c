@@ -162,6 +162,7 @@ int main(int argc,char **argv) {
   assert(stream_detalhe_aberto()); ok.key.keysym.sym=SDLK_ESCAPE; stream_folha_evento(&ok);
   assert(!stream_detalhe_aberto() && aberta);
   ok.key.keysym.sym=SDLK_RETURN; stream_folha_evento(&ok);
+  ok.type=SDL_KEYUP; stream_folha_evento(&ok);
   int chosen=-1; assert(!aberta && stream_folha_escolheu(&chosen) && chosen>=0);
   stream_folha_abrir(); for(int i=0;i<100;i++) frame();
   if (!strcmp(argv[2],"warm")) { char path[1024]; snprintf(path,sizeof path,"%s/open-strip.png",output); assert(!IMG_SavePNG(strip,path)); }

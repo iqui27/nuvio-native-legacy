@@ -947,26 +947,22 @@ static void testar_prioridades_e_legado(void) {
   tecla(SDLK_RETURN);
   assert(player_pediu_fontes() == 1);
 
-  // Voltar no cartao legado (2 botoes).
+  // Voltar no cartao legado (2 botoes) sempre sai do player (Android inclusive).
   player_abrir(0, NULL);
   player_erro_fonte();
   tecla(SDLK_RIGHT); assert(erroBotao == 1);
   tecla(SDLK_RETURN);
-#ifdef NV_ANDROID
-  assert(player_pediu_fontes() == 1 && !player_fonte_falhou() && !player_quer_sair());
-#else
   assert(player_quer_sair() == 1 && !player_pediu_fontes());
-#endif
   player_encerrar();
 
-  // 3) player_erro_fonte_motivo preserva texto explicito e 2 botoes.
+  // 3) player_erro_fonte_motivo preserva texto explicito e erroFarolAcao.
   resetCenario();
   c_erroTexto = "40403 server error:40403";
   player_abrir(0, NULL);
   player_erro_fonte_motivo("Motivo explicito", "Dica explicita");
   assert(!strcmp(erroTitulo, "Motivo explicito"));
   assert(!strcmp(erroDica, "Dica explicita"));
-  assert(erroBotoesN() == 2);
+  assert(erroFarolAcao != FAROL_A_NENHUMA && erroBotoesN() == 3);
   player_encerrar();
 
 #ifdef NV_ANDROID
