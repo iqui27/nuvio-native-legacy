@@ -1,9 +1,11 @@
 #include "addonsui.h"
 #include "addonguia.h"
+#include "addonmodo.h"
 #include "aiostreamsui.h"
 #include "idioma.h"
 #include "descoberta.h"
 #include "addons.h"
+#include "farolacao_addon.h"
 #include "gfx.h"
 #include "text.h"
 #include "layout.h"
@@ -25,36 +27,29 @@
 #define BASE     (NV_TELA_H - NV_MARGEM_Y - 48.0f)
 #define RAIO       0.13f
 
-static int   foco, sair, pediuRelogio, aoVivo;
+static int   foco, sair, pediuRelogio, rodapeCol;
+static int   folhaAberta, folhaAddon, folhaFoco;
 // 1 quando alguem ligou ou desligou algum addon nesta visita. Ver a nota em
 // addonsui_quer_sair.
 static int   mexeu;
 static float scrollY;
 static float animFoco[128];
 
-void addonsui_abrir(void) {
-  aoVivo = 0; foco = 0; sair = 0; pediuRelogio = 0; mexeu = 0; scrollY = 0.0f;
-  // Sonda aqui e nao no arranque: sao N viagens de rede, e elas so interessam
-  // a quem abriu esta tela. Quem ja respondeu nao e consultado de novo.
-  addons_sondar_manifestos();
-  // Approved AIOStreams entry replaces its former toggle-only destination.
-  if (addons_n() == 0) aioui_abrir(-1);
+static int clampAddons(void) {
+  int n = addons_n();
+  if (n < 0) n = 0;
+  if (n > 128) n = 128;
+  return n;
 }
 
-// LIGAR UM ADDON SO VALIA NA PROXIMA ABERTURA DO APP, e o relato foi esse:
-// "se eu tiver com os addons desativados e ativar, eles nao ativam; tenho que
-// fechar o app e abrir de novo".
-//
-// addons_alternar muda a lista em memoria; a mudanca e so DESTA TV (#360 mao
-// unica): o proximo pull traz a lista da conta por cima. Nenhum dos dois refaz
-// a descoberta. Sem um ciclo novo, os manifestos nao sao lidos de novo e a
-// home continua com os catalogos do conjunto antigo. desc_repetir() e quem
-// refaz o ciclo inteiro, que e o que esta troca exige de verdade: ler
-// manifesto de addon que acabou de entrar nao e reordenar fileira.
-//
-// NA SAIDA DA TELA, e nao a cada tecla: quem liga cinco addons de uma vez paga
-// um ciclo e nao cinco. O ciclo leva ~20 s nesta TV, entao a diferenca nao e
-// teorica.
+void addonsui_abrir(void) {
+  foco = 0; rodapeCol = 0; folhaAberta = 0; folhaAddon = 0; folhaFoco = 0;
+  sair = 0; pediuRelogio = 0; mexeu = 0; scrollY = 0.0f;
+  memset(animFoco, 0, sizeof animFoco);
+  addons_sondar_manifestos();
+}
+
+// NA SAIDA DA TELA, e nao a cada alteracao: refaz o ciclo uma unica vez.
 int addonsui_quer_sair(void) {
   if (sair && mexeu) { mexeu = 0; desc_tirar_fileiras_de_addons_ausentes(); desc_repetir(); }
   return sair;
@@ -62,28 +57,26 @@ int addonsui_quer_sair(void) {
 
 int addonsui_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 
-// SINCRONIZAR ADDONS (#360): a linha apos os addons (foco == n). Pede a volta
-// da conta ja, pelo mesmo ciclo de sempre (sync.c, fora do fio do quadro); o
-// resultado vira aviso da ilha (ilhasinais.c). Sem conta nao ha o que puxar: a
-// linha explica em vez de sumir.
 static void sincronizar(void) {
   if (!sessao_logada()) {
     ilha_avisar("sync-addons", ILHA_INFO, "aj_rotate-cw",
                 i18n("Entre na conta Nuvio para sincronizar os addons."), 4000u, 0);
     return;
   }
-  if (sync_manual_addons_rodando()) return;   // ja no ar: o botao nao empilha
+  if (sync_manual_addons_rodando()) return;
   sync_manual_addons();
 }
 
-int addonsui_ao_vivo(void) { return aoVivo; }
+int addonsui_ao_vivo(void) { return 0; }
 int addonsui_addon_ao_vivo(int i) {
   char chave[FONTEFALHA_CHAVE];
+  if (i < 0 || i >= clampAddons()) return 0;
   fontefalha_addon_chave(addons_base(i), chave, sizeof chave);
   return fontefalha_addon_ao_vivo(chave);
 }
 static void alternarAoVivo(int i) {
   char chave[FONTEFALHA_CHAVE];
+  if (i < 0 || i >= clampAddons()) return;
   fontefalha_addon_chave(addons_base(i), chave, sizeof chave);
   if (!fontefalha_addon_definir_ao_vivo(chave, !fontefalha_addon_ao_vivo(chave))) {
     ilha_avisar("addon-live", ILHA_INFO, "aj_puzzle",
@@ -92,108 +85,250 @@ static void alternarAoVivo(int i) {
   }
   stream_filtro_atualizar();
 }
-void addonsui_evento(const SDL_Event *e) {
-  int n = addons_n();
-  int ultimo = aoVivo ? (n > 0 ? n - 1 : 0) : n + 2;
-  if (foco > ultimo) foco = ultimo;
-  pediuRelogio = 0;
-  if (e->type != SDL_KEYDOWN) return;
-  SDL_Keycode key = e->key.keysym.sym;
-  int aio = !aoVivo && !n;
-  if (!aoVivo) for (int i=0;i<n;i++) if (aioui_detectar(i)) aio=1;
-  if (aio && (key==SDLK_UP || key==SDLK_DOWN || key==SDLK_LEFT || key==SDLK_RIGHT)) {
-    int next=aioui_addons_mover(foco,(key==SDLK_RIGHT)-(key==SDLK_LEFT),(key==SDLK_DOWN)-(key==SDLK_UP));
-    if (next!=foco) { foco=next; return; }
-    if (key!=SDLK_LEFT) { if (key==SDLK_UP && foco==0) pediuRelogio=1; return; }
+
+static const char *rotaNome(AddonModo m) {
+  switch (m) {
+    case AM_P2P:    return "P2P";
+    case AM_DEBRID: return "Debrid";
+    case AM_DIRETO: return "Links diretos";
+    default:        return "Automático";
   }
-  switch (e->key.keysym.sym) {
-    case SDLK_a: aioui_abrir(-1); break;
-    case SDLK_UP:     if (foco > 0) foco--; else pediuRelogio = 1; break;
-    case SDLK_DOWN:   if (foco < ultimo) foco++; break;
-    case SDLK_RETURN: case SDLK_KP_ENTER:
-      if (aoVivo) { if (foco < n) alternarAoVivo(foco); break; }
-      if (foco == n) { sincronizar(); break; }
-      if (foco == n + 1) { aoVivo = 1; foco = 0; scrollY = 0; break; }
-      if (foco == n + 2) { aioui_abrir(-1); break; }
-      if (n > 0) {
-        if (aioui_detectar(foco)) { aioui_abrir(foco); break; }
-        int http, valida, diretos, torrents;
-        addonmodo_fatos(addonmodo_id(addons_base(foco)), &http, &valida, &diretos, &torrents);
-        if (http < 0 || http >= 400) { addons_tentar_de_novo(); break; }
-        if (diretos && !torrents) { addonguia_configurar(foco); break; }
-        addonguia_abrir(addons_sondado(foco) && !addons_fornece(foco, ADD_STREAM)
-                         ? AG_NOVO_CATALOGO : AG_MODO, foco, NULL);
-      }
+}
+
+int addonsui_folha_acoes(AddonSheetAcao *out, int max) {
+  static char modoApoio[96], saudeApoio[128];
+  int k = 0, a = folhaAddon, n = clampAddons();
+  if (!folhaAberta || !out || max <= 0 || a < 0 || a >= n) return 0;
+  int ativo = addons_ativo(a);
+  if (k < max) out[k++] = (AddonSheetAcao){
+    ADDON_AC_ATIVAR,
+    i18n(ativo ? "Desativar neste aparelho" : "Ativar neste aparelho"),
+    i18n(ativo ? "Ativo nesta TV até a próxima sincronização." : "Desativado nesta TV; catálogos e fontes ficam ocultos."),
+    ativo ? "aj_circle-check" : "aj_circle-dot",
+    ativo ? 1 : 0, 0
+  };
+  if (k < max && aioui_detectar(a)) out[k++] = (AddonSheetAcao){
+    ADDON_AC_AIO,
+    i18n("Abrir Hub AIOStreams"),
+    i18n("Configuração, instâncias, diagnóstico e histórico deste add-on."),
+    "aj_layers", -1, 1
+  };
+  if (k < max && (addons_fornece(a, ADD_STREAM) || !addons_sondado(a))) {
+    AddonModo m = addonmodo_get(addonmodo_id(addons_base(a)));
+    snprintf(modoApoio, sizeof modoApoio, "%s: %s", i18n("Atual"), i18n(rotaNome(m)));
+    out[k++] = (AddonSheetAcao){
+      ADDON_AC_MODO,
+      i18n("Rota de reprodução"),
+      modoApoio,
+      "aj_sliders-horizontal", -1, 1
+    };
+  }
+  if (k < max && (addons_fornece(a, ADD_STREAM) || !addons_sondado(a) || addonsui_addon_ao_vivo(a))) {
+    out[k++] = (AddonSheetAcao){
+      ADDON_AC_ISENTAR,
+      i18n("Isentar dos filtros VOD"),
+      i18n("Para TV ao vivo e canais: ignora filtros de qualidade, tamanho e regex."),
+      "aj_tv-minimal-play", addonsui_addon_ao_vivo(a) ? 1 : 0, 0
+    };
+  }
+  if (k < max) out[k++] = (AddonSheetAcao){
+    ADDON_AC_QR,
+    i18n("Configurar via QR"),
+    i18n("Abre a página de configuração deste add-on no celular."),
+    "aj_smartphone", -1, 1
+  };
+  if (k < max) {
+    int iso = addons_isolado_s(a);
+    if (iso > 0) {
+      const char *st = addons_estado_texto(a);
+      snprintf(saudeApoio, sizeof saudeApoio, "%s · %d min",
+               (st && st[0]) ? st : i18n("Em quarentena (Farol)"), (iso + 59) / 60);
+      out[k++] = (AddonSheetAcao){
+        ADDON_AC_SAUDE,
+        i18n("Tirar da quarentena e tentar agora"),
+        saudeApoio,
+        "aj_rotate-cw", -1, 0
+      };
+    } else {
+      out[k++] = (AddonSheetAcao){
+        ADDON_AC_SAUDE,
+        i18n("Saúde do add-on · Tentar agora"),
+        addons_sondado(a) ? i18n("Saudável · manifesto respondendo normalmente.") : i18n("conferindo o manifesto…"),
+        "aj_activity", -1, 0
+      };
+    }
+  }
+  return k;
+}
+
+static void folhaFechar(void) {
+  folhaAberta = 0;
+  foco = folhaAddon;
+  folhaFoco = 0;
+}
+
+void addonsui_folha_fechar(int a, int b) {
+  (void)a; (void)b;
+  if (folhaAberta) folhaFechar();
+}
+
+static void folhaAtivar(void) {
+  AddonSheetAcao acoes[8];
+  int na = addonsui_folha_acoes(acoes, 8), a = folhaAddon;
+  if (na <= 0 || folhaFoco < 0 || folhaFoco >= na) { folhaFechar(); return; }
+  switch (acoes[folhaFoco].id) {
+    case ADDON_AC_ATIVAR:
+      if (addons_alternar(a)) mexeu = 1;
       break;
-    case SDLK_SPACE: case SDLK_RIGHT:
-      if (!aoVivo && foco < n) { addons_alternar(foco); mexeu = 1; }
+    case ADDON_AC_AIO:
+      folhaFechar();
+      aioui_abrir(a);
       break;
-    // Voltar (qualquer tecla de voltar) e Esquerda: sai do modo ao-vivo antes
-    // de voltar a linha "Addons" em Ajustes > Fontes e addons
-    // (app.c chama ajustes_voltar_de_lista).
-    case SDLK_AC_BACK: case SDLK_ESCAPE: case SDLK_BACKSPACE: case SDLK_LEFT:
-      if (aoVivo) { aoVivo = 0; foco = n + 1; scrollY = 0; }
-      else sair = 1;
+    case ADDON_AC_MODO:
+      folhaFechar();
+      addonguia_abrir(AG_MODO, a, NULL);
+      break;
+    case ADDON_AC_ISENTAR:
+      alternarAoVivo(a);
+      break;
+    case ADDON_AC_QR:
+      folhaFechar();
+      addonguia_configurar(a);
+      break;
+    case ADDON_AC_SAUDE: {
+      char ck[32];
+      int estavaIso = addons_isolado_s(a) > 0;
+      if (estavaIso && addons_chave_estatistica(a, ck)) farolacao_addon_desfazer(ck);
+      addons_tentar_de_novo();
+      ilha_avisar("addon-saude", ILHA_INFO, "aj_rotate-cw",
+                  i18n(estavaIso ? "Saiu da quarentena; tentando novamente." : "Testando conexão com o add-on…"),
+                  3500u, 0);
+      break;
+    }
+    default: break;
+  }
+}
+
+static void folhaEvento(SDL_Keycode key, int repeat) {
+  AddonSheetAcao acoes[8];
+  int na = addonsui_folha_acoes(acoes, 8);
+  if (na <= 0) { folhaFechar(); return; }
+  if (folhaFoco >= na) folhaFoco = na - 1;
+  switch (key) {
+    case SDLK_UP:   if (folhaFoco > 0) folhaFoco--; break;
+    case SDLK_DOWN: if (folhaFoco + 1 < na) folhaFoco++; break;
+    case SDLK_RIGHT: break;
+    case SDLK_LEFT:
+    case SDLK_ESCAPE:
+    case SDLK_AC_BACK:
+    case SDLK_BACKSPACE:
+      folhaFechar();
+      break;
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER:
+      if (!repeat) folhaAtivar();
       break;
     default: break;
   }
 }
 
-// PONTEIRO (#99): a linha sob o cursor ganha o foco (a mesma variavel das
-// setas). O desenho mora em ajustes_ux_ilha.inc (ajSubLista).
-void addonsui_ponteiro(int i, int b) {
-  (void)b;
-  int n = addons_n(), ultimo = aoVivo ? n - 1 : n + 2;
-  if (sair || i < 0 || i > ultimo || i == foco) return;
-  foco = i;
+static int addonsuiMoverH(int dx) {
+  int n = clampAddons();
+  if (foco == n) {
+    if (dx > 0 && rodapeCol == 0) { rodapeCol = 1; return 1; }
+    if (dx < 0 && rodapeCol > 0) { rodapeCol = 0; return 1; }
+  }
+  return 0;
 }
+
+static void addonsuiAtivar(void) {
+  int n = clampAddons();
+  if (foco >= 0 && foco < n) {
+    folhaAddon = foco;
+    folhaFoco = 0;
+    folhaAberta = 1;
+  } else if (foco == n) {
+    if (rodapeCol == 1) aioui_abrir(-1);
+    else sincronizar();
+  }
+}
+
+void addonsui_evento(const SDL_Event *e) {
+  int n = addons_n();
+  if (n > 128) n = 128;
+  if (foco > n) foco = n;
+  pediuRelogio = 0;
+  if (e->type != SDL_KEYDOWN) return;
+  SDL_Keycode key = e->key.keysym.sym;
+  if (folhaAberta) { folhaEvento(key, e->key.repeat); return; }
+  switch (key) {
+    case SDLK_UP:
+      if (foco > 0) foco--;
+      else pediuRelogio = 1;
+      break;
+    case SDLK_DOWN:
+      if (foco < n) { foco++; if (foco == n) rodapeCol = 0; }
+      break;
+    case SDLK_RIGHT:
+      addonsuiMoverH(1);
+      break;
+    case SDLK_LEFT:
+      if (addonsuiMoverH(-1)) break;
+      sair = 1;
+      break;
+    case SDLK_SPACE:
+      if (!e->key.repeat && foco >= 0 && foco < n) { if (addons_alternar(foco)) mexeu = 1; }
+      break;
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER:
+      if (!e->key.repeat) addonsuiAtivar();
+      break;
+    case SDLK_ESCAPE:
+    case SDLK_AC_BACK:
+    case SDLK_BACKSPACE:
+      sair = 1;
+      break;
+    default: break;
+  }
+}
+
+void addonsui_ponteiro(int i, int b) {
+  if (sair) return;
+  if (b == 2) {
+    AddonSheetAcao acoes[8];
+    int na = addonsui_folha_acoes(acoes, 8);
+    if (folhaAberta && i >= 0 && i < na) folhaFoco = i;
+    return;
+  }
+  if (folhaAberta) return;
+  int n = clampAddons();
+  if (i < 0 || i > n) return;
+  foco = i;
+  if (i == n) rodapeCol = b == 1 ? 1 : 0;
+}
+
 int addonsui_foco(void) { return foco; }
+int addonsui_rodape_col(void) { return rodapeCol; }
+int addonsui_folha_aberta(void) { return folhaAberta; }
+int addonsui_folha_addon(void) { return folhaAddon; }
+int addonsui_folha_foco(void) { return folhaFoco; }
 
 void addonsui_atualizar(float dt, Uint32 agora) {
-  int i, n = addons_n();
+  int i, n = clampAddons();
   float alvo;
   (void)agora;
+  if (foco > n) foco = n;
+  if (folhaAberta && (folhaAddon < 0 || folhaAddon >= n)) folhaFechar();
   for (i = 0; i < n && i < 128; i++)
     animFoco[i] = anim_mola(animFoco[i], i == foco ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
-  // Rolagem que mantem a linha focada dentro da area util, como em Ajustes.
   alvo = (float)foco * (LINHA_H + LINHA_GAP);
   if (alvo - scrollY > BASE - TOPO - LINHA_H) scrollY = alvo - (BASE - TOPO - LINHA_H);
   if (alvo - scrollY < 0.0f) scrollY = alvo;
 }
 
-// "catalogo · fontes · legendas" com o que o manifesto respondeu. Enquanto a
-// sonda nao voltou, dizer "nao fornece" seria afirmar o que nao se sabe.
-static const char *capacidades(int i) {
-  static char buf[96];
-  // CADA PEDACO PASSA POR i18n(): a linha montada ("Catálogo  ·  Fontes")
-  // nunca casa com chave nenhuma, e foi assim que a tela de addons ficou em
-  // portugues no meio da interface em ingles (captura de 16/09).
-  if (!addons_sondado(i)) return i18n("conferindo o manifesto…");
-  buf[0] = 0;
-  if (addons_fornece(i, ADD_CATALOGO)) strcat(buf, i18n("Catálogo"));
-  if (addons_fornece(i, ADD_STREAM)) {
-    if (buf[0]) strcat(buf, "  ·  ");
-    strcat(buf, i18n("Fontes"));
-  }
-  if (addons_fornece(i, ADD_LEGENDA)) {
-    if (buf[0]) strcat(buf, "  ·  ");
-    strcat(buf, i18n("Legendas"));
-  }
-  if (!buf[0]) snprintf(buf, sizeof buf, "%s", i18n("não fornece nada que este app use"));
-  return buf;
-}
-
-// A TELA DE ADDONS NO GLASS UI (mockup de Ajustes, quadro "addons"): o mesmo
-// arranjo de ilhas de Ajustes, desenhado por ajustes.c (que tem as pecas).
 void addonsui_desenhar(Uint32 agora) {
   (void)agora;
-  if (aoVivo) ajustes_desenhar_addons(foco);
-  else {
-    int aio = !addons_n();
-    for (int i = 0; i < addons_n(); i++) if (aioui_detectar(i)) aio = 1;
-    if (aio) aioui_addons_desenhar(foco);
-    else addonguia_lista(foco);
-  }
+  ajustes_desenhar_addons(foco);
 }
 
 #ifdef AJUSTES_TESTE

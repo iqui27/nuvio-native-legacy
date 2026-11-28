@@ -1398,7 +1398,7 @@ static void aj2InspetorDiferencas(void) {
 
 // --- A TELA ---------------------------------------------------------------------
 static int ajModalAberto(void) {
-  return (uxEditor && (uxRestaurar || uxAvisoRisco || uxEditor == 2)) || riscoFolha || frAberta || hcAberta || ajVinculoAtivo() ||
+  return (uxEditor && (uxRestaurar || uxAvisoRisco || uxEditor == 2)) || riscoFolha || frAberta || debFolhaOp || hcAberta || ajVinculoAtivo() ||
          pfTela || teclado_aberto() || registro_envio_aberto() || apoioAberto;
 }
 #ifdef NV_TOUCH_UI
@@ -1595,21 +1595,21 @@ static void ajSubCabecalho(const char *ic, const char *kick, const char *titulo,
 // PONTEIRO (#99) NAS SUBLISTAS (Addons, Plugins): a linha sob o cursor ganha o
 // foco pelo `focar` da tela dona da lista (addonsui/pluginsui, a mesma variavel
 // das setas); o OK do clique segue o caminho de sempre (ligar, abrir).
-static void ajSubLista(const AjSubLinha *L, int n, int foco, const AjDica *d, int nd, const char *aviso,
-                       PonteiroFn focar) {
+static void ajSubListaEx(const AjSubLinha *L, int n, int foco, int scrollFoco, const AjDica *d, int nd,
+                         const char *aviso, PonteiroFn focar, float reservaRodape) {
   GfxRect fr = aj2ListaR();
-  float topo = fr.y + 30.0f, base = fr.y + fr.h - AJ_A3_RODAPE - 8.0f, y, alvo;
-  int i;
+  float topo = fr.y + 30.0f, base = fr.y + fr.h - AJ_A3_RODAPE - 8.0f - reservaRodape, y, alvo;
+  int i, sf = scrollFoco >= 0 ? scrollFoco : foco;
   ajPaginaIlha(fr, 40.0f, 1);
-  alvo = foco * AJ_SUB_PASSO - (base - topo - AJ_SUB_PASSO) * 0.5f;
+  alvo = sf * AJ_SUB_PASSO - (base - topo - AJ_SUB_PASSO) * 0.5f;
   if (alvo > n * AJ_SUB_PASSO - (base - topo)) alvo = n * AJ_SUB_PASSO - (base - topo);
   if (alvo < 0) alvo = 0;
 #ifdef NV_TOUCH_UI
   if (ajTelaCheia()) {
     { static int anterior = -1, tipoAnterior = -1;
-      int tipo = focar == addonsui_ponteiro ? (addonsui_ao_vivo() ? 3 : 1) : 2;
-      if (tipo != tipoAnterior || foco != anterior) ajToqueLivre[AJT_SUB] = 0;
-      anterior = foco; tipoAnterior = tipo;
+      int tipo = focar == addonsui_ponteiro ? 1 : 2;
+      if (tipo != tipoAnterior || sf != anterior) ajToqueLivre[AJT_SUB] = 0;
+      anterior = sf; tipoAnterior = tipo;
     }
     alvo = ajToqueRegistrar(AJT_SUB, (GfxRect){fr.x, topo, fr.w, base - topo}, &ajToqueOffset[AJT_SUB],
                             n * AJ_SUB_PASSO - (base - topo), alvo, ajSubToqueChave);
@@ -1656,6 +1656,10 @@ static void ajSubLista(const AjSubLinha *L, int n, int foco, const AjDica *d, in
   }
   aj2RodapeA3(fr, d, nd, 1, 1);
 }
+static void ajSubLista(const AjSubLinha *L, int n, int foco, const AjDica *d, int nd, const char *aviso,
+                       PonteiroFn focar) {
+  ajSubListaEx(L, n, foco, foco, d, nd, aviso, focar, 0.0f);
+}
 // A coluna da esquerda: a cena gerada da linha (a mesma da categoria) e o
 // kicker, o titulo e o texto da linha em foco.
 static float ajSubInspetor(int op, const char *kick, const char *titulo, const char *texto) {
@@ -1685,35 +1689,216 @@ static const char *ajSyncAddonsApoio(void) {
   if (sync_manual_addons_rodando()) return "Sincronizando…";
   return "Busca agora os addons da sua conta, sem esperar a volta automática.";
 }
+static void ajDesenharAddonFolha(int a) {
+  AddonSheetAcao ac[8];
+  int na = addonsui_folha_acoes(ac, 8), ff = addonsui_folha_foco(), i;
+  char kick[160], sub[200];
+  const char *st;
+  float lh = 84.0f, topo, base, alvo, y;
+  GfxRect m;
+  if (na <= 0) return;
+  if (ff < 0) ff = 0;
+  if (ff >= na) ff = na - 1;
+  m = (GfxRect){ 460.0f, 90.0f, 1000.0f, 236.0f + na * lh };
+  if (m.h > 880.0f) m.h = 880.0f;
+  ponteiro_camada();
+#ifdef NV_TOUCH_UI
+  ajToqueCamada();
+#endif
+  ajVeuModal();
+  ajCentraModal(&m);
+  ajIlha(m, 36.0f, 1, 1);
+  snprintf(kick, sizeof kick, "%s · %s", i18n("Fontes e addons"), i18n("Ações do add-on"));
+  st = addons_estado_texto(a);
+  snprintf(sub, sizeof sub, "%s%s%s", ajAddonFornece(a), st[0] ? " · " : "", st[0] ? st : "");
+  topo = ajCabecalhoFolha(m, kick, addons_nome(a), sub, 0.0f, 1.0f);
+  base = m.y + m.h - 96.0f;
+  alvo = ff * lh - (base - topo - 80.0f) * 0.5f;
+  if (alvo > na * lh - (base - topo)) alvo = na * lh - (base - topo);
+  if (alvo < 0.0f) alvo = 0.0f;
+  gfx_recorte(m.x, topo, m.w, base - topo);
+  y = topo - alvo;
+  for (i = 0; i < na; i++, y += lh) {
+    GfxRect r = { m.x + 18.0f, y, m.w - 36.0f, 80.0f };
+    int f = i == ff;
+    float yc = y + r.h * 0.5f, cw = 0.0f, tx = r.x + 22.0f + 48.0f + 16.0f, tw;
+    TxtLinha t, c;
+    float bh, ty;
+    if (y + r.h < topo || y > base) continue;
+    ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, base, addonsui_ponteiro, NULL, i, 2);
+    if (f) {
+      float ar, ag, ab;
+      ajFocoLinha(r, 22.0f, 1.0f, 1.0f);
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor(r, 22.0f / r.h, ar, ag, ab, 0.14f);
+    }
+    ajNeutro((GfxRect){ r.x + 22.0f, y + 16.0f, 48.0f, 48.0f }, 14.0f, 0.09f, 0.141f, 0.149f, 0.173f, 1.0f);
+    ajIcone(ac[i].icone ? ac[i].icone : "aj_puzzle", r.x + 22.0f + 12.0f, y + 16.0f + 12.0f, 24.0f, f ? 0.95f : 0.80f);
+    if (ac[i].pilula >= 0) cw = aj2PilulaEstado(-1, r.x + r.w - 22.0f, yc, ac[i].pilula, 1.0f) + 16.0f;
+    if (ac[i].chevron) {
+      aj2Chevron(r.x + r.w - 22.0f - cw, yc, f ? 0.70f : 0.32f);
+      cw += 34.0f;
+    }
+    tw = r.x + r.w - 22.0f - cw - tx - 12.0f;
+    t = txt_linha_corta(f ? TXT_V3_LN_B : TXT_AJ_ROTULO, ac[i].titulo, AJ_TX, tw);
+    c = txt_linha_corta(TXT_ILHA_GENERO, ac[i].apoio ? ac[i].apoio : "", AJ_TX, tw);
+    bh = t.h + (c.w > 0.0f ? 4.0f + c.h : 0.0f);
+    ty = yc - bh * 0.5f;
+    txt_desenhar_alpha(t, tx, ty, f ? 1.0f : 0.86f);
+    if (c.w > 0.0f) txt_desenhar_alpha(c, tx, ty + t.h + 4.0f, 0.55f);
+  }
+  gfx_sem_recorte();
+  { TxtLinha fechar = ajTxt(TXT_V2_SEG, "Fechar");
+    GfxRect botao = { m.x + m.w - fechar.w - 84.0f, m.y + m.h - 76.0f, fechar.w + 40.0f, 48.0f };
+    ajNeutro(botao, 24.0f, 0.10f, AJ_CHIP_SOL, 1.0f);
+    txt_desenhar_alpha(fechar, botao.x + 20.0f, botao.y + (botao.h - fechar.h) * 0.5f, 0.9f);
+    ponteiro_alvo(botao.x, botao.y, botao.w, botao.h, NULL, addonsui_folha_fechar, 0, 0); }
+  { AjDica d[2] = { { "OK", "Selecionar" }, { "Voltar", "Lista" } };
+    ajDicasLinha(d, 2, m.x + 44.0f, m.y + m.h - 66.0f, 1.0f); }
+}
+static void desenhaFolhaDebrid(void) {
+  static const char *const TIT[4] = {
+    "Conectar por QR",
+    "Digitar na TV",
+    "Testar agora",
+    "Remover chave local"
+  };
+  static const char *const IC[4] = {
+    "aj_smartphone",
+    "aj_key-round",
+    "aj_zap",
+    "aj_x"
+  };
+  int qr, n, i;
+  float topo, base, y, lh = 76.0f;
+  char kick[160], sub[256];
+  const char *kv, *tv, *escopo;
+  GfxRect m;
+  if (!debFolhaOp) return;
+  qr = celb_embutido(CELB_ADDON);
+  m = (GfxRect){ 460.0f, 70.0f, 1000.0f, qr ? 940.0f : 720.0f };
+  ponteiro_camada();
+  ajVeuModal();
+  ajCentraModal(&m);
+  ajIlha(m, 36.0f, 1.0f, 1.0f);
+  snprintf(kick, sizeof kick, "%s · %s", i18n("Fontes e addons"), i18n("Debrid"));
+  kv = debValor(debFolhaOp);
+  tv = adTesteTexto(debServicoOp(debFolhaOp));
+  snprintf(sub, sizeof sub, "%s · %s", kv && kv[0] ? kv : i18n("Não configurado"), tv ? tv : "");
+  topo = ajCabecalhoFolha(m, kick, debOpNome(debFolhaOp), sub, 0.0f, 1.0f);
+  base = m.y + m.h - 96.0f;
+  n = debFolhaItensN();
+  y = topo;
+  for (i = 0; i < n; i++, y += lh) {
+    GfxRect r = { m.x + 18.0f, y, m.w - 36.0f, 72.0f };
+    int f = i == debFolhaFoco;
+    float yc = y + r.h * 0.5f, tx = r.x + 22.0f + 44.0f + 16.0f, tw;
+    const char *ap = "";
+    TxtLinha t, c;
+    float bh, ty;
+    ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, base, debPontFocar, NULL, i, 0);
+    if (f) {
+      float ar, ag, ab;
+      ajFocoLinha(r, 22.0f, 1.0f, 1.0f);
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor(r, 22.0f / r.h, ar, ag, ab, 0.14f);
+    }
+    ajNeutro((GfxRect){ r.x + 22.0f, y + 14.0f, 44.0f, 44.0f }, 14.0f, 0.09f, 0.141f, 0.149f, 0.173f, 1.0f);
+    ajIcone(IC[i], r.x + 22.0f + 10.0f, y + 14.0f + 10.0f, 24.0f, f ? 0.95f : 0.80f);
+    if (i == 0) ap = qr ? i18n("QR aberto abaixo") : i18n("Pré-selecionado no provedor");
+    else if (i == 1) ap = kv ? kv : "";
+    else if (i == 2) ap = tv ? tv : "";
+    else ap = debRemoverArmado == debFolhaOp ? i18n("OK de novo para remover chave local") : i18n("Apaga apenas a chave desta TV");
+    tw = r.x + r.w - 28.0f - tx;
+    t = ajTxtC(f ? TXT_V3_LN_B : TXT_AJ_ROTULO, i18n(TIT[i]), tw);
+    c = txt_linha_corta(TXT_ILHA_GENERO, ap, AJ_TX, tw);
+    bh = t.h + (c.w > 0.0f ? 3.0f + c.h : 0.0f);
+    ty = yc - bh * 0.5f;
+    txt_desenhar_alpha(t, tx, ty, f ? 1.0f : 0.86f);
+    if (c.w > 0.0f) txt_desenhar_alpha(c, tx, ty + t.h + 3.0f, (i == 3 && debRemoverArmado == debFolhaOp) ? 0.92f : 0.55f);
+  }
+  if (qr) {
+    float qy = y + 8.0f, qh = base - qy - 8.0f;
+    if (qh > 60.0f) celb_desenhar_em(CELB_ADDON, (GfxRect){ m.x + 36.0f, qy, m.w - 72.0f, qh }, 1.0f);
+  } else {
+    escopo = valor[AJ_PROVEDORES_ESCOPO]
+      ? i18n("Escopo separado neste perfil: vale só para chaves locais, filtros e failover.")
+      : i18n("Escopo compartilhado na TV: vale para chaves locais, filtros e failover (não altera a conta Nuvio).");
+    ajBloco(TXT_AJ_SUB, escopo, m.x + 44.0f, y + 14.0f, m.w - 88.0f, 26.0f, 0.55f, 3);
+  }
+  { TxtLinha fechar = ajTxt(TXT_V2_SEG, "Fechar");
+    GfxRect botao = { m.x + m.w - fechar.w - 84.0f, m.y + m.h - 76.0f, fechar.w + 40.0f, 48.0f };
+    ajNeutro(botao, 24.0f, 0.10f, AJ_CHIP_SOL, 1.0f);
+    txt_desenhar_alpha(fechar, botao.x + 20.0f, botao.y + (botao.h - fechar.h) * 0.5f, 0.9f);
+    ponteiro_alvo(botao.x, botao.y, botao.w, botao.h, NULL, debPontFechar, 0, 0); }
+  { AjDica d[2] = { { "OK", "Selecionar" }, { "Voltar", "Lista" } };
+    ajDicasLinha(d, 2, m.x + 44.0f, m.y + m.h - 66.0f, 1.0f); }
+}
 static void ajDesenharAddons(int foco) {
-  static AjSubLinha L[131];
-  int n = addons_n(), i, lig = 0, live = addonsui_ao_vivo();
+  static AjSubLinha L[128];
+  static char apoio[128][128];
+  int n = addons_n(), i, lig = 0, folha = addonsui_folha_aberta(), rc = addonsui_rodape_col();
   char sub[96], val[64], k[160];
+  GfxRect fr;
   montarTela();
+  if (n < 0) n = 0;
   if (n > 128) n = 128;
-  for (i = 0; i < n; i++) if (live ? addonsui_addon_ao_vivo(i) : addons_ativo(i)) lig++;
+  for (i = 0; i < n; i++) if (addons_ativo(i)) lig++;
   ajFundoPagina();
   snprintf(val, sizeof val, i18n("%d de %d"), lig, n);
-  snprintf(sub, sizeof sub, "%s", n ? i18n(live ? "TV ao vivo" : "Ligados nesta TV") : i18n("Nenhum addon nesta conta."));
-  ajSubCabecalho("aj_puzzle", "Fontes e addons", live ? "TV ao vivo" : "Addons", n ? val : "", sub);
-  if (foco > (live ? n - 1 : n + 2)) foco = live ? n - 1 : n + 2;
+  snprintf(sub, sizeof sub, "%s", n ? i18n("Ligados nesta TV") : i18n("Nenhum addon nesta conta."));
+  ajSubCabecalho("aj_puzzle", "Fontes e addons", "Addons", n ? val : "", sub);
+  if (foco > n) foco = n;
   if (foco < 0) foco = 0;
-  { static char apoio[128][96];
-    for (i = 0; i < n; i++) {
-      snprintf(apoio[i], sizeof apoio[i], "%s", ajAddonApoio(i));   // ajAddonFornece devolve um buffer so
-      L[i] = (AjSubLinha){ addons_nome(i), apoio[i], NULL, live ? addonsui_addon_ao_vivo(i) : addons_ativo(i), 0, 0 };
+  for (i = 0; i < n; i++) {
+    const char *baseApoio = ajAddonApoio(i);
+    int isento = addonsui_addon_ao_vivo(i), aio = aioui_detectar(i);
+    snprintf(apoio[i], sizeof apoio[i], "%s%s%s%s",
+             baseApoio,
+             aio ? " · AIOStreams" : "",
+             isento ? " · " : "", isento ? i18n("Isento VOD") : "");
+    L[i] = (AjSubLinha){ addons_nome(i), apoio[i], NULL, addons_ativo(i), 1, 0 };
+  }
+  { int noRod = !folha && foco == n;
+    AjDica d[3] = {
+      { "OK", noRod ? (rc == 1 ? "Configurar AIOStreams" : "Sincronizar add-ons") : "Ações" },
+      { noRod ? "← →" : "↑ ↓", noRod ? "Rodapé" : "Navegar" },
+      { "Voltar", "Fontes e addons" }
+    };
+    ajSubListaEx(L, n, !folha && foco < n ? foco : -1, foco < n ? foco : (n > 0 ? n - 1 : 0),
+                 d, 3, NULL, addonsui_ponteiro, 82.0f); }
+  fr = aj2ListaR();
+  if (n == 0) {
+    TxtLinha vz = ajTxtC(TXT_V3_LN, "Nenhum addon nesta conta.", fr.w - 80.0f);
+    TxtLinha vs = ajTxtC(TXT_V3_BEN, "Use Sincronizar add-ons ou Configurar AIOStreams no rodapé.", fr.w - 80.0f);
+    float ty = fr.y + (fr.h - AJ_A3_RODAPE - 82.0f) * 0.45f;
+    txt_desenhar_alpha(vz, fr.x + 40.0f, ty, 0.85f);
+    txt_desenhar_alpha(vs, fr.x + 40.0f, ty + vz.h + 8.0f, 0.55f);
+  }
+  { float bw = (fr.w - 36.0f - 14.0f) * 0.5f, by = fr.y + fr.h - AJ_A3_RODAPE - 70.0f, bx = fr.x + 18.0f;
+    const char *bTit[2] = { "Sincronizar add-ons", "Configurar AIOStreams" };
+    const char *bIco[2] = { "aj_rotate-cw", "aj_layers" };
+    for (i = 0; i < 2; i++) {
+      GfxRect br = { bx + i * (bw + 14.0f), by, bw, 58.0f };
+      int f = !folha && foco == n && rc == i;
+      TxtLinha bt = ajTxtC(f ? TXT_V3_LN_B : TXT_V3_LN, bTit[i], bw - 74.0f);
+      if (!folha) ponteiro_alvo(br.x, br.y, br.w, br.h, addonsui_ponteiro, NULL, n, i);
+      ajNeutro(br, 16.0f, 0.08f, AJ_CHIP_SOL, 1.0f);
+      if (f) {
+        float ar, ag, ab;
+        ajFocoLinha(br, 16.0f, 1.0f, 1.0f);
+        ajustes_acento(&ar, &ag, &ab);
+        gfx_cor(br, 16.0f / br.h, ar, ag, ab, 0.14f);
+      }
+      ajIcone(bIco[i], br.x + 20.0f, br.y + (br.h - 22.0f) * 0.5f, 22.0f, f ? 0.95f : 0.72f);
+      txt_desenhar_alpha(bt, br.x + 54.0f, br.y + (br.h - bt.h) * 0.5f, f ? 1.0f : 0.82f);
     } }
-  L[n] = (AjSubLinha){ "Sincronizar addons", ajSyncAddonsApoio(), "aj_rotate-cw", -1, 0, 1 };
-  L[n + 1] = (AjSubLinha){ "TV ao vivo", "Os addons selecionados ignoram os filtros de fontes.", "aj_tv-minimal-play", -1, 0, 1 };
-  L[n + 2] = (AjSubLinha){ "AIOStreams", "Conectar ou importar sua configuração", "aj_layers", -1, 1, 1 };
-  { AjDica d[3] = { { "OK", !live && foco == n ? "Sincronizar addons" : "Mudar" }, { "↑ ↓", "Navegar" }, { "Voltar", "Fontes e addons" } };
-    ajSubLista(L, live ? n : n + 3, foco, d, 3, NULL, addonsui_ponteiro); }
   snprintf(k, sizeof k, "%s · %s", i18n("Fontes e addons"), i18n("Addons"));
-  if (live) ajSubInspetor(AJ_ADDONS, k, n ? addons_nome(foco) : "TV ao vivo", i18n("Os addons selecionados ignoram os filtros de fontes."));
-  else if (foco == n + 2) ajSubInspetor(AJ_ADDONS, k, "AIOStreams", i18n("Conectar ou importar sua configuração"));
-  else if (foco == n + 1) ajSubInspetor(AJ_ADDONS, k, "TV ao vivo", i18n("Os addons selecionados ignoram os filtros de fontes."));
-  else if (foco == n) ajSubInspetor(AJ_ADDONS, k, "Sincronizar addons", i18n(ajSyncAddonsApoio()));
-  else if (n > 0) {
+  if (foco == n && rc == 1) {
+    ajSubInspetor(AJ_ADDONS, k, "Configurar AIOStreams", i18n("Abre o hub para configurar instâncias, ordem, histórico e diagnóstico."));
+  } else if (foco == n) {
+    ajSubInspetor(AJ_ADDONS, k, "Sincronizar add-ons", i18n(ajSyncAddonsApoio()));
+  } else if (n > 0) {
     const char *base0 = addons_base(foco);
     char host[160] = "", forn[200];
     GfxRect ir = aj2InspR();
@@ -1724,13 +1909,16 @@ static void ajDesenharAddons(int foco) {
       snprintf(host, sizeof host, "%.*s", (int)strcspn(p, "/"), p);
     }
     snprintf(forn, sizeof forn, "%s", ajAddonFornece(foco));
-    y = ajSubInspetor(AJ_ADDONS, k, addons_nome(foco), i18n("Os addons vêm da sua conta Nuvio. Ligar e desligar aqui vale só nesta TV, até a próxima sincronização."));
+    y = ajSubInspetor(AJ_ADDONS, k, addons_nome(foco),
+                      i18n("Pressione OK para abrir as ações deste add-on: ativar, rota, filtros VOD, QR e saúde."));
     if (y + 3 * 57.0f <= ir.y + ir.h) {
       y += aj2Meta(i18n("Fornece"), forn, ir.x, y, ir.w, 1);
       y += aj2Meta(i18n("Nesta TV"), ajAddonNestaTv(foco), ir.x, y, ir.w, 1);
-      aj2Meta(i18n("Endereço"), host, ir.x, y, ir.w, 1);
+      y += aj2Meta(i18n("Filtros VOD"), i18n(addonsui_addon_ao_vivo(foco) ? "Isento" : "Aplicados"), ir.x, y, ir.w, 1);
+      if (y + 57.0f <= ir.y + ir.h) aj2Meta(i18n("Endereço"), host, ir.x, y, ir.w, 1);
     }
   } else ajSubInspetor(AJ_ADDONS, k, "Addons", i18n("Nenhum addon nesta conta."));
+  if (folha) ajDesenharAddonFolha(addonsui_folha_addon());
 }
 
 // PONTEIRO (#99) NAS FOLHAS "PERMITIDOS" E "ORDEM": a linha (e, na ordem, o

@@ -344,7 +344,10 @@ static int ajustesDeviceAplicar(const char *json) {
   ajustes_provedores_abrir_sessao();
   fil_recarregar(); fonteregra_carregar(); fontefalha_config_ler();
   ltv_pref_carregar(perfis_ativo()); ltv_urls_carregar(perfis_ativo());
-  stalker_carregar(); xtream_carregar(); jellyfin_carregar(); emby_carregar(); plex_carregar();
+  stalker_carregar(); xtream_carregar();
+  if (lig(AJ_JF_LIGADO)) {
+    jellyfin_carregar(); emby_carregar(); plex_carregar();
+  }
   plugins_iniciar(); selospacote_recarregar();
   // These readers cache even an empty profile. Invalidate before loading the
   // files just restored for the active profile.
