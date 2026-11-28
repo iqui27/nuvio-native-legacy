@@ -785,7 +785,7 @@ int trailerapple_respondeu(const char *imdb) {
   chaveIdioma(imdb, chave, sizeof chave, idioma, sizeof idioma);
   trancar();
   e = achar(chave);
-  r = !e || e->respondeu;
+  r = !e || !e->emVoo || e->respondeu;
   destrancar();
   return r;
 }

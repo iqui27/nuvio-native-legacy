@@ -785,6 +785,7 @@ static int dtsHabilitado, dtsTentou, dtsRevisao, dtsCargaRevisao, dtsFalhaLogada
 static int mp4TestEnabled, mp4TestPending;
 #endif
 static int modoLoad;   // video_modo_live_consumir do load em curso
+enum { VIDEO_TRAILERIO_HLS = 3, VIDEO_TRAILERIO_MP4 = 4 };
 static int dtsLegAntes = -1, dtsLegCount;
 static VideoFaixa dtsLegFaixa;
 static int dtsNativePending;
@@ -3243,7 +3244,7 @@ void tbq_host_reabrir(double alvo, int audio) {
 }
 #endif
 
-int video_tocar(const char *url) {
+static int tocarFonte(const char *url, int modoTrailer) {
   fundoZerar();
   tbq_tocar(); tbqSegura = -1;
   dvRecuado = 0;
@@ -3265,6 +3266,7 @@ int video_tocar(const char *url) {
   fflush(stdout);
   // O modo vale para esta fonte e para os recarregar dela (tocarInterno).
   modoLoad = video_modo_live_consumir();
+  if (modoTrailer) modoLoad = modoTrailer;
   nv_recon_zerar(&recon);
   reconPermitida = reconProxima; reconProxima = 0;
   reconIniciou = 0; reconErroPend = 0; fonteTocou = 0;
@@ -3290,6 +3292,18 @@ int video_tocar(const char *url) {
   pedirEdid();
   return r;
 }
+
+int video_tocar(const char *url) { return tocarFonte(url, 0); }
+
+#ifdef NV_WEBOS
+int video_tocar_trailerio(const char *url, int hls) {
+  video_definir_cabecalhos(NULL);
+  video_definir_dv(0);
+  video_definir_mp4(!hls);
+  // Explicit seekable VOD transport without the movie read-ahead buffer.
+  return tocarFonte(url, hls ? VIDEO_TRAILERIO_HLS : VIDEO_TRAILERIO_MP4);
+}
+#endif
 
 // Chamado uma vez por quadro. So existe para o prazo acima: sem ele o recuo
 // dependeria de o usuario perceber que nao ha imagem e sair da tela.
@@ -3948,15 +3962,16 @@ static void montarCarga(char *dst, size_t tam, const char *url, int modo,
              "\"bufferMinLevel\":%u,\"bufferMaxLevel\":%u},",
              bytes / 8, bytes / 4, bytes);
   }
-  if (modo == 2) {
+  if (modo == 2 || modo == VIDEO_TRAILERIO_HLS || modo == VIDEO_TRAILERIO_MP4) {
     snprintf(dst, tam,
         "{\"payload\":{\"option\":{"
         "\"appId\":\"" NV_APP_ID "\","
-        "%s%s"
+        "%s%s%s"
         "\"mediaTransportType\":\"%s\","
         "\"windowId\":\"%s\"}},"
         "\"uri\":\"%s\",\"type\":\"media\"}",
-        dolby, hh, strstr(url, ".m3u8") ? "HLS" : "URI", janela, url);
+        dolby, hh, modo != 2 ? "\"useSeekableRanges\":true," : "",
+        modo != VIDEO_TRAILERIO_MP4 && strstr(url, ".m3u8") ? "HLS" : "URI", janela, url);
   } else {
     snprintf(dst, tam,
         "{\"payload\":{\"option\":{\"useSeekableRanges\":true,"
