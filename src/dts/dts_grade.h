@@ -41,4 +41,22 @@ static inline int dts_grade_cortes(const int64_t *kf, int n, double tb, unsigned
   }
   return marcados;
 }
+
+/* SHORT PIECE BEFORE EACH THUMBNAIL (owner 28/11/2026, log 8; an option):
+ * the player seeks `antes_s` before a thumbnail keyframe (player.c
+ * SEEKENCAIXE_LEAD_S), into the segment before it, which the TV fetches whole
+ * first. Also cutting at the last keyframe at least antes_s + 0.1 s before
+ * each marked one keeps that segment ~1 s instead of ~2 s. Run after
+ * dts_grade_cortes; returns how many more were marked. */
+static inline int dts_grade_antes(const int64_t *kf, int n, double tb, double antes_s, unsigned char *c) {
+  int marcados = 0;
+  if (!kf || n < 2 || !c || tb <= 0.0) return 0;
+  int64_t d = (int64_t)llround((antes_s + 0.1) / tb);
+  for (int e = n - 1; e > 0; e--) {
+    if (c[e] != 1) continue;                      /* thumbnail cuts only (1), not ones added here (2) */
+    int k = dts_grade_piso(kf, n, kf[e] - d);
+    if (k > 0 && !c[k]) { c[k] = 2; marcados++; }
+  }
+  return marcados;
+}
 #endif

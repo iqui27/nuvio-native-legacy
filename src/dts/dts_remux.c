@@ -430,10 +430,20 @@ static int floorIdx(const int64_t *t, int n, int64_t v) {
   return r;
 }
 
-/* Thumbnail keyframes start a segment (dts_grade.h, owner 28/11/2026). */
+/* Thumbnail keyframes start a segment (dts_grade.h, owner 28/11/2026). The
+ * short piece before each one is the Subtitles > Style option (faixas.c;
+ * weak: the converter's own tests link no faixas.c), read at each open. */
+extern int faixas_teste_corte_curto(void) __attribute__((weak));
 static unsigned char *gradeCortes(const DtsRemux *r, double tb) {
   unsigned char *c = r->nkf > 0 ? calloc((size_t)r->nkf, 1) : NULL;
-  if (c) dts_grade_cortes(r->kf, r->nkf, tb, c);
+  if (c) {
+    dts_grade_cortes(r->kf, r->nkf, tb, c);
+    if (faixas_teste_corte_curto && faixas_teste_corte_curto()) {
+      int k = dts_grade_antes(r->kf, r->nkf, tb, 0.5, c);
+      printf("[dts-tpk] short piece before each thumbnail: %d more cuts\n", k);
+      fflush(stdout);
+    }
+  }
   return c;
 }
 
@@ -1903,10 +1913,20 @@ static int floorIdx(const int64_t *t, int n, int64_t v) {
   return r;
 }
 
-/* Thumbnail keyframes start a segment (dts_grade.h, owner 28/11/2026). */
+/* Thumbnail keyframes start a segment (dts_grade.h, owner 28/11/2026). The
+ * short piece before each one is the Subtitles > Style option (faixas.c;
+ * weak: the converter's own tests link no faixas.c), read at each open. */
+extern int faixas_teste_corte_curto(void) __attribute__((weak));
 static unsigned char *gradeCortes(const DtsRemux *r, double tb) {
   unsigned char *c = r->nkf > 0 ? calloc((size_t)r->nkf, 1) : NULL;
-  if (c) dts_grade_cortes(r->kf, r->nkf, tb, c);
+  if (c) {
+    dts_grade_cortes(r->kf, r->nkf, tb, c);
+    if (faixas_teste_corte_curto && faixas_teste_corte_curto()) {
+      int k = dts_grade_antes(r->kf, r->nkf, tb, 0.5, c);
+      printf("[dts-tpk] short piece before each thumbnail: %d more cuts\n", k);
+      fflush(stdout);
+    }
+  }
   return c;
 }
 

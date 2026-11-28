@@ -7757,16 +7757,25 @@ static void capaPouso(GfxRect furo, Uint32 agora) {
   ult = agora;
   if (on) {
     double p = video_pos();
+    int pronto = 0;
+    Sint32 ms = (Sint32)(agora - seguraEm);
+#ifdef NV_TPK
+    // .tpk (owner 28/11, log 8): as soon as the TV confirmed the seek and
+    // stopped buffering, it has the new frame; no wait for 0.3 s of playback.
+    { static Uint32 visto;   // the hold whose TV seek was seen pending
+      if (video_tpk_busca_tv() || video_bufferando_ms()) visto = seguraEm;
+      else if (visto == seguraEm && ms >= 100) pronto = 1; }
+#endif
     // Signed: `agora` is this frame's tick, older than a hold set during it (log 6:
     // unsigned, every hold ended on its first frame). Past the target but not
     // far past it: where the TV still reports the old point after a back seek
     // (no in-flight signal off the .tpk), the hold waits for the new one.
-    if ((!buscaEmVoo() && !video_bufferando_ms() && p > seguraAlvo + 0.3 && p < seguraAlvo + 3.0) ||
-        (Sint32)(agora - seguraEm) > 8000) {
+    if (pronto || (!buscaEmVoo() && !video_bufferando_ms() && p > seguraAlvo + 0.3 && p < seguraAlvo + 3.0) ||
+        ms > 8000) {
       seguraTile = -1.0; on = 0;
     }
   }
-  a += (on ? 1.0f : -dt / 0.15f);   // in at once, out in 150 ms
+  a += (on ? 1.0f : -dt / 0.10f);   // in at once, out in 100 ms (owner 28/11, log 8)
   if (a > 1.0f) a = 1.0f;
   if (a <= 0.0f) {
     a = 0.0f;

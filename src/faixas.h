@@ -20,6 +20,10 @@ void faixas_reiniciar_preparada(void);
 #endif
 
 void faixas_abrir(void);
+// Seek option (owner 28/11/2026, log 8), Subtitles > Style, English, this
+// session only: 1 = the converter cuts a short piece before each thumbnail
+// keyframe (dts_remux.c, read at each open).
+int  faixas_teste_corte_curto(void);
 // The main subtitle chosen again (TorBox burn-in switched On/Off in the
 // Subtitles menu): it burns in, or goes back to Nuvio's renderer.
 void faixas_legenda_reaplicar(void);

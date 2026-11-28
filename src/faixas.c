@@ -1213,6 +1213,11 @@ enum { EST_FONTE = 1, EST_COR = 2, EST_RESTAURAR = 9, EST_COR_BORDA = 10,
        EST_ALVO,
        EST2_TAM, EST2_FONTE, EST2_COR, EST2_OPAC, EST2_FUNDO, EST2_POSICAO, EST2_LUGAR,
        EST2_BORDA, EST2_COR_BORDA, EST2_NEGRITO, EST2_ATRASO, EST2_RESTAURAR,
+       /* Seek option (owner 28/11/2026, log 8; English, this session only): the
+        * converter also cuts a short piece before each thumbnail keyframe, so
+        * a seek fetches ~1 s before the picture, not ~2 s (dts_grade_antes).
+        * Applies from the next title opened. */
+       EST_CORTE_CURTO,
        EST_TOTAL };
 static const char *const EST_ROT[EST_TOTAL] = {
   "Tamanho", "Fonte OpenSubtitles", "Cor", "Opacidade", "Fundo", "Posição", "Borda", "Atraso",
@@ -1222,7 +1227,8 @@ static const char *const EST_ROT[EST_TOTAL] = {
 #endif
   , "Editar",
   "Tamanho", "Fonte da legenda", "Cor", "Opacidade", "Fundo", "Posição", "Posição da segunda legenda",
-  "Borda", "Cor da borda", "Negrito", "Atraso", "Restaurar padrão"
+  "Borda", "Cor da borda", "Negrito", "Atraso", "Restaurar padrão",
+  "Short seek piece (test)"
 };
 /* The second subtitle's setting behind each EST2_ cell (ajustes.h AJ2_*); -1 for
  * Delay (legenda2's manual offset, like the selector's Delay row) and Restore. */
@@ -1248,6 +1254,8 @@ static int estSegunda(void) { return legenda2_estado() == LEG2_ATIVA; }
 
 /* The rows on screen (positions in the grid) -> row ids above. */
 static int estLinhas[EST_TOTAL], estNLinhas;
+static int corteCurto;   // EST_CORTE_CURTO; read by the converter at each open (dts_remux.c gradeCortes)
+int faixas_teste_corte_curto(void) { return corteCurto; }
 #if ASS_NOVO
 static int sincPesada;   // Picture sync: 0 = Left/Right edit normal scenes, 1 = busy scenes
 static void escolherLegenda(int i);
@@ -1278,7 +1286,11 @@ static void estMapa(void) {
 #ifdef NV_TPK
                                EST_SINC,
 #endif
-                               EST_LIBASS, EST_RESTAURAR };
+                               EST_LIBASS,
+#ifndef __EMSCRIPTEN__
+                               EST_CORTE_CURTO,
+#endif
+                               EST_RESTAURAR };
       int nL = (int)(sizeof L / sizeof L[0]);
       for (i = 0; i < nL; i++) estLinhas[estNLinhas++] = L[i];
       return;
@@ -1286,11 +1298,17 @@ static void estMapa(void) {
     /* Restore defaults stays the last cell (owner 27/10), after libass. */
     for (i = 0; i <= EST_COR_BORDA; i++) if (i != EST_RESTAURAR) estLinhas[estNLinhas++] = i;
     estLinhas[estNLinhas++] = EST_LIBASS;
+#ifndef __EMSCRIPTEN__
+    estLinhas[estNLinhas++] = EST_CORTE_CURTO;
+#endif
     estLinhas[estNLinhas++] = EST_RESTAURAR;
     return;
   }
 #endif
   for (i = 0; i <= EST_COR_BORDA; i++) estLinhas[estNLinhas++] = i;
+#ifndef __EMSCRIPTEN__
+  estLinhas[estNLinhas++] = EST_CORTE_CURTO;
+#endif
 }
 static int nEst(void) { estMapa(); return estNLinhas; }
 static int estId(int pos) { estMapa(); return pos >= 0 && pos < estNLinhas ? estLinhas[pos] : -1; }
@@ -1382,6 +1400,7 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
       break; }
 #endif
     case EST_ALVO: snprintf(dst, tam, "%s", i18n(estAlvo ? "Segunda legenda" : "Legenda principal")); break;
+    case EST_CORTE_CURTO: snprintf(dst, tam, "%s", corteCurto ? "On (next title)" : "Off"); break;   // test: English only
     case EST2_ATRASO: {
       int a = legenda2_offset_manual();
       if (!a) snprintf(dst, tam, "0 s");
@@ -1400,6 +1419,12 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
 static void ciclarEstilo(int linha) {
   VideoLegendaEstilo *e = player_leg_estilo();
   if (linha == EST_ALVO) { estAlvo = !estAlvo; estAlvoMexeu = 1; foco[FX_COL_ESTILO] = 0; return; }
+  if (linha == EST_CORTE_CURTO) {
+    corteCurto = !corteCurto;
+    printf("[seek-test] short seek piece %s (from the next title opened)\n", corteCurto ? "on" : "off"); fflush(stdout);
+    foco[FX_COL_ESTILO] = estPos(EST_CORTE_CURTO);
+    return;
+  }
   if (linha == EST2_RESTAURAR) {
     ajustes_leg2_restaurar();
     legenda2_definir_offset_manual(0);

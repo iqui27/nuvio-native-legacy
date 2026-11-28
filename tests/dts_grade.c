@@ -29,6 +29,16 @@ int main(void) {
   { int64_t kf[] = { 0, 20000 }; unsigned char c[2] = {0};
     dts_grade_cortes(kf, 2, 0.001, c);
     CHECA(!c[0] && c[1], "first keyframe untouched"); }
+  // Short piece before each thumbnail (log 8): keyframes every 0.92 s, tile
+  // at 480.021; the cut before it is the last keyframe <= 480.021 - 0.6.
+  { int64_t kf[] = { 0, 478019, 478940, 479100, 480021, 480941, 482300 }; unsigned char c[7] = {0};
+    dts_grade_cortes(kf, 7, 0.001, c);
+    int k = dts_grade_antes(kf, 7, 0.001, 0.5, c);
+    CHECA(c[4] == 1 && c[3] == 2 && k >= 1 && !c[2], "short piece: 479.100 (0.92 s before, holds the 479.521 target), not 478.940"); }
+  { int64_t kf[] = { 0, 9800, 10000 }; unsigned char c[3] = {0};
+    dts_grade_cortes(kf, 3, 0.001, c);
+    dts_grade_antes(kf, 3, 0.001, 0.5, c);
+    CHECA(c[2] == 1 && !c[1] && !c[0], "no keyframe 0.6 s before but 0: nothing added"); }
   printf(falhas ? "%d failure(s)\n" : "dts_grade: all passed\n", falhas);
   return falhas != 0;
 }

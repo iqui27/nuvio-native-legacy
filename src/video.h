@@ -207,6 +207,7 @@ unsigned video_abertura_geracao(void);
 // seeks the TV refused (EV_BUSCA_FALHOU). Used by player.c to hold the bar on
 // the target instead of the stale position.
 int      video_busca_em_voo(void);
+int      video_tpk_busca_tv(void);   // the TV's own seek still pending (no converter wait)
 unsigned video_busca_falhas(void);
 // The player is being reopened on the same source (the local fix for hidden
 // subtitle tracks, a CDN link renewal, a reconnection) and its track list is
