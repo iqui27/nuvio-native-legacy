@@ -228,7 +228,9 @@ static void pedirLote(void) {
   j->corpo = malloc(cap);
   if (!j->env || !j->corpo) { jobLivre(j); return; }
   j->n = diario_nuvem_lote(j->perfil, j->env, LOTE_MAX);
-  if (j->n <= 0 || !diarionuvem_json_lote(j->env, j->n, j->corpo, cap)) { jobLivre(j); return; }
+  while (j->n > 0 && !diarionuvem_json_lote(j->env, j->n, j->corpo, cap))
+    j->n /= 2;
+  if (j->n <= 0) { jobLivre(j); return; }
   j->tipo = J_LOTE;
   snprintf(j->url, sizeof j->url, "%s/v1/diario/lote", NV_REC_URL);
   if (!disparar(j)) jobLivre(j);
@@ -251,7 +253,11 @@ static void tratar(Job *j) {
   if (j->tipo != J_COFRE && diario_nuvem_estado(j->perfil) != DIARIO_NUVEM_SIM) return;
   if (j->status == 409 && j->resp && strstr(j->resp, "cofre")) {
     // O servidor nao tem o consentimento: nada mais sobe ate a pessoa ligar.
-    diario_nuvem_definir(j->perfil, DIARIO_NUVEM_NAO);
+    diario_nuvem_definir_local(j->perfil, DIARIO_NUVEM_NAO);
+    if (j->perfil >= 1 && j->perfil <= CONTA_PERFIL_MAX) {
+      restaurarPend[j->perfil] = 0;
+      restaurarDesde[j->perfil] = 0;
+    }
     printf("[diarionuvem] cofre desligado no servidor\n");
   } else if (!ok) {
     esperarAte = agora + ESPERA_FALHA_S;
@@ -271,7 +277,7 @@ static void tratar(Job *j) {
     int mais = 0, n;
     long long ate = 0;
     n = diarionuvem_ler_itens(j->resp, v, 500, &mais, &ate);
-    if (n > 0) diario_adicionar_lote(j->perfil, v, n);
+    if (n > 0) diario_adicionar_lote_nuvem(j->perfil, v, n, j->dono);
     printf("[diarionuvem] restaurou %d%s\n", n > 0 ? n : 0, mais ? " (continua)" : "");
     if (mais && ate > restaurarDesde[j->perfil]) restaurarDesde[j->perfil] = ate;
     else restaurarPend[j->perfil] = 0;
@@ -316,7 +322,10 @@ void diarionuvem_definir(int ligado) {
   diario_nuvem_definir(0, ligado ? DIARIO_NUVEM_SIM : DIARIO_NUVEM_NAO);
   // Desired consent stays pending on disk until the server acknowledges it.
   esperarAte = 0;
-  if (!ligado) { int p = perfis_ativo(); restaurarPend[p] = 0; restaurarDesde[p] = 0; }
+  if (!ligado) {
+    int p = perfis_ativo();
+    if (p >= 1 && p <= CONTA_PERFIL_MAX) { restaurarPend[p] = 0; restaurarDesde[p] = 0; }
+  }
   if (diarionuvem_disponivel()) pedirCofre(perfis_ativo(), ligado);
 }
 
@@ -349,7 +358,7 @@ void diarionuvem_acao(int botao) {
     diarionuvem_definir(1);
     ilha_avisar("diario-cofre-ok", ILHA_OK, "aj_shield-check", i18n("Seu diário fica guardado na sua conta."), 4000u, 0);
   } else if (botao == 2) {
-    // "Agora nao" e resposta: nao pergunta de novo. Ajustes continua tendo a opcao.
-    diario_nuvem_definir(0, DIARIO_NUVEM_NAO);
+    // "Agora nao" e resposta local: nao pergunta de novo e nao apaga a nuvem.
+    diario_nuvem_definir_local(0, DIARIO_NUVEM_NAO);
   }
 }

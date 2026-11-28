@@ -147,21 +147,29 @@ export async function rotaDiario(rota, metodo, env, quem, corpo, url, h) {
     // link), e a flag 128 acompanha o link.
     for (const o of limpos) {
       cmds.push(env.DB.prepare(
-        `INSERT INTO diario (pessoa, ${COLUNAS.replace(" link,", "")}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ` +
+        `INSERT INTO diario (pessoa, ${COLUNAS.replace(" link,", "")}) ` +
+        "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? " +
+        "WHERE EXISTS (SELECT 1 FROM diario_cofre WHERE pessoa = ? AND ligado = 1) " +
         "ON CONFLICT(pessoa, chave, quando) DO UPDATE SET nota10 = excluded.nota10, " +
         "flags = excluded.flags | (CASE WHEN diario.link <> '' THEN 128 ELSE 0 END), tags = excluded.tags, " +
         "cor = excluded.cor, seg = excluded.seg, hora = excluded.hora, origem = excluded.origem, tmdb = excluded.tmdb, " +
         "dormiu = excluded.dormiu, dur = excluded.dur, com = excluded.com, titulo = excluded.titulo, " +
         "ano = excluded.ano, atualizado = excluded.atualizado")
         .bind(pessoa, o.chave, o.quando, o.nota10, o.flags, o.tags, o.cor, o.seg, o.hora, o.origem, o.tmdb,
-          o.dormiu, o.dur, o.com, o.titulo, o.ano, at++));
+          o.dormiu, o.dur, o.com, o.titulo, o.ano, at++, pessoa));
     }
     for (const a of dels)
-      cmds.push(env.DB.prepare("DELETE FROM diario WHERE pessoa = ? AND chave = ? AND quando = ?").bind(pessoa, a.chave, a.quando));
+      cmds.push(env.DB.prepare(
+        "DELETE FROM diario WHERE pessoa = ? AND chave = ? AND quando = ? " +
+        "AND EXISTS (SELECT 1 FROM diario_cofre WHERE pessoa = ? AND ligado = 1)")
+        .bind(pessoa, a.chave, a.quando, pessoa));
+    if (cmds.length) cmds.push(env.DB.prepare("SELECT ligado FROM diario_cofre WHERE pessoa = ?").bind(pessoa));
     const res = cmds.length ? await env.DB.batch(cmds) : [];
-    let apagadas = 0;
-    for (let i = limpos.length; i < cmds.length; i++) apagadas += res[i]?.meta?.changes || 0;
-    return json({ ok: 1, gravadas: limpos.length, apagadas });
+    if (cmds.length && res[cmds.length - 1]?.results?.[0]?.ligado !== 1) return erro("cofre", 409);
+    let gravadas = 0, apagadas = 0;
+    for (let i = 0; i < limpos.length; i++) gravadas += res[i]?.meta?.changes || 0;
+    for (let i = limpos.length; i < limpos.length + dels.length; i++) apagadas += res[i]?.meta?.changes || 0;
+    return json({ ok: 1, gravadas, apagadas });
   }
 
   if (rota === "/v1/diario/letterboxd.csv" && metodo === "GET") return csvExport(env, pessoa, url, h);

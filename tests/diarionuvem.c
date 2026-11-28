@@ -106,6 +106,82 @@ int main(void) {
     assert(target == 1 ? !pending->pf[0] : !strcmp(pending->pf, "X-Nuvio-Perfil: 2"));
     jobLivre(pending); atomic_store(&ocupado, 0);
   }
+  // "Agora nao" (botao 2) persiste NAO localmente sem armar consentPendente nem apagar servidor.
+  {
+    diario_dono("agora-nao");
+    active = 1; logged = 1;
+    atomic_store(&ocupado, 0); esperarAte = 0;
+    { DiarioEntrada e = {0}; snprintf(e.id, sizeof e.id, "tt5001"); e.origem = 'p'; e.quando = 1790000000;
+      assert(diario_adicionar(1, &e) == 1); }
+    assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO_PERGUNTADO);
+    diarionuvem_acao(2);
+    assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO);
+    assert(!diario_nuvem_consent_pendente(1));
+    diarionuvem_passo();
+    usleep(10000);
+    assert(!atomic_load(&pronto) && !atomic_load(&ocupado));
+  }
+  // 409 "cofre" atualiza para NAO localmente sem rearmar consentPendente.
+  {
+    Job j = {0};
+    diario_dono("cofre-409");
+    active = 1; logged = 1;
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
+    j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_LOTE;
+    j.status = 409; j.resp = "{\"erro\":\"cofre\"}";
+    tratar(&j);
+    assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO);
+    assert(!diario_nuvem_consent_pendente(1));
+    esperarAte = 0;
+    diarionuvem_passo();
+    usleep(10000);
+    assert(!atomic_load(&pronto) && !atomic_load(&ocupado));
+  }
+  // Restore da nuvem nao marca F_NUVEM (zero re-upload) e pedirLote reduz j->n ao estourar cap.
+  {
+    Job j = {0};
+    diario_dono("restore-e-lote");
+    active = 1; logged = 1;
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
+    j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_RESTAURAR;
+    j.status = 200;
+    j.resp = "{\"itens\":[{\"chave\":\"tt6001\",\"quando\":1790000000,\"titulo\":\"Filme A\"},"
+             "{\"chave\":\"tt6001\",\"quando\":1790090000,\"flags\":1,\"titulo\":\"Filme A\"}],\"mais\":0,\"ate\":10}";
+    tratar(&j);
+    assert(diario_n(1) == 2);
+    assert(diario_nuvem_pendentes(1) == 0);
+    // Agora adiciona 100 entradas com titulos longos para estourar cap (52 KB) em pedirLote().
+    char longTitle[160];
+    memset(longTitle, '"', 159);
+    longTitle[159] = 0;
+    for (int i = 0; i < LOTE_MAX; i++) {
+      DiarioEntrada e = {0};
+      snprintf(e.id, sizeof e.id, "kitsu:12345678901234_%03u", (unsigned)i & 0xffu);
+      e.tipo = DIARIO_SERIE; e.temporada = 12; e.episodio = 345;
+      e.origem = 'p';
+      e.quando = 1790100000LL + i * 100;
+      e.tmdb = 123456789; e.cor = 0xffffff; e.seg = 12345; e.durSeg = 12345; e.dormiuSeg = 1234;
+      e.flags = 0x1ff; e.tags = 0xfff; e.nota10 = 10; e.comPerfis = 255;
+      diario_nome_definir(e.id, longTitle, 2020, "");
+      assert(diario_adicionar(1, &e) == 1);
+    }
+    assert(diario_nuvem_pendentes(1) == LOTE_MAX);
+    esperarAte = 0;
+    atomic_store(&ocupado, 0);
+    // Forca passo (esperando != ultimo ou chamando pedirLote direto).
+    pedirLote();
+    for (int i = 0; i < 1000 && !atomic_load(&pronto); i++) usleep(1000);
+    Job *pending = atomic_exchange(&pronto, NULL);
+    assert(pending && pending->tipo == J_LOTE && pending->n > 0 && pending->n < LOTE_MAX);
+    int sent = pending->n;
+    pending->status = 200; pending->resp = strdup("{\"ok\":1}");
+    tratar(pending);
+    jobLivre(pending);
+    atomic_store(&ocupado, 0);
+    assert(diario_nuvem_pendentes(1) == LOTE_MAX - sent);
+  }
   printf("diarionuvem: ok\n");
   return 0;
 }

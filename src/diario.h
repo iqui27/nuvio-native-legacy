@@ -145,6 +145,8 @@ int  diario_adicionar(int perfil, const DiarioEntrada *e);
 int  diario_adicionar_lote(int perfil, const DiarioEntrada *v, int n);
 // Reject stale imports while holding the same mutex as insertion.
 int  diario_adicionar_lote_se_dono(int perfil, const DiarioEntrada *v, int n, unsigned dono);
+// Cloud restore variant: inserts/merges without marking entries with F_NUVEM.
+int  diario_adicionar_lote_nuvem(int perfil, const DiarioEntrada *v, int n, unsigned dono);
 // Persist the Trakt cursor under the account mutex; reject stale workers.
 int  diario_trakt_cursor(int perfil, long long cursor, unsigned dono);
 
@@ -211,6 +213,9 @@ int  diario_nuvem_consent_pendente(int perfil);
 void diario_nuvem_consent_confirmar(int perfil, int estado);
 int  diario_nuvem_estado(int perfil);
 void diario_nuvem_definir(int perfil, int estado);
+// Persists local vault choice (e.g. "Agora nao" or 409 from server) without
+// arming consentPendente or deleting the cloud backup.
+void diario_nuvem_definir_local(int perfil, int estado);
 int  diario_nuvem_pendentes(int perfil);       // entradas esperando envio
 // 1 se o pacote tem servidor (NUVIO_REC_URL) e o perfil disse sim.
 int  diario_nuvem_ativa(int perfil);

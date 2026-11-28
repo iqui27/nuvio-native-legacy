@@ -214,7 +214,7 @@ int main(void) {
   assert(strstr(linha, "\"Um \"\"Sonho\"\", de Liberdade\",1994,tt0111161,278,2026-"));
   assert(strstr(linha, ",9,true,ending\n"));
 
-  // 12. Cofre: ligar marca tudo; confirmar limpa; editar marca de novo.
+  // 12. Cofre: ligar marca tudo; confirmar limpa e grava em disco; editar marca de novo.
   diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
   assert(diario_nuvem_estado(1) == DIARIO_NUVEM_SIM);
   n = diario_nuvem_pendentes(1);
@@ -222,10 +222,27 @@ int main(void) {
   { DiarioEntrada lote[200]; int k = diario_nuvem_lote(1, lote, 200);
     diario_nuvem_confirmar(1, lote, k); }
   assert(diario_nuvem_pendentes(1) == 0);
+  // Sem editar mais nada: confirmar deve ter sujado a loja para gravar F_NUVEM limpa.
+  diario_esquecer();
+  assert(diario_nuvem_estado(1) == DIARIO_NUVEM_SIM && diario_nuvem_pendentes(1) == 0);
   assert(diario_definir_nota(1, "tt0001", 0, 0, 0, 4));
   assert(diario_nuvem_pendentes(1) == 1);
   diario_esquecer();
   assert(diario_nuvem_estado(1) == DIARIO_NUVEM_SIM && diario_nuvem_pendentes(1) == 1);
+  { DiarioEntrada lote[200]; int k = diario_nuvem_lote(1, lote, 200);
+    assert(k == 1);
+    diario_nuvem_confirmar(1, lote, k); }
+  assert(diario_nuvem_pendentes(1) == 0);
+
+  // Restore da nuvem nao liga F_NUVEM (nem em entradas de rever recalculadas).
+  { DiarioEntrada rest[2];
+    rest[0] = ent("tt8001", 'p', T0 - 50000);
+    rest[1] = ent("tt8001", 'p', T0 - 10000);
+    assert(diario_adicionar_lote_nuvem(1, rest, 2, diario_dono_geracao()) == 2);
+    assert(diario_nuvem_pendentes(1) == 0);
+    assert(diario_por_titulo(1, "tt8001", v, 16) == 2 && (v[1].flags & DIARIO_F_REVER));
+    diario_esquecer();
+    assert(diario_nuvem_pendentes(1) == 0); }
 
   // 13. Teto.
   perfilAtivo = 3;
@@ -269,8 +286,21 @@ int main(void) {
     n1 = diario_n(0); assert(n1 == 1);
     diario_gravar_agora();
     diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    assert(diario_trakt_cursor(1, 123456, diario_dono_geracao()));
+    { char cn[64], *cb;
+      snprintf(cn, sizeof cn, "diario-trakt-%08x-p1.txt", diario_dono_hash());
+      cb = dados_ler(cn);
+      assert(cb && atoll(cb) == 123456);
+      free(cb); }
     diario_dono("conta-b");
     assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO_PERGUNTADO);
+    // Recusa local nao arma consentPendente.
+    diario_nuvem_definir_local(1, DIARIO_NUVEM_NAO);
+    assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO && !diario_nuvem_consent_pendente(1));
+    diario_esquecer();
+    assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO && !diario_nuvem_consent_pendente(1));
+    // Definicao explicita arma consentPendente.
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
     diario_nuvem_definir(1, DIARIO_NUVEM_NAO);
     diario_esquecer();
     assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO);
