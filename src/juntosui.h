@@ -36,6 +36,8 @@ void juntosui_acao(const char *chave, int botao);
 // --- de app.c ---------------------------------------------------------------------------
 // O botao "Assistir juntos" do detalhe: abre a folha para este titulo/episodio.
 void juntosui_abrir_folha(int indiceCatalogo, int temporada, int episodio);
+// Entrada direta sem titulo (ex.: MENU_JUNTOS): abre apenas a entrada por codigo de 6 digitos.
+void juntosui_abrir_codigo(void);
 int  juntosui_evento_sdl(const SDL_Event *e);   // 1 = consumiu
 void juntosui_atualizar(Uint32 agora);
 void juntosui_desenhar(Uint32 agora);

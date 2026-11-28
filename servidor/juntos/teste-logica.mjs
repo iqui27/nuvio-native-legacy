@@ -317,3 +317,31 @@ test("rajada de comandos: mais de 5 por segundo e recusada", () => {
     recusados += msgs(x.l.mensagem(tv("r"), { t: "cmd", op: "seek", pos: i }), "recusado").length;
   assert.equal(recusados, 3);
 });
+
+test("proximo: limpa imp ao trocar episodio sem titulo novo e aceita imp limpa opcional", () => {
+  const x = sala();
+  assert.ok(x.l.conectar(bil("h", "anfitriao", {
+    cfg: { ep: "tt1:1:1", titulo: "Serie", imp: { hash: "a".repeat(40), idx: 0, durMs: 2700000 }, codigo: "K7M2QX" },
+  })).ok);
+  assert.ok(x.l.conectar(bil("r")).ok);
+  const p1 = ultimaSala(x.l.mensagem(tv("h"), { t: "cmd", op: "proximo", ep: "tt1:1:2" }));
+  assert.equal(p1.rel.ep, "tt1:1:2");
+  assert.deepEqual(p1.cfg.imp, {});
+  assert.equal(p1.cfg.titulo, "Serie");
+  const p2 = ultimaSala(x.l.mensagem(tv("h"), {
+    t: "cmd",
+    op: "proximo",
+    ep: "tt1:1:3",
+    imp: { hash: "B".repeat(40), idx: 2, durMs: 3100000, url: "https://leak.invalid/file.mkv" },
+  }));
+  assert.equal(p2.rel.ep, "tt1:1:3");
+  assert.deepEqual(p2.cfg.imp, { hash: "b".repeat(40), idx: 2, durMs: 3100000 });
+});
+
+test("ola: aceita plataforma windows", () => {
+  const x = tres();
+  const out = x.l.mensagem(tv("r"), { t: "ola", plat: "windows", nivel: "A", rtt: 30 });
+  const m = out.envios.find((e) => e.msg.t === "membro")?.msg;
+  assert.equal(m.plat, "windows");
+  assert.equal(ultimaSala(out).membros.find((it) => it.id === "r").plat, "windows");
+});

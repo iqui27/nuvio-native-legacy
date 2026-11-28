@@ -101,6 +101,12 @@ void juntos_banner_dispensar(void);
 // Source choice is distinct from transport/buffering progress.
 int juntos_aguarda_fonte(void);
 void juntos_fonte_escolhida(void);
+// Marca que nenhuma fonte casou/carregou para o titulo ou episodio atual.
+void juntos_marcar_sem_fonte(void);
+// Anfitriao cancelou a folha inicial de fontes em JF_PREPARADO; sai do preparo sem iniciar sala.
+void juntos_cancelar_preparo(void);
+// Marca o titulo atual da sala com DIARIO_F_JUNTOS no diario do perfil local (sem alterar comPerfis).
+void juntos_registrar_diario(void);
 int  juntos_sou_anfitriao(void);
 int  juntos_pode_controlar(void);
 
