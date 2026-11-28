@@ -181,6 +181,7 @@ object NvPlayer {
     @JvmStatic external fun nativeTunneling(): Boolean
     @JvmStatic external fun nativeBarrasPretas(): Boolean
     @JvmStatic external fun nativeAfr(): Int
+    @JvmStatic external fun nativeStereoDownmix(): Boolean
     @JvmStatic external fun nativeEvento(tipo: Int, a: Int, b: Int)
     @JvmStatic external fun nativeErro(geracao: Int, cod: Int, tipo: Int)
     // flags (#287): 1 = forcada (SELECTION_FLAG_FORCED), 2 = SDH

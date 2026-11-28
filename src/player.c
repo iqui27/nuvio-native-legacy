@@ -154,6 +154,7 @@ extern __attribute__((weak)) int farolacao_fonte_executar(int acao, int persisti
 #include "credaprende.h"
 #include "seekr.h"
 #include "openseek.h"
+#include "rede.h"
 #include "visto.h"     /* fim de episodio/filme para Simkl e conta */
 #include "vistoep.h"   /* o check de "assistido" na lista de episodios (issue #100) */
 #include "rewatch.h"   /* sessao de reassistir: cada conclusao e um play novo */
@@ -6678,9 +6679,17 @@ void player_atualizar(float dt, Uint32 agora) {
       if (durFonteForaCache) return;
     }
     durFonteContagem(agora);
+#ifdef NV_ANDROID
     // MINIATURAS NO APARELHO: enquanto o titulo ABRE (antes do audio), o decoder das miniaturas ja nasce.
-    if (!video_pronto() && !ehCanal() && ajustes_seekr_ligado() && seekr_provedor_e(miniatura_provedor()))
-      miniatura_preaquecer(video_url_atual(), video_cabecalhos());
+    // O PLAYER PRIMEIRO (2.0.9, regra do .tpk): a leitura lateral espera o player ter os primeiros bytes (ou o
+    // primeiro quadro, numa fonte que nao conta bytes) e nunca comeca num host na pausa de recusa (rede.c #385).
+    if (!video_pronto() && !ehCanal() && ajustes_seekr_ligado() && seekr_provedor_e(miniatura_provedor())) {
+      VideoStats vs;
+      video_estatisticas(&vs);
+      if ((vs.bytes > 0 || video_quadro_visto()) && !rede_calma_falta(video_url_atual()))
+        miniatura_preaquecer(video_url_atual(), video_cabecalhos());
+    }
+#endif
     // MINIATURAS DO SEEKR: so com a duracao REAL (o servico escolhe a versao
     // da folha por ela) e uma vez por titulo — seekr_pedir ignora o repetido.
     if (d > 60.0 && video_pronto() && !ehCanal() && ajustes_seekr_ligado()) {

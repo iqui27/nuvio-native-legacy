@@ -40,6 +40,8 @@
 #include "streams.h"
 #include "juntos.h"
 #include "video.h"
+#include "trailer.h"
+#include "player.h"
 #include "mediaurl.h"
 #include "ajustes.h"
 #include "barraspretas.h"
@@ -486,7 +488,7 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSyncTro
 }
 
 JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSyncLog(JNIEnv *env, jclass cls, jstring texto) {
-  char t[512];
+  char t[2048];   // [quadro] lines carry the panel's whole mode list
   (void)cls;
   deJString(env, texto, t, sizeof t);
   printf("%s\n", t);
@@ -1011,7 +1013,7 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeStats(JNIEnv
   statsValido = 1;
   sinal = redeFit.sinal;
   redeMinMs = minMs; redeMaxMs = alvoMs; redeMaxMb = alvoMb;
-  if (redefit_segundo(&redeFit, bytes, carregando, redeKbps, &mbps)) {
+  if (redefit_segundo(&redeFit, bytes, carregando, redeKbps, (int)bufferMs, &mbps)) {
     redeMbps = mbps;
     /* English, numbers only: never URL, host or token. */
     printf("[rede] mbps=%.1f loading_s=%d/%d buffer_ms=%d declared_kbps=%d min_ms=%d max_ms=%d max_mb=%d sample_allocated_bytes=%d sample_peak_bytes=%d rebuffers=%d short=%d\n",
@@ -1168,8 +1170,11 @@ JNIEXPORT jboolean JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeBarrasPr
 }
 
 // #641: 1 = match the panel refresh rate to the video frame rate.
+// Never for a trailer (2.0.9, owner 27/11/2026): the display switch (a black screen of 1-2 s on many TVs) is for a
+// movie or an episode. A trailer is open and this player session has not opened a video of its own (player_tem_video).
 JNIEXPORT jint JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAfr(JNIEnv *env, jclass cls) {
   (void)env; (void)cls;
+  if (trailer_aberto() && !player_tem_video()) return 0;
   return ajustes_afr();
 }
 
@@ -1486,6 +1491,14 @@ void cacheboost_backend_ganho(int pct) {
   kInt(mGanho, pct);
 }
 int video_tocar(const char *u) { return video_tocar_posicao(u, 0.0); }
+// Trailerio: MP4 or HLS. NvPlayer.itemMidia picks HLS from the ".m3u8" that
+// trailerio.c requires at the end of an HLS path; MP4 goes progressive.
+int video_tocar_trailerio(const char *url, int hls) {
+  video_definir_cabecalhos(NULL);
+  video_definir_dv(0);
+  video_definir_mp4(!hls);
+  return video_tocar(url);
+}
 
 void video_definir_reconexao(int sim) { reconProxima = sim ? 1 : 0; }
 int video_recarregar(void) {
@@ -2020,9 +2033,35 @@ int  video_mkv_sondado(void) {
   return 1;
 }
 void video_sondar_mkv_agora(void) { if (mkvEstado == 1) mkvSondarJa = 1; }
+// Match frame rate (NvPlayer.taxaPendente): Media3 never fills Format.frameRate
+// for MKV, so the player asks for the video track's DefaultDuration that this
+// probe read. >0 fps; 0 still probing; -1 none (not MKV, or no DefaultDuration).
+// pedirJa (first frame seen): start the network probe now instead of at 5 s.
+JNIEXPORT jfloat JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFpsContentor(JNIEnv *env, jclass cls, jboolean pedirJa) {
+  double fps = 0;
+  int i, video = 0;
+  (void)env; (void)cls;
+  if (!urlAtual[0] || mkvNaoMkv) return -1.0f;
+  pthread_mutex_lock(&travaFaixasMkv);
+  for (i = 0; i < mkvN; i++)
+    if (mkvFx[i].tipo == 1) {
+      video = 1;
+      if (mkvFx[i].quadroNs > 0) fps = 1e9 / (double)mkvFx[i].quadroNs;
+      break;
+    }
+  pthread_mutex_unlock(&travaFaixasMkv);
+  if (fps > 1.0) return (jfloat)fps;
+  if (video || mkvEstado == 0 || mkvEstado == 3) return -1.0f;
+  if (pedirJa && mkvEstado == 1) mkvSondarJa = 1;
+  return 0.0f;
+}
 #else
 // "Nao ha sonda": sem libass (NV_ASS_LIBASS) a sonda de MKV nao serve a nada.
 int  video_mkv_sondado(void) { return 2; }
+JNIEXPORT jfloat JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFpsContentor(JNIEnv *env, jclass cls, jboolean pedirJa) {
+  (void)env; (void)cls; (void)pedirJa;
+  return -1.0f;
+}
 void video_sondar_mkv_agora(void) {}
 #endif
 // Ver video.h (relogio da legenda). Incerteza: a chamada JNI e sincrona.
