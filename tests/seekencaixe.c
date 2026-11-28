@@ -43,6 +43,28 @@ int main(void) {
     seekencaixe_faixa(1451.8, 1445.0, SEEKENCAIXE_MIN_S, 0, 1451.8, &de, &ate);
     CHECA(PERTO(seekencaixe_ponto_em(1451.8, -1, de, ate, 0, 1451.8), 1451.8), "end: %.2f",
           seekencaixe_ponto_em(1451.8, -1, de, ate, 0, 1451.8)); }
+  // Floor from the card, not the playhead (log 5): landed 680.14, played to
+  // 682.52, one forward press (raw 692.52) lands on 690.24, not 700.
+  { double de, ate, b;
+    b = seekencaixe_base(682.52, 680.14);
+    CHECA(PERTO(b, 680.14), "base: nearest tile %.2f", b);
+    seekencaixe_faixa_ref(692.52, 682.52, b, SEEKENCAIXE_MIN_S, 0, 1451.8, &de, &ate);
+    CHECA(690.24 >= de && PERTO(seekencaixe_ponto_em(692.52, 690.24, de, ate, 0, 1451.8), 690.245),
+          "log 5 fwd: de %.2f", de);
+    // 623.91 (from 620.50), 27 presses netting +9.5: the ~630.05 tile, not 639.98.
+    b = seekencaixe_base(623.91, 620.50);
+    seekencaixe_faixa_ref(633.4, 623.91, b, SEEKENCAIXE_MIN_S, 0, 1451.8, &de, &ate);
+    CHECA(630.05 >= de, "log 5 fwd 2: de %.2f", de);
+    // Back from 692.35 (card 690.24): 680.14, never the card itself.
+    b = seekencaixe_base(692.35, 690.24);
+    seekencaixe_faixa_ref(682.35, 692.35, b, SEEKENCAIXE_MIN_S, 0, 1451.8, &de, &ate);
+    CHECA(680.14 <= ate && 690.24 > ate, "log 5 back: ate %.2f", ate);
+    // Back from 699 (nearest card 700.00): 690.24 (-8.8 s), not 680 (-19 s).
+    b = seekencaixe_base(699.0, 700.0);
+    seekencaixe_faixa_ref(689.0, 699.0, b, SEEKENCAIXE_MIN_S, 0, 1451.8, &de, &ate);
+    CHECA(690.24 <= ate, "back near the next card: ate %.2f", ate);
+    // No made tile within 5 s: the nearest 10 s mark is the card.
+    CHECA(PERTO(seekencaixe_base(685.2, 690.24), 690.0) && PERTO(seekencaixe_base(683.0, -1), 680.0), "base: mark"); }
   // Back then forward to the start (log 4: 603.3 -> 603.3 landed 599.99): no seek.
   CHECA(seekencaixe_parado(603.3, 603.3) && !seekencaixe_parado(613.3, 603.3), "net-zero scrub");
   printf(falhas ? "%d failure(s)\n" : "seekencaixe: all passed\n", falhas);

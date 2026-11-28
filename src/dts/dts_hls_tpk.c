@@ -668,7 +668,12 @@ static int servirFluxo(int sock, Sessao *s, const Pedido *pd, unsigned nr, int s
            (unsigned)((o.primeiroByte ? o.primeiroByte : fim) - t0), (unsigned)(fim - t0), (int)(ger - s->ger),
            st.fresh ? "buscou" : "continuou", st.cpu_s * 1000.0, st.audio_cpu_s * 1000.0, st.range_wait_s * 1000.0,
            ok ? "" : rr == -2 ? ", player fechou" : ", ERRO: ", ok || rr == -2 ? "" : err);
-  else
+  if (seg >= 0 && st.fresh && st.video_pkts > 0)   // seek diagnostics (owner 28/11/2026, log 5)
+    printf("[dts-tpk] seek segment seg%d: first video pts %.3f (%s, NAL %d, dts %.3f), lowest video pts %.3f, "
+           "first audio pts %.3f (%+.0f ms vs video)\n", seg, st.first_pts_s, st.first_key ? "key" : "not key",
+           st.first_nal, st.first_dts_s, st.min_vpts_s, st.audio_pkts ? st.first_audio_s : -1.0,
+           st.audio_pkts ? (st.first_audio_s - st.first_pts_s) * 1000.0 : 0.0);
+  if (seg < 0)
     printf("[dts-tpk] #%u <- %s %s desde %.3f s: %lld B em %u ms, %s%s\n", nr, stTxt, fmt, dts_remux_gen_start_s(ger->g),
            (long long)enviados, (unsigned)(fim - t0), ok ? "fim do arquivo" : rr == -2 ? "player fechou" : "ERRO: ",
            ok || rr == -2 ? "" : err);
@@ -1963,7 +1968,12 @@ static int servirFluxo(int sock, Sessao *s, const Pedido *pd, unsigned nr, int s
            (unsigned)((o.primeiroByte ? o.primeiroByte : fim) - t0), (unsigned)(fim - t0), (int)(ger - s->ger),
            st.fresh ? "buscou" : "continuou", st.cpu_s * 1000.0, st.audio_cpu_s * 1000.0, st.range_wait_s * 1000.0,
            ok ? "" : rr == -2 ? ", player fechou" : ", ERRO: ", ok || rr == -2 ? "" : err);
-  else
+  if (seg >= 0 && st.fresh && st.video_pkts > 0)   // seek diagnostics (owner 28/11/2026, log 5)
+    printf("[dts-tpk] seek segment seg%d: first video pts %.3f (%s, NAL %d, dts %.3f), lowest video pts %.3f, "
+           "first audio pts %.3f (%+.0f ms vs video)\n", seg, st.first_pts_s, st.first_key ? "key" : "not key",
+           st.first_nal, st.first_dts_s, st.min_vpts_s, st.audio_pkts ? st.first_audio_s : -1.0,
+           st.audio_pkts ? (st.first_audio_s - st.first_pts_s) * 1000.0 : 0.0);
+  if (seg < 0)
     printf("[dts-tpk] #%u <- %s %s desde %.3f s: %lld B em %u ms, %s%s\n", nr, stTxt, fmt, streamStart,
            (long long)enviados, (unsigned)(fim - t0), ok ? "fim do arquivo" : rr == -2 ? "player fechou" : "ERRO: ",
            ok || rr == -2 ? "" : err);

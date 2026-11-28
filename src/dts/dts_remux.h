@@ -47,6 +47,12 @@ typedef struct {
   double first_pts_s, last_pts_s; /* source time of the first/last video packet out */
   double wall_s, cpu_s, audio_cpu_s, range_wait_s;
   int fresh;                      /* 1 = this run started with a seek */
+  /* Seek diagnostics (owner 28/11/2026, log 5): the first video packet's key
+   * flag and first VCL NAL type (H.264 5 IDR / 1 non-IDR; HEVC 19-20 IDR,
+   * 21 CRA, 16-18 BLA; -1 unknown), its dts, the lowest video pts in the run
+   * and the first audio pts (source seconds; -1 none). */
+  int first_key, first_nal;
+  double first_dts_s, min_vpts_s, first_audio_s;
 } DtsRemuxStats;
 
 /* Writes n bytes; returns n, or < 0 to stop the run (client gone). */

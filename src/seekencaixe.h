@@ -31,13 +31,29 @@ static inline double seekencaixe_marca(double t) {
 // [lo, hi], at least `piso` s from the start on t's side (SEEKENCAIXE_MIN_S
 // for remote presses, 0.5 for the pointer and touch). t within
 // SEEKENCAIXE_PARADO_S of the start: the whole bar.
-static inline void seekencaixe_faixa(double t, double inicio, double piso, double lo, double hi,
-                                     double *de, double *ate) {
+// `ref`: where the floor is measured from (the direction still comes from the
+// start); seekencaixe_faixa measures it from the start itself.
+static inline void seekencaixe_faixa_ref(double t, double inicio, double ref, double piso, double lo, double hi,
+                                         double *de, double *ate) {
   *de = lo; *ate = hi;
-  if (t > inicio + SEEKENCAIXE_PARADO_S) *de = inicio + piso;
-  else if (t < inicio - SEEKENCAIXE_PARADO_S) *ate = inicio - piso;
+  if (t > inicio + SEEKENCAIXE_PARADO_S) *de = ref + piso;
+  else if (t < inicio - SEEKENCAIXE_PARADO_S) *ate = ref - piso;
   if (*de > hi) *de = hi;
   if (*ate < lo) *ate = lo;
+}
+static inline void seekencaixe_faixa(double t, double inicio, double piso, double lo, double hi,
+                                     double *de, double *ate) {
+  seekencaixe_faixa_ref(t, inicio, inicio, piso, lo, hi, de, ate);
+}
+
+// The floor's reference for remote presses (owner 28/11, log 5: 682.5 -> 700,
+// a 17.5 s skip, because the 690.2 tile was only 7.7 s past the playhead after
+// 2 s of playback): the card the scrub starts from, the made tile nearest the
+// start within half a grid step (`tile`, -1 none), else the 10 s mark nearest
+// the start. A press then always moves one card: 5 to 15 s, never two.
+static inline double seekencaixe_base(double inicio, double tile) {
+  if (tile >= 0.0 && fabs(tile - inicio) <= SEEKENCAIXE_GRADE_S * 0.5) return tile;
+  return seekencaixe_marca(inicio);
 }
 
 // The landing for raw point t: the keyframe of the tile found in [de, ate]

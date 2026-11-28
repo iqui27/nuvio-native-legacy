@@ -20,6 +20,12 @@ void faixas_reiniciar_preparada(void);
 #endif
 
 void faixas_abrir(void);
+// Seek test knobs (owner 28/11/2026, log 5), cycled in Subtitles > Style;
+// English only, this session only. Lead: the seek goes 0 / 500 / 1000 ms
+// before the landing thumbnail (player.c terminarSalto). Hold: the landing
+// picture fills the screen until the video plays again (.tpk, capaPouso).
+int  faixas_teste_lead_ms(void);
+int  faixas_teste_segurar(void);
 // The main subtitle chosen again (TorBox burn-in switched On/Off in the
 // Subtitles menu): it burns in, or goes back to Nuvio's renderer.
 void faixas_legenda_reaplicar(void);
