@@ -13,7 +13,8 @@
 //  - TAP AFTER HOLD: the hold ended (no key for SEEKG_VIVO_MS) but the scrub
 //    is still open, so a tap jumps the remembered (grown) step: same speed as
 //    the hold.
-//  - DIRECTION FLIP: the remembered step is multiplied by flipPct (homing in).
+//  - DIRECTION FLIP: the remembered step is multiplied by flipPct (homing in),
+//    never below the tap step (10 s: the thumbnail grid, owner 28/11).
 //  - The memory lives until the seek commits (seekgesto_zerar).
 //
 // THE NUMBERS (SEEKG_PADRAO) are the owner's, tuned on the TV with a live
@@ -103,7 +104,10 @@ static inline float seekgesto_tecla(SeekGesto *g, const SeekParams *p, int dir, 
   if (dir != g->dir) {
     g->dir = dir; g->segurando = 0; g->contadas++;
     g->passo *= (float)p->flipPct / 100.0f;
-    if (g->passo < SEEKG_MIN_S) g->passo = SEEKG_MIN_S;
+    // Never under the tap step (owner 28/11): landings snap to the 10 s grid
+    // (seekencaixe.h), so a smaller step lands on the same slot again.
+    { float base = p->tapS > 0 ? (float)p->tapS : SEEKG_MIN_S;
+      if (g->passo < base) g->passo = base; }
     g->ultTecla = g->ultContada = agora;
     if (modo) *modo = SEEKG_VIRADA;
     return dir * g->passo;

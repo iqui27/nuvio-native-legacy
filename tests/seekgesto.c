@@ -41,9 +41,9 @@ int main(void) {
   CHECK(PERTO(seekgesto_tecla(&g, &p, 1, 1500, ep, &m), 10.5f) && m == SEEKG_TOQUE, "second tap = 10.5 s");
   CHECK(PERTO(seekgesto_tecla(&g, &p, 1, 2000, ep, &m), 11.025f), "third tap = 11.025 s");
 
-  // Direction flip halves the remembered step.
+  // Direction flip halves the remembered step, never under the tap step (owner 28/11: 10 s grid).
   { float s = seekgesto_tecla(&g, &p, -1, 2600, ep, &m);
-    CHECK(m == SEEKG_VIRADA && PERTO(s, -11.57625f * 0.5f), "flip = -half, got %.3f", s); }
+    CHECK(m == SEEKG_VIRADA && PERTO(s, -10.0f), "flip = -half floored at the tap, got %.3f", s); }
 
   // Cap: never more than 10% of the duration per step.
   seekgesto_zerar(&g);
