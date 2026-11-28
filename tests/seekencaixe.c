@@ -24,18 +24,18 @@ int main(void) {
   CHECA(!seekencaixe_abertura(1, 5, 1, 2194.1, 2281.1), "intro: a glide snaps");
   CHECA(!seekencaixe_abertura(1, 5, 0, 2194.1, 2194.1 + 50.0), "intro: 5 taps after pauses (+50) snap");
   // Never under 10 s from the start (owner 28/11, log 4): from 603.3 a forward
-  // press (raw 613.3) may not land on 610 (6.7 s): the range starts at 612.8.
+  // press (raw 613.3) may not land on 610 (6.7 s): the range starts at 612.3.
   { double de, ate;
     seekencaixe_faixa(613.3, 603.3, SEEKENCAIXE_MIN_S, 0, 1451.8, &de, &ate);
-    CHECA(PERTO(de, 612.8) && PERTO(ate, 1451.8), "floor fwd: [%.2f, %.2f]", de, ate);
+    CHECA(PERTO(de, 612.3) && PERTO(ate, 1451.8), "floor fwd: [%.2f, %.2f]", de, ate);
     CHECA(PERTO(seekencaixe_ponto_em(613.3, -1, de, ate, 0, 1451.8), 620), "floor fwd mark: %.2f",
           seekencaixe_ponto_em(613.3, -1, de, ate, 0, 1451.8));
     seekencaixe_faixa(593.3, 603.3, SEEKENCAIXE_MIN_S, 0, 1451.8, &de, &ate);
-    CHECA(PERTO(de, 0) && PERTO(ate, 593.8), "floor back: [%.2f, %.2f]", de, ate);
+    CHECA(PERTO(de, 0) && PERTO(ate, 594.3), "floor back: [%.2f, %.2f]", de, ate);
     CHECA(PERTO(seekencaixe_ponto_em(593.3, -1, de, ate, 0, 1451.8), 590), "floor back mark");
-    // A keyframe 0.4 s short of the mark still counts as the 10 s press.
+    // A keyframe up to 1 s short of the mark still counts as the 10 s press.
     seekencaixe_faixa(610.0, 600.0, SEEKENCAIXE_MIN_S, 0, 1451.8, &de, &ate);
-    CHECA(609.6 >= de, "keyframe 609.6 in range from 600.0");
+    CHECA(609.0 >= de && 608.9 < de, "keyframe 609.0 in range from 600.0, 608.9 not");
     // Pointer / touch keep the old 0.5 s side rule.
     seekencaixe_faixa(606.0, 603.3, 0.5, 0, 1451.8, &de, &ate);
     CHECA(PERTO(de, 603.8), "pointer: side rule %.2f", de);

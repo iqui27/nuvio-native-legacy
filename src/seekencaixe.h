@@ -17,9 +17,9 @@
 #define SEEKENCAIXE_FOLGA_S   0.005  // past the keyframe: its pts is in whole ms, and a target a hair
                                      // before it would send a keyframe seek to the one 10 s earlier.
                                      // 5 ms (was 20): the label rounds to the keyframe's own second
-#define SEEKENCAIXE_MIN_S     9.5    // a remote press lands at least this far from the scrub's start
-                                     // (owner 28/11: never under 10 s; 0.5 = how far the keyframe
-                                     // nearest a 10 s mark can sit from it at ~1 keyframe a second)
+#define SEEKENCAIXE_MIN_S     9.0    // a remote press lands at least this far from the scrub's start
+                                     // (owner 28/11: never under 10 s, 1 s of slack for the keyframe
+                                     // nearest a 10 s mark sitting before it; was 9.5)
 #define SEEKENCAIXE_PARADO_S  0.5    // a remote scrub ending this close to its start is no seek
 
 // The 10 s mark nearest to t (the slot seekr_encaixe is asked for).
