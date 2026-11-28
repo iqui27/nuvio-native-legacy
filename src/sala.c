@@ -77,24 +77,77 @@ static int achar(const Sala *s, const char *chave) {
   return -1;
 }
 
+static int reavaliar(Sala *s) {
+  int p, c, todosViram = 1;
+  if (s->fase != SALA_VOTANDO) return 0;
+  if (s->nGente <= 0) {
+    s->fase = SALA_ENTRANDO;
+    s->vence = -1;
+    s->unanime = 0;
+    return 1;
+  }
+  for (c = 0; c < s->nCartas; c++) {
+    if (sala_sins(s, c) == s->nGente) {
+      s->vence = c; s->unanime = 1; s->fase = SALA_DECIDIDO;
+      return 1;
+    }
+  }
+  for (p = 0; p < s->nGente; p++) if (sala_votos(s, p) < s->nCartas) todosViram = 0;
+  if (todosViram) { sala_encerrar(s); return 1; }
+  return 0;
+}
+
 static void conferir(Sala *s, int c) {
-  int p, todosViram = 1;
-  if (sala_sins(s, c) == s->nGente) {
+  if (s->fase != SALA_VOTANDO || s->nGente <= 0) return;
+  if (c >= 0 && c < s->nCartas && sala_sins(s, c) == s->nGente) {
     s->vence = c; s->unanime = 1; s->fase = SALA_DECIDIDO;
     return;
   }
-  for (p = 0; p < s->nGente; p++) if (sala_votos(s, p) < s->nCartas) todosViram = 0;
-  if (todosViram) sala_encerrar(s);
+  reavaliar(s);
 }
 
-int sala_mensagem(Sala *s, const char *m) {
+static void apagarPessoa(Sala *s, int p) {
+  if (p + 1 < s->nGente)
+    memmove(&s->g[p], &s->g[p + 1], (size_t)(s->nGente - p - 1) * sizeof s->g[0]);
+  s->nGente--;
+  memset(&s->g[s->nGente], 0, sizeof s->g[0]);
+}
+
+int sala_remover(Sala *s, int p) {
+  if (!s || p < 0 || p >= s->nGente) return 0;
+  apagarPessoa(s, p);
+  reavaliar(s);
+  return 1;
+}
+
+int sala_expirar(Sala *s, long long agoraMs, long long limiteMs) {
+  int p, rem = 0;
+  if (!s || agoraMs <= 0 || limiteMs <= 0) return 0;
+  if (s->fase != SALA_ENTRANDO && s->fase != SALA_VOTANDO) return 0;
+  for (p = s->nGente - 1; p >= 0; p--) {
+    // Quem ja votou em todo o baralho nao bloqueia a rodada.
+    if (s->fase == SALA_VOTANDO && sala_votos(s, p) >= s->nCartas) continue;
+    if (s->g[p].ultimoMs > 0 && agoraMs - s->g[p].ultimoMs >= limiteMs) {
+      apagarPessoa(s, p);
+      rem++;
+    }
+  }
+  if (rem > 0) reavaliar(s);
+  return rem;
+}
+
+int sala_mensagem_em(Sala *s, const char *m, long long agoraMs) {
   int p;
-  if (!m || strlen(m) < 15 || (m[0] != 'j' && m[0] != 'v') || m[1] != ':' ||
-      !hexMin(m + 2, 12) || m[14] != ':') return SALA_INVALIDO;
+  if (!s || !m || strlen(m) < 15 ||
+      (m[0] != 'j' && m[0] != 'v' && m[0] != 's' && m[0] != 'p') ||
+      m[1] != ':' || !hexMin(m + 2, 12) || m[14] != ':') return SALA_INVALIDO;
   p = achar(s, m + 2);
   if (p == -2) return SALA_ESTRANHO;   // id publico de outra pessoa
   if (m[0] == 'j') {
-    if (p >= 0) return SALA_IGUAL;
+    if (p >= 0) {
+      if (agoraMs > 0) s->g[p].ultimoMs = agoraMs;
+      return SALA_IGUAL;
+    }
     if (s->fase != SALA_ENTRANDO && s->fase != SALA_VOTANDO) return SALA_FORA_DE_HORA;
     if (s->nGente >= SALA_GENTE_MAX) return SALA_CHEIA;
     p = s->nGente++;
@@ -102,7 +155,21 @@ int sala_mensagem(Sala *s, const char *m) {
     memcpy(s->g[p].pub, m + 2, 4);
     memcpy(s->g[p].seg, m + 6, 8);
     nomeLimpo(s->g[p].nome, m + 15);
+    s->g[p].ultimoMs = agoraMs > 0 ? agoraMs : 0;
     return SALA_OK;
+  }
+  if (m[0] == 's') {
+    if (m[15]) return SALA_INVALIDO;
+    if (p < 0) return SALA_ESTRANHO;
+    if (s->fase != SALA_ENTRANDO && s->fase != SALA_VOTANDO) return SALA_FORA_DE_HORA;
+    sala_remover(s, p);
+    return SALA_OK;
+  }
+  if (m[0] == 'p') {
+    if (m[15]) return SALA_INVALIDO;
+    if (p < 0) return SALA_ESTRANHO;
+    if (agoraMs > 0) s->g[p].ultimoMs = agoraMs;
+    return SALA_IGUAL;
   }
   {
     const char *q = m + 15;
@@ -112,12 +179,17 @@ int sala_mensagem(Sala *s, const char *m) {
     if (!nd || q[0] != ':' || (q[1] != '0' && q[1] != '1') || q[2]) return SALA_INVALIDO;
     if (c >= s->nCartas) return SALA_INVALIDO;
     if (s->fase != SALA_VOTANDO) return SALA_FORA_DE_HORA;
+    if (agoraMs > 0) s->g[p].ultimoMs = agoraMs;
     if ((s->g[p].visto >> c) & 1u) return SALA_IGUAL;
     s->g[p].visto |= 1u << c;
     if (q[1] == '1') s->g[p].sim |= 1u << c;
     conferir(s, c);
     return SALA_OK;
   }
+}
+
+int sala_mensagem(Sala *s, const char *m) {
+  return sala_mensagem_em(s, m, 0);
 }
 
 size_t sala_json_texto(char *dst, size_t n, const char *s) {

@@ -302,6 +302,8 @@ static void esconder(const char *porque) {
 #endif
 }
 
+void ponteiro_ocultar(void) { esconder("tela"); }
+
 // O cursor volta (movimento que venceu o limiar, clique, 484 legitimo).
 static void reaparecer(void) {
   escondidoSeta = 0;

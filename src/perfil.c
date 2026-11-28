@@ -20,6 +20,10 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "simkl.h"
 #include "plrui.h"
 #include "caca.h"
+#include "conquistas.h"
+#include "conquistasdados.h"
+#include "diario.h"
+#include "perfis.h"
 #include "travaui.h"
 #include "rolagemtoque.h"
 
@@ -257,6 +261,10 @@ static int nCards(void) {
                                                  : PERFIL_MAX_DESTAQUES;
 }
 
+static int conqCacheValido, conqCacheGanhos;
+static unsigned conqCacheCacaRev, conqCacheDiarioGen, conqCacheDonoGen;
+static int conqCachePerfil, conqCacheConqAberto;
+
 int perfil_iniciar(void) {
   memset(&dados, 0, sizeof(dados));
   aberto = sair = temDados = temIdentidade = carregando = pediuRelogio = 0;
@@ -264,6 +272,7 @@ int perfil_iniciar(void) {
   secao = item = 0; escolhido = -1;
   dia = pedirAtualizar = 0; erro[0] = 0;
   pedirConquistas = 0; focoConq = 0;
+  conqCacheValido = 0; conqCacheGanhos = 0; conqCacheConqAberto = 0;
   entrada = focoCal = 0;
   memset(focoItem, 0, sizeof(focoItem));
   amigo = modo = 0; focoAmigos = 0; dLinha = dCol = 0; dId[0] = 0;
@@ -281,13 +290,14 @@ void perfil_abrir(void) {
   // perfil_definir_dados, que e quem sabe o que chegou.
   aberto = 1; sair = 0; escolhido = -1; item = dia = 0; secao = 0; pagina2 = 0;
   pedirAtualizar = pedirConquistas = 0;
+  conqCacheValido = 0;
   pediuRelogio = 0;
   amigo = 0; modo = PF_RESUMO; pedirAmigo = dTemPedido = 0;
   tCena = tBarra = 0;
 }
 void perfil_fechar(void) { aberto = 0; sair = 1; pediuRelogio = 0; }
 void perfil_suspender(void) { aberto = sair = pediuRelogio = 0; }
-void perfil_retomar(void) { aberto = 1; sair = 0; }
+void perfil_retomar(void) { aberto = 1; sair = 0; conqCacheValido = 0; }
 int perfil_aberto(void) { return aberto; }
 int perfil_quer_sair(void) { int q = sair; sair = 0; return q; }
 int perfil_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
@@ -413,7 +423,6 @@ static void sairDuelo(void) {
   if (amigo >= m) amigo = m > 0 ? m - 1 : 0;
   if (m <= 0) secao = nCards() ? 1 : 0;
 }
-#ifdef NV_TOUCH_UI
 static void toqueDueloAmigo(int i, int b) {
   (void)b;
   if (modo != PF_DUELO || !temDados || i < 0 || i >= socialvis_n_amigos()) return;
@@ -424,6 +433,7 @@ static void toqueDueloCartaz(int i, int b) {
   (void)b;
   if (modo == PF_DUELO && temDados && i >= 0 && i < cartazesCabem()) { dLinha = 1; dCol = i; }
 }
+#ifdef NV_TOUCH_UI
 static void toquePerfilRepetir(int a, int b) { (void)a; (void)b; if (!carregando) pedirAtualizar = 1; }
 #endif
 static void eventoDuelo(SDL_Keycode k, int ok) {
@@ -485,7 +495,8 @@ void perfil_evento(const SDL_Event *e) {
     if (!travaui_perfil_evento(e)) { pagina2 = 0; secao = PF_SEC_TRAVAS; }
     return;
   }
-  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE) {
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE ||
+      e->key.keysym.scancode == NV_SCANCODE_BACK) {
     // Voltar no duelo volta ao resumo, com o anel no mesmo amigo.
     if (modo == PF_DUELO) { sairDuelo(); return; }
     perfil_fechar(); return;
@@ -829,13 +840,41 @@ static float seletorAmigos(float xDir, float cy, float maxW, float a) {
 // "Caca · 2/3": quantas cacadas estao quase fechadas, quando ha.
 static const char *conquistasRotulo(void) {
   static char rotulo[80];
-  int ganhos=0;
-  for(int i=0;i<caca_n();i++) {
-    CacaInfo c; if(!caca_info(i,&c)) continue;
-    for(unsigned bits=(unsigned)c.ganhos;bits;bits>>=1) ganhos += bits&1u;
+  unsigned cacaRev = caca_revisao();
+  unsigned diarioGen = diario_geracao(0);
+  unsigned donoGen = diario_dono_geracao();
+  int perfil = perfis_ativo();
+  int conqAberto = conquistas_aberto();
+  if (!conqCacheValido ||
+      cacaRev != conqCacheCacaRev ||
+      diarioGen != conqCacheDiarioGen ||
+      donoGen != conqCacheDonoGen ||
+      perfil != conqCachePerfil ||
+      (conqCacheConqAberto && !conqAberto)) {
+    CqEstado st;
+    int ganhos = 0, i;
+    cqd_atualizar_local();
+    cqd_carregar(&st);
+    for (i = 0; i < st.n; i++) if (st.e[i].nivel >= 1) ganhos++;
+    for (i = 0; i < caca_n(); i++) {
+      CacaInfo c;
+      char ch[CQ_CHAVE_MAX + 1];
+      const CqEntrada *eq;
+      if (!caca_info(i, &c) || !c.ganhos) continue;
+      caca_chave(c.tipo, c.alvo, c.lista, ch, sizeof ch);
+      eq = cqregra_buscar(&st, ch);
+      if (!eq || eq->nivel < 1) ganhos++;
+    }
+    conqCacheGanhos = ganhos;
+    conqCacheCacaRev = cacaRev;
+    conqCacheDiarioGen = diarioGen;
+    conqCacheDonoGen = donoGen;
+    conqCachePerfil = perfil;
+    conqCacheValido = 1;
   }
-  if(ganhos) snprintf(rotulo,sizeof rotulo,"%s · %d",i18n("Conquistas"),ganhos);
-  else snprintf(rotulo,sizeof rotulo,"%s",i18n("Conquistas"));
+  conqCacheConqAberto = conqAberto;
+  if (conqCacheGanhos) snprintf(rotulo, sizeof rotulo, "%s · %d", i18n("Conquistas"), conqCacheGanhos);
+  else snprintf(rotulo, sizeof rotulo, "%s", i18n("Conquistas"));
   return rotulo;
 }
 #define PF_CONQ_ROT   conquistasRotulo()
@@ -886,7 +925,7 @@ static const char *compararRotulo(void) {
   float width=rCartao(2).w-2*PF_PAD_X;
   for(int max=18;max>=1;max--) {
     nomeCurto(nm,sizeof nm,am?am->nome:"",(size_t)max);
-    snprintf(label,sizeof label,i18n("comparar com %s"),nm);
+    snprintf(label,sizeof label,i18n("Comparar com %s"),nm);
     if(plrui_botao_largura(label,"aj_users")<=width) break;
   }
   return label;
@@ -1320,9 +1359,7 @@ static void desenharDuelo(Uint32 agora, float a) {
     avatarEu((GfxRect){ PF_X, y, PF_QUEM, PF_QUEM }, 0, a1);
     txtEsc(voce, PF_X + PF_QUEM + 12.0f, cy - (float)voce.h * PF_ESC_QUEM * 0.5f, PF_ESC_QUEM, a1);
     svd_avatar((GfxRect){ PF_X + PF_W - PF_QUEM, y, PF_QUEM, PF_QUEM }, am->avatar, am->nome, am->id, a1);
-#ifdef NV_TOUCH_UI
     pfAlvoCorpo(PF_X + PF_W - PF_QUEM, y, PF_QUEM, PF_QUEM, NULL, toqueDueloAmigo, amigo, 0);
-#endif
     txtEsc(ele, PF_X + PF_W - PF_QUEM - 12.0f - we, cy - (float)ele.h * PF_ESC_QUEM * 0.5f,
            PF_ESC_QUEM, a1);
     motivo = motivoDuelo(mb, sizeof mb);
@@ -1361,9 +1398,7 @@ static void desenharDuelo(Uint32 agora, float a) {
     for (c = 0; c < n; c++) {
       const SvEvento *e = &dPerf.gostou[c];
       GfxRect pr = { x + (float)c * (PF_PW + PF_PGAP), yy, PF_PW, PF_PH };
-#ifdef NV_TOUCH_UI
       pfAlvoCorpo(pr.x, pr.y, pr.w, pr.h, toqueDueloCartaz, NULL, c, 0);
-#endif
       float f = dFoco[c], raio = 14.0f / PF_PH;
       // O foco no cartaz e o aro branco do mockup (3 px a 75%), sem halo.
       if (f > 0.01f) gfx_anel_fora(pr, raio, 0.0f, 3.0f, 1, 1, 1, .75f * f * a5);

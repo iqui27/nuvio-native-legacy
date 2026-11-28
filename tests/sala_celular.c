@@ -106,10 +106,35 @@ int main(void) {
   assert(strstr(estado(), "{\"f\":2,\"n\":3,\"v\":2,\"u\":1,"));
   assert(celular_url()[0]);   // a sala continua de pe depois dos pedidos
 
-  // Fechou: nada responde; e a proxima abertura comum NAO herda os cartazes.
+  // Fechou: nada responde; nova sessao testa heartbeat ("p:") e saida explicita ("s:") por HTTP.
   celular_fechar();
   snprintf(a, sizeof a, "'%s/s'", local);
   assert(curl(a) != 200);
+
+  sala_iniciar(&sala, 3);
+  celular_sessao_opcoes(1800, 1);
+  assert(celular_abrir_sessao("Nuvio", "<html><h1>sala2</h1></html>"));
+  assert(sala_estado_json(&sala, j, sizeof j)); celular_status(j);
+  tok = strrchr(celular_url(), '/') + 1;
+  snprintf(local, sizeof local, "http://127.0.0.1:%d/%s", celular_porta(), tok);
+  assert(manda("j:aaaa11111111:Ana") == 200);
+  { char m[160]; assert(celular_pegar(m, sizeof m) && sala_mensagem_em(&sala, m, 1000) == SALA_OK);
+    assert(sala_estado_json(&sala, j, sizeof j)); celular_status(j); }
+  assert(manda("j:bbbb22222222:Bia") == 200);
+  { char m[160]; assert(celular_pegar(m, sizeof m) && sala_mensagem_em(&sala, m, 1000) == SALA_OK);
+    assert(sala_estado_json(&sala, j, sizeof j)); celular_status(j); }
+  assert(sala_comecar(&sala));
+  assert(manda("v:aaaa11111111:1:1") == 200);
+  { char m[160]; assert(celular_pegar(m, sizeof m) && sala_mensagem_em(&sala, m, 2000) == SALA_OK);
+    assert(sala_estado_json(&sala, j, sizeof j)); celular_status(j); }
+  assert(manda("p:aaaa11111111:") == 200);
+  { char m[160]; assert(celular_pegar(m, sizeof m) && sala_mensagem_em(&sala, m, 30000) == SALA_IGUAL); }
+  assert(sala.g[0].ultimoMs == 30000);
+  assert(manda("s:bbbb22222222:") == 200 && quadro() == SALA_OK);
+  assert(sala.nGente == 1 && sala.fase == SALA_DECIDIDO && sala.vence == 1 && sala.unanime);
+  assert(strstr(estado(), "{\"f\":2,\"n\":3,\"v\":1,\"u\":1,"));
+  celular_fechar();
+
   assert(celular_abrir_sessao("Guia TV", "<html>guia</html>"));
   tok = strrchr(celular_url(), '/') + 1;
   snprintf(a, sizeof a, "'http://127.0.0.1:%d/%s'", celular_porta(), tok);

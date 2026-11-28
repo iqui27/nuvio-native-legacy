@@ -137,6 +137,49 @@ int main(void) {
     CONFERE(sala_json_texto(t, 4, "abcd") == 0);
     CONFERE(sala_json_texto(t, 5, "abcd") == 4); }
 
+  // SAIDA EXPLICITA DESTRAVA UNANIMIDADE E MALFORMADOS SAO RECUSADOS
+  sala_iniciar(&s, 3);
+  sala_mensagem(&s, "j:" ANA ":Ana"); sala_mensagem(&s, "j:" BIA ":Bia");
+  sala_comecar(&s);
+  CONFERE(sala_mensagem(&s, "s:" ANA ":extra") == SALA_INVALIDO);
+  CONFERE(sala_mensagem(&s, "s:" CAU ":") == SALA_ESTRANHO);
+  CONFERE(sala_mensagem(&s, "p:" ANA ":extra") == SALA_INVALIDO);
+  CONFERE(voto(&s, ANA, 1, 1) == SALA_OK);
+  CONFERE(s.fase == SALA_VOTANDO);
+  CONFERE(sala_mensagem(&s, "s:" BIA ":") == SALA_OK);
+  CONFERE(s.nGente == 1 && s.fase == SALA_DECIDIDO && s.vence == 1 && s.unanime == 1);
+  CONFERE(sala_mensagem(&s, "s:" ANA ":") == SALA_FORA_DE_HORA);
+
+  // SAIDA DO ULTIMO PARTICIPANTE EM VOTACAO VOLTA A SALA_ENTRANDO (NAO DECIDE SOZINHO)
+  sala_iniciar(&s, 3);
+  sala_mensagem(&s, "j:" ANA ":Ana");
+  sala_comecar(&s);
+  CONFERE(sala_mensagem(&s, "s:" ANA ":") == SALA_OK);
+  CONFERE(s.nGente == 0 && s.fase == SALA_ENTRANDO && s.vence == -1 && !s.unanime);
+
+  // PRESENCA ("p:") RENOVA ATIVIDADE E TIMEOUT EXPIRA QUEM PAROU
+  sala_iniciar(&s, 2);
+  CONFERE(sala_mensagem_em(&s, "j:" ANA ":Ana", 1000) == SALA_OK);
+  CONFERE(sala_mensagem_em(&s, "j:" BIA ":Bia", 1000) == SALA_OK);
+  sala_comecar(&s);
+  CONFERE(sala_mensagem_em(&s, "v:" ANA ":0:1", 2000) == SALA_OK);
+  CONFERE(sala_mensagem_em(&s, "v:" ANA ":1:0", 2000) == SALA_OK);   // Ana terminou todos os cartoes
+  CONFERE(sala_mensagem_em(&s, "p:" ANA ":", 2000) == SALA_IGUAL);
+  CONFERE(sala_expirar(&s, 45999, 45000) == 0);                      // 44.999 s desde entrada de Bia
+  CONFERE(sala_expirar(&s, 46000, 45000) == 1);                      // Bia expirou; Ana terminou, nao expira
+  CONFERE(s.nGente == 1 && s.fase == SALA_DECIDIDO && s.vence == 0 && s.unanime == 1);
+
+  // HEARTBEAT MANTEM VIVO QUEM AINDA VOTA ENQUANTO INATIVO EXPIRA
+  sala_iniciar(&s, 3);
+  CONFERE(sala_mensagem_em(&s, "j:" ANA ":Ana", 1000) == SALA_OK);
+  CONFERE(sala_mensagem_em(&s, "j:" BIA ":Bia", 1000) == SALA_OK);
+  sala_comecar(&s);
+  CONFERE(sala_mensagem_em(&s, "p:" BIA ":", 30000) == SALA_IGUAL);
+  CONFERE(sala_expirar(&s, 46000, 45000) == 1);                      // Ana expira; Bia segue viva
+  CONFERE(s.nGente == 1 && !strcmp(s.g[0].nome, "Bia") && s.fase == SALA_VOTANDO);
+  CONFERE(sala_mensagem_em(&s, "v:" BIA ":2:1", 47000) == SALA_OK);
+  CONFERE(s.fase == SALA_DECIDIDO && s.vence == 2 && s.unanime == 1);
+
   if (falhas) { printf("sala: %d falha(s)\n", falhas); return 1; }
   puts("sala: OK");
   return 0;

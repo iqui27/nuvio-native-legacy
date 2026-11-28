@@ -243,7 +243,7 @@ void amigosfil_ok(int coluna) {
     }
     // O QR DO CELULAR quando o pacote tem o servidor dele; senao a tela de
     // amigos com o codigo; sem o servico de recomendacoes, Ajustes.
-    if (recomenda_ativo() && celb_digitar_disponivel()) { celb_abrir(CELB_AMIGO, "Código do amigo"); return; }
+    if (recomenda_ativo() && celb_digitar_disponivel()) { celb_abrir(CELB_AMIGO, i18n("Código do amigo")); return; }
     if (recomenda_ativo() && recenviar_abrir_amigos()) return;
     temAjustes = 1;
     return;

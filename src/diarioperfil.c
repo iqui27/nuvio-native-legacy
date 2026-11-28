@@ -57,7 +57,7 @@ static int visita(const DiarioEntrada *e, void *c) {
     }
     if (k >= 0) {
       a->top[k].plays++; a->top[k].minutos += min;
-      if (e->temporada || e->episodio) snprintf(a->top[k].det, sizeof a->top[k].det, "T%dE%d", e->temporada, e->episodio);
+      if (e->temporada || e->episodio) snprintf(a->top[k].det, sizeof a->top[k].det, i18n("T%dE%d"), e->temporada, e->episodio);
     }
   }
   return 1;
@@ -120,7 +120,7 @@ int diario_perfil_dados(int perfil, PerfilDados *d, long long agora) {
     }
     snprintf(h->id, sizeof h->id, "%s", a.top[i].id);
     snprintf(h->titulo, sizeof h->titulo, "%s", titulo);
-    snprintf(h->detalhe, sizeof h->detalhe, "%s", a.top[i].det[0] ? a.top[i].det : "Filme");
+    snprintf(h->detalhe, sizeof h->detalhe, "%s", a.top[i].det[0] ? a.top[i].det : i18n("Filme"));
     if (poster[0]) snprintf(h->poster, sizeof h->poster, "%s", poster);
     else if (!strncmp(h->id, "tt", 2))
       snprintf(h->poster, sizeof h->poster, "https://images.metahub.space/poster/medium/%s/img", h->id);

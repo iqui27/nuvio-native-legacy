@@ -12,6 +12,7 @@
 #include "js.h"
 #include "nuvem.h"
 #include "perfis.h"
+#include "perfilinfantil.h"
 #include "recomenda.h"
 #include "rede.h"
 #include "sessao.h"
@@ -21,6 +22,13 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+// Opcionais em binarios de teste puros (sem ajustes.c / perfilinfantil.c).
+int ajustes_conquistas(void);
+int ajustes_conquistas_aviso(void);
+__attribute__((weak)) int perfil_infantil_ativo(void) { return 0; }
+__attribute__((weak)) int ajustes_conquistas(void) { return 1; }
+__attribute__((weak)) int ajustes_conquistas_aviso(void) { return 1; }
 
 #include "nvbackend.h"
 #ifndef NV_REC_URL
@@ -729,7 +737,7 @@ static void recalcular(Slot *s) {
 
 static void postarConquista(const Slot *s, int degrau) {
   Job j;
-  int vis = conq_visivel_amigos(recomenda_alcance(), !(s->i.flags & CACA_F_PRIVADA), 0, 0);
+  int vis = conq_visivel_amigos(recomenda_alcance(), !(s->i.flags & CACA_F_PRIVADA), 0, perfil_infantil_ativo());
   char nome[96], *q;
   memset(&j, 0, sizeof j);
   j.tipo = JOB_POSTAR;
@@ -746,7 +754,9 @@ static void postarConquista(const Slot *s, int degrau) {
 }
 
 static void verDesbloqueios(void) {
-  int i, mudou = 0;
+  int i, mudou = 0, avisarNovos;
+  if (!ajustes_conquistas()) return;
+  avisarNovos = ajustes_conquistas_aviso();
   for (i = 0; i < nSlots; i++) {
     Slot *s = &slots[i];
     int novos;
@@ -767,7 +777,7 @@ static void verDesbloqueios(void) {
     if (novos & CONQ_COMPLETA) s->completaEm = (long long)time(NULL);
     printf("[caca] %s: novo degrau %s (%d/%d)\n", s->chave, conq_rotulo(conq_maior(novos)),
            s->i.vistos, s->i.total);
-    conq_aviso_somar(&aviso, i);
+    if (avisarNovos) conq_aviso_somar(&aviso, i);
     postarConquista(s, conq_maior(novos));
     mudou = 1;
   }
@@ -780,6 +790,7 @@ static void avisar(int i, int extras) {
   const Slot *s;
   int d;
   if (i < 0 || i >= nSlots) return;
+  if (!ajustes_conquistas() || !ajustes_conquistas_aviso()) return;
   s = &slots[i];
   d = conq_maior(s->i.ganhos);
   snprintf(frase, sizeof frase, i18n("Conquista: %s · %s"), i18n(conq_rotulo(d)), s->i.nome);
@@ -930,7 +941,8 @@ void caca_passo(unsigned agora, int momentoBom) {
   if (extrasSujos) { extrasSujos = 0; aplicarExtras(); }
   // O aviso: um por sessao, so sem player (depois dos creditos / na Home).
   { int id, extras;
-    if (conq_aviso_tirar(&aviso, momentoBom, &id, &extras)) avisar(id, extras); }
+    if (ajustes_conquistas() && ajustes_conquistas_aviso() &&
+        conq_aviso_tirar(&aviso, momentoBom, &id, &extras)) avisar(id, extras); }
   // Uma vez por hora: refaz as listas vencidas (o fio decide pelo TTL).
   if (agora - ultimoPasso > 3600000u) {
     ultimoPasso = agora;

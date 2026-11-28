@@ -56,12 +56,16 @@ static const char PAG_B[] =
   "c.ontouchend=e=>{if(x0==null)return;const d=e.changedTouches[0].clientX-x0;x0=null;c.style.transform='';if(Math.abs(d)>70)vota(d>0?1:0)};"
   "function pega(){fetch(P+'/s',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{falhas=0;"
   "const eu=j.g.some(p=>p.i==k.slice(0,4));"
-  "if(eu&&!ent){ent=1;try{sessionStorage.setItem(K,k)}catch(x){}}"
-  "if(ent&&!eu&&!pedi){ent=0;i=0}"
+  "if(eu&&!ent){ent=1;pedi=0;try{sessionStorage.setItem(K,k)}catch(x){}}"
+  "if(ent&&!eu&&!pedi){ent=0;i=0;try{sessionStorage.removeItem(K+'i')}catch(x){}}"
   "if(ent&&!i){i=+sessionStorage.getItem(K+'i')||0}"
   "fase=j.f>=2?2:j.f;venc=j.f==2?j.v:-1;$('g').textContent=j.g.map(p=>p.n).join(' \\u00b7 ');"
   "if(j.f==2&&j.v>=0&&ent){i=j.v;carta()}tela()})"
   ".catch(()=>{if(++falhas>4){fase=9;tela()}})}"
-  "setInterval(pega,1000);pega();tela()</script></html>";
+  "setInterval(pega,1000);"
+  "setInterval(()=>{if(ent&&fase<2&&!fila.length)manda('p:'+k+':')},15000);"
+  "addEventListener('pagehide',()=>{if(ent&&fase<2&&navigator.sendBeacon)"
+  "navigator.sendBeacon(P,new URLSearchParams({t:'s:'+k+':'}))});"
+  "pega();tela()</script></html>";
 
 #endif

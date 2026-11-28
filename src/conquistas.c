@@ -278,12 +278,22 @@ static GfxRect r_trilha(void) {
                     420.0f / sc, PILULA_H };
 }
 
+static GfxRect r_fechar(void) {
+  float sc = gfx_escala_tela_txt();
+  float w = fminf(1200.0f / sc, NV_TELA_W - 120.0f / sc);
+  float h = 760.0f / sc;
+  float bw = larg_pilula(i18n("Fechar"), NULL);
+  return (GfxRect){ (NV_TELA_W - w) * .5f + w - (32.0f / sc) - bw,
+                    (NV_TELA_H - h) * .5f + (28.0f / sc),
+                    bw, PILULA_H };
+}
+
 static int montar(Item *it) {
   int n = 0, i;
   origem();
   filtrar();
   if (view == V_DET) {
-    poe(it, &n, B_FECHAR, r_voltar());
+    poe(it, &n, B_FECHAR, r_fechar());
     if (detIdx >= 0 && detIdx < st.n && cqd_trilha_buscar(st.e[detIdx].chave))
       poe(it, &n, B_DET_TRILHA, r_trilha());
     return n;
@@ -690,7 +700,7 @@ static void desenha_retomar(float a) {
   bloco(TXT_ILHA_NOME, st.e[c].nome, PRI, p.x + 180.0f, p.y + 62.0f * k, COL_W - 204.0f, 28.0f, a, 2);
   snprintf(b, sizeof b, i18n("%d de %d filmes"), st.e[c].vistos, st.e[c].total);
   texto(TXT_V2_18, b, p.x + 180.0f, p.y + 128.0f * k, COL_W - 204.0f, SEC, a);
-  if (retomar_ligado()) pilula(r_retomar_btn(), i18n("Continuar a trilha"), "aj_play", foco == B_RETOMAR, 0, 0, a);
+  if (retomar_ligado()) pilula(r_retomar_btn(), i18n("Continuar a trilha"), "aj_play", qf(B_RETOMAR), 0, 0, a);
   else {
     snprintf(b, sizeof b, "%s · %s", i18n("Continuar a trilha"), i18n("Em breve"));
     botao_breve(r_retomar_btn(), b, NULL, 0, a);
@@ -729,7 +739,7 @@ static void desenha_hub(float a) {
   Item it[MAX_ITENS];
   int n = montar(it);
   for (i = 0; i < st.n; i++) { ganhas += ganha(&st.e[i]); anda += andando(&st.e[i]); }
-  kicker_trilha(k, sizeof k, famF >= 0 ? FAM[famF].nome : NULL);
+  kicker_trilha(k, sizeof k, famF >= 0 ? i18n(FAM[famF].nome) : NULL);
   snprintf(sub, sizeof sub, i18n("Emblemas: %d · Em andamento: %d"), ganhas, anda);
   if (!ajustes_conquistas()) {
     GfxRect r = em(MG, GRADE_Y, largura, 300.0f);

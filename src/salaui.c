@@ -3,10 +3,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "sala.h"
 #include "celular.h"
 #include "celbotao.h"
 #include "catalogo.h"
+#include "diario.h"
 #include "perfilinfantil.h"
 #include "gfx.h"
 #include "text.h"
@@ -27,6 +29,7 @@ static Sala sala;
 static Carta cartas[SU_CARTAS];
 static int nCartas, aberta, semBaralho;
 static float entrada;
+static long long tempoMs;
 static char pediu[64];
 static char vistos[SU_VISTOS_MAX][64];
 static int nVistos;
@@ -48,7 +51,7 @@ static void cartaDe(const CatItem *it, const char *tipo, int infantil) {
   Carta *c;
   // Id com ':' e episodio (Continuar assistindo): a serie ja entra pelo id dela.
   if (nCartas >= SU_CARTAS || !it || strncmp(it->imdb, "tt", 2) || strchr(it->imdb, ':') || strcmp(it->tipo, tipo) ||
-      !it->titulo[0] || jaTem(it->imdb)) return;
+      !it->titulo[0] || jaTem(it->imdb) || cat_visto(it) || diario_titulo(0, it->imdb, NULL)) return;
   if (infantil && !perfil_infantil_classif_ok(it->classificacao)) return;
   c = &cartas[nCartas++];
   memset(c, 0, sizeof *c);
@@ -69,7 +72,9 @@ static void cartaDe(const CatItem *it, const char *tipo, int infantil) {
 // do catalogo; e series so se os filmes nao encherem a rodada.
 static void montarBaralho(void) {
   static const char *const TIPOS[] = { "movie", "series" };
+  static int semeado;
   int nf = cat_n_fileiras(), n = cat_n(), volta, f, t, i, infantil = perfil_infantil_ativo();
+  if (!semeado) { srand((unsigned)time(NULL)); semeado = 1; }
   nCartas = 0;
   for (t = 0; t < 2 && nCartas < SU_CARTAS; t++) {
     for (volta = 0; volta < 40 && nCartas < SU_CARTAS; volta++)
@@ -136,6 +141,7 @@ static void publicar(void) {
 
 static void novaRodada(void) {
   celular_fechar();
+  tempoMs = 1;
   montarBaralho();
   if (nCartas < 3 && nVistos) { nVistos = 0; montarBaralho(); }   // acabou o catalogo: recomeca
   semBaralho = nCartas < 1;
@@ -174,15 +180,24 @@ void salaui_atualizar(float dt) {
   char m[160];
   entrada = ajustes_animacoes_reduzidas() ? (float)aberta : anim_rampa(entrada, (float)aberta, dt, aberta ? 260 : 160);
   if (!aberta) return;
+  tempoMs += (long long)(dt * 1000.0f);
+  if (tempoMs < 1) tempoMs = 1;
   // Um pedido por quadro: o servidor segura o proximo (409) ate este sair.
   if (celular_pegar(m, sizeof m)) {
-    int antes = sala.fase, r = sala_mensagem(&sala, m);
+    int antes = sala.fase, r = sala_mensagem_em(&sala, m, tempoMs);
     if (r == SALA_OK) publicar();
     // Sem o texto do visitante no log: so o que a regra respondeu.
     if (r != SALA_OK && r != SALA_IGUAL) printf("[sessao] pedido recusado (%d)\n", r);
     if (antes != sala.fase)
       printf("[sessao] fase %d, vence %d, unanime %d, %d pessoas\n", sala.fase, sala.vence, sala.unanime, sala.nGente);
     memset(m, 0, sizeof m);
+  }
+  { int antes = sala.fase, rem = sala_expirar(&sala, tempoMs, 45000);
+    if (rem > 0) {
+      publicar();
+      if (antes != sala.fase)
+        printf("[sessao] %d participante(s) expirado(s) -> fase %d\n", rem, sala.fase);
+    }
   }
 }
 

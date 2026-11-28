@@ -58,7 +58,11 @@ void dormiu_perguntar(const char *titulo, const char *poster, const char *arte, 
   memset(&a, 0, sizeof a);
   dormiu_rotulo(e->dormiuSeg, rot, sizeof rot);
   ep[0] = 0;
-  if (e->temporada || e->episodio) snprintf(ep, sizeof ep, "T%dE%d · ", e->temporada, e->episodio);
+  if (e->temporada || e->episodio) {
+    char te[20];
+    snprintf(te, sizeof te, i18n("T%dE%d"), e->temporada, e->episodio);
+    snprintf(ep, sizeof ep, "%s · ", te);
+  }
   snprintf(chave, sizeof chave, "dormiu:%s", e->id);
   snprintf(texto, sizeof texto, i18n("Você pegou no sono em %s?"), ilha_forte(forte, sizeof forte, titulo));
   snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Pegou no sono"));
