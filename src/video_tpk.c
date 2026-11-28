@@ -42,6 +42,8 @@
 #include "cdnlink.h"
 #include "debrid.h"
 #include "mkvfix.h"
+#include "firstframe.h"
+#include "assperf.h"
 #include <SDL2/SDL.h>
 #include <math.h>
 #include <pthread.h>
@@ -181,6 +183,9 @@ static atomic_int temErroDetalhe;
 // Counted from the first FRAME, not from EV_TOCANDO - see escolhasPendentes.
 static volatile int comecou;                 // the FRAME arrived (not EV_TOCANDO)
 static Uint32 comecouEm;                     // when the frame arrived (SDL clock)
+// The frame evidence, Tizen 4/5 only: an absolute position opens the gate on a
+// resumed episode before anything is decoded (src/firstframe.h).
+static NvFirstFrame firstFrame;
 static volatile int audioComecou;            // audio only needs the first tick
 static int audioPend = -1, legPend = -1;     // choice waiting to be written
 // A seek landing right after a track write resets demuxer selection to track 0.
@@ -305,6 +310,11 @@ static int buscaFioMs;
 // do host a grava na mesma trava do -2; o fio do app a consome no vigia do
 // reabrindo (cv.reabGer) — atomico, sem ampliar a secao critica.
 static atomic_uint buscaFalhouGer;
+#ifdef NV_TPK40
+// A seek asked for before a frame is decoded. Coalesced: only the latest target
+// matters, and it leaves when the gate opens (escolhasPendentes).
+static double firstSeekPend = -1.0;
+#endif
 // ---- RELOGIO DA LEGENDA (dono 25/10) ------------------------------------------
 // Leituras reais da posicao, carimbadas pelo host no MEIO da consulta
 // (nv_tpk_video_posicao). Antes: depois de um seek o host guardava o ALVO como
@@ -1327,6 +1337,10 @@ static void abrirSessao(void) {
   }
   audioNaoSup = faixasLidas = audioLogado = 0;
   comecou = 0; comecouEm = 0; audioComecou = 0; audioPend = legPend = -1; legReescrever = -1;
+#ifdef NV_TPK40
+  firstSeekPend = -1.0;
+#endif
+  nv_firstframe_reset(&firstFrame);
   legEscrito = -1; seekNearWrite = 0; legEsperaSeekEm = 0;
   atomic_store(&legSeekChegou, 0);
   if (!travaLeg) travaLeg = SDL_CreateMutex();
@@ -1970,14 +1984,40 @@ static void sondaMkv(double pos) {
 // Progressivo: o relogio cru do player (video_pos ainda soma o deslocamento).
 static int temQuadro(void) {
   double p = cv.ativo && cv.prog ? (hPos && pronto ? hPos() / 1000.0 : 0) : posReal();
+#ifdef NV_TPK40
+  // Tizen 4/5: advancement, not magnitude. A bare position reads the resume target
+  // on a resumed episode and opened this gate with no frame decoded.
+  return nv_firstframe_step(&firstFrame, pronto, p);
+#else
   return pronto && p >= LEG_QUADRO_S;
+#endif
 }
 static void escolhasPendentes(void) {
   Uint32 agora = SDL_GetTicks();
-  // Audio keeps its own state: it leaves on the first tick and never had this
-  // defect, so it must not be made to wait for the frame.
+#ifdef NV_TPK40
+  // Advance the gate first so a held seek dispatches on the exact frame the gate
+  // opens, before any deferred audio or subtitle write on the same tick.
+  if (temQuadro() && firstSeekPend >= 0.0) {
+    double target = firstSeekPend;
+    firstSeekPend = -1.0;
+    printf("[video] held seek sent at the first frame: %.3f s\n", target);
+    fflush(stdout);
+    video_buscar(target);
+  }
+  // Tizen 4/5: the host accepting Start is not a decoded frame, so an audio write
+  // here lands in a demuxer that is not ready. On a resume it never was "the first
+  // tick" either: the position reads the resume target at once.
+  if (!audioComecou && temQuadro()) audioComecou = 1;
+#else
+  // Audio keeps its own state on the other targets: it leaves on the first tick and
+  // never had this defect there, so it must not be made to wait for the frame.
   if (!audioComecou && (tocando || temQuadro())) audioComecou = 1;
+#endif
+#ifdef NV_TPK40
+  if (audioComecou && audioPend >= 0 && atomic_load(&buscaAlvoMs) < 0) {
+#else
   if (audioComecou && audioPend >= 0) {
+#endif
     int i = audioPend; audioPend = -1;
     printf("[video] tpk: deferred audio dispatched track=%d\n", i);
     fflush(stdout);
@@ -2630,7 +2670,13 @@ void video_bombear(void) {
   if (pronto && reconBuscarMs < 0) nv_recon_progresso(&recon, pos);
   // O seek do recarregar sai com o player ja tocando: o host da Start logo
   // depois do prepare, e um seek no meio disso concorre com ele.
+#ifdef NV_TPK40
+  // Tizen 4/5: wait for a decoded frame before sending a host seek after a
+  // reconnect or reopen; progressive converted streams reopen a new URL instead.
+  if (reconBuscarMs >= 0 && pronto && tocando && ((cv.ativo && cv.prog) || temQuadro())) {
+#else
   if (reconBuscarMs >= 0 && pronto && tocando) {
+#endif
     int ms = reconBuscarMs;
     unsigned buscaGerEnvio = buscaArmar(ms);
     cv.reabAck = 0;   // o seek da operacao sai agora: vale o ack que vier
@@ -2802,6 +2848,10 @@ void video_parar(void) {
   mkvfix_parar();
   capmkv_zerar();   // fio de capitulos em voo nao alimenta o proximo titulo
   audioPend = legPend = -1; comecou = 0; comecouEm = 0; audioComecou = 0; legReescrever = -1;
+#ifdef NV_TPK40
+  firstSeekPend = -1.0;
+#endif
+  nv_firstframe_reset(&firstFrame);
   legEscrito = -1; seekNearWrite = 0; legEsperaSeekEm = 0;
   atomic_store(&legSeekChegou, 0);
   legendaLimpar(1);
@@ -2887,6 +2937,18 @@ void video_buscar(double s) {
       return;
     }
   }
+#ifdef NV_TPK40
+  // Tizen 4/5: a seek before the first decoded frame is refused or discarded, and
+  // the reconnect then retries the same impossible seek. Hold the latest target and
+  // let escolhasPendentes send it once the gate opens. Progressive converted streams
+  // reopen a new HTTP stream instead of calling buscarHost, so they pass through.
+  if (!firstFrame.arrived && !(cv.ativo && cv.prog)) {
+    firstSeekPend = s;
+    printf("[video] seek to %.3f s held until the first frame\n", s);
+    fflush(stdout);
+    return;
+  }
+#endif
   progressoEm = SDL_GetTicks(); progressoPos = video_pos(); vigiaAtiva = 1;
   atomic_store(&pausaAck, 0);   // o host reconfirma ao pousar pausado
   unsigned buscaGerEnvio = buscaArmar((int)(s * 1000.0));
@@ -3203,7 +3265,11 @@ int video_busca_em_voo(void) {
   // de parte um quadro a mais e a capa sobre o video terminado.
   if (terminou) return 0;
   return atomic_load(&buscaAlvoMs) >= 0 || reconBuscarMs >= 0 || cv.reabrindo ||
-         (cv.ativo && cv.seekPend) || mf.pend;
+         (cv.ativo && cv.seekPend) || mf.pend
+#ifdef NV_TPK40
+         || firstSeekPend >= 0.0
+#endif
+         ;
 }
 unsigned video_busca_falhas(void) { return atomic_load(&buscaFalhas); }
 int video_tpk_reabrindo(void) { return cv.reabrindo || reconFaixasPend; }
