@@ -5842,13 +5842,9 @@ void player_atualizar(float dt, Uint32 agora) {
       posVisSolto = 0;
   }
   if (!posVisSolto) { posVis = posSeg; posVisV = 0.0f; }
-  if (scrubbing || posVisSolto) {
-    float passo = 0.0f;
-#ifdef NV_TPK
-    passo = gesto.passo;      // the remembered step: the next press lands this far
-#endif
-    seekrolo_passo(&rolo, posSeg, passo, agora, dt, barraMin(), barraMax());
-  } else seekrolo_zerar(&rolo);
+  if (scrubbing || posVisSolto)    // the reel follows the landing (snapped), every 10 s card passing by
+    seekrolo_passo(&rolo, (float)pousoScrub(posSeg), dt, barraMin(), barraMax());
+  else seekrolo_zerar(&rolo);
 
   // TRAKT "NOW WATCHING" (#179). Ate a 1.5.3 o Trakt so ouvia pause/stop, ao
   // SAIR: nunca havia /scrobble/start, e sem ele o episodio nao aparece em
@@ -6269,42 +6265,54 @@ static GLuint capQuadroEm(double t, double *cue) {
   return tx;
 }
 
-// THE REEL (seekrolo.h, owner 27/11): the strip's cards are landings that
-// slide one place per press, each keeping its picture; the one ahead is where
-// the next press lands. Same sizes and places as the 3-card strip (capX,
+// THE REEL (seekrolo.h, owner 27-28/11): every 10 s thumbnail on a reel that
+// slides to the landing (at most SEEKROLO_MAX_CPS cards a second); at rest the
+// centre is the landing. Same sizes and places as the 3-card strip (capX,
 // capLarg); a card past +-1 fades out as it leaves, the new one fades in.
+// Labels: the landing card says where you land; every other card its own
+// thumbnail's time (where a seek there lands). A card repeating the picture
+// of its neighbour on the landing side (sparse keyframes) is not drawn.
 static void seekrRolo(float bx, float bw, float frac, float yBarra, float a, int est) {
   float sa = 1.0f - capAnim, cx, top;
-  int ordem[SEEKROLO_N], no = 0, i, j, alvo;
+  GLuint tex[SEEKROLO_N];
+  double cue[SEEKROLO_N];
+  int velho[SEEKROLO_N], i, alvoI = -99;
   { float tot = CAP_W1 * 2.0f + CAP_MW + CAP_VAO * 2.0f;
     float xk = bx + bw * frac, lo = PLR_MARGEM + tot * 0.5f, hi = bx + bw - tot * 0.5f;
     cx = anim_mistura(anim_clamp(xk, lo, hi), capCx >= 0.0f ? capCx : NV_VTELA_W * 0.5f, capAnim); }
   top = yBarra - 24.0f - CAP_LINHA - CAP_MH - CAP_SUBIDA * capAnim;
-  // The tile maker follows the LAST picture asked: the card ahead while the
-  // reel moves (ready on arrival), the centre once it rests.
-  alvo = fabsf(rolo.off) > 0.05f ? rolo.dir : 0;
-  // A card past the bar's ends is not there (owner 28/11: no duplicate 00:00).
-  if (!seekrolo_visivel(&rolo, alvo)) alvo = 0;
-  for (i = -3; i <= 3; i++) if (i != alvo && fabsf(seekrolo_lugar(&rolo, i)) < 1.9f && seekrolo_visivel(&rolo, i)) ordem[no++] = i;
-  ordem[no++] = alvo;
-  for (j = 0; j < no; j++) {
-    int c = ordem[j], velho = 0;
-    float d = seekrolo_lugar(&rolo, c), ad = fabsf(d), tt = seekrolo_tempo(&rolo, c);
-    GLuint tex = 0;
-    double cue = -1.0;
+  // Pictures: the side cards first, the landing last (the tile maker follows
+  // the LAST picture asked: the landing is made first).
+  for (i = -3; i <= 3; i++) {
+    tex[i + 3] = 0; cue[i + 3] = -1.0; velho[i + 3] = 0;
+    if (seekrolo_e_alvo(&rolo, i)) { alvoI = i; continue; }
+    if (est != SEEKR_PRONTO || !seekrolo_visivel(&rolo, i) || fabsf(seekrolo_lugar(&rolo, i)) >= 1.9f) continue;
+    seekr_quadros(seekrolo_tempo(&rolo, i), 1, &tex[i + 3], &cue[i + 3]);
+    velho[i + 3] = tex[i + 3] && seekr_quadro_velho();
+  }
+  if (est == SEEKR_PRONTO) {
+    GLuint t0 = 0; double c0 = -1.0;
+    seekr_quadros(rolo.alvo, 1, &t0, &c0);             // asked even when off screen
+    if (alvoI > -99) { tex[alvoI + 3] = t0; cue[alvoI + 3] = c0; velho[alvoI + 3] = t0 && seekr_quadro_velho(); }
+  }
+  for (i = -3; i <= 3; i++) {
+    float d = seekrolo_lugar(&rolo, i), ad = fabsf(d);
+    double rotT;
     char rot[32];
-    double pouso = pousoScrub(tt);                     // the card shows and says where it lands (owner 28/11)
-    if (est == SEEKR_PRONTO) { seekr_quadros(pouso, 1, &tex, &cue); velho = tex && seekr_quadro_velho(); }
-    if (ad >= 1.9f) continue;                          // only asked (the tile maker's target)
-    cue = pouso;
+    if (ad >= 1.9f || !seekrolo_visivel(&rolo, i)) continue;
+    // Same picture as the card next to it on the landing side: shown once.
+    { int viz = alvoI > -99 ? (i > alvoI ? i - 1 : i < alvoI ? i + 1 : i) : i;
+      if (viz != i && viz >= -3 && viz <= 3 && tex[i + 3] && cue[i + 3] >= 0.0 &&
+          fabs(cue[i + 3] - cue[viz + 3]) < 0.05) continue; }
     // In chapter mode the centre is the row's (it holds this same frame).
     if (ad < 0.5f && capAnim > 0.01f) continue;
+    rotT = i == alvoI ? (double)rolo.alvo : cue[i + 3] >= 0.0 && !velho[i + 3] ? cue[i + 3] : (double)seekrolo_tempo(&rolo, i);
     { float w = capLarg(ad), h = w * 9.0f / 16.0f, x = capX(cx, d) - w * 0.5f, y = top + (CAP_MH - h) * 0.5f;
       float ca = ad <= 1.0f ? anim_mistura(1.0f, 0.6f, ad) : 0.6f * anim_clamp((1.9f - ad) / 0.9f, 0.0f, 1.0f);
       float la = ad <= 1.0f ? 1.0f : anim_clamp((1.9f - ad) / 0.9f, 0.0f, 1.0f);
       float yc = top + CAP_MH + CAP_LINHA * 0.5f;
-      capCartao((GfxRect){ x, y, w, h }, tex, a * ca * sa * (ad < 0.5f && velho ? 0.7f : 1.0f));
-      plrui_tempo(rot, sizeof rot, cue);
+      capCartao((GfxRect){ x, y, w, h }, tex[i + 3], a * ca * sa * (ad < 0.5f && velho[i + 3] ? 0.7f : 1.0f));
+      plrui_tempo(rot, sizeof rot, rotT);
       if (ad < 0.5f) {
         TxtLinha lt = txt_linha(TXT_G26B, rot, 243, 242, 239, 255);
         txt_desenhar_alpha(lt, x + (w - (float)lt.w) * 0.5f, yc - (float)lt.h * 0.5f, a * sa * (1.0f - ad));
