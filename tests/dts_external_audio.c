@@ -868,7 +868,7 @@ int main(int argc, char **argv) {
    * could never fill): one search finds nothing, the person is told once
    * (event 5), nothing is reported as failed. */
   { DtsFrame f; int got, jumped = 0, found = 0, found_ms = 0, resumed = 0, resume_ms = 0, state, ms, fails = 0, before = 0;
-    int jumped2 = 0, ended = 0, results2 = 0, resumed2 = 0;
+    int jumped2 = 0, ended = 0, results2 = 0, resumed2 = 0, armed = 0;
     int64_t last = INT64_MIN, resume_at = 0; DtsMatchInfo mi;
     while ((got = dts_engine_next(e, &f)) == 1) {
       if (f.kind == DTS_AUDIO) last = f.pts_ns;
@@ -886,6 +886,9 @@ int main(int argc, char **argv) {
       }
       if (k == 2 && !jumped) before = ms;
       if (k == 2 && jumped && !resumed) { resumed = 1; resume_ms = ms; resume_at = last; }
+      /* An automatic capture in progress at the jump (owner's log 28/11, build4: the jump cuts it short, the
+       * one taken again at once is an ordinary capture; it goes on as one in a missing scene). */
+      if (!jumped && !armed && before && last > 125e9) { armed = 1; dts_engine_external_match_auto(e); }
       if (!jumped && before && last > 135e9) { jumped = 1; assert(dts_engine_seek(e, 330.0) == 0); last = INT64_MIN; }
       if (resumed && last > resume_at + 10e9) { jumped2 = 1; assert(dts_engine_seek(e, 755.0) == 0); last = INT64_MIN; }
     }

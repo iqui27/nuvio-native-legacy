@@ -4059,6 +4059,35 @@ static void fill_next(DtsEngine *e,int flat,double spent) {
          cheap?"starts now":"in 60 s");
   fflush(stdout);
 }
+/* A capture already running when the follow finds itself lost right after
+ * a jump (owner's log 28/11, build4: the jump cut a check short, the
+ * capture taken again at once was an ordinary one, so it waited for the
+ * other version's packets, the follow read them ahead at 8 MB/s with this
+ * file's audio and the Dolby Vision conversion at once, and the TV ran out
+ * of CPU; elsewhere the same capture ran the whole 1.5 GB search and
+ * nothing followed it). It goes on as one in a missing scene: the other
+ * version's packets and a second track of this file are not waited for, a
+ * flat search ends early and the next capture starts by itself. */
+static void match_to_fill(DtsEngine *e) {
+  struct MatchCap *mc=e->mt;
+  if(!mc || e->mt_check || !e->mt_auto || mc->no_donor) return;
+  int fm=-1, fd=-1;
+  follow_streams(e,&fm,&fd);
+  mc->no_donor=1; e->mt_quick=1;
+  if(e->ext && e->ext->fmt && mc->donor_stream!=e->ext_stream && mc->donor_stream>=0 && mc->donor_stream!=fd &&
+     (unsigned)mc->donor_stream<e->ext->fmt->nb_streams)
+    e->ext->fmt->streams[mc->donor_stream]->discard=AVDISCARD_ALL;
+  if(mc->alt_stream>=0) {
+    if(e->fmt && (unsigned)mc->alt_stream<e->fmt->nb_streams && mc->alt_stream!=fm && mc->alt_stream!=mc->main_stream)
+      e->fmt->streams[mc->alt_stream]->discard=AVDISCARD_ALL;
+    match_side_free(&mc->s[2]); mc->alt_stream=-1;
+  }
+  printf("[ext-audio] match: the capture in progress goes on as one in a missing scene "
+         "(the other version's packets not waited for)\n");
+  fflush(stdout);
+  /* Already full on this file's side: finish it now. */
+  if(match_side_full(&mc->s[0])) match_finish(e);
+}
 static void follow_side_reset(MatchSide *m) {
   if(m->dec) avcodec_flush_buffers(m->dec);
   m->ev.n=0; m->ev.accn=0; for(int b=0;b<DTS_MATCH_BANDS;b++) m->ev.acc[b]=0;
@@ -4311,6 +4340,7 @@ static void follow_check(DtsEngine *e) {
       if(e->mt && e->mt_check) match_disarm(e);
       e->fill_flat=0;
       if(!e->mt && !e->mj) { dts_engine_external_match_arm(e); e->mt_auto=1; e->mt_quick=1; }
+      else match_to_fill(e);
       return;
     }
     follow_enter_fill(e,f->t_good);
