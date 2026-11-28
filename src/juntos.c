@@ -46,7 +46,7 @@
 #define CONVITES_MS      20000u   // fora do player (plano 7.2)
 #define CONVITES_PLR_MS  60000u   // dentro do player
 #define CONVITES_ESPERA  15000u   // o app assenta antes da primeira consulta
-#define FONTE_ESPERA_MS  8000u    // sem a mesma fonte, a mais parecida depois disto
+#define FONTE_ESPERA_MS  JUNTOS_FONTE_ESPERA_MS    // sem a mesma fonte, a mais parecida depois disto
 #define RECONECTA_MAX_MS 30000u
 #define RECONECTA_TETO   60000u   // depois de 60 s fora, a sala ja seguiu: sai
 

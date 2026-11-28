@@ -1307,6 +1307,7 @@ static void trocarTela(Tela nova) {
     glem_aviso_curto(i18n("Perfil infantil: sem TV ao vivo"));
     return;
   }
+  ponteiro_ocultar();
   if(!routeOpening)routeCount=0;
   if (nova != TELA_SOCIAL) socialDoPerfil = 0;
   if (nova != TELA_CACA) cacaDoPerfil = 0;
@@ -1389,7 +1390,7 @@ void app_desktop_preview(const char *screen) {
   }
   else if (!strcmp(screen,"guide")) { trocarTela(TELA_GUIA); }
   else if (!strcmp(screen,"sports")) { trocarTela(TELA_ESPORTES); }
-  else if (!strcmp(screen,"achievements")) { menu_definir_destino(MENU_CONQUISTAS); conquistas_abrir(); }
+  else if (!strcmp(screen,"achievements")) { menu_definir_destino(MENU_CONQUISTAS); ponteiro_ocultar(); conquistas_abrir(); }
   else if (!strcmp(screen,"collapse")) menu_desktop_alternar();
   else if (!strcmp(screen,"expand")) menu_desktop_expandir();
   else if (!strcmp(screen,"streaming")) menu_ir(MENU_STREAMING);
@@ -1412,6 +1413,7 @@ static void abrirTelaFilha(Tela nova) {
 }
 static void voltarTela(void) {
   if(routeCount && routeHistory[routeCount-1].profile==perfis_ativo()){
+    ponteiro_ocultar();
     if(tela==TELA_AJUSTES)ajustes_encerrar();
     if(tela==TELA_PERFIL)perfil_fechar();
     routeCount--;tela=routeHistory[routeCount].page;
@@ -6212,6 +6214,7 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
   if (farolReabrir || (player_aberto() && !navegando)) player_episodio_atual(&t, &e);
   else detail_ep_foco(&t, &e);
   if (manual) consumirFolhaTocar(&t, &e);
+  if (travaui_abrir_espera(alvo, t, e)) { aguardandoFonte = 0; folhaParaTocar = 0; return; }
   if (navegando) {
     const JsMotor *m = juntos_motor();
     const CatItem *c = cat_item(alvo);
@@ -6230,7 +6233,6 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
       return;
     }
   }
-  if (travaui_abrir_espera(alvo, t, e)) { aguardandoFonte = 0; folhaParaTocar = 0; return; }
   {
     const Stream *s = stream_item(fonte);
     if (manual) {
@@ -6355,6 +6357,7 @@ static void juntosAbrirEFonte(Uint32 agora) {
     if (idx >= 0) {
       if (travaui_abrir_espera(idx, t, e)) {
         printf("[juntos] source: blocked by series lock\n");
+        juntos_sair();
         return;
       }
       printf("[juntos] source: opening paused player\n");
@@ -6388,16 +6391,20 @@ static void juntosAbrirEFonte(Uint32 agora) {
   }
   if (juntos_escolhendo_fonte() && player_aberto() && aguardandoFonte != 2) {
     int n, i;
+    Uint32 tAgora = agora ? agora : 1;
     alvoPlayer(alvo, sizeof alvo);
     n = stream_lista_do_alvo(alvo) ? stream_n() : 0;
-    if (n > 0 && !juntosListaDesde) juntosListaDesde = agora ? agora : 1;
+    if (!juntosListaDesde) juntosListaDesde = tAgora;
     if (n > 0) {
       // juntos_escolher_fonte le a lista contigua; stream_item devolve dela.
       const Stream *base = stream_item(0);
       if (base && stream_item(n - 1) == base + (n - 1)) {
-        i = juntos_escolher_fonte(base, n, agora, juntosListaDesde);
+        i = juntos_escolher_fonte(base, n, tAgora, juntosListaDesde);
         if (i >= 0) tocarFonteEscolhida(i, 0);
       }
+    } else if (addons_estado() == ADD_VAZIO ||
+               (Uint32)(tAgora - juntosListaDesde) >= JUNTOS_FONTE_ESPERA_MS) {
+      juntos_marcar_sem_fonte();
     }
   }
 }
@@ -6951,10 +6958,11 @@ void app_atualizar(float dt, Uint32 agora) {
     atomic_store_explicit(&perfilCarga, 0, memory_order_release);
   }
   if (tela == TELA_PERFIL && perfil_pediu_atualizar()) pedirPerfil();
-  if (tela == TELA_PERFIL && perfil_pediu_conquistas()) conquistas_abrir();
+  if (tela == TELA_PERFIL && perfil_pediu_conquistas()) { ponteiro_ocultar(); conquistas_abrir(); }
   { char chave[96];
     if (trilhas_pediu_conquistas(chave, sizeof chave)) {
       emblemaDaTrilha = 1;
+      ponteiro_ocultar();
       conquistas_abrir_emblema(chave);
     } }
   if (!conquistas_aberto() || trilhas_aberta()) emblemaDaTrilha = 0;
@@ -7360,9 +7368,16 @@ void app_atualizar(float dt, Uint32 agora) {
       case MENU_PERFIL:     trocarTela(TELA_PERFIL);     break;
 #ifdef NV_DESKTOP_UI
       case MENU_LISTAS:     trocarTela(TELA_BIBLIOTECA); biblioteca_abrir_listas(); break;
-      case MENU_CONQUISTAS: conquistas_abrir(); break;
+      case MENU_CONQUISTAS: ponteiro_ocultar(); conquistas_abrir(); break;
       case MENU_FONTES:     addonsui_abrir(); trocarTela(TELA_ADDONS); break;
-      case MENU_JUNTOS:     juntosui_abrir_folha(-1, 0, 0); break;
+      case MENU_JUNTOS:
+        if (juntos_ativo()) {
+          if (juntos_no_player()) juntosui_sala_abriu();
+          else juntos_reentrar();
+        } else {
+          juntosui_abrir_codigo();
+        }
+        break;
 #endif
       case MENU_AJUSTES:    trocarTela(TELA_AJUSTES);    break;
       default:              trocarTela(TELA_HOME);       break;
@@ -7603,6 +7618,16 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
 
+  { int fIdx = -1, fT = 0, fE = 0;
+    if (aguardandoFonte != 2 && travaui_pediu_reproduzir_fora(&fIdx, &fT, &fE)) {
+      if (fIdx >= 0 && abrirPorIndice(fIdx)) {
+        if (fT > 0 && fE > 0) { cwTocarT = fT; cwTocarE = fE; cwEspera = 0; cwRewatch = -1; }
+        detail_pedir_reproduzir();
+      } else {
+        (void)travaui_ultimo_liberado(NULL, NULL, NULL);
+      }
+    } }
+
   // Botoes do detalhe: quem sabe que existe player e biblioteca e o roteador,
   // nao a tela de detalhe.
   if (detail_aberto()) {
@@ -7702,21 +7727,41 @@ void app_atualizar(float dt, Uint32 agora) {
         farolPendLimpar();
       }
     }
+    { int libIdx = -1, libT = 0, libE = 0;
+      if (querTocar && travaui_ultimo_liberado(&libIdx, &libT, &libE)) {
+        if (libIdx >= 0 && libIdx != detail_indice()) abrirPorIndice(libIdx);
+        if (libT > 0 && libE > 0) { cwTocarT = libT; cwTocarE = libE; }
+      } }
+    // TRAVA DE SERIE: checar antes do Assistir Juntos e da abertura do player.
+    // Quando Play veio de Continuar Assistindo/Agenda/Ilha (cwTocarT > 0 && cwTocarE > 0),
+    // verificar esse episodio diretamente com travaui_abrir_espera_ep().
+    if (querTocar && aguardandoFonte != 2) {
+      int bloqueado = (cwTocarT > 0 && cwTocarE > 0)
+        ? travaui_abrir_espera_ep(detail_indice(), cwTocarT, cwTocarE)
+        : travaui_segurar_detalhe();
+      if (bloqueado) {
+        cwTocarT = cwTocarE = 0;
+        querTocar = 0;
+      }
+    }
     const JsMotor *salaJ = juntos_motor();
     const CatItem *tituloJ = cat_item(detail_indice());
     if (querTocar && juntos_no_player() && tituloJ) {
       char alvoJ[64];
       int tJ = 0, eJ = 0;
-      detail_ep_foco(&tJ, &eJ);
-      idDoAlvo(tituloJ, alvoJ, sizeof alvoJ);
+      if (cwTocarT >= 0 && cwTocarE > 0) {
+        tJ = cwTocarT; eJ = cwTocarE;
+        cat_id_stream(detail_indice(), tJ, eJ, alvoJ, sizeof alvoJ);
+        cwTocarT = cwTocarE = 0;
+      } else {
+        detail_ep_foco(&tJ, &eJ);
+        idDoAlvo(tituloJ, alvoJ, sizeof alvoJ);
+      }
       if (salaJ && salaJ->temSala && strcmp(salaJ->sala.ep, alvoJ))
         juntos_escolher_titulo(tituloJ->imdb, tJ, eJ, tituloJ->titulo, tituloJ->poster);
       juntosui_sala_abriu();
       querTocar = 0;
     }
-    // TRAVA DE SERIE: o episodio alvo alem do limite (quem esta a frente
-    // espera) nao toca: abre a folha de espera, que tem "Assistir mesmo assim".
-    if (querTocar && aguardandoFonte != 2 && travaui_segurar_detalhe()) querTocar = 0;
     // PERFIL INFANTIL (perfilinfantil.h): so classificacao livre ou ate 10 anos.
     if (querTocar && !perfilPermiteReproduzir(detail_indice())) querTocar = 0;
     if (querTocar && aguardandoFonte != 2) {
@@ -8785,7 +8830,10 @@ void app_atualizar(float dt, Uint32 agora) {
   // ja tem saida pela mesma tecla.
   if (folhaParaTocar && !stream_folha_aberta()) {
     folhaParaTocar = 0;
-    if (player_aberto()) player_erro_fonte();
+    if (juntos_fase() == JF_PREPARADO) {
+      juntos_cancelar_preparo();
+      if (player_aberto()) player_encerrar();
+    } else if (player_aberto()) player_erro_fonte();
   }
 
   // SAIR DO PLAYER COLOCA O TITULO NA FRENTE DE "CONTINUAR ASSISTINDO".

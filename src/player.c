@@ -1004,7 +1004,7 @@ static void pEpgAtualizar(void) {
 // por player_definir_episodio: um `static int` dentro da funcao registraria a
 // PRIMEIRA reproducao da sessao e ficaria mudo em todas as outras — que e
 // justamente quando o relato acontece.
-static int credAvisado, credFimAvisado, semProxAvisado;
+static int credAvisado, credFimAvisado, semProxAvisado, juntosDiarioFeito;
 static double credAvisadoEm, credAvisadoDur;
 // 2.0.1, "o Proximo apareceu no meio do episodio". Zerados a cada ABERTURA, e
 // nao a cada episodio: a mesma copia reaberta por outra fonte e outra duracao.
@@ -1676,7 +1676,7 @@ void player_definir_episodio(int t, int e) {
       introIdx = idx; introT = introE = 0;
       introTmdb = tmdbDoTocando(&tt, &te);
       intro_pedir_ids(c->imdb, introTmdb, 0, 0, 0.0, 0.0);
-      credAvisado = credFimAvisado = semProxAvisado = 0; credAvisadoEm = credAvisadoDur = 0;
+      credAvisado = credFimAvisado = semProxAvisado = juntosDiarioFeito = 0; credAvisadoEm = credAvisadoDur = 0;
     }
     return;
   }
@@ -1740,7 +1740,7 @@ void player_definir_episodio(int t, int e) {
       { int tt, te; introTmdb = tmdbDoTocando(&tt, &te);
         if (introTmdb > 0) intro_pedir_ids_mapeados(c->imdb, introTmdb, tt, te, epT, epE, dA, dP);
         else intro_pedir_ids(c->imdb, 0, epT, epE, dA, dP); } }
-    credAvisado=credFimAvisado=semProxAvisado=0;credAvisadoEm=credAvisadoDur=0;
+    credAvisado=credFimAvisado=semProxAvisado=juntosDiarioFeito=0;credAvisadoEm=credAvisadoDur=0;
   }
 }
 
@@ -3357,6 +3357,18 @@ static void lembrarFonte(void) {
   fontevolta_guardar(alvo, sessao_usuario(), perfis_ativo(), s, stream_idade_ms(), SDL_GetTicks());
 }
 
+static void registrarDiarioJuntos(const CatItem *ci, int t, int e) {
+  const JsMotor *jm = juntos_motor();
+  char base[DIARIO_ID_MAX], ep[64];
+  if (!jm || !jm->temSala || !ci || !ci->imdb[0]) return;
+  diario_separar_id(ci->imdb, base, sizeof base, NULL, NULL);
+  if (!base[0]) return;
+  if (e > 0) snprintf(ep, sizeof ep, "%s:%d:%d", base, t, e);
+  else snprintf(ep, sizeof ep, "%s", base);
+  if (!strcmp(jm->sala.ep, ep) || (!t && e > 0 && !strcmp(jm->sala.ep, base)))
+    juntos_registrar_diario();
+}
+
 static void fecharSessao(int manter, int trocaFonte) {
 #ifdef NV_TPK
   // The crash after Back (27-28/10) came with no report: before the teardown,
@@ -3368,6 +3380,7 @@ static void fecharSessao(int manter, int trocaFonte) {
   directcache_encerrar();
   perdiResetarSessao();   // fecha o cartao, cancela o POST ao Gemini e solta o historico
   juntos_ao_voltar();
+  juntosDiarioFeito = 0;
   saiuVisto = 0;
   imgsub_gl_limpar();
   atualizarIdentidade();
@@ -3576,6 +3589,8 @@ static void fecharSessao(int manter, int trocaFonte) {
       // A PARADA para o Social: fim, abandono (< 20%) ou progresso.
       atividade_player_saiu(pos, durG, assistiu);
       diariofontes_player_saiu(pos, durG, assistiu);
+      if (assistiu && !trocaFonte && !duracaoContradita)
+        registrarDiarioJuntos(ci, epT, epE);
       // O CHECK NA LISTA, LOCALMENTE E AGORA — a outra metade do #100.
       //
       // O relato e preciso: "mostra a barra de progresso mas nao fica com o
@@ -5475,14 +5490,14 @@ static int ativarBotao(int i, int repetiu) {
       recuarAutomatico(de, 0.0);
       scrubbing = scrubToque = scrubTocava = 0; scrubInicio = 0.0;
       legTempBusca(de, 0.0);
-      if (retomar) retomandoSalto = 1;
+      if (retomar && !juntos_no_player()) retomandoSalto = 1;
       pausao_fechar(); seekr_ocioso();
       posSeg = posVis = posVisV = 0.0f; posVisSolto = 0;
       retomarPct = 0; retomarFonteSeg = -1.0; retomadaAplicada = 1;
       relogio_zerar(&relLeg); velmed_zerar(&velMed);
       assistidoAmostra = 0; eofDesde = -1.0;
       buscarUsuario(0.0);
-      if (retomar) { video_pausar(0); tocando = 1; }
+      if (retomar && !juntos_no_player()) { video_pausar(0); tocando = 1; }
       confirmacaoTransporteRetida = 1;
       return 1;
     }
@@ -6434,10 +6449,18 @@ void player_atualizar(float dt, Uint32 agora) {
       // permitido, atividade.c so acompanha o trecho e nada sai.
       if (ci && ci->imdb[0] && video_pronto() && duracaoSeg >= 120.0f) {
         double cr = credEfetivo();
+        int concluiu = concluiuAgora(cr);
         atividade_player_passo(ci, epT, epE, posSeg, duracaoSeg, tocando && !scrubbing,
-                               concluiuAgora(cr), dt);
+                               concluiu, dt);
         diariofontes_player_passo(ci, epT, epE, posSeg, duracaoSeg, tocando && !scrubbing,
-                                  concluiuAgora(cr), dt);
+                                  concluiu, dt);
+        if (concluiu && !juntosDiarioFeito && juntos_no_player()) {
+          const JsMotor *jm = juntos_motor();
+          if (jm && jm->temSala) {
+            registrarDiarioJuntos(ci, epT, epE);
+            juntosDiarioFeito = 1;
+          }
+        }
       }
     }
     // #202: confere que o pipeline anda na velocidade pedida antes de usa-la.

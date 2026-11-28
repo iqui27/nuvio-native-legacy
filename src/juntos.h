@@ -15,6 +15,7 @@
 #include "streams.h"
 
 #define JUNTOS_CONVIDADOS_MAX 10
+#define JUNTOS_FONTE_ESPERA_MS 8000u
 
 typedef enum {
   JF_OCIOSO = 0,

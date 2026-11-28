@@ -3738,8 +3738,11 @@ static void detail_evento_(const SDL_Event *e) {
       // a folha so abre de dentro do player. Quem estava na pagina de detalhe —
       // que e onde qualquer um iria procurar — segurava o card e via as fontes.
       const CatEp *ep = cat_episodio(idx, epAbsoluto(foco.coluna));
-      if (comPicando) comentariosVoltar();
-      else if (dur >= NV_HOLD_MS && epOculto(ep)) {
+      if (comPicando) {
+        if (!ep || !travaui_abrir_espera_ep(idx, ep->temporada, ep->episodio))
+          comentariosVoltar();
+      } else if (dur >= NV_HOLD_MS && ep && travaui_abrir_espera_ep(idx, ep->temporada, ep->episodio)) {
+      } else if (dur >= NV_HOLD_MS && epOculto(ep)) {
         epRevelaT = ep->temporada; epRevelaE = ep->episodio;
       } else if (dur >= NV_HOLD_MS && ep)
         episodios_menu_visto(idx, ep->temporada, ep->episodio, ep->nome);
@@ -4700,8 +4703,12 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     if (alvoHold && dur >= 150u) {
       float p = (float)(dur - 150u) / (float)(NV_HOLD_MS - 150);
       if (p > 1.0f) p = 1.0f;
-      int revelar = nivel >= 1 && foco.fileira == SEC_EPISODIOS &&
-                    epOculto(cat_episodio(idx, epAbsoluto(foco.coluna)));
+      const CatEp *epF = nivel >= 1 && foco.fileira == SEC_EPISODIOS
+                         ? cat_episodio(idx, epAbsoluto(foco.coluna)) : NULL;
+      const CatItem *ciF = epF ? cat_item(idx) : NULL;
+      int trav = epF && ciF && ciF->imdb[0] &&
+                 travaui_segura(ciF->imdb, idx, epF->temporada, epF->episodio, NULL, NULL);
+      int revelar = epF && !trav && epOculto(epF);
       ilha_atividade(i18n(revelar ? "Segure OK para revelar" :
                           p >= 1.0f ? "Solte para abrir opções" : "Segure para opções"), p);
     }
@@ -7244,12 +7251,14 @@ static void desenhaEpisodioEm(GfxRect r, int c, float f, float a, Uint32 agora, 
   // episodio sem dado nao aparecia vazio: aparecia com o TEXTO DE OUTRA SERIE,
   // indistinguivel de informacao real. Campo ausente agora fica ausente, e o
   // desenho abaixo ja omite cada pedaco que vier vazio.
-  const char *epNome = (ep && ep->nome[0] && !epOculto(ep)) ? ep->nome : NULL;
+  const char *epNome = (ep && ep->nome[0] && !travado && !epOculto(ep)) ? ep->nome : NULL;
+  char travaEsp[96] = "";
+  if (travado) travaui_esperando(travaQuem, travaN, travaEsp, sizeof travaEsp);
   char epDurTxt[32] = "";
   if (ep && ep->duracao[0]) desc_duracao_txt(ep->duracao, epDurTxt, sizeof epDurTxt);
   const char *epDur  = epDurTxt[0] ? epDurTxt : NULL;
   const char *epData = (ep && ep->data[0])    ? ep->data    : NULL;
-  const char *epSin = travado ? NULL :
+  const char *epSin = travado ? (travaEsp[0] ? travaEsp : NULL) :
                       epOculto(ep) ? i18n("Segure OK para revelar") :
                       (ep && ep->sinopse[0]) ? ep->sinopse : NULL;
   int epNum = ep ? ep->episodio : c + 1;
@@ -7300,7 +7309,7 @@ static void desenhaEpisodioEm(GfxRect r, int c, float f, float a, Uint32 agora, 
     txt_desenhar_alpha(txt_linha(TXT_CAPTION2,number,164,169,176,255),r.x,textY,a);
     char fallback[40]; snprintf(fallback,sizeof fallback,i18n("Episódio %d"),epNum);
     txt_desenhar_alpha(txt_linha_corta(TXT_G22M,epNome ? epNome : fallback,243,242,239,255,r.w),r.x,textY+28,a);
-    if (epSin) txt_bloco_corta(TXT_G20M,epOculto(ep) ? i18n("Sem spoilers") : epSin,
+    if (epSin) txt_bloco_corta(TXT_G20M,(!travado && epOculto(ep)) ? i18n("Sem spoilers") : epSin,
                                171,177,185,r.x,textY+62,r.w,26,a,2);
     char footer[180],remaining[64]="";
     int current=serie && ep && serie->progresso>0 && serie->temporada==ep->temporada && serie->episodio==ep->episodio;
@@ -7355,7 +7364,8 @@ static void desenhaEpisodioEm(GfxRect r, int c, float f, float a, Uint32 agora, 
     else snprintf(title, sizeof title, i18n("Episódio %d"), epNum);
     txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_ITEM, title, tint, tint, tint, 255, textW),
                        textX, textY, a);
-    if (epNaoExibido(ep)) {
+    if (travado && travaEsp[0]) snprintf(line, sizeof line, "%s", travaEsp);
+    else if (epNaoExibido(ep)) {
       const char *date = epData;
       if (date && !ajustes_data_completa() && strlen(date) >= 4) date += strlen(date) - 4;
       if (date) snprintf(line, sizeof line, i18n("sai %s"), date);
