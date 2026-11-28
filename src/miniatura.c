@@ -986,12 +986,16 @@ double seekr_encaixe(double posSeg) {
   if (hwTitulo) return miniatura_provedor()->encaixe(posSeg);
 #endif
   double r = -1.0;
-  long marca = (long)floor(posSeg / 10.0 + 0.5) * 10000L;
+  long pos = (long)(posSeg * 1000.0);
   pthread_mutex_lock(&mu);
-  if (job && marca >= 0) {
-    int k = (int)(marca / BASE_MS);
-    // Its own tile only: within half a slot of the mark (a far stand-in is not this spot's frame).
-    if (pronto(job, k) && labs(job->tiles[k].pts - marca) <= 5000L) r = job->tiles[k].pts / 1000.0;
+  if (job && pos >= 0) {
+    // The same pick as seekr_quadros (the centre card): the seek lands on the
+    // picture shown (owner 28/11: 12:23 showed 12:30 but landed on 12:20).
+    int k = (int)((pos + BASE_MS / 2) / BASE_MS);
+    if (k >= job->n) k = job->n - 1;
+    int s = k >= 0 ? vizinho(job, k, job->n) : -1;
+    // A picture further than 8 s only stands in (the next tap would land on it again): the 10 s mark.
+    if (s >= 0 && labs(job->tiles[s].pts - pos) <= 8000L) r = job->tiles[s].pts / 1000.0;
   }
   pthread_mutex_unlock(&mu);
   return r;

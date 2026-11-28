@@ -77,8 +77,9 @@ int seekr_quadros(double posSeg, int n, GLuint *texs, double *cueSeg);
 // ainda esta chegando (a tela mostra que esta carregando).
 int seekr_quadro_velho(void);
 // Where a seek to `posSeg` lands (seekencaixe.h, owner 28/11): the pts (s) of
-// the made thumbnail of its 10 s slot, -1 when that slot has none of its own
-// yet (the caller lands on the 10 s mark). Reads only: asks nothing to be made.
+// the thumbnail seekr_quadros shows for it, -1 when that picture only stands
+// in from more than 8 s away (the caller lands on the 10 s mark). Reads only:
+// asks nothing to be made.
 double seekr_encaixe(double posSeg);
 #ifdef NV_SHOT_HOOKS
 // Capturas: `est` (SEEKR_*), os quadros anterior/atual/seguinte fixos e se a

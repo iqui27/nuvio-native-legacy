@@ -1975,6 +1975,35 @@ static GLuint texDe(Job *j, int k) {
 // until the check accepts the copy: a wrong film or cut must never reach the screen, even for a few seconds
 // (06/11/2026). Acceptance clears .prov (relabelled) or the tile is discarded.
 #define TILE_VISIVEL(j, s) ((j)->tiles[s].jpg && !(j)->tiles[s].prov)
+// The tile shown for grid slot k (pQuadros and pEncaixe pick the same one: the
+// seek lands on the picture shown, owner 28/11). *vOut = shown as a stand-in. Caller holds mu.
+static int pAtual(Job *j, int k, int *vOut) {
+  int atual = -1;
+  *vOut = 0;
+  if (j->direto) {
+    int alias = j->slotFrame[k];
+    if (alias >= 0 && alias < j->n && TILE_VISIVEL(j, alias) &&
+        mini_coverage_valid(&j->coverage, k, j->tiles[alias].pts)) atual = alias;
+    if (atual < 0) for (int s = 0; s < j->n; s++) {
+      if (!TILE_VISIVEL(j, s)) continue;             // however far (owner 27/11)
+      if (atual < 0 || labs(j->tiles[s].pts - k * GRADE_MS) < labs(j->tiles[atual].pts - k * GRADE_MS)) atual = s;
+    }
+    // The ring means "a closer thumbnail is still coming". Once the job has ended nothing more will come: the
+    // nearest thumbnail stands in plainly (06/11/2026, a 1080p episode with a keyframe only every ~30 s: 45 of 138
+    // slots, the rest showed a loading ring forever).
+    *vOut = j->vivo && atual >= 0 && !mini_coverage_valid(&j->coverage, k, j->tiles[atual].pts);
+  } else if (TILE_VISIVEL(j, k)) atual = k;
+  else {
+    for (int d = 1; d < j->n && atual < 0; d++) {     // however far (owner 27/11)
+      if (k - d >= 0 && TILE_VISIVEL(j, k - d)) atual = k - d;
+      else if (k + d < j->n && TILE_VISIVEL(j, k + d)) atual = k + d;
+    }
+    // a neighbour within 8 s IS this slot's thumbnail (no "still loading" ring); further away it stands in
+    *vOut = j->vivo && atual >= 0 && labs(j->tiles[atual].pts - k * GRADE_MS) > TOL_COPIA_MS;
+  }
+  return atual;
+}
+
 static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) {
   int achou = 0;
   for (int i = 0; i < n; i++) { out[i] = 0; if (cueSeg) cueSeg[i] = -1.0; }
@@ -1985,28 +2014,7 @@ static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) {
     int k = (int)((posSeg * 1000.0 + GRADE_MS / 2) / GRADE_MS);
     if (k >= j->n) k = j->n - 1;
     if (k < 0) k = 0;
-    int atual = -1;
-    if (j->direto) {
-      int alias = j->slotFrame[k];
-      if (alias >= 0 && alias < j->n && TILE_VISIVEL(j, alias) &&
-          mini_coverage_valid(&j->coverage, k, j->tiles[alias].pts)) atual = alias;
-      if (atual < 0) for (int s = 0; s < j->n; s++) {
-        if (!TILE_VISIVEL(j, s)) continue;             // however far (owner 27/11)
-        if (atual < 0 || labs(j->tiles[s].pts - k * GRADE_MS) < labs(j->tiles[atual].pts - k * GRADE_MS)) atual = s;
-      }
-      // The ring means "a closer thumbnail is still coming". Once the job has ended nothing more will come: the
-      // nearest thumbnail stands in plainly (06/11/2026, a 1080p episode with a keyframe only every ~30 s: 45 of 138
-      // slots, the rest showed a loading ring forever).
-      velho = j->vivo && atual >= 0 && !mini_coverage_valid(&j->coverage, k, j->tiles[atual].pts);
-    } else if (TILE_VISIVEL(j, k)) atual = k;
-    else {
-      for (int d = 1; d < j->n && atual < 0; d++) {     // however far (owner 27/11)
-        if (k - d >= 0 && TILE_VISIVEL(j, k - d)) atual = k - d;
-        else if (k + d < j->n && TILE_VISIVEL(j, k + d)) atual = k + d;
-      }
-      // a neighbour within 8 s IS this slot's thumbnail (no "still loading" ring); further away it stands in
-      velho = j->vivo && atual >= 0 && labs(j->tiles[atual].pts - k * GRADE_MS) > TOL_COPIA_MS;
-    }
+    int atual = pAtual(j, k, &velho);
     // Slots can be empty after cue deduplication or during the sparse pass.
     // The strip follows actual picture times, not adjacent grid positions.
     int alvos[3] = { -1, atual, -1 }, base = n == 1 ? 1 : 0;
@@ -2150,14 +2158,11 @@ static double pEncaixe(double posSeg) {
   pthread_mutex_lock(&mu);
   Job *j = job;
   if (j && j->n > 0 && posSeg >= 0.0) {
-    int k = (int)((posSeg * 1000.0 + GRADE_MS / 2) / GRADE_MS), s = -1;
-    if (k < j->n) {
-      if (j->direto) {
-        int alias = j->slotFrame[k];
-        if (alias >= 0 && alias < j->n && TILE_VISIVEL(j, alias) && mini_coverage_valid(&j->coverage, k, j->tiles[alias].pts)) s = alias;
-      } else if (TILE_VISIVEL(j, k)) s = k;
-      if (s >= 0 && labs(j->tiles[s].pts - k * GRADE_MS) <= GRADE_MS / 2) r = j->tiles[s].pts / 1000.0;
-    }
+    int k = (int)((posSeg * 1000.0 + GRADE_MS / 2) / GRADE_MS), v = 0;
+    if (k >= j->n) k = j->n - 1;
+    int s = pAtual(j, k, &v);
+    // The picture shown, unless it only stands in for a slot still being made.
+    if (s >= 0 && labs(j->tiles[s].pts - k * GRADE_MS) <= TOL_COPIA_MS) r = j->tiles[s].pts / 1000.0;
   }
   pthread_mutex_unlock(&mu);
   return r;
