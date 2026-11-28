@@ -353,6 +353,7 @@ struct DtsEngine {
    * starts at once. */
   int mt_quick;          /* the capture in progress is one of those: nothing found is not reported */
   int fill_flat;         /* such searches in a row that found nothing */
+  int fill_heavy;        /* ...of them, the ones that read a lot (a wide offset map) */
   double fill_rearm_at;  /* this file's time (s) the next one starts; 0 none */
   struct DonorEnv *dc;   /* the other version's envelope those searches read (struct DonorEnv) */
   int fill_past;         /* at the offset playing, the other version has already ended here */
@@ -2534,7 +2535,7 @@ static int configure_external(DtsEngine *e,double start) {
   printf("[ext-audio] ready codec=%s ch=%d rate=%d stream=%d%s\n",e->info.audio_codec,e->info.channels,
     e->info.sample_rate,k,follow?" (following another cut)":"");
   e->fw_autoarm=follow || e->ext_automatch; e->mt_main_pref=0; e->mt_retry=0;
-  e->anc_n=0; e->mt_quick=0; e->fill_flat=0; e->fill_rearm_at=0; e->fill_past=e->fill_end=0;
+  e->anc_n=0; e->mt_quick=0; e->fill_flat=e->fill_heavy=0; e->fill_rearm_at=0; e->fill_past=e->fill_end=0;
   dc_free(e->dc); e->dc=NULL;
   fflush(stdout);
   return start>0?dts_engine_seek(e,start):0;
@@ -3021,7 +3022,9 @@ struct MatchCap { int main_stream, donor_stream, alt_stream, alt_same, early, no
  * 28/11: each capture read the same 300 MB windows again). The next search
  * reads only what playback moved on since, and drops what fell behind; at
  * most DC_MAX_S of it (4 bands, 100 values a second: about 1 MB). */
+#ifndef DC_MAX_S
 #define DC_MAX_S 640
+#endif
 typedef struct DonorEnv { float *env[DTS_MATCH_BANDS]; int n; double t0, k; } DonorEnv;
 static void dc_free(DonorEnv *d) {
   if(!d) return;
@@ -3039,6 +3042,7 @@ struct MatchJob {
   int anc_n; double anc_t[ANC_MAX], anc_o[ANC_MAX];                 /* the offset map (a copy) */
   int quick, flat;   /* a capture in a missing scene: ends after the map if all of it is flat (then flat=1) */
   double spent;      /* MB of the other version read */
+  int wide;          /* a capture in a missing scene, the whole of a wide offset map this time (fill_flat) */
   DonorEnv *dc;      /* in: the engine's kept envelope (moved here); out: the one to keep */
 };
 /* The best places over several searches, 0.5 s apart, best first. */
@@ -3352,6 +3356,22 @@ static void *match_job_run(void *arg) {
       printf("[ext-audio] match: the offset map puts it between %.0f and %.0f s (%d point(s))%s\n",a-j->base,b-j->base,j->anc_n,
              from<0?", from the low side":from>0?", from the high side":"");
       fflush(stdout);
+    }
+    /* A capture in a missing scene, the span too wide for one read, one side
+     * known: the part next to the known point first, in one read kept for
+     * the next capture (owner 28/11: a 2000 s span read 1.5 GB at every
+     * capture). The whole span every fourth try (MatchJob.wide). */
+    double near=(DC_MAX_S-4.0)*j->k0-2.0*pad-1.0;
+    if(b>a && j->quick && nk==1 && from && !j->wide && b-a>near && near>30.0) {
+      double na=from<0?a:b-near, nb=from<0?a+near:b;
+      printf("[ext-audio] match: first the %.0f s next to the known point, %.0f..%.0f s (all of it every fourth try)\n",
+             near,na-j->base,nb-j->base);
+      fflush(stdout);
+      if(dc_search(j,&sm,tm,pad,na,nb,bps,&spent,&map_best)) {
+        if(!j->found) j->flat=map_best<MATCH_FLAT;
+        if(j->flat) { printf("[ext-audio] match: flat there too (best %.2f)\n",map_best); fflush(stdout); }
+        goto done;
+      }
     }
     /* A capture in a missing scene, the span small enough: one contiguous
      * read, kept for the next capture (struct DonorEnv). */
@@ -3683,6 +3703,7 @@ static void match_finish(DtsEngine *e) {
     j->anc_n=e->anc_n;
     memcpy(j->anc_t,e->anc_t,sizeof(double)*(size_t)e->anc_n); memcpy(j->anc_o,e->anc_o,sizeof(double)*(size_t)e->anc_n);
     j->quick=e->mt_quick;
+    j->wide=e->fill_flat%4==3;
     if(j->quick) { j->dc=e->dc; e->dc=NULL; }   /* back when it ends */
     if(ok && pthread_create(&j->th,NULL,match_job_run,j)==0) { j->started=1; e->mj=j; }
     else match_job_free(j);
@@ -4067,7 +4088,7 @@ static void fill_next(DtsEngine *e,int flat,double spent) {
   }
   e->fill_flat++;
   int cheap=flat && spent<=700.0;
-  if(!cheap && e->fill_flat>4) {
+  if(!cheap && ++e->fill_heavy>4) {
     printf("[ext-audio] match: %d searches in this missing scene found nothing: no more by itself (Scan again still works)\n",
            e->fill_flat);
     fflush(stdout); return;
@@ -4241,7 +4262,7 @@ static void follow_resume(DtsEngine *e,int64_t offset_ns) {
     }
   }
   e->fw_state=FW_SYNC;
-  e->fill_rearm_at=0; e->fill_flat=0; e->fill_past=e->fill_end=0;
+  e->fill_rearm_at=0; e->fill_flat=e->fill_heavy=0; e->fill_past=e->fill_end=0;
   anchor_add(e,from/1e9,(offset_ns+e->ext_base_ns)/1e9);
   printf("[ext-audio] follow: the other version resumes at %.1fs, offset %lld ms\n",from/1e9,(long long)(offset_ns/1000000)); fflush(stdout);
   follow_event(e,2,(int)(offset_ns/1000000));
@@ -4358,7 +4379,7 @@ static void follow_check(DtsEngine *e) {
        * old offset and starts no wider search). */
       follow_enter_fill(e,tend-8.0);
       if(e->mt && e->mt_check) match_disarm(e);
-      e->fill_flat=0;
+      e->fill_flat=e->fill_heavy=0;
       if(!e->mt && !e->mj) { dts_engine_external_match_arm(e); e->mt_auto=1; e->mt_quick=1; }
       else match_to_fill(e);
       return;
