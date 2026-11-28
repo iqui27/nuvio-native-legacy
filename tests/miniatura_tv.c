@@ -105,6 +105,10 @@ int video_tocando(void) { return fakeTocando; }
 unsigned video_bufferando_ms(void) { return __atomic_load_n(&fakeBufferando, __ATOMIC_RELAXED); }
 double video_pos(void) { return fakePos; }
 int video_dts_estado(void) { return fakeDts; }
+// 2.0.9: the player reconnecting/reopening (playerReabrindo).
+static int fakeReabrindo;
+int video_reconectando(void) { return 0; }
+int video_tpk_reabrindo(void) { return fakeReabrindo; }
 int ajustes_miniatura_largura(void) { return fakeLargura; }
 
 // The video/ajustes state the player publishes on every pedir (SeekrFonte).
@@ -152,6 +156,7 @@ int mini_motor_quadro(MiniMotor *m, long alvoMs, long tolMs, int threads,
 }
 void mini_motor_soltar_decoder(MiniMotor *m) { (void)m; motorDecAberto = 0; __atomic_fetch_add(&motorSoltadas, 1, __ATOMIC_ACQ_REL); }
 int mini_motor_decoder_aberto(const MiniMotor *m) { (void)m; return motorDecAberto; }
+void mini_motor_decoder_mem(const MiniMotor *m, MiniDecMem *d) { (void)m; memset(d, 0, sizeof *d); d->aberto = motorDecAberto; }
 void mini_motor_config_padrao(MiniConfig *c) { memset(c, 0, sizeof *c); c->lerBlocos = 4; c->tsBlocos = 7; c->prefetch = 1; }
 void mini_motor_config(MiniMotor *m, const MiniConfig *c) { (void)m; (void)c; }
 void mini_motor_proximo(MiniMotor *m, long alvoMs, long tolMs) { (void)m; (void)alvoMs; (void)tolMs; }
@@ -243,18 +248,8 @@ int main(void) {
     CHECK(gradeDe(&i, 30L * 60000, 8192, &pq) == DEZ, "M2TS 480p curto -> grade 10 s (%s)", pq);
   }
 
-  // ---- C. measured cost -------------------------------------------------------
-  {
-    MiniInfo i4k = { .largura = 3840, .altura = 2160 };
-    MiniInfo ihd = { .largura = 1920, .altura = 1080 };
-    long med[3] = { 20000, 40000, 30000 };
-    long baixa1[1] = { 1000 };
-    CHECK(custoEstimadoKB(&i4k, NULL, 0, 30000) == CUSTO_4K_KB, "4K sem medida -> chute 60 MB");
-    CHECK(custoEstimadoKB(&ihd, NULL, 0, 30000) == 30000, "1080p: o motor acima do chute vence");
-    CHECK(custoEstimadoKB(&ihd, NULL, 0, 10000) == 15360, "1080p: chute escala com a imagem");
-    CHECK(custoEstimadoKB(&i4k, med, 3, 90000) == 50000, "medidas: pior x 1.25 vence o motor");
-    CHECK(custoEstimadoKB(&i4k, baixa1, 1, 90000) == MEDIDA_MIN_KB, "piso de 20 MB para medidas minimas");
-  }
+  // ---- C. measured cost: gone in 2.0.9 (owner 26/11): the gate counts what
+  // the decoder really holds (mini_motor_memoria), not MemAvailable swings.
 
   // ---- D. ordering of work ----------------------------------------------------
   {
@@ -445,13 +440,13 @@ int main(void) {
     for (int i = 0; i < 400 && __atomic_load_n(&motorSoltadas, __ATOMIC_ACQUIRE) <= s1n; i++) usleep(5000);
     CHECK(__atomic_load_n(&motorSoltadas, __ATOMIC_ACQUIRE) > s1n, "buffering: decoder solto");
     int q1 = __atomic_load_n(&motorQuadros, __ATOMIC_ACQUIRE);   // soltar vem depois do quadro no fio
-    // Resume with 175 MB free: above floor + measured 20 MB (170), below floor
-    // + cold estimate 40 MB (190) — the frame that reopens the decoder must wait.
-    memFake(175L * 1024);
+    // Resume with 155 MB free: below the 120 MB floor + the decoder's 40 MB
+    // (2.0.9: the gate counts what the decoder holds) — the frame must wait.
+    memFake(155L * 1024);
     publicar(1, 1, 0, 0, 0, 0);
     usleep(1200000);
     CHECK(__atomic_load_n(&motorQuadros, __ATOMIC_ACQUIRE) == q1,
-          "reabrir o decoder cobra a estimativa fria: 175 MB nao bastam (quadros=%d)",
+          "reabrir o decoder cobra o que ele segura: 155 MB nao bastam (quadros=%d)",
           __atomic_load_n(&motorQuadros, __ATOMIC_ACQUIRE) - q1);
     memFake(900L * 1024);
     esperar(completoF, j, 15000);

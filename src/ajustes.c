@@ -1036,7 +1036,6 @@ static const char *V_GUIA_DIAS[] = { "Um dia", "Três dias", "Sete dias" };
 static const char *V_CAP_TIPOS[]  = { "Desligado", "Filmes", "Séries", "Filmes e séries", "Anime",
                                       "Filmes e anime", "Séries e anime", "Todos" };
 // Plano do TorBox (tbburn.h): so o Pro converte video, o que a legenda queimada precisa.
-static const char *V_TB_PLANO[]  = { "Standard", "Pro" };
 static const char *V_TB_AUDIO[]  = { "Passthrough", "Áudio do TorBox" };
 static const char *V_LIGA_AUTO[] = { "Ligado", "Desligado", "Automático" };
 // Estilo da fileira de formato do player; o indice e o PLR_FMT_* de ajustes.h
@@ -2272,7 +2271,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Sort like the addons", V_LIGA, 2),                   // local: externalAudioSortAddonsLocal (2.0.9)
   ESC("Other version buffer", V_EXT_AUDIO_BUFOR, 3),        // local: externalAudioBufferLocal (2.0.9)
   ESC("Sincronia por áudio em rede móvel", V_LIGA, 2),   // local: legendaSyncAudioMovelLocal (Android, 2.0.9)
-  ESC("Plano do TorBox", V_TB_PLANO, 2),                 // local: torboxPlanoLocal (2.0.9)
+  LER("Plano do TorBox"),                                // no row since 26/11/2026: the TorBox key test shows the plan (2.0.9)
   ESC("Queimar ASS pelo TorBox", V_LIGA, 2),             // local: legendaQueimarLocal (2.0.9)
   ESC("Áudio original com a queima", V_TB_AUDIO, 2),     // local: torboxAudioModoLocal (2.0.9)
 };
@@ -2694,7 +2693,7 @@ static const char *CHAVE[] = {
   "externalAudioSortAddonsLocal",   // new key in 2.0.9: the old one held an index of another list
   "externalAudioBufferLocal",
   "legendaSyncAudioMovelLocal",
-  "torboxPlanoLocal",
+  "-torboxPlanoLocal",   /* owner 26/11/2026: detected from TorBox, no longer saved */
   "legendaQueimarLocal",
   "torboxAudioModoLocal",
 };
@@ -3936,7 +3935,7 @@ int ajustes_legenda_sync_auto(void) { return lig(AJ_LEG_SYNC_AUTO); }
 static const char *rotuloOpcao(int op);
 static int passoAdiante(int op, int dir);
 static int definirValorDireto(int op, int novo);
-int ajustes_tb_pro(void) { return valor[AJ_TB_PLANO] == 1; }
+int ajustes_tb_pro(void) { return debrid_tb_plano() == 2; }
 static void riscoNotar(int op, int antes);
 int ajustes_tb_audio_modo(void) { return valor[AJ_TB_AUDIO] >= 0 && valor[AJ_TB_AUDIO] < 2 ? valor[AJ_TB_AUDIO] : 0; }
 void ajustes_definir_tb_audio_modo(int modo) {
@@ -5628,11 +5627,18 @@ static const char *adTesteTexto(int servico) {
   }
   if (e == 0 || servico != adTesteServico) return debrid_origem(debrid_servico_id(servico)) ? i18n("OK testa") : i18n("informe a chave primeiro");
   if (e == 1 || e == 3) return i18n("testando…");
-  if (adTesteOk && adTesteData[0]) {
-    snprintf(buf, sizeof buf, i18n("premium até %s"), adTesteData);
+  {
+    // TorBox: the test also names the plan read from user/me (owner 26/11/2026).
+    static const char *const PLANOS[] = { "Free", "Essential", "Pro", "Standard" };
+    int p = servico == DEBRID_TB ? debrid_tb_plano() : -1;
+    const char *nome = p >= 0 && p < 4 ? PLANOS[p] : NULL;
+    char base[48];
+    if (adTesteOk && adTesteData[0]) snprintf(base, sizeof base, i18n("premium até %s"), adTesteData);
+    else snprintf(base, sizeof base, "%s", i18n(adTesteMsg));
+    if (nome) snprintf(buf, sizeof buf, "%s · %s", nome, base);
+    else snprintf(buf, sizeof buf, "%s", base);
     return buf;
   }
-  return i18n(adTesteMsg);
 }
 
 // "TESTAR CHAVE DO SEEKR": GET /v1/keys/validate, em fio proprio como o do
@@ -8778,8 +8784,8 @@ static int inativa(int op) {
     // Comentarios do Trakt no painel de pausa: a linha fica apagada sem o painel.
     case AJ_PAUSA_COMENTARIOS: return !lig(AJ_PAUSA_OVERLAY);
     // TorBox burn-in: only with plan Pro and a TorBox key on this TV.
-    case AJ_LEG_QUEIMAR: return valor[AJ_TB_PLANO] != 1 || debrid_tb_disponivel() == 0;
-    case AJ_TB_AUDIO: return valor[AJ_TB_PLANO] != 1 || debrid_tb_disponivel() == 0 || !lig(AJ_LEG_QUEIMAR);
+    case AJ_LEG_QUEIMAR: return !ajustes_tb_pro() || debrid_tb_disponivel() == 0;
+    case AJ_TB_AUDIO: return !ajustes_tb_pro() || debrid_tb_disponivel() == 0 || !lig(AJ_LEG_QUEIMAR);
     case AJ_PAUSA_NOTAS: return !lig(AJ_PAUSA_OVERLAY);
     case AJ_PAUSA_ELENCO: return !lig(AJ_PAUSA_OVERLAY);
     case AJ_PAUSA_AMBIENTE: return !lig(AJ_PAUSA_OVERLAY);
@@ -9122,7 +9128,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_LEG_SYNC_AUTO: return "Ajusta a legenda automaticamente. Desligue para manter a escolhida. Vale só nesta TV.";
     case AJ_LEG_SYNC_AUDIO: return "Quando a legenda incorporada não serve para sincronizar, acerta a legenda externa pelas falas do áudio. Vale só nesta TV.";
     case AJ_LEG_SYNC_AUDIO_MOVEL: return "Para a sincronia por áudio: lê alguns trechos do filme à frente também em rede móvel (até 150 MB). Desligado, só no Wi-Fi ou cabo. Vale só nesta TV.";
-    case AJ_TB_PLANO: return "O seu plano no TorBox. Só o Pro converte o vídeo, que é o que a legenda queimada precisa. Vale só nesta TV.";
+    case AJ_TB_PLANO: return "Read from your TorBox account when the key is entered. Only Pro converts the video, which burned-in subtitles need.";
     case AJ_TB_AUDIO: return inativa(op) ? "Precisa de Queimar ASS pelo TorBox ligado, do TorBox Pro e da chave do TorBox." : "Com a legenda queimada, de onde vem o som. Passthrough: o áudio original do arquivo, pelo Nuvio, com a imagem do TorBox. Áudio do TorBox: o áudio convertido pelo TorBox. Vale só nesta TV.";
     case AJ_LEG_QUEIMAR: return inativa(op) ? "Precisa do TorBox Pro e da chave do TorBox." : "Legendas ASS do arquivo, em fontes do TorBox, tocam como um vídeo do TorBox com a legenda dentro da imagem. Imagem com menos qualidade; tamanho, opacidade e atraso não valem nela. Vale só nesta TV.";
     case AJ_LEG_FORCADA: return "Quando o áudio já está no idioma da legenda, liga só a legenda forçada desse idioma (falas em outra língua e placas), ou nenhuma se o arquivo não tiver. Desligado, liga a legenda completa como antes.";
