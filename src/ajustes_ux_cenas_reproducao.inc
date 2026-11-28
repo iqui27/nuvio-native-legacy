@@ -549,7 +549,7 @@ static void rPacoteRem(void) {   // um pacote sai e os outros fecham o espaco
 
 // --- som e video desta TV ---------------------------------------------------------------
 static void rDts(void) {   // DTS -> estereo (2 caixas) ou 5.1 (6 caixas); .tpk desligado: so a TV
-  int s51 = valor[AJ_DTS_AC3] == 1, i;
+  int s51 = ajustes_dts_ac3(), i;
   float o = ajc_onda(1.2f);
   ajcSelo("DTS", 90, 26, 16, 0, 1);
   if (ajustes_dts_desligado()) {   // Off: no DTS/TrueHD conversion; the source reaches the TV player as is

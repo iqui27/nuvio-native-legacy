@@ -70,16 +70,18 @@ with tempfile.TemporaryDirectory() as d:
 
 # 2. The row on the .tpk: three values, its own saved key, both old keys read.
 tpk = re.search(r'#ifdef NV_TPK\nstatic const char \*V_DTS_SAIDA\[\] = \{([^}]*)\};\n#define N_DTS_SAIDA 3\n#else\n'
-                r'(?:/\*.*?\*/\n)?static const char \*V_DTS_SAIDA\[\] = \{([^}]*)\};\n#define N_DTS_SAIDA 3', src, re.S)
+                r'(?:/\*.*?\*/\n)?static const char \*V_DTS_SAIDA\[\] = \{([^}]*)\};\n#define N_DTS_SAIDA 2', src, re.S)
 confere(tpk is not None and tpk.group(1).strip() == '"Desligado", "5.1 (Dolby Digital)", "Estéreo (AAC)"',
         '.tpk values: Desligado / 5.1 (Dolby Digital) / Estereo (AAC)')
-confere(tpk is not None and tpk.group(2).strip() == '"Estéreo (AAC)", "5.1 (Dolby Digital)", "Desligado"', 'LG values: AAC and 5.1 keep 0/1, Off appended as 2')
-confere(re.search(r'#ifdef NV_TPK\n  "dtsTpkLocal",[^\n]*\n#else\n  "dtsSaidaLocal",\n#endif', src) is not None,
-        '.tpk saves the row as dtsTpkLocal, LG keeps dtsSaidaLocal')
+confere(tpk is not None and tpk.group(2).strip() == '"Ligado (AC3 5.1)", "Desligado"', 'LG values: On (AC3 5.1) = 0, Off = 1')
+confere(re.search(r'#ifdef NV_TPK\n  "dtsTpkLocal",[^\n]*\n#else\n  "dtsAc3Local",[^\n]*\n#endif', src) is not None,
+        '.tpk saves the row as dtsTpkLocal, LG as dtsAc3Local')
 confere('if (!strcmp(chave, "dtsSaidaLocal")) { dtsSaidaAntiga = v; continue; }' in src and
         'if (!strcmp(chave, "dtsTpkModoLocal")) { dtsModoAntigo = v; continue; }' in src and
         'valor[AJ_DTS_AC3] = dtsTpkMigrar(dtsModoAntigo, dtsSaidaAntiga);' in src,
         'the load reads both old keys and migrates when dtsTpkLocal is absent')
+confere('valor[AJ_DTS_AC3] = dtsSaidaAntiga == 2 ? 1 : 0;' in src,
+        'LG: old dtsSaidaLocal AAC/AC3 become On, Off stays Off')
 padrao = (ROOT / 'src/ajustes_ux_padrao.inc').read_text()
 confere(re.search(r'#ifdef NV_TPK\n  1, /\* DTS/TrueHD on the Samsung \.tpk: 5\.1', padrao) is not None, '.tpk default: 5.1')
 for velho in ('AJ_DTS_TPK_MODO', 'AJ_DTS_TPK_CORPO', 'dtsTpkCorpoLocal', 'ajustes_dts_tpk_corpo'):

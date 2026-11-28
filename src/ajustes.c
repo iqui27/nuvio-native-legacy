@@ -854,10 +854,11 @@ static const char *V_BRILHO_PLAYER[] = { "100%", "80%", "65%", "50%" };
 static const char *V_DTS_SAIDA[] = { "Desligado", "5.1 (Dolby Digital)", "Estéreo (AAC)" };
 #define N_DTS_SAIDA 3
 #else
-/* Append-only: saved LG modes 0 = AAC and 1 = AC3 keep their meaning; 2 = Off
- * (no DTS conversion: the TV player gets the source, usually without sound). */
-static const char *V_DTS_SAIDA[] = { "Estéreo (AAC)", "5.1 (Dolby Digital)", "Desligado" };
-#define N_DTS_SAIDA 3
+/* LG: 0 = On, always AC3 5.1 as with HLS; 1 = Off (no DTS conversion: the TV
+ * player gets the source, usually without sound). Stored in dtsAc3Local; the
+ * three modes of dtsSaidaLocal before (0 AAC, 1 AC3, 2 Off) migrate on read. */
+static const char *V_DTS_SAIDA[] = { "Ligado (AC3 5.1)", "Desligado" };
+#define N_DTS_SAIDA 2
 #endif
 static const char *V_PROPORCAO[] = { "Último usado", "Original", "Recortar", "Esticar", "Zoom leve", "Zoom cinema", "Zoom ultra", "Ajustar altura", "Ajustar largura" };
 static const char *V_LOGO_APP[] = { "Novo", "Clássico" };
@@ -1735,7 +1736,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Proporção padrão",                V_PROPORCAO, 9),        // local: proporcaoPadraoLocal
   ESC("Também em Continuar assistindo",  V_LIGA, 2),             // local: cwRetidoTambemLocal
   ESC("Continuar na escolha de perfil",  V_LIGA, 2),             // local: psContinuarLocal
-  ESC("DTS convertido em",               V_DTS_SAIDA, N_DTS_SAIDA), // local: dtsSaidaLocal (.tpk: dtsTpkLocal)
+  ESC("DTS convertido em",               V_DTS_SAIDA, N_DTS_SAIDA), // local: dtsAc3Local (.tpk: dtsTpkLocal)
   ESC("Dolby Vision em MKV (experimental)", V_LIGA, 2),          // local: dvMkvLocal
   ESC("Enviar histórico para a conta Nuvio", V_LIGA, 2),          // por perfil: histContaLocal
   ESC("Recursos sociais",                V_LIGA, 2),             // por perfil: socialLocal
@@ -2140,7 +2141,7 @@ static const char *CHAVE[] = {
 #ifdef NV_TPK
   "dtsTpkLocal",   // Desligado / 5.1 / Estereo: outro significado que o dtsSaidaLocal da LG
 #else
-  "dtsSaidaLocal",
+  "dtsAc3Local",   // Ligado (AC3 5.1) / Desligado; dtsSaidaLocal before migrates on read
 #endif
   "dvMkvLocal",
   "histContaLocal",
@@ -3953,13 +3954,20 @@ int ajustes_cw_mostrar_nao_exibidos(void)  { return lig(AJ_CW_NAO_EXIBIDOS); }
 int ajustes_cw_ordem(void)            { return valor[AJ_CW_ORDEM]; }
 int ajustes_cw_retido_tambem(void)    { return lig(AJ_CW_RETIDO_TAMBEM); }
 int ajustes_ps_continuar(void)        { return lig(AJ_PS_CONTINUAR); }
-int ajustes_dts_ac3(void)             { return valor[AJ_DTS_AC3] == 1; }
-/* DTS conversion off: .tpk 0 (existing), LG 2 (appended). */
+/* AC3 5.1 output: .tpk 1; LG whenever the conversion is on (0). */
+int ajustes_dts_ac3(void) {
+#ifdef NV_TPK
+  return valor[AJ_DTS_AC3] == 1;
+#else
+  return valor[AJ_DTS_AC3] == 0;
+#endif
+}
+/* DTS conversion off: .tpk 0 (existing), LG 1. */
 int ajustes_dts_desligado(void) {
 #ifdef NV_TPK
   return valor[AJ_DTS_AC3] == 0;
 #else
-  return valor[AJ_DTS_AC3] == 2;
+  return valor[AJ_DTS_AC3] == 1;
 #endif
 }
 // .tpk: HLS (o TS continuo e so a troca automatica de video_tpk.c) ou desligado.
@@ -5059,6 +5067,9 @@ void ajustes_dir(const char *dir) {
     // As duas linhas de DTS de antes (ver dtsTpkMigrar).
     if (!strcmp(chave, "dtsSaidaLocal")) { dtsSaidaAntiga = v; continue; }
     if (!strcmp(chave, "dtsTpkModoLocal")) { dtsModoAntigo = v; continue; }
+#else
+    // LG: the three DTS modes before (0 AAC, 1 AC3, 2 Off), see dtsAc3Local.
+    if (!strcmp(chave, "dtsSaidaLocal")) { dtsSaidaAntiga = v; continue; }
 #endif
     if (!strcmp(chave, "idiomaFonteLocal")) {
       if (v >= IDA_TMDB && v <= IDA_PADRAO) idiomaFonteGravada = v;
@@ -5138,7 +5149,12 @@ void ajustes_dir(const char *dir) {
            valor[AJ_DTS_AC3]);
   }
 #else
-  (void)viuDtsTpk; (void)dtsSaidaAntiga; (void)dtsModoAntigo;
+  // LG: AAC and AC3 both become On (now always AC3 5.1); Off stays Off.
+  if (!viuDtsTpk && dtsSaidaAntiga >= 0) {
+    valor[AJ_DTS_AC3] = dtsSaidaAntiga == 2 ? 1 : 0;
+    printf("[ajustes] DTS: dtsSaidaLocal %d -> dtsAc3Local %d\n", dtsSaidaAntiga, valor[AJ_DTS_AC3]);
+  }
+  (void)dtsModoAntigo;
 #endif
   if (!viuFoco && focoAntigo >= 0) {
     valor[AJ_FOCO_TRAILER] = focoTrailerMigrar(focoAntigo);
@@ -8279,7 +8295,7 @@ static const char *ajudaOpcaoBase(int op) {
 #ifdef NV_TPK
     case AJ_DTS_AC3: return "Esta TV não toca DTS nem TrueHD: o app converte o som na hora. 5.1 (Dolby Digital) mantém o surround para barra de som e receiver; 7.1, Atmos e DTS:X viram 5.1, sem os objetos. Estéreo (AAC) serve qualquer TV. Desligado: esses vídeos tocam sem som, como antes. Vale a partir do próximo vídeo.";
 #else
-    case AJ_DTS_AC3: return "Como o app converte o DTS para a TV (LG). Estéreo (AAC) serve qualquer TV; 5.1 (Dolby Digital) mantém o surround para a barra de som. Desligado: sem conversão de DTS nem TrueHD.";
+    case AJ_DTS_AC3: return "Como o app converte o DTS para a TV (LG), sempre para Dolby Digital (AC3) 5.1. Desligado: sem conversão de DTS nem TrueHD.";
 #endif
     case AJ_PS_CONTINUAR: return "Ligado, cada perfil mostra na escolha de perfil o cartão com o que ele estava assistindo. Desligado, a tela mostra só os perfis.";
     case AJ_HIST_CONTA: return "Ligado (padrão): o que você assiste neste perfil sobe para a conta Nuvio, com o progresso e os vistos. Desligado: nada disso é enviado à conta; o Trakt e o Simkl vinculados a este perfil continuam recebendo. Vale só para este perfil.";

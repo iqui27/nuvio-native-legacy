@@ -2125,19 +2125,27 @@ static int configure_audio(DtsEngine *e,int core,double start) {
   if(!e->dec) return fail(e,"DTS decoder allocation",0);
   avcodec_parameters_to_context(e->dec,ap);
   e->dec->pkt_timebase=e->fmt->streams[e->info.audio_stream]->time_base;
-  /* Corrupt HD extensions must reach the worker error path; an explicit
-   * core-only reopen decides whether to discard the failed extension. */
   e->dec->err_recognition=AV_EF_EXPLODE;
-  if(core && ap->codec_id==AV_CODEC_ID_DTS && av_opt_set_int(e->dec->priv_data,"core_only",1,0)<0) return fail(e,"DTS core-only unavailable",0);
-  if((r=avcodec_open2(e->dec,decoder,NULL))<0) return fail(e,"DTS decoder open",r);
-  /* AC3 5.1 only when asked and the build has the encoder; else stereo AAC. */
+  /* AC3 5.1 for every track, as webOS HLS does (dts_remux.c): one layout,
+   * mono and stereo in the front channels. Stereo AAC only for the fixed DV
+   * experiment's AAC mode or a build without the AC3 encoder. */
   const AVCodec *encoder=(fixed ? e->dv_audio==2 : g_surround_ac3)?avcodec_find_encoder(AV_CODEC_ID_AC3):NULL;
   if(fixed && e->dv_audio==2 && !encoder) return fail(e,"Fixed DV AC3 encoder absent",0);
-  int out_channels=2;
-  if(encoder) {
-    int in_channels=ap->ch_layout.nb_channels;
-    out_channels=(fixed || in_channels==0 || in_channels>2)?6:2;
-  } else encoder=avcodec_find_encoder(AV_CODEC_ID_AAC);
+  int out_channels=encoder?6:2;
+  /* Decode only what the output carries, as HLS does: the DTS core (the
+   * backward-compatible 5.1/2.0 mix; XLL costs CPU for nothing) and the TrueHD
+   * presentation at the output width instead of the full 7.1/Atmos. */
+  (void)core;
+  if(ap->codec_id==AV_CODEC_ID_DTS && av_opt_set_int(e->dec->priv_data,"core_only",1,0)<0) return fail(e,"DTS core-only unavailable",0);
+  if(nv_dts_truehd_codec(avcodec_get_name(ap->codec_id)) &&
+     (ap->ch_layout.nb_channels==0 || ap->ch_layout.nb_channels>out_channels)) {
+    AVChannelLayout mix={0};
+    av_channel_layout_default(&mix,out_channels);
+    av_opt_set_chlayout(e->dec->priv_data,"downmix",&mix,0);
+    av_channel_layout_uninit(&mix);
+  }
+  if((r=avcodec_open2(e->dec,decoder,NULL))<0) return fail(e,"DTS decoder open",r);
+  if(!encoder) encoder=avcodec_find_encoder(AV_CODEC_ID_AAC);
   if(!encoder) return fail(e,"Audio encoder absent",0);
   e->enc=avcodec_alloc_context3(encoder);
   if(!e->enc) return fail(e,"Audio encoder absent",0);
@@ -2288,7 +2296,7 @@ static int ext_configure_conv(DtsEngine *e,AVStream *as) {
   if((r=avcodec_open2(e->dec,decoder,NULL))<0) return fail(e,"External audio: decoder open",r);
   const AVCodec *encoder=g_surround_ac3?avcodec_find_encoder(AV_CODEC_ID_AC3):NULL;
   int out_channels=2;
-  if(encoder) { int in=ap->ch_layout.nb_channels; out_channels=(in==0 || in>2)?6:2; }
+  if(encoder) out_channels=6;   /* one AC3 5.1 layout, as the main track and HLS */
   else encoder=avcodec_find_encoder(AV_CODEC_ID_AAC);
   if(!encoder) return fail(e,"External audio: encoder absent",0);
   e->enc=avcodec_alloc_context3(encoder);

@@ -1,5 +1,5 @@
-// LG DTS row: with Off appended as a third value it keeps the in-row segmented
-// choice wherever the two-value row had it (Panel and List layouts).
+// LG DTS row: On (AC3 5.1) / Off, the in-row segmented choice in the Panel and
+// List layouts.
 #include "ajustes.h"
 #define NV_WEBOS 1
 #include "../src/ajustes.c"
@@ -17,7 +17,7 @@ int main(void) {
   dados_iniciar(dir);snprintf(dirAjustes,sizeof dirAjustes,"%s",dir);
   assert(txt_iniciar("deploy/app",1));
   ajustes_iniciar();
-  assert(nValores(AJ_DTS_AC3)==3);
+  assert(nValores(AJ_DTS_AC3)==2);
   int polish=-1;
   for(int l=0;l<nValores(AJ_IDIOMA);l++){
     valor[AJ_IDIOMA]=l;idiomaEscolhido();
@@ -30,7 +30,7 @@ int main(void) {
   for(int lista=0;lista<2;lista++){
     valor[AJ_LAYOUT_AJUSTES]=lista;
     assert(ajSegmentada(AJ_DTS_AC3) && ajEmLinha(AJ_DTS_AC3)==(uxIndice>=2));
-    assert(!strcmp(ajRotSeg(AJ_DTS_AC3,0),"Stereo") && !strcmp(ajRotSeg(AJ_DTS_AC3,1),"5.1"));
+    assert(!strcmp(ajRotSeg(AJ_DTS_AC3,0),"Wł.") && !strcmp(ajRotSeg(AJ_DTS_AC3,1),"Wył."));
   }
   puts("PASS ajustes_dts_segmentado");
   return 0;
