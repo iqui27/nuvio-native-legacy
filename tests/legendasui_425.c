@@ -59,7 +59,6 @@ void faixas_escolher_externa(const Legenda *l) {
 }
 const char *faixas_legenda_marca(int i) { (void)i; return NULL; }
 const char *i18n(const char *s) { return s; }
-const char *legenda_idioma(const char *i, const char *a) { (void)a; return i ? i : ""; }
 static const char *tocando = "https://h.invalid/Show.S01E01.WEB.mkv";
 const char *video_url_atual(void) { return tocando; }
 uint64_t legsync_hash_url(const char *u) { uint64_t h = 1469598103934665603ull; while (*u) h = (h ^ (unsigned char)*u++) * 1099511628211ull; return h; }

@@ -68,7 +68,6 @@ void faixas_escolher_externa(const Legenda *l) {
 }
 const char *faixas_legenda_marca(int i) { (void)i; return NULL; }
 const char *i18n(const char *s) { return s; }
-const char *legenda_idioma(const char *i, const char *a) { (void)a; return i ? i : ""; }
 static const char *tocando = "https://h.invalid/Show.S01E01.WEB.mkv";
 const char *video_url_atual(void) { return tocando; }
 uint64_t legsync_hash_url(const char *u) { uint64_t h = 1469598103934665603ull; while (*u) h = (h ^ (unsigned char)*u++) * 1099511628211ull; return h; }
@@ -544,11 +543,20 @@ int main(void) {
     nEmb = faixasmkv_acrescentar_imagem(emb, 0, 8, fx, 3); assert(nEmb == 3);
     montarLinhas();
     for (i = 0; i < nEmb; i++) {
-      char id[24]; legendasui_id_embutida(&emb[i], id);
-      snprintf(key, sizeof key, "m|%s", id); focarChave(key);
-      agoraMs += 1000; tecla(SDLK_RETURN); assert(escolhidaEmb == i);
+      char id[24]; int achou = 0;
+      legendasui_id_embutida(&emb[i], id);
+      snprintf(key, sizeof key, "v|%s", id);
+      // 2.0.9: the full list groups by language; OK on a group opens its sources.
+      for (int g = 0; g < nLinhasV && !achou; g++) {
+        if (linhas[g].tipo != LR_IDIOMA || linhas[g].slot) continue;
+        focar(g); tecla(SDLK_RETURN); montarLinhas();
+        if (linhaDe(key) >= 0) { focarChave(key); agoraMs += 1000; tecla(SDLK_RETURN); achou = 1; }
+        if (ver) tecla(SDLK_ESCAPE);
+        montarLinhas();
+      }
+      assert(achou && escolhidaEmb == i);
     }
-    mais = 0; }
+    mais = ver = 0; }
 
   // 06/11: inside a language the top source is the automatic pick: embedded
   // ASS before SRT before PGS, and it is listed once.
