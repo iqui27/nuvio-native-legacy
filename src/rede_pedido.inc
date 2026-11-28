@@ -282,37 +282,111 @@ static int pedidoPerform(PedidoCtx *ctx, void *easy) {
 unsigned rede_pedido_capacidades(void) {
   return REDE_CAP_CORPO | REDE_CAP_JOB | REDE_CAP_REDIRECT | REDE_CAP_INTERVALO;
 }
+static int pedidoAioExtrairEscopo(const char *const *cab, char *escopo, size_t nEscopo, int *temCookie) {
+  unsigned k;
+  if (escopo && nEscopo) escopo[0] = 0;
+  if (temCookie) *temCookie = 0;
+  for (k = 0; cab && cab[k]; k++) {
+    if (!strncasecmp(cab[k], "X-Nuvio-Aio-Scope:", 18)) {
+      const char *v = cab[k] + 18;
+      while (*v == ' ' || *v == '\t') v++;
+      if (escopo && nEscopo) snprintf(escopo, nEscopo, "%s", v);
+    } else if (!strncasecmp(cab[k], "Cookie:", 7)) {
+      if (temCookie) *temCookie = 1;
+    }
+  }
+  return escopo && escopo[0] != 0;
+}
+
+static void pedidoAioCapturarSetCookie(const char *escopo, const char *url,
+                                       const char *cabs, size_t nCabs) {
+  size_t pos = 0;
+  if (!escopo || !*escopo || !url || strncasecmp(url, "https://", 8) || !cabs || !nCabs) return;
+  while (pos < nCabs) {
+    size_t fim = pos;
+    while (fim < nCabs && cabs[fim] != '\n' && cabs[fim] != '\r') fim++;
+    size_t len = fim - pos;
+    if (len > 11 && !strncasecmp(cabs + pos, "Set-Cookie:", 11)) {
+      const char *p = cabs + pos + 11, *linhaFim = cabs + fim;
+      while (p < linhaFim && (*p == ' ' || *p == '\t')) p++;
+      const char *eq = memchr(p, '=', (size_t)(linhaFim - p));
+      if (eq && (size_t)(eq - p) == 25 && !strncmp(p, "aiostreams.config-session", 25)) {
+        const char *valIni = eq + 1;
+        const char *semi = memchr(valIni, ';', (size_t)(linhaFim - valIni));
+        const char *valFim = semi ? semi : linhaFim;
+        while (valFim > valIni && (valFim[-1] == ' ' || valFim[-1] == '\t')) valFim--;
+        char valor[512];
+        size_t vlen = (size_t)(valFim - valIni);
+        int maxAge = -1;
+        if (vlen < sizeof valor) {
+          if (vlen) memcpy(valor, valIni, vlen);
+          valor[vlen] = 0;
+          if (semi) {
+            for (const char *attr = semi + 1; attr < linhaFim;) {
+              while (attr < linhaFim && (*attr == ' ' || *attr == '\t' || *attr == ';')) attr++;
+              const char *nxt = memchr(attr, ';', (size_t)(linhaFim - attr));
+              const char *end = nxt ? nxt : linhaFim;
+              if ((size_t)(end - attr) > 8 && !strncasecmp(attr, "Max-Age=", 8)) {
+                maxAge = atoi(attr + 8);
+                if (maxAge < 0) maxAge = 0;
+              }
+              attr = nxt ? nxt + 1 : linhaFim;
+            }
+          }
+          rede_aio_sessao_definir(escopo, url, valor, maxAge);
+          memset(valor, 0, sizeof valor);
+        }
+      }
+    }
+    pos = fim;
+    while (pos < nCabs && (cabs[pos] == '\r' || cabs[pos] == '\n')) pos++;
+  }
+}
+
 #ifdef NV_IOS
 /* iOS nao tem libcurl: sem isto todo rede_pedir voltava REDE_INDISPONIVEL em
  * 0 ms (as fontes do AIOStreams ficavam em "All 0"). O pedido bufferizado
  * comum vai pelo NSURLSession do hospedeiro (nv_host_http), que segue
- * redirects sozinho; o que ele nao cumpre (corpo em fluxo, janela, 3xx
- * devolvido, mesmo host, TLS pessoal) continua indisponivel. */
+ * redirects com ephemeralSessionConfiguration e remove Authorization/Cookie em
+ * qualquer salto (tests/ios_m2_http.m). Assim !p->seguir pode rodar para JSON/
+ * AIOStreams sem vazar cabecalhos; Set-Cookie nao exposto cai em Basic RAM. */
 static int pedidoHostParar(void *context) { return pedidoParar((PedidoCtx *)context); }
 static int pedidoHost(PedidoCtx *c, RedeResposta *r) {
   const RedePedido *p = c->p;
-  char erro[200], *cabs = NULL, *corpo = NULL;
+  char erro[200], *cabs = NULL, *corpo = NULL, escopo[96], cookieCab[600];
   size_t n = 1;
   unsigned k;
-  int st = 0, retry = 0;
+  int st = 0, retry = 0, temEscopo, temCookie = 0;
   long bytes = 0;
-  if (p->receber_corpo || p->janela_corpo_ms || p->intervalo || !p->seguir ||
+  if (p->receber_corpo || p->janela_corpo_ms || p->intervalo || (p->sonda && !p->seguir) ||
       p->mesmo_host || p->tls_pessoal || p->ca_arquivo ||
       (p->n_corpo && strnlen((const char *)p->corpo, p->n_corpo) != p->n_corpo)) {
     r->erro = REDE_INDISPONIVEL; return 0;
   }
-  for (k = 0; p->cabecalhos && p->cabecalhos[k]; k++) n += strlen(p->cabecalhos[k]) + 1;
+  temEscopo = pedidoAioExtrairEscopo(p->cabecalhos, escopo, sizeof escopo, &temCookie);
+  cookieCab[0] = 0;
+  if (temEscopo && !temCookie && !p->seguir && !strncasecmp(p->url, "https://", 8))
+    rede_aio_sessao_cabecalho(escopo, p->url, cookieCab, sizeof cookieCab);
+  for (k = 0; p->cabecalhos && p->cabecalhos[k]; k++) {
+    if (!strncasecmp(p->cabecalhos[k], "X-Nuvio-Aio-Scope:", 18)) continue;
+    n += strlen(p->cabecalhos[k]) + 1;
+  }
+  if (cookieCab[0]) n += strlen(cookieCab) + 1;
   if (!(cabs = (char *)malloc(n))) { r->erro = REDE_MEMORIA; return 0; }
   cabs[0] = 0;
-  for (k = 0; p->cabecalhos && p->cabecalhos[k]; k++) { strcat(cabs, p->cabecalhos[k]); strcat(cabs, "\n"); }
+  for (k = 0; p->cabecalhos && p->cabecalhos[k]; k++) {
+    if (!strncasecmp(p->cabecalhos[k], "X-Nuvio-Aio-Scope:", 18)) continue;
+    strcat(cabs, p->cabecalhos[k]); strcat(cabs, "\n");
+  }
+  if (cookieCab[0]) { strcat(cabs, cookieCab); strcat(cabs, "\n"); memset(cookieCab, 0, sizeof cookieCab); }
   if (p->n_corpo && !(corpo = strndup((const char *)p->corpo, p->n_corpo))) {
     free(cabs); r->erro = REDE_MEMORIA; return 0;
   }
-  if (pedidoParar(c)) { free(cabs); free(corpo); return 0; }
+  if (pedidoParar(c)) { memset(cabs, 0, n); free(cabs); free(corpo); return 0; }
   r->corpo = nv_host_http_limit_cancel(p->metodo ? p->metodo : "GET", p->url, cabs, corpo,
                           (int)(c->prazo - pedidoAgoraMs()), c->tetoCorpo,
                           pedidoHostParar, c, &st, &retry, &bytes, erro, sizeof erro);
-  free(cabs); free(corpo);
+  memset(cabs, 0, n); free(cabs); free(corpo);
   r->status = st; r->retry_after_s = retry;
   if (pedidoParar(c)) { free(r->corpo); r->corpo = NULL; return 0; }
   if (!r->corpo) { r->erro = bytes == -1 ? REDE_LIMITE_CORPO : REDE_TRANSPORTE; return 0; }
@@ -327,8 +401,8 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   const char *metodo;
   const void *corpo;
   size_t nCorpo;
-  char url[4096], origem[300], origemPessoal[300];
-  int tls, headersPermitidos = 1, hop, ok = 0;
+  char url[4096], origem[300], origemPessoal[300], escopo[96], cookieCab[600];
+  int tls, headersPermitidos = 1, hop, ok = 0, temEscopo = 0, temCookie = 0;
   if (!r) return 0;
   memset(r, 0, sizeof *r); memset(&c, 0, sizeof c);
   c.p = p; c.r = r;
@@ -362,6 +436,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   curl = curl_init();
   if (!curl) { r->erro = REDE_MEMORIA; goto fim; }
   strcpy(url, p->url); corpo = p->corpo; nCorpo = p->n_corpo;
+  temEscopo = pedidoAioExtrairEscopo(p->cabecalhos, escopo, sizeof escopo, &temCookie);
   for (hop = 0; ; hop++) {
     long status = 0;
     uint64_t agora;
@@ -372,6 +447,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
     if (lista) { slist_free(lista); lista = NULL; }
     for (k = 0; p->cabecalhos && p->cabecalhos[k]; k++) {
       void *nova;
+      if (!strncasecmp(p->cabecalhos[k], "X-Nuvio-Aio-Scope:", 18)) continue;
       /* #203: Range is not a credential and must reach the CDN a debrid link
        * redirects to; without it every speed-test connection read byte 0 (200)
        * and the extra Android connections were never summed. */
@@ -379,6 +455,13 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
       nova = slist_append(lista, p->cabecalhos[k]);
       if (!nova) { r->erro = REDE_MEMORIA; break; }
       lista = nova;
+    }
+    if (!r->erro && headersPermitidos && temEscopo && !temCookie && !p->seguir && tls &&
+        rede_aio_sessao_cabecalho(escopo, url, cookieCab, sizeof cookieCab)) {
+      void *nova = slist_append(lista, cookieCab);
+      memset(cookieCab, 0, sizeof cookieCab);
+      if (!nova) r->erro = REDE_MEMORIA;
+      else lista = nova;
     }
     if (r->erro) break;
     agora = pedidoAgoraMs();
@@ -460,6 +543,8 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
         r->corpo = calloc(1, 1);
         if (!r->corpo) { r->erro = REDE_MEMORIA; break; }
       }
+      if (temEscopo && !p->seguir && tls && !strcmp(origem, origemPessoal))
+        pedidoAioCapturarSetCookie(escopo, url, r->cabecalhos, r->n_cabecalhos);
       ok = 1; break;
     }
     if (hop >= 5 || curl_getinfo(curl, INFO_REDIRECT_URL, &destino) || !destino) {

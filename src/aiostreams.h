@@ -37,10 +37,13 @@ typedef struct {
   int legendas, detalhes, detalhesOmitidos, search, estatisticas, erros, filtrados, searchAtiva, p2pInstancia;
   char versaoInstancia[40], canal[24];
   int evidencias, evidenceOmitted, responseValid;
+  int searchEvidencias, searchStats, searchErros, searchEvidenceOmitted;
   AioEvidencia evidencia[AIO_EVIDENCE_MAX];
   AioLegenda legenda[AIO_MAX];
   AioRegra detalhe[AIO_DETAIL_MAX];
-  char nome[96], versao[40], host[256], resumo[8][256];
+  char nome[96], versao[40], host[256], apiBase[1024], configId[256], variant[256], resumo[8][256];
+  int parentConfigPresent, variantsPresent;
+  char variantSummary[64];
   int regraCache, regraUncached;
   char resolucaoObrigatoria[128], resolucaoExcluida[128], idiomaPreferido[128];
   int catalogTotal, catalogOmitted;
@@ -61,6 +64,25 @@ void aio_search(AioSnapshot *s, const char *json);
 void aio_capability(AioCapability *capability, int http);
 unsigned long long aio_identidade(const char *s);
 void aio_evidence(AioSnapshot *s, const char *entry, const char *end, int error, int search);
+typedef struct {
+  char origin[256];
+  char api_base[1024];
+  char config_id[256];
+  char variant[256];
+  int is_alias;
+  int is_embedded;
+  int has_subpath;
+} AioIdentidade;
+
+int aio_api_base(const char *url, char *base, size_t n);
+int aio_identidade_url(const char *url, AioIdentidade *out);
+int aio_url_mesma_origem(const char *a, const char *b);
+int aio_extrair_cookie_sessao(const char *headers, size_t headersLen, char *valueOut, size_t n);
+int aio_transporte_permite_edicao(void);
+int aio_user_create_body(const char *configJson, const char *password, char **outBody, size_t *outLen);
+int aio_session_response_valid(const char *json);
+int aio_user_created_info(const char *json, char *uuidOut, size_t nUuid);
+
 #ifdef NV_SHOT_HOOKS
 void aio_shot(const AioSnapshot *s);
 #endif

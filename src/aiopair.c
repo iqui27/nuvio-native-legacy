@@ -22,8 +22,11 @@
 static pthread_mutex_t pairLock = PTHREAD_MUTEX_INITIALIZER;
 static unsigned generation;
 static int state, ready;
-static char pairUrl[512], savedAuth[2048], savedOrigin[256];
-typedef struct { unsigned generation; char origin[256], id[40], tv[40], phone[40]; } Pair;
+static char pairUrl[512], savedAuth[2048], savedOrigin[256], expectedOrigin[256];
+typedef struct {
+  unsigned generation;
+  char recUrl[256], origin[256], apiBase[1024], id[40], tv[40], phone[40], nonce[40];
+} Pair;
 static int active(Pair *p) {
   pthread_mutex_lock(&pairLock); int ok=p->generation==generation; pthread_mutex_unlock(&pairLock); return ok;
 }
@@ -36,10 +39,11 @@ static void publish(Pair *p,int next) {
   pthread_mutex_unlock(&pairLock);
 }
 static char *request(Pair *p,const char *op,const char *result,const char *reason,int *status) {
-  char url[768]; snprintf(url,sizeof url,"%s/v1/aiopair/%s",NV_REC_URL,p->id);
+  char url[768]; snprintf(url,sizeof url,"%s/v1/aiopair/%s",p->recUrl,p->id);
   Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w); jsw_cs(&w,"op",op);
   if(!strcmp(op,"create")) {
     jsw_cs(&w,"origin",p->origin); jsw_cs(&w,"tv",p->tv); jsw_cs(&w,"phone",p->phone);
+    if(p->nonce[0]) jsw_cs(&w,"nonce",p->nonce);
   } else jsw_cs(&w,"key",p->tv);
   if(result) jsw_cs(&w,"state",result);
   if(reason) jsw_cs(&w,"reason",reason);
@@ -74,7 +78,7 @@ static void *run(void *arg) {
   if(!active(p)) goto close;
   pthread_mutex_lock(&pairLock);
   if(p->generation==generation) {
-    snprintf(pairUrl,sizeof pairUrl,"%s/aio/#%s",NV_REC_URL,p->phone); state=AIOPAIR_WAITING;
+    snprintf(pairUrl,sizeof pairUrl,"%s/aio/#%s",p->recUrl,p->phone); state=AIOPAIR_WAITING;
   }
   pthread_mutex_unlock(&pairLock);
   time_t until=time(NULL)+300;
@@ -92,18 +96,22 @@ static void *run(void *arg) {
     }
     failedPolls=0;
     if(body) {
-      char origin[256]={0},uuid[128]={0},password[769]={0},auth[2048]={0},credentials[1024]={0};
+      char origin[256]={0},uuid[128]={0},password[769]={0},nonce[48]={0},auth[2048]={0},credentials[1024]={0};
       js_texto_raiz(body,"origin",origin,sizeof origin); js_texto_raiz(body,"uuid",uuid,sizeof uuid);
-      js_texto_raiz(body,"password",password,sizeof password); wipe(body);
+      js_texto_raiz(body,"password",password,sizeof password); js_texto_raiz(body,"nonce",nonce,sizeof nonce); wipe(body);
       if(uuid[0] && active(p)) {
         publish(p,AIOPAIR_CHECKING);
-        const char *reason=!strcmp(origin,p->origin)?"auth":"origin";
-        int valid=!strcmp(origin,p->origin) && strspn(uuid,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")==strlen(uuid) && password[0];
+        int originOk = !strcasecmp(origin,p->origin);
+        int nonceOk = !nonce[0] || !strcmp(nonce,p->nonce);
+        const char *reason = (originOk && nonceOk) ? "auth" : "origin";
+        int valid = originOk && nonceOk &&
+          strspn(uuid,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")==strlen(uuid) && password[0];
         snprintf(credentials,sizeof credentials,"%s:%s",uuid,password);
         valid=valid && aio_basic(credentials,auth,sizeof auth);
-        memset(credentials,0,sizeof credentials); memset(uuid,0,sizeof uuid); memset(password,0,sizeof password);
+        memset(credentials,0,sizeof credentials); memset(uuid,0,sizeof uuid); memset(password,0,sizeof password); memset(nonce,0,sizeof nonce);
         if(valid) {
-          char url[320]; snprintf(url,sizeof url,"%s/api/v1/user",p->origin);
+          const char *epBase = p->apiBase[0] ? p->apiBase : p->origin;
+          char url[1280]; snprintf(url,sizeof url,"%s/api/v1/user",epBase);
           const char *headers[]={auth,"Cache-Control: no-store",NULL};
           RedePedido q={.url=url,.cabecalhos=headers,.prazo_ms=12000,.max_bytes=1024*1024,.seguir=0};
           RedeResposta r={0}; rede_pedir(&q,&r);
@@ -113,7 +121,8 @@ static void *run(void *arg) {
           reason=r.erro!=REDE_OK?"network":r.status==429 || r.status>=500?"server":
             r.status==401 || r.status==403?"auth":"response";
           if(snapshot) { memset(snapshot,0,sizeof *snapshot); free(snapshot); }
-          if(r.corpo) memset(r.corpo,0,strlen(r.corpo)); rede_resposta_limpar(&r);
+          if(r.corpo) memset(r.corpo,0,strlen(r.corpo));
+          rede_resposta_limpar(&r);
         }
         if(active(p)) {
           int confirmed=0;
@@ -148,28 +157,56 @@ done:
 }
 void aiopair_close(void) {
   pthread_mutex_lock(&pairLock); generation++; state=AIOPAIR_OFF; ready=0;
-  memset(savedAuth,0,sizeof savedAuth); memset(savedOrigin,0,sizeof savedOrigin); memset(pairUrl,0,sizeof pairUrl);
+  memset(savedAuth,0,sizeof savedAuth); memset(savedOrigin,0,sizeof savedOrigin);
+  memset(pairUrl,0,sizeof pairUrl); memset(expectedOrigin,0,sizeof expectedOrigin);
   pthread_mutex_unlock(&pairLock);
 }
-int aiopair_start(const char *origin) {
-  aiopair_close(); char parsed[256];
-  if(strncmp(NV_REC_URL,"https://",8) || strlen(NV_REC_URL)+sizeof "/aio/#"-1+32>QR_MAX_BYTES ||
-     !aio_url(origin,parsed,sizeof parsed) || strcmp(origin,parsed) || strncmp(origin,"https://",8)) {
+int aiopair_start_escopo(const char *origin, const char *apiBase) {
+  aiopair_close();
+  char recUrl[256]={0}, parsed[256]={0}, parsedBase[1024]={0};
+  if(!nv_rec_url_copiar(recUrl,sizeof recUrl) || !recUrl[0])
+    snprintf(recUrl,sizeof recUrl,"%s",NV_REC_URL);
+  size_t rlen = strlen(recUrl);
+  while(rlen > 0 && recUrl[rlen-1] == '/') recUrl[--rlen] = 0;
+  if(strncmp(recUrl,"https://",8) || rlen+sizeof "/aio/#"-1+32>QR_MAX_BYTES ||
+     !aio_url(origin,parsed,sizeof parsed) || strcasecmp(origin,parsed) || strncmp(origin,"https://",8)) {
     pthread_mutex_lock(&pairLock); state=AIOPAIR_UNAVAILABLE; pthread_mutex_unlock(&pairLock); return 0;
+  }
+  if(apiBase && *apiBase) {
+    if(!aio_api_base(apiBase,parsedBase,sizeof parsedBase) || !aio_url_mesma_origem(parsed,parsedBase)) {
+      pthread_mutex_lock(&pairLock); state=AIOPAIR_UNAVAILABLE; pthread_mutex_unlock(&pairLock); return 0;
+    }
+  } else {
+    snprintf(parsedBase,sizeof parsedBase,"%s",parsed);
   }
   pthread_mutex_lock(&pairLock); state=AIOPAIR_UNAVAILABLE; pthread_mutex_unlock(&pairLock);
   Pair *p=calloc(1,sizeof *p); if(!p) return 0;
-  snprintf(p->origin,sizeof p->origin,"%s",origin);
-  char random[40];
-  if(!randomKey(p->tv) || !randomKey(random)) { memset(p,0,sizeof *p); free(p); return 0; }
+  snprintf(p->recUrl,sizeof p->recUrl,"%s",recUrl);
+  snprintf(p->origin,sizeof p->origin,"%s",parsed);
+  snprintf(p->apiBase,sizeof p->apiBase,"%s",parsedBase);
+  char random[40], nonceRaw[40];
+  if(!randomKey(p->tv) || !randomKey(random) || !randomKey(nonceRaw)) { memset(p,0,sizeof *p); free(p); return 0; }
   int at=0; for(int i=0;random[i];i++) if(random[i]!='-') p->phone[at++]=random[i];
-  memcpy(p->id,p->phone,8); p->id[8]=0; memset(random,0,sizeof random);
-  pthread_mutex_lock(&pairLock); p->generation=generation; state=AIOPAIR_STARTING; pthread_mutex_unlock(&pairLock);
+  int nat=0; for(int i=0;nonceRaw[i];i++) if(nonceRaw[i]!='-') p->nonce[nat++]=nonceRaw[i];
+  memcpy(p->id,p->phone,8); p->id[8]=0; memset(random,0,sizeof random); memset(nonceRaw,0,sizeof nonceRaw);
+  pthread_mutex_lock(&pairLock); p->generation=generation; state=AIOPAIR_STARTING;
+  snprintf(expectedOrigin,sizeof expectedOrigin,"%s",p->origin);
+  pthread_mutex_unlock(&pairLock);
   pthread_t t; if(pthread_create(&t,NULL,run,p)) { publish(p,AIOPAIR_UNAVAILABLE); free(p); return 0; }
   pthread_detach(t); return 1;
 }
+int aiopair_start(const char *origin) {
+  return aiopair_start_escopo(origin, NULL);
+}
 int aiopair_state(char *url,size_t n) {
   pthread_mutex_lock(&pairLock); int s=state; if(url && n) snprintf(url,n,"%s",pairUrl); pthread_mutex_unlock(&pairLock); return s;
+}
+int aiopair_expected_origin(char *origin,size_t n) {
+  pthread_mutex_lock(&pairLock);
+  if(origin && n) snprintf(origin,n,"%s",expectedOrigin);
+  int ok = expectedOrigin[0] != 0;
+  pthread_mutex_unlock(&pairLock);
+  return ok;
 }
 int aiopair_take(char *auth,size_t n,char *origin,size_t no) {
   pthread_mutex_lock(&pairLock); int r=ready;

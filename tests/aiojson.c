@@ -1,0 +1,246 @@
+#include "aiojson.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void testLosslessParseAndDuplicates(void) {
+  AioJsonArena arena;
+  assert(aiojson_arena_init(&arena, 256 * 1024));
+
+  const char *dup1 = "{\"a\":1,\"a\":2}";
+  AioJsonDoc doc;
+  assert(aiojson_parse(&arena, dup1, strlen(dup1), &doc) == AIOJSON_ERR_DUP_KEY);
+
+  aiojson_arena_reset(&arena);
+  const char *dupEsc = "{\"a\":1,\"\\u0061\":2}";
+  assert(aiojson_parse(&arena, dupEsc, strlen(dupEsc), &doc) == AIOJSON_ERR_DUP_KEY);
+
+  aiojson_arena_reset(&arena);
+  const char *dupNested = "{\"x\":{\"k\":1,\"k\":2}}";
+  assert(aiojson_parse(&arena, dupNested, strlen(dupNested), &doc) == AIOJSON_ERR_DUP_KEY);
+
+  aiojson_arena_reset(&arena);
+  const char *badTrail = "{\"a\":1} garbage";
+  assert(aiojson_parse(&arena, badTrail, strlen(badTrail), &doc) == AIOJSON_ERR_SYNTAX);
+
+  aiojson_arena_reset(&arena);
+  const char *badNum = "{\"a\":01}";
+  assert(aiojson_parse(&arena, badNum, strlen(badNum), &doc) == AIOJSON_ERR_SYNTAX);
+
+  aiojson_arena_reset(&arena);
+  const char *badSurrogate = "{\"a\":\"\\uD800\"}";
+  assert(aiojson_parse(&arena, badSurrogate, strlen(badSurrogate), &doc) == AIOJSON_ERR_UTF8);
+
+  aiojson_arena_reset(&arena);
+  const char *rawNullUd = "{\"success\":true,\"data\":{\"userData\":null}}";
+  assert(aiojson_parse_user_raw(&arena, rawNullUd, strlen(rawNullUd), &doc, NULL, NULL, NULL, 0) == AIOJSON_ERR_SHAPE);
+
+  aiojson_arena_free(&arena);
+}
+
+static void testSpanPatchingPreservesLossless(void) {
+  AioJsonArena arena;
+  assert(aiojson_arena_init(&arena, 512 * 1024));
+
+  const char *envelope =
+    "{\n"
+    "  \"success\": true,\n"
+    "  \"data\": {\n"
+    "    \"encryptedPassword\": \"ENC_SECRET\",\n"
+    "    \"userData\": {\n"
+    "      \"parentConfig\": \"parent-uuid-01\",\n"
+    "      \"bigId\": 9007199254740993,\n"
+    "      \"negBig\": -9007199254740999,\n"
+    "      \"utf8Esc\": \"Caf\\u00e9 \\uD83D\\uDE80\\/path\",\n"
+    "      \"emptyStr\": \"\",\n"
+    "      \"explicitNull\": null,\n"
+    "      \"excludeUncached\": false,\n"
+    "      \"presets\": [\n"
+    "        {\"type\":\"torrentio\",\"bigToken\":9007199254740995,\"enabled\":true},\n"
+    "        {\"type\":\"comet\",\"unknownBlob\":{\"k\":\"\\u0041\"},\"enabled\":false},\n"
+    "        {\"type\":\"mediafusion\",\"enabled\":true}\n"
+    "      ],\n"
+    "      \"variants\": [{\"name\":\"TV\",\"enabled\":true},{\"name\":\"Phone\",\"enabled\":false}],\n"
+    "      \"futureUnknown\": {\"keepMe\": 1.2500, \"arr\": [3, 1, 2]}\n"
+    "    }\n"
+    "  }\n"
+    "}";
+
+  AioJsonDoc ud;
+  int hasParent = 0, hasVariants = 0;
+  char varSum[32] = "";
+  assert(aiojson_parse_user_raw(&arena, envelope, strlen(envelope), &ud,
+                                &hasParent, &hasVariants, varSum, sizeof varSum) == AIOJSON_OK);
+  assert(hasParent == 1 && hasVariants == 1 && !strcmp(varSum, "1/2"));
+
+  // Check absent vs null vs empty string + exact int64 > 2^53.
+  assert(aiojson_path(ud.root, "notPresent") == NULL);
+  const AioJsonNode *nullNode = aiojson_path(ud.root, "explicitNull");
+  assert(nullNode && nullNode->type == AIOJSON_NULL);
+  const AioJsonNode *emptyNode = aiojson_path(ud.root, "emptyStr");
+  assert(emptyNode && emptyNode->type == AIOJSON_STRING && emptyNode->u.str.len == 0);
+  int64_t big = 0, negBig = 0;
+  assert(aiojson_node_int64(&ud, aiojson_path(ud.root, "bigId"), &big) && big == 9007199254740993LL);
+  assert(aiojson_node_int64(&ud, aiojson_path(ud.root, "negBig"), &negBig) && negBig == -9007199254740999LL);
+
+  // Batch span patches: replace excludeUncached, reorder presets [2,0,1], delete emptyStr, insert formatter.
+  AioJsonPatchList patches;
+  aiojson_patch_init(&patches);
+  assert(aiojson_patch_set_key(&ud, ud.root, "excludeUncached", "true", &patches));
+  assert(aiojson_patch_delete_key(ud.root, "emptyStr", &patches));
+  const size_t order[3] = {2, 0, 1};
+  assert(aiojson_patch_array_reorder(&ud, aiojson_obj_get(ud.root, "presets"), order, 3, &patches));
+  assert(aiojson_patch_set_key(&ud, ud.root, "customScalar", "42", &patches));
+
+  char *patched = NULL;
+  size_t patchedLen = 0;
+  assert(aiojson_apply(&arena, &ud, &patches, &patched, &patchedLen) == AIOJSON_OK);
+  aiojson_patch_free(&patches);
+
+  // Verify unedited lossless artifacts survived byte-for-byte.
+  assert(strstr(patched, "\"parentConfig\": \"parent-uuid-01\""));
+  assert(strstr(patched, "\"bigId\": 9007199254740993"));
+  assert(strstr(patched, "\"negBig\": -9007199254740999"));
+  assert(strstr(patched, "\"utf8Esc\": \"Caf\\u00e9 \\uD83D\\uDE80\\/path\""));
+  assert(strstr(patched, "\"explicitNull\": null"));
+  assert(strstr(patched, "\"futureUnknown\": {\"keepMe\": 1.2500, \"arr\": [3, 1, 2]}"));
+  assert(strstr(patched, "9007199254740995"));
+  assert(strstr(patched, "\"k\":\"\\u0041\""));
+  assert(!strstr(patched, "\"emptyStr\""));
+
+  // Check reordered presets order and array add/remove/replace.
+  AioJsonDoc pDoc;
+  assert(aiojson_parse(&arena, patched, patchedLen, &pDoc) == AIOJSON_OK);
+  const AioJsonNode *presets = aiojson_obj_get(pDoc.root, "presets");
+  char t0[32], t1[32], t2[32];
+  assert(aiojson_node_str(aiojson_path(presets, "0.type"), t0, sizeof t0) && !strcmp(t0, "mediafusion"));
+  assert(aiojson_node_str(aiojson_path(presets, "1.type"), t1, sizeof t1) && !strcmp(t1, "torrentio"));
+  assert(aiojson_node_str(aiojson_path(presets, "2.type"), t2, sizeof t2) && !strcmp(t2, "comet"));
+
+  AioJsonPatchList arrPatches;
+  aiojson_patch_init(&arrPatches);
+  assert(aiojson_patch_array_remove(presets, 1, &arrPatches));
+  assert(aiojson_patch_array_insert(&pDoc, presets, 1, "{\"type\":\"inserted\"}", &arrPatches));
+  // Replacing and inserting at different elements cleanly:
+  aiojson_patch_free(&arrPatches);
+  aiojson_patch_init(&arrPatches);
+  assert(aiojson_patch_array_replace(presets, 0, "{\"type\":\"replaced\"}", &arrPatches));
+  assert(aiojson_patch_array_insert(&pDoc, presets, 3, "{\"type\":\"tail\"}", &arrPatches));
+  char *arrOut = NULL; size_t arrOutLen = 0;
+  assert(aiojson_apply(&arena, &pDoc, &arrPatches, &arrOut, &arrOutLen) == AIOJSON_OK);
+  aiojson_patch_free(&arrPatches);
+
+  AioJsonDoc arrDoc;
+  assert(aiojson_parse(&arena, arrOut, arrOutLen, &arrDoc) == AIOJSON_OK);
+  assert(aiojson_obj_get(arrDoc.root, "presets")->u.arr.count == 4);
+  assert(aiojson_node_str(aiojson_path(arrDoc.root, "presets.0.type"), t0, sizeof t0) && !strcmp(t0, "replaced"));
+  assert(aiojson_node_str(aiojson_path(arrDoc.root, "presets.3.type"), t0, sizeof t0) && !strcmp(t0, "tail"));
+
+  // Check PUT /api/v1/user envelope wrapping preserves verbatim userData.
+  char *putBody = NULL; size_t putLen = 0;
+  assert(aiojson_build_put_body(&arena, patched, patchedLen, &putBody, &putLen));
+  assert(!strncmp(putBody, "{\"config\":", 10) && putBody[putLen - 1] == '}');
+  assert(strstr(putBody, "9007199254740993"));
+
+  aiojson_arena_free(&arena);
+}
+
+static void testReconcileConflictDiffAndUndo(void) {
+  AioJsonArena arena;
+  assert(aiojson_arena_init(&arena, 256 * 1024));
+
+  const char *r0 =
+    "{\"excludeUncached\":false,\"apiKey\":\"REAL_SECRET_KEY\",\"other\":\"keep\","
+    "\"big\":9007199254740993,\"parentConfig\":\"p1\"}";
+  char *draft = NULL; size_t draftLen = 0;
+  assert(aiojson_set_path_raw(&arena, r0, strlen(r0), "excludeUncached", "true", &draft, &draftLen) == AIOJSON_OK);
+  assert(aiojson_set_path_raw(&arena, draft, draftLen, "nested.flag", "true", &draft, &draftLen) == AIOJSON_OK);
+
+  const char *paths[] = {"excludeUncached", "nested.flag", "apiKey"};
+  AioJsonDoc d0, dDraft;
+  assert(aiojson_parse(&arena, r0, strlen(r0), &d0) == AIOJSON_OK);
+  assert(aiojson_parse(&arena, draft, draftLen, &dDraft) == AIOJSON_OK);
+
+  // Masked diff must never expose secret values if apiKey were edited.
+  char *secretDraft = NULL; size_t secretDraftLen = 0;
+  assert(aiojson_set_path_raw(&arena, draft, draftLen, "apiKey", "\"NEW_SECRET\"", &secretDraft, &secretDraftLen) == AIOJSON_OK);
+  AioJsonDoc dSec;
+  assert(aiojson_parse(&arena, secretDraft, secretDraftLen, &dSec) == AIOJSON_OK);
+  AioJsonDiffItem diffs[4];
+  int nd = aiojson_diff_paths(&arena, &d0, &dSec, paths, 3, diffs, 4);
+  assert(nd == 3);
+  assert(!strcmp(diffs[0].path, "excludeUncached") && !strcmp(diffs[0].before, "false") && !strcmp(diffs[0].after, "true"));
+  assert(!strcmp(diffs[1].path, "nested.flag") && !strcmp(diffs[1].before, "(ausente)") && !strcmp(diffs[1].after, "true"));
+  assert(!strcmp(diffs[2].path, "apiKey") && !strcmp(diffs[2].before, "***") && !strcmp(diffs[2].after, "***"));
+
+  // Reconcile when R1 changed an independent key -> MERGED preserving R1's change and R0's big int.
+  const char *r1Other =
+    "{\"excludeUncached\":false,\"apiKey\":\"REAL_SECRET_KEY\",\"other\":\"remote_updated\","
+    "\"big\":9007199254740993,\"parentConfig\":\"p1\"}";
+  char *merged = NULL; size_t mergedLen = 0;
+  char conflict[128] = "";
+  AioJsonReconcileStatus st = aiojson_reconcile(&arena, r0, strlen(r0), draft, draftLen,
+                                                r1Other, strlen(r1Other), paths, 2,
+                                                conflict, sizeof conflict, &merged, &mergedLen);
+  assert(st == AIOJSON_RECONCILE_MERGED);
+  assert(strstr(merged, "\"other\":\"remote_updated\""));
+  assert(strstr(merged, "\"excludeUncached\":true"));
+  assert(strstr(merged, "\"flag\":true"));
+  assert(strstr(merged, "9007199254740993"));
+
+  // Conflict when R1 changed the same edited field differently.
+  const char *r1Conflict =
+    "{\"excludeUncached\":null,\"apiKey\":\"REAL_SECRET_KEY\",\"other\":\"keep\"}";
+  st = aiojson_reconcile(&arena, r0, strlen(r0), draft, draftLen,
+                         r1Conflict, strlen(r1Conflict), paths, 2,
+                         conflict, sizeof conflict, &merged, &mergedLen);
+  assert(st == AIOJSON_RECONCILE_CONFLICT && !strcmp(conflict, "excludeUncached"));
+
+  // Surgical Undo after independent remote edit on `laterRemote`.
+  const char *postSaveR1 =
+    "{\"excludeUncached\":true,\"nested\":{\"flag\":true},\"apiKey\":\"REAL_SECRET_KEY\","
+    "\"other\":\"remote_updated\",\"laterRemote\":\"must_survive\",\"big\":9007199254740993}";
+  char *undone = NULL; size_t undoneLen = 0;
+  st = aiojson_reconcile(&arena, draft, draftLen, r0, strlen(r0),
+                         postSaveR1, strlen(postSaveR1), paths, 2,
+                         conflict, sizeof conflict, &undone, &undoneLen);
+  assert(st == AIOJSON_RECONCILE_MERGED);
+  AioJsonDoc dUndo;
+  assert(aiojson_parse(&arena, undone, undoneLen, &dUndo) == AIOJSON_OK);
+  int exc = 1;
+  assert(aiojson_node_bool(aiojson_obj_get(dUndo.root, "excludeUncached"), &exc) && exc == 0);
+  // nested.flag was absent in r0, so restoring r0 removes flag while preserving laterRemote!
+  assert(aiojson_path(dUndo.root, "nested.flag") == NULL);
+  char later[64];
+  assert(aiojson_node_str(aiojson_obj_get(dUndo.root, "laterRemote"), later, sizeof later) && !strcmp(later, "must_survive"));
+  int64_t big = 0;
+  assert(aiojson_node_int64(&dUndo, aiojson_obj_get(dUndo.root, "big"), &big) && big == 9007199254740993LL);
+
+  // Number precision comparison: 9007199254740993 != 9007199254740992!
+  AioJsonDoc da, db;
+  const char *ja = "{\"n\":9007199254740993}", *jb = "{\"n\":9007199254740992}";
+  assert(aiojson_parse(&arena, ja, strlen(ja), &da) == AIOJSON_OK);
+  assert(aiojson_parse(&arena, jb, strlen(jb), &db) == AIOJSON_OK);
+  assert(!aiojson_equal(&da, da.root, &db, db.root));
+
+  aiojson_arena_free(&arena);
+}
+
+static void testBoundedArenaLimit(void) {
+  AioJsonArena tiny;
+  assert(aiojson_arena_init(&tiny, 128));
+  const char *bigJson = "{\"k\":\"abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz\"}";
+  AioJsonDoc doc;
+  assert(aiojson_parse(&tiny, bigJson, strlen(bigJson), &doc) == AIOJSON_ERR_LIMIT);
+  aiojson_arena_free(&tiny);
+}
+
+int main(void) {
+  testLosslessParseAndDuplicates();
+  testSpanPatchingPreservesLossless();
+  testReconcileConflictDiffAndUndo();
+  testBoundedArenaLimit();
+  puts("aiojson: lossless span patches, duplicate key check, >2^53 int64, conflict/undo, bounded arena PASS");
+  return 0;
+}

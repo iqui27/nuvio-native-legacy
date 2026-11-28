@@ -1,9 +1,15 @@
 // Exercise the shipped TV thread against offline worker/instance fixtures.
 static const char *fixtureService="https://pair.invalid";
 #define NV_REC_URL fixtureService
+#include <stdio.h>
 #include <unistd.h>
 static int testSleep(unsigned usec) { (void)usec; return 0; }
 #define usleep testSleep
+size_t nv_rec_url_copiar(char *dst, size_t n) {
+  if (!dst || !n) return 0;
+  int w = snprintf(dst, n, "%s", fixtureService);
+  return w > 0 && (size_t)w < n ? (size_t)w : 0;
+}
 #include "../src/aiopair.c"
 #include <assert.h>
 enum { GOOD, BAD_AUTH, WRONG_ORIGIN, REDIRECT, EXPIRED, POLL_NETWORK,
@@ -57,8 +63,8 @@ int main(void) {
   for(mode=0;mode<CASES;mode++) {
     aiopair_close(); takes=instanceCalls=results=closes=0; workerOpen=0; sentResult[0]=0;
     Pair *p=calloc(1,sizeof *p); p->generation=generation;
-    strcpy(p->origin,"https://instance.invalid");
-    assert(randomKey(p->id) && randomKey(p->tv) && randomKey(p->phone));
+    strcpy(p->recUrl,NV_REC_URL); strcpy(p->origin,"https://instance.invalid");
+    assert(randomKey(p->id) && randomKey(p->tv) && randomKey(p->phone) && randomKey(p->nonce));
     assert(strcmp(p->tv,p->phone) && strcmp(p->id,p->phone));
     run(p);
     int success=mode==GOOD || mode==RETRY_CONFIRM || mode==RETRY_TAKE;
@@ -81,11 +87,11 @@ int main(void) {
   for(int failure=0;failure<2;failure++) {
     mode=failure?INSTANCE_SERVER:INSTANCE_NETWORK;
     aiopair_close(); workerOpen=0; takes=instanceCalls=results=closes=0; sentResult[0]=0;
-    Pair *p=calloc(1,sizeof *p); p->generation=generation; strcpy(p->origin,"https://instance.invalid");
+    Pair *p=calloc(1,sizeof *p); p->generation=generation; strcpy(p->recUrl,NV_REC_URL); strcpy(p->origin,"https://instance.invalid");
     assert(randomKey(p->id) && randomKey(p->tv) && randomKey(p->phone)); run(p);
     assert(closes==1 && !workerOpen);
     aiopair_close(); mode=GOOD; takes=instanceCalls=results=closes=0; sentResult[0]=0;
-    Pair *retry=calloc(1,sizeof *retry); retry->generation=generation; strcpy(retry->origin,"https://instance.invalid");
+    Pair *retry=calloc(1,sizeof *retry); retry->generation=generation; strcpy(retry->recUrl,NV_REC_URL); strcpy(retry->origin,"https://instance.invalid");
     assert(randomKey(retry->id) && randomKey(retry->tv) && randomKey(retry->phone)); run(retry);
     char auth[2048],origin[256]; assert(aiopair_take(auth,sizeof auth,origin,sizeof origin));
     assert(!strcmp(origin,"https://instance.invalid")); memset(auth,0,sizeof auth);

@@ -664,7 +664,18 @@ static char *juntarCabs(const char *const *cab, const char *extra);
 int rede_pedir(const RedePedido *p, RedeResposta *r) {
   if (!r) return 0;
   memset(r, 0, sizeof *r);
-  // Os demais pedidos continuam indisponiveis: o XHR nao cumpre o contrato.
+  /*
+   * GATE DO TRANSPORTE .WGT (__EMSCRIPTEN__ / navegador Tizen WebApp):
+   * Em .wgt todo HTTP passa por fetch()/XHR do browser:
+   *  - Cabecalhos de sessao/credencial (Authorization, Cookie) disparam
+   *    preflight CORS ou sao cabecalhos proibidos pelo spec Fetch (Cookie e
+   *    descartado/ocultado pelo navegador e Set-Cookie HttpOnly nao e exposto ao JS);
+   *  - Metodos de mutacao (POST/PUT/DELETE) e bloqueio de redirects (!p->seguir)
+   *    nao tem garantia de isolamento cross-origin no XHR do WGT.
+   * Portanto rede_pedir() aceita apenas GET streaming publico HTTPS (ou sonda
+   * sem corpo) e recusa com REDE_INDISPONIVEL pedidos autenticados/mutacoes.
+   * A UI do AIOStreams nao deve prometer sessao/edicao PUT neste transporte.
+   */
   if (p && p->receber_corpo && p->url && !strncmp(p->url,"https://",8) &&
       (!p->metodo || !strcmp(p->metodo,"GET")) && !p->seguir && !p->cabecalhos &&
       !p->corpo && !p->n_corpo && !p->job && !p->parar && !p->intervalo &&
@@ -738,6 +749,19 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   r->erro = REDE_INDISPONIVEL;
   return 0; /* nenhum XHR: nao prometer teto, timeout ou cancel inexistentes */
 }
+
+/* No transporte .wgt, gestao de cookie aiostreams.config-session por RAM nao existe
+ * devido ao sandbox Fetch/XHR do browser (cookies HttpOnly/Cookie header indisponiveis). */
+int rede_aio_sessao_definir(const char *escopo, const char *url, const char *valor, int maxAgeSeg) {
+  (void)escopo; (void)url; (void)valor; (void)maxAgeSeg;
+  return 0;
+}
+int rede_aio_sessao_cabecalho(const char *escopo, const char *url, char *dst, size_t n) {
+  (void)escopo; (void)url;
+  if (dst && n) dst[0] = 0;
+  return 0;
+}
+void rede_aio_sessao_limpar(const char *escopo) { (void)escopo; }
 
 // Junta o vetor de cabecalhos numa string com uma linha por cabecalho.
 static char *juntarCabs(const char *const *cab, const char *extra) {
@@ -3319,6 +3343,142 @@ void rede_preparar(void) { iniciarFioCurl(); }
 static int abrir(void) { return abrirReal(); }
 void rede_preparar(void) { abrir(); }
 #endif
+
+/* Cofre volatil exclusivamente em RAM para cookie `aiostreams.config-session`.
+ * Nunca persiste em disco, nunca loga valores, isola por escopo (conta/perfil/
+ * instancia) + origem HTTPS + prefixo de subpath, e nunca reencaminha cross-origin. */
+#define AIO_JAR_SLOTS 16
+#define AIO_JAR_TTL_PADRAO_S 43200u
+typedef struct {
+  int ativo;
+  char escopo[96];
+  char origem[256];
+  char caminho[512];
+  char valor[512];
+  uint64_t expiraMs;
+} AioJarSlot;
+static pthread_mutex_t aioJarTrava = PTHREAD_MUTEX_INITIALIZER;
+static AioJarSlot aioJar[AIO_JAR_SLOTS];
+
+static uint64_t aioJarAgoraMs(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+static int aioJarLimparSlot(AioJarSlot *s) {
+  volatile char *v = (volatile char *)s->valor;
+  for (size_t i = 0; i < sizeof s->valor; i++) v[i] = 0;
+  memset(s, 0, sizeof *s);
+  return 0;
+}
+static int aioJarUrlPartes(const char *url, char *origem, size_t no, char *caminho, size_t nc) {
+  const char *p, *fim, *q, *hostFim;
+  size_t i;
+  if (!url || strncasecmp(url, "https://", 8)) return 0;
+  p = url + 8;
+  fim = p + strcspn(p, "/?#");
+  if (p == fim || memchr(p, '@', (size_t)(fim - p)) || memchr(p, '%', (size_t)(fim - p))) return 0;
+  for (const unsigned char *c = (const unsigned char *)url; *c; c++)
+    if (*c <= 32 || *c == 127 || *c == '\\') return 0;
+  hostFim = fim;
+  (void)hostFim;
+  if ((size_t)(fim - url) >= no) return 0;
+  memcpy(origem, "https://", 8);
+  for (i = 8; i < (size_t)(fim - url); i++) origem[i] = (char)tolower((unsigned char)url[i]);
+  origem[i] = 0;
+  if (*fim == '/') {
+    q = fim + strcspn(fim, "?#");
+    const char *api = strstr(fim, "/api/v1/");
+    size_t plen = api && api < q ? (size_t)(api - fim) : (size_t)(q - fim);
+    while (plen > 0 && fim[plen - 1] == '/') plen--;
+    if (plen >= nc) return 0;
+    if (plen) memcpy(caminho, fim, plen);
+    caminho[plen] = 0;
+  } else {
+    caminho[0] = 0;
+  }
+  return 1;
+}
+static int aioJarValorSeguro(const char *v) {
+  if (!v || !*v || strlen(v) >= 512) return 0;
+  for (const unsigned char *p = (const unsigned char *)v; *p; p++)
+    if (*p <= 32 || *p == 127 || *p == ';') return 0;
+  return 1;
+}
+int rede_aio_sessao_definir(const char *escopo, const char *url, const char *valor, int maxAgeSeg) {
+  char origem[256], caminho[512];
+  if (!escopo || !*escopo || strlen(escopo) >= 96 || !aioJarUrlPartes(url, origem, sizeof origem, caminho, sizeof caminho))
+    return 0;
+  if (!valor || !*valor || maxAgeSeg == 0) {
+    pthread_mutex_lock(&aioJarTrava);
+    for (int i = 0; i < AIO_JAR_SLOTS; i++) {
+      if (aioJar[i].ativo && !strcmp(aioJar[i].escopo, escopo) && !strcmp(aioJar[i].origem, origem))
+        aioJarLimparSlot(&aioJar[i]);
+    }
+    pthread_mutex_unlock(&aioJarTrava);
+    return 1;
+  }
+  if (!aioJarValorSeguro(valor)) return 0;
+  uint64_t ttl = maxAgeSeg > 0 ? (uint64_t)(maxAgeSeg > 43200 ? 43200 : maxAgeSeg) : AIO_JAR_TTL_PADRAO_S;
+  uint64_t expira = aioJarAgoraMs() + ttl * 1000u;
+  pthread_mutex_lock(&aioJarTrava);
+  int slot = -1;
+  for (int i = 0; i < AIO_JAR_SLOTS; i++) {
+    if (aioJar[i].ativo && !strcmp(aioJar[i].escopo, escopo) &&
+        !strcmp(aioJar[i].origem, origem) && !strcmp(aioJar[i].caminho, caminho)) {
+      slot = i; break;
+    }
+    if (slot < 0 && !aioJar[i].ativo) slot = i;
+  }
+  if (slot < 0) slot = 0;
+  aioJarLimparSlot(&aioJar[slot]);
+  aioJar[slot].ativo = 1;
+  snprintf(aioJar[slot].escopo, sizeof aioJar[slot].escopo, "%s", escopo);
+  snprintf(aioJar[slot].origem, sizeof aioJar[slot].origem, "%s", origem);
+  snprintf(aioJar[slot].caminho, sizeof aioJar[slot].caminho, "%s", caminho);
+  snprintf(aioJar[slot].valor, sizeof aioJar[slot].valor, "%s", valor);
+  aioJar[slot].expiraMs = expira;
+  pthread_mutex_unlock(&aioJarTrava);
+  return 1;
+}
+static int aioJarCaminhoCasa(const char *reqPath, const char *prefixo) {
+  size_t np = strlen(prefixo);
+  if (!np) return 1;
+  if (strncmp(reqPath, prefixo, np)) return 0;
+  return reqPath[np] == 0 || reqPath[np] == '/';
+}
+int rede_aio_sessao_cabecalho(const char *escopo, const char *url, char *dst, size_t n) {
+  char origem[256], caminho[512];
+  uint64_t agora;
+  int ok = 0;
+  if (dst && n) dst[0] = 0;
+  if (!escopo || !*escopo || !dst || n < 64 || !aioJarUrlPartes(url, origem, sizeof origem, caminho, sizeof caminho))
+    return 0;
+  agora = aioJarAgoraMs();
+  pthread_mutex_lock(&aioJarTrava);
+  for (int i = 0; i < AIO_JAR_SLOTS; i++) {
+    if (!aioJar[i].ativo) continue;
+    if (agora >= aioJar[i].expiraMs) { aioJarLimparSlot(&aioJar[i]); continue; }
+    if (!strcmp(aioJar[i].escopo, escopo) && !strcmp(aioJar[i].origem, origem) &&
+        aioJarCaminhoCasa(caminho, aioJar[i].caminho)) {
+      int w = snprintf(dst, n, "Cookie: aiostreams.config-session=%s", aioJar[i].valor);
+      ok = w > 0 && (size_t)w < n;
+      if (!ok) dst[0] = 0;
+      break;
+    }
+  }
+  pthread_mutex_unlock(&aioJarTrava);
+  return ok;
+}
+void rede_aio_sessao_limpar(const char *escopo) {
+  pthread_mutex_lock(&aioJarTrava);
+  for (int i = 0; i < AIO_JAR_SLOTS; i++) {
+    if (!aioJar[i].ativo) continue;
+    if (!escopo || !*escopo || !strcmp(aioJar[i].escopo, escopo))
+      aioJarLimparSlot(&aioJar[i]);
+  }
+  pthread_mutex_unlock(&aioJarTrava);
+}
 
 /* Request novo isolado do handle/controles por fio dos wrappers. */
 // Trusted Mozilla bundle configured once at startup. Android's libcurl has

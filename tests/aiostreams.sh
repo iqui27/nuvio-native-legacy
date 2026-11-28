@@ -4,31 +4,41 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-aio.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 if [ ! -f src/aiostreams.h ]; then echo 'FAIL: AIOStreams contract missing'; exit 1; fi
+if [ "$(uname -s)" = "Darwin" ]; then
+  GC=(-ffunction-sections -fdata-sections -Wl,-dead_strip)
+  SDL_C=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+  SDL_L=(-L/opt/homebrew/lib -lSDL2)
+  LIVE_L=(-pthread)
+else
+  GC=(-ffunction-sections -fdata-sections -Wl,--gc-sections)
+  SDL_C=($(pkg-config --cflags sdl2))
+  SDL_L=($(pkg-config --libs sdl2))
+  LIVE_L=(-pthread -ldl -lm)
+fi
 cc tests/aiostreams.c src/aiostreams.c src/js.c src/stream_parse.c src/fontefiltro.c src/linguas.c src/badges.c -Isrc -o "$work/test" -O1 -g \
-  -ffunction-sections -fdata-sections -Wl,-dead_strip \
-  -I/opt/homebrew/include -I/opt/homebrew/include/SDL2
+  "${GC[@]}" "${SDL_C[@]}" -lm
 "$work/test"
-cc tests/aiostreams_ui.c src/aiostreams.c src/js.c src/jsw.c src/qr.c src/focus.c -Isrc -o "$work/ui" -O1 -g \
-  -ffunction-sections -fdata-sections -Wl,-dead_strip \
-  -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -L/opt/homebrew/lib -lSDL2
+cc tests/aiostreams_ui.c src/aiostreams.c src/aiojson.c src/js.c src/jsw.c src/qr.c src/focus.c -Isrc -o "$work/ui" -O1 -g \
+  "${GC[@]}" "${SDL_C[@]}" "${SDL_L[@]}" -lm
 "$work/ui"
 cc tests/aiopair_tv.c src/aiostreams.c src/js.c src/jsw.c -Isrc -o "$work/pair" -O1 -g \
-  -ffunction-sections -fdata-sections -Wl,-dead_strip
+  "${GC[@]}"
 "$work/pair" > "$work/pair.log"
-if rg -q 'synthetic-password|sample-uuid|Authorization:|instance.invalid' "$work/pair.log"; then
+if grep -qE 'synthetic-password|sample-uuid|Authorization:|instance\.invalid' "$work/pair.log"; then
   echo 'FAIL: pairing logged sensitive data'; exit 1
 fi
 cat "$work/pair.log"
 node tests/aiopair.mjs
 cc tests/aiopair_qr.c src/qr.c -Isrc -o "$work/qr" -O1 -g \
-  -ffunction-sections -fdata-sections -Wl,-dead_strip -Wno-deprecated-declarations \
-  -I/opt/homebrew/include -I/opt/homebrew/include/SDL2
+  "${GC[@]}" -Wno-deprecated-declarations "${SDL_C[@]}" "${SDL_L[@]}" -lm
 "$work/qr"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -addext subjectAltName=DNS:localhost -keyout "$work/key.pem" -out "$work/cert.pem" > "$work/cert.log" 2>&1
 cc tests/aiopair_live.c src/rede.c src/redeurl.c src/aiostreams.c src/js.c src/jsw.c -Isrc -o "$work/live" -O1 -g \
-  -ffunction-sections -fdata-sections -Wl,-dead_strip -pthread
+  "${GC[@]}" "${LIVE_L[@]}"
 node tests/aiopair_live.mjs "$work/live" "$work"
+bash tests/aiojson.sh
+bash tests/aio_session.sh
 python3 - <<'PY'
 from pathlib import Path
 source = Path('src/aiostreamsui.c').read_text()
