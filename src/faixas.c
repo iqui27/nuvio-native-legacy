@@ -1213,10 +1213,6 @@ enum { EST_FONTE = 1, EST_COR = 2, EST_RESTAURAR = 9, EST_COR_BORDA = 10,
        EST_ALVO,
        EST2_TAM, EST2_FONTE, EST2_COR, EST2_OPAC, EST2_FUNDO, EST2_POSICAO, EST2_LUGAR,
        EST2_BORDA, EST2_COR_BORDA, EST2_NEGRITO, EST2_ATRASO, EST2_RESTAURAR,
-       /* Seek test knobs (owner 28/11/2026, log 5; English only, this session only):
-        * how far before the landing thumbnail the seek goes, and the landing
-        * picture held full screen until the video plays (player.c). */
-       EST_SEEK_LEAD, EST_SEEK_SEGURAR,
        EST_TOTAL };
 static const char *const EST_ROT[EST_TOTAL] = {
   "Tamanho", "Fonte OpenSubtitles", "Cor", "Opacidade", "Fundo", "Posição", "Borda", "Atraso",
@@ -1226,8 +1222,7 @@ static const char *const EST_ROT[EST_TOTAL] = {
 #endif
   , "Editar",
   "Tamanho", "Fonte da legenda", "Cor", "Opacidade", "Fundo", "Posição", "Posição da segunda legenda",
-  "Borda", "Cor da borda", "Negrito", "Atraso", "Restaurar padrão",
-  "Seek lead (test)", "Hold landing picture (test)"
+  "Borda", "Cor da borda", "Negrito", "Atraso", "Restaurar padrão"
 };
 /* The second subtitle's setting behind each EST2_ cell (ajustes.h AJ2_*); -1 for
  * Delay (legenda2's manual offset, like the selector's Delay row) and Restore. */
@@ -1253,9 +1248,6 @@ static int estSegunda(void) { return legenda2_estado() == LEG2_ATIVA; }
 
 /* The rows on screen (positions in the grid) -> row ids above. */
 static int estLinhas[EST_TOTAL], estNLinhas;
-static int testeLead, testeSegurar;   // the seek test knobs (EST_SEEK_LEAD / EST_SEEK_SEGURAR)
-int faixas_teste_lead_ms(void) { return testeLead * 500; }
-int faixas_teste_segurar(void) { return testeSegurar; }
 #if ASS_NOVO
 static int sincPesada;   // Picture sync: 0 = Left/Right edit normal scenes, 1 = busy scenes
 static void escolherLegenda(int i);
@@ -1286,11 +1278,7 @@ static void estMapa(void) {
 #ifdef NV_TPK
                                EST_SINC,
 #endif
-                               EST_LIBASS,
-#ifndef __EMSCRIPTEN__
-                               EST_SEEK_LEAD, EST_SEEK_SEGURAR,
-#endif
-                               EST_RESTAURAR };
+                               EST_LIBASS, EST_RESTAURAR };
       int nL = (int)(sizeof L / sizeof L[0]);
       for (i = 0; i < nL; i++) estLinhas[estNLinhas++] = L[i];
       return;
@@ -1298,19 +1286,11 @@ static void estMapa(void) {
     /* Restore defaults stays the last cell (owner 27/10), after libass. */
     for (i = 0; i <= EST_COR_BORDA; i++) if (i != EST_RESTAURAR) estLinhas[estNLinhas++] = i;
     estLinhas[estNLinhas++] = EST_LIBASS;
-#ifndef __EMSCRIPTEN__
-    estLinhas[estNLinhas++] = EST_SEEK_LEAD;
-    estLinhas[estNLinhas++] = EST_SEEK_SEGURAR;
-#endif
     estLinhas[estNLinhas++] = EST_RESTAURAR;
     return;
   }
 #endif
   for (i = 0; i <= EST_COR_BORDA; i++) estLinhas[estNLinhas++] = i;
-#ifndef __EMSCRIPTEN__
-  estLinhas[estNLinhas++] = EST_SEEK_LEAD;
-  estLinhas[estNLinhas++] = EST_SEEK_SEGURAR;
-#endif
 }
 static int nEst(void) { estMapa(); return estNLinhas; }
 static int estId(int pos) { estMapa(); return pos >= 0 && pos < estNLinhas ? estLinhas[pos] : -1; }
@@ -1402,9 +1382,6 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
       break; }
 #endif
     case EST_ALVO: snprintf(dst, tam, "%s", i18n(estAlvo ? "Segunda legenda" : "Legenda principal")); break;
-    // Test knobs: English only (owner rule), never translated.
-    case EST_SEEK_LEAD: snprintf(dst, tam, "%s", faixas_teste_lead_ms() == 0 ? "0 s" : faixas_teste_lead_ms() == 500 ? "0.5 s" : "1 s"); break;
-    case EST_SEEK_SEGURAR: snprintf(dst, tam, "%s", faixas_teste_segurar() ? "On" : "Off"); break;
     case EST2_ATRASO: {
       int a = legenda2_offset_manual();
       if (!a) snprintf(dst, tam, "0 s");
@@ -1423,8 +1400,6 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
 static void ciclarEstilo(int linha) {
   VideoLegendaEstilo *e = player_leg_estilo();
   if (linha == EST_ALVO) { estAlvo = !estAlvo; estAlvoMexeu = 1; foco[FX_COL_ESTILO] = 0; return; }
-  if (linha == EST_SEEK_LEAD) { testeLead = (testeLead + 1) % 3; printf("[seek-test] seek lead %d ms\n", faixas_teste_lead_ms()); fflush(stdout); foco[FX_COL_ESTILO] = estPos(EST_SEEK_LEAD); return; }
-  if (linha == EST_SEEK_SEGURAR) { testeSegurar = !testeSegurar; printf("[seek-test] hold landing picture %s\n", testeSegurar ? "on" : "off"); fflush(stdout); foco[FX_COL_ESTILO] = estPos(EST_SEEK_SEGURAR); return; }
   if (linha == EST2_RESTAURAR) {
     ajustes_leg2_restaurar();
     legenda2_definir_offset_manual(0);

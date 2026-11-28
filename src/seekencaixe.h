@@ -21,6 +21,9 @@
                                      // (owner 28/11: never under 10 s, 1 s of slack for the keyframe
                                      // nearest a 10 s mark sitting before it; was 9.5)
 #define SEEKENCAIXE_PARADO_S  0.5    // a remote scrub ending this close to its start is no seek
+#define SEEKENCAIXE_LEAD_S    0.5    // a grid landing is sought this far before its tile: the TV
+                                     // starts ~0.45 s past the target, on the tile's keyframe
+                                     // (owner 28/11, log 6; 0 started 0.9 s past it)
 
 // The 10 s mark nearest to t (the slot seekr_encaixe is asked for).
 static inline double seekencaixe_marca(double t) {
@@ -79,6 +82,15 @@ static inline double seekencaixe_ponto(double t, double tile, double lo, double 
 // 1 = a remote scrub from `inicio` ended at raw t back where it started: no seek.
 static inline int seekencaixe_parado(double t, double inicio) {
   return fabs(t - inicio) <= SEEKENCAIXE_PARADO_S;
+}
+// The same with the start card `base` (seekencaixe_base): raw t within
+// SEEKENCAIXE_CARTAO_S of the card the scrub started on is back there too
+// (owner 28/11, log 6: start 630.55 on card 630.05, back then forward to raw
+// 629.4 snapped to the 620.50 card a second time). A first press always ends
+// at least 5 s from the start card, so it never reads as back.
+#define SEEKENCAIXE_CARTAO_S 4.5
+static inline int seekencaixe_parado_card(double t, double inicio, double base) {
+  return seekencaixe_parado(t, inicio) || fabs(t - base) < SEEKENCAIXE_CARTAO_S;
 }
 
 // 1 = this scrub is the intro skip: keep the exact point. `soFrente` = every

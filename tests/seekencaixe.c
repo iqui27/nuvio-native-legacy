@@ -65,6 +65,16 @@ int main(void) {
     CHECA(690.24 <= ate, "back near the next card: ate %.2f", ate);
     // No made tile within 5 s: the nearest 10 s mark is the card.
     CHECA(PERTO(seekencaixe_base(685.2, 690.24), 690.0) && PERTO(seekencaixe_base(683.0, -1), 680.0), "base: mark"); }
+  // Back near the start card (log 6): start 630.55 on card 630.05, raw 629.4
+  // is back at the start, not the 620.50 card again; 619.4 is one card back.
+  CHECA(seekencaixe_parado_card(629.4, 630.55, 630.05) && !seekencaixe_parado_card(619.4, 630.55, 630.05),
+        "back near the start card");
+  // Start 686.82 on card 690.23: raw 690.1 is back; the first press (696.8) is not.
+  CHECA(seekencaixe_parado_card(690.1, 686.82, 690.23) && !seekencaixe_parado_card(696.8, 686.82, 690.23),
+        "start card ahead of the playhead");
+  // A first press from 5 s before or after the start card is never back.
+  CHECA(!seekencaixe_parado_card(625.05 + 10.0, 625.05, 630.05) && !seekencaixe_parado_card(634.9 - 10.0, 634.9, 630.05),
+        "first press always moves");
   // Back then forward to the start (log 4: 603.3 -> 603.3 landed 599.99): no seek.
   CHECA(seekencaixe_parado(603.3, 603.3) && !seekencaixe_parado(613.3, 603.3), "net-zero scrub");
   printf(falhas ? "%d failure(s)\n" : "seekencaixe: all passed\n", falhas);

@@ -1130,53 +1130,8 @@ static int videoPacket(DtsRemuxGen *g, AVPacket *p, char *err, size_t errn) {
   return 0;
 }
 
-/* First VCL NAL type of a video packet (seek diagnostics, owner 28/11/2026):
- * Annex B or length-prefixed (avcC/hvcC). -1 unknown. */
-static int nalPrimeiroVcl(const AVCodecParameters *par, const uint8_t *d, int n) {
-  int hevc = par && par->codec_id == AV_CODEC_ID_HEVC, ls = 4, i;
-  if (!d || n < 5) return -1;
-  if (d[0] == 0 && d[1] == 0 && (d[2] == 1 || (d[2] == 0 && d[3] == 1))) {
-    for (i = 0; i + 3 < n; i++)
-      if (d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1) {
-        int t = hevc ? (d[i + 3] >> 1) & 63 : d[i + 3] & 31;
-        if (hevc ? t < 32 : (t >= 1 && t <= 5)) return t;
-        i += 2;
-      }
-    return -1;
-  }
-  if (par && par->extradata && par->extradata[0] == 1) {
-    if (hevc && par->extradata_size > 22) ls = (par->extradata[21] & 3) + 1;
-    else if (!hevc && par->extradata_size >= 5) ls = (par->extradata[4] & 3) + 1;
-  }
-  for (i = 0; i + ls < n;) {
-    int len = 0, k, t;
-    for (k = 0; k < ls; k++) len = (len << 8) | d[i + k];
-    i += ls;
-    if (len <= 0 || i + len > n) return -1;
-    t = hevc ? (d[i] >> 1) & 63 : d[i] & 31;
-    if (hevc ? t < 32 : (t >= 1 && t <= 5)) return t;
-    i += len;
-  }
-  return -1;
-}
-/* The seek diagnostics of one packet, in its own time base, before the rescale. */
-static void statsPkt(DtsRemuxGen *g, const AVPacket *p, AVRational tb, DtsRemuxStats *st, int video) {
-  double s0;
-  if (!st) return;
-  s0 = p->pts != AV_NOPTS_VALUE ? p->pts * av_q2d(tb) : -1.0;
-  if (video) {
-    if (st->video_pkts == 0) {
-      st->first_key = (p->flags & AV_PKT_FLAG_KEY) != 0;
-      st->first_nal = nalPrimeiroVcl(g->src->vpar, p->data, p->size);
-      st->first_dts_s = p->dts != AV_NOPTS_VALUE ? p->dts * av_q2d(tb) : -1.0;
-      st->min_vpts_s = s0;
-    } else if (s0 >= 0.0 && (st->min_vpts_s < 0.0 || s0 < st->min_vpts_s)) st->min_vpts_s = s0;
-  } else if (st->audio_pkts == 0) st->first_audio_s = s0;
-}
-
 static int writePkt(DtsRemuxGen *g, AVPacket *p, AVRational tb, AVStream *os, DtsRemuxStats *st, int video) {
   int rr;
-  statsPkt(g, p, tb, st, video);
   av_packet_rescale_ts(p, tb, os->time_base);
   if (!video && g->src->audio_offset_ms) {
     int64_t shift = av_rescale_q(g->src->audio_offset_ms, (AVRational){1, 1000}, os->time_base);
@@ -3073,53 +3028,8 @@ static int flushHlsFragment(DtsRemuxGen *g, int initOnly) {
   return g->wfail ? AVERROR(EPIPE) : ret;
 }
 
-/* First VCL NAL type of a video packet (seek diagnostics, owner 28/11/2026):
- * Annex B or length-prefixed (avcC/hvcC). -1 unknown. */
-static int nalPrimeiroVcl(const AVCodecParameters *par, const uint8_t *d, int n) {
-  int hevc = par && par->codec_id == AV_CODEC_ID_HEVC, ls = 4, i;
-  if (!d || n < 5) return -1;
-  if (d[0] == 0 && d[1] == 0 && (d[2] == 1 || (d[2] == 0 && d[3] == 1))) {
-    for (i = 0; i + 3 < n; i++)
-      if (d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1) {
-        int t = hevc ? (d[i + 3] >> 1) & 63 : d[i + 3] & 31;
-        if (hevc ? t < 32 : (t >= 1 && t <= 5)) return t;
-        i += 2;
-      }
-    return -1;
-  }
-  if (par && par->extradata && par->extradata[0] == 1) {
-    if (hevc && par->extradata_size > 22) ls = (par->extradata[21] & 3) + 1;
-    else if (!hevc && par->extradata_size >= 5) ls = (par->extradata[4] & 3) + 1;
-  }
-  for (i = 0; i + ls < n;) {
-    int len = 0, k, t;
-    for (k = 0; k < ls; k++) len = (len << 8) | d[i + k];
-    i += ls;
-    if (len <= 0 || i + len > n) return -1;
-    t = hevc ? (d[i] >> 1) & 63 : d[i] & 31;
-    if (hevc ? t < 32 : (t >= 1 && t <= 5)) return t;
-    i += len;
-  }
-  return -1;
-}
-/* The seek diagnostics of one packet, in its own time base, before the rescale. */
-static void statsPkt(DtsRemuxGen *g, const AVPacket *p, AVRational tb, DtsRemuxStats *st, int video) {
-  double s0;
-  if (!st) return;
-  s0 = p->pts != AV_NOPTS_VALUE ? p->pts * av_q2d(tb) : -1.0;
-  if (video) {
-    if (st->video_pkts == 0) {
-      st->first_key = (p->flags & AV_PKT_FLAG_KEY) != 0;
-      st->first_nal = nalPrimeiroVcl(g->src->vpar, p->data, p->size);
-      st->first_dts_s = p->dts != AV_NOPTS_VALUE ? p->dts * av_q2d(tb) : -1.0;
-      st->min_vpts_s = s0;
-    } else if (s0 >= 0.0 && (st->min_vpts_s < 0.0 || s0 < st->min_vpts_s)) st->min_vpts_s = s0;
-  } else if (st->audio_pkts == 0) st->first_audio_s = s0;
-}
-
 static int writePkt(DtsRemuxGen *g, AVPacket *p, AVRational tb, AVStream *os, DtsRemuxStats *st, int video) {
   int rr;
-  statsPkt(g, p, tb, st, video);
   if (g->mp4Hls) {
     /* movenc stages each fragment in RAM. A single HLS segment can contain
      * several fMP4 fragments while retaining its original seek boundary.
