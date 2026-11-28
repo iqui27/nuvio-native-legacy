@@ -1050,6 +1050,7 @@ static int exato(const Job *j, long pos) {
 static int quadrosEm(double posSeg, int n, GLuint *texs, double *cueSeg, int lado) {
 #ifdef NV_ANDROID
   if (hwTitulo) {
+    if (lado) return miniatura_provedor()->quadro_lado(posSeg, texs, cueSeg);   // the target stays the landing
     hwPosMs = (long)(posSeg * 1000.0); hwPosTick = SDL_GetTicks();   // the scrub point, sent with the next pedir
     return miniatura_provedor()->quadros(posSeg, n, texs, cueSeg);
   }
@@ -1120,7 +1121,7 @@ int seekr_quadro_lado(double posSeg, GLuint *tex, double *cueSeg) { return quadr
 // around the next landing on frames with budget left (owner 28/11, log 4).
 void seekr_preparar(double posSeg) {
 #ifdef NV_ANDROID
-  if (hwTitulo) return;
+  if (hwTitulo) { miniatura_provedor()->preparar(posSeg); return; }
 #endif
   int k, a = -1; unsigned g = 0;
   long pos = (long)(posSeg * 1000.0);
@@ -1165,7 +1166,8 @@ int seekr_capitulo_quadros(const int *idx, int n, GLuint *texs) {
       pthread_mutex_lock(&mu);
       if (idx[i] >= 0 && idx[i] < nCap) ms = capIni[idx[i]] + CAP_DENTRO_MS;
       pthread_mutex_unlock(&mu);
-      if (ms >= 0 && miniatura_provedor()->quadros(ms / 1000.0, 1, &texs[i], NULL) && texs[i]) any = 1;
+      // within the upload budget, as the CPU route's row (owner 28/11)
+      if (ms >= 0 && miniatura_provedor()->quadro_lado(ms / 1000.0, &texs[i], NULL) && texs[i]) any = 1;
     }
     return any;
   }

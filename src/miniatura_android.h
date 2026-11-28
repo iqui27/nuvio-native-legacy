@@ -51,6 +51,8 @@ typedef struct {
   int  (*quadro_velho)(void);
   void (*ocioso)(void);
   double (*encaixe)(double posSeg, double de, double ate);   // seekr_encaixe
+  int  (*quadro_lado)(double posSeg, GLuint *tex, double *cueSeg);  // seekr_quadro_lado: within the upload budget
+  void (*preparar)(double posSeg);                                   // seekr_preparar: loaded ahead, not drawn
 } SeekrProvedor;
 
 // NULL outside the Android build.
