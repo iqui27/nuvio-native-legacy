@@ -1,7 +1,10 @@
 // "Mais opcoes" da pagina do titulo — ver detmais.h.
 #include "detmais.h"
+#include "catalogo.h"
 #include "desktop_native.h"
+#include "detail.h"
 #include "detail_acoes.h"
+#include "travaui.h"
 #include "ajustes.h"
 #include "anim.h"
 #include "idioma.h"
@@ -64,7 +67,10 @@ const char *detmais_rotulo(int acao) {
     case DMAIS_INICIO:     return "Assistir do começo";
     case DMAIS_LEMBRAR:    return "Lembrar-me";
     case DMAIS_JUNTOS:     return "Assistir Juntos";
-    case DMAIS_TRAVAR:     return "Travar série";
+    case DMAIS_TRAVAR: {
+      const CatItem *ci = detail_aberto() ? cat_item(detail_indice()) : NULL;
+      return (ci && travaui_tem_trava(ci->imdb)) ? "Gerenciar trava" : "Travar série";
+    }
   }
   return "";
 }

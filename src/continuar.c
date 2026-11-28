@@ -13,6 +13,7 @@
 #include "simkl.h"
 #include "cwordem.h"
 #include "descoberta.h"
+#include "travaui.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -93,10 +94,20 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   gfx_veu_base(r, raio, NV_CW_VEU_F, NV_CW_VEU_A);
 
   // Um retangulo compacto, nao uma pilula. Nunca inventar status de estreia.
+  int serie = !strcmp(ci->tipo, "series") && ci->temporada > 0 && ci->episodio > 0;
+  int travQuem[8], travN = 0;
+  int travado = serie && ci->imdb[0] &&
+    travaui_segura(ci->imdb, idx, ci->temporada, ci->episodio, travQuem, &travN);
   if (ci->rewatch && rewatch_ativa(ci->imdb)) {
     badge_desenhar(r.x+pad,r.y+pad,"Reassistindo",BADGE_REALCE,1);
   }
-  if (!ci->rewatch && (ci->restanteMin > 0 || (ci->progresso == 0 && (trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb))))) {
+  if (travado && !(ci->rewatch && rewatch_ativa(ci->imdb))) {
+    const char *selo = i18n("Trava de série");
+    float bw = badge_largura(selo);
+    if (bw <= largura)
+      badge_desenhar(r.x + r.w - pad - bw, r.y + pad, selo,
+                     BADGE_NEUTRO, 1.0f);
+  } else if (!ci->rewatch && (ci->restanteMin > 0 || (ci->progresso == 0 && (trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb))))) {
     char selo[48];
     int h = ci->restanteMin / 60, m = ci->restanteMin % 60;
     // "A SEGUIR" e nao "53min Restantes": o item de progresso 0 e o proximo
@@ -138,8 +149,16 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   if (livre < 40.0f) livre = 40.0f;   // texto sempre ganha um minimo de pista
 
   float base = r.y + r.h - 30*esc;
-  int serie = !strcmp(ci->tipo, "series") && ci->temporada > 0 && ci->episodio > 0;
-  if (serie && ci->nomeEpisodio[0]) {
+  if (travado) {
+    char esp[96];
+    travaui_esperando(travQuem, travN, esp, sizeof esp);
+    if (esp[0]) {
+      TxtLinha ep = txt_linha_corta(TXT_CW_META, esp, 230, 232, 238, 255, livre);
+      base -= ep.h;
+      txt_desenhar_alpha(ep, r.x + pad, base, 1);
+      base -= 4*esc;
+    }
+  } else if (serie && ci->nomeEpisodio[0]) {
     TxtLinha ep = txt_linha_corta(TXT_CW_META, ci->nomeEpisodio, 230, 232, 238, 255, livre);
     base -= ep.h;
     txt_desenhar_alpha(ep, r.x + pad, base, 1);

@@ -12,6 +12,7 @@
 #include "trava.h"
 #include "travarede.h"
 #include "perfis.h"
+#include "perfilinfantil.h"
 #include "vistoep.h"
 #include "detail.h"
 #include "gfx.h"
@@ -22,6 +23,7 @@
 #include "idioma.h"
 #include "tex_cache.h"
 #include "plrui.h"
+#include "ponteiro.h"
 #include "recomenda.h"
 #include "ilha.h"
 #include "player.h"
@@ -35,6 +37,7 @@
 enum { TU_NADA = 0, TU_CRIAR, TU_GERENCIAR, TU_ESPERA };
 enum { R_PESSOAS = 0, R_MODO, R_PIN, R_ACOES };
 enum { PIN_NADA = 0, PIN_DIGITANDO, PIN_CONFERINDO, PIN_ERRADO, PIN_SEM_REDE };
+enum { PIN_ALVO_NADA = 0, PIN_ALVO_ASSISTIR, PIN_ALVO_GERENCIAR };
 
 #define TU_W        1120.0f
 #define TU_PAD        48.0f
@@ -42,6 +45,8 @@ enum { PIN_NADA = 0, PIN_DIGITANDO, PIN_CONFERINDO, PIN_ERRADO, PIN_SEM_REDE };
 #define TU_AV         84.0f
 #define TU_PESSOA_W  156.0f
 #define TU_PESSOA_H  200.0f
+#define TU_PESSOA2_H 112.0f
+#define TU_PESSOA2_GAP 12.0f
 #define TU_MODO_H    150.0f
 #define TU_PIN_H      84.0f
 #define TU_ESP_W    1080.0f
@@ -61,20 +66,25 @@ static int confirmarApagar;
 static char aviso[200];
 // Folha de espera
 static int espT, espE, espQuem[TRAVA_MEMBROS], espN, espComPin;
-static int pinEstado, pinPos;
+static int pinEstado, pinPos, pinAlvo;
 static char pin[5];
 // O pedido de PIN no fio
 static SDL_mutex *mtx;
 static volatile int pinResposta = -2;   // -2 nada, -1 sem rede, 0 errado, 1 ok
 static int pinFioVivo;
+static int retomarIdx = -1, retomarT, retomarE;
+static int foraIdx = -1, foraT, foraE;
+static int ultimoLibIdx = -1, ultimoLibT, ultimoLibE;
+static TravaLiberarFn liberarCb;
+static void *liberarCtx;
 // Episodios liberados por "Assistir mesmo assim" nesta sessao.
 static struct { char serie[24]; int t, e; } liberados[16];
 static int nLiberados;
-static int retomarIdx = -1, retomarT, retomarE;
 static unsigned autorizacaoGeracao;
 static void fechar(void);
 static int alcancouPerfis[TRAVA_MEMBROS], nAlcancou, alcT, alcE;
 static char alcSerie[24];
+static unsigned uiAutorizacaoGeracao;
 
 static void serieDe(const char *s, char *d, size_t tam) {
   size_t k = 0;
@@ -91,9 +101,14 @@ static int teclaVolta(const SDL_Event *e) {
          e->key.keysym.scancode == (SDL_Scancode)NV_SCANCODE_BACK;
 }
 
+static int ativoInfantil(void) {
+  const TravaPerfil *p = trava_perfil_indice(trava_perfil_ativo());
+  return perfil_infantil_ativo() || (p && p->infantil);
+}
+
 // ================================================================ dados
 
-int travaui_disponivel(void) { return trava_n_perfis() >= 2; }
+int travaui_disponivel(void) { return !ativoInfantil() && trava_n_perfis() >= 2; }
 
 int travaui_tem_trava(const char *imdb) {
   return trava_da_serie(imdb, trava_perfil_ativo(), NULL, 0) > 0;
@@ -115,7 +130,6 @@ static int identidadeMudou(void) {
   if (autorizacaoGeracao == atual) return 0;
   autorizacaoGeracao = atual;
   nLiberados = 0;
-  retomarIdx = -1;
   return 1;
 }
 
@@ -159,6 +173,18 @@ int travaui_segura(const char *imdb, int idxCat, int t, int e, int *perfis, int 
   }
   if (n) *n = tot < TRAVA_MEMBROS ? tot : TRAVA_MEMBROS;
   return tot > 0;
+}
+
+static int sincronizarIdentidade(void) {
+  unsigned atual = trava_identidade_geracao();
+  int m = identidadeMudou();
+  if (!m && uiAutorizacaoGeracao == atual) return 0;
+  uiAutorizacaoGeracao = atual;
+  retomarIdx = -1;
+  foraIdx = -1;
+  ultimoLibIdx = -1;
+  pinAlvo = PIN_ALVO_NADA;
+  return 1;
 }
 
 static const char *nomeDoPerfil(int indice) {
@@ -208,6 +234,7 @@ static void comecar(int qual) {
   linha = R_PESSOAS; coluna = 0;
   troca = 0.0f;
   confirmarApagar = 0;
+  pinAlvo = PIN_ALVO_NADA;
   aviso[0] = 0;
   memset(focoAnim, 0, sizeof focoAnim);
 }
@@ -235,7 +262,7 @@ static void carregarDaTrava(const Trava *t) {
 
 int travaui_abrir(const CatItem *ci, int idxCat) {
   int ix[1];
-  if (!ci || !travaui_disponivel()) return 0;
+  if (!ci || !travaui_disponivel() || ativoInfantil()) return 0;
   lerSerie(ci);
   if (!serie[0]) return 0;
   idx = idxCat;
@@ -258,7 +285,9 @@ int travaui_abrir(const CatItem *ci, int idxCat) {
 }
 
 int travaui_abrir_gerenciar(const char *id) {
-  const Trava *t = trava_por_id(id);
+  const Trava *t;
+  if (ativoInfantil()) return 0;
+  t = trava_por_id(id);
   if (!t) return 0;
   idx = cat_indice_por_imdb(t->serie);
   if (idx >= 0) lerSerie(cat_item(idx));
@@ -302,19 +331,26 @@ int travaui_abrir_espera(int idxCat, int t, int e) {
   const CatItem *ci = cat_item(idxCat);
   int com[TRAVA_MEMBROS];
   if (!ci) return 0;
-  if (identidadeMudou()) fechar();
+  if (sincronizarIdentidade()) fechar();
   lerSerie(ci);
   idx = idxCat;
   if (!travaui_segura(serie, idxCat, t, e, espQuem, &espN)) return 0;
   espT = t; espE = e;
+  ultimoLibIdx = -1;
   espComPin = membrosComPin(com, TRAVA_MEMBROS) > 0;
   comecar(TU_ESPERA);
   linha = R_ACOES; coluna = 0;
   pinEstado = PIN_NADA;
+  pinAlvo = PIN_ALVO_NADA;
   { int ix[1];
     if (trava_da_serie(serie, trava_perfil_ativo(), ix, 1)) snprintf(idTrava, sizeof idTrava, "%s", trava_i(ix[0])->id); }
   printf("[trava] espera: %s T%dE%d (%d membros faltam)\n", serie, t, e, espN);
   return 1;
+}
+
+int travaui_abrir_espera_ep(int idxCat, int t, int e) {
+  if (t <= 0 || e <= 0) return 0;
+  return travaui_abrir_espera(idxCat, t, e);
 }
 
 int travaui_segurar_detalhe(void) {
@@ -336,11 +372,36 @@ int travaui_proximo_segura(const char *imdb, int idxCat, int t, int e) {
 }
 
 int travaui_pediu_reproduzir(int *alvo, int *t, int *e) {
-  if (identidadeMudou()) fechar();
+  if (sincronizarIdentidade()) fechar();
   if (retomarIdx < 0) return 0;
   *alvo = retomarIdx; *t = retomarT; *e = retomarE;
   retomarIdx = -1;
   return 1;
+}
+
+int travaui_pediu_reproduzir_fora(int *alvo, int *t, int *e) {
+  if (sincronizarIdentidade()) fechar();
+  if (foraIdx < 0) return 0;
+  if (alvo) *alvo = foraIdx;
+  if (t) *t = foraT;
+  if (e) *e = foraE;
+  foraIdx = -1;
+  return 1;
+}
+
+int travaui_ultimo_liberado(int *alvo, int *t, int *e) {
+  if (sincronizarIdentidade()) fechar();
+  if (ultimoLibIdx < 0) return 0;
+  if (alvo) *alvo = ultimoLibIdx;
+  if (t) *t = ultimoLibT;
+  if (e) *e = ultimoLibE;
+  ultimoLibIdx = -1;
+  return 1;
+}
+
+void travaui_ao_liberar(TravaLiberarFn fn, void *ctx) {
+  liberarCb = fn;
+  liberarCtx = ctx;
 }
 
 int travaui_aberta(void) { return tela != TU_NADA; }
@@ -348,6 +409,7 @@ int travaui_aberta(void) { return tela != TU_NADA; }
 static void fechar(void) {
   tela = TU_NADA;
   pinEstado = PIN_NADA;
+  pinAlvo = PIN_ALVO_NADA;
 }
 
 // ================================================================ acoes
@@ -367,12 +429,13 @@ static int pinVisivel(void) {
 static int nAcoes(void) {
   if (tela == TU_CRIAR) return 2;              // Travar série, Cancelar
   if (tela == TU_GERENCIAR) return 4;          // Salvar, Pausar, Desfazer, Cancelar
-  if (tela == TU_ESPERA) return 3;             // Assistir mesmo assim, Gerenciar, Voltar
+  if (tela == TU_ESPERA) return ativoInfantil() ? 2 : 3;  // Assistir mesmo assim, [Gerenciar], Voltar
   return 0;
 }
 
 static void confirmar(void) {
   int ps[TRAVA_PERFIS_MAX], n = nPerfisSel(ps), pinOk = pinVisivel() && escPin;
+  if (ativoInfantil()) { fechar(); return; }
   if (n < 1) { snprintf(aviso, sizeof aviso, "%s", i18n("Escolha pelo menos mais uma pessoa.")); return; }
   if (tela == TU_CRIAR) {
     int k = trava_criar(serie, titulo, poster, escModo, pinOk, ps, n);
@@ -433,21 +496,38 @@ static void conferirPin(void) {
 }
 
 static void assistirMesmoAssim(void) {
-  if (identidadeMudou()) { fechar(); return; }
-  liberar(serie, espT, espE);
-  printf("[trava] assistir mesmo assim: %s T%dE%d\n", serie, espT, espE);
+  int alvo, t, e;
+  if (sincronizarIdentidade()) { fechar(); return; }
+  alvo = idx; t = espT; e = espE;
+  liberar(serie, t, e);
+  printf("[trava] assistir mesmo assim: %s T%dE%d\n", serie, t, e);
   fechar();
-  // A pagina do titulo esta com o foco no mesmo episodio (ou no botao que o
-  // aponta): o pedido de reproduzir passa agora pelo gate liberado.
-  if (player_aberto()) { retomarIdx = idx; retomarT = espT; retomarE = espE; }
-  else if (detail_aberto()) detail_pedir_reproduzir();
+  // Dentro do player retoma por travaui_pediu_reproduzir; fora do player,
+  // registra callback/retomada com (idx, t, e) para funcionar tambem fora
+  // do foco da pagina de Detalhe (Home/Continuar, Farol, Sala, Fontes).
+  if (player_aberto()) { retomarIdx = alvo; retomarT = t; retomarE = e; }
+  else if (liberarCb) liberarCb(alvo, t, e, liberarCtx);
+  else {
+    ultimoLibIdx = alvo; ultimoLibT = t; ultimoLibE = e;
+    if (detail_aberto()) detail_pedir_reproduzir();
+    else { foraIdx = alvo; foraT = t; foraE = e; }
+  }
+}
+
+static void abrirPinPara(int destino) {
+  pinAlvo = destino;
+  pinEstado = PIN_DIGITANDO;
+  pinPos = 0;
+  memset(pin, 0, sizeof pin);
 }
 
 static void acao(int k) {
   if (tela == TU_CRIAR) {
     if (k == 0) confirmar(); else fechar();
   } else if (tela == TU_GERENCIAR) {
-    const Trava *t = trava_por_id(idTrava);
+    const Trava *t;
+    if (ativoInfantil()) { fechar(); return; }
+    t = trava_por_id(idTrava);
     if (k == 0) confirmar();
     else if (k == 1 && t) {
       trava_definir_pausada(idTrava, !t->pausada);
@@ -461,13 +541,16 @@ static void acao(int k) {
     } else fechar();
   } else if (tela == TU_ESPERA) {
     if (k == 0) {
-      if (espComPin) { pinEstado = PIN_DIGITANDO; pinPos = 0; memset(pin, 0, sizeof pin); }
+      if (espComPin) abrirPinPara(PIN_ALVO_ASSISTIR);
       else assistirMesmoAssim();
-    } else if (k == 1) {
-      char id[TRAVA_ID_MAX];
-      snprintf(id, sizeof id, "%s", idTrava);
-      fechar();
-      travaui_abrir_gerenciar(id);
+    } else if (k == 1 && !ativoInfantil()) {
+      if (espComPin) abrirPinPara(PIN_ALVO_GERENCIAR);
+      else {
+        char id[TRAVA_ID_MAX];
+        snprintf(id, sizeof id, "%s", idTrava);
+        fechar();
+        travaui_abrir_gerenciar(id);
+      }
     } else fechar();
   }
 }
@@ -494,18 +577,25 @@ static void eventoPin(SDL_Keycode k) {
   if (pinPos >= 4 || (teclaOk(k) && strlen(pin) == 4)) conferirPin();
 }
 
+static int perfisModalN(void) {
+  int n = trava_n_perfis();
+  return n > TRAVA_PERFIS_MAX ? TRAVA_PERFIS_MAX : (n < 0 ? 0 : n);
+}
+
+static int perfisModalCols(int n) { return n > 6 ? 4 : n; }
+
 void travaui_evento(const SDL_Event *e) {
   SDL_Keycode k;
-  int i, n;
+  int i, n, cols;
   if (!tela || e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   if (tela == TU_ESPERA && pinEstado != PIN_NADA) {
-    if (teclaVolta(e)) { pinEstado = PIN_NADA; return; }
+    if (teclaVolta(e)) { pinEstado = PIN_NADA; pinAlvo = PIN_ALVO_NADA; return; }
     eventoPin(k);
     return;
   }
   if (teclaVolta(e)) { fechar(); return; }
-  if (k != SDLK_RETURN && k != SDLK_KP_ENTER) confirmarApagar = 0;
+  if (!teclaOk(k)) confirmarApagar = 0;
   aviso[0] = 0;
   if (tela == TU_ESPERA) {
     if (k == SDLK_LEFT && coluna > 0) coluna--;
@@ -513,25 +603,36 @@ void travaui_evento(const SDL_Event *e) {
     else if (teclaOk(k)) acao(coluna);
     return;
   }
+  n = perfisModalN();
+  cols = perfisModalCols(n);
   if (k == SDLK_UP) {
+    if (linha == R_PESSOAS && n > 6 && coluna >= cols) {
+      coluna -= cols;
+      return;
+    }
     do { linha--; } while (linha == R_PIN && !pinVisivel());
     if (linha < R_PESSOAS) linha = R_PESSOAS;
     coluna = linha == R_MODO ? (escModo == TRAVA_JUNTOS ? 0 : 1) : 0;
     return;
   }
   if (k == SDLK_DOWN) {
+    if (linha == R_PESSOAS && n > 6 && coluna < cols) {
+      int prox = coluna + cols;
+      coluna = prox < n ? prox : n - 1;
+      return;
+    }
     do { linha++; } while (linha == R_PIN && !pinVisivel());
     if (linha > R_ACOES) linha = R_ACOES;
     coluna = linha == R_MODO ? (escModo == TRAVA_JUNTOS ? 0 : 1) : 0;
     return;
   }
-  n = linha == R_PESSOAS ? trava_n_perfis() : linha == R_MODO ? 2 : linha == R_ACOES ? nAcoes() : 1;
+  n = linha == R_PESSOAS ? n : linha == R_MODO ? 2 : linha == R_ACOES ? nAcoes() : 1;
   if (k == SDLK_LEFT && coluna > 0) { coluna--; return; }
   if (k == SDLK_RIGHT && coluna + 1 < n) { coluna++; return; }
   if (!teclaOk(k)) return;
   switch (linha) {
     case R_PESSOAS:
-      if (coluna == slotDoAtivo()) break;     // "Você" fica sempre
+      if (coluna < 0 || coluna >= perfisModalN() || coluna == slotDoAtivo()) break;     // "Você" fica sempre
       sel[coluna] = !sel[coluna];
       i = 0;
       { int ps[TRAVA_PERFIS_MAX]; i = nPerfisSel(ps); }
@@ -547,7 +648,7 @@ void travaui_atualizar(float dt, Uint32 agora) {
   int r, c;
   static Uint32 posLocalEm;
   (void)agora;
-  if (identidadeMudou()) fechar();
+  if (sincronizarIdentidade()) fechar();
   anim = anim_mola(anim, tela ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   troca = anim_mola(troca, 1.0f, dt, NV_MOLA_TELA);
   if (ajustes_animacoes_reduzidas()) { anim = tela ? 1.0f : 0.0f; troca = 1.0f; }
@@ -555,11 +656,21 @@ void travaui_atualizar(float dt, Uint32 agora) {
     for (c = 0; c < 8; c++)
       focoAnim[r][c] = anim_mola(focoAnim[r][c], tela && r == linha && c == coluna ? 1.0f : 0.0f,
                                  dt, NV_MOLA_FOCO);
-  if (pinEstado == PIN_CONFERINDO && mtx) {
+  if (tela == TU_ESPERA && pinEstado == PIN_CONFERINDO && mtx) {
     int v;
     SDL_LockMutex(mtx); v = pinResposta; SDL_UnlockMutex(mtx);
-    if (v == 1) assistirMesmoAssim();
-    else if (v == 0) { pinEstado = PIN_ERRADO; printf("[trava] PIN recusado\n"); }
+    if (v == 1) {
+      if (pinAlvo == PIN_ALVO_GERENCIAR && !ativoInfantil()) {
+        char id[TRAVA_ID_MAX];
+        snprintf(id, sizeof id, "%s", idTrava);
+        pinAlvo = PIN_ALVO_NADA;
+        fechar();
+        travaui_abrir_gerenciar(id);
+      } else {
+        pinAlvo = PIN_ALVO_NADA;
+        assistirMesmoAssim();
+      }
+    } else if (v == 0) { pinEstado = PIN_ERRADO; printf("[trava] PIN recusado\n"); }
     else if (v == -1) pinEstado = PIN_SEM_REDE;
   }
   // A posicao do perfil ativo na serie aberta, pelo que o vistoep ja sabe
@@ -586,6 +697,30 @@ void travaui_atualizar(float dt, Uint32 agora) {
 }
 
 // ================================================================ desenho
+
+static void ptrFechar(int a, int b) {
+  (void)a; (void)b;
+  if (!tela) return;
+  if (tela == TU_ESPERA && pinEstado != PIN_NADA) {
+    pinEstado = PIN_NADA;
+    pinAlvo = PIN_ALVO_NADA;
+    return;
+  }
+  fechar();
+}
+
+static void ptrModalAlvo(int r, int c) {
+  if (!tela) return;
+  if (r != R_ACOES || c != 2) confirmarApagar = 0;
+  linha = r;
+  coluna = c;
+}
+
+static void ptrPinCaixa(int j, int b) {
+  (void)b;
+  if (tela != TU_ESPERA || pinEstado == PIN_NADA || pinEstado == PIN_CONFERINDO) return;
+  if (j >= 0 && j < 4) pinPos = j;
+}
 
 static void material(GfxRect p, float a) {
   float raio = TU_RAIO / (p.h > 1.0f ? p.h : 1.0f);
@@ -630,46 +765,87 @@ static int posicaoConhecida(int perfil, int *t, int *e) {
   return achou;
 }
 
-static void desenhaPessoa(float x, float y, int slot, float a) {
+static void textoSubPessoa(int indice, int eu, char *sub, size_t tam) {
+  int t, e;
+  sub[0] = 0;
+  if (eu) snprintf(sub, tam, "%s", i18n("Você"));
+  if (posicaoConhecida(indice, &t, &e)) {
+    char ep[24];
+    if (t > 0) trava_ep_texto(t, e, ep, sizeof ep);
+    else snprintf(ep, sizeof ep, "%s", i18n("não começou"));
+    if (eu && t > 0) { size_t L = strlen(sub); snprintf(sub + L, tam - L, " · %s", ep); }
+    else if (!eu) snprintf(sub, tam, "%s", ep);
+  }
+}
+
+static float alturaPessoas(int n) {
+  return n > 6 ? (2.0f * TU_PESSOA2_H + TU_PESSOA2_GAP) : TU_PESSOA_H;
+}
+
+static void rectPessoa(int n, int slot, float lx, float ly, float iw, GfxRect *out, int *compacto) {
+  if (n <= 6) {
+    *compacto = 0;
+    *out = (GfxRect){ lx + (float)slot * (TU_PESSOA_W + 12.0f), ly, TU_PESSOA_W, TU_PESSOA_H };
+  } else {
+    float cw = (iw - 3.0f * TU_PESSOA2_GAP) * 0.25f;
+    int r = slot / 4, c = slot % 4;
+    *compacto = 1;
+    *out = (GfxRect){ lx + (float)c * (cw + TU_PESSOA2_GAP),
+                      ly + (float)r * (TU_PESSOA2_H + TU_PESSOA2_GAP),
+                      cw, TU_PESSOA2_H };
+  }
+}
+
+static void desenhaPessoa(GfxRect fundo, int compacto, int slot, float a) {
   const TravaPerfil *p = trava_perfil(slot);
   float f = focoAnim[R_PESSOAS][slot < 8 ? slot : 7];
-  int eu = p && p->indice == trava_perfil_ativo(), t, e;
-  GfxRect fundo = { x, y, TU_PESSOA_W, TU_PESSOA_H };
-  GfxRect av = { x + (TU_PESSOA_W - TU_AV) * .5f, y + 14.0f, TU_AV, TU_AV };
+  int eu = p && p->indice == trava_perfil_ativo();
   char sub[48];
   float ar, ag, ab;
   if (!p) return;
   acentoRGB(&ar, &ag, &ab);
   plrui_linha_foco(fundo, 22.0f, f * a);
-  rostoPerfil(av, p->indice, (sel[slot] ? 1.0f : .55f) * a);
-  if (sel[slot]) {
-    gfx_anel_fora(av, .5f, 4.0f, 3.0f, ar, ag, ab, a);
-    { GfxRect ck = { av.x + TU_AV - 26.0f, av.y + TU_AV - 26.0f, 30.0f, 30.0f };
-      gfx_cor(ck, .5f, ar, ag, ab, a);
-      { float k = plrui_tinta() / 255.0f;
-        gfx_icone((GfxRect){ ck.x + 6.0f, ck.y + 6.0f, 18.0f, 18.0f }, "aj_check", k, k, k, a); } }
+  textoSubPessoa(p->indice, eu, sub, sizeof sub);
+  if (compacto) {
+    float avD = 68.0f;
+    GfxRect av = { fundo.x + 12.0f, fundo.y + (fundo.h - avD) * .5f, avD, avD };
+    float tx = av.x + avD + 14.0f, tw = fundo.x + fundo.w - 10.0f - tx;
+    rostoPerfil(av, p->indice, (sel[slot] ? 1.0f : .55f) * a);
+    if (sel[slot]) {
+      gfx_anel_fora(av, .5f, 3.0f, 2.5f, ar, ag, ab, a);
+      { GfxRect ck = { av.x + avD - 22.0f, av.y + avD - 22.0f, 24.0f, 24.0f };
+        gfx_cor(ck, .5f, ar, ag, ab, a);
+        { float k = plrui_tinta() / 255.0f;
+          gfx_icone((GfxRect){ ck.x + 5.0f, ck.y + 5.0f, 14.0f, 14.0f }, "aj_check", k, k, k, a); } }
+    }
+    txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, p->nome, 243, 242, 239, 255, tw),
+                       tx, fundo.y + 14.0f, (sel[slot] ? 1.0f : .66f + .34f * f) * a);
+    if (sub[0])
+      txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, sub, 243, 242, 239, 255, tw),
+                         tx, fundo.y + 46.0f, .62f * a);
+    if (!p->temPin) selo(tx, fundo.y + fundo.h - 34.0f, "SEM PIN", a);
+    return;
   }
-  { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, p->nome, 243, 242, 239, 255, TU_PESSOA_W - 16.0f);
-    txt_desenhar_alpha(l, x + (TU_PESSOA_W - (float)l.w) * .5f, av.y + TU_AV + 12.0f,
-                       (sel[slot] ? 1.0f : .66f + .34f * f) * a); }
-  sub[0] = 0;
-  if (eu) snprintf(sub, sizeof sub, "%s", i18n("Você"));
-  if (posicaoConhecida(p->indice, &t, &e)) {
-    char ep[24];
-    if (t > 0) trava_ep_texto(t, e, ep, sizeof ep);
-    else snprintf(ep, sizeof ep, "%s", i18n("não começou"));
-    if (eu && t > 0) { size_t L = strlen(sub); snprintf(sub + L, sizeof sub - L, " · %s", ep); }
-    else if (eu) {}
-    else snprintf(sub, sizeof sub, "%s", ep);
-  }
-  if (sub[0]) {
-    TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, sub, 243, 242, 239, 255, TU_PESSOA_W - 12.0f);
-    txt_desenhar_alpha(l, x + (TU_PESSOA_W - (float)l.w) * .5f, av.y + TU_AV + 44.0f, .62f * a);
-  }
-  if (!p->temPin) {
-    float w = (float)txt_largura(TXT_MINI, i18n("SEM PIN")) + 18.0f;
-    selo(x + (TU_PESSOA_W - w) * .5f, y + TU_PESSOA_H - 34.0f, "SEM PIN", a);
-  }
+  { GfxRect av = { fundo.x + (TU_PESSOA_W - TU_AV) * .5f, fundo.y + 14.0f, TU_AV, TU_AV };
+    rostoPerfil(av, p->indice, (sel[slot] ? 1.0f : .55f) * a);
+    if (sel[slot]) {
+      gfx_anel_fora(av, .5f, 4.0f, 3.0f, ar, ag, ab, a);
+      { GfxRect ck = { av.x + TU_AV - 26.0f, av.y + TU_AV - 26.0f, 30.0f, 30.0f };
+        gfx_cor(ck, .5f, ar, ag, ab, a);
+        { float k = plrui_tinta() / 255.0f;
+          gfx_icone((GfxRect){ ck.x + 6.0f, ck.y + 6.0f, 18.0f, 18.0f }, "aj_check", k, k, k, a); } }
+    }
+    { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, p->nome, 243, 242, 239, 255, TU_PESSOA_W - 16.0f);
+      txt_desenhar_alpha(l, fundo.x + (TU_PESSOA_W - (float)l.w) * .5f, av.y + TU_AV + 12.0f,
+                         (sel[slot] ? 1.0f : .66f + .34f * f) * a); }
+    if (sub[0]) {
+      TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, sub, 243, 242, 239, 255, TU_PESSOA_W - 12.0f);
+      txt_desenhar_alpha(l, fundo.x + (TU_PESSOA_W - (float)l.w) * .5f, av.y + TU_AV + 44.0f, .62f * a);
+    }
+    if (!p->temPin) {
+      float w = (float)txt_largura(TXT_MINI, i18n("SEM PIN")) + 18.0f;
+      selo(fundo.x + (TU_PESSOA_W - w) * .5f, fundo.y + TU_PESSOA_H - 34.0f, "SEM PIN", a);
+    } }
 }
 
 static void desenhaModo(float x, float y, float w, int qual, float a) {
@@ -742,7 +918,7 @@ static const char *rotuloAcao(int k) {
     return "Cancelar";
   }
   if (k == 0) return "Assistir mesmo assim";
-  if (k == 1) return "Gerenciar trava";
+  if (k == 1 && !ativoInfantil()) return "Gerenciar trava";
   return "Voltar";
 }
 static const char *iconeAcao(int k) {
@@ -755,20 +931,23 @@ static const char *iconeAcao(int k) {
     return NULL;
   }
   if (k == 0) return espComPin ? "aj_key-round" : "aj_play";
-  if (k == 1) return "aj_settings-2";
+  if (k == 1 && !ativoInfantil()) return "aj_settings-2";
   return NULL;
 }
 
-static float desenhaAcoes(float x, float y, float a) {
-  int k;
-  for (k = 0; k < nAcoes(); k++)
-    x += plrui_botao(x, y, rotuloAcao(k), iconeAcao(k),
-                     linha == R_ACOES && coluna == k ? 1.0f : 0.0f, a) + 14.0f;
+static float desenhaAcoes(float x, float y, float a, int ptr) {
+  int k, n = nAcoes();
+  for (k = 0; k < n; k++) {
+    float bw = plrui_botao(x, y, rotuloAcao(k), iconeAcao(k),
+                           linha == R_ACOES && coluna == k ? 1.0f : 0.0f, a);
+    if (ptr) ponteiro_alvo(x, y, bw, 60.0f, ptrModalAlvo, NULL, R_ACOES, k);
+    x += bw + 14.0f;
+  }
   return x;
 }
 
 static float alturaModal(void) {
-  float h = TU_PAD + 120.0f + 34.0f + TU_PESSOA_H + 30.0f + 34.0f + TU_MODO_H + 24.0f;
+  float h = TU_PAD + 120.0f + 34.0f + alturaPessoas(perfisModalN()) + 30.0f + 34.0f + TU_MODO_H + 24.0f;
   if (pinVisivel()) h += TU_PIN_H + 16.0f;
   h += 56.0f + 60.0f + 28.0f + 34.0f + TU_PAD;
   return h;
@@ -777,9 +956,13 @@ static float alturaModal(void) {
 static void desenhaModal(float a, Uint32 agora) {
   float h = alturaModal(), x, y, cx = NV_TELA_W * .5f, cy = NV_TELA_H * .5f + (1.0f - a) * 40.0f;
   float lx, ly, iw = TU_W - 2.0f * TU_PAD;
-  int i, n = trava_n_perfis();
+  int i, n = perfisModalN(), ptr = tela && a > .5f;
   (void)agora;
   x = cx - TU_W * .5f; y = cy - h * .5f;
+  if (ptr) {
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFechar, 0, 0);
+    ponteiro_alvo(x, y, TU_W, h, NULL, NULL, 0, 0);
+  }
   material((GfxRect){ x, y, TU_W, h }, a);
   lx = x + TU_PAD; ly = y + TU_PAD;
   // CABECALHO: a capa pequena e o titulo.
@@ -800,16 +983,30 @@ static void desenhaModal(float a, Uint32 agora) {
   // PESSOAS
   plrui_kicker("Pessoas", lx, ly, 243, 242, 239, .45f * a);
   ly += 34.0f;
-  for (i = 0; i < n && i < 7; i++) desenhaPessoa(lx + (float)i * (TU_PESSOA_W + 12.0f), ly, i, a);
-  ly += TU_PESSOA_H + 30.0f;
+  for (i = 0; i < n; i++) {
+    GfxRect pr;
+    int compacto = 0;
+    rectPessoa(n, i, lx, ly, iw, &pr, &compacto);
+    if (ptr) ponteiro_alvo(pr.x, pr.y, pr.w, pr.h, ptrModalAlvo, NULL, R_PESSOAS, i);
+    desenhaPessoa(pr, compacto, i, a);
+  }
+  ly += alturaPessoas(n) + 30.0f;
   // MODO
   plrui_kicker("Modo", lx, ly, 243, 242, 239, .45f * a);
   ly += 34.0f;
   { float w = (iw - 20.0f) * .5f;
+    if (ptr) {
+      ponteiro_alvo(lx, ly, w, TU_MODO_H, ptrModalAlvo, NULL, R_MODO, 0);
+      ponteiro_alvo(lx + w + 20.0f, ly, w, TU_MODO_H, ptrModalAlvo, NULL, R_MODO, 1);
+    }
     desenhaModo(lx, ly, w, 0, a);
     desenhaModo(lx + w + 20.0f, ly, w, 1, a); }
   ly += TU_MODO_H + 24.0f;
-  if (pinVisivel()) { desenhaChave(lx, ly, iw, a); ly += TU_PIN_H + 16.0f; }
+  if (pinVisivel()) {
+    if (ptr) ponteiro_alvo(lx, ly, iw, TU_PIN_H, ptrModalAlvo, NULL, R_PIN, 0);
+    desenhaChave(lx, ly, iw, a);
+    ly += TU_PIN_H + 16.0f;
+  }
   // A LINHA DE ESTADO, viva.
   { Trava t; int eu, ordem[TRAVA_MEMBROS];
     char frase[260];
@@ -824,7 +1021,7 @@ static void desenhaModal(float a, Uint32 agora) {
     gfx_cor((GfxRect){ lx + 4.0f, ly + 20.0f, 12.0f, 12.0f }, .5f, ar, ag, ab, a);
     txt_bloco_corta(TXT_ILHA_TEXTO, frase, 243, 242, 239, lx + 30.0f, ly + 8.0f, iw - 30.0f, 28.0f, .9f * a, 2); }
   ly += 56.0f;
-  desenhaAcoes(lx, ly, a);
+  desenhaAcoes(lx, ly, a, ptr);
   { const char *teclas[] = { "← → ↑ ↓", "OK", "Voltar" };
     const char *rot[] = { "Navegar", "Escolher", "Fechar" };
     plrui_dicas(teclas, rot, 3, lx, y + h - TU_PAD - 4.0f, 0, a); }
@@ -836,7 +1033,7 @@ static void desenhaEspera(float a, Uint32 agora) {
   float rx, rw, ry;
   const CatEp *ep = NULL;
   const char *still = NULL;
-  int i, n = idx >= 0 ? cat_n_episodios(idx) : 0;
+  int i, n = idx >= 0 ? cat_n_episodios(idx) : 0, ptr = tela && a > .5f;
   const Trava *tv = trava_por_id(idTrava);
   for (i = 0; i < n; i++) {
     const CatEp *x2 = cat_episodio(idx, i);
@@ -844,6 +1041,10 @@ static void desenhaEspera(float a, Uint32 agora) {
   }
   still = ep && ep->thumb[0] ? ep->thumb : (arte[0] ? arte : NULL);
   x = cx - TU_ESP_W * .5f; y = cy - h * .5f;
+  if (ptr) {
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFechar, 0, 0);
+    ponteiro_alvo(x, y, TU_ESP_W, h, NULL, NULL, 0, 0);
+  }
   material((GfxRect){ x, y, TU_ESP_W, h }, a);
   // A MINIATURA BORRADA, sempre (independe do ajuste de desfocar): e o
   // episodio que a pessoa ainda nao pode ver.
@@ -894,6 +1095,7 @@ static void desenhaEspera(float a, Uint32 agora) {
       GfxRect b = { bx + (float)j * 76.0f, ry, 64.0f, 76.0f };
       float ar, ag, ab;
       acentoRGB(&ar, &ag, &ab);
+      if (ptr) ponteiro_alvo(b.x, b.y, b.w, b.h, NULL, ptrPinCaixa, j, 0);
       gfx_cor(b, 14.0f / 76.0f, 1, 1, 1, .08f * a);
       if (j == pinPos && pinEstado == PIN_DIGITANDO) gfx_anel(b, 14.0f / 76.0f, 2.5f, ar, ag, ab, a);
       if (pin[j]) gfx_cor((GfxRect){ b.x + 22.0f, b.y + 28.0f, 20.0f, 20.0f }, .5f, .95f, .95f, .95f, a);
@@ -911,13 +1113,13 @@ static void desenhaEspera(float a, Uint32 agora) {
                          bx + 4.0f * 76.0f + 24.0f, ry + 42.0f, .7f * a);
       if (pinEstado == PIN_CONFERINDO)
         plrui_anel_solto(bx + 4.0f * 76.0f + 24.0f + 590.0f, ry + 38.0f, 28.0f, agora, a); }
-  } else desenhaAcoes(x + TU_PAD, ry + 8.0f, a);
+  } else desenhaAcoes(x + TU_PAD, ry + 8.0f, a, ptr);
 }
 
 void travaui_desenhar(Uint32 agora) {
   float a = anim_suave(anim);
   if (anim < 0.01f) return;
-  { ESCALA_SE_COUBER_INI(TU_W, tela == TU_ESPERA ? 600.0f : alturaModal());
+  { ESCALA_SE_COUBER_INI(tela == TU_ESPERA ? TU_ESP_W : TU_W, tela == TU_ESPERA ? 600.0f : alturaModal());
     gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, (ajustes_vidro() ? .40f : .52f) * anim);
     if (tela == TU_ESPERA) desenhaEspera(a * anim_suave(troca), agora);
     else if (tela) desenhaModal(a * anim_suave(troca), agora);
@@ -926,10 +1128,12 @@ void travaui_desenhar(Uint32 agora) {
 
 // ================================================================ perfil, pagina 2
 
+#define TU_PF_CH 252.0f
+#define TU_PF_GAP 24.0f
+
 static int pFoco;
 static float pFocoAnim[TRAVA_MAX];
-
-void travaui_perfil_entrar(void) { pFoco = 0; travarede_atualizar_ja(); }
+static float pScroll, pScrollAlvo, pViewH = 700.0f;
 
 static int nTravasDoPerfil(int *ix) {
   int i, n = 0;
@@ -941,22 +1145,78 @@ static int nTravasDoPerfil(int *ix) {
   return n;
 }
 
+static float perfilMaxScroll(int n) {
+  float rowH = TU_PF_CH + TU_PF_GAP;
+  int rows = (n + 1) / 2;
+  float total = n > 0 ? (float)rows * rowH - TU_PF_GAP : 0.0f;
+  return total > pViewH ? total - pViewH : 0.0f;
+}
+
+static void perfilAjustarScroll(int n) {
+  float rowH = TU_PF_CH + TU_PF_GAP;
+  int row = pFoco / 2;
+  float top = (float)row * rowH, bot = top + TU_PF_CH;
+  float maxS = perfilMaxScroll(n);
+  if (top < pScrollAlvo) pScrollAlvo = top;
+  if (bot > pScrollAlvo + pViewH) pScrollAlvo = bot - pViewH;
+  if (pScrollAlvo < 0.0f) pScrollAlvo = 0.0f;
+  if (pScrollAlvo > maxS) pScrollAlvo = maxS;
+}
+
+static void ptrPerfilCartao(int i, int b) {
+  (void)b;
+  if (!tela && i >= 0 && i < TRAVA_MAX) pFoco = i;
+}
+
+static void ptrPerfilAtivar(int i, int b) {
+  int ix[TRAVA_MAX], n = nTravasDoPerfil(ix);
+  (void)b;
+  if (!tela && i >= 0 && i < n && !ativoInfantil()) {
+    pFoco = i;
+    travaui_abrir_gerenciar(trava_i(ix[i])->id);
+  }
+}
+
+void travaui_perfil_entrar(void) { pFoco = 0; pScroll = pScrollAlvo = 0.0f; travarede_atualizar_ja(); }
+
 int travaui_perfil_evento(const SDL_Event *e) {
   int ix[TRAVA_MAX], n = nTravasDoPerfil(ix);
   SDL_Keycode k;
+  if (e->type == SDL_MOUSEWHEEL && n > 0) {
+    float maxS = perfilMaxScroll(n);
+    if (maxS > 0.0f) {
+      pScrollAlvo -= (float)e->wheel.y * 120.0f;
+      if (pScrollAlvo < 0.0f) pScrollAlvo = 0.0f;
+      if (pScrollAlvo > maxS) pScrollAlvo = maxS;
+    }
+    return 1;
+  }
   if (e->type != SDL_KEYDOWN) return 1;
   k = e->key.keysym.sym;
   if (teclaVolta(e)) return 0;
-  if (k == SDLK_UP) { if (pFoco >= 2) { pFoco -= 2; return 1; } return 0; }
-  if (k == SDLK_DOWN) { if (pFoco + 2 < n) pFoco += 2; return 1; }
-  if (k == SDLK_LEFT) { if (pFoco % 2 == 1) pFoco--; return 1; }
-  if (k == SDLK_RIGHT) { if (pFoco % 2 == 0 && pFoco + 1 < n) pFoco++; return 1; }
-  if (teclaOk(k) && n > 0 && pFoco < n) travaui_abrir_gerenciar(trava_i(ix[pFoco])->id);
+  if (k == SDLK_UP) {
+    if (pFoco >= 2) { pFoco -= 2; perfilAjustarScroll(n); return 1; }
+    return 0;
+  }
+  if (k == SDLK_DOWN) {
+    if (pFoco + 2 < n) { pFoco += 2; perfilAjustarScroll(n); }
+    else if (pFoco / 2 < (n - 1) / 2 && n > 0) { pFoco = n - 1; perfilAjustarScroll(n); }
+    return 1;
+  }
+  if (k == SDLK_LEFT) { if (pFoco % 2 == 1) { pFoco--; perfilAjustarScroll(n); } return 1; }
+  if (k == SDLK_RIGHT) { if (pFoco % 2 == 0 && pFoco + 1 < n) { pFoco++; perfilAjustarScroll(n); } return 1; }
+  if (teclaOk(k) && n > 0 && pFoco < n && !ativoInfantil()) travaui_abrir_gerenciar(trava_i(ix[pFoco])->id);
   return 1;
 }
 
 void travaui_perfil_atualizar(float dt) {
-  int i;
+  int ix[TRAVA_MAX], n = nTravasDoPerfil(ix), i;
+  float maxS = perfilMaxScroll(n);
+  if (pFoco >= n) pFoco = n > 0 ? n - 1 : 0;
+  if (pScrollAlvo > maxS) pScrollAlvo = maxS;
+  if (pScrollAlvo < 0.0f) pScrollAlvo = 0.0f;
+  if (ajustes_animacoes_reduzidas()) pScroll = pScrollAlvo;
+  else pScroll = anim_mola(pScroll, pScrollAlvo, dt, NV_MOLA_SCROLL);
   for (i = 0; i < TRAVA_MAX; i++)
     pFocoAnim[i] = anim_mola(pFocoAnim[i], i == pFoco && !tela ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
 }
@@ -965,6 +1225,9 @@ static void cartaoTrava(GfxRect r, const Trava *t, float f, float a) {
   int eu = trava_membro_do_perfil(t, trava_perfil_ativo()), k, ordem[TRAVA_MEMBROS], np = 0;
   char frase[260], chip[64];
   float ar, ag, ab, tx = r.x + 24.0f + 120.0f + 24.0f, tw = r.x + r.w - 24.0f - tx;
+  int dentroN = trava_n_dentro(t);
+  float step = dentroN > 6 && tw / (float)(dentroN > 8 ? 8 : dentroN) < 74.0f
+               ? tw / (float)(dentroN > 8 ? 8 : dentroN) : 74.0f;
   acentoRGB(&ar, &ag, &ab);
   if (ajustes_vidro()) gfx_cor(r, 26.0f / r.h, 1, 1, 1, (.05f + .07f * f) * a);
   else gfx_cor(r, 26.0f / r.h, .141f + .03f * f, .149f + .03f * f, .173f + .03f * f, a);
@@ -984,14 +1247,14 @@ static void cartaoTrava(GfxRect r, const Trava *t, float f, float a) {
     gfx_cor(c, .5f, ar, ag, ab, .22f * a);
     txt_desenhar_alpha(l, c.x + 11.0f, c.y + (28.0f - (float)l.h) * .5f, a); }
   // Rostos com a posicao de cada um embaixo.
-  for (k = 0; k < t->n && np < 6; k++) {
+  for (k = 0; k < t->n && np < TRAVA_MEMBROS; k++) {
     char ep[24];
-    float rx = tx + (float)np * 74.0f;
+    float rx = tx + (float)np * step;
     if (t->m[k].estado != TRAVA_DENTRO || t->m[k].perfil < 1) continue;
     rostoPerfil((GfxRect){ rx + 8.0f, r.y + 100.0f, 46.0f, 46.0f }, t->m[k].perfil, a);
     if (t->m[k].t > 0) trava_ep_texto(t->m[k].t, t->m[k].e, ep, sizeof ep);
     else snprintf(ep, sizeof ep, "—");
-    { TxtLinha l = txt_linha_corta(TXT_ILHA_HORA, ep, 243, 242, 239, 255, 70.0f);
+    { TxtLinha l = txt_linha_corta(TXT_ILHA_HORA, ep, 243, 242, 239, 255, step - 4.0f);
       txt_desenhar_alpha(l, rx + 31.0f - (float)l.w * .5f, r.y + 150.0f, .62f * a); }
     np++;
   }
@@ -999,7 +1262,7 @@ static void cartaoTrava(GfxRect r, const Trava *t, float f, float a) {
   trava_frase(t, eu, nomeIdx, ordem, frase, sizeof frase);
   txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, frase, 243, 242, 239, 255, r.x + r.w - 24.0f - (r.x + 24.0f)),
                      r.x + 24.0f, r.y + r.h - 36.0f, .78f * a);
-  if (f > .5f) {
+  if (f > .5f && !ativoInfantil()) {
     TxtLinha l = txt_linha(TXT_MINI, "OK · Gerenciar", 243, 242, 239, 255);
     txt_desenhar_alpha(l, r.x + r.w - 24.0f - (float)l.w, r.y + 26.0f, .7f * f * a);
   }
@@ -1007,8 +1270,13 @@ static void cartaoTrava(GfxRect r, const Trava *t, float f, float a) {
 
 void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
   int ix[TRAVA_MAX], n = nTravasDoPerfil(ix), i;
-  float cw = (w - 24.0f) * .5f, ch = 252.0f, yy = y + 110.0f;
-  (void)h;
+  float cw = (w - TU_PF_GAP) * .5f, yy = y + 110.0f;
+  float viewH = h > 110.0f ? h - 110.0f : NV_TELA_H - yy;
+  float maxS;
+  pViewH = viewH > 0.0f ? viewH : 1.0f;
+  maxS = perfilMaxScroll(n);
+  if (pScroll > maxS) pScroll = maxS;
+  if (pScroll < 0.0f) pScroll = 0.0f;
   plrui_kicker("Perfil", x, y + 8.0f, 243, 242, 239, .45f * a);
   txt_desenhar_alpha(txt_linha(TXT_ILHA_TITULO, "Travas de série", 243, 242, 239, 255), x, y + 32.0f, a);
   if (!n) {
@@ -1025,11 +1293,17 @@ void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
     return;
   }
   if (pFoco >= n) pFoco = n - 1;
+  gfx_recorte(0.0f, yy - 6.0f, NV_TELA_W, pViewH + 6.0f);
   for (i = 0; i < n; i++) {
-    GfxRect r = { x + (float)(i % 2) * (cw + 24.0f), yy + (float)(i / 2) * (ch + 24.0f), cw, ch };
-    if (r.y > NV_TELA_H) break;
+    GfxRect r = { x + (float)(i % 2) * (cw + TU_PF_GAP),
+                  yy + (float)(i / 2) * (TU_PF_CH + TU_PF_GAP) - pScroll, cw, TU_PF_CH };
+    if (r.y + r.h < yy - 6.0f) continue;
+    if (r.y > yy + pViewH) break;
+    if (!tela && a > .5f)
+      ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, yy, yy + pViewH, ptrPerfilCartao, ptrPerfilAtivar, i, 0);
     cartaoTrava(r, trava_i(ix[i]), pFocoAnim[i], a);
   }
+  gfx_sem_recorte();
 }
 
 #ifdef NV_SHOT_HOOKS

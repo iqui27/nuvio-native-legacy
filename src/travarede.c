@@ -1,11 +1,13 @@
 // Trava de serie: servidor, conta, Trakt dos outros perfis e ilha. Ver travarede.h.
 #include "travarede.h"
+#include "travajuntos.h"
 #include "trava.h"
 #include "visto.h"
 #include "contapend.h"
 #include "traktauth.h"
 #include "trakt.h"
 #include "perfis.h"
+#include "perfilinfantil.h"
 #include "sessao.h"
 #include "rede.h"
 #include "js.h"
@@ -14,6 +16,7 @@
 #include "ilhaacao.h"
 #include "idioma.h"
 #include "player.h"
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -114,6 +117,7 @@ static void acompanharPerfis(void) {
     v[n].indice = p->indice;
     v[n].primario = p->primario;
     v[n].temPin = p->temPin;
+    v[n].infantil = perfil_infantil(p->indice);
     snprintf(v[n].nome, sizeof v[n].nome, "%s", p->nome);
     snprintf(v[n].avatar, sizeof v[n].avatar, "%s", p->avatarUrl);
     snprintf(v[n].cor, sizeof v[n].cor, "%s", p->corHex);
@@ -382,40 +386,92 @@ fim:
 
 // ---------------------------------------------------------------- Juntos
 
+#define JUNTOS_PARES_MAX 32
+#define JUNTOS_DEDUP_MAX 32
+
+typedef struct {
+  unsigned ident;
+  int perfil;
+  char serie[24];
+  short t, e;
+} JuntosDedup;
+
+static JuntosDedup juntosDedup[JUNTOS_DEDUP_MAX];
+static int juntosDedupPos;
+
+static int dedupTem(unsigned ident, int perfil, const char *serie, int t, int e) {
+  int i;
+  for (i = 0; i < JUNTOS_DEDUP_MAX; i++)
+    if (juntosDedup[i].ident == ident && juntosDedup[i].perfil == perfil &&
+        juntosDedup[i].t == t && juntosDedup[i].e == e &&
+        !strcmp(juntosDedup[i].serie, serie)) return 1;
+  return 0;
+}
+
+static void dedupMarcar(unsigned ident, int perfil, const char *serie, int t, int e) {
+  if (dedupTem(ident, perfil, serie, t, e)) return;
+  juntosDedup[juntosDedupPos].ident = ident;
+  juntosDedup[juntosDedupPos].perfil = perfil;
+  snprintf(juntosDedup[juntosDedupPos].serie, sizeof juntosDedup[0].serie, "%s", serie);
+  juntosDedup[juntosDedupPos].t = (short)t;
+  juntosDedup[juntosDedupPos].e = (short)e;
+  juntosDedupPos = (juntosDedupPos + 1) % JUNTOS_DEDUP_MAX;
+}
+
+static void dedupLimpar(int perfil, const char *serie, int t, int e) {
+  int i;
+  for (i = 0; i < JUNTOS_DEDUP_MAX; i++)
+    if (juntosDedup[i].perfil == perfil && juntosDedup[i].t == t &&
+        juntosDedup[i].e == e && !strcmp(juntosDedup[i].serie, serie)) {
+      juntosDedup[i].ident = 0;
+      juntosDedup[i].serie[0] = 0;
+      juntosDedup[i].t = 0;
+      juntosDedup[i].e = 0;
+    }
+}
+
 typedef struct {
   char imdb[24], serie[24];
-  VistoPar pares[16];
+  VistoPar pares[JUNTOS_PARES_MAX];
   int n, visto, np;
   int perfis[TRAVA_PERFIS_MAX];
+  uint32_t masks[TRAVA_PERFIS_MAX];
   char toks[TRAVA_PERFIS_MAX][200];
 } TraktLote;
 
 static int fioTrakt(void *u) {
   TraktLote *l = (TraktLote *)u;
   int i;
-  for (i = 0; i < l->np; i++)
-    if (l->toks[i][0])
+  for (i = 0; i < l->np; i++) {
+    VistoPar tp[JUNTOS_PARES_MAX];
+    int q, tn = 0;
+    if (!l->toks[i][0]) continue;
+    for (q = 0; q < l->n; q++)
+      if (!l->masks[i] || (l->masks[i] & (1u << q))) tp[tn++] = l->pares[q];
+    if (tn > 0)
       printf("[trava] trakt do perfil %d: %s\n", l->perfis[i],
-             trakt_episodios_marcar_token(l->toks[i], l->imdb, l->pares, l->n, l->visto)
+             trakt_episodios_marcar_token(l->toks[i], l->imdb, tp, tn, l->visto)
              ? "ok" : "falhou");
+  }
   free(l);
   return 0;
 }
 
 static void traktOutros(const char *imdb, const VistoPar *pares, int n, int visto,
-                        const int *perfis, int np) {
+                        const int *perfis, const uint32_t *masks, int np) {
   TraktLote *l = (TraktLote *)calloc(1, sizeof *l);
   int i, algum = 0;
   SDL_Thread *th;
   if (!l) return;
   snprintf(l->imdb, sizeof l->imdb, "%s", imdb);
-  l->n = n > 16 ? 16 : n;
+  l->n = n > JUNTOS_PARES_MAX ? JUNTOS_PARES_MAX : n;
   memcpy(l->pares, pares, sizeof(VistoPar) * (size_t)l->n);
   l->visto = visto;
   // SO o Trakt de quem e MEMBRO desta trava Juntos e tem o token NESTA TV
   // (decisao do dono). Nunca o de quem nao e membro.
   for (i = 0; i < np && l->np < TRAVA_PERFIS_MAX; i++) {
     l->perfis[l->np] = perfis[i];
+    l->masks[l->np] = masks ? masks[i] : 0u;
     if (traktauth_token_de(perfis[i], l->toks[l->np], sizeof l->toks[0])) algum = 1;
     l->np++;
   }
@@ -426,23 +482,47 @@ static void traktOutros(const char *imdb, const VistoPar *pares, int n, int vist
 
 typedef struct {
   char imdb[24], serie[24];
-  VistoPar pares[16];
-  int n, np;
+  VistoPar pares[JUNTOS_PARES_MAX];
+  int n, np, ativo;
   int perfis[TRAVA_PERFIS_MAX], antT[TRAVA_PERFIS_MAX], antE[TRAVA_PERFIS_MAX];
+  uint32_t alvoMask[TRAVA_PERFIS_MAX];
+  uint32_t diarioMask[TRAVA_PERFIS_MAX];
+  long long diarioQuando;
+  uint32_t ativoDiarioMask;
+  long long ativoQuando[JUNTOS_PARES_MAX];
 } Desfazer;
 
 static void desfazerJuntos(const void *ctx) {
   const Desfazer *d = (const Desfazer *)ctx;
-  int i;
+  int i, q;
   if (!d) return;
+  for (q = 0; q < d->n; q++)
+    dedupLimpar(d->ativo, d->serie, d->pares[q].temporada, d->pares[q].episodio);
   for (i = 0; i < d->np; i++) {
+    VistoPar tp[JUNTOS_PARES_MAX];
+    int tn = 0;
+    for (q = 0; q < d->n; q++)
+      if (d->alvoMask[i] & (1u << q)) tp[tn++] = d->pares[q];
 #if TRAVA_JUNTOS_NA_CONTA
-    contapend_episodios_perfil(d->perfis[i], d->imdb, "series", d->pares, d->n, 0);
+    if (tn > 0)
+      contapend_episodios_perfil(d->perfis[i], d->imdb, "series", tp, tn, 0);
+#endif
+#ifdef TRAVA_COM_DIARIO
+    for (q = 0; q < d->n; q++)
+      if (d->diarioMask[i] & (1u << q))
+        diario_apagar(d->perfis[i], d->serie, d->pares[q].temporada, d->pares[q].episodio,
+                      d->diarioQuando);
 #endif
     trava_passo(d->serie, d->perfis[i], d->antT[i], d->antE[i], 1);
   }
+#ifdef TRAVA_COM_DIARIO
+  for (q = 0; q < d->n; q++)
+    if (d->ativoDiarioMask & (1u << q))
+      diario_definir_flags(d->ativo, d->serie, d->pares[q].temporada, d->pares[q].episodio,
+                           d->ativoQuando[q], 0, DIARIO_F_JUNTOS);
+#endif
   contapend_chutar();
-  traktOutros(d->imdb, d->pares, d->n, 0, d->perfis, d->np);
+  traktOutros(d->imdb, d->pares, d->n, 0, d->perfis, d->alvoMask, d->np);
   printf("[trava] juntos desfeito para %d perfis em %s\n", d->np, d->serie);
 }
 
@@ -453,29 +533,48 @@ static const char *nomePerfil(int indice) {
 
 void travarede_visto(const char *imdb, const VistoPar *pares, int n, int visto) {
   char serie[24];
-  int idx[TRAVA_MAX], ni, i, k, mt = 0, me = 0, ativo = trava_perfil_ativo();
+  int idx[TRAVA_MAX], ni, i, k, q, mt = 0, me = 0, ativo = trava_perfil_ativo();
+  int candPerfis[TRAVA_PERFIS_MAX], candAntT[TRAVA_PERFIS_MAX], candAntE[TRAVA_PERFIS_MAX];
+  int nCand = 0;
+  VistoPar novos[JUNTOS_PARES_MAX];
+  int nNovos = 0;
+  unsigned ident = trava_identidade_geracao();
   Desfazer d;
   const Trava *ultima = NULL;
   serieDe(imdb, serie, sizeof serie);
+  if (!serie[0] || !pares || n < 1) return;
   // DESMARCAR NAO RECUA A TRAVA: a posicao e "o mais adiantado visto", e
   // desmarcar um episodio no meio nao desfaz o resto. So o Desfazer da ilha
-  // volta (ele sabe o ponto de antes).
-  if (!serie[0] || !visto || !pares || n < 1) return;
-  for (i = 0; i < n; i++)
-    if (pares[i].temporada > 0 && trava_ep_cmp(pares[i].temporada, pares[i].episodio, mt, me) > 0) {
+  // volta (ele sabe o ponto de antes), mas desmarcar libera a deduplicacao
+  // caso o episodio volte a ser concluido depois.
+  if (!visto) {
+    for (i = 0; i < n; i++)
+      if (pares[i].temporada > 0 && pares[i].episodio > 0)
+        dedupLimpar(ativo, serie, pares[i].temporada, pares[i].episodio);
+    return;
+  }
+  for (i = 0; i < n; i++) {
+    if (pares[i].temporada <= 0 || pares[i].episodio <= 0) continue;
+    if (trava_ep_cmp(pares[i].temporada, pares[i].episodio, mt, me) > 0) {
       mt = pares[i].temporada; me = pares[i].episodio;
     }
+    if (!dedupTem(ident, ativo, serie, pares[i].temporada, pares[i].episodio) &&
+        nNovos < JUNTOS_PARES_MAX) {
+      int dup = 0;
+      for (k = 0; k < nNovos; k++)
+        if (novos[k].temporada == pares[i].temporada && novos[k].episodio == pares[i].episodio)
+          dup = 1;
+      if (!dup) novos[nNovos++] = pares[i];
+    }
+  }
   if (mt <= 0) return;
   ni = trava_da_serie(serie, ativo, idx, TRAVA_MAX);
   if (!ni) return;
+  trava_passo(serie, ativo, mt, me, 0);
+  if (!nNovos) return;
 
   // Os OUTROS membros das travas JUNTOS desta serie (sem repetir), com o ponto
   // de antes para o Desfazer.
-  memset(&d, 0, sizeof d);
-  snprintf(d.imdb, sizeof d.imdb, "%s", serie);
-  snprintf(d.serie, sizeof d.serie, "%s", serie);
-  d.n = n > 16 ? 16 : n;
-  memcpy(d.pares, pares, sizeof(VistoPar) * (size_t)d.n);
   for (i = 0; i < ni; i++) {
     const Trava *t = trava_i(idx[i]);
     if (!t || t->modo != TRAVA_JUNTOS || t->pausada) continue;
@@ -483,46 +582,98 @@ void travarede_visto(const char *imdb, const VistoPar *pares, int n, int visto) 
     for (k = 0; k < t->n; k++) {
       int p = t->m[k].perfil, j, dup = 0;
       if (p < 1 || p == ativo || t->m[k].estado != TRAVA_DENTRO) continue;
-      for (j = 0; j < d.np; j++) if (d.perfis[j] == p) dup = 1;
-      if (dup || d.np >= TRAVA_PERFIS_MAX) continue;
-      d.perfis[d.np] = p;
-      d.antT[d.np] = t->m[k].t;
-      d.antE[d.np] = t->m[k].e;
-      d.np++;
+      for (j = 0; j < nCand; j++) if (candPerfis[j] == p) dup = 1;
+      if (dup || nCand >= TRAVA_PERFIS_MAX) continue;
+      candPerfis[nCand] = p;
+      candAntT[nCand] = t->m[k].t;
+      candAntE[nCand] = t->m[k].e;
+      nCand++;
     }
   }
-  trava_passo(serie, ativo, mt, me, 0);
+  if (!nCand) return;
+
+  memset(&d, 0, sizeof d);
+  snprintf(d.imdb, sizeof d.imdb, "%s", serie);
+  snprintf(d.serie, sizeof d.serie, "%s", serie);
+  d.ativo = ativo;
+  d.n = nNovos;
+  memcpy(d.pares, novos, sizeof(VistoPar) * (size_t)nNovos);
+
+  for (i = 0; i < nCand; i++) {
+    uint32_t mask = 0;
+    for (q = 0; q < d.n; q++) {
+#ifdef TRAVA_COM_DIARIO
+      long long qExist = 0;
+      if (diario_episodio(candPerfis[i], serie, d.pares[q].temporada, d.pares[q].episodio, &qExist) > 0)
+        continue;
+#endif
+      mask |= (1u << q);
+    }
+    if (!mask) continue;
+    d.perfis[d.np] = candPerfis[i];
+    d.antT[d.np] = candAntT[i];
+    d.antE[d.np] = candAntE[i];
+    d.alvoMask[d.np] = mask;
+    d.np++;
+  }
   if (!d.np) return;
 
-  for (i = 0; i < d.np; i++) {
-    trava_passo(serie, d.perfis[i], mt, me, 0);
+  for (q = 0; q < d.n; q++)
+    dedupMarcar(ident, ativo, serie, d.pares[q].temporada, d.pares[q].episodio);
+
+  d.diarioQuando = (long long)time(NULL);
+  if (d.diarioQuando <= 0) d.diarioQuando = 1;
+
+  { unsigned char bits = (unsigned char)(ativo >= 1 && ativo <= 8 ? 1u << (ativo - 1) : 0);
+    int j;
+    for (j = 0; j < d.np; j++)
+      if (d.perfis[j] >= 1 && d.perfis[j] <= 8) bits |= (unsigned char)(1u << (d.perfis[j] - 1));
+    for (i = 0; i < d.np; i++) {
+      VistoPar tp[JUNTOS_PARES_MAX];
+      int tn = 0;
+      trava_passo(serie, d.perfis[i], mt, me, 0);
+      for (q = 0; q < d.n; q++)
+        if (d.alvoMask[i] & (1u << q)) tp[tn++] = d.pares[q];
 #if TRAVA_JUNTOS_NA_CONTA
-    if (sessao_logada())
-      contapend_episodios_perfil(d.perfis[i], imdb, "series", d.pares, d.n, 1);
+      if (sessao_logada() && tn > 0)
+        contapend_episodios_perfil(d.perfis[i], d.imdb, "series", tp, tn, 1);
 #endif
 #ifdef TRAVA_COM_DIARIO
-    { DiarioEntrada e;
-      int q, j;
-      unsigned char bits = (unsigned char)(ativo >= 1 && ativo <= 8 ? 1u << (ativo - 1) : 0);
-      for (j = 0; j < d.np; j++)
-        if (d.perfis[j] >= 1 && d.perfis[j] <= 8) bits |= (unsigned char)(1u << (d.perfis[j] - 1));
       for (q = 0; q < d.n; q++) {
+        DiarioEntrada e;
+        if (!(d.alvoMask[i] & (1u << q))) continue;
         memset(&e, 0, sizeof e);
         snprintf(e.id, sizeof e.id, "%s", serie);
         e.tipo = DIARIO_SERIE;
         e.origem = DIARIO_ORIG_MANUAL;
         e.temporada = d.pares[q].temporada;
         e.episodio = d.pares[q].episodio;
-        e.quando = (long long)time(NULL);
+        e.quando = d.diarioQuando;
         e.hora = -1;
         e.comPerfis = bits;
         e.flags = DIARIO_F_JUNTOS;
-        diario_adicionar(d.perfis[i], &e);
-      } }
+        if (diario_adicionar(d.perfis[i], &e) > 0) d.diarioMask[i] |= (1u << q);
+      }
+#endif
+    }
+#ifdef TRAVA_COM_DIARIO
+    for (q = 0; q < d.n; q++) {
+      long long qAt = 0;
+      long long diff;
+      if (diario_episodio(ativo, serie, d.pares[q].temporada, d.pares[q].episodio, &qAt) <= 0 || qAt <= 0)
+        continue;
+      diff = d.diarioQuando >= qAt ? d.diarioQuando - qAt : qAt - d.diarioQuando;
+      if (diff < DIARIO_JANELA_S &&
+          diario_definir_flags(ativo, serie, d.pares[q].temporada, d.pares[q].episodio,
+                               qAt, DIARIO_F_JUNTOS, 0)) {
+        d.ativoQuando[q] = qAt;
+        d.ativoDiarioMask |= (1u << q);
+      }
+    }
 #endif
   }
   if (sessao_logada()) contapend_chutar();
-  traktOutros(imdb, d.pares, d.n, 1, d.perfis, d.np);
+  traktOutros(d.imdb, d.pares, d.n, 1, d.perfis, d.alvoMask, d.np);
 
   { char nomes[160], frase[220];
     IlhaAcao a;
@@ -622,6 +773,7 @@ static void avisarAlcance(const TravaAlcance *ev) {
 void travarede_iniciar(void) {
   if (!mtx) mtx = SDL_CreateMutex();
   visto_ao_marcar(ouvinte);
+  travajuntos_executar_com(travarede_visto);
   acompanharPerfis();
   pedirJa = 1; reconciliarJa = 1;
 }

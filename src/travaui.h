@@ -17,7 +17,8 @@
 #include <SDL2/SDL.h>
 #include "catalogo.h"
 
-// 1 quando ha perfis bastantes na conta (dois ou mais) para travar algo.
+// 1 quando ha perfis bastantes na conta (dois ou mais) para travar algo
+// e o perfil ativo nao e infantil.
 int  travaui_disponivel(void);
 // 1 quando o perfil ativo esta numa trava desta serie.
 int  travaui_tem_trava(const char *imdb);
@@ -38,11 +39,20 @@ int  travaui_abrir(const CatItem *ci, int idxCat);
 int  travaui_abrir_gerenciar(const char *id);
 // O episodio alem do limite: a folha de espera.
 int  travaui_abrir_espera(int idxCat, int t, int e);
+// Entrada limpa para episodio explicito (t > 0 && e > 0).
+int  travaui_abrir_espera_ep(int idxCat, int t, int e);
 // app.c, ANTES de tocar o que a pagina do titulo pediu: se o episodio alvo
 // esta segurado, abre a folha de espera e devolve 1 (nao toca).
 int  travaui_segurar_detalhe(void);
 // Authorized episode change requested by the player waiting sheet, consumed once.
 int  travaui_pediu_reproduzir(int *idxCat, int *t, int *e);
+// Authorized episode playback requested from outside the player/detail, consumed once.
+int  travaui_pediu_reproduzir_fora(int *idxCat, int *t, int *e);
+// Last episode unlocked via "Assistir mesmo assim", consumed once.
+int  travaui_ultimo_liberado(int *idxCat, int *t, int *e);
+// Optional callback invoked when "Assistir mesmo assim" unlocks outside the player.
+typedef void (*TravaLiberarFn)(int idxCat, int t, int e, void *ctx);
+void travaui_ao_liberar(TravaLiberarFn fn, void *ctx);
 // posplay.c: o proximo episodio esta segurado? Se sim, guarda o aviso "Voce
 // alcancou Jerry" para a volta do player e devolve 1 (o cartao nao oferece).
 int  travaui_proximo_segura(const char *imdb, int idxCat, int t, int e);
