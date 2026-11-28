@@ -868,7 +868,7 @@ int main(int argc, char **argv) {
    * could never fill): one search finds nothing, the person is told once
    * (event 5), nothing is reported as failed. */
   { DtsFrame f; int got, jumped = 0, found = 0, found_ms = 0, resumed = 0, resume_ms = 0, state, ms, fails = 0, before = 0;
-    int jumped2 = 0, ended = 0, results2 = 0, resumed2 = 0, armed = 0;
+    int jumped2 = 0, ended = 0, results2 = 0, resumed2 = 0, armed = 0, relieved = 0;
     int64_t last = INT64_MIN, resume_at = 0; DtsMatchInfo mi;
     while ((got = dts_engine_next(e, &f)) == 1) {
       if (f.kind == DTS_AUDIO) last = f.pts_ns;
@@ -877,6 +877,9 @@ int main(int argc, char **argv) {
         if (r != 0) results2++;
         if (k == 2) resumed2 = 1;
         if (k == 5) ended++;
+        /* The CPU budget runs out there (owner's log 28/11, build4): the capture in progress stops, the next
+         * one comes 30 s later. */
+        if (k == 1 && !relieved) { relieved = 1; assert(dts_engine_external_relieve(e) == 1); }
         continue;
       }
       if (r < 0 && jumped) fails++;
@@ -894,11 +897,12 @@ int main(int argc, char **argv) {
     }
     fprintf(stderr, "follow, jump into a missing scene: got %d (%s), first gap %d ms, found %d (%d ms), failures %d, resumed %d with %d ms at %.1f s\n",
             got, got < 0 ? dts_engine_error(e) : "", before, found, found_ms, fails, resumed, resume_ms, resume_at / 1e9);
-    fprintf(stderr, "follow, jump past the other version's end: told %d, results %d, resumed %d\n", ended, results2, resumed2);
+    fprintf(stderr, "follow, jump past the other version's end: relieved %d, told %d, results %d, resumed %d\n",
+            relieved, ended, results2, resumed2);
     assert(before > 49500 && before < 50500);
     assert(found && found_ms > 269500 && found_ms < 270500 && !fails);
     assert(resumed && resume_ms > 269500 && resume_ms < 270500 && resume_at > 390e9 && resume_at < 530e9);
-    assert(got == 0 && jumped2 && ended == 1 && !results2 && !resumed2); }
+    assert(got == 0 && jumped2 && relieved && ended == 1 && !results2 && !resumed2); }
   dts_engine_destroy(e);
   /* Following, the same cut in other languages: this file's Russian dub
    * (default) and English original against a Polish voice-over on the

@@ -618,6 +618,7 @@ static void *run(void *user) {
   int seek_preroll = 0, seek_audio = 0, seek_video = 0;
   int stream = p->audio_stream, core = 0, core_tried = 0;
   double position = p->target, cpu_window = clockSeconds(CLOCK_MONOTONIC), cpu_used = 0;
+  double last_relief = -1;   /* the last time another cut's searches paused for the CPU budget */
   double fed_audio = position, fed_video = position;
   DtsRate rate = {.start = cpu_window};
   DtsStall stall;
@@ -1062,6 +1063,18 @@ static void *run(void *user) {
                                    !strncmp(error, "Audio output", 12));
       int cpu_overrun = r > 0 && cpu_window >= 0 && now - cpu_window >= 5.0 &&
                         cpu_used > (now - cpu_window) * 0.80;
+      /* Another cut's capture, search and reading ahead can wait: the first
+       * overrun pauses them and playback goes on; a second one within a
+       * minute stops the conversion as before (owner's log 28/11, build4:
+       * the conversion stopped right after a jump, with it the other
+       * version's audio). */
+      if (cpu_overrun && (last_relief < 0 || now - last_relief > 60.0) &&
+          dts_engine_external_relieve(p->engine)) {
+        printf("[dts] CPU budget exceeded (%.1f of %.1f s): another cut's searches paused, playback goes on\n",
+               cpu_used, now - cpu_window);
+        fflush(stdout);
+        last_relief = now; cpu_overrun = 0;
+      }
       if (now >= 0 && now - cpu_window >= 5.0) { cpu_window = now; cpu_used = 0; }
       if (decode_error || encoder_error || cpu_overrun) {
 #ifdef NV_DTS_WEBOS_RECOVERY

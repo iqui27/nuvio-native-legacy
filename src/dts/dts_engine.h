@@ -168,6 +168,9 @@ typedef struct {
 int dts_engine_external_match_arm(DtsEngine *);
 /* Stops a match in progress (the capture and a wider search), nothing reported. */
 void dts_engine_external_match_stop(DtsEngine *);
+/* The TV's CPU budget ran out: the capture, search and reading ahead of
+ * another cut pause for 30 s. 1 when something was stopped. */
+int dts_engine_external_relieve(DtsEngine *);
 int dts_engine_external_match_poll(DtsEngine *, DtsMatchInfo *out);
 /* Before open (or replace): play the other version at this speed
  * (ratio_ppm from a match). Not 0: its audio is decoded, resampled to the

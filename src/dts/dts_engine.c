@@ -104,6 +104,7 @@ int dts_engine_external_shift_quiet(DtsEngine *e,int o) { (void)e;(void)o; retur
 int dts_engine_probe_audio(const char *u,const char *h,DtsTrack *t,int m) { (void)u;(void)h;(void)t;(void)m; return -1; }
 int dts_engine_external_match_arm(DtsEngine *e) { (void)e; return -1; }
 void dts_engine_external_match_stop(DtsEngine *e) { (void)e; }
+int dts_engine_external_relieve(DtsEngine *e) { (void)e; return 0; }
 void dts_engine_external_match_auto(DtsEngine *e) { (void)e; }
 void dts_engine_external_match_track(DtsEngine *e,int s) { (void)e;(void)s; }
 void dts_engine_set_external_open_hook(void (*f)(void *,void *,int)) { (void)f; }
@@ -354,6 +355,7 @@ struct DtsEngine {
   int mt_quick;          /* the capture in progress is one of those: nothing found is not reported */
   int fill_flat;         /* such searches in a row that found nothing */
   int fill_heavy;        /* ...of them, the ones that read a lot (a wide offset map) */
+  uint64_t relief_until; /* CLOCK_MONOTONIC ns: the follow reads the other version no further ahead (relieve) */
   double fill_rearm_at;  /* this file's time (s) the next one starts; 0 none */
   struct DonorEnv *dc;   /* the other version's envelope those searches read (struct DonorEnv) */
   int fill_past;         /* at the offset playing, the other version has already ended here */
@@ -4439,6 +4441,8 @@ static void follow_feed_donor(DtsEngine *e,AVPacket *pkt,AVRational tb) {
  * wider search, and the Polish audio never came back). */
 static void follow_read_ahead(DtsEngine *e) {
   struct Follow *f=e->fw;
+  if(e->relief_until && clock_ns(CLOCK_MONOTONIC)<e->relief_until) return;   /* dts_engine_external_relieve */
+  e->relief_until=0;
   for(int i=0;i<16 && !e->ext_demux_eof;i++) {
     double have=f->d.t0_ns!=INT64_MIN?f->d.t0_ns/1e9+(double)f->d.ev.n/DTS_MATCH_HZ:0;
     int cap=e->mt && !e->mt->no_donor && !match_side_full(&e->mt->s[1]);
@@ -4493,6 +4497,32 @@ void dts_engine_external_match_stop(DtsEngine *e) {
   e->fw_autoarm=0; e->mt_auto=0; e->mt_retry=0; e->mt_quick=0; e->fill_rearm_at=0;
   if(!check) { e->mt_state=0; e->mt_ncand=0; }
   printf("[ext-audio] match: stopped by the person\n"); fflush(stdout);
+}
+/* The TV's CPU budget ran out (dts_playback; owner's log 28/11, build4: a
+ * capture right after a jump, the other version read ahead at 8 MB/s, this
+ * file's audio and the Dolby Vision conversion at once, and the conversion
+ * stopped, with it the other version's audio). What can wait stops: the
+ * capture or search in progress ends without a result, the follow reads the
+ * other version no further ahead and no capture starts by itself for 30 s.
+ * 1 when something was stopped. */
+int dts_engine_external_relieve(DtsEngine *e) {
+  if(!e || !e->ext) return 0;
+  int any=e->mt || e->mj || e->fw_state==FW_FILL;
+  if(!any) return 0;
+  int check=e->mt_check;
+  match_job_stop(e); match_disarm(e);
+  e->fw_autoarm=0; e->mt_auto=0; e->mt_retry=0; e->mt_quick=0;
+  if(!check) e->mt_state=0;
+  e->relief_until=clock_ns(CLOCK_MONOTONIC)+UINT64_C(30000000000);
+  /* In a missing scene the next capture comes after the pause. */
+  if(e->fw_state==FW_FILL && !e->fill_end) {
+    double now=e->ext_clock_ns!=INT64_MIN?e->ext_clock_ns/1e9:e->target_ns/1e9;
+    e->fill_rearm_at=now+30.0;
+    if(e->fill_rearm_at<=0) e->fill_rearm_at=0.001;
+  } else e->fill_rearm_at=0;
+  printf("[ext-audio] CPU budget: the capture, the search and the reading ahead pause for 30 s\n");
+  fflush(stdout);
+  return 1;
 }
 void dts_engine_external_match_track(DtsEngine *e,int stream) { if(e) e->mt_main_force=stream>=0?stream+1:0; }
 /* Both files of an external session open (the converter here, the HLS remux
