@@ -487,6 +487,23 @@ int seekr_quadro_velho(void) {
   if (a) return a->quadro_velho();
   return quadroVelho;
 }
+// Seek landing and reel (2.0.9, owner 28/11): the alternative provider answers when it makes its own tiles;
+// Seekr.tv cues are not this file's keyframes, so it lands on the 10 s mark (-1) and its side cards are plain
+// seekr_quadros.
+double seekr_encaixe(double posSeg, double de, double ate) {
+  const SeekrProvedor *a = ALT();
+  if (a && a->encaixe) return a->encaixe(posSeg, de, ate);
+  return -1.0;
+}
+int seekr_quadro_lado(double posSeg, GLuint *tex, double *cueSeg) {
+  const SeekrProvedor *a = ALT();
+  if (a && a->quadro_lado) return a->quadro_lado(posSeg, tex, cueSeg);
+  return seekr_quadros(posSeg, 1, tex, cueSeg);
+}
+void seekr_preparar(double posSeg) {
+  const SeekrProvedor *a = ALT();
+  if (a && a->preparar) a->preparar(posSeg);
+}
 #ifdef NV_SHOT_HOOKS
 // Capturas: quadros fixos (anterior, atual, seguinte), sem rede nem cota.
 static int shotVelho;

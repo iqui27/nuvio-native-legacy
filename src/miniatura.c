@@ -25,6 +25,10 @@
 // miniatura_tv_capaz). The RAM source is the one of ajEpgMemoriaAplicar:
 // tex_orcamento_info(), fallback SDL_GetSystemRAM().
 //
+// BLACK BARS (owner 27/11, every title): each tile finds the bars painted into
+// its own frame (miniatura_motor.c barEixo), cuts them and fills the 16:9 box;
+// a frame that fills the picture is left whole. Sets are saved as "-c" files.
+//
 // MEMORY (owner: never run out of memory, at all costs). Before every frame
 // MemAvailable must cover a 120 MB floor (owner 26/11) plus what the next
 // frame costs. That cost comes from what the decoder really holds
@@ -79,6 +83,7 @@
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include <pthread.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stddef.h>
@@ -110,9 +115,19 @@
 #define PERTO_SLOTS 12             // +-1 min around the playhead
 #define GROSSO_SLOTS 60            // one every 5 min
 #define MINUTO_SLOTS 12            // one every 60 s
-#define VIZINHO_SLOTS 60           // seek bar: nearest made tile up to 5 min away
 #define FATIA 0.05                 // +-5% of the runtime around the playhead
-#define SLOTS 12                   // textures: the strip's 3 + the chapter row's 5 and one each side + spares
+#define SLOTS 48                   // textures (320x180, ~11 MB): the reel's 7 + the landing + the next landing
+                                   // + the chapter row's 13 + the held frame, and the tiles around the next
+                                   // landing loaded ahead (owner 28/11, log 4: 20 ran out while a key was held)
+// UPLOAD BUDGET (owner 28/11, log 4: frames of 30-67 ms while the reel jumped
+// 4-5 cards a press, every new tile decoded and uploaded in that one frame).
+// Per frame: the landing always; beyond it at most SUBIR_MAX in all while the
+// frame has spent under SUBIR_MS on tiles. A card past the budget draws the
+// plain card for a frame or two, never another card's picture.
+#define SUBIR_MAX 3
+#define SUBIR_MS  6.0
+// One scrub's uploads, logged by seekr_ocioso: count, total and worst ms, past the budget, no slot free.
+static int estN, estAdiadas, estCheio; static double estMs, estPior;
 #define CAP_MAX 64                 // chapters taken from the file (seekr_capitulos)
 #define CAP_DENTRO_MS 2000         // a chapter's picture: the first grid slot 2 s or more past its start
 
@@ -295,7 +310,8 @@ static int cacheDir(char *out, size_t n) {
 static int cacheNome(const char *fp, char *out, size_t n) {
   char d[600];
   if (!fp[0] || !cacheDir(d, sizeof d)) return 0;
-  snprintf(out, n, "%s/%.32s.nvmt", d, fp);
+  // "-c": tiles with black bars cut (owner 27/11); sets saved before are never mixed in and age out (cacheAparar).
+  snprintf(out, n, "%s/%.32s-c.nvmt", d, fp);
   return 1;
 }
 // The least recently used sets go until all fit in CACHE_MAX.
@@ -507,6 +523,7 @@ static void *trabalhar(void *u) {
   Uint32 ultimaPausaLog = 0; int pausasCaladas = 0;
   Uint32 reabriuEm = 0;            // last time the player was reconnecting / reopening
   long decLogKB = 0;               // decoder size last logged
+  int corteN[5] = {0}, corteLog[4] = {-1, -1, -1, -1}, corteTiles = 0;   // black bars: tiles per MiniQuadro.corteFonte
   if (!l) goto fim;
   l->j = j;
   snprintf(l->url, sizeof l->url, "%s", w->url);
@@ -543,6 +560,7 @@ static void *trabalhar(void *u) {
     MiniConfig cfg;
     mini_motor_config_padrao(&cfg);
     cfg.larguraSaida = estCopia().largura;
+    cfg.corte = 1;   // black bars cut, every tile fills the 16:9 box (2.0.9, owner 27/11, all titles)
     mini_motor_config(m, &cfg);
   }
   {
@@ -708,6 +726,21 @@ static void *trabalhar(void *u) {
       if (q.adiantadoKB) printf(" + %ld KB ahead", q.adiantadoKB);
       printf(", free %ld->%ld MB, rss %ld MB, %d/%d done\n", antes / 1024, depois / 1024, rssKB() / 1024, f, n);
     }
+    // Black bars: a line when the bars seen change (a new scene ratio), and a count every 60 tiles.
+    if (q.corteFonte >= 0 && q.corteFonte <= 4) corteN[q.corteFonte]++;
+    corteTiles++;
+    { int muda = 0, tol = q.srcH / 50 > 4 ? q.srcH / 50 : 4;
+      for (int b = 0; b < 4; b++) if (abs(q.barras[b] - corteLog[b]) > tol) muda = 1;
+      if (muda && (q.corteFonte == 1 || q.corteFonte == 2)) {
+        int cw = q.srcW - q.barras[2] - q.barras[3], ch = q.srcH - q.barras[0] - q.barras[1];
+        printf("[miniatura] crop: frame %lds bars %d/%d/%d/%d of %dx%d (%.2f:1)%s, filled to 16:9\n", q.ptsMs / 1000,
+               q.barras[0], q.barras[1], q.barras[2], q.barras[3], q.srcW, q.srcH, ch > 0 ? (double)cw / ch : 0.0,
+               q.corteFonte == 2 ? ", uneven: the larger on both sides" : "");
+        memcpy(corteLog, q.barras, sizeof corteLog);
+      }
+      if (corteTiles % 60 == 0)
+        printf("[miniatura] crop: %d tiles, seen %d, uneven %d, dark kept usual bars %d, dark not cut %d\n",
+               corteTiles, corteN[1], corteN[2], corteN[3], corteN[4]); }
     fflush(stdout);
     // What the decoder holds, counted (logged when it changes by 1 MB or more).
     { MiniDecMem dm; mini_motor_decoder_mem(m, &dm);
@@ -719,9 +752,12 @@ static void *trabalhar(void *u) {
       } }
     dormirJ(j, INTERVALO_MS);
   }
-  if (feitosAqui)
+  if (feitosAqui) {
     printf("[miniatura] made %d tile(s), %lu ms average, %lld MB read\n", feitosAqui,
            somaMs / (unsigned long)feitosAqui, mini_motor_lidos(m) / 1048576);
+    printf("[miniatura] crop: %d tiles, seen %d, uneven %d, dark kept usual bars %d, dark not cut %d\n",
+           corteTiles, corteN[1], corteN[2], corteN[3], corteN[4]);
+  }
   pthread_mutex_lock(&mu);
   if (esgotou && j->feitos > 0) j->completo = 1;
   pthread_mutex_unlock(&mu);
@@ -853,7 +889,15 @@ static int provTemChave(void) { return 1; }          // nothing to configure: ma
 static int provEstado(void) { int r; pthread_mutex_lock(&mu); r = estado; pthread_mutex_unlock(&mu); return r; }
 static void provUso(SeekrUso *u) { if (u) memset(u, 0, sizeof *u); }
 static void provTentar(void) {}
-static void provOcioso(void) {}
+static void provOcioso(void) {
+  // One line per scrub (owner 28/11, log 4: the lag diagnosis).
+  if (estN || estAdiadas > 0 || estCheio) {
+    printf("[miniatura] scrub uploads: %d (%.1f ms in all, worst %.1f ms), past the frame budget %d, no free slot %d\n",
+           estN, estMs, estPior, estAdiadas > 0 ? estAdiadas : 0, estCheio);
+    fflush(stdout);
+  }
+  estN = estAdiadas = estCheio = 0; estMs = estPior = 0.0;
+}
 static const char *provRotulo(int est) {
   switch (est) {
     case SEEKR_BUSCANDO: return "Buscando miniaturas";
@@ -864,7 +908,12 @@ static const char *provRotulo(int est) {
 }
 
 // Display side (draw thread only): a few textures keyed by slot.
-typedef struct { GLuint tex; int slot; unsigned g; Uint32 uso; long pts; } Slot;
+// `visto`: when it was last handed out to be drawn. A slot handed out in the last
+// SLOT_EM_TELA_MS is on screen (the strip, the chapter row and the held frame all
+// ask in one frame) and is never refilled under it: refilling it made one card
+// draw another's picture, the chapter row's twitch (owner 27/11).
+typedef struct { GLuint tex; int slot, w, h; unsigned g; Uint32 uso, visto; long pts; } Slot;
+#define SLOT_EM_TELA_MS 250u
 static Slot slots[SLOTS];
 static Uint32 relogioUso;
 static int quadroVelho;
@@ -885,50 +934,79 @@ static int slotTex(int k, unsigned g) {
   for (int i = 0; i < SLOTS; i++) if (slots[i].tex && slots[i].slot == k && slots[i].g == g) return i;
   return -1;
 }
+// Hands slot i out to be drawn this frame.
+static GLuint slotUsar(int i) {
+  slots[i].uso = ++relogioUso; slots[i].visto = SDL_GetTicks() | 1u;
+  return slots[i].tex;
+}
+// The slot a new tile may fill: an empty one, else the least recently used
+// that is neither in `proteger` nor on screen. -1: every slot is in use.
+static int slotLivre(unsigned g, const int *proteger, int np) {
+  Uint32 agora = SDL_GetTicks();
+  int alvo = -1;
+  for (int i = 0; i < SLOTS; i++) {
+    int prot = 0;
+    if (!slots[i].tex) return i;
+    for (int q = 0; q < np; q++) if (slots[i].g == g && slots[i].slot == proteger[q]) prot = 1;
+    if (prot || (slots[i].visto && agora - slots[i].visto < SLOT_EM_TELA_MS)) continue;
+    if (alvo < 0 || slots[i].uso < slots[alvo].uso) alvo = i;
+  }
+  return alvo;
+}
+
+static unsigned subQuadro;          // the frame (gfx_quadro_n) the counts below are for
+static int subN; static double subMs;
 
 // Uploads tile k (JPEG -> texture), keeping the slots in `proteger`. Draw thread.
-static void subir(int k, unsigned g, const int *proteger, int np) {
+// `urgente`: the landing, past the budget. 1 = uploaded.
+static int subir(int k, unsigned g, const int *proteger, int np, int urgente) {
   unsigned char *copia = NULL; int n = 0; long pts = 0;
+  if (subQuadro != gfx_quadro_n) { subQuadro = gfx_quadro_n; subN = 0; subMs = 0.0; }
+  if (!urgente && subN > 0 && (subN >= SUBIR_MAX || subMs >= SUBIR_MS)) { estAdiadas++; return 0; }
+  int alvo = slotLivre(g, proteger, np);
+  if (alvo < 0) { estCheio++; return 0; }            // all on screen: it waits for a free one
+  Uint64 t0 = SDL_GetPerformanceCounter();
   pthread_mutex_lock(&mu);
   if (job && job->g == g && pronto(job, k) && (copia = malloc((size_t)job->tiles[k].n)) != NULL) {
     memcpy(copia, job->tiles[k].jpg, (size_t)job->tiles[k].n);
     n = job->tiles[k].n; pts = job->tiles[k].pts;
   }
   pthread_mutex_unlock(&mu);
-  if (!copia) return;
+  if (!copia) return 0;
   int w0 = 0, h0 = 0;
   SDL_Surface *s = jpeg_rapido_carregar_mem(copia, (size_t)n, 1 << 20, &w0, &h0);
   if (!s) { SDL_RWops *rw = SDL_RWFromConstMem(copia, n); s = rw ? IMG_Load_RW(rw, 1) : NULL; }
   free(copia);
-  if (!s) return;
+  if (!s) return 0;
   if (s->format->format != SDL_PIXELFORMAT_ABGR8888) {
     SDL_Surface *c = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ABGR8888, 0);
     SDL_FreeSurface(s); s = c;
-    if (!s) return;
+    if (!s) return 0;
   }
-  int alvo = -1;
-  for (int i = 0; i < SLOTS; i++) {
-    int prot = 0;
-    for (int q = 0; q < np; q++) if (slots[i].tex && slots[i].g == g && slots[i].slot == proteger[q]) prot = 1;
-    if (prot) continue;
-    if (!slots[i].tex) { alvo = i; break; }
-    if (alvo < 0 || slots[i].uso < slots[alvo].uso) alvo = i;
-  }
-  if (alvo < 0) alvo = 0;
-  if (!slots[alvo].tex) glGenTextures(1, &slots[alvo].tex);
+  int novo = !slots[alvo].tex;
+  if (novo) glGenTextures(1, &slots[alvo].tex);
   glBindTexture(GL_TEXTURE_2D, slots[alvo].tex);
   if (SDL_MUSTLOCK(s)) SDL_LockSurface(s);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, s->w, s->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, s->pixels);
+  // A reused slot of the same size is refilled in place (no reallocation).
+  if (!novo && slots[alvo].w == s->w && slots[alvo].h == s->h)
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, s->w, s->h, GL_RGBA, GL_UNSIGNED_BYTE, s->pixels);
+  else {
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, s->w, s->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, s->pixels);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    slots[alvo].w = s->w; slots[alvo].h = s->h;
+  }
   if (SDL_MUSTLOCK(s)) SDL_UnlockSurface(s);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   gfx_tex_esquecer(0);
   SDL_FreeSurface(s);
-  slots[alvo].slot = k; slots[alvo].g = g; slots[alvo].uso = ++relogioUso;
+  slots[alvo].slot = k; slots[alvo].g = g; slots[alvo].uso = ++relogioUso; slots[alvo].visto = 0;
   slots[alvo].pts = pts;
+  { double ms = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+    subN++; subMs += ms; estN++; estMs += ms; if (ms > estPior) estPior = ms; }
+  return 1;
 }
 
 // Nearest slot with a tile within `raio` slots of k (-1 none). Caller holds mu.
@@ -940,7 +1018,35 @@ static int vizinho(const Job *j, int k, int raio) {
   return -1;
 }
 
-static int provQuadros(double posSeg, int n, GLuint *texs, double *cueSeg) {
+static double provEncaixe(double posSeg, double de, double ate) {
+  double r = -1.0;
+  long pos = (long)(posSeg * 1000.0), lo = (long)(de * 1000.0), hi = (long)(ate * 1000.0);
+  pthread_mutex_lock(&mu);
+  if (job) {
+    int m = -1;
+    // Nearest made tile in range (the later one on a tie, as vizinho).
+    for (int k = 0; k < job->n; k++) {
+      if (!pronto(job, k) || job->tiles[k].pts < lo || job->tiles[k].pts > hi) continue;
+      if (m < 0 || labs(job->tiles[k].pts - pos) <= labs(job->tiles[m].pts - pos)) m = k;
+    }
+    // While tiles are still being made, a far one only stands in for this spot.
+    if (m >= 0 && (!job->vivo || labs(job->tiles[m].pts - pos) <= 10000L)) r = job->tiles[m].pts / 1000.0;
+  }
+  pthread_mutex_unlock(&mu);
+  return r;
+}
+
+// The made tile whose pts is t (a landing, seekr_encaixe), -1 none. Caller holds mu.
+static int exato(const Job *j, long pos) {
+  int k = (int)(pos / BASE_MS);
+  for (int d = -3; d <= 3; d++)
+    if (pronto(j, k + d) && labs(j->tiles[k + d].pts - pos) <= 50L) return k + d;
+  return -1;
+}
+
+// `lado` (a reel side card, seekr_quadro_lado): within the upload budget, and
+// never another card's picture in its place (owner 28/11, log 4).
+static int quadrosEm(double posSeg, int n, GLuint *texs, double *cueSeg, int lado) {
   int quer[3], nq = 0, i, achou = 0, atualK = -1, antes = -1, depois = -1, longe = 0;
   unsigned g = 0;
   if (n < 1) return 0;
@@ -955,13 +1061,15 @@ static int provQuadros(double posSeg, int n, GLuint *texs, double *cueSeg) {
   int k = (int)((pos + BASE_MS / 2) / BASE_MS);
   if (k >= job->n) k = job->n - 1;
   if (k < 0) k = 0;
-  atualK = vizinho(job, k, VIZINHO_SLOTS);          // nearest made tile, up to 5 min away
+  atualK = exato(job, pos);                        // a landing: its own tile (owner 28/11)
+  if (atualK < 0) atualK = vizinho(job, k, job->n); // nearest made tile, however far (owner 27/11)
   // Dimmed when it is not this spot's own slot on the title's grid.
-  longe = atualK >= 0 && abs(atualK - k) > (job->passo > 0 ? job->passo : DEZ);
+  longe = atualK >= 0 && labs(job->tiles[atualK].pts - pos) > 50L && abs(atualK - k) > (job->passo > 0 ? job->passo : DEZ);
   if (atualK >= 0) {
-    // Strip neighbours: the nearest made tile on each side.
-    for (int d = 1; d <= VIZINHO_SLOTS && antes < 0; d++) if (pronto(job, atualK - d)) antes = atualK - d;
-    for (int d = 1; d <= VIZINHO_SLOTS && depois < 0; d++) if (pronto(job, atualK + d)) depois = atualK + d;
+    // Strip neighbours: the nearest made tile on each side, however far: a
+    // made picture is always shown, never the plain card (owner 27/11).
+    for (int d = 1; atualK - d >= 0 && antes < 0; d++) if (pronto(job, atualK - d)) antes = atualK - d;
+    for (int d = 1; atualK + d < job->n && depois < 0; d++) if (pronto(job, atualK + d)) depois = atualK + d;
     quer[nq++] = atualK;
     if (n > 1 && antes >= 0) quer[nq++] = antes;
     if (n > 1 && depois >= 0) quer[nq++] = depois;
@@ -975,26 +1083,49 @@ static int provQuadros(double posSeg, int n, GLuint *texs, double *cueSeg) {
     }
   }
   pthread_mutex_unlock(&mu);
-  // At most one JPEG decode per call (320x180: a few ms): the current one first.
-  for (i = 0; i < nq; i++) if (slotTex(quer[i], g) < 0) { subir(quer[i], g, quer, nq); break; }
+  // Every missing one this frame, the current one first (a few ms each). One
+  // per frame left the sides on the plain card for as long as the centre kept
+  // changing, i.e. for the whole scrub (owner 27/11).
+  // The centre past the budget (it is the landing), the sides within it.
+  for (i = 0; i < nq; i++) if (slotTex(quer[i], g) < 0) subir(quer[i], g, quer, nq, i == 0 && !lado);
   quadroVelho = longe;                               // not this spot's own tile yet: shown dimmed
   if (atualK >= 0) {
     int ordem[3] = { n == 1 ? atualK : antes, atualK, depois };
     int no = n == 1 ? 1 : 3;
     for (i = 0; i < no; i++) {
       int sl = ordem[i] >= 0 ? slotTex(ordem[i], g) : -1;
-      if (sl >= 0) { texs[i] = slots[sl].tex; slots[sl].uso = ++relogioUso; if (ordem[i] == atualK) achou = 1; }
+      if (sl >= 0) { texs[i] = slotUsar(sl); if (ordem[i] == atualK) achou = 1; }
     }
   }
-  if (!achou) {
+  if (!achou && !lado) {
     // Not made yet (or still uploading): the last one shown, marked as old.
     int m = -1, c = n == 1 ? 0 : 1;
     for (i = 0; i < SLOTS; i++) if (slots[i].tex && slots[i].g == g && (m < 0 || slots[i].uso > slots[m].uso)) m = i;
-    // The label is the SHOWN tile's own time, not the target's (the player
-    // prints "still loading" under what is really on screen).
-    if (m >= 0) { texs[c] = slots[m].tex; if (cueSeg) cueSeg[c] = slots[m].pts / 1000.0; achou = 1; quadroVelho = 1; }
+    if (m >= 0) { texs[c] = slotUsar(m); if (cueSeg) cueSeg[c] = slots[m].pts / 1000.0; achou = 1; quadroVelho = 1; }
   }
   return achou;
+}
+static int provQuadros(double posSeg, int n, GLuint *texs, double *cueSeg) { return quadrosEm(posSeg, n, texs, cueSeg, 0); }
+static int provQuadroLado(double posSeg, GLuint *tex, double *cueSeg) { return quadrosEm(posSeg, 1, tex, cueSeg, 1); }
+
+// Loads the tile seekr_quadros(posSeg) would show, within the budget, without
+// drawing it or moving the tile maker's target: the reel asks for the tiles
+// around the next landing on frames with budget left (owner 28/11, log 4).
+static void provPreparar(double posSeg) {
+  int k, a = -1; unsigned g = 0;
+  long pos = (long)(posSeg * 1000.0);
+  if (subQuadro == gfx_quadro_n && (subN >= SUBIR_MAX || subMs >= SUBIR_MS)) return;
+  pthread_mutex_lock(&mu);
+  if (job && job->n > 0) {
+    g = job->g;
+    k = (int)((pos + BASE_MS / 2) / BASE_MS);
+    if (k >= job->n) k = job->n - 1;
+    if (k < 0) k = 0;
+    a = exato(job, pos);
+    if (a < 0) a = vizinho(job, k, job->n);
+  }
+  pthread_mutex_unlock(&mu);
+  if (a >= 0 && slotTex(a, g) < 0) subir(a, g, NULL, 0, 0);   // the budget was checked above
 }
 
 static void provCapitulos(const double *iniSeg, int n, double durSeg) {
@@ -1027,8 +1158,8 @@ static int provCapituloQuadros(const int *idx, int n, GLuint *texs) {
     int sl;
     if (kk[i] < 0) continue;
     sl = slotTex(kk[i], g);
-    if (sl < 0 && subidos < 2) { subir(kk[i], g, pro, np); subidos++; sl = slotTex(kk[i], g); }
-    if (sl >= 0) { texs[i] = slots[sl].tex; slots[sl].uso = ++relogioUso; }
+    if (sl < 0 && subidos < 2) { subir(kk[i], g, pro, np, 0); subidos++; sl = slotTex(kk[i], g); }
+    if (sl >= 0) texs[i] = slotUsar(sl);
   }
   return 1;
 }
@@ -1036,7 +1167,8 @@ static int provCapituloQuadros(const int *idx, int n, GLuint *texs) {
 static const SeekrProvedor PROVEDOR = {
   provTemChave, provEstado, provRotulo, provUso, provTentar, prov_pedir,
   prov_desligar, provQuadros, provVelho, provOcioso,
-  provCapitulos, provCapituloQuadros
+  provCapitulos, provCapituloQuadros,
+  provEncaixe, provQuadroLado, provPreparar
 };
 
 #endif // NV_DTS_FFMPEG

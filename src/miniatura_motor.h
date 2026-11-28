@@ -9,8 +9,9 @@
 // container index, and makes ONE 320x180 JPEG from ONE keyframe at a time:
 //
 //   seek to the keyframe nearest the target -> read that packet only ->
-//   decode it (intra frames only, no loop filters) -> shrink it in our own C
-//   (with PQ/HLG -> SDR) -> encode JPEG -> free the frame and flush.
+//   decode it (intra frames only, no loop filters) -> find black bars
+//   (MiniConfig.corte) -> shrink it in our own C (with PQ/HLG -> SDR) ->
+//   encode JPEG -> free the frame and flush.
 //
 // So at most one decoded source frame is ever in memory (a 4K 10-bit frame is
 // ~25 MB). mini_motor_memoria() says what the next frame needs, for the
@@ -54,6 +55,13 @@ typedef struct {
   int threads;
   int pedidos;          // range requests on the demuxer path
   long adiantadoKB;     // prefetched for the NEXT frame during this decode (not in bytesLidos)
+  // MiniConfig.corte: the black bars cut from the decoded picture (top, bottom, left, right, in its pixels, margin
+  // included) and how they were known: 0 not cropping, 1 seen in this frame, 2 uneven (subtitles in one bar: the
+  // larger bar on both sides), 3 a dark frame that took the title's usual bars (its own rows there are black too),
+  // 4 a dark frame that could not tell (no painted bar cut; still filled).
+  int barras[4];
+  int corteFonte;
+  int srcW, srcH;       // decoded picture size
 } MiniQuadro;
 
 // Read tuning. Defaults (mini_motor_config_padrao) are the TV-tested values.
@@ -62,6 +70,8 @@ typedef struct {
   int lerBlocos;        // 256 KiB blocks per range request, 1..7 (default 4 = 1 MiB)
   int prefetch;         // 1 = fetch the next keyframe (mini_motor_proximo) during a decode
   int tsBlocos;         // MPEG-TS: blocks per request while reading forward (default 7)
+  int corte;            // 1 = black bars painted into the picture are cut and every tile FILLS the 16:9 box (the
+                        // rest trimmed, centred); 0 = the whole picture fitted inside it, with bars (default)
 } MiniConfig;
 
 // Opens the container. `tamanho` = total file size. NULL on failure, with a

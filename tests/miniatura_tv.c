@@ -65,6 +65,7 @@ void glBindTexture(GLenum t, GLuint x) { (void)t; (void)x; }
 void glPixelStorei(GLenum p, GLint v) { (void)p; (void)v; }
 void glTexParameteri(GLenum t, GLenum p, GLint v) { (void)t; (void)p; (void)v; }
 void gfx_tex_esquecer(GLuint t) { (void)t; }
+unsigned gfx_quadro_n;   // upload budget per frame (miniatura.c subir, 2.0.9)
 SDL_Surface *jpeg_rapido_carregar_mem(const unsigned char *dados, size_t n, int largMax,
                                       int *larguraOriginal, int *alturaOriginal) {
   (void)dados; (void)largMax;
