@@ -51,6 +51,7 @@ assert varredura.dado_em_formato_composto('  snprintf(b, n, (("%s (%d)") ), ')
 assert varredura.dado_em_formato_composto('  snprintf(b, n, "%s%s%s", ')
 assert not varredura.dado_em_formato_composto('  snprintf(id, n, "seguro:%d:%s", ')
 assert not varredura.dado_em_formato_composto('  snprintf(path, n, "%s/%s", ')
+assert not varredura.dado_em_formato_composto('  snprintf(key, n, "%s|%s", ')
 assert varredura.embrulhado_em_i18n('  snprintf(b, n, "%s de %s", i18n(')
 assert not varredura.embrulhado_em_i18n('  snprintf(b, n, "%s de %s", i18n("x"), ')
 assert varredura.contem_formato_printf_ui(
@@ -298,7 +299,7 @@ def teste_formato_composto_contexto_lexico(tmp):
     bruto = (
         "static void montar(char *b, unsigned long n, char *id, int total, int sessao) {\n"
         '  snprintf((Tipo){0, 1}.buf, n, (("%s de %d") ), "Áudio 100% hi-fi", total);\n'
-        '  snprintf(id, n, "seguro:%d:%s", sessao, "perfil");\n'
+        '  snprintf(id, n, "seguro:%d:%s", sessao, "perfil");\n  snprintf(id, n, "%s|%s", sessao, "perfil");\n'
         "  // txt_linha(TXT_X, ling_nome(c));\n"
         "}\n")
     alvo.write_text(bruto, encoding="utf-8")
