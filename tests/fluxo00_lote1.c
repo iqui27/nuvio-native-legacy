@@ -30,6 +30,9 @@ static const char *codigoRemoto = "123 456";
 static char erroEmailTxt[120];
 static SesEmailErro classe;
 static int falhas;
+// != NENHUM: sessao_login_email conclui na hora (sem servidor, recusa sincrona
+// ou fio que responde antes do proximo quadro), sem passar por SES_EMAIL.
+static SesEmailErro emailImediato;
 
 #define CONF(c, o) do { if (c) printf("  ok: %s\n", o); else { printf("  FALHA: %s\n", o); falhas++; } } while (0)
 
@@ -44,6 +47,12 @@ void sessao_login_comecar(void) { pedidosQr++; estado = SES_PEDINDO; }
 void sessao_login_email(const char *e, const char *s) {
   assert(e[0] && s[0]);
   pedidosEmail++;
+  if (emailImediato != SES_EMAIL_ERRO_NENHUM) {
+    estado = SES_DESLOGADO;
+    classe = emailImediato;
+    snprintf(erroEmailTxt, sizeof erroEmailTxt, "%s", "erro imediato");
+    return;
+  }
   estado = SES_EMAIL;
   erroEmailTxt[0] = 0;
   classe = SES_EMAIL_ERRO_NENHUM;
@@ -316,6 +325,49 @@ static void formulario(void) {
   CONF(foco == LE_SENHA, "e-mail preenchido: foco de entrada no Password");
 }
 
+// P2 rodada 5: o envio e registrado antes do despacho. A conclusao que chega
+// antes do proximo quadro (ou sem nunca passar por SES_EMAIL) ainda leva erro
+// e foco, uma vez so; Back depois dela nao reabre a tentativa.
+static void envioImediato(void) {
+  static const struct { SesEmailErro c; int foco; const char *nome; } CASOS[] = {
+    { SES_EMAIL_ERRO_CREDENCIAL, LE_SENHA, "falha imediata de credencial -> Password com erro" },
+    { SES_EMAIL_ERRO_SERVIDOR, LE_ENTRAR, "falha imediata de servidor -> Sign in com erro" },
+  };
+  size_t i;
+  puts("-- envio com conclusao imediata");
+  for (i = 0; i < sizeof CASOS / sizeof CASOS[0]; i++) {
+    entrar(SES_AGUARDANDO, 1);
+    tecla(SDLK_RETURN);
+    snprintf(email, sizeof email, "%s", "pessoa@example.test");
+    snprintf(senha, sizeof senha, "%s", "segredo");
+    foco = LE_ENTRAR;
+    emailImediato = CASOS[i].c;
+    tecla(SDLK_RETURN);
+    emailImediato = SES_EMAIL_ERRO_NENHUM;
+    CONF(pedidosEmail == 1 && estado == SES_DESLOGADO && !senha[0], "envio saiu e concluiu na hora");
+    quadro();
+    CONF(foco == CASOS[i].foco && mostrarErroEmail && modo == LG_EMAIL, CASOS[i].nome);
+    CONF(!esperando, "a conclusao e consumida uma vez");
+    mostrarErroEmail = 0;
+    foco = LE_MOSTRAR;
+    quadro();
+    CONF(foco == LE_MOSTRAR && !mostrarErroEmail, "quadro seguinte nao reaplica erro nem foco");
+  }
+  // Back logo apos enviar (antes do quadro) cancela; a tentativa nao e retomada.
+  entrar(SES_AGUARDANDO, 1);
+  tecla(SDLK_RETURN);
+  snprintf(senha, sizeof senha, "%s", "segredo");
+  foco = LE_ENTRAR;
+  emailImediato = SES_EMAIL_ERRO_CREDENCIAL;
+  tecla(SDLK_RETURN);
+  emailImediato = SES_EMAIL_ERRO_NENHUM;
+  tecla(SDLK_ESCAPE);
+  estado = SES_AGUARDANDO;
+  quadro();
+  CONF(modo == LG_QR && !esperando && !mostrarErroEmail && pedidosEmail == 1,
+       "Back antes do quadro: sem erro tardio e sem reenvio");
+}
+
 int main(void) {
   anim_politica_reduzida = 0;
   semServidor();
@@ -325,6 +377,7 @@ int main(void) {
   faixas();
   transicoes();
   formulario();
+  envioImediato();
   printf("fluxo00_lote1: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;
 }

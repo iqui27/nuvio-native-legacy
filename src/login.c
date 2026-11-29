@@ -278,8 +278,12 @@ static void enviar(void) {
   }
   aviso[0] = 0;
   mostrarErroEmail = 0;
+  // O envio fica registrado ANTES de sair: uma conclusao imediata (sem
+  // servidor, recusa sincrona, fio que responde antes do proximo quadro) e
+  // consumida uma vez em login_atualizar, com erro e foco. Back/voltarQr zera
+  // a bandeira, entao tentativa cancelada nunca volta a ser lida.
+  esperando = 1;
   lgEnviarEmail(email, senha);
-  esperando = lgEstado() == SES_EMAIL;
   // A senha sai da memoria da tela ja: errada, a pessoa digita de novo.
   apagarTexto(senha, sizeof senha);
 }
