@@ -2,6 +2,7 @@
 #include "esportes_casar.h"
 #include "esportes_canal.h"
 #include "esportes.h"
+#include "buscanorm.h"
 #include "guia.h"
 #include "guiav5ui.h"
 #include "epg.h"
@@ -9,6 +10,7 @@
 #include "perfis.h"
 #include "dados.h"
 #include <SDL2/SDL.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +33,236 @@ int espcasar_definir(int ligado) {
   return 1;
 }
 
+#define ESPCASAR_MAX_PREFS 128
+typedef struct {
+  char chave[128], norm[128], id[128], nome[160];
+} CanalPref;
+static CanalPref canalPrefs[ESPCASAR_MAX_PREFS];
+static int       nCanalPrefs, canalPrefPerfil = -1;
+static unsigned  canalPrefRev;
+
+static void limparCampo(const char *src, char *dst, size_t cap) {
+  size_t w = 0;
+  if (!dst || !cap) return;
+  for (const char *s = src ? src : ""; *s && w + 1 < cap; s++) {
+    unsigned char c = (unsigned char)*s;
+    dst[w++] = (c == '\t' || c == '\r' || c == '\n') ? ' ' : (char)c;
+  }
+  dst[w] = 0;
+}
+
+static void chaveNorm(const char *kind, const char *mod, const char *val, char *out, size_t cap) {
+  char mn[48], vn[160], vnClean[128]; size_t w = 0; int sp = 1;
+  out[0] = 0;
+  if (!val || !val[0]) return;
+  busca_normalizar(mod ? mod : "", mn, sizeof mn);
+  busca_normalizar(val, vn, sizeof vn);
+  for (const char *s = vn; *s && w + 1 < sizeof vnClean; s++) {
+    if (*s == '\t' || *s == '\r' || *s == '\n' || *s == ' ') {
+      if (!sp && w + 1 < sizeof vnClean) vnClean[w++] = ' ';
+      sp = 1;
+    } else {
+      vnClean[w++] = *s;
+      sp = 0;
+    }
+  }
+  while (w > 0 && vnClean[w - 1] == ' ') w--;
+  vnClean[w] = 0;
+  if (!vnClean[0]) return;
+  snprintf(out, cap, "%s|%s|%s", kind, mn, vnClean);
+}
+
+static void canalPrefLer(void) {
+  int p = perfis_ativo();
+  char arq[64], *txt;
+  if (canalPrefPerfil == p) return;
+  canalPrefPerfil = p;
+  nCanalPrefs = 0;
+  snprintf(arq, sizeof arq, "esportes-canal-pref-p%d.txt", p);
+  txt = dados_ler(arq);
+  if (!txt) return;
+  for (char *lin = txt; lin && *lin && nCanalPrefs < ESPCASAR_MAX_PREFS; ) {
+    char *fim = strchr(lin, '\n');
+    if (fim) *fim++ = 0;
+    size_t len = strlen(lin);
+    while (len > 0 && lin[len - 1] == '\r') lin[--len] = 0;
+    char *t1 = strchr(lin, '\t');
+    char *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
+    char *t3 = t2 ? strchr(t2 + 1, '\t') : NULL;
+    if (t1 && t2 && t3) {
+      *t1++ = 0; *t2++ = 0; *t3++ = 0;
+      if (lin[0] && t1[0]) {
+        CanalPref *e = &canalPrefs[nCanalPrefs++];
+        snprintf(e->chave, sizeof e->chave, "%s", lin);
+        snprintf(e->norm, sizeof e->norm, "%s", t1);
+        snprintf(e->id, sizeof e->id, "%s", t2);
+        snprintf(e->nome, sizeof e->nome, "%s", t3);
+      }
+    }
+    lin = fim;
+  }
+  free(txt);
+}
+
+static int canalPrefGravar(void) {
+  char arq[64], buf[ESPCASAR_MAX_PREFS * 560]; size_t off = 0;
+  snprintf(arq, sizeof arq, "esportes-canal-pref-p%d.txt", canalPrefPerfil);
+  buf[0] = 0;
+  for (int i = 0; i < nCanalPrefs; i++) {
+    int n = snprintf(buf + off, sizeof buf - off, "%s\t%s\t%s\t%s\n",
+                     canalPrefs[i].chave, canalPrefs[i].norm,
+                     canalPrefs[i].id, canalPrefs[i].nome);
+    if (n <= 0 || (size_t)n >= sizeof buf - off) break;
+    off += (size_t)n;
+  }
+  if (!dados_gravar(arq, buf)) return 0;
+  canalPrefRev++;
+  return 1;
+}
+
+static void prefDefinirChave(const char *chave, const char *norm, const char *id, const char *nome) {
+  if (!chave || !chave[0]) return;
+  for (int i = 0; i < nCanalPrefs; i++) {
+    if (!strcmp(canalPrefs[i].chave, chave)) {
+      memmove(canalPrefs + i, canalPrefs + i + 1, (size_t)(nCanalPrefs - i - 1) * sizeof *canalPrefs);
+      nCanalPrefs--;
+      break;
+    }
+  }
+  if (!norm || !norm[0]) return;
+  if (nCanalPrefs >= ESPCASAR_MAX_PREFS) nCanalPrefs = ESPCASAR_MAX_PREFS - 1;
+  memmove(canalPrefs + 1, canalPrefs, (size_t)nCanalPrefs * sizeof *canalPrefs);
+  memset(&canalPrefs[0], 0, sizeof canalPrefs[0]);
+  snprintf(canalPrefs[0].chave, sizeof canalPrefs[0].chave, "%s", chave);
+  snprintf(canalPrefs[0].norm, sizeof canalPrefs[0].norm, "%s", norm);
+  limparCampo(id, canalPrefs[0].id, sizeof canalPrefs[0].id);
+  limparCampo(nome, canalPrefs[0].nome, sizeof canalPrefs[0].nome);
+  nCanalPrefs++;
+}
+
+static const CanalPref *prefBuscarChave(const char *chave) {
+  if (!chave || !chave[0]) return NULL;
+  for (int i = 0; i < nCanalPrefs; i++) if (!strcmp(canalPrefs[i].chave, chave)) return &canalPrefs[i];
+  return NULL;
+}
+
+static const CanalPref *prefParaEvento(const EspEvento *ev) {
+  char k[128]; const CanalPref *p;
+  if (!ev) return NULL;
+  canalPrefLer();
+  for (int i = 0; i < ev->nParticipantes; i++) {
+    chaveNorm("tid", ev->modalidade, ev->participantes[i].id, k, sizeof k);
+    if ((p = prefBuscarChave(k))) return p;
+    chaveNorm("tm", ev->modalidade, ev->participantes[i].nome, k, sizeof k);
+    if ((p = prefBuscarChave(k))) return p;
+  }
+  chaveNorm("lid", ev->modalidade, ev->ligaId, k, sizeof k);
+  if ((p = prefBuscarChave(k))) return p;
+  chaveNorm("lg", ev->modalidade, ev->liga, k, sizeof k);
+  if ((p = prefBuscarChave(k))) return p;
+  return NULL;
+}
+
+int espcasar_preferir_canal(const EspEvento *ev, int participante,
+                            const char *canalId, const char *canalNome) {
+  char norm[128] = "", k[128]; int mudou = 0;
+  if (!ev) return 0;
+  canalPrefLer();
+  if (canalNome && canalNome[0]) esportes_canal_normalizar(canalNome, norm, sizeof norm);
+  if (participante >= 0) {
+    if (participante >= ev->nParticipantes) return 0;
+    if (ev->participantes[participante].id[0]) {
+      chaveNorm("tid", ev->modalidade, ev->participantes[participante].id, k, sizeof k);
+      prefDefinirChave(k, norm, canalId, canalNome);
+      mudou = 1;
+    }
+    if (ev->participantes[participante].nome[0]) {
+      chaveNorm("tm", ev->modalidade, ev->participantes[participante].nome, k, sizeof k);
+      prefDefinirChave(k, norm, canalId, canalNome);
+      mudou = 1;
+    }
+  } else {
+    for (int i = 0; i < ev->nParticipantes; i++) {
+      if (ev->participantes[i].id[0]) {
+        chaveNorm("tid", ev->modalidade, ev->participantes[i].id, k, sizeof k);
+        prefDefinirChave(k, norm, canalId, canalNome);
+        mudou = 1;
+      }
+      if (ev->participantes[i].nome[0]) {
+        chaveNorm("tm", ev->modalidade, ev->participantes[i].nome, k, sizeof k);
+        prefDefinirChave(k, norm, canalId, canalNome);
+        mudou = 1;
+      }
+    }
+    if (ev->ligaId[0]) {
+      chaveNorm("lid", ev->modalidade, ev->ligaId, k, sizeof k);
+      prefDefinirChave(k, norm, canalId, canalNome);
+      mudou = 1;
+    }
+    if (ev->liga[0]) {
+      chaveNorm("lg", ev->modalidade, ev->liga, k, sizeof k);
+      prefDefinirChave(k, norm, canalId, canalNome);
+      mudou = 1;
+    }
+  }
+  return mudou ? canalPrefGravar() : 0;
+}
+
+int espcasar_canal_preferido(const EspEvento *ev, char *norm, size_t nNorm,
+                             char *id, size_t nId, char *nome, size_t nNome) {
+  const CanalPref *p = prefParaEvento(ev);
+  if (norm && nNorm) norm[0] = 0;
+  if (id && nId) id[0] = 0;
+  if (nome && nNome) nome[0] = 0;
+  if (!p) return 0;
+  if (norm && nNorm) snprintf(norm, nNorm, "%s", p->norm);
+  if (id && nId) snprintf(id, nId, "%s", p->id);
+  if (nome && nNome) snprintf(nome, nNome, "%s", p->nome);
+  return 1;
+}
+
+static int prefNomeQualidade(const char *nome) {
+  char low[160]; int q = 0;
+  busca_normalizar(nome ? nome : "", low, sizeof low);
+  if (strstr(low, "4k") || strstr(low, "uhd") || strstr(low, "fhd") || strstr(low, "1080")) q += 4;
+  else if (strstr(low, "hd") || strstr(low, "720")) q += 2;
+  else if (strstr(low, " sd")) q -= 1;
+  return q;
+}
+
+int espcasar_resolver_canal_preferido(const EspEvento *ev,
+                                      char *id, size_t nId,
+                                      char *nome, size_t nNome,
+                                      char *base, size_t nBase) {
+  char savedNorm[128], savedId[128], savedNome[160];
+  int melhor = -1;
+  if (id && nId) id[0] = 0;
+  if (nome && nNome) nome[0] = 0;
+  if (base && nBase) base[0] = 0;
+  if (!espcasar_canal_preferido(ev, savedNorm, sizeof savedNorm,
+                                savedId, sizeof savedId, savedNome, sizeof savedNome)) return 0;
+  const char *bestId = NULL, *bestNome = NULL, *bestBase = NULL;
+  for (int i = 0; ; i++) {
+    const char *cid = NULL, *cnome = NULL, *cgrupo = NULL, *cbase = NULL;
+    if (!guia_canal_regra_campos(i, NULL, NULL, NULL, NULL, NULL)) break;
+    if (!guia_canal_campos(i, &cid, &cnome, NULL, &cgrupo, &cbase) ||
+        !guia_busca_elegivel(i) || !g5ui_channel_allowed(cid, cnome, cgrupo, cbase)) continue;
+    int mesmoNome = savedNorm[0] && esportes_canal_mesmo(cnome, savedNorm);
+    int mesmoId = savedId[0] && cid && !strcmp(cid, savedId);
+    if (!mesmoNome && !(mesmoId && !savedNorm[0])) continue;
+    int score = (mesmoNome ? 1000 : 0) + (mesmoId ? 20 : 0) + prefNomeQualidade(cnome);
+    if (score > melhor && (!nId || strlen(cid ? cid : "") < nId)) {
+      melhor = score;
+      bestId = cid; bestNome = cnome; bestBase = cbase;
+    }
+  }
+  if (melhor < 0 || !bestId || !bestId[0]) return 0;
+  if (id && nId) snprintf(id, nId, "%s", bestId);
+  if (nome && nNome) snprintf(nome, nNome, "%s", bestNome ? bestNome : "");
+  if (base && nBase) snprintf(base, nBase, "%s", bestBase ? bestBase : "");
+  return 1;
+}
+
 // Jogos na mesma hora: cada lembrete guarda o proprio canal, porque o cartao
 // de um sai um segundo depois do outro e nao da tempo de varrer a lista de novo.
 #define ESPCASAR_ALVOS 4
@@ -44,7 +276,7 @@ typedef struct {
 } Alvo;
 static Alvo      alvos[ESPCASAR_ALVOS];
 static int       nAlvos, cursor;
-static unsigned  revGuia, revEpg, revEsp;
+static unsigned  revGuia, revEpg, revEsp, revPref;
 static Uint32    fimVarredura;
 static int       revistas;
 
@@ -112,7 +344,7 @@ void espcasar_passo(time_t agora) {
     nAlvos = n; }
   if (novo) {
     cursor = revistas = 0;
-    revGuia = guia_busca_revisao(); revEpg = epg_revisao(); revEsp = esportes_revisao();
+    revGuia = guia_busca_revisao(); revEpg = epg_revisao(); revEsp = esportes_revisao(); revPref = canalPrefRev;
     guia_carregar(); epg_iniciar();
   }
   epg_passo(); xtepg_passo();
@@ -122,9 +354,14 @@ void espcasar_passo(time_t agora) {
     for (int k = 0; k < nAlvos; k++) { preparar(ls[k], &alvos[k]); alvos[k].v.nota = 0; alvos[k].v.id[0] = 0; }
     cursor = 0; fimVarredura = 0;
   }
-  if (revGuia != guia_busca_revisao() || revEpg != epg_revisao()) {
-    revGuia = guia_busca_revisao(); revEpg = epg_revisao(); cursor = 0; fimVarredura = 0;
+  if (revGuia != guia_busca_revisao() || revEpg != epg_revisao() || revPref != canalPrefRev) {
+    revGuia = guia_busca_revisao(); revEpg = epg_revisao(); revPref = canalPrefRev; cursor = 0; fimVarredura = 0;
     for (int k = 0; k < nAlvos; k++) { alvos[k].v.nota = 0; alvos[k].v.id[0] = 0; }
+  }
+  char prefs[ESPCASAR_ALVOS][128];
+  for (int k = 0; k < nAlvos; k++) {
+    prefs[k][0] = 0;
+    espcasar_canal_preferido(&alvos[k].ev, prefs[k], sizeof prefs[k], NULL, 0, NULL, 0);
   }
   Uint32 t0 = SDL_GetTicks();
   for (int lote = 0; lote < 8 && SDL_GetTicks() - t0 < 2; lote++) {
@@ -153,7 +390,9 @@ void espcasar_passo(time_t agora) {
       time_t ate = a->ev.fim > a->ev.inicio ? a->ev.fim : a->ev.inicio + 6 * 3600;
       int np = guia_busca_programas(i, a->ev.inicio - 3 * 3600, ate, 0, ps, 16);
       for (int p = 0; p < np; p++) if (esportes_corresponde(&a->ev, ps[p].titulo, ps[p].ini, ps[p].fim)) confirma = 1;
-      int v = esportes_canal_nota(&a->ev, nome, confirma);
+      int v = prefs[k][0]
+        ? esportes_canal_nota_pref(&a->ev, nome, confirma, prefs[k])
+        : esportes_canal_nota(&a->ev, nome, confirma);
       if (v > a->v.nota) {
         a->v.nota = v;
         snprintf(a->v.id, sizeof a->v.id, "%s", id); snprintf(a->v.nome, sizeof a->v.nome, "%s", nome);

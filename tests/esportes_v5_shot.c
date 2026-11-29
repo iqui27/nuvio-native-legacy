@@ -71,18 +71,16 @@ static void sportsux_proof(SDL_Window *w,const char *out){
   nEventosFav=count;nFavoritos=teams;esp_fixture_revision++;gs_collect();
   g5ui_open("esportes-ligas");quadro();focus=2070;
   snprintf(name,sizeof name,"%s-home",phase);capture(w,out,name);
-  /* Provider channels add a row without replacing any Sports section. Walk
-   * every section using D-pad/OK, then return to the same home focus. */
+  /* Provider channels add a live green pill without replacing any Hub section.
+   * Walk the 4 Explore Sports cards (2070..2073) and V6j4Pf controls, then return cleanly. */
   assert(gs_live(-1,NULL,NULL,NULL)>0);
-  const SDL_Keycode steps[]={SDLK_RIGHT,SDLK_RIGHT,SDLK_RIGHT,SDLK_RIGHT,SDLK_RIGHT};
-  const int sections[]={0,1,2,3,4,5};
-  for(int i=0;i<6;i++){
-    if(i)gv_event(steps[i-1],0);
-    assert(focus==2070+sections[i]);
+  for(int i=0;i<4;i++){
+    if(i)gv_event(SDLK_RIGHT,0);
+    assert(focus==2070+i);
     int visible=0;for(int j=0;j<num_focus;j++)if(next_focus[j]==focus)visible=1;
     assert(visible);
-    gv_event(SDLK_RETURN,0);quadro();assert(!strcmp(screen,gs_pages[sections[i]]));
-    gv_event(SDLK_ESCAPE,0);quadro();assert(!strcmp(screen,"esportes-ligas")&&focus==2070+sections[i]);
+    gv_event(SDLK_RETURN,0);quadro();assert(gs_picker_open);
+    gv_event(SDLK_ESCAPE,0);quadro();assert(!gs_picker_open&&!strcmp(screen,"esportes-ligas")&&focus==2070+i);
   }
   focus=2076;
   gv_event(SDLK_RETURN,0);quadro();assert(!strcmp(screen,"esportes-canais"));
@@ -90,7 +88,7 @@ static void sportsux_proof(SDL_Window *w,const char *out){
   int first=focus;gv_event(SDLK_RIGHT,0);assert(focus==first+1);quadro();
   snprintf(name,sizeof name,"%s-live-channels",phase);capture(w,out,name);
   gv_event(SDLK_ESCAPE,0);quadro();assert(!strcmp(screen,"esportes-ligas")&&focus==2076);
-  gv_event(SDLK_DOWN,0);assert(focus>=2070&&focus<2076);
+  gv_event(SDLK_UP,0);assert(focus>=1100);
   /* Measure the same draw interval and counters as main.c, excluding swap. */
   for(int i=0;i<8;i++){
     rowCache[i].linha=i;rowCache[i].n=50;rowCache[i].estado=1;
@@ -121,11 +119,10 @@ static void sportsux_proof(SDL_Window *w,const char *out){
   /* One press moves one card, including a page boundary, with no draw between
    * queued events. Up/Down follow rows rather than jumping to the top tab. */
   focus=1102;gv_return_focus=2505;gv_zone=5;gv_event(SDLK_DOWN,0);assert(focus>=2000);
-  focus=2070;gv_event(SDLK_DOWN,0);assert(focus==3000);
-  gv_event(SDLK_UP,0);assert(focus==2070);focus=2070;
-  gv_event(SDLK_LEFT,0);assert(gv_side_open);gv_event(SDLK_RIGHT,0);assert(!gv_side_open&&focus==2070);
+  focus=2070;gv_event(SDLK_UP,0);assert(focus==2060||focus==2061);
+  focus=2070;gv_event(SDLK_LEFT,0);assert(gv_side_open);gv_event(SDLK_RIGHT,0);assert(!gv_side_open&&focus==2070);
   gv_event(SDLK_LEFT,0);gv_event(SDLK_ESCAPE,0);assert(!gv_side_open&&!strcmp(screen,"esportes-ligas"));
-  gv_event(SDLK_UP,0);assert(focus>=1100);
+  focus=2010;gv_event(SDLK_UP,0);assert(focus>=1100);
   g5ui_open("esportes-visibilidade");quadro();focus=2500;
   for(int i=1;i<9;i++){focus=2500;gs_page=(i-1)/6;gv_event(SDLK_DOWN,0);quadro();}
   gs_page=0;focus=2500;gv_event(SDLK_DOWN,0);assert(focus==2503);gv_event(SDLK_UP,0);assert(focus==2500);
@@ -191,7 +188,12 @@ static void sportsux_proof(SDL_Window *w,const char *out){
 int SPORTS_V5_MAIN(int argc,char **argv){
   const char *out=argc>1?argv[1]:"/Volumes/ExternalSSD/tmp/rev/esportes619";mkdir(out,0755);
   assert(!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER));IMG_Init(IMG_INIT_PNG|IMG_INIT_JPG);
+#if defined(__APPLE__)
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,1);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,0);
+#endif
   SDL_Window *w=SDL_CreateWindow("Sports v5 proof",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1920,1080,SDL_WINDOW_OPENGL|SDL_WINDOW_HIDDEN);assert(w&&SDL_GL_CreateContext(w));
   glViewport(0,0,1920,1080);gfx_tamanho_alvo(1920,1080);assert(gfx_iniciar());assert(txt_iniciar("deploy/app",1));tex_iniciar(64);gfx_icones_dir("deploy/app/art");
   dados_iniciar(getenv("NUVIO_DADOS"));dados_gravar("ajustes.txt","idioma 0\nidiomaAutoLocal 0\nselected_theme 2\nescalaTextoLocal 2\nescalaTextoVersaoLocal 1\n");ajustes_dir(getenv("NUVIO_DADOS"));ajustes_definir_vidro(0);context();semear();fixture();
@@ -199,8 +201,7 @@ int SPORTS_V5_MAIN(int argc,char **argv){
   if(getenv("SPORTSUX_PROOF")){sportsux_proof(w,out);return 0;}
   g5ui_open("esportes-ligas");quadro();assert(gs_count==9&&gs_n==9);capture(w,out,"sports-home");
   g5ui_open("esportes-hoje");quadro();assert(gs_n>0);capture(w,out,"sports-games-crests");
-  g5ui_open("esportes-ligas");quadro();
-  focus=2074;gs_activate();assert(!strcmp(screen,"esportes-modalidades"));quadro();focus=2400;gs_activate();quadro();assert(!strcmp(screen,"esportes-catalogo")&&gs_count==9);
+  gs_choosing=0;g5ui_open("esportes-modalidades");quadro();focus=2400;gs_activate();quadro();assert(!strcmp(screen,"esportes-catalogo")&&gs_count==9);
   focus=2503;gv_event(SDLK_DOWN,0);quadro();assert(gs_page==1&&focus==2500);gs_activate();assert(gs_league==6&&!strcmp(screen,"esportes-liga"));gs_back();quadro();assert(gs_page==1&&focus==2500);
   gs_page=0;focus=2500;gs_activate();quadro();capture(w,out,"league");
   focus=2200;gv_ok_segurado();quadro();assert(!strcmp(screen,"esportes-onde-assistir")&&gs_selected.nParticipantes==2);gs_back();quadro();assert(focus==2200);
