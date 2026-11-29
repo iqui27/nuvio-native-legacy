@@ -5,7 +5,8 @@ static void playbackFile(const char *name, const char *prefs) {
   assert(old);
   char *updated = calloc(strlen(old) + strlen(prefs) + 2, 1); assert(updated);
   for (line = strtok_r(old, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
-    if (!strncmp(line, "playDirect=", 11) || !strncmp(line, "playBitrate=", 12)) continue;
+    if (!strncmp(line, "playDirect=", 11) || !strncmp(line, "playBitrate=", 12) ||
+        !strncmp(line, "playHls=", 8)) continue;
     strcat(updated, line); strcat(updated, "\n");
   }
   strcat(updated, prefs);
@@ -83,7 +84,7 @@ static void testarPlaybackLocal(int emby) {
   assert(jf_setup_aceitar(emby, &c, p, availableGeneration) && jf_playback_hls(emby));
 #endif
   // The fake deliberately ignores flags: the client still removes all HLS.
-  playbackFile(name, "playDirect=1\nplayBitrate=5000000\n");
+  playbackFile(name, "playDirect=1\nplayBitrate=5000000\nplayHls=1\n");
   if (emby) emby_carregar(); else jellyfin_carregar();
   unsigned g = jf_setup_conta(emby, &c, &p);
   assert(jf_playbackinfo(&c, NULL, item, JF_BACKEND_WEBOS, pb) == JF_OK && pb->n == 1);
@@ -112,7 +113,7 @@ static void testarPlaybackLocal(int emby) {
   char *after = controle("events"); assert(conta(after, "\"Stopped\"") == stops + 1); free(after);
   assert(!jf_setup_aceitar(emby, &c, p, g)); // stale UI snapshot rejected
   char *stored = dados_ler(name); assert(stored);
-  assert(strstr(stored, "playDirect=1\n") && strstr(stored, "playBitrate=5000000\n"));
+  assert(strstr(stored, "playDirect=1\n") && strstr(stored, "playBitrate=5000000\n") && strstr(stored, "playHls=1\n"));
   memset(stored, 0, strlen(stored)); free(stored);
   perfilAtivo = 78;
   if (emby) emby_perfil_trocou(); else jellyfin_perfil_trocou();
@@ -122,6 +123,12 @@ static void testarPlaybackLocal(int emby) {
 #endif
   perfilAtivo = 1;
   if (emby) emby_perfil_trocou(); else jellyfin_perfil_trocou();
+  jf_setup_conta(emby, &c, &p);
+#ifdef SRV_JF_BITRATE_MAX
+  assert(jf_playback_hls(emby)); // Persisted HLS capability survives restarts/profile switches.
+#endif
+  playbackFile(name, "playDirect=1\nplayBitrate=5000000\n");
+  if (emby) emby_carregar(); else jellyfin_carregar();
   jf_setup_conta(emby, &c, &p);
   assert(jf_playbackinfo(&c, NULL, item, JF_BACKEND_WEBOS, pb) == JF_OK && pb->n == 1);
 #ifdef SRV_JF_BITRATE_MAX

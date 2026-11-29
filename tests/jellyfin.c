@@ -47,13 +47,18 @@ int dados_gravar_leve(const char *nome, const char *conteudo) {
 void dados_fs_travar(void) {}
 void dados_fs_liberar(void) {}
 // The index feeds the catalogue watched history (issue #617): record it.
-static int nHistVistos;
-static char histId[8][16];
+static int nHistVistos, nHistDesmarcados;
+static char histId[8][16], unmarkId[8][16];
 static long long histMs[8];
 void cat_historico_definir_tempo(const char *imdb, const char *tipo,
                                  int visto, long long ms) {
   (void)tipo;
-  if (!visto || nHistVistos >= 8) return;
+  if (!visto) {
+    if (nHistDesmarcados < 8)
+      snprintf(unmarkId[nHistDesmarcados++], sizeof unmarkId[0], "%s", imdb ? imdb : "");
+    return;
+  }
+  if (nHistVistos >= 8) return;
   snprintf(histId[nHistVistos], sizeof histId[0], "%s", imdb ? imdb : "");
   histMs[nHistVistos] = ms;
   nHistVistos++;
@@ -408,8 +413,8 @@ static void testarIntegracao(void) {
   assert(arq && !strncmp(arq, "srvidx 1 0f1e2d3c ", 18) && strstr(arq, "tt0001007") && !strstr(arq, "Movie"));
   free(arq);
   { SrvAchado a;
-    assert(jellyfin_tem("tt0001007", "movie", &a) && a.altura == 2160 && !strcmp(a.servidor, "Home Server") &&
-           !strcmp(a.tipoSrv, "Jellyfin") && a.local);
+    assert(jellyfin_tem("tt0001007", "movie", &a) && a.altura == 2160 && a.hdr == SRVIDX_HDR_HDR10 &&
+           !strcmp(a.servidor, "Home Server") && !strcmp(a.tipoSrv, "Jellyfin") && a.local);
     assert(!jellyfin_tem("tt0001007", "series", NULL) && !jellyfin_tem("tt7777777", "movie", NULL));
     assert(jellyfin_tem("tmdb:5055", "movie", NULL) && jellyfin_tem("tt0900001:1:2", "series", NULL)); }
   free(controle("reset"));
@@ -557,7 +562,7 @@ static void testarIntegracao(void) {
     assert(n == 33 && ni <= JF_ITENS_MAX && muitas[0].n == por && muitas[31].n == por);
     assert(strstr(muitas[31].titulo, "Catalog 29") && strstr(muitas[32].chave, "_nextup") && muitas[32].ini + 1 == ni);
     // A 30-library selection is saved whole (was 256 bytes: 7 ids), filters
-    // the rows and the index (ParentIds), and comes back from disk.
+    // the rows and the index (singular ParentId per library), and comes back from disk.
     g = jf_setup_conta(0, &cc, &pc);
     { size_t q = (size_t)snprintf(cc.bibliotecas, sizeof cc.bibliotecas, "%s",
                                   "1111aaaa2222bbbb3333cccc4444dddd\n5555eeee6666ffff7777aaaa8888bbbb");
@@ -603,6 +608,58 @@ static void testarIntegracao(void) {
   assert(jellyfin_entrar_quick_connect());
   assert(esperarEstado(JF_EST_CONECTADO, 8000) == JF_EST_CONECTADO);
   testarPlaybackLocal(0);
+  // #617 bidirectional watched sync: mark, unmark, offline durable retry, and 1->0 server unmark.
+  { char jpath[700]; struct stat js; unsigned long long wfim; SrvAchado av;
+    #define JF_VISTO(id, tp) (jellyfin_tem((id), (tp), &av) ? av.visto : -1)
+    free(controle("reset"));
+    assert(jellyfin_marcar_visto("tt0001008", "movie", NULL, 0, 1) > 0);
+    for (wfim = ms() + 4000; jellyfin_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(jellyfin_visto_pendentes() == 0 && JF_VISTO("tt0001008", "movie") == 1);
+    ev = controle("events");
+    assert(strstr(ev, "\"op\": \"played\"") && strstr(ev, "\"played\": true") && strstr(ev, "c0ffee008"));
+    free(ev);
+    assert(jellyfin_marcar_visto("tt0001008", "movie", NULL, 0, 0) > 0);
+    for (wfim = ms() + 4000; jellyfin_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(jellyfin_visto_pendentes() == 0 && JF_VISTO("tt0001008", "movie") == 0);
+    ev = controle("events"); assert(strstr(ev, "\"played\": false")); free(ev);
+    free(controle("played?fail=1"));
+    assert(jellyfin_marcar_visto("tt0001009", "movie", NULL, 0, 1) > 0);
+    dormir(200);
+    assert(jellyfin_visto_pendentes() >= 1);
+    dados_caminho(jpath, sizeof jpath, "srvvisto-p1-jf.txt");
+    assert(stat(jpath, &js) == 0);
+    perfilAtivo = 2; jellyfin_perfil_trocou();
+    perfilAtivo = 1; jellyfin_perfil_trocou();
+    assert(jellyfin_visto_pendentes() >= 1);
+    free(controle("played?fail=0"));
+    jellyfin_sincronizar_visto();
+    for (wfim = ms() + 4000; jellyfin_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(jellyfin_visto_pendentes() == 0 && stat(jpath, &js) != 0);
+    assert(JF_VISTO("tt0001009", "movie") == 1);
+    // Server-side 1->0 unmark for episode and movie.
+    { SrvEp seps[8];
+      assert(jellyfin_episodios("tt0900001", seps, 8) == 6 && seps[0].visto == 1);
+      free(controle("played?id=000000000000000000000000e9000065&v=0"));
+      perfilAtivo = 2; jellyfin_perfil_trocou();
+      perfilAtivo = 1; jellyfin_perfil_trocou();
+      nHistDesmarcados = 0;
+      assert(jellyfin_episodios("tt0900001", seps, 8) == 6 && seps[0].visto == 0 && seps[0].desmarcado == 1); }
+    assert(JF_VISTO("tt0001005", "movie") == 1);
+    free(controle("played?id=00000000000000000000000c0ffee005&v=0&at=2026-10-03T00:00:00Z"));
+    jellyfin_recarregar_bibliotecas();
+    for (wfim = ms() + 5000; JF_VISTO("tt0001005", "movie") != 0 && ms() < wfim;) dormir(20);
+    assert(JF_VISTO("tt0001005", "movie") == 0);
+    { int u = 0;
+      for (int hi = 0; hi < nHistDesmarcados; hi++)
+        if (!strcmp(unmarkId[hi], "tt0001005")) u = 1;
+      assert(u); }
+    // Import echo suppression: immediate same-state call on newly imported tt0001005 does not bounce.
+    free(controle("reset"));
+    assert(jellyfin_marcar_visto("tt0001005", "movie", NULL, 0, 0) == 0);
+    free(controle("played?id=000000000000000000000000e9000065&v=1"));
+    free(controle("played?id=00000000000000000000000c0ffee005&v=1"));
+    #undef JF_VISTO
+  }
   free(controle("reset"));
   jellyfin_esquecer();
   assert(jellyfin_estado(NULL, 0) == JF_EST_SEM_SERVIDOR);
@@ -698,6 +755,7 @@ int main(int argc, char **argv) {
   snprintf(base, sizeof base, "%s/jf", argv[1]);
   snprintf(dirDados, sizeof dirDados, "%s", argv[2]);
   setvbuf(stdout, NULL, _IOLBF, 0);
+  jellyfin_backend_definir(JF_BACKEND_HOST);
   if (argc == 4) {
     testarReinicio(argv[3]);
     jellyfin_encerrar();

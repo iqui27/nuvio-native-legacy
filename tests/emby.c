@@ -16,9 +16,9 @@
 
 // ---- stubs for the app modules the servers talk to
 static char dirDados[512];
-static int perfilAtivo = 1;
+static int perfilAtivo = 1, ligadoGlobal = 1;
 int perfis_ativo(void) { return perfilAtivo; }
-int ajustes_jellyfin_ligado(void) { return 1; }
+int ajustes_jellyfin_ligado(void) { return ligadoGlobal; }
 int fil_estado_chave(const char *chave) { (void)chave; return 1; }
 const char *i18n(const char *s) { return s; }
 char *dados_caminho(char *dst, unsigned tam, const char *nome) {
@@ -52,9 +52,13 @@ int dados_gravar_leve(const char *nome, const char *conteudo) {
 }
 void dados_fs_travar(void) {}
 void dados_fs_liberar(void) {}
+static int nEmbyUnmarks;
+static char embyUnmarks[8][24];
 void cat_historico_definir_tempo(const char *imdb, const char *tipo,
                                  int visto, long long ms) {
-  (void)imdb; (void)tipo; (void)visto; (void)ms;
+  (void)tipo; (void)ms;
+  if (!visto && imdb && nEmbyUnmarks < 8)
+    snprintf(embyUnmarks[nEmbyUnmarks++], sizeof embyUnmarks[0], "%s", imdb);
 }
 
 #define SERVER_ID "9f8e7d6c5b4a39281706f5e4d3c2b1a0"
@@ -344,7 +348,8 @@ static void integracao(void) {
     CatFileira *f = malloc(sizeof(CatFileira) * (SRV_FIL_MAX + 1));
     int tot = 0, nr = 0, k, por, fim2;
     unsigned char *b;
-    assert(x && f && JF_FIL_MAX == 32 && JF_ITENS_MAX == 144 && SRV_FIL_MAX == 72 && SRV_ITENS_MAX == 912);
+    assert(x && f && JF_FIL_MAX == 32 && JF_ITENS_MAX == 144 && PX_FIL_MAX == 32 &&
+           SRV_FIL_MAX == 99 && SRV_ITENS_MAX == 912);
     for (int rodada = 0; rodada < 2; rodada++) {
       int views = rodada ? 40 : 24, linhas = rodada ? 32 : 26;   // + Movies and Shows
       char rota[32];
@@ -489,8 +494,76 @@ static void integracao(void) {
 
   testarPlaybackLocal(1);
 
-  // ---- sign out: the server hears about it, the file goes
-  emby_esquecer();
+  // ---- HDR index, prefetch preparation, #617 bidirectional sync, anti-double-scrobble & AJ_JF_LIGADO=Off gate
+  { SrvAchado a;
+    assert(servidores_tem("tt0002002", "movie") && emby_tem("tt0002002", "movie", &a) && a.hdr == SRVIDX_HDR_HDR10); }
+  { SrvPreparo *prep = servidores_preparo_capturar();
+    Stream *pl = NULL;
+    assert(prep && servidores_preparo_atual(prep));
+    assert(servidores_preparo_consultar(prep, "tt0002002", "movie", NULL, NULL, &pl) == 2 && pl);
+    free(pl); pl = NULL;
+    servidores_preparo_liberar(prep); }
+  { unsigned long long wfim; struct stat xs; char jpath[700]; SrvAchado av;
+    #define EM_VISTO(id, tp) (emby_tem((id), (tp), &av) ? av.visto : -1)
+    servidores_marcar_visto("tt0002002", "movie", NULL, 0, 1);
+    for (wfim = ms() + 4000; servidores_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(servidores_visto_pendentes() == 0 && EM_VISTO("tt0002002", "movie") == 1);
+    servidores_marcar_visto("tt0002002", "movie", NULL, 0, 0);
+    for (wfim = ms() + 4000; servidores_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(servidores_visto_pendentes() == 0 && EM_VISTO("tt0002002", "movie") == 0);
+    #undef EM_VISTO
+    // Offline retry + disk journal
+    free(controle("played?fail=1"));
+    servidores_marcar_visto("tt0002002", "movie", NULL, 0, 1);
+    dormir(200);
+    dados_caminho(jpath, sizeof jpath, "srvvisto-p1-em.txt");
+    assert(servidores_visto_pendentes() >= 1 && stat(jpath, &xs) == 0);
+    free(controle("played?fail=0"));
+    servidores_sincronizar_visto();
+    for (wfim = ms() + 4000; servidores_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(servidores_visto_pendentes() == 0 && stat(jpath, &xs) != 0);
+    // Episode 1->0 server unmark
+    { SrvEp seps[8];
+      free(controle("played?id=3011&v=1"));
+      perfilAtivo = 2; emby_perfil_trocou();
+      perfilAtivo = 1; emby_perfil_trocou();
+      assert(emby_episodios("tmdb:4242", seps, 8) == 4 && seps[0].visto == 1);
+      free(controle("played?id=3011&v=0"));
+      perfilAtivo = 2; emby_perfil_trocou();
+      perfilAtivo = 1; emby_perfil_trocou();
+      nEmbyUnmarks = 0;
+      assert(emby_episodios("tmdb:4242", seps, 8) == 4 && seps[0].visto == 0 && seps[0].desmarcado == 1);
+      (void)nEmbyUnmarks; }
+    // Anti-double-scrobble: >= 85% play end suppresses immediate duplicate PlayedItems POST
+    assert(servidores_fontes_pedir("em:9f8e7d6c.1002"));
+    fim = ms() + 5000;
+    while ((r = servidores_fontes_colher("em:9f8e7d6c.1002", &lista, &n)) == JF_FONTES_PENDENTE && ms() < fim) dormir(20);
+    assert(r == JF_FONTES_PRONTO && n >= 1 && lista);
+    servidores_reproducao_tick(lista[0].url, 1, 7200, 1);
+    servidores_reproducao_fim(lista[0].url, 6500, 7200);
+    free(lista); lista = NULL;
+    for (wfim = ms() + 4000; emby_relatorios_pendentes() && ms() < wfim;) dormir(20);
+    ev = controle("events");
+    int antesScrobble = conta(ev, "\"id\": \"1002\"");
+    free(ev);
+    servidores_marcar_visto("tt0002002", "movie", NULL, 0, 1);
+    dormir(150);
+    ev = controle("events");
+    assert(conta(ev, "\"id\": \"1002\"") == antesScrobble);
+    free(ev);
+    // AJ_JF_LIGADO=Off gate: lookups disabled, but servidores_sair(2) still executes logout.
+    ligadoGlobal = 0;
+    assert(!servidores_conectado() && !servidores_casamento_ativo());
+    assert(!servidores_tem("tt0002002", "movie"));
+    assert(servidores_consultar("tt0002002", "movie", NULL, NULL, &lista) == 0);
+    assert(!servidores_fontes_pedir("em:9f8e7d6c.1001"));
+    { SrvPreparo *offPrep = servidores_preparo_capturar(); assert(!offPrep); }
+    { CatItem offIt = {0}; CatEp offEps[4]; snprintf(offIt.imdb, sizeof offIt.imdb, "em:9f8e7d6c.1001");
+      assert(servidores_ficha(&offIt, offEps, 4) < 0); } }
+
+  // ---- sign out via clean facade even when Off: the server hears about it, the file goes
+  servidores_sair(2);
+  ligadoGlobal = 1;
   assert(emby_estado(det, sizeof det) == JF_EST_SEM_SERVIDOR && !emby_conectado());
   snprintf(arq, sizeof arq, "%s/emby-p1.txt", dirDados);
   assert(stat(arq, &st) != 0);
