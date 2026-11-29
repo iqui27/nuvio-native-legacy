@@ -369,8 +369,8 @@ static int infantil_travado(void) {
 }
 
 static void abrir_teclado(void) {
-  teclado_abrir_com(i18n("Seu nome"), i18n("Só o nome pede ação; o resto já vem preenchido."), COMECAR_NOME_MAX,
-                    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -", dados.nome);
+  teclado_abrir_fluxo00(TECLADO_TIPO_TEXTO, "Seu nome", "Só o nome pede ação; o resto já vem preenchido.",
+                       COMECAR_NOME_MAX, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -", dados.nome);
   esperaTeclado = 1;
   backPressionado = backVisto = 0;
 }
@@ -407,12 +407,13 @@ static void comecar_evento_(const SDL_Event *e) {
   if (!aberto) return;
   // O teclado da TV e modal: com ele aberto, toda tecla e dele (digitar,
   // Voltar cancela, Pronto confirma). Quem le o resultado e comecar_atualizar.
-  if (teclado_aberto()) { teclado_evento(e); return; }
+  if (teclado_aberto() || esperaTeclado) { teclado_evento(e); return; }
   if (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) return;
   k = e->key.keysym.sym;
   if (nv_tecla_voltar(e)) {
     Uint32 agora = SDL_GetTicks();
     if (e->type == SDL_KEYUP) { backPressionado = 0; return; }
+    if (e->key.repeat && !backPressionado) return;
     // O Back LG traduzido nao tem repeat/timestamp. Descida volta uma vez;
     // rajadas apos soltar ficam no debounce, e segurar usa nosso relogio.
     if (!backPressionado) {
@@ -433,7 +434,7 @@ static void comecar_evento_(const SDL_Event *e) {
   if (k == SDLK_RIGHT) { mover(1, 0); return; }
   if (k == SDLK_UP)    { mover(0, -1); return; }
   if (k == SDLK_DOWN)  { mover(0, 1); return; }
-  if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) { ok(); return; }
+  if ((k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat) ok();
 }
 
 void comecar_atualizar(float dt, Uint32 agora) {

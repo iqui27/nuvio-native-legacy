@@ -9,6 +9,7 @@
 #include "anim.h"
 #include "layout.h"
 #include "teclado.h"
+#include "sistexto.h"
 #include "ponteiro.h"
 #include "ajustes.h"
 #include "idioma.h"
@@ -258,13 +259,12 @@ static void voltarQr(void) {
 static void abrirCampo(int c) {
   campoAberto = c;
   if (c == LE_EMAIL) {
-    teclado_abrir_com("E-mail", "O e-mail da sua conta Nuvio.", 120, ALFA_EMAIL, email);
-    teclado_tipo(TECLADO_TIPO_EMAIL);
+    teclado_abrir_fluxo00(TECLADO_TIPO_EMAIL, "E-mail", "O e-mail da sua conta Nuvio.", 120, ALFA_EMAIL, email);
   } else {
     // A senha VOLTA para a modal (em pontos): errar uma letra no fim de uma
     // senha longa nao pode obrigar a redigitar tudo no D-pad.
-    teclado_abrir_com("Senha", "A senha da sua conta Nuvio. Ela não aparece na tela.", 128, ALFA_SENHA, senha);
-    teclado_tipo(TECLADO_TIPO_SENHA);
+    teclado_abrir_fluxo00(TECLADO_TIPO_SENHA, "Senha", "A senha da sua conta Nuvio. Ela não aparece na tela.",
+                         128, ALFA_SENHA, senha);
     teclado_mascarar(!senhaVisivel);
   }
 }
@@ -545,7 +545,7 @@ static void eventoQr(SDL_Keycode k, int ok, int voltar) {
 void login_evento(const SDL_Event *e) {
   SDL_Keycode k;
   int ok, voltar;
-  if (teclado_aberto()) { teclado_evento(e); return; }
+  if (teclado_aberto() || campoAberto >= 0) { teclado_evento(e); return; }
   if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   // OK RETIDO NUNCA REPETE, em nenhuma camada.
@@ -584,7 +584,6 @@ void login_atualizar(float dt, Uint32 agora) {
   r = teclado_resultado();
   if (r != TECLADO_NADA && campoAberto >= 0) {
     int seguir = 0;
-    if (campoAberto == LE_SENHA) senhaVisivel = !teclado_mascarado();
     if (r == TECLADO_PRONTO) {
       // PRONTO/ENTER AVANCA (#216): do e-mail direto para a senha, da senha
       // para Entrar (sem enviar). So com o controle, sao dois OK a menos.
@@ -593,11 +592,12 @@ void login_atualizar(float dt, Uint32 agora) {
         foco = LE_SENHA;
         seguir = 1;
       } else {
+        senhaVisivel = !teclado_mascarado();
         snprintf(senha, sizeof senha, "%s", teclado_texto());
         foco = LE_ENTRAR;
       }
       aviso[0] = 0;
-    }
+    } else foco = campoAberto;
     teclado_esquecer();
     campoAberto = -1;
     if (seguir) abrirCampo(LE_SENHA);
@@ -1038,38 +1038,63 @@ static void desenharAguardando(void) {
 // 0/$sp-buttons/0/$sp-blocks; valor $txt-body. Entre os campos, $sp-blocks.
 #define LG_CAIXA_ROTULO LG_CAIXA(LABEL, LG_LEAD_AUTO)
 static float campoAltura(void) { return LG_CAIXA_ROTULO + (float)NV_SP_IN_BADGE + LG_CAMPO_H; }
-static int campoFocado(int i) { return modo == LG_EMAIL && foco == i && lgEstado() != SES_EMAIL; }
+static int campoFocado(int i) { return modo == LG_EMAIL && foco == i && !teclado_aberto() && lgEstado() != SES_EMAIL; }
 static float mostrarLargura(void);
 
-static void campo(float x, float y, float larg, int i, const char *rotulo, const char *valor, int oculto) {
-  float k = animFoco[i], ar, ag, ab;
+static void campo(float x, float y, float larg, int i, const char *rotulo, const char *valor,
+                  int oculto, int ime) {
+  int editando = ime == i;
+  float k = ime < 0 ? animFoco[i] : (float)editando, ar, ag, ab;
   GfxRect cx = { x, y + LG_CAIXA_ROTULO + (float)NV_SP_IN_BADGE, larg, LG_CAMPO_H };
   linha(LG_TXT(LABEL), LG_CAIXA_ROTULO, rotulo,
-        campoFocado(i) || (i == LE_SENHA && campoFocado(LE_MOSTRAR)) ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, x, y, larg, 0, 1.0f);
-  ponteiro_alvo(cx.x, y, cx.w, cx.h + (cx.y - y), ptFocoEmail, NULL, i, 0);
-  cx.x += deslocX(foco == i); cx.y += deslocY(foco == i);
-  corRet(cx, (float)NV_R_CARD, NV_C_GLASS_KEY, 1.0f - k);
-  corRet(cx, (float)NV_R_CARD, NV_C_GLASS_SEG_ON, k);
-  aro(cx, (float)NV_R_CARD, NV_C_GLASS_DIVIDER, 1.0f - k);
+        editando || campoFocado(i) || (i == LE_SENHA && campoFocado(LE_MOSTRAR)) ? NV_C_GLASS_FG : NV_C_GLASS_FG_66,
+        x, y, larg, 0, 1.0f);
+  if (!teclado_aberto()) {
+    ponteiro_alvo(cx.x, y, cx.w, cx.h + (cx.y - y), ptFocoEmail, NULL, i, 0);
+    cx.x += deslocX(foco == i); cx.y += deslocY(foco == i);
+  }
+  float raio = ime >= 0 ? NV_R_TILE : NV_R_CARD;
+  corRet(cx, raio, NV_C_GLASS_KEY, 1.0f - k);
+  corRet(cx, raio, NV_C_GLASS_SEG_ON, k);
+  aro(cx, raio, NV_C_GLASS_DIVIDER, 1.0f - k);
   if (k > 0.01f) {
     ajustes_acento(&ar, &ag, &ab);
-    gfx_anel(cx, (float)NV_R_CARD / cx.h, (float)NV_FOCUS_RING_W, ar, ag, ab, k);
+    gfx_anel(cx, raio / cx.h, (float)NV_FOCUS_RING_W, ar, ag, ab, k);
   }
-  if (valor[0]) {
+  if (valor[0] || editando) {
     char pontos[TECLADO_LONGO * 3 + 1];
     TxtLinha t;
     float pad = (float)NV_SP_BLOCKS;
     float lv = cx.w - pad - (float)NV_SP_BUTTONS -
                (i == LE_SENHA ? mostrarLargura() + (float)NV_SP_BUTTONS : 0.0f);
+    const char *visivel = valor;
     if (oculto) {
       size_t j, n = strlen(valor);
       for (j = 0; j < n && j < TECLADO_LONGO; j++) memcpy(pontos + j * 3, "\xE2\x80\xA2", 3);
       pontos[j * 3] = 0;
+      visivel = pontos;
     }
-    // O valor e da pessoa: bruto, sem procurar traducao.
-    t = txt_linha_bruta(LG_TXT(BODY), oculto ? pontos : valor, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    float cursor = 0.0f;
+    if (visivel[0]) {
+      t = txt_linha_bruta(LG_TXT(BODY), visivel, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      cursor = t.w;
+      if (editando) {
+        char prefixo[sizeof pontos];
+        if (st_cursor_prefixo(ST_TECLADO, visivel, prefixo, sizeof prefixo))
+          cursor = txt_linha_bruta(LG_TXT(BODY), prefixo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255).w;
+      }
+    }
+    float reserva = editando ? NV_SP_IN_BADGE : 0.0f;
+    float desloc = visivel[0] ? fminf(fmaxf(cursor - lv + reserva, 0.0f), cursor) : 0.0f;
     gfx_recorte(cx.x + pad, cx.y, lv, cx.h);
-    txt_desenhar_alpha(t, cx.x + pad - (t.w > lv ? t.w - lv : 0.0f), cx.y + (cx.h - t.h) * 0.5f, 1.0f);
+    if (visivel[0]) txt_desenhar_alpha(t, cx.x + pad - desloc, cx.y + (cx.h - t.h) * 0.5f, 1.0f);
+    if (editando) {
+      float altura = (float)NV_SP_FLOW00_QR_ROW;
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor((GfxRect){ cx.x + pad + cursor - desloc + (visivel[0] ? NV_SP_ICON_LABEL : 0.0f),
+                         cx.y + (cx.h - altura) * 0.5f, NV_BORDER_FLOW00_FIELD, altura },
+              (float)NV_R_FLOW00_MICRO / altura, ar, ag, ab, 1.0f);
+    }
     gfx_sem_recorte();
   }
 }
@@ -1082,16 +1107,19 @@ static float mostrarLargura(void) {
   float b = (float)txt_largura(LG_TXT(LABEL_S), i18n("Ocultar"));
   return (a > b ? a : b) + 2.0f * (float)NV_SP_FLOW00_COMPACT;
 }
-static void mostrar(float xCampo, float yCampo, float larg) {
-  float k = animFoco[LE_MOSTRAR], ar, ag, ab, bw = mostrarLargura();
+static void mostrar(float xCampo, float yCampo, float larg, int ime) {
+  float k = ime ? 0.0f : animFoco[LE_MOSTRAR], ar, ag, ab, bw = mostrarLargura();
+  float alpha = ime ? GFX_TOK_A(NV_C_GLASS_FG_38) : 1.0f;
   unsigned tinta = ajustes_tinta_sobre_acento();
   GfxRect cx = { xCampo, yCampo + LG_CAIXA_ROTULO + (float)NV_SP_IN_BADGE, larg, LG_CAMPO_H };
   GfxRect b = { cx.x + cx.w - (float)NV_SP_BUTTONS - bw, cx.y + (LG_CAMPO_H - LG_MOSTRAR_H) * 0.5f,
                 bw, LG_MOSTRAR_H };
   TxtLinha l;
-  ponteiro_alvo(b.x, b.y, b.w, b.h, ptFocoEmail, NULL, LE_MOSTRAR, 0);
-  b.x += deslocX(foco == LE_MOSTRAR); b.y += deslocY(foco == LE_MOSTRAR);
-  corRet(b, b.h * 0.5f, NV_C_GLASS_CHIP, 1.0f - k);
+  if (!teclado_aberto()) {
+    ponteiro_alvo(b.x, b.y, b.w, b.h, ptFocoEmail, NULL, LE_MOSTRAR, 0);
+    b.x += deslocX(foco == LE_MOSTRAR); b.y += deslocY(foco == LE_MOSTRAR);
+  }
+  corRet(b, b.h * 0.5f, NV_C_GLASS_CHIP, (1.0f - k) * alpha);
   if (k > 0.01f) { ajustes_acento(&ar, &ag, &ab); gfx_cor(b, 0.5f, ar, ag, ab, k); }
   if (k >= 0.5f)
     l = txt_linha(LG_TXT(LABEL_S), senhaVisivel ? "Ocultar" : "Mostrar",
@@ -1099,7 +1127,7 @@ static void mostrar(float xCampo, float yCampo, float larg) {
   else
     l = txt_linha(LG_TXT(LABEL_S), senhaVisivel ? "Ocultar" : "Mostrar", GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255);
   txt_desenhar_alpha(l, b.x + (b.w - l.w) * 0.5f, b.y + (b.h - l.h) * 0.5f,
-                     k >= 0.5f ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88));
+                     alpha * (k >= 0.5f ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88)));
 }
 
 // A linha de erro do formulario: icone e texto, a esquerda, alinhados ao texto
@@ -1130,27 +1158,39 @@ static void desenharEmail(void) {
   // X2reta: "Entrando…" esmaecido; o QR, inativo no envio, mais apagado ainda.
   float alfaEntrar = enviando ? GFX_TOK_A(NV_C_GLASS_FG_62) : 1.0f;
   float alfaQr = enviando ? GFX_TOK_A(NV_C_GLASS_FG_45) : 1.0f;
+  int tipoIme = teclado_credencial_ime();
+  int ime = tipoIme == TECLADO_TIPO_EMAIL ? LE_EMAIL : tipoIme == TECLADO_TIPO_SENHA ? LE_SENHA : -1;
+  int ctasFocaveis = ime < 0;
+  int sobGrade = ime < 0 && teclado_fluxo00_ativo();
   GfxRect c;
+  if (sobGrade && !email[0] && campoAberto == LE_EMAIL) return;
   if (temAviso) hErro = linhaErro(0, 0, in, aviso, "aj_circle-alert", 1, 0);
   else if (temFalha) hErro = linhaErro(0, 0, in, falha, iconeErro(lgClasse()), 0, 0);
   h = LG_PAD + cabecalho(0, 0, in, "BEM-VINDO DE VOLTA", sub, 0) + LG_GAP +
       2.0f * campoAltura() + (float)NV_SP_BLOCKS + LG_GAP + 2.0f * LG_CTA_H + (float)NV_SP_BUTTONS +
       (hErro > 0.0f ? LG_GAP + hErro : 0.0f) + (temFalha ? LG_GAP + leadDica : 0.0f) + LG_PAD;
   c = cartaoCentrado(LG_CARTAO_W, h);
+  if (ime >= 0) {
+    c.y = fminf(c.y, (float)NV_SP_FLOW00_IME);
+    alfaEntrar = alfaQr = GFX_TOK_A(NV_C_GLASS_FG_32);
+  }
   in = c.w - 2.0f * LG_PAD;
   cartao(c);
+  if (sobGrade) return;
   x = c.x + LG_PAD; y = c.y + LG_PAD;
   y += cabecalho(x, y, in, "BEM-VINDO DE VOLTA", sub, 1) + LG_GAP;
-  campo(x, y, in, LE_EMAIL, "E-mail", email, 0);
+  campo(x, y, in, LE_EMAIL, "E-mail", ime == LE_EMAIL ? teclado_texto() : email, 0, ime);
   y += campoAltura() + (float)NV_SP_BLOCKS;
-  campo(x, y, in, LE_SENHA, "Senha", senha, !senhaVisivel);
-  mostrar(x, y, in);
+  campo(x, y, in, LE_SENHA, "Senha", ime == LE_SENHA ? teclado_texto() : senha, ime >= 0 || !senhaVisivel, ime);
+  mostrar(x, y, in, ime >= 0);
   y += campoAltura() + LG_GAP;
   cta((GfxRect){ x, y, in, LG_CTA_H }, enviando ? "Entrando…" : "Entrar", "aj_log-in",
-      animFoco[LE_ENTRAR], foco == LE_ENTRAR, alfaEntrar, ptFocoEmail, LE_ENTRAR);
+      ime >= 0 ? 0.0f : animFoco[LE_ENTRAR], ctasFocaveis && foco == LE_ENTRAR, alfaEntrar,
+      ctasFocaveis ? ptFocoEmail : NULL, LE_ENTRAR);
   y += LG_CTA_H + (float)NV_SP_BUTTONS;
   cta((GfxRect){ x, y, in, LG_CTA_H }, "Usar o código QR", "aj_qr-code",
-      animFoco[LE_QR], foco == LE_QR, alfaQr, ptFocoEmail, LE_QR);
+      ime >= 0 ? 0.0f : animFoco[LE_QR], ctasFocaveis && foco == LE_QR, alfaQr,
+      ctasFocaveis ? ptFocoEmail : NULL, LE_QR);
   y += LG_CTA_H;
   if (hErro > 0.0f) {
     y += LG_GAP;

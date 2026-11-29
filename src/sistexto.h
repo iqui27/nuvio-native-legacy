@@ -82,6 +82,10 @@ void  st_ime_tipo(int tipo);
 // 1 = um campo de SENHA pode abrir o teclado do sistema (o host do .tpk sabe pôr o
 // teclado da Samsung em modo senha, sem previsão). 0 = a senha fica na grade do app.
 int   st_ime_senha_ok(void);
+int   st_ime_falhou(void);
+#ifdef AJUSTES_TESTE
+void  st_teste_ime_senha(int seguro);
+#endif
 // Comeca o ditado (permissao, reconhecedor do app, ou os degraus de reserva).
 void  st_voz_teclado_inicial(const char *texto);
 int   st_voz_iniciar(int dono);

@@ -360,7 +360,7 @@ int texto_sistema_senha_segura(void) {
 #if defined(NV_TPK)
   return vAbrirTextoTipo != NULL && texto_sistema_teclado_pelo_host();
 #else
-  return 1;
+  return 0;
 #endif
 }
 
