@@ -2950,7 +2950,7 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
     memmove(novas + 1, novas, sizeof *novas * (size_t)nv);
     memset(&novas[0], 0, sizeof novas[0]);
     snprintf(novas[0].chave,  sizeof novas[0].chave,  "continue_watching");
-    snprintf(novas[0].titulo, sizeof novas[0].titulo, "Continuar assistindo");
+    snprintf(novas[0].titulo, sizeof novas[0].titulo, "%s", i18n("Continuar assistindo"));
     snprintf(novas[0].tipo,   sizeof novas[0].tipo,   "movie");
     novas[0].ini = 0; novas[0].n = qtd;
     nv++;
