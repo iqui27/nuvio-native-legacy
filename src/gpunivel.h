@@ -91,6 +91,7 @@ void gpun_resolucao_em_prova(int ativa);
 int  gpun_efeito_ativo(int passo);
 void gpun_fosco_reiniciar(void);
 int  gpun_fosco_vetado(void);
+int  gpun_vidro_vetado(void);
 int  gpun_nivel(void);
 // Any automatic reduction in effect (any rung or the frost mark), for Settings help.
 int  gpun_efeitos_automaticos(void);

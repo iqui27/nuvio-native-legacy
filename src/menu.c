@@ -1432,18 +1432,10 @@ static void desktopDesenhar(void) {
 // sombra radial (GFX_LUZ, 1000x1080) + aro no painel a barra aberta ficava em
 // 47-49 fps contra 60 fechada.
 static void tvSombra(float a) {
-  int i;
-  float x = 0.0f;
   if (a <= 0.01f) return;
-  // Veu SUAVE atras do painel (o original nao escurece a tela): 0,22 ate o
-  // fim do painel e caindo a zero em ~300 px.
-  // Degraus de 20 px e ~0,014 de alfa: com 50 px os degraus apareciam como
-  // faixas verticais sobre ceu claro (captura no Mac).
   float edge = TV_PAINEL_X + TV_PAINEL_W + 12.0f;
   gfx_cor((GfxRect){ 0, 0, edge, NV_TELA_H }, 0.0f, 0, 0, 0, 0.22f * a);
-  x = edge;
-  for (i = 1; i <= 15; i++, x += 20.0f)
-    gfx_cor((GfxRect){ x, 0, 20, NV_TELA_H }, 0.0f, 0, 0, 0, 0.22f * a * (1.0f - i / 16.0f));
+  gfx_rect((GfxRect){ edge, 0, 300.0f, NV_TELA_H }, 0, GFX_VEU_CSS, 1.0f, 2.0f, 1.0f, 0.0f, 0, 0, 0, 0.22f * a);
 }
 
 static void tvPonteiroPilula(int a, int b) {

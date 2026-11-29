@@ -18,6 +18,11 @@ static float ajcLig(int op) {   // 0..1: o interruptor, animado pela mola da lin
   if (op < 0 || op >= AJ_N) return 1.0f;
   { float v = ajMov(op, (float)uxValorAtual(op)); v = 1.0f - v; return v < 0 ? 0 : v > 1 ? 1 : v; }
 }
+static float ajcVidro(void) {
+  float v = ajMov(AJ_VIDRO, (float)(uxValorAtual(AJ_VIDRO) != 1 ? 0 : 1));
+  float k = 1.0f - v;
+  return k < 0 ? 0 : k > 1 ? 1 : k;
+}
 static float ajcValor(int op) { return op >= 0 && op < AJ_N ? ajMov(op, (float)valor[op]) : 0.0f; }
 static void ajcTexto(const char *t, float px, int forte, float x, float y, float a) {
   ajTextoMini(t, ajc_px(px), forte, ajc_x(x), ajc_y(y), 243, 242, 239, a);
@@ -438,7 +443,7 @@ static void ajcCenaFundo(void) {
 }
 // Vidro: paineis sobre cartazes; ligado, eles deixam a cor passar com o aro.
 static void ajcCenaVidro(int op) {
-  float k = op == AJ_VIDRO ? ajcLig(op) : ajcLig(AJ_VIDRO);
+  float k = ajcVidro();
   float opac = op == AJ_VIDRO_OPAC ? 0.4f + 0.5f * ajc_onda(3.0f) : 0.6f + 0.08f * ajcValor(AJ_VIDRO_OPAC);
   int i;
   for (i = 0; i < 6; i++) ajc_cartaz(30 + i * 100, 50, 86, 260, i, 1);
@@ -454,7 +459,7 @@ static void ajcCenaVidro(int op) {
 // Foco na cor de destaque: tres linhas, a do meio em foco; o cinza de sempre
 // cede ao vidro tingido com o realce.
 static void ajcCenaFocoAcento(int op) {
-  float k = ajcLig(op), v = ajcLig(AJ_VIDRO);
+  float k = op == AJ_VIDRO ? ajcVidro() : ajcLig(op), v = ajcVidro();
   int i;
   ajc_ret(120, 70, 400, 220, 22, 0.08f, 0.085f, 0.10f, 0.9f);
   for (i = 0; i < 3; i++) {
