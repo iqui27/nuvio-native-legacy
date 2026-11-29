@@ -14,6 +14,9 @@ int addons_identidade_recebida(const char *base, unsigned version, uint64_t sess
 #include <unistd.h>
 // maniObter polls with SDL_Delay (3ab30f46); this test links no SDL, so sleep for real.
 void SDL_Delay(Uint32 ms) { usleep(ms * 1000u); }
+const char *i18n(const char *s) {
+  return !strcmp(s, "Anime") ? "アニメ" : s;
+}
 static _Atomic int requests;
 static int fixtureAddons;
 char *rede_baixar(const char *url, int seconds) {
@@ -36,6 +39,15 @@ const char *addons_base(int i) {
 }
 int main(void) {
   const char *url = "https://fixture.invalid/manifest.json";
+  char titulo[128];
+
+  formatarTitulo("Watching", "anime", titulo, sizeof titulo);
+  assert(strcmp(titulo, "Watching - アニメ") == 0);
+  formatarTitulo("Planning - アニメ", "anime", titulo, sizeof titulo);
+  assert(strcmp(titulo, "Planning - アニメ") == 0);
+  formatarTitulo("AniList Trending - Anime", "anime", titulo, sizeof titulo);
+  assert(strcmp(titulo, "AniList Trending - Anime") == 0);
+
   maniN = 1; maniGeracao = 1;
   maniVersao = addons_versao(); maniSessao = descSessao();
   snprintf(mani[0].url, sizeof mani[0].url, "%s", url);
