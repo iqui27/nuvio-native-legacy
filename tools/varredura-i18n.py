@@ -121,8 +121,11 @@ PRINTF_FMT_RE = re.compile(
     r"%(?:\d+\$)?(?:"
     r"[-+0#]*(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
     # Com a flag espaço exige largura/precisão; caso contrário "% logo" vira "% lo".
-    r"|[-+0#]*\s+(?=(?:\d|\.|\*))"
-    r"(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
+    # Exceção: modificador de tamanho seguido de conversão completa ("% ld").
+    r"|[-+0#]*\s+(?:"
+    r"(?=(?:\d|\.|\*))(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
+    r"|(?:hh|h|ll|l|z|t|j|L)[diuoxXfFeEgGaAcspn](?![A-Za-z])"
+    r")"
     r")"
 )
 
