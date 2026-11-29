@@ -81,6 +81,7 @@ namespace NuvioTpk
         readonly FnAbrirTextoTipo fAbrirTextoTipo;
 
         TextField campo;
+        readonly OkCampo ok = new OkCampo();   // o OK que abriu o campo nao o confirma (OkRetido.cs)
         InputMethodContext imf;
         bool aberto, viuPainel;
         bool modoTexto;   // aberto para DIGITAR (teclado do sistema), nao para o microfone
@@ -192,6 +193,8 @@ namespace NuvioTpk
                 {
                     if (!aberto) return false;
                     if (Tecla(e.Key)) return true;   // Esquerda/Direita movem o cursor
+                    // ANTES da confirmacao direta: o OK que ja descia na abertura nao confirma.
+                    if (ok.Engolir(e.Key.KeyPressedName, e.Key.State == Key.StateType.Down)) return true;
                     if (e.Key.State != Key.StateType.Down) return false;
                     string k = e.Key.KeyPressedName;
                     if (k == "Return" || k == "KP_Enter" || k == "Select") { Terminar(true); return true; }
@@ -251,6 +254,7 @@ namespace NuvioTpk
                 campo.Focusable = true;
                 if (!FocusManager.Instance.SetCurrentFocusView(campo))
                     throw new InvalidOperationException("TextField did not receive focus");
+                ok.Abriu();
                 // O IME pode aceitar ShowInputPanel sem nunca aparecer (GLWindow).
                 prazo = new Tizen.NUI.Timer(3000);
                 prazo.Tick += (s, e) =>

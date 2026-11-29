@@ -5446,7 +5446,7 @@ void app_evento(const SDL_Event *e) {
   }
   // OK segurado no Login e um gesto so ate o KEYUP, em qualquer tela (okgesto.h).
   { static OkGesto okLogin;
-    if (okgesto_filtrar(&okLogin, e, tela == TELA_LOGIN ? (int)TELA_LOGIN : -1, (int)tela, SDL_GetTicks()))
+    if (okgesto_filtrar(&okLogin, e, tela == TELA_LOGIN ? (int)TELA_LOGIN : -1, (int)tela))
       return; }
   static int backRetido;
   static Uint32 backUltimo;
