@@ -293,6 +293,7 @@ static void uxAplicar(void) {
     uxAvisoRisco = bit; uxConfirmar = 0; return;
   }
   if (!definirValorDireto(uxOp, uxPendente)) {
+    if (uxOp == AJ_DIARIO_NUVEM) { uxCancelar(); return; }
     uxNotificar(uxOp == AJ_SEEKR_LIGADO && !previaCredencial() ? previaPedirCredencial() :
                 "Não foi possível salvar. O valor anterior foi mantido.");
     return;
@@ -315,6 +316,7 @@ static int uxAlternarDireto(int op) {
   uxOp = op;
   if (uxRiscoFinal(op, novo)) return 0;
   if (!definirValorDireto(op, novo)) {
+    if (op == AJ_DIARIO_NUVEM) return 1;
     uxNotificar(op == AJ_SEEKR_LIGADO && !previaCredencial() ? previaPedirCredencial() :
                 "Não foi possível salvar. O valor anterior foi mantido.");
     return 1;

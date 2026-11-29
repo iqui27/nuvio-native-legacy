@@ -25,7 +25,8 @@ typedef enum {
   TELA_LIVETV_DIAG,  // diagnostico da Live TV (livetvdiag.c)
   TELA_PLUGINS,      // plugins Nuvio (pluginsui.c, F09)
   TELA_CACA,         // Caca a filmografia e conquistas (cacaui.c)
-  TELA_ESPORTES
+  TELA_ESPORTES,
+  TELA_DIARIO        // Diario por perfil (diarioui.c)
 } Tela;
 
 int  app_iniciar(const char *dirArte);

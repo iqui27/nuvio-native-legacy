@@ -971,9 +971,20 @@ int perfil_aberto(void) { return aberto; }
 int perfil_quer_sair(void) { int q = sair; sair = 0; return q; }
 int perfil_pediu_relogio(void) { int p = pediuRelogio; pediuRelogio = 0; return p; }
 
+void perfil_abrir_aba(int aba) {
+  int alvo = aba ? 1 : 0;
+  pagAtual = alvo;
+  segIdx = alvo;
+  focoZ1 = Z1_MES;
+  focoZ2 = Z2_HORA;
+  tCena = 0;
+  pfToqueLimpar();
+}
+
 void perfil_definir_carregando(int c) { carregando = c ? 1 : 0; }
 
 void perfil_definir_dados(const PerfilDados *d) {
+  carregando = 0;
   tempoAtualYM(&maxAno, &maxMes);
   if (!d) {
     memset(&dados, 0, sizeof dados);
@@ -1016,11 +1027,13 @@ void perfil_definir_dados(const PerfilDados *d) {
 }
 
 void perfil_definir_erro(const char *msg) {
+  carregando = 0;
   estado = PERFIL_ESTADO_ERRO;
   snprintf(erro, sizeof erro, "%s", msg ? msg : "");
 }
 
 void perfil_definir_estado(PerfilEstado est, const char *msg) {
+  carregando = 0;
   estado = est;
   snprintf(erro, sizeof erro, "%s", msg ? msg : "");
 }

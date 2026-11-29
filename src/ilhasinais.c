@@ -114,6 +114,7 @@ static void acoes(void) {
   if (!strncmp(chave, "juntos:", 7)) { juntos_acao(chave, b); return; }
   if (!strncmp(chave, "dormiu:", 7)) { dormiu_acao(chave, b); return; }
   if (!strcmp(chave, "diario-cofre")) { diarionuvem_acao(b); return; }
+  if (!strcmp(chave, "diario-cofre-desligar")) { diarionuvem_acao_desligar(b); return; }
   if (!strncmp(chave, "pedido:", 7)) {
     // O fio social pode estar ocupado (uma releitura em voo): a resposta fica
     // guardada e sai na proxima volta, em vez de se perder em silencio.

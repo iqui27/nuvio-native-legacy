@@ -18,8 +18,11 @@
 #include "tex_cache.h"
 #include "text.h"
 #include "trakt.h"
+#include "perfisessao.h"
 #define NV_TXT_TELA
 #include "tela21.h"
+
+extern void reacao_nota_sincronizar(const char *imdb, int nota) NV_PERFIL_OPCIONAL;
 
 #include <math.h>
 #include <stdio.h>
@@ -516,8 +519,22 @@ static void definirNotaEntrada(int nota10) {
   if (nota10 > 10) nota10 = 10;
   if (diario_definir_nota(0, S.folhaEnt.id, S.folhaEnt.temporada,
                           S.folhaEnt.episodio, S.folhaEnt.quando, nota10)) {
+    char idNota[64];
+    int ehEp = S.folhaEnt.tipo == DIARIO_SERIE && S.folhaEnt.episodio > 0;
+    const char *midia = S.folhaEnt.tipo == DIARIO_FILME ? "movie" : "series";
     S.folhaEnt.nota10 = (unsigned char)nota10;
     if (nota10 == 0 && S.notaLinha == 0) S.notaCol = 0;
+    if (!ehEp) {
+      diario_avaliar(0, S.folhaEnt.id, S.folhaEnt.tipo, nota10);
+    }
+    if (ehEp) snprintf(idNota, sizeof idNota, "%s:%d:%d",
+                       S.folhaEnt.id, S.folhaEnt.temporada, S.folhaEnt.episodio);
+    else snprintf(idNota, sizeof idNota, "%s", S.folhaEnt.id);
+    if (reacao_nota_sincronizar) reacao_nota_sincronizar(idNota, nota10);
+    if (nota10 > 0) {
+      if (trakt_ativo()) trakt_avaliar(idNota, midia, nota10);
+      if (!ehEp && simkl_ativo()) simkl_avaliar(S.folhaEnt.id, midia, nota10);
+    }
     recarregar(1);
     sincronizarFolhaEntrada();
   }

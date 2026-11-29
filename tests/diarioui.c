@@ -161,8 +161,10 @@ int trakt_ativo(void) { return gTraktAtivo; }
 int trakt_aguardando(void) { return gTraktAg; }
 int trakt_recusada(void) { return gTraktRec; }
 int trakt_sessao_e_morta(void) { return gTraktMorta; }
+int trakt_avaliar(const char *imdb, const char *tipo, int nota) { (void)imdb; (void)tipo; (void)nota; return 1; }
 int simkl_ativo(void) { return gSimklAtivo; }
 int simkl_aguardando(void) { return gSimklAg; }
+int simkl_avaliar(const char *imdb, const char *tipo, int nota) { (void)imdb; (void)tipo; (void)nota; return 1; }
 
 const char *i18n(const char *s) { return s ? s : ""; }
 

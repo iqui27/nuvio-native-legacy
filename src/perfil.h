@@ -33,6 +33,7 @@ int  perfil_iniciar(void);
 void perfil_encerrar(void);
 
 void perfil_abrir(void);
+void perfil_abrir_aba(int aba);
 // perfil_abrir_lateral / perfil_lateral / perfil_pediu_completo FORAM REMOVIDAS.
 //
 // Eram o painel "Sua atividade": um cartao de 776px na direita, com "Fechar",

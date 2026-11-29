@@ -1446,7 +1446,7 @@ static const NotasSecao *notasDados(void) {
   // por um instante, de outro fio, logo depois de sair do player (era a queda
   // na tela de episodios, 27/10).
   { const CatItem *ci = cat_item(idx);
-    s.notaPessoal = ci ? reacao_nota(ci->imdb) : 0; }
+    s.notaPessoal = ci ? notaMinha() : 0; }
   s.nTemp = ehSerie() && (extras_n_temporadas() || notasCatDisponiveis()) ? notasCatNTemp() : 0;
   s.tempNum = notasCatTemp; s.nEps = notasCatNEps;
   s.epNum = notasCatNumero; s.epNota = notasCatNota;
@@ -6654,7 +6654,7 @@ static void heroWeb(float a, float desloc) {
     // mostrar um traco solto.
     { char mine[96], value[24];
       const CatItem *ciNota = cat_item(idx);   // NULL durante a troca do catalogo
-      int n = ciNota ? reacao_nota(ciNota->imdb) : 0;
+      int n = ciNota ? notaMinha() : 0;
       if (n && !servidoresDisponiveis) {  // hide until rated; server titles show the card
         snprintf(value, sizeof value, "%d.%d", n / 2, n % 2 * 5); plrui_decimal(value);
         snprintf(mine, sizeof mine, "%s  %s", i18n("Sua nota"), value);

@@ -23,6 +23,13 @@
 #include "ponteiro.h"
 #include "rolagemtoque.h"
 #include "telefoneui.h"
+#include "perfisessao.h"
+
+extern void diariofontes_marcar_manual(const char *id, const char *tipo,
+                                       int temporada, int episodio,
+                                       const char *titulo, int ano,
+                                       const char *poster) NV_PERFIL_OPCIONAL;
+extern int  diariofontes_ano(const char *meta) NV_PERFIL_OPCIONAL;
 #include "plrui.h"
 #include "progresso.h"
 #include "plrilha.h"
@@ -450,7 +457,18 @@ static int aplicarVisto(int modo, int visto) {
          nomeModo(modo), visto ? "marcar" : "desmarcar", ci->imdb, vmT, vmE, mudou, ja);
   fflush(stdout);
   if (!mudou) return 0;
-  if (visto) { printf("[visto] marcado por episodios-manual pos=0 dur=0 assistido=0s id=%s n=%d\n", ci->imdb, mudou); fflush(stdout); }
+  if (visto) {
+    printf("[visto] marcado por episodios-manual pos=0 dur=0 assistido=0s id=%s n=%d\n", ci->imdb, mudou); fflush(stdout);
+    if (diariofontes_marcar_manual) {
+      int anoEp = diariofontes_ano ? diariofontes_ano(ci->meta) : 0;
+      const char *tipoEp = ci->tipo[0] ? ci->tipo : "series";
+      for (int i = 0; i < mudou; i++) {
+        diariofontes_marcar_manual(ci->imdb, tipoEp,
+                                   envio[i].temporada, envio[i].episodio,
+                                   ci->titulo, anoEp, ci->poster);
+      }
+    }
+  }
   for (int i = 0; i < mudou; i += SMK_LOTE_MAX) {
     int qtd = mudou - i;
     if (qtd > SMK_LOTE_MAX) qtd = SMK_LOTE_MAX;

@@ -70,6 +70,7 @@ unsigned reacao_tags(const char *id);
 int reacao_episodio_abrir(const CatItem *ci, int temporada, int episodio);
 void reacao_player_episodio(int temporada, int episodio);
 void reacao_nota_definir(const char *imdb, int nota);
+void reacao_nota_sincronizar(const char *imdb, int nota);
 int  reacao_nota_para_reacao(int nota);   // >=7 gostei, 4-6 mais ou menos, 1-3 nao
 
 // --- player -----------------------------------------------------------------------
