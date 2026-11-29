@@ -208,6 +208,9 @@ def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome
 # E a lista que separa "[rede] OpenSSL travado para %d regioes" (log, fica em
 # portugues de proposito) de "Nenhuma fonte" (interface, tem de traduzir).
 NAO_E_TELA = ("printf", "fprintf", "puts", "fputs", "perror", "marco",
+              # src/dts: fail() só preenche o diagnóstico interno que o player
+              # registra no log; o aviso de tela é uma chave genérica traduzida.
+              "fail(",
               "strcmp", "strncmp", "strcasecmp", "strstr", "strchr", "strrchr",
               "getenv", "setenv", "fopen", "unlink", "remove", "rename",
               # Guide state route IDs, never rendered UI copy.
@@ -245,6 +248,11 @@ RE_DESENHO = re.compile(
 # i18n( logo antes do literal. O autor JA DISSE que aquilo e tela — nao ha o que
 # heuristicar depois disso.
 RE_I18N = re.compile(r"(?<![A-Za-z0-9_])i18n\s*\(\s*$")
+
+# Em src/novidades/<versao>.inc os campos de texto são chaves traduzidas no
+# desenho do cartão, não formatos de snprintf. Um "%" no texto ("85% a 130%")
+# não transforma o literal em formato.
+RE_CAMPO_NOVIDADES = re.compile(r"\.(?:grupo|nome|frase|subtitulo)\s*=\s*$")
 
 RE_NAO_E_TELA = re.compile(
     r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(f) for f in NAO_E_TELA) + r")")
@@ -909,7 +917,10 @@ def varrer():
             # MONTAGEM: o formato tem de ser envolvido na origem, porque a
             # string final nunca casa com chave. Sem "%", o literal chega
             # inteiro na tela e basta a chave.
-            if not pencil and "%" in s and "i18n" not in ctx.split("(")[0][-40:] and "i18n" not in ctx:
+            chave_novidades = (rel.startswith("src/novidades/")
+                               and RE_CAMPO_NOVIDADES.search(ctx) is not None)
+            if (not pencil and not chave_novidades and "%" in s
+                    and "i18n" not in ctx.split("(")[0][-40:] and "i18n" not in ctx):
                 if s not in IGNORAR:
                     faltando_i18n.setdefault(s, []).append(onde)
             elif s not in chaves and s not in IGNORAR:
