@@ -33,6 +33,8 @@ for formato in ("% .1f", "%.f", "%.*s", "% ld", "% lld", "% zu", "% hi", "versã
 assert varredura.contem_formato_printf("100% logo")
 assert varredura.contem_formato_printf("Áudio 100% hi-fi")
 assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  { .frase = ')
+assert not varredura.contem_formato_printf_ui("Tamanho em % da tela", '  { .frase = ')
+assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "%s", ')
 assert varredura.contem_formato_printf_ui("versão 1% .1f", '  snprintf(b, n, ')
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
 
@@ -141,13 +143,15 @@ def teste_novidades_percentual_traduzido(tmp):
 
 def teste_percentual_traduzido_fora_novidades(tmp):
     repo = novo_repo(tmp)
-    texto = "Áudio 100% hi-fi"
-    (repo / "src/idioma_tab.h").write_text(f'  {{ "{texto}", "" }},\n', encoding="utf-8")
+    textos = ("Áudio 100% hi-fi", "Tamanho em % da tela")
+    (repo / "src/idioma_tab.h").write_text(
+        "".join(f'  {{ "{texto}", "" }},\n' for texto in textos),
+        encoding="utf-8")
     alvo = repo / "src/legenda.inc"
     alvo.write_text(
         "static const Item ITENS[] = {\n"
-        f'  {{ .frase = "{texto}", .linhas = 2 }},\n'
-        "};\n",
+        + "".join(f'  {{ .frase = "{texto}", .linhas = 2 }},\n' for texto in textos)
+        + "};\n",
         encoding="utf-8")
     base = commit_fixture(repo)
     alvo.write_text(alvo.read_text(encoding="utf-8").replace(".linhas = 2", ".linhas = 3", 1), encoding="utf-8")
@@ -172,6 +176,24 @@ def teste_printf_depois_de_digito_exige_i18n(tmp):
     assert st == "FAIL", f"printf depois de dígito sem i18n passou no gate:\n{detail}"
     assert texto in detail, detail
     print("ok  printf depois de dígito: formato sem i18n reprova")
+
+
+def teste_copia_printf_preserva_percentual(tmp):
+    repo = novo_repo(tmp)
+    original = "Áudio estável"
+    texto = "Áudio 100% hi-fi"
+    (repo / "src/idioma_tab.h").write_text(f'  {{ "{texto}", "" }},\n', encoding="utf-8")
+    alvo = repo / "src/copia.inc"
+    alvo.write_text(
+        "static void copiar(char *b, unsigned long n) {\n"
+        f'  snprintf(b, n, "%s", "{original}");\n'
+        "}\n",
+        encoding="utf-8")
+    base = commit_fixture(repo)
+    alvo.write_text(alvo.read_text(encoding="utf-8").replace(original, texto, 1), encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "PASS", f"percentual copiado sem montagem não pode reprovar o gate:\n{detail}"
+    print("ok  cópia printf %s: percentual traduzido chega inteiro ao renderer")
 
 
 def teste_path_unicode_modificado(tmp):
@@ -256,6 +278,7 @@ with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_novidades_percentual_traduzido(os.path.join(tmp, "pct"))
     teste_percentual_traduzido_fora_novidades(os.path.join(tmp, "pct-out"))
     teste_printf_depois_de_digito_exige_i18n(os.path.join(tmp, "printf"))
+    teste_copia_printf_preserva_percentual(os.path.join(tmp, "copia"))
     teste_path_unicode_modificado(os.path.join(tmp, "unicode"))
     teste_dts_diagnostico(os.path.join(tmp, "dts"))
     teste_include_novo_em_diretorio_nao_rastreado(os.path.join(tmp, "new"))

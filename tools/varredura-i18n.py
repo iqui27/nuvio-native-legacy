@@ -118,14 +118,16 @@ PT = re.compile(
     re.IGNORECASE)
 
 PRINTF_FMT_RE = re.compile(
-    r"%(?:\d+\$)?[-+0# ']*(?:\d+|\*)?(?:\.(?:\d+|\*)?)?"
+    r"%(?:\d+\$)?(?P<flags>[-+0# ']*)(?:\d+|\*)?(?:\.(?:\d+|\*)?)?"
     r"(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
 )
 
-# A forma de um percentual literal pode ser identica a uma conversão printf
-# ("100% hi-fi" contém "% hi"). Quando o "%" vem colado num dígito, a sintaxe
-# é ambígua; o que desempata é o uso numa chamada formatadora.
+# A flag espaço é ambígua com percentual escrito em prosa ("100% hi-fi",
+# "Tamanho em % da tela"). Fora de uma chamada formatadora ela é texto; dentro
+# dela a conversão é real mesmo quando vem depois de um dígito.
 RE_CHAMADA_FORMATO = re.compile(r"(?<![A-Za-z0-9_])(?:\w*printf|linhaEsc)\s*\(")
+# snprintf(..., "%s", texto) copia sem montar; a chave continua inteira para o renderer.
+RE_COPIA_PRINTF = re.compile(r"(?<![A-Za-z0-9_])\w*printf\s*\([^;{}]*\"%s\"\s*,")
 
 def iter_formatos_printf(s):
     i = 0
@@ -146,10 +148,12 @@ def contem_formato_printf(s):
     return next(iter_formatos_printf(s), None) is not None
 
 def contem_formato_printf_ui(s, ctx):
-    """Detecta formato de UI sem ler percentual colado em dígito como printf."""
+    """Detecta formato de UI sem ler percentual em prosa como printf."""
+    if RE_COPIA_PRINTF.search(ctx) is not None:
+        return False
     em_chamada = RE_CHAMADA_FORMATO.search(ctx) is not None
     for m in iter_formatos_printf(s):
-        if em_chamada or m.start() == 0 or not s[m.start() - 1].isdigit():
+        if em_chamada or " " not in m.group("flags"):
             return True
     return False
 
