@@ -2079,7 +2079,7 @@ int cat_episodios_copiar_token(int item, CatEp *out, int n, CatEpToken token) {
   return ok;
 }
 
-int cat_id_stream(int indiceItem, int t, int e, char *dst, unsigned tam) {
+static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigned tam) {
   const CatItem *c = cat_item(indiceItem);
   char base[96];
   int i, n;
@@ -2108,6 +2108,14 @@ int cat_id_stream(int indiceItem, int t, int e, char *dst, unsigned tam) {
   }
   snprintf(dst, tam, "%s:%d:%d", base, t, e);
   return 1;
+}
+
+int cat_id_stream(int indiceItem, int t, int e, char *dst, unsigned tam) {
+  int ok;
+  catTravar();
+  ok = cat_id_stream_locked(indiceItem, t, e, dst, tam);
+  pthread_mutex_unlock(&pubTrava);
+  return ok;
 }
 
 static int episodioFaixaValidaEx(int indice, const char *id, int exigirFinal) {
