@@ -17,7 +17,6 @@
 #include <time.h>
 
 #define SP_MAX 240
-#define PREFIXO_EPISODIO "__nuvio_episode__:"
 // O web nao sincroniza titulo com menos de um minuto (MIN_PROGRESS_SYNC_DURATION_MS).
 #define DUR_MINIMA_SEG 60.0
 
@@ -174,10 +173,10 @@ int syncprog_empurrar_sessao(int perfil, uint64_t sessao) {
   jsw_arr_ini(&w);
   for (i = 0; i < n; i++) {
     const ProgRegistro *p = &pend[i];
-    char video[64];
+    char video[sizeof p->contentId + 24];
     if (p->perfil != dono.perfil) continue;
     if (p->durSeg < DUR_MINIMA_SEG) continue;   // ruido: o web tambem nao manda
-    if (p->episodio > 0) snprintf(video, sizeof video, PREFIXO_EPISODIO "%d:%d", p->temporada, p->episodio);
+    if (p->episodio > 0) snprintf(video, sizeof video, "%s:%d:%d", p->contentId, p->temporada, p->episodio);
     else                 snprintf(video, sizeof video, "%s", p->contentId);
     jsw_obj_ini(&w);
     jsw_cs(&w, "content_id", p->contentId);
