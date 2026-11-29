@@ -82,6 +82,9 @@ int  comecar_teste_spec(void);
 // a mini Home e o topo de cada linha do resumo do ultimo quadro medido.
 void comecar_teste_limites(int liga);
 int  comecar_teste_fora(GfxRect *primeiro);
+// Caixas dos textos do painel do Stremio no ultimo quadro (o primeiro e o
+// painel), e quantos textos dali sairam cortados com reticencias.
+int  comecar_teste_caixas(GfxRect *r, const char **nomes, int max, int *cortes);
 void comecar_teste_medir(void);
 int  comecar_teste_medidas(GfxRect *mini, float *linhas, int max);
 #endif

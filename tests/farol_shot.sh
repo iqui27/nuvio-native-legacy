@@ -65,6 +65,16 @@ fi
 objdir="$work/obj"
 mkdir -p "$objdir"
 ls src/*.c src/dts/*.c | grep -v '/main\.c$' > "$work/fontes"
+# Desktop de verdade no Mac: as funcoes desktop_native_* vivem no ObjC, com
+# os mesmos frameworks do pacote (tools/mac-pacote.sh).
+case " ${fl[*]} " in
+  *" -DNV_DESKTOP_UI "*)
+    if [ "$(uname -s)" = "Darwin" ]; then
+      echo src/desktop_mac.m >> "$work/fontes"
+      fl+=(-Wno-deprecated-declarations)
+      libs+=(-framework Cocoa -framework QuartzCore)
+    fi ;;
+esac
 export ccbin objdir
 printf '%s\0' "${fl[@]}" > "$work/flags"
 jobs="${FAROL_SHOT_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"

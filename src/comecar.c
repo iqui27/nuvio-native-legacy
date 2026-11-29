@@ -64,7 +64,19 @@ static void cm_teste_cor(GfxRect r, float raio, float cr, float cg, float cb, fl
 #define gfx_cor cm_teste_cor
 #define CM_TESTE_MINI(r) (cmTMini = (r))
 #define CM_TESTE_LINHA(y) do { if (cmTLinhas < 8) cmTLinhaY[cmTLinhas++] = (y) * gfx_escala_tela_txt(); } while (0)
+// Caixas dos textos do painel do Stremio (largura e altura efetivas, ja com o
+// corte): o teste confere que cabem na tela e no painel e nao se sobrepoem.
+static int cmTCaixas, cmTCorte;
+static GfxRect cmTCaixaR[16];
+static const char *cmTCaixaN[16];
+#define CM_TESTE_CAIXAS() (cmTCaixas = cmTCorte = 0)
+#define CM_TESTE_CAIXA(n, x, y, w, h) do { float k_ = gfx_escala_tela_txt(); if (cmTCaixas < 16) { \
+    cmTCaixaN[cmTCaixas] = (n); cmTCaixaR[cmTCaixas++] = (GfxRect){ (x) * k_, (y) * k_, (w) * k_, (h) * k_ }; } } while (0)
+#define CM_TESTE_CORTE() (cmTCorte++)
 #else
+#define CM_TESTE_CAIXAS() ((void)0)
+#define CM_TESTE_CAIXA(n, x, y, w, h) ((void)0)
+#define CM_TESTE_CORTE() ((void)0)
 #define CM_TESTE_MINI(r) ((void)0)
 #define CM_TESTE_LINHA(y) ((void)0)
 #endif
@@ -98,6 +110,20 @@ static int   aberto, passo, foco = B_PRINC, pedido, esperaTeclado, decidido, tem
 static int   focoAnterior[PASSOS];
 static float entrada, pagina, tempoPasso, focoAnim[B_PULAR + 1];
 static char  ultimoCodigo[24], ultimoLink[200];
+// O QR e o codigo do Stremio so valem na espera ativa: na saida dela (erro,
+// cancelado, pronto) o cache e a textura somem, e nenhum painel desenha um
+// codigo morto nem "Esperando o celular".
+static int codigo_stremio_ativo(void) {
+  if (importarfluxo_fonte() != IMPF_STREMIO || importarfluxo_estado() != IMPF_ESPERA) {
+    if (ultimoCodigo[0] || ultimoLink[0]) celb_qr_soltar();
+    ultimoCodigo[0] = ultimoLink[0] = 0;
+    return 0;
+  }
+  if (!importarfluxo_codigo()[0] && ultimoCodigo[0]) celb_qr_soltar();   // tentativa nova, codigo ainda nao veio
+  snprintf(ultimoCodigo, sizeof ultimoCodigo, "%s", importarfluxo_codigo());
+  snprintf(ultimoLink, sizeof ultimoLink, "%s", importarfluxo_link());
+  return ultimoCodigo[0] != 0;
+}
 static ComecarSalvo dados;   // o que a pessoa esta preenchendo (so vai ao disco no fim)
 static ComecarSalvo antes;   // o que ja estava gravado quando a tela abriu
 
@@ -462,9 +488,16 @@ int comecar_teste_retangulos(GfxRect *r, int max) {
   return i;
 }
 int comecar_teste_spec(void) { return cm_spec(); }
-void comecar_teste_limites(int liga) { cmTLimites = liga; cmTFora = 0; }
+// Desligar nao apaga a contagem: o teste le comecar_teste_fora depois.
+void comecar_teste_limites(int liga) { cmTLimites = liga; if (liga) cmTFora = 0; }
+int comecar_teste_caixas(GfxRect *r, const char **n, int max, int *cortes) {
+  int i;
+  for (i = 0; i < cmTCaixas && i < max; i++) { r[i] = cmTCaixaR[i]; n[i] = cmTCaixaN[i]; }
+  if (cortes) *cortes = cmTCorte;
+  return i;
+}
 int comecar_teste_fora(GfxRect *r) { if (r) *r = cmTForaR; return cmTFora; }
-void comecar_teste_medir(void) { cmTLinhas = 0; cmTMini = (GfxRect){ 0, 0, 0, 0 }; }
+void comecar_teste_medir(void) { cmTLinhas = 0; cmTMini = (GfxRect){ 0, 0, 0, 0 }; cmTCaixas = cmTCorte = 0; }
 int comecar_teste_medidas(GfxRect *mini, float *linhas, int max) {
   int i;
   if (mini) *mini = cmTMini;
@@ -885,6 +918,8 @@ static void texto_importado(char *b, size_t n, int fonte) {
 static void painel_stremio(GfxRect p, float a) {
   float x = p.x + 44.0f, tx = p.x + 340.0f, ty = p.y + 115.5f;
   char cod[32];
+  CM_TESTE_CAIXAS();
+  CM_TESTE_CAIXA("painel", p.x, p.y, p.w, p.h);
   kicker("Conta Stremio · pelo celular", x, p.y + 44.0f, a);
   celb_qr_desenhar_placa(ultimoLink, x, p.y + 98.0f, 260.0f, (float)NV_R_COMPACT, a);
   paragrafo(CM_TXT(BODY_L), 30.0f, i18n("Aponte a câmera do celular e entre na sua conta lá."), NV_C_GLASS_FG_88,
@@ -907,7 +942,7 @@ static void desenha_passo1(float a) {
     { "Começar do zero", "Um conjunto pequeno de add-ons públicos para experimentar", NULL, "aj_sparkles" },
   };
   Item it[MAX_ITENS];
-  int n = montar(it), i, fonte = importarfluxo_fonte(), opcao, ativo;
+  int n = montar(it), i, fonte = importarfluxo_fonte(), opcao, ativo, codigoVivo;
   ImpfEstado e = importarfluxo_estado();
   GfxRect p = { 1100.0f, 220.0f, 700.0f, 586.0f };
   float x = p.x + 44.0f;
@@ -925,15 +960,12 @@ static void desenha_passo1(float a) {
   opcao = foco <= I_ZERO ? foco : !ativo ? -1 : fonte == IMPF_STREMIO ? I_STREMIO : I_AIO;
   if (!((opcao == I_STREMIO && fonte == IMPF_STREMIO) || (opcao == I_AIO && fonte == IMPF_AIOM))) e = IMPF_PARADO;
   vidro(p, (float)NV_R_ISLAND, a);
-  if (e != IMPF_PARADO && opcao == I_STREMIO && importarfluxo_codigo()[0]) {
-    snprintf(ultimoCodigo, sizeof ultimoCodigo, "%s", importarfluxo_codigo());
-    snprintf(ultimoLink, sizeof ultimoLink, "%s", importarfluxo_link());
-  }
+  codigoVivo = codigo_stremio_ativo();
   if (opcao < 0) {
     linha(CM_TXT(TITLE), CM_CAIXA(TITLE), i18n("Escolha uma opção à esquerda"), NV_C_GLASS_FG, x, p.y + 44.0f, 612.0f, AL_ESQ, a);
     paragrafo(CM_TXT(BODY_L), 32.0f, i18n("O painel explica cada opção quando você passa por ela. Pular este passo segue sem importar."),
               NV_C_GLASS_FG_66, x, p.y + 94.0f, 612.0f, a, 4);
-  } else if (opcao == I_STREMIO && e == IMPF_ESPERA && ultimoCodigo[0]) {
+  } else if (opcao == I_STREMIO && e == IMPF_ESPERA && codigoVivo) {
     painel_stremio(p, a);
   } else {
     const char *t, *d;
@@ -959,10 +991,11 @@ static void desenha_passo1(float a) {
     if (opcao == I_AIO && e == IMPF_ESPERA) {
       if (celb_embutido(CELB_IMPORTAR))
         celb_desenhar_em_aviso(CELB_IMPORTAR, (GfxRect){ x, p.y + 180.0f, 612.0f, 300.0f }, a,
-                               foco != I_AIO && celular_estado() == CEL_EXPIROU ? "O endereço expirou." : NULL);
-      status(x, p.y + 496.0f, 612.0f, ST_ESPERA, i18n("Esperando o celular"), a);
-    } else if (e == IMPF_ESPERA) {
-      status(x, p.y + 132.0f + hd + 16.0f, 612.0f, ST_ESPERA, i18n("Esperando o celular"), a);
+                               foco != I_AIO ? celb_aviso_curto(CELB_IMPORTAR) : NULL);
+      if (celular_estado() == CEL_ESPERANDO && celular_url()[0])
+        status(x, p.y + 496.0f, 612.0f, ST_ESPERA, i18n("Esperando o celular"), a);
+    } else if (e == IMPF_ESPERA) {   // Stremio antes do codigo: o celular ainda nao entra
+      status(x, p.y + 132.0f + hd + 16.0f, 612.0f, ST_TRABALHA, i18n("Pedindo o código…"), a);
     } else if (e == IMPF_TRABALHA) {
       status(x, p.y + 132.0f + hd + 16.0f, 612.0f, ST_TRABALHA, i18n("Importando…"), a);
     } else if (e == IMPF_OK) {
@@ -1044,7 +1077,7 @@ static void desenha_passo2(float a) {
         icone("aj_circle-check", r.x + 30.0f, r.y + 243.0f + 1.0f, 24.0f, NV_C_GLASS_FG, a);
         linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Ligado"), NV_C_GLASS_FG, r.x + 62.0f, r.y + 243.0f, r.w - 92.0f, AL_ESQ, a);
       } else if (erro)
-        linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Não deu certo. OK para tentar de novo."), NV_C_STATUS_RED,
+        linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n(foco == id ? "Não deu certo. OK para tentar de novo." : "Não deu certo com esta."), NV_C_STATUS_RED,
               r.x + 30.0f, r.y + 243.0f, r.w - 60.0f, AL_ESQ, a);
       else if (pedindo)
         linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Pedindo o código…"), NV_C_GLASS_FG, r.x + 30.0f, r.y + 243.0f, r.w - 60.0f, AL_ESQ, a);

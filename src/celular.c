@@ -21,6 +21,7 @@ int  celular_estado(void) { return CEL_PARADO; }
 int  celular_conectado(void) { return 0; }
 const char *celular_url(void) { return ""; }
 int  celular_pegar(char *d, size_t n) { (void)d; (void)n; return 0; }
+int  celular_reivindicar_regen(void) { return 0; }
 int  celular_porta(void) { return 0; }
 #else
 
@@ -97,6 +98,21 @@ int celular_pegar(char *dst, size_t n) {
     if (dst && n) snprintf(dst, n, "%s", recebido);
     memset(recebido, 0, sizeof recebido);
     temRecebido = 0;
+    r = 1;
+  }
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+/* REGERAR SO O QUE NAO TEM VOLTA: vencido, bloqueado ou sem rede (abertura
+ * falhou, nenhum fio), e nada recebido. Le e marca sob a mesma trava em que o
+ * fio grava o RECEBIDO: um POST ja confirmado nunca e apagado por um retry, e
+ * o fio, que so sai depois de gravar EXPIROU/FALHOU, nao aceita mais nada. */
+int celular_reivindicar_regen(void) {
+  int r = 0;
+  pthread_mutex_lock(&trava);
+  if (!temRecebido && (estado == CEL_EXPIROU || estado == CEL_FALHOU || (estado == CEL_PARADO && !fioVivo))) {
+    estado = CEL_PARADO;
     r = 1;
   }
   pthread_mutex_unlock(&trava);
@@ -606,7 +622,13 @@ static void *servir(void *arg) {
   while (estado == CEL_ESPERANDO || (sessao && estado == CEL_RECEBIDO)) {
     struct pollfd p[2];
     int r;
-    if (time(NULL) >= expira) { estado = CEL_EXPIROU; puts("[celular] expirou"); break; }
+    if (time(NULL) >= expira) {
+      pthread_mutex_lock(&trava);
+      estado = CEL_EXPIROU;
+      pthread_mutex_unlock(&trava);
+      puts("[celular] expirou");
+      break;
+    }
     p[0].fd = ouvir; p[0].events = POLLIN; p[0].revents = 0;
     p[1].fd = acorda[0]; p[1].events = POLLIN; p[1].revents = 0;
     r = poll(p, 2, 500);
@@ -622,7 +644,9 @@ static void *servir(void *arg) {
       if (atender(c, &erros) && !sessao) { close(c); break; }
       close(c);
       if (erros >= CEL_ERROS_MAX) {
+        pthread_mutex_lock(&trava);
         estado = CEL_FALHOU;
+        pthread_mutex_unlock(&trava);
         puts("[celular] caminhos errados demais: servidor fechado");
         break;
       }

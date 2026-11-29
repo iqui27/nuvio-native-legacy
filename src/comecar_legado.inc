@@ -378,35 +378,129 @@ static void lg_codigo_espacado(const char *c, char *dst, size_t tam) {
   else snprintf(dst, tam, "%s", c);
 }
 
+// O endereco quebra por caractere, nunca com reticencias: e a saida de quem
+// nao tem camera, e cortado nao serve. Devolve a altura (alpha 0 so mede).
+static float lg_url_quebrada(TxtEstilo est, const char *s, float x, float y, float larg, float lead, float a) {
+  char lin[256];
+  size_t i = 0, n = strlen(s);
+  float h = 0.0f;
+  while (i < n) {
+    size_t k = 1;
+    while (i + k < n && k + 1 < sizeof lin) {
+      memcpy(lin, s + i, k + 1); lin[k + 1] = 0;
+      if (txt_largura(est, lin) > larg) break;
+      k++;
+    }
+    if (i + k < n) {   // de preferencia depois de uma barra, sem deixar sobra minuscula
+      size_t b = k;
+      while (b > k / 2 && s[i + b - 1] != '/') b--;
+      if (s[i + b - 1] == '/' && b > k / 2) k = b;
+    }
+    memcpy(lin, s + i, k); lin[k] = 0;
+    if (a > 0.0f) { TxtLinha l = txt_linha(est, lin, 186, 192, 204, 255); txt_desenhar_alpha(l, x, y + h, a); }
+    h += lead;
+    i += k;
+  }
+  return h;
+}
+
+// A espera com os tres pontos, a frase quebrada na largura que sobra.
+static float lg_espera_em(float x, float y, float larg, const char *s, float a) {
+  float h;
+  for (int j = 0; j < 3; j++) plrui_respira(x + 5 + j * 22, y + 14, 10, SDL_GetTicks() + j * 180, a);
+  h = fmaxf(30.0f, txt_bloco(TXT_ILHA_SUB, s, 186, 192, 204, x + 80.0f, y, larg - 80.0f, 28.0f, a, 0));
+  CM_TESTE_CAIXA("espera", x, y, larg, h);
+  return h;
+}
+
 // Mock 3B side panel while Stremio waits: QR, link, spaced code, waiting dots, footnote.
 static void lg_painel_stremio(float x, float y, float w, float ph, ImpfEstado e, const char *d, float a) {
   // Mock 3B: 300 px QR card, text column centred beside it.
   float lado = fminf(fminf(300.0f, ph - 286.0f), (w - 124.0f) * (w < 900.0f ? .4f : .5f));
   float qy = y + 86.0f, tx = x + 44.0f + lado + 36.0f, tw = w - (tx - x) - 44.0f, sy;
   const char *aponte = i18n("Aponte a câmera do celular e entre na sua conta lá.");
-  char cod[32];
-  lg_kicker("Conta Stremio · pelo celular", x + 44.0f, y + 44.0f, a);
-  celb_qr_desenhar_lado(ultimoLink, x + 44.0f, qy, lado, a);
+  const char *digite = i18n("ou digite no endereço");
+  const char *espera = e == IMPF_OK ? d : i18n("Esperando o celular · código vale 10 min");
+  char cod[32], up[200];
+  CM_TESTE_CAIXAS();
+  CM_TESTE_CAIXA("painel", x, y, w, ph);
+  lg_codigo_espacado(ultimoCodigo, cod, sizeof cod);
   if (w < 900.0f) {
-    // Estreito: o QR e o codigo lado a lado; o endereco ganha a largura toda embaixo.
-    sy = qy + txt_bloco(TXT_AJ_TEXTO, aponte, 220, 224, 230, tx, qy, tw, 32.0f, a, 4) + 16.0f;
-    lg_codigo_espacado(ultimoCodigo, cod, sizeof cod);
-    txt_tracking(TXT_V2_TIT, cod, 248, 249, 252, tx, fminf(sy, qy + lado - 48.0f), a, 4.0f);
-    sy = qy + lado + 20.0f;
-    lg_txt_em(TXT_ILHA_SUB, i18n("ou digite no endereço"), x + 44.0f, sy, w - 88.0f, 150, 156, 168, a);
-    sy += 28.0f + txt_bloco_corta(TXT_ILHA_SUB, ultimoLink, 186, 192, 204, x + 44.0f, sy + 28.0f, w - 88.0f, 28.0f, a, 2) + 20.0f;
-    lg_espera(x + 44.0f, sy, e == IMPF_OK ? d : i18n("Esperando o celular · código vale 10 min"), a);
+    float cx = x + 44.0f, cw = w - 88.0f, codW = txt_tracking(TXT_V2_TIT, cod, 0, 0, 0, -1, 0, 0, 4.0f);
+    float aH = txt_bloco(TXT_AJ_TEXTO, aponte, 0, 0, 0, 0, 0, tw, 32.0f, 0, 0);
+    float lH = txt_bloco(TXT_ILHA_SUB, digite, 0, 0, 0, 0, 0, cw, 28.0f, 0, 0);
+    float uH = lg_url_quebrada(TXT_ILHA_SUB, ultimoLink, 0, 0, cw, 28.0f, 0);
+    float eH = fmaxf(30.0f, txt_bloco(TXT_ILHA_SUB, espera, 0, 0, 0, 0, 0, cw - 80.0f, 28.0f, 0, 0));
+    float kW, kH, trk = 4.0f;
+    idioma_maiusc_em(ajustes_idioma(), up, sizeof up, i18n("Conta Stremio · pelo celular"));
+    kW = txt_tracking(T21_KICKER, up, 0, 0, 0, -1, 0, 0, 2.5f);
+    if (aH + 64.0f <= lado && codW <= tw && qy + lado + 20.0f + lH + uH + 20.0f + eH <= y + ph - 24.0f && kW <= cw) {
+      // Estreito: o QR e o codigo lado a lado; o endereco ganha a largura toda embaixo.
+      lg_kicker("Conta Stremio · pelo celular", cx, y + 44.0f, a);
+      CM_TESTE_CAIXA("kicker", cx, y + 44.0f, kW, 30.0f);
+      celb_qr_desenhar_lado(ultimoLink, cx, qy, lado, a);
+      CM_TESTE_CAIXA("qr", cx, qy, lado, lado);
+      txt_bloco(TXT_AJ_TEXTO, aponte, 220, 224, 230, tx, qy, tw, 32.0f, a, 0);
+      CM_TESTE_CAIXA("aponte", tx, qy, tw, aH);
+      txt_tracking(TXT_V2_TIT, cod, 248, 249, 252, tx, qy + lado - 48.0f, a, 4.0f);
+      CM_TESTE_CAIXA("codigo", tx, qy + lado - 48.0f, codW, 48.0f);
+      sy = qy + lado + 20.0f;
+    } else {
+      // Apertado (janela estreita com texto grande): tudo empilhado na largura
+      // do painel, frases no corpo menor e a espera curta; o QR fica com a
+      // altura que sobra.
+      float ky = y + 44.0f, fixo;
+      if (e != IMPF_OK) espera = i18n("Esperando o celular");
+      eH = fmaxf(30.0f, txt_bloco(TXT_ILHA_SUB, espera, 0, 0, 0, 0, 0, cw - 80.0f, 28.0f, 0, 0));
+      if (kW <= cw) kH = 30.0f;
+      else kH = txt_bloco(T21_KICKER, up, 0, 0, 0, 0, 0, cw, 30.0f, 0, 0);
+      aH = txt_bloco(TXT_ILHA_SUB, aponte, 0, 0, 0, 0, 0, cw, 28.0f, 0, 0);
+      if (codW > cw) { trk = 0.0f; codW = txt_tracking(TXT_V2_TIT, cod, 0, 0, 0, -1, 0, 0, 0.0f); }
+      fixo = kH + 12.0f + 12.0f + aH + 12.0f + lH + uH + 12.0f + 48.0f + 12.0f + eH;
+      lado = fminf(fminf(300.0f, cw), ph - 44.0f - 24.0f - fixo);
+      if (lado < 96.0f) lado = 96.0f;
+      if (kW <= cw) lg_kicker("Conta Stremio · pelo celular", cx, ky, a);
+      else txt_bloco(T21_KICKER, up, 150, 156, 168, cx, ky, cw, 30.0f, a, 0);
+      CM_TESTE_CAIXA("kicker", cx, ky, fminf(kW, cw), kH);
+      qy = ky + kH + 12.0f;
+      celb_qr_desenhar_lado(ultimoLink, cx, qy, lado, a);
+      CM_TESTE_CAIXA("qr", cx, qy, lado, lado);
+      sy = qy + lado + 12.0f;
+      txt_bloco(TXT_ILHA_SUB, aponte, 220, 224, 230, cx, sy, cw, 28.0f, a, 0);
+      CM_TESTE_CAIXA("aponte", cx, sy, cw, aH);
+      sy += aH + 12.0f;
+      txt_bloco(TXT_ILHA_SUB, digite, 150, 156, 168, cx, sy, cw, 28.0f, a, 0);
+      CM_TESTE_CAIXA("digite", cx, sy, cw, lH);
+      sy += lH;
+      lg_url_quebrada(TXT_ILHA_SUB, ultimoLink, cx, sy, cw, 28.0f, a);
+      CM_TESTE_CAIXA("endereco", cx, sy, cw, uH);
+      sy += uH + 12.0f;
+      txt_tracking(TXT_V2_TIT, cod, 248, 249, 252, cx, sy, a, trk);
+      CM_TESTE_CAIXA("codigo", cx, sy, codW, 48.0f);
+      sy += 48.0f + 12.0f;
+      lg_espera_em(cx, sy, cw, espera, a);
+      return;
+    }
+    txt_bloco(TXT_ILHA_SUB, digite, 150, 156, 168, cx, sy, cw, 28.0f, a, 0);
+    CM_TESTE_CAIXA("digite", cx, sy, cw, lH);
+    sy += lH;
+    lg_url_quebrada(TXT_ILHA_SUB, ultimoLink, cx, sy, cw, 28.0f, a);
+    CM_TESTE_CAIXA("endereco", cx, sy, cw, uH);
+    sy += uH + 20.0f;
+    lg_espera_em(cx, sy, cw, espera, a);
     return;
   }
+  lg_kicker("Conta Stremio · pelo celular", x + 44.0f, y + 44.0f, a);
+  celb_qr_desenhar_lado(ultimoLink, x + 44.0f, qy, lado, a);
   sy = txt_bloco(TXT_AJ_TEXTO, aponte, 0, 0, 0, 0, 0, tw, 32.0f, 0, 3);
   sy = qy + fmaxf(0, (lado - (sy + 20.0f + 28.0f + 28.0f + 64.0f)) * .5f);
   sy += txt_bloco(TXT_AJ_TEXTO, aponte, 220, 224, 230, tx, sy, tw, 32.0f, a, 3) + 20.0f;
-  lg_txt_em(TXT_ILHA_SUB, i18n("ou digite no endereço"), tx, sy, tw, 150, 156, 168, a);
-  lg_txt_em(TXT_ILHA_SUB, ultimoLink, tx, sy + 28.0f, tw, 186, 192, 204, a);
-  lg_codigo_espacado(ultimoCodigo, cod, sizeof cod);
+  lg_txt_em(TXT_ILHA_SUB, digite, tx, sy, tw, 150, 156, 168, a);
+  if (lg_txt_w(TXT_ILHA_SUB, ultimoLink) <= tw) lg_txt_em(TXT_ILHA_SUB, ultimoLink, tx, sy + 28.0f, tw, 186, 192, 204, a);
+  else { CM_TESTE_CORTE(); lg_txt_em(TXT_ILHA_SUB, ultimoLink, tx, sy + 28.0f, tw, 186, 192, 204, a); }
   txt_tracking(TXT_V2_TIT, cod, 248, 249, 252, tx, sy + 62.0f, a, 4.0f);
   sy = qy + lado + 30.0f;
-  lg_espera(x + 44.0f, sy, e == IMPF_OK ? d : i18n("Esperando o celular · código vale 10 min"), a);
+  lg_espera(x + 44.0f, sy, espera, a);
   if (sy + 70.0f < y + ph - 60.0f) {
     gfx_cor((GfxRect){ x + 44.0f, sy + 54.0f, w - 88.0f, 1 }, 0, 1, 1, 1, .08f * a);
     txt_bloco(TXT_ILHA_SUB, i18n("Sua senha fica no celular; a TV recebe só a chave da conta. Os add-ons chegam na ordem em que estão no Stremio."),
@@ -472,18 +566,14 @@ static void lg_desenha_passo1(float a) {
     float grupo = lg_entrada_item(&r, 4);
     y = r.y;
     t21_ilha(r, T21_R_MODAL, a);
-    if (ativo && opcao == I_STREMIO && importarfluxo_codigo()[0]) {
-      snprintf(ultimoCodigo, sizeof ultimoCodigo, "%s", importarfluxo_codigo());
-      snprintf(ultimoLink, sizeof ultimoLink, "%s", importarfluxo_link());
-    }
-    if (opcao == I_STREMIO && ultimoCodigo[0] && ativo) lg_painel_stremio(x, y, w, ph, e, d, a);
+    if (opcao == I_STREMIO && e == IMPF_ESPERA && codigo_stremio_ativo()) lg_painel_stremio(x, y, w, ph, e, d, a);
     else {
       lg_kicker(opcao == I_NUVIO || opcao == I_ZERO ? "Nesta TV" : "Pelo celular", x + 44.0f, y + 44.0f, a);
       lg_txt_em(TXT_ILHA_TITULO, t, x + 44.0f, y + 80.0f, w - 88.0f, 248, 249, 252, a);
       txt_bloco(TXT_V2_26, d, 200, 205, 215, x + 44.0f, y + 140.0f, w - 88.0f, 36.0f, 0.9f * a, extra ? 2 : 5);
       if (extra && opcao == I_AIO && celb_embutido(CELB_IMPORTAR))
         celb_desenhar_em_aviso(CELB_IMPORTAR, (GfxRect){ x + 44.0f, y + 220.0f, w - 88.0f, ph - 250.0f }, a,
-                               foco != I_AIO && celular_estado() == CEL_EXPIROU ? "O endereço expirou." : NULL);
+                               foco != I_AIO ? celb_aviso_curto(CELB_IMPORTAR) : NULL);
       if (e == IMPF_OK) lg_espera(x + 44.0f, y + ph - 70.0f, d, a);
     }
     gfx_opacidade_grupo = grupo; }
@@ -552,13 +642,15 @@ static void lg_desenha_passo2(float a) {
       TraEstado e = cmTraEstado();
       ligado = cmTrakt();
       st = ligado ? "Ligado" : e == TRA_PEDINDO ? "Pedindo o código…" : e == TRA_AGUARDANDO ? "Esperando"
-         : (e == TRA_ERRO || e == TRA_INVALIDO) ? "Não deu certo. OK para tentar de novo." : "Aperte OK para ligar";
+         : (e == TRA_ERRO || e == TRA_INVALIDO) ? (foco == id ? "Não deu certo. OK para tentar de novo." : "Não deu certo com esta.")
+         : foco == id ? "Aperte OK para ligar" : "Desligado";
       if (!ligado && e == TRA_AGUARDANDO) { aguarda = 1; cod = cmTraCodigo(); url = cmTraUrl(); }
     } else if (id == I_SIMKL) {
       SmkEstado e = cmSmkEstado();
       ligado = cmSimkl();
       st = ligado ? "Ligado" : e == SMK_PEDINDO ? "Pedindo o código…" : e == SMK_AGUARDANDO ? "Esperando"
-         : e == SMK_ERRO ? "Não deu certo. OK para tentar de novo." : "Aperte OK para ligar";
+         : e == SMK_ERRO ? (foco == id ? "Não deu certo. OK para tentar de novo." : "Não deu certo com esta.")
+         : foco == id ? "Aperte OK para ligar" : "Desligado";
       if (!ligado && e == SMK_AGUARDANDO) { aguarda = 1; cod = cmSmkCodigo(); url = cmSmkUrl(); }
     } else st = "Sempre ligado";
     r = lg_superficie(r, 28.0f, f, a, &p, &s);

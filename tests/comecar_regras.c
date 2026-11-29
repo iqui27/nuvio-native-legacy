@@ -246,6 +246,34 @@ static void aplicar_tela(int w, int h, int desktop) {
 
 // Passo 2 estreito: as opcoes ganham a largura toda (o nome "AIOManager" nao
 // corta) e o painel desce; o Stremio mostra o endereco inteiro; a AIO, so add-ons.
+// Painel do Stremio esperando: cada texto inteiro na tela e no painel, sem
+// sobrepor outro, e o endereco nunca cortado com reticencias.
+static void caixas_stremio(const char *nome) {
+  GfxRect r[16];
+  const char *n[16];
+  int cortes = 0, q = comecar_teste_caixas(r, n, 16, &cortes), temEndereco = 0;
+  if (!q && comecar_teste_spec()) { printf("stremio: %s prancha de TV (geometria nav21)\n", nome); return; }
+  if (q < 1 || strcmp(n[0], "painel")) { FALHA("%s: painel do Stremio sem medidas", nome); return; }
+  if (cortes) FALHA("%s: endereco do Stremio cortado com reticencias", nome);
+  for (int i = 1; i < q; i++) {
+    GfxRect a = r[i];
+    if (!strcmp(n[i], "endereco")) temEndereco = 1;
+    if (a.w <= 0 || a.h <= 0 || a.x < -.5f || a.y < -.5f || a.x + a.w > NV_LAYOUT_REAL_W + .5f || a.y + a.h > NV_LAYOUT_REAL_H + .5f)
+      FALHA("%s: %s fora da janela (%.0f,%.0f %.0fx%.0f em %.0fx%.0f)", nome, n[i], a.x, a.y, a.w, a.h,
+            (double)NV_LAYOUT_REAL_W, (double)NV_LAYOUT_REAL_H);
+    if (a.x < r[0].x - .5f || a.y < r[0].y - .5f || a.x + a.w > r[0].x + r[0].w + .5f || a.y + a.h > r[0].y + r[0].h + .5f)
+      FALHA("%s: %s fora do painel (%.0f,%.0f %.0fx%.0f; painel %.0f,%.0f %.0fx%.0f)", nome, n[i], a.x, a.y, a.w, a.h,
+            r[0].x, r[0].y, r[0].w, r[0].h);
+    for (int j = 1; j < i; j++) {
+      GfxRect c = r[j];
+      if (a.x < c.x + c.w - .5f && c.x < a.x + a.w - .5f && a.y < c.y + c.h - .5f && c.y < a.y + a.h - .5f)
+        FALHA("%s: %s sobrepoe %s", nome, n[i], n[j]);
+    }
+  }
+  if (!comecar_teste_spec() && r[0].w < 900.0f * gfx_escala_tela_txt() && !temEndereco) FALHA("%s: painel estreito sem o endereco medido", nome);
+  printf("stremio: %s %d caixas, painel %.0fx%.0f\n", nome, q, r[0].w, r[0].h);
+}
+
 static void passo2_estreito(const char *nome, int retrato) {
   GfxRect r[32];
   int ids[32];
@@ -259,8 +287,22 @@ static void passo2_estreito(const char *nome, int retrato) {
       FALHA("%s: opcao AIOManager com %.0f de %.0f (devia empilhar)", nome, r[i].w, (double)NV_LAYOUT_REAL_W);
   char b[96];
   importarfluxo_teste(IMPF_STREMIO, IMPF_ESPERA, "K7QX2M", "https://www.stremio.com/link", 0, 0);
-  comecar_teste_ir(1, I_STREMIO); quadros(20);
+  comecar_teste_ir(1, I_STREMIO); comecar_teste_medir(); quadros(20);
   snprintf(b, sizeof b, "%s-stremio", nome); salvar_png(b);
+  caixas_stremio(nome);
+  // Erro, cancelamento e nova espera sem codigo: o codigo antigo (real, ja
+  // desenhado) nao volta, nem o QR nem o "Esperando o celular".
+  {
+    static const struct { ImpfEstado e; const char *cod, *o; } FORA[] = {
+      { IMPF_ERRO, "K7QX2M", "erro" }, { IMPF_PARADO, "K7QX2M", "cancelado" }, { IMPF_ESPERA, "", "espera-sem-codigo" },
+    };
+    for (unsigned f = 0; f < sizeof FORA / sizeof *FORA; f++) {
+      GfxRect rr[16]; const char *nn[16];
+      importarfluxo_teste(IMPF_STREMIO, FORA[f].e, FORA[f].cod, FORA[f].e == IMPF_ESPERA ? "" : "https://www.stremio.com/link", 0, 0);
+      comecar_teste_medir(); quadros(6);
+      if (comecar_teste_caixas(rr, nn, 16, NULL)) FALHA("%s: QR/espera do Stremio desenhados em %s", nome, FORA[f].o);
+    }
+  }
   importarfluxo_teste(IMPF_AIOM, IMPF_OK, "", "", 3, 0);
   comecar_teste_ir(1, I_AIO); quadros(20);
   snprintf(b, sizeof b, "%s-aio-ok", nome); salvar_png(b);
@@ -607,10 +649,14 @@ static void regras_contagens(void) {
 }
 
 // ------------------------------------------- gestos pelo despacho de producao
+// Pela fila real do SDL, como main.c: tpkteclas_evento traduz, SDL_PushEvent
+// enfileira e o laco de SDL_PollEvent entrega a app_evento.
 static void tpk(const char *nome, int apertou) {
-  SDL_Event e;
+  SDL_Event e, ev;
   if (!tpkteclas_evento(nome, apertou, &e)) FALHA("tpk sem mapa: %s", nome);
-  app_evento(&e);
+  if (SDL_PushEvent(&e) != 1) FALHA("SDL_PushEvent recusou %s", nome);
+  while (SDL_PollEvent(&ev))
+    if (ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP) app_evento(&ev);
 }
 
 // Roda antes de qualquer outra tecla do processo: nenhum KEYUP visto ainda.
@@ -638,8 +684,21 @@ static void regras_primeiro_gesto(void) {
   SDL_Delay(300); tpk("XF86Back", 1); quadro(); SDL_Delay(300); tpk("XF86Back", 1); quadro();
   if (!comecar_aberto() || comecar_passo() != 2) FALHA("Back retido atravessou passos");
   tpk("XF86Back", 0); quadro();
+  // XF86Back e Escape: o mesmo Voltar, teclas fisicas diferentes. O Escape
+  // no meio do Back retido volta outro passo; o KEYUP dele nao solta o Back,
+  // e a rajada do Back (repeat 0) segue engolida, sem fechar o Comecar.
+  comecar_teste_ir(2, B_PRINC);
+  tpk("XF86Back", 1); quadro();
+  if (comecar_passo() != 1) FALHA("XF86Back nao voltou um passo (%d)", comecar_passo());
+  tpk("Escape", 1); quadro();
+  if (comecar_passo() != 0) FALHA("Escape no meio do XF86Back retido foi engolido (%d)", comecar_passo());
+  tpk("Escape", 0); quadro();
+  tpk("XF86Back", 1); quadro(); tpk("XF86Back", 1); quadro();
+  if (!comecar_aberto() || comecar_passo() != 0) FALHA("KEYUP do Escape soltou o XF86Back retido (aberto %d passo %d)", comecar_aberto(), comecar_passo());
+  tpk("XF86Back", 0); quadro();
   importarfluxo_cancelar(); apagar(); quadros(40);
   puts("gestos: primeiro OK retido, scancodes distintos pelo tpkteclas_evento e Back retido");
+  puts("gestos: XF86Back retido x Escape (descida e subida) pela fila SDL; rajada repeat 0 engolida");
 }
 
 // Backspace no teclado do nome: apaga/fecha o teclado, mas a rajada retida
@@ -750,11 +809,14 @@ static void regras_aio_vence(void) {
 }
 
 // ------------------------------------------------ servidor local (Stremio/AIO)
-static volatile int srvColecao, srvDatastore;
+// A fixture segura cada resposta ate o teste soltar: a ordem da corrida e
+// imposta, nao sorteada pelo relogio.
+static volatile int srvColecao, srvDatastore, srvAio, srvAioEnviada, srvSoltaColecao, srvSoltaAio;
+static void srv_segurar(volatile int *solta) { for (int i = 0; i < 1000 && !*solta; i++) SDL_Delay(10); }
 static int srvPorta;
 static void *srv_conexao(void *arg) {
   int c = (int)(intptr_t)arg;
-  char b[8192], r[1024];
+  char b[8192], r[1024], aio[256];
   ssize_t n = recv(c, b, sizeof b - 1, 0);
   const char *corpo = "{}";
   if (n > 0) {
@@ -763,17 +825,25 @@ static void *srv_conexao(void *arg) {
     else if (strstr(b, "linkReadData")) corpo = "{\"result\":{\"authKey\":\"k-teste\"},\"authKey\":\"k-teste\"}";
     else if (strstr(b, "addonCollectionGet")) {
       srvColecao = 1;
-      SDL_Delay(2500);   // a resposta velha ainda em voo quando a AIO entra
+      srv_segurar(&srvSoltaColecao);   // a resposta velha segue em voo ate o teste soltar
       corpo = "{\"result\":{\"addons\":[{\"transportUrl\":\"http://s1.test/manifest.json\",\"manifest\":{\"name\":\"S1\"}}]}}";
     } else if (strstr(b, "datastoreGet")) {
       corpo = "{\"result\":[{\"_id\":\"tt9000001\",\"type\":\"movie\",\"name\":\"Velho\"}]}";
       srvDatastore = 1;
-    } else if (strstr(b, "GET /aio")) corpo = "{\"addons\":[\"http://a1.test/manifest.json\",\"http://a2.test/manifest.json\",\"http://a1.test/manifest.json\"]}";
+    } else if (strstr(b, "GET /aio")) {
+      srvAio = 1;
+      srv_segurar(&srvSoltaAio);
+      // /aio<n>: hosts proprios por caso (o catalogo nao aceita ser esvaziado).
+      { char h = strstr(b, "GET /aio")[8]; h = h >= '0' && h <= '9' ? (char)('a' + h - '0') : 'a';
+        snprintf(aio, sizeof aio, "{\"addons\":[\"http://%c1.test/manifest.json\",\"http://%c2.test/manifest.json\",\"http://%c1.test/manifest.json\"]}", h, h, h);
+        corpo = aio; }
+    }
   }
   snprintf(r, sizeof r, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n", strlen(corpo));
   send(c, r, strlen(r), 0);
   send(c, corpo, strlen(corpo), 0);
   close(c);
+  if (n > 0 && strstr(b, "GET /aio")) srvAioEnviada = 1;
   return NULL;
 }
 static void *srv_fio(void *arg) {
@@ -788,10 +858,13 @@ static void *srv_fio(void *arg) {
   return NULL;
 }
 static void srv_iniciar(void) {
+  static int ja;
   struct sockaddr_in a;
   socklen_t l = sizeof a;
-  int s = socket(AF_INET, SOCK_STREAM, 0), um = 1;
+  int s, um = 1;
   pthread_t t;
+  if (ja++) return;
+  s = socket(AF_INET, SOCK_STREAM, 0);
   assert(s >= 0);
   setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &um, sizeof um);
   memset(&a, 0, sizeof a);
@@ -810,12 +883,19 @@ static int tem_addon(const char *host) {
   return 0;
 }
 
-// Stremio -> AIO com a resposta do Stremio ainda em voo: o worker velho nao
-// escreve no resultado da AIO; catalogo e salvos so com o que a AIO trouxe.
-static void regras_corrida(void) {
+static void srv_esperar(volatile int *flag, const char *o) {
+  for (int i = 0; i < 500 && !*flag; i++) SDL_Delay(10);
+  if (!*flag) FALHA("servidor local: %s nao chegou", o);
+}
+
+// Stremio -> AIO com a resposta do Stremio ainda em voo. A fixture impoe as
+// duas ordens perigosas: (0) o Stremio velho publica antes da resposta da
+// AIO; (1) a AIO ja respondeu (worker pronto, resultado nao consumido) e o
+// Stremio velho tenta sobrescrever. Nos dois, catalogo e salvos so com a AIO.
+static void corrida_uma(int ordem) {
   char url[128];
   int na0;
-  srv_iniciar();
+  srvColecao = srvDatastore = srvAio = srvAioEnviada = srvSoltaColecao = srvSoltaAio = 0;
   snprintf(url, sizeof url, "http://127.0.0.1:%d/", srvPorta);
   importarfluxo_teste_base(url);
   addons_definir_lista(NULL, 0);
@@ -833,22 +913,96 @@ static void regras_corrida(void) {
   ir_para(I_AIO); tecla(SDLK_RETURN); quadros(5);   // troca com a resposta velha em voo
   if (importarfluxo_fonte() != IMPF_AIOM) FALHA("troca para a AIO nao aconteceu");
   if (!celb_embutido(CELB_IMPORTAR)) importarfluxo_teste(IMPF_AIOM, IMPF_ESPERA, "", "", 0, 0);
-  snprintf(url, sizeof url, "http://127.0.0.1:%d/aio", srvPorta);
+  snprintf(url, sizeof url, "http://127.0.0.1:%d/aio%d", srvPorta, ordem);
   importarfluxo_teste_link_aiom(url);
+  quadro();   // o link entra e o worker da AIO pede /aio
+  srv_esperar(&srvAio, "GET /aio");
+  // Daqui ate o consumo, nenhum quadro: so os workers andam.
+  if (ordem == 0) {
+    srvSoltaColecao = 1; srv_esperar(&srvDatastore, "datastoreGet"); SDL_Delay(300);
+    srvSoltaAio = 1; srv_esperar(&srvAioEnviada, "resposta /aio"); SDL_Delay(300);
+  } else {
+    srvSoltaAio = 1; srv_esperar(&srvAioEnviada, "resposta /aio"); SDL_Delay(300);
+    srvSoltaColecao = 1; srv_esperar(&srvDatastore, "datastoreGet"); SDL_Delay(300);
+  }
   esperar(IMPF_OK, 5000);
-  if (importarfluxo_estado() != IMPF_OK) FALHA("aio local: estado %d", importarfluxo_estado());
-  for (int i = 0; i < 300 && !srvDatastore; i++) { SDL_Delay(20); quadro(); }
-  if (!srvDatastore) FALHA("o worker velho do Stremio nao terminou");
-  SDL_Delay(300); quadros(10);
+  quadros(10);
   if (importarfluxo_fonte() != IMPF_AIOM || importarfluxo_estado() != IMPF_OK)
-    FALHA("resultado velho do Stremio trocou o estado (fonte %d estado %d)", importarfluxo_fonte(), importarfluxo_estado());
+    FALHA("ordem %d: resultado velho do Stremio trocou o estado (fonte %d estado %d)", ordem, importarfluxo_fonte(), importarfluxo_estado());
   if (importarfluxo_addons() != 2 || importarfluxo_titulos() != 0)
-    FALHA("contagem da AIO: %d add-ons/%d titulos, esperado 2/0", importarfluxo_addons(), importarfluxo_titulos());
-  if (tem_addon("s1.test") || salvos_tem("tt9000001")) FALHA("o Stremio cancelado escreveu no catalogo/salvos");
-  if (!tem_addon("a1.test") || !tem_addon("a2.test") || addons_n() != na0 + 2)
-    FALHA("add-ons da AIO: %d (antes %d)", addons_n(), na0);
+    FALHA("ordem %d: contagem da AIO %d add-ons/%d titulos, esperado 2/0", ordem, importarfluxo_addons(), importarfluxo_titulos());
+  if (tem_addon("s1.test") || salvos_tem("tt9000001")) FALHA("ordem %d: o Stremio cancelado escreveu no catalogo/salvos", ordem);
+  char h1[16], h2[16];
+  snprintf(h1, sizeof h1, "%c1.test", 'a' + ordem); snprintf(h2, sizeof h2, "%c2.test", 'a' + ordem);
+  if (!tem_addon(h1) || !tem_addon(h2) || addons_n() != na0 + 2)
+    FALHA("ordem %d: add-ons da AIO %d (antes %d)", ordem, addons_n(), na0);
   importarfluxo_cancelar(); apagar(); quadros(40);
-  puts("corrida: Stremio cancelado em voo nao escreve; AIO conta 2 (duplicata fora) e so ela entra");
+}
+static void regras_corrida(void) {
+  srv_iniciar();
+  corrida_uma(0);
+  corrida_uma(1);
+  puts("corrida: Stremio velho publicando antes e depois da AIO responder nao escreve; AIO conta 2 (duplicata fora)");
+}
+
+// O envio do celular, como o formulario da pagina: POST no endereco do QR.
+static volatile int postStatus, postFeito;
+static char postUrl[128], postCorpo[200];
+static void *post_fio(void *arg) {
+  char host[64], req[512], r[256];
+  const char *p = postUrl + 7, *barra = strchr(p, '/'), *dp = strchr(p, ':');
+  struct sockaddr_in a;
+  int c = socket(AF_INET, SOCK_STREAM, 0);
+  ssize_t n;
+  (void)arg;
+  postStatus = 0;
+  if (!barra || !dp || dp > barra || c < 0) { postFeito = 1; return NULL; }
+  snprintf(host, sizeof host, "%.*s", (int)(dp - p), p);
+  memset(&a, 0, sizeof a);
+  a.sin_family = AF_INET; a.sin_port = htons((uint16_t)atoi(dp + 1));
+  inet_pton(AF_INET, host, &a.sin_addr);
+  if (!connect(c, (struct sockaddr *)&a, sizeof a)) {
+    snprintf(req, sizeof req, "POST %s HTTP/1.1\r\nHost: %.*s\r\nContent-Type: application/x-www-form-urlencoded\r\n"
+             "Content-Length: %zu\r\nConnection: close\r\n\r\n%s", barra, (int)(barra - p), p, strlen(postCorpo), postCorpo);
+    send(c, req, strlen(req), 0);
+    n = recv(c, r, sizeof r - 1, 0);
+    if (n > 12) { r[n] = 0; postStatus = atoi(r + 9); }
+  }
+  close(c);
+  postFeito = 1;
+  return NULL;
+}
+
+// AIO com o QR no ar: o envio do celular ja confirmado (RECEBIDO, url vazia)
+// nao e "expirou": o OK nao regera nem apaga o link, que entra pelo passo.
+// E o regen insistindo durante o envio nunca troca o endereco no meio dele.
+static void regras_aio_recebido(void) {
+  pthread_t t;
+  int regerou = 0;
+  srv_iniciar();
+  srvAio = srvAioEnviada = 0; srvSoltaAio = 1;
+  addons_definir_lista(NULL, 0);
+  previa("estado=nenhum\nnome=so\n");
+  comecar_teste_ir(1, I_AIO);
+  tecla(SDLK_RETURN); quadros(3);
+  if (!celb_embutido(CELB_IMPORTAR) || !celular_url()[0]) { puts("aio: celb indisponivel; recebido nao exercitado"); importarfluxo_cancelar(); apagar(); quadros(40); return; }
+  snprintf(postUrl, sizeof postUrl, "%s", celular_url());
+  snprintf(postCorpo, sizeof postCorpo, "t=http://127.0.0.1:%d/aio2", srvPorta);
+  postFeito = 0;
+  assert(!pthread_create(&t, NULL, post_fio, NULL));
+  while (!postFeito) regerou += celb_regerar(CELB_IMPORTAR);   // a corrida: o OK insistindo durante o envio
+  pthread_join(t, NULL);
+  if (regerou) FALHA("aio: regen trocou o endereco %d vezes durante o envio", regerou);
+  if (postStatus != 200) FALHA("aio: envio local respondeu %d", postStatus);
+  if (celular_estado() != CEL_RECEBIDO) FALHA("aio: estado %d depois do envio, esperado RECEBIDO", celular_estado());
+  if (celb_sem_qr(CELB_IMPORTAR)) FALHA("aio: RECEBIDO tratado como QR perdido");
+  desce(SDLK_RETURN); evento(SDLK_RETURN, SDL_KEYUP, 0);   // OK antes de qualquer quadro: o link ja confirmado fica
+  if (celular_estado() != CEL_RECEBIDO) FALHA("aio: OK com o link recebido regerou o QR (estado %d)", celular_estado());
+  esperar(IMPF_OK, 5000);
+  if (importarfluxo_estado() != IMPF_OK || importarfluxo_addons() != 2 || !tem_addon("c1.test") || !tem_addon("c2.test"))
+    FALHA("aio: link recebido nao entrou (estado %d, add-ons %d)", importarfluxo_estado(), addons_n());
+  importarfluxo_cancelar(); apagar(); quadros(40);
+  puts("aio: envio confirmado antes do OK entra; regen durante o envio nao troca o endereco");
 }
 
 // A inicial do avatar (passo 1): papel proprio 88/700, nao o corpo de texto.
@@ -857,6 +1011,14 @@ static void regras_inicial(void) {
   int corpo = 0, peso = 0;
   txt_estilo_medidas(e, &corpo, &peso);
   if (e == TXT_PAPEL_BODY || corpo != 88) FALHA("inicial do avatar: estilo %d corpo %d peso %d", (int)e, corpo, peso);
+  // Peso 700: o mesmo Bold do TXT_TITULO1 (PESO_UI_700), nao o Regular do corpo.
+  {
+    int c0 = 0, pesoBold = 0, pesoCorpo = 0;
+    txt_estilo_medidas(TXT_TITULO1, &c0, &pesoBold);
+    txt_estilo_medidas(TXT_BODY, &c0, &pesoCorpo);
+    if (NV_TXT_HERO_WEIGHT != 700 || peso != pesoBold || peso == pesoCorpo)
+      FALHA("inicial do avatar: peso %d (token %d), Bold %d, corpo %d", peso, NV_TXT_HERO_WEIGHT, pesoBold, pesoCorpo);
+  }
   TxtLinha m = txt_linha(e, "M", 255, 255, 255, 255), a = txt_linha(e, "A", 255, 255, 255, 255);
   if (m.w < 60 || m.w > 86 || a.w < 52 || a.w > 76) FALHA("inicial do avatar: M %dx%d, A %dx%d", m.w, m.h, a.w, a.h);
   printf("inicial: %d/%d, M %dx%d, A %dx%d (caixa da linha)\n", corpo, peso, m.w, m.h, a.w, a.h);
@@ -924,6 +1086,7 @@ int main(int argc, char **argv) {
   regras_aio_vence();
   regras_contagens();
   regras_corrida();
+  regras_aio_recebido();
   regras_nav21();
 #endif
   puts("comecar_regras: ok");

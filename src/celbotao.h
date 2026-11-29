@@ -89,6 +89,8 @@ void  celb_desenhar_em_aviso(int dono, GfxRect r, float alpha, const char *aviso
 int   celb_sem_qr(int dono);
 // Gera outro endereco no mesmo bloco hospedado (a acao do OK). 1 = gerou.
 int   celb_regerar(int dono);
+// Chave i18n curta do estado sem QR, sem mandar apertar OK (NULL com QR).
+const char *celb_aviso_curto(int dono);
 // Compact QR for the friends invitation; uses the same hosted token.
 void  celb_desenhar_qr_em(int dono, GfxRect r, float alpha);
 
@@ -98,6 +100,8 @@ float celb_qr_lado(void);
 void  celb_qr_desenhar(const char *url, float x, float y, float a);
 void  celb_qr_desenhar_lado(const char *url, float x, float y, float lado, float a);
 void  celb_qr_desenhar_placa(const char *url, float x, float y, float lado, float raio, float a);
+// Solta a textura do ultimo QR desenhado (um endereco que deixou de valer).
+void  celb_qr_soltar(void);
 
 // --- testes ---
 // Onde o cartao (ou o bloco hospedado) ficou no ultimo desenho (0 se fechado).
