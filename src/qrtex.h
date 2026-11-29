@@ -6,12 +6,13 @@
 #include <string.h>
 
 // Desenho compartilhado com o login: margem de quatro modulos e NEAREST.
-static inline int qr_textura(GLuint *tex, const char *texto) {
-  Qr q;
+// qr_textura_q sobe um simbolo ja codificado (o login resolve o QR uma vez,
+// fora do desenho, e decide alvos e foco pela mesma resolucao).
+static inline int qr_textura_q(GLuint *tex, const Qr *qp) {
+  const Qr q = *qp;
   int lado, x, y;
   unsigned char *px;
-  if (!qr_gerar(&q, texto)) return 0;
-
+  if (q.lado <= 0) return 0;
   lado = q.lado + 2 * 4;
   px = (unsigned char *)malloc((size_t)lado * lado * 3);
   if (!px) return 0;
@@ -36,5 +37,10 @@ static inline int qr_textura(GLuint *tex, const char *texto) {
   free(px);
   gfx_tex_esquecer(0);
   return 1;
+}
+static inline int qr_textura(GLuint *tex, const char *texto) {
+  Qr q;
+  if (!qr_gerar(&q, texto)) return 0;
+  return qr_textura_q(tex, &q);
 }
 #endif

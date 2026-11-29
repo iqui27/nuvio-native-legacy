@@ -34,6 +34,9 @@
 #define URL_EXEMPLO "https://example.test/tv?code=0123456789abcdef0123456789abcdef"
 #define PAGINA_EXEMPLO "example.test/pair"
 #define EMAIL_EXEMPLO "name@example.com"
+// 160 bytes: acima dos 134 da versao 6 do qr.c.
+#define URL_LONGA "https://example.test/tv?code=0123456789abcdef0123456789abcdef" \
+  "&state=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
 
 static GLuint fbo, fboTex;
 static Uint32 relogio = 1000;
@@ -137,11 +140,12 @@ static void qrEstados(void) {
   salvar("login-qr-falhou", "New code");
 
   // zUuc6: a falha cai sobre o New code: o foco vai para Try again.
-  login_teste_estado(&(LoginTeste){ .nuvem = 1, .estado = SES_ERRO, .url = "", .codigo = "", .pagina = "" });
+  login_teste_estado(&(LoginTeste){ .nuvem = 1, .estado = SES_ERRO, .motivo = SES_QR_REDE,
+                                    .url = "", .codigo = "", .pagina = "" });
   salvar("login-qr-erro-rede", "Try again");
 
-  // efx73: o codigo venceu.
-  t = base(SES_ERRO); t.url = ""; t.codigo = ""; t.expirou = 1;
+  // efx73: o servidor respondeu "expired" ao poll (o mesmo desenho do prazo local).
+  t = base(SES_ERRO); t.url = ""; t.codigo = ""; t.motivo = SES_QR_EXPIRADO_REMOTO;
   comecar(t);
   salvar("login-qr-expirado", "Try again");
 
@@ -157,9 +161,13 @@ static void qrEstados(void) {
   comecar(t);
   salvar("login-qr-sem-coluna-remota", "Sign in with email and password");
 
-  // gn4Wi: o QR nao coube; a placa no lugar do papel.
-  t = base(SES_AGUARDANDO); t.qrFalha = 1; t.codigo = ""; t.pagina = "";
+  // gn4Wi: uma URL que nao cabe na versao 6 vai ao encoder REAL (qr_gerar),
+  // com o codigo remoto valido: a placa no lugar do papel, cartao estreito e
+  // nenhum New code navegavel (DIREITA nao sai do e-mail).
+  t = base(SES_AGUARDANDO); t.url = URL_LONGA;
   comecar(t);
+  tecla(SDLK_RIGHT);
+  tecla(SDLK_UP);
   salvar("login-qr-falha-desenho", "Sign in with email and password");
 }
 

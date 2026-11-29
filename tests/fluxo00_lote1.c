@@ -14,10 +14,17 @@
 //     setas; Back durante o envio cancela e volta ao QR sem resultado tardio;
 //   - foco por tipo de erro: credencial -> Password; servidor, limite, nao
 //     confirmado e recusa HTTP -> Sign in.
+//   - motivo do QR vem da sessao: expirado (local ou remoto) e falha de rede
+//     sao vistas distintas;
+//   - URL longa (nao cabe no QR) com codigo remoto valido: sem New code
+//     navegavel, a mesma resolucao decide desenho, alvos e foco;
+//   - a coluna remota cabe em paisagem a partir de ~1500 px (1920x1080 igual).
 #include "../src/login.c"
 #include <assert.h>
 
-static int nuvem = 1, expirou, logada, pedidosQr, pedidosEmail, cancelados, saidas, abriuCampo;
+static int nuvem = 1, logada, pedidosQr, pedidosEmail, cancelados, saidas, abriuCampo;
+static SesQrMotivo motivo;
+static const char *urlLogin = "https://example.test/tv?code=0123456789abcdef0123456789abcdef";
 static SesEstado estado = SES_AGUARDANDO;
 static const char *codigoRemoto = "123 456";
 static char erroEmailTxt[120];
@@ -31,7 +38,7 @@ int SDL_PushEvent(SDL_Event *e) { if (e->type == SDL_QUIT) saidas++; return 1; }
 SesEstado sessao_estado(void) { return estado; }
 int sessao_logada(void) { return logada; }
 int nuvem_pronta(void) { return nuvem; }
-const char *sessao_url_login(void) { return "https://example.test/tv?code=0123456789abcdef0123456789abcdef"; }
+const char *sessao_url_login(void) { return urlLogin; }
 void sessao_passo(unsigned agora) { (void)agora; }
 void sessao_login_comecar(void) { pedidosQr++; estado = SES_PEDINDO; }
 void sessao_login_email(const char *e, const char *s) {
@@ -44,7 +51,7 @@ void sessao_login_email(const char *e, const char *s) {
 void sessao_login_email_cancelar(void) { cancelados++; if (estado == SES_EMAIL) estado = SES_DESLOGADO; }
 const char *sessao_erro_email(void) { return erroEmailTxt; }
 SesEmailErro sessao_erro_email_classe(void) { return classe; }
-int sessao_qr_expirou(void) { return estado == SES_ERRO && expirou; }
+SesQrMotivo sessao_qr_motivo(void) { return estado == SES_ERRO ? motivo : SES_QR_OK; }
 int ajustes_login_codigo(void) { return 1; }
 void parear_rede_passo(const char *url, int ligado) { (void)url; (void)ligado; }
 const char *parear_rede_codigo(void) { return codigoRemoto; }
@@ -78,7 +85,8 @@ static void semBatida(void) { memset(&bordaH, 0, sizeof bordaH); memset(&bordaV,
 static int bateu(void) { return bordaH.alvo != 0.0f || bordaV.alvo != 0.0f; }
 
 static void entrar(SesEstado st, int comNuvem) {
-  nuvem = comNuvem; estado = st; expirou = 0; logada = st == SES_LOGADO; codigoRemoto = "123 456";
+  nuvem = comNuvem; estado = st; motivo = st == SES_ERRO ? SES_QR_REDE : SES_QR_OK;
+  logada = st == SES_LOGADO; codigoRemoto = "123 456";
   pedidosQr = pedidosEmail = cancelados = saidas = 0; abriuCampo = 0;
   login_iniciar();
   // login_iniciar pede o codigo (o stub vai a PEDINDO); a sessao responde com
@@ -127,11 +135,51 @@ static void qrAguardando(void) {
   // O codigo do QR falhou no meio da renovacao: a vista muda e o foco vai
   // para Try again (zUuc6), nao fica num New code que nao existe mais.
   estado = SES_ERRO;
+  motivo = SES_QR_REDE;
   quadro();
   CONF(focoQr == QF_RETRY, "erro vindo do New code: foco reseta para Try again");
-  expirou = 1;
+  CONF(vista() == LV_ERRO_REDE, "motivo rede: vista de erro de rede (zUuc6)");
+  motivo = SES_QR_EXPIRADO_REMOTO;
   quadro();
-  CONF(focoQr == QF_RETRY, "expirado (efx73): foco em Try again");
+  CONF(focoQr == QF_RETRY && vista() == LV_EXPIRADO, "expirado remoto (efx73): foco em Try again");
+  motivo = SES_QR_EXPIRADO_LOCAL;
+  quadro();
+  CONF(vista() == LV_EXPIRADO, "expirado local (efx73): mesma vista");
+  motivo = SES_QR_RECUSA;
+  quadro();
+  CONF(vista() == LV_ERRO_REDE, "recusa: vista de erro, nao de expirado");
+}
+
+static void qrLongo(void) {
+  static char longa[300];
+  puts("-- URL longa com codigo remoto valido (gn4Wi)");
+  memset(longa, 'a', sizeof longa - 1);
+  memcpy(longa, "https://example.test/tv?code=", 29);
+  urlLogin = longa;
+  entrar(SES_AGUARDANDO, 1);
+  CONF(!qrOk() && codigoRemoto[0], "a URL nao cabe no QR e o codigo remoto existe");
+  CONF(!alvoExiste(QF_NOVO), "sem New code fantasma");
+  tecla(SDLK_RIGHT);
+  CONF(focoQr == QF_EMAIL && bateu(), "DIREITA nao chega a um New code invisivel");
+  semBatida();
+  tecla(SDLK_UP);
+  CONF(focoQr == QF_EMAIL, "CIMA tambem nao");
+  tecla(SDLK_RETURN);
+  CONF(modo == LG_EMAIL, "OK segue no e-mail");
+  urlLogin = "https://example.test/tv?code=0123456789abcdef0123456789abcdef";
+  tecla(SDLK_ESCAPE);
+  quadro();
+  CONF(qrOk() && alvoExiste(QF_NOVO), "URL curta de novo: New code volta");
+}
+
+static void faixas(void) {
+  puts("-- coluna remota por tamanho de tela");
+  CONF(lgColunaCabe(1920, 1080), "1920x1080: coluna remota");
+  CONF(lgColunaCabe(1500, 1080), "1500x1080: coluna remota restaurada");
+  CONF(!lgColunaCabe(1100, 1080), "1100x1080: faixa estreita sem coluna");
+  CONF(!lgColunaCabe(1080, 1920), "1080x1920 (retrato): sem coluna");
+  CONF(lgCartaoLargoW(1920) == LG_CARTAO_QR_W, "1920: cartao largo de 1440");
+  CONF(lgCartaoLargoW(1500) == 1500 - 2 * LG_PAD, "1500: cartao ate a margem segura");
 }
 
 static void qrErro(void) {
@@ -249,6 +297,8 @@ int main(void) {
   semServidor();
   qrAguardando();
   qrErro();
+  qrLongo();
+  faixas();
   transicoes();
   formulario();
   printf("fluxo00_lote1: %s\n", falhas ? "FALHOU" : "ok");
