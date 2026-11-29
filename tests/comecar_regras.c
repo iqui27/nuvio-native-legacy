@@ -35,6 +35,7 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -334,6 +335,25 @@ static void layout(void) {
       if (ESCALAS[i] == 1 || ESCALAS[i] == 1.3f) {
         snprintf(onde, sizeof onde, "%s-%.0f", TELAS[t].nome, ESCALAS[i] * 100);
         passo2_estreito(onde, TELAS[t].w < TELAS[t].h);
+        if (ESCALAS[i] == 1.3f) {
+          // Traducoes longas no mesmo 130%: o painel apertado recalcula com as
+          // linhas efetivas de cada idioma (o frances estourava a espera).
+          static const struct { int id; const char *cod; } LONGAS[] = {
+            { IDIOMA_FR, "fr" }, { IDIOMA_DE, "de" }, { IDIOMA_RU, "ru" }, { IDIOMA_EL, "el" },
+          };
+          for (unsigned l = 0; l < sizeof LONGAS / sizeof *LONGAS; l++) {
+            char aj[32];
+            snprintf(aj, sizeof aj, "idioma %d\n", LONGAS[l].id);
+            ajustes_com(aj);
+            aplicar_tela(TELAS[t].w, TELAS[t].h, TELAS[t].desktop);   // os ajustes recarregados voltam a tela
+            gfx_escala_txt_definir(1.3f);
+            snprintf(onde, sizeof onde, "%s-130-%s", TELAS[t].nome, LONGAS[l].cod);
+            passo2_estreito(onde, TELAS[t].w < TELAS[t].h);
+          }
+          ajustes_com("idioma 0\n");
+          aplicar_tela(TELAS[t].w, TELAS[t].h, TELAS[t].desktop);
+          gfx_escala_txt_definir(ESCALAS[i]);
+        }
       }
     }
     printf("layout: %s (drawable %dx%d, layout %.0fx%.0f) dentro da tela\n", TELAS[t].nome, telaW, telaH,
@@ -811,8 +831,8 @@ static void regras_aio_vence(void) {
 // ------------------------------------------------ servidor local (Stremio/AIO)
 // A fixture segura cada resposta ate o teste soltar: a ordem da corrida e
 // imposta, nao sorteada pelo relogio.
-static volatile int srvColecao, srvDatastore, srvAio, srvAioEnviada, srvSoltaColecao, srvSoltaAio;
-static void srv_segurar(volatile int *solta) { for (int i = 0; i < 1000 && !*solta; i++) SDL_Delay(10); }
+static atomic_int srvColecao, srvDatastore, srvAio, srvAioEnviada, srvSoltaColecao, srvSoltaAio;
+static void srv_segurar(atomic_int *solta) { for (int i = 0; i < 1000 && !*solta; i++) SDL_Delay(10); }
 static int srvPorta;
 static void *srv_conexao(void *arg) {
   int c = (int)(intptr_t)arg;
@@ -883,7 +903,7 @@ static int tem_addon(const char *host) {
   return 0;
 }
 
-static void srv_esperar(volatile int *flag, const char *o) {
+static void srv_esperar(atomic_int *flag, const char *o) {
   for (int i = 0; i < 500 && !*flag; i++) SDL_Delay(10);
   if (!*flag) FALHA("servidor local: %s nao chegou", o);
 }
@@ -946,7 +966,7 @@ static void regras_corrida(void) {
 }
 
 // O envio do celular, como o formulario da pagina: POST no endereco do QR.
-static volatile int postStatus, postFeito;
+static atomic_int postStatus, postFeito;
 static char postUrl[128], postCorpo[200];
 static void *post_fio(void *arg) {
   char host[64], req[512], r[256];

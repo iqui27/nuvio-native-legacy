@@ -449,35 +449,50 @@ static void lg_painel_stremio(float x, float y, float w, float ph, ImpfEstado e,
       // Apertado (janela estreita com texto grande): tudo empilhado na largura
       // do painel, frases no corpo menor e a espera curta; o QR fica com a
       // altura que sobra.
-      float ky = y + 44.0f, fixo;
+      float ky, fixo, g = 12.0f, topo = 44.0f, base = 24.0f;
+      static const float VAO[] = { 12.0f, 8.0f, 6.0f }, TOPO[] = { 44.0f, 36.0f, 28.0f }, BASE[] = { 24.0f, 20.0f, 16.0f };
       if (e != IMPF_OK) espera = i18n("Esperando o celular");
-      eH = fmaxf(30.0f, txt_bloco(TXT_ILHA_SUB, espera, 0, 0, 0, 0, 0, cw - 80.0f, 28.0f, 0, 0));
-      if (kW <= cw) kH = 30.0f;
-      else kH = txt_bloco(T21_KICKER, up, 0, 0, 0, 0, 0, cw, 30.0f, 0, 0);
-      aH = txt_bloco(TXT_ILHA_SUB, aponte, 0, 0, 0, 0, 0, cw, 28.0f, 0, 0);
-      if (codW > cw) { trk = 0.0f; codW = txt_tracking(TXT_V2_TIT, cod, 0, 0, 0, -1, 0, 0, 0.0f); }
-      fixo = kH + 12.0f + 12.0f + aH + 12.0f + lH + uH + 12.0f + 48.0f + 12.0f + eH;
-      lado = fminf(fminf(300.0f, cw), ph - 44.0f - 24.0f - fixo);
+      // Alturas medidas com as linhas efetivas (traducao e escala de texto);
+      // o respiro encolhe em degraus (vaos, topo, base, e por fim a margem
+      // lateral, que tambem tira linhas) ate o QR ter 120, nunca abaixo de 96.
+      for (int m = 0; m < 2; m++) {
+        cx = x + (m ? 28.0f : 44.0f); cw = w - 2.0f * (cx - x);
+        eH = fmaxf(30.0f, txt_bloco(TXT_ILHA_SUB, espera, 0, 0, 0, 0, 0, cw - 80.0f, 28.0f, 0, 0));
+        kH = kW <= cw ? 30.0f : txt_bloco(T21_KICKER, up, 0, 0, 0, 0, 0, cw, 30.0f, 0, 0);
+        aH = txt_bloco(TXT_ILHA_SUB, aponte, 0, 0, 0, 0, 0, cw, 28.0f, 0, 0);
+        lH = txt_bloco(TXT_ILHA_SUB, digite, 0, 0, 0, 0, 0, cw, 28.0f, 0, 0);
+        uH = lg_url_quebrada(TXT_ILHA_SUB, ultimoLink, 0, 0, cw, 28.0f, 0);
+        trk = 4.0f; codW = txt_tracking(TXT_V2_TIT, cod, 0, 0, 0, -1, 0, 0, trk);
+        if (codW > cw) { trk = 0.0f; codW = txt_tracking(TXT_V2_TIT, cod, 0, 0, 0, -1, 0, 0, 0.0f); }
+        for (int n = 0; n < 3; n++) {
+          g = VAO[n]; topo = TOPO[n]; base = BASE[n];
+          fixo = kH + g + g + aH + g + lH + uH + g + 48.0f + g + eH;
+          lado = fminf(fminf(300.0f, cw), ph - topo - base - fixo);
+          if (lado >= 120.0f) break;
+        }
+        if (lado >= 96.0f) break;
+      }
       if (lado < 96.0f) lado = 96.0f;
+      ky = y + topo;
       if (kW <= cw) lg_kicker("Conta Stremio · pelo celular", cx, ky, a);
       else txt_bloco(T21_KICKER, up, 150, 156, 168, cx, ky, cw, 30.0f, a, 0);
       CM_TESTE_CAIXA("kicker", cx, ky, fminf(kW, cw), kH);
-      qy = ky + kH + 12.0f;
+      qy = ky + kH + g;
       celb_qr_desenhar_lado(ultimoLink, cx, qy, lado, a);
       CM_TESTE_CAIXA("qr", cx, qy, lado, lado);
-      sy = qy + lado + 12.0f;
+      sy = qy + lado + g;
       txt_bloco(TXT_ILHA_SUB, aponte, 220, 224, 230, cx, sy, cw, 28.0f, a, 0);
       CM_TESTE_CAIXA("aponte", cx, sy, cw, aH);
-      sy += aH + 12.0f;
+      sy += aH + g;
       txt_bloco(TXT_ILHA_SUB, digite, 150, 156, 168, cx, sy, cw, 28.0f, a, 0);
       CM_TESTE_CAIXA("digite", cx, sy, cw, lH);
       sy += lH;
       lg_url_quebrada(TXT_ILHA_SUB, ultimoLink, cx, sy, cw, 28.0f, a);
       CM_TESTE_CAIXA("endereco", cx, sy, cw, uH);
-      sy += uH + 12.0f;
+      sy += uH + g;
       txt_tracking(TXT_V2_TIT, cod, 248, 249, 252, cx, sy, a, trk);
       CM_TESTE_CAIXA("codigo", cx, sy, codW, 48.0f);
-      sy += 48.0f + 12.0f;
+      sy += 48.0f + g;
       lg_espera_em(cx, sy, cw, espera, a);
       return;
     }
@@ -566,7 +581,8 @@ static void lg_desenha_passo1(float a) {
     float grupo = lg_entrada_item(&r, 4);
     y = r.y;
     t21_ilha(r, T21_R_MODAL, a);
-    if (opcao == I_STREMIO && e == IMPF_ESPERA && codigo_stremio_ativo()) lg_painel_stremio(x, y, w, ph, e, d, a);
+    int codigoVivo = codigo_stremio_ativo();   // todo quadro: o QR velho sai assim que a espera acaba
+    if (opcao == I_STREMIO && e == IMPF_ESPERA && codigoVivo) lg_painel_stremio(x, y, w, ph, e, d, a);
     else {
       lg_kicker(opcao == I_NUVIO || opcao == I_ZERO ? "Nesta TV" : "Pelo celular", x + 44.0f, y + 44.0f, a);
       lg_txt_em(TXT_ILHA_TITULO, t, x + 44.0f, y + 80.0f, w - 88.0f, 248, 249, 252, a);
