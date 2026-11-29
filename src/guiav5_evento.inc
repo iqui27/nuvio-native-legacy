@@ -68,14 +68,30 @@ static void gs_event_open(const EspEvento *e){
   snprintf(gs_venue,sizeof gs_venue,"%s%s%s",e->local,e->cidade[0]&&e->local[0]?" · ":"",e->cidade);
   snprintf(gs_reminder_id,sizeof gs_reminder_id,"sport:%.16s:%.24s:%.40s",e->modalidade,e->ligaId,e->id);
   guia_carregar();epg_iniciar();gs_watch_step();
-  gs_open("esportes-evento");focus=e->estado==0?2088:gs_watch_n?2080:2088;
+  gs_open("esportes-evento");focus=e->estado==0&&e->inicio>time(NULL)?2088:gs_watch_n?2080:e->estado<=1&&gs_follow_action?2089:2020;
 }
 static const char *gs_reminder_key(void){return gs_reminder_id;}
+static int gs_event_reminder_idx(const EspEvento *e){
+  int idx=lembrete_achar(gs_reminder_key(),e->inicio,e->nome);
+  if(idx>=0)return idx;
+  char pref[220];
+  snprintf(pref,sizeof pref,"sports|%s|%s|%s|",e->modalidade,e->ligaId,e->id);
+  size_t np=strlen(pref);
+  for(int i=0;i<lembrete_n();i++)if(!strncmp(lembrete_item(i)->base,pref,np))return i;
+  return -1;
+}
 static void gs_remind(void){
-  if(gs_selected.estado!=0&&gs_selected.estado!=1)return;
+  if(gs_selected.estado!=0||gs_selected.inicio<=time(NULL))return;
   if(lembrete_perfil()!=perfis_ativo())lembrete_carregar(perfis_ativo());
   /* Channel-independent reminders have no Watch action when they expire. */
-  int r=lembrete_alternar(gs_reminder_key(),gs_selected.liga,gs_selected.nome,"",gs_selected.inicio,gs_selected.fim>gs_selected.inicio?gs_selected.fim:gs_selected.inicio+7200);
+  int idx=gs_event_reminder_idx(&gs_selected),r;
+  if(idx>=0&&strcmp(lembrete_item(idx)->canal,gs_reminder_key())){
+    const Lembrete *l=lembrete_item(idx);
+    char cid[80],tit[120];snprintf(cid,sizeof cid,"%s",l->canal);snprintf(tit,sizeof tit,"%s",l->titulo);
+    r=lembrete_alternar(cid,"",tit,"",l->ini,l->fim);
+  }else{
+    r=lembrete_alternar(gs_reminder_key(),gs_selected.liga,gs_selected.nome,"",gs_selected.inicio,gs_selected.fim>gs_selected.inicio?gs_selected.fim:gs_selected.inicio+7200);
+  }
   glem_aviso_curto(i18n(r<0?"Não foi possível salvar":r?"Lembrete marcado  ·  OK cancela":"Lembrete cancelado"));
 }
 static void gs_team(const EspParticipante *p,int sport,float x,float y,float size){
@@ -109,11 +125,11 @@ static void gs_event_draw(void){
     gs_team(&e->participantes[p],sport,center-82,326,164);
     TxtLinha name=txt_linha_bruta(TXT_ILHA_NOME,e->participantes[p].nome,243,242,239,255);
     if(name.w<=GV_MW*.34f)txt_desenhar(name,center-name.w*.5f,512);
-    else txt_bloco_bruto(TXT_ILHA_NOME,e->participantes[p].nome,243,242,239,center-GV_MW*.17f,504,GV_MW*.34f,1.1f,1,2);
+    else txt_bloco_bruto(TXT_ILHA_NOME,e->participantes[p].nome,243,242,239,center-GV_MW*.17f,504,GV_MW*.34f,32.0f,1,2);
   }
   if(e->nParticipantes!=2)gv_label(TXT_ILHA_TITULO,e->nome,GV_MX+40,400,GV_MW-80,0);
   char score[80];snprintf(score,sizeof score,"%s  :  %s",e->participantes[0].pontos[0]?e->participantes[0].pontos:"–",e->participantes[1].pontos[0]?e->participantes[1].pontos:"–");
-  const char *status=e->estado==1?"Ao vivo":e->estado==2?"Encerrado":e->estado==3?e->detalhe:"Próximos jogos";
+  const char *status=e->estado==1?"Ao vivo":e->estado==2?"Encerrado":e->estado==3?e->detalhe:"Em breve";
   TxtLinha state=txt_linha_corta_bruta(TXT_ILHA_SUB,i18n(status),154,156,158,255,GV_MW*.3f);
   txt_desenhar(state,GV_MX+(GV_MW-state.w)*.5f,328);
   if(e->nParticipantes==2){
@@ -145,6 +161,6 @@ static void gs_event_draw(void){
     gfx_icone((GfxRect){GV_MX+22,784,30,30},"aj_tv",.65f,.67f,.7f,1);
     gv_label(TXT_ILHA_SUB,broadcasters[0]?broadcasters:i18n("Nenhum canal encontrado para este evento"),GV_MX+72,788,GV_MW-100,1);
   }
-  if(e->estado==0||e->estado==1)gv_button(2088,i18n(lembrete_achar(gs_reminder_key(),e->inicio,e->nome)>=0?"Lembrete ativo":"Lembrar-me"),"aj_bell",GV_MX,gs_watch_n>4?922:866,530,0,1);
-  if(gs_follow_action)gv_button(2089,i18n(gs_follow_state&&gs_follow_state(e)?"Seguindo":"Seguir"),"aj_star",GV_MX+550,gs_watch_n>4?922:866,260,0,1);
+  if(e->estado==0&&e->inicio>time(NULL))gv_button(2088,i18n(gs_event_reminder_idx(e)>=0?"Lembrete ativo":"Lembrar-me"),"aj_bell",GV_MX,gs_watch_n>4?922:866,530,0,1);
+  if(gs_follow_action&&e->estado<=1)gv_button(2089,i18n(gs_follow_state&&gs_follow_state(e)?"Seguindo":"Seguir"),"aj_star",GV_MX+550,gs_watch_n>4?922:866,260,0,1);
 }

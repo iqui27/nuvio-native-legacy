@@ -33,6 +33,8 @@
 #include "guialembrete.h"
 #include "segurar.h"
 #include "ltv.h"
+#include "horafmt.h"
+#include "livetv_regras.h"
 #include "esportesui.h"
 #include "esportesnoticias.h"
 #include "streams.h"
@@ -188,7 +190,7 @@ static int series_count, parent_series;
 static char pin_value[96];
 static int next_focus[1024], num_focus;
 static const char *steps[]={"Tipo de fonte","Dados do provedor","Teste de conexão","Importar","Categorias","Guia de programação","Pronto"};
-static const char *titles[]={"Adicione sua fonte ao Nuvio","Dados do provedor","Teste de conexão","Escolha o que importar","Categorias","Guia de programação","Tudo pronto"};
+static const char *titles[]={"Adicione sua fonte ao Nuvio","Dados do provedor","Teste de conexão","Escolha o que importar","Categorias","Guia de programação","Pronto"};
 static const char *alphabet="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/?&=%._-+@!#$,;~()[]{}* '";
 
 static void erase(void *p,size_t n){volatile unsigned char *s=p;while(n--)*s++=0;}
@@ -237,11 +239,12 @@ static int group_allowed(const char *group){
   for(int i=0;i<group_count;i++)if(!strcmp(groups[i],group))return group_on[i];
   return 1;
 }
+static const char *group_label(const char *g){return (!g||!g[0]||!strcmp(g,"Uncategorized"))?i18n("Outros"):g;}
 static void build_groups(void){
   group_count=0;
   for(int i=0;i<count;i++){
     if(adult_group(inventory[i].group))inventory[i].adult=1;
-    if(!inventory[i].group[0])snprintf(inventory[i].group,sizeof inventory[i].group,"%s","Outros");
+    if(!inventory[i].group[0])snprintf(inventory[i].group,sizeof inventory[i].group,"%s","Uncategorized");
     int g;for(g=0;g<group_count;g++)if(!strcmp(groups[g],inventory[i].group))break;
     if(g==group_count&&g<G5_GROUPS){snprintf(groups[g],sizeof groups[g],"%s",inventory[i].group);group_on[g]=!inventory[i].adult;group_totals[g]=0;group_count++;}
     if(g<G5_GROUPS)group_totals[g]++;
@@ -463,6 +466,7 @@ void g5ui_open(const char *name){context();if(gv_is(screen)&&!gv_is(name))gv_dei
      * first allowed channel. Never reopens a stream already playing — the
      * app-side request is id-guarded. */
     if(!mv_aberto){
+      if(mv_aberto==0&&player_mini_no_guia_ativo())video_pausar(0);
       mv_main=0;mv_count=0;memset(mv_items,0,sizeof mv_items);memset(mv_fonte,0,sizeof mv_fonte);
       memset(&mvctl,0,sizeof mvctl);memset(mv_disp,0,sizeof mv_disp);memset(mv_extra_on,0,sizeof mv_extra_on);
       memset(mv_born,0,sizeof mv_born);mv_main_req=0;for(int i=0;i<4;i++)mv_glide[i].ok=0;
@@ -470,7 +474,7 @@ void g5ui_open(const char *name){context();if(gv_is(screen)&&!gv_is(name))gv_dei
       const char *noAr=player_id_canal();
       int picked=-1;
       for(int pass=0;pass<2&&picked<0;pass++)
-        for(int i=0;i<4096;i++){
+        for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
           const char *id,*title,*logo,*group,*base;
           if(!guia_canal_campos(i,&id,&title,&logo,&group,&base))continue;
           if(!g5ui_channel_allowed(id,title,group,base))continue;
@@ -488,7 +492,7 @@ void g5ui_open(const char *name){context();if(gv_is(screen)&&!gv_is(name))gv_dei
     }
     mode=!strcmp(name,"multiview-4")?4:!strcmp(name,"multiview-3")?3:2;
   }
-  if(!strcmp(name,"multiview-escolher")){mv_picker_build();query[0]=0;}
+  if(!strcmp(name,"multiview-escolher")){query[0]=0;mv_picker_build();}
   if(!strncmp(name,"setup-",6)&&!draft.live&&!draft.movies&&!draft.series){draft.live=draft.movies=draft.series=draft.epg=1;}
   if((!strcmp(name,"setup-credenciais")||!strcmp(name,"fontes-gerenciar"))&&use_saved)load_saved_credentials();
   if(!strcmp(name,"fontes-gerenciar")){sources_key[0]=0;sources_remove=-1;if(!committed)draft.epg=draft.live=draft.movies=draft.series=1;}
@@ -508,7 +512,13 @@ void g5ui_forget(void){
   for(int p=1;p<=32;p++){char file[80];const char *parts[]={"source","rules"};for(int k=0;k<2;k++){snprintf(file,sizeof file,"guiav5-%s-p%d.json",parts[k],p);dados_apagar(file);}}
   profile=-1;
 }
-void g5ui_close(void){sources_cancel();gs_reset();celular_fechar();phone_stage=0;screen[0]=0;edit=-1;worker_cancel=1;erase(draft.password,sizeof draft.password);nav=-1;}
+void g5ui_close(void){
+  if(mv_aberto){
+    video_mv_parar_todos();memset(&mvctl,0,sizeof mvctl);memset(mv_extra_on,0,sizeof mv_extra_on);
+    mv_main_req=0;mv_aberto=0;for(int i=0;i<4;i++){mv_glide[i].ok=0;mv_born[i]=0;}
+  }
+  sources_cancel();gs_reset();celular_fechar();phone_stage=0;screen[0]=0;edit=-1;worker_cancel=1;erase(draft.password,sizeof draft.password);nav=-1;
+}
 int g5ui_active(void){return screen[0]!=0;}
 static void persist(void){
   extern void g5ui_save_source(const char *,const char *,int,int,int,int,int);
@@ -808,7 +818,7 @@ static void wizard(void){
     int vis[G5_GROUPS],nv=cat_vis(vis);static int start;
     for(int j=0;j<nv;j++)if(focus==2+vis[j])start=j/10*10;
     if(start>=nv)start=0;
-    for(int j=start;j<nv&&j<start+10;j++){int i=vis[j];toggle(2+i,groups[i],group_on[i],474+((j-start)%2)*660,430+((j-start)/2)*76,630);}
+    for(int j=start;j<nv&&j<start+10;j++){int i=vis[j];toggle(2+i,group_label(groups[i]),group_on[i],474+((j-start)%2)*660,430+((j-start)/2)*76,630);}
     if(!group_count)label(TXT_ILHA_CORPO,i18n(atomic_load(&busy)?"Carregando…":"Nenhuma categoria"),474,450,1200,1);
     toggle(2+group_count,i18n("Ocultar conteúdo adulto"),rules.hide_adult,474,818,1250);
     button(3+group_count,i18n("Continuar"),"aj_chevron-right",474,900,300,60,0);
@@ -844,7 +854,7 @@ static void phone_screen(void){
   float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);
   panel(48,128,1824,848);
   label(TXT_V2_KICK,i18n("Configurar pelo celular"),102,166,1000,1);
-  label(TXT_ILHA_TITULO,i18n(done?"Tudo pronto":expired?"Pareamento expirado":fetch?"Importando…":phone_stage==1?"Testando conexão…":step?"Conectado à TV":"Mais fácil pelo celular."),102,207,1540,0);
+  label(TXT_ILHA_TITULO,i18n(done?"Pronto":expired?"Pareamento expirado":fetch?"Importando…":phone_stage==1?"Testando conexão…":step?"Conectado à TV":"Mais fácil pelo celular."),102,207,1540,0);
   label(TXT_ILHA_CORPO,i18n(done?"Fonte adicionada ao perfil":step>=3?"Conectado. Escolha o conteúdo e os grupos antes de importar.":step?"Use os dados enviados pelo seu provedor.":"Leia o QR e continue no celular."),102,272,1620,1);
   // Native vector scene: scan on the phone, transfer, then a populated TV.
   gfx_cor((GfxRect){110,324,82,120},.14f,.32f,.34f,.38f,1);
@@ -956,7 +966,7 @@ static const char *vod_category(const char *name){
   const char *colon=strchr(name,':');
   if(colon){char prefix[64];size_t n=(size_t)(colon-name);if(n<sizeof prefix){memcpy(prefix,name,n);prefix[n]=0;char normalized[64];busca_normalizar(prefix,normalized,sizeof normalized);
     if(strstr(normalized,"filme")||strstr(normalized,"serie")||strstr(normalized,"movie")){name=colon+1;while(isspace((unsigned char)*name))name++;}}}
-  return *name?name:i18n("Outros");
+  return group_label(name);
 }
 static int vod_add_row(VodCatalog *v,int kind,const char *id,const char *name){
   for(int r=0;r<v->nrows;r++)if(v->rows[r].kind==kind&&!strcmp(v->rows[r].id,id))return r;
@@ -972,7 +982,7 @@ static void vod_index_inventory(VodCatalog *v){
   for(int i=0;i<count;i++){
     G5Item *it=&inventory[i];if(it->kind==G5_LIVE)continue;
     if(!strcmp(it->source,"xtream")&&((it->kind==G5_MOVIE&&v->json[0])||(it->kind==G5_SERIES&&v->json[1])))continue;
-    int row=vod_add_row(v,it->kind,it->group,it->group[0]?it->group:i18n("Outros"));
+    int row=vod_add_row(v,it->kind,it->group,group_label(it->group));
     if(row>=0){v->refs[v->count++]=(VodRef){NULL,NULL,i,row};v->rows[row].count++;}
   }
 }
@@ -1092,7 +1102,7 @@ static void catalog(void){
     VodRow *row=&vod_data.rows[r];if(!group_allowed(row->name)||(rules.hide_adult&&adult_group(row->name)))continue;
     if(row->kind==G5_SERIES)ns+=row->count;else nm+=row->count;
   }
-  char pill[192];snprintf(pill,sizeof pill,"%s  ·  %s",draft.name[0]?draft.name:i18n("Do seu IPTV"),i18n(atomic_load(&busy)?"Atualizando…":source_loaded?"Conectado":"Não configurado"));
+  char pill[192];snprintf(pill,sizeof pill,"%s  ·  %s",draft.name[0]?draft.name:i18n("Do seu IPTV"),i18n(atomic_load(&busy)?"Carregando…":source_loaded?"Conectado":"Não configurado"));
   if(vod_size){G5Item *item=vod_item(vod_order[vod_hero]);stream_footer(item->name,draft.name[0]?draft.name:i18n("Do seu IPTV"),item->ext,1);}
   else stream_footer("",pill,"",1);
   button(803,i18n("Gerenciar fontes"),"aj_settings-2",1566,106,306,52,0);
@@ -1126,7 +1136,7 @@ static void catalog(void){
     }
     const char *s=vod_failed?"Falha na conexão":loading?"Carregando catálogo…":query[0]||!strcmp(screen,"vod-vazio")?"Nenhum resultado":"Esta fonte não tem catálogo VOD";
     label(TXT_HEADLINE,i18n(s),left,420,area,0);label(TXT_ILHA_CORPO,i18n("Seu provedor define o conteúdo disponível."),left,490,area,1);
-    button(vod_failed?810:0,i18n(vod_failed?"Tentar novamente":query[0]?"Limpar busca":"Adicionar fonte"),vod_failed?"aj_refresh-cw":"aj_plus",left,620,500,64,0);return;
+    button(vod_failed?810:0,i18n(vod_failed?"Tentar novamente":query[0]?"Limpar":"Adicionar fonte"),vod_failed?"aj_refresh-cw":"aj_plus",left,620,500,64,0);return;
   }
   if(vod_failed)button(810,i18n("Tentar novamente"),"aj_refresh-cw",left,158,280,40,0);
   if(search)button(804,query[0]?query:i18n("Buscar canais, filmes e séries"),"aj_search",left,190,area,64,1);
@@ -1251,7 +1261,7 @@ static void parental_screen(void){
     if(rules_mode){for(int i=begin;i<begin+8;i++){const char *id,*name,*logo,*group,*base;if(!guia_canal_regra_campos(i,&id,&name,&logo,&group,&base))continue;
       int on=!strcmp(rules.blocked_channel,id);for(int j=0;j<rules.channel_count;j++)on|=!strcmp(rules.blocked_channels[j],id);
       toggle(i,name,on,142,270+(i-begin)*70,1620);
-    }}else for(int i=begin;i<group_count&&i<begin+8;i++){int on=!strcmp(rules.blocked_group,groups[i]);for(int j=0;j<rules.group_count;j++)on|=!strcmp(rules.blocked_groups[j],groups[i]);toggle(i,groups[i],on,142,270+(i-begin)*70,1620);}
+    }}else for(int i=begin;i<group_count&&i<begin+8;i++){int on=!strcmp(rules.blocked_group,groups[i]);for(int j=0;j<rules.group_count;j++)on|=!strcmp(rules.blocked_groups[j],groups[i]);toggle(i,group_label(groups[i]),on,142,270+(i-begin)*70,1620);}
     button(900,i18n("Voltar"),"pl_chevron-left",142,884,280,60,0);return;
   }
   if(!strcmp(screen,"parental-canal-bloqueado")){
@@ -1323,7 +1333,7 @@ static int mv_xtream_max(void){return mv_cap("xt");}
 /* Slots of one source already filled (skip = the slot being replaced). */
 static int mv_uso(const char *key,int skip){
   int u=0;if(!key||!key[0])return 0;
-  for(int i=0;i<4;i++)if(i!=skip&&mv_items[i].id[0]&&!strcmp(mv_fonte[i],key))u++;
+  for(int i=0;i<mode;i++)if(i!=skip&&mv_items[i].id[0]&&!strcmp(mv_fonte[i],key))u++;
   return u;
 }
 static const char *mv_fonte_nome(const char *key,char *buf,size_t n){
@@ -1331,7 +1341,7 @@ static const char *mv_fonte_nome(const char *key,char *buf,size_t n){
     if(s.chave&&key&&!strcmp(s.chave,key)){snprintf(buf,n,"%s",s.nome);return buf;}}
   if(key&&!strcmp(key,"xt"))snprintf(buf,n,"%s",draft.name[0]?draft.name:"Xtream");
   else if(key&&!strcmp(key,"g5m3u"))snprintf(buf,n,"%s",draft.name[0]?draft.name:"M3U");
-  else snprintf(buf,n,"%s",key&&key[0]?key:"Live TV");
+  else snprintf(buf,n,"%s",key&&key[0]?key:i18n("TV ao vivo"));
   return buf;
 }
 /* Direct URL for the extra decoders: Xtream live, a guide M3U channel (with
@@ -1366,7 +1376,7 @@ static void mv_diagrama(int m,float x,float y,float w,float h,float alfa){
 /* Control row: kicker, segmented layout switch with mini diagrams, then the
  * global actions. No footer row — the slots own the vertical space. */
 static void mv_topo(void){
-  label(TXT_ILHA_SUB,"MULTIVIEW",48,MV_CTRL_Y+18,160,1);
+  label(TXT_ILHA_SUB,i18n("Multiview"),48,MV_CTRL_Y+18,160,1);
   float y=MV_CTRL_Y,h=56,x=228,w=3*108+8;
   if(ajustes_vidro())gfx_cor((GfxRect){x,y,w,h},.5f,1,1,1,T21_SEG_TRACK);
   else gfx_cor((GfxRect){x,y,w,h},.5f,.114f,.118f,.137f,1);
@@ -1393,15 +1403,17 @@ static void mv_topo(void){
 static void mv_slot_overlay(int i,G5Item *it,GfxRect r,int live){
   char fonte[96];mv_fonte_nome(mv_fonte[i],fonte,sizeof fonte);
   TxtLinha ln=txt_linha_corta_bruta(TXT_ILHA_NOME,restricted(it)?i18n("Conteúdo bloqueado"):it->name,243,242,239,255,r.w-160);
-  float cw=(float)ln.w+48,chh=74;
+  TxtLinha lf=txt_linha_corta_bruta(TXT_ILHA_SUB,fonte,154,156,158,255,r.w-160);
+  float cw=fminf(r.w-40,fmaxf((float)ln.w,(float)lf.w)+48),chh=74;
   GfxRect cr={r.x+20,r.y+r.h-chh-16,cw,chh};
   plrui_material_video(cr,22,1);
   txt_desenhar(ln,cr.x+24,cr.y+12);
-  label(TXT_ILHA_SUB,fonte,cr.x+24,cr.y+46,cw-40,1);
+  txt_desenhar(lf,cr.x+24,cr.y+46);
   if(i==mv_main){
     float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);
     TxtLinha la=txt_linha_bruta(TXT_ILHA_CORPO,i18n("Áudio"),(int)(ar*255),(int)(ag*255),(int)(ab*255),255);
     GfxRect b={r.x+r.w-(float)la.w-96,r.y+18,(float)la.w+78,44};
+    plrui_material_video(b,22,1);
     gfx_cor(b,.5f,ar,ag,ab,.22f);
     gfx_icone((GfxRect){b.x+16,b.y+10,24,24},"aj_volume-2",ar,ag,ab,1);
     txt_desenhar(la,b.x+50,b.y+(44-(float)la.h)/2);
@@ -1432,6 +1444,7 @@ static void mv_slot(int i){
     int disp=principal?(video_falhou()?G5_MV_ERRO:live||mvctl.slot[i].estado==G5_MV_TOCANDO?G5_MV_TOCANDO:G5_MV_ABRINDO):mv_disp[i];
     if(disp==G5_MV_SEM_FONTE||disp==G5_MV_SEM_DECODER||disp==G5_MV_ERRO){
       float cx=r.x+r.w/2,cy=r.y+r.h/2;
+      if(it&&it->poster[0]&&!restricted(it))gfx_cor(r,22/r.h,.04f,.045f,.055f,.72f);
       const char *icon=disp==G5_MV_ERRO?"aj_refresh-cw":disp==G5_MV_SEM_FONTE?"aj_lock":"aj_tv-minimal-play";
       char reason[160];
       if(disp==G5_MV_SEM_FONTE){int cap=mv_cap(mv_fonte[i]);
@@ -1442,7 +1455,7 @@ static void mv_slot(int i){
       gfx_icone((GfxRect){cx-19,cy-58,38,38},icon,.75f,.75f,.78f,1);
       mv_label_c(TXT_ILHA_CORPO,reason,cx,cy+6,r.w-160);
     }else if(disp==G5_MV_ABRINDO){
-      mv_label_c(TXT_ILHA_SUB,i18n("Abrindo…"),r.x+r.w/2,r.y+r.h-60,300);
+      mv_label_c(TXT_ILHA_SUB,i18n("Abrindo…"),r.x+r.w/2,r.y+r.h/2,300);
     }
     mv_slot_overlay(i,it,r,live||extra_live);
   }
@@ -1462,16 +1475,7 @@ static void multiview_screen(void){
 }
 /* Channel name without case and quality tags, so "Globo HD" and "globo"
  * from two sources are the same channel for Change-source. */
-static void mv_norm(const char *s,char *d,size_t n){
-  size_t i=0;for(;s[i]&&i+1<n;i++)d[i]=(char)tolower((unsigned char)s[i]);d[i]=0;
-  static const char *tags[]={" full hd"," fhd"," uhd"," 4k"," hd"," sd"," h265"," hevc",0};
-  for(;;){
-    size_t L=strlen(d);while(L&&d[L-1]==' ')d[--L]=0;
-    if(!L)break;int cut=0;
-    for(int k=0;tags[k];k++){size_t m=strlen(tags[k]);if(L>m&&!memcmp(d+L-m,tags[k],m)){d[L-m]=0;cut=1;break;}}
-    if(!cut)break;
-  }
-}
+static void mv_norm(const char *s,char *d,size_t n){nv_nome_base(s,d,n);}
 static void mv_pick_fill(MvPick *p,int guia_idx,const G5Item *inv){
   memset(p,0,sizeof *p);
   if(guia_idx>=0){
@@ -1497,15 +1501,24 @@ static void mv_pick_fill(MvPick *p,int guia_idx,const G5Item *inv){
 static void mv_picker_build(void){
   npicks=0;
   static MvPick raw[192];int nr=0;
-  for(int i=0;i<4096&&nr<160;i++){
+  static int skipped[192];int nsk=0;
+  for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL)&&nr<160;i++){
     const char *id,*title,*logo,*group,*base;
     if(!guia_canal_campos(i,&id,&title,&logo,&group,&base))continue;
     if(!g5ui_channel_allowed(id,title,group,base)||!match_query(title))continue;
+    if(!query[0]){
+      const char *fk=guia_canal_fonte(i);int same=0;
+      for(int j=0;j<nr;j++)if(!strcmp(raw[j].fonte_key,fk?fk:""))same++;
+      if(same>=48){if(nsk<192)skipped[nsk++]=i;continue;}
+    }
     mv_pick_fill(&raw[nr++],i,NULL);
   }
+  for(int s=0;s<nsk&&nr<160;s++)mv_pick_fill(&raw[nr++],skipped[s],NULL);
   for(int i=0;i<count&&nr<192;i++)
-    if(inventory[i].kind==G5_LIVE&&!restricted(&inventory[i])&&group_allowed(inventory[i].group)&&match_query(inventory[i].name))
-      mv_pick_fill(&raw[nr++],-1,&inventory[i]);
+    if(inventory[i].kind==G5_LIVE&&!restricted(&inventory[i])&&group_allowed(inventory[i].group)&&match_query(inventory[i].name)){
+      int dup=0;for(int j=0;j<nr;j++)if(!strcmp(raw[j].it.id,inventory[i].id)){dup=1;break;}
+      if(!dup)mv_pick_fill(&raw[nr++],-1,&inventory[i]);
+    }
   unsigned char done[192]={0};
   for(;;){
     int first=-1;for(int i=0;i<nr;i++)if(!done[i]){first=i;break;}
@@ -1526,7 +1539,7 @@ static void mv_alts_build(void){
   mv_nalt=0;
   if(mv_target<0||mv_target>3||!mv_items[mv_target].id[0])return;
   char want[160];mv_norm(mv_items[mv_target].name,want,sizeof want);
-  for(int i=0;i<4096&&mv_nalt<32;i++){
+  for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL)&&mv_nalt<32;i++){
     const char *id,*title,*logo,*group,*base;
     if(!guia_canal_campos(i,&id,&title,&logo,&group,&base))continue;
     if(!g5ui_channel_allowed(id,title,group,base))continue;
@@ -1623,7 +1636,7 @@ static void modal_draw(const char *s){
      * disabled, with the reason; selecting one replaces that source's slot. */
     static char ultima[140];if(strcmp(ultima,query)){snprintf(ultima,sizeof ultima,"%s",query);mv_picker_build();}
     modal(1050,128,822,848);
-    label(TXT_ILHA_SUB,"MULTIVIEW",1094,174,600,1);
+    label(TXT_ILHA_SUB,i18n("Multiview"),1094,174,600,1);
     label(TXT_TITULO2,i18n(mv_target>=0&&mv_target<mode&&mv_items[mv_target].id[0]?"Trocar canal":"Adicionar canal"),1094,214,700,0);
     button(899,query[0]?query:i18n("Buscar canal"),"aj_search",1094,284,734,64,0);
     static int start;
@@ -1659,24 +1672,36 @@ static void modal_draw(const char *s){
   if(!strcmp(s,"multiview-slot")){
     /* Per-slot actions, where the footer row used to be. */
     G5Item *it=mv_target>=0&&mv_target<4&&mv_items[mv_target].id[0]?&mv_items[mv_target]:NULL;
-    modal(630,240,660,620);
-    label(TXT_ILHA_SUB,"MULTIVIEW",678,292,560,1);
-    label(TXT_TITULO2,it?it->name:"",678,332,560,0);
-    if(it){char fonte[96];label(TXT_ILHA_CORPO,mv_fonte_nome(mv_fonte[mv_target],fonte,sizeof fonte),678,414,560,1);}
-    float y=484;
-    button(850,i18n("Trocar canal"),"aj_arrow-left-right",678,y,564,64,1);y+=82;
+    int nrows=(it?1:0)+1+(mv_nalt?1:0)+(it&&mv_target!=mv_main?1:0)+1;
+    float mh=284.0f+nrows*82.0f,my=(1080.0f-mh)*0.5f;
+    modal(630,my,660,mh);
+    label(TXT_ILHA_SUB,i18n("Multiview"),678,my+52,560,1);
+    label(TXT_TITULO2,it?it->name:"",678,my+92,560,0);
+    if(it){char fonte[96];label(TXT_ILHA_CORPO,mv_fonte_nome(mv_fonte[mv_target],fonte,sizeof fonte),678,my+174,560,1);}
+    float y=my+244;
+    if(it){button(854,i18n("Tela cheia"),"aj_maximize-2",678,y,564,64,1);y+=82;}
+    button(850,i18n("Trocar canal"),"aj_list-video",678,y,564,64,1);y+=82;
     if(mv_nalt){button(851,i18n("Trocar fonte"),"aj_refresh-cw",678,y,564,64,1);y+=82;}
     if(it&&mv_target!=mv_main){button(852,i18n("Áudio principal"),"aj_volume-2",678,y,564,64,1);y+=82;}
     button(853,i18n("Remover canal"),"aj_x",678,y,564,64,1);
   }
   if(!strcmp(s,"multiview-fonte")){
     /* Same channel from another configured source, with the capacity left. */
-    modal(630,240,660,320+82*(mv_nalt>0?mv_nalt:1));
-    label(TXT_ILHA_SUB,"MULTIVIEW",678,292,560,1);
-    label(TXT_TITULO2,i18n("Trocar fonte"),678,332,560,0);
-    label(TXT_ILHA_CORPO,i18n("O mesmo canal por outra fonte configurada."),678,414,560,1);
-    float y=486;
-    for(int i=0;i<mv_nalt;i++){
+    static int alt_off;
+    int vis=mv_nalt>6?6:(mv_nalt>0?mv_nalt:1);
+    if(focus>=860&&focus<860+mv_nalt){
+      int idx=focus-860;
+      if(idx<alt_off)alt_off=idx;
+      if(idx>=alt_off+vis)alt_off=idx-vis+1;
+    }else if(focus<860)alt_off=0;
+    if(alt_off>mv_nalt-vis)alt_off=mv_nalt>vis?mv_nalt-vis:0;
+    float mh=300+82*vis,my=(1080-mh)*.5f;
+    modal(630,my,660,mh);
+    label(TXT_ILHA_SUB,i18n("Multiview"),678,my+52,560,1);
+    label(TXT_TITULO2,i18n("Trocar fonte"),678,my+92,560,0);
+    label(TXT_ILHA_CORPO,i18n("O mesmo canal por outra fonte configurada."),678,my+174,560,1);
+    float y=my+246;
+    for(int i=alt_off;i<mv_nalt&&i<alt_off+vis;i++){
       MvPick *p=&mv_alts[i];
       GfxRect r={678,y,564,64};
       int focused=nav<0&&focus==860+i&&!sem_foco;
@@ -1691,18 +1716,21 @@ static void modal_draw(const char *s){
       ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,860+i,0);reg_focus(860+i,r.x,r.y,r.w,r.h);
       y+=82;
     }
-    if(!mv_nalt)label(TXT_ILHA_CORPO,i18n("Nenhuma outra fonte tem este canal."),678,500,560,1);
+    if(!mv_nalt)label(TXT_ILHA_CORPO,i18n("Nenhuma outra fonte tem este canal."),678,my+260,560,1);
   }
   if(!strcmp(s,"multiview-limite")){
-    modal(490,235,940,650);
-    label(TXT_ILHA_SUB,"MULTIVIEW",546,288,800,1);label(TXT_TITULO2,i18n("Limites desta TV"),546,345,820,0);
+    int xt=xtream_configurado();
+    float mh=xt?650:580,my=(1080-mh)*.5f;
+    modal(490,my,940,mh);
+    label(TXT_ILHA_SUB,i18n("Multiview"),546,my+53,800,1);label(TXT_TITULO2,i18n("Limites desta TV"),546,my+110,820,0);
     char linha[192];
     snprintf(linha,sizeof linha,i18n("Esta TV decodifica até %d canal(is) ao mesmo tempo."),video_mv_max()+1);
-    label(TXT_ILHA_CORPO,linha,546,460,820,0);
-    if(xtream_configurado()){snprintf(linha,sizeof linha,i18n("Sua conta Xtream permite %d tela(s) por vez."),mv_xtream_max());label(TXT_ILHA_CORPO,linha,546,530,820,0);}
-    label(TXT_ILHA_CORPO,i18n("Listas M3U e addons não têm limite de conta."),546,600,820,1);
-    label(TXT_ILHA_CORPO,i18n("Um quadro por fonte evita bloqueio da conta."),546,660,820,1);
-    button(810,i18n("Entendi"),"aj_check",546,735,820,70,0);
+    label(TXT_ILHA_CORPO,linha,546,my+225,820,0);
+    float ly=my+295;
+    if(xt){snprintf(linha,sizeof linha,i18n("Sua conta Xtream permite %d tela(s) por vez."),mv_xtream_max());label(TXT_ILHA_CORPO,linha,546,ly,820,0);ly+=70;}
+    label(TXT_ILHA_CORPO,i18n("Listas M3U e addons não têm limite de conta."),546,ly,820,1);
+    label(TXT_ILHA_CORPO,i18n("Um quadro por fonte evita bloqueio da conta."),546,ly+60,820,1);
+    button(810,i18n("Entendi"),"aj_check",546,ly+135,820,70,0);
   }
 }
 /* The page a modal sits on, drawn still under the veil. PIN never shows a
@@ -1780,15 +1808,21 @@ int g5ui_draw(void){
 /* Minha noite (minhanoite.h): the personal channel chip; guia.c relays it. */
 static int minha_noite_pedida;
 int g5ui_pediu_minha_noite(void){int p=minha_noite_pedida;minha_noite_pedida=0;return p;}
+static int livetv_diag_pedida;static char livetv_diag_canal[128];
+int g5ui_livetv_diag_requested(char *canal,size_t n){
+  int p=livetv_diag_pedida;livetv_diag_pedida=0;
+  if(p&&canal&&n){snprintf(canal,n,"%s",livetv_diag_canal);livetv_diag_canal[0]=0;}
+  return p;
+}
 static void activate(int id){
   if(id==1107){minha_noite_pedida=1;return;}
   if(id==1106){g5ui_open("multiview-2");return;}
   if(id>=1100&&id<=1105){   /* guide top bar: Grade, Cartoes, Esportes, Filmes e series, Buscar, Opcoes */
     int n=id-1100;nav=-1;
-    if(gv_is(screen)){if(n==3)g5ui_open("vod-filmes");else if(n==5)g5ui_open("fontes-gerenciar");else if(n==4)gv_go("busca");else{gv_zone=5;focus=id;gv_go(n==0?"grade":n==1?"cartoes":"esportes-ligas");}return;}
+    if(gv_is(screen)){if(n==3)g5ui_open("vod-filmes");else if(n==5){sources_options=0;gv_go("ajustes");}else if(n==4)gv_go("busca");else{gv_zone=5;focus=id;gv_go(n==0?"grade":n==1?"cartoes":"esportes-ligas");}return;}
     if(episodes_mode&&series_catalog){free(inventory);inventory=series_catalog;series_catalog=NULL;count=series_count;selected=parent_series;}episodes_mode=0;
     if(n==3){g5ui_open("vod-filmes");return;}
-    if(n==5){if(strcmp(screen,"fontes-gerenciar"))g5ui_open("fontes-gerenciar");return;}
+    if(n==5){sources_options=0;if(!strcmp(screen,"fontes-gerenciar"))gv_go("ajustes");else{gv_saida[0]=0;gv_voltar();gv_go("ajustes");}return;}
     gv_saida[0]=0;if(n<3)snprintf(gv_pagina,sizeof gv_pagina,"%s",n==0?"grade":n==1?"cartoes":"esportes-ligas");
     gv_voltar();if(n>=4)gv_go(n==4?"busca":"ajustes");else{gv_zone=5;focus=id;}return;}
   if(gv_is(screen)){focus=id;gv_activate();return;}
@@ -1896,8 +1930,12 @@ static void activate(int id){
   if(!strncmp(screen,"multiview-",10)){
     unsigned agora=SDL_GetTicks();
     if(!strcmp(screen,"multiview-slot")){
+      if(id==854&&mv_target>=0&&mv_target<4&&mv_items[mv_target].id[0]){
+        char cid[128];snprintf(cid,sizeof cid,"%s",mv_items[mv_target].id);
+        gv_voltar();guia_pedir_canal_id(cid);return;
+      }
       if(id==850){int t=mv_target;g5ui_open("multiview-escolher");mv_target=t;return;}
-      if(id==851&&mv_nalt){go("multiview-fonte");return;}
+      if(id==851&&mv_nalt){go("multiview-fonte");focus=860;return;}
       if(id==852&&mv_target>=0&&mv_target<4&&mv_items[mv_target].id[0]&&mv_target!=mv_main){
         mv_main=mv_target;   /* mv_tick reopens the two slots on the right decoders */
         pg_tras();focus=mv_target;return;
@@ -1906,6 +1944,8 @@ static void activate(int id){
         memset(&mv_items[mv_target],0,sizeof mv_items[0]);mv_fonte[mv_target][0]=0;
         g5_mv_ctl_set(&mvctl,mv_target,"",NULL,agora);
         if(mv_target==mv_main){mv_main=0;for(int s=0;s<4;s++)if(mv_items[s].id[0]){mv_main=s;break;}}
+        int any=0;for(int s=0;s<mode;s++)if(mv_items[s].id[0]){any=1;break;}
+        if(!any&&player_mini_no_guia_ativo())player_fechar_mini();
         pg_tras();focus=mv_target;return;
       }
       return;
@@ -1922,7 +1962,7 @@ static void activate(int id){
       return;
     }
     if(!strcmp(screen,"multiview-escolher")){
-      if(id==899){input(5,i18n("Buscar canal"),query,0);return;}
+      if(id==899){input(5,"Buscar canal",query,0);return;}
       if(id>=900&&id<900+npicks){
         MvPick *p=&picks[id-900];
         if(p->header||mv_target<0||mv_target>=mode)return;
@@ -1932,7 +1972,7 @@ static void activate(int id){
           int j=-1;for(int s=0;s<4;s++)if(mv_items[s].id[0]&&!strcmp(mv_fonte[s],p->fonte_key)){j=s;break;}
           if(j<0){snprintf(message,sizeof message,"%s",i18n("Fonte no limite"));return;}
           mv_items[j]=p->it;g5_mv_ctl_set(&mvctl,j,p->it.id,p->fonte_key,agora);mv_born[j]=agora;
-          snprintf(message,sizeof message,"%s",i18n("Canal trocado no quadro dessa fonte"));
+          glem_aviso_curto(i18n("Canal trocado no quadro dessa fonte"));
           pg_tras();focus=j;return;
         }
         mv_items[mv_target]=p->it;
@@ -1958,7 +1998,7 @@ static void activate(int id){
     if(id==806){gv_voltar();return;}
     if(id>=0&&id<mode){
       mv_target=id;
-      if(mv_items[id].id[0]){mv_alts_build();go("multiview-slot");}
+      if(mv_items[id].id[0]){mv_alts_build();go("multiview-slot");focus=854;}
       else g5ui_open("multiview-escolher");
       return;
     }
@@ -2016,6 +2056,11 @@ static int g5ui_event_inner(const SDL_Event *e){
   /* Multiview: every control (slots, layout chips, global chips, picker rows)
    * registers its rect while drawing; the arrows follow the spatial map. */
   if(gv_arrow(k)&&!strncmp(screen,"multiview-",10)){
+    if(!strcmp(screen,"multiview-fonte")&&(k==SDLK_UP||k==SDLK_DOWN)&&mv_nalt>0){
+      if(focus<860||focus>=860+mv_nalt)focus=860;
+      else focus=860+(focus-860+(k==SDLK_DOWN?1:-1)+mv_nalt)%mv_nalt;
+      return 1;
+    }
     if(!strcmp(screen,"multiview-escolher")&&(k==SDLK_UP||k==SDLK_DOWN)&&focus>=900&&focus<900+npicks){
       int t=focus-900+(k==SDLK_DOWN?1:-1);
       while(t>=0&&t<npicks&&picks[t].header)t+=(k==SDLK_DOWN?1:-1);
@@ -2063,6 +2108,7 @@ int g5ui_event(const SDL_Event *e){
     gv_edge_x=k==SDLK_LEFT?-6:k==SDLK_RIGHT?6:0;gv_edge_y=k==SDLK_UP?-6:k==SDLK_DOWN?6:0;
   }return handled;
 }
+static int gv_sports(void);
 void g5ui_update(void){
   context();
   if(!atomic_load(&busy)&&!strncmp(screen,"vod-",4)&&guia_catalog_refresh_revision()!=vod_refresh_revision){
@@ -2077,6 +2123,7 @@ void g5ui_update(void){
    if(mv_aberto&&!agora){   /* left Multiview: extra decoders stop at once */
      video_mv_parar_todos();memset(&mvctl,0,sizeof mvctl);memset(mv_extra_on,0,sizeof mv_extra_on);
      mv_main_req=0;for(int i=0;i<4;i++){mv_glide[i].ok=0;mv_born[i]=0;}
+     if((!gv_is(screen)||gv_sports()||!guia_preview_ligado())&&player_mini_no_guia_ativo())player_fechar_mini();
    }
    mv_aberto=agora;
    if(agora)mv_tick();}
@@ -2154,7 +2201,12 @@ void g5ui_update(void){
     if(r==TECLADO_PRONTO){const char *t=teclado_texto();
       if(field==0){use_saved=0;snprintf(draft.server,sizeof draft.server,"%s",t);}else if(field==1){use_saved=0;snprintf(draft.user,sizeof draft.user,"%s",t);}
       else if(field==2){use_saved=0;snprintf(draft.password,sizeof draft.password,"%s",t);}else if(field==3)snprintf(draft.playlist,sizeof draft.playlist,"%s",t);
-      else if(field==4){if(!*t||g5_http_url(t))snprintf(draft.xmltv,sizeof draft.xmltv,"%s",t);}
+      else if(field==4){
+        if(!*t||g5_http_url(t)){
+          snprintf(draft.xmltv,sizeof draft.xmltv,"%s",t);
+          if(strcmp(screen,"setup-epg")){draft.epg=1;g5ui_save_source(draft.playlist,draft.xmltv,draft.type,draft.live,draft.movies,draft.series,draft.epg);epg_recarregar();guia_recarregar(0);}
+        }else glem_aviso_curto(i18n("Endereço inválido"));
+      }
       else if(field==5){snprintf(query,sizeof query,"%s",t);focus=-1;}
       else if(field==6)snprintf(draft.name,sizeof draft.name,"%s",t);
       else if(field==7){snprintf(pin_value,sizeof pin_value,"%s",t);start(3);}
@@ -2163,7 +2215,6 @@ void g5ui_update(void){
           LtvPref *pref=ltv_pref(sources_edit,1);if(pref){snprintf(pref->nome,sizeof pref->nome,"%s",t);ltv_pref_gravar();}
         }
       }
-      if(field==4&&!strcmp(screen,"fontes-gerenciar")){g5ui_save_source(draft.playlist,draft.xmltv,draft.type,draft.live,draft.movies,draft.series,draft.epg);guia_recarregar(0);}
     }if(field==8)sources_edit[0]=0;teclado_esquecer();
   }
   if(!strcmp(screen,"setup-celular-tv")||(!strcmp(screen,"setup-pronto")&&phone_stage==3)){
@@ -2318,7 +2369,7 @@ int g5ui_provider_epg(void){return !committed||(sources_adding?sources_saved_dra
 #define GV_PROGS 24
 typedef struct {
   char id[80], nome[140], logo[480], grupo[64], base[256];
-  int num, fav, np;
+  int num, fav, np, raw_idx;
   EpgProg p[GV_PROGS];
   /* Own titles and synopsis across the two-second cache: EPG publication
    * frees the arenas. */
@@ -2363,7 +2414,7 @@ static int gv_sheet(void){
     ||!strcmp(s,"ajustes")||!strcmp(s,"epg-verificando")||!strcmp(s,"epg-adicionado")||!strcmp(s,"epg-falha");
 }
 static int gv_sports(void){return !strncmp(screen,"esportes-",9);}
-static void gv_hora(time_t t,char *dst,size_t n){struct tm m;localtime_r(&t,&m);strftime(dst,n,"%H:%M",&m);}
+static void gv_hora(time_t t,char *dst,size_t n){struct tm m;localtime_r(&t,&m);hora_tela(dst,n,&m);}
 static int gv_past(void){return !strcmp(screen,"catchup");}
 /* Inicio da janela de 2 h da grade: meia hora corrente (duas horas antes no
  * Rever), adiantada por gv_tdesl. */
@@ -2383,7 +2434,7 @@ static void gv_copia(GVCh *c,int i,const char *id,const char *nome,const char *l
   snprintf(c->id,sizeof c->id,"%s",id);snprintf(c->nome,sizeof c->nome,"%s",nome);
   snprintf(c->logo,sizeof c->logo,"%s",logo?logo:"");snprintf(c->grupo,sizeof c->grupo,"%s",cat?cat:"");
   snprintf(c->base,sizeof c->base,"%s",base?base:"");
-  c->num=gv_num_de(i);c->fav=guia_e_favorito(id);
+  c->raw_idx=i;c->num=gv_num_de(i);c->fav=guia_e_favorito(id);
   if(!progs)return;
   time_t t0=gv_t0();
   c->np=guia_programa_faixa(id,t0-3600,t0+6*3600,c->p,GV_PROGS);
@@ -2450,11 +2501,8 @@ static EpgProg *gv_prog(GVCh *c){
 }
 /* Selo de qualidade so quando o nome do provedor diz; nada inventado. */
 static const char *gv_quali(const char *nome){
-  if(strstr(nome,"4K")||strstr(nome,"2160")||strstr(nome,"UHD"))return "4K";
-  if(strstr(nome,"1080")||strstr(nome,"FHD"))return "FHD";
-  if(strstr(nome,"720")||strstr(nome,"HD"))return "HD";
-  if(strstr(nome," SD"))return "SD";
-  return "";
+  int h=nv_res_do_texto(nome);
+  return h>=2160?"4K":h>=1080?"FHD":h>=720?"HD":h>0?"SD":"";
 }
 static void gv_num_quali(const GVCh *c,char *dst,size_t n){
   const char *q=gv_quali(c->nome);
@@ -2584,16 +2632,17 @@ static void gv_topbar(void){
   gv_button(1105,i18n("Opções"),"aj_sliders-horizontal",GV_X+172,GV_CHIP_Y,170,0,0);
   gv_button(1106,i18n("Multiview"),"aj_layout-dashboard",GV_X+354,GV_CHIP_Y,190,0,0);
   gv_button(1107,i18n("Minha noite"),"aj_tv-minimal-play",GV_X+556,GV_CHIP_Y,230,0,0);
-  time_t now=time(NULL);struct tm tm;localtime_r(&now,&tm);char clock[16];strftime(clock,sizeof clock,"%H:%M",&tm);
+  time_t now=time(NULL);struct tm tm;localtime_r(&now,&tm);char clock[16];hora_tela(clock,sizeof clock,&tm);
   gv_label(TXT_ILHA_NOME,clock,1826,GV_TOP_Y+12,90,0);
 }
 /* Compact source footer. IDs 1200/1203..1205 retain their existing actions. */
 static int gv_source_index(int slot){return slot==2?0:slot>=6?slot-5:-1;}
 static int gv_chip_tem(int i){
-  if(i==0||i==3||i==4||i==5)return 1;
+  if(i==3)return gv_total_n>0;
+  if(i==0||i==4||i==5)return 1;
   GuiaFonteSaude f;return gv_source_index(i)>=0&&guia_fonte_saude(gv_source_index(i),&f);
 }
-static int gv_chip_foc(int i){return gv_zone==4&&!gv_overlay()&&gv_chipi==i;}
+static int gv_chip_foc(int i){return !gv_overlay()&&((gv_zone==4&&gv_chipi==i)||(gv_lista()&&focus==1200+i));}
 static GVCh *gv_hero_channel(GVCh *selected);
 static float gv_source_chip(int slot,float x,int draw,float budget){
   char text[256];const char *icon=NULL;int sel=0,dot=0;
@@ -2634,7 +2683,8 @@ static void gv_chips_row(void){
   int slots[72],n=0;slots[n++]=0;
   GuiaFonteSaude f;
   for(int i=0;n<69&&guia_fonte_saude(i,&f);i++)slots[n++]=i?5+i:2;
-  slots[n++]=3;slots[n++]=4;slots[n++]=5;
+  if(gv_total_n>0)slots[n++]=3;
+  slots[n++]=4;slots[n++]=5;
   if(gv_fonte[0]){
     int found=0;for(int i=0;guia_fonte_saude(i,&f);i++)if(!strcmp(gv_fonte,f.chave))found=1;
     if(!found){gv_fonte[0]=0;gv_snap_force=1;}
@@ -2643,7 +2693,7 @@ static void gv_chips_row(void){
   int at=0;for(int i=0;i<n;i++)if(slots[i]==gv_chipi)at=i;
   GVCh *channel=gv_hero_channel(gv_focus());
   char source[96]="";
-  if(channel)for(int i=0;guia_fonte_saude(i,&f);i++)if(!strcmp(f.chave,gv_fonte[0]?gv_fonte:guia_canal_fonte(gv_lin))){snprintf(source,sizeof source,"%s",f.nome);break;}
+  if(channel)for(int i=0;guia_fonte_saude(i,&f);i++)if(!strcmp(f.chave,gv_fonte[0]?gv_fonte:guia_canal_fonte(channel->raw_idx))){snprintf(source,sizeof source,"%s",f.nome);break;}
   float right=GV_META_R;
   float metadata=channel?stream_footer_at(channel->nome,source,"",1,right):0;
   float avail=GV_W-metadata;
@@ -2655,14 +2705,11 @@ static void gv_chips_row(void){
 }
 
 /* --- barra lateral: Biblioteca e Categorias ------------------------------ */
-/* Ordem do D-pad na lateral: 0-4 Biblioteca, 6-9 categorias, 10-11 rodape. */
-/* Lateral: Favoritos, Todos ao vivo, Suas pastas (2..4) e as categorias
- * (6..13). Vistos recentemente, Adicionados, Ordem e Mostrar/ocultar ficam
- * fora ate o guia ter esses dados. */
+/* Ordem do D-pad na lateral: 2-3 Biblioteca, 6-13 categorias. */
 #define GV_SB_N (6+GV_NCAT)
 /* gv_sb carries the absolute category index (6+i); gv_cat_off picks the
  * eight rows that are drawn. The D-pad scrolls the window under the focus. */
-static int gv_sb_tem(int idx){return (idx>=2&&idx<5)||(idx>=6&&idx<6+gv_cats);}
+static int gv_sb_tem(int idx){return (idx>=2&&idx<4)||(idx>=6&&idx<6+gv_cats);}
 static int gv_sb_ativo(int idx){
   if(idx==2)return !strcmp(gv_grupo,GV_FAV);
   if(idx==3)return !gv_grupo[0];
@@ -2676,8 +2723,8 @@ static void gv_cat_scroll(void){
   if(gv_cat_off>gv_cats-GV_CAT_WIN)gv_cat_off=gv_cats>GV_CAT_WIN?gv_cats-GV_CAT_WIN:0;
 }
 static GfxRect gv_sb_rect(int idx,float base){
-  float ycat=base+58+3*54+14;
-  if(idx<5)return (GfxRect){GV_X+12,base+58+(idx-2)*54,GV_SB_W-24,48};
+  float ycat=base+58+2*54+14;
+  if(idx<4)return (GfxRect){GV_X+12,base+58+(idx-2)*54,GV_SB_W-24,48};
   return (GfxRect){GV_X+12,ycat+62+(idx-6-gv_cat_off)*50,GV_SB_W-24,44};
 }
 static const char *gv_cat_icone(const char *n){
@@ -2724,13 +2771,13 @@ static void gv_sidebar(float base){
   else gv_gside.ok=0;
   char nb[24];
   gv_label(TXT_ILHA_NOME,i18n("Biblioteca"),GV_X+26,base+20,300,0);
-  const char *nomes[]={"Favoritos","Todos ao vivo","Suas pastas"};
-  const char *icons[]={"aj_star","aj_tv-minimal-play","aj_folders"};
-  for(int i=0;i<3;i++){
-    const char *cnt=i==0?(snprintf(nb,sizeof nb,"%d",gv_favs),nb):i==1?(snprintf(nb,sizeof nb,"%d",gv_total_n),nb):NULL;
+  const char *nomes[]={"Favoritos","Todos ao vivo"};
+  const char *icons[]={"aj_star","aj_tv-minimal-play"};
+  for(int i=0;i<2;i++){
+    const char *cnt=i==0?(snprintf(nb,sizeof nb,"%d",gv_favs),nb):(snprintf(nb,sizeof nb,"%d",gv_total_n),nb);
     gv_side_row(2+i,icons[i],i18n(nomes[i]),cnt,1302+i,base);
   }
-  float y=base+58+3*54+14;
+  float y=base+58+2*54+14;
   gfx_cor((GfxRect){GV_X+24,y,GV_SB_W-48,1},0,1,1,1,.08f);
   snprintf(nb,sizeof nb,"%d",gv_cats_total);
   gv_label(TXT_ILHA_NOME,i18n("Categorias"),GV_X+26,y+16,220,0);
@@ -2742,7 +2789,7 @@ static void gv_sidebar(float base){
     gv_side_row(6+c,gv_cat_icone(gv_cat[c]),gv_cat[c],nb,1320+c,base);
   }
   /* Scroll hints when the list does not fit in the visible rows. */
-  float ycat=base+58+3*54+14;
+  float ycat=base+58+2*54+14;
   if(gv_cat_off>0)gfx_icone((GfxRect){GV_X+GV_SB_W-56,ycat+36,22,22},"aj_chevron-up",.6,.6,.6,1);
   if(gv_cat_off+GV_CAT_WIN<gv_cats)gfx_icone((GfxRect){GV_X+GV_SB_W-56,ycat+62+GV_CAT_WIN*50,22,22},"aj_chevron-down",.6,.6,.6,1);
   gfx_sem_transformar();gfx_opacidade_grupo=side_alpha;
@@ -3089,12 +3136,12 @@ static void gv_vazio(void){
       if(guia_fonte_ligada(i))continue;
       if(n++<gv_empty_offset)continue;
       if(row==4)break;
-      if(!row&&focus<1700&&gv_zone!=5&&gv_zone!=4)focus=4000+i;
+      if(!row&&focus<1100&&gv_zone!=5&&gv_zone!=4)focus=4000+i;
       float y=GV_BASE+160+row++*100;
       gv_label(TXT_ILHA_NOME,source.nome,GV_MX+32,y+17,850,1);
       gv_button(4000+i,i18n("Ligar fonte"),"aj_power",GV_MX+1000,y,260,0,0);
     }
-    if(!row&&focus<1700&&gv_zone!=5&&gv_zone!=4)focus=1799;
+    if(!row&&focus<1100&&gv_zone!=5&&gv_zone!=4)focus=1799;
     float y=GV_BASE+600;
     gv_button(1799,i18n("Gerenciar fontes"),"aj_sliders-horizontal",GV_MX+10,y,340,0,0);
     if(on)gv_button(1710,i18n("Tentar novamente"),"aj_rotate-cw",GV_MX+370,y,300,0,0);
@@ -3104,9 +3151,9 @@ static void gv_vazio(void){
   }
   gv_label(TXT_TITULO2,i18n("Adicione sua primeira fonte"),GV_MX+10,GV_BASE+28,1000,0);
   gv_label(TXT_ILHA_CORPO,i18n("O Nuvio não inclui canais. Use as listas que o seu provedor entregou."),GV_MX+10,GV_BASE+94,1300,1);
-  const char *ts[]={"Lista M3U","Acesso Xtream","Guia XMLTV"};
+  const char *ts[]={"Lista M3U","Conta Xtream","Guia XMLTV"};
   const char *ds[]={"Um endereço .m3u ou .m3u8 com a sua lista de canais.","Servidor, usuário e senha do seu provedor.","Programação dos canais que você já tem."};
-  const char *bs[]={"Digitar URL","Informar acesso","Digitar URL"};
+  const char *bs[]={"Adicionar por URL…","Configurar","Adicionar por URL…"};
   const char *icons[]={"aj_link","aj_key","aj_file-text"};
   float cw=fminf(464,(GV_MW-48)/3);   /* TV: always 464 */
   for(int i=0;i<3;i++){
@@ -3216,7 +3263,7 @@ static void gv_opcoes_sheet(void){
   gv_opt(1910,"aj_star",i18n(c->fav?"Remover dos favoritos":"Adicionar aos favoritos"),NULL,x,320,536,76);
   {EpgProg *p=gv_prog(c);
    gv_opt(1911,"aj_bell",i18n("Criar lembrete"),p?p->titulo:i18n("Sem programação"),x,404,536,76);}
-  gv_opt(1912,"aj_calendar",i18n("Vincular guia manualmente"),NULL,x,488,536,76);
+  gv_opt(1912,"aj_layout-dashboard",i18n("Multiview"),NULL,x,488,536,76);
 }
 static void gv_canal_opcoes_sheet(void){
   gv_dim(0,.42f);
@@ -3265,7 +3312,7 @@ static void gv_aj_target(int id,GfxRect r){
   float k=gv_aj_scale();r.x*=k;r.y*=k;r.w*=k;r.h*=k;
   ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,id,0);gv_registra(id,r.x,r.y,r.w,r.h);
 }
-static const int gv_aj_ids[]={1936,1940,1942,1944,1945,1947,1948,1949,1937,1938,1939};
+static const int gv_aj_ids[]={1936,1940,1942,1944,1945,1947,1948,1949,1937,1938,1939,1959};
 static const char *gv_aj_title(int sub){
   return i18n(sub==1942?"Tamanho da prévia":sub==1944?"Quando iniciar a prévia":sub==1947?"Alcance do guia":sub==1937?"Gerenciar fontes":sub==1949?"Saúde do EPG":"Opções da grade");
 }
@@ -3328,14 +3375,15 @@ static void gv_ajustes_sheet(void){
   if(gv_reg)ponteiro_camada();
   gv_aj_target(1936,back);
   gv_aj_body=(GfxRect){x,y+124,w,h-144};
-  float end=gv_aj_sub?(gv_aj_sub==1937||gv_aj_sub==1949?852:410):980;
+  float end=gv_aj_sub?(gv_aj_sub==1937||gv_aj_sub==1949?852:gv_aj_sub==1947?476:410):1050;
   float limit=fmaxf(0,end-124-gv_aj_body.h),fy=-1;
   if(!gv_aj_sub){
-    const float rows[]={0,162,232,302,372,504,574,706,776,846,916};
-    for(int i=1;i<11;i++)if(gv_aj_ids[i]==focus)fy=rows[i];
+    const float rows[]={0,162,232,302,372,504,574,706,776,846,916,986};
+    for(int i=1;i<12;i++)if(gv_aj_ids[i]==focus)fy=rows[i];
   }else if(gv_aj_sub==1942||gv_aj_sub==1944||gv_aj_sub==1947){
     int first=gv_aj_sub==1942?1941:gv_aj_sub==1944?1943:1946;
     if(focus==first||focus==first+1)fy=194+(focus-first)*76;
+    else if(gv_aj_sub==1947&&focus==1958)fy=194+2*76;
   }else if(focus>=1985&&focus<1991)fy=194+(focus-1985)*76;
   else if(focus==1955||focus==1975)fy=688;
   else if(focus==1956||focus==1957)fy=788;
@@ -3359,12 +3407,12 @@ static void gv_ajustes_sheet(void){
     if(sub==1942||sub==1944||sub==1947){
       const char *a=sub==1942?"Cartão":sub==1944?"Ao destacar":"Um dia";
       const char *b=sub==1942?"Grande":sub==1944?"Ao selecionar":"Três dias";
-      const char *c=sub==1947?"Sete dias":NULL;
+      const char *c=sub==1947?"7 dias":NULL;
       int first=sub==1942?1941:sub==1944?1943:1946;
       gv_aj_row(first,"aj_monitor",i18n(a),NULL,NULL,-1,sel==first,x,y+194,w);
       gv_aj_row(first+1,"aj_monitor",i18n(b),NULL,NULL,-1,sel==first+1,x,y+270,w);
       if(c) gv_aj_row(1958,"aj_monitor",i18n(c),NULL,NULL,-1,sel==1958,x,y+346,w);
-      if(sub!=1942)gv_label(TXT_ILHA_SUB,i18n(sub==1947?"Menos dias usam menos memória.":"Escolha quando um vídeo começa."),x+18,y+374,w-36,1);
+      if(sub!=1942)gv_label(TXT_ILHA_SUB,i18n(sub==1947?"Menos dias usam menos memória.":"Escolha quando um vídeo começa."),x+18,y+(sub==1947?426:374),w-36,1);
     }else{
       GuiaFonteSaude source;int n=0;
       for(;n<6&&guia_fonte_saude(gv_aj_source_off+n,&source);n++){
@@ -3387,14 +3435,15 @@ static void gv_ajustes_sheet(void){
   gv_aj_row(1945,"aj_volume-2",i18n("Prévia sem som"),NULL,NULL,ajustes_guia_previa_sem_som(),0,x,y+372,w);
   gfx_cor((GfxRect){x+18,y+454,w-36,1},0,1,1,1,.08f);
   plrui_kicker(i18n("Aparência"),x+18,y+474,154,156,158,1);
-  gv_aj_row(1947,"aj_calendar-days",i18n("Alcance do guia"),i18n(epg_memoria_baixa()?"Menos dias usam menos memória. Em Automático com pouca RAM, o guia mostra só as próximas 24 horas.":"Menos dias usam menos memória."),i18n(ajustes_guia_dias()==7?"Sete dias":ajustes_guia_dias()==3?"Três dias":"Um dia"),-1,0,x,y+504,w);
-  gv_aj_row(1948,"aj_palette",i18n("Material Glass"),NULL,NULL,ajustes_vidro(),0,x,y+574,w);
+  gv_aj_row(1947,"aj_calendar-days",i18n("Alcance do guia"),i18n(epg_memoria_baixa()?"Menos dias usam menos memória. Em Automático com pouca RAM, o guia mostra só as próximas 24 horas.":"Menos dias usam menos memória."),i18n(ajustes_guia_dias()==7?"7 dias":ajustes_guia_dias()==3?"Três dias":"Um dia"),-1,0,x,y+504,w);
+  gv_aj_row(1948,"aj_palette",i18n("Interface de vidro"),NULL,NULL,ajustes_vidro(),0,x,y+574,w);
   gfx_cor((GfxRect){x+18,y+656,w-36,1},0,1,1,1,.08f);
   plrui_kicker(i18n("Guia"),x+18,y+676,154,156,158,1);
   gv_aj_row(1949,"aj_calendar",i18n("Saúde do EPG"),NULL,NULL,-1,0,x,y+706,w);
   gv_aj_row(1937,"aj_settings-2",i18n("Gerenciar fontes"),NULL,NULL,-1,0,x,y+776,w);
   gv_aj_row(1938,"aj_shield-check",i18n("Controle parental"),NULL,NULL,-1,0,x,y+846,w);
   gv_aj_row(1939,"aj_layout-dashboard",i18n("Multiview"),NULL,NULL,-1,0,x,y+916,w);
+  gv_aj_row(1959,"aj_activity",i18n("Diagnóstico da Live TV"),NULL,NULL,-1,0,x,y+986,w);
   gfx_recorte_voltar(clip);
 }
 static void gv_pastas_sheet(void){
@@ -3500,7 +3549,16 @@ static void gv_busca_resultado(const SpotTVResultado *r){
   }
   if(r->tipo==SPOT_TV_CATEGORIA){gv_filtrar(r->id,"grade");return;}
   if(r->tipo==SPOT_TV_ESPORTE){
-    gv_go("esportes-hoje");gs_start();snprintf(query,sizeof query,"%s",r->nome);return;
+    const EspEvento *hit=NULL;
+    for(int i=0;!hit&&i<esportes_eventos_n();i++){const EspEvento *e=esportes_evento(i);if(e&&!strcmp(e->id,r->id))hit=e;}
+    for(int i=0;!hit&&i<esportes_favoritos_n();i++){const EspEvento *e=esportes_favoritos_evento(i);if(e&&!strcmp(e->id,r->id))hit=e;}
+    for(int i=0;!hit&&i<esportes_catalogo_n();i++)for(int j=0;!hit&&j<esportes_catalogo_eventos_n(i);j++){
+      const EspEvento *e=esportes_catalogo_evento(i,j);if(e&&!strcmp(e->id,r->id))hit=e;
+    }
+    gs_start();
+    if(hit)gs_event_open(hit);
+    else{gv_go("esportes-hoje");snprintf(query,sizeof query,"%s",r->nome);}
+    return;
   }
   gv_filtrar("","grade");
   int pos=0;
@@ -3571,7 +3629,7 @@ static void gv_screen(void){
   gv_side=anim_mola2(&gv_side_v,gv_side,gv_side_open?1:0,gv_dt,T21_SCROLL);
   int topo=gv_lista();   /* Tabs and content share the same focus registry. */
   gv_gfolha_visto=0;
-  gv_reg=topo;
+  gv_reg=topo&&!ov;
   if(gv_sports()&&ov)gv_reg=0;
   gv_topbar();
   if(!gv_sports())gv_chips_row();
@@ -3581,11 +3639,11 @@ static void gv_screen(void){
   gfx_opacidade_grupo=og*pa;
   if(pa<1)gfx_transformar(960,540,1,0,18*(1-pa));
   if(!gv_total_n&&!gv_sports()){
-    gv_reg=1;gv_vazio();gv_reg=0;
+    gv_reg=!ov;gv_vazio();gv_reg=0;
     gfx_sem_transformar();gfx_opacidade_grupo=og;
     gv_sidebar(base);
   }else{
-    gv_reg=topo&&gv_side_open;if(!gv_sports()||gv_side_open)gv_sidebar(base);gv_reg=0;
+    gv_reg=topo&&gv_side_open&&!ov;if(!gv_sports()||gv_side_open)gv_sidebar(base);gv_reg=0;
     int esp=!strncmp(ov?gv_pagina:screen,"esportes-",9);
     if(esp){
       if(ov){gfx_sem_transformar();gfx_opacidade_grupo=og;gv_como(gv_pagina,gv_sports_screen);}
@@ -3596,22 +3654,22 @@ static void gv_screen(void){
       else{gv_hero(base);gv_dock(base,gv_hh);gv_grid(base);}
       gfx_sem_transformar();gfx_opacidade_grupo=og;
     }
-    if(ov||sai){
-      /* Folha: um so veu e a ilha crescendo de .96 com o fade (T21); ao fechar,
-       * encolhe e some pela rampa de saida. */
-      int e2=ov?err:!strcmp(gv_sai,"fontes-erro")&&gv_fonte_falha(&falha);
-      gv_dim(e2?248:0,e2?.5f:.42f);
-      gv_sem_veu=1;
-      if(sai_sob)gv_como(gv_sai,gv_fantasma);
-      if(ov){gv_reg=1;gv_folha_em(anim_suave(gv_folha_t));gv_reg=0;}
-      if(sai&&!sai_sob)gv_como(gv_sai,gv_fantasma);
-      gv_sem_veu=0;
-    }
-    /* error strip above the veil, after the sheet: the sheet takes first focus */
-    if(err){gv_reg=1;gv_strip();gv_reg=0;}
   }
+  if(ov||sai){
+    /* Folha: um so veu e a ilha crescendo de .96 com o fade (T21); ao fechar,
+     * encolhe e some pela rampa de saida. */
+    int e2=ov?err:!strcmp(gv_sai,"fontes-erro")&&gv_fonte_falha(&falha);
+    gv_dim(e2?248:0,e2?.5f:.42f);
+    gv_sem_veu=1;
+    if(sai_sob)gv_como(gv_sai,gv_fantasma);
+    if(ov){gv_reg=1;gv_folha_em(anim_suave(gv_folha_t));gv_reg=0;}
+    if(sai&&!sai_sob)gv_como(gv_sai,gv_fantasma);
+    gv_sem_veu=0;
+  }
+  /* error strip above the veil, after the sheet: the sheet takes first focus */
+  if(err){gv_reg=1;gv_strip();gv_reg=0;}
   if(strcmp(screen,"ajustes")&&gv_lista()&&!gv_side_open&&num_focus){int ok=0;for(int i=0;i<num_focus;i++)if(next_focus[i]==focus)ok=1;
-    if(!ok){focus=next_focus[0];if(topo)for(int i=0;i<num_focus;i++)if(next_focus[i]>=2000){focus=next_focus[i];break;}}}
+    if(!ok){int sp=gv_sports();focus=next_focus[0];if(sp||(!gv_total_n&&!ov))for(int i=0;i<num_focus;i++)if(next_focus[i]>=(sp?2000:1700)){focus=next_focus[i];break;}}}
   if(gv_side_open&&ov){gv_reg=0;gv_sidebar(base);}
   if(!gv_gfolha_visto)gv_gfolha.ok=0;
 }
@@ -3704,19 +3762,30 @@ static int gv_activate(void){
     if(focus==1910||focus==1920){guia_alternar_favorito(c->id);gv_snap_force=1;gv_voltar();}
     else if(focus==1911||focus==1926){EpgProg *p=gv_prog(c);if(p&&p->ini>time(NULL))gv_lembrete(c,p);else{
         EpgProg nx;if(guia_programa_proximo(c->id,time(NULL),0,&nx)){GVCh k=*c;gv_lembrete(&k,&nx);}}gv_voltar();}
-    else if(focus==1912)gv_go("canal-opcoes");
+    else if(focus==1912){
+      GVCh sel=*c;gv_voltar();g5ui_open("multiview-2");
+      memset(&mv_items[0],0,sizeof mv_items[0]);mv_items[0].kind=G5_LIVE;mv_items[0].age=-1;
+      snprintf(mv_items[0].id,sizeof mv_items[0].id,"%s",sel.id);
+      snprintf(mv_items[0].name,sizeof mv_items[0].name,"%s",sel.nome);
+      snprintf(mv_items[0].poster,sizeof mv_items[0].poster,"%s",sel.logo);
+      snprintf(mv_items[0].group,sizeof mv_items[0].group,"%s",sel.grupo);
+      snprintf(mv_items[0].source,sizeof mv_items[0].source,"%s",sel.base);
+      const char *fk=guia_canal_fonte(sel.raw_idx);
+      snprintf(mv_fonte[0],sizeof mv_fonte[0],"%s",fk?fk:"");
+      mv_main=0;mv_count=1;mv_born[0]=SDL_GetTicks();mv_main_req=0;
+    }
     return 1;}
   if(gv_sheet()||!strncmp(screen,"epg-",4)){
     if(!strcmp(screen,"ajustes")){
       if(focus==1936){gv_voltar();return 1;}
-      if(!gv_aj_sub&&focus==1937){g5ui_open("fontes-gerenciar");return 1;}
+      if(!gv_aj_sub&&focus==1937){sources_options=0;g5ui_open("fontes-gerenciar");return 1;}
       if(!gv_aj_sub&&(focus==1942||focus==1944||focus==1947||focus==1949)){gv_aj_open(focus);return 1;}
       if(gv_aj_sub==1937||gv_aj_sub==1949){
         if(focus>=1985&&focus<1991){
           if(gv_aj_sub==1937){guia_fonte_alternar(gv_aj_source_off+focus-1985);gv_snap_force=1;}
           else epg_recarregar();
         }else if(focus==1955)g5ui_open("setup-tipo");
-        else if(focus==1975)gv_go("epg-verificando");
+        else if(focus==1975)input(4,"URL XMLTV",draft.xmltv,1);
         else if(focus==1956||focus==1957){gv_aj_source_off+=focus==1956?-6:6;focus=1985;gv_gfolha.ok=0;}
         return 1;
       }
@@ -3727,36 +3796,44 @@ static int gv_activate(void){
       else if(focus==1945)ajustes_definir_guia_previa_sem_som(!ajustes_guia_previa_sem_som());
       else if(focus==1946||focus==1947||focus==1958){ajustes_definir_guia_dias(focus==1958?7:focus==1947?3:1);gv_tdesl=0;gv_tfoc=0;gv_snap_force=1;epg_recarregar();}
       else if(focus==1948)ajustes_definir_vidro(!ajustes_vidro());
-      else if(focus==1949)gv_go("epg-saude");
-      else if(focus==1937){sources_options=0;g5ui_open("fontes-gerenciar");}
       else if(focus==1938)want_pin(1);
       else if(focus==1939)g5ui_open("multiview-2");
+      else if(focus==1959){
+        c=gv_canal_focado_ou_primeiro();
+        snprintf(livetv_diag_canal,sizeof livetv_diag_canal,"%s",c?c->id:"");
+        livetv_diag_pedida=1;
+      }
     }else if(!strcmp(screen,"pastas")){
       /* sem pastas ainda: nada a abrir */
     }else if(!strncmp(screen,"epg-",4)&&strcmp(screen,"epg-saude")){
       if(focus==1960)gv_voltar();else if(focus==1961)gv_go("epg-verificando");
     }else if(!strcmp(screen,"epg-saude")){
-      if(focus==1975)gv_go("epg-verificando");
+      if(focus==1975)input(4,"URL XMLTV",draft.xmltv,1);
       else if(focus>=1970&&focus<1973){epg_recarregar();gv_voltar();}
     }
     return 1;}
   if(!strcmp(screen,"fontes-erro")){
     if(focus>=1990&&focus<1993)gv_go("epg-verificando");
     else if(focus==1710){guia_recarregar(0);gv_voltar();}
-    else if(focus==1711)gv_go("erros");
-    else gv_voltar();return 1;}
+    else if(focus==1711){
+      c=gv_canal_focado_ou_primeiro();
+      snprintf(livetv_diag_canal,sizeof livetv_diag_canal,"%s",c?c->id:"");
+      livetv_diag_pedida=1;
+    }else gv_voltar();return 1;}
   if((!strcmp(screen,"vazio")||!gv_total_n)&&!gv_sports()&&focus>=1700){
     GuiaFonteSaude source;
     if(focus>=4000&&guia_fonte_saude(focus-4000,&source)&&!guia_fonte_ligada(focus-4000)){
       if(guia_fonte_alternar(focus-4000)){gv_snap_force=dirty=1;gv_zone=0;focus=-1;if(!strcmp(screen,"vazio"))gv_go("grade");}
     }else if(focus==1797||focus==1798){gv_empty_offset+=focus==1797?-4:4;focus=-1;}
     else if(focus==1710){guia_recarregar(0);gv_snap_force=1;}
+    else if(focus==1700||focus==1701){use_saved=0;draft.type=focus==1700?1:0;draft.live=draft.movies=draft.series=draft.epg=1;g5ui_open("setup-credenciais");}
+    else if(focus==1702){input(4,"URL XMLTV",draft.xmltv,1);}
     else g5ui_open("fontes-gerenciar");
     return 1;
   }
-  int topo=gv_sports()&&((focus>=1100&&focus<1108)||(focus>=1200&&focus<1206)||(focus>=1302&&focus<1305)||(focus>=1320&&focus<1320+gv_cats));
+  int topo=(focus>=1100&&focus<1108)||(focus>=1200&&focus<1300)||(gv_sports()&&((focus>=1302&&focus<1305)||(focus>=1320&&focus<1320+gv_cats)));
   if(topo){
-    if(focus<1108)gv_zone=5;else if(focus<1206){gv_zone=4;gv_chipi=focus-1200;}
+    if(focus<1108)gv_zone=5;else if(focus<1300){gv_zone=4;gv_chipi=focus-1200;}
     else{gv_zone=3;gv_sb=focus<1305?focus-1300:focus-1314;}
   }
   if(gv_sports()&&!topo)return gs_activate();
@@ -3767,7 +3844,7 @@ static int gv_activate(void){
     else if(id==2)gv_go("esportes-ligas");
     else if(id==3)g5ui_open("vod-filmes");
     else if(id==4)gv_go("busca");
-    else if(id==5)g5ui_open("fontes-gerenciar");
+    else if(id==5){sources_options=0;gv_go("ajustes");}
     else if(id==6)g5ui_open("multiview-2");
     else if(id==7)minha_noite_pedida=1;
     return 1;}
@@ -3849,6 +3926,7 @@ static void gv_mover_linha(int d){
   gv_lin=l;gv_janela();
 }
 static void gv_side_enter(void){
+  if(!gv_total_n&&!gv_sports())return;
   gv_exit_armed=0;
   if(gv_zone!=3){gv_return_zone=gv_zone;gv_return_focus=focus;}
   gv_side_open=1;gv_zone=3;if(!gv_sb_tem(gv_sb))gv_sb=3;
@@ -3859,7 +3937,7 @@ static void gv_ajustes_move(SDL_Keycode k){
 #ifdef NV_TOUCH_UI
   toquerol_limpar(&gv_aj_touch);
 #endif
-  int ids[12],n=0;
+  int ids[16],n=0;
   if(!gv_aj_sub){memcpy(ids,gv_aj_ids,sizeof gv_aj_ids);n=sizeof gv_aj_ids/sizeof *gv_aj_ids;}
   else{
     ids[n++]=1936;

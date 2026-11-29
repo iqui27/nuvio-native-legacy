@@ -93,6 +93,7 @@ static int uxRequisito(int op) {
     case AJ_POSTER_CHAVE: case AJ_POSTER_MODELO: case AJ_POSTER_TESTAR:
     case AJ_ADDON_POSTER: return AJ_POSTER_PROV;
     case AJ_ADDON_LOGO: return lig(AJ_TMDB_LIGADO) ? AJ_TMDB_ARTE : AJ_TMDB_LIGADO;
+    case AJ_TIMESHIFT_LOCAL: return AJ_LIVETV_PROXY;
     default: return -1;
   }
 }

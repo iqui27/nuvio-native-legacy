@@ -88,7 +88,7 @@ void glem_passo(float dt, Uint32 agora) {
       int sport=!strncmp(aCanal,"sport:",6)||!strncmp(aBase,"sports|",7);
       // Jogo com canal achado: deixa de ser aviso e segue como programa do guia.
       if(sport&&canalDoJogo&&canalDoJogo(l,aCanal,sizeof aCanal,aNome,sizeof aNome,aBase,sizeof aBase))sport=0;
-      if(sport){snprintf(aTexto,sizeof aTexto,"%s · %s",aTitulo,aNome);aCanal[0]=aBase[0]=0;}
+      if(sport){snprintf(aTexto,sizeof aTexto,"%s · %s",aTitulo,i18n(aNome));aCanal[0]=aBase[0]=0;}
       else snprintf(aTexto, sizeof aTexto, i18n("%s começa agora no %s"), aTitulo, aNome);
       lembrete_marcar_avisado(i);
       abrir(sport||vendoCanal(aCanal) ? 2 : 1, agora);

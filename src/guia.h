@@ -95,6 +95,7 @@ void guia_fechar(void);
 int  guia_preview_no_ar(void);
 int  guia_preview_ligado(void);
 void guia_definir_preview(int ligado);
+void guia_definir_res_preferida(int opcao);
 // The id of the channel playing in the guide preview, or "".
 const char *guia_preview_id(void);
 

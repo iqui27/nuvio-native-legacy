@@ -338,6 +338,20 @@ static const char *uxSinonimos(int op) {
       return "seekr miniatura barra tempo previa avanco retrocesso";
     case AJ_GUIA_PREVIA_GRANDE:
       return "guia tv previa preview grande pequena tamanho hero destaque video canto";
+    case AJ_GUIA_PREVIA_DESTACAR:
+      return "guia tv previa preview iniciar destacar selecionar";
+    case AJ_GUIA_PREVIA_SOM:
+      return "guia tv previa preview som mudo audio volume";
+    case AJ_GUIA_DIAS:
+      return "guia tv alcance dias epg programacao memoria ram";
+    case AJ_LIVETV_AGRUPAR:
+      return "guia tv agrupar variantes fontes canais fhd hd sd";
+    case AJ_GUIA_ORDEM:
+      return "guia tv ordem canais categorias contas";
+    case AJ_EPG_MEMORIA:
+      return "guia tv epg programacao memoria ram automatica baixa";
+    case AJ_TIMESHIFT_LOCAL:
+      return "live tv timeshift pausar voltar pendrive usb gravar proxy ao vivo";
     case AJ_MINIATURA_RES: case AJ_PREVIA_PROVEDOR: case AJ_OPENSEEK_SERVIDOR: case AJ_OPENSEEK_PAREAR: case AJ_OPENSEEK_ESTADO:
     case AJ_OPENSEEK_COMPART: case AJ_OPENSEEK_AJ_M30: case AJ_OPENSEEK_AJ_M5: case AJ_OPENSEEK_AJ_M1: case AJ_OPENSEEK_AJ_P1: case AJ_OPENSEEK_AJ_P5: case AJ_OPENSEEK_AJ_P30: case AJ_OPENSEEK_DESFAZER: case AJ_OPENSEEK_REJEITAR:
       return "openseek convite biblioteca compartilhada convidado ajuste seekr servidor proprio miniatura barra tempo previa parear pareamento nas";

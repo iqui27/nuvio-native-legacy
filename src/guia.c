@@ -3861,7 +3861,7 @@ int guia_preview_no_ar(void) {
 }
 const char *guia_preview_id(void) { return previewId; }
 int guia_preview_ligado(void) { if (!previewLido) previewLer(); return previewLigado; }
-void guia_definir_preview(int ligado) { previewLigado = ligado; previewGravar(); }
+void guia_definir_preview(int ligado) { previewLigado = ligado; previewGravar(); if (!ligado) previewParar(); }
 
 // A faixa de programas do canal pela MESMA cascata e o MESMO fuso do guia (M6).
 int guia_programa_faixa(const char *id, time_t de, time_t ate, EpgProg *out, int cap) {

@@ -28,6 +28,7 @@
 #include "mediaurl.h"
 #include "horafmt.h"
 #include "player.h"
+#include "guialembrete.h"
 #include "app.h"
 #include "addonguia.h"
 #include "juntos.h"
@@ -1635,7 +1636,7 @@ void player_definir_episodio(int t, int e) {
   if (sessaoPassiva && passivaPct > 0 && t == passivaT && e == passivaE) retomarPct = passivaPct;
 #ifdef NV_ANDROID
   retomarSeg = 0.0;
-  if (!sessaoRewatch && c && retomarPct > 0) {
+  if (!sessaoRewatch && !sessaoPassiva && c && retomarPct > 0) {
     char chave[48]; ProgRegistro r;
     int serie = !strcmp(c->tipo, "series");
     prog_chave(chave, sizeof chave, c->imdb, serie ? t : 0, serie ? e : 0);
@@ -2544,7 +2545,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
     if (url && *url && !bloqueado) {
       farolFonteRegistrar(url, video_cabecalhos()[0] != 0);
       const char *u = directcache_preparar(url, video_cabecalhos(), dc, sizeof dc);
-      avTsArmar(ehCanal());
+      avTsArmar(ehCanal() && !mini && !miniGuia);
       comVideo = video_tocar(proxyts_resolver(u, px, sizeof px));
     } else comVideo = 0; }
   zerarAssistido();
@@ -2788,7 +2789,7 @@ static void tocarFonteInterno(const char *url) {
   cacheboost_backend_buffer(cacheboost_buffer_mb(ajustes_buffer_preset(), memlog_livre_mb()));
   { char px[96], dc[NV_MEDIA_URL_MAX];
     const char *playUrl = url && *url ? directcache_preparar(url, video_cabecalhos(), dc, sizeof dc) : url;
-    avTsArmar(ehCanal());
+    avTsArmar(ehCanal() && !mini && !miniGuia);
 #ifdef NV_ANDROID
     // app.c define episodio e "do inicio" antes de entregar a fonte. O
     // instante viaja junto da URL, nunca numa variavel pendente do Kotlin.
@@ -3079,6 +3080,10 @@ int   player_foco_na_barra(void) { return barraFoco; }
 // UP belongs to the player while controls are up (button row -> seek bar, bar ->
 // Skip Intro), the loading card expands, or the pause panel is shown.
 int   player_cima_dele(void) { return visivel || skipFoco || player_carregando() || pausao_visivel(); }
+int   player_overlay_ativo(void) {
+  return visivel || erroFonte || dvtela_ativa() || pausao_visivel() ||
+         posplay_visivel() || reacao_visivel() || skipFoco;
+}
 float player_fileira(void) { return fileira; }
 int   player_so_barra(void) { return soBarra && visivel; }
 float player_posicao_seg(void) { return posSeg; }
@@ -3488,7 +3493,7 @@ static void fecharSessao(int manter, int trocaFonte) {
   // ponto dele para o Retomar voltar no mesmo arquivo; concluido, sai.
   { PartesPonto pt; char alvoA[64];
     alvoStream(alvoA, sizeof alvoA);
-    if (!jaRetido && comVideo && !ehCanal() && partes_arquivo_de(alvoA, &pt)) {
+    if (!jaRetido && comVideo && !sessaoPassiva && !ehCanal() && partes_arquivo_de(alvoA, &pt)) {
       const PartesLista *sl = partes_sessao_de(alvoA) ? partes_sessao_lista() : NULL;
       int k = partes_sessao_indice(), nx = sl ? partes_seguinte(sl, k) : -1;
       if (assistiu) partes_ponto_esquecer(alvoA, sessao_usuario(), perfis_ativo());
@@ -3723,7 +3728,7 @@ static int podeReter(void) {
   // Desligado; nunca no perfil seguro). Sem ele a saida fecha a sessao na hora
   // e o Retomar reabre pela fonte guardada (fontevolta.h) — exceto o voo da
   // saida no Android, que segura o quadro parado ate pousar (reterSoVoo).
-  return !xtream_url_limitada(video_url_atual()) && (ajustes_manter_video() || reterSoVoo()) &&
+  return !sessaoPassiva && !xtream_url_limitada(video_url_atual()) && (ajustes_manter_video() || reterSoVoo()) &&
          comVideo && !ehCanal() && c && c->imdb[0] && !erroFonte &&
          video_pronto() && video_ativo() && !video_falhou() && !video_terminou() &&
          !video_conflito_recurso() && !video_reconectando() && video_url_atual()[0] &&
@@ -4996,6 +5001,7 @@ static void avRelogioAoVivo(Uint32 agora) {
   if (ehCanal() && avTsUsado && proxyts_e_url(video_url_atual()) && proxyts_timeshift_janela_s() <= 0) {
     avTsUsado = 0;
     avTsAbrir(0);
+    glem_aviso_curto(i18n("Voltar ao vivo"));
   }
   if (!ehCanal() || !avPodePausar()) { avLat0 = -1.0; avAtraso = 0.0; avPausaDesde = 0; return; }
   if (avTsLocal()) {   // o atraso e o da conexao aberta; pausado, soma o relogio
@@ -6662,7 +6668,7 @@ void player_atualizar(float dt, Uint32 agora) {
     // "o que achou"; a parte seguinte entra sozinha (app.c, vigiarPartes).
     int meio = partesMeio() || fimProprio;
     if (meio && posplay_visivel()) posplay_fechar();
-    if (!ehCanal() && !meio) {
+    if (!ehCanal() && !sessaoPassiva && !meio) {
       posplay_atualizar(dt, agora, posSeg, duracaoSeg, eSerie, idxAtual(),
                         eSerie && player_janela_proximo(0));
     }
@@ -6674,7 +6680,7 @@ void player_atualizar(float dt, Uint32 agora) {
     // a lista pode chegar tarde ou nao chegar).
     int listaConhecida = !eSerie ||
       (cat_n_episodios(idxAtual()) > 0 && !desc_episodios_carregando(idxAtual()));
-    if (!ehCanal() && !meio && ci && comVideo && video_pronto() && duracaoSeg >= 120.0f &&
+    if (!ehCanal() && !sessaoPassiva && !meio && ci && comVideo && video_pronto() && duracaoSeg >= 120.0f &&
         listaConhecida) {
       const CatEp *px = eSerie ? player_proximo_episodio() : NULL;
       double cr = credEfetivo();

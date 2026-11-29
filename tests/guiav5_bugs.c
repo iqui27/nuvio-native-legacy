@@ -181,7 +181,7 @@ int main(void) {
   CHECK(gs_live(-1,NULL,NULL,NULL)==0,"Sports search has an explicit empty result");
   query[0]=0;gs_page=0;focus=2700;
   gs_activate();
-  CHECK(guia_pediu_preview(&it),"Sports live card uses guide playback pipeline");
+  CHECK(guia_pediu_canal(&it),"Sports live card uses guide playback pipeline");
   source_loaded=0;draft.type=1;persist();
   CHECK(!source_loaded,"saving source settings does not mark an unfetched catalog loaded");
   snprintf(screen,sizeof screen,"vod-filmes");source_loaded=1;

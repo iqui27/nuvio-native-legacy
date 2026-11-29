@@ -1312,6 +1312,10 @@ static void trocarTela(Tela nova) {
   if (nova != TELA_CACA) cacaDoPerfil = 0;
   if (tela == TELA_AJUSTES) { if(routeOpening)ajustes_suspender();else ajustes_encerrar(); }
   if (tela == TELA_LIVETV_DIAG) livetvdiag_encerrar();
+  if (tela == TELA_GUIA && nova != TELA_GUIA) {
+    if (player_mini_no_guia_ativo()) player_fechar_mini();
+    g5ui_close();
+  }
   // Stop Profile updates while away; child routes retain focus for Back.
   if (tela == TELA_PERFIL) { if(routeOpening)perfil_suspender();else perfil_fechar(); }
   if (tela == TELA_ESPORTES) esportesui_fechar();
@@ -1963,7 +1967,8 @@ static int resolverCanalXtream(void) {
       s[n].altura = ord[j].altura;
       s[n].fileIdx = -1;
       n++;
-      if (n - inicio == 2 && salvoProxy < 0 && lembrado == 0) {
+      if (n - inicio == 2 && salvoProxy < 0 && lembrado == 0 &&
+          !(ajustes_timeshift_local() && ajustes_livetv_proxy())) {
         Stream tmp = s[inicio]; s[inicio] = s[inicio + 1]; s[inicio + 1] = tmp;
       }
     }
@@ -4482,6 +4487,8 @@ static int tocarMinhaNoite(const char *de) {
   k = cat_indice_por_imdb_tipo(e->id, e->tipo);
   if (k < 0 || !perfilPermiteReproduzir(k)) return 0;
   zapMarcar(de, MN_ID);
+  video_mv_parar_todos();
+  if (g5ui_active()) g5ui_close();
   if (player_aberto() || player_retido() || player_mini_ativo()) player_encerrar();
   if (detail_aberto()) detail_fechar();
   abrirPorIndice(k);
@@ -4536,8 +4543,8 @@ static int mnEvento(const SDL_Event *e) {
   ok = k == SDLK_RETURN || k == SDLK_KP_ENTER;
   voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || sc == NV_SCANCODE_BACK;
   if (!mnOferta) {
-    // O OK oferece; nao decide nada sozinho.
-    if (ok && !e->key.repeat) { mnOferta = 1; mnOfertaFoco = 0; return 1; }
+    // O OK oferece; nao decide nada sozinho, nem sequestra overlays do player.
+    if (ok && !e->key.repeat && !player_overlay_ativo()) { mnOferta = 1; mnOfertaFoco = 0; return 1; }
     return 0;
   }
   if (k == SDLK_LEFT || k == SDLK_RIGHT) { mnOfertaFoco = k == SDLK_RIGHT; return 1; }
@@ -7220,13 +7227,22 @@ void app_atualizar(float dt, Uint32 agora) {
   // do resultado sai da tela, e diagDaHome = 0 devolve a Ajustes.
   // DIAGNOSTICO DA LIVE TV: de Ajustes (Conteudo > Live TV) ou do VERDE no
   // guia. O Voltar devolve a quem abriu.
+  { static int ultProxyAjuste = -1, ultResAjuste = -1;
+    int px = ajustes_livetv_proxy(), rs = ajustes_livetv_resolucao();
+    if (ultProxyAjuste >= 0 && px != ultProxyAjuste) rotahost_limpar();
+    ultProxyAjuste = px;
+    if (rs != ultResAjuste) { ultResAjuste = rs; guia_definir_res_preferida(rs); }
+  }
   if (tela == TELA_AJUSTES && ajustes_pediu_livetv_diag()) {
     ltdDoGuia = 0;
     trocarTela(TELA_LIVETV_DIAG);
   }
-  if (tela == TELA_GUIA && guia_pediu_livetv_diag()) {
-    ltdDoGuia = 1;
-    trocarTela(TELA_LIVETV_DIAG);
+  { char diagCanal[128] = "";
+    if (tela == TELA_GUIA && (guia_pediu_livetv_diag() || g5ui_livetv_diag_requested(diagCanal, sizeof diagCanal))) {
+      if (diagCanal[0]) guia_focar_id(diagCanal);
+      ltdDoGuia = 1;
+      trocarTela(TELA_LIVETV_DIAG);
+    }
   }
   if (tela == TELA_LIVETV_DIAG && livetvdiag_quer_sair()) {
     trocarTela(ltdDoGuia ? TELA_GUIA : TELA_AJUSTES);
@@ -7349,7 +7365,7 @@ void app_atualizar(float dt, Uint32 agora) {
 #ifdef NV_DESKTOP_UI
         trocarTela(TELA_ESPORTES);
 #else
-        trocarTela(TELA_GUIA); g5ui_open("esportes-ligas");
+        trocarTela(TELA_GUIA); if (tela == TELA_GUIA) g5ui_open("esportes-ligas");
 #endif
         break;
       // DIRETO PARA A TELA, e nao mais para o painel lateral. O item do menu
@@ -8631,7 +8647,9 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
   {CatItem it;if(aguardandoFonte!=2&&g5ui_multiview_channel(&it)){
-    float x,y,w,h;g5ui_multiview_rect(&x,&y,&w,&h);player_mini_no_guia(x,y,w,h);player_manter_mini();tocarCanal(&it);video_volume(100);
+    float x,y,w,h;
+    if(player_mini_no_guia_ativo())player_fechar_mini();
+    g5ui_multiview_rect(&x,&y,&w,&h);player_mini_no_guia(x,y,w,h);player_manter_mini();tocarCanal(&it);video_volume(100);
   }}
   { char idEsporte[128];
     if (aguardandoFonte != 2 && esportesui_pediu_canal(idEsporte, sizeof idEsporte)) {
@@ -8833,6 +8851,7 @@ void app_atualizar(float dt, Uint32 agora) {
     snprintf(fundoVoo, sizeof fundoVoo, "%s", ci ? ci->backdrop : "");
     snprintf(imdbSaiu, sizeof imdbSaiu, "%s", ci ? ci->imdb : "");
     { unsigned vivoAntes = ilhacart_vivo_seq();
+      int eraPassivo = player_passivo();
       if (!ajustes_saida_player_home() || !player_suspender()) player_encerrar();
       // Titulo visto: arma o aviso das Conquistas (so se ligado em Ajustes).
       if (player_saiu_visto()) conquistas_aviso_armar();
@@ -8843,7 +8862,7 @@ void app_atualizar(float dt, Uint32 agora) {
       // titulo terminado), o de sempre: na frente, local.
       cwRetidoSincronizar();
       // O indice CORRENTE do titulo (o player grava por ele, idxAtual).
-      if (imdbSaiu[0] && !cw_retido_exclui(imdbSaiu))
+      if (!eraPassivo && imdbSaiu[0] && !cw_retido_exclui(imdbSaiu))
         desc_continuar_otimista(cat_indice_vivo(idx, imdbSaiu));
       // MINIMIZAR NA ILHA (pedido do dono, 02/10): saiu no MEIO (esta saida
       // virou a atividade ao vivo, o criterio de home_retorno_vale) com o
@@ -9766,6 +9785,7 @@ void app_encerrar(void) {
   aguardandoFonte = 0;
   limparFonteVOD();
   player_encerrar();
+  proxyts_timeshift_encerrar();
   perdifio_encerrar();   // "O que eu perdi?": cancela o POST ao Gemini e junta o fio
   simkl_scrobble_drenar(3000);   // stop sem resposta fica em disco para retry
   legsync_destruir();   // F05: join dos fios do AutoSync, depois do player

@@ -902,7 +902,7 @@ void proxyts_timeshift_segurar(int segundos) {
 int proxyts_timeshift_janela_s(void) {
   int64_t j = 0;
   pthread_mutex_lock(&trava);
-  if (fluxoAtual && fluxoAtual->disco) j = tsd_janela_ms(fluxoAtual->disco, pxAgoraMs());
+  if (fluxoAtual && !fluxoAtual->encerrado && fluxoAtual->disco) j = tsd_janela_ms(fluxoAtual->disco, pxAgoraMs());
   pthread_mutex_unlock(&trava);
   return (int)(j / 1000);
 }
@@ -913,7 +913,7 @@ int proxyts_timeshift_url(int atrasS, char *saida, size_t n) {
   if (!saida || n < 56) return 0;
   pthread_mutex_lock(&trava);
   // Ao vivo (0) nao depende do disco: e a saida quando a gravacao falha.
-  temFluxo = fluxoAtual && fonteAtual[0] && (atrasS <= 0 || (fluxoAtual->disco && !fluxoAtual->disco->erro));
+  temFluxo = fluxoAtual && !fluxoAtual->encerrado && fonteAtual[0] && (atrasS <= 0 || (fluxoAtual->disco && !fluxoAtual->disco->erro));
   pthread_mutex_unlock(&trava);
   if (!temFluxo) return 0;
   snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u&atras=%d", porta, s, atrasS > 0 ? atrasS : 0);

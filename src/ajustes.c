@@ -1010,7 +1010,7 @@ static const char *V_ASS_PESO[]  = { "Automático", "Sempre completo", "Texto si
 static const char *V_FAROL_AVISOS[] = { "Só quando eu abrir", "Ligado" };
 static const char *V_SOURCE_BADGE_POSITION[] = { "No topo", "Embaixo" };
 static const char *V_GUIA_INICIO[] = { "Ao destacar", "Ao selecionar" };
-static const char *V_GUIA_DIAS[] = { "Um dia", "Três dias", "Sete dias" };
+static const char *V_GUIA_DIAS[] = { "Um dia", "Três dias", "7 dias" };
 static const char *V_LIGA_AUTO[] = { "Ligado", "Desligado", "Automático" };
 // Estilo da fileira de formato do player; o indice e o PLR_FMT_* de ajustes.h
 // e o gravado em "plrFormatoLocal".
@@ -2937,8 +2937,9 @@ static int ajIptvLinhaVisivel(int op) {
   int tipo=ajIptvCampoTipo(op);
   if(tipo)return iptvForm.tipo==tipo && (!iptvForm.nova || op!=AJ_XTREAM_CONTA);
   if(op==AJ_LIVETV_AGRUPAR || op==AJ_GUIA_CATEGORIAS || op==AJ_EPG_MEMORIA || op==AJ_GUIA_ORDEM || op==AJ_IPTV_ORDEM || op==AJ_GUIA_FONTE || op==AJ_GUIA_RECARREGAR || op==AJ_EPG_PAIS ||
+     op==AJ_ABRIR_TOCANDO || op==AJ_GUIA_PREVIA_GRANDE || op==AJ_GUIA_PREVIA_DESTACAR || op==AJ_GUIA_PREVIA_SOM || op==AJ_GUIA_DIAS ||
      op==AJ_LIVETV_DIAG || op==AJ_LIVETV_RES || op==AJ_LIVETV_ESPERA ||
-     op==AJ_LIVETV_FORMATO || op==AJ_LIVETV_MODO || op==AJ_LIVETV_PROXY)
+     op==AJ_LIVETV_FORMATO || op==AJ_LIVETV_MODO || op==AJ_LIVETV_PROXY || op==AJ_TIMESHIFT_LOCAL)
     return !iptvForm.tipo;
   return 1;
 }
@@ -3827,6 +3828,7 @@ static int ajOpcaoDisponivel(int op) {
   if (op == AJ_TIMESHIFT_LOCAL) return 0;
 #endif
   if (op == AJ_SESSAO_SALA) return !edPerfil;
+  if (op == AJ_MENU_ESPORTES && !layout_modo_mobile() && !layout_desktop_ativo()) return 0;
   if ((op == AJ_PECA || op == AJ_PECA_PAREAR) && !pecatv_disponivel()) return 0;
   if (op == AJ_PECA_PAREAR && valor[AJ_PECA] != 0) return 0;
   if (op == AJ_ARTE_TOM) return valor[AJ_TEMA] == AJ_TEMA_DINAMICA;

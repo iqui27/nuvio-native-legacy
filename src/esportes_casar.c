@@ -67,6 +67,9 @@ static void montarEvento(const Lembrete *l, Alvo *a) {
     for (int i = 0; i < esportes_jogos_seguidos_n(); i++) if (mesmo(esportes_jogo_seguido(i), mod, id, n)) { ev = *esportes_jogo_seguido(i); return; }
     for (int i = 0; i < esportes_favoritos_n(); i++) if (mesmo(esportes_favoritos_evento(i), mod, id, n)) { ev = *esportes_favoritos_evento(i); return; }
     for (int i = 0; i < esportes_eventos_n(); i++) if (mesmo(esportes_evento(i), mod, id, n)) { ev = *esportes_evento(i); return; }
+    for (int i = 0; i < esportes_catalogo_n(); i++)
+      for (int j = 0; j < esportes_catalogo_eventos_n(i); j++)
+        if (mesmo(esportes_catalogo_evento(i, j), mod, id, n)) { ev = *esportes_catalogo_evento(i, j); return; }
   }
   esportes_canal_evento_do_titulo(l->titulo, mod, l->ini, l->fim, &ev);
   // Lembrete.nome e o nome da liga: sem ele a grade de um jogo feminino nao casa.

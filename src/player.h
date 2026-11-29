@@ -190,6 +190,7 @@ int  player_pediu_faixas(void);   // CIMA no player abre audio/legendas
 int  player_carregando(void);
 // Exposto para regressao de D-pad: BAIXO na fileira deve fechar a barra.
 int  player_controles_visiveis(void);
+int  player_overlay_ativo(void);
 // Idem, para #121: foco na barra de tempo e a posicao que ela mostra.
 int   player_foco_na_barra(void);
 // 1 quando o CIMA e do player (controles na tela, "Pular abertura", cartao de

@@ -125,13 +125,14 @@ int main(int argc,char **argv){
     key(SDLK_ESCAPE);settle(w);key(SDLK_DOWN);assert(focus==1948);
     key(SDLK_RETURN);settle(w);assert(!ajustes_vidro());options_frame(w,dir,"solid");
     key(SDLK_RETURN);settle(w);key(SDLK_DOWN);assert(focus==1949);key(SDLK_DOWN);assert(focus==1937);
-    key(SDLK_RETURN);settle(w);options_frame(w,dir,"sources-submenu");assert(!strcmp(screen,"ajustes"));
-    key(SDLK_ESCAPE);assert(focus==1937);settle(w);
+    key(SDLK_RETURN);settle(w);assert(!strcmp(screen,"fontes-gerenciar"));
+    key(SDLK_ESCAPE);settle(w);options_frame(w,dir,"sources-submenu");assert(!strcmp(screen,"ajustes")&&focus==1937);
     key(SDLK_ESCAPE);assert(!strcmp(screen,"grade")&&focus==1105);settle(w);
     key(SDLK_RETURN);settle(w);assert(focus==1940);
     for(int i=0;i<9;i++){key(SDLK_DOWN);settle(w);}assert(focus==1939);
-    key(SDLK_DOWN);assert(focus==1939);key(SDLK_RIGHT);assert(focus==1939);key(SDLK_LEFT);assert(focus==1939&&!gv_side_open);
-    for(int i=0;i<9;i++){key(SDLK_UP);settle(w);}assert(focus==1940);
+    key(SDLK_DOWN);assert(focus==1959);key(SDLK_DOWN);assert(focus==1959);
+    key(SDLK_RIGHT);assert(focus==1959);key(SDLK_LEFT);assert(focus==1959&&!gv_side_open);
+    for(int i=0;i<10;i++){key(SDLK_UP);settle(w);}assert(focus==1940);
     key(SDLK_UP);assert(focus==1936);key(SDLK_RETURN);settle(w);assert(!strcmp(screen,"grade")&&focus==1105);
     puts("PASS: options open, spatial movement, picker selection/Back, toggle, material, sources, close and reopen");
   }else{key(SDLK_DOWN);settle(w);options_frame(w,dir,"submenu");focus=1945;settle(w);options_frame(w,dir,"toggle-focused");}
