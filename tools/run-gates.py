@@ -132,18 +132,17 @@ def resolve_merge_base(repo, base_ref, env):
 def touched_src_paths(repo, base_rev, env):
     paths = set()
     diff = subprocess.run(
-        ["git", "-C", str(repo), "diff", "--name-only", base_rev, "--", *SOURCE_DIFF_GLOBS],
-        text=True,
+        ["git", "-C", str(repo), "diff", "--name-only", "-z", base_rev, "--", *SOURCE_DIFF_GLOBS],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
     )
     if diff.returncode != 0:
-        return None, f"git diff --name-only returned rc={diff.returncode}: {diff.stderr.strip()}"
-    for line in diff.stdout.splitlines():
-        p = line.strip()
-        if p:
-            paths.add(p)
+        err = diff.stderr.decode("utf-8", errors="replace").strip()
+        return None, f"git diff --name-only returned rc={diff.returncode}: {err}"
+    for raw in diff.stdout.split(b"\0"):
+        if raw:
+            paths.add(os.fsdecode(raw))
 
     untracked = subprocess.run(
         ["git", "-C", str(repo), "ls-files", "-z", "--others", "--exclude-standard", "--", "src"],

@@ -117,6 +117,26 @@ PT = re.compile(
     r"coleção|colecao|gênero|genero|nudez|leve|moderado|severo)\b",
     re.IGNORECASE)
 
+PRINTF_FMT_RE = re.compile(
+    r"%(?:\d+\$)?[-+0-9#*]*(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
+)
+
+def contem_formato_printf(s):
+    """Detecta especificador printf real; percentual solto ("300%") nao e formato."""
+    i = 0
+    while i < len(s):
+        if s[i] != "%":
+            i += 1
+            continue
+        if i + 1 < len(s) and s[i + 1] == "%":
+            i += 2
+            continue
+        if PRINTF_FMT_RE.match(s, i):
+            return True
+        i += 1
+    return False
+
+
 def eh_frase(s):
     """Tem cara de frase de interface? Descarta formato puro, id, url, chave JSON."""
     if len(s) < 3: return False
@@ -919,7 +939,7 @@ def varrer():
             # inteiro na tela e basta a chave.
             chave_novidades = (rel.startswith("src/novidades/")
                                and RE_CAMPO_NOVIDADES.search(ctx) is not None)
-            if (not pencil and not chave_novidades and "%" in s
+            if (not pencil and not chave_novidades and contem_formato_printf(s)
                     and "i18n" not in ctx.split("(")[0][-40:] and "i18n" not in ctx):
                 if s not in IGNORAR:
                     faltando_i18n.setdefault(s, []).append(onde)

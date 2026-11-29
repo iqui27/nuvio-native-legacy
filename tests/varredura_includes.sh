@@ -128,6 +128,37 @@ def teste_novidades_percentual_traduzido(tmp):
     print("ok  novidades com % traduzido: edição não relacionada passa")
 
 
+def teste_percentual_traduzido_fora_novidades(tmp):
+    repo = novo_repo(tmp)
+    texto = "Cobertura de 85% a 130%, sem deslocar cartazes."
+    (repo / "src/idioma_tab.h").write_text(f'  {{ "{texto}", "" }},\n', encoding="utf-8")
+    alvo = repo / "src/legenda.inc"
+    alvo.write_text(
+        "static const Item ITENS[] = {\n"
+        f'  {{ .frase = "{texto}", .linhas = 2 }},\n'
+        "};\n",
+        encoding="utf-8")
+    base = commit_fixture(repo)
+    alvo.write_text(alvo.read_text(encoding="utf-8").replace(".linhas = 2", ".linhas = 3", 1), encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "PASS", f"percentual traduzido fora de novidades não pode virar formato printf:\n{detail}"
+    print("ok  percentual traduzido fora de novidades: edição não relacionada passa")
+
+
+def teste_path_unicode_modificado(tmp):
+    repo = novo_repo(tmp)
+    rel = "src/ação com espaço.inc"
+    alvo = repo / rel
+    alvo.write_text('static const char *X = "x";\n', encoding="utf-8")
+    base = commit_fixture(repo)
+    with alvo.open("a", encoding="utf-8") as f:
+        f.write('static const char *Y = "y";\n')
+    touched, touched_err = gates.touched_src_paths(repo, base, os.environ.copy())
+    assert touched_err is None, touched_err
+    assert rel in touched, touched
+    print("ok  path unicode com espaço: diff rastreado preserva o caminho")
+
+
 def teste_dts_diagnostico(tmp):
     repo = novo_repo(tmp)
     (repo / "src/dts").mkdir()
@@ -170,6 +201,8 @@ with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_negcache(os.path.join(tmp, "neg"))
     teste_novidades_aninhado(os.path.join(tmp, "nov"))
     teste_novidades_percentual_traduzido(os.path.join(tmp, "pct"))
+    teste_percentual_traduzido_fora_novidades(os.path.join(tmp, "pct-out"))
+    teste_path_unicode_modificado(os.path.join(tmp, "unicode"))
     teste_dts_diagnostico(os.path.join(tmp, "dts"))
     teste_include_novo_em_diretorio_nao_rastreado(os.path.join(tmp, "new"))
 
