@@ -3172,6 +3172,16 @@ static int  pedirFeed;
 static RecAmigo amigo;
 static int  temAmigo, amigoEstado, amigoBuscar;
 static char amigoPedido[96];
+#define REC_RESENHA_MAX 20
+static RecResenha resenhasTitulo[REC_RESENHA_MAX];
+static int  nResenhasTitulo, resenhasBuscar;
+static char resenhasImdb[24], resenhasPedido[24];
+static struct {
+  int      pendente;
+  unsigned ver;
+  char     imdb[24], midia[8], texto[512];
+  int      nota10, tags, spoiler, visivel;
+} resenhaEnv;
 
 void rec_nome_exibicao(char *dst, size_t tam, const char *nome, const char *id) {
   unsigned h = 2166136261u;
@@ -3293,6 +3303,54 @@ static int estadoRecDe(const char *s) {
   return REC_REC_ENTREGUE;
 }
 
+// Le uma entrada de resenha em [p,f), preenchendo defaults quando omitidos.
+static int lerResenhaObj(const char *p, const char *f, RecResenha *rv,
+                         const char *defPessoaId, const char *defPessoaNome,
+                         const char *defPessoaAvatar, const char *defImdb) {
+  char nome[96] = "";
+  memset(rv, 0, sizeof *rv);
+  js_texto(p, f, "pessoaId", rv->pessoaId, sizeof rv->pessoaId);
+  js_texto(p, f, "pessoaNome", nome, sizeof nome);
+  js_texto(p, f, "pessoaAvatar", rv->pessoaAvatar, sizeof rv->pessoaAvatar);
+  js_texto(p, f, "imdb", rv->imdb, sizeof rv->imdb);
+  js_texto(p, f, "midia", rv->midia, sizeof rv->midia);
+  js_texto(p, f, "texto", rv->texto, sizeof rv->texto);
+  rv->nota10 = (int)js_num(p, f, "nota10", 0.0);
+  rv->tags = (int)js_num(p, f, "tags", 0.0);
+  rv->spoiler = (int)js_num(p, f, "spoiler", 0.0) ? 1 : 0;
+  rv->atualizado = (long long)js_num(p, f, "atualizado", 0.0);
+  if (!rv->pessoaId[0] && defPessoaId && defPessoaId[0])
+    snprintf(rv->pessoaId, sizeof rv->pessoaId, "%s", defPessoaId);
+  if (!nome[0] && defPessoaNome && defPessoaNome[0])
+    snprintf(nome, sizeof nome, "%s", defPessoaNome);
+  if (!rv->pessoaAvatar[0] && defPessoaAvatar && defPessoaAvatar[0])
+    snprintf(rv->pessoaAvatar, sizeof rv->pessoaAvatar, "%s", defPessoaAvatar);
+  if (!rv->imdb[0] && defImdb && defImdb[0])
+    snprintf(rv->imdb, sizeof rv->imdb, "%s", defImdb);
+  semTab(nome);
+  semTab(rv->texto);
+  rec_nome_exibicao(rv->pessoaNome, sizeof rv->pessoaNome, nome, rv->pessoaId);
+  if (rv->nota10 < 0) rv->nota10 = 0;
+  if (rv->nota10 > 10) rv->nota10 = 10;
+  return !strncmp(rv->imdb, "tt", 2);
+}
+
+// Parse de GET /v1/resenhas?imdb=tt... separado da rede para testes.
+static int resenhasParse(const char *r, const char *defImdb, RecResenha *saida, int max) {
+  const char *p;
+  int n = 0;
+  if (!r || !saida || max < 1) return 0;
+  p = js_array(r, NULL, "itens");
+  while (p && *p == '{' && n < max) {
+    const char *f = js_fim(p);
+    if (lerResenhaObj(p, f, &saida[n], NULL, NULL, NULL, defImdb) &&
+        (saida[n].pessoaId[0] || saida[n].texto[0] || saida[n].nota10 > 0))
+      n++;
+    p = js_prox(f);
+  }
+  return n;
+}
+
 // O parse de GET /v1/amigo. Separado da rede para o teste.
 static int amigoParse(const char *r, RecAmigo *a) {
   const char *o, *of, *p;
@@ -3401,9 +3459,46 @@ static int amigoParse(const char *r, RecAmigo *a) {
         a->cobEu = (int)js_num(so, sf, "eu", 0.0);
         a->cobEle = (int)js_num(so, sf, "ele", 0.0);
       } }
+    p = js_array(o, of, "generos");
+    while (p && (!of || p < of) && *p == '"' && a->nGeneros < 2) {
+      char g[48] = "";
+      if (js_cadeia(p, g, sizeof g)) {
+        semTab(g);
+        if (g[0]) snprintf(a->generos[a->nGeneros++], sizeof a->generos[0], "%s", g);
+      }
+      p = js_prox(fimCadeia(p));
+    }
+  }
+  p = js_array(r, NULL, "conquistas");
+  while (p && *p == '{' && a->nConquistas < 6) {
+    const char *f = js_fim(p);
+    js_texto(p, f, "chave", a->conquistas[a->nConquistas].chave,
+             sizeof a->conquistas[0].chave);
+    js_texto(p, f, "nome", a->conquistas[a->nConquistas].nome,
+             sizeof a->conquistas[0].nome);
+    semTab(a->conquistas[a->nConquistas].nome);
+    a->conquistas[a->nConquistas].nivel = (int)js_num(p, f, "nivel", 0.0);
+    a->conquistas[a->nConquistas].vistos = (int)js_num(p, f, "vistos", 0.0);
+    a->conquistas[a->nConquistas].total = (int)js_num(p, f, "total", 0.0);
+    a->conquistas[a->nConquistas].quando = (long long)js_num(p, f, "quando", 0.0);
+    if (a->conquistas[a->nConquistas].chave[0]) a->nConquistas++;
+    p = js_prox(f);
+  }
+  p = js_array(r, NULL, "resenhas");
+  while (p && *p == '{' && a->nResenhas < 6) {
+    const char *f = js_fim(p);
+    if (lerResenhaObj(p, f, &a->resenhas[a->nResenhas], a->id, a->nome, a->avatar, NULL))
+      a->nResenhas++;
+    p = js_prox(f);
   }
   // A cached or malformed response must never resurrect withdrawn sharing.
-  if (!a->compartilha) { a->temMes = a->temAgora = a->temGosto = a->nGostou = a->temCmp = 0; }
+  if (!a->compartilha) {
+    a->temMes = a->temAgora = a->temGosto = a->nGostou = a->temCmp = 0;
+    a->nConquistas = a->nResenhas = a->nGeneros = 0;
+    memset(a->conquistas, 0, sizeof a->conquistas);
+    memset(a->resenhas, 0, sizeof a->resenhas);
+    memset(a->generos, 0, sizeof a->generos);
+  }
   return 1;
 }
 
@@ -3443,6 +3538,8 @@ static void socNovoLimpar(int apagar) {
   nAtivN = 0;
   nFeedN = 0; etagFeed[0] = 0; pedirFeed = 0;
   temAmigo = 0; amigoEstado = REC_SOC_NADA; amigoBuscar = 0; amigoPedido[0] = 0;
+  nResenhasTitulo = 0; resenhasBuscar = 0; resenhasImdb[0] = 0; resenhasPedido[0] = 0;
+  memset(&resenhaEnv, 0, sizeof resenhaEnv);
   if (apagar) {
     recApagar(REC_ARQ_ALCANCE); recApagar(REC_ARQ_FEED); recApagar(REC_ARQ_AMIGO);
   }
@@ -3811,6 +3908,62 @@ int recomenda_amigo_estado(void) {
   return e;
 }
 
+static int imdbSeguro(const char *s) {
+  int i;
+  if (!s || strncmp(s, "tt", 2) != 0 || !s[2]) return 0;
+  for (i = 2; s[i]; i++) if (s[i] < '0' || s[i] > '9' || i >= 20) return 0;
+  return 1;
+}
+
+void recomenda_resenhas_pedir(const char *imdb) {
+  if (!recomenda_ativo() || !imdbSeguro(imdb)) return;
+  if (!mtx) mtx = SDL_CreateMutex();
+  if (!mtx) return;
+  SDL_LockMutex(mtx);
+  if (strcmp(resenhasPedido, imdb)) {
+    snprintf(resenhasPedido, sizeof resenhasPedido, "%s", imdb);
+    nResenhasTitulo = 0;
+    resenhasImdb[0] = 0;
+  }
+  resenhasBuscar = 1;
+  SDL_UnlockMutex(mtx);
+  acordar();
+}
+
+int recomenda_resenhas(const char *imdb, RecResenha *saida, int max) {
+  int i, n = 0;
+  if (!recomenda_ativo() || !mtx || !imdbSeguro(imdb) || !saida || max < 1) return 0;
+  SDL_LockMutex(mtx);
+  if (!strcmp(resenhasImdb, imdb)) {
+    n = nResenhasTitulo < max ? nResenhasTitulo : max;
+    for (i = 0; i < n; i++) saida[i] = resenhasTitulo[i];
+  }
+  SDL_UnlockMutex(mtx);
+  return n;
+}
+
+int recomenda_resenha_enviar(const char *imdb, const char *midia, int nota10, int tags,
+                             const char *texto, int spoiler, int visivel) {
+  const char *m = (midia && !strcmp(midia, "series")) ? "series" : "movie";
+  if (!recomenda_ativo() || !imdbSeguro(imdb)) return 0;
+  if (!mtx) mtx = SDL_CreateMutex();
+  if (!mtx) return 0;
+  SDL_LockMutex(mtx);
+  resenhaEnv.pendente = 1;
+  resenhaEnv.ver++;
+  snprintf(resenhaEnv.imdb, sizeof resenhaEnv.imdb, "%s", imdb);
+  snprintf(resenhaEnv.midia, sizeof resenhaEnv.midia, "%s", m);
+  snprintf(resenhaEnv.texto, sizeof resenhaEnv.texto, "%s", texto ? texto : "");
+  semTab(resenhaEnv.texto);
+  resenhaEnv.nota10 = nota10 < 0 ? 0 : nota10 > 10 ? 10 : nota10;
+  resenhaEnv.tags = tags & 0x7fff;
+  resenhaEnv.spoiler = spoiler ? 1 : 0;
+  resenhaEnv.visivel = visivel ? 1 : 0;
+  SDL_UnlockMutex(mtx);
+  acordar();
+  return 1;
+}
+
 // --- REDE (no fio) ---------------------------------------------------------------
 
 static void enviarNomeNovo(const char **cab) {
@@ -3955,6 +4108,79 @@ static void lerAmigo(const char **cab) {
   free(r); r = NULL;
 }
 
+static void lerResenhas(const char **cab) {
+  static RecResenha tmp[REC_RESENHA_MAX];
+  char imdb[24], *r = NULL;
+  unsigned ger;
+  int st = 0, n = 0, ok;
+  if (!recTravarFio()) return;
+  if (!resenhasBuscar || !imdbSeguro(resenhasPedido)) {
+    resenhasBuscar = 0;
+    recDestravarFio();
+    return;
+  }
+  resenhasBuscar = 0;
+  snprintf(imdb, sizeof imdb, "%s", resenhasPedido);
+  ger = geracao;
+  recDestravarFio();
+  url("/v1/resenhas?imdb=");
+  { size_t k = strlen(fioUrl); snprintf(fioUrl + k, sizeof fioUrl - k, "%s", imdb); }
+  r = recBaixar(fioUrl, REC_TEMPO_REDE, cab, &st);
+  ok = r && st >= 200 && st < 300;
+  if (ok) n = resenhasParse(r, imdb, tmp, REC_RESENHA_MAX);
+  if (!recTravarFio()) { free(r); return; }
+  if (ger == geracao && !strcmp(imdb, resenhasPedido)) {
+    if (ok) {
+      int i;
+      nResenhasTitulo = n;
+      for (i = 0; i < n; i++) resenhasTitulo[i] = tmp[i];
+      snprintf(resenhasImdb, sizeof resenhasImdb, "%s", imdb);
+    } else if (st == 403 || st == 404) {
+      nResenhasTitulo = 0;
+      snprintf(resenhasImdb, sizeof resenhasImdb, "%s", imdb);
+    }
+  }
+  recDestravarFio();
+  free(r);
+}
+
+static void enviarResenha(const char **cab) {
+  char imdb[24], midia[8], texto[512], escImdb[48], escMidia[24], escTexto[1024];
+  char corpo[1280], *r = NULL;
+  int nota10, tags, spoiler, visivel, st = 0;
+  unsigned ver, ger;
+  if (!recTravarFio()) return;
+  if (!resenhaEnv.pendente) { recDestravarFio(); return; }
+  ver = resenhaEnv.ver;
+  ger = geracao;
+  snprintf(imdb, sizeof imdb, "%s", resenhaEnv.imdb);
+  snprintf(midia, sizeof midia, "%s", resenhaEnv.midia);
+  snprintf(texto, sizeof texto, "%s", resenhaEnv.texto);
+  nota10 = resenhaEnv.nota10;
+  tags = resenhaEnv.tags;
+  spoiler = resenhaEnv.spoiler;
+  visivel = resenhaEnv.visivel;
+  recDestravarFio();
+  jsonEsc(escImdb, sizeof escImdb, imdb);
+  jsonEsc(escMidia, sizeof escMidia, midia);
+  jsonEsc(escTexto, sizeof escTexto, texto);
+  snprintf(corpo, sizeof corpo,
+           "{\"imdb\":\"%s\",\"midia\":\"%s\",\"nota10\":%d,\"tags\":%d,"
+           "\"texto\":\"%s\",\"spoiler\":%d,\"visivel\":%d}",
+           escImdb, escMidia, nota10, tags, escTexto, spoiler, visivel);
+  url("/v1/resenha");
+  r = recPostar(fioUrl, REC_TEMPO_REDE, cab, corpo, &st);
+  if (!recTravarFio()) { free(r); return; }
+  if (ger == geracao && resenhaEnv.ver == ver) {
+    if ((st >= 200 && st < 300) || (st >= 400 && st < 500 && st != 408 && st != 429))
+      resenhaEnv.pendente = 0;
+    if (st >= 200 && st < 300 && !strcmp(imdb, resenhasPedido))
+      resenhasBuscar = 1;
+  }
+  recDestravarFio();
+  free(r);
+}
+
 // Um ciclo completo. 1 quando falou com o servidor (ou tentou); 0 quando nem
 // havia identidade para tentar, que e o caso do primeiro segundo do arranque.
 static int ciclo(void) {
@@ -4037,6 +4263,8 @@ static int ciclo(void) {
   enviarNomeNovo(cab);
   enviarAtivNova(cab);
   lerAmigo(cab);
+  enviarResenha(cab);
+  lerResenhas(cab);
   enviarPerfil(cab);
   enviarAtividade(cab);
   tratarSocial(cab);
