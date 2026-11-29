@@ -35,7 +35,8 @@ typedef struct {
   int nuvem;
   SesEstado estado;
   const char *url, *codigo, *pagina, *erro, *erroEmail;
-  int expirou, codigoFalhou, qrFalha, semColuna;
+  SesQrMotivo motivo;
+  int codigoFalhou, semColuna;
   SesEmailErro classe;
 } LoginTeste;
 void login_teste_estado(const LoginTeste *t);

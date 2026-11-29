@@ -26,7 +26,7 @@ void sessao_login_email(const char *usuario, const char *segredo) { (void)usuari
 void sessao_login_email_cancelar(void) {}
 const char *sessao_erro_email(void) { return ""; }
 SesEmailErro sessao_erro_email_classe(void) { return SES_EMAIL_ERRO_NENHUM; }
-int sessao_qr_expirou(void) { return 0; }
+SesQrMotivo sessao_qr_motivo(void) { return SES_QR_OK; }
 int ajustes_login_codigo(void) { return 1; }
 void ajustes_acento(float *r, float *g, float *b) { *r = *g = *b = 1.0f; }
 unsigned ajustes_tinta_sobre_acento(void) { return TINTA_TESTE; }

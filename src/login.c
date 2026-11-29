@@ -104,7 +104,11 @@ static int lgTAtivo, lgTSaidas, lgTPedidosNovo, lgTPedidosQr, lgTPedidosEmail, l
 static SesEstado lgEstado(void) { return LG_T(estado, sessao_estado()); }
 static int lgNuvem(void) { return LG_T(nuvem, nuvem_pronta()); }
 static const char *lgUrl(void) { return LG_T(url, sessao_url_login()); }
-static int lgExpirou(void) { return LG_T(expirou, sessao_qr_expirou()); }
+static SesQrMotivo lgMotivo(void) { return LG_T(motivo, sessao_qr_motivo()); }
+static int lgExpirou(void) {
+  SesQrMotivo m = lgMotivo();
+  return m == SES_QR_EXPIRADO_LOCAL || m == SES_QR_EXPIRADO_REMOTO;
+}
 static const char *lgCodigo(void) { return LG_T(codigo, parear_rede_codigo()); }
 static const char *lgPagina(void) { return LG_T(pagina, parear_rede_pagina()); }
 static int lgRedeFalhou(void) { return LG_T(codigoFalhou, parear_rede_falhou()); }
@@ -138,18 +142,48 @@ static void lgCancelarEmail(void) {
 }
 
 // A COLUNA REMOTA (codigo de 6 digitos) so existe em paisagem e com espaco
-// para o cartao largo (em retrato a propria pessoa ja digita).
+// para ela ao lado da coluna do QR (em retrato a propria pessoa ja digita). O
+// cartao largo encolhe ate a margem segura; a coluna direita precisa de
+// LG_COL_DIR_MIN. Em 1920x1080 nada muda; 1500x1080 volta a ter o codigo.
+#define LG_COL_DIR_MIN 360.0f
+#define LG_COL_DIR_X (LG_COL_QR_W + 2.0f * (float)NV_SP_FLOW00_QR_COLUMNS + (float)NV_BORDER_FLOW00_HAIRLINE)
+static float lgCartaoLargoW(float telaW) {
+  float w = telaW - 2.0f * LG_PAD;
+  return w < LG_CARTAO_QR_W ? w : LG_CARTAO_QR_W;
+}
+static int lgColunaCabe(float telaW, float telaH) {
+  return telaH <= telaW && lgCartaoLargoW(telaW) - 2.0f * LG_PAD - LG_COL_DIR_X >= LG_COL_DIR_MIN;
+}
 static int colunaCabe(void) {
 #ifdef AJUSTES_TESTE
   if (lgTAtivo && lgT.semColuna) return 0;
 #endif
-  return NV_TELA_H <= NV_TELA_W && NV_TELA_W >= LG_CARTAO_QR_W + 2.0f * LG_PAD;
+  return lgColunaCabe((float)NV_TELA_W, (float)NV_TELA_H);
 }
+
+// RESOLUCAO DO QR: a URL vira simbolo UMA vez por URL, fora do desenho. Alvos,
+// foco e o desenho (papel ou placa gn4Wi) leem a mesma resposta; uma URL que
+// nao cabe na versao 6 nunca deixa um New code fantasma navegavel.
+static struct { char url[512]; int longa, ok, pronto; Qr q; } lgQr;
+static void qrResolver(void) {
+  const char *u = lgUrl() ? lgUrl() : "";
+  int longa = strlen(u) >= sizeof lgQr.url;
+  if (lgQr.pronto && longa == lgQr.longa && !strncmp(lgQr.url, u, sizeof lgQr.url - 1)) return;
+  lgQr.pronto = 1;
+  lgQr.longa = longa;
+  snprintf(lgQr.url, sizeof lgQr.url, "%s", u);
+  lgQr.ok = u[0] && !longa && qr_gerar(&lgQr.q, u);
+  if (!lgQr.ok) {
+    lgQr.q.lado = 0;
+    if (u[0]) printf("[login] stage=qr class=capacity\n");
+  }
+}
+static int qrOk(void) { return lgQr.ok; }
 // 0 = ocioso, 1 = aguardando codigo novo, 2 = falhou ou esgotou o tempo.
 static int renovando;
 static Uint32 renovandoDesde;
 static int qrTemNovo(void) {
-  if (lgEstado() != SES_AGUARDANDO || !colunaCabe() || !lgPagina()[0]) return 0;
+  if (lgEstado() != SES_AGUARDANDO || !qrOk() || !colunaCabe() || !lgPagina()[0]) return 0;
   return lgCodigo()[0] || renovando;
 }
 
@@ -348,15 +382,12 @@ void login_soltar(void) {
 // versao 4 tem 33x33 = 1089 modulos, e mil chamadas de desenho por quadro
 // custam mais que a tela inteira. 1 quando a textura e a DESTA url (um QR
 // antigo nunca fica na tela depois de uma falha de capacidade).
-static int gerarTexQr(const char *texto) {
-#ifdef AJUSTES_TESTE
-  if (lgTAtivo && lgT.qrFalha) return 0;
-#endif
-  if (!texto || !texto[0]) return 0;
-  if (!strcmp(qrDe, texto) && texQr) return 1;
+static int gerarTexQr(void) {
+  if (!qrOk()) return 0;
+  if (texQr && !strcmp(qrDe, lgQr.url)) return 1;
   qrDe[0] = 0;
-  if (!qr_textura(&texQr, texto)) { printf("[login] stage=qr class=capacity\n"); return 0; }
-  snprintf(qrDe, sizeof qrDe, "%s", texto);
+  if (!qr_textura_q(&texQr, &lgQr.q)) return 0;
+  snprintf(qrDe, sizeof qrDe, "%s", lgQr.url);
   return 1;
 }
 
@@ -378,6 +409,8 @@ void login_iniciar(void) {
 #endif
   parear_rede_esquecer();
   renovando = 0;
+  lgQr.pronto = 0;
+  qrResolver();
   if (!lgLogada() && lgNuvem()) lgComecar();
 }
 
@@ -468,6 +501,7 @@ void login_evento(const SDL_Event *e) {
   if ((k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && e->key.repeat) return;
   voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || e->key.keysym.scancode == NV_SCANCODE_BACK;
   if (voltar && e->key.repeat) return;
+  qrResolver();
   if (modo == LG_EMAIL && lgNuvem()) eventoEmail(k, ok, voltar);
   else eventoQr(k, ok, voltar);
 }
@@ -485,6 +519,7 @@ void login_atualizar(float dt, Uint32 agora) {
     parear_rede_passo(sessao_estado() == SES_AGUARDANDO ? sessao_url_login() : "",
                       ajustes_login_codigo());
   }
+  qrResolver();
   if (lgCodigo()[0] || lgEstado() != SES_AGUARDANDO)
     renovando = 0;
   else if (renovando == 1 &&
@@ -797,7 +832,7 @@ static void colunaQr(float x, float y, float larg) {
   const char *url = lgUrl();
   float cx = x + larg * 0.5f;
   GfxRect papel = { cx - LG_QR_MOLDURA * 0.5f, y, LG_QR_MOLDURA, LG_QR_MOLDURA };
-  if (gerarTexQr(url)) {
+  if (gerarTexQr()) {
     // A textura ja traz a margem de 4 modulos (qrtex.h), branca como o papel:
     // ela cobre o papel inteiro, recuada so o bastante para o canto quadrado
     // ficar dentro do canto redondo (r * (1 - 1/raiz de 2)). Os modulos ficam
@@ -897,11 +932,11 @@ static float desenharCodigoAjuda(float x, float y, float larg, int desenhar) {
 
 static void desenharAguardando(void) {
   int largo = qrTemNovo();
-  float w = largo ? LG_CARTAO_QR_W : LG_CARTAO_W, in = w - 2.0f * LG_PAD;
+  float w = largo ? lgCartaoLargoW((float)NV_TELA_W) : LG_CARTAO_W, in = w - 2.0f * LG_PAD;
   const char *sub = "Aponte a câmera do celular para o código:";
   float hCab = cabecalho(0, 0, in, NULL, sub, 0), hCol = colunaQrAltura(), hDir = 0.0f, hCorpo, x, y;
   float colW = largo ? LG_COL_QR_W : in;
-  float xDir = LG_COL_QR_W + 2.0f * (float)NV_SP_FLOW00_QR_COLUMNS + (float)NV_BORDER_FLOW00_HAIRLINE;
+  float xDir = LG_COL_DIR_X;
   GfxRect c;
   if (largo) hDir = desenharCodigoAjuda(0, 0, in - xDir, 0);
   hCorpo = hCol > hDir ? hCol : hDir;
@@ -1042,6 +1077,7 @@ void login_desenhar(Uint32 agora) {
   // A tela inteira e a camada: nada de tras recebe toque.
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
+  qrResolver();
   logoapp_marca((GfxRect){ LG_LOGO_X, LG_LOGO_Y, LG_LOGO, LG_LOGO }, 1.0f);
 
   if (modo == LG_EMAIL && lgNuvem()) {
