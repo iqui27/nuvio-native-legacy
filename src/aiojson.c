@@ -1284,8 +1284,14 @@ static void formatMaskedNode(const AioJsonDoc *doc, const AioJsonNode *node,
   }
   if (node->type == AIOJSON_STRING) {
     if (!node->u.str.len) { snprintf(out, cap, "\"\""); return; }
-    if (node->u.str.len < cap - 3) snprintf(out, cap, "\"%s\"", node->u.str.text);
-    else snprintf(out, cap, "\"%.*s…\"", (int)(cap - 5), node->u.str.text);
+    if (node->u.str.len < cap - 5) {
+      out[0] = '"';
+      memcpy(out + 1, node->u.str.text, node->u.str.len);
+      out[1 + node->u.str.len] = '"';
+      out[2 + node->u.str.len] = 0;
+    } else {
+      snprintf(out, cap, "\"%.*s…\"", cap > 6 ? (int)(cap - 6) : 0, node->u.str.text);
+    }
     return;
   }
   if (!aiojson_node_raw(doc, node, &raw, &len)) { snprintf(out, cap, "?"); return; }

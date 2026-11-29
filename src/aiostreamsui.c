@@ -175,7 +175,7 @@ void aioui_arte(const char *dir) {
   snprintf(arteLogo,sizeof arteLogo,"%s/aiostreams/logo.png",dir);
 }
 enum { AIO_AUTH_NONE = 0, AIO_AUTH_SESSION, AIO_AUTH_BASIC };
-enum { AIO_OP_INSPECT = 0, AIO_OP_CREATE_USER, AIO_OP_LOGOUT_SESSION, AIO_OP_APPLY_DRAFT, AIO_OP_UNDO_SAVE, AIO_OP_FETCH_CATALOGS, AIO_OP_PREVIEW_FORMAT, AIO_OP_HEALTH_TEST };
+enum { AIO_OP_INSPECT = 0, AIO_OP_CREATE_USER, AIO_OP_LOGOUT_SESSION, AIO_OP_APPLY_DRAFT, AIO_OP_UNDO_SAVE, AIO_OP_FETCH_CATALOGS, AIO_OP_PREVIEW_FORMAT, AIO_OP_HEALTH_TEST, AIO_OP_SYNC_RESOLVE, AIO_OP_VARIANTS_EVAL, AIO_OP_COMMUNITY_LIST };
 #define AIO_EDIT_MAX_PATHS 64
 #define AIO_RATE_SLOTS 12
 typedef struct { int active, resource, retryAfterS; Uint32 untilMs; char apiBase[1024]; } AioRateSlot;
@@ -189,7 +189,10 @@ enum {
   SUB_FONTES_PRESETS, SUB_FONTES_PRESET_DET, SUB_FONTES_MARKETPLACE,
   SUB_FILTROS_LISTAS, SUB_FILTROS_BUCKET, SUB_FILTROS_LIMITES, SUB_FILTROS_REGRAS_BOOL, SUB_FILTROS_ORDEM, SUB_FILTROS_ORDEM_ADD, SUB_FILTROS_PROXY,
   SUB_CATALOGOS_REMOTOS, SUB_CATALOGOS_MODS, SUB_CATALOGOS_MOD_DET, SUB_CATALOGOS_MERGED, SUB_CATALOGOS_MERGED_DET, SUB_CATALOGOS_FORMATTER,
-  SUB_SAUDE_TESTE
+  SUB_SAUDE_TESTE,
+  SUB_AV_SEL_SYNC, SUB_AV_SYNC_LIST, SUB_AV_GROUPS, SUB_AV_GROUP_DET,
+  SUB_AV_PROXY, SUB_AV_PLAYBACK, SUB_AV_VARIANTS, SUB_AV_VARIANT_DET,
+  SUB_AV_COMMUNITY, SUB_AV_PROFILES_CLIENTS, SUB_AV_ANALYTICS, SUB_AV_WATCHSTATE
 };
 
 typedef struct {
@@ -221,6 +224,9 @@ typedef struct {
   AioFormatPreview formatPreview;
   int hasFormatPreview;
   AioHealthResult *healthResult;
+  AioSyncResolveResult *syncResult;
+  AioVariantsEvalResult *variantsResult;
+  AioCommunityList *communityList;
 } AioEditState;
 static AioEditState editState = { .cachedExcludeUncached = -1, .cachedCleanResults = -1 };
 static int subModo, subIdx, subGrupo, subBucket, subScopeIdx, subConfirmDel, subRetFoco, subInputKind, subOptIdx, tituloPointOff;
@@ -251,6 +257,9 @@ static AioStatusCatalog *entregaStatusCat;
 static AioRemoteCatalogList *entregaRemoteCats;
 static AioFormatPreview entregaFmtPreview;
 static AioHealthResult *entregaHealthRes;
+static AioSyncResolveResult *entregaSyncRes;
+static AioVariantsEvalResult *entregaVariantsRes;
+static AioCommunityList *entregaCommunity;
 
 typedef struct {
   unsigned geracao;
@@ -438,6 +447,9 @@ static void editWipe(void) {
   if (editState.undoAppliedJson) { wipeBuf(editState.undoAppliedJson, editState.undoAppliedLen); free(editState.undoAppliedJson); }
   free(editState.remoteCats);
   free(editState.healthResult);
+  free(editState.syncResult);
+  free(editState.variantsResult);
+  free(editState.communityList);
   if (editState.arenaReady) aiojson_arena_free(&editState.arena);
   memset(&editState, 0, sizeof editState);
   editState.statusCat = keptStatus;
@@ -616,6 +628,9 @@ static void *worker(void *arg) {
   AioFormatPreview wFmtPreview = {0};
   int wHasFmtPreview = 0, wOpHttp = 0, wOpRetry = 0;
   AioHealthResult *wHealthRes = NULL;
+  AioSyncResolveResult *wSyncRes = NULL;
+  AioVariantsEvalResult *wVariantsRes = NULL;
+  AioCommunityList *wCommunity = NULL;
 
   if (s) {
     s->estatisticas = s->erros = s->filtrados = -1;
@@ -759,48 +774,76 @@ static void *worker(void *arg) {
         if (r1Data) { wipeBuf(r1Data, r1DataLen); free(r1Data); }
       }
       if (body) { wipeBuf(body, strlen(body)); free(body); body = NULL; }
-    } else if (p->op == AIO_OP_FETCH_CATALOGS || p->op == AIO_OP_PREVIEW_FORMAT || p->op == AIO_OP_HEALTH_TEST) {
+    } else if (p->op == AIO_OP_FETCH_CATALOGS || p->op == AIO_OP_PREVIEW_FORMAT || p->op == AIO_OP_HEALTH_TEST ||
+               p->op == AIO_OP_SYNC_RESOLVE || p->op == AIO_OP_VARIANTS_EVAL || p->op == AIO_OP_COMMUNITY_LIST) {
       int isHttps = !strncmp(ep, "https://", 8);
       int isLoopHttp = !strncmp(ep, "http://127.0.0.1:", 17) || !strncmp(ep, "http://localhost:", 17);
-      if (isHttps || isLoopHttp) {
+      if ((isHttps || isLoopHttp) && aio_transporte_permite_edicao()) {
         const char *reqApi = p->authApiBase[0] ? p->authApiBase : ep;
         int sameApi = aio_url_mesma_origem(ep, reqApi);
         const char *authUse = (p->auth[0] && sameApi && isHttps) ? p->auth : NULL;
         const char *scopeUse = (p->scope[0] && isHttps) ? p->scope : NULL;
-        const char *ud = p->payloadJson ? p->payloadJson : "{}";
-        size_t udLen = p->payloadJson ? p->payloadLen : 2;
-        AioJsonArena qa;
-        if (aiojson_arena_init(&qa, AIOJSON_DEFAULT_ARENA_CAP)) {
-          char *reqBody = NULL; size_t reqLen = 0;
-          int built = 0;
-          if (p->op == AIO_OP_PREVIEW_FORMAT) {
-            static const char sampleFmtStream[] =
-              "{\"name\":\"4K DV Remux\",\"parsedFile\":{\"resolution\":\"2160p\",\"quality\":\"BluRay REMUX\","
-              "\"encode\":\"HEVC\",\"visualTags\":[\"DV\",\"HDR10+\"],\"audioTags\":[\"Atmos\",\"TrueHD\"],"
-              "\"audioChannels\":[\"7.1\"],\"languages\":[\"Portuguese\",\"English\"],\"releaseGroup\":\"NUVIO\"},"
-              "\"size\":12884901888,\"seeders\":42,\"addon\":\"Torrentio\",\"service\":{\"id\":\"torbox\",\"cached\":true}}";
-            snprintf(url, sizeof url, "%s/api/v1/format", ep);
-            built = aiojson_build_format_body(&qa, ud, udLen, sampleFmtStream, sizeof sampleFmtStream - 1, &reqBody, &reqLen);
-          } else {
-            snprintf(url, sizeof url, p->op == AIO_OP_FETCH_CATALOGS ? "%s/api/v1/catalogs" : "%s/api/v1/health-checks/test", ep);
-            built = aiojson_build_user_data_body(&qa, ud, udLen, &reqBody, &reqLen);
-          }
-          if (built && reqBody) {
-            pedirJson("POST", url, authUse, scopeUse, reqBody, reqLen, &wOpHttp, &wOpRetry, &body, NULL);
-            if (body) {
-              if (p->op == AIO_OP_FETCH_CATALOGS) {
-                wRemoteCats = calloc(1, sizeof *wRemoteCats);
-                if (wRemoteCats && !aio_parse_catalogs(body, wRemoteCats)) { free(wRemoteCats); wRemoteCats = NULL; }
-              } else if (p->op == AIO_OP_PREVIEW_FORMAT) {
-                wHasFmtPreview = aio_parse_format_preview(body, &wFmtPreview);
-              } else if (p->op == AIO_OP_HEALTH_TEST) {
-                wHealthRes = calloc(1, sizeof *wHealthRes);
-                if (wHealthRes && !aio_parse_health_test(body, wHealthRes)) { free(wHealthRes); wHealthRes = NULL; }
-              }
-              wipeBuf(body, strlen(body)); free(body); body = NULL;
+        if (p->op == AIO_OP_COMMUNITY_LIST) {
+          char kind[32] = "templates";
+          if (p->id[0]) {
+            size_t j = 0;
+            for (size_t k = 0; p->id[k] && j < sizeof kind - 1; k++) {
+              if (isalnum((unsigned char)p->id[k]) || p->id[k] == '-' || p->id[k] == '_') kind[j++] = p->id[k];
             }
+            if (j) kind[j] = 0;
           }
-          aiojson_arena_free(&qa);
+          snprintf(url, sizeof url, "%s/api/v1/community/%s", ep, kind);
+          pedirJson("GET", url, NULL, NULL, NULL, 0, &wOpHttp, &wOpRetry, &body, NULL);
+          if (body) {
+            wCommunity = calloc(1, sizeof *wCommunity);
+            if (wCommunity && !aio_parse_community_list(body, wCommunity)) { free(wCommunity); wCommunity = NULL; }
+            wipeBuf(body, strlen(body)); free(body); body = NULL;
+          }
+        } else {
+          const char *ud = p->payloadJson ? p->payloadJson : "{}";
+          size_t udLen = p->payloadJson ? p->payloadLen : 2;
+          AioJsonArena qa;
+          if (aiojson_arena_init(&qa, AIOJSON_DEFAULT_ARENA_CAP)) {
+            char *reqBody = NULL; size_t reqLen = 0;
+            int built = 0;
+            if (p->op == AIO_OP_PREVIEW_FORMAT) {
+              static const char sampleFmtStream[] =
+                "{\"name\":\"4K DV Remux\",\"parsedFile\":{\"resolution\":\"2160p\",\"quality\":\"BluRay REMUX\","
+                "\"encode\":\"HEVC\",\"visualTags\":[\"DV\",\"HDR10+\"],\"audioTags\":[\"Atmos\",\"TrueHD\"],"
+                "\"audioChannels\":[\"7.1\"],\"languages\":[\"Portuguese\",\"English\"],\"releaseGroup\":\"NUVIO\"},"
+                "\"size\":12884901888,\"seeders\":42,\"addon\":\"Torrentio\",\"service\":{\"id\":\"torbox\",\"cached\":true}}";
+              snprintf(url, sizeof url, "%s/api/v1/format", ep);
+              built = aiojson_build_format_body(&qa, ud, udLen, sampleFmtStream, sizeof sampleFmtStream - 1, &reqBody, &reqLen);
+            } else {
+              const char *route = p->op == AIO_OP_FETCH_CATALOGS ? "catalogs"
+                : p->op == AIO_OP_HEALTH_TEST ? "health-checks/test"
+                : p->op == AIO_OP_SYNC_RESOLVE ? "sync/resolve" : "variants/evaluate";
+              snprintf(url, sizeof url, "%s/api/v1/%s", ep, route);
+              built = aiojson_build_user_data_body(&qa, ud, udLen, &reqBody, &reqLen);
+            }
+            if (built && reqBody) {
+              pedirJson("POST", url, authUse, scopeUse, reqBody, reqLen, &wOpHttp, &wOpRetry, &body, NULL);
+              if (body) {
+                if (p->op == AIO_OP_FETCH_CATALOGS) {
+                  wRemoteCats = calloc(1, sizeof *wRemoteCats);
+                  if (wRemoteCats && !aio_parse_catalogs(body, wRemoteCats)) { free(wRemoteCats); wRemoteCats = NULL; }
+                } else if (p->op == AIO_OP_PREVIEW_FORMAT) {
+                  wHasFmtPreview = aio_parse_format_preview(body, &wFmtPreview);
+                } else if (p->op == AIO_OP_HEALTH_TEST) {
+                  wHealthRes = calloc(1, sizeof *wHealthRes);
+                  if (wHealthRes && !aio_parse_health_test(body, wHealthRes)) { free(wHealthRes); wHealthRes = NULL; }
+                } else if (p->op == AIO_OP_SYNC_RESOLVE) {
+                  wSyncRes = calloc(1, sizeof *wSyncRes);
+                  if (wSyncRes && !aio_parse_sync_resolve(body, wSyncRes)) { free(wSyncRes); wSyncRes = NULL; }
+                } else if (p->op == AIO_OP_VARIANTS_EVAL) {
+                  wVariantsRes = calloc(1, sizeof *wVariantsRes);
+                  if (wVariantsRes && !aio_parse_variants_eval(body, wVariantsRes)) { free(wVariantsRes); wVariantsRes = NULL; }
+                }
+                wipeBuf(body, strlen(body)); free(body); body = NULL;
+              }
+            }
+            aiojson_arena_free(&qa);
+          }
         }
       }
     } else {
@@ -919,6 +962,9 @@ static void *worker(void *arg) {
   free(entregaStatusCat); entregaStatusCat = wStatusCat; wStatusCat = NULL;
   free(entregaRemoteCats); entregaRemoteCats = wRemoteCats; wRemoteCats = NULL;
   free(entregaHealthRes); entregaHealthRes = wHealthRes; wHealthRes = NULL;
+  free(entregaSyncRes); entregaSyncRes = wSyncRes; wSyncRes = NULL;
+  free(entregaVariantsRes); entregaVariantsRes = wVariantsRes; wVariantsRes = NULL;
+  free(entregaCommunity); entregaCommunity = wCommunity; wCommunity = NULL;
   entregaFmtPreview = wFmtPreview;
   entregaHasFmtPreview = wHasFmtPreview;
   entregaOpHttp = wOpHttp;
@@ -1368,6 +1414,7 @@ static int editReadStr(const char *dotPath, char *dst, size_t n, const char *fal
 static int editCycleTriBool(const char *dotPath);
 static void openRegraEditor(int regraIdx, int retFoco);
 static void startQueryPedido(int op);
+static void startQueryPedidoArg(int op, const char *arg);
 static int nConteudo(void) {
   if (subModo != SUB_NENHUM) return subNConteudo();
   if(pagina==SEM) return 3;
@@ -1386,7 +1433,7 @@ static int nConteudo(void) {
     return 11;
   }
   if(pagina==SAUDE) return 4 + (histCount > 0 ? histCount : 0);
-  if(pagina==AVANCADO) return 6;
+  if(pagina==AVANCADO) return 14;
   if(pagina==REVISAR) return editState.hasConflict ? 3 : 2;
   if(pagina==TITULO_BUSCA) { AioTitleHit hits[16]; int n = collectTitleHits(hits, 16); return n + 2; }
   if(pagina==TITULO) return (evidenciaSelecionada?snap.evidencias:snap.resultados)+3;
@@ -1523,7 +1570,15 @@ static void acao(void) {
     else if (foco == 1 && editUndoAvailable(SDL_GetTicks())) startMutationPedido(AIO_OP_UNDO_SAVE, 0);
     else if (foco == 2) mudar(LEGENDAS);
     else if (foco == 3) mudar(LINKS);
-    else if (foco == 4) { regraSelecionada = 9; mudar(FILTROS); regraSelecionada = 9; }
+    else if (foco == 4) openSub(SUB_AV_SEL_SYNC, 0, foco);
+    else if (foco == 5) openSub(SUB_AV_GROUPS, 0, foco);
+    else if (foco == 6) openSub(SUB_AV_PROXY, 0, foco);
+    else if (foco == 7) openSub(SUB_AV_PLAYBACK, 0, foco);
+    else if (foco == 8) openSub(SUB_AV_VARIANTS, 0, foco);
+    else if (foco == 9) { startQueryPedidoArg(AIO_OP_COMMUNITY_LIST, "templates"); openSub(SUB_AV_COMMUNITY, 0, foco); }
+    else if (foco == 10) openSub(SUB_AV_PROFILES_CLIENTS, 0, foco);
+    else if (foco == 11) openSub(SUB_AV_ANALYTICS, 0, foco);
+    else if (foco == 12) openSub(SUB_AV_WATCHSTATE, 0, foco);
     else mudar(SERVICOS);
   } else if(pagina==REVISAR) {
     if (editState.hasConflict) {
@@ -1819,13 +1874,14 @@ void aioui_atualizar(float dt,Uint32 agora) {
       wipeBuf(auth,sizeof auth); wipeBuf(origin,sizeof origin);
     }
   }
-  if(entrada==3) { char texto[2048]; if(celular_pegar(texto,sizeof texto)) { receber(texto); wipeBuf(texto,sizeof texto); } }
+  if(entrada==3 || entrada==30) { char texto[2048]; if(celular_pegar(texto,sizeof texto)) { receber(texto); wipeBuf(texto,sizeof texto); celular_fechar(); } }
   pthread_mutex_lock(&trava);
   if(entregue) {
     if(entregaGeracao==geracao) {
       const char *ep = apiBase[0] ? apiBase : host;
       if (entregaStatusCat) { freeStatusCat(); editState.statusCat = entregaStatusCat; entregaStatusCat = NULL; }
-      if (entregaOp == AIO_OP_FETCH_CATALOGS || entregaOp == AIO_OP_PREVIEW_FORMAT || entregaOp == AIO_OP_HEALTH_TEST) {
+      if (entregaOp == AIO_OP_FETCH_CATALOGS || entregaOp == AIO_OP_PREVIEW_FORMAT || entregaOp == AIO_OP_HEALTH_TEST ||
+          entregaOp == AIO_OP_SYNC_RESOLVE || entregaOp == AIO_OP_VARIANTS_EVAL || entregaOp == AIO_OP_COMMUNITY_LIST) {
         if (entregaOpHttp == 429) {
           int w = entregaOpRetry > 0 ? entregaOpRetry : 60;
           rateCooldownSet(ep, 1, w, agora); pendente = 0;
@@ -1845,13 +1901,34 @@ void aioui_atualizar(float dt,Uint32 agora) {
           } else {
             snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), entregaOpHttp);
           }
-        } else {
+        } else if (entregaOp == AIO_OP_HEALTH_TEST) {
           free(editState.healthResult);
           editState.healthResult = entregaHealthRes; entregaHealthRes = NULL;
           if (!editState.healthResult || entregaOpHttp >= 400)
             snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), entregaOpHttp);
           else
             snprintf(mensagem, sizeof mensagem, "%s", i18n("Teste de saúde concluído."));
+        } else if (entregaOp == AIO_OP_SYNC_RESOLVE) {
+          free(editState.syncResult);
+          editState.syncResult = entregaSyncRes; entregaSyncRes = NULL;
+          if (!editState.syncResult || entregaOpHttp >= 400)
+            snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), entregaOpHttp);
+          else
+            snprintf(mensagem, sizeof mensagem, "%s", i18n("Regras sincronizadas resolvidas."));
+        } else if (entregaOp == AIO_OP_VARIANTS_EVAL) {
+          free(editState.variantsResult);
+          editState.variantsResult = entregaVariantsRes; entregaVariantsRes = NULL;
+          if (!editState.variantsResult || entregaOpHttp >= 400)
+            snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), entregaOpHttp);
+          else
+            snprintf(mensagem, sizeof mensagem, "%s", i18n("Variantes avaliadas."));
+        } else {
+          free(editState.communityList);
+          editState.communityList = entregaCommunity; entregaCommunity = NULL;
+          if (!editState.communityList || entregaOpHttp >= 400)
+            snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), entregaOpHttp);
+          else
+            snprintf(mensagem, sizeof mensagem, "%s", i18n("Templates da comunidade carregados."));
         }
       } else if (entregaOp == AIO_OP_APPLY_DRAFT || entregaOp == AIO_OP_UNDO_SAVE) {
         if (entrega.http[2] == 429) {
@@ -1983,6 +2060,9 @@ void aioui_atualizar(float dt,Uint32 agora) {
     free(entregaStatusCat); entregaStatusCat = NULL;
     free(entregaRemoteCats); entregaRemoteCats = NULL;
     free(entregaHealthRes); entregaHealthRes = NULL;
+    free(entregaSyncRes); entregaSyncRes = NULL;
+    free(entregaVariantsRes); entregaVariantsRes = NULL;
+    free(entregaCommunity); entregaCommunity = NULL;
     memset(&entregaFmtPreview, 0, sizeof entregaFmtPreview);
     entregaHasFmtPreview = entregaOpHttp = entregaOpRetry = 0;
     memset(&entrega,0,sizeof entrega); memset(entregaBase,0,sizeof entregaBase); entregue=0;
@@ -3184,20 +3264,29 @@ static void secoes(void) {
     if (searchNeedsAuth) secFato(i18n("Consulta de fontes"), i18n("Exige autorização (HTTP 401)"), aioWarn);
     secBotoesFatos(nLinhas()-2,nLinhas()-1);
   } else if(pagina==AVANCADO) {
+    if (!aio_transporte_permite_edicao()) {
+      secAdd(-1, i18n("Transporte"), "aj_lock", NULL, i18n("Modo somente leitura (.wgt)"),
+             i18n("Edição autenticada indisponível neste transporte (.wgt)."));
+    }
     char pSub[64]; snprintf(pSub, sizeof pSub, "%d", editState.cachedPendingCount);
-    SecLinha *a0 = secAdd(0, i18n("Avançado"), "aj_check", NULL, i18n("Revisar e aplicar"), pSub);
-    a0->tipo = SV_SETA;
-    SecLinha *a1 = secAdd(1, i18n("Avançado"), "aj_rotate-cw", NULL, i18n("Desfazer última gravação"),
-                          editUndoAvailable(agora) ? i18n("Salvo e verificado · Desfazer disponível por 15 min") : i18n("Indisponível"));
-    a1->tipo = SV_SETA;
-    SecLinha *a2 = secAdd(2, i18n("Avançado"), "aj_languages", NULL, i18n("Legendas"), i18n("Separadas das faixas dentro do vídeo"));
-    a2->tipo = SV_SETA;
-    SecLinha *a3 = secAdd(3, i18n("Avançado"), "aj_link", NULL, i18n("Links"), i18n("Destinos externos e instalação"));
-    a3->tipo = SV_SETA;
-    SecLinha *a4 = secAdd(4, i18n("Avançado"), "aj_settings-2", NULL, i18n("Serviços e preferências"), i18n("Resumo somente leitura · Edite pelo celular"));
-    a4->tipo = SV_SETA;
-    SecLinha *a5 = secAdd(5, i18n("Avançado"), "aj_smartphone", NULL, i18n("No celular"), i18n("Serviços e preferências"));
-    a5->tipo = SV_SETA;
+    secAdd(0, i18n("Alterações e saída"), "aj_check", NULL, i18n("Revisar e aplicar"), pSub)->tipo = SV_SETA;
+    secAdd(1, i18n("Alterações e saída"), "aj_rotate-cw", NULL, i18n("Desfazer última gravação"),
+           editUndoAvailable(agora) ? i18n("Salvo e verificado · Desfazer disponível por 15 min") : i18n("Indisponível"))->tipo = SV_SETA;
+    secAdd(2, i18n("Alterações e saída"), "aj_languages", NULL, i18n("Legendas"), i18n("Separadas das faixas dentro do vídeo"))->tipo = SV_SETA;
+    secAdd(3, i18n("Alterações e saída"), "aj_link", NULL, i18n("Links"), i18n("Destinos externos e instalação"))->tipo = SV_SETA;
+    secAdd(4, i18n("Regras avançadas"), "aj_type", NULL, i18n("SEL, Regex, Sync & Formatador"), "StreamExpressions · /api/v1/sync/resolve")->tipo = SV_SETA;
+    secAdd(5, i18n("Regras avançadas"), "aj_layers", NULL, i18n("Grupos & Busca dinâmica"), "groups · dynamicAddonFetching")->tipo = SV_SETA;
+    int pxForced = (editState.statusCat && editState.statusCat->loaded && editState.statusCat->proxyForced == 1);
+    secAdd(6, i18n("Regras avançadas"), pxForced ? "aj_lock" : "aj_network", NULL, "Proxy (MediaFlow / StremThru)",
+           pxForced ? i18n("Bloqueado pela instância (proxy.forced)") : i18n("Credenciais ocultas"))->tipo = SV_SETA;
+    secAdd(7, i18n("Regras avançadas"), "aj_gauge", NULL, i18n("Failover, Reprodução & Pré-cache"), "failover · cacheAndPlay · precache")->tipo = SV_SETA;
+    secAdd(8, i18n("Regras avançadas"), "aj_sliders-horizontal", NULL, i18n("Variantes, ParentConfig & Health"),
+           editState.hasParentConfig ? i18n("Configuração base herdada (parentConfig ativa)") : "variants · healthChecks")->tipo = SV_SETA;
+    secAdd(9, i18n("Ecossistema"), "aj_plus", NULL, i18n("Templates da comunidade"), "/api/v1/community/*")->tipo = SV_SETA;
+    secAdd(10, i18n("Ecossistema"), "aj_user", NULL, i18n("Perfis, Contas vinculadas & Clientes"), "linkedAccounts · clientAgents")->tipo = SV_SETA;
+    secAdd(11, i18n("Ecossistema"), "aj_activity", NULL, i18n("Analytics & Métricas"), "statistics · history")->tipo = SV_SETA;
+    secAdd(12, i18n("Ecossistema"), "aj_server", NULL, i18n("Watch-State (#617) & Conciliação"), "Trakt · Simkl · watch_state v2")->tipo = SV_SETA;
+    secAdd(13, i18n("Ecossistema"), "aj_smartphone", NULL, i18n("No celular"), i18n("Serviços e preferências"))->tipo = SV_SETA;
     if (editState.hasParentConfig) {
       secAdd(-1, i18n("Identidade"), "aj_info", NULL, "parentConfig", i18n("Configuração base herdada (parentConfig ativa)"));
     }
@@ -3205,10 +3294,10 @@ static void secoes(void) {
       secAdd(-1, i18n("Identidade"), "aj_layers", NULL, i18n("Variantes"), editState.variantSummary[0]?editState.variantSummary:"1");
     }
     secLista(1008);
-    secTopo(i18n("Avançado"), NULL, NULL, 0, i18n("Links externos, legendas, base compartilhada e desfazer."));
+    secTopo(i18n("Avançado"), NULL, NULL, 0, i18n("SEL, grupos, proxy, variantes, comunidade e desfazer."));
     secFato(i18n("Legendas"), snap.legendas>0?"OK":"0", NULL);
     secFato(i18n("Links"), snap.links>0?"OK":"0", NULL);
-    secBotoesFatos(6, 7);
+    secBotoesFatos(14, 15);
   } else if(pagina==REVISAR) {
     secAdd(-1, i18n("Alterações propostas (segredos ocultos)"), "aj_info", NULL,
            i18n("Aviso: altera a base compartilhada em todos os aparelhos"),

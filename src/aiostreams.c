@@ -673,6 +673,121 @@ int aio_parse_health_test(const char *json, AioHealthResult *out) {
   out->ok = 1;
   return 1;
 }
+int aio_parse_sync_resolve(const char *json, AioSyncResolveResult *out) {
+  if (!out) return 0;
+  memset(out, 0, sizeof *out);
+  if (!json || !aio_json_valid(json) || !boolean(json, "success", 0)) return 0;
+  const char *d = member(json, "data"); if (!d || *d != '{') d = json;
+  const char *dEnd = js_fim(d); if (!dEnd) return 0;
+  out->resolved = boolean(d, "resolved", 1) == 1;
+  out->count = read_int_field(d, dEnd, "count", -1);
+  const char *arr = member(d, "items");
+  if (!arr || *arr != '[') arr = member(d, "patterns");
+  if (!arr || *arr != '[') arr = member(d, "expressions");
+  if (arr && arr < dEnd && *arr == '[') {
+    const char *p = arr + 1;
+    while (out->nItems < AIO_SYNC_RES_MAX) {
+      while (isspace((unsigned char)*p) || *p == ',') p++;
+      if (!*p || *p == ']') break;
+      const char *e = value_end(p); if (!e || e <= p) break;
+      char buf[128] = "";
+      if (*p == '"') js_cadeia(p, buf, sizeof buf);
+      else if (*p == '{') {
+        js_texto_raiz_em(p, e, "name", buf, sizeof buf);
+        if (!buf[0]) js_texto_raiz_em(p, e, "pattern", buf, sizeof buf);
+        if (!buf[0]) js_texto_raiz_em(p, e, "expression", buf, sizeof buf);
+      }
+      safe(buf);
+      if (buf[0]) snprintf(out->items[out->nItems++], sizeof out->items[0], "%s", buf);
+      p = e;
+    }
+  }
+  if (out->count < 0) out->count = out->nItems;
+  snprintf(out->summary, sizeof out->summary, "%s · %d", out->resolved ? "OK" : "Falha", out->count);
+  out->ok = 1;
+  return 1;
+}
+int aio_parse_variants_eval(const char *json, AioVariantsEvalResult *out) {
+  if (!out) return 0;
+  memset(out, 0, sizeof *out);
+  if (!json || !aio_json_valid(json) || !boolean(json, "success", 0)) return 0;
+  const char *d = member(json, "data"); if (!d || *d != '{') d = json;
+  const char *dEnd = js_fim(d); if (!dEnd) return 0;
+  js_texto_raiz_em(d, dEnd, "matched", out->matchedName, sizeof out->matchedName); safe(out->matchedName);
+  const char *arr = member(d, "variants");
+  if (!arr || *arr != '[') arr = member(d, "results");
+  if (arr && arr < dEnd && *arr == '[') {
+    const char *p = arr + 1;
+    while (out->count < AIO_VARIANT_RES_MAX) {
+      while (isspace((unsigned char)*p) || *p == ',') p++;
+      if (*p != '{') break;
+      const char *e = js_fim(p); if (!e || e <= p) break;
+      AioVariantEvalItem *it = &out->items[out->count];
+      memset(it, 0, sizeof *it);
+      js_texto_raiz_em(p, e, "name", it->name, sizeof it->name); safe(it->name);
+      js_texto_raiz_em(p, e, "reason", it->reason, sizeof it->reason); safe(it->reason);
+      it->matched = boolean(p, "matched", 0) == 1;
+      it->enabled = boolean(p, "enabled", 1) == 1;
+      if (it->name[0]) out->count++;
+      p = e;
+    }
+  }
+  snprintf(out->summary, sizeof out->summary, "%s", out->matchedName[0] ? out->matchedName : "—");
+  out->ok = 1;
+  return 1;
+}
+int aio_parse_community_list(const char *json, AioCommunityList *out) {
+  if (!out) return 0;
+  memset(out, 0, sizeof *out);
+  if (!json || !aio_json_valid(json) || !boolean(json, "success", 0)) return 0;
+  const char *d = member(json, "data"); if (!d) d = json;
+  const char *dEnd = js_fim(d);
+  if (d && *d == '{' && dEnd) {
+    js_texto_raiz_em(d, dEnd, "kind", out->kind, sizeof out->kind); safe(out->kind);
+  }
+  const char *arr = (d && *d == '[') ? d : member(d, "items");
+  if (!arr || *arr != '[') return 0;
+  const char *p = arr + 1;
+  while (out->count < AIO_COMMUNITY_MAX) {
+    while (isspace((unsigned char)*p) || *p == ',') p++;
+    if (*p != '{') break;
+    const char *e = js_fim(p); if (!e || e <= p) break;
+    AioCommunityItem *it = &out->items[out->count];
+    memset(it, 0, sizeof *it);
+    js_texto_raiz_em(p, e, "id", it->id, sizeof it->id); safe_id(it->id);
+    js_texto_raiz_em(p, e, "name", it->name, sizeof it->name); safe(it->name);
+    js_texto_raiz_em(p, e, "description", it->description, sizeof it->description); safe(it->description);
+    js_texto_raiz_em(p, e, "version", it->version, sizeof it->version); safe(it->version);
+    js_texto_raiz_em(p, e, "category", it->category, sizeof it->category); safe(it->category);
+    const char *cfg = member(p, "userData");
+    if (!cfg || cfg >= e || *cfg != '{') cfg = member(p, "config");
+    if (cfg && cfg < e && *cfg == '{') {
+      const char *ce = js_fim(cfg);
+      if (ce && ce > cfg && (size_t)(ce - cfg) < sizeof it->configJson) {
+        memcpy(it->configJson, cfg, (size_t)(ce - cfg));
+        it->configJson[ce - cfg] = 0;
+        if (aio_json_valid(it->configJson)) it->hasConfig = 1;
+        else it->configJson[0] = 0;
+      }
+    }
+    if (it->id[0] || it->name[0]) {
+      if (!it->name[0]) {
+        size_t l = strlen(it->id);
+        if (l >= sizeof it->name) l = sizeof it->name - 1;
+        memcpy(it->name, it->id, l); it->name[l] = 0;
+      }
+      if (!it->id[0]) {
+        size_t l = strlen(it->name);
+        if (l >= sizeof it->id) l = sizeof it->id - 1;
+        memcpy(it->id, it->name, l); it->id[l] = 0;
+      }
+      out->count++;
+    }
+    p = e;
+  }
+  out->ok = 1;
+  return 1;
+}
 static void public_provider(char *dst,size_t n,const char *s) {
   static const char *const names[]={"Comet","Torrentio","Debridio","Debridio Scraper","Debridio RD","Debridio AD","MediaFusion","Orion","Jackettio","TorBox"};
   snprintf(dst,n,"Source");

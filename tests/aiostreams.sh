@@ -40,6 +40,7 @@ node tests/aiopair_live.mjs "$work/live" "$work"
 bash tests/aiojson.sh
 bash tests/aio_session.sh
 bash tests/aio_wave4_test.sh
+bash tests/aio_wave5_test.sh
 python3 - <<'PY'
 from pathlib import Path
 source = Path('src/aiostreamsui.c').read_text()

@@ -125,6 +125,40 @@ typedef struct {
   AioHealthItem items[AIO_HEALTH_MAX];
 } AioHealthResult;
 
+#define AIO_SYNC_RES_MAX 24
+#define AIO_VARIANT_RES_MAX 16
+#define AIO_COMMUNITY_MAX 24
+
+typedef struct {
+  int ok, resolved, count;
+  char summary[160];
+  char items[AIO_SYNC_RES_MAX][128];
+  int nItems;
+} AioSyncResolveResult;
+
+typedef struct {
+  char name[64], reason[128];
+  int matched, enabled;
+} AioVariantEvalItem;
+
+typedef struct {
+  int ok, count;
+  char matchedName[64], summary[160];
+  AioVariantEvalItem items[AIO_VARIANT_RES_MAX];
+} AioVariantsEvalResult;
+
+typedef struct {
+  char id[64], name[96], description[192], version[24], category[32];
+  char configJson[2048];
+  int hasConfig;
+} AioCommunityItem;
+
+typedef struct {
+  int ok, count;
+  char kind[32];
+  AioCommunityItem items[AIO_COMMUNITY_MAX];
+} AioCommunityList;
+
 int aio_url(const char *url, char *origem, size_t n);
 int aio_autorizacao(const char *manifesto, char *dst, size_t n);
 int aio_basic(const char *credentials, char *dst, size_t n);
@@ -136,6 +170,9 @@ int aio_status_catalog(const char *json, AioStatusCatalog *out);
 int aio_parse_catalogs(const char *json, AioRemoteCatalogList *out);
 int aio_parse_format_preview(const char *json, AioFormatPreview *out);
 int aio_parse_health_test(const char *json, AioHealthResult *out);
+int aio_parse_sync_resolve(const char *json, AioSyncResolveResult *out);
+int aio_parse_variants_eval(const char *json, AioVariantsEvalResult *out);
+int aio_parse_community_list(const char *json, AioCommunityList *out);
 void aio_legendas(AioSnapshot *s, const char *json);
 void aio_search(AioSnapshot *s, const char *json);
 void aio_capability(AioCapability *capability, int http);
