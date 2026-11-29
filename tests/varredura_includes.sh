@@ -48,7 +48,9 @@ assert not varredura.contem_formato_printf_ui(
 assert not varredura.dado_em_formato_composto('  snprintf(b, n, "%s", ')
 assert varredura.dado_em_formato_composto('  snprintf(b, n, "%s (%d)", ')
 assert varredura.dado_em_formato_composto('  snprintf(b, n, (("%s (%d)") ), ')
+assert varredura.dado_em_formato_composto('  snprintf(b, n, "%s%s%s", ')
 assert not varredura.dado_em_formato_composto('  snprintf(id, n, "seguro:%d:%s", ')
+assert not varredura.dado_em_formato_composto('  snprintf(path, n, "%s/%s", ')
 assert varredura.embrulhado_em_i18n('  snprintf(b, n, "%s de %s", i18n(')
 assert not varredura.embrulhado_em_i18n('  snprintf(b, n, "%s de %s", i18n("x"), ')
 assert varredura.contem_formato_printf_ui(
@@ -263,6 +265,29 @@ def teste_rotulo_em_formato_composto_exige_i18n(tmp):
     print("ok  formato composto: rótulo inserido como dado exige i18n próprio")
 
 
+def teste_concatenacao_compacta_exige_i18n(tmp):
+    repo = novo_repo(tmp)
+    texto = "Automática"
+    (repo / "src/idioma_tab.h").write_text(f'  {{ "{texto}", "" }},\n', encoding="utf-8")
+    alvo = repo / "src/compacta.inc"
+    bruto = (
+        "static void montar(char *b, unsigned long n, const char *resto) {\n"
+        f'  snprintf(b, n, "%s%s%s", "{texto}", " · ", resto);\n'
+        "}\n")
+    alvo.write_text(bruto, encoding="utf-8")
+    base = commit_fixture(repo)
+    alvo.write_text(bruto + "\n", encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "FAIL", f"concatenação compacta sem i18n passou no gate:\n{detail}"
+    assert texto in detail, detail
+
+    corrigido = bruto.replace(f'"{texto}"', f'i18n("{texto}")')
+    alvo.write_text(corrigido, encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "PASS", f"concatenação compacta com i18n não pode reprovar:\n{detail}"
+    print("ok  concatenação compacta %s%s%s: rótulo exige i18n próprio")
+
+
 def teste_formato_composto_contexto_lexico(tmp):
     repo = novo_repo(tmp)
     textos = ("Áudio 100% hi-fi", "perfil")
@@ -441,6 +466,7 @@ with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_copia_printf_preserva_percentual(os.path.join(tmp, "copia"))
     teste_copia_printf_agrupada_preserva_percentual(os.path.join(tmp, "copia-grupo"))
     teste_rotulo_em_formato_composto_exige_i18n(os.path.join(tmp, "composto"))
+    teste_concatenacao_compacta_exige_i18n(os.path.join(tmp, "compacta"))
     teste_formato_composto_contexto_lexico(os.path.join(tmp, "composto-lexico"))
     teste_i18n_de_irmao_nao_cobre_argumento_cru(os.path.join(tmp, "composto-irmaos"))
     teste_copia_anterior_nao_isenta_formato_seguinte(os.path.join(tmp, "copia-seguinte"))

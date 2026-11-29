@@ -280,14 +280,17 @@ def formato_composto_insere_texto(fmt):
     """True quando o formato monta texto de UI em volta de um argumento string."""
     if fmt in (None, "%s", "%1$s"):
         return False
-    # IDs/caminhos compactos ("seguro:%d:%s", "%s/%s") não são frases de UI;
-    # os formatos compostos de interface têm texto em prosa, com espaço.
-    if not re.search(r"\s", re.sub(r"%(?:\d+\$)?[-+0# ']*(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]", "", fmt)):
+    conversoes = [m for m in iter_formatos_printf(fmt) if m.group(0)[-1] == "s"]
+    if not conversoes:
         return False
-    for m in iter_formatos_printf(fmt):
-        if m.group(0)[-1] == "s":
-            return True
-    return False
+    resto = PRINTF_FMT_RE.sub("", fmt)
+    # "%s%s%s" monta uma frase por concatenação mesmo sem texto literal no
+    # formato. Separadores compactos de máquina (caminho, hora, id) ficam fora.
+    if len(conversoes) > 1 and not re.search(r"[A-Za-z0-9_:/\\.-]", resto):
+        return True
+    # Com uma só inserção, a composição de UI tem prosa/pontuação espaçada;
+    # IDs como "seguro:%d:%s" não são frase.
+    return re.search(r"\s", resto) is not None
 
 
 def dado_em_formato_composto(ctx):
