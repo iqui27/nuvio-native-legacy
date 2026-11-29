@@ -128,6 +128,7 @@ static void uxAplicar(void);
 #endif
 static void uxAbrirEditor(int op) {
   if (op < 0 || op >= AJ_N || !ajOpcaoDisponivel(op) || soLeitura(op)) return;
+  if (op == AJ_CAPITULOS) { capFolhaAbrir(); return; }   // check sheet, not a value list
   uxCancelar();
   if(op==AJ_GUIA_CATEGORIAS) {
     guia_preparar_busca();int n=guia_categorias(NULL,0);
