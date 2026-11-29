@@ -39,6 +39,7 @@ cc tests/aiopair_live.c src/rede.c src/redeurl.c src/aiostreams.c src/js.c src/j
 node tests/aiopair_live.mjs "$work/live" "$work"
 bash tests/aiojson.sh
 bash tests/aio_session.sh
+bash tests/aio_wave4_test.sh
 python3 - <<'PY'
 from pathlib import Path
 source = Path('src/aiostreamsui.c').read_text()

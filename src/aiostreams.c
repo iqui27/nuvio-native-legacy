@@ -44,6 +44,10 @@ static int boolean(const char *p, const char *key, int fallback) {
   const char *v = member(p, key);
   return !v ? fallback : !strncmp(v, "true", 4) ? 1 : !strncmp(v, "false", 5) ? 0 : fallback;
 }
+static void safe_id(char *s) {
+  if (strstr(s, "://") || strstr(s, "Bearer ") || strstr(s, "www.")) s[0] = 0;
+  for (char *p = s; *p; p++) if ((unsigned char)*p < 32) *p = '_';
+}
 static void safe(char *s) {
   // Remote labels may themselves contain signed links. Never render them.
   if (strstr(s, "://") || strstr(s, "Bearer ") || strstr(s, "apiKey") || strstr(s,"www.")) s[0] = 0;
@@ -364,14 +368,310 @@ void aio_configuracao(AioSnapshot *s, const char *json) {
   summarize(s->resumo[1],256,member(limits,"movies"));
   config_details(s,u);
 }
-void aio_status(AioSnapshot *s,const char *json) {
-  const char *u=member(json,"data"); if(!u) u=json;
-  js_texto_raiz_em(u,u?js_fim(u):NULL,"version",s->versaoInstancia,sizeof s->versaoInstancia); safe(s->versaoInstancia);
-  js_texto_raiz_em(u,u?js_fim(u):NULL,"channel",s->canal,sizeof s->canal); safe(s->canal);
-  int disabled=boolean(member(u,"settings"),"searchApiDisabled",-1);
-  s->searchAtiva=disabled==0;
-  if(disabled==1) s->searchAccess=AIO_DISABLED;
-  s->p2pInstancia=boolean(member(u,"settings"),"allowP2P",-1);
+static void safe_multiline(char *s) {
+  if (strstr(s, "://") || strstr(s, "Bearer ") || strstr(s, "apiKey") || strstr(s, "www.")) s[0] = 0;
+  for (char *p = s; *p; p++) if ((unsigned char)*p < 32 && *p != '\n') *p = ' ';
+}
+static int read_int_field(const char *obj, const char *end, const char *key, int fallback) {
+  const char *v = member(obj, key);
+  if (!v || (end && v >= end) || (!isdigit((unsigned char)*v) && *v != '-')) return fallback;
+  return (int)strtol(v, NULL, 10);
+}
+static double read_num_field(const char *obj, const char *end, const char *key, int *hasVal) {
+  const char *v = member(obj, key);
+  if (!v || (end && v >= end) || (!isdigit((unsigned char)*v) && *v != '-')) {
+    if (hasVal) *hasVal = 0;
+    return 0.0;
+  }
+  if (hasVal) *hasVal = 1;
+  return strtod(v, NULL);
+}
+static void read_scalar_str(const char *v, char *dst, size_t n) {
+  if (!dst || !n) return;
+  dst[0] = 0;
+  if (!v) return;
+  if (*v == '"') js_cadeia(v, dst, (unsigned)n);
+  else if (!strncmp(v, "true", 4)) snprintf(dst, n, "true");
+  else if (!strncmp(v, "false", 5)) snprintf(dst, n, "false");
+  else if (isdigit((unsigned char)*v) || *v == '-') {
+    const char *e = value_end(v);
+    size_t len = e && e > v ? (size_t)(e - v) : 0;
+    if (len >= n) len = n - 1;
+    memcpy(dst, v, len); dst[len] = 0;
+  }
+  safe(dst);
+}
+void aio_status(AioSnapshot *s, const char *json) {
+  const char *u = member(json, "data"); if (!u) u = json;
+  const char *uEnd = u ? js_fim(u) : NULL;
+  js_texto_raiz_em(u, uEnd, "version", s->versaoInstancia, sizeof s->versaoInstancia); safe(s->versaoInstancia);
+  js_texto_raiz_em(u, uEnd, "channel", s->canal, sizeof s->canal); safe(s->canal);
+  const char *settings = member(u, "settings");
+  int disabled = boolean(settings, "searchApiDisabled", -1);
+  s->searchAtiva = disabled == 0;
+  if (disabled == 1) s->searchAccess = AIO_DISABLED;
+  s->p2pInstancia = boolean(settings, "allowP2P", -1);
+  const char *proxy = member(settings, "proxy");
+  if (!proxy) proxy = member(u, "proxy");
+  s->proxyEnabled = boolean(proxy, "enabled", -1);
+  s->proxyForced = boolean(proxy, "forced", -1);
+  const char *pr = member(u, "presets");
+  s->statusPresetCount = pr && *pr == '[' ? count_array(pr) : 0;
+  const char *sv = member(u, "services");
+  s->statusServiceCount = sv && *sv == '[' ? count_array(sv) : 0;
+  const char *lim = member(u, "limits");
+  if (!lim) lim = settings;
+  const char *lEnd = lim ? js_fim(lim) : NULL;
+  int maxAddons = read_int_field(lim, lEnd, "maxAddons", -1);
+  int maxCats = read_int_field(lim, lEnd, "maxCatalogs", -1);
+  if (maxAddons >= 0 && maxCats >= 0) {
+    snprintf(s->limitsResumo, sizeof s->limitsResumo, "maxAddons=%d · maxCatalogs=%d", maxAddons, maxCats);
+  } else if (maxAddons >= 0) {
+    snprintf(s->limitsResumo, sizeof s->limitsResumo, "maxAddons=%d", maxAddons);
+  } else if (s->proxyForced == 1) {
+    snprintf(s->limitsResumo, sizeof s->limitsResumo, "proxyForced=1");
+  } else {
+    s->limitsResumo[0] = 0;
+  }
+}
+static void parse_preset_option(const char *o, const char *oEnd, AioPresetOption *opt) {
+  memset(opt, 0, sizeof *opt);
+  js_texto_raiz_em(o, oEnd, "id", opt->id, sizeof opt->id); safe_id(opt->id);
+  js_texto_raiz_em(o, oEnd, "name", opt->name, sizeof opt->name); safe(opt->name);
+  js_texto_raiz_em(o, oEnd, "description", opt->description, sizeof opt->description); safe(opt->description);
+  js_texto_raiz_em(o, oEnd, "type", opt->type, sizeof opt->type); safe(opt->type);
+  opt->secret = boolean(o, "secret", 0) == 1 || !strcasecmp(opt->type, "password");
+  opt->required = boolean(o, "required", 0) == 1;
+  if (!opt->secret && !strstr(opt->id, "Key") && !strstr(opt->id, "Token") && !strstr(opt->id, "url")) {
+    read_scalar_str(member(o, "default"), opt->defaultVal, sizeof opt->defaultVal);
+  }
+  const char *con = member(o, "constraints");
+  const char *cEnd = con ? js_fim(con) : oEnd;
+  opt->minVal = read_num_field(con ? con : o, cEnd, "min", &opt->hasMin);
+  opt->maxVal = read_num_field(con ? con : o, cEnd, "max", &opt->hasMax);
+  const char *ch = member(o, "options");
+  if (ch && ch < oEnd && *ch == '[') {
+    const char *cp = ch + 1;
+    while (opt->nChoices < 10) {
+      while (isspace((unsigned char)*cp) || *cp == ',') cp++;
+      if (!*cp || *cp == ']') break;
+      const char *ce = value_end(cp); if (!ce || ce <= cp) break;
+      char cbuf[40] = "";
+      if (*cp == '"') js_cadeia(cp, cbuf, sizeof cbuf);
+      else if (*cp == '{') {
+        js_texto_raiz_em(cp, ce, "value", cbuf, sizeof cbuf);
+        if (!cbuf[0]) js_texto_raiz_em(cp, ce, "label", cbuf, sizeof cbuf);
+      }
+      safe(cbuf);
+      if (cbuf[0]) snprintf(opt->choices[opt->nChoices++], sizeof opt->choices[0], "%s", cbuf);
+      cp = ce;
+    }
+  }
+}
+int aio_status_catalog(const char *json, AioStatusCatalog *out) {
+  if (!out) return 0;
+  memset(out, 0, sizeof *out);
+  out->searchApiDisabled = out->allowP2P = out->proxyEnabled = out->proxyForced = -1;
+  out->maxAddons = out->maxSizeBytes = out->maxFilters = out->maxCatalogs = out->maxMergedCatalogs = -1;
+  if (!json || !aio_json_valid(json)) return 0;
+  const char *u = member(json, "data"); if (!u) u = json;
+  const char *uEnd = u ? js_fim(u) : NULL;
+  if (!u || *u != '{' || !uEnd) return 0;
+  js_texto_raiz_em(u, uEnd, "version", out->version, sizeof out->version); safe(out->version);
+  js_texto_raiz_em(u, uEnd, "channel", out->channel, sizeof out->channel); safe(out->channel);
+  const char *settings = member(u, "settings");
+  out->searchApiDisabled = boolean(settings, "searchApiDisabled", -1);
+  out->allowP2P = boolean(settings, "allowP2P", -1);
+  const char *proxy = member(settings, "proxy");
+  if (!proxy) proxy = member(u, "proxy");
+  const char *pEnd = proxy ? js_fim(proxy) : NULL;
+  out->proxyEnabled = boolean(proxy, "enabled", -1);
+  out->proxyForced = boolean(proxy, "forced", -1);
+  js_texto_raiz_em(proxy, pEnd, "id", out->forcedProxyId, sizeof out->forcedProxyId); safe(out->forcedProxyId);
+  const char *lim = member(u, "limits");
+  if (!lim) lim = settings;
+  const char *lEnd = lim ? js_fim(lim) : NULL;
+  out->maxAddons = read_int_field(lim, lEnd, "maxAddons", -1);
+  out->maxSizeBytes = read_int_field(lim, lEnd, "maxSize", -1);
+  out->maxFilters = read_int_field(lim, lEnd, "maxFilters", -1);
+  out->maxCatalogs = read_int_field(lim, lEnd, "maxCatalogs", -1);
+  out->maxMergedCatalogs = read_int_field(lim, lEnd, "maxMergedCatalogs", -1);
+  if (out->maxAddons >= 0 || out->maxCatalogs >= 0 || out->maxFilters >= 0) {
+    snprintf(out->limitsText, sizeof out->limitsText, "addons:%d · catalogs:%d · filters:%d",
+             out->maxAddons >= 0 ? out->maxAddons : 0,
+             out->maxCatalogs >= 0 ? out->maxCatalogs : 0,
+             out->maxFilters >= 0 ? out->maxFilters : 0);
+  }
+  const char *presets = member(u, "presets");
+  const char *pp = presets && *presets == '[' ? presets + 1 : NULL;
+  while (pp) {
+    while (isspace((unsigned char)*pp) || *pp == ',') pp++;
+    if (*pp != '{') break;
+    const char *pe = js_fim(pp); if (!pe || pe <= pp) break;
+    if (out->nPresets >= AIO_MARKETPLACE_MAX) { out->presetsOmitted++; pp = pe; continue; }
+    AioMarketplacePreset *mp = &out->presets[out->nPresets];
+    memset(mp, 0, sizeof *mp);
+    js_texto_raiz_em(pp, pe, "type", mp->type, sizeof mp->type); safe(mp->type);
+    js_texto_raiz_em(pp, pe, "name", mp->name, sizeof mp->name); safe(mp->name);
+    js_texto_raiz_em(pp, pe, "description", mp->description, sizeof mp->description); safe(mp->description);
+    js_texto_raiz_em(pp, pe, "category", mp->category, sizeof mp->category); safe(mp->category);
+    mp->builtin = boolean(pp, "builtin", 0) == 1;
+    const char *ss = member(pp, "supportedServices");
+    if (ss && ss < pe && *ss == '[') {
+      const char *sp = ss + 1;
+      while (mp->nServices < 8) {
+        while (isspace((unsigned char)*sp) || *sp == ',') sp++;
+        if (*sp != '"') break;
+        const char *se = value_end(sp); if (!se || se <= sp) break;
+        char sbuf[32] = ""; js_cadeia(sp, sbuf, sizeof sbuf); safe(sbuf);
+        if (sbuf[0]) snprintf(mp->supportedServices[mp->nServices++], sizeof mp->supportedServices[0], "%s", sbuf);
+        sp = se;
+      }
+    }
+    const char *sr = member(pp, "supportedResources");
+    if (sr && sr < pe && *sr == '[') {
+      const char *rp = sr + 1;
+      while (mp->nResources < 6) {
+        while (isspace((unsigned char)*rp) || *rp == ',') rp++;
+        if (*rp != '"') break;
+        const char *re = value_end(rp); if (!re || re <= rp) break;
+        char rbuf[24] = ""; js_cadeia(rp, rbuf, sizeof rbuf); safe(rbuf);
+        if (rbuf[0]) snprintf(mp->supportedResources[mp->nResources++], sizeof mp->supportedResources[0], "%s", rbuf);
+        rp = re;
+      }
+    }
+    const char *opts = member(pp, "options");
+    if (opts && opts < pe && *opts == '[') {
+      const char *op = opts + 1;
+      while (mp->nOptions < AIO_PRESET_OPT_MAX) {
+        while (isspace((unsigned char)*op) || *op == ',') op++;
+        if (*op != '{') break;
+        const char *oe = js_fim(op); if (!oe || oe <= op) break;
+        parse_preset_option(op, oe, &mp->options[mp->nOptions]);
+        if (mp->options[mp->nOptions].id[0]) mp->nOptions++;
+        op = oe;
+      }
+    }
+    if (mp->type[0]) out->nPresets++;
+    pp = pe;
+  }
+  const char *svcs = member(u, "services");
+  const char *svp = svcs && svcs < uEnd && *svcs == '[' ? svcs + 1 : NULL;
+  while (svp && out->nServices < 24) {
+    while (isspace((unsigned char)*svp) || *svp == ',') svp++;
+    if (*svp != '{') break;
+    const char *sve = js_fim(svp); if (!sve || sve <= svp) break;
+    AioStatusService *sv = &out->services[out->nServices];
+    memset(sv, 0, sizeof *sv);
+    js_texto_raiz_em(svp, sve, "id", sv->id, sizeof sv->id); safe_id(sv->id);
+    js_texto_raiz_em(svp, sve, "name", sv->name, sizeof sv->name); safe(sv->name);
+    const char *creds = member(svp, "credentials");
+    if (creds && creds < sve && *creds == '[') {
+      const char *cp = creds + 1;
+      while (sv->credCount < 4) {
+        while (isspace((unsigned char)*cp) || *cp == ',') cp++;
+        if (*cp != '{') break;
+        const char *ce = js_fim(cp); if (!ce || ce <= cp) break;
+        js_texto_raiz_em(cp, ce, "id", sv->credKeys[sv->credCount], sizeof sv->credKeys[0]); safe_id(sv->credKeys[sv->credCount]);
+        js_texto_raiz_em(cp, ce, "name", sv->credLabels[sv->credCount], sizeof sv->credLabels[0]); safe(sv->credLabels[sv->credCount]);
+        char ctype[24] = ""; js_texto_raiz_em(cp, ce, "type", ctype, sizeof ctype);
+        sv->credSecret[sv->credCount] = boolean(cp, "secret", 0) == 1 || !strcasecmp(ctype, "password");
+        if (sv->credKeys[sv->credCount][0]) sv->credCount++;
+        cp = ce;
+      }
+    }
+    if (sv->id[0]) out->nServices++;
+    svp = sve;
+  }
+  out->loaded = 1;
+  return 1;
+}
+int aio_parse_catalogs(const char *json, AioRemoteCatalogList *out) {
+  if (!out) return 0;
+  memset(out, 0, sizeof *out);
+  if (!json || !aio_json_valid(json) || !boolean(json, "success", 1)) return 0;
+  const char *d = member(json, "data"); if (!d) d = json;
+  const char *arr = (d && *d == '[') ? d : member(d, "catalogs");
+  if (!arr || *arr != '[') return 0;
+  const char *p = arr + 1;
+  while (p) {
+    while (isspace((unsigned char)*p) || *p == ',') p++;
+    if (*p != '{') break;
+    const char *e = js_fim(p); if (!e || e <= p) break;
+    if (out->count >= AIO_REMOTE_CAT_MAX) { out->omitted++; p = e; continue; }
+    AioRemoteCatalog *c = &out->items[out->count];
+    memset(c, 0, sizeof *c);
+    js_texto_raiz_em(p, e, "id", c->id, sizeof c->id); safe(c->id);
+    js_texto_raiz_em(p, e, "type", c->type, sizeof c->type); safe(c->type);
+    js_texto_raiz_em(p, e, "name", c->name, sizeof c->name); safe(c->name);
+    js_texto_raiz_em(p, e, "addonName", c->addonName, sizeof c->addonName);
+    if (!c->addonName[0]) js_texto_raiz_em(p, e, "addon", c->addonName, sizeof c->addonName);
+    safe(c->addonName);
+    js_texto_raiz_em(p, e, "originalId", c->originalId, sizeof c->originalId); safe(c->originalId);
+    c->enabled = boolean(p, "enabled", 1);
+    c->hideable = boolean(p, "hideable", 1);
+    if (c->id[0] && c->type[0]) {
+      if (!c->name[0]) memcpy(c->name, c->id, strlen(c->id) + 1);
+      out->count++;
+    }
+    p = e;
+  }
+  out->ok = 1;
+  return 1;
+}
+int aio_parse_format_preview(const char *json, AioFormatPreview *out) {
+  if (!out) return 0;
+  memset(out, 0, sizeof *out);
+  if (!json || !aio_json_valid(json) || !boolean(json, "success", 0)) return 0;
+  const char *d = member(json, "data"); if (!d || *d != '{') d = json;
+  const char *nv = member(d, "name"), *dv = member(d, "description");
+  if (!nv && !dv) return 0;
+  if (nv) { js_cadeia_linhas(nv, out->name, sizeof out->name); safe_multiline(out->name); }
+  if (dv) { js_cadeia_linhas(dv, out->description, sizeof out->description); safe_multiline(out->description); }
+  out->ok = 1;
+  return 1;
+}
+int aio_parse_health_test(const char *json, AioHealthResult *out) {
+  if (!out) return 0;
+  memset(out, 0, sizeof *out);
+  if (!json || !aio_json_valid(json) || !boolean(json, "success", 0)) return 0;
+  const char *d = member(json, "data"); if (!d) d = json;
+  const char *arr = (d && *d == '[') ? d : member(d, "results");
+  if (!arr) arr = member(d, "checks");
+  if (!arr || *arr != '[') return 0;
+  const char *p = arr + 1;
+  while (p && out->count < AIO_HEALTH_MAX) {
+    while (isspace((unsigned char)*p) || *p == ',') p++;
+    if (*p != '{') break;
+    const char *e = js_fim(p); if (!e || e <= p) break;
+    AioHealthItem *it = &out->items[out->count];
+    memset(it, 0, sizeof *it);
+    js_texto_raiz_em(p, e, "name", it->name, sizeof it->name);
+    if (!it->name[0]) js_texto_raiz_em(p, e, "addon", it->name, sizeof it->name);
+    if (!it->name[0]) js_texto_raiz_em(p, e, "id", it->name, sizeof it->name);
+    safe(it->name);
+    js_texto_raiz_em(p, e, "status", it->status, sizeof it->status); safe(it->status);
+    js_texto_raiz_em(p, e, "message", it->message, sizeof it->message);
+    if (!it->message[0]) js_texto_raiz_em(p, e, "error", it->message, sizeof it->message);
+    safe(it->message);
+    int hasMs = 0;
+    it->elapsedMs = read_num_field(p, e, "elapsedMs", &hasMs);
+    if (!hasMs) it->elapsedMs = read_num_field(p, e, "latencyMs", &hasMs);
+    if (!hasMs) it->elapsedMs = -1;
+    int bOk = boolean(p, "ok", -1);
+    if (bOk < 0) bOk = boolean(p, "healthy", -1);
+    if (bOk < 0) bOk = boolean(p, "success", -1);
+    if (bOk < 0 && it->status[0]) {
+      bOk = (!strcasecmp(it->status, "ok") || !strcasecmp(it->status, "healthy") || !strcasecmp(it->status, "pass")) ? 1 : 0;
+    }
+    it->ok = (bOk == 1);
+    if (it->ok) out->passed++; else out->failed++;
+    if (it->elapsedMs > 0) out->totalMs += it->elapsedMs;
+    if (it->name[0]) out->count++;
+    p = e;
+  }
+  out->ok = 1;
+  return 1;
 }
 static void public_provider(char *dst,size_t n,const char *s) {
   static const char *const names[]={"Comet","Torrentio","Debridio","Debridio Scraper","Debridio RD","Debridio AD","MediaFusion","Orion","Jackettio","TorBox"};

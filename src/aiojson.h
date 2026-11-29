@@ -169,10 +169,25 @@ AioJsonErr aiojson_apply(AioJsonArena *arena, const AioJsonDoc *doc,
 AioJsonErr aiojson_set_path_raw(AioJsonArena *arena, const char *srcJson, size_t srcLen,
                                 const char *dotPath, const char *rawValue,
                                 char **outJson, size_t *outLen);
+AioJsonErr aiojson_arr_insert_raw(AioJsonArena *arena, const char *srcJson, size_t srcLen,
+                                  const char *arrDotPath, size_t idx, const char *rawElemJson,
+                                  char **outJson, size_t *outLen);
+AioJsonErr aiojson_arr_remove_raw(AioJsonArena *arena, const char *srcJson, size_t srcLen,
+                                  const char *arrDotPath, size_t idx,
+                                  char **outJson, size_t *outLen);
+AioJsonErr aiojson_arr_reorder_raw(AioJsonArena *arena, const char *srcJson, size_t srcLen,
+                                   const char *arrDotPath, const size_t *order, size_t count,
+                                   char **outJson, size_t *outLen);
 
-// Build exact PUT /api/v1/user payload: {"config":<rawUserData>} without altering rawUserData.
+// Envelope builders preserving rawUserData verbatim.
 int aiojson_build_put_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
                            char **outBody, size_t *outLen);
+int aiojson_build_user_data_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
+                                 char **outBody, size_t *outLen);
+int aiojson_build_format_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
+                              const char *streamJson, size_t streamLen,
+                              char **outBody, size_t *outLen);
+int aiojson_path_is_secret(const char *path);
 
 // Canonical semantic equality (ignores object key order & formatting; preserves exact
 // decimal/int64>2^53 numbers, UTF-8 codepoints, array order, and null vs absent vs empty).
