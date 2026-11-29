@@ -18,7 +18,7 @@ if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 bin="$dir/teste"
 cc "${flags[@]}" src/sessao.c src/nuvem.c src/rede.c src/redeurl.c src/js.c src/jsw.c tests/sessao_email.c tests/sessao_boundary_stub.c -o "$bin"
 roda() {  # modo frase
-  echo "$1" > "$dir/modo"; : > "$dir/pedidos"; rm -f "$dir/portao" "$dir/recebido" "$dir/libera" "$dir/polls"
+  echo "$1" > "$dir/modo"; : > "$dir/pedidos"; rm -f "$dir/portao" "$dir/recebido" "$dir/libera" "$dir/polls" "$dir/codigos" "$dir/parear" "$dir/trocas"
   local d; d="$(mktemp -d "$dir/dados.XXXX")"
   NV_T_DIR="$d" NV_T_CTL="$dir" "$bin" "$1" "$2" > "$dir/saida" 2>&1 || { cat "$dir/saida"; echo "sessao_email.sh: FALHOU ($1)"; exit 1; }
   cat "$dir/saida"
@@ -70,6 +70,10 @@ roda qr_prazo_poll ""; semTroca qr_prazo_poll
 roda qr_prazo_troca ""
 roda qr_poll_fora ""; semTroca qr_poll_fora
 roda qr_poll_transitorio ""; semTroca qr_poll_transitorio
+# Revisao C, rodada 4: prazo no relogio do proprio fio (laco parado) e falha
+# persistente da troca contada a parte do poll.
+roda qr_troca_fora ""
+roda qr_troca_transitoria ""
 kill "$srv"; wait "$srv" 2>/dev/null || true; srv=""
 roda semservidor "O servidor da conta Nuvio não respondeu. Tente de novo em alguns minutos."
 roda qr_rede ""

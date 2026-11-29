@@ -22,6 +22,13 @@ def portao(path):
     for _ in range(3000):
         if os.path.exists(os.path.join(ctl, "libera")): return
         time.sleep(0.01)
+def conta(nome):
+    # Contador em ctl/<nome>; devolve o numero deste pedido (1, 2, ...).
+    n = 0
+    try: n = int(open(os.path.join(ctl, nome)).read() or 0)
+    except (OSError, ValueError): pass
+    open(os.path.join(ctl, nome), "w").write(str(n + 1))
+    return n + 1
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_POST(self):
@@ -41,7 +48,14 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/auth/v1/signup"):
             r = {"access_token": jwt({"exp": 4102444800, "is_anonymous": True}), "refresh_token": "refresh-anon"}
         elif "start_tv_login_session" in self.path:
-            r = {"code": "c0de", "web_url": "http://127.0.0.1/tv?code=c0de", "poll_interval_seconds": 1}
+            # Um codigo NOVO por tentativa (c0de1, c0de2...): prova a geracao nova.
+            k = conta("codigos")
+            r = {"code": "c0de%d" % k, "web_url": "http://127.0.0.1/tv?code=c0de%d" % k,
+                 "poll_interval_seconds": 1}
+        elif self.path.startswith("/v1/parear"):
+            # PAREAR (parearrede.c real): 6 digitos por pedido, 111111, 222222...
+            k = conta("parear")
+            r = {"codigo": str(k % 10 or 9) * 6, "pagina": "http://127.0.0.1/c/", "validade": 600}
         elif "poll_tv_login_session" in self.path:
             # qr_poll_fora: todo poll 503 (rede persistente com codigo emitido);
             # qr_poll_transitorio: os 2 primeiros 503, depois "pending".
@@ -52,7 +66,11 @@ class H(http.server.BaseHTTPRequestHandler):
             if modo == "qr_poll_fora" or (modo == "qr_poll_transitorio" and n < 2): st, r = 503, None
             else: r = {"status": "expired" if modo == "qr_expirado" else "pending" if modo in ("qr_pendente", "qr_poll_transitorio") else "approved"}
         elif "tv-logins-exchange" in self.path:
-            r = tokens("uQ")
+            # qr_troca_fora: toda troca 503; qr_troca_transitoria: os 3 primeiros
+            # HTTP (uma troca inteira, com as repeticoes do loginPost) 503, depois 200.
+            k = conta("trocas")
+            if modo == "qr_troca_fora" or (modo == "qr_troca_transitoria" and k <= 3): st, r = 503, None
+            else: r = tokens("uQ")
         elif c.get("email", "").startswith("a@"):
             r = tokens("uA")
         elif c.get("email", "").startswith("b@"):
