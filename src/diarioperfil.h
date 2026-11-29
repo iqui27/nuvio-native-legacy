@@ -6,7 +6,10 @@
 #define NV_DIARIOPERFIL_H
 #include "perfil.h"
 
-// 1 se o Diario do perfil tem pelo menos uma vez vista (o snapshot vale);
-// 0 = vazio (a tela fica com o estado de antes). `agora` em epoch.
+// 1 se o Diario do perfil tem pelo menos uma vez vista ou historico recente
+// (o snapshot vale); 0 = vazio. `agora` em epoch.
 int diario_perfil_dados(int perfil, PerfilDados *d, long long agora);
+int diario_perfil_dados_mes(int perfil, int ano, int mes, PerfilDados *d, long long agora);
+int diario_perfil_sobre(int perfil, PerfilSobre *s, long long agora);
+int diario_perfil_dias_ativos(int perfil, int ano, int mes, PerfilDiaAtivo *v, int max);
 #endif
