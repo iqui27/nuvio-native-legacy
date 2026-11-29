@@ -45,6 +45,8 @@ assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b
 assert varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "%s", foo(')
 assert not varredura.contem_formato_printf_ui(
     "Áudio 100% hi-fi", '  int a = snprintf(t, m, "%s", rotulo), x = ')
+assert not varredura.dado_em_formato_composto('  snprintf(b, n, "%s", ')
+assert varredura.dado_em_formato_composto('  snprintf(b, n, "%s (%d)", ')
 assert varredura.contem_formato_printf_ui(
     "Erro %d", '  snprintf(buffers[slot++, 0], n, ')
 assert varredura.contem_formato_printf_ui(
@@ -235,6 +237,28 @@ def teste_copia_printf_preserva_percentual(tmp):
     print("ok  cópia printf %s: percentual traduzido chega inteiro ao renderer")
 
 
+def teste_rotulo_em_formato_composto_exige_i18n(tmp):
+    repo = novo_repo(tmp)
+    texto = "Áudio 100% hi-fi"
+    (repo / "src/idioma_tab.h").write_text(f'  {{ "{texto}", "" }},\n', encoding="utf-8")
+    alvo = repo / "src/composto.inc"
+    base_txt = (
+        "static void montar(char *b, unsigned long n, int total) {\n"
+        f'  snprintf(b, n, "%s (%d)", "{texto}", total);\n'
+        "}\n")
+    alvo.write_text(base_txt, encoding="utf-8")
+    base = commit_fixture(repo)
+    alvo.write_text(base_txt.replace('"%s (%d)"', '"%s de %d"'), encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "FAIL", f"rótulo traduzido inserido em formato composto passou sem i18n:\n{detail}"
+    assert texto in detail, detail
+
+    alvo.write_text(base_txt.replace(f'"{texto}"', f'i18n("{texto}")'), encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "PASS", f"rótulo com i18n em formato composto não pode reprovar:\n{detail}"
+    print("ok  formato composto: rótulo inserido como dado exige i18n próprio")
+
+
 def teste_copia_printf_agrupada_preserva_percentual(tmp):
     repo = novo_repo(tmp)
     original = "Áudio estável"
@@ -358,6 +382,7 @@ with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_chave_em_literal_anterior_nao_esconde_printf(os.path.join(tmp, "chave"))
     teste_copia_printf_preserva_percentual(os.path.join(tmp, "copia"))
     teste_copia_printf_agrupada_preserva_percentual(os.path.join(tmp, "copia-grupo"))
+    teste_rotulo_em_formato_composto_exige_i18n(os.path.join(tmp, "composto"))
     teste_copia_anterior_nao_isenta_formato_seguinte(os.path.join(tmp, "copia-seguinte"))
     teste_path_unicode_modificado(os.path.join(tmp, "unicode"))
     teste_dts_diagnostico(os.path.join(tmp, "dts"))

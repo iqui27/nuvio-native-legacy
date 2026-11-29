@@ -254,6 +254,45 @@ def contem_formato_printf_ui(s, ctx):
     return False
 
 
+def formato_literal_printf(ctx):
+    """O formato printf quando ele é um literal direto; None nos demais casos."""
+    aberta = chamada_aberta(ctx)
+    if aberta is None:
+        return None
+    nome, abertura, virgulas = aberta
+    indice_fmt = indice_formato(nome)
+    if indice_fmt is None or len(virgulas) <= indice_fmt:
+        return None
+    ini = abertura + 1 if indice_fmt == 0 else virgulas[indice_fmt - 1] + 1
+    fim = virgulas[indice_fmt]
+    trecho = ctx[ini:fim].strip()
+    while trecho.startswith("("):
+        trecho = trecho[1:].lstrip()
+    if not trecho.startswith('"'):
+        return None
+    bruto, fim_literal = literais_colados(trecho, 0)
+    if trecho[fim_literal:].strip().strip(")"):
+        return None
+    return decodificar(bruto)
+
+
+def formato_composto_insere_texto(fmt):
+    """True quando o formato monta texto em volta de um argumento string."""
+    if fmt in (None, "%s", "%1$s"):
+        return False
+    for m in iter_formatos_printf(fmt):
+        if m.group(0)[-1] == "s":
+            return True
+    return False
+
+
+def dado_em_formato_composto(ctx):
+    """O literal é argumento de dados inserido por um formato composto direto."""
+    if argumento_formato_printf(ctx) is not False:
+        return False
+    return formato_composto_insere_texto(formato_literal_printf(ctx))
+
+
 def eh_frase(s):
     """Tem cara de frase de interface? Descarta formato puro, id, url, chave JSON."""
     if len(s) < 3: return False
@@ -1129,7 +1168,8 @@ def varrer():
             # inteiro na tela e basta a chave.
             chave_novidades = (rel.startswith("src/novidades/")
                                and RE_CAMPO_NOVIDADES.search(ctx) is not None)
-            if (not pencil and not chave_novidades and contem_formato_printf_ui(s, ctx)
+            if (not pencil and not chave_novidades
+                    and (contem_formato_printf_ui(s, ctx) or dado_em_formato_composto(ctx))
                     and "i18n" not in ctx.split("(")[0][-40:] and "i18n" not in ctx):
                 if s not in IGNORAR:
                     faltando_i18n.setdefault(s, []).append(onde)
