@@ -19,7 +19,7 @@ fi
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 if [ "${1:-}" != escolhida ]; then
   cc "${flags[@]}" tests/fontesmortas.c src/fontesmortas.c src/fontefalha.c src/fontefiltro.c src/linguas.c \
-    src/stream_parse.c src/js.c src/badges.c src/streamfit.c src/naovideo.c \
+    src/stream_parse.c src/cachemarca.c src/dobra.c src/js.c src/badges.c src/streamfit.c src/naovideo.c \
     "${linker[@]}" -o "$dir/teste"
 fi
 if [ "$#" -gt 0 ] && [ "$1" != retomar ] && [ "$1" != escolhida ]; then "$dir/teste" "$@"; else

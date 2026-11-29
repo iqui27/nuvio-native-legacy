@@ -74,6 +74,10 @@ typedef struct Stream {
   int filtroLido;       // 1 = classificado pelo parser; 0 = origem sintetica
   char descricao[2048];
   char arquivo[1024];
+  // 1 = `arquivo` veio de um campo filename (behaviorHints/clientResolve/raw),
+  // 0 = do torrentName ou vazio. So o primeiro escolhe o arquivo do pacote no
+  // debrid (debrid_dica_fonte, 2.0.9): o nome do torrent nao e o de arquivo nenhum.
+  int arquivoReal;
   char container[24]; // declared original container, never reused for transformed output
   // O QUE O ADDON DECLARA COMO "a mesma fonte" entre episodios:
   // behaviorHints.bingeGroup, a convencao do Stremio. Quem manda o campo
@@ -135,6 +139,13 @@ typedef struct Stream {
   // Uma resposta nativa pronta e mais recente que a negativa antiga do addon.
   // So atualiza a exibicao; nao limpa foraCache nem muda as tentativas.
   int  cacheNativo;
+  // THE DEBRID ITSELF SAID NO (TorBox list check, the cache-only resolve, or
+  // "downloading"). Only this keeps a link-less torrent out of auto-play: the
+  // addon's word alone (foraCache) sends it to the cache-only resolve, as
+  // NuvioTVSmart does (LG log 27/11/2026, AIO marked all 198 not cached).
+  int  foraDebrid;
+  // The TorBox list check already asked about this hash (never asks twice).
+  int  cacheConsultado;
   // A SONDA VIU A URL RESPONDER PAGINA (HTML/JSON/texto) e nao video (2.0.2,
   // naovideo.h): linha de aviso do addon. A folha a mostra apagada ("Nao e
   // video") e o automatico a pula. Marcada na verificacao, nunca no parser.
@@ -356,6 +367,7 @@ void stream_vod_tocou(int indice);
 long stream_vod_falhou_ha(int indice);
 int  stream_automatico_excluir(int indice);
 int  stream_automatico_excluida(int indice); // Current-list retry exclusion.
+void stream_automatico_readmitir(int indice);
 // A warning clip ends this provider's attempts for the current list.
 int  stream_automatico_excluir_aviso(int indice);
 // Exclui tambem as IRMAS da candidata (mesmo addon e mesmo rotulo), mas so
@@ -410,6 +422,13 @@ int  stream_url_serve(const char *url, const char *cabecalhos);
 // endereco final, para o .tpk entregar o link do CDN ao player sem pedir de
 // novo. NULL fora do .tpk (o tpk.c liga) e nos testes.
 extern void (*stream_cdn_lembrar)(const char *orig, const char *final, const char *cabecalhos, uint64_t sessao);
+// The add-on link already resolved to a CDN in this session (cdnlink_resolvido,
+// .tpk only; NULL elsewhere). The source check keeps a timed-out source with it.
+extern int (*stream_cdn_resolvido)(const char *orig, char *host, unsigned hostTam);
+// A source focused 1 s in the source list (owner 18/11): once per focused row.
+// tpk.c / tbqueima.c install the burn-in lookup (tbburn.h) first; app.c then
+// puts the early TorBox lookup (tbabrir.h) in front and calls both. NULL in the tests.
+extern void (*stream_foco_demorado)(const Stream *s);
 
 // 1 quando o texto da fonte diz "fora de cache" (ver Stream.foraCache).
 // Publica para o parser e o teste; a lista ja vem com o campo preenchido.
@@ -576,4 +595,15 @@ int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao);
 // app.c consome com stream_farol_troca_escolheu no quadro seguinte.
 int stream_farol_trocar(int indice, unsigned geracao);
 int stream_farol_troca_escolheu(int *indice);
+// Series memory of the audio from another version: an add-on the person turned
+// off for it (audioextaddons.h) is never picked.
+void stream_audioext_filtro_addon(int (*fn)(const char *chave));
+// A link the debrid service did not have ready (audio of another source):
+// marked not cached in the list. 1 when the list had it.
+int stream_marcar_fora_cache_url(const char *url);
+// 1 when a source of the current list came from this add-on (Stream.addonChave).
+int stream_lista_tem_addon(const char *chave);
+// Bumps on any change of a source's state (cache, order): the audio pages
+// rebuild on it.
+unsigned stream_revisao(void);
 #endif

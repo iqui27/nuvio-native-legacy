@@ -181,6 +181,7 @@ int mkvfix_montar(const uint32_t *id, const int64_t *pos, int n, unsigned char *
 #define ID_TRACKENTRY 0xAEu
 #define ID_TRACKTYPE  0x83u
 #define ID_CODECID    0x86u
+#define ID_TRACKNUMBER 0xD7u
 
 static int codecTexto(const char *c) {
   return !strncmp(c, "S_TEXT/", 7) || !strcmp(c, "S_ASS") || !strcmp(c, "S_SSA");
@@ -190,6 +191,10 @@ static int codecAss(const char *c) {
 }
 
 int mkvfix_legendas_texto(const unsigned char *b, long n, int64_t *off, int max) {
+  return mkvfix_legendas_texto_num(b, n, off, NULL, max);
+}
+
+int mkvfix_legendas_texto_num(const unsigned char *b, long n, int64_t *off, uint64_t *num, int max) {
   int ui = 0, us = 0, k = 0, ass = 0;
   int64_t s, o, ini;
   if (lerId(b, n, &ui) != ID_TRACKS) return -1;
@@ -205,7 +210,7 @@ int mkvfix_legendas_texto(const unsigned char *b, long n, int64_t *off, int max)
     if (s2 < 0 || o + a + c + s2 > s) return -1;
     if (id == ID_TRACKENTRY) {
       const unsigned char *v = b + ini + o + a + c;
-      int64_t q = 0, tipoEm = -1; uint64_t tipo = 0; char codec[40] = "";
+      int64_t q = 0, tipoEm = -1; uint64_t tipo = 0, numero = 0; char codec[40] = "";
       while (q < s2) {
         int x = 0, y = 0;
         uint32_t i3 = lerId(v + q, (long)(s2 - q), &x);
@@ -217,6 +222,7 @@ int mkvfix_legendas_texto(const unsigned char *b, long n, int64_t *off, int max)
           tipo = lerUint(v + q + x + y, s3);
           tipoEm = s3 == 1 ? (int64_t)(v - b) + q + x + y : -1;   // so o valor de 1 byte se troca
         }
+        else if (i3 == ID_TRACKNUMBER && s3 >= 1 && s3 <= 8) numero = lerUint(v + q + x + y, s3);
         else if (i3 == ID_CODECID && s3 < (int64_t)sizeof codec) {
           memcpy(codec, v + q + x + y, (size_t)s3); codec[s3] = 0;
         }
@@ -225,7 +231,7 @@ int mkvfix_legendas_texto(const unsigned char *b, long n, int64_t *off, int max)
       // TrackType 0x11 = legenda, num byte: vira 0x20 sem mexer em tamanho.
       if (tipo == MKVFIX_TIPO_LEGENDA && codecTexto(codec)) {
         if (codecAss(codec)) ass = 1;
-        if (tipoEm >= 0 && k < max) off[k++] = tipoEm;
+        if (tipoEm >= 0 && k < max) { if (num) num[k] = numero; off[k++] = tipoEm; }
       }
     }
     o += a + c + s2;
@@ -250,6 +256,202 @@ int64_t mkvfix_tracks_pos(const unsigned char *b, long n, const MkvfixCab *c) {
     o += ui + us + s;
   }
   return -1;
+}
+
+// ---- Void walker (see mkvfix.h, 16/11/2026) ---------------------------------
+#define ID_CLUSTER   0x1F43B675u
+#define ID_TIMESTAMP 0xE7u
+#define ID_BLOCKGROUP 0xA0u
+#define ID_BLOCK      0xA1u
+#define ID_SIMPLEBLOCK 0xA3u
+enum { MV_SCAN, MV_CLCAB, MV_TOPO, MV_FILHO, MV_PULA };
+
+static int mvNivel1(uint32_t id) {
+  return id == ID_SEEKHEAD || id == 0x1549A966u || id == ID_TRACKS || id == 0x1043A770u ||
+         id == ID_CUES || id == 0x1941A469u || id == 0x1254C367u || id == ID_VOID || id == 0xBFu;
+}
+
+void mkvfix_void_iniciar(MkvfixVoid *v, const uint64_t *faixas, int n, int64_t pos) {
+  memset(v, 0, sizeof *v);
+  if (n > MKVFIX_OCULTAS) n = MKVFIX_OCULTAS;
+  for (int i = 0; i < n; i++) v->faixa[i] = faixas[i];
+  v->nf = n > 0 ? n : 0;
+  v->pos = pos;
+  v->segFim = -1;
+  v->st = pos == 0 ? MV_TOPO : MV_SCAN;
+}
+
+// ID + size in h[0..n): 0 = needs more bytes, -1 = not EBML, else the header
+// length (*tam = -1: unknown size).
+static int mvCab(const unsigned char *h, int n, uint32_t *id, int64_t *tam) {
+  int wi, ws, todos = 1;
+  uint64_t t;
+  if (n < 1) return 0;
+  wi = largura(h[0]);
+  if (wi > 4) return -1;
+  if (n < wi + 1) return 0;
+  ws = largura(h[wi]);
+  if (ws > 8) return -1;
+  if (n < wi + ws) return 0;
+  *id = 0;
+  for (int i = 0; i < wi; i++) *id = (*id << 8) | h[i];
+  t = h[wi] & (0xFFu >> ws);
+  if (t != (uint64_t)(0xFFu >> ws)) todos = 0;
+  for (int i = 1; i < ws; i++) { t = (t << 8) | h[wi + i]; if (h[wi + i] != 0xFF) todos = 0; }
+  *tam = todos ? -1 : (int64_t)t;
+  return wi + ws;
+}
+// A vint (track number): 0 = needs more, -1 = invalid, else its width.
+static int mvVint(const unsigned char *h, int n, uint64_t *v) {
+  int w;
+  if (n < 1) return 0;
+  w = largura(h[0]);
+  if (w > 8) return -1;
+  if (n < w) return 0;
+  *v = h[0] & (0xFFu >> w);
+  for (int i = 1; i < w; i++) *v = (*v << 8) | h[i];
+  return w;
+}
+static int mvAlvo(const MkvfixVoid *v, uint64_t f) {
+  for (int i = 0; i < v->nf; i++) if (v->faixa[i] == f) return 1;
+  return 0;
+}
+static void mvPerdeu(MkvfixVoid *v) { v->perdas++; v->st = MV_SCAN; v->win = 0; v->cvN = 0; }
+
+// The child whose header is in hb: 1 = decided (void or not, in *anular),
+// 0 = needs more bytes, -1 = not followable (sent as is; *fim may be -1).
+static int mvDecidir(MkvfixVoid *v, int64_t ini, int *anular, int64_t *fim) {
+  uint32_t id = 0;
+  int64_t tam = 0;
+  uint64_t f = 0;
+  int r = mvCab(v->hb, v->hbN, &id, &tam), w;
+  *anular = 0; *fim = -1;
+  if (r == 0) return 0;
+  if (r < 0 || tam < 0) return -1;
+  *fim = ini + r + tam;
+  if (*fim > v->clFim) { *fim = -1; return -1; }
+  if (id == ID_SIMPLEBLOCK) {
+    w = mvVint(v->hb + r, v->hbN - r, &f);
+    if (w == 0) return v->pos >= *fim ? 1 : 0;
+    if (w > 0) *anular = mvAlvo(v, f);
+    return 1;
+  }
+  if (id == ID_BLOCKGROUP) {
+    int o = r;
+    while (ini + o < *fim) {
+      uint32_t i2 = 0; int64_t t2 = 0;
+      int r2 = mvCab(v->hb + o, v->hbN - o, &i2, &t2);
+      if (r2 == 0) return v->pos >= *fim ? 1 : 0;
+      if (r2 < 0 || t2 < 0 || ini + o + r2 + t2 > *fim) return 1;   // odd group: left as is
+      if (i2 == ID_BLOCK) {
+        w = mvVint(v->hb + o + r2, v->hbN - o - r2, &f);
+        if (w == 0) return v->pos >= *fim ? 1 : 0;
+        if (w > 0) *anular = mvAlvo(v, f);
+        return 1;
+      }
+      if ((int64_t)v->hbN < o + r2 + t2) return v->pos >= *fim ? 1 : 0;   // the small child before Block
+      o += r2 + (int)t2;
+    }
+    return 1;
+  }
+  return 1;   // any other child: nothing to change
+}
+
+long mkvfix_void_passar(MkvfixVoid *v, const unsigned char *in, long n, unsigned char *out) {
+  long i = 0, o = 0;
+  while (i < n) {
+    switch (v->st) {
+    case MV_PULA: {
+      int64_t k = v->ate - v->pos;
+      if (k > n - i) k = n - i;
+      memcpy(out + o, in + i, (size_t)k);
+      o += (long)k; i += (long)k; v->pos += k;
+      if (v->pos >= v->ate) v->st = v->ret;
+      break; }
+    case MV_SCAN:
+      while (i < n) {
+        unsigned char c = in[i++];
+        out[o++] = c; v->pos++;
+        v->win = (v->win << 8) | c;
+        if (v->win == ID_CLUSTER) { v->st = MV_CLCAB; v->cvN = 0; break; }
+      }
+      break;
+    case MV_CLCAB: {
+      // After a Cluster ID found by scanning: its size, then the Timestamp
+      // child (E7, a one-byte size of 1..8), optionally after a CRC-32 child
+      // (BF 84 + 4 bytes: FFmpeg writes one first). Only then is it believed.
+      unsigned char c = in[i++];
+      int ws, ts;
+      out[o++] = c; v->pos++;
+      v->cv[v->cvN++] = c;
+      ws = largura(v->cv[0]);
+      if (ws > 8) { v->st = MV_SCAN; v->win = c; break; }
+      if (v->cvN < ws + 2) break;
+      ts = ws;                                     // where E7 should be
+      if (v->cv[ws] == 0xBF) {
+        if (v->cv[ws + 1] != 0x84) { v->st = MV_SCAN; v->win = 0; break; }
+        ts = ws + 6;
+        if (v->cvN < ts + 2) break;
+      }
+      { uint64_t t = v->cv[0] & (0xFFu >> ws); int todos = t == (uint64_t)(0xFFu >> ws);
+        unsigned char tsTam = v->cv[ts + 1];
+        for (int k = 1; k < ws; k++) { t = (t << 8) | v->cv[k]; if (v->cv[k] != 0xFF) todos = 0; }
+        if (todos || v->cv[ts] != ID_TIMESTAMP || tsTam < 0x81 || tsTam > 0x88 || t < 3 || t > (1ull << 30)) {
+          v->st = MV_SCAN; v->win = 0; break;
+        }
+        v->clFim = v->pos - (v->cvN - ws) + (int64_t)t;   // data starts right after the size
+        v->sincronias++;
+        v->ate = v->pos + (tsTam & 0x7F); v->ret = MV_FILHO; v->st = MV_PULA;
+        if (v->ate > v->clFim) mvPerdeu(v);
+      }
+      break; }
+    case MV_TOPO: {
+      uint32_t id = 0; int64_t tam = 0; int r;
+      unsigned char c;
+      if (v->segFim >= 0 && v->pos >= v->segFim) { v->st = MV_SCAN; v->win = 0; break; }
+      c = in[i++];
+      out[o++] = c; v->pos++;
+      v->cv[v->cvN++] = c;
+      r = mvCab(v->cv, v->cvN, &id, &tam);
+      if (r == 0) { if (v->cvN >= (int)sizeof v->cv) mvPerdeu(v); break; }
+      v->cvN = 0;
+      if (r < 0) { mvPerdeu(v); break; }
+      if (id == ID_SEGMENT) { v->segFim = tam < 0 ? -1 : v->pos + tam; break; }   // its children are the top level
+      if (id == ID_CLUSTER) {
+        if (tam < 0) { mvPerdeu(v); break; }   // unknown size: rescan at the next Cluster
+        v->clFim = v->pos + tam; v->st = MV_FILHO;
+        break;
+      }
+      if ((id == ID_EBML || mvNivel1(id)) && tam >= 0) { v->ate = v->pos + tam; v->ret = MV_TOPO; v->st = MV_PULA; break; }
+      mvPerdeu(v);
+      break; }
+    case MV_FILHO: {
+      int anular = 0, d;
+      int64_t fim = -1, ini;
+      if (!v->hbN) {
+        if (v->pos == v->clFim) { v->st = MV_TOPO; v->cvN = 0; break; }
+        if (v->pos > v->clFim) { mvPerdeu(v); break; }
+      }
+      v->hb[v->hbN++] = in[i++]; v->pos++;
+      ini = v->pos - v->hbN;
+      d = mvDecidir(v, ini, &anular, &fim);
+      if (d == 0 && v->hbN < MKVFIX_VOID_HB) break;   // the rest of the header is in the next bytes
+      if (d == 0) v->indecisos++;
+      if (d > 0 && anular) { v->hb[0] = ID_VOID; v->anulados++; v->bytesAnulados += fim - ini; }
+      memcpy(out + o, v->hb, (size_t)v->hbN); o += v->hbN; v->hbN = 0;
+      if (fim < 0) { mvPerdeu(v); break; }
+      if (v->pos < fim) { v->ate = fim; v->ret = MV_FILHO; v->st = MV_PULA; }
+      break; }
+    default: mvPerdeu(v); break;
+    }
+  }
+  return o;
+}
+
+long mkvfix_void_fim(MkvfixVoid *v, unsigned char *out) {
+  long o = v->hbN;
+  if (o) { memcpy(out, v->hb, (size_t)o); v->hbN = 0; v->indecisos++; }
+  return o;
 }
 
 // O ponto no indice (mkvfix.h). Duas passadas pelos CuePoint: conta por faixa
@@ -394,7 +596,11 @@ void mkvfix_arquivo_atualizar(const char *u, int usenet, int item, int file) {
   (void)u; (void)usenet; (void)item; (void)file;
 }
 int  mkvfix_estado(void) { return MKVFIX_NADA; }
+int  mkvfix_conteiner(void) { return MKVFIX_CONT_DESCONHECIDO; }
 int  mkvfix_ocultas(void) { return 0; }
+void mkvfix_modo_ass(int m) { (void)m; }
+int  mkvfix_modo_ass_atual(void) { return MKVFIX_ASS_ESCONDER; }
+void mkvfix_medidas(MkvfixMedidas *m) { memset(m, 0, sizeof *m); }
 int  mkvfix_url(char *out, size_t n) { (void)out; (void)n; return 0; }
 int  mkvfix_e_url(const char *u) { (void)u; return 0; }
 void mkvfix_parar(void) {}
@@ -406,6 +612,39 @@ void mkvfix_memoria_soltar(const char *porque) { (void)porque; }
 
 #include "rede.h"
 #include "debrid.h"
+#if defined(NV_TPK) && defined(__linux__)
+#include <sys/prctl.h>
+// Thread names for the CPU line ("[ass] 10s cpu", assrender.c).
+#define MF_NOMEAR(n) prctl(PR_SET_NAME, (unsigned long)(n), 0, 0, 0)
+#else
+#define MF_NOMEAR(n) ((void)0)
+#endif
+#ifdef NV_TPK
+/* Crash breadcrumbs (queda.h, owner 23/11/2026): the previous session died
+ * in an nv-relay thread with nothing recorded. Each relay thread gets its own
+ * signal stack and says what it is doing; the crash record carries it. */
+#include "queda.h"
+#include "mkvass.h"   /* mkvass_relay_antes_limpar in sondar(), before the tap below */
+/* Fixtures that link mkvfix.c without mkvass.c: no hidden-track blocks kept
+ * (2.0.9). The real mkvass.o wins over these weak ones. */
+void mkvass_relay_antes_limpar(void) __attribute__((weak));
+void mkvass_relay_antes_limpar(void) {}
+void mkvass_relay_antes(long long clPos, int clHdr, unsigned long clTs, int temTs,
+                        long long blkPos, const unsigned char *b, long n) __attribute__((weak));
+void mkvass_relay_antes(long long clPos, int clHdr, unsigned long clTs, int temTs,
+                        long long blkPos, const unsigned char *b, long n) {
+  (void)clPos; (void)clHdr; (void)clTs; (void)temTs; (void)blkPos; (void)b; (void)n;
+}
+#define MF_FIO_INI()       queda_fio_iniciar()
+#define MF_FIO_FIM()       queda_fio_fim()
+#define MF_PASSO(p, a, b)  queda_passo((p), (long long)(a), (long long)(b))
+#define MF_VIGIAR()        queda_vigiar_fio()
+#else
+#define MF_FIO_INI()       ((void)0)
+#define MF_FIO_FIM()       ((void)0)
+#define MF_PASSO(p, a, b)  ((void)0)
+#define MF_VIGIAR()        ((void)0)
+#endif
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
@@ -426,7 +665,9 @@ void mkvfix_memoria_soltar(const char *porque) { (void)porque; }
 #define MF_VIVOS      8          // conexoes do player ao mesmo tempo
 #define MF_PARADO_MS  25000L     // o CDN sem mandar byte por isto: desiste da conexao
 #define MF_CAB        4096
-#define MF_TRACKS_MAX (4L * 1024 * 1024)   // Tracks maior que isto: nao esconde (nunca visto: 243 KB)
+/* Tracks bigger than this: not hidden. Was 4 MB ("never seen: 243 KB"); owner 23/11/2026: raised,
+ * Fate/strange Fake PMR remuxes carry 4.4 MB and 17.1 MB Tracks (log 9). Read once, freed after. */
+#define MF_TRACKS_MAX (32L * 1024 * 1024)
 
 typedef struct {
   unsigned id;
@@ -445,7 +686,11 @@ typedef struct {
   unsigned char conserto[512];
   int64_t oculta[MKVFIX_OCULTAS];  // byte (absoluto) do valor do TrackType de cada legenda escondida
   int nOculta;                     // publicado antes do estado final
+  uint64_t numOculta[MKVFIX_OCULTAS];  // their TrackNumbers (0 = unknown): the relay keeps their blocks (mkvass_relay_antes)
+  uint64_t vazia[MKVFIX_OCULTAS];  // Void mode: track numbers whose blocks become Void (mkvfix.h)
+  int nVazia;                      // publicado antes do estado final
   atomic_int estado;
+  atomic_int conteiner;   // MKVFIX_CONT_*: what the start of the file is
   volatile int cancelar;
   atomic_int refs;
   atomic_uint pedidos;
@@ -456,6 +701,31 @@ static Sess *atual;
 static unsigned proxId;
 static int sockOuvir = -1, porta;
 static atomic_int vivos;
+static atomic_int modoAss = MKVFIX_ASS_ESCONDER;
+void mkvfix_modo_ass(int m) {
+  if (m != MKVFIX_ASS_ANULAR) m = MKVFIX_ASS_ESCONDER;
+  atomic_store(&modoAss, m);
+}
+int mkvfix_modo_ass_atual(void) { return atomic_load(&modoAss); }
+// "[mkvfix] 10s" (mkvfix_medidas): everything the connections did since the last read.
+static atomic_llong mdBytes, mdEnvioUs, mdCdnUs, mdBytesAnulados;
+static atomic_long mdAnulados, mdSincronias, mdPerdas, mdIndecisos;
+void mkvfix_medidas(MkvfixMedidas *m) {
+  m->bytes = atomic_exchange(&mdBytes, 0);
+  m->envioMs = atomic_exchange(&mdEnvioUs, 0) / 1000;
+  m->cdnMs = atomic_exchange(&mdCdnUs, 0) / 1000;
+  m->bytesAnulados = atomic_exchange(&mdBytesAnulados, 0);
+  m->anulados = atomic_exchange(&mdAnulados, 0);
+  m->sincronias = atomic_exchange(&mdSincronias, 0);
+  m->perdas = atomic_exchange(&mdPerdas, 0);
+  m->indecisos = atomic_exchange(&mdIndecisos, 0);
+  m->conexoes = atomic_load(&vivos);
+}
+static uint64_t agoraUs(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000000u + (uint64_t)(t.tv_nsec / 1000);
+}
 
 static uint64_t agoraMs(void) {
   struct timespec t;
@@ -482,7 +752,7 @@ static Sess *sessPegarAtual(void) {
 // TrackEntry de legenda escondidas (mkvfix.h).
 static int servivel(Sess *s) {
   int e = atomic_load(&s->estado);
-  return s->total > 0 && (e == MKVFIX_PRECISA || s->relay || (e != MKVFIX_SONDANDO && s->nOculta > 0));
+  return s->total > 0 && (e == MKVFIX_PRECISA || s->relay || (e != MKVFIX_SONDANDO && (s->nOculta > 0 || s->nVazia > 0)));
 }
 
 static const char *nomeId(uint32_t id) {
@@ -526,6 +796,32 @@ static unsigned char *ler(Sess *s, int64_t ini, int64_t fim, long *n, int64_t *t
   return b;
 }
 
+/* A big element in pieces (log 12, 23/11/2026): rede_baixar_trecho64_vigiado
+ * refuses one Range of 4 MB or more, so Fate/strange Fake's 4.4 MB Tracks came
+ * back NULL and its ASS tracks were silently left to the TV ("nothing
+ * hidden"). Reads [ini, fim] in pieces of MF_PEDACO and joins them. */
+#define MF_PEDACO (2L * 1024 * 1024)
+static unsigned char *lerGrande(Sess *s, int64_t ini, int64_t fim, long *n, int *st, int *pedacos) {
+  unsigned char *tudo = NULL;
+  long tot = 0, quer = (long)(fim - ini + 1);
+  *n = 0; *pedacos = 0;
+  if (quer <= 0) return NULL;
+  tudo = (unsigned char *)malloc((size_t)quer);
+  if (!tudo) return NULL;
+  while (tot < quer) {
+    long m = 0, falta = quer - tot, pedir = falta > MF_PEDACO ? MF_PEDACO : falta;
+    unsigned char *p = ler(s, ini + tot, ini + tot + pedir - 1, &m, NULL, st);
+    (*pedacos)++;
+    if (s->cancelar || !p || m <= 0) { free(p); free(tudo); return NULL; }
+    if (m > pedir) m = pedir;
+    memcpy(tudo + tot, p, (size_t)m);
+    free(p);
+    tot += m;
+  }
+  *n = tot;
+  return tudo;
+}
+
 // A legenda de texto de um arquivo com ASS/SSA: le o Tracks e marca as
 // TrackEntry a esconder da TV (mkvfix.h). Antes do estado final.
 static void sondaLegendas(Sess *s, const unsigned char *b, long n, const MkvfixCab *c, int64_t total) {
@@ -549,17 +845,43 @@ static void sondaLegendas(Sess *s, const unsigned char *b, long n, const MkvfixC
       fflush(stdout); free(q); return;
     }
     free(q);
-    q = ler(s, tp, tp + ui + us + tam - 1, &m, NULL, &st);
-    if (s->cancelar || !q) { free(q); return; }
+    { int pedacos = 0;
+      uint64_t t0 = agoraMs();
+      q = lerGrande(s, tp, tp + ui + us + tam - 1, &m, &st, &pedacos);
+      if (s->cancelar) { free(q); return; }
+      if (!q) {
+        printf("[mkvfix] subtitles: Tracks (%lld bytes) not downloaded (HTTP %d, %d piece(s)), subtitle tracks left to the TV\n",
+               (long long)(ui + us + tam), st, pedacos);
+        fflush(stdout); return;
+      }
+      if (pedacos > 1) {
+        printf("[mkvfix] subtitles: Tracks of %lld bytes read in %d pieces (%u ms)\n",
+               (long long)(ui + us + tam), pedacos, (unsigned)(agoraMs() - t0));
+        fflush(stdout);
+      } }
     t = q;
   }
-  k = mkvfix_legendas_texto(t, m, off, MKVFIX_OCULTAS);
-  if (k > 0) {
-    for (int i = 0; i < k; i++) s->oculta[i] = tp + off[i];
-    s->nOculta = k;
-    printf("[mkvfix] subtitles: %d text subtitle track(s) with ASS/SSA hidden from the TV player (the app draws them); "
-           "the file plays through the local server\n", k);
-  } else if (k < 0) printf("[mkvfix] subtitles: Tracks element unreadable, subtitle tracks left to the TV\n");
+  { uint64_t num[MKVFIX_OCULTAS];
+    int modo = atomic_load(&modoAss), nv = 0;
+    k = mkvfix_legendas_texto_num(t, m, off, num, MKVFIX_OCULTAS);
+    if (k > 0 && modo == MKVFIX_ASS_ANULAR) {
+      for (int i = 0; i < k; i++) if (num[i]) s->vazia[nv++] = num[i];
+      if (nv == k) {
+        s->nVazia = nv;
+        printf("[mkvfix] subtitles: %d text subtitle track(s) with ASS/SSA kept in the header, their blocks sent to the TV "
+               "as Void (Void mode); the file plays through the local server\n", nv);
+        k = 0;
+      } else {   // a track without a TrackNumber: Void can't name it, so hide them all as 2.0.8 does
+        printf("[mkvfix] subtitles: Void mode, but %d of %d track(s) have no track number: hidden instead\n", k - nv, k);
+        modo = MKVFIX_ASS_ESCONDER;
+      }
+    }
+    if (k > 0 && modo == MKVFIX_ASS_ESCONDER) {
+      for (int i = 0; i < k; i++) { s->oculta[i] = tp + off[i]; s->numOculta[i] = num[i]; }
+      s->nOculta = k;
+      printf("[mkvfix] subtitles: %d text subtitle track(s) with ASS/SSA hidden from the TV player (the app draws them); "
+             "the file plays through the local server\n", k);
+    } else if (k < 0) printf("[mkvfix] subtitles: Tracks element unreadable, subtitle tracks left to the TV\n"); }
   fflush(stdout);
   free(q);
 }
@@ -568,6 +890,9 @@ static int renovar(Sess *s);
 
 static void *fioSonda(void *u) {
   Sess *s = u;
+  MF_NOMEAR("nv-relaysonda");
+  MF_FIO_INI();
+  MF_PASSO("probe: reading the header", 0, 0);
   MkvfixCab c;
   long n = 0, m = 0;
   int st = 0, nSh2, nTodas = 0, entrou = 0, est = MKVFIX_NORMAL;
@@ -591,7 +916,18 @@ static void *fioSonda(void *u) {
     char x[96]; snprintf(x, sizeof x, "header not readable (HTTP %d, %ld bytes)", st, n);
     definirEstado(s, MKVFIX_FALHOU, x); goto fim;
   }
-  if (!mkvfix_ler_inicio(b, n, &c)) { if (s->relay) s->total = total; definirEstado(s, MKVFIX_NORMAL, "not a Matroska file: nothing to do"); goto fim; }
+  if (!mkvfix_ler_inicio(b, n, &c)) {
+    // What it is, for "audio from another source" (its server opens MKV and
+    // MP4 only: owner's log 6, a Fight Club REMUX that was neither).
+    int k = mkvfix_conteiner_de(b, n);
+    char hx[64]; size_t u = 0;
+    for (int i = 0; i < 16 && i < n && u + 4 < sizeof hx; i++) u += (size_t)snprintf(hx + u, sizeof hx - u, "%02x", b[i]);
+    atomic_store(&s->conteiner, k);
+    printf("[mkvfix] container: %s (first bytes %s)\n", mkvfix_conteiner_nome(k), hx);
+    fflush(stdout);
+    if (s->relay) s->total = total; definirEstado(s, MKVFIX_NORMAL, "not a Matroska file: nothing to do"); goto fim;
+  }
+  atomic_store(&s->conteiner, MKVFIX_CONT_MKV);
   s->segIni = c.segIni;
   // Daqui em diante o indice (abaixo) e as legendas (sondaLegendas) sao
   // independentes: o estado so e publicado no fim, com as duas respostas.
@@ -645,6 +981,7 @@ static void *fioSonda(void *u) {
            (unsigned)(agoraMs() - t0));
   est = MKVFIX_PRECISA;
 legendas:
+  MF_PASSO("probe: subtitle tracks", n, total);
   sondaLegendas(s, b, n, &c, total);
   if (s->cancelar) goto fim;
   s->total = total;
@@ -661,6 +998,7 @@ legendas:
 fim:
   free(b); free(q);
   sessSoltar(s);
+  MF_FIO_FIM();
   return NULL;
 }
 
@@ -687,6 +1025,9 @@ static void sondar(const char *url, const char *cabecalhos, const char *origem,
   velho = atual; atual = s;
   pthread_mutex_unlock(&G);
   if (velho) { velho->cancelar = 1; sessSoltar(velho); }
+#ifdef NV_TPK
+  mkvass_relay_antes_limpar();   // blocks kept for a later pick belong to the old file
+#endif
   if (!s->orig || !s->cab || pthread_create(&t, NULL, fioSonda, s) != 0) {
     atomic_store(&s->estado, MKVFIX_FALHOU);
     sessSoltar(s);
@@ -722,6 +1063,13 @@ void mkvfix_arquivo_atualizar(const char *url, int usenet, int item, int file) {
   pthread_mutex_unlock(&G);
 }
 
+int mkvfix_conteiner(void) {
+  int e;
+  pthread_mutex_lock(&G);
+  e = atual ? atomic_load(&atual->conteiner) : MKVFIX_CONT_DESCONHECIDO;
+  pthread_mutex_unlock(&G);
+  return e;
+}
 int mkvfix_estado(void) {
   int e;
   pthread_mutex_lock(&G);
@@ -733,7 +1081,7 @@ int mkvfix_estado(void) {
 int mkvfix_ocultas(void) {
   int k = 0;
   pthread_mutex_lock(&G);
-  if (atual && atomic_load(&atual->estado) != MKVFIX_SONDANDO) k = atual->nOculta;
+  if (atual && atomic_load(&atual->estado) != MKVFIX_SONDANDO) k = atual->nOculta + atual->nVazia;
   pthread_mutex_unlock(&G);
   return k;
 }
@@ -806,12 +1154,28 @@ void mkvass_relay_bloco(long long clPos, int clHdr, unsigned long clTs, int temT
                         long long blkPos, const unsigned char *b, long n) {
   (void)clPos; (void)clHdr; (void)clTs; (void)temTs; (void)blkPos; (void)b; (void)n;
 }
+#include "asssinais.h"
+#include "assperf.h"
+/* Same for the 2.0.9 Signs & Songs partner
+ * (rede_tpk728_*: mkvfix.c with the network, no mkvass.c/asssinais.c/assperf.c). */
+int  asssinais_relay_faixa(void) __attribute__((weak));
+int  asssinais_relay_faixa(void) { return 0; }
+void asssinais_bloco(unsigned long clTs, const unsigned char *b, long n) __attribute__((weak));
+void asssinais_bloco(unsigned long clTs, const unsigned char *b, long n) { (void)clTs; (void)b; (void)n; }
+void asssinais_cluster(const void *fluxo, unsigned long clTs) __attribute__((weak));
+void asssinais_cluster(const void *fluxo, unsigned long clTs) { (void)fluxo; (void)clTs; }
+void asssinais_salto(void) __attribute__((weak));
+void asssinais_salto(void) {}
+int  ass_novo_ligado(void) __attribute__((weak));
+int  ass_novo_ligado(void) { return 0; }
 #define MT_CLUSTER   0x1F43B675u
 #define MT_BLOCO_MAX (1L << 20)
 enum { MT_PROCURA, MT_TAMCLUSTER, MT_CAB, MT_PULA, MT_JUNTA };
 typedef struct {
   int64_t pos;              // posicao absoluta do proximo byte
   int estado, faixa, ligado;
+  int faixaS;               // Signs & Songs partner (asssinais.h, owner 19/11/2026): its blocks go there
+  const Sess *s;            // the session being served (mtOculta)
   int64_t clPos, clFim;     // Cluster atual; clFim -1 = tamanho desconhecido
   int clHdr, temTs, precisaTs;
   unsigned long clTs;
@@ -824,7 +1188,9 @@ typedef struct {
   unsigned char *buf; long bufN, bufCap, bufTam;
 } MfTap;
 
-static void mtProcurar(MfTap *t) { t->estado = MT_PROCURA; t->janela = 0; t->cabN = 0; t->temTs = 0; }
+/* Looking for the next Cluster = bytes are skipped: the Signs & Songs
+ * partner's known stretch ends here (asssinais.h). */
+static void mtProcurar(MfTap *t) { t->estado = MT_PROCURA; t->janela = 0; t->cabN = 0; t->temTs = 0; if (t->faixaS) asssinais_salto(); }
 
 static int mtGuardar(MfTap *t, const unsigned char *b, long n) {
   if (t->bufN + n > t->bufCap) {
@@ -863,13 +1229,31 @@ static long mtFaixaDo(const MfTap *t, uint32_t id) {
     return v; }
 }
 
-static void mtAlimentar(MfTap *t, int64_t pos, const unsigned char *b, size_t n) {
+/* A hidden ASS track of this file (owner 23/11/2026): its blocks are read
+ * even with no harvest on it, so a track picked later starts with what the
+ * TV's buffer already holds (mkvass_relay_antes). */
+static int mtOculta(const Sess *s, long fx) {
+  int i;
+  if (fx <= 0) return 0;
+  for (i = 0; i < s->nOculta; i++) if (s->numOculta[i] == (uint64_t)fx) return 1;
+  for (i = 0; i < s->nVazia; i++) if (s->vazia[i] == (uint64_t)fx) return 1;
+  return 0;
+}
+
+static void mtAlimentar(MfTap *t, const Sess *s, int64_t pos, const unsigned char *b, size_t n) {
   size_t i = 0;
-  int faixa = mkvass_relay_faixa();
-  if (!faixa) { t->ligado = 0; t->pos = pos + (int64_t)n; return; }
-  if (!t->ligado || t->pos != pos || faixa != t->faixa) {
-    // Ligou agora, pulou bytes ou trocou de faixa: procura o proximo Cluster.
-    t->ligado = 1; t->faixa = faixa; t->pos = pos; t->bufN = 0; mtProcurar(t);
+  int faixa = mkvass_relay_faixa(), faixaS = asssinais_relay_faixa();
+  int ocultas = ass_novo_ligado() && (s->nOculta > 0 || s->nVazia > 0);
+  if (faixaS == faixa) faixaS = 0;
+  if (!faixa && !faixaS && !ocultas) { t->ligado = 0; t->pos = pos + (int64_t)n; return; }
+  MF_PASSO("tap: walking the stream", pos, (long long)n);
+  /* The harvest's own track changing needs no new Cluster: every hidden
+   * track is read anyway and the destination is chosen per block. */
+  t->faixa = faixa; t->s = s;
+  if (!t->ligado || t->pos != pos || faixaS != t->faixaS) {
+    // Ligou agora, pulou bytes ou trocou o parceiro: procura o proximo Cluster.
+    MF_PASSO("tap: started or partner changed", faixa, faixaS);
+    t->ligado = 1; t->faixaS = faixaS; t->pos = pos; t->bufN = 0; mtProcurar(t);
   }
   while (i < n) {
     switch (t->estado) {
@@ -941,7 +1325,7 @@ static void mtAlimentar(MfTap *t, int64_t pos, const unsigned char *b, size_t n)
       i += (size_t)k; t->pos += k;
       if (t->junta == 2 && !t->espiou) {
         long fx = mtFaixaDo(t, t->buf[0]);   // buf[0] e o ID de um byte: A0 ou A3
-        if (fx == -2 || (fx >= 0 && fx != t->faixa)) {   // nao e da faixa: o resto e pulado
+        if (fx == -2 || (fx >= 0 && fx != t->faixa && (!t->faixaS || fx != t->faixaS) && !mtOculta(t->s, fx))) {   // nao e da faixa: o resto e pulado
           t->pular = t->bufTam - t->bufN; t->bufN = 0;
           t->estado = t->pular ? MT_PULA : MT_CAB;
           break;
@@ -953,9 +1337,21 @@ static void mtAlimentar(MfTap *t, int64_t pos, const unsigned char *b, size_t n)
         unsigned long v = 0;
         for (long q = 0; q < t->bufN; q++) v = (v << 8) | t->buf[q];
         t->clTs = v; t->temTs = 1; t->precisaTs = 0;
+        if (t->faixaS) { MF_PASSO("tap: Signs & Songs cluster", t->pos, (long long)v); asssinais_cluster(t, v); }   // the partner: this stretch of the file is passing
+      } else if (t->faixaS && mtFaixaDo(t, t->buf[0]) == t->faixaS) {
+        MF_PASSO("tap: Signs & Songs block", t->elPos, t->bufN);
+        asssinais_bloco(t->clTs, t->buf, t->bufN);   // the Signs & Songs partner: only for matching
       } else {
-        mkvass_relay_bloco(t->clPos, t->clHdr, t->clTs, t->temTs, t->elPos, t->buf, t->bufN);
+        long fx = mtFaixaDo(t, t->buf[0]);
+        if (t->faixa && fx == t->faixa) {
+          MF_PASSO("tap: subtitle block to mkvass", t->elPos, t->bufN);
+          mkvass_relay_bloco(t->clPos, t->clHdr, t->clTs, t->temTs, t->elPos, t->buf, t->bufN);
+        } else if (mtOculta(t->s, fx)) {
+          MF_PASSO("tap: hidden track block kept for a later pick", t->elPos, t->bufN);
+          mkvass_relay_antes(t->clPos, t->clHdr, t->clTs, t->temTs, t->elPos, t->buf, t->bufN);
+        }
       }
+      MF_PASSO("tap: walking the stream", t->pos, t->estado);
       t->bufN = 0; t->estado = MT_CAB;
       break; }
     }
@@ -969,11 +1365,32 @@ typedef struct {
   int64_t ini, fim, prox;     // bytes [ini, fim] pedidos; prox = o proximo a mandar
   int cabFeito, head, parcial, falhouEnvio;
   unsigned nr;
+  MkvfixVoid vz;              // Void mode (s->nVazia > 0): the walker of this response
+  long vzAnul;                // blocks voided in this response (log line)
+  uint64_t fimRalo;           // end of the last ralo (CDN wait = gap to the next)
 #ifdef NV_TPK
   MfTap tap;
 #endif
   unsigned char *cap;         // copia crua do pedido curto, para o cache (ou NULL)
 } Envio;
+
+// Sends `n` bytes and counts them for "[mkvfix] 10s" (time blocked = the TV not reading).
+static int enviarMedido(Envio *e, const unsigned char *b, size_t n) {
+  uint64_t t = agoraUs();
+  int r = enviar(e->sock, b, n, e->s);
+  atomic_fetch_add(&mdEnvioUs, (long long)(agoraUs() - t));
+  if (r) atomic_fetch_add(&mdBytes, (long long)n);
+  return r;
+}
+// Void mode: the walker's counters into the 10 s totals (and this response's).
+static void vzContar(Envio *e, const MkvfixVoid *antes) {
+  atomic_fetch_add(&mdAnulados, e->vz.anulados - antes->anulados);
+  atomic_fetch_add(&mdBytesAnulados, (long long)(e->vz.bytesAnulados - antes->bytesAnulados));
+  atomic_fetch_add(&mdSincronias, e->vz.sincronias - antes->sincronias);
+  atomic_fetch_add(&mdPerdas, e->vz.perdas - antes->perdas);
+  atomic_fetch_add(&mdIndecisos, e->vz.indecisos - antes->indecisos);
+  e->vzAnul += e->vz.anulados - antes->anulados;
+}
 
 // PEDIDOS CURTOS EM MEMORIA (a volta ao app, 09/11). Ao abrir, o player pede o
 // comeco do arquivo e um trecho curto do fim (o indice/Cues: 114 KB no log 7,
@@ -1264,15 +1681,20 @@ static unsigned char *adiPegar(int64_t total, int64_t ini, long *n) {
 // O corpo que chega do CDN: troca os bytes da regiao do SeekHead e manda.
 static int ralo(void *u, const char *dados, size_t n) {
   Envio *e = u;
-  unsigned char tmp[16384];
+  unsigned char tmp[16384], vzOut[sizeof tmp + MKVFIX_VOID_HB];
+  uint64_t t0 = agoraUs();
+  if (e->fimRalo) atomic_fetch_add(&mdCdnUs, (long long)(t0 - e->fimRalo));
+  MF_VIGIAR();
   if (e->s->cancelar) return 0;
   if (!e->cabFeito && !enviarCab(e)) { e->falhouEnvio = 1; return 0; }
   while (n && e->prox <= e->fim) {
     size_t k = n > sizeof tmp ? sizeof tmp : n;
     int64_t sobra = e->fim - e->prox + 1, a, z;
     if ((int64_t)k > sobra) k = (size_t)sobra;
+    MF_PASSO("ralo: copying the chunk", e->prox, (long long)k);
     memcpy(tmp, dados, k);
-    if (e->cap) memcpy(e->cap + (e->prox - e->ini), dados, k);
+    if (e->cap) { MF_PASSO("ralo: copying into the short-request cache", e->prox - e->ini, (long long)k); memcpy(e->cap + (e->prox - e->ini), dados, k); }
+    MF_PASSO("ralo: SeekHead / hidden tracks", e->prox, e->s->nOculta);
     a = e->prox > e->s->regiao ? e->prox : e->s->regiao;
     z = e->prox + (int64_t)k < e->s->regiao + e->s->regiaoN ? e->prox + (int64_t)k : e->s->regiao + e->s->regiaoN;
     if (a < z) memcpy(tmp + (a - e->prox), e->s->conserto + (a - e->s->regiao), (size_t)(z - a));
@@ -1280,12 +1702,30 @@ static int ralo(void *u, const char *dados, size_t n) {
     for (int i = 0; i < e->s->nOculta; i++)
       if (e->s->oculta[i] >= e->prox && e->s->oculta[i] < e->prox + (int64_t)k)
         tmp[e->s->oculta[i] - e->prox] = MKVFIX_TIPO_ESCONDIDA;
-    if (!enviar(e->sock, tmp, k, e->s)) { e->falhouEnvio = 1; return 0; }
+    if (e->s->nVazia > 0) {
+      // Void mode (mkvfix.h): the walker rewrites the subtitle blocks' IDs; a
+      // block header still being read waits in it for the next bytes.
+      MkvfixVoid antes = e->vz;
+      long w;
+      MF_PASSO("ralo: Void walker", e->prox, (long long)k);
+      w = mkvfix_void_passar(&e->vz, tmp, (long)k, vzOut);
+      vzContar(e, &antes);
+      if (w > 0 && !enviarMedido(e, vzOut, (size_t)w)) { e->falhouEnvio = 1; return 0; }
+    } else { MF_PASSO("ralo: sending to the TV", e->prox, (long long)k); if (!enviarMedido(e, tmp, k)) { e->falhouEnvio = 1; return 0; } }
 #ifdef NV_TPK
-    mtAlimentar(&e->tap, e->prox, tmp, k);
+    mtAlimentar(&e->tap, e->s, e->prox, tmp, k);   // the subtitle harvest reads the blocks as they were
 #endif
     e->prox += (int64_t)k; dados += k; n -= k;
   }
+  if (e->prox > e->fim && e->s->nVazia > 0) {   // the end of the Range: what the walker still holds
+    unsigned char resto[MKVFIX_VOID_HB];
+    MkvfixVoid antes = e->vz;
+    long w = mkvfix_void_fim(&e->vz, resto);
+    vzContar(e, &antes);
+    if (w > 0 && !enviarMedido(e, resto, (size_t)w)) { e->falhouEnvio = 1; return 0; }
+  }
+  e->fimRalo = agoraUs();
+  MF_PASSO("relay: waiting for the CDN (curl)", e->prox, e->fim);
   return e->prox <= e->fim;
 }
 
@@ -1345,6 +1785,9 @@ typedef struct { int sock; } Conexao;
 
 static void *atender(void *u) {
   Conexao *cx = u;
+  MF_NOMEAR("nv-relay");
+  MF_FIO_INI();
+  MF_PASSO("relay: reading the request", 0, 0);
   int sock = cx->sock;
   char b[MF_CAB], met[8] = "", alvo[256] = "", range[96] = "";
   size_t tot = 0;
@@ -1388,10 +1831,13 @@ static void *atender(void *u) {
   }
   if (e.ini >= s->total) { responder(sock, 416, "Range Not Satisfiable", s->total); goto sai; }
   e.prox = e.ini;
+  if (s->nVazia > 0) mkvfix_void_iniciar(&e.vz, s->vazia, s->nVazia, e.ini);
   if (e.head) { enviarCab(&e); goto sai; }
   t0 = agoraMs();
   if (e.parcial && e.ini > 0 && e.fim - e.ini + 1 <= MF_CACHE_MAX && s->total >= MF_CACHE_MIN_TOTAL) {
-    unsigned char *c = cachePegar(s->total, e.ini, e.fim);
+    unsigned char *c;
+    MF_PASSO("relay: short-request cache", e.ini, e.fim);
+    c = cachePegar(s->total, e.ini, e.fim);
     if (c) {
       ralo(&e, (const char *)c, (size_t)(e.fim - e.ini + 1));
       free(c);
@@ -1405,7 +1851,9 @@ static void *atender(void *u) {
   // O seek da reabertura depois da saida do app: o comeco veio adiantado.
   if (e.parcial && e.ini > 0 && !e.cap) {
     long n = 0;
-    unsigned char *c = adiPegar(s->total, e.ini, &n);
+    unsigned char *c;
+    MF_PASSO("relay: reopen prefetch", e.ini, e.fim);
+    c = adiPegar(s->total, e.ini, &n);
     if (c) {
       if ((int64_t)n > e.fim - e.ini + 1) n = (long)(e.fim - e.ini + 1);
       ralo(&e, (const char *)c, (size_t)n);
@@ -1423,6 +1871,7 @@ static void *atender(void *u) {
     pthread_mutex_lock(&s->m);
     snprintf(up, sizeof up, "%s", s->up); semCab = s->upSemCab;
     pthread_mutex_unlock(&s->m);
+    MF_PASSO("relay: opening the CDN stream (curl)", e.prox, e.fim);
     r = (s->tlsEstrito ? rede_fluxo64_tls : rede_fluxo64)
         (up, semCab ? "" : s->cab, e.prox, ralo, &e, &total, &st,
          &s->cancelar, NULL, &cross, MF_PARADO_MS, &veio);
@@ -1436,6 +1885,7 @@ static void *atender(void *u) {
     }
     break;
   }
+  MF_PASSO("relay: finishing the request", e.prox, e.fim);
   if (e.cap) {
     if (e.prox > e.fim && !e.falhouEnvio && !s->cancelar) cacheGuardar(s->total, e.ini, e.fim, e.cap);
     else free(e.cap);
@@ -1444,6 +1894,9 @@ static void *atender(void *u) {
   { int64_t len = e.prox - e.ini;
     int tocou = s->regiaoN > 0 && e.ini < s->regiao + s->regiaoN && e.prox > s->regiao;
     for (int i = 0; i < s->nOculta; i++) if (s->oculta[i] >= e.ini && s->oculta[i] < e.prox) tocou = 2;
+    if (e.vzAnul > 0 || (s->nVazia > 0 && e.vz.sincronias == 0 && e.ini > 0 && e.prox - e.ini > 4 * 1024 * 1024))
+      printf("[mkvfix] #%u Void: %ld subtitle block(s) voided in bytes %lld-%lld (resync %ld, lost %ld, undecided %ld)\n",
+             e.nr, e.vzAnul, (long long)e.ini, (long long)e.prox - 1, e.vz.sincronias, e.vz.perdas, e.vz.indecisos);
     // Uma linha por pedido curto (cabecalho, Cues) e por pedido que tocou a
     // regiao; os longos (o video andando) so no fim, se pararem sem fim.
     if (tocou || (e.fim - e.ini) < 4 * 1024 * 1024 || e.nr <= 3)
@@ -1452,6 +1905,7 @@ static void *atender(void *u) {
              tocou == 2 ? " (subtitle tracks hidden)" : tocou ? " (SeekHead rewritten)" : e.falhouEnvio ? " (player closed)" : "");
     fflush(stdout); }
 sai:
+  MF_PASSO("relay: closing", e.prox, 0);
 #ifdef NV_TPK
   free(e.tap.buf);
 #endif
@@ -1459,6 +1913,7 @@ sai:
   close(sock);
   if (s) sessSoltar(s);
   atomic_fetch_sub(&vivos, 1);
+  MF_FIO_FIM();
   return NULL;
 }
 

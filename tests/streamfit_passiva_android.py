@@ -57,6 +57,7 @@ with tempfile.TemporaryDirectory(prefix="nuvio-streamfit-passive-", dir=os.envir
     deps.append(aar_jar("androidx.core", "core", "1.13.1", tmp))
     deps.append(jar("androidx.annotation", "annotation-jvm", "1.6.0"))
     deps.append(aar_jar("androidx.annotation", "annotation-experimental", "1.4.0", tmp))
+    deps.append(aar_jar("org.jellyfin.media3", "media3-ffmpeg-decoder", "1.8.0+1", tmp))
     deps.append(jar("com.google.guava", "guava", "33.3.1-android"))
     deps.append(jar("com.squareup.okhttp3", "okhttp", "4.12.0"))
     deps.append(jar("com.squareup.okio", "okio-jvm", "3.6.0"))

@@ -63,8 +63,9 @@ void miniatura_preaquecer(const char *url, const char *cabecalhos) { (void)url; 
 #define PISO_KB (300L * 1024)        // MemAvailable kept free for the player and the app
 #define SIG_N (32 * 18)
 #define CAB 9                        // result header: 8 bytes pts + 1 flag
-#define NTEX 8
-#define VIZINHO_SLOTS 30             // the bar shows the nearest made tile up to 5 min away
+#define NTEX 32                      // the reel's 7 + the landing + the next landing + the chapter row's 13
+                                     // + the held frame + the tiles around the next landing loaded ahead
+#define TEX_EM_TELA_MS 250u          // a texture handed out this recently is on screen: never deleted under it
 // timeline check (OpenSeek timeline.py)
 #define N_ANCORAS 20
 #define MIN_CORR 0.60
@@ -1369,7 +1370,7 @@ static int conferir(Job *j, long long hA, long long hB, long durA, long durB, An
 }
 
 // ---- the set on this device's storage: a rewatch or a resume shows it at once and reads nothing ----
-// <data>/miniaturas/<fnv64 of the file identity>.nvm : "NVM3" (older NVM1/NVM2 sets are ignored: squeezed 320x180, or saved before the re-check existed), n, dur, complete, then (k, pts, len, jpeg)...
+// <data>/miniaturas/<fnv64 of the file identity>.nvm : "NVM4" (older NVM1/NVM2/NVM3 sets are ignored: squeezed 320x180, saved before the re-check existed, or with black bars before they were cut, owner 27/11), n, dur, complete, then (k, pts, len, jpeg)...
 // Identity: the file name + exact size the add-on declared (the same file through any link), else the link.
 // Kept 2 hours after the last use (long enough to come back to the film the same evening), then deleted; never
 // more than 200 MB in total, least recently used first.
@@ -1418,7 +1419,7 @@ static int carregar0(Job *j) {
   if (!f) return 0;
   char mag[4]; long n, dur, completo, k, pts, len;
   int lidos = 0;
-  if (fread(mag, 1, 4, f) != 4 || memcmp(mag, "NVM3", 4) || !lerI32(f, &n) || !lerI32(f, &dur) || !lerI32(f, &completo) ||
+  if (fread(mag, 1, 4, f) != 4 || memcmp(mag, "NVM4", 4) || !lerI32(f, &n) || !lerI32(f, &dur) || !lerI32(f, &completo) ||
       n != j->n || (j->direto && dur != j->dur)) { fclose(f); return 0; }
   while (lerI32(f, &k) && lerI32(f, &pts) && lerI32(f, &len)) {
     if (k < 0 || k >= j->n || len <= 0 || len > (1 << 20) || (j->direto && (pts < 0 || pts > j->dur))) break;
@@ -1526,7 +1527,7 @@ static void salvar0(Job *j, int completo) {
     escreverI32(f, 0);
     if (fflush(f) || fseek(f, 0, SEEK_END)) { fclose(f); j->appendPronto = 0; return; }
   } else {
-    fwrite("NVM3", 1, 4, f);
+    fwrite("NVM4", 1, 4, f);
     escreverI32(f, j->n); escreverI32(f, j->dur); escreverI32(f, 0);
   }
   for (int k = 0; k < j->n; k++) {
@@ -3201,9 +3202,24 @@ static void prepararPixelsDireto(Job *j, long long h, int k, long pts) {
   pthread_mutex_unlock(&mu);
   if (surface) SDL_FreeSurface(surface);
 }
-static struct { GLuint tex; MiniPixKey key; unsigned uso; } texs[NTEX];
+// `visto`: when it was last handed out to be drawn. Deleting one on screen made
+// a chapter card draw a dead or another card's picture, the row's twitch (owner 27/11).
+static struct { GLuint tex; MiniPixKey key; unsigned uso; Uint32 visto; } texs[NTEX];
 static unsigned usoTex;
 static int velho;
+// UPLOAD BUDGET, as miniatura.c subir (owner 28/11): per frame the landing always;
+// beyond it at most TEX_MAX uploads while the frame has spent under TEX_MS on
+// them. A card past the budget draws the plain card for a frame, never another
+// card's picture. est*: one scrub's uploads, logged by pOcioso.
+#define TEX_MAX 3
+#define TEX_MS  6.0
+static unsigned texQuadro;
+static int texN; static double texMs;
+static int estN, estAdiadas, estCheio, estPre; static double estMs, estPior;
+static int texSemVerba(void) {
+  if (texQuadro != gfx_quadro_n) { texQuadro = gfx_quadro_n; texN = 0; texMs = 0.0; }
+  return texN > 0 && (texN >= TEX_MAX || texMs >= TEX_MS);
+}
 
 static void texLimpar(void) {
   pixReset();
@@ -3212,17 +3228,40 @@ static void texLimpar(void) {
     glDeleteTextures(1, &texs[i].tex); texs[i].tex = 0;
   }
 }
-static GLuint texDe(Job *j, int k) {
+// `urgente`: the landing, past the budget. `pre` (pPreparar): loaded ahead, not
+// drawn: not marked on screen, and its JPEG is only queued when the decode queue
+// is idle (the queue holds MINI_PIX_QUEUE and drops what does not fit).
+static GLuint texDe(Job *j, int k, int urgente, int pre) {
   Tile *tile = &j->tiles[k];
   MiniPixKey key = { j->g, k, tile->n, tile->pts, tile->revision };
-  int livreI = 0;
+  int livreI = -1;
+  Uint32 agora = SDL_GetTicks();
   for (int i = 0; i < NTEX; i++) {
-    if (texs[i].tex && pixEqual(texs[i].key, key)) { texs[i].uso = ++usoTex; return texs[i].tex; }
-    if (!texs[i].tex || texs[i].uso < texs[livreI].uso) livreI = i;
+    if (texs[i].tex && pixEqual(texs[i].key, key)) {
+      texs[i].uso = ++usoTex;
+      if (!pre) texs[i].visto = agora | 1u;
+      return texs[i].tex;
+    }
+  }
+  for (int i = 0; i < NTEX; i++) {
+    if (!texs[i].tex) { livreI = i; break; }
+    if (texs[i].visto && agora - texs[i].visto < TEX_EM_TELA_MS) continue;
+    if (livreI < 0 || texs[i].uso < texs[livreI].uso) livreI = i;
   }
   if (!j->tiles[k].jpg) return 0;
+  if (livreI < 0) { if (!pre) estCheio++; return 0; }  // all on screen: it waits for a free one
+  if (texSemVerba() && !urgente) { if (!pre) estAdiadas++; return 0; }
   SDL_Surface *c = pixTake(key);
-  if (!c) { pixRequest(key, tile->jpg); return 0; }
+  if (!c) {
+    if (pre) {
+      int livre;
+      pthread_mutex_lock(&pixMu); livre = !pixCount && !pixWorking; pthread_mutex_unlock(&pixMu);
+      if (!livre) return 0;
+    }
+    pixRequest(key, tile->jpg);
+    return 0;
+  }
+  Uint64 t0 = SDL_GetPerformanceCounter();
   if (texs[livreI].tex) {
     gfx_tex_esquecer(texs[livreI].tex);
     glDeleteTextures(1, &texs[livreI].tex);
@@ -3238,7 +3277,9 @@ static GLuint texDe(Job *j, int k) {
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, c->w, c->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, c->pixels);
   gfx_tex_esquecer(0);  // raw GL binding changed behind the renderer's cache
   SDL_FreeSurface(c);
-  texs[livreI].tex = t; texs[livreI].key = key; texs[livreI].uso = ++usoTex;
+  texs[livreI].tex = t; texs[livreI].key = key; texs[livreI].uso = ++usoTex; texs[livreI].visto = pre ? 0u : agora | 1u;
+  { double ms = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+    texN++; texMs += ms; estN++; estMs += ms; if (ms > estPior) estPior = ms; if (pre) estPre++; }
   return t;
 }
 
@@ -3246,7 +3287,38 @@ static GLuint texDe(Job *j, int k) {
 // until the check accepts the copy: a wrong film or cut must never reach the screen, even for a few seconds
 // (06/11/2026). Acceptance clears .prov (relabelled) or the tile is discarded.
 #define TILE_VISIVEL(j, s) ((j)->tiles[s].jpg && !(j)->tiles[s].prov)
-static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) {
+// The tile shown for grid slot k (pQuadros and pEncaixe pick the same one: the
+// seek lands on the picture shown, owner 28/11). *vOut = shown as a stand-in. Caller holds mu.
+static int pAtual(Job *j, int k, int *vOut) {
+  int atual = -1;
+  *vOut = 0;
+  if (j->direto) {
+    int alias = j->slotFrame[k];
+    if (alias >= 0 && alias < j->n && TILE_VISIVEL(j, alias) &&
+        mini_coverage_valid(&j->coverage, k, j->tiles[alias].pts)) atual = alias;
+    if (atual < 0) for (int s = 0; s < j->n; s++) {
+      if (!TILE_VISIVEL(j, s)) continue;             // however far (owner 27/11)
+      if (atual < 0 || labs(j->tiles[s].pts - k * GRADE_MS) < labs(j->tiles[atual].pts - k * GRADE_MS)) atual = s;
+    }
+    // The ring means "a closer thumbnail is still coming". Once the job has ended nothing more will come: the
+    // nearest thumbnail stands in plainly (06/11/2026, a 1080p episode with a keyframe only every ~30 s: 45 of 138
+    // slots, the rest showed a loading ring forever).
+    *vOut = j->vivo && atual >= 0 && !mini_coverage_valid(&j->coverage, k, j->tiles[atual].pts);
+  } else if (TILE_VISIVEL(j, k)) atual = k;
+  else {
+    for (int d = 1; d < j->n && atual < 0; d++) {     // however far (owner 27/11)
+      if (k - d >= 0 && TILE_VISIVEL(j, k - d)) atual = k - d;
+      else if (k + d < j->n && TILE_VISIVEL(j, k + d)) atual = k + d;
+    }
+    // a neighbour within 8 s IS this slot's thumbnail (no "still loading" ring); further away it stands in
+    *vOut = j->vivo && atual >= 0 && labs(j->tiles[atual].pts - k * GRADE_MS) > TOL_COPIA_MS;
+  }
+  return atual;
+}
+
+// `lado` (a reel side card or a chapter card, seekr_quadro_lado): within the
+// upload budget; only the landing (the centre of a plain call) goes past it.
+static int quadrosHw(double posSeg, int n, GLuint *out, double *cueSeg, int lado) {
   int achou = 0;
   for (int i = 0; i < n; i++) { out[i] = 0; if (cueSeg) cueSeg[i] = -1.0; }
   pthread_mutex_lock(&mu);
@@ -3257,34 +3329,17 @@ static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) {
     if (k >= j->n) k = j->n - 1;
     if (k < 0) k = 0;
     int atual = -1;
-    if (j->direto) {
-      int alias = j->slotFrame[k];
-      if (alias >= 0 && alias < j->n && TILE_VISIVEL(j, alias) &&
-          mini_coverage_valid(&j->coverage, k, j->tiles[alias].pts)) atual = alias;
-      if (atual < 0) for (int s = 0; s < j->n; s++) {
-        if (!TILE_VISIVEL(j, s) || labs(j->tiles[s].pts - k * GRADE_MS) > VIZINHO_SLOTS * GRADE_MS) continue;
-        if (atual < 0 || labs(j->tiles[s].pts - k * GRADE_MS) < labs(j->tiles[atual].pts - k * GRADE_MS)) atual = s;
-      }
-      // The ring means "a closer thumbnail is still coming". Once the job has ended nothing more will come: the
-      // nearest thumbnail stands in plainly (06/11/2026, a 1080p episode with a keyframe only every ~30 s: 45 of 138
-      // slots, the rest showed a loading ring forever).
-      velho = j->vivo && atual >= 0 && !mini_coverage_valid(&j->coverage, k, j->tiles[atual].pts);
-    } else if (TILE_VISIVEL(j, k)) atual = k;
-    else {
-      for (int d = 1; d <= VIZINHO_SLOTS && atual < 0; d++) {
-        if (k - d >= 0 && TILE_VISIVEL(j, k - d)) atual = k - d;
-        else if (k + d < j->n && TILE_VISIVEL(j, k + d)) atual = k + d;
-      }
-      // a neighbour within 8 s IS this slot's thumbnail (no "still loading" ring); further away it stands in
-      velho = j->vivo && atual >= 0 && labs(j->tiles[atual].pts - k * GRADE_MS) > TOL_COPIA_MS;
-    }
+    // A landing (seekr_encaixe): exactly its tile, never a neighbour's (owner 28/11).
+    { long pos = (long)(posSeg * 1000.0);
+      for (int s = 0; s < j->n && atual < 0; s++) if (TILE_VISIVEL(j, s) && labs(j->tiles[s].pts - pos) <= 50L) atual = s; }
+    if (atual < 0) atual = pAtual(j, k, &velho);
     // Slots can be empty after cue deduplication or during the sparse pass.
     // The strip follows actual picture times, not adjacent grid positions.
     int alvos[3] = { -1, atual, -1 }, base = n == 1 ? 1 : 0;
     if (n > 1 && atual >= 0) {
       long pts = j->tiles[atual].pts;
       for (int s = 0; s < j->n; s++) {
-        if (!TILE_VISIVEL(j, s) || labs(j->tiles[s].pts - pts) > VIZINHO_SLOTS * GRADE_MS) continue;
+        if (!TILE_VISIVEL(j, s)) continue;             // a made picture is always shown (owner 27/11)
         if (j->tiles[s].pts < pts && (alvos[0] < 0 || j->tiles[s].pts > j->tiles[alvos[0]].pts)) alvos[0] = s;
         if (j->tiles[s].pts > pts && (alvos[2] < 0 || j->tiles[s].pts < j->tiles[alvos[2]].pts)) alvos[2] = s;
       }
@@ -3293,7 +3348,7 @@ static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) {
       int i = n == 3 ? (pass == 0 ? 1 : pass == 1 ? 0 : 2) : pass;  // centre queues first
       int s = alvos[base + i];
       if (s < 0 || s >= j->n || !TILE_VISIVEL(j, s)) continue;
-      out[i] = texDe(j, s);
+      out[i] = texDe(j, s, !lado && i == (n == 1 ? 0 : 1), 0);
       if (cueSeg && out[i]) cueSeg[i] = j->tiles[s].pts / 1000.0;
     }
     achou = out[n == 1 ? 0 : 1] != 0;
@@ -3301,8 +3356,36 @@ static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) {
   pthread_mutex_unlock(&mu);
   return achou;
 }
+static int pQuadros(double posSeg, int n, GLuint *out, double *cueSeg) { return quadrosHw(posSeg, n, out, cueSeg, 0); }
+static int pQuadroLado(double posSeg, GLuint *out, double *cueSeg) { return quadrosHw(posSeg, 1, out, cueSeg, 1); }
+// seekr_preparar: loads the tile pQuadros(posSeg, 1) would show, within the
+// budget, without drawing it. Leaves `velho` and the tile maker's target alone.
+static void pPreparar(double posSeg) {
+  if (texSemVerba()) return;
+  pthread_mutex_lock(&mu);
+  Job *j = job;
+  if (j && j->n > 0) {
+    int k = (int)((posSeg * 1000.0 + GRADE_MS / 2) / GRADE_MS), v = 0, a = -1;
+    if (k >= j->n) k = j->n - 1;
+    if (k < 0) k = 0;
+    { long pos = (long)(posSeg * 1000.0);
+      for (int s = 0; s < j->n && a < 0; s++) if (TILE_VISIVEL(j, s) && labs(j->tiles[s].pts - pos) <= 50L) a = s; }
+    if (a < 0) a = pAtual(j, k, &v);
+    if (a >= 0 && TILE_VISIVEL(j, a)) texDe(j, a, 0, 1);
+  }
+  pthread_mutex_unlock(&mu);
+}
 static int pVelho(void) { return velho; }
-static void pOcioso(void) { texLimpar(); }
+static void pOcioso(void) {
+  // One line per scrub, the same as the CPU route's (miniatura.c seekr_ocioso).
+  if (estN || estAdiadas || estCheio) {
+    printf("[miniatura] scrub uploads: %d (%.1f ms in all, worst %.1f ms), past the frame budget %d, no free slot %d, "
+           "loaded ahead %d (GPU route)\n", estN, estMs, estPior, estAdiadas, estCheio, estPre);
+    fflush(stdout);
+  }
+  estN = estAdiadas = estCheio = estPre = 0; estMs = estPior = 0.0;
+  texLimpar();
+}
 
 static void jobFree(Job *j) {
   if (!j) return;
@@ -3459,8 +3542,29 @@ static void pUso(SeekrUso *u) { memset(u, 0, sizeof *u); u->persistente = 1; u->
 static void pTentar(void) { encerrar(); }
 static void pDesligar(void) { encerrar(); preSoltar(NULL, NULL, NULL, 1, 0); }   // real shutdown; pPedir's replacement keeps it
 
+// seekr_encaixe (seekr.h): the nearest shown tile with pts in [de, ate], -1 none
+// (or, while still making, over 10 s away).
+static double pEncaixe(double posSeg, double de, double ate) {
+  double r = -1.0;
+  long pos = (long)(posSeg * 1000.0), lo = (long)(de * 1000.0), hi = (long)(ate * 1000.0);
+  pthread_mutex_lock(&mu);
+  Job *j = job;
+  if (j && j->n > 0) {
+    int m = -1;
+    for (int s = 0; s < j->n; s++) {
+      if (!TILE_VISIVEL(j, s) || j->tiles[s].pts < lo || j->tiles[s].pts > hi) continue;
+      if (m < 0 || labs(j->tiles[s].pts - pos) <= labs(j->tiles[m].pts - pos)) m = s;
+    }
+    if (m >= 0 && (!j->vivo || labs(j->tiles[m].pts - pos) <= GRADE_MS)) r = j->tiles[m].pts / 1000.0;
+  }
+  pthread_mutex_unlock(&mu);
+  return r;
+}
+
 static const SeekrProvedor PROVEDOR = {
-  pTemChave, pEstado, pRotulo, pUso, pTentar, pPedir, pDesligar, pQuadros, pVelho, pOcioso
+  pTemChave, pEstado, pRotulo, pUso, pTentar, pPedir, pDesligar, pQuadros, pVelho, pOcioso,
+  NULL, NULL,                    // chapters: seekr.c's own
+  pEncaixe, pQuadroLado, pPreparar
 };
 const SeekrProvedor *miniatura_provedor(void) { return &PROVEDOR; }
 int miniatura_status_agora(void) {
