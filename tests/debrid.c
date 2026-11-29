@@ -110,6 +110,7 @@ static int  adSeqStatus[8], adNSeq, adIdxStatus;   // statusCode em cada olhada
 static int  bateuAD[8];         // upload, status, files, unlock, delete, user, delayed
 static char adAuthVisto[200], adUrlVista[400], adCorpoUnlock[900];
 static int  adUserPremium = 1, adUserRuim;
+static int  adPastaLonga;      // files answers with a path longer than the readers hold
 static int  adOrdem[16], adNOrdem;
 static void adRegistra(int rota) { if (adNOrdem < 16) adOrdem[adNOrdem++] = rota; bateuAD[rota]++; }
 static char *adResp(const char *url, const char *const *cab, const char *corpo, int *st) {
@@ -159,6 +160,14 @@ static char *adResp(const char *url, const char *const *cab, const char *corpo, 
   if (strstr(url, "/v4/magnet/files")) {
     adRegistra(2);
     assert(strstr(corpo, "id%5B%5D=555"));
+    if (adPastaLonga) {   // two folders of 350 bytes each: the path alone passes the readers' 600
+      char lon[351], *b = malloc(2000);
+      memset(lon, 'p', 350); lon[350] = 0;
+      snprintf(b, 2000, "{\"status\":\"success\",\"data\":{\"magnets\":[{\"id\":\"555\",\"files\":["
+        "{\"n\":\"%s\",\"e\":[{\"n\":\"%s\",\"e\":["
+        "{\"n\":\"Show.S02E05.1080p.mkv\",\"s\":1900000000,\"l\":\"https:\\/\\/alldebrid.com\\/f\\/BBB\"}]}]}]}]}}", lon, lon);
+      return b;
+    }
     return dup2s("{\"status\":\"success\",\"data\":{\"magnets\":[{\"id\":\"555\",\"files\":["
       "{\"n\":\"Show.S02\",\"e\":["
         "{\"n\":\"Show.S02E04.1080p.mkv\",\"s\":2000000000,\"l\":\"https:\\/\\/alldebrid.com\\/f\\/AAA\"},"
@@ -881,6 +890,12 @@ static void alldebrid(void) {
   assert(debrid_resolver("deadbeef", 1, url, sizeof url));
   assert(strstr(url, "UNL5"));
   OK("AllDebrid: fileIdx escolhe o arquivo");
+
+  // folders too long for the readers' buffer: the file name still arrives whole
+  adZera(0, 4, -1, -1); url[0] = 0; debrid_definir_episodio(2, 5); adPastaLonga = 1;
+  r = debrid_resolver("deadbeef", -1, url, sizeof url); adPastaLonga = 0;
+  assert(r && strstr(url, "UNL5"));
+  OK("AllDebrid: path longer than 600 bytes keeps the file playable");
 
   // status em processamento e depois pronto (ready no upload, status 2 -> 4):
   // uma espera de 1 s e segue

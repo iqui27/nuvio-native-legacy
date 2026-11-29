@@ -1435,7 +1435,11 @@ static void adAchatar(const char *arr, AdBuf *b, int prof, const char *pasta) {
     if (!js_texto(p, f, "l", link, sizeof link)) continue;
     if (b->itens) adAdd(b, ",", 1);
     adAdd(b, "{\"path\":\"", 9);
-    if (pasta[0]) { adEsc(b, pasta); adAdd(b, "/", 1); }
+    // The readers hold a path in 600 bytes: leading folders go first, so the
+    // file name and its extension always arrive whole.
+    { const char *de = pasta;
+      while (*de && strlen(de) + 1 + strlen(nome) >= 599) { de = strchr(de, '/'); de = de ? de + 1 : ""; }
+      if (*de) { adEsc(b, de); adAdd(b, "/", 1); } }
     adEsc(b, nome);
     { char t[48]; snprintf(t, sizeof t, "\",\"size\":%.0f,\"link\":\"", js_num(p, f, "s", 0));
       adAdd(b, t, strlen(t)); }
