@@ -1951,8 +1951,10 @@ static int desligada(const Decl *d) {
 // E por isso que a home mostra "For You - Filme" e nao "for you".
 static void formatarTitulo(const char *nome, const char *tipo, char *dst, size_t tam) {
   const char *rotulo = i18n(ehCanal(tipo) ? "Canais"
+                            : !strcmp(tipo, "anime") ? "Anime"
                             : strcmp(tipo, "series") ? "Filme" : "S\xc3\xa9rie");
   const char *cru    = ehCanal(tipo) ? "Channels"
+                     : !strcmp(tipo, "anime") ? "Anime"
                      : strcmp(tipo, "series") ? "Movie" : "Series";
   size_t ln = strlen(nome), lr = strlen(rotulo), lc = strlen(cru);
   int jaTem = 0;
