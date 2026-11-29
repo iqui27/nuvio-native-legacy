@@ -32,6 +32,11 @@ static int hasCaptured(const char *needle) {
     if (strstr(capturedStrings[i], needle)) return 1;
   return 0;
 }
+static int hasCapturedExact(const char *exact) {
+  for (int i = 0; i < nCaptured; i++)
+    if (!strcmp(capturedStrings[i], exact)) return 1;
+  return 0;
+}
 
 static void fakePxForgot(void) { forgotCalls[0]++; connectedState[0] = 0; }
 static void fakeJfForgot(void) { forgotCalls[1]++; connectedState[1] = 0; }
@@ -466,6 +471,19 @@ int main(void) {
   provider = 0; screen = CODE; codeSince = 1000; strcpy(code, "WXYZ");
   nCaptured = 0; srvsetup_desenhar(1000);
   assert(hasCaptured("15:00"));
+
+  // MANAGE label must never duplicate "Plex · Plex" / "Jellyfin · Jellyfin" when empty or equal
+  connectedState[0] = 0; connectedState[1] = 1; connectedState[2] = 1;
+  serverNames[0][0] = 0; strcpy(serverNames[1], "Jellyfin"); strcpy(serverNames[2], "Casa");
+  srvsetup_abrir(-2);
+  nCaptured = 0; srvsetup_desenhar(1000);
+  assert(hasCapturedExact("Plex") && !hasCaptured("Plex · Plex"));
+  assert(hasCapturedExact("Jellyfin") && !hasCaptured("Jellyfin · Jellyfin"));
+  assert(hasCapturedExact("Emby · Casa"));
+  strcpy(serverNames[0], "Plex");
+  nCaptured = 0; srvsetup_desenhar(1000);
+  assert(hasCapturedExact("Plex") && !hasCaptured("Plex · Plex"));
+  srvsetup_fechar();
 
   puts("srvsetup_pilar_d: all 18-screen guided setup bug checks PASS");
   return 0;
