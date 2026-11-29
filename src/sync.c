@@ -1,3 +1,6 @@
+#if defined(NV_WEBOS) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE   // pthread_timedjoin_np (exit wait)
+#endif
 void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's token
 #include "sync.h"
 #include "idioma.h"
@@ -2593,29 +2596,33 @@ void sync_esquecer_usuario(void) {
 
 #ifdef NV_WEBOS
 // The stop flag cuts a transfer, but not a libcurl blocked inside the
-// firmware's DNS resolver (rede_pedido.inc). The exit waits this long for a
-// worker and then goes on without it: the process ends by _exit
-// (coreguarda_sair), which tears nothing down under a live thread.
+// firmware's DNS resolver (rede_pedido.inc). The exit gives the two workers
+// this long IN TOTAL, counted from the first wait, and then goes on without
+// them: the process ends by _exit (coreguarda_sair), which tears nothing down
+// under a live thread. The wait is on the thread itself, so libcurl's
+// per-thread cleanup (handleSoltar) is inside the limit too.
 #ifndef SY_SAIDA_ESPERA_MS
 #define SY_SAIDA_ESPERA_MS 3000u
 #endif
 static int fioPreso, pontoPreso;
-static int fimDoFio(const int *bandeira, int alvo) {
-  for (unsigned t = 0; t < SY_SAIDA_ESPERA_MS; t += 20) {
-    if (__atomic_load_n(bandeira, __ATOMIC_ACQUIRE) == alvo) return 1;
-    usleep(20000);
+static struct timespec saidaLimite;
+static int fimDoFio(pthread_t t) {
+  if (!saidaLimite.tv_sec) {
+    clock_gettime(CLOCK_REALTIME, &saidaLimite);
+    saidaLimite.tv_sec += SY_SAIDA_ESPERA_MS / 1000u;
+    saidaLimite.tv_nsec += (long)(SY_SAIDA_ESPERA_MS % 1000u) * 1000000L;
+    if (saidaLimite.tv_nsec >= 1000000000L) { saidaLimite.tv_sec++; saidaLimite.tv_nsec -= 1000000000L; }
   }
-  return __atomic_load_n(bandeira, __ATOMIC_ACQUIRE) == alvo;
+  return pthread_timedjoin_np(t, NULL, &saidaLimite) == 0;
 }
 static void juntarFio(void) {
   if (!fioVivo || fioPreso) return;
-  if (!fimDoFio(&fioPronto, 1)) {
+  if (!fimDoFio(fio)) {
     fioPreso = 1;
-    printf("[sync] exit: the account worker did not stop in %u ms; leaving without it\n", SY_SAIDA_ESPERA_MS);
+    printf("[sync] exit: the account worker did not stop within %u ms; leaving without it\n", SY_SAIDA_ESPERA_MS);
     fflush(stdout);
     return;
   }
-  pthread_join(fio, NULL);
   fioVivo = 0;
 }
 #endif
@@ -2650,12 +2657,11 @@ void sync_encerrar(void) {
   PRONTO_PUBLICAR(pontoParando, 1);
   juntarFio();
   if (fioPontoVivo && !pontoPreso) {
-    if (fimDoFio(&pontoEmVoo, 0)) {
-      pthread_join(fioPonto, NULL);
+    if (fimDoFio(fioPonto)) {
       fioPontoVivo = 0;
     } else {
       pontoPreso = 1;
-      printf("[sync] exit: the progress upload did not stop in %u ms; leaving without it\n", SY_SAIDA_ESPERA_MS);
+      printf("[sync] exit: the progress upload did not stop within %u ms; leaving without it\n", SY_SAIDA_ESPERA_MS);
       fflush(stdout);
     }
   }
