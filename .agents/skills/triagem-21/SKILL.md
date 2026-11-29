@@ -26,6 +26,7 @@ Run this procedure whenever asked what has been done, what the current release s
    gh api --paginate 'repos/iqui27/nuvio-native-legacy/issues?state=open&per_page=100' \
      --jq '.[] | select(has("pull_request") | not) | {number, title, labels: [.labels[].name], updated_at}'
    ```
+   Linked issue–PR relationships are not included in those payloads. Before applying skip/blocked labels, perform a separate lookup of the counterpart in both directions (PR → linked/closing issues via `closingIssuesReferences`; issue → cross-referenced PRs via the issue timeline) and carry labels from both sides into the exclusion decision; never infer the counterpart's labels from the candidate alone.
 3. Before ranking any PR, use Devin's `git_pr_checks` tool to inspect actual check runs; `mergeStateStatus` alone is not enough. Also inspect unresolved review threads for every candidate PR using that candidate's number from step 2 — never a fixed PR number. Treat a failed lookup as unknown rather than as zero unresolved threads, and keep the candidate number with the results:
    ```bash
    for PR in $(gh api --paginate 'repos/iqui27/nuvio-native-legacy/pulls?state=open&per_page=100' \
