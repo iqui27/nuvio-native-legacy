@@ -23,6 +23,15 @@
 //      qr_expirado   poll "expired" antes do prazo local: motivo EXPIRADO_REMOTO;
 //      qr_pendente   poll "pending" ate o prazo local: motivo EXPIRADO_LOCAL;
 //      qr_rede       servidor fora: motivo REDE, nunca "expirou".
+//   7. (revisao C, rodada 3) PRAZO COM FIO EM VOO e REDE PERSISTENTE NO POLL:
+//      qr_prazo_poll   poll "approved" retido ate depois do prazo local: o
+//                      passo expira com o fio no ar e nada e trocado/gravado;
+//      qr_prazo_troca  troca 200 retida (TROCANDO) ate depois do prazo: a
+//                      resposta chega e nao grava sessao;
+//      qr_poll_fora    codigo emitido e todo poll 503: SES_ERRO motivo REDE
+//                      bem antes do prazo, nunca "expirou";
+//      qr_poll_transitorio  2 polls 503 e depois "pending": tolerado, o QR
+//                      continua AGUARDANDO sem erro.
 #include "sessao.h"
 #include "nuvem.h"
 #include <stdio.h>
@@ -188,6 +197,50 @@ static void casoQrMotivo(unsigned *agora, const char *caso) {
   confere("sem conta gravada", !sessao_logada() && nadaGravadoDe("uQ"));
 }
 
+static int pollsNoServidor(void) {
+  char c[600]; FILE *f; int n = 0;
+  snprintf(c, sizeof c, "%s/polls", ctl());
+  f = fopen(c, "r"); if (!f) return 0;
+  if (fscanf(f, "%d", &n) != 1) n = 0;
+  fclose(f);
+  return n;
+}
+static void casoPrazo(unsigned *agora, const char *caso) {
+  int troca = !strcmp(caso, "qr_prazo_troca");
+  confere("QR: codigo recebido (AGUARDANDO)", qrAguardando(agora));
+  portao(troca ? "tv-logins-exchange" : "poll_tv_login_session");
+  confere(troca ? "troca 200 retida no portao (TROCANDO)" : "poll \"approved\" retido no portao",
+          esperarRecebido(agora) && (!troca || sessao_estado() == SES_TROCANDO));
+  sessao_passo(*agora += 600001u);
+  confere("prazo local com o fio no ar: SES_ERRO na hora", sessao_estado() == SES_ERRO);
+  confere("motivo EXPIRADO_LOCAL", sessao_qr_motivo() == SES_QR_EXPIRADO_LOCAL && sessao_qr_expirou());
+  liberar();
+  bombear(agora, 1500);
+  confere("resposta tardia descartada: nao logado", !sessao_logada() && sessao_estado() == SES_ERRO);
+  confere("motivo continua EXPIRADO_LOCAL", sessao_qr_motivo() == SES_QR_EXPIRADO_LOCAL);
+  confere("nada gravado da conta do QR", nadaGravadoDe("uQ"));
+}
+static void casoPollRede(unsigned *agora, const char *caso) {
+  int i;
+  unsigned inicio;
+  confere("QR: codigo recebido (AGUARDANDO)", qrAguardando(agora));
+  inicio = *agora;
+  if (!strcmp(caso, "qr_poll_fora")) {
+    for (i = 0; i < 20000 && sessao_estado() == SES_AGUARDANDO; i++) { sessao_passo(*agora += 20); usleep(1000); }
+    confere("poll sempre 503: SES_ERRO bem antes do prazo", sessao_estado() == SES_ERRO &&
+                                                            *agora - inicio < 600000u);
+    confere("motivo REDE, nunca expirou", sessao_qr_motivo() == SES_QR_REDE && !sessao_qr_expirou());
+    confere("tolerou falhas antes do erro (>= 5 polls)", pollsNoServidor() >= 5);
+  } else {
+    for (i = 0; i < 20000 && pollsNoServidor() < 4; i++) { sessao_passo(*agora += 20); usleep(1000); }
+    bombear(agora, 100);
+    confere("2 polls 503 e depois pending: o servidor viu >= 4 polls", pollsNoServidor() >= 4);
+    confere("falha transitoria tolerada: continua AGUARDANDO", sessao_estado() == SES_AGUARDANDO &&
+                                                               sessao_qr_motivo() == SES_QR_OK);
+  }
+  confere("sem conta gravada", !sessao_logada() && nadaGravadoDe("uQ"));
+}
+
 static SesEmailErro classeEsperada(const char *caso) {
   if (!strncmp(caso, "errado", 6)) return SES_EMAIL_ERRO_CREDENCIAL;
   if (!strcmp(caso, "naoconfirmado")) return SES_EMAIL_ERRO_NAO_CONFIRMADO;
@@ -248,6 +301,8 @@ int main(int argc, char **argv) {
   if (!strcmp(caso, "qr_email")) { ctlModo("qr"); casoQrEmail(&agora, 0); goto fim; }
   if (!strcmp(caso, "qr_email_back")) { ctlModo("qr"); casoQrEmail(&agora, 1); goto fim; }
   if (!strcmp(caso, "email_qr")) { casoEmailQr(&agora); goto fim; }
+  if (!strncmp(caso, "qr_prazo_", 9)) { casoPrazo(&agora, caso); goto fim; }
+  if (!strncmp(caso, "qr_poll_", 8)) { casoPollRede(&agora, caso); goto fim; }
   if (!strncmp(caso, "qr_", 3)) { casoQrMotivo(&agora, caso); goto fim; }
   // Senha com aspas, barra e acento: o corpo tem de sair JSON valido.
   sessao_login_email("pessoa@exemplo.test", "s3nh\"a\\fals@-ção");

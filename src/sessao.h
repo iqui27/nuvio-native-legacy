@@ -107,6 +107,12 @@ SesEmailErro sessao_email_erro_classe_de(int status, const char *corpo);
 // Back durante "Entrando…": o pedido guardado some; o que ja esta em voo
 // volta e e descartado (nem tokens, nem erro). O estado cai para DESLOGADO.
 void sessao_login_email_cancelar(void);
+// TRANSICOES REAIS DA TELA DE LOGIN (Fluxo 00, Lote 1). QR -> formulario do
+// e-mail: a tentativa QR acaba sob a trava (pedido, poll e troca no ar nao
+// publicam sessao enquanto a pessoa digita). Formulario -> QR: o e-mail em voo
+// e cancelado e uma tentativa QR NOVA comeca (geracao e codigo novos).
+void sessao_login_ui_email(void);
+void sessao_login_ui_qr(void);
 // Por que o QR esta em SES_ERRO (SES_QR_OK fora de SES_ERRO). O vencimento
 // local (LOGIN_LIMITE_MS) e o do servidor (poll "expired"/"cancelled") sao
 // "expirou"; rede e recusa sao "nao consegui falar com o servidor".

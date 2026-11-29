@@ -41,6 +41,10 @@ static void identidadePerfilTravar(void) {
 // Depois disto o codigo do servidor expira de qualquer jeito; continuar
 // perguntando so gasta bateria do aparelho e mostra um codigo morto na tela.
 #define LOGIN_LIMITE_MS 600000
+// FALHA DE REDE PERSISTENTE NO POLL (codigo ja emitido): uma volta sem
+// resposta e tolerada (Wi-Fi da TV oscila), mas esta quantidade SEGUIDA vira
+// SES_ERRO com motivo REDE, nunca "expirou". Qualquer status valido zera.
+#define POLL_FALHAS_REDE 5
 
 // ESTADO DO TOKEN, guardado por tokTrava (#203). Renovacao e RPC rodam em
 // varios fios ao mesmo tempo (sync.c, contapend.c, visto.c, perfilsel.c via
@@ -114,6 +118,10 @@ static int fioVivo;
 static int passoPronto;           // o fio terminou; a proxima etapa pode ir
 static unsigned proximoPoll;
 static unsigned loginComecouMs;
+// Relogio do laco (o `agoraMs` do ultimo sessao_passo), sob loginTrava: os fios
+// conferem o PRAZO da tentativa no mesmo relogio em que ele foi contado.
+static unsigned loginAgoraMs;
+static int pollFalhas;            // voltas seguidas do poll sem status
 
 // ---------------------------------------------------------------- JWT
 
@@ -589,6 +597,20 @@ char *sessao_funcao(const char *nome, const char *corpoJson, int *status) {
 
 // loginTrava presa.
 static int pedidoValeL(const LoginPedido *p) { return p->geracao == loginGeracao; }
+// PRAZO DA TENTATIVA QR, sob loginTrava. Vale para AGUARDANDO e TROCANDO:
+// um "approved" retido ate depois do prazo nao troca nem grava sessao.
+static int qrVencidoL(void) {
+  return (estado == SES_AGUARDANDO || estado == SES_TROCANDO) && loginComecouMs &&
+         loginAgoraMs - loginComecouMs > LOGIN_LIMITE_MS;
+}
+static void qrExpirarLocalL(void) {
+  // VENCIDO AQUI: o poll ou a troca que estiver no ar nao grava mais nada.
+  snprintf(erro, sizeof erro, "o código expirou");
+  qrMotivo = SES_QR_EXPIRADO_LOCAL;
+  loginGeracao++;
+  estado = SES_ERRO;
+  codigo[0] = 0;
+}
 static LoginPedido *novoPedidoL(void) {
   LoginPedido *p = calloc(1, sizeof *p);
   if (p) {
@@ -704,6 +726,8 @@ static void *fioPedir(void *u) {
     if (urlLoc[0]) snprintf(urlLogin, sizeof urlLogin, "%s", urlLoc);
     else snprintf(urlLogin, sizeof urlLogin, "%s?code=%s", nuvem_base_login(), codLoc);
     if (pollLoc) pollMs = pollLoc;
+    pollFalhas = 0;
+    loginComecouMs = 0;
     qrMotivo = SES_QR_OK;
     estado = SES_AGUARDANDO;
   }
@@ -747,14 +771,32 @@ static void *fioPoll(void *u) {
   pthread_mutex_lock(&loginTrava);
   if (!pedidoValeL(p)) {
     if (status[0]) printf("[login] stage=poll-response class=stale\n");
+  } else if (qrVencidoL()) {
+    printf("[login] stage=poll-response class=expired-local\n");
+    qrExpirarLocalL();
   } else if (status[0] && strcmp(status, "pending") && strcmp(status, "expired") &&
              strcmp(status, "cancelled")) {
+    pollFalhas = 0;
     estado = SES_TROCANDO;
     trocar = 1;
   } else if (!strcmp(status, "expired") || !strcmp(status, "cancelled")) {
     // VENCIDO NO SERVIDOR, mesmo antes do prazo local: e "expirou", nao rede.
     snprintf(erro, sizeof erro, "o código expirou");
     qrMotivo = SES_QR_EXPIRADO_REMOTO;
+    codigo[0] = 0;
+    estado = SES_ERRO;
+    loginGeracao++;
+  } else if (status[0]) {
+    pollFalhas = 0;   // "pending": o servidor respondeu
+  } else if (++pollFalhas >= POLL_FALHAS_REDE) {
+    // Sem resposta valida POLL_FALHAS_REDE voltas seguidas, com o codigo ja
+    // emitido: a TV nao fala com o servidor. E rede (ou recusa), nao expirou.
+    int rede = falhaServidor(st) || (st >= 200 && st < 300);
+    printf("[login] stage=poll-response class=%s http=%d curl=%d falhas=%d\n",
+           loginClasse(st), st, loginCurl(st), pollFalhas);
+    if (falhaServidor(st)) erroServidor(st);
+    else snprintf(erro, sizeof erro, "HTTP %d [poll]", st);
+    qrMotivo = rede ? SES_QR_REDE : SES_QR_RECUSA;
     codigo[0] = 0;
     estado = SES_ERRO;
     loginGeracao++;
@@ -775,6 +817,10 @@ static void *fioPoll(void *u) {
       // A pessoa trocou de modalidade (e-mail, Back, QR novo) enquanto a troca
       // estava no ar: a resposta e de uma tentativa que ja nao existe.
       printf("[login] stage=exchange-response class=stale http=%d\n", st);
+    } else if (qrVencidoL()) {
+      // Autorizado, mas a resposta da troca chegou depois do prazo da tentativa.
+      printf("[login] stage=exchange-response class=expired-local http=%d\n", st);
+      qrExpirarLocalL();
     } else if (resp && st >= 200 && st < 300 && guardarTokens(resp, 0)) {
       estado = SES_LOGADO;
       codigo[0] = 0;
@@ -1084,6 +1130,16 @@ void sessao_login_comecar(void) {
 
 void sessao_passo(unsigned agoraMs) {
   LoginPedido *p = NULL;
+  // O PRAZO vem ANTES do "fio no ar": um poll ou uma troca em voo nao segura a
+  // tentativa viva alem de LOGIN_LIMITE_MS (a geracao nova descarta a resposta).
+  // agoraMs 0 = chamada interna sem relogio (sessao_login_email).
+  pthread_mutex_lock(&loginTrava);
+  if (agoraMs) {
+    loginAgoraMs = agoraMs;
+    if ((estado == SES_AGUARDANDO || estado == SES_TROCANDO) && !loginComecouMs) loginComecouMs = agoraMs;
+    if (qrVencidoL()) qrExpirarLocalL();
+  }
+  pthread_mutex_unlock(&loginTrava);
   if (fioVivo && passoPronto) { fioVivo = 0; passoPronto = 0; }
   if (fioVivo) return;
   pthread_mutex_lock(&loginTrava);
@@ -1124,18 +1180,7 @@ void sessao_passo(unsigned agoraMs) {
     return;
   }
 
-  if (estado == SES_AGUARDANDO) {
-    if (!loginComecouMs) loginComecouMs = agoraMs;
-    if (agoraMs - loginComecouMs > LOGIN_LIMITE_MS) {
-      // VENCIDO AQUI: o poll que estiver no ar nao troca mais este codigo.
-      snprintf(erro, sizeof erro, "o código expirou");
-      qrMotivo = SES_QR_EXPIRADO_LOCAL;
-      loginGeracao++;
-      estado = SES_ERRO;
-      codigo[0] = 0;
-      pthread_mutex_unlock(&loginTrava);
-      return;
-    }
+  if (estado == SES_AGUARDANDO && agoraMs) {
     if (agoraMs >= proximoPoll) {
       proximoPoll = agoraMs + pollMs;
       p = novoPedidoL();
@@ -1155,9 +1200,24 @@ void sessao_cancelar(void) {
     codigo[0] = 0;
     erro[0] = 0;
     qrMotivo = SES_QR_OK;
+    pedirPendente = 0;
+    loginComecouMs = 0;
+    pollFalhas = 0;
     estado = sessao_logada() ? SES_LOGADO : SES_DESLOGADO;
   }
   pthread_mutex_unlock(&loginTrava);
+}
+
+// TRANSICOES REAIS DA TELA (Fluxo 00, Lote 1, revisao C rodada 3). Abrir o
+// formulario encerra a tentativa QR sob loginTrava: o pedido do codigo, o
+// poll e a troca no ar ficam com geracao velha e nao publicam nada enquanto a
+// pessoa digita (nem depois de um Back sem envio). Voltar ao QR cancela o
+// e-mail em voo e comeca uma tentativa NOVA (geracao nova, codigo novo).
+void sessao_login_ui_email(void) { sessao_cancelar(); }
+void sessao_login_ui_qr(void) {
+  sessao_login_email_cancelar();
+  sessao_cancelar();
+  if (!sessao_logada()) sessao_login_comecar();
 }
 
 void sessao_sair(void) {
