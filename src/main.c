@@ -95,6 +95,7 @@
 #include "traktauth.h"
 #include "simklauth.h"
 #include "app.h"
+#include "okgesto.h"
 #include "conquistas.h"
 #include "registro.h"
 #include "desempenho.h"
@@ -2156,7 +2157,9 @@ int main(int argc, char **argv) {
 #endif
         // A perda de foco cancela a selecao do relogio e qualquer OK armado;
         // app_evento consome estes avisos antes de entregar teclas as paginas.
-        if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST || e.window.event == SDL_WINDOWEVENT_HIDDEN)
+        // MINIMIZED tambem e perda real de foco para o OK retido (okgesto.h):
+        // o mesmo predicado decide, antes do descarte dos avisos de janela.
+        if (okgesto_perdeu_foco(&e))
           app_evento(&e);
         if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST || e.window.event == SDL_WINDOWEVENT_HIDDEN) {
 #ifdef NV_WEBOS
