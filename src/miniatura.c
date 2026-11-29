@@ -685,7 +685,7 @@ static void *trabalhar(void *u) {
       if (irmao >= 0) {
         unsigned char *c = malloc((size_t)j->tiles[irmao].n);
         if (c) { memcpy(c, j->tiles[irmao].jpg, (size_t)j->tiles[irmao].n);
-                 j->tiles[k] = (Tile){ c, j->tiles[irmao].n, j->tiles[irmao].pts }; j->feitos++; }
+                 j->tiles[k] = (Tile){ c, j->tiles[irmao].n, j->tiles[irmao].pts }; j->feitos++; j->novos++; }
         else irmao = -1;
       }
       pthread_mutex_unlock(&mu);
@@ -709,7 +709,7 @@ static void *trabalhar(void *u) {
     long depois = memDisponivelKB();
     pthread_mutex_lock(&mu);
     if (!j->tiles[k].jpg) {
-      j->tiles[k] = (Tile){ jpg, nj, q.ptsMs }; jpg = NULL; j->feitos++;
+      j->tiles[k] = (Tile){ jpg, nj, q.ptsMs }; jpg = NULL; j->feitos++; j->novos++;
       if (j == job) estado = SEEKR_PRONTO;
     }
     int f = j->feitos, n = (j->n + j->passo - 1) / j->passo;

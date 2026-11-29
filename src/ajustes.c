@@ -5824,6 +5824,7 @@ void ajustes_dir(const char *dir) {
 #endif
     int leg2TamanhoAntigo = -1, viuLeg2Escala = 0;
     int leg2OpacidadeAntiga = -1, viuLeg2Opacidade = 0;
+    int capAntigo = -1, viuCapTipos = 0;
   while (fgets(linha, sizeof linha, f)) {
     char chave[64]; int v, i, inicio = 0;
     if (sscanf(linha, "%63s%n", chave, &inicio) != 1) continue;
@@ -5909,6 +5910,9 @@ void ajustes_dir(const char *dir) {
       if (v >= 0 && v <= 20) leg2TamanhoAntigo = v;
       continue;
     }
+    // The on/off chapters toggle before the kinds sheet (0 = On, 1 = Off).
+    if (!strcmp(chave, "chaptersLocal")) { capAntigo = v; continue; }
+    if (!strcmp(chave, "chaptersKindsLocal")) viuCapTipos = 1;
     // Outline is aesthetic: migrate its removed Automatic value to On.
     if (!strcmp(chave, "vidroContornoLocal") && v == 2) v = 0;
     if (!strcmp(chave, "legenda2OpacidadeLocal")) {
@@ -5944,6 +5948,9 @@ void ajustes_dir(const char *dir) {
     if (sinopseQuatro >= 0) valor[AJ_HERO_SINOPSE_TAM] = sinopseQuatro > 0;
     else if (sinopseAntiga >= 0) valor[AJ_HERO_SINOPSE_TAM] = sinopseAntiga > 0;
   }
+  // Chapters were off by default: On there was a choice, and it meant every
+  // kind. Off cannot be told from the old default and takes the new one.
+  if (!viuCapTipos && capAntigo == 0) valor[AJ_CAPITULOS] = 7;
   if (!viuLeg2Opacidade && leg2OpacidadeAntiga >= 0)
     valor[AJ_LEG2_OPACIDADE] = leg_opacidade_secundaria_migrar(leg2OpacidadeAntiga);
   if (!viuLeg2Escala && leg2TamanhoAntigo >= 0) {

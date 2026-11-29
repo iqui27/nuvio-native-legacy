@@ -2464,6 +2464,7 @@ static int trabalharDireto(Job *j, long long *hA) {
         if (cf.cpu) {
           MiniConfig config; mini_motor_config_padrao(&config);
           config.larguraSaida = j->larguraSaida;
+          config.corte = 1;   // black bars cut, as the hardware tiles of this cache version
           mini_motor_config(cf.cpu, &config);
           if (j->dCopia && !classe) {           // copy-first: a second decoder for the sibling worker
             char e2[96] = "";

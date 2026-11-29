@@ -1416,16 +1416,27 @@ static void adEsc(AdBuf *b, const char *t) {
 // AllDebrid e HIPOTESE de que coincide (numa temporada em pastas pode nao).
 #define AD_MAX_ARQUIVOS 2000
 #define AD_PROF 8
-static void adAchatar(const char *arr, AdBuf *b, int prof) {
+// `pasta`: the folders above, "A/B" ("" at the root). They go into "path" so a
+// file name repeated in two folders can be told apart (arquivoExato).
+static void adAchatar(const char *arr, AdBuf *b, int prof, const char *pasta) {
   const char *p;
   for (p = arr; p && (*p == '{') && b->itens < AD_MAX_ARQUIVOS; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p), *sub = js_array(p, f, "e");
     char nome[600], link[900];
-    if (sub) { if (prof < AD_PROF) adAchatar(sub, b, prof + 1); continue; }
+    if (sub) {
+      char dentro[600];
+      if (prof >= AD_PROF) continue;
+      if (!js_texto(p, f, "n", nome, sizeof nome)) nome[0] = 0;
+      snprintf(dentro, sizeof dentro, "%s%s%s", pasta, pasta[0] && nome[0] ? "/" : "", nome);
+      adAchatar(sub, b, prof + 1, dentro);
+      continue;
+    }
     if (!js_texto(p, f, "n", nome, sizeof nome)) continue;
     if (!js_texto(p, f, "l", link, sizeof link)) continue;
     if (b->itens) adAdd(b, ",", 1);
-    adAdd(b, "{\"path\":\"", 9); adEsc(b, nome);
+    adAdd(b, "{\"path\":\"", 9);
+    if (pasta[0]) { adEsc(b, pasta); adAdd(b, "/", 1); }
+    adEsc(b, nome);
     { char t[48]; snprintf(t, sizeof t, "\",\"size\":%.0f,\"link\":\"", js_num(p, f, "s", 0));
       adAdd(b, t, strlen(t)); }
     adEsc(b, link); adAdd(b, "\"}", 2);
@@ -1493,7 +1504,7 @@ static int adLinkDoMagnet(const char *id, int fileIdx, const char *arquivo, uint
   }
   b.p = malloc(4096); b.cap = 4096;
   if (b.p) { b.p[0] = '['; b.p[1] = 0; b.n = 1; }
-  adAchatar(files, &b, 0);
+  adAchatar(files, &b, 0, "");
   free(r);
   if (!b.p) return 0;
   adAdd(&b, "]", 1);
