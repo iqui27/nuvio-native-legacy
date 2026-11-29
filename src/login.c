@@ -15,6 +15,7 @@
 #include "botoes.h"
 #include "plrui.h"
 #include "parearrede.h"
+#include "tex_cache.h"
 #include <SDL2/SDL_image.h>
 #include <math.h>
 #include <stdint.h>
@@ -23,7 +24,7 @@
 #include <string.h>
 
 // LOGIN [spec] (Fluxo 00, Lote 1). Tres modos — sem servidor, QR e e-mail —
-// num CARTAO CENTRAL DE VIDRO sobre o fundo de veus em repouso (desenharFundo). A geometria e
+// num CARTAO CENTRAL DE VIDRO sobre o fundo de veus em repouso (desenharArte/desenharVeus). A geometria e
 // a das pranchas do Pencil (j97lS, l0neOt, P4iOpp e variantes); o que nao e
 // token mora aqui, uma vez, com o id da prancha de onde foi medido.
 //
@@ -38,8 +39,7 @@
 #define LG_NOVO_W          320.0f   // l0neOt: pilula "New code"
 #define LG_CTA_H            64.0f   // todas: pilulas de acao
 #define LG_CAMPO_H          72.0f   // P4iOpp: caixa do campo
-#define LG_MOSTRAR_W        88.0f   // BcLyM: "Show" dentro da senha
-#define LG_MOSTRAR_H        48.0f
+#define LG_MOSTRAR_H        48.0f   // BcLyM: "Show" dentro da senha
 #define LG_CIRCULO          88.0f   // zUuc6: circulo do icone de estado
 #define LG_ICONE_ESTADO     40.0f
 #define LG_ICONE_CTA        24.0f
@@ -48,6 +48,11 @@
 #define LG_LOGO_Y           52.0f
 
 #define LG_TXT(P) txt_papel(NV_TXT_##P##_SIZE, NV_TXT_##P##_WEIGHT)
+// LINE-HEIGHT "AUTO" DO PENCIL: os textos de uma linha das pranchas (kicker,
+// titulo, subtitulo, rotulos) nao trazem lineHeight; a caixa e a da propria
+// fonte, Inter (ascender 0,96875 + descender 0,2421875 do em). Metrica da
+// fonte, nao um espaco: os $leading-flow00-* ficam com os paragrafos.
+#define LG_LEAD_AUTO 1.2109375f
 #define LG_CAIXA(P, lead) ((float)NV_TXT_##P##_SIZE * (lead))
 #define LG_PAD  ((float)NV_SP_TV_SAFE)
 #define LG_GAP  ((float)NV_SP_COLUMNS)
@@ -303,10 +308,28 @@ static char   qrDe[512];
 // O shader animado (T1) e do Lote 6.
 typedef struct { char cam[600]; GLuint tex; int tentou, w, h; } LgArte;
 static LgArte fundoLegado, fundoVeus;
+// MARCA DA ENTRADA (OA8yI): o quadro 64x64 inteiro, com o glifo ja na posicao
+// da prancha (~40x44,6 em 13,3/9,7). So no logo padrao; o icone de apoiador e o
+// logo Classico escolhidos em Ajustes continuam vencendo (logoapp_marca).
+static char logoEntrada[600];
 
 void login_recursos(const char *dirArte) {
   snprintf(fundoLegado.cam, sizeof fundoLegado.cam, "%s/marcas/login-fundo.jpg", dirArte ? dirArte : ".");
   snprintf(fundoVeus.cam, sizeof fundoVeus.cam, "%s/marcas/login-veus.jpg", dirArte ? dirArte : ".");
+  snprintf(logoEntrada, sizeof logoEntrada, "%s/marcas/login-logo.png", dirArte ? dirArte : ".");
+}
+
+static void desenharLogo(void) {
+  GfxRect r = { LG_LOGO_X, LG_LOGO_Y, LG_LOGO, LG_LOGO };
+  GLuint t;
+  if (iconeapp_atual() != 0 || logoapp_atual() != LOGO_NOVO || !logoEntrada[0]) {
+    logoapp_marca(r, 1.0f);
+    return;
+  }
+  t = tex_obter_larg(logoEntrada, r.w);
+  if (!t) return;
+  gfx_tex_aspect_atual = 0.0f;
+  gfx_rect(r, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, 1.0f);
 }
 
 static void carregarArte(LgArte *a) {
@@ -355,7 +378,12 @@ int login_fundo_desenhar(float alfa) {
 #define LG_HALO_OPAC  0.12f
 #define LG_VINHETA_ABRE 0.35f
 
-static void desenharFundo(void) {
+// O fundo sai em duas metades: a arte nitida primeiro; o halo e a vinheta so
+// depois do backdrop desfocado do cartao (cartao()), por cima dos dois, como
+// as camadas da prancha ficam por baixo do vidro.
+static int veusFeitos;
+static void desenharArte(void) {
+  veusFeitos = 0;
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 1.0f);
   if (!fundoVeus.tentou) carregarArte(&fundoVeus);
   if (fundoVeus.tex && fundoVeus.w > 0 && fundoVeus.h > 0) {
@@ -365,6 +393,10 @@ static void desenharFundo(void) {
     gfx_rect((GfxRect){ (NV_TELA_W - w) * 0.5f, (NV_TELA_H - h) * 0.5f, w, h }, fundoVeus.tex,
              GFX_SNAP, 0, 0, 0, 0.0f, 1, 1, 1, 1.0f);
   }
+}
+static void desenharVeus(void) {
+  if (veusFeitos) return;
+  veusFeitos = 1;
   gfx_rect((GfxRect){ LG_HALO_X - LG_HALO_BLUR, LG_HALO_Y - LG_HALO_BLUR,
                       LG_HALO + 2.0f * LG_HALO_BLUR, LG_HALO + 2.0f * LG_HALO_BLUR },
            0, GFX_SOMBRA, 1.0f, 2.0f * LG_HALO_BLUR, 0, 0.5f,
@@ -644,16 +676,31 @@ static void cta(GfxRect r, const char *rot, const char *icone, float k, int foca
 }
 
 // O CARTAO DE VIDRO (Dowc0/b8yM9/i3XWA): sombra externa $flow00-shadow com
-// deslocamento (0, LG_SOMBRA_DY) e blur LG_SOMBRA_BLUR, miolo $glass-modal e o
-// fio $glass-divider. O blur de fundo ($blur-surface) fica sob o fill de 86%:
-// com o fundo estatico em repouso o ganho visivel nao paga uma captura a mais.
+// deslocamento (0, LG_SOMBRA_DY) e blur LG_SOMBRA_BLUR; por cima dela, dentro
+// do cartao, a arte de fundo desfocada ($blur-surface, NV_BLUR_SURFACE: a
+// copia de gfx_desfocado, que em 1920 px tem um texel a cada 20 px e o
+// gaussiano por cima); depois o halo e a vinheta da tela, o miolo $glass-modal
+// e o fio $glass-divider. Sem copia desfocada (efeitos minimos, sem alvo de
+// render) o miolo fica so o $glass-modal sobre a arte: o fallback solido.
 #define LG_SOMBRA_DY   24.0f
 #define LG_SOMBRA_BLUR 60.0f
+static void backdropDesfocado(GfxRect c) {
+  GLuint d;
+  if (gfx_efeitos_minimos() || !fundoVeus.tex || fundoVeus.w <= 0 || fundoVeus.h <= 0) return;
+  d = gfx_desfocado(fundoVeus.tex, fundoVeus.cam);
+  if (!d) return;
+  gfx_tex_aspect_atual = (float)fundoVeus.w / (float)fundoVeus.h;
+  gfx_rect(c, d, GFX_TELA_ARTE, 0, (float)NV_TELA_W / (float)NV_TELA_H, 0, (float)NV_R_ISLAND / c.h,
+           1, 1, 1, 1.0f);
+  gfx_tex_aspect_atual = 0.0f;
+}
 static void cartao(GfxRect c) {
   GfxRect s = { c.x - LG_SOMBRA_BLUR, c.y + LG_SOMBRA_DY - LG_SOMBRA_BLUR,
                 c.w + 2.0f * LG_SOMBRA_BLUR, c.h + 2.0f * LG_SOMBRA_BLUR };
   gfx_rect(s, 0, GFX_SOMBRA, 1.0f, 2.0f * LG_SOMBRA_BLUR, 0, ((float)NV_R_ISLAND + LG_SOMBRA_BLUR) / s.h,
            GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW));
+  backdropDesfocado(c);
+  desenharVeus();
   corRet(c, (float)NV_R_ISLAND, NV_C_GLASS_MODAL, 1.0f);
   aro(c, (float)NV_R_ISLAND, NV_C_GLASS_DIVIDER, 1.0f);
 }
@@ -665,7 +712,7 @@ static float cabecalho(float x, float y, float larg, const char *kicker, const c
     const char *k = i18n(kicker);
     float w = txt_tracking(LG_TXT(LABEL_S), k, GFX_TOK_BYTES(NV_C_GLASS_MUT), -1.0f, 0, 1.0f,
                            (float)NV_TRACKING_FLOW00_KICKER);
-    float caixa = LG_CAIXA(LABEL_S, NV_LEADING_FLOW00_TIGHT);
+    float caixa = LG_CAIXA(LABEL_S, LG_LEAD_AUTO);
     if (desenhar) {
       TxtLinha l = txt_linha(LG_TXT(LABEL_S), k, GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
       txt_tracking(LG_TXT(LABEL_S), k, GFX_TOK_BYTES(NV_C_GLASS_MUT), x + (larg - w) * 0.5f,
@@ -673,12 +720,12 @@ static float cabecalho(float x, float y, float larg, const char *kicker, const c
     }
     y += caixa + (float)NV_SP_BUTTONS;
   }
-  if (desenhar) linha(LG_TXT(DISPLAY), LG_CAIXA(DISPLAY, NV_LEADING_FLOW00_TIGHT), "Entrar na sua conta",
+  if (desenhar) linha(LG_TXT(DISPLAY), LG_CAIXA(DISPLAY, LG_LEAD_AUTO), "Entrar na sua conta",
                       NV_C_GLASS_FG, x, y, larg, 1, 1.0f);
-  y += LG_CAIXA(DISPLAY, NV_LEADING_FLOW00_TIGHT);
+  y += LG_CAIXA(DISPLAY, LG_LEAD_AUTO);
   if (sub) {
     y += (float)NV_SP_BUTTONS;
-    y += paragrafo(LG_TXT(BODY_L), LG_CAIXA(BODY_L, NV_LEADING_FLOW00_NORMAL), sub, NV_C_GLASS_MUT,
+    y += paragrafo(LG_TXT(BODY_L), LG_CAIXA(BODY_L, LG_LEAD_AUTO), sub, NV_C_GLASS_MUT,
                    x, y, larg, 1, desenhar ? 1.0f : 0.0f, 2);
   }
   return y - y0;
@@ -698,13 +745,18 @@ static void circulo(float cx, float y, float lado, const char *icone, int erro, 
 
 // BLOCO DE ESTADO (j97lS, zUuc6, efx73, ljmO9, pRoie, yRf5i): caixa interna de
 // vidro com o circulo e a mensagem. `extra1` (vermelho) e `extra2` (mut) so
-// existem sem servidor.
+// existem sem servidor (j97lS): ali o circulo e maior (icone + $sp-flow00-row
+// de cada lado), o topo ganha $sp-in-badge e o circulo fica a $sp-blocks da
+// mensagem; nos estados do QR o circulo (icone + $sp-blocks) fica a $sp-items.
 static float blocoEstado(float x, float y, float larg, const char *icone, int erro,
                          const char *msg, const char *extra1, const char *extra2,
                          float giro, int desenhar) {
-  float in = larg - 2.0f * LG_PAD, h = LG_PAD + LG_CIRCULO + (float)NV_SP_BLOCKS, yy;
+  float lado = extra1 ? LG_ICONE_ESTADO + 2.0f * (float)NV_SP_FLOW00_ROW : LG_CIRCULO;
+  float topo = extra1 ? LG_PAD + (float)NV_SP_IN_BADGE : LG_PAD;
+  float gap = extra1 ? (float)NV_SP_BLOCKS : (float)NV_SP_ITEMS;
+  float in = larg - 2.0f * LG_PAD, h = topo + lado + gap, yy;
   TxtEstilo est = LG_TXT(TITLE);
-  float lead = LG_CAIXA(TITLE, NV_LEADING_FLOW00_TIGHT);
+  float lead = LG_CAIXA(TITLE, LG_LEAD_AUTO);
   float hMsg = paragrafo(est, lead, msg, NV_C_GLASS_FG, x + LG_PAD, 0, in, 1, 0.0f, 2);
   float h1 = extra1 ? paragrafo(LG_TXT(BODY_L_STRONG), LG_CAIXA(BODY_L_STRONG, NV_LEADING_FLOW00_NORMAL),
                                 extra1, NV_C_STATUS_RED, x + LG_PAD, 0, in, 1, 0.0f, 2) : 0.0f;
@@ -715,8 +767,8 @@ static float blocoEstado(float x, float y, float larg, const char *icone, int er
   { GfxRect b = { x, y, larg, h };
     corRet(b, (float)NV_R_CONTAINER, NV_C_GLASS_INFO, 1.0f);
     aro(b, (float)NV_R_CONTAINER, NV_C_GLASS_DIVIDER, 1.0f); }
-  circulo(x + larg * 0.5f, y + LG_PAD, LG_CIRCULO, icone, erro, giro);
-  yy = y + LG_PAD + LG_CIRCULO + (float)NV_SP_BLOCKS;
+  circulo(x + larg * 0.5f, y + topo, lado, icone, erro, giro);
+  yy = y + topo + lado + gap;
   yy += paragrafo(est, lead, msg, erro && !extra1 ? NV_C_STATUS_RED : NV_C_GLASS_FG,
                   x + LG_PAD, yy, in, 1, 1.0f, 2);
   if (extra1) {
@@ -734,7 +786,7 @@ static float blocoEstado(float x, float y, float larg, const char *icone, int er
 
 // Dica de tecla: "[Back] Exit Nuvio".
 static float dicaTecla(float x, float y, float larg, const char *tecla, const char *acao, int desenhar) {
-  float caixa = LG_CAIXA(CAPTION, NV_LEADING_FLOW00_NORMAL) + 2.0f * (float)NV_SP_FLOW00_HAIRLINE;
+  float caixa = LG_CAIXA(CAPTION, LG_LEAD_AUTO) + 2.0f * (float)NV_SP_FLOW00_HAIRLINE;
   TxtLinha t, a;
   float cw, total, xx;
   if (!desenhar) return caixa;
@@ -848,7 +900,6 @@ static void colunaQr(float x, float y, float larg) {
     float hTxt = LG_CAIXA(TITLE, NV_LEADING_FLOW00_TIGHT);
     float yy = y + (LG_QR_MOLDURA - LG_CIRCULO - (float)NV_SP_BLOCKS - hTxt) * 0.5f;
     corRet(papel, (float)NV_R_CONTAINER, NV_C_GLASS_INFO, 1.0f);
-    aro(papel, (float)NV_R_CONTAINER, NV_C_GLASS_DIVIDER, 1.0f);
     circulo(cx, yy, LG_CIRCULO, "aj_qr-code", 1, 0.0f);
     yy += LG_CIRCULO + (float)NV_SP_BLOCKS;
     linha(LG_TXT(TITLE), hTxt, "não consegui desenhar o código", NV_C_STATUS_RED,
@@ -881,7 +932,7 @@ static void colunaQr(float x, float y, float larg) {
 static float desenharCodigoAjuda(float x, float y, float larg, int desenhar) {
   const char *cod = lgCodigo(), *pag = lgPagina();
   float y0 = y, a = desenhar ? 1.0f : 0.0f;
-  float leadL = LG_CAIXA(BODY_L, NV_LEADING_FLOW00_NORMAL), caixaCod = LG_CAIXA(STAT, NV_LEADING_FLOW00_TIGHT);
+  float leadL = LG_CAIXA(BODY_L, NV_LEADING_FLOW00_NORMAL), caixaCod = LG_CAIXA(HERO, LG_LEAD_AUTO);
   y += paragrafo(LG_TXT(TITLE), LG_CAIXA(TITLE, NV_LEADING_FLOW00_TIGHT),
                  "Alguém vai configurar esta TV de longe?", NV_C_GLASS_FG, x, y, larg, 0, a, 2);
   y += (float)NV_SP_BUTTONS;
@@ -892,9 +943,10 @@ static float desenharCodigoAjuda(float x, float y, float larg, int desenhar) {
       // Os numeros nao sao texto traduzivel. "--- ---" quando a renovacao falhou.
       const char *s = cod[0] ? cod : "--- ---";
       unsigned cor = cod[0] ? NV_C_GLASS_FG : NV_C_GLASS_MUT;
-      TxtLinha l = txt_linha_bruta(LG_TXT(STAT), s, GFX_TOK_BYTES(cor), 255);
-      txt_tracking(LG_TXT(STAT), s, GFX_TOK_BYTES(cor), x, y + (caixaCod - l.h) * 0.5f, 1.0f,
-                   (float)NV_TRACKING_FLOW00_PAIR_CODE);
+      // l0neOt: $txt-hero com $tracking-flow00-code.
+      TxtLinha l = txt_linha_bruta(LG_TXT(HERO), s, GFX_TOK_BYTES(cor), 255);
+      txt_tracking(LG_TXT(HERO), s, GFX_TOK_BYTES(cor), x, y + (caixaCod - l.h) * 0.5f, 1.0f,
+                   (float)NV_TRACKING_FLOW00_CODE);
     } else {
       // A renovacao esta em andamento; os numeros ficam ocultos ate a resposta.
       linha(LG_TXT(TITLE), caixaCod, "Gerando um código novo…", NV_C_GLASS_MUT, x, y, larg, 0, 1.0f);
@@ -956,17 +1008,25 @@ static void desenharAguardando(void) {
 }
 
 // --- modo e-mail (P4iOpp e variantes) ----------------------------------------
-#define LG_CAIXA_ROTULO LG_CAIXA(LABEL, NV_LEADING_FLOW00_NORMAL)
-static float campoAltura(void) { return LG_CAIXA_ROTULO + (float)NV_SP_FLOW00_CAPTION + LG_CAMPO_H; }
+// P4iOpp/i3XWA/Lc33B: rotulo $txt-label (em foco $glass-fg, fora $glass-fg-66),
+// $sp-in-badge ate a caixa de 72; caixa em repouso $glass-key com o fio
+// $glass-divider, em foco $glass-seg-on com o anel do acento; padding
+// 0/$sp-buttons/0/$sp-blocks; valor $txt-body. Entre os campos, $sp-blocks.
+#define LG_CAIXA_ROTULO LG_CAIXA(LABEL, LG_LEAD_AUTO)
+static float campoAltura(void) { return LG_CAIXA_ROTULO + (float)NV_SP_IN_BADGE + LG_CAMPO_H; }
+static int campoFocado(int i) { return modo == LG_EMAIL && foco == i && lgEstado() != SES_EMAIL; }
+static float mostrarLargura(void);
 
-// Campo: rotulo em cima ($txt-label), caixa de vidro, anel do acento no foco.
 static void campo(float x, float y, float larg, int i, const char *rotulo, const char *valor, int oculto) {
   float k = animFoco[i], ar, ag, ab;
-  GfxRect cx = { x, y + LG_CAIXA_ROTULO + (float)NV_SP_FLOW00_CAPTION, larg, LG_CAMPO_H };
-  linha(LG_TXT(LABEL), LG_CAIXA_ROTULO, rotulo, NV_C_GLASS_FG, x, y, larg, 0, 1.0f);
+  GfxRect cx = { x, y + LG_CAIXA_ROTULO + (float)NV_SP_IN_BADGE, larg, LG_CAMPO_H };
+  linha(LG_TXT(LABEL), LG_CAIXA_ROTULO, rotulo,
+        campoFocado(i) || (i == LE_SENHA && campoFocado(LE_MOSTRAR)) ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, x, y, larg, 0, 1.0f);
   ponteiro_alvo(cx.x, y, cx.w, cx.h + (cx.y - y), ptFocoEmail, NULL, i, 0);
   cx.x += deslocX(foco == i); cx.y += deslocY(foco == i);
-  corRet(cx, (float)NV_R_CARD, NV_C_GLASS_CHIP, 1.0f);
+  corRet(cx, (float)NV_R_CARD, NV_C_GLASS_KEY, 1.0f - k);
+  corRet(cx, (float)NV_R_CARD, NV_C_GLASS_SEG_ON, k);
+  aro(cx, (float)NV_R_CARD, NV_C_GLASS_DIVIDER, 1.0f - k);
   if (k > 0.01f) {
     ajustes_acento(&ar, &ag, &ab);
     gfx_anel(cx, (float)NV_R_CARD / cx.h, (float)NV_FOCUS_RING_W, ar, ag, ab, k);
@@ -975,38 +1035,47 @@ static void campo(float x, float y, float larg, int i, const char *rotulo, const
     char pontos[TECLADO_LONGO * 3 + 1];
     TxtLinha t;
     float pad = (float)NV_SP_BLOCKS;
-    float lv = cx.w - 2.0f * pad - (i == LE_SENHA ? LG_MOSTRAR_W + (float)NV_SP_BUTTONS : 0.0f);
+    float lv = cx.w - pad - (float)NV_SP_BUTTONS -
+               (i == LE_SENHA ? mostrarLargura() + (float)NV_SP_BUTTONS : 0.0f);
     if (oculto) {
       size_t j, n = strlen(valor);
       for (j = 0; j < n && j < TECLADO_LONGO; j++) memcpy(pontos + j * 3, "\xE2\x80\xA2", 3);
       pontos[j * 3] = 0;
     }
     // O valor e da pessoa: bruto, sem procurar traducao.
-    t = txt_linha_bruta(LG_TXT(BODY_L), oculto ? pontos : valor, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    t = txt_linha_bruta(LG_TXT(BODY), oculto ? pontos : valor, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     gfx_recorte(cx.x + pad, cx.y, lv, cx.h);
     txt_desenhar_alpha(t, cx.x + pad - (t.w > lv ? t.w - lv : 0.0f), cx.y + (cx.h - t.h) * 0.5f, 1.0f);
     gfx_sem_recorte();
   }
 }
 
-// "Mostrar/Ocultar" dentro do campo de senha, a direita (como nos sites).
+// "Mostrar/Ocultar" dentro do campo de senha, a direita (como nos sites):
+// pilula $glass-chip de LG_MOSTRAR_H, padding 0/$sp-flow00-compact, rotulo
+// $txt-label-s em $glass-fg-88; no foco, o acento com a tinta adaptativa.
+static float mostrarLargura(void) {
+  float a = (float)txt_largura(LG_TXT(LABEL_S), i18n("Mostrar"));
+  float b = (float)txt_largura(LG_TXT(LABEL_S), i18n("Ocultar"));
+  return (a > b ? a : b) + 2.0f * (float)NV_SP_FLOW00_COMPACT;
+}
 static void mostrar(float xCampo, float yCampo, float larg) {
-  float k = animFoco[LE_MOSTRAR], ar, ag, ab;
+  float k = animFoco[LE_MOSTRAR], ar, ag, ab, bw = mostrarLargura();
   unsigned tinta = ajustes_tinta_sobre_acento();
-  GfxRect cx = { xCampo, yCampo + LG_CAIXA_ROTULO + (float)NV_SP_FLOW00_CAPTION, larg, LG_CAMPO_H };
-  GfxRect b = { cx.x + cx.w - (float)NV_SP_BUTTONS - LG_MOSTRAR_W, cx.y + (LG_CAMPO_H - LG_MOSTRAR_H) * 0.5f,
-                LG_MOSTRAR_W, LG_MOSTRAR_H };
+  GfxRect cx = { xCampo, yCampo + LG_CAIXA_ROTULO + (float)NV_SP_IN_BADGE, larg, LG_CAMPO_H };
+  GfxRect b = { cx.x + cx.w - (float)NV_SP_BUTTONS - bw, cx.y + (LG_CAMPO_H - LG_MOSTRAR_H) * 0.5f,
+                bw, LG_MOSTRAR_H };
   TxtLinha l;
   ponteiro_alvo(b.x, b.y, b.w, b.h, ptFocoEmail, NULL, LE_MOSTRAR, 0);
   b.x += deslocX(foco == LE_MOSTRAR); b.y += deslocY(foco == LE_MOSTRAR);
-  corRet(b, b.h * 0.5f, NV_C_GLASS_SEG_ON, 1.0f - k);
+  corRet(b, b.h * 0.5f, NV_C_GLASS_CHIP, 1.0f - k);
   if (k > 0.01f) { ajustes_acento(&ar, &ag, &ab); gfx_cor(b, 0.5f, ar, ag, ab, k); }
   if (k >= 0.5f)
     l = txt_linha(LG_TXT(LABEL_S), senhaVisivel ? "Ocultar" : "Mostrar",
                   (int)((tinta >> 16) & 255u), (int)((tinta >> 8) & 255u), (int)(tinta & 255u), 255);
   else
-    l = txt_linha(LG_TXT(LABEL_S), senhaVisivel ? "Ocultar" : "Mostrar", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  txt_desenhar_alpha(l, b.x + (b.w - l.w) * 0.5f, b.y + (b.h - l.h) * 0.5f, 1.0f);
+    l = txt_linha(LG_TXT(LABEL_S), senhaVisivel ? "Ocultar" : "Mostrar", GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255);
+  txt_desenhar_alpha(l, b.x + (b.w - l.w) * 0.5f, b.y + (b.h - l.h) * 0.5f,
+                     k >= 0.5f ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88));
 }
 
 // A linha de erro do formulario: icone e texto, a esquerda, alinhados ao texto
@@ -1034,7 +1103,9 @@ static void desenharEmail(void) {
   float in = LG_CARTAO_W - 2.0f * LG_PAD, hErro = 0.0f, h, x, y;
   const char *sub = "Use o e-mail e a senha da sua conta Nuvio.";
   float leadDica = LG_CAIXA(BODY_L, NV_LEADING_FLOW00_NORMAL);
-  float alfaBotao = enviando ? GFX_TOK_A(NV_C_GLASS_FG_45) : 1.0f;
+  // X2reta: "Entrando…" esmaecido; o QR, inativo no envio, mais apagado ainda.
+  float alfaEntrar = enviando ? GFX_TOK_A(NV_C_GLASS_FG_62) : 1.0f;
+  float alfaQr = enviando ? GFX_TOK_A(NV_C_GLASS_FG_45) : 1.0f;
   GfxRect c;
   if (temAviso) hErro = linhaErro(0, 0, in, aviso, "aj_circle-alert", 1, 0);
   else if (temFalha) hErro = linhaErro(0, 0, in, falha, iconeErro(lgClasse()), 0, 0);
@@ -1052,10 +1123,10 @@ static void desenharEmail(void) {
   mostrar(x, y, in);
   y += campoAltura() + LG_GAP;
   cta((GfxRect){ x, y, in, LG_CTA_H }, enviando ? "Entrando…" : "Entrar", "aj_log-in",
-      animFoco[LE_ENTRAR], foco == LE_ENTRAR, alfaBotao, ptFocoEmail, LE_ENTRAR);
+      animFoco[LE_ENTRAR], foco == LE_ENTRAR, alfaEntrar, ptFocoEmail, LE_ENTRAR);
   y += LG_CTA_H + (float)NV_SP_BUTTONS;
   cta((GfxRect){ x, y, in, LG_CTA_H }, "Usar o código QR", "aj_qr-code",
-      animFoco[LE_QR], foco == LE_QR, alfaBotao, ptFocoEmail, LE_QR);
+      animFoco[LE_QR], foco == LE_QR, alfaQr, ptFocoEmail, LE_QR);
   y += LG_CTA_H;
   if (hErro > 0.0f) {
     y += LG_GAP;
@@ -1073,24 +1144,26 @@ static void desenharEmail(void) {
 
 void login_desenhar(Uint32 agora) {
   LgVista v;
-  desenharFundo();
+  ajustes_acento_entrada(1);   // destaque de fabrica = $accent so durante este desenho
+  desenharArte();
   // A tela inteira e a camada: nada de tras recebe toque.
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
   qrResolver();
-  logoapp_marca((GfxRect){ LG_LOGO_X, LG_LOGO_Y, LG_LOGO, LG_LOGO }, 1.0f);
-
   if (modo == LG_EMAIL && lgNuvem()) {
     desenharEmail();
-    teclado_desenhar(agora);
-    return;
+  } else {
+    v = vista();
+    switch (v) {
+      case LV_SEM_SERVIDOR: desenharSemServidor(); break;
+      case LV_AGUARDANDO: desenharAguardando(); break;
+      default: desenharEstadoQr(v); break;
+    }
   }
-  v = vista();
-  switch (v) {
-    case LV_SEM_SERVIDOR: desenharSemServidor(); break;
-    case LV_AGUARDANDO: desenharAguardando(); break;
-    default: desenharEstadoQr(v); break;
-  }
+  desenharVeus();
+  desenharLogo();
+  if (modo == LG_EMAIL && lgNuvem()) teclado_desenhar(agora);
+  ajustes_acento_entrada(0);
 }
 
 int login_concluido(void) { return sessao_logada(); }

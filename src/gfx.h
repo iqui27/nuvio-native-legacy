@@ -300,7 +300,13 @@ typedef enum {
   // distancia normalizada r (1 = meio da borda). Alfa linear de 0 em uPar.x
   // ate uCor.a em uPar.y; cor uCor.rgb. Sem textura e sem ler a tela.
   GFX_VINHETA = 55,
-  GFX_NMODOS = 56
+  // ARTE DE TELA NUM RECORTE (o backdrop do cartao de vidro do login): a
+  // textura em "cover" sobre a TELA inteira, lida na coordenada de tela do
+  // fragmento, e so o pedaco dentro do rect (cantos por SDF, raio em fracao da
+  // altura) e pintado. uPar.x = largura/altura da tela; gfx_tex_aspect_atual =
+  // a da textura. Para a copia de gfx_desfocado da arte de fundo.
+  GFX_TELA_ARTE = 56,
+  GFX_NMODOS = 57
 } GfxModo;
 
 // Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.
