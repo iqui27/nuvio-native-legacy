@@ -246,6 +246,12 @@ RE_DESENHO = re.compile(
 # heuristicar depois disso.
 RE_I18N = re.compile(r"(?<![A-Za-z0-9_])i18n\s*\(\s*$")
 
+# Percentual literal ("85% a 130%") nao e formato de printf. So trate como
+# formato quando houver um especificador real colado ao '%'.
+RE_FORMATO_PRINTF = re.compile(
+    r"%(?:\d+\$)?[-+0#*0-9]*(?:\.\d+)?(?:hh|ll|[hljztL])?[diuoxXfFeEgGaAcCsSpn]"
+)
+
 RE_NAO_E_TELA = re.compile(
     r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(f) for f in NAO_E_TELA) + r")")
 
@@ -920,7 +926,7 @@ def varrer():
             # MONTAGEM: o formato tem de ser envolvido na origem, porque a
             # string final nunca casa com chave. Sem "%", o literal chega
             # inteiro na tela e basta a chave.
-            if not pencil and "%" in s and "i18n" not in ctx.split("(")[0][-40:] and "i18n" not in ctx:
+            if not pencil and RE_FORMATO_PRINTF.search(s) and "i18n" not in ctx.split("(")[0][-40:] and "i18n" not in ctx:
                 if s not in IGNORAR:
                     faltando_i18n.setdefault(s, []).append(onde)
             elif s not in chaves and s not in IGNORAR:

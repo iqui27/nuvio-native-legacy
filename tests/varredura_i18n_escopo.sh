@@ -89,6 +89,25 @@ try:
 finally:
     shutil.rmtree(repo)
 
+# Percentual literal nao e formato printf: quando a chave existe, editar a
+# release note nao pode cair na secao de snprintf sem i18n.
+rotulo_percentual = "Texto de 85%\u00a0a 130%, sem deslocar cartazes e controles."
+repo, base = fixture({
+    "src/idioma_tab.h": "  { \"%s\", \"\" },\n" % rotulo_percentual,
+    "src/novidades/207.inc": "static const int VAZIO = 0;\n",
+})
+try:
+    (repo / "src/novidades/207.inc").write_text(
+        "static const NovItem ITENS[] = {\n"
+        "  { .frase = \"%s\" },\n" % rotulo_percentual +
+        "};\n",
+        encoding="utf-8",
+    )
+    status, _, detail = audit(repo, base)
+    esperar(status == "PASS", "percentual literal traduzido caiu como formato printf: %s" % detail)
+finally:
+    shutil.rmtree(repo)
+
 # Dados de protocolo do negcache: editar a politica nao pode falhar pelo hostname.
 politica_base = (
     "static const struct { const char *host; int c404, c400; } POLITICA[] = {\n"
