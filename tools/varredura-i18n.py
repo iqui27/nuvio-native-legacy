@@ -702,13 +702,7 @@ def varrer():
     faltando_tabela, faltando_i18n = {}, {}
     faltando_funcao = {}
     src = RAIZ / "src"
-    arquivos = sorted(src.glob("*.c")) + [
-        src / nome for nome in ("ajustes_ux_tela.inc", "ajustes_ux_interacao.inc",
-                                "ajustes_ux_desenho.inc", "ajustes_ux_ilha.inc",
-                                "registro_ilha.inc", "registro_envio.inc") if (src / nome).exists()
-    ]
-    # 2.1: as tres ilhas (ajustes_tri*.inc), os presets e o parental.
-    arquivos += [src / nome for nome in ("ajustes_tri.inc", "ajustes_tri_desenho.inc", "ajustes_presets.inc", "ajustes_parental.inc") if (src / nome).exists()]
+    arquivos = sorted(src.glob("*.c")) + sorted(src.glob("*.inc"))
     for arq in sorted(arquivos):
         if arq.name == "idioma.c":
             continue
