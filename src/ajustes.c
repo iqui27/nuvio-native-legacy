@@ -4202,6 +4202,7 @@ static int temaFixoAtual(void) {
   if (temaDinamico()) return -1;
   return (i < 0 || i >= AJ_N_TEMAS_OPC || !TEMA_ACENTO[i].fam) ? AJ_TEMA_RESERVA : i;
 }
+static int texturaLigada;
 static int texturaAtiva(void) {
   return !SEGURO && (valor[AJ_TEMA] == AJ_TEMA_TEXTURA || valor[AJ_TEMA] == AJ_TEMA_TEXTURA_SUTIL) &&
          nv_textura_viva.ok;
@@ -4270,7 +4271,7 @@ unsigned ajustes_tinta_sobre_acento(void) {
 }
 
 unsigned ajustes_tinta_preenchimento(int escuraLegada, int claraLegada) {
-  if (texturaAtiva() || (temaFixoAtual() < 0 && nv_grad_ativo)) {
+  if ((texturaAtiva() && texturaLigada) || (temaFixoAtual() < 0 && nv_grad_ativo)) {
     int tom = ajustes_acento_tinta(NULL, NULL, NULL) > 0.5f ? claraLegada : escuraLegada;
     return GFX_CINZA_RGB(tom);
   }
@@ -4376,7 +4377,8 @@ void ajustes_textura_quadro(void) {
     } else { tex = logo ? tex_obter_larg_qualquer(url, 640.0f) : tex_obter_hero(url);
              asp = tex_aspecto(url); }
   }
-  if (!tex || asp <= 0.0f) { gfx_textura_definir(0, NULL, 0, 0, 0, 0); return; }
+  if (!tex || asp <= 0.0f) { texturaLigada = 0; gfx_textura_definir(0, NULL, 0, 0, 0, 0); return; }
+  texturaLigada = 1;
   gfx_textura_definir(tex, jan, asp, forca, veu, escuro);
 }
 

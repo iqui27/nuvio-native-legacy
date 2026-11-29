@@ -81,6 +81,9 @@ int main(void) {
   mudarDinamico(NV_C_ACCENT >> 8);
   nv_textura_viva.ok = 1;
   nv_textura_viva.tintaBranca = 1;
+  texturaLigada = 0;
+  assert(ajustes_tinta_preenchimento(18, 255) == escura);
+  texturaLigada = 1;
   assert(ajustes_tinta_sobre_acento() == escura);
   assert(ajustes_tinta_preenchimento(18, 255) == clara);
   nv_textura_viva.tintaBranca = 0;

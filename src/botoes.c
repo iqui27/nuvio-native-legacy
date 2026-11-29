@@ -73,12 +73,13 @@ float botao_largura(const char *rotulo, const char *icone, int primario) {
   return w;
 }
 
-int botao_superficie(GfxRect r, float foco, float a) {
+static int desenharSuperficie(GfxRect r, float foco, float a, float *tiOut) {
   float fr, fg, fb, ti = botao_cor_foco(&fr, &fg, &fb);
+  if (tiOut) *tiOut = ti;
   if (layout_desktop_ativo()) {
     gfx_cor(r,.5f,1,1,1,(.12f+.08f*foco)*a);
     if (!ponteiro_mouse() && foco>.01f) gfx_anel(r,.5f,2/gfx_escala(),fr,fg,fb,foco*a);
-    return 243;
+    return 1;
   }
   if (ajustes_vidro()) {
     // Acao principal: em repouso o vidro leva a lavagem e o aro do realce (e
@@ -86,12 +87,27 @@ int botao_superficie(GfxRect r, float foco, float a) {
     // Play do detalhe (realce coloridos = vidro com lavagem; branco = cheia).
     gfx_vidro_painel_acento(r, 0.5f, 0.55f, a);
     gfx_vidro_pilula_cheia(r, 0.5f, foco, a);
-    return gfx_vidro_tinta(foco);
+    return 2;
   }
   botao_luz(r, foco, a);
   gfx_cor(r, 0.5f, anim_mistura(BT_REP_R, fr, foco),
           anim_mistura(BT_REP_G, fg, foco), anim_mistura(BT_REP_B, fb, foco), a);
+  return 0;
+}
+
+int botao_superficie(GfxRect r, float foco, float a) {
+  float ti;
+  int modo = desenharSuperficie(r, foco, a, &ti);
+  if (modo == 1) return 243;
+  if (modo == 2) return gfx_vidro_tinta(foco);
   return foco >= 0.5f ? (int)(ti * 255.0f + 0.5f) : BT_TEXTO_REP;
+}
+
+unsigned botao_superficie_rgb(GfxRect r, float foco, float a) {
+  int modo = desenharSuperficie(r, foco, a, NULL);
+  if (modo == 1) return GFX_CINZA_RGB(243);
+  if (modo == 2) return gfx_vidro_tinta_rgb(foco);
+  return foco >= 0.5f ? ajustes_tinta_preenchimento(18, 255) : GFX_CINZA_RGB(BT_TEXTO_REP);
 }
 
 void botao_pilula(GfxRect r, const char *rotulo, const char *icone,
