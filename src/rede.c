@@ -220,7 +220,15 @@ RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario) {
 void rede_parar_quando(int (*parar)(void *),void *usuario){
   redeParar=parar;redePararUsuario=usuario;
 }
+#ifdef NV_WEBOS
+static _Thread_local const int *paradaFio;
+#endif
 int rede_deve_parar(void) {
+#ifdef NV_WEBOS
+  // A sync worker told to stop at exit also leaves waits outside libcurl
+  // (the token refresh of another worker, sessao.c).
+  if (paradaFio && __atomic_load_n(paradaFio, __ATOMIC_ACQUIRE)) return 1;
+#endif
 #if defined(NV_TPK40) || defined(NV_UM_FIO)
   RedeFio *f = redeFio();
   if (f == &fioReserva) return 0;
@@ -229,7 +237,29 @@ int rede_deve_parar(void) {
   return redeParar && redeParar(redePararUsuario) ? 1 : 0;
 #endif
 }
-static int redeParou(void){return (redeCancelLocal&&*redeCancelLocal)||(redeParar&&redeParar(redePararUsuario));}
+// webOS: os fios de sync da conta (sync.c) ligam aqui uma bandeira de parada.
+// Na saida do app ela corta o pedido em curso e impede novos, para que o fio
+// termine (e solte os handles da libcurl) ANTES da limpeza de saida do
+// processo — sem isso o OpenSSL era desmontado sob um fio ainda ativo
+// (SIGSEGV em libcrypto, arquivos core.* enchendo o armazenamento da LG).
+#ifdef NV_WEBOS
+void rede_cancelamento_fio(const int *parando) { paradaFio = parando; }
+
+static int pararFio(void) {
+  if (!paradaFio || !__atomic_load_n(paradaFio, __ATOMIC_ACQUIRE)) return 0;
+  redeCancelouLocal = 1;
+  return 1;
+}
+
+static int vigiarParadaFio(void *u, long long dlTotal, long long dlAgora,
+                           long long ulTotal, long long ulAgora) {
+  (void)u; (void)dlTotal; (void)dlAgora; (void)ulTotal; (void)ulAgora;
+  return pararFio();
+}
+#else
+#define pararFio() 0
+#endif
+static int redeParou(void){return (redeCancelLocal&&*redeCancelLocal)||(redeParar&&redeParar(redePararUsuario))||pararFio();}
 static unsigned long redeAgoraMs(void);
 
 static long redeLimiteAtual(void) {
@@ -2426,6 +2456,12 @@ static void opcoesComuns(void *c, unsigned long prazoMs) {
 #endif
   curl_setopt(c, OPT_TIMEOUT_MS, (long)prazoMs);
   curl_setopt(c, OPT_CONNECTTIMEOUT_MS, (long)conexaoMs(prazoMs));
+#ifdef NV_WEBOS
+  if (paradaFio) {
+    curl_setopt(c, OPT_XFERINFOFUNCTION, vigiarParadaFio);
+    curl_setopt(c, OPT_NOPROGRESS, (long)0);
+  }
+#endif
   // O app roda com fios; sem NOSIGNAL a libcurl usa alarmes para o timeout de
   // DNS e pode derrubar o processo inteiro a partir de um fio secundario.
   curl_setopt(c, OPT_NOSIGNAL, (long)1);
@@ -3473,6 +3509,7 @@ static char *rede_baixar_interno3(const char *url, int segundos, long *tam,
   // Marca do pedido CANCELADO anterior deste fio: e do pedido que parou, nao
   // deste — sem limpar aqui o corpo deste e descartado na saida (#775).
   redeCancelouLocal = 0;
+  if (pararFio()) return NULL;
   // Endereco de API de metadados que ja respondeu "nao existe" (ou host em
   // recuo por timeout): nao pede de novo — ver negcache.h.
   if (!status && negcache_barra(url, (long)time(NULL))) return NULL;
@@ -4002,6 +4039,7 @@ static char *postarNativo(const char *url, int segundos, const char *const *cab,
   redeCurlLocal = 0;
   redeCancelouLocal = 0;
   anotarErro(0);
+  if (pararFio()) return NULL;
   if (!url || !*url) { anotarErro(3); return NULL; }
   if (!abrir()) { anotarErro(2); return NULL; }
   c = seguro ? curl_init() : pegarHandle(url);
