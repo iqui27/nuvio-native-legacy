@@ -113,6 +113,9 @@ void sessao_login_email_cancelar(void);
 // e cancelado e uma tentativa QR NOVA comeca (geracao e codigo novos).
 void sessao_login_ui_email(void);
 void sessao_login_ui_qr(void);
+// Relogio monotonico (ms) do PRAZO da tentativa QR, conferido pelos fios no
+// instante da resposta. So testes trocam; NULL volta ao CLOCK_MONOTONIC.
+void sessao_teste_relogio(unsigned (*relogio)(void));
 // Por que o QR esta em SES_ERRO (SES_QR_OK fora de SES_ERRO). O vencimento
 // local (LOGIN_LIMITE_MS) e o do servidor (poll "expired"/"cancelled") sao
 // "expirou"; rede e recusa sao "nao consegui falar com o servidor".

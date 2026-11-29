@@ -45,6 +45,10 @@ static void identidadePerfilTravar(void) {
 // resposta e tolerada (Wi-Fi da TV oscila), mas esta quantidade SEGUIDA vira
 // SES_ERRO com motivo REDE, nunca "expirou". Qualquer status valido zera.
 #define POLL_FALHAS_REDE 5
+// FALHA DE REDE PERSISTENTE NA TROCA (autorizado, troca sem resposta): contada
+// a parte do poll. Uma troca 5xx/0 volta a AGUARDANDO e o poll seguinte tenta
+// de novo; esta quantidade SEGUIDA vira SES_ERRO motivo REDE.
+#define TROCA_FALHAS_REDE 3
 
 // ESTADO DO TOKEN, guardado por tokTrava (#203). Renovacao e RPC rodam em
 // varios fios ao mesmo tempo (sync.c, contapend.c, visto.c, perfilsel.c via
@@ -117,11 +121,23 @@ static pthread_t fio;
 static int fioVivo;
 static int passoPronto;           // o fio terminou; a proxima etapa pode ir
 static unsigned proximoPoll;
+// PRAZO DA TENTATIVA QR num relogio MONOTONICO proprio (nao o do quadro): o
+// codigo emitido marca o inicio e cada fio confere o prazo no seu proprio
+// instante, sob loginTrava. Um laco parado (app em pausa) nao estica o prazo
+// de um 200 que chega depois dele. Testes injetam o relogio
+// (sessao_teste_relogio). 0 = prazo nao armado.
 static unsigned loginComecouMs;
-// Relogio do laco (o `agoraMs` do ultimo sessao_passo), sob loginTrava: os fios
-// conferem o PRAZO da tentativa no mesmo relogio em que ele foi contado.
-static unsigned loginAgoraMs;
 static int pollFalhas;            // voltas seguidas do poll sem status
+static int trocaFalhas;           // trocas seguidas sem resposta do servidor
+
+static unsigned relogioReal(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (unsigned)ts.tv_sec * 1000u + (unsigned)(ts.tv_nsec / 1000000L);
+}
+static unsigned (*relogioFn)(void) = relogioReal;
+static unsigned relogioMs(void) { unsigned m = relogioFn(); return m ? m : 1u; }
+void sessao_teste_relogio(unsigned (*relogio)(void)) { relogioFn = relogio ? relogio : relogioReal; }
 
 // ---------------------------------------------------------------- JWT
 
@@ -377,35 +393,94 @@ static void copiarAcesso(char *dst, size_t n) {
   pthread_mutex_unlock(&tokTrava);
 }
 
+// Toma loginTrava e diz se o pedido `p` ainda e da tentativa atual. A sessao
+// anonima do QR (fioPedir) publica tokens e erro so com o pedido valendo.
+static void apagar(volatile char *p, size_t n);
+static void pedidoValeTravando(const LoginPedido *p, int *vale) {
+  pthread_mutex_lock(&loginTrava);
+  *vale = p->geracao == loginGeracao;
+}
+static void pedidoDestravar(void) { pthread_mutex_unlock(&loginTrava); }
+
 // ---------------------------------------------------------------- anonima
 
-static int sessaoAnonima(void) {
+// Tokens de uma resposta, gravados SO se o pedido `p` ainda vale: a conferencia
+// e a gravacao correm sob loginTrava (-> tokTrava), sem janela entre elas.
+// 1 = gravou, 0 = resposta sem token valido, -1 = pedido obsoleto (nada gravado).
+static int guardarTokensDoPedido(const LoginPedido *p, const char *corpo, int ehAnonima) {
+  char a[TOKMAX], r[TOKMAX];
+  int ok, vale, res;
+  a[0] = r[0] = 0;
+  ok = extrairTokens(corpo, a, r);
+  pedidoValeTravando(p, &vale);
+  if (!vale) res = -1;
+  else if (!ok) res = 0;
+  else {
+    pthread_mutex_lock(&tokTrava);
+    gravarTokensL(a, r, ehAnonima);
+    pthread_mutex_unlock(&tokTrava);
+    res = 1;
+  }
+  pedidoDestravar();
+  apagar(a, sizeof a); apagar(r, sizeof r);
+  return res;
+}
+
+// SESSAO ANONIMA DA TENTATIVA QR `p`. Nada e publicado (tokens em sessao.txt,
+// erro, motivo, estado) se a tentativa acabou enquanto o HTTP estava no ar
+// (QR -> e-mail, Back, QR novo): 1 = ok, 0 = falhou (erro publicado sob a
+// trava), -1 = obsoleto (nada publicado).
+static int sessaoAnonima(const LoginPedido *p) {
   char *resp;
-  int st = 0;
+  int st = 0, g = 0, vale;
   // Mesmo corpo do web: o `data` marca de onde veio a sessao, e o servidor usa
   // isso nos relatorios dele.
   resp = loginPost("anonymous-signup", "/auth/v1/signup",
                     "{\"data\":{\"tv_client\":\"webos\"}}", NULL, &st);
-  if (resp && st >= 200 && st < 300 && guardarTokens(resp, 1)) { free(resp); return 1; }
+  if (resp && st >= 200 && st < 300) g = guardarTokensDoPedido(p, resp, 1);
   free(resp);
+  if (g) {
+    if (g < 0) printf("[login] stage=anonymous-response class=stale http=%d\n", st);
+    return g;
+  }
   // A transport/server failure cannot be fixed by changing the grant. Only
   // an HTTP rejection of signup justifies the legacy anonymous-grant fallback.
   if (falhaServidor(st) || (st >= 200 && st < 300)) {
-    erroServidor(st);
-    if (st >= 200 && st < 300) {
-      snprintf(erro, sizeof erro, "HTTP %d [response]", st);
-      printf("[login] stage=anonymous-response class=response http=%d curl=0 utc=%lld\n",
-             st, (long long)time(NULL));
+    pedidoValeTravando(p, &vale);
+    if (vale) {
+      erroServidor(st);
+      if (st >= 200 && st < 300) {
+        snprintf(erro, sizeof erro, "HTTP %d [response]", st);
+        printf("[login] stage=anonymous-response class=response http=%d curl=0 utc=%lld\n",
+               st, (long long)time(NULL));
+      }
+      qrMotivo = SES_QR_REDE;
+      estado = SES_ERRO;
     }
-    return 0;
+    pedidoDestravar();
+    return vale ? 0 : -1;
   }
+  pedidoValeTravando(p, &vale);
+  pedidoDestravar();
+  if (!vale) return -1;   // obsoleto: nem tenta o grant
   resp = loginPost("anonymous-grant", "/auth/v1/token?grant_type=anonymous", "{}", NULL, &st);
-  if (resp && st >= 200 && st < 300 && guardarTokens(resp, 1)) { free(resp); return 1; }
-  printf("[sessao] sessao anonima: HTTP %d class=%s\n", st, loginClasse(st));
-  if (falhaServidor(st)) erroServidor(st);
-  else snprintf(erro, sizeof erro, "sessao anonima recusada (HTTP %d)", st);
+  g = 0;
+  if (resp && st >= 200 && st < 300) g = guardarTokensDoPedido(p, resp, 1);
   free(resp);
-  return 0;
+  if (g) {
+    if (g < 0) printf("[login] stage=anonymous-response class=stale http=%d\n", st);
+    return g;
+  }
+  printf("[sessao] sessao anonima: HTTP %d class=%s\n", st, loginClasse(st));
+  pedidoValeTravando(p, &vale);
+  if (vale) {
+    if (falhaServidor(st)) erroServidor(st);
+    else snprintf(erro, sizeof erro, "sessao anonima recusada (HTTP %d)", st);
+    qrMotivo = SES_QR_REDE;
+    estado = SES_ERRO;
+  }
+  pedidoDestravar();
+  return vale ? 0 : -1;
 }
 
 // ---------------------------------------------------------------- renovacao
@@ -598,10 +673,11 @@ char *sessao_funcao(const char *nome, const char *corpoJson, int *status) {
 // loginTrava presa.
 static int pedidoValeL(const LoginPedido *p) { return p->geracao == loginGeracao; }
 // PRAZO DA TENTATIVA QR, sob loginTrava. Vale para AGUARDANDO e TROCANDO:
-// um "approved" retido ate depois do prazo nao troca nem grava sessao.
+// um "approved" retido ate depois do prazo nao troca nem grava sessao. O
+// instante e o do CHAMADOR (fio ou laco), no relogio monotonico do prazo.
 static int qrVencidoL(void) {
   return (estado == SES_AGUARDANDO || estado == SES_TROCANDO) && loginComecouMs &&
-         loginAgoraMs - loginComecouMs > LOGIN_LIMITE_MS;
+         relogioMs() - loginComecouMs > LOGIN_LIMITE_MS;
 }
 static void qrExpirarLocalL(void) {
   // VENCIDO AQUI: o poll ou a troca que estiver no ar nao grava mais nada.
@@ -625,6 +701,12 @@ static void soltarPedido(LoginPedido *p) {
   apagar((volatile char *)p, sizeof *p);
   free(p);
 }
+// Ultimo ato de todo fio de login: o laco principal ve o fim sob a trava.
+static void fioTerminou(void) {
+  pthread_mutex_lock(&loginTrava);
+  passoPronto = 1;
+  pthread_mutex_unlock(&loginTrava);
+}
 
 // Passo 1+2, no fio: sessao anonima e pedido do codigo.
 static void *fioPedir(void *u) {
@@ -646,12 +728,13 @@ static void *fioPedir(void *u) {
   pthread_mutex_lock(&tokTrava);
   precisaAnon = !acesso[0] || (anonima && vencido());
   pthread_mutex_unlock(&tokTrava);
-  if (precisaAnon && !sessaoAnonima()) {
-    pthread_mutex_lock(&loginTrava);
-    if (pedidoValeL(p)) { qrMotivo = SES_QR_REDE; estado = SES_ERRO; }
-    pthread_mutex_unlock(&loginTrava);
-    goto fim;
-  }
+  // sessaoAnonima ja publicou (ou descartou, se obsoleta) o erro dela.
+  if (precisaAnon && sessaoAnonima(p) != 1) goto fim;
+  // A tentativa pode ter acabado durante a sessao anonima: sem pedido de codigo.
+  pthread_mutex_lock(&loginTrava);
+  vale = pedidoValeL(p);
+  pthread_mutex_unlock(&loginTrava);
+  if (!vale) { printf("[login] stage=code-request class=stale\n"); goto fim; }
   copiarAcesso(tok, sizeof tok);
 
   // MEDIDO contra o servidor: `p_redirect_base_url` vazia devolve 400 com
@@ -727,7 +810,8 @@ static void *fioPedir(void *u) {
     else snprintf(urlLogin, sizeof urlLogin, "%s?code=%s", nuvem_base_login(), codLoc);
     if (pollLoc) pollMs = pollLoc;
     pollFalhas = 0;
-    loginComecouMs = 0;
+    trocaFalhas = 0;
+    loginComecouMs = relogioMs();   // o prazo conta do codigo emitido
     qrMotivo = SES_QR_OK;
     estado = SES_AGUARDANDO;
   }
@@ -736,7 +820,7 @@ static void *fioPedir(void *u) {
   apagar(tok, sizeof tok);
 fim:
   soltarPedido(p);
-  passoPronto = 1;
+  fioTerminou();
   return NULL;
 }
 
@@ -825,13 +909,24 @@ static void *fioPoll(void *u) {
       estado = SES_LOGADO;
       codigo[0] = 0;
       qrMotivo = SES_QR_OK;
+      trocaFalhas = 0;
       printf("[sessao] logado como %s\n", sub[0] ? sub : "(sem sub)");
-    } else if (falhaServidor(st)) {
+    } else if (falhaServidor(st) && ++trocaFalhas < TROCA_FALHAS_REDE) {
       // AUTORIZADO, mas o servidor nao respondeu a troca: o codigo continua
       // valendo, entao a TV continua esperando e a proxima volta do poll tenta
       // a troca de novo — a pessoa nao precisa escanear outra vez.
-      printf("[sessao] troca do codigo sem resposta do servidor (HTTP %d): tento de novo\n", st);
+      printf("[sessao] troca do codigo sem resposta do servidor (HTTP %d, %d/%d): tento de novo\n",
+             st, trocaFalhas, TROCA_FALHAS_REDE);
       estado = SES_AGUARDANDO;
+    } else if (falhaServidor(st)) {
+      // TROCA_FALHAS_REDE trocas seguidas sem resposta: e rede, nao "expirou".
+      printf("[login] stage=exchange-response class=%s http=%d curl=%d falhas=%d\n",
+             loginClasse(st), st, loginCurl(st), trocaFalhas);
+      erroServidor(st);
+      qrMotivo = SES_QR_REDE;
+      codigo[0] = 0;
+      estado = SES_ERRO;
+      loginGeracao++;
     } else {
       printf("[sessao] troca do codigo recusada (HTTP %d)\n", st);
       snprintf(erro, sizeof erro, i18n("troca de codigo recusada (HTTP %d)"), st);
@@ -843,7 +938,7 @@ static void *fioPoll(void *u) {
   }
   apagar(tok, sizeof tok);
   soltarPedido(p);
-  passoPronto = 1;
+  fioTerminou();
   return NULL;
 }
 
@@ -942,7 +1037,7 @@ static void *fioEmail(void *u) {
   pthread_mutex_unlock(&loginTrava);
   if (resp) { apagar(resp, strlen(resp)); free(resp); }
   soltarPedido(p);
-  passoPronto = 1;
+  fioTerminou();
   return NULL;
 }
 
@@ -1002,15 +1097,19 @@ void sessao_login_email_cancelar(void) {
 // pedido e apagado aqui.
 static void soltar(void *(*rotina)(void *), LoginPedido *p) {
   if (fioVivo || !p) { soltarPedido(p); return; }
+  pthread_mutex_lock(&loginTrava);
   passoPronto = 0;
+  pthread_mutex_unlock(&loginTrava);
   if (pthread_create(&fio, NULL, rotina, p) == 0) {
     pthread_detach(fio);
     fioVivo = 1;
   } else {
     soltarPedido(p);
+    pthread_mutex_lock(&loginTrava);
     snprintf(erro, sizeof erro, "sem fio para falar com o servidor");
     qrMotivo = SES_QR_REDE;
     estado = SES_ERRO;
+    pthread_mutex_unlock(&loginTrava);
   }
 }
 
@@ -1108,9 +1207,11 @@ void sessao_token_recusado(const char *tok) {
 void sessao_login_comecar(void) {
   LoginPedido *p;
   if (!nuvem_pronta()) {
+    pthread_mutex_lock(&loginTrava);
     snprintf(erro, sizeof erro, "app sem configuracao de servidor");
     qrMotivo = SES_QR_RECUSA;
     estado = SES_ERRO;
+    pthread_mutex_unlock(&loginTrava);
     return;
   }
   pthread_mutex_lock(&loginTrava);
@@ -1132,17 +1233,12 @@ void sessao_passo(unsigned agoraMs) {
   LoginPedido *p = NULL;
   // O PRAZO vem ANTES do "fio no ar": um poll ou uma troca em voo nao segura a
   // tentativa viva alem de LOGIN_LIMITE_MS (a geracao nova descarta a resposta).
-  // agoraMs 0 = chamada interna sem relogio (sessao_login_email).
+  // O prazo usa o relogio monotonico da sessao; `agoraMs` (o do quadro) so
+  // agenda o poll. agoraMs 0 = chamada interna (sessao_login_email).
   pthread_mutex_lock(&loginTrava);
-  if (agoraMs) {
-    loginAgoraMs = agoraMs;
-    if ((estado == SES_AGUARDANDO || estado == SES_TROCANDO) && !loginComecouMs) loginComecouMs = agoraMs;
-    if (qrVencidoL()) qrExpirarLocalL();
-  }
-  pthread_mutex_unlock(&loginTrava);
+  if (qrVencidoL()) qrExpirarLocalL();
   if (fioVivo && passoPronto) { fioVivo = 0; passoPronto = 0; }
-  if (fioVivo) return;
-  pthread_mutex_lock(&loginTrava);
+  if (fioVivo) { pthread_mutex_unlock(&loginTrava); return; }
   if (pedirPendente) {
     pedirPendente = 0;
     if (estado == SES_PEDINDO && !emailPedido) {
@@ -1203,6 +1299,7 @@ void sessao_cancelar(void) {
     pedirPendente = 0;
     loginComecouMs = 0;
     pollFalhas = 0;
+    trocaFalhas = 0;
     estado = sessao_logada() ? SES_LOGADO : SES_DESLOGADO;
   }
   pthread_mutex_unlock(&loginTrava);
