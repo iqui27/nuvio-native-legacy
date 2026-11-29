@@ -121,10 +121,11 @@ PRINTF_FMT_RE = re.compile(
     r"%(?:\d+\$)?(?:"
     r"[-+0#]*(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
     # Com a flag espaço exige largura/precisão; caso contrário "% logo" vira "% lo".
-    # Exceção: modificador de tamanho seguido de conversão completa ("% ld").
+    # Exceção: modificadores longos/comuns seguidos de conversão completa ("% ld").
+    # h/hh ficam fora: "% hi-fi" é texto natural muito mais plausível que printf curto.
     r"|[-+0#]*\s+(?:"
     r"(?=(?:\d|\.|\*))(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
-    r"|(?:hh|h|ll|l|z|t|j|L)[diuoxXfFeEgGaAcspn](?![A-Za-z])"
+    r"|(?:ll|l|z|t|j|L)[diuoxXfFeEgGaAcspn](?![A-Za-z])"
     r")"
     r")"
 )
