@@ -127,7 +127,7 @@ PRINTF_FMT_RE = re.compile(
 # dela a conversão é real mesmo quando vem depois de um dígito.
 RE_CHAMADA_FORMATO = re.compile(r"(?<![A-Za-z0-9_])(?:\w*printf|linhaEsc)\s*\(")
 def chamada_aberta(ctx):
-    """A chamada cujo parêntese contém o literal atual, com vírgulas de primeiro nível."""
+    """A chamada que contém o literal, atravessando parênteses de agrupamento."""
     pilha = []
     i, n = 0, len(ctx)
     while i < n:
@@ -159,14 +159,20 @@ def chamada_aberta(ctx):
             fim_nome = j + 1
             while j >= 0 and (ctx[j].isalnum() or ctx[j] == "_"):
                 j -= 1
-            pilha.append([ctx[j + 1:fim_nome], i, []])
+            nome = ctx[j + 1:fim_nome]
+            # Sem nome antes de '(' é agrupamento; depois de ')' ou ']' pode ser
+            # chamada indireta, então não é seguro atravessá-lo.
+            agrupamento = not nome and not (j >= 0 and ctx[j] in ")]")
+            pilha.append([nome, i, [], agrupamento])
         elif c == ")":
             if pilha:
                 pilha.pop()
         elif c == "," and pilha:
             pilha[-1][2].append(i)
         i += 1
-    return pilha[-1] if pilha else None
+    while pilha and pilha[-1][3]:
+        pilha.pop()
+    return pilha[-1][:3] if pilha else None
 
 
 def indice_formato(nome):
@@ -179,18 +185,20 @@ def indice_formato(nome):
     return None
 
 
-def copia_printf_sem_montagem(ctx):
-    """O literal atual é a string copiada por printf(..., "%s", texto)?"""
+def argumento_formato_printf(ctx):
+    """Se a chamada aberta é conhecida, diz se o literal está no argumento de formato.
+
+    Retorna True/False para printf/snprintf/linhaEsc reconhecidos e None quando
+    a chamada não é uma formatadora conhecida.
+    """
     aberta = chamada_aberta(ctx)
     if aberta is None:
-        return False
-    nome, abertura, virgulas = aberta
+        return None
+    nome, _abertura, virgulas = aberta
     indice_fmt = indice_formato(nome)
-    if indice_fmt is None or len(virgulas) != indice_fmt + 1:
-        return False
-    ini_fmt = abertura + 1 if indice_fmt == 0 else virgulas[indice_fmt - 1] + 1
-    fmt = ctx[ini_fmt:virgulas[indice_fmt]].strip()
-    return fmt == '"%s"'
+    if indice_fmt is None:
+        return None
+    return len(virgulas) == indice_fmt
 
 def iter_formatos_printf(s):
     i = 0
@@ -212,8 +220,13 @@ def contem_formato_printf(s):
 
 def contem_formato_printf_ui(s, ctx):
     """Detecta formato de UI sem ler percentual em prosa como printf."""
-    if copia_printf_sem_montagem(ctx):
-        return False
+    formato_direto = argumento_formato_printf(ctx)
+    if formato_direto is not None:
+        # Argumentos depois do formato são dados: printf não reinterpreta `%`
+        # neles, mesmo quando o formato é apenas "%s" e copia o texto inteiro.
+        if not formato_direto:
+            return False
+        return contem_formato_printf(s)
     em_chamada = RE_CHAMADA_FORMATO.search(ctx) is not None
     for m in iter_formatos_printf(s):
         if em_chamada or " " not in m.group("flags"):

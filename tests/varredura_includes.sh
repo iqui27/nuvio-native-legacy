@@ -38,6 +38,11 @@ assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b
 assert varredura.contem_formato_printf_ui("versão 1% .1f", '  snprintf(b, n, ')
 assert varredura.contem_formato_printf_ui(
     "Erro %d", '  int a = snprintf(t, m, "%s", rotulo), b = snprintf(b, n, ')
+assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "%s", (')
+assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "Erro: %s", (')
+assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, ("%s"), (')
+assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "%" "s", (')
+assert varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "%s", foo(')
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
 
 
@@ -198,6 +203,24 @@ def teste_copia_printf_preserva_percentual(tmp):
     print("ok  cópia printf %s: percentual traduzido chega inteiro ao renderer")
 
 
+def teste_copia_printf_agrupada_preserva_percentual(tmp):
+    repo = novo_repo(tmp)
+    original = "Áudio estável"
+    texto = "Áudio 100% hi-fi"
+    (repo / "src/idioma_tab.h").write_text(f'  {{ "{texto}", "" }},\n', encoding="utf-8")
+    alvo = repo / "src/copia_agrupada.inc"
+    alvo.write_text(
+        "static void copiar(char *b, unsigned long n) {\n"
+        f'  snprintf(b, n, "%s", ("{original}"));\n'
+        "}\n",
+        encoding="utf-8")
+    base = commit_fixture(repo)
+    alvo.write_text(alvo.read_text(encoding="utf-8").replace(original, texto, 1), encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "PASS", f"percentual copiado entre parênteses não pode reprovar o gate:\n{detail}"
+    print("ok  cópia printf %s agrupada: percentual traduzido chega inteiro ao renderer")
+
+
 def teste_copia_anterior_nao_isenta_formato_seguinte(tmp):
     repo = novo_repo(tmp)
     original = "Erro estável"
@@ -301,6 +324,7 @@ with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_percentual_traduzido_fora_novidades(os.path.join(tmp, "pct-out"))
     teste_printf_depois_de_digito_exige_i18n(os.path.join(tmp, "printf"))
     teste_copia_printf_preserva_percentual(os.path.join(tmp, "copia"))
+    teste_copia_printf_agrupada_preserva_percentual(os.path.join(tmp, "copia-grupo"))
     teste_copia_anterior_nao_isenta_formato_seguinte(os.path.join(tmp, "copia-seguinte"))
     teste_path_unicode_modificado(os.path.join(tmp, "unicode"))
     teste_dts_diagnostico(os.path.join(tmp, "dts"))
