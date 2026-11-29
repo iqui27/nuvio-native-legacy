@@ -53,11 +53,22 @@ async function fixture() {
   };
   return f;
 }
-for(const [mode,message] of [['auth','rejected access'],['network','CORS'],['redirect','CORS'],['server','rate limited'],['invalid','invalid user response']]) {
+for(const [mode,message] of [['auth','rejected access'],['server','rate limited'],['invalid','invalid user response']]) {
   const f=await fixture(); f.instance=mode; await f.submit();
   assert.ok(f.elements['#status'].textContent.includes(message));
   assert.equal((await f.take()).uuid,undefined); assert.equal(f.elements['#password'].value,'');
   assert.equal(f.button.disabled,false); f.clean();
+}
+// When browser blocks CORS preflight on /api/v1/user, phone falls back to the 5-minute inbox so TV validates via HTTPS.
+for(const mode of ['network','redirect']) {
+  const f=await fixture(); f.instance=mode; await f.submit();
+  assert.ok(f.elements['#status'].textContent.includes('CORS'));
+  assert.ok(f.elements['#status'].textContent.includes('HTTPS'));
+  const delivered=await f.take();
+  assert.equal(delivered.uuid,'sample-uuid');
+  assert.equal(delivered.origin,origin);
+  assert.equal(f.elements['#password'].value,'');
+  assert.equal(f.button.disabled,true); f.clean();
 }
 {
   const f=await fixture();

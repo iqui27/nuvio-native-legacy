@@ -38,6 +38,7 @@ int main(void) {
     const int states[]={AIO_REQUEST_OK, AIO_REQUEST_EMPTY, AIO_REQUEST_INVALID, AIO_REQUEST_CONFIG_LOCKED, AIO_REQUEST_TRANSPORT_ERROR};
     assert(record->state==states[i]);
   }
+  assert(!aio_transporte_permite_edicao());
   free(record); addonstats_aio_reset();
-  puts("AIO WGT caller: identity, exact variant, streams, validation and failure history PASS");
+  puts("AIO WGT caller: identity, exact variant, streams, validation, read-only edit gate and failure history PASS");
 }

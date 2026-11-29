@@ -49,6 +49,9 @@ const char *sessao_usuario(void) { return ""; }
 int perfis_ativo(void) { return 1; }
 unsigned fontecache_vod_geracao(void) { return 0; }
 const char *i18n(const char *s) { return s; }
+void farol_ev(FarolMod mod, int ev, int sev, int32_t a, int32_t b, const char *tok) {
+  (void)mod; (void)ev; (void)sev; (void)a; (void)b; (void)tok;
+}
 
 int main(void) {
   const char *plain="{\"streams\":[{\"url\":\"https://video.test/a.mp4\",\"name\":\"1080p\",\"behaviorHints\":{\"filename\":\"movie.mkv\",\"videoSize\":8589934593,\"bingeGroup\":\"fixture\",\"proxyHeaders\":{\"request\":{\"X-Test\":\"keep\"}}}}]}";
