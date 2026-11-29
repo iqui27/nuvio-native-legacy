@@ -207,6 +207,15 @@ typedef enum {
   TXT_FILMO_ANO, // History chapter display, 84/700
   TXT_PEN_ROW, // Pencil small-text optical compensation, 22/700.
   TXT_PEN_VALUE, // Pencil values, 19/400.
+  // FLUXO 01 · M6 (fileiras de hero fixo): os papeis das pranchas, direto dos
+  // tokens $txt-* (nv_tokens.h). No FIM do enum: os IDs anteriores ficam.
+  TXT_M6_TITULO,    // cabecalho de fileira, numero do Top 10   $txt-title (28/700)
+  TXT_M6_LABEL,     // titulo no cartao, "See all", botao       $txt-label (22/600)
+  TXT_M6_META,      // meta do hero e do Rico                    $txt-body-l (22/500)
+  TXT_M6_CORPO,     // sinopse do hero e do cartao               $txt-body (21/400)
+  TXT_M6_CAP_FORTE, // contador, selos, nome, kicker             $txt-caption-strong (16/600)
+  TXT_M6_CAP,       // linha de meta curta, contagem do See all  $txt-caption (16/500)
+  TXT_M6_NUM,       // relogio da pilula                         $txt-num (26/600)
   TXT_NFONTES
 } TxtEstilo;
 

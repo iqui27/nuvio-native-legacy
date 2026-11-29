@@ -277,6 +277,9 @@ enum { PESO_REGULAR, PESO_MEDIUM, PESO_BOLD,
 #define PESO_UI_400 PESO_REGULAR
 #define PESO_UI_500 PESO_MEDIUM
 #define PESO_UI_700 PESO_BOLD
+// 600 claro sobre escuro resolve em Bold (ver acima: a Inter embarcada nao tem
+// SemiBold). Todo 600 do M6 e texto claro sobre arte ou vidro escuro.
+#define PESO_UI_600 PESO_BOLD
 #define PESO_UI(peso) PESO_UI_(peso)
 #define PESO_UI_(peso) PESO_UI_##peso
 static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
@@ -477,6 +480,13 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 84, PESO_BOLD },    // TXT_FILMO_ANO
   { 22, PESO_BOLD },    // TXT_PEN_ROW
   { 19, PESO_REGULAR }, // TXT_PEN_VALUE
+  { NV_TXT_TITLE_SIZE, PESO_UI(NV_TXT_TITLE_WEIGHT) },                     // TXT_M6_TITULO
+  { NV_TXT_LABEL_SIZE, PESO_UI(NV_TXT_LABEL_WEIGHT) },                     // TXT_M6_LABEL
+  { NV_TXT_BODY_L_SIZE, PESO_UI(NV_TXT_BODY_L_WEIGHT) },                   // TXT_M6_META
+  { NV_TXT_BODY_SIZE, PESO_UI(NV_TXT_BODY_WEIGHT) },                       // TXT_M6_CORPO
+  { NV_TXT_CAPTION_STRONG_SIZE, PESO_UI(NV_TXT_CAPTION_STRONG_WEIGHT) },   // TXT_M6_CAP_FORTE
+  { NV_TXT_CAPTION_SIZE, PESO_UI(NV_TXT_CAPTION_WEIGHT) },                 // TXT_M6_CAP
+  { NV_TXT_NUM_SIZE, PESO_UI(NV_TXT_NUM_WEIGHT) },                         // TXT_M6_NUM
 };
 
 // CORPO E PESO de um estilo, para teste e diagnostico (o desenho nao usa:

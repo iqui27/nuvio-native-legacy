@@ -296,7 +296,22 @@ typedef enum {
   // Filmography mock's HSL stops, elliptical light and two reading veils.
   // uPar.x = palette hue (0..1), uCor.a = screen entry/exit alpha.
   GFX_FILMO_FUNDO = 54,
-  GFX_NMODOS = 55
+  // FLUXO 01 (M6, efeitos-fundo.md). Os tres seguem a convencao do Pencil:
+  // GFX_GRAD4 — degrade linear de ate 4 paradas RGBA nao pre-multiplicadas
+  // (rotation 180 = cima->baixo, 270 = esquerda->direita), com cantos.
+  GFX_GRAD4 = 55,
+  // GFX_SOMBRA_CX — box-shadow do CSS: retangulo desfocado por gaussiano de
+  // sigma = blur/2, em forma fechada (produto de erf), sem FBO.
+  GFX_SOMBRA_CX = 56,
+  // GFX_BRILHO — elipse com a arte do cartao em foco ja desfocada
+  // (gfx_brilho_gerar) e a borda da propria elipse desfocada pelo mesmo
+  // sigma, como o effect.blur de camada do Pencil.
+  GFX_BRILHO = 57,
+  // GFX_ARTE_M6 — arte em cover puro (o "cover" do Pencil), sem escurecer em
+  // repouso, sem especular e sem virar contain; uPar.y > 0.5 arredonda so os
+  // cantos de cima (a arte do topo de um cartao que segue em baixo).
+  GFX_ARTE_M6 = 58,
+  GFX_NMODOS = 59
 } GfxModo;
 
 typedef struct {
@@ -867,5 +882,31 @@ void gfx_textura(GfxRect r, GLuint tex);
 void gfx_dissolver_tela(float a);
 // Card carregando: a superficie do esqueleto com a luz passando (GFX_ESQUELETO).
 void gfx_esqueleto(GfxRect r, float raio, float cr, float cg, float cb, float ca);
+
+// --- FLUXO 01 · M6: degrade, sombra e brilho do foco (efeitos-fundo.md) -----
+// Cores em 0xRRGGBBAA, o formato dos tokens NV_C_* (nv_tokens.h).
+// Degrade linear de `n` (2..4) paradas em `pos` (0..1, crescentes). `horizontal`
+// 0 = de cima para baixo (rotation 180 do Pencil), 1 = da esquerda para a
+// direita (rotation 270). `raioPx` em pixels de layout (0 = canto vivo). Antes
+// da primeira parada vale a cor dela; depois da ultima, a da ultima.
+void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
+                 const float *pos, const unsigned *cor);
+// box-shadow: `card` e o retangulo da peca, `dx`/`dy` o offset e `blur` o
+// raio do Pencil/CSS (sigma = blur / 2). `raioPx` e o canto da peca.
+void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur,
+                      unsigned cor);
+// Brilho do cartao em foco (componente IVR3l): `gerar` prepara a copia
+// desfocada da arte `tex` (aspecto `texAsp`) recortada em cover na caixa de
+// `boxW` x `boxH` px, com o desfoque `blur` do Pencil (sigma = blur / 2);
+// so refaz quando a arte, a caixa ou o desfoque mudam. `desenhar` pinta a
+// elipse inscrita em `box`, com a borda desfocada pelo mesmo sigma e alfa `a`.
+// Devolve 0 sem alvo de render (o chamador segue sem brilho).
+int  gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blur);
+void gfx_brilho_desenhar(GfxRect box, float blur, float a);
+void gfx_brilho_encerrar(void);
+// Arte em cover puro com cantos de `raioPx` (so os de cima com `soTopo`).
+void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a);
+// Logo com a cor e o alfa da propria imagem (r ja no aspecto dela).
+void gfx_logo(GfxRect r, GLuint tex, float a);
 
 #endif
