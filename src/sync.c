@@ -1,6 +1,9 @@
 #if defined(NV_WEBOS) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE   // pthread_tryjoin_np (exit wait)
 #endif
+#ifdef NV_WEBOS
+#include <unistd.h>   // usleep: declaracao explicita para o GCC 14.2 do SDK webOS
+#endif
 void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's token
 #include "sync.h"
 #include "idioma.h"
