@@ -35,6 +35,9 @@ void comecar_abrir(void);
 int  comecar_aberto(void);
 int  comecar_visivel(void);
 void comecar_evento(const SDL_Event *e);
+// Primeiro no app_evento, antes de qualquer camada: 1 = engolir (resto de um
+// OK ou Back segurado que comecou no Comecar, ate o KEYUP real).
+int  comecar_gesto(const SDL_Event *e);
 void comecar_atualizar(float dt, Uint32 agora);
 // Desenha a tela inteira, ou o fim do esmaecer de saida por cima do app.
 void comecar_desenhar(Uint32 agora);
@@ -51,6 +54,7 @@ void comecar_teste_esquecer(void);
 #ifdef AJUSTES_TESTE
 #include "traktauth.h"
 #include "simklauth.h"
+#include "gfx.h"
 // Estado injetado: o harness (tests/fluxo00_lote3_shot.c) desenha e dirige a
 // tela de producao sem servidor, sem trackers e sem catalogo. NULL volta as
 // chamadas reais.
@@ -72,6 +76,8 @@ void comecar_teste_nome(const char *nome);
 // (foco < 0 = foco inicial do passo).
 int  comecar_teste_itens(int *ids, int max);
 void comecar_teste_ir(int passo, int foco);
+int  comecar_teste_retangulos(GfxRect *r, int max);
+int  comecar_teste_spec(void);
 #endif
 
 #endif

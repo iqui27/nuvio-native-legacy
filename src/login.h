@@ -26,7 +26,7 @@ void login_soltar(void);
 // $glass-divider). `raio` em px.
 void login_fundo_spec_desenhar(float alfa);
 void login_logo_desenhar(float alfa);
-void login_vidro_desenhar(GfxRect r, float raio, float alfa);
+void login_vidro_desenhar(GfxRect r, float raio, float alfa, float sombra);
 void login_iniciar(void);
 void login_evento(const SDL_Event *e);
 void login_atualizar(float dt, Uint32 agora);

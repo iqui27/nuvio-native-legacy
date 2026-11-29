@@ -6,6 +6,8 @@
 // fecha sem gravar, Back cancela a importacao, segurar Back nao pula, foco
 // sem volta e OK segurado nao avanca duas vezes.
 #include "ajustes.h"
+#include "app.h"
+#include "celbotao.h"
 #include "comecar.h"
 #include "dados.h"
 #include "gfx.h"
@@ -38,6 +40,7 @@ void teclado_teste_sistema(const char *t);   // teclado.c (uso de teste)
 static void quadro(void) {
   relogio += 16;
   comecar_atualizar(1.0f / 60.0f, relogio);
+  celb_atualizar(1.0f / 60.0f);   // a mola do cartao do celular (app.c a chama todo quadro)
   txt_novo_quadro();
   tex_novo_quadro();
   tex_bombear(12);
@@ -55,7 +58,8 @@ static void eventoTecla(SDL_Keycode codigo, Uint32 tipo, int repeat) {
   evento.type = tipo;
   evento.key.repeat = (Uint8)repeat;
   evento.key.keysym.sym = codigo;
-  comecar_evento(&evento);
+  evento.key.keysym.scancode = SDL_GetScancodeFromKey(codigo);   // a tecla fisica (okgesto.h)
+  app_evento(&evento);   // o despacho de producao: gesto, celb, Comecar
 }
 
 static void tecla(SDL_Keycode codigo) {
@@ -296,7 +300,15 @@ static void passo2(void) {
 
   tecla(SDLK_DOWN);
   assert(comecar_foco() == F_AIO);
-  importarfluxo_teste(IMPF_AIOM, IMPF_ESPERA, "", "", 0, 0);
+  // m9mWo pelo caminho real: OK na AIO abre o servidor local do celular e o
+  // QR hospedado (celb embutido). Sem rede no ambiente o celb recusa; ai o
+  // painel sai pelo gancho e o log registra a limitacao.
+  tecla(SDLK_RETURN);
+  if (importarfluxo_estado() == IMPF_ESPERA && celb_embutido(CELB_IMPORTAR)) puts("aio: celb real (servidor local do celular)");
+  else {
+    puts("aio: celb indisponivel neste ambiente; painel pelo gancho, sem QR");
+    importarfluxo_teste(IMPF_AIOM, IMPF_ESPERA, "", "", 0, 0);
+  }
   salvar("comecar-2-aio-aguardando", "AIOManager");
   importarfluxo_teste(IMPF_AIOM, IMPF_OK, "", "", 6, 0);
   salvar("comecar-2-aio-sucesso", "AIOManager");
@@ -324,13 +336,17 @@ static void passo3(void) {
   estado.traUrl = "https://trakt.tv/activate";
   aplicar();
   salvar("comecar-3-trakt-esperando", "Tracker Trakt");
+  // m3fP0w: Trakt ja ligado (check + On, chip "OK importa de novo agora") e
+  // o Simkl com erro, os dois acesos.
   estado.traEstado = TRA_PARADO;
+  estado.traktLigado = 1;
   estado.smkEstado = SMK_ERRO;
   aplicar();
   tecla(SDLK_RIGHT);
   assert(comecar_foco() == F_SIMKL);
   salvar("comecar-3-simkl-erro", "Tracker Simkl");
   estado.smkEstado = SMK_PARADO;
+  estado.traktLigado = 0;
   aplicar();
 }
 
@@ -363,7 +379,7 @@ int main(int argc, char **argv) {
   const char *dir = getenv("NUVIO_DADOS");
   assert(dir && *dir);
   dados_iniciar(dir);
-  assert(dados_gravar("ajustes.txt", "idioma 1\nvidroLocal 1\ntecladoAndroidLocal 0\n"));
+  assert(dados_gravar("ajustes.txt", "idioma 1\nescalaTextoVersaoLocal 1\nescalaTextoLocal 2\nvidroLocal 1\ntecladoAndroidLocal 0\n"));
   ajustes_dir(dir);
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);

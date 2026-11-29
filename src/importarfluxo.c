@@ -18,7 +18,8 @@
 static volatile ImpfEstado estado = IMPF_PARADO;
 static volatile int fonte, geracao, pronto;
 static char codigo[24], link[200], host[64];
-static int nAddons, nTitulos;
+static int nAddons, nTitulos;      // recebidos do servidor
+static int entrouA, entrouT;       // o que de fato entrou (sem duplicatas nem falhas)
 static AddonRemoto addons[ADDONS_MAX];
 static ImpTitulo titulos[TITULOS_MAX];
 static char corpoAiom[NV_ADDON_URL_MAX];
@@ -103,7 +104,7 @@ void importarfluxo_comecar(int f) {
   importarfluxo_cancelar();
   fonte = f;
   codigo[0] = link[0] = host[0] = 0;
-  nAddons = nTitulos = 0;
+  nAddons = nTitulos = entrouA = entrouT = 0;
   if (f == IMPF_STREMIO) { estado = IMPF_TRABALHA; lancar(stremio_fio); }
   else if (f == IMPF_AIOM) {
     estado = celb_disponivel() && celb_abrir_embutido(CELB_IMPORTAR, "Link do AIOManager") ? IMPF_ESPERA : IMPF_ERRO;
@@ -117,15 +118,19 @@ void importarfluxo_passo(void) {
     estado = IMPF_TRABALHA;
     lancar(aiom_fio);
   }
+  // O QR da AIO e hospedado (celb embutido): o Back que o fecha cancela a
+  // espera, e OK na opcao abre de novo.
+  if (fonte == IMPF_AIOM && estado == IMPF_ESPERA && !celb_embutido(CELB_IMPORTAR)) estado = IMPF_PARADO;
   if (!pronto) return;
   pronto = 0;
-  for (int i = 0; i < nAddons; i++) addons_adicionar(addons[i].nome, addons[i].url);
+  entrouA = entrouT = 0;
+  for (int i = 0; i < nAddons; i++) entrouA += addons_adicionar(addons[i].nome, addons[i].url) == 1;
   for (int i = 0; i < nTitulos; i++) {
     CatItem ci = {0};
     snprintf(ci.imdb, sizeof ci.imdb, "%s", titulos[i].imdb);
     snprintf(ci.tipo, sizeof ci.tipo, "%s", !strcmp(titulos[i].tipo, "series") ? "series" : "movie");
     snprintf(ci.titulo, sizeof ci.titulo, "%s", titulos[i].nome);
-    salvos_definir(&ci, 1);
+    entrouT += salvos_definir(&ci, 1) == 1;
   }
   memset(addons, 0, sizeof addons);
   celb_fechar_dono(CELB_IMPORTAR);
@@ -137,15 +142,33 @@ int         importarfluxo_fonte(void) { return fonte; }
 const char *importarfluxo_codigo(void) { return codigo; }
 const char *importarfluxo_link(void) { return link; }
 const char *importarfluxo_host(void) { return host; }
-int         importarfluxo_addons(void) { return nAddons; }
-int         importarfluxo_titulos(void) { return nTitulos; }
+int         importarfluxo_addons(void) { return entrouA; }
+int         importarfluxo_titulos(void) { return entrouT; }
 
 #ifdef AJUSTES_TESTE
 // Screenshot hook: forces a state without network.
 void importarfluxo_teste(int f, ImpfEstado e, const char *cod, const char *lnk, int na, int nt) {
   importarfluxo_cancelar();
-  fonte = f; estado = e; nAddons = na; nTitulos = nt;
+  fonte = f; estado = e; entrouA = na; entrouT = nt;
   snprintf(codigo, sizeof codigo, "%s", cod);
   snprintf(link, sizeof link, "%s", lnk);
+}
+// Resposta do servidor ja recebida: o proximo importarfluxo_passo aplica pelo
+// caminho real (addons_adicionar, salvos_definir) e conta o que entrou.
+void importarfluxo_teste_chegou(int f, const char *const *urls, int na, const char *const *imdbs, int nt) {
+  importarfluxo_cancelar();
+  fonte = f; estado = IMPF_TRABALHA;
+  nAddons = na < ADDONS_MAX ? na : ADDONS_MAX;
+  nTitulos = nt < TITULOS_MAX ? nt : TITULOS_MAX;
+  for (int i = 0; i < nAddons; i++) {
+    snprintf(addons[i].nome, sizeof addons[i].nome, "Addon %d", i + 1);
+    snprintf(addons[i].url, sizeof addons[i].url, "%s", urls[i]);
+  }
+  for (int i = 0; i < nTitulos; i++) {
+    snprintf(titulos[i].imdb, sizeof titulos[i].imdb, "%s", imdbs[i]);
+    snprintf(titulos[i].tipo, sizeof titulos[i].tipo, "movie");
+    snprintf(titulos[i].nome, sizeof titulos[i].nome, "%s", imdbs[i]);
+  }
+  pronto = 1;
 }
 #endif

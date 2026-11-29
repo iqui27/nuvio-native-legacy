@@ -738,13 +738,15 @@ static void cartao(GfxRect c) {
 
 // Painel de vidro do Começar: a mesma receita do cartao, com raio e alfa do
 // chamador. Os veus da tela ja foram pintados antes (login_fundo_spec_desenhar).
-void login_vidro_desenhar(GfxRect c, float raio, float alfa) {
+void login_vidro_desenhar(GfxRect c, float raio, float alfa, float sombra) {
   GfxRect s = { c.x - LG_SOMBRA_BLUR, c.y + LG_SOMBRA_DY - LG_SOMBRA_BLUR,
                 c.w + 2.0f * LG_SOMBRA_BLUR, c.h + 2.0f * LG_SOMBRA_BLUR };
   int vidro;
   gfx_rect(s, 0, GFX_SOMBRA, 1.0f, 2.0f * LG_SOMBRA_BLUR, 0, (raio + LG_SOMBRA_BLUR) / s.h,
            GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW) * alfa);
-  vidro = backdropDesfocado(c, raio, alfa);
+  // "Interface de vidro" desligada: placa solida, como o teclado da TV.
+  vidro = ajustes_vidro() && backdropDesfocado(c, raio, alfa);
+  if (vidro && sombra > 0.0f) corRet(c, raio, NV_C_BG_NEUTRAL, sombra * alfa);   // a Shade fica sob o vidro
   corRet(c, raio, vidro ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, alfa);
   aro(c, raio, NV_C_GLASS_DIVIDER, alfa);
 }

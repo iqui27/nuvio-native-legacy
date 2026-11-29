@@ -90,6 +90,7 @@ void  celb_desenhar_qr_em(int dono, GfxRect r, float alpha);
 float celb_qr_lado(void);
 void  celb_qr_desenhar(const char *url, float x, float y, float a);
 void  celb_qr_desenhar_lado(const char *url, float x, float y, float lado, float a);
+void  celb_qr_desenhar_placa(const char *url, float x, float y, float lado, float raio, float a);
 
 // --- testes ---
 // Onde o cartao (ou o bloco hospedado) ficou no ultimo desenho (0 se fechado).

@@ -5425,6 +5425,9 @@ void app_evento(const SDL_Event *e) {
   { static OkGesto okLogin;
     if (okgesto_filtrar(&okLogin, e, tela == TELA_LOGIN ? (int)TELA_LOGIN : -1, (int)tela))
       return;
+    // O Comecar segue o mesmo gesto para o OK e o Back, antes do teclado da TV
+    // e do cartao do celular que ele hospeda (comecar.h).
+    if (comecar_gesto(e)) return;
     // MINIMIZED so chega aqui para soltar o gesto (main.c): nada mais o via.
     if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_MINIMIZED) return; }
   // Quem ja pegou o controle nao quer que o app troque de tela sozinho: a
@@ -6680,7 +6683,9 @@ void app_atualizar(float dt, Uint32 agora) {
 
   // O fundo das listras (login e escolha de perfil) sai da memoria quando a
   // pessoa passa das duas telas. Sem textura carregada, e um teste e nada mais.
-  login_soltar();
+  // O Comecar usa os mesmos veus (login_fundo_spec_desenhar): soltam quando ele
+  // termina de esmaecer, uma vez, e nao a cada quadro com ele na tela.
+  if (!comecar_visivel()) login_soltar();
 
   // Um ciclo por vez, e so quando a conta existe. O passo e barato: sem fio
   // terminado ele nao faz nada.

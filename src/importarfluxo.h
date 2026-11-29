@@ -15,11 +15,12 @@ int         importarfluxo_fonte(void);
 const char *importarfluxo_codigo(void);   // Stremio: code to type at the link page
 const char *importarfluxo_link(void);     // Stremio: page that takes the code (also the QR)
 const char *importarfluxo_host(void);     // AIOManager: host only
-int         importarfluxo_addons(void);   // imported counts
+int         importarfluxo_addons(void);   // what actually went in (no duplicates/failures)
 int         importarfluxo_titulos(void);
 
 #ifdef AJUSTES_TESTE
 void importarfluxo_teste(int fonte, ImpfEstado e, const char *codigo, const char *link, int nAddons, int nTitulos);
+void importarfluxo_teste_chegou(int fonte, const char *const *urls, int nAddons, const char *const *imdbs, int nTitulos);
 #endif
 
 #endif

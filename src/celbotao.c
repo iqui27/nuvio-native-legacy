@@ -282,6 +282,17 @@ void celb_qr_desenhar_lado(const char *url, float x, float y, float lado, float 
   gfx_tex_aspect_atual = 0.0f;
   gfx_rect((GfxRect){ x + m, y + m, lado - 2 * m, lado - 2 * m }, texQr, GFX_SNAP, 0, 0.0f, 0.0f, 0.0f, 0, 0, 0, a);
 }
+// A placa e o proprio simbolo: a textura ja traz a zona de silencio de 4
+// modulos (qrTextura), sem a moldura extra de celb_qr_desenhar_lado.
+void celb_qr_desenhar_placa(const char *url, float x, float y, float lado, float raio, float a) {
+  if (!qrTextura(url)) return;
+  // GFX_SNAP nao recorta cantos: a placa arredondada e o gfx_cor e a textura
+  // (zona de silencio branca ja dentro dela) recua ate o canto caber no arco.
+  float d = ceilf(raio * 0.3f);
+  gfx_cor((GfxRect){ x, y, lado, lado }, raio / lado, 1.0f, 1.0f, 1.0f, a);
+  gfx_tex_aspect_atual = 0.0f;
+  gfx_rect((GfxRect){ x + d, y + d, lado - 2.0f * d, lado - 2.0f * d }, texQr, GFX_SNAP, 0, 0.0f, 0.0f, 0.0f, 0, 0, 0, a);
+}
 void celb_desenhar_qr_em(int d, GfxRect r, float alpha) {
   if (!celb_embutido(d)) return;
   const char *u = celular_url();

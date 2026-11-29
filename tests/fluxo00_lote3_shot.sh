@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 pacote="${FLUXO00_LOTE3_DIR:-/home/ubuntu/nuvio-pencil-lotes/fluxo00-lote-3-comecar-spec}"
 mapa="$pacote/CAPTURE-MAP.json"
-saida="${1:-$pacote/app}"
+saida="${1:-$pacote/work/app-$(git rev-parse --short=8 HEAD)}"
 test -f "$mapa"
 mkdir -p "$saida"
 saida=$(cd "$saida" && pwd)

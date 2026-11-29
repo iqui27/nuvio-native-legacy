@@ -29,6 +29,10 @@ fl=(-O1 -g -Isrc -DAJUSTES_TESTE -DAVISOS_TESTE_ENVIO -DRESOLVER_TESTE
 case "$("$ccbin" --version 2>/dev/null | head -n1)" in
   *clang*|*Clang*) fl+=(-Wno-macro-redefined) ;;
 esac
+if [ -n "${FAROL_SHOT_CFLAGS:-}" ]; then
+  read -r -a extra <<< "$FAROL_SHOT_CFLAGS"
+  fl+=("${extra[@]}")
+fi
 if [ "${SANITIZE:-0}" = 1 ]; then
   fl+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
 fi

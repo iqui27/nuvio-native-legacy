@@ -12,6 +12,7 @@
 #include "ajustes.h"
 #include "anim.h"
 #include "teclavoltar.h"
+#include "okgesto.h"
 #include "dados.h"
 #include "gfx.h"
 #include "idioma.h"
@@ -46,8 +47,11 @@
 
 #define PASSOS            4
 #define MAX_ITENS        20
-#define BACK_DEBOUNCE_MS 250   // o Back traduzido da LG chega sem keyup nem repeat
 #define CM_X            120.0f // margem das pranchas
+// Camada Shade das pranchas ($bg-neutral sobre os veus e a vinheta). O Pencil
+// nao exporta a opacidade: 0,54 e o ajuste linear ref = (1 - a) * veus + a * bg
+// em regioes so de fundo da a3a55 (ganho 0,465 nos tres canais).
+#define CM_SHADE         0.54f
 #define CM_FIM         1800.0f // borda direita do conteudo
 #define CM_TXT(P) txt_papel(NV_TXT_##P##_SIZE, NV_TXT_##P##_WEIGHT)
 // $txt-row (25/500) nao e papel do Pencil: TXT_BODY usa NV_TXT_ROW_SIZE/WEIGHT (text.c).
@@ -68,9 +72,6 @@ typedef struct { int id; GfxRect r; } Item;
 
 static int   aberto, passo, foco = B_PRINC, pedido, esperaTeclado, decidido, temDados;
 static int   focoAnterior[PASSOS];
-static Uint32 backUltimo;      // relogio proprio: main.c zera o evento LG
-static int   backVisto;
-static int   okBaixo, okSoltaVisto;   // OK segurado sem repeat (so depois de um KEYUP real)
 static float entrada, pagina, tempoPasso, focoAnim[B_PULAR + 1];
 static char  ultimoCodigo[24], ultimoLink[200];
 static ComecarSalvo dados;   // o que a pessoa esta preenchendo (so vai ao disco no fim)
@@ -159,7 +160,6 @@ int comecar_passo(void) { return passo; }
 int comecar_foco(void) { return foco; }
 void comecar_teste_esquecer(void) {
   aberto = 0; entrada = 0.0f; decidido = 0; temDados = 0;
-  backVisto = okBaixo = okSoltaVisto = 0;
   memset(&dados, 0, sizeof dados);
   memset(&antes, 0, sizeof antes);
 }
@@ -226,7 +226,6 @@ static void abrir(void) {
   memset(focoAnim, 0, sizeof focoAnim);
   pedido = COMECAR_PEDIU_NADA;
   esperaTeclado = 0;
-  backVisto = okBaixo = 0;
   antes = dados;
   passo = 0;
   for (int i = 0; i < PASSOS; i++) focoAnterior[i] = B_PRINC;
@@ -250,6 +249,7 @@ void comecar_decidir(int loginNovo) {
 
 static void concluir(int oQue) {
   aberto = 0;
+  importarfluxo_cancelar();
   pedido = oQue;
   gravar_feito();
 }
@@ -258,6 +258,7 @@ static void concluir(int oQue) {
 // se perde; o que ja estava gravado (reabrir por Ajustes) fica como estava.
 static void pular(void) {
   aberto = 0;
+  importarfluxo_cancelar();   // fecha tambem o QR da AIO
   pedido = COMECAR_PEDIU_NADA;
   dados = antes;
   gravar_feito();
@@ -356,11 +357,25 @@ static void rodape(Item *it, int *n) {
     poe(it, n, B_PULAR, CM_FIM - wp, 948.0f, wp, 56.0f); }
 }
 
+// A prancha so vale na geometria de TV 1920x1080 com texto a 100%; fora dela
+// (retrato, desktop estreito, texto maior) fica o layout adaptativo da base.
+static int cm_spec(void) {
+  return NV_LAYOUT_REAL_W == 1920.0f && NV_LAYOUT_REAL_H == 1080.0f && fabsf(gfx_escala_txt() - 1.0f) < 0.01f;
+}
+
+#include "comecar_legado.inc"
+
 static int montar(Item *it) {
   int n = 0, i;
+  if (!cm_spec()) {
+    TXT_INI();
+    n = lg_montar(it);
+    TXT_FIM();
+    return n;
+  }
   if (passo == 0) {
     poe(it, &n, I_NOME, CM_X, 392.0f, 820.0f, 84.0f);
-    for (i = 0; i < COMECAR_CORES; i++) poe(it, &n, I_COR0 + i, CM_X + (float)i * 96.0f, 500.0f, 80.0f, 80.0f);
+    for (i = 0; i < COMECAR_CORES; i++) poe(it, &n, I_COR0 + i, CM_X + (float)i * 96.0f, 508.0f, 80.0f, 80.0f);
     poe(it, &n, I_INFANTIL, CM_X, 620.0f, 820.0f, 104.0f);
     poe(it, &n, I_IDIOMA, CM_X, 748.0f, 820.0f, 104.0f);
   } else if (passo == 1) {
@@ -368,9 +383,11 @@ static int montar(Item *it) {
   } else if (passo == 2) {
     float x = CM_X;
     for (i = 0; i < 3; i++) poe(it, &n, i, CM_X + (float)i * 568.0f, 400.0f, 544.0f, 300.0f);
-    for (i = I_CH_CW; i <= I_CH_HIST; i++) {
-      float w = fminf(chip_w(i), CM_FIM - x);
-      poe(it, &n, i, x, 786.0f, w, 56.0f);
+    float y = 786.0f;
+    for (i = I_CH_CW; i <= I_CH_HIST; i++) {   // traducao longa (ru, el): quebra, nao corta
+      float w = fminf(chip_w(i), CM_FIM - CM_X);
+      if (x > CM_X && x + w > CM_FIM) { x = CM_X; y += 56.0f + (float)NV_SP_BUTTONS; }
+      poe(it, &n, i, x, y, w, 56.0f);
       x += w + (float)NV_SP_BUTTONS;
     }
   }
@@ -411,6 +428,16 @@ int comecar_teste_itens(int *ids, int max) {
   for (i = 0; i < n && i < max; i++) ids[i] = it[i].id;
   return i;
 }
+// Os controles do passo em px reais da tela (o legado monta na camada do texto).
+int comecar_teste_retangulos(GfxRect *r, int max) {
+  Item it[MAX_ITENS];
+  int n = montar(it), i;
+  float k = cm_spec() ? 1.0f : gfx_escala_txt();
+  for (i = 0; i < n && i < max; i++)
+    r[i] = (GfxRect){ it[i].r.x * k, it[i].r.y * k, it[i].r.w * k, it[i].r.h * k };
+  return i;
+}
+int comecar_teste_spec(void) { return cm_spec(); }
 void comecar_teste_ir(int p, int f) {
   passo = p < 0 ? 0 : p >= PASSOS ? PASSOS - 1 : p;
   foco = f < 0 ? foco_padrao() : f;
@@ -421,7 +448,6 @@ static void abrir_teclado(void) {
   teclado_abrir_fluxo00(TECLADO_TIPO_TEXTO, "Seu nome", "Só o nome pede ação; o resto já vem preenchido.",
                        COMECAR_NOME_MAX, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -", dados.nome);
   esperaTeclado = 1;
-  backVisto = 0;
 }
 
 static void importar(int fonte) {
@@ -456,43 +482,43 @@ static void ok(void) {
   }
 }
 
+// OK E BACK SEGURADOS SAO UM GESTO SO (okgesto.h), por tecla fisica e sem
+// relogio: o que vier da mesma tecla ate o KEYUP real (ou a perda real de
+// foco) e engolido, inclusive a rajada da TV com repeat 0. app_evento chama
+// isto antes do teclado da TV e do cartao do celular, entao o Back que fecha o
+// teclado ou o QR ja arma o gesto. O gesto que fecha o Comecar segue preso ate
+// o KEYUP, que tambem e engolido: nada vaza para a Home.
+// Backspace e Delete com o teclado aberto sao do texto (apagar segurado).
+static int voltar_id(const SDL_Event *e) {
+  SDL_Keycode k = e->key.keysym.sym;
+  if (!nv_tecla_voltar(e)) return 0;
+  if ((k == SDLK_BACKSPACE || k == SDLK_DELETE) && (teclado_aberto() || esperaTeclado)) return 0;
+  if (e->key.keysym.scancode != SDL_SCANCODE_UNKNOWN) return (int)e->key.keysym.scancode;
+  return 2000 + (k == SDLK_ESCAPE ? 0 : k == SDLK_AC_BACK ? 1 : k == SDLK_BACKSPACE ? 2 : 3);
+}
+
+int comecar_gesto(const SDL_Event *e) {
+  static OkGesto okG, voltarG;
+  int dono = aberto ? 0 : -1, camada = aberto ? 0 : 1;
+  if (okgesto_filtrar(&okG, e, dono, camada)) return 1;
+  return okgesto_filtrar_id(&voltarG, e, voltar_id(e), dono, camada);
+}
+
 void comecar_evento(const SDL_Event *e) {
   SDL_Keycode k;
-  int ehOk;
   if (!aberto) return;
   k = e->key.keysym.sym;
-  ehOk = k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;
-  // O KEYUP do OK solta a trava mesmo quando vai para o teclado da TV (o OK
-  // que abriu o teclado solta com ele aberto).
-  if (ehOk && e->type == SDL_KEYUP) { okBaixo = 0; okSoltaVisto = 1; }
   // O teclado da TV e modal: com ele aberto, toda tecla e dele (digitar,
   // Voltar cancela, Pronto confirma). Quem le o resultado e comecar_atualizar.
   if (teclado_aberto() || esperaTeclado) { teclado_evento(e); return; }
-  if (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) return;
-  if (nv_tecla_voltar(e)) {
-    Uint32 agora = SDL_GetTicks();
-    // Uma descida, um passo. Segurar nao pula nada (o hold de 700 ms saiu):
-    // repeticao e ignorada, e a rajada do Back LG traduzido (sem repeat nem
-    // keyup) fica no debounce, que se estende enquanto ela dura.
-    if (e->type == SDL_KEYUP) { backVisto = 0; return; }   // soltou de verdade: o proximo vale ja
-    if (e->key.repeat) { backUltimo = agora; return; }
-    if (backVisto && agora - backUltimo < BACK_DEBOUNCE_MS) { backUltimo = agora; return; }
-    backVisto = 1;
-    backUltimo = agora;
-    voltar();
-    return;
-  }
   if (e->type != SDL_KEYDOWN) return;
+  // Uma descida, um passo: o resto do gesto nem chega aqui (comecar_gesto).
+  if (nv_tecla_voltar(e)) { if (!e->key.repeat) voltar(); return; }
   if (k == SDLK_LEFT)  { mover(-1, 0); return; }
   if (k == SDLK_RIGHT) { mover(1, 0); return; }
   if (k == SDLK_UP)    { mover(0, -1); return; }
   if (k == SDLK_DOWN)  { mover(0, 1); return; }
-  if (!ehOk || e->key.repeat) return;
-  // Cada avanco pede um OK novo. Host que manda KEYUP: uma segunda descida sem
-  // soltar e o mesmo OK segurado.
-  if (okSoltaVisto && okBaixo) return;
-  okBaixo = 1;
-  ok();
+  if (okgesto_tecla_ok(k) && !e->key.repeat) ok();
 }
 
 void comecar_atualizar(float dt, Uint32 agora) {
@@ -513,7 +539,7 @@ void comecar_atualizar(float dt, Uint32 agora) {
   pagina = red ? 1 : anim_rampa(pagina, 1, dt, 180);
   tempoPasso += dt;
   for (int i = 0; i <= B_PULAR; i++) {
-    float alvo = aberto && foco == i ? 1 : 0;
+    float alvo = aberto && foco == i && !esperaTeclado ? 1 : 0;   // o teclado da TV detem o foco
     focoAnim[i] = red ? alvo : anim_mola(focoAnim[i], alvo, dt,
                          alvo > focoAnim[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   }
@@ -524,6 +550,7 @@ static void corRet(GfxRect r, float raio, unsigned cor, float a) {
   if (r.h <= 0.0f) return;
   gfx_cor(r, raio / r.h, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
 }
+static void vidro(GfxRect r, float raio, float a) { login_vidro_desenhar(r, raio, a, CM_SHADE); }
 static void aro(GfxRect r, float raio, unsigned cor, float a) {
   if (r.h <= 0.0f) return;
   gfx_anel(r, raio / r.h, (float)NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
@@ -533,6 +560,17 @@ static void anelFoco(GfxRect r, float raio, float k, float a) {
   if (k <= 0.01f || r.h <= 0.0f) return;
   ajustes_acento(&ar, &ag, &ab);
   gfx_anel(r, raio / r.h, (float)NV_FOCUS_RING_W, ar, ag, ab, k * a);
+}
+// Sobre uma amostra de cor o acento pode ser da mesma familia (rosa sob rosa,
+// 1,15:1): um fio $bg-neutral separa a amostra do anel, e o anel contrasta
+// com ele, nao com a cor.
+static void anelFocoSeparado(GfxRect r, float raio, float k, float a) {
+  float w = (float)NV_FOCUS_RING_W;
+  GfxRect f = { r.x - w, r.y - w, r.w + 2.0f * w, r.h + 2.0f * w };
+  GfxRect o = { f.x - w, f.y - w, f.w + 2.0f * w, f.h + 2.0f * w };
+  if (k <= 0.01f) return;
+  gfx_anel(f, (raio + w) / f.h, w, GFX_TOK_RGB(NV_C_BG_NEUTRAL), k * a);
+  anelFoco(o, raio + 2.0f * w, k, a);
 }
 static void icone(const char *nome, float x, float y, float lado, unsigned cor, float a) {
   gfx_icone((GfxRect){ x, y, lado, lado }, nome, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
@@ -724,7 +762,7 @@ static void desenha_passo0(float a) {
   for (i = 0; i < n; i++) {
     GfxRect r = it[i].r;
     int id = it[i].id;
-    float k = focoAnim[id];
+    float k = esperaTeclado ? 0.0f : focoAnim[id];   // o anel e do teclado aberto
     if (id >= B_VOLTAR) continue;
     if (id == I_NOME) {
       superficie(r, (float)NV_R_CONTAINER, k, a);
@@ -741,7 +779,7 @@ static void desenha_passo0(float a) {
       float g = r.w * ((float)NV_FOCUS_SCALE - 1.0f) * 0.5f * k;
       GfxRect d = { r.x - g, r.y - g, r.w + 2.0f * g, r.h + 2.0f * g };
       avatar(d, (float)NV_R_TILE, c, CM_TXT(TITLE), a);
-      anelFoco(d, (float)NV_R_TILE, k, a);
+      anelFocoSeparado(d, (float)NV_R_TILE, k, a);
       if (c == dados.cor) {   // cor escolhida: selo, nunca anel (o anel e do foco)
         GfxRect s = { d.x + 58.0f + 2.0f * g, d.y - 6.0f, 28.0f, 28.0f };
         corRet(s, 14.0f, NV_C_GLASS_BG, a);
@@ -772,8 +810,8 @@ static void desenha_passo0(float a) {
   }
   // A previa: o perfil como vai ficar.
   { GfxRect p = { 1160.0f, 250.0f, 520.0f, 379.0f };
-    login_vidro_desenhar(p, (float)NV_R_ISLAND, a);
-    avatar((GfxRect){ p.x + 160.0f, p.y + 44.0f, 200.0f, 200.0f }, (float)NV_R_PANEL_LG, dados.cor, TXT_LOG_COD, a);
+    vidro(p, (float)NV_R_ISLAND, a);
+    avatar((GfxRect){ p.x + 160.0f, p.y + 44.0f, 200.0f, 200.0f }, (float)NV_R_PANEL_LG, dados.cor, txt_papel(NV_TXT_FLOW00_INITIAL_SIZE, NV_TXT_HERO_WEIGHT), a);
     if (dados.nome[0]) linha_bruta(CM_TXT(TITLE), CM_CAIXA(TITLE), dados.nome, NV_C_GLASS_FG, p.x + 32.0f, p.y + 260.0f, p.w - 64.0f, AL_CENTRO, a);
     else linha(CM_TXT(TITLE), CM_CAIXA(TITLE), nome_exibido(), NV_C_GLASS_FG, p.x + 32.0f, p.y + 260.0f, p.w - 64.0f, AL_CENTRO, a);
     linha(CM_TXT(BODY), CM_CAIXA(BODY), i18n("Perfil principal · desta TV"), NV_C_GLASS_FG_55,
@@ -802,7 +840,7 @@ static void painel_stremio(GfxRect p, float a) {
   float x = p.x + 44.0f, tx = p.x + 340.0f, ty = p.y + 115.5f;
   char cod[32];
   kicker("Conta Stremio · pelo celular", x, p.y + 44.0f, a);
-  celb_qr_desenhar_lado(ultimoLink, x, p.y + 98.0f, 260.0f, a);
+  celb_qr_desenhar_placa(ultimoLink, x, p.y + 98.0f, 260.0f, (float)NV_R_COMPACT, a);
   paragrafo(CM_TXT(BODY_L), 30.0f, i18n("Aponte a câmera do celular e entre na sua conta lá."), NV_C_GLASS_FG_88,
             tx, ty, 316.0f, a, 3);
   linha(CM_TXT(CAPTION), CM_CAIXA(CAPTION), i18n("ou digite no endereço"), NV_C_GLASS_FG_66, tx, ty + 102.0f, 316.0f, AL_ESQ, a);
@@ -840,7 +878,7 @@ static void desenha_passo1(float a) {
   ativo = fonte != IMPF_NENHUM && e != IMPF_PARADO;
   opcao = foco <= I_ZERO ? foco : !ativo ? -1 : fonte == IMPF_STREMIO ? I_STREMIO : I_AIO;
   if (!((opcao == I_STREMIO && fonte == IMPF_STREMIO) || (opcao == I_AIO && fonte == IMPF_AIOM))) e = IMPF_PARADO;
-  login_vidro_desenhar(p, (float)NV_R_ISLAND, a);
+  vidro(p, (float)NV_R_ISLAND, a);
   if (e != IMPF_PARADO && opcao == I_STREMIO && importarfluxo_codigo()[0]) {
     snprintf(ultimoCodigo, sizeof ultimoCodigo, "%s", importarfluxo_codigo());
     snprintf(ultimoLink, sizeof ultimoLink, "%s", importarfluxo_link());
@@ -884,7 +922,8 @@ static void desenha_passo1(float a) {
       texto_importado(msg, sizeof msg, fonte);
       status(x, p.y + 132.0f + hd + 16.0f, 612.0f, ST_OK, msg, a);
     } else if (e == IMPF_ERRO) {
-      status(x, p.y + 132.0f + hd + 16.0f, 612.0f, ST_ERRO, i18n("Não deu certo. OK para tentar de novo."), a);
+      status(x, p.y + 132.0f + hd + 16.0f, 612.0f, ST_ERRO,   // OK so tenta de novo com o foco na opcao
+             i18n(foco == opcao ? "Não deu certo. OK para tentar de novo." : "Não deu certo com esta."), a);
     }
   }
 }
@@ -943,7 +982,7 @@ static void desenha_passo2(float a) {
     linha(CM_TXT(TITLE), CM_CAIXA(TITLE), i18n(TK[id].nome), NV_C_GLASS_FG, r.x + 30.0f, r.y + 110.0f, r.w - 60.0f, AL_ESQ, a);
     if (aguarda) {
       char ce[32];
-      celb_qr_desenhar_lado(url, r.x + 384.0f, r.y + 30.0f, 120.0f, a);
+      celb_qr_desenhar_placa(url, r.x + 384.0f, r.y + 30.0f, 120.0f, (float)NV_R_COMPACT, a);
       linha(CM_TXT(BODY), CM_CAIXA(BODY), i18n("Entre pelo celular com o código:"), NV_C_GLASS_FG_55,
             r.x + 30.0f, r.y + 160.0f, 338.0f, AL_ESQ, a);
       codigo_espacado(cod, ce, sizeof ce);
@@ -994,13 +1033,13 @@ static void mini_home(float a) {
   int n = cmMini(cw, 4), i;
   char m[160];
   if (n <= 0) {
-    login_vidro_desenhar(r, (float)NV_R_ISLAND, a);
+    vidro(r, (float)NV_R_ISLAND, a);
     linha(CM_TXT(SECTION), CM_CAIXA(SECTION), i18n("O que você começar a ver aparece aqui."), NV_C_GLASS_FG_66,
           r.x + 44.0f, r.y + 199.5f, r.w - 88.0f, AL_ESQ, a);
     return;
   }
   { GLuint t = cw[0].img && cw[0].img[0] ? tex_obter_larg(cw[0].img, r.w) : 0;
-    login_vidro_desenhar(r, (float)NV_R_ISLAND, a);
+    vidro(r, (float)NV_R_ISLAND, a);
     if (t) gfx_rect(r, t, GFX_CARD, 0, 0, 0, (float)NV_R_ISLAND / r.h, 0, 0, 0, a);
     gfx_veu_base(r, (float)NV_R_ISLAND / r.h, .78f, .9f * a);
     aro(r, (float)NV_R_ISLAND, NV_C_GLASS_DIVIDER, a); }
@@ -1037,8 +1076,9 @@ static void desenha_passo3(float a) {
     snprintf(t, sizeof t, i18n(nc == 1 ? "%d coleção virou fileira na Home" : "%d coleções viraram fileiras na Home"), nc);
     resultado(2, t, i18n("Fixe, mova ou esconda segurando OK."), 1, NV_C_GLASS_FG_62, a);   // a dica so com colecoes
   } else resultado(2, i18n("Nenhuma coleção na Home ainda"), NULL, 0, NV_C_GLASS_FG_55, a);
-  snprintf(d, sizeof d, "%s%s%s", ajustes_4k() ? "4K · " : "", ajustes_dolby_vision() ? "Dolby Vision · " : "",
-           i18n(ajustes_dts_ac3() ? "DTS vira 5.1 compatível." : "Áudio no formato que a TV aceita."));
+  // So o que a TV de fato faz: 4K e Dolby Vision aqui seriam a preferencia,
+  // nao a capacidade da tela (nao ha sonda dela fora da reproducao).
+  snprintf(d, sizeof d, "%s", i18n(ajustes_dts_ac3() ? "DTS vira 5.1 compatível." : "Áudio no formato que a TV aceita."));
   resultado(3, i18n("Fonte automática ajustada a esta TV"), d, 1, NV_C_GLASS_FG_55, a);
   resultado(4, i18n("Pular abertura e créditos"),
             i18n(cmPularAbertura() ? "Ligado. As marcas chegam junto com cada título."
@@ -1082,8 +1122,29 @@ void comecar_desenhar(Uint32 agora) {
   float a = anim_suave(entrada), p;
   int acentoAnterior;
   if (entrada < 0.002f) return;
+  if (!cm_spec()) {
+    TXT_INI();
+    gfx_cor((GfxRect){ 0, 0, LG_W, LG_H }, 0.0f, 0.051f, 0.051f, 0.051f, entrada);
+    if (aberto) {
+      ponteiro_camada();
+      ponteiro_alvo(0, 0, LG_W, LG_H, NULL, NULL, 0, 0);
+    }
+    lg_cabecalho(a);
+    p = anim_saida(pagina);
+    gfx_transformar(0, 0, 1, (1 - p) * T21_GAP_CARD, 0);
+    if (passo == PASSOS - 1) lg_desenha_passo3(a * p);
+    else if (passo == 0) lg_desenha_passo0(a * p);
+    else if (passo == 1) lg_desenha_passo1(a * p);
+    else lg_desenha_passo2(a * p);
+    gfx_sem_transformar();
+    lg_desenha_rodape(a);
+    TXT_FIM();
+    if (esperaTeclado && teclado_aberto()) teclado_desenhar(agora);
+    return;
+  }
   acentoAnterior = ajustes_acento_entrada(1);
   login_fundo_spec_desenhar(a);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), CM_SHADE * a);
   if (aberto) {   // a tela inteira e a camada: nada de tras recebe toque
     ponteiro_camada();
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
