@@ -145,21 +145,19 @@ def touched_src_paths(repo, base_rev, env):
         if p:
             paths.add(p)
 
-    st = subprocess.run(
-        ["git", "-C", str(repo), "status", "--porcelain", "--", "src"],
-        text=True,
+    untracked = subprocess.run(
+        ["git", "-C", str(repo), "ls-files", "-z", "--others", "--exclude-standard", "--", "src"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
     )
-    if st.returncode != 0:
-        return None, f"git status --porcelain returned rc={st.returncode}: {st.stderr.strip()}"
-    for line in st.stdout.splitlines():
-        if len(line) < 4:
+    if untracked.returncode != 0:
+        err = untracked.stderr.decode("utf-8", errors="replace").strip()
+        return None, f"git ls-files returned rc={untracked.returncode}: {err}"
+    for rel_bytes in untracked.stdout.split(b"\0"):
+        if not rel_bytes:
             continue
-        rel = line[3:].strip().strip('"')
-        if " -> " in rel:
-            rel = rel.split(" -> ", 1)[1].strip().strip('"')
+        rel = os.fsdecode(rel_bytes)
         if rel.endswith(SOURCE_EXTS):
             paths.add(rel)
     return paths, None
