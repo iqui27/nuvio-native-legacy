@@ -3028,6 +3028,23 @@ static int continuarLocal(CatItem *saida, int max) {
       if (L == strlen(r->contentId) && !strncmp(saida[j].imdb, r->contentId, L)) { repetido = 1; break; }
     }
     if (repetido) continue;
+    // TERMINADO DEPOIS, O EPISODIO VELHO NAO VOLTA (registro do dono, 29/11,
+    // Chicago Fire): com o S10E21 terminado agora (fora daqui, >= Percentual
+    // assistido) a serie caia no registro seguinte dela que ainda estava "no
+    // meio" — um S10E1 largado havia meses — e o card entrava com a data
+    // DELE, no meio da fileira. O proximo episodio de quem terminou vem do
+    // "a seguir" (Trakt, Simkl, conta), com a data de agora.
+    if (r->episodio > 0) {
+      for (j = 0; j < i && !repetido; j++)
+        repetido = regs[j].episodio > 0 && regs[j].durSeg >= 60.0 &&
+                   !strcmp(regs[j].contentId, r->contentId) &&
+                   100.0 * regs[j].posSeg / regs[j].durSeg >= ajustes_cw_concluido();
+      if (repetido) {
+        printf("[desc] continuar assistindo local: %s T%dE%d fica fora (episodio mais novo ja terminado)\n",
+               r->contentId, r->temporada, r->episodio);
+        continue;
+      }
+    }
     d = &saida[n];
     memset(d, 0, sizeof *d);
     cat_copiar_por_id(r->contentId, r->episodio > 0 ? "series" : "movie", d);
