@@ -454,6 +454,28 @@ int main(void) {
     fixtureMkvEnabled=1;
     puts("dvaudio_lg: native P5/P8 MKV respects its preference; P7 remains independently enabled");
   }
+  /* Fight Club (owner, 29/11): DV P8 stays on the TV player, but the file's
+   * DTS is about to be converted; the DV screen must not leave on "native"
+   * and come back with the converter. */
+  { Mkv m[]={{"A_DTS","eng","DTS-HD MA 5.1"}};Tv t[]={{"en","eac3",6}};
+    VideoDvFase f;
+    fixtureMkvEnabled=0;
+    montar(m,1,t,1,0);
+    assert(!dvPronto() && dvNao==VIDEO_DV_NAO_NATIVE);
+    dtsHabilitado=1;ligado=1;dvEsperaDtsDesde=0;
+    mkvDtsFaixas=0;fioMkvVivo=1;video_dv_fase(&f);assert(f.recusa==VIDEO_DV_NAO_NATIVE); // no DTS: leaves
+    mkvDtsFaixas=1;video_dv_fase(&f);assert(!f.recusa);            // audio list still being read
+    fioMkvVivo=0;video_dv_fase(&f);assert(f.recusa==VIDEO_DV_NAO_NATIVE); // nothing chosen: leaves
+    audioMkvPedido=3;video_dv_fase(&f);assert(!f.recusa);          // DTS chosen, converter next
+    audioMkvPedido=0;dtsSessao=(DtsPlayback *)(uintptr_t)1;dtsModoDv=0;
+    dtsEstado=VIDEO_DTS_PREPARANDO;video_dv_fase(&f);assert(!f.recusa);   // converter opening
+    dtsEstado=VIDEO_DTS_CONVERTIDO;video_dv_fase(&f);assert(f.recusa==VIDEO_DV_NAO_NATIVE); // playing
+    dtsEstado=VIDEO_DTS_PREPARANDO;video_dv_fase(&f);assert(!f.recusa);
+    dvEsperaDtsDesde=agoraMs()-DVT_ESPERA_DTS_MS-1;video_dv_fase(&f);assert(f.recusa==VIDEO_DV_NAO_NATIVE); // ceiling
+    dtsSessao=NULL;dtsEstado=0;mkvDtsFaixas=0;dvEsperaDtsDesde=0;
+    fixtureMkvEnabled=1;
+    puts("dvaudio_lg: the DV screen waits for this file's DTS conversion, with a ceiling");
+  }
   // C5 regression: MP4 already playing DV must never be reopened as an
   // experiment, regardless of selected E-AC-3 audio or initial HDR timing.
   { Tv t[]={{"en","eac3",6},{"pl","eac3",6}};

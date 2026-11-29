@@ -148,6 +148,10 @@ static char extUrlAplicada[NV_MEDIA_URL_MAX];   /* the other version this sessio
 // dvMkv*: what the header says, written by the probe thread and read here;
 // plain ints, the same tolerance faixaLeg already has.
 static volatile int dvSondado, dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu;
+/* DTS tracks in this file's header (lerMkv), and when the DV screen began
+ * waiting for their conversion (dvTelaEsperaDts). */
+static volatile int mkvDtsFaixas;
+static long dvEsperaDtsDesde;
 static int dvRpuIncerto;   // P8.1 kept off our path only because the probe saw no frame with RPU
 // A sonda leu o comeco do arquivo e ele nao e Matroska (mkv_contentor_definitivo).
 static volatile int mkvNaoMkv;
@@ -2803,6 +2807,9 @@ static void *lerMkv(void *arg) {
     marco(m); }
   printf("[mkv] %d legendas ganharam idioma\n", casou);
   fflush(stdout);
+  { int k, dts = 0;
+    for (k = 0; k < n; k++) dts += !strncmp(fx[k].codec, "A_DTS", 5);
+    mkvDtsFaixas = dts; }
   // Publish only after the DV admission check; the main thread may pump now.
   dvSondado = 1;
   // Publish audio only after the complete DV admission decision. The release
@@ -2959,6 +2966,7 @@ int video_tocar(const char *url) {
   printf("[dts] fallback %s%s tvDts=%d\n", dtsHabilitado ? "available" : "unavailable", dtsDesligado ? " (DTS off in settings)" : "",
          __atomic_load_n(&edidDts, __ATOMIC_ACQUIRE));
   dvSondado = dvMkvPerfil = dvAudios = 0; dvRpuIncerto = 0; dtsModoDv = 0; dvAudioMkvOrd = dvAudioMkvAtual = -1; dvSegurar = 0;
+  mkvDtsFaixas = 0; dvEsperaDtsDesde = 0;
   mkvNaoMkv = 0;
   dvNao = 0; dvSessaoN++; dvFonteAberta = 0; dvAudioDe[0] = 0;
   nv_dvsonda_zerar(&mkvRetry); mkvRetryEm = 0; dvEntradaSeg = 0.0;
@@ -5278,6 +5286,34 @@ int    video_iniciando(void) {
 void   video_dv_segurar(int segurar) { dvSegurar = segurar ? 1 : 0; }
 
 // --- A TELA DO DV (dvtela.h) -------------------------------------------------
+/* THE DV SCREEN WAITS FOR THE DTS CONVERSION (owner, 29/11: Fight Club, DV P8
+ * with the remembered DTS track, blinked). P8 stays on the TV player, so the
+ * screen left at the header (refusal "native"); a second later the remembered
+ * DTS track started the converter and the spinner came back. While this
+ * file's DTS is about to be converted the refusal is held: the screen follows
+ * the converter (its DV path, or the plain conversion until it plays) and
+ * leaves once, at the picture. Ceiling: DVT_ESPERA_DTS_MS. */
+#define DVT_ESPERA_DTS_MS 20000L
+static int dvTelaEsperaDts(void) {
+  int espera = 0;
+  if (!dvSondado || !ligado || !dtsHabilitado) { dvEsperaDtsDesde = 0; return 0; }
+  if (dtsSessao) espera = !dtsModoDv && dtsEstado == VIDEO_DTS_PREPARANDO;
+  else if (mkvDtsFaixas) {
+    int pedido;
+    pthread_mutex_lock(&audioMkvLock);
+    pedido = audioMkvPedido;
+    pthread_mutex_unlock(&audioMkvLock);
+    // The audio list is not out yet (the longer DTS read), or a DTS track
+    // was chosen and the converter starts at the next pump.
+    espera = fioMkvVivo || __atomic_load_n(&audioMkvPending, __ATOMIC_ACQUIRE) || pedido;
+  }
+  if (!espera) { dvEsperaDtsDesde = 0; return 0; }
+  if (!dvEsperaDtsDesde) {
+    dvEsperaDtsDesde = agoraMs();
+    printf("[dvtela] waiting for the DTS conversion of this file\n"); fflush(stdout);
+  }
+  return agoraMs() - dvEsperaDtsDesde < DVT_ESPERA_DTS_MS;
+}
 void video_dv_fase(VideoDvFase *f) {
   int nosso = video_dv_ativo();
   if (!f) return;
@@ -5297,7 +5333,7 @@ void video_dv_fase(VideoDvFase *f) {
   f->carregado = nosso && pronto;
   f->dvConfirmado = nosso && !strcmp(vidHdr, "DolbyVision");
   f->tocando = nosso && tocando;
-  f->recusa = dvNao;
+  f->recusa = dvNao && dvTelaEsperaDts() ? 0 : dvNao;
   f->falhou = falhou;
 #ifdef NV_HTTP_BUFFER_DIAG
   static uint64_t lastState=UINT64_MAX;
