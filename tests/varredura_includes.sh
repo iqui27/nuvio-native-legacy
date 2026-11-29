@@ -197,6 +197,30 @@ def teste_include_novo_em_diretorio_nao_rastreado(tmp):
     print("ok  include novo em diretório não rastreado reprova")
 
 
+def teste_include_com_nome_acentuado(tmp):
+    repo = novo_repo(tmp)
+    pasta = repo / "src/novidades"
+    pasta.mkdir()
+    original = "Abrir uma sala na página do título"
+    novo = "Nova opção sem tradução para esta página"
+    (repo / "src/idioma_tab.h").write_text(f'  {{ "{original}", "" }},\n', encoding="utf-8")
+    alvo = pasta / "é.inc"
+    alvo.write_text(
+        "static const NovItem ITENS_ACENTO[] = {\n"
+        f'  {{ .frase = "{original}", .linhas = 2 }},\n'
+        "};\n",
+        encoding="utf-8")
+    base = commit_fixture(repo)
+    alvo.write_text(alvo.read_text(encoding="utf-8").replace(original, novo, 1), encoding="utf-8")
+    touched, touched_err = gates.touched_src_paths(repo, base, os.environ.copy())
+    assert touched_err is None, touched_err
+    assert "src/novidades/é.inc" in touched, touched
+    st, _dt, detail = audit(repo, base)
+    assert st == "FAIL", f"include com nome acentuado sem tradução passou no gate:\n{detail}"
+    assert "src/novidades/é.inc:" in detail, detail
+    print("ok  include com nome acentuado reprova com path Unicode")
+
+
 with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_negcache(os.path.join(tmp, "neg"))
     teste_novidades_aninhado(os.path.join(tmp, "nov"))
@@ -205,6 +229,7 @@ with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_path_unicode_modificado(os.path.join(tmp, "unicode"))
     teste_dts_diagnostico(os.path.join(tmp, "dts"))
     teste_include_novo_em_diretorio_nao_rastreado(os.path.join(tmp, "new"))
+    teste_include_com_nome_acentuado(os.path.join(tmp, "acento"))
 
 print("varredura_includes: tudo ok")
 PY

@@ -138,11 +138,10 @@ def touched_src_paths(repo, base_rev, env):
         env=env,
     )
     if diff.returncode != 0:
-        err = diff.stderr.decode("utf-8", errors="replace").strip()
-        return None, f"git diff --name-only returned rc={diff.returncode}: {err}"
-    for raw in diff.stdout.split(b"\0"):
-        if raw:
-            paths.add(os.fsdecode(raw))
+        return None, f"git diff --name-only returned rc={diff.returncode}: {os.fsdecode(diff.stderr).strip()}"
+    for rel_bytes in diff.stdout.split(b"\0"):
+        if rel_bytes:
+            paths.add(os.fsdecode(rel_bytes))
 
     untracked = subprocess.run(
         ["git", "-C", str(repo), "ls-files", "-z", "--others", "--exclude-standard", "--", "src"],
