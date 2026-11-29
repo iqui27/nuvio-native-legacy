@@ -166,6 +166,12 @@ int syncprog_aplicar(int *c) {
 }
 int syncprog_empurrar_sessao(int p, uint64_t s) {
 #ifdef NV_WEBOS
+  if (testarSaida == 2) {   // blocked where the stop flag does not reach (firmware DNS)
+    atomic_store(&pontoIniciado, 1);
+    while (!atomic_load(&soltarPreso)) usleep(1000);
+    atomic_store(&pontoParou, 1);
+    return -1;
+  }
   if (testarSaida) {
     esperarSaida(&pontoIniciado, &pontoParou);
     return -1;
@@ -202,14 +208,17 @@ int main(int argc, char **argv) {
     testarSaida = 2;
     sync_iniciar();
     awaitFlag(&perfisIniciados);
+    sync_sujar_progresso();
+    awaitFlag(&pontoIniciado);
     clock_gettime(CLOCK_MONOTONIC, &t0);
     sync_parar_fundo();
     sync_encerrar();
     clock_gettime(CLOCK_MONOTONIC, &t1);
     long ms = (t1.tv_sec - t0.tv_sec) * 1000L + (t1.tv_nsec - t0.tv_nsec) / 1000000L;
-    // one bounded wait, not one per call, and never the worker's own time
-    assert(sync_saida_abandonou() && !atomic_load(&perfisPararam) && ms < SY_SAIDA_ESPERA_MS + 400);
-    printf("sync_shutdown: a worker blocked past the stop flag is left behind after %ld ms\n", ms);
+    // one bounded wait for the two workers together, not one per worker or per call
+    assert(sync_saida_abandonou() && !atomic_load(&perfisPararam) && !atomic_load(&pontoParou) &&
+           ms >= SY_SAIDA_ESPERA_MS - 50 && ms < SY_SAIDA_ESPERA_MS + 400);
+    printf("sync_shutdown: both workers blocked past the stop flag are left behind after %ld ms\n", ms);
     fflush(NULL);
     _exit(0);   // as coreguarda_sair: nothing torn down under the live worker
   }
