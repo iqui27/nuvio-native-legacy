@@ -1,8 +1,12 @@
 #include "homekitapp.h"
 #include "addons.h"
 #include "colecoes.h"
+#include "colfileiras.h"
 #include "dados.h"
+#include "fileiras.h"
+#include "idioma.h"
 #include "perfis.h"
+#include "perfisessao.h"
 #include "rede.h"
 #include <pthread.h>
 #include <stdatomic.h>
@@ -15,10 +19,13 @@ static pthread_t fio;
 static int fioVivo;
 static _Atomic int estado;
 static char urlPedida[NV_HK_URL_MAX];
+static char urlAtiva[NV_HK_URL_MAX];
+static char avisoPend[200];
 static char *corpo;
 static int perfilDoPedido;
+static uint64_t sessaoDoPedido;
 
-// -1 nada a dizer; HkResultado; 100 sem resposta; 101 endereco invalido.
+// -1 nada a dizer; HkResultado; 100 sem resposta; 101 endereco invalido; 102 endereco grande demais.
 static int resultado = -1;
 static int ignorados;
 static int temKit;
@@ -63,6 +70,8 @@ static void esquecer(void) {
 static void lerDoPerfil(void) {
   char nome[48], *j;
   esquecer();
+  urlAtiva[0] = 0;
+  avisoPend[0] = 0;
   resultado = -1;
   ignorados = 0;
   perfilLido = perfis_ativo();
@@ -90,19 +99,23 @@ void homekit_iniciar(void) {
 
 HkResultado homekit_aplicar_json(const char *json) {
   // Valida num kit a parte: um JSON ruim nao derruba o kit que esta na Home.
-  static HkKit novo;
+  static HkKit novo, validado;
   char nome[48], *s;
   HkResultado r = hk_ler(json, &novo, addonInstalado);
   ignorados = novo.pulAddon + novo.pulFonte + novo.pulPasta + novo.pulArte;
   if (r != HK_OK) return r;
   s = hk_serializar(&novo);
+  if (!s || hk_ler(s, &validado, NULL) != HK_OK) { free(s); return HK_ERR_JSON; }
   arquivo(nome, sizeof nome);
-  if (!s || !dados_gravar(nome, s)) printf("[kit] nao deu para guardar o kit: vale so ate fechar o app\n");
+  if (!dados_gravar(nome, s)) printf("[kit] nao deu para guardar o kit: vale so ate fechar o app\n");
   // Relido do proprio texto guardado: `kit` fica com os ponteiros dele mesmo.
-  if (!s || hk_ler(s, &kit, NULL) != HK_OK) { free(s); return HK_ERR_JSON; }
+  if (hk_ler(s, &kit, NULL) != HK_OK) { free(s); return HK_ERR_JSON; }
   free(s);
   esquecer();
+  fil_apagar_prefixo("collection_kit_home_");
+  fil_apagar_prefixo("colpin_kit_");
   porNaHome();
+  colfileiras_sincronizar();
   printf("[kit] kit de Home importado: %d pastas em %d fileiras; fora: %d addon, %d fonte, %d pasta, %d arte\n",
          kit.nPastas, kit.nGrupos, novo.pulAddon, novo.pulFonte, novo.pulPasta, novo.pulArte);
   return HK_OK;
@@ -113,6 +126,29 @@ void homekit_remover(void) {
   arquivo(nome, sizeof nome);
   dados_apagar(nome);
   esquecer();
+  fil_apagar_prefixo("collection_kit_home_");
+  fil_apagar_prefixo("colpin_kit_");
+  colfileiras_sincronizar();
+  urlAtiva[0] = 0;
+  avisoPend[0] = 0;
+  resultado = -1;
+  ignorados = 0;
+}
+
+void homekit_esquecer_disco(void) {
+  char nome[48];
+  int maxP = CONTA_PERFIL_MAX > 16 ? CONTA_PERFIL_MAX : 16;
+  for (int p = 1; p <= maxP; p++) {
+    snprintf(nome, sizeof nome, "kit-home-p%d.json", p);
+    dados_apagar(nome);
+  }
+  esquecer();
+  if (!fioVivo) urlPedida[0] = 0;
+  urlAtiva[0] = 0;
+  avisoPend[0] = 0;
+  perfilDoPedido = -1;
+  sessaoDoPedido = 0;
+  perfilLido = -1;
   resultado = -1;
   ignorados = 0;
 }
@@ -141,15 +177,26 @@ void homekit_importar(const char *url) {
   while (n && (url[n - 1] == ' ' || url[n - 1] == '\t' || url[n - 1] == '\n' || url[n - 1] == '\r')) n--;
   if (!n) { homekit_remover(); return; }
   // Nunca um endereco cortado: o que nao cabe e recusado.
-  if (n >= sizeof t) { resultado = 101; return; }
+  if (n >= sizeof t) {
+    resultado = 102;
+    snprintf(avisoPend, sizeof avisoPend, "%s", i18n("o endereço é grande demais"));
+    return;
+  }
   memcpy(t, url, n); t[n] = 0;
-  if (!hk_url_valida(t)) { resultado = 101; return; }
+  if (!hk_url_valida(t)) {
+    resultado = 101;
+    snprintf(avisoPend, sizeof avisoPend, "%s", i18n("o endereço precisa começar com http"));
+    return;
+  }
+  memcpy(urlAtiva, t, n + 1);
   memcpy(urlPedida, t, n + 1);
   perfilDoPedido = perfis_ativo();
+  sessaoDoPedido = perfis_sessao_geracao();
   resultado = -1;
   atomic_store_explicit(&estado, 1, memory_order_release);
   if (pthread_create(&fio, NULL, baixarFio, NULL) != 0) {
     resultado = 100;
+    snprintf(avisoPend, sizeof avisoPend, "%s", i18n("sem resposta do servidor"));
     atomic_store_explicit(&estado, 0, memory_order_release);
     return;
   }
@@ -162,10 +209,21 @@ void homekit_passo(void) {
     fioVivo = 0;
     atomic_store_explicit(&estado, 0, memory_order_release);
     // O perfil trocou no meio do download: o kit era para o outro, some.
-    if (perfilDoPedido == perfis_ativo()) {
+    if (perfilDoPedido == perfis_ativo() && sessaoDoPedido == perfis_sessao_geracao()) {
       resultado = corpo ? (int)homekit_aplicar_json(corpo) : 100;
-      if (resultado != HK_OK)
+      if (resultado == HK_OK) {
+        if (ignorados > 0)
+          snprintf(avisoPend, sizeof avisoPend,
+                   i18n("Kit de Home aplicado: %s (%d itens ignorados)"), nomeKit, ignorados);
+        else
+          snprintf(avisoPend, sizeof avisoPend,
+                   i18n("Kit de Home aplicado: %s"), nomeKit);
+        resultado = -1;
+      } else {
+        const char *msg = homekit_estado_texto();
+        if (msg) snprintf(avisoPend, sizeof avisoPend, "%s", i18n(msg));
         printf("[kit] importacao recusada (%d): %s\n", resultado, rede_url_publica(urlPedida, (char[160]){0}, 160));
+      }
     }
     free(corpo); corpo = NULL;
   }
@@ -174,8 +232,21 @@ void homekit_passo(void) {
 
 int homekit_tem(void) { return temKit; }
 const char *homekit_nome(void) { return nomeKit; }
+const char *homekit_url(void) { return urlAtiva; }
 int homekit_ignorados(void) { return ignorados; }
 int homekit_baixando(void) { return atomic_load_explicit(&estado, memory_order_acquire) != 0; }
+
+int homekit_consumir_aviso(char *dst, size_t cap) {
+  if (!avisoPend[0] || !dst || !cap) return 0;
+  snprintf(dst, cap, "%s", avisoPend);
+  avisoPend[0] = 0;
+  if (temKit && !homekit_baixando()) resultado = -1;
+  return 1;
+}
+
+void homekit_limpar_erro(void) {
+  if (!homekit_baixando()) resultado = -1;
+}
 
 const char *homekit_estado_texto(void) {
   if (homekit_baixando()) return "baixando…";
@@ -183,9 +254,10 @@ const char *homekit_estado_texto(void) {
     case HK_ERR_JSON:   return "isso não é um kit de Home";
     case HK_ERR_VERSAO: return "kit feito para uma versão mais nova do app";
     case HK_ERR_VAZIO:  return "nenhuma fileira do kit serve aqui";
-    case HK_ERR_GRANDE: return "isso não é um kit de Home";
+    case HK_ERR_GRANDE: return "kit grande demais";
     case 100:           return "sem resposta do servidor";
     case 101:           return "o endereço precisa começar com http";
+    case 102:           return "o endereço é grande demais";
     default:            return NULL;
   }
 }

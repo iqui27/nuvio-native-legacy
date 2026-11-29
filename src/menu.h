@@ -106,6 +106,7 @@ const char *menu_rotulo(int destino);
 // proposito: trocar de perfil nao e uma aba do app, e uma acao que devolve a
 // pessoa a tela de escolha.
 int  menu_pediu_trocar(void);
+int  menu_pediu_relogio(void);
 // Layout Dinamica: indice de col_folder da pasta de Streaming escolhida na
 // barra (a fileira "Streaming" mora la nesse layout), uma vez; -1 sem pedido.
 // Quem le abre a colecao (vertudo_colecao), como OK na pasta da home.

@@ -265,6 +265,12 @@ const char *desc_genero_pt(const char *g) {
     { "War",         "Guerra" },        { "Western",     "Faroeste" },
     { "Kids",        "Infantil" },      { "Soap",        "Novela" },
     { "Adult",       "Adulto" },
+    { "Action & Adventure", "Ação e Aventura" },
+    { "Sci-Fi & Fantasy",   "Ficção científica e Fantasia" },
+    { "TV Movie",           "Telefilme" },
+    { "War & Politics",     "Guerra e Política" },
+    { "Reality",            "Reality" },
+    { "Talk",               "Talk show" },
   };
   size_t i;
   if (!g || !*g) return "";
@@ -1917,7 +1923,7 @@ static int dentroDeColecaoVisivelBase(const char *base, const char *tipo,
   char chaveGrupo[192];
   if (!base || !base[0]) return 0;
   f = col_por_catalogo(base, tipo, id);
-  if (!f) return 0;
+  if (!f || f->extra) return 0;
   col_chave_pasta(f, chaveGrupo, sizeof chaveGrupo);
   if (fil_oculta(chaveGrupo) || (catordem_oculta(chaveGrupo, chaveGrupo) && !fil_adicionada_na_tv(chaveGrupo))) return 0;
   return 1;
@@ -5008,6 +5014,7 @@ static void *montar(void *u) {
   // posicoes do catalogo nessa fileira, entao a ordem aqui e o que define o
   // que aparece la — e o historico tem de ganhar das recomendacoes.
   marco("montar: inicio");
+  int forcada = 0;
   nManiFalhouVolta = 0; nPendSnap = 0; homeNaoFrescasVolta = 0;     // ver salvarSnapshot
   // LIMPEZA UNICA DO #197 (fileiras.c, fil_migrar_197). So com a ordem da conta
   // na mao: ela e a prova de escolha que a limpeza usa; sem ela, fica para a
@@ -5394,8 +5401,9 @@ static void *montar(void *u) {
       int pedidos = 0, responderam = 0, vazios = 0, duplicados = 0;
       int cursor = 0, rodadas = 0;
       int servidasPre = 0;
+      forcada = __atomic_load_n(&homeForcarRede, __ATOMIC_ACQUIRE);
       const int servirPre =
-          !__atomic_exchange_n(&homeForcarRede, 0, __ATOMIC_ACQ_REL) &&
+          !forcada &&
           cat_home_fresca_valida((long long)time(NULL), NV_HOME_PRE_VALIDADE_S);
       homeNaoFrescasVolta = 0;
       // Zera POR CICLO. Um contador que so cresce diria, na terceira volta, um
@@ -6084,6 +6092,7 @@ static void *montar(void *u) {
           salvarSnapshot(filsMontadas, nFileirasMontadas, estadoSalvo);
       }
     }
+    if (forcada) __atomic_store_n(&homeForcarRede, 0, __ATOMIC_RELEASE);
     // Grava so o resultado COMPLETO, nao as publicacoes parciais: um cache
     // com tres fileiras faria a proxima abertura nascer pela metade e so
     // completar quando a rede respondesse — exatamente o que o cache existe
@@ -6295,16 +6304,37 @@ void desc_remontar_fileiras(void) {
   // republicava o que a memoria guardava (revisao FAROL45 r1). Nem quando
   // o carimbo e de antes do ultimo "Zerar o gosto": a epoca anda no reset
   // e a fileira montada antes dele fica morta (FAROL45C).
+  // 1. fileiras fixas (Continuar, social, colecoes fixadas); farol_* entra com
+  // indices ao vivo do catalogo e vai para seus slots depois dos catalogos.
+  CatFileira farolFils[CAT_FIL_MAX];
+  int nFarol = 0;
   {
     const int ativoFarol = farol_ativo && farol_ativo();
     const unsigned seloFarol = farol_selo ? farol_selo() : 0;
-    for (i = 0; i < nFileirasMontadas && nOut < CAT_FIL_MAX; i++) {
-      const CatFileira *fixa = &filsMontadas[i];
-      if (!fixa->base[0] && !strncmp(fixa->chave, CF_PREFIXO, sizeof CF_PREFIXO - 1) &&
-          !cf_fixada(fixa->chave + sizeof CF_PREFIXO - 1)) continue;
-      if (!strncmp(fixa->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1) &&
-          (!ativoFarol || fixa->farolSelo != seloFarol)) continue;
-      if (!fixa->base[0]) saidaFil[nOut++] = filsMontadas[i];
+    int liveNF = cat_n_fileiras();
+    for (i = 0; i < nFileirasMontadas; i++) {
+      CatFileira fixa = filsMontadas[i];
+      if (fixa.base[0]) continue;
+      if (!strncmp(fixa.chave, CF_PREFIXO, sizeof CF_PREFIXO - 1) &&
+          !cf_fixada(fixa.chave + sizeof CF_PREFIXO - 1)) continue;
+      if (!strncmp(fixa.chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) {
+        int r, achou = 0;
+        if (!ativoFarol || fixa.farolSelo != seloFarol || fil_oculta(fixa.chave)) continue;
+        for (r = 0; r < liveNF; r++) {
+          const CatFileira *cf = cat_fileira(r);
+          if (cf && !strcmp(cf->chave, fixa.chave) &&
+              cf->farolSelo == seloFarol && cf->n > 0) {
+            fixa.ini = cf->ini;
+            fixa.n = cf->n;
+            fixa.farolSelo = cf->farolSelo;
+            achou = 1;
+            break;
+          }
+        }
+        if (achou && nFarol < CAT_FIL_MAX) farolFils[nFarol++] = fixa;
+        continue;
+      }
+      if (nOut < CAT_FIL_MAX) saidaFil[nOut++] = fixa;
     }
   }
 
@@ -6393,8 +6423,50 @@ void desc_remontar_fileiras(void) {
 
   teto = fil_limite() + nOut;
   if (teto < 1 || teto > CAT_FIL_MAX) teto = CAT_FIL_MAX;
-  for (k = 0; k < nCat && nOut < teto && nOut < CAT_FIL_MAX; k++)
+  for (k = 0; k < nCat && nOut < teto && nOut + nFarol < CAT_FIL_MAX; k++)
     saidaFil[nOut++] = filsMontadas[idxCat[ordem[k]]];
+  for (i = 0; i < nFarol && nOut < CAT_FIL_MAX; i++)
+    saidaFil[nOut++] = farolFils[i];
+  if (nFarol > 0) {
+    if (homeestado_contexto_valido()) {
+      char fChaves[CAT_FIL_MAX][sizeof saidaFil[0].chave];
+      int fOrd[CAT_FIL_MAX], nf = 0, a, b;
+      for (i = 0; i < nOut; i++) {
+        if (!strncmp(saidaFil[i].chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) {
+          int pos = homeestado_ordem_fileira(saidaFil[i].chave);
+          if (pos >= 0 && nf < CAT_FIL_MAX) {
+            snprintf(fChaves[nf], sizeof fChaves[nf], "%s", saidaFil[i].chave);
+            fOrd[nf] = pos;
+            nf++;
+          }
+        }
+      }
+      for (a = 1; a < nf; a++) {
+        char tc[sizeof fChaves[0]];
+        int tp = fOrd[a];
+        memcpy(tc, fChaves[a], sizeof tc);
+        b = a - 1;
+        while (b >= 0 && fOrd[b] > tp) {
+          memcpy(fChaves[b + 1], fChaves[b], sizeof fChaves[b + 1]);
+          fOrd[b + 1] = fOrd[b];
+          b--;
+        }
+        memcpy(fChaves[b + 1], tc, sizeof fChaves[b + 1]);
+        fOrd[b + 1] = tp;
+      }
+      for (a = 0; a < nf; a++) {
+        int de = -1, para = fOrd[a] < nOut - 1 ? fOrd[a] : nOut - 1;
+        for (i = 0; i < nOut; i++) if (!strcmp(saidaFil[i].chave, fChaves[a])) { de = i; break; }
+        if (de >= 0 && de != para) {
+          CatFileira f = saidaFil[de];
+          memmove(saidaFil + de, saidaFil + de + 1, sizeof *saidaFil * (size_t)(nOut - de - 1));
+          memmove(saidaFil + para + 1, saidaFil + para, sizeof *saidaFil * (size_t)(nOut - 1 - para));
+          saidaFil[para] = f;
+        }
+      }
+    }
+    posicionarFarolPadrao(saidaFil, nOut);
+  }
 
   // #327: a fileira so do destaque fica, fora da conta do limite.
   if (heroAlimChave[0] && nOut < CAT_FIL_MAX) {

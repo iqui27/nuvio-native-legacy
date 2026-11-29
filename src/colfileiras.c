@@ -157,7 +157,7 @@ void colfileiras_sincronizar(void) {
   // visibility, or these invisible sources steal catalogue quota (#233).
   for (int i = 0; i < col_n(); i++) {
     const ColFolder *f = col_folder(i);
-    if (!f) continue;
+    if (!f || f->extra) continue;
     char grupo[FIL_CHAVE]; col_chave_pasta(f, grupo, sizeof grupo);
     if (fil_oculta(grupo) || catordem_oculta(grupo, grupo)) continue;
     for (int j = 0; j < f->nSources; j++) {

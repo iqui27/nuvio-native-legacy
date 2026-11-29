@@ -40,7 +40,15 @@ internal object TvHome {
         val uri = Uri.parse(value)
         val host = uri.host ?: return ""
         return if (uri.scheme == "https" && uri.userInfo == null && uri.query == null && uri.fragment == null &&
-            host in setOf("image.tmdb.org", "images.metahub.space", "images.cinemeta.space")) value else ""
+            host in setOf(
+                "image.tmdb.org",
+                "images.metahub.space",
+                "live.metahub.space",
+                "images.cinemeta.space",
+                "assets.fanart.tv",
+                "artworks.thetvdb.com"
+            )
+        ) value else ""
     }
 
     fun publish(context: Context, json: String) {
@@ -104,6 +112,7 @@ internal object TvHome {
             for (id in oldPreview.values) resolver.delete(ContentUris.withAppendedId(preview, id), null, null)
             return
         }
+        val recreated = oldChannels["nuvio"] == null
         val channelId = oldChannels["nuvio"] ?: resolver.insert(channels,
             Channel.Builder().setType(TvContractCompat.Channels.TYPE_PREVIEW)
                 .setDisplayName("Nuvio").setInternalProviderId("nuvio")
@@ -111,7 +120,7 @@ internal object TvHome {
                     .setAction(Intent.ACTION_MAIN).toUri(Intent.URI_INTENT_SCHEME)))
                 .build().toContentValues())?.let(ContentUris::parseId) ?: return
         val prefs = context.getSharedPreferences("tv-home", 0)
-        if (!prefs.getBoolean("requested", false)) {
+        if (recreated || !prefs.getBoolean("requested", false)) {
             val drawable = context.packageManager.getApplicationIcon(context.packageName)
             val bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
             drawable.setBounds(0, 0, 128, 128)
@@ -131,32 +140,48 @@ internal object TvHome {
                 (if (episode > 0 && season > 0) "/$season/$episode" else "") + "?tvprofile=$profile"
             val intent = Intent(context, NuvioActivity::class.java).setAction(Intent.ACTION_VIEW)
                 .setData(Uri.parse(path)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val isNext = item.getBoolean("next")
+            val durationMs = item.optInt("duration")
             val watchProgram = WatchNextProgram.Builder()
                 .setInternalProviderId(key).setTitle(item.getString("title"))
                 .setType(if (episode > 0) TvContractCompat.PreviewProgramColumns.TYPE_TV_EPISODE else TvContractCompat.PreviewProgramColumns.TYPE_MOVIE)
                 .setIntentUri(Uri.parse(intent.toUri(Intent.URI_INTENT_SCHEME)))
-                .setWatchNextType(if (item.getBoolean("next")) TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT
+                .setWatchNextType(if (isNext) TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT
                     else TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
-                .setLastPlaybackPositionMillis(item.getInt("position"))
-                .setDurationMillis(item.getInt("duration"))
                 .setLastEngagementTimeUtcMillis(item.getLong("watched"))
+            if (!isNext && durationMs > 0) {
+                watchProgram.setLastPlaybackPositionMillis(item.getInt("position"))
+                watchProgram.setDurationMillis(durationMs)
+            }
             val previewProgram = PreviewProgram.Builder().setChannelId(channelId)
                 .setInternalProviderId(key).setTitle(item.getString("title")).setWeight(items.length() - i)
                 .setType(if (episode > 0) TvContractCompat.PreviewProgramColumns.TYPE_TV_EPISODE else TvContractCompat.PreviewProgramColumns.TYPE_MOVIE)
                 .setIntentUri(Uri.parse(intent.toUri(Intent.URI_INTENT_SCHEME)))
             if (episode > 0) {
-                watchProgram.setSeasonNumber(season).setEpisodeNumber(episode).setEpisodeTitle(item.optString("episodeTitle"))
-                previewProgram.setSeasonNumber(season).setEpisodeNumber(episode).setEpisodeTitle(item.optString("episodeTitle"))
+                watchProgram.setSeasonNumber(season).setEpisodeNumber(episode)
+                previewProgram.setSeasonNumber(season).setEpisodeNumber(episode)
+                val epTitle = item.optString("episodeTitle")
+                if (epTitle.isNotEmpty()) {
+                    watchProgram.setEpisodeTitle(epTitle)
+                    previewProgram.setEpisodeTitle(epTitle)
+                }
             }
-            val poster = artwork(item.optString("poster")).ifEmpty { artwork(item.optString("backdrop")) }
-            if (poster.isNotEmpty()) {
-                watchProgram.setPosterArtUri(Uri.parse(poster))
-                previewProgram.setPosterArtUri(Uri.parse(poster))
-            }
+            val poster = artwork(item.optString("poster"))
             val backdrop = artwork(item.optString("backdrop"))
             if (backdrop.isNotEmpty()) {
-                watchProgram.setThumbnailUri(Uri.parse(backdrop))
-                previewProgram.setThumbnailUri(Uri.parse(backdrop))
+                val bdUri = Uri.parse(backdrop)
+                watchProgram.setPosterArtUri(bdUri)
+                    .setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_16_9)
+                    .setThumbnailUri(bdUri)
+                previewProgram.setPosterArtUri(bdUri)
+                    .setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_16_9)
+                    .setThumbnailUri(bdUri)
+            } else if (poster.isNotEmpty()) {
+                val pUri = Uri.parse(poster)
+                watchProgram.setPosterArtUri(pUri)
+                    .setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_2_3)
+                previewProgram.setPosterArtUri(pUri)
+                    .setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_2_3)
             }
             upsert(context, watch, oldWatch.remove(key), watchProgram.build().toContentValues())
             upsert(context, preview, oldPreview.remove(key), previewProgram.build().toContentValues())

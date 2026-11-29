@@ -28,6 +28,9 @@
 #include "cenas.h"
 #include "deeplink.h"
 #include "android.h"
+#ifdef NV_ANDROID
+#include "admin.h"
+#endif
 #include "telefoneui.h"
 #include "diario.h"
 #include "travajuntos.h"
@@ -104,11 +107,15 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "rewatch.h"
 #include "rewatchui.h"
 #include "farolcompara.h"
+#include "faroldica.h"
 #include "farolgostoui.h"
 #include "ctxlista.h"
 #include "marco.h"
 #include <string.h>
 #include "home.h"
+#include "fileiras.h"
+#include "homefil.h"
+#include "homeestado.h"
 #include "trailer.h"
 #include "detail.h"
 #include "musicaui.h"
@@ -4898,6 +4905,7 @@ static void perfilAbrirSessao(int antes) {
   // #488: a troca espera o ciclo da conta antes de montar a Home nova.
   if (antes > 0 && antes != perfis_ativo()) desc_esperar_conta();
   sync_abrir_sessao(antes);
+  homeestado_iniciar();
   cat_cache_substituido();
   cat_ler_cache(perfilDirArte);
   debrid_abrir_sessao(perfis_sessao_geracao());
@@ -4923,6 +4931,34 @@ static void perfilAbrirSessao(int antes) {
 }
 
 static void fonteEmFoco(const Stream *s) { tbabrir_procurar_cedo(s, "source focused 1 s"); }
+static void dicaComparar(const char *imdb) {
+  int idx0 = imdb && imdb[0] ? cat_indice_por_imdb(imdb) : -1;
+  const CatItem *c0 = idx0 >= 0 ? cat_item(idx0) : NULL;
+  int idx1 = -1;
+  if (!c0) return;
+  for (int r = 0; r < cat_n_fileiras() && idx1 < 0; r++) {
+    const CatFileira *cf = cat_fileira(r);
+    if (!cf || (strcmp(cf->chave, "farol_gosto1") && strcmp(cf->chave, "farol_gosto2"))) continue;
+    for (int c = 0; c < cf->n; c++) {
+      int k = cf->ini + c;
+      const CatItem *ci = cat_item(k);
+      if (ci && ci->imdb[0] && strcmp(ci->imdb, c0->imdb) &&
+          !strcmp(ci->tipo, c0->tipo) && !cat_visto(ci)) { idx1 = k; break; }
+    }
+  }
+  if (idx1 < 0) {
+    for (int k = 0; k < cat_n(); k++) {
+      const CatItem *ci = cat_item(k);
+      if (ci && ci->imdb[0] && strcmp(ci->imdb, c0->imdb) &&
+          !strcmp(ci->tipo, c0->tipo) && !cat_visto(ci)) { idx1 = k; break; }
+    }
+  }
+  if (idx1 >= 0) {
+    int idxs[2] = { idx0, idx1 };
+    farolcompara_abrir_titulos(idxs, 2, NULL, 0);
+  }
+}
+
 int app_iniciar(const char *dirArte) {
   aioui_arte(dirArte);
   esportesui_recursos(dirArte);
@@ -4976,6 +5012,8 @@ int app_iniciar(const char *dirArte) {
   perfil_iniciar();
   caca_iniciar();
   homekit_iniciar();
+  faroldica_ao_comparar(dicaComparar);
+  faroldica_ao_escolha(resolver_abrir_escolha);
   // ANTES do primeiro sync e da primeira descoberta: salvos_aplicar_catalogo
   // marca `naLista` no catalogo do cache, entao o painel e a Biblioteca ja
   // abrem certos no primeiro quadro. Ler depois faria a lista local piscar.
@@ -5124,8 +5162,17 @@ static void deeplinkAbrir(const DeepLink *d) {
   int k = -1, i;
 #ifdef NV_ANDROID
   tvHomePending.tipo = DL_NENHUM;
-  if (d->tvProfile && (d->tvProfile != perfis_ativo() || !ajustes_tv_home() || perfil_infantil_ativo())) return;
-  if (d->tvProfile) tvHomePending = *d;
+  if (d->tvProfile) {
+    const ContaPerfil *cpTv = perfis_item_ativo();
+    if (d->tvProfile != perfis_ativo()) {
+      glem_aviso_curto(i18n("Troque para o perfil daquele título para abrir."));
+      return;
+    }
+    if (!ajustes_tv_home() || perfil_infantil_ativo() ||
+        (cpTv && cpTv->temPin) || admin_perfil_pin_definido(perfis_ativo()))
+      return;
+    tvHomePending = *d;
+  }
 #endif
   farolPendCancelar();
   cwTocarT = cwTocarE = 0; cwEspera = 0;
@@ -5146,6 +5193,12 @@ static void deeplinkAbrir(const DeepLink *d) {
   if (player_aberto() || player_retido()) player_encerrar();
   if (detail_aberto()) detail_fechar_seco();
   if (spainel_aberto()) spainel_fechar();
+  if (ctx_aberto()) ctx_abrir_sessao();
+  if (menu_aberto()) menu_fechar();
+  if (vertudo_aberta()) vertudo_fechar_seco();
+  if (spot_aberto()) spot_fechar();
+  if (farolcompara_aberto()) farolcompara_fechar();
+  if (resolver_aberto()) resolver_fechar();
   if (d->tipo == DL_BUSCA) {
     trocarTela(TELA_BUSCA); menu_definir_destino(MENU_BUSCAR);
     busca_definir_consulta(d->consulta);
@@ -5530,6 +5583,10 @@ void app_evento(const SDL_Event *e) {
       return;
     // MINIMIZED so chega aqui para soltar o gesto (main.c): nada mais o via.
     if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_MINIMIZED) return; }
+#ifdef NV_ANDROID
+  if (e->type == SDL_APP_WILLENTERBACKGROUND)
+    android_tv_home_agora(tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL);
+#endif
   // Quem ja pegou o controle nao quer que o app troque de tela sozinho: a
   // primeira tecla na Home cancela o "Abrir tocando" desta abertura.
   if (e->type == SDL_KEYDOWN && !mnAbriu && mnAppPronto()) mnAbriu = 1;
@@ -6047,7 +6104,7 @@ void app_evento(const SDL_Event *e) {
   // O MENU DO CARTAZ ABERTO DE DENTRO DA PAGINA DO TITULO (segurar OK nas
   // Recomendacoes, na filmografia ou na lista da saga): modal, por cima dela.
   if (detail_aberto() && ctx_aberto()) { ctx_evento(e); return; }
-  if (detail_aberto() && menu_aberto()) { menu_evento(e); return; }
+  if (detail_aberto() && menu_aberto()) { menu_evento(e); relogioFocoPedir(menu_pediu_relogio()); return; }
   if (detail_aberto()) {
     detail_evento(e);
     // CIMA no alto da pagina (controle sem tecla colorida): o mesmo painel.
@@ -6085,7 +6142,7 @@ void app_evento(const SDL_Event *e) {
   // ele ficava em ilha_evento, acima de todas elas, e engolia o Voltar que
   // fecharia a camada da frente (e dispensava um aviso que ninguem via).
   if (ilha_evento_dispensar(e)) return;
-  if (menu_aberto())   { menu_evento(e);   return; }
+  if (menu_aberto())   { menu_evento(e); relogioFocoPedir(menu_pediu_relogio()); return; }
   // "Ver tudo" fica ENTRE a home e o detalhe: ela cobre a home e o detalhe
   // cobre ela. Por isso vem depois do detalhe e antes do roteamento por tela.
   // O menu do cartaz fica ACIMA de tudo que a home mostra: ele e modal.
@@ -7272,6 +7329,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // "Ver tudo" da fileira da Biblioteca (#672) abre a Biblioteca inteira.
   if (tela == TELA_HOME && home_pediu_biblioteca()) {
     trocarTela(TELA_BIBLIOTECA); menu_definir_destino(MENU_BIBLIOTECA);
+    biblioteca_abrir_da_home(ajustes_fonte_biblioteca(), fil_ordem("library"), ov_ativa("library"));
   }
   // A lista de addons foi aberta DE Ajustes, entao o Back dela volta para
   // Ajustes. Cair na home aqui faria a pessoa refazer o caminho inteiro so
@@ -9077,7 +9135,8 @@ void app_atualizar(float dt, Uint32 agora) {
     case TELA_AJUSTES:    ajustes_atualizar(dt, agora);    break;
     case TELA_DIAGNOSTICO: diagnostico_atualizar(dt, agora); break;
     case TELA_LIVETV_DIAG: livetvdiag_atualizar(dt, agora); break;
-    default:              home_painel_aberto(spainel_aberto() || menu_aberto());
+    default:              home_sob_menu(!detail_aberto() && tela == TELA_HOME && menu_aberto() && !ajustes_menu_topo());
+                          home_painel_aberto(spainel_aberto() || menu_aberto());
                           home_atualizar(dt, agora);       break;
   }
   // TRAILER NO DESTAQUE: so com a home na frente de tudo. A lista e a mesma
@@ -9092,6 +9151,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // dos creditos, na volta a Home), nunca durante o filme.
   caca_passo(agora, !player_aberto());
   homekit_passo();
+  { char hkMsg[200]; if (homekit_consumir_aviso(hkMsg, sizeof hkMsg)) glem_aviso_curto(hkMsg); }
   if (tela == TELA_CACA) cacaui_atualizar(dt, agora);
   spainel_atualizar(dt, agora);
   recomenda_atualizar(dt, agora);

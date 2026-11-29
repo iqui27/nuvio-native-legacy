@@ -14,6 +14,7 @@ void biblioteca_retomar(void);
 void biblioteca_acao_barra(int); // iPhone: 10 = Ordenar, 11 = Filtrar (barra do sistema)
 void biblioteca_abrir_listas(void);
 void biblioteca_abrir_sessao(void); // foco/fonte transitorios; conserva preferencias
+void biblioteca_abrir_da_home(int fonteAjuste, int ordemFil, int ocultarVistos);
 void biblioteca_evento(const SDL_Event *e);
 void biblioteca_atualizar(float dt, Uint32 agora);
 void biblioteca_desenhar(Uint32 agora);

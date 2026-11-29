@@ -10,6 +10,7 @@
 void android_iniciar(void);
 void android_limpar_cache(void);
 void android_tv_home(int ready);
+void android_tv_home_agora(int ready);
 // Saved device mode: changes the existing Activity, without recreating native state.
 void android_interface_modo(int mobile);
 // Salva uma copia local do registro pelo seletor de arquivos do Android.

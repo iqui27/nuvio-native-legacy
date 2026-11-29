@@ -513,6 +513,7 @@ const ColFolder *col_por_catalogo(const char *base,const char *type,const char *
   const ColFolder *resultado = NULL;
   pthread_mutex_lock(&colTrava);
   for(int i=0;i<count;i++) {
+    if(PASTA(i).extra) continue;
     for(int s=0;s<PASTA(i).nSources;s++) {
       const ColSource *v=&PASTA(i).sources[s];
       const char *b = v->base[0] ? v->base : addons_base_por_id(v->addonId);

@@ -1054,6 +1054,25 @@ const char *socialvis_verbo(const SvEvento *ev) {
   }
 }
 
+const char *socialvis_verbo_curto(const SvEvento *ev) {
+  if (!ev) return "";
+  if (ev->sobreMinhaRec) return socialvis_verbo(ev);
+  if (ev->acao == SV_REACAO) {
+    return ev->reacao == SV_REAC_GOSTOU ? i18n("gostou")
+         : ev->reacao == SV_REAC_NAO    ? i18n("não gostou")
+         : i18n("achou mais ou menos");
+  }
+  if (ev->acao == SV_FIM && ev->eps > 1) {
+    static char buf[96];
+    const char *f = ev->reacao == SV_REAC_GOSTOU ? i18n("viu %d episódios e gostou")
+                  : ev->reacao == SV_REAC_NAO    ? i18n("viu %d episódios e não gostou")
+                  : i18n("assistiu %d episódios");
+    snprintf(buf, sizeof buf, f, ev->eps);
+    return buf;
+  }
+  return socialvis_verbo(ev);
+}
+
 void socialvis_status(const SvEvento *ev, char *dst, size_t tam) {
   char ep[24], q[48], falta[48];
   dst[0] = 0;

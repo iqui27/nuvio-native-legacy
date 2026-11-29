@@ -194,6 +194,7 @@ float fil_tipo_fator(int t) {
 int fil_origem_de(const char *chave) {
   if (!chave || !chave[0]) return FIL_ORIGEM_APP;
   if (!strcmp(chave, "continue_watching") ||
+      !strcmp(chave, "library") ||
       !strcmp(chave, HOME_ASSISTIU_CHAVE) ||
       !strcmp(chave, "social_activity") ||
       !strcmp(chave, "last_session") ||
@@ -824,6 +825,26 @@ void fil_remover(int i) {
     linhas[i].oculta = OC_PESSOA; linhas[i].visPessoal = 1; linhas[i].fila = 0;
     linhas[i].nova = 0;
     linhas[i].addVenceConta = 0;   // o add que a protegia acabou de ser desfeito
+    gravar();
+  }
+  pthread_mutex_unlock(&trava);
+}
+
+void fil_apagar_prefixo(const char *prefixo) {
+  size_t plen;
+  int mudou = 0, w = 0;
+  if (!prefixo || !prefixo[0]) return;
+  plen = strlen(prefixo);
+  pthread_mutex_lock(&trava);
+  garantir();
+  for (int i = 0; i < nLinhas; i++) {
+    if (!strncmp(linhas[i].chave, prefixo, plen)) { mudou = 1; continue; }
+    if (w != i) linhas[w] = linhas[i];
+    w++;
+  }
+  if (mudou) {
+    nLinhas = w;
+    revisao++;
     gravar();
   }
   pthread_mutex_unlock(&trava);

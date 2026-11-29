@@ -133,6 +133,13 @@ __attribute__((weak)) void farolsinal_uso_vista(int comExploracao, int fileiraPr
   (void)comExploracao;
   (void)fileiraPrincipal;
 }
+__attribute__((weak)) int faroldica_adotar_cena(const FarolCena *cena, int nCand,
+                                                const char *const *candImdb,
+                                                const char *const *candTipo,
+                                                const char *const *candTitulo) {
+  (void)cena; (void)nCand; (void)candImdb; (void)candTipo; (void)candTitulo;
+  return 0;
+}
 __attribute__((weak)) void farolsinal_uso_cena(int doServidor) {
   (void)doServidor;
 }
@@ -513,9 +520,10 @@ static int candAcha(const char *imdb) {
   for (i = 0; i < nCandAtivo; i++) if (!strcmp(refC[i].imdb, imdb)) return i;
   return -1;
 }
+static int mesmaObraImdb(const char *a, const char *b);
 static int emColecao(const char *imdb) {
   int i;
-  for (i = 0; i < nCwImdb; i++) if (!strcmp(cwImdb[i], imdb)) return 1;
+  for (i = 0; i < nCwImdb; i++) if (mesmaObraImdb(cwImdb[i], imdb)) return 1;
   return 0;
 }
 static void candDeItem(const CatItem *ci, int catIdx, int fontes, int flags) {
@@ -857,6 +865,15 @@ static int compor(long long agora, int perfil) {
       (llmHm == 0 || llmHm == hm)) {
     f = popularFilDeCena(&llmCena, llmCand, nLlmCand, nLlmCand, nova.fil);
     if (f > 0) nova.comporGen = farolcompor_home_geracao();
+    {
+      const char *cImdb[FAROL_COMPOR_CAND_MAX], *cTipo[FAROL_COMPOR_CAND_MAX], *cTit[FAROL_COMPOR_CAND_MAX];
+      for (int ci = 0; ci < nLlmCand && ci < FAROL_COMPOR_CAND_MAX; ci++) {
+        cImdb[ci] = llmCand[ci].imdb;
+        cTipo[ci] = llmCand[ci].tipo ? "series" : "movie";
+        cTit[ci]  = llmCand[ci].titulo;
+      }
+      faroldica_adotar_cena(&llmCena, nLlmCand, cImdb, cTipo, cTit);
+    }
   }
 
   if (f <= 0) {
@@ -1155,6 +1172,7 @@ typedef struct {
   int temCena;
   FarolUndoCena cena;
   int nFils;
+  int filPos[2];
   CatFileira fils[2];
   CatItem *itens;
   int nItens;
@@ -1297,11 +1315,13 @@ int farol_recusar_titulo(const char *imdb) {
   pthread_mutex_unlock(&travaCena);
 
   if (cat_n_fileiras && cat_fileira && cat_tirar_item_da_fileira) {
+    int snapFilPos[2] = { -1, -1 };
     for (r = 0; r < cat_n_fileiras(); r++) {
       const CatFileira *cf = cat_fileira(r);
       if (!cf || strncmp(cf->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1))
         continue;
       if (nSnapFils < 2) {
+        snapFilPos[nSnapFils] = r;
         snapFils[nSnapFils++] = *cf;
         totCatItens += cf->n;
       }
@@ -1320,6 +1340,7 @@ int farol_recusar_titulo(const char *imdb) {
           posSnap += copiados;
         }
         novo.nFils = nSnapFils;
+        memcpy(novo.filPos, snapFilPos, sizeof snapFilPos);
         memcpy(novo.fils, snapFils, sizeof snapFils);
         novo.itens = snapItens;
         novo.nItens = posSnap;
@@ -1386,24 +1407,37 @@ int farol_restaurar_titulo(const char *imdb) {
 
   if (local.nFils > 0 && local.itens && local.nItens > 0 &&
       cat_n_fileiras && cat_fileira && cat_definir_tudo) {
+    int ncAt = cat_n();
     int nfAt = cat_n_fileiras(), capFils = nfAt + local.nFils;
-    int capItens = cat_n() + local.nItens;
+    int capItens = ncAt + local.nItens;
     CatItem *lote = capItens > 0 ? malloc(sizeof(CatItem) * (size_t)capItens) : NULL;
     CatFileira *nfils = capFils > 0 ? malloc(sizeof(CatFileira) * (size_t)capFils) : NULL;
-    if (lote && nfils) {
+    unsigned char *usado = calloc((size_t)(ncAt > 0 ? ncAt : 1), 1);
+    if (lote && nfils && usado) {
       int r, f, outI = 0, outF = 0;
       unsigned selo = farol_selo();
       for (r = 0; r < nfAt; r++) {
         const CatFileira *cf = cat_fileira(r);
         CatFileira dst;
         int k;
-        if (!cf || !strncmp(cf->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1))
+        if (!cf) continue;
+        if (!strncmp(cf->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) {
+          for (k = 0; k < cf->n; k++) {
+            int srcIdx = cf->ini + k;
+            if (srcIdx >= 0 && srcIdx < ncAt) usado[srcIdx] = 1;
+          }
           continue;
+        }
         dst = *cf;
         dst.ini = outI;
         dst.n = 0;
         for (k = 0; k < cf->n && outI < capItens; k++) {
-          if (cat_copiar_item(cf->ini + k, &lote[outI])) { outI++; dst.n++; }
+          int srcIdx = cf->ini + k;
+          if (cat_copiar_item(srcIdx, &lote[outI])) {
+            outI++;
+            dst.n++;
+            if (srcIdx >= 0 && srcIdx < ncAt) usado[srcIdx] = 1;
+          }
         }
         if (dst.n > 0 && outF < capFils) nfils[outF++] = dst;
       }
@@ -1418,7 +1452,9 @@ int farol_restaurar_titulo(const char *imdb) {
           dst.n++;
         }
         if (dst.n <= 0) continue;
-        if (!strcmp(dst.chave, "farol_gosto1")) {
+        if (local.filPos[f] >= 0) {
+          para = local.filPos[f] > outF ? outF : local.filPos[f];
+        } else if (!strcmp(dst.chave, "farol_gosto1")) {
           para = 0;
           for (r = 0; r < outF; r++)
             if (!strcmp(nfils[r].chave, "continue_watching")) { para = r + 1; break; }
@@ -1431,11 +1467,15 @@ int farol_restaurar_titulo(const char *imdb) {
         nfils[para] = dst;
         outF++;
       }
+      for (r = 0; r < ncAt && outI < capItens; r++) {
+        if (!usado[r] && cat_copiar_item(r, &lote[outI])) outI++;
+      }
       if (outI > 0 && outF > 0) {
         cat_definir_tudo(lote, outI, nfils, outF);
         restaurou = 1;
       }
     }
+    free(usado);
     free(lote);
     free(nfils);
   }

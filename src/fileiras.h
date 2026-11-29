@@ -254,6 +254,7 @@ int  fil_n_capacidade(void); // catalogue slots used, excluding app/collections
 // home estava cheia. Quem chama mostra "home cheia" nesse caso.
 int  fil_adicionar(int i, int *estado);
 void fil_remover(int i);
+void fil_apagar_prefixo(const char *prefixo);
 // Ligada alem do limite que NAO foi posta na fila pela pessoa vira "fora".
 // Chamar ao abrir a folha. Ver a definicao para a protecao da vaga garantida.
 void fil_normalizar(void);

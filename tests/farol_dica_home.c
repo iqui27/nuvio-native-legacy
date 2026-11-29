@@ -212,6 +212,9 @@ void gfx_vidro_ou_solido(GfxRect r, float ra, float d, float a,
                          float cr, float cg, float cb, float ca) {
   (void)r; (void)ra; (void)d; (void)a; (void)cr; (void)cg; (void)cb; (void)ca;
 }
+void gfx_vidro_elevacao(GfxRect r, float f, float a) {
+  (void)r; (void)f; (void)a;
+}
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) {
   (void)r; (void)n; (void)cr; (void)cg; (void)cb; (void)ca;
 }
@@ -414,6 +417,10 @@ int main(void) {
   focoHero = 0; foco.fileira = r1; foco.coluna = 0;
   // Pressao longa OK bloqueada no cartao de dica (nao abre ctx_abrir(-1))
   assert(foco_pode_pressao_longa() == 0);
+  teclaDown(SDLK_RETURN);
+  fakeTicks += NV_HOLD_MS;
+  teclaUp(SDLK_RETURN);
+  assert(home_pediu_abrir() == 0 && home_pediu_tocar() == 0 && dicaSalva == 0);
   stubOrigemChamou = 0;
   teclaCurta(SDLK_RETURN);
   assert(home_pediu_abrir() == 1);

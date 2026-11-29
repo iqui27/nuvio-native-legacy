@@ -12,7 +12,7 @@
 #define N(a) ((int)(sizeof a / sizeof *a))
 // Rows that exist in TELA but only some builds show (foraDestaPlataforma #ifdef).
 static const int PLATAFORMA[] = {
-  AJ_INTERFACE_MODO,                                  // touch builds
+  AJ_INTERFACE_MODO, AJ_MENU_ESPORTES,                // touch builds
   AJ_TECLADO_ANDROID,                                 // system keyboard builds
   AJ_DV7, AJ_HDR10P_STRIP,                            // webOS / DV7 conversion builds
   AJ_TV_HOME, AJ_PLAYER_EXTERNO, AJ_PLAYER_ANIME,     // Android (#501)
@@ -32,6 +32,7 @@ static const int REMOVIDA[] = {
   AJ_DET_TRAILER_SOM,  // #509: one sound switch (AJ_HERO_TRAILER_SOM), migration only
   AJ_RELOGIO_POS,      // 7d69643a: the clock island is always top right
   AJ_HDR_INTERFACE,    // c09e7470a: experimental HDR menus removed, getter returns 0
+  AJ_BORDA_FOCO,       // 2.1: retired in favor of unified scale + elevation focus
   // 2.0.5 (owner, 12/10): depth is one switch plus one intensity. The per-place
   // and edge keys stay for sync; no renderer reads them (only the 2.1 Pencil
   // page listed them, as switches that changed nothing).
@@ -83,6 +84,7 @@ int main(void) {
   dados_iniciar(dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); player_dir(dir); fontefalha_dir(dir);
   ajustes_iniciar(); assert(gravar());
   percorrer();
+#ifdef NV_TOUCH_UI
   assert(visto[AJ_MENU_ESPORTES]);
   assert(somenteDesteAparelho(AJ_MENU_ESPORTES));
   assert(ajustes_menu_esportes());
@@ -92,6 +94,9 @@ int main(void) {
   assert(!ajustes_menu_esportes());
   focarOpcao(AJ_MENU_ESPORTES); key(SDLK_RETURN);
   assert(ajustes_menu_esportes());
+#else
+  assert(!visto[AJ_MENU_ESPORTES]);
+#endif
 
   int falhas = 0, rotas = 0;
   for (int c = 0; c < N(CAT21); c++) {

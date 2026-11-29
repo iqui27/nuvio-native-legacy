@@ -67,7 +67,10 @@ static int lerFonte(const char *s, const char *se, ColSource *a, HkKit *k,
     a->tmdbId = (long)js_num(s, se, "tmdbId", 0.0);
     js_texto(s, se, "mediaType", a->midia, sizeof a->midia);
     js_texto(s, se, "sortBy", a->ordenar, sizeof a->ordenar);
-    if (!js_bruto(s, se, "filters", a->filtros, sizeof a->filtros) || a->filtros[0] != '{') a->filtros[0] = 0;
+    if (!js_bruto(s, se, "filters", a->filtros, sizeof a->filtros) ||
+        a->filtros[0] != '{' || strlen(a->filtros) >= sizeof a->filtros - 1 ||
+        !completo(a->filtros))
+      a->filtros[0] = 0;
     if (a->tmdbId < 0) { k->pulFonte++; return 0; }
     if (!a->title[0]) snprintf(a->title, sizeof a->title, "%s", a->tmdbTipo[0] ? a->tmdbTipo : "TMDB");
     snprintf(a->prov, sizeof a->prov, "tmdb");
@@ -256,7 +259,7 @@ char *hk_serializar(const HkKit *k) {
           if (a->tmdbId) campoNum(&o, "tmdbId", a->tmdbId);
           campo(&o, "mediaType", a->midia);
           campo(&o, "sortBy", a->ordenar);
-          if (a->filtros[0] == '{') { poeS(&o, ",\"filters\":"); poeS(&o, a->filtros); }
+          if (a->filtros[0] == '{' && completo(a->filtros)) { poeS(&o, ",\"filters\":"); poeS(&o, a->filtros); }
         } else if (!strcmp(a->prov, "trakt")) {
           campoNum(&o, "traktListId", a->traktLista);
           campo(&o, "mediaType", a->midia);

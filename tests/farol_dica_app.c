@@ -201,6 +201,7 @@ int trailer_aberto(void) { return 0; }
 int trailer_dono(void) { return 0; }
 void trailer_fechar(void) {}
 int ctx_aberto(void) { return 0; }
+void ctx_abrir_sessao(void) {}
 void ctx_abrir(int i) { (void)i; }
 void ctx_abrir_fileira(const char *c, const char *t) { (void)c; (void)t; }
 void ctx_abrir_filmenu(const char *c, const char *t, const char *p, int v) {
@@ -212,6 +213,8 @@ void vertudo_abrir(const char *a, const char *b, const char *c, const char *d) {
   (void)a; (void)b; (void)c; (void)d;
 }
 void vertudo_colecao(const ColFolder *f) { (void)f; }
+int vertudo_aberta(void) { return 0; }
+void vertudo_fechar_seco(void) {}
 int homevazio_ativo(int n) { return n <= 0; }
 int homevazio_evento(const SDL_Event *e) { (void)e; return 0; }
 void cachearte_limpar_referencias_grupo(int g) { (void)g; }
@@ -354,6 +357,20 @@ static void detail_fechar_seco_(void) {
 void detail_fechar_seco(void) { detail_fechar_seco_(); }
 static int spainel_aberto(void) { return 0; }
 static void spainel_fechar(void) {}
+static int spot_aberto(void) { return 0; }
+static void spot_fechar(void) {}
+static int farolcompara_aberto(void) { return 0; }
+static void farolcompara_fechar(void) {}
+static int resolver_aberto(void) { return 0; }
+static void resolver_fechar(void) {}
+static void cenas_armar(const char *imdb, int t, int e, int seg, int dur) {
+  (void)imdb; (void)t; (void)e; (void)seg; (void)dur;
+}
+static int cenas_aplicar_ao_abrir(void) { return 0; }
+static int mnArmado = 0;
+static Uint32 mnArmadoEm = 0;
+static void player_passivo_armar(void) {}
+static void mnAoAbrirPlayer(int abrindoPassivo) { (void)abrindoPassivo; }
 static int player_retido(void) { return 0; }
 static void player_encerrar(void) { espPlayerEncerrar++; stubPlayerAberto = 0; }
 static void preparoInvalidar(void) {}

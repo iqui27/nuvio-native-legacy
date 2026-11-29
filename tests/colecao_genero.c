@@ -70,7 +70,7 @@ int shot_collection(const ColSource *s, const char *base, NvPerfilSessao sessao,
 const char *shot_tmdb_key(void) { return ""; }
 const char *shot_trakt_client(void) { return ""; }
 static char openedGenre[96];
-static int openedPage, requiredGenre, optionsAvailable = 1;
+static int openedPage, requiredGenre, optionsAvailable = 1, includeNone = 0, singleNone = 0, testItemCount = 2;
 void shot_filter_from(const char *base, const char *type, const char *id,
                       const char *genre, int page) {
   (void)base; (void)type; (void)id;
@@ -78,7 +78,7 @@ void shot_filter_from(const char *base, const char *type, const char *id,
   snprintf(openedGenre, sizeof openedGenre, "%s", genre ? genre : "");
 }
 void shot_provider_from(const ColSource *s, int page) { (void)s; (void)page; }
-int shot_vt_n(void) { return 0; }
+int shot_vt_n(void) { return testItemCount; }
 int shot_vt_item(int i, CatItem *dst) { (void)i; (void)dst; return 0; }
 #undef txt_linha_corta
 TxtLinha shot_text(TxtEstilo style, const char *s, int r, int g, int b, int a, float width) {
@@ -93,7 +93,16 @@ int test_genre_required(const char *base, const char *tipo, const char *id) {
 int test_genre_options(const char *base, const char *tipo, const char *id,
                             char (*out)[128], int max) {
   (void)base; (void)tipo; (void)id;
-  if (!optionsAvailable || !out || max < 2) return 0;
+  if (!optionsAvailable || !out || max < 1) return 0;
+  if (singleNone) { snprintf(out[0], 128, "None"); return 1; }
+  if (includeNone && max >= 4) {
+    snprintf(out[0], 128, "None");
+    snprintf(out[1], 128, "All");
+    snprintf(out[2], 128, "Action");
+    snprintf(out[3], 128, "Comedy");
+    return 4;
+  }
+  if (max < 2) return 0;
   snprintf(out[0], 128, "Action");
   snprintf(out[1], 128, "Comedy");
   return 2;
@@ -155,6 +164,48 @@ int main(void) {
     // genre of the same catalog does not reuse the first list.
     const ColFolder *f = col_por_catalogo("https://addon.example", "movie", "popular");
     assert(f && f->nSources == 2 && !strcmp(f->sources[1].genre, "Comedy"));
+  }
+
+  // #700 / Onda 3: None/All normalization & deduplication, empty-grid trap guard,
+  // Left boundary -> sidebar, and catalog "Ver tudo" (collection == NULL) genre filter.
+  {
+    SDL_Event e = {0}; e.type = SDL_KEYDOWN;
+    includeNone = 1; requiredGenre = 0; optionsAvailable = 1;
+    vertudo_colecao(&pasta);
+    assert(genTem() && genN == 2); // All/None stripped when optional
+    assert(!strcmp(genOps[0], "Action") && !strcmp(genOps[1], "Comedy"));
+
+    requiredGenre = 1; fontes[0].genre[0] = 0;
+    vertudo_colecao(&pasta);
+    assert(genTem() && genN == 4 && genSel == 0);
+    assert(!strcmp(openedGenre, "None")); // raw "None" kept in URL
+    assert(!strcmp(genRotulo(), i18n("Todos"))); // UI renders normalized "Todos"
+
+    // Empty grid must NOT trap focus on DOWN
+    tabFocus = 3; testItemCount = 0;
+    e.key.keysym.sym = SDLK_DOWN; vertudo_evento(&e);
+    assert(tabFocus == 3);
+    testItemCount = 2;
+    vertudo_evento(&e);
+    assert(tabFocus == 0);
+
+    // LEFT at leftmost boundary opens sidebar
+    tabFocus = 3; (void)vertudo_pediu_menu();
+    e.key.keysym.sym = SDLK_LEFT; vertudo_evento(&e);
+    assert(vertudo_pediu_menu());
+
+    // Single required option hides chip while still passing required value
+    singleNone = 1;
+    vertudo_colecao(&pasta);
+    assert(!genTem() && genAtivo && !strcmp(openedGenre, "None"));
+    singleNone = 0; includeNone = 0;
+
+    // Catalog "Ver tudo" (collection == NULL) enables genre chip & applies filter
+    requiredGenre = 0; optionsAvailable = 1;
+    vertudo_abrir("https://other.example", "movie", "trending", "Trending");
+    assert(!collection && genTem() && genSel == -1);
+    tabFocus = 3; e.key.keysym.sym = SDLK_RETURN; vertudo_evento(&e);
+    assert(genSel == 0 && !strcmp(openedGenre, "Action"));
   }
   puts("colecao_genero: PASS");
   return 0;

@@ -35,7 +35,8 @@ fail=0
 for name in AJ_DESCOBRIR ajustes_local_descobrir ajustes_descobrir_na_busca \
             AJ_DET_TRAILER_SOM AJ_RELOGIO_POS ajustes_relogio_pos AJ_HDR_INTERFACE \
             AJ_PROF_BORDA AJ_PROF_COBERTURA AJ_PROF_POSTERS AJ_PROF_CW AJ_PROF_EPS \
-            AJ_PROF_ELENCO AJ_PROF_TRAILERS ajustes_profundidade_borda ajustes_profundidade_cobertura; do
+            AJ_PROF_ELENCO AJ_PROF_TRAILERS ajustes_profundidade_borda ajustes_profundidade_cobertura \
+            AJ_BORDA_FOCO ajustes_borda_foco; do
   users="$(grep -lw "$name" src/*.c src/*.h src/*.inc src/*/*.c 2>/dev/null |
            grep -v '^src/ajustes' | grep -v '^src/idioma' || true)"
   if [ -n "$users" ]; then echo "FAIL: removed $name is still read by: $users"; fail=1; fi

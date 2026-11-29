@@ -15,6 +15,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__GNUC__) || defined(__clang__)
+#define HA_OPCIONAL __attribute__((weak))
+#else
+#define HA_OPCIONAL
+#endif
+extern int      farolsinal_recusado_imdb(const char *imdb) HA_OPCIONAL;
+extern unsigned farolsinal_recusa_rev(void) HA_OPCIONAL;
+extern unsigned cat_revisao_conteudo(void) HA_OPCIONAL;
+extern int      ajustes_cw_concluido(void) HA_OPCIONAL;
+extern int      seguro_perfil_ativo(void) HA_OPCIONAL;
+
 #define HIST_MAX 32
 #define HIST_LOTE 128
 #define REDE_INTERVALO_MS 60000u
@@ -41,6 +52,10 @@ static unsigned revisao;
 
 static const CatItem *item(int i) {
   return i >= 0 && i < cat_n() ? cat_item(i) : NULL;
+}
+
+static int recusado(const CatItem *c) {
+  return c && c->imdb[0] && farolsinal_recusado_imdb && farolsinal_recusado_imdb(c->imdb);
 }
 
 static int tipoValido(const CatItem *c) {
@@ -92,9 +107,10 @@ static const CatItem *semente(int reiniciar, int infantil, int *pendente) {
     pos = 0;
     melhor = -1;
     maisRecente = 0;
+    double frac = (ajustes_cw_concluido ? ajustes_cw_concluido() : 90) / 100.0;
     for (int j = 0; j < n; j++) {
       const ProgRegistro *p = &reg[j];
-      if (p->tocou == 0 || p->durSeg <= 0 || p->posSeg < p->durSeg * 0.9) continue;
+      if (p->tocou == 0 || p->durSeg <= 0 || p->posSeg < p->durSeg * frac) continue;
       int i = cat_indice_por_imdb_tipo(p->contentId, p->tipo);
       const CatItem *c = item(i);
       if (tipoValido(c) && c->titulo[0] &&
@@ -155,7 +171,7 @@ static int montar(const CatItem *base, const MapaRecomendacoes *rec, int infanti
     int remoto = rec->n ? recIndice(c, rec) : -1;
     if (remoto >= 0) *noCatalogo |= 1u << remoto;
     if (!c->titulo[0] || !c->poster[0] || c->progresso > 0 || mesmoTitulo(c, base) ||
-        (infantil && !perfil_infantil_classif_ok(c->classificacao))) continue;
+        recusado(c) || (infantil && !perfil_infantil_classif_ok(c->classificacao))) continue;
     int pontos = remoto < 0 ? 0 : (MAPA_REC_MAX - remoto + MAPA_GEN_MAX) * 128, j;
     if (!pontos && nGen) {
       MapaEtiqueta cg[MAPA_GEN_MAX];
@@ -185,20 +201,25 @@ static int montar(const CatItem *base, const MapaRecomendacoes *rec, int infanti
     notas[j] = pontos;
     saida[j] = i;
   }
-  *comTmdb = n > 0 && notas[0] >= PONTOS_TMDB;
+  {
+    int tmdbN = 0;
+    while (tmdbN < n && notas[tmdbN] >= PONTOS_TMDB) tmdbN++;
+    *comTmdb = tmdbN;
+  }
   return n;
 }
 
 static int acrescentarRemotos(const MapaRecomendacoes *rec, const CatItem *base,
                               unsigned noCatalogo, NvPerfilSessao sessao, unsigned *cat,
-                              int saida[HOME_ASSISTIU_MAX]) {
-  CatItem *lote = calloc((size_t)(rec->n < HOME_ASSISTIU_MAX ? rec->n : HOME_ASSISTIU_MAX),
-                         sizeof *lote);
+                              int saida[HOME_ASSISTIU_MAX], int limite) {
+  if (limite <= 0) return 0;
+  if (limite > HOME_ASSISTIU_MAX) limite = HOME_ASSISTIU_MAX;
+  CatItem *lote = calloc((size_t)(rec->n < limite ? rec->n : limite), sizeof *lote);
   ProgRegistro prog[HIST_MAX];
   int n = 0;
   if (!lote) return 0;
   int nProg = prog_ler(prog, HIST_MAX);
-  for (int i = 0; i < rec->n && n < HOME_ASSISTIU_MAX; i++) {
+  for (int i = 0; i < rec->n && n < limite; i++) {
     const MapaObra *o = &rec->obras[i].obra;
     CatItem *c = &lote[n];
     int j;
@@ -207,7 +228,7 @@ static int acrescentarRemotos(const MapaRecomendacoes *rec, const CatItem *base,
     if (idbase_e_imdb(o->imdb)) snprintf(c->imdb, sizeof c->imdb, "%s", o->imdb);
     else snprintf(c->imdb, sizeof c->imdb, "tmdb:%ld", o->tmdb);
     snprintf(c->tipo, sizeof c->tipo, "%s", o->tipo);
-    if (mesmoTitulo(c, base) || cat_visto(c)) continue;
+    if (mesmoTitulo(c, base) || cat_visto(c) || recusado(c)) continue;
     for (j = 0; j < n; j++) if (mesmoTitulo(c, &lote[j])) break;
     if (j < n) continue;
     for (j = 0; j < nProg; j++)
@@ -263,7 +284,7 @@ static void recomendacoes(const Consulta *q, const char *chave, uint32_t agora,
     *saida = remotos;
   } else if (ocupada) {
     // O fim do trabalho muda remotoRev.
-  } else if (pedida && agora - ultimoPedido < intervalo) {
+  } else if (mesmoContexto && agora - ultimoPedido < intervalo) {
     *aguarda = intervalo;
   } else if (q->tmdb > 0 || idbase_e_imdb(q->id)) {
     consulta = *q;
@@ -281,19 +302,23 @@ static void recomendacoes(const Consulta *q, const char *chave, uint32_t agora,
 
 unsigned home_assistiu_passo(uint32_t agora) {
   static NvPerfilSessao ultimaSessao;
-  static unsigned ultimoCat, ultimoRemoto;
+  static unsigned ultimoCat, ultimoConteudo, ultimoRemoto, ultimoRecusa;
   static int ultimoLigado, ultimoInfantil, ultimaRede, pendente;
   static uint32_t aguarda;
   static char ultimoIdioma[12];
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
-  unsigned cat = cat_revisao_itens(), remoto = __atomic_load_n(&remotoRev, __ATOMIC_ACQUIRE);
-  int ligado = farolsinal_recomendar(), infantil = perfil_infantil_ativo();
+  unsigned cat = cat_revisao_itens(), conteudo = cat_revisao_conteudo ? cat_revisao_conteudo() : 0;
+  unsigned remoto = __atomic_load_n(&remotoRev, __ATOMIC_ACQUIRE);
+  unsigned recusa = farolsinal_recusa_rev ? farolsinal_recusa_rev() : 0;
+  int seguro = seguro_perfil_ativo ? seguro_perfil_ativo() : 0;
+  int ligado = farolsinal_recomendar() && !seguro, infantil = perfil_infantil_ativo();
   const char *chave = desc_chave_tmdb(), *idioma = desc_tmdb_idioma();
   int rede = chave[0] != 0;
-  int reiniciar = sessao != ultimaSessao || cat != ultimoCat ||
+  int reiniciar = sessao != ultimaSessao || cat != ultimoCat || conteudo != ultimoConteudo ||
                  ligado != ultimoLigado || infantil != ultimoInfantil;
-  if (!reiniciar && !pendente && remoto == ultimoRemoto && rede == ultimaRede &&
-      !strcmp(ultimoIdioma, idioma) && (!aguarda || agora - ultimoPedido < aguarda))
+  if (!reiniciar && !pendente && remoto == ultimoRemoto && recusa == ultimoRecusa &&
+      rede == ultimaRede && !strcmp(ultimoIdioma, idioma) &&
+      (!aguarda || agora - ultimoPedido < aguarda))
     return revisao;
   int saida[HOME_ASSISTIU_MAX], n = 0;
   char titulo[sizeof tituloSemente] = "";
@@ -314,11 +339,22 @@ unsigned home_assistiu_passo(uint32_t agora) {
         recomendacoes(&q, chave, agora, &rec, &aguarda);
       }
       n = montar(base, &rec, infantil, saida, &comTmdb, &noCatalogo);
-      if (!comTmdb && !infantil && rec.n && cat == cat_revisao_itens()) {
-        int novos = acrescentarRemotos(&rec, base, noCatalogo, sessao, &cat, saida);
-        if (novos) { n = novos; comTmdb = 1; }
+      if (!infantil && rec.n && comTmdb < HOME_ASSISTIU_MAX && cat == cat_revisao_itens()) {
+        int fallback[HOME_ASSISTIU_MAX], nFall = n - comTmdb;
+        int remOut[HOME_ASSISTIU_MAX], novos;
+        if (nFall > 0) memcpy(fallback, saida + comTmdb, (size_t)nFall * sizeof *fallback);
+        novos = acrescentarRemotos(&rec, base, noCatalogo, sessao, &cat,
+                                   remOut, HOME_ASSISTIU_MAX - comTmdb);
+        if (novos > 0) {
+          int dst = comTmdb;
+          memcpy(saida + dst, remOut, (size_t)novos * sizeof *remOut);
+          dst += novos;
+          comTmdb += novos;
+          for (int f = 0; f < nFall && dst < HOME_ASSISTIU_MAX; f++) saida[dst++] = fallback[f];
+          n = dst;
+        }
       }
-      if (comTmdb) snprintf(titulo, sizeof titulo, "%s", base->titulo);
+      if (comTmdb > 0) snprintf(titulo, sizeof titulo, "%s", base->titulo);
     }
   }
   if (!nv_perfil_sessao_atual(sessao) || cat != cat_revisao_itens()) { n = 0; titulo[0] = 0; }
@@ -331,7 +367,9 @@ unsigned home_assistiu_passo(uint32_t agora) {
   }
   ultimaSessao = sessao;
   ultimoCat = cat;
+  ultimoConteudo = conteudo;
   ultimoRemoto = remoto;
+  ultimoRecusa = recusa;
   ultimoLigado = ligado;
   ultimoInfantil = infantil;
   ultimaRede = rede;
