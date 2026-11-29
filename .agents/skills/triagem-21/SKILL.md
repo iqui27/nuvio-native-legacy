@@ -44,7 +44,7 @@ Skip only items falling into these explicit exclusions (report them under **In p
 - **Explicit skip/blocked labels:** `devin: skip`, `status: in progress`, `status: blocked`, `status: needs TV test`, or `status: fix in next release`. Apply these exclusions across a linked issue/PR pair: a blocking label on either item blocks both; do not route around `devin: skip` by taking its linked issue.
 - **Active external workflows & locked files:** external Draft PRs, active multi-host UI/Pencil implementation branches (`lote/fluxo*`, `ux21/*` unless marked `devin: ready`), or any PR/issue touching files actively locked by local agents (check open PR file overlaps and latest Poke log entries — e.g., if `lote/fluxo00-*` locks `src/text.c`, defer other PRs modifying `src/text.c`).
 - **Hardware-only / capture-only tasks:** work requiring physical LG C9, Samsung Tizen TV, or external 1920x1080 screenshot capture rigs unavailable in the cloud VM.
-- **Visual merge guardrail:** you may review or fix compilation/lint/gate checks on non-colliding PRs, but **never auto-merge** PRs changing UI layout, focus/Back behavior, keyboards, animations, or shaders without attached 1920x1080 captures and visual approval.
+- **Visual merge guardrail:** you may review or fix compilation/lint/gate checks on non-colliding PRs, but **never auto-merge** PRs changing UI layout, focus/Back behavior, keyboards, animations, or shaders without attached 1920x1080 captures and visual approval; motion and boot shader changes also require real-TV FPS proof.
 
 ## 3. Rank candidate next actions
 Evaluate all non-excluded candidates in strict priority order:
