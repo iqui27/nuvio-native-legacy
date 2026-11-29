@@ -24,6 +24,8 @@ void sessao_passo(unsigned agora) { (void)agora; }
 void sessao_login_comecar(void) {}
 void sessao_login_email(const char *usuario, const char *segredo) { (void)usuario; (void)segredo; }
 void sessao_login_email_cancelar(void) {}
+void sessao_login_ui_email(void) {}
+void sessao_login_ui_qr(void) {}
 const char *sessao_erro_email(void) { return ""; }
 SesEmailErro sessao_erro_email_classe(void) { return SES_EMAIL_ERRO_NENHUM; }
 SesQrMotivo sessao_qr_motivo(void) { return SES_QR_OK; }
