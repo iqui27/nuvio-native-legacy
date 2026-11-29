@@ -1,5 +1,6 @@
 #include "ajustes.h"
 #include "dados.h"
+#include "entrada_texto.h"
 #include "login.h"
 #include "sistexto.h"
 #include "teclado.h"
@@ -113,6 +114,13 @@ static void alfabetos(void) {
   assert(!teclado_texto()[0]);
   tecla(SDLK_ESCAPE, 0);
 
+  teclado_abrir_fluxo00(TECLADO_TIPO_EMAIL, "Email", "", 80, "a", "");
+  assert(teclado_teste_colunas() == 9 && teclado_teste_glifo() == 'a');
+  int ultimaLetraEmail = (int)strlen(email) - 1;
+  teclado_teste_foco(ultimaLetraEmail / 9, ultimaLetraEmail % 9);
+  assert(teclado_teste_glifo() == '+');
+  tecla(SDLK_ESCAPE, 0);
+
   formulario();
   editarSenha();
   for (int indice = 0; senha[indice]; indice++) {
@@ -167,6 +175,14 @@ static void eventoSistema(const char *mensagem) {
   login_atualizar(0.016f, SDL_GetTicks());
 }
 
+static void fecharSistemaSDL(int ambiguo) {
+  SDL_Event evento = { .type = texto_sistema_evento() };
+  evento.user.code = TS_EV_FIM;
+  evento.user.data2 = ambiguo ? (void *)1 : NULL;
+  login_evento(&evento);
+  login_atualizar(0.016f, SDL_GetTicks());
+}
+
 static void modoSistema(int modo) {
   char ajustes[64];
   snprintf(ajustes, sizeof ajustes, "idioma 1\ntecladoAndroidLocal %d\n", modo);
@@ -203,6 +219,10 @@ static void sistema(void) {
   assert(login_teste_modo_email() && !strcmp(login_teste_foco(), "Password") && !teclado_texto()[0]);
   tecla(SDLK_RETURN, 0);
   assert(!strcmp(teclado_texto(), "Ab3#xy"));
+  st_teste_evento("T");
+  fecharSistemaSDL(1);
+  assert(teclado_aberto() && !teclado_credencial_ime() && teclado_mascarado() && !teclado_texto()[0]);
+  assert(teclado_foco_tipo() == TECLADO_FOCO_ACOES && !login_teste_foco()[0]);
   tecla(SDLK_ESCAPE, 0);
   tecla(SDLK_ESCAPE, 1);
   assert(login_teste_modo_email() && !strcmp(login_teste_foco(), "Password") && st_dono() != ST_TECLADO);
@@ -254,8 +274,40 @@ static void sistema(void) {
   st_teste_ligar(1);
   tecla(SDLK_RETURN, 0);
   assert(teclado_credencial_ime() == TECLADO_TIPO_EMAIL);
-  eventoSistema("X");
+  st_teste_evento("Tdraft@example.test");
+  fecharSistemaSDL(1);
+  assert(teclado_aberto() && !teclado_credencial_ime() && !login_teste_foco()[0]);
+  assert(st_dono() == ST_DONO_NENHUM && teclado_foco_tipo() == TECLADO_FOCO_ACOES);
+  assert(!strcmp(teclado_texto(), "draft@example.test"));
+  tecla(SDLK_RETURN, 0);
+  assert(teclado_aberto() && teclado_mascarado());
+  tecla(SDLK_ESCAPE, 0);
+  assert(!teclado_aberto() && !strcmp(login_teste_foco(), "Password"));
+  tecla(SDLK_UP, 0);
+  tecla(SDLK_RETURN, 0);
+  assert(!strcmp(teclado_texto(), "draft@example.test"));
+  tecla(SDLK_LEFT, 0);
+  tecla(SDLK_DOWN, 0);
+  tecla(SDLK_RETURN, 0);
+  assert(teclado_credencial_ime() == TECLADO_TIPO_EMAIL);
+  st_teste_evento("Tdescartar");
+  fecharSistemaSDL(0);
   assert(!strcmp(login_teste_foco(), "Email"));
+  tecla(SDLK_RETURN, 0);
+  assert(!strcmp(teclado_texto(), "draft@example.test"));
+  tecla(SDLK_LEFT, 0);
+  tecla(SDLK_DOWN, 0);
+  tecla(SDLK_RETURN, 0);
+  assert(teclado_credencial_ime() == TECLADO_TIPO_EMAIL);
+  eventoSistema("Tback@example.test");
+  fecharSistemaSDL(1);
+  assert(teclado_aberto() && !teclado_credencial_ime() && teclado_foco_tipo() == TECLADO_FOCO_ACOES);
+  assert(!strcmp(teclado_texto(), "back@example.test"));
+  tecla(SDLK_ESCAPE, 0);
+  assert(!teclado_aberto() && !strcmp(login_teste_foco(), "Email"));
+  tecla(SDLK_RETURN, 0);
+  assert(!strcmp(teclado_texto(), "draft@example.test"));
+  tecla(SDLK_ESCAPE, 0);
   st_teste_ligar(0);
   teclado_teste_modos(-1, -1, -1);
 }
