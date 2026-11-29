@@ -609,7 +609,10 @@ enum { MOT_FICA, MOT_EXCLUIDA, MOT_FILTRO, MOT_FORA_CACHE, MOT_INFORMATIVA, MOT_
 static int foraCacheNoAuto(const Stream *s) {
   if (!s->foraCache) return 0;
   if (s->url[0] || !s->infoHash[0] || s->foraDebrid) return 1;
-  return !debrid_ativo();
+  // Real-Debrid has no read-only cache question: its resolve adds the magnet
+  // and leaves a not-ready torrent downloading in the account. With it active
+  // (it is asked first) the add-on's "not cached" keeps the source out.
+  return !debrid_ativo() || debrid_servico_disponivel(DEBRID_RD);
 }
 static int motivoForaDoAuto(int i, const FonteFiltroConfig *filtro) {
   if (automaticaExcluida(i) ||

@@ -294,6 +294,11 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
       "{\"id\":2,\"path\":\"/Show.S02E04.1080p.mkv\",\"bytes\":2000000000,\"selected\":1},"
       "{\"id\":3,\"path\":\"/Show.S02E05.1080p.mkv\",\"bytes\":1900000000,\"selected\":1}],"
       "\"links\":[\"https://real-debrid.com/d/L4\",\"https://real-debrid.com/d/L5\"]}");
+  if (strstr(url, "real-debrid.com") && strstr(url, "torrents/info/RDL2"))
+    return strdup("{\"id\":\"RDL2\",\"status\":\"downloaded\",\"files\":["
+      "{\"id\":1,\"path\":\"/Season 1/video.mkv\",\"bytes\":2100000000,\"selected\":1},"
+      "{\"id\":2,\"path\":\"/Season 2/video.mkv\",\"bytes\":2000000000,\"selected\":1}],"
+      "\"links\":[\"https://real-debrid.com/d/S1\",\"https://real-debrid.com/d/S2\"]}");
   if (strstr(url, "real-debrid.com") && strstr(url, "torrents/info/GONE")) { *st = 404; return strdup("{\"error\":\"unknown_ressource\"}"); }
   if (strstr(url, "real-debrid.com")) {
     assert(strstr(url, "torrents/info/ABC123"));
@@ -1368,6 +1373,14 @@ static void contasAdRd(void) {
   assert(!debrid_conta_link(DEBRID_RD, "RDL1", "Show.S02E03.1080p.mkv", 2100000000ULL, -1, url, sizeof url) && !url[0]);
   assert(!debrid_conta_link(DEBRID_RD, "GONE", "Show.S02E05.1080p.mkv", 0, -1, url, sizeof url));
   OK("Real-Debrid fresh link of a selected file only; an unselected one is not served");
+  // two folders with the same file name: the folder decides, then the size
+  assert(debrid_conta_link(DEBRID_RD, "RDL2", "Season 2/video.mkv", 0, -1, url, sizeof url));
+  assert(strstr(corpoUnrestrictRD, "%2Fd%2FS2"));
+  assert(debrid_conta_link(DEBRID_RD, "RDL2", "Season 1/video.mkv", 0, -1, url, sizeof url));
+  assert(strstr(corpoUnrestrictRD, "%2Fd%2FS1"));
+  assert(debrid_conta_link(DEBRID_RD, "RDL2", "video.mkv", 2000000000ULL, -1, url, sizeof url));
+  assert(strstr(corpoUnrestrictRD, "%2Fd%2FS2"));
+  OK("Real-Debrid same file name in two folders: the folder or the size picks the file");
 
   // the account hit is remembered: resolving the hash reuses RDL1, no addMagnet
   corpoAddRD[0] = 0; bateuRDUnrestrict = 0;

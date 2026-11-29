@@ -919,25 +919,42 @@ static const char *escolherArquivo(const char *files, int fileIdx,
 }
 
 // THE PLAYING FILE BY NAME, THEN SIZE (tbabrir.c's recovery and RD's reuse):
-// the account item is known, the add-on said the file's name and size. Exact
-// base name (case free; several = the one of that size, else the first), else
-// the only video of exactly that size. NULL = let escolherArquivo decide.
+// the account item is known, the add-on said the file's name and size. A name
+// with a folder must match the folder too ("S02/video.mkv" is not
+// "S01/video.mkv"). Then the base name (case free): the one of that size, or
+// the only one; several with no size to tell them apart are nobody's. Else the
+// only video of exactly that size. NULL = let escolherArquivo decide.
 static const char *arquivoExato(const char *files, const char *kNome, const char *kTam, const char *arquivo,
                                 uint64_t bytes) {
-  const char *p, *porNome = NULL, *porTam = NULL, *alvo = arquivo ? baseNome(arquivo) : "";
-  int nTam = 0;
+  const char *p, *porCaminho = NULL, *porNome = NULL, *porNomeTam = NULL, *porTam = NULL, *alvo;
+  char inteiro[512] = "";
+  int nTam = 0, nNome = 0, nCaminho = 0, pasta;
+  if (arquivo && *arquivo) { snprintf(inteiro, sizeof inteiro, "%s", arquivo); caminhoNormal(inteiro); }
+  alvo = baseNome(inteiro);
+  pasta = alvo != inteiro && strchr(inteiro + (inteiro[0] == '/'), '/') != NULL;
   for (p = files; p && *p == '{'; p = js_prox(js_fim(p))) {
     char nome[600];
     double tam;
+    int mesmoTam;
     if (!js_texto(p, js_fim(p), kNome, nome, sizeof nome) || !ehVideo(nome)) continue;
     caminhoNormal(nome);
     tam = js_num(p, js_fim(p), kTam, 0);
-    if (alvo[0] && !strcasecmp(baseNome(nome), alvo)) {
-      if (!porNome || (bytes && (uint64_t)tam == bytes)) porNome = p;
+    mesmoTam = bytes && (uint64_t)tam == bytes;
+    if (pasta && (igual(nome, inteiro, 1) || terminaEm(nome, inteiro, 1))) {
+      if (!porCaminho || mesmoTam) porCaminho = p;
+      nCaminho++;
     }
-    if (bytes && (uint64_t)tam == bytes) { porTam = p; nTam++; }
+    if (alvo[0] && !strcasecmp(baseNome(nome), alvo)) {
+      if (!porNome) porNome = p;
+      if (mesmoTam && !porNomeTam) porNomeTam = p;
+      nNome++;
+    }
+    if (mesmoTam) { porTam = p; nTam++; }
   }
-  if (porNome) return porNome;
+  if (porCaminho && (nCaminho == 1 || bytes)) return porCaminho;
+  if (porNomeTam) return porNomeTam;
+  if (nNome == 1) return porNome;
+  if (nNome > 1) return NULL;
   return nTam == 1 ? porTam : NULL;
 }
 
