@@ -146,13 +146,35 @@ int main(void) {
   soCache = 0;
   incompatRevelada = 0;
 
-  // 3. rotuloQualidade must omit redundant "DV" inline text when graphical DV badge is present
+  // 3. rotuloQualidade must omit redundant "DV", "HDR10", and "HDR10+" inline text when graphical badge is present
   {
     char rs[16], fx[16]; int hd = 0;
+    int desktopText = folhaDesktop() && selospacote_ativo() < 0 && !ajustes_selos_coloridos();
     rotuloQualidade(&v[0], rs, sizeof rs, fx, sizeof fx, &hd);
     assert(!strcmp(rs, "4K"));
     assert(hd == 1);
-    assert(fx[0] == 0 && "redundant inline DV omitted when graphical DV badge is shown");
+    if (desktopText) assert(!strcmp(fx, "DV"));
+    else assert(fx[0] == 0 && "redundant inline DV omitted when graphical DV badge is shown");
+
+    Stream h10 = {0};
+    h10.altura = 2160;
+    h10.badges = badges_bit("r-4k") | badges_bit("v-hdr10");
+    snprintf(h10.rotulo, sizeof h10.rotulo, "4K HDR10");
+    snprintf(h10.arquivo, sizeof h10.arquivo, "Movie.2160p.HDR10.mkv");
+    rotuloQualidade(&h10, rs, sizeof rs, fx, sizeof fx, &hd);
+    assert(!strcmp(rs, "4K") && hd == 1);
+    if (desktopText) assert(!strcmp(fx, "HDR10"));
+    else assert(fx[0] == 0 && "redundant inline HDR10 omitted when graphical HDR10 badge is shown");
+
+    Stream h10p = {0};
+    h10p.altura = 2160;
+    h10p.badges = badges_bit("r-4k") | badges_bit("v-hdr10plus");
+    snprintf(h10p.rotulo, sizeof h10p.rotulo, "4K HDR10+");
+    snprintf(h10p.arquivo, sizeof h10p.arquivo, "Movie.2160p.HDR10+.mkv");
+    rotuloQualidade(&h10p, rs, sizeof rs, fx, sizeof fx, &hd);
+    assert(!strcmp(rs, "4K") && hd == 1);
+    if (desktopText) assert(!strcmp(fx, "HDR10+"));
+    else assert(fx[0] == 0 && "redundant inline HDR10+ omitted when graphical HDR10+ badge is shown");
   }
 
   // 4. Tab UP navigation must never jump straight to BT_FECHAR

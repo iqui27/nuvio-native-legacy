@@ -1124,7 +1124,10 @@ void srvsetup_desenhar(Uint32 now) {
     text(TXT_ILHA_SUB_L,"Escolher bibliotecas",1052,886,145,740);
   } else if (screen == MANAGE) {
     panel(200,386,1624,470,-1);
-    for(int i=0;i<3;i++) { char label[192],stamp[96],sub[160]; snprintf(label,sizeof label,"%s · %s",providers[i],serverName(i)[0]?serverName(i):providers[i]); syncLabel(i,stamp,sizeof stamp);
+    for(int i=0;i<3;i++) { char label[192],stamp[96],sub[160]; const char *srvNome=serverName(i);
+      if (srvNome[0] && strcmp(srvNome, providers[i])) snprintf(label,sizeof label,"%s · %s",providers[i],srvNome);
+      else snprintf(label,sizeof label,"%s",providers[i]);
+      syncLabel(i,stamp,sizeof stamp);
       if(!connected(i)) snprintf(sub,sizeof sub,"%s",i18n("Não configurado"));
       else if(libraryProviderCounts[i]) snprintf(sub,sizeof sub,i18n("%d títulos · %s"),libraryProviderCounts[i],stamp);
       else snprintf(sub,sizeof sub,"%s · %s",i18n("Catálogo salvo"),stamp);
