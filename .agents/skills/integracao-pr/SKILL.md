@@ -19,7 +19,7 @@ Read `.devin/rules/integracao-21.md` and `REVIEW.md` before modifying any PR bra
 2. **Rebase & semantic conflict resolution**
    - Rebase or merge onto latest `origin/integracao/2.1` sequentially (`1 PR at a time`).
    - Resolve conflicts semantically (never use blind `--ours` or `--theirs`), keeping all 29 i18n language tables aligned (`tools/idiomas.py`) and preserving platform `#ifdef` guards.
-   - **No Tizen WGT & shared i18n discipline:** Tizen WGT (`.wgt`, `tools/tizen-shell.html`, `tools/tizen3-lite-shell.html`) is permanently discontinued and unsupported — never maintain, fix, flag, or require tests for WGT (Samsung Tizen targets native `.tpk` `NV_TPK` / `NV_TPK40` only). Avoid colliding edits to `src/idioma_*.h` while active Pencil UI stacks (`lote/fluxo*`) are open.
+   - **No Tizen WGT & shared i18n discipline:** Tizen WGT (`.wgt`, `tools/tizen-shell.html`, `tools/tizen3-lite-shell.html`) is permanently discontinued and unsupported — never maintain, fix, flag, or require tests for WGT (Samsung Tizen targets native `.tpk` `NV_TPK` / `NV_TPK40` only). Defer standalone/global translation sweeps in `src/idioma_*.h` while active Pencil UI stacks (`lote/fluxo*`) are open, while still keeping all 29 tables complete via `tools/idiomas.py` on any non-colliding PR that adds user-facing strings.
 
 3. **Run `tools/run-gates.py`**
    - Always set `TMPDIR=/tmp`.
@@ -36,4 +36,4 @@ Read `.devin/rules/integracao-21.md` and `REVIEW.md` before modifying any PR bra
 
 4. **Update PR & respect merge gate**
    - Summarize: base `integracao/2.1` SHA, conflicts resolved, exact `tools/run-gates.py` pass/warn/skip summary, and any remaining external visual capture / real-TV FPS checks.
-   - If the PR alters UI, focus, keyboard, animation, or shaders, do **not** merge until external visual review (`VEREDITO PARIDADE PENCIL OK`, or `VEREDITO REGRESSÃO OK` only for internal non-redesign lots) — and real-TV FPS proof where required — is confirmed. A C-only follow-up commit touching zero render/layout/token/shader files that reproduces byte-identical harness PNG SHA-256 hashes may inherit the previously approved visual verdict.
+   - If the PR alters UI, focus, Back/input mapping, keyboard, animation, or shaders, do **not** merge until external visual review (`VEREDITO PARIDADE PENCIL OK`, or `VEREDITO REGRESSÃO OK` only for internal non-redesign lots) — and real-TV FPS proof where required — is confirmed. Static PNG visual review may inherit a previously approved `VEREDITO PARIDADE PENCIL OK` **only** when the C-only follow-up touches **zero** render, layout, token, asset, shader, input/key-mapping (e.g. `src/tpkteclas.c`, `src/tpk.c`, `src/okgesto.h`), focus, Back, keyboard/IME, or motion/timing files **and** the rebuilt harness reproduces byte-identical PNG SHA-256 hashes for every mapped state; this never waives cross-provider C diff review, functional gates, or independent real-TV FPS proof.
