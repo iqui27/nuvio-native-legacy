@@ -21,9 +21,19 @@
 //   ui_parear     o 6 digitos (parearrede.c real) da tentativa 1 retido; OK
 //                 abre o formulario; a resposta chega e NAO e publicada; Back:
 //                 o pareamento da tentativa nova e o do endereco novo (c0de2).
+//   ui_signup_retry  (rodada 5) o 1o /auth/v1/signup retido e respondido com
+//                 503 (transitorio: o loginPost repetiria apos 1 s). OK abre o
+//                 formulario, Back: a tentativa velha nao reenvia o signup e
+//                 o QR novo chega sem esperar o backoff dela;
+//   ui_codigo_retry  o mesmo com o start_tv_login_session: o pedido do codigo
+//                 velho nao e reemitido, o QR novo e o c0de2 (2o pedido);
+//   ui_poll_prazo o 1o poll retido e respondido 503 DEPOIS do prazo local
+//                 (relogio injetado, sem sessao_passo): nenhum poll repetido,
+//                 o fio publica "expirou aqui" (EXPIRADO_LOCAL), nao rede.
 // Nenhuma conta real, nenhuma credencial.
 #include "../src/login.c"
 #include <unistd.h>
+#include <time.h>
 #include "nvtmp.h"
 
 static int falhas;
@@ -192,6 +202,58 @@ static void casoParear(void) {
   CONF(!sessao_logada(), "sem conta");
 }
 
+static double agoraSeg(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+// 503 retido num envio do fio de pedir (signup ou codigo), formulario e Back pela
+// tela: a tentativa velha nao reenvia depois do Back nem segura o QR novo.
+static void casoRetry(const char *modoSrv, const char *rota, const char *cont, int nCont, const char *cod) {
+  double t0, dt;
+  ctlEscrever("modo", modoSrv);
+  ctlEscrever("portao", rota);
+  login_iniciar();
+  CONF(ate(recebido, 3000), "1o envio retido no servidor (vai responder 503)");
+  abrirFormulario();
+  tecla(SDLK_ESCAPE);
+  CONF(modo == LG_QR && sessao_estado() == SES_PEDINDO, "Back: tentativa QR nova pedida (PEDINDO)");
+  ctlEscrever("modo", "qr_pendente");   // a partir daqui o servidor responde 200
+  t0 = agoraSeg();
+  ctlEscrever("libera", "1");            // o 503 velho chega DEPOIS do Back
+  CONF(ate(aguardando, 3000), "o QR novo chega a AGUARDANDO");
+  dt = agoraSeg() - t0;
+  printf("  (QR novo em %.0f ms depois do 503 velho)\n", dt * 1000.0);
+  CONF(dt < 0.8, "sem esperar o backoff (1 s) da tentativa obsoleta");
+  CONF(codigoE(cod), "o codigo e o da tentativa nova");
+  quadros(200);   // ~4 s de quadros: um reenvio velho (backoff 1 s + 2 s) apareceria
+  CONF(contador(cont) == nCont, "o servidor nao viu reenvio do pedido obsoleto");
+  CONF(!sessao_logada() && sessao_estado() == SES_AGUARDANDO && codigoE(cod),
+       "o QR novo segue em AGUARDANDO, sem erro tardio");
+}
+
+static unsigned relogioSes = 5000;
+static unsigned relogioInj(void) { return relogioSes; }
+static void casoPollPrazo(void) {
+  sessao_teste_relogio(relogioInj);
+  ctlEscrever("modo", "qr_poll_fora");
+  ctlEscrever("portao", "poll_tv_login_session");
+  login_iniciar();
+  CONF(ate(aguardando, 3000) && codigoE("c0de1"), "QR: codigo c0de1 (AGUARDANDO)");
+  CONF(ate(recebido, 3000), "1o poll retido no servidor (vai responder 503)");
+  // O prazo passa enquanto o poll esta no ar e o laco NAO roda (sem
+  // sessao_passo para invalidar): so o fio pode notar.
+  relogioSes += 600000 + 1000;
+  ctlEscrever("libera", "1");
+  { int i; for (i = 0; i < 300 && sessao_estado() != SES_ERRO; i++) usleep(10000); }
+  CONF(sessao_estado() == SES_ERRO && sessao_qr_motivo() == SES_QR_EXPIRADO_LOCAL,
+       "o proprio fio publica EXPIRADO_LOCAL (nao rede)");
+  usleep(3500000);  // backoff velho (1 s + 2 s) teria repetido o poll aqui
+  CONF(contador("polls") == 1, "nenhum poll reemitido depois do prazo");
+  CONF(!sessao_logada() && nadaGravadoDe("uQ"), "nada gravado");
+  sessao_teste_relogio(NULL);
+}
+
 int main(int argc, char **argv) {
   const char *caso = argc > 1 ? argv[1] : "";
   setvbuf(stdout, NULL, _IOLBF, 0);
@@ -200,6 +262,10 @@ int main(int argc, char **argv) {
   if (!strcmp(caso, "ui_signup")) casoSignup();
   else if (!strcmp(caso, "ui_email_back")) casoEmailBack();
   else if (!strcmp(caso, "ui_parear")) casoParear();
+  else if (!strcmp(caso, "ui_signup_retry")) casoRetry("qr_signup503", "/auth/v1/signup", "signups", 2, "c0de1");
+  else if (!strcmp(caso, "ui_codigo_retry"))
+    casoRetry("qr_codigo503", "start_tv_login_session", "codigos", 2, "c0de2");
+  else if (!strcmp(caso, "ui_poll_prazo")) casoPollPrazo();
   else {
     // O PRIMEIRO poll (que responderia "approved", 200) fica retido no portao.
     ctlEscrever("portao", "poll_tv_login_session");

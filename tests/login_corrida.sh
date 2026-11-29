@@ -25,8 +25,8 @@ cc "${flags[@]}" -ffunction-sections -fdata-sections $(pkg-config --cflags sdl2 
   tests/login_corrida.c src/qr.c src/sessao.c src/parear.c src/parearrede.c src/nuvem.c src/rede.c \
   src/redeurl.c src/js.c src/jsw.c tests/sessao_boundary_stub.c "$gc" -o "$dir/teste" \
   $(pkg-config --libs sdl2) -lm
-for caso in ${CASOS:-ui_poll ui_back ui_signup ui_email_back ui_parear}; do
-  echo qr > "$dir/modo"; : > "$dir/pedidos"; rm -f "$dir/portao" "$dir/recebido" "$dir/libera" "$dir/polls" "$dir/codigos" "$dir/parear" "$dir/trocas"
+for caso in ${CASOS:-ui_poll ui_back ui_signup ui_email_back ui_parear ui_signup_retry ui_codigo_retry ui_poll_prazo}; do
+  echo qr > "$dir/modo"; : > "$dir/pedidos"; rm -f "$dir/portao" "$dir/recebido" "$dir/libera" "$dir/polls" "$dir/codigos" "$dir/parear" "$dir/trocas" "$dir/signups"
   d="$(mktemp -d "$dir/dados.XXXX")"
   NV_T_DIR="$d" NV_T_CTL="$dir" "$dir/teste" "$caso" > "$dir/saida" 2>&1 || { cat "$dir/saida"; echo "login_corrida.sh: FALHOU ($caso)"; exit 1; }
   grep -v '^\[' "$dir/saida"

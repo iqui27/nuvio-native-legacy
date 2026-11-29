@@ -267,12 +267,34 @@ static void *sondaLoginFio(void *u) {
 
 // Three attempts on the login worker, with 1s/2s backoff. No refresh-token
 // retries here: rotating refresh tokens are handled separately in renovarToken.
+// Todo envio e reenvio leva o LoginPedido `p` do fio: antes de CADA HTTP
+// (inclusive depois do backoff, que corre em fatias curtas) a tentativa e
+// revalidada sob loginTrava — geracao e prazo QR. Obsoleta (Back, e-mail,
+// QR novo, vencida), nada mais sai: devolve NULL com *st = 0 e o chamador cai
+// no proprio caminho de obsoleto/vencido. Um 503 retido nunca reemite um
+// pedido antigo nem atrasa o QR novo pelo backoff dele.
+static int qrVencidoL(void);
+static int pedidoAindaVale(const LoginPedido *p) {
+  int vale;
+  if (!p) return 1;
+  pthread_mutex_lock(&loginTrava);
+  vale = p->geracao == loginGeracao && !qrVencidoL();
+  pthread_mutex_unlock(&loginTrava);
+  return vale;
+}
 static char *loginPost(const char *etapa, const char *path, const char *body,
-                       const char *bearer, int *st) {
+                       const char *bearer, int *st, const LoginPedido *p) {
   int tentativa;
   for (tentativa = 1; ; tentativa++) {
     int r, transitorio, espera;
-    char *resp = nuvem_post(path, body, bearer, st);
+    char *resp;
+    if (!pedidoAindaVale(p)) {
+      printf("[login] stage=%s class=stale attempt=%d\n", etapa, tentativa);
+      fflush(stdout);
+      *st = 0;
+      return NULL;
+    }
+    resp = nuvem_post(path, body, bearer, st);
     if (resp && *st >= 200 && *st < 300) return resp;
     r = loginCurl(*st);
     transitorio = *st == 429 || *st >= 500 || (!*st &&
@@ -299,14 +321,18 @@ static char *loginPost(const char *etapa, const char *path, const char *body,
       return resp;
     }
     free(resp);
-    { struct timespec restante = { espera, 0 };
-      while (nanosleep(&restante, &restante) < 0 && errno == EINTR) {} }
+    { int fatia;
+      for (fatia = 0; fatia < espera * 20 && pedidoAindaVale(p); fatia++) {
+        struct timespec restante = { 0, 50L * 1000000L };
+        while (nanosleep(&restante, &restante) < 0 && errno == EINTR) {}
+      } }
   }
 }
-static char *loginRpc(const char *funcao, const char *body, const char *bearer, int *st) {
+static char *loginRpc(const char *funcao, const char *body, const char *bearer, int *st,
+                      const LoginPedido *p) {
   char path[300];
   snprintf(path, sizeof path, "/rest/v1/rpc/%s", funcao);
-  return loginPost(funcao, path, body, bearer, st);
+  return loginPost(funcao, path, body, bearer, st, p);
 }
 
 static void erroServidor(int st) {
@@ -436,7 +462,7 @@ static int sessaoAnonima(const LoginPedido *p) {
   // Mesmo corpo do web: o `data` marca de onde veio a sessao, e o servidor usa
   // isso nos relatorios dele.
   resp = loginPost("anonymous-signup", "/auth/v1/signup",
-                    "{\"data\":{\"tv_client\":\"webos\"}}", NULL, &st);
+                    "{\"data\":{\"tv_client\":\"webos\"}}", NULL, &st, p);
   if (resp && st >= 200 && st < 300) g = guardarTokensDoPedido(p, resp, 1);
   free(resp);
   if (g) {
@@ -463,7 +489,7 @@ static int sessaoAnonima(const LoginPedido *p) {
   pedidoValeTravando(p, &vale);
   pedidoDestravar();
   if (!vale) return -1;   // obsoleto: nem tenta o grant
-  resp = loginPost("anonymous-grant", "/auth/v1/token?grant_type=anonymous", "{}", NULL, &st);
+  resp = loginPost("anonymous-grant", "/auth/v1/token?grant_type=anonymous", "{}", NULL, &st, p);
   g = 0;
   if (resp && st >= 200 && st < 300) g = guardarTokensDoPedido(p, resp, 1);
   free(resp);
@@ -762,7 +788,7 @@ static void *fioPedir(void *u) {
   jsw_cs(&w, "p_redirect_base_url", nuvem_base_login());
   jsw_cs(&w, "p_device_name", "LG webOS (Nuvio nativo)");
   jsw_obj_fim(&w);
-  resp = loginRpc("start_tv_login_session", jsw_texto_final(&w), tok, &st);
+  resp = loginRpc("start_tv_login_session", jsw_texto_final(&w), tok, &st, p);
 
   // Servidor antigo recusa o p_device_name; o web repete sem ele. Sem esta
   // segunda tentativa o login simplesmente nao existe nesses projetos.
@@ -774,7 +800,7 @@ static void *fioPedir(void *u) {
     jsw_cs(&w, "p_device_nonce", nonceLoc);
     jsw_cs(&w, "p_redirect_base_url", nuvem_base_login());
     jsw_obj_fim(&w);
-    resp = loginRpc("start_tv_login_session", jsw_texto_final(&w), tok, &st);
+    resp = loginRpc("start_tv_login_session", jsw_texto_final(&w), tok, &st, p);
   }
   jsw_livre(&w);
 
@@ -840,7 +866,7 @@ static void *fioPoll(void *u) {
   jsw_cs(&w, "p_code", p->codigo);
   jsw_cs(&w, "p_device_nonce", p->nonce);
   jsw_obj_fim(&w);
-  resp = loginRpc("poll_tv_login_session", jsw_texto_final(&w), tok, &st);
+  resp = loginRpc("poll_tv_login_session", jsw_texto_final(&w), tok, &st, p);
   jsw_livre(&w);
 
   status[0] = 0;
@@ -894,7 +920,7 @@ static void *fioPoll(void *u) {
     jsw_cs(&w, "device_nonce", p->nonce);
     jsw_obj_fim(&w);
     resp = loginPost("exchange", "/functions/v1/tv-logins-exchange", jsw_texto_final(&w),
-                      tok, &st);
+                      tok, &st, p);
     jsw_livre(&w);
     pthread_mutex_lock(&loginTrava);
     if (!pedidoValeL(p)) {
@@ -1006,7 +1032,7 @@ static void *fioEmail(void *u) {
   jsw_cs(&w, "password", p->senha);
   jsw_obj_fim(&w);
   apagar(p->senha, sizeof p->senha);
-  resp = loginPost("email", "/auth/v1/token?grant_type=password", jsw_texto_final(&w), NULL, &st);
+  resp = loginPost("email", "/auth/v1/token?grant_type=password", jsw_texto_final(&w), NULL, &st, p);
   { char *t = (char *)jsw_texto_final(&w); if (t) apagar(t, strlen(t)); }
   jsw_livre(&w);
   pthread_mutex_lock(&loginTrava);
