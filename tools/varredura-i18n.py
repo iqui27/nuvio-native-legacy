@@ -697,6 +697,58 @@ def sem_corpo_em_js(txt):
     return "".join(saida)
 
 
+def sem_corpo_uxsinonimos(txt):
+    """Apaga o corpo de uxSinonimos mantendo os numeros de linha.
+
+    Os literais dessa funcao sao apelidos para o indice de busca dos Ajustes:
+    entram em uxIndiceAcrescentar(), mas nunca sao desenhados. Sem esta mascara,
+    editar uma palavra de busca fazia a varredura exigir traducao de keyword.
+    """
+    m = re.search(r"\bconst\s+char\s*\*\s*uxSinonimos\s*\([^)]*\)\s*\{", txt)
+    if not m:
+        return txt
+    nivel = 1
+    fim = m.end()
+    quote = None
+    comentario_linha = comentario_bloco = False
+    while fim < len(txt):
+        c = txt[fim]
+        par = txt[fim:fim + 2]
+        if comentario_linha:
+            if c == "\n":
+                comentario_linha = False
+        elif comentario_bloco:
+            if par == "*/":
+                comentario_bloco = False
+                fim += 1
+        elif quote:
+            if c == "\\":
+                fim += 1
+            elif c == quote:
+                quote = None
+        elif par == "//":
+            comentario_linha = True
+            fim += 1
+        elif par == "/*":
+            comentario_bloco = True
+            fim += 1
+        elif c in ('"', "'"):
+            quote = c
+        elif c == "{":
+            nivel += 1
+        elif c == "}":
+            nivel -= 1
+            if nivel == 0:
+                fim += 1
+                break
+        fim += 1
+    saida = list(txt)
+    for k in range(m.end() - 1, min(fim, len(txt))):
+        if saida[k] != "\n":
+            saida[k] = " "
+    return "".join(saida)
+
+
 def varrer():
     chaves = chaves_da_tabela()
     faltando_tabela, faltando_i18n = {}, {}
@@ -708,6 +760,8 @@ def varrer():
             continue
         txt = arq.read_text(encoding="utf-8")
         txt = sem_corpo_em_js(txt)
+        if arq.name == "ajustes_ux_dados.inc":
+            txt = sem_corpo_uxsinonimos(txt)
         # numero da linha por deslocamento
         quebras = [0]
         for k, c in enumerate(txt):
