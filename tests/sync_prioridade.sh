@@ -26,7 +26,8 @@ void glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum,
 void glTexSubImage2D(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *);
 GLES
   flags+=(-DNV_WEBOS -I"$work/include")
-  scenarios=(shutdown)
+  flags+=(-DSY_SAIDA_ESPERA_MS=600u)
+  scenarios=(shutdown stuck)
 fi
 if [ "$(uname -s)" = Darwin ]; then gc=(-Wl,-dead_strip); fi
 if [ "${SANITIZE:-0}" = 1 ]; then

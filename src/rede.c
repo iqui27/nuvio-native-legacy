@@ -220,7 +220,15 @@ RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario) {
 void rede_parar_quando(int (*parar)(void *),void *usuario){
   redeParar=parar;redePararUsuario=usuario;
 }
+#ifdef NV_WEBOS
+static _Thread_local const int *paradaFio;
+#endif
 int rede_deve_parar(void) {
+#ifdef NV_WEBOS
+  // A sync worker told to stop at exit also leaves waits outside libcurl
+  // (the token refresh of another worker, sessao.c).
+  if (paradaFio && __atomic_load_n(paradaFio, __ATOMIC_ACQUIRE)) return 1;
+#endif
 #if defined(NV_TPK40) || defined(NV_UM_FIO)
   RedeFio *f = redeFio();
   if (f == &fioReserva) return 0;
@@ -235,8 +243,6 @@ int rede_deve_parar(void) {
 // processo — sem isso o OpenSSL era desmontado sob um fio ainda ativo
 // (SIGSEGV em libcrypto, arquivos core.* enchendo o armazenamento da LG).
 #ifdef NV_WEBOS
-static _Thread_local const int *paradaFio;
-
 void rede_cancelamento_fio(const int *parando) { paradaFio = parando; }
 
 static int pararFio(void) {

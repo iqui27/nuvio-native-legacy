@@ -2591,13 +2591,46 @@ void sync_esquecer_usuario(void) {
   printf("[sync] dados do usuario apagados deste aparelho\n");
 }
 
+#ifdef NV_WEBOS
+// The stop flag cuts a transfer, but not a libcurl blocked inside the
+// firmware's DNS resolver (rede_pedido.inc). The exit waits this long for a
+// worker and then goes on without it: the process ends by _exit
+// (coreguarda_sair), which tears nothing down under a live thread.
+#ifndef SY_SAIDA_ESPERA_MS
+#define SY_SAIDA_ESPERA_MS 3000u
+#endif
+static int fioPreso, pontoPreso;
+static int fimDoFio(const int *bandeira, int alvo) {
+  for (unsigned t = 0; t < SY_SAIDA_ESPERA_MS; t += 20) {
+    if (__atomic_load_n(bandeira, __ATOMIC_ACQUIRE) == alvo) return 1;
+    usleep(20000);
+  }
+  return __atomic_load_n(bandeira, __ATOMIC_ACQUIRE) == alvo;
+}
+static void juntarFio(void) {
+  if (!fioVivo || fioPreso) return;
+  if (!fimDoFio(&fioPronto, 1)) {
+    fioPreso = 1;
+    printf("[sync] exit: the account worker did not stop in %u ms; leaving without it\n", SY_SAIDA_ESPERA_MS);
+    fflush(stdout);
+    return;
+  }
+  pthread_join(fio, NULL);
+  fioVivo = 0;
+}
+#endif
+int sync_saida_abandonou(void) {
+#ifdef NV_WEBOS
+  return fioPreso || pontoPreso;
+#else
+  return 0;
+#endif
+}
+
 void sync_parar_fundo(void) {
 #ifdef NV_WEBOS
   PRONTO_PUBLICAR(syncParando, 1);
-  if (fioVivo) {
-    pthread_join(fio, NULL);
-    fioVivo = 0;
-  }
+  juntarFio();
 #endif
 }
 
@@ -2615,13 +2648,16 @@ void sync_encerrar(void) {
   // per-thread handles to be destroyed before process-wide atexit handlers.
   PRONTO_PUBLICAR(syncParando, 1);
   PRONTO_PUBLICAR(pontoParando, 1);
-  if (fioVivo) {
-    pthread_join(fio, NULL);
-    fioVivo = 0;
-  }
-  if (fioPontoVivo) {
-    pthread_join(fioPonto, NULL);
-    fioPontoVivo = 0;
+  juntarFio();
+  if (fioPontoVivo && !pontoPreso) {
+    if (fimDoFio(&pontoEmVoo, 0)) {
+      pthread_join(fioPonto, NULL);
+      fioPontoVivo = 0;
+    } else {
+      pontoPreso = 1;
+      printf("[sync] exit: the progress upload did not stop in %u ms; leaving without it\n", SY_SAIDA_ESPERA_MS);
+      fflush(stdout);
+    }
   }
 #endif
 }

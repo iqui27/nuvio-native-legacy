@@ -73,6 +73,7 @@ static int failProgressThread, pullCount=1;
 static atomic_int threadsStarted;
 #ifdef NV_WEBOS
 static int testarSaida;
+static atomic_int soltarPreso;
 static _Thread_local const int *paradaFio;
 static atomic_int perfisIniciados, perfisPararam, pontoIniciado, pontoParou, chamadasAposPerfis;
 void rede_cancelamento_fio(const int *parando) { paradaFio = parando; }
@@ -134,6 +135,12 @@ int addons_definir_lista(const AddonRemoto *l, int n) {
 }
 int perfis_puxar_sessao(uint64_t s, const char *u, const char *t) {
 #ifdef NV_WEBOS
+  if (testarSaida == 2) {   // blocked where the stop flag does not reach (firmware DNS)
+    atomic_store(&perfisIniciados, 1);
+    while (!atomic_load(&soltarPreso)) usleep(1000);
+    atomic_store(&perfisPararam, 1);
+    return 0;
+  }
   if (testarSaida) {
     esperarSaida(&perfisIniciados, &perfisPararam);
     return 0;
@@ -190,6 +197,22 @@ int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   escolhido = 1; ativo = 1;
 #ifdef NV_WEBOS
+  if (argc > 1 && !strcmp(argv[1], "stuck")) {
+    struct timespec t0, t1;
+    testarSaida = 2;
+    sync_iniciar();
+    awaitFlag(&perfisIniciados);
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    sync_parar_fundo();
+    sync_encerrar();
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    long ms = (t1.tv_sec - t0.tv_sec) * 1000L + (t1.tv_nsec - t0.tv_nsec) / 1000000L;
+    // one bounded wait, not one per call, and never the worker's own time
+    assert(sync_saida_abandonou() && !atomic_load(&perfisPararam) && ms < SY_SAIDA_ESPERA_MS + 400);
+    printf("sync_shutdown: a worker blocked past the stop flag is left behind after %ld ms\n", ms);
+    fflush(NULL);
+    _exit(0);   // as coreguarda_sair: nothing torn down under the live worker
+  }
   if (argc > 1 && !strcmp(argv[1], "shutdown")) {
     atomic_store(&progressRelease, 1);
     sync_iniciar();

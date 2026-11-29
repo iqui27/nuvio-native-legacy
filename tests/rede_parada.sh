@@ -42,7 +42,11 @@ class H(socketserver.StreamRequestHandler):
             if congelada:
                 # Le e some: nem resposta nem FIN, como um par que morreu.
                 time.sleep(60); return
-            if caminho.startswith("/conexoes"):
+            if caminho == "/zerar":
+                # Each platform run starts from the same server: the stalls happen again.
+                with trava: cortes.clear()
+                corpo = b"ok"
+            elif caminho.startswith("/conexoes"):
                 corpo = str(conexoes).encode()
             elif caminho.startswith("/corte/"):
                 with trava:
@@ -73,6 +77,7 @@ SRV=$!
 for i in $(seq 50); do [ -s "$DIR/porta" ] && break; sleep 0.1; done
 # Duas vezes: o caminho comum e o do webOS (cancelamento dos fios de sync na saida).
 for plat in "" -DNV_WEBOS; do
+  python3 -c 'import sys, urllib.request; urllib.request.urlopen("http://127.0.0.1:%s/zerar" % sys.argv[1]).read()' "$(cat "$DIR/porta")"
   cc $plat -Isrc tests/rede_parada.c src/rede.c src/redeurl.c -lpthread -o "$DIR/t" -O1 -g -Wall
   # Limite de ociosidade curto so para o teste nao demorar (o padrao e 20 s).
   NUVIO_REDE_OCIOSO_MS=1000 "$DIR/t" "$(cat "$DIR/porta")" "$DIR"
