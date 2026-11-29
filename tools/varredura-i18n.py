@@ -709,7 +709,7 @@ def sem_corpo_uxsinonimos(txt):
         re.DOTALL,
     )
     limpo = tokens.sub(lambda m: "".join("\n" if c == "\n" else " " for c in m.group(0)), txt)
-    m = re.search(r"^\s*(?:static\s+)?const\s+char\s*\*\s*uxSinonimos\s*\([^)]*\)\s*\{", limpo, re.MULTILINE)
+    m = re.search(r"^\s*(?:(?:static|inline)\s+)*const\s+char\s*\*\s*uxSinonimos\s*\([^)]*\)\s*\{", limpo, re.MULTILINE)
     if not m:
         return txt
     nivel = 1
