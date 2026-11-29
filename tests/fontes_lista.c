@@ -74,6 +74,8 @@ static void tecla(SDL_Keycode k) {
   e.type = SDL_KEYDOWN;
   e.key.keysym.sym = k;
   stream_folha_evento(&e);
+  e.type = SDL_KEYUP;
+  stream_folha_evento(&e);
 }
 
 // A folha inteira, com o que o automatico faz com a lista de verdade: a

@@ -24,6 +24,10 @@ static const char *uxResumo(int op) {
 }
 static int uxOpcaoNaTela(int op) {
   if (op == AJ_FILTRO_TAM_MAX || op == AJ_FILTRO_GRUPOS) return AJ_FILTROS_FONTES;
+  if (op == AJ_DEBRID_RD_TESTAR) return AJ_DEBRID_RD;
+  if (op == AJ_DEBRID_TB_TESTAR) return AJ_DEBRID_TB;
+  if (op == AJ_DEBRID_PM_TESTAR) return AJ_DEBRID_PM;
+  if (op == AJ_DEBRID_AD_TESTAR) return AJ_DEBRID_AD;
   return op >= AJ_FALHA_RD_LIMITE && op <= AJ_FALHA_AD_LIMITE
     ? AJ_FALHA_PROVEDOR_ORDEM : op;
 }

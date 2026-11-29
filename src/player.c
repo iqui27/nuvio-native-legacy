@@ -130,6 +130,13 @@ extern __attribute__((weak)) void farolacao_fonte_encerrar(void);
 #include "farolacao_rede.h"
 extern __attribute__((weak)) void farolacao_rede_encerrar(void);
 extern __attribute__((weak)) int farolacao_fonte_executar(int acao, int persistir);
+extern __attribute__((weak)) int debrid_recusa(char *dst, unsigned n);
+extern __attribute__((weak)) int debrid_sem_plano(void);
+extern __attribute__((weak)) const char *debrid_sem_plano_frase(int mascara);
+extern __attribute__((weak)) int rede_url_final_tipo(const char *url, int segundos,
+    const char *const *cabecalhos, char *dst, unsigned tam, int *status,
+    char *mime, unsigned mimeTam, long *corpo);
+extern __attribute__((weak)) int stream_proxima_vod(int atual);
 #include "addons.h"
 #include "duracaook.h"
 #include "partes.h"
@@ -1262,7 +1269,24 @@ static AbreCine cine;
 //   2 botoes (sem acao do Farol): 0 = Abrir Fontes, 1 = Voltar.
 //   3 botoes (com acao do Farol): 0 = [acao do Farol], 1 = Abrir Fontes, 2 = Voltar.
 static int erroBotao, erroFarolAcao;
-static int erroBotoesN(void) { return erroFarolAcao != FAROL_A_NENHUMA ? 3 : 2; }
+static pthread_mutex_t erroSondaTrava = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic unsigned erroSondaGer;
+static char erroSondaTexto[192];
+enum { ERRO_BTN_PROXIMA = 0, ERRO_BTN_FAROL, ERRO_BTN_FONTES, ERRO_BTN_VOLTAR };
+static int erroTemProxima(void) {
+  return !ehCanal() && erroFarolAcao != FAROL_A_PROXIMA_FONTE &&
+         stream_proxima_vod && stream_proxima_vod(stream_atual()) >= 0;
+}
+static int erroBotoesN(void) {
+  return (erroTemProxima() ? 1 : 0) + (erroFarolAcao != FAROL_A_NENHUMA ? 1 : 0) + 2;
+}
+static int erroBotaoTipo(int i) {
+  int slot = 0;
+  if (erroTemProxima()) { if (i == slot) return ERRO_BTN_PROXIMA; slot++; }
+  if (erroFarolAcao != FAROL_A_NENHUMA) { if (i == slot) return ERRO_BTN_FAROL; slot++; }
+  if (i == slot) return ERRO_BTN_FONTES;
+  return ERRO_BTN_VOLTAR;
+}
 static int erroAcaoExecutavel(int acao) {
   switch (acao) {
     case FAROL_A_PROXIMA_FONTE:
@@ -1309,18 +1333,20 @@ static const char *erroFarolIcone(int acao) {
   }
 }
 static const char *erroBotaoChave(int i) {
-  if (erroFarolAcao != FAROL_A_NENHUMA) {
-    if (i == 0) return erroFarolChave();
-    return i == 1 ? "Abrir Fontes" : "Voltar";
+  switch (erroBotaoTipo(i)) {
+    case ERRO_BTN_PROXIMA: return "Tentar próxima fonte";
+    case ERRO_BTN_FAROL:   return erroFarolChave();
+    case ERRO_BTN_FONTES:  return "Abrir Fontes";
+    default:               return "Voltar";
   }
-  return i == 0 ? "Abrir Fontes" : "Voltar";
 }
 static const char *erroBotaoIcone(int i) {
-  if (erroFarolAcao != FAROL_A_NENHUMA) {
-    if (i == 0) return erroFarolIcone(erroFarolAcao);
-    return i == 1 ? "pl_layers" : NULL;
+  switch (erroBotaoTipo(i)) {
+    case ERRO_BTN_PROXIMA: return "pl_skip-forward";
+    case ERRO_BTN_FAROL:   return erroFarolIcone(erroFarolAcao);
+    case ERRO_BTN_FONTES:  return "pl_layers";
+    default:               return NULL;
   }
-  return i == 0 ? "pl_layers" : NULL;
 }
 static void erroExecutarFarol(void) {
   int acao = erroFarolAcao;
@@ -1351,29 +1377,31 @@ static void erroExecutarFarol(void) {
   pedFarolAcao = acao;
 }
 static void erroEscolher(int i) {
-  if (erroFarolAcao != FAROL_A_NENHUMA) {
-    if (i == 0) { erroExecutarFarol(); return; }
-    if (i == 1) {
+  switch (erroBotaoTipo(i)) {
+    case ERRO_BTN_PROXIMA:
+      if (farolacao_fonte_executar && farolacao_fonte_executar(FAROL_A_PROXIMA_FONTE, 0)) {
+        if (farol_sessao_reiniciar) farol_sessao_reiniciar();
+        player_voltar_a_esperar();
+      } else {
+        pedProximaFonte = 1;
+        player_voltar_a_esperar();
+      }
+      break;
+    case ERRO_BTN_FAROL:
+      erroExecutarFarol();
+      break;
+    case ERRO_BTN_FONTES:
 #ifdef NV_ANDROID
       player_voltar_a_esperar();
 #endif
       pedFontes = 1;
-      return;
-    }
-#ifdef NV_ANDROID
-    player_voltar_a_esperar(); pedFontes = 1; // Abrir Fontes e Voltar dispensam o erro (#409)
-#else
-    saindo = 1; pediuSair = 1;
-#endif
-    return;
+      break;
+    case ERRO_BTN_VOLTAR:
+    default:
+      saindo = 1;
+      pediuSair = 1;
+      break;
   }
-#ifdef NV_ANDROID
-  (void)i;
-  player_voltar_a_esperar(); pedFontes = 1; // Abrir Fontes e Voltar dispensam o erro (#409)
-#else
-  if (i == 0) pedFontes = 1;
-  else { saindo = 1; pediuSair = 1; }
-#endif
 }
 void player_definir_tentativa(int n, int max) { tentativaN = n; tentativaM = max; }
 #ifdef NV_TPK
@@ -1398,6 +1426,77 @@ void glem_aviso_curto(const char *texto);   // guialembrete.c
 // DE QUEM E O PROBLEMA (#205). Sem motivo proprio, o cartao diz o que o erro do
 // player ja deixa saber: servidor da fonte recusou (add-on/debrid), a conexao
 // nao chegou, ou formato/decoder (esse sim pode ser app ou TV). Nunca a URL.
+#if !defined(__EMSCRIPTEN__) && !defined(RESOLVER_TESTE)
+typedef struct {
+  unsigned ger;
+  char url[NV_MEDIA_URL_MAX];
+  char cab[512];
+} ErroSondaPed;
+static void erroSondaMsg(int status, const char *mime, long corpo, char *dst, size_t n) {
+  (void)corpo;
+  if (!dst || !n) return;
+  if (status >= 400)
+    snprintf(dst, n, i18n("Sonda: servidor respondeu HTTP %d."), status);
+  else if (mime && mime[0] && (strstr(mime, "html") || strstr(mime, "json") || strstr(mime, "text")))
+    snprintf(dst, n, i18n("Sonda: link retornou conteúdo web (%s) em vez de vídeo."), mime);
+  else if (status == 0)
+    snprintf(dst, n, "%s", i18n("Sonda: o servidor da fonte não respondeu."));
+  else
+    snprintf(dst, n, i18n("Sonda: link respondeu HTTP %d; falha local ao abrir o fluxo."), status);
+}
+static void *erroSondaFio(void *u) {
+  ErroSondaPed *p = u;
+  const char *vetor[8];
+  char fim[NV_MEDIA_URL_MAX] = "", mime[96] = "", msg[192] = "";
+  int nc = 0, http = 0;
+  long corpo = -1;
+  char *cur = p->cab;
+  while (cur && *cur && nc < 7) {
+    char *nl = strchr(cur, '\n');
+    if (nl) *nl = 0;
+    if (*cur) vetor[nc++] = cur;
+    cur = nl ? nl + 1 : NULL;
+  }
+  vetor[nc] = NULL;
+  if (rede_url_final_tipo)
+    (void)rede_url_final_tipo(p->url, 4, nc ? vetor : NULL, fim, sizeof fim, &http, mime, sizeof mime, &corpo);
+  erroSondaMsg(http, mime, corpo, msg, sizeof msg);
+  if (atomic_load(&erroSondaGer) == p->ger && erroFonte && msg[0]) {
+    pthread_mutex_lock(&erroSondaTrava);
+    snprintf(erroSondaTexto, sizeof erroSondaTexto, "%s", msg);
+    pthread_mutex_unlock(&erroSondaTrava);
+  }
+  free(p);
+  return NULL;
+}
+static void erroSondarRecusaIniciar(const char *err) {
+  if (!rede_url_final_tipo || ehCanal()) return;
+  if (!err || !fontesonda_erro_conexao(err)) return;
+  const char *url = ultimaFonteUrl[0] ? ultimaFonteUrl : video_url_atual();
+  if (!url || strncmp(url, "http", 4) != 0 || xtream_url_limitada(url) || strstr(url, ".invalid")) return;
+  const Stream *st = stream_item(stream_atual());
+  ErroSondaPed *p = calloc(1, sizeof *p);
+  if (!p) return;
+  p->ger = atomic_load(&erroSondaGer);
+  snprintf(p->url, sizeof p->url, "%s", url);
+  if (st && st->cabecalhos[0]) snprintf(p->cab, sizeof p->cab, "%s", st->cabecalhos);
+  pthread_t t;
+  if (pthread_create(&t, NULL, erroSondaFio, p) == 0) pthread_detach(t);
+  else free(p);
+}
+#endif
+static void erroResumoSemUrl(const char *err, char *dst, size_t n) {
+  if (!dst || !n) return;
+  dst[0] = 0;
+  if (!err || !*err) return;
+  const char *p = strstr(err, "http");
+  size_t k = p ? (size_t)(p - err) : strlen(err);
+  while (k > 0 && (err[k - 1] == ' ' || err[k - 1] == ':' || err[k - 1] == '-')) k--;
+  if (k == 0) return;
+  if (k >= n) k = n - 1;
+  memcpy(dst, err, k);
+  dst[k] = 0;
+}
 static void erroCausaDoPlayer(void) {
   const char *err = video_erro_texto();
   int http = 0, causa = fontesonda_causa(err, &http);
@@ -1407,6 +1506,9 @@ static void erroCausaDoPlayer(void) {
     snprintf(erroDica, sizeof erroDica, "%s", i18n("Feche o Xtream em outro aparelho e tente de novo."));
     return;
   }
+#if !defined(__EMSCRIPTEN__) && !defined(RESOLVER_TESTE)
+  erroSondarRecusaIniciar(err);
+#endif
   if (!ehCanal() && farol_julgar && farol_veredito) {
     int cod = farol_julgar(RES_S_NAO_COMECA);
     const FarolVeredito *v = cod != FAROL_C_NADA_ACHADO ? farol_veredito() : NULL;
@@ -1417,11 +1519,58 @@ static void erroCausaDoPlayer(void) {
                          ? FT_L2_PLAYER_EXTERNO : v->regra->l2;
       snprintf(erroTitulo, sizeof erroTitulo, "%s", i18n(v->regra->l1));
       snprintf(erroDica, sizeof erroDica, "%s", i18n(l2));
+#ifndef RESOLVER_TESTE
+      if (debrid_recusa) {
+        char rec[96] = "";
+        if (debrid_recusa(rec, sizeof rec) && rec[0]) {
+          size_t len = strlen(erroDica);
+          snprintf(erroDica + len, sizeof erroDica - len, " (%s)", rec);
+        }
+      }
+#endif
       erroFarolAcao = acao;
       return;
     }
   }
-  if (causa == FS_CAUSA_NENHUMA) return;
+#ifndef RESOLVER_TESTE
+  if (!ehCanal()) {
+    int mask = debrid_sem_plano ? debrid_sem_plano() : 0;
+    if (mask) {
+      const char *frase = debrid_sem_plano_frase ? debrid_sem_plano_frase(mask) : NULL;
+      snprintf(erroTitulo, sizeof erroTitulo, "%s", i18n("Conta debrid sem plano ativo."));
+      snprintf(erroDica, sizeof erroDica, "%s", frase && frase[0] ? i18n(frase)
+               : i18n("Verifique sua assinatura debrid em Ajustes ou escolha outra fonte."));
+      return;
+    }
+    if (debrid_recusa) {
+      char rec[96] = "";
+      if (debrid_recusa(rec, sizeof rec) && rec[0]) {
+        snprintf(erroTitulo, sizeof erroTitulo, i18n("O serviço debrid recusou a fonte (%s)."), rec);
+        snprintf(erroDica, sizeof erroDica, "%s", i18n("Confira sua conta debrid ou tente a próxima fonte."));
+        return;
+      }
+    }
+  }
+#endif
+  if (causa == FS_CAUSA_NENHUMA) {
+    if (err && err[0]) {
+      char limpo[128] = "";
+      erroResumoSemUrl(err, limpo, sizeof limpo);
+      if (strstr(err, "codec") || strstr(err, "decoder") || strstr(err, "format") ||
+          strstr(err, "HDR") || strstr(err, "Dolby") || strstr(err, "DTS")) {
+        snprintf(erroTitulo, sizeof erroTitulo, "%s", i18n("A TV não conseguiu tocar o formato desta fonte."));
+        snprintf(erroDica, sizeof erroDica, "%s", i18n("Tente a próxima fonte ou abra Fontes para escolher outro formato."));
+      } else if (strstr(err, "timeout") || strstr(err, "timed out") || strstr(err, "connect") ||
+                 strstr(err, "network") || strstr(err, "SSL") || strstr(err, "TLS")) {
+        snprintf(erroTitulo, sizeof erroTitulo, "%s", i18n("Sua conexão não chegou até a fonte."));
+        snprintf(erroDica, sizeof erroDica, "%s", i18n("Confira a internet da TV e tente de novo, ou escolha outra fonte."));
+      } else if (limpo[0]) {
+        snprintf(erroTitulo, sizeof erroTitulo, "%s", i18n("Não foi possível abrir a fonte."));
+        snprintf(erroDica, sizeof erroDica, i18n("Detalhe técnico: %s"), limpo);
+      }
+    }
+    return;
+  }
   printf("[fonte] causa do erro: %d http=%d\n", causa, http);
   fflush(stdout);
   if (causa == FS_CAUSA_HTTP) {
@@ -1454,6 +1603,10 @@ void player_erro_fonte(void) {
   erroBotao = 0;
   erroFarolAcao = FAROL_A_NENHUMA;
   pedFarolAcao = 0;
+  atomic_fetch_add(&erroSondaGer, 1);
+  pthread_mutex_lock(&erroSondaTrava);
+  erroSondaTexto[0] = 0;
+  pthread_mutex_unlock(&erroSondaTrava);
   erroTitulo[0] = erroDica[0] = 0;   // erro sem motivo nao herda o do anterior
   resolverregra_falha_registrar(RES_T_FONTE, i18n("Não foi possível abrir a fonte"), "", linhaEp, (long)time(NULL));
   // FAROL: a causa classificada e o codigo normalizado; nunca a URL nem o titulo.
@@ -1504,12 +1657,14 @@ int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) {
   return 1;
 }
 void player_erro_fonte_motivo(const char *titulo, const char *dica) {
+  char baseDica[sizeof erroDica];
   player_erro_fonte();
-  erroFarolAcao = FAROL_A_NENHUMA;
+  snprintf(baseDica, sizeof baseDica, "%s", erroDica);
   erroBotao = 0;
   pedFarolAcao = 0;
-  snprintf(erroTitulo, sizeof erroTitulo, "%s", titulo ? titulo : "");
-  snprintf(erroDica, sizeof erroDica, "%s", dica ? dica : "");
+  if (titulo && titulo[0]) snprintf(erroTitulo, sizeof erroTitulo, "%s", titulo);
+  if (dica && dica[0]) snprintf(erroDica, sizeof erroDica, "%s", dica);
+  else if (!erroDica[0] && baseDica[0]) snprintf(erroDica, sizeof erroDica, "%s", baseDica);
   // Guarda o ultimo erro para o "Resolver um problema" (resolverregra.h): so
   // memoria, nada vai a lugar nenhum sem a pessoa pedir.
   resolverregra_falha_registrar(RES_T_FONTE, erroTitulo, erroDica, linhaEp, (long)time(NULL));
@@ -1526,7 +1681,7 @@ static void erroSemVideo(void) {
 }
 // Desfaz o de cima quando a fonte que parecia morta volta a entregar. Ver a
 // nota no watchdog de canal em app.c.
-void player_limpar_erro_fonte(void) { if (erroFonte) { erroFonte = 0; tocando = 1; erroBotao = 0; erroFarolAcao = FAROL_A_NENHUMA; pedFarolAcao = 0; erroTitulo[0] = erroDica[0] = 0; temUltimoFarol = 0; ultimoFarolAddonId = 0; ultimoFarolTentativa = 0; ultimoFarolSeq = 0; resolverregra_falha_limpar(); } }
+void player_limpar_erro_fonte(void) { if (erroFonte) { erroFonte = 0; tocando = 1; erroBotao = 0; erroFarolAcao = FAROL_A_NENHUMA; pedFarolAcao = 0; erroTitulo[0] = erroDica[0] = 0; atomic_fetch_add(&erroSondaGer, 1); pthread_mutex_lock(&erroSondaTrava); erroSondaTexto[0] = 0; pthread_mutex_unlock(&erroSondaTrava); temUltimoFarol = 0; ultimoFarolAddonId = 0; ultimoFarolTentativa = 0; ultimoFarolSeq = 0; resolverregra_falha_limpar(); } }
 // Leitura do estado para o watchdog de canal do app.c: uma fonte ao vivo que
 // falhou (ou nao abre no prazo) deve trocar para a proxima da lista sozinha.
 int  player_fonte_falhou(void) { return erroFonte; }
@@ -7804,15 +7959,15 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
 // acao do Farol em 0). ESQUERDA e DIREITA andam, OK aciona (player_evento).
 static float erroLargura(void) {
   float base = telefoneui_largura(880, NV_VTELA_W, 96);
-  if (erroFarolAcao != FAROL_A_NENHUMA && !telefoneui_ativo()) {
-    const char *rot = erroFarolChave();
-    if (rot[0]) {
-      float w = plrui_botao_largura(rot, erroFarolIcone(erroFarolAcao)) + 12.0f +
-                plrui_botao_largura("Abrir Fontes", "pl_layers") + 12.0f +
-                plrui_botao_largura("Voltar", NULL) + 72.0f;
-      float maxW = NV_VTELA_W - 96.0f;
-      if (w > base) base = w < maxW ? w : maxW;
+  int n = erroBotoesN();
+  if (n > 2 && !telefoneui_ativo()) {
+    float w = 72.0f;
+    for (int i = 0; i < n; i++) {
+      const char *rot = erroBotaoChave(i);
+      if (rot && rot[0]) w += plrui_botao_largura(rot, erroBotaoIcone(i)) + (i + 1 < n ? 12.0f : 0.0f);
     }
+    float maxW = NV_VTELA_W - 96.0f;
+    if (w > base) base = w < maxW ? w : maxW;
   }
   return base;
 }
@@ -7874,25 +8029,36 @@ static void erroPonteiroAcao(int i, int b) {
   erroBotao = i;
   erroEscolher(i);
 }
+static void erroDicaExibida(char *dst, size_t cap) {
+  char sonda[sizeof erroSondaTexto] = "";
+  const char *dica = erroDica[0] ? erroDica : i18n("Abra Fontes para escolher outra opção ou recarregar.");
+  pthread_mutex_lock(&erroSondaTrava);
+  if (erroSondaTexto[0]) snprintf(sonda, sizeof sonda, "%s", erroSondaTexto);
+  pthread_mutex_unlock(&erroSondaTrava);
+  if (sonda[0]) snprintf(dst, cap, "%s %s", dica, sonda);
+  else snprintf(dst, cap, "%s", dica);
+}
 static float alturaErro(void) {
   TxtLinha t = txt_linha(TXT_ILHA_PERGUNTA, "Ag", 0, 0, 0, 255);
   float h = 18.0f + 4.0f;
   const char *tit = erroTitulo[0] ? erroTitulo : "Não foi possível abrir a fonte";
-  const char *dica = erroDica[0] ? erroDica : "Abra Fontes para escolher outra opção ou recarregar.";
+  char dica[360];
+  erroDicaExibida(dica, sizeof dica);
   h += txt_bloco_corta(TXT_ILHA_PERGUNTA, tit, 0, 0, 0, 0, 0, erroLargura() - 72.0f, (float)t.h + 7.0f, 0.0f, 3);
-  h += 14.0f + txt_bloco_corta(TXT_ILHA_TEXTO, dica, 0, 0, 0, 0, 0, erroLargura() - 72.0f, 30.0f, 0.0f, 3);
+  h += 14.0f + txt_bloco_corta(TXT_ILHA_TEXTO, dica, 0, 0, 0, 0, 0, erroLargura() - 72.0f, 30.0f, 0.0f, 4);
   return h + 28.0f + (telefoneui_ativo() ? 76 : 60) + 34.0f;
 }
 static void corpoErro(GfxRect r, float a, void *u) {
   float x = r.x + 36.0f, w = r.w - 72.0f, y = r.y + 18.0f + 4.0f;
   TxtLinha t = txt_linha(TXT_ILHA_PERGUNTA, "Ag", 0, 0, 0, 255);
   const char *tit = erroTitulo[0] ? erroTitulo : "Não foi possível abrir a fonte";
-  const char *dica = erroDica[0] ? erroDica : "Abra Fontes para escolher outra opção ou recarregar.";
+  char dica[360];
   int n = erroBotoesN();
   (void)u;
+  erroDicaExibida(dica, sizeof dica);
   y += txt_bloco_corta(TXT_ILHA_PERGUNTA, tit, 243, 242, 239, x, y, w, (float)t.h + 7.0f, a, 3);
   y += 14.0f;
-  y += txt_bloco_corta(TXT_ILHA_TEXTO, dica, 158, 157, 155, x, y, w, 30.0f, a, 3);
+  y += txt_bloco_corta(TXT_ILHA_TEXTO, dica, 158, 157, 155, x, y, w, 30.0f, a, 4);
   y += 28.0f;
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) {

@@ -1222,6 +1222,24 @@ int main(void) {
   assert(strstr(capt, "[partes] TorBox airlock on (torrent): HTTP 403, error=PLAN_RESTRICTED_FEATURE"));
   OK("corpo do 403 no log, sem a chave");
 
+  {
+    char msg[64] = "", dt[16] = "";
+    int st = 0;
+    debrid_habilitar(0);
+    assert(debrid_ativo() == 0);
+    assert(debrid_tb_disponivel() == 0);
+    assert(debrid_tb_mylist(0, 0, 1, 1, &st) == NULL);
+    assert(debrid_tb_link(0, 1, 0, msg, sizeof msg) == 0);
+    assert(debrid_tb_adicionar("deadbeefdeadbeefdeadbeefdeadbeefdeadbeef") == -1);
+    assert(debrid_tb_airlock(0, 1, 1, msg, sizeof msg) == 0);
+    assert(debrid_testar_conta(DEBRID_RD, msg, sizeof msg, dt, sizeof dt) == 0);
+    assert(strstr(msg, "desligado"));
+    assert(debrid_testar_alldebrid(msg, sizeof msg, dt, sizeof dt) == 0);
+    assert(strstr(msg, "desligado"));
+    debrid_habilitar(1);
+    OK("debrid_habilitar(0) desliga tb_*, testar_conta e alldebrid");
+  }
+
   puts("debrid: tudo ok");
   return 0;
 }

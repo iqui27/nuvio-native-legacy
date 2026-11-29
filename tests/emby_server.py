@@ -20,8 +20,8 @@ LIB_SHOWS = "22"
 PASSWORD = "emby pässword"
 TOKEN = "embytoken0123456789abcdef0123456789"
 
-lock = threading.Lock()
-state = {"events": [], "unknown": [], "catalogs": 0}
+lock = threading.RLock()
+state = {"events": [], "unknown": [], "catalogs": 0, "played": {}, "played_at": {}, "fail_played": False}
 
 
 def catalog_views():
@@ -32,11 +32,20 @@ def catalog_views():
 
 
 def movie(i):
-    return {"Name": "Emby Movie %d" % i, "Id": str(1000 + i), "Type": "Movie", "ProductionYear": 2010 + i,
-            "RunTimeTicks": 72000000000, "Overview": "Overview %d" % i, "Genres": ["Action"],
-            "OfficialRating": "PG", "CommunityRating": 6.5,
-            "ImageTags": {"Primary": "pt%d" % i}, "BackdropImageTags": ["bt%d" % i],
-            "UserData": {"PlaybackPositionTicks": 18000000000, "PlayedPercentage": 25.0, "Played": False}}
+    mid = str(1000 + i)
+    with lock:
+        played = state["played"].get(mid, False)
+        dt = state["played_at"].get(mid)
+    d = {"Name": "Emby Movie %d" % i, "Id": mid, "Type": "Movie", "ProductionYear": 2010 + i,
+         "RunTimeTicks": 72000000000, "Overview": "Overview %d" % i, "Genres": ["Action"],
+         "OfficialRating": "PG", "CommunityRating": 6.5,
+         "ImageTags": {"Primary": "pt%d" % i}, "BackdropImageTags": ["bt%d" % i],
+         "UserData": {"PlaybackPositionTicks": 18000000000, "PlayedPercentage": 25.0, "Played": played}}
+    if dt:
+        d["DateLastSaved"] = dt
+    if i == 2:
+        d["MediaStreams"] = [{"Type": "Video", "Height": 2160, "VideoRangeType": "HDR10"}]
+    return d
 
 
 SERIES = {"Name": "Emby Show", "Id": "2001", "Type": "Series", "ProductionYear": 2019, "Overview": "Show",
@@ -49,9 +58,14 @@ def episodes():
     out = []
     for s in (1, 2):
         for e in (1, 2):
-            out.append({"Name": "Ep %d-%d" % (s, e), "Id": str(3000 + s * 10 + e), "Type": "Episode",
-                        "ParentIndexNumber": s, "IndexNumber": e, "RunTimeTicks": 27000000000,
-                        "ImageTags": {"Primary": "ep"}})
+            eid = str(3000 + s * 10 + e)
+            ep = {"Name": "Ep %d-%d" % (s, e), "Id": eid, "Type": "Episode",
+                  "ParentIndexNumber": s, "IndexNumber": e, "RunTimeTicks": 27000000000,
+                  "ImageTags": {"Primary": "ep"}}
+            with lock:
+                if eid in state["played"]:
+                    ep["UserData"] = {"Played": state["played"][eid]}
+            out.append(ep)
     return out
 
 
@@ -120,6 +134,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, state["unknown"])
                 if p == "/control/catalogs":
                     state["catalogs"] = int(q.get("n", ["0"])[0])
+                    return self.reply(200, {})
+                if p == "/control/played":
+                    if "fail" in q:
+                        state["fail_played"] = q["fail"][0] != "0"
+                    if "id" in q:
+                        iid = q["id"][0]
+                        state["played"][iid] = q.get("v", ["0"])[0] != "0"
+                        state["played_at"][iid] = q.get("at", ["2026-10-07T00:00:00Z"])[0]
                     return self.reply(200, {})
             return self.reply(404)
         if p == "/jf/emby/System/Info/Public":
@@ -247,6 +269,17 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 state["events"].append({"route": "logout"})
             return self.reply(204)
+        m = re.fullmatch(re.escape(base) + r"/PlayedItems/(\d+)", p)
+        if m and method in ("POST", "DELETE"):
+            iid = m.group(1)
+            with lock:
+                if state["fail_played"]:
+                    return self.reply(503)
+                played = (method == "POST")
+                state["played"][iid] = played
+                state["played_at"][iid] = "2026-10-07T00:00:00Z"
+                state["events"].append({"route": "played", "id": iid, "played": played})
+            return self.reply(200, {"Played": played})
         with lock:
             state["unknown"].append(method + " " + p)
         return self.reply(404)

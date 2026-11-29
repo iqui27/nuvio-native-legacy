@@ -316,8 +316,9 @@ static int triSecoesEvento(SDL_Keycode k) {
   return 1;
 }
 static int triListaEvento(SDL_Keycode k) {
-  if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_PAGEUP || k == SDLK_PAGEDOWN) uxRetornarOp = -1;
+  if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_PAGEUP || k == SDLK_PAGEDOWN) { uxRetornarOp = -1; sairArmado = 0; }
   if (uxVoltar(k) || k == SDLK_LEFT) {
+    sairArmado = 0;
     if (triSubmenu >= 0) triSubVoltar(); else triIrSecoes();
     return 1;
   }
