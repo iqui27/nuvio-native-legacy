@@ -55,7 +55,7 @@ static const Item TELA[] = {
       OPC(AJ_OPENSEEK_SERVIDOR), OPC(AJ_OPENSEEK_PAREAR), OPC(AJ_OPENSEEK_ESTADO),
       OPC(AJ_OPENSEEK_COMPART), OPC(AJ_OPENSEEK_AJ_M30), OPC(AJ_OPENSEEK_AJ_M5), OPC(AJ_OPENSEEK_AJ_M1),
       OPC(AJ_OPENSEEK_AJ_P1), OPC(AJ_OPENSEEK_AJ_P5), OPC(AJ_OPENSEEK_AJ_P30), OPC(AJ_OPENSEEK_DESFAZER), OPC(AJ_OPENSEEK_REJEITAR),
-      OPC(AJ_SEEKR_FITA), OPC(AJ_MINIATURA_RES),
+      OPC(AJ_SEEKR_FITA), OPC(AJ_MINIATURA_RES), OPCA(AJ_SEEKR_AJUSTE),
     MAIS(),
     ROT("Som e vídeo desta TV"),
       OPC(AJ_DTS_AC3), OPC(AJ_MODO_NOITE, 0),
@@ -70,7 +70,7 @@ static const Item TELA[] = {
       OPC(AJ_TUNNELING),
       OPC(AJ_BARRAS_PRETAS),
 #endif
-#if !defined(NV_TPK) && !defined(NV_ANDROID)
+#if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__)
       OPC(AJ_DV_MKV),
       OPC(AJ_DV_AUDIO),
 #ifdef NV_DV7_CONVERSION
@@ -79,7 +79,7 @@ static const Item TELA[] = {
       OPC(AJ_MP4_BD_TEST),
 #endif
 #endif
-      OPC(AJ_CACHE_SEEK), OPC(AJ_MANTER_VIDEO), OPC(AJ_RETOMADA_MORNA), OPC(AJ_MANTER_PRAZO), OPC(AJ_SEEKR_AJUSTE),
+      OPC(AJ_CACHE_SEEK), OPC(AJ_MANTER_VIDEO), OPC(AJ_RETOMADA_MORNA), OPC(AJ_MANTER_PRAZO),
 #if defined(NV_ANDROID) || (!defined(NV_TPK) && !defined(__EMSCRIPTEN__))
       OPC(AJ_BUFFER),   // webOS: DTS/Dolby Vision conversion read-ahead
 #endif
@@ -111,6 +111,9 @@ static const Item TELA[] = {
       OPCA(AJ_LEG_ASS_PESO),
 #endif
       OPC(AJ_LEG_MOSTRAR), OPC(AJ_LEG_SYNC_AUTO), OPCA(AJ_TMDB_IDIOMA),
+#if defined(NV_TPK) || defined(NV_ASS_NOVO) || defined(AJUSTES_TESTE)
+      OPCA(AJ_ASS_MOTOR),
+#endif
 #ifdef NV_ANDROID
       // Sincronia pelo audio (F06): so o player do Android entrega o PCM. Na LG e
       // na Samsung a linha so diria "indisponivel nesta plataforma" (decisao do
@@ -118,9 +121,11 @@ static const Item TELA[] = {
       OPC(AJ_LEG_SYNC_AUDIO),
 #endif
     ROT("Legenda principal"),
+      OPC(AJ_LEG_ESTILO_LIGADO),
       OPC(AJ_LEG1_TAMANHO), OPC(AJ_LEG1_FONTE), OPC(AJ_LEG1_COR), OPC(AJ_LEG1_OPACIDADE),
-      OPC(AJ_LEG1_FUNDO), OPC(AJ_LEG1_POSICAO), OPC(AJ_LEG1_BORDA), OPC(AJ_LEG1_COR_BORDA),
-      OPC(AJ_LEG1_NEGRITO), OPC(AJ_LEG1_ATRASO), OPC(AJ_LEG1_RESTAURAR),
+      OPC(AJ_LEG1_FUNDO), OPC(AJ_LEG1_FUNDO_OPAC), OPC(AJ_LEG1_POSICAO), OPC(AJ_LEG1_ESPACO),
+      OPC(AJ_LEG1_BORDA), OPC(AJ_LEG1_COR_BORDA), OPC(AJ_LEG1_NEGRITO), OPC(AJ_LEG1_ATRASO),
+      OPC(AJ_LEG1_RESTAURAR),
     ROT("Segunda legenda"),
       OPC(AJ_LEG_LINGUA2),
       OPC(AJ_LEG2_TAMANHO), OPC(AJ_LEG2_FONTE), OPC(AJ_LEG2_COR), OPC(AJ_LEG2_OPACIDADE),
@@ -133,7 +138,7 @@ static const Item TELA[] = {
   // A escolha da fonte foi para Reproducao (mockup v3, tela 02).
   SEC("Fontes e addons", "Addons, debrid e servidores pessoais", "aj_puzzle"),
     ROT("Addons"),
-      OPC(AJ_ADDONS), OPC(AJ_ADDONS_LIGADO), OPC(AJ_DEBRID_LIGADO), OPC(AJ_LEG_ESTILO_LIGADO), OPC(AJ_PLUGINS), OPC(AJ_ADDONS_PRINCIPAL), OPC(AJ_AJUSTES_DO_PRINCIPAL), OPC(AJ_BUSCA_CINEMETA),
+      OPC(AJ_ADDONS), OPC(AJ_ADDONS_LIGADO), OPC(AJ_DEBRID_LIGADO), OPC(AJ_PLUGINS), OPC(AJ_ADDONS_PRINCIPAL), OPC(AJ_AJUSTES_DO_PRINCIPAL), OPC(AJ_BUSCA_CINEMETA),
       OPC(AJ_BUSCA_NUVIO), OPC(AJ_BUSCA_ORIGEM),   // #311
     ROT("Falha na reprodução"),
       OPC(AJ_FILTROS_FONTES),
@@ -321,9 +326,6 @@ OPC(AJ_RESOLUCAO), OPC(AJ_GPU_EFEITOS), OPC(AJ_AMPLIAR_UI), OPC(AJ_AMPLIACAO_ALG
       OPC(AJ_VAITOCAR, 0), OPC(AJ_LOG_REDE), OPC(AJ_DIAGNOSTICS_QR),
 #ifdef NV_ANDROID
       OPC(AJ_BAIXAR_REGISTRO),
-#endif
-#if defined(NV_TPK) || defined(NV_ASS_NOVO) || defined(AJUSTES_TESTE)
-      { IT_OPC, AJ_ASS_MOTOR, NULL, NULL, NULL, 0 },   /* PR 734 etapa D: FIM da lista — motor antigo de ASS */
 #endif
 };
 #define AJ_N_TELA (int)(sizeof TELA / sizeof *TELA)

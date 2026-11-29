@@ -39,6 +39,10 @@ static const CentralItem CATALOGO[] = {
   { "medidorFormaLocal", "aj_activity", "Medidor" },
   { "seloVistoLocal", "aj_eye", "Selo de visto" },
   { "selosColoridosLocal", "aj_badge-check", "Selos em cor" },
+  { "nightModeLocal", "aj_moon", "Modo noturno" },
+  { "legendaTemporariaLocal", "aj_captions", "Leg. temporária" },
+  { "legendaEvitarSdhLocal", "aj_eye-off", "Evitar SDH" },
+  { "pausaAmbienteLocal", "aj_image", "Tela ambiente" },
 };
 #define N_CAT ((int)(sizeof CATALOGO / sizeof *CATALOGO))
 _Static_assert(CENTRAL_MAX == N_CAT, "CENTRAL_MAX must cover every catalog tile");

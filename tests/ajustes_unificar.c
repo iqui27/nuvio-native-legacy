@@ -41,7 +41,7 @@ static const struct { int op; const char *bloco; } AVANCADAS[] = {
   { AJ_MANTER_VIDEO, "Som e vídeo desta TV" },
   { AJ_RETOMADA_MORNA, "Som e vídeo desta TV" },
   { AJ_MANTER_PRAZO, "Som e vídeo desta TV" },
-  { AJ_SEEKR_AJUSTE, "Som e vídeo desta TV" },
+  { AJ_SEEKR_AJUSTE, "Miniatura ao avançar" },
   { AJ_BUFFER, "Som e vídeo desta TV" },
   { AJ_PLAYER_EXTERNO, "Som e vídeo desta TV" },
   { AJ_PLAYER_ANIME, "Som e vídeo desta TV" },

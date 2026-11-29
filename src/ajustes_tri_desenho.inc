@@ -973,8 +973,18 @@ static void triEditorNumero(GfxRect m) {
   ajustes_acento(&ar, &ag, &ab);
   snprintf(v, sizeof v, "%d", uxPendente);
   if (uxOp == AJ_HERO_TRAILER_ESPERA) snprintf(v, sizeof v, "%d,%d", uxPendente / 10, uxPendente % 10);
+  if (uxOp == AJ_LEG1_ATRASO) {
+    if (!uxPendente) snprintf(v, sizeof v, "0");
+    else {
+      snprintf(v, sizeof v, "%+.2f", uxPendente / 1000.0f);
+      if (ajustes_idioma() == IDIOMA_PT || ajustes_idioma() == IDIOMA_PTPT)
+        for (char *p = v; *p; p++) if (*p == '.') *p = ',';
+    }
+  }
   uxValorTexto(uxOp, uxOriginal, salvo, sizeof salvo);
-  snprintf(uni, sizeof uni, "%s", o->sufixo ? o->sufixo + (o->sufixo[0] == ' ') : "");
+  snprintf(uni, sizeof uni, "%s",
+           uxOp == AJ_LEG1_ATRASO ? "s"
+           : (o->sufixo ? o->sufixo + (o->sufixo[0] == ' ') : ""));
   if (ajVid()) gfx_cor(r, 24.0f / r.h, 1, 1, 1, uxRodape ? 0.04f : 0.10f);
   else ajFocoLinha(r, 24.0f, uxRodape ? 0 : 1, 1);
   big = ajTxt(TXT_V2_TIT, v);
@@ -1143,17 +1153,27 @@ static void triEstagio(void) {
     triCenaSec[0] = sec; triCenaOp[0] = op;
   }
   gfx_rect((GfxRect){ p.x - 10.0f, p.y + 8.0f, p.w + 20.0f, p.h + 40.0f }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.45f * g0);
-  { GfxRecorteAnt ra = gfx_recorte_dentro(p.x, p.y, p.w, p.h);
-    float cx = p.x + p.w * 0.5f, cy = p.y + p.h * 0.5f, F = triCenaF, yc = p.y - (sh - p.h) * 0.5f;
+  { float sw = sh > p.h ? p.h * 16.0f / 9.0f : w;
+    float sx = p.x + (p.w - sw) * 0.5f;
+    float sy = sh > p.h ? p.y : p.y + (p.h - sh) * 0.5f;
+    if (sh > p.h) {
+      float ar, ag, ab, r = 22.0f * (p.h / 360.0f) / p.h;
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor(p, r, 0.075f, 0.082f, 0.102f, g0);
+      gfx_luz_canto(p, r, p.w * 0.86f, -p.h * 0.25f, p.h * 1.05f, ar, ag, ab, 0.14f * g0);
+      gfx_luz_canto(p, r, p.w * 0.08f, p.h * 1.15f, p.h * 0.9f, 0.45f, 0.55f, 0.75f, 0.05f * g0);
+    }
+    GfxRecorteAnt ra = gfx_recorte_dentro(p.x, p.y, p.w, p.h);
+    float cx = p.x + p.w * 0.5f, cy = p.y + p.h * 0.5f, F = triCenaF;
     if (F < 0.999f && triCenaSec[1] != -2) {
       gfx_opacidade_grupo = g0 * (1.0f - F);
       gfx_transformar(cx, cy, 1.0f + 0.03f * F, -18.0f * F, 0.0f);
-      triCenaPintar(triCenaSec[1], triCenaOp[1], x, yc, w);
+      triCenaPintar(triCenaSec[1], triCenaOp[1], sx, sy, sw);
       gfx_sem_transformar();
     }
     gfx_opacidade_grupo = g0 * (F < 0.999f ? F : 1.0f);
     if (F < 0.999f) gfx_transformar(cx, cy, 1.04f - 0.04f * F, 28.0f * (1.0f - F), 0.0f);
-    triCenaPintar(sec, op, x, yc, w);
+    triCenaPintar(sec, op, sx, sy, sw);
     if (F < 0.999f) gfx_sem_transformar();
     gfx_opacidade_grupo = g0;
     gfx_recorte_voltar(ra); }
@@ -1179,7 +1199,7 @@ static void triEstagio(void) {
       int i;
       tit = i18n(TELA[topico].titulo);
       for (i = topico + 1; i < secFim(sec) && TELA[i].tipo == IT_OPC && u + 4 < sizeof ajuda; i++)
-        if (visivel(i)) u += (size_t)snprintf(ajuda + u, sizeof ajuda - u, "%s%s", u ? ", " : "", rotuloOpcao(TELA[i].op));
+        if (visivel(i)) u += (size_t)snprintf(ajuda + u, sizeof ajuda - u, "%s%s", u ? ", " : "", i18n(rotuloOpcao(TELA[i].op)));
       aj = ajuda;
     } else if (naMais) { tit = i18n("Mais opções"); maisContar(sec, ajuda, sizeof ajuda); aj = ajuda; }
     else { tit = i18n(TELA[secIni[sec]].titulo); aj = SECAO_AJUDA[sec]; }
