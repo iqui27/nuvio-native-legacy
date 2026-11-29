@@ -802,6 +802,10 @@ def varrer():
 
 if __name__ == "__main__":
     tab, fmt, func = varrer()
+    if "--json" in sys.argv:
+        import json
+        print(json.dumps({"sec1": tab, "sec2": fmt, "sec3": func}, ensure_ascii=False))
+        sys.exit(1 if (tab or fmt or func) else 0)
     if "--tabela" in sys.argv:
         for s in sorted(tab): print('  { "%s", "" },' % s.replace('"', '\\"'))
         sys.exit(0)

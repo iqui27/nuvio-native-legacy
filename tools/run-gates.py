@@ -33,8 +33,16 @@ LOGO_GRADIENT_EXCEPTIONS = {
     "3B66FC00",
 }
 HEX_RE = re.compile(r"(?<![A-Za-z0-9_])(?:0x[0-9a-fA-F]{6,8}u?|#[0-9a-fA-F]{6,8})(?![A-Za-z0-9_])")
-VARREDURA_HDR_RE = re.compile(r"^===\s*\(([123])\)\s+.*:\s*(\d+)\s*===$")
-VARREDURA_LOC_RE = re.compile(r"([A-Za-z0-9_.-]+\.[ch]):\d+")
+NON_COLOR_DEFINE_RE = re.compile(
+    r"^\s*#\s*define\s+[A-Z0-9_]*(?:MAGI[AC]|MAGIC|MASK|MASCARA|FLAGS?|CRC|HASH|SEED|FOURCC|VERS(?:AO|ION)|ALIGN|SHIFT|OFFSET)[A-Z0-9_]*\b"
+)
+PURE_BITMASK_HEX = {
+    "000000FF", "0000FF00", "00FF0000", "FF000000",
+    "00FFFFFF", "FFFFFF00", "FFFFFFFF", "7FFFFFFF",
+    "80000000", "0000FFFF", "FFFF0000",
+}
+SOURCE_EXTS = (".c", ".h", ".inc")
+SOURCE_DIFF_GLOBS = ("src/*.c", "src/*.h", "src/*.inc")
 PORTABLE_C_TESTS = [
     ("test-comecar", "tests/comecar.sh"),
     ("test-acentos", "tests/acentos.sh"),
@@ -111,25 +119,26 @@ def resolve_merge_base(repo, base_ref, env):
         env=env,
     )
     if mb.returncode == 0 and mb.stdout.strip():
-        return mb.stdout.strip()
-    return "HEAD"
+        return mb.stdout.strip(), None
+    diag = mb.stderr.strip() or mb.stdout.strip() or f"exited rc={mb.returncode}"
+    return None, f"git merge-base {base_ref} HEAD failed: {diag}"
 
 
-def touched_src_basenames(repo, base_ref, env):
-    base_rev = resolve_merge_base(repo, base_ref, env)
+def touched_src_basenames(repo, base_rev, env):
     names = set()
     diff = subprocess.run(
-        ["git", "-C", str(repo), "diff", "--name-only", base_rev, "--", "src/*.c", "src/*.h"],
+        ["git", "-C", str(repo), "diff", "--name-only", base_rev, "--", *SOURCE_DIFF_GLOBS],
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
     )
-    if diff.returncode == 0:
-        for line in diff.stdout.splitlines():
-            p = line.strip()
-            if p:
-                names.add(Path(p).name)
+    if diff.returncode != 0:
+        return None, f"git diff --name-only returned rc={diff.returncode}: {diff.stderr.strip()}"
+    for line in diff.stdout.splitlines():
+        p = line.strip()
+        if p:
+            names.add(Path(p).name)
 
     st = subprocess.run(
         ["git", "-C", str(repo), "status", "--porcelain", "--", "src"],
@@ -138,48 +147,104 @@ def touched_src_basenames(repo, base_ref, env):
         stderr=subprocess.PIPE,
         env=env,
     )
-    if st.returncode == 0:
-        for line in st.stdout.splitlines():
-            if len(line) < 4:
+    if st.returncode != 0:
+        return None, f"git status --porcelain returned rc={st.returncode}: {st.stderr.strip()}"
+    for line in st.stdout.splitlines():
+        if len(line) < 4:
+            continue
+        rel = line[3:].strip().strip('"')
+        if " -> " in rel:
+            rel = rel.split(" -> ", 1)[1].strip().strip('"')
+        if rel.endswith(SOURCE_EXTS):
+            names.add(Path(rel).name)
+    return names, None
+
+
+def strip_c_comments(line, in_block_comment=False):
+    """Strip C // and /* */ comments while preserving string/char literals."""
+    out = []
+    i = 0
+    n = len(line)
+    quote = None
+    while i < n:
+        ch = line[i]
+        if in_block_comment:
+            if line[i:i + 2] == "*/":
+                in_block_comment = False
+                out.append(" ")
+                i += 2
+            else:
+                i += 1
+            continue
+        if quote:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(line[i + 1])
+                i += 2
                 continue
-            rel = line[3:].strip()
-            if " -> " in rel:
-                rel = rel.split(" -> ", 1)[1].strip()
-            if rel.endswith((".c", ".h")):
-                names.add(Path(rel).name)
-    return names
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if line[i:i + 2] == "//":
+            break
+        if line[i:i + 2] == "/*":
+            in_block_comment = True
+            out.append(" ")
+            i += 2
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+        out.append(ch)
+        i += 1
+    return "".join(out), in_block_comment
 
 
-def audit_varredura(repo, base_ref, env):
+def _is_bitwise_mask_use(line, start, end, tok, norm):
+    if not tok.lower().startswith("0x") or norm not in PURE_BITMASK_HEX:
+        return False
+    before = line[:start].rstrip()
+    after = line[end:].lstrip()
+    prev_and = before.endswith("&") and not before.endswith("&&")
+    next_and = after.startswith("&") and not after.startswith("&&")
+    return prev_and or next_and
+
+
+def audit_varredura(repo, base_rev, base_err, env):
     varredura = repo / "tools/varredura-i18n.py"
     if not varredura.exists():
         return "FAIL", 0.0, "missing tools/varredura-i18n.py"
+    if not base_rev:
+        return "FAIL", 0.0, base_err or "missing merge-base revision"
 
-    rc, dt, out = run_cmd(["python3", "-I", str(varredura)], repo, env)
-    if rc == 0:
+    touched, touched_err = touched_src_basenames(repo, base_rev, env)
+    if touched_err:
+        return "FAIL", 0.0, touched_err
+
+    rc, dt, out = run_cmd(["python3", "-I", str(varredura), "--json"], repo, env)
+    try:
+        data = json.loads(out)
+    except json.JSONDecodeError:
+        return "FAIL", dt, f"unexpected varredura --json output (rc={rc}):\n{tail_text(out)}"
+
+    if not isinstance(data, dict) or not {"sec1", "sec2", "sec3"}.issubset(data.keys()):
+        return "FAIL", dt, f"missing expected sections in varredura --json output (rc={rc})"
+
+    sec1 = data["sec1"]
+    sec2 = data["sec2"]
+    sec3 = data["sec3"]
+    s1, s2, s3 = len(sec1), len(sec2), len(sec3)
+    if rc == 0 and s1 == 0 and s2 == 0 and s3 == 0:
         return "PASS", dt, "0 findings across all sections"
 
-    counts = {}
-    cur_section = None
-    touched = touched_src_basenames(repo, base_ref, env)
     touched_hits = []
+    if touched:
+        for sec_num, sec_map in ((1, sec1), (2, sec2)):
+            for text, locs in sorted(sec_map.items()):
+                matched = [loc for loc in locs if loc.rsplit(":", 1)[0] in touched]
+                if matched:
+                    touched_hits.append(f"[sec {sec_num}] {repr(text)[:72]} ({', '.join(matched[:6])})")
 
-    for line in out.splitlines():
-        m = VARREDURA_HDR_RE.match(line.strip())
-        if m:
-            cur_section = int(m.group(1))
-            counts[cur_section] = int(m.group(2))
-            continue
-        if cur_section in (1, 2) and touched:
-            locs = VARREDURA_LOC_RE.findall(line)
-            matched = [fn for fn in locs if fn in touched]
-            if matched:
-                touched_hits.append(f"[sec {cur_section}] {line.strip()}")
-
-    if set(counts.keys()) != {1, 2, 3}:
-        return "FAIL", dt, f"unexpected varredura output (rc={rc}):\n{tail_text(out)}"
-
-    s1, s2, s3 = counts[1], counts[2], counts[3]
     if s3 != 0 or touched_hits:
         reasons = []
         if s3 != 0:
@@ -191,11 +256,32 @@ def audit_varredura(repo, base_ref, env):
     return "PASS", dt, f"0 findings in touched files (upstream baseline: s1={s1}, s2={s2}, s3=0)"
 
 
-def audit_diff_hex(repo, base_ref, strict_hex, env):
+def _scan_hex_line(body, cur_file, in_block_comment, findings):
+    cleaned, in_block_comment = strip_c_comments(body, in_block_comment)
+    stripped = cleaned.lstrip()
+    if not stripped or stripped.startswith("#include") or NON_COLOR_DEFINE_RE.match(stripped):
+        return in_block_comment
+    for m in HEX_RE.finditer(cleaned):
+        tok = m.group(0)
+        norm = tok.upper().lstrip("#")
+        if norm.startswith("0X"):
+            norm = norm[2:]
+        if norm.endswith("U"):
+            norm = norm[:-1]
+        if norm in LOGO_GRADIENT_EXCEPTIONS:
+            continue
+        if _is_bitwise_mask_use(cleaned, m.start(), m.end(), tok, norm):
+            continue
+        findings.append(f"{cur_file}: {tok} -> {stripped[:90]}")
+    return in_block_comment
+
+
+def audit_diff_hex(repo, base_rev, base_err, strict_hex, env):
     t0 = time.monotonic()
-    base_rev = resolve_merge_base(repo, base_ref, env)
+    if not base_rev:
+        return "FAIL", round(time.monotonic() - t0, 2), base_err or "missing merge-base revision"
     diff = subprocess.run(
-        ["git", "-C", str(repo), "diff", base_rev, "--", "src/*.c", "src/*.h", ":!src/nv_tokens.h"],
+        ["git", "-C", str(repo), "diff", base_rev, "--", *SOURCE_DIFF_GLOBS, ":!src/nv_tokens.h"],
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -203,31 +289,44 @@ def audit_diff_hex(repo, base_ref, strict_hex, env):
     )
     dt = round(time.monotonic() - t0, 2)
     if diff.returncode != 0:
-        return "WARN", dt, f"git diff returned rc={diff.returncode}: {diff.stderr.strip()}"
+        return "FAIL", dt, f"git diff returned rc={diff.returncode}: {diff.stderr.strip()}"
 
     findings = []
     cur_file = "?"
+    in_block_comment = False
     for line in diff.stdout.splitlines():
         if line.startswith("+++ b/"):
             cur_file = line[6:]
+            in_block_comment = False
+            continue
+        if line.startswith("@@ "):
+            in_block_comment = False
             continue
         if not line.startswith("+") or line.startswith("+++"):
             continue
-        body = line[1:]
-        stripped = body.lstrip()
-        if stripped.startswith(("//", "/*", "*", "#include")):
-            continue
-        for m in HEX_RE.finditer(body):
-            tok = m.group(0)
-            norm = tok.upper().lstrip("#")
-            if norm.startswith("0X"):
-                norm = norm[2:]
-            if norm.endswith("U"):
-                norm = norm[:-1]
-            if norm in LOGO_GRADIENT_EXCEPTIONS:
-                continue
-            findings.append(f"{cur_file}: {tok} -> {stripped[:90]}")
+        in_block_comment = _scan_hex_line(line[1:], cur_file, in_block_comment, findings)
 
+    untracked = subprocess.run(
+        ["git", "-C", str(repo), "ls-files", "--others", "--exclude-standard", "--", *SOURCE_DIFF_GLOBS, ":!src/nv_tokens.h"],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+    )
+    if untracked.returncode != 0:
+        return "FAIL", round(time.monotonic() - t0, 2), f"git ls-files returned rc={untracked.returncode}: {untracked.stderr.strip()}"
+    for rel in untracked.stdout.splitlines():
+        rel = rel.strip()
+        if not rel or rel == "src/nv_tokens.h":
+            continue
+        p = repo / rel
+        if not p.is_file():
+            continue
+        in_block_comment = False
+        for body in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            in_block_comment = _scan_hex_line(body, rel, in_block_comment, findings)
+
+    dt = round(time.monotonic() - t0, 2)
     if not findings:
         return "PASS", dt, f"clean ({base_rev[:9]}..working-tree)"
     status = "FAIL" if strict_hex else "WARN"
@@ -268,10 +367,12 @@ def run_portable(repo, args, env, results):
     else:
         add_result(results, "idiomas", "FAIL", 0.0, "missing tools/idiomas.py")
 
-    st_v, dt_v, detail_v = audit_varredura(repo, args.base, env)
+    base_rev, base_err = resolve_merge_base(repo, args.base, env)
+
+    st_v, dt_v, detail_v = audit_varredura(repo, base_rev, base_err, env)
     add_result(results, "varredura-i18n", st_v, dt_v, detail_v)
 
-    st, dt, detail = audit_diff_hex(repo, args.base, args.strict_hex, env)
+    st, dt, detail = audit_diff_hex(repo, base_rev, base_err, args.strict_hex, env)
     add_result(results, "diff-hex-audit", st, dt, detail)
 
     seen = set()
