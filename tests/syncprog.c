@@ -98,10 +98,10 @@ static void pushNoFormatoDoWeb(void) {
   assert(chamadas == 1 && !strcmp(ultimaFuncao, "sync_push_watch_progress"));
   assert(tem("\"p_profile_id\":1"));
   assert(tem("\"p_origin_client_id\":\"cliente-teste-0001\""));
-  // Serie: chave do web, tipo certo, episodio separado, video_id sintetico, ms.
+  // Serie: chave do web, tipo certo, episodio separado, video_id compativel, ms.
   assert(tem("\"content_id\":\"tt1234567\""));
   assert(tem("\"content_type\":\"series\""));
-  assert(tem("\"video_id\":\"__nuvio_episode__:4:9\""));
+  assert(tem("\"video_id\":\"tt1234567:4:9\""));
   assert(tem("\"season\":4") && tem("\"episode\":9"));
   assert(tem("\"position\":1432000") && tem("\"duration\":2640000"));
   assert(tem("\"last_watched\":1757000100000"));
@@ -111,8 +111,9 @@ static void pushNoFormatoDoWeb(void) {
   assert(tem("\"video_id\":\"tt7654321\""));
   assert(tem("\"season\":null") && tem("\"episode\":null"));
   assert(tem("\"progress_key\":\"tt7654321\""));
-  // O antigo formato NAO aparece.
-  assert(!tem("tt1234567:4:9"));
+  // Formatos antigos nao aparecem na chave nem no video_id.
+  assert(!tem("\"progress_key\":\"tt1234567:4:9\""));
+  assert(!tem("\"video_id\":\"__nuvio_episode__:4:9\""));
   assert(!tem("tt5550000"));
   // 2xx: as duas enviadas deixam de ser pendentes; a curta continua.
   assert(prog_pendentes(r, 8) == 1 && !strcmp(r[0].chave, "tt5550000"));
@@ -209,7 +210,8 @@ static void migradoSobeComChaveCerta(void) {
   assert(syncprog_empurrar() == 2);
   assert(tem("\"progress_key\":\"tt1234567_s4e9\"") && tem("\"content_type\":\"series\""));
   assert(tem("\"progress_key\":\"tt7654321_s1e2\"") && tem("\"content_id\":\"tt7654321\""));
-  assert(!tem("tt7654321:1:2"));
+  assert(tem("\"video_id\":\"tt7654321:1:2\""));
+  assert(!tem("\"progress_key\":\"tt7654321:1:2\""));
   // Sem hora conhecida, vai a de agora — nunca 0.
   assert(tem("\"last_watched\":1757000500000"));
   puts("ok  linhas antigas sobem como serie, com a chave do web");
