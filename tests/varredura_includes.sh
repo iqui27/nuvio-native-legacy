@@ -42,7 +42,9 @@ assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b
 assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "Erro: %s", (')
 assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, ("%s"), (')
 assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "%" "s", (')
-assert varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "%s", foo(')
+assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "%s", foo(')
+assert not varredura.contem_formato_printf_ui(
+    "Áudio 100% hi-fi", '  int a = snprintf(t, m, "%s", rotulo), x = ')
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
 
 
@@ -171,6 +173,7 @@ def teste_printf_depois_de_digito_exige_i18n(tmp):
     repo = novo_repo(tmp)
     original = "Versão estável"
     texto = "Versão 1% .1f"
+    (repo / "src/idioma_tab.h").write_text(f'  {{ "{texto}", "" }},\n', encoding="utf-8")
     alvo = repo / "src/medidor.inc"
     alvo.write_text(
         "static void medidor(char *b, unsigned long n) {\n"

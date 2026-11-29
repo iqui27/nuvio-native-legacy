@@ -125,7 +125,6 @@ PRINTF_FMT_RE = re.compile(
 # A flag espaço é ambígua com percentual escrito em prosa ("100% hi-fi",
 # "Tamanho em % da tela"). Fora de uma chamada formatadora ela é texto; dentro
 # dela a conversão é real mesmo quando vem depois de um dígito.
-RE_CHAMADA_FORMATO = re.compile(r"(?<![A-Za-z0-9_])(?:\w*printf|linhaEsc)\s*\(")
 def chamada_aberta(ctx):
     """A chamada que contém o literal, atravessando parênteses de agrupamento."""
     pilha = []
@@ -227,9 +226,8 @@ def contem_formato_printf_ui(s, ctx):
         if not formato_direto:
             return False
         return contem_formato_printf(s)
-    em_chamada = RE_CHAMADA_FORMATO.search(ctx) is not None
     for m in iter_formatos_printf(s):
-        if em_chamada or " " not in m.group("flags"):
+        if " " not in m.group("flags"):
             return True
     return False
 
