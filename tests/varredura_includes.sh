@@ -28,7 +28,7 @@ varredura = carregar(RAIZ / "tools/varredura-i18n.py", "varredura_i18n_mod")
 
 for formato in ("% .1f", "%.f", "%.*s"):
     assert varredura.contem_formato_printf(formato), formato
-for literal in ("Texto de 85% a 130%", "100% de desconto", "Tamanho de até 300%.", "50% de"):
+for literal in ("Texto de 85% a 130%", "100% de desconto", "Tamanho de até 300%.", "50% de", "100% logo"):
     assert not varredura.contem_formato_printf(literal), literal
 print("ok  formatos printf dinâmico/espaçado/vazio sem confundir percentual literal")
 

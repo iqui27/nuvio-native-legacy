@@ -120,7 +120,8 @@ PT = re.compile(
 PRINTF_FMT_RE = re.compile(
     r"%(?:\d+\$)?(?:"
     r"[-+0#]*(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
-    r"|[-+0#]*\s+(?=(?:\d|\.|\*|hh|h|ll|l|z|t|j|L))"
+    # Com a flag espaço exige largura/precisão; caso contrário "% logo" vira "% lo".
+    r"|[-+0#]*\s+(?=(?:\d|\.|\*))"
     r"(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
     r")"
 )
