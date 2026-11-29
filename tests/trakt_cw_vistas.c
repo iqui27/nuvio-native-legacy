@@ -12,7 +12,19 @@ void marco(const char *m) { (void)m; }
 
 char *rede_baixar_com(const char *url, int s, const char *const *cab) {
   (void)s; (void)cab;
-  if (strstr(url, "/sync/playback")) return strdup("[]");
+  if (strstr(url, "/sync/playback")) {
+    // Chicago Fire (owner's log, 29/11): an old pause of an earlier episode.
+    // "old" = paused before the last watched (2026-02-10), "new" = after it.
+    const char *pausa = getenv("TRAKT_PAUSA");
+    char *o;
+    if (!pausa) return strdup("[]");
+    o = malloc(400);
+    snprintf(o, 400, "[{\"id\":77,\"progress\":30.0,\"paused_at\":\"%s\",\"type\":\"episode\","
+      "\"episode\":{\"season\":1,\"number\":1,\"title\":\"P\"},"
+      "\"show\":{\"title\":\"So Trakt\",\"ids\":{\"imdb\":\"tt2000002\"}}}]",
+      !strcmp(pausa, "old") ? "2026-01-05T10:00:00.000Z" : "2026-02-20T10:00:00.000Z");
+    return o;
+  }
   if (strstr(url, "/sync/history"))   // 1 reproducao recente, de outra serie
     return strdup("[{\"watched_at\":\"2026-03-01T10:00:00.000Z\",\"type\":\"episode\","
       "\"episode\":{\"season\":1,\"number\":1,\"title\":\"E\"},"
@@ -115,6 +127,18 @@ int main(void) {
   int n, i, achou = 0;
   trakt_definir("token", "client");
   n = trakt_continuar(v, 12);
+  if (getenv("TRAKT_PAUSA")) {
+    int pausa = 0, seguinte = 0, velha = !strcmp(getenv("TRAKT_PAUSA"), "old");
+    for (i = 0; i < n; i++) {
+      pausa += !strcmp(v[i].imdb, "tt2000002:1:1");
+      seguinte += !strcmp(v[i].imdb, "tt2000002:1:2");
+    }
+    printf("[trakt-cw-vistas] pausa %s: pausa=%d a-seguir=%d\n", velha ? "velha" : "nova", pausa, seguinte);
+    // The old pause gives way to the next episode; a newer pause stays.
+    assert(velha ? (!pausa && seguinte == 1) : (pausa == 1 && !seguinte));
+    puts("trakt_cw_vistas: PASS");
+    return 0;
+  }
   for (i = 0; i < n; i++) if (!strcmp(v[i].imdb, "tt2000002:1:2")) achou = 1;
   printf("[trakt-cw-vistas] continuar=%d so-trakt=%d marca(toda)=%d marca(so-trakt)=%d\n",
          n, achou, marca("tt3000003"), marca("tt2000002"));
