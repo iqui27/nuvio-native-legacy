@@ -47,6 +47,10 @@ assert not varredura.contem_formato_printf_ui(
     "Áudio 100% hi-fi", '  int a = snprintf(t, m, "%s", rotulo), x = ')
 assert not varredura.dado_em_formato_composto('  snprintf(b, n, "%s", ')
 assert varredura.dado_em_formato_composto('  snprintf(b, n, "%s (%d)", ')
+assert varredura.dado_em_formato_composto('  snprintf(b, n, (("%s (%d)") ), ')
+assert not varredura.dado_em_formato_composto('  snprintf(id, n, "seguro:%d:%s", ')
+assert varredura.embrulhado_em_i18n('  snprintf(b, n, "%s de %s", i18n(')
+assert not varredura.embrulhado_em_i18n('  snprintf(b, n, "%s de %s", i18n("x"), ')
 assert varredura.contem_formato_printf_ui(
     "Erro %d", '  snprintf(buffers[slot++, 0], n, ')
 assert varredura.contem_formato_printf_ui(
@@ -259,6 +263,60 @@ def teste_rotulo_em_formato_composto_exige_i18n(tmp):
     print("ok  formato composto: rótulo inserido como dado exige i18n próprio")
 
 
+def teste_formato_composto_contexto_lexico(tmp):
+    repo = novo_repo(tmp)
+    textos = ("Áudio 100% hi-fi", "perfil")
+    (repo / "src/idioma_tab.h").write_text(
+        "".join(f'  {{ "{texto}", "" }},\n' for texto in textos),
+        encoding="utf-8")
+    alvo = repo / "src/lexico_composto.inc"
+    bruto = (
+        "static void montar(char *b, unsigned long n, char *id, int total, int sessao) {\n"
+        '  snprintf((Tipo){0, 1}.buf, n, (("%s de %d") ), "Áudio 100% hi-fi", total);\n'
+        '  snprintf(id, n, "seguro:%d:%s", sessao, "perfil");\n'
+        "  // txt_linha(TXT_X, ling_nome(c));\n"
+        "}\n")
+    alvo.write_text(bruto, encoding="utf-8")
+    base = commit_fixture(repo)
+    alvo.write_text(bruto + "\n", encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "FAIL", f"formato composto atrás de inicializador/espaços passou:\n{detail}"
+    assert "Áudio 100% hi-fi" in detail, detail
+    assert "perfil" not in detail, detail
+    assert "section (3)" not in detail, detail
+
+    corrigido = bruto.replace('"Áudio 100% hi-fi"', 'i18n("Áudio 100% hi-fi")')
+    alvo.write_text(corrigido, encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "PASS", f"id compacto/comentário não podem reprovar o gate:\n{detail}"
+    print("ok  formato composto: inicializador, parênteses espaçados, id e comentário")
+
+
+def teste_i18n_de_irmao_nao_cobre_argumento_cru(tmp):
+    repo = novo_repo(tmp)
+    textos = ("Áudio 100% hi-fi", "Erro de rede")
+    (repo / "src/idioma_tab.h").write_text(
+        "".join(f'  {{ "{texto}", "" }},\n' for texto in textos),
+        encoding="utf-8")
+    alvo = repo / "src/irmaos.inc"
+    bruto = (
+        "static void montar(char *b, unsigned long n) {\n"
+        '  snprintf(b, n, "%s de %s", i18n("Áudio 100% hi-fi"), "Erro de rede");\n'
+        "}\n")
+    alvo.write_text(bruto, encoding="utf-8")
+    base = commit_fixture(repo)
+    alvo.write_text(bruto + "\n", encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "FAIL", f"i18n de um argumento escondeu o irmão cru:\n{detail}"
+    assert "Erro de rede" in detail, detail
+
+    corrigido = bruto.replace('"Erro de rede")', 'i18n("Erro de rede"))')
+    alvo.write_text(corrigido, encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "PASS", f"argumentos irmãos com i18n próprio não podem reprovar:\n{detail}"
+    print("ok  formato composto: i18n de um argumento não cobre o irmão")
+
+
 def teste_copia_printf_agrupada_preserva_percentual(tmp):
     repo = novo_repo(tmp)
     original = "Áudio estável"
@@ -383,6 +441,8 @@ with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_copia_printf_preserva_percentual(os.path.join(tmp, "copia"))
     teste_copia_printf_agrupada_preserva_percentual(os.path.join(tmp, "copia-grupo"))
     teste_rotulo_em_formato_composto_exige_i18n(os.path.join(tmp, "composto"))
+    teste_formato_composto_contexto_lexico(os.path.join(tmp, "composto-lexico"))
+    teste_i18n_de_irmao_nao_cobre_argumento_cru(os.path.join(tmp, "composto-irmaos"))
     teste_copia_anterior_nao_isenta_formato_seguinte(os.path.join(tmp, "copia-seguinte"))
     teste_path_unicode_modificado(os.path.join(tmp, "unicode"))
     teste_dts_diagnostico(os.path.join(tmp, "dts"))

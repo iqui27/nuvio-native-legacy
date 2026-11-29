@@ -271,14 +271,18 @@ def formato_literal_printf(ctx):
     if not trecho.startswith('"'):
         return None
     bruto, fim_literal = literais_colados(trecho, 0)
-    if trecho[fim_literal:].strip().strip(")"):
+    if not re.fullmatch(r"[\s)]*", trecho[fim_literal:]):
         return None
     return decodificar(bruto)
 
 
 def formato_composto_insere_texto(fmt):
-    """True quando o formato monta texto em volta de um argumento string."""
+    """True quando o formato monta texto de UI em volta de um argumento string."""
     if fmt in (None, "%s", "%1$s"):
+        return False
+    # IDs/caminhos compactos ("seguro:%d:%s", "%s/%s") não são frases de UI;
+    # os formatos compostos de interface têm texto em prosa, com espaço.
+    if not re.search(r"\s", re.sub(r"%(?:\d+\$)?[-+0# ']*(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]", "", fmt)):
         return False
     for m in iter_formatos_printf(fmt):
         if m.group(0)[-1] == "s":
@@ -291,6 +295,12 @@ def dado_em_formato_composto(ctx):
     if argumento_formato_printf(ctx) is not False:
         return False
     return formato_composto_insere_texto(formato_literal_printf(ctx))
+
+
+def embrulhado_em_i18n(ctx):
+    """True quando a chamada aberta imediata do literal é i18n(...)."""
+    aberta = chamada_aberta(ctx)
+    return aberta is not None and aberta[0] == "i18n"
 
 
 def eh_frase(s):
@@ -364,14 +374,15 @@ def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome
     achados = []
     if nome_arq in IGNORAR_FUNCAO:
         return achados
-    for m in RE_FUNC_ROTULO.finditer(txt):
+    scan = sem_comentarios(txt)
+    for m in RE_FUNC_ROTULO.finditer(scan):
         j = m.start()
-        while j > 0 and txt[j-1] in " \t\n":
+        while j > 0 and scan[j-1] in " \t\n":
             j -= 1
-        pedaco = txt[max(0, j-6):j]
+        pedaco = scan[max(0, j-6):j]
         if RE_I18N_ANTES.search(pedaco):
             continue
-        ctx = ctx_fn(txt, m.start())
+        ctx = ctx_fn(scan, m.start())
         if re_desenho.search(ctx) or re_nao_e_tela.search(ctx):
             continue
         ln = linha_de(m.start())
@@ -442,8 +453,9 @@ RE_NAO_E_TELA = re.compile(
 RE_CABECALHO_HTTP = re.compile(r"^[A-Za-z][A-Za-z0-9-]{1,40}: ")
 
 def cortes_instrucao(txt):
-    """Posições depois de ';' e chaves fora de strings/comentários."""
+    """Posições depois de ';' e chaves de instrução fora de strings/comentários."""
     cortes = [0]
+    parenteses = 0
     i, n = 0, len(txt)
     while i < n:
         c = txt[i]
@@ -467,7 +479,11 @@ def cortes_instrucao(txt):
             fim = txt.find("*/", i + 2)
             i = n if fim < 0 else fim + 2
             continue
-        if c in ";{}":
+        if c == "(":
+            parenteses += 1
+        elif c == ")" and parenteses:
+            parenteses -= 1
+        elif c == ";" or (c in "{}" and not parenteses):
             cortes.append(i + 1)
         i += 1
     return cortes
@@ -1170,7 +1186,7 @@ def varrer():
                                and RE_CAMPO_NOVIDADES.search(ctx) is not None)
             if (not pencil and not chave_novidades
                     and (contem_formato_printf_ui(s, ctx) or dado_em_formato_composto(ctx))
-                    and "i18n" not in ctx.split("(")[0][-40:] and "i18n" not in ctx):
+                    and not embrulhado_em_i18n(ctx)):
                 if s not in IGNORAR:
                     faltando_i18n.setdefault(s, []).append(onde)
             elif s not in chaves and s not in IGNORAR:
