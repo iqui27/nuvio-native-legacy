@@ -32,10 +32,14 @@ Run this procedure whenever asked what has been done, what the current release s
    for PR in $(gh api --paginate 'repos/iqui27/nuvio-native-legacy/pulls?state=open&per_page=100' \
      --jq '.[] | select(.base.ref == "integracao/2.1") | .number'); do
      echo "PR #$PR unresolved review threads:"
-     gh api graphql --paginate \
+     if ! THREADS="$(gh api graphql --paginate \
        -F owner=iqui27 -F name=nuvio-native-legacy -F number="$PR" \
-       -f query='query($owner:String!, $name:String!, $number:Int!, $endCursor:String) { repository(owner:$owner, name:$name) { pullRequest(number:$number) { reviewThreads(first:100, after:$endCursor) { nodes { isResolved path } pageInfo { hasNextPage endCursor } } } } }' \
-       --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)'
+       -f query='query($owner:String!, $name:String!, $number:Int!, $endCursor:String) { repository(owner:$owner, name:$name) { pullRequest(number:$number) { reviewThreads(first:100, after:$endCursor) { nodes { id isResolved path line originalLine diffSide isOutdated } pageInfo { hasNextPage endCursor } } } } }' \
+       --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false) | {id, path, line, originalLine, diffSide, isOutdated}')"; then
+       echo "PR #$PR thread lookup failed; treat review state as unknown"
+       continue
+     fi
+     if [ -z "$THREADS" ]; then echo "(none)"; else printf '%s\n' "$THREADS"; fi
    done
    ```
 
