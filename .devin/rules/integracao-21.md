@@ -13,6 +13,7 @@
 - Do not invent layout, spacing, color values, or copy outside approved `[spec]` boards. If a spec conflict needs a design choice, pause and ask instead of guessing.
 - Once `src/nv_tokens.h` exists on the branch, use `NV_*` tokens (`nv_tokens.h`), `ajustes_acento`/`uAcento` highlights, and `i18n()` across all 29 languages. Keep backend/server changes in separate PRs.
 - Preserve `#ifdef NV_TPK`, `NV_TPK40`, `NV_WEBOS`, and `NV_TOUCH_UI` isolation; never link `-lcurl` in webOS ARM builds.
+- **No Tizen WGT support:** Tizen WGT (`.wgt`, `tools/tizen-shell.html`, `tools/tizen3-lite-shell.html`) is permanently discontinued and unsupported. Do not maintain, fix, flag, or require tests for WGT paths; Samsung Tizen targets native `.tpk` (`NV_TPK` / `NV_TPK40`) only.
 - Never commit `.claude/agents/`, `local.properties`, signing keystores, PNG screenshots, or temporary logs.
 
 ## 4. Environment & gates (`tools/run-gates.py`)
