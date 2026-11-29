@@ -477,7 +477,17 @@ float celb_embutido_altura(int d, float w, float hMax) {
   embArranjo(w, hMax, &h);
   return h;
 }
-void celb_desenhar_em(int d, GfxRect r, float alpha) {
+void celb_desenhar_em(int d, GfxRect r, float alpha) { celb_desenhar_em_aviso(d, r, alpha, NULL); }
+int celb_sem_qr(int d) {
+  int e = celular_estado();
+  return celb_embutido(d) && (e == CEL_EXPIROU || e == CEL_FALHOU || !celular_url()[0]);
+}
+int celb_regerar(int d) {
+  if (!celb_embutido(d)) return 0;
+  regerar();
+  return celular_estado() == CEL_ESPERANDO;
+}
+void celb_desenhar_em_aviso(int d, GfxRect r, float alpha, const char *aviso) {
   float a, h, y = r.y;
   int arr;
   const char *u, *curta;
@@ -488,7 +498,7 @@ void celb_desenhar_em(int d, GfxRect r, float alpha) {
   if (arr == CB_E_MSG) {
     // Vencido, bloqueado ou sem rede: o clique na frase gera outro, como o OK.
     if (ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, h, NULL, regerarPonteiro, 0, 0);
-    txt_bloco(TXT_BODY, i18n(msgSemQr(celular_estado())), 200, 204, 212, r.x, y, r.w, CB_LINHA_H + 6.0f, a, 3);
+    txt_bloco(TXT_BODY, i18n(aviso ? aviso : msgSemQr(celular_estado())), 200, 204, 212, r.x, y, r.w, CB_LINHA_H + 6.0f, a, 3);
     return;
   }
   u = celular_url();

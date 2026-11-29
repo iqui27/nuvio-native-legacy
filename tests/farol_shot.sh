@@ -70,7 +70,7 @@ printf '%s\0' "${fl[@]}" > "$work/flags"
 jobs="${FAROL_SHOT_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
 # shellcheck disable=SC2016
 xargs -P "$jobs" -I{} bash -c '
-  mapfile -d "" f < "$0"
+  f=(); while IFS= read -r -d "" x; do f+=("$x"); done < "$0"
   o="$objdir/$(echo "{}" | tr / _).o"
   "$ccbin" "${f[@]}" -c "{}" -o "$o"' "$work/flags" < "$work/fontes"
 fonte="${FAROL_SHOT_FONTE:-tests/farol_shot.c}"

@@ -18,6 +18,7 @@
 #include "idioma.h"
 #include "importarfluxo.h"
 #include "celbotao.h"
+#include "celular.h"
 #include "layout.h"
 #include "login.h"
 #include "catalogo.h"
@@ -44,6 +45,29 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef AJUSTES_TESTE
+// Medidas do desenho para tests/comecar_regras.c (as matrizes nav21 da base):
+// limites de pintura, retangulo da mini Home e o passo das linhas do resumo.
+static int cmTLimites, cmTFora, cmTLinhas;
+static GfxRect cmTForaR, cmTMini;
+static float cmTLinhaY[8];
+static void cm_teste_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
+  float k = gfx_escala_tela_txt();
+  if (cmTLimites && ca > 0 && (r.w <= 0 || r.h <= 0 || r.x * k < -.01f || r.y * k < -.01f ||
+                               (r.x + r.w) * k > NV_LAYOUT_REAL_W + .01f || (r.y + r.h) * k > NV_LAYOUT_REAL_H + .01f)) {
+    if (!cmTFora) cmTForaR = (GfxRect){ r.x * k, r.y * k, r.w * k, r.h * k };
+    cmTFora++;
+  }
+  gfx_cor(r, raio, cr, cg, cb, ca);
+}
+#define gfx_cor cm_teste_cor
+#define CM_TESTE_MINI(r) (cmTMini = (r))
+#define CM_TESTE_LINHA(y) do { if (cmTLinhas < 8) cmTLinhaY[cmTLinhas++] = (y) * gfx_escala_tela_txt(); } while (0)
+#else
+#define CM_TESTE_MINI(r) ((void)0)
+#define CM_TESTE_LINHA(y) ((void)0)
+#endif
 
 #define PASSOS            4
 #define MAX_ITENS        20
@@ -438,6 +462,15 @@ int comecar_teste_retangulos(GfxRect *r, int max) {
   return i;
 }
 int comecar_teste_spec(void) { return cm_spec(); }
+void comecar_teste_limites(int liga) { cmTLimites = liga; cmTFora = 0; }
+int comecar_teste_fora(GfxRect *r) { if (r) *r = cmTForaR; return cmTFora; }
+void comecar_teste_medir(void) { cmTLinhas = 0; cmTMini = (GfxRect){ 0, 0, 0, 0 }; }
+int comecar_teste_medidas(GfxRect *mini, float *linhas, int max) {
+  int i;
+  if (mini) *mini = cmTMini;
+  for (i = 0; i < cmTLinhas && i < max; i++) linhas[i] = cmTLinhaY[i];
+  return cmTLinhas;
+}
 void comecar_teste_ir(int p, int f) {
   passo = p < 0 ? 0 : p >= PASSOS ? PASSOS - 1 : p;
   foco = f < 0 ? foco_padrao() : f;
@@ -451,6 +484,11 @@ static void abrir_teclado(void) {
 }
 
 static void importar(int fonte) {
+  if (fonte == IMPF_AIOM && importarfluxo_fonte() == IMPF_AIOM && importarfluxo_estado() == IMPF_ESPERA &&
+      celb_sem_qr(CELB_IMPORTAR)) {
+    celb_regerar(CELB_IMPORTAR);   // QR vencido ou bloqueado: o OK gera outro no mesmo bloco
+    return;
+  }
   if (importarfluxo_fonte() == fonte && importando()) return;   // ja esperando ou trabalhando
   importarfluxo_comecar(fonte);
 }
@@ -488,20 +526,28 @@ static void ok(void) {
 // isto antes do teclado da TV e do cartao do celular, entao o Back que fecha o
 // teclado ou o QR ja arma o gesto. O gesto que fecha o Comecar segue preso ate
 // o KEYUP, que tambem e engolido: nada vaza para a Home.
-// Backspace e Delete com o teclado aberto sao do texto (apagar segurado).
+// Backspace e Delete com o teclado aberto sao do texto (apagar segurado), mas
+// ja armam a posse da tecla: se o teclado fechar com ela retida, o resto da
+// rajada e engolido ate o KEYUP em vez de fechar o Comecar.
 static int voltar_id(const SDL_Event *e) {
   SDL_Keycode k = e->key.keysym.sym;
   if (!nv_tecla_voltar(e)) return 0;
-  if ((k == SDLK_BACKSPACE || k == SDLK_DELETE) && (teclado_aberto() || esperaTeclado)) return 0;
   if (e->key.keysym.scancode != SDL_SCANCODE_UNKNOWN) return (int)e->key.keysym.scancode;
   return 2000 + (k == SDLK_ESCAPE ? 0 : k == SDLK_AC_BACK ? 1 : k == SDLK_BACKSPACE ? 2 : 3);
 }
 
+static int apaga_texto(const SDL_Event *e) {
+  SDL_Keycode k = e->key.keysym.sym;
+  return e->type == SDL_KEYDOWN && (k == SDLK_BACKSPACE || k == SDLK_DELETE) && (teclado_aberto() || esperaTeclado);
+}
+
 int comecar_gesto(const SDL_Event *e) {
   static OkGesto okG, voltarG;
-  int dono = aberto ? 0 : -1, camada = aberto ? 0 : 1;
+  int dono = aberto ? 0 : -1, camada = aberto ? 0 : 1, id;
   if (okgesto_filtrar(&okG, e, dono, camada)) return 1;
-  return okgesto_filtrar_id(&voltarG, e, voltar_id(e), dono, camada);
+  id = voltar_id(e);
+  if (id && apaga_texto(e)) { okgesto_filtrar_id(&voltarG, e, id, dono, camada); return 0; }
+  return okgesto_filtrar_id(&voltarG, e, id, dono, camada);
 }
 
 void comecar_evento(const SDL_Event *e) {
@@ -912,7 +958,8 @@ static void desenha_passo1(float a) {
     hd = paragrafo(CM_TXT(BODY_L), 32.0f, i18n(d), NV_C_GLASS_FG_88, x, p.y + 132.0f, 612.0f, a, 4);
     if (opcao == I_AIO && e == IMPF_ESPERA) {
       if (celb_embutido(CELB_IMPORTAR))
-        celb_desenhar_em(CELB_IMPORTAR, (GfxRect){ x, p.y + 180.0f, 612.0f, 300.0f }, a);
+        celb_desenhar_em_aviso(CELB_IMPORTAR, (GfxRect){ x, p.y + 180.0f, 612.0f, 300.0f }, a,
+                               foco != I_AIO && celular_estado() == CEL_EXPIROU ? "O endereço expirou." : NULL);
       status(x, p.y + 496.0f, 612.0f, ST_ESPERA, i18n("Esperando o celular"), a);
     } else if (e == IMPF_ESPERA) {
       status(x, p.y + 132.0f + hd + 16.0f, 612.0f, ST_ESPERA, i18n("Esperando o celular"), a);
@@ -994,7 +1041,7 @@ static void desenha_passo2(float a) {
       if (id == I_TV)
         linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Sempre ligado"), NV_C_GLASS_FG_62, r.x + 30.0f, r.y + 243.0f, r.w - 60.0f, AL_ESQ, a);
       else if (ligado) {
-        icone("aj_check", r.x + 30.0f, r.y + 243.0f + 1.0f, 24.0f, NV_C_GLASS_FG, a);
+        icone("aj_circle-check", r.x + 30.0f, r.y + 243.0f + 1.0f, 24.0f, NV_C_GLASS_FG, a);
         linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Ligado"), NV_C_GLASS_FG, r.x + 62.0f, r.y + 243.0f, r.w - 92.0f, AL_ESQ, a);
       } else if (erro)
         linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Não deu certo. OK para tentar de novo."), NV_C_STATUS_RED,
@@ -1015,6 +1062,7 @@ static void desenha_passo2(float a) {
 // vazio ou zero: $glass-seg com traco), titulo row e detalhe body.
 static void resultado(int i, const char *t, const char *d, int aplicado, unsigned corDetalhe, float a) {
   float y = 392.0f + (float)i * 96.0f;
+  CM_TESTE_LINHA(y);
   GfxRect m = { CM_X, y + 30.0f, 36.0f, 36.0f };
   corRet(m, 18.0f, aplicado ? NV_C_GLASS_SEG_ON : NV_C_GLASS_SEG, a);
   icone(aplicado ? "aj_check" : "aj_minus", m.x + 8.0f, m.y + 8.0f, 20.0f, aplicado ? NV_C_GLASS_FG : NV_C_GLASS_FG_55, a);
@@ -1031,6 +1079,7 @@ static void mini_home(float a) {
   CmMini cw[4];
   GfxRect r = { 1040.0f, 210.0f, 760.0f, 428.0f };
   int n = cmMini(cw, 4), i;
+  CM_TESTE_MINI(r);
   char m[160];
   if (n <= 0) {
     vidro(r, (float)NV_R_ISLAND, a);

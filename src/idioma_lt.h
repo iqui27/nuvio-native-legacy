@@ -5842,6 +5842,7 @@
   T("O e-mail da sua conta Nuvio.", "Jūsų Nuvio paskyros el. paštas."),
   T("O endereço do servidor da rede", "Tinklo serverio adresas"),
   T("O endereço e a porta que o provedor mandou.", "Adresas ir prievadas, kuriuos atsiuntė teikėjas."),
+  T("O endereço expirou.", "Adresas nebegalioja."),
   T("O endereço expirou. Aperte OK para gerar outro.", "Adresas nebegalioja. Paspauskite OK, kad sukurtumėte naują."),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "Adreso tame serveryje nėra. Programa tęsia su tuo, ką grąžino kiti."),
   T("O endereço respondeu, mas não é um servidor Stremio", "Adresas atsakė, bet tai ne Stremio serveris"),

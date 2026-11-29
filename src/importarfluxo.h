@@ -21,6 +21,8 @@ int         importarfluxo_titulos(void);
 #ifdef AJUSTES_TESTE
 void importarfluxo_teste(int fonte, ImpfEstado e, const char *codigo, const char *link, int nAddons, int nTitulos);
 void importarfluxo_teste_chegou(int fonte, const char *const *urls, int nAddons, const char *const *imdbs, int nTitulos);
+void importarfluxo_teste_base(const char *url);
+void importarfluxo_teste_link_aiom(const char *url);
 #endif
 
 #endif

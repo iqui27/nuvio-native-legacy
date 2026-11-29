@@ -5842,6 +5842,7 @@
   T("O e-mail da sua conta Nuvio.", "你的 Nuvio 帳號電子郵件。"),
   T("O endereço do servidor da rede", "網路伺服器位址"),
   T("O endereço e a porta que o provedor mandou.", "供應商傳來的位址和連接埠。"),
+  T("O endereço expirou.", "網址已過期。"),
   T("O endereço expirou. Aperte OK para gerar outro.", "網址已過期。按 OK 重新產生。"),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "該位址在伺服器上不存在。應用程式繼續使用其他來源回傳的內容。"),
   T("O endereço respondeu, mas não é um servidor Stremio", "該位址有回應，但不是 Stremio 伺服器"),

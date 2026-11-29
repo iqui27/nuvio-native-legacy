@@ -20,6 +20,7 @@
 #include "layout.h"
 #include "login.h"
 #include "novidades20.h"
+#include "nv_tokens.h"
 #include "logoapp.h"
 #include "perfilinfantil.h"
 #include "ponteiro.h"
@@ -28,7 +29,15 @@
 #include "teclado.h"
 #include "tex_cache.h"
 #include "text.h"
+#include "celular.h"
+#include "tpkteclas.h"
 #include <SDL2/SDL_image.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -40,7 +49,9 @@ enum { I_NOME = 0, I_COR0 = 1, I_INFANTIL = 7, I_IDIOMA = 8, I_STREMIO = 0, I_AI
        B_VOLTAR = 100, B_PRINC = 101, B_SEC = 102, B_PULAR = 103 };
 static GLuint fbo;
 static Uint32 relogio = 1000;
-static const char *dir;
+static const char *dir, *saida;
+static SDL_Window *janela;
+static int telaW = 1920, telaH = 1080;
 void teclado_teste_sistema(const char *t);   // teclado.c (uso de teste)
 
 // So as regras de TV usam estes; o build com toque so confere o layout.
@@ -181,29 +192,112 @@ static void layout_passos(const char *onde, int specEsperada) {
   quadros(40);
 }
 
+// PNG do quadro atual (o drawable inteiro), para conferir a composicao.
+static void salvar_png(const char *nome) {
+  char caminho[1024];
+  if (!saida) return;
+  SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, telaW, telaH, 32, SDL_PIXELFORMAT_ABGR8888);
+  assert(s);
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  glReadPixels(0, 0, telaW, telaH, GL_RGBA, GL_UNSIGNED_BYTE, s->pixels);
+  for (int y = 0; y < telaH / 2; y++) {   // GL le de baixo para cima
+    Uint8 *a = (Uint8 *)s->pixels + y * s->pitch, *b = (Uint8 *)s->pixels + (telaH - 1 - y) * s->pitch, t;
+    for (int x = 0; x < s->pitch; x++) { t = a[x]; a[x] = b[x]; b[x] = t; }
+  }
+  snprintf(caminho, sizeof caminho, "%s/%s.png", saida, nome);
+  if (IMG_SavePNG(s, caminho)) FALHA("png %s: %s", caminho, IMG_GetError());
+  SDL_FreeSurface(s);
+  printf("png: %s.png %dx%d\n", nome, telaW, telaH);
+}
+
+// O mesmo caminho do main.c ao mudar de tamanho: no desktop a janela real
+// (layout_janela_definir) e o drawable dela; no celular a superficie.
+static void aplicar_tela(int w, int h, int desktop) {
+  int dw = w, dh = h;
+#ifdef NV_DESKTOP_UI
+  if (desktop) {
+    int jw = 0, jh = 0;
+    SDL_SetWindowSize(janela, w, h);
+    for (int i = 0; i < 50 && (jw != w || jh != h); i++) { SDL_PumpEvents(); SDL_GetWindowSize(janela, &jw, &jh); if (jw != w || jh != h) SDL_Delay(10); }
+    SDL_GL_GetDrawableSize(janela, &dw, &dh);
+    if (jw != w || jh != h || dw <= 0 || dh <= 0) FALHA("janela %dx%d pedida, %dx%d (drawable %dx%d)", w, h, jw, jh, dw, dh);
+    if (dw > 1920 || dh > 1920) FALHA("drawable %dx%d maior que o FBO do teste", dw, dh);
+    layout_janela_definir(jw, jh);
+    layout_tela_definir(dw, dh);
+    // Como o app: abaixo de NV_DESKTOP_BREAKPOINT a janela usa o layout compacto.
+    if (layout_desktop_ativo() != (jw >= NV_DESKTOP_BREAKPOINT))
+      FALHA("janela %dx%d: layout desktop %d (breakpoint %d)", w, h, layout_desktop_ativo(), NV_DESKTOP_BREAKPOINT);
+    if (fabsf(NV_LAYOUT_REAL_W / NV_LAYOUT_REAL_H - (float)dw / (float)dh) > .02f)
+      FALHA("layout %.0fx%.0f nao segue o drawable %dx%d", (double)NV_LAYOUT_REAL_W, (double)NV_LAYOUT_REAL_H, dw, dh);
+  } else
+#endif
+  {
+    (void)desktop;
+    layout_modo_definir(1);
+    layout_tela_definir(w, h);
+    if ((w < h) != (NV_LAYOUT_REAL_W < NV_LAYOUT_REAL_H) ||
+        fabsf(NV_LAYOUT_REAL_W / NV_LAYOUT_REAL_H - (float)w / (float)h) > .02f)
+      FALHA("canvas %.0fx%.0f nao segue a superficie %dx%d", (double)NV_LAYOUT_REAL_W, (double)NV_LAYOUT_REAL_H, w, h);
+  }
+  telaW = dw; telaH = dh;
+  glViewport(0, 0, dw, dh);
+  gfx_tamanho_alvo(dw, dh);
+}
+
+// Passo 2 estreito: as opcoes ganham a largura toda (o nome "AIOManager" nao
+// corta) e o painel desce; o Stremio mostra o endereco inteiro; a AIO, so add-ons.
+static void passo2_estreito(const char *nome, int retrato) {
+  GfxRect r[32];
+  int ids[32];
+  previa("estado=nenhum\nnome=Marina\n");
+  comecar_teste_ir(1, I_AIO);
+  quadros(40);
+  int n = comecar_teste_retangulos(r, 32);
+  assert(comecar_teste_itens(ids, 32) == n);
+  for (int i = 0; i < n; i++)
+    if (ids[i] == I_AIO && retrato && r[i].w < NV_LAYOUT_REAL_W - 250.0f)   // margem a margem (120 de cada lado)
+      FALHA("%s: opcao AIOManager com %.0f de %.0f (devia empilhar)", nome, r[i].w, (double)NV_LAYOUT_REAL_W);
+  char b[96];
+  importarfluxo_teste(IMPF_STREMIO, IMPF_ESPERA, "K7QX2M", "https://www.stremio.com/link", 0, 0);
+  comecar_teste_ir(1, I_STREMIO); quadros(20);
+  snprintf(b, sizeof b, "%s-stremio", nome); salvar_png(b);
+  importarfluxo_teste(IMPF_AIOM, IMPF_OK, "", "", 3, 0);
+  comecar_teste_ir(1, I_AIO); quadros(20);
+  snprintf(b, sizeof b, "%s-aio-ok", nome); salvar_png(b);
+  importarfluxo_teste(IMPF_AIOM, IMPF_ERRO, "", "", 0, 0);
+  comecar_teste_ir(1, B_PRINC); quadros(20);
+  snprintf(b, sizeof b, "%s-aio-erro-foco-rodape", nome); salvar_png(b);
+  importarfluxo_teste(IMPF_NENHUM, IMPF_PARADO, "", "", 0, 0);
+  apagar(); quadros(40);
+}
+
 static void layout(void) {
   static const float ESCALAS[] = { .8f, .85f, .9f, 1, 1.1f, 1.2f, 1.3f };
   char onde[96];
 #ifdef NV_TOUCH_UI
   static const struct { int w, h, desktop; const char *nome; } TELAS[] = {
-    { 1080, 1920, 0, "retrato 1080x1920" }, { 1920, 1080, 0, "paisagem 1920x1080" },
 #ifdef NV_DESKTOP_UI
-    { 900, 800, 1, "desktop estreito 900x800" }, { 1280, 1024, 1, "desktop 1280x1024" },
-    { 1600, 900, 1, "desktop 1600x900" },
+    { 900, 800, 1, "desktop-900x800" }, { 1280, 1024, 1, "desktop-1280x1024" }, { 1600, 900, 1, "desktop-1600x900" },
+#else
+    { 1080, 1920, 0, "retrato-1080x1920" }, { 1920, 1080, 0, "paisagem-1920x1080" },
 #endif
   };
   for (unsigned t = 0; t < sizeof TELAS / sizeof *TELAS; t++) {
-    if (TELAS[t].desktop) layout_janela_definir(TELAS[t].w, TELAS[t].h);
-    else { layout_modo_definir(1); layout_tela_definir(TELAS[t].w, TELAS[t].h); }
+    aplicar_tela(TELAS[t].w, TELAS[t].h, TELAS[t].desktop);
     for (unsigned i = 0; i < sizeof ESCALAS / sizeof *ESCALAS; i++) {
       gfx_escala_txt_definir(ESCALAS[i]);
-      snprintf(onde, sizeof onde, "%s %.0f%% (%.0fx%.0f)", TELAS[t].nome, ESCALAS[i] * 100,
-               (double)NV_LAYOUT_REAL_W, (double)NV_LAYOUT_REAL_H);
+      snprintf(onde, sizeof onde, "%s %.0f%% (layout %.0fx%.0f, drawable %dx%d)", TELAS[t].nome, ESCALAS[i] * 100,
+               (double)NV_LAYOUT_REAL_W, (double)NV_LAYOUT_REAL_H, telaW, telaH);
       layout_passos(onde, NV_LAYOUT_REAL_W == 1920.0f && NV_LAYOUT_REAL_H == 1080.0f && ESCALAS[i] == 1);
+      if (ESCALAS[i] == 1 || ESCALAS[i] == 1.3f) {
+        snprintf(onde, sizeof onde, "%s-%.0f", TELAS[t].nome, ESCALAS[i] * 100);
+        passo2_estreito(onde, TELAS[t].w < TELAS[t].h);
+      }
     }
+    printf("layout: %s (drawable %dx%d, layout %.0fx%.0f) dentro da tela\n", TELAS[t].nome, telaW, telaH,
+           (double)NV_LAYOUT_REAL_W, (double)NV_LAYOUT_REAL_H);
   }
   gfx_escala_txt_definir(1);
-  puts("layout: retrato e desktop estreito dentro da tela");
 #else
   for (unsigned i = 0; i < sizeof ESCALAS / sizeof *ESCALAS; i++) {
     gfx_escala_txt_definir(ESCALAS[i]);
@@ -223,6 +317,42 @@ static void layout(void) {
   ajustes_com("idioma 0\n");
   puts("layout: TV em 80..130% e traducoes longas dentro da tela");
 #endif
+}
+
+// A ponte /tmp/nuvio-key (main.c): so o sym, scancode 0, KEYDOWN e KEYUP.
+static void ponte(SDL_Keycode k) {
+  SDL_Event e;
+  memset(&e, 0, sizeof e);
+  e.type = SDL_KEYDOWN; e.key.keysym.sym = k; app_evento(&e);
+  e.type = SDL_KEYUP; app_evento(&e);
+  quadro();
+}
+// O smoke do Mac: "ok" e "back" pela ponte no teclado do nome (o editor do
+// desktop no build desktop, o da TV nos outros), varias vezes seguidas.
+static void regras_ponte(void) {
+#ifdef NV_DESKTOP_UI
+  aplicar_tela(1600, 900, 1);
+#elif defined(NV_TOUCH_UI)
+  aplicar_tela(1920, 1080, 0);
+#endif
+  previa("estado=nenhum\nnome=\n");
+  comecar_teste_ir(0, I_NOME);
+  for (int i = 0; i < 3; i++) {
+    ponte(SDLK_RETURN);
+    if (!teclado_aberto()) FALHA("ponte %d: ok nao abriu o teclado do nome", i);
+    ponte(SDLK_AC_BACK);
+    if (teclado_aberto() || !comecar_aberto()) FALHA("ponte %d: back nao fechou so o teclado", i);
+  }
+#ifdef NV_DESKTOP_UI
+  ponte(SDLK_RETURN); assert(teclado_aberto());
+  { SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_TEXTINPUT; snprintf(e.text.text, sizeof e.text.text, "Ana"); app_evento(&e); }
+  ponte(SDLK_RETURN);
+  if (teclado_aberto()) FALHA("ponte: ok no editor do desktop nao concluiu o nome");
+#endif
+  ponte(SDLK_AC_BACK);
+  if (comecar_aberto()) FALHA("ponte: back no passo 1 nao fechou o Comecar");
+  apagar(); quadros(40);
+  puts("ponte: ok/back sem scancode (KEYDOWN+KEYUP) abrem e fecham o teclado e o Comecar");
 }
 
 #ifndef NV_TOUCH_UI
@@ -475,10 +605,267 @@ static void regras_contagens(void) {
   importarfluxo_cancelar();
   puts("regras: contagens 0/1/n e duplicatas");
 }
+
+// ------------------------------------------- gestos pelo despacho de producao
+static void tpk(const char *nome, int apertou) {
+  SDL_Event e;
+  if (!tpkteclas_evento(nome, apertou, &e)) FALHA("tpk sem mapa: %s", nome);
+  app_evento(&e);
+}
+
+// Roda antes de qualquer outra tecla do processo: nenhum KEYUP visto ainda.
+static void regras_primeiro_gesto(void) {
+  previa("estado=nenhum\nnome=Ana\n");
+  comecar_teste_ir(0, B_PRINC);
+  // A TV manda o OK retido como KEYDOWNs com repeat 0 e nenhum KEYUP.
+  tpk("Return", 1); quadro(); tpk("Return", 1); quadro(); tpk("Return", 1); quadro();
+  if (comecar_passo() != 1) FALHA("primeiro gesto: %d passos com um OK retido", comecar_passo());
+  // Mesmo sym (SDLK_RETURN), outra tecla fisica (scancode): aperto novo, que
+  // nao solta o Return retido.
+  comecar_teste_ir(1, B_PRINC);
+  tpk("KP_Enter", 1); quadro();
+  if (comecar_passo() != 2) FALHA("KP_Enter no meio do Return nao avancou (%d)", comecar_passo());
+  tpk("KP_Enter", 0); quadro();
+  comecar_teste_ir(2, B_PRINC);
+  tpk("Return", 1); quadro();
+  if (comecar_passo() != 2) FALHA("KEYUP do KP_Enter soltou o Return retido (%d)", comecar_passo());
+  tpk("Select", 1); quadro(); tpk("Select", 1); quadro();
+  if (comecar_passo() != 3) FALHA("Select (terceira tecla fisica) devia avancar uma vez (%d)", comecar_passo());
+  tpk("Select", 0); tpk("Return", 0); quadro();
+  // Back retido pela TV: um passo so, ate o KEYUP; repeat 0 a 300 ms nao atravessa.
+  tpk("XF86Back", 1); quadro();
+  if (comecar_passo() != 2) FALHA("Back nao voltou um passo (%d)", comecar_passo());
+  SDL_Delay(300); tpk("XF86Back", 1); quadro(); SDL_Delay(300); tpk("XF86Back", 1); quadro();
+  if (!comecar_aberto() || comecar_passo() != 2) FALHA("Back retido atravessou passos");
+  tpk("XF86Back", 0); quadro();
+  importarfluxo_cancelar(); apagar(); quadros(40);
+  puts("gestos: primeiro OK retido, scancodes distintos pelo tpkteclas_evento e Back retido");
+}
+
+// Backspace no teclado do nome: apaga/fecha o teclado, mas a rajada retida
+// (repeat 0) nao fecha o Comecar; so um Backspace novo volta.
+static void regras_backspace(void) {
+  previa("estado=nenhum\nnome=\n");
+  comecar_teste_ir(0, I_NOME);
+  tecla(SDLK_RETURN);
+  assert(teclado_aberto());
+  desce(SDLK_BACKSPACE); quadro();
+  for (int i = 0; i < 6; i++) { SDL_Delay(60); desce(SDLK_BACKSPACE); quadro(); }
+  if (!comecar_aberto() || comecar_passo() != 0) FALHA("Backspace retido pelo teclado fechou o Comecar");
+  if (teclado_aberto()) FALHA("Backspace com o campo vazio devia fechar o teclado da TV");
+  sobe(SDLK_BACKSPACE);
+  assert(comecar_aberto());
+  // A mesma tecla com o teclado de novo aberto, soltando entre as descidas.
+  tecla(SDLK_RETURN); assert(teclado_aberto());
+  tecla(SDLK_BACKSPACE); quadro();
+  assert(!teclado_aberto() && comecar_aberto());
+  tecla(SDLK_BACKSPACE); quadro();
+  if (comecar_aberto()) FALHA("Backspace novo no passo 1 devia fechar o Comecar");
+  apagar(); quadros(40);
+  puts("gestos: Backspace retido pelo teclado do nome nao fecha o Comecar");
+}
+
+// Matrizes nav21 da base: nada pintado fora da tela, mini Home e resumo,
+// e os tres trilhos com e sem movimento reduzido.
+static void regras_nav21(void) {
+  static const float ESC[] = { .8f, .85f, 1, 1.3f };
+  GfxRect fora, mini;
+  float linhas[8];
+  CatItem item = {0};
+  CatFileira fil = {0};
+  snprintf(item.titulo, sizeof item.titulo, "Fallout");
+  snprintf(item.backdrop, sizeof item.backdrop, "design/universo-2026/assets/00.jpg");
+  snprintf(fil.chave, sizeof fil.chave, "continue_watching"); fil.n = 1;
+  cat_definir_tudo(&item, 1, &fil, 1);
+  for (unsigned e = 0; e < sizeof ESC / sizeof *ESC; e++) {
+    gfx_escala_txt_definir(ESC[e]);
+    for (int p = 0; p < 4; p++) {
+      previa("estado=nenhum\nnome=Ana\n");
+      comecar_teste_ir(p, -1);
+      quadros(60);
+      comecar_teste_limites(1); comecar_teste_medir(); quadro(); comecar_teste_limites(0);
+      if (comecar_teste_fora(&fora))
+        FALHA("pintura fora da tela: passo %d a %.0f%%: %.1f %.1f %.1f %.1f", p + 1, ESC[e] * 100,
+              fora.x, fora.y, fora.w, fora.h);
+      if (p == 3 && (ESC[e] == .85f || ESC[e] == 1)) {
+        int n = comecar_teste_medidas(&mini, linhas, 8);
+        float passoEsp = ESC[e] == 1 ? 96.0f : 84.0f;   // prancha (Pencil) x layout da base
+        if (fabsf(mini.x - 1040) > 4 || fabsf(mini.y - 210) > 4 || fabsf(mini.w - 760) > 4 || fabsf(mini.h - 428) > 4)
+          FALHA("mini Home a %.0f%%: %.1f %.1f %.1f %.1f", ESC[e] * 100, mini.x, mini.y, mini.w, mini.h);
+        if (n < 4 || fabsf(linhas[1] - linhas[0] - passoEsp) > 4 || fabsf(linhas[3] - linhas[2] - passoEsp) > 4)
+          FALHA("resumo a %.0f%%: %d linhas, passo %.1f (esperado %.0f)", ESC[e] * 100, n, n > 1 ? linhas[1] - linhas[0] : 0, passoEsp);
+      }
+    }
+  }
+  gfx_escala_txt_definir(1);
+  static const char *const MODOS[] = { "collapseSidebar 1\nmodernSidebar 1\nhomeLayoutLocal 0\n",
+                                       "collapseSidebar 0\nmodernSidebar 1\nhomeLayoutLocal 0\n",
+                                       "collapseSidebar 1\nmodernSidebar 1\nhomeLayoutLocal 2\n" };
+  for (int m = 0; m < 3; m++) for (int red = 0; red < 2; red++) {
+    char aj[256], nome[64];
+    snprintf(aj, sizeof aj, "idioma 0\nperformanceAutoVersaoLocal 1\nselected_theme 6\nanimacoes %d\n%s", red, MODOS[m]);
+    ajustes_com(aj);
+    if (ajustes_animacoes_reduzidas() != red) FALHA("trilho %d: movimento reduzido %d nao aplicado", m, red);
+    for (int p = 0; p < 4; p++) {
+      previa("estado=nenhum\nnome=Ana\ncor=1\n");
+      comecar_teste_ir(p, -1);
+      if (red) quadro(); else quadros(60);   // reduzido: ja no lugar no primeiro quadro
+      comecar_teste_limites(1); quadro(); comecar_teste_limites(0);
+      if (comecar_teste_fora(&fora)) FALHA("trilho %d reduzido %d passo %d: pintura fora da tela", m, red, p + 1);
+      snprintf(aj, sizeof aj, "trilho %d reduzido %d", m, red);
+      conferir_controles(aj);
+      if (p == 1) { snprintf(nome, sizeof nome, "nav21-trilho%d-reduzido%d", m, red); salvar_png(nome); }
+    }
+  }
+  ajustes_com("idioma 0\ntecladoAndroidLocal 0\n");
+  cat_definir_tudo(NULL, 0, NULL, 0);
+  apagar(); quadros(40);
+  puts("nav21: pintura dentro da tela, mini Home 1040,210,760x428, resumo e 3 trilhos x movimento reduzido");
+}
+
+// AIO: o QR vence (CEL_VALIDADE_S curto neste build) e o OK na opcao gera
+// outro no mesmo bloco, pelo despacho; com o foco fora, o aviso nao promete OK.
+static void regras_aio_vence(void) {
+  previa("estado=nenhum\nnome=so\n");
+  comecar_teste_ir(1, I_AIO);
+  tecla(SDLK_RETURN); quadros(5);
+  if (!celb_embutido(CELB_IMPORTAR)) { puts("aio: celb indisponivel; vencimento nao exercitado"); importarfluxo_cancelar(); apagar(); quadros(40); return; }
+  char antes[256];
+  snprintf(antes, sizeof antes, "%s", celular_url());
+  for (int i = 0; i < 80 && !celb_sem_qr(CELB_IMPORTAR); i++) { SDL_Delay(100); quadro(); }
+  if (!celb_sem_qr(CELB_IMPORTAR)) FALHA("aio: o QR nao venceu em %d s", CEL_VALIDADE_S + 5);
+  assert(importarfluxo_estado() == IMPF_ESPERA && importarfluxo_fonte() == IMPF_AIOM);
+  ir_para(B_PRINC); quadros(3); salvar_png("aio-vencido-foco-rodape");
+  ir_para(I_AIO); quadros(3); salvar_png("aio-vencido-foco-aio");
+  tecla(SDLK_RETURN); quadros(5);
+  if (celb_sem_qr(CELB_IMPORTAR) || !celb_embutido(CELB_IMPORTAR) || importarfluxo_estado() != IMPF_ESPERA)
+    FALHA("aio: OK com o QR vencido nao gerou outro (estado %d)", importarfluxo_estado());
+  if (!strcmp(antes, celular_url())) puts("aio: o endereco novo reaproveitou a porta e o token");
+  // Pular tudo com o QR aberto encerra o celb e a importacao.
+  ir_para(B_PULAR); tecla(SDLK_RETURN); quadro();
+  if (comecar_aberto() || importarfluxo_estado() != IMPF_PARADO || celb_embutido(CELB_IMPORTAR))
+    FALHA("Pular tudo com o QR aberto deixou importacao ou celb");
+  quadros(40);
+  puts("aio: QR vencido, OK na opcao gera outro; Pular tudo com o QR aberto encerra");
+}
+
+// ------------------------------------------------ servidor local (Stremio/AIO)
+static volatile int srvColecao, srvDatastore;
+static int srvPorta;
+static void *srv_conexao(void *arg) {
+  int c = (int)(intptr_t)arg;
+  char b[8192], r[1024];
+  ssize_t n = recv(c, b, sizeof b - 1, 0);
+  const char *corpo = "{}";
+  if (n > 0) {
+    b[n] = 0;
+    if (strstr(b, "linkCreate")) corpo = "{\"result\":{\"code\":\"AB12CD\",\"link\":\"https://www.stremio.com/link\"},\"code\":\"AB12CD\",\"link\":\"https://www.stremio.com/link\"}";
+    else if (strstr(b, "linkReadData")) corpo = "{\"result\":{\"authKey\":\"k-teste\"},\"authKey\":\"k-teste\"}";
+    else if (strstr(b, "addonCollectionGet")) {
+      srvColecao = 1;
+      SDL_Delay(2500);   // a resposta velha ainda em voo quando a AIO entra
+      corpo = "{\"result\":{\"addons\":[{\"transportUrl\":\"http://s1.test/manifest.json\",\"manifest\":{\"name\":\"S1\"}}]}}";
+    } else if (strstr(b, "datastoreGet")) {
+      corpo = "{\"result\":[{\"_id\":\"tt9000001\",\"type\":\"movie\",\"name\":\"Velho\"}]}";
+      srvDatastore = 1;
+    } else if (strstr(b, "GET /aio")) corpo = "{\"addons\":[\"http://a1.test/manifest.json\",\"http://a2.test/manifest.json\",\"http://a1.test/manifest.json\"]}";
+  }
+  snprintf(r, sizeof r, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n", strlen(corpo));
+  send(c, r, strlen(r), 0);
+  send(c, corpo, strlen(corpo), 0);
+  close(c);
+  return NULL;
+}
+static void *srv_fio(void *arg) {
+  int s = (int)(intptr_t)arg;
+  for (;;) {
+    int c = accept(s, NULL, NULL);
+    pthread_t t;
+    if (c < 0) continue;
+    if (pthread_create(&t, NULL, srv_conexao, (void *)(intptr_t)c)) close(c);
+    else pthread_detach(t);
+  }
+  return NULL;
+}
+static void srv_iniciar(void) {
+  struct sockaddr_in a;
+  socklen_t l = sizeof a;
+  int s = socket(AF_INET, SOCK_STREAM, 0), um = 1;
+  pthread_t t;
+  assert(s >= 0);
+  setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &um, sizeof um);
+  memset(&a, 0, sizeof a);
+  a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); a.sin_port = 0;
+  assert(!bind(s, (struct sockaddr *)&a, sizeof a) && !listen(s, 16));
+  assert(!getsockname(s, (struct sockaddr *)&a, &l));
+  srvPorta = ntohs(a.sin_port);
+  assert(!pthread_create(&t, NULL, srv_fio, (void *)(intptr_t)s));
+  pthread_detach(t);
+}
+static void esperar(ImpfEstado e, int ms) {
+  for (int i = 0; i < ms / 20 && importarfluxo_estado() != e; i++) { SDL_Delay(20); quadro(); }
+}
+static int tem_addon(const char *host) {
+  for (int i = 0; i < addons_n(); i++) if (strstr(addons_base(i), host)) return 1;
+  return 0;
+}
+
+// Stremio -> AIO com a resposta do Stremio ainda em voo: o worker velho nao
+// escreve no resultado da AIO; catalogo e salvos so com o que a AIO trouxe.
+static void regras_corrida(void) {
+  char url[128];
+  int na0;
+  srv_iniciar();
+  snprintf(url, sizeof url, "http://127.0.0.1:%d/", srvPorta);
+  importarfluxo_teste_base(url);
+  addons_definir_lista(NULL, 0);
+  na0 = addons_n();
+  previa("estado=nenhum\nnome=so\n");
+  comecar_teste_ir(1, I_STREMIO);
+  tecla(SDLK_RETURN);
+  esperar(IMPF_ESPERA, 5000);
+  quadro();   // a copia da UI (codigo/link) entra no passo seguinte
+  if (importarfluxo_estado() != IMPF_ESPERA || strcmp(importarfluxo_codigo(), "AB12CD"))
+    FALHA("stremio local: estado %d codigo '%s'", importarfluxo_estado(), importarfluxo_codigo());
+  for (int i = 0; i < 300 && !srvColecao; i++) { SDL_Delay(20); quadro(); }
+  if (!srvColecao) FALHA("stremio local: addonCollectionGet nao chegou");
+  assert(importarfluxo_estado() == IMPF_TRABALHA);
+  ir_para(I_AIO); tecla(SDLK_RETURN); quadros(5);   // troca com a resposta velha em voo
+  if (importarfluxo_fonte() != IMPF_AIOM) FALHA("troca para a AIO nao aconteceu");
+  if (!celb_embutido(CELB_IMPORTAR)) importarfluxo_teste(IMPF_AIOM, IMPF_ESPERA, "", "", 0, 0);
+  snprintf(url, sizeof url, "http://127.0.0.1:%d/aio", srvPorta);
+  importarfluxo_teste_link_aiom(url);
+  esperar(IMPF_OK, 5000);
+  if (importarfluxo_estado() != IMPF_OK) FALHA("aio local: estado %d", importarfluxo_estado());
+  for (int i = 0; i < 300 && !srvDatastore; i++) { SDL_Delay(20); quadro(); }
+  if (!srvDatastore) FALHA("o worker velho do Stremio nao terminou");
+  SDL_Delay(300); quadros(10);
+  if (importarfluxo_fonte() != IMPF_AIOM || importarfluxo_estado() != IMPF_OK)
+    FALHA("resultado velho do Stremio trocou o estado (fonte %d estado %d)", importarfluxo_fonte(), importarfluxo_estado());
+  if (importarfluxo_addons() != 2 || importarfluxo_titulos() != 0)
+    FALHA("contagem da AIO: %d add-ons/%d titulos, esperado 2/0", importarfluxo_addons(), importarfluxo_titulos());
+  if (tem_addon("s1.test") || salvos_tem("tt9000001")) FALHA("o Stremio cancelado escreveu no catalogo/salvos");
+  if (!tem_addon("a1.test") || !tem_addon("a2.test") || addons_n() != na0 + 2)
+    FALHA("add-ons da AIO: %d (antes %d)", addons_n(), na0);
+  importarfluxo_cancelar(); apagar(); quadros(40);
+  puts("corrida: Stremio cancelado em voo nao escreve; AIO conta 2 (duplicata fora) e so ela entra");
+}
+
+// A inicial do avatar (passo 1): papel proprio 88/700, nao o corpo de texto.
+static void regras_inicial(void) {
+  TxtEstilo e = txt_papel(NV_TXT_FLOW00_INITIAL_SIZE, NV_TXT_HERO_WEIGHT);
+  int corpo = 0, peso = 0;
+  txt_estilo_medidas(e, &corpo, &peso);
+  if (e == TXT_PAPEL_BODY || corpo != 88) FALHA("inicial do avatar: estilo %d corpo %d peso %d", (int)e, corpo, peso);
+  TxtLinha m = txt_linha(e, "M", 255, 255, 255, 255), a = txt_linha(e, "A", 255, 255, 255, 255);
+  if (m.w < 60 || m.w > 86 || a.w < 52 || a.w > 76) FALHA("inicial do avatar: M %dx%d, A %dx%d", m.w, m.h, a.w, a.h);
+  printf("inicial: %d/%d, M %dx%d, A %dx%d (caixa da linha)\n", corpo, peso, m.w, m.h, a.w, a.h);
+}
 #endif
 
-int main(void) {
+int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
+  saida = argc > 1 ? argv[1] : NULL;
   dir = getenv("NUVIO_DADOS");
   assert(dir && *dir);
   dados_iniciar(dir);
@@ -494,7 +881,7 @@ int main(void) {
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
 #endif
-  SDL_Window *janela = SDL_CreateWindow("comecar-regras", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+  janela = SDL_CreateWindow("comecar-regras", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE);
   assert(janela);
   SDL_GLContext contexto = SDL_GL_CreateContext(janela);
   assert(contexto);
@@ -523,12 +910,21 @@ int main(void) {
     layout();
   }
 #ifndef NV_TOUCH_UI
+  regras_primeiro_gesto();   // antes de qualquer outra tecla
+#endif
+  regras_ponte();
+#ifndef NV_TOUCH_UI
+  regras_backspace();
+  regras_inicial();
   regras_perfil();
   regras_fim();
   regras_instalacao();
   regras_ajustes();
   regras_aio();
+  regras_aio_vence();
   regras_contagens();
+  regras_corrida();
+  regras_nav21();
 #endif
   puts("comecar_regras: ok");
   SDL_GL_DeleteContext(contexto);

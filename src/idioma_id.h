@@ -5842,6 +5842,7 @@
   T("O e-mail da sua conta Nuvio.", "Email akun Nuvio-mu."),
   T("O endereço do servidor da rede", "Alamat server jaringan"),
   T("O endereço e a porta que o provedor mandou.", "Alamat dan port yang dikirim penyedia."),
+  T("O endereço expirou.", "Alamat kedaluwarsa."),
   T("O endereço expirou. Aperte OK para gerar outro.", "Alamat kedaluwarsa. Tekan OK untuk membuat yang baru."),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "Alamat tidak ada di server itu. Aplikasi lanjut dengan yang dikembalikan yang lain."),
   T("O endereço respondeu, mas não é um servidor Stremio", "Alamat merespons, tetapi bukan server Stremio"),

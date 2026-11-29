@@ -82,6 +82,13 @@ float celb_embutido_altura(int dono, float w, float hMax);
 // no sistema de coordenadas de quem chama. Sem fundo nem camada: e conteudo
 // do dono.
 void  celb_desenhar_em(int dono, GfxRect r, float alpha);
+// O mesmo; sem QR (vencido, bloqueado, sem rede) mostra `aviso` no lugar da
+// frase do celb quando o OK do dono nao esta na acao de gerar outro.
+void  celb_desenhar_em_aviso(int dono, GfxRect r, float alpha, const char *aviso);
+// Hospedado e sem QR valido (vencido ou bloqueado): o OK do dono gera outro.
+int   celb_sem_qr(int dono);
+// Gera outro endereco no mesmo bloco hospedado (a acao do OK). 1 = gerou.
+int   celb_regerar(int dono);
 // Compact QR for the friends invitation; uses the same hosted token.
 void  celb_desenhar_qr_em(int dono, GfxRect r, float alpha);
 

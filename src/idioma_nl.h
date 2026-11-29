@@ -5842,6 +5842,7 @@
   T("O e-mail da sua conta Nuvio.", "Het e-mailadres van je Nuvio-account."),
   T("O endereço do servidor da rede", "Het netwerkserveradres"),
   T("O endereço e a porta que o provedor mandou.", "Het adres en de poort die de provider heeft gestuurd."),
+  T("O endereço expirou.", "Het adres is verlopen."),
   T("O endereço expirou. Aperte OK para gerar outro.", "Het adres is verlopen. Druk op OK voor een nieuw."),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "Het adres bestaat niet op die server. De app gaat verder met wat de andere teruggaven."),
   T("O endereço respondeu, mas não é um servidor Stremio", "Het adres antwoordde, maar is geen Stremio-server"),

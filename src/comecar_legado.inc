@@ -16,6 +16,12 @@ static const SDL_Color lg_CORES[COMECAR_CORES] = {
   {240,160,48,255}, {61,139,255,255}, {224,90,160,255}
 };
 static float lg_ox, lg_oy, lg_largura, lg_coluna, lg_lateral;
+static int lg_empilhado;   // passo 2 estreito e alto (retrato): opcoes na largura toda, painel embaixo
+static void texto_importado(char *b, size_t n, int fonte);
+static float lg_rodape_topo(void);
+static float lg_corpo_y(void);
+#define LG_P1_LINHA 96.0f
+#define LG_P1_PAINEL_MIN 440.0f
 
 static const char *const lg_SUB[PASSOS] = {
   "Cada perfil tem o próprio Continuar, as próprias listas e os próprios Ajustes. Dá para criar outros depois.",
@@ -30,6 +36,15 @@ static void lg_origem(void) {
   lg_largura = LG_W - 2.0f * LG_ANC(MARGEM);
   lg_coluna = fminf(passo == 0 ? 820.0f : 860.0f, (lg_largura - T21_GAP_BIG) * 0.55f);
   lg_lateral = lg_largura - lg_coluna - T21_GAP_BIG;
+  lg_empilhado = 0;
+  if (passo == 1 && lg_largura < 1100.0f) {
+    float coluna = lg_coluna, lateral = lg_lateral;
+    lg_coluna = lg_lateral = lg_largura;
+    lg_empilhado = 1;
+    if (lg_rodape_topo() - T21_GAP_CARD - lg_corpo_y() < 4.0f * LG_P1_LINHA + T21_GAP_CARD + LG_P1_PAINEL_MIN) {
+      lg_coluna = coluna; lg_lateral = lateral; lg_empilhado = 0;
+    }
+  }
 }
 
 // Mock .rodape: 64 px controls centred 72 px above the bottom edge.
@@ -121,7 +136,7 @@ static int lg_montar(Item *it) {
     lg_poe(it, &n, I_INFANTIL, MARGEM, y, lg_coluna, h);
     lg_poe(it, &n, I_IDIOMA, MARGEM, y + h + 10.0f, lg_coluna, h);
   } else if (passo == 1) {
-    float h = fminf(118.0f, (lg_rodape_topo() - T21_GAP_CARD - lg_corpo_y()) / 4.0f);
+    float h = lg_empilhado ? LG_P1_LINHA : fminf(118.0f, (lg_rodape_topo() - T21_GAP_CARD - lg_corpo_y()) / 4.0f);
     for (i = 0; i < 4; i++) lg_poe(it, &n, i, MARGEM, lg_corpo_y() + (float)i * h, lg_coluna, h - 10.0f);
   } else if (passo == 2) {
     float w = (lg_largura - 2.0f * 28.0f) / 3.0f, th = lg_tracker_altura(), x = MARGEM;
@@ -366,12 +381,23 @@ static void lg_codigo_espacado(const char *c, char *dst, size_t tam) {
 // Mock 3B side panel while Stremio waits: QR, link, spaced code, waiting dots, footnote.
 static void lg_painel_stremio(float x, float y, float w, float ph, ImpfEstado e, const char *d, float a) {
   // Mock 3B: 300 px QR card, text column centred beside it.
-  float lado = fminf(fminf(300.0f, ph - 286.0f), (w - 124.0f) * .5f);
+  float lado = fminf(fminf(300.0f, ph - 286.0f), (w - 124.0f) * (w < 900.0f ? .4f : .5f));
   float qy = y + 86.0f, tx = x + 44.0f + lado + 36.0f, tw = w - (tx - x) - 44.0f, sy;
   const char *aponte = i18n("Aponte a câmera do celular e entre na sua conta lá.");
   char cod[32];
   lg_kicker("Conta Stremio · pelo celular", x + 44.0f, y + 44.0f, a);
   celb_qr_desenhar_lado(ultimoLink, x + 44.0f, qy, lado, a);
+  if (w < 900.0f) {
+    // Estreito: o QR e o codigo lado a lado; o endereco ganha a largura toda embaixo.
+    sy = qy + txt_bloco(TXT_AJ_TEXTO, aponte, 220, 224, 230, tx, qy, tw, 32.0f, a, 4) + 16.0f;
+    lg_codigo_espacado(ultimoCodigo, cod, sizeof cod);
+    txt_tracking(TXT_V2_TIT, cod, 248, 249, 252, tx, fminf(sy, qy + lado - 48.0f), a, 4.0f);
+    sy = qy + lado + 20.0f;
+    lg_txt_em(TXT_ILHA_SUB, i18n("ou digite no endereço"), x + 44.0f, sy, w - 88.0f, 150, 156, 168, a);
+    sy += 28.0f + txt_bloco_corta(TXT_ILHA_SUB, ultimoLink, 186, 192, 204, x + 44.0f, sy + 28.0f, w - 88.0f, 28.0f, a, 2) + 20.0f;
+    lg_espera(x + 44.0f, sy, e == IMPF_OK ? d : i18n("Esperando o celular · código vale 10 min"), a);
+    return;
+  }
   sy = txt_bloco(TXT_AJ_TEXTO, aponte, 0, 0, 0, 0, 0, tw, 32.0f, 0, 3);
   sy = qy + fmaxf(0, (lado - (sy + 20.0f + 28.0f + 28.0f + 64.0f)) * .5f);
   sy += txt_bloco(TXT_AJ_TEXTO, aponte, 220, 224, 230, tx, sy, tw, 32.0f, a, 3) + 20.0f;
@@ -419,12 +445,14 @@ static void lg_desenha_passo1(float a) {
                 (opcao == I_AIO && importarfluxo_fonte() == IMPF_AIOM);
     ImpfEstado e = ativo ? importarfluxo_estado() : IMPF_PARADO;
     char msg[200];
+    if (lg_empilhado) { w = lg_largura; x = lg_dir_x(w); y = lg_corpo_y() + 4.0f * LG_P1_LINHA - 10.0f + T21_GAP_CARD; }
     if (opcao == I_STREMIO || opcao == I_AIO) {
       t = i18n(opcao == I_STREMIO ? "Conta Stremio" : "AIOManager");
       if (e == IMPF_OK) {
-        snprintf(msg, sizeof msg, i18n("Entraram %d add-ons e %d salvos."), importarfluxo_addons(), importarfluxo_titulos());
+        texto_importado(msg, sizeof msg, importarfluxo_fonte());   // AIOManager: so add-ons
         d = msg;
-      } else if (e == IMPF_ERRO) d = i18n("Não deu certo. OK para tentar de novo.");
+      } else if (e == IMPF_ERRO)   // OK so tenta de novo com o foco na opcao
+        d = i18n(foco == opcao ? "Não deu certo. OK para tentar de novo." : "Não deu certo com esta.");
       else if (e == IMPF_TRABALHA) d = i18n("Importando…");
       else if (e == IMPF_ESPERA)
         d = i18n(opcao == I_STREMIO ? "Abra este endereço no celular e digite o código:"
@@ -439,7 +467,7 @@ static void lg_desenha_passo1(float a) {
       t = i18n("Começar do zero");
       d = i18n("Você segue com o que já está nesta TV e junta o resto quando quiser.");
     }
-    float ph = fminf(586.0f, lg_rodape_topo() - T21_GAP_CARD - y);
+    float ph = lg_empilhado ? lg_rodape_topo() - T21_GAP_CARD - y : fminf(586.0f, lg_rodape_topo() - T21_GAP_CARD - y);
     GfxRect r = {x, y, w, ph};
     float grupo = lg_entrada_item(&r, 4);
     y = r.y;
@@ -454,7 +482,8 @@ static void lg_desenha_passo1(float a) {
       lg_txt_em(TXT_ILHA_TITULO, t, x + 44.0f, y + 80.0f, w - 88.0f, 248, 249, 252, a);
       txt_bloco(TXT_V2_26, d, 200, 205, 215, x + 44.0f, y + 140.0f, w - 88.0f, 36.0f, 0.9f * a, extra ? 2 : 5);
       if (extra && opcao == I_AIO && celb_embutido(CELB_IMPORTAR))
-        celb_desenhar_em(CELB_IMPORTAR, (GfxRect){ x + 44.0f, y + 220.0f, w - 88.0f, ph - 250.0f }, a);
+        celb_desenhar_em_aviso(CELB_IMPORTAR, (GfxRect){ x + 44.0f, y + 220.0f, w - 88.0f, ph - 250.0f }, a,
+                               foco != I_AIO && celular_estado() == CEL_EXPIROU ? "O endereço expirou." : NULL);
       if (e == IMPF_OK) lg_espera(x + 44.0f, y + ph - 70.0f, d, a);
     }
     gfx_opacidade_grupo = grupo; }
@@ -565,6 +594,7 @@ static float lg_resumo_feito(float x, float y, float w, float h, const char *t, 
   GfxRect r = {x, y, w, h};
   float grupo = lg_entrada_item(&r, i);
   y = r.y;
+  CM_TESTE_LINHA(y);
   ajustes_acento(&ar, &ag, &ab);
   if (vai) plrui_anel(x + 18.0f, y + 16.0f + 18.0f, 36.0f, 0, SDL_GetTicks(), a);
   else {
@@ -587,6 +617,7 @@ static void lg_mini_home(float x, float y, float w, float a) {
   GfxRect r = {x, y, w, h};
   float grupo = lg_entrada_item(&r, 1);
   y = r.y;
+  CM_TESTE_MINI(((GfxRect){ r.x * gfx_escala_tela_txt(), r.y * gfx_escala_tela_txt(), r.w * gfx_escala_tela_txt(), r.h * gfx_escala_tela_txt() }));
   gfx_rect((GfxRect){ x - 20, y + 10, w + 40, h + 50 }, 0, GFX_SOMBRA, 1, 0, 0, .5f, 0, 0, 0, .5f * a);
   if (n <= 0) {
     t21_ilha(r, T21_R_SHEET, a);
@@ -672,4 +703,3 @@ static void lg_desenha_rodape(float a) {
     float lw = dx - fim - T21_GAP_BIG, w = fminf(lg_txt_w(TXT_ILHA_SUB, d), lw);
     if (lw > 120.0f) lg_txt_em(TXT_ILHA_SUB, d, dx - w, lg_rodape_centro() - 13.0f, lw, 130, 136, 148, a); }
 }
-

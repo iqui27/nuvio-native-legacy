@@ -5841,6 +5841,7 @@
   T("O e-mail da sua conta Nuvio.", "El correo de tu cuenta Nuvio."),
   T("O endereço do servidor da rede", "La dirección del servidor de red"),
   T("O endereço e a porta que o provedor mandou.", "La dirección y el puerto que envió el proveedor."),
+  T("O endereço expirou.", "La dirección caducó."),
   T("O endereço expirou. Aperte OK para gerar outro.", "La dirección caducó. Pulsa OK para generar otra."),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "La dirección no existe en ese servidor. La app sigue con lo que devolvieron los demás."),
   T("O endereço respondeu, mas não é um servidor Stremio", "La dirección respondió, pero no es un servidor Stremio"),

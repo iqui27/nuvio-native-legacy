@@ -5842,6 +5842,7 @@
   T("O e-mail da sua conta Nuvio.", "البريد الإلكتروني لحساب Nuvio."),
   T("O endereço do servidor da rede", "عنوان خادم الشبكة"),
   T("O endereço e a porta que o provedor mandou.", "العنوان والمنفذ اللذان أرسلهما المزوّد."),
+  T("O endereço expirou.", "انتهت صلاحية العنوان."),
   T("O endereço expirou. Aperte OK para gerar outro.", "انتهت صلاحية العنوان. اضغط OK لإنشاء عنوان جديد."),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "العنوان غير موجود على ذلك الخادم. يواصل التطبيق بما أعاده الآخرون."),
   T("O endereço respondeu, mas não é um servidor Stremio", "استجاب العنوان، لكنه ليس خادم Stremio"),

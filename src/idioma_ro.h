@@ -5841,6 +5841,7 @@
   T("O e-mail da sua conta Nuvio.", "E-mailul contului tău Nuvio."),
   T("O endereço do servidor da rede", "Adresa serverului de rețea"),
   T("O endereço e a porta que o provedor mandou.", "Adresa și portul trimise de furnizor."),
+  T("O endereço expirou.", "Adresa a expirat."),
   T("O endereço expirou. Aperte OK para gerar outro.", "Adresa a expirat. Apasă OK pentru alta."),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "Adresa nu există pe acel server. Aplicația continuă cu ce au returnat celelalte."),
   T("O endereço respondeu, mas não é um servidor Stremio", "Adresa a răspuns, dar nu este un server Stremio"),

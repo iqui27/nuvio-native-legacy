@@ -495,6 +495,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { NV_TXT_OSK_GLYPH_SIZE, PESO_UI(NV_TXT_BODY_L_WEIGHT) },
   { NV_TXT_OSK_GLYPH_SIZE, PESO_UI(NV_TXT_LABEL_WEIGHT) },
   { NV_TXT_MIN_SIZE, PESO_UI(NV_TXT_MIN_WEIGHT) },
+  { NV_TXT_FLOW00_INITIAL_SIZE, PESO_UI(NV_TXT_HERO_WEIGHT) },   // TXT_PAPEL_FLOW00_INITIAL
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
@@ -513,6 +514,7 @@ static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
   { NV_TXT_OSK_GLYPH_SIZE, NV_TXT_BODY_L_WEIGHT, TXT_PAPEL_OSK_GLYPH },
   { NV_TXT_OSK_GLYPH_SIZE, NV_TXT_LABEL_WEIGHT, TXT_PAPEL_OSK_GLYPH_FOCUS },
   { NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT, TXT_PAPEL_MIN },
+  { NV_TXT_FLOW00_INITIAL_SIZE, NV_TXT_HERO_WEIGHT, TXT_PAPEL_FLOW00_INITIAL },
 };
 
 TxtEstilo txt_papel(int corpo, int peso) {

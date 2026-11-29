@@ -53,7 +53,7 @@ for entrada in entradas:
         "comecar-2-stremio-importando": "importarfluxo_teste",
         "comecar-2-stremio-sucesso": "importarfluxo_teste",
         "comecar-2-stremio-erro": "importarfluxo_teste",
-        "comecar-2-aio-aguardando": "importarfluxo_teste; bloco celb vazio sem servidor",
+        "comecar-2-aio-aguardando": "OK real na AIO: celb embutido com o servidor local do celular (celular.c) e QR hospedado; gancho so se o ambiente recusar a porta (linha aio: no log)",
         "comecar-2-aio-sucesso": "importarfluxo_teste",
         "comecar-2-aio-erro": "importarfluxo_teste",
         "comecar-3-trakt-codigo": "traktauth simulado",

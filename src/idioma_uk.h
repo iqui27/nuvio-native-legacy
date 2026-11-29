@@ -5841,6 +5841,7 @@
   T("O e-mail da sua conta Nuvio.", "Ел. пошта облікового запису Nuvio."),
   T("O endereço do servidor da rede", "Адреса мережевого сервера"),
   T("O endereço e a porta que o provedor mandou.", "Адреса й порт, які надав провайдер."),
+  T("O endereço expirou.", "Адреса застаріла."),
   T("O endereço expirou. Aperte OK para gerar outro.", "Адреса застаріла. Натисніть OK, щоб створити нову."),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "Цієї адреси немає на сервері. Застосунок працює з тим, що повернули інші."),
   T("O endereço respondeu, mas não é um servidor Stremio", "Адреса відповіла, але це не сервер Stremio"),

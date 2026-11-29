@@ -5842,6 +5842,7 @@
   T("O e-mail da sua conta Nuvio.", "Το email του λογαριασμού σου Nuvio."),
   T("O endereço do servidor da rede", "Η διεύθυνση διακομιστή δικτύου"),
   T("O endereço e a porta que o provedor mandou.", "Η διεύθυνση και η θύρα που έστειλε ο πάροχος."),
+  T("O endereço expirou.", "Η διεύθυνση έληξε."),
   T("O endereço expirou. Aperte OK para gerar outro.", "Η διεύθυνση έληξε. Πατήστε OK για νέα."),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "Η διεύθυνση δεν υπάρχει σε αυτόν τον διακομιστή. Η εφαρμογή συνεχίζει με ό,τι επέστρεψαν οι άλλοι."),
   T("O endereço respondeu, mas não é um servidor Stremio", "Η διεύθυνση απάντησε, αλλά δεν είναι διακομιστής Stremio"),

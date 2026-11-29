@@ -5842,6 +5842,7 @@
   T("O e-mail da sua conta Nuvio.", "Nuvio アカウントのメール。"),
   T("O endereço do servidor da rede", "ネットワークサーバーアドレス"),
   T("O endereço e a porta que o provedor mandou.", "プロバイダから送られたアドレスとポートです。"),
+  T("O endereço expirou.", "アドレスの期限が切れました。"),
   T("O endereço expirou. Aperte OK para gerar outro.", "アドレスの期限が切れました。OKで新しく作成します。"),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "そのアドレスはサーバーに存在しません。アプリはほかから返ってきたもので続けます。"),
   T("O endereço respondeu, mas não é um servidor Stremio", "アドレスは応答しましたが、Stremio サーバーではありません"),

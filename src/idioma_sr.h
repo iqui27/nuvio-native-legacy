@@ -5842,6 +5842,7 @@
   T("O e-mail da sua conta Nuvio.", "E-pošta vašeg Nuvio naloga."),
   T("O endereço do servidor da rede", "Adresa mrežnog servera"),
   T("O endereço e a porta que o provedor mandou.", "Adresa i port koje je poslao provajder."),
+  T("O endereço expirou.", "Adresa je istekla."),
   T("O endereço expirou. Aperte OK para gerar outro.", "Adresa je istekla. Pritisnite OK za novu."),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "Adresa ne postoji na tom serveru. Aplikacija nastavlja sa onim što su vratili ostali."),
   T("O endereço respondeu, mas não é um servidor Stremio", "Adresa je odgovorila, ali nije Stremio server"),

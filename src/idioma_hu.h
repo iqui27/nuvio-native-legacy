@@ -5842,6 +5842,7 @@
   T("O e-mail da sua conta Nuvio.", "A Nuvio-fiókod e-mail-címe."),
   T("O endereço do servidor da rede", "A hálózati szerver címe"),
   T("O endereço e a porta que o provedor mandou.", "A szolgáltató által küldött cím és port."),
+  T("O endereço expirou.", "A cím lejárt."),
   T("O endereço expirou. Aperte OK para gerar outro.", "A cím lejárt. Nyomd meg az OK-t egy újért."),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "A cím nem létezik azon a szerveren. Az alkalmazás azzal folytatja, amit a többiek visszaadtak."),
   T("O endereço respondeu, mas não é um servidor Stremio", "A cím válaszolt, de nem Stremio-szerver"),

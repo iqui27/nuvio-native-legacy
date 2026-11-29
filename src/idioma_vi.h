@@ -5842,6 +5842,7 @@
   T("O e-mail da sua conta Nuvio.", "Email tài khoản Nuvio của bạn."),
   T("O endereço do servidor da rede", "Địa chỉ máy chủ mạng"),
   T("O endereço e a porta que o provedor mandou.", "Địa chỉ và cổng do nhà cung cấp gửi."),
+  T("O endereço expirou.", "Địa chỉ đã hết hạn."),
   T("O endereço expirou. Aperte OK para gerar outro.", "Địa chỉ đã hết hạn. Nhấn OK để tạo địa chỉ mới."),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "Địa chỉ không tồn tại trên máy chủ đó. Ứng dụng tiếp tục với những gì nơi khác trả về."),
   T("O endereço respondeu, mas não é um servidor Stremio", "Địa chỉ đã phản hồi nhưng không phải máy chủ Stremio"),

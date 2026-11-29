@@ -5842,6 +5842,7 @@
   T("O e-mail da sua conta Nuvio.", "E-mailen til din Nuvio-konto."),
   T("O endereço do servidor da rede", "Netværksserveradressen"),
   T("O endereço e a porta que o provedor mandou.", "Adressen og porten, som udbyderen sendte."),
+  T("O endereço expirou.", "Adressen er udløbet."),
   T("O endereço expirou. Aperte OK para gerar outro.", "Adressen er udløbet. Tryk OK for en ny."),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "Adressen findes ikke på den server. Appen fortsætter med det, de andre sendte."),
   T("O endereço respondeu, mas não é um servidor Stremio", "Adressen svarede, men er ikke en Stremio-server"),

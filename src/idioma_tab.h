@@ -5841,6 +5841,7 @@
   { "O e-mail da sua conta Nuvio.", "Your Nuvio account email." },
   { "O endereço do servidor da rede", "The network server address" },
   { "O endereço e a porta que o provedor mandou.", "The address and port the provider sent." },
+  { "O endereço expirou.", "The address expired." },
   { "O endereço expirou. Aperte OK para gerar outro.", "The address expired. Press OK to make a new one." },
   { "O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "The address doesn’t exist on that server. The app carries on with what the others returned." },
   { "O endereço respondeu, mas não é um servidor Stremio", "The address answered, but it is not a Stremio server" },

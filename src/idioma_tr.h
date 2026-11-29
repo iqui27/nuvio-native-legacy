@@ -5842,6 +5842,7 @@
   T("O e-mail da sua conta Nuvio.", "Nuvio hesabının e-postası."),
   T("O endereço do servidor da rede", "Ağ sunucusu adresi"),
   T("O endereço e a porta que o provedor mandou.", "Sağlayıcının verdiği adres ve port."),
+  T("O endereço expirou.", "Adresin süresi doldu."),
   T("O endereço expirou. Aperte OK para gerar outro.", "Adresin süresi doldu. Yenisi için OK'a basın."),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "Adres bu sunucuda yok. Uygulama diğerlerinin döndürdükleriyle devam eder."),
   T("O endereço respondeu, mas não é um servidor Stremio", "Adres yanıt verdi ama bir Stremio sunucusu değil"),

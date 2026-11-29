@@ -5842,6 +5842,7 @@
   T("O e-mail da sua conta Nuvio.", "Имейлът на акаунта ви в Nuvio."),
   T("O endereço do servidor da rede", "Адресът на мрежовия сървър"),
   T("O endereço e a porta que o provedor mandou.", "Адресът и портът, които доставчикът е изпратил."),
+  T("O endereço expirou.", "Адресът изтече."),
   T("O endereço expirou. Aperte OK para gerar outro.", "Адресът изтече. Натиснете OK за нов."),
   T("O endereço não existe nesse servidor. O app segue com o que os outros devolveram.", "Адресът не съществува на този сървър. Приложението продължава с това, което върнаха другите."),
   T("O endereço respondeu, mas não é um servidor Stremio", "Адресът отговори, но не е Stremio сървър"),

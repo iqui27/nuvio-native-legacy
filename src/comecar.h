@@ -78,6 +78,12 @@ int  comecar_teste_itens(int *ids, int max);
 void comecar_teste_ir(int passo, int foco);
 int  comecar_teste_retangulos(GfxRect *r, int max);
 int  comecar_teste_spec(void);
+// Medidas do desenho (pixels da tela): pinturas fora da tela enquanto ligado,
+// a mini Home e o topo de cada linha do resumo do ultimo quadro medido.
+void comecar_teste_limites(int liga);
+int  comecar_teste_fora(GfxRect *primeiro);
+void comecar_teste_medir(void);
+int  comecar_teste_medidas(GfxRect *mini, float *linhas, int max);
 #endif
 
 #endif
