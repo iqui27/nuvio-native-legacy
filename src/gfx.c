@@ -1743,6 +1743,13 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  c=mix(c,vec3(8.0,8.0,10.0)/255.0,shade);\n"
   "  gl_FragColor=nv_dither(c,uCor.a);\n"
   "}\n",
+  // GFX_VINHETA — see gfx.h.
+  [GFX_VINHETA] =
+  "void main(){\n"
+  "  float r=length((vUv-0.5)*2.0);\n"
+  "  float t=clamp((r-uPar.x)/max(uPar.y-uPar.x,0.001),0.0,1.0);\n"
+  "  gl_FragColor=nv_dither(uCor.rgb,t*uCor.a);\n"
+  "}\n",
 };
 
 // Cada corpo declara o que usa; montar so o necessario mantem o shader enxuto.
@@ -1788,7 +1795,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,0},   /* GFX_COPIA_NITIDA */
   {0,0}, {0,0}, {0,0},   /* GFX_COPIA_EASU, GFX_COPIA_LANCZOS, GFX_RCAS */
   {0,0},   /* GFX_HDR_OUTPUT */
-  {0,0}    /* GFX_FILMO_FUNDO */
+  {0,0},   /* GFX_FILMO_FUNDO */
+  {0,0}    /* GFX_VINHETA — procedural */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
