@@ -226,9 +226,34 @@ float plrui_dicas(const char *const *teclas, const char *const *rotulos, int n, 
   (void)teclas; (void)rotulos; (void)n; (void)x; (void)yc; (void)alinhaDir; (void)a; return 100.0f;
 }
 void plrui_aviso_rodape(const char *s, float y, float a) { (void)s; (void)y; (void)a; }
-void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int id, int u) { (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)id; (void)u; }
+typedef struct { int id; PonteiroFn focar, ativar; } PtRec;
+static PtRec ptTargets[64];
+static int nPtTargets;
+void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int id, int u) {
+  (void)x; (void)y; (void)w; (void)h; (void)u;
+  if (nPtTargets < 64) ptTargets[nPtTargets++] = (PtRec){ id, f, a };
+}
+static void sendKey(SDL_Keycode sym) {
+  SDL_Event ev = {0};
+  ev.type = SDL_KEYDOWN;
+  ev.key.keysym.sym = sym;
+  srvsetup_evento(&ev);
+}
+static void pointerHoverAndClick(int hoverId, int clickId) {
+  nPtTargets = 0; srvsetup_desenhar(1000);
+  for (int i = 0; i < nPtTargets; i++)
+    if (ptTargets[i].id == hoverId && ptTargets[i].focar) ptTargets[i].focar(hoverId, 0);
+  for (int i = 0; i < nPtTargets; i++)
+    if (ptTargets[i].id == clickId && ptTargets[i].focar && ptTargets[i].ativar) {
+      ptTargets[i].focar(clickId, 0);
+      ptTargets[i].ativar(clickId, 0);
+      return;
+    }
+  assert(0 && "pointer target missing");
+}
 void ponteiro_alvo_faixa(float x, float y, float w, float h, float y0, float y1, PonteiroFn f, PonteiroFn a, int id, int u) {
-  (void)x; (void)y; (void)w; (void)h; (void)y0; (void)y1; (void)f; (void)a; (void)id; (void)u;
+  (void)y0; (void)y1;
+  ponteiro_alvo(x, y, w, h, f, a, id, u);
 }
 void teclado_abrir_tipo(const char *t, const char *d, const char *s, int tipo, int p) { (void)t; (void)d; (void)s; (void)tipo; (void)p; }
 void teclado_abrir_com(const char *t, const char *d, int m, const char *a, const char *i) { (void)t; (void)d; (void)m; (void)a; (void)i; }
@@ -353,22 +378,69 @@ int main(void) {
   assert(hasCaptured("Home Plex conectado"));
   srvsetup_fechar();
 
+  // Scenario {1, 1, 0} (Plex + Jellyfin connected, Emby disconnected): D-pad DOWN/UP/RIGHT/RETURN and pointer
+  connectedState[0] = 1; connectedState[1] = 1; connectedState[2] = 0;
+  strcpy(serverNames[0], "PlexBox"); strcpy(serverNames[1], "JfBox"); serverNames[2][0] = 0;
+  memset(forgotCalls, 0, sizeof forgotCalls);
+  srvsetup_abrir(-2);
+  assert(screen == MANAGE && selected == 0 && targets() == 7);
+  srvsetup_desenhar(1000);
+  sendKey(SDLK_DOWN);   // Jellyfin row (1)
+  sendKey(SDLK_DOWN);   // Emby row (2, disconnected)
+  sendKey(SDLK_UP);     // back to Jellyfin row (1)
+  sendKey(SDLK_RIGHT);  // Jellyfin Remover button (5)
+  assert(selected == 5);
+  sendKey(SDLK_RETURN);
+  assert(screen == REMOVE && provider == 1);
+  srvsetup_desenhar(1000);
+  sendKey(SDLK_RIGHT); sendKey(SDLK_RETURN);
+  assert(forgotCalls[1] == 1 && forgotCalls[0] == 0 && forgotCalls[2] == 0);
+  assert(screen == MANAGE && connectedState[1] == 0);
+  // Pointer hover across row 2 then click Plex Remover (4) -> must remove Plex (0)
+  pointerHoverAndClick(2, 4);
+  assert(screen == REMOVE && provider == 0);
+  srvsetup_desenhar(1000);
+  sendKey(SDLK_RIGHT); sendKey(SDLK_RETURN);
+  assert(forgotCalls[0] == 1 && connectedState[0] == 0);
+  srvsetup_fechar();
+
+  // Scenario {1, 1, 1} (all three connected): D-pad removes Plex (0), Jellyfin (1), and Emby (2) independently
   connectedState[0] = 1; connectedState[1] = 1; connectedState[2] = 1;
   strcpy(serverNames[0], "PlexBox"); strcpy(serverNames[1], "JfBox"); strcpy(serverNames[2], "EmBox");
   memset(forgotCalls, 0, sizeof forgotCalls);
   srvsetup_abrir(-2);
-  assert(screen == MANAGE);
-  selected = 1; srvsetup_atualizar(1000);
-  selected = 4; activate();
-  assert(screen == REMOVE && provider == 1 && manageTarget == 1);
-  selected = 1; activate();
-  assert(forgotCalls[1] == 1 && forgotCalls[0] == 0);
-  srvsetup_abrir(-2);
-  selected = 2; srvsetup_atualizar(1000);
-  selected = 4; activate();
-  assert(screen == REMOVE && provider == 2 && manageTarget == 2);
-  selected = 1; activate();
-  assert(forgotCalls[2] == 1 && forgotCalls[0] == 0);
+  srvsetup_desenhar(1000);
+  sendKey(SDLK_DOWN); sendKey(SDLK_DOWN); sendKey(SDLK_RIGHT); // Emby (2) -> Remover (6)
+  assert(selected == 6);
+  sendKey(SDLK_RETURN);
+  assert(screen == REMOVE && provider == 2);
+  srvsetup_desenhar(1000);
+  sendKey(SDLK_RIGHT); sendKey(SDLK_RETURN);
+  assert(forgotCalls[2] == 1 && forgotCalls[0] == 0 && forgotCalls[1] == 0);
+  assert(screen == MANAGE && selected == 2);
+  srvsetup_desenhar(1000);
+  sendKey(SDLK_UP); sendKey(SDLK_UP); sendKey(SDLK_RIGHT); // Emby (2) -> Plex (0) -> Remover (4)
+  assert(selected == 4);
+  sendKey(SDLK_RETURN);
+  assert(screen == REMOVE && provider == 0);
+  srvsetup_desenhar(1000);
+  sendKey(SDLK_RIGHT); sendKey(SDLK_RETURN);
+  assert(forgotCalls[0] == 1 && forgotCalls[1] == 0 && screen == MANAGE && selected == 0);
+  srvsetup_desenhar(1000);
+  sendKey(SDLK_DOWN); sendKey(SDLK_RIGHT); // Jellyfin (1) -> Remover (5)
+  assert(selected == 5);
+  sendKey(SDLK_RETURN);
+  assert(screen == REMOVE && provider == 1);
+  srvsetup_desenhar(1000);
+  sendKey(SDLK_RIGHT); sendKey(SDLK_RETURN);
+  assert(forgotCalls[1] == 1 && !connectedState[0] && !connectedState[1] && !connectedState[2]);
+  assert(screen == MANAGE && selected == 1);
+  // Footer "+ Conectar um servidor" (3) stays reachable via DOWN from row 1 -> 2 -> 3
+  srvsetup_desenhar(1000);
+  sendKey(SDLK_DOWN); sendKey(SDLK_DOWN);
+  assert(selected == 3);
+  sendKey(SDLK_RETURN);
+  assert(screen == CHOOSE);
   srvsetup_fechar();
 
   connectedState[1] = 0;

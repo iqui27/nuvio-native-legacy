@@ -64,7 +64,7 @@ static float px(float x) { return contentX + (x - 200) * contentW / 1624; }
 static float pw(float w) { return w * contentW / 1624; }
 static float focusValue(int i) { return i >= 0 && i < SRV_VISAO_MAX + 8 ? focusAnim[i] : 0; }
 static char username[128], password[256], addressText[512], message[192], code[24], qrUrl[640];
-static int rowChoice, rowStyle, recoveryAuth, keyboardUpper, manageTarget;
+static int rowChoice, rowStyle, recoveryAuth, keyboardUpper;
 static SrvPlayback playbackDraft;
 static int playbackHls;
 static unsigned playbackGeneration;
@@ -306,10 +306,6 @@ static void change(int next) {
   // keys for a password whose user is already chosen.
   selected = restore >= 0 ? restore : next == ADDRESS ? (addressText[0] ? 1 : KEY_FIRST) : next == PASSWORD && username[0] ? KEY_FIRST : 0;
   if (next == LOGIN && !worker.alive) { worker.kind = 0; nUsers = 0; }
-  if (next == MANAGE && restore < 0) {
-    manageTarget = 0;
-    for (int i = 0; i < 3; i++) if (connected(i)) { manageTarget = i; break; }
-  }
   bodyScroll = bodyVelocity = bodyTarget = userScroll = userVelocity = userTarget = 0;
   page = pageSeconds = scroll = scrollVelocity = 0;
   sheetShape = sheetVelocity = 0;
@@ -458,11 +454,10 @@ static void activate(void) {
       provider = selected; if (connected(provider)) { freshSetup = 0; change(LIBRARIES); librariesLoad(); }
       else if (!provider) enterCode(); else discover(); break;
     case MANAGE:
-      if (selected < 3) { manageTarget = selected; provider = selected; freshSetup = 0; change(connected(provider) ? LIBRARIES : provider ? DISCOVER : CODE); if (screen == LIBRARIES) librariesLoad(); else if (screen == DISCOVER) startWorker(JOB_DISCOVER); else enterCode(); }
+      if (selected < 3) { provider = selected; freshSetup = 0; change(connected(provider) ? LIBRARIES : provider ? DISCOVER : CODE); if (screen == LIBRARIES) librariesLoad(); else if (screen == DISCOVER) startWorker(JOB_DISCOVER); else enterCode(); }
       else if (selected == 3) change(CHOOSE);
-      else {
-        int target = (manageTarget >= 0 && manageTarget < 3) ? manageTarget : 0;
-        if (!connected(target)) { for (int i = 0; i < 3; i++) if (connected(i)) { target = i; break; } }
+      else if (selected >= 4 && selected < 7) {
+        int target = selected - 4;
         if (connected(target)) { provider = target; change(REMOVE); }
         else snprintf(message, sizeof message, "%s", i18n("Não configurado"));
       }
@@ -612,7 +607,16 @@ static void activate(void) {
       } else change(READY); break;
     case REMOVE:
       if (!selected) change(MANAGE);
-      else { servidores_cache_apagar(profile,provider); if (!provider) plex_esquecer(); else if (provider == 1) jellyfin_esquecer(); else emby_esquecer(); desc_repetir_silencioso(); change(MANAGE); } break;
+      else {
+        servidores_cache_apagar(profile, provider);
+        if (!provider) plex_esquecer(); else if (provider == 1) jellyfin_esquecer(); else emby_esquecer();
+        desc_repetir_silencioso();
+        for (int hi = 0; hi < nHistory; hi++)
+          if (history[hi].screen == MANAGE && history[hi].selected >= 4) history[hi].selected = provider;
+        change(MANAGE);
+        selected = provider;
+      }
+      break;
     case ERROR_SCREEN:
       if (!selected) {
         if (recoveryAuth) { if(provider==2) connectCode(); else enterCode(); }
@@ -621,6 +625,32 @@ static void activate(void) {
         if(recoveryAuth && provider) userLogin(); else change(ADDRESS);
       } else if(selected==2) { srvsetup_fechar(); biblioteca_servidor_filtrar(provider); }
       else change(MANAGE); break;
+  }
+}
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
+static int targets(void) {
+  if (worker.alive && screen == DISCOVER) return provider == 2 ? 4 : 3;
+  if (worker.alive && screen != CODE && screen != CONNECT_CODE) return 0;
+  switch (screen) {
+    case CHOOSE: return 3;
+    case MANAGE: return 7;
+    case DISCOVER: return listCount(DISCOVER) + (provider == 2 ? 4 : 3);
+    case USERS: return listCount(USERS) + 2;
+    case ADDRESS: return KEY_DONE + 1;
+    case LOGIN: { int lu = listCount(LOGIN); return 5 + (lu > 3 ? 3 : lu); }
+    case ERROR_SCREEN: return recoveryAuth ? 3 : 4;
+    case CODE: return provider ? 3 : 4;
+    case PASSWORD: return KEY_DONE + 1;
+    case CONNECT_PASSWORD: return 4;
+    case CONNECT_CODE: return 3;
+    case PLEX_SERVERS: return listCount(PLEX_SERVERS) + 2;
+    case CONNECT_SERVERS: return listCount(CONNECT_SERVERS) + 1;
+    case LIBRARIES: return nLibraries + 3;
+    case PLAYBACK: return playbackHls ? 4 : 3;
+    case ROWS: return nLibraries + 5;
+    default: return 2;
   }
 }
 void srvsetup_evento(const SDL_Event *e) {
@@ -647,6 +677,7 @@ void srvsetup_evento(const SDL_Event *e) {
     if (step && selected<total && adjacent>=0 && adjacent<total && !visible) { selected=adjacent; return; }
     int current = -1;
     for (int i=0;i<navigationCount;i++) if (navigationIds[i]==selected) current=i;
+    if (current < 0 && navigationCount > 0) { selected = navigationIds[0]; return; }
     int next = focus_rect_nearest(navigationRects,navigationCount,current,
       (k==SDLK_RIGHT)-(k==SDLK_LEFT),(k==SDLK_DOWN)-(k==SDLK_UP));
     if (next>=0) selected=navigationIds[next];
@@ -668,7 +699,6 @@ void srvsetup_atualizar(Uint32 now) {
   // The step rail walks to the new step instead of relabelling in place.
   stepAnim = reduced || stepAnim < 0 ? stepOf(screen) : anim_mola(stepAnim, stepOf(screen), dt, NV_MOLA_TELA);
   if (page >= 1) gfx_mini_liberar(&previousPage);
-  if (screen == MANAGE && selected >= 0 && selected < 3) manageTarget = selected;
   bodyScroll = anim_mola2_reduzida(&bodyVelocity, bodyScroll, bodyTarget, dt, NV_MOLA2_SCROLL, reduced);
   if (screen == USERS && !worker.alive && selected < listCount(USERS)) userTarget = (float)(selected / 3 * 3);
   userScroll = anim_mola2_reduzida(&userVelocity, userScroll, userTarget, dt, NV_MOLA2_SCROLL, reduced);
@@ -1099,8 +1129,9 @@ void srvsetup_desenhar(Uint32 now) {
       else if(libraryProviderCounts[i]) snprintf(sub,sizeof sub,i18n("%d títulos · %s"),libraryProviderCounts[i],stamp);
       else snprintf(sub,sizeof sub,"%s · %s",i18n("Catálogo salvo"),stamp);
       row(i,label,sub,410+i*92,i);
+      if (connected(i)) button(4 + i, "Remover", 960, 423 + i * 92, 180);
       text(TXT_ILHA_SUB_L,connected(i)?i18n("Online"):i18n("Offline"),1620,438+i*92,connected(i)?168:236,180); }
-    button(3,"+ Conectar um servidor",232,738,330); button(4,"Remover selecionado",574,738,310);
+    button(3,"+ Conectar um servidor",232,738,330);
     text(TXT_ILHA_SUB_L,"Remover a conexão não apaga arquivos do servidor.",232,800,155,1500);
   } else if (screen == USERS) {
     panel(200,386,750,402,-1);
