@@ -40,7 +40,10 @@
 #include "streams.h"
 #include "fontescanais.h"
 #include "epg.h"
+#include "dvr.h"
+#include "edremoto.h"
 #include <math.h>
+#include <unistd.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -534,8 +537,10 @@ void g5ui_open(const char *name){context();if(gv_is(screen)&&!gv_is(name))gv_dei
 void g5ui_remove_source(void){
   char file[64];filename(file,sizeof file,"source");dados_apagar(file);clear_catalog();erase(&draft,sizeof draft);committed=0;catalog_fetch_pending=0;
 }
+static int dvr_play_pending;
+static char dvr_play_id[96], dvr_play_title[160], dvr_play_path[512];
 void g5ui_forget(void){
-  g5ui_close();clear_catalog();erase(&lease,sizeof lease);erase(&draft,sizeof draft);committed=0;
+  g5ui_close();dvr_play_pending=0;clear_catalog();erase(&lease,sizeof lease);erase(&draft,sizeof draft);committed=0;
   for(int p=1;p<=32;p++){char file[80];const char *parts[]={"source","rules"};for(int k=0;k<2;k++){snprintf(file,sizeof file,"guiav5-%s-p%d.json",parts[k],p);dados_apagar(file);}}
   profile=-1;
 }
@@ -2339,6 +2344,16 @@ void g5ui_update(void){
 }
 int g5ui_changed(void){int r=dirty;dirty=0;return r;}
 int g5ui_play(CatItem *item,char *url,size_t cap){
+  if(dvr_play_pending){
+    dvr_play_pending=0;
+    if(!dvr_play_path[0]||access(dvr_play_path,R_OK)!=0)return 0;
+    memset(item,0,sizeof *item);
+    snprintf(item->imdb,sizeof item->imdb,"dvr:%s",dvr_play_id);
+    snprintf(item->titulo,sizeof item->titulo,"%s",dvr_play_title[0]?dvr_play_title:i18n("Gravação DVR"));
+    snprintf(item->tipo,sizeof item->tipo,"movie");
+    snprintf(url,cap,"%s",dvr_play_path);
+    return 1;
+  }
   if(!playing||selected<0||selected>=count)return 0;playing=0;G5Item *it=&inventory[selected];if(!item_source_on(it)||restricted(it))return 0;
   int addon=it->source[0]=='a'&&!it->url[0];
   if(addon){const char *base=guia_vod_origem(it->source);if(!base||!base[0])return 0;url[0]=0;}
@@ -2472,7 +2487,10 @@ static char gv_numero[8]; static Uint32 gv_numero_desde;
 static int gv_epg_extra, gv_verif_estado;   /* folhas: 0 verificando 1 ok 2 falha */
 
 static const char *gv_nome_disp(const GVCh *c,char *buf,size_t cap){
-  return c?guia_nome_tela(c->nome,buf,cap):"";
+  if(!c)return "";
+  EdremotoCanalEdicao ed;
+  if(edremoto_obter_edicao(c->id,&ed)&&ed.nome[0])return guia_nome_tela(ed.nome,buf,cap);
+  return guia_nome_tela(c->nome,buf,cap);
 }
 
 /* Pencil Motion Trackers: tdeep (capsule 56->open 240ms ease-out / 180ms ease-in->48),
@@ -2633,7 +2651,7 @@ static float gv_nd_card_state(const char *id,int want_open){
 static int gv_is(const char *s){
   static const char *const ss[]={"grade","cartoes","preview","preview-grade","preview-foco",
     "preview-hero-cheio","preview-troca","dock","catchup","categorias","numero","opcoes",
-    "canal-opcoes","ajustes","pastas","epg-saude","epg-verificando","epg-adicionado","epg-falha",
+    "canal-opcoes","dvr-lista","edremoto-tv","ajustes","pastas","epg-saude","epg-verificando","epg-adicionado","epg-falha",
     "erros","vazio","fontes-erro","esportes-ligas","esportes-liga","esportes-favoritos",
     "esportes-ajustes","esportes-onde-assistir","esportes-noticias","esportes-hoje",
     "esportes-proximos","esportes-resultados","esportes-modalidades","esportes-catalogo",
@@ -2643,7 +2661,7 @@ static int gv_is(const char *s){
 }
 static int gv_sheet(void){
   const char *s=screen;
-  return !strcmp(s,"pastas")||!strcmp(s,"canal-opcoes")||!strcmp(s,"epg-saude")||!strcmp(s,"erros")
+  return !strcmp(s,"dvr-lista")||!strcmp(s,"edremoto-tv")||!strcmp(s,"pastas")||!strcmp(s,"canal-opcoes")||!strcmp(s,"epg-saude")||!strcmp(s,"erros")
     ||!strcmp(s,"ajustes")||!strcmp(s,"epg-verificando")||!strcmp(s,"epg-adicionado")||!strcmp(s,"epg-falha");
 }
 static int gv_sports(void){return !strncmp(screen,"esportes-",9);}
@@ -2664,8 +2682,10 @@ static int gv_filtra(const char *id,const char *cat){
 static int gv_num_de(int i){int n=guia_canal_numero(i);return n>0?n:i+1;}
 static void gv_copia(GVCh *c,int i,const char *id,const char *nome,const char *logo,const char *cat,const char *base,int progs){
   memset(c,0,sizeof *c);
+  EdremotoCanalEdicao ed;
+  const char *elogo=(edremoto_obter_edicao(id,&ed)&&ed.logo[0])?ed.logo:logo;
   snprintf(c->id,sizeof c->id,"%s",id);snprintf(c->nome,sizeof c->nome,"%s",nome);
-  snprintf(c->logo,sizeof c->logo,"%s",logo?logo:"");snprintf(c->grupo,sizeof c->grupo,"%s",cat?cat:"");
+  snprintf(c->logo,sizeof c->logo,"%s",elogo?elogo:"");snprintf(c->grupo,sizeof c->grupo,"%s",cat?cat:"");
   snprintf(c->base,sizeof c->base,"%s",base?base:"");
   c->raw_idx=i;c->num=gv_num_de(i);c->fav=guia_e_favorito(id);
   if(!progs)return;
@@ -2715,10 +2735,13 @@ static void gv_snapshot(void){
   ult=agora;ult_rev=rev;gv_snap_force=0;snprintf(ult_screen,sizeof ult_screen,"%s",screen);
   gv_n=0;gv_match=0;gv_npins=0;gv_favs=0;gv_recent_n=0;gv_cats=0;gv_cats_total=0;gv_total_n=0;
   int rec_idx[64];gv_recent_n=guia_canais_recentes(rec_idx,64);
+  char ord_ids[64][96];int n_ord=strcmp(gv_grupo,GV_RECENT)?edremoto_ordem(ord_ids,64):0;
   const char *id,*nome,*logo,*cat,*base;
+  EdremotoCanalEdicao ed;
   for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
     if(!guia_canal_campos(i,&id,&nome,NULL,&cat,&base))continue;
     gv_total_n++;
+    int hidden=edremoto_obter_edicao(id,&ed)&&ed.oculto;
     const char *catv=(cat&&cat[0])?cat:i18n("Outros");
     {
       int g;for(g=0;g<gv_cats;g++)if(!strcmp(gv_cat[g],catv))break;
@@ -2726,20 +2749,53 @@ static void gv_snapshot(void){
       else if(g<gv_cats)gv_cat_n[g]++;
     }
     int fav=guia_e_favorito(id);
-    if(fav){gv_favs++;
+    if(fav&&!hidden){gv_favs++;
       if(gv_npins<6){guia_canal_campos(i,NULL,NULL,&logo,NULL,NULL);gv_copia(&gv_pins[gv_npins++],i,id,nome,logo,cat,base,0);}}
-    if(!strcmp(gv_grupo,GV_RECENT))continue;
+    if(!strcmp(gv_grupo,GV_RECENT)||hidden)continue;
     if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(i)))continue;
     if(!gv_filtra(id,catv))continue;
-    int k=gv_match++;
-    if(k<gv_off||k>=gv_off+GV_WIN)continue;
-    guia_canal_campos(i,NULL,NULL,&logo,NULL,NULL);
-    gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
+    if(n_ord>0){
+      int in_ord=0;for(int o=0;o<n_ord;o++)if(!strcmp(id,ord_ids[o])){in_ord=1;break;}
+      if(in_ord)continue;
+    }
+    if(!n_ord){
+      int k=gv_match++;
+      if(k<gv_off||k>=gv_off+GV_WIN)continue;
+      guia_canal_campos(i,NULL,NULL,&logo,NULL,NULL);
+      gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
+    }
+  }
+  if(n_ord>0&&strcmp(gv_grupo,GV_RECENT)){
+    for(int o=0;o<n_ord;o++){
+      for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
+        if(!guia_canal_campos(i,&id,&nome,&logo,&cat,&base)||strcmp(id,ord_ids[o]))continue;
+        if(edremoto_obter_edicao(id,&ed)&&ed.oculto)break;
+        const char *catv=(cat&&cat[0])?cat:i18n("Outros");
+        if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(i)))break;
+        if(!gv_filtra(id,catv))break;
+        int k=gv_match++;
+        if(k>=gv_off&&k<gv_off+GV_WIN)gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
+        break;
+      }
+    }
+    for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
+      if(!guia_canal_campos(i,&id,&nome,&logo,&cat,&base))continue;
+      if(edremoto_obter_edicao(id,&ed)&&ed.oculto)continue;
+      int in_ord=0;for(int o=0;o<n_ord;o++)if(!strcmp(id,ord_ids[o])){in_ord=1;break;}
+      if(in_ord)continue;
+      const char *catv=(cat&&cat[0])?cat:i18n("Outros");
+      if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(i)))continue;
+      if(!gv_filtra(id,catv))continue;
+      int k=gv_match++;
+      if(k<gv_off||k>=gv_off+GV_WIN)continue;
+      gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
+    }
   }
   if(!strcmp(gv_grupo,GV_RECENT)){
     for(int r=0;r<gv_recent_n;r++){
       int idx=rec_idx[r];
       if(!guia_canal_campos(idx,&id,&nome,&logo,&cat,&base))continue;
+      if(edremoto_obter_edicao(id,&ed)&&ed.oculto)continue;
       if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(idx)))continue;
       int k=gv_match++;
       if(k<gv_off||k>=gv_off+GV_WIN)continue;
@@ -2793,6 +2849,7 @@ static void gv_iniciais(const char *nome,char *dst,size_t n){
 /* Folhas e modais por cima da pagina: a pagina de baixo perde o foco. */
 static int gv_overlay_nome(const char *s){
   return !strcmp(s,"numero")||!strcmp(s,"opcoes")||!strcmp(s,"canal-opcoes")
+    ||!strcmp(s,"dvr-lista")||!strcmp(s,"edremoto-tv")
     ||!strcmp(s,"ajustes")||!strcmp(s,"pastas")||!strncmp(s,"epg-",4)||!strcmp(s,"erros")
     ||!strcmp(s,"fontes-erro")||!strcmp(s,"esportes-ajustes")||!strcmp(s,"esportes-onde-assistir");
 }
@@ -2909,7 +2966,7 @@ static void gv_topbar(void){
 static int gv_source_index(int slot){return slot==2?0:(slot>=6&&slot<90)?slot-5:-1;}
 static int gv_chip_tem(int i){
   if(i==3||i==90)return gv_total_n>0;
-  if(i==0||i==4||i==5)return 1;
+  if(i==0||i==4||i==5||i==91||i==92)return 1;
   GuiaFonteSaude f;return gv_source_index(i)>=0&&guia_fonte_saude(gv_source_index(i),&f);
 }
 static int gv_chip_foc(int i){return !gv_overlay()&&((gv_zone==4&&gv_chipi==i)||(gv_lista()&&focus==1200+i));}
@@ -2926,6 +2983,13 @@ static float gv_source_chip(int slot,float x,int draw,float budget){
   else if(slot==3){snprintf(text,sizeof text,"%s",i18n("Rever"));icon="aj_rotate-ccw-clock";sel=gv_past();}
   else if(slot==4){snprintf(text,sizeof text,"%s",i18n("Adicionar fonte"));icon="aj_plus";}
   else if(slot==90){snprintf(text,sizeof text,"%s  %d",i18n("Canais recentes"),gv_recent_n);icon="aj_rotate-ccw-clock";sel=!strcmp(gv_grupo,GV_RECENT);}
+  else if(slot==91){
+    int ndvr=dvr_listar_agendados(NULL,0)+dvr_listar_gravacoes(NULL,0);
+    if(ndvr>0)snprintf(text,sizeof text,"%s  %d",i18n("Gravações"),ndvr);
+    else snprintf(text,sizeof text,"%s",i18n("Gravações"));
+    icon="aj_circle-dot";
+  }
+  else if(slot==92){snprintf(text,sizeof text,"%s",i18n("Editor no celular"));icon="aj_smartphone";}
   else{snprintf(text,sizeof text,"EPG");icon="aj_calendar";}
   float w;TXT_INI();w=(float)txt_largura_familia(TXT_ILHA_APOIO,text,txt_fonte_interface());TXT_FIM();
   w=w*gfx_escala_txt()+18+(dot?14:icon?22:0);
@@ -2957,6 +3021,7 @@ static void gv_chips_row(void){
   if(gv_total_n>0)slots[n++]=3;
   slots[n++]=4;slots[n++]=5;
   if(gv_total_n>0)slots[n++]=90;
+  slots[n++]=91;slots[n++]=92;
   if(gv_fonte[0]){
     int found=0;for(int i=0;guia_fonte_saude(i,&f);i++)if(!strcmp(gv_fonte,f.chave))found=1;
     if(!found){gv_fonte[0]=0;gv_snap_force=1;}
@@ -3148,6 +3213,18 @@ static GfxRect gv_preview_rect(void){
   /* Owner's marked frame, scaled to the TV canvas; left card stays at GV_BASE. */
   return (GfxRect){r.x+r.w*.51f,GV_CHIP_Y,r.w*.49f,r.y+r.h+40-GV_CHIP_Y};
 }
+static int gv_proximo_apos(const char *id,const EpgProg *p,EpgProg *out){
+  time_t now=time(NULL),ref=(p&&p->ini>now)?p->ini:now;
+  for(int i=0;i<8;i++){
+    if(!guia_programa_proximo(id,ref,i,out))return 0;
+    if(!p)return 1;
+    if(out->fim<=p->fim)continue;
+    if(p->titulo&&out->titulo&&!strcmp(out->titulo,p->titulo)&&out->ini<p->fim)continue;
+    if(out->ini<=p->ini)continue;
+    return 1;
+  }
+  return 0;
+}
 static void gv_hero(float base){
   float h=gv_hh,k=anim_clamp((h-208)/(GV_HERO_H-208),0,1);
   GfxRect r={GV_MX,base,GV_MW,h};float rr=28.0f/h;
@@ -3183,7 +3260,7 @@ static void gv_hero(float base){
     gv_label(TXT_ILHA_CORPO,meta,mx0,y,iw-52,1);
   }
   EpgProg next;
-  if(guia_programa_proximo(c->id,p?p->ini:time(NULL),0,&next)){
+  if(gv_proximo_apos(c->id,p,&next)){
     snprintf(buf,sizeof buf,i18n("A seguir: %s"),next.titulo);gv_label(TXT_ILHA_CORPO,buf,x,r.y+anim_mistura(126,180,k),iw,1);}
   if(p&&p->desc&&p->desc[0])
     gv_label(TXT_ILHA_CORPO,p->desc,x,r.y+anim_mistura(156,216,k),iw,1);
@@ -3221,7 +3298,7 @@ static void gv_hero_compact(float base){
     gv_label(TXT_ILHA_CORPO,meta,r.x+84,r.y+90,iw-52,1);
   }
   EpgProg next;
-  if(guia_programa_proximo(c->id,time(NULL),0,&next)){
+  if(gv_proximo_apos(c->id,p,&next)){
     gv_hora(next.ini,hi,sizeof hi);
     snprintf(meta,sizeof meta,"%s · %s · %s",i18n("A SEGUIR"),hi,next.titulo);
     gv_label(TXT_ILHA_CORPO,meta,r.x+32,r.y+140,iw,1);
@@ -3669,21 +3746,27 @@ static void gv_numero_sheet(void){
 static int gv_epg_sug[3],gv_epg_nsug;
 static void gv_opcoes_sheet(void){
   gv_dim(0,.42f);
-  float x=gv_sheet_base(660,170,600,680);
+  float x=gv_sheet_base(660,128,600,720);
   GVCh *c=gv_canal_focado_ou_primeiro();
   if(!c)return;
   char disp[160];const char *ndisp=gv_nome_disp(c,disp,sizeof disp);
-  gv_avatar(c->logo,c->nome,(GfxRect){x,202,60,60},1);
-  {char tt[180];snprintf(tt,sizeof tt,"%d %s",c->num,ndisp);gv_label(TXT_TITULO2,tt,x+80,200,440,0);}
+  gv_avatar(c->logo,c->nome,(GfxRect){x,160,60,60},1);
+  {char tt[180];snprintf(tt,sizeof tt,"%d %s",c->num,ndisp);gv_label(TXT_TITULO2,tt,x+80,158,440,0);}
   char meta[96],nq[48];gv_num_quali(c,nq,sizeof nq);snprintf(meta,sizeof meta,"%s · %s",c->grupo[0]?c->grupo:"IPTV",nq);
-  gv_label(TXT_ILHA_SUB,meta,x+80,248,440,1);
-  gv_opt(1910,"aj_star",i18n(c->fav?"Remover dos favoritos":"Adicionar aos favoritos"),NULL,x,294,536,74);
+  gv_label(TXT_ILHA_SUB,meta,x+80,206,440,1);
+  gv_opt(1910,"aj_star",i18n(c->fav?"Remover dos favoritos":"Adicionar aos favoritos"),NULL,x,252,536,74);
   {EpgProg *p=gv_prog(c);
-   gv_opt(1911,"aj_bell",i18n("Criar lembrete"),p?p->titulo:i18n("Sem programação"),x,376,536,74);}
-  gv_opt(1912,"aj_layout-dashboard",i18n("Multiview"),NULL,x,458,536,74);
-  gv_opt(1913,"aj_pencil",i18n("Nomes limpos"),i18n(ajustes_guia_nomes_limpos()?"Ativado":"Desativado"),x,540,536,74);
-  gv_opt(1914,"aj_palette",i18n("Grade transparente"),i18n(ajustes_guia_transparente()?"Ativado":"Desativado"),x,622,536,74);
-  gv_opt(1915,"aj_calendar",i18n("Vincular canal EPG"),NULL,x,704,536,74);
+   gv_opt(1911,"aj_bell",i18n("Criar lembrete"),p?p->titulo:i18n("Sem programação"),x,334,536,74);}
+  gv_opt(1912,"aj_layout-dashboard",i18n("Multiview"),NULL,x,416,536,74);
+  gv_opt(1913,"aj_pencil",i18n("Nomes limpos"),i18n(ajustes_guia_nomes_limpos()?"Ativado":"Desativado"),x,498,536,74);
+  gv_opt(1914,"aj_palette",i18n("Grade transparente"),i18n(ajustes_guia_transparente()?"Ativado":"Desativado"),x,580,536,74);
+  gv_opt(1915,"aj_calendar",i18n("Vincular canal EPG"),NULL,x,662,536,74);
+  {time_t now=time(NULL);EpgProg *p=gv_prog(c),nx;
+   if((!p||p->fim<=now)&&guia_programa_proximo(c->id,now,0,&nx))p=&nx;
+   int ok_dvr=dvr_suportado(NULL,0),grav=ok_dvr&&p&&dvr_agendado(c->id,p->ini);
+   if(ok_dvr&&!p)grav=dvr_agendado(c->id,now);
+   const char *sub=!ok_dvr?i18n("Indisponível nesta TV"):(p&&p->titulo&&p->titulo[0])?p->titulo:i18n("Gravar 1h agora");
+   gv_opt(1916,"aj_circle-dot",i18n(grav?"Cancelar gravação":"Gravar programa"),sub,x,744,536,74);}
 }
 static void gv_canal_opcoes_sheet(void){
   gv_dim(0,.42f);
@@ -4018,10 +4101,164 @@ static void gv_busca_abrir(void){
 
 /* --- dispatcher da tela principal ------------------------------------------ */
 static int gv_cartoes(void){return !strcmp(gv_pagina,"cartoes");}
+static size_t gv_json_esc(char *dst,size_t cap,const char *src){
+  size_t w=0;
+  if(!dst||!cap)return 0;
+  for(const char *p=src?src:"";*p&&w+6<cap;p++){
+    unsigned char ch=(unsigned char)*p;
+    if(ch=='"'||ch=='\\'){dst[w++]='\\';dst[w++]=(char)ch;}
+    else if(ch=='<'){memcpy(dst+w,"\\u003c",6);w+=6;}
+    else if(ch=='>'){memcpy(dst+w,"\\u003e",6);w+=6;}
+    else if(ch=='\n'||ch=='\r'||ch=='\t')dst[w++]=' ';
+    else if(ch>=32)dst[w++]=(char)ch;
+  }
+  dst[w]=0;
+  return w;
+}
+static void gv_edremoto_abrir(void){
+  char code[16]="";time_t exp=0;int usado=0;
+  if(!edremoto_codigo_atual(code,sizeof code,&exp,&usado)||!code[0])
+    edremoto_gerar_codigo(code,sizeof code,&exp);
+  static char ch_json[10240];
+  size_t jw=0;ch_json[jw++]='[';
+  int added=0;
+  for(int i=0;added<48&&guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
+    const char *id,*nome;
+    if(!guia_canal_campos(i,&id,&nome,NULL,NULL,NULL)||!id||!id[0])continue;
+    EdremotoCanalEdicao ed;int has_ed=edremoto_obter_edicao(id,&ed);
+    const char *cur=(has_ed&&ed.nome[0])?ed.nome:nome;
+    char eid[256],enome[320];
+    gv_json_esc(eid,sizeof eid,id);
+    gv_json_esc(enome,sizeof enome,cur);
+    if(jw+strlen(eid)+strlen(enome)+48>=sizeof ch_json)break;
+    int n=snprintf(ch_json+jw,sizeof ch_json-jw,"%s{\"id\":\"%s\",\"n\":\"%s\",\"h\":%d}",
+      added?",":"",eid,enome,(has_ed&&ed.oculto)?1:0);
+    if(n>0)jw+=(size_t)n;
+    added++;
+  }
+  if(jw+2<=sizeof ch_json){ch_json[jw++]=']';ch_json[jw]=0;}
+  static char ed_html[24576];
+  snprintf(ed_html,sizeof ed_html,
+    "<!doctype html><html lang='pt-BR'><meta charset='utf-8'>"
+    "<meta name='viewport' content='width=device-width,initial-scale=1'><title>%s</title>"
+    "<style>*{box-sizing:border-box}body{margin:0;background:#0d0e11;color:#f3f2ef;font:15px system-ui}"
+    "main{max-width:520px;margin:auto;padding:18px 18px 28px}h1{font-size:22px;margin:6px 0 8px}"
+    "p,.s{color:#a8abb2;font-size:13px;line-height:1.4}.card{background:#17191e;border-radius:14px;padding:12px;margin:10px 0}"
+    "input[type=text]{font:inherit;width:100%%;background:#22252b;color:#f3f2ef;border:1px solid #3c4048;border-radius:10px;padding:9px 11px;margin-top:4px}"
+    ".row{display:flex;gap:8px;align-items:center;margin-top:8px}.row input[type=text]{flex:1;margin:0}"
+    "button{font:inherit;border:0;border-radius:20px;padding:10px 14px;background:#252830;color:#f3f2ef;font-weight:600}"
+    "button.pri{background:#e5e9e6;color:#15171b;width:100%%;padding:13px;margin-top:12px}"
+    "button.on{background:#c580ba;color:#15171b}label.ck{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px}"
+    "</style><main><h1>%s</h1><p>%s</p>"
+    "<div class=card><div class=s>%s</div><input id=cod type=text value='%s' maxlength=12>"
+    "<label class=ck><input id=ac type=checkbox checked> %s</label>"
+    "<div class=row><button type=button id=mb>%s</button><button type=button class=pri id=send style='margin:0;flex:1'>%s</button></div>"
+    "<div id=msg class=s style='margin-top:8px'></div></div><div id=lst></div>"
+    "<script>const $=id=>document.getElementById(id);"
+    "let ch=%s,mb=0;"
+    "function mv(i,d){const j=i+d;if(j<0||j>=ch.length)return;const t=ch[i];ch[i]=ch[j];ch[j]=t;draw();}"
+    "function draw(){const el=$('lst');el.replaceChildren();ch.forEach((c,i)=>{const d=document.createElement('div');d.className='card';"
+    "const r1=document.createElement('div');r1.className='row';"
+    "const inp=document.createElement('input');inp.type='text';inp.value=c.n;inp.oninput=e=>{c.n=e.target.value;};"
+    "const hd=document.createElement('button');hd.type='button';hd.textContent=c.h?'%s':'%s';if(c.h)hd.className='on';hd.onclick=()=>{c.h=c.h?0:1;draw();};"
+    "const up=document.createElement('button');up.type='button';up.textContent='^';up.onclick=()=>mv(i,-1);"
+    "const dn=document.createElement('button');dn.type='button';dn.textContent='v';dn.onclick=()=>mv(i,1);"
+    "r1.append(inp,up,dn,hd);d.append(r1);el.append(d);});}"
+    "$('mb').onclick=()=>{mb=mb?0:1;$('mb').className=mb?'on':'';};"
+    "$('send').onclick=async()=>{const edits=ch.map((c,idx)=>({id:c.id,nome:c.n,oculto:c.h,ordem:idx}));"
+    "const payload={code:$('cod').value,auto_commit:$('ac').checked?1:0,make_beautiful:mb,edits};"
+    "try{const r=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({t:JSON.stringify(payload)})});"
+    "$('msg').textContent=r.ok?'%s':'%s';}catch(e){$('msg').textContent='%s';}};draw();</script></main></html>",
+    i18n("Editor no celular"),i18n("Editor de canais"),
+    i18n("Renomeie, oculte ou reordene canais desta TV."),
+    i18n("Código válido por 48h"),code,
+    i18n("Aplicar automaticamente na TV"),
+    i18n("Embelezar nomes"),i18n("Enviar para a TV"),
+    ch_json,i18n("Oculto"),i18n("Visível"),
+    i18n("Enviado para a TV."),i18n("Falha na conexão"),i18n("Falha na conexão"));
+  celular_fechar();
+  celular_sessao_opcoes(48*3600,0);
+  celular_abrir_sessao("Editor remoto",ed_html);
+  gv_go("edremoto-tv");
+}
+static void gv_dvr_sheet(void){
+  gv_dim(0,.42f);
+  float x=gv_sheet_base(240,140,1440,800);
+  char motivo[192]="";
+  int sup=dvr_suportado(motivo,sizeof motivo);
+  gv_sheet_head(x,174,i18n("Gravações e DVR"),i18n(sup?"Agendamentos locais e cópias espelhadas em SMB na rede.":"Gerencie gravações agendadas e espelhamento SMB."));
+  if(!sup){
+    gfx_cor((GfxRect){x,290,1376,200},20.0f/200,.114f,.118f,.137f,1);
+    gfx_icone((GfxRect){x+28,322,36,36},"aj_triangle-alert",.95f,.6f,.43f,1);
+    gv_label(TXT_TITULO2,i18n("Indisponível nesta TV"),x+84,316,1200,0);
+    txt_bloco(TXT_ILHA_CORPO,motivo[0]?motivo:i18n("Gravação em segundo plano indisponível neste sistema."),170,173,181,x+84,376,1220,30,1,3);
+    gv_button(2930,i18n("Voltar"),"aj_arrow-left",x,524,300,0,0);
+    return;
+  }
+  DvrAgendamento ag[8];int nag=dvr_listar_agendados(ag,8);
+  DvrGravacao grav[8];int ng=dvr_listar_gravacoes(grav,8);
+  gv_label(TXT_TITULO2,i18n("Agendamentos"),x,286,620,0);
+  int na=nag>5?5:nag;
+  for(int i=0;i<na;i++){
+    char hi[12],hf[12],sub[220];
+    gv_hora(ag[i].ini,hi,sizeof hi);gv_hora(ag[i].fim,hf,sizeof hf);
+    const char *st=ag[i].estado==DVR_AG_GRAVANDO?"Gravando":ag[i].estado==DVR_AG_CONCLUIDO?"Concluído":ag[i].estado==DVR_AG_CANCELADO?"Cancelado":ag[i].estado==DVR_AG_ERRO?"Erro":"Agendado";
+    snprintf(sub,sizeof sub,"%s · %s–%s · %s",ag[i].canalNome,hi,hf,i18n(st));
+    gv_opt(2900+i,"aj_circle-dot",ag[i].titulo[0]?ag[i].titulo:ag[i].canalNome,sub,x,340+i*84,640,74);
+  }
+  if(!na)gv_label(TXT_ILHA_CORPO,i18n("Nenhuma gravação agendada."),x,348,640,1);
+  float rx=x+680;
+  gv_label(TXT_TITULO2,i18n("Gravações salvas"),rx,286,660,0);
+  int ngr=ng>4?4:ng;
+  for(int i=0;i<ngr;i++){
+    char sub[220];
+    double mb=(double)grav[i].bytes/(1024.0*1024.0);
+    const char *smbs=grav[i].smbEstado==DVR_SMB_ENVIADO?"SMB enviado":grav[i].smbEstado==DVR_SMB_PENDENTE?"SMB pendente":grav[i].smbEstado==DVR_SMB_ERRO?"Erro SMB":"Local";
+    snprintf(sub,sizeof sub,"%.1f MB · %s",mb,i18n(smbs));
+    gv_opt(2910+i,"aj_play",grav[i].titulo[0]?grav[i].titulo:grav[i].canalNome,sub,rx,340+i*96,520,84);
+    gv_button(2920+i,i18n("Apagar"),"aj_trash-2",rx+536,340+i*96+17,160,0,1);
+  }
+  if(!ngr)gv_label(TXT_ILHA_CORPO,i18n("Nenhuma gravação salva ainda."),rx,348,660,1);
+  gv_button(2930,i18n("Voltar"),"aj_arrow-left",x,852,300,0,0);
+}
+static void gv_edremoto_sheet(void){
+  gv_dim(0,.42f);
+  float x=gv_sheet_base(240,140,1440,800);
+  gv_sheet_head(x,174,i18n("Editor remoto pelo celular"),i18n("Edite nomes, logos, ocultação e ordem dos canais no navegador sem sair da TV."));
+  char code[16]="";time_t exp=0;int usado=0;
+  if(!edremoto_codigo_atual(code,sizeof code,&exp,&usado)||!code[0])
+    edremoto_gerar_codigo(code,sizeof code,&exp);
+  const char *u=celular_url();
+  if(u&&u[0]){
+    celb_qr_desenhar_lado(u,x,290,224,1);
+    gv_label(TXT_ILHA_SUB,u,x,530,620,0);
+  }else{
+    gfx_cor((GfxRect){x,290,224,224},20.0f/224,.114f,.118f,.137f,1);
+    gfx_icone((GfxRect){x+68,358,88,88},"aj_smartphone",.65f,.67f,.72f,1);
+    gv_label(TXT_ILHA_SUB,i18n("Servidor LAN aguardando interface de rede."),x,530,620,1);
+  }
+  gv_label(TXT_ILHA_SUB,i18n("Código válido por 48h"),x+252,294,380,1);
+  gv_label(TXT_V2_TIT,code[0]?code:"----",x+252,334,380,0);
+  time_t now=time(NULL);int horas=exp>now?(int)((exp-now+3599)/3600):0;
+  char rest[96];snprintf(rest,sizeof rest,i18n("Restam %d h · %s"),horas,i18n(usado?"Usado neste ciclo":"Uso único por ciclo"));
+  gv_label(TXT_ILHA_CORPO,rest,x+252,410,380,1);
+  txt_bloco(TXT_ILHA_CORPO,i18n("Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais."),154,156,158,x,582,620,30,1,3);
+  float rx=x+680;
+  int pend=edremoto_pendentes();
+  gv_label(TXT_TITULO2,i18n(celular_conectado()?"Celular conectado":"Aguardando celular"),rx,290,640,0);
+  char pmsg[96];snprintf(pmsg,sizeof pmsg,i18n("%d alterações pendentes"),pend);
+  gv_label(TXT_ILHA_CORPO,pmsg,rx,346,640,pend?0:1);
+  gv_button(2940,i18n("Aplicar alterações"),"aj_check",rx,410,480,pend>0,0);
+  gv_button(2941,i18n("Descartar pendentes"),"aj_x",rx,486,480,0,0);
+  gv_button(2942,i18n("Novo código 48h"),"aj_rotate-cw",rx,562,480,0,0);
+  gv_button(2943,i18n("Voltar"),"aj_arrow-left",rx,652,320,0,0);
+}
 static void gv_draw_sheet(int err){
   if(!strcmp(screen,"numero"))gv_numero_sheet();
   else if(!strcmp(screen,"opcoes"))gv_opcoes_sheet();
   else if(!strcmp(screen,"canal-opcoes"))gv_canal_opcoes_sheet();
+  else if(!strcmp(screen,"dvr-lista"))gv_dvr_sheet();
+  else if(!strcmp(screen,"edremoto-tv"))gv_edremoto_sheet();
   else if(!strcmp(screen,"ajustes"))gv_ajustes_sheet();
   else if(!strcmp(screen,"pastas"))gv_pastas_sheet();
   else if(!strcmp(screen,"epg-saude"))gv_epg_saude_sheet();
@@ -4160,6 +4397,7 @@ static void gv_abrir(const char *name){
  * guia que a abriu, ou para a pagina do guia; o foco volta para onde estava.
  * A folha que fecha encolhe e some sobre o que fica (gv_sai). */
 static void gv_voltar(void){
+  if(!strcmp(screen,"edremoto-tv"))celular_fechar();
   if(!strcmp(screen,"ajustes")&&!gv_aj_sub&&sources_options){sources_options=0;go("fontes-gerenciar");focus=204;return;}
   if(!strcmp(screen,"ajustes")&&gv_aj_sub){gv_aj_back();return;}
   int ov=gv_overlay();
@@ -4222,6 +4460,25 @@ static int gv_activate(void){
       ajustes_definir_guia_transparente(!ajustes_guia_transparente());
     }else if(focus==1915){
       gv_go("canal-opcoes");focus=gv_epg_nsug>0?1927:1930;
+    }else if(focus==1916){
+      char motivo[192]="";
+      if(!dvr_suportado(motivo,sizeof motivo)){
+        glem_aviso_curto(motivo[0]?motivo:i18n("Indisponível nesta TV"));
+      }else{
+        time_t now=time(NULL);EpgProg *p=gv_prog(c),nx;
+        if((!p||p->fim<=now)&&guia_programa_proximo(c->id,now,0,&nx))p=&nx;
+        time_t pini=p?p->ini:now,pfim=p?p->fim:now+3600;
+        const char *ptit=(p&&p->titulo&&p->titulo[0])?p->titulo:c->nome;
+        if(dvr_agendado(c->id,pini)){
+          int ok=dvr_cancelar(c->id,pini);
+          glem_aviso_curto(i18n(ok?"Gravação cancelada":"Não foi possível cancelar"));
+        }else{
+          char disp[160];const char *nd=gv_nome_disp(c,disp,sizeof disp);
+          int ok=dvr_agendar(c->id,nd[0]?nd:c->nome,ptit,pini,pfim,0);
+          glem_aviso_curto(i18n(ok?"Gravação agendada":"Não foi possível agendar a gravação"));
+        }
+        gv_voltar();
+      }
     }else if(focus==1923){
       focus=gv_epg_nsug>0?1927:1930;
     }else if(focus>=1927&&focus<=1929){
@@ -4274,6 +4531,32 @@ static int gv_activate(void){
       else if(focus>=1970&&focus<1973){epg_recarregar();gv_voltar();}
     }
     return 1;}
+  if(!strcmp(screen,"dvr-lista")){
+    if(focus>=2900&&focus<2905){
+      DvrAgendamento ag[8];int nag=dvr_listar_agendados(ag,8),idx=focus-2900;
+      if(idx<nag&&(ag[idx].estado==DVR_AG_PENDENTE||ag[idx].estado==DVR_AG_GRAVANDO)){
+        int ok=dvr_cancelar(ag[idx].canalId,ag[idx].ini);
+        glem_aviso_curto(i18n(ok?"Gravação cancelada":"Não foi possível cancelar"));
+      }
+    }else if(focus>=2910&&focus<2914){
+      DvrGravacao grav[8];int ng=dvr_listar_gravacoes(grav,8),idx=focus-2910;
+      if(idx<ng&&grav[idx].arquivoLocal[0]&&access(grav[idx].arquivoLocal,R_OK)==0){
+        snprintf(dvr_play_id,sizeof dvr_play_id,"%s",grav[idx].id);
+        snprintf(dvr_play_title,sizeof dvr_play_title,"%s",grav[idx].titulo[0]?grav[idx].titulo:grav[idx].canalNome);
+        snprintf(dvr_play_path,sizeof dvr_play_path,"%s",grav[idx].arquivoLocal);
+        dvr_play_pending=1;guia_fechar();g5ui_close();
+      }else glem_aviso_curto(i18n("Arquivo de gravação indisponível"));
+    }else if(focus>=2920&&focus<2924){
+      DvrGravacao grav[8];int ng=dvr_listar_gravacoes(grav,8),idx=focus-2920;
+      if(idx<ng){int ok=dvr_apagar_gravacao(grav[idx].id);glem_aviso_curto(i18n(ok?"Gravação apagada":"Não foi possível apagar"));}
+    }else gv_voltar();
+    return 1;}
+  if(!strcmp(screen,"edremoto-tv")){
+    if(focus==2940){int ok=edremoto_commit();gv_snap_force=1;glem_aviso_curto(i18n(ok?"Alterações aplicadas":"Sem alterações pendentes"));}
+    else if(focus==2941){edremoto_descartar();glem_aviso_curto(i18n("Alterações descartadas"));}
+    else if(focus==2942){char cod[16];time_t exp=0;edremoto_encerrar();edremoto_gerar_codigo(cod,sizeof cod,&exp);gv_voltar();gv_edremoto_abrir();}
+    else gv_voltar();
+    return 1;}
   if(!strcmp(screen,"fontes-erro")){
     if(focus>=1990&&focus<1993)gv_go("epg-verificando");
     else if(focus==1710){guia_recarregar(0);gv_voltar();}
@@ -4322,6 +4605,8 @@ static int gv_activate(void){
       case 4:g5ui_open("setup-tipo");break;
       case 5:gv_go("epg-saude");break;
       case 90:gv_filtrar(GV_RECENT,gv_cartoes()?"cartoes":"grade");gv_zone=4;break;
+      case 91:gv_go("dvr-lista");break;
+      case 92:gv_edremoto_abrir();break;
     }return 1;}
   if(gv_zone==3){
     if(gv_overlay()){gv_voltar();gv_zone=3;}
@@ -4537,7 +4822,9 @@ static int gv_event(SDL_Keycode k,int repeat){
     else if(gv_zone==2||(gv_zone==1&&gv_pin==0)||(gv_zone==5&&(focus==1100||focus==1104)))gv_side_enter();
     else if(gv_zone==5&&focus>1100&&focus!=1104)focus--;
     else if(gv_zone==4){
-      if(gv_chipi==90)gv_chipi=5;
+      if(gv_chipi==92)gv_chipi=91;
+      else if(gv_chipi==91)gv_chipi=gv_chip_tem(90)?90:5;
+      else if(gv_chipi==90)gv_chipi=5;
       else if(gv_chipi==2)gv_chipi=0;
       else if(gv_chipi>=6)gv_chipi=gv_chipi==6?2:gv_chipi-1;
       else if(gv_chipi==3){gv_chipi=0;for(int i=2;gv_chip_tem(i==2?2:i+3);i++)gv_chipi=i==2?2:i+3;}
@@ -4553,8 +4840,11 @@ static int gv_event(SDL_Keycode k,int repeat){
     else if(gv_zone==5&&focus<(focus<1104?1103:1107))focus++;
     else if(gv_zone==4){
       if(gv_chipi==0)gv_chipi=gv_chip_tem(2)?2:3;
-      else if(gv_chipi==2||gv_chipi>=6){int next=gv_chipi==2?6:gv_chipi+1;gv_chipi=gv_chip_tem(next)?next:3;}
-      else if(gv_chipi==5&&gv_chip_tem(90))gv_chipi=90;
+      else if(gv_chipi==2||(gv_chipi>=6&&gv_chipi<90)){int next=gv_chipi==2?6:gv_chipi+1;gv_chipi=gv_chip_tem(next)?next:3;}
+      else if(gv_chipi==5)gv_chipi=gv_chip_tem(90)?90:91;
+      else if(gv_chipi==90)gv_chipi=91;
+      else if(gv_chipi==91)gv_chipi=92;
+      else if(gv_chipi==92)gv_chipi=92;
       else if(gv_chipi<5)gv_chipi++;
     }
     return 1;}
@@ -4580,6 +4870,16 @@ static void gv_tick(void){
     else if(SDL_GetTicks()-preview_since>=600&&strcmp(guia_preview_id(),c->id))guia_pedir_preview_id(c->id);
   }else{preview_focus[0]=0;preview_since=SDL_GetTicks();}
   if(gv_ok_desde&&!gv_ok_longo&&segurar_venceu(SDL_GetTicks(),gv_ok_desde,"guia")){gv_ok_longo=1;gv_ok_segurado();}
+  if(!strcmp(screen,"edremoto-tv")){
+    char data[CEL_CORPO_MAX+1];
+    if(celular_pegar(data,sizeof data)){
+      int auto_c=(int)js_num(data,NULL,"auto_commit",0)!=0;
+      int ok=edremoto_aplicar_lote(data,auto_c);
+      if(ok)gv_snap_force=1;
+      celular_status(ok?"{\"s\":\"ok\"}":"{\"s\":\"err\"}");
+      glem_aviso_curto(i18n(ok?(auto_c?"Alterações aplicadas":"Edições recebidas na fila"):"Código inválido ou sem alterações"));
+    }
+  }
   if(gv_numero[0]&&gv_numero_desde&&SDL_GetTicks()-gv_numero_desde>2000){
     const char *id=NULL;
     gv_numero_desde=0;

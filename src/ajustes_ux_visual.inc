@@ -292,6 +292,8 @@ static const char *ajVisualIcone(int op) {
     case AJ_LIVETV_MODO: return "aj_stethoscope";
     case AJ_LIVETV_PROXY: return "aj_stethoscope";
     case AJ_TIMESHIFT_LOCAL: case AJ_DVR_SMB_ATIVO: return "aj_layers";
+    case AJ_DVR_SMB_HOST: case AJ_DVR_SMB_SHARE: case AJ_DVR_SMB_USER: case AJ_DVR_SMB_PASS: return "aj_hard-drive";
+    case AJ_DVR_SMB_TESTAR: return "aj_stethoscope";
     case AJ_LIVETV_SUGERIR: case AJ_LIVETV_AGRUPAR:
     case AJ_GUIA_NOMES_LIMPOS: case AJ_GUIA_TRANSPARENTE: case AJ_TELA_INICIAL:
     case AJ_ESPORTES_SEM_SPOILER: case AJ_ESPORTES_AUTOSINTONIA: return "aj_layers";

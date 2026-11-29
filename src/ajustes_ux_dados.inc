@@ -399,6 +399,9 @@ static const char *uxSinonimos(int op) {
       return "tecla cor colorida controle remoto guia f1 f2 f3 f4 vermelha verde amarela azul atalho";
     case AJ_DVR_SMB_ATIVO:
       return "dvr gravacao smb espelhamento rede nas lan android desktop webos tizen";
+    case AJ_DVR_SMB_HOST: case AJ_DVR_SMB_SHARE: case AJ_DVR_SMB_USER:
+    case AJ_DVR_SMB_PASS: case AJ_DVR_SMB_TESTAR:
+      return "dvr gravacao smb servidor nas ip compartilhamento pasta usuario senha testar lan";
     default: return "";
   }
 }

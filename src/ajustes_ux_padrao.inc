@@ -445,3 +445,4 @@
   2, /* Tecla Amarela guia: Aba Esportes */
   1, /* Tecla Azul guia: Favoritar canal */
   1, /* DVR espelhamento SMB: Off (0) */
+  0, 0, 0, 0, 0, /* DVR SMB host, share, user, pass, testar */

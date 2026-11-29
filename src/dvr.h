@@ -66,6 +66,7 @@ int dvr_agendar(const char *canalId, const char *canalNome, const char *titulo,
 int dvr_cancelar(const char *canalId, time_t ini);
 int dvr_agendado(const char *canalId, time_t ini);
 int dvr_smb_configurar(const char *host, const char *share, const char *user, const char *pass);
+int dvr_smb_definir_campo(int campo, const char *val);
 int dvr_smb_testar(char *msg, size_t n);
 void dvr_passo(void);
 

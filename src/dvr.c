@@ -312,6 +312,7 @@ static void salvarSmb(void) {
 static void carregarSmb(void) {
   char path[640], linha[1200];
   FILE *f;
+  int macOk = 0;
   memset(&smbCfg, 0, sizeof smbCfg);
   arqCaminho(DVR_ARQ_SMB, path, sizeof path);
   f = fopen(path, "r");
@@ -349,13 +350,15 @@ static void carregarSmb(void) {
                   smbCfg.pass[off + j] = (char)(cipher[off + j] ^ ks[j]);
               }
               smbCfg.pass[nc] = 0;
-              smbCfg.configurado = smbCfg.host[0] && smbCfg.share[0];
+              smbCfg.configurado = (smbCfg.host[0] && smbCfg.share[0]) ? 1 : 0;
+              macOk = 1;
             }
           }
         }
       }
     }
   }
+  if (!macOk) memset(&smbCfg, 0, sizeof smbCfg);
   fclose(f);
 }
 
@@ -591,8 +594,9 @@ static void normalizarShare(const char *src, char *dst, size_t n) {
   const char *p = src ? src : "";
   while (*p == '/' || *p == '\\') p++;
   limparTab(dst, n, p);
+  for (char *q = dst; *q; q++) if (*q == '\\') *q = '/';
   size_t l = strlen(dst);
-  while (l > 0 && (dst[l - 1] == '/' || dst[l - 1] == '\\')) dst[--l] = 0;
+  while (l > 0 && dst[l - 1] == '/') dst[--l] = 0;
 }
 
 int dvr_smb_configurar(const char *host, const char *share, const char *user, const char *pass) {
@@ -616,16 +620,31 @@ int dvr_smb_configurar(const char *host, const char *share, const char *user, co
   return 1;
 }
 
+int dvr_smb_definir_campo(int campo, const char *val) {
+  if (!dvr_suportado(NULL, 0) || campo < 0 || campo > 3) return 0;
+  const char *v = val ? val : "";
+  DVR_TRAVA();
+  carregarDados();
+  if (campo == 0) limparTab(smbCfg.host, sizeof smbCfg.host, v);
+  else if (campo == 1) normalizarShare(v, smbCfg.share, sizeof smbCfg.share);
+  else if (campo == 2) limparTab(smbCfg.user, sizeof smbCfg.user, v);
+  else snprintf(smbCfg.pass, sizeof smbCfg.pass, "%s", v);
+  smbCfg.configurado = (smbCfg.host[0] && smbCfg.share[0]) ? 1 : 0;
+  salvarSmb();
+  DVR_DESTRAVA();
+  return 1;
+}
+
 int dvr_smb_info(char *host, size_t nhost, char *share, size_t nshare,
                  char *user, size_t nuser, int *temPass) {
   int ok;
   DVR_TRAVA();
   carregarDados();
   ok = smbCfg.configurado;
-  if (host && nhost) snprintf(host, nhost, "%s", ok ? smbCfg.host : "");
-  if (share && nshare) snprintf(share, nshare, "%s", ok ? smbCfg.share : "");
-  if (user && nuser) snprintf(user, nuser, "%s", ok ? smbCfg.user : "");
-  if (temPass) *temPass = ok && smbCfg.pass[0] != 0;
+  if (host && nhost) snprintf(host, nhost, "%s", smbCfg.host);
+  if (share && nshare) snprintf(share, nshare, "%s", smbCfg.share);
+  if (user && nuser) snprintf(user, nuser, "%s", smbCfg.user);
+  if (temPass) *temPass = smbCfg.pass[0] != 0;
   DVR_DESTRAVA();
   return ok;
 }

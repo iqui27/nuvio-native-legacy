@@ -99,6 +99,11 @@ static int uxRequisito(int op) {
     case AJ_BITSTREAM_TRUEHD:
     case AJ_BITSTREAM_DTSHD:
     case AJ_BITSTREAM_EAC3: return AJ_AUDIO_PASSTHROUGH;
+    case AJ_DVR_SMB_HOST:
+    case AJ_DVR_SMB_SHARE:
+    case AJ_DVR_SMB_USER:
+    case AJ_DVR_SMB_PASS:
+    case AJ_DVR_SMB_TESTAR: return dvrSmbSuportado() ? AJ_DVR_SMB_ATIVO : -1;
     default: return -1;
   }
 }

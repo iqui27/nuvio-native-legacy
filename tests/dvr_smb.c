@@ -306,6 +306,26 @@ int main(void) {
     puts("ok   DVR capture + SMB mirror + keep_last_n retention + sync delete");
   }
 
+  // 7. Per-field credential editing preserves saved password across host/share changes
+  {
+    char h[64], sh[64], u[64];
+    int tem = 0;
+    assert(dvr_smb_definir_campo(0, "192.168.1.50"));
+    assert(dvr_smb_definir_campo(1, "/gravacoes/tv/"));
+    assert(dvr_smb_definir_campo(2, "nuvio"));
+    assert(dvr_smb_definir_campo(3, "segredo-99"));
+    assert(dvr_smb_definir_campo(0, "192.168.1.51"));
+    assert(dvr_smb_definir_campo(1, "\\smb\\tv"));
+    assert(dvr_smb_info(h, sizeof h, sh, sizeof sh, u, sizeof u, &tem));
+    assert(!strcmp(h, "192.168.1.51") && !strcmp(sh, "smb/tv") &&
+           !strcmp(u, "nuvio") && tem == 1);
+    dvr_reiniciar_estado();
+    assert(dvr_smb_info(h, sizeof h, sh, sizeof sh, u, sizeof u, &tem));
+    assert(!strcmp(h, "192.168.1.51") && !strcmp(sh, "smb/tv") &&
+           !strcmp(u, "nuvio") && tem == 1);
+    puts("ok   Per-field SMB credential updates preserve password");
+  }
+
   dvr_reiniciar_estado();
   printf("dvr_smb: PASS\n");
   return 0;

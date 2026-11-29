@@ -616,6 +616,96 @@ static void test_overlapping_epg_dedup(void) {
           ch->p[0].fim <= ch->p[1].ini,
           "Distinct overlapping programmes clamp cleanly with zero overlap");
   }
+
+  EpgProg nx = {0};
+  CHECK(guia_programa_proximo("ch-globonews", b0, 0, &nx) && !strcmp(nx.titulo, "Next Movie"),
+        "Hero Next: guia_programa_proximo skips shifted overlapping duplicate");
+  if (ch && ch->np == 2) {
+    CHECK(gv_proximo_apos("ch-globonews", &ch->p[0], &nx) && !strcmp(nx.titulo, "Next Movie"),
+          "Hero Next: gv_proximo_apos returns next distinct show after clamped programme");
+  }
+}
+
+static void test_dvr_and_edremoto_ui(void) {
+  dvr_reiniciar_estado();
+  edremoto_reiniciar_estado();
+
+  g5ui_open("grade");
+  gv_filtrar("", "grade");
+  gv_zone = 0;
+  for (int i = 0; i < gv_n; i++) if (!strcmp(gv_ch[i].id, "ch-globonews")) { gv_lin = gv_off + i; break; }
+
+  /* 1) Schedule and cancel programme from channel options sheet (1916) */
+  GVCh *fc = gv_focus();
+  EpgProg *fp = gv_prog(fc);
+  assert(fc && fp);
+  time_t pini = fp->ini;
+  gv_go("opcoes");
+  focus = 1916;
+  gv_activate();
+  CHECK(dvr_agendado("ch-globonews", pini) == 1, "Option 1916 schedules DVR recording");
+
+  gv_go("opcoes");
+  focus = 1916;
+  gv_activate();
+  CHECK(dvr_agendado("ch-globonews", pini) == 0, "Option 1916 cancels existing DVR recording");
+
+  /* 2) DVR list sheet opens & draws cleanly */
+  gv_go("dvr-lista");
+  cap_reset();
+  g5ui_draw();
+  CHECK(saw_text(i18n("Gravações e DVR")), "DVR sheet renders scheduled/recorded header");
+  gv_voltar();
+  CHECK(!strcmp(screen, "grade"), "Back exits DVR sheet to grade");
+
+  /* 3) Remote Phone Editor 48h apply -> guide rename, hide, reorder + UI sheet */
+  char code[16] = "";
+  time_t exp = 0;
+  assert(edremoto_gerar_codigo(code, sizeof code, &exp));
+  char batch[512];
+  snprintf(batch, sizeof batch,
+    "{\"code\":\"%s\",\"edits\":["
+    "{\"id\":\"ch-sportv2\",\"ordem\":0},"
+    "{\"id\":\"ch-bbc1\",\"nome\":\"BBC One Clean\",\"ordem\":1},"
+    "{\"id\":\"ch-rtp1\",\"oculto\":true,\"ordem\":2},"
+    "{\"id\":\"ch-globonews\",\"ordem\":3}"
+    "]}", code);
+  assert(edremoto_aplicar_lote(batch, 1));
+  gv_snap_force = 1;
+  gv_snapshot();
+
+  int pos_sp = -1, pos_gn = -1, seen_rtp = 0;
+  char disp_bbc[160] = "";
+  for (int i = 0; i < gv_n; i++) {
+    if (!strcmp(gv_ch[i].id, "ch-sportv2")) pos_sp = i;
+    if (!strcmp(gv_ch[i].id, "ch-globonews")) pos_gn = i;
+    if (!strcmp(gv_ch[i].id, "ch-rtp1")) seen_rtp = 1;
+    if (!strcmp(gv_ch[i].id, "ch-bbc1")) gv_nome_disp(&gv_ch[i], disp_bbc, sizeof disp_bbc);
+  }
+  CHECK(pos_sp >= 0 && pos_gn >= 0 && pos_sp < pos_gn,
+        "Remote editor reorder moves ch-sportv2 ahead of ch-globonews in guide");
+  CHECK(!seen_rtp, "Remote editor hide excludes ch-rtp1 from guide");
+  CHECK(!strcmp(disp_bbc, "BBC One Clean"), "Remote editor rename overrides guide display name");
+
+  gv_edremoto_abrir();
+  cap_reset();
+  g5ui_draw();
+  CHECK(!strcmp(screen, "edremoto-tv") && saw_text(i18n("Editor remoto pelo celular")) && saw_text(code),
+        "Remote editor sheet displays 48h code cleanly");
+  gv_voltar();
+  CHECK(!strcmp(screen, "grade"), "Back exits Remote Editor sheet cleanly");
+
+  /* 4) Footer D-pad navigation reaches Phone editor (92) cleanly without wrapping past end */
+  gv_zone = 4;
+  gv_chipi = 0;
+  for (int i = 0; i < 12; i++) send_key(SDLK_RIGHT, 0, SDL_KEYDOWN);
+  CHECK(gv_chipi == 92, "Footer RIGHT clamps on Phone editor chip (92) instead of wrapping");
+  send_key(SDLK_LEFT, 0, SDL_KEYDOWN);
+  CHECK(gv_chipi == 91, "Footer LEFT moves from Phone editor (92) to Recordings (91)");
+  gv_zone = 0;
+
+  dvr_reiniciar_estado();
+  edremoto_reiniciar_estado();
 }
 
 int main(void) {
@@ -633,6 +723,7 @@ int main(void) {
   test_hybrid_epg_and_override();
   test_multiview_quick_audio_and_hold_guard();
   test_overlapping_epg_dedup();
+  test_dvr_and_edremoto_ui();
 
   SDL_Quit();
   printf("guia_onda2: %d failures\n", failures);

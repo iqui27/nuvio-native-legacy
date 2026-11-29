@@ -65,10 +65,11 @@ static void testEnumAndCatalog(void) {
     AJ_BITSTREAM_TRUEHD, AJ_BITSTREAM_DTSHD, AJ_BITSTREAM_EAC3,
     AJ_COR_PLAYER_VERMELHA, AJ_COR_PLAYER_VERDE, AJ_COR_PLAYER_AMARELA, AJ_COR_PLAYER_AZUL,
     AJ_COR_GUIA_VERMELHA, AJ_COR_GUIA_VERDE, AJ_COR_GUIA_AMARELA, AJ_COR_GUIA_AZUL,
-    AJ_DVR_SMB_ATIVO
+    AJ_DVR_SMB_ATIVO, AJ_DVR_SMB_HOST, AJ_DVR_SMB_SHARE,
+    AJ_DVR_SMB_USER, AJ_DVR_SMB_PASS, AJ_DVR_SMB_TESTAR
   };
   assert(AJ_CASA_AJUDAR + 1 == AJ_GUIA_NOMES_LIMPOS);
-  assert(AJ_DVR_SMB_ATIVO + 1 == AJ_N);
+  assert(AJ_DVR_SMB_TESTAR + 1 == AJ_N);
 
   for (unsigned i = 0; i < sizeof NOVAS / sizeof *NOVAS; i++) {
     int op = NOVAS[i];
@@ -86,6 +87,9 @@ static void testEnumAndCatalog(void) {
     assert(ajustes_escopo(op) == ESC_TV);
   }
   assert(soNaTv(AJ_DVR_SMB_ATIVO) && ajustes_escopo(AJ_DVR_SMB_ATIVO) == ESC_TV);
+  for (int op = AJ_DVR_SMB_HOST; op <= AJ_DVR_SMB_TESTAR; op++) {
+    assert(soNaTv(op) && ajustes_escopo(op) == ESC_NENHUM);
+  }
   assert(!soNaTv(AJ_PERFIL_LIVETV) && ajustes_escopo(AJ_PERFIL_LIVETV) == ESC_PERFIL_LOCAL);
   assert(!soNaTv(AJ_GUIA_NOMES_LIMPOS) && ajustes_escopo(AJ_GUIA_NOMES_LIMPOS) == ESC_PERFIL_LOCAL);
   assert(!soNaTv(AJ_GUIA_TRANSPARENTE) && ajustes_escopo(AJ_GUIA_TRANSPARENTE) == ESC_PERFIL_LOCAL);
@@ -106,6 +110,11 @@ static void testEnumAndCatalog(void) {
   assert(findSearch("vermelha player", AJ_COR_PLAYER_VERMELHA) >= 0);
   assert(findSearch("azul guia", AJ_COR_GUIA_AZUL) >= 0);
   assert(findSearch("smb", AJ_DVR_SMB_ATIVO) >= 0);
+  assert(findSearch("servidor nas", AJ_DVR_SMB_HOST) >= 0);
+  assert(findSearch("compartilhamento", AJ_DVR_SMB_SHARE) >= 0);
+  assert(findSearch("usuario", AJ_DVR_SMB_USER) >= 0);
+  assert(findSearch("senha", AJ_DVR_SMB_PASS) >= 0);
+  assert(findSearch("testar", AJ_DVR_SMB_TESTAR) >= 0);
 
   /* Every new option is reachable via UI section traversal. */
   unsigned char visto[AJ_N] = {0};
@@ -224,8 +233,12 @@ static void testGatingAndProfiles(const char *dir) {
   assert(strstr(ajudaOpcao(AJ_DVR_SMB_ATIVO), "webOS") || strstr(ajudaOpcao(AJ_DVR_SMB_ATIVO), "Tizen"));
 #else
   assert(inativa(AJ_DVR_SMB_ATIVO) == 0);
+  assert(inativa(AJ_DVR_SMB_HOST) == 1 && uxRequisito(AJ_DVR_SMB_HOST) == AJ_DVR_SMB_ATIVO);
+  assert(inativa(AJ_DVR_SMB_TESTAR) == 1 && uxRequisito(AJ_DVR_SMB_TESTAR) == AJ_DVR_SMB_ATIVO);
   ajustes_definir_dvr_smb_ativo(1);
   assert(ajustes_dvr_smb_ativo() == 1);
+  assert(inativa(AJ_DVR_SMB_HOST) == 0 && inativa(AJ_DVR_SMB_SHARE) == 0);
+  assert(inativa(AJ_DVR_SMB_USER) == 0 && inativa(AJ_DVR_SMB_PASS) == 0 && inativa(AJ_DVR_SMB_TESTAR) == 0);
   ajustes_dir(dir);
   ajustes_iniciar();
   assert(ajustes_dvr_smb_ativo() == 1);
