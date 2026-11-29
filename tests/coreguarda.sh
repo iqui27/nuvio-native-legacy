@@ -20,7 +20,10 @@ if ! sudo -n true 2>/dev/null || ! command -v mount >/dev/null; then
 fi
 tv="$work/tv"
 mkdir "$tv" "$work/home"
-sudo -n mount -t tmpfs -o "size=2m,uid=$(id -u),gid=$(id -g),mode=755" tmpfs "$tv"
+if ! sudo -n mount -t tmpfs -o "size=2m,uid=$(id -u),gid=$(id -g),mode=755" tmpfs "$tv" 2>/dev/null; then
+  echo "coreguarda: full-storage check skipped (this environment cannot mount a tmpfs)"
+  exit 0
+fi
 trap 'sudo -n umount "$tv" 2>/dev/null || true; rm -rf "$work"' EXIT
 mkdir "$tv/app" "$tv/dados"
 cc -std=gnu11 -Wall -DNV_WEBOS -Isrc tests/coreguarda_cheio.c src/coreguarda.c src/dados.c \
