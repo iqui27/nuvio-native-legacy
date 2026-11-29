@@ -2,6 +2,7 @@
 #include "vistoep.h"
 #include "progresso.h"
 #include "catalogo.h"
+#include "idbase.h"
 #include "sessao.h"
 #include "perfis.h"
 #include "perfisessao.h"
@@ -100,7 +101,7 @@ int syncprog_puxar_sessao(int perfil, uint64_t sessao) {
     const char *f = js_fim(p);
     ProgRegistro *d = &novo[k];
     double pos, dur;
-    char id[40];
+    char id[48];
     if (!js_texto(p, f, "content_id", id, sizeof id) || !id[0]) continue;
     // O web aceita position_ms/duration_ms e position/duration; os primeiros
     // ganham quando existem, porque os segundos ja vem em milissegundos nesta
@@ -132,6 +133,7 @@ int syncprog_puxar_sessao(int perfil, uint64_t sessao) {
     d->posSeg = pos < 0 ? 0 : pos;
     d->durSeg = dur;
     d->lastWatchedMs = lerInstanteMs(p, f);
+    if (d->episodio > 0) js_texto(p, f, "video_id", d->videoId, sizeof d->videoId);
     d->pendente = 0;
     k++;
   }
@@ -173,11 +175,23 @@ int syncprog_empurrar_sessao(int perfil, uint64_t sessao) {
   jsw_arr_ini(&w);
   for (i = 0; i < n; i++) {
     const ProgRegistro *p = &pend[i];
-    char video[sizeof p->contentId + 24];
+    char video[sizeof p->videoId + 24], base[sizeof p->contentId];
     if (p->perfil != dono.perfil) continue;
     if (p->durSeg < DUR_MINIMA_SEG) continue;   // ruido: o web tambem nao manda
-    if (p->episodio > 0) snprintf(video, sizeof video, "%s:%d:%d", p->contentId, p->temporada, p->episodio);
-    else                 snprintf(video, sizeof video, "%s", p->contentId);
+    if (p->episodio > 0) {
+      if (p->videoId[0]) snprintf(video, sizeof video, "%s", p->videoId);
+      else {
+        if (!cat_id_stream_por_id(p->contentId, p->temporada, p->episodio,
+                                  video, sizeof video) || !video[0]) {
+          if (idbase_e_imdb(p->contentId)) {
+            snprintf(video, sizeof video, "%s:%d:%d", p->contentId, p->temporada, p->episodio);
+          } else {
+            idbase_copiar(p->contentId, base, sizeof base);
+            snprintf(video, sizeof video, "%s:%d", base, p->episodio);
+          }
+        }
+      }
+    } else snprintf(video, sizeof video, "%s", p->contentId);
     jsw_obj_ini(&w);
     jsw_cs(&w, "content_id", p->contentId);
     jsw_cs(&w, "content_type", p->tipo);
