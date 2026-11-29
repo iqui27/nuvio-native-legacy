@@ -143,27 +143,17 @@ def touched_src_paths(repo, base_rev, env):
         if raw:
             names.add(os.fsdecode(raw))
 
-    st = subprocess.run(
-        ["git", "-C", str(repo), "status", "--porcelain", "-z", "--", "src"],
+    untracked = subprocess.run(
+        ["git", "-C", str(repo), "ls-files", "-z", "--others", "--exclude-standard", "--", *SOURCE_DIFF_GLOBS],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
     )
-    if st.returncode != 0:
-        return None, f"git status --porcelain returned rc={st.returncode}: {os.fsdecode(st.stderr).strip()}"
-    entries = st.stdout.split(b"\0")
-    i = 0
-    while i < len(entries):
-        entry = entries[i]
-        i += 1
-        if len(entry) < 4:
-            continue
-        status = entry[:2]
-        rel = os.fsdecode(entry[3:])
-        if rel.endswith(SOURCE_EXTS):
-            names.add(rel)
-        if status[0:1] in (b"R", b"C") or status[1:2] in (b"R", b"C"):
-            i += 1  # No formato -z, o path antigo vem em uma entrada extra apos o destino.
+    if untracked.returncode != 0:
+        return None, f"git ls-files returned rc={untracked.returncode}: {os.fsdecode(untracked.stderr).strip()}"
+    for raw in untracked.stdout.split(b"\0"):
+        if raw:
+            names.add(os.fsdecode(raw))
     return names, None
 
 

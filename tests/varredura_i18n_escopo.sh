@@ -89,6 +89,25 @@ try:
 finally:
     shutil.rmtree(repo)
 
+# Include dentro de um diretorio inteiramente novo: git status agrega a pasta,
+# mas ls-files --others enumera o arquivo recursivamente.
+repo, base = fixture({})
+try:
+    novo = repo / "src/novidades/proxima"
+    novo.mkdir(parents=True)
+    (novo / "211.inc").write_text(
+        "static const NovItem ITENS[] = {\n"
+        "  { .frase = \"Nova opção sem tradução\" },\n"
+        "};\n",
+        encoding="utf-8",
+    )
+    status, _, detail = audit(repo, base)
+    esperar(status == "FAIL", "include em diretorio novo passou pelo gate: %s" % detail)
+    esperar("src/novidades/proxima/211.inc:2" in detail,
+            "include novo sem caminho repo-relativo: %s" % detail)
+finally:
+    shutil.rmtree(repo)
+
 # Percentual literal nao e formato printf: quando a chave existe, editar a
 # release note nao pode cair na secao de snprintf sem i18n.
 rotulo_percentual = "Texto de 85%\u00a0a 130%, sem deslocar cartazes e controles."
