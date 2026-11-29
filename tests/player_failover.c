@@ -291,6 +291,7 @@ void atividade_player_passo(const CatItem *c, int t, int e, double p, double d, 
 void atividade_player_saiu(void) {}
 void artehero_logo_sessao_iniciar(const CatItem *c) { (void)c; }
 const char *artehero_url(const CatItem *c) { (void)c; return ""; }
+int artehero_eh_anime(const CatItem *c) { (void)c; return 0; }
 void assrender_posicao_video(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
 void directcache_encerrar(void) {}
 const char *directcache_preparar(const char *u, const char *c, char *b, size_t n) { (void)c; (void)b; (void)n; return u; }
@@ -476,6 +477,7 @@ void seekr_pedir(const char *id, int t, int e, long d) { (void)id; (void)t; (voi
 void seekr_pedir_fonte(const SeekrFonte *f) { (void)f; }
 int seekr_provedor_alternativo(void) { return 0; }
 int seekr_provedor_e(const SeekrProvedor *p) { (void)p; return 0; }
+void seekr_capitulos(const double *iniSeg, int n, double durSeg) { (void)iniSeg; (void)n; (void)durSeg; }
 void servidores_reproducao_fim(const char *u, double p, double d) { (void)u; (void)p; (void)d; }
 void servidores_reproducao_tick(const char *u, double p, double d, int t) { (void)u; (void)p; (void)d; (void)t; }
 
@@ -511,6 +513,7 @@ int ajustes_pular_creditos(void) { return 0; }
 int ajustes_pular_resumo(void) { return 0; }
 int ajustes_relogio_12h(void) { return 0; }
 int ajustes_seekr_ligado(void) { return 0; }
+int ajustes_capitulos(void) { return 0; }
 double cred_aprendido_resto(const char *id) { (void)id; return 0.0; }
 void miniatura_preaquecer(const char *u, const char *c) { (void)u; (void)c; }
 const SeekrProvedor *miniatura_provedor(void) { return NULL; }
