@@ -49,9 +49,9 @@ uint64_t badges_detectar(const char *metadata) {
   if(HAS("imax enhanced")||HAS("imax.enhanced"))ADD("v-imax-enhanced");else if(HAS("imax"))ADD("v-imax");
   if(HAS("sdr"))ADD("v-sdr");
   if(atmos)ADD(dv?"a-atmos-dv":"a-atmos");
-  else if(thd)ADD(dv?"a-truehd-dv":"a-truehd");
-  else if(ddp||dd)ADD(dv?"a-dd-dv":ddp?"a-ddp":"a-dd");
-  else if(dv)ADD("v-dv");
+  if(thd)ADD((dv&&!atmos)?"a-truehd-dv":"a-truehd");
+  else if(!atmos&&(ddp||dd))ADD(dv?"a-dd-dv":ddp?"a-ddp":"a-dd");
+  if(dv&&!atmos&&!thd&&!ddp&&!dd)ADD("v-dv");
   if(HAS("dts:x")||HAS("dts-x")||HAS("dts.x"))ADD("a-dtsx");
   else if(HAS("dts-hd ma")||HAS("dts-hd.ma")||HAS("dts.hd.ma")||HAS("dts-ma"))ADD("a-dtshdma");
   else if(HAS("dts-hd")||HAS("dts.hd"))ADD("a-dtshd");else if(HAS("dts"))ADD("a-dts");
