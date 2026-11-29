@@ -31,6 +31,8 @@
 #include "streams.h"
 #include "juntos.h"
 #include "video.h"
+#include "trailer.h"
+#include "player.h"
 #include "mediaurl.h"
 #include "ajustes.h"
 #include "barraspretas.h"
@@ -730,7 +732,7 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeStats(JNIEnv
   statsValido = 1;
   sinal = redeFit.sinal;
   redeMinMs = minMs; redeMaxMs = alvoMs; redeMaxMb = alvoMb;
-  if (redefit_segundo(&redeFit, bytes, carregando, redeKbps, &mbps)) {
+  if (redefit_segundo(&redeFit, bytes, carregando, redeKbps, (int)bufferMs, &mbps)) {
     redeMbps = mbps;
     /* English, numbers only: never URL, host or token. */
     printf("[rede] mbps=%.1f loading_s=%d/%d buffer_ms=%d declared_kbps=%d min_ms=%d max_ms=%d max_mb=%d sample_allocated_bytes=%d sample_peak_bytes=%d rebuffers=%d short=%d\n",
@@ -882,8 +884,11 @@ JNIEXPORT jboolean JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeBarrasPr
 }
 
 // #641: 1 = match the panel refresh rate to the video frame rate.
+// Never for a trailer (2.0.9, owner 27/11/2026): the display switch (a black screen of 1-2 s on many TVs) is for a
+// movie or an episode. A trailer is open and this player session has not opened a video of its own (player_tem_video).
 JNIEXPORT jint JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAfr(JNIEnv *env, jclass cls) {
   (void)env; (void)cls;
+  if (trailer_aberto() && !player_tem_video()) return 0;
   return ajustes_afr();
 }
 
@@ -1189,6 +1194,14 @@ void cacheboost_backend_ganho(int pct) {
   kInt(mGanho, pct);
 }
 int video_tocar(const char *u) { return video_tocar_posicao(u, 0.0); }
+// Trailerio: MP4 or HLS. NvPlayer.itemMidia picks HLS from the ".m3u8" that
+// trailerio.c requires at the end of an HLS path; MP4 goes progressive.
+int video_tocar_trailerio(const char *url, int hls) {
+  video_definir_cabecalhos(NULL);
+  video_definir_dv(0);
+  video_definir_mp4(!hls);
+  return video_tocar(url);
+}
 
 void video_definir_reconexao(int sim) { reconProxima = sim ? 1 : 0; }
 int video_recarregar(void) {
@@ -1567,6 +1580,10 @@ int  video_legenda_ordinal_mkv(int i) { return (i >= 0 && i < nLeg) ? faixaLeg[i
 // "Nao ha sonda": sem libass (NV_ASS_LIBASS) a sonda de MKV nao serve a nada.
 // TODO quando o libass entrar: sonda real, como video.c.
 int  video_mkv_sondado(void) { return 2; }
+JNIEXPORT jfloat JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFpsContentor(JNIEnv *env, jclass cls, jboolean pedirJa) {
+  (void)env; (void)cls; (void)pedirJa;
+  return -1.0f;
+}
 void video_sondar_mkv_agora(void) {}
 int  video_audio_atual(void) { return audioAtual; }
 int  video_legenda_atual(void) { return legAtual; }
