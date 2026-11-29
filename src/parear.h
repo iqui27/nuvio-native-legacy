@@ -63,4 +63,13 @@ int parear_ctl_quer_pedir(ParearCtl *c, long agora, int fioVivo);
 void parear_ctl_resposta(ParearCtl *c, unsigned g, int ok, const char *codigo,
                          int validade, int status, long agora);
 
+// Codigo descartavel de uso unico (8 caracteres XXXX-XXXX, validade 48h) para Editor Remoto.
+#define PAREAR_ED_DIGITOS 8
+#define PAREAR_ED_TTL_SEG (48 * 3600)
+
+int  parear_edremoto_codigo_valido(const char *s);
+void parear_edremoto_normalizar(const char *src, char *dst, size_t tam);
+int  parear_edremoto_gerar(char *codigo, size_t tam, long agora, long *expiraEm);
+int  parear_edremoto_expirou(long agora, long expiraEm, int usado);
+
 #endif

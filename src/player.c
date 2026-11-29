@@ -214,6 +214,22 @@ extern __attribute__((weak)) int farolacao_fonte_executar(int acao, int persisti
 #include "atividade.h"
 #include "reacao.h"
 #include "bidi.h"
+#include "usbsonda.h"
+#include "dvr.h"
+#include "streamfitdur.h"
+
+// Optional modules may be omitted in minimal standalone player unit tests.
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__APPLE__) && !defined(_WIN32)
+#pragma weak usbsonda_estado_timeshift
+#pragma weak dvr_passo
+#pragma weak streamfitdur_divergente
+#pragma weak streamfitdur_diff_pct
+#pragma weak streamfitdur_formatar_min
+#pragma weak guia_variantes
+#pragma weak guia_m3u_canal
+#pragma weak xtream_url
+#pragma weak guia_variante_tocou
+#endif
 
 static int modoCanalTentativa = -1, modoCanalUsado;
 void player_modo_canal_tentativa(int modo) { modoCanalTentativa = modo; }
@@ -732,19 +748,40 @@ static int marcaDtsAtual(void) {
 // TROCA de faixa (indice, codec, canais, estado do receptor), nunca por quadro.
 // Com o audio indo em bitstream para o receptor (Android), acrescenta o
 // "receptor", discreto.
+int player_audio_superficie(void) {
+  const VideoFaixa *f = video_audio(video_audio_atual());
+  int g = cacheboost_ganho_estado();
+  int pt = g == CB_GANHO_PASSTHROUGH ? 1 : (g == CB_GANHO_PCM ? 0 : -1);
+  if (!f) return AUDIO_SUP_DESCONHECIDA;
+  {
+    int atmos = (f->rotulo[0] && strstr(f->rotulo, "Atmos") != NULL) ||
+                audioinfo_codec_atmos(f->codec);
+    int matCapaz = (f->canais >= 6 || atmos);
+    return audioesc_negociar_superficie(pt, f->codec, f->rotulo, f->canais, atmos, matCapaz);
+  }
+}
+
+const char *player_audio_superficie_nome(void) {
+  return audioinfo_superficie_nome(player_audio_superficie());
+}
+
 static const char *textoAudioAtual(void) {
   static char txt[56], chave[96];
   const VideoFaixa *f = video_audio(video_audio_atual());
-  int pt = cacheboost_ganho_estado() == CB_GANHO_PASSTHROUGH;
+  int sup = player_audio_superficie();
   char k[sizeof chave];
-  snprintf(k, sizeof k, "%d|%s|%d|%d|%s", video_audio_atual(), f ? f->codec : "", f ? f->canais : 0, pt,
+  snprintf(k, sizeof k, "%d|%s|%d|%d|%s", video_audio_atual(), f ? f->codec : "", f ? f->canais : 0, sup,
            f ? f->rotulo : "");
   if (strcmp(k, chave)) {
     memcpy(chave, k, sizeof chave);
     txt[0] = 0;
-    if (f && audioinfo_texto(f->codec, f->canais, strstr(f->rotulo, "Atmos") != NULL, txt, sizeof txt) && pt) {
-      size_t n = strlen(txt);
-      snprintf(txt + n, sizeof txt - n, " \xc2\xb7 %s", i18n("receptor"));
+    if (f) {
+      int atmos = strstr(f->rotulo, "Atmos") != NULL;
+      if (sup != AUDIO_SUP_DESCONHECIDA) {
+        audioinfo_superficie_texto(sup, f->codec, f->canais, atmos, txt, sizeof txt);
+      } else {
+        audioinfo_texto(f->codec, f->canais, atmos, txt, sizeof txt);
+      }
     }
   }
   return txt;
@@ -756,21 +793,22 @@ static const char *textoAudioAtual(void) {
 static const char *rotuloAudioOsd(void) {
   static char txt[112], chave[160];
   const VideoFaixa *f = video_audio(video_audio_atual());
-  int pt = cacheboost_ganho_estado() == CB_GANHO_PASSTHROUGH;
-  const char *cod = ajustes_plr_codec() ? textoAudioAtual() : "";   // ja traz canais, Atmos e "receptor"
+  int sup = player_audio_superficie();
+  const char *cod = ajustes_plr_codec() ? textoAudioAtual() : "";   // ja traz canais, Atmos e superficie
   char k[sizeof chave];
-  snprintf(k, sizeof k, "%d|%s|%d|%d|%d|%s", video_audio_atual(), f ? f->idioma : "", f ? f->canais : 0, pt,
+  snprintf(k, sizeof k, "%d|%s|%d|%d|%d|%s", video_audio_atual(), f ? f->idioma : "", f ? f->canais : 0, sup,
            ajustes_idioma(), cod);
   if (strcmp(k, chave)) {
     const char *nome = (f && f->idioma[0] && strcasecmp(f->idioma, "und")) ? i18n(ling_nome(f->idioma)) : "";
     const char *ch = f ? audioinfo_canais(f->canais) : "";
+    const char *supN = audioinfo_superficie_nome(sup);
     memcpy(chave, k, sizeof chave);
     if (cod[0]) snprintf(txt, sizeof txt, "%s%s%s", nome, nome[0] ? " \xc2\xb7 " : "", cod);
     else {
       snprintf(txt, sizeof txt, "%s%s%s", nome, nome[0] && ch[0] ? " " : "", ch);
-      if (txt[0] && pt) {
+      if (txt[0] && supN[0]) {
         size_t n = strlen(txt);
-        snprintf(txt + n, sizeof txt - n, " \xc2\xb7 %s", i18n("receptor"));
+        snprintf(txt + n, sizeof txt - n, " \xc2\xb7 %s", supN);
       }
     }
   }
@@ -980,12 +1018,62 @@ static int avTsPasta(char *out, size_t n) {
   return snprintf(out, n, "%s/nuvio-timeshift", vol) < (int)n;
 #endif
 }
+// Estado USB de timeshift para aviso no OSD ao vivo
+static int avTsUsbEstado;
+static char avTsUsbAviso[96];
+
 // Antes de cada abertura: diz ao proxy onde gravar ("" = nao grava).
 static void avTsArmar(int canal) {
   char d[700] = "";
   avTsAtrasoS = 0; avTsUsado = 0;
+  avTsUsbEstado = USB_TS_DESLIGADO;
+  avTsUsbAviso[0] = 0;
   proxyts_timeshift_segurar(0);
-  if (!canal || !ajustes_timeshift_local() || !avTsPasta(d, sizeof d)) d[0] = 0;
+  if (!canal || !ajustes_timeshift_local()) {
+    proxyts_definir_timeshift("");
+    return;
+  }
+  if (!avTsPasta(d, sizeof d) || !d[0]) {
+    P2pmUsbInfo ui;
+    memset(&ui, 0, sizeof ui);
+    p2pmotor_usb_info(&ui);
+    if (ui.motivo == P2PM_USB_READONLY || (ui.caminho[0] && !ui.gravavel)) {
+      avTsUsbEstado = USB_TS_SOMENTE_LEITURA;
+      snprintf(avTsUsbAviso, sizeof avTsUsbAviso, "%s",
+               i18n("USB somente leitura: gravação do timeshift bloqueada"));
+    } else if (ui.estado == 1 && ui.livre > 0 && ui.livre < 256ULL * 1024ULL * 1024ULL) {
+      avTsUsbEstado = USB_TS_SEM_ESPACO;
+      snprintf(avTsUsbAviso, sizeof avTsUsbAviso, "%s",
+               i18n("USB sem espaço suficiente para timeshift local"));
+    } else {
+      avTsUsbEstado = USB_TS_SEM_DISCO;
+      snprintf(avTsUsbAviso, sizeof avTsUsbAviso, "%s",
+               i18n("USB ausente: conecte um pendrive para pausar a TV"));
+    }
+    d[0] = 0;
+  } else {
+    int (*fnUsb)(const char *, const char *, char *, size_t, int *) = usbsonda_estado_timeshift;
+    if (fnUsb) {
+      int livre = -1;
+      int st = fnUsb(NULL, d, NULL, 0, &livre);
+      avTsUsbEstado = st;
+      if (st == USB_TS_SEM_DISCO) {
+        snprintf(avTsUsbAviso, sizeof avTsUsbAviso, "%s",
+                 i18n("USB ausente: conecte um pendrive para pausar a TV"));
+        d[0] = 0;
+      } else if (st == USB_TS_SOMENTE_LEITURA) {
+        snprintf(avTsUsbAviso, sizeof avTsUsbAviso, "%s",
+                 i18n("USB somente leitura: gravação do timeshift bloqueada"));
+        d[0] = 0;
+      } else if (st == USB_TS_SEM_ESPACO) {
+        snprintf(avTsUsbAviso, sizeof avTsUsbAviso, "%s",
+                 i18n("USB sem espaço suficiente para timeshift local"));
+        d[0] = 0;
+      }
+    } else {
+      avTsUsbEstado = USB_TS_PRONTO;
+    }
+  }
   proxyts_definir_timeshift(d);
 }
 // Indice EPG do canal no ar, resolvido uma vez por abertura (-2 = sem grade).
@@ -1247,6 +1335,22 @@ static Uint32 durFonteAcaoAte;
 #define DUR_CONTAGEM_MS 8000u
 static Uint32 durFonteSkipEm;
 static int durFonteManter;
+
+// Confirmacao >10% de divergencia de duracao (streamfitdur.h + duracaook.c)
+static int durDivDialogo, durDivBotao, durDivAvaliada;
+static double durDivReal, durDivEsp, durDivPct;
+
+// Auto-failover de variantes ao vivo (4K -> FHD -> HD) com trava anti-loop
+#define AV_VAR_HIST 16
+static char avVarTentadas[AV_VAR_HIST][80];
+static int avVarTentadasN;
+static char avUrlTentadas[AV_VAR_HIST][512];
+static int avUrlTentadasN;
+static char avVarAtualId[80];
+static char avVarAtualRot[32];
+static int avFailoverHops;
+static Uint32 dvrPassoEm;
+static int (*avVarResolverTeste)(const char *id, char *url, size_t n);
 // ABRINDO A FONTE, COMPACTO POR PADRAO (dono, 05/10): o cartao nasce enxuto —
 // o ponto, o estado e as marcas da fonte — e o BAIXO expande os detalhes.
 // abrindoExp e o pedido (BAIXO liga, CIMA desliga); abrindoT (0..1) e a mola
@@ -1437,7 +1541,140 @@ static void erroCausaDoPlayer(void) {
     snprintf(erroDica, sizeof erroDica, "%s", i18n("Pode ser a fonte, o app ou a TV. Tente outra fonte; se repetir, envie o registro em Ajustes."));
   }
 }
-void player_erro_fonte(void) {
+static int avInfereAltura(int altura, const char *nome) {
+  if (altura > 0) return altura;
+  if (!nome || !nome[0]) return 0;
+  if (strstr(nome, "4K") || strstr(nome, "2160") || strstr(nome, "UHD")) return 2160;
+  if (strstr(nome, "FHD") || strstr(nome, "1080")) return 1080;
+  if (strstr(nome, "HD") || strstr(nome, "720")) return 720;
+  if (strstr(nome, "SD") || strstr(nome, "480")) return 480;
+  return 0;
+}
+
+static const char *avTagAltura(int h, const char *nome) {
+  int v = avInfereAltura(h, nome);
+  if (v >= 2160) return "4K";
+  if (v >= 1080) return "FHD";
+  if (v >= 720) return "HD";
+  if (v > 0) return "SD";
+  return nome && nome[0] ? nome : "";
+}
+
+static int avVarJaTentada(const char *id) {
+  if (!id || !id[0]) return 0;
+  for (int i = 0; i < avVarTentadasN; i++)
+    if (!strcmp(avVarTentadas[i], id)) return 1;
+  return 0;
+}
+
+static int avUrlJaTentada(const char *u) {
+  if (!u || !u[0]) return 0;
+  for (int i = 0; i < avUrlTentadasN; i++)
+    if (!strcmp(avUrlTentadas[i], u)) return 1;
+  return 0;
+}
+
+static void avRegVarTentada(const char *id, const char *u) {
+  if (id && id[0] && !avVarJaTentada(id) && avVarTentadasN < AV_VAR_HIST)
+    snprintf(avVarTentadas[avVarTentadasN++], sizeof avVarTentadas[0], "%s", id);
+  if (u && u[0] && !avUrlJaTentada(u) && avUrlTentadasN < AV_VAR_HIST)
+    snprintf(avUrlTentadas[avUrlTentadasN++], sizeof avUrlTentadas[0], "%s", u);
+}
+
+static int avErroFatalConta(const char *titulo, const char *dica) {
+  const char *campos[2] = { titulo ? titulo : "", dica ? dica : "" };
+  for (int i = 0; i < 2; i++) {
+    const char *s = campos[i];
+    if (!s[0]) continue;
+    if (strstr(s, "401") || strstr(s, "403") || strstr(s, "458") || strstr(s, "509")) return 1;
+    if (strstr(s, "expir") || strstr(s, "Expir") || strstr(s, "outra tela") ||
+        strstr(s, "conexões") || strstr(s, "assinat") || strstr(s, "conta") ||
+        strstr(s, "Conta")) return 1;
+  }
+  return 0;
+}
+
+static int avFailoverTentar(const char *motivo) {
+  GuiaVariante vars[AV_VAR_HIST];
+  const char *idAtual;
+  int (*fnVars)(const char *, GuiaVariante *, int) = guia_variantes;
+  int (*fnM3u)(const char *, char *, size_t, char *, size_t, char *, size_t) = guia_m3u_canal;
+  int (*fnXt)(const char *, char *, unsigned) = xtream_url;
+  int nv, curAltura = 0, pick = -1;
+  char uEscolhida[512] = "", prevRot[32] = "", nextRot[32] = "", msg[200];
+
+  (void)motivo;
+  if (!aberto || saindo || !ehCanal() || mini || miniGuia || avFailoverHops >= 8) return 0;
+  idAtual = avVarAtualId[0] ? avVarAtualId : player_id_canal();
+  if (!idAtual || !idAtual[0]) return 0;
+  avRegVarTentada(idAtual, ultimaFonteUrl[0] ? ultimaFonteUrl : video_url_atual());
+  if (!fnVars) return 0;
+  nv = fnVars(idAtual, vars, AV_VAR_HIST);
+  if (nv <= 1) return 0;
+
+  for (int i = 0; i < nv; i++) {
+    if (!strcmp(vars[i].id, idAtual)) {
+      curAltura = avInfereAltura(vars[i].altura, vars[i].nome);
+      break;
+    }
+  }
+  if (!curAltura) curAltura = avInfereAltura(0, avVarAtualRot[0] ? avVarAtualRot : itemCanal.titulo);
+
+  // Seleciona a melhor variante ainda nao tentada em degrau descendente (4K -> FHD -> HD -> SD)
+  for (int pass = 0; pass < 2 && pick < 0; pass++) {
+    int bestH = -1;
+    for (int i = 0; i < nv; i++) {
+      int h, okPasso;
+      char u[512] = "", ua[256] = "", ref[256] = "";
+      if (!vars[i].id[0] || avVarJaTentada(vars[i].id)) continue;
+      h = avInfereAltura(vars[i].altura, vars[i].nome);
+      okPasso = (pass == 0 && curAltura > 0) ? (h > 0 && h < curAltura) : 1;
+      if (!okPasso) continue;
+      if (avVarResolverTeste && avVarResolverTeste(vars[i].id, u, sizeof u)) {
+      } else if (fnM3u && fnM3u(vars[i].id, u, sizeof u, ua, sizeof ua, ref, sizeof ref)) {
+      } else if (fnXt && xtream_e_id(vars[i].id)) {
+        fnXt(vars[i].id, u, (unsigned)sizeof u);
+      }
+      if (!u[0] || avUrlJaTentada(u)) continue;
+      if (pick < 0 || h > bestH) {
+        bestH = h;
+        pick = i;
+        snprintf(uEscolhida, sizeof uEscolhida, "%s", u);
+      }
+    }
+  }
+  if (pick < 0 || !uEscolhida[0]) return 0;
+
+  snprintf(prevRot, sizeof prevRot, "%s", avTagAltura(curAltura, avVarAtualRot[0] ? avVarAtualRot : itemCanal.titulo));
+  snprintf(nextRot, sizeof nextRot, "%s", avTagAltura(vars[pick].altura, vars[pick].nome));
+  avRegVarTentada(vars[pick].id, uEscolhida);
+  snprintf(avVarAtualId, sizeof avVarAtualId, "%s", vars[pick].id);
+  snprintf(avVarAtualRot, sizeof avVarAtualRot, "%s", nextRot);
+  snprintf(itemCanal.imdb, sizeof itemCanal.imdb, "%.63s", vars[pick].id);
+  avFailoverHops++;
+  erroFonte = 0;
+  snprintf(msg, sizeof msg, i18n("Variante %s indisponível · mudando para %s"),
+           prevRot[0] ? prevRot : i18n("atual"), nextRot[0] ? nextRot : vars[pick].nome);
+  player_toast_ex(msg, 3500, "aj_refresh-cw", 0);
+  player_definir_fonte(uEscolhida);
+  { void (*fnTocou)(const char *) = guia_variante_tocou;
+    if (fnTocou) fnTocou(vars[pick].id); }
+  return 1;
+}
+
+int player_variante_failover_tentar(const char *motivo) {
+  return avFailoverTentar(motivo);
+}
+
+int player_variante_tentadas(void) {
+  return avVarTentadasN;
+}
+
+void player_definir_resolvedor_variante(int (*fn)(const char *id, char *url, size_t n)) {
+  avVarResolverTeste = fn;
+}
+
+static void erroFonteSemFailover(void) {
 #ifdef NV_ANDROID
   int erroFalhou = video_falhou();
   int erroIdentificado = erroFalhou ? video_erro_identificado() : 0;
@@ -1481,6 +1718,10 @@ void player_erro_fonte(void) {
   }
   erroCausaDoPlayer();
 }
+void player_erro_fonte(void) {
+  if (ehCanal() && avFailoverTentar("erro_fonte")) return;
+  erroFonteSemFailover();
+}
 int player_ultimo_erro_farol(FarolErro *out, int *foiDebrid) {
   if (!temUltimoFarol) return 0;
   if (out) *out = ultimoFarol;
@@ -1505,7 +1746,8 @@ int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) {
   return 1;
 }
 void player_erro_fonte_motivo(const char *titulo, const char *dica) {
-  player_erro_fonte();
+  if (ehCanal() && !avErroFatalConta(titulo, dica) && avFailoverTentar("erro_motivo")) return;
+  erroFonteSemFailover();
   erroFarolAcao = FAROL_A_NENHUMA;
   erroBotao = 0;
   pedFarolAcao = 0;
@@ -2491,6 +2733,9 @@ void player_abrir(int indiceCatalogo, const char *url) {
   pedParte = 0; fimProprio = 0; partescartao_zerar();
   durFonteAvisada = durFontePulou = pedProximaFonte = durFonteCurta = durFonteForaCache = 0;
   durFonteAcaoAte = 0; durFonteSkipEm = 0; durFonteManter = 0;
+  durDivDialogo = 0; durDivBotao = 0; durDivAvaliada = 0;
+  avVarTentadasN = 0; avUrlTentadasN = 0; avFailoverHops = 0;
+  avVarAtualId[0] = 0; avVarAtualRot[0] = 0;
   abrindoExp = 0; abrindoT = 0.0f; abrindoDesde = 0; prontoAnel = 0;
   memset(&cine, 0, sizeof cine);
   cine.calado = 1;
@@ -2996,6 +3241,7 @@ void player_definir_fonte(const char *url) {
   if (comVideo) legenda_pre_descartar(i18n("troca de fonte"));
   durFonteAvisada = pedProximaFonte = durFonteCurta = durFonteForaCache = 0;
   durFonteSkipEm = 0; durFonteManter = 0;
+  durDivDialogo = 0; durDivBotao = 0; durDivAvaliada = 0;
   // Fonte nova: a duracao esperada conhecida nao vale mais (mesmo titulo,
   // episodio outro, catalogo pode ter andado).
   durFonteEsperadaOk = 0;
@@ -4744,6 +4990,53 @@ static void durFonteAtualizar(double real, Uint32 agora) {
   }
 }
 
+static void durDivAtualizar(double real) {
+  double esperada = durFonteEsperadaCache > 0 ? durFonteEsperadaCache : duracaoCatalogo();
+  int (*fnDiv)(double, double, double) = streamfitdur_divergente;
+  double (*fnPct)(double, double) = streamfitdur_diff_pct;
+  if (durDivAvaliada || durDivDialogo || ehCanal() || partesAtiva()) return;
+  if (durFonteAcaoAte || durFonteForaCache || durFonteAvisada) return;
+  if (!isfinite(real) || real <= 1.0 || esperada < 60.0) return;
+  {
+    char alvoA[64];
+    alvoStream(alvoA, sizeof alvoA);
+    if (partes_arquivo_de(alvoA, NULL)) return;
+  }
+  durDivAvaliada = 1;
+  if (!fnDiv || !fnDiv(real, esperada, 10.0)) return;
+  if (duracaook_tem(sessao_usuario(), perfis_ativo(), durFonteTitulo())) return;
+  durDivReal = real;
+  durDivEsp = esperada;
+  durDivPct = fnPct ? fnPct(real, esperada) : ((real - esperada) / esperada) * 100.0;
+  durDivDialogo = 1;
+  durDivBotao = 0;
+  if (tocando) { video_pausar(1); tocando = 0; }
+}
+
+int player_duracao_divergente_aberta(void) {
+  return durDivDialogo && aberto && !saindo && !ehCanal();
+}
+
+int player_duracao_divergente_info(double *realSeg, double *esperadaSeg, double *diffPct) {
+  if (!player_duracao_divergente_aberta()) return 0;
+  if (realSeg) *realSeg = durDivReal;
+  if (esperadaSeg) *esperadaSeg = durDivEsp;
+  if (diffPct) *diffPct = durDivPct;
+  return 1;
+}
+
+void player_duracao_divergente_responder(int manter) {
+  if (!durDivDialogo) return;
+  durDivDialogo = 0;
+  if (manter) {
+    duracaook_guardar(sessao_usuario(), perfis_ativo(), durFonteTitulo());
+    player_toast_ex(i18n("Fonte mantida neste título"), 3000, "aj_check", 0);
+    if (aberto && !saindo && !tocando) { video_pausar(0); tocando = 1; }
+  } else {
+    pedProximaFonte = 1;
+  }
+}
+
 // player_regra_concluiu com o estado do player: e o que as saidas chamam.
 // Duracao suspeita e sem marcador, quem mede o fim e a minutagem do catalogo.
 static int concluiuAgora(double cred) {
@@ -5120,6 +5413,9 @@ static void avMontarOsd(AoVivoOsd *o) {
 #endif
   o->pausado = !tocando && avPodePausar();
   o->atrasoS = avAtrasoS(SDL_GetTicks());
+  o->tsUsbEstado = avTsUsbEstado;
+  if (avTsUsbAviso[0]) snprintf(o->tsUsbAviso, sizeof o->tsUsbAviso, "%s", avTsUsbAviso);
+  else o->tsUsbAviso[0] = 0;
 #ifdef NV_SHOT_HOOKS
   if (shotEpgOk && shotAtras) { o->atrasoS = shotAtras; o->pausado = 0; }
 #endif
@@ -5157,6 +5453,8 @@ static void avMontarOsd(AoVivoOsd *o) {
       }
       if (d) snprintf(o->info[k++], sizeof o->info[0], "%s", i18n(d)); }
     if (textoAudioAtual()[0]) snprintf(o->info[k++], sizeof o->info[0], i18n("Áudio: %s"), textoAudioAtual());
+    if (k < AV_INFO_LINHAS && player_audio_superficie_nome()[0])
+      snprintf(o->info[k++], sizeof o->info[0], i18n("Saída de áudio: %s"), player_audio_superficie_nome());
     else if (video_tem_atmos()) snprintf(o->info[k++], sizeof o->info[0], "%s", i18n("Áudio: Dolby Atmos"));
     if (comVideo && video_bufferando_ms() > 0)
       snprintf(o->info[k++], sizeof o->info[0], i18n("Buffer: carregando há %u s"), video_bufferando_ms() / 1000u);
@@ -5584,6 +5882,19 @@ void player_evento(const SDL_Event *e) {
   if (e->key.repeat && confirmacaoTransporteRetida &&
       (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) return;
 
+  if (durDivDialogo && !erroFonte && !ehCanal()) {
+    if (k == SDLK_LEFT || k == SDLK_UP) { durDivBotao = 0; return; }
+    if (k == SDLK_RIGHT || k == SDLK_DOWN) { durDivBotao = 1; return; }
+    if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      player_duracao_divergente_responder(durDivBotao == 0);
+      return;
+    }
+    if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
+      player_duracao_divergente_responder(1);
+      return;
+    }
+    return;
+  }
   if (durFonteAcaoAte && durFonteAcaoAte == toastAte && SDL_GetTicks() < durFonteAcaoAte &&
       (k == SDLK_RETURN || k == SDLK_KP_ENTER)) { durFonteTentar(0, 0); return; }
 
@@ -6195,6 +6506,19 @@ void player_atualizar(float dt, Uint32 agora) {
     entrada = 0.0f;
   }
   if (saindo && entrada < 0.02f) { aberto = 0; saindo = 0; entrada = 0.0f; saidaIlhaDesde = 0; avisarCascaAberto(0); return; }
+  { void (*dp)(void) = dvr_passo;
+    if (dp && (int)(agora - dvrPassoEm) >= 500) {
+      dvrPassoEm = agora;
+      dp();
+    }
+  }
+  if (aberto && !saindo && ehCanal() && !erroFonte && !mini && !miniGuia) {
+    if (comVideo && video_falhou()) {
+      if (avFailoverTentar("video_falhou")) return;
+    } else if (comVideo && !esperandoFonte && tocando && video_bufferando_ms() >= 10000) {
+      if (avFailoverTentar("stall")) return;
+    }
+  }
 
   // Havendo pipeline, posicao e duracao vem DELE; o dt so serve para as
   // animacoes. O relogio somado continua existindo para quando nao ha video
@@ -6322,6 +6646,7 @@ void player_atualizar(float dt, Uint32 agora) {
       duracaoSeg = (float)d; duracaoReal = 1;
       durFonteAtualizar(d, agora);
       if (durFonteForaCache) return;
+      durDivAtualizar(d);
     }
     durFonteContagem(agora);
     // MINIATURAS NO APARELHO: enquanto o titulo ABRE (antes do audio), o decoder das miniaturas ja nasce.
@@ -6412,6 +6737,7 @@ void player_atualizar(float dt, Uint32 agora) {
 #endif
     }
     tocando = video_tocando();
+    if (durDivDialogo && tocando) { video_pausar(1); tocando = 0; }
     // Keep asynchronous platform opens paused until the room's scheduled start.
     if (juntos_precarregando() && tocando) player_juntos_pausar(1);
     if (tocando && retomadaAplicada && medirAbertura && !tocouMedido && !ehCanal()) {
@@ -7944,6 +8270,40 @@ static void corpoDurFonte(GfxRect r, float a, void *u) {
   if (a > .9f && durFonteAcaoAte && durFonteAcaoAte == toastAte)
     ponteiro_alvo(x, y, w, 60, NULL, durFonteTentar, 0, 0);
 }
+static void durDivResponderCb(int manter, int b) {
+  (void)b;
+  player_duracao_divergente_responder(manter);
+}
+static void corpoDurDiv(GfxRect r, float a, void *u) {
+  char rs[32] = "", es[32] = "", msg[256];
+  double pctAbs = durDivPct < 0 ? -durDivPct : durDivPct;
+  float x = r.x + 28.0f, y = r.y + 16.0f, bw = (r.w - 72.0f) * 0.5f;
+  int (*fnFmt)(double, char *, size_t) = streamfitdur_formatar_min;
+  (void)u;
+  if (fnFmt) {
+    fnFmt(durDivReal, rs, sizeof rs);
+    fnFmt(durDivEsp, es, sizeof es);
+  } else {
+    snprintf(rs, sizeof rs, "%d min", (int)(durDivReal / 60.0));
+    snprintf(es, sizeof es, "%d min", (int)(durDivEsp / 60.0));
+  }
+  snprintf(msg, sizeof msg,
+           i18n("Este vídeo tem %s (%.0f%% diferente dos %s do catálogo). Deseja continuar ou tentar outra fonte?"),
+           rs, pctAbs, es);
+  {
+    txt_bloco(TXT_ILHA_SUB, msg, 243, 242, 239, x, y, r.w - 56.0f, 26.0f, a, 3);
+  }
+  y = r.y + r.h - 76.0f;
+  {
+    float w0 = plrui_botao_video(x, y, i18n("Continuar reproduzindo"), "aj_check", durDivBotao == 0, a);
+    float x1 = x + (w0 > bw ? w0 + 16.0f : bw + 16.0f);
+    float w1 = plrui_botao_video(x1, y, i18n("Tentar outra fonte"), "pl_layers", durDivBotao == 1, a);
+    if (a > .9f) {
+      ponteiro_alvo(x, y, w0, 60, NULL, durDivResponderCb, 1, 0);
+      ponteiro_alvo(x1, y, w1, 60, NULL, durDivResponderCb, 0, 0);
+    }
+  }
+}
 
 static void desenharOsd(Uint32 agora, float a, float ac, const CatItem *c);
 // O QUE FICA FORA DO FURO. Video em tela cheia com barras (Original, 2.39:1,
@@ -8514,6 +8874,15 @@ void player_desenhar(Uint32 agora) {
     avToquePreparar(1);
 #endif
     aovivo_erro_desenhar(itemCanal.titulo, itemCanal.poster, erroTitulo, erroDica, entrada);
+  } else if (durDivDialogo && !erroFonte && !ehCanal() && !addonguia_aberto()) {
+    PlrIlhaPedido pd;
+    gfx_cor(tela, 0, 0, 0, 0, (ajustes_vidro() ? 0.58f : 0.65f) * entrada);
+    memset(&pd, 0, sizeof pd);
+    pd.icone = "aj_triangle-alert"; pd.corIcone = 1;
+    pd.texto = i18n("Duração diferente do catálogo");
+    pd.w = 660.0f; pd.h = 216.0f;
+    pd.corpo = corpoDurDiv; pd.modal = 1; pd.video = 1;
+    plrilha_pedir(&pd);
   } else if (erroFonte && !addonguia_aberto()) {
     // A FONTE NAO ABRIU: a ilha do canto vira o MODAL (o mesmo das
     // confirmacoes), com o motivo real e as duas saidas que o proprio texto

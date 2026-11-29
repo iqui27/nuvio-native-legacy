@@ -65,4 +65,21 @@ int  proxyts_timeshift_janela_s(void);
 // com ela; a ingestao nao para. 0 = sem gravacao em curso.
 int  proxyts_timeshift_url(int atrasS, char *saida, size_t n);
 
+typedef struct {
+  int ativo;
+  int concluiu;
+  int erro;
+  unsigned long long bytes;
+  long long inicioEm;
+  char url[1024];
+  char arquivo[512];
+  char erroMsg[160];
+} ProxytsDvrEstado;
+
+// Captura em segundo plano para DVR agendado (Android TV e Desktop; bloqueada em webOS/Tizen/WASM).
+int  proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch);
+int  proxyts_dvr_ativo(int slot);
+int  proxyts_dvr_estado(int slot, ProxytsDvrEstado *out);
+void proxyts_dvr_parar(int slot);
+
 #endif

@@ -934,3 +934,477 @@ const char *proxyts_resolver(const char *url, char *buf, size_t n) {
 }
 
 #endif
+
+// ============================================================================
+// DVR agendado: captura em segundo plano para disco/USB (Android TV e Desktop)
+// ============================================================================
+#if defined(__EMSCRIPTEN__) || defined(NV_WEBOS) || defined(NV_TPK)
+int  proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch) {
+  (void)url; (void)cabs; (void)arquivoSaida; (void)fimEpoch; return -1;
+}
+int  proxyts_dvr_ativo(int slot) { (void)slot; return 0; }
+int  proxyts_dvr_estado(int slot, ProxytsDvrEstado *out) {
+  (void)slot; if (out) memset(out, 0, sizeof *out); return 0;
+}
+void proxyts_dvr_parar(int slot) { (void)slot; }
+#elif defined(_WIN32)
+int  proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch) {
+  (void)url; (void)cabs; (void)arquivoSaida; (void)fimEpoch; return -1;
+}
+int  proxyts_dvr_ativo(int slot) { (void)slot; return 0; }
+int  proxyts_dvr_estado(int slot, ProxytsDvrEstado *out) {
+  (void)slot; if (out) memset(out, 0, sizeof *out); return 0;
+}
+void proxyts_dvr_parar(int slot) { (void)slot; }
+#else
+#include "rede.h"
+#include <ctype.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <strings.h>
+#include <time.h>
+#include <unistd.h>
+
+#define DVR_CAP_SLOTS 4
+#define DVR_SEG_VISTO_CAP 128
+
+typedef struct {
+  int ocupado;
+  int ativo;
+  int concluiu;
+  int erro;
+  volatile int parar;
+  unsigned long long bytes;
+  long long inicioEm;
+  long long fimEpoch;
+  char url[1024];
+  char cabs[512];
+  char arquivo[512];
+  char erroMsg[160];
+  pthread_t fio;
+  int fioValido;
+} DvrCapSlot;
+
+static pthread_mutex_t dvrCapTrava = PTHREAD_MUTEX_INITIALIZER;
+static DvrCapSlot dvrSlots[DVR_CAP_SLOTS];
+
+typedef struct {
+  DvrCapSlot *s;
+  FILE *fp;
+  int checandoHls;
+  int detectouHls;
+  char probeBuf[512];
+  size_t probeN;
+  uint64_t bytesLocal;
+} DvrSinkCtx;
+
+static const char *const *dvrCabVetor(char *copia, size_t ncopia, const char **v, const char *cabs) {
+  int k = 0;
+  char *p, *nl;
+  if (!cabs || !cabs[0]) return NULL;
+  snprintf(copia, ncopia, "%s", cabs);
+  for (p = copia; *p && k < 16; ) {
+    while (*p == '\r' || *p == '\n') p++;
+    if (!*p) break;
+    nl = strpbrk(p, "\r\n");
+    if (nl) *nl++ = 0;
+    v[k++] = p;
+    p = nl ? nl : p + strlen(p);
+  }
+  v[k] = NULL;
+  return k ? v : NULL;
+}
+
+static void dvrUrlJuntar(const char *base, const char *rel, char *dst, size_t n) {
+  const char *p, *q;
+  if (!rel || !rel[0]) { snprintf(dst, n, "%s", base ? base : ""); return; }
+  if (!strncmp(rel, "http://", 7) || !strncmp(rel, "https://", 8)) {
+    snprintf(dst, n, "%s", rel); return;
+  }
+  if (!strncmp(rel, "//", 2) && base) {
+    const char *sch = strstr(base, "://");
+    if (sch) { snprintf(dst, n, "%.*s:%s", (int)(sch - base), base, rel); return; }
+  }
+  if (!base || !base[0]) { snprintf(dst, n, "%s", rel); return; }
+  if (rel[0] == '/') {
+    const char *s = strstr(base, "://");
+    const char *host = s ? strchr(s + 3, '/') : strchr(base, '/');
+    size_t rootLen = host ? (size_t)(host - base) : strlen(base);
+    snprintf(dst, n, "%.*s%s", (int)rootLen, base, rel);
+    return;
+  }
+  q = strchr(base, '?');
+  p = base;
+  {
+    const char *lim = q ? q : base + strlen(base);
+    const char *sl = lim;
+    while (sl > p && sl[-1] != '/') sl--;
+    if (sl == p) sl = lim;
+    snprintf(dst, n, "%.*s%s", (int)(sl - base), base, rel);
+  }
+}
+
+static uint64_t dvrFnv64(const char *s) {
+  uint64_t h = UINT64_C(14695981039346656037);
+  for (; *s; s++) { h ^= (unsigned char)*s; h *= UINT64_C(1099511628211); }
+  return h;
+}
+
+static int dvrDormirPasso(DvrCapSlot *s, int ms) {
+  int left = ms;
+  while (left > 0) {
+    int step = left > 200 ? 200 : left;
+    usleep((useconds_t)step * 1000u);
+    if (s->parar || (s->fimEpoch > 0 && (long long)time(NULL) >= s->fimEpoch))
+      return 0;
+    left -= step;
+  }
+  return 1;
+}
+
+static int dvrSinkCb(const char *dados, size_t n, void *u) {
+  DvrSinkCtx *ctx = (DvrSinkCtx *)u;
+  DvrCapSlot *s = ctx->s;
+  if (s->parar || (s->fimEpoch > 0 && (long long)time(NULL) >= s->fimEpoch))
+    return 0;
+  if (ctx->checandoHls) {
+    size_t copyN = sizeof ctx->probeBuf - 1 - ctx->probeN;
+    const char *p;
+    if (n < copyN) copyN = n;
+    memcpy(ctx->probeBuf + ctx->probeN, dados, copyN);
+    ctx->probeN += copyN;
+    ctx->probeBuf[ctx->probeN] = 0;
+    p = ctx->probeBuf;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    if (strlen(p) >= 7) {
+      ctx->checandoHls = 0;
+      if (!strncmp(p, "#EXTM3U", 7)) {
+        ctx->detectouHls = 1;
+        return 0;
+      }
+      if (ctx->probeN > 0) {
+        if (fwrite(ctx->probeBuf, 1, ctx->probeN, ctx->fp) != ctx->probeN) return 0;
+        ctx->bytesLocal += ctx->probeN;
+        pthread_mutex_lock(&dvrCapTrava);
+        s->bytes += ctx->probeN;
+        pthread_mutex_unlock(&dvrCapTrava);
+      }
+      if (n > copyN) {
+        size_t rem = n - copyN;
+        if (fwrite(dados + copyN, 1, rem, ctx->fp) != rem) return 0;
+        ctx->bytesLocal += rem;
+        pthread_mutex_lock(&dvrCapTrava);
+        s->bytes += rem;
+        pthread_mutex_unlock(&dvrCapTrava);
+      }
+      return 1;
+    }
+    return 1;
+  }
+  if (n > 0) {
+    if (fwrite(dados, 1, n, ctx->fp) != n) {
+      pthread_mutex_lock(&dvrCapTrava);
+      s->erro = 1;
+      snprintf(s->erroMsg, sizeof s->erroMsg, "Erro ao gravar no arquivo local (%s)", strerror(errno));
+      pthread_mutex_unlock(&dvrCapTrava);
+      return 0;
+    }
+    ctx->bytesLocal += n;
+    pthread_mutex_lock(&dvrCapTrava);
+    s->bytes += n;
+    pthread_mutex_unlock(&dvrCapTrava);
+  }
+  return !(s->parar || (s->fimEpoch > 0 && (long long)time(NULL) >= s->fimEpoch));
+}
+
+typedef struct {
+  int mestre;
+  int encerrada;
+  int targetSeg;
+  char melhorUri[1024];
+  char segs[64][1024];
+  int nSegs;
+} DvrHlsLista;
+
+static void dvrParseM3u8(const char *txt, const char *base, DvrHlsLista *out) {
+  const char *p = txt;
+  long nextBw = -1, bestBw = -1;
+  int expectUri = 0;
+  memset(out, 0, sizeof *out);
+  out->targetSeg = 2;
+  if (!txt) return;
+  while (*p) {
+    const char *eol = strpbrk(p, "\r\n");
+    size_t len = eol ? (size_t)(eol - p) : strlen(p);
+    char linha[1024];
+    if (len >= sizeof linha) len = sizeof linha - 1;
+    memcpy(linha, p, len); linha[len] = 0;
+    while (len > 0 && (linha[len - 1] == ' ' || linha[len - 1] == '\t')) linha[--len] = 0;
+    if (!strncmp(linha, "#EXT-X-TARGETDURATION:", 22)) {
+      int td = atoi(linha + 22);
+      if (td >= 1 && td <= 30) out->targetSeg = td;
+    } else if (!strncmp(linha, "#EXT-X-ENDLIST", 14)) {
+      out->encerrada = 1;
+    } else if (!strncmp(linha, "#EXT-X-STREAM-INF:", 18)) {
+      const char *bw = strstr(linha, "BANDWIDTH=");
+      out->mestre = 1;
+      nextBw = bw ? atol(bw + 10) : 0;
+    } else if (!strncmp(linha, "#EXTINF:", 8)) {
+      expectUri = 1;
+    } else if (linha[0] && linha[0] != '#') {
+      if (out->mestre && nextBw >= 0) {
+        if (nextBw >= bestBw || !out->melhorUri[0]) {
+          bestBw = nextBw;
+          dvrUrlJuntar(base, linha, out->melhorUri, sizeof out->melhorUri);
+        }
+        nextBw = -1;
+      } else if (expectUri || !out->mestre) {
+        if (out->nSegs < 64) {
+          dvrUrlJuntar(base, linha, out->segs[out->nSegs], sizeof out->segs[0]);
+          out->nSegs++;
+        }
+        expectUri = 0;
+      }
+    }
+    p = eol ? (*eol == '\r' && eol[1] == '\n' ? eol + 2 : eol + 1) : p + strlen(p);
+  }
+}
+
+static void *dvrCapFio(void *u) {
+  DvrCapSlot *s = (DvrCapSlot *)u;
+  FILE *fp = fopen(s->arquivo, "wb");
+  char cabBuf[512];
+  const char *cabVec[17];
+  const char *const *cabs;
+  char mediaUrl[1024];
+  uint64_t vistos[DVR_SEG_VISTO_CAP];
+  int nVistos = 0, vistoCur = 0;
+  int modoHls = 0, falhas = 0;
+  if (!fp) {
+    pthread_mutex_lock(&dvrCapTrava);
+    s->erro = 1;
+    s->ativo = 0;
+    snprintf(s->erroMsg, sizeof s->erroMsg, "Não foi possível abrir destino DVR: %s", strerror(errno));
+    pthread_mutex_unlock(&dvrCapTrava);
+    return NULL;
+  }
+  cabs = dvrCabVetor(cabBuf, sizeof cabBuf, cabVec, s->cabs);
+  snprintf(mediaUrl, sizeof mediaUrl, "%s", s->url);
+  if (strstr(mediaUrl, ".m3u8")) modoHls = 1;
+  memset(vistos, 0, sizeof vistos);
+
+  while (!s->parar && (s->fimEpoch <= 0 || (long long)time(NULL) < s->fimEpoch)) {
+    if (!modoHls) {
+      DvrSinkCtx ctx = { s, fp, s->bytes == 0, 0, {0}, 0, 0 };
+      int status = 0;
+      long long chunk = 0;
+      int segTimeout = 30;
+      if (s->fimEpoch > 0) {
+        long long falt = s->fimEpoch - (long long)time(NULL);
+        if (falt <= 0) break;
+        if (falt < 30) segTimeout = (int)falt + 2;
+      }
+      int ok = rede_baixar_fluxo(mediaUrl, segTimeout, cabs, dvrSinkCb, &ctx, 0, &status, &chunk);
+      fflush(fp);
+      if (ctx.detectouHls) {
+        modoHls = 1;
+        continue;
+      }
+      if (ctx.checandoHls && ctx.probeN > 0 && !s->erro) {
+        if (fwrite(ctx.probeBuf, 1, ctx.probeN, fp) == ctx.probeN) {
+          fflush(fp);
+          pthread_mutex_lock(&dvrCapTrava);
+          s->bytes += ctx.probeN;
+          pthread_mutex_unlock(&dvrCapTrava);
+          ctx.bytesLocal += ctx.probeN;
+        }
+      }
+      if (s->parar || (s->fimEpoch > 0 && (long long)time(NULL) >= s->fimEpoch)) break;
+      if (!ok && status == 0 && ctx.bytesLocal == 0) {
+        if (++falhas >= 3) {
+          pthread_mutex_lock(&dvrCapTrava);
+          s->erro = 1;
+          snprintf(s->erroMsg, sizeof s->erroMsg, "Falha de conexão no fluxo ao vivo DVR");
+          pthread_mutex_unlock(&dvrCapTrava);
+          break;
+        }
+        if (!dvrDormirPasso(s, 1000)) break;
+      } else {
+        falhas = 0;
+        if (ok && status >= 200 && status < 300) {
+          if (s->fimEpoch <= 0) break;
+          if (!dvrDormirPasso(s, 500)) break;
+        } else if (!ok) {
+          if (++falhas >= 3) {
+            pthread_mutex_lock(&dvrCapTrava);
+            s->erro = 1;
+            snprintf(s->erroMsg, sizeof s->erroMsg, "Erro HTTP %d ao gravar fluxo", status);
+            pthread_mutex_unlock(&dvrCapTrava);
+            break;
+          }
+          if (!dvrDormirPasso(s, 1000)) break;
+        }
+      }
+    } else {
+      long mlen = 0;
+      RedeMedida md = {0};
+      RedeControle ctl = { 2 * 1024 * 1024, &s->parar };
+      char *body = rede_baixar_bin_medido_controle(mediaUrl, 8, cabs, &ctl, &mlen, &md);
+      if (!body || mlen <= 0) {
+        free(body);
+        if (++falhas >= 4) {
+          pthread_mutex_lock(&dvrCapTrava);
+          s->erro = 1;
+          snprintf(s->erroMsg, sizeof s->erroMsg, "Playlist HLS indisponível para gravação (HTTP %d)", md.status);
+          pthread_mutex_unlock(&dvrCapTrava);
+          break;
+        }
+        if (!dvrDormirPasso(s, 1000)) break;
+        continue;
+      }
+      {
+        char *txt = (char *)malloc((size_t)mlen + 1);
+        DvrHlsLista lst;
+        if (!txt) { free(body); break; }
+        memcpy(txt, body, (size_t)mlen);
+        txt[mlen] = 0;
+        free(body);
+        dvrParseM3u8(txt, mediaUrl, &lst);
+        free(txt);
+        if (lst.mestre && lst.melhorUri[0]) {
+          snprintf(mediaUrl, sizeof mediaUrl, "%s", lst.melhorUri);
+          continue;
+        }
+        falhas = 0;
+        for (int i = 0; i < lst.nSegs; i++) {
+          uint64_t hv;
+          int ja = 0;
+          if (s->parar || (s->fimEpoch > 0 && (long long)time(NULL) >= s->fimEpoch)) break;
+          hv = dvrFnv64(lst.segs[i]);
+          for (int j = 0; j < nVistos; j++) if (vistos[j] == hv) { ja = 1; break; }
+          if (ja) continue;
+          {
+            DvrSinkCtx sctx = { s, fp, 0, 0, {0}, 0, 0 };
+            int segStatus = 0;
+            long long segBytes = 0;
+            if (rede_baixar_fluxo(lst.segs[i], 12, cabs, dvrSinkCb, &sctx, 0, &segStatus, &segBytes) || segBytes > 0) {
+              fflush(fp);
+              vistos[vistoCur] = hv;
+              vistoCur = (vistoCur + 1) % DVR_SEG_VISTO_CAP;
+              if (nVistos < DVR_SEG_VISTO_CAP) nVistos++;
+            }
+          }
+        }
+        if (lst.encerrada) break;
+        if (!dvrDormirPasso(s, (lst.targetSeg * 1000) / 2)) break;
+      }
+    }
+  }
+  fflush(fp);
+  fclose(fp);
+  pthread_mutex_lock(&dvrCapTrava);
+  s->ativo = 0;
+  s->concluiu = !s->erro;
+  pthread_mutex_unlock(&dvrCapTrava);
+  return NULL;
+}
+
+int proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch) {
+  int idx = -1;
+  if (!url || !url[0] || !arquivoSaida || !arquivoSaida[0]) return -1;
+  pthread_mutex_lock(&dvrCapTrava);
+  for (int i = 0; i < DVR_CAP_SLOTS; i++) {
+    if (!dvrSlots[i].ocupado) { idx = i; break; }
+  }
+  if (idx < 0) {
+    for (int i = 0; i < DVR_CAP_SLOTS; i++) {
+      if (!dvrSlots[i].ativo) {
+        if (dvrSlots[i].fioValido) {
+          pthread_t old = dvrSlots[i].fio;
+          dvrSlots[i].fioValido = 0;
+          pthread_mutex_unlock(&dvrCapTrava);
+          pthread_join(old, NULL);
+          pthread_mutex_lock(&dvrCapTrava);
+        }
+        idx = i;
+        break;
+      }
+    }
+  }
+  if (idx < 0) { pthread_mutex_unlock(&dvrCapTrava); return -1; }
+  {
+    DvrCapSlot *s = &dvrSlots[idx];
+    if (s->fioValido) {
+      pthread_t old = s->fio;
+      s->fioValido = 0;
+      pthread_mutex_unlock(&dvrCapTrava);
+      pthread_join(old, NULL);
+      pthread_mutex_lock(&dvrCapTrava);
+    }
+    memset(s, 0, sizeof *s);
+    s->ocupado = 1;
+    s->ativo = 1;
+    s->inicioEm = (long long)time(NULL);
+    s->fimEpoch = fimEpoch;
+    snprintf(s->url, sizeof s->url, "%s", url);
+    snprintf(s->cabs, sizeof s->cabs, "%s", cabs ? cabs : "");
+    snprintf(s->arquivo, sizeof s->arquivo, "%s", arquivoSaida);
+    if (pthread_create(&s->fio, NULL, dvrCapFio, s) != 0) {
+      s->ocupado = 0;
+      s->ativo = 0;
+      pthread_mutex_unlock(&dvrCapTrava);
+      return -1;
+    }
+    s->fioValido = 1;
+  }
+  pthread_mutex_unlock(&dvrCapTrava);
+  return idx + 1;
+}
+
+int proxyts_dvr_ativo(int slot) {
+  int i = slot - 1, a = 0;
+  if (i < 0 || i >= DVR_CAP_SLOTS) return 0;
+  pthread_mutex_lock(&dvrCapTrava);
+  a = dvrSlots[i].ocupado && dvrSlots[i].ativo;
+  pthread_mutex_unlock(&dvrCapTrava);
+  return a;
+}
+
+int proxyts_dvr_estado(int slot, ProxytsDvrEstado *out) {
+  int i = slot - 1;
+  if (!out || i < 0 || i >= DVR_CAP_SLOTS) return 0;
+  pthread_mutex_lock(&dvrCapTrava);
+  memset(out, 0, sizeof *out);
+  if (!dvrSlots[i].ocupado) { pthread_mutex_unlock(&dvrCapTrava); return 0; }
+  out->ativo = dvrSlots[i].ativo;
+  out->concluiu = dvrSlots[i].concluiu;
+  out->erro = dvrSlots[i].erro;
+  out->bytes = dvrSlots[i].bytes;
+  out->inicioEm = dvrSlots[i].inicioEm;
+  snprintf(out->url, sizeof out->url, "%s", dvrSlots[i].url);
+  snprintf(out->arquivo, sizeof out->arquivo, "%s", dvrSlots[i].arquivo);
+  snprintf(out->erroMsg, sizeof out->erroMsg, "%s", dvrSlots[i].erroMsg);
+  pthread_mutex_unlock(&dvrCapTrava);
+  return 1;
+}
+
+void proxyts_dvr_parar(int slot) {
+  int i = slot - 1, juntar = 0;
+  pthread_t fio;
+  if (i < 0 || i >= DVR_CAP_SLOTS) return;
+  pthread_mutex_lock(&dvrCapTrava);
+  if (dvrSlots[i].ocupado) {
+    dvrSlots[i].parar = 1;
+    if (dvrSlots[i].fioValido) {
+      fio = dvrSlots[i].fio;
+      dvrSlots[i].fioValido = 0;
+      juntar = 1;
+    }
+  }
+  pthread_mutex_unlock(&dvrCapTrava);
+  if (juntar) pthread_join(fio, NULL);
+}
+#endif

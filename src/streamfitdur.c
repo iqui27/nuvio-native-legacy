@@ -1,5 +1,6 @@
 #include "streamfitdur.h"
 #include <ctype.h>
+#include <stdio.h>
 #include <string.h>
 #include <strings.h>
 
@@ -100,4 +101,35 @@ double streamfitdur_meta_filme(const char *meta) {
     if (!sep) return 0.0;
     p = sep + 2;
   }
+}
+
+static int durFinitaPos(double v) {
+  return ((v - v) == 0.0) && v > 0.0;
+}
+
+double streamfitdur_diff_pct(double realSeg, double esperadaSeg) {
+  if (!durFinitaPos(realSeg) || !durFinitaPos(esperadaSeg) || esperadaSeg < 60.0)
+    return 0.0;
+  return ((realSeg - esperadaSeg) / esperadaSeg) * 100.0;
+}
+
+int streamfitdur_divergente(double realSeg, double esperadaSeg, double limiarPct) {
+  double pct = limiarPct > 0.0 ? limiarPct : 10.0;
+  double diff;
+  if (!durFinitaPos(realSeg) || !durFinitaPos(esperadaSeg)) return 0;
+  if (realSeg <= 1.0 || esperadaSeg < 60.0) return 0;
+  diff = realSeg >= esperadaSeg ? (realSeg - esperadaSeg) : (esperadaSeg - realSeg);
+  return (diff * 100.0) > (esperadaSeg * pct);
+}
+
+int streamfitdur_formatar_min(double seg, char *out, size_t n) {
+  int mins, w;
+  if (!out || !n) return 0;
+  out[0] = 0;
+  if (!durFinitaPos(seg)) return 0;
+  mins = (int)((seg + 30.0) / 60.0);
+  if (mins < 1) mins = 1;
+  if (mins < 60) w = snprintf(out, n, "%d min", mins);
+  else w = snprintf(out, n, "%dh %02dmin", mins / 60, mins % 60);
+  return w < 0 || (size_t)w >= n ? (int)strlen(out) : w;
 }
