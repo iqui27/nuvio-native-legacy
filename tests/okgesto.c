@@ -12,6 +12,14 @@
 // confirma o OSK nem entra num perfil; so o KEYUP real ou a perda real de
 // foco (janela, segundo plano) soltam; o KEYUP do gesto nao chega aos perfis;
 // telas fora do escopo recebem o OK segurado inteiro (os holds delas).
+//
+// ENTRADA NORMAL (revisao C, rodada 4): todo evento passa pela FILA REAL do
+// SDL (SDL_PushEvent, como nv_tpk_tecla em tpk.c) e sai por SDL_PollEvent num
+// laco com a ordem do main.c: aviso de janela so chega ao despacho quando
+// okgesto_perdeu_foco() (o mesmo predicado do main.c) e depois e descartado;
+// ciclo do app e teclas chegam ao despacho. Tambem confere: POSSE POR TECLA
+// (Space no meio do Return retido nao abre buraco para o Return), MINIMIZED
+// pelo caminho do main, e avisos que nao sao perda de foco nao soltam nada.
 #include "../src/okgesto.h"
 #include "../src/tpkteclas.h"
 #include <stdio.h>
@@ -25,9 +33,11 @@ static char diario[512];
 #define CONF(c, o) do { if (c) printf("  ok: %s\n", o); else { printf("  FALHA: %s\n", o); falhas++; } } while (0)
 
 static void anota(const char *s) { strncat(diario, s, sizeof diario - strlen(diario) - 1); strncat(diario, ";", 2); }
-// O despacho comum (app_evento): o filtro do gesto vem antes de qualquer tela.
+// O despacho comum (app_evento): o filtro do gesto e a PRIMEIRA coisa, e o
+// MINIMIZED so chega para solta-lo.
 static void despachar(const SDL_Event *e) {
   if (okgesto_filtrar(&g, e, tela == LOGIN ? LOGIN : -1, tela)) return;
+  if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_MINIMIZED) return;
   if (e->type == SDL_KEYUP) { anota(tela == LOGIN ? "login:up" : tela == PERFIS ? "perfis:up" : "home:up"); return; }
   if (e->type != SDL_KEYDOWN || !okgesto_tecla_ok(e->key.keysym.sym)) return;
   if (tela == LOGIN) {
@@ -35,23 +45,39 @@ static void despachar(const SDL_Event *e) {
     else { osk = 0; anota("osk:confirma"); tela = PERFIS; }
   } else anota(tela == PERFIS ? "perfis:entra" : "home:ok");
 }
-// A ponte nativa do .tpk: o nome do NUI vira o evento SDL que main.c empurra.
+// O laco do main.c: drena a fila real do SDL na mesma ordem.
+static void laco(void) {
+  SDL_Event e;
+  while (SDL_PollEvent(&e)) {
+    if (e.type == SDL_WINDOWEVENT) {
+      if (okgesto_perdeu_foco(&e)) despachar(&e);   // main.c: o mesmo predicado
+      continue;                                     // descarte dos avisos de janela
+    }
+    despachar(&e);
+  }
+}
+static void empurrar(SDL_Event *e) {
+  if (SDL_PushEvent(e) != 1) { printf("  FALHA: SDL_PushEvent\n"); falhas++; }
+  laco();
+}
+// A ponte nativa do .tpk: nv_tpk_tecla -> tpkteclas_evento -> SDL_PushEvent.
 static void tpk(const char *nome, int apertou) {
   SDL_Event e;
   if (!tpkteclas_evento(nome, apertou, &e)) { printf("  FALHA: sem mapa %s\n", nome); falhas++; return; }
-  despachar(&e);
+  empurrar(&e);
 }
 static void sdl(Uint32 tipo, SDL_Keycode k, int repeat) {
   SDL_Event e;
   memset(&e, 0, sizeof e);
   e.type = tipo; e.key.keysym.sym = k; e.key.repeat = (Uint8)repeat;
-  despachar(&e);
+  e.key.state = tipo == SDL_KEYDOWN ? SDL_PRESSED : SDL_RELEASED;
+  empurrar(&e);
 }
 static void evento(Uint32 tipo, Uint8 jan) {
   SDL_Event e;
   memset(&e, 0, sizeof e);
   e.type = tipo; e.window.event = jan;
-  despachar(&e);
+  empurrar(&e);
 }
 static void zerar(int t) { memset(&g, 0, sizeof g); tela = t; osk = 0; diario[0] = 0; }
 // Segurar: `n` KEYDOWNs de TV (repeat 0). O relogio nao entra no gesto: n=60
@@ -59,6 +85,7 @@ static void zerar(int t) { memset(&g, 0, sizeof g); tela = t; osk = 0; diario[0]
 static void segurarTpk(const char *nome, int n) { while (n-- > 0) tpk(nome, 1); }
 
 int main(void) {
+  if (SDL_Init(SDL_INIT_EVENTS) != 0) { printf("okgesto: SDL_Init: %s\n", SDL_GetError()); return 1; }
   puts("-- TPK: Login -> OSK -> Perfis com o OK segurado (repeat 0, ~6 s)");
   zerar(LOGIN);
   tpk("Return", 1);
@@ -106,6 +133,42 @@ int main(void) {
   CONF(!osk || tela == LOGIN, "setas nao soltam o gesto");
   CONF(!strcmp(diario, "login:abre-osk;"), "OK ainda retido depois das setas");
 
+  zerar(LOGIN);
+  tpk("Return", 1);
+  evento(SDL_WINDOWEVENT, SDL_WINDOWEVENT_MINIMIZED);
+  tpk("Return", 1);
+  CONF(tela == PERFIS, "janela minimizada (pelo laco do main) solta");
+  zerar(LOGIN);
+  tpk("Return", 1);
+  evento(SDL_WINDOWEVENT, SDL_WINDOWEVENT_MOVED);
+  evento(SDL_WINDOWEVENT, SDL_WINDOWEVENT_SHOWN);
+  evento(SDL_WINDOWEVENT, SDL_WINDOWEVENT_FOCUS_GAINED);
+  evento(SDL_APP_WILLENTERFOREGROUND, 0);
+  tpk("Return", 1);
+  CONF(!strcmp(diario, "login:abre-osk;"), "avisos que nao sao perda de foco nao soltam o OK");
+
+  puts("-- varios OK: posse por tecla");
+  zerar(LOGIN);
+  sdl(SDL_KEYDOWN, SDLK_RETURN, 0);
+  sdl(SDL_KEYDOWN, SDLK_SPACE, 0);
+  CONF(tela == PERFIS && !strcmp(diario, "login:abre-osk;osk:confirma;"),
+       "Space e um aperto novo: confirma o OSK (Return segue retido)");
+  sdl(SDL_KEYUP, SDLK_SPACE, 0);
+  sdl(SDL_KEYDOWN, SDLK_RETURN, 0); sdl(SDL_KEYDOWN, SDLK_RETURN, 0); sdl(SDL_KEYDOWN, SDLK_RETURN, 1);
+  CONF(!strcmp(diario, "login:abre-osk;osk:confirma;"),
+       "o Space solto nao libera o Return: KEYDOWN repeat 0 do Return engolido nos perfis");
+  sdl(SDL_KEYUP, SDLK_RETURN, 0);
+  CONF(!strcmp(diario, "login:abre-osk;osk:confirma;"), "o KEYUP do Return retido nao chega aos perfis");
+  sdl(SDL_KEYDOWN, SDLK_RETURN, 0); sdl(SDL_KEYUP, SDLK_RETURN, 0);
+  CONF(!strcmp(diario, "login:abre-osk;osk:confirma;perfis:entra;perfis:up;"), "depois do KEYUP o Return volta a valer");
+  zerar(LOGIN);
+  sdl(SDL_KEYDOWN, SDLK_SPACE, 0);
+  sdl(SDL_KEYDOWN, SDLK_KP_ENTER, 0);
+  sdl(SDL_KEYUP, SDLK_KP_ENTER, 0);
+  sdl(SDL_KEYDOWN, SDLK_SPACE, 0); sdl(SDL_KEYDOWN, SDLK_SPACE, 0);
+  CONF(tela == PERFIS && !strcmp(diario, "login:abre-osk;osk:confirma;"),
+       "Space retido + KP_Enter: o Space continua preso depois do KEYUP do KP_Enter");
+
   puts("-- telas fora do escopo preservam o hold");
   zerar(HOME);
   tpk("Return", 1);
@@ -118,6 +181,7 @@ int main(void) {
   tpk("Return", 1); tpk("Return", 1); tpk("Return", 0);
   CONF(!strcmp(diario, "perfis:entra;perfis:entra;perfis:up;"), "gesto comecado nos perfis nao e seguido");
 
+  SDL_Quit();
   printf("%s\n", falhas ? "okgesto: FALHOU" : "okgesto: ok");
   return falhas ? 1 : 0;
 }
