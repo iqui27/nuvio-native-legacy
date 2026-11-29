@@ -188,6 +188,26 @@ def teste_printf_depois_de_digito_exige_i18n(tmp):
     print("ok  printf depois de dígito: formato sem i18n reprova")
 
 
+def teste_chave_em_literal_anterior_nao_esconde_printf(tmp):
+    repo = novo_repo(tmp)
+    original = "Versão estável"
+    texto = "Versão 1% .1f"
+    (repo / "src/idioma_tab.h").write_text(f'  {{ "{texto}", "" }},\n', encoding="utf-8")
+    alvo = repo / "src/chaves.inc"
+    alvo.write_text(
+        "static void medir(char *b, unsigned long n, char *t, unsigned long m) {\n"
+        f'  int a = snprintf(t, m, "{{"), x = snprintf(b, n, "{original}", 1.0);\n'
+        "  (void)a; (void)x;\n"
+        "}\n",
+        encoding="utf-8")
+    base = commit_fixture(repo)
+    alvo.write_text(alvo.read_text(encoding="utf-8").replace(original, texto, 1), encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "FAIL", f"chave dentro de literal anterior escondeu printf aberto:\n{detail}"
+    assert texto in detail, detail
+    print("ok  chave em literal anterior: não esconde o printf aberto")
+
+
 def teste_copia_printf_preserva_percentual(tmp):
     repo = novo_repo(tmp)
     original = "Áudio estável"
@@ -326,6 +346,7 @@ with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_novidades_percentual_traduzido(os.path.join(tmp, "pct"))
     teste_percentual_traduzido_fora_novidades(os.path.join(tmp, "pct-out"))
     teste_printf_depois_de_digito_exige_i18n(os.path.join(tmp, "printf"))
+    teste_chave_em_literal_anterior_nao_esconde_printf(os.path.join(tmp, "chave"))
     teste_copia_printf_preserva_percentual(os.path.join(tmp, "copia"))
     teste_copia_printf_agrupada_preserva_percentual(os.path.join(tmp, "copia-grupo"))
     teste_copia_anterior_nao_isenta_formato_seguinte(os.path.join(tmp, "copia-seguinte"))

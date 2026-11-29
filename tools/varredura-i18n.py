@@ -20,7 +20,7 @@ Uso:
     python3 tools/varredura-i18n.py          # lista o que falta
     python3 tools/varredura-i18n.py --tabela # so as linhas prontas para colar
 """
-import re, sys, pathlib, unicodedata
+import bisect, re, sys, pathlib, unicodedata
 
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 
@@ -392,11 +392,43 @@ RE_NAO_E_TELA = re.compile(
 # acusa o que nao e defeito ensina a ignorar o teste.
 RE_CABECALHO_HTTP = re.compile(r"^[A-Za-z][A-Za-z0-9-]{1,40}: ")
 
-def contexto(txt, i):
+def cortes_instrucao(txt):
+    """Posições depois de ';' e chaves fora de strings/comentários."""
+    cortes = [0]
+    i, n = 0, len(txt)
+    while i < n:
+        c = txt[i]
+        if c in "\"'":
+            aspa = c
+            i += 1
+            while i < n:
+                if txt[i] == "\\":
+                    i += 2
+                elif txt[i] == aspa:
+                    i += 1
+                    break
+                else:
+                    i += 1
+            continue
+        if c == "/" and i + 1 < n and txt[i + 1] == "/":
+            fim = txt.find("\n", i)
+            i = n if fim < 0 else fim + 1
+            continue
+        if c == "/" and i + 1 < n and txt[i + 1] == "*":
+            fim = txt.find("*/", i + 2)
+            i = n if fim < 0 else fim + 2
+            continue
+        if c in ";{}":
+            cortes.append(i + 1)
+        i += 1
+    return cortes
+
+
+def contexto(txt, i, cortes=None):
     """O trecho de codigo que antecede o literal, ate o comeco da instrucao."""
-    j = i
-    while j > 0 and txt[j-1] not in ";{}":
-        j -= 1
+    if cortes is None:
+        cortes = cortes_instrucao(txt)
+    j = cortes[bisect.bisect_right(cortes, i) - 1]
     # A clausula do if termina em "{", entao o literal do "return" ficava sem
     # contexto e passava batido (openseekproto.c: os rotulos de fonte
     # compartilhada). O return e parte da mesma instrucao.
@@ -967,6 +999,7 @@ def varrer():
             txt = sem_inicializadores(txt, ("POLITICA",))
         if rel == "src/pecapagina.inc":
             txt = sem_inicializadores(txt, ("PAGINA_A", "PAGINA_B"))
+        cortes = cortes_instrucao(txt)
         # numero da linha por deslocamento
         quebras = [0]
         for k, c in enumerate(txt):
@@ -980,7 +1013,8 @@ def varrer():
                 else: hi = mid - 1
             return lo + 1
 
-        for nome, ln in achar_rotulo_sem_i18n(txt, linha_de, contexto, RE_DESENHO,
+        ctx_fn = lambda texto, pos: contexto(texto, pos, cortes)
+        for nome, ln in achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, RE_DESENHO,
                                               RE_NAO_E_TELA, arq.name):
             faltando_funcao.setdefault(nome, []).append(f"{rel}:{ln}")
 
@@ -1005,7 +1039,7 @@ def varrer():
             if ("gl_FragColor" in s or "uniform " in s or "varying " in s
                     or "void main()" in s):
                 continue                      # codigo de shader (gfx.c)
-            ctx = contexto(txt, ini)
+            ctx = contexto(txt, ini, cortes)
             # DUAS CAMADAS, e a diferenca entre elas ja custou uma regressao
             # nesta ferramenta.
             #
