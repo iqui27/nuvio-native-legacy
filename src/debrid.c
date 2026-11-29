@@ -926,9 +926,9 @@ static const char *escolherArquivo(const char *files, int fileIdx,
 // only video of exactly that size. NULL = let escolherArquivo decide.
 static const char *arquivoExato(const char *files, const char *kNome, const char *kTam, const char *arquivo,
                                 uint64_t bytes) {
-  const char *p, *porCaminho = NULL, *porNome = NULL, *porNomeTam = NULL, *porTam = NULL, *alvo;
+  const char *p, *porInteiro = NULL, *porCaminho = NULL, *porNome = NULL, *porNomeTam = NULL, *porTam = NULL, *alvo;
   char inteiro[512] = "";
-  int nTam = 0, nNome = 0, nCaminho = 0, pasta;
+  int nTam = 0, nNome = 0, nCaminho = 0, nInteiro = 0, pasta;
   if (arquivo && *arquivo) { snprintf(inteiro, sizeof inteiro, "%s", arquivo); caminhoNormal(inteiro); }
   alvo = baseNome(inteiro);
   pasta = alvo != inteiro && strchr(inteiro + (inteiro[0] == '/'), '/') != NULL;
@@ -940,7 +940,10 @@ static const char *arquivoExato(const char *files, const char *kNome, const char
     caminhoNormal(nome);
     tam = js_num(p, js_fim(p), kTam, 0);
     mesmoTam = bytes && (uint64_t)tam == bytes;
-    if (pasta && (igual(nome, inteiro, 1) || terminaEm(nome, inteiro, 1))) {
+    if (pasta && igual(nome, inteiro, 1)) {   // the whole path beats a deeper one ending the same way
+      if (!porInteiro || mesmoTam) porInteiro = p;
+      nInteiro++;
+    } else if (pasta && terminaEm(nome, inteiro, 1)) {
       if (!porCaminho || mesmoTam) porCaminho = p;
       nCaminho++;
     }
@@ -951,6 +954,7 @@ static const char *arquivoExato(const char *files, const char *kNome, const char
     }
     if (mesmoTam) { porTam = p; nTam++; }
   }
+  if (porInteiro && (nInteiro == 1 || bytes)) return porInteiro;
   if (porCaminho && (nCaminho == 1 || bytes)) return porCaminho;
   if (porNomeTam) return porNomeTam;
   if (nNome == 1) return porNome;
