@@ -1798,6 +1798,13 @@ int epg_faixa(int epg, time_t de, time_t ate, EpgProg *out, int cap) {
   return epg_faixa_desde(epg, de, ate, 0, out, cap);
 }
 
+int epg_canal_tier(int epg, int metodo) {
+  if (epg < 0) return EPG_TIER_NENHUM;
+  if (metodo == EPG_M_MANUAL) return EPG_TIER_MANUAL;
+  const char *f = epg_canal_fonte(epg);
+  return (f && f[0]) ? EPG_TIER_PROVEDOR : EPG_TIER_PUBLICO;
+}
+
 // --- teste ----------------------------------------------------------------------------
 void epg_teste_limpar(void) {
   pthread_mutex_lock(&trava);

@@ -6,6 +6,11 @@
 static unsigned now_ms = 1000;
 static Uint32 test_ticks(void) { return now_ms; }
 #define SDL_GetTicks test_ticks
+static int wave_a_nomes_limpos_, wave_a_transparente_ = 1;
+__attribute__((weak)) int ajustes_guia_nomes_limpos(void) { return wave_a_nomes_limpos_; }
+__attribute__((weak)) void ajustes_definir_guia_nomes_limpos(int v) { wave_a_nomes_limpos_ = v ? 1 : 0; }
+__attribute__((weak)) int ajustes_guia_transparente(void) { return wave_a_transparente_; }
+__attribute__((weak)) void ajustes_definir_guia_transparente(int v) { wave_a_transparente_ = v ? 1 : 0; }
 #include "../src/guia.c"
 #include "xtream.h"
 #include "video.h"
