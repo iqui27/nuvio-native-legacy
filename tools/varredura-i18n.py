@@ -566,7 +566,7 @@ def contexto(txt, i, cortes=None):
     # contexto e passava batido (openseekproto.c: os rotulos de fonte
     # compartilhada). O return e parte da mesma instrucao.
     base = txt[j:i]
-    k = sem_literais(base).rfind("return")
+    k = sem_literais(sem_comentarios(base)).rfind("return")
     return sem_comentarios(base[k:] if k >= 0 else base)
 
 # NAO E INTERFACE, conferido um a um. Cada entrada aqui e uma decisao, nao um

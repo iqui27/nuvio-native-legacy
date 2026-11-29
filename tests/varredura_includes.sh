@@ -69,6 +69,7 @@ def achados_rotulo(txt):
         varredura.RE_DESENHO, varredura.RE_NAO_E_TELA, "x.c")
 assert achados_rotulo('snprintf(b, n, "remover %s", ling_nome(c));')
 assert not achados_rotulo('printf("return x %s", ling_nome(c));')
+assert "return" in varredura.contexto("// don't\nif (x) {\nreturn \"abc\"", len("// don't\nif (x) {\nreturn \"abc\""))
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
 print("ok  vírgulas em subscrito/inicializador e comentários não mudam o contexto")
 
