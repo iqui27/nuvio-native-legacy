@@ -97,6 +97,14 @@ static void leCabecalhosCRLF(void) {
   puts("ok  arquivos de progresso V2/V3 com CRLF preservam as linhas");
 }
 
+static void idVideoComEspacosSobreviveAoDisco(void) {
+  ProgRegistro r[8];
+  zerar("#nvprog3\n1\tkitsu:41370_s0e5\tkitsu:41370\tseries\t0\t5\t1432\t2640\t1757000100000\t0\t-1\taddon:episode id 5\t1\n");
+  assert(prog_ler(r, 8) == 1);
+  assert(!strcmp(r[0].videoId, "addon:episode id 5") && r[0].videoIdPendente);
+  puts("ok  ID publicado com espacos sobrevive ao disco");
+}
+
 static void gravarLocalEhPendenteComHora(void) {
   const ProgRegistro *s;
   zerar(NULL);
@@ -312,6 +320,7 @@ int main(void) {
   chaveIgualAoWeb();
   migraFormatoAntigo();
   leCabecalhosCRLF();
+  idVideoComEspacosSobreviveAoDisco();
   gravarLocalEhPendenteComHora();
   pendenteVenceServidor();
   migracaoIdNaoBloqueiaPullMaisNovo();

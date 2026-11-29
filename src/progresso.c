@@ -110,27 +110,31 @@ static int lerLinhaAntiga(const char *linha, ProgRegistro *r) {
 // V2: perfil chave contentId tipo temp ep posSeg durSeg lastMs pendente tocou.
 // V3 acrescenta videoId ("-" representa ausencia) e o marcador de correcao do ID.
 static int lerLinhaNova(const char *linha, ProgRegistro *r, int versao) {
-  int n;
-  char videoId[64] = "";
+  char *campos[13], *ctx, *p;
+  int n = 0;
   memset(r, 0, sizeof *r);
+  for (p = strtok_r((char *)linha, "\t", &ctx); p && n < 13;
+       p = strtok_r(NULL, "\t", &ctx)) campos[n++] = p;
+  if ((versao >= 3 && n != 12 && n != 13) || (versao < 3 && n != 11) ||
+      !campos[1][0] || !campos[2][0] ||
+      sscanf(campos[0], "%d", &r->perfil) != 1 ||
+      sscanf(campos[1], "%47s", r->chave) != 1 ||
+      sscanf(campos[2], "%47s", r->contentId) != 1 ||
+      sscanf(campos[3], "%7s", r->tipo) != 1 ||
+      sscanf(campos[4], "%d", &r->temporada) != 1 ||
+      sscanf(campos[5], "%d", &r->episodio) != 1 ||
+      sscanf(campos[6], "%lf", &r->posSeg) != 1 ||
+      sscanf(campos[7], "%lf", &r->durSeg) != 1 ||
+      sscanf(campos[8], "%lld", &r->lastWatchedMs) != 1 ||
+      sscanf(campos[9], "%d", &r->pendente) != 1 ||
+      sscanf(campos[10], "%d", &r->tocou) != 1) return 0;
   if (versao >= 3) {
-    n = sscanf(linha, "%d\t%47s\t%47s\t%7s\t%d\t%d\t%lf\t%lf\t%lld\t%d\t%d\t%63s\t%d",
-               &r->perfil, r->chave, r->contentId, r->tipo,
-               &r->temporada, &r->episodio, &r->posSeg, &r->durSeg,
-               &r->lastWatchedMs, &r->pendente, &r->tocou, videoId,
-               &r->videoIdPendente);
-    if (n >= 12 && strcmp(videoId, "-")) snprintf(r->videoId, sizeof r->videoId, "%s", videoId);
+    if (strcmp(campos[11], "-")) snprintf(r->videoId, sizeof r->videoId, "%s", campos[11]);
+    if (n == 13 && sscanf(campos[12], "%d", &r->videoIdPendente) != 1) return 0;
     if (n == 12) r->videoIdPendente = 0;
-    if ((n != 12 && n != 13) || r->tocou < -1 || r->tocou > 1) r->tocou = -1;
-    if (r->videoIdPendente < 0 || r->videoIdPendente > 1) return 0;
-  } else {
-    n = sscanf(linha, "%d\t%47s\t%47s\t%7s\t%d\t%d\t%lf\t%lf\t%lld\t%d\t%d",
-               &r->perfil, r->chave, r->contentId, r->tipo,
-               &r->temporada, &r->episodio, &r->posSeg, &r->durSeg,
-               &r->lastWatchedMs, &r->pendente, &r->tocou);
-    if (n != 11 || r->tocou < -1 || r->tocou > 1) r->tocou = -1;
   }
-  if ((versao >= 3 && n != 12 && n != 13) || n < 10 || !r->chave[0] || !r->contentId[0] ||
+  if (r->tocou < -1 || r->tocou > 1 || r->videoIdPendente < 0 || r->videoIdPendente > 1) return 0;
+  if (!r->chave[0] || !r->contentId[0] ||
       !temposValidos(r->posSeg, r->durSeg)) return 0;
   if (r->posSeg < 0) r->posSeg = 0;
   return 1;
