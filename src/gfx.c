@@ -712,7 +712,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    gl_FragColor=nv_dither(mix(c,uCor.rgb,uFoco),uCor.a); return;\n"
   "  }\n"
 #endif
-  "  // A textura ja chega desfocada pelo gaussiano de duas passadas.\n"
+  // A textura ja chega desfocada pelo gaussiano de duas passadas.
   "  vec3 cb = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y)).rgb;\n"
   // Curva conferida contra uma captura do app da Apple na mesma TV: a base
   // dele fica bem mais escura que a minha estava (L~39 contra L~84 a 5/6 da

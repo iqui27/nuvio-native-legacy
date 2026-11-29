@@ -13,6 +13,8 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-fluxo00-lote1-XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 flags=(-O1 -g -Isrc -Wall -Wextra -Werror)
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
+# ld64 nao tem --gc-sections; -dead_strip e o equivalente.
+if [ "$(uname -s)" = Darwin ]; then gc=-Wl,-dead_strip; else gc=-Wl,--gc-sections; fi
 cc "${flags[@]}" -ffunction-sections -fdata-sections $(pkg-config --cflags sdl2 SDL2_image) \
-  tests/fluxo00_lote1.c -Wl,--gc-sections -o "$tmp/fluxo00-lote1" -lm
+  tests/fluxo00_lote1.c src/qr.c "$gc" -o "$tmp/fluxo00-lote1" -lm
 "$tmp/fluxo00-lote1"
