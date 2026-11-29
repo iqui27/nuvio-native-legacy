@@ -26,13 +26,16 @@ Run this procedure whenever asked what has been done, what the current release s
    gh api --paginate 'repos/iqui27/nuvio-native-legacy/issues?state=open&per_page=100' \
      --jq '.[] | select(has("pull_request") | not) | {number, title, labels: [.labels[].name], updated_at}'
    ```
-3. Before ranking any PR, use Devin's `git_pr_checks` tool to inspect actual check runs; `mergeStateStatus` alone is not enough. Also inspect unresolved review threads:
+3. Before ranking any PR, use Devin's `git_pr_checks` tool to inspect actual check runs; `mergeStateStatus` alone is not enough. Also inspect unresolved review threads for every candidate PR using that candidate's number from step 2 — never a fixed PR number. Treat a failed lookup as unknown rather than as zero unresolved threads, and keep the candidate number with the results:
    ```bash
-   PR=883
-   gh api graphql --paginate \
-     -F owner=iqui27 -F name=nuvio-native-legacy -F number="$PR" \
-     -f query='query($owner:String!, $name:String!, $number:Int!, $endCursor:String) { repository(owner:$owner, name:$name) { pullRequest(number:$number) { reviewThreads(first:100, after:$endCursor) { nodes { isResolved path comments(last:1) { nodes { author { login } body } } } pageInfo { hasNextPage endCursor } } } } }' \
-     --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)'
+   for PR in $(gh api --paginate 'repos/iqui27/nuvio-native-legacy/pulls?state=open&per_page=100' \
+     --jq '.[] | select(.base.ref == "integracao/2.1") | .number'); do
+     echo "PR #$PR unresolved review threads:"
+     gh api graphql --paginate \
+       -F owner=iqui27 -F name=nuvio-native-legacy -F number="$PR" \
+       -f query='query($owner:String!, $name:String!, $number:Int!, $endCursor:String) { repository(owner:$owner, name:$name) { pullRequest(number:$number) { reviewThreads(first:100, after:$endCursor) { nodes { isResolved path comments(last:1) { nodes { author { login } body } } } pageInfo { hasNextPage endCursor } } } } }' \
+       --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)'
+   done
    ```
 
 ## 2. Opt-out exclusions (skip only to avoid collisions or hardware limits)
