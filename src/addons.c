@@ -1142,6 +1142,9 @@ static pthread_t fioLeg;
 static int fioLegVivo, fioLegCriado, legParar;
 static char legId[64], legTipo[16];
 static unsigned legGeracao;
+// Bumped on every change of legs/nLegs (under legTrava): the subtitle sheet
+// (legendasui.c) rebuilds its candidates only when this moves.
+static unsigned legVersao;
 static uint64_t legSessao;
 // Extras do Stremio do arquivo que toca (#201). Valem so para `id`: o titulo
 // seguinte nao herda o nome nem o hash do anterior.
@@ -1194,6 +1197,14 @@ const Legenda *addons_legenda(int i) {
   return r;
 }
 
+unsigned addons_legendas_versao(void) {
+  unsigned v;
+  pthread_mutex_lock(&legTrava);
+  v = legVersao;
+  pthread_mutex_unlock(&legTrava);
+  return v;
+}
+
 int addons_legendas_copiar(Legenda *dst, int max, unsigned *geracao, int *prontas) {
   int n, i;
   pthread_mutex_lock(&legTrava);
@@ -1214,7 +1225,7 @@ void addons_shot_legendas(const Legenda *v, int n) {
   if (n < 0) n = 0;
   memcpy(legs, v, (size_t)n * sizeof *v);
   nLegs = n;
-  legGeracao++;
+  legGeracao++; legVersao++;
   pthread_mutex_unlock(&legTrava);
 }
 #endif
@@ -1417,6 +1428,7 @@ static void publicarLegendas(LegBusca *B, int final) {
       memcpy(legs, achadas, sizeof legs);
       nLegs = n;
     }
+    legVersao++;
   }
   pthread_mutex_unlock(&legTrava);
   if (atual) nv_perfil_sessao_destravar();
@@ -2317,7 +2329,7 @@ void addons_legendas_reiniciar(void) {
   // Zerar o alvo e o que desarma a guarda de "mesmo pedido" logo abaixo; a
   // geracao nova faz o fio vivo, se houver, descartar o que ja tinha juntado.
   legId[0] = 0; legTipo[0] = 0;
-  nLegs = 0;
+  nLegs = 0; legVersao++;
   legGeracao++;
   pthread_mutex_unlock(&legTrava);
   if (id[0]) addons_buscar_legendas(id, tp[0] ? tp : "movie");
@@ -2345,7 +2357,7 @@ void addons_buscar_legendas(const char *imdb, const char *tipo) {
   snprintf(legTipo, sizeof legTipo, "%s", tp);
   legGeracao++; legSessao = nv_perfil_sessao_ler();
   legManter = 0;
-  nLegs = 0;
+  nLegs = 0; legVersao++;
   if (fioLegVivo) { pthread_mutex_unlock(&legTrava); return; }
   juntar = fioLegCriado;
   pthread_mutex_unlock(&legTrava);
@@ -2390,7 +2402,7 @@ void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arqui
   snprintf(legTipo, sizeof legTipo, "%s", tp);
   legGeracao++; legSessao = nv_perfil_sessao_ler();
   legManter = manter;
-  if (!manter) nLegs = 0;
+  if (!manter) { nLegs = 0; legVersao++; }
   printf("[legendas] fonte conhecida: refazendo a busca com extras%s\n",
          manter ? " (soma a lista atual)" : "");
   fflush(stdout);
@@ -3643,8 +3655,8 @@ static void *fioExtraCapturado(void *u) {
   }
   return NULL;
 }
-int addons_consulta_consultar(const AddonsConsulta *snapshot, const char *id, const char *tipo,
-                              int fios, int (*cancelado)(void *), void *ctx, void *saida) {
+static int consultaCapturadaFazer(const AddonsConsulta *snapshot, const char *id, const char *tipo,
+                                  int fios, int (*cancelado)(void *), void *ctx, void *saida, int parcial) {
   Stream **out = saida;
   if (!out) return -1;
   *out = NULL;
@@ -3676,15 +3688,18 @@ int addons_consulta_consultar(const AddonsConsulta *snapshot, const char *id, co
   if (snapshot->n && !vivos) fioConsultaCapturada(&c);
   for (int i = 0; i < vivos; i++) pthread_join(f[i], NULL);
   for (int i = 0; i < snapshot->nExtras; i++) if (extraVivo[i]) pthread_join(fe[i], NULL);
-  int total = 0, incompleta = cancelaConsultaCapturada(&c);
+  int total = 0, incompleta = cancelaConsultaCapturada(&c), faltou = 0;
   for (int i = 0; i < snapshot->n; i++) {
-    if (!c.baldes[i].respondeu) incompleta = 1;
+    if (!c.baldes[i].respondeu) faltou = 1;
     if (c.baldes[i].n > 0) total += c.baldes[i].n;
   }
   for (int i = 0; i < snapshot->nExtras; i++) {
-    if (atomic_load(&extras[i].incompleta)) incompleta = 1;
+    if (atomic_load(&extras[i].incompleta)) faltou = 1;
     if (extras[i].n > 0) total += extras[i].n;
   }
+  // Partial: what the add-ons that answered sent is enough (one add-on down
+  // must not hide the others); nothing at all with one missing is a failure.
+  if (faltou && (!parcial || !total)) incompleta = 1;
   Stream *resultado = !incompleta && total ? malloc((size_t)total * sizeof *resultado) : NULL;
   if (total && !resultado) incompleta = 1;
   int n = 0;
@@ -3707,6 +3722,14 @@ int addons_consulta_consultar(const AddonsConsulta *snapshot, const char *id, co
   pthread_mutex_destroy(&c.arm.trava);
   if (incompleta) { free(resultado); return -1; }
   *out = resultado; return n;
+}
+int addons_consulta_consultar(const AddonsConsulta *snapshot, const char *id, const char *tipo,
+                              int fios, int (*cancelado)(void *), void *ctx, void *saida) {
+  return consultaCapturadaFazer(snapshot, id, tipo, fios, cancelado, ctx, saida, 0);
+}
+int addons_consulta_consultar_parcial(const AddonsConsulta *snapshot, const char *id, const char *tipo,
+                                      int fios, int (*cancelado)(void *), void *ctx, void *saida) {
+  return consultaCapturadaFazer(snapshot, id, tipo, fios, cancelado, ctx, saida, 1);
 }
 
 // Contagens da LISTA (nao da consulta), para "nao ha a quem perguntar".
@@ -3985,7 +4008,7 @@ void addons_encerrar(void) {
   pthread_mutex_unlock(&legTrava);
   if (juntarLeg) pthread_join(fioLeg, NULL);
   pthread_mutex_lock(&legTrava);
-  fioLegCriado = fioLegVivo = 0; nLegs = 0;
+  fioLegCriado = fioLegVivo = 0; nLegs = 0; legVersao++;
   pthread_mutex_unlock(&legTrava);
   free(resultado); resultado = NULL; nResultado = 0;
   estado = ADD_PARADO;
@@ -4102,7 +4125,7 @@ void addons_abrir_sessao(void) {
   }
   stream_invalidar("profile opened");
   pthread_mutex_lock(&legTrava);
-  legId[0] = legTipo[0] = 0; nLegs = legManter = 0;
+  legId[0] = legTipo[0] = 0; nLegs = legManter = 0; legVersao++;
   memset(legs, 0, sizeof legs); memset(&legExt, 0, sizeof legExt);
   hashDeUrl[0] = hashMedido[0] = 0; hashTam = 0;
   legGeracao++; legSessao = sessao;
