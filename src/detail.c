@@ -491,6 +491,7 @@ static RevelaArte revEp[DET_REV_EP], revRel[EX_REL_MAX];
 // a arte volta e fica); `trailerFade` e a mistura arte -> video.
 static Uint32 trailerDesde = 0;
 static int    trailerTentado = 0;
+static int    trailerCartaoPend = -1;   // card whose native search is running; its YouTube opens if that finds nothing
 // ESCADA COM PRAZO do autoplay na Samsung: a fonte aberta (TRF_APPLE,
 // TRF_YOUTUBE de trailerfonte.h), 0 = nada aberto, -1 = acabou a escada. Antes a pagina abria a Apple e esperava para
 // sempre — o log 1646 mostra o HLS pedido e nenhuma linha depois. Agora, sem
@@ -1863,7 +1864,7 @@ static void abrirInterno(const HomeItem *it) {
 #endif
   relFoco = 0; colListaAberta = 0; colListaFoco = 0;
   colListaScroll = colListaVel = 0.0f; pedAbrir = -1; ratTemp = 0; ratSinc = 0;
-  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f;
+  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f; trailerCartaoPend = -1;
   trailerEtapa = 0; trailerPrazo = 0;
   trailerSemFonteLogado = 0;
   trailercinema_zerar(&trailerCinema);
@@ -2191,7 +2192,7 @@ static void carPasso(int d) {
   // filme. O titulo novo espera o seu tempo de novo (abrirInterno zera a
   // tentativa quando a tira chega).
   if (trailer_aberto() && !trailer_cheia()) trailer_fechar();
-  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f;
+  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f; trailerCartaoPend = -1;
 }
 
 // A janela do cartao em cena NESTE quadro: cartao <-> tela cheia (cartao) e
@@ -3081,6 +3082,8 @@ static void tocarTrailerCheio(int k) {
       GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
       if (trailer_abrir_trailerio(ci->imdb, ci->tipo, tela, ajustes_trailer_som(), ajuste == TRF_AUTO)) {
         trailerTentado = 1;
+        trailerCartaoPend = k;
+        (void)trailer_sem_fonte();
         return;
       }
     }
@@ -4382,6 +4385,15 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // topo com o heroi a mostra: rolar, abrir uma ficha, um menu ou sair fecha
   // o video e a arte volta. Em tela cheia (botao) a regra e outra: so o
   // teclado fecha.
+#if defined(NV_TRAILERIO) && !defined(__EMSCRIPTEN__)
+  // The native search (Apple TV, IMDb, Trailerio) found nothing: the card's
+  // YouTube trailer opens, as it did before that search existed.
+  if (trailerCartaoPend >= 0 && !trailer_aberto()) {
+    int k = trailerCartaoPend;
+    trailerCartaoPend = -1;
+    if (trailer_sem_fonte() && !saindo) extras_trailer_abrir(k);
+  }
+#endif
   if (trailer_suportado()) {
     int topo = !saindo && nivel == 0 && !pessoaAberta && !episodios_menu_aberto() &&
                !trocaarte_aberto() &&

@@ -35,6 +35,7 @@
 static int    aberto, cheia, comSom, previewHome;
 static unsigned geracao;   // invalida a prova do player mesmo depois do trailer fechar
 static int    falhouUltima;
+static int    semFonte;   // the Trailerio search ended with nothing playable (read once by trailer_sem_fonte)
 static GfxRect rect;
 static char   fonteAtual[1024];
 static Uint32 abertoEm;   // SDL_GetTicks da abertura da fonte atual, para o log
@@ -502,6 +503,7 @@ int trailer_abrir_trailerio(const char *id, const char *tipo, GfxRect r, int som
   tioProximoProvedor = automatico ? (tioImdbPrimeiro ? TRF_IMDB : TRF_APPLE) : 0;
   tioFonte = 0;
   falhouUltima = pausado = 0;
+  semFonte = 0;
   abertoEm = SDL_GetTicks();
   geracao++;
   rect = naTela(r);
@@ -544,6 +546,7 @@ static void tioConsultarPrimarios(void) {
     tioEstado = TIO_CONSULTANDO;
   } else {
     falhouUltima = 1;
+    semFonte = 1;
     trailer_fechar();
   }
 }
@@ -558,6 +561,7 @@ static void trailerioProximaFonte(void) {
     }
   }
   falhouUltima = 1;
+  semFonte = 1;
   trailer_fechar();
 }
 #endif
@@ -878,6 +882,7 @@ void trailer_atualizar(Uint32 agora) {
 }
 
 int trailer_falhou(void) { return falhouUltima; }
+int trailer_sem_fonte(void) { int s = semFonte; semFonte = 0; return s; }
 
 // O OSD DO TRAILER EM TELA CHEIA (Glass UI, mockup de 03/10, proposta
 // aprovada): a barra fina mostra tempo e buffer. Pausar mostra Continuar.

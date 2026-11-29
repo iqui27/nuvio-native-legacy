@@ -223,6 +223,7 @@ int main(void) {
   result = -1;
   trailer_atualizar(++ticks);
   assert(!trailer_aberto() && trailer_falhou() && opens == 2);
+  assert(trailer_sem_fonte() && !trailer_sem_fonte());   // nothing played: told once, for the YouTube card
 
   assert(trailer_abrir_trailerio(id, "movie", tela, 1, 0));
   result = 1;
@@ -282,6 +283,7 @@ int main(void) {
   ended = 1;
   trailer_atualizar(++ticks);
   assert(!trailer_aberto() && !request && !trailer_falhou());
+  assert(!trailer_sem_fonte());
 
   // Full-screen order with IMDb first (the .tpk default, trailerfonte.c):
   // IMDb, then Apple TV, then Trailerio. Without sound Apple TV stays first.

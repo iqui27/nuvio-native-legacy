@@ -86,6 +86,9 @@ int  trailer_mostra_video(void);
 // Permite ao hero tentar a proxima fonte (Apple -> YouTube) uma unica vez,
 // sem confundir fechamento voluntario com falha de rede.
 int  trailer_falhou(void);
+// 1, once, when the search started by trailer_abrir_trailerio ended with no
+// source that plays: the page then opens the card's own YouTube trailer.
+int  trailer_sem_fonte(void);
 // Estado cru do elemento, so para LOG: -2 sem elemento, -1 criado, 1 tocando,
 // 3 buffering, 0 fim, -3 erro (Samsung). Na LG devolve -9 (nao ha elemento).
 int  trailer_estado(void);
