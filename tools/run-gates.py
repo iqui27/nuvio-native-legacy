@@ -312,7 +312,7 @@ def _decode_git_path(raw):
 
 
 def _diff_postimage_path(line):
-    path = _decode_git_path(line[4:])
+    path = _decode_git_path(line[4:].rstrip("\t"))
     return path[2:] if path.startswith("b/") else path
 
 
@@ -325,7 +325,7 @@ def _parse_added_lines(diff_text):
             cur_file = None
             new_line = None
             continue
-        if line.startswith("+++ "):
+        if new_line is None and line.startswith("+++ "):
             cur_file = None if line == "+++ /dev/null" else _diff_postimage_path(line)
             if cur_file:
                 added.setdefault(cur_file, set())
@@ -362,7 +362,7 @@ def audit_diff_hex(repo, base_rev, base_err, strict_hex, env):
     if not base_rev:
         return "FAIL", round(time.monotonic() - t0, 2), base_err or "missing merge-base revision"
     diff = subprocess.run(
-        ["git", "-C", str(repo), "diff", base_rev, "--", *SOURCE_DIFF_GLOBS, ":!src/nv_tokens.h"],
+        ["git", "-c", "diff.noprefix=false", "-c", "diff.mnemonicprefix=false", "-c", "diff.suppressblankempty=false", "-C", str(repo), "diff", "--no-color", "--no-ext-diff", base_rev, "--", *SOURCE_DIFF_GLOBS, ":!src/nv_tokens.h"],
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
