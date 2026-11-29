@@ -52,6 +52,7 @@
 #define NV_R_FLOW00_DOT          3  // $r-flow00-dot
 #define NV_R_FLOW00_MICRO        2  // $r-flow00-micro
 #define NV_R_ISLAND              36  // $r-island
+#define NV_R_ISLAND_MODAL        30  // $r-island-modal
 #define NV_R_PANEL               28  // $r-panel
 #define NV_R_PANEL_LG            32  // $r-panel-lg
 #define NV_R_PILL                999  // $r-pill
@@ -287,6 +288,7 @@
 #define NV_C_SOLID_ROW_FOCUS            0x2B2D34FFu  // $solid-row-focus
 #define NV_C_SOLID_SEG                  0x1D1E23FFu  // $solid-seg
 #define NV_C_SOLID_SEG_ON               0x34363EFFu  // $solid-seg-on
+#define NV_C_STATUS_GREEN               0x66DB8FFFu  // $status-green
 #define NV_C_STATUS_RED                 0xEE4D4DFFu  // $status-red
 #define NV_C_STATUS_RED_TINT            0xEE4D4D1Fu  // $status-red-tint
 #define NV_C_STATUS_YELLOW              0xF5C84CFFu  // $status-yellow
