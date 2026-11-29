@@ -1179,7 +1179,10 @@ static void triEstagio(void) {
       int i;
       tit = i18n(TELA[topico].titulo);
       for (i = topico + 1; i < secFim(sec) && TELA[i].tipo == IT_OPC && u + 4 < sizeof ajuda; i++)
-        if (visivel(i)) u += (size_t)snprintf(ajuda + u, sizeof ajuda - u, "%s%s", u ? ", " : "", rotuloOpcao(TELA[i].op));
+        if (visivel(i)) {
+          const char *r = rotuloOpcao(TELA[i].op);
+          if (r && *r) u += (size_t)snprintf(ajuda + u, sizeof ajuda - u, "%s%s", u ? ", " : "", i18n(r));
+        }
       aj = ajuda;
     } else if (naMais) { tit = i18n("Mais opções"); maisContar(sec, ajuda, sizeof ajuda); aj = ajuda; }
     else { tit = i18n(TELA[secIni[sec]].titulo); aj = SECAO_AJUDA[sec]; }

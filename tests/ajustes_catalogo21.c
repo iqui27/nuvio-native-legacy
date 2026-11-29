@@ -25,6 +25,7 @@ static const int PLATAFORMA[] = {
 static const int COMPOSTO[] = {
   AJ_FALHA_RD_LIMITE, AJ_FALHA_TB_LIMITE, AJ_FALHA_PM_LIMITE, AJ_FALHA_AD_LIMITE,
   AJ_FILTRO_TAM_MAX, AJ_FILTRO_GRUPOS,
+  AJ_DEBRID_RD_TESTAR, AJ_DEBRID_TB_TESTAR, AJ_DEBRID_PM_TESTAR, AJ_DEBRID_AD_TESTAR,
 };
 // Removed features: the value is kept for sync/migration, nothing reads it.
 static const int REMOVIDA[] = {
@@ -123,6 +124,19 @@ int main(void) {
       if (faItem[j].servico == s) { faAbrirLimite(j); achou = 1; break; }
     assert(achou && uxEditor && uxOp == AJ_FALHA_RD_LIMITE + s); filhos++;
     uxCancelar(); frAberta = 0;
+  }
+  {
+    static const int DEB_OPS[4] = { AJ_DEBRID_RD, AJ_DEBRID_TB, AJ_DEBRID_PM, AJ_DEBRID_AD };
+    for (int s = 0; s < 4; s++) {
+      assert(linha(DEB_OPS[s]) >= 0 && visto[DEB_OPS[s]]);
+      debFolhaAbrir(DEB_OPS[s]); assert(debFolhaOp == DEB_OPS[s]);
+      debFolhaFoco = 2; debFolhaExecutar(2);
+      while (debTesteSlot[s].fioVivo && atomic_load(&debTesteSlot[s].est) != 3) SDL_Delay(1);
+      adTesteRecolher();
+      assert(atomic_load(&debTesteSlot[s].est) == 2);
+      debFolhaFechar(); assert(!debFolhaOp);
+      filhos++;
+    }
   }
   assert(filhos == N(COMPOSTO));
 
