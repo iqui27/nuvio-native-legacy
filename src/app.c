@@ -6577,7 +6577,10 @@ static void companionPublicarEstado(void) {
   CompEstadoTela st;
   memset(&st, 0, sizeof st);
   st.perfil = perfis_ativo();
-  companion_perfil_atual_nome(st.perfilNome, sizeof st.perfilNome);
+  {
+    const ContaPerfil *pa = perfis_item_ativo();
+    if (pa && pa->nome[0]) compCopiar(st.perfilNome, sizeof st.perfilNome, pa->nome);
+  }
   st.infantil = perfil_infantil_ativo() ? 1 : 0;
 
   if (tela == TELA_LOGIN || !login_concluido() ||

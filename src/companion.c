@@ -1197,6 +1197,19 @@ static void abrir_ws_locked(void) {
   }
 }
 
+static const char *mensagem_erro_parear(int status, const char *erroMsg) {
+  if (status == 403) {
+    if (erroMsg && strstr(erroMsg, "infantil"))
+      return i18n("Disponível apenas em perfis adultos.");
+    return i18n("Entre com sua conta na TV para conectar um celular.");
+  }
+  if (status == 429)
+    return i18n("Muitas tentativas seguidas. Aguarde um momento e tente novamente.");
+  if (status == 404 || status == 503)
+    return i18n("O serviço de celular não está disponível agora.");
+  return i18n("Não foi possível gerar o código agora.");
+}
+
 static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
   const char *c = rr->corpo;
   const char *fim = c ? (c + rr->nCorpo) : NULL;
@@ -1260,9 +1273,11 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
           enfileirar_sessao_locked(agora);
         }
       } else {
-        G.motor.par.estado = (rr->status == 403) ? COMP_PAR_BLOQUEADO : COMP_PAR_ERRO;
+        int bloqueado = (rr->status == 403 &&
+                         (!erroMsg[0] || strstr(erroMsg, "infantil") != NULL));
+        G.motor.par.estado = bloqueado ? COMP_PAR_BLOQUEADO : COMP_PAR_ERRO;
         copiar_str(G.motor.par.erro, sizeof G.motor.par.erro,
-                   erroMsg[0] ? erroMsg : i18n("Não foi possível gerar o código agora."));
+                   mensagem_erro_parear(rr->status, erroMsg));
       }
       break;
 
@@ -1278,7 +1293,9 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
         }
       } else {
         push_aviso_motor(&G.motor,
-                         erroMsg[0] ? erroMsg : i18n("Não foi possível confirmar agora."));
+                         (rr->status == 404)
+                             ? i18n("Este código venceu antes do celular confirmar.")
+                             : i18n("Não foi possível confirmar agora."));
       }
       break;
 

@@ -453,13 +453,77 @@ static void desenhar_cabecalho_modal(GfxRect painel, float a, const char *icone,
   float pad = T21_SHEET_PAD;
   float ix = painel.x + pad;
   float iy = painel.y + 34.0f;
-  TxtLinha tt = txt_linha_bruta(TXT_ILHA_TITULO, titulo, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-  TxtLinha ts = txt_linha_bruta(TXT_G20M, subtitulo, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
+  float maxW = painel.w - pad * 2.0f - 68.0f;
+  TxtLinha tt = txt_linha_corta_bruta(TXT_ILHA_TITULO, titulo,
+                                      T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, maxW);
+  TxtLinha ts = txt_linha_corta_bruta(TXT_G20M, subtitulo,
+                                      T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, maxW);
 
   desenhar_icone_disco(ix + 24.0f, iy + 26.0f, 48.0f, icone, 1, a);
   txt_desenhar_alpha(tt, ix + 64.0f, iy + 2.0f, a);
   if (subtitulo && subtitulo[0])
     txt_desenhar_alpha(ts, ix + 64.0f, iy + 48.0f, T21_TEXT_SECONDARY * a);
+}
+
+static float desenhar_bloco_centralizado(TxtEstilo est, const char *s, float cx, float y,
+                                         float maxW, float lineH, float a, int maxLin) {
+  char linha[320];
+  const char *p = s;
+  int lin = 0;
+  if (!s || !s[0] || maxLin <= 0) return 0.0f;
+  {
+    TxtLinha tudo = txt_linha_bruta(est, s, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
+    if ((float)tudo.w <= maxW) {
+      txt_desenhar_alpha(tudo, cx - (float)tudo.w * 0.5f, y, a);
+      return lineH;
+    }
+  }
+  while (*p && lin < maxLin) {
+    size_t len = 0;
+    while (*p == ' ' || *p == '\t' || *p == '\n') p++;
+    if (!*p) break;
+    while (p[len]) {
+      size_t ws = len;
+      size_t tok, end;
+      while (p[ws] == ' ' || p[ws] == '\t') ws++;
+      if (p[ws] == '\n' || !p[ws]) {
+        if (len == 0 && p[ws] == '\n') len = ws + 1;
+        break;
+      }
+      tok = txt_token_tam(p + ws);
+      if (tok == 0) break;
+      end = ws + tok;
+      if (end >= sizeof linha) break;
+      memcpy(linha, p, end);
+      linha[end] = '\0';
+      if (len > 0 &&
+          (float)txt_linha_bruta(est, linha, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255).w > maxW)
+        break;
+      len = end;
+    }
+    if (len == 0) break;
+    {
+      size_t vis = len;
+      while (vis > 0 && (p[vis - 1] == ' ' || p[vis - 1] == '\t' || p[vis - 1] == '\n')) vis--;
+      if (vis >= sizeof linha) vis = sizeof linha - 1;
+      memcpy(linha, p, vis);
+      linha[vis] = '\0';
+    }
+    {
+      const char *resto = p + len;
+      TxtLinha tl;
+      while (*resto == ' ' || *resto == '\t' || *resto == '\n') resto++;
+      if (lin == maxLin - 1 && *resto) {
+        tl = txt_linha_corta_bruta(est, p, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, maxW);
+      } else {
+        tl = txt_linha_corta_bruta(est, linha, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, maxW);
+      }
+      txt_desenhar_alpha(tl, cx - (float)tl.w * 0.5f, y + (float)lin * lineH, a);
+    }
+    p += len;
+    lin++;
+  }
+  return (float)lin * lineH;
 }
 
 static void desenhar_pill_aviso(float cx, float y, const char *msg, float a) {
@@ -473,11 +537,20 @@ static void desenhar_pill_aviso(float cx, float y, const char *msg, float a) {
   txt_desenhar_alpha(tl, r.x + padX, r.y + (r.h - tl.h) * 0.5f, 0.92f * a);
 }
 
-static void desenhar_rodape_dicas(GfxRect painel, float a) {
-  const char *teclas[] = { "← → ↑ ↓", "OK", i18n("Voltar") };
-  const char *rot[] = { i18n("Navegar"), i18n("Escolher"), i18n("Fechar") };
-  plrui_dicas(teclas, rot, 3, painel.x + painel.w - T21_SHEET_PAD,
-              painel.y + painel.h - 40.0f, 1, 0.90f * a);
+static void desenhar_rodape_dicas(GfxRect painel, float yc, int arrows, float a) {
+  if (arrows >= 2) {
+    const char *teclas[] = { "← → ↑ ↓", "OK", "Voltar" };
+    const char *rot[] = { "Navegar", "Escolher", "Fechar" };
+    plrui_dicas(teclas, rot, 3, painel.x + painel.w - T21_SHEET_PAD, yc, 1, 0.90f * a);
+  } else if (arrows == 1) {
+    const char *teclas[] = { "← →", "OK", "Voltar" };
+    const char *rot[] = { "Navegar", "Escolher", "Fechar" };
+    plrui_dicas(teclas, rot, 3, painel.x + painel.w - T21_SHEET_PAD, yc, 1, 0.90f * a);
+  } else {
+    const char *teclas[] = { "OK", "Voltar" };
+    const char *rot[] = { "Escolher", "Fechar" };
+    plrui_dicas(teclas, rot, 2, painel.x + painel.w - T21_SHEET_PAD, yc, 1, 0.90f * a);
+  }
 }
 
 static void desenhar_gerenciar(float a, Uint32 agora) {
@@ -510,32 +583,33 @@ static void desenhar_gerenciar(float a, Uint32 agora) {
   }
 
   if (U.nDisps == 0) {
-    GfxRect card = { bx, by, bw, 396.0f };
+    GfxRect card = { bx, by, bw, 408.0f };
     float cx = card.x + card.w * 0.5f;
     plrui_material_plano(card, T21_R_ROW, a);
 
     if (companion_carregando_dispositivos()) {
-      TxtLinha tc = txt_linha_bruta(TXT_G20M, i18n("Verificando celulares..."),
-                                    T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-      plrui_anel_solto(cx, card.y + 152.0f, 44.0f, agora, a);
-      txt_desenhar_alpha(tc, cx - tc.w * 0.5f, card.y + 196.0f, T21_TEXT_SECONDARY * a);
+      TxtLinha tc = txt_linha_corta_bruta(TXT_G20M, i18n("Verificando celulares..."),
+                                          T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, card.w - 48.0f);
+      plrui_anel_solto(cx, card.y + 158.0f, 44.0f, agora, a);
+      txt_desenhar_alpha(tc, cx - tc.w * 0.5f, card.y + 202.0f, T21_TEXT_SECONDARY * a);
+      desenhar_rodape_dicas(painel, painel.y + painel.h - 34.0f, 0, a);
     } else {
-      const char *rotCta = i18n("+ Conectar celular");
+      const char *rotCta = i18n("Conectar celular");
       const char *rotVoltar = i18n("Voltar");
       float wCta = plrui_botao_largura(rotCta, "aj_plus");
       float wVol = plrui_botao_largura(rotVoltar, NULL);
       float totW = wCta + T21_CTRL_GAP + wVol;
       float xBtn = cx - totW * 0.5f;
-      float yBtn = card.y + 244.0f;
-      TxtLinha tVazio = txt_linha_bruta(TXT_G26B, i18n("Nenhum celular conectado."),
-                                        T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-      TxtLinha tSub = txt_linha_bruta(TXT_G20M,
-                                      i18n("Conecte um celular para digitar buscas e controlar a TV do sofá."),
-                                      T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
+      float yBtn = card.y + 252.0f;
+      TxtLinha tVazio = txt_linha_corta_bruta(TXT_G26B, i18n("Nenhum celular conectado."),
+                                              T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, card.w - 48.0f);
+      TxtLinha tSub = txt_linha_corta_bruta(TXT_G20M,
+                                            i18n("Conecte um celular para digitar buscas e controlar a TV do sofá."),
+                                            T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, card.w - 48.0f);
 
-      desenhar_icone_disco(cx, card.y + 92.0f, 64.0f, "aj_smartphone", 0, a);
-      txt_desenhar_alpha(tVazio, cx - tVazio.w * 0.5f, card.y + 146.0f, a);
-      txt_desenhar_alpha(tSub, cx - tSub.w * 0.5f, card.y + 188.0f, T21_TEXT_SECONDARY * a);
+      desenhar_icone_disco(cx, card.y + 94.0f, 64.0f, "aj_smartphone", 0, a);
+      txt_desenhar_alpha(tVazio, cx - tVazio.w * 0.5f, card.y + 150.0f, a);
+      txt_desenhar_alpha(tSub, cx - tSub.w * 0.5f, card.y + 192.0f, T21_TEXT_SECONDARY * a);
 
       plrui_botao(xBtn, yBtn, rotCta, "aj_plus", U.parBtnAnim[0], a);
       ponteiro_alvo(xBtn, yBtn, wCta, T21_CTRL_H, ptr_ger_focar, ptr_ger_ativar, 0, 0);
@@ -544,13 +618,14 @@ static void desenhar_gerenciar(float a, Uint32 agora) {
                   U.parBtnAnim[1], a);
       ponteiro_alvo(xBtn + wCta + T21_CTRL_GAP, yBtn, wVol, T21_CTRL_H,
                     ptr_ger_focar, ptr_ger_ativar, 0, 1);
+      desenhar_rodape_dicas(painel, painel.y + painel.h - 34.0f, 1, a);
     }
   } else {
     const float rowH = 90.0f;
     const float rowGap = 12.0f;
     const float listAlt = 396.0f;
     int i;
-    const char *rotAdd = i18n("+ Conectar celular");
+    const char *rotAdd = i18n("Conectar celular");
     const char *rotVol = i18n("Voltar");
     float wAdd = plrui_botao_largura(rotAdd, "aj_plus");
     float wVol = plrui_botao_largura(rotVol, NULL);
@@ -611,7 +686,7 @@ static void desenhar_gerenciar(float a, Uint32 agora) {
     ponteiro_alvo(bx + wAdd + T21_CTRL_GAP, yFoot, wVol, T21_CTRL_H,
                   ptr_ger_focar, ptr_ger_ativar, U.nDisps, 1);
 
-    desenhar_rodape_dicas(painel, a);
+    desenhar_rodape_dicas(painel, yFoot + T21_CTRL_H * 0.5f, 2, a);
   }
 
   if (U.toast[0] && (Sint32)(U.toastAteMs - agora) > 0)
@@ -686,10 +761,10 @@ static void desenhar_parear(float a, Uint32 agora) {
     {
       TxtLinha tN1 = txt_linha_bruta(TXT_G18M, "1", T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
       TxtLinha tN2 = txt_linha_bruta(TXT_G18M, "2", T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-      TxtLinha tUsar = txt_linha_bruta(TXT_G18M, i18n("Usar com"),
-                                       T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-      TxtLinha tLock = txt_linha_bruta(TXT_G18M, i18n("PINs e senhas continuam só na TV."),
-                                       T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
+      TxtLinha tUsar = txt_linha_corta_bruta(TXT_G18M, i18n("Usar com"),
+                                             T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, dirW);
+      TxtLinha tLock = txt_linha_corta_bruta(TXT_G18M, i18n("PINs e senhas continuam só na TV."),
+                                             T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, dirW - 68.0f);
       float yS1 = dirY + 12.0f;
       float yS2 = yS1 + 78.0f;
       float yEsc = yS2 + 86.0f;
@@ -735,7 +810,7 @@ static void desenhar_parear(float a, Uint32 agora) {
     ponteiro_alvo(painel.x + pad + wGer + T21_CTRL_GAP, yFoot, wFec, T21_CTRL_H,
                   ptr_par_rodape_focar, ptr_par_rodape_ativar, 1, 0);
 
-    desenhar_rodape_dicas(painel, a);
+    desenhar_rodape_dicas(painel, yFoot + T21_CTRL_H * 0.5f, 2, a);
     return;
   }
 
@@ -743,7 +818,7 @@ static void desenhar_parear(float a, Uint32 agora) {
   {
     float cx = painel.x + painel.w * 0.5f;
     float cyTop = painel.y + 72.0f;
-    float yBtn = painel.y + painel.h - 122.0f;
+    float yBtn = painel.y + painel.h - 134.0f;
     const char *ico = "aj_smartphone";
     const char *tit = i18n("Conectar um celular");
     const char *sub = "";
@@ -757,10 +832,10 @@ static void desenhar_parear(float a, Uint32 agora) {
       const char *nomeC = U.parInfo.celNome[0] ? U.parInfo.celNome : i18n("Celular");
       TxtLinha tNome = txt_linha_corta_bruta(TXT_G28B, nomeC,
                                              T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, 620);
-      TxtLinha tEsc = txt_linha_bruta(TXT_G18M, esc, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-      TxtLinha tLock = txt_linha_bruta(TXT_G18M, i18n("PINs e senhas continuam só na TV."),
-                                       T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-      GfxRect infoCard = { cx - 320.0f, cyTop + 210.0f, 640.0f, 118.0f };
+      TxtLinha tEsc = txt_linha_corta_bruta(TXT_G18M, esc, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, 580);
+      TxtLinha tLock = txt_linha_corta_bruta(TXT_G18M, i18n("PINs e senhas continuam só na TV."),
+                                             T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, painel.w - 120.0f);
+      GfxRect infoCard = { cx - 320.0f, cyTop + 206.0f, 640.0f, 118.0f };
       tit = i18n("Permitir esta conexão?");
       sub = i18n("Este celular poderá escrever na busca e controlar o que toca na TV.");
       b0 = i18n("Permitir conexão");
@@ -799,7 +874,8 @@ static void desenhar_parear(float a, Uint32 agora) {
     } else if (est == COMP_PAR_BLOQUEADO) {
       ico = "aj_lock";
       tit = i18n("Disponível apenas em perfis adultos.");
-      copiar_ui_str(corpoDyn, sizeof corpoDyn, U.parInfo.erro);
+      if (U.parInfo.erro[0] && strcmp(U.parInfo.erro, tit) != 0)
+        copiar_ui_str(corpoDyn, sizeof corpoDyn, U.parInfo.erro);
       b0 = NULL;
       acentoIco = 0;
     } else {
@@ -814,18 +890,17 @@ static void desenhar_parear(float a, Uint32 agora) {
 
     desenhar_icone_disco(cx, cyTop + 28.0f, 68.0f, ico, acentoIco, a);
     {
-      TxtLinha tTit = txt_linha_bruta(TXT_ILHA_TITULO, tit, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
+      TxtLinha tTit = txt_linha_corta_bruta(TXT_ILHA_TITULO, tit,
+                                            T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, painel.w - 96.0f);
       txt_desenhar_alpha(tTit, cx - tTit.w * 0.5f, cyTop + 80.0f, a);
     }
     if (sub && sub[0]) {
-      txt_bloco_bruto(TXT_G22M, sub, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
-                      painel.x + 140.0f, cyTop + 138.0f, painel.w - 280.0f, 28.0f,
-                      T21_TEXT_SECONDARY * a, 2);
+      desenhar_bloco_centralizado(TXT_G22M, sub, cx, cyTop + 138.0f,
+                                  painel.w - 220.0f, 28.0f, T21_TEXT_SECONDARY * a, 2);
     }
     if (corpoDyn[0]) {
-      txt_bloco_bruto(TXT_G22M, corpoDyn, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
-                      painel.x + 140.0f, cyTop + 148.0f, painel.w - 280.0f, 30.0f,
-                      0.85f * a, 3);
+      desenhar_bloco_centralizado(TXT_G22M, corpoDyn, cx, cyTop + 148.0f,
+                                  painel.w - 220.0f, 30.0f, 0.85f * a, 3);
     }
 
     if (b0) {
@@ -847,12 +922,12 @@ static void desenhar_parear(float a, Uint32 agora) {
       plrui_botao(xb, yBtn, b1, NULL, 1.0f, a);
       ponteiro_alvo(xb, yBtn, w1, T21_CTRL_H, ptr_par_rodape_focar, ptr_par_rodape_ativar, 0, 0);
     }
-    desenhar_rodape_dicas(painel, a);
+    desenhar_rodape_dicas(painel, painel.y + painel.h - 32.0f, b0 ? 1 : 0, a);
   }
 }
 
 static void desenhar_confirmacao(float a) {
-  GfxRect painel = { (NV_TELA_W - 780.0f) * 0.5f, (NV_TELA_H - 420.0f) * 0.5f, 780.0f, 420.0f };
+  GfxRect painel = { (NV_TELA_W - 780.0f) * 0.5f, (NV_TELA_H - 446.0f) * 0.5f, 780.0f, 446.0f };
   float cx = painel.x + painel.w * 0.5f;
   const char *nomeC = U.conf.celNome[0] ? U.conf.celNome : i18n("Celular");
   const char *esc = U.conf.escopoCasa ? i18n("Perfis desta TV") : i18n("Só este perfil");
@@ -861,14 +936,15 @@ static void desenhar_confirmacao(float a) {
   float w0 = plrui_botao_largura(rotAceitar, "aj_check");
   float w1 = plrui_botao_largura(rotRecusar, "aj_x");
   float xb = cx - (w0 + T21_CTRL_GAP + w1) * 0.5f;
-  float yb = painel.y + painel.h - 116.0f;
-  TxtLinha tTit = txt_linha_bruta(TXT_G28B, i18n("Permitir esta conexão?"),
-                                  T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
+  float yb = painel.y + painel.h - 128.0f;
+  float bodyH;
+  TxtLinha tTit = txt_linha_corta_bruta(TXT_G28B, i18n("Permitir esta conexão?"),
+                                        T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, painel.w - 88.0f);
   TxtLinha tNome = txt_linha_corta_bruta(TXT_G23B, nomeC,
                                          T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, 560);
-  TxtLinha tEsc = txt_linha_bruta(TXT_G18M, esc, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-  TxtLinha tLock = txt_linha_bruta(TXT_G18M, i18n("PINs e senhas continuam só na TV."),
-                                   T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
+  TxtLinha tEsc = txt_linha_corta_bruta(TXT_G18M, esc, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, 540);
+  TxtLinha tLock = txt_linha_corta_bruta(TXT_G18M, i18n("PINs e senhas continuam só na TV."),
+                                         T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, painel.w - 88.0f);
 
   t21_ilha_folha(painel, T21_R_MODAL, a);
   ponteiro_alvo(painel.x, painel.y, painel.w, painel.h, NULL, NULL, 0, 0);
@@ -883,12 +959,11 @@ static void desenhar_confirmacao(float a) {
   txt_desenhar_alpha(tEsc, cx - tEsc.w * 0.5f, painel.y + 188.0f + (30.0f - tEsc.h) * 0.5f,
                      0.85f * a);
 
-  txt_bloco_bruto(TXT_G18R,
-                  i18n("Este celular poderá escrever na busca e controlar o que toca na TV."),
-                  T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
-                  painel.x + 80.0f, painel.y + 230.0f, painel.w - 160.0f, 24.0f,
-                  T21_TEXT_SECONDARY * a, 2);
-  txt_desenhar_alpha(tLock, cx - tLock.w * 0.5f, painel.y + 262.0f, T21_TEXT_SUPPORT * a);
+  bodyH = desenhar_bloco_centralizado(
+      TXT_G18R, i18n("Este celular poderá escrever na busca e controlar o que toca na TV."),
+      cx, painel.y + 230.0f, painel.w - 140.0f, 24.0f, T21_TEXT_SECONDARY * a, 2);
+  txt_desenhar_alpha(tLock, cx - tLock.w * 0.5f, painel.y + 230.0f + bodyH + 10.0f,
+                     T21_TEXT_SUPPORT * a);
 
   plrui_botao(xb, yb, rotAceitar, "aj_check", U.confBtnAnim[0], a);
   ponteiro_alvo(xb, yb, w0, T21_CTRL_H, ptr_conf_focar, ptr_conf_ativar, 0, 0);
@@ -897,7 +972,7 @@ static void desenhar_confirmacao(float a) {
               U.confBtnAnim[1], a);
   ponteiro_alvo(xb + w0 + T21_CTRL_GAP, yb, w1, T21_CTRL_H, ptr_conf_focar, ptr_conf_ativar, 1, 0);
 
-  desenhar_rodape_dicas(painel, a);
+  desenhar_rodape_dicas(painel, painel.y + painel.h - 32.0f, 1, a);
 }
 
 void companionui_desenhar(Uint32 agora) {

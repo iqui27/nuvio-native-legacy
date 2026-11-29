@@ -304,6 +304,7 @@ static int  mkHttpSessaoCnt = 0;
 static int  mkHttpParearIniCnt = 0;
 static int  mkHttpPushCnt = 0;
 static int  mkHttpRevogarCnt = 0;
+static int  mkParearErroStatus = 0;
 static char mkUltimoPushBody[1024];
 
 struct DiscordWs {
@@ -329,6 +330,7 @@ static void mk_reset_mocks(int limparDisco) {
   mkHttpParearIniCnt = 0;
   mkHttpPushCnt = 0;
   mkHttpRevogarCnt = 0;
+  mkParearErroStatus = 0;
   mkUltimoPushBody[0] = '\0';
   mkWsAtual = NULL;
   mkWsAberturas = 0;
@@ -481,6 +483,24 @@ int rede_pedir(const RedePedido *p, RedeResposta *out) {
     }
   } else if (strstr(p->url, "/v1/companion/parear/iniciar")) {
     mkHttpParearIniCnt++;
+    if (mkParearErroStatus == 404) {
+      out->status = 404;
+      resp = "{\"erro\":\"rota desconhecida\"}";
+      out->n_corpo = strlen(resp);
+      out->corpo = (char *)malloc(out->n_corpo + 1);
+      strcpy(out->corpo, resp);
+      pthread_mutex_unlock(&mkMtx);
+      return 0;
+    }
+    if (mkParearErroStatus == 429) {
+      out->status = 429;
+      resp = "{\"erro\":\"limite\"}";
+      out->n_corpo = strlen(resp);
+      out->corpo = (char *)malloc(out->n_corpo + 1);
+      strcpy(out->corpo, resp);
+      pthread_mutex_unlock(&mkMtx);
+      return 0;
+    }
     resp = "{\"ok\":1,\"codigo\":\"483921\",\"url\":\"https://j.local/c/483921\","
            "\"pagina\":\"https://j.local/c\",\"expira\":300}";
   } else if (strstr(p->url, "/v1/companion/parear/confirmar")) {
@@ -625,6 +645,21 @@ int main(void) {
   assert(strcmp(mk_disk_get("companion-ativo.txt"), "0") == 0);
   assert(companion_teste_ws_ativo() == 0);
   assert(companion_dispositivos(disps, 4) == 0);
+
+  /* 11. Raw backend error codes never leak untranslated "rota desconhecida" / "limite". */
+  mkParearErroStatus = 404;
+  assert(companion_iniciar_pareamento(0) == 1);
+  rodar_frames(41000u, 20);
+  assert(companion_estado_pareamento(&par) == 1 && par.estado == COMP_PAR_ERRO);
+  assert(strstr(par.erro, "rota desconhecida") == NULL);
+  assert(strcmp(par.erro, "O serviço de celular não está disponível agora.") == 0);
+
+  mkParearErroStatus = 429;
+  assert(companion_iniciar_pareamento(0) == 1);
+  rodar_frames(42000u, 20);
+  assert(companion_estado_pareamento(&par) == 1 && par.estado == COMP_PAR_ERRO);
+  assert(strstr(par.erro, "limite") == NULL);
+  assert(strcmp(par.erro, "Muitas tentativas seguidas. Aguarde um momento e tente novamente.") == 0);
 
   companion_encerrar();
   printf("companion_cliente: ok\n");
@@ -828,7 +863,9 @@ void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn 
 int plrui_tinta(void) { return 255; }
 float plrui_botao_largura(const char *rot, const char *ico) { (void)rot; (void)ico; return 180.0f; }
 float plrui_botao(float x, float y, const char *rot, const char *ico, float foco, float a) {
-  (void)x; (void)y; (void)rot; (void)ico; (void)foco; (void)a; return 180.0f;
+  (void)x; (void)y; (void)foco; (void)a;
+  assert(!(ico && strcmp(ico, "aj_plus") == 0 && rot && rot[0] == '+'));
+  return 180.0f;
 }
 void plrui_material_plano(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; }
 void plrui_linha_foco(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; }
@@ -846,10 +883,17 @@ void plrui_anel_solto(float cx, float cy, float d, Uint32 agora, float a) {
 }
 TxtLinha txt_linha_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a) {
   TxtLinha l = {0};
+  const char *txt = s ? s : "";
   (void)e; (void)r; (void)g; (void)b; (void)a;
-  i18n(s ? s : "");
-  l.w = 120; l.h = 24;
+  i18n(txt);
+  l.w = (int)strlen(txt) * 10; l.h = 24;
   return l;
+}
+size_t txt_token_tam(const char *s) {
+  size_t n = 0;
+  if (!s) return 0;
+  while (s[n] && s[n] != ' ' && s[n] != '\t' && s[n] != '\n') n++;
+  return n;
 }
 TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float maxW) {
   (void)maxW;
@@ -936,6 +980,15 @@ int main(void) {
   ev.key.keysym.sym = SDLK_RETURN; /* Revogar */
   assert(companionui_evento(&ev) == 1);
   assert(uiNDisps == 0);
+
+  /* Error pairing sub-view renders centered wrapped text cleanly without clock overlap. */
+  companionui_abrir_parear();
+  uiPar.estado = COMP_PAR_ERRO;
+  snprintf(uiPar.erro, sizeof uiPar.erro, "%s",
+           "Phone connection isn't available right now because of a long test string.");
+  companionui_atualizar(1.0f, 800u);
+  companionui_desenhar(800u);
+  assert(uiClockOverlap == 0);
 
   printf("companionui_smoke: ok\n");
   return 0;
