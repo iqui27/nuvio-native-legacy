@@ -131,6 +131,37 @@ int main(void) {
   assert(s.search && s.searchEvidencias == 2 && s.evidencias == 2);
   aio_resultados(&s, "{\"streams\":[{\"name\":\"4K\",\"url\":\"https://media.test/v\"}]}");
   assert(s.resultados == 1 && s.search && s.evidencias >= 2 && s.searchEvidencias == 2 && s.estatisticas == 1 && s.erros == 1);
+  // Wave 4 parsers: status marketplace presets/limits/proxy, POST /catalogs, POST /format, POST /health-checks/test.
+  const char *stJson =
+    "{\"success\":true,\"data\":{\"version\":\"2.38.1\",\"channel\":\"stable\","
+    "\"settings\":{\"searchApiDisabled\":false,\"allowP2P\":true,\"proxy\":{\"enabled\":true,\"forced\":true,\"id\":\"mediaflow\"}},"
+    "\"limits\":{\"maxAddons\":15,\"maxCatalogs\":50,\"maxFilters\":25},"
+    "\"presets\":[{\"type\":\"torrentio\",\"name\":\"Torrentio\",\"description\":\"Streams from Torrentio\","
+    "\"supportedServices\":[\"torbox\",\"realdebrid\"],\"supportedResources\":[\"stream\",\"catalog\"],"
+    "\"options\":[{\"id\":\"timeout\",\"name\":\"Timeout\",\"type\":\"number\",\"default\":10000,\"constraints\":{\"min\":1000,\"max\":30000}},"
+    "{\"id\":\"apiKey\",\"name\":\"Key\",\"type\":\"password\",\"default\":\"NEVER_SHOW\",\"secret\":true},"
+    "{\"id\":\"sort\",\"name\":\"Sort\",\"type\":\"select\",\"options\":[{\"value\":\"quality\"},\"seeders\"]}]}],"
+    "\"services\":[{\"id\":\"torbox\",\"name\":\"TorBox\",\"credentials\":[{\"id\":\"apiKey\",\"name\":\"API Key\",\"type\":\"password\",\"secret\":true}]}]}}";
+  aio_status(&s, stJson);
+  assert(s.proxyEnabled == 1 && s.proxyForced == 1 && s.statusPresetCount == 1 && s.statusServiceCount == 1);
+  AioStatusCatalog *sc = calloc(1, sizeof *sc); assert(sc);
+  assert(aio_status_catalog(stJson, sc) && sc->loaded && sc->nPresets == 1 && sc->nServices == 1);
+  assert(!strcmp(sc->presets[0].type, "torrentio") && sc->presets[0].nOptions == 3);
+  assert(sc->presets[0].options[1].secret && !sc->presets[0].options[1].defaultVal[0]);
+  assert(sc->presets[0].options[2].nChoices == 2 && !strcmp(sc->presets[0].options[2].choices[0], "quality"));
+  assert(sc->maxAddons == 15 && sc->proxyForced == 1 && !strcmp(sc->forcedProxyId, "mediaflow"));
+  free(sc);
+  AioRemoteCatalogList *rc = calloc(1, sizeof *rc); assert(rc);
+  assert(aio_parse_catalogs("{\"success\":true,\"data\":[{\"id\":\"top.movies\",\"type\":\"movie\",\"name\":\"Top Movies\",\"addonName\":\"Cinemeta\",\"enabled\":true,\"hideable\":true}]}", rc));
+  assert(rc->ok && rc->count == 1 && !strcmp(rc->items[0].id, "top.movies") && !strcmp(rc->items[0].addonName, "Cinemeta"));
+  free(rc);
+  AioFormatPreview fp;
+  assert(aio_parse_format_preview("{\"success\":true,\"data\":{\"name\":\"4K DV\\nTorrentio\",\"description\":\"12 GB\\nhttps://leak.invalid/tok\"}}", &fp));
+  assert(fp.ok && strstr(fp.name, "4K DV\nTorrentio") && !strstr(fp.description, "leak.invalid"));
+  AioHealthResult *hr = calloc(1, sizeof *hr); assert(hr);
+  assert(aio_parse_health_test("{\"success\":true,\"data\":{\"results\":[{\"name\":\"Torrentio\",\"status\":\"ok\",\"elapsedMs\":38,\"ok\":true},{\"name\":\"Comet\",\"status\":\"error\",\"message\":\"Timeout\",\"ok\":false}]}}", hr));
+  assert(hr->ok && hr->count == 2 && hr->passed == 1 && hr->failed == 1 && !hr->items[1].ok);
+  free(hr);
   puts("aiostreams: URL, authentication, manifest, config, subpath/variant and search inventory passed");
   return 0;
 }
