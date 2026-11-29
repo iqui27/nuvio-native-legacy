@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Bật, tắt và đổi thứ tự từng hàng. Mỗi hàng có thể có thẻ riêng: áp phích dọc, nổi bật ngang, 4:3 và các kiểu khác. Những gì không vừa sẽ chờ trong hàng đợi."),
   T("Limite", "Giới hạn"),
   T("Limite de %d fileiras — coleções não contam", "Giới hạn %d hàng — bộ sưu tập không tính"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "Giới hạn 8 phông chữ đã nhập. Xóa một cái trước khi nhập cái khác."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "Giới hạn 8 cài đặt trước. Xóa cái này để lưu cái khác."),
   T("Limite de espaço do P2P", "Giới hạn dung lượng P2P"),
   T("Limite de fileiras", "Giới hạn hàng"),

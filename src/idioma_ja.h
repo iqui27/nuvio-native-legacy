@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "各列のオンとオフ、順番を変えられます。列ごとにカードを選べます: 縦のポスター、横長の注目、4:3 など。入りきらないものは待ち行列で待ちます。"),
   T("Limite", "上限"),
   T("Limite de %d fileiras — coleções não contam", "上限 %d 行 — コレクションは数えません"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "インポートしたフォントの上限は8件です。別のフォントを取り込む前に1つ削除してください。"),
   T("Limite de 8 presets. Exclua um para salvar outro.", "プリセットは 8 個までです。 1 つを削除して、もう 1 つを保存します。"),
   T("Limite de espaço do P2P", "P2P の容量上限"),
   T("Limite de fileiras", "行数の上限"),

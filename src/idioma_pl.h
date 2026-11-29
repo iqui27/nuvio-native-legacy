@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Włączaj, wyłączaj i zmieniaj kolejność każdego rzędu. Każdy może mieć własną kartę: pionowy plakat, szerokie wyróżnienie, 4:3 i inne. Co się nie mieści, czeka w kolejce."),
   T("Limite", "Limit"),
   T("Limite de %d fileiras — coleções não contam", "Limit %d rzędów — kolekcje się nie liczą"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "Limit 8 zaimportowanych czcionek. Usuń jedną przed zaimportowaniem kolejnej."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "Limit 8 presetów. Usuń jedno, aby zapisać drugie."),
   T("Limite de espaço do P2P", "Limit miejsca dla P2P"),
   T("Limite de fileiras", "Limit rzędów"),

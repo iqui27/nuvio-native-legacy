@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Kapcsold be, ki, és rendezd át az egyes sorokat. Mindegyiknek lehet saját kártyája: álló plakát, széles kiemelés, 4:3 és mások. Ami nem fér el, várólistán vár."),
   T("Limite", "Korlát"),
   T("Limite de %d fileiras — coleções não contam", "%d soros korlát — a gyűjtemények nem számítanak"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "Legfeljebb 8 importált betűtípus. Töröljön egyet egy másik importálása előtt."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "8 preset limit. Töröljön egyet a másik mentéséhez."),
   T("Limite de espaço do P2P", "P2P tárhelykorlát"),
   T("Limite de fileiras", "Sorkorlát"),

@@ -192,12 +192,13 @@ static int rvPrepararReset(void) {
   return rvN;
 }
 static int rvEstiloLegenda(int *ops, int *values, int n) {
-  VideoLegendaEstilo style = *player_leg_estilo(); int changed = 0;
+  player_leg_estilo_carregar();
+  VideoLegendaEstilo style = *player_leg_estilo(); int changed = 0, changedFonte = 0;
   for (int i = 0; i < n; i++) if (ajLegendaPrincipal(ops[i])) {
     changed = 1; int v = values[i];
     switch (ops[i]) {
       case AJ_LEG1_TAMANHO: style.tamanho = v; break;
-      case AJ_LEG1_FONTE: style.familia = v; break;
+      case AJ_LEG1_FONTE: if (v >= 0 && v < TXT_FAMILIA_N) { style.familia = v; changedFonte = 1; } break;
       case AJ_LEG1_COR: style.cor = v; break;
       case AJ_LEG1_OPACIDADE: style.opacidade = leg_opacidade_do_indice(v); break;
       case AJ_LEG1_FUNDO: style.fundo = v; break;
@@ -208,7 +209,14 @@ static int rvEstiloLegenda(int *ops, int *values, int n) {
       case AJ_LEG1_COR_BORDA: style.corBorda = v; break;
     }
   }
-  return !changed || player_leg_estilo_definir(&style, -1);
+  if (!changed) return 1;
+  int prevLocal = legfontes_selecionada(0);
+  if (changedFonte && prevLocal >= 0 && !player_leg_fonte_definir(style.familia)) return 0;
+  if (!player_leg_estilo_definir(&style, changedFonte ? PLR_LEG_FONTE : -1)) {
+    if (changedFonte && prevLocal >= 0) player_leg_fonte_local_definir(prevLocal);
+    return 0;
+  }
+  return 1;
 }
 static int rvAplicar(void) {
   if (pfTravado()) return 0;

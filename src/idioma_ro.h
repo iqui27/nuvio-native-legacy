@@ -4555,6 +4555,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Activează, dezactivează și schimbă ordinea fiecărui rând. Fiecare poate avea cardul lui: afiș vertical, evidențiere lată, 4:3 și altele. Ce nu încape așteaptă la coadă."),
   T("Limite", "Limită"),
   T("Limite de %d fileiras — coleções não contam", "Limită de %d rânduri — colecțiile nu se numără"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "Limită de 8 fonturi importate. Ștergeți unul înainte de a importa altul."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "Limită de 8 presetări. Ștergeți unul pentru a salva altul."),
   T("Limite de espaço do P2P", "Limita de spațiu P2P"),
   T("Limite de fileiras", "Limita de rânduri"),

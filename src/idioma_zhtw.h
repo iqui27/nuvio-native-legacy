@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "開啟、關閉每一行並更改順序。每行可以使用自己的卡片：豎版海報、寬幅精選、4:3 等。放不下的內容在隊列中等待。"),
   T("Limite", "上限"),
   T("Limite de %d fileiras — coleções não contam", "上限 %d 列 — 合集不計入"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "已匯入字體上限為 8 個。匯入其他字體前請先刪除一個。"),
   T("Limite de 8 presets. Exclua um para salvar outro.", "最多 8 個預設。刪除一個以保存另一個。"),
   T("Limite de espaço do P2P", "P2P 空間上限"),
   T("Limite de fileiras", "列數上限"),

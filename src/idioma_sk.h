@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Zapni, vypni a zmeň poradie každého riadku. Každý môže mať svoju kartu: zvislý plagát, široké zvýraznenie, 4:3 a ďalšie. Čo sa nezmestí, čaká v rade."),
   T("Limite", "Limit"),
   T("Limite de %d fileiras — coleções não contam", "Limit %d riadkov — kolekcie sa nepočítajú"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "Limit 8 importovaných písiem. Pred importom ďalšieho jedno odstráňte."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "Limit 8 predvolieb. Ak chcete uložiť ďalšie, odstráňte jeden."),
   T("Limite de espaço do P2P", "Limit miesta pre P2P"),
   T("Limite de fileiras", "Limit riadkov"),

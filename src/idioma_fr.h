@@ -4555,6 +4555,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Activez, désactivez et changez l’ordre de chaque rangée. Chacune peut avoir sa carte : affiche verticale, mise en avant large, 4:3 et autres. Ce qui ne rentre pas attend en file."),
   T("Limite", "Limite"),
   T("Limite de %d fileiras — coleções não contam", "Limite de %d rangées — les collections ne comptent pas"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "Limite de 8 polices importées. Supprimez-en une avant d'en importer une autre."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "Limite de 8 préréglages. Supprimez-en un pour en enregistrer un autre."),
   T("Limite de espaço do P2P", "Limite d'espace P2P"),
   T("Limite de fileiras", "Limite de rangées"),

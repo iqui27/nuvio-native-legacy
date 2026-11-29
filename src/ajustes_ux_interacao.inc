@@ -294,12 +294,16 @@ static void uxAplicar(void) {
   }
   if (!definirValorDireto(uxOp, uxPendente)) {
     uxNotificar(uxOp == AJ_SEEKR_LIGADO && !previaCredencial() ? previaPedirCredencial() :
-                "Não foi possível salvar. O valor anterior foi mantido.");
+                (ajFonte(uxOp) && uxPendente == ajFonteBase(uxOp) + legfontes_n() && legfontes_n() >= LEGFONTES_MAX)
+                  ? "Limite de 8 fontes importadas. Exclua uma antes de importar outra."
+                  : "Não foi possível salvar. O valor anterior foi mantido.");
     return;
   }
+  int importPedido = ajFonte(uxOp) && uxPendente == ajFonteBase(uxOp) + legfontes_n();
   riscoNotar(uxOp, antes);
   uxCancelar();
-  uxNotificar(uxOp == AJ_PERFIL_PESQ ? "Pedido enviado ao perfil." : "Ajuste salvo nesta TV.");
+  if (!importPedido)
+    uxNotificar(uxOp == AJ_PERFIL_PESQ ? "Pedido enviado ao perfil." : "Ajuste salvo nesta TV.");
   // A lista de diferenças permanece estável até sair dela, mesmo após restaurar.
 }
 // Interruptor (Ligado/Desligado): OK troca e grava na hora, sem abrir editor nem
@@ -337,10 +341,6 @@ static void uxCategoriaAlternar(int i) {
   if(i>=0 && i<uxNCategorias)uxCategorias[i].oculta=!uxCategorias[i].oculta;
 }
 static int uxEvento(SDL_Keycode k) {
-  if (triRTL()) {
-    if (k == SDLK_LEFT) k = SDLK_RIGHT;
-    else if (k == SDLK_RIGHT) k = SDLK_LEFT;
-  }
   if (!uxEditor) {
     if(iptvForm.tipo && uxVoltar(k)) { ajIptvVoltar();return 1; }
     return triEvento(k);

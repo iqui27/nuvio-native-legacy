@@ -4555,6 +4555,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Включайте, выключайте и меняйте порядок каждого ряда. У каждого может быть своя карточка: вертикальный постер, широкий баннер, 4:3 и другие. То, что не помещается, ждёт в очереди."),
   T("Limite", "Лимит"),
   T("Limite de %d fileiras — coleções não contam", "Лимит %d рядов — коллекции не учитываются"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "Лимит 8 импортированных шрифтов. Удалите один перед импортом другого."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "Ограничение 8 пресетов. Удалите один, чтобы сохранить другой."),
   T("Limite de espaço do P2P", "Лимит места для P2P"),
   T("Limite de fileiras", "Лимит рядов"),

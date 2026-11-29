@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Nyalakan, matikan, dan ubah urutan setiap baris. Setiap baris bisa punya kartunya sendiri: poster tegak, sorotan lebar, 4:3, dan lainnya. Yang tidak muat menunggu di antrean."),
   T("Limite", "Batas"),
   T("Limite de %d fileiras — coleções não contam", "Batas %d baris — koleksi tidak dihitung"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "Batas 8 font yang diimpor. Hapus satu sebelum mengimpor yang lain."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "Batas 8 preset. Hapus satu untuk menyimpan yang lain."),
   T("Limite de espaço do P2P", "Batas ruang P2P"),
   T("Limite de fileiras", "Batas baris"),

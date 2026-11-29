@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Ligue, desligue e mude a ordem de cada fila. Cada uma pode ter o seu cartão: cartaz vertical, destaque largo, 4:3 e outros. O que não cabe espera na fila de espera."),
   T("Limite", "Limite"),
   T("Limite de %d fileiras — coleções não contam", "Limite de %d filas — as coleções não contam"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "Limite de 8 tipos de letra importados. Apague um antes de importar outro."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "Limite de 8 predefinições. Apague um para guardar outro."),
   T("Limite de espaço do P2P", "Limite de espaço do P2P"),
   T("Limite de fileiras", "Limite de filas"),

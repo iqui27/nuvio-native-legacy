@@ -4555,6 +4555,7 @@
   { "Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Turn each row on or off and change its order. Each one can have its own card: portrait poster, wide spotlight, 4:3 and others. What doesn't fit waits in the queue." },
   { "Limite", "Limit" },
   { "Limite de %d fileiras — coleções não contam", "Limit of %d rows — collections don't count" },
+  { "Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "Limit of 8 imported fonts. Delete one before importing another." },
   { "Limite de 8 presets. Exclua um para salvar outro.", "Limit of 8 presets. Delete one to save another." },
   { "Limite de espaço do P2P", "P2P space limit" },
   { "Limite de fileiras", "Row limit" },

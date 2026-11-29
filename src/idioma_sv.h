@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Slå på, stäng av och ändra ordning på varje rad. Varje rad kan ha sitt eget kort: stående affisch, brett utvalt, 4:3 och fler. Det som inte får plats väntar i kön."),
   T("Limite", "Gräns"),
   T("Limite de %d fileiras — coleções não contam", "Gräns på %d rader — samlingar räknas inte"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "Gräns på 8 importerade teckensnitt. Ta bort ett innan du importerar ett annat."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "Gräns ​​på 8 förinställningar. Ta bort en för att spara en annan."),
   T("Limite de espaço do P2P", "P2P-utrymmesgräns"),
   T("Limite de fileiras", "Radgräns"),

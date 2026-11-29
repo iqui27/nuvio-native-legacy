@@ -114,6 +114,13 @@ char *assrender_marcar_tailandes(const char *txt) {
   return out;
 }
 
+int assrender_pasta_aceita_nome(const char *nome) {
+  return nome &&
+         strcmp(nome, "NotoNaskhArabic-Subset.ttf") != 0 &&
+         strcmp(nome, "NotoSansArabic-Regular-Subset.ttf") != 0 &&
+         strcmp(nome, "NotoSansArabic-Bold-Subset.ttf") != 0;
+}
+
 #ifdef NV_ASS_LIBASS
 #include <SDL2/SDL.h>
 #include <ass/ass.h>
@@ -402,9 +409,9 @@ static void ass_fonte_da_pasta(const char *nome, const void *dados, size_t tam, 
   if (!strcmp(nome, "NotoNaskhArabic-Regular.ttf")) assVistoNaskh = 1;
   if (!strcmp(nome, "NotoNaskhArabic-Bold.ttf")) assNaskhBold = 1;
   if (!strcmp(nome, "NotoSansThai-Regular.ttf")) assVistoThai = 1;
-  /* The UI subset shares the family name but lacks mixed-script glyphs.
-   * Plain subtitles use the verified complete face; leave UI selection intact. */
-  if (!strcmp(nome, "NotoNaskhArabic-Subset.ttf")) return;
+  /* The UI subsets share family names but strip OpenType GSUB/GPOS tables.
+   * Subtitles must use the verified full faces; skip subsets here. */
+  if (!assrender_pasta_aceita_nome(nome)) return;
   ass_add_font(assLib, nome, (const char *)dados, (int)tam);
 }
 #ifdef NV_TPK

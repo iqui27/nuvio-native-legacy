@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Ενεργοποιήστε, απενεργοποιήστε και αλλάξτε τη σειρά κάθε γραμμής. Καθεμία μπορεί να έχει τη δική της κάρτα: όρθια αφίσα, φαρδύ προβεβλημένο, 4:3 και άλλες. Ό,τι δεν χωράει περιμένει στην ουρά."),
   T("Limite", "Όριο"),
   T("Limite de %d fileiras — coleções não contam", "Όριο %d σειρών — οι συλλογές δεν μετρούν"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "Όριο 8 εισαγμένων γραμματοσειρών. Διαγράψτε μία πριν εισαγάγετε άλλη."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "Όριο 8 προεπιλογών. Διαγράψτε ένα για να αποθηκεύσετε ένα άλλο."),
   T("Limite de espaço do P2P", "Όριο χώρου P2P"),
   T("Limite de fileiras", "Όριο σειρών"),

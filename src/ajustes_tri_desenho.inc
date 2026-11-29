@@ -943,7 +943,17 @@ static void triEditorEscolha(GfxRect m) {
     if (val == uxOriginal) { ajIcone("aj_check", dir - 24.0f, r.y + (r.h - 24.0f) * 0.5f, 24.0f, 0.8f); dir -= 36.0f; }
     fv = marcaDoValor(uxOp, o->valores && val < o->n ? o->valores[val] : NULL);
     if (fv >= 0) marca_formato((FormatoMarca)fv, tx, r.y + (r.h - 30.0f) * 0.5f, 30.0f, 1, 1, 1, foco ? 0.9f : 0.6f);
-    else {
+    else if (ajFonte(uxOp)) {
+      int base = ajFonteBase(uxOp), nImp = legfontes_n();
+      TxtEstilo est = AJ_TEXTO(foco ? TXT_V3_LN_B : TXT_V3_LN);
+      float mw = dir - tx - 8.0f;
+      TxtLinha l = (val >= 0 && val < TXT_FAMILIA_N)
+                 ? txt_linha_corta_familia(est, t, AJ_TX, mw, (TxtFamilia)val)
+                 : (val >= base && val < base + nImp)
+                   ? txt_linha_corta_importada(est, t, AJ_TX, mw, val - base)
+                   : ajTxtC(foco ? TXT_V3_LN_B : TXT_V3_LN, t, mw);
+      txt_desenhar_alpha(l, tx, r.y + (r.h - l.h) * 0.5f, indisp ? 0.4f : foco ? 1.0f : 0.82f);
+    } else {
       TxtLinha l = ajTxtC(foco ? TXT_V3_LN_B : TXT_V3_LN, t, dir - tx - 8.0f);
       txt_desenhar_alpha(l, tx, r.y + (r.h - l.h) * 0.5f, indisp ? 0.4f : foco ? 1.0f : 0.82f);
     }

@@ -51,10 +51,13 @@ static void ajustesHashBytes(unsigned long long *h, const void *data, size_t n) 
   const unsigned char *p = data;
   for (size_t i = 0; i < n; i++) { *h ^= p[i]; *h *= 1099511628211ULL; }
 }
+static int ajLegendaValorSync(int op) {
+  return op == AJ_LEG1_FONTE ? player_leg_estilo()->familia : ajLegendaValor(op);
+}
 unsigned long long ajustes_sync_hash(void) {
   unsigned long long h = 1469598103934665603ULL;
   for (int i = 0; i < AJ_N; i++) if (ajustePortavel(i) || ajusteAparelho(i)) {
-    int v = ajLegendaPrincipal(i) ? ajLegendaValor(i) : valor[i];
+    int v = ajLegendaPrincipal(i) ? ajLegendaValorSync(i) : valor[i];
     ajustesHashBytes(&h, &v, sizeof v);
   }
   ajustesHashBytes(&h, notaFontes, sizeof notaFontes);
@@ -79,7 +82,7 @@ static char *ajustesExtras(void) {
   for (int i = 0; i < AJ_N; i++) if (ajustePortavel(i) && !ajusteAparelho(i)) {
     if (i == AJ_TEMA && valor[i] == AJ_TEMA_SEGURO) continue;
     char key[96]; snprintf(key, sizeof key, "c_%s", CHAVE[i]);
-    jsw_ci(&w, key, ajLegendaPrincipal(i) ? ajLegendaValor(i) : valor[i]);
+    jsw_ci(&w, key, ajLegendaPrincipal(i) ? ajLegendaValorSync(i) : valor[i]);
   }
   jsw_obj_fim(&w);
   // These stores contain preferences only, never credentials. Filter legacy
@@ -142,8 +145,12 @@ static int ajustesExtrasAplicar(const char *json, const char *web) {
           acharValor(web, webEnd, chaveConta(i), &p, &end)) continue;
     }
     int novo = limita(i, (int)num);
-    if (ajLegendaPrincipal(i)) { if (novo != ajLegendaValor(i)) mudou += ajLegendaDefinir(i, novo); }
-    else if (valor[i] != novo) { valor[i] = novo; mudou++; }
+    if (ajLegendaPrincipal(i)) {
+      if (i == AJ_LEG1_FONTE) {
+        if (novo >= 0 && novo < TXT_FAMILIA_N && novo != player_leg_estilo()->familia)
+          mudou += player_leg_fonte_definir(novo);
+      } else if (novo != ajLegendaValor(i)) mudou += ajLegendaDefinir(i, novo);
+    } else if (valor[i] != novo) { valor[i] = novo; mudou++; }
   }
   for (int k = 0; k < AJ_SYNC_STORES; k++) {
     char key[24], nome[128] = "";
@@ -174,7 +181,7 @@ static int ajustesExtrasAplicar(const char *json, const char *web) {
   aplicarIdioma(AJ_LEG_LINGUA); aplicarIdioma(AJ_LEG_LINGUA2);
   aplicarIdioma(AJ_AUD_LINGUA); aplicarIdioma(AJ_AUD_LINGUA2);
   if (valor[AJ_IDIOMA] == 0) idiomaEscolhido();
-  txt_definir_fonte_interface((TxtFamilia)valor[AJ_FONTE_UI]);
+  ajFonteInterfaceAplicar();
   if (mudou) gravar();
   return mudou;
 }

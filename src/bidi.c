@@ -65,6 +65,7 @@ static const Letra LETRAS[] = {
   D(0x0645,0xFEE1,0xFEE2,0xFEE3,0xFEE4), D(0x0646,0xFEE5,0xFEE6,0xFEE7,0xFEE8),
   D(0x0647,0xFEE9,0xFEEA,0xFEEB,0xFEEC), R(0x0648,0xFEED,0xFEEE), R(0x0649,0xFEEF,0xFEF0),
   D(0x064A,0xFEF1,0xFEF2,0xFEF3,0xFEF4),
+  R(0x0671,0xFB50,0xFB51),
   // Persian / Urdu with FB50 forms
   D(0x067E,0xFB56,0xFB57,0xFB58,0xFB59), D(0x0686,0xFB7A,0xFB7B,0xFB7C,0xFB7D),
   R(0x0698,0xFB8A,0xFB8B), D(0x06A9,0xFB8E,0xFB8F,0xFB90,0xFB91),
@@ -123,10 +124,16 @@ static int moldar(const unsigned *src, int n, unsigned *dst, TemGlifo tem, void 
     if (!l->tipo) { dst[m++] = forma(l->iso, c, tem, ctx); continue; }
     // previous non-transparent letter: does it join forward into this one?
     for (j = i - 1; j >= 0 && marca_arabe(src[j]); j--) {}
-    if (j >= 0) { const Letra *p = letra(src[j]); prevD = p && p->tipo == J_D; }
+    if (j >= 0) {
+      if (src[j] == 0x200D) prevD = 1;
+      else { const Letra *p = letra(src[j]); prevD = p && p->tipo == J_D; }
+    }
     // next non-transparent letter
     for (j = i + 1; j < n && marca_arabe(src[j]); j++) {}
-    if (j < n) { const Letra *q = letra(src[j]); nextOk = q && q->tipo != 0; }
+    if (j < n) {
+      if (src[j] == 0x200D) nextOk = 1;
+      else { const Letra *q = letra(src[j]); nextOk = q && q->tipo != 0; }
+    }
     if (src[i] == 0x0644 && j < n) {
       unsigned iso, fin;
       if (lamalef(src[j], &iso, &fin) && (!tem || tem(prevD ? fin : iso, ctx))) {
@@ -219,13 +226,21 @@ int bidi_visual_utf8_ex(const char *in, char *out, size_t tam, TemGlifo tem, voi
   // Paragraph direction: first strong character.
   p = 0;
   for (i = 0; i < ncl; i++) if (tp[i] == T_L) { p = 0; break; } else if (tp[i] == T_R) { p = 1; break; }
-  // Number glue: 1,234  12:30  3.5  1/2  and a % after digits.
+  // Number glue: 1,234  12:30  3.5  1/2, Arabic-Indic digits + U+066B/U+066C, and %/unary +/-.
   for (i = 1; i + 1 < ncl; i++) {
     unsigned c = sh[ini[i]];
-    if (tp[i] == T_N && (c == ',' || c == '.' || c == ':' || c == '/') && tp[i - 1] == T_EN && tp[i + 1] == T_EN) tp[i] = T_EN;
+    int num = tp[i - 1] == tp[i + 1] && (tp[i - 1] == T_EN || tp[i - 1] == T_AN);
+    if (tp[i] == T_N && (c == ',' || c == '.' || c == ':' || c == '/' || c == 0x066B || c == 0x066C) && num)
+      tp[i] = tp[i - 1];
   }
   for (i = 1; i < ncl; i++)
     if (tp[i] == T_N && (sh[ini[i]] == '%' || sh[ini[i]] == 0x066A) && (tp[i - 1] == T_EN || tp[i - 1] == T_AN)) tp[i] = tp[i - 1];
+  for (i = 0; i + 1 < ncl; i++) {
+    unsigned c = sh[ini[i]];
+    if (tp[i] == T_N && (c == '+' || c == '-') && (tp[i + 1] == T_EN || tp[i + 1] == T_AN) &&
+        (i == 0 || tp[i - 1] == T_N))
+      tp[i] = tp[i + 1];
+  }
   // W7: a European number after strong L is L.
   { int ult = p ? T_R : T_L;
     for (i = 0; i < ncl; i++) {

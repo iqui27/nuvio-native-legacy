@@ -21,7 +21,9 @@ int legfontes_escolher(int slot, int indice); /* -1 clears custom selection */
 int legfontes_escolher_transacao(int slot, int indice, int (*confirmar)(void *), void *u);
 int legfontes_remover(int indice);
 const char *legfontes_caminho(int slot);
+const char *legfontes_caminho_indice(int indice);
 const char *legfontes_nome_ass(int slot);
+void legfontes_registrar_fechar(void (*fn)(void));
 int legfontes_nome_sfnt(const void *dados, size_t n, char *out, size_t tam);
 unsigned legfontes_revisao(void);
 /* Pure bounded SFNT container validation; FreeType validates the face too. */

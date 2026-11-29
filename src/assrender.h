@@ -120,6 +120,7 @@ int  assrender_ler_pasta_fontes(const char *dir,
                                 void (*cb)(const char *nome, const void *dados,
                                            size_t tam, void *u),
                                 void *u, int *ignorados);
+int  assrender_pasta_aceita_nome(const char *nome);
 
 /* Pasta de fontes do app que o libass le: <base>fonts, ou deploy/app/fonts. */
 void assrender_pasta_fontes_app(const char *base, int wasm, char *out, size_t n);

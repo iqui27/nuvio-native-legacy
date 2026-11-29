@@ -6452,6 +6452,10 @@ void app_atualizar(float dt, Uint32 agora) {
   }
   relogioFocoValidar();
   ajustes_fontes_atualizar();
+  if (tela != TELA_AJUSTES) {
+    const char *fonteAviso = ajustes_fontes_aviso();
+    if (fonteAviso) glem_aviso_curto(i18n(fonteAviso));
+  }
   { static int morno = -1; int ligado = ajustes_retomada_morna();
     if (morno != ligado) { morno = ligado; cacheboost_backend_morno(ligado); }
   }

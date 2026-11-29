@@ -324,6 +324,8 @@ TxtLinha txt_linha_corta(TxtEstilo estilo, const char *s, int r, int g, int b,
                          int a, float maxW);
 TxtLinha txt_linha_corta_familia(TxtEstilo estilo, const char *s, int r, int g,
                                  int b, int a, float maxW, TxtFamilia familia);
+TxtLinha txt_linha_corta_importada(TxtEstilo estilo, const char *s, int r, int g,
+                                   int b, int a, float maxW, int indice);
 
 // ENFASE, so para a legenda ASS. Negrito e italico aqui sao SINTETICOS (o
 // pacote nao embarca face italica); ver a nota longa em linhaFamilia, em

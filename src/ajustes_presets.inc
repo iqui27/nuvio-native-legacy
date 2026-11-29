@@ -60,7 +60,7 @@ static int ajPenSavedSave(const char *name) {
   if(pfTravado() || ajPenSavedCount>=AJ_PEN_SAVED || !name || !*name || strchr(name,'\n') || strchr(name,'\r'))return 0;
   int slot=ajPenSavedCount;
   snprintf(ajPenSavedNames[slot],64,"%s",name);
-  for(int op=0;op<AJ_N;op++)ajPenSavedValues[slot][op]=ajPenPresetStored(op)?uxValorAtual(op):-1;
+  for(int op=0;op<AJ_N;op++)ajPenSavedValues[slot][op]=ajPenPresetStored(op)?(op==AJ_LEG1_FONTE?player_leg_estilo()->familia:uxValorAtual(op)):-1;
   ajPenSavedCount++;
   if(ajPenSavedWrite()) { sync_marcar_ajustes_pendentes_perfil(ajPenSavedProfile);return 1; }
   ajPenSavedCount--;return 0;

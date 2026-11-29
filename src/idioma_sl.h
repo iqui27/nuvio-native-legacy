@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Vklopi, izklopi in spremeni vrstni red vsake vrstice. Vsaka ima lahko svojo kartico: pokončni plakat, široko izpostavljeno, 4:3 in druge. Kar ne gre zraven, čaka v vrsti."),
   T("Limite", "Omejitev"),
   T("Limite de %d fileiras — coleções não contam", "Omejitev %d vrstic — zbirke se ne štejejo"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "Omejitev 8 uvoženih pisav. Pred uvozom druge izbrišite eno."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "Omejitev 8 prednastavitev. Izbrišite eno, da shranite drugo."),
   T("Limite de espaço do P2P", "Omejitev prostora za P2P"),
   T("Limite de fileiras", "Omejitev vrstic"),

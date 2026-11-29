@@ -248,10 +248,16 @@ const char *legfontes_caminho(int slot) {
   int i = legfontes_selecionada(slot);
   return i >= 0 && !access(fontes[i].caminho, R_OK) ? fontes[i].caminho : NULL;
 }
+const char *legfontes_caminho_indice(int indice) {
+  carregar();
+  return indice >= 0 && indice < nFontes && !access(fontes[indice].caminho, R_OK) ? fontes[indice].caminho : NULL;
+}
 const char *legfontes_nome_ass(int slot) {
   int i = legfontes_selecionada(slot);
   return i >= 0 ? fontes[i].nomeAss : "";
 }
+static void (*aoFecharFaces)(void);
+void legfontes_registrar_fechar(void (*fn)(void)) { aoFecharFaces = fn; }
 unsigned legfontes_revisao(void) { return revisao; }
 typedef struct {
   char ids[LEGFONTES_SLOTS][21]; const char *origem, *tomb;
@@ -341,6 +347,7 @@ static int removerInterno(int i) {
   char tomb[800]; snprintf(tomb, sizeof tomb, "%s.excluir", fontes[i].caminho);
   c.origem = fontes[i].caminho; c.tomb = tomb;
   int principal = !strcmp(escolha[0], fontes[i].id);
+  if (aoFecharFaces) aoFecharFaces();
   if (!(principal ? assrender_fonte_local_transacao(NULL, confirmarEscolha, &c) : confirmarEscolha(&c))) return 0;
   memcpy(escolha, c.ids, sizeof escolha);
   lidas = 0; revisao++;

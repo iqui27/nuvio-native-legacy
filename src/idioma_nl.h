@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Zet elke rij aan of uit en verander de volgorde. Elke rij kan een eigen kaart hebben: staande poster, brede uitgelichte, 4:3 en meer. Wat niet past, wacht in de wachtrij."),
   T("Limite", "Limiet"),
   T("Limite de %d fileiras — coleções não contam", "Limiet van %d rijen — collecties tellen niet mee"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "Limiet van 8 geïmporteerde lettertypen. Verwijder er een vóór u een andere importeert."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "Limiet van 8 voorinstellingen. Verwijder er één om een ​​andere op te slaan."),
   T("Limite de espaço do P2P", "P2P-opslaglimiet"),
   T("Limite de fileiras", "Rijlimiet"),

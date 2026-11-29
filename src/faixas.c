@@ -2394,7 +2394,7 @@ static void fontesCtl(GfxRect r, float a, int ativo) {
     float tw = cw - 40.0f - 34.0f;
     const char *nome = importada ? legfontes_nome(i - TXT_FAMILIA_N) : TXT_FAMILIAS_PT[i];
     TxtLinha n = importada
-               ? txt_linha_corta(TXT_G30B, nome, 243, 242, 239, sel ? 255 : 220, tw)
+               ? txt_linha_corta_importada(TXT_G30B, nome, 243, 242, 239, sel ? 255 : 220, tw, i - TXT_FAMILIA_N)
                : txt_linha_corta_familia(TXT_G30B, nome, 243, 242, 239, sel ? 255 : 220, tw, (TxtFamilia)i);
     if (sel) plrui_linha_foco(c, 22.0f, ai); else fundoCtl(c, ai);
     txt_desenhar_alpha(n, c.x + 22.0f, c.y + (c.h - (float)n.h) * 0.5f, ai);

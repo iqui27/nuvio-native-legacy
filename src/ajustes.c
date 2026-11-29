@@ -8024,8 +8024,10 @@ static void conferirPadroes(void) {
   fflush(stdout);
 }
 
+static const char *fonteAvisoPendente;
 static void ajMovReiniciar(void);
 int ajustes_iniciar(void) {
+  fonteAvisoPendente = NULL;
   ajEpgMemoriaAplicar();
   pediuRelogio = 0;
 #ifdef NV_ANDROID
@@ -8122,7 +8124,7 @@ void ajustes_suspender(void){
   if(sessao_logada())sync_iniciar();
   ajIptvLimparForm();teclado_esquecer();pfSaida();
 }
-void ajustes_retomar(void){sair=0;sairArmado=0;screenReveal=0;screenRoute=-1;pediuRelogio=0;}
+void ajustes_retomar(void){fonteAvisoPendente=NULL;sair=0;sairArmado=0;screenReveal=0;screenRoute=-1;pediuRelogio=0;}
 int ajustes_quer_sair(void) { return sair && screenReveal<.002f; }
 int ajustes_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 
@@ -11184,12 +11186,17 @@ static int ajFonteAplicar(int op, int novo) {
   int slot = ajFonteSlot(op), base = ajFonteBase(op), n = legfontes_n();
   int anterior = legfontes_selecionada(slot);
   if (novo >= base && novo < base + n) {
-    int ok = legfontes_escolher(slot, novo - base);
-    if (ok && !slot) player_leg_estilo_tocou(PLR_LEG_FONTE);
+    int ok = slot ? legfontes_escolher(slot, novo - base)
+                  : player_leg_fonte_local_definir(novo - base);
+    if (ok && !slot) { ajLegendaEspelhar(); sync_proteger_ajustes_locais(); }
     if (ok && op == AJ_FONTE_UI) ajFonteInterfaceAplicar();
     return ok;
   }
   if (novo == base + n) {
+    if (n >= LEGFONTES_MAX) {
+      uxNotificar("Limite de 8 fontes importadas. Exclua uma antes de importar outra.");
+      return 0;
+    }
 #ifdef NV_ANDROID
     return legfontes_pedir_importacao(slot);
 #else
@@ -11794,9 +11801,24 @@ static void eventoTela(const SDL_Event *e) {
 }
 
 void ajustes_fontes_atualizar(void) {
+  int sel0Antes = legfontes_selecionada(LEGFONTE_PRINCIPAL);
   const char *fonteStatus = legfontes_atualizar();
+  int sel0Depois = legfontes_selecionada(LEGFONTE_PRINCIPAL);
+  if (fonteStatus && sel0Depois >= 0 && sel0Depois != sel0Antes) {
+    player_leg_fonte_local_definir(sel0Depois);
+    ajLegendaEspelhar();
+    sync_proteger_ajustes_locais();
+  }
   ajFonteInterfaceAplicar();
-  if (fonteStatus) uxNotificar(fonteStatus);
+  if (fonteStatus) {
+    uxNotificar(fonteStatus);
+    fonteAvisoPendente = fonteStatus;
+  }
+}
+const char *ajustes_fontes_aviso(void) {
+  const char *s = fonteAvisoPendente;
+  fonteAvisoPendente = NULL;
+  return s;
 }
 void ajustes_atualizar(float dt, Uint32 agora) {
 #ifndef NV_ANDROID

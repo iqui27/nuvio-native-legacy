@@ -32,6 +32,7 @@ void ajustes_dir(const char *dir);
 void ajustes_evento(const SDL_Event *e);
 void ajustes_atualizar(float dt, Uint32 agora);
 void ajustes_fontes_atualizar(void);
+const char *ajustes_fontes_aviso(void);
 void ajustes_desenhar(Uint32 agora);
 int  ajustes_quer_sair(void);
 // 1 quando a linha "Addons" foi acionada. Lido e zerado na chamada.

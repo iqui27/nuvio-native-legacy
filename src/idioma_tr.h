@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Her satırı aç, kapat ve sırasını değiştir. Her birinin kendi kartı olabilir: dikey afiş, geniş öne çıkan, 4:3 ve diğerleri. Sığmayan sırada bekler."),
   T("Limite", "Sınır"),
   T("Limite de %d fileiras — coleções não contam", "%d satır sınırı — koleksiyonlar sayılmaz"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "İçe aktarılan 8 yazı tipi sınırı. Başka bir tane aktarmadan önce birini silin."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "8 ön ayar sınırı. Diğerini kaydetmek için birini silin."),
   T("Limite de espaço do P2P", "P2P alan sınırı"),
   T("Limite de fileiras", "Satır sınırı"),

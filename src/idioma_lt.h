@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "Įjunk, išjunk ir keisk kiekvienos eilutės tvarką. Kiekviena gali turėti savo kortelę: stačią plakatą, platų išskirtą, 4:3 ir kitas. Kas netelpa, laukia eilėje."),
   T("Limite", "Riba"),
   T("Limite de %d fileiras — coleções não contam", "Riba: %d eilučių — kolekcijos neįskaičiuojamos"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "8 importuotų šriftų limitas. Prieš importuodami kitą, vieną ištrinkite."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "8 išankstinių nustatymų limitas. Ištrinkite vieną, kad išsaugotumėte kitą."),
   T("Limite de espaço do P2P", "P2P vietos riba"),
   T("Limite de fileiras", "Eilučių riba"),

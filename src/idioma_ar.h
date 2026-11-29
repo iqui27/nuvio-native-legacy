@@ -4556,6 +4556,7 @@
   T("Ligue, desligue e mude a ordem de cada fileira. Cada uma pode ter o seu card: cartaz em pé, destaque largo, 4:3 e outros. O que não cabe espera na fila.", "فعّل كل صف أو أوقفه وغيّر ترتيبه. يمكن أن تكون لكل صف بطاقته الخاصة: ملصق عمودي، أو أضواء عريضة، أو 4:3 وغيرها. ما لا يتسع ينتظر في الطابور."),
   T("Limite", "الحد"),
   T("Limite de %d fileiras — coleções não contam", "حد %d صفًا — المجموعات لا تُحتسب"),
+  T("Limite de 8 fontes importadas. Exclua uma antes de importar outra.", "الحد الأقصى هو 8 خطوط مستوردة. احذف واحدا قبل استيراد خط آخر."),
   T("Limite de 8 presets. Exclua um para salvar outro.", "الحد من 8 المسبقة. احذف واحدًا لحفظ الآخر."),
   T("Limite de espaço do P2P", "حد مساحة P2P"),
   T("Limite de fileiras", "حد الصفوف"),
