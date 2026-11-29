@@ -62,6 +62,13 @@ ctx_comentario = varredura.contexto(
     '/* txt_linha(TXT_X, s) */\n// txt_bloco(TXT_X, s)\n#define NOME ',
     len('/* txt_linha(TXT_X, s) */\n// txt_bloco(TXT_X, s)\n#define NOME '))
 assert not varredura.RE_DESENHO.search(ctx_comentario), repr(ctx_comentario)
+def achados_rotulo(txt):
+    return varredura.achar_rotulo_sem_i18n(
+        txt, lambda _pos: 1,
+        lambda texto, pos: varredura.contexto(texto, pos, varredura.cortes_instrucao(texto)),
+        varredura.RE_DESENHO, varredura.RE_NAO_E_TELA, "x.c")
+assert achados_rotulo('snprintf(b, n, "remover %s", ling_nome(c));')
+assert not achados_rotulo('printf("return x %s", ling_nome(c));')
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
 print("ok  vírgulas em subscrito/inicializador e comentários não mudam o contexto")
 

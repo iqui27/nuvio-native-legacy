@@ -387,7 +387,8 @@ def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome
             continue
         ctx = ctx_fn(scan, m.start())
         ctx_original = ctx_fn(sem_comentarios(txt), m.start())
-        if re_desenho.search(ctx) or re_nao_e_tela.search(ctx_original):
+        if (re_desenho.search(ctx) or re_nao_e_tela.search(ctx)
+                or RE_TAG_DIAGNOSTICO.search(ctx_original)):
             continue
         ln = linha_de(m.start())
         if f"{nome_arq}:{ln}" in IGNORAR_FUNCAO:
@@ -447,6 +448,7 @@ RE_CAMPO_NOVIDADES = re.compile(r"\.(?:grupo|nome|frase|subtitulo)\s*=\s*$")
 
 RE_NAO_E_TELA = re.compile(
     r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(f) for f in NAO_E_TELA) + r")")
+RE_TAG_DIAGNOSTICO = re.compile(r"\"(?:\[abrir-diag\]|\[tocar-diag\])\"")
 
 # CABECALHO DE HTTP NAO E TELA, e a forma dele e inconfundivel: "Nome: valor",
 # com o nome em ASCII e hifen. Foi preciso porque a heuristica de portugues casa
@@ -563,8 +565,9 @@ def contexto(txt, i, cortes=None):
     # A clausula do if termina em "{", entao o literal do "return" ficava sem
     # contexto e passava batido (openseekproto.c: os rotulos de fonte
     # compartilhada). O return e parte da mesma instrucao.
-    k = txt.rfind("return", j, i)
-    return sem_comentarios(txt[k:i] if k >= 0 else txt[j:i])
+    base = txt[j:i]
+    k = sem_literais(base).rfind("return")
+    return sem_comentarios(base[k:] if k >= 0 else base)
 
 # NAO E INTERFACE, conferido um a um. Cada entrada aqui e uma decisao, nao um
 # "nao sei o que e": sem esta lista a ferramenta nao pode virar teste, e sem
