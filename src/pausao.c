@@ -20,10 +20,12 @@
 #include "comentordem.h"
 #include "ambiente.h"
 #include "idiomacod.h"
+#include "neste.h"
 #include "tex_cache.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 #include "ponteiro.h"
+#include <ctype.h>
 #include <time.h>
 #include <stdio.h>
 #include <string.h>
@@ -39,7 +41,9 @@
 // para a pilula da ilha, que diz "Pausado". Tudo ancorado na base: o bloco
 // termina a 150 px dela.
 #define PAUSAO_X          96.0f    // mesmo recuo do conteudo do player (PLR_MARGEM)
-#define PAUSAO_BASE      150.0f    // margem inferior da ficha
+#define PAUSAO_BASE      186.0f    // margem inferior da ficha (deixa respiro para a fileira de acoes)
+#define PAUSAO_ACOES_Y   (PAUSAO_BARRA_Y - 72.0f)
+#define PAUSAO_ACOES_H    44.0f
 #define PAUSAO_LARG      900.0f    // largura da sinopse
 #define PAUSAO_LD_SIN     36.0f    // 23 px x 1,55
 #define PAUSAO_SIN_LINHAS     3
@@ -83,6 +87,24 @@ static char   epSinopse[420];  // sinopse do EPISODIO; vazia cai na da serie
 // fica com o ultimo valor enquanto o painel sai, para a arte sair junto dele.
 static Ambiente amb;
 static float    ambAlfa;
+static int      ambOverride;   // 0 = automatico, 1 = forcar ambiente, -1 = forcar quadro
+
+enum { PAC_RETOMAR = 0, PAC_PERDI, PAC_MARCAR, PAC_CENAS, PAC_AMBIENTE, PAC_N };
+static int acaoLista[PAC_N], nAcoes, acaoIdx;
+static int comFoco, comManual = -1, comAtualVisivel, ultimoNCom;
+static int acaoPendente;
+static int nesteProntoSubida;
+
+static void painelResetInteracao(void) {
+  acaoIdx = 0;
+  comFoco = 0;
+  comManual = -1;
+  comAtualVisivel = 0;
+  ultimoNCom = 0;
+  ambOverride = 0;
+  acaoPendente = 0;
+  nesteProntoSubida = 0;
+}
 
 // See pausao.h. Clearing `desdeQuando` makes pausao_atualizar re-arm from NOW
 // on the next frame, which is exactly what the web's schedulePauseOverlay() does.
@@ -93,6 +115,7 @@ void pausao_activity(void) {
 void pausao_dispensar(void) {
   visivel = 0;
   desdeQuando = 0;
+  painelResetInteracao();
 }
 
 void pausao_fechar(void) {
@@ -104,6 +127,8 @@ void pausao_fechar(void) {
   idItem[0] = 0;
   epLinha[0] = 0;
   epSinopse[0] = 0;
+  painelResetInteracao();
+  nAcoes = 0;
 }
 
 int pausao_indice(void) { return cat_indice_vivo(idxItem, idItem); }
@@ -130,6 +155,10 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
   } else if (!ajustes_pausa_comentarios()) {
     pausacom_limpar();   // desligado com o painel de pe: nada fica na tela nem na memoria
   }
+  if (podeSubir && ajustes_pausa_overlay() && ajustes_pausa_elenco() &&
+      imdb && imdb[0] && episodio > 0) {
+    neste_pedir(imdb, temporada, episodio);
+  }
 
   // O ajuste e consultado AQUI e nao na abertura: desligar a opcao com o painel
   // de pe tem de derrubar o painel, e nao valer so no filme seguinte.
@@ -140,13 +169,17 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
     // no meio de uma cena.
     visivel = 0;
     desdeQuando = 0;
+    painelResetInteracao();
   } else {
     if (!desdeQuando) desdeQuando = agora;
     if (!visivel && agora - desdeQuando >= PAUSAO_ESPERA_MS) {
+      painelResetInteracao();
       visivel = 1; comT0 = agora;
       // So entra no painel o que ja chegou: comentario tardio faria a ficha
       // inteira subir 140 px no meio da leitura.
       comProntos = pausacom_n() > 0;
+      nesteProntoSubida = (temporada >= 0 && episodio > 0 && imdb && imdb[0] &&
+                           neste_estado(imdb, temporada, episodio, NULL) == NESTE_PRONTO);
     }
   }
 
@@ -162,8 +195,17 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
     const char *arte = c && c->backdrop[0] ? artehero_url(c) : NULL;
     unsigned ms = agora - comT0;
     int liga = ajustes_pausa_ambiente();
-    GLuint t = ambiente_pedir(ms, liga, arte && arte[0]) ? tex_obter_hero(arte) : 0;
-    ambAlfa = ambiente_passo(&amb, agora, ms, liga, t != 0);
+    if (ambOverride > 0) {
+      GLuint t = (liga && arte && arte[0]) ? tex_obter_hero(arte) : 0;
+      ambAlfa = t ? anim_mola(ambAlfa, 1.0f, dt, NV_MOLA_FOCO)
+                  : anim_mola(ambAlfa, 0.0f, dt, NV_MOLA_DESFOCO);
+    } else if (ambOverride < 0) {
+      ambAlfa = anim_mola(ambAlfa, 0.0f, dt, NV_MOLA_DESFOCO);
+      if (ambAlfa < 0.004f) ambAlfa = 0.0f;
+    } else {
+      GLuint t = ambiente_pedir(ms, liga, arte && arte[0]) ? tex_obter_hero(arte) : 0;
+      ambAlfa = ambiente_passo(&amb, agora, ms, liga, t != 0);
+    }
   } else {
     ambiente_zerar(&amb);
     if (anim <= 0.0f) ambAlfa = 0.0f;
@@ -175,6 +217,19 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
 // recolhidos durante a saida e a barra so voltaria depois do fade.
 int pausao_visivel(void) { return visivel; }
 
+int pausao_consumir_acao(void) {
+  int a = acaoPendente;
+  acaoPendente = 0;
+  return a;
+}
+
+static void passoComentario(int d) {
+  if (ultimoNCom <= 1) return;
+  int base = comManual >= 0 && comManual < ultimoNCom ? comManual : comAtualVisivel;
+  comManual = (base + d + ultimoNCom) % ultimoNCom;
+  comFoco = 1;
+}
+
 int pausao_evento(const SDL_Event *e) {
   SDL_Keycode k;
   if (!visivel || !e || e->type != SDL_KEYDOWN) return PAUSAO_LIVRE;
@@ -184,14 +239,75 @@ int pausao_evento(const SDL_Event *e) {
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
       k == SDLK_DELETE) return PAUSAO_LIVRE;
 
+  if (k == SDLK_SPACE) {
+    visivel = 0;
+    desdeQuando = 0;
+    painelResetInteracao();
+    return PAUSAO_RETOMAR;
+  }
+
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    int d = (k == SDLK_RIGHT) ? 1 : -1;
+    if (comFoco && ultimoNCom > 1) {
+      passoComentario(d);
+      return PAUSAO_INTERNO;
+    }
+    if (nAcoes > 1) {
+      int prox = acaoIdx + d;
+      if (prox >= 0 && prox < nAcoes) acaoIdx = prox;
+      return PAUSAO_INTERNO;
+    }
+    visivel = 0;
+    desdeQuando = 0;
+    painelResetInteracao();
+    return PAUSAO_CONSUMIU;
+  }
+
+  if (k == SDLK_UP) {
+    if (!comFoco && ultimoNCom > 1) {
+      comFoco = 1;
+      if (comManual < 0 || comManual >= ultimoNCom) comManual = comAtualVisivel % ultimoNCom;
+      return PAUSAO_INTERNO;
+    }
+    return PAUSAO_INTERNO;
+  }
+
+  if (k == SDLK_DOWN) {
+    if (comFoco) {
+      comFoco = 0;
+      return PAUSAO_INTERNO;
+    }
+    visivel = 0;
+    desdeQuando = 0;
+    painelResetInteracao();
+    return PAUSAO_CONSUMIU;
+  }
+
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (comFoco && ultimoNCom > 1) {
+      passoComentario(1);
+      return PAUSAO_INTERNO;
+    }
+    int ac = (nAcoes > 0 && acaoIdx >= 0 && acaoIdx < nAcoes) ? acaoLista[acaoIdx] : PAC_RETOMAR;
+    switch (ac) {
+      case PAC_PERDI:  return PAUSAO_PERDI;
+      case PAC_MARCAR: return PAUSAO_MARCAR_CENA;
+      case PAC_CENAS:  return PAUSAO_CENAS;
+      case PAC_AMBIENTE:
+        ambOverride = (ambAlfa > 0.5f) ? -1 : 1;
+        return PAUSAO_INTERNO;
+      case PAC_RETOMAR:
+      default:
+        visivel = 0;
+        desdeQuando = 0;
+        painelResetInteracao();
+        return PAUSAO_RETOMAR;
+    }
+  }
+
   visivel = 0;
   desdeQuando = 0;
-
-  // playerScreen.js:22212 — OK/Play com o painel de pe derruba o painel E
-  // retoma. E o gesto obvio: quem esta olhando a ficha e aperta o centro quer
-  // voltar ao filme, nao so fechar uma caixa.
-  if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)
-    return PAUSAO_RETOMAR;
+  painelResetInteracao();
 
   // Qualquer outra tecla (:22218): derruba o painel e devolve os controles. O
   // relogio dos 5s recomeca sozinho no proximo `pausao_atualizar`, porque
@@ -241,11 +357,41 @@ static float metaPontos(const char *meta, float x, float y, float maxW, float a)
   return (float)txt_linha(TXT_CAPTION2, "Ag", 0, 0, 0, 255).h;
 }
 
-// PONTEIRO (#99): a ficha nao tem item focavel (o player para de registrar os
-// controles com ela no ar). Um alvo na tela inteira, com focar que nao mexe em
-// nada, faz o clique ser o OK de sempre (pausao_evento: derruba a ficha e
-// retoma, o gesto do web) mesmo com a pilula da ilha registrando o dela.
+// PONTEIRO (#99): alvo de fundo na tela inteira para manter a ficha clicavel;
+// as pilulas de acao e setas de comentario registradas depois vencem nos pontos delas.
 static void ponteiroFicha(int a, int b) { (void)a; (void)b; }
+static void ponteiroAcaoFocar(int idx, int b) { (void)b; if (visivel && idx >= 0 && idx < nAcoes) { acaoIdx = idx; comFoco = 0; } }
+static void ponteiroAcaoAtivar(int idx, int b) {
+  int ac;
+  (void)b;
+  if (!visivel || idx < 0 || idx >= nAcoes) return;
+  acaoIdx = idx; comFoco = 0;
+  ac = acaoLista[idx];
+  switch (ac) {
+    case PAC_AMBIENTE: ambOverride = (ambAlfa > 0.5f) ? -1 : 1; break;
+    case PAC_PERDI:    acaoPendente = PAUSAO_PERDI; break;
+    case PAC_MARCAR:   acaoPendente = PAUSAO_MARCAR_CENA; break;
+    case PAC_CENAS:    acaoPendente = PAUSAO_CENAS; break;
+    case PAC_RETOMAR:
+    default:           acaoPendente = PAUSAO_RETOMAR; break;
+  }
+}
+static void ponteiroComPasso(int d, int b) { (void)b; if (visivel) passoComentario(d); }
+
+static int nomesIguais(const char *a, const char *b) {
+  while (*a && *b) {
+    if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return 0;
+    a++; b++;
+  }
+  return *a == *b;
+}
+
+typedef struct {
+  const char *nome;
+  const char *papel;
+  const char *foto;
+  int convidado;
+} PausaoPessoa;
 
 static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena);
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
@@ -261,6 +407,9 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   GLuint logo = 0;
   TxtLinha lEp = { 0 };
   int temEp = 0, temCast, nCom, i;
+  int nPessoas = 0, temConvidado = 0;
+  PausaoPessoa pessoas[PAUSAO_ELENCO_MAX + NESTE_MAX];
+  NesteElenco nel;
   NotasPlano notas;
 
   if (a <= 0.004f) return;
@@ -293,8 +442,8 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 2, 0.0f, 0.80f, 0.78f * a);
   gfx_veu_css((GfxRect){ 0, NV_TELA_H - 300.0f, NV_TELA_W, 300.0f }, 0, 1.0f, 1.0f, 0.60f * a);
 
-  // --- A PILULA DA ILHA diz "Pausado" (hora e "termina as" vem do player) ----
-  if (visivel) { PlrIlhaPedido p;
+  // --- A PILULA DA ILHA diz "Pausado" (nao sobrescreve avisos ou paineis da ilha) ----
+  if (visivel && !(cena && cena->temAviso)) { PlrIlhaPedido p;
     memset(&p, 0, sizeof p);
     p.icone = "pl_pause-f"; p.texto = i18n("Pausado");
     plrilha_pedir(&p); }
@@ -356,14 +505,41 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
                            PAUSAO_LARG, PAUSAO_LD_SIN, 0.0f, PAUSAO_SIN_LINHAS);
     alt += 16.0f + hSin;
   }
-  temCast = c->nElenco > 0 && ajustes_pausa_elenco();
+  for (i = 0; i < c->nElenco && i < PAUSAO_ELENCO_MAX; i++) {
+    if (!c->elenco[i].nome[0]) continue;
+    pessoas[nPessoas].nome = c->elenco[i].nome;
+    pessoas[nPessoas].papel = c->elenco[i].papel;
+    pessoas[nPessoas].foto = c->elenco[i].foto;
+    pessoas[nPessoas].convidado = 0;
+    nPessoas++;
+  }
+  if (epEp > 0 && ajustes_pausa_elenco() && idItem[0] &&
+      (nPessoas > 0 || nesteProntoSubida) &&
+      neste_estado(idItem, epTemp, epEp, &nel) == NESTE_PRONTO && nel.n > 0) {
+    for (i = 0; i < nel.n && nPessoas < PAUSAO_ELENCO_MAX + NESTE_MAX; i++) {
+      int dup = 0, q;
+      if (!nel.p[i].nome[0]) continue;
+      for (q = 0; q < nPessoas; q++)
+        if (nomesIguais(pessoas[q].nome, nel.p[i].nome)) { dup = 1; break; }
+      if (dup) continue;
+      pessoas[nPessoas].nome = nel.p[i].nome;
+      pessoas[nPessoas].papel = nel.p[i].personagem[0] ? nel.p[i].personagem : i18n("Convidado");
+      pessoas[nPessoas].foto = "";
+      pessoas[nPessoas].convidado = 1;
+      nPessoas++;
+      temConvidado = 1;
+    }
+  }
+  temCast = nPessoas > 0 && ajustes_pausa_elenco();
   nCom = comProntos ? pausacom_n() : 0;
+  ultimoNCom = nCom;
+  if (nCom <= 1) { comFoco = 0; comManual = -1; }
   if (nCom > 0) alt += 16.0f + PAUSAO_COM_H;
   if (temCast) alt += 28.0f + 18.0f + 14.0f + PAUSAO_CARTA_H;
   // Escala de interface/texto grande encolhe a tela virtual (escala.h): a ficha
   // REFLUI em vez de sair pelo topo — primeiro cai o comentario, depois o elenco.
   { float teto = NV_TELA_H - PAUSAO_BASE - 24.0f;
-    if (alt > teto && nCom > 0) { alt -= 16.0f + PAUSAO_COM_H; nCom = 0; }
+    if (alt > teto && nCom > 0) { alt -= 16.0f + PAUSAO_COM_H; nCom = 0; comFoco = 0; }
     if (alt > teto && temCast) { alt -= 28.0f + 18.0f + 14.0f + PAUSAO_CARTA_H; temCast = 0; } }
 
   // Sobe 24px entrando. E o unico movimento do painel.
@@ -394,18 +570,20 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   }
 
   // COMENTARIO DO TRAKT: um por vez, o cartao tem altura fixa (duas linhas) para
-  // o painel nao pular a cada troca. Sem comentarios nada e reservado. Desenho do
-  // mockup da issue: disco do Trakt a esquerda, aspas, o texto e, embaixo, "— autor",
-  // a estrela amarela das notas e os pontos da rotacao.
+  // o painel nao pular a cada troca. Com mais de 1 comentario, permite navegar
+  // com CIMA -> ESQUERDA/DIREITA ou pelas setas do ponteiro.
   if (nCom > 0) {
     Uint32 t = agora - comT0;
-    int k = (int)((t / PAUSAO_COM_MS) % (Uint32)nCom);
+    int k = (comManual >= 0 && comManual < nCom) ? comManual : (int)((t / PAUSAO_COM_MS) % (Uint32)nCom);
     float fase = (float)(t % PAUSAO_COM_MS), af = 1.0f;
     PcComentario cm;
-    if (nCom > 1 && fase < PAUSAO_COM_FADE) af = fase / PAUSAO_COM_FADE;
-    else if (nCom > 1 && fase > (float)PAUSAO_COM_MS - PAUSAO_COM_FADE) af = ((float)PAUSAO_COM_MS - fase) / PAUSAO_COM_FADE;
+    comAtualVisivel = k;
+    if (comManual < 0 && nCom > 1 && fase < PAUSAO_COM_FADE) af = fase / PAUSAO_COM_FADE;
+    else if (comManual < 0 && nCom > 1 && fase > (float)PAUSAO_COM_MS - PAUSAO_COM_FADE)
+      af = ((float)PAUSAO_COM_MS - fase) / PAUSAO_COM_FADE;
     y += 16.0f;
-    plrui_cartao((GfxRect){ PAUSAO_X, y, PAUSAO_LARG, PAUSAO_COM_H }, 20.0f, a);
+    if (comFoco) plrui_linha_foco((GfxRect){ PAUSAO_X, y, PAUSAO_LARG, PAUSAO_COM_H }, 20.0f, a);
+    else plrui_cartao((GfxRect){ PAUSAO_X, y, PAUSAO_LARG, PAUSAO_COM_H }, 20.0f, a);
     if (pausacom_obter(k, &cm)) {
       char rodape[64], autor[96];
       float px = PAUSAO_X + PAUSAO_COM_PAD, larg = PAUSAO_LARG - 2.0f * PAUSAO_COM_PAD;
@@ -423,9 +601,9 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
       snprintf(autor, sizeof autor, "\xE2\x80\x94 %s", cm.autor);
       if (cm.nota > 0) snprintf(rodape, sizeof rodape, i18n("%d/10   %d curtidas"), cm.nota, cm.curtidas);
       else snprintf(rodape, sizeof rodape, i18n("%d curtidas"), cm.curtidas);
-      { TxtLinha la = txt_linha_corta(TXT_CAPTION2, autor, 190, 195, 205, 255, 300.0f);
+      { TxtLinha la = txt_linha_corta(TXT_CAPTION2, autor, 190, 195, 205, 255, 280.0f);
         TxtLinha lr = txt_linha(TXT_CAPTION2, rodape, 150, 156, 168, 255);
-        float yr = y + PAUSAO_COM_H - PAUSAO_COM_PAD - (float)lr.h, fx = x0, dotsW = 0.0f;
+        float yr = y + PAUSAO_COM_H - PAUSAO_COM_PAD - (float)lr.h, fx = x0, navW = 0.0f;
         txt_desenhar_alpha(la, fx, yr, ca * 0.95f);
         fx += (float)la.w + 18.0f;
         if (cm.nota > 0) {
@@ -433,7 +611,7 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
           fx += 24.0f;
         }
         txt_desenhar_alpha(lr, fx, yr, ca * 0.9f);
-        if (nCom > 1) dotsW = (float)nCom * 14.0f;
+        if (nCom > 1) navW = 24.0f + (float)nCom * 14.0f + 22.0f;
         // Idioma do comentario quando difere do da interface: o texto e de uma
         // pessoa e nao se traduz, mas se diz por que esta em outra lingua.
         if (cm.lingua[0] && !coment_mesmo_idioma(cm.lingua, idioma_iso(ajustes_idioma()))) {
@@ -442,24 +620,37 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
             tag[q] = (char)((cm.lingua[q] >= 'a' && cm.lingua[q] <= 'z') ? cm.lingua[q] - 32 : cm.lingua[q]);
           tag[q] = 0;
           { TxtLinha lt = txt_linha(TXT_CAPTION2, tag, 132, 138, 150, 255);
-            txt_desenhar_alpha(lt, px + larg - dotsW - (float)lt.w - (dotsW > 0.0f ? 8.0f : 0.0f), yr, ca * 0.9f); }
+            txt_desenhar_alpha(lt, px + larg - navW - (float)lt.w - (navW > 0.0f ? 8.0f : 0.0f), yr, ca * 0.9f); }
         }
-        for (i = 0; nCom > 1 && i < nCom; i++)
-          gfx_cor((GfxRect){ px + larg - (float)(nCom - i) * 14.0f + 6.0f, yr + ((float)lr.h - 8.0f) * 0.5f, 8.0f, 8.0f },
-                  0.5f, .95f, .95f, .97f, a * (i == k ? 0.9f : 0.3f)); }
+        if (nCom > 1) {
+          float yc = yr + (float)lr.h * 0.5f;
+          float sxE = px + larg - navW, sxD = px + larg - 18.0f;
+          float dx0 = sxE + 24.0f;
+          GfxRect rAnt = { sxE, yc - 9.0f, 18.0f, 18.0f };
+          GfxRect rProx = { sxD, yc - 9.0f, 18.0f, 18.0f };
+          gfx_icone(rAnt, "pl_chevron-left", 0.95f, 0.95f, 0.97f, a * (comFoco ? 0.90f : 0.55f));
+          for (i = 0; i < nCom; i++)
+            gfx_cor((GfxRect){ dx0 + (float)i * 14.0f + 3.0f, yc - 4.0f, 8.0f, 8.0f },
+                    0.5f, .95f, .95f, .97f, a * (i == k ? 0.95f : 0.30f));
+          gfx_icone(rProx, "pl_chevron-right", 0.95f, 0.95f, 0.97f, a * (comFoco ? 0.90f : 0.55f));
+          if (visivel) {
+            ponteiro_alvo(rAnt.x - 6.0f, rAnt.y - 6.0f, rAnt.w + 12.0f, rAnt.h + 12.0f, NULL, ponteiroComPasso, -1, 0);
+            ponteiro_alvo(rProx.x - 6.0f, rProx.y - 6.0f, rProx.w + 12.0f, rProx.h + 12.0f, NULL, ponteiroComPasso, 1, 0);
+          }
+        } }
     }
     y += PAUSAO_COM_H;
   }
 
-  // ELENCO: o avatar redondo da pagina do titulo (GFX_AVATAR), nome e papel
-  // centralizados. Sem foto, a inicial sobre #222 — nunca imagem quebrada.
+  // ELENCO + CONVIDADOS: avatar redondo (GFX_AVATAR), nome e papel/tag centralizados.
   if (temCast) {
     float x = PAUSAO_X;
     y += 28.0f;
-    plrui_kicker("Elenco", PAUSAO_X, y, 243, 242, 239, a * 0.45f);
+    plrui_kicker(temConvidado ? "Elenco + convidados deste episódio" : "Elenco",
+                 PAUSAO_X, y, 243, 242, 239, a * 0.45f);
     y += 18.0f + 14.0f;
-    for (i = 0; i < c->nElenco && i < PAUSAO_ELENCO_MAX; i++) {
-      const char *nome = c->elenco[i].nome, *foto = c->elenco[i].foto;
+    for (i = 0; i < nPessoas; i++) {
+      const char *nome = pessoas[i].nome, *foto = pessoas[i].foto, *papel = pessoas[i].papel;
       float cw = PAUSAO_FOTO + PAUSAO_FOTO_VAO - 6.0f;
       GfxRect av = { x + (PAUSAO_FOTO + PAUSAO_FOTO_VAO - 6.0f - PAUSAO_FOTO) * 0.5f, y, PAUSAO_FOTO, PAUSAO_FOTO };
       GLuint tf;
@@ -472,35 +663,100 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
         gfx_tex_aspect_atual = 0.0f;
       } else {
         char ini[5] = {0};
-        gfx_cor(av, 0.5f, 0.133f, 0.133f, 0.133f, a);
+        if (pessoas[i].convidado) gfx_cor(av, 0.5f, 0.125f, 0.141f, 0.196f, a);
+        else gfx_cor(av, 0.5f, 0.133f, 0.133f, 0.133f, a);
         for (int q = 0; q < 4 && nome[q] && (unsigned char)nome[q] >= 0x20; q++) {
           ini[q] = nome[q];
           if ((nome[q] & 0xC0) != 0x80) { if (q) { ini[q] = 0; break; } }
         }
-        { TxtLinha li = txt_linha(TXT_TITULO3, ini, 210, 212, 220, 255);
+        { TxtLinha li = txt_linha(TXT_TITULO3, ini,
+                                  pessoas[i].convidado ? 215 : 210,
+                                  pessoas[i].convidado ? 224 : 212,
+                                  pessoas[i].convidado ? 245 : 220, 255);
           txt_desenhar_alpha(li, av.x + (av.w - li.w) * 0.5f, av.y + (av.h - li.h) * 0.5f, a * 0.9f); }
       }
       { TxtLinha ln = txt_linha_corta(TXT_G19M, nome, 240, 240, 240, 255, cw);
         txt_desenhar_alpha(ln, x + (cw - (float)ln.w) * 0.5f, y + PAUSAO_FOTO + 10.0f, a); }
-      if (c->elenco[i].papel[0]) {
-        TxtLinha lp = txt_linha_corta(TXT_CAPTION2, c->elenco[i].papel, 196, 196, 196, 255, cw);
+      if (papel && papel[0]) {
+        TxtLinha lp = txt_linha_corta(TXT_CAPTION2, papel,
+                                  pessoas[i].convidado ? 224 : 196,
+                                  pessoas[i].convidado ? 196 : 196,
+                                  pessoas[i].convidado ? 138 : 196, 255, cw);
         txt_desenhar_alpha(lp, x + (cw - (float)lp.w) * 0.5f, y + PAUSAO_FOTO + 10.0f + 26.0f, a * 0.95f);
       }
       x += PAUSAO_FOTO + PAUSAO_FOTO_VAO;
     }
   }
 
-  // --- BARRA: a MESMA do OSD, com o tempo acima dela a direita -----------------
+  // --- FILEIRA DE ACOES DISCRETAS NA BASE DA FICHA ---------------------------
+  nAcoes = 0;
+  acaoLista[nAcoes++] = PAC_RETOMAR;
+  if (cena && cena->temPerdi) acaoLista[nAcoes++] = PAC_PERDI;
+  if (cena && cena->temMarcar) acaoLista[nAcoes++] = PAC_MARCAR;
+  if (cena && cena->nCenas > 0) acaoLista[nAcoes++] = PAC_CENAS;
+  if (ajustes_pausa_ambiente() && c->backdrop[0]) acaoLista[nAcoes++] = PAC_AMBIENTE;
+  if (acaoIdx < 0) acaoIdx = 0;
+  if (acaoIdx >= nAcoes) acaoIdx = nAcoes - 1;
+  { float ax = PAUSAO_X, maxAx = NV_TELA_W - PAUSAO_X - 280.0f;
+    float yA = PAUSAO_ACOES_Y + sobe;
+    for (i = 0; i < nAcoes; i++) {
+      int ac = acaoLista[i], focado = visivel && !comFoco && i == acaoIdx;
+      const char *ic = "pl_play-f";
+      char lbl[64];
+      float pw;
+      switch (ac) {
+        case PAC_PERDI:
+          ic = "aj_sparkles";
+          snprintf(lbl, sizeof lbl, "%s", i18n("O que eu perdi?"));
+          break;
+        case PAC_MARCAR:
+          ic = (cena && cena->cenaMarcada) ? "pl_star-f" : "pl_star";
+          snprintf(lbl, sizeof lbl, "%s", i18n((cena && cena->cenaMarcada) ? "Cena marcada" : "Marcar cena"));
+          break;
+        case PAC_CENAS:
+          ic = "pl_bookmark";
+          snprintf(lbl, sizeof lbl, "%s (%d)", i18n("Cenas"), cena ? cena->nCenas : 0);
+          break;
+        case PAC_AMBIENTE:
+          ic = (ambAlfa > 0.5f) ? "aj_eye" : "aj_image";
+          snprintf(lbl, sizeof lbl, "%s", i18n(ambAlfa > 0.5f ? "Ver quadro" : "Ambiente"));
+          break;
+        case PAC_RETOMAR:
+        default:
+          ic = "pl_play-f";
+          snprintf(lbl, sizeof lbl, "%s", i18n("Retomar"));
+          break;
+      }
+      int tinta = focado ? plrui_tinta() : 243;
+      TxtLinha tl = txt_linha(TXT_G19M, lbl, tinta, tinta, tinta, 255);
+      pw = 18.0f + 20.0f + 10.0f + (float)tl.w + 20.0f;
+      if (ax + pw > maxAx) break;
+      GfxRect rp = { ax, yA, pw, PAUSAO_ACOES_H };
+      if (focado) plrui_pilula_foco(rp, a);
+      else plrui_botao_repouso_video(rp, a);
+      { float ir = (ac == PAC_MARCAR && cena && cena->cenaMarcada && !focado) ? 0.96f : tinta / 255.0f;
+        float ig = (ac == PAC_MARCAR && cena && cena->cenaMarcada && !focado) ? 0.77f : tinta / 255.0f;
+        float ib = (ac == PAC_MARCAR && cena && cena->cenaMarcada && !focado) ? 0.25f : tinta / 255.0f;
+        gfx_icone((GfxRect){ ax + 18.0f, yA + (PAUSAO_ACOES_H - 20.0f) * 0.5f, 20.0f, 20.0f },
+                  ic, ir, ig, ib, a * 0.95f); }
+      txt_desenhar_alpha(tl, ax + 18.0f + 20.0f + 10.0f, yA + (PAUSAO_ACOES_H - (float)tl.h) * 0.5f, a);
+      if (visivel) ponteiro_alvo(rp.x, rp.y, rp.w, rp.h, ponteiroAcaoFocar, ponteiroAcaoAtivar, i, 0);
+      ax += pw + 12.0f;
+    } }
+
+  // --- BARRA: a MESMA do OSD, com marcadores e tempo alinhado a direita ------
   if (cena && cena->dur > 0.0f) {
     char t1[24], t2[32], d[24];
     plrui_tempo(t1, sizeof t1, cena->pos);
     plrui_tempo(d, sizeof d, cena->dur);
     snprintf(t2, sizeof t2, "/ %s", d);
     plrui_barra(PAUSAO_X, PAUSAO_BARRA_Y, NV_TELA_W - 2.0f * PAUSAO_X, cena->pos / cena->dur, 0.0f, 0, NULL, 0, a);
+    if (cena->marcas && cena->nMarcas > 0)
+      plrui_barra_marcas(PAUSAO_X, PAUSAO_BARRA_Y, NV_TELA_W - 2.0f * PAUSAO_X, 0, cena->marcas, cena->nMarcas, a);
     { TxtLinha l2 = txt_linha(TXT_ILHA_NOME, t2, 243, 242, 239, 128);
       TxtLinha l1 = txt_linha(TXT_ILHA_NOME, t1, 243, 242, 239, 235);
       float xr = NV_TELA_W - PAUSAO_X - l2.w;
-      float timeY = PAUSAO_BARRA_Y - 52.0f;
+      float timeY = PAUSAO_ACOES_Y + sobe + (PAUSAO_ACOES_H - (float)l1.h) * 0.5f;
       txt_desenhar_alpha(l2, xr, timeY, a);
       txt_desenhar_alpha(l1, xr - 8.0f - l1.w, timeY, a); }
   }

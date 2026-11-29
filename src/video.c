@@ -3102,6 +3102,8 @@ static int fundoVigiar(Uint32 agora) {
   return 1;
 }
 
+int video_webos_retomando(void) { return fundoSusp || fundoRet; }
+
 void video_definir_reconexao(int sim) { reconProxima = sim ? 1 : 0; }
 int video_recarregar(void) {
   double alvo = posNativa;

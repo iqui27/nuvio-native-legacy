@@ -3,6 +3,10 @@
 #include "gfx.h"
 #include "text.h"
 #include "idioma.h"
+#include "pausao.h"
+#include "plrilha.h"
+#define NV_ESCALA_TELA
+#include "escala.h"
 #include <stdio.h>
 
 void ramoverlay_desenhar(uint32_t now, int enabled) {
@@ -23,11 +27,21 @@ void ramoverlay_desenhar(uint32_t now, int enabled) {
                memory.available_kib / 1024.0, memory.total_kib / 1024.0);
     else snprintf(line2, sizeof line2, "%s", i18n("Memória livre da TV: indisponível"));
   }
+  ESCALA_INI();
   TxtLinha l1 = txt_linha(TXT_G19M, line1, 240, 240, 240, 255);
   TxtLinha l2 = txt_linha(TXT_G19M, line2, 220, 220, 220, 255);
   float width = (l1.w > l2.w ? l1.w : l2.w) + 32.0f;
   float height = l1.h + l2.h + 28.0f;
-  gfx_cor((GfxRect){40.0f, 124.0f, width, height}, 0.12f, 0, 0, 0, 0.78f);
-  txt_desenhar_alpha(l1, 56.0f, 136.0f, 1.0f);
-  txt_desenhar_alpha(l2, 56.0f, 140.0f + l1.h, 1.0f);
+  float x = NV_ILHA_MARGEM_D;
+  float y = NV_ILHA_Y + 72.0f;
+  if (pausao_visivel()) {
+    GfxRect ir;
+    x = NV_TELA_W - NV_ILHA_MARGEM_D - width;
+    if (plrilha_rect(&ir)) y = ir.y + ir.h + 14.0f;
+    if (y + height > NV_TELA_H - 160.0f) y = NV_ILHA_Y + 72.0f;
+  }
+  gfx_cor((GfxRect){x, y, width, height}, 12.0f / height, 0.055f, 0.059f, 0.071f, 0.80f);
+  txt_desenhar_alpha(l1, x + 16.0f, y + 12.0f, 1.0f);
+  txt_desenhar_alpha(l2, x + 16.0f, y + 16.0f + (float)l1.h, 1.0f);
+  ESCALA_FIM();
 }
