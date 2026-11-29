@@ -3,6 +3,7 @@
 #include "dados.h"
 #include "perfis.h"
 #include "catalogo.h"
+#include "salvos.h"
 #include "progresso.h"
 #include "descoberta.h"
 #include "idioma.h"
@@ -1015,6 +1016,11 @@ int agenda_montar(void) {
     if (!ci || !ci->naLista || !ehSerieCat(ci) || !ci->imdb[0]) continue;
     poe(ci->imdb, ci->titulo, ci->poster);
   }
+  for (i = 0; i < salvos_n() && nLista < AG_MAX; i++) {
+    const SalvoItem *s = salvos_item(i);
+    if (!s || !s->id[0] || strcmp(s->tipo, "series")) continue;
+    poe(s->id, s->titulo[0] ? s->titulo : NULL, s->poster[0] ? s->poster : NULL);
+  }
 
   // 2. O que o dono esta VENDO: progresso guardado no perfil ativo. Quem esta
   //    no meio da 3a temporada segue a serie sem nunca ter apertado "+".
@@ -1049,7 +1055,12 @@ int agenda_montar(void) {
     int ck = chaveOrdem(&chave), j = i - 1;
     while (j >= 0) {
       int cj = chaveOrdem(&lista[j]);
-      if (cj < ck || (cj == ck && strcmp(lista[j].titulo, chave.titulo) <= 0)) break;
+      int ej = !lista[j].titulo[0], ek = !chave.titulo[0];
+      if (cj < ck) break;
+      if (cj == ck) {
+        if (ej != ek) { if (!ej) break; }
+        else if (strcmp(lista[j].titulo, chave.titulo) <= 0) break;
+      }
       lista[j + 1] = lista[j];
       j--;
     }
@@ -1566,8 +1577,14 @@ static void *fioAgenda(void *arg) {
   // no Cinemeta como antes.
   const char *chave = desc_chave_tmdb_reserva();
   (void)arg;
-  for (i = 0; i < nFila; i++)
+  for (i = 0; i < nFila; i++) {
     buscarSerie(filaImdb[i], filaTit[i], filaPoster[i], filaTmdb[i], chave, filaHoje);
+    if (i == 0 || (i & 1) == 1) {
+      pthread_mutex_lock(&trava);
+      versaoFio++;
+      pthread_mutex_unlock(&trava);
+    }
+  }
   pthread_mutex_lock(&trava);
   fioVivo = 0;
   versaoFio++;

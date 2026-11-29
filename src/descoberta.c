@@ -1026,6 +1026,27 @@ void desc_alvo_busca(const char *base, const char *tipo, const char *id,
   pthread_mutex_unlock(&buscaTrava);
 }
 
+static const char *pularArtigoBusca(const char *s) {
+  static const char *const art[] = {
+    "the ", "an ", "los ", "las ", "les ", "os ", "as ", "el ", "la ", "le ", "a ", "o ", NULL
+  };
+  if (!s) return "";
+  for (int i = 0; art[i]; i++) {
+    size_t len = strlen(art[i]);
+    if (!strncasecmp(s, art[i], len) && s[len]) return s + len;
+  }
+  return s;
+}
+static int tituloCasaExato(const char *titulo, const char *termo) {
+  const char *st, *sq;
+  if (!titulo || !termo || !termo[0]) return 0;
+  if (!strcasecmp(titulo, termo)) return 1;
+  sq = pularArtigoBusca(termo);
+  if (sq != termo) return 0;
+  st = pularArtigoBusca(titulo);
+  return st != titulo && !strcasecmp(st, termo);
+}
+
 // Consulta UM alvo. Devolve quantos itens leu.
 static int consultarAlvo(const AlvoBusca *a, const char *termo,
                          CatItem *saida, int max) {
@@ -1066,7 +1087,7 @@ static int consultarAlvo(const AlvoBusca *a, const char *termo,
     while (it && p) {
       const char *f = js_fim(p);
       if (deMeta(p, f, a->tipo, it)) {
-        int exato = exatos < max && !strcasecmp(it->titulo, termo);
+        int exato = exatos < max && tituloCasaExato(it->titulo, termo);
         snprintf(it->origem, sizeof it->origem, "%s", orig);
         if (exato) {
           int fim = n < max ? n : max - 1;
@@ -3027,7 +3048,7 @@ typedef struct {
 // cauda opcional e reduzida quando CAT_MAX nao deixa folga.
 static int homeVistosReserva(void) {
   int reserva = trakt_ativo() ? 2 * TRAKT_LISTA_MAX : 0;
-  if (ajustes_salvos_no_simkl() && simkl_ativo()) reserva += 300;
+  if (simkl_ativo()) reserva += 300;
   if (ajustes_jellyfin_ligado() && servidores_conectado()) reserva += SRV_ITENS_MAX;
   return reserva;
 }
@@ -5823,16 +5844,15 @@ static void *montar(void *u) {
       free(saved);
     }
   }
-  // PLAN TO WATCH DO SIMKL (issue #110), SO QUANDO O "+" SALVA LA. E a mesma
-  // marca naLista da watchlist do Trakt, entao o painel de Salvos e a aba
-  // Salvos da Biblioteca mostram o Plan to Watch sem saber de onde ele veio.
-  // Quem so vinculou o Simkl para a aba Listas nao ve o Plan to Watch
-  // misturado nos Salvos sem ter pedido — e nao paga os dois GETs.
+  // PLAN TO WATCH DO SIMKL (issue #110, destravado em Para ver na 2.1): entra no
+  // catalogo sempre que o Simkl esta vinculado, assim como o Trakt ja entra
+  // independente do destino do "+" — a Biblioteca 2.1 une todas as origens
+  // e marca listaFontes por fonte para o filtro e o Painel Salvos separarem.
   //
   // TITULO QUE JA ESTA NO LOTE (na watchlist do Trakt, ou numa fileira) SO
   // GANHA A MARCA, nao entra de novo: dois CatItem com o mesmo imdb poriam o
   // titulo duas vezes na Biblioteca.
-  if (ajustes_fonte_biblioteca() == AJ_SALVOS_SIMKL) {
+  if (simkl_ativo() || ajustes_fonte_biblioteca() == AJ_SALVOS_SIMKL) {
     // DIRETO NO LOTE, e nao num vetor a parte: 300 CatItem sao 4,7 MB, e a
     // Samsung roda com teto de 128 MiB. O lote ja cresce por GARANTE; os
     // repetidos saem na compactacao logo abaixo.

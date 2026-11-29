@@ -351,6 +351,52 @@ static void testeEscrita(void) {
             !strcmp(envCorpo, "{\"movies\":[{\"ids\":{\"imdb\":\"tt0111161\"}}]}"),
             "titulo vai para a lista escolhida (%s %s)", envUrl, envCorpo);
     lstesc_consumir(); }
+  // Novo CRUD: privacidade, renomear, remover item, apagar e espelho local.
+  CONFERE(lstesc_corpo_privacidade(c, sizeof c, 1) && !strcmp(c, "{\"privacy\":\"private\"}"),
+          "corpo privacidade private (%s)", c);
+  CONFERE(lstesc_corpo_privacidade(c, sizeof c, 0) && !strcmp(c, "{\"privacy\":\"public\"}"),
+          "corpo privacidade public (%s)", c);
+  CONFERE(lstesc_corpo_renomear(c, sizeof c, "Novo \"Nome\"") &&
+          !strcmp(c, "{\"name\":\"Novo \\\"Nome\\\"\"}"), "corpo renomear (%s)", c);
+  CONFERE(!lstesc_corpo_renomear(c, sizeof c, ""), "renomear vazio recusado");
+
+  CONFERE(lstesc_privacidade(77, 0) == 1, "privacidade dispara");
+  lstesc_teste_esperar();
+  CONFERE(!strcmp(envMetodo, "PUT") && !strcmp(envUrl, "https://api.trakt.tv/users/me/lists/77") &&
+          !strcmp(envCorpo, "{\"privacy\":\"public\"}") && lstesc_consumir() == LSTESC_OK,
+          "PUT privacidade (%s %s %s)", envMetodo, envUrl, envCorpo);
+
+  CONFERE(lstesc_renomear(77, "Renomeada") == 1, "renomear dispara");
+  lstesc_teste_esperar();
+  CONFERE(!strcmp(envMetodo, "PUT") && !strcmp(envUrl, "https://api.trakt.tv/users/me/lists/77") &&
+          !strcmp(envCorpo, "{\"name\":\"Renomeada\"}") && lstesc_consumir() == LSTESC_OK,
+          "PUT renomear (%s %s %s)", envMetodo, envUrl, envCorpo);
+
+  CONFERE(lstesc_remover_item(77, "tt0111161", "movie") == 1, "remover item dispara");
+  lstesc_teste_esperar();
+  CONFERE(!strcmp(envMetodo, "POST") &&
+          !strcmp(envUrl, "https://api.trakt.tv/users/me/lists/77/items/remove") &&
+          !strcmp(envCorpo, "{\"movies\":[{\"ids\":{\"imdb\":\"tt0111161\"}}]}") &&
+          lstesc_consumir() == LSTESC_OK,
+          "POST remove item (%s %s)", envMetodo, envUrl);
+
+  CONFERE(lstesc_apagar(77) == 1, "apagar lista dispara");
+  lstesc_teste_esperar();
+  CONFERE(!strcmp(envMetodo, "DELETE") && !strcmp(envUrl, "https://api.trakt.tv/users/me/lists/77") &&
+          !envCorpo[0] && lstesc_consumir() == LSTESC_OK,
+          "DELETE lista (%s %s)", envMetodo, envUrl);
+
+  { LstLista l;
+    lst_ler_trakt("[{\"name\":\"Orig\",\"ids\":{\"trakt\":77,\"slug\":\"orig\"},\"privacy\":\"private\"}]", 0);
+    lst_minhas_teste("[{\"name\":\"Orig\",\"ids\":{\"trakt\":77,\"slug\":\"orig\"},\"privacy\":\"private\"}]");
+    lst_nome_atualizar(77, "Atualizada");
+    lst_privacidade_atualizar(77, 0);
+    CONFERE(lst_lista(0) && !strcmp(lst_lista(0)->titulo, "Atualizada") && lst_lista(0)->privada == 0,
+            "espelho local atualiza nome e privacidade na grade");
+    CONFERE(lst_minha(0, &l) && !strcmp(l.titulo, "Atualizada") && l.privada == 0,
+            "espelho local atualiza nome e privacidade em minhas");
+    lst_remover_local(77);
+    CONFERE(lst_minhas_n() == 0 && lst_n() == 0, "remover local apaga de tabs e minhas"); }
   CONFERE(!lstesc_descricao(0, "x") && !lstesc_criar("", "", 0), "id 0 e nome vazio recusados");
   lstesc_teste_envio(NULL);
   CONFERE(!lstesc_criar("X", "", 0), "sem token nao escreve");

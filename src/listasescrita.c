@@ -82,6 +82,22 @@ int lstesc_corpo_nota(char *dst, size_t n, const char *nota) {
   return 1;
 }
 
+int lstesc_corpo_privacidade(char *dst, size_t n, int privada) {
+  int k;
+  if (!dst || !n) return 0;
+  k = snprintf(dst, n, "{\"privacy\":\"%s\"}", privada ? "private" : "public");
+  return k > 0 && (size_t)k < n;
+}
+
+int lstesc_corpo_renomear(char *dst, size_t n, const char *nome) {
+  int k;
+  if (!nome || !*nome || !dst || n < 10) return 0;
+  k = snprintf(dst, n, "{\"name\":");
+  if ((k = aspas(dst, n, (size_t)k, nome)) < 0 || (size_t)k + 2 > n) return 0;
+  dst[k] = '}'; dst[k + 1] = 0;
+  return 1;
+}
+
 int lstesc_corpo_item(char *dst, size_t n, const char *imdb, const char *tipo, const char *nota) {
   char id[40];
   int k;
@@ -145,17 +161,20 @@ static int envioReal(const char *metodo, const char *url, const char *corpo, cha
   *resp = NULL;
   if (!trakt_cabecalhos(cab, aut, sizeof aut, chave, sizeof chave)) return 0;
   for (k = 0; cab[k]; k++) ;
-  cab[k++] = "Content-Type: application/json";
+  if (corpo && corpo[0]) cab[k++] = "Content-Type: application/json";
   cab[k] = NULL;
 #ifdef __EMSCRIPTEN__
-  if (!strcmp(metodo, "PUT"))
+  if (!strcmp(metodo, "DELETE"))
+    *resp = rede_apagar(url, 20, cab, &status);
+  else if (!strcmp(metodo, "PUT"))
     *resp = rede_putar_st(url, 20, cab, corpo, &status);
   else
     *resp = rede_postar_st(url, 20, cab, corpo, &status);
 #else
   memset(&q, 0, sizeof q);
   q.metodo = metodo; q.url = url; q.cabecalhos = cab;
-  q.corpo = corpo; q.n_corpo = strlen(corpo);
+  q.corpo = (corpo && corpo[0]) ? corpo : NULL;
+  q.n_corpo = q.corpo ? strlen(q.corpo) : 0;
   q.prazo_ms = 20000;
   memset(&r, 0, sizeof r);
   ok = rede_pedir(&q, &r);
@@ -188,6 +207,11 @@ static void *fio(void *u) {
           naoEncontrado = 1;
       }
     if (naoEncontrado) ok = 0;
+  } else if (ok && e->qual == LSTESC_REMOVER_ITEM && resp && resp[0]) {
+    const char *tipo = strstr(e->corpo, "\"shows\":") ? "shows" : "movies";
+    char grupo[900];
+    if (js_bruto(resp, NULL, "deleted", grupo, sizeof grupo) &&
+        js_num(grupo, NULL, tipo, 0) < 1) ok = 0;
   }
   printf("[listas] escrita %d %s -> %s (HTTP %d)\n", e->qual, e->metodo, ok ? "confirmada" : "falhou", st);
   fflush(stdout);
@@ -258,6 +282,34 @@ int lstesc_nota(long id, long itemId, const char *nota) {
   if (id <= 0 || itemId <= 0 || !lstesc_corpo_nota(c, sizeof c, nota)) return 0;
   snprintf(u, sizeof u, "https://api.trakt.tv/users/me/lists/%ld/items/%ld", id, itemId);
   return disparar(LSTESC_NOTA, id, "PUT", u, c);
+}
+
+int lstesc_remover_item(long id, const char *imdb, const char *tipo) {
+  char c[900], u[120];
+  if (id <= 0 || !lstesc_corpo_item(c, sizeof c, imdb, tipo, NULL)) return 0;
+  snprintf(u, sizeof u, "https://api.trakt.tv/users/me/lists/%ld/items/remove", id);
+  return disparar(LSTESC_REMOVER_ITEM, id, "POST", u, c);
+}
+
+int lstesc_privacidade(long id, int privada) {
+  char c[64], u[100];
+  if (id <= 0 || !lstesc_corpo_privacidade(c, sizeof c, privada)) return 0;
+  snprintf(u, sizeof u, "https://api.trakt.tv/users/me/lists/%ld", id);
+  return disparar(LSTESC_PRIVACIDADE, id, "PUT", u, c);
+}
+
+int lstesc_renomear(long id, const char *nome) {
+  char c[400], u[100];
+  if (id <= 0 || !lstesc_corpo_renomear(c, sizeof c, nome)) return 0;
+  snprintf(u, sizeof u, "https://api.trakt.tv/users/me/lists/%ld", id);
+  return disparar(LSTESC_RENOMEAR, id, "PUT", u, c);
+}
+
+int lstesc_apagar(long id) {
+  char u[100];
+  if (id <= 0) return 0;
+  snprintf(u, sizeof u, "https://api.trakt.tv/users/me/lists/%ld", id);
+  return disparar(LSTESC_APAGAR, id, "DELETE", u, "");
 }
 
 int lstesc_estado(void) { return estado; }

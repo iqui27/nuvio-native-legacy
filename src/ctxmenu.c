@@ -584,7 +584,7 @@ static void montar(void) {
              : (tituloSalvo(ci) ? "Remover dos Salvos" : "Salvar"),
            OP_LISTA);
     // Listas do Trakt: so com conta e so onde a lista aceita o tipo (filme/serie).
-    if (!doPainel && !doSocial && trakt_ativo() &&
+    if (!doSocial && trakt_ativo() &&
         (!strcmp(ci->tipo, "movie") || !strcmp(ci->tipo, "series")))
       juntar("Adicionar a uma lista", OP_ADD_LISTA);
   }
@@ -628,7 +628,12 @@ static void montar(void) {
   // assistido): esta e a de baixo sao acoes do cartaz da home.
   // "A SEGUIR" TAMBEM (#203): o proximo episodio tem progresso 0 e a condicao
   // antiga nunca o oferecia; sem a opcao ele nao saia da fileira.
-  if (!doPainel && !ci->rewatch && (ci->progresso > 0 || itemASeguir(ci)) && ci->imdb[0]) {
+  // No painel de Salvos tambem oferece "Tirar de Continuar assistindo" para
+  // itens com progresso (lendo inclusive copiaPainel caso a copia do catalogo
+  // venha da watchlist sem barra de progresso).
+  if (!doSocial && !ci->rewatch &&
+      (ci->progresso > 0 || (doPainel && copiaPainel.progresso > 0) || itemASeguir(ci)) &&
+      ci->imdb[0]) {
     juntar("Tirar de Continuar assistindo", OP_TIRAR_CONTINUAR);
   }
   if (!doPainel && ci->imdb[0] &&
@@ -1280,6 +1285,10 @@ static void aplicar(void) {
       char imdb[sizeof ci->imdb];
       int temp = ci->temporada, ep = ci->episodio;
       char tit[sizeof ci->titulo];
+      if (doPainel && !temp && !ep && (copiaPainel.temporada || copiaPainel.episodio)) {
+        temp = copiaPainel.temporada;
+        ep = copiaPainel.episodio;
+      }
       snprintf(imdb, sizeof imdb, "%s", ci->imdb);
       snprintf(tit, sizeof tit, "%s", ci->titulo);
       // Efeito local e imediato, ANTES da rede: zera o que a legenda desenha
@@ -1480,8 +1489,8 @@ void ctx_evento(const SDL_Event *e) {
   // efeito de aperta-los era sumir. Somado a guarda de aplicar() logo acima,
   // era a metade visivel do "nao faz nada" no botao de desmarcar.
   if (operacao != CTX_OP_NENHUMA && estadoOperacao == CTX_PENDENTE) return;
-  if (modoInline() && k == SDLK_LEFT)  { if (foco > 0) foco--; return; }
-  if (modoInline() && k == SDLK_RIGHT) { if (foco + 1 < nOps) foco++; return; }
+  if (modoInline() && pagina == 0 && k == SDLK_LEFT)  { if (foco > 0) foco--; return; }
+  if (modoInline() && pagina == 0 && k == SDLK_RIGHT) { if (foco + 1 < nOps) foco++; return; }
   if (k == SDLK_UP) {
     if (foco > 0) foco--;
     else if (pagina == 3 && pickIni > 0) { pickIni--; montar(); }
@@ -2242,29 +2251,42 @@ float ctx_inline_t(void) { return modoInline() ? (anim < 0.0f ? 0.0f : anim > 1.
 static CtxInfoEstado estInline(const CatItem *ci) {
   CtxInfoEstado e; e.salvo = tituloSalvo(ci); e.visto = historicoDe(ci); return e;
 }
-// Rotulo CURTO da pilula (o menu flutuante usa o longo): cabe sem reticencias.
+// Rotulo da pilula inline: curto no que ja e obvio no cartao, claro nas acoes
+// extras habilitadas no painel.
 static const char *pilulaRot(int i, const CatItem *ci) {
   switch (ops[i].acao) {
-    case OP_LISTA:     return tituloSalvo(ci) ? "Remover" : "Salvar";
-    case OP_ASSISTIDO: return historicoDe(ci) == 1 ? "Não assistido" : "Assistido";
-    case OP_CATEGORIA: return "Categoria";
-    default:           return ops[i].rot;
+    case OP_LISTA:           return tituloSalvo(ci) ? "Remover" : "Salvar";
+    case OP_ADD_LISTA:       return "Adicionar a uma lista";
+    case OP_ASSISTIDO:       return historicoDe(ci) == 1 ? "Não assistido" : "Assistido";
+    case OP_CATEGORIA:       return "Categoria";
+    case OP_TIRAR_CONTINUAR: return "Tirar de Continuar";
+    default:                 return ops[i].rot;
   }
+}
+static int inlineLayoutPills(const CatItem *ci, float w, float faixaH, float hi, GfxRect *out) {
+  const float gap = 10.0f;
+  float cx = IL_PAD + 6.0f, cw = w - 2.0f * (IL_PAD + 6.0f);
+  float py = IL_PAD + faixaH + 14.0f + hi + 14.0f;
+  float x = cx, y = py;
+  int rows = 1, col = 0;
+  for (int i = 0; i < nOps; i++) {
+    float pw = 20.0f + 10.0f + (float)txt_linha(TXT_CAPTION2, pilulaRot(i, ci), 255, 255, 255, 255).w + 26.0f;
+    if (pw > cw) pw = cw;
+    if (col > 0 && x + pw > cx + cw + 0.5f) {
+      x = cx;
+      y += IL_PILULA + gap;
+      rows++;
+      col = 0;
+    }
+    if (out) out[i] = (GfxRect){ x, y, pw, IL_PILULA };
+    x += pw + gap;
+    col++;
+  }
+  return rows;
 }
 #ifdef NV_TOUCH_UI
 static void inlineAcoes(const CatItem *ci, float w, float faixaH, float hi, GfxRect *r) {
-  const float gap = 10, cw = w - 2 * (IL_PAD + 6);
-  float nat[CTX_MAX], total = 0, k = 1, x = IL_PAD + 6;
-  for (int i = 0; i < nOps; i++) {
-    nat[i] = 20 + 10 + (float)txt_linha(TXT_CAPTION2, pilulaRot(i, ci), 255, 255, 255, 255).w + 22;
-    total += nat[i];
-  }
-  total += gap * (nOps > 1 ? nOps - 1 : 0);
-  if (total > cw) k = (cw - gap * (nOps > 1 ? nOps - 1 : 0)) / (total - gap * (nOps > 1 ? nOps - 1 : 0));
-  for (int i = 0; i < nOps; i++) {
-    r[i] = (GfxRect){x, IL_PAD + faixaH + 14 + hi + 14, nat[i] * k, IL_PILULA};
-    x += r[i].w + gap;
-  }
+  inlineLayoutPills(ci, w, faixaH, hi, r);
 }
 int ctx_inline_foco_rect(float w, float faixaH, GfxRect *r) {
   const CatItem *ci = itemAtual();
@@ -2278,10 +2300,15 @@ int ctx_inline_foco_rect(float w, float faixaH, GfxRect *r) {
 float ctx_inline_altura(float w, float faixaH) {
   const CatItem *ci = itemAtual();
   CtxInfoEstado e;
+  float hi;
+  int rows;
   if (!ci || !modoInline()) return 0.0f;
   e = estInline(ci);
-  return IL_PAD + faixaH + 14.0f + ctxinfo_compacto(ci, &e, 0, 0, w - 2.0f * (IL_PAD + 6.0f), 0, 0) +
-         14.0f + IL_PILULA + IL_PAD;
+  hi = ctxinfo_compacto(ci, &e, 0, 0, w - 2.0f * (IL_PAD + 6.0f), 0, 0);
+  rows = inlineLayoutPills(ci, w, faixaH, hi, NULL);
+  if (rows < 1) rows = 1;
+  return IL_PAD + faixaH + 14.0f + hi + 14.0f
+       + (float)rows * IL_PILULA + (float)(rows - 1) * 10.0f + IL_PAD;
 }
 void ctx_inline_desenhar(float x, float y, float w, float faixaH, float a) {
 #ifdef NV_TOUCH_UI
@@ -2291,7 +2318,8 @@ void ctx_inline_desenhar(float x, float y, float w, float faixaH, float a) {
 #endif
   const CatItem *ci = itemAtual();
   CtxInfoEstado e;
-  float cx = x + IL_PAD + 6.0f, cw = w - 2.0f * (IL_PAD + 6.0f), py, hi, gap = 10.0f;
+  GfxRect acoes[CTX_MAX];
+  float cx = x + IL_PAD + 6.0f, cw = w - 2.0f * (IL_PAD + 6.0f), hi;
   int i;
   float ar, ag, ab;
   if (!ci || !modoInline() || a < 0.01f) return;
@@ -2299,57 +2327,43 @@ void ctx_inline_desenhar(float x, float y, float w, float faixaH, float a) {
   logotitulo_desenhar(ci, ci->titulo, TXT_ILHA_NOME, cx + 6.0f, y + IL_PAD + faixaH - 16.0f - 52.0f,
                       300.0f, 52.0f, cw - 12.0f, a);
   hi = ctxinfo_compacto(ci, &e, cx, y + IL_PAD + faixaH + 14.0f, cw, a, 1);
-  py = y + IL_PAD + faixaH + 14.0f + hi + 14.0f;
   ajustes_acento(&ar, &ag, &ab);
-#ifdef NV_TOUCH_UI
-  GfxRect phoneAcoes[CTX_MAX];
-  if (telefoneui_ativo()) inlineAcoes(ci, w, faixaH, hi, phoneAcoes);
-#endif
-  { float nat[CTX_MAX], tot = 0.0f, k = 1.0f, px = cx;
-    for (i = 0; i < nOps; i++) {
-      nat[i] = 20.0f + 10.0f + (float)txt_linha(TXT_CAPTION2, pilulaRot(i, ci), 255, 255, 255, 255).w + 22.0f;
-      tot += nat[i];
+  inlineLayoutPills(ci, w, faixaH, hi, acoes);
+  for (i = 0; i < nOps; i++) {
+    GfxRect r = { x + acoes[i].x, y + acoes[i].y, acoes[i].w, acoes[i].h };
+    float f = focoAnim[i];
+    const char *icone = "aj_info";
+    TxtLinha t;
+    float tw;
+    switch (ops[i].acao) {
+      case OP_LISTA:           icone = "aj_library"; break;
+      case OP_ADD_LISTA:       icone = "aj_rows-3"; break;
+      case OP_ASSISTIDO:       icone = historicoDe(ci) == 1 ? "aj_eye-off" : "aj_eye"; break;
+      case OP_CATEGORIA:       icone = "aj_folders"; break;
+      case OP_TIRAR_CONTINUAR: icone = "aj_x"; break;
+      default: break;
     }
-    tot += gap * (float)(nOps > 1 ? nOps - 1 : 0);
-    if (tot > cw) k = (cw - gap * (float)(nOps > 1 ? nOps - 1 : 0)) / (tot - gap * (float)(nOps > 1 ? nOps - 1 : 0));
-    for (i = 0; i < nOps; i++) {
-      GfxRect r = { px, py, nat[i] * k, IL_PILULA };
+    gfx_cor(r, 0.5f, 1, 1, 1, (.07f + .05f * f) * a);
+    if (f > 0.01f) gfx_cor(r, 0.5f, ar, ag, ab, .30f * f * a);
+    if (aberto && a > 0.5f) {
 #ifdef NV_TOUCH_UI
-      if (telefoneui_ativo()) { r = phoneAcoes[i]; r.x += x; r.y += y; }
+      if (telefoneui_ativo()) {
+        if (temRecorte && ctx_inline_painel_ativo()) {
+          float ax = fmaxf(r.x, recorteAtual.x), ay = fmaxf(r.y, recorteAtual.y);
+          float ar2 = fminf(r.x + r.w, recorteAtual.x + recorteAtual.w);
+          float ab2 = fminf(r.y + r.h, recorteAtual.y + recorteAtual.h);
+          if (ar2 > ax && ab2 > ay) ponteiro_alvo(ax, ay, ar2 - ax, ab2 - ay, ponteiroCtxOpcao, NULL, i, 0);
+        }
+      } else
 #endif
-      float f = focoAnim[i];
-      const char *icone = "aj_info";
-      TxtLinha t;
-      float tw;
-      px += r.w + gap;
-      switch (ops[i].acao) {
-        case OP_LISTA: icone = "aj_library"; break;
-        case OP_ASSISTIDO: icone = historicoDe(ci) == 1 ? "aj_eye-off" : "aj_eye"; break;
-        case OP_CATEGORIA: icone = "aj_folders"; break;
-        default: break;
-      }
-      gfx_cor(r, 0.5f, 1, 1, 1, (.07f + .05f * f) * a);
-      if (f > 0.01f) gfx_cor(r, 0.5f, ar, ag, ab, .30f * f * a);
-      if (aberto && a > 0.5f) {
-#ifdef NV_TOUCH_UI
-        if (telefoneui_ativo()) {
-          if (temRecorte && ctx_inline_painel_ativo()) {
-            float ax = fmaxf(r.x, recorteAtual.x), ay = fmaxf(r.y, recorteAtual.y);
-            float ar = fminf(r.x + r.w, recorteAtual.x + recorteAtual.w);
-            float ab = fminf(r.y + r.h, recorteAtual.y + recorteAtual.h);
-            if (ar > ax && ab > ay) ponteiro_alvo(ax, ay, ar - ax, ab - ay, ponteiroCtxOpcao, NULL, i, 0);
-          }
-        } else
-#endif
-        ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
-      }
-      t = txt_linha_corta(TXT_CAPTION2, pilulaRot(i, ci), 243, 242, 239, 255, r.w - 22.0f - 30.0f);
-      tw = 30.0f + (float)t.w;
-      gfx_icone((GfxRect){ r.x + (r.w - tw) * 0.5f, r.y + (r.h - 20.0f) * 0.5f, 20.0f, 20.0f },
-                icone, .953f, .949f, .937f, (.7f + .3f * f) * a);
-      txt_desenhar_alpha(t, r.x + (r.w - tw) * 0.5f + 30.0f, r.y + (r.h - (float)t.h) * 0.5f,
-                         (.78f + .22f * f) * a);
+      ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
     }
+    t = txt_linha_corta(TXT_CAPTION2, pilulaRot(i, ci), 243, 242, 239, 255, r.w - 22.0f - 30.0f);
+    tw = 30.0f + (float)t.w;
+    gfx_icone((GfxRect){ r.x + (r.w - tw) * 0.5f, r.y + (r.h - 20.0f) * 0.5f, 20.0f, 20.0f },
+              icone, .953f, .949f, .937f, (.7f + .3f * f) * a);
+    txt_desenhar_alpha(t, r.x + (r.w - tw) * 0.5f + 30.0f, r.y + (r.h - (float)t.h) * 0.5f,
+                       (.78f + .22f * f) * a);
   }
 }
 
@@ -2581,7 +2595,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
       cartazRect = ctxDaHome(hi.rect);
   }
 
-  infoOn = infoPossivel(ci);
+  infoOn = pagina == 0 && infoPossivel(ci);
   // The Home stays drawn underneath: one dim veil, and the glass panels frost
   // what the rows show through it. No full-screen art or extra blur here.
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, 0.5f * a);
