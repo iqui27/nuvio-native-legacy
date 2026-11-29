@@ -54,6 +54,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "aiostreamsui.h"
 #include "pluginsui.h"
 #include "login.h"
+#include "okgesto.h"
 #include "sessao.h"
 #include "perfis.h"
 #include "audioext.h"
@@ -5443,6 +5444,10 @@ void app_evento(const SDL_Event *e) {
       musicaui_evento(e); return;
     }
   }
+  // OK segurado no Login e um gesto so ate o KEYUP, em qualquer tela (okgesto.h).
+  { static OkGesto okLogin;
+    if (okgesto_filtrar(&okLogin, e, tela == TELA_LOGIN ? (int)TELA_LOGIN : -1, (int)tela, SDL_GetTicks()))
+      return; }
   static int backRetido;
   static Uint32 backUltimo;
   // Guard before any sheet/panel consumes Back. Flagged repeats are always held;
