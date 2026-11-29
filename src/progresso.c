@@ -146,6 +146,8 @@ static void carregar(void) {
   for (linha = strtok_r(buf, "\n", &ctx); linha && nRegs < PROG_MAX;
        linha = strtok_r(NULL, "\n", &ctx)) {
     ProgRegistro r;
+    size_t fim = strlen(linha);
+    if (fim && linha[fim - 1] == '\r') linha[fim - 1] = 0;
     if (!linha[0] || linha[0] == '\r') continue;
     if (!strcmp(linha, CABECALHO)) { novo = 1; versao = 3; continue; }
     if (!strcmp(linha, CABECALHO_V2)) { novo = 1; versao = 2; continue; }

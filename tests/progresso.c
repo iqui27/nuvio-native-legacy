@@ -80,6 +80,21 @@ static void migraFormatoAntigo(void) {
   puts("ok  formato antigo migrado como pendente");
 }
 
+static void leCabecalhosCRLF(void) {
+  ProgRegistro r[8];
+  zerar("#nvprog2\r\n"
+        "1\ttt1234567_s4e9\ttt1234567\tseries\t4\t9\t1432\t2640\t1757000100000\t0\t-1\r\n");
+  assert(prog_ler(r, 8) == 1 && r[0].pendente);
+  assert(!strncmp(arquivo, "#nvprog3\n", 9));
+  assert(!strchr(arquivo, '\r'));
+
+  zerar("#nvprog3\r\n"
+        "1\ttt1234567_s4e9\ttt1234567\tseries\t4\t9\t1432\t2640\t1757000100000\t0\t-1\tkitsu:41370:5\r\n");
+  assert(prog_ler(r, 8) == 1 && !r[0].pendente);
+  assert(!strcmp(r[0].videoId, "kitsu:41370:5"));
+  puts("ok  arquivos de progresso V2/V3 com CRLF preservam as linhas");
+}
+
 static void gravarLocalEhPendenteComHora(void) {
   const ProgRegistro *s;
   zerar(NULL);
@@ -275,6 +290,7 @@ int main(void) {
   prog_definir_relogio(relogio);
   chaveIgualAoWeb();
   migraFormatoAntigo();
+  leCabecalhosCRLF();
   gravarLocalEhPendenteComHora();
   pendenteVenceServidor();
   bitTocouSobreviveAoSync();
