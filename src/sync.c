@@ -1,5 +1,5 @@
 #if defined(NV_WEBOS) && !defined(_GNU_SOURCE)
-#define _GNU_SOURCE   // pthread_timedjoin_np (exit wait)
+#define _GNU_SOURCE   // pthread_tryjoin_np (exit wait)
 #endif
 void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's token
 #include "sync.h"
@@ -2605,15 +2605,22 @@ void sync_esquecer_usuario(void) {
 #define SY_SAIDA_ESPERA_MS 3000u
 #endif
 static int fioPreso, pontoPreso;
-static struct timespec saidaLimite;
+static struct timespec saidaLimite;   // CLOCK_MONOTONIC: a clock set by the TV must not stretch it
 static int fimDoFio(pthread_t t) {
-  if (!saidaLimite.tv_sec) {
-    clock_gettime(CLOCK_REALTIME, &saidaLimite);
+  struct timespec ag;
+  clock_gettime(CLOCK_MONOTONIC, &ag);
+  if (!saidaLimite.tv_sec && !saidaLimite.tv_nsec) {
+    saidaLimite = ag;
     saidaLimite.tv_sec += SY_SAIDA_ESPERA_MS / 1000u;
     saidaLimite.tv_nsec += (long)(SY_SAIDA_ESPERA_MS % 1000u) * 1000000L;
     if (saidaLimite.tv_nsec >= 1000000000L) { saidaLimite.tv_sec++; saidaLimite.tv_nsec -= 1000000000L; }
   }
-  return pthread_timedjoin_np(t, NULL, &saidaLimite) == 0;
+  for (;;) {
+    if (pthread_tryjoin_np(t, NULL) == 0) return 1;
+    clock_gettime(CLOCK_MONOTONIC, &ag);
+    if (ag.tv_sec > saidaLimite.tv_sec || (ag.tv_sec == saidaLimite.tv_sec && ag.tv_nsec >= saidaLimite.tv_nsec)) return 0;
+    usleep(20000);
+  }
 }
 static void juntarFio(void) {
   if (!fioVivo || fioPreso) return;
