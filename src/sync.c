@@ -84,7 +84,9 @@ static pthread_t fio;
 static int fioVivo, fioPronto;
 #ifdef NV_WEBOS
 // Worker handles are owned by the main thread, including their final join.
-static int syncParando, fioPontoVivo;
+// syncParando stops the account worker; pontoParando the progress upload,
+// which may still send the player's last position during app teardown.
+static int syncParando, pontoParando, fioPontoVivo;
 static pthread_t fioPonto;
 #endif
 // A ENTREGA DO FIO DE SYNC PARA O PRINCIPAL (#203). `fioPronto` e
@@ -2087,7 +2089,7 @@ static struct { int perfil; uint64_t sessao; } pontoPedido;
 static void *empurrarPonto(void *arg) {
   (void)arg;
 #ifdef NV_WEBOS
-  rede_cancelamento_fio(&syncParando);
+  rede_cancelamento_fio(&pontoParando);
 #endif
   syncprog_empurrar_sessao(pontoPedido.perfil, pontoPedido.sessao);
   __atomic_store_n(&pontoEmVoo, 0, __ATOMIC_RELEASE);
@@ -2096,7 +2098,7 @@ static void *empurrarPonto(void *arg) {
 void sync_sujar_progresso(void) {
   sujoProgresso = 1;
 #ifdef NV_WEBOS
-  if (PRONTO_LER(syncParando)) return;
+  if (PRONTO_LER(pontoParando)) return;
 #endif
   if (!sessao_logada() || !ajustes_hist_conta() || nuvem_freio_ativo() ||
       __atomic_exchange_n(&pontoEmVoo, 1, __ATOMIC_ACQUIRE)) return;
@@ -2589,11 +2591,30 @@ void sync_esquecer_usuario(void) {
   printf("[sync] dados do usuario apagados deste aparelho\n");
 }
 
+void sync_parar_fundo(void) {
+#ifdef NV_WEBOS
+  PRONTO_PUBLICAR(syncParando, 1);
+  if (fioVivo) {
+    pthread_join(fio, NULL);
+    fioVivo = 0;
+  }
+#endif
+}
+
+void sync_escoar_progresso(unsigned ms) {
+#ifdef NV_WEBOS
+  for (unsigned t = 0; t < ms && __atomic_load_n(&pontoEmVoo, __ATOMIC_ACQUIRE); t += 20) usleep(20000);
+#else
+  (void)ms;
+#endif
+}
+
 void sync_encerrar(void) {
 #ifdef NV_WEBOS
   // Prevent new transfers, interrupt pending ones and wait for libcurl's
   // per-thread handles to be destroyed before process-wide atexit handlers.
   PRONTO_PUBLICAR(syncParando, 1);
+  PRONTO_PUBLICAR(pontoParando, 1);
   if (fioVivo) {
     pthread_join(fio, NULL);
     fioVivo = 0;

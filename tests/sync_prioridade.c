@@ -201,8 +201,13 @@ int main(int argc, char **argv) {
     awaitFlag(&perfisIniciados);
     sync_sujar_progresso();
     awaitFlag(&pontoIniciado);
+    // the account worker stops first; the progress upload survives the teardown
+    sync_parar_fundo();
+    assert(atomic_load(&perfisPararam) && !atomic_load(&pontoParou));
+    sync_escoar_progresso(40);
+    assert(!atomic_load(&pontoParou));
     sync_encerrar();
-    assert(atomic_load(&perfisPararam) && atomic_load(&pontoParou));
+    assert(atomic_load(&pontoParou));
     sync_encerrar();
     sync_iniciar();
     sync_sujar_progresso();

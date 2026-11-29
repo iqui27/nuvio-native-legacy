@@ -84,10 +84,13 @@ void coreguarda_bloquear(void) {
   (void)setrlimit(RLIMIT_CORE, &rl);
 }
 
-void coreguarda_limpar(void) {
+static unsigned long long cedoBytes;
+static int cedoN;
+
+// comDados 0: working and app folders only (dados_dir is not known yet).
+static int limparPastas(int comDados, unsigned long long *bytesOut) {
   char vistas[3][PATH_MAX], cwd[PATH_MAX], exe[PATH_MAX], real[PATH_MAX];
   const char *pastas[3];
-  struct rlimit rl;
   unsigned long long bytes = 0;
   int nv = 0, n = 0;
   ssize_t k;
@@ -98,7 +101,7 @@ void coreguarda_limpar(void) {
     if ((bar = strrchr(exe, '/'))) *bar = 0;
     pastas[1] = exe;
   } else pastas[1] = NULL;
-  pastas[2] = dados_dir();
+  pastas[2] = comDados ? dados_dir() : NULL;
   for (int i = 0; i < 3; i++) {
     int dup = 0;
     if (!pastas[i] || !pastas[i][0] || !realpath(pastas[i], real)) continue;
@@ -107,6 +110,18 @@ void coreguarda_limpar(void) {
     snprintf(vistas[nv++], PATH_MAX, "%s", real);
     n += coreguarda_limpar_pasta(real, &bytes);
   }
+  *bytesOut = bytes;
+  return n;
+}
+
+void coreguarda_limpar_cedo(void) { cedoN = limparPastas(0, &cedoBytes); }
+
+void coreguarda_limpar(void) {
+  struct rlimit rl;
+  unsigned long long bytes = 0;
+  int n = limparPastas(1, &bytes) + cedoN;
+  bytes += cedoBytes;
+  cedoN = 0; cedoBytes = 0;
   if (getrlimit(RLIMIT_CORE, &rl)) rl.rlim_cur = RLIM_INFINITY;
   printf("[coreguard] core files %s (RLIMIT_CORE was %s); removed %d old crash dump file(s), %.1f MB\n",
          rl.rlim_cur == 0 ? "disabled" : "NOT disabled", limiteAntes, n, bytes / 1048576.0);
@@ -119,6 +134,7 @@ void coreguarda_sair(void) {
 }
 #else
 void coreguarda_bloquear(void) {}
+void coreguarda_limpar_cedo(void) {}
 void coreguarda_limpar(void) {}
 void coreguarda_sair(void) { exit(0); }
 #endif

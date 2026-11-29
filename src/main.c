@@ -1323,6 +1323,9 @@ int main(int argc, char **argv) {
   // depois — entao o ajuste precisa estar legivel antes. Ela nao depende de
   // SDL: mexe em getenv/fopen/mkdir, e no Emscripten monta o IDBFS. `dirArte`
   // ja esta resolvido desde o topo do main.
+  // Antes da sonda de dados_iniciar: com o disco cheio de core.* a pasta de
+  // dados falhava na escrita e a sessao inteira ia para o ultimo recurso.
+  coreguarda_limpar_cedo();
   NV_ETAPA("dados_iniciar");
   dados_iniciar(dirArte);
 #ifdef NV_ANDROID
@@ -3007,9 +3010,9 @@ int main(int argc, char **argv) {
   if (sinalTerminou) alarm(NV_SAIDA_FOLGA_S);   // saida normal em curso: mais folga que os 4 s do laco
 #endif
 #ifdef NV_WEBOS
-  // Os fios de sync da conta param e sao esperados aqui, antes da desmontagem:
-  // nenhum pedido da libcurl pode sobreviver ao fim do processo.
-  sync_encerrar();
+  // O fio de sync da conta para e e esperado aqui, antes da desmontagem. O
+  // envio do progresso segue permitido ate o player fechar (app_encerrar).
+  sync_parar_fundo();
 #endif
   if (perftv_enabled) {
     char line[320];
@@ -3018,6 +3021,12 @@ int main(int argc, char **argv) {
   gfx_borrao_encerrar();
   gfx_snap_encerrar();
   app_encerrar();
+#ifdef NV_WEBOS
+  // O player gravou a ultima posicao em app_encerrar: ate 2 s para ela subir
+  // a conta; depois nenhum pedido da libcurl sobrevive ao fim do processo.
+  sync_escoar_progresso(2000);
+  sync_encerrar();
+#endif
   // Motor P2P embutido: cancela e espera o destroy por ate P2PM_SAIDA_MS; o
   // cache so e apagado depois do destroy (ou no proximo inicio). No-op sem motor.
   p2pmotor_saida();
