@@ -236,7 +236,7 @@ void juntosui_convite(const JuntosConvite *c) {
   snprintf(m.rostoNome, sizeof m.rostoNome, "%s", c->deNome);
   m.tipo = ILHA_ACENTO;
   m.nBotoes = 3;
-  snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Entrar"));
+  snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Entrar na sala"));
   snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_users");
   snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Agora não"));
   snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Não receber convites desta pessoa"));
@@ -1243,7 +1243,7 @@ static void desenharCodigo(void) {
   }
   GfxRect btn = { r.x + 48, r.y + 360, r.w - 96, BOTAO_H_SECUNDARIO };
   if (camada == CAMADA_CODIGO) pontAlvo(btn, NULL, pontEntrarCodigo, 0, 0);
-  botao_pilula(btn, i18n("Entrar"), "aj_users", 0, 1, 0, 1);
+  botao_pilula(btn, i18n("Entrar na sala"), "aj_users", 0, 1, 0, 1);
 }
 
 // --- lobby: full-bleed screening room ------------------------------------------------------------

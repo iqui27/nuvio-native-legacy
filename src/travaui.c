@@ -1162,6 +1162,7 @@ static void material(GfxRect p, float a) {
     gfx_rect((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f },
              0, GFX_SOMBRA, 1.0f, 0, 0, .5f, 0, 0, 0, .38f * a);
     gfx_vidro_folha(p, raio, a);
+    gfx_cor(p, raio, .055f, .059f, .071f, .91f * a);
     gfx_luz_canto(p, raio, p.w * .22f, -p.h * .40f, p.w * .62f, 1, 1, 1, .06f * a);
   } else plrui_material(p, TU_RAIO, 1, a);
 }
@@ -1693,8 +1694,8 @@ void travaui_desenhar(Uint32 agora) {
   float a = anim_suave(anim);
   if (anim < 0.01f) return;
   { ESCALA_SE_COUBER_INI(tela == TU_ESPERA ? TU_ESP_W : TU_W,
-                         tela == TU_ESPERA ? alturaEspera() + 40.0f : alturaModal());
-    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, (ajustes_vidro() ? .40f : .52f) * anim);
+                         tela == TU_ESPERA ? alturaEspera() + 40.0f : alturaModal() + 48.0f);
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, (ajustes_vidro() ? .72f : .60f) * anim);
     if (tela == TU_ESPERA) desenhaEspera(a * anim_suave(troca), agora);
     else if (tela) desenhaModal(a * anim_suave(troca), agora);
     ESCALA_SE_COUBER_FIM(); }
