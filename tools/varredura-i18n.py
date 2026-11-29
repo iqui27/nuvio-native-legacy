@@ -697,23 +697,76 @@ def sem_corpo_em_js(txt):
     return "".join(saida)
 
 
+def sem_corpo_uxsinonimos(txt):
+    """Apaga o corpo de uxSinonimos mantendo os numeros de linha.
+
+    Os literais dessa funcao sao apelidos para o indice de busca dos Ajustes:
+    entram em uxIndiceAcrescentar(), mas nunca sao desenhados. Sem esta mascara,
+    editar uma palavra de busca fazia a varredura exigir traducao de keyword.
+    """
+    tokens = re.compile(
+        r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|//[^\n]*|/\*.*?\*/',
+        re.DOTALL,
+    )
+    limpo = tokens.sub(lambda m: "".join("\n" if c == "\n" else " " for c in m.group(0)), txt)
+    m = re.search(r"^\s*(?:(?:static|inline)\s+)*const\s+char\s*\*\s*uxSinonimos\s*\([^)]*\)\s*\{", limpo, re.MULTILINE)
+    if not m:
+        return txt
+    nivel = 1
+    fim = m.end()
+    quote = None
+    comentario_linha = comentario_bloco = False
+    while fim < len(txt):
+        c = txt[fim]
+        par = txt[fim:fim + 2]
+        if comentario_linha:
+            if c == "\n":
+                comentario_linha = False
+        elif comentario_bloco:
+            if par == "*/":
+                comentario_bloco = False
+                fim += 1
+        elif quote:
+            if c == "\\":
+                fim += 1
+            elif c == quote:
+                quote = None
+        elif par == "//":
+            comentario_linha = True
+            fim += 1
+        elif par == "/*":
+            comentario_bloco = True
+            fim += 1
+        elif c in ('"', "'"):
+            quote = c
+        elif c == "{":
+            nivel += 1
+        elif c == "}":
+            nivel -= 1
+            if nivel == 0:
+                fim += 1
+                break
+        fim += 1
+    saida = list(txt)
+    for k in range(m.end() - 1, min(fim, len(txt))):
+        if saida[k] != "\n":
+            saida[k] = " "
+    return "".join(saida)
+
+
 def varrer():
     chaves = chaves_da_tabela()
     faltando_tabela, faltando_i18n = {}, {}
     faltando_funcao = {}
     src = RAIZ / "src"
-    arquivos = sorted(src.glob("*.c")) + [
-        src / nome for nome in ("ajustes_ux_tela.inc", "ajustes_ux_interacao.inc",
-                                "ajustes_ux_desenho.inc", "ajustes_ux_ilha.inc",
-                                "registro_ilha.inc", "registro_envio.inc") if (src / nome).exists()
-    ]
-    # 2.1: as tres ilhas (ajustes_tri*.inc), os presets e o parental.
-    arquivos += [src / nome for nome in ("ajustes_tri.inc", "ajustes_tri_desenho.inc", "ajustes_presets.inc", "ajustes_parental.inc") if (src / nome).exists()]
+    arquivos = sorted(src.glob("*.c")) + sorted(src.glob("*.inc"))
     for arq in sorted(arquivos):
         if arq.name == "idioma.c":
             continue
         txt = arq.read_text(encoding="utf-8")
         txt = sem_corpo_em_js(txt)
+        if arq.name == "ajustes_ux_dados.inc":
+            txt = sem_corpo_uxsinonimos(txt)
         # numero da linha por deslocamento
         quebras = [0]
         for k, c in enumerate(txt):
@@ -802,6 +855,10 @@ def varrer():
 
 if __name__ == "__main__":
     tab, fmt, func = varrer()
+    if "--json" in sys.argv:
+        import json
+        print(json.dumps({"sec1": tab, "sec2": fmt, "sec3": func}, ensure_ascii=False))
+        sys.exit(1 if (tab or fmt or func) else 0)
     if "--tabela" in sys.argv:
         for s in sorted(tab): print('  { "%s", "" },' % s.replace('"', '\\"'))
         sys.exit(0)
