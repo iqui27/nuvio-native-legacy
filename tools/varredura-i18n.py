@@ -377,7 +377,7 @@ def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome
     achados = []
     if nome_arq in IGNORAR_FUNCAO:
         return achados
-    scan = sem_comentarios(txt)
+    scan = sem_literais(sem_comentarios(txt))
     for m in RE_FUNC_ROTULO.finditer(scan):
         j = m.start()
         while j > 0 and scan[j-1] in " \t\n":
@@ -526,6 +526,31 @@ def sem_comentarios(trecho):
             i = fim
             continue
         i += 1
+    return "".join(out)
+
+
+def sem_literais(trecho):
+    """Strings e chars viram espaços sem mudar offsets, para varrer só código."""
+    out = list(trecho)
+    i, n = 0, len(trecho)
+    while i < n:
+        if trecho[i] not in "\"'":
+            i += 1
+            continue
+        aspa = trecho[i]
+        inicio = i
+        i += 1
+        while i < n:
+            if trecho[i] == "\\":
+                i += 2
+            elif trecho[i] == aspa:
+                i += 1
+                break
+            else:
+                i += 1
+        for k in range(inicio, min(i, n)):
+            if trecho[k] != "\n":
+                out[k] = " "
     return "".join(out)
 
 
