@@ -72,7 +72,7 @@ JfBackend jellyfin_backend(void) {
   return JF_BACKEND_ANDROID;
 #elif defined(NV_TPK)
   return JF_BACKEND_TPK;
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) || defined(NV_LINUX_DESKTOP) || defined(_WIN32)
   return JF_BACKEND_HOST;
 #else
   return JF_BACKEND_WEBOS;
@@ -157,6 +157,26 @@ void jf_cabecalho_auth(const JfConta *c, char *dst, size_t tam) {
   apagarSegredo(tok, sizeof tok);
 }
 
+typedef struct {
+  int (*cancelado)(void *);
+  void *ctx;
+  RedeJob *job;
+} JfPreparoParar;
+
+static pthread_key_t jfPreparoChave;
+static pthread_once_t jfPreparoOnce = PTHREAD_ONCE_INIT;
+static void jfPreparoChaveInit(void) { pthread_key_create(&jfPreparoChave, NULL); }
+
+static int jfPedidoInterrompido(void *u) {
+  JfPreparoParar *p = u;
+  if (!p) return 0;
+  if (p->cancelado && p->cancelado(p->ctx)) {
+    if (p->job) rede_job_cancelar(p->job);
+    return 1;
+  }
+  return 0;
+}
+
 // One request. Logs operation/status/latency only.
 static int pedirCancel(const JfConta *c, const char *base, RedeJob *job, const char *metodo,
                        const char *caminho, const char *corpo, const char *operacao,
@@ -167,6 +187,18 @@ static int pedirCancel(const JfConta *c, const char *base, RedeJob *job, const c
   int k = 0, emby = c && c->tipo == JF_TIPO_EMBY;
   RedePedido p;
   memset(r, 0, sizeof *r);
+  if (!cancelado) {
+    pthread_once(&jfPreparoOnce, jfPreparoChaveInit);
+    JfPreparoParar *prep = pthread_getspecific(jfPreparoChave);
+    if (prep && prep->cancelado) {
+      cancelado = jfPedidoInterrompido;
+      cancelCtx = prep;
+    }
+  }
+  if (cancelado && cancelado(cancelCtx)) {
+    r->erro = REDE_CANCELADO;
+    return JF_ERR_CANCELADO;
+  }
   if (!(rede_pedido_capacidades() & REDE_CAP_JOB)) return JF_ERR_INDISPONIVEL;
   if (!base || !base[0] || snprintf(url, sizeof url, "%s%s%s", base, jf_prefixo(c), caminho) >= (int)sizeof url)
     return JF_ERR_ENTRADA;
@@ -896,12 +928,52 @@ int jf_episodios(const JfConta *c, RedeJob *job, const char *serieId, CatEp *out
   return jf_episodios_preparar(c, job, serieId, &out, max, NULL, NULL, NULL, NULL);
 }
 
+static unsigned char hdrDeTexto(const char *faixa) {
+  if (!faixa || !faixa[0]) return SRVIDX_HDR_SDR;
+  if (strcasestr(faixa, "DOVI") || strcasestr(faixa, "Dolby")) return SRVIDX_HDR_DV;
+  if (strcasestr(faixa, "HDR10Plus") || strcasestr(faixa, "HDR10+")) return SRVIDX_HDR_HDR10P;
+  if (strcasestr(faixa, "HLG")) return SRVIDX_HDR_HLG;
+  if (strcasecmp(faixa, "SDR") != 0 &&
+      (strcasestr(faixa, "HDR") || strcasestr(faixa, "PQ") || strcasestr(faixa, "2020")))
+    return SRVIDX_HDR_HDR10;
+  return SRVIDX_HDR_SDR;
+}
+
+static unsigned char melhorHdr(unsigned char a, unsigned char b) {
+  static const unsigned char rank[] = { 0, 2, 3, 4, 1 };
+  unsigned ra = a < sizeof rank ? rank[a] : 0;
+  unsigned rb = b < sizeof rank ? rank[b] : 0;
+  return rb > ra ? b : a;
+}
+
+static void lerStreamsHdr(const char *si, const char *sf, double *hMax, unsigned char *hdr) {
+  const char *p = si + 1;
+  while ((p = elemento(p, sf)) != NULL) {
+    const char *f = depoisElemento(p);
+    if (!f) break;
+    if (*p == '{') {
+      char tipoS[16] = "", faixa[48] = "";
+      txtRaiz(p, f, "Type", tipoS, sizeof tipoS);
+      if (!tipoS[0] || !strcmp(tipoS, "Video")) {
+        double hv = numRaiz(p, f, "Height", 0);
+        if (hv > *hMax) *hMax = hv;
+        if (txtRaiz(p, f, "VideoRangeType", faixa, sizeof faixa))
+          *hdr = melhorHdr(*hdr, hdrDeTexto(faixa));
+        faixa[0] = 0;
+        if (txtRaiz(p, f, "VideoRange", faixa, sizeof faixa))
+          *hdr = melhorHdr(*hdr, hdrDeTexto(faixa));
+      }
+    }
+    p = f;
+  }
+}
+
 // ------------------------------------------------------- matching index
 // One index row from a list item (Movie, Series or Episode). Titles only
 // feed the hash; nothing of the title, path or overview is kept.
 static int linhaIndice(const char *ini, const char *fim, const char *serieForcada, SrvIdxItem *e) {
-  char id[64] = "", tipo[24] = "", nome[200] = "", data[40] = "", serie[64] = "";
-  const char *bi, *bf;
+  char id[64] = "", tipo[24] = "", nome[200] = "", data[40] = "", serie[64] = "", faixa[48] = "";
+  const char *bi, *bf, *si, *sf;
   double h;
   memset(e, 0, sizeof *e);
   txtRaiz(ini, fim, "Id", id, sizeof id);
@@ -917,6 +989,20 @@ static int linhaIndice(const char *ini, const char *fim, const char *serieForcad
   e->ano = (short)numRaiz(ini, fim, "ProductionYear", 0);
   if (txtRaiz(ini, fim, "DateLastSaved", data, sizeof data)) e->atualizado = srvidx_iso(data);
   h = numRaiz(ini, fim, "Height", 0);
+  if (txtRaiz(ini, fim, "VideoRangeType", faixa, sizeof faixa)) e->hdr = melhorHdr(e->hdr, hdrDeTexto(faixa));
+  faixa[0] = 0;
+  if (txtRaiz(ini, fim, "VideoRange", faixa, sizeof faixa)) e->hdr = melhorHdr(e->hdr, hdrDeTexto(faixa));
+  if (blocoRaiz(ini, fim, "MediaStreams", &si, &sf)) lerStreamsHdr(si, sf, &h, &e->hdr);
+  if (blocoRaiz(ini, fim, "MediaSources", &si, &sf)) {
+    const char *mp = si + 1;
+    while ((mp = elemento(mp, sf)) != NULL) {
+      const char *mf = depoisElemento(mp), *ms, *msf;
+      if (!mf) break;
+      if (*mp == '{' && blocoRaiz(mp, mf, "MediaStreams", &ms, &msf))
+        lerStreamsHdr(ms, msf, &h, &e->hdr);
+      mp = mf;
+    }
+  }
   e->altura = (unsigned short)(h >= 2000 ? 2160 : h >= 1000 ? 1080 : h >= 700 ? 720 : h > 0 ? 480 : 0);
   if (blocoRaiz(ini, fim, "UserData", &bi, &bf)) {
     e->visto = (unsigned char)boolRaiz(bi, bf, "Played", 0);
@@ -955,10 +1041,10 @@ int jf_ler_indice(const char *corpo, size_t nCorpo, const char *serie, SrvIdx *x
   return vistos;
 }
 
-int jf_indice(const JfConta *c, RedeJob *job, int inicio, int limite, long long desde,
-              SrvIdx *x, int *total) {
+static int jf_indice_biblioteca(const JfConta *c, RedeJob *job, const char *parentId,
+                                int inicio, int limite, long long desde, SrvIdx *x, int *total) {
   RedeResposta r;
-  char caminho[640 + JF_SELECAO_MAX], raiz[96], iso[40] = "";
+  char caminho[768], raiz[96], iso[40] = "";
   int n, e;
   if (total) *total = 0;
   if (inicio < 0 || limite < 0 || limite > 500) return JF_ERR_ENTRADA;
@@ -966,15 +1052,14 @@ int jf_indice(const JfConta *c, RedeJob *job, int inicio, int limite, long long 
   else snprintf(raiz, sizeof raiz, "/Items?userId=%s&", c->usuarioId);
   if (desde > 0) srvidx_iso_de(desde, iso, sizeof iso);
   snprintf(caminho, sizeof caminho,
-           "%sRecursive=true&IncludeItemTypes=Movie,Series&Fields=ProviderIds,DateLastSaved"
+           "%sRecursive=true&IncludeItemTypes=Movie,Series&Fields=ProviderIds,DateLastSaved,MediaStreams"
            "&EnableImages=false&EnableUserData=true&SortBy=DateCreated,SortName&SortOrder=Ascending"
            "&StartIndex=%d&Limit=%d%s%s", raiz, inicio, limite, iso[0] ? "&MinDateLastSaved=" : "", iso);
-  if (c->bibliotecas[0]) {
-    char ids[JF_SELECAO_MAX]; copiar(ids, sizeof ids, c->bibliotecas);
-    for (char *p = ids; *p; p++) if (*p == '\n') *p = ',';
-    if (strspn(ids, "0123456789abcdefABCDEF-,") != strlen(ids)) return JF_ERR_ENTRADA;
+  if (parentId && parentId[0]) {
+    if (strspn(parentId, "0123456789abcdefABCDEF-") != strlen(parentId)) return JF_ERR_ENTRADA;
     size_t used = strlen(caminho);
-    if (snprintf(caminho + used, sizeof caminho - used, "&ParentIds=%s", ids) >= (int)(sizeof caminho - used)) return JF_ERR_ENTRADA;
+    if (snprintf(caminho + used, sizeof caminho - used, "&ParentId=%s", parentId) >= (int)(sizeof caminho - used))
+      return JF_ERR_ENTRADA;
   }
   e = pedir(c, c->base, job, "GET", caminho, NULL, "library index", JF_PRAZO_LISTA_MS, &r);
   if (e) return e;
@@ -983,13 +1068,37 @@ int jf_indice(const JfConta *c, RedeJob *job, int inicio, int limite, long long 
   return n;
 }
 
+int jf_indice(const JfConta *c, RedeJob *job, int inicio, int limite, long long desde,
+              SrvIdx *x, int *total) {
+  if (total) *total = 0;
+  if (!c->bibliotecas[0]) return jf_indice_biblioteca(c, job, NULL, inicio, limite, desde, x, total);
+  char ids[JF_SELECAO_MAX];
+  copiar(ids, sizeof ids, c->bibliotecas);
+  int somaTotal = 0, somaVistos = 0, subTotal = 0;
+  char *tok = ids;
+  while (tok && *tok) {
+    char *sep = strpbrk(tok, "\n,");
+    if (sep) *sep = 0;
+    if (*tok) {
+      int n = jf_indice_biblioteca(c, job, tok, inicio, limite, desde, x, &subTotal);
+      if (n < 0) return n;
+      somaVistos += n;
+      somaTotal += subTotal;
+      if (inicio > 0) break;
+    }
+    tok = sep ? sep + 1 : NULL;
+  }
+  if (total) *total = somaTotal;
+  return somaVistos;
+}
+
 int jf_indice_episodios(const JfConta *c, RedeJob *job, const char *serieId, SrvIdx *x) {
   RedeResposta r;
-  char caminho[256], limpo[40];
+  char caminho[280], limpo[40];
   int n, e;
   if (!jfid_hex_limpo(serieId, limpo, 32)) return JF_ERR_ENTRADA;
   snprintf(caminho, sizeof caminho,
-           "/Shows/%s/Episodes?userId=%s&Fields=ProviderIds,DateLastSaved&EnableImages=false&EnableUserData=true",
+           "/Shows/%s/Episodes?userId=%s&Fields=ProviderIds,DateLastSaved,MediaStreams&EnableImages=false&EnableUserData=true",
            limpo, c->usuarioId);
   e = pedir(c, c->base, job, "GET", caminho, NULL, "episode index", JF_PRAZO_LISTA_MS, &r);
   if (e) return e;
@@ -1386,6 +1495,25 @@ int jf_reportar(const JfConta *c, RedeJob *job, int evento, const JfSessaoPlay *
   return e;
 }
 
+int jf_marcar_visto(const JfConta *c, RedeJob *job, const char *itemId, int visto) {
+  RedeResposta r;
+  char caminho[256], id[40];
+  int e;
+  if (!c || !c->base[0] || !c->usuarioId[0] || !itemId || !itemId[0]) return JF_ERR_ENTRADA;
+  if (c->tipo == JF_TIPO_EMBY) {
+    if (strlen(itemId) >= sizeof id || strspn(itemId, "0123456789abcdefABCDEF-") != strlen(itemId))
+      return JF_ERR_ENTRADA;
+    snprintf(caminho, sizeof caminho, "/Users/%s/PlayedItems/%s", c->usuarioId, itemId);
+  } else {
+    if (!jfid_hex_limpo(itemId, id, 32)) return JF_ERR_ENTRADA;
+    snprintf(caminho, sizeof caminho, "/UserPlayedItems/%s?userId=%s", id, c->usuarioId);
+  }
+  e = pedir(c, c->base, job, visto ? "POST" : "DELETE", caminho, NULL,
+            visto ? "mark watched" : "unmark watched", 0, &r);
+  if (!e) rede_resposta_limpar(&r);
+  return e;
+}
+
 // ======================================================= app integration
 typedef struct {
   int tipo;
@@ -1444,7 +1572,7 @@ typedef struct JfInst {
   CatItem *snapItens;
   CatFileira snapFils[JF_FIL_MAX + 1];   // libraries + Next Up
   int nSnapFils, nSnapItens, hlsVisto;
-  unsigned snapVersao;
+  unsigned snapVersao, idxVersao;
   char fontesAlvo[JFID_MAX];
   int fontesEstado;
   Stream *fontesLista;
@@ -1458,6 +1586,15 @@ typedef struct JfInst {
   char idxTag[JFID_TAG + 1];      // server the index belongs to ("" none loaded)
   struct { char serie[SRVIDX_ITEM]; unsigned long long ms; } eps[JF_EPS_BUSCADOS];
   int nEps;
+  SrvVistoEnt vistoPend[SRV_VISTO_MAX];
+  int nVistoPend, vistoEmVoo;
+  struct { char serie[SRVIDX_ITEM]; short t, ep; } epDesm[64];
+  int nEpDesm;
+  struct { char item[SRVIDX_ITEM]; unsigned char visto; unsigned long long ms; } ultImport[32];
+  int nUltImport;
+  struct { char item[SRVIDX_ITEM]; unsigned char visto; unsigned long long seq; } vistoLocal[64];
+  int nVistoLocal;
+  unsigned long long vistoSeq;
 } JfInst;
 
 static JfInst instJf = { .tipo = JF_TIPO_JELLYFIN, .arqFmt = "jellyfin-p%d.txt", .log = "jellyfin", .idxTipo = "jf",
@@ -1492,6 +1629,10 @@ static int jfi_fileiras_copiar(JfInst *I, CatItem *itens, int maxItens, CatFilei
 static int jfi_relatorios_pendentes(JfInst *I);
 static void jfi_reproducao_tick(JfInst *I, const char *url, double pos, double dur, int tocando);
 static void jfi_reproducao_fim(JfInst *I, const char *url, double pos, double dur);
+static int jfi_url_ativa(JfInst *I, const char *url, char *itemOut, size_t tam);
+static int jfi_marcar_visto(JfInst *I, const char *id, const char *tipo, const VistoPar *pares, int n, int visto);
+static int jfi_visto_pendentes(JfInst *I);
+static void jfi_sincronizar_visto(JfInst *I);
 static int jfi_fontes_pedir(JfInst *I, const char *alvo);
 static int jfi_fontes_colher(JfInst *I, const char *alvo, Stream **lista, int *n);
 static int jfi_ficha(JfInst *I, CatItem *item, CatEp **eps, int maxEps, CatEpPreparar preparar, void *ctx,
@@ -1504,6 +1645,9 @@ int jellyfin_disponivel(void) {
 
 static void *trabalharCtl(void *u);
 static void *trabalharRel(void *u);
+static int idxAcharLocked(JfInst *I, const char *id, const char *tipo, const char *titulo, int ano,
+                          int *temp, int *ep);
+static void epsMarcarLocked(JfInst *I, const char *serie);
 
 static void iniciar(JfInst *I) {
   I->grupo = rede_grupo_criar();
@@ -1555,6 +1699,7 @@ static int gravarConta(JfInst *I, const JfConta *c, int perfil) {
   char bitrate[16]; snprintf(bitrate, sizeof bitrate, "%d", c->playback.bitrate);
   linha(txt, sizeof txt, &k, "playDirect", c->playback.direto ? "1" : "0");
   linha(txt, sizeof txt, &k, "playBitrate", bitrate);
+  linha(txt, sizeof txt, &k, "playHls", c->hlsVisto ? "1" : "0");
   linha(txt, sizeof txt, &k, "connectUser", c->connectUser);
   linha(txt, sizeof txt, &k, "connectKey", c->connectKey);
   if (k >= sizeof txt) { apagarSegredo(txt, sizeof txt); return 0; }
@@ -1602,6 +1747,91 @@ static void novoDispositivo(char *dst, size_t tam) {
            b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], perfis_ativo());
 }
 
+static void epDesmDefinirLocked(JfInst *I, const char *serie, int t, int ep, int flag) {
+  int i, freeIdx = -1;
+  if (!serie || !serie[0]) return;
+  for (i = 0; i < I->nEpDesm; i++) {
+    if (I->epDesm[i].t == t && I->epDesm[i].ep == ep && !strcmp(I->epDesm[i].serie, serie)) {
+      if (!flag) {
+        if (i + 1 < I->nEpDesm) memmove(&I->epDesm[i], &I->epDesm[i + 1], (size_t)(I->nEpDesm - i - 1) * sizeof I->epDesm[0]);
+        I->nEpDesm--;
+      }
+      return;
+    }
+  }
+  if (!flag) return;
+  if (I->nEpDesm < 64) freeIdx = I->nEpDesm++;
+  else {
+    memmove(&I->epDesm[0], &I->epDesm[1], 63 * sizeof I->epDesm[0]);
+    freeIdx = 63;
+  }
+  copiar(I->epDesm[freeIdx].serie, sizeof I->epDesm[freeIdx].serie, serie);
+  I->epDesm[freeIdx].t = (short)t;
+  I->epDesm[freeIdx].ep = (short)ep;
+}
+
+static int epDesmTemLocked(const JfInst *I, const char *serie, int t, int ep) {
+  for (int i = 0; i < I->nEpDesm; i++)
+    if (I->epDesm[i].t == t && I->epDesm[i].ep == ep && !strcmp(I->epDesm[i].serie, serie)) return 1;
+  return 0;
+}
+
+static void ultImportRegistrarLocked(JfInst *I, const char *item, int visto, unsigned long long ms) {
+  int i, alvo = -1;
+  if (!item || !item[0]) return;
+  for (i = 0; i < I->nUltImport; i++) {
+    if (!strcmp(I->ultImport[i].item, item)) { alvo = i; break; }
+  }
+  if (alvo < 0) {
+    if (I->nUltImport < 32) alvo = I->nUltImport++;
+    else { memmove(&I->ultImport[0], &I->ultImport[1], 31 * sizeof I->ultImport[0]); alvo = 31; }
+  }
+  copiar(I->ultImport[alvo].item, sizeof I->ultImport[alvo].item, item);
+  I->ultImport[alvo].visto = (unsigned char)(visto ? 1 : 0);
+  I->ultImport[alvo].ms = ms;
+}
+
+static int ultImportEcoLocked(JfInst *I, const char *item, int visto, unsigned long long agora) {
+  if (!item || !item[0]) return 0;
+  for (int i = 0; i < I->nUltImport; i++) {
+    if (strcmp(I->ultImport[i].item, item)) continue;
+    int mesmo = !!I->ultImport[i].visto == !!visto;
+    unsigned long long idade = agora >= I->ultImport[i].ms ? agora - I->ultImport[i].ms : 0;
+    if (mesmo && idade < 15000ull) return 1;
+    // User explicitly flipped state or window expired: drop import echo lock.
+    if (i + 1 < I->nUltImport)
+      memmove(&I->ultImport[i], &I->ultImport[i + 1], (size_t)(I->nUltImport - i - 1) * sizeof I->ultImport[0]);
+    I->nUltImport--;
+    return 0;
+  }
+  return 0;
+}
+
+static void vistoLocalRegistrarLocked(JfInst *I, const char *item, int visto) {
+  int i, alvo = -1;
+  if (!item || !item[0]) return;
+  I->vistoSeq++;
+  for (i = 0; i < I->nVistoLocal; i++)
+    if (!strcmp(I->vistoLocal[i].item, item)) { alvo = i; break; }
+  if (alvo < 0) {
+    if (I->nVistoLocal < 64) alvo = I->nVistoLocal++;
+    else { memmove(&I->vistoLocal[0], &I->vistoLocal[1], 63 * sizeof I->vistoLocal[0]); alvo = 63; }
+  }
+  copiar(I->vistoLocal[alvo].item, sizeof I->vistoLocal[alvo].item, item);
+  I->vistoLocal[alvo].visto = (unsigned char)(visto ? 1 : 0);
+  I->vistoLocal[alvo].seq = I->vistoSeq;
+}
+
+static int vistoLocalRecenteLocked(const JfInst *I, const char *item, unsigned long long snapSeq, unsigned char *visto) {
+  if (!item || !item[0]) return 0;
+  for (int i = 0; i < I->nVistoLocal; i++)
+    if (!strcmp(I->vistoLocal[i].item, item) && I->vistoLocal[i].seq > snapSeq) {
+      if (visto) *visto = I->vistoLocal[i].visto;
+      return 1;
+    }
+  return 0;
+}
+
 // Under I->trava. The index always belongs to the connected server: another
 // server (or none) drops it and loads that server's file, if any.
 static void idxConferirLocked(JfInst *I) {
@@ -1610,10 +1840,16 @@ static void idxConferirLocked(JfInst *I) {
   if (!strcmp(tag, I->idxTag)) return;
   srvidx_limpar(&I->idx);
   I->nEps = 0;
+  I->nVistoPend = 0;
+  I->nEpDesm = 0;
+  I->nUltImport = 0;
+  I->nVistoLocal = 0;
   copiar(I->idxTag, sizeof I->idxTag, tag);
   if (tag[0] && I->perfilLido >= 0) {
     int n = srvidx_ler(&I->idx, I->perfilLido, I->idxTipo, tag);
     if (n > 0) printf("[%s] index from disk: %d row(s)\n", I->log, n);
+    I->nVistoPend = srvvisto_carregar(I->perfilLido, I->idxTipo, tag, I->vistoPend, SRV_VISTO_MAX);
+    if (I->nVistoPend > 0 && I->estado == JF_EST_CONECTADO) pthread_cond_signal(&I->sinalRel);
   }
 }
 
@@ -1637,10 +1873,13 @@ static void carregarLocked(JfInst *I) {
     lerCampo(txt, "dev", I->conta.dispositivoId, sizeof I->conta.dispositivoId);
     lerCampo(txt, "token", I->conta.token, sizeof I->conta.token);
     lerCampo(txt, "libs", I->conta.bibliotecas, sizeof I->conta.bibliotecas);
-    char direct[8], bitrate[24];
+    char direct[8], bitrate[24], playHls[8];
     lerCampo(txt, "playDirect", direct, sizeof direct);
     lerCampo(txt, "playBitrate", bitrate, sizeof bitrate);
+    lerCampo(txt, "playHls", playHls, sizeof playHls);
     I->conta.playback = srv_playback_ler(direct, bitrate, JF_TAXA_MAX);
+    I->conta.hlsVisto = !strcmp(playHls, "1");
+    I->hlsVisto = I->conta.hlsVisto;
     lerCampo(txt, "connectUser", I->conta.connectUser, sizeof I->conta.connectUser);
     lerCampo(txt, "connectKey", I->conta.connectKey, sizeof I->conta.connectKey);
     for (char *p = I->conta.bibliotecas; *p; p++) if (*p == ',') *p = '\n';
@@ -1664,7 +1903,7 @@ static void carregarLocked(JfInst *I) {
 static void soltarSnapshotLocked(JfInst *I, int manterPlayback) {
   int i;
   I->nSnapFils = I->nSnapItens = 0;
-  if (!manterPlayback) I->hlsVisto = 0;
+  if (!manterPlayback) { I->hlsVisto = 0; I->idxVersao++; }
   I->snapVersao++;
   free(I->fontesLista); I->fontesLista = NULL; I->nFontes = 0;
   I->fontesAlvo[0] = 0; I->fontesEstado = JF_FONTES_NADA;
@@ -1720,6 +1959,19 @@ static void jfi_perfil_trocou(JfInst *I) {
   if (recarregar) jfi_recarregar_bibliotecas(I);
 }
 
+static void jfi_suspender(JfInst *I) {
+  garantir(I);
+  pthread_mutex_lock(&I->trava);
+  I->cancelEntrada++;
+  I->nVistoPend = 0;
+  I->nEpDesm = 0;
+  I->nUltImport = 0;
+  I->nVistoLocal = 0;
+  avancarLocked(I);
+  relatoriosDescartarLocked(I);
+  pthread_mutex_unlock(&I->trava);
+}
+
 static int enfileirarLocked(JfInst *I, int tipo, const char *a, const char *b) {
   Tarefa *t;
   if (!I->fiosVivos || I->nCtl >= JF_FILA_CTL) return 0;
@@ -1754,7 +2006,9 @@ static void jfi_esquecer(JfInst *I) {
   arquivo(I, nome, sizeof nome, perfis_ativo());
   dados_apagar(nome);
   srvidx_apagar(perfis_ativo(), I->idxTipo);
+  srvvisto_apagar(perfis_ativo(), I->idxTipo);
   servidores_cache_apagar(perfis_ativo(), I->tipo == JF_TIPO_EMBY ? 2 : 1);
+  I->nVistoPend = 0; I->nEpDesm = 0; I->nUltImport = 0; I->nVistoLocal = 0;
   apagarSegredo(&I->conta, sizeof I->conta);
   carregarLocked(I);
   pthread_mutex_unlock(&I->trava);
@@ -1769,7 +2023,12 @@ static void jfi_esquecer_todos(JfInst *I) {
   avancarLocked(I);
   relatoriosDescartarLocked(I);
   for (i = 1; i <= 32; i++) { arquivo(I, nome, sizeof nome, i); dados_apagar(nome); }
-  for (i = 0; i <= 32; i++) { srvidx_apagar(i, I->idxTipo); servidores_cache_apagar(i, I->tipo == JF_TIPO_EMBY ? 2 : 1); }
+  for (i = 0; i <= 32; i++) {
+    srvidx_apagar(i, I->idxTipo);
+    srvvisto_apagar(i, I->idxTipo);
+    servidores_cache_apagar(i, I->tipo == JF_TIPO_EMBY ? 2 : 1);
+  }
+  I->nVistoPend = 0; I->nEpDesm = 0; I->nUltImport = 0; I->nVistoLocal = 0;
   apagarSegredo(&I->conta, sizeof I->conta);
   carregarLocked(I);
   pthread_mutex_unlock(&I->trava);
@@ -1989,10 +2248,12 @@ static int jfi_pagina(JfInst *I, const char *chave, int inicio, int limite,
     if (raw && n > 0) *raw = n;
     return n;
   }
+  RedeJob *j = NULL;
   pthread_mutex_lock(&I->trava);
   conferirPerfilLocked(I);
   if (I->estado != JF_EST_CONECTADO) { pthread_mutex_unlock(&I->trava); return -1; }
   c = I->conta; g = I->geracao;
+  if (I->grupo) j = rede_job_criar(I->grupo);
   pthread_mutex_unlock(&I->trava);
   { const char *id = chave + strlen(I->prefixoFila);
     if (!strcmp(id, "collections") || !strcmp(id, "playlists") || !strncmp(id, "list_", 5)) {
@@ -2006,13 +2267,14 @@ static int jfi_pagina(JfInst *I, const char *chave, int inicio, int limite,
         "%s%s%sIncludeItemTypes=%s&Recursive=true&Fields=ProviderIds,Overview&StartIndex=%d&Limit=%d",
         c.tipo == JF_TIPO_EMBY ? "/Users/" : "/Items?userId=", c.usuarioId,
         c.tipo == JF_TIPO_EMBY ? "/Items?" : "&", !strcmp(id, "collections") ? "BoxSet" : "Playlist", inicio, limite);
-      e = pedir(&c, c.base, NULL, "GET", rota, NULL, "collection items", JF_PRAZO_LISTA_MS, &r);
+      e = pedir(&c, c.base, j, "GET", rota, NULL, "collection items", JF_PRAZO_LISTA_MS, &r);
       n = e ? e : jf_ler_itensEx(&c, r.corpo, r.n_corpo, out, max, total, raw);
       rede_resposta_limpar(&r);
     } else {
-      n = jf_itensEx(&c, NULL, id, inicio, limite, out, max, total, raw);
+      n = jf_itensEx(&c, j, id, inicio, limite, out, max, total, raw);
     }
   }
+  rede_job_soltar(j);
   apagarSegredo(&c, sizeof c);
   pthread_mutex_lock(&I->trava);
   conferirPerfilLocked(I);
@@ -2023,6 +2285,7 @@ static int jfi_pagina(JfInst *I, const char *chave, int inicio, int limite,
 
 static int jfi_atividade(JfInst *I, const char *modo, CatItem *out, int max) {
   JfConta c;
+  RedeJob *j = NULL;
   RedeResposta r;
   char caminho[480];
   unsigned g;
@@ -2032,13 +2295,14 @@ static int jfi_atividade(JfInst *I, const char *modo, CatItem *out, int max) {
   conferirPerfilLocked(I);
   if (I->estado != JF_EST_CONECTADO) { pthread_mutex_unlock(&I->trava); return 0; }
   c = I->conta; g = I->geracao;
+  if (I->grupo) j = rede_job_criar(I->grupo);
   pthread_mutex_unlock(&I->trava);
   if (!strcmp(modo, "nextup"))
     snprintf(caminho, sizeof caminho, "/Shows/NextUp?userId=%s&Limit=%d&Fields=ProviderIds,Overview&EnableUserData=true", c.usuarioId, max);
   else if (c.tipo == JF_TIPO_EMBY)
     snprintf(caminho, sizeof caminho, "/Users/%s/Items/Resume?Limit=%d&Fields=ProviderIds,Overview&EnableUserData=true", c.usuarioId, max);
   else snprintf(caminho, sizeof caminho, "/UserItems/Resume?userId=%s&Limit=%d&Fields=ProviderIds,Overview&EnableUserData=true", c.usuarioId, max);
-  e = pedir(&c, c.base, NULL, "GET", caminho, NULL, "activity", JF_PRAZO_LISTA_MS, &r);
+  e = pedir(&c, c.base, j, "GET", caminho, NULL, "activity", JF_PRAZO_LISTA_MS, &r);
   n = e;
   if (!e) {
     const char *ai, *af, *p;
@@ -2057,7 +2321,7 @@ static int jfi_atividade(JfInst *I, const char *modo, CatItem *out, int max) {
           for (int k = 0; k < I->idx.n; k++)
             if (I->idx.v[k].tipo == 's' && !strcmp(I->idx.v[k].item, serie)) { s = I->idx.v[k]; break; }
           pthread_mutex_unlock(&I->trava);
-          if (jf_detalhe(&c, NULL, serie, it) == JF_OK) {
+          if (jf_detalhe(&c, j, serie, it) == JF_OK) {
             double dur = numRaiz(p, f, "RunTimeTicks", 0), pos = 0;
             if (s.imdb[0]) copiar(it->imdb, sizeof it->imdb, s.imdb);
             else if (s.tmdb > 0) snprintf(it->imdb, sizeof it->imdb, "tmdb:%ld", s.tmdb);
@@ -2078,6 +2342,7 @@ static int jfi_atividade(JfInst *I, const char *modo, CatItem *out, int max) {
     }
   }
   rede_resposta_limpar(&r);
+  rede_job_soltar(j);
   apagarSegredo(&c, sizeof c);
   pthread_mutex_lock(&I->trava);
   conferirPerfilLocked(I);
@@ -2139,8 +2404,11 @@ static void publicarConta(JfInst *I, const Tarefa *t, RedeJob *j, JfConta *c) {
   int qc = -1;
   pthread_mutex_lock(&I->trava);
   if (aindaVale(I, t, j)) {
+    int mesmoServidor = I->conta.servidorId[0] && !strcmp(I->conta.servidorId, c->servidorId);
     copiar(c->dispositivoNome, sizeof c->dispositivoNome, I->conta.dispositivoNome);
+    c->hlsVisto = mesmoServidor ? (c->hlsVisto || I->hlsVisto) : 0;
     I->conta = *c;
+    I->hlsVisto = I->conta.hlsVisto;
     gravarConta(I, &I->conta, I->perfilLido);
     idxConferirLocked(I);
     definirEstadoLocked(I, JF_EST_CONECTADO, I->conta.servidorNome);
@@ -2248,10 +2516,11 @@ fim:
 // server's movie+series count is compared with the merged index, and only a
 // difference (something was deleted) pays for a full rebuild. Episodes are
 // fetched on demand (consultar) and survive a rebuild.
-static void indexar(JfInst *I, const Tarefa *t, RedeJob *j, const JfConta *c) {
+static void indexar(JfInst *I, const Tarefa *t, RedeJob *j, const JfConta *c, const JfBiblioteca *libs, int nl) {
   SrvIdx novo;
   char tag[JFID_TAG + 1], *txt = NULL;
   long long marca;
+  unsigned long long snapSeq;
   int nAtual, totalTodos = -1, total = 0, inicio, vistos, e = JF_OK, incremental, passada, perfil = -1;
   pthread_mutex_lock(&I->trava);
   if (!aindaVale(I, t, j)) { pthread_mutex_unlock(&I->trava); return; }
@@ -2259,42 +2528,98 @@ static void indexar(JfInst *I, const Tarefa *t, RedeJob *j, const JfConta *c) {
   marca = I->idx.marca;
   nAtual = srvidx_n_tipo(&I->idx, 'm') + srvidx_n_tipo(&I->idx, 's');
   copiar(tag, sizeof tag, I->idxTag);
+  snapSeq = I->vistoSeq;
   pthread_mutex_unlock(&I->trava);
   if (!tag[0]) return;
   incremental = marca > 0 && nAtual > 0;
   for (passada = 0; passada < 2; passada++) {
     srvidx_iniciar(&novo);
-    if (incremental) {
-      e = jf_indice(c, j, 0, 0, 0, &novo, &totalTodos);    // the count, nothing else
-      if (e < 0) break;
-      e = JF_OK;
+    if (!c->bibliotecas[0]) {
+      if (incremental) {
+        e = jf_indice_biblioteca(c, j, NULL, 0, 0, 0, &novo, &totalTodos);
+        if (e < 0) break;
+        e = JF_OK;
+      }
+      inicio = 0;
+      do {
+        pthread_mutex_lock(&I->trava);
+        if (!aindaVale(I, t, j)) e = JF_ERR_CANCELADO;
+        pthread_mutex_unlock(&I->trava);
+        if (e != JF_OK) break;
+        vistos = jf_indice_biblioteca(c, j, NULL, inicio, JF_PAGINA_INDICE, incremental ? marca : 0, &novo, &total);
+        if (vistos < 0) { e = vistos; break; }
+        if (!vistos) break;
+        inicio += vistos;
+      } while (inicio < total && novo.n < SRVIDX_MAX);
+    } else {
+      totalTodos = 0;
+      for (int i = 0; i < nl && e == JF_OK; i++) {
+        if (!srv_biblioteca_selecionada(c->bibliotecas, libs[i].id)) continue;
+        int subTotal = 0;
+        if (incremental) {
+          e = jf_indice_biblioteca(c, j, libs[i].id, 0, 0, 0, &novo, &subTotal);
+          if (e < 0) break;
+          e = JF_OK;
+          totalTodos += subTotal;
+        }
+        inicio = 0;
+        total = 0;
+        do {
+          pthread_mutex_lock(&I->trava);
+          if (!aindaVale(I, t, j)) e = JF_ERR_CANCELADO;
+          pthread_mutex_unlock(&I->trava);
+          if (e != JF_OK) break;
+          vistos = jf_indice_biblioteca(c, j, libs[i].id, inicio, JF_PAGINA_INDICE, incremental ? marca : 0, &novo, &total);
+          if (vistos < 0) { e = vistos; break; }
+          if (!vistos) break;
+          inicio += vistos;
+        } while (inicio < total && novo.n < SRVIDX_MAX);
+        if (!incremental && e == JF_OK) totalTodos += total;
+      }
+      total = totalTodos;
     }
-    inicio = 0;
-    do {
-      pthread_mutex_lock(&I->trava);
-      if (!aindaVale(I, t, j)) e = JF_ERR_CANCELADO;
-      pthread_mutex_unlock(&I->trava);
-      if (e != JF_OK) break;
-      vistos = jf_indice(c, j, inicio, JF_PAGINA_INDICE, incremental ? marca : 0, &novo, &total);
-      if (vistos < 0) { e = vistos; break; }
-      if (!vistos) break;
-      inicio += vistos;
-    } while (inicio < total && novo.n < SRVIDX_MAX);
     if (e != JF_OK) break;
     pthread_mutex_lock(&I->trava);
     if (!aindaVale(I, t, j) || strcmp(tag, I->idxTag)) {
       e = JF_ERR_CANCELADO;
-    } else if (incremental) {
-      srvidx_juntar(&I->idx, &novo);
-      nAtual = srvidx_n_tipo(&I->idx, 'm') + srvidx_n_tipo(&I->idx, 's');
     } else {
-      int k;
-      for (k = 0; k < I->idx.n; k++) if (I->idx.v[k].tipo == 'e') srvidx_por(&novo, &I->idx.v[k]);
-      srvidx_limpar(&I->idx);
-      I->idx = novo;
-      I->idx.total = total;
-      srvidx_iniciar(&novo);
-      nAtual = srvidx_n_tipo(&I->idx, 'm') + srvidx_n_tipo(&I->idx, 's');
+      unsigned long long agoraImp = agoraMs();
+      long long agoraWall = (long long)time(NULL) * 1000LL;
+      for (int qi = 0; qi < novo.n; qi++) {
+        SrvIdxItem *nv = &novo.v[qi];
+        unsigned char pendV = 0;
+        const SrvIdxItem *old = NULL;
+        if (nv->tipo != 'm' && nv->tipo != 's') continue;
+        if (srvvisto_pendencia(I->vistoPend, I->nVistoPend, nv->item, nv->imdb, 0, 0, &pendV) ||
+            vistoLocalRecenteLocked(I, nv->item, snapSeq, &pendV)) {
+          nv->visto = pendV;
+          continue;
+        }
+        for (int oj = 0; oj < I->idx.n; oj++) {
+          if (!strcmp(I->idx.v[oj].item, nv->item)) { old = &I->idx.v[oj]; break; }
+        }
+        if (nv->visto) {
+          ultImportRegistrarLocked(I, nv->item, 1, agoraImp);
+        } else if (old && old->visto) {
+          ultImportRegistrarLocked(I, nv->item, 0, agoraImp);
+          if (nv->imdb[0])
+            cat_historico_definir_tempo(nv->imdb, nv->tipo == 's' ? "series" : "movie", 0, agoraWall);
+        }
+      }
+      if (incremental) {
+        srvidx_juntar(&I->idx, &novo);
+        I->idxVersao++;
+        nAtual = srvidx_n_tipo(&I->idx, 'm') + srvidx_n_tipo(&I->idx, 's');
+      } else {
+        int k;
+        for (k = 0; k < I->idx.n; k++) if (I->idx.v[k].tipo == 'e') srvidx_por(&novo, &I->idx.v[k]);
+        srvidx_limpar(&I->idx);
+        I->idx = novo;
+        I->idx.total = total;
+        I->idxVersao++;
+        srvidx_iniciar(&novo);
+        nAtual = srvidx_n_tipo(&I->idx, 'm') + srvidx_n_tipo(&I->idx, 's');
+      }
     }
     pthread_mutex_unlock(&I->trava);
     srvidx_limpar(&novo);
@@ -2304,12 +2629,21 @@ static void indexar(JfInst *I, const Tarefa *t, RedeJob *j, const JfConta *c) {
     // own unmark still wins inside contapend.
     pthread_mutex_lock(&I->trava);
     { int i;
-      for (i = 0; i < I->idx.n; i++)
-        if (I->idx.v[i].visto && (I->idx.v[i].tipo == 'm' || I->idx.v[i].tipo == 's') &&
-            I->idx.v[i].imdb[0])
+      for (i = 0; i < I->idx.n; i++) {
+        unsigned char pendV = 0;
+        if ((I->idx.v[i].tipo != 'm' && I->idx.v[i].tipo != 's') || !I->idx.v[i].imdb[0]) continue;
+        if (srvvisto_pendencia(I->vistoPend, I->nVistoPend, I->idx.v[i].item, I->idx.v[i].imdb, 0, 0, &pendV) ||
+            vistoLocalRecenteLocked(I, I->idx.v[i].item, snapSeq, NULL))
+          continue;
+        if (I->idx.v[i].visto) {
+          ultImportRegistrarLocked(I, I->idx.v[i].item, 1, agoraMs());
           cat_historico_definir_tempo(I->idx.v[i].imdb, I->idx.v[i].tipo == 's' ? "series" : "movie",
                                     // Watched without a date: keep any newer known mark (ms 0 = "now").
-                                    1, I->idx.v[i].vistoMs > 0 ? I->idx.v[i].vistoMs : 1); }
+                                    1, I->idx.v[i].vistoMs > 0 ? I->idx.v[i].vistoMs : 1);
+        }
+      }
+    }
+    snapSeq = I->vistoSeq;
     pthread_mutex_unlock(&I->trava);
     printf("[%s] index: %d title(s), %s pass\n", I->log, nAtual, incremental ? "incremental" : "full");
     // Deletions are invisible to an incremental pass: a count that disagrees
@@ -2359,10 +2693,15 @@ static void tarefaBibliotecas(JfInst *I, const Tarefa *t) {
   }
   nl = e == JF_OK ? jf_bibliotecas(&c, j, libs, JF_FIL_MAX) : e;
   if (nl < 0) e = nl;
-  por = jf_por_fileira(nl);
+  int nsel = 0;
+  for (i = 0; i < nl; i++)
+    if (srv_biblioteca_selecionada(c.bibliotecas, libs[i].id)) nsel++;
+  por = jf_por_fileira(nsel);
   // Reserve one row for Next Up within the fixed memory budget.
-  if (nl > 0 && por * nl > JF_ITENS_MAX - JF_POR_FILEIRA)
-    por = (JF_ITENS_MAX - JF_POR_FILEIRA) / nl;
+  if (nsel > 0 && por * nsel > JF_ITENS_MAX - JF_POR_FILEIRA) {
+    por = (JF_ITENS_MAX - JF_POR_FILEIRA) / nsel;
+    if (por < 1) por = 1;
+  }
   for (i = 0; i < nl && e == JF_OK; i++) {
     if (!srv_biblioteca_selecionada(c.bibliotecas, libs[i].id)) continue;
     int total, n = jf_itens(&c, j, libs[i].id, 0, por, itens + ni, por, &total);
@@ -2376,7 +2715,7 @@ static void tarefaBibliotecas(JfInst *I, const Tarefa *t) {
     ni += n; nf++;
   }
   // NextUp episodes need the series index to become catalogue identities.
-  if (e == JF_OK) indexar(I, t, j, &c);
+  if (e == JF_OK) indexar(I, t, j, &c, libs, nl);
   // Optional NextUp: an unsupported endpoint must not hide libraries.
   if (e == JF_OK && ni < JF_ITENS_MAX) {
     int room = JF_ITENS_MAX - ni;
@@ -2419,7 +2758,14 @@ static void tarefaBibliotecas(JfInst *I, const Tarefa *t) {
 // Under I->trava. Check-in sessions by URL for freshly listed sources; the
 // oldest one never started is evicted when the table is full.
 static void registrarSessoesLocked(JfInst *I, const JfPlayback *pb, int n) {
-  for (int i = 0; i < n; i++) if (pb->sessao[i].metodo != JF_METODO_DIRETO) I->hlsVisto = 1;
+  int novoHls = 0;
+  for (int i = 0; i < n; i++) if (pb->sessao[i].metodo != JF_METODO_DIRETO) novoHls = 1;
+  if (novoHls) {
+    int gravar = !I->hlsVisto || !I->conta.hlsVisto;
+    I->hlsVisto = 1;
+    I->conta.hlsVisto = 1;
+    if (gravar && I->perfilLido >= 0) gravarConta(I, &I->conta, I->perfilLido);
+  }
   int i, k;
   for (i = 0; i < n && i < pb->n; i++) {
     int alvo = -1;
@@ -2515,37 +2861,165 @@ static void *trabalharCtl(void *u) {
   return NULL;
 }
 
-// ------------------------------------------------------ worker: check-ins
+// ------------------------------------------------------ worker: check-ins & #617
+static int vistoDevidoLocked(const JfInst *I, unsigned long long agora, unsigned long long *proxMinOut) {
+  int escolhido = -1;
+  unsigned long long menorProx = ~0ull;
+  if (I->estado != JF_EST_CONECTADO || !I->conta.token[0] || !I->grupoRel) return -1;
+  for (int i = 0; i < I->nVistoPend; i++) {
+    unsigned long long px = I->vistoPend[i].proxMs > 0 ? (unsigned long long)I->vistoPend[i].proxMs : 0ull;
+    if (px <= agora) return i;
+    if (px < menorProx) menorProx = px;
+  }
+  if (proxMinOut && menorProx != ~0ull) *proxMinOut = menorProx;
+  return escolhido;
+}
+
 static void *trabalharRel(void *u) {
   JfInst *I = u;
   for (;;) {
     Relato r;
     JfConta c;
     RedeJob *j = NULL;
-    int e;
+    SrvVistoEnt ent;
+    int e, perfil = -1, temVisto = 0;
+    char tag[JFID_TAG + 1] = "", serieLookup[SRVIDX_ITEM] = "";
     pthread_mutex_lock(&I->trava);
-    while (!I->parar && !I->nRel) pthread_cond_wait(&I->sinalRel, &I->trava);
+    for (;;) {
+      unsigned long long agora = agoraMs(), proxMin = 0;
+      if (I->parar || I->nRel > 0) break;
+      int vi = vistoDevidoLocked(I, agora, &proxMin);
+      if (vi >= 0) { temVisto = 1; ent = I->vistoPend[vi]; break; }
+      if (proxMin > agora) {
+        struct timespec ts;
+        unsigned long long delta = proxMin - agora;
+        if (delta > 5000ull) delta = 5000ull;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_sec += (time_t)(delta / 1000ull);
+        ts.tv_nsec += (long)((delta % 1000ull) * 1000000L);
+        if (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }
+        pthread_cond_timedwait(&I->sinalRel, &I->trava, &ts);
+      } else {
+        pthread_cond_wait(&I->sinalRel, &I->trava);
+      }
+    }
     if (I->parar) { pthread_mutex_unlock(&I->trava); break; }
-    r = I->filaRel[I->iniRel];
-    apagarSegredo(&I->filaRel[I->iniRel], sizeof I->filaRel[I->iniRel]);
-    I->iniRel = (I->iniRel + 1) % JF_FILA_REL;
-    I->nRel--;
-    if (I->grupoRel && r.conta.token[0]) {
-      c = r.conta;
-      j = rede_job_criar(I->grupoRel);
-      I->relEmVoo = j != NULL;
-    }
-    pthread_mutex_unlock(&I->trava);
-    if (j) {
-      e = jf_reportar(&c, j, r.evento, &r.s, r.pos);
-      pthread_mutex_lock(&I->trava);
-      if (e == JF_ERR_AUTH && r.geracao == I->geracao && rede_job_estado(j) == REDE_OK) expirouLocked(I);
-      I->relEmVoo = 0;
+    if (!temVisto) {
+      r = I->filaRel[I->iniRel];
+      apagarSegredo(&I->filaRel[I->iniRel], sizeof I->filaRel[I->iniRel]);
+      I->iniRel = (I->iniRel + 1) % JF_FILA_REL;
+      I->nRel--;
+      if (I->grupoRel && r.conta.token[0]) {
+        c = r.conta;
+        j = rede_job_criar(I->grupoRel);
+        I->relEmVoo = j != NULL;
+      }
       pthread_mutex_unlock(&I->trava);
-      rede_job_soltar(j);
-      apagarSegredo(&c, sizeof c);
+      if (j) {
+        e = jf_reportar(&c, j, r.evento, &r.s, r.pos);
+        pthread_mutex_lock(&I->trava);
+        if (e == JF_ERR_AUTH && r.geracao == I->geracao && rede_job_estado(j) == REDE_OK) expirouLocked(I);
+        I->relEmVoo = 0;
+        pthread_mutex_unlock(&I->trava);
+        rede_job_soltar(j);
+        apagarSegredo(&c, sizeof c);
+      }
+      apagarSegredo(&r, sizeof r);
+    } else {
+      c = I->conta;
+      perfil = I->perfilLido;
+      copiar(tag, sizeof tag, I->idxTag);
+      if (!ent.item[0] && ent.imdb[0]) {
+        int ks = idxAcharLocked(I, ent.imdb, "series", NULL, 0, NULL, NULL);
+        if (ks >= 0) copiar(serieLookup, sizeof serieLookup, I->idx.v[ks].item);
+      }
+      if (I->grupoRel && c.token[0]) {
+        j = rede_job_criar(I->grupoRel);
+        I->vistoEmVoo = j != NULL;
+      }
+      pthread_mutex_unlock(&I->trava);
+      if (j) {
+        int removidoSemItem = 0;
+        e = JF_OK;
+        if (!ent.item[0] && serieLookup[0] && ent.ep > 0) {
+          SrvIdx eps;
+          srvidx_iniciar(&eps);
+          e = jf_indice_episodios(&c, j, serieLookup, &eps);
+          if (e >= 0) {
+            int ke = srvidx_achar_ep(&eps, serieLookup, ent.temp, ent.ep);
+            if (ke >= 0) copiar(ent.item, sizeof ent.item, eps.v[ke].item);
+            else removidoSemItem = 1;
+            pthread_mutex_lock(&I->trava);
+            if (perfil == I->perfilLido && !strcmp(tag, I->idxTag) && rede_job_estado(j) == REDE_OK) {
+              srvidx_juntar(&I->idx, &eps);
+              epsMarcarLocked(I, serieLookup);
+            }
+            pthread_mutex_unlock(&I->trava);
+          }
+          srvidx_limpar(&eps);
+        } else if (!ent.item[0]) {
+          removidoSemItem = 1;
+        }
+        if (e >= 0 && ent.item[0]) e = jf_marcar_visto(&c, j, ent.item, ent.visto);
+        else if (removidoSemItem) e = JF_OK;
+        pthread_mutex_lock(&I->trava);
+        I->vistoEmVoo = 0;
+        int atualizadoNaRam = 0;
+        if (perfil == I->perfilLido && !strcmp(tag, I->idxTag)) {
+          atualizadoNaRam = 1;
+          if (e == JF_OK && ent.item[0]) {
+            vistoLocalRegistrarLocked(I, ent.item, ent.visto);
+            for (int k = 0; k < I->idx.n; k++) {
+              if (!strcmp(I->idx.v[k].item, ent.item)) {
+                I->idx.v[k].visto = ent.visto;
+                if (I->idx.v[k].tipo == 'e')
+                  epDesmDefinirLocked(I, I->idx.v[k].serie, I->idx.v[k].temporada, I->idx.v[k].episodio, !ent.visto);
+                break;
+              }
+            }
+          }
+          for (int i = 0; i < I->nVistoPend; i++) {
+            SrvVistoEnt *q = &I->vistoPend[i];
+            int mesmoItem = (ent.item[0] && q->item[0] && !strcmp(q->item, ent.item)) ||
+                            (ent.imdb[0] && q->imdb[0] && !strcmp(q->imdb, ent.imdb) &&
+                             q->temp == ent.temp && q->ep == ent.ep);
+            if (!mesmoItem) continue;
+            if (q->ms == ent.ms && q->visto == ent.visto) {
+              if (e == JF_OK) {
+                srvvisto_remover_idx(I->vistoPend, &I->nVistoPend, i);
+              } else {
+                if (e == JF_ERR_AUTH && rede_job_estado(j) == REDE_OK) expirouLocked(I);
+                if (q->tentativas < 250) q->tentativas++;
+                unsigned shift = q->tentativas > 4 ? 4u : (unsigned)q->tentativas;
+                long long backoff = 5000LL << shift;
+                if (backoff > 60000LL) backoff = 60000LL;
+                q->proxMs = (long long)agoraMs() + backoff;
+                if (ent.item[0] && !q->item[0]) copiar(q->item, sizeof q->item, ent.item);
+              }
+              srvvisto_gravar(perfil, I->idxTipo, tag, I->vistoPend, I->nVistoPend);
+            }
+            break;
+          }
+        }
+        pthread_mutex_unlock(&I->trava);
+        if (!atualizadoNaRam && e == JF_OK && perfil >= 0 && tag[0]) {
+          SrvVistoEnt disk[SRV_VISTO_MAX];
+          int nd = srvvisto_carregar(perfil, I->idxTipo, tag, disk, SRV_VISTO_MAX);
+          for (int i = 0; i < nd; i++) {
+            int mesmoItem = (ent.item[0] && disk[i].item[0] && !strcmp(disk[i].item, ent.item)) ||
+                            (ent.imdb[0] && disk[i].imdb[0] && !strcmp(disk[i].imdb, ent.imdb) &&
+                             disk[i].temp == ent.temp && disk[i].ep == ent.ep);
+            if (mesmoItem && disk[i].ms == ent.ms && disk[i].visto == ent.visto) {
+              srvvisto_remover_idx(disk, &nd, i);
+              srvvisto_gravar(perfil, I->idxTipo, tag, disk, nd);
+              break;
+            }
+          }
+        }
+        rede_job_soltar(j);
+        apagarSegredo(&c, sizeof c);
+      }
     }
-    apagarSegredo(&r, sizeof r);
   }
   return NULL;
 }
@@ -2556,6 +3030,148 @@ static int jfi_relatorios_pendentes(JfInst *I) {
   n = I->nRel + I->relEmVoo;
   pthread_mutex_unlock(&I->trava);
   return n;
+}
+
+static int jfi_visto_pendentes(JfInst *I) {
+  int n;
+  pthread_mutex_lock(&I->trava);
+  n = I->nVistoPend + I->vistoEmVoo;
+  pthread_mutex_unlock(&I->trava);
+  return n;
+}
+
+static void jfi_sincronizar_visto(JfInst *I) {
+  garantir(I);
+  pthread_mutex_lock(&I->trava);
+  conferirPerfilLocked(I);
+  if (I->estado == JF_EST_CONECTADO && I->nVistoPend > 0) {
+    for (int i = 0; i < I->nVistoPend; i++) I->vistoPend[i].proxMs = 0;
+    pthread_cond_signal(&I->sinalRel);
+  }
+  pthread_mutex_unlock(&I->trava);
+}
+
+static int jfi_url_ativa(JfInst *I, const char *url, char *itemOut, size_t tam) {
+  Sessao *s;
+  int achou = 0;
+  if (itemOut && tam) itemOut[0] = 0;
+  if (!url || !*url) return 0;
+  pthread_mutex_lock(&I->trava);
+  for (int i = 0; i < JF_SESSOES; i++) {
+    if (I->sessoes[i].ativo && I->sessoes[i].geracao == I->geracao && !strcmp(I->sessoes[i].s.url, url)) {
+      s = &I->sessoes[i];
+      if (itemOut && tam) copiar(itemOut, tam, s->s.itemId);
+      achou = 1;
+      break;
+    }
+  }
+  pthread_mutex_unlock(&I->trava);
+  return achou;
+}
+
+static int jfi_marcar_visto(JfInst *I, const char *id, const char *tipo,
+                            const VistoPar *pares, int n, int visto) {
+  char tag[JFID_TAG + 1], item[JFID_ITEM + 1], serieItem[SRVIDX_ITEM] = "";
+  int k, gravar = 0, enq = 0, serie;
+  unsigned long long agora;
+  long long ms;
+  if (!id || !id[0]) return 0;
+  garantir(I);
+  pthread_mutex_lock(&I->trava);
+  conferirPerfilLocked(I);
+  if (!I->idxTag[0] || !I->conta.servidorId[0]) { pthread_mutex_unlock(&I->trava); return 0; }
+  agora = agoraMs();
+  ms = (long long)time(NULL) * 1000LL;
+  if (pares && n > 0) {
+    k = idxAcharLocked(I, id, "series", NULL, 0, NULL, NULL);
+    if (k < 0) { pthread_mutex_unlock(&I->trava); return 0; }
+    copiar(serieItem, sizeof serieItem, I->idx.v[k].item);
+    for (int i = 0; i < n; i++) {
+      SrvVistoEnt ent = {0};
+      int t = pares[i].temporada, ep = pares[i].episodio;
+      if (t < 0 || ep <= 0) continue;
+      int ke = srvidx_achar_ep(&I->idx, serieItem, t, ep);
+      if (ke >= 0) {
+        if (ultImportEcoLocked(I, I->idx.v[ke].item, visto, agora)) continue;
+        copiar(ent.item, sizeof ent.item, I->idx.v[ke].item);
+        I->idx.v[ke].visto = (unsigned char)(visto ? 1 : 0);
+        vistoLocalRegistrarLocked(I, ent.item, visto);
+        epDesmDefinirLocked(I, serieItem, t, ep, !visto);
+      }
+      copiar(ent.imdb, sizeof ent.imdb, id);
+      ent.temp = (short)t;
+      ent.ep = (short)ep;
+      ent.visto = (unsigned char)(visto ? 1 : 0);
+      ent.ms = ms;
+      srvvisto_enfileirar(I->vistoPend, &I->nVistoPend, SRV_VISTO_MAX, &ent);
+      gravar = 1;
+      enq++;
+    }
+  } else {
+    item[0] = 0;
+    k = -1;
+    if (jfid_partes_p(I->prefixoId, id, tag, item) && !strncasecmp(tag, I->conta.servidorId, JFID_TAG)) {
+      for (int i = 0; i < I->idx.n; i++) if (!strcmp(I->idx.v[i].item, item)) { k = i; break; }
+    } else if (!jfid_e(id)) {
+      k = idxAcharLocked(I, id, tipo, NULL, 0, NULL, NULL);
+      if (k >= 0) {
+        serie = tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "tv"));
+        if (serie) {
+          int temp = 0, ep = 0;
+          srvidx_id_titulo(id, (char[16]){0}, &(long){0}, &temp, &ep);
+          if (temp > 0 && ep > 0) {
+            int ke = srvidx_achar_ep(&I->idx, I->idx.v[k].item, temp, ep);
+            if (ke >= 0) { k = ke; }
+            else {
+              SrvVistoEnt ent = {0};
+              copiar(ent.imdb, sizeof ent.imdb, id);
+              // strip ":S:E" into imdb base for canonical storage
+              char *col = strchr(ent.imdb, ':');
+              if (col && strncmp(ent.imdb, "tmdb:", 5)) *col = 0;
+              else if (col && !strncmp(ent.imdb, "tmdb:", 5)) {
+                char *c2 = strchr(col + 1, ':');
+                if (c2) *c2 = 0;
+              }
+              ent.temp = (short)temp;
+              ent.ep = (short)ep;
+              ent.visto = (unsigned char)(visto ? 1 : 0);
+              ent.ms = ms;
+              srvvisto_enfileirar(I->vistoPend, &I->nVistoPend, SRV_VISTO_MAX, &ent);
+              gravar = 1;
+              enq++;
+              item[0] = 0;
+              k = -1;
+            }
+          }
+        }
+        if (k >= 0) copiar(item, sizeof item, I->idx.v[k].item);
+      }
+    }
+    if (item[0]) {
+      if (!ultImportEcoLocked(I, item, visto, agora)) {
+        SrvVistoEnt ent = {0};
+        copiar(ent.item, sizeof ent.item, item);
+        if (!jfid_e(id)) copiar(ent.imdb, sizeof ent.imdb, id);
+        ent.visto = (unsigned char)(visto ? 1 : 0);
+        ent.ms = ms;
+        if (k >= 0) {
+          I->idx.v[k].visto = (unsigned char)(visto ? 1 : 0);
+          if (I->idx.v[k].tipo == 'e')
+            epDesmDefinirLocked(I, I->idx.v[k].serie, I->idx.v[k].temporada, I->idx.v[k].episodio, !visto);
+        }
+        vistoLocalRegistrarLocked(I, ent.item, ent.visto);
+        srvvisto_enfileirar(I->vistoPend, &I->nVistoPend, SRV_VISTO_MAX, &ent);
+        gravar = 1;
+        enq++;
+      }
+    }
+  }
+  if (gravar && I->perfilLido >= 0) {
+    srvvisto_gravar(I->perfilLido, I->idxTipo, I->idxTag, I->vistoPend, I->nVistoPend);
+    if (I->estado == JF_EST_CONECTADO) pthread_cond_signal(&I->sinalRel);
+  }
+  pthread_mutex_unlock(&I->trava);
+  return enq;
 }
 
 // Under I->trava.
@@ -2762,6 +3378,7 @@ static int jfi_episodios(JfInst *I, const char *id, SrvEp *out, int max) {
   RedeJob *j = NULL;
   SrvIdx eps;
   unsigned g;
+  unsigned long long snapSeq = 0;
   int k, n = 0, buscar = 0, temSerie = 0;
   if (!id || !out || max <= 0) return 0;
   garantir(I);
@@ -2772,7 +3389,7 @@ static int jfi_episodios(JfInst *I, const char *id, SrvEp *out, int max) {
     copiar(item, sizeof item, I->idx.v[k].item);
     temSerie = 1;
     buscar = !epsRecentesLocked(I, item);   // #617: expiry refreshes, not only an empty cache
-    c = I->conta; g = I->geracao;
+    c = I->conta; g = I->geracao; snapSeq = I->vistoSeq;
     copiar(tag, sizeof tag, I->idxTag);
     if (buscar) j = rede_job_criar(I->grupo);
   }
@@ -2781,12 +3398,30 @@ static int jfi_episodios(JfInst *I, const char *id, SrvEp *out, int max) {
   if (buscar) {
     char *txt = NULL;
     int perfil = -1, e;
-    if (!j) return 0;
+    if (!j) { apagarSegredo(&c, sizeof c); return 0; }
     srvidx_iniciar(&eps);
     e = jf_indice_episodios(&c, j, item, &eps);
     pthread_mutex_lock(&I->trava);
     if (g == I->geracao && rede_job_estado(j) == REDE_OK && !strcmp(tag, I->idxTag)) {
       if (e >= 0) {
+        unsigned long long agoraImp = agoraMs();
+        for (int qi = 0; qi < eps.n; qi++) {
+          SrvIdxItem *ep = &eps.v[qi];
+          unsigned char pendV = 0;
+          if (srvvisto_pendencia(I->vistoPend, I->nVistoPend, ep->item, id, ep->temporada, ep->episodio, &pendV) ||
+              vistoLocalRecenteLocked(I, ep->item, snapSeq, &pendV)) {
+            ep->visto = pendV;
+            epDesmDefinirLocked(I, item, ep->temporada, ep->episodio, !pendV);
+          } else {
+            int ke = srvidx_achar_ep(&I->idx, item, ep->temporada, ep->episodio);
+            if (ke >= 0 && I->idx.v[ke].visto && !ep->visto)
+              epDesmDefinirLocked(I, item, ep->temporada, ep->episodio, 1);
+            else if (ep->visto) {
+              epDesmDefinirLocked(I, item, ep->temporada, ep->episodio, 0);
+              ultImportRegistrarLocked(I, ep->item, 1, agoraImp);
+            }
+          }
+        }
         srvidx_juntar(&I->idx, &eps);
         epsMarcarLocked(I, item);
         txt = srvidx_serializar(&I->idx, tag);
@@ -2800,14 +3435,18 @@ static int jfi_episodios(JfInst *I, const char *id, SrvEp *out, int max) {
     rede_job_soltar(j);
     apagarSegredo(&c, sizeof c);
     if (e < 0) return -1;
+  } else {
+    apagarSegredo(&c, sizeof c);
   }
   pthread_mutex_lock(&I->trava);
   for (k = 0; k < I->idx.n && n < max; k++) {
     const SrvIdxItem *e = &I->idx.v[k];
     if (e->tipo != 'e' || strcmp(e->serie, item)) continue;
+    memset(&out[n], 0, sizeof out[n]);
     out[n].temporada = e->temporada;
     out[n].episodio = e->episodio;
     out[n].visto = e->visto;
+    out[n].desmarcado = (unsigned char)epDesmTemLocked(I, item, e->temporada, e->episodio);
     out[n].vistoMs = e->vistoMs;
     out[n].retomadoTicks = e->retomadoTicks;
     out[n].duracaoTicks = e->duracaoTicks;
@@ -2827,12 +3466,16 @@ static int jfi_consultar(JfInst *I, const char *id, const char *tipo, const char
   RedeJob *j = NULL;
   JfPlayback *pb = NULL;
   unsigned g = 0;
-  int k, temp = 0, ep = 0, serie, e = JF_OK, n = 0, buscar = 0;
+  int k, temp = 0, ep = 0, serie, e = JF_OK, n = 0, buscar = 0, achou = 1;
   *saida = NULL;
   garantir(I);
   serie = tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "tv"));
   pthread_mutex_lock(&I->trava);
   conferirPerfilLocked(I);
+  if (I->estado != JF_EST_CONECTADO) {
+    pthread_mutex_unlock(&I->trava);
+    return 0;
+  }
   k = idxAcharLocked(I, id, tipo, titulo, ano, &temp, &ep);
   if (k >= 0 && I->grupo) {
     copiar(item, sizeof item, I->idx.v[k].item);
@@ -2850,6 +3493,14 @@ static int jfi_consultar(JfInst *I, const char *id, const char *tipo, const char
   }
   pthread_mutex_unlock(&I->trava);
   if (!j) return 0;
+  if (cancelado && cancelado(ctx)) {
+    apagarSegredo(&c, sizeof c);
+    rede_job_soltar(j);
+    return -1;
+  }
+  JfPreparoParar prep = { cancelado, ctx, j };
+  pthread_once(&jfPreparoOnce, jfPreparoChaveInit);
+  pthread_setspecific(jfPreparoChave, &prep);
   if (buscar) {
     // Episodes come on demand, once per series per half hour, into the index.
     SrvIdx eps;
@@ -2859,34 +3510,38 @@ static int jfi_consultar(JfInst *I, const char *id, const char *tipo, const char
     e = jf_indice_episodios(&c, j, serieItem, &eps);
     item[0] = 0;
     pthread_mutex_lock(&I->trava);
-    if (g == I->geracao && rede_job_estado(j) == REDE_OK && !strcmp(tag, I->idxTag)) {
-      if (e >= 0) {
-        int ke;
-        srvidx_juntar(&I->idx, &eps);
-        epsMarcarLocked(I, serieItem);
-        ke = srvidx_achar_ep(&I->idx, serieItem, temp, ep);
-        if (ke >= 0) copiar(item, sizeof item, I->idx.v[ke].item);
-        if (eps.n) { txt = srvidx_serializar(&I->idx, tag); perfil = I->perfilLido; }
-      } else if (e == JF_ERR_AUTH) expirouLocked(I);
+    if (g != I->geracao || rede_job_estado(j) != REDE_OK || strcmp(tag, I->idxTag)) {
+      e = JF_ERR_CANCELADO;
+    } else if (e >= 0) {
+      int ke;
+      srvidx_juntar(&I->idx, &eps);
+      epsMarcarLocked(I, serieItem);
+      ke = srvidx_achar_ep(&I->idx, serieItem, temp, ep);
+      if (ke >= 0) copiar(item, sizeof item, I->idx.v[ke].item);
+      else achou = 0;
+      if (eps.n) { txt = srvidx_serializar(&I->idx, tag); perfil = I->perfilLido; }
+      e = JF_OK;
+    } else if (e == JF_ERR_AUTH) {
+      expirouLocked(I);
     }
     pthread_mutex_unlock(&I->trava);
     srvidx_limpar(&eps);
     // On disk too: the next title page of this series finds it offline.
     if (txt && perfil >= 0) srvidx_gravar_texto(perfil, I->idxTipo, txt);
     free(txt);
-    e = item[0] ? JF_OK : JF_ERR_HTTP;
   }
-  if (e == JF_OK && cancelado && cancelado(ctx)) e = JF_ERR_CANCELADO;
-  if (e == JF_OK) {
+  if (e == JF_OK && achou && cancelado && cancelado(ctx)) e = JF_ERR_CANCELADO;
+  if (e == JF_OK && achou) {
     pb = malloc(sizeof *pb);
     e = pb ? jf_playbackinfo(&c, j, item, jellyfin_backend(), pb) : JF_ERR_REDE;
+    pthread_mutex_lock(&I->trava);
+    if (g != I->geracao || rede_job_estado(j) != REDE_OK) e = JF_ERR_CANCELADO;
+    else if (e == JF_ERR_AUTH) expirouLocked(I);
+    else if (e == JF_OK && pb->n) registrarSessoesLocked(I, pb, pb->n);
+    pthread_mutex_unlock(&I->trava);
   }
-  pthread_mutex_lock(&I->trava);
-  if (g != I->geracao || rede_job_estado(j) != REDE_OK) e = JF_ERR_CANCELADO;
-  else if (e == JF_ERR_AUTH) expirouLocked(I);
-  else if (e == JF_OK && pb->n) registrarSessoesLocked(I, pb, pb->n);
-  pthread_mutex_unlock(&I->trava);
-  if (e == JF_OK && pb->n) {
+  pthread_setspecific(jfPreparoChave, NULL);
+  if (e == JF_OK && achou && pb && pb->n) {
     Stream *l = malloc(sizeof(Stream) * (size_t)pb->n);
     if (l) {
       int i;
@@ -2895,12 +3550,62 @@ static int jfi_consultar(JfInst *I, const char *id, const char *tipo, const char
       for (i = 0; i < pb->n; i++) copiar(l[i].provedor, sizeof l[i].provedor, c.servidorNome[0] ? c.servidorNome : jf_tipo_nome(I->tipo));
       *saida = l;
       n = pb->n;
-    }
-  } else n = e == JF_ERR_CANCELADO ? -1 : 0;
+    } else n = -1;
+  } else if (!achou && e == JF_OK) {
+    n = 0;
+  } else {
+    n = e == JF_OK ? 0 : -1;
+  }
   if (pb) { apagarSegredo(pb, sizeof *pb); free(pb); }
   apagarSegredo(&c, sizeof c);
   rede_job_soltar(j);
   return n;
+}
+
+struct JfPreparo {
+  JfInst *inst;
+  int perfil;
+  unsigned geracao;
+  unsigned idxVersao;
+  int conectado;
+};
+
+static JfPreparo *jfi_preparo_capturar(JfInst *I) {
+  JfPreparo *p = calloc(1, sizeof *p);
+  if (!p) return NULL;
+  garantir(I);
+  pthread_mutex_lock(&I->trava);
+  conferirPerfilLocked(I);
+  p->inst = I;
+  p->perfil = I->perfilLido;
+  p->geracao = I->geracao;
+  p->idxVersao = I->idxVersao;
+  p->conectado = I->estado == JF_EST_CONECTADO;
+  pthread_mutex_unlock(&I->trava);
+  return p;
+}
+
+static int jfi_preparo_atual(const JfPreparo *p) {
+  int atual;
+  if (!p || !p->inst) return 0;
+  pthread_mutex_lock(&p->inst->trava);
+  atual = p->perfil == perfis_ativo() && p->perfil == p->inst->perfilLido &&
+          p->geracao == p->inst->geracao && p->idxVersao == p->inst->idxVersao &&
+          p->conectado == (p->inst->estado == JF_EST_CONECTADO);
+  pthread_mutex_unlock(&p->inst->trava);
+  return atual;
+}
+
+static int jfi_preparo_consultar(const JfPreparo *p, const char *id, const char *tipo,
+                                 int (*cancelado)(void *), void *ctx, Stream **saida) {
+  if (saida) *saida = NULL;
+  if (!jfi_preparo_atual(p)) return -1;
+  if (!p->conectado) return 0;
+  return jfi_consultar(p->inst, id, tipo, NULL, 0, cancelado, ctx, saida);
+}
+
+static void jfi_preparo_liberar(JfPreparo *p) {
+  free(p);
 }
 
 static int jfi_legendas(JfInst *I, const char *url, Legenda *out, int max, char *id, size_t tam) {
@@ -3042,11 +3747,15 @@ int jf_setup_aceitar(int emby, const JfConta *c, int perfil, unsigned generation
   if (perfil == perfis_ativo() && perfil == I->perfilLido && generation == I->geracao &&
       c->tipo == I->tipo && c->token[0] && c->usuarioId[0] && c->servidorId[0]) {
     int selectionChanged = strcmp(I->conta.bibliotecas, c->bibliotecas) != 0;
-    if (!gravarConta(I, c, perfil)) { pthread_mutex_unlock(&I->trava); return 0; }
-    int mesmaConta = !selectionChanged && !strcmp(I->conta.servidorId, c->servidorId) &&
-      !strcmp(I->conta.base, c->base) && !strcmp(I->conta.usuarioId, c->usuarioId) && !strcmp(I->conta.token, c->token);
-    avancarComPlaybackLocked(I, mesmaConta); I->conta = *c;
-    if (selectionChanged) { srvidx_limpar(&I->idx); I->idxTag[0] = 0; srvidx_apagar(perfil, I->idxTipo); }
+    int mesmoServidor = I->conta.servidorId[0] && !strcmp(I->conta.servidorId, c->servidorId);
+    JfConta gravar = *c;
+    gravar.hlsVisto = mesmoServidor ? (c->hlsVisto || I->hlsVisto) : 0;
+    if (!gravarConta(I, &gravar, perfil)) { pthread_mutex_unlock(&I->trava); return 0; }
+    int mesmaConta = !selectionChanged && !strcmp(I->conta.servidorId, gravar.servidorId) &&
+      !strcmp(I->conta.base, gravar.base) && !strcmp(I->conta.usuarioId, gravar.usuarioId) && !strcmp(I->conta.token, gravar.token);
+    avancarComPlaybackLocked(I, mesmaConta); I->conta = gravar;
+    I->hlsVisto = gravar.hlsVisto;
+    if (selectionChanged) { srvidx_limpar(&I->idx); I->idxTag[0] = 0; srvidx_apagar(perfil, I->idxTipo); I->idxVersao++; }
     idxConferirLocked(I);
     definirEstadoLocked(I, JF_EST_CONECTADO, c->servidorNome);
     enfileirarLocked(I, T_BIBLIOTECAS, "", ""); ok = 1;
@@ -3059,6 +3768,7 @@ int jf_setup_aceitar(int emby, const JfConta *c, int perfil, unsigned generation
 #define JF_API(P, I)                                                                         \
   void P##_carregar(void) { jfi_carregar(I); }                                                \
   void P##_perfil_trocou(void) { jfi_perfil_trocou(I); }                                      \
+  void P##_suspender(void) { jfi_suspender(I); }                                              \
   void P##_esquecer(void) { jfi_esquecer(I); }                                                \
   void P##_esquecer_todos(void) { jfi_esquecer_todos(I); }                                    \
   void P##_encerrar(void) { jfi_encerrar(I); }                                                \
@@ -3086,12 +3796,21 @@ int jf_setup_aceitar(int emby, const JfConta *c, int perfil, unsigned generation
   int P##_fontes_colher(const char *a, Stream **l, int *n) { return jfi_fontes_colher(I, a, l, n); } \
   void P##_reproducao_tick(const char *u, double p, double d, int t) { jfi_reproducao_tick(I, u, p, d, t); } \
   void P##_reproducao_fim(const char *u, double p, double d) { jfi_reproducao_fim(I, u, p, d); } \
+  int P##_url_ativa(const char *u, char *o, size_t tam) { return jfi_url_ativa(I, u, o, tam); } \
   int P##_relatorios_pendentes(void) { return jfi_relatorios_pendentes(I); }                  \
+  int P##_marcar_visto(const char *id, const char *t, const VistoPar *p, int n, int v) { return jfi_marcar_visto(I, id, t, p, n, v); } \
+  int P##_visto_pendentes(void) { return jfi_visto_pendentes(I); }                            \
+  void P##_sincronizar_visto(void) { jfi_sincronizar_visto(I); }                              \
   int P##_tem(const char *id, const char *t, SrvAchado *a) { return jfi_tem(I, id, t, a); }   \
   int P##_episodios(const char *id, SrvEp *o, int m) { return jfi_episodios(I, id, o, m); }      \
   int P##_indice_n(void) { return jfi_indice_n(I); }                                          \
   int P##_consultar(const char *id, const char *t, const char *ti, int ano, int (*cc)(void *), \
-                    void *ctx, Stream **s) { return jfi_consultar(I, id, t, ti, ano, cc, ctx, s); }
+                    void *ctx, Stream **s) { return jfi_consultar(I, id, t, ti, ano, cc, ctx, s); } \
+  JfPreparo *P##_preparo_capturar(void) { return jfi_preparo_capturar(I); }                    \
+  int P##_preparo_atual(const JfPreparo *p) { return jfi_preparo_atual(p); }                   \
+  int P##_preparo_consultar(const JfPreparo *p, const char *id, const char *t, int (*cc)(void *), \
+                            void *ctx, Stream **s) { return jfi_preparo_consultar(p, id, t, cc, ctx, s); } \
+  void P##_preparo_liberar(JfPreparo *p) { jfi_preparo_liberar(p); }
 
 JF_API(jellyfin, &instJf)
 JF_API(emby, &instEm)

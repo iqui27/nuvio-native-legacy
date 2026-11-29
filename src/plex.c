@@ -365,6 +365,31 @@ static void guidsDe(const char *ini, const char *fim, char imdb[16], long *tmdb,
   }
 }
 
+static unsigned char melhorHdr(unsigned char a, unsigned char b) {
+  static const unsigned char rank[] = { 0, 2, 3, 4, 1 };
+  unsigned ra = a < sizeof rank ? rank[a] : 0;
+  unsigned rb = b < sizeof rank ? rank[b] : 0;
+  return rb > ra ? b : a;
+}
+
+static unsigned char hdrDeStreamPlex(const char *w, const char *f) {
+  char trc[32] = "", title[96] = "";
+  if (boolRaiz(w, f, "DOVIPresent", 0)) return SRVIDX_HDR_DV;
+  txtRaiz(w, f, "colorTrc", trc, sizeof trc);
+  if (!strcasecmp(trc, "smpte2084")) {
+    txtRaiz(w, f, "displayTitle", title, sizeof title);
+    if (strcasestr(title, "HDR10+") || strcasestr(title, "HDR10Plus")) return SRVIDX_HDR_HDR10P;
+    return SRVIDX_HDR_HDR10;
+  }
+  if (!strcasecmp(trc, "arib-std-b67")) return SRVIDX_HDR_HLG;
+  txtRaiz(w, f, "displayTitle", title, sizeof title);
+  if (strcasestr(title, "Dolby") || strcasestr(title, "DoVi")) return SRVIDX_HDR_DV;
+  if (strcasestr(title, "HDR10+") || strcasestr(title, "HDR10Plus")) return SRVIDX_HDR_HDR10P;
+  if (strcasestr(title, "HLG")) return SRVIDX_HDR_HLG;
+  if (strcasestr(title, "HDR")) return SRVIDX_HDR_HDR10;
+  return SRVIDX_HDR_SDR;
+}
+
 // One index row from a listing item (movie, show or episode). Only ids, the
 // title hash, year, quality and the watched flag are kept.
 static int linhaIndice(const char *p, const char *f, const char *serieRk, SrvIdxItem *e) {
@@ -390,12 +415,34 @@ static int linhaIndice(const char *p, const char *f, const char *serieRk, SrvIdx
   // Same clock unit as Jellyfin ticks: both are position * 10,000,000.
   e->retomadoTicks = (long long)(numRaiz(p, f, "viewOffset", 0) * 10000.0 + 0.5);
   e->duracaoTicks = (long long)(numRaiz(p, f, "duration", 0) * 10000.0 + 0.5);
-  if (blocoRaiz(p, f, "Media", &mi, &mf) && (q = elemento(mi + 1, mf)) != NULL && *q == '{') {
-    const char *qf = depoisElemento(q);
-    if (qf) {
-      h = numRaiz(q, qf, "height", 0);
-      txtRaiz(q, qf, "videoResolution", res, sizeof res);
-      if (h <= 0) h = !strcmp(res, "4k") ? 2160 : atoi(res);
+  if (blocoRaiz(p, f, "Media", &mi, &mf)) {
+    for (q = mi + 1; (q = elemento(q, mf)) != NULL; ) {
+      const char *qf = depoisElemento(q), *pi, *pf;
+      if (!qf) break;
+      if (*q == '{') {
+        double hm = numRaiz(q, qf, "height", 0);
+        res[0] = 0;
+        txtRaiz(q, qf, "videoResolution", res, sizeof res);
+        if (hm <= 0) hm = !strcasecmp(res, "4k") ? 2160 : atoi(res);
+        if (hm > h) h = hm;
+        if (blocoRaiz(q, qf, "Part", &pi, &pf)) {
+          for (const char *pp = pi + 1; (pp = elemento(pp, pf)) != NULL; ) {
+            const char *ppf = depoisElemento(pp), *si, *sf;
+            if (!ppf) break;
+            if (*pp == '{' && blocoRaiz(pp, ppf, "Stream", &si, &sf)) {
+              for (const char *w = si + 1; (w = elemento(w, sf)) != NULL; ) {
+                const char *wf = depoisElemento(w);
+                if (!wf) break;
+                if (*w == '{' && (int)numRaiz(w, wf, "streamType", 0) == 1)
+                  e->hdr = melhorHdr(e->hdr, hdrDeStreamPlex(w, wf));
+                w = wf;
+              }
+            }
+            pp = ppf;
+          }
+        }
+      }
+      q = qf;
     }
   }
   e->altura = (unsigned short)(h >= 2000 ? 2160 : h >= 1000 ? 1080 : h >= 700 ? 720 : h > 0 ? 480 : 0);
@@ -923,7 +970,12 @@ static int preparoInterrompido(void *u);
 typedef struct { PxPreparoCancelamento *preparo; int (*cancelado)(void *); void *ctx; } PxPedidoCancelamento;
 static int pedidoInterrompido(void *u) {
   PxPedidoCancelamento *p = u;
-  return (p->preparo && preparoInterrompido(p->preparo)) || (p->cancelado && p->cancelado(p->ctx));
+  if (!p) return 0;
+  if (p->preparo) {
+    if (p->preparo->preparo) { if (preparoInterrompido(p->preparo)) return 1; }
+    else if (p->preparo->cancelado && p->preparo->cancelado(p->preparo->ctx)) return 1;
+  }
+  return p->cancelado && p->cancelado(p->ctx);
 }
 
 // One request. Logs operation/status/latency only: never the URL (the host can
@@ -974,18 +1026,22 @@ static int pedirEx(const PxConta *c, const char *url, const char *token, const c
   p.job = job;
   pthread_once(&preparoUma, preparoIniciar);
   PxPreparoCancelamento *preparoCancel = preparoChaveCriada ? pthread_getspecific(preparoChave) : NULL;
-  PxPedidoCancelamento interrupcao = { preparoCancel && preparoCancel->preparo ? preparoCancel : NULL, cancelado, cancelCtx };
+  PxPedidoCancelamento interrupcao = { preparoCancel, cancelado, cancelCtx };
   if (interrupcao.preparo || interrupcao.cancelado) {
+    if (pedidoInterrompido(&interrupcao)) { r->erro = REDE_CANCELADO; return PX_ERR_CANCELADO; }
     p.parar = pedidoInterrompido;
     p.parar_usuario = &interrupcao;
   }
   // #290: only the configured personal server (c->base) may skip certificate
   // verification, and only on its own origin (rede.h). plex.tv keeps it.
-  if (c && c->base[0] && !strncmp(url, c->base, strlen(c->base))) {
-    p.tls_pessoal = 1;
-    if (!strncmp(url, "https://", 8)) {
-      static int avisado;
-      if (!avisado) { avisado = 1; printf("[plex] TLS: certificado nao verificado (servidor pessoal)\n"); }
+  if (c && c->base[0]) {
+    size_t bl = strlen(c->base);
+    if (!strncmp(url, c->base, bl) && (!url[bl] || url[bl] == '/' || url[bl] == '?')) {
+      p.tls_pessoal = 1;
+      if (!strncmp(url, "https://", 8)) {
+        static int avisado;
+        if (!avisado) { avisado = 1; printf("[plex] TLS: certificado nao verificado (servidor pessoal)\n"); }
+      }
     }
   }
   rede_pedir(&p, r);
@@ -1065,10 +1121,13 @@ int px_escolher(PxConta *c, RedeJob *job, const PxServidor *s) {
   int n = px_candidatas(s, cand, PX_CON_MAX * 2), i;
   for (i = 0; i < n; i++) {
     RedeResposta r;
+    PxConta probe = *c;
     char url[360], id[64] = "", ver[24] = "";
     int e;
     snprintf(url, sizeof url, "%s/identity", cand[i]);
-    e = pedir(c, url, NULL, "GET", "server probe", PX_PRAZO_SONDA_MS, job, &r);
+    copiar(probe.base, sizeof probe.base, cand[i]);
+    e = pedir(&probe, url, NULL, "GET", "server probe", PX_PRAZO_SONDA_MS, job, &r);
+    apagarSegredo(&probe, sizeof probe);
     if (e == PX_ERR_CANCELADO) return e;
     if (e) continue;
     e = px_ler_identidade(r.corpo, r.n_corpo, id, sizeof id, ver, sizeof ver);
@@ -1504,6 +1563,18 @@ int px_reportar(const PxConta *c, RedeJob *job, int evento, const PxSessaoPlay *
   return e;
 }
 
+int px_marcar_visto(const PxConta *c, RedeJob *job, const char *rk, int visto) {
+  RedeResposta r;
+  char caminho[128];
+  int e;
+  if (!c || !c->base[0] || !soDigitos(rk, 20)) return PX_ERR_ENTRADA;
+  snprintf(caminho, sizeof caminho, "/:/%s?identifier=com.plexapp.plugins.library&key=%s",
+           visto ? "scrobble" : "unscrobble", rk);
+  e = pedirServidor(c, caminho, "GET", visto ? "scrobble" : "unscrobble", 0, job, &r);
+  if (!e) rede_resposta_limpar(&r);
+  return e;
+}
+
 // ======================================================= app integration
 typedef struct {
   int tipo;
@@ -1551,7 +1622,7 @@ static char detalhe[160];
 static int ultimoErro, nServ, reresolveu;
 
 static CatItem *snapItens;
-static CatFileira snapFils[PX_FIL_MAX];
+static CatFileira snapFils[PX_FIL_MAX + 1];
 static int nSnapFils, nSnapItens;
 static unsigned snapVersao;
 // Matching index (srvidx.h) of the connected server, this profile only.
@@ -1568,6 +1639,98 @@ static int fontesEstado = PX_FONTES_NADA;
 static Stream *fontesLista;
 static int nFontes;
 static Sessao sessoes[PX_SESSOES];
+static SrvVistoEnt vistoPend[SRV_VISTO_MAX];
+static int nVistoPend, vistoEmVoo;
+static struct { char serie[SRVIDX_ITEM]; short t, ep; } epDesm[64];
+static int nEpDesm;
+static struct { char item[SRVIDX_ITEM]; unsigned char visto; unsigned long long ms; } ultImport[32];
+static int nUltImport;
+static struct { char item[SRVIDX_ITEM]; unsigned char visto; unsigned long long seq; } vistoLocal[64];
+static int nVistoLocal;
+static unsigned long long vistoSeq;
+
+static int idxAcharLocked(const char *id, const char *tipo, const char *titulo, int ano, int *temp, int *ep);
+static void expirouLocked(void);
+static void epsMarcarLocked(const char *serie);
+static unsigned long long agoraMs(void);
+
+static void epDesmDefinirLocked(const char *serie, int t, int ep, int flag) {
+  int i, freeIdx = -1;
+  if (!serie || !serie[0]) return;
+  for (i = 0; i < nEpDesm; i++) {
+    if (epDesm[i].t == t && epDesm[i].ep == ep && !strcmp(epDesm[i].serie, serie)) {
+      if (!flag) {
+        if (i + 1 < nEpDesm) memmove(&epDesm[i], &epDesm[i + 1], (size_t)(nEpDesm - i - 1) * sizeof epDesm[0]);
+        nEpDesm--;
+      }
+      return;
+    }
+  }
+  if (!flag) return;
+  if (nEpDesm < 64) freeIdx = nEpDesm++;
+  else { memmove(&epDesm[0], &epDesm[1], 63 * sizeof epDesm[0]); freeIdx = 63; }
+  copiar(epDesm[freeIdx].serie, sizeof epDesm[freeIdx].serie, serie);
+  epDesm[freeIdx].t = (short)t;
+  epDesm[freeIdx].ep = (short)ep;
+}
+
+static int epDesmTemLocked(const char *serie, int t, int ep) {
+  for (int i = 0; i < nEpDesm; i++)
+    if (epDesm[i].t == t && epDesm[i].ep == ep && !strcmp(epDesm[i].serie, serie)) return 1;
+  return 0;
+}
+
+static void ultImportRegistrarLocked(const char *item, int visto, unsigned long long ms) {
+  int i, alvo = -1;
+  if (!item || !item[0]) return;
+  for (i = 0; i < nUltImport; i++) if (!strcmp(ultImport[i].item, item)) { alvo = i; break; }
+  if (alvo < 0) {
+    if (nUltImport < 32) alvo = nUltImport++;
+    else { memmove(&ultImport[0], &ultImport[1], 31 * sizeof ultImport[0]); alvo = 31; }
+  }
+  copiar(ultImport[alvo].item, sizeof ultImport[alvo].item, item);
+  ultImport[alvo].visto = (unsigned char)(visto ? 1 : 0);
+  ultImport[alvo].ms = ms;
+}
+
+static int ultImportEcoLocked(const char *item, int visto, unsigned long long agora) {
+  if (!item || !item[0]) return 0;
+  for (int i = 0; i < nUltImport; i++) {
+    if (strcmp(ultImport[i].item, item)) continue;
+    int mesmo = !!ultImport[i].visto == !!visto;
+    unsigned long long idade = agora >= ultImport[i].ms ? agora - ultImport[i].ms : 0;
+    if (mesmo && idade < 15000ull) return 1;
+    if (i + 1 < nUltImport)
+      memmove(&ultImport[i], &ultImport[i + 1], (size_t)(nUltImport - i - 1) * sizeof ultImport[0]);
+    nUltImport--;
+    return 0;
+  }
+  return 0;
+}
+
+static void vistoLocalRegistrarLocked(const char *item, int visto) {
+  int i, alvo = -1;
+  if (!item || !item[0]) return;
+  vistoSeq++;
+  for (i = 0; i < nVistoLocal; i++) if (!strcmp(vistoLocal[i].item, item)) { alvo = i; break; }
+  if (alvo < 0) {
+    if (nVistoLocal < 64) alvo = nVistoLocal++;
+    else { memmove(&vistoLocal[0], &vistoLocal[1], 63 * sizeof vistoLocal[0]); alvo = 63; }
+  }
+  copiar(vistoLocal[alvo].item, sizeof vistoLocal[alvo].item, item);
+  vistoLocal[alvo].visto = (unsigned char)(visto ? 1 : 0);
+  vistoLocal[alvo].seq = vistoSeq;
+}
+
+static int vistoLocalRecenteLocked(const char *item, unsigned long long snapSeq, unsigned char *visto) {
+  if (!item || !item[0]) return 0;
+  for (int i = 0; i < nVistoLocal; i++)
+    if (!strcmp(vistoLocal[i].item, item) && vistoLocal[i].seq > snapSeq) {
+      if (visto) *visto = vistoLocal[i].visto;
+      return 1;
+    }
+  return 0;
+}
 
 int plex_disponivel(void) {
   return jellyfin_backend() != JF_BACKEND_WGT && (rede_pedido_capacidades() & REDE_CAP_JOB);
@@ -1590,7 +1753,7 @@ static void garantir(void) { pthread_once(&uma, iniciar); }
 static void arquivo(char *dst, size_t tam, int perfil) { snprintf(dst, tam, PX_ARQ_FMT, perfil); }
 
 static void linha(char *dst, size_t tam, size_t *k, const char *chave, const char *v) {
-  char limpo[400];
+  char limpo[PX_SELECAO_MAX];
   size_t i = 0;
   for (; v && *v && i + 1 < sizeof limpo; v++) limpo[i++] = (*v == '\n' || *v == '\r') ? ' ' : *v;
   limpo[i] = 0;
@@ -1600,7 +1763,7 @@ static void linha(char *dst, size_t tam, size_t *k, const char *chave, const cha
 
 // 0600 + atomic rename, like jellyfin-p<N>.txt. Holds both tokens.
 static int gravarConta(const PxConta *c, int perfil) {
-  char nome[40], caminho[640], tmp[660], txt[2048];
+  char nome[40], caminho[640], tmp[660], txt[4096];
   size_t k = 0;
   int fd, ok = 0;
   arquivo(nome, sizeof nome, perfil);
@@ -1613,7 +1776,7 @@ static int gravarConta(const PxConta *c, int perfil) {
   linha(txt, sizeof txt, &k, "dev", c->dispositivoId);
   linha(txt, sizeof txt, &k, "tokc", c->tokenConta);
   linha(txt, sizeof txt, &k, "toks", c->token);
-  char selection[256]; copiar(selection, sizeof selection, c->bibliotecas);
+  char selection[PX_SELECAO_MAX]; copiar(selection, sizeof selection, c->bibliotecas);
   for (char *p = selection; *p; p++) if (*p == '\n') *p = ',';
   linha(txt, sizeof txt, &k, "libs", selection);
   char bitrate[16]; snprintf(bitrate, sizeof bitrate, "%d", c->playback.bitrate);
@@ -1674,10 +1837,16 @@ static void idxConferirLocked(void) {
   if (!strcmp(tag, idxTag)) return;
   indiceVersao++; srvidx_limpar(&idx);
   nEpsBuscados = 0;
+  nVistoPend = 0;
+  nEpDesm = 0;
+  nUltImport = 0;
+  nVistoLocal = 0;
   copiar(idxTag, sizeof idxTag, tag);
   if (tag[0] && perfilLido >= 0) {
     int n = srvidx_ler(&idx, perfilLido, "px", tag);
     if (n > 0) printf("[plex] index from disk: %d row(s)\n", n);
+    nVistoPend = srvvisto_carregar(perfilLido, "px", tag, vistoPend, SRV_VISTO_MAX);
+    if (nVistoPend > 0 && estado == PX_EST_CONECTADO) pthread_cond_signal(&sinalRel);
   }
 }
 
@@ -1796,6 +1965,19 @@ void plex_perfil_trocou(void) {
   if (recarregar) plex_recarregar_bibliotecas();
 }
 
+void plex_suspender(void) {
+  garantir();
+  pthread_mutex_lock(&trava);
+  avancarLocked();
+  relatoriosDescartarLocked();
+  nVistoPend = 0;
+  nEpDesm = 0;
+  nUltImport = 0;
+  nVistoLocal = 0;
+  cancelEntrada++;
+  pthread_mutex_unlock(&trava);
+}
+
 void plex_esquecer(void) {
   char nome[40];
   garantir();
@@ -1806,7 +1988,10 @@ void plex_esquecer(void) {
   cancelEntrada++;
   arquivo(nome, sizeof nome, perfis_ativo());
   dados_apagar(nome);
-  srvidx_apagar(perfis_ativo(), "px"); servidores_cache_apagar(perfis_ativo(), 0);
+  srvidx_apagar(perfis_ativo(), "px");
+  srvvisto_apagar(perfis_ativo(), "px");
+  servidores_cache_apagar(perfis_ativo(), 0);
+  nVistoPend = 0; nEpDesm = 0; nUltImport = 0; nVistoLocal = 0;
   apagarSegredo(&conta, sizeof conta);
   carregarLocked();
   pthread_mutex_unlock(&trava);
@@ -1824,7 +2009,8 @@ void plex_esquecer_todos(void) {
   relatoriosDescartarLocked();
   cancelEntrada++;
   for (i = 1; i <= 32; i++) { arquivo(nome, sizeof nome, i); dados_apagar(nome); }
-  for (i = 0; i <= 32; i++) { srvidx_apagar(i, "px"); servidores_cache_apagar(i, 0); }
+  for (i = 0; i <= 32; i++) { srvidx_apagar(i, "px"); srvvisto_apagar(i, "px"); servidores_cache_apagar(i, 0); }
+  nVistoPend = 0; nEpDesm = 0; nUltImport = 0; nVistoLocal = 0;
   apagarSegredo(&conta, sizeof conta);
   carregarLocked();
   pthread_mutex_unlock(&trava);
@@ -2016,6 +2202,7 @@ int plex_fileiras_copiar(CatItem *itens, int maxItens, CatFileira *fils, int max
 int plex_pagina(const char *chave, int inicio, int limite, CatItem *out, int max, int *total, int *raw) {
   if (raw) *raw = 0;
   PxConta c;
+  RedeJob *j = NULL;
   unsigned g;
   int n;
   if (total) *total = 0;
@@ -2033,6 +2220,7 @@ int plex_pagina(const char *chave, int inicio, int limite, CatItem *out, int max
   conferirPerfilLocked();
   if (estado != PX_EST_CONECTADO) { pthread_mutex_unlock(&trava); return -1; }
   c = conta; g = geracao;
+  if (grupo) j = rede_job_criar(grupo);
   pthread_mutex_unlock(&trava);
   { const char *id = chave + 5;
     if (!strcmp(id, "collections") || !strcmp(id, "playlists") || !strncmp(id, "group_", 6) || !strncmp(id, "list_", 5)) {
@@ -2041,18 +2229,19 @@ int plex_pagina(const char *chave, int inicio, int limite, CatItem *out, int max
       int e;
       if (!strncmp(id, "group_", 6) || !strncmp(id, "list_", 5)) {
         const char *rk = id + (id[0] == 'g' ? 6 : 5);
-        if (!soDigitos(rk, 20)) { apagarSegredo(&c, sizeof c); return -1; }
+        if (!soDigitos(rk, 20)) { rede_job_soltar(j); apagarSegredo(&c, sizeof c); return -1; }
         snprintf(rota, sizeof rota, "%s/%s/%s?includeGuids=1&X-Plex-Container-Start=%d&X-Plex-Container-Size=%d",
           id[0] == 'g' ? "/library/collections" : "/playlists", rk, id[0] == 'g' ? "children" : "items", inicio, limite);
       } else snprintf(rota, sizeof rota, "%sincludeGuids=1&X-Plex-Container-Start=%d&X-Plex-Container-Size=%d",
           !strcmp(id, "collections") ? "/library/all?type=18&" : "/playlists?", inicio, limite);
-      e = pedirServidor(&c, rota, "GET", "collection items", PX_PRAZO_LISTA_MS, NULL, &r);
+      e = pedirServidor(&c, rota, "GET", "collection items", PX_PRAZO_LISTA_MS, j, &r);
       n = e ? e : px_ler_itensEx(&c, r.corpo, r.n_corpo, out, max, total, raw);
       rede_resposta_limpar(&r);
     } else {
-      n = px_itensEx(&c, NULL, id, inicio, limite, out, max, total, raw);
+      n = px_itensEx(&c, j, id, inicio, limite, out, max, total, raw);
     }
   }
+  rede_job_soltar(j);
   apagarSegredo(&c, sizeof c);
   pthread_mutex_lock(&trava);
   conferirPerfilLocked();
@@ -2063,6 +2252,7 @@ int plex_pagina(const char *chave, int inicio, int limite, CatItem *out, int max
 
 int plex_atividade(const char *modo, CatItem *out, int max) {
   PxConta c;
+  RedeJob *j = NULL;
   RedeResposta r;
   char caminho[200];
   unsigned g;
@@ -2072,10 +2262,11 @@ int plex_atividade(const char *modo, CatItem *out, int max) {
   conferirPerfilLocked();
   if (estado != PX_EST_CONECTADO) { pthread_mutex_unlock(&trava); return 0; }
   c = conta; g = geracao;
+  if (grupo) j = rede_job_criar(grupo);
   pthread_mutex_unlock(&trava);
   snprintf(caminho, sizeof caminho, "%s?includeGuids=1&X-Plex-Container-Start=0&X-Plex-Container-Size=%d",
            !strcmp(modo, "resume") ? "/hubs/home/continueWatching" : "/library/onDeck", max);
-  e = pedirServidor(&c, caminho, "GET", "activity", PX_PRAZO_LISTA_MS, NULL, &r);
+  e = pedirServidor(&c, caminho, "GET", "activity", PX_PRAZO_LISTA_MS, j, &r);
   n = e;
   if (!e) {
     const char *ai, *af, *p;
@@ -2094,7 +2285,7 @@ int plex_atividade(const char *modo, CatItem *out, int max) {
           for (int k = 0; k < idx.n; k++)
             if (idx.v[k].tipo == 's' && !strcmp(idx.v[k].item, serie)) { s = idx.v[k]; break; }
           pthread_mutex_unlock(&trava);
-          if (px_detalhe(&c, NULL, serie, it) == PX_OK) {
+          if (px_detalhe(&c, j, serie, it) == PX_OK) {
             double dur = numRaiz(p, f, "duration", 0), pos = numRaiz(p, f, "viewOffset", 0);
             if (s.imdb[0]) copiar(it->imdb, sizeof it->imdb, s.imdb);
             else if (s.tmdb > 0) snprintf(it->imdb, sizeof it->imdb, "tmdb:%ld", s.tmdb);
@@ -2112,6 +2303,7 @@ int plex_atividade(const char *modo, CatItem *out, int max) {
     }
   }
   rede_resposta_limpar(&r);
+  rede_job_soltar(j);
   apagarSegredo(&c, sizeof c);
   pthread_mutex_lock(&trava);
   conferirPerfilLocked();
@@ -2191,7 +2383,8 @@ int px_setup_manual(PxConta *c, const char *url, RedeJob *job) {
   for (int i = 0; i < n; i++) {
     s[i].nCon = 1; memset(s[i].con, 0, sizeof s[i].con);
     copiar(s[i].con[0].uri, sizeof s[i].con[0].uri, base);
-    e = px_escolher(c, job, &s[i]); if (e == PX_OK) break;
+    e = px_escolher(c, job, &s[i]);
+    if (e == PX_OK || e == PX_ERR_CANCELADO) break;
   }
   apagarSegredo(s, sizeof s); return n < 0 ? n : e;
 }
@@ -2278,12 +2471,18 @@ static void tarefaPin(const Tarefa *t) {
     pthread_mutex_lock(&trava);
     if (aindaVale(t, j) && meu == cancelEntrada) definirEstadoLocked(PX_EST_ENTRANDO, "");
     pthread_mutex_unlock(&trava);
+    buscarUsuario(&c, j);
     c.base[0] = c.servidorId[0] = 0;
     e = resolverServidor(&c, j, 0, &nServidores);
-    if (e == PX_OK) { buscarUsuario(&c, j); publicarConta(t, j, &c, nServidores); }
+    if (e == PX_OK) { publicarConta(t, j, &c, nServidores); }
     else {
       pthread_mutex_lock(&trava);
-      if (aindaVale(t, j) && meu == cancelEntrada) definirErroLocked(e);
+      if (aindaVale(t, j) && meu == cancelEntrada) {
+        copiar(conta.tokenConta, sizeof conta.tokenConta, c.tokenConta);
+        copiar(conta.usuario, sizeof conta.usuario, c.usuario);
+        nServ = nServidores;
+        definirErroLocked(e);
+      }
       pthread_mutex_unlock(&trava);
     }
   } else if (pin.est != PXP_CANCELADO) {
@@ -2325,6 +2524,7 @@ static void indexar(const Tarefa *t, RedeJob *j, const PxConta *c, const PxBibli
   SrvIdx novo;
   char tag[JFID_TAG + 1], *txt = NULL;
   long long marca;
+  unsigned long long snapSeq;
   int nAtual, totalTodos, e = PX_OK, incremental, passada, i, perfil = -1;
   pthread_mutex_lock(&trava);
   if (!aindaVale(t, j)) { pthread_mutex_unlock(&trava); return; }
@@ -2332,6 +2532,7 @@ static void indexar(const Tarefa *t, RedeJob *j, const PxConta *c, const PxBibli
   marca = idx.marca;
   nAtual = srvidx_n_tipo(&idx, 'm') + srvidx_n_tipo(&idx, 's');
   copiar(tag, sizeof tag, idxTag);
+  snapSeq = vistoSeq;
   pthread_mutex_unlock(&trava);
   if (!tag[0]) return;
   incremental = marca > 0 && nAtual > 0;
@@ -2361,23 +2562,56 @@ static void indexar(const Tarefa *t, RedeJob *j, const PxConta *c, const PxBibli
     if (e != PX_OK) break;
     pthread_mutex_lock(&trava);
     if (!aindaVale(t, j) || strcmp(tag, idxTag)) e = PX_ERR_CANCELADO;
-    else if (incremental) { srvidx_juntar(&idx, &novo); indiceVersao++; }
     else {
-      int k;
-      for (k = 0; k < idx.n; k++) if (idx.v[k].tipo == 'e') srvidx_por(&novo, &idx.v[k]);
-      indiceVersao++; srvidx_limpar(&idx);
-      idx = novo;
-      srvidx_iniciar(&novo);
+      unsigned long long agoraImp = agoraMs();
+      long long agoraWall = (long long)time(NULL) * 1000LL;
+      for (int qi = 0; qi < novo.n; qi++) {
+        SrvIdxItem *nv = &novo.v[qi];
+        unsigned char pendV = 0;
+        const SrvIdxItem *old = NULL;
+        if (nv->tipo != 'm' && nv->tipo != 's') continue;
+        if (srvvisto_pendencia(vistoPend, nVistoPend, nv->item, nv->imdb, 0, 0, &pendV) ||
+            vistoLocalRecenteLocked(nv->item, snapSeq, &pendV)) {
+          nv->visto = pendV;
+          continue;
+        }
+        for (int oj = 0; oj < idx.n; oj++) {
+          if (!strcmp(idx.v[oj].item, nv->item)) { old = &idx.v[oj]; break; }
+        }
+        if (nv->visto) {
+          ultImportRegistrarLocked(nv->item, 1, agoraImp);
+        } else if (old && old->visto) {
+          ultImportRegistrarLocked(nv->item, 0, agoraImp);
+          if (nv->imdb[0])
+            cat_historico_definir_tempo(nv->imdb, nv->tipo == 's' ? "series" : "movie", 0, agoraWall);
+        }
+      }
+      if (incremental) { srvidx_juntar(&idx, &novo); indiceVersao++; }
+      else {
+        int k;
+        for (k = 0; k < idx.n; k++) if (idx.v[k].tipo == 'e') srvidx_por(&novo, &idx.v[k]);
+        indiceVersao++; srvidx_limpar(&idx);
+        idx = novo;
+        srvidx_iniciar(&novo);
+      }
     }
     nAtual = srvidx_n_tipo(&idx, 'm') + srvidx_n_tipo(&idx, 's');
     // WATCHED STATE BACK (#617), as in jellyfin.c's indexar.
     { int i;
-      for (i = 0; i < idx.n; i++)
-        if (idx.v[i].visto && (idx.v[i].tipo == 'm' || idx.v[i].tipo == 's') &&
-            idx.v[i].imdb[0])
+      for (i = 0; i < idx.n; i++) {
+        unsigned char pendV = 0;
+        if ((idx.v[i].tipo != 'm' && idx.v[i].tipo != 's') || !idx.v[i].imdb[0]) continue;
+        if (srvvisto_pendencia(vistoPend, nVistoPend, idx.v[i].item, idx.v[i].imdb, 0, 0, &pendV) ||
+            vistoLocalRecenteLocked(idx.v[i].item, snapSeq, NULL)) continue;
+        if (idx.v[i].visto) {
+          ultImportRegistrarLocked(idx.v[i].item, 1, agoraMs());
           cat_historico_definir_tempo(idx.v[i].imdb, idx.v[i].tipo == 's' ? "series" : "movie",
                                     // Watched without a date: keep any newer known mark (ms 0 = "now").
-                                    1, idx.v[i].vistoMs > 0 ? idx.v[i].vistoMs : 1); }
+                                    1, idx.v[i].vistoMs > 0 ? idx.v[i].vistoMs : 1);
+        }
+      }
+    }
+    snapSeq = vistoSeq;
     pthread_mutex_unlock(&trava);
     srvidx_limpar(&novo);
     if (e != PX_OK) break;
@@ -2399,16 +2633,29 @@ static void tarefaBibliotecas(const Tarefa *t) {
   RedeJob *j = abrirTarefa(t, &c);
   PxBiblioteca libs[PX_FIL_MAX];
   CatItem *itens;
-  CatFileira fils[PX_FIL_MAX];
-  int nl, nf = 0, ni = 0, e = PX_OK, i;
+  CatFileira *fils;
+  int nl, nsel = 0, nf = 0, ni = 0, e = PX_OK, i, por;
   if (!j) return;
-  itens = calloc((size_t)PX_FIL_MAX * PX_POR_FILEIRA, sizeof *itens);
-  if (!itens) { fecharTarefa(j); return; }
+  itens = calloc(PX_ITENS_MAX, sizeof *itens);
+  fils = calloc((size_t)PX_FIL_MAX + 1, sizeof *fils);
+  if (!itens || !fils) {
+    free(itens); free(fils);
+    apagarSegredo(&c, sizeof c);
+    fecharTarefa(j);
+    return;
+  }
   nl = px_bibliotecas(&c, j, libs, PX_FIL_MAX);
   if (nl < 0) e = nl;
-  for (i = 0; i < nl && e == PX_OK; i++) {
+  for (i = 0; i < nl; i++)
+    if (srv_biblioteca_selecionada(c.bibliotecas, libs[i].id)) nsel++;
+  por = nsel > 0 ? (PX_ITENS_MAX - PX_POR_FILEIRA) / nsel : PX_POR_FILEIRA;
+  if (por > PX_POR_FILEIRA) por = PX_POR_FILEIRA;
+  if (por < 1) por = 1;
+  for (i = 0; i < nl && e == PX_OK && nf < PX_FIL_MAX; i++) {
+    int room = PX_ITENS_MAX - ni, want = por < room ? por : room;
     if (!srv_biblioteca_selecionada(c.bibliotecas, libs[i].id)) continue;
-    int total, n = px_itens(&c, j, libs[i].id, 0, PX_POR_FILEIRA, itens + ni, PX_POR_FILEIRA, &total);
+    if (want <= 0) break;
+    int total, n = px_itens(&c, j, libs[i].id, 0, want, itens + ni, want, &total);
     if (n < 0) { e = n; break; }
     if (!n) continue;
     memset(&fils[nf], 0, sizeof fils[nf]);
@@ -2419,8 +2666,9 @@ static void tarefaBibliotecas(const Tarefa *t) {
     ni += n; nf++;
   }
   if (e == PX_OK) indexar(t, j, &c, libs, nl);
-  if (e == PX_OK && nf < PX_FIL_MAX) {
-    int n = plex_atividade("nextup", itens + ni, PX_POR_FILEIRA);
+  if (e == PX_OK && nf < PX_FIL_MAX + 1 && PX_ITENS_MAX - ni > 0) {
+    int room = PX_ITENS_MAX - ni;
+    int n = plex_atividade("nextup", itens + ni, room < PX_POR_FILEIRA ? room : PX_POR_FILEIRA);
     if (n > 0) {
       memset(&fils[nf], 0, sizeof fils[nf]);
       copiar(fils[nf].chave, sizeof fils[nf].chave, "plex_nextup");
@@ -2455,7 +2703,9 @@ static void tarefaBibliotecas(const Tarefa *t) {
   }
   pthread_mutex_unlock(&trava);
   free(itens);
-
+  free(fils);
+  apagarSegredo(&c, sizeof c);
+  fecharTarefa(j);
 }
 
 // Registers check-in sessions for freshly listed sources (under trava).
@@ -2540,35 +2790,165 @@ static void *trabalharCtl(void *u) {
   return NULL;
 }
 
-// ------------------------------------------------------ worker: check-ins
+// ------------------------------------------------------ worker: check-ins & #617
+static int vistoDevidoLocked(unsigned long long agora, unsigned long long *proxMinOut) {
+  int escolhido = -1;
+  unsigned long long menorProx = ~0ull;
+  if (estado != PX_EST_CONECTADO || !conta.token[0] || !grupoRel) return -1;
+  for (int i = 0; i < nVistoPend; i++) {
+    unsigned long long px = vistoPend[i].proxMs > 0 ? (unsigned long long)vistoPend[i].proxMs : 0ull;
+    if (px <= agora) return i;
+    if (px < menorProx) menorProx = px;
+  }
+  if (proxMinOut && menorProx != ~0ull) *proxMinOut = menorProx;
+  return escolhido;
+}
+
 static void *trabalharRel(void *u) {
   (void)u;
   for (;;) {
     Relato r;
     PxConta c;
     RedeJob *j = NULL;
+    SrvVistoEnt ent;
+    int e, perfil = -1, temVisto = 0;
+    char tag[JFID_TAG + 1] = "", serieLookup[SRVIDX_ITEM] = "";
     pthread_mutex_lock(&trava);
-    while (!parar && !nRel) pthread_cond_wait(&sinalRel, &trava);
+    for (;;) {
+      unsigned long long agora = agoraMs(), proxMin = 0;
+      if (parar || nRel > 0) break;
+      int vi = vistoDevidoLocked(agora, &proxMin);
+      if (vi >= 0) { temVisto = 1; ent = vistoPend[vi]; break; }
+      if (proxMin > agora) {
+        struct timespec ts;
+        unsigned long long delta = proxMin - agora;
+        if (delta > 5000ull) delta = 5000ull;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_sec += (time_t)(delta / 1000ull);
+        ts.tv_nsec += (long)((delta % 1000ull) * 1000000L);
+        if (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }
+        pthread_cond_timedwait(&sinalRel, &trava, &ts);
+      } else {
+        pthread_cond_wait(&sinalRel, &trava);
+      }
+    }
     if (parar) { pthread_mutex_unlock(&trava); break; }
-    r = filaRel[iniRel];
-    apagarSegredo(&filaRel[iniRel], sizeof filaRel[iniRel]);
-    iniRel = (iniRel + 1) % PX_FILA_REL;
-    nRel--;
-    if (grupoRel && r.conta.token[0]) {
-      c = r.conta;
-      j = rede_job_criar(grupoRel);
-      relEmVoo = j != NULL;
-    }
-    pthread_mutex_unlock(&trava);
-    if (j) {
-      px_reportar(&c, j, r.evento, &r.s, r.pos);
-      pthread_mutex_lock(&trava);
-      relEmVoo = 0;
+    if (!temVisto) {
+      r = filaRel[iniRel];
+      apagarSegredo(&filaRel[iniRel], sizeof filaRel[iniRel]);
+      iniRel = (iniRel + 1) % PX_FILA_REL;
+      nRel--;
+      if (grupoRel && r.conta.token[0]) {
+        c = r.conta;
+        j = rede_job_criar(grupoRel);
+        relEmVoo = j != NULL;
+      }
       pthread_mutex_unlock(&trava);
-      rede_job_soltar(j);
-      apagarSegredo(&c, sizeof c);
+      if (j) {
+        px_reportar(&c, j, r.evento, &r.s, r.pos);
+        pthread_mutex_lock(&trava);
+        relEmVoo = 0;
+        pthread_mutex_unlock(&trava);
+        rede_job_soltar(j);
+        apagarSegredo(&c, sizeof c);
+      }
+      apagarSegredo(&r, sizeof r);
+    } else {
+      c = conta;
+      perfil = perfilLido;
+      copiar(tag, sizeof tag, idxTag);
+      if (!ent.item[0] && ent.imdb[0]) {
+        int ks = idxAcharLocked(ent.imdb, "series", NULL, 0, NULL, NULL);
+        if (ks >= 0) copiar(serieLookup, sizeof serieLookup, idx.v[ks].item);
+      }
+      if (grupoRel && c.token[0]) {
+        j = rede_job_criar(grupoRel);
+        vistoEmVoo = j != NULL;
+      }
+      pthread_mutex_unlock(&trava);
+      if (j) {
+        int removidoSemItem = 0;
+        e = PX_OK;
+        if (!ent.item[0] && serieLookup[0] && ent.ep > 0) {
+          SrvIdx eps;
+          srvidx_iniciar(&eps);
+          e = px_indice_episodios(&c, j, serieLookup, &eps);
+          if (e >= 0) {
+            int ke = srvidx_achar_ep(&eps, serieLookup, ent.temp, ent.ep);
+            if (ke >= 0) copiar(ent.item, sizeof ent.item, eps.v[ke].item);
+            else removidoSemItem = 1;
+            pthread_mutex_lock(&trava);
+            if (perfil == perfilLido && !strcmp(tag, idxTag) && rede_job_estado(j) == REDE_OK) {
+              srvidx_juntar(&idx, &eps); indiceVersao++;
+              epsMarcarLocked(serieLookup);
+            }
+            pthread_mutex_unlock(&trava);
+          }
+          srvidx_limpar(&eps);
+        } else if (!ent.item[0]) {
+          removidoSemItem = 1;
+        }
+        if (e >= 0 && ent.item[0]) e = px_marcar_visto(&c, j, ent.item, ent.visto);
+        else if (removidoSemItem) e = PX_OK;
+        pthread_mutex_lock(&trava);
+        vistoEmVoo = 0;
+        int atualizadoNaRam = 0;
+        if (perfil == perfilLido && !strcmp(tag, idxTag)) {
+          atualizadoNaRam = 1;
+          if (e == PX_OK && ent.item[0]) {
+            vistoLocalRegistrarLocked(ent.item, ent.visto);
+            for (int k = 0; k < idx.n; k++) {
+              if (!strcmp(idx.v[k].item, ent.item)) {
+                idx.v[k].visto = ent.visto;
+                if (idx.v[k].tipo == 'e')
+                  epDesmDefinirLocked(idx.v[k].serie, idx.v[k].temporada, idx.v[k].episodio, !ent.visto);
+                indiceVersao++;
+                break;
+              }
+            }
+          }
+          for (int i = 0; i < nVistoPend; i++) {
+            SrvVistoEnt *q = &vistoPend[i];
+            int mesmoItem = (ent.item[0] && q->item[0] && !strcmp(q->item, ent.item)) ||
+                            (ent.imdb[0] && q->imdb[0] && !strcmp(q->imdb, ent.imdb) &&
+                             q->temp == ent.temp && q->ep == ent.ep);
+            if (!mesmoItem) continue;
+            if (q->ms == ent.ms && q->visto == ent.visto) {
+              if (e == PX_OK) {
+                srvvisto_remover_idx(vistoPend, &nVistoPend, i);
+              } else {
+                if (e == PX_ERR_AUTH && rede_job_estado(j) == REDE_OK) expirouLocked();
+                if (q->tentativas < 250) q->tentativas++;
+                unsigned shift = q->tentativas > 4 ? 4u : (unsigned)q->tentativas;
+                long long backoff = 5000LL << shift;
+                if (backoff > 60000LL) backoff = 60000LL;
+                q->proxMs = (long long)agoraMs() + backoff;
+                if (ent.item[0] && !q->item[0]) copiar(q->item, sizeof q->item, ent.item);
+              }
+              srvvisto_gravar(perfil, "px", tag, vistoPend, nVistoPend);
+            }
+            break;
+          }
+        }
+        pthread_mutex_unlock(&trava);
+        if (!atualizadoNaRam && e == PX_OK && perfil >= 0 && tag[0]) {
+          SrvVistoEnt disk[SRV_VISTO_MAX];
+          int nd = srvvisto_carregar(perfil, "px", tag, disk, SRV_VISTO_MAX);
+          for (int i = 0; i < nd; i++) {
+            int mesmoItem = (ent.item[0] && disk[i].item[0] && !strcmp(disk[i].item, ent.item)) ||
+                            (ent.imdb[0] && disk[i].imdb[0] && !strcmp(disk[i].imdb, ent.imdb) &&
+                             disk[i].temp == ent.temp && disk[i].ep == ent.ep);
+            if (mesmoItem && disk[i].ms == ent.ms && disk[i].visto == ent.visto) {
+              srvvisto_remover_idx(disk, &nd, i);
+              srvvisto_gravar(perfil, "px", tag, disk, nd);
+              break;
+            }
+          }
+        }
+        rede_job_soltar(j);
+        apagarSegredo(&c, sizeof c);
+      }
     }
-    apagarSegredo(&r, sizeof r);
   }
   return NULL;
 }
@@ -2579,6 +2959,144 @@ int plex_relatorios_pendentes(void) {
   n = nRel + relEmVoo;
   pthread_mutex_unlock(&trava);
   return n;
+}
+
+int plex_visto_pendentes(void) {
+  int n;
+  pthread_mutex_lock(&trava);
+  n = nVistoPend + vistoEmVoo;
+  pthread_mutex_unlock(&trava);
+  return n;
+}
+
+void plex_sincronizar_visto(void) {
+  garantir();
+  pthread_mutex_lock(&trava);
+  conferirPerfilLocked();
+  if (estado == PX_EST_CONECTADO && nVistoPend > 0) {
+    for (int i = 0; i < nVistoPend; i++) vistoPend[i].proxMs = 0;
+    pthread_cond_signal(&sinalRel);
+  }
+  pthread_mutex_unlock(&trava);
+}
+
+int plex_url_ativa(const char *url, char *itemOut, size_t tam) {
+  int achou = 0;
+  if (itemOut && tam) itemOut[0] = 0;
+  if (!url || !*url) return 0;
+  pthread_mutex_lock(&trava);
+  for (int i = 0; i < PX_SESSOES; i++) {
+    if (sessoes[i].ativo && sessoes[i].geracao == geracao && !strcmp(sessoes[i].s.url, url)) {
+      if (itemOut && tam) copiar(itemOut, tam, sessoes[i].s.ratingKey);
+      achou = 1;
+      break;
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  return achou;
+}
+
+int plex_marcar_visto(const char *id, const char *tipo, const VistoPar *pares, int n, int visto) {
+  char tag[JFID_TAG + 1], item[JFID_ITEM + 1], serieRk[SRVIDX_ITEM] = "";
+  int k, gravar = 0, enq = 0, serie;
+  unsigned long long agora;
+  long long ms;
+  if (!id || !id[0]) return 0;
+  garantir();
+  pthread_mutex_lock(&trava);
+  conferirPerfilLocked();
+  if (!idxTag[0] || !conta.servidorId[0]) { pthread_mutex_unlock(&trava); return 0; }
+  agora = agoraMs();
+  ms = (long long)time(NULL) * 1000LL;
+  if (pares && n > 0) {
+    k = idxAcharLocked(id, "series", NULL, 0, NULL, NULL);
+    if (k < 0) { pthread_mutex_unlock(&trava); return 0; }
+    copiar(serieRk, sizeof serieRk, idx.v[k].item);
+    for (int i = 0; i < n; i++) {
+      SrvVistoEnt ent = {0};
+      int t = pares[i].temporada, ep = pares[i].episodio;
+      if (t < 0 || ep <= 0) continue;
+      int ke = srvidx_achar_ep(&idx, serieRk, t, ep);
+      if (ke >= 0) {
+        if (ultImportEcoLocked(idx.v[ke].item, visto, agora)) continue;
+        copiar(ent.item, sizeof ent.item, idx.v[ke].item);
+        idx.v[ke].visto = (unsigned char)(visto ? 1 : 0);
+        vistoLocalRegistrarLocked(ent.item, visto);
+        epDesmDefinirLocked(serieRk, t, ep, !visto);
+      }
+      copiar(ent.imdb, sizeof ent.imdb, id);
+      ent.temp = (short)t;
+      ent.ep = (short)ep;
+      ent.visto = (unsigned char)(visto ? 1 : 0);
+      ent.ms = ms;
+      srvvisto_enfileirar(vistoPend, &nVistoPend, SRV_VISTO_MAX, &ent);
+      gravar = 1;
+      enq++;
+    }
+  } else {
+    item[0] = 0;
+    k = -1;
+    if (jfid_partes_p(JFID_PREFIXO_PLEX, id, tag, item) && !strncasecmp(tag, conta.servidorId, JFID_TAG)) {
+      for (int i = 0; i < idx.n; i++) if (!strcmp(idx.v[i].item, item)) { k = i; break; }
+    } else if (!jfid_e(id)) {
+      k = idxAcharLocked(id, tipo, NULL, 0, NULL, NULL);
+      if (k >= 0) {
+        serie = tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "tv"));
+        if (serie) {
+          int temp = 0, ep = 0;
+          srvidx_id_titulo(id, (char[16]){0}, &(long){0}, &temp, &ep);
+          if (temp > 0 && ep > 0) {
+            int ke = srvidx_achar_ep(&idx, idx.v[k].item, temp, ep);
+            if (ke >= 0) { k = ke; }
+            else {
+              SrvVistoEnt ent = {0};
+              copiar(ent.imdb, sizeof ent.imdb, id);
+              char *col = strchr(ent.imdb, ':');
+              if (col && strncmp(ent.imdb, "tmdb:", 5)) *col = 0;
+              else if (col && !strncmp(ent.imdb, "tmdb:", 5)) {
+                char *c2 = strchr(col + 1, ':');
+                if (c2) *c2 = 0;
+              }
+              ent.temp = (short)temp;
+              ent.ep = (short)ep;
+              ent.visto = (unsigned char)(visto ? 1 : 0);
+              ent.ms = ms;
+              srvvisto_enfileirar(vistoPend, &nVistoPend, SRV_VISTO_MAX, &ent);
+              gravar = 1;
+              enq++;
+              item[0] = 0;
+              k = -1;
+            }
+          }
+        }
+        if (k >= 0) copiar(item, sizeof item, idx.v[k].item);
+      }
+    }
+    if (item[0]) {
+      if (!ultImportEcoLocked(item, visto, agora)) {
+        SrvVistoEnt ent = {0};
+        copiar(ent.item, sizeof ent.item, item);
+        if (!jfid_e(id)) copiar(ent.imdb, sizeof ent.imdb, id);
+        ent.visto = (unsigned char)(visto ? 1 : 0);
+        ent.ms = ms;
+        if (k >= 0) {
+          idx.v[k].visto = (unsigned char)(visto ? 1 : 0);
+          if (idx.v[k].tipo == 'e')
+            epDesmDefinirLocked(idx.v[k].serie, idx.v[k].temporada, idx.v[k].episodio, !visto);
+        }
+        vistoLocalRegistrarLocked(ent.item, ent.visto);
+        srvvisto_enfileirar(vistoPend, &nVistoPend, SRV_VISTO_MAX, &ent);
+        gravar = 1;
+        enq++;
+      }
+    }
+  }
+  if (gravar && perfilLido >= 0) {
+    srvvisto_gravar(perfilLido, "px", idxTag, vistoPend, nVistoPend);
+    if (estado == PX_EST_CONECTADO) pthread_cond_signal(&sinalRel);
+  }
+  pthread_mutex_unlock(&trava);
+  return enq;
 }
 
 static void relatarLocked(int evento, const Sessao *s, double pos) {
@@ -2720,7 +3238,7 @@ int plex_tem(const char *id, const char *tipo, SrvAchado *info) {
   k = idxAcharLocked(id, tipo, NULL, 0, NULL, NULL);
   if (k < 0) {
     char tag[JFID_TAG + 1], item[JFID_ITEM + 1];
-    if (jfid_partes_p(JFID_PREFIXO_PLEX, id, tag, item) && !strncmp(tag, conta.servidorId, JFID_TAG))
+    if (jfid_partes_p(JFID_PREFIXO_PLEX, id, tag, item) && !strncasecmp(tag, conta.servidorId, JFID_TAG))
       for (int i = 0; i < idx.n; i++)
         if (!strcmp(idx.v[i].item, item)) { k = i; break; }
   }
@@ -2763,6 +3281,7 @@ int plex_episodios(const char *id, SrvEp *out, int max) {
   RedeJob *j = NULL;
   SrvIdx eps;
   unsigned g = 0;
+  unsigned long long snapSeq = 0;
   int k, n = 0, buscar = 0, temSerie = 0;
   if (!id || !out || max <= 0) return 0;
   garantir();
@@ -2773,7 +3292,7 @@ int plex_episodios(const char *id, SrvEp *out, int max) {
     copiar(rk, sizeof rk, idx.v[k].item);
     temSerie = 1;
     buscar = !epsRecentesLocked(rk);        // #617: expiry refreshes, not only an empty cache
-    c = conta; g = geracao;
+    c = conta; g = geracao; snapSeq = vistoSeq;
     copiar(tag, sizeof tag, idxTag);
     if (buscar) j = rede_job_criar(grupo);
   }
@@ -2782,11 +3301,29 @@ int plex_episodios(const char *id, SrvEp *out, int max) {
   if (buscar) {
     char *txt = NULL;
     int perfil = -1, e;
-    if (!j) return 0;
+    if (!j) { apagarSegredo(&c, sizeof c); return 0; }
     srvidx_iniciar(&eps);
     e = px_indice_episodios(&c, j, rk, &eps);
     pthread_mutex_lock(&trava);
     if (g == geracao && rede_job_estado(j) == REDE_OK && !strcmp(tag, idxTag) && e >= 0) {
+      unsigned long long agoraImp = agoraMs();
+      for (int qi = 0; qi < eps.n; qi++) {
+        SrvIdxItem *ep = &eps.v[qi];
+        unsigned char pendV = 0;
+        if (srvvisto_pendencia(vistoPend, nVistoPend, ep->item, id, ep->temporada, ep->episodio, &pendV) ||
+            vistoLocalRecenteLocked(ep->item, snapSeq, &pendV)) {
+          ep->visto = pendV;
+          epDesmDefinirLocked(rk, ep->temporada, ep->episodio, !pendV);
+        } else {
+          int ke = srvidx_achar_ep(&idx, rk, ep->temporada, ep->episodio);
+          if (ke >= 0 && idx.v[ke].visto && !ep->visto)
+            epDesmDefinirLocked(rk, ep->temporada, ep->episodio, 1);
+          else if (ep->visto) {
+            epDesmDefinirLocked(rk, ep->temporada, ep->episodio, 0);
+            ultImportRegistrarLocked(ep->item, 1, agoraImp);
+          }
+        }
+      }
       srvidx_juntar(&idx, &eps); indiceVersao++;
       epsMarcarLocked(rk);
       txt = srvidx_serializar(&idx, tag); perfil = perfilLido;
@@ -2796,15 +3333,18 @@ int plex_episodios(const char *id, SrvEp *out, int max) {
     if (txt && perfil >= 0) srvidx_gravar_texto(perfil, "px", txt);
     free(txt);
     rede_job_soltar(j);
-    if (e < 0) return -1;
+    if (e < 0) { apagarSegredo(&c, sizeof c); return -1; }
   }
+  apagarSegredo(&c, sizeof c);
   pthread_mutex_lock(&trava);
   for (k = 0; k < idx.n && n < max; k++) {
     const SrvIdxItem *e = &idx.v[k];
     if (e->tipo != 'e' || strcmp(e->serie, rk)) continue;
+    memset(&out[n], 0, sizeof out[n]);
     out[n].temporada = e->temporada;
     out[n].episodio = e->episodio;
     out[n].visto = e->visto;
+    out[n].desmarcado = (unsigned char)epDesmTemLocked(rk, e->temporada, e->episodio);
     out[n].vistoMs = e->vistoMs;
     out[n].retomadoTicks = e->retomadoTicks;
     out[n].duracaoTicks = e->duracaoTicks;
@@ -3029,6 +3569,15 @@ int plex_consultar(const char *id, const char *tipo, const char *titulo, int ano
   }
   pthread_mutex_unlock(&trava);
   if (!j) return 0;
+  if (cancelado && cancelado(ctx)) {
+    apagarSegredo(&c, sizeof c);
+    rede_job_soltar(j);
+    return -1;
+  }
+  pthread_once(&preparoUma, preparoIniciar);
+  PxPreparoCancelamento prep = { NULL, cancelado, ctx };
+  PxPreparoCancelamento *anterior = preparoChaveCriada ? pthread_getspecific(preparoChave) : NULL;
+  if (preparoChaveCriada && cancelado) pthread_setspecific(preparoChave, &prep);
   if (buscar) {
     // Episodes on demand, once per show per half hour, into the index (and disk).
     SrvIdx eps;
@@ -3038,30 +3587,33 @@ int plex_consultar(const char *id, const char *tipo, const char *titulo, int ano
     e = px_indice_episodios(&c, j, serieRk, &eps);
     rk[0] = 0;
     pthread_mutex_lock(&trava);
-    if (g == geracao && rede_job_estado(j) == REDE_OK && !strcmp(tag, idxTag) && e >= 0) {
-      int ke;
-      srvidx_juntar(&idx, &eps); indiceVersao++;
-      epsMarcarLocked(serieRk);
-      ke = srvidx_achar_ep(&idx, serieRk, temp, ep);
-      if (ke >= 0) copiar(rk, sizeof rk, idx.v[ke].item);
-      if (eps.n) { txt = srvidx_serializar(&idx, tag); perfil = perfilLido; }
+    if (g == geracao && rede_job_estado(j) == REDE_OK && !strcmp(tag, idxTag)) {
+      if (e >= 0) {
+        int ke;
+        srvidx_juntar(&idx, &eps); indiceVersao++;
+        epsMarcarLocked(serieRk);
+        ke = srvidx_achar_ep(&idx, serieRk, temp, ep);
+        if (ke >= 0) copiar(rk, sizeof rk, idx.v[ke].item);
+        if (eps.n) { txt = srvidx_serializar(&idx, tag); perfil = perfilLido; }
+      } else if (e == PX_ERR_AUTH) expirouLocked();
     }
     pthread_mutex_unlock(&trava);
     srvidx_limpar(&eps);
     if (txt && perfil >= 0) srvidx_gravar_texto(perfil, "px", txt);
     free(txt);
-    e = rk[0] ? PX_OK : PX_ERR_HTTP;
+    if (e >= 0) e = PX_OK;
   }
   if (e == PX_OK && cancelado && cancelado(ctx)) e = PX_ERR_CANCELADO;
-  if (e == PX_OK) {
+  if (e == PX_OK && rk[0]) {
     pb = malloc(sizeof *pb);
     e = pb ? px_fontes(&c, j, rk, pb) : PX_ERR_REDE;
   }
+  if (preparoChaveCriada && cancelado) pthread_setspecific(preparoChave, anterior);
   pthread_mutex_lock(&trava);
   if (g != geracao || rede_job_estado(j) != REDE_OK) e = PX_ERR_CANCELADO;
-  else if (e == PX_OK && pb->n) registrarSessoesLocked(pb);
+  else if (e == PX_OK && pb && pb->n) registrarSessoesLocked(pb);
   pthread_mutex_unlock(&trava);
-  if (e == PX_OK && pb->n) {
+  if (e == PX_OK && pb && pb->n) {
     Stream *l = malloc(sizeof(Stream) * (size_t)pb->n);
     if (l) {
       int i;
@@ -3070,8 +3622,8 @@ int plex_consultar(const char *id, const char *tipo, const char *titulo, int ano
       for (i = 0; i < pb->n; i++) copiar(l[i].provedor, sizeof l[i].provedor, c.servidorNome[0] ? c.servidorNome : "Plex");
       *saida = l;
       n = pb->n;
-    }
-  } else n = e == PX_ERR_CANCELADO ? -1 : 0;
+    } else n = -1;
+  } else n = e < 0 ? -1 : 0;
   if (pb) { apagarSegredo(pb, sizeof *pb); free(pb); }
   apagarSegredo(&c, sizeof c);
   rede_job_soltar(j);

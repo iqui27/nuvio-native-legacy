@@ -68,6 +68,7 @@ static int rowChoice, rowStyle, recoveryAuth, keyboardUpper;
 static SrvPlayback playbackDraft;
 static int playbackHls;
 static unsigned playbackGeneration;
+static int nDiscovered = -1, nUsers = -1, nPlexServers = -1, nConnectServers = -1;
 enum { KEY_FIRST = 4, KEY_SHIFT = 44, KEY_DELETE, KEY_DONE };
 static const char *inlineKeys(int secret) {
   return secret ? "1234567890qwertyuiopasdfghjkl@zxcvbnm._-" : "1234567890qwertyuiopasdfghjkl:zxcvbnm./-";
@@ -98,7 +99,7 @@ static CatFileira libraries[SRV_VISAO_MAX];
 static int nLibraries, checked[SRV_VISAO_MAX];
 static struct {
   pthread_t thread;
-  int alive, done, kind, result, provider, profile, n, cached;
+  int alive, done, kind, result, provider, profile, n, chosen, cached;
   RedeGrupo *group;
   RedeJob *job;
   JfConta jf;
@@ -112,6 +113,21 @@ static struct {
   CatItem *items;
   char token[128], user[64], pin[24], input[512], username[128], password[256];
 } worker;
+static const char *serverUser(int p) {
+  const char *u = p == 0 ? plex_usuario() : p == 1 ? jellyfin_usuario() : emby_usuario();
+  if (u && u[0]) return u;
+  if (username[0]) return username;
+  return "";
+}
+static int listCount(int s) {
+  if (worker.alive) return 0;
+  int c = s == DISCOVER ? nDiscovered
+        : (s == USERS || s == LOGIN) ? nUsers
+        : s == PLEX_SERVERS ? nPlexServers
+        : s == CONNECT_SERVERS ? nConnectServers : -1;
+  if (c >= 0) return c;
+  return worker.n > 0 ? worker.n : 0;
+}
 static void wipe(void *p, size_t n) { volatile unsigned char *v = p; while (n--) *v++ = 0; }
 static int connected(int p) { return p == 0 ? plex_conectado() : p == 1 ? jellyfin_conectado() : emby_conectado(); }
 static const char *serverName(int p) { return p == 0 ? plex_servidor_nome() : p == 1 ? jellyfin_servidor_curto() : emby_servidor_curto(); }
@@ -188,19 +204,29 @@ static void *work(void *unused) {
       PxBiblioteca px[PX_FIL_MAX]; JfBiblioteca jf[JF_FIL_MAX];
       worker.n = worker.provider == 0 ? px_bibliotecas(&worker.px, worker.job, px, PX_FIL_MAX) : jf_bibliotecas(&worker.jf, worker.job, jf, JF_FIL_MAX);
       if (worker.n < 0) { e = worker.n; break; }
-      for (int i = 0; i < worker.n; i++) {
+      CatItem *tmp = calloc(1, sizeof *tmp);
+      for (int i = 0; i < worker.n && !cancelled(); i++) {
         CatFileira *f = &worker.libraries[i]; memset(f, 0, sizeof *f);
-        snprintf(f->chave, sizeof f->chave, "%s%s", prefix[worker.provider], worker.provider == 0 ? px[i].id : jf[i].id);
+        const char *libId = worker.provider == 0 ? px[i].id : jf[i].id;
+        snprintf(f->chave, sizeof f->chave, "%s%s", prefix[worker.provider], libId);
         snprintf(f->titulo, sizeof f->titulo, "%s", worker.provider == 0 ? px[i].nome : jf[i].nome);
         snprintf(f->tipo, sizeof f->tipo, "%s", worker.provider == 0 ? px[i].tipo : jf[i].tipo);
+        if (tmp) {
+          int total = 0;
+          int got = worker.provider == 0
+            ? px_itens(&worker.px, worker.job, libId, 0, 1, tmp, 1, &total)
+            : jf_itens(&worker.jf, worker.job, libId, 0, 1, tmp, 1, &total);
+          f->n = total > 0 ? total : (got > 0 ? got : 0);
+        }
       }
+      free(tmp);
       break;
     }
     case JOB_DISCOVER: worker.n = srv_descobrir(worker.provider, worker.job, worker.servers, SRV_SETUP_MAX); break;
     case JOB_USERS: worker.n = srv_usuarios(&worker.jf, worker.job, worker.users, SRV_SETUP_MAX); if (worker.n < 0) e = worker.n; break;
     case JOB_PLEX_SERVERS:
       worker.n = px_recursos(&worker.px, worker.job, worker.plex, PX_SERVIDORES_MAX); if (worker.n < 0) e = worker.n; break;
-    case JOB_PLEX_CHOOSE: e = px_escolher(&worker.px, worker.job, &worker.plex[worker.n]); break;
+    case JOB_PLEX_CHOOSE: e = px_escolher(&worker.px, worker.job, &worker.plex[worker.chosen]); break;
     case JOB_PLEX_MANUAL: e = px_setup_manual(&worker.px, worker.input, worker.job); break;
     case JOB_CONNECT_PASSWORD: {
       Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w); jsw_cs(&w, "nameOrEmail", worker.username); jsw_cs(&w, "rawpw", worker.password); jsw_obj_fim(&w);
@@ -237,13 +263,17 @@ static void *work(void *unused) {
     }
     case JOB_CONNECT_SERVERS:
       worker.n = em_connect_servidores(worker.token, worker.user, worker.job, worker.connect, SRV_SETUP_MAX); if (worker.n < 0) e = worker.n; break;
-    case JOB_CONNECT_EXCHANGE: e = em_connect_trocar(&worker.jf, &worker.connect[worker.n], worker.user, worker.job); break;
+    case JOB_CONNECT_EXCHANGE: e = em_connect_trocar(&worker.jf, &worker.connect[worker.chosen], worker.user, worker.job); break;
   }
   worker.result = e; __atomic_store_n(&worker.done, 1, __ATOMIC_RELEASE); return NULL;
 }
 static int startWorker(int kind) {
   if (worker.alive) return 0;
   worker.kind = kind; worker.provider = provider; worker.profile = profile; worker.done = 0; worker.result = 0; worker.cached = 0;
+  if (kind == JOB_DISCOVER) nDiscovered = 0;
+  else if (kind == JOB_USERS) nUsers = 0;
+  else if (kind == JOB_PLEX_SERVERS) nPlexServers = 0;
+  else if (kind == JOB_CONNECT_SERVERS) nConnectServers = 0;
   if (!worker.group) worker.group = rede_grupo_criar();
   worker.job = rede_job_criar(worker.group);
   if (!worker.job) return 0;
@@ -275,7 +305,7 @@ static void change(int next) {
   // Focus the obvious next action: Connect for a known address, the inline
   // keys for a password whose user is already chosen.
   selected = restore >= 0 ? restore : next == ADDRESS ? (addressText[0] ? 1 : KEY_FIRST) : next == PASSWORD && username[0] ? KEY_FIRST : 0;
-  if(next==LOGIN && !worker.alive) { worker.kind=0;worker.n=0; }
+  if (next == LOGIN && !worker.alive) { worker.kind = 0; nUsers = 0; }
   bodyScroll = bodyVelocity = bodyTarget = userScroll = userVelocity = userTarget = 0;
   page = pageSeconds = scroll = scrollVelocity = 0;
   sheetShape = sheetVelocity = 0;
@@ -335,23 +365,46 @@ void srvsetup_fechar(void) {
 int srvsetup_aberto(void) { return opened || entry > .002f; }
 void srvsetup_abrir(int p) {
   if (opened) srvsetup_fechar();
-  ajustes_definir_servidores(1);
+  if (p >= -1) ajustes_definir_servidores(1);
   profile = perfis_ativo(); provider = p >= 0 && p < 3 ? p : 0;
   syncTimes(); recoveryAuth = freshSetup = 0;
   gfx_mini_liberar(&previousPage);
   entry = page = pageSeconds = 0; motionTime = 0; stepAnim = -1; nHistory = 0;
+  nDiscovered = nUsers = nPlexServers = nConnectServers = -1; worker.n = 0; worker.kind = 0; worker.chosen = 0;
   opened = 1; rowChoice = rowStyle = 0; restartPin = enterManual = 0; username[0] = password[0] = addressText[0] = code[0] = qrUrl[0] = 0; qr.lado = 0;
   replaceScreen(p == -2 ? MANAGE : p < 0 ? CHOOSE : connected(provider) ? LIBRARIES : provider ? DISCOVER : CODE);
   if (screen == DISCOVER) startWorker(JOB_DISCOVER);
   else if (screen == CODE) enterCode(); else if (screen == LIBRARIES) librariesLoad();
+}
+void srvsetup_abrir_servidor(int p) {
+  if (p < 0 || p > 2) { srvsetup_abrir(-2); return; }
+  if (opened) srvsetup_fechar();
+  ajustes_definir_servidores(1);
+  profile = perfis_ativo(); provider = p;
+  syncTimes(); recoveryAuth = freshSetup = 0;
+  gfx_mini_liberar(&previousPage);
+  entry = page = pageSeconds = 0; motionTime = 0; stepAnim = -1; nHistory = 0;
+  nDiscovered = nUsers = nPlexServers = nConnectServers = -1; worker.n = 0; worker.kind = 0; worker.chosen = 0;
+  opened = 1; rowChoice = rowStyle = 0; restartPin = enterManual = 0; username[0] = password[0] = addressText[0] = code[0] = qrUrl[0] = 0; qr.lado = 0;
+  if (!p) {
+    PxConta px; int pf;
+    px_setup_conta(&px, &pf);
+    int linked = px.tokenConta[0] != 0;
+    wipe(&px, sizeof px);
+    if (linked) { replaceScreen(PLEX_SERVERS); startWorker(JOB_PLEX_SERVERS); }
+    else enterCode();
+  } else {
+    replaceScreen(DISCOVER);
+    startWorker(JOB_DISCOVER);
+  }
 }
 void srvsetup_abrir_codigo(int p) {
   srvsetup_abrir(p);
   if(p==2)connectCode();
   else if(p==0 && screen!=CODE)enterCode();
 }
-static void discover(void) { cancelLogin(); change(DISCOVER); worker.n = 0; startWorker(JOB_DISCOVER); }
-static void userLogin(void) { cancelLogin(); change(USERS); worker.n = 0; startWorker(JOB_USERS); }
+static void discover(void) { cancelLogin(); change(DISCOVER); nDiscovered = 0; startWorker(JOB_DISCOVER); }
+static void userLogin(void) { cancelLogin(); change(USERS); nUsers = 0; startWorker(JOB_USERS); }
 static void back(void) {
   cancelLogin(); stopWorker(); wipe(password, sizeof password);
   if (!nHistory) { srvsetup_fechar(); return; }
@@ -403,36 +456,60 @@ static void activate(void) {
     case MANAGE:
       if (selected < 3) { provider = selected; freshSetup = 0; change(connected(provider) ? LIBRARIES : provider ? DISCOVER : CODE); if (screen == LIBRARIES) librariesLoad(); else if (screen == DISCOVER) startWorker(JOB_DISCOVER); else enterCode(); }
       else if (selected == 3) change(CHOOSE);
-      else { provider = selected - 4; change(REMOVE); } break;
-    case DISCOVER:
-      if (selected < worker.n && worker.n > 0) {
+      else if (selected >= 4 && selected < 7) {
+        int target = selected - 4;
+        if (connected(target)) { provider = target; change(REMOVE); }
+        else snprintf(message, sizeof message, "%s", i18n("Não configurado"));
+      }
+      break;
+    case DISCOVER: {
+      int total = listCount(DISCOVER);
+      if (selected < total && total > 0) {
         snprintf(addressText, sizeof addressText, "%s", worker.servers[selected].url);
         if (!provider) { change(ADDRESS); }
-        else if (provider == 1 ? jellyfin_definir_servidor(addressText) : emby_definir_servidor(addressText)) change(LOGIN);
+        else if (provider == 1 ? jellyfin_definir_servidor(addressText) : emby_definir_servidor(addressText)) {
+          nUsers = 0; worker.kind = 0; change(LOGIN);
+        }
         else stepError("Verifique o servidor", selected);
-      } else if (selected == (worker.n > 0 ? worker.n : 0)) discover();
-      else if (selected == (worker.n > 0 ? worker.n : 0)+1) change(ADDRESS);
-      else if (provider == 2 && selected == (worker.n > 0 ? worker.n : 0) + 2) connectCode();
-      else srvsetup_fechar(); break;
+      } else if (selected == total) discover();
+      else if (selected == total + 1) change(ADDRESS);
+      else if (provider == 2 && selected == total + 2) connectCode();
+      else srvsetup_fechar();
+      break;
+    }
     case ADDRESS:
       if (!selected) keyboard(1);
       else if (selected == 1) {
         if (!addressText[0]) { selected = KEY_FIRST; break; }
-        if (!provider) { if (connected(0)) { snprintf(worker.input, sizeof worker.input, "%s", addressText); startWorker(JOB_PLEX_MANUAL); } else { enterManual = 1; enterCode(); } }
-        else if (provider == 1 ? jellyfin_definir_servidor(addressText) : emby_definir_servidor(addressText)) change(LOGIN);
+        if (!provider) {
+          PxConta px; int p; px_setup_conta(&px, &p);
+          int linked = px.tokenConta[0] != 0;
+          wipe(&px, sizeof px);
+          if (linked) { snprintf(worker.input, sizeof worker.input, "%s", addressText); startWorker(JOB_PLEX_MANUAL); }
+          else { enterManual = 1; enterCode(); }
+        }
+        else if (provider == 1 ? jellyfin_definir_servidor(addressText) : emby_definir_servidor(addressText)) {
+          nUsers = 0; worker.kind = 0; change(LOGIN);
+        }
         else stepError("Verifique o servidor", 0);
       } else discover(); break;
-    case LOGIN:
-      if(selected>=5 && selected-5<worker.n) { snprintf(username,sizeof username,"%s",worker.users[selected-5].nome);change(PASSWORD); }
+    case LOGIN: {
+      int total = listCount(LOGIN);
+      if (selected >= 5 && selected - 5 < total) { snprintf(username, sizeof username, "%s", worker.users[selected - 5].nome); change(PASSWORD); }
       else if (selected == 1) { if (provider == 2) connectCode(); else enterCode(); }
       else if (selected == 2) discover();
       else if (selected == 3) change(ADDRESS);
       else if (selected == 4) { username[0] = 0; change(PASSWORD); keyboard(2); }
-      else userLogin(); break;
-    case USERS:
-      if (selected < worker.n && worker.n > 0) { snprintf(username, sizeof username, "%s", worker.users[selected].nome); change(PASSWORD); }
-      else if (selected == (worker.n > 0 ? worker.n : 0)) { username[0] = 0; change(PASSWORD); keyboard(2); }
-      else if (provider == 1) enterCode(); else connectCode(); break;
+      else userLogin();
+      break;
+    }
+    case USERS: {
+      int total = listCount(USERS);
+      if (selected < total && total > 0) { snprintf(username, sizeof username, "%s", worker.users[selected].nome); change(PASSWORD); }
+      else if (selected == total) { username[0] = 0; change(PASSWORD); keyboard(2); }
+      else if (provider == 1) enterCode(); else connectCode();
+      break;
+    }
     case PASSWORD: case CONNECT_PASSWORD:
       if (!selected) keyboard(2); else if (selected == 1) keyboard(3);
       else if (selected == 2) {
@@ -452,15 +529,21 @@ static void activate(void) {
       if (selected == 1) { stopWorker(); code[0] = 0; restartPin = 1; }
       else if (selected == 2) { stopWorker(); change(CONNECT_PASSWORD); }
       break;
-    case PLEX_SERVERS:
-      if (selected < worker.n && worker.n > 0) {
+    case PLEX_SERVERS: {
+      int total = listCount(PLEX_SERVERS);
+      if (selected < total && total > 0) {
         if (!worker.plex[selected].presente) { snprintf(message, sizeof message, i18n("%s está offline"), worker.plex[selected].nome); break; }
-        worker.n = selected; startWorker(JOB_PLEX_CHOOSE);
+        worker.chosen = selected; startWorker(JOB_PLEX_CHOOSE);
       }
-      else if (selected == (worker.n > 0 ? worker.n : 0)) discover(); else change(ADDRESS); break;
-    case CONNECT_SERVERS:
-      if (selected < worker.n && worker.n > 0) { worker.n = selected; startWorker(JOB_CONNECT_EXCHANGE); }
-      else change(CONNECT_PASSWORD); break;
+      else if (selected == total) discover(); else change(ADDRESS);
+      break;
+    }
+    case CONNECT_SERVERS: {
+      int total = listCount(CONNECT_SERVERS);
+      if (selected < total && total > 0) { worker.chosen = selected; startWorker(JOB_CONNECT_EXCHANGE); }
+      else change(CONNECT_PASSWORD);
+      break;
+    }
     case PLAYBACK:
       if (!selected) playbackDraft.direto = !playbackDraft.direto;
       else if (selected == 1 && playbackHls) {
@@ -494,7 +577,7 @@ static void activate(void) {
         }
         int ok = provider ? jf_setup_aceitar(provider == 2, &jf, p, g) : px_setup_aceitar(&px, p, g);
         wipe(&jf, sizeof jf); wipe(&px, sizeof px);
-        if (ok) change(READY); else snprintf(message, sizeof message, "%s", i18n("Falhou"));
+        if (ok) { ajustes_definir_servidores(1); change(READY); } else snprintf(message, sizeof message, "%s", i18n("Falhou"));
       } else back(); break;
     case READY:
       if (!selected) { srvsetup_fechar(); biblioteca_servidor_filtrar(provider); }
@@ -524,7 +607,16 @@ static void activate(void) {
       } else change(READY); break;
     case REMOVE:
       if (!selected) change(MANAGE);
-      else { servidores_cache_apagar(profile,provider); if (!provider) plex_esquecer(); else if (provider == 1) jellyfin_esquecer(); else emby_esquecer(); desc_repetir_silencioso(); change(MANAGE); } break;
+      else {
+        servidores_cache_apagar(profile, provider);
+        if (!provider) plex_esquecer(); else if (provider == 1) jellyfin_esquecer(); else emby_esquecer();
+        desc_repetir_silencioso();
+        for (int hi = 0; hi < nHistory; hi++)
+          if (history[hi].screen == MANAGE && history[hi].selected >= 4) history[hi].selected = provider;
+        change(MANAGE);
+        selected = provider;
+      }
+      break;
     case ERROR_SCREEN:
       if (!selected) {
         if (recoveryAuth) { if(provider==2) connectCode(); else enterCode(); }
@@ -535,23 +627,26 @@ static void activate(void) {
       else change(MANAGE); break;
   }
 }
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
 static int targets(void) {
-  if (worker.alive && screen == DISCOVER) return provider==2?4:3;
+  if (worker.alive && screen == DISCOVER) return provider == 2 ? 4 : 3;
   if (worker.alive && screen != CODE && screen != CONNECT_CODE) return 0;
   switch (screen) {
     case CHOOSE: return 3;
     case MANAGE: return 7;
-    case DISCOVER: return (worker.n > 0 ? worker.n : 0) + (provider == 2 ? 4 : 3);
-    case USERS: return (worker.n > 0 ? worker.n : 0) + 2;
+    case DISCOVER: return listCount(DISCOVER) + (provider == 2 ? 4 : 3);
+    case USERS: return listCount(USERS) + 2;
     case ADDRESS: return KEY_DONE + 1;
-    case LOGIN: return 5+(worker.n>3?3:worker.n>0?worker.n:0);
+    case LOGIN: { int lu = listCount(LOGIN); return 5 + (lu > 3 ? 3 : lu); }
     case ERROR_SCREEN: return recoveryAuth ? 3 : 4;
     case CODE: return provider ? 3 : 4;
     case PASSWORD: return KEY_DONE + 1;
     case CONNECT_PASSWORD: return 4;
     case CONNECT_CODE: return 3;
-    case PLEX_SERVERS: return (worker.n > 0 ? worker.n : 0) + 2;
-    case CONNECT_SERVERS: return (worker.n > 0 ? worker.n : 0) + 1;
+    case PLEX_SERVERS: return listCount(PLEX_SERVERS) + 2;
+    case CONNECT_SERVERS: return listCount(CONNECT_SERVERS) + 1;
     case LIBRARIES: return nLibraries + 3;
     case PLAYBACK: return playbackHls ? 4 : 3;
     case ROWS: return nLibraries + 5;
@@ -573,8 +668,8 @@ void srvsetup_evento(const SDL_Event *e) {
       else if (k == SDLK_LEFT && selected == save + 1) selected = save;
       return;
     }
-    int total = screen==USERS || screen==DISCOVER || screen==PLEX_SERVERS || screen==CONNECT_SERVERS ? (!worker.alive && worker.n>0 ? worker.n : 0) :
-      screen==LIBRARIES || screen==ROWS ? nLibraries : 0;
+    int total = screen == USERS || screen == DISCOVER || screen == PLEX_SERVERS || screen == CONNECT_SERVERS ? listCount(screen) :
+      screen == LIBRARIES || screen == ROWS ? nLibraries : 0;
     int step = screen==USERS ? (k==SDLK_RIGHT)-(k==SDLK_LEFT) : (k==SDLK_DOWN)-(k==SDLK_UP);
     int adjacent = selected + step, visible = 0;
     for (int i=0;i<navigationCount;i++) if (navigationIds[i]==adjacent) visible=1;
@@ -582,6 +677,7 @@ void srvsetup_evento(const SDL_Event *e) {
     if (step && selected<total && adjacent>=0 && adjacent<total && !visible) { selected=adjacent; return; }
     int current = -1;
     for (int i=0;i<navigationCount;i++) if (navigationIds[i]==selected) current=i;
+    if (current < 0 && navigationCount > 0) { selected = navigationIds[0]; return; }
     int next = focus_rect_nearest(navigationRects,navigationCount,current,
       (k==SDLK_RIGHT)-(k==SDLK_LEFT),(k==SDLK_DOWN)-(k==SDLK_UP));
     if (next>=0) selected=navigationIds[next];
@@ -604,7 +700,7 @@ void srvsetup_atualizar(Uint32 now) {
   stepAnim = reduced || stepAnim < 0 ? stepOf(screen) : anim_mola(stepAnim, stepOf(screen), dt, NV_MOLA_TELA);
   if (page >= 1) gfx_mini_liberar(&previousPage);
   bodyScroll = anim_mola2_reduzida(&bodyVelocity, bodyScroll, bodyTarget, dt, NV_MOLA2_SCROLL, reduced);
-  if (screen == USERS && !worker.alive && selected < worker.n) userTarget = (float)(selected / 3 * 3);
+  if (screen == USERS && !worker.alive && selected < listCount(USERS)) userTarget = (float)(selected / 3 * 3);
   userScroll = anim_mola2_reduzida(&userVelocity, userScroll, userTarget, dt, NV_MOLA2_SCROLL, reduced);
   pageSeconds += dt;
   for (int i = 0; i < SRV_VISAO_MAX + 8; i++) {
@@ -613,7 +709,7 @@ void srvsetup_atualizar(Uint32 now) {
       target > focusAnim[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   }
   float targetScroll = 0;
-  int total = screen == LIBRARIES || screen == ROWS ? nLibraries : worker.n;
+  int total = screen == LIBRARIES || screen == ROWS ? nLibraries : listCount(screen);
   int visibleRows = screen==LIBRARIES?3:4;
   if ((screen == DISCOVER || screen == PLEX_SERVERS || screen == CONNECT_SERVERS || screen == LIBRARIES || screen == ROWS) && total > visibleRows) {
     int choice = selected < total ? selected : total - 1;
@@ -658,10 +754,16 @@ void srvsetup_atualizar(Uint32 now) {
         else if (worker.kind == JOB_CONNECT_PIN) stepError(why, 1);
         else stepError(why, selected);
       }
+      else if (worker.kind == JOB_DISCOVER) { nDiscovered = worker.n > 0 ? worker.n : 0; }
       else if (worker.kind == JOB_ROW_CONTENT) {
         nLibraries = worker.n; memcpy(libraries,worker.libraries,sizeof *libraries*nLibraries); rowChoice = rowStyle = 0;
       }
-      else if (worker.kind == JOB_USERS && screen == LOGIN && !selected) selected = worker.n > 0 ? 5 : 4;
+      else if (worker.kind == JOB_USERS) {
+        nUsers = worker.n > 0 ? worker.n : 0;
+        if (screen == LOGIN && !selected) selected = nUsers > 0 ? 5 : 4;
+      }
+      else if (worker.kind == JOB_PLEX_SERVERS) { nPlexServers = worker.n > 0 ? worker.n : 0; }
+      else if (worker.kind == JOB_CONNECT_SERVERS) { nConnectServers = worker.n > 0 ? worker.n : 0; }
       else if (worker.kind == JOB_LIBRARIES) {
         libraryRetry = 0; message[0] = 0;
         if (selected >= nLibraries) selected = worker.n;
@@ -670,8 +772,8 @@ void srvsetup_atualizar(Uint32 now) {
         for (int i = 0; i < nLibraries; i++) checked[i] = srv_biblioteca_selecionada(selection, libraries[i].chave + strlen(prefix[provider]));
       }
       else if (worker.kind == JOB_CONNECT_PIN || worker.kind == JOB_CONNECT_PASSWORD) { replaceScreen(CONNECT_SERVERS); startWorker(JOB_CONNECT_SERVERS); }
-      else if (worker.kind == JOB_CONNECT_EXCHANGE) { if (jf_setup_aceitar(1, &worker.jf, worker.profile, worker.generation)) { connectedScreen(LIBRARIES); librariesLoad(); } }
-      else if (worker.kind == JOB_PLEX_CHOOSE || worker.kind == JOB_PLEX_MANUAL) { if (px_setup_aceitar(&worker.px, worker.profile, worker.generation)) { connectedScreen(LIBRARIES); librariesLoad(); } }
+      else if (worker.kind == JOB_CONNECT_EXCHANGE) { if (jf_setup_aceitar(1, &worker.jf, worker.profile, worker.generation)) { ajustes_definir_servidores(1); connectedScreen(LIBRARIES); librariesLoad(); } }
+      else if (worker.kind == JOB_PLEX_CHOOSE || worker.kind == JOB_PLEX_MANUAL) { if (px_setup_aceitar(&worker.px, worker.profile, worker.generation)) { ajustes_definir_servidores(1); connectedScreen(LIBRARIES); librariesLoad(); } }
     }
     if (worker.kind == JOB_CATALOG && worker.items) { free(worker.items); worker.items = NULL; }
     if (!worker.alive) { wipe(&worker.jf, sizeof worker.jf); wipe(&worker.px, sizeof worker.px); wipe(worker.password, sizeof worker.password); }
@@ -695,15 +797,21 @@ void srvsetup_atualizar(Uint32 now) {
     char detail[160] = "";
     int state = !provider ? plex_estado(detail, sizeof detail) : jellyfin_estado(detail, sizeof detail);
     if ((!provider && state == PX_EST_CODIGO) || (provider == 1 && state == JF_EST_QC_CODIGO)) snprintf(code, sizeof code, "%s", detail);
-    if (connected(provider) && !authReturned) {
+    int pxLinkedManual = 0;
+    if (!provider && !authReturned && enterManual && (state == PX_EST_CONECTADO || state == PX_EST_ERRO)) {
+      PxConta px; int p; px_setup_conta(&px, &p);
+      pxLinkedManual = px.tokenConta[0] != 0;
+      wipe(&px, sizeof px);
+    }
+    if (!authReturned && (connected(provider) || pxLinkedManual)) {
       if (!provider) {
         if (enterManual) { enterManual = 0; snprintf(worker.input, sizeof worker.input, "%s", addressText); connectedScreen(ADDRESS); startWorker(JOB_PLEX_MANUAL); }
         else { connectedScreen(PLEX_SERVERS); startWorker(JOB_PLEX_SERVERS); }
       }
-      else { connectedScreen(LIBRARIES); librariesLoad(); }
+      else { ajustes_definir_servidores(1); connectedScreen(LIBRARIES); librariesLoad(); }
     } else if (!connected(provider) && ((!provider && (state == PX_EST_ERRO || state == PX_EST_EXPIROU)) || (provider && (state == JF_EST_ERRO || state == JF_EST_EXPIROU)))) stepError(state==(provider?JF_EST_EXPIROU:PX_EST_EXPIROU)?"o código expirou — OK pede outro":"O servidor não respondeu dentro do prazo.", 1);
   }
-  if (!authReturned && (screen == PASSWORD || screen == LOGIN) && connected(provider)) { connectedScreen(LIBRARIES); librariesLoad(); }
+  if (!authReturned && (screen == PASSWORD || screen == LOGIN) && connected(provider)) { ajustes_definir_servidores(1); connectedScreen(LIBRARIES); librariesLoad(); }
   if (screen == LIBRARIES && !nLibraries && !worker.alive && !message[0]) {
     snprintf(message, sizeof message, "%s", i18n("Não configurado"));
   }
@@ -712,11 +820,17 @@ void srvsetup_atualizar(Uint32 now) {
     if (state == JF_EST_ERRO) snprintf(message, sizeof message, "%s", i18n("Usuário ou senha incorretos"));
   }
   if (screen == LOGIN && !authReturned) {
-    if(!worker.alive && worker.kind!=JOB_USERS) { worker.n=0;startWorker(JOB_USERS); }
     int state = provider == 1 ? jellyfin_estado(NULL, 0) : emby_estado(NULL, 0);
     if (state == JF_EST_VERIFICANDO) snprintf(message, sizeof message, "%s", i18n("Conferindo o servidor…"));
     else if (state == JF_EST_ERRO) stepError("O servidor não respondeu dentro do prazo.", 2);
-    else if (!strcmp(message, i18n("Conferindo o servidor…"))) message[0] = 0;
+    else {
+      if (!strcmp(message, i18n("Conferindo o servidor…"))) message[0] = 0;
+      if (!worker.alive && worker.kind != JOB_USERS &&
+          (state == JF_EST_SERVIDOR_OK || state == JF_EST_CONECTADO)) {
+        nUsers = 0; worker.n = 0;
+        startWorker(JOB_USERS);
+      }
+    }
   }
 }
 
@@ -921,7 +1035,7 @@ void srvsetup_desenhar(Uint32 now) {
   else if (screen == CONNECT_SERVERS) snprintf(title, sizeof title, "%s", i18n("Escolha um servidor compartilhado"));
   else if (screen == LIBRARIES) snprintf(title, sizeof title, "%s", i18n("Escolher bibliotecas"));
   else if (screen == PLAYBACK) snprintf(title, sizeof title, "%s", i18n("Reprodução"));
-  else if (screen == READY) snprintf(title, sizeof title, i18n(provider == 2 ? "%s conectado" : "%s conectada"), srv);
+  else if (screen == READY) snprintf(title, sizeof title, i18n("%s conectado"), srv);
   else if (screen == REMOVE) snprintf(title, sizeof title, i18n("Remover %s deste perfil?"), srv);
   else if (screen == ERROR_SCREEN) { if (recoveryAuth) snprintf(title, sizeof title, "%s", i18n("Entrar novamente")); else snprintf(title, sizeof title, i18n("%s está offline"), srv); }
   else snprintf(title, sizeof title, "%s", i18n("Seus servidores"));
@@ -941,9 +1055,13 @@ void srvsetup_desenhar(Uint32 now) {
     else if (screen == PASSWORD || screen == CONNECT_PASSWORD) snprintf(intro, sizeof intro, "%s", screen == CONNECT_PASSWORD ? i18n("Use sua conta Emby Connect para buscar servidores compartilhados.") : i18n("Use sua conta do servidor. Sua senha fica oculta nesta tela."));
     else if (screen == CODE && provider) snprintf(intro,sizeof intro,"%s · Quick Connect",srv);
     else if (screen == CODE || screen == CONNECT_CODE) snprintf(intro, sizeof intro, "%s", i18n("Use celular ou computador para autorizar esta TV."));
-    else if (screen == LOGIN) snprintf(intro,sizeof intro,"%s",i18n("Escolha o servidor e use Emby Connect ou uma conta local."));
+    else if (screen == LOGIN) snprintf(intro, sizeof intro, "%s", i18n(provider == 1 ? "Encontre seu servidor. Use o Quick Connect ou entre com seu usuário do servidor." : "Escolha o servidor e use Emby Connect ou uma conta local."));
     else if (screen == DISCOVER || screen == PLEX_SERVERS || screen == CONNECT_SERVERS) snprintf(intro, sizeof intro, "%s", screen == PLEX_SERVERS ? i18n("Conta vinculada · Escolha um servidor ou busque na rede.") : i18n("Conecte um servidor da rede local ou informe o endereço."));
-    else if (screen == LIBRARIES) snprintf(intro, sizeof intro, i18n("%s · Acesso como %s. Escolha o que aparece no Nuvio."), srv, username[0] ? username : "Marina");
+    else if (screen == LIBRARIES) {
+      const char *user = serverUser(provider);
+      if (user[0]) snprintf(intro, sizeof intro, i18n("%s · Acesso como %s. Escolha o que aparece no Nuvio."), srv, user);
+      else snprintf(intro, sizeof intro, "%s · %s", srv, i18n("Escolha suas bibliotecas"));
+    }
     else if (screen == PLAYBACK) snprintf(intro, sizeof intro, "%s", i18n("Para este servidor e perfil. Vale na próxima busca de fontes."));
     else if (screen == READY) { int k=0; for(int i2=0;i2<nLibraries;i2++) k+=checked[i2]; snprintf(intro, sizeof intro, i18n("%d bibliotecas selecionadas · Tudo pronto para assistir."), k); }
     else if (screen == REMOVE) snprintf(intro, sizeof intro, i18n("Isso desconecta o %s · %s desta TV."), providers[provider], srv);
@@ -987,7 +1105,8 @@ void srvsetup_desenhar(Uint32 now) {
     if(strlen(code)==6) snprintf(displayCode,sizeof displayCode,"%.3s %.3s",code,code+3);
     else snprintf(displayCode,sizeof displayCode,"%s",code);
     txt_tracking(TXT_LOG_COD,displayCode,243,243,243,px(232),sy(470),1,6);
-    unsigned elapsed=(now-codeSince)/1000, left=elapsed<300?300-elapsed:0; char remaining[128];
+    unsigned dur = !provider ? 900 : 300;
+    unsigned elapsed=(now-codeSince)/1000, left=elapsed<dur?dur-elapsed:0; char remaining[128];
     if (screen==CONNECT_CODE) snprintf(remaining,sizeof remaining,"%s",i18n("Aguardando aprovação · Mantenha esta tela aberta."));
     else if (provider) snprintf(remaining,sizeof remaining,i18n("Aguardando aprovação · restam %02d:%02d"),left/60,left%60);
     else snprintf(remaining,sizeof remaining,i18n("Aguardando aprovação · O código expira em %02d:%02d"),left/60,left%60);
@@ -1010,12 +1129,13 @@ void srvsetup_desenhar(Uint32 now) {
       else if(libraryProviderCounts[i]) snprintf(sub,sizeof sub,i18n("%d títulos · %s"),libraryProviderCounts[i],stamp);
       else snprintf(sub,sizeof sub,"%s · %s",i18n("Catálogo salvo"),stamp);
       row(i,label,sub,410+i*92,i);
+      if (connected(i)) button(4 + i, "Remover", 960, 423 + i * 92, 180);
       text(TXT_ILHA_SUB_L,connected(i)?i18n("Online"):i18n("Offline"),1620,438+i*92,connected(i)?168:236,180); }
-    button(3,"+ Conectar um servidor",232,738,330); button(4,"Remover selecionado",574,738,310);
+    button(3,"+ Conectar um servidor",232,738,330);
     text(TXT_ILHA_SUB_L,"Remover a conexão não apaga arquivos do servidor.",232,800,155,1500);
   } else if (screen == USERS) {
     panel(200,386,750,402,-1);
-    int total=!worker.alive&&worker.n>0?worker.n:0;
+    int total=listCount(USERS);
     if(worker.alive)paragraph("Carregando…",232,440,680);
     // Groups of three slide as one strip: the outgoing group leaves while the next enters.
     targetX0=px(222);targetX1=px(756);
@@ -1038,7 +1158,7 @@ void srvsetup_desenhar(Uint32 now) {
     paragraph("Só usuários visíveis são exibidos. Usuários ocultos podem digitar seu nome.",1020,470,780);
     text(TXT_ILHA_SUB_L,"Esta conexão pertence ao perfil Nuvio atual.",1020,548,145,780);
   } else if (screen == DISCOVER || screen == PLEX_SERVERS || screen == CONNECT_SERVERS) {
-    int total=!worker.alive && worker.n>0?worker.n:0, n=total>4?4:total;
+    int total=listCount(screen), n=total>4?4:total;
     char found[64];snprintf(found,sizeof found,"%s · %d",i18n("Seus servidores"),total);
     text(TXT_ILHA_SUB_L,worker.alive?i18n("Carregando…"):found,1020,820,155,740);
     panel(200,386,750,n?(screen==PLEX_SERVERS?182:210)+n*112:410,-1);
@@ -1100,7 +1220,8 @@ void srvsetup_desenhar(Uint32 now) {
     if(screen==CONNECT_PASSWORD) {
       text(TXT_V2_GRUPO,"Escolher servidor compartilhado",1052,420,243,740);
       logo(2,1074,512,34);
-      text(TXT_ILHA_NOME,worker.n>0&&worker.connect[0].nome[0]?worker.connect[0].nome:serverName(2)[0]?serverName(2):"Emby",1128,498,243,570);
+      int nConn = listCount(CONNECT_SERVERS);
+      text(TXT_ILHA_NOME,nConn>0&&worker.connect[0].nome[0]?worker.connect[0].nome:serverName(2)[0]?serverName(2):"Emby",1128,498,243,570);
       text(TXT_ILHA_SUB_L,"Compartilhado com você · Emby Connect",1128,538,155,570);
       text(TXT_ILHA_SUB_L,"›",1764,518,155,28);
       paragraph("Após entrar, escolha um servidor da sua conta.",1052,600,740);
@@ -1190,7 +1311,7 @@ void srvsetup_desenhar(Uint32 now) {
     button(2,"Buscar novamente",232,588,250);button(3,"Informar endereço",494,588,250);
     button(1,provider==2?"Usar Emby Connect":"Usar Quick Connect",232,674,330);
     text(TXT_V2_GRUPO,"Entrar neste servidor",1052,420,243,740);
-    for(int i=0;!worker.alive&&i<worker.n&&i<3;i++) {
+    for(int i=0;i<listCount(LOGIN)&&i<3;i++) {
       float x=1084+i*182;GLuint avatar=tex_obter_larg(worker.users[i].imagem,100);
       plrui_linha_foco((GfxRect){px(x)-12,sy(486),174,210},T21_R_ROW,focusValue(5+i));
       if(avatar) gfx_rect((GfxRect){px(x),sy(498),100,100},avatar,GFX_AVATAR,0,0,0,.5f,1,1,1,1);

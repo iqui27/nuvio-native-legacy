@@ -718,12 +718,18 @@ int selospacote_remover(int i) { int r; travar(); r = selospacote_remover_i(i); 
 #define CAND_MAX 48
 #define CAND_BYTES 2200
 
-// Um filtro casa se algum candidato (ou todos juntos) passa no regex.
+// Um filtro com lookahead negativo `(?!...)` tem de enxergar o texto inteiro
+// junto (arquivo, rotulo, descricao e provedor), senao um candidato de linha
+// isolada casa sem ver o termo excludente na linha vizinha (DV vs HDR10,
+// Atmos vs TrueHD, 5.1 vs 7.1, etc.).
 static int filtroCasa(const FiltroC *c, char *const *cand, const size_t *lens, int ncand,
                       const char *junto, size_t jn) {
   int i, achou = 0;
-  for (i = 0; i < ncand && !achou; i++) achou = regexjs_testar(c->re, cand[i], lens[i]);
-  if (!achou && junto) achou = regexjs_testar(c->re, junto, jn);
+  if (junto) achou = regexjs_testar(c->re, junto, jn);
+  else if (ncand > 0) achou = regexjs_testar(c->re, cand[0], lens[0]);
+  if (!achou && junto && (!c->raw || !c->raw->padrao || !strstr(c->raw->padrao, "(?!"))) {
+    for (i = 0; i < ncand && !achou; i++) achou = regexjs_testar(c->re, cand[i], lens[i]);
+  }
   return achou;
 }
 

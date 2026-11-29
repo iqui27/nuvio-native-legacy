@@ -46,6 +46,20 @@ int srv_ler_descoberta(int provider, const char *body, SrvRede *out) {
   }
   *out = s; return 1;
 }
+void srv_descoberta_origem(int provider, const char *srcIp, SrvRede *out) {
+  if (!provider || !srcIp || !srcIp[0] || !strcmp(srcIp, "0.0.0.0") || !out) return;
+  const char *scheme = !strncmp(out->url, "https://172.17.", 15) ? "https://"
+                     : !strncmp(out->url, "http://172.17.", 14) ? "http://" : NULL;
+  if (!scheme) return;
+  const char *after = out->url + strlen(scheme);
+  const char *colon = strchr(after, ':');
+  const char *slash = strchr(after, '/');
+  const char *tail = (colon && (!slash || colon < slash)) ? colon : (slash ? slash : "");
+  char rebuilt[sizeof out->url];
+  if (snprintf(rebuilt, sizeof rebuilt, "%s%s%s", scheme, srcIp, tail) < (int)sizeof rebuilt)
+    snprintf(out->url, sizeof out->url, "%s", rebuilt);
+}
+
 static unsigned long long now(void) {
   struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
   return (unsigned long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
@@ -71,19 +85,29 @@ int srv_descobrir(int provider, RedeJob *job, SrvRede *out, int max) {
   inet_pton(AF_INET, provider == 0 ? "239.0.0.250" : "255.255.255.255", &dst.sin_addr);
   const char *msg = provider == 0 ? "M-SEARCH * HTTP/1.0\r\n\r\n" : provider == 1 ? "who is JellyfinServer?" : "who is EmbyServer?";
   sendto(fd, msg, strlen(msg), 0, (struct sockaddr *)&dst, sizeof dst);
-  unsigned long long until = now() + 2500;
+  unsigned long long start = now(), until = start + 2500;
+  int sent = 1;
   while (now() < until && n < max && (!job || rede_job_estado(job) == REDE_OK)) {
+    unsigned long long cur = now();
+    if (sent < 3 && cur - start >= (unsigned long long)sent * 500) {
+      sendto(fd, msg, strlen(msg), 0, (struct sockaddr *)&dst, sizeof dst);
+      sent++;
+    }
     fd_set set; FD_ZERO(&set); FD_SET(fd, &set); struct timeval tv = {0, 100000};
     if (select(fd + 1, &set, NULL, NULL, &tv) <= 0) continue;
     char body[4096]; struct sockaddr_in src; socklen_t len = sizeof src;
     ssize_t z = recvfrom(fd, body, sizeof body - 1, 0, (struct sockaddr *)&src, &len);
-    if (z <= 0) continue; body[z] = 0;
+    if (z <= 0) continue;
+    body[z] = 0;
     SrvRede s;
     if (!srv_ler_descoberta(provider, body, &s)) continue;
+    char ip[INET_ADDRSTRLEN] = "";
+    inet_ntop(AF_INET, &src.sin_addr, ip, sizeof ip);
     if (!provider) {
-      char ip[INET_ADDRSTRLEN], port[12]; snprintf(port, sizeof port, "%s", s.url);
-      inet_ntop(AF_INET, &src.sin_addr, ip, sizeof ip);
+      char port[12]; snprintf(port, sizeof port, "%.11s", s.url);
       snprintf(s.url, sizeof s.url, "http://%s:%s", ip, port);
+    } else {
+      srv_descoberta_origem(provider, ip, &s);
     }
     int i; for (i = 0; i < n && strcmp(out[i].url, s.url); i++) {}
     if (i == n) out[n++] = s;
@@ -101,7 +125,10 @@ static int request(const char *url, const char *body, const char *const *headers
   int e = r->erro == REDE_CANCELADO || r->erro == REDE_GERACAO ? JF_ERR_CANCELADO :
     r->erro != REDE_OK ? JF_ERR_REDE : r->status == 401 || r->status == 403 ? JF_ERR_AUTH :
     r->status < 200 || r->status >= 300 ? JF_ERR_HTTP : JF_OK;
-  if (e) { if (r->corpo) wipe(r->corpo, r->n_corpo); rede_resposta_limpar(r); }
+  if (e) {
+    if (r->corpo) wipe(r->corpo, r->n_corpo);
+    rede_resposta_limpar(r);
+  }
   return e;
 }
 int srv_usuarios(const JfConta *c, RedeJob *job, SrvUsuario *out, int max) {
@@ -160,7 +187,9 @@ int em_connect_servidores(const char *token, const char *user, RedeJob *job, EmC
     if (s.chave[0] && !strpbrk(s.chave, "\r\n") && s.id[0]) out[n++] = s;
     p = js_prox(end);
   }
-  if (r.corpo) wipe(r.corpo, r.n_corpo); rede_resposta_limpar(&r); return n;
+  if (r.corpo) wipe(r.corpo, r.n_corpo);
+  rede_resposta_limpar(&r);
+  return n;
 }
 int em_connect_trocar(JfConta *c, const EmConnectServidor *s, const char *user, RedeJob *job) {
   int e = JF_ERR_REDE;
@@ -180,7 +209,8 @@ int em_connect_trocar(JfConta *c, const EmConnectServidor *s, const char *user, 
     if (e) { wipe(&candidate, sizeof candidate); continue; }
     int ok = js_texto_raiz(r.corpo, "AccessToken", candidate.token, sizeof candidate.token) &&
       js_texto_raiz(r.corpo, "LocalUserId", candidate.usuarioId, sizeof candidate.usuarioId);
-    if (r.corpo) wipe(r.corpo, r.n_corpo); rede_resposta_limpar(&r);
+    if (r.corpo) wipe(r.corpo, r.n_corpo);
+    rede_resposta_limpar(&r);
     if (ok && candidate.token[0] && candidate.usuarioId[0]) {
       snprintf(candidate.connectKey, sizeof candidate.connectKey, "%s", s->chave);
       snprintf(candidate.connectUser, sizeof candidate.connectUser, "%s", user);

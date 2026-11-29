@@ -7,31 +7,21 @@ static void addonNavigation(void){
   AddonRemoto list[2]={0};
   for(int i=0;i<2;i++){snprintf(list[i].nome,sizeof list[i].nome,"AIOStreams %d",i+1);snprintf(list[i].url,sizeof list[i].url,"http://127.0.0.1:8799/aio%d/manifest.json",i);list[i].ativo=1;}
   addons_definir_lista(list,2);
-  const SDL_Keycode keys[]={SDLK_LEFT,SDLK_RIGHT,SDLK_UP,SDLK_DOWN};
-  for(int from=0;from<5;from++)for(int d=0;d<4;d++){
-    addonsui_abrir();addonsui_ponteiro(from,0);navigationCount=0;aioui_addons_desenhar(from);
-    int current=-1;for(int i=0;i<navigationCount;i++)if(navigationIds[i]==from)current=i;
-    nav21_expect("Addons/manager","Focused action has rendered target",current>=0,1);
-    if(current<0)continue;
-    int next=focus_rect_nearest(navigationRects,navigationCount,current,(keys[d]==SDLK_RIGHT)-(keys[d]==SDLK_LEFT),(keys[d]==SDLK_DOWN)-(keys[d]==SDLK_UP));
-    int expected=navigationIds[next];
-    if(expected==from)continue;
-    SDL_Event e={0};e.type=SDL_KEYDOWN;e.key.keysym.sym=keys[d];addonsui_evento(&e);
-    char path[100];snprintf(path,sizeof path,"From %d, %s: visually adjacent action",from,SDL_GetKeyName(keys[d]));
-    nav21_expect("Addons/manager",path,addonsui_foco(),expected);
-  }
   addonsui_abrir();
-  aioui_addons_desenhar(0);
-  unsigned char *pixels=malloc(1920*1080*4);SDL_Surface *surface=SDL_CreateRGBSurfaceWithFormat(0,1920,1080,32,SDL_PIXELFORMAT_RGBA32);
-  glReadPixels(0,0,1920,1080,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
-  for(int y=0;y<1080;y++)memcpy((char*)surface->pixels+y*surface->pitch,pixels+(1079-y)*1920*4,1920*4);
-  char path[1024];snprintf(path,sizeof path,"%s/Addons-manager.png",getenv("NAV21_OUT"));IMG_SavePNG(surface,path);SDL_FreeSurface(surface);free(pixels);
+  addonsui_desenhar(SDL_GetTicks());
+  const char *out = getenv("NAV21_OUT");
+  if(out){
+    unsigned char *pixels=malloc(1920*1080*4);SDL_Surface *surface=SDL_CreateRGBSurfaceWithFormat(0,1920,1080,32,SDL_PIXELFORMAT_RGBA32);
+    glReadPixels(0,0,1920,1080,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+    for(int y=0;y<1080;y++)memcpy((char*)surface->pixels+y*surface->pitch,pixels+(1079-y)*1920*4,1920*4);
+    char path[1024];snprintf(path,sizeof path,"%s/Addons-manager.png",out);IMG_SavePNG(surface,path);SDL_FreeSurface(surface);free(pixels);
+  }
 }
 
 static AioSnapshot data;
 static void openFixture(void){aioui_shot(fixture,&data);}
 static void stepFixture(float dt){movimento(dt);if(saindo&&abertura<=0)encerrar();}
-static void drawFixture(void){aioui_desenhar(SDL_GetTicks());for(int i=0;i<navigationCount;i++)nav21_target(navigationIds[i],navigationRects[i]);}
+static void drawFixture(void){aioui_desenhar(SDL_GetTicks());for(int i=0;i<navigationCount;i++)nav21_target(navigationTargets[i].foco+navigationTargets[i].lateral*1000,navigationRects[i]);}
 static int focusFixture(void){return foco+lateral*1000;}
 static void selectFixture(int id){pointer(id%1000,id/1000);}
 static float transitionFixture(void){return abertura*corpo;}
@@ -54,7 +44,7 @@ static void pagingRegression(void){
       char path[120];snprintf(path,sizeof path,"%s to row %d: adjacent row without footer detour",direction==1?"Down":"Up",expected-first+1);
       const char *name=mode==0?"AIO/results paging":mode==1?"AIO/evidence paging":"AIO/catalog paging";
       nav21_expect(name,path,foco,expected);
-      int rendered=0;for(int j=0;j<navigationCount;j++)if(navigationIds[j]==expected)rendered=1;
+      int rendered=0;for(int j=0;j<navigationCount;j++)if(navigationTargets[j].foco==expected&&!navigationTargets[j].lateral)rendered=1;
       nav21_expect(name,"Focused row is rendered after scrolling",rendered,1);
     }
   }

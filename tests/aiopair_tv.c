@@ -1,16 +1,22 @@
 // Exercise the shipped TV thread against offline worker/instance fixtures.
 static const char *fixtureService="https://pair.invalid";
 #define NV_REC_URL fixtureService
+#include <stdio.h>
 #include <unistd.h>
 static int testSleep(unsigned usec) { (void)usec; return 0; }
 #define usleep testSleep
+size_t nv_rec_url_copiar(char *dst, size_t n) {
+  if (!dst || !n) return 0;
+  int w = snprintf(dst, n, "%s", fixtureService);
+  return w > 0 && (size_t)w < n ? (size_t)w : 0;
+}
 #include "../src/aiopair.c"
 #include <assert.h>
-enum { GOOD, BAD_AUTH, WRONG_ORIGIN, REDIRECT, EXPIRED, POLL_NETWORK,
+enum { GOOD, BAD_AUTH, WRONG_ORIGIN, MISSING_NONCE, REDIRECT, EXPIRED, POLL_NETWORK,
        POLL_SERVER, CREATE_HTML, CONFIRM_SERVER, CANCEL_CREATE, CANCEL_VALIDATE,
        INSTANCE_NETWORK, INSTANCE_SERVER, BAD_RESPONSE, RETRY_CONFIRM, RETRY_TAKE, CASES };
 static int mode, takes, instanceCalls, results, closes, workerOpen;
-static char sentResult[32];
+static char sentResult[32], capturedNonce[64];
 int rede_pedir(const RedePedido *q,RedeResposta *r) {
   memset(r,0,sizeof *r); r->status=200; r->erro=REDE_OK;
   assert(!q->seguir && !q->tls_pessoal);
@@ -21,6 +27,7 @@ int rede_pedir(const RedePedido *q,RedeResposta *r) {
     if(!strcmp(op,"create")) {
       if(workerOpen) { r->status=409; return 0; }
       workerOpen=1;
+      js_texto_raiz(q->corpo,"nonce",capturedNonce,sizeof capturedNonce);
       if(mode==CANCEL_CREATE) aiopair_close();
       r->corpo=strdup(mode==CREATE_HTML?"<html>missing route</html>":"{\"state\":\"waiting\"}");
     } else if(!strcmp(op,"take")) {
@@ -28,9 +35,17 @@ int rede_pedir(const RedePedido *q,RedeResposta *r) {
       if(mode==POLL_SERVER) { r->status=503; return 0; }
       if(mode==RETRY_TAKE && !takes++) { r->erro=REDE_PRAZO; return 0; }
       if(mode==EXPIRED || (mode!=RETRY_TAKE && takes++)) { r->status=410; return 0; }
-      r->corpo=strdup(mode==WRONG_ORIGIN?
-        "{\"origin\":\"https://other.invalid\",\"uuid\":\"sample-uuid\",\"password\":\"synthetic-password\"}":
-        "{\"origin\":\"https://instance.invalid\",\"uuid\":\"sample-uuid\",\"password\":\"synthetic-password\"}");
+      char payload[512];
+      if(mode==WRONG_ORIGIN) {
+        snprintf(payload,sizeof payload,"{\"origin\":\"https://other.invalid\",\"uuid\":\"sample-uuid\",\"password\":\"synthetic-password\",\"nonce\":\"%s\"}",capturedNonce);
+      } else if(mode==MISSING_NONCE) {
+        snprintf(payload,sizeof payload,"{\"origin\":\"https://instance.invalid\",\"uuid\":\"sample-uuid\",\"password\":\"synthetic-password\"}");
+      } else if(capturedNonce[0]) {
+        snprintf(payload,sizeof payload,"{\"origin\":\"https://instance.invalid\",\"uuid\":\"sample-uuid\",\"password\":\"synthetic-password\",\"nonce\":\"%s\"}",capturedNonce);
+      } else {
+        snprintf(payload,sizeof payload,"{\"origin\":\"https://instance.invalid\",\"uuid\":\"sample-uuid\",\"password\":\"synthetic-password\"}");
+      }
+      r->corpo=strdup(payload);
     } else if(!strcmp(op,"result")) {
       results++; js_texto_raiz(q->corpo,"state",sentResult,sizeof sentResult);
       if(mode==CONFIRM_SERVER || (mode==RETRY_CONFIRM && results==1)) { r->status=503; return 0; }
@@ -57,8 +72,8 @@ int main(void) {
   for(mode=0;mode<CASES;mode++) {
     aiopair_close(); takes=instanceCalls=results=closes=0; workerOpen=0; sentResult[0]=0;
     Pair *p=calloc(1,sizeof *p); p->generation=generation;
-    strcpy(p->origin,"https://instance.invalid");
-    assert(randomKey(p->id) && randomKey(p->tv) && randomKey(p->phone));
+    strcpy(p->recUrl,NV_REC_URL); strcpy(p->origin,"https://instance.invalid");
+    assert(randomKey(p->id) && randomKey(p->tv) && randomKey(p->phone) && randomKey(p->nonce));
     assert(strcmp(p->tv,p->phone) && strcmp(p->id,p->phone));
     run(p);
     int success=mode==GOOD || mode==RETRY_CONFIRM || mode==RETRY_TAKE;
@@ -73,7 +88,7 @@ int main(void) {
     if(mode==CANCEL_CREATE || mode==CREATE_HTML || mode==EXPIRED || mode==POLL_NETWORK || mode==POLL_SERVER)
       assert(!instanceCalls && !results);
     if(mode==INSTANCE_NETWORK || mode==INSTANCE_SERVER) assert(closes==1 && !workerOpen);
-    if(mode==WRONG_ORIGIN) assert(!instanceCalls && !strcmp(sentResult,"error") && final==AIOPAIR_ERROR && !url[0] && takes==1 && closes==1 && !workerOpen);
+    if(mode==WRONG_ORIGIN || mode==MISSING_NONCE) assert(!instanceCalls && !strcmp(sentResult,"error") && final==AIOPAIR_ERROR && !url[0] && takes==1 && closes==1 && !workerOpen);
     if(mode==RETRY_CONFIRM) assert(results==2);
     assert(!aiopair_take(auth,sizeof auth,origin,sizeof origin));
     memset(auth,0,sizeof auth);
@@ -81,11 +96,11 @@ int main(void) {
   for(int failure=0;failure<2;failure++) {
     mode=failure?INSTANCE_SERVER:INSTANCE_NETWORK;
     aiopair_close(); workerOpen=0; takes=instanceCalls=results=closes=0; sentResult[0]=0;
-    Pair *p=calloc(1,sizeof *p); p->generation=generation; strcpy(p->origin,"https://instance.invalid");
+    Pair *p=calloc(1,sizeof *p); p->generation=generation; strcpy(p->recUrl,NV_REC_URL); strcpy(p->origin,"https://instance.invalid");
     assert(randomKey(p->id) && randomKey(p->tv) && randomKey(p->phone)); run(p);
     assert(closes==1 && !workerOpen);
     aiopair_close(); mode=GOOD; takes=instanceCalls=results=closes=0; sentResult[0]=0;
-    Pair *retry=calloc(1,sizeof *retry); retry->generation=generation; strcpy(retry->origin,"https://instance.invalid");
+    Pair *retry=calloc(1,sizeof *retry); retry->generation=generation; strcpy(retry->recUrl,NV_REC_URL); strcpy(retry->origin,"https://instance.invalid");
     assert(randomKey(retry->id) && randomKey(retry->tv) && randomKey(retry->phone)); run(retry);
     char auth[2048],origin[256]; assert(aiopair_take(auth,sizeof auth,origin,sizeof origin));
     assert(!strcmp(origin,"https://instance.invalid")); memset(auth,0,sizeof auth);

@@ -130,6 +130,7 @@ static void navigationRange(float,float,float,float,float,float,PonteiroFn,Ponte
 #include "artehero.h"
 #include "jellyfin.h"
 #include "plex.h"
+#include "servidores.h"
 #include "srvsetup.h"
 #include "vertudo.h"
 #include "artereserva.h"
@@ -8323,7 +8324,7 @@ static void jfAtivar(int op) {
                       120, JF_ALFA_URL, jellyfin_servidor_curto()[0] ? jellyfin_servidor_curto() : NULL);
     return;
   }
-  if (op == AJ_JF_SAIR) { jellyfin_esquecer(); desc_repetir_silencioso(); return; }
+  if (op == AJ_JF_SAIR) { servidores_sair(1); desc_repetir_silencioso(); return; }
   if (op != AJ_JF_ENTRAR) return;
   if (e == JF_EST_QC_CODIGO || e == JF_EST_ENTRANDO) { jellyfin_cancelar_entrada(); return; }
   if (e == JF_EST_CONECTADO) { jellyfin_recarregar_bibliotecas(); vertudo_servidores(NULL); return; }
@@ -8383,7 +8384,7 @@ static void emAtivar(int op) {
                       120, JF_ALFA_URL, emby_servidor_curto()[0] ? emby_servidor_curto() : NULL);
     return;
   }
-  if (op == AJ_EM_SAIR) { emby_esquecer(); desc_repetir_silencioso(); return; }
+  if (op == AJ_EM_SAIR) { servidores_sair(2); desc_repetir_silencioso(); return; }
   if (op != AJ_EM_ENTRAR) return;
   if (e == JF_EST_ENTRANDO) { emby_cancelar_entrada(); return; }
   if (e == JF_EST_CONECTADO) { emby_recarregar_bibliotecas(); vertudo_servidores(NULL); return; }
@@ -8455,22 +8456,23 @@ static const char *pxTexto(int op) {
     return sairArmado == op ? i18n("OK de novo para sair") : e == PX_EST_CONECTADO ? i18n("Conectado") : "";
   return "";
 }
-// Rotas de Sair / Trocar servidor Plex (merge #9/#13: trocar para servidores_sair / srvsetup_abrir_servidor).
+// Rotas de Sair / Trocar servidor Plex (fachadas unificadas de servidores.h / srvsetup.h).
 static void ajServidoresSair(int srv) {
-  if (srv == 1) { jellyfin_esquecer(); desc_repetir_silencioso(); uxNotificar("Sessão do Jellyfin encerrada."); return; }
-  if (srv == 2) { emby_esquecer(); desc_repetir_silencioso(); uxNotificar("Sessão do Emby encerrada."); return; }
-  if (srv == 0) { plex_esquecer(); desc_repetir_silencioso(); uxNotificar("Sessão do Plex encerrada."); }
+  servidores_sair(srv);
+  desc_repetir_silencioso();
+  if (srv == 1) uxNotificar("Sessão do Jellyfin encerrada.");
+  else if (srv == 2) uxNotificar("Sessão do Emby encerrada.");
+  else if (srv == 0) uxNotificar("Sessão do Plex encerrada.");
 }
 static void ajPlexServidorSelecionar(void) {
-  if (plex_estado(NULL, 0) == PX_EST_CONECTADO) plex_proximo_servidor();
-  else srvsetup_abrir(0);
+  srvsetup_abrir_servidor(0);
 }
 static void pxAtivar(int op) {
   PxEstado e;
   if (!ajustes_jellyfin_ligado()) return;
   e = plex_estado(NULL, 0);
-  if (op == AJ_PX_SERVIDOR) { plex_proximo_servidor(); return; }
-  if (op == AJ_PX_SAIR) { plex_esquecer(); desc_repetir_silencioso(); return; }
+  if (op == AJ_PX_SERVIDOR) { srvsetup_abrir_servidor(0); return; }
+  if (op == AJ_PX_SAIR) { servidores_sair(0); desc_repetir_silencioso(); return; }
   if (op != AJ_PX_ENTRAR) return;
   if (e == PX_EST_CODIGO || e == PX_EST_ENTRANDO) { plex_cancelar_entrada(); return; }
   if (e == PX_EST_CONECTADO) { plex_recarregar_bibliotecas(); vertudo_servidores(NULL); return; }
@@ -11833,8 +11835,10 @@ static void eventoTela(const SDL_Event *e) {
     if (focoOp == AJ_EM_SAIR) { ajServidoresSair(2); return; }
     if (focoOp == AJ_PX_SAIR) { ajServidoresSair(0); return; }
     if (focoOp == AJ_PX_SERVIDOR) { ajPlexServidorSelecionar(); return; }
-    if (focoOp >= AJ_JF_SERVIDOR && focoOp <= AJ_JF_ENTRAR) { srvsetup_abrir(1); return; }
-    if (focoOp >= AJ_EM_SERVIDOR && focoOp <= AJ_EM_ENTRAR) { srvsetup_abrir(2); return; }
+    if (focoOp == AJ_JF_SERVIDOR) { srvsetup_abrir_servidor(1); return; }
+    if (focoOp == AJ_JF_ENTRAR) { srvsetup_abrir(1); return; }
+    if (focoOp == AJ_EM_SERVIDOR) { srvsetup_abrir_servidor(2); return; }
+    if (focoOp == AJ_EM_ENTRAR) { srvsetup_abrir(2); return; }
     if (focoOp == AJ_PX_ENTRAR) { srvsetup_abrir(0); return; }
     if (focoOp == AJ_PERFIL_EDITAR) { pessoas_abrir_perfil(); return; }
     if (focoOp == AJ_AMIGOS_PERFIS) { recenviar_abrir_perfis(); return; }

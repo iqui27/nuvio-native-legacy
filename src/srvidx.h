@@ -103,6 +103,7 @@ typedef struct {
 typedef struct {
   short temporada, episodio;
   unsigned char visto;
+  unsigned char desmarcado;  // 1 when server transitioned 1 -> 0 vs cached index
   long long vistoMs;
   long long retomadoTicks;
   long long duracaoTicks;    // RunTimeTicks, for resume %
@@ -124,4 +125,24 @@ int  srvidx_ler(SrvIdx *x, int perfil, const char *tipoSrv, const char *tag);
 // writes outside it).
 int  srvidx_gravar_texto(int perfil, const char *tipoSrv, const char *txt);
 void srvidx_apagar(int perfil, const char *tipoSrv);
+
+// Durable bidirectional watched journal (#617), per profile and server.
+#define SRV_VISTO_MAX 128
+typedef struct {
+  char item[SRVIDX_ITEM];    // resolved server itemId, or "" if needs episode lookup
+  char imdb[16];             // canonical "tt..." / "tmdb:..." / series id
+  short temp, ep;            // >0 for single episode; 0 for movie/series
+  unsigned char visto;       // 0 unmark, 1 mark
+  unsigned char tentativas;  // failed attempts so far
+  long long ms;              // gesture unix ms
+  long long proxMs;          // earliest monotonic/wall ms for next retry
+} SrvVistoEnt;
+
+void srvvisto_enfileirar(SrvVistoEnt *v, int *n, int max, const SrvVistoEnt *e);
+void srvvisto_remover_idx(SrvVistoEnt *v, int *n, int i);
+int  srvvisto_carregar(int perfil, const char *tipoSrv, const char *tag, SrvVistoEnt *out, int max);
+int  srvvisto_gravar(int perfil, const char *tipoSrv, const char *tag, const SrvVistoEnt *v, int n);
+void srvvisto_apagar(int perfil, const char *tipoSrv);
+int  srvvisto_pendencia(const SrvVistoEnt *v, int n, const char *item, const char *imdb,
+                        int temp, int ep, unsigned char *vistoOut);
 #endif

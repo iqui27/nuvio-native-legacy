@@ -119,6 +119,18 @@ int main(void) {
   Stream *playable=NULL;
   assert(stream_extrair("{\"streams\":[{\"externalUrl\":\"https://external.test/page\"},{\"url\":\"https://media.test/video.mp4\"}]}","AIOStreams",&playable)==1);
   free(playable);
-  puts("aiostreams: URL, authentication, manifest, config and returned inventory passed");
+  // Reverse-proxy subpath & variant manifest auth + search/stream evidence preservation.
+  assert(aio_autorizacao("https://host.test/proxy/sub/stremio/uuid/token/v/fast/manifest.json", auth, sizeof auth));
+  assert(!strcmp(auth, "Authorization: Basic dXVpZDp0b2tlbg=="));
+  AioIdentidade id={0};
+  assert(aio_identidade_url("https://host.test/proxy/sub/stremio/uuid/token/v/fast/manifest.json", &id));
+  assert(id.has_subpath && !strcmp(id.origin, "https://host.test") && !strcmp(id.api_base, "https://host.test/proxy/sub"));
+  assert(!strcmp(id.config_id, "uuid") && !strcmp(id.variant, "fast"));
+  memset(&s, 0, sizeof s);
+  aio_search(&s, "{\"success\":true,\"data\":{\"statistics\":[{\"title\":\"Torrentio\",\"description\":\"5 filtered\"}],\"errors\":[{\"title\":\"Comet\",\"description\":\"timeout\"}],\"filtered\":2}}");
+  assert(s.search && s.searchEvidencias == 2 && s.evidencias == 2);
+  aio_resultados(&s, "{\"streams\":[{\"name\":\"4K\",\"url\":\"https://media.test/v\"}]}");
+  assert(s.resultados == 1 && s.search && s.evidencias >= 2 && s.searchEvidencias == 2 && s.estatisticas == 1 && s.erros == 1);
+  puts("aiostreams: URL, authentication, manifest, config, subpath/variant and search inventory passed");
   return 0;
 }
