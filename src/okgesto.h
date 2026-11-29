@@ -18,20 +18,28 @@
 // segurado nas outras telas continua chegando inteiro aos handlers de hold
 // delas.
 //
-// POSSE POR TECLA: Return, KP_Enter e Space sao tres gestos independentes. Um
-// OK diferente apertado no meio (Space com o Return retido) e um gesto novo e
-// NAO solta o que continua apertado; cada um so termina no proprio KEYUP.
-#define OKGESTO_TECLAS 3
+// POSSE POR TECLA FISICA: cada OK fisico e um gesto independente. Um OK
+// diferente apertado no meio (Space, KP_Enter ou Select com o Return retido)
+// e um aperto novo e NAO solta o que continua apertado; cada um so termina no
+// proprio KEYUP. A identidade e o scancode (o .tpk manda Return, KP_Enter e
+// Select como a mesma ACAO SDLK_RETURN, com o scancode da tecla fisica:
+// tpkteclas.c); sem scancode, a tecla (sym).
+#define OKGESTO_TECLAS 4
 typedef struct {
-  int preso[OKGESTO_TECLAS];   // o gesto desta tecla esta em curso
+  int id[OKGESTO_TECLAS];      // tecla fisica do gesto em curso (0 = livre)
   int dono[OKGESTO_TECLAS];    // a tela onde ele comecou
 } OkGesto;
 
-// Indice da tecla OK (0..2), ou -1.
-static inline int okgesto_indice(SDL_Keycode k) {
-  return k == SDLK_RETURN ? 0 : k == SDLK_KP_ENTER ? 1 : k == SDLK_SPACE ? 2 : -1;
+static inline int okgesto_tecla_ok(SDL_Keycode k) {
+  return k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;
 }
-static inline int okgesto_tecla_ok(SDL_Keycode k) { return okgesto_indice(k) >= 0; }
+// Identidade fisica de um evento de OK (> 0), ou 0 se nao e OK.
+static inline int okgesto_id(const SDL_Event *e) {
+  SDL_Keycode k = e->key.keysym.sym;
+  if (!okgesto_tecla_ok(k)) return 0;
+  if (e->key.keysym.scancode != SDL_SCANCODE_UNKNOWN) return (int)e->key.keysym.scancode;
+  return 1000 + (k == SDLK_RETURN ? 0 : k == SDLK_KP_ENTER ? 1 : 2);
+}
 
 // Perda REAL de foco: o KEYUP pode nunca chegar. main.c entrega estes eventos
 // (inclusive MINIMIZED) a app_evento antes de descartar os avisos de janela.
@@ -44,31 +52,33 @@ static inline int okgesto_perdeu_foco(const SDL_Event *e) {
 
 static inline int okgesto_algum_preso(const OkGesto *g) {
   int i;
-  for (i = 0; i < OKGESTO_TECLAS; i++) if (g->preso[i]) return 1;
+  for (i = 0; i < OKGESTO_TECLAS; i++) if (g->id[i]) return 1;
   return 0;
 }
 
 // 1 = engolir o evento. `dono` = a tela atual se ela estiver no escopo, ou -1;
 // `tela` = a tela atual (para saber se o gesto atravessou uma troca).
 static inline int okgesto_filtrar(OkGesto *g, const SDL_Event *e, int dono, int tela) {
-  int i;
+  int i, id, livre = -1;
   if (okgesto_perdeu_foco(e)) {
-    for (i = 0; i < OKGESTO_TECLAS; i++) g->preso[i] = 0;
+    for (i = 0; i < OKGESTO_TECLAS; i++) g->id[i] = 0;
     return 0;
   }
   if (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) return 0;
-  i = okgesto_indice(e->key.keysym.sym);
-  if (i < 0) return 0;
+  id = okgesto_id(e);
+  if (!id) return 0;
+  for (i = 0; i < OKGESTO_TECLAS && g->id[i] != id; i++)
+    if (!g->id[i] && livre < 0) livre = i;
   if (e->type == SDL_KEYUP) {
-    if (!g->preso[i]) return 0;
-    g->preso[i] = 0;
+    if (i == OKGESTO_TECLAS) return 0;
+    g->id[i] = 0;
     // O KEYUP so chega a tela que recebeu o KEYDOWN.
     return tela != g->dono[i];
   }
-  if (g->preso[i]) return 1;
-  if (dono >= 0 && !e->key.repeat) {
-    g->preso[i] = 1;
-    g->dono[i] = dono;
+  if (i < OKGESTO_TECLAS) return 1;
+  if (dono >= 0 && !e->key.repeat && livre >= 0) {
+    g->id[livre] = id;
+    g->dono[livre] = dono;
   }
   return 0;
 }

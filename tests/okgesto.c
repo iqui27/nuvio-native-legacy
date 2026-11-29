@@ -20,6 +20,8 @@
 // ciclo do app e teclas chegam ao despacho. Tambem confere: POSSE POR TECLA
 // (Space no meio do Return retido nao abre buraco para o Return), MINIMIZED
 // pelo caminho do main, e avisos que nao sao perda de foco nao soltam nada.
+// Rodada 5: os aliases do .tpk (Return, KP_Enter, Select) chegam com a mesma
+// ACAO (SDLK_RETURN) e scancodes distintos; o KEYUP de um nao solta o outro.
 #include "../src/okgesto.h"
 #include "../src/tpkteclas.h"
 #include <stdio.h>
@@ -71,6 +73,9 @@ static void sdl(Uint32 tipo, SDL_Keycode k, int repeat) {
   memset(&e, 0, sizeof e);
   e.type = tipo; e.key.keysym.sym = k; e.key.repeat = (Uint8)repeat;
   e.key.state = tipo == SDL_KEYDOWN ? SDL_PRESSED : SDL_RELEASED;
+  // Como o SDL real entrega: a tecla fisica no scancode.
+  e.key.keysym.scancode = k == SDLK_RETURN ? SDL_SCANCODE_RETURN : k == SDLK_KP_ENTER ? SDL_SCANCODE_KP_ENTER :
+                          k == SDLK_SPACE ? SDL_SCANCODE_SPACE : SDL_SCANCODE_UNKNOWN;
   empurrar(&e);
 }
 static void evento(Uint32 tipo, Uint8 jan) {
@@ -103,13 +108,13 @@ int main(void) {
   CONF(!strcmp(diario, "login:abre-osk;login:up;osk:confirma;perfis:entra;perfis:up;"),
        "o proximo aperto nos perfis chega inteiro");
 
-  puts("-- SDL (repeat 1) e KP_Enter do .tpk (o mesmo RETURN)");
+  puts("-- SDL (repeat 1) e Return do .tpk (a mesma tecla fisica)");
   zerar(LOGIN);
   sdl(SDL_KEYDOWN, SDLK_RETURN, 0);
   sdl(SDL_KEYDOWN, SDLK_RETURN, 1); sdl(SDL_KEYDOWN, SDLK_RETURN, 1);
-  tpk("KP_Enter", 1);
+  tpk("Return", 1);
   CONF(!strcmp(diario, "login:abre-osk;"), "repeat 1 e KEYDOWN separado da TV engolidos");
-  tpk("KP_Enter", 0);
+  tpk("Return", 0);
   sdl(SDL_KEYDOWN, SDLK_RETURN, 0);
   CONF(tela == PERFIS && !strcmp(diario, "login:abre-osk;login:up;osk:confirma;"), "depois do KEYUP o OK volta a valer");
 
@@ -168,6 +173,48 @@ int main(void) {
   sdl(SDL_KEYDOWN, SDLK_SPACE, 0); sdl(SDL_KEYDOWN, SDLK_SPACE, 0);
   CONF(tela == PERFIS && !strcmp(diario, "login:abre-osk;osk:confirma;"),
        "Space retido + KP_Enter: o Space continua preso depois do KEYUP do KP_Enter");
+
+  puts("-- aliases do .tpk: Return, KP_Enter e Select sao teclas fisicas distintas");
+  {
+    SDL_Event a, b, c;
+    CONF(tpkteclas_evento("Return", 1, &a) && tpkteclas_evento("KP_Enter", 1, &b) &&
+         tpkteclas_evento("Select", 1, &c) &&
+         a.key.keysym.sym == SDLK_RETURN && b.key.keysym.sym == SDLK_RETURN && c.key.keysym.sym == SDLK_RETURN,
+         "a acao continua SDLK_RETURN nos tres (telas existentes)");
+    CONF(a.key.keysym.scancode == SDL_SCANCODE_RETURN && b.key.keysym.scancode == SDL_SCANCODE_KP_ENTER &&
+         c.key.keysym.scancode == SDL_SCANCODE_SELECT, "a tecla fisica segue no scancode");
+    CONF(tpkteclas_evento("Select", 0, &c) && c.type == SDL_KEYUP && c.key.keysym.scancode == SDL_SCANCODE_SELECT,
+         "o KEYUP do Select leva a mesma identidade");
+  }
+  {
+    static const char *alias[] = { "KP_Enter", "Select" };
+    int j;
+    for (j = 0; j < 2; j++) {
+      char o[160];
+      zerar(LOGIN);
+      tpk("Return", 1);                     // abre o OSK, Return segue apertado
+      tpk(alias[j], 1);                     // aperto novo: confirma o OSK -> Perfis
+      CONF(tela == PERFIS && !strcmp(diario, "login:abre-osk;osk:confirma;"),
+           j ? "Select apertado com Return retido e um aperto novo" : "KP_Enter apertado com Return retido e um aperto novo");
+      tpk(alias[j], 0);                     // o KEYUP do alias...
+      segurarTpk("Return", 30);             // ...nao solta o Return: a repeticao e engolida
+      snprintf(o, sizeof o, "KEYUP do %s nao libera o Return: repeticao do Return nao entra no perfil", alias[j]);
+      CONF(!strcmp(diario, "login:abre-osk;osk:confirma;"), o);
+      tpk("Return", 0);
+      CONF(!strcmp(diario, "login:abre-osk;osk:confirma;"), "o KEYUP do Return original e engolido nos perfis");
+      tpk("Return", 1); tpk("Return", 0);
+      CONF(!strcmp(diario, "login:abre-osk;osk:confirma;perfis:entra;perfis:up;"),
+           "depois de soltar a tecla original, o primeiro Return entra");
+    }
+    zerar(LOGIN);
+    tpk("Select", 1);
+    tpk("Return", 1); tpk("Return", 0);     // Return completo no meio do Select retido
+    segurarTpk("Select", 30);
+    CONF(tela == PERFIS && !strcmp(diario, "login:abre-osk;osk:confirma;"),
+         "Select retido: Return no meio nao o solta, repeticao do Select engolida");
+    tpk("Select", 0); tpk("Select", 1);
+    CONF(!strcmp(diario, "login:abre-osk;osk:confirma;perfis:entra;"), "solto o Select, o seguinte entra");
+  }
 
   puts("-- telas fora do escopo preservam o hold");
   zerar(HOME);
