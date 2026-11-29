@@ -261,7 +261,7 @@ static void sistema(void) {
 }
 
 static void nome(void) {
-  SDL_Event ok = { .type = SDL_KEYDOWN, .key.keysym.sym = SDLK_RETURN };
+  SDL_Event ok = { .key = { .type = SDL_KEYDOWN, .keysym.sym = SDLK_RETURN } };
   teclado_abrir_fluxo00(TECLADO_TIPO_TEXTO, "Nome do perfil", "", 24, NULL, NULL);
   assert(teclado_teste_colunas() == 10);
   teclado_teste_foco(4, 0);
