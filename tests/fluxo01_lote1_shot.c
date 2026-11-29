@@ -377,6 +377,8 @@ static int montar(const Cena *cn) {
         c->restanteMin = resta[i % 6];
         if (!strcmp(t->tipo, "series")) { c->temporada = 1; c->episodio = 1 + i % 3; }
       }
+      // Retomar agora (GgRmS): Dune: Part Two parado com 1 h 12 restante.
+      if (cn->retomar && !strcmp(t->slug, "dune-part-two") && i == 0) { c->progresso = 57; c->restanteMin = 72; }
       if (rw->tipoLinha == R_PROX) {
         static const char *EP[] = { "Attila", "Harvest", "Bolognese", "The Head" };
         c->temporada = 2; c->episodio = 4 + i;
@@ -489,7 +491,6 @@ int main(int argc, char **argv) {
       // Dune: Part Two interrompido com 1 h 12 restante (GgRmS), relogio desligado.
       for (int c = 0; c < 400; c++)
         if (!strcmp(itens[c].titulo, "Dune: Part Two")) {
-          itens[c].progresso = 57; itens[c].restanteMin = 72;
           home_registrar_retorno(c, 94.0 * 60.0, 166.0 * 60.0);
           break;
         }

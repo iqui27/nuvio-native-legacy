@@ -11,6 +11,7 @@
 #include "nv_tokens.h"
 #include "tex_cache.h"
 #include "text.h"
+#include "anos.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -551,8 +552,11 @@ static void pgp(const M6Cartao *k) {
          0.45f, NV_C_GLASS_TINTA); }
   const CatItem *ci = k->item;
   if (ci) {
+    // saEGY: "Movie · Sci-fi · 2024" — genero e ano, a meta em uma linha.
     char meta[200];
-    snprintf(meta, sizeof meta, "%s%s%s", ci->genero, ci->meta[0] ? " \xc2\xb7 " : "", ci->meta);
+    int ano = nv_ano_meta(ci->meta);
+    if (ano > 0) snprintf(meta, sizeof meta, "%s \xc2\xb7 %d", ci->genero, ano);
+    else snprintf(meta, sizeof meta, "%s", ci->genero);
     txtEm(txtTokCorta(TXT_M6_LABEL, meta, NV_C_GLASS_FG, tw), x, r.y + lerp(250.0f, 272.0f, f), a);
     txt_bloco(TXT_M6_CORPO, ci->sinopse, canalI(NV_C_GLASS_FG_66, 24), canalI(NV_C_GLASS_FG_66, 16),
               canalI(NV_C_GLASS_FG_66, 8), x, r.y + lerp(286.0f, 308.0f, f), tw,
