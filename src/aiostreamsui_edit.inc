@@ -1821,7 +1821,7 @@ static void subSecoesFontes(void) {
       e0->tipo = SV_SELO; e0->on = s->enabled; snprintf(e0->val, sizeof e0->val, "%s", i18n(s->enabled ? "Ativado" : "Desligado"));
       secAdd(1, s->id, "aj_chevron-up", NULL, i18n("Mover para cima"), NULL)->tipo = SV_SETA;
       secAdd(2, s->id, "aj_chevron-down", NULL, i18n("Mover para baixo"), NULL)->tipo = SV_SETA;
-      secAdd(3, s->id, "aj_trash", NULL, i18n("Remover serviço"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
+      secAdd(3, s->id, "aj_trash-2", NULL, i18n("Remover serviço"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
       for (int k = 0; k < s->credCount; k++)
         secAdd(4 + k, i18n("Credenciais ocultas"), "aj_lock", NULL, s->credKeys[k], s->credHasVal[k] ? "***" : i18n("Não informado"))->tipo = SV_SETA;
       int ids[] = {4 + s->credCount}; const char *nomes[] = {i18n("Voltar")};
@@ -1860,7 +1860,7 @@ static void subSecoesFontes(void) {
       e0->tipo = SV_SELO; e0->on = pr->enabled; snprintf(e0->val, sizeof e0->val, "%s", i18n(pr->enabled ? "Ativado" : "Desligado"));
       secAdd(1, pr->name, "aj_chevron-up", NULL, i18n("Mover para cima"), NULL)->tipo = SV_SETA;
       secAdd(2, pr->name, "aj_chevron-down", NULL, i18n("Mover para baixo"), NULL)->tipo = SV_SETA;
-      secAdd(3, pr->name, "aj_trash", NULL, i18n("Remover add-on"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
+      secAdd(3, pr->name, "aj_trash-2", NULL, i18n("Remover add-on"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
       secAdd(4, i18n("Opções"), "aj_type", NULL, i18n("Nome"), pr->name)->tipo = SV_SETA;
       snprintf(tmp, sizeof tmp, "%lld ms", (long long)pr->timeout);
       secAdd(5, i18n("Opções"), "aj_clock", NULL, "Timeout (ms)", tmp)->tipo = SV_SETA;
@@ -1936,7 +1936,7 @@ static void subSecoesFiltros(void) {
       secLista(secBotoes(ids, nomes, 2));
     } else {
       for (int i = 0; i < nItems; i++) {
-        secAdd(1 + i, i18n(kBucketNames[subBucket]), "aj_trash", NULL, items[i], i18n("Remover"))->tipo = SV_SETA;
+        secAdd(1 + i, i18n(kBucketNames[subBucket]), "aj_trash-2", NULL, items[i], i18n("Remover"))->tipo = SV_SETA;
       }
       int ids[] = {1 + nItems, 2 + nItems}; const char *nomes[] = {i18n("Adicionar item"), i18n("Voltar")};
       secLista(secBotoes(ids, nomes, 2));
@@ -2053,7 +2053,7 @@ static void subSecoesCatalogosSaude(void) {
       e0->tipo = SV_SELO; e0->on = m->enabled; snprintf(e0->val, sizeof e0->val, "%s", i18n(m->enabled ? "Ativado" : "Desligado"));
       secAdd(1, m->name, "aj_chevron-up", NULL, i18n("Mover para cima"), NULL)->tipo = SV_SETA;
       secAdd(2, m->name, "aj_chevron-down", NULL, i18n("Mover para baixo"), NULL)->tipo = SV_SETA;
-      secAdd(3, m->name, "aj_trash", NULL, i18n("Remover"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
+      secAdd(3, m->name, "aj_trash-2", NULL, i18n("Remover"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
       secAdd(4, m->name, "aj_type", NULL, i18n("Nome"), m->name)->tipo = SV_SETA;
       for (int f = 1; f < 7; f++) {
         SecLinha *ef = secAdd(flags[f].id, m->name, "aj_sliders-horizontal", NULL, flags[f].lbl, NULL);
@@ -2079,14 +2079,14 @@ static void subSecoesCatalogosSaude(void) {
       const EditMergedInfo *m = &ms[subIdx];
       SecLinha *e0 = secAdd(0, m->name, "aj_power", NULL, "enabled", NULL);
       e0->tipo = SV_SELO; e0->on = m->enabled; snprintf(e0->val, sizeof e0->val, "%s", i18n(m->enabled ? "Ativado" : "Desligado"));
-      secAdd(1, m->name, "aj_trash", NULL, i18n("Remover"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
+      secAdd(1, m->name, "aj_trash-2", NULL, i18n("Remover"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
       secAdd(2, m->name, "aj_type", NULL, i18n("Nome"), m->name)->tipo = SV_SETA;
       secAdd(3, m->name, "aj_film", NULL, i18n("Tipo"), m->type)->tipo = SV_SETA;
       secAdd(4, m->name, "aj_layers", NULL, "mergeMethod", m->mergeMethod)->tipo = SV_SETA;
       secAdd(5, "catalogIds", "aj_plus", NULL, i18n("Adicionar catalogId"), NULL)->tipo = SV_SETA;
       char iPath[80], ids[32][96]; snprintf(iPath, sizeof iPath, "mergedCatalogs.%d.catalogIds", subIdx);
       int nIds = readStrArrItems(iPath, ids, 32);
-      for (int i = 0; i < nIds; i++) secAdd(6 + i, "catalogIds", "aj_trash", NULL, ids[i], i18n("Remover"))->tipo = SV_SETA;
+      for (int i = 0; i < nIds; i++) secAdd(6 + i, "catalogIds", "aj_trash-2", NULL, ids[i], i18n("Remover"))->tipo = SV_SETA;
       int bIds[] = {6 + nIds}; const char *nomes[] = {i18n("Voltar")};
       secLista(secBotoes(bIds, nomes, 1));
       secTopo(m->name, m->mergeMethod, m->enabled ? aioOk : NULL, 0, m->type);
@@ -2159,7 +2159,7 @@ static void subSecoesAvancado(void) {
     int isPx = subGrupo >= 100, forced = isPx && isProxyForced();
     char items[64][96]; int cnt = readStrArrItems(ap, items, 64);
     for (int i = 0; i < cnt; i++) {
-      secAdd(i, syncListLabel(subGrupo), forced ? "aj_lock" : "aj_trash", NULL, items[i],
+      secAdd(i, syncListLabel(subGrupo), forced ? "aj_lock" : "aj_trash-2", NULL, items[i],
              forced ? i18n("Bloqueado pela instância (proxy.forced)") : i18n("Remover"))->tipo = SV_SETA;
     }
     if (!isPx) {
@@ -2194,13 +2194,13 @@ static void subSecoesAvancado(void) {
     EditGroupInfo gs[32]; int gn = readGroupList(gs, 32);
     if (subIdx >= 0 && subIdx < gn) {
       char gNome[32]; snprintf(gNome, sizeof gNome, "%s %d", i18n("Grupo"), subIdx + 1);
-      secAdd(0, gNome, "aj_trash", NULL, i18n("Remover"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
+      secAdd(0, gNome, "aj_trash-2", NULL, i18n("Remover"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
       secAdd(1, gNome, "aj_type", NULL, i18n("Condição"), gs[subIdx].condition[0] ? gs[subIdx].condition : "true")->tipo = SV_SETA;
       secAdd(2, gNome, "aj_smartphone", NULL, i18n("Enviar pelo celular"), i18n("Condição"))->tipo = SV_SETA;
       secAdd(3, "addons", "aj_plus", NULL, i18n("Adicionar add-on"), NULL)->tipo = SV_SETA;
       char aPath[80], idsBuf[32][96]; snprintf(aPath, sizeof aPath, "groups.groupings.%d.addons", subIdx);
       int nAdd = readStrArrItems(aPath, idsBuf, 32);
-      for (int i = 0; i < nAdd; i++) secAdd(4 + i, "addons", "aj_trash", NULL, idsBuf[i], i18n("Remover"))->tipo = SV_SETA;
+      for (int i = 0; i < nAdd; i++) secAdd(4 + i, "addons", "aj_trash-2", NULL, idsBuf[i], i18n("Remover"))->tipo = SV_SETA;
       int ids[] = {4 + nAdd}; const char *nomes[] = {i18n("Voltar")};
       secLista(secBotoes(ids, nomes, 1));
       secTopo(gNome, NULL, NULL, 0, gs[subIdx].condition);
@@ -2290,7 +2290,7 @@ static void subSecoesAvancado(void) {
     if (subIdx >= 0 && subIdx < vn) {
       SecLinha *e0 = secAdd(0, vs[subIdx].name, "aj_power", NULL, i18n("Ativado"), NULL);
       e0->tipo = SV_SELO; e0->on = vs[subIdx].enabled; snprintf(e0->val, sizeof e0->val, "%s", i18n(vs[subIdx].enabled ? "Ativado" : "Desligado"));
-      secAdd(1, vs[subIdx].name, "aj_trash", NULL, i18n("Remover"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
+      secAdd(1, vs[subIdx].name, "aj_trash-2", NULL, i18n("Remover"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
       secAdd(2, vs[subIdx].name, "aj_type", NULL, i18n("Nome"), vs[subIdx].name)->tipo = SV_SETA;
       secAdd(3, vs[subIdx].name, "aj_sliders-horizontal", NULL, i18n("Condição"), vs[subIdx].condition[0] ? vs[subIdx].condition : "true")->tipo = SV_SETA;
       secAdd(4, vs[subIdx].name, "aj_smartphone", NULL, i18n("Enviar pelo celular"), i18n("Condição"))->tipo = SV_SETA;
@@ -2327,7 +2327,7 @@ static void subSecoesAvancado(void) {
     secAdd(2, i18n("Manifesto"), "aj_file-text", NULL, "manifestNotice", notice[0] ? notice : i18n("Não informado"))->tipo = SV_SETA;
     SecLinha *e3 = secAdd(3, i18n("Downloads"), "aj_server", NULL, "externalDownloads", NULL);
     e3->tipo = SV_SELO; e3->on = extDl; snprintf(e3->val, sizeof e3->val, "%s", i18n(extDl ? "Ativado" : "Desligado"));
-    SecLinha *e4 = secAdd(4, i18n("Downloads"), "aj_trash", NULL, "autoRemoveDownloads", NULL);
+    SecLinha *e4 = secAdd(4, i18n("Downloads"), "aj_trash-2", NULL, "autoRemoveDownloads", NULL);
     e4->tipo = SV_SELO; e4->on = autoRm; snprintf(e4->val, sizeof e4->val, "%s", i18n(autoRm ? "Ativado" : "Desligado"));
     SecLinha *e5 = secAdd(5, "checkOwned", "aj_check", NULL, "checkOwned", NULL);
     e5->tipo = SV_SELO; e5->on = chkOwn; snprintf(e5->val, sizeof e5->val, "%s", i18n(chkOwn ? "Ativado" : "Desligado"));

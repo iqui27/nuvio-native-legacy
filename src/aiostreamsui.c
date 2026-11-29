@@ -3022,7 +3022,7 @@ static void secoes(void) {
     SecLinha *e4 = secAdd(baseId+4, i18n("Alterações propostas (segredos ocultos)"), "aj_rotate-cw", NULL,
                           i18n("Desfazer última gravação"), undoSub);
     e4->tipo = SV_SETA;
-    SecLinha *e5 = secAdd(baseId+5, i18n("Alterações propostas (segredos ocultos)"), "aj_trash", NULL,
+    SecLinha *e5 = secAdd(baseId+5, i18n("Alterações propostas (segredos ocultos)"), "aj_trash-2", NULL,
                           i18n("Descartar rascunho"), i18n("Rascunho"));
     e5->tipo = SV_SETA;
     SecLinha *e6 = secAdd(baseId+6, i18n("Identidade"), "aj_link", NULL,
@@ -3305,9 +3305,14 @@ static void secoes(void) {
     for (int i = 0; i < editState.cachedDiffN; i++) {
       char dSub[224];
       snprintf(dSub, sizeof dSub, "%.96s -> %.96s", editState.cachedDiffs[i].before, editState.cachedDiffs[i].after);
-      SecLinha *de = secAdd(-1, i18n("Alterações propostas (segredos ocultos)"), "aj_check", NULL,
+      int isSec = aiojson_path_is_secret(editState.cachedDiffs[i].path) ||
+                  !strcmp(editState.cachedDiffs[i].before, "***") ||
+                  !strcmp(editState.cachedDiffs[i].after, "***") ||
+                  strstr(editState.cachedDiffs[i].before, "segredos ocultos") != NULL ||
+                  strstr(editState.cachedDiffs[i].after, "segredos ocultos") != NULL;
+      SecLinha *de = secAdd(-1, i18n("Alterações propostas (segredos ocultos)"), isSec ? "aj_lock" : "aj_check", NULL,
                             editState.cachedDiffs[i].path, dSub);
-      de->tipo = SV_TEXTO; snprintf(de->val, sizeof de->val, "%s", i18n("Credenciais ocultas"));
+      de->tipo = SV_TEXTO; snprintf(de->val, sizeof de->val, "%s", i18n(isSec ? "Credenciais ocultas" : "Rascunho"));
     }
     if (editState.hasConflict) {
       secAdd(-1, i18n("Conflito"), "aj_info", NULL,
