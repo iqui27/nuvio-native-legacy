@@ -11,7 +11,7 @@
 static int apagados[8], nApag, adds, links, achaCache, achaFresco, renovou;
 static char addHash[41];
 // Scenario knobs
-static int temChave = 1, naConta, contaItem, contaArq, contaUsenet, depoisItem, depoisSemArquivo, addOk = 1;
+static int temChave = 1, naConta, contaItem, contaArq, contaUsenet, depoisItem, depoisSemArquivo, addOk = 1, addFalhas;
 static char contaHash[41];
 
 int debrid_tb_disponivel(void) { return temChave; }
@@ -19,7 +19,11 @@ unsigned debrid_tb_geracao(void) { return 1; }
 static int emCache = 1, checks;
 int debrid_tb_em_cache(const char *h) { (void)h; checks++; return emCache; }
 int debrid_tb_apagar(int item) { apagados[nApag++ % 8] = item; return 1; }
-int debrid_tb_adicionar(const char *hash) { adds++; snprintf(addHash, sizeof addHash, "%s", hash); return addOk ? 900 : -1; }
+int debrid_tb_adicionar(const char *hash) {
+  adds++; snprintf(addHash, sizeof addHash, "%s", hash);
+  if (addFalhas > 0) { addFalhas--; return -1; }
+  return addOk ? 900 : -1;
+}
 int debrid_tb_link(int usenet, int id, int arquivo, char *url, unsigned n) {
   links++; snprintf(url, n, "https://cdn.tb-cdn.st/%s/%d/%d", usenet ? "u" : "t", id, arquivo); return 1;
 }
@@ -78,7 +82,7 @@ int debrid_ad_apagar(const char *id) { snprintf(adApagIds[adApag++ % 4], 24, "%s
 #define H "0123456789abcdef0123456789abcdef01234567"
 static void zerar(void) {
   nApag = adds = links = achaCache = achaFresco = renovou = 0; addHash[0] = 0;
-  naConta = contaItem = contaArq = contaUsenet = depoisItem = depoisSemArquivo = 0; addOk = 1; emCache = 1; checks = 0; contaHash[0] = 0;
+  naConta = contaItem = contaArq = contaUsenet = depoisItem = depoisSemArquivo = 0; addOk = 1; addFalhas = 0; emCache = 1; checks = 0; contaHash[0] = 0;
   memset(cAchou, 0, sizeof cAchou); memset(cPronto, 0, sizeof cPronto); memset(cAchar, 0, sizeof cAchar);
   memset(cLinks, 0, sizeof cLinks); memset(cId, 0, sizeof cId); memset(cLinkId, 0, sizeof cLinkId);
   adUpN = 1; adUps = adApag = 0; adUp[0] = adUp[1] = adUp[2] = -1; memset(adNovo, 0, sizeof adNovo);
@@ -121,6 +125,12 @@ int main(void) {
   assert(nApag == 1 && apagados[0] == 55 && adds == 1 && !strcmp(addHash, H) && renovou >= 1);
   assert(!strcmp(url, "https://cdn.tb-cdn.st/t/77/3"));
   printf("ok: stuck item 55 removed, hash re-added, fresh link of item 77\n");
+
+  // 1b. The add fails once after the delete: tried again, the item comes back.
+  zerar(); naConta = 1; contaItem = 55; contaArq = 2; depoisItem = 77; addFalhas = 1;
+  assert(tbabrir_recuperar(&s, s.url));
+  assert(esperar(url, sizeof url, m, sizeof m) == 1 && nApag == 1 && adds == 2);
+  printf("ok: add refused once after the delete -> added again\n");
 
   // 2. Not in the account, hash known: added (nothing removed), then found.
   zerar(); depoisItem = 80;

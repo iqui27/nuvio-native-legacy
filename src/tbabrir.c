@@ -23,6 +23,9 @@
 #ifndef TBA_REGISTRO_MS
 #define TBA_REGISTRO_MS 3500u                  // after an add, the next look (owner 24/11)
 #endif
+#ifndef TBA_READD_MS
+#define TBA_READD_MS 1000u                     // second add after a delete whose add failed
+#endif
 #define TBA_CEDO_N 8
 
 static unsigned msAgora(void) {
@@ -329,7 +332,7 @@ static void trabalharRD(Pedido *p);
 static void *trabalhar(void *arg) {
   Pedido *p = arg;
   char como[72] = "", hItem[41] = "", h[41] = "", link[TBA_URL_MAX];
-  int item = 0, arq = -1, us = 0, achou = 0, semArquivo = 0, tid;
+  int item = 0, arq = -1, us = 0, achou = 0, semArquivo = 0, tid, apagou = 0;
   unsigned t0 = msAgora();
 
   if (p->servico == DEBRID_AD || p->servico == DEBRID_RD) {
@@ -390,10 +393,17 @@ static void *trabalhar(void *arg) {
     // the add below runs even if nobody waits for the link any more.
     if (!vivo(p)) goto fim;
     ok = debrid_tb_apagar(item);
+    apagou = ok;
     printf("[tbabrir] recovery: removing the stuck item %d: %s\n", item, ok ? "done" : "TorBox refused");
     fflush(stdout);
   } else if (!vivo(p)) goto fim;
   tid = debrid_tb_adicionar(h);
+  if (tid < 0 && apagou) {
+    // The item is out of the account and TorBox had it cached a moment ago:
+    // one more try before giving up on putting it back.
+    usleep(TBA_READD_MS * 1000u);
+    tid = debrid_tb_adicionar(h);
+  }
   printf("[tbabrir] recovery: adding the hash again (cached only): %s\n", tid >= 0 ? "TorBox took it" : "refused");
   fflush(stdout);
   if (tid < 0) { publicar(p, -1, NULL, "TorBox did not take the hash (not cached, or the account refused)"); goto fim; }
