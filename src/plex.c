@@ -345,7 +345,7 @@ static void imagem(const PxConta *c, const char *caminho, int w, int h, char *ds
            c->base, w, h, enc, c->token);
 }
 
-static void guidsDe(const char *ini, const char *fim, char imdb[16], long *tmdb, long *tvdb) {
+static void guidsDe(const char *ini, const char *fim, char imdb[12], long *tmdb, long *tvdb) {
   const char *gi, *gf, *p;
   imdb[0] = 0;
   *tmdb = 0;
@@ -924,7 +924,9 @@ int px_ler_fontes(const PxConta *c, const char *rk, const char *corpo, size_t n,
       sp->midia = idx;
       sp->metodo = metodo;
       sp->duracaoMs = dur > 0 ? (long long)dur : 0;
-      novoSessao(sp->sessaoId, sizeof sp->sessaoId);
+      char sid[sizeof sp->sessaoId];
+      novoSessao(sid, sizeof sid);
+      copiar(sp->sessaoId, sizeof sp->sessaoId, sid);
       if (metodo == PX_METODO_DIRETO)
         snprintf(sp->url, sizeof sp->url, "%s%s?X-Plex-Token=%s", c->base, key, c->token);
       else
@@ -933,7 +935,7 @@ int px_ler_fontes(const PxConta *c, const char *rk, const char *corpo, size_t n,
                  "&partIndex=0&protocol=hls&fastSeek=1&directPlay=0&directStream=1&subtitleSize=100"
                  "&audioBoost=100&maxVideoBitrate=%d&offset=0&X-Plex-Platform=Nuvio"
                  "&X-Plex-Product=Nuvio&X-Plex-Client-Identifier=%s&X-Plex-Session-Identifier=%s"
-                 "&X-Plex-Token=%s", c->base, rk, idx, srv_playback_bitrate(c->playback, SRV_PX_BITRATE_MAX) / 1000, c->dispositivoId, sp->sessaoId, c->token);
+                 "&X-Plex-Token=%s", c->base, rk, idx, srv_playback_bitrate(c->playback, SRV_PX_BITRATE_MAX) / 1000, c->dispositivoId, sid, c->token);
       copiar(s->url, sizeof s->url, sp->url);
       copiar(s->provedor, sizeof s->provedor, "Plex");
       s->fileIdx = -1;

@@ -2696,8 +2696,9 @@ static void dashboardCartao(int c,GfxRect r,int compacto) {
     gfx_cor((GfxRect){r.x+24,r.y+76,r.w-48,1},0,1,1,1,.08f);
     int vis=(int)((r.h-88)/72); dashboardVis[c]=vis<1?1:vis;
     if(travado) {
-      gfx_icone((GfxRect){r.x+24,r.y+92,24,24},"aj_server-crash",.953f,.949f,.937f,.68f);
-      txtCor(TXT_ILHA_SUB_L,i18n("Manifesto indisponível. Atualize para tentar novamente."),r.x+60,r.y+91,r.w-84,aioTexto,.68f,0);
+      int semConfig=(c!=3)&&snap.valida;
+      gfx_icone((GfxRect){r.x+24,r.y+92,24,24},semConfig?"aj_lock":"aj_server-crash",.953f,.949f,.937f,.68f);
+      txtCor(TXT_ILHA_SUB_L,i18n(semConfig?"Acesso à configuração necessário":"Manifesto indisponível. Atualize para tentar novamente."),r.x+60,r.y+91,r.w-84,aioTexto,.68f,0);
     } else if(!total) {
       bloco(i18n(c==3?"Nenhum catálogo publicado pelo manifesto.":c==1?"Nenhum preset declarado nesta configuração.":"Sem regras personalizadas nesta seção."),r.x+24,r.y+92,r.w-48,3);
     } else {

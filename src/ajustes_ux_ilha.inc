@@ -1728,7 +1728,7 @@ static void ajDesenharAddonFolha(int a) {
   if (na <= 0) return;
   if (ff < 0) ff = 0;
   if (ff >= na) ff = na - 1;
-  m = (GfxRect){ 460.0f, 90.0f, 1000.0f, 236.0f + na * lh };
+  m = (GfxRect){ 460.0f, 90.0f, 1000.0f, 276.0f + na * lh };
   if (m.h > 880.0f) m.h = 880.0f;
   ponteiro_camada();
 #ifdef NV_TOUCH_UI
