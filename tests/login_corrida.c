@@ -1,24 +1,32 @@
-// CORRIDA DO QR PELA TELA (Fluxo 00, Lote 1, revisao C rodada 3). Inclui o
-// login.c inteiro (caminho de PRODUCAO, sem AJUSTES_TESTE) e liga o sessao.c,
-// o nuvem.c e o rede.c REAIS a um servidor FALSO local (tests/sessao_falso.py,
-// subido por tests/login_corrida.sh). A pessoa so aperta teclas: OK na pilula
-// "Entrar com e-mail e senha" e Back no formulario. Nada chama
-// sessao_login_email(), que ja invalidaria a tentativa por conta propria.
+// CORRIDA DO QR PELA TELA (Fluxo 00, Lote 1, revisao C rodadas 3 e 4). Inclui
+// o login.c inteiro (caminho de PRODUCAO, sem AJUSTES_TESTE) e liga o
+// sessao.c, o parear.c/parearrede.c, o nuvem.c e o rede.c REAIS a um servidor
+// FALSO local (tests/sessao_falso.py, subido por tests/login_corrida.sh), que
+// da um codigo NOVO a cada tentativa (c0de1, c0de2...) e 6 digitos novos a
+// cada pedido de pareamento (111111, 222222...). A pessoa so aperta teclas: OK
+// na pilula "Entrar com e-mail e senha", OK em Entrar, Back no formulario.
+// Nada chama sessao_login_email() nem sessao_cancelar() direto.
 //
-//   ui_poll       o poll do QR com "approved" (HTTP 200) fica retido no
-//                 servidor; OK abre o formulario; o 200 chega enquanto a pessoa
-//                 digita: nenhuma troca, nenhuma sessao. Back: tentativa QR
-//                 nova (codigo novo), ainda sem conta;
+//   ui_poll       poll "approved" (200) retido; OK abre o formulario; o 200
+//                 chega enquanto a pessoa digita: nenhuma troca, nenhuma
+//                 sessao. Back: tentativa QR nova com OUTRO codigo (c0de2);
 //   ui_back       o mesmo poll retido; OK e Back SEM envio antes do 200: a
-//                 resposta velha chega depois do Back e nao troca nem grava; o
-//                 QR novo segue em AGUARDANDO.
-// O codigo remoto (parear) da tentativa velha e esquecido nas duas transicoes.
+//                 resposta velha chega depois e nao troca nem grava;
+//   ui_signup     o 200 do /auth/v1/signup (sessao anonima do QR) retido; OK
+//                 abre o formulario; o 200 chega: nenhum token anonimo em
+//                 sessao.txt, nenhum pedido de codigo. Back: tentativa nova;
+//   ui_email_back e-mail A enviado pela tela (OK em Entrar), resposta 200
+//                 retida; Back durante "Entrando...": A descartado (nem tokens,
+//                 nem erro), senha apagada, QR novo com outro codigo;
+//   ui_parear     o 6 digitos (parearrede.c real) da tentativa 1 retido; OK
+//                 abre o formulario; a resposta chega e NAO e publicada; Back:
+//                 o pareamento da tentativa nova e o do endereco novo (c0de2).
 // Nenhuma conta real, nenhuma credencial.
 #include "../src/login.c"
 #include <unistd.h>
 #include "nvtmp.h"
 
-static int falhas, esquecidos;
+static int falhas;
 static unsigned relogio = 1000;
 #define CONF(c, o) do { printf("  %-66s %s\n", o, (c) ? "ok" : "FALHOU"); if (!(c)) falhas++; } while (0)
 
@@ -47,12 +55,6 @@ const char *i18n(const char *texto) { return texto; }
 Uint32 SDL_GetTicks(void) { return relogio; }
 int SDL_PushEvent(SDL_Event *e) { (void)e; return 1; }
 int ajustes_login_codigo(void) { return 1; }
-void parear_rede_passo(const char *url, int ligado) { (void)url; (void)ligado; }
-const char *parear_rede_codigo(void) { return ""; }
-const char *parear_rede_pagina(void) { return ""; }
-void parear_rede_esquecer(void) { esquecidos++; }
-int parear_rede_falhou(void) { return 0; }
-int parear_rede_renovar(void) { return 0; }
 void teclado_abrir_com(const char *t, const char *d, int m, const char *a, const char *i) {
   (void)t; (void)d; (void)m; (void)a; (void)i;
 }
@@ -97,44 +99,136 @@ static int nadaGravadoDe(const char *conta) {
   return ok;
 }
 
-int main(int argc, char **argv) {
-  const char *caso = argc > 1 ? argv[1] : "";
-  int e0;
-  setvbuf(stdout, NULL, _IOLBF, 0);
-  printf("-- login_corrida: %s\n", caso);
-  CONF(nuvem_pronta(), "pacote com servidor (falso) configurado");
-  // O PRIMEIRO poll (que responderia "approved", 200) fica retido no portao.
-  ctlEscrever("portao", "poll_tv_login_session");
-  login_iniciar();
-  CONF(ate(aguardando, 3000), "QR: codigo recebido (AGUARDANDO), pela tela");
-  CONF(ate(recebido, 3000), "poll \"approved\" retido no servidor");
+static int contador(const char *nome) {
+  char c[600]; FILE *f; int n = 0;
+  snprintf(c, sizeof c, "%s/%s", ctl(), nome);
+  f = fopen(c, "r"); if (!f) return 0;
+  if (fscanf(f, "%d", &n) != 1) n = 0;
+  fclose(f);
+  return n;
+}
+// O ultimo pedido de pareamento que o servidor viu foi para o endereco `cod`?
+static int ultimoParearDe(const char *cod) {
+  char c[600], linha[4096], ult[4096] = "";
+  FILE *f;
+  snprintf(c, sizeof c, "%s/pedidos", ctl());
+  f = fopen(c, "r"); if (!f) return 0;
+  while (fgets(linha, sizeof linha, f)) if (strstr(linha, "/v1/parear")) snprintf(ult, sizeof ult, "%s", linha);
+  fclose(f);
+  return strstr(ult, cod) != NULL;
+}
+static int comParear(void) { return parear_rede_codigo()[0] != 0; }
+static int codigoE(const char *c) { return !strcmp(sessao_codigo(), c); }
+// Abre o formulario pela pilula (OK) e confere que a tentativa QR acabou.
+static void abrirFormulario(void) {
   CONF(modo == LG_QR && focoQr == QF_EMAIL, "foco na pilula do e-mail");
-  e0 = esquecidos;
   tecla(SDLK_RETURN);
   CONF(modo == LG_EMAIL, "OK abre o formulario (acao real da tela)");
   CONF(sessao_estado() == SES_DESLOGADO, "a tentativa QR acabou sob a trava (DESLOGADO)");
-  CONF(esquecidos > e0, "o codigo remoto da tentativa velha foi esquecido");
-  if (!strcmp(caso, "ui_back")) {
-    e0 = esquecidos;
-    tecla(SDLK_ESCAPE);
-    CONF(modo == LG_QR && sessao_estado() == SES_PEDINDO, "Back sem envio: tentativa QR nova (PEDINDO)");
-    CONF(esquecidos > e0, "Back tambem esquece o codigo remoto");
-    ctlEscrever("modo", "qr_pendente");   // a tentativa nova nunca e aprovada
-    ctlEscrever("libera", "1");           // o 200 velho chega DEPOIS do Back
-    quadros(1500);
-    CONF(!sessao_logada() && nadaGravadoDe("uQ"), "200 atrasado descartado: nada gravado");
-    CONF(sessao_estado() == SES_AGUARDANDO && sessao_codigo()[0], "o QR novo segue em AGUARDANDO");
-  } else {
-    ctlEscrever("libera", "1");           // o 200 chega enquanto a pessoa digita
-    quadros(1500);
-    CONF(modo == LG_EMAIL && sessao_estado() == SES_DESLOGADO, "formulario intacto, sem troca");
-    CONF(!sessao_logada() && nadaGravadoDe("uQ"), "200 atrasado descartado: nada gravado");
-    ctlEscrever("modo", "qr_pendente");
-    tecla(SDLK_ESCAPE);
-    CONF(modo == LG_QR, "Back volta ao QR");
-    CONF(ate(aguardando, 3000) && sessao_codigo()[0], "tentativa QR nova com codigo");
-    quadros(300);
-    CONF(!sessao_logada() && sessao_estado() == SES_AGUARDANDO, "e continua aguardando, sem conta");
+  quadro();
+  CONF(!comParear(), "o codigo remoto da tentativa velha some da tela");
+}
+
+static void casoSignup(void) {
+  char *b;
+  ctlEscrever("modo", "qr_pendente");
+  ctlEscrever("portao", "/auth/v1/signup");
+  login_iniciar();
+  CONF(ate(recebido, 3000), "signup anonimo do QR (200) retido no servidor");
+  CONF(sessao_estado() == SES_PEDINDO, "QR em PEDINDO");
+  abrirFormulario();
+  ctlEscrever("libera", "1");
+  quadros(600);
+  b = dados_ler("sessao.txt");
+  CONF(!b, "200 do signup descartado: nenhum token anonimo em sessao.txt");
+  free(b);
+  CONF(contador("codigos") == 0, "nenhum pedido de codigo depois do signup obsoleto");
+  CONF(modo == LG_EMAIL && sessao_estado() == SES_DESLOGADO && !sessao_qr_motivo(),
+       "formulario intacto, sem erro nem estado obsoleto");
+  tecla(SDLK_ESCAPE);
+  CONF(modo == LG_QR && ate(aguardando, 3000) && codigoE("c0de1"), "Back: tentativa nova pede o codigo (c0de1)");
+}
+
+static void casoEmailBack(void) {
+  ctlEscrever("modo", "qr_pendente");
+  login_iniciar();
+  CONF(ate(aguardando, 3000) && codigoE("c0de1"), "QR: codigo c0de1 (AGUARDANDO)");
+  abrirFormulario();
+  // O OSK (Lote 2) nao e deste teste: os textos entram como o teclado os entrega.
+  snprintf(email, sizeof email, "a@exemplo.test");
+  snprintf(senha, sizeof senha, "senhaA");
+  foco = LE_ENTRAR;
+  ctlEscrever("portao", "grant_type=password");
+  tecla(SDLK_RETURN);
+  CONF(sessao_estado() == SES_EMAIL && esperando, "OK em Entrar: Entrando... (pedido de A no ar)");
+  CONF(!senha[0], "a senha sai da memoria da tela no envio");
+  CONF(ate(recebido, 3000), "resposta 200 de A retida no servidor");
+  tecla(SDLK_ESCAPE);
+  CONF(modo == LG_QR && sessao_estado() == SES_PEDINDO, "Back durante Entrando...: QR novo (PEDINDO)");
+  ctlEscrever("libera", "1");
+  CONF(ate(aguardando, 3000) && codigoE("c0de2"), "tentativa nova com OUTRO codigo (c0de2)");
+  quadros(600);
+  CONF(!sessao_logada() && nadaGravadoDe("uA"), "200 de A descartado: nada gravado");
+  CONF(!sessao_erro_email()[0] && sessao_erro_email_classe() == SES_EMAIL_ERRO_NENHUM,
+       "e sem frase de erro tardia");
+  CONF(sessao_estado() == SES_AGUARDANDO && codigoE("c0de2"), "o QR novo segue em AGUARDANDO");
+}
+
+static void casoParear(void) {
+  ctlEscrever("modo", "qr_pendente");
+  ctlEscrever("portao", "/v1/parear");
+  login_iniciar();
+  CONF(ate(aguardando, 3000) && codigoE("c0de1"), "QR: codigo c0de1 (AGUARDANDO)");
+  CONF(ate(recebido, 3000) && ultimoParearDe("c0de1"), "pareamento de c0de1 retido no servidor");
+  abrirFormulario();
+  ctlEscrever("libera", "1");
+  quadros(600);
+  CONF(!comParear() && contador("parear") == 1, "a resposta velha do pareamento nao e publicada");
+  tecla(SDLK_ESCAPE);
+  CONF(modo == LG_QR && ate(aguardando, 3000) && codigoE("c0de2"), "Back: tentativa nova (c0de2)");
+  CONF(ate(comParear, 3000), "o pareamento da tentativa nova chega");
+  CONF(!strcmp(parear_rede_codigo(), "222 222") && ultimoParearDe("c0de2"),
+       "e e o 2o pedido, do endereco novo (c0de2)");
+  CONF(!sessao_logada(), "sem conta");
+}
+
+int main(int argc, char **argv) {
+  const char *caso = argc > 1 ? argv[1] : "";
+  setvbuf(stdout, NULL, _IOLBF, 0);
+  printf("-- login_corrida: %s\n", caso);
+  CONF(nuvem_pronta(), "pacote com servidor (falso) configurado");
+  if (!strcmp(caso, "ui_signup")) casoSignup();
+  else if (!strcmp(caso, "ui_email_back")) casoEmailBack();
+  else if (!strcmp(caso, "ui_parear")) casoParear();
+  else {
+    // O PRIMEIRO poll (que responderia "approved", 200) fica retido no portao.
+    ctlEscrever("portao", "poll_tv_login_session");
+    login_iniciar();
+    CONF(ate(aguardando, 3000) && codigoE("c0de1"), "QR: codigo c0de1 (AGUARDANDO), pela tela");
+    CONF(ate(recebido, 3000), "poll \"approved\" retido no servidor");
+    CONF(ate(comParear, 3000), "o pareamento real da tentativa 1 esta na tela");
+    abrirFormulario();
+    if (!strcmp(caso, "ui_back")) {
+      tecla(SDLK_ESCAPE);
+      CONF(modo == LG_QR && sessao_estado() == SES_PEDINDO, "Back sem envio: tentativa QR nova (PEDINDO)");
+      ctlEscrever("modo", "qr_pendente");   // a tentativa nova nunca e aprovada
+      ctlEscrever("libera", "1");           // o 200 velho chega DEPOIS do Back
+      quadros(1500);
+      CONF(!sessao_logada() && nadaGravadoDe("uQ"), "200 atrasado descartado: nada gravado");
+      CONF(sessao_estado() == SES_AGUARDANDO && codigoE("c0de2"), "o QR novo (c0de2) segue em AGUARDANDO");
+    } else {
+      ctlEscrever("libera", "1");           // o 200 chega enquanto a pessoa digita
+      quadros(1500);
+      CONF(modo == LG_EMAIL && sessao_estado() == SES_DESLOGADO, "formulario intacto, sem troca");
+      CONF(!sessao_logada() && nadaGravadoDe("uQ"), "200 atrasado descartado: nada gravado");
+      ctlEscrever("modo", "qr_pendente");
+      tecla(SDLK_ESCAPE);
+      CONF(modo == LG_QR, "Back volta ao QR");
+      CONF(ate(aguardando, 3000) && codigoE("c0de2"), "tentativa QR nova com OUTRO codigo (c0de2)");
+      quadros(300);
+      CONF(!sessao_logada() && sessao_estado() == SES_AGUARDANDO, "e continua aguardando, sem conta");
+    }
+    CONF(ate(comParear, 3000) && ultimoParearDe("c0de2"), "pareamento novo, do endereco novo (c0de2)");
   }
   printf("%s\n", falhas ? "FALHOU" : "PASSOU");
   return falhas ? 1 : 0;

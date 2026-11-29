@@ -6,7 +6,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 if ! pkg-config --exists sdl2 2>/dev/null && [ -z "${NUVIO_SEM_DOCKER:-}" ] && command -v docker >/dev/null; then
-  exec docker run --rm -v "$PWD":/work -w /work --user "$(id -u):$(id -g)" -e NUVIO_SEM_DOCKER=1 -e TMPDIR=/tmp \
+  exec docker run --rm -v "$PWD":/work -w /work --user "$(id -u):$(id -g)" -e NUVIO_SEM_DOCKER=1 -e TMPDIR=/tmp -e CASOS \
     nuvio-build:2.1 bash tests/login_corrida.sh
 fi
 dir="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-login-corrida.XXXXXX")"
@@ -19,16 +19,19 @@ porta=$(cat "$dir/porta")
 if [ "$(uname -s)" = Darwin ]; then gc=-Wl,-dead_strip; else gc=-Wl,--gc-sections; fi
 flags=(-O1 -g -Isrc -pthread -Wall -Wno-deprecated-declarations -Wno-format-truncation
        "-DNV_SUPABASE_URL=\"http://127.0.0.1:$porta\"" "-DNV_SUPABASE_ANON_KEY=\"anon-falsa\""
-       "-DNV_TV_LOGIN_BASE=\"http://127.0.0.1:$porta/tv\"")
+       "-DNV_TV_LOGIN_BASE=\"http://127.0.0.1:$porta/tv\"" "-DNV_REC_URL=\"http://127.0.0.1:$porta\"")
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 cc "${flags[@]}" -ffunction-sections -fdata-sections $(pkg-config --cflags sdl2 SDL2_image) \
-  tests/login_corrida.c src/qr.c src/sessao.c src/nuvem.c src/rede.c src/redeurl.c src/js.c src/jsw.c \
-  tests/sessao_boundary_stub.c "$gc" -o "$dir/teste" -lm
-for caso in ui_poll ui_back; do
-  echo qr > "$dir/modo"; : > "$dir/pedidos"; rm -f "$dir/portao" "$dir/recebido" "$dir/libera" "$dir/polls"
+  tests/login_corrida.c src/qr.c src/sessao.c src/parear.c src/parearrede.c src/nuvem.c src/rede.c \
+  src/redeurl.c src/js.c src/jsw.c tests/sessao_boundary_stub.c "$gc" -o "$dir/teste" \
+  $(pkg-config --libs sdl2) -lm
+for caso in ${CASOS:-ui_poll ui_back ui_signup ui_email_back ui_parear}; do
+  echo qr > "$dir/modo"; : > "$dir/pedidos"; rm -f "$dir/portao" "$dir/recebido" "$dir/libera" "$dir/polls" "$dir/codigos" "$dir/parear" "$dir/trocas"
   d="$(mktemp -d "$dir/dados.XXXX")"
   NV_T_DIR="$d" NV_T_CTL="$dir" "$dir/teste" "$caso" > "$dir/saida" 2>&1 || { cat "$dir/saida"; echo "login_corrida.sh: FALHOU ($caso)"; exit 1; }
   grep -v '^\[' "$dir/saida"
+  # NUNCA no log: e-mail, senha, token.
+  if grep -E 'a@exemplo|senhaA|refresh-|eyJ' "$dir/saida"; then echo "login_corrida.sh: segredo no log ($caso)"; exit 1; fi
   # O 200 atrasado nunca vira troca: o servidor nao viu nenhum tv-logins-exchange.
   if grep -q tv-logins-exchange "$dir/pedidos"; then echo "login_corrida.sh: troca pedida ($caso)"; exit 1; fi
   echo "  servidor: nenhuma troca pedida                                     ok"
