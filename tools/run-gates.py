@@ -362,7 +362,7 @@ def audit_diff_hex(repo, base_rev, base_err, strict_hex, env):
     if not base_rev:
         return "FAIL", round(time.monotonic() - t0, 2), base_err or "missing merge-base revision"
     diff = subprocess.run(
-        ["git", "-c", "diff.noprefix=false", "-c", "diff.mnemonicprefix=false", "-c", "diff.suppressblankempty=false", "-C", str(repo), "diff", "--no-color", "--no-ext-diff", base_rev, "--", *SOURCE_DIFF_GLOBS, ":!src/nv_tokens.h"],
+        ["git", "-c", "diff.suppressblankempty=false", "-C", str(repo), "diff", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--no-ext-diff", base_rev, "--", *SOURCE_DIFF_GLOBS, ":!src/nv_tokens.h"],
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
