@@ -50,6 +50,7 @@ SOURCE_DIFF_GLOBS = ("src/*.c", "src/*.h", "src/*.inc")
 PORTABLE_C_TESTS = [
     ("test-comecar", "tests/comecar.sh"),
     ("test-acentos", "tests/acentos.sh"),
+    ("test-varredura-includes", "tests/varredura_includes.sh"),
 ]
 MACOS_REGRESSION_TESTS = [
     ("test-acentos", "tests/acentos.sh"),
@@ -128,8 +129,8 @@ def resolve_merge_base(repo, base_ref, env):
     return None, f"git merge-base {base_ref} HEAD failed: {diag}"
 
 
-def touched_src_basenames(repo, base_rev, env):
-    names = set()
+def touched_src_paths(repo, base_rev, env):
+    paths = set()
     diff = subprocess.run(
         ["git", "-C", str(repo), "diff", "--name-only", base_rev, "--", *SOURCE_DIFF_GLOBS],
         text=True,
@@ -142,7 +143,7 @@ def touched_src_basenames(repo, base_rev, env):
     for line in diff.stdout.splitlines():
         p = line.strip()
         if p:
-            names.add(Path(p).name)
+            paths.add(p)
 
     st = subprocess.run(
         ["git", "-C", str(repo), "status", "--porcelain", "--", "src"],
@@ -160,8 +161,8 @@ def touched_src_basenames(repo, base_rev, env):
         if " -> " in rel:
             rel = rel.split(" -> ", 1)[1].strip().strip('"')
         if rel.endswith(SOURCE_EXTS):
-            names.add(Path(rel).name)
-    return names, None
+            paths.add(rel)
+    return paths, None
 
 
 def strip_c_comments(line, in_block_comment=False):
@@ -221,7 +222,7 @@ def audit_varredura(repo, base_rev, base_err, env):
     if not base_rev:
         return "FAIL", 0.0, base_err or "missing merge-base revision"
 
-    touched, touched_err = touched_src_basenames(repo, base_rev, env)
+    touched, touched_err = touched_src_paths(repo, base_rev, env)
     if touched_err:
         return "FAIL", 0.0, touched_err
 

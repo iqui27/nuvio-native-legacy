@@ -697,6 +697,64 @@ def sem_corpo_em_js(txt):
     return "".join(saida)
 
 
+def _fim_inicializador(txt, i):
+    """Acha o fim de um inicializador C começando depois do `=`."""
+    nivel = 0
+    quote = None
+    comentario_linha = comentario_bloco = False
+    while i < len(txt):
+        c = txt[i]
+        par = txt[i:i + 2]
+        if comentario_linha:
+            if c == "\n":
+                comentario_linha = False
+        elif comentario_bloco:
+            if par == "*/":
+                comentario_bloco = False
+                i += 1
+        elif quote:
+            if c == "\\":
+                i += 1
+            elif c == quote:
+                quote = None
+        elif par == "//":
+            comentario_linha = True
+            i += 1
+        elif par == "/*":
+            comentario_bloco = True
+            i += 1
+        elif c in ('"', "'"):
+            quote = c
+        elif c == "{":
+            nivel += 1
+        elif c == "}":
+            nivel = max(0, nivel - 1)
+        elif c == ";" and nivel == 0:
+            return i + 1
+        i += 1
+    return len(txt)
+
+
+def sem_inicializadores(txt, nomes):
+    """Apaga inicializadores nomeados mantendo os números de linha.
+
+    Alguns includes guardam protocolo, HTML ou JavaScript em vetores C. Esses
+    literais são dados de transporte, não texto desenhado pela TV; sem a máscara,
+    editar uma flag numerica ao lado deles faz o gate exigir tradução de um host
+    ou de código JS.
+    """
+    saida = list(txt)
+    for nome in nomes:
+        m = re.search(r"(?<![A-Za-z0-9_])" + re.escape(nome) + r"\s*\[[^\]]*\]\s*=", txt)
+        if not m:
+            continue
+        fim = _fim_inicializador(txt, m.end())
+        for k in range(m.start(), min(fim, len(txt))):
+            if saida[k] != "\n":
+                saida[k] = " "
+    return "".join(saida)
+
+
 def sem_corpo_uxsinonimos(txt):
     """Apaga o corpo de uxSinonimos mantendo os numeros de linha.
 
@@ -759,14 +817,19 @@ def varrer():
     faltando_tabela, faltando_i18n = {}, {}
     faltando_funcao = {}
     src = RAIZ / "src"
-    arquivos = sorted(src.glob("*.c")) + sorted(src.glob("*.inc"))
+    arquivos = sorted(src.glob("*.c")) + sorted(src.rglob("*.inc"))
     for arq in sorted(arquivos):
         if arq.name == "idioma.c":
             continue
+        rel = arq.relative_to(RAIZ).as_posix()
         txt = arq.read_text(encoding="utf-8")
         txt = sem_corpo_em_js(txt)
         if arq.name == "ajustes_ux_dados.inc":
             txt = sem_corpo_uxsinonimos(txt)
+        if rel == "src/negcache.inc":
+            txt = sem_inicializadores(txt, ("POLITICA",))
+        if rel == "src/pecapagina.inc":
+            txt = sem_inicializadores(txt, ("PAGINA_A", "PAGINA_B"))
         # numero da linha por deslocamento
         quebras = [0]
         for k, c in enumerate(txt):
@@ -782,7 +845,7 @@ def varrer():
 
         for nome, ln in achar_rotulo_sem_i18n(txt, linha_de, contexto, RE_DESENHO,
                                               RE_NAO_E_TELA, arq.name):
-            faltando_funcao.setdefault(nome, []).append(f"{arq.name}:{ln}")
+            faltando_funcao.setdefault(nome, []).append(f"{rel}:{ln}")
 
         # Fora de comentario e fora de #include: percorre e pega cada bloco de
         # literais adjacentes uma vez so.
@@ -842,7 +905,7 @@ def varrer():
                 continue
             if RE_CABECALHO_HTTP.match(s):
                 continue
-            onde = f"{arq.name}:{linha_de(ini)}"
+            onde = f"{rel}:{linha_de(ini)}"
             # MONTAGEM: o formato tem de ser envolvido na origem, porque a
             # string final nunca casa com chave. Sem "%", o literal chega
             # inteiro na tela e basta a chave.
