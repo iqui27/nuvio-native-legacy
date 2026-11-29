@@ -95,7 +95,7 @@ finally:
 pagina_base = (
     "static const char PAGINA_B[] =\n"
     "  \";var ocup=0;$('b').textContent=L.b;\"\n"
-    "  \"if(s.e=='pronto')return;post('/p',v).then(ler);\";\n"
+    "  \"function ver(s){if(s.e=='pronto')return;post('/p',v).then(ler)}\";\n"
 )
 repo, base = fixture({"src/pecapagina.inc": pagina_base})
 try:
