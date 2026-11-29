@@ -94,6 +94,11 @@ static int uxRequisito(int op) {
     case AJ_ADDON_POSTER: return AJ_POSTER_PROV;
     case AJ_ADDON_LOGO: return lig(AJ_TMDB_LIGADO) ? AJ_TMDB_ARTE : AJ_TMDB_LIGADO;
     case AJ_TIMESHIFT_LOCAL: return AJ_LIVETV_PROXY;
+    case AJ_TELA_INICIAL: return perfil_infantil_ativo() ? AJ_PERFIL_INFANTIL : AJ_PERFIL_LIVETV;
+    case AJ_PERFIL_LIVETV: return perfil_infantil_ativo() ? AJ_PERFIL_INFANTIL : -1;
+    case AJ_BITSTREAM_TRUEHD:
+    case AJ_BITSTREAM_DTSHD:
+    case AJ_BITSTREAM_EAC3: return AJ_AUDIO_PASSTHROUGH;
     default: return -1;
   }
 }
