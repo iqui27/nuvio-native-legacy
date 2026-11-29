@@ -2119,9 +2119,10 @@ int cat_id_stream(int indiceItem, int t, int e, char *dst, unsigned tam) {
 }
 
 int cat_id_stream_por_id(const char *id, int t, int e, char *dst, unsigned tam) {
-  int ok;
+  int indice, ok;
   catTravar();
-  ok = id && *id ? cat_id_stream_locked(cat_indice_titulo(id, -1), t, e, dst, tam) : 0;
+  indice = id && *id ? cat_indice_titulo(id, -1) : -1;
+  ok = indice >= 0 ? cat_id_stream_locked(indice, t, e, dst, tam) : 0;
   pthread_mutex_unlock(&pubTrava);
   return ok;
 }
