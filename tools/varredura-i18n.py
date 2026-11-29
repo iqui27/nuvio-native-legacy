@@ -249,7 +249,7 @@ RE_I18N = re.compile(r"(?<![A-Za-z0-9_])i18n\s*\(\s*$")
 # Percentual literal ("85% a 130%") nao e formato de printf. So trate como
 # formato quando houver um especificador real colado ao '%'.
 RE_FORMATO_PRINTF = re.compile(
-    r"%(?:\d+\$)?[-+0#*0-9]*(?:\.\d+)?(?:hh|ll|[hljztL])?[diuoxXfFeEgGaAcCsSpn]"
+    r"%(?:\d+\$)?[-+0#]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|ll|[hljztL])?[diuoxXfFeEgGaAcCsSpn]"
 )
 
 RE_NAO_E_TELA = re.compile(

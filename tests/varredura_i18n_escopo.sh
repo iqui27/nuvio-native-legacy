@@ -127,6 +127,26 @@ try:
 finally:
     shutil.rmtree(repo)
 
+# Precisao dinamica continua sendo formato printf: mesmo com a chave na
+# tabela, snprintf sem i18n no formato precisa falhar na secao 2.
+rotulo_dinamico = "Corrigir %.*s agora"
+repo, base = fixture({
+    "src/idioma_tab.h": '  { "' + rotulo_dinamico + '", "" },\n',
+    "src/formato.c": "static void vazio(void) {}\n",
+})
+try:
+    (repo / "src/formato.c").write_text(
+        "void f(char *buf, unsigned n, int len, const char *txt) {\n"
+        "  snprintf(buf, n, \"" + rotulo_dinamico + "\", len, txt);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    status, _, detail = audit(repo, base)
+    esperar(status == "FAIL", "printf com precisao dinamica passou sem i18n: %s" % detail)
+    esperar("[sec 2]" in detail, "precisao dinamica nao caiu na secao 2: %s" % detail)
+finally:
+    shutil.rmtree(repo)
+
 # Dados de protocolo do negcache: editar a politica nao pode falhar pelo hostname.
 politica_base = (
     "static const struct { const char *host; int c404, c400; } POLITICA[] = {\n"
