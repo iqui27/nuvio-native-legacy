@@ -1,5 +1,6 @@
 // "Mais opcoes" da pagina do titulo — ver detmais.h.
 #include "detmais.h"
+#include "faroltexto.h"
 #include "desktop_native.h"
 #include "detail_acoes.h"
 #include "ajustes.h"
@@ -65,6 +66,9 @@ const char *detmais_rotulo(int acao) {
     case DMAIS_LEMBRAR:    return "Lembrar-me";
     case DMAIS_JUNTOS:     return "Assistir Juntos";
     case DMAIS_TRAVAR:     return "Travar série";
+    case DMAIS_COMPARAR:   return FT_COMPARAR_COM;
+    case DMAIS_MAIS_ASSIM: return FT_MAIS_ASSIM;
+    case DMAIS_NAO_PARA_MIM: return FT_NAO_E_PARA_MIM;
   }
   return "";
 }
@@ -87,6 +91,9 @@ const char *detmais_icone(int acao) {
     case DMAIS_LEMBRAR:    return "aj_bell";
     case DMAIS_JUNTOS:     return "aj_users";
     case DMAIS_TRAVAR:     return "aj_lock";
+    case DMAIS_COMPARAR:   return "aj_scale";
+    case DMAIS_MAIS_ASSIM: return "aj_thumbs-up";
+    case DMAIS_NAO_PARA_MIM: return "aj_x";
   }
   return "";
 }

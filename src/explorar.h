@@ -19,6 +19,9 @@ void explorar_abrir_titulo_fio(const MapaObra *o, const char *temaFio, int temaE
 // Variante com id canonico do genero (> 0 quando conhecido pelo Detalhe).
 void explorar_abrir_titulo_selo(const MapaObra *o, const char *temaFio, int temaEhGenero,
                                 long generoId);
+// Abertura direta de fluxos do Nuvio Sense dentro do Explorar.
+enum { EX_SENSE_PEDIR = 1, EX_SENSE_PERGUNTAS, EX_SENSE_ACHAR };
+void explorar_abrir_sense(int modo, int arg);
 void explorar_encerrar(void);
 void explorar_evento(const SDL_Event *e);
 void explorar_atualizar(float dt, Uint32 agora);

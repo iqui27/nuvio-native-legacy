@@ -1102,7 +1102,7 @@ static void guiaAgir(int b) {
   if (e < 0 || b < 0 || b >= nb) return;
   if (bs[b] == GB_EXEMPLO) { guiaExemplo = GUIA_ENT[e].exemplo; guiaExT = 0; return; }
   if (bs[b] == GB_AJUSTES) { int op = GUIA_ENT[e].alvo; guiaFechar(); focarOpcao(op); return; }
-  if (GUIA_ENT[e].tela == GT_FAROL) { guiaFechar(); focarOpcao(AJ_FAROL); resolver_abrir(); return; }
+  if (GUIA_ENT[e].tela == GT_FAROL) { guiaFechar(); focarOpcao(AJ_FAROL); resolver_abrir_diagnostico(); return; }
   pediuTela = GUIA_ENT[e].tela;
 }
 static int guiaVoltar(SDL_Keycode k, const SDL_Event *e) {

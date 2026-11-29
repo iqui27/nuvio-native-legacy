@@ -46,12 +46,25 @@ __attribute__((weak)) int farolbusca_abrir_item(const FarolBuscaItem *it) {
 #define ACHA_CARD_GAP   48.0f
 #define ACHA_ROW_Y     326.0f
 #define ACHA_VOLTAR_Y  888.0f
-#define ACHA_FOCO_VOLTAR FAROL_ACHA_FOCO_VOLTAR
-#define ACHA_FOCO_VOZ    FAROL_ACHA_FOCO_VOZ
+#define ACHA_FOCO_VOLTAR   FAROL_ACHA_FOCO_VOLTAR
+#define ACHA_FOCO_VOZ      FAROL_ACHA_FOCO_VOZ
+#define ACHA_FOCO_COMPARAR FAROL_ACHA_FOCO_COMPARAR
+#define ACHA_FOCO_REF_BASE FAROL_ACHA_FOCO_REF_BASE
+
+#define ACHA_REF_N       6
+#define ACHA_EXP_COLS    6
+#define ACHA_EXP_W     244.0f
+#define ACHA_EXP_H     360.0f
+#define ACHA_EXP_GAP_X  42.0f
+#define ACHA_EXP_REF_Y 242.0f
+#define ACHA_EXP_TOP   308.0f
+#define ACHA_EXP_VOLTAR_Y 900.0f
 
 static struct {
   FarolAchaTipo   tipo;
   int             modoBusca;
+  int             expandido;
+  int             refAtivo;
   uint64_t        buscaGenConfirmada;
   FarolBuscaItem  buscaItens[FAROL_ACHA_UI_MAX];
   int             maxMin;
@@ -73,8 +86,12 @@ static struct {
   float           animCard[FAROL_ACHA_UI_MAX];
   float           animVoltar;
   float           animVoz;
+  float           animComparar;
+  float           animRef[ACHA_REF_N];
+  int             paginaExp;
   int             pedidoTem;
   int             pediuVoz;
+  int             pediuComparar;
   FarolAchaPedido pedido;
 } S;
 
@@ -196,6 +213,72 @@ static void montarTextos(void) {
   } else if (!S.fallbackAtivo && todosNaoVi) {
     snprintf(linha2, sizeof linha2, "%s", i18n(FT_ACHA_L2_NAO_VISTO));
   }
+}
+
+static int achaMaxResultados(void) {
+  return S.expandido ? FAROL_ACHA_UI_MAX : 3;
+}
+
+static const char *const REF_ROTS[ACHA_REF_N] = {
+  FT_SENSE_REFINAR_LEVE, FT_SENSE_REFINAR_TENSO,
+  FT_SENSE_REFINAR_ANTIGO, FT_SENSE_REFINAR_RECENTE,
+  FT_SENSE_REFINAR_NOTA, FT_SENSE_REFINAR_FORA
+};
+
+static int ehFocoRef(int f) {
+  return f <= ACHA_FOCO_REF_BASE && f > ACHA_FOCO_REF_BASE - ACHA_REF_N;
+}
+
+static int idxFocoRef(int f) {
+  return ACHA_FOCO_REF_BASE - f;
+}
+
+static int anoDeMeta(const char *meta) {
+  const char *p = meta;
+  if (!p) return 0;
+  while (*p) {
+    if (p[0] >= '1' && p[0] <= '2' && p[1] >= '0' && p[1] <= '9' &&
+        p[2] >= '0' && p[2] <= '9' && p[3] >= '0' && p[3] <= '9') {
+      int ano = (p[0] - '0') * 1000 + (p[1] - '0') * 100 +
+                (p[2] - '0') * 10 + (p[3] - '0');
+      if (ano >= 1900 && ano <= 2100) return ano;
+    }
+    p++;
+  }
+  return 0;
+}
+
+static int chaveRefino(const FarolAchado *a, unsigned rev, int ref) {
+  const CatItem *c = farolacha_item(a, rev);
+  int ano = c ? anoDeMeta(c->meta) : 0;
+  int nota = c ? c->nota : 0;
+  if (ref == 2) return ano > 0 ? -ano : -9999;   // mais antigo primeiro
+  if (ref == 3) return ano;                      // mais recente primeiro
+  if (ref == 4) return nota;                     // melhor nota primeiro
+  return 0;
+}
+
+static void ordenarPoolRefino(FarolAchado *pool, int n, unsigned rev, int ref) {
+  int i, j;
+  if (ref < 2 || ref > 4 || n <= 1) return;
+  for (i = 1; i < n; i++) {
+    FarolAchado cur = pool[i];
+    int k = chaveRefino(&cur, rev, ref);
+    j = i - 1;
+    while (j >= 0 && chaveRefino(&pool[j], rev, ref) < k) {
+      pool[j + 1] = pool[j];
+      j--;
+    }
+    pool[j + 1] = cur;
+  }
+}
+
+static int achaBottomOrder(int *ids, int vozDisp) {
+  int n = 0;
+  ids[n++] = ACHA_FOCO_VOLTAR;
+  if (S.expandido && S.nAchados >= 2) ids[n++] = ACHA_FOCO_COMPARAR;
+  if (vozDisp) ids[n++] = ACHA_FOCO_VOZ;
+  return n;
 }
 
 static void identidadeCardDe(FarolAchaPedido *dst, unsigned rev, int indice,
@@ -325,14 +408,20 @@ static void formatarFraseEstadoBusca(char *dst, size_t cap,
 
 static void ajustarFocoBusca(void) {
   if (S.nAchados <= 0) {
-    if (S.focoIdx != ACHA_FOCO_VOZ || !farolvozui_disponivel())
+    if (S.focoIdx == ACHA_FOCO_COMPARAR)
       S.focoIdx = ACHA_FOCO_VOLTAR;
+    else if (S.focoIdx != ACHA_FOCO_VOZ || !farolvozui_disponivel()) {
+      if (!(S.expandido && ehFocoRef(S.focoIdx))) S.focoIdx = ACHA_FOCO_VOLTAR;
+    }
   } else if (S.focoIdx >= S.nAchados) {
     S.focoIdx = S.nAchados - 1;
   } else if (S.focoIdx < 0 && S.focoIdx != ACHA_FOCO_VOLTAR &&
-             S.focoIdx != ACHA_FOCO_VOZ) {
+             S.focoIdx != ACHA_FOCO_VOZ &&
+             !(S.expandido && (S.focoIdx == ACHA_FOCO_COMPARAR || ehFocoRef(S.focoIdx)))) {
     S.focoIdx = 0;
   }
+  if (S.focoIdx == ACHA_FOCO_COMPARAR && (!S.expandido || S.nAchados < 2))
+    S.focoIdx = S.nAchados > 0 ? 0 : ACHA_FOCO_VOLTAR;
   if (S.focoIdx == ACHA_FOCO_VOZ && !farolvozui_disponivel())
     S.focoIdx = S.nAchados > 0 ? 0 : ACHA_FOCO_VOLTAR;
   if (S.ultimoPoster >= S.nAchados)
@@ -367,6 +456,8 @@ static void preencherCardsBusca(const FarolBuscaItem *bi, int n, unsigned r,
 
 static int carregarBuscaNova(const char *titulo, uint64_t geracaoEsperada) {
   int red = ajustes_animacoes_reduzidas();
+  int maxRes = achaMaxResultados();
+  int exp = S.expandido;
   int tentativa;
   for (tentativa = 0; tentativa < 3; tentativa++) {
     FarolBuscaInfo info1, info2;
@@ -383,7 +474,7 @@ static int carregarBuscaNova(const char *titulo, uint64_t geracaoEsperada) {
     if (farolbusca_estado(&info1) != FB_PRONTO) return 0;
     if (geracaoEsperada != 0 && info1.geracao != geracaoEsperada) return 0;
 
-    n = farolbusca_resolver(bi, FAROL_ACHA_UI_MAX, &r);
+    n = farolbusca_resolver(bi, maxRes, &r);
     if (farolbusca_estado(&info2) != FB_PRONTO || info2.geracao != info1.geracao)
       continue;
 
@@ -391,6 +482,8 @@ static int carregarBuscaNova(const char *titulo, uint64_t geracaoEsperada) {
 
     if (ok && cat_revisao() == r) {
       memset(&S, 0, sizeof S);
+      S.expandido = exp;
+      S.refAtivo = -1;
       S.modoBusca = 1;
       S.tipo = FA_SURPRESA;
       S.buscaGenConfirmada = info1.geracao;
@@ -526,7 +619,7 @@ static void recarregarBusca(void) {
       return;
     }
 
-    n = farolbusca_resolver(bi, FAROL_ACHA_UI_MAX, &r);
+    n = farolbusca_resolver(bi, achaMaxResultados(), &r);
     if (farolbusca_estado(&info2) != FB_PRONTO ||
         info2.geracao != S.buscaGenConfirmada) {
       if (info2.geracao != S.buscaGenConfirmada) {
@@ -562,6 +655,7 @@ static void recarregar(void) {
   int limConsulta = (S.tipo == FA_CURTO) ? (lim > 1 ? lim - 1 : 1) : lim;
   int limFb = lim < 130 ? 130 : lim + 30;
   int limFbConsulta = limFb > 1 ? limFb - 1 : 1;
+  int maxRes = achaMaxResultados();
   int tentativa;
 
   if (S.modoBusca) {
@@ -572,33 +666,58 @@ static void recarregar(void) {
   for (tentativa = 0; tentativa < 3; tentativa++) {
     int n = 0, i, ok = 1;
     unsigned r = 0;
+    FarolAchado cand[24];
+    FarolAchaTipo tipoQ = (S.expandido && S.refAtivo == 5) ? FA_SURPRESA : S.tipo;
+    unsigned semQ = (S.expandido && S.refAtivo == 5) ? (S.semente ^ 0x9e3779b9u) : S.semente;
+    int capQ = (S.expandido && S.refAtivo >= 2 && S.refAtivo <= 4) ? 24 : maxRes;
+    if (capQ > 24) capQ = 24;
 
     S.fallbackAtivo = 0;
     S.limEfetivo = lim;
+    memset(cand, 0, sizeof cand);
     memset(S.achados, 0, sizeof S.achados);
     memset(S.cards, 0, sizeof S.cards);
 
-    if (S.genero[0]) {
-      n = farolacha_listar_genero(S.tipo, limConsulta, S.genero, S.achados,
-                                  FAROL_ACHA_UI_MAX, S.semente, &r);
+    if (S.expandido && S.refAtivo == 0) {
+      static const char *const GEN_LEVE[3] = { "Comédia", "Animação", "Família" };
+      int gi;
+      for (gi = 0; gi < 3 && n == 0; gi++)
+        n = farolacha_listar_genero(tipoQ, limConsulta, GEN_LEVE[gi], cand, capQ, semQ, &r);
+      if (n == 0)
+        n = farolacha_listar_rev(FA_CURTO, limConsulta, cand, capQ, semQ, &r);
+    } else if (S.expandido && S.refAtivo == 1) {
+      static const char *const GEN_TENSO[3] = { "Suspense", "Ação", "Crime" };
+      int gi;
+      for (gi = 0; gi < 3 && n == 0; gi++)
+        n = farolacha_listar_genero(tipoQ, limConsulta, GEN_TENSO[gi], cand, capQ, semQ, &r);
+      if (n == 0)
+        n = farolacha_listar_rev(tipoQ, limConsulta, cand, capQ, semQ, &r);
+    } else if (S.genero[0]) {
+      n = farolacha_listar_genero(tipoQ, limConsulta, S.genero, cand,
+                                  capQ, semQ, &r);
       if (n == 0) {
-        n = farolacha_listar_rev(S.tipo, limConsulta, S.achados,
-                                 FAROL_ACHA_UI_MAX, S.semente, &r);
+        n = farolacha_listar_rev(tipoQ, limConsulta, cand,
+                                 capQ, semQ, &r);
         if (n > 0) S.fallbackAtivo = 1;
       }
     } else {
-      n = farolacha_listar_rev(S.tipo, limConsulta, S.achados,
-                               FAROL_ACHA_UI_MAX, S.semente, &r);
+      n = farolacha_listar_rev(tipoQ, limConsulta, cand,
+                               capQ, semQ, &r);
     }
 
-    if (n == 0 && S.tipo == FA_CURTO) {
-      n = farolacha_listar_rev(FA_CURTO, limFbConsulta, S.achados,
-                               FAROL_ACHA_UI_MAX, S.semente, &r);
+    if (n == 0 && S.tipo == FA_CURTO && !(S.expandido && S.refAtivo >= 0)) {
+      n = farolacha_listar_rev(FA_CURTO, limFbConsulta, cand,
+                               maxRes, S.semente, &r);
       if (n > 0) {
         S.fallbackAtivo = 1;
         S.limEfetivo = limFb;
       }
     }
+
+    if (S.expandido && S.refAtivo >= 2 && S.refAtivo <= 4 && n > 1)
+      ordenarPoolRefino(cand, n, r, S.refAtivo);
+    if (n > maxRes) n = maxRes;
+    for (i = 0; i < n; i++) S.achados[i] = cand[i];
 
     for (i = 0; i < n; i++) {
       const CatItem *ci = farolacha_item(&S.achados[i], r);
@@ -610,10 +729,12 @@ static void recarregar(void) {
       S.nAchados = n;
       S.rev = r;
       if (S.nAchados <= 0) {
-        S.focoIdx = ACHA_FOCO_VOLTAR;
+        if (!(S.expandido && ehFocoRef(S.focoIdx))) S.focoIdx = ACHA_FOCO_VOLTAR;
       } else if (S.focoIdx >= S.nAchados) {
         S.focoIdx = S.nAchados - 1;
       }
+      if (S.focoIdx == ACHA_FOCO_COMPARAR && (!S.expandido || S.nAchados < 2))
+        S.focoIdx = S.nAchados > 0 ? 0 : ACHA_FOCO_VOLTAR;
       if (S.ultimoPoster >= S.nAchados)
         S.ultimoPoster = S.nAchados > 0 ? S.nAchados - 1 : 0;
       montarTextos();
@@ -627,7 +748,7 @@ static void recarregar(void) {
   S.limEfetivo = lim;
   memset(S.achados, 0, sizeof S.achados);
   memset(S.cards, 0, sizeof S.cards);
-  S.focoIdx = ACHA_FOCO_VOLTAR;
+  if (!(S.expandido && ehFocoRef(S.focoIdx))) S.focoIdx = ACHA_FOCO_VOLTAR;
   S.ultimoPoster = 0;
   montarTextos();
 }
@@ -670,6 +791,7 @@ void farolachaui_reset(void) {
   memset(&S, 0, sizeof S);
   linha1[0] = '\0';
   linha2[0] = '\0';
+  S.refAtivo = -1;
   S.focoIdx = ACHA_FOCO_VOLTAR;
 }
 
@@ -678,9 +800,12 @@ int farolachaui_abrir_busca_geracao(const char *titulo, uint64_t geracao) {
 }
 
 void farolachaui_abrir_busca(const char *titulo) {
+  int exp = S.expandido;
   if (carregarBuscaNova(titulo, 0)) return;
   if (!S.modoBusca) {
     memset(&S, 0, sizeof S);
+    S.expandido = exp;
+    S.refAtivo = -1;
     S.modoBusca = 1;
     S.tipo = FA_SURPRESA;
     S.rev = cat_revisao();
@@ -702,6 +827,8 @@ void farolachaui_abrir_op(const FarolAchaAbrir *op) {
     t = FA_CURTO;
 
   memset(&S, 0, sizeof S);
+  S.refAtivo = -1;
+  S.expandido = (op && op->expandido) ? 1 : 0;
   S.tipo = t;
   S.maxMin = (op && op->maxMin > 0) ? op->maxMin : FAROL_ACHA_CURTO_PADRAO;
   if (op && op->genero && op->genero[0])
@@ -834,6 +961,14 @@ static int selecionarFocado(void) {
   return 1;
 }
 
+void farolachaui_definir_expandido(int ativo) {
+  int nv = ativo ? 1 : 0;
+  if (S.expandido == nv) return;
+  S.expandido = nv;
+  if (!nv) { S.refAtivo = -1; S.paginaExp = 0; }
+  recarregar();
+}
+
 int farolachaui_evento(const SDL_Event *e, int *pediuVoltar, int *pediuAbrir) {
   SDL_Keycode k;
   int vozDisp = farolvozui_disponivel() ? 1 : 0;
@@ -842,47 +977,156 @@ int farolachaui_evento(const SDL_Event *e, int *pediuVoltar, int *pediuAbrir) {
   if (!e || e->type != SDL_KEYDOWN) return 0;
 
   k = e->key.keysym.sym;
+  if (!S.expandido) {
+    if (k == SDLK_LEFT) {
+      if (S.focoIdx == ACHA_FOCO_VOZ) S.focoIdx = ACHA_FOCO_VOLTAR;
+      else if (S.nAchados > 0 && S.focoIdx > 0) S.focoIdx--;
+      return 1;
+    }
+    if (k == SDLK_RIGHT) {
+      if (S.focoIdx == ACHA_FOCO_VOLTAR) {
+        if (vozDisp) S.focoIdx = ACHA_FOCO_VOZ;
+      } else if (S.nAchados > 0 && S.focoIdx >= 0 && S.focoIdx + 1 < S.nAchados) {
+        S.focoIdx++;
+      }
+      return 1;
+    }
+    if (k == SDLK_DOWN) {
+      if (S.focoIdx >= 0) {
+        S.ultimoPoster = S.focoIdx;
+        S.focoIdx = ACHA_FOCO_VOLTAR;
+      }
+      return 1;
+    }
+    if (k == SDLK_UP) {
+      if ((S.focoIdx == ACHA_FOCO_VOLTAR || S.focoIdx == ACHA_FOCO_VOZ) && S.nAchados > 0) {
+        S.focoIdx = (S.ultimoPoster >= 0 && S.ultimoPoster < S.nAchados)
+                  ? S.ultimoPoster : 0;
+      }
+      return 1;
+    }
+    if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
+      if (e->key.repeat) return 1;
+      if (S.focoIdx == ACHA_FOCO_VOLTAR) {
+        if (pediuVoltar) *pediuVoltar = 1;
+      } else if (S.focoIdx == ACHA_FOCO_VOZ) {
+        if (vozDisp) S.pediuVoz = 1;
+      } else if (selecionarFocado()) {
+        if (pediuAbrir) *pediuAbrir = 1;
+      }
+      return 1;
+    }
+    if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+        k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK) {
+      if (pediuVoltar) *pediuVoltar = 1;
+      return 1;
+    }
+    return 0;
+  }
+
+  // Navegacao expandida (12 resultados em grade 2x6 + 6 chips Refinar + Comparar top 3).
+  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+      k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK) {
+    if (pediuVoltar) *pediuVoltar = 1;
+    return 1;
+  }
+  if (ehFocoRef(S.focoIdx)) {
+    int ci = idxFocoRef(S.focoIdx);
+    if (k == SDLK_LEFT) {
+      if (ci > 0) S.focoIdx = ACHA_FOCO_REF_BASE - (ci - 1);
+      return 1;
+    }
+    if (k == SDLK_RIGHT) {
+      if (ci + 1 < ACHA_REF_N) S.focoIdx = ACHA_FOCO_REF_BASE - (ci + 1);
+      return 1;
+    }
+    if (k == SDLK_DOWN) {
+      if (S.nAchados > 0) {
+        int c = ci < ACHA_EXP_COLS ? ci : ACHA_EXP_COLS - 1;
+        S.focoIdx = c < S.nAchados ? c : S.nAchados - 1;
+      } else {
+        S.focoIdx = ACHA_FOCO_VOLTAR;
+      }
+      return 1;
+    }
+    if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
+      if (e->key.repeat) return 1;
+      S.refAtivo = (S.refAtivo == ci) ? -1 : ci;
+      S.ultimoPoster = 0;
+      S.paginaExp = 0;
+      recarregar();
+      S.focoIdx = ACHA_FOCO_REF_BASE - ci;
+      return 1;
+    }
+    return 0;
+  }
+  if (S.focoIdx == ACHA_FOCO_VOLTAR || S.focoIdx == ACHA_FOCO_COMPARAR || S.focoIdx == ACHA_FOCO_VOZ) {
+    int bots[3], nb = achaBottomOrder(bots, vozDisp), pos = 0, bi;
+    for (bi = 0; bi < nb; bi++) if (bots[bi] == S.focoIdx) pos = bi;
+    if (k == SDLK_LEFT) {
+      if (pos > 0) S.focoIdx = bots[pos - 1];
+      return 1;
+    }
+    if (k == SDLK_RIGHT) {
+      if (pos + 1 < nb) S.focoIdx = bots[pos + 1];
+      return 1;
+    }
+    if (k == SDLK_UP) {
+      if (S.nAchados > 0)
+        S.focoIdx = (S.ultimoPoster >= 0 && S.ultimoPoster < S.nAchados) ? S.ultimoPoster : 0;
+      else if (!S.modoBusca)
+        S.focoIdx = ACHA_FOCO_REF_BASE;
+      return 1;
+    }
+    if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
+      if (e->key.repeat) return 1;
+      if (S.focoIdx == ACHA_FOCO_VOLTAR) {
+        if (pediuVoltar) *pediuVoltar = 1;
+      } else if (S.focoIdx == ACHA_FOCO_COMPARAR) {
+        if (S.nAchados >= 2) S.pediuComparar = 1;
+      } else if (S.focoIdx == ACHA_FOCO_VOZ) {
+        if (vozDisp) S.pediuVoz = 1;
+      }
+      return 1;
+    }
+    return 0;
+  }
   if (k == SDLK_LEFT) {
-    if (S.focoIdx == ACHA_FOCO_VOZ) S.focoIdx = ACHA_FOCO_VOLTAR;
-    else if (S.nAchados > 0 && S.focoIdx > 0) S.focoIdx--;
+    if (S.nAchados > 0 && S.focoIdx > 0) S.focoIdx--;
     return 1;
   }
   if (k == SDLK_RIGHT) {
-    if (S.focoIdx == ACHA_FOCO_VOLTAR) {
-      if (vozDisp) S.focoIdx = ACHA_FOCO_VOZ;
-    } else if (S.nAchados > 0 && S.focoIdx >= 0 && S.focoIdx + 1 < S.nAchados) {
-      S.focoIdx++;
+    if (S.nAchados > 0 && S.focoIdx >= 0 && S.focoIdx + 1 < S.nAchados) S.focoIdx++;
+    return 1;
+  }
+  if (k == SDLK_UP) {
+    if (S.focoIdx >= ACHA_EXP_COLS) {
+      S.focoIdx -= ACHA_EXP_COLS;
+    } else if (!S.modoBusca && S.focoIdx >= 0) {
+      int ci = S.focoIdx < ACHA_REF_N ? S.focoIdx : ACHA_REF_N - 1;
+      S.ultimoPoster = S.focoIdx;
+      S.focoIdx = ACHA_FOCO_REF_BASE - ci;
     }
     return 1;
   }
   if (k == SDLK_DOWN) {
     if (S.focoIdx >= 0) {
-      S.ultimoPoster = S.focoIdx;
-      S.focoIdx = ACHA_FOCO_VOLTAR;
-    }
-    return 1;
-  }
-  if (k == SDLK_UP) {
-    if ((S.focoIdx == ACHA_FOCO_VOLTAR || S.focoIdx == ACHA_FOCO_VOZ) && S.nAchados > 0) {
-      S.focoIdx = (S.ultimoPoster >= 0 && S.ultimoPoster < S.nAchados)
-                ? S.ultimoPoster : 0;
+      if (S.focoIdx + ACHA_EXP_COLS < S.nAchados) {
+        S.focoIdx += ACHA_EXP_COLS;
+      } else if (S.focoIdx < ACHA_EXP_COLS && S.nAchados > ACHA_EXP_COLS) {
+        S.focoIdx = S.nAchados - 1;
+      } else {
+        S.ultimoPoster = S.focoIdx;
+        S.focoIdx = ACHA_FOCO_VOLTAR;
+      }
     }
     return 1;
   }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
     if (e->key.repeat) return 1;
-    if (S.focoIdx == ACHA_FOCO_VOLTAR) {
-      if (pediuVoltar) *pediuVoltar = 1;
-    } else if (S.focoIdx == ACHA_FOCO_VOZ) {
-      if (vozDisp) S.pediuVoz = 1;
-    } else if (selecionarFocado()) {
+    if (selecionarFocado()) {
       if (pediuAbrir) *pediuAbrir = 1;
     }
-    return 1;
-  }
-  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
-      k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK) {
-    if (pediuVoltar) *pediuVoltar = 1;
     return 1;
   }
   return 0;
@@ -899,28 +1143,48 @@ void farolachaui_atualizar(float dt, Uint32 agora) {
     else S.animCard[i] = anim_mola(S.animCard[i], alvo, dt,
                                    alvo > S.animCard[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   }
+  for (i = 0; i < ACHA_REF_N; i++) {
+    float alvo = (S.expandido && S.focoIdx == ACHA_FOCO_REF_BASE - i) ? 1.0f : 0.0f;
+    if (red) S.animRef[i] = alvo;
+    else S.animRef[i] = anim_mola(S.animRef[i], alvo, dt,
+                                  alvo > S.animRef[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+  }
   {
     int vozDisp = farolvozui_disponivel() ? 1 : 0;
-    float alvoV, alvoVoz;
+    float alvoV, alvoVoz, alvoCmp;
+    int pg = 0;
     if (S.focoIdx == ACHA_FOCO_VOZ && !vozDisp)
+      S.focoIdx = S.nAchados > 0 ? 0 : ACHA_FOCO_VOLTAR;
+    if (S.focoIdx == ACHA_FOCO_COMPARAR && (!S.expandido || S.nAchados < 2))
       S.focoIdx = S.nAchados > 0 ? 0 : ACHA_FOCO_VOLTAR;
     alvoV = (S.focoIdx == ACHA_FOCO_VOLTAR) ? 1.0f : 0.0f;
     alvoVoz = (S.focoIdx == ACHA_FOCO_VOZ && vozDisp) ? 1.0f : 0.0f;
+    alvoCmp = (S.expandido && S.nAchados >= 2 && S.focoIdx == ACHA_FOCO_COMPARAR) ? 1.0f : 0.0f;
+    if (S.expandido && S.nAchados > ACHA_EXP_COLS) {
+      if (S.focoIdx >= ACHA_EXP_COLS) pg = 1;
+      else if ((S.focoIdx == ACHA_FOCO_VOLTAR || S.focoIdx == ACHA_FOCO_COMPARAR || S.focoIdx == ACHA_FOCO_VOZ) &&
+               S.ultimoPoster >= ACHA_EXP_COLS) pg = 1;
+    }
+    S.paginaExp = pg;
     if (red) {
       S.animVoltar = alvoV;
       S.animVoz = alvoVoz;
+      S.animComparar = alvoCmp;
     } else {
       S.animVoltar = anim_mola(S.animVoltar, alvoV, dt,
                                alvoV > S.animVoltar ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
       S.animVoz = anim_mola(S.animVoz, alvoVoz, dt,
                             alvoVoz > S.animVoz ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+      S.animComparar = anim_mola(S.animComparar, alvoCmp, dt,
+                                 alvoCmp > S.animComparar ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
     }
   }
 }
 
 static void pt_foco_acha(int id, int nada) {
   (void)nada;
-  if (id == ACHA_FOCO_VOLTAR || id == ACHA_FOCO_VOZ) {
+  if (id == ACHA_FOCO_VOLTAR || id == ACHA_FOCO_VOZ ||
+      (S.expandido && (id == ACHA_FOCO_COMPARAR || ehFocoRef(id)))) {
     S.focoIdx = id;
   } else if (id >= 0 && id < S.nAchados) {
     S.focoIdx = id;
@@ -943,14 +1207,15 @@ static void painel_acha(GfxRect r, float raioPx, float a) {
   }
 }
 
-static void desenha_card(int i, const CatItem *ci, float x, float y, float a) {
+static void desenha_card(int i, const CatItem *ci, float x, float y,
+                         float cw, float ch, float clipTop, float clipBot, float a) {
   float f = S.animCard[i];
   float esc = 1.0f + 0.05f * f;
   GfxRect p = {
-    x - ACHA_CARD_W * (esc - 1.0f) * 0.5f,
-    y - ACHA_CARD_H * (esc - 1.0f) * 0.5f - 6.0f * f,
-    ACHA_CARD_W * esc,
-    ACHA_CARD_H * esc
+    x - cw * (esc - 1.0f) * 0.5f,
+    y - ch * (esc - 1.0f) * 0.5f - 6.0f * f,
+    cw * esc,
+    ch * esc
   };
   float raio = 18.0f / p.h;
   const char *arte;
@@ -960,7 +1225,12 @@ static void desenha_card(int i, const CatItem *ci, float x, float y, float a) {
   const char *titStr = ci ? (ci->titulo[0] ? ci->titulo : ci->imdb)
                           : S.buscaItens[i].imdb;
 
-  ponteiro_alvo(x, y, ACHA_CARD_W, ACHA_CARD_H + 84.0f, pt_foco_acha, NULL, i, 0);
+  if (y + ch + 84.0f < clipTop || y > clipBot) return;
+  {
+    float py0 = y > clipTop ? y : clipTop;
+    float py1 = (y + ch + 84.0f) < clipBot ? (y + ch + 84.0f) : clipBot;
+    if (py1 > py0) ponteiro_alvo(x, py0, cw, py1 - py0, pt_foco_acha, NULL, i, 0);
+  }
 
   if (f > 0.01f)
     botao_luz(p, f, a);
@@ -997,7 +1267,7 @@ static void desenha_card(int i, const CatItem *ci, float x, float y, float a) {
   }
 
   txt_em(TXT_ILHA_NOME, titStr,
-         x, p.y + p.h + 16.0f, ACHA_CARD_W,
+         x, p.y + p.h + 14.0f, cw,
          S.focoIdx == i ? 248 : 220, S.focoIdx == i ? 249 : 224, S.focoIdx == i ? 252 : 232, a);
 
   sub[0] = '\0';
@@ -1007,7 +1277,7 @@ static void desenha_card(int i, const CatItem *ci, float x, float y, float a) {
     snprintf(sub, sizeof sub, "%s", ci->meta);
   }
   if (sub[0]) {
-    txt_em(TXT_CAPTION, sub, x, p.y + p.h + 50.0f, ACHA_CARD_W, 166, 172, 184, a);
+    txt_em(TXT_CAPTION, sub, x, p.y + p.h + 46.0f, cw, 166, 172, 184, a);
   }
 }
 
@@ -1015,8 +1285,9 @@ void farolachaui_desenhar(float ox, float oy, float alpha, Uint32 agora) {
   char kick[160];
   int i;
   int vozDisp = farolvozui_disponivel() ? 1 : 0;
+  int maxRes = achaMaxResultados();
   float vx = ox + ACHA_MARGEM;
-  float vy = oy + ACHA_VOLTAR_Y;
+  float vy = oy + (S.expandido ? ACHA_EXP_VOLTAR_Y : ACHA_VOLTAR_Y);
   const char *rotV = i18n(FT_ACAO_VOLTAR);
   const char *titTela = S.tituloOverride[0] ? S.tituloOverride : i18n(farolacha_rotulo(S.tipo));
   GfxRect rVoltar = {
@@ -1033,26 +1304,73 @@ void farolachaui_desenhar(float ox, float oy, float alpha, Uint32 agora) {
   else
     snprintf(kick, sizeof kick, "%s › %s", i18n(FT_NOME), i18n(FT_ACHAR_O_QUE_VER));
 
-  txt_em(TXT_CAPTION, kick, ox + ACHA_MARGEM, oy + 96.0f, 1500.0f, 150, 156, 168, alpha);
-  txt_em(TXT_NOV_TITULO, titTela, ox + ACHA_MARGEM, oy + 128.0f,
-         1680.0f, 248, 249, 252, alpha);
-  if (S.nAchados > 0) {
-    if (linha1[0])
-      txt_em(TXT_V2_26, linha1, ox + ACHA_MARGEM, oy + 206.0f, 1500.0f, 232, 235, 242, alpha);
-    if (linha2[0])
-      txt_em(TXT_V2_26, linha2, ox + ACHA_MARGEM, oy + 244.0f, 1500.0f, 186, 192, 204, alpha);
+  if (S.expandido) {
+    gfx_cor((GfxRect){ ox + ACHA_MARGEM, oy + 77.0f, 8.0f, 8.0f }, 0.5f, 0.07f, 0.95f, 1.00f, 0.92f * alpha);
+    txt_em(TXT_CAPTION, kick, ox + ACHA_MARGEM + 16.0f, oy + 72.0f, 1484.0f, 150, 156, 168, alpha);
+    txt_em(TXT_NOV_TITULO, titTela, ox + ACHA_MARGEM, oy + 102.0f, 1680.0f, 248, 249, 252, alpha);
+    if (S.nAchados > 0) {
+      if (linha1[0])
+        txt_em(TXT_V2_26, linha1, ox + ACHA_MARGEM, oy + 174.0f, 1500.0f, 232, 235, 242, alpha);
+      if (linha2[0])
+        txt_em(TXT_V2_26, linha2, ox + ACHA_MARGEM, oy + 206.0f, 1500.0f, 186, 192, 204, alpha);
+    }
+    if (!S.modoBusca) {
+      float rx = ox + ACHA_MARGEM;
+      for (i = 0; i < ACHA_REF_N; i++) {
+        const char *rotR = i18n(REF_ROTS[i]);
+        float rw = botao_largura(rotR, NULL, 0);
+        GfxRect rr = { rx, oy + ACHA_EXP_REF_Y, rw, 40.0f };
+        int ativo = (S.refAtivo == i);
+        if (ativo && S.focoIdx != ACHA_FOCO_REF_BASE - i) {
+          gfx_cor(rr, 0.5f, 0.071f, 0.949f, 1.0f, 0.16f * alpha);
+          gfx_anel(rr, 0.5f, 1.2f, 0.071f, 0.949f, 1.0f, 0.50f * alpha);
+        }
+        botao_pilula(rr, rotR, NULL, S.animRef[i], 0, 0, alpha);
+        ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, pt_foco_acha, NULL, ACHA_FOCO_REF_BASE - i, 0);
+        rx += rw + 12.0f;
+      }
+    }
+  } else {
+    txt_em(TXT_CAPTION, kick, ox + ACHA_MARGEM, oy + 96.0f, 1500.0f, 150, 156, 168, alpha);
+    txt_em(TXT_NOV_TITULO, titTela, ox + ACHA_MARGEM, oy + 128.0f,
+           1680.0f, 248, 249, 252, alpha);
+    if (S.nAchados > 0) {
+      if (linha1[0])
+        txt_em(TXT_V2_26, linha1, ox + ACHA_MARGEM, oy + 206.0f, 1500.0f, 232, 235, 242, alpha);
+      if (linha2[0])
+        txt_em(TXT_V2_26, linha2, ox + ACHA_MARGEM, oy + 244.0f, 1500.0f, 186, 192, 204, alpha);
+    }
   }
 
   if (S.nAchados == 0) {
-    GfxRect pr = { ox + ACHA_MARGEM, oy + ACHA_ROW_Y, 820.0f, 160.0f };
+    GfxRect pr = { ox + ACHA_MARGEM, oy + (S.expandido ? ACHA_EXP_TOP : ACHA_ROW_Y), 820.0f, 160.0f };
     painel_acha(pr, 28.0f, alpha);
     gfx_cor((GfxRect){ pr.x + 32.0f, pr.y + 52.0f, 56.0f, 56.0f }, 0.31f, 1, 1, 1, 0.07f * alpha);
     gfx_icone((GfxRect){ pr.x + 48.0f, pr.y + 68.0f, 24.0f, 24.0f }, "aj_compass",
               0.95f, 0.95f, 0.94f, alpha);
     txt_em(TXT_ILHA_NOME, linha1[0] ? linha1 : i18n("Nada encontrado"),
            pr.x + 112.0f, pr.y + 64.0f, pr.w - 144.0f, 243, 242, 239, alpha);
+  } else if (S.expandido) {
+    int ini = (S.nAchados > ACHA_EXP_COLS && S.paginaExp == 1) ? ACHA_EXP_COLS : 0;
+    int fim = ini + ACHA_EXP_COLS;
+    if (fim > S.nAchados) fim = S.nAchados;
+    if (S.nAchados > ACHA_EXP_COLS) {
+      char pag[40];
+      snprintf(pag, sizeof pag, "%d-%d / %d", ini + 1, fim, S.nAchados);
+      txt_em(TXT_CAPTION, pag, ox + ACHA_MARGEM + 1500.0f, oy + ACHA_EXP_REF_Y + 8.0f,
+             180.0f, 166, 174, 190, alpha);
+    }
+    for (i = ini; i < fim && i < maxRes; i++) {
+      const CatItem *ci = NULL;
+      int col = i - ini;
+      float cx;
+      if (S.modoBusca && !S.buscaItens[i].noCatalogo) ci = NULL;
+      else { ci = farolacha_item(&S.achados[i], S.rev); if (!ci) break; }
+      cx = ox + ACHA_MARGEM + (float)col * (ACHA_EXP_W + ACHA_EXP_GAP_X);
+      desenha_card(i, ci, cx, oy + ACHA_EXP_TOP, ACHA_EXP_W, ACHA_EXP_H, 0.0f, NV_TELA_H, alpha);
+    }
   } else {
-    for (i = 0; i < S.nAchados && i < FAROL_ACHA_UI_MAX; i++) {
+    for (i = 0; i < S.nAchados && i < maxRes; i++) {
       const CatItem *ci = NULL;
       float cx;
       if (S.modoBusca && !S.buscaItens[i].noCatalogo) {
@@ -1062,23 +1380,38 @@ void farolachaui_desenhar(float ox, float oy, float alpha, Uint32 agora) {
         if (!ci) break;
       }
       cx = ox + ACHA_MARGEM + (float)i * (ACHA_CARD_W + ACHA_CARD_GAP);
-      desenha_card(i, ci, cx, oy + ACHA_ROW_Y, alpha);
+      desenha_card(i, ci, cx, oy + ACHA_ROW_Y, ACHA_CARD_W, ACHA_CARD_H, 0.0f, NV_TELA_H, alpha);
     }
   }
 
   botao_pilula(rVoltar, rotV, "aj_arrow-left", S.animVoltar, S.nAchados == 0 ? 1 : 0, 0, alpha);
   ponteiro_alvo(rVoltar.x, rVoltar.y, rVoltar.w, rVoltar.h, pt_foco_acha, NULL, ACHA_FOCO_VOLTAR, 0);
-  if (vozDisp) {
-    const char *rotFal = i18n(farolvozui_rotulo_botao());
-    const char *icFal = farolvozui_icone_botao();
-    GfxRect rVoz = {
-      rVoltar.x + rVoltar.w + BOTAO_GAP,
-      vy + (rVoltar.h - BOTAO_H_SECUNDARIO) * 0.5f,
-      botao_largura(rotFal, icFal, 0),
-      BOTAO_H_SECUNDARIO
-    };
-    botao_pilula(rVoz, rotFal, icFal, S.animVoz, 0, 0, alpha);
-    ponteiro_alvo(rVoz.x, rVoz.y, rVoz.w, rVoz.h, pt_foco_acha, NULL, ACHA_FOCO_VOZ, 0);
+  {
+    float nx = rVoltar.x + rVoltar.w + BOTAO_GAP;
+    if (S.expandido && S.nAchados >= 2) {
+      const char *rotCmp = i18n(FT_SENSE_COMPARAR_TOP3);
+      GfxRect rCmp = {
+        nx,
+        vy + (rVoltar.h - BOTAO_H_SECUNDARIO) * 0.5f,
+        botao_largura(rotCmp, "aj_scale", 0),
+        BOTAO_H_SECUNDARIO
+      };
+      botao_pilula(rCmp, rotCmp, "aj_scale", S.animComparar, 0, 0, alpha);
+      ponteiro_alvo(rCmp.x, rCmp.y, rCmp.w, rCmp.h, pt_foco_acha, NULL, ACHA_FOCO_COMPARAR, 0);
+      nx = rCmp.x + rCmp.w + BOTAO_GAP;
+    }
+    if (vozDisp) {
+      const char *rotFal = i18n(farolvozui_rotulo_botao());
+      const char *icFal = farolvozui_icone_botao();
+      GfxRect rVoz = {
+        nx,
+        vy + (rVoltar.h - BOTAO_H_SECUNDARIO) * 0.5f,
+        botao_largura(rotFal, icFal, 0),
+        BOTAO_H_SECUNDARIO
+      };
+      botao_pilula(rVoz, rotFal, icFal, S.animVoz, 0, 0, alpha);
+      ponteiro_alvo(rVoz.x, rVoz.y, rVoz.w, rVoz.h, pt_foco_acha, NULL, ACHA_FOCO_VOZ, 0);
+    }
   }
 }
 
@@ -1166,6 +1499,37 @@ int farolachaui_pediu_abrir(FarolAchaPedido *pedido) {
 int farolachaui_pediu_voz(void) {
   if (!S.pediuVoz) return 0;
   S.pediuVoz = 0;
+  return 1;
+}
+
+int farolachaui_pediu_comparar(int *catIndices, int max) {
+  int i, n, k = 0;
+  if (!S.pediuComparar) return 0;
+  S.pediuComparar = 0;
+  if (!catIndices || max <= 0) return 0;
+  n = S.nAchados < 3 ? S.nAchados : 3;
+  for (i = 0; i < n && k < max; i++) {
+    unsigned rev = 0;
+    int idx = farolachaui_resolver_pedido(&S.cards[i], &rev);
+    if (idx >= 0) {
+      int dup = 0, j;
+      for (j = 0; j < k; j++) if (catIndices[j] == idx) { dup = 1; break; }
+      if (!dup) catIndices[k++] = idx;
+    }
+  }
+  return k;
+}
+
+int farolachaui_consumir_escolha(int *catIdxOut, char *imdbOut, size_t imdbCap,
+                                 char *tipoOut, size_t tipoCap) {
+  FarolAchaPedido ped;
+  unsigned rev = 0;
+  int idx;
+  if (!farolachaui_pediu_abrir(&ped)) return 0;
+  idx = farolachaui_resolver_pedido(&ped, &rev);
+  if (catIdxOut) *catIdxOut = idx;
+  if (imdbOut && imdbCap) snprintf(imdbOut, imdbCap, "%s", ped.imdb);
+  if (tipoOut && tipoCap) snprintf(tipoOut, tipoCap, "%s", ped.tipo);
   return 1;
 }
 

@@ -941,6 +941,7 @@ typedef enum {
   // ajudante na rede (ligado de fabrica; so age com o P2P ligado e sem endereco).
   // AJUDAR: este aparelho abre uma porta na rede local (DESLIGADO de fabrica).
   AJ_CASA_USAR, AJ_CASA_AJUDAR,
+  AJ_SENSE_SEGURAR_ILHA,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1008,6 +1009,7 @@ static const char *V_LIGA[]      = { "Ligado", "Desligado" };
 #endif
 static const char *V_ASS_PESO[]  = { "Automático", "Sempre completo", "Texto simples" };   // = ASSPESO_*
 static const char *V_FAROL_AVISOS[] = { "Só quando eu abrir", "Ligado" };
+static const char *V_SEGURAR_ILHA[] = { FT_AJ_SENSE_SEGURAR_SENSE, FT_AJ_SENSE_SEGURAR_CENTRAL };
 static const char *V_SOURCE_BADGE_POSITION[] = { "No topo", "Embaixo" };
 static const char *V_GUIA_INICIO[] = { "Ao destacar", "Ao selecionar" };
 static const char *V_GUIA_DIAS[] = { "Um dia", "Três dias", "Sete dias" };
@@ -2204,7 +2206,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Evitar legendas SDH", V_LIGA, 2),                    // local: legendaEvitarSdhLocal (#743)
   ESC("Tarjas pretas no player", V_LIGA, 2),                 // local: barrasPretasLocal (#768)
   ESC("Motor de legendas ASS", V_LIGA, 2),                   // local: assMotorNovoLocal (.tpk, PR 734)
-  ESC("Avisos do Farol", V_FAROL_AVISOS, 2),                 // local: farolAvisosLocal (#27)
+  ESC(FT_AVISOS_FAROL, V_FAROL_AVISOS, 2),                 // local: farolAvisosLocal (#27)
   ACAO(FT_NOME),                                             // acao: abre o Farol (#23)
   ESC(FT_GOSTO_RECOMENDAR, V_LIGA, 2),                       // local/farolsinal: Recomendar nesta TV (#51)
   ACAO(FT_GOSTO_APRENDEU),                                   // acao: O que o Farol aprendeu (#51)
@@ -2228,6 +2230,7 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Sessão pelo celular"),
   ESC("Usar um ajudante Nuvio da rede", V_LIGA, 2),    // local: casaUsarLocal
   ESC("Ajudar outras TVs da rede", V_LIGA, 2),         // local: casaAjudarLocal
+  ESC(FT_AJ_SENSE_SEGURAR, V_SEGURAR_ILHA, 2),         // local: senseSegurarIlhaLocal
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2643,6 +2646,7 @@ static const char *CHAVE[] = {
   "-",
   "casaUsarLocal",
   "casaAjudarLocal",
+  "senseSegurarIlhaLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3115,13 +3119,14 @@ static void triFocar(int op);
 static void triIniciar(void);
 // Pedido do cartao de novidades ("Experimentar a cor viva"): a proxima
 // abertura pousa na linha da cor, dentro de Aparencia (ver ajustes_iniciar).
-static int abrirNaCor, abrirNaFonte, abrirNoLayout, abrirNoVidro, abrirNoTrakt, abrirNaEspera, abrirFileiras;
+static int abrirNaCor, abrirNaFonte, abrirNoLayout, abrirNoVidro, abrirNoTrakt, abrirNaEspera, abrirFileiras, abrirNoGosto;
 void ajustes_abrir_na_cor(void) { abrirNaCor = 1; }
 void ajustes_abrir_na_fonte(void) { abrirNaFonte = 1; }
 void ajustes_abrir_fileiras(void) { abrirFileiras = 1; }
 void ajustes_abrir_no_layout(void) { abrirNoLayout = 1; }
 void ajustes_abrir_no_vidro(void) { abrirNoVidro = 1; }
 void ajustes_abrir_no_trakt(void) { abrirNoTrakt = 1; }
+void ajustes_abrir_no_gosto(void) { abrirNoGosto = 1; ajustes_abrir_opcao(AJ_FAROL_RECOMENDAR); }
 void ajustes_abrir_na_espera_fonte(void) { abrirNaEspera = 1; }
 static int abrirNoGuia, guiaDaNovidades, pediuNovidades;
 void ajustes_abrir_no_guia(int daNovidades) { abrirNoGuia = 1; guiaDaNovidades = daNovidades ? 1 : 0; }
@@ -3901,6 +3906,7 @@ static void farolGostoEspelhar(void) {
   valor[AJ_FAROL_LLM_SO_ESTA_TV] = (farolgostoui_llm_ativo && farolgostoui_llm_ativo()) ? 1 : 0;
 }
 int ajustes_farol_avisos(void) { return valor[AJ_FAROL_AVISOS] != 0; }
+int ajustes_segurar_ilha(void) { return valor[AJ_SENSE_SEGURAR_ILHA] != 0 ? 1 : 0; }
 void ajustes_farol_avisos_definir(int ligado) {
   int v = ligado ? 1 : 0;
   if (valor[AJ_FAROL_AVISOS] != v) {
@@ -7109,6 +7115,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_AMIGOS_PERFIS:
     case AJ_P2P_LIGADO:     /* o servidor P2P e um aparelho da rede desta casa */
     case AJ_CASA_USAR: case AJ_CASA_AJUDAR: /* quem ajuda quem e desta rede e deste aparelho */
+    case AJ_SENSE_SEGURAR_ILHA: /* atalho ao segurar CH+ desta TV */
     case AJ_P2P_LIMITE:     /* #334: o disco e desta TV */
     case AJ_P2P_DESTINO:    /* #205: pendrive USB desta TV */
     case AJ_JF_LIGADO:
@@ -7270,6 +7277,7 @@ static int soNaTv(int op) {
     case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL:
     case AJ_LOG_REDE: case AJ_DIAGNOSTICS_QR:
     case AJ_FAROL_AVISOS:
+    case AJ_SENSE_SEGURAR_ILHA:
       return 1;
     default:
       return 0;
@@ -8018,6 +8026,7 @@ int ajustes_iniciar(void) {
   if (abrirNoLayout) { abrirNoLayout = 0; focarOpcao(AJ_HOME_LAYOUT); }
   if (abrirNoVidro) { abrirNoVidro = 0; focarOpcao(AJ_VIDRO); }
   if (abrirNoTrakt) { abrirNoTrakt = 0; focarOpcao(AJ_TRAKT); }
+  if (abrirNoGosto) { abrirNoGosto = 0; focarOpcao(AJ_FAROL_RECOMENDAR); }
   // #202: o OK da explicacao de espera na ilha do player cai na linha que manda
   // nela, dentro de Fontes e addons > Escolha da fonte.
   if (abrirNaEspera) { abrirNaEspera = 0; focarOpcao(AJ_FONTE_PRAZO); }
@@ -9430,6 +9439,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_FAROL_APRENDEU: return FT_AJ_FAROL_APRENDEU_DESC;
     case AJ_FAROL_ZERAR: return FT_AJ_FAROL_ZERAR_DESC;
     case AJ_FAROL_LLM_SO_ESTA_TV: return FT_AJ_FAROL_LLM_DESC;
+    case AJ_SENSE_SEGURAR_ILHA: return FT_AJ_SENSE_SEGURAR_DESC;
     case AJ_DICASCONTROLE: return "Dicas do controle";
     case AJ_SESSAO_SALA: return "A TV mostra um código. Cada pessoa entra pelo celular, sem instalar nada, e diz sim ou não aos mesmos títulos. A TV abre o primeiro em que todos disseram sim.";
     case AJ_NOVIDADES20: return "O tour do que mudou na 2.0, capítulo por capítulo, com o que vale neste aparelho. Abre do começo.";
@@ -11437,7 +11447,7 @@ static void eventoTela(const SDL_Event *e) {
     }
 #endif
     if (focoOp == AJ_GUIA) { guiaAbrir(0); return; }
-    if (focoOp == AJ_FAROL) { resolver_abrir(); return; }
+    if (focoOp == AJ_FAROL) { resolver_abrir_diagnostico(); return; }
     if (focoOp == AJ_FAROL_APRENDEU) {
       if (farolgostoui_abrir_aprendeu) farolgostoui_abrir_aprendeu();
       return;
@@ -12551,6 +12561,7 @@ static AjPreview familiaPreviaOpcao(int op) {
       return AJPV_RASTREIO;
     case AJ_VERSAO_I: case AJ_ATUALIZAR: case AJ_UPDATE_NOTIFICATIONS: case AJ_ENVIAR_LOG: case AJ_GUIA: case AJ_FAROL: case AJ_FAROL_AVISOS:
     case AJ_FAROL_RECOMENDAR: case AJ_FAROL_APRENDEU: case AJ_FAROL_ZERAR: case AJ_FAROL_LLM_SO_ESTA_TV:
+    case AJ_SENSE_SEGURAR_ILHA:
     case AJ_NOVIDADES20: case AJ_DICASCONTROLE: case AJ_APOIAR:
     case AJ_ENVIO_AUTO: case AJ_VAITOCAR: case AJ_VER_REGISTRO: case AJ_LOG_REDE: case AJ_DIAGNOSTICS_QR:
 #ifdef NV_ANDROID

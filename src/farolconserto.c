@@ -126,3 +126,52 @@ const char *farol_conserto_texto(const FarolConserto *c) {
   if (c->estado == FCS_OBSERVANDO) return FT_OBSERVANDO_VIDEO;
   return NULL;
 }
+
+int farol_conserto_acao_automatica(int acao) {
+  switch (acao) {
+    case FAROL_A_PROXIMA_FONTE:
+    case FAROL_A_FONTE_SEM_DV:
+    case FAROL_A_FONTE_SEM_DTS:
+    case FAROL_A_FONTE_MENOR:
+    case FAROL_A_FONTE_OUTRO_FORMATO:
+    case FAROL_A_TROCAR_FAIXA:
+    case FAROL_A_CONVERTER_AUDIO:
+    case FAROL_A_ALIVIAR_REABRIR:
+    case FAROL_A_RECONECTAR_REDE:
+    case FAROL_A_LIMPAR_CACHE:
+    case FAROL_A_BUFFER_MAIOR:
+    case FAROL_A_DESLIGAR_HDR:
+    case FAROL_A_ISOLAR_ADDON:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+const char *farol_conserto_frase_acao(int acao) {
+  switch (acao) {
+    case FAROL_A_PROXIMA_FONTE:
+    case FAROL_A_FONTE_SEM_DV:
+    case FAROL_A_FONTE_SEM_DTS:
+    case FAROL_A_FONTE_MENOR:
+      return FT_SENSE_AUTO_TROCOU_FONTE;
+    case FAROL_A_FONTE_OUTRO_FORMATO:
+      return FT_SENSE_AUTO_OUTRO_FORMATO;
+    case FAROL_A_TROCAR_FAIXA:
+    case FAROL_A_CONVERTER_AUDIO:
+      return FT_SENSE_AUTO_AUDIO;
+    case FAROL_A_ALIVIAR_REABRIR:
+      return FT_SENSE_AUTO_MEMORIA;
+    case FAROL_A_RECONECTAR_REDE:
+    case FAROL_A_LIMPAR_CACHE:
+      return FT_SENSE_AUTO_REDE;
+    case FAROL_A_BUFFER_MAIOR:
+      return FT_SENSE_AUTO_BUFFER;
+    case FAROL_A_DESLIGAR_HDR:
+      return FT_SENSE_AUTO_HDR;
+    case FAROL_A_ISOLAR_ADDON:
+      return FT_SENSE_AUTO_ADDON;
+    default:
+      return FT_SENSE_AUTO_RESOLVIDO;
+  }
+}

@@ -61,6 +61,11 @@
 
 static int aberta, editando;
 static int escolhendoCor, focoCor;   // o seletor da cor de destaque (so os 18 fixos)
+static CentralHoldFn holdFn;
+static int holdCorSense;
+
+void central_ao_segurar(CentralHoldFn fn) { holdFn = fn; }
+void central_segurar_cor_sense(int ativo) { holdCorSense = ativo ? 1 : 0; }
 static int foco;                // botao em foco; == nBotoes e "Editar atalhos"
 static int focoEd;              // item do catalogo em foco na edicao
 // FOCO E INTERRUPTOR EM MOLA por botao (0..1): o anel nao salta de botao em
@@ -358,7 +363,8 @@ static float segurarFracao(Uint32 t) {
 static void segurarAbrir(Uint32 t) {
   chAbriuT = t ? t : 1;
   chCancelaP = 0.0f;
-  central_abrir();
+  if (holdFn) holdFn();
+  else central_abrir();
 }
 
 float central_segurar_progresso(Uint32 agora) {
@@ -370,7 +376,7 @@ float central_segurar_progresso(Uint32 agora) {
     return segurarFracao(chs.tSolta) * (1.0f - anim_suave(f));
   }
   // At the threshold, fade the completed fill as the existing island grows.
-  if (chs.estado == CHS_SEGURADO && aberta && chAbriuT) {
+  if (chs.estado == CHS_SEGURADO && (aberta || holdFn) && chAbriuT) {
     if (anim_politica_reduzida) return agora == chAbriuT ? 1.0f : 0.0f;
     f = (float)(agora - chAbriuT) / (float)CHS_EMENDA_MS;
     return 1.0f - anim_suave(f);
@@ -387,7 +393,8 @@ float central_segurar_progresso(Uint32 agora) {
 void central_segurar_desenhar(GfxRect r, float raio, float a, Uint32 agora) {
   float p = central_segurar_progresso(agora), cr, cg, cb;
   if (p <= 0.0f || a <= 0.0f) return;
-  ajustes_acento(&cr, &cg, &cb);
+  if (holdCorSense) { cr = 0.22f; cg = 0.85f; cb = 0.98f; }
+  else ajustes_acento(&cr, &cg, &cb);
   gfx_recorte(r.x, r.y, r.w * p, r.h);
   gfx_cor(r, raio, cr, cg, cb, a);
   gfx_sem_recorte();

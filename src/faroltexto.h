@@ -349,7 +349,59 @@
   X(GOSTO_USO_CENAS_TV) \
   X(GOSTO_USO_CENAS_SERV) \
   X(GOSTO_USO_VAZIO) \
-  X(GOSTO_USO_NOTA)
+  X(GOSTO_USO_NOTA) \
+  X(SENSE_MARCA) \
+  X(SENSE_PEDIR) \
+  X(SENSE_PEDIR_SUB) \
+  X(SENSE_TRES_PERGUNTAS) \
+  X(SENSE_PARA_AGORA) \
+  X(SENSE_SAUDE_TV) \
+  X(SENSE_TUDO_BEM) \
+  X(SENSE_ADDONS_OK) \
+  X(SENSE_DIAGNOSTICAR) \
+  X(SENSE_VER_MAIS) \
+  X(SENSE_COMPARAR_TOP3) \
+  X(SENSE_REFINAR_LEVE) \
+  X(SENSE_REFINAR_TENSO) \
+  X(SENSE_REFINAR_ANTIGO) \
+  X(SENSE_REFINAR_RECENTE) \
+  X(SENSE_REFINAR_NOTA) \
+  X(SENSE_REFINAR_FORA) \
+  X(SENSE_SERVIDOR_ATIVO) \
+  X(SENSE_SEU_GOSTO) \
+  X(SENSE_DIAG_TITULO) \
+  X(SENSE_AUTO_ARRUMANDO) \
+  X(SENSE_AUTO_RESOLVIDO) \
+  X(SENSE_AUTO_TROCOU_FONTE) \
+  X(SENSE_AUTO_OUTRO_FORMATO) \
+  X(SENSE_AUTO_BUFFER) \
+  X(SENSE_AUTO_HDR) \
+  X(SENSE_AUTO_REDE) \
+  X(SENSE_AUTO_AUDIO) \
+  X(SENSE_AUTO_MEMORIA) \
+  X(SENSE_AUTO_ADDON) \
+  X(AJ_SENSE_SEGURAR) \
+  X(AJ_SENSE_SEGURAR_SENSE) \
+  X(AJ_SENSE_SEGURAR_CENTRAL) \
+  X(SENSE_OV_OUVINDO) \
+  X(SENSE_OV_PRONTO) \
+  X(SENSE_OV_PENSANDO) \
+  X(SENSE_OV_CENTRAL) \
+  X(SENSE_OV_FALAR) \
+  X(SENSE_OV_ENVIAR) \
+  X(SENSE_OV_DESFAZER) \
+  X(SENSE_OV_DESFEITO) \
+  X(SENSE_OV_ABRIR) \
+  X(SENSE_OV_COMPARAR) \
+  X(SENSE_OV_LIMPAR) \
+  X(SENSE_OV_CONCLUIDO) \
+  X(SENSE_OV_BLOQUEADO) \
+  X(SENSE_OV_DICA_RODAPE) \
+  X(SENSE_OV_SUG1) \
+  X(SENSE_OV_SUG2) \
+  X(SENSE_OV_SUG3) \
+  X(SENSE_OV_SUG4) \
+  X(SENSE_OV_SUG5)
 
 // Textos longos de ajuda, guia e consentimento (quebrados em multiplas linhas
 // por txt_bloco; fora de FAROL_FRASES porque nao sao falas curtas de 62 chars
@@ -362,13 +414,14 @@
   X(AJ_FAROL_APRENDEU_DESC) \
   X(AJ_FAROL_ZERAR_DESC) \
   X(AJ_FAROL_LLM_DESC) \
+  X(AJ_SENSE_SEGURAR_DESC) \
   X(GOSTO_CONSENT_SUB) \
   X(GOSTO_CONSENT_NOTA_SO_TV)
 
 // ---------------------------------------------------------- nome e entradas
-#define FT_NOME                "Farol"                 // en: "Beacon"
-#define FT_ABRIR_FAROL         "Abrir o Farol"
-#define FT_GUIA_FAROL_ONDE     "Ajustes › Sobre e ajuda › Farol"
+#define FT_NOME                "Sense"
+#define FT_ABRIR_FAROL         "Abrir o Sense"
+#define FT_GUIA_FAROL_ONDE     "Ajustes › Sobre e ajuda › Sense"
 #define FT_ACHAR_O_QUE_VER     "Achar o que ver"
 #define FT_AJUDA_KICKER        "Ajustes › Ajuda"       // ja existe
 #define FT_BANNER_FALHA        "O último vídeo não abriu · ver o motivo"
@@ -386,8 +439,8 @@
 
 // ------------------------------------------------------------ gatilhos 3.1
 #define FT_PILULA_FALHA        "Algo impediu o vídeo"
-#define FT_ABRE_O_FAROL        "abre o Farol"          // tecla desenhada ao lado
-#define FT_OK_ABRE_O_FAROL     "OK abre o Farol"
+#define FT_ABRE_O_FAROL        "abre o Sense"          // tecla desenhada ao lado
+#define FT_OK_ABRE_O_FAROL     "OK abre o Sense"
 
 // ------------------------------- conserto calado (ALMA 5, issues 20, 33, 34)
 #define FT_FONTE_TROCADA         "A primeira fonte falhou. Troquei para outra em %s."
@@ -550,8 +603,8 @@
 #define FT_VOZ_MIC_TECLADO       "Use o microfone do teclado do sistema."
 
 // ----------------------------------------------------- ajustes e novidades
-#define FT_AVISOS_FAROL      "Avisos do Farol"
-#define FT_AVISOS_FAROL_DESC "O Farol avisa quando o vídeo falha e confirma o conserto."
+#define FT_AVISOS_FAROL      "Avisos do Sense"
+#define FT_AVISOS_FAROL_DESC "O Sense avisa quando o vídeo falha e confirma o conserto."
 #define FT_CARTAO_FAROL      "Acha o que ver em segundos e destrava o vídeo."
 
 // ============================================ gosto (PLANO-GOSTO, issues 35+)
@@ -698,9 +751,9 @@
 #define FT_ACHA_NAO_VIU         "Nenhum deles você viu ainda."   // ja existe
 
 // ---------------------------------- ajustes, acoes e confirmacoes do gosto
-#define FT_GOSTO_APRENDEU       "O que o Farol aprendeu"
+#define FT_GOSTO_APRENDEU       "O que o Sense aprendeu"
 #define FT_GOSTO_ZERAR          "Zerar o gosto"
-#define FT_GOSTO_ZERAR_CONF     "Apagar o que o Farol aprendeu nesta TV?"
+#define FT_GOSTO_ZERAR_CONF     "Apagar o que o Sense aprendeu nesta TV?"
 #define FT_GOSTO_ZERADO         "Gosto zerado."
 #define FT_GOSTO_RECOMENDAR     "Recomendar nesta TV"
 #define FT_GOSTO_LLM_SO_ESTA_TV "Só nesta TV"
@@ -713,7 +766,7 @@
 #define FT_PORQUE_TITULO        "Por que você vai gostar"   // mesmo literal de FT_CMP_PORQUE
 #define FT_GOSTO_NENHUM_AINDA   "Nenhum ainda"
 #define FT_GOSTO_TEMAS          "Temas"
-#define FT_GOSTO_APRENDEU_VAZIO "O Farol ainda não aprendeu preferências neste perfil."
+#define FT_GOSTO_APRENDEU_VAZIO "O Sense ainda não aprendeu preferências neste perfil."
 
 // ----------------------------------------- consentimento do gosto (issue 53)
 #define FT_GOSTO_CONSENT_KICKER     "Gosto"
@@ -735,7 +788,7 @@
 #define FT_GOSTO_NUNCA_INFANTIL     "Qualquer coisa de perfil infantil"
 
 // ----------------------------------------- auditoria de uso local (issue 56)
-#define FT_GOSTO_USO_TITULO         "Uso do Farol nesta TV"
+#define FT_GOSTO_USO_TITULO         "Uso do Sense nesta TV"
 #define FT_GOSTO_USO_VISTAS         "Fileiras vistas"
 #define FT_GOSTO_USO_ABERTAS        "Abertas"
 #define FT_GOSTO_USO_TOCADAS        "Tocadas"
@@ -746,14 +799,69 @@
 #define FT_GOSTO_USO_VAZIO          "Nada contado ainda"
 #define FT_GOSTO_USO_NOTA           "Fica só nesta TV. Zerar o gosto apaga."
 
+// ------------------------------------------ Nuvio Sense (Onda 1, Generative + Auto-heal)
+#define FT_SENSE_MARCA              "Nuvio Sense"
+#define FT_SENSE_PEDIR              "Peça ao Sense"
+#define FT_SENSE_PEDIR_SUB          "Voz, celular ou teclado"
+#define FT_SENSE_TRES_PERGUNTAS     "3 perguntas"
+#define FT_SENSE_PARA_AGORA         "Para agora"
+#define FT_SENSE_SAUDE_TV           "Saúde da TV"
+#define FT_SENSE_TUDO_BEM           "Tudo certo nesta TV agora."
+#define FT_SENSE_ADDONS_OK          "Add-ons e conexão em dia."
+#define FT_SENSE_DIAGNOSTICAR       "Diagnosticar"
+#define FT_SENSE_VER_MAIS           "Ver mais"
+#define FT_SENSE_COMPARAR_TOP3      "Comparar top 3"
+#define FT_SENSE_REFINAR_LEVE       "Mais leve"
+#define FT_SENSE_REFINAR_TENSO      "Mais tenso"
+#define FT_SENSE_REFINAR_ANTIGO     "Mais antigo"
+#define FT_SENSE_REFINAR_RECENTE    "Mais recente"             // ja existe
+#define FT_SENSE_REFINAR_NOTA       "Melhor nota"
+#define FT_SENSE_REFINAR_FORA       "Fora do costume"
+#define FT_SENSE_SERVIDOR_ATIVO     "Servidor ativo"
+#define FT_SENSE_SEU_GOSTO          "Seu gosto"
+#define FT_SENSE_DIAG_TITULO        "Diagnóstico"              // ja existe
+#define FT_SENSE_AUTO_ARRUMANDO     "Sense ajustando o vídeo…"
+#define FT_SENSE_AUTO_RESOLVIDO     "Sense resolveu — voltou a tocar."
+#define FT_SENSE_AUTO_TROCOU_FONTE  "Sense trocou para outra fonte que toca."
+#define FT_SENSE_AUTO_OUTRO_FORMATO "Sense trocou para outro formato compatível."
+#define FT_SENSE_AUTO_BUFFER        "Sense aumentou o buffer e retomou o vídeo."
+#define FT_SENSE_AUTO_HDR           "Sense desligou o HDR neste vídeo."
+#define FT_SENSE_AUTO_REDE          "Sense reconectou a rede e retomou o vídeo."
+#define FT_SENSE_AUTO_AUDIO         "Sense ajustou o som para esta TV."
+#define FT_SENSE_AUTO_MEMORIA       "Sense liberou memória e reabriu o vídeo."
+#define FT_SENSE_AUTO_ADDON         "Sense isolou o add-on lento por 24 h."
+#define FT_AJ_SENSE_SEGURAR         "Segurar botão da ilha"
+#define FT_AJ_SENSE_SEGURAR_SENSE   "Nuvio Sense (falar)"
+#define FT_AJ_SENSE_SEGURAR_CENTRAL "Central de controle"      // ja existe
+#define FT_SENSE_OV_OUVINDO         "Ouvindo… fale ou digite"
+#define FT_SENSE_OV_PRONTO          "Pergunte ou peça uma ação"
+#define FT_SENSE_OV_PENSANDO        "Pensando…"                // ja existe
+#define FT_SENSE_OV_CENTRAL         "Central de controle"      // ja existe
+#define FT_SENSE_OV_FALAR           "Falar"                    // ja existe
+#define FT_SENSE_OV_ENVIAR          "Enviar"                   // ja existe
+#define FT_SENSE_OV_DESFAZER        "Desfazer"                 // ja existe
+#define FT_SENSE_OV_DESFEITO        "Desfeito"                 // ja existe
+#define FT_SENSE_OV_ABRIR           "Abrir"                    // ja existe
+#define FT_SENSE_OV_COMPARAR        "Comparar"                 // ja existe
+#define FT_SENSE_OV_LIMPAR          "Novo pedido"
+#define FT_SENSE_OV_CONCLUIDO       "Feito"                    // ja existe
+#define FT_SENSE_OV_BLOQUEADO       "Indisponível neste perfil"
+#define FT_SENSE_OV_DICA_RODAPE     "↑↓ navegar · OK agir · Voltar fecha"
+#define FT_SENSE_OV_SUG1            "Criar lista de ficção científica"
+#define FT_SENSE_OV_SUG2            "Me lembre às 21h de ver algo"
+#define FT_SENSE_OV_SUG3            "Criar fileira de suspense na Home"
+#define FT_SENSE_OV_SUG4            "Como configurar legendas?"
+#define FT_SENSE_OV_SUG5            "Ativar Dolby Vision"
+
 // --------------------------- textos longos de ajuda, guia e consentimento
 #define FT_GUIA_FAROL_DESC          "Testa a conexão, o cache e a TV para achar por que o vídeo falhou e abrir o conserto ou envio de registro."
 #define FT_QR_CELULAR_SUB           "Aponte a câmera do celular. Mesma rede Wi-Fi, vale por 5 minutos."   // ja existe
 #define FT_AJ_FAROL_RECOMENDAR_DESC "Mostra fileiras e motivos personalizados para este perfil nesta TV. Desligar tira as fileiras na hora e para de registrar sinais."
-#define FT_AJ_FAROL_APRENDEU_DESC   "Mostra os gêneros, pessoas e temas que o Farol identificou como favoritos deste perfil."
-#define FT_AJ_FAROL_ZERAR_DESC      "Apaga o que o Farol aprendeu e as pendências deste perfil nesta TV."
+#define FT_AJ_FAROL_APRENDEU_DESC   "Mostra os gêneros, pessoas e temas que o Sense identificou como favoritos deste perfil."
+#define FT_AJ_FAROL_ZERAR_DESC      "Apaga o que o Sense aprendeu e as pendências deste perfil nesta TV."
 #define FT_AJ_FAROL_LLM_DESC        "Ligado por padrão: tudo do gosto fica só nesta TV. Desligar permite usar o servidor com consentimento (indisponível no perfil infantil)."
-#define FT_GOSTO_CONSENT_SUB        "Você escolhe se o Farol pode montar fileiras e dicas usando o servidor."
+#define FT_AJ_SENSE_SEGURAR_DESC    "Escolhe o que abre ao segurar CH+ (botão da ilha): Nuvio Sense já ouvindo ou a Central de Controle."
+#define FT_GOSTO_CONSENT_SUB        "Você escolhe se o Nuvio Sense pode montar fileiras e dicas usando o servidor."
 #define FT_GOSTO_CONSENT_NOTA_SO_TV "\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo."
 
 // faroltexto_aceita (src/faroltexto.c): o filtro do texto livre "x" que o LLM

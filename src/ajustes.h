@@ -79,6 +79,7 @@ void ajustes_abrir_na_secao(int s);
 // O "Reconectar" do modal do Trakt na ilha (02/10): pousa na linha do Trakt,
 // onde o OK comeca o pareamento.
 void ajustes_abrir_no_trakt(void);
+void ajustes_abrir_no_gosto(void);
 // Fontes e addons > Escolha da fonte, na linha "Espera pelos add-ons": o destino
 // do OK na explicacao da espera na ilha do player (#202).
 void ajustes_abrir_na_espera_fonte(void);
@@ -1016,6 +1017,8 @@ void ajustes_farol_avisos_definir(int ligado);
 int  ajustes_farol_recomendar(void);
 void ajustes_farol_recomendar_definir(int ligado);
 int  ajustes_farol_llm_ativo(void);
+// Onda 2: 0 = Nuvio Sense (falar), 1 = Central de controle ao segurar CH+.
+int  ajustes_segurar_ilha(void);
 #endif
 
 // External audio uses the webOS converter; disabled by default.

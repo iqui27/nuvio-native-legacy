@@ -1328,6 +1328,70 @@ int cat_remover_fileiras_prefixo(const char *dirArte, const char *prefixo) {
   return tiradas;
 }
 
+int cat_remover_fileira_chave(const char *chave) {
+  static CatFileira manter[CAT_FIL_MAX];
+  int r, m = 0, tiradas = 0;
+  if (!chave || !chave[0]) return 0;
+  catTravar();
+  for (r = 0; r < nFils && r < CAT_FIL_MAX; r++) {
+    if (!strcmp(fils[r].chave, chave)) tiradas++;
+    else manter[m++] = fils[r];
+  }
+  pthread_mutex_unlock(&pubTrava);
+  if (!tiradas) return 0;
+  cat_republicar_fileiras(manter, m);
+  return 1;
+}
+
+int cat_publicar_fileira_extra(const CatFileira *meta, const CatItem *novos, int nNovos) {
+  static CatFileira ajust[CAT_FIL_MAX];
+  CatItem *novo;
+  CatFileira f;
+  int novoN, baseIni, r, v = 0, pos = 0, sub = 0;
+  if (!meta || !meta->chave[0] || !novos || nNovos < 1) return 0;
+  catTravar();
+  if (n + nNovos > CAT_MAX) nNovos = CAT_MAX - n;
+  if (nNovos < 1) { pthread_mutex_unlock(&pubTrava); return 0; }
+  baseIni = n;
+  novoN = n + nNovos;
+  novo = malloc(sizeof(CatItem) * (size_t)novoN);
+  if (!novo) { pthread_mutex_unlock(&pubTrava); return 0; }
+  if (n > 0) memcpy(novo, itens, sizeof(CatItem) * (size_t)n);
+  memcpy(&novo[baseIni], novos, sizeof(CatItem) * (size_t)nNovos);
+  for (r = 0; r < nNovos; r++) {
+    if (novos[r].poster[0]) arte_reserva_registrar(novos[r].poster, novos[r].imdb, 1);
+    if (novos[r].backdrop[0]) arte_reserva_registrar(novos[r].backdrop, novos[r].imdb, 0);
+  }
+  aposentar(itens);
+  __atomic_store_n(&itens, novo, __ATOMIC_RELEASE);
+  nAlocado = novoN;
+  pthread_mutex_lock(&epTrava);
+  garantirFaixas(nAlocado);
+  pthread_mutex_unlock(&epTrava);
+  __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
+
+  f = *meta;
+  f.base[0] = 0;
+  f.ini = baseIni;
+  f.n = nNovos;
+  for (r = 0; r < nFils && r < CAT_FIL_MAX; r++) {
+    if (!strcmp(fils[r].chave, f.chave)) { ajust[v++] = f; sub = 1; }
+    else ajust[v++] = fils[r];
+  }
+  if (!sub && v < CAT_FIL_MAX) {
+    pos = (v > 0 && !strcmp(ajust[0].chave, "continue_watching")) ? 1 : 0;
+    memmove(ajust + pos + 1, ajust + pos, sizeof ajust[0] * (size_t)(v - pos));
+    ajust[pos] = f;
+    v++;
+  }
+  nFils = 0;
+  for (r = 0; r < v && r < CAT_FIL_MAX; r++) fils[r] = ajust[r];
+  nFils = v;
+  revisaoSobe(); mudou();
+  pthread_mutex_unlock(&pubTrava);
+  return 1;
+}
+
 void cat_home_fresca(long long quando) {
   __atomic_store_n(&homeFrescaEm, quando, __ATOMIC_RELEASE);
 }

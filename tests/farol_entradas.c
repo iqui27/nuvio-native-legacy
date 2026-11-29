@@ -173,12 +173,12 @@ int main(int argc, char **argv) {
       assert(strstr(res[idx].caminho, "Sobre e ajuda") != NULL);
       assert(strcmp(res[idx].icone, "aj_info") == 0);
     }
-    // Em ingles tambem traduz para "Beacon" sem editar idioma_*.h.
+    // Em ingles tambem traduz para "Sense" sem editar idioma_*.h.
     valor[AJ_IDIOMA] = IDIOMA_EN + 1;
     {
-      int idx = buscarFarol("beacon", res, AJ_N);
+      int idx = buscarFarol("sense", res, AJ_N);
       assert(idx >= 0);
-      assert(strcmp(res[idx].titulo, "Beacon") == 0);
+      assert(strcmp(res[idx].titulo, "Sense") == 0);
     }
     valor[AJ_IDIOMA] = IDIOMA_PT + 1;
   }

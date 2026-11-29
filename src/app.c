@@ -42,6 +42,8 @@
 #include "faroltexto.h"
 #include "farolcompor.h"
 #include "farolescolha_rede.h"
+#include "senseacao.h"
+#include "senseui.h"
 extern __attribute__((weak)) int player_pediu_farol_acao(void);
 extern __attribute__((weak)) void farol_sessao_reiniciar(void);
 extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
@@ -194,6 +196,12 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "perdifio.h"
 #include "player.h"
 #include "farolacao_rede.h"
+#include "farolanel.h"
+#include "farolconserto.h"
+#include "farolacao_fonte.h"
+#include "farolacao_audio.h"
+#include "farolacao_addon.h"
+#include "farolilha.h"
 #include "dvtela.h"
 #include "legsync.h"
 #include "badges.h"
@@ -259,6 +267,12 @@ void app_abrir_titulo(const char *imdb) {
 }
 
 void app_abrir_sessao_sala(void) { salaui_abrir(); }
+void app_abrir_sense(const char *frase, int iniciarOuvindo) {
+  if (!app_central_pode()) return;
+  if (central_aberta()) central_fechar();
+  if (frase && frase[0]) senseui_abrir_frase(frase);
+  else senseui_abrir(iniciarOuvindo);
+}
 
 static int aguardandoFonte;
 // ESCOLHA AUTOMATICA COM A LISTA AINDA ENCHENDO (#221). A busca publica cada
@@ -586,6 +600,11 @@ static int    antPreAuto, antPreTent;
 static Uint32 antPreDesde;
 static void limparFonteVOD(void);
 static int tocarParteGuardada(void);   // partes.h, mais abaixo
+static int senseTentarAutoHeal(int motivo);
+static void senseAvancarConserto(Uint32 agora);
+static void senseCancelarConserto(void);
+static int farolExecutarAcaoApp(int acao, int persistir);
+static void farolReabrirMesmaFonte(void);
 // FONTE PROVOU TOCAR: a posicao andou >= 2 s reais nesta candidata, seja qual for
 // a duracao da midia e o estado de aguardandoFonte (automatica, manual, aberta
 // antes do veredito). E a UNICA porta da marca de fonte morta: so se grava com
@@ -1058,6 +1077,7 @@ const char *app_tela_nome(void) {
     "login", "escolha-perfil", "home", "explorar", "guia", "busca", "biblioteca", "perfil",
     "ajustes", "diagnostico", "player", "social", "addons", "agenda", "livetv-diag", "plugins", "caca", "esportes"
   };
+  if (senseui_aberto()) return "sense";
   if (stream_folha_aberta()) return "fontes";
   if (episodios_aberto()) return "episodios";
   if (faixas_aberta()) return "faixas";
@@ -1077,7 +1097,7 @@ static int sidebar_permitida(void) {
 #ifdef NV_TOUCH_UI
 static int sidebarToquePode(void) {
   return layout_modo_mobile() && sidebar_permitida() && !menu_aberto() && !player_aberto() &&
-         !central_aberta() && !ilha_modal_aberto() && !celb_aberto() &&
+         !central_aberta() && !senseui_aberto() && !ilha_modal_aberto() && !celb_aberto() &&
          !ctx_aberto() && !spainel_aberto() && app_central_pode();
 }
 static void sidebarToqueAbrirTela(Tela origem) {
@@ -3333,6 +3353,7 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
   else { memset(&escolhida, 0, sizeof escolhida); fonte = -1; }
   s = &escolhida;
   aguardandoFonte = 0;
+  senseCancelarConserto();
   limparFonteVOD();
   { const CatItem *ci = cat_item(titulo); serie = ci && !strcmp(ci->tipo, "series"); }
   reabrirGuardar(titulo);
@@ -4284,6 +4305,7 @@ static void tentarProximaFonteVOD(void) {
   }
   if (fonteVODTentativas >= VOD_FONTE_MAX_TENTATIVAS ||
       stream_proxima_vod(atual) < 0) {
+    if (senseTentarAutoHeal(motivo)) return;
     printf("[fonte] automatico VOD sem proxima candidata (motivo=%d, %d de %d)\n",
            motivo, fonteVODTentativas, VOD_FONTE_MAX_TENTATIVAS);
     fonteVODAutomatica = 0;
@@ -4335,6 +4357,7 @@ static void tocarCanal(const CatItem *it) {
   ni = cat_indice_por_imdb(it->imdb);
   if (ni < 0) ni = cat_acrescentar(it);
   if (ni < 0) return;
+  senseCancelarConserto();
   limparFonteVOD();
   if (player_aberto() || player_retido()) player_encerrar();
   diagnostico_cancelar_vazao();
@@ -4820,6 +4843,11 @@ static void perfilAbrirSessao(int antes) {
   perfilSessaoAplicada = sessao;
 }
 
+static void onSegurarIlha(void) {
+  if (ajustes_segurar_ilha() == 0) senseui_abrir(1);
+  else central_abrir();
+}
+
 int app_iniciar(const char *dirArte) {
   aioui_arte(dirArte);
   esportesui_recursos(dirArte);
@@ -4922,6 +4950,10 @@ int app_iniciar(const char *dirArte) {
   recomenda_iniciar();
   arranque_etapa("app_iniciar/ilhasinais_iniciar");
   ilhasinais_iniciar();  // a saude da rede passa a ouvir os pedidos (ilha, 02/10)
+  farolacao_audio_quando_reabrir(farolReabrirMesmaFonte);
+  resolver_ao_executar_extra(farolExecutarAcaoApp);
+  senseacao_iniciar();
+  central_ao_segurar(onSegurarIlha);
   arranque_etapa("app_iniciar/atividade_iniciar");
   atividade_iniciar();   // a fila de POST /v1/atividade que nao saiu (atividade.h)
   diario_dono(sessao_usuario());   // arquivo de outra conta nao e lido
@@ -5529,8 +5561,9 @@ void app_evento(const SDL_Event *e) {
   // O painel de envio do registro (Ajustes > Enviar registro, ou o "Enviar
   // agora" do painel): modal, come o teclado enquanto aberto.
   if (registro_envio_evento(e)) return;
-  // A CENTRAL DE CONTROLE (central.h, CH+ segurado) e uma camada: aberta, come
-  // o teclado todo, por cima do player, das folhas e das ilhas.
+  // A CENTRAL DE CONTROLE e o NUVIO SENSE OVERLAY (central.h / senseui.h):
+  // abertos, comem o teclado todo por cima do player, das folhas e das ilhas.
+  if (senseui_aberto()) { senseui_evento(e); return; }
   if (central_aberta()) { central_evento(e); return; }
   // WATCH TOGETHER (juntosui.h): a folha, o cartao da sala, a pergunta de
   // sair e a regua de reacoes sao camadas; e o OK segurado no player e dela.
@@ -5642,9 +5675,14 @@ void app_evento(const SDL_Event *e) {
       // vinculada a tentativa diagnosticada.
       player_abrir_externo_tentativa(resolver_tentativa_externo());
     } else if (rped == RESOLVER_PEDIU_FAROL) {
-      // FAROL34B: o resolver so decidiu a acao; a execucao (rede, cache,
-      // buffer, HDR, reabertura do video) mora toda em farolacao_rede.
-      farolacao_rede_executar(resolver_pedido_acao(), resolver_pedido_persistir());
+      // FAROL34B + Sense: rede/cache/buffer/HDR vai direto para farolacao_rede;
+      // fonte/audio/isolamento extra usa resolver_executar_extra (app.c).
+      int ra = resolver_pedido_acao(), rp = resolver_pedido_persistir();
+      if (ra == FAROL_A_RECONECTAR_REDE || ra == FAROL_A_LIMPAR_CACHE ||
+          ra == FAROL_A_BUFFER_MAIOR || ra == FAROL_A_DESLIGAR_HDR)
+        farolacao_rede_executar(ra, rp);
+      else
+        resolver_executar_extra(ra, rp);
     }
     if (resolver_pediu_abrir(&rpedAcha)) {
       if (abrirFarolPedido(&rpedAcha)) {
@@ -6234,6 +6272,7 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
   {
     const Stream *s = stream_item(fonte);
     if (manual) {
+      if (manual == 1) senseCancelarConserto();
       if (partes_sessao_lista() || parteFase != PF_NADA) {
         char alvoP[64];
         if (player_aberto()) { alvoPlayer(alvoP, sizeof alvoP); partes_ponto_esquecer(alvoP, sessao_usuario(), perfis_ativo()); }
@@ -6325,6 +6364,161 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
 
 static void tocarFonteEscolhida(int fonte, int manual) {
   tocarFonteInterno(fonte, manual, 0, -1.0);
+}
+
+static FarolConserto senseConserto;
+static int senseConsertoMotivo;
+static int senseConsertoTitulo = -1;
+
+static void senseCancelarConserto(void) {
+  if (farol_conserto_estado(&senseConserto) != FCS_OCIOSO)
+    farol_conserto_cancelar(&senseConserto);
+  senseConsertoMotivo = 0;
+  senseConsertoTitulo = -1;
+}
+
+static void farolReabrirMesmaFonte(void) {
+  int atual = stream_atual();
+  if (atual < 0 || !stream_item(atual)) return;
+  double pos = video_pronto() ? video_pos() : fonteFalhaPos;
+  if (!(pos >= 0.0 && isfinite(pos))) pos = player_posicao_seg();
+  if (!(pos >= 0.0 && isfinite(pos))) pos = -1.0;
+  tocarFonteInterno(atual, 0, 1, pos);
+}
+
+static int farolExecutarAcaoApp(int acao, int persistir) {
+  if (farolacao_fonte_acao_valida(acao))
+    return farolacao_fonte_executar(acao, persistir);
+  if (acao == FAROL_A_CONVERTER_AUDIO || acao == FAROL_A_TROCAR_FAIXA ||
+      acao == FAROL_A_ALIVIAR_REABRIR) {
+    FarolFatos f;
+    farol_fatos_ler(&f);
+    return farolacao_audio_executar(acao, &f);
+  }
+  if (farolacao_rede_acao_valida(acao))
+    return farolacao_rede_executar(acao, persistir);
+  if (acao == FAROL_A_ISOLAR_ADDON) {
+    int r = farolacao_addon_isolar_lento();
+    if (r == FAAD_OK && player_aberto() && !player_id_canal()[0]) {
+      if (!farolacao_fonte_executar(FAROL_A_PROXIMA_FONTE, 0)) {
+        player_voltar_a_esperar();
+        buscarParaPlayerModo(1);
+        aguardandoFonte = 1;
+      }
+      return 1;
+    }
+    return r == FAAD_OK ? 1 : 0;
+  }
+  return 0;
+}
+
+static void senseEscalarErroVOD(int motivo) {
+  fonteVODAutomatica = 0;
+  if (motivo == 2 || motivo == 3)
+    player_erro_fonte_motivo(i18n(motivo == 2 ? "A fonte não respondeu a tempo."
+                                              : "A fonte respondeu, mas não entregou dados suficientes."),
+        i18n("Confira Ajustes > Esta TV > Teste de velocidade e veja se o arquivo é menor que o tamanho recomendado antes de relatar um problema de travamento."));
+  else
+    player_erro_fonte();
+  folhaParaTocar = 1;
+  nomeParaFolha();
+  stream_folha_abrir();
+  stream_folha_contexto(i18n("Abra Fontes para escolher outra opção ou recarregar."));
+}
+
+static void senseAvancarConserto(Uint32 agora) {
+  int st = farol_conserto_estado(&senseConserto);
+  if (st == FCS_OCIOSO) return;
+  if ((!player_aberto() && !player_retido()) || player_id_canal()[0] ||
+      (senseConsertoTitulo >= 0 && player_indice() != senseConsertoTitulo)) {
+    senseCancelarConserto();
+    return;
+  }
+  int passo = farol_conserto_passo(&senseConserto, agora);
+  if (passo == FCP_CONSERTOU) {
+    int a = farol_conserto_acao(&senseConserto);
+    player_toast_ex(i18n(farol_conserto_frase_acao(a)), 5000u, "aj_sparkles", 0);
+    (void)farolilha_conserto(a, 1);
+    senseCancelarConserto();
+  } else if (passo == FCP_EXECUTAR_ALT) {
+    int altAcao = farol_conserto_acao(&senseConserto);
+    int ok = farolExecutarAcaoApp(altAcao, 0);
+    if (ok && (altAcao == FAROL_A_LIMPAR_CACHE || altAcao == FAROL_A_RECONECTAR_REDE))
+      farolReabrirMesmaFonte();
+    if (ok) {
+      player_voltar_a_esperar();
+      player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", 0);
+    } else {
+      int m = senseConsertoMotivo;
+      senseCancelarConserto();
+      senseEscalarErroVOD(m);
+    }
+  } else if (passo == FCP_ESCALAR) {
+    int m = senseConsertoMotivo;
+    senseCancelarConserto();
+    senseEscalarErroVOD(m);
+  }
+}
+
+static int senseTentarAutoHeal(int motivo) {
+  if (player_id_canal()[0] || !player_aberto() || player_quer_sair()) return 0;
+  Uint32 agora = SDL_GetTicks();
+  int st = farol_conserto_estado(&senseConserto);
+  if (st == FCS_OBSERVANDO) {
+    player_registrar_erro_farol_silencioso();
+    senseAvancarConserto(agora);
+    return farol_conserto_estado(&senseConserto) == FCS_OBSERVANDO ? 1 : 0;
+  }
+  if (st == FCS_ESCALOU) return 0;
+  player_registrar_erro_farol_silencioso();
+  int sint = (motivo == 2 || motivo == 3 || motivo == 4) ? RES_S_TRAVA : RES_S_NAO_COMECA;
+  farol_julgar(sint);
+  const FarolVeredito *v = farol_veredito();
+  int acao = (v && v->regra) ? v->regra->acao : FAROL_A_NENHUMA;
+  int alt = (v && v->regra) ? v->regra->acaoAlt : FAROL_A_NENHUMA;
+  if (!farol_conserto_acao_automatica(acao)) {
+    if (farol_conserto_acao_automatica(alt)) {
+      acao = alt;
+      alt = FAROL_A_NENHUMA;
+    } else {
+      acao = FAROL_A_NENHUMA;
+    }
+  }
+  if (!farol_conserto_acao_automatica(alt) || alt == acao) alt = FAROL_A_NENHUMA;
+  if (acao == FAROL_A_NENHUMA) acao = FAROL_A_FONTE_OUTRO_FORMATO;
+  if (alt == FAROL_A_NENHUMA && motivo == 3 && !farolacao_rede_buffer_maior_ativo())
+    alt = FAROL_A_BUFFER_MAIOR;
+  else if (alt == FAROL_A_NENHUMA && acao != FAROL_A_FONTE_OUTRO_FORMATO)
+    alt = FAROL_A_FONTE_OUTRO_FORMATO;
+  if (!farol_conserto_iniciar(&senseConserto, acao, alt, agora, farolanel_seq())) return 0;
+  int execOk = farolExecutarAcaoApp(acao, 0);
+  if (!execOk && alt != FAROL_A_NENHUMA && farol_conserto_acao_automatica(alt)) {
+    farol_conserto_cancelar(&senseConserto);
+    if (!farol_conserto_iniciar(&senseConserto, alt, FAROL_A_NENHUMA, agora, farolanel_seq()))
+      return 0;
+    acao = alt;
+    execOk = farolExecutarAcaoApp(acao, 0);
+  }
+  if (!execOk && acao != FAROL_A_BUFFER_MAIOR && motivo == 3 && !farolacao_rede_buffer_maior_ativo()) {
+    farol_conserto_cancelar(&senseConserto);
+    acao = FAROL_A_BUFFER_MAIOR;
+    if (!farol_conserto_iniciar(&senseConserto, acao, FAROL_A_NENHUMA, agora, farolanel_seq()))
+      return 0;
+    execOk = farolExecutarAcaoApp(acao, 0);
+  }
+  if (!execOk) {
+    farol_conserto_cancelar(&senseConserto);
+    return 0;
+  }
+  if (acao == FAROL_A_LIMPAR_CACHE || acao == FAROL_A_RECONECTAR_REDE)
+    farolReabrirMesmaFonte();
+  senseConsertoMotivo = motivo;
+  senseConsertoTitulo = player_indice();
+  player_voltar_a_esperar();
+  player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", 0);
+  printf("[sense] auto-heal iniciou acao=%d alt=%d motivo=%d\n", acao, alt, motivo);
+  fflush(stdout);
+  return 1;
 }
 
 // WATCH TOGETHER: o titulo que a sala pediu (convidado entrando, ou a sala
@@ -6475,7 +6669,37 @@ void app_atualizar(float dt, Uint32 agora) {
   // Pausa entre quadros medida uma vez, antes de qualquer tela perguntar se o
   // OK segurado venceu (segurar.h, #387).
   segurar_quadro(agora);
+  central_segurar_cor_sense(ajustes_segurar_ilha() == 0);
   central_atualizar(dt, agora);
+  senseui_atualizar(dt, agora);
+  if (senseui_pediu_central()) central_abrir();
+  {
+    char simdb[64] = "";
+    int sCatIdx = -1;
+    if (senseui_pediu_titulo(simdb, sizeof simdb, &sCatIdx) && simdb[0])
+      app_abrir_titulo(simdb);
+  }
+  {
+    int sComp[3], sNc = senseui_pediu_comparar(sComp, 3);
+    if (sNc >= 2) farolcompara_abrir_titulos(sComp, sNc, NULL, 0);
+  }
+  {
+    char sTela[48] = "";
+    if (senseui_pediu_tela(sTela, sizeof sTela)) {
+      if (!strcmp(sTela, "diagnostico")) resolver_abrir_diagnostico();
+      else if (!strcmp(sTela, "central")) central_abrir();
+      else if (!strcmp(sTela, "ajustes")) {
+        if (tela == TELA_AJUSTES) ajustes_iniciar();
+        else { trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
+      } else if (!strcmp(sTela, "explorar")) {
+        trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
+      } else if (!strcmp(sTela, "agenda")) {
+        trocarTela(TELA_AGENDA); menu_definir_destino(MENU_AGENDA);
+      } else if (!strcmp(sTela, "biblioteca")) {
+        trocarTela(TELA_BIBLIOTECA); menu_definir_destino(MENU_BIBLIOTECA);
+      }
+    }
+  }
   estatvivo_atualizar(agora);
   // OK na vitrine da tela de descanso (descanso.h): abre o titulo, so com a
   // Home na frente. Em outra tela o OK so acordou.
@@ -7145,6 +7369,29 @@ void app_atualizar(float dt, Uint32 agora) {
   if (spainel_pediu_agenda()) {
     if (spainel_aberto()) spainel_fechar();
     trocarTela(TELA_AGENDA); menu_definir_destino(MENU_AGENDA);
+  }
+  { int sArg = 0, sAcao = spainel_pediu_sense(&sArg);
+    if (sAcao) {
+      if (spainel_aberto()) spainel_fechar();
+      if (sAcao == SP_SENSE_PEDIR) {
+        senseui_abrir(1);
+      } else if (sAcao == SP_SENSE_PERGUNTAS) {
+        trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
+        explorar_abrir_sense(EX_SENSE_PERGUNTAS, 0);
+      } else if (sAcao == SP_SENSE_VER_MAIS) {
+        trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
+        explorar_abrir_sense(EX_SENSE_ACHAR, sArg);
+      } else if (sAcao == SP_SENSE_COMPARAR) {
+        int idxs[3], n = spainel_sense_comparar_indices(idxs, 3);
+        if (n >= 2) farolcompara_abrir_titulos(idxs, n, NULL, 0);
+      } else if (sAcao == SP_SENSE_DIAGNOSTICAR) {
+        resolver_abrir_diagnostico();
+      } else if (sAcao == SP_SENSE_GOSTO) {
+        ajustes_abrir_no_gosto();
+        if (tela == TELA_AJUSTES) ajustes_iniciar();
+        else { trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
+      }
+    }
   }
   if (tela==TELA_HOME && home_pediu_social()) {
     trocarTela(TELA_AJUSTES);menu_definir_destino(MENU_AJUSTES);
@@ -8506,6 +8753,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
   renovarVodInterrompido();
   tentarProximaFonteVOD();
+  senseAvancarConserto(agora);
   lembrarAutomatica();
   bingeDaFonteAtual();
   lembrarTocando();
@@ -8615,6 +8863,19 @@ void app_atualizar(float dt, Uint32 agora) {
       avisos_enviar_registro_atual();
       player_toast(i18n(FT_ENVIANDO), 3500u);
       if (farol_registrar_resultado) farol_registrar_resultado(fa, 1);
+    } else if (fa > 0) {
+      int ok = farolExecutarAcaoApp(fa, 0);
+      if (ok) {
+        if (farol_sessao_reiniciar) farol_sessao_reiniciar();
+        if (fa == FAROL_A_LIMPAR_CACHE || fa == FAROL_A_RECONECTAR_REDE) {
+          player_voltar_a_esperar();
+          farolReabrirMesmaFonte();
+        } else if (fa == FAROL_A_TROCAR_FAIXA) {
+          player_limpar_erro_fonte();
+        } else {
+          player_voltar_a_esperar();
+        }
+      }
     }
   }
 
@@ -9312,7 +9573,7 @@ static int relogioCamadaAberta(void) {
 int app_home_recebe_teclas(void) {
   return app_na_home() && !relogioCamadaAberta() &&
       !ctx_aberto() && !menu_aberto() && !spainel_aberto() && !vertudo_aberta() &&
-      !central_aberta() && !ilha_modal_aberto() && !celb_aberto() && !spot_aberto() &&
+      !central_aberta() && !senseui_aberto() && !ilha_modal_aberto() && !celb_aberto() && !spot_aberto() &&
       !registro_aberto() && !registro_envio_aberto() && !estatvivo_aberto() &&
       !avisos_aberto() && !teclado_aberto() && !texto_sistema_aberto() &&
       !faixas_aberta() && !episodios_aberto() && !stream_folha_aberta() &&
@@ -9709,6 +9970,13 @@ void app_desenhar(Uint32 agora) {
 #endif
     ilha_desenhar(agora);
   }
+  if (senseui_aberto()) {
+    float osd = gfx_osd_mult, hdr = gfx_hdr_ui;
+    gfx_osd_mult = gfx_hdr_ui = 1.0f;
+    CAMADA_SE(senseui_aberto());
+    senseui_desenhar(agora);
+    gfx_osd_mult = osd; gfx_hdr_ui = hdr;
+  }
   // AS DICAS DO CONTROLE por ultimo, por cima de tudo: a dica abre o
   // componente DE VERDADE pelo caminho normal (spainel, Spotlight, Central
   // e o menu do cartaz ja foram desenhados acima) e esta camada so soma o
@@ -9729,7 +9997,7 @@ int app_zap_ativo(void) {
   return (tela == TELA_PLAYER || player_mini_ativo()) && player_id_canal()[0];
 }
 int app_central_pode(void) {
-  if (central_aberta()) return 1;   // o CH+ que fecha passa pelo mesmo caminho
+  if (central_aberta() || senseui_aberto()) return 1;   // o CH+ que fecha passa pelo mesmo caminho
   return tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL && login_concluido() &&
          perfilsel_concluido() && !registro_aberto() && !spot_aberto() &&
          !teclado_aberto() && !diagnostico_intro_aberto() && !novidades20_aberto() &&
@@ -9744,6 +10012,7 @@ void app_encerrar(void) {
   farolsinal_sair();     // modelo, estado e fichas do Farol vao para o disco
   farolcompor_encerrar();
   farolescolha_rede_encerrar();
+  senseacao_encerrar();
   preparoInvalidar();
   proximopreparo_encerrar();
   if (fioFonteVivo) {
@@ -9764,6 +10033,7 @@ void app_encerrar(void) {
     atomic_store_explicit(&fonteJob.estado, FJOB_IDLE, memory_order_release);
   }
   aguardandoFonte = 0;
+  senseCancelarConserto();
   limparFonteVOD();
   player_encerrar();
   perdifio_encerrar();   // "O que eu perdi?": cancela o POST ao Gemini e junta o fio

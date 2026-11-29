@@ -20,6 +20,7 @@ farol_home_fileiras(CatItem *lote, int *n, int cap,
                     CatFileira *fils, int *nFils, int capFils);
 extern __attribute__((weak)) int farol_ativo(void);
 extern __attribute__((weak)) unsigned farol_selo(void);
+extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 #include "homeestado.h"
 #include "sessao.h"
 #include "colecoes.h"
@@ -3158,6 +3159,23 @@ static void posicionarFarolPadrao(CatFileira *fil, int n) {
     memmove(fil + para + 1, fil + para, sizeof *fil * (size_t)(n - 1 - para));
     fil[para] = f;
   }
+  // Fileiras de usuario criadas pelo Nuvio Sense ("sense_usr_*"): sem lugar
+  // salvo no snapshot, entram logo apos as recomendacoes / Continuar assistindo.
+  for (int u = 0; u < n; u++) {
+    int i, para = 0;
+    CatFileira f;
+    if (strncmp(fil[u].chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1)) continue;
+    if (homeestado_contexto_valido() && homeestado_ordem_fileira(fil[u].chave) >= 0) continue;
+    for (i = 0; i < n; i++) {
+      if (!strcmp(fil[i].chave, "continue_watching") ||
+          !strcmp(fil[i].chave, "farol_gosto1"))
+        if (i + 1 > para) para = i + 1;
+    }
+    if (u <= para) continue;
+    f = fil[u];
+    memmove(fil + para + 1, fil + para, sizeof *fil * (size_t)(u - para));
+    fil[para] = f;
+  }
 }
 
 static void ordenarPorSnapshot(CatFileira *fil, int n) {
@@ -5878,7 +5896,7 @@ static void *montar(void *u) {
   // em cima, ja recusa reanexar a chave farol_ antiga. Nao gasta o limite:
   // o teto conta so Decl de add-on; o teto das farol_ e CAT_FIL_MAX (com a
   // vaga do Continuar em voo preservada, como acima).
-  GARANTE(FAROL_HOME_ITENS);
+  GARANTE(FAROL_HOME_ITENS + FAROL_USR_FIL_MAX * FAROL_USR_FIL_ITENS);
   if (farol_home_fileiras)
     farol_home_fileiras(lote, &n, cap, filsLote, &nFilsLote,
                         nContinuar ? CAT_FIL_MAX : CAT_FIL_MAX - 1);
@@ -6302,6 +6320,8 @@ void desc_remontar_fileiras(void) {
           !cf_fixada(fixa->chave + sizeof CF_PREFIXO - 1)) continue;
       if (!strncmp(fixa->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1) &&
           (!ativoFarol || fixa->farolSelo != seloFarol)) continue;
+      if (!strncmp(fixa->chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1) &&
+          !(farol_fileira_usuario_ativa && farol_fileira_usuario_ativa(fixa->chave))) continue;
       if (!fixa->base[0]) saidaFil[nOut++] = filsMontadas[i];
     }
   }

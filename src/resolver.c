@@ -285,6 +285,11 @@ int resolver_pedido(void) {
 // Validos so no turno em que resolver_pedido() devolve RESOLVER_PEDIU_FAROL.
 int resolver_pedido_acao(void) { return pedidoAcao; }
 int resolver_pedido_persistir(void) { return pedidoPersistir; }
+static ResolverExtraFn extraFn;
+void resolver_ao_executar_extra(ResolverExtraFn fn) { extraFn = fn; }
+int resolver_executar_extra(int acao, int persistir) {
+  return extraFn ? extraFn(acao, persistir) : 0;
+}
 
 int resolver_pediu_abrir(FarolAchaPedido *pedido) {
   if (farolachaui_pediu_abrir(pedido)) return 1;
@@ -452,6 +457,14 @@ static int acao_farol_map(int a) {
     case FAROL_A_ABRIR_FONTES:      return A_FONTES;
     case FAROL_A_ABRIR_DEBRID:
     case FAROL_A_RECONECTAR_DEBRID: return A_DEBRID;
+    case FAROL_A_PROXIMA_FONTE:
+    case FAROL_A_FONTE_SEM_DV:
+    case FAROL_A_FONTE_SEM_DTS:
+    case FAROL_A_FONTE_MENOR:
+    case FAROL_A_FONTE_OUTRO_FORMATO: return ff.temOutraFonte > 0 ? A_FAROL : A_NADA;
+    case FAROL_A_CONVERTER_AUDIO:   return ff.conversaoPossivel > 0 ? A_FAROL : A_NADA;
+    case FAROL_A_TROCAR_FAIXA:      return ff.outraFaixa > 0 ? A_FAROL : A_NADA;
+    case FAROL_A_ALIVIAR_REABRIR:   return ff.memLivreMB > 0 ? A_FAROL : A_NADA;
     case FAROL_A_RECONECTAR_REDE:
     case FAROL_A_LIMPAR_CACHE:
     case FAROL_A_BUFFER_MAIOR:
@@ -682,9 +695,9 @@ static float grade_h(void) {
   int linhas = (RES_S_FAROL_N + 1) / 2;
   return (float)linhas * SINT_H + (float)(linhas - 1) * SINT_GAP;
 }
-// "Achar o que ver" e da #25: ate ela ligar, a coluna aparece reservada e fora
-// do foco (nada de cartao que nao faz o que promete, nem beco sem saida).
-static int achar_disponivel(void) { return 1; }
+// "Achar o que ver" fica oculto quando aberto como Diagnostico limpo.
+static int soDiagnostico;
+static int achar_disponivel(void) { return !soDiagnostico; }
 
 // Linhas da coluna "Achar o que ver": as 4 intencoes e, com o assistente, o
 // 5o item (mais justas para caber no painel da grade).
@@ -705,7 +718,8 @@ static int montar(Item *it) {
   int n = 0, i;
   origem();
   if (fase == RESOLVER_FASE_SINTOMA) {
-    float w = (GRADE_W - 24.0f) / 2.0f, y0 = grade_y();
+    float gw = achar_disponivel() ? GRADE_W : 1680.0f;
+    float w = (gw - 24.0f) / 2.0f, y0 = grade_y();
     char lista[96];
     if (tem_banner()) poe(it, &n, B_BANNER, MARGEM, 300.0f, 1680.0f, 108.0f);
     for (i = 0; i < RES_S_FAROL_N; i++)
@@ -1048,11 +1062,18 @@ static void abrir(void) {
 }
 
 void resolver_abrir(void) {
+  soDiagnostico = 0;
   abrir();
   if (farolconsent_deve_perguntar() == 1) farolconsentui_abrir();
 }
+void resolver_abrir_diagnostico(void) {
+  soDiagnostico = 1;
+  abrir();
+  farolconsentui_fechar();
+}
 void resolver_abrir_sintoma(int s) {
   if (ehCanal()) return;
+  soDiagnostico = 1;
   abrir();
   farolconsentui_fechar();
   if (s >= 0 && s < RES_S_N) cadeia_iniciar(s);
@@ -1460,7 +1481,8 @@ static void painel(GfxRect r, float raioPx, float a) {
 }
 
 static void cabecalho(const char *kick, const char *tit, const char *sub, float a) {
-  txt_em(TXT_CAPTION, kick, ox + MARGEM, oy + 96.0f, 1500.0f, 150, 156, 168, a);
+  gfx_cor((GfxRect){ ox + MARGEM, oy + 101.0f, 8.0f, 8.0f }, 0.5f, 0.07f, 0.95f, 1.00f, 0.92f * a);
+  txt_em(TXT_CAPTION, kick, ox + MARGEM + 16.0f, oy + 96.0f, 1484.0f, 150, 156, 168, a);
   txt_em(TXT_NOV_TITULO, tit, ox + MARGEM, oy + 128.0f, 1680.0f, 248, 249, 252, a);
   txt_bloco(TXT_V2_26, sub, 186, 192, 204, ox + MARGEM, oy + 206.0f, 1500.0f, 34.0f, 0.9f * a, 2);
 }
@@ -1505,7 +1527,7 @@ static void desenha_sintoma(float a) {
     }
   }
   // Coluna direita: "Achar o que ver" (#25) com as 4 intencoes focaveis.
-  { static const FarolAchaTipo TIPO[4] = { FA_CURTO, FA_NAO_VI, FA_RETOMAR, FA_SURPRESA };
+  if (achar_disponivel()) { static const FarolAchaTipo TIPO[4] = { FA_CURTO, FA_NAO_VI, FA_RETOMAR, FA_SURPRESA };
     GfxRect r = { ox + ACHAR_X, oy + grade_y(), ACHAR_W, grade_h() };
     int k;
     painel(r, 28.0f, a);
@@ -1789,11 +1811,18 @@ void resolver_desenhar(Uint32 agora) {
   float escAnt = gfx_escala();
   gfx_escala_sair(resolver_escala());
   origem();
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.051f, 0.051f, 0.051f, entrada);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.036f, 0.041f, 0.058f, 0.96f * entrada);
   if (farolconsentui_aberto()) {
     farolconsentui_desenhar(ox, oy, a);
     gfx_escala_sair(escAnt);
     return;
+  }
+  {
+    float bx = ox + MARGEM, bw = 1680.0f * 0.25f;
+    gfx_cor((GfxRect){ bx,            oy + 64.0f, bw, 2.0f }, 0.0f, 0.07f, 0.95f, 1.00f, 0.75f * a);
+    gfx_cor((GfxRect){ bx + bw,       oy + 64.0f, bw, 2.0f }, 0.0f, 0.24f, 0.55f, 1.00f, 0.75f * a);
+    gfx_cor((GfxRect){ bx + bw * 2.0f,oy + 64.0f, bw, 2.0f }, 0.0f, 0.61f, 0.36f, 1.00f, 0.75f * a);
+    gfx_cor((GfxRect){ bx + bw * 3.0f,oy + 64.0f, bw, 2.0f }, 0.0f, 0.89f, 0.30f, 1.00f, 0.75f * a);
   }
   if (farolvozui_ativo()) farolvozui_desenhar(ox, oy, a, agora);
   else if (fase == RESOLVER_FASE_SINTOMA) desenha_sintoma(a);

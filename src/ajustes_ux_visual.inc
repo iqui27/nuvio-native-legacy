@@ -341,7 +341,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_ESPACO: return "aj_database";
     case AJ_TEX_MB: return "aj_memory-stick";
     case AJ_GUIA: return "aj_book-open";
-    case AJ_FAROL: case AJ_FAROL_AVISOS: case AJ_FAROL_APRENDEU: return "aj_farol";
+    case AJ_FAROL: case AJ_FAROL_AVISOS: case AJ_FAROL_APRENDEU: case AJ_SENSE_SEGURAR_ILHA: return "aj_farol";
     case AJ_FAROL_RECOMENDAR: return "aj_sliders-horizontal";
     case AJ_FAROL_ZERAR: return "aj_rotate-cw";
     case AJ_FAROL_LLM_SO_ESTA_TV: return "aj_shield";

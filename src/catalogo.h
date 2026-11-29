@@ -305,6 +305,7 @@ int  cat_home_fresca_valida(long long agora, int validadeS);
 // nunca as publica do disco (so aparecem quando a volta as reentrega), e a
 // home precomputada nunca as reaproveita.
 #define CAT_PREFIXO_FAROL "farol_"
+#define CAT_PREFIXO_SENSE_USR "sense_usr_"
 // Tira da tela e do cache em disco do perfil ATUAL as fileiras cuja chave
 // comeca com `prefixo`; o resto do snapshot fica. Os itens nao saem do vetor.
 // Chamar antes de a identidade mudar (saida da conta), senao a gravacao vai
@@ -578,6 +579,10 @@ void cat_trocar_continuar(const CatItem *lista, int qtd);
 // entao sobe a contagem. Os itens nao se movem, entao as janelas continuam
 // validas o tempo todo.
 void cat_republicar_fileiras(const CatFileira *fils, int nNovas);
+// Publica (ou substitui pela mesma chave) uma fileira extra sem perder o lote
+// publicado da rede; remove exatamente uma chave da tela (sem apagar outras).
+int  cat_publicar_fileira_extra(const CatFileira *meta, const CatItem *novos, int nNovos);
+int  cat_remover_fileira_chave(const char *chave);
 
 // Assinatura do que a home desenha (fileiras + identidade dos itens). A
 // descoberta compara a do candidato com a da tela e SO publica se mudou.

@@ -426,3 +426,4 @@
   0, // Sessao pelo celular: acao, sem valor
   0, /* Nuvio Casa, use a helper: On */
   1, /* Nuvio Casa, help other TVs: Off */
+  0, /* senseSegurarIlhaLocal: 0 = Nuvio Sense (falar), 1 = Central de controle */

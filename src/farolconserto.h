@@ -107,4 +107,9 @@ int  farol_conserto_acoes(const FarolConserto *c);    // acoes gastas na falha
 // observa, NULL nos demais. Literal de faroltexto.h (quem desenha aplica i18n).
 const char *farol_conserto_texto(const FarolConserto *c);
 
+// 1 = acao executavel nos bastidores pelo auto-heal; 0 = requer entrada da pessoa.
+int         farol_conserto_acao_automatica(int acao);
+// Frase pronta do Nuvio Sense anunciando o que foi resolvido automaticamente.
+const char *farol_conserto_frase_acao(int acao);
+
 #endif

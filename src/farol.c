@@ -70,6 +70,11 @@ extern __attribute__((weak)) int32_t farolgosto_peso(const FarolGosto *g, int di
                                                      int32_t id, uint16_t dia);
 extern __attribute__((weak)) const char *mapa_tema_nome(const char *kw);
 extern __attribute__((weak)) void ilhaacao_abrir_sessao(void);
+extern __attribute__((weak)) char *dados_ler(const char *nome);
+extern __attribute__((weak)) int dados_gravar(const char *nome, const char *conteudo);
+extern __attribute__((weak)) int dados_apagar(const char *nome);
+extern __attribute__((weak)) int cat_publicar_fileira_extra(const CatFileira *meta, const CatItem *novos, int nNovos);
+extern __attribute__((weak)) int cat_remover_fileira_chave(const char *chave);
 int home_fileiras_na_tela(void);
 const char *app_tela_nome(void);
 int recomenda_pessoa_canonica(const char *id, char *dst, size_t tam);
@@ -910,6 +915,8 @@ int farol_fileira(const char *chave) {
 // compor pode demorar, mas travaCena (a do motivo/desenho) fica tomada so
 // nas copias curtas — o desenho nao espera a cena inteira sair.
 static pthread_mutex_t travaCompor = PTHREAD_MUTEX_INITIALIZER;
+static void emitirUsrFileiras_(CatItem *lote, int *n, int cap,
+                               CatFileira *fils, int *nFils, int capFils);
 static void home_fileiras_(CatItem *lote, int *n, int cap,
                            CatFileira *fils, int *nFils, int capFils) {
   static struct {
@@ -1053,6 +1060,7 @@ void farol_home_fileiras(CatItem *lote, int *n, int cap,
                          CatFileira *fils, int *nFils, int capFils) {
   pthread_mutex_lock(&travaCompor);
   home_fileiras_(lote, n, cap, fils, nFils, capFils);
+  emitirUsrFileiras_(lote, n, cap, fils, nFils, capFils);
   pthread_mutex_unlock(&travaCompor);
 }
 
@@ -1188,9 +1196,12 @@ static int mesmaObraImdb(const char *a, const char *b) {
   return la == lb && !strncmp(a, b, la);
 }
 
+static void usrLimparMem_(void);
+
 void farol_esquecer(void) {
   limparUndoRecusa();
   invalidar();
+  usrLimparMem_();
   farol_sessao_reiniciar();
   farolcompor_trocar_perfil();
   farolconsent_esquecer();
@@ -1885,3 +1896,286 @@ void farol_teste_fatos(const FarolFatos *f) {
   pthread_mutex_unlock(&travaDiag);
 }
 #endif
+
+// --- Fileiras criadas pelo usuario via Nuvio Sense (Onda 2) ----------------
+typedef struct {
+  int          ativa;
+  char         chave[32];
+  char         titulo[96];
+  int          nItens;
+  FarolUsrItem it[FAROL_USR_FIL_ITENS];
+} FarolUsrFil;
+
+static pthread_mutex_t travaUsr = PTHREAD_MUTEX_INITIALIZER;
+static FarolUsrFil     usrFil[FAROL_USR_FIL_MAX];
+static int             usrPerfil = -1;
+static unsigned        usrSeq = 0;
+
+static void usrSanearCampo_(char *dst, size_t cap, const char *src) {
+  size_t w = 0;
+  if (!dst || !cap) return;
+  if (!src) { dst[0] = 0; return; }
+  for (size_t i = 0; src[i] && w + 1 < cap; i++) {
+    unsigned char c = (unsigned char)src[i];
+    if (c == '\t' || c == '\n' || c == '\r') dst[w++] = ' ';
+    else dst[w++] = (char)c;
+  }
+  dst[w] = 0;
+}
+
+static void usrNomeArq_(int perfil, char *dst, size_t cap) {
+  if (perfil <= 0) snprintf(dst, cap, "sense-fileiras.txt");
+  else snprintf(dst, cap, "sense-fileiras-p%d.txt", perfil);
+}
+
+static void usrLimparMem_(void) {
+  pthread_mutex_lock(&travaUsr);
+  memset(usrFil, 0, sizeof usrFil);
+  usrPerfil = -1;
+  pthread_mutex_unlock(&travaUsr);
+}
+
+static void usrCarregarSePrecisoLocked_(int perfil) {
+  char nome[48], *txt, *p;
+  int cur = -1;
+  if (usrPerfil == perfil) return;
+  memset(usrFil, 0, sizeof usrFil);
+  usrPerfil = perfil;
+  if (!dados_ler) return;
+  usrNomeArq_(perfil, nome, sizeof nome);
+  txt = dados_ler(nome);
+  if (!txt) return;
+  p = txt;
+  while (*p) {
+    char *nl = strchr(p, '\n');
+    if (nl) *nl = 0;
+    if (!strncmp(p, "ROW\t", 4)) {
+      char *c1 = p + 4;
+      char *c2 = strchr(c1, '\t');
+      if (c2) {
+        *c2++ = 0;
+        if (!strncmp(c1, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1)) {
+          for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+            if (!usrFil[k].ativa) {
+              cur = k;
+              usrFil[k].ativa = 1;
+              snprintf(usrFil[k].chave, sizeof usrFil[k].chave, "%s", c1);
+              snprintf(usrFil[k].titulo, sizeof usrFil[k].titulo, "%s", c2);
+              unsigned v = (unsigned)strtoul(c1 + sizeof CAT_PREFIXO_SENSE_USR - 1, NULL, 10);
+              if (v >= usrSeq) usrSeq = v + 1;
+              break;
+            }
+          }
+        }
+      }
+    } else if (!strncmp(p, "ITEM\t", 5) && cur >= 0 && usrFil[cur].nItens < FAROL_USR_FIL_ITENS) {
+      FarolUsrItem *dst = &usrFil[cur].it[usrFil[cur].nItens];
+      char *cols[7] = {0};
+      char *s = p + 5;
+      int nc = 0;
+      while (nc < 7) {
+        cols[nc++] = s;
+        char *tb = strchr(s, '\t');
+        if (!tb) break;
+        *tb = 0;
+        s = tb + 1;
+      }
+      if (nc >= 3 && cols[0][0] && cols[2][0]) {
+        snprintf(dst->imdb, sizeof dst->imdb, "%s", cols[0]);
+        snprintf(dst->tipo, sizeof dst->tipo, "%s", cols[1][0] ? cols[1] : "movie");
+        snprintf(dst->titulo, sizeof dst->titulo, "%s", cols[2]);
+        if (cols[3]) snprintf(dst->poster, sizeof dst->poster, "%s", cols[3]);
+        if (cols[4]) snprintf(dst->backdrop, sizeof dst->backdrop, "%s", cols[4]);
+        if (cols[5]) snprintf(dst->genero, sizeof dst->genero, "%s", cols[5]);
+        if (cols[6]) snprintf(dst->meta, sizeof dst->meta, "%s", cols[6]);
+        usrFil[cur].nItens++;
+      }
+    }
+    if (!nl) break;
+    p = nl + 1;
+  }
+  free(txt);
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
+    if (usrFil[k].ativa && usrFil[k].nItens < 1) usrFil[k].ativa = 0;
+}
+
+static void usrGravarLocked_(int perfil) {
+  char nome[48];
+  int ativos = 0;
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
+    if (usrFil[k].ativa && usrFil[k].nItens > 0) ativos++;
+  usrNomeArq_(perfil, nome, sizeof nome);
+  if (!ativos) {
+    if (dados_apagar) dados_apagar(nome);
+    return;
+  }
+  if (!dados_gravar) return;
+  size_t cap = (size_t)ativos * (256 + FAROL_USR_FIL_ITENS * 1400) + 64;
+  char *buf = malloc(cap);
+  if (!buf) return;
+  size_t u = 0;
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+    if (!usrFil[k].ativa || usrFil[k].nItens < 1) continue;
+    int w = snprintf(buf + u, cap - u, "ROW\t%s\t%s\n", usrFil[k].chave, usrFil[k].titulo);
+    if (w > 0 && (size_t)w < cap - u) u += (size_t)w;
+    for (int i = 0; i < usrFil[k].nItens; i++) {
+      const FarolUsrItem *it = &usrFil[k].it[i];
+      w = snprintf(buf + u, cap - u, "ITEM\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+                   it->imdb, it->tipo, it->titulo, it->poster, it->backdrop, it->genero, it->meta);
+      if (w > 0 && (size_t)w < cap - u) u += (size_t)w;
+    }
+  }
+  buf[u] = 0;
+  dados_gravar(nome, buf);
+  free(buf);
+}
+
+static void usrPreencherCatItem_(const FarolUsrItem *src, CatItem *dst) {
+  int idx = cat_indice_por_imdb(src->imdb);
+  if (idx >= 0 && cat_copiar_item(idx, dst) && !strcmp(dst->imdb, src->imdb))
+    return;
+  memset(dst, 0, sizeof *dst);
+  snprintf(dst->imdb, sizeof dst->imdb, "%s", src->imdb);
+  snprintf(dst->tipo, sizeof dst->tipo, "%s", src->tipo[0] ? src->tipo : "movie");
+  snprintf(dst->titulo, sizeof dst->titulo, "%s", src->titulo);
+  snprintf(dst->poster, sizeof dst->poster, "%s", src->poster);
+  snprintf(dst->backdrop, sizeof dst->backdrop, "%s", src->backdrop);
+  snprintf(dst->genero, sizeof dst->genero, "%s", src->genero);
+  snprintf(dst->meta, sizeof dst->meta, "%s", src->meta);
+}
+
+int farol_fileira_usuario_criar(const char *titulo, const FarolUsrItem *itens,
+                                 int n, char *chaveOut, size_t chaveCap) {
+  int perfil, slot = -1, ni = 0;
+  FarolUsrFil nova;
+  if (chaveOut && chaveCap) chaveOut[0] = 0;
+  if (seguro_perfil_ativo() || !titulo || !titulo[0] || !itens || n < 1) return 0;
+  memset(&nova, 0, sizeof nova);
+  nova.ativa = 1;
+  usrSanearCampo_(nova.titulo, sizeof nova.titulo, titulo);
+  if (!nova.titulo[0]) return 0;
+  for (int i = 0; i < n && ni < FAROL_USR_FIL_ITENS; i++) {
+    if (!itens[i].imdb[0] || !itens[i].titulo[0]) continue;
+    usrSanearCampo_(nova.it[ni].imdb, sizeof nova.it[ni].imdb, itens[i].imdb);
+    usrSanearCampo_(nova.it[ni].tipo, sizeof nova.it[ni].tipo, itens[i].tipo[0] ? itens[i].tipo : "movie");
+    usrSanearCampo_(nova.it[ni].titulo, sizeof nova.it[ni].titulo, itens[i].titulo);
+    usrSanearCampo_(nova.it[ni].poster, sizeof nova.it[ni].poster, itens[i].poster);
+    usrSanearCampo_(nova.it[ni].backdrop, sizeof nova.it[ni].backdrop, itens[i].backdrop);
+    usrSanearCampo_(nova.it[ni].genero, sizeof nova.it[ni].genero, itens[i].genero);
+    usrSanearCampo_(nova.it[ni].meta, sizeof nova.it[ni].meta, itens[i].meta);
+    ni++;
+  }
+  if (ni < 1) return 0;
+  nova.nItens = ni;
+
+  perfil = perfis_ativo();
+  pthread_mutex_lock(&travaUsr);
+  usrCarregarSePrecisoLocked_(perfil);
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
+    if (!usrFil[k].ativa) { slot = k; break; }
+  if (slot < 0) {
+    if (cat_remover_fileira_chave && usrFil[0].chave[0])
+      cat_remover_fileira_chave(usrFil[0].chave);
+    memmove(&usrFil[0], &usrFil[1], sizeof usrFil[0] * (FAROL_USR_FIL_MAX - 1));
+    slot = FAROL_USR_FIL_MAX - 1;
+  }
+  snprintf(nova.chave, sizeof nova.chave, "%s%u", CAT_PREFIXO_SENSE_USR, usrSeq++);
+  usrFil[slot] = nova;
+  usrGravarLocked_(perfil);
+  pthread_mutex_unlock(&travaUsr);
+
+  if (chaveOut && chaveCap) snprintf(chaveOut, chaveCap, "%s", nova.chave);
+
+  if (cat_publicar_fileira_extra && !fil_oculta(nova.chave)) {
+    CatFileira cf;
+    CatItem cat[FAROL_USR_FIL_ITENS];
+    memset(&cf, 0, sizeof cf);
+    snprintf(cf.chave, sizeof cf.chave, "%s", nova.chave);
+    snprintf(cf.titulo, sizeof cf.titulo, "%s", nova.titulo);
+    for (int i = 0; i < nova.nItens; i++)
+      usrPreencherCatItem_(&nova.it[i], &cat[i]);
+    cat_publicar_fileira_extra(&cf, cat, nova.nItens);
+  }
+  return 1;
+}
+
+int farol_fileira_usuario_remover(const char *chave) {
+  int perfil, achou = 0;
+  if (!chave || !chave[0]) return 0;
+  perfil = perfis_ativo();
+  pthread_mutex_lock(&travaUsr);
+  usrCarregarSePrecisoLocked_(perfil);
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+    if (usrFil[k].ativa && !strcmp(usrFil[k].chave, chave)) {
+      usrFil[k].ativa = 0;
+      achou = 1;
+    }
+  }
+  if (achou) usrGravarLocked_(perfil);
+  pthread_mutex_unlock(&travaUsr);
+  if (achou && cat_remover_fileira_chave) cat_remover_fileira_chave(chave);
+  return achou;
+}
+
+int farol_fileira_usuario_n(void) {
+  int perfil = perfis_ativo(), c = 0;
+  if (seguro_perfil_ativo()) return 0;
+  pthread_mutex_lock(&travaUsr);
+  usrCarregarSePrecisoLocked_(perfil);
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
+    if (usrFil[k].ativa && usrFil[k].nItens > 0) c++;
+  pthread_mutex_unlock(&travaUsr);
+  return c;
+}
+
+int farol_fileira_usuario_ativa(const char *chave) {
+  int perfil, ok = 0;
+  if (seguro_perfil_ativo() || !chave || !chave[0] || fil_oculta(chave)) return 0;
+  perfil = perfis_ativo();
+  pthread_mutex_lock(&travaUsr);
+  usrCarregarSePrecisoLocked_(perfil);
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+    if (usrFil[k].ativa && usrFil[k].nItens > 0 && !strcmp(usrFil[k].chave, chave)) {
+      ok = 1;
+      break;
+    }
+  }
+  pthread_mutex_unlock(&travaUsr);
+  return ok;
+}
+
+static void emitirUsrFileiras_(CatItem *lote, int *n, int cap,
+                               CatFileira *fils, int *nFils, int capFils) {
+  FarolUsrFil copia[FAROL_USR_FIL_MAX];
+  int perfil;
+  if (!lote || !n || !fils || !nFils || seguro_perfil_ativo()) return;
+  perfil = perfis_ativo();
+  pthread_mutex_lock(&travaUsr);
+  usrCarregarSePrecisoLocked_(perfil);
+  memcpy(copia, usrFil, sizeof copia);
+  pthread_mutex_unlock(&travaUsr);
+
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+    CatFileira *cf;
+    int dup = 0;
+    if (!copia[k].ativa || copia[k].nItens < 1) continue;
+    if (fil_oculta(copia[k].chave)) continue;
+    for (int j = 0; j < *nFils; j++)
+      if (!strcmp(fils[j].chave, copia[k].chave)) { dup = 1; break; }
+    if (dup) continue;
+    if (*nFils >= capFils || *n >= cap) break;
+    cf = &fils[*nFils];
+    memset(cf, 0, sizeof *cf);
+    snprintf(cf->chave, sizeof cf->chave, "%s", copia[k].chave);
+    snprintf(cf->titulo, sizeof cf->titulo, "%s", copia[k].titulo);
+    cf->ini = *n;
+    cf->n = 0;
+    for (int i = 0; i < copia[k].nItens && *n < cap; i++) {
+      usrPreencherCatItem_(&copia[k].it[i], &lote[*n]);
+      (*n)++;
+      cf->n++;
+    }
+    if (cf->n > 0) (*nFils)++;
+    else memset(cf, 0, sizeof *cf);
+  }
+}
