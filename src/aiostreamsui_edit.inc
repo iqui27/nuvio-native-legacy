@@ -319,7 +319,27 @@ static void startSubTextKbd(int kind, const char *path, const char *titulo, cons
   entrada = kind;
 }
 
-static void startQueryPedido(int op) {
+static void startSubPhoneInput(int kind, const char *path, const char *titulo, const char *dica,
+                               int maxLen, const char *inicial) {
+  if (!aio_transporte_permite_edicao()) {
+    snprintf(mensagem, sizeof mensagem, "%s", i18n("Edição autenticada indisponível neste transporte (.wgt)."));
+    return;
+  }
+  snprintf(subInputPath, sizeof subInputPath, "%s", path ? path : "");
+  if (celular_disponivel() && !teclado_aberto() && celular_abrir(titulo)) {
+    subInputKind = kind;
+    entrada = 30;
+    snprintf(mensagem, sizeof mensagem, "%s", i18n("Envie pelo celular usando o QR na tela."));
+    return;
+  }
+  startSubTextKbd(kind, path, titulo, dica, maxLen, 0, inicial);
+}
+
+static void startQueryPedidoArg(int op, const char *arg) {
+  if (!aio_transporte_permite_edicao()) {
+    snprintf(mensagem, sizeof mensagem, "%s", i18n("Edição autenticada indisponível neste transporte (.wgt)."));
+    return;
+  }
   const char *ep = apiBase[0] ? apiBase : host;
   if (!ep[0]) return;
   if (rateCooldownRemaining(ep, 1, SDL_GetTicks()) > 0) return;
@@ -336,6 +356,7 @@ static void startQueryPedido(int op) {
   snprintf(p->base, sizeof p->base, "%s", base);
   snprintf(p->host, sizeof p->host, "%s", host);
   snprintf(p->apiBase, sizeof p->apiBase, "%s", ep);
+  if (arg && *arg) snprintf(p->id, sizeof p->id, "%s", arg);
   snprintf(p->auth, sizeof p->auth, "%s", configAuth);
   snprintf(p->authOrigin, sizeof p->authOrigin, "%s", configOrigin);
   snprintf(p->authApiBase, sizeof p->authApiBase, "%s", configApiBase);
@@ -349,6 +370,8 @@ static void startQueryPedido(int op) {
   dispatchPedido(p);
   pthread_mutex_unlock(&trava);
 }
+
+static void startQueryPedido(int op) { startQueryPedidoArg(op, NULL); }
 
 static int nodeContainsAnySecret(const AioJsonNode *n, int depth) {
   if (!n || depth > 8) return 0;
@@ -829,6 +852,230 @@ static int countContaExportRows(void) {
   return cnt;
 }
 
+static int isProxyForced(void) {
+  return editState.statusCat && editState.statusCat->loaded && editState.statusCat->proxyForced == 1;
+}
+
+static int guardProxyWritable(void) {
+  if (isProxyForced()) {
+    snprintf(mensagem, sizeof mensagem, "%s", i18n("Bloqueado pela instância (proxy.forced)."));
+    return 0;
+  }
+  return 1;
+}
+
+typedef struct { const char *label, *path, *placeholder; int kind; } SelSyncSpec;
+// kind: 0 = URL/string array, 1 = SEL {expression,enabled}, 2 = Regex {name,pattern}/str, 3 = RankedRegex, 4 = RankedSEL
+static const SelSyncSpec kSelSyncSpecs[] = {
+  {"SEL obrigatórias (required)", "requiredStreamExpressions", "resolution == '2160p'", 1},
+  {"SEL incluídas (included)", "includedStreamExpressions", "cached == true", 1},
+  {"SEL excluídas (excluded)", "excludedStreamExpressions", "size > 50000000000", 1},
+  {"SEL preferidas (preferred)", "preferredStreamExpressions", "hdr && atmos", 1},
+  {"Regex obrigatórias (required)", "requiredRegexPatterns", "(?i)dublado", 2},
+  {"Regex incluídas (included)", "includedRegexPatterns", "(?i)web-dl", 2},
+  {"Regex excluídas (excluded)", "excludedRegexPatterns", "(?i)camrip", 2},
+  {"Regex preferidas (preferred)", "preferredRegexPatterns", "(?i)remux", 2},
+  {"Regex ranqueadas (ranked)", "rankedRegexPatterns", "(?i)hdr10", 3},
+  {"SEL ranqueadas (ranked)", "rankedStreamExpressions", "cached ? 100 : 0", 4},
+  {"Sobrescritas Regex (overrides)", "regexOverrides", "(?i)pt-br", 2},
+  {"Sobrescritas SEL (overrides)", "selOverrides", "audioTags contains 'Atmos'", 1},
+  {"Sync Regex incluídas (URLs)", "syncedIncludedRegexUrls", "https://...", 0},
+  {"Sync Regex excluídas (URLs)", "syncedExcludedRegexUrls", "https://...", 0},
+  {"Sync Regex preferidas (URLs)", "syncedPreferredRegexUrls", "https://...", 0},
+  {"Sync SEL incluídas (URLs)", "syncedIncludedStreamExpressionUrls", "https://...", 0},
+  {"Sync SEL excluídas (URLs)", "syncedExcludedStreamExpressionUrls", "https://...", 0},
+  {"Sync SEL preferidas (URLs)", "syncedPreferredStreamExpressionUrls", "https://...", 0}
+};
+enum { NUM_SEL_SYNC_SPECS = (int)(sizeof kSelSyncSpecs / sizeof kSelSyncSpecs[0]) };
+
+static const char *syncListPath(int g) {
+  if (g == 100) return "proxy.proxiedServices";
+  if (g == 101) return "proxy.proxiedAddons";
+  if (g < 0 || g >= NUM_SEL_SYNC_SPECS) g = 0;
+  return kSelSyncSpecs[g].path;
+}
+static const char *syncListLabel(int g) {
+  if (g == 100) return i18n("Proxy · Serviços roteados");
+  if (g == 101) return i18n("Proxy · Add-ons roteados");
+  if (g < 0 || g >= NUM_SEL_SYNC_SPECS) g = 0;
+  return i18n(kSelSyncSpecs[g].label);
+}
+static int syncListKind(int g) {
+  if (g >= 0 && g < NUM_SEL_SYNC_SPECS) return kSelSyncSpecs[g].kind;
+  return 0;
+}
+static const char *syncListHint(int g) {
+  if (g == 100) return "realdebrid";
+  if (g == 101) return "torrentio";
+  if (g >= 0 && g < NUM_SEL_SYNC_SPECS) return kSelSyncSpecs[g].placeholder;
+  return "";
+}
+
+enum { PB_BOOL = 0, PB_INT, PB_STR };
+typedef struct { const char *label, *path, *ic; int kind, defVal; } PlaybackSpec;
+static const PlaybackSpec kPlaybackSpecs[] = {
+  {"Failover automático (failover.enabled)", "failover.enabled", "aj_rotate-cw", PB_BOOL, 0},
+  {"Tempo limite de failover (ms)", "failover.timeout", "aj_clock", PB_INT, 15000},
+  {"Cache e reprodução (cacheAndPlay)", "cacheAndPlay.enabled", "aj_database", PB_BOOL, 0},
+  {"AutoPlay (autoPlay)", "autoPlay.enabled", "aj_gauge", PB_BOOL, 0},
+  {"Pré-carregar streams (preloadStreams)", "preloadStreams.enabled", "aj_layers", PB_BOOL, 0},
+  {"Pré-cache próximo episódio (precacheNextEpisode)", "precacheNextEpisode", "aj_tv", PB_BOOL, 0},
+  {"Pré-cache de stream único (precacheSingleStream)", "precacheSingleStream", "aj_film", PB_BOOL, 0},
+  {"Seletor de pré-cache (precacheSelector)", "precacheSelector", "aj_type", PB_STR, 0},
+  {"Aviso Você ainda está aí? (areYouStillThere)", "areYouStillThere.enabled", "aj_clock", PB_BOOL, 0},
+  {"Estatísticas (statistics.enabled)", "statistics.enabled", "aj_activity", PB_BOOL, 0},
+  {"Ocultar erros de add-ons (hideErrors)", "hideErrors", "aj_info", PB_BOOL, 0}
+};
+enum { NUM_PLAYBACK_SPECS = (int)(sizeof kPlaybackSpecs / sizeof kPlaybackSpecs[0]) };
+
+typedef struct { char condition[96]; int nAddons; } EditGroupInfo;
+static int readGroupList(EditGroupInfo *out, int max) {
+  size_t len = 0; const char *src = editViewSrc(&len);
+  if (!src || !len || !out || max <= 0) return 0;
+  AioJsonArena a; AioJsonDoc d;
+  if (!aiojson_arena_init(&a, 256 * 1024)) return 0;
+  int n = 0;
+  if (aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root) {
+    const AioJsonNode *arr = aiojson_path(d.root, "groups.groupings");
+    if (arr && arr->type == AIOJSON_ARRAY) {
+      for (const AioJsonElem *el = arr->u.arr.first; el && n < max; el = el->next) {
+        if (!el->val || el->val->type != AIOJSON_OBJECT) continue;
+        memset(&out[n], 0, sizeof out[n]);
+        aiojson_node_str(aiojson_obj_get(el->val, "condition"), out[n].condition, sizeof out[n].condition);
+        const AioJsonNode *ads = aiojson_obj_get(el->val, "addons");
+        if (ads && ads->type == AIOJSON_ARRAY) out[n].nAddons = (int)ads->u.arr.count;
+        n++;
+      }
+    }
+  }
+  aiojson_arena_free(&a);
+  return n;
+}
+
+typedef struct { char name[64], condition[96]; int enabled; } EditVariantInfo;
+static int readVariantList(EditVariantInfo *out, int max) {
+  size_t len = 0; const char *src = editViewSrc(&len);
+  if (!src || !len || !out || max <= 0) return 0;
+  AioJsonArena a; AioJsonDoc d;
+  if (!aiojson_arena_init(&a, 256 * 1024)) return 0;
+  int n = 0;
+  if (aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root) {
+    const AioJsonNode *arr = aiojson_path(d.root, "variants");
+    if (arr && arr->type == AIOJSON_ARRAY) {
+      for (const AioJsonElem *el = arr->u.arr.first; el && n < max; el = el->next) {
+        if (!el->val || el->val->type != AIOJSON_OBJECT) continue;
+        memset(&out[n], 0, sizeof out[n]);
+        out[n].enabled = 1;
+        aiojson_node_str(aiojson_obj_get(el->val, "name"), out[n].name, sizeof out[n].name);
+        aiojson_node_str(aiojson_obj_get(el->val, "condition"), out[n].condition, sizeof out[n].condition);
+        aiojson_node_bool(aiojson_obj_get(el->val, "enabled"), &out[n].enabled);
+        if (!out[n].name[0]) snprintf(out[n].name, sizeof out[n].name, "variant_%d", n + 1);
+        n++;
+      }
+    }
+  }
+  aiojson_arena_free(&a);
+  return n;
+}
+
+typedef struct { char id[48], name[64]; int enabled; } EditAgentInfo;
+static int readClientAgentList(EditAgentInfo *out, int max) {
+  size_t len = 0; const char *src = editViewSrc(&len);
+  if (!src || !len || !out || max <= 0) return 0;
+  AioJsonArena a; AioJsonDoc d;
+  if (!aiojson_arena_init(&a, 256 * 1024)) return 0;
+  int n = 0;
+  if (aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root) {
+    const AioJsonNode *arr = aiojson_path(d.root, "clientAgents");
+    if (arr && arr->type == AIOJSON_ARRAY) {
+      for (const AioJsonElem *el = arr->u.arr.first; el && n < max; el = el->next) {
+        if (!el->val) continue;
+        memset(&out[n], 0, sizeof out[n]);
+        out[n].enabled = 1;
+        if (el->val->type == AIOJSON_STRING) {
+          aiojson_node_str(el->val, out[n].name, sizeof out[n].name);
+        } else if (el->val->type == AIOJSON_OBJECT) {
+          aiojson_node_str(aiojson_obj_get(el->val, "id"), out[n].id, sizeof out[n].id);
+          aiojson_node_str(aiojson_obj_get(el->val, "name"), out[n].name, sizeof out[n].name);
+          aiojson_node_bool(aiojson_obj_get(el->val, "enabled"), &out[n].enabled);
+        }
+        if (!out[n].name[0]) snprintf(out[n].name, sizeof out[n].name, "%s", out[n].id[0] ? out[n].id : "client");
+        n++;
+      }
+    }
+  }
+  aiojson_arena_free(&a);
+  return n;
+}
+
+static int countMatchingPresets(const char *needle) {
+  if (!needle || !*needle) return 0;
+  int found = 0;
+  EditPresetInfo prs[64]; int pn = readPresetList(prs, 64);
+  for (int i = 0; i < pn; i++) {
+    if (strcasestr(prs[i].type, needle) || strcasestr(prs[i].name, needle)) found++;
+  }
+  for (int i = 0; i < snap.addons && i < AIO_MAX; i++) {
+    if (strcasestr(snap.addon[i].nome, needle)) found++;
+  }
+  return found;
+}
+
+// Import only allowlisted non-secret fields from community templates into draftJson.
+static int isSafeCommunityKey(const char *k) {
+  static const char *const kSafe[] = {
+    "formatter", "sortCriteria", "preferredLanguages", "excludedKeywords",
+    "includedResolutions", "excludedResolutions", "requiredResolutions",
+    "resultLimits", "deduplicator", "failover", "autoPlay"
+  };
+  if (!k || aiojson_path_is_secret(k)) return 0;
+  for (size_t i = 0; i < sizeof kSafe / sizeof kSafe[0]; i++) {
+    if (!strcmp(k, kSafe[i])) return 1;
+  }
+  return 0;
+}
+
+static int editSafeImportCommunityItem(const AioCommunityItem *it) {
+  if (!aio_transporte_permite_edicao()) {
+    snprintf(mensagem, sizeof mensagem, "%s", i18n("Edição autenticada indisponível neste transporte (.wgt)."));
+    return 0;
+  }
+  if (!it || !it->hasConfig || !it->configJson[0]) {
+    snprintf(mensagem, sizeof mensagem, "%s", i18n("Item sem bloco de configuração importável."));
+    return 0;
+  }
+  AioJsonArena a; AioJsonDoc d;
+  if (!aiojson_arena_init(&a, 256 * 1024)) return 0;
+  int applied = 0;
+  if (aiojson_parse(&a, it->configJson, strlen(it->configJson), &d) == AIOJSON_OK &&
+      d.root && d.root->type == AIOJSON_OBJECT) {
+    for (const AioJsonMember *m = d.root->u.obj.first; m; m = m->next) {
+      if (!isSafeCommunityKey(m->key) || nodeContainsAnySecret(m->val, 0)) continue;
+      const char *raw = NULL; size_t rlen = 0;
+      if (!aiojson_node_raw(&d, m->val, &raw, &rlen) || !raw || !rlen) continue;
+      char *slice = malloc(rlen + 1);
+      if (!slice) continue;
+      memcpy(slice, raw, rlen); slice[rlen] = 0;
+      if (editSetRawPath(m->key, slice)) applied++;
+      free(slice);
+    }
+  }
+  aiojson_arena_free(&a);
+  if (applied > 0) {
+    Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w);
+    jsw_cs(&w, "id", it->id); jsw_cs(&w, "name", it->name);
+    if (it->version[0]) jsw_cs(&w, "version", it->version);
+    jsw_obj_fim(&w);
+    const char *meta = jsw_texto_final(&w);
+    if (meta) editArrInsertRaw("appliedTemplates", editArrCount("appliedTemplates"), meta);
+    jsw_livre(&w);
+    snprintf(mensagem, sizeof mensagem, i18n("Importados %d blocos seguros para o rascunho. Revise antes de aplicar."), applied);
+  } else {
+    snprintf(mensagem, sizeof mensagem, "%s", i18n("Nenhuma chave segura permitida encontrada neste item."));
+  }
+  return applied;
+}
+
 static int subNConteudo(void) {
   if (subModo == SUB_CONTA_STATUS) {
     int rows = (editState.statusCat && editState.statusCat->loaded) ? 7 : 1;
@@ -876,10 +1123,26 @@ static int subNConteudo(void) {
   }
   if (subModo == SUB_CATALOGOS_FORMATTER) return 5;
   if (subModo == SUB_SAUDE_TESTE) return (editState.healthResult ? editState.healthResult->count : 1) + 2;
+  if (subModo == SUB_AV_SEL_SYNC) return NUM_SEL_SYNC_SPECS + 4;
+  if (subModo == SUB_AV_SYNC_LIST) return editArrCount(syncListPath(subGrupo)) + (subGrupo < 100 ? 3 : 2);
+  if (subModo == SUB_AV_GROUPS) return 3 + editArrCount("groups.groupings") + 2;
+  if (subModo == SUB_AV_GROUP_DET) {
+    char aPath[80]; snprintf(aPath, sizeof aPath, "groups.groupings.%d.addons", subIdx);
+    return 4 + editArrCount(aPath) + 1;
+  }
+  if (subModo == SUB_AV_PROXY) return 9;
+  if (subModo == SUB_AV_PLAYBACK) return NUM_PLAYBACK_SPECS + 1;
+  if (subModo == SUB_AV_VARIANTS) return 8 + editArrCount("variants") + 3;
+  if (subModo == SUB_AV_VARIANT_DET) return 6;
+  if (subModo == SUB_AV_COMMUNITY) return 1 + (editState.communityList ? editState.communityList->count : 0) + 3;
+  if (subModo == SUB_AV_PROFILES_CLIENTS) return 6 + editArrCount("clientAgents") + 3;
+  if (subModo == SUB_AV_ANALYTICS) return 5;
+  if (subModo == SUB_AV_WATCHSTATE) return 6;
   return 1;
 }
 
 static int subVoltar(void) {
+  if (entrada == 30) { celular_fechar(); entrada = 0; }
   if (subStackTop > 0) {
     subStackTop--;
     subModo = subStack[subStackTop];
@@ -909,6 +1172,20 @@ static int subEvento(SDL_Keycode k) {
       char sPath[64]; snprintf(sPath, sizeof sPath, "sortCriteria.%s", kSortScopes[subScopeIdx]);
       int cnt = editArrCount(sPath), idx = foco - 2;
       if (idx >= 0 && idx < cnt && idx + delta >= 0 && idx + delta < cnt && editArrMoveIdx(sPath, idx, idx + delta)) foco += delta;
+      return 1;
+    }
+    if (subModo == SUB_AV_SYNC_LIST) {
+      const char *ap = syncListPath(subGrupo);
+      if (subGrupo >= 100 && !guardProxyWritable()) return 1;
+      int cnt = editArrCount(ap);
+      if (foco >= 0 && foco < cnt && foco + delta >= 0 && foco + delta < cnt && editArrMoveIdx(ap, foco, foco + delta)) foco += delta;
+      return 1;
+    }
+    if (subModo == SUB_AV_GROUPS || subModo == SUB_AV_VARIANTS) {
+      const char *ap = subModo == SUB_AV_GROUPS ? "groups.groupings" : "variants";
+      int baseRow = subModo == SUB_AV_GROUPS ? 3 : 8;
+      int cnt = editArrCount(ap), idx = foco - baseRow;
+      if (idx >= 0 && idx < cnt && idx + delta >= 0 && idx + delta < cnt && editArrMoveIdx(ap, idx, idx + delta)) foco += delta;
       return 1;
     }
   }
@@ -1105,11 +1382,12 @@ static void subAcaoFiltros(void) {
     } else subVoltar();
   } else if (subModo == SUB_FILTROS_PROXY) {
     static const char *const pIds[] = {"mediaflow", "stremthru", "builtin", "custom"};
+    if (foco == 4) { subVoltar(); return; }
+    if (!guardProxyWritable()) return;
     if (foco == 0) editToggleBool("proxy.enabled");
     else if (foco == 1) editCycleStr("proxy.id", pIds, 4, "mediaflow");
     else if (foco == 2) startSubTextKbd(21, "proxy.url", "Proxy URL", i18n("Credenciais ocultas"), 256, 1, NULL);
     else if (foco == 3) startSubTextKbd(21, "proxy.credentials", "Proxy Credentials", i18n("Credenciais ocultas"), 256, 1, NULL);
-    else subVoltar();
   }
 }
 
@@ -1226,6 +1504,172 @@ static void subAcaoCatalogosSaude(void) {
   }
 }
 
+static void subAcaoAvancado(void) {
+  char p[160];
+  if (subModo == SUB_AV_SEL_SYNC) {
+    if (foco < NUM_SEL_SYNC_SPECS) { subGrupo = foco; openSub(SUB_AV_SYNC_LIST, 0, foco); }
+    else if (foco == NUM_SEL_SYNC_SPECS) openSub(SUB_CATALOGOS_FORMATTER, 0, foco);
+    else if (foco == NUM_SEL_SYNC_SPECS + 1) startSubPhoneInput(27, "preferredStreamExpressions", "Stream Expression", "cached && hdr", 384, NULL);
+    else if (foco == NUM_SEL_SYNC_SPECS + 2) startQueryPedido(AIO_OP_SYNC_RESOLVE);
+    else subVoltar();
+  } else if (subModo == SUB_AV_SYNC_LIST) {
+    const char *ap = syncListPath(subGrupo);
+    int isPx = subGrupo >= 100;
+    int cnt = editArrCount(ap);
+    int sk = syncListKind(subGrupo);
+    int kk = sk == 1 ? 27 : sk == 2 ? 28 : sk == 3 ? 32 : sk == 4 ? 33 : 23;
+    if (foco < cnt) {
+      if (!isPx || guardProxyWritable()) editArrRemoveIdx(ap, foco);
+    } else if (foco == cnt) {
+      if (!isPx || guardProxyWritable())
+        startSubTextKbd(kk, ap, syncListLabel(subGrupo), syncListHint(subGrupo), 384, 0, NULL);
+    } else if (!isPx && foco == cnt + 1) {
+      startSubPhoneInput(kk, ap, syncListLabel(subGrupo), syncListHint(subGrupo), 512, NULL);
+    } else subVoltar();
+  } else if (subModo == SUB_AV_GROUPS) {
+    static const char *const gBeh[] = {"parallel", "sequential"};
+    int cnt = editArrCount("groups.groupings");
+    if (foco == 0) editToggleBool("groups.enabled");
+    else if (foco == 1) editCycleStr("groups.behaviour", gBeh, 2, "parallel");
+    else if (foco == 2) editToggleBool("dynamicAddonFetching.enabled");
+    else if (foco - 3 < cnt) openSub(SUB_AV_GROUP_DET, foco - 3, foco);
+    else if (foco == 3 + cnt) {
+      if (editArrInsertRaw("groups.groupings", cnt, "{\"condition\":\"true\",\"addons\":[]}"))
+        openSub(SUB_AV_GROUP_DET, cnt, foco);
+    } else subVoltar();
+  } else if (subModo == SUB_AV_GROUP_DET) {
+    EditGroupInfo gs[32]; int gn = readGroupList(gs, 32);
+    if (subIdx < 0 || subIdx >= gn) { subVoltar(); return; }
+    char aPath[80]; snprintf(aPath, sizeof aPath, "groups.groupings.%d.addons", subIdx);
+    int nAdd = editArrCount(aPath);
+    if (foco == 0) {
+      if (!subConfirmDel) { subConfirmDel = 1; snprintf(mensagem, sizeof mensagem, "%s", i18n("Toque novamente para confirmar remoção")); }
+      else if (editArrRemoveIdx("groups.groupings", subIdx)) { subConfirmDel = 0; subVoltar(); }
+    } else if (foco == 1) {
+      snprintf(p, sizeof p, "groups.groupings.%d.condition", subIdx);
+      startSubTextKbd(22, p, i18n("Condição"), "true", 256, 0, gs[subIdx].condition);
+    } else if (foco == 2) {
+      snprintf(p, sizeof p, "groups.groupings.%d.condition", subIdx);
+      startSubPhoneInput(22, p, i18n("Condição"), "true", 256, gs[subIdx].condition);
+    } else if (foco == 3) startSubTextKbd(23, aPath, "Add-on", "instanceId", 96, 0, NULL);
+    else if (foco - 4 < nAdd) editArrRemoveIdx(aPath, foco - 4);
+    else subVoltar();
+  } else if (subModo == SUB_AV_PROXY) {
+    static const char *const pIds[] = {"mediaflow", "stremthru", "builtin", "custom"};
+    if (foco == 8) { subVoltar(); return; }
+    if (foco == 6) { subGrupo = 100; openSub(SUB_AV_SYNC_LIST, 0, foco); return; }
+    if (foco == 7) { subGrupo = 101; openSub(SUB_AV_SYNC_LIST, 0, foco); return; }
+    if (!guardProxyWritable()) return;
+    if (foco == 0) editToggleBool("proxy.enabled");
+    else if (foco == 1) editCycleStr("proxy.id", pIds, 4, "mediaflow");
+    else if (foco == 2) startSubTextKbd(21, "proxy.url", "Proxy URL", i18n("Credenciais ocultas"), 256, 1, NULL);
+    else if (foco == 3) startSubTextKbd(21, "proxy.publicUrl", "Proxy Public URL", i18n("Credenciais ocultas"), 256, 1, NULL);
+    else if (foco == 4) startSubTextKbd(21, "proxy.credentials", "Proxy Credentials", i18n("Credenciais ocultas"), 256, 1, NULL);
+    else if (foco == 5) {
+      char ip[64] = ""; editReadStr("proxy.publicIp", ip, sizeof ip, "");
+      startSubTextKbd(22, "proxy.publicIp", "Proxy Public IP", "203.0.113.10", 64, 0, ip);
+    }
+  } else if (subModo == SUB_AV_PLAYBACK) {
+    if (foco >= 0 && foco < NUM_PLAYBACK_SPECS) {
+      const PlaybackSpec *sp = &kPlaybackSpecs[foco];
+      if (sp->kind == PB_BOOL) editToggleBool(sp->path);
+      else if (sp->kind == PB_INT) {
+        int64_t cur = sp->defVal; char num[32];
+        editReadInt64(sp->path, &cur, sp->defVal);
+        snprintf(num, sizeof num, "%lld", (long long)cur);
+        startSubTextKbd(24, sp->path, i18n(sp->label), "0..", 16, 0, num);
+      } else {
+        char cur[128] = ""; editReadStr(sp->path, cur, sizeof cur, "");
+        startSubTextKbd(22, sp->path, i18n(sp->label), "cached", 128, 0, cur);
+      }
+    } else subVoltar();
+  } else if (subModo == SUB_AV_VARIANTS) {
+    static const char *const kMerges[] = {"override", "merge", "deepMerge"};
+    int vn = editArrCount("variants");
+    if (foco == 0) {
+      snprintf(mensagem, sizeof mensagem, "%s",
+               editState.hasParentConfig ? i18n("Configuração base herdada (parentConfig ativa)") : i18n("Nenhuma"));
+    } else if (foco == 1) editToggleBool("parentConfigSettings.enabled");
+    else if (foco == 2) editCycleStr("parentConfigSettings.mergeStrategy", kMerges, 3, "override");
+    else if (foco == 3) editToggleBool("healthChecks.enabled");
+    else if (foco == 4) {
+      int64_t cur = 300; char num[32]; editReadInt64("healthChecks.interval", &cur, 300);
+      snprintf(num, sizeof num, "%lld", (long long)cur);
+      startSubTextKbd(24, "healthChecks.interval", "healthChecks.interval", "60..", 16, 0, num);
+    } else if (foco == 5) {
+      int64_t cur = 3; char num[32]; editReadInt64("healthChecks.threshold", &cur, 3);
+      snprintf(num, sizeof num, "%lld", (long long)cur);
+      startSubTextKbd(24, "healthChecks.threshold", "healthChecks.threshold", "1..", 12, 0, num);
+    } else if (foco == 6) editToggleBool("healthChecks.autoDisable");
+    else if (foco == 7) { startQueryPedido(AIO_OP_HEALTH_TEST); openSub(SUB_SAUDE_TESTE, 0, foco); }
+    else if (foco - 8 < vn) openSub(SUB_AV_VARIANT_DET, foco - 8, foco);
+    else if (foco == 8 + vn) {
+      if (editArrInsertRaw("variants", vn, "{\"name\":\"TV\",\"condition\":\"true\",\"enabled\":true}"))
+        openSub(SUB_AV_VARIANT_DET, vn, foco);
+    } else if (foco == 9 + vn) startQueryPedido(AIO_OP_VARIANTS_EVAL);
+    else subVoltar();
+  } else if (subModo == SUB_AV_VARIANT_DET) {
+    EditVariantInfo vs[32]; int vn = readVariantList(vs, 32);
+    if (subIdx < 0 || subIdx >= vn) { subVoltar(); return; }
+    if (foco == 0) { snprintf(p, sizeof p, "variants.%d.enabled", subIdx); editToggleBool(p); }
+    else if (foco == 1) {
+      if (!subConfirmDel) { subConfirmDel = 1; snprintf(mensagem, sizeof mensagem, "%s", i18n("Toque novamente para confirmar remoção")); }
+      else if (editArrRemoveIdx("variants", subIdx)) { subConfirmDel = 0; subVoltar(); }
+    } else if (foco == 2) {
+      snprintf(p, sizeof p, "variants.%d.name", subIdx);
+      startSubTextKbd(22, p, i18n("Nome"), "TV", 64, 0, vs[subIdx].name);
+    } else if (foco == 3) {
+      snprintf(p, sizeof p, "variants.%d.condition", subIdx);
+      startSubTextKbd(22, p, i18n("Condição"), "true", 256, 0, vs[subIdx].condition);
+    } else if (foco == 4) {
+      snprintf(p, sizeof p, "variants.%d.condition", subIdx);
+      startSubPhoneInput(22, p, i18n("Condição"), "true", 256, vs[subIdx].condition);
+    } else subVoltar();
+  } else if (subModo == SUB_AV_COMMUNITY) {
+    static const char *const kKinds[] = {"templates", "formats", "regex"};
+    int cnt = editState.communityList ? editState.communityList->count : 0;
+    if (foco == 0) {
+      subGrupo = (subGrupo + 1) % 3;
+      startQueryPedidoArg(AIO_OP_COMMUNITY_LIST, kKinds[subGrupo]);
+    } else if (foco - 1 < cnt) {
+      editSafeImportCommunityItem(&editState.communityList->items[foco - 1]);
+    } else if (foco == 1 + cnt) {
+      startQueryPedidoArg(AIO_OP_COMMUNITY_LIST, kKinds[subGrupo]);
+    } else if (foco == 2 + cnt) {
+      subEditReset(); mudar(REVISAR);
+    } else subVoltar();
+  } else if (subModo == SUB_AV_PROFILES_CLIENTS) {
+    static const char *const kPush[] = {"merge", "replace", "none"};
+    int cnt = editArrCount("clientAgents");
+    if (foco == 0) {
+      snprintf(mensagem, sizeof mensagem, "%s · #%d", usuario[0] ? usuario : "@local", perfil + 1);
+    } else if (foco == 1) editCycleStr("linkedAccounts.pushBehaviour", kPush, 3, "merge");
+    else if (foco == 2) {
+      char cur[128] = ""; editReadStr("manifestNotice", cur, sizeof cur, "");
+      startSubTextKbd(22, "manifestNotice", "manifestNotice", i18n("Aviso opcional"), 192, 0, cur);
+    } else if (foco == 3) editToggleBool("externalDownloads");
+    else if (foco == 4) editToggleBool("autoRemoveDownloads");
+    else if (foco == 5) editToggleBool("checkOwned");
+    else if (foco - 6 < cnt) {
+      snprintf(p, sizeof p, "clientAgents.%d.enabled", foco - 6);
+      editToggleBool(p);
+    } else if (foco == 6 + cnt) {
+      startSubTextKbd(31, "clientAgents", "clientAgent", "NuvioTV", 64, 0, NULL);
+    } else if (foco == 7 + cnt) {
+      if (cnt > 0) editArrRemoveIdx("clientAgents", cnt - 1);
+    } else subVoltar();
+  } else if (subModo == SUB_AV_ANALYTICS) {
+    if (foco == 0) editToggleBool("statistics.enabled");
+    else if (foco == 3) { subEditReset(); mudar(SAUDE); }
+    else if (foco >= 4) subVoltar();
+  } else if (subModo == SUB_AV_WATCHSTATE) {
+    if (foco == 2) editToggleBool("checkOwned");
+    else if (foco == 3) editToggleBool("statistics.enabled");
+    else if (foco == 4) { subEditReset(); mudar(editPendingCount() > 0 ? REVISAR : CONTA); }
+    else if (foco >= 5) subVoltar();
+  }
+}
+
 static void subAcao(void) {
   if (subModo == SUB_CONTA_STATUS) {
     int rows = (editState.statusCat && editState.statusCat->loaded) ? 7 : 1;
@@ -1237,12 +1681,18 @@ static void subAcao(void) {
     else if (foco >= rows) subVoltar();
   } else if (subModo >= SUB_FONTES_SERVICOS && subModo <= SUB_FONTES_MARKETPLACE) subAcaoFontes();
   else if (subModo >= SUB_FILTROS_LISTAS && subModo <= SUB_FILTROS_PROXY) subAcaoFiltros();
+  else if (subModo >= SUB_AV_SEL_SYNC && subModo <= SUB_AV_WATCHSTATE) subAcaoAvancado();
   else subAcaoCatalogosSaude();
 }
 
 static void subReceber(const char *texto) {
   int kind = entrada;
+  if (kind == 30) kind = subInputKind;
   if (!texto || !*texto) { wipeBuf(subInputStrVal, sizeof subInputStrVal); return; }
+  if (!strncmp(subInputPath, "proxy.", 6) && !guardProxyWritable()) {
+    wipeBuf(subInputStrVal, sizeof subInputStrVal);
+    return;
+  }
   if (kind == 20 || kind == 21 || kind == 22) editSetStrPath(subInputPath, texto);
   else if (kind == 23) {
     Jsw w; jsw_iniciar(&w); jsw_str(&w, texto);
@@ -1270,11 +1720,14 @@ static void subReceber(const char *texto) {
       if (end && end != texto && *end == 0) editSetIntPath(subInputPath, (int64_t)v);
       else snprintf(mensagem, sizeof mensagem, "%s", i18n("Valor numérico inválido."));
     } else editSetStrPath(subInputPath, texto);
-  } else if (kind == 27 || kind == 28) {
-    char elem[512] = "";
+  } else if (kind == 27 || kind == 28 || kind == 31 || kind == 32 || kind == 33) {
+    char elem[640] = "";
     Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w);
     if (kind == 27) { jsw_cs(&w, "expression", texto); jsw_cb(&w, "enabled", 1); }
-    else { jsw_cs(&w, "name", texto); jsw_cs(&w, "pattern", texto); }
+    else if (kind == 28) { jsw_cs(&w, "name", texto); jsw_cs(&w, "pattern", texto); }
+    else if (kind == 31) { jsw_cs(&w, "id", texto); jsw_cs(&w, "name", texto); jsw_cb(&w, "enabled", 1); }
+    else if (kind == 32) { jsw_cs(&w, "name", texto); jsw_cs(&w, "pattern", texto); jsw_ci(&w, "score", 100); }
+    else { jsw_cs(&w, "expression", texto); jsw_ci(&w, "score", 100); }
     jsw_obj_fim(&w);
     const char *t = jsw_texto_final(&w);
     if (t && strlen(t) < sizeof elem) snprintf(elem, sizeof elem, "%s", t);
@@ -1550,15 +2003,18 @@ static void subSecoesFiltros(void) {
     secLista(secBotoes(ids, nomes, 1));
     secTopo(i18n("Adicionar critério"), kSortScopes[subScopeIdx], NULL, 0, i18n("Rascunho"));
   } else if (subModo == SUB_FILTROS_PROXY) {
+    int forced = isProxyForced();
     int pEn = editReadBool("proxy.enabled", 0); char pId[48]; editReadStr("proxy.id", pId, sizeof pId, "mediaflow");
-    SecLinha *e0 = secAdd(0, "Proxy", "aj_power", NULL, "proxy.enabled", i18n("Rascunho"));
+    SecLinha *e0 = secAdd(0, "Proxy", forced ? "aj_lock" : "aj_power", NULL, "proxy.enabled",
+                          forced ? i18n("Bloqueado pela instância (proxy.forced)") : i18n("Rascunho"));
     e0->tipo = SV_SELO; e0->on = pEn; snprintf(e0->val, sizeof e0->val, "%s", i18n(pEn ? "Ativado" : "Desligado"));
-    secAdd(1, "Proxy", "aj_network", NULL, "proxy.id", pId)->tipo = SV_SETA;
+    secAdd(1, "Proxy", forced ? "aj_lock" : "aj_network", NULL, "proxy.id", pId)->tipo = SV_SETA;
     secAdd(2, "Proxy", "aj_lock", NULL, "proxy.url", editHasNonEmptyPath("proxy.url") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
     secAdd(3, "Proxy", "aj_lock", NULL, "proxy.credentials", editHasNonEmptyPath("proxy.credentials") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
     int ids[] = {4}; const char *nomes[] = {i18n("Voltar")};
     secLista(secBotoes(ids, nomes, 1));
-    secTopo("Proxy", pId, pEn ? aioOk : NULL, 0, i18n("Credenciais ocultas"));
+    secTopo("Proxy", forced ? i18n("Obrigatório") : pId, forced ? aioWarn : pEn ? aioOk : NULL, 0,
+            forced ? i18n("Bloqueado pela instância (proxy.forced)") : i18n("Credenciais ocultas"));
   }
 }
 
@@ -1675,9 +2131,261 @@ static void subSecoesCatalogosSaude(void) {
   }
 }
 
+static void subSecoesAvancado(void) {
+  char tmp[256];
+  if (subModo == SUB_AV_SEL_SYNC) {
+    for (int i = 0; i < NUM_SEL_SYNC_SPECS; i++) {
+      int c = editArrCount(kSelSyncSpecs[i].path);
+      SecLinha *e = secAdd(i, i18n("SEL, Regex & Sync"), "aj_type", NULL,
+                           i18n(kSelSyncSpecs[i].label), kSelSyncSpecs[i].path);
+      e->tipo = SV_TEXTO; snprintf(e->val, sizeof e->val, "%d", c);
+    }
+    char fmtId[48]; editReadStr("formatter.id", fmtId, sizeof fmtId, "gdrive");
+    secAdd(NUM_SEL_SYNC_SPECS, i18n("Formatador"), "aj_layers", NULL, "formatter.definitions.custom", fmtId)->tipo = SV_SETA;
+    secAdd(NUM_SEL_SYNC_SPECS + 1, i18n("No celular"), "aj_smartphone", NULL,
+           i18n("Enviar regex ou SEL pelo celular"), "preferredStreamExpressions")->tipo = SV_SETA;
+    secAdd(NUM_SEL_SYNC_SPECS + 2, "Sync", "aj_activity", NULL,
+           i18n("Resolver URLs remotas"),
+           editState.syncResult && editState.syncResult->ok ? editState.syncResult->summary : "POST /api/v1/sync/resolve")->tipo = SV_SETA;
+    int ids[] = {NUM_SEL_SYNC_SPECS + 3}; const char *nomes[] = {i18n("Voltar")};
+    secLista(secBotoes(ids, nomes, 1));
+    secTopo(i18n("SEL, Regex & Sync"), NULL, NULL, 0, i18n("Regras de expressão, regex ranqueada e URLs sincronizadas."));
+    if (editState.syncResult && editState.syncResult->ok) {
+      secFato("Sync", editState.syncResult->summary, editState.syncResult->resolved ? aioOk : aioWarn);
+      if (editState.syncResult->nItems > 0) secTexto(editState.syncResult->items[0], secFY, 3);
+    }
+  } else if (subModo == SUB_AV_SYNC_LIST) {
+    const char *ap = syncListPath(subGrupo);
+    int isPx = subGrupo >= 100, forced = isPx && isProxyForced();
+    char items[64][96]; int cnt = readStrArrItems(ap, items, 64);
+    for (int i = 0; i < cnt; i++) {
+      secAdd(i, syncListLabel(subGrupo), forced ? "aj_lock" : "aj_trash", NULL, items[i],
+             forced ? i18n("Bloqueado pela instância (proxy.forced)") : i18n("Remover"))->tipo = SV_SETA;
+    }
+    if (!isPx) {
+      int ids[] = {cnt, cnt + 1, cnt + 2};
+      const char *nomes[] = {i18n("Adicionar"), i18n("No celular"), i18n("Voltar")};
+      secLista(secBotoes(ids, nomes, 3));
+    } else {
+      int ids[] = {cnt, cnt + 1};
+      const char *nomes[] = {i18n("Adicionar"), i18n("Voltar")};
+      secLista(secBotoes(ids, nomes, 2));
+    }
+    secTopo(syncListLabel(subGrupo), NULL, forced ? aioWarn : NULL, 0,
+            forced ? i18n("Bloqueado pela instância (proxy.forced)") : i18n("PageUp/PageDown reordena."));
+  } else if (subModo == SUB_AV_GROUPS) {
+    int gEn = editReadBool("groups.enabled", 0), dEn = editReadBool("dynamicAddonFetching.enabled", 0);
+    char gBeh[32]; editReadStr("groups.behaviour", gBeh, sizeof gBeh, "parallel");
+    SecLinha *e0 = secAdd(0, i18n("Grupos"), "aj_power", NULL, "groups.enabled", i18n("Rascunho"));
+    e0->tipo = SV_SELO; e0->on = gEn; snprintf(e0->val, sizeof e0->val, "%s", i18n(gEn ? "Ativado" : "Desligado"));
+    secAdd(1, i18n("Grupos"), "aj_sliders-horizontal", NULL, "groups.behaviour", gBeh)->tipo = SV_SETA;
+    SecLinha *e2 = secAdd(2, i18n("Busca dinâmica"), "aj_activity", NULL, "dynamicAddonFetching.enabled", i18n("Rascunho"));
+    e2->tipo = SV_SELO; e2->on = dEn; snprintf(e2->val, sizeof e2->val, "%s", i18n(dEn ? "Ativado" : "Desligado"));
+    EditGroupInfo gs[32]; int gn = readGroupList(gs, 32);
+    for (int i = 0; i < gn; i++) {
+      snprintf(tmp, sizeof tmp, "%d %s · %.96s", gs[i].nAddons, i18n("Add-ons"), gs[i].condition[0] ? gs[i].condition : "true");
+      char gNome[32]; snprintf(gNome, sizeof gNome, "%s %d", i18n("Grupo"), i + 1);
+      secAdd(3 + i, i18n("Grupos"), "aj_layers", NULL, gNome, tmp)->tipo = SV_SETA;
+    }
+    int ids[] = {3 + gn, 4 + gn}; const char *nomes[] = {i18n("Adicionar grupo"), i18n("Voltar")};
+    secLista(secBotoes(ids, nomes, 2));
+    secTopo(i18n("Grupos & Busca dinâmica"), gBeh, gEn ? aioOk : NULL, 0, i18n("PageUp/PageDown reordena grupos."));
+  } else if (subModo == SUB_AV_GROUP_DET) {
+    EditGroupInfo gs[32]; int gn = readGroupList(gs, 32);
+    if (subIdx >= 0 && subIdx < gn) {
+      char gNome[32]; snprintf(gNome, sizeof gNome, "%s %d", i18n("Grupo"), subIdx + 1);
+      secAdd(0, gNome, "aj_trash", NULL, i18n("Remover"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
+      secAdd(1, gNome, "aj_type", NULL, i18n("Condição"), gs[subIdx].condition[0] ? gs[subIdx].condition : "true")->tipo = SV_SETA;
+      secAdd(2, gNome, "aj_smartphone", NULL, i18n("Enviar pelo celular"), i18n("Condição"))->tipo = SV_SETA;
+      secAdd(3, "addons", "aj_plus", NULL, i18n("Adicionar add-on"), NULL)->tipo = SV_SETA;
+      char aPath[80], idsBuf[32][96]; snprintf(aPath, sizeof aPath, "groups.groupings.%d.addons", subIdx);
+      int nAdd = readStrArrItems(aPath, idsBuf, 32);
+      for (int i = 0; i < nAdd; i++) secAdd(4 + i, "addons", "aj_trash", NULL, idsBuf[i], i18n("Remover"))->tipo = SV_SETA;
+      int ids[] = {4 + nAdd}; const char *nomes[] = {i18n("Voltar")};
+      secLista(secBotoes(ids, nomes, 1));
+      secTopo(gNome, NULL, NULL, 0, gs[subIdx].condition);
+    } else secLista(1008);
+  } else if (subModo == SUB_AV_PROXY) {
+    int forced = isProxyForced();
+    int pEn = editReadBool("proxy.enabled", 0);
+    char pId[48], pIp[64];
+    editReadStr("proxy.id", pId, sizeof pId, "mediaflow");
+    editReadStr("proxy.publicIp", pIp, sizeof pIp, "");
+    SecLinha *e0 = secAdd(0, "Proxy", forced ? "aj_lock" : "aj_power", NULL, "proxy.enabled",
+                          forced ? i18n("Bloqueado pela instância (proxy.forced)") : i18n("Rascunho"));
+    e0->tipo = SV_SELO; e0->on = pEn; snprintf(e0->val, sizeof e0->val, "%s", i18n(pEn ? "Ativado" : "Desligado"));
+    secAdd(1, "Proxy", forced ? "aj_lock" : "aj_network", NULL, "proxy.id", pId)->tipo = SV_SETA;
+    secAdd(2, "Proxy", "aj_lock", NULL, "proxy.url", editHasNonEmptyPath("proxy.url") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(3, "Proxy", "aj_lock", NULL, "proxy.publicUrl", editHasNonEmptyPath("proxy.publicUrl") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(4, "Proxy", "aj_lock", NULL, "proxy.credentials", editHasNonEmptyPath("proxy.credentials") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(5, "Proxy", forced ? "aj_lock" : "aj_server", NULL, "proxy.publicIp", pIp[0] ? pIp : i18n("Não informado"))->tipo = SV_SETA;
+    char sN[32], aN[32];
+    snprintf(sN, sizeof sN, "%d %s", editArrCount("proxy.proxiedServices"), i18n("itens"));
+    snprintf(aN, sizeof aN, "%d %s", editArrCount("proxy.proxiedAddons"), i18n("itens"));
+    secAdd(6, "Proxy", "aj_database", NULL, "proxy.proxiedServices", sN)->tipo = SV_SETA;
+    secAdd(7, "Proxy", "aj_puzzle", NULL, "proxy.proxiedAddons", aN)->tipo = SV_SETA;
+    int ids[] = {8}; const char *nomes[] = {i18n("Voltar")};
+    secLista(secBotoes(ids, nomes, 1));
+    secTopo("Proxy", forced ? i18n("Obrigatório") : pId, forced ? aioWarn : pEn ? aioOk : NULL, 0,
+            forced ? i18n("Bloqueado pela instância (proxy.forced)") : i18n("Credenciais ocultas"));
+    if (forced && editState.statusCat && editState.statusCat->forcedProxyId[0]) {
+      secFato("proxy.id", editState.statusCat->forcedProxyId, aioWarn);
+    }
+  } else if (subModo == SUB_AV_PLAYBACK) {
+    for (int i = 0; i < NUM_PLAYBACK_SPECS; i++) {
+      const PlaybackSpec *sp = &kPlaybackSpecs[i];
+      if (sp->kind == PB_BOOL) {
+        int v = editReadBool(sp->path, sp->defVal);
+        SecLinha *e = secAdd(i, i18n("Reprodução"), sp->ic, NULL, i18n(sp->label), NULL);
+        e->tipo = SV_SELO; e->on = v; snprintf(e->val, sizeof e->val, "%s", i18n(v ? "Ativado" : "Desligado"));
+      } else if (sp->kind == PB_INT) {
+        int64_t v = sp->defVal; editReadInt64(sp->path, &v, sp->defVal);
+        SecLinha *e = secAdd(i, i18n("Reprodução"), sp->ic, NULL, i18n(sp->label), sp->path);
+        e->tipo = SV_TEXTO; snprintf(e->val, sizeof e->val, "%lld", (long long)v);
+      } else {
+        char cur[96]; editReadStr(sp->path, cur, sizeof cur, "");
+        secAdd(i, i18n("Reprodução"), sp->ic, NULL, i18n(sp->label), cur[0] ? cur : i18n("Não informado"))->tipo = SV_SETA;
+      }
+    }
+    int ids[] = {NUM_PLAYBACK_SPECS}; const char *nomes[] = {i18n("Voltar")};
+    secLista(secBotoes(ids, nomes, 1));
+    secTopo(i18n("Failover, Reprodução & Pré-cache"), NULL, NULL, 0, i18n("Rascunho"));
+  } else if (subModo == SUB_AV_VARIANTS) {
+    int pEn = editReadBool("parentConfigSettings.enabled", 1);
+    int hEn = editReadBool("healthChecks.enabled", 0), hAuto = editReadBool("healthChecks.autoDisable", 0);
+    int64_t hInt = 300, hThr = 3;
+    editReadInt64("healthChecks.interval", &hInt, 300);
+    editReadInt64("healthChecks.threshold", &hThr, 3);
+    char merge[32]; editReadStr("parentConfigSettings.mergeStrategy", merge, sizeof merge, "override");
+    secAdd(0, "parentConfig", "aj_lock", NULL, "parentConfig",
+           editState.hasParentConfig ? i18n("Configuração base herdada (parentConfig ativa)") : i18n("Nenhuma"));
+    SecLinha *e1 = secAdd(1, "parentConfig", "aj_power", NULL, "parentConfigSettings.enabled", NULL);
+    e1->tipo = SV_SELO; e1->on = pEn; snprintf(e1->val, sizeof e1->val, "%s", i18n(pEn ? "Ativado" : "Desligado"));
+    secAdd(2, "parentConfig", "aj_sliders-horizontal", NULL, "parentConfigSettings.mergeStrategy", merge)->tipo = SV_SETA;
+    SecLinha *e3 = secAdd(3, "healthChecks", "aj_power", NULL, "healthChecks.enabled", NULL);
+    e3->tipo = SV_SELO; e3->on = hEn; snprintf(e3->val, sizeof e3->val, "%s", i18n(hEn ? "Ativado" : "Desligado"));
+    SecLinha *e4 = secAdd(4, "healthChecks", "aj_clock", NULL, "healthChecks.interval", NULL);
+    e4->tipo = SV_TEXTO; snprintf(e4->val, sizeof e4->val, "%lld", (long long)hInt);
+    SecLinha *e5 = secAdd(5, "healthChecks", "aj_gauge", NULL, "healthChecks.threshold", NULL);
+    e5->tipo = SV_TEXTO; snprintf(e5->val, sizeof e5->val, "%lld", (long long)hThr);
+    SecLinha *e6 = secAdd(6, "healthChecks", "aj_shield-check", NULL, "healthChecks.autoDisable", NULL);
+    e6->tipo = SV_SELO; e6->on = hAuto; snprintf(e6->val, sizeof e6->val, "%s", i18n(hAuto ? "Ativado" : "Desligado"));
+    secAdd(7, "healthChecks", "aj_activity", NULL, i18n("Testar saúde agora"), "/api/v1/health-checks/test")->tipo = SV_SETA;
+    EditVariantInfo vs[32]; int vn = readVariantList(vs, 32);
+    for (int i = 0; i < vn; i++) {
+      snprintf(tmp, sizeof tmp, "%.24s · %.96s", i18n(vs[i].enabled ? "Ativado" : "Desligado"), vs[i].condition[0] ? vs[i].condition : "true");
+      SecLinha *ev = secAdd(8 + i, i18n("Variantes"), "aj_layers", NULL, vs[i].name, tmp);
+      ev->tipo = SV_SELO; ev->on = vs[i].enabled; snprintf(ev->val, sizeof ev->val, "%s", i18n(vs[i].enabled ? "Ativado" : "Desligado"));
+    }
+    int ids[] = {8 + vn, 9 + vn, 10 + vn};
+    const char *nomes[] = {i18n("Adicionar variante"), i18n("Avaliar variantes"), i18n("Voltar")};
+    secLista(secBotoes(ids, nomes, 3));
+    secTopo(i18n("Variantes, ParentConfig & Health"), NULL, NULL, 0,
+            editState.variantsResult && editState.variantsResult->ok ? editState.variantsResult->summary : i18n("PageUp/PageDown reordena variantes."));
+    if (editState.variantsResult && editState.variantsResult->ok) {
+      secFato(i18n("Variantes"), editState.variantsResult->matchedName[0] ? editState.variantsResult->matchedName : "—", aioOk);
+    }
+  } else if (subModo == SUB_AV_VARIANT_DET) {
+    EditVariantInfo vs[32]; int vn = readVariantList(vs, 32);
+    if (subIdx >= 0 && subIdx < vn) {
+      SecLinha *e0 = secAdd(0, vs[subIdx].name, "aj_power", NULL, i18n("Ativado"), NULL);
+      e0->tipo = SV_SELO; e0->on = vs[subIdx].enabled; snprintf(e0->val, sizeof e0->val, "%s", i18n(vs[subIdx].enabled ? "Ativado" : "Desligado"));
+      secAdd(1, vs[subIdx].name, "aj_trash", NULL, i18n("Remover"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
+      secAdd(2, vs[subIdx].name, "aj_type", NULL, i18n("Nome"), vs[subIdx].name)->tipo = SV_SETA;
+      secAdd(3, vs[subIdx].name, "aj_sliders-horizontal", NULL, i18n("Condição"), vs[subIdx].condition[0] ? vs[subIdx].condition : "true")->tipo = SV_SETA;
+      secAdd(4, vs[subIdx].name, "aj_smartphone", NULL, i18n("Enviar pelo celular"), i18n("Condição"))->tipo = SV_SETA;
+      int ids[] = {5}; const char *nomes[] = {i18n("Voltar")};
+      secLista(secBotoes(ids, nomes, 1));
+      secTopo(vs[subIdx].name, NULL, vs[subIdx].enabled ? aioOk : NULL, 0, vs[subIdx].condition);
+    } else secLista(1008);
+  } else if (subModo == SUB_AV_COMMUNITY) {
+    static const char *const kKinds[] = {"templates", "formats", "regex"};
+    const AioCommunityList *cl = editState.communityList;
+    int cnt = cl ? cl->count : 0;
+    secAdd(0, i18n("Templates da comunidade"), "aj_sliders-horizontal", NULL, i18n("Categoria"), kKinds[subGrupo % 3])->tipo = SV_SETA;
+    for (int i = 0; i < cnt; i++) {
+      const AioCommunityItem *it = &cl->items[i];
+      snprintf(tmp, sizeof tmp, "%.24s · %.24s · %.100s",
+               it->version[0] ? it->version : "v1",
+               it->hasConfig ? i18n("Importar (seguro)") : i18n("Somente leitura"),
+               it->description);
+      secAdd(1 + i, i18n("Templates da comunidade"), "aj_plus", NULL, it->name, tmp)->tipo = SV_SETA;
+    }
+    int ids[] = {1 + cnt, 2 + cnt, 3 + cnt};
+    const char *nomes[] = {i18n("Atualizar"), i18n("Revisar e aplicar"), i18n("Voltar")};
+    secLista(secBotoes(ids, nomes, 3));
+    secTopo(i18n("Templates da comunidade"), kKinds[subGrupo % 3], NULL, 0,
+            i18n("Importa apenas chaves seguras (sem segredos ou URLs privadas) para revisão."));
+  } else if (subModo == SUB_AV_PROFILES_CLIENTS) {
+    char pushBeh[32], notice[128];
+    editReadStr("linkedAccounts.pushBehaviour", pushBeh, sizeof pushBeh, "merge");
+    editReadStr("manifestNotice", notice, sizeof notice, "");
+    int extDl = editReadBool("externalDownloads", 0), autoRm = editReadBool("autoRemoveDownloads", 0), chkOwn = editReadBool("checkOwned", 0);
+    snprintf(tmp, sizeof tmp, "%.64s · #%d · %s %d", usuario[0] ? usuario : "@local", perfil + 1, i18n("Instância"), indice + 1);
+    secAdd(0, i18n("Perfis"), "aj_user", NULL, i18n("Perfil local Nuvio"), tmp);
+    secAdd(1, "linkedAccounts", "aj_link", NULL, "linkedAccounts.pushBehaviour", pushBeh)->tipo = SV_SETA;
+    secAdd(2, i18n("Manifesto"), "aj_file-text", NULL, "manifestNotice", notice[0] ? notice : i18n("Não informado"))->tipo = SV_SETA;
+    SecLinha *e3 = secAdd(3, i18n("Downloads"), "aj_server", NULL, "externalDownloads", NULL);
+    e3->tipo = SV_SELO; e3->on = extDl; snprintf(e3->val, sizeof e3->val, "%s", i18n(extDl ? "Ativado" : "Desligado"));
+    SecLinha *e4 = secAdd(4, i18n("Downloads"), "aj_trash", NULL, "autoRemoveDownloads", NULL);
+    e4->tipo = SV_SELO; e4->on = autoRm; snprintf(e4->val, sizeof e4->val, "%s", i18n(autoRm ? "Ativado" : "Desligado"));
+    SecLinha *e5 = secAdd(5, "checkOwned", "aj_check", NULL, "checkOwned", NULL);
+    e5->tipo = SV_SELO; e5->on = chkOwn; snprintf(e5->val, sizeof e5->val, "%s", i18n(chkOwn ? "Ativado" : "Desligado"));
+    EditAgentInfo ags[24]; int an = readClientAgentList(ags, 24);
+    for (int i = 0; i < an; i++) {
+      SecLinha *ea = secAdd(6 + i, "clientAgents", "aj_tv", NULL, ags[i].name, ags[i].id);
+      ea->tipo = SV_SELO; ea->on = ags[i].enabled; snprintf(ea->val, sizeof ea->val, "%s", i18n(ags[i].enabled ? "Ativado" : "Desligado"));
+    }
+    int ids[] = {6 + an, 7 + an, 8 + an};
+    const char *nomes[] = {i18n("Adicionar clientAgent"), i18n("Remover"), i18n("Voltar")};
+    secLista(secBotoes(ids, nomes, 3));
+    secTopo(i18n("Perfis, Contas vinculadas & Clientes"), NULL, NULL, 0, i18n("Rascunho"));
+  } else if (subModo == SUB_AV_ANALYTICS) {
+    int stEn = editReadBool("statistics.enabled", 0);
+    SecLinha *e0 = secAdd(0, "Analytics", "aj_activity", NULL, "statistics.enabled", NULL);
+    e0->tipo = SV_SELO; e0->on = stEn; snprintf(e0->val, sizeof e0->val, "%s", i18n(stEn ? "Ativado" : "Desligado"));
+    unsigned long sumMs = 0; int sumErr = 0, sumPlay = 0;
+    for (int i = 0; i < histCount && i < 10; i++) {
+      sumMs += histCache[i].clientMs; sumErr += histCache[i].errors; sumPlay += histCache[i].playable;
+    }
+    snprintf(tmp, sizeof tmp, "%d %s · %lu ms · %d %s", histCount, i18n("consultas"),
+             histCount > 0 ? sumMs / (unsigned long)histCount : 0ul, sumPlay, i18n("Fontes"));
+    secAdd(1, i18n("Histórico (últimas 10)"), "aj_clock", NULL, i18n("Consultas recentes"), tmp);
+    snprintf(tmp, sizeof tmp, "%d %s · %d %s · %d %s", snap.addons, i18n("Add-ons"),
+             snap.servicos, i18n("Serviços"), snap.erros >= 0 ? snap.erros : sumErr, i18n("Erros"));
+    secAdd(2, i18n("Instância"), "aj_database", NULL, i18n("Métricas consolidadas"), tmp);
+    for (int i = 0; i < snap.evidencias && i < 5; i++) {
+      const AioEvidencia *ev = &snap.evidencia[i];
+      snprintf(tmp, sizeof tmp, "%.24s · %.0f ms · %d %s", ev->provider[0] ? ev->provider : "pipeline",
+               ev->elapsedMs, ev->streams, i18n("Fontes"));
+      secAdd(-1, i18n("Evidências"), "aj_info", NULL, ev->titulo, tmp);
+    }
+    int ids[] = {3, 4}; const char *nomes[] = {i18n("Diagnóstico"), i18n("Voltar")};
+    secLista(secBotoes(ids, nomes, 2));
+    secTopo(i18n("Analytics & Métricas"), NULL, stEn ? aioOk : NULL, 0, i18n("Resumo local sem expor URLs privadas."));
+  } else if (subModo == SUB_AV_WATCHSTATE) {
+    int nTrakt = countMatchingPresets("trakt"), nSimkl = countMatchingPresets("simkl");
+    int chkOwn = editReadBool("checkOwned", 0), stEn = editReadBool("statistics.enabled", 0);
+    secAdd(0, "Watch-State (#617)", "aj_server", NULL, "watch_state v2",
+           i18n("Conciliação monotônica por updatedAt local, sem bloquear a reprodução."));
+    snprintf(tmp, sizeof tmp, "Trakt: %d · Simkl: %d · %s: %.32s", nTrakt, nSimkl, i18n("Perfil"),
+             usuario[0] ? usuario : "@local");
+    secAdd(1, i18n("Provedores"), "aj_puzzle", NULL, i18n("Add-ons de histórico detectados"), tmp);
+    SecLinha *e2 = secAdd(2, "checkOwned", "aj_check", NULL, "checkOwned", NULL);
+    e2->tipo = SV_SELO; e2->on = chkOwn; snprintf(e2->val, sizeof e2->val, "%s", i18n(chkOwn ? "Ativado" : "Desligado"));
+    SecLinha *e3 = secAdd(3, "statistics.enabled", "aj_activity", NULL, "statistics.enabled", NULL);
+    e3->tipo = SV_SELO; e3->on = stEn; snprintf(e3->val, sizeof e3->val, "%s", i18n(stEn ? "Ativado" : "Desligado"));
+    int ids[] = {4, 5};
+    const char *nomes[] = {editPendingCount() > 0 ? i18n("Revisar e aplicar") : i18n("Conta e instância"), i18n("Voltar")};
+    secLista(secBotoes(ids, nomes, 2));
+    secTopo(i18n("Watch-State (#617) & Conciliação"), "v2", NULL, 0, i18n("Estado por perfil e instância em RAM/conta Nuvio."));
+  }
+}
+
 static void subSecoes(void) {
   if (subModo == SUB_CONTA_STATUS || subModo == SUB_CONTA_EXPORT) subSecoesConta();
   else if (subModo >= SUB_FONTES_SERVICOS && subModo <= SUB_FONTES_MARKETPLACE) subSecoesFontes();
   else if (subModo >= SUB_FILTROS_LISTAS && subModo <= SUB_FILTROS_PROXY) subSecoesFiltros();
+  else if (subModo >= SUB_AV_SEL_SYNC && subModo <= SUB_AV_WATCHSTATE) subSecoesAvancado();
   else subSecoesCatalogosSaude();
 }

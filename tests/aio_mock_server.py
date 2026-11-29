@@ -87,12 +87,13 @@ DEFAULT_MARKETPLACE_PRESETS = [
 
 class AioMockState:
     def __init__(self, fixture_path=None, disable_sessions=False, force_429_once=False,
-                 require_auth=True, state_file=None):
+                 require_auth=True, state_file=None, force_proxy=False):
         self.lock = threading.Lock()
         self.disable_sessions = disable_sessions
         self.force_429_remaining = 1 if force_429_once else 0
         self.require_auth = require_auth
         self.state_file = state_file
+        self.force_proxy = force_proxy
         self.next_uuid_num = 100
         self.users = {}
         self.sessions = {}  # cookie_token -> uuid
@@ -240,6 +241,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return
 
         if path == "/api/v1/status":
+            with st.lock:
+                fp = bool(st.force_proxy)
             self._send_json(200, {
                 "success": True,
                 "data": {
@@ -248,7 +251,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                     "settings": {
                         "searchApiDisabled": False,
                         "allowP2P": True,
-                        "proxy": {"enabled": True, "forced": False, "id": "mediaflow"},
+                        "proxy": {"enabled": True, "forced": fp, "id": "mediaflow"},
                     },
                     "limits": {
                         "maxAddons": 25,
@@ -298,9 +301,43 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             })
             return
 
+        if path == "/api/v1/analytics":
+            with st.lock:
+                total = sum(st.request_counts.values())
+            self._send_json(200, {"success": True, "data": {"enabled": True, "requests": total}})
+            return
+
         if path.startswith("/api/v1/community/"):
             kind = path.split("/")[-1]
-            self._send_json(200, {"success": True, "data": {"kind": kind, "items": [{"id": "comm-1", "name": "Community 4K"}]}})
+            self._send_json(200, {
+                "success": True,
+                "data": {
+                    "kind": kind,
+                    "items": [
+                        {
+                            "id": "comm-1",
+                            "name": "Community 4K",
+                            "version": "1.2",
+                            "category": kind,
+                            "description": "Balanced 4K preset with safe defaults",
+                            "userData": {
+                                "formatter": {"id": "prism"},
+                                "preferredLanguages": ["Portuguese"],
+                                "failover": {"enabled": True, "timeout": 12000},
+                                "proxy": {"enabled": True, "credentials": "MUST_NOT_BE_IMPORTED"},
+                                "services": [{"id": "realdebrid", "enabled": True, "credentials": {"apiKey": "LEAK"}}],
+                            },
+                        },
+                        {
+                            "id": "comm-2",
+                            "name": "Mobile Compact",
+                            "version": "1.0",
+                            "category": kind,
+                            "description": "Read-only metadata card without userData",
+                        },
+                    ],
+                },
+            })
             return
 
         self._send_json(404, {"success": False, "error": "not_found"})
@@ -433,11 +470,36 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return
 
         if path == "/api/v1/sync/resolve":
-            self._send_json(200, {"success": True, "data": {"resolved": True, "count": 1}})
+            self._send_json(200, {
+                "success": True,
+                "data": {
+                    "resolved": True,
+                    "count": 2,
+                    "items": [
+                        {"name": "4K HDR", "pattern": "(?i)hdr"},
+                        {"expression": "resolution >= 1080", "enabled": True},
+                    ],
+                },
+            })
             return
 
         if path == "/api/v1/variants/evaluate":
-            self._send_json(200, {"success": True, "data": {"matched": "4K TV"}})
+            ud = body.get("userData") if isinstance(body, dict) and isinstance(body.get("userData"), dict) else {}
+            vars_in = ud.get("variants") if isinstance(ud.get("variants"), list) else []
+            out_vars = []
+            matched = ""
+            for v in vars_in:
+                if not isinstance(v, dict):
+                    continue
+                en = bool(v.get("enabled", True))
+                m = bool(en and not matched)
+                if m:
+                    matched = str(v.get("name", "variant"))
+                out_vars.append({"name": v.get("name", "variant"), "enabled": en, "matched": m, "reason": "condition"})
+            if not out_vars:
+                matched = "4K TV"
+                out_vars.append({"name": "4K TV", "enabled": True, "matched": True, "reason": "default"})
+            self._send_json(200, {"success": True, "data": {"matched": matched or "none", "variants": out_vars}})
             return
 
         self._send_json(404, {"success": False, "error": "not_found"})
@@ -546,6 +608,7 @@ def main():
     ap.add_argument("--fixture", default="tests/fixtures/aiostreams-full.json")
     ap.add_argument("--disable-sessions", action="store_true")
     ap.add_argument("--force-429-once", action="store_true")
+    ap.add_argument("--force-proxy", action="store_true")
     ap.add_argument("--no-auth", action="store_true")
     ap.add_argument("--state-file")
     ap.add_argument("--ready-file")
@@ -560,6 +623,7 @@ def main():
         fixture_path=args.fixture,
         disable_sessions=args.disable_sessions,
         force_429_once=args.force_429_once,
+        force_proxy=args.force_proxy,
         require_auth=not args.no_auth,
         state_file=args.state_file,
     )
