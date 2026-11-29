@@ -2627,7 +2627,8 @@ static int posAplicarTabela(const HomePos *t, int n,
     // primeiro item de ontem numa lista que reordena todo dia (Top 100,
     // tendencias) esta hoje na coluna 3 ou 4 — a coluna lembrada ia junto, e
     // descer ate a fileira caia no 3o/4o cartaz depois de reabrir o app.
-    if (p->itemId[0] && p->coluna > 0) {
+    // Social cards can repeat a title across friends; matching itemId alone teleports backward across duplicates.
+    if (fileiras[r].tipo != FILEIRA_SOCIAL && p->itemId[0] && p->coluna > 0) {
       int q;
       for (q = 0; q < fileiras[r].n; q++) {
         int idx = fileiraItemIndice(&fileiras[r], q);
@@ -2650,7 +2651,7 @@ static int posAplicarTabela(const HomePos *t, int n,
     int c = colFoco;
     const HomePos *pf = posAchar(t, n, chFoco);
     // Mesma regra de cima: o foco no primeiro cartaz fica no primeiro cartaz.
-    if (pf && pf->itemId[0] && colFoco > 0) {
+    if (fileiras[achou].tipo != FILEIRA_SOCIAL && pf && pf->itemId[0] && colFoco > 0) {
       int q;
       for (q = 0; q < fileiras[achou].n; q++) {
         int idx = fileiraItemIndice(&fileiras[achou], q);
