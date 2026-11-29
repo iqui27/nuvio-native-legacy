@@ -42,7 +42,7 @@ assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b
 assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "Erro: %s", (')
 assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, ("%s"), (')
 assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "%" "s", (')
-assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "%s", foo(')
+assert varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "%s", foo(')
 assert not varredura.contem_formato_printf_ui(
     "Áudio 100% hi-fi", '  int a = snprintf(t, m, "%s", rotulo), x = ')
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
