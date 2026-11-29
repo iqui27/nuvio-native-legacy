@@ -339,18 +339,19 @@ void login_recursos(const char *dirArte) {
   snprintf(logoEntrada, sizeof logoEntrada, "%s/marcas/login-logo.png", dirArte ? dirArte : ".");
 }
 
-static void desenharLogo(void) {
+static void desenharLogo(float alfa) {
   GfxRect r = { LG_LOGO_X, LG_LOGO_Y, LG_LOGO, LG_LOGO };
   GLuint t;
   if (iconeapp_atual() != 0 || logoapp_atual() != LOGO_NOVO || !logoEntrada[0]) {
-    logoapp_marca(r, 1.0f);
+    logoapp_marca(r, alfa);
     return;
   }
   t = tex_obter_larg(logoEntrada, r.w);
   if (!t) return;
   gfx_tex_aspect_atual = 0.0f;
-  gfx_rect(r, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, 1.0f);
+  gfx_rect(r, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, alfa);
 }
+void login_logo_desenhar(float alfa) { desenharLogo(alfa); }
 
 static void carregarArte(LgArte *a) {
   SDL_Surface *s, *c;
@@ -402,27 +403,33 @@ int login_fundo_desenhar(float alfa) {
 // depois do backdrop desfocado do cartao (cartao()), por cima dos dois, como
 // as camadas da prancha ficam por baixo do vidro.
 static int veusFeitos;
-static void desenharArte(void) {
+static void desenharArteAlfa(float alfa) {
   veusFeitos = 0;
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 1.0f);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), alfa);
   if (!fundoVeus.tentou) carregarArte(&fundoVeus);
   if (fundoVeus.tex && fundoVeus.w > 0 && fundoVeus.h > 0) {
     float esc = fmaxf((float)NV_TELA_W / fundoVeus.w, (float)NV_TELA_H / fundoVeus.h);
     float w = fundoVeus.w * esc, h = fundoVeus.h * esc;
     gfx_tex_aspect_atual = 0.0f;
     gfx_rect((GfxRect){ (NV_TELA_W - w) * 0.5f, (NV_TELA_H - h) * 0.5f, w, h }, fundoVeus.tex,
-             GFX_SNAP, 0, 0, 0, 0.0f, 1, 1, 1, 1.0f);
+             GFX_SNAP, 0, 0, 0, 0.0f, 1, 1, 1, alfa);
   }
 }
-static void desenharVeus(void) {
+static void desenharArte(void) { desenharArteAlfa(1.0f); }
+static void desenharVeusAlfa(float alfa) {
   if (veusFeitos) return;
   veusFeitos = 1;
   gfx_rect((GfxRect){ LG_HALO_X - LG_HALO_BLUR, LG_HALO_Y - LG_HALO_BLUR,
                       LG_HALO + 2.0f * LG_HALO_BLUR, LG_HALO + 2.0f * LG_HALO_BLUR },
            0, GFX_SOMBRA, 1.0f, 2.0f * LG_HALO_BLUR, 0, 0.5f,
-           GFX_TOK_RGB(NV_C_GLASS_FG_32), GFX_TOK_A(NV_C_GLASS_FG_32) * LG_HALO_OPAC);
+           GFX_TOK_RGB(NV_C_GLASS_FG_32), GFX_TOK_A(NV_C_GLASS_FG_32) * LG_HALO_OPAC * alfa);
   gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_VINHETA, 0, LG_VINHETA_ABRE, 1.0f, 0.0f,
-           GFX_TOK_RGB(NV_C_FLOW00_VIGNETTE_EDGE), GFX_TOK_A(NV_C_FLOW00_VIGNETTE_EDGE));
+           GFX_TOK_RGB(NV_C_FLOW00_VIGNETTE_EDGE), GFX_TOK_A(NV_C_FLOW00_VIGNETTE_EDGE) * alfa);
+}
+static void desenharVeus(void) { desenharVeusAlfa(1.0f); }
+void login_fundo_spec_desenhar(float alfa) {
+  desenharArteAlfa(alfa);
+  desenharVeusAlfa(alfa);
 }
 
 void login_soltar(void) {
@@ -706,14 +713,14 @@ static void cta(GfxRect r, const char *rot, const char *icone, float k, int foca
 #define LG_SOMBRA_DY   24.0f
 #define LG_SOMBRA_BLUR 60.0f
 // 1 = a camada de backdrop desfocado foi desenhada dentro do cartao.
-static int backdropDesfocado(GfxRect c) {
+static int backdropDesfocado(GfxRect c, float raio, float alfa) {
   GLuint d;
   if (gfx_efeitos_minimos() || !fundoVeus.tex || fundoVeus.w <= 0 || fundoVeus.h <= 0) return 0;
   d = gfx_desfocado(fundoVeus.tex, fundoVeus.cam);
   if (!d) return 0;
   gfx_tex_aspect_atual = (float)fundoVeus.w / (float)fundoVeus.h;
-  gfx_rect(c, d, GFX_TELA_ARTE, 0, (float)NV_TELA_W / (float)NV_TELA_H, 0, (float)NV_R_ISLAND / c.h,
-           1, 1, 1, 1.0f);
+  gfx_rect(c, d, GFX_TELA_ARTE, 0, (float)NV_TELA_W / (float)NV_TELA_H, 0, raio / c.h,
+           1, 1, 1, alfa);
   gfx_tex_aspect_atual = 0.0f;
   return 1;
 }
@@ -723,10 +730,23 @@ static void cartao(GfxRect c) {
   int vidro;
   gfx_rect(s, 0, GFX_SOMBRA, 1.0f, 2.0f * LG_SOMBRA_BLUR, 0, ((float)NV_R_ISLAND + LG_SOMBRA_BLUR) / s.h,
            GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW));
-  vidro = backdropDesfocado(c);
+  vidro = backdropDesfocado(c, (float)NV_R_ISLAND, 1.0f);
   desenharVeus();
   corRet(c, (float)NV_R_ISLAND, vidro ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, 1.0f);
   aro(c, (float)NV_R_ISLAND, NV_C_GLASS_DIVIDER, 1.0f);
+}
+
+// Painel de vidro do Começar: a mesma receita do cartao, com raio e alfa do
+// chamador. Os veus da tela ja foram pintados antes (login_fundo_spec_desenhar).
+void login_vidro_desenhar(GfxRect c, float raio, float alfa) {
+  GfxRect s = { c.x - LG_SOMBRA_BLUR, c.y + LG_SOMBRA_DY - LG_SOMBRA_BLUR,
+                c.w + 2.0f * LG_SOMBRA_BLUR, c.h + 2.0f * LG_SOMBRA_BLUR };
+  int vidro;
+  gfx_rect(s, 0, GFX_SOMBRA, 1.0f, 2.0f * LG_SOMBRA_BLUR, 0, (raio + LG_SOMBRA_BLUR) / s.h,
+           GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW) * alfa);
+  vidro = backdropDesfocado(c, raio, alfa);
+  corRet(c, raio, vidro ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, alfa);
+  aro(c, raio, NV_C_GLASS_DIVIDER, alfa);
 }
 
 // Cabecalho: kicker (opcional), titulo e subtitulo (opcional). Devolve a altura.
@@ -1225,7 +1245,7 @@ void login_desenhar(Uint32 agora) {
     }
   }
   desenharVeus();
-  desenharLogo();
+  desenharLogo(1.0f);
   if (modo == LG_EMAIL && lgNuvem()) teclado_desenhar(agora);
   ajustes_acento_entrada(acentoAnterior);
 }

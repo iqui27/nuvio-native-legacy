@@ -12,9 +12,11 @@
 // perfilinfantil.h, que barra o guia de TV ao vivo e o Reproduzir acima de 10
 // anos (app.c).
 //
-// SAIDAS: Voltar no passo 1 pula o fluxo todo (grava feito, mais nada); Voltar
-// nos passos 2-4 volta um passo; Voltar segurado ou "Pular tudo" pulam de
-// qualquer passo. So concluir e pular gravam; fechar o app no meio nao deixa nada.
+// SAIDAS (parecer UX do Fluxo 00): Voltar no passo 1 volta para a tela de
+// antes sem gravar nada; no passo 2 com importacao em curso, cancela a
+// importacao e fica; nos demais, volta um passo. Segurar Voltar nao pula
+// (o hold de 700 ms saiu). So "Pular tudo" e concluir gravam; fechar o app
+// no meio nao deixa nada.
 #ifndef NV_COMECAR_H
 #define NV_COMECAR_H
 #include <SDL2/SDL.h>
@@ -45,5 +47,31 @@ int  comecar_pedido(void);
 int  comecar_passo(void);        // 0..3
 int  comecar_foco(void);
 void comecar_teste_esquecer(void);
+
+#ifdef AJUSTES_TESTE
+#include "traktauth.h"
+#include "simklauth.h"
+// Estado injetado: o harness (tests/fluxo00_lote3_shot.c) desenha e dirige a
+// tela de producao sem servidor, sem trackers e sem catalogo. NULL volta as
+// chamadas reais.
+typedef struct { const char *titulo, *img; int temporada, episodio, restanteMin; } ComecarTesteMini;
+typedef struct {
+  int traktLigado, simklLigado;
+  TraEstado traEstado;
+  SmkEstado smkEstado;
+  const char *traCodigo, *traUrl, *smkCodigo, *smkUrl;
+  int addons, colecoes, salvos, vistos, pularAbertura;
+  int infantil, infantilTravado;
+  int miniN;
+  ComecarTesteMini mini[4];
+} ComecarTeste;
+void comecar_teste_estado(const ComecarTeste *t);
+// O nome do perfil direto (o fluxo real exige nome para passar do passo 1).
+void comecar_teste_nome(const char *nome);
+// Varredura D-pad: ids focaveis do passo atual e salto direto a passo/foco
+// (foco < 0 = foco inicial do passo).
+int  comecar_teste_itens(int *ids, int max);
+void comecar_teste_ir(int passo, int foco);
+#endif
 
 #endif

@@ -1,6 +1,6 @@
 // Captura e regras da tela Conquistas (2.1) em 1920x1080: hub, aba, familias,
 // detalhe de um emblema (cinco niveis) e o aviso "depois dos creditos". Janela GL
-// ESCONDIDA e desenho num FBO, como tests/comecar_shot.c.
+// ESCONDIDA e desenho num FBO, como tests/fluxo00_lote3_shot.c.
 //
 // Antes das capturas confere, so por evento de tecla (o que app_evento entrega):
 //   layout:  todo alvo focavel cabe nos 1920x1080 e nenhum cobre outro;
