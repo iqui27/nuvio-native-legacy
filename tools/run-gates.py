@@ -132,36 +132,38 @@ def resolve_merge_base(repo, base_ref, env):
 def touched_src_paths(repo, base_rev, env):
     names = set()
     diff = subprocess.run(
-        ["git", "-C", str(repo), "diff", "--name-only", base_rev, "--", *SOURCE_DIFF_GLOBS],
-        text=True,
+        ["git", "-C", str(repo), "diff", "--name-only", "-z", base_rev, "--", *SOURCE_DIFF_GLOBS],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
     )
     if diff.returncode != 0:
-        return None, f"git diff --name-only returned rc={diff.returncode}: {diff.stderr.strip()}"
-    for line in diff.stdout.splitlines():
-        p = line.strip()
-        if p:
-            names.add(p)
+        return None, f"git diff --name-only returned rc={diff.returncode}: {os.fsdecode(diff.stderr).strip()}"
+    for raw in diff.stdout.split(b"\0"):
+        if raw:
+            names.add(os.fsdecode(raw))
 
     st = subprocess.run(
-        ["git", "-C", str(repo), "status", "--porcelain", "--", "src"],
-        text=True,
+        ["git", "-C", str(repo), "status", "--porcelain", "-z", "--", "src"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
     )
     if st.returncode != 0:
-        return None, f"git status --porcelain returned rc={st.returncode}: {st.stderr.strip()}"
-    for line in st.stdout.splitlines():
-        if len(line) < 4:
+        return None, f"git status --porcelain returned rc={st.returncode}: {os.fsdecode(st.stderr).strip()}"
+    entries = st.stdout.split(b"\0")
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        i += 1
+        if len(entry) < 4:
             continue
-        rel = line[3:].strip().strip('"')
-        if " -> " in rel:
-            rel = rel.split(" -> ", 1)[1].strip().strip('"')
+        status = entry[:2]
+        rel = os.fsdecode(entry[3:])
         if rel.endswith(SOURCE_EXTS):
             names.add(rel)
+        if status[0:1] in (b"R", b"C") or status[1:2] in (b"R", b"C"):
+            i += 1  # No formato -z, o path antigo vem em uma entrada extra apos o destino.
     return names, None
 
 
