@@ -50,7 +50,7 @@ SOURCE_DIFF_GLOBS = ("src/*.c", "src/*.h", "src/*.inc")
 PORTABLE_C_TESTS = [
     ("test-comecar", "tests/comecar.sh"),
     ("test-acentos", "tests/acentos.sh"),
-    ("test-varredura-i18n-escopo", "tests/varredura_i18n_escopo.sh"),
+    ("test-varredura-includes", "tests/varredura_includes.sh"),
 ]
 MACOS_REGRESSION_TESTS = [
     ("test-acentos", "tests/acentos.sh"),
@@ -130,7 +130,7 @@ def resolve_merge_base(repo, base_ref, env):
 
 
 def touched_src_paths(repo, base_rev, env):
-    names = set()
+    paths = set()
     diff = subprocess.run(
         ["git", "-C", str(repo), "diff", "--name-only", "-z", base_rev, "--", *SOURCE_DIFF_GLOBS],
         stdout=subprocess.PIPE,
@@ -139,22 +139,26 @@ def touched_src_paths(repo, base_rev, env):
     )
     if diff.returncode != 0:
         return None, f"git diff --name-only returned rc={diff.returncode}: {os.fsdecode(diff.stderr).strip()}"
-    for raw in diff.stdout.split(b"\0"):
-        if raw:
-            names.add(os.fsdecode(raw))
+    for rel_bytes in diff.stdout.split(b"\0"):
+        if rel_bytes:
+            paths.add(os.fsdecode(rel_bytes))
 
     untracked = subprocess.run(
-        ["git", "-C", str(repo), "ls-files", "-z", "--others", "--exclude-standard", "--", *SOURCE_DIFF_GLOBS],
+        ["git", "-C", str(repo), "ls-files", "-z", "--others", "--exclude-standard", "--", "src"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
     )
     if untracked.returncode != 0:
-        return None, f"git ls-files returned rc={untracked.returncode}: {os.fsdecode(untracked.stderr).strip()}"
-    for raw in untracked.stdout.split(b"\0"):
-        if raw:
-            names.add(os.fsdecode(raw))
-    return names, None
+        err = untracked.stderr.decode("utf-8", errors="replace").strip()
+        return None, f"git ls-files returned rc={untracked.returncode}: {err}"
+    for rel_bytes in untracked.stdout.split(b"\0"):
+        if not rel_bytes:
+            continue
+        rel = os.fsdecode(rel_bytes)
+        if rel.endswith(SOURCE_EXTS):
+            paths.add(rel)
+    return paths, None
 
 
 def strip_c_comments(line, in_block_comment=False):
