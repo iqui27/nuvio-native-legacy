@@ -4825,7 +4825,6 @@ static int debridEntrar(const char *url, volatile int *cancel, unsigned long pra
 }
 static void debridSair(int dentro) {
   if (dentro != 1) return;
-  rede_fio_fechar();
   pthread_mutex_unlock(&debridTrava);
 }
 #else

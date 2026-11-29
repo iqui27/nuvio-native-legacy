@@ -221,6 +221,7 @@ int    video_reconectando(void);
 // seeks the TV refused (EV_BUSCA_FALHOU). Used by player.c to hold the bar on
 // the target instead of the stale position.
 int      video_busca_em_voo(void);
+int      video_tpk_reabrindo(void);
 unsigned video_busca_falhas(void);
 // SUBTITLE CLOCK (owner 25/10). The host reads the TV's position with a query
 // that takes 50-600 ms and stamps the MIDDLE of it (CLOCK_MONOTONIC, s); half
