@@ -1,7 +1,8 @@
 // Exercise real setup transitions, keyboard result consumption, lossless write/undo and account exit.
 #include "../src/aiostreamsui.c"
 #include <assert.h>
-static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile=1;
+static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile=1, mockLocalFilterActive;
+int fontefalha_filtro_ativo(void) { return mockLocalFilterActive; }
 static int sidebarDrawn, sidebarHighlight, sidebarOpaque, glassEnabled;
 static int pairStarts, pairStatus=AIOPAIR_UNAVAILABLE;
 static int dashboardDrawing, summarySurfaces, dashboardLogo, cardFocus, accentHeaders, manifestLabel;

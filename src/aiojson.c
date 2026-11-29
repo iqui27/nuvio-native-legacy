@@ -1012,26 +1012,121 @@ AioJsonErr aiojson_set_path_raw(AioJsonArena *arena, const char *srcJson, size_t
   return AIOJSON_OK;
 }
 
-int aiojson_build_put_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
-                           char **outBody, size_t *outLen) {
+AioJsonErr aiojson_arr_insert_raw(AioJsonArena *arena, const char *srcJson, size_t srcLen,
+                                  const char *arrDotPath, size_t idx, const char *rawElemJson,
+                                  char **outJson, size_t *outLen) {
+  AioJsonDoc doc;
+  AioJsonErr err;
+  const AioJsonNode *arr;
+  if (!arena || !srcJson || !arrDotPath || !rawElemJson || !outJson) return AIOJSON_ERR_ARG;
+  err = aiojson_parse(arena, srcJson, srcLen, &doc);
+  if (err != AIOJSON_OK || !doc.root) return err != AIOJSON_OK ? err : AIOJSON_ERR_SHAPE;
+  arr = aiojson_path(doc.root, arrDotPath);
+  if (!arr) {
+    char *withArr = NULL;
+    size_t withArrLen = 0;
+    if (idx != 0) return AIOJSON_ERR_SHAPE;
+    err = aiojson_set_path_raw(arena, srcJson, srcLen, arrDotPath, "[]", &withArr, &withArrLen);
+    if (err != AIOJSON_OK) return err;
+    err = aiojson_parse(arena, withArr, withArrLen, &doc);
+    if (err != AIOJSON_OK || !doc.root) return err != AIOJSON_OK ? err : AIOJSON_ERR_SHAPE;
+    arr = aiojson_path(doc.root, arrDotPath);
+  }
+  if (!arr || arr->type != AIOJSON_ARRAY) return AIOJSON_ERR_SHAPE;
+  AioJsonPatchList patches;
+  aiojson_patch_init(&patches);
+  int ok = aiojson_patch_array_insert(&doc, arr, idx, rawElemJson, &patches);
+  err = ok ? aiojson_apply(arena, &doc, &patches, outJson, outLen) : AIOJSON_ERR_PATCH;
+  aiojson_patch_free(&patches);
+  return err;
+}
+
+AioJsonErr aiojson_arr_remove_raw(AioJsonArena *arena, const char *srcJson, size_t srcLen,
+                                  const char *arrDotPath, size_t idx,
+                                  char **outJson, size_t *outLen) {
+  AioJsonDoc doc;
+  AioJsonErr err;
+  const AioJsonNode *arr;
+  if (!arena || !srcJson || !arrDotPath || !outJson) return AIOJSON_ERR_ARG;
+  err = aiojson_parse(arena, srcJson, srcLen, &doc);
+  if (err != AIOJSON_OK || !doc.root) return err != AIOJSON_OK ? err : AIOJSON_ERR_SHAPE;
+  arr = aiojson_path(doc.root, arrDotPath);
+  if (!arr || arr->type != AIOJSON_ARRAY || idx >= arr->u.arr.count) return AIOJSON_ERR_SHAPE;
+  AioJsonPatchList patches;
+  aiojson_patch_init(&patches);
+  int ok = aiojson_patch_array_remove(arr, idx, &patches);
+  err = ok ? aiojson_apply(arena, &doc, &patches, outJson, outLen) : AIOJSON_ERR_PATCH;
+  aiojson_patch_free(&patches);
+  return err;
+}
+
+AioJsonErr aiojson_arr_reorder_raw(AioJsonArena *arena, const char *srcJson, size_t srcLen,
+                                   const char *arrDotPath, const size_t *order, size_t count,
+                                   char **outJson, size_t *outLen) {
+  AioJsonDoc doc;
+  AioJsonErr err;
+  const AioJsonNode *arr;
+  if (!arena || !srcJson || !arrDotPath || !order || !outJson) return AIOJSON_ERR_ARG;
+  err = aiojson_parse(arena, srcJson, srcLen, &doc);
+  if (err != AIOJSON_OK || !doc.root) return err != AIOJSON_OK ? err : AIOJSON_ERR_SHAPE;
+  arr = aiojson_path(doc.root, arrDotPath);
+  if (!arr || arr->type != AIOJSON_ARRAY || count != arr->u.arr.count) return AIOJSON_ERR_SHAPE;
+  AioJsonPatchList patches;
+  aiojson_patch_init(&patches);
+  int ok = aiojson_patch_array_reorder(&doc, arr, order, count, &patches);
+  err = ok ? aiojson_apply(arena, &doc, &patches, outJson, outLen) : AIOJSON_ERR_PATCH;
+  aiojson_patch_free(&patches);
+  return err;
+}
+
+static int buildUserEnvelope(AioJsonArena *arena, const char *prefix,
+                             const char *userDataJson, size_t userDataLen,
+                             const char *mid, const char *extraJson, size_t extraLen,
+                             char **outBody, size_t *outLen) {
   AioJsonDoc check;
-  const char prefix[] = "{\"config\":";
-  const char suffix[] = "}";
+  size_t pLen, mLen, eLen, total;
   char *body;
-  size_t total;
-  if (!arena || !userDataJson || !outBody) return 0;
+  if (!arena || !prefix || !userDataJson || !outBody) return 0;
   if (aiojson_parse(arena, userDataJson, userDataLen, &check) != AIOJSON_OK ||
       !check.root || check.root->type != AIOJSON_OBJECT) return 0;
-  total = sizeof prefix - 1 + userDataLen + sizeof suffix - 1;
+  if (extraJson) {
+    if (aiojson_parse(arena, extraJson, extraLen, &check) != AIOJSON_OK ||
+        !check.root || check.root->type != AIOJSON_OBJECT) return 0;
+  }
+  pLen = strlen(prefix);
+  mLen = mid ? strlen(mid) : 0;
+  eLen = extraJson ? extraLen : 0;
+  total = pLen + userDataLen + mLen + eLen + 1;
   body = aiojson_arena_alloc(arena, total + 1, 1);
   if (!body) return 0;
-  memcpy(body, prefix, sizeof prefix - 1);
-  memcpy(body + sizeof prefix - 1, userDataJson, userDataLen);
-  memcpy(body + sizeof prefix - 1 + userDataLen, suffix, sizeof suffix - 1);
-  body[total] = 0;
+  size_t w = 0;
+  memcpy(body + w, prefix, pLen); w += pLen;
+  memcpy(body + w, userDataJson, userDataLen); w += userDataLen;
+  if (mLen) { memcpy(body + w, mid, mLen); w += mLen; }
+  if (eLen) { memcpy(body + w, extraJson, eLen); w += eLen; }
+  body[w++] = '}';
+  body[w] = 0;
   *outBody = body;
-  if (outLen) *outLen = total;
+  if (outLen) *outLen = w;
   return 1;
+}
+
+int aiojson_build_put_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
+                           char **outBody, size_t *outLen) {
+  return buildUserEnvelope(arena, "{\"config\":", userDataJson, userDataLen, NULL, NULL, 0, outBody, outLen);
+}
+
+int aiojson_build_user_data_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
+                                 char **outBody, size_t *outLen) {
+  return buildUserEnvelope(arena, "{\"userData\":", userDataJson, userDataLen, NULL, NULL, 0, outBody, outLen);
+}
+
+int aiojson_build_format_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
+                              const char *streamJson, size_t streamLen,
+                              char **outBody, size_t *outLen) {
+  if (!streamJson || !streamLen) return 0;
+  return buildUserEnvelope(arena, "{\"userData\":", userDataJson, userDataLen,
+                           ",\"stream\":", streamJson, streamLen, outBody, outLen);
 }
 
 // Canonical decimal tuple comparison so int64 > 2^53 and decimal representations
@@ -1133,7 +1228,8 @@ int aiojson_equal(const AioJsonDoc *docA, const AioJsonNode *a,
 static int pathIsSecret(const char *path) {
   static const char *const secrets[] = {
     "apikey", "credentials", "password", "encryptedpassword",
-    "token", "secret", "url", "publicurl", "privateurl", "lock", "script"
+    "token", "secret", "cookie", "url", "publicurl", "privateurl",
+    "headers", "authorization", "oauth", "lock", "script"
   };
   char low[160];
   size_t n = 0;
@@ -1142,6 +1238,31 @@ static int pathIsSecret(const char *path) {
   low[n] = 0;
   for (size_t i = 0; i < sizeof secrets / sizeof *secrets; i++) {
     if (strstr(low, secrets[i])) return 1;
+  }
+  for (size_t i = 0; i + 4 <= n; i++) {
+    int prevBoundary = (i == 0) || !isalnum((unsigned char)path[i - 1]) ||
+                       (islower((unsigned char)path[i - 1]) && isupper((unsigned char)path[i]));
+    int nextBoundary = (i + 4 == n) || !isalnum((unsigned char)path[i + 4]) ||
+                       isupper((unsigned char)path[i + 4]);
+    if (!strncmp(low + i, "auth", 4) && prevBoundary && nextBoundary) return 1;
+  }
+  return 0;
+}
+
+int aiojson_path_is_secret(const char *path) {
+  return pathIsSecret(path);
+}
+
+static int nodeContainsSecret(const AioJsonNode *node, int depth) {
+  if (!node || depth > AIOJSON_MAX_DEPTH) return 1;
+  if (node->type == AIOJSON_OBJECT) {
+    for (const AioJsonMember *m = node->u.obj.first; m; m = m->next) {
+      if (pathIsSecret(m->key) || nodeContainsSecret(m->val, depth + 1)) return 1;
+    }
+  } else if (node->type == AIOJSON_ARRAY) {
+    for (const AioJsonElem *e = node->u.arr.first; e; e = e->next) {
+      if (nodeContainsSecret(e->val, depth + 1)) return 1;
+    }
   }
   return 0;
 }
@@ -1153,6 +1274,14 @@ static void formatMaskedNode(const AioJsonDoc *doc, const AioJsonNode *node,
   if (!out || !cap) return;
   if (!node) { snprintf(out, cap, "(ausente)"); return; }
   if (pathIsSecret(path)) { snprintf(out, cap, "***"); return; }
+  if (node->type == AIOJSON_ARRAY && nodeContainsSecret(node, 0)) {
+    snprintf(out, cap, "[%zu itens (segredos ocultos)]", node->u.arr.count);
+    return;
+  }
+  if (node->type == AIOJSON_OBJECT && nodeContainsSecret(node, 0)) {
+    snprintf(out, cap, "{%zu campos (segredos ocultos)}", node->u.obj.count);
+    return;
+  }
   if (node->type == AIOJSON_STRING) {
     if (!node->u.str.len) { snprintf(out, cap, "\"\""); return; }
     if (node->u.str.len < cap - 3) snprintf(out, cap, "\"%s\"", node->u.str.text);

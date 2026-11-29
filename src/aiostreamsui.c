@@ -11,6 +11,7 @@
 #include "celbotao.h"
 #include "descoberta.h"
 #include "fileiras.h"
+#include "fontefalha.h"
 #include "gfx.h"
 #include "idioma.h"
 #include "js.h"
@@ -174,11 +175,22 @@ void aioui_arte(const char *dir) {
   snprintf(arteLogo,sizeof arteLogo,"%s/aiostreams/logo.png",dir);
 }
 enum { AIO_AUTH_NONE = 0, AIO_AUTH_SESSION, AIO_AUTH_BASIC };
-enum { AIO_OP_INSPECT = 0, AIO_OP_CREATE_USER, AIO_OP_LOGOUT_SESSION, AIO_OP_APPLY_DRAFT, AIO_OP_UNDO_SAVE };
-#define AIO_EDIT_MAX_PATHS 16
+enum { AIO_OP_INSPECT = 0, AIO_OP_CREATE_USER, AIO_OP_LOGOUT_SESSION, AIO_OP_APPLY_DRAFT, AIO_OP_UNDO_SAVE, AIO_OP_FETCH_CATALOGS, AIO_OP_PREVIEW_FORMAT, AIO_OP_HEALTH_TEST };
+#define AIO_EDIT_MAX_PATHS 64
 #define AIO_RATE_SLOTS 12
 typedef struct { int active, resource, retryAfterS; Uint32 untilMs; char apiBase[1024]; } AioRateSlot;
 static AioRateSlot rateSlots[AIO_RATE_SLOTS];
+
+enum {
+  SUB_NENHUM = 0,
+  SUB_CONTA_STATUS, SUB_CONTA_EXPORT,
+  SUB_FONTES_SERVICOS, SUB_FONTES_SERVICO_ADD, SUB_FONTES_SERVICO_DET,
+  SUB_FONTES_POSTERS,
+  SUB_FONTES_PRESETS, SUB_FONTES_PRESET_DET, SUB_FONTES_MARKETPLACE,
+  SUB_FILTROS_LISTAS, SUB_FILTROS_BUCKET, SUB_FILTROS_LIMITES, SUB_FILTROS_REGRAS_BOOL, SUB_FILTROS_ORDEM, SUB_FILTROS_ORDEM_ADD, SUB_FILTROS_PROXY,
+  SUB_CATALOGOS_REMOTOS, SUB_CATALOGOS_MODS, SUB_CATALOGOS_MOD_DET, SUB_CATALOGOS_MERGED, SUB_CATALOGOS_MERGED_DET, SUB_CATALOGOS_FORMATTER,
+  SUB_SAUDE_TESTE
+};
 
 typedef struct {
   AioJsonArena arena;
@@ -204,8 +216,15 @@ typedef struct {
   char *undoAppliedJson; size_t undoAppliedLen;
   char undoPaths[AIO_EDIT_MAX_PATHS][128];
   int nUndoPaths;
+  AioStatusCatalog *statusCat;
+  AioRemoteCatalogList *remoteCats;
+  AioFormatPreview formatPreview;
+  int hasFormatPreview;
+  AioHealthResult *healthResult;
 } AioEditState;
 static AioEditState editState = { .cachedExcludeUncached = -1, .cachedCleanResults = -1 };
+static int subModo, subIdx, subGrupo, subBucket, subScopeIdx, subConfirmDel, subRetFoco, subInputKind, subOptIdx, tituloPointOff;
+static char subInputPath[192], subInputStrVal[512];
 
 static AioSnapshot snap;
 static char usuario[96], base[2048], host[256], apiBase[1024], alvo[128], tipo[32], mensagem[256];
@@ -223,11 +242,15 @@ static unsigned entregaGeracao;
 static AioSnapshot entrega;
 static char entregaBase[2048];
 static int entregaWriteConflict, entregaWriteOk, entregaAuthMode, entregaSearchNeedsAuth, entregaDiscardPass;
-static int entregaHasParent, entregaHasVariants, entregaNTouched;
+static int entregaHasParent, entregaHasVariants, entregaNTouched, entregaHasFmtPreview, entregaOpHttp, entregaOpRetry;
 static char *entregaRawJson, *entregaAfterJson, *entregaR1Json;
 static size_t entregaRawLen, entregaAfterLen, entregaR1Len;
 static char entregaTouchedPaths[AIO_EDIT_MAX_PATHS][128], entregaConflictPath[128], entregaCreatedUuid[128], entregaCreatedAuth[2048], entregaVariantSummary[64];
 static char proximaEp[1024];
+static AioStatusCatalog *entregaStatusCat;
+static AioRemoteCatalogList *entregaRemoteCats;
+static AioFormatPreview entregaFmtPreview;
+static AioHealthResult *entregaHealthRes;
 
 typedef struct {
   unsigned geracao;
@@ -402,17 +425,26 @@ static void editRefreshCache(void) {
     }
   }
 }
+static void freeStatusCat(void) {
+  free(editState.statusCat);
+  editState.statusCat = NULL;
+}
 static void editWipe(void) {
+  AioStatusCatalog *keptStatus = editState.statusCat;
   if (editState.r0Json) { wipeBuf(editState.r0Json, editState.r0Len); free(editState.r0Json); }
   if (editState.draftJson) { wipeBuf(editState.draftJson, editState.draftLen); free(editState.draftJson); }
   if (editState.r1ConflictJson) { wipeBuf(editState.r1ConflictJson, editState.r1ConflictLen); free(editState.r1ConflictJson); }
   if (editState.undoR0Json) { wipeBuf(editState.undoR0Json, editState.undoR0Len); free(editState.undoR0Json); }
   if (editState.undoAppliedJson) { wipeBuf(editState.undoAppliedJson, editState.undoAppliedLen); free(editState.undoAppliedJson); }
+  free(editState.remoteCats);
+  free(editState.healthResult);
   if (editState.arenaReady) aiojson_arena_free(&editState.arena);
   memset(&editState, 0, sizeof editState);
+  editState.statusCat = keptStatus;
   editState.cachedExcludeUncached = -1;
   editState.cachedCleanResults = -1;
   for (int i = 0; i < AIO_MAX; i++) editState.cachedPresetActive[i] = -1;
+  subModo = SUB_NENHUM; subConfirmDel = 0;
 }
 static void clearAuthorization(void) {
   if (sessScope[0]) rede_aio_sessao_limpar(sessScope);
@@ -430,7 +462,10 @@ static void instanceHost(const char *originOrBase) {
   char parsedOrig[256] = "", parsedBase[1024] = "";
   if (aio_url(originOrBase, parsedOrig, sizeof parsedOrig) &&
       aio_api_base(originOrBase, parsedBase, sizeof parsedBase)) {
-    if (strcasecmp(host, parsedOrig) || strcmp(apiBase, parsedBase)) clearAuthorization();
+    if (strcasecmp(host, parsedOrig) || strcmp(apiBase, parsedBase)) {
+      freeStatusCat();
+      clearAuthorization();
+    }
     snprintf(host, sizeof host, "%s", parsedOrig);
     snprintf(apiBase, sizeof apiBase, "%s", parsedBase);
     updateScope();
@@ -576,6 +611,11 @@ static void *worker(void *arg) {
   char wConflictPath[128] = "", wUuid[128] = "", wVarSum[64] = "";
   char wPaths[AIO_EDIT_MAX_PATHS][128];
   memset(wPaths, 0, sizeof wPaths);
+  AioStatusCatalog *wStatusCat = NULL;
+  AioRemoteCatalogList *wRemoteCats = NULL;
+  AioFormatPreview wFmtPreview = {0};
+  int wHasFmtPreview = 0, wOpHttp = 0, wOpRetry = 0;
+  AioHealthResult *wHealthRes = NULL;
 
   if (s) {
     s->estatisticas = s->erros = s->filtrados = -1;
@@ -646,7 +686,12 @@ static void *worker(void *arg) {
               }
               snprintf(url, sizeof url, "%s/api/v1/status", ep);
               buscarComScope(s, url, NULL, NULL, 1, &body, NULL);
-              if (body) { aio_status(s, body); free(body); body = NULL; }
+              if (body) {
+                aio_status(s, body);
+                if (!wStatusCat) wStatusCat = calloc(1, sizeof *wStatusCat);
+                if (wStatusCat) aio_status_catalog(body, wStatusCat);
+                free(body); body = NULL;
+              }
               if (s->http[1] >= 200 && s->http[1] < 300) s->valida = 1;
               if (s->valida && s->configAccess == AIO_AVAILABLE) s->configurada = 1;
             }
@@ -714,13 +759,62 @@ static void *worker(void *arg) {
         if (r1Data) { wipeBuf(r1Data, r1DataLen); free(r1Data); }
       }
       if (body) { wipeBuf(body, strlen(body)); free(body); body = NULL; }
+    } else if (p->op == AIO_OP_FETCH_CATALOGS || p->op == AIO_OP_PREVIEW_FORMAT || p->op == AIO_OP_HEALTH_TEST) {
+      int isHttps = !strncmp(ep, "https://", 8);
+      int isLoopHttp = !strncmp(ep, "http://127.0.0.1:", 17) || !strncmp(ep, "http://localhost:", 17);
+      if (isHttps || isLoopHttp) {
+        const char *reqApi = p->authApiBase[0] ? p->authApiBase : ep;
+        int sameApi = aio_url_mesma_origem(ep, reqApi);
+        const char *authUse = (p->auth[0] && sameApi && isHttps) ? p->auth : NULL;
+        const char *scopeUse = (p->scope[0] && isHttps) ? p->scope : NULL;
+        const char *ud = p->payloadJson ? p->payloadJson : "{}";
+        size_t udLen = p->payloadJson ? p->payloadLen : 2;
+        AioJsonArena qa;
+        if (aiojson_arena_init(&qa, AIOJSON_DEFAULT_ARENA_CAP)) {
+          char *reqBody = NULL; size_t reqLen = 0;
+          int built = 0;
+          if (p->op == AIO_OP_PREVIEW_FORMAT) {
+            static const char sampleFmtStream[] =
+              "{\"name\":\"4K DV Remux\",\"parsedFile\":{\"resolution\":\"2160p\",\"quality\":\"BluRay REMUX\","
+              "\"encode\":\"HEVC\",\"visualTags\":[\"DV\",\"HDR10+\"],\"audioTags\":[\"Atmos\",\"TrueHD\"],"
+              "\"audioChannels\":[\"7.1\"],\"languages\":[\"Portuguese\",\"English\"],\"releaseGroup\":\"NUVIO\"},"
+              "\"size\":12884901888,\"seeders\":42,\"addon\":\"Torrentio\",\"service\":{\"id\":\"torbox\",\"cached\":true}}";
+            snprintf(url, sizeof url, "%s/api/v1/format", ep);
+            built = aiojson_build_format_body(&qa, ud, udLen, sampleFmtStream, sizeof sampleFmtStream - 1, &reqBody, &reqLen);
+          } else {
+            snprintf(url, sizeof url, p->op == AIO_OP_FETCH_CATALOGS ? "%s/api/v1/catalogs" : "%s/api/v1/health-checks/test", ep);
+            built = aiojson_build_user_data_body(&qa, ud, udLen, &reqBody, &reqLen);
+          }
+          if (built && reqBody) {
+            pedirJson("POST", url, authUse, scopeUse, reqBody, reqLen, &wOpHttp, &wOpRetry, &body, NULL);
+            if (body) {
+              if (p->op == AIO_OP_FETCH_CATALOGS) {
+                wRemoteCats = calloc(1, sizeof *wRemoteCats);
+                if (wRemoteCats && !aio_parse_catalogs(body, wRemoteCats)) { free(wRemoteCats); wRemoteCats = NULL; }
+              } else if (p->op == AIO_OP_PREVIEW_FORMAT) {
+                wHasFmtPreview = aio_parse_format_preview(body, &wFmtPreview);
+              } else if (p->op == AIO_OP_HEALTH_TEST) {
+                wHealthRes = calloc(1, sizeof *wHealthRes);
+                if (wHealthRes && !aio_parse_health_test(body, wHealthRes)) { free(wHealthRes); wHealthRes = NULL; }
+              }
+              wipeBuf(body, strlen(body)); free(body); body = NULL;
+            }
+          }
+          aiojson_arena_free(&qa);
+        }
+      }
     } else {
       buscarComScope(s, p->base, NULL, NULL, 0, &body, NULL);
       if (body) { aio_manifesto(s, body); free(body); body = NULL; }
       int embedded = s->valida && manifestConfig(s, p->base);
       snprintf(url, sizeof url, "%s/api/v1/status", ep);
       buscarComScope(s, url, NULL, NULL, 1, &body, NULL);
-      if (body) { aio_status(s, body); free(body); body = NULL; }
+      if (body) {
+        aio_status(s, body);
+        if (!wStatusCat) wStatusCat = calloc(1, sizeof *wStatusCat);
+        if (wStatusCat) aio_status_catalog(body, wStatusCat);
+        free(body); body = NULL;
+      }
 
       char manifestOrigin[256] = "";
       int authorized = 0;
@@ -822,6 +916,13 @@ static void *worker(void *arg) {
   if (entregaRawJson) { wipeBuf(entregaRawJson, entregaRawLen); free(entregaRawJson); }
   if (entregaAfterJson) { wipeBuf(entregaAfterJson, entregaAfterLen); free(entregaAfterJson); }
   if (entregaR1Json) { wipeBuf(entregaR1Json, entregaR1Len); free(entregaR1Json); }
+  free(entregaStatusCat); entregaStatusCat = wStatusCat; wStatusCat = NULL;
+  free(entregaRemoteCats); entregaRemoteCats = wRemoteCats; wRemoteCats = NULL;
+  free(entregaHealthRes); entregaHealthRes = wHealthRes; wHealthRes = NULL;
+  entregaFmtPreview = wFmtPreview;
+  entregaHasFmtPreview = wHasFmtPreview;
+  entregaOpHttp = wOpHttp;
+  entregaOpRetry = wOpRetry;
   entregaRawJson = rawCopy; entregaRawLen = rawLen;
   entregaAfterJson = afterCopy; entregaAfterLen = afterLen;
   entregaR1Json = r1Copy; entregaR1Len = r1Len;
@@ -950,11 +1051,14 @@ static void guardarInstalacao(void) {
   }
 }
 static void secLiberar(void);
+static void subEditReset(void);
 static void fechar(void) {
   saindo = 1; geracao++; pendente = 0; celular_fechar(); aiopair_close(); connectOpen = 0;
 }
 static void encerrar(void) {
   aberto = 0;
+  freeStatusCat();
+  subEditReset();
   clearAuthorization();
   secLiberar();
   free(navigationRects); navigationRects = NULL;
@@ -1005,7 +1109,7 @@ static int editToggleBool(const char *dotPath) {
     return 0;
   }
   if (!editEnsureDraft() || !editRecordPath(dotPath)) return 0;
-  int fallback = !strncmp(dotPath, "presets.", 8) ? 1 : 0;
+  int fallback = (!strncmp(dotPath, "presets.", 8) && !strstr(dotPath, ".options.")) ? 1 : 0;
   int cur = editReadBool(dotPath, fallback);
   char *nextText = NULL; size_t nextLen = 0;
   aiojson_arena_reset(&editState.arena);
@@ -1174,6 +1278,8 @@ static int collectTitleHits(AioTitleHit *out, int max) {
 void aioui_abrir(int i) {
   abertura=0; saindo=0; paginaAnterior=-1; historyCount=0; navigationCount=0;
   sidebarOpen=0; dashboardReturn=connectOpen=dashboardFoco=0;
+  freeStatusCat();
+  subEditReset();
   clearAuthorization();
   aberto=1; geracao++; foco=0; lateral=0; entrada=pendente=0; indice=i;
   if (i >= 0) { instanciaSelecionada = i; instanciaVersao = addons_versao(); }
@@ -1219,7 +1325,8 @@ static void mudar(int p) {
     history[historyCount++].side=lateral;
   }
   pagina=p; foco=0; lateral=0; navigationCount=0; mensagem[0]=0;
-  regraSelecionada=-1; linkSelecionado=-1; evidenciaSelecionada=0; celular_fechar();
+  subEditReset();
+  regraSelecionada=-1; linkSelecionado=-1; evidenciaSelecionada=0; tituloPointOff=0; celular_fechar();
 }
 static void campo(int qual) {
   entrada=qual;
@@ -1247,23 +1354,38 @@ static const char *serviceAtivo(void) {
   for(int i=0;i<snap.servicos;i++) if(snap.servico[i].ativo) return snap.servico[i].nome;
   return NULL;
 }
+static int subNConteudo(void);
+static void subAcao(void);
+static int subEvento(SDL_Keycode k);
+static int subVoltar(void);
+static void subReceber(const char *texto);
+static void subSecoes(void);
+static void openSub(int modo, int idx, int retFoco);
+static void startSubTextKbd(int kind, const char *path, const char *titulo, const char *dica,
+                            int maxLen, int secret, const char *inicial);
+static int editArrCount(const char *arrPath);
+static int editReadStr(const char *dotPath, char *dst, size_t n, const char *fallback);
+static int editCycleTriBool(const char *dotPath);
+static void openRegraEditor(int regraIdx, int retFoco);
+static void startQueryPedido(int op);
 static int nConteudo(void) {
+  if (subModo != SUB_NENHUM) return subNConteudo();
   if(pagina==SEM) return 3;
   if(pagina==INSTANCIA) return 11;
   if(pagina==SERVICOS) return 6;
   if(pagina==IMPORTAR) return 2;
   if(pagina==PRONTO) return 2;
   if(pagina==PAINEL) return 11;
-  if(pagina==CONTA) { int inst[16]; int ni = aioui_instancias(inst, 16); return (ni > 1 ? ni : 0) + 7; }
+  if(pagina==CONTA) { int inst[16]; int ni = aioui_instancias(inst, 16); return (ni > 1 ? ni : 0) + 9; }
   if(pagina==CATALOGOS) return snap.catalogos+5;
-  if(pagina==FONTES) return snap.addons-nLegendas()+snap.servicos+4;
+  if(pagina==FONTES) return snap.addons-nLegendas()+snap.servicos+9;
   if(pagina==LEGENDAS) return nLegendas()+snap.legendas+2;
   if(pagina==LINKS) return snap.links+3;
   if(pagina==FILTROS) {
-    if(regraSelecionada>=0) { int n=1; for(int i=0;i<snap.detalhes;i++) if(regraPertence(&snap.detalhe[i])) n++; return n; }
+    if(regraSelecionada>=0) { int n=2; for(int i=0;i<snap.detalhes;i++) if(regraPertence(&snap.detalhe[i])) n++; return n; }
     return 11;
   }
-  if(pagina==SAUDE) return 3 + (histCount > 0 ? histCount : 0);
+  if(pagina==SAUDE) return 4 + (histCount > 0 ? histCount : 0);
   if(pagina==AVANCADO) return 6;
   if(pagina==REVISAR) return editState.hasConflict ? 3 : 2;
   if(pagina==TITULO_BUSCA) { AioTitleHit hits[16]; int n = collectTitleHits(hits, 16); return n + 2; }
@@ -1271,6 +1393,7 @@ static int nConteudo(void) {
   return 2;
 }
 static int temBotoesFatos(void) {
+  if (subModo != SUB_NENHUM) return 0;
   return (pagina >= CONTA && pagina <= AVANCADO) || pagina == LINKS || pagina == LEGENDAS;
 }
 static int nLinhas(void) {
@@ -1300,6 +1423,7 @@ static void acao(void) {
     else { connectOpen=1; connectFocus=0; connectStart(); }
     return;
   }
+  if (subModo != SUB_NENHUM) { subAcao(); return; }
   if(pagina==SEM) { int f=foco; mudar(f==2?IMPORTAR:INSTANCIA); if(f==1) campo(1); }
   else if(pagina==INSTANCIA) {
     if(foco<7) { hostIdx=foco; instanceHost(hosts[hostIdx]); qrAtual(); }
@@ -1342,7 +1466,9 @@ static void acao(void) {
       else if (btn == 3 && editPendingCount() > 0) mudar(REVISAR);
       else if (btn == 4 && editUndoAvailable(SDL_GetTicks())) startMutationPedido(AIO_OP_UNDO_SAVE, 0);
       else if (btn == 5) { editDiscard(); snprintf(mensagem, sizeof mensagem, "%s", i18n("Rascunho")); }
-      else campo(1);
+      else if (btn == 6) campo(1);
+      else if (btn == 7) openSub(SUB_CONTA_STATUS, 0, foco);
+      else openSub(SUB_CONTA_EXPORT, 0, foco);
     }
   } else if(pagina==CATALOGOS) {
     if(foco<snap.catalogos) {
@@ -1352,11 +1478,16 @@ static void acao(void) {
       else snprintf(mensagem,sizeof mensagem,"%s",i18n("Atualize os catálogos para escolher na Home."));
     } else if(foco==snap.catalogos) {
       if (editToggleBool("cleanResults")) snprintf(mensagem, sizeof mensagem, "%s", i18n("Rascunho"));
-    } else if(foco==snap.catalogos+1 || foco==snap.catalogos+2) {
-      int f=fileira(catalogoSelecionado);
-      if(f>=0) { fil_mover(f,foco==snap.catalogos+1?-1:1); desc_remontar_fileiras(); }
-    } else if(foco==snap.catalogos+3) { desc_repetir(); geracao++; atualizarRede(0); }
-    else mudar(editPendingCount() > 0 ? REVISAR : SERVICOS);
+    } else if(foco==snap.catalogos+1) {
+      startQueryPedido(AIO_OP_FETCH_CATALOGS);
+      openSub(SUB_CATALOGOS_REMOTOS, 0, foco);
+    } else if(foco==snap.catalogos+2) {
+      openSub(SUB_CATALOGOS_MODS, 0, foco);
+    } else if(foco==snap.catalogos+3) {
+      openSub(SUB_CATALOGOS_FORMATTER, 0, foco);
+    } else {
+      mudar(editPendingCount() > 0 ? REVISAR : SERVICOS);
+    }
   } else if(pagina==FONTES) {
     int nonLeg = 0;
     for (int i = 0; i < snap.addons; i++) if (!snap.addon[i].legenda) nonLeg++;
@@ -1374,12 +1505,18 @@ static void acao(void) {
     }
     else if(foco==n) ajustes_definir_p2p_ligado(!ajustes_p2p_ligado());
     else if(foco==n+1) snprintf(mensagem,sizeof mensagem,"%s",i18n("O AIOStreams suporta Usenet por provedores compatíveis. Reproduzir NZB direto exige integração."));
-    else if(foco==n+2) campo(2);
+    else if(foco==n+2) openSub(SUB_FONTES_SERVICOS, 0, foco);
+    else if(foco==n+3) openSub(SUB_FONTES_POSTERS, 0, foco);
+    else if(foco==n+4) openSub(SUB_FONTES_PRESETS, 0, foco);
+    else if(foco==n+5) openSub(SUB_FONTES_MARKETPLACE, 0, foco);
+    else if(foco==n+6) startSubTextKbd(25, "presets", i18n("Add-on personalizado (URL)"), i18n("Cole pelo celular. O link pessoal permanece oculto."), 512, 1, NULL);
+    else if(foco==n+7) campo(2);
     else mudar(editPendingCount() > 0 ? REVISAR : SERVICOS);
   } else if(pagina==FILTROS) {
     if(regraSelecionada<0 && foco==0) {
-      if (editToggleBool("excludeUncached")) snprintf(mensagem, sizeof mensagem, "%s", i18n("Rascunho"));
+      if (editCycleTriBool("excludeUncached")) snprintf(mensagem, sizeof mensagem, "%s", i18n("Rascunho"));
     } else if(regraSelecionada<0 && foco>=1 && foco<=10) { regraSelecionada=foco-1; foco=0; }
+    else if(regraSelecionada>=0 && foco==nConteudo()-2) openRegraEditor(regraSelecionada, foco);
     else if(foco==nConteudo()-1) mudar(editPendingCount() > 0 ? REVISAR : SERVICOS);
   } else if(pagina==AVANCADO) {
     if (foco == 0) mudar(REVISAR);
@@ -1418,8 +1555,14 @@ static void acao(void) {
     else mudar(SAUDE);
   }
   else if(pagina==TITULO) {
-    if(foco==nLinhas()-1) { evidenciaSelecionada=!evidenciaSelecionada; foco=2; }
-    else if(evidenciaSelecionada && foco>=2) return;
+    if(foco==nLinhas()-1) { evidenciaSelecionada=!evidenciaSelecionada; tituloPointOff=0; foco=2; }
+    else if(evidenciaSelecionada && foco>=2) {
+      int idx = foco - 2;
+      if (idx < snap.evidencias && snap.evidencia[idx].points > 6) {
+        tituloPointOff = (tituloPointOff + 6 >= snap.evidencia[idx].points) ? 0 : tituloPointOff + 6;
+      }
+      return;
+    }
     else if(foco==0) campo(2); else if(foco==1) { geracao++; atualizarRede(0); }
     else if(foco>=2 && foco-2<snap.resultados && snap.resultado[foco-2].destino[0]) {
       if(celular_abrir_link(i18n("Abrir no celular"),snap.resultado[foco-2].destino)) linkSelecionado=foco-2;
@@ -1440,6 +1583,9 @@ static void acao(void) {
       snap.evidencias = histCache[histSel].evidenceCount; snap.evidenceOmitted = histCache[histSel].omitted;
       memcpy(snap.evidencia, histCache[histSel].evidence, sizeof snap.evidencia);
       evidenciaSelecionada = 1; mudar(TITULO); evidenciaSelecionada = 1; foco = 2;
+    } else if (foco == 3 + histCount) {
+      startQueryPedido(AIO_OP_HEALTH_TEST);
+      openSub(SUB_SAUDE_TESTE, 0, foco);
     } else mudar(SERVICOS);
   }
   else mudar(SERVICOS);
@@ -1458,7 +1604,8 @@ static void previa(int i) {
   historyCount=0;
   if(target!=PAINEL) { history[0].page=PAINEL; history[0].focus=dashboardFoco; history[0].side=0; historyCount=1; }
   pagina=target; dashboardReturn=0; mensagem[0]=0;
-  regraSelecionada=-1; linkSelecionado=-1; evidenciaSelecionada=0; celular_fechar();
+  subEditReset();
+  regraSelecionada=-1; linkSelecionado=-1; evidenciaSelecionada=0; tituloPointOff=0; celular_fechar();
 }
 static int dashboardCompleto(void);
 static int cabecalhoIds(int *ids);
@@ -1534,6 +1681,7 @@ void aioui_evento(const SDL_Event *e) {
       navigationCount=0; return;
     }
     if(entrada==3 || linkSelecionado>=0) { celular_fechar(); entrada=0; linkSelecionado=-1; return; }
+    if (subModo != SUB_NENHUM && subVoltar()) return;
     if(pagina==FILTROS && regraSelecionada>=0) { foco=regraSelecionada+1; lateral=0; regraSelecionada=-1; return; }
     if(historyCount) {
       historyCount--; pagina=history[historyCount].page;
@@ -1556,11 +1704,13 @@ void aioui_evento(const SDL_Event *e) {
     lateral=0; foco=pagina==PAINEL?dashboardFoco:0; navigationCount=0; return;
   }
   if(pagina==PAINEL && lateral && k==SDLK_RIGHT) { lateral=0; foco=dashboardFoco; navigationCount=0; return; }
+  if (subModo != SUB_NENHUM && (k==SDLK_UP || k==SDLK_DOWN || k==SDLK_LEFT || k==SDLK_RIGHT || k==SDLK_PAGEUP || k==SDLK_PAGEDOWN) && subEvento(k)) return;
   if(k==SDLK_UP || k==SDLK_DOWN || k==SDLK_LEFT || k==SDLK_RIGHT) {
     int first=0,total=0,step=(k==SDLK_DOWN)-(k==SDLK_UP);
-    if(pagina==CATALOGOS) total=snap.catalogos;
+    if(subModo != SUB_NENHUM) total=subNConteudo();
+    else if(pagina==CATALOGOS) total=snap.catalogos;
     else if(pagina==TITULO) { first=2;total=evidenciaSelecionada?snap.evidencias:snap.resultados; }
-    else if(pagina==FONTES) total=snap.addons-nLegendas()+snap.servicos+2;
+    else if(pagina==FONTES) total=snap.addons-nLegendas()+snap.servicos+7;
     else if(pagina==LINKS) total=snap.links;
     else if(pagina==FILTROS) total=regraSelecionada>=0?nConteudo()-1:11;
     else if(pagina==LEGENDAS) total=nConteudo()-2;
@@ -1587,13 +1737,14 @@ void aioui_evento(const SDL_Event *e) {
       int j=i+(k==SDLK_UP?-1:1); if(j>=0 && j<n) foco=v[j]; return;
     }
   }
-  if(k==SDLK_LEFT && pagina>=PAINEL && pagina!=REVISAR && pagina!=TITULO_BUSCA) { lateral=1; foco=pagina<=AVANCADO?pagina-PAINEL:0; }
+  if(k==SDLK_LEFT && pagina>=PAINEL && pagina!=REVISAR && pagina!=TITULO_BUSCA && subModo==SUB_NENHUM) { lateral=1; foco=pagina<=AVANCADO?pagina-PAINEL:0; }
   else if(k==SDLK_RIGHT && lateral) { lateral=0; foco=0; }
   else if(k==SDLK_UP && foco>0) foco--;
   else if(k==SDLK_DOWN && foco<(lateral?7:nLinhas())-1) foco++;
   else if((k==SDLK_RETURN || k==SDLK_KP_ENTER) && !e->key.repeat) acao();
 }
 static void receber(const char *texto) {
+  if (entrada >= 20) { subReceber(texto); entrada = 0; return; }
   char origem[256] = "", api[1024] = "";
   if(entrada==4) {
     if(!texto[0] || strlen(texto)>=sizeof configUuid || strspn(texto,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")!=strlen(texto)) return;
@@ -1673,7 +1824,36 @@ void aioui_atualizar(float dt,Uint32 agora) {
   if(entregue) {
     if(entregaGeracao==geracao) {
       const char *ep = apiBase[0] ? apiBase : host;
-      if (entregaOp == AIO_OP_APPLY_DRAFT || entregaOp == AIO_OP_UNDO_SAVE) {
+      if (entregaStatusCat) { freeStatusCat(); editState.statusCat = entregaStatusCat; entregaStatusCat = NULL; }
+      if (entregaOp == AIO_OP_FETCH_CATALOGS || entregaOp == AIO_OP_PREVIEW_FORMAT || entregaOp == AIO_OP_HEALTH_TEST) {
+        if (entregaOpHttp == 429) {
+          int w = entregaOpRetry > 0 ? entregaOpRetry : 60;
+          rateCooldownSet(ep, 1, w, agora); pendente = 0;
+        }
+        if (entregaOp == AIO_OP_FETCH_CATALOGS) {
+          free(editState.remoteCats);
+          editState.remoteCats = entregaRemoteCats; entregaRemoteCats = NULL;
+          if (!editState.remoteCats || entregaOpHttp >= 400)
+            snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), entregaOpHttp);
+          else
+            snprintf(mensagem, sizeof mensagem, "%s", i18n("Catálogos remotos carregados."));
+        } else if (entregaOp == AIO_OP_PREVIEW_FORMAT) {
+          if (entregaHasFmtPreview) {
+            editState.formatPreview = entregaFmtPreview;
+            editState.hasFormatPreview = 1;
+            snprintf(mensagem, sizeof mensagem, "%s", i18n("Prévia do formatador atualizada."));
+          } else {
+            snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), entregaOpHttp);
+          }
+        } else {
+          free(editState.healthResult);
+          editState.healthResult = entregaHealthRes; entregaHealthRes = NULL;
+          if (!editState.healthResult || entregaOpHttp >= 400)
+            snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), entregaOpHttp);
+          else
+            snprintf(mensagem, sizeof mensagem, "%s", i18n("Teste de saúde concluído."));
+        }
+      } else if (entregaOp == AIO_OP_APPLY_DRAFT || entregaOp == AIO_OP_UNDO_SAVE) {
         if (entrega.http[2] == 429) {
           int w = entrega.retry[2] > 0 ? entrega.retry[2] : 60;
           rateCooldownSet(ep, 2, w, agora); pendente = 0;
@@ -1800,6 +1980,11 @@ void aioui_atualizar(float dt,Uint32 agora) {
     if (entregaRawJson) { wipeBuf(entregaRawJson, entregaRawLen); free(entregaRawJson); entregaRawJson = NULL; entregaRawLen = 0; }
     if (entregaAfterJson) { wipeBuf(entregaAfterJson, entregaAfterLen); free(entregaAfterJson); entregaAfterJson = NULL; entregaAfterLen = 0; }
     if (entregaR1Json) { wipeBuf(entregaR1Json, entregaR1Len); free(entregaR1Json); entregaR1Json = NULL; entregaR1Len = 0; }
+    free(entregaStatusCat); entregaStatusCat = NULL;
+    free(entregaRemoteCats); entregaRemoteCats = NULL;
+    free(entregaHealthRes); entregaHealthRes = NULL;
+    memset(&entregaFmtPreview, 0, sizeof entregaFmtPreview);
+    entregaHasFmtPreview = entregaOpHttp = entregaOpRetry = 0;
     memset(&entrega,0,sizeof entrega); memset(entregaBase,0,sizeof entregaBase); entregue=0;
   } else {
     if (nuvioSyncState == 1) { nuvioSyncState = 0; snprintf(mensagem, sizeof mensagem, "%s", i18n("Sincronizado na conta Nuvio.")); }
@@ -2118,7 +2303,8 @@ static void tituloDesenhar(void) {
                i18n("Tempo total"), totMs,
                se->streams>=0?se->streams:0);
       texto(TXT_ILHA_SUB, mline, 1490, py, 326, 222); py += 34;
-      for (int p = 0; p < se->points && p < 6 && py < 710; p++) {
+      int pStart = (tituloPointOff >= 0 && tituloPointOff < se->points) ? tituloPointOff : 0;
+      for (int p = pStart; p < se->points && p < pStart + 6 && py < 710; p++) {
         AioPoint *pt = &se->point[p];
         char ptxt[320];
         if (pt->unclassified >= 0) {
@@ -2140,6 +2326,10 @@ static void tituloDesenhar(void) {
       }
       if (se->pointsOmitted > 0) {
         snprintf(mline, sizeof mline, i18n("Ocultos · %d"), se->pointsOmitted);
+        texto(TXT_ILHA_NUM, mline, 1490, py, 326, 150);
+      } else if (se->points > 6) {
+        snprintf(mline, sizeof mline, "%d-%d/%d", pStart + 1,
+                 pStart + 6 < se->points ? pStart + 6 : se->points, se->points);
         texto(TXT_ILHA_NUM, mline, 1490, py, 326, 150);
       }
     }
@@ -2232,7 +2422,7 @@ static void dashboardRow(int card,int row,char *title,size_t nt,char *value,size
     if(row==0) { snprintf(title,nt,"%s",i18n("Instância")); snprintf(value,nv,"%s",host[0]?host:i18n("Não informado")); }
     else if(row==1) {
       snprintf(title,nt,"%s",i18n("Conta e instância"));
-      snprintf(value,nv,"%s",identidade.has_subpath?apiBase:identidade.config_id[0]?i18n("Conectado"):i18n("Configuração no manifesto"));
+      snprintf(value,nv,"%.380s",identidade.has_subpath?apiBase:identidade.config_id[0]?i18n("Conectado"):i18n("Configuração no manifesto"));
     } else if(row==2) {
       snprintf(title,nt,"%s",i18n("Sessão"));
       snprintf(value,nv,"%s",authMode==AIO_AUTH_SESSION?i18n("Cookie em RAM"):authMode==AIO_AUTH_BASIC?i18n("Basic em RAM"):i18n("Somente leitura"));
@@ -2709,10 +2899,12 @@ static void catalogoPreenche(SecLinha *e) {
   snprintf(e->val,sizeof e->val,"%s",i18n(e->on?"Na Home":"Oculto"));
   snprintf(e->sub,sizeof e->sub,"%s · %s",origemCatalogo(i),!strcmp(snap.catalogo[i].tipo,"movie")?i18n("Filmes"):!strcmp(snap.catalogo[i].tipo,"series")?i18n("Séries"):snap.catalogo[i].tipo);
 }
+#include "aiostreamsui_edit.inc"
 static void secoes(void) {
   secMoldura();
   char tmp[256];
   Uint32 agora = SDL_GetTicks();
+  if (subModo != SUB_NENHUM) { subSecoes(); return; }
   if(pagina==CONTA) {
     int inst[16], ni = aioui_instancias(inst, 16);
     int multi = ni > 1 ? ni : 0;
@@ -2756,6 +2948,21 @@ static void secoes(void) {
     SecLinha *e6 = secAdd(baseId+6, i18n("Identidade"), "aj_link", NULL,
                           i18n("URL da instância"), identidade.has_subpath ? apiBase : host);
     e6->tipo = SV_SETA;
+    char stSub[128];
+    if (editState.statusCat && editState.statusCat->loaded)
+      snprintf(stSub, sizeof stSub, "%s · %d %s · %d %s",
+               editState.statusCat->version[0] ? editState.statusCat->version : "OK",
+               editState.statusCat->nPresets, i18n("Add-ons"),
+               editState.statusCat->nServices, i18n("Serviços"));
+    else snprintf(stSub, sizeof stSub, "%s", i18n("Manifesto · Status da instância"));
+    SecLinha *e7 = secAdd(baseId+7, i18n("Identidade"), "aj_server", NULL,
+                          i18n("Status e capacidades"), stSub);
+    e7->tipo = SV_SETA;
+    SecLinha *e8 = secAdd(baseId+8, i18n("Identidade"), "aj_lock", NULL,
+                          i18n("Resumo mascarado e parentConfig"),
+                          editState.hasParentConfig ? i18n("Configuração base herdada (parentConfig ativa)")
+                                                    : i18n("Credenciais ocultas"));
+    e8->tipo = SV_SETA;
     secLista(1008);
     const char *st = !snap.valida ? i18n("Indisponível") : snap.configurada ? i18n("Conectado") : i18n("Só streams");
     const float *cor = !snap.valida ? aioErr : snap.configurada ? aioOk : aioWarn;
@@ -2784,7 +2991,7 @@ static void secoes(void) {
     ec->tipo = SV_SELO; ec->on = cleanOn;
     snprintf(ec->val, sizeof ec->val, "%s", i18n(cleanOn ? "Ativado" : "Desligado"));
     int ids[]={snap.catalogos+1,snap.catalogos+2,snap.catalogos+3,snap.catalogos+4};
-    const char *nomes[]={i18n("Mover para cima"),i18n("Mover para baixo"),i18n("Atualizar catálogos"),i18n(editState.cachedPendingCount>0?"Revisar e aplicar":"Gerenciar no celular")};
+    const char *nomes[]={i18n("Catálogos remotos"),i18n("Modificações e mesclados"),i18n("Formatador e prévia"),i18n(editState.cachedPendingCount>0?"Revisar e aplicar":"Gerenciar no celular")};
     secLista(secBotoes(ids,nomes,4));
     snprintf(tmp,sizeof tmp,"%d",snap.catalogos);
     char inv[128]; snprintf(inv,sizeof inv,i18n("%d publicados · %d indisponíveis"),snap.catalogTotal,snap.catalogOmitted);
@@ -2821,7 +3028,23 @@ static void secoes(void) {
     e->tipo=SV_SELO; e->on=p2p; snprintf(e->val,sizeof e->val,"%s",i18n(p2p?"Ligado":"Desligado"));
     e=secAdd(row+1,i18n("Serviços"),"aj_info",NULL,i18n("Usenet"),i18n("Compatível · Não configurado"));
     e->tipo=SV_SETA;
-    int ids[]={row+2,row+3}; const char *nomes[]={i18n("Inspecionar título"),i18n(editState.cachedPendingCount>0?"Revisar e aplicar":"Serviços no celular")};
+    char svcSub[96], postSub[96], preSub[96], mpSub[96];
+    snprintf(svcSub, sizeof svcSub, "%d %s · %s", editArrCount("services"), i18n("Serviços"), i18n("Credenciais ocultas"));
+    SecLinha *eSvc = secAdd(row+2, i18n("Editor nativo"), "aj_database", NULL, i18n("Serviços e credenciais"), svcSub);
+    eSvc->tipo = SV_SETA;
+    editReadStr("posterService", postSub, sizeof postSub, "none");
+    SecLinha *ePost = secAdd(row+3, i18n("Editor nativo"), "aj_film", NULL, i18n("Pôsteres (RPDB / Top Poster)"), postSub);
+    ePost->tipo = SV_SETA;
+    snprintf(preSub, sizeof preSub, "%d %s", editArrCount("presets"), i18n("Add-ons"));
+    SecLinha *ePre = secAdd(row+4, i18n("Editor nativo"), "aj_puzzle", NULL, i18n("Configurar add-ons"), preSub);
+    ePre->tipo = SV_SETA;
+    int mpN = editState.statusCat ? editState.statusCat->nPresets : 0;
+    snprintf(mpSub, sizeof mpSub, "%d %s", mpN, i18n("Disponíveis"));
+    SecLinha *eMp = secAdd(row+5, i18n("Editor nativo"), "aj_plus", NULL, i18n("Adicionar do Marketplace"), mpSub);
+    eMp->tipo = SV_SETA;
+    SecLinha *eCust = secAdd(row+6, i18n("Editor nativo"), "aj_link", NULL, i18n("Add-on personalizado (URL)"), i18n("Cole pelo celular. O link pessoal permanece oculto."));
+    eCust->tipo = SV_SETA;
+    int ids[]={row+7,row+8}; const char *nomes[]={i18n("Inspecionar título"),i18n(editState.cachedPendingCount>0?"Revisar e aplicar":"Serviços no celular")};
     float fim=secBotoes(ids,nomes,2);
     secLista(fim);
     if(!snap.addons) bloco(i18n("Conecte a configuração para ver addons e serviços. O manifesto não revela suas chaves."),secL+40,fim-130,secLW-80,3);
@@ -2869,15 +3092,20 @@ static void secoes(void) {
       const AioRegra *r=&snap.detalhe[i];
       secAdd(row++,i18n(gruposNome[regraSelecionada]),NULL,NULL,regraNome(r),!strcmp(r->valor,"hidden")?i18n("Oculto"):valorRegra(r->valor));
     }
-    int ids[]={row}; const char *nomes[]={i18n(editState.cachedPendingCount>0?"Revisar e aplicar":"Editar no celular")};
-    float fim=secBotoes(ids,nomes,1);
+    int ids[]={row, row + 1}; const char *nomes[]={i18n("Editar nativamente"), i18n(editState.cachedPendingCount>0?"Revisar e aplicar":"Editar no celular")};
+    float fim=secBotoes(ids,nomes,2);
     secLista(fim);
     if(!row) bloco(i18n("Não informado"),secL+40,300,secLW-80,2);
     snprintf(tmp,sizeof tmp,"%d",row);
-    secTopo(i18n(gruposNome[regraSelecionada]),tmp,NULL,1,i18n("Resumo somente leitura · Edite pelo celular"));
+    secTopo(i18n(gruposNome[regraSelecionada]),tmp,NULL,1,i18n("Toque em Editar nativamente para configurar neste aparelho."));
+    if(fontefalha_filtro_ativo()) secFato(i18n("Filtro local Nuvio"),i18n("Ativo (sobrepõe)"),aioWarn);
     if(snap.detalhesOmitidos) { snprintf(tmp,sizeof tmp,i18n("Ocultos · %d"),snap.detalhesOmitidos); secTexto(tmp,secFY,1); }
     secBotoesFatos(nLinhas()-2,nLinhas()-1);
   } else if(pagina==FILTROS) {
+    if (fontefalha_filtro_ativo()) {
+      secAdd(-1, i18n("Aviso"), "aj_info", NULL, i18n("Filtro local do Nuvio ativo"),
+             i18n("Regras locais de resolução/idioma sobrepõem resultados do AIOStreams."));
+    }
     int exUncKnown = editState.cachedExcludeUncached >= 0 ? editState.cachedExcludeUncached : snap.regraUncached;
     int exUnc = exUncKnown == 1;
     SecLinha *eu = secAdd(0, i18n("Cache e tipos de fonte"), "aj_sliders-horizontal", NULL,
@@ -2927,6 +3155,10 @@ static void secoes(void) {
       SecLinha *he = secAdd(3 + k, i18n("Histórico (últimas 10)"), "aj_activity", NULL, hTitle, hSub);
       he->tipo = SV_SETA;
     }
+    SecLinha *cht = secAdd(3 + histCount, i18n("Diagnóstico"), "aj_activity", NULL,
+                           i18n("Testar saúde (add-ons)"),
+                           editState.healthResult ? i18n("Teste de saúde concluído.") : "/api/v1/health-checks/test");
+    cht->tipo = SV_SETA;
     const char *names[]={i18n("Manifesto"),i18n("Status da instância"),i18n("Configuração"),i18n("Consulta de fontes"),i18n("Legendas"),i18n("Inspeção do título")};
     int mx=1, falhas=0;
     for(int i=0;i<6;i++) { if(snap.ms[i]>mx) mx=snap.ms[i]; falhas+=snap.http[i]>=400; }
@@ -2983,7 +3215,7 @@ static void secoes(void) {
            editState.hasParentConfig ? i18n("Configuração base herdada (parentConfig ativa)") : host);
     for (int i = 0; i < editState.cachedDiffN; i++) {
       char dSub[224];
-      snprintf(dSub, sizeof dSub, "%s -> %s", editState.cachedDiffs[i].before, editState.cachedDiffs[i].after);
+      snprintf(dSub, sizeof dSub, "%.96s -> %.96s", editState.cachedDiffs[i].before, editState.cachedDiffs[i].after);
       SecLinha *de = secAdd(-1, i18n("Alterações propostas (segredos ocultos)"), "aj_check", NULL,
                             editState.cachedDiffs[i].path, dSub);
       de->tipo = SV_TEXTO; snprintf(de->val, sizeof de->val, "%s", i18n("Credenciais ocultas"));
@@ -3008,7 +3240,7 @@ static void secoes(void) {
     AioTitleHit hits[16]; int nh = collectTitleHits(hits, 16);
     for (int i = 0; i < nh; i++) {
       char hSub[128];
-      snprintf(hSub, sizeof hSub, "%s%s%s · %s", hits[i].tipo, hits[i].meta[0]?" · ":"", hits[i].meta, hits[i].imdb);
+      snprintf(hSub, sizeof hSub, "%.24s%s%.48s · %.32s", hits[i].tipo, hits[i].meta[0]?" · ":"", hits[i].meta, hits[i].imdb);
       SecLinha *he = secAdd(i, i18n("Buscar título"), !strcmp(hits[i].tipo, "series") ? "aj_tv" : "aj_film",
                             NULL, hits[i].titulo, hSub);
       he->tipo = SV_SETA;

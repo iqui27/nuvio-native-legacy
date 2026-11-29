@@ -242,6 +242,52 @@ static void testReconcileConflictDiffAndUndo(void) {
   assert(aiojson_node_bool(aiojson_path(dArr.root, "presets.1.enabled"), &b1) && b1 == 0);
   assert(aiojson_obj_get(dArr.root, "remoteAdd") != NULL);
 
+  // Array raw wrappers + nested secret redaction (all Wave 4 secret keys) + userData/format envelopes.
+  const char *w4R0 =
+    "{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"credentials\":{\"apiKey\":\"TOP_TB_SECRET\",\"auth\":\"AUTH_HDR\"}}],"
+    "\"rpdbApiKey\":\"RPDB_SECRET\",\"topPosterApiKey\":\"TP_SECRET\",\"tmdbAccessToken\":\"TMDB_SECRET\","
+    "\"cookie\":\"SESS_COOKIE_SECRET\",\"secret\":\"GEN_SECRET\",\"auth\":\"BASIC_AUTH_SECRET\","
+    "\"author\":\"not-secret\",\"unknownV238\":{\"keep\":9007199254740993}}";
+  char *w4D = NULL; size_t w4DL = 0;
+  assert(aiojson_arr_insert_raw(&arena, w4R0, strlen(w4R0), "services", 1,
+         "{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"token\":\"RD_SECRET\"}}", &w4D, &w4DL) == AIOJSON_OK);
+  assert(aiojson_arr_insert_raw(&arena, w4D, w4DL, "sortCriteria.global", 0,
+         "{\"key\":\"cached\",\"direction\":\"desc\"}", &w4D, &w4DL) == AIOJSON_OK);
+  const size_t sw[2] = {1, 0};
+  assert(aiojson_arr_reorder_raw(&arena, w4D, w4DL, "services", sw, 2, &w4D, &w4DL) == AIOJSON_OK);
+  assert(aiojson_arr_remove_raw(&arena, w4D, w4DL, "services", 1, &w4D, &w4DL) == AIOJSON_OK);
+  assert(aiojson_set_path_raw(&arena, w4D, w4DL, "rpdbApiKey", "\"RPDB_NEW\"", &w4D, &w4DL) == AIOJSON_OK);
+  assert(aiojson_set_path_raw(&arena, w4D, w4DL, "topPosterApiKey", "\"TP_NEW\"", &w4D, &w4DL) == AIOJSON_OK);
+  assert(aiojson_set_path_raw(&arena, w4D, w4DL, "tmdbAccessToken", "\"TMDB_NEW\"", &w4D, &w4DL) == AIOJSON_OK);
+  assert(aiojson_set_path_raw(&arena, w4D, w4DL, "cookie", "\"CK_NEW\"", &w4D, &w4DL) == AIOJSON_OK);
+  assert(aiojson_set_path_raw(&arena, w4D, w4DL, "secret", "\"SEC_NEW\"", &w4D, &w4DL) == AIOJSON_OK);
+  assert(aiojson_set_path_raw(&arena, w4D, w4DL, "auth", "\"AUTH_NEW\"", &w4D, &w4DL) == AIOJSON_OK);
+  assert(aiojson_set_path_raw(&arena, w4D, w4DL, "author", "\"Alice\"", &w4D, &w4DL) == AIOJSON_OK);
+  AioJsonDoc w0Doc, wDDoc;
+  assert(aiojson_parse(&arena, w4R0, strlen(w4R0), &w0Doc) == AIOJSON_OK);
+  assert(aiojson_parse(&arena, w4D, w4DL, &wDDoc) == AIOJSON_OK);
+  const char *w4Paths[] = {"services", "rpdbApiKey", "topPosterApiKey", "tmdbAccessToken", "cookie", "secret", "auth", "author", "sortCriteria.global"};
+  AioJsonDiffItem wDiffs[10];
+  int wn = aiojson_diff_paths(&arena, &w0Doc, &wDDoc, w4Paths, 9, wDiffs, 10);
+  assert(wn == 9);
+  for (int i = 0; i < wn; i++) {
+    assert(!strstr(wDiffs[i].before, "SECRET") && !strstr(wDiffs[i].after, "SECRET"));
+    assert(!strstr(wDiffs[i].before, "RPDB_NEW") && !strstr(wDiffs[i].after, "RPDB_NEW"));
+    assert(!strstr(wDiffs[i].before, "TP_NEW") && !strstr(wDiffs[i].after, "TP_NEW"));
+    assert(!strstr(wDiffs[i].before, "TMDB_NEW") && !strstr(wDiffs[i].after, "TMDB_NEW"));
+    assert(!strstr(wDiffs[i].before, "CK_NEW") && !strstr(wDiffs[i].after, "CK_NEW"));
+    assert(!strstr(wDiffs[i].before, "SEC_NEW") && !strstr(wDiffs[i].after, "SEC_NEW"));
+    assert(!strstr(wDiffs[i].before, "AUTH_NEW") && !strstr(wDiffs[i].after, "AUTH_NEW"));
+    assert(!strstr(wDiffs[i].before, "AUTH_HDR") && !strstr(wDiffs[i].after, "AUTH_HDR"));
+  }
+  assert(!strcmp(wDiffs[7].path, "author") && !strcmp(wDiffs[7].after, "\"Alice\""));
+  assert(strstr(w4D, "9007199254740993"));
+  char *udBody = NULL, *fmtBody = NULL; size_t udLen = 0, fmtLen = 0;
+  assert(aiojson_build_user_data_body(&arena, w4D, w4DL, &udBody, &udLen));
+  assert(!strncmp(udBody, "{\"userData\":", 12) && udBody[udLen - 1] == '}');
+  assert(aiojson_build_format_body(&arena, w4D, w4DL, "{\"addon\":\"T\"}", 13, &fmtBody, &fmtLen));
+  assert(strstr(fmtBody, "\"userData\":") && strstr(fmtBody, ",\"stream\":{\"addon\":\"T\"}"));
+
   aiojson_arena_free(&arena);
 }
 
