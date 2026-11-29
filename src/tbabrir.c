@@ -386,11 +386,13 @@ static void *trabalhar(void *arg) {
       else publicar(p, -1, NULL, "TorBox gave no fresh link for the item");
       goto fim;
     }
+    // Cancelled: stop BEFORE the delete. Once the item is out of the account
+    // the add below runs even if nobody waits for the link any more.
+    if (!vivo(p)) goto fim;
     ok = debrid_tb_apagar(item);
     printf("[tbabrir] recovery: removing the stuck item %d: %s\n", item, ok ? "done" : "TorBox refused");
     fflush(stdout);
-  }
-  if (!vivo(p)) goto fim;
+  } else if (!vivo(p)) goto fim;
   tid = debrid_tb_adicionar(h);
   printf("[tbabrir] recovery: adding the hash again (cached only): %s\n", tid >= 0 ? "TorBox took it" : "refused");
   fflush(stdout);
@@ -498,11 +500,13 @@ static void trabalharAD(Pedido *p) {
       printf("[tbabrir] recovery: AllDebrid made a new ready magnet %s; the stuck magnet %s removed: %s\n", novo, id,
              ok ? "done" : "AllDebrid refused");
     } else {
-      int ok = debrid_ad_apagar(id), up2;
+      int ok, up2;
+      // Cancelled: stop BEFORE the delete; after it the upload always runs.
+      if (!vivo(p)) return;
+      ok = debrid_ad_apagar(id);
       printf("[tbabrir] recovery: AllDebrid says the magnet is ready; removing the stuck magnet %s: %s\n", id,
              ok ? "done" : "AllDebrid refused");
       fflush(stdout);
-      if (!vivo(p)) return;
       if (ok) {
         up2 = debrid_ad_enviar(h, novo, sizeof novo);
         printf("[tbabrir] recovery: uploading the hash again: %s%s%s\n",
