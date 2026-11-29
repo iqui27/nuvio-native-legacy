@@ -3403,6 +3403,7 @@
   T("Espanha", "Испания"),
   T("Espanhol", "Испански"),
   T("Espanhol (América Latina)", "Испански (Латинска Америка)"),
+  T("Espanhol (Latinoamérica)", "Испански (Латинска Америка)"),
   T("Espaçamento", "Отстъп"),
   T("Espaçamento das fileiras", "Разстояние между редовете"),
   T("Espaçamento, proporção padrão e resolução automática.", "Разстояния, съотношение и автоматична резолюция."),

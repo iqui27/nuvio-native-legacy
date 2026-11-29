@@ -3403,6 +3403,7 @@
   T("Espanha", "Tây Ban Nha"),
   T("Espanhol", "Tiếng Tây Ban Nha"),
   T("Espanhol (América Latina)", "Tiếng Tây Ban Nha (Mỹ Latinh)"),
+  T("Espanhol (Latinoamérica)", "Tiếng Tây Ban Nha (Mỹ Latinh)"),
   T("Espaçamento", "Khoảng cách"),
   T("Espaçamento das fileiras", "Khoảng cách hàng"),
   T("Espaçamento, proporção padrão e resolução automática.", "Khoảng cách, tỷ lệ hình và độ phân giải tự động."),

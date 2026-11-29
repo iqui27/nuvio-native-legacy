@@ -3403,6 +3403,7 @@
   T("Espanha", "スペイン"),
   T("Espanhol", "スペイン語"),
   T("Espanhol (América Latina)", "スペイン語（中南米）"),
+  T("Espanhol (Latinoamérica)", "スペイン語（中南米）"),
   T("Espaçamento", "行間"),
   T("Espaçamento das fileiras", "列の間隔"),
   T("Espaçamento, proporção padrão e resolução automática.", "間隔、既定のアスペクト比、解像度の自動設定。"),

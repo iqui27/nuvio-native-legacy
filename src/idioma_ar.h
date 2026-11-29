@@ -3403,6 +3403,7 @@
   T("Espanha", "إسبانيا"),
   T("Espanhol", "الإسبانية"),
   T("Espanhol (América Latina)", "الإسبانية (أمريكا اللاتينية)"),
+  T("Espanhol (Latinoamérica)", "الإسبانية (أمريكا اللاتينية)"),
   T("Espaçamento", "التباعد"),
   T("Espaçamento das fileiras", "تباعد الصفوف"),
   T("Espaçamento, proporção padrão e resolução automática.", "التباعد ونسبة العرض الافتراضية والدقة التلقائية."),

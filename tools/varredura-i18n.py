@@ -669,6 +669,8 @@ IGNORAR = {
     "com", "configuração necessária", "doação", "donación", "faca uma doacao",
     "faça uma doação", "nao disponivel", "não disponível",
     "sem fontes disponiveis", "unterstutze das projekt", "unterstütze das projekt",
+    # ajustes_desktop.inc: agulha strstr em ajDesktopTextoTv() sobre chaves em pt, nunca tela.
+    "do controle",
     # legsync.c: motivos de autoEncerrar(), so no log "[legsync] automatico: encerra".
     "sem progresso", "sem referencia nesta plataforma",
     # peca.c: instrucao ao modelo (Gemini), em ingles; nunca e desenhada.

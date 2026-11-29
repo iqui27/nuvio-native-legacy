@@ -3402,6 +3402,7 @@
   T("Espanha", "Spania"),
   T("Espanhol", "Spaniolă"),
   T("Espanhol (América Latina)", "Spaniolă (America Latină)"),
+  T("Espanhol (Latinoamérica)", "Spaniolă (America Latină)"),
   T("Espaçamento", "Spațiere"),
   T("Espaçamento das fileiras", "Spațierea rândurilor"),
   T("Espaçamento, proporção padrão e resolução automática.", "Spațiere, raport de aspect implicit și rezoluție automată."),

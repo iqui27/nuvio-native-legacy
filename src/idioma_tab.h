@@ -3402,6 +3402,7 @@
   { "Espanha", "Spain" },
   { "Espanhol", "Spanish" },
   { "Espanhol (América Latina)", "Spanish (Latin America)" },
+  { "Espanhol (Latinoamérica)", "Spanish (Latin America)" },
   { "Espaçamento", "Spacing" },
   { "Espaçamento das fileiras", "Row spacing" },
   { "Espaçamento, proporção padrão e resolução automática.", "Spacing, default aspect ratio and automatic resolution." },

@@ -3403,6 +3403,7 @@
   T("Espanha", "Espanha"),
   T("Espanhol", "Espanhol"),
   T("Espanhol (América Latina)", "Espanhol (América Latina)"),
+  T("Espanhol (Latinoamérica)", "Espanhol (América Latina)"),
   T("Espaçamento", "Espaçamento"),
   T("Espaçamento das fileiras", "Espaçamento das filas"),
   T("Espaçamento, proporção padrão e resolução automática.", "Espaçamento, proporção por defeito e resolução automática."),

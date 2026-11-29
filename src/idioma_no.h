@@ -3403,6 +3403,7 @@
   T("Espanha", "Spania"),
   T("Espanhol", "Spansk"),
   T("Espanhol (América Latina)", "Spansk (Latin-Amerika)"),
+  T("Espanhol (Latinoamérica)", "Spansk (Latin-Amerika)"),
   T("Espaçamento", "Avstand"),
   T("Espaçamento das fileiras", "Radavstand"),
   T("Espaçamento, proporção padrão e resolução automática.", "Avstand, standard bildeformat og automatisk oppløsning."),

@@ -3403,6 +3403,7 @@
   T("Espanha", "Spanyolország"),
   T("Espanhol", "Spanyol"),
   T("Espanhol (América Latina)", "Spanyol (Latin-Amerika)"),
+  T("Espanhol (Latinoamérica)", "Spanyol (Latin-Amerika)"),
   T("Espaçamento", "Térköz"),
   T("Espaçamento das fileiras", "Sorok térköze"),
   T("Espaçamento, proporção padrão e resolução automática.", "Térköz, alapértelmezett képarány és automatikus felbontás."),

@@ -3403,6 +3403,7 @@
   T("Espanha", "Spagna"),
   T("Espanhol", "Spagnolo"),
   T("Espanhol (América Latina)", "Spagnolo (America Latina)"),
+  T("Espanhol (Latinoamérica)", "Spagnolo (America Latina)"),
   T("Espaçamento", "Spaziatura"),
   T("Espaçamento das fileiras", "Spaziatura delle file"),
   T("Espaçamento, proporção padrão e resolução automática.", "Spaziatura, proporzioni predefinite e risoluzione automatica."),

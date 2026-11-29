@@ -3403,6 +3403,7 @@
   T("Espanha", "Španělsko"),
   T("Espanhol", "Španělština"),
   T("Espanhol (América Latina)", "Španělština (Latinská Amerika)"),
+  T("Espanhol (Latinoamérica)", "Španělština (Latinská Amerika)"),
   T("Espaçamento", "Rozestup"),
   T("Espaçamento das fileiras", "Rozestupy řad"),
   T("Espaçamento, proporção padrão e resolução automática.", "Mezery, výchozí poměr stran a automatické rozlišení."),
