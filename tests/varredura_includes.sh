@@ -36,6 +36,8 @@ assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  { .frase =
 assert not varredura.contem_formato_printf_ui("Tamanho em % da tela", '  { .frase = ')
 assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "%s", ')
 assert varredura.contem_formato_printf_ui("versão 1% .1f", '  snprintf(b, n, ')
+assert varredura.contem_formato_printf_ui(
+    "Erro %d", '  int a = snprintf(t, m, "%s", rotulo), b = snprintf(b, n, ')
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
 
 
@@ -196,6 +198,26 @@ def teste_copia_printf_preserva_percentual(tmp):
     print("ok  cópia printf %s: percentual traduzido chega inteiro ao renderer")
 
 
+def teste_copia_anterior_nao_isenta_formato_seguinte(tmp):
+    repo = novo_repo(tmp)
+    original = "Erro estável"
+    texto = "Erro %d"
+    alvo = repo / "src/copias.inc"
+    alvo.write_text(
+        "static void copiar(char *b, unsigned long n, char *t, unsigned long m,\n"
+        "                   const char *rotulo, int codigo) {\n"
+        f'  int a = snprintf(t, m, "%s", rotulo), x = snprintf(b, n, "{original}", codigo);\n'
+        "  (void)a; (void)x;\n"
+        "}\n",
+        encoding="utf-8")
+    base = commit_fixture(repo)
+    alvo.write_text(alvo.read_text(encoding="utf-8").replace(original, texto, 1), encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "FAIL", f"cópia anterior isentou o formato do snprintf seguinte:\n{detail}"
+    assert texto in detail, detail
+    print("ok  cópia printf anterior: não isenta formato do snprintf seguinte")
+
+
 def teste_path_unicode_modificado(tmp):
     repo = novo_repo(tmp)
     rel = "src/ação com espaço.inc"
@@ -279,6 +301,7 @@ with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_percentual_traduzido_fora_novidades(os.path.join(tmp, "pct-out"))
     teste_printf_depois_de_digito_exige_i18n(os.path.join(tmp, "printf"))
     teste_copia_printf_preserva_percentual(os.path.join(tmp, "copia"))
+    teste_copia_anterior_nao_isenta_formato_seguinte(os.path.join(tmp, "copia-seguinte"))
     teste_path_unicode_modificado(os.path.join(tmp, "unicode"))
     teste_dts_diagnostico(os.path.join(tmp, "dts"))
     teste_include_novo_em_diretorio_nao_rastreado(os.path.join(tmp, "new"))
