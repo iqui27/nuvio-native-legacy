@@ -8,5 +8,6 @@ if ! pkg-config --exists sdl2 2>/dev/null && [ -z "${NUVIO_SEM_DOCKER:-}" ] && c
 fi
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-okgesto-XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
-cc -O1 -g -Wall -Wextra -Werror $(pkg-config --cflags sdl2) tests/okgesto.c -o "$tmp/okgesto"
+cc -O1 -g -Wall -Wextra -Werror -Isrc $(pkg-config --cflags sdl2) tests/okgesto.c src/tpkteclas.c -o "$tmp/okgesto" \
+  $(pkg-config --libs sdl2)
 "$tmp/okgesto"
