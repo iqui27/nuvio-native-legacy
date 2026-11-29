@@ -137,7 +137,7 @@ def teste_novidades_percentual_traduzido(tmp):
 
 def teste_percentual_traduzido_fora_novidades(tmp):
     repo = novo_repo(tmp)
-    texto = "Cobertura de 85% a 130%, sem deslocar cartazes."
+    texto = "Áudio 100% hi-fi"
     (repo / "src/idioma_tab.h").write_text(f'  {{ "{texto}", "" }},\n', encoding="utf-8")
     alvo = repo / "src/legenda.inc"
     alvo.write_text(
