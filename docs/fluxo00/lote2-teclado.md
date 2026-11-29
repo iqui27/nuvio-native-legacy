@@ -23,12 +23,12 @@ bash tests/teclado_fluxo00.sh
 bash tests/fluxo00_lote2_shot.sh
 ```
 
-As cinco grades de Login são alcançáveis no binário Linux do `cap.py`. O slot X11 pode omitir `TV keyboard` e `Speak` conforme as capacidades; o harness habilita os controles previstos em cada referência. O modo `preview` abre a Home sem marcar `loginNovo`, e `teste` usa dados sintéticos sem login novo. O nome de Começar em `n6MIr` é reservado ao harness na IBM. Em uma instalação de primeira utilização que acaba de entrar e chega à Home, pressione OK no campo do nome.
+As cinco grades de Login são alcançáveis no binário Linux do `cap.py`. O slot X11 padrão não oferece `TV keyboard` ou `Speak`. O harness habilita os controles previstos em cada referência. Os modos `preview` e `teste` abrem a Home sem passar pelo login novo. Na IBM, use o harness para `n6MIr`. Em uma instalação de primeira utilização, após o login novo e a chegada à Home, pressione OK no campo do nome.
 
 ```sh
 cap=/home/ubuntu/nuvio-capturas-privado/cap.py
 "$cap" up --repo "$PWD" --mode deslogado --slot teste --lang en \
-  --res 1920x1080 --no-chaves --set escalaTextoVersaoLocal=1 \
+  --res 1920x1080 --no-chaves --owner fluxo00-lote2-captura --set escalaTextoVersaoLocal=1 \
   --set escalaTextoLocal=2 --set vidroLocal=1
 "$cap" keys --slot teste ok ok
 "$cap" shoot --slot teste osk-email.png --out-dir "$diretorio_interativo"
@@ -52,5 +52,5 @@ As duas capturas nativas demonstram a superfície do app com o backend determin�
 
 - Android TV tem eventos separados de Next/Done e cancelamento. O modo 2 abre o teclado direto, e Automático começa na grade. O modo de senha do host é necessário para editar senha pelo sistema.
 - No Tizen `.tpk`, a ponte tipada do host é necessária para a senha. O smoke de `tests/tpk_teclado_sistema.sh` cobre a ponte C, incluindo cursor, disponibilidade e modo seguro.
-- No webOS/SDL, a grade é o fallback de senha. Quando o SDL só informa que o teclado fechou (`osk-oculto`), o app recebe cancelamento e conserva o valor anterior. Em hosts que reportam Done explicitamente, esse evento conclui o campo. No Tizen `.wgt`, a entrada web atual também cai para a grade em senha.
+- No webOS/SDL (`osk-oculto`) e no Tizen `.wgt` (`fim=0`), o aviso de fechamento devolve o rascunho à grade com **Done** em foco. Só um OK em Done aplica o rascunho. O cancelamento explícito do Android e do `.tpk`, assim como Back entregue ao app, fecha a edição e devolve o foco ao campo do formulário. A senha usa a grade em hosts sem modo seguro, incluindo webOS e `.wgt`.
 - Na IBM, Mesa/X11 e a seam cobrem o app e a regressão de foco. Altura, desenho e entrega de teclas do IME nativo requerem TV. O app desktop e o modo mobile mantêm seus caminhos de teclado. O fundo por trás da modal em `n6MIr` pertence ao Lote 3.

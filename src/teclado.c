@@ -385,7 +385,7 @@ static int teEncher(int cam, int f, const char *src, int n, int teto) {
 // Monta a grade a partir do alfabeto: as celulas de cada camada, colunas e
 // fileiras. `email` = a grade de 13 colunas com a fileira de atalhos.
 static void teMontar(int email) {
-  const char *a = alfa(), *p;
+  const char *a = email && fluxo00 ? "abcdefghijklmnopqrstuvwxyz@1234567890._-+" : alfa(), *p;
   int letras = (int)strlen(a), teto, f;
   memset(celula, 0, sizeof celula);
   memset(nCel, 0, sizeof nCel);
@@ -415,7 +415,6 @@ static void teMontar(int email) {
     // celula vazia.
     if (nCols > colsTelaMontada) nCols = colsTelaMontada;
     teto = teFileirasMax() - 1 - (email ? 1 : 0);
-    if (email && fluxo00) a = "abcdefghijklmnopqrstuvwxyz@1234567890._-+";
     f = teEncher(0, 0, a, letras, teto);
     if (f < 1) f = 1;
     nFileiras = f + 1 + (email ? 1 : 0);
@@ -1207,7 +1206,18 @@ static void teclado_atualizar_(float dt, Uint32 agora) {
       if (teTelefoneIme()) tePhoneFoco = TE_P_PRONTO;
 #endif
     }
-    if (teTelefoneIme()) {
+    if (imeCredencial) {
+      int valorRecebido = 0;
+      r = st_ler_credencial(ST_TECLADO, t, sizeof t, &valorRecebido);
+      if (r == ST_FECHOU_IME) {
+        if (valorRecebido) definirDoSistema(t);
+        st_fechar(ST_TECLADO);
+        imeCredencial = 0;
+        fileira = nFileiras - 1;
+        coluna = colunaPronto();
+        eixoGrade = -1.0f;
+      }
+    } else if (teTelefoneIme()) {
       int valorRecebido = 0;
       r = st_ler_valor(ST_TECLADO, t, sizeof t, &valorRecebido);
       // X pode vir no mesmo lote do ultimo T, inclusive um valor vazio.
