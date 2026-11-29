@@ -184,6 +184,18 @@ int ajustes_pular_resumo(void);
 int ajustes_proximo_auto(void);
 int ajustes_proximo_contagem(void);
 // Pula os creditos sozinho, so com inicio e fim reais do marcador (desligado de fabrica).
+int   ajustes_audio_externo(void);                     // audio from another source (webOS converter, .tpk donor server), default off
+int   ajustes_audio_externo_ocultar_fora_cache(void); // 1 = hide versions not in the debrid cache
+int   ajustes_audio_externo_passo(void);              // sync step in ms: 10, 50 (default) or 100
+int   ajustes_audio_externo_avisar_grande(void);      // warn when the audio file is over 20 GB
+int   ajustes_audio_externo_so_audio(void);           // 1 = fetch only the audio where the file allows it
+int   ajustes_audio_externo_serie(void);              // remember the version for the next episodes
+int   ajustes_audio_externo_seguir(void);             // another cut: follow it through the whole film
+int   ajustes_audio_externo_aviso(void);              // show "sync adjusted by itself" (default off)
+int   ajustes_audio_externo_ocultar_copias(void);    // "From another source": one row per file (default on)
+int   ajustes_audio_externo_ordem_addon(void);       // "Sort like the addons" (default off: sorted for audio)
+int   ajustes_audio_externo_bufor_mib(void);         // "Other version buffer": 8 (default), 16 or 32 MiB
+int   ajustes_audio_externo_auto(void);               // match automatically when the other version starts (default on)
 int ajustes_pular_creditos(void);
 // feat/mkv-chapter-segments: marcas de capitulo, nome e fileira do CIMA no player.
 int ajustes_capitulos(void);
@@ -667,6 +679,7 @@ int   ajustes_leg2_fundo(void);
 int   ajustes_leg2_borda(void);
 void  ajustes_leg_contorno_rgb(int *r, int *g, int *b);   // #475: cor do contorno/sombra da legenda (0..255)
 unsigned ajustes_leg_borda_rgb(int corBorda);   // corBorda >= 0: explicit colour; -1: legacy #475 colour
+unsigned ajustes_leg_borda_cor(int corBorda, int borda);   // as above; Outline (1) unset = Stremio #222222
 // Independent secondary overrides; absent fields inherit the main style.
 int ajustes_leg2_fonte_principal(void);
 void ajustes_leg2_estilo(const VideoLegendaEstilo *principal, VideoLegendaEstilo *out);
@@ -688,7 +701,29 @@ int   ajustes_audio_original(void);
 int   ajustes_audio_normalizar(void);
 int   ajustes_legenda_estilo_ligado(void);
 int   ajustes_audio_offset_ms(void);        // Converted audio presentation, -500..500 ms; default 0.
-int   ajustes_legenda_sync_audio(void);      // 1 = offer "Por audio" in subtitle AutoSync (F06; local, default off)
+int   ajustes_legenda_sync_audio(void);      // 1 = audio fallback of subtitle sync (Android, Reshaped; local, default on)
+int   ajustes_legenda_sync_audio_movel(void); // 1 = it may sample the film on mobile data (local, default off)
+// TorBox burn-in (tbburn.h). _tb_pro: "TorBox plan" is Pro. _leg_queimar: burn
+// embedded ASS in with TorBox is On AND the plan is Pro (.tpk only; else 0).
+int   ajustes_tb_pro(void);
+int   ajustes_leg_queimar(void);
+// Original audio with TorBox burn-in (dts/tbaudio_tpk.h): TBA_PASSTHROUGH (0,
+// default) or TBA_TORBOX (TorBox's own transcoded audio).
+int   ajustes_tb_audio_modo(void);
+void  ajustes_definir_tb_audio_modo(int modo);
+// The second subtitle's style fields, for the player's Style column (Main /
+// Second). _leg2_op gives the setting behind a field (-1 none); _op_* read and
+// step any setting like Left/Right in Settings (saved, applied live).
+enum { AJ2_TAMANHO, AJ2_FONTE, AJ2_COR, AJ2_OPACIDADE, AJ2_FUNDO, AJ2_POSICAO, AJ2_LUGAR,
+       AJ2_BORDA, AJ2_COR_BORDA, AJ2_NEGRITO, AJ2_N };
+int         ajustes_leg2_op(int campo);
+const char *ajustes_op_rotulo(int op);
+const char *ajustes_op_texto(int op);
+int         ajustes_op_passo(int op, int dir);
+int         ajustes_op_indice(int op);          // the stored value (index of the choice)
+int         ajustes_op_definir(int op, int v);  // saved and applied like Settings
+int         ajustes_op_n(int op);               // how many choices
+void        ajustes_leg2_restaurar(void);
 int   ajustes_trailer_zoom_tpk(void);        // #241: 1 = experimental trailer zoom on the native .tpk (local, default off)
 int   ajustes_teclado_na_tela(void);         // times the Teclado option is on the Ajustes list (0 = hidden here)
 int   ajustes_teclado_android(void);          // Android keyboard: 0 automatic, 1 app grid, 2 system IME (local)
@@ -1016,6 +1051,7 @@ void ajustes_farol_avisos_definir(int ligado);
 int  ajustes_farol_recomendar(void);
 void ajustes_farol_recomendar_definir(int ligado);
 int  ajustes_farol_llm_ativo(void);
+int ajustes_android_estereo(void); /* Android stereo PCM downmix */
 #endif
 
 // External audio uses the webOS converter; disabled by default.

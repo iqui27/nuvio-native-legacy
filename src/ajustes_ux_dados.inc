@@ -257,6 +257,18 @@ static const char *uxSinonimos(int op) {
     case AJ_SHOW_SKIP_CREDITS: return "mostrar esconder botao pular creditos encerramento fim show hide skip outro credits button ending";
     case AJ_REMEMBER_PROFILE: return "lembrar ultimo perfil abrir direto inicio entrar automatico remember last profile startup auto enter";
     case AJ_UPDATE_NOTIFICATIONS: return "atualizacao aviso avisos notificacao versao nova procurar update notice notification version";
+    case AJ_EXT_AUDIO: return "audio from another source version dub dubbing lektor polish other file dzwiek z innego zrodla innej wersji sciezka";
+    case AJ_EXT_AUDIO_CACHE: return "audio another version cache debrid uncached hide dimmed dzwiek wersja";
+    case AJ_EXT_AUDIO_PASSO: return "audio sync step offset delay ms synchronizacja przesuniecie dzwiek";
+    case AJ_EXT_AUDIO_GRANDE: return "audio another version large file warning size gb duzy plik ostrzezenie";
+    case AJ_EXT_AUDIO_MODO: return "audio another version download whole file audio only tylko dzwiek caly plik transfer";
+    case AJ_EXT_AUDIO_SERIE: return "audio another version series next episodes remember pamietaj serial odcinki";
+    case AJ_EXT_AUDIO_SEGUIR: return "audio another version cut extended theatrical follow track whole film sledzenie montaz kinowa";
+    case AJ_EXT_AUDIO_BUFOR: return "audio another source other version buffer memory ram mb bufor drugiej wersji pamiec";
+    case AJ_EXT_AUDIO_ORDEM: return "audio another source sort like the addons order versions sortuj tak jak dodatki kolejnosc";
+    case AJ_EXT_AUDIO_COPIAS: return "audio another source duplicates copies hide same file duplikaty kopie ukryj";
+    case AJ_EXT_AUDIO_AUTO: return "audio another version match automatically start auto sync dopasuj automatycznie start";
+    case AJ_EXT_AUDIO_AVISO: return "audio another version sync adjusted message notice toast komunikat synchronizacja poprawiona";
     case AJ_PROXIMO_AUTO: case AJ_PROXIMO_CONTAGEM: return "proximo episodio automatico autoplay creditos contagem netflix sozinho next episode auto play countdown";
     case AJ_CW_MINIMO: return "minimo continuar assistindo porcentagem percentual entrar fileira retomada progresso quanto assistir comecou piso minimum percent continue watching threshold row";
     case AJ_FONTE_PREPARAR: return "preparar fonte ao abrir titulo antecipar resolver antecipado play instantaneo inicio rapido debrid painel arquivo prepare source ahead instant start";
@@ -318,7 +330,10 @@ static const char *uxSinonimos(int op) {
     case AJ_LEG_ASS_PESO: return "legenda ass ssa anime estilo libass styled subtitles karaoke placas efeitos travando lenta pesada texto simples nitidez";
     case AJ_ABRIR_TOCANDO: return "abrir tocando ligou tocou minha noite canal pessoal autoplay iniciar reproduzindo tv linear zapping";
     case AJ_LEG_EVITAR_SDH: return "sdh cc surdos surdo hearing impaired descricao som legenda sem descricoes evitar nao escolher";
-    case AJ_LEG_SYNC_AUTO: case AJ_LEG_SYNC_AUDIO: return "sincronia sincronizar legenda audio fala falas atraso automatico sync subtitle speech";
+    case AJ_LEG_SYNC_AUTO: case AJ_LEG_SYNC_AUDIO: case AJ_LEG_SYNC_AUDIO_MOVEL: return "sincronia sincronizar legenda audio fala falas atraso automatico sync subtitle speech";
+    case AJ_LEG_QUEIMAR: return "queimar queimada legenda ass torbox burn burned in subtitle pro";
+    case AJ_TB_AUDIO: return "audio original passthrough torbox queimar burn in flac dts";
+    case AJ_TB_PLANO: return "torbox plano plan pro standard debrid";
     case AJ_AVANCADAS: return "avancado avancada avancados avancadas tecnico tecnica opcoes ocultas mostrar esconder advanced";
     case AJ_LOGO_TRAILER: return "trailer trailers logo marca titulo oled queimar burn-in esconder canto";
     case AJ_TRAILER_FONTE: return "trailer trailers fonte origem provedor apple imdb youtube";
@@ -551,3 +566,4 @@ int ajustes_buscar(const char *consulta, AjusteBuscaResultado *resultados, int c
   }
   return total;
 }
+

@@ -17,7 +17,7 @@ DIR=$(mktemp -d "$TMPDIR/nuvio-ass-peso.XXXXXX")
 trap 'rm -rf "$DIR"' EXIT
 flags=()
 if [ "${SANITIZE:-0}" = 1 ]; then flags=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
-cc -O1 "${flags[@]}" -DNV_ASS_LIBASS -include tests/ass_pisca_gl.h -Isrc tests/ass_peso.c src/assrender.c src/assperf.c src/assfios.c src/asspeso.c \
+cc -O1 "${flags[@]}" -DNV_ASS_LIBASS -include tests/ass_pisca_gl.h -Isrc tests/ass_peso.c src/assrender.c src/memlog.c tests/farol_ev_stub.c tests/ass_grupo_stub.c src/assperf.c src/assfios.c src/asspeso.c \
   tests/ass_render_stub.c -o "$DIR/test" $(pkg-config --cflags --libs --static libass) $GL \
   -pthread -lm -w
 ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" "$DIR/test" 2>/dev/null

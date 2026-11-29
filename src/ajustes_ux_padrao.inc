@@ -209,7 +209,7 @@
   2, /* Settings size: 100%, independent of global UI zoom */
   1, /* hide corner logo during trailer: Desligado (V_LIGA: 1 = Desligado) */
   0, /* second subtitle language: Da conta (F04) */
-  1, /* subtitle sync by audio: Desligado (V_LIGA: 1 = Desligado) (F06) */
+  0, /* subtitle sync by audio (Android fallback, Reshaped): Ligado (V_LIGA 0) since 06/11; old Desligado migrates once */
   0, /* seek cache on disk: Desligado (F07; free disk is unknown until the player opens) */
   1, /* experimental trailer zoom, .tpk only: Desligado (V_LIGA: 1 = Desligado) (#241) */
   0, /* plugins: action (state lives in plugins.c, F09) */
@@ -242,7 +242,7 @@
   1, /* also in Continue watching (2.0.2): Desligado (V_LIGA: 1 = Desligado) = one title, one place */
   0, /* continue on the profile picker (#303): Ligado (V_LIGA: 0 = Ligado) = as before */
 #ifdef NV_TPK
-  1, /* DTS/TrueHD on the Samsung .tpk: 5.1 (Dolby Digital) (0 = off, 2 = stereo AAC) */
+  1, /* DTS/TrueHD on the Samsung .tpk: 5.1 (Dolby Digital) (0 = off, 2 = stereo, Dolby Digital 2.0) */
 #else
   1, /* DTS converted to: Estereo (AAC) = the proven path (0 = Original, 2 = 5.1) */
 #endif
@@ -308,7 +308,7 @@
   0, /* Baixar registro: acao local, sem preferencia gravada */
 #endif
   0, 0, 0, /* shared exclusions parent, max-size view, release-group editor */
-  120, 0, 0, 0, 0, 3, 1, 0, 1, 0, 0, /* primary style views; player.txt is authoritative */
+  120, TXT_FAMILIA_JAKARTA, 0, 100, 0, 3, 1, 0, 1, 0, 0, /* primary style views; player.txt is authoritative */
   0, 0, 0, 0, 0, 0, 0, /* secondary appearance inherits primary, manual delay0 */
   0, /* collection default view (#362): Automatic, existing layout */
   0, /* external player (#501): Internal */
@@ -390,7 +390,14 @@
   1, // dv7PreserveMappingLocal: Desligado (V_LIGA 1), experimental
   0, // dvAudioFixoLocal: Original
   1, // dvMp4BdTestLocal: Off (V_LIGA 1)
-  1, 0, 1, 0, 0, 0, 1, 0, 0, /* External audio: opt-in; 50 ms; follow off. */
+  /* External audio (2.0.9 defaults, owner 25/11): opt-in; not-in-cache hidden
+   * and audio-only download on the .tpk and LG; 50 ms; follow off; the
+   * "sync adjusted" message off; match at start on. */
+#if defined(NV_TPK) || defined(NV_WEBOS)
+  1, 1, 1, 0, 1, 0, 1, 1, 0,
+#else
+  1, 0, 1, 0, 0, 0, 1, 1, 0,
+#endif
   0, // nativeBufferConnectionsLocal: 1, one sequential request
   0, // conversionBufferConnectionsLocal: 1, Standard continuous request (R14)
   1, 1, 1, // bufferDataLocal/ramOverlayLocal/ramGreenLocal: Desligado
@@ -426,3 +433,10 @@
   0, // Sessao pelo celular: acao, sem valor
   0, /* Nuvio Casa, use a helper: On */
   1, /* Nuvio Casa, help other TVs: Off */
+  0, /* From another source: hide duplicates: On (2.0.9) */
+  1, /* From another source: sort like the addons: Off (V_LIGA) (2.0.9) */
+  0, /* From another source: other version buffer: 8 MB (2.0.9) */
+  1, /* audio sync samples the film on mobile data too: Off (V_LIGA 1) (2.0.9) */
+  0, /* TorBox plan: Standard (V_TB_PLANO 0) (2.0.9) */
+  0, /* burn embedded ASS in with TorBox: On (V_LIGA 0); only acts with plan Pro (2.0.9) */
+  0, /* original audio with burn-in: Passthrough (V_TB_AUDIO 0) (2.0.9) */
