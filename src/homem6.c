@@ -201,7 +201,7 @@ void m6_sombra(GfxRect capa, float raio, float f, float alfa) {
   float k = clamp01(f);
   unsigned c = NV_C_FLOW00_SHADOW;
   unsigned a = (unsigned)((float)(c & 255u) * alfa + 0.5f);
-  gfx_sombra_caixa(capa, raio, 0.0f, lerp(12.0f, 18.0f, k), lerp(28.0f, 40.0f, k), (c & 0xFFFFFF00u) | a);
+  gfx_sombra_caixa(capa, raio, 0.0f, lerp(12.0f, 18.0f, k), lerp(28.0f, 40.0f, k), c - (c & 255u) + a);
 }
 
 GfxRect m6_capa(M6Estilo e, GfxRect r, float f) {
@@ -227,9 +227,9 @@ static void logoEm(GLuint tex, float asp, int escuro, GfxRect caixa, int esquerd
   if (!tex || asp <= 0.0f || a <= 0.003f) return;
   float w = caixa.w, h = w / asp;
   if (h > caixa.h) { h = caixa.h; w = h * asp; }
-  // Pencil "contain": centrado na caixa. O Rico e as paisagens alinham a
-  // marca a esquerda da coluna de texto (a caixa ja comeca no recuo).
-  float x = esquerda ? caixa.x : caixa.x + (caixa.w - w) * 0.5f;
+  // Pencil "contain": centrado na caixa, inclusive no hero (y6BHN) e no Rico.
+  (void)esquerda;
+  float x = caixa.x + (caixa.w - w) * 0.5f;
   float y = caixa.y + (caixa.h - h) * 0.5f;
   if (escuro == 1) {
     gfx_tex_aspect_atual = 0.0f;

@@ -151,7 +151,9 @@ static const Cena CENAS[] = {
     { { "top10_movies", "Top 10 Movies today", FIL_TIPO_RANKING, R_CAT, TOP10, 10 },
       { "continue_watching", "Continue Watching", 0, R_CW, CW5, 6 } }, 0, "top10_movies", 2, 0, 0 },
   { "m1XN3K", "after-padrao-streaming-redondo-em-foco-studios.png", HOME_LAYOUT_PADRAO,
-    { { NULL, NULL, 0, 0, NULL, 0 } }, 2, "@streaming", 1, 0, 0 },
+    // Uma fileira de titulos antes das colecoes: e dela que o hero tira o
+    // titulo (com o foco numa pasta ele mantem o ultimo).
+    { { "toprated", "Top Rated", FIL_TIPO_CARTAZ, R_CAT, "past-lives " TOPR, 20 } }, 2, "@streaming", 1, 0, 0 },
   { "J04Sv3", "after-padrao-see-all-no-fim-batida-de-borda.png", HOME_LAYOUT_PADRAO,
     { { "toprated", "Top Rated", FIL_TIPO_CARTAZ, R_CAT, TOPR, 8 },
       { "continue_watching", "Continue Watching", 0, R_CW, CW5, 6 } }, 0, "toprated", -1, 0, 0 },
