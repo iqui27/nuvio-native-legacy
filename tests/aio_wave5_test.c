@@ -494,6 +494,15 @@ int main(void) {
   capturedText[0] = 0; secoes();
   assertNoSecretsInText(capturedText);
   assert(!strstr(capturedText, "pub.secret.invalid"));
+  assert(strstr(capturedText, "Rascunho"));
+  {
+    int hasRascunho = 0, hasSecVal = 0;
+    for (int k = 0; k < secN; k++) {
+      if (!strcmp(secItem[k].val, "Rascunho")) hasRascunho = 1;
+      if (!strcmp(secItem[k].val, "Credenciais ocultas")) hasSecVal = 1;
+    }
+    assert(hasRascunho && hasSecVal);
+  }
   for (int i = 0; i < editState.cachedDiffN; i++) {
     assertNoSecretsInText(editState.cachedDiffs[i].before);
     assertNoSecretsInText(editState.cachedDiffs[i].after);
