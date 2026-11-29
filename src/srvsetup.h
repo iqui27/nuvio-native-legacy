@@ -9,12 +9,14 @@ typedef struct { char nome[96], id[40], imagem[640]; int senha; } SrvUsuario;
 typedef struct { char nome[96], id[64], local[512], remoto[512], chave[128]; } EmConnectServidor;
 int srv_descobrir(int provider, RedeJob *job, SrvRede *out, int max);
 int srv_ler_descoberta(int provider, const char *body, SrvRede *out);
+void srv_descoberta_origem(int provider, const char *srcIp, SrvRede *out);
 int srv_usuarios(const JfConta *c, RedeJob *job, SrvUsuario *out, int max);
 int em_connect_pedir(const char *path, const char *body, const char *token, RedeJob *job, RedeResposta *r);
 int em_connect_ler_conta(const char *body, char *token, size_t nt, char *user, size_t nu);
 int em_connect_servidores(const char *token, const char *user, RedeJob *job, EmConnectServidor *out, int max);
 int em_connect_trocar(JfConta *c, const EmConnectServidor *server, const char *user, RedeJob *job);
 void srvsetup_abrir(int provider); // -1 choose service, -2 manage
+void srvsetup_abrir_servidor(int provider); // Opens Plex server picker or LAN discovery.
 void srvsetup_abrir_codigo(int provider); // Explicit phone-code route from Settings.
 void srvsetup_fechar(void);
 int srvsetup_aberto(void);

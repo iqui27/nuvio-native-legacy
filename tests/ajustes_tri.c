@@ -127,6 +127,31 @@ int main(void) {
   assert(triUtil == TRI_U_PARENTAL && triIlha == TRI_LISTA);
   for (int i = 0; i < TRI_P_N + 2; i++) key(SDLK_DOWN); assert(triLinha == TRI_P_N - 1);
   key(SDLK_ESCAPE); assert(!triUtil && triIlha == TRI_SECOES && triSecFoco == nSecoes);
+  // Server master switch disables server actions and AJ_*_SAIR uses 2-OK confirm.
+  assert(valor[AJ_JF_LIGADO] != 0 && inativa(AJ_JF_SAIR) && inativa(AJ_PX_SERVIDOR));
+  assert(uxRequisito(AJ_JF_SAIR) == AJ_JF_LIGADO && uxRequisito(AJ_PX_SERVIDOR) == AJ_JF_LIGADO);
+  valor[AJ_JF_LIGADO] = 0;
+  assert(!inativa(AJ_JF_SAIR) && !inativa(AJ_PX_SERVIDOR));
+  focarOpcao(AJ_JF_SAIR); triIlha = TRI_LISTA;
+  key(SDLK_RETURN); assert(sairArmado == AJ_JF_SAIR);
+  assert(strcmp(textoLeitura(AJ_JF_SAIR), i18n("OK de novo para sair")) == 0);
+  key(SDLK_RETURN); assert(sairArmado == 0);
+  // Debrid Provider Sheet opens cleanly, isolates test status per provider, and 2-OK removes local key.
+  definirValorDireto(AJ_DEBRID_LIGADO, 0);
+  debDefinir(AJ_DEBRID_RD, "rd-local-1234");
+  assert(debrid_origem("realdebrid") == 2 && debTemLocal(AJ_DEBRID_RD));
+  focarOpcao(AJ_DEBRID_RD); key(SDLK_RETURN);
+  assert(debFolhaOp == AJ_DEBRID_RD && debFolhaFoco == 0);
+  key(SDLK_DOWN); assert(debFolhaFoco == 1);
+  key(SDLK_DOWN); assert(debFolhaFoco == 2);
+  debTesteSlot[DEBRID_TB].ok = 1;
+  snprintf(debTesteSlot[DEBRID_TB].msg, sizeof debTesteSlot[DEBRID_TB].msg, "%s", "tb-only");
+  atomic_store(&debTesteSlot[DEBRID_TB].est, 2);
+  assert(strcmp(adTesteTexto(DEBRID_RD), adTesteTexto(DEBRID_TB)) != 0);
+  key(SDLK_DOWN); assert(debFolhaFoco == 3);
+  key(SDLK_RETURN); assert(debRemoverArmado == AJ_DEBRID_RD && debTemLocal(AJ_DEBRID_RD));
+  key(SDLK_RETURN); assert(!debRemoverArmado && !debTemLocal(AJ_DEBRID_RD) && debrid_origem("realdebrid") == 0);
+  key(SDLK_ESCAPE); assert(!debFolhaOp && focoOp == AJ_DEBRID_RD);
   // Values other than the ones this test touched are untouched.
   memcpy(valor, before, sizeof before);
   puts("PASS: three-island Settings: routes, reachability, review/undo, presets, parental");

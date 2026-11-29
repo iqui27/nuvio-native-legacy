@@ -403,3 +403,131 @@ void srvidx_apagar(int perfil, const char *tipoSrv) {
   nomeArquivo(nome, sizeof nome, perfil, tipoSrv);
   dados_apagar(nome);
 }
+
+// ------------------------------------------------------ durable watched journal
+static void vistoArquivo(char *dst, size_t tam, int perfil, const char *tipoSrv) {
+  snprintf(dst, tam, "srvvisto-p%d-%s.txt", perfil, tipoSrv);
+}
+
+static int vistoCasa(const SrvVistoEnt *a, const SrvVistoEnt *b) {
+  if (a->item[0] && b->item[0]) return !strcmp(a->item, b->item);
+  return a->imdb[0] && b->imdb[0] && !strcmp(a->imdb, b->imdb) && a->temp == b->temp && a->ep == b->ep;
+}
+
+void srvvisto_enfileirar(SrvVistoEnt *v, int *n, int max, const SrvVistoEnt *e) {
+  int i;
+  if (!v || !n || max <= 0 || !e || (!e->item[0] && !e->imdb[0])) return;
+  for (i = 0; i < *n; i++) {
+    if (!vistoCasa(&v[i], e)) continue;
+    v[i].visto = e->visto ? 1 : 0;
+    v[i].tentativas = 0;
+    v[i].proxMs = 0;
+    if (e->ms > v[i].ms) v[i].ms = e->ms;
+    if (e->item[0] && !v[i].item[0]) snprintf(v[i].item, sizeof v[i].item, "%s", e->item);
+    if (e->imdb[0] && !v[i].imdb[0]) snprintf(v[i].imdb, sizeof v[i].imdb, "%s", e->imdb);
+    return;
+  }
+  if (*n >= max) {
+    memmove(&v[0], &v[1], (size_t)(max - 1) * sizeof v[0]);
+    *n = max - 1;
+  }
+  v[*n] = *e;
+  v[*n].visto = e->visto ? 1 : 0;
+  v[*n].tentativas = 0;
+  v[*n].proxMs = 0;
+  (*n)++;
+}
+
+void srvvisto_remover_idx(SrvVistoEnt *v, int *n, int i) {
+  if (!v || !n || i < 0 || i >= *n) return;
+  if (i + 1 < *n) memmove(&v[i], &v[i + 1], (size_t)(*n - i - 1) * sizeof v[0]);
+  (*n)--;
+}
+
+int srvvisto_gravar(int perfil, const char *tipoSrv, const char *tag, const SrvVistoEnt *v, int n) {
+  char nome[64], *buf;
+  size_t cap, k;
+  int ok;
+  if (perfil < 0 || !tipoSrv || !tipoSrv[0] || !tag || !tag[0]) return 0;
+  if (n <= 0) { srvvisto_apagar(perfil, tipoSrv); return 1; }
+  vistoArquivo(nome, sizeof nome, perfil, tipoSrv);
+  cap = 128 + (size_t)n * 128;
+  buf = malloc(cap);
+  if (!buf) return 0;
+  k = (size_t)snprintf(buf, cap, "srvvisto 1 %s\n", tag);
+  for (int i = 0; i < n && k + 96 < cap; i++) {
+    int wrote = snprintf(buf + k, cap - k, "%s\t%s\t%d\t%d\t%d\t%u\t%lld\n",
+                         v[i].item[0] ? v[i].item : "-",
+                         v[i].imdb[0] ? v[i].imdb : "-",
+                         (int)v[i].temp, (int)v[i].ep,
+                         v[i].visto ? 1 : 0, (unsigned)v[i].tentativas, v[i].ms);
+    if (wrote < 0 || (size_t)wrote >= cap - k) break;
+    k += (size_t)wrote;
+  }
+  ok = dados_gravar_leve(nome, buf);
+  free(buf);
+  return ok;
+}
+
+int srvvisto_carregar(int perfil, const char *tipoSrv, const char *tag, SrvVistoEnt *out, int max) {
+  char nome[64], *txt, ft[64];
+  int n = 0;
+  const char *p;
+  if (perfil < 0 || !tipoSrv || !tipoSrv[0] || !tag || !tag[0] || !out || max <= 0) return 0;
+  vistoArquivo(nome, sizeof nome, perfil, tipoSrv);
+  txt = dados_ler(nome);
+  if (!txt) return 0;
+  if (sscanf(txt, "srvvisto 1 %63s", ft) != 1 || strcmp(ft, tag)) { free(txt); return 0; }
+  p = strchr(txt, '\n');
+  while (p && *++p && n < max) {
+    const char *f[7], *q = p, *fim = strchr(p, '\n');
+    size_t nf[7];
+    int k = 0;
+    SrvVistoEnt e;
+    if (!fim) fim = p + strlen(p);
+    while (k < 7 && q <= fim) {
+      const char *tb = memchr(q, '\t', (size_t)(fim - q));
+      f[k] = q;
+      nf[k] = (size_t)((tb ? tb : fim) - q);
+      k++;
+      if (!tb) break;
+      q = tb + 1;
+    }
+    p = *fim ? fim : NULL;
+    if (k < 7) continue;
+    memset(&e, 0, sizeof e);
+    if (!campoId(f[0], nf[0], e.item, sizeof e.item) || !campoId(f[1], nf[1], e.imdb, sizeof e.imdb))
+      continue;
+    if (!e.item[0] && !e.imdb[0]) continue;
+    e.temp = (short)atoi(f[2]);
+    e.ep = (short)atoi(f[3]);
+    e.visto = (unsigned char)(atoi(f[4]) != 0);
+    e.tentativas = (unsigned char)atoi(f[5]);
+    e.ms = strtoll(f[6], NULL, 10);
+    e.proxMs = 0; // retry immediately after restart/reconnect
+    out[n++] = e;
+  }
+  free(txt);
+  return n;
+}
+
+void srvvisto_apagar(int perfil, const char *tipoSrv) {
+  char nome[64];
+  if (perfil < 0 || !tipoSrv || !tipoSrv[0]) return;
+  vistoArquivo(nome, sizeof nome, perfil, tipoSrv);
+  dados_apagar(nome);
+}
+
+int srvvisto_pendencia(const SrvVistoEnt *v, int n, const char *item, const char *imdb,
+                       int temp, int ep, unsigned char *vistoOut) {
+  for (int i = 0; i < n; i++) {
+    int matchItem = item && item[0] && v[i].item[0] && !strcmp(v[i].item, item);
+    int matchId = imdb && imdb[0] && v[i].imdb[0] && !strcmp(v[i].imdb, imdb) &&
+                  v[i].temp == temp && v[i].ep == ep;
+    if (matchItem || matchId) {
+      if (vistoOut) *vistoOut = v[i].visto;
+      return 1;
+    }
+  }
+  return 0;
+}

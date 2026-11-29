@@ -93,6 +93,10 @@ static int uxRequisito(int op) {
     case AJ_POSTER_CHAVE: case AJ_POSTER_MODELO: case AJ_POSTER_TESTAR:
     case AJ_ADDON_POSTER: return AJ_POSTER_PROV;
     case AJ_ADDON_LOGO: return lig(AJ_TMDB_LIGADO) ? AJ_TMDB_ARTE : AJ_TMDB_LIGADO;
+    case AJ_JF_SERVIDOR: case AJ_JF_ENTRAR: case AJ_JF_SAIR:
+    case AJ_EM_SERVIDOR: case AJ_EM_ENTRAR: case AJ_EM_SAIR:
+    case AJ_PX_ENTRAR: case AJ_PX_SERVIDOR: case AJ_PX_SAIR:
+      return AJ_JF_LIGADO;
     default: return -1;
   }
 }
@@ -561,6 +565,7 @@ static int uxEvento(SDL_Keycode k) {
   }
   if (k == SDLK_UP || k == SDLK_DOWN) {
     int dir = k == SDLK_DOWN ? 1 : -1, i;
+    sairArmado = 0;
     for (i = focoItem + dir; i > secIni[secAtual] && i < secFim(secAtual); i += dir)
       if (focavel(i)) { focar(i); return 1; }
     // #339: Cima na primeira linha sobe para o "Painel | Lista" do cabecalho.

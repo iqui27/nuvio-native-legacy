@@ -101,16 +101,16 @@ int main(int argc,char **argv) {
     }
     return 0;
   }
-  const char *names[]={"sem-config","setup-instancia","setup-importar","setup-servicos","setup-pronto","painel","catalogos","fontes","links","legendas","filtros","saude","titulo-debug"};
+  const char *names[]={"sem-config","setup-instancia","setup-importar","setup-servicos","setup-pronto","painel","conta","fontes","filtros","catalogos","saude","avancado","links","legendas","titulo-debug"};
   const int scales[]={100,85,90,110,120,130};
   int de=0,ate=11;if(getenv("AIO_SHOT_PASSES"))sscanf(getenv("AIO_SHOT_PASSES"),"%d-%d",&de,&ate);
-  int primeira=0,ultima=12;if(getenv("AIO_SHOT_ROUTES"))sscanf(getenv("AIO_SHOT_ROUTES"),"%d-%d",&primeira,&ultima);
+  int primeira=0,ultima=14;if(getenv("AIO_SHOT_ROUTES"))sscanf(getenv("AIO_SHOT_ROUTES"),"%d-%d",&primeira,&ultima);
   for(int scale=0;scale<6;scale++) for(int glass=0;glass<2;glass++) {
     if(scale*2+glass<de||scale*2+glass>ate)continue;
     gfx_escala_txt_definir(scales[scale]/100.f); ajustes_definir_vidro(glass);
-    for(int p=0;p<13;p++) {
+    for(int p=0;p<15;p++) {
       if(p<primeira||p>ultima)continue;
-      if(getenv("AIO_SHOT_DASHBOARD") && p!=5 && p!=10) continue;
+      if(getenv("AIO_SHOT_DASHBOARD") && p!=5 && p!=8) continue;
       aioui_shot(p,&s);
       for(int f=0;f<=80;f++) {
         frame(f?10:0); SDL_Delay(2);
@@ -127,11 +127,11 @@ int main(int argc,char **argv) {
         save(argv[1],name);
         key.key.keysym.sym=SDLK_RIGHT; aioui_evento(&key); frame(800);
       }
-      if(getenv("AIO_SHOT_DASHBOARD") && p==10 && getenv("AIO_SHOT_DETAILS")) {
-        const int groups[]={2,6,7};
+      if(getenv("AIO_SHOT_DASHBOARD") && p==8 && getenv("AIO_SHOT_DETAILS")) {
+        const int groups[]={3,7,8};
         const char *details[]={"languages-end","sort","formatter"};
         for(int d=0;d<3;d++) {
-          aioui_shot(10,&s); frame(800);
+          aioui_shot(8,&s); frame(800);
           SDL_Event key={0}; key.type=SDL_KEYDOWN; key.key.keysym.sym=SDLK_DOWN;
           for(int i=0;i<groups[d]/2;i++) aioui_evento(&key);
           if(groups[d]%2) { key.key.keysym.sym=SDLK_RIGHT; aioui_evento(&key); }

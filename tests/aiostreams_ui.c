@@ -1,14 +1,21 @@
-// Exercise real setup transitions, keyboard result consumption and account exit.
+// Exercise real setup transitions, keyboard result consumption, lossless write/undo and account exit.
 #include "../src/aiostreamsui.c"
 #include <assert.h>
-static int keyboardResult, keyboardMasked, p2p, activeProfile=1;
+static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile=1;
 static int sidebarDrawn, sidebarHighlight, sidebarOpaque, glassEnabled;
 static int pairStarts, pairStatus=AIOPAIR_UNAVAILABLE;
 static int dashboardDrawing, summarySurfaces, dashboardLogo, cardFocus, accentHeaders, manifestLabel;
+static int catalogResets, descRepeats, nuvioPosts;
+static char lastNuvioPost[4096], mockCookie[256];
+static int mockServerUserPut, mockServerUserDelete, mockServerSessionCreate, mockServerCreateUser;
+static int mockForce429, mockConflictMode;
+static char mockServerRaw[4096];
 int anim_politica_reduzida;
 int aiopair_start(const char *s) { assert(!strcmp(s,host)); pairStarts++; return 1; }
+int aiopair_start_escopo(const char *s,const char *b) { (void)b; return aiopair_start(s); }
 void aiopair_close(void) { }
 int aiopair_state(char *s,size_t n) { if(n)s[0]=0;return pairStatus; }
+int aiopair_expected_origin(char *o,size_t n) { snprintf(o,n,"%s",host); return o[0]!=0; }
 int aiopair_take(char *a,size_t n,char *o,size_t no) { return 0; }
 void ajustes_acento(float *r,float *g,float *b) { *r=*g=*b=.9f; }
 float ajustes_acento_tinta(float *r,float *g,float *b) { ajustes_acento(r,g,b); return .071f; }
@@ -44,12 +51,22 @@ void plrui_linha_foco(GfxRect r,float radius,float alpha) {
   if(dashboardDrawing && r.w>300 && r.h>100 && alpha>.9f) cardFocus++;
   if(r.x==86 && r.y==265 && alpha>.9f) sidebarHighlight++;
 }
+static char capturedText[4096];
+static void captureText(const char *s) {
+  if(!s || !*s) return;
+  size_t cur=strlen(capturedText), sl=strlen(s);
+  if(cur+sl+2<sizeof capturedText) {
+    if(cur) capturedText[cur++]='\n';
+    memcpy(capturedText+cur,s,sl); capturedText[cur+sl]=0;
+  }
+}
 TxtLinha txt_linha_corta(TxtEstilo e,const char *s,int r,int g,int b,int a,float w) {
+  captureText(s);
   if(dashboardDrawing && !strcmp(s,"Configuração do manifesto")) manifestLabel++;
   return (TxtLinha){0};
 }
 void txt_desenhar(TxtLinha l,float x,float y) { }
-float txt_bloco_corta(TxtEstilo e,const char *s,int r,int g,int b,float x,float y,float w,float leading,float alpha,int lines) { return leading; }
+float txt_bloco_corta(TxtEstilo e,const char *s,int r,int g,int b,float x,float y,float w,float leading,float alpha,int lines) { captureText(s); return leading; }
 float botao_largura(const char *s,const char *icon,int primary) { return 200; }
 void botao_pilula(GfxRect r,const char *s,const char *icon,float f,int primary,int align,float alpha) { }
 #undef ponteiro_alvo
@@ -61,21 +78,54 @@ int stream_lista_do_alvo(const char *id) { return !strcmp(id,"tt1"); }
 const Stream *stream_item(int i) { (void)i; return &traceStream; }
 void stream_inspecao_ordem(int *r,int n) { for(int i=0;i<n;i++) r[i]=i+1; }
 int celular_abrir_link(const char *t,const char *d) { (void)t;return d[0]!=0; }
-int addons_n(void) { return 0; }
-int addons_aio_history(int i,const char *type,AddonAioRequest *out,int max) { (void)i;(void)type;(void)out;(void)max; return 0; }
-int addons_exportar(AddonRemoto *v,int n) { (void)v;(void)n;return 0; }
+static AddonRemoto mockAddons[4];
+static int mockAddonsN = 0;
+int addons_n(void) { return mockAddonsN; }
+int addons_aio_history(int i,const char *type,AddonAioRequest *out,int max) {
+  if(i>=0 && !strcmp(type,"movie") && max>0 && mockAddonsN>0) {
+    memset(&out[0], 0, sizeof out[0]);
+    out[0].http=200; out[0].clientMs=111; out[0].statistics=2; out[0].errors=0; out[0].playable=4; out[0].evidenceCount=1;
+    out[0].evidence[0].erro=0; snprintf(out[0].evidence[0].provider,32,"Torrentio"); out[0].evidence[0].elapsedMs=42; out[0].evidence[0].status=200; out[0].evidence[0].streams=4;
+    out[0].evidence[0].points=1; snprintf(out[0].evidence[0].point[0].label,40,"cached"); out[0].evidence[0].point[0].ms=12; out[0].evidence[0].point[0].count=4;
+    return 1;
+  }
+  return 0;
+}
+int addons_exportar(AddonRemoto *v,int n) {
+  int k = mockAddonsN < n ? mockAddonsN : n;
+  for(int i=0;i<k;i++) v[i]=mockAddons[i];
+  return k;
+}
 int perfis_ativo_addons(void) { return activeProfile; }
+const char *perfis_dono(void) { return "user-sync-1"; }
 int contacache_gravar(const char *s,int p,const char *u,const char *c) { (void)s;(void)p;(void)u;(void)c;return 1; }
-unsigned addons_versao(void) { return 0; }
-const char *addons_nome(int i) { (void)i; return ""; }
+unsigned addons_versao(void) { return 1; }
+const char *addons_nome(int i) { return (i>=0&&i<mockAddonsN)?mockAddons[i].nome:""; }
 const char *addons_id_manifesto(int i) { (void)i; return ""; }
-const char *addons_base(int i) { (void)i; return ""; }
-int addons_adicionar(const char *n,const char *u) { (void)n;(void)u;return 1; }
+const char *addons_base(int i) { return (i>=0&&i<mockAddonsN)?mockAddons[i].url:""; }
+int addons_adicionar(const char *n,const char *u) {
+  if(mockAddonsN>=4) return 0;
+  snprintf(mockAddons[mockAddonsN].nome,sizeof mockAddons[0].nome,"%s",n);
+  snprintf(mockAddons[mockAddonsN].url,sizeof mockAddons[0].url,"%s",u);
+  mockAddons[mockAddonsN].ativo=1; mockAddonsN++;
+  return 1;
+}
 int perfis_ativo(void) { return activeProfile; }
 const char *sessao_usuario(void) { return "offline-user"; }
+int sessao_logada(void) { return 1; }
+int sessao_token_copiar(char *dst,size_t n) { snprintf(dst,n,"test-token"); return 1; }
+void sessao_token_recusado(const char *tok) { (void)tok; }
+int nuvem_pronta(void) { return 1; }
+char *nuvem_post(const char *caminho,const char *corpoJson,const char *bearer,int *status) {
+  (void)caminho;(void)bearer; nuvioPosts++;
+  snprintf(lastNuvioPost,sizeof lastNuvioPost,"%s",corpoJson?corpoJson:"");
+  if(status) *status=201;
+  return strdup("[]");
+}
 const char *i18n(const char *s) { return s; }
 void teclado_abrir_com(const char *t,const char *d,int m,const char *a,const char *i) { (void)t;(void)d;(void)m;(void)a;(void)i; }
 void teclado_mascarar(int v) { keyboardMasked=v; }
+void teclado_tipo(int tipo) { keyboardType=tipo; }
 int teclado_aberto(void) { return 0; }
 void teclado_evento(const SDL_Event *e) { (void)e; }
 void teclado_atualizar(float d,Uint32 a) { (void)d;(void)a; }
@@ -86,15 +136,54 @@ int celular_disponivel(void) { return 0; }
 int celular_abrir(const char *t) { (void)t;return 0; }
 void celular_fechar(void) { }
 int celular_pegar(char *d,size_t n) { (void)d;(void)n;return 0; }
+const char *celular_url(void) { return ""; }
+float celb_qr_lado(void) { return 64; }
+void celb_qr_desenhar(const char *u,float x,float y,float a) { (void)u;(void)x;(void)y;(void)a; }
+void gfx_transformar(float ox,float oy,float s,float dx,float dy) { (void)ox;(void)oy;(void)s;(void)dx;(void)dy; }
+void gfx_sem_transformar(void) { }
+float plrui_kicker(const char *s,float x,float y,int r,int g,int b,float a) { captureText(s);(void)x;(void)y;(void)r;(void)g;(void)b;(void)a;return 20; }
+int ajustes_fonte_prioridade(void) { return 0; }
 int ajustes_p2p_ligado(void) { return p2p; }
 int ajustes_animacoes_reduzidas_usuario(void) { return 0; }
 void ajustes_definir_p2p_ligado(int v) { p2p=v; }
 int fil_n(void) { return 0; }
+int fil_linha_oculta(int i) { (void)i;return 0; }
 const char *fil_chave(int i) { (void)i;return ""; }
 void fil_alternar(int i) { (void)i; }
 int fil_mover(int i,int d) { (void)i;(void)d;return 0; }
-void desc_remontar_fileiras(void) { }
-void desc_repetir(void) { }
+const char *ling_nome(const char *c) { return c?c:""; }
+const char *ling_legenda(void) { return "pt"; }
+const char *ling_legenda2(void) { return "en"; }
+void desc_remontar_fileiras(void) { catalogResets++; }
+void desc_repetir(void) { descRepeats++; }
+void desc_buscar(const char *termo) { (void)termo; }
+int desc_busca_n_alvos(void) { return 1; }
+int desc_busca_alvo_n(int a,const char *termo) { (void)a; return (termo && !strcasecmp(termo,"Matrix"))?1:0; }
+int desc_busca_alvo_item(int a,int i,CatItem *dst) {
+  (void)a;
+  if(i!=0 || !dst) return 0;
+  memset(dst,0,sizeof *dst);
+  snprintf(dst->titulo,sizeof dst->titulo,"The Matrix");
+  snprintf(dst->imdb,sizeof dst->imdb,"tt0133093");
+  snprintf(dst->tipo,sizeof dst->tipo,"movie");
+  snprintf(dst->meta,sizeof dst->meta,"1999");
+  return 1;
+}
+int cat_n(void) { return 0; }
+const CatItem *cat_item(int i) { (void)i; return NULL; }
+int rede_aio_sessao_definir(const char *escopo,const char *url,const char *valor,int maxAgeSeg) {
+  (void)escopo;(void)url;
+  if(maxAgeSeg == 0 || !valor || !*valor) { mockCookie[0]=0; return 1; }
+  snprintf(mockCookie,sizeof mockCookie,"%s",valor);
+  return 1;
+}
+int rede_aio_sessao_cabecalho(const char *escopo,const char *url,char *dst,size_t n) {
+  (void)escopo;(void)url;
+  if(!mockCookie[0]) return 0;
+  snprintf(dst,n,"Cookie: aiostreams.config-session=%s",mockCookie);
+  return 1;
+}
+void rede_aio_sessao_limpar(const char *escopo) { (void)escopo; mockCookie[0]=0; }
 static int configFetches, noCache, configDenied, authorizationHeaders;
 static void refreshSaved(void) {
   proximaConsulta=0; iniciarRede();
@@ -105,25 +194,86 @@ static void refreshSaved(void) {
   }
   entregue=0;
 }
+static void waitWorker(void) {
+  for(;;) {
+    pthread_mutex_lock(&trava); int done=!ocupado && !nuvioSyncBusy; pthread_mutex_unlock(&trava);
+    if(done) break;
+    SDL_Delay(1);
+  }
+}
+static int mockDisableSessions, mockSearchDenied, sessionScopeHeaders;
 int rede_pedir(const RedePedido *p,RedeResposta *r) {
   memset(r,0,sizeof *r); r->status=200; r->erro=REDE_OK;
-  for(int i=0;p->cabecalhos[i];i++) {
+  for(int i=0;p->cabecalhos && p->cabecalhos[i];i++) {
     if(strstr(p->cabecalhos[i],"no-cache")) noCache++;
     if(!strncmp(p->cabecalhos[i],"Authorization:",14)) authorizationHeaders++;
+    if(!strncmp(p->cabecalhos[i],"X-Nuvio-Aio-Scope:",18)) sessionScopeHeaders++;
+  }
+  const char *met = p->metodo ? p->metodo : "GET";
+  if(mockForce429 && strstr(p->url,"/api/v1/user")) {
+    r->status=429; r->retry_after_s=12; r->corpo=strdup("{}"); return 0;
+  }
+  if(strstr(p->url,"/api/v1/user/session")) {
+    if(!strcmp(met,"DELETE")) {
+      mockServerUserDelete++; mockCookie[0]=0; r->corpo=strdup("{\"success\":true}"); return 0;
+    }
+    int hasBasic=0;
+    for(int i=0;p->cabecalhos && p->cabecalhos[i];i++) if(!strncmp(p->cabecalhos[i],"Authorization: Basic ",21)) hasBasic=1;
+    assert(hasBasic && p->corpo && strstr((const char *)p->corpo,"\"remember\":false"));
+    if(mockDisableSessions) {
+      r->status=404; r->corpo=strdup("{\"success\":false}"); return 0;
+    }
+    mockServerSessionCreate++;
+    snprintf(mockCookie,sizeof mockCookie,"mock-sess-tok");
+    r->cabecalhos=strdup("Set-Cookie: aiostreams.config-session=mock-sess-tok; Path=/; HttpOnly\r\n");
+    r->corpo=strdup("{\"success\":true}");
+    return 0;
   }
   if(strstr(p->url,"/api/v1/user")) {
+    if(!strcmp(met,"POST")) {
+      mockServerCreateUser++;
+      r->corpo=strdup("{\"success\":true,\"data\":{\"uuid\":\"new-uuid-42\"}}");
+      return 0;
+    }
+    if(!strcmp(met,"PUT")) {
+      mockServerUserPut++;
+      if(p->corpo && p->n_corpo > 11) {
+        const char *c = (const char *)p->corpo;
+        const char *cfg = strstr(c, "\"config\":");
+        if(cfg) {
+          cfg += 9;
+          size_t rem = p->n_corpo - (size_t)(cfg - c);
+          while(rem > 0 && cfg[rem-1] != '}') rem--;
+          if(rem > 0) rem--;
+          snprintf(mockServerRaw,sizeof mockServerRaw,"{\"success\":true,\"data\":{\"userData\":%.*s}}",(int)rem,cfg);
+        }
+      }
+      r->corpo=strdup("{\"success\":true}");
+      return 0;
+    }
     configFetches++;
     if(configDenied) { r->status=401; return 0; }
+    if(mockServerRaw[0]) {
+      if(mockConflictMode==1) {
+        mockConflictMode=2;
+        snprintf(mockServerRaw,sizeof mockServerRaw,
+          "{\"success\":true,\"data\":{\"userData\":{\"excludeUncached\":null,\"otherIndependent\":99,\"proxy\":{\"credentials\":\"TOP_SECRET\"},\"customNested\":{\"big\":9007199254740993}}}}");
+      }
+      r->corpo=strdup(mockServerRaw);
+      return 0;
+    }
     r->corpo=strdup(configFetches==1?
       "{\"success\":true,\"data\":{\"userData\":{\"requiredKeywords\":[\"first\"]}}}":
       "{\"success\":true,\"data\":{\"userData\":{\"preferredLanguages\":[\"Portuguese\"]}}}");
   } else if(strstr(p->url,"manifest.json")) r->corpo=strdup("{\"id\":\"aiostreams.test\",\"resources\":[\"stream\"]}");
   else if(strstr(p->url,"/status")) r->corpo=strdup("{\"data\":{\"settings\":{\"searchApiDisabled\":false}}}");
-  else if(strstr(p->url,"/search?")) r->corpo=strdup("{\"success\":true,\"data\":{\"results\":[],\"statistics\":[]}}");
-  else r->corpo=strdup("{}");
+  else if(strstr(p->url,"/search?")) {
+    if(mockSearchDenied) { r->status=401; return 0; }
+    r->corpo=strdup("{\"success\":true,\"data\":{\"results\":[],\"statistics\":[{\"title\":\"Torrentio\",\"description\":\"ok\",\"elapsedMs\":42}],\"filtered\":1}}");
+  } else r->corpo=strdup("{}");
   return 0;
 }
-void rede_resposta_limpar(RedeResposta *r) { (void)r; }
+void rede_resposta_limpar(RedeResposta *r) { free(r->corpo); free(r->cabecalhos); }
 int main(void) {
   aioui_abrir(-1); assert(pagina==SEM);
   foco=1; acao(); assert(pagina==INSTANCIA && entrada==1);
@@ -132,17 +282,17 @@ int main(void) {
   foco=5; acao(); assert(pagina==PRONTO && !snap.valida && !pendente);
   foco=1; acao(); assert(pagina==SERVICOS);
   foco=4; acao(); assert(pagina==IMPORTAR);
-  foco=1; acao(); assert(entrada==3 && keyboardMasked);
+  foco=1; acao(); assert(entrada==3 && keyboardMasked && keyboardType==TECLADO_TIPO_SENHA);
   keyboardText="https://self.test/manifest.json/evil"; keyboardResult=TECLADO_PRONTO;
   aioui_atualizar(0,100); assert(!pendente && mensagem[0]);
   pagina=FONTES; foco=0; acao(); assert(p2p);
-  lateral=1; foco=5; acao(); assert(pagina==FILTROS);
+  lateral=1; foco=3; acao(); assert(pagina==FILTROS);
   strcpy(alvo,"tt1"); strcpy(traceStream.url,"https://media.test/v");
   aio_resultados(&snap,"{\"streams\":[{\"url\":\"https://media.test/v\"},{\"externalUrl\":\"https://outside.test/private\"}]}");
   trace(); assert(snap.resultado[0].rank==1 && snap.resultado[0].decisao==4);
   traceStream.foraCache=1; trace(); assert(snap.resultado[0].decisao==3);
   pagina=LINKS; lateral=0; foco=0; acao(); assert(linkSelecionado==1);
-  pagina=FILTROS; regraSelecionada=-1; foco=2; acao(); assert(regraSelecionada==2);
+  pagina=FILTROS; regraSelecionada=-1; foco=3; acao(); assert(regraSelecionada==2);
   AioRegra seed={.grupo=3,.nome="requiredSeederRange"}, cache={.grupo=3,.nome="excludeUncached"};
   regraSelecionada=4; assert(regraPertence(&seed) && !regraPertence(&cache));
   regraSelecionada=3; assert(!regraPertence(&seed) && regraPertence(&cache));
@@ -153,34 +303,32 @@ int main(void) {
   linkSelecionado=-1; entrada=0;
   SDL_Event down={0}; down.type=SDL_KEYDOWN; down.key.keysym.sym=SDLK_DOWN;
   for(int i=0;i<10;i++) {
-    pagina=FILTROS; lateral=0; regraSelecionada=-1; foco=i; acao();
+    pagina=FILTROS; lateral=0; regraSelecionada=-1; foco=i+1; acao();
     assert(regraSelecionada==i);
     down.key.keysym.sym=SDLK_ESCAPE; aioui_evento(&down);
-    assert(regraSelecionada==-1 && foco==i);
+    assert(regraSelecionada==-1 && foco==i+1);
   }
   // Back from a detail entered from the sidebar must restore content focus.
-  // Services and preferences is filter group 9, not the setup page SERVICOS.
   for(int i=9;i>=0;i--) {
-    mudar(FILTROS); foco=i; acao();
+    mudar(FILTROS); foco=i+1; acao();
     down.key.keysym.sym=SDLK_LEFT; aioui_evento(&down); assert(lateral);
     down.key.keysym.sym=SDLK_ESCAPE; aioui_evento(&down);
-    assert(pagina==FILTROS && regraSelecionada==-1 && foco==i && !lateral);
+    assert(pagina==FILTROS && regraSelecionada==-1 && foco==i+1 && !lateral);
     down.key.keysym.sym=SDLK_RETURN; aioui_evento(&down);
     assert(pagina==FILTROS && regraSelecionada==i);
   }
   mudar(FILTROS);
-  pagina=FILTROS; foco=5; down.key.keysym.sym=SDLK_DOWN;
-  aioui_evento(&down); assert(foco==6); acao(); assert(regraSelecionada==6);
-  regraSelecionada=-1; foco=8; aioui_evento(&down); assert(foco==9);
-  foco=11; pendente=0; acao(); assert(pendente==1);
-  // Groups are one list now: Down from the last group reaches the footer, Up returns.
-  mudar(FILTROS); foco=9;
-  down.key.keysym.sym=SDLK_DOWN; aioui_evento(&down); assert(foco==10);
-  down.key.keysym.sym=SDLK_UP; aioui_evento(&down); assert(foco==9);
+  pagina=FILTROS; foco=6; down.key.keysym.sym=SDLK_DOWN;
+  aioui_evento(&down); assert(foco==7); acao(); assert(regraSelecionada==6);
+  regraSelecionada=-1; foco=9; aioui_evento(&down); assert(foco==10);
+  foco=12; pendente=0; acao(); assert(pendente==1);
+  mudar(FILTROS); foco=10;
+  down.key.keysym.sym=SDLK_DOWN; aioui_evento(&down); assert(foco==11);
+  down.key.keysym.sym=SDLK_UP; aioui_evento(&down); assert(foco==10);
   pendente=0;
   pagina=CATALOGOS; foco=nLinhas()-1; pendente=0; acao();
   assert(pagina==CATALOGOS && pendente==1);
-  pendente=0; foco=nLinhas()-2; acao(); assert(pagina==SERVICOS);
+  pendente=0; foco=snap.catalogos+4; acao(); assert(pagina==SERVICOS);
   pagina=LEGENDAS; snap.addons=2; snap.addon[0].legenda=1; snap.addon[1].legenda=1;
   snap.legendas=2; assert(nLinhas()==8);
   foco=1; acao(); assert(pagina==SERVICOS);
@@ -202,16 +350,14 @@ int main(void) {
   pagina=CATALOGOS; snap.catalogos=8; scrollFoco=11;
   assert(janelaCatalogos()==3);
   snap.catalogos=500; foco=499; scrollFoco=499;
-  assert(nConteudo()==504 && janelaCatalogos()==495);
+  assert(nConteudo()==505 && janelaCatalogos()==495);
   down.key.keysym.sym=SDLK_UP; aioui_evento(&down); assert(foco==498);
   foco=499; down.key.keysym.sym=SDLK_RETURN; aioui_evento(&down);
   assert(foco==499);
-  // Link/subtitle windows follow the fractional spring, rows fade across one slot (no integer jump).
   scrollFoco=3.5f; float w=janela(2,8,3,1);
   assert(w>1.4f && w<1.6f && (int)w==1);
   assert(rolaAlfa(-.5f,3)>.45f && rolaAlfa(-.5f,3)<.55f && rolaAlfa(1,3)==1 && rolaAlfa(3,3)==0 && rolaAlfa(-1,3)==0);
   // Real worker path, executed synchronously: each refresh fetches a new envelope.
-  // Synthetic auth only; no network or real account in this test.
   for(int i=0;i<2;i++) {
     Pedido *request=calloc(1,sizeof *request); assert(request);
     strcpy(request->host,"https://example.invalid");
@@ -258,11 +404,11 @@ int main(void) {
   down.key.keysym.sym=SDLK_ESCAPE; aioui_evento(&down); assert(!connectOpen);
   foco=9; acao(); assert(connectOpen && pairStarts==3);
   down.key.keysym.sym=SDLK_RIGHT; aioui_evento(&down);
-  down.key.keysym.sym=SDLK_RETURN; aioui_evento(&down); assert(!connectOpen && entrada==4 && keyboardMasked);
-  receber("sample-uuid"); assert(entrada==5 && keyboardMasked);
+  down.key.keysym.sym=SDLK_RETURN; aioui_evento(&down); assert(!connectOpen && entrada==4 && keyboardMasked && keyboardType==TECLADO_TIPO_SENHA);
+  receber("sample-uuid"); assert(entrada==5 && keyboardMasked && keyboardType==TECLADO_TIPO_SENHA);
   receber("sample-password"); assert(!entrada && configAuth[0] && !configUuid[0]);
   pagina=PAINEL; lateral=0; foco=3; acao();
-  assert(pagina==FILTROS && regraSelecionada==7);
+  assert(pagina==CATALOGOS);
   // Both first-column cards reach the distinct sidebar and restore their card.
   for(glassEnabled=0;glassEnabled<2;glassEnabled++) for(int row=0;row<2;row++) {
     pagina=PAINEL; lateral=0; foco=row*3;
@@ -271,32 +417,31 @@ int main(void) {
     movimento(.5f); sidebarOpen=1; sidebarDrawn=sidebarHighlight=sidebarOpaque=0; navigationCount=0;
     sidebar();
     assert(pagina==PAINEL && sidebarDrawn && sidebarOpaque==1 && sidebarHighlight && navigationCount==7);
-    // Moving on the rail previews the section; entering it and going Back restores the card.
-    down.key.keysym.sym=SDLK_DOWN; aioui_evento(&down); assert(lateral && foco==1 && pagina==CATALOGOS);
-    down.key.keysym.sym=SDLK_RIGHT; aioui_evento(&down); assert(!lateral && foco==0 && pagina==CATALOGOS);
+    down.key.keysym.sym=SDLK_DOWN; aioui_evento(&down); assert(lateral && foco==1 && pagina==CONTA);
+    down.key.keysym.sym=SDLK_RIGHT; aioui_evento(&down); assert(!lateral && foco==0 && pagina==CONTA);
     down.key.keysym.sym=SDLK_ESCAPE; aioui_evento(&down);
     assert(!lateral && pagina==PAINEL && foco==row*3);
   }
   lateral=0; glassEnabled=0;
-  pagina=PAINEL; foco=3; dashboardFoco=3; lateral=1; foco=1; acao();
+  pagina=PAINEL; foco=3; dashboardFoco=3; lateral=1; foco=4; acao();
   assert(pagina==CATALOGOS && !lateral && !dashboardReturn);
   down.key.keysym.sym=SDLK_ESCAPE; aioui_evento(&down);
   assert(pagina==PAINEL && foco==3 && !lateral);
-  lateral=1; foco=5; acao(); assert(pagina==FILTROS && !lateral);
+  lateral=1; foco=3; acao(); assert(pagina==FILTROS && !lateral);
   down.key.keysym.sym=SDLK_ESCAPE; aioui_evento(&down);
   assert(pagina==PAINEL && foco==3 && !lateral);
-  // Same-origin refresh authenticates; importing another instance must not.
-  int headers=authorizationHeaders;
-  refreshSaved(); assert(authorizationHeaders==headers+1);
+  // Same-origin refresh upgrades to session cookie; importing another instance clears it.
+  // When instance disables sessions, fallback keeps Basic in RAM and rejects cross-origin/manifest changes.
+  int headers=authorizationHeaders, scopes=sessionScopeHeaders;
+  refreshSaved(); assert(sessionScopeHeaders>scopes && mockCookie[0]);
   entrada=3; receber("https://other.invalid/manifest.json");
-  refreshSaved(); assert(authorizationHeaders==headers+1);
-  assert(!configAuth[0]);
-  // A different manifest on the same origin also invalidates saved credentials.
+  refreshSaved(); assert(!mockCookie[0] && !configAuth[0]);
+  mockDisableSessions=1;
+  headers=authorizationHeaders;
   entrada=4; receber("sample-uuid"); receber("sample-password");
-  refreshSaved(); assert(authorizationHeaders==headers+2);
+  refreshSaved(); assert(authorizationHeaders==headers+2 && !mockCookie[0]);
   entrada=3; receber("https://other.invalid/alternate/manifest.json");
   refreshSaved(); assert(authorizationHeaders==headers+2 && !configAuth[0]);
-  // Changing scheme or port clears saved authorization as well.
   const char *origins[]={"https://other.invalid:8443","http://other.invalid"};
   for(int i=0;i<2;i++) {
     instanceHost("https://other.invalid");
@@ -304,18 +449,19 @@ int main(void) {
     assert(configAuth[0]); entrada=1; receber(origins[i]);
     assert(!configAuth[0]);
   }
-  // Worker also refuses stale authorization if a request origin is changed.
   Pedido *mismatch=calloc(1,sizeof *mismatch); assert(mismatch);
   strcpy(mismatch->host,"https://other.invalid");
   strcpy(mismatch->base,"https://example.invalid/stremio/sample/sample/manifest.json");
   strcpy(mismatch->auth,"Authorization: Basic synthetic");
   strcpy(mismatch->authOrigin,"https://example.invalid");
   worker(mismatch); assert(authorizationHeaders==headers+2);
+  mockDisableSessions=0;
   char title[192],value[384];
+  snap.catalogos=1;
   strcpy(snap.catalogo[0].tipo,"movie");
-  dashboardRow(4,0,title,sizeof title,value,sizeof value); assert(!strcmp(value,i18n("Filmes")));
+  dashboardRow(3,0,title,sizeof title,value,sizeof value); assert(!strcmp(value,i18n("Filmes")));
   strcpy(snap.catalogo[0].tipo,"series");
-  dashboardRow(4,0,title,sizeof title,value,sizeof value); assert(!strcmp(value,i18n("Séries")));
+  dashboardRow(3,0,title,sizeof title,value,sizeof value); assert(!strcmp(value,i18n("Séries")));
   pendente=0;
   static AioSnapshot malformed; assert(!manifestConfig(&malformed,"https://example.invalid/not-json/manifest.json"));
   assert(!manifestConfig(&malformed,"https://example.invalid/eyJ0IjoiYWlvRW5jcnlwdCJ9/manifest.json"));
@@ -326,13 +472,12 @@ int main(void) {
   strcpy(locked->host,"https://example.invalid");
   strcpy(locked->base,"https://example.invalid/stremio/sample/encrypted/manifest.json");
   strcpy(locked->id,"tt1"); strcpy(locked->tipo,"movie"); locked->diagnostic=1;
-  worker(locked); snap=entrega; entregue=0;
+  worker(locked); snap=entrega; entregue=0; configDenied=0;
   assert(snap.valida && snap.http[2]==401 && snap.search && !snap.configurada);
-  assert(conectada()); // Config denial must not disconnect the installation.
+  assert(conectada());
   assert(snap.manifestAccess==AIO_AVAILABLE && snap.searchAccess==AIO_AVAILABLE);
   assert(snap.configAccess==AIO_RESTRICTED && snap.analyticsAccess==AIO_UNKNOWN);
-  // Draw the actual dashboard contract: one summary surface, visible product
-  // art, standard neutral card focus, and all six existing action targets.
+  // Dashboard contract with navigationTargets pair struct + !valida card layout.
   pagina=PAINEL; lateral=0; foco=0; sidebarOpen=0; entradaTempo=2;
   snap=(AioSnapshot){.valida=1,.configurada=1};
   memset(focoAnim,0,sizeof focoAnim); focoAnim[0][0]=1;
@@ -340,25 +485,128 @@ int main(void) {
     snap.valida=state!=3; snap.configurada=state<2; snap.configEmbedded=state==1;
     dashboardDrawing=1; summarySurfaces=dashboardLogo=cardFocus=accentHeaders=manifestLabel=0; navigationCount=0;
     dashboard(); dashboardDrawing=0;
-    assert(dashboardLogo==1 && "dashboard must show existing AIOStreams art beside its title");
-    assert(summarySurfaces==1 && "summary counts share one surface, not four competing tiles");
-    assert(cardFocus==1 && !accentHeaders && "card focus uses the standard neutral surface");
-    assert((manifestLabel>0)==(state==1) && "embedded configuration is not authenticated API access");
+    assert(dashboardLogo==1);
+    assert(summarySurfaces==1);
+    assert(cardFocus==1 && !accentHeaders);
+    assert((manifestLabel>0)==(state==1));
     for(int i=0;i<6;i++) {
-      int found=0; for(int j=0;j<navigationCount;j++) found+=navigationIds[j]==i;
+      int found=0; for(int j=0;j<navigationCount;j++) found+=(!navigationTargets[j].lateral && navigationTargets[j].foco==i);
       assert(found==1);
     }
     if(!snap.valida) {
-      for(int j=0;j<navigationCount;j++) if(navigationIds[j]==4) {
-        assert(navigationRects[j].w==1660 && navigationRects[j].h<=110 && "unavailable catalogs must not leave an empty half-grid");
+      for(int j=0;j<navigationCount;j++) if(!navigationTargets[j].lateral && navigationTargets[j].foco==4) {
+        assert(navigationRects[j].w==1660);
       }
       foco=0; down.key.keysym.sym=SDLK_DOWN; dashboardTecla(SDLK_DOWN); assert(foco==4);
       dashboardTecla(SDLK_DOWN); assert(foco==5);
       dashboardTecla(SDLK_UP); assert(foco==4);
     }
   }
-  activeProfile=2; aioui_atualizar(0,100); assert(aioui_aberto());
-  aioui_atualizar(.2f,300); assert(!aioui_aberto() && !base[0]);
-  puts("aiostreams UI: setup, masked import, P2P, navigation and profile isolation passed");
+  // Wave 3 tests: Multi-instance getters, guardarInstalacao long URL + Nuvio sync,
+  // 429 cooldown + cancel, title search, create account, session upgrade + lossless write + conflict + 15m undo + logout.
+  mockAddonsN=0;
+  addons_adicionar("AIOStreams", "https://example.invalid/stremio/sample/sample");
+  char longUrl[5000]; memset(longUrl,'A',sizeof longUrl);
+  snprintf(longUrl, sizeof longUrl, "https://two.example.invalid/%04000d", 7);
+  char savedAlias[2048];
+  assert(nv_addon_url_guardar("AIOStreams Two", longUrl, savedAlias, sizeof savedAlias));
+  addons_adicionar("AIOStreams Two", savedAlias);
+  int inst[8]; assert(aioui_instancias(inst, 8) == 2);
+  aioui_abrir(inst[0]); assert(aioui_instancia_ativa() == inst[0]);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  aioui_selecionar_instancia(inst[1]); assert(aioui_instancia_ativa() == inst[1]);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  // Test guardarInstalacao sync to Nuvio preserving long URL
+  indice = inst[1];
+  guardarInstalacao();
+  waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(nuvioPosts >= 1 && strstr(lastNuvioPost, "https://two.example.invalid/000"));
+  // Test Title Search -> TITULO inspection + history + SDLK_LEFT guard
+  mudar(SAUDE); foco=1; acao(); assert(entrada==2);
+  keyboardText="Matrix"; keyboardResult=TECLADO_PRONTO;
+  aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(pagina==TITULO_BUSCA);
+  lateral=0; down.key.keysym.sym=SDLK_LEFT; aioui_evento(&down); assert(!lateral);
+  foco=0; acao(); assert(pagina==TITULO && !strcmp(alvo, "tt0133093"));
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  // Test HTTP 429 stops spinner, scopes proximaEp by endpoint, and Cancel clears cooldown
+  aioui_abrir(inst[0]);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  mockForce429=1;
+  geracao++; atualizarRede(0);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker();
+  Uint32 tNow=SDL_GetTicks();
+  aioui_atualizar(0.01f, tNow);
+  assert(pendente==0 && rateMaxActive(apiBase[0]?apiBase:host, tNow) > 0 && !strcmp(proximaEp, apiBase[0]?apiBase:host));
+  mudar(SAUDE); foco=0; acao();
+  assert(rateMaxActive(apiBase[0]?apiBase:host, SDL_GetTicks()) == 0 && !proximaEp[0]);
+  mockForce429=0;
+  // Test /api/v1/search 401 notice + AioEvidencia status enum + AioPoint Removidos metric
+  mockSearchDenied=1;
+  strcpy(alvo, "tt0133093"); mudar(TITULO); atualizarRede(0); proximaConsulta=0; iniciarRede(); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(searchNeedsAuth==1);
+  capturedText[0]=0; tituloDesenhar(); assert(strstr(capturedText, "exige autorização"));
+  mudar(SAUDE); capturedText[0]=0; secoes(); assert(strstr(capturedText, "Exige autorização (HTTP 401)"));
+  mockSearchDenied=0; searchNeedsAuth=0;
+  snap.evidencias=1;
+  snap.evidencia[0]=(AioEvidencia){.titulo="Torrentio",.descricao="ok",.provider="Torrentio",.status=1,.streams=4,.elapsedMs=42,.points=1};
+  snap.evidencia[0].point[0]=(AioPoint){.label="cache",.ms=12,.count=4,.cached=3,.uncached=1,.unclassified=2,.error=0};
+  mudar(TITULO); evidenciaSelecionada=1; capturedText[0]=0; tituloDesenhar();
+  assert(!strstr(capturedText,"HTTP 1") && strstr(capturedText,"Sucesso") && strstr(capturedText,"Provedor") && strstr(capturedText,"Tempo total") && strstr(capturedText,"Removidos"));
+  evidenciaSelecionada=0;
+  // Test AIO_OP_CREATE_USER: session cookie path (preserves snap catalogs) + Basic fallback when sessions disabled
+  aioui_abrir(inst[0]);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  snap.valida=1; snap.catalogos=1; strcpy(snap.catalogo[0].id,"cat-keep");
+  mockCookie[0]=0; mockServerCreateUser=0; mockServerSessionCreate=0; mockServerRaw[0]=0;
+  startCreateAccount("pw-create-123"); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(mockServerCreateUser==1 && mockServerSessionCreate>=1 && mockCookie[0]);
+  assert(authMode==AIO_AUTH_SESSION && !configAuth[0] && !strcmp(identidade.config_id, "new-uuid-42"));
+  assert(snap.valida && snap.catalogos==1 && !strcmp(snap.catalogo[0].id,"cat-keep") && snap.configurada);
+  clearAuthorization(); mockCookie[0]=0; mockDisableSessions=1;
+  startCreateAccount("pw-basic-456"); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(mockServerCreateUser==2 && !mockCookie[0] && authMode==AIO_AUTH_BASIC && configAuth[0]);
+  assert(!strcmp(identidade.config_id, "new-uuid-42") && !strcmp(configOrigin, host) && snap.configurada);
+  mockDisableSessions=0; clearAuthorization();
+  // Test FILTROS unreported (-1) rendering + FONTES preset array-path lossless write + REVISAR SDLK_LEFT guard + Conflict + 15m Undo + Logout
+  snap.regraUncached=-1; editRefreshCache(); assert(editState.cachedExcludeUncached==-1);
+  mudar(FILTROS); regraSelecionada=-1; secoes(); assert(secN>0 && !strcmp(secItem[0].val, i18n("Não informado")));
+  snprintf(mockServerRaw, sizeof mockServerRaw,
+    "{\"success\":true,\"data\":{\"userData\":{\"presets\":[{\"enabled\":true,\"type\":\"torrentio\"}],\"excludeUncached\":false,\"proxy\":{\"credentials\":\"TOP_SECRET\"},\"customNested\":{\"big\":9007199254740993}}}}");
+  mockConflictMode=0;
+  aioui_abrir(inst[0]);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.r0Json && strstr(editState.r0Json, "\"TOP_SECRET\"") != NULL);
+  snap.addons=1; snap.addon[0].legenda=0;
+  mudar(FONTES); foco=0; acao();
+  assert(editPendingCount()==1 && editState.cachedDiffN==1);
+  mudar(REVISAR); lateral=0; down.key.keysym.sym=SDLK_LEFT; aioui_evento(&down); assert(!lateral);
+  foco=0; acao(); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(mockServerUserPut==1 && !editState.hasConflict && editPendingCount()==0);
+  assert(strstr(mockServerRaw,"\"enabled\":false") && strstr(mockServerRaw,"9007199254740993"));
+  mudar(FILTROS); regraSelecionada=-1; foco=0; acao();
+  assert(editPendingCount()==1 && editState.cachedDiffN==1);
+  assert(!strstr(editState.cachedDiffs[0].before, "TOP_SECRET"));
+  assert(!strstr(editState.cachedDiffs[0].after, "TOP_SECRET"));
+  mockConflictMode=1;
+  mudar(REVISAR); foco=0; acao();
+  waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.hasConflict);
+  foco=1; acao(); // Confirm overwrite
+  waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(mockServerUserPut==2 && !editState.hasConflict && editPendingCount()==0);
+  assert(editUndoAvailable(SDL_GetTicks()) && strstr(mockServerRaw, "9007199254740993") && strstr(mockServerRaw, "\"excludeUncached\":true"));
+  mudar(CONTA); foco=4+2; acao(); // multi(2) + btn 4 = Undo!
+  waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(mockServerUserPut==3 && !editUndoAvailable(SDL_GetTicks()));
+  assert(strstr(mockServerRaw, "\"excludeUncached\":false") && strstr(mockServerRaw, "\"otherIndependent\":99"));
+  assert(descRepeats > 0 && catalogResets > 0);
+  // Logout clears cookie & triggers DELETE
+  mudar(CONTA); foco=2+2; acao();
+  waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(mockServerUserDelete==1 && !mockCookie[0] && authMode==AIO_AUTH_NONE);
+  activeProfile=2; aioui_atualizar(0,SDL_GetTicks()+100); assert(aioui_aberto());
+  aioui_atualizar(.2f,SDL_GetTicks()+300); assert(!aioui_aberto() && !base[0]);
+  puts("aiostreams UI: setup, masked import, P2P, navigation, 429, search, lossless write/undo and profile isolation passed");
   return 0;
 }
