@@ -3,8 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$(mktemp "${TMPDIR:-/tmp}/nv-trava.XXXXXX")
 out_ui=$(mktemp "${TMPDIR:-/tmp}/nv-travaui.XXXXXX")
+out_rede=$(mktemp "${TMPDIR:-/tmp}/nv-travarede-amigos.XXXXXX")
 inc=$(mktemp -d "${TMPDIR:-/tmp}/nv-trava-inc.XXXXXX")
-trap 'rm -f "$out" "$out_ui"; rm -rf "$inc"' EXIT
+trap 'rm -f "$out" "$out_ui" "$out_rede"; rm -rf "$inc"' EXIT
 flags=()
 if [ "${SANITIZE:-0}" = 1 ]; then
   flags=(-fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -80,3 +81,9 @@ cc ${flags[@]+"${flags[@]}"} -DTESTE_TRAVAUI src/travaui.c src/trava.c src/dados
   -Isrc "${sdl_flags[@]}" -lm -o "$out_ui" -O1 -g -Wall -Wextra -Wno-unused-parameter \
   -Wno-deprecated-declarations -Wno-macro-redefined
 "$out_ui"
+
+cc ${flags[@]+"${flags[@]}"} -DTESTE_TRAVAREDE_AMIGOS -DNV_REC_URL=\"https://rec.test\" \
+  src/travarede.c src/travajuntos.c src/trava.c src/diario.c src/diarionomes.c src/dados.c src/js.c src/jsw.c tests/trava.c \
+  -Isrc "${sdl_flags[@]}" -lm -o "$out_rede" -O1 -g -Wall -Wextra -Wno-unused-parameter \
+  -Wno-deprecated-declarations -Wno-macro-redefined
+"$out_rede"
