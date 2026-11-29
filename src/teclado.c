@@ -1795,14 +1795,18 @@ void teclado_desenhar(Uint32 agora) {
   }
 #endif
   TXT_INI();
-  if (fluxo00) teSpecDesenhar();
-  else teDesenhar(agora);
+  if (fluxo00) {
+    int acentoAnterior = ajustes_acento_entrada(1);
+    teSpecDesenhar();
+    ajustes_acento_entrada(acentoAnterior);
+  } else teDesenhar(agora);
   TXT_FIM();
 }
 
 #define TE_SPEC_TXT(papel) txt_papel(NV_TXT_##papel##_SIZE, NV_TXT_##papel##_WEIGHT)
 enum { TE_SPEC_CAMPO_H = 76, TE_SPEC_MODO_H = 56, TE_SPEC_CARET_H = 36,
-       TE_SPEC_ICONE = 18, TE_SPEC_HINT_H = 21 };
+       TE_SPEC_ICONE = 18, TE_SPEC_HINT_H = 21, TE_SPEC_PONTO = 7 };
+static const float teSpecPassoPonto = 11.7f;
 
 static void teSpecCor(GfxRect r, float raio, unsigned cor, float alpha) {
   gfx_cor(r, raio / r.h, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * alpha);
@@ -1815,30 +1819,29 @@ static void teSpecAro(GfxRect r, float raio, float espessura, unsigned cor, floa
 static void teSpecCampo(GfxRect campo, float a, float ar, float ag, float ab) {
   int foco = fileira < 0 && coluna == TE_B_CAMPO && campoFocavel();
   float raio = NV_R_CONTAINER;
-  char visivel[sizeof texto * 3], quantidade[64];
+  char quantidade[64];
   int caracteres = 0;
   for (int i = 0; i < n; i++)
     if (((unsigned char)texto[i] & 0xC0) != 0x80) caracteres++;
   snprintf(quantidade, sizeof quantidade, i18n(caracteres == 1 ? "%d caractere" : "%d caracteres"), caracteres);
-  if (mascarar) {
-    for (int i = 0; i < caracteres; i++) memcpy(visivel + i * 3, "\xE2\x80\xA2", 3);
-    visivel[caracteres * 3] = 0;
-  }
-  const char *valor = mascarar ? visivel : texto;
   TxtEstilo corpo = TE_SPEC_TXT(BODY_L);
   TxtLinha conta = txt_linha_bruta(TE_SPEC_TXT(CAPTION), quantidade, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  TxtLinha valorLinha = txt_linha_bruta(corpo, valor, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  TxtLinha valorLinha = {0};
+  if (!mascarar && n) valorLinha = txt_linha_bruta(corpo, texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
   float x = campo.x + NV_SP_BLOCKS, direita = campo.x + campo.w - NV_SP_BLOCKS - conta.w;
   float livre = direita - NV_SP_ITEMS - x;
   float cursor = valorLinha.w;
-  if (cursorApp >= 0 && cursorApp < caracteres) {
-    size_t pos = mascarar ? 3u * (size_t)cursorApp : busca_byte_cursor(texto, cursorApp);
-    char prefixo[sizeof visivel];
-    memcpy(prefixo, valor, pos);
+  int antes = cursorApp >= 0 && cursorApp < caracteres ? cursorApp : caracteres;
+  if (mascarar) {
+    if (antes) cursor = antes * teSpecPassoPonto + NV_BORDER_FLOW00_HAIRLINE;
+  } else if (antes < caracteres) {
+    size_t pos = busca_byte_cursor(texto, antes);
+    char prefixo[sizeof texto];
+    memcpy(prefixo, texto, pos);
     prefixo[pos] = 0;
     cursor = txt_linha_bruta(corpo, prefixo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255).w;
   }
-  float desloc = fmaxf(0.0f, cursor - livre + NV_SP_IN_BADGE);
+  float desloc = fmaxf(0.0f, cursor - livre + NV_SP_IN_BADGE + NV_FOCUS_RING_W);
   teSpecCor(campo, raio, foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_KEY, a);
   teSpecAro(campo, raio, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
   if (foco) gfx_anel(campo, raio / campo.h, NV_FOCUS_RING_W, ar, ag, ab, a);
@@ -1846,10 +1849,18 @@ static void teSpecCampo(GfxRect campo, float a, float ar, float ag, float ab) {
     ponteiro_alvo(campo.x, campo.y, campo.w, campo.h, focarBarra, NULL, TE_B_CAMPO, 0);
   txt_desenhar_alpha(conta, direita, campo.y + (campo.h - conta.h) * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_66) * a);
   gfx_recorte(x, campo.y, livre, campo.h);
-  if (n) txt_desenhar_alpha(valorLinha, x - desloc, campo.y + (campo.h - valorLinha.h) * 0.5f, a);
-  gfx_cor((GfxRect){ x + cursor - desloc + (n ? NV_SP_IN_BADGE : 0), campo.y + (campo.h - TE_SPEC_CARET_H) * 0.5f,
-                     NV_BORDER_FLOW00_FIELD, TE_SPEC_CARET_H },
-          (float)NV_R_FLOW00_MICRO / TE_SPEC_CARET_H, ar, ag, ab, a);
+  if (mascarar) {
+    float yPonto = roundf(campo.y + (campo.h - TE_SPEC_PONTO) * 0.5f);
+    for (int i = 0; i < caracteres; i++) {
+      float xPonto = floorf(x - desloc + NV_FOCUS_RING_W + i * teSpecPassoPonto);
+      if (xPonto + TE_SPEC_PONTO > x && xPonto < x + livre)
+        teSpecCor((GfxRect){ xPonto, yPonto, TE_SPEC_PONTO, TE_SPEC_PONTO },
+                  TE_SPEC_PONTO * 0.5f, NV_C_GLASS_FG, a);
+    }
+  } else if (n) txt_desenhar_alpha(valorLinha, x - desloc, campo.y + (campo.h - valorLinha.h) * 0.5f, a);
+  gfx_cor((GfxRect){ floorf(x + cursor - desloc + (n ? NV_SP_IN_BADGE : 0)),
+                     floorf(campo.y + (campo.h - TE_SPEC_CARET_H) * 0.5f), NV_FOCUS_RING_W, TE_SPEC_CARET_H },
+          (float)NV_BORDER_FLOW00_HAIRLINE / TE_SPEC_CARET_H, ar, ag, ab, a);
   gfx_sem_recorte();
 }
 
@@ -1921,7 +1932,8 @@ static float teSpecRodape(float x, float base, float largura, float a) {
   for (int i = 0; i < 3; i++) {
     float y = base - TE_SPEC_HINT_H - (ultima - linha[i]) * passo;
     teSpecCor((GfxRect){ pos[i], y, chW[i], TE_SPEC_HINT_H }, NV_R_BADGE, NV_C_GLASS_CHIP, a);
-    txt_desenhar_alpha(chaves[i], pos[i] + NV_SP_IN_BADGE, y + (TE_SPEC_HINT_H - chaves[i].h) * 0.5f, a);
+    txt_desenhar_alpha(chaves[i], pos[i] + NV_SP_IN_BADGE, y + (TE_SPEC_HINT_H - chaves[i].h) * 0.5f,
+                       GFX_TOK_A(NV_C_GLASS_FG_88) * a);
     txt_desenhar_alpha(descricoes[i], pos[i] + chW[i] + NV_SP_IN_BADGE,
                        y + (TE_SPEC_HINT_H - descricoes[i].h) * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_66) * a);
   }
@@ -1940,19 +1952,20 @@ static void teSpecDesenharTecla(int f, int c, GfxRect r, float a, float ar, floa
   const char *rotulo = caractere ? glifo : ehChar(f) ? "apagar" : ehAtalho(f) ? ATALHOS_EMAIL[c] :
     modificador == TE_K_CAIXA ? "shift" : modificador == TE_K_SINAIS ? (camada ? "abc" : "#+=") :
     modificador == TE_K_ESPACO ? "espaço" : rotuloExtra(c + emailCompacto());
-  TxtEstilo est = caractere ? txt_papel(NV_TXT_OSK_GLYPH_SIZE, foco ? NV_TXT_LABEL_WEIGHT : NV_TXT_BODY_L_WEIGHT) :
-                               TE_SPEC_TXT(LABEL);
+  TxtEstilo est = TE_SPEC_TXT(LABEL);
+  if (caractere) est = txt_papel(NV_TXT_OSK_GLYPH_SIZE, foco ? NV_TXT_LABEL_WEIGHT : NV_TXT_BODY_L_WEIGHT);
+  else if (!foco && f == nFileiras - 1) est = TE_SPEC_TXT(BODY_L);
   float marca = travado ? NV_SP_IN_BADGE + NV_SP_FLOW00_CAPTION : 0.0f;
   TxtLinha t = caractere || ehAtalho(f) ? txt_linha_bruta(est, rotulo, GFX_TOK_BYTES(tinta), 255) :
     txt_linha_corta(est, rotulo, GFX_TOK_BYTES(tinta), 255, r.w - 2 * NV_SP_IN_BADGE - marca);
   if (aberto && ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, focarTecla, NULL, f, c);
-  teSpecCor(r, NV_R_TILE, foco ? NV_C_OSK_FOCUS_PAPER : ligado ? NV_C_GLASS_ROW_FOCUS : base, a);
+  teSpecCor(r, NV_R_TILE, foco ? NV_C_OSK_FOCUS_PAPER : ligado ? NV_C_GLASS_SEG_ON : base, a);
   if (foco) {
     float margem = NV_BORDER_FLOW00_EMPHASIS * 0.5f;
     GfxRect aro = { r.x - margem, r.y - margem, r.w + 2 * margem, r.h + 2 * margem };
     gfx_anel(aro, (NV_R_TILE + margem) / aro.h, NV_BORDER_FLOW00_EMPHASIS, ar, ag, ab, a);
   } else if (ligado) {
-    teSpecAro(r, NV_R_TILE, NV_BORDER_FLOW00_FIELD, NV_C_GLASS_FG_66, a);
+    teSpecAro(r, NV_R_TILE, NV_BORDER_FLOW00_FIELD, NV_C_GLASS_FG_55, a);
   }
   float x = r.x + (r.w - t.w - marca) * 0.5f;
   if (travado)

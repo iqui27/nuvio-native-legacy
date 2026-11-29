@@ -1084,16 +1084,16 @@ static void campo(float x, float y, float larg, int i, const char *rotulo, const
           cursor = txt_linha_bruta(LG_TXT(BODY), prefixo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255).w;
       }
     }
-    float reserva = editando ? NV_SP_IN_BADGE : 0.0f;
+    float reserva = editando ? NV_SP_ICON_LABEL + NV_FOCUS_RING_W : 0.0f;
     float desloc = visivel[0] ? fminf(fmaxf(cursor - lv + reserva, 0.0f), cursor) : 0.0f;
     gfx_recorte(cx.x + pad, cx.y, lv, cx.h);
     if (visivel[0]) txt_desenhar_alpha(t, cx.x + pad - desloc, cx.y + (cx.h - t.h) * 0.5f, 1.0f);
     if (editando) {
       float altura = (float)NV_SP_FLOW00_QR_ROW;
       ajustes_acento(&ar, &ag, &ab);
-      gfx_cor((GfxRect){ cx.x + pad + cursor - desloc + (visivel[0] ? NV_SP_ICON_LABEL : 0.0f),
-                         cx.y + (cx.h - altura) * 0.5f, NV_BORDER_FLOW00_FIELD, altura },
-              (float)NV_R_FLOW00_MICRO / altura, ar, ag, ab, 1.0f);
+      gfx_cor((GfxRect){ floorf(cx.x + pad + cursor - desloc + (visivel[0] ? NV_SP_ICON_LABEL : 0.0f)),
+                         roundf(cx.y + (cx.h - altura) * 0.5f), NV_FOCUS_RING_W, altura },
+              (float)NV_BORDER_FLOW00_HAIRLINE / altura, ar, ag, ab, 1.0f);
     }
     gfx_sem_recorte();
   }
@@ -1208,7 +1208,7 @@ static void desenharEmail(void) {
 
 void login_desenhar(Uint32 agora) {
   LgVista v;
-  ajustes_acento_entrada(1);   // destaque de fabrica = $accent so durante este desenho
+  int acentoAnterior = ajustes_acento_entrada(1);
   desenharArte();
   // A tela inteira e a camada: nada de tras recebe toque.
   ponteiro_camada();
@@ -1227,7 +1227,7 @@ void login_desenhar(Uint32 agora) {
   desenharVeus();
   desenharLogo();
   if (modo == LG_EMAIL && lgNuvem()) teclado_desenhar(agora);
-  ajustes_acento_entrada(0);
+  ajustes_acento_entrada(acentoAnterior);
 }
 
 int login_concluido(void) { return sessao_logada(); }
