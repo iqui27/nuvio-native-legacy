@@ -973,8 +973,9 @@ namespace NuvioTpk
 
         void Tecla(Key k, string janela)
         {
-            // OK segurado: o campo nativo da Samsung nao confirma com ele (OkRetido.cs).
-            OkRetido.Janela(k.KeyPressedName, k.State == Key.StateType.Down);
+            // OK segurado: o campo nativo da Samsung nao confirma com ele, e o OK que
+            // um campo ja tomou na confirmacao direta nao chega ao C (OkRetido.cs).
+            if (OkRetido.Janela(k.KeyPressedName, k.State == Key.StateType.Down)) return;
             if (!primeiraTecla && k.State == Key.StateType.Down)
             {
                 primeiraTecla = true;
