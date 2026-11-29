@@ -19,9 +19,9 @@
 // de perfil: puxar o perfil 2 nao pode escrever por cima do que o perfil 1
 // gravou, e o logout apaga tudo de uma vez sem precisar enumerar perfis.
 //
-// O formato antigo e lido e migrado na primeira gravacao. As linhas antigas
-// entram como PENDENTES: nunca foram empurradas com a chave certa, e empurrar
-// de novo e o que conserta as linhas paralelas no servidor.
+// O formato antigo e lido e migrado na primeira gravacao. Linhas antigas
+// entram como pendentes locais; series V2 recebem um marcador separado para
+// corrigir o video_id sem bloquear um pull cloud mais novo.
 //
 // Este modulo nao conhece catalogo nem rede. catalogo.c so recebe o resultado
 // para atualizar itens[]; syncprog.c so le pendentes e aplica remotos.
@@ -35,11 +35,13 @@ typedef struct {
   int  perfil;
   char chave[48];       // progress_key, igual ao web: "tt123_s4e9" ou "tt123"
   char contentId[48];   // titulo puro, sem ":temp:ep" ("tt...", "kitsu:41370", "tmdb:t1399")
+  char videoId[64];     // id exato do episodio publicado pelo metadata; vazio em filmes/legado
+  int  videoIdPendente;  // migracao de ID; nao representa escrita local mais nova
   char tipo[8];         // "movie" | "series"
   int  temporada, episodio;   // 0 quando filme
   double posSeg, durSeg;
   long long lastWatchedMs;    // 0 = desconhecido (linha migrada)
-  int  pendente;              // 1 = escrito aqui, ainda nao empurrado
+  int  pendente;              // 1 = escrito aqui, ainda nao empurrado (vence pull remoto)
   // COMO ESTA POSICAO FOI ALCANCADA (#205), so deste aparelho e nao
   // sincronizado: 1 tocando, 0 por seek, -1 desconhecido (linha antiga ou vinda
   // do servidor) — vale como 1, como antes da #205. Descreve ESTA posSeg.
@@ -83,8 +85,14 @@ int  prog_por_chave(const char *chave, ProgRegistro *saida);
 // tempos nao finitos ou que nao caibam em milissegundos inteiros para o sync.
 // `tocou` e o de ProgRegistro, sempre informado por quem grava a posicao.
 // Devolve 1 quando gravou.
+// Em serie, um `imdb` composto pode ser o video_id exato publicado pelo metadata.
 int  prog_gravar_local(const char *imdb, int temporada, int episodio,
                        double posSeg, double durSeg, int tocou);
+
+// Mesma chave da obra, com o video_id exato do episodio separado.
+int  prog_gravar_local_video(const char *imdb, int temporada, int episodio,
+                             double posSeg, double durSeg, int tocou,
+                             const char *videoId);
 
 // `tocou` do registro local do FILME (perfil ativo); -1 sem registro. 0 segura
 // o selo de progresso >= 90% (cat_visto).

@@ -13,6 +13,6 @@ cc ${flags[@]+"${flags[@]}"} -O1 -g -Wall -Wextra -Isrc src/casa.c tests/casa.c 
 "$TMPDIR/nuvio-casa-tests"
 cc ${flags[@]+"${flags[@]}"} -O1 -g -Wall -Wextra -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   -Wno-deprecated-declarations -Wno-macro-redefined \
-  src/casa.c src/casa_rede.c src/p2p.c src/p2pmotor.c src/p2pmotor_motor.c src/stream_parse.c \
+  src/casa.c src/casa_rede.c src/p2p.c src/p2pmotor.c src/p2pmotor_motor.c src/stream_parse.c src/cachemarca.c src/dobra.c \
   src/fontefiltro.c src/linguas.c src/js.c tests/casa_ponta.c -lpthread -o "$TMPDIR/nuvio-casa-ponta"
 "$TMPDIR/nuvio-casa-ponta"
