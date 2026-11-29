@@ -73,7 +73,7 @@ static void migraFormatoAntigo(void) {
   // Primeira gravacao converte o arquivo.
   agora += 1000;
   assert(prog_gravar_local("tt0000001", 0, 0, 30, 3600, -1));
-  assert(!strncmp(arquivo, "#nvprog2\n", 9));
+  assert(!strncmp(arquivo, "#nvprog3\n", 9));
   assert(contaLinhas(arquivo, "\n") == 5);   // cabecalho + 4
   prog_invalidar();
   assert(prog_ler(r, 8) == 4);

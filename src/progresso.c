@@ -12,7 +12,8 @@
 #include <sys/time.h>
 
 #define ARQ "progresso.txt"
-#define CABECALHO "#nvprog2"
+#define CABECALHO "#nvprog3"
+#define CABECALHO_V2 "#nvprog2"
 
 // O sync converte segundos em milissegundos inteiros. NaN, infinito e valores
 // fora dessa faixa nao sao progresso e nao podem chegar ao arquivo ou ao cast.
@@ -106,17 +107,27 @@ static int lerLinhaAntiga(const char *linha, ProgRegistro *r) {
   return 1;
 }
 
-// Linha do formato NOVO (10 colunas, tab, mais `tocou` desde a #205):
-// perfil chave contentId tipo temp ep posSeg durSeg lastMs pendente [tocou]
-static int lerLinhaNova(const char *linha, ProgRegistro *r) {
+// V2: perfil chave contentId tipo temp ep posSeg durSeg lastMs pendente tocou.
+// V3 acrescenta videoId ("-" representa ausencia).
+static int lerLinhaNova(const char *linha, ProgRegistro *r, int versao) {
   int n;
+  char videoId[64] = "";
   memset(r, 0, sizeof *r);
-  n = sscanf(linha, "%d\t%47s\t%23s\t%7s\t%d\t%d\t%lf\t%lf\t%lld\t%d\t%d",
-             &r->perfil, r->chave, r->contentId, r->tipo,
-             &r->temporada, &r->episodio, &r->posSeg, &r->durSeg,
-             &r->lastWatchedMs, &r->pendente, &r->tocou);
-  if (n != 11 || r->tocou < -1 || r->tocou > 1) r->tocou = -1;
-  if (n < 10 || !r->chave[0] || !r->contentId[0] ||
+  if (versao >= 3) {
+    n = sscanf(linha, "%d\t%47s\t%47s\t%7s\t%d\t%d\t%lf\t%lf\t%lld\t%d\t%d\t%63s",
+               &r->perfil, r->chave, r->contentId, r->tipo,
+               &r->temporada, &r->episodio, &r->posSeg, &r->durSeg,
+               &r->lastWatchedMs, &r->pendente, &r->tocou, videoId);
+    if (n == 12 && strcmp(videoId, "-")) snprintf(r->videoId, sizeof r->videoId, "%s", videoId);
+    if (n != 12 || r->tocou < -1 || r->tocou > 1) r->tocou = -1;
+  } else {
+    n = sscanf(linha, "%d\t%47s\t%47s\t%7s\t%d\t%d\t%lf\t%lf\t%lld\t%d\t%d",
+               &r->perfil, r->chave, r->contentId, r->tipo,
+               &r->temporada, &r->episodio, &r->posSeg, &r->durSeg,
+               &r->lastWatchedMs, &r->pendente, &r->tocou);
+    if (n != 11 || r->tocou < -1 || r->tocou > 1) r->tocou = -1;
+  }
+  if ((versao >= 3 && n != 12) || n < 10 || !r->chave[0] || !r->contentId[0] ||
       !temposValidos(r->posSeg, r->durSeg)) return 0;
   if (r->posSeg < 0) r->posSeg = 0;
   return 1;
@@ -126,7 +137,7 @@ static int gravar(void);
 
 static void carregar(void) {
   char *buf, *linha, *ctx;
-  int novo = 0, reparados = 0;
+  int novo = 0, versao = 0, reparados = 0;
   if (carregado) return;
   carregado = 1;
   nRegs = 0;
@@ -136,8 +147,9 @@ static void carregar(void) {
        linha = strtok_r(NULL, "\n", &ctx)) {
     ProgRegistro r;
     if (!linha[0] || linha[0] == '\r') continue;
-    if (!strncmp(linha, CABECALHO, strlen(CABECALHO))) { novo = 1; continue; }
-    if (novo ? lerLinhaNova(linha, &r) : lerLinhaAntiga(linha, &r)) {
+    if (!strcmp(linha, CABECALHO)) { novo = 1; versao = 3; continue; }
+    if (!strcmp(linha, CABECALHO_V2)) { novo = 1; versao = 2; continue; }
+    if (novo ? lerLinhaNova(linha, &r, versao) : lerLinhaAntiga(linha, &r)) {
       // Episode coordinates prove the type even in a poisoned old cache (#524).
       if (r.temporada >= 0 && r.episodio > 0 && strcmp(r.tipo, "series")) {
         snprintf(r.tipo, sizeof r.tipo, "series");
@@ -145,6 +157,9 @@ static void carregar(void) {
         r.pendente = 1;
         reparados++;
       }
+      // V2 sent episodes with the old video_id. Requeue them once so the
+      // account receives the corrected ID; movies keep their existing rows.
+      if (versao == 2 && r.episodio > 0) { r.pendente = 1; reparados++; }
       // Duplicata (mesmo perfil e chave) fica com a mais nova.
       int i, dup = -1;
       for (i = 0; i < nRegs; i++)
@@ -174,10 +189,11 @@ static int gravar(void) {
   for (i = 0; i < nRegs; i++) {
     const ProgRegistro *r = &regs[i];
     size_t livre = tam - (size_t)(p - buf);
-    escrito = snprintf(p, livre, "%d\t%s\t%s\t%s\t%d\t%d\t%.0f\t%.0f\t%lld\t%d\t%d\n",
+    escrito = snprintf(p, livre, "%d\t%s\t%s\t%s\t%d\t%d\t%.0f\t%.0f\t%lld\t%d\t%d\t%s\n",
                  r->perfil, r->chave, r->contentId, r->tipo,
                  r->temporada, r->episodio, r->posSeg, r->durSeg,
-                 r->lastWatchedMs, r->pendente ? 1 : 0, r->tocou);
+                 r->lastWatchedMs, r->pendente ? 1 : 0, r->tocou,
+                 r->videoId[0] ? r->videoId : "-");
     if (escrito < 0 || (size_t)escrito >= livre) { free(buf); return 0; }
     p += escrito;
   }
@@ -288,8 +304,9 @@ int prog_pendentes(ProgRegistro *saida, int max) {
 
 // ------------------------------------------------------------ escrita
 
-int prog_gravar_local(const char *imdb, int temporada, int episodio,
-                      double posSeg, double durSeg, int tocou) {
+static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
+                                double posSeg, double durSeg, int tocou,
+                                const char *videoId) {
   ProgRegistro r;
   int i, ok;
   if (!imdb || !*imdb || !temposValidos(posSeg, durSeg)) return 0;
@@ -302,6 +319,10 @@ int prog_gravar_local(const char *imdb, int temporada, int episodio,
   r.perfil = perfis_ativo();
   r.temporada = episodio > 0 ? temporada : 0;
   r.episodio  = episodio > 0 ? episodio : 0;
+  if (r.episodio > 0 && videoId && *videoId &&
+      strnlen(videoId, sizeof r.videoId) < sizeof r.videoId &&
+      !strpbrk(videoId, "\t\r\n"))
+    snprintf(r.videoId, sizeof r.videoId, "%s", videoId);
   snprintf(r.tipo, sizeof r.tipo, "%s", episodio > 0 ? "series" : "movie");
   prog_chave(r.chave, sizeof r.chave, r.contentId, r.temporada, r.episodio);
   r.posSeg = posSeg < 0 ? 0 : posSeg;
@@ -314,10 +335,19 @@ int prog_gravar_local(const char *imdb, int temporada, int episodio,
   i = achar(r.perfil, r.chave);
   if (i < 0) { i = abrirVaga(); if (i >= 0 && i == nRegs) nRegs++; }
   if (i < 0) { DESTRANCAR(); return 0; }
+  if (!r.videoId[0] && regs[i].videoId[0])
+    snprintf(r.videoId, sizeof r.videoId, "%s", regs[i].videoId);
   regs[i] = r;
   ok = gravar();
   DESTRANCAR();
   return ok;
+}
+
+int prog_gravar_local(const char *imdb, int temporada, int episodio,
+                      double posSeg, double durSeg, int tocou) {
+  const char *videoId = imdb && idbase_tem_episodio(imdb) ? imdb : NULL;
+  return progGravarLocalVideo(imdb, temporada, episodio, posSeg, durSeg,
+                              tocou, videoId);
 }
 
 int prog_aplicar_remoto(const ProgRegistro *rem) {
@@ -325,6 +355,7 @@ int prog_aplicar_remoto(const ProgRegistro *rem) {
   int i;
   if (!rem || !rem->contentId[0] || !temposValidos(rem->posSeg, rem->durSeg) ||
       !memchr(rem->contentId, 0, sizeof rem->contentId) ||
+      !memchr(rem->videoId, 0, sizeof rem->videoId) ||
       !memchr(rem->chave, 0, sizeof rem->chave) ||
       !memchr(rem->tipo, 0, sizeof rem->tipo)) return 0;
   r = *rem;
@@ -336,6 +367,8 @@ int prog_aplicar_remoto(const ProgRegistro *rem) {
   TRANCAR();
   carregar();
   i = achar(r.perfil, r.chave);
+  if (i >= 0 && !r.videoId[0] && regs[i].videoId[0])
+    snprintf(r.videoId, sizeof r.videoId, "%s", regs[i].videoId);
   // `tocou` nao viaja: posicao de outro aparelho e desconhecida (-1), salvo o
   // eco do proprio push (mesma posicao e duracao, updated_at mais novo).
   r.tocou = i >= 0 && fabs(r.posSeg - regs[i].posSeg) <= 5.0 &&
@@ -368,10 +401,12 @@ void prog_confirmar_empurrados(const ProgRegistro *enviados, int n) {
   carregar();
   for (k = 0; k < n; k++) {
     const ProgRegistro *e = &enviados[k];
-    if (!memchr(e->chave, 0, sizeof e->chave)) continue;
+    if (!memchr(e->chave, 0, sizeof e->chave) ||
+        !memchr(e->videoId, 0, sizeof e->videoId)) continue;
     i = achar(e->perfil, e->chave);
     if (i >= 0 && regs[i].pendente && regs[i].lastWatchedMs == e->lastWatchedMs &&
-        regs[i].posSeg == e->posSeg && regs[i].durSeg == e->durSeg) {
+        regs[i].posSeg == e->posSeg && regs[i].durSeg == e->durSeg &&
+        !strcmp(regs[i].videoId, e->videoId)) {
       regs[i].pendente = 0;
       mudou = 1;
     }

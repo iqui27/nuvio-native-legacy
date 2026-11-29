@@ -19,9 +19,8 @@
 // de perfil: puxar o perfil 2 nao pode escrever por cima do que o perfil 1
 // gravou, e o logout apaga tudo de uma vez sem precisar enumerar perfis.
 //
-// O formato antigo e lido e migrado na primeira gravacao. As linhas antigas
-// entram como PENDENTES: nunca foram empurradas com a chave certa, e empurrar
-// de novo e o que conserta as linhas paralelas no servidor.
+// O formato antigo e lido e migrado na primeira gravacao. Linhas antigas e
+// series V2 entram como PENDENTES para corrigir o servidor no proximo push.
 //
 // Este modulo nao conhece catalogo nem rede. catalogo.c so recebe o resultado
 // para atualizar itens[]; syncprog.c so le pendentes e aplica remotos.
@@ -35,6 +34,7 @@ typedef struct {
   int  perfil;
   char chave[48];       // progress_key, igual ao web: "tt123_s4e9" ou "tt123"
   char contentId[48];   // titulo puro, sem ":temp:ep" ("tt...", "kitsu:41370", "tmdb:t1399")
+  char videoId[64];     // id exato do episodio publicado pelo metadata; vazio em filmes/legado
   char tipo[8];         // "movie" | "series"
   int  temporada, episodio;   // 0 quando filme
   double posSeg, durSeg;
@@ -83,6 +83,7 @@ int  prog_por_chave(const char *chave, ProgRegistro *saida);
 // tempos nao finitos ou que nao caibam em milissegundos inteiros para o sync.
 // `tocou` e o de ProgRegistro, sempre informado por quem grava a posicao.
 // Devolve 1 quando gravou.
+// Em serie, um `imdb` composto pode ser o video_id exato publicado pelo metadata.
 int  prog_gravar_local(const char *imdb, int temporada, int episodio,
                        double posSeg, double durSeg, int tocou);
 

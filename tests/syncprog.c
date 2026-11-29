@@ -133,12 +133,39 @@ static void pushFalhoMantemPendente(void) {
   puts("ok  push com erro: continua pendente");
 }
 
+static void pushPreservaIdDeAddon(void) {
+  ProgRegistro r[8];
+  zerar();
+  assert(prog_gravar_local("kitsu:41370:5", 0, 5, 1432, 2640, -1));
+  prog_invalidar();
+  assert(prog_pendentes(r, 8) == 1);
+  assert(!strcmp(r[0].videoId, "kitsu:41370:5"));
+  assert(syncprog_empurrar() == 1);
+  assert(tem("\"content_id\":\"kitsu:41370\""));
+  assert(tem("\"video_id\":\"kitsu:41370:5\""));
+  assert(tem("\"season\":0") && tem("\"episode\":5"));
+  puts("ok  push: mantém o ID publicado de episódio de addon após recarga");
+}
+
+static void migracaoV2ReenviaSeries(void) {
+  ProgRegistro r[8];
+  zerar();
+  arquivo = strdup("#nvprog2\n"
+                   "1\ttt1234567_s4e9\ttt1234567\tseries\t4\t9\t1432\t2640\t1757000100000\t0\t-1\n");
+  assert(prog_pendentes(r, 8) == 1 && r[0].pendente);
+  assert(!strncmp(arquivo, "#nvprog3\n", 9));
+  assert(syncprog_empurrar() == 1);
+  assert(tem("\"video_id\":\"tt1234567:4:9\""));
+  assert(prog_pendentes(r, 8) == 0);
+  puts("ok  migração V2: séries já enviadas são re-enfileiradas uma vez");
+}
+
 static void pullAceitaOsFormatosDoServidor(void) {
   ProgRegistro s;
   zerar();
   agora = 1757000200000LL;
   proximaResposta =
-    "[{\"content_id\":\"tt1234567\",\"content_type\":\"series\",\"season\":4,\"episode\":9,"
+    "[{\"content_id\":\"tt1234567\",\"content_type\":\"series\",\"video_id\":\"tt1234567:4:9\",\"season\":4,\"episode\":9,"
     "  \"position_ms\":900000,\"duration_ms\":2640000,\"position\":900000,\"duration\":2640000,"
     "  \"updated_at\":\"2026-09-04T18:00:00.250+00:00\",\"progress_key\":\"tt1234567_s4e9\"},"
     " {\"content_id\":\"tt7654321\",\"content_type\":\"movie\",\"season\":null,\"episode\":null,"
@@ -154,6 +181,7 @@ static void pullAceitaOsFormatosDoServidor(void) {
     assert(syncprog_puxadas() == 0); }
   s = porChave("tt1234567_s4e9");
   assert(s.chave[0] && s.posSeg == 900 && s.durSeg == 2640 && !s.pendente);
+  assert(!strcmp(s.videoId, "tt1234567:4:9"));
   assert(s.lastWatchedMs == 1788544800250LL);        // 2026-09-04T18:00:00.250Z
   s = porChave("tt7654321");
   assert(s.chave[0] && s.posSeg == 5400 && s.lastWatchedMs == 1757000150000LL && !strcmp(s.tipo, "movie"));
@@ -338,6 +366,8 @@ int main(void) {
   prog_definir_relogio(relogio);
   pushNoFormatoDoWeb();
   pushFalhoMantemPendente();
+  pushPreservaIdDeAddon();
+  migracaoV2ReenviaSeries();
   pullAceitaOsFormatosDoServidor();
   rollbackNaoAcontece();
   completedEpisodeCannotResume();

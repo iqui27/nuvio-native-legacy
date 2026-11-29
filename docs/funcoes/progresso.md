@@ -85,14 +85,14 @@ sequenceDiagram
 
 ## IMPACTOS
 
-- **Se mexer no formato do arquivo**: novo formato tem cabeçalho `#nvprog2` e 10 colunas tab (`progresso.c:14-15`, `105-117`); formato antigo é migrado e marcado como pendente (`progresso.c:80-102`).
+- **Se mexer no formato do arquivo**: V3 usa cabeçalho `#nvprog3` e persiste `videoId`; linhas V2 de séries voltam a pendentes uma vez para atualizar o ID remoto. Formatos anteriores seguem migrados como pendentes.
 - **Se mexer em `prog_gravar_local`**: recusa `durSeg <= 1` e tempos não finitos (`progresso.c:21-23`, `275`); `jfid_e(imdb)` ignora personal-server ids (`progresso.c:276`).
 - **Se mexer em `prog_aplicar_remoto`**: regra "pendente local vence; senão mais novo; empate mantém local" (`progresso.c:318-320`).
 - **Se mexer em `abrirVaga`**: quando cheio, remove a linha não pendente mais antiga; pendentes nunca saem (`progresso.c:175-183`).
 - **Se mexer em `removidos`/`ocultos`**: `removidos` é só RAM (janela de DELETE em voo); `ocultos` persiste em `cwoculto.txt` (`progresso.c:388-391`, `458`). Ambos podem ser vencidos por um registro local mais novo (`progresso.c:439-442`, `526-530`).
 - **Se mexer em `PROG_MAX`**: afeta consumo de memória e tamanho do arquivo; hoje 480.
 - **Contratos com Kotlin/.NET/JS**: não há neste módulo.
-- **Testes**: `tests/vistoep_corrida.sh` indireto; `tests/progresso.c`? Não localizado. Não há teste unitário direto para `progresso.c`.
+- **Testes**: `tests/progresso.sh` cobre persistência/migração; `tests/syncprog.sh` cobre RPC, IDs de episódio e reenvio de séries V2.
 
 ## Regressões já acontecidas
 

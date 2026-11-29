@@ -1877,6 +1877,7 @@ void cat_salvar_progresso(int indice, double posSeg, double durSeg) {
 
 int cat_salvar_progresso_ep(int indice, double posSeg, double durSeg, int temporada, int episodio,
                              int tocou) {
+  char videoId[64] = "";
   indice = normalizarIndice(indice);
   if (indice < 0 || !itens[indice].imdb[0]) return 0;
   // O arquivo e de progresso.c: chave igual a do web, pendente, com hora. O
@@ -1887,7 +1888,9 @@ int cat_salvar_progresso_ep(int indice, double posSeg, double durSeg, int tempor
   // server id would sync to every device of the account. The card still
   // shows the new position in this session.
   if (jfid_e(itens[indice].imdb)) { cat_aplicar_progresso(indice, posSeg, durSeg, temporada, episodio); return 1; }
-  if (!prog_gravar_local(itens[indice].imdb, temporada, episodio, posSeg, durSeg, tocou)) return 0;
+  if (episodio > 0) cat_id_stream(indice, temporada, episodio, videoId, sizeof videoId);
+  if (!prog_gravar_local(videoId[0] ? videoId : itens[indice].imdb,
+                         temporada, episodio, posSeg, durSeg, tocou)) return 0;
   cat_aplicar_progresso(indice, posSeg, durSeg, temporada, episodio);
   return 1;
 }
