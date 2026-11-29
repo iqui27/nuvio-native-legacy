@@ -107,7 +107,18 @@ SesEmailErro sessao_email_erro_classe_de(int status, const char *corpo);
 // Back durante "Entrando…": o pedido guardado some; o que ja esta em voo
 // volta e e descartado (nem tokens, nem erro). O estado cai para DESLOGADO.
 void sessao_login_email_cancelar(void);
-// 1 quando o SES_ERRO atual e o codigo do QR que venceu, nao uma falha de rede.
+// Por que o QR esta em SES_ERRO (SES_QR_OK fora de SES_ERRO). O vencimento
+// local (LOGIN_LIMITE_MS) e o do servidor (poll "expired"/"cancelled") sao
+// "expirou"; rede e recusa sao "nao consegui falar com o servidor".
+typedef enum {
+  SES_QR_OK = 0,
+  SES_QR_EXPIRADO_LOCAL,
+  SES_QR_EXPIRADO_REMOTO,
+  SES_QR_REDE,
+  SES_QR_RECUSA
+} SesQrMotivo;
+SesQrMotivo sessao_qr_motivo(void);
+// 1 quando o SES_ERRO atual e o codigo do QR que venceu (aqui ou no servidor).
 int sessao_qr_expirou(void);
 
 // Puro, para tests/sessao_email.c: a frase da tela para uma resposta de erro
