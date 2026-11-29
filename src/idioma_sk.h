@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "Skontrolujte, či server odpovedá"),
   T("Confere se os pôsteres voltam", "Skontrolujte, či sa plagáty vrátia"),
   T("Conferindo o arquivo...", "Kontroluje sa súbor..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "Kontrola servera…"),
   T("Conferindo os dados com o provedor.", "Kontrolujú sa údaje u poskytovateľa."),
   T("Conferindo…", "Overuje sa…"),

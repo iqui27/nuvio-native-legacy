@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "Controleer of de server reageert"),
   T("Confere se os pôsteres voltam", "Kijk of de posters terugkomen"),
   T("Conferindo o arquivo...", "Bestand controleren..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "Server controleren…"),
   T("Conferindo os dados com o provedor.", "Gegevens worden gecontroleerd bij de aanbieder."),
   T("Conferindo…", "Controleren…"),

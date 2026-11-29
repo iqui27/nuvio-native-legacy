@@ -18,7 +18,8 @@ int aioui_detectar(int i) { return detectado && i == 0; }
 const char *addons_base(int i) { static char b[64]; snprintf(b, sizeof b, "addon-%d", i); return b; }
 uint64_t addonmodo_id(const char *s) { (void)s; return 1; }
 AddonModo addonmodo_get(uint64_t id) { (void)id; return AM_AUTO; }
-int addons_sondado(int i) { (void)i; return 1; }
+static int sondado = 1;
+int addons_sondado(int i) { (void)i; return sondado; }
 int addons_fornece(int i, int recurso) { (void)i; return recurso == ADD_STREAM && !catalogo; }
 int addons_ativo(int i) { (void)i; return 1; }
 int addons_isolado_s(int i) { return (i >= 0 && i < 128) ? isolado[i] : 0; }
@@ -162,6 +163,24 @@ int main(void) {
     oldAio = aio;
     tecla(SDLK_RETURN);
     assert(aio == oldAio + 1);
+
+    // Sem sondagem concluida, estado do manifesto usa inicial maiuscula.
+    sondado = 0;
+    addonsui_ponteiro(0, 0);
+    tecla(SDLK_RETURN);
+    {
+      AddonSheetAcao ac[8];
+      int na = addonsui_folha_acoes(ac, 8), achou = 0;
+      for (int k = 0; k < na; k++) {
+        if (ac[k].id == ADDON_AC_SAUDE) {
+          assert(!strcmp(ac[k].apoio, "Conferindo o manifesto…"));
+          achou = 1;
+        }
+      }
+      assert(achou);
+    }
+    tecla(SDLK_ESCAPE);
+    sondado = 1;
   }
   puts("addons_sync_ui: ok (unified list, sheet actions, quarantine, footer, no hijack)");
   return 0;

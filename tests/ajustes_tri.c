@@ -152,6 +152,12 @@ int main(void) {
   key(SDLK_RETURN); assert(debRemoverArmado == AJ_DEBRID_RD && debTemLocal(AJ_DEBRID_RD));
   key(SDLK_RETURN); assert(!debRemoverArmado && !debTemLocal(AJ_DEBRID_RD) && debrid_origem("realdebrid") == 0);
   key(SDLK_ESCAPE); assert(!debFolhaOp && focoOp == AJ_DEBRID_RD);
+  // Dedicated 2-column sub-page geometry (Add-ons & Plugins) keeps header above both columns and wide left list.
+  { GfxRect cab, lista, insp;
+    ajSubGeometria(&cab, &lista, &insp);
+    assert(lista.x == cab.x && lista.y >= cab.y + cab.h && insp.y >= cab.y + cab.h);
+    assert(insp.x >= lista.x + lista.w && insp.x + insp.w <= cab.x + cab.w + 0.5f);
+    assert(lista.w > cab.w * 0.50f); }
   // Values other than the ones this test touched are untouched.
   memcpy(valor, before, sizeof before);
   puts("PASS: three-island Settings: routes, reachability, review/undo, presets, parental");

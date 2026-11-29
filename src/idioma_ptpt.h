@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "Confere se o servidor responde"),
   T("Confere se os pôsteres voltam", "Confere se os pósteres voltam"),
   T("Conferindo o arquivo...", "A verificar o ficheiro..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "A verificar o servidor…"),
   T("Conferindo os dados com o provedor.", "A conferir os dados com o fornecedor."),
   T("Conferindo…", "A verificar…"),

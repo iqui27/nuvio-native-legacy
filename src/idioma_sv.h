@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "Kontrollera om servern svarar"),
   T("Confere se os pôsteres voltam", "Kolla om affischerna kommer tillbaka"),
   T("Conferindo o arquivo...", "Kontrollerar filen..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "Kontrollerar servern…"),
   T("Conferindo os dados com o provedor.", "Kontrollerar uppgifterna med leverantören."),
   T("Conferindo…", "Kontrollerar…"),

@@ -515,6 +515,11 @@ static void ajDesenharFolha(void) {
 static void ajVeuModal(void) {
   gfx_cor((GfxRect){ 0, 0, NV_VTELA_W, NV_VTELA_H }, 0, 0, 0, 0, ajVid() ? 0.40f : 0.42f);
 }
+static void ajModalFundoFolha(GfxRect m, float raioPx) {
+  gfx_cor((GfxRect){ 0, 0, NV_VTELA_W, NV_VTELA_H }, 0, 0, 0, 0, 0.76f);
+  if (ajVid()) gfx_cor(m, raioPx / m.h, 0.055f, 0.060f, 0.075f, 0.90f);
+  ajIlha(m, raioPx, 1.0f, 1);
+}
 // Botao pilula 60 (21/600): o focado cheio no acento, o outro neutro 8%.
 static float ajBotao(const char *rot, const char *icone, float x, float y, int foco, float a) {
   TxtLinha t = foco ? ajTxtT(TXT_ILHA_ITEM, rot) : ajTxt(TXT_ILHA_ITEM, rot);
@@ -1528,7 +1533,7 @@ static void ajDesenharTela(void) {
 // inspetor com o que o manifesto declara.
 static const char *ajAddonFornece(int i) {
   static char b[96];
-  if (!addons_sondado(i)) return i18n("conferindo o manifesto…");
+  if (!addons_sondado(i)) return i18n("Conferindo o manifesto…");
   b[0] = 0;
   if (addons_fornece(i, ADD_CATALOGO)) strcat(b, i18n("Catálogo"));
   if (addons_fornece(i, ADD_STREAM)) { if (b[0]) strcat(b, " · "); strcat(b, i18n("Fontes")); }
@@ -1574,8 +1579,29 @@ void ajustes_desenhar_addons(int foco) {
 // lista com as linhas novas e as pilulas com o estado escrito a direita). Antes
 // era o indice antigo na coluna da esquerda e o chip "Ligado" velho.
 typedef struct { const char *nome, *apoio, *icone; int pilula, chevron, traduz; } AjSubLinha;
+static void ajSubGeometria(GfxRect *cab, GfxRect *lista, GfxRect *insp) {
+  GfxRect c = aj2PaginaR();
+  if (cab) *cab = c;
+  if (ajRetrato()) {
+    if (lista) *lista = aj2ListaR();
+    if (insp) *insp = aj2InspR();
+    return;
+  }
+  {
+    float vao = 24.0f;
+    float y = c.y + c.h + 18.0f;
+    float base = NV_VTELA_H - AJ2_MARGEM;
+    float h = fmaxf(200.0f, base - y);
+    float lw = floorf((c.w - vao) * 0.58f);
+    float ix = c.x + lw + vao;
+    float iw = c.x + c.w - ix;
+    if (lista) *lista = (GfxRect){ c.x, y, lw, h };
+    if (insp)  *insp  = (GfxRect){ ix + 8.0f, y, fmaxf(120.0f, iw - 16.0f), h };
+  }
+}
 static void ajSubCabecalho(const char *ic, const char *kick, const char *titulo, const char *valor, const char *sub) {
-  GfxRect h = aj2PaginaR();
+  GfxRect h;
+  ajSubGeometria(&h, NULL, NULL);
   float ar, ag, ab, tinta = ajTinta() / 255.0f, tile = 76.0f, x = h.x + 28.0f, direita = h.x + h.w - 36.0f;
   ajustes_acento(&ar, &ag, &ab);
   ajPaginaIlha(h, 36.0f, 1);
@@ -1597,7 +1623,8 @@ static void ajSubCabecalho(const char *ic, const char *kick, const char *titulo,
 // das setas); o OK do clique segue o caminho de sempre (ligar, abrir).
 static void ajSubListaEx(const AjSubLinha *L, int n, int foco, int scrollFoco, const AjDica *d, int nd,
                          const char *aviso, PonteiroFn focar, float reservaRodape) {
-  GfxRect fr = aj2ListaR();
+  GfxRect fr;
+  ajSubGeometria(NULL, &fr, NULL);
   float topo = fr.y + 30.0f, base = fr.y + fr.h - AJ_A3_RODAPE - 8.0f - reservaRodape, y, alvo;
   int i, sf = scrollFoco >= 0 ? scrollFoco : foco;
   ajPaginaIlha(fr, 40.0f, 1);
@@ -1663,7 +1690,8 @@ static void ajSubLista(const AjSubLinha *L, int n, int foco, const AjDica *d, in
 // A coluna da esquerda: a cena gerada da linha (a mesma da categoria) e o
 // kicker, o titulo e o texto da linha em foco.
 static float ajSubInspetor(int op, const char *kick, const char *titulo, const char *texto) {
-  GfxRect ir = aj2InspR();
+  GfxRect ir;
+  ajSubGeometria(NULL, NULL, &ir);
   if (ajRetrato()) {
     if (!aj2TemInsp()) return ir.y + ir.h;
     float pw = fminf(560.0f, ir.w), px = ir.x + (ir.w - pw) * 0.5f, y = ir.y + 4.0f;
@@ -1677,7 +1705,8 @@ static float ajSubInspetor(int op, const char *kick, const char *titulo, const c
     return ir.y + ir.h;
   }
   float x = ir.x, w = ir.w, y = ir.y + 4.0f;
-  y += ajCenaTroca(AJ_TROCA_INSPETOR, uxSecaoDe(op), op, x, y, w, 0) + 30.0f;
+  float sw = fminf(w, fmaxf(320.0f, (ir.h - 455.0f) * (16.0f / 9.0f)));
+  y += ajCenaTroca(AJ_TROCA_INSPETOR, uxSecaoDe(op), op, x, y, sw, 0) + 24.0f;
   ajKickerAcento(kick, x + 2.0f, y, 1);
   y += 34.0f;
   y += ajBloco(TXT_V2_A3TIT, titulo, x, y, w, 56.0f, 1, 2) + 10.0f;
@@ -1705,9 +1734,8 @@ static void ajDesenharAddonFolha(int a) {
 #ifdef NV_TOUCH_UI
   ajToqueCamada();
 #endif
-  ajVeuModal();
   ajCentraModal(&m);
-  ajIlha(m, 36.0f, 1, 1);
+  ajModalFundoFolha(m, 36.0f);
   snprintf(kick, sizeof kick, "%s · %s", i18n("Fontes e addons"), i18n("Ações do add-on"));
   st = addons_estado_texto(a);
   snprintf(sub, sizeof sub, "%s%s%s", ajAddonFornece(a), st[0] ? " · " : "", st[0] ? st : "");
@@ -1781,9 +1809,8 @@ static void desenhaFolhaDebrid(void) {
 #ifdef NV_TOUCH_UI
   ajToqueCamada();
 #endif
-  ajVeuModal();
   ajCentraModal(&m);
-  ajIlha(m, 36.0f, 1.0f, 1.0f);
+  ajModalFundoFolha(m, 36.0f);
   snprintf(kick, sizeof kick, "%s · %s", i18n("Fontes e addons"), i18n("Debrid"));
   kv = debValor(debFolhaOp);
   tv = adTesteTexto(debServicoOp(debFolhaOp));
@@ -1870,7 +1897,7 @@ static void ajDesenharAddons(int foco) {
     };
     ajSubListaEx(L, n, !folha && foco < n ? foco : -1, foco < n ? foco : (n > 0 ? n - 1 : 0),
                  d, 3, NULL, addonsui_ponteiro, 82.0f); }
-  fr = aj2ListaR();
+  ajSubGeometria(NULL, &fr, NULL);
   if (n == 0) {
     TxtLinha vz = ajTxtC(TXT_V3_LN, "Nenhum addon nesta conta.", fr.w - 80.0f);
     TxtLinha vs = ajTxtC(TXT_V3_BEN, "Use Sincronizar add-ons ou Configurar AIOStreams no rodapé.", fr.w - 80.0f);
@@ -1904,8 +1931,9 @@ static void ajDesenharAddons(int foco) {
   } else if (n > 0) {
     const char *base0 = addons_base(foco);
     char host[160] = "", forn[200];
-    GfxRect ir = aj2InspR();
+    GfxRect ir;
     float y;
+    ajSubGeometria(NULL, NULL, &ir);
     if (base0) {
       const char *p = strstr(base0, "://");
       p = p ? p + 3 : base0;
@@ -2346,7 +2374,7 @@ static const char *ajPlugEstado(int i) {
     case 1:  return "manifesto conferido";
     case -1: return "o manifesto não respondeu";
     case 2:  return "Extensões CloudStream: só no app Android";
-    default: return "conferindo o manifesto…";
+    default: return "Conferindo o manifesto…";
   }
 }
 static void ajPlugHost(const char *url, char *dst, size_t tam) {
@@ -2428,7 +2456,8 @@ static void ajDesenharPlugins(const AjPluginsVista *v) {
     ajSubLista(L, n, foco, d, 2, v->aviso, pluginsui_ponteiro);
   }
   snprintf(k, sizeof k, "%s · %s", i18n("Fontes e addons"), i18n("Plugins"));
-  { GfxRect ir = aj2InspR();
+  { GfxRect ir;
+    ajSubGeometria(NULL, NULL, &ir);
     float y;
     char host[160] = "";
     if (disp && v->nivel == 0 && foco >= 2 && plugins_repo(foco - 2, &rp)) {

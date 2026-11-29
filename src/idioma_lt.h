@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "Patikrinkite, ar serveris reaguoja"),
   T("Confere se os pôsteres voltam", "Patikrinkite, ar plakatai grįžta"),
   T("Conferindo o arquivo...", "Tikrinamas failas..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "Tikrinamas serveris…"),
   T("Conferindo os dados com o provedor.", "Tikrinami duomenys su tiekėju."),
   T("Conferindo…", "Tikrinama…"),

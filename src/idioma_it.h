@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "Controlla se il server risponde"),
   T("Confere se os pôsteres voltam", "Controlla se i manifesti ritornano"),
   T("Conferindo o arquivo...", "Controllo del file..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "Verifica del server…"),
   T("Conferindo os dados com o provedor.", "Verifica dei dati con il fornitore."),
   T("Conferindo…", "Verifica in corso…"),

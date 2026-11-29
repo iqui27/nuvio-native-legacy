@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "Проверете дали сървърът отговаря"),
   T("Confere se os pôsteres voltam", "Проверете дали плакатите се връщат"),
   T("Conferindo o arquivo...", "Проверка на файла..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "Проверка на сървъра…"),
   T("Conferindo os dados com o provedor.", "Данните се проверяват с доставчика."),
   T("Conferindo…", "Проверка…"),
