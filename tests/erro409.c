@@ -25,8 +25,11 @@ static void caso(SDL_Keycode k, int botao) {
   player_erro_fonte_motivo("A fonte não respondeu a tempo.", NULL);
   if (botao) tecla(SDLK_RIGHT);
   tecla(k);
-  int ok = player_pediu_fontes() && !player_fonte_falhou() && !player_quer_sair();
-  printf("%s erro409: %s %d volta as fontes sem modal\n", ok ? "PASS" : "FAIL", botao ? "botao" : "tecla", k);
+  int ok = (botao == 1 && k == SDLK_RETURN)
+             ? (player_quer_sair() && !player_pediu_fontes())
+             : (player_pediu_fontes() && !player_fonte_falhou() && !player_quer_sair());
+  printf("%s erro409: %s %d (%s)\n", ok ? "PASS" : "FAIL", botao ? "botao" : "tecla", k,
+         (botao == 1 && k == SDLK_RETURN) ? "Voltar sai do player" : "volta as fontes sem modal");
   falhas += !ok;
   player_encerrar();
 }
