@@ -8,7 +8,7 @@
     <RootNamespace>NuvioTpk</RootNamespace>
     <AssemblyName>NuvioTpk65</AssemblyName>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <DefineConstants>$(DefineConstants);NV_API9</DefineConstants>
+    <DefineConstants>$(DefineConstants);NV_API9;NV_TPK40_65</DefineConstants>
     <LangVersion>8.0</LangVersion>
   </PropertyGroup>
   <!-- CANARIO do teclado/ditado do sistema (../Texto.cs): so com

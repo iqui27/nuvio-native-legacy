@@ -7,6 +7,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>tizen40</TargetFramework>
+    <DefineConstants>$(DefineConstants);NV_TPK40_65</DefineConstants>
     <RootNamespace>NuvioTpk</RootNamespace>
     <AssemblyName>NuvioTpk40</AssemblyName>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>

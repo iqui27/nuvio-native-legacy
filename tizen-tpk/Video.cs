@@ -428,7 +428,11 @@ namespace NuvioTpk
                     Volatile.Write(ref relogioVivo, Stopwatch.GetTimestamp());
                     try {
                         var f = Volatile.Read(ref fio);
+#if NV_TPK40_65
+                        if (!opening && !buscando && f != null && Interlocked.Exchange(ref f.consulta, 1) == 0)
+#else
                         if (f != null && Interlocked.Exchange(ref f.consulta, 1) == 0)
+#endif
                             LerTique(f, Volatile.Read(ref sessao), Volatile.Read(ref posGer));
                     } catch { }
                     Thread.Sleep(40);
@@ -438,6 +442,39 @@ namespace NuvioTpk
 
         void LerTique(FioVideo f, int minha, int ger)
         {
+#if NV_TPK40_65
+            if (opening || buscando) { Volatile.Write(ref f.consulta, 0); return; }
+            var p = Volatile.Read(ref player);
+            if (p == null || playerSessao != minha || minha != Volatile.Read(ref sessao)) { Volatile.Write(ref f.consulta, 0); return; }
+            long inicio = Stopwatch.GetTimestamp();
+            bool failed = false;
+            try {
+                if (p.State == PlayerState.Playing) {
+                    int ms = p.GetPlayPosition();
+                    long fim = Stopwatch.GetTimestamp();
+                    lock (trocaTrava) {
+                        if (minha == sessao && player == p && ger == posGer) { posMs = ms; posAmostraTs = inicio + (fim - inicio) / 2; Informar(ms, 0, inicio, fim); }
+                    }
+                }
+            } catch (InvalidOperationException e) {
+                Log("posicao: " + e.Message);
+                failed = true;
+            } catch { }
+            finally {
+                long ms = (Stopwatch.GetTimestamp() - inicio) * 1000 / Stopwatch.Frequency;
+                bool duringSeek = opening || buscando || ger != Volatile.Read(ref posGer);
+                if (ms >= 50) Log("[video] tpk consulta posicao levou " + ms + " ms (fio video)");
+                if (!duringSeek && minha == Volatile.Read(ref sessao)) {
+                    if (failed || ms >= 4000) {
+                        if (ms >= 4000) NvVid.Evento(EV_CONSULTA_LENTA, 0, 0);
+                        if (Interlocked.Increment(ref pollFailures) >= 2) Preso(minha, -1);
+                    } else {
+                        Volatile.Write(ref pollFailures, 0);
+                    }
+                }
+                Volatile.Write(ref f.consulta, 0);
+            }
+#else
             var p = Volatile.Read(ref player);
             long inicio = Stopwatch.GetTimestamp();
             try {
@@ -458,6 +495,7 @@ namespace NuvioTpk
                 if (ms >= 5000 && minha == Volatile.Read(ref sessao)) NvVid.Evento(EV_CONSULTA_LENTA, 0, 0);
                 Volatile.Write(ref f.consulta, 0);
             }
+#endif
         }
 
         // ---- subtitle clock (owner 25/10) ------------------------------------
@@ -548,6 +586,10 @@ namespace NuvioTpk
             lock (trocaTrava)
             {
                 minha = Interlocked.Increment(ref sessao);
+#if NV_TPK40_65
+                Volatile.Write(ref pollFailures, 0);
+                opening = false;
+#endif
                 fio?.Fechar();
                 var velho = player; player = null;
                 var prime = primer; primer = null; primerGen++;
@@ -595,6 +637,9 @@ namespace NuvioTpk
             Volatile.Write(ref posAmostraTs, 0); posParadoMs = -1;
             buscando = false; buscaPend = pausaPend = -1;
             aspectoRecusado = false;
+#if NV_TPK40_65
+            opening = true;
+#endif
             try
             {
                 var p = new Player();
@@ -709,6 +754,9 @@ namespace NuvioTpk
                     if (retPousou >= 0) lock (trocaTrava) { if (minha == sessao && player == p) posMs = retPousou; }
                 }
                 p.Start();
+#if NV_TPK40_65
+                if (minha == Volatile.Read(ref sessao)) opening = false;
+#endif
                 windowMetrics.Invalidate();
                 AplicaVolume(p, "start");
                 NvVid.Evento(EV_TOCANDO, 0, 0);
@@ -760,6 +808,12 @@ namespace NuvioTpk
                 Log("abrir: " + e);
                 NvVid.Evento(EV_ERRO, -1, 0);
             }
+#if NV_TPK40_65
+            finally
+            {
+                if (minha == Volatile.Read(ref sessao)) opening = false;
+            }
+#endif
         }
 
         // CANARIO (#137, Samsung TV Plus tocando por baixo do Nuvio). O relato:
@@ -860,7 +914,13 @@ namespace NuvioTpk
 
         bool Liberar(ref Player p) { if (!Liberar(p)) return false; Volatile.Write(ref p, null); return true; }
 
+#if NV_TPK40_65
+        volatile bool buscando;
+        volatile bool opening;
+        int pollFailures;
+#else
         bool buscando;
+#endif
         int buscaPend = -1, pausaPend = -1;
         // #resume: posicao no instante do Pause (amostra + tempo desde ela).
         // So AvisarFundo le; o relogio da tela segue o posMs de sempre.
@@ -965,7 +1025,11 @@ namespace NuvioTpk
                 return;
             }
             catch (Exception e) { Log("buscar: " + e.Message); NvVid.Evento(EV_BUSCA_FALHOU, ms, 0); return; }
+#if NV_TPK40_65
+            finally { if (!expirou && minha == Volatile.Read(ref sessao)) { Volatile.Write(ref pollFailures, 0); buscando = false; } }
+#else
             finally { if (!expirou && minha == Volatile.Read(ref sessao)) buscando = false; }
+#endif
             if (minha != Volatile.Read(ref sessao)) return;
             if (refazRapido) { int alvo = buscaPend >= 0 ? buscaPend : ms; buscaPend = -1; Buscar(alvo); return; }
             // SetPlayPositionAsync terminou: nao disputar Pause/outro seek com
