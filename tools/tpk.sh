@@ -365,7 +365,7 @@ for T in "$SAIDA"/*.tpk; do
   fi
   grep -qE " lib/libnuvio.so$" <<<"$L" || { echo "$T sem lib/libnuvio.so" >&2; exit 1; }
   grep -qE " res/art/" <<<"$L" || { echo "$T sem res/art" >&2; exit 1; }
-  for f in abertura.jpg login-fundo.jpg logo-novo-marca.png logo-classico.png; do
+  for f in abertura.jpg login-fundo.jpg login-veus.jpg logo-novo-marca.png logo-classico.png; do
     grep -qE " res/art/marcas/$f$" <<<"$L" || { echo "$T sem res/art/marcas/$f" >&2; exit 1; }
   done
   grep -qE " res/licencas/p2p-avisos.txt$" <<<"$L" || { echo "$T sem res/licencas/p2p-avisos.txt" >&2; exit 1; }
