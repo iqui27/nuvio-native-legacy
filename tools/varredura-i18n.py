@@ -136,6 +136,12 @@ def contem_formato_printf(s):
         if s[i] != "%":
             i += 1
             continue
+        # Em "100% hi-fi" o espaço é texto depois de um percentual literal,
+        # não a flag espaço de um especificador printf.
+        if (i > 0 and s[i - 1].isdigit()
+                and i + 1 < len(s) and s[i + 1].isspace()):
+            i += 1
+            continue
         if i + 1 < len(s) and s[i + 1] == "%":
             i += 2
             continue

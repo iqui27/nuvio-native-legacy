@@ -28,7 +28,7 @@ varredura = carregar(RAIZ / "tools/varredura-i18n.py", "varredura_i18n_mod")
 
 for formato in ("% .1f", "%.f", "%.*s", "% ld", "% lld", "% hi"):
     assert varredura.contem_formato_printf(formato), formato
-for literal in ("Texto de 85% a 130%", "100% de desconto", "Tamanho de até 300%.", "50% de", "100% logo", "100% legal"):
+for literal in ("Texto de 85% a 130%", "100% de desconto", "Tamanho de até 300%.", "50% de", "100% logo", "100% legal", "Áudio 100% hi-fi"):
     assert not varredura.contem_formato_printf(literal), literal
 print("ok  formatos printf dinâmico/espaçado/vazio sem confundir percentual literal")
 
@@ -137,7 +137,7 @@ def teste_novidades_percentual_traduzido(tmp):
 
 def teste_percentual_traduzido_fora_novidades(tmp):
     repo = novo_repo(tmp)
-    texto = "Cobertura de 85% a 130%, sem deslocar cartazes."
+    texto = "Áudio 100% hi-fi"
     (repo / "src/idioma_tab.h").write_text(f'  {{ "{texto}", "" }},\n', encoding="utf-8")
     alvo = repo / "src/legenda.inc"
     alvo.write_text(
