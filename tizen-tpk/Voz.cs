@@ -197,7 +197,7 @@ namespace NuvioTpk
                     if (ok.Engolir(e.Key.KeyPressedName, e.Key.State == Key.StateType.Down)) return true;
                     if (e.Key.State != Key.StateType.Down) return false;
                     string k = e.Key.KeyPressedName;
-                    if (k == "Return" || k == "KP_Enter" || k == "Select") { Terminar(true); return true; }
+                    if (k == "Return" || k == "KP_Enter" || k == "Select") { ok.Confirmou(); Terminar(true); return true; }
                     if (k == "XF86Back" || k == "Escape") { Terminar(false); return true; }
                     return false;
                 };
