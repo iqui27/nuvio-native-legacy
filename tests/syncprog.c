@@ -136,15 +136,18 @@ static void pushFalhoMantemPendente(void) {
 static void pushPreservaIdDeAddon(void) {
   ProgRegistro r[8];
   zerar();
-  assert(prog_gravar_local("kitsu:41370:5", 0, 5, 1432, 2640, -1));
+  assert(prog_gravar_local_video("kitsu:41370", 0, 5, 1432, 2640, -1,
+                                 "addon:episode-id-5"));
   prog_invalidar();
   assert(prog_pendentes(r, 8) == 1);
-  assert(!strcmp(r[0].videoId, "kitsu:41370:5"));
+  assert(!strcmp(r[0].contentId, "kitsu:41370"));
+  assert(!strcmp(r[0].videoId, "addon:episode-id-5"));
   assert(syncprog_empurrar() == 1);
   assert(tem("\"content_id\":\"kitsu:41370\""));
-  assert(tem("\"video_id\":\"kitsu:41370:5\""));
+  assert(tem("\"video_id\":\"addon:episode-id-5\""));
+  assert(tem("\"progress_key\":\"kitsu:41370_s0e5\""));
   assert(tem("\"season\":0") && tem("\"episode\":5"));
-  puts("ok  push: mantém o ID publicado de episódio de addon após recarga");
+  puts("ok  push: ID do episodio nao altera a chave da serie");
 }
 
 static void migracaoV2ReenviaSeries(void) {

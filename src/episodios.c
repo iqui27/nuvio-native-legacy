@@ -435,9 +435,10 @@ static int aplicarVisto(int modo, int visto) {
       prog_chave(chave, sizeof chave, ci->imdb, lote[i].temporada, lote[i].episodio);
       if (prog_por_chave(chave, &pr) && pr.posSeg < pr.durSeg) {
         cat_id_stream(vmIdx, lote[i].temporada, lote[i].episodio, videoId, sizeof videoId);
-        if (prog_gravar_local(videoId[0] ? videoId : ci->imdb,
-                              lote[i].temporada, lote[i].episodio,
-                              pr.durSeg, pr.durSeg, pr.tocou)) fechou = 1;
+        if (prog_gravar_local_video(ci->imdb,
+                                    lote[i].temporada, lote[i].episodio,
+                                    pr.durSeg, pr.durSeg, pr.tocou,
+                                    videoId[0] ? videoId : NULL)) fechou = 1;
       }
     }
     if (fechou) { sync_sujar_progresso(); desc_refazer_continuar(); }

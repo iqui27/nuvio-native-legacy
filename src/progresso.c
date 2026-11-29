@@ -345,11 +345,18 @@ static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
   return ok;
 }
 
+int prog_gravar_local_video(const char *imdb, int temporada, int episodio,
+                            double posSeg, double durSeg, int tocou,
+                            const char *videoId) {
+  return progGravarLocalVideo(imdb, temporada, episodio, posSeg, durSeg,
+                              tocou, videoId);
+}
+
 int prog_gravar_local(const char *imdb, int temporada, int episodio,
                       double posSeg, double durSeg, int tocou) {
   const char *videoId = imdb && idbase_tem_episodio(imdb) ? imdb : NULL;
-  return progGravarLocalVideo(imdb, temporada, episodio, posSeg, durSeg,
-                              tocou, videoId);
+  return prog_gravar_local_video(imdb, temporada, episodio, posSeg, durSeg,
+                                 tocou, videoId);
 }
 
 int prog_aplicar_remoto(const ProgRegistro *rem) {

@@ -1881,16 +1881,17 @@ int cat_salvar_progresso_ep(int indice, double posSeg, double durSeg, int tempor
   indice = normalizarIndice(indice);
   if (indice < 0 || !itens[indice].imdb[0]) return 0;
   // O arquivo e de progresso.c: chave igual a do web, pendente, com hora. O
-  // imdb do item pode vir composto ("tt123:4:9", itens do Trakt) — a funcao
-  // corta e usa o episodio explicito quando ha.
+  // Mantem a identidade da serie em content_id/progress_key e persiste o
+  // video_id publicado do episodio como campo separado.
   // PERSONAL SERVER ITEMS never enter the Nuvio account progress: the
   // server's own check-ins (jellyfin.c) are their authority, and an opaque
   // server id would sync to every device of the account. The card still
   // shows the new position in this session.
   if (jfid_e(itens[indice].imdb)) { cat_aplicar_progresso(indice, posSeg, durSeg, temporada, episodio); return 1; }
   if (episodio > 0) cat_id_stream(indice, temporada, episodio, videoId, sizeof videoId);
-  if (!prog_gravar_local(videoId[0] ? videoId : itens[indice].imdb,
-                         temporada, episodio, posSeg, durSeg, tocou)) return 0;
+  if (!prog_gravar_local_video(itens[indice].imdb, temporada, episodio,
+                               posSeg, durSeg, tocou,
+                               videoId[0] ? videoId : NULL)) return 0;
   cat_aplicar_progresso(indice, posSeg, durSeg, temporada, episodio);
   return 1;
 }

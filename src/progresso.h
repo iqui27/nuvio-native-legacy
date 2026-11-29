@@ -87,6 +87,11 @@ int  prog_por_chave(const char *chave, ProgRegistro *saida);
 int  prog_gravar_local(const char *imdb, int temporada, int episodio,
                        double posSeg, double durSeg, int tocou);
 
+// Mesma chave da obra, com o video_id exato do episodio separado.
+int  prog_gravar_local_video(const char *imdb, int temporada, int episodio,
+                             double posSeg, double durSeg, int tocou,
+                             const char *videoId);
+
 // `tocou` do registro local do FILME (perfil ativo); -1 sem registro. 0 segura
 // o selo de progresso >= 90% (cat_visto).
 int  prog_tocou(const char *imdb);
