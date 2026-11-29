@@ -153,7 +153,7 @@ int addonsui_folha_acoes(AddonSheetAcao *out, int max) {
       out[k++] = (AddonSheetAcao){
         ADDON_AC_SAUDE,
         i18n("Saúde do add-on · Tentar agora"),
-        addons_sondado(a) ? i18n("Saudável · manifesto respondendo normalmente.") : i18n("conferindo o manifesto…"),
+        addons_sondado(a) ? i18n("Saudável · manifesto respondendo normalmente.") : i18n("Conferindo o manifesto…"),
         "aj_activity", -1, 0
       };
     }

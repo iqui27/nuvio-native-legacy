@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "Periksa apakah server merespons"),
   T("Confere se os pôsteres voltam", "Periksa apakah posternya kembali"),
   T("Conferindo o arquivo...", "Memeriksa file..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "Memeriksa server…"),
   T("Conferindo os dados com o provedor.", "Memeriksa data dengan penyedia."),
   T("Conferindo…", "Memeriksa…"),

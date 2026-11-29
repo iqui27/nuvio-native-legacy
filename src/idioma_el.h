@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "Ελέγξτε εάν ο διακομιστής ανταποκρίνεται"),
   T("Confere se os pôsteres voltam", "Ελέγξτε αν οι αφίσες επιστρέφουν"),
   T("Conferindo o arquivo...", "Έλεγχος του αρχείου..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "Έλεγχος του διακομιστή…"),
   T("Conferindo os dados com o provedor.", "Έλεγχος των δεδομένων με τον πάροχο."),
   T("Conferindo…", "Έλεγχος…"),

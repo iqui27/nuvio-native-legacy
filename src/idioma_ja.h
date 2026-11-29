@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "サーバーが応答するかどうかを確認する"),
   T("Confere se os pôsteres voltam", "ポスターが戻ってくるかどうかを確認する"),
   T("Conferindo o arquivo...", "ファイルを確認しています..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "サーバーを確認中…"),
   T("Conferindo os dados com o provedor.", "プロバイダーとのデータを確認しています。"),
   T("Conferindo…", "確認中…"),

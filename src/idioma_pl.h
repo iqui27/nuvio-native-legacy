@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "Sprawdź, czy serwer odpowiada"),
   T("Confere se os pôsteres voltam", "Sprawdź, czy plakaty wróciły"),
   T("Conferindo o arquivo...", "Sprawdzanie pliku..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "Sprawdzanie serwera…"),
   T("Conferindo os dados com o provedor.", "Sprawdzanie danych u dostawcy."),
   T("Conferindo…", "Sprawdzanie…"),

@@ -2395,6 +2395,7 @@
   { "Confere se o servidor responde", "Check if the server responds" },
   { "Confere se os pôsteres voltam", "Check if the posters come back" },
   { "Conferindo o arquivo...", "Checking the file..." },
+  { "Conferindo o manifesto…", "Checking the manifest…" },
   { "Conferindo o servidor…", "Checking the server…" },
   { "Conferindo os dados com o provedor.", "Checking the details with the provider." },
   { "Conferindo…", "Checking…" },

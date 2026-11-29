@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "Kiểm tra xem máy chủ có phản hồi không"),
   T("Confere se os pôsteres voltam", "Kiểm tra xem các áp phích có quay trở lại không"),
   T("Conferindo o arquivo...", "Đang kiểm tra tệp..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "Đang kiểm tra máy chủ…"),
   T("Conferindo os dados com o provedor.", "Đang kiểm tra dữ liệu với nhà cung cấp."),
   T("Conferindo…", "Đang kiểm tra…"),

@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "تحقق مما إذا كان الخادم يستجيب"),
   T("Confere se os pôsteres voltam", "تحقق مما إذا كانت الملصقات تعود"),
   T("Conferindo o arquivo...", "جارٍ فحص الملف..."),
+  T("Conferindo o manifesto…", "جارٍ فحص الملف التعريفي…"),
   T("Conferindo o servidor…", "جارٍ فحص الخادم…"),
   T("Conferindo os dados com o provedor.", "Checking the details with the provider."),
   T("Conferindo…", "Checking…"),
