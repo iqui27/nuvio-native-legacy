@@ -10,13 +10,15 @@ O pacote de referência na IBM fica em `/home/ubuntu/nuvio-pencil-lotes/fluxo00-
 | X7Qqm · Z3R08i · P3ksvM · M5jpsp | 1536×640 | 480×552 | 928 px, 10 colunas |
 | n6MIr | 1548×640 | 492×552 | 928 px, 10 colunas |
 
-As medidas locais vêm dos oito PNGs. A tecla unitária mede 82×82, a caixa do valor tem 76 px de altura, os modos 56 px com ícones de 18 px, o caret 36 px e as badges do rodapé 21 px. A sombra usa 60 px de blur, como o cartão de login. O painel usa `$glass-modal`, `$sp-flow00-panel` e `$sp-columns`. A grade usa `$sp-buttons`, `$r-tile`, `$osk-focus-paper` e `$osk-focus-ink`. Os glifos de 32 px usam pesos 500 e 600. Os rótulos largos usam 22 px. As quebras das três dicas em inglês seguem as pranchas, com encaixe pela largura nas demais traduções.
+As medidas locais vêm dos oito PNGs. A tecla unitária mede 82×82, a caixa do valor tem 76 px de altura, os modos 56 px com ícones de 18 px, o caret 3×36 px e as badges do rodapé 21 px. Em Z3R08i e P3ksvM, seis pontos da máscara ocupam 65 px. Os pontos têm 7 px de diâmetro e passo de 11,7 px antes do arredondamento. A sombra usa 60 px de blur, como o cartão de login. O painel usa `$glass-modal`, `$sp-flow00-panel` e `$sp-columns`. A grade usa `$sp-buttons`, `$r-tile`, `$osk-focus-paper` e `$osk-focus-ink`. Os glifos de 32 px usam pesos 500 e 600. Os rótulos largos usam 22 px. As quebras das três dicas em inglês seguem as pranchas, com encaixe pela largura nas demais traduções.
 
 Acima de 100%, a grade cresce até caber com margens `$sp-tv-safe`. O canvas de TV e o mapeamento para a resolução física seguem o caminho existente. Mover na vertical preserva a posição horizontal através de uma fileira parcial ou de uma tecla larga. Esquerda na primeira coluna alcança os modos disponíveis, e direita a partir do último modo restaura a tecla. O segundo OK em Shift trava maiúsculas e o terceiro retorna às minúsculas. Shift simples é consumido pela próxima letra inserida.
 
 ## Captura e reprodução
 
 O harness `tests/fluxo00_lote2_shot.c` entra em Login e Começar pelas funções C da aplicação e desenha com `login_desenhar` e `comecar_desenhar`. A fixture usa um diretório de dados temporário, sessão do login simulada, locale `en`, formato 1920×1080 e texto fictício `Ab3#xy`. O script confere os oito estados contra o mapa e grava os PNGs e `harness.json` no diretório `app` do pacote. Os casos adicionais verificam pintura e navegação em 85%/1280×720 e 130%/1440×1080.
+
+No preflight do MacBook, o `xargs` BSD rejeitou `-a` e a fixture de nome falhou após o shim de `xargs`. A lista de fontes agora entra pelo stdin. O teste inicializa o evento pelo membro `SDL_KeyboardEvent`, desliga o backend nativo na grade de nome e confirma que o IME está fechado. O harness também volta a Automático após as duas cenas de IME e configura explicitamente as capacidades de cada caso.
 
 ```sh
 bash tests/teclado_fluxo00.sh

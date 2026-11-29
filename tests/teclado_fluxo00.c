@@ -314,8 +314,11 @@ static void sistema(void) {
 
 static void nome(void) {
   SDL_Event ok = { .key = { .type = SDL_KEYDOWN, .keysym.sym = SDLK_RETURN } };
+  st_teste_ligar(0);
+  teclado_teste_modos(0, 0, 1);
   teclado_abrir_fluxo00(TECLADO_TIPO_TEXTO, "Nome do perfil", "", 24, NULL, NULL);
-  assert(teclado_teste_colunas() == 10);
+  assert(teclado_teste_colunas() == 10 && teclado_teste_glifo() == '0');
+  assert(st_dono() == ST_DONO_NENHUM && !texto_sistema_aberto());
   teclado_teste_foco(4, 0);
   teclado_evento(&ok);
   teclado_teste_foco(1, 0);
@@ -328,6 +331,7 @@ static void nome(void) {
   ok.key.keysym.sym = SDLK_ESCAPE;
   teclado_evento(&ok);
   assert(teclado_resultado() == TECLADO_CANCELOU);
+  teclado_teste_modos(-1, -1, -1);
 }
 
 int main(void) {

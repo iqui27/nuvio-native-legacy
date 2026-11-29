@@ -1,11 +1,13 @@
 #include "ajustes.h"
 #include "comecar.h"
 #include "dados.h"
+#include "entrada_texto.h"
 #include "gfx.h"
 #include "gl_compat.h"
 #include "idioma.h"
 #include "login.h"
 #include "logoapp.h"
+#include "nv_tokens.h"
 #include "ponteiro.h"
 #include "sistexto.h"
 #include "teclado.h"
@@ -19,6 +21,8 @@
 #include <string.h>
 
 enum { LARGURA = 1920, ALTURA = 1080 };
+static const char AJUSTES_GRADE[] = "idioma 1\nescalaTextoVersaoLocal 1\nescalaTextoLocal 2\n"
+                                   "vidroLocal 1\ntecladoAndroidLocal 0\n";
 static int onboarding;
 static int alvoW = LARGURA, alvoH = ALTURA;
 static GLuint fbo;
@@ -216,7 +220,7 @@ int main(int argc, char **argv) {
   const char *dados = getenv("NUVIO_DADOS");
   assert(dados && *dados);
   dados_iniciar(dados);
-  assert(dados_gravar("ajustes.txt", "idioma 1\nescalaTextoVersaoLocal 1\nescalaTextoLocal 2\nvidroLocal 1\n"));
+  assert(dados_gravar("ajustes.txt", AJUSTES_GRADE));
   ajustes_dir(dados);
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
@@ -258,22 +262,42 @@ int main(int argc, char **argv) {
                                     "tecladoAndroidLocal 2\n"));
   ajustes_dir(dados);
   st_teste_ligar(1);
+  teclado_teste_modos(1, 0, 0);
   assert(st_teclado_modo() == 2);
   sistema(0);
   sistema(1);
   st_teste_ligar(0);
+  teclado_teste_modos(0, 0, 0);
+  assert(dados_gravar("ajustes.txt", AJUSTES_GRADE));
+  ajustes_dir(dados);
   escalaGrade(0.85f, 1280, 720);
   escalaGrade(1.3f, 1440, 1080);
 
   onboarding = 1;
+  teclado_teste_modos(1, 1, 1);
+  float acentoAntes[3], acentoDepois[3];
+  ajustes_acento(&acentoAntes[0], &acentoAntes[1], &acentoAntes[2]);
   comecar_abrir();
   quadro();
   tecla(SDLK_RETURN);
+  assert(st_dono() == ST_DONO_NENHUM && !texto_sistema_aberto());
   capturarGrade("osk-nome", '0', 10, 0, 0, 0, "tecla 0 (teclado de 492 px)");
   unsigned char direita[4], depois[4];
   glReadPixels(717, ALTURA - 1 - 425, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, direita);
   glReadPixels(726, ALTURA - 1 - 425, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, depois);
   assert(direita[0] > depois[0] + 8);
+  unsigned char aro[4], caret[3][4];
+  const unsigned char acento[] = { GFX_TOK_BYTES(NV_C_ACCENT) };
+  glReadPixels(761, ALTURA - 1 - 300, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, aro);
+  glReadPixels(254, ALTURA - 1 - 425, 3, 1, GL_RGBA, GL_UNSIGNED_BYTE, caret);
+  assert(!memcmp(aro, acento, sizeof acento));
+  assert(!memcmp(caret[1], acento, sizeof acento));
+  assert(caret[0][0] > acento[0] * 0.85f && caret[2][0] > acento[0] * 0.85f);
+  ajustes_acento(&acentoDepois[0], &acentoDepois[1], &acentoDepois[2]);
+  assert(!memcmp(acentoAntes, acentoDepois, sizeof acentoAntes));
+  assert(ajustes_acento_entrada(1) == 0);
+  quadro();
+  assert(ajustes_acento_entrada(0) == 1);
   eventoTecla(SDLK_ESCAPE, SDL_KEYDOWN, 0);
   eventoTecla(SDLK_ESCAPE, SDL_KEYDOWN, 1);
   quadro();
