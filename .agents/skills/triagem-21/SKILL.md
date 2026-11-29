@@ -27,17 +27,7 @@ Run this procedure whenever asked what has been done, what the current release s
      --jq '.[] | select(has("pull_request") | not) | {number, title, labels: [.labels[].name], updated_at}'
    ```
    The PR list is only an inventory: it omits mergeability and linked items. Before exclusions or ranking, enrich every candidate with `git_view_pr` or `gh api repos/iqui27/nuvio-native-legacy/pulls/<number>` (`mergeable`, `mergeable_state`) and inspect issue links in both directions. If `mergeable` is null or `mergeable_state` is unknown, treat mergeability as pending/unknown and re-check before ranking; never count it as either clean or conflicting. In addition to `closingIssuesReferences` and issue-timeline cross-references, parse the PR body for closing keywords (`close/fix/resolve #N`), because GitHub does not expose those as closing links for non-default-base PRs. Carry labels, state, and ownership from both sides of a linked issue/PR pair into the exclusion decision; never infer the counterpart's labels from the candidate alone.
-3. Before ranking any PR, use Devin's `git_pr_checks` tool to inspect actual check runs; `mergeStateStatus` alone is not enough. Also inspect unresolved review threads for every candidate PR using that candidate's number from step 2 — never a fixed PR number. Read the full thread and the submitted review summaries (`git_view_pr` includes reviews), not just the latest reply; an acknowledgement does not erase an earlier requested change. If a thread reaches the 100-comment page size, continue that thread's comment pagination or use `git_pr_events`; never treat the first page as the full thread. Treat a failed lookup as unknown rather than as zero unresolved threads, and keep the candidate number with the results:
-   ```bash
-   for PR in $(gh api --paginate 'repos/iqui27/nuvio-native-legacy/pulls?state=open&per_page=100' \
-     --jq '.[] | select(.base.ref == "integracao/2.1") | .number'); do
-     echo "PR #$PR unresolved review threads:"
-     gh api graphql --paginate \
-       -F owner=iqui27 -F name=nuvio-native-legacy -F number="$PR" \
-       -f query='query($owner:String!, $name:String!, $number:Int!, $endCursor:String) { repository(owner:$owner, name:$name) { pullRequest(number:$number) { reviewThreads(first:100, after:$endCursor) { nodes { isResolved path comments(first:100) { nodes { author { login } body } } } pageInfo { hasNextPage endCursor } } } } }' \
-       --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)'
-   done
-   ```
+3. Before ranking any PR, use Devin's `git_pr_checks` tool to inspect actual check runs; `mergeStateStatus` alone is not enough. For every candidate PR number from step 2 — never a fixed number — inspect that candidate with `git_view_pr`; when a review or comment stream is incomplete, page it with `git_pr_events` until exhausted. Read the full thread and the submitted review summaries, not just the latest reply; an acknowledgement does not erase an earlier requested change. Treat a failed or incomplete lookup as unknown rather than as zero unresolved threads, and keep the candidate number with the results.
 
 ## 2. Opt-out exclusions (skip only to avoid collisions or hardware limits)
 Skip only items falling into these explicit exclusions (report them under **In progress / Skipped**), unless the user explicitly asks otherwise:
@@ -55,5 +45,5 @@ Evaluate all non-excluded candidates in strict priority order:
 ## 4. Output & execution handoff
 - Summarize concisely in 3 blocks: **Recently landed on `integracao/2.1`**, **In progress / Skipped (avoided collisions)**, and **Recommended / Active next step**.
 - If the user asked only what landed, the current status, or what would be safe next, stop after that summary; opt-out eligibility does not turn a status-only request into implementation work.
-- If the user asked only for review or triage, inspect and report or post the requested review without rebasing, pushing, or otherwise mutating the branch.
+- If the user asked only for review or triage, inspect and report or post the requested review using `REVIEW.md` and `.devin/rules/integracao-21.md`, without rebasing, pushing, or otherwise mutating the branch.
 - If the user asked you to execute, fix, or pick up work, proceed directly using `.devin/rules/integracao-21.md`, `REVIEW.md`, and `.agents/skills/integracao-pr/SKILL.md`. Verify on Linux with `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1`; on macOS use `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer all --base origin/integracao/2.1`.
