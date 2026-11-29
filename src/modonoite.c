@@ -14,6 +14,14 @@ int modonoite_capacidade(void) {
   return MN_CAP_ESTEREO;
 #endif
 }
+int modonoite_suportado(void) {
+  if (simulada >= 0) return 1;
+#if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK) || defined(__EMSCRIPTEN__)
+  return 1;
+#else
+  return 0;
+#endif
+}
 void modonoite_simular_capacidade(int c) { simulada = c == MN_CAP_ESTEREO || c == MN_CAP_PROCESSA ? c : -1; }
 
 // Suave: 2:1 acima de -24 dBFS, +6 dB embaixo -> o pico de 0 dBFS sai a -6.

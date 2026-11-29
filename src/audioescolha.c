@@ -204,7 +204,8 @@ void audioesc_preferir_estereo(int ligado) { preferirEstereo = ligado ? 1 : 0; }
 
 // Comentario do diretor e audiodescricao tambem sao estereo: nao servem.
 static int extra(const char *rotulo) {
-  static const char *const P[] = { "comment", "coment", "descri", "director", "diretor" };
+  static const char *const P[] = { "comment", "coment", "descri", "director", "diretor",
+                                   "audiodescri", "audio desc", "narra", "visually impaired" };
   char b[96];
   size_t i;
   if (!rotulo) return 0;
@@ -226,6 +227,9 @@ int audioesc_estereo(const AudioCand *c, int n, int escolhida, int origem) {
     if (i == escolhida || !c[i].pode || c[i].dts || c[i].canais < 1 || c[i].canais > 2) continue;
     if (!c[i].idioma || !c[i].idioma[0] || !ling_casa(c[i].idioma, id) || !ling_casa(id, c[i].idioma)) continue;
     if (exata && strcasecmp(c[i].idioma, id)) continue;
+    if (!exata && ling_prefere_regional(id) && ling_prefere_regional(c[i].idioma) &&
+        strcasecmp(c[i].idioma, id) != 0)
+      continue;
     if (extra(c[i].rotulo)) continue;
     return i;
   }

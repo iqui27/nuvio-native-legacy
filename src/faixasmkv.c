@@ -11,7 +11,7 @@
 #define MKV_LEG   17
 
 const char *faixasmkv_canais(int c) {
-  return c == 8 ? "7.1" : c == 6 ? "5.1" : c == 2 ? "2.0" : "";
+  return audioinfo_canais(c);
 }
 
 // Idioma da faixa: o do ARQUIVO quando ele etiqueta, senao o do player; e o

@@ -5258,7 +5258,8 @@ static void legTempQuadro(Uint32 agora) {
   (void)agora; (void)legTempMudoEm;
 #endif
   if (!scrubbing && video_pronto()) legTempAplicar(legtemp_quadro(&legTemp, video_pos()));
-  if (!scrubbing && legTempPendente && faixas_legenda_temporaria(1, idioma_iso(ajustes_idioma())) != 0)
+  if (!scrubbing && legTempPendente && !legendasui_slot_identidade(1)[0] &&
+      faixas_legenda_temporaria(1, idioma_iso(ajustes_idioma())) != 0)
     legTempPendente = 0;
 }
 
@@ -5485,7 +5486,7 @@ static int ativarBotao(int i, int repetiu) {
       posplay_busca_usuario();
       recuarAutomatico(de, 0.0);
       scrubbing = scrubToque = scrubTocava = 0; scrubInicio = 0.0;
-      legTempBusca(de, 0.0);
+      legTempZerar();
       if (retomar) retomandoSalto = 1;
       pausao_fechar(); seekr_ocioso();
       posSeg = posVis = posVisV = 0.0f; posVisSolto = 0;
@@ -6037,8 +6038,16 @@ void player_atualizar(float dt, Uint32 agora) {
     char t[224], v[48];
     AudioExtDopasuj dm = { 0 };
     int a, ms;
-    if (audioext_falha_consumir(NULL, 0) | audioext_voltou_padrao_consumir())
-      player_toast_ex(i18n("Áudio de outra versão indisponível. Tocando o áudio original."), 5000, "aj_triangle-alert", 1);
+    char motivo[160] = "";
+    int falhou = audioext_falha_consumir(motivo, sizeof motivo);
+    int voltou = audioext_voltou_padrao_consumir();
+    if (falhou || voltou) {
+      if (falhou && motivo[0])
+        snprintf(t, sizeof t, "%s (%s)", i18n("Áudio de outra versão indisponível. Tocando o áudio original."), motivo);
+      else
+        snprintf(t, sizeof t, "%s", i18n("Áudio de outra versão indisponível. Tocando o áudio original."));
+      player_toast_ex(t, 5000, "aj_triangle-alert", 1);
+    }
     a = audioext_dopasuj_aviso_consumir(&dm);
     audioext_formatar_offset(dm.ms, v, sizeof v, "%c%u.%03u s", "%c%u min %u.%03u s");
     if (a > 0 && (!dm.automatico || dm.ppm)) { snprintf(t, sizeof t, i18n("Sincronizado automaticamente: %s"), v); player_toast(t, 4000); }
@@ -7291,7 +7300,7 @@ static void desenharLegendaExternaCorpo(void) {
   if (video_pos_incerta()) return;   // the same wait as the primary (seek not landed yet)
 #endif
   PlrRect av = areaVideoLegenda();
-  int junto = ajustes_leg2_junto();
+  int junto = ajustes_leg2_junto() && !faixas_legenda_eh_pgs();
   LegendasGeo g2 = { av.x, av.y, av.w, av.h, anim * entrada, entrada, posLegenda(), junto, 0.0f };
   float topo = -1.0f;
   // "Junto da principal": A SECUNDARIA FICA EMBAIXO (dono, 05/10/2026; antes
@@ -7435,7 +7444,7 @@ static void desenharLegendaPrincipal(float *topoPilha){
   // PREVIA DA BARRA DE ESTILO (faixas.c): sem fala neste instante, DUAS
   // linhas de exemplo com o estilo da pessoa, para tamanho, cor, posicao,
   // espacamento e fundo terem o que mostrar ao vivo.
-  if (n <= 0 && faixas_estilo_topo()) {
+  if (n <= 0 && faixas_estilo_topo() && !faixas_legenda_eh_pgs()) {
     memset(&cues[0], 0, sizeof cues[0]);
     snprintf(cues[0].texto, sizeof cues[0].texto, "%s\n%s",
              i18n("Assim a legenda vai aparecer"), i18n("Assim a legenda vai aparecer"));
@@ -8498,6 +8507,15 @@ void player_desenhar(Uint32 agora) {
     pd.texto = thumbnailMilestone == 4 ? i18n("Miniaturas em cache")
              : thumbnailMilestone == 1 ? i18n("Miniaturas iniciadas")
              : thumbnailMilestone == 2 ? i18n("Miniaturas 50%") : i18n("Miniaturas geradas");
+    pd.semFim = 1; pd.aberta = 1;
+    plrilha_pedir(&pd);
+  }
+  if (!faixas_aberta() && !ehCanal() && !player_carregando() && !erroFonte && audioext_carregando()) {
+    PlrIlhaPedido pd;
+    memset(&pd, 0, sizeof pd);
+    pd.respira = 1;
+    pd.texto = i18n("Carregando…");
+    pd.direita = i18n("Áudio de outra versão");
     pd.semFim = 1; pd.aberta = 1;
     plrilha_pedir(&pd);
   }

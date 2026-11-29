@@ -113,6 +113,7 @@ int legendasui_montar(const VideoFaixa *const *emb, int nEmb,
     c->leg = add[i];
     legendasui_id_addon(&add[i], c->id);
     c->indice = i;
+    if (ling_nome_sdh(add[i].arquivo) || ling_nome_sdh(add[i].rotulo)) c->tipo = LING_LEG_SDH;
     snprintf(c->idioma, sizeof c->idioma, "%s", add[i].idioma);
     snprintf(c->rotulo, sizeof c->rotulo, "%s", add[i].rotulo);
     snprintf(c->origem, sizeof c->origem, "%s", add[i].provedor);
@@ -135,7 +136,11 @@ int legendasui_montar(const VideoFaixa *const *emb, int nEmb,
 }
 
 const char *legendasui_tipo_rotulo(const LegUiCand *c) {
-  if (!c || !c->embutida) return NULL;
+  if (!c) return NULL;
+  if (!c->embutida) {
+    const char *r = c->tipo == LING_LEG_SDH ? ling_tipo_legenda_rotulo(c->tipo) : NULL;
+    return r ? i18n(r) : NULL;
+  }
   if (c->tipo == LING_LEG_COMUM) return c->completaPar ? i18n("Legenda completa") : NULL;
   { const char *r = ling_tipo_legenda_rotulo(c->tipo); return r ? i18n(r) : NULL; }
 }
@@ -184,7 +189,7 @@ void legendasui_definir_sync(const LegendasSyncProvider *p) {
 }
 
 // --- rows --------------------------------------------------------------------------
-typedef enum { LR_CAND, LR_NENHUMA, LR_MAIS, LR_SYNC, LR_ALVO, LR_ATRASO, LR_PAR } LuiTipo;
+typedef enum { LR_CAND, LR_NENHUMA, LR_MAIS, LR_SYNC, LR_ALVO, LR_ATRASO, LR_PAR, LR_MANTER_TEMP } LuiTipo;
 typedef struct {
   LuiTipo tipo;
   int slot, cand;
@@ -327,6 +332,7 @@ static void montarLinhas(void) {
     }
     p = recP; q = recQ;
     linhaFixa(LR_NENHUMA, 0, "p|-");
+    if (faixas_legenda_temporaria_ativa()) linhaFixa(LR_MANTER_TEMP, 0, "temp|manter");
     if (p >= 0) linhaCandidata(p, 0, "rec|p");
     if (q >= 0 && q != p) linhaCandidata(q, 0, "rec|s");
     // A principal ATIVA que nao e nenhuma das recomendadas (escolha manual,
@@ -348,6 +354,7 @@ static void montarLinhas(void) {
     linhaFixa(LR_ALVO, alvo, "m|alvo");
     linhaFixa(LR_ATRASO, alvo, "m|atraso");
     linhaFixa(LR_NENHUMA, alvo, "m|-");
+    if (!ver && faixas_legenda_temporaria_ativa()) linhaFixa(LR_MANTER_TEMP, 0, "temp|manter");
     // Sem idioma preferido (ou com "mostrar todas") o painel abre direto aqui
     // e a linha do AutoSync, que so existia em Recomendadas, sumia.
     if (!ver && estadoSync(alvo)) linhaFixa(LR_SYNC, alvo, alvo ? "m|sync|s" : "m|sync|p");
@@ -624,7 +631,7 @@ int legendasui_evento(const SDL_Event *e) {
       int n = nAcoes(l->slot, rot, 4);
       if (n > 0 && syncAcao + d >= 0 && syncAcao + d < n) { syncAcao += d; return LEGUI_TRATADO; }
     }
-    if (d > 0 || (d < 0 && foco == 0)) return LEGUI_ESTILO;
+    if (d > 0) return LEGUI_ESTILO;
     return LEGUI_TRATADO;
   }
   if (ok) {
@@ -635,6 +642,10 @@ int legendasui_evento(const SDL_Event *e) {
         montarLinhas(); focar(nLinhasV > 3 ? 3 : 0);
         break;
       case LR_NENHUMA: escolher(l->slot, NULL); break;
+      case LR_MANTER_TEMP:
+        faixas_legenda_temporaria_manter();
+        montarLinhas();
+        break;
       case LR_PAR: // already playing: keep the current pair without reloading
         break;
       case LR_CAND: escolher(l->slot, l->cand >= 0 ? &cand[l->cand] : NULL); break;
@@ -731,8 +742,9 @@ static void rosto(GfxRect r, const char *idioma, const char *icone, int sel, flo
 }
 
 // Slot marker pill at the right edge; returns its width.
-static float pilulaSlot(int slot, float xDir, float yc, int sel, float a) {
-  TxtLinha t = txt_linha(TXT_ILHA_APOIO, slot ? "Secundária" : "Principal", 243, 242, 239, sel ? 230 : 150);
+static float pilulaSlot(int slot, int temp, float xDir, float yc, int sel, float a) {
+  const char *rot = slot ? "Secundária" : (temp ? "Temporária" : "Principal");
+  TxtLinha t = txt_linha(TXT_ILHA_APOIO, i18n(rot), 243, 242, 239, sel ? 230 : 150);
   float w = (float)t.w + 24.0f, h = (float)t.h + 10.0f;
   GfxRect r = { xDir - w, yc - h * 0.5f, w, h };
   gfx_cor(r, 0.5f, 1, 1, 1, (slot ? 0.06f : 0.10f) * a);
@@ -828,6 +840,11 @@ static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size
       *icone = "pl_eye-off";
       *ativo = l->slot ? !legenda2_identidade()[0] : !legendasui_slot_identidade(0)[0];
       break;
+    case LR_MANTER_TEMP:
+      snprintf(nome, tn, "%s", i18n("Manter ligada"));
+      snprintf(sub, ts, "%s", i18n("Legenda temporária"));
+      *icone = "pl_check";
+      break;
     case LR_MAIS:
       snprintf(nome, tn, "%s", i18n("Todas as legendas"));
       snprintf(sub, ts, "%s", i18n("Todas as legendas, com detalhes"));
@@ -861,11 +878,12 @@ static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size
         if (!c->embutida && strcmp(c->rotulo, c->arquivo) && !nomeInutil(c, c->rotulo)) juntar(sub, ts, c->rotulo);
         if (!mais && !ver) {
           juntar(sub, ts, c->embutida ? i18n("Embutida") : c->origem);
+          if (!strcmp(c->formato, "PGS")) juntar(sub, ts, i18n("Imagem (PGS)"));
           juntar(sub, ts, legendasui_tipo_rotulo(c));
         } else {
         const char *marca = c->embutida ? faixas_legenda_marca(c->indice) : NULL;
         juntar(sub, ts, c->embutida ? i18n("Embutida") : c->origem);
-        juntar(sub, ts, c->formato);
+        juntar(sub, ts, !strcmp(c->formato, "PGS") ? i18n("Imagem (PGS)") : c->formato);
         { const char *t = legendasui_tipo_rotulo(c);
           if (t && !strstr(nome, t)) juntar(sub, ts, t); }
         juntar(sub, ts, c->arquivo);
@@ -920,7 +938,7 @@ static void desenharLinha(const LuiLinha *l, int idx, int sel, float x, float y,
     // needs the width next to the < action > discs.)
     // In "Mais opções" the slot is the "Usar como" row at the top: no pill per
     // row, so the details (release name) get the width.
-    if (ativo) dir -= pilulaSlot(l->slot, dir, y + LU_LN_H * 0.5f, sel, aL) + 12.0f;
+    if (ativo) dir -= pilulaSlot(l->slot, l->slot == 0 && faixas_legenda_temporaria_ativa(), dir, y + LU_LN_H * 0.5f, sel, aL) + 12.0f;
   }
   // O chevron diz "tem mais atras deste OK" (o das Ajustes): a linha com acoes
   // (segure OK) e "Todas as legendas". Mesmo icone do resto do app.

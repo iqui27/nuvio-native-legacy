@@ -5,6 +5,7 @@
 #include "ajustes.h"
 #include "assperf.h"   // ass_novo_registrar: a chave do motor ASS mora aqui
 #include "assrender.h" // assrender_aplicar_invalidacao na troca do motor
+#include "modonoite.h"
 #include "pecatv.h"
 #ifdef NV_IOS
 #include "ios.h"
@@ -4030,6 +4031,14 @@ int ajustes_ram_overlay_alternar(void) {
 }
 int ajustes_fonte_idioma_audio(void) { return valor[AJ_FONTE_IDIOMA_AUDIO] == 0; }
 int ajustes_modo_noite(void) { int v = valor[AJ_MODO_NOITE]; return v > 0 && v < 3 ? v : 0; }
+void ajustes_modo_noite_definir(int nivel) {
+  int n = nivel <= 0 ? 0 : modonoite_capacidade() == MN_CAP_ESTEREO ? 1 : nivel > 2 ? 2 : nivel;
+  if (valor[AJ_MODO_NOITE] != n) {
+    valor[AJ_MODO_NOITE] = n;
+    AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+  }
+  modonoite_armar(valor[AJ_MODO_NOITE]);
+}
 int ajustes_cache_seek_mb(void) {
   static const int MB[] = { 0, 256, 512, 1024 };
   int v = valor[AJ_CACHE_SEEK];

@@ -25,6 +25,7 @@ enum { MN_CAP_ESTEREO = 0, MN_CAP_PROCESSA };
 
 // O que este build faz com o modo (Android processa; os outros preferem estereo).
 int modonoite_capacidade(void);
+int modonoite_suportado(void);
 // Testes/capturas: finge a capacidade (MN_CAP_*); -1 = a do build.
 void modonoite_simular_capacidade(int c);
 

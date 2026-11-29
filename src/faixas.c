@@ -27,6 +27,7 @@
 #include "legtemp.h"
 #include "legmemoria.h"
 #include "cacheboost.h"
+#include "modonoite.h"
 #include "velocidade.h"
 #include "faixasmkv.h"
 #include "audioext.h"
@@ -53,7 +54,7 @@
 // indice 2. Com dois slots a coluna de estilo escrevia fora do vetor.
 static int aberta, coluna, foco[3];
 // #202: foco na linha da velocidade e o ultimo valor pedido pela folha.
-static int velFoco, velPedidaUi = VEL_NORMAL;
+static int velFoco, velPedidaUi = VEL_NORMAL, volFoco, noiteFoco;
 // ROLAGEM POR COLUNA, em LINHAS (nao em pixels): a folha desenhava todas as
 // faixas a partir do topo e o painel tem altura limitada — com muitas legendas
 // as ultimas caiam fora do painel e da tela. O foco chegava nelas, os olhos
@@ -174,6 +175,10 @@ static int ehAss(const VideoFaixa *f) {
 #define FX_TEXTO_OVERLAY 1
 #endif
 // PGS: o app decodifica e desenha (imgsub) no .tpk e na LG; as outras seguem.
+static int codecImagem(const char *c) {
+  return c && (!strcmp(c, "S_HDMV/PGS") || !strcmp(c, "S_VOBSUB") || !strcmp(c, "S_DVBSUB") ||
+               !strcmp(c, "hdmv_pgs_subtitle") || !strcmp(c, "dvd_subtitle"));
+}
 static int ehPgs(const VideoFaixa *f) {
 #if defined(NV_TPK) || defined(NV_WEBOS)
   return f && faixasmkv_imagem_overlay(f->codec);
@@ -244,6 +249,7 @@ static int emTroca;
 // ligada por faixas_legenda_temporaria e ainda e dela para desligar. Qualquer
 // outra escolha (a mao, a automatica) toma a posse: a legenda fica.
 static int legTempDona, legTempMexendo;
+static Uint32 legTempDesde;
 // pil.final: 0 externa nao sincronizada, 1 externa sincronizada (offset aceito
 // em vigor), 2 embutida (acompanha o video por natureza).
 static LegSyncPil pil;
@@ -369,7 +375,19 @@ static void pilPedir(void) {
   static char texto[200], dir[48];
   char nome[64];
   PlrIlhaPedido p;
-  if (pil.estado == PIL_OFF || aberta) return;
+  if (aberta) return;
+  if (pil.estado == PIL_OFF) {
+    Uint32 agora = pilAgora();
+    if (legTempDona && legTempDesde && (agora - legTempDesde) < 5500u) {
+      memset(&p, 0, sizeof p);
+      p.icone = "pl_captions"; p.corIcone = 2;
+      p.texto = i18n("Legenda temporária");
+      p.direita = i18n("Legendas");
+      p.semFim = 1; p.aberta = 1; p.baixa = 1;
+      plrilha_pedir(&p);
+    }
+    return;
+  }
   memset(&p, 0, sizeof p);
   snprintf(nome, sizeof nome, "%s", i18n(ling_nome(pilIdioma)));
   switch (pil.estado) {
@@ -442,10 +460,10 @@ static void reiniciarFaixas(int preservarPrebusca) {
   if (!preservarPrebusca) mkvass_parar();
   legenda_desligar(); legenda_pre_reiniciar();
   legAuto = 1; legAutoDesde = 0; pilZerar(); pil.espera = 0;
-  legTempDona = 0;
+  legTempDona = 0; legTempDesde = 0;
   legendasui_reiniciar();   // F04: the second subtitle belongs to the session too
   // #202: speed is per playback: a new title starts at 1x.
-  velFoco = 0; velPedidaUi = VEL_NORMAL; video_velocidade(VEL_NORMAL);
+  volFoco = 0; velFoco = 0; noiteFoco = 0; velPedidaUi = VEL_NORMAL; video_velocidade(VEL_NORMAL);
 }
 void faixas_reiniciar(void) { reiniciarFaixas(0); }
 #ifdef NV_ANDROID
@@ -486,7 +504,6 @@ static int linhaDaLeg(int i);
 // it is `volFoco`; LEFT/RIGHT change it in 10% steps, live. Only focusable
 // where the backend has the gain (cacheboost_suportado: Android); elsewhere
 // it is drawn dimmed with "Não disponível nesta TV".
-static int volFoco;
 static int volFocavel(void) { return cacheboost_suportado(); }
 
 // #202: SPEED ROW right below the volume, same anatomy and gesture (LEFT/RIGHT
@@ -499,6 +516,10 @@ static int velVisivel(void) { return video_velocidade_suportada() && !player_id_
 // Visible but dimmed and not focusable while the audio goes out as passthrough
 // (Android: ExoPlayer cannot change the tempo of a bitstream it does not decode).
 static int velFocavel(void) { return velVisivel() && !video_velocidade_bloqueada(); }
+
+static int noiteVisivel(void) {
+  return modonoite_suportado() && (modonoite_capacidade() == MN_CAP_PROCESSA || !player_id_canal()[0]);
+}
 
 void faixas_abrir(void) { faixas_abrir_em(0); }
 
@@ -514,7 +535,7 @@ void faixas_abrir_em(int col) {
   modo = (col == 1) ? 1 : 0;
   coluna = modo;                 // audio -> col 0; legenda -> col 1
   ctl = -1;
-  volFoco = 0; velFoco = 0;
+  volFoco = 0; velFoco = 0; noiteFoco = 0;
   foco[0] = video_audio_atual();
   if (!modo) extMontar(1);
   // A legenda pode estar desligada (-1); a primeira linha da coluna e sempre
@@ -540,6 +561,7 @@ void faixas_abrir_em(int col) {
   // volume row is the only thing to focus.
   if (!modo && !nLinhas(0) && volFocavel()) volFoco = 1;
   else if (!modo && !nLinhas(0) && velFocavel()) velFoco = 1;
+  else if (!modo && !nLinhas(0) && noiteVisivel()) noiteFoco = 1;
 }
 
 int faixas_aberta(void) { return aberta; }
@@ -629,11 +651,29 @@ static void extMontar(int forcar) {
   free(ent);
 }
 // Own/donor tracks first, then sync, match and own-audio controls, then candidates.
-static int extControles(void) { return extMenu() && audioext_tem_marca() && audioext_tocando() ? 3 : 0; }
+static int extControles(void) {
+  if (!extMenu() || !audioext_tem_marca()) return 0;
+  if (audioext_tocando()) return 3;
+  if (audioext_carregando()) return 1;
+  return 0;
+}
 static int extEscolher(int linha) {
   if (!extMenu() || linha < video_n_audio()) return 0;
   int k = linha - video_n_audio(), controles = extControles();
   if (k < controles) {
+    if (controles == 1) { legsync_audio_trocou(); audioext_original(); return 1; }
+    if (k == 0) {
+      int cur = audioext_offset_ms(), dica = audioext_dica_ms();
+      if (dica != 0 && cur == 0) audioext_offset_definir(dica);
+      else {
+        int kms[3], kpct[3], nk = audioext_kandydatos(kms, kpct, 3), j;
+        if (nk > 0) {
+          int prox = 0;
+          for (j = 0; j < nk; j++) if (kms[j] == cur) { prox = (j + 1) % nk; break; }
+          audioext_offset_definir(kms[prox]);
+        }
+      }
+    }
     if (k == 1 && !audioext_dopasuj_ativo()) audioext_dopasuj_pedir();
     if (k == 2) { legsync_audio_trocou(); audioext_original(); }
     return 1;
@@ -687,19 +727,26 @@ enum { EST_FONTE = 1, EST_COR = 2, EST_RESTAURAR = 9, EST_COR_BORDA = 10,
 #endif
        EST_TOTAL };
 static const char *const EST_ROT[EST_TOTAL] = {
-  "Tamanho", "Fonte OpenSubtitles", "Cor", "Opacidade", "Fundo", "Posição", "Borda", "Atraso",
+  "Tamanho", "Fonte da legenda", "Cor", "Opacidade", "Fundo", "Posição", "Borda", "Atraso",
   "Negrito", "Restaurar padrão", "Cor da borda", "Espaçamento", "Opacidade do fundo"
 #ifdef NV_TPK
-  , "libass", "Tamanho", "Opacidade", "Contraste", "Gama", "Resolução das legendas", "Sincronia com a imagem"
+  , "Legenda ASS com estilo", "Tamanho", "Opacidade", "Contraste", "Gama", "Resolução das legendas", "Sincronia com a imagem"
 #endif
 };
 
 /* The rows on screen (positions in the grid) -> row ids above. */
 static int estLinhas[EST_TOTAL], estNLinhas;
+static int legendaAtiva(void);
+static int estFaixaPgs(void) {
+  if (legExternaId[0]) return 0;
+  int i = legOverlay >= 0 ? legOverlay : legendaAtiva();
+  if (i < 0 || i >= video_n_legenda()) return 0;
+  return codecImagem(video_legenda(i)->codec);
+}
+int faixas_legenda_eh_pgs(void) { return estFaixaPgs(); }
 #ifdef NV_TPK
 static int sincPesada;   // Picture sync: 0 = Left/Right edit normal scenes, 1 = busy scenes
 static void escolherLegenda(int i);
-static int legendaAtiva(void);
 static int estFaixaAss(void) {
   const VideoFaixa *f = legOverlay >= 0 ? video_legenda(legOverlay) : NULL;
   return ehAss(f) || legenda_ass_ativa() || (assrender_ativo() && !assrender_texto_simples());
@@ -708,6 +755,11 @@ static int estFaixaAss(void) {
 static void estMapa(void) {
   int i;
   estNLinhas = 0;
+  if (estFaixaPgs()) {
+    estLinhas[estNLinhas++] = 3;
+    estLinhas[estNLinhas++] = 7;
+    return;
+  }
 #ifdef NV_TPK
   /* As linhas de ASS (contraste, gama, resolucao, sync...) so existem com o
    * motor novo ligado (chave dos Ajustes): no motor antigo e o painel de
@@ -726,7 +778,8 @@ static void estMapa(void) {
     return;
   }
 #endif
-  for (i = 0; i <= EST_FUNDO_OPAC; i++) estLinhas[estNLinhas++] = i;
+  for (i = 0; i <= EST_FUNDO_OPAC; i++) if (i != EST_RESTAURAR) estLinhas[estNLinhas++] = i;
+  estLinhas[estNLinhas++] = EST_RESTAURAR;
 }
 static int nEst(void) { estMapa(); return estNLinhas; }
 static int estId(int pos) { estMapa(); return pos >= 0 && pos < estNLinhas ? estLinhas[pos] : -1; }
@@ -759,6 +812,7 @@ static int estCampoAss(int linha) {
   }
 }
 static int estiloPreservadoAss(int linha) {
+  if (linha == EST_ESPACO && assrender_ativo() && !assrender_texto_simples()) return 1;
   int campo = estCampoAss(linha);
   if (!campo || !assrender_ativo() || assrender_texto_simples()) return 0;
 #ifdef NV_TPK
@@ -955,6 +1009,7 @@ static void estDeFrac(int i, float f) {
   estGravar(i, v);
 }
 static void estAbrir(int i) {
+  if (i == EST_ESPACO && estiloPreservadoAss(i)) return;
   ctl = ctlVis = i; ctlRep = 0;
   int fonteLocal = legfontes_selecionada(0);
   ctlSub = i == EST_COR ? player_leg_estilo()->cor
@@ -1008,7 +1063,12 @@ static const char *rotuloLegenda(int i, const char **marca) {
     // embutida nao passa pelo overlay proprio.
     if (i == legOverlayEsperando)
       *marca = i18n("Incorporada (lendo o \xc3\xadndice do arquivo\xe2\x80\xa6)");
-    else if (ehAss(f)) {
+    else if (codecImagem(f ? f->codec : NULL)) {
+      if (i == legOverlay && mkvass_estado() == MKVASS_PREPARANDO)
+        *marca = i18n("Incorporada (lendo o \xc3\xadndice do arquivo\xe2\x80\xa6)");
+      else
+        *marca = i18n("Imagem (PGS)");
+    } else if (ehAss(f)) {
       if (i == legOverlay) {
         int e = mkvass_estado();
         *marca = legOverlayTV
@@ -1043,7 +1103,7 @@ static const char *rotuloLegenda(int i, const char **marca) {
 // dois tem de passar pelo mesmo caminho, senao uma faixa ASS escolhida sozinha
 // iria a TV sem o overlay e sem a linha de log que a folha deixa.
 static void escolherLegenda(int i) {
-  if (!legTempMexendo) legTempDona = 0;
+  if (!legTempMexendo) { legTempDona = 0; legTempDesde = 0; }
   {
     int emb = video_n_legenda();
     const VideoFaixa *fe = (i >= 0 && i < emb) ? video_legenda(i) : NULL;
@@ -1063,7 +1123,7 @@ static void escolherLegenda(int i) {
       const VideoFaixa *f = video_legenda(i);
       int ord = video_legenda_ordinal_mkv(i);
       legsync_primaria_outra(1);   // F05: a embutida ja acompanha o video
-      pilEmbutida(i18n("Embutida"), pilAgora());
+      if (!legTempMexendo) pilEmbutida(i18n("Embutida"), pilAgora());
       legenda_desligar(); legExterna = -1; legExternaId[0] = 0;
       // FAIXA ASS: o overlay do app assume (#92). O pipeline fica com a legenda
       // desligada e o mkvass colhe o texto do MKV a frente do playhead; se ele
@@ -1110,8 +1170,15 @@ static void escolherLegenda(int i) {
       if (l) {
         /* A fonte e os 16 tamanhos agora sao nossos, nao do firmware webOS. */
         // F05: legsync carrega pelo mesmo legenda.c e guarda o documento.
-        video_escolher_legenda(-1); legsync_primaria_externa(l->url, legenda_idioma(l->idioma, l->arquivo), l->provedor); legExterna = i;
-        if (!emTroca) pilExterna(l);
+        video_escolher_legenda(-1);
+        if (legTempMexendo) {
+          legsync_primaria_outra(0);
+          legenda_carregar_idioma(l->url, legenda_idioma(l->idioma, l->arquivo), NULL, NULL);
+        } else {
+          legsync_primaria_externa(l->url, legenda_idioma(l->idioma, l->arquivo), l->provedor);
+          if (!emTroca) pilExterna(l);
+        }
+        legExterna = i;
         legendasui_id_addon(l, legExternaId);
       }
     }
@@ -1477,6 +1544,50 @@ static void passoVelocidade(int d) {
   int antes = video_velocidade_atual(), v = vel_passo(antes, d);
   if (v != antes) { video_velocidade(v); velPedidaUi = v; }
 }
+static void aplicarNoiteEstereoVivo(int ligado) {
+  AudioCand c[NV_FAIXA_MAX];
+  int n = video_n_audio(), at = video_audio_atual(), i;
+  if (modonoite_capacidade() != MN_CAP_ESTEREO || player_id_canal()[0] || n < 2 || (extMenu() && audioext_tocando())) return;
+  if (n > NV_FAIXA_MAX) n = NV_FAIXA_MAX;
+  for (i = 0; i < n; i++) {
+    const VideoFaixa *f = video_audio(i);
+    memset(&c[i], 0, sizeof c[i]);
+    c[i].idioma = f ? f->idioma : "";
+    c[i].codec  = f ? f->codec  : "";
+    c[i].rotulo = f ? f->rotulo : "";
+    c[i].canais = f ? f->canais : 0;
+    c[i].dts    = f ? audioesc_dts_truehd(f->codec, f->rotulo) : 0;
+#ifdef __EMSCRIPTEN__
+    c[i].pode   = !c[i].dts;
+#else
+    c[i].pode   = 1;
+#endif
+    c[i].numero = -1;
+  }
+  if (ligado) {
+    int e = audioesc_estereo(c, n, at, AUDIOESC_PREF1);
+    if (e >= 0 && e != at) { legsync_audio_trocou(); video_escolher_audio(e); }
+  } else {
+    const VideoFaixa *fa = at >= 0 && at < n ? video_audio(at) : NULL;
+    int k = audioesc_escolher(c, n, NULL);
+    if (k >= 0 && k != at && (!fa || !fa->idioma[0] || !c[k].idioma[0] || ling_casa(c[k].idioma, fa->idioma))) {
+      legsync_audio_trocou(); video_escolher_audio(k);
+    }
+  }
+}
+static void passoNoite(int d) {
+  int proc = modonoite_capacidade() == MN_CAP_PROCESSA;
+  int maxN = proc ? 2 : 1;
+  int atual = ajustes_modo_noite();
+  int novo;
+  if (!proc && atual > 1) atual = 1;
+  novo = atual + d;
+  if (novo < 0) novo = 0;
+  if (novo > maxN) novo = maxN;
+  if (novo == atual) return;
+  ajustes_modo_noite_definir(novo);
+  if (!proc) aplicarNoiteEstereoVivo(novo > 0);
+}
 // As teclas da aba Estilo. Devolve 0 so para "Voltar" sem controle aberto (o
 // chamador fecha o painel); o resto e sempre tratado aqui.
 static int estiloTecla(SDL_Keycode k, int rep) {
@@ -1488,7 +1599,10 @@ static int estiloTecla(SDL_Keycode k, int rep) {
   if (*f >= nEst()) *f = nEst() - 1;
   if (*f < 0) *f = 0;
   if (ctl >= 0) {
-    int t = estTipo(ctl);
+    int j, t;
+    for (j = 0; j < nEst(); j++) if (estLinhas[j] == ctl) break;
+    if (j >= nEst()) { ctl = -1; return 1; }
+    t = estTipo(ctl);
     if (voltar) { ctl = -1; return 1; }
 #ifdef NV_TPK
     if (t == 4) {   // picture sync: Left/Right 1 ms (held: faster), OK switches normal / busy
@@ -1512,7 +1626,11 @@ static int estiloTecla(SDL_Keycode k, int rep) {
   if (dx < 0) { if (*f % FX_BARRA_COLS) (*f)--; else coluna = 1; }
   else if (dx > 0) { if (*f % FX_BARRA_COLS < FX_BARRA_COLS - 1 && *f + 1 < nEst()) (*f)++; }
   else if (dy < 0) { if (*f >= FX_BARRA_COLS) *f -= FX_BARRA_COLS; }
-  else if (dy > 0) { if (*f + FX_BARRA_COLS < nEst()) *f += FX_BARRA_COLS; }
+  else if (dy > 0) {
+    int n = nEst();
+    if (*f + FX_BARRA_COLS < n) *f += FX_BARRA_COLS;
+    else if (*f / FX_BARRA_COLS < (n - 1) / FX_BARRA_COLS) *f = n - 1;
+  }
   else if (ok) {
     int id = estId(*f);
     if (estTipo(id)) estAbrir(id); else ciclarEstilo(id);
@@ -1549,6 +1667,7 @@ void faixas_evento(const SDL_Event *e) {
     if (k == SDLK_LEFT || k == SDLK_RIGHT) { passoVolume(k == SDLK_RIGHT ? 1 : -1); return; }
     if (k == SDLK_DOWN) {
       if (velFocavel()) { volFoco = 0; velFoco = 1; }
+      else if (noiteVisivel()) { volFoco = 0; noiteFoco = 1; }
       else if (nLinhas(0) > 0) volFoco = 0;
       return;
     }
@@ -1560,10 +1679,27 @@ void faixas_evento(const SDL_Event *e) {
     if (!velFocavel()) { velFoco = 0; return; }
     if (k == SDLK_LEFT || k == SDLK_RIGHT) { passoVelocidade(k == SDLK_RIGHT ? 1 : -1); return; }
     if (k == SDLK_UP) { if (volFocavel()) { velFoco = 0; volFoco = 1; } return; }
-    if (k == SDLK_DOWN) { if (nLinhas(0) > 0) velFoco = 0; return; }
+    if (k == SDLK_DOWN) {
+      if (noiteVisivel()) { velFoco = 0; noiteFoco = 1; }
+      else if (nLinhas(0) > 0) velFoco = 0;
+      return;
+    }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) { aberta = 0; return; }
     return;
   }
+  if (!modo && noiteFoco) {
+    if (!noiteVisivel()) { noiteFoco = 0; return; }
+    if (k == SDLK_LEFT || k == SDLK_RIGHT) { passoNoite(k == SDLK_RIGHT ? 1 : -1); return; }
+    if (k == SDLK_UP) {
+      if (velFocavel()) { noiteFoco = 0; velFoco = 1; }
+      else if (volFocavel()) { noiteFoco = 0; volFoco = 1; }
+      return;
+    }
+    if (k == SDLK_DOWN) { if (nLinhas(0) > 0) noiteFoco = 0; return; }
+    if (k == SDLK_RETURN || k == SDLK_KP_ENTER) { aberta = 0; return; }
+    return;
+  }
+  if (!modo && k == SDLK_UP && foco[0] == 0 && noiteVisivel()) { noiteFoco = 1; return; }
   if (!modo && k == SDLK_UP && foco[0] == 0 && velFocavel()) { velFoco = 1; return; }
   if (!modo && k == SDLK_UP && foco[0] == 0 && volFocavel()) { volFoco = 1; return; }
   // Esquerda/direita andam entre a LISTA e o ESTILO, e so na folha de legenda.
@@ -1571,7 +1707,7 @@ void faixas_evento(const SDL_Event *e) {
   // legenda, que e justamente o que fazia os dois botoes do player parecerem o
   // mesmo botao.
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
-    if (!modo && extMenu() && extControles() && foco[0] == video_n_audio())
+    if (!modo && extMenu() && extControles() == 3 && foco[0] == video_n_audio())
       audioext_offset_somar((k == SDLK_RIGHT ? 1 : -1) * audioext_passo(ajustes_audio_externo_passo(), e->key.repeat));
     return;
   }
@@ -1596,8 +1732,12 @@ static const char *motivoNoGo(int e) {
 
 // O aviso da queda DEFINITIVA, com o motivo que o mkvass viu. Antes todo
 // no-go que nao fosse "sem Range" ou "rede" dizia "arquivo sem indice".
-static void avisarQueda(int e) {
+static void avisarQueda(int e, int pgs) {
   char b[160]; int http = 0;
+  if (pgs) {
+    player_toast_ex(i18n("Legenda em imagem (PGS): não foi possível carregar"), 6000, "aj_triangle-alert", 1);
+    return;
+  }
   mkvass_ultima_falha(&http, NULL);
   if (e == MKVASS_NOGO_HTTP && http > 0)
     snprintf(b, sizeof b, i18n("Legenda ASS: a TV vai desenhar (o servidor recusou: HTTP %d)"), http);
@@ -1638,7 +1778,7 @@ void faixas_atualizar(float dt, Uint32 agora) {
   ctlAnim = anim_mola(ctlAnim, ctl >= 0 ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (estSlider(ctl)) ctlFrac = anim_mola(ctlFrac, estFrac(ctl), dt, NV_MOLA_FOCO);
   { int i; for (i = 0; i < VIDEO_LEG_NCORES; i++)
-      ctlAmostra[i] = anim_mola(ctlAmostra[i], ctl == EST_COR && i == ctlSub ? 1.0f : 0.0f, dt, NV_MOLA_FOCO); }
+      ctlAmostra[i] = anim_mola(ctlAmostra[i], (ctl == EST_COR || ctl == EST_COR_BORDA) && i == ctlSub ? 1.0f : 0.0f, dt, NV_MOLA_FOCO); }
   // Fechando a partir da barra, ela sai como barra: sem isto a folha inteira
   // piscaria no caminho de volta.
   if (aberta || anim < .01f) animTopo = anim_mola(animTopo, faixas_estilo_topo() ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
@@ -1678,9 +1818,11 @@ void faixas_atualizar(float dt, Uint32 agora) {
         printf("[legenda] faixa %d: %d blocos de texto chegaram: o app assume (nativa desligada)\n",
                legOverlay, col);
       fflush(stdout);
+      const VideoFaixa *of = video_legenda(legOverlay);
+      int pgsOv = codecImagem(of ? of->codec : NULL);
       if (legOverlayTV) {
         video_escolher_legenda(-1);
-        if (voltou)
+        if (voltou && !pgsOv)
           player_toast(i18n("Legenda ASS: o app voltou a desenhar"), 4000);
       }
       legOverlayTV = 0; legOverlayFalhas = 0; legOverlayColhidos = col;
@@ -1693,6 +1835,8 @@ void faixas_atualizar(float dt, Uint32 agora) {
   // modulo nao tem callback — e uma comparacao de inteiro.
   if (legOverlay >= 0 && !legOverlayRetomar && mkvass_nogo()) {
     int i = legOverlay, e = mkvass_estado(), http = 0, curl = 0, col = 0;
+    const VideoFaixa *of = video_legenda(i);
+    int pgsOv = codecImagem(of ? of->codec : NULL);
     long recuo = mkvass_recuo_ms(e, legOverlayFalhas, legOverlayRecusas);
     mkvass_ultima_falha(&http, &curl);
     mkvass_estatisticas(NULL, NULL, &col, NULL);
@@ -1703,7 +1847,7 @@ void faixas_atualizar(float dt, Uint32 agora) {
       if (col > legOverlayColhidos) legOverlayColhidos = col;
       printf("[legenda] mkvass falha PASSAGEIRA %d (%s, HTTP %d, curl %d) na faixa %d: tentativa %d em %ld ms, %s\n",
              e, motivoNoGo(e), http, curl, i, legOverlayFalhas, recuo,
-             legOverlayTV ? "a TV segue desenhando por enquanto" : "overlay do app mantido");
+             pgsOv ? "PGS em nova tentativa" : legOverlayTV ? "a TV segue desenhando por enquanto" : "overlay do app mantido");
       // Recuo LONGO, e dito com todas as letras: o registro do relato mostrava
       // tentativas a 2 s e 5 s batendo na mesma recusa.
       if (e == MKVASS_NOGO_RESTO)
@@ -1713,7 +1857,10 @@ void faixas_atualizar(float dt, Uint32 agora) {
       // MKVASS_TENTATIVAS_OVERLAY tentativas sem fala nova, a pessoa ja
       // ficou tempo demais sem legenda. Nos dois casos a TV desenha POR
       // ENQUANTO, e a tentativa seguinte que entregar traz a faixa de volta.
-      if (!legOverlayTV && (col == 0 || legOverlayFalhas > MKVASS_TENTATIVAS_OVERLAY)) {
+      if (pgsOv) {
+        if (legOverlayFalhas == MKVASS_TENTATIVAS_OVERLAY + 1)
+          player_toast_ex(i18n("Legenda PGS: falha de rede; o app tenta de novo"), 5000, "aj_wifi-off", 1);
+      } else if (!legOverlayTV && (col == 0 || legOverlayFalhas > MKVASS_TENTATIVAS_OVERLAY)) {
         legOverlayTV = 1;
         printf("[legenda] faixa %d: a TV desenha POR ENQUANTO (%d colhidos), o app segue tentando\n", i, col);
         fflush(stdout);
@@ -1729,11 +1876,11 @@ void faixas_atualizar(float dt, Uint32 agora) {
       fflush(stdout);
       // Aviso na tela: antes a queda era muda e a pessoa so via a legenda
       // piscar e cortar, sem saber que o app tinha desistido.
-      avisarQueda(e);
+      avisarQueda(e, pgsOv);
       // O overlay tinha o que colheu antes de desistir: sai, senao a TV e o
       // app desenhariam a mesma fala.
       legenda_desligar();
-      if (!estavaNaTV) video_escolher_legenda(i);
+      if (!estavaNaTV && !pgsOv && of && of->numero >= 0) video_escolher_legenda(i);
     }
   }
   // A sonda voltou para uma faixa escolhida antes dela: agora da para decidir.
@@ -1799,6 +1946,7 @@ static void ajustarRolagem(void) {
 #define IL_LN_H      88.0f
 #define IL_LN_VAO     4.0f
 #define IL_PE_H      47.0f
+#define IL_SEC_H     30.0f
 // Linhas da lista a vista: 6, ou menos se a ilha nao couber na altura da tela
 // virtual (escala.h; em 150% sao 4). A conta: o miolo fixo da ilha (183), a
 // pilula da hora por cima (~60) e as margens de cima e de baixo.
@@ -1807,9 +1955,9 @@ static int ilVisN(int extra) {
   return n > 6 ? 6 : n < 2 ? 2 : n;
 }
 #define IL_VIS        ilVisN(0)
-// The audio sheet spends one line on the volume row (F07) and one more on the
-// speed row (#202) where the platform has speed.
-#define IL_VIS_COL(c) ilVisN((c) == 0 ? 1 + (velVisivel() ? 1 : 0) : 0)
+// The audio sheet spends one row each on volume (F07), speed (#202) and
+// night mode when shown, plus section headers.
+#define IL_VIS_COL(c) ilVisN((c) == 0 ? 2 + (velVisivel() ? 1 : 0) + (noiteVisivel() ? 1 : 0) : 0)
 // O canvas Mobile normaliza a borda curta em 1080: 144 unidades sao
 // 48 dp num telefone de 360 dp, antes da escala escolhida para a interface.
 static float estiloToqueMin(void) {
@@ -1857,21 +2005,46 @@ static void rostoIdioma(GfxRect r, const char *idioma, const char *icone, int se
   }
 }
 
+static void ponteiroFaixa(int i, int b);
+static void ponteiroExtSyncFocar(int a, int b) { (void)a; ponteiroFaixa(video_n_audio(), b); }
+static void ponteiroExtSyncPasso(int d, int b) {
+  (void)b;
+  if (!aberta || modo || extControles() != 3) return;
+  coluna = 0; volFoco = velFoco = noiteFoco = 0; foco[0] = video_n_audio();
+  audioext_offset_somar(d * audioext_passo(ajustes_audio_externo_passo(), 0));
+}
+static void alvoDisco(GfxRect d, PonteiroFn focar, PonteiroFn ativar, int passo);
+
 // Uma linha da lista (audio ou legenda) em (x, y), largura w.
 static void linhaLista(int col, int i, float x, float y, float w, float a) {
-  int sel = col == coluna && i == foco[col] && !(col == 0 && (volFoco || velFoco));
+  int sel = col == coluna && i == foco[col] && !(col == 0 && (volFoco || velFoco || noiteFoco));
   const char *marca = NULL, *icone = NULL, *idioma = NULL;
-  char nome[64], sub[96];
-  int ativo;
+  char nome[64], sub[96], extVal[40];
+  int ativo, extSync = 0;
+  float dir = x + w - 22.0f, yc = y + IL_LN_H * 0.5f;
+  int pont = a > 0.99f && ponteiro_ativo() && !modo;
   GfxRect lr = { x, y, w, IL_LN_H };
-  nome[0] = sub[0] = 0;
+  nome[0] = sub[0] = extVal[0] = 0;
   if (!col && extMenu() && i >= video_n_audio()) {
     int k = i - video_n_audio(), controles = extControles();
     icone = "pl_audio-lines";
     if (k < controles) {
-      if (k == 0) {
+      if (controles == 1) {
+        icone = "pl_x";
+        snprintf(nome, sizeof nome, "%s", i18n("Cancelar"));
+        snprintf(sub, sizeof sub, "%s \xc2\xb7 %.48s", i18n("Carregando\xe2\x80\xa6"), audioext_nome());
+      } else if (k == 0) {
+        int dica = audioext_dica_ms();
+        extSync = 1;
         snprintf(nome, sizeof nome, "%s", i18n("Sincronização"));
-        audioext_formatar_offset(audioext_offset_ms(), sub, sizeof sub, "%c%u.%03u s", "%c%u min %u.%03u s");
+        audioext_formatar_offset(audioext_offset_ms(), extVal, sizeof extVal, "%c%u.%03u s", "%c%u min %u.%03u s");
+        if (dica != 0) {
+          char ds[32];
+          audioext_formatar_offset(dica, ds, sizeof ds, "%c%u.%03u s", "%c%u min %u.%03u s");
+          snprintf(sub, sizeof sub, "\xe2\x86\x90 \xe2\x86\x92 / CH\xc2\xb1 \xc2\xb7 %s", ds);
+        } else {
+          snprintf(sub, sizeof sub, "\xe2\x86\x90 \xe2\x86\x92 / CH\xc2\xb1");
+        }
       } else if (k == 1) snprintf(nome, sizeof nome, "%s", i18n(audioext_dopasuj_ativo() ? "Carregando…" : "Sincronizar áudio automaticamente"));
       else snprintf(nome, sizeof nome, "%s", i18n("Parar de usar como áudio"));
     } else if ((k -= controles) >= 0 && k < extN) {
@@ -1904,8 +2077,29 @@ static void linhaLista(int col, int i, float x, float y, float w, float a) {
   }
   if (sel) plrui_linha_foco(lr, 22.0f, a);
   rostoIdioma((GfxRect){ x + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, sel, a);
-  ativo = col == 0 ? i == video_audio_atual() : legDaLinha(i - 1) == legendaAtiva();
-  { float tx = x + 22.0f + 52.0f + 18.0f, tw = w - (tx - x) - 22.0f - (ativo ? 46.0f : 0.0f);
+  ativo = col == 0 ? (!extMenu() || i < video_n_audio()) && i == video_audio_atual() : legDaLinha(i - 1) == legendaAtiva();
+  if (extSync) {
+    int c = sel ? 255 : 219;
+    TxtLinha lv = txt_linha(TXT_ILHA_FORTE, extVal, c, c, c - 2, 255);
+    if (sel) {
+      GfxRect d = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f };
+      gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
+      gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, "pl_chevron-right", 1, 1, 1, a);
+      if (pont) alvoDisco(d, ponteiroExtSyncFocar, ponteiroExtSyncPasso, 1);
+      dir -= 34.0f + 10.0f;
+    }
+    txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, a);
+    dir -= (float)lv.w + 10.0f;
+    if (sel) {
+      GfxRect d = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f };
+      gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
+      gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, "pl_chevron-left", 1, 1, 1, a);
+      if (pont) alvoDisco(d, ponteiroExtSyncFocar, ponteiroExtSyncPasso, -1);
+      dir -= 34.0f;
+    }
+    dir -= 14.0f;
+  }
+  { float tx = x + 22.0f + 52.0f + 18.0f, tw = dir - tx - (ativo ? 46.0f : 0.0f);
     int c = sel ? 255 : 219, cs = 122;
     TxtLinha ln = txt_linha_corta(TXT_ILHA_FORTE, nome, c, c, c - 2, 255, tw);
     TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, cs, cs, cs - 2, 255, tw);
@@ -1923,20 +2117,25 @@ static void linhaLista(int col, int i, float x, float y, float w, float a) {
 
 static int visiveisLista(int col) { int n = nLinhas(col); return n < IL_VIS_COL(col) ? n : IL_VIS_COL(col); }
 
-// PONTEIRO (#99) NAS LINHAS DE VOLUME E VELOCIDADE. Passar por cima poe o foco
-// como as setas (volFoco/velFoco, zerando o outro). O OK delas FECHA a folha,
+// PONTEIRO (#99) NAS LINHAS DE VOLUME, VELOCIDADE E MODO NOITE. Passar por cima poe o foco
+// como as setas (volFoco/velFoco/noiteFoco, zerando os outros). O OK delas FECHA a folha,
 // e clicar no controle para fechar seria surpresa: o clique na LINHA so foca
 // (ativar proprio = o mesmo focar) e os discos < >, que aparecem com a linha
 // em foco, sao os botoes — ESQUERDA/DIREITA, o mesmo passo da seta.
 static void ponteiroVol(int a, int b) {
   (void)a; (void)b;
   if (!aberta || modo || !volFocavel() || (volFoco && coluna == 0)) return;
-  coluna = 0; volFoco = 1; velFoco = 0;
+  coluna = 0; volFoco = 1; velFoco = 0; noiteFoco = 0;
 }
 static void ponteiroVel(int a, int b) {
   (void)a; (void)b;
   if (!aberta || modo || !velFocavel() || (velFoco && coluna == 0)) return;
-  coluna = 0; velFoco = 1; volFoco = 0;
+  coluna = 0; velFoco = 1; volFoco = 0; noiteFoco = 0;
+}
+static void ponteiroNoite(int a, int b) {
+  (void)a; (void)b;
+  if (!aberta || modo || !noiteVisivel() || (noiteFoco && coluna == 0)) return;
+  coluna = 0; noiteFoco = 1; volFoco = 0; velFoco = 0;
 }
 static void ponteiroVolPasso(int d, int b) {
   if (!aberta || modo || !volFocavel()) return;
@@ -1945,6 +2144,10 @@ static void ponteiroVolPasso(int d, int b) {
 static void ponteiroVelPasso(int d, int b) {
   if (!aberta || modo || !velFocavel()) return;
   ponteiroVel(d, b); passoVelocidade(d);
+}
+static void ponteiroNoitePasso(int d, int b) {
+  if (!aberta || modo || !noiteVisivel()) return;
+  ponteiroNoite(d, b); passoNoite(d);
 }
 // Disco < > clicavel, com folga em volta (ele tem 34 px).
 static void alvoDisco(GfxRect d, PonteiroFn focar, PonteiroFn ativar, int passo) {
@@ -2075,12 +2278,94 @@ static void linhaVelocidade(float x, float y, float w, float a) {
     txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, da); }
 }
 
+static void linhaNoite(float x, float y, float w, float a) {
+  int proc = modonoite_capacidade() == MN_CAP_PROCESSA;
+  int pt = proc && cacheboost_ganho_estado() == CB_GANHO_PASSTHROUGH;
+  int nivel = ajustes_modo_noite();
+  int sel = noiteFoco && !modo;
+  float dir = x + w - 22.0f, yc = y + IL_LN_H * 0.5f, tx, tw;
+  GfxRect lr = { x, y, w, IL_LN_H };
+  int pont = a > 0.99f && ponteiro_ativo() && !modo;
+  const char *vrot, *sub;
+  TxtLinha lv;
+  if (!proc && nivel > 1) nivel = 1;
+  vrot = proc ? (nivel == 0 ? "Desligado" : nivel == 1 ? "Leve" : "Forte")
+              : (nivel > 0 ? "Ligado" : "Desligado");
+  sub = pt ? i18n("Indisponível com áudio pelo receptor")
+           : proc ? i18n("Diálogo mais claro e explosões mais baixas.")
+                  : i18n("Prefere faixa estéreo (diálogo mais nítido)");
+  if (sel) plrui_linha_foco(lr, 22.0f, a);
+  if (pont) ponteiro_alvo(x, y, w, IL_LN_H, ponteiroNoite, ponteiroNoite, 0, 0);
+  rostoIdioma((GfxRect){ x + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL, "aj_moon", sel, a);
+  if (nivel > 0) {
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    lv = txt_linha(TXT_ILHA_FORTE, i18n(vrot), (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
+  } else {
+    int c = sel ? 255 : 219;
+    lv = txt_linha(TXT_ILHA_FORTE, i18n(vrot), c, c, c - 2, 255);
+  }
+  { float slot = (float)txt_largura(TXT_ILHA_FORTE, i18n("Desligado"));
+    if ((float)lv.w > slot) slot = (float)lv.w;
+    if (sel) {
+      GfxRect d = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f };
+      gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
+      gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, "pl_chevron-right", 1, 1, 1, a);
+      if (pont) alvoDisco(d, ponteiroNoite, ponteiroNoitePasso, 1);
+      dir -= 34.0f + 10.0f;
+    }
+    txt_desenhar_alpha(lv, dir - slot + (slot - (float)lv.w) * 0.5f, yc - (float)lv.h * 0.5f, a);
+    dir -= slot + 10.0f;
+    if (sel) {
+      GfxRect d = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f };
+      gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
+      gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, "pl_chevron-left", 1, 1, 1, a);
+      if (pont) alvoDisco(d, ponteiroNoite, ponteiroNoitePasso, -1);
+      dir -= 34.0f;
+    }
+    dir -= 18.0f; }
+  tx = x + 22.0f + 52.0f + 18.0f;
+  tw = dir - tx;
+  { int c = sel ? 255 : 219;
+    int sr = pt && nivel > 0 ? 245 : 122, sg = pt && nivel > 0 ? 185 : 122, sb = pt && nivel > 0 ? 75 : 120;
+    float sa = pt && nivel == 0 ? a * 0.65f : a;
+    TxtLinha ln = txt_linha_corta(TXT_ILHA_FORTE, i18n("Modo noite"), c, c, c - 2, 255, tw);
+    TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, sr, sg, sb, 255, tw);
+    float th = (float)ln.h + 5.0f + (float)ls.h, ty = y + (IL_LN_H - th) * 0.5f;
+    txt_desenhar_alpha(ln, tx, ty, a);
+    txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, sa); }
+}
+
+static void secaoLista(float x, float y, float w, const char *titulo, float a) {
+  TxtLinha t = txt_linha_corta(TXT_ILHA_APOIO, titulo, 243, 242, 239, 130, w);
+  txt_desenhar_alpha(t, x + 10.0f, y + (IL_SEC_H - (float)t.h) * 0.5f - 2.0f, a);
+}
+
+static void syncAudioRolagem(void) { visiveis = IL_VIS_COL(0); ajustarRolagem(); }
+
 static float alturaLista(int col) {
-  int n = visiveisLista(col);
+  int n = nLinhas(col), vis = visiveisLista(col);
   float h = IL_PAD_Y + IL_TIT_H + 14.0f;
-  if (col == 0) h += IL_LN_H + VOL_VAO;
-  if (col == 0 && velVisivel()) h += IL_LN_H + IL_LN_VAO;
-  if (n > 0) h += n * IL_LN_H + (n - 1) * IL_LN_VAO;
+  if (col == 0) {
+    h += IL_SEC_H;
+    h += IL_LN_H + ((velVisivel() || noiteVisivel()) ? IL_LN_VAO : VOL_VAO);
+    if (velVisivel()) h += IL_LN_H + (noiteVisivel() ? IL_LN_VAO : VOL_VAO);
+    if (noiteVisivel()) h += IL_LN_H + VOL_VAO;
+    if (n > 0) {
+      h += IL_SEC_H;
+#ifdef NV_TOUCH_UI
+      if (!telefoneui_ativo())
+#endif
+      {
+        int r, fim;
+        syncAudioRolagem();
+        r = rolagem[0]; fim = r + vis; if (fim > n) fim = n;
+        if (r < video_n_audio() && fim > video_n_audio() && extMenu() && (extControles() > 0 || extN > 0))
+          h += IL_SEC_H;
+      }
+    }
+  }
+  if (n > 0) h += vis * IL_LN_H + (vis - 1) * IL_LN_VAO;
   else h += 60.0f;
   return h + 14.0f + IL_PE_H + IL_PAD_Y;
 }
@@ -2090,7 +2375,7 @@ static float alturaLista(int col) {
 static void ponteiroFaixa(int i, int b) {
   (void)b;
   if (!aberta || modo || i < 0 || i >= nLinhas(0)) return;
-  coluna = 0; volFoco = velFoco = 0; foco[0] = i;
+  coluna = 0; volFoco = velFoco = noiteFoco = 0; foco[0] = i;
 }
 
 static void corpoLista(GfxRect c, float a) {
@@ -2102,7 +2387,7 @@ static void corpoLista(GfxRect c, float a) {
     txt_desenhar_alpha(t, x0 + 10.0f, ty, a);
     if (!modo) {
       char q[32];
-      snprintf(q, sizeof q, i18n("%d faixas"), n);
+      snprintf(q, sizeof q, i18n("%d faixas"), video_n_audio());
       { TxtLinha l = txt_linha(TXT_G18R, q, 243, 242, 239, 115);
         txt_desenhar_alpha(l, x0 + w - 10.0f - l.w, ty + (float)t.h - (float)l.h - 8.0f, a); }
     } else {
@@ -2114,13 +2399,21 @@ static void corpoLista(GfxRect c, float a) {
     } }
   y += IL_TIT_H + 14.0f;
   if (!modo) {
-    if (velVisivel()) { linhaVolume(x0, y, w, a); y += IL_LN_H + IL_LN_VAO;
-                        linhaVelocidade(x0, y, w, a); y += IL_LN_H + VOL_VAO; }
-    else { linhaVolume(x0, y, w, a); y += IL_LN_H + VOL_VAO; }
+    int temVel = velVisivel(), temNoite = noiteVisivel();
+    secaoLista(x0, y, w, i18n("Som e clareza"), a); y += IL_SEC_H;
+    linhaVolume(x0, y, w, a); y += IL_LN_H + ((temVel || temNoite) ? IL_LN_VAO : VOL_VAO);
+    if (temVel) { linhaVelocidade(x0, y, w, a); y += IL_LN_H + (temNoite ? IL_LN_VAO : VOL_VAO); }
+    if (temNoite) { linhaNoite(x0, y, w, a); y += IL_LN_H + VOL_VAO; }
   }
   visiveis = IL_VIS_COL(col);
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) {
+    int extDiv = !modo && video_n_audio() > 0 && extMenu() && (extControles() > 0 || extN > 0);
+    float extSecH = extDiv ? IL_SEC_H : 0.0f;
+    if (!modo && n > 0) {
+      secaoLista(x0, y, w, i18n(video_n_audio() > 0 ? "Faixas de áudio" : "Áudio de outra versão"), a);
+      y += IL_SEC_H;
+    }
     if (!toquerol_livre(&toqueAudio)) {
       ajustarRolagem();
       toqueAudioOffset = rolagem[col] * (IL_LN_H + IL_LN_VAO);
@@ -2129,11 +2422,13 @@ static void corpoLista(GfxRect c, float a) {
     float area = fminf(n, visiveis) * passo - (n > 0 ? IL_LN_VAO : 0);
     GfxRect ilha;
     toquerol_vincular(&toqueAudio, (GfxRect){x0, y, w, area}, gfx_escala(),
-                     0, n * passo - IL_LN_VAO - area, 1, &toqueAudioOffset);
+                     0, n * passo - IL_LN_VAO + extSecH - area, 1, &toqueAudioOffset);
     if (aberta && a > 0.99f) ponteiro_rolagem(toqueAudioRolar);
     gfx_recorte(x0, y, w, area);
     for (i = 0; i < n; i++) {
-      float ry = y + i * passo - toqueAudioOffset;
+      float ry = y + i * passo + (extDiv && i >= video_n_audio() ? IL_SEC_H : 0.0f) - toqueAudioOffset;
+      if (extDiv && i == video_n_audio() && ry - IL_SEC_H + IL_SEC_H >= y && ry - IL_SEC_H <= y + area)
+        secaoLista(x0, ry - IL_SEC_H, w, i18n("Áudio de outra versão"), a);
       if (ry + IL_LN_H < y || ry > y + area) continue;
       if (!modo && a > 0.99f) ponteiro_alvo_faixa(x0, ry, w, IL_LN_H, y, y + area, ponteiroFaixa, NULL, i, 0);
       linhaLista(col, i, x0, ry, w, a);
@@ -2147,13 +2442,22 @@ static void corpoLista(GfxRect c, float a) {
   {
     ajustarRolagem();
     r = rolagem[col]; fim = r + visiveis; if (fim > n) fim = n;
+    if (!modo && n > 0) {
+      secaoLista(x0, y, w, i18n(r < video_n_audio() ? "Faixas de áudio" : "Áudio de outra versão"), a);
+      y += IL_SEC_H;
+    }
     for (i = r; i < fim; i++) {
-      if (!modo && a > 0.99f) ponteiro_alvo(x0, y + (i - r) * (IL_LN_H + IL_LN_VAO), w, IL_LN_H, ponteiroFaixa, NULL, i, 0);
-      linhaLista(col, i, x0, y + (i - r) * (IL_LN_H + IL_LN_VAO), w, a);
+      if (!modo && i == video_n_audio() && i > r && extMenu() && (extControles() > 0 || extN > 0)) {
+        secaoLista(x0, y, w, i18n("Áudio de outra versão"), a);
+        y += IL_SEC_H;
+      }
+      if (!modo && a > 0.99f) ponteiro_alvo(x0, y, w, IL_LN_H, ponteiroFaixa, NULL, i, 0);
+      linhaLista(col, i, x0, y, w, a);
+      y += IL_LN_H + (i + 1 < fim ? IL_LN_VAO : 0.0f);
     }
   }
-  if (!n) txt_bloco(TXT_ILHA_TEXTO, "Nenhuma faixa disponível nesta fonte.", 160, 160, 158, x0 + 10.0f, y + 12.0f, w - 20.0f, 28, a, 2);
-  y += (n ? (fim - r) * IL_LN_H + (fim - r - 1) * IL_LN_VAO : 60.0f) + 14.0f;
+  if (!n) { txt_bloco(TXT_ILHA_TEXTO, "Nenhuma faixa disponível nesta fonte.", 160, 160, 158, x0 + 10.0f, y + 12.0f, w - 20.0f, 28, a, 2); y += 60.0f; }
+  y += 14.0f;
 
 }
 
@@ -2301,7 +2605,7 @@ static void sliderCtl(int i, GfxRect r, float a, int ativo) {
     else if (i == EST_GAMA) { snprintf(lo, sizeof lo, "-5"); snprintf(hi, sizeof hi, "+5"); }
 #endif
     else if (i == EST_ESPACO) { snprintf(lo, sizeof lo, "%d px", EST_SL[i].min); snprintf(hi, sizeof hi, "%d px", EST_SL[i].max); }
-    else { snprintf(lo, sizeof lo, "%d%%", i == 3 ? 25 : EST_SL[i].min); snprintf(hi, sizeof hi, "%d%%", i == 3 ? 100 : EST_SL[i].max); }
+    else { snprintf(lo, sizeof lo, "%d%%", EST_SL[i].min); snprintf(hi, sizeof hi, "%d%%", EST_SL[i].max); }
     { TxtLinha tl = txt_linha(TXT_G16B, lo, 243, 242, 239, 150), th = txt_linha(TXT_G16B, hi, 243, 242, 239, 150);
       txt_desenhar_alpha(tl, x1, cy - (float)tl.h * 0.5f, a);
       txt_desenhar_alpha(th, x2 - (float)th.w, cy - (float)th.h * 0.5f, a);
@@ -2317,12 +2621,12 @@ static void sliderCtl(int i, GfxRect r, float a, int ativo) {
   { float z = centro ? 0.5f : 0.0f, fa = (z < f ? z : f), fb = (z < f ? f : z);
     if (fb - fa > 0.001f) gfx_cor((GfxRect){ x1 + (x2 - x1) * fa, cy - 4.0f, (x2 - x1) * (fb - fa), 8.0f }, 0.5f, ar, ag, ab, a); }
   if (centro) gfx_cor((GfxRect){ (x1 + x2) * 0.5f - 1.0f, cy - 11.0f, 2.0f, 22.0f }, 0, 1, 1, 1, 0.38f * a); }
-  if (i == 3 || i == 5
+  if (i == 5
 #ifdef NV_TPK
       || i == EST_GAMA
 #endif
       ) {   // niveis discretos: um ponto por parada
-    int n = i == 3 ? 4 : i == 5 ? 8 : 11, k;
+    int n = i == 5 ? 8 : 11, k;
     for (k = 0; k < n; k++) {
       float tx = x1 + (x2 - x1) * (float)k / (float)(n - 1);
       if (fabsf(tx - px) > 18.0f) gfx_cor((GfxRect){ tx - 3.0f, cy - 3.0f, 6.0f, 6.0f }, 0.5f, 1, 1, 1, 0.45f * a);
@@ -2444,16 +2748,23 @@ static float alturaEstilo(void) { return IL_PAD_Y + IL_EST_TOPO + 14.0f + IL_EST
 static void corpoEstilo(GfxRect c, float a) {
   float pad = estiloPadX(), x0 = c.x + pad, w = c.w - pad * 2.0f, y = c.y + IL_PAD_Y;
   float cw = (w - 4.0f * 6.0f) / FX_BARRA_COLS;
-  int i, assentada = a > 0.99f && ponteiro_ativo();
+  int i, nM = nEst(), assentada = a > 0.99f && ponteiro_ativo();
+  if (foco[FX_COL_ESTILO] >= nM) foco[FX_COL_ESTILO] = nM > 0 ? nM - 1 : 0;
   { TxtLinha t = txt_linha(TXT_G30B, "Legendas", 243, 242, 239, 255);
     const char *rot[2] = { "Faixas", "Estilo" };
     int cont[2] = { nLinhas(1), -1 };
-    float yc = y + IL_EST_TOPO * 0.5f;
+    float yc = y + IL_EST_TOPO * 0.5f, sx = x0 + 10.0f + (float)t.w + 18.0f, sw;
     txt_desenhar_alpha(t, x0 + 10.0f, yc - (float)t.h * 0.5f, a);
-    plrui_seg(rot, cont, 2, 1, 0, x0 + 10.0f + (float)t.w + 18.0f, yc - 27.0f, a);
+    sw = plrui_seg(rot, cont, 2, 1, 0, sx, yc - 27.0f, a);
+    if (estFaixaPgs()) {
+      TxtLinha lp = txt_linha(TXT_ILHA_APOIO, i18n("Imagem (PGS)"), 243, 242, 239, 200);
+      float pw = (float)lp.w + 22.0f, ph = (float)lp.h + 10.0f;
+      gfx_cor((GfxRect){ sx + sw + 14.0f, yc - ph * 0.5f, pw, ph }, 0.5f, 1, 1, 1, 0.08f * a);
+      txt_desenhar_alpha(lp, sx + sw + 25.0f, yc - (float)lp.h * 0.5f, a);
+    }
     // A aba "Faixas": a largura do primeiro segmento e a do segmentado de um so.
     if (assentada)
-      ponteiro_alvo(x0 + 10.0f + (float)t.w + 18.0f, yc - 27.0f, plrui_seg(rot, cont, 1, 1, 0, -1.0f, 0, a),
+      ponteiro_alvo(sx, yc - 27.0f, plrui_seg(rot, cont, 1, 1, 0, -1.0f, 0, a),
                     54.0f, NULL, ponteiroAba, 0, 0);
     { const char *k[3] = { "\xe2\x86\x90 \xe2\x86\x92", "OK", "Voltar" }, *rt[3];
       int n = 3, t0 = ctl >= 0 ? estTipo(ctl) : 0;
@@ -2521,14 +2832,14 @@ static void faixas_desenharCorpo_(Uint32 agora) {
 // legendas: a escolha da pessoa continua sendo "sem legenda".
 // desligar (ligar = 0): so desliga a que ESTA funcao ligou e ninguem trocou.
 int faixas_legenda_temporaria(int ligar, const char *idiomaApp) {
-  const char *emb[NV_FAIXA_MAX], *add[LEG_MAX], *lista[3], *audio;
+  const char *emb[NV_FAIXA_MAX], *add[LEG_MAX], *lista[3], *audio, *pref;
   const VideoFaixa *fa;
   const CatItem *ci;
   char tit[64], addIdiomas[LEG_MAX][sizeof ((Legenda *)0)->idioma];
   int tipos[NV_FAIXA_MAX], nEmb, nAdd = 0, nl, i, k, r = LING_AUTO_NADA, origem, evitaSdh;
   if (!ligar) {
     if (!legTempDona) return -1;
-    legTempDona = 0;
+    legTempDona = 0; legTempDesde = 0;
     printf("[legenda] temporaria: desliga\n"); fflush(stdout);
     escolherLegenda(-1);
     return 1;
@@ -2543,14 +2854,15 @@ int faixas_legenda_temporaria(int ligar, const char *idiomaApp) {
   tituloAtual(tit, sizeof tit);
   fa = video_audio(video_audio_atual());
   audio = fa ? fa->idioma : "";
-  nl = legtemp_idiomas(legmem_preferencia(ling_legenda(), tit[0] ? legmem_do_titulo(tit) : NULL,
-                                          legmem_ultima(), &origem),
-                       idiomaApp, audio, lista);
+  pref = legmem_preferencia(ling_legenda(), tit[0] ? legmem_do_titulo(tit) : NULL,
+                            legmem_ultima(), &origem);
+  if (!pref || !pref[0] || !strcasecmp(pref, "none")) pref = ling_legenda();
+  nl = legtemp_idiomas(pref, idiomaApp, audio, lista);
   nEmb = video_n_legenda();
   if (nEmb > NV_FAIXA_MAX) nEmb = NV_FAIXA_MAX;
   for (i = 0; i < nEmb; i++) {
     const VideoFaixa *f = video_legenda(i);
-    emb[i] = f ? f->idioma : "";
+    emb[i] = (!f || codecImagem(f->codec)) ? "" : f->idioma;
     tipos[i] = !f ? LING_LEG_COMUM : f->tipoLeg ? f->tipoLeg : f->letreiro ? LING_LEG_LETREIROS : LING_LEG_COMUM;
   }
   if (ci && ci->imdb[0]) {
@@ -2576,8 +2888,15 @@ int faixas_legenda_temporaria(int ligar, const char *idiomaApp) {
          r < nEmb ? r : r - nEmb, lista[k - 1]);
   fflush(stdout);
   legTempMexendo = 1; escolherLegenda(r); legTempMexendo = 0;
-  legTempDona = 1;
+  legTempDona = 1; legTempDesde = pilAgora() | 1u;
   return 1;
+}
+
+int faixas_legenda_temporaria_ativa(void) { return legTempDona != 0; }
+void faixas_legenda_temporaria_manter(void) {
+  if (!legTempDona) return;
+  legTempDona = 0; legTempDesde = 0;
+  lembrarManual(legendaAtiva());
 }
 
 // --- F04: the selector (legendasui.c) acts on the primary through these -------

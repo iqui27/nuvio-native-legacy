@@ -73,6 +73,7 @@ static int navigationMove(SDL_Keycode);
 #include "player.h"
 #include "audioext.h"
 #include "audioextlista.h"
+#include "audioinfo.h"
 #include "faixas.h"
 #include "plrilha.h"
 #include "partes.h"
@@ -6105,13 +6106,14 @@ static void fmMontarFaixas(void) {
   for (int k = 0; k < fmSondaN && k < AUDIOEXT_FAIXAS_MAX; k++) {
     const AudioExtFaixa *f = &fmFaixas[k];
     const char *lg = f->idioma[0] ? i18n(ling_nome(f->idioma)) : i18n("Faixa");
-    char ch[8] = "";
-    if (f->canais == 8) snprintf(ch, sizeof ch, " 7.1");
-    else if (f->canais == 6) snprintf(ch, sizeof ch, " 5.1");
-    else if (f->canais > 0) snprintf(ch, sizeof ch, " %d.0", f->canais);
+    char info[48];
+    if (!audioinfo_texto(f->codec, f->canais, 0, info, sizeof info)) {
+      const char *ch = audioinfo_canais(f->canais);
+      snprintf(info, sizeof info, "%s%s%s", fmCodecTexto(f->codec), ch[0] ? " " : "", ch);
+    }
     if (f->titulo[0] && strlen(f->titulo) < 40)
-      snprintf(fmRotFaixa[k], sizeof fmRotFaixa[k], "%s \xc2\xb7 %s%s \xc2\xb7 %s", lg, fmCodecTexto(f->codec), ch, f->titulo);
-    else snprintf(fmRotFaixa[k], sizeof fmRotFaixa[k], "%s \xc2\xb7 %s%s", lg, fmCodecTexto(f->codec), ch);
+      snprintf(fmRotFaixa[k], sizeof fmRotFaixa[k], "%s \xc2\xb7 %s \xc2\xb7 %s", lg, info, f->titulo);
+    else snprintf(fmRotFaixa[k], sizeof fmRotFaixa[k], "%s \xc2\xb7 %s", lg, info);
     // This file's language: "Match automatically" compares this track.
     { const char *ip = audioext_idioma_principal();
       size_t u = strlen(fmRotFaixa[k]);

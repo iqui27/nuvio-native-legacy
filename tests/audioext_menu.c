@@ -32,6 +32,8 @@ const char *video_url_atual(void) { return "fixture:video"; }
 int video_audio_atual(void) { return 0; }
 const VideoFaixa *video_audio(int i) { (void)i;static VideoFaixa f={.idioma="rus"};return &f; }
 int video_n_legenda(void) { return 0; }
+int video_legenda_atual(void) { return -1; }
+void legendasui_id_addon(const Legenda *l, char out[24]) { (void)l; out[0] = 0; }
 int addons_n_legendas(void) { return 0; }
 int video_n_audio(void) { return 2; } // real active donor tracks are supplied by video.c
 int stream_n(void) { return total; }
@@ -79,6 +81,12 @@ int main(void) {
   assert(extEscolher(5) && audioext_pedido_geracao()==g);
   assert(extEscolher(3) && audioext_dopasuj_pedido_consumir());
   assert(extEscolher(4) && !audioext_tem_marca()); // this file's own audio
+  extMontar(1);
+  assert(extEscolher(2) && audioext_tem_marca());
+  audioext_tocando_definir(0);
+  audioext_carregando_definir(1);
+  assert(extControles() == 1 && nLinhas(0) == 6);
+  assert(extEscolher(2) && !audioext_carregando() && !audioext_tem_marca() && nLinhas(0) == 5);
   off=1;extMontar(1);assert(extN==2 && nLinhas(0)==4);
   for(int i=0;i<extN;i++) assert(extEnt[i].codec!=AEXT_DTS);
   valid=0;extMontar(1);assert(extN==0 && nLinhas(0)==2);
