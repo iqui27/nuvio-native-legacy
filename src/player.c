@@ -39,6 +39,11 @@
 #include "dvtela.h"
 #include "abrecine.h"
 #include "travaui.h"
+#include "trava.h"
+#include "travarede.h"
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+__attribute__((weak)) void juntosui_abrir_convidar_player(void) {}
+#endif
 #include "diario.h"
 #include "teclado.h"
 #include <pthread.h>
@@ -297,7 +302,7 @@ static int modoCanal(const char *url) {
 // IDs estaveis: a ordem visual e de navegacao vem de transporteAcoes.
 // Na serie, Anterior/Proximo ficam ao lado do Play; o restante conserva a ordem.
 enum { PLR_PLAY, PLR_CC, PLR_AUDIO, PLR_ASPECTO,
-       PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_NESTE, PLR_OPTIONS,
+       PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_NESTE, PLR_JUNTOS, PLR_OPTIONS,
        PLR_PARTE_ANT, PLR_PARTE_PROX, PLR_PERDI, PLR_NBTNS };
 
 // Avanco em curso: enquanto vale, posSeg e do DONO e nao do pipeline.
@@ -3365,8 +3370,14 @@ static void registrarDiarioJuntos(const CatItem *ci, int t, int e) {
   if (!base[0]) return;
   if (e > 0) snprintf(ep, sizeof ep, "%s:%d:%d", base, t, e);
   else snprintf(ep, sizeof ep, "%s", base);
-  if (!strcmp(jm->sala.ep, ep) || (!t && e > 0 && !strcmp(jm->sala.ep, base)))
+  if (!strcmp(jm->sala.ep, ep) || (!t && e > 0 && !strcmp(jm->sala.ep, base))) {
     juntos_registrar_diario();
+    if (t > 0 && e > 0 && !strcmp(ci->tipo, "series")) {
+      VistoPar par = { (short)t, (short)e };
+      travarede_visto(base, &par, 1, 1);
+      trava_passo(base, trava_perfil_ativo(), t, e, 0);
+    }
+  }
 }
 
 static void fecharSessao(int manter, int trocaFonte) {
@@ -4478,6 +4489,7 @@ static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
   if (temUltimoBotao()) a[n++] = (PlrAcao){PLR_EPISODIOS, 1};
   if (serie) a[n++] = (PlrAcao){PLR_NESTE, 1};
   if (!ehCanal() && ajustes_perdi()) a[n++] = (PlrAcao){PLR_PERDI, 1};
+  if (!ehCanal() && juntos_no_player()) a[n++] = (PlrAcao){PLR_JUNTOS, 1};
   a[n++] = (PlrAcao){PLR_OPTIONS, 1};
   return n;
 }
@@ -5506,6 +5518,7 @@ static int ativarBotao(int i, int repetiu) {
     case PLR_CC: pedFaixas = 2; break;
     case PLR_AUDIO: pedFaixas = 1; break;
     case PLR_OPTIONS: central_abrir(); break;
+    case PLR_JUNTOS: juntosui_abrir_convidar_player(); break;
     case PLR_FONTES: pedFontes = 1; break;
     case PLR_NESTE: nesteAberto = 1; nesteT = epT; nesteE = epE; break;
     case PLR_PERDI: perdiAbrir(); break;
@@ -5728,6 +5741,14 @@ void player_evento(const SDL_Event *e) {
     int r = pausao_evento(e);
     if (r == PAUSAO_RETOMAR) { alternarTocando(); acordar(); return; }
     if (r == PAUSAO_CONSUMIU) { acordar(); return; }
+  }
+  if (!ehCanal() && !erroFonte && !player_carregando() && !audioext_tocando() &&
+      juntos_no_player() && !e->key.repeat) {
+    SDL_Scancode sc = e->key.keysym.scancode;
+    if (sc == NV_SCANCODE_CH_UP || k == SDLK_PAGEUP || sc == NV_SCANCODE_BLUE) {
+      juntosui_abrir_convidar_player();
+      return;
+    }
   }
 
   // CONTROLES ESCONDIDOS: qualquer direcao so acorda a interface. O OK direto
@@ -7021,6 +7042,7 @@ static const char *iconeBotao(int i) {
     case PLR_PARTE_PROX: return "pl_skip-forward";
     case PLR_REINICIAR: return "pl_rotate-ccw";
     case PLR_NESTE:     return "pl_users";
+    case PLR_JUNTOS:    return "aj_user-plus";
     case PLR_PERDI:     return "aj_sparkles";
     case PLR_OPTIONS:   return "aj_ellipsis";
     default:            return epE > 0 ? "pl_list-video" : "pl_film";
@@ -7038,6 +7060,7 @@ static const char *rotuloBotao(int i) {
     case PLR_PARTE_PROX: return "Próxima parte";
     case PLR_REINICIAR: return "Assistir do começo";
     case PLR_NESTE:     return "Neste episódio";
+    case PLR_JUNTOS:    return "Chamar alguém";
     case PLR_PERDI:     return "O que eu perdi?";
     case PLR_OPTIONS:   return "Opções";
     default:            return ehCanal() ? "Guia" : epE > 0 ? "Epis\xc3\xb3""dios" : "Relacionados";

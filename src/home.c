@@ -37,6 +37,8 @@ extern __attribute__((weak)) void farol_registrar_aberta(const char *chaveFil, i
 extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "curadoria.h"
 #include "continuar.h"
+#include "trava.h"
+#include "travaui.h"
 #include "proximo.h"
 #include "vertudo.h"
 #include "ctxmenu.h"
@@ -3297,13 +3299,16 @@ static void sincronizarFileiras(void) {
   // direto (cat_revisao); cat_revisao e bumpado em cat_definir_tudo,
   // cat_trocar_continuar E cat_republicar_fileiras, cobrindo todo caminho
   // que troca fils[].
-  static unsigned ultCatRev, ultFilRev, ultColRev, ultFilLim, ultCwoRev, ultOrdemRev, ultRetRev, ultCfRev, ultOvRev, ultItensRev, ultCurRev, ultDicaRev, ultCenaGer = ~0u;
+  static unsigned ultCatRev, ultFilRev, ultColRev, ultFilLim, ultCwoRev, ultOrdemRev, ultRetRev, ultCfRev, ultOvRev, ultItensRev, ultCurRev, ultDicaRev, ultCenaGer = ~0u, ultTravaGer = ~0u, ultTravaIdent = ~0u, ultEpGer = ~0u;
   static int ultDicaDia = -1, ultOculta = -1;
   unsigned catRev = cat_revisao(), filRev = fil_revisao();
   unsigned itensRev = cat_revisao_conteudo();
   unsigned dicaRev = faroldica_geracao();
   int dicaDia = faroldica_dia_atual();
   unsigned cenaGer = farol_cena_geracao();
+  unsigned travaGer = trava_geracao();
+  unsigned travaIdent = trava_identidade_geracao();
+  unsigned epGer = trava_n() > 0 ? cat_geracao_episodios() : 0u;
   int oculta = homeOculta;
   int filLim = fil_limite();
   // A CURADORIA da fileira Herói entra na guarda: a recomendação chega DEPOIS
@@ -3323,11 +3328,14 @@ static void sincronizarFileiras(void) {
       cf_revisao() == ultCfRev && ov_revisao() == ultOvRev &&
       curRev == ultCurRev && assistiuRev == ultAssistiuRev &&
       dicaRev == ultDicaRev && dicaDia == ultDicaDia &&
-      cenaGer == ultCenaGer && oculta == ultOculta &&
+      cenaGer == ultCenaGer && travaGer == ultTravaGer &&
+      travaIdent == ultTravaIdent && epGer == ultEpGer &&
+      oculta == ultOculta &&
       ultCatRev) {   // ultCatRev=0: primeira chamada, cai no hash
     ultFilRev = filRev; ultColRev = colRev; ultFilLim = (unsigned)filLim;
     ultCurRev = curRev; ultAssistiuRev = assistiuRev; ultDicaRev = dicaRev;
     ultDicaDia = dicaDia; ultCenaGer = cenaGer; ultOculta = oculta;
+    ultTravaGer = travaGer; ultTravaIdent = travaIdent; ultEpGer = epGer;
     return;
   }
   // Local group visibility changes also change which source rows are wrapped.
@@ -3345,6 +3353,9 @@ static void sincronizarFileiras(void) {
   ultDicaRev = dicaRev;
   ultDicaDia = dicaDia;
   ultCenaGer = cenaGer;
+  ultTravaGer = travaGer;
+  ultTravaIdent = travaIdent;
+  ultEpGer = epGer;
   ultOculta = oculta;
   ultCfRev = cf_revisao(); ultOvRev = ov_revisao(); ultItensRev = itensRev;
   unsigned revisao = 2166136261u;
@@ -3355,6 +3366,9 @@ static void sincronizarFileiras(void) {
   revisao = (revisao ^ dicaRev) * 16777619u;
   revisao = (revisao ^ (unsigned)dicaDia) * 16777619u;
   revisao = (revisao ^ cenaGer) * 16777619u;
+  revisao = (revisao ^ travaGer) * 16777619u;
+  revisao = (revisao ^ travaIdent) * 16777619u;
+  revisao = (revisao ^ epGer) * 16777619u;
   revisao = (revisao ^ (unsigned)oculta) * 16777619u;
   revisao = (revisao ^ (unsigned)reservaEstado) * 16777619u;
   // A escolha LOCAL de fileiras entra na mesma assinatura do catalogo: ordem,
@@ -3507,6 +3521,32 @@ static void sincronizarFileiras(void) {
         if (nm < teto && nm < MAX_CARDS) cw->itens[nm++] = idx;
       }
       if (nProxHome || tirou) { cw->usaItens = 1; cw->n = nm; }
+    }
+    if (!strcmp(cf->chave, "continue_watching") && fileiras[destino].n > 1) {
+      Fileira *cw = &fileiras[destino];
+      int pesos[MAX_CARDS];
+      int moveu = 0;
+      int lim = cw->n < MAX_CARDS ? cw->n : MAX_CARDS;
+      if (!cw->usaItens) {
+        for (int c = 0; c < lim; c++) cw->itens[c] = cw->ini + c;
+        cw->n = lim;
+      }
+      for (int c = 0; c < cw->n; c++) {
+        int cidx = cw->itens[c];
+        pesos[c] = continuar_trava_peso(cat_item(cidx), cidx);
+      }
+      for (int c = 1; c < cw->n; c++) {
+        int cidx = cw->itens[c], peso = pesos[c], j = c;
+        while (j > 0 && pesos[j - 1] > peso) {
+          cw->itens[j] = cw->itens[j - 1];
+          pesos[j] = pesos[j - 1];
+          j--;
+          moveu = 1;
+        }
+        cw->itens[j] = cidx;
+        pesos[j] = peso;
+      }
+      if (moveu) cw->usaItens = 1;
     }
     if (fil_origem_de(cf->chave) == FIL_ORIGEM_SERVIDOR) {
       Fileira *srv = &fileiras[destino];
