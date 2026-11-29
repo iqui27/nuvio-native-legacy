@@ -2118,6 +2118,14 @@ int cat_id_stream(int indiceItem, int t, int e, char *dst, unsigned tam) {
   return ok;
 }
 
+int cat_id_stream_por_id(const char *id, int t, int e, char *dst, unsigned tam) {
+  int ok;
+  catTravar();
+  ok = id && *id ? cat_id_stream_locked(cat_indice_titulo(id, -1), t, e, dst, tam) : 0;
+  pthread_mutex_unlock(&pubTrava);
+  return ok;
+}
+
 static int episodioFaixaValidaEx(int indice, const char *id, int exigirFinal) {
   size_t a, b;
   if (!id || indice < 0 || indice >= n || !itens || !epIni || !epQtd ||

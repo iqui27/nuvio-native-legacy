@@ -105,6 +105,13 @@ static void idVideoComEspacosSobreviveAoDisco(void) {
   puts("ok  ID publicado com espacos sobrevive ao disco");
 }
 
+static void linhaV2SemTocouSobreviveAoDisco(void) {
+  ProgRegistro r[8];
+  zerar("#nvprog2\n1\ttt1234567_s4e9\ttt1234567\tseries\t4\t9\t1432\t2640\t1757000100000\t0\n");
+  assert(prog_ler(r, 8) == 1 && r[0].tocou == -1 && r[0].videoIdPendente);
+  puts("ok  linha V2 sem tocou sobrevive ao disco");
+}
+
 static void gravarLocalEhPendenteComHora(void) {
   const ProgRegistro *s;
   zerar(NULL);
@@ -321,6 +328,7 @@ int main(void) {
   migraFormatoAntigo();
   leCabecalhosCRLF();
   idVideoComEspacosSobreviveAoDisco();
+  linhaV2SemTocouSobreviveAoDisco();
   gravarLocalEhPendenteComHora();
   pendenteVenceServidor();
   migracaoIdNaoBloqueiaPullMaisNovo();

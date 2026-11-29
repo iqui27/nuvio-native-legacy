@@ -75,6 +75,9 @@ int cat_id_stream(int indice, int temporada, int episodio, char *dst, unsigned t
   snprintf(dst, tam, "addon:episode-id-5");
   return 1;
 }
+int cat_id_stream_por_id(const char *id, int temporada, int episodio, char *dst, unsigned tam) {
+  return cat_id_stream(!strcmp(id, "kitsu:41370") ? 3 : -1, temporada, episodio, dst, tam);
+}
 
 static void zerar(void) {
   free(arquivo); arquivo = NULL;
