@@ -128,6 +128,8 @@ PRINTF_FMT_RE = re.compile(
 def pilha_parenteses(ctx):
     """Parênteses abertos até o literal, com vírgulas de cada nível."""
     pilha = []
+    colchetes = 0
+    chaves = 0
     i, n = 0, len(ctx)
     while i < n:
         c = ctx[i]
@@ -166,7 +168,15 @@ def pilha_parenteses(ctx):
         elif c == ")":
             if pilha:
                 pilha.pop()
-        elif c == "," and pilha:
+        elif c == "[":
+            colchetes += 1
+        elif c == "]" and colchetes:
+            colchetes -= 1
+        elif c == "{":
+            chaves += 1
+        elif c == "}" and chaves:
+            chaves -= 1
+        elif c == "," and pilha and not colchetes and not chaves:
             pilha[-1][2].append(i)
         i += 1
     return pilha
@@ -424,8 +434,45 @@ def cortes_instrucao(txt):
     return cortes
 
 
+def sem_comentarios(trecho):
+    """Comentários viram espaços sem mudar offsets nem apagar '//' em strings."""
+    out = list(trecho)
+    i, n = 0, len(trecho)
+    while i < n:
+        c = trecho[i]
+        if c in "\"'":
+            aspa = c
+            i += 1
+            while i < n:
+                if trecho[i] == "\\":
+                    i += 2
+                elif trecho[i] == aspa:
+                    i += 1
+                    break
+                else:
+                    i += 1
+            continue
+        if c == "/" and i + 1 < n and trecho[i + 1] == "/":
+            fim = trecho.find("\n", i)
+            fim = n if fim < 0 else fim
+            for k in range(i, fim):
+                out[k] = " "
+            i = fim
+            continue
+        if c == "/" and i + 1 < n and trecho[i + 1] == "*":
+            fim = trecho.find("*/", i + 2)
+            fim = n if fim < 0 else fim + 2
+            for k in range(i, fim):
+                if trecho[k] != "\n":
+                    out[k] = " "
+            i = fim
+            continue
+        i += 1
+    return "".join(out)
+
+
 def contexto(txt, i, cortes=None):
-    """O trecho de codigo que antecede o literal, ate o comeco da instrucao."""
+    """O trecho de codigo que antecede o literal, sem texto de comentários."""
     if cortes is None:
         cortes = cortes_instrucao(txt)
     j = cortes[bisect.bisect_right(cortes, i) - 1]
@@ -433,7 +480,7 @@ def contexto(txt, i, cortes=None):
     # contexto e passava batido (openseekproto.c: os rotulos de fonte
     # compartilhada). O return e parte da mesma instrucao.
     k = txt.rfind("return", j, i)
-    return txt[k:i] if k >= 0 else txt[j:i]
+    return sem_comentarios(txt[k:i] if k >= 0 else txt[j:i])
 
 # NAO E INTERFACE, conferido um a um. Cada entrada aqui e uma decisao, nao um
 # "nao sei o que e": sem esta lista a ferramenta nao pode virar teste, e sem

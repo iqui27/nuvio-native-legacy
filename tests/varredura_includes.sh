@@ -45,7 +45,16 @@ assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b
 assert varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  snprintf(b, n, "%s", foo(')
 assert not varredura.contem_formato_printf_ui(
     "Áudio 100% hi-fi", '  int a = snprintf(t, m, "%s", rotulo), x = ')
+assert varredura.contem_formato_printf_ui(
+    "Erro %d", '  snprintf(buffers[slot++, 0], n, ')
+assert varredura.contem_formato_printf_ui(
+    "Erro %d", '  snprintf((Tipo){0, 1}.buf, n, ')
+ctx_comentario = varredura.contexto(
+    '/* txt_linha(TXT_X, s) */\n// txt_bloco(TXT_X, s)\n#define NOME ',
+    len('/* txt_linha(TXT_X, s) */\n// txt_bloco(TXT_X, s)\n#define NOME '))
+assert not varredura.RE_DESENHO.search(ctx_comentario), repr(ctx_comentario)
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
+print("ok  vírgulas em subscrito/inicializador e comentários não mudam o contexto")
 
 
 def git(repo, *args):
