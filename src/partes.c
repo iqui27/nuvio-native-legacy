@@ -1545,6 +1545,16 @@ static int airEstado = -2;             // ver partes_airlock_estado
 static int airLigado;
 static char airDetalhe[160];
 
+int partes_item_airlock(int usenet, int item) {
+  int r = -1;
+  pthread_mutex_lock(&trava);
+  for (int i = 0; i < PARTES_MEMO && r < 0; i++)
+    if (memo[i].chave[0] && memo[i].conta == debrid_tb_geracao() && memo[i].l.item == item &&
+        memo[i].l.usenet == usenet) r = memo[i].l.airlock ? 1 : 0;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
 // Update memo entries and bypass TorBox's stale list cache on the next fetch.
 static void airlockNaMemoria(int usenet, int item, int ligar) {
   pthread_mutex_lock(&trava);

@@ -17,8 +17,13 @@ static char contaHash[41];
 int debrid_tb_disponivel(void) { return temChave; }
 unsigned debrid_tb_geracao(void) { return 1; }
 static int emCache = 1, checks;
-int debrid_tb_em_cache(const char *h) { (void)h; checks++; return emCache; }
-int debrid_tb_apagar(int item) { apagados[nApag++ % 8] = item; return 1; }
+static int cancelarNoCache, cancelarNoApagar, airItem = -1, airPostos, airEm;
+int debrid_tb_em_cache(const char *h) { (void)h; checks++; if (cancelarNoCache) tbabrir_cancelar(); return emCache; }
+int debrid_tb_apagar(int item) { apagados[nApag++ % 8] = item; if (cancelarNoApagar) tbabrir_cancelar(); return 1; }
+int partes_item_airlock(int usenet, int item) { return !usenet && item == airItem ? 1 : -1; }
+int debrid_tb_airlock(int usenet, int item, int ligar, char *det, unsigned n) {
+  (void)det; (void)n; if (!usenet && ligar) { airPostos++; airEm = item; } return 1;
+}
 int debrid_tb_adicionar(const char *hash) {
   adds++; snprintf(addHash, sizeof addHash, "%s", hash);
   if (addFalhas > 0) { addFalhas--; return -1; }
@@ -190,6 +195,34 @@ int main(void) {
   usleep(200000);
   assert(tbabrir_resultado(url, sizeof url, m, sizeof m) == -2);
   usleep(100000);
+
+  // 8b. Cancelled before the delete: the account is not touched.
+  zerar(); naConta = 1; contaItem = 55; depoisItem = 77; cancelarNoCache = 1;
+  assert(tbabrir_recuperar(&s, s.url));
+  usleep(300000);
+  cancelarNoCache = 0;
+  assert(checks == 1 && nApag == 0 && adds == 0);
+  assert(tbabrir_resultado(url, sizeof url, m, sizeof m) == -2);
+  printf("ok: cancelled before the delete: nothing removed, nothing added\n");
+
+  // 8c. Cancelled after the delete: the hash is still put back.
+  zerar(); naConta = 1; contaItem = 55; depoisItem = 77; cancelarNoApagar = 1;
+  assert(tbabrir_recuperar(&s, s.url));
+  usleep(300000);
+  cancelarNoApagar = 0;
+  assert(nApag == 1 && apagados[0] == 55 && adds == 1);
+  assert(tbabrir_resultado(url, sizeof url, m, sizeof m) == -2);
+  printf("ok: cancelled after the delete: the item is added again\n");
+
+  // 8d. The removed item was in the Airlock: the new one goes back in.
+  zerar(); naConta = 1; contaItem = 55; depoisItem = 77; airItem = 55; airPostos = 0;
+  assert(tbabrir_recuperar(&s, s.url));
+  assert(esperar(url, sizeof url, m, sizeof m) == 1 && airPostos == 1 && airEm == 900);
+  zerar(); naConta = 1; contaItem = 56; depoisItem = 77; airPostos = 0;
+  assert(tbabrir_recuperar(&s, s.url));
+  assert(esperar(url, sizeof url, m, sizeof m) == 1 && airPostos == 0);
+  airItem = -1;
+  printf("ok: Airlock kept across the recovery\n");
 
   // ---- which service
   s = fonte(H, "https://torrentio.example/alldebrid/k/" H "/1"); assert(tbabrir_servico(&s) == DEBRID_AD);

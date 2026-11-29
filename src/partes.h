@@ -213,6 +213,9 @@ void partes_link_cancelar(void);
 // Liga (1) ou desliga (0) o Airlock do item `item` (torrent ou usenet). Um
 // pedido por vez; durante um em curso, o novo e ignorado.
 void partes_airlock_pedir(int usenet, int item, int ligar);
+// Airlock of an item as the lists read in this session saw it: 1 on, 0 off,
+// -1 not seen. Does not ask TorBox.
+int  partes_item_airlock(int usenet, int item);
 // 0 esperando, 1 feito (*ligado = o estado agora), -1 recusado (`detalhe` = a
 // frase do TorBox, vazia se nao houve resposta), -2 nada pedido. Quem le o 1
 // ou o -1 consome o resultado.
