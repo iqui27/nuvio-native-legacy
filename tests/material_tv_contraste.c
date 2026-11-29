@@ -1,0 +1,221 @@
+// M2 Contrast & Solid Hierarchy test across Backdrops, Accents, Tier B & C,
+// Focused Rows (P1-13), and Video Hole Transparency.
+#include "gfx.h"
+#include "ajustes.h"
+#include "dados.h"
+#include "layout.h"
+#include <SDL2/SDL.h>
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern void ajustes_teste_vidro_env(void);
+
+static double srgbToLin(double c) {
+  return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+
+static double relLum(const unsigned char rgb[4]) {
+  return 0.2126 * srgbToLin(rgb[0] / 255.0) +
+         0.7152 * srgbToLin(rgb[1] / 255.0) +
+         0.0722 * srgbToLin(rgb[2] / 255.0);
+}
+
+static double contrastRatio(double l1, double l2) {
+  double hi = l1 > l2 ? l1 : l2;
+  double lo = l1 < l2 ? l1 : l2;
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+static void readCenter(GfxRect r, unsigned char out[4]) {
+  int cx = (int)(r.x + r.w * 0.5f);
+  int cy = 1080 - 1 - (int)(r.y + r.h * 0.5f);
+  glFinish();
+  glReadPixels(cx, cy, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, out);
+}
+
+static void setGlassState(const char *dir, int glass, int fosco, int focoAcento, int tema) {
+  char cfg[512];
+  FILE *f;
+  snprintf(cfg, sizeof cfg, "%s/ajustes.txt", dir);
+  f = fopen(cfg, "w");
+  assert(f);
+  fprintf(f, "performanceAutoVersaoLocal 1\nvidroLocal %d\nvidroContornoLocal 1\nfocoAcentoLocal %d\nselected_theme %d\n",
+          glass ? 2 : 1, focoAcento ? 0 : 1, tema);
+  fclose(f);
+  ajustes_dir(dir);
+  if (glass) {
+    setenv("NUVIO_SHOT_VIDRO_FOSCO", fosco ? "1" : "0", 1);
+    ajustes_teste_vidro_env();
+  } else {
+    unsetenv("NUVIO_SHOT_VIDRO_FOSCO");
+  }
+}
+
+int main(void) {
+  static char dir[] = "/tmp/nuvio-mat-ctr-XXXXXX";
+  assert(mkdtemp(dir));
+  setenv("NUVIO_DADOS", dir, 1);
+  assert(SDL_Init(SDL_INIT_VIDEO) == 0);
+#ifdef NV_LINUX_DESKTOP
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#endif
+  SDL_Window *win = SDL_CreateWindow("material_tv_contraste", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+  assert(win && SDL_GL_CreateContext(win));
+
+  GLuint tex, fbo;
+  glGenTextures(1, &tex);
+  glBindTexture(GL_TEXTURE_2D, tex);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1920, 1080, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+  glGenFramebuffers(1, &fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+  assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+  glViewport(0, 0, 1920, 1080);
+  gfx_tamanho_alvo(1920, 1080);
+  assert(gfx_iniciar());
+  dados_iniciar(dir);
+
+  const unsigned char pInk[4] = { 243, 242, 239, 255 }; // #F3F2EF
+  const unsigned char sInk[4] = { 196, 200, 208, 255 }; // ~#C4C8D0
+  const double lp = relLum(pInk), ls = relLum(sInk);
+
+  const float bgs[4][3] = {
+    { 0.0f, 0.0f, 0.0f },
+    { 0.5f, 0.5f, 0.5f },
+    { 1.0f, 1.0f, 1.0f },
+    { 0.95f, 0.15f, 0.15f },
+  };
+  const int roles[3] = { GFX_MAT_ILHA, GFX_MAT_MODAL, GFX_MAT_CHROME };
+  GfxRect panel = { 200.0f, 200.0f, 600.0f, 300.0f };
+  GfxRect row = { 240.0f, 280.0f, 520.0f, 96.0f };
+
+  // Warm up past frame 3 so GFX_VIDRO is compiled & linked.
+  for (int q = 0; q < 4; q++) {
+    gfx_novo_quadro();
+    glClearColor(0.2f, 0.2f, 0.2f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    setGlassState(dir, 1, 0, 0, 0);
+    gfx_material_tv(panel, 28.0f / panel.h, GFX_MAT_ILHA, 1.0f);
+  }
+
+  // 1. WCAG contrast for Tier A (Blur+Glass), Tier B (Glass) & Tier C (Solid) over extreme backdrops + focused rows.
+  for (int tierGlass = 0; tierGlass <= 2; tierGlass++) {
+    int useGlass = tierGlass > 0;
+    int useFosco = tierGlass == 2;
+    for (int bi = 0; bi < 4; bi++) {
+      for (int ri = 0; ri < 3; ri++) {
+        gfx_novo_quadro();
+        glClearColor(bgs[bi][0], bgs[bi][1], bgs[bi][2], 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        setGlassState(dir, useGlass, useFosco, 0, 0);
+        gfx_material_tv(panel, 28.0f / panel.h, roles[ri], 1.0f);
+        unsigned char px[4];
+        readCenter(panel, px);
+        double lb = relLum(px);
+        double cp = contrastRatio(lp, lb), cs = contrastRatio(ls, lb);
+        if (cp < 7.0 || cs < 4.5) {
+          fprintf(stderr, "FAIL contrast tier=%d bg=%d role=%d rgb=(%d,%d,%d) cp=%.2f cs=%.2f\n",
+                  tierGlass, bi, roles[ri], px[0], px[1], px[2], cp, cs);
+          return 1;
+        }
+      }
+      // Focused row checks across neutral and vivid/light accents (themes 0, 6, 18).
+      const int temas[3] = { 0, 6, 18 };
+      for (int ti = 0; ti < 3; ti++) {
+        gfx_novo_quadro();
+        glClearColor(bgs[bi][0], bgs[bi][1], bgs[bi][2], 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        setGlassState(dir, useGlass, useFosco, 1, temas[ti]);
+        gfx_material_tv(panel, 28.0f / panel.h, GFX_MAT_ILHA, 1.0f);
+        gfx_vidro_foco(row, 16.0f / row.h, 1.0f, 1.0f);
+        unsigned char px[4];
+        readCenter(row, px);
+        double cp = contrastRatio(lp, relLum(px));
+        if (cp < 7.0) {
+          fprintf(stderr, "FAIL focus contrast tier=%d bg=%d tema=%d rgb=(%d,%d,%d) cp=%.2f\n",
+                  tierGlass, bi, temas[ti], px[0], px[1], px[2], cp);
+          return 1;
+        }
+      }
+    }
+  }
+
+  // 1b. Tier A soft-knee luminance monotonicity over 10 gray backdrop steps (0.0 .. 1.0).
+  {
+    double prevLum = -1.0;
+    for (int step = 0; step <= 10; step++) {
+      float g = (float)step / 10.0f;
+      gfx_novo_quadro();
+      glClearColor(g, g, g, 1.0f);
+      glClear(GL_COLOR_BUFFER_BIT);
+      setGlassState(dir, 1, 1, 0, 0);
+      gfx_material_tv(panel, 28.0f / panel.h, GFX_MAT_ILHA, 1.0f);
+      unsigned char px[4];
+      readCenter(panel, px);
+      double l = relLum(px);
+      if (l + 0.002 < prevLum) {
+        fprintf(stderr, "FAIL knee monotonicity step=%d g=%.1f luma=%.4f prev=%.4f\n",
+                step, g, l, prevLum);
+        return 1;
+      }
+      prevLum = l;
+    }
+  }
+
+  // 2. Tier C Solid Hierarchy: ILHA (#121316) < MODAL (#181A1F) < CONTROLE (#1C1D22)
+  //    < CONTROLE_ANINHADO (#24262C) < Focused Row (#2B2D34).
+  {
+    const int seq[4] = { GFX_MAT_ILHA, GFX_MAT_MODAL, GFX_MAT_CONTROLE, GFX_MAT_CONTROLE_ANINHADO };
+    unsigned char vals[5][4];
+    setGlassState(dir, 0, 0, 0, 0);
+    for (int i = 0; i < 4; i++) {
+      gfx_novo_quadro();
+      glClearColor(0, 0, 0, 1);
+      glClear(GL_COLOR_BUFFER_BIT);
+      gfx_material_tv(panel, 28.0f / panel.h, seq[i], 1.0f);
+      readCenter(panel, vals[i]);
+      assert(vals[i][3] == 255);
+    }
+    gfx_novo_quadro();
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    gfx_vidro_foco(row, 16.0f / row.h, 1.0f, 1.0f);
+    readCenter(row, vals[4]);
+    for (int i = 0; i < 4; i++) {
+      assert(vals[i][1] < vals[i + 1][1]);
+    }
+  }
+
+  // 3. Video hole safety: translucent over gfx_furo so video plane shows through.
+  for (int tierGlass = 0; tierGlass <= 1; tierGlass++) {
+    for (int ri = 0; ri < 4; ri++) {
+      int role = ri < 3 ? roles[ri] : GFX_MAT_CONTROLE;
+      gfx_novo_quadro();
+      glClearColor(0, 0, 0, 1);
+      glClear(GL_COLOR_BUFFER_BIT);
+      setGlassState(dir, tierGlass, 1, 0, 0);
+      gfx_furo(panel);
+      gfx_material_tv(panel, 28.0f / panel.h, role, 1.0f);
+      unsigned char px[4];
+      readCenter(panel, px);
+      double al = px[3] / 255.0;
+      if (al <= 0.35 || al >= 0.88) {
+        fprintf(stderr, "FAIL video hole alpha glass=%d role=%d alpha=%.3f\n", tierGlass, role, al);
+        return 1;
+      }
+    }
+  }
+
+  glDeleteFramebuffers(1, &fbo);
+  glDeleteTextures(1, &tex);
+  puts("material_tv_contraste: ok");
+  return 0;
+}

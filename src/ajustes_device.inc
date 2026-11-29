@@ -247,7 +247,8 @@ static void ajustesSnapshotAtual(void) {
     RES_ARQ_MIGRADA, "envio-151.txt", "trailer-1310.txt",
     "ajustesescala-203.txt", "ajustesescala-205.txt", "perfilfundo-20.txt",
     "aparencia-20.txt", "profundidade-205.txt", "idiomas-206.txt",
-    "memoriaimagens-205.txt", "efeitos720-205.txt", "ampliarUi-206.txt"
+    "memoriaimagens-205.txt", "efeitos720-205.txt", "ampliarUi-206.txt",
+    "contorno-21.txt"
   };
   for (size_t i = 0; i < sizeof markers / sizeof *markers; i++) {
     char *old = dados_ler(markers[i]);
@@ -276,6 +277,7 @@ static int ajustesDeviceAplicar(const char *json) {
       if (tail != f || num < INT_MIN || num > INT_MAX) continue;
       if (legacyOpacity && (num < 0 || num > 4)) continue;
       int next = legacyOpacity ? leg_opacidade_secundaria_migrar((int)num) : limita(i, (int)num);
+      if (i == AJ_VIDRO && next == 0 && layout_tv_ativo()) next = 2;
       if (next != valor[i]) { valor[i] = next; changed++; }
     }
     struct { const char *key; int *value; int min, max; } extra[] = {
