@@ -4173,6 +4173,19 @@ int ajustes_jellyfin_ligado(void) { return lig(AJ_JF_LIGADO) && jellyfin_disponi
 void ajustes_definir_servidores(int ligado) { valor[AJ_JF_LIGADO] = ligado ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); }
 void ajustes_definir_p2p_ligado(int ligado) { int a = valor[AJ_P2P_LIGADO]; valor[AJ_P2P_LIGADO] = ligado ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); riscoNotar(AJ_P2P_LIGADO, a); }
 
+// ENTRADA SEM PERFIL (Fluxo 00, login [spec]): enquanto o login desenha, o
+// destaque que a pessoa NAO escolheu (o dinamico de fabrica, que ali nao tem
+// arte para seguir, ou a reserva) e o $accent do Pencil (NV_C_ACCENT). Um tema
+// fixo escolhido continua valendo. Ligado e desligado em volta do desenho do
+// login (login_desenhar): nenhuma outra tela ve a diferenca.
+static int acentoEntrada;
+void ajustes_acento_entrada(int ligado) { acentoEntrada = ligado ? 1 : 0; }
+static int acentoEntradaPadrao(void) {
+  int i = valor[AJ_TEMA];
+  if (!acentoEntrada) return 0;
+  return temaEmReserva() || i < 0 || i >= AJ_N_TEMAS_OPC || !TEMA_ACENTO[i].fam;
+}
+
 // Cor do ANEL DE FOCO. Ver TEMA_ACENTO: um tema aqui e so isto.
 //
 // Com o tema dinamico, a cor e a que corviva_quadro ja calculou para ESTE
@@ -4180,6 +4193,7 @@ void ajustes_definir_p2p_ligado(int ligado) { int a = valor[AJ_P2P_LIGADO]; valo
 // chamam esta funcao, varias vezes por quadro: nenhuma conta mora aqui.
 void ajustes_acento(float *r, float *g, float *b) {
   int i = valor[AJ_TEMA];
+  if (acentoEntradaPadrao()) { corDeHex(NV_C_ACCENT >> 8, r, g, b); return; }
   if (temaEmReserva()) i = AJ_TEMA_RESERVA;
   else if (temaDinamico()) { corviva_acento(r, g, b); return; }
   if (i < 0 || i >= AJ_N_TEMAS_OPC || !TEMA_ACENTO[i].fam) i = AJ_TEMA_RESERVA;   // arquivo de outra versao
@@ -4259,6 +4273,17 @@ unsigned ajustes_tinta_sobre_acento(void) {
   static float ultimo[3] = { -1, -1, -1 };
   static unsigned tinta;
   int tema = temaFixoAtual();
+  if (acentoEntradaPadrao()) {
+    static unsigned tintaEntrada;
+    static int pronta;
+    if (!pronta) {
+      float fundo[3];
+      corDeHex(NV_C_ACCENT >> 8, &fundo[0], &fundo[1], &fundo[2]);
+      tintaEntrada = escolherTintaAcento(fundo);
+      pronta = 1;
+    }
+    return tintaEntrada;
+  }
   if (tema >= 0) return tintaAcentoFixo(tema);
   float fundo[3];
   ajustes_acento(&fundo[0], &fundo[1], &fundo[2]);
@@ -4280,6 +4305,7 @@ unsigned ajustes_tinta_preenchimento(int escuraLegada, int claraLegada) {
 float ajustes_acento_tinta(float *r, float *g, float *b) {
   int i = temaFixoAtual();
   ajustes_acento(r, g, b);
+  if (acentoEntradaPadrao()) return ajustes_tinta_sobre_acento() == (NV_C_ACCENT_INK >> 8) ? AJ_TINTA_ESCURA : 1.0f;
   // TINTA ESCURA NOS CLAROS (dono, 03/10/2026), no lugar da regra de 21/09 ("se
   // nao for branco o accent, a cor de texto tem que ser branca"), que punha
   // branco a 1,4:1 no Dourado. A familia de cada fixo esta na tabela; a de um
