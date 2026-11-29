@@ -285,6 +285,13 @@ ffmpeg -hide_banner -loglevel error -f lavfi -i 'color=size=16x16:rate=25:durati
   -map 0:v -map 1:a -c:v libx264 -bf 0 -g 25 -c:a ac3 -ar 48000 -b:a 64k -metadata:s:a:0 language=eng -shortest "$TMP/fill_jump_ext.mkv"
 ffmpeg -hide_banner -loglevel error -f lavfi -i 'color=c=red:size=16x16:rate=25:duration=500' -i "$TMP/fk_th.wav" \
   -map 0:v -map 1:a -c:v libx264 -bf 0 -g 25 -c:a eac3 -ar 48000 -b:a 64k -metadata:s:a:0 language=eng -shortest "$TMP/fill_jump_th.mkv"
+# A remux with 120 subtitle tracks (Fight Club had 65): the other version's
+# audio must still reach the audio menu.
+printf '1\n00:00:00,500 --> 00:00:01,500\nx\n' > "$TMP/one.srt"
+SUBMAPS=""; for i in $(seq 120); do SUBMAPS="$SUBMAPS -map 1:s"; done
+# shellcheck disable=SC2086
+ffmpeg -hide_banner -loglevel error -i "$TMP/main.mkv" -i "$TMP/one.srt" -map 0:v -map 0:a $SUBMAPS \
+  -c:v copy -c:a copy -c:s srt "$TMP/subs120.mkv"
 # Two English tracks (owner 09/11): the series memory keeps the chosen one.
 ffmpeg -hide_banner -loglevel error -f lavfi -i 'color=c=red:size=32x32:rate=25:duration=20' -i "$TMP/x_en.wav" -i "$TMP/x_ru.wav" \
   -map 0:v -map 1:a -map 2:a -t 20 -c:v libx264 -bf 0 -g 25 -c:a ac3 -ac 2 -ar 48000 -b:a 96k \
@@ -296,4 +303,4 @@ ffmpeg -hide_banner -loglevel error -i "$TMP/follow_th.mkv" -map 0 -c copy -meta
   "$TMP/main60.mkv" "$TMP/long.mkv" "$TMP/long_nocues.mkv" "$TMP/match_main.mkv" "$TMP/match_dub.mkv" \
   "$TMP/main.avi" "$TMP/other.avi" "$TMP/other.ts" "$TMP/xvid.avi" "$TMP/film.mkv" \
   "$TMP/cut_main.mkv" "$TMP/cut_dub.mkv" "$TMP/pal_dub.mkv" "$TMP/pair_dub.mkv" \
-  "$TMP/follow_ext.mkv" "$TMP/follow_th.mkv" "$TMP/lang_main.mkv" "$TMP/lang_pl.mkv" "$TMP/dub_ru.mkv" "$TMP/dub_pl.mkv" "$TMP/follow_ext_ru.mkv" "$TMP/follow_th_pl.mkv" "$TMP/shift_main.mkv" "$TMP/shift_dub.mkv" "$TMP/gap_main.mkv" "$TMP/gap_dub.mkv" "$TMP/two_en.mkv" "$TMP/step_main.mkv" "$TMP/step_dub.mkv" "$TMP/stereo_main.mkv" "$TMP/und_dub.mkv" "$TMP/follow_long_ext.mkv" "$TMP/follow_long_th.mkv" "$TMP/follow_jump_ext.mkv" "$TMP/follow_jump_th.mkv" "$TMP/fill_jump_ext.mkv" "$TMP/fill_jump_th.mkv"
+  "$TMP/follow_ext.mkv" "$TMP/follow_th.mkv" "$TMP/lang_main.mkv" "$TMP/lang_pl.mkv" "$TMP/dub_ru.mkv" "$TMP/dub_pl.mkv" "$TMP/follow_ext_ru.mkv" "$TMP/follow_th_pl.mkv" "$TMP/shift_main.mkv" "$TMP/shift_dub.mkv" "$TMP/gap_main.mkv" "$TMP/gap_dub.mkv" "$TMP/two_en.mkv" "$TMP/step_main.mkv" "$TMP/step_dub.mkv" "$TMP/stereo_main.mkv" "$TMP/und_dub.mkv" "$TMP/follow_long_ext.mkv" "$TMP/follow_long_th.mkv" "$TMP/follow_jump_ext.mkv" "$TMP/follow_jump_th.mkv" "$TMP/fill_jump_ext.mkv" "$TMP/fill_jump_th.mkv" "$TMP/subs120.mkv"

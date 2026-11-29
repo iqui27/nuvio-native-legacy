@@ -4,7 +4,11 @@
 #define NV_DTS_MEDIA_H
 #include <stddef.h>
 #include <stdint.h>
-#define DTS_TRACK_MAX 64
+/* A remux can carry 60+ subtitle tracks (Fight Club: 65). The last slots stay
+ * for audio, so subtitles never push the other version's tracks out of the
+ * audio menu. ~124 bytes a track. */
+#define DTS_TRACK_MAX 128
+#define DTS_TRACK_AUDIO_RESERVE 16
 enum { DTS_VIDEO = 1, DTS_AUDIO = 2, DTS_SUBTITLE = 3 };
 typedef struct {
   int stream_index, stream_id, kind, channels, forced;

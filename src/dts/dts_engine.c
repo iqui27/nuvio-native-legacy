@@ -2647,7 +2647,7 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
   if(e->fmt->duration==AV_NOPTS_VALUE || e->fmt->duration<=0)
     return fail(e,"Finite VOD duration required",0);
   e->info.audio_stream=e->info.video_stream=-1;
-  int external=dts_engine_external_active(e);
+  int external=dts_engine_external_active(e), unlisted=0;
   for(unsigned i=0;i<e->fmt->nb_streams;i++) {
     AVStream *s=e->fmt->streams[i]; AVCodecParameters *p=s->codecpar;
     if(av_packet_side_data_get(p->coded_side_data,p->nb_coded_side_data,AV_PKT_DATA_ENCRYPTION_INIT_INFO)
@@ -2662,14 +2662,17 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
     int kind=p->codec_type==AVMEDIA_TYPE_VIDEO?DTS_VIDEO:p->codec_type==AVMEDIA_TYPE_AUDIO?DTS_AUDIO:p->codec_type==AVMEDIA_TYPE_SUBTITLE?DTS_SUBTITLE:0;
     /* External audio: the main file's audio is never read or listed. */
     if(external && kind==DTS_AUDIO) { s->discard=AVDISCARD_ALL; continue; }
-    if(kind && e->info.n_tracks<DTS_TRACK_MAX) {
+    /* Subtitles leave the last slots to audio (the other version's tracks
+     * are appended after this list). */
+    if(kind && e->info.n_tracks<(kind==DTS_SUBTITLE?DTS_TRACK_MAX-DTS_TRACK_AUDIO_RESERVE:DTS_TRACK_MAX)) {
       DtsTrack *t=&e->info.tracks[e->info.n_tracks++]; t->kind=kind; t->stream_index=i; t->stream_id=s->id;
       t->channels=p->ch_layout.nb_channels; t->forced=!!(s->disposition&AV_DISPOSITION_FORCED);
       snprintf(t->codec,sizeof(t->codec),"%s",avcodec_get_name(p->codec_id));
       copy_metadata(t->language,sizeof(t->language),s->metadata,"language");
       copy_metadata(t->title,sizeof(t->title),s->metadata,"title");
-    }
+    } else if(kind) unlisted++;
   }
+  if(unlisted) { printf("[dts] %d track(s) over the list limit not listed (%d listed)\n",unlisted,e->info.n_tracks); fflush(stdout); }
   if(e->info.video_stream<0 || (!external && e->info.audio_stream<0)) return fail(e,"Selected DTS track or video absent",0);
 #ifdef NV_MP4_BD_TEST
   if(mp4_configure(e)<0)return -1;

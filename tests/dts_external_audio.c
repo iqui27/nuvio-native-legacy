@@ -230,7 +230,7 @@ static void *wake_when_waiting(void *arg) {
   return NULL;
 }
 int main(int argc, char **argv) {
-  assert(argc == 44);
+  assert(argc == 45);
   const char *main_file = argv[1], *other = argv[2], *dts_only = argv[3], *short_clip = argv[4], *mp4 = argv[5];
   const char *aac44 = argv[6], *main60 = argv[7], *long_idx = argv[8], *long_noidx = argv[9];
   const char *match_main = argv[10], *match_dub = argv[11];
@@ -243,7 +243,7 @@ int main(int argc, char **argv) {
   const char *stereo_main = argv[36], *und_dub = argv[37];
   const char *follow_long_ext = argv[38], *follow_long_th = argv[39];
   const char *follow_jump_ext = argv[40], *follow_jump_th = argv[41];
-  const char *fill_jump_ext = argv[42], *fill_jump_th = argv[43];
+  const char *fill_jump_ext = argv[42], *fill_jump_th = argv[43], *subs120 = argv[44];
   dts_engine_set_lang_match(lang_match);
   load_refs(other, "pol");
 
@@ -968,6 +968,20 @@ int main(int argc, char **argv) {
     assert(!strcmp(chosen, hint ? "Commentary" : "Main"));
     dts_engine_destroy(e);
   }
+  /* 120 subtitle tracks in this file: subtitles stop short of the reserve and
+   * both audio tracks of the other version are still listed. */
+  e = dts_engine_create();
+  dts_engine_external_audio(e, two_en, HEADERS, "en", 0);
+  assert(dts_engine_open(e, subs120, HEADERS, -1, 0, 0) == 0);
+  { const DtsMediaInfo *in = dts_engine_info(e);
+    int nsub = 0, naud = 0;
+    for (int i = 0; i < in->n_tracks; i++) {
+      nsub += in->tracks[i].kind == DTS_SUBTITLE;
+      naud += in->tracks[i].kind == DTS_AUDIO && in->tracks[i].stream_index >= DTS_ENGINE_EXTERNAL_STREAM;
+    }
+    fprintf(stderr, "120 subtitle tracks: %d subtitles, %d audio of the other version listed\n", nsub, naud);
+    assert(nsub >= 70 && nsub == DTS_TRACK_MAX - DTS_TRACK_AUDIO_RESERVE - 1 && naud == 2); }
+  dts_engine_destroy(e);
   /* A gap 0.6 s longer in the other version at 70 s: the follow moves the
    * sync there by itself (event 4), no switch to this file's audio. */
   e = dts_engine_create();
