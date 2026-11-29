@@ -12,6 +12,17 @@
 //      tela; e "cancelar": Back durante "Entrando…" contra um servidor LENTO
 //      que responderia 200 — a resposta tardia e descartada (nem sessao, nem
 //      frase de erro) e o proximo pedido sai normalmente.
+//   6. (revisao C do Lote 1) RESULTADO TARDIO NUNCA GRAVA, com o servidor
+//      segurando UM pedido num portao (ctl/portao -> ctl/recebido -> ctl/libera):
+//      email_ab      A no ar; Back; B enfileirado ANTES de liberar A: o servidor
+//                    recebe o e-mail e a senha de B, a sessao gravada e a de B;
+//      qr_email      troca do QR (200) retida; envio do e-mail B: a troca e
+//                    descartada e B entra;
+//      qr_email_back troca retida; envio do e-mail; Back: nada gravado;
+//      email_qr      e-mail A retido; Back; QR novo: A descartado, QR segue;
+//      qr_expirado   poll "expired" antes do prazo local: motivo EXPIRADO_REMOTO;
+//      qr_pendente   poll "pending" ate o prazo local: motivo EXPIRADO_LOCAL;
+//      qr_rede       servidor fora: motivo REDE, nunca "expirou".
 #include "sessao.h"
 #include "nuvem.h"
 #include <stdio.h>
@@ -46,6 +57,135 @@ static int falhas;
 static void confere(const char *d, int ok) {
   printf("  %-66s %s\n", d, ok ? "ok" : "FALHOU");
   if (!ok) falhas++;
+}
+
+static const char *ctl(void) { const char *d = getenv("NV_T_CTL"); return d && *d ? d : "."; }
+static void ctlEscrever(const char *nome, const char *txt) {
+  char c[700]; FILE *f;
+  snprintf(c, sizeof c, "%s/%s", ctl(), nome);
+  f = fopen(c, "w"); if (f) { fputs(txt, f); fclose(f); }
+}
+static int ctlExiste(const char *nome) {
+  char c[700]; snprintf(c, sizeof c, "%s/%s", ctl(), nome); return access(c, F_OK) == 0;
+}
+static void ctlModo(const char *m) { ctlEscrever("modo", m); }
+// Segura o proximo pedido cujo caminho contem `trecho`.
+static void portao(const char *trecho) { ctlEscrever("portao", trecho); }
+static int esperarRecebido(unsigned *agora) {
+  int i;
+  for (i = 0; i < 3000 && !ctlExiste("recebido"); i++) { sessao_passo(*agora += 20); usleep(2000); }
+  return ctlExiste("recebido");
+}
+static void liberar(void) { ctlEscrever("libera", "1"); }
+static void bombear(unsigned *agora, int ms) {
+  int i;
+  for (i = 0; i < ms / 2; i++) { sessao_passo(*agora += 20); usleep(2000); }
+}
+static int sessaoGravadaDe(const char *conta) {
+  char *b = dados_ler("sessao.txt"), r[40];
+  int ok;
+  snprintf(r, sizeof r, "\nrefresh-%s\n0\n", conta);
+  ok = b && strstr(b, r) != NULL;
+  free(b);
+  return ok;
+}
+static int nadaGravadoDe(const char *conta) {
+  char *b = dados_ler("sessao.txt"), r[40];
+  int ok;
+  snprintf(r, sizeof r, "refresh-%s", conta);
+  ok = !b || !strstr(b, r);
+  free(b);
+  return ok;
+}
+// QR ate AGUARDANDO (anonima + pedido do codigo).
+static int qrAguardando(unsigned *agora) {
+  int i;
+  sessao_login_comecar();
+  for (i = 0; i < 3000 && sessao_estado() == SES_PEDINDO; i++) { sessao_passo(*agora += 20); usleep(2000); }
+  return sessao_estado() == SES_AGUARDANDO;
+}
+
+static void casoEmailAB(unsigned *agora) {
+  int i;
+  portao("grant_type=password");
+  sessao_login_email("a@exemplo.test", "senhaA");
+  confere("A: recebido pelo servidor (retido no portao)", esperarRecebido(agora));
+  sessao_login_email_cancelar();
+  confere("Back: estado DESLOGADO com A ainda no ar", sessao_estado() == SES_DESLOGADO);
+  sessao_login_email("b@exemplo.test", "senhaB");
+  confere("B enfileirado antes de A voltar", sessao_estado() == SES_EMAIL);
+  liberar();
+  for (i = 0; i < 4000 && !sessao_logada(); i++) { sessao_passo(*agora += 20); usleep(1000); }
+  confere("B conclui: logado como uB", sessao_logada() && !strcmp(sessao_usuario(), "uB"));
+  confere("sessao gravada e a de B", sessaoGravadaDe("uB"));
+  confere("tokens/conta de A nunca gravados", nadaGravadoDe("uA"));
+}
+
+static void casoQrEmail(unsigned *agora, int back) {
+  int i;
+  confere("QR: codigo recebido (AGUARDANDO)", qrAguardando(agora));
+  portao("tv-logins-exchange");
+  confere("troca do QR (200) retida no portao", esperarRecebido(agora));
+  sessao_login_email("b@exemplo.test", "senhaB");
+  confere("envio do e-mail com a troca no ar", sessao_estado() == SES_EMAIL);
+  if (back) {
+    sessao_login_email_cancelar();
+    confere("Back: DESLOGADO", sessao_estado() == SES_DESLOGADO);
+  }
+  liberar();
+  if (back) {
+    bombear(agora, 1500);
+    confere("troca tardia descartada: nao logado", !sessao_logada() && sessao_estado() != SES_LOGADO);
+    confere("nada gravado da conta do QR", nadaGravadoDe("uQ"));
+    confere("estado continua o do Back (DESLOGADO)", sessao_estado() == SES_DESLOGADO);
+  } else {
+    for (i = 0; i < 4000 && !sessao_logada(); i++) { sessao_passo(*agora += 20); usleep(1000); }
+    bombear(agora, 200);
+    confere("o e-mail conclui: logado como uB, nao uQ", sessao_logada() && !strcmp(sessao_usuario(), "uB"));
+    confere("sessao gravada e a de B", sessaoGravadaDe("uB"));
+    confere("nada gravado da conta do QR", nadaGravadoDe("uQ"));
+  }
+}
+
+static void casoEmailQr(unsigned *agora) {
+  ctlModo("qr_pendente");
+  portao("grant_type=password");
+  sessao_login_email("a@exemplo.test", "senhaA");
+  confere("e-mail A retido no portao", esperarRecebido(agora));
+  sessao_login_email_cancelar();
+  sessao_login_comecar();
+  confere("Back e QR novo: PEDINDO com A no ar", sessao_estado() == SES_PEDINDO);
+  liberar();
+  bombear(agora, 1500);
+  confere("A tardio descartado: nao logado", !sessao_logada());
+  confere("nada gravado da conta A", nadaGravadoDe("uA"));
+  confere("o QR seguiu: AGUARDANDO com codigo", sessao_estado() == SES_AGUARDANDO && sessao_codigo()[0]);
+}
+
+static void casoQrMotivo(unsigned *agora, const char *caso) {
+  int i;
+  if (!strcmp(caso, "qr_rede")) {
+    sessao_login_comecar();
+    for (i = 0; i < 3000 && sessao_estado() == SES_PEDINDO; i++) { sessao_passo(*agora += 20); usleep(2000); }
+    confere("rede: SES_ERRO", sessao_estado() == SES_ERRO);
+    confere("rede: motivo REDE, nao expirou", sessao_qr_motivo() == SES_QR_REDE && !sessao_qr_expirou());
+    return;
+  }
+  confere("QR: AGUARDANDO", qrAguardando(agora));
+  if (!strcmp(caso, "qr_expirado")) {
+    for (i = 0; i < 3000 && sessao_estado() == SES_AGUARDANDO; i++) { sessao_passo(*agora += 20); usleep(2000); }
+    confere("remoto: SES_ERRO bem antes do prazo local", sessao_estado() == SES_ERRO && *agora < 600000u);
+    confere("remoto: motivo EXPIRADO_REMOTO e expirou", sessao_qr_motivo() == SES_QR_EXPIRADO_REMOTO &&
+                                                        sessao_qr_expirou());
+  } else {
+    bombear(agora, 200);
+    confere("pendente: continua AGUARDANDO", sessao_estado() == SES_AGUARDANDO);
+    sessao_passo(*agora += 600001u);
+    confere("local: SES_ERRO no prazo", sessao_estado() == SES_ERRO);
+    confere("local: motivo EXPIRADO_LOCAL e expirou", sessao_qr_motivo() == SES_QR_EXPIRADO_LOCAL &&
+                                                      sessao_qr_expirou());
+  }
+  confere("sem conta gravada", !sessao_logada() && nadaGravadoDe("uQ"));
 }
 
 static SesEmailErro classeEsperada(const char *caso) {
@@ -104,6 +244,11 @@ int main(int argc, char **argv) {
   confere("pacote com servidor (falso) configurado", nuvem_pronta());
   if (!strcmp(caso, "classes")) { tabelaClasses(); goto fim; }
   if (!strcmp(caso, "lento")) { casoCancelar(&agora); goto fim; }
+  if (!strcmp(caso, "email_ab")) { casoEmailAB(&agora); goto fim; }
+  if (!strcmp(caso, "qr_email")) { ctlModo("qr"); casoQrEmail(&agora, 0); goto fim; }
+  if (!strcmp(caso, "qr_email_back")) { ctlModo("qr"); casoQrEmail(&agora, 1); goto fim; }
+  if (!strcmp(caso, "email_qr")) { casoEmailQr(&agora); goto fim; }
+  if (!strncmp(caso, "qr_", 3)) { casoQrMotivo(&agora, caso); goto fim; }
   // Senha com aspas, barra e acento: o corpo tem de sair JSON valido.
   sessao_login_email("pessoa@exemplo.test", "s3nh\"a\\fals@-ção");
   confere("pedido em andamento", sessao_estado() == SES_EMAIL);
