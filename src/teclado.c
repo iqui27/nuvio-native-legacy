@@ -144,15 +144,15 @@ static int semCel;
 // com cada combinacao.
 static int forcaIme = -1, forcaVoz = -1, forcaCel = -1;
 void teclado_teste_modos(int ime, int voz, int cel) { forcaIme = ime; forcaVoz = voz; forcaCel = cel; }
-static int ehSenha;
+static int ehSenha, ehSegredo;
 // Campo de senha onde o teclado do sistema nao sabe o modo senha (host antigo do
 // .tpk): a senha nao vai a um campo comum com previsao, fica na grade do app.
 static int senhaSemIme(void) { return ehSenha && !st_ime_senha_ok(); }
-static int imeOk(void) { return forcaIme >= 0 ? forcaIme : st_ime_disponivel() && !senhaSemIme(); }
+static int imeOk(void) { return !ehSegredo && (forcaIme >= 0 ? forcaIme : st_ime_disponivel() && !senhaSemIme()); }
 // No .tpk a voz e o botao de microfone das BUSCAS (teclado da Samsung, Voz.cs):
 // o teclado modal (chaves, nomes) fica sem o "Falar".
 static int vozOk(void) {
-  return forcaVoz >= 0 ? forcaVoz : st_voz_disponivel() && !texto_sistema_voz_pelo_teclado();
+  return !ehSegredo && (forcaVoz >= 0 ? forcaVoz : st_voz_disponivel() && !texto_sistema_voz_pelo_teclado());
 }
 static int celOk(void) { return (forcaCel >= 0 ? forcaCel : celb_digitar_disponivel()) && !semCel; }
 // Ajuste "Teclado" (Android): 0 automatico, 1 so a grade do app, 2 o teclado do
@@ -345,7 +345,7 @@ static int fileirasChar(void) { return nFileiras - 1 - ((nAtalhos || emCamadas) 
 static int ehChar(int f) { return f >= 0 && f < fileirasChar(); }
 static int ehAtalho(int f) { return nAtalhos && f == fileirasChar(); }
 static int ehCamadas(int f) { return emCamadas && f == fileirasChar(); }
-static int colunaPronto(void) { return ehSenha ? 3 : 2; }
+static int colunaPronto(void) { return (ehSenha && !ehSegredo) ? 3 : 2; }
 
 // A letra como sai AGORA: na caixa pedida se o alfabeto a tiver, senao na que
 // ele tem. Nunca devolve o que nao esta no alfabeto.
@@ -471,15 +471,15 @@ static void teRefluir(void) {
 static void abrirImeAgora(void);
 void teclado_tipo(int tipo) {
   tipoIme = tipo == TECLADO_TIPO_EMAIL ? ST_IME_EMAIL : tipo == TECLADO_TIPO_SENHA ? ST_IME_SENHA : ST_IME_TEXTO;
-  ehSenha = tipo == TECLADO_TIPO_SENHA;
+  ehSenha = tipo == TECLADO_TIPO_SENHA || ehSegredo;
   mascarar = ehSenha;
-  semCel = tipo == TECLADO_TIPO_EMAIL || tipo == TECLADO_TIPO_SENHA;
+  semCel = tipo == TECLADO_TIPO_EMAIL || ehSenha;
   // 13 colunas (a-m / n-z / 0-9@._ / -+) + atalhos: 6 fileiras, a altura
   // do teclado padrao, em vez de 8 de 6 colunas.
-  if (tipo == TECLADO_TIPO_EMAIL) teMontar(1);
+  if (tipo == TECLADO_TIPO_EMAIL && !ehSegredo) teMontar(1);
   // Senha sem o modo senha do teclado do sistema: nada de abrir o IME pendente,
   // e o foco desce para a grade (a barra ficou so com o campo).
-  if (senhaSemIme()) {
+  if (senhaSemIme() || ehSegredo) {
     pendIme = 0;
     if (fileira < 0) { fileira = 0; coluna = 0; }
   }
@@ -491,7 +491,21 @@ void teclado_tipo(int tipo) {
     abrirImeAgora();
   }
 }
-void teclado_mascarar(int liga) { mascarar = liga != 0; }
+void teclado_mascarar(int liga) { mascarar = ehSegredo ? 1 : (liga != 0); }
+void teclado_segredo(int liga) {
+  ehSegredo = liga != 0;
+  if (ehSegredo) {
+    ehSenha = 1;
+    mascarar = 1;
+    semCel = 1;
+    pendIme = 0;
+    tipoIme = ST_IME_TEXTO;
+    if (fileira < 0) { fileira = 0; coluna = 0; }
+#if defined(NV_DESKTOP_UI) && defined(__APPLE__)
+    nativoPend = 0;
+#endif
+  }
+}
 int  teclado_mascarado(void) { return mascarar; }
 
 const char *teclado_alfabeto(void) { return ALFABETO; }
@@ -589,7 +603,7 @@ void teclado_abrir_com(const char *titulo, const char *dica, int max,
 #endif
   alfabetoAtual = (alfabeto && *alfabeto) ? alfabeto : NULL;
   celb_fechar_dono(CELB_TECLADO);   // reabrir por cima nao herda o QR da anterior
-  mascarar = 0; tipoIme = ST_IME_TEXTO; ehSenha = 0; semCel = 0; pendIme = 0; aceitaUtf8 = 0;
+  mascarar = 0; tipoIme = ST_IME_TEXTO; ehSenha = 0; ehSegredo = 0; semCel = 0; pendIme = 0; aceitaUtf8 = 0;
   // Uma abertura consome o modo pedido: a proxima volta a modal central.
   folhaDireita = folhaDireitaPend == 1; folhaDireitaPend = 0;
   teMontar(0);
@@ -772,7 +786,7 @@ static void focarTecla(int f, int c) {
 // sinais costuma ter menos fileiras que a de letras, e a navegacao pula as
 // vazias (proxFileira) em vez de pousar numa celula que nao existe.
 static int colunasDe(int f) {
-  if (f >= nFileiras - 1) return ehSenha ? 4 : 3;   // apagar / limpar / (mostrar) / pronto
+  if (f >= nFileiras - 1) return (ehSenha && !ehSegredo) ? 4 : 3;   // apagar / limpar / (mostrar) / pronto
   if (ehAtalho(f)) return nAtalhos;
   if (ehCamadas(f)) return nTeclasCam;
   return f >= 0 ? nCel[camada][f] : 0;
@@ -824,7 +838,7 @@ static GfxRect retangulo(int f, int c) {
 static const char *rotuloExtra(int c) {
   if (c == 0) return "apagar";
   if (c == 1) return "limpar";
-  if (ehSenha && c == 2) return mascarar ? "mostrar" : "ocultar";
+  if (ehSenha && !ehSegredo && c == 2) return mascarar ? "mostrar" : "ocultar";
   return "Concluir";
 }
 
@@ -853,7 +867,7 @@ static void aplicar(void) {
   // Apagar tira UM caractere (nao um byte: o texto pode ter UTF-8), o de antes do cursor.
   if (coluna == 0) { n = (int)busca_apagar_antes(texto, (size_t)n, &cursorApp); return; }
   if (coluna == 1) { n = 0; texto[0] = 0; cursorApp = -1; return; }
-  if (ehSenha && coluna == 2) { mascarar = !mascarar; return; }
+  if (ehSenha && !ehSegredo && coluna == 2) { mascarar = !mascarar; return; }
   // Preserve clearing an existing field; optional fields may also explicitly
   // confirm an empty value when they opened empty. Pairing remains nonempty.
   if (n < 1 && !abriuComValor && !confirmarVazio) return;
@@ -895,7 +909,7 @@ static void deAcionar(int id, int b) {
   (void)b;
   if (!aberto) return;
   if (id == TE_D_CANCELAR) fechar(TECLADO_CANCELOU);
-  else if (id == TE_D_MASCARA && ehSenha) mascarar = !mascarar;
+  else if (id == TE_D_MASCARA && ehSenha && !ehSegredo) mascarar = !mascarar;
   else if (id == TE_D_PRONTO) deConcluir();
 }
 // Click in the field: caret at the nearest character boundary.
@@ -939,7 +953,7 @@ static void deEvento(const SDL_Event *e) {
     static const int ordem[] = { TE_D_CAMPO, TE_D_MASCARA, TE_D_CANCELAR, TE_D_PRONTO };
     int i = 0, d = sh ? 3 : 1;
     while (ordem[i] != deFoco) i++;
-    do i = (i + d) % 4; while (ordem[i] == TE_D_MASCARA && !ehSenha);
+    do i = (i + d) % 4; while (ordem[i] == TE_D_MASCARA && (!ehSenha || ehSegredo));
     deFoco = ordem[i]; return;
   }
   if (cmd && k == SDLK_a) { deAncora = 0; deCaret = n; return; }
@@ -1323,7 +1337,7 @@ static TePhoneLayout tePhoneMedir(void) {
       tePhoneFileira(&l, &y, ids, s, k); }
     { int ids[3] = { TE_P_APAGAR, TE_P_LIMPAR, TE_P_MASCARA };
       const char *s[3] = { "apagar", "limpar", mascarar ? "mostrar" : "ocultar" };
-      tePhoneFileira(&l, &y, ids, s, ehSenha ? 3 : 2); }
+      tePhoneFileira(&l, &y, ids, s, (ehSenha && !ehSegredo) ? 3 : 2); }
     if (nAtalhos) {
       int ids[4]; const char *s[4];
       for (int i = 0; i < nAtalhos; i++) { ids[i] = TE_P_ATALHO + i; s[i] = ATALHOS_EMAIL[i]; }
@@ -1361,7 +1375,7 @@ static int tePhoneValido(int id) {
   if (!aberto || !teTelefoneIme() || tePhoneNativo()) return 0;
   if (id == TE_P_FALAR) return vozOk();
   if (id == TE_P_CEL) return celOk();
-  if (id == TE_P_MASCARA) return ehSenha;
+  if (id == TE_P_MASCARA) return ehSenha && !ehSegredo;
   if (id >= TE_P_ATALHO) return id < TE_P_ATALHO + nAtalhos;
   return id == TE_P_CAMPO || id == TE_P_APAGAR || id == TE_P_LIMPAR ||
          id == TE_P_PRONTO || id == TE_P_CANCELAR;
@@ -1626,7 +1640,7 @@ static void deDesenhar(Uint32 agora) {
   { float xd = px + pw - 48.0f;
     xd = deBotao("Concluir", xd, y, TE_D_PRONTO, n > 0 || abriuComValor || confirmarVazio, a) - 14.0f;
     deBotao("Cancelar", xd, y, TE_D_CANCELAR, 1, a);
-    if (ehSenha) {
+    if (ehSenha && !ehSegredo) {
       TxtLinha t = txt_linha(TXT_ILHA_SEG, mascarar ? "mostrar" : "ocultar", 243, 242, 239, 255);
       deBotao(mascarar ? "mostrar" : "ocultar", x + t.w + 48.0f, y, TE_D_MASCARA, 1, a);
     } }

@@ -6,7 +6,7 @@
 // e `fp` (16 primeiros hex do SHA-256 dele).
 //
 // Modulo puro: sem SDL, sem rede, sem dados.h, sem alocacao dinamica e sem
-// _Thread_local (seguro no carregador ELF proprio do TPK40).
+// armazenamento por thread (seguro no carregador ELF proprio do TPK40).
 //
 // Teto: <= FAROL_JSON_MAX (35 000 bytes). Quando o anel cheio ultrapassaria o
 // teto (ou o buffer do chamador), descarta os eventos mais antigos de `linha`

@@ -1,5 +1,5 @@
 // FAROLCONSENTUI — tela "Vai junto / Nunca vai" do gosto (issue 53).
-// Zero _Thread_local; zero log com URL/token/titulo/perfil.
+// Zero armazenamento por thread; zero log com URL/token/titulo/perfil.
 #include "farolconsentui.h"
 #include "farolconsent.h"
 #include "farolcompor.h"

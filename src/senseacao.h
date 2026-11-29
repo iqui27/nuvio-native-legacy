@@ -37,7 +37,11 @@ typedef enum {
   SENSE_B_FICHA,
   SENSE_B_TITULOS,
   SENSE_B_COMPARAR,
-  SENSE_B_ACAO
+  SENSE_B_ACAO,
+  SENSE_B_ESCOLHA5,
+  SENSE_B_SOFA,
+  SENSE_B_TV,
+  SENSE_B_MIX
 } SenseBlocoTipo;
 
 typedef enum {
@@ -47,8 +51,34 @@ typedef enum {
   SENSE_AC_CRIAR_FILEIRA,
   SENSE_AC_MUDAR_AJUSTE,
   SENSE_AC_ABRIR_TELA,
-  SENSE_AC_DIAGNOSTICAR
+  SENSE_AC_DIAGNOSTICAR,
+  SENSE_AC_RETOMAR_ADDON,
+  SENSE_AC_AVALIAR_TV,
+  SENSE_AC_CALIBRAR_CINCO,
+  SENSE_AC_SOFA,
+  SENSE_AC_FAMILIA,
+  SENSE_AC_REGRAS,
+  SENSE_AC_MIX
 } SenseAcaoTipo;
+
+typedef enum {
+  SENSE_PED_NENHUM = 0,
+  SENSE_PED_SAUDE,
+  SENSE_PED_SAUDE_DEBRID,
+  SENSE_PED_AVALIAR_TV,
+  SENSE_PED_ESCOLHA5,
+  SENSE_PED_SOFA,
+  SENSE_PED_FAMILIA,
+  SENSE_PED_REGRAS,
+  SENSE_PED_MIX
+} SensePedidoLocalTipo;
+
+typedef struct {
+  SensePedidoLocalTipo tipo;
+  int                  arg;
+  char                 chave[64];
+  char                 frase[160];
+} SensePedidoLocal;
 
 typedef struct {
   char imdb[64];
@@ -61,6 +91,10 @@ typedef struct {
   char sinopse[320];
   char motivo[160];
   int  catIndice;
+  int  temporada;
+  int  episodio;
+  char epVid[64];
+  char epNome[120];
 } SenseTitulo;
 
 typedef struct {
@@ -103,8 +137,61 @@ void        senseacao_cancelar(void);
 void        senseacao_limpar(void);
 
 uint64_t    senseacao_pedir(const char *frase);
+uint64_t    senseacao_pedir_local(SensePedidoLocal pedido);
 void        senseacao_resolver_local(const char *frase, SenseResposta *out);
 SenseEstado senseacao_estado(SenseResposta *out);
+
+int         senseacao_pagina_atual(void);
+int         senseacao_pagina_total(void);
+int         senseacao_pagina_mover(int delta);
+int         senseacao_retomar_addon(const char *chave);
+
+// Fluxo interativo "Escolha 5 para comecar" (Onda 3 B).
+int         senseacao_escolha5_ativo(void);
+int         senseacao_escolha5_contagem(void);
+int         senseacao_escolha5_selecionado(const char *tipo, const char *imdb);
+int         senseacao_escolha5_alternar(const char *tipo, const char *imdb);
+int         senseacao_escolha5_concluir(void);
+void        senseacao_escolha5_descartar(void);
+
+// Fluxo interativo "Quem esta no sofa?" e "Noite em familia" (Onda 3 C).
+int         senseacao_sofa_ativo(void);
+int         senseacao_sofa_slot_n(void);
+int         senseacao_sofa_slot(int pos, int *indiceOut, char *nomeOut,
+                                size_t cap, int *estadoOut, int *selOut);
+int         senseacao_sofa_selecionado(int indice);
+int         senseacao_sofa_contagem(void);
+int         senseacao_sofa_alternar(int indice);
+int         senseacao_sofa_combinar(void);
+int         senseacao_sofa_encerrar(void);
+void        senseacao_sofa_descartar(void);
+
+// Avaliacao da TV e aplicacao/desfazer atomica de ajustes (Onda 3 E).
+int         senseacao_tv_ativo(void);
+int         senseacao_tv_aplicado(void);
+int         senseacao_tv_proposta_n(void);
+int         senseacao_tv_proposta_linha(int pos, char *dst, size_t cap);
+int         senseacao_tv_linha_n(void);
+int         senseacao_tv_linha(int pos, char *nomeOut, size_t nomeCap,
+                               char *resOut, size_t resCap,
+                               char *valOut, size_t valCap,
+                               char *justOut, size_t justCap,
+                               int *estadoOut);
+int         senseacao_tv_aplicar(void);
+int         senseacao_tv_desfazer_tudo(void);
+void        senseacao_tv_descartar(void);
+
+// Mixes reais (Onda 3 Lote F2).
+int         senseacao_mix_ativo(void);
+int         senseacao_mix_tipo(void);
+int         senseacao_mix_fixado(void);
+int         senseacao_mix_sortear_outro(void);
+int         senseacao_mix_trocar_tipo(int mixTipo);
+int         senseacao_mix_fixar_home(void);
+int         senseacao_mix_desfazer_fixar(void);
+int         senseacao_mix_revalidar_titulo(int slotIdx, int *catIdxOut,
+                                           int *tempOut, int *epOut);
+void        senseacao_mix_descartar(void);
 
 int         senseacao_executar_acao(SenseResposta *resp);
 int         senseacao_desfazer(void);

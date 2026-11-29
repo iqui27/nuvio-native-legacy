@@ -401,7 +401,107 @@
   X(SENSE_OV_SUG2) \
   X(SENSE_OV_SUG3) \
   X(SENSE_OV_SUG4) \
-  X(SENSE_OV_SUG5)
+  X(SENSE_OV_SUG5) \
+  X(SENSE_PAG_ANTERIOR) \
+  X(SENSE_PAG_SEGUINTE) \
+  X(SENSE_PAG_CONTAGEM) \
+  X(SENSE_SEM_RESULTADOS) \
+  X(SENSE_DADOS_MUDARAM) \
+  X(SENSE_FALHA_GRAVAR) \
+  X(SENSE_SAUDE_ADDONS) \
+  X(SENSE_SAUDE_DEBRIDS) \
+  X(SENSE_SAUDE_OK) \
+  X(SENSE_SAUDE_LENTO) \
+  X(SENSE_SAUDE_FORA) \
+  X(SENSE_SAUDE_SEM_MEDIDA) \
+  X(SENSE_SAUDE_MEDIANA_MS) \
+  X(SENSE_SAUDE_QUARENTENA_RESTA) \
+  X(SENSE_SAUDE_RETOMAR) \
+  X(SENSE_SAUDE_DESLIGADO) \
+  X(SENSE_SAUDE_NAO_CONFIGURADO) \
+  X(SENSE_SAUDE_OFFLINE) \
+  X(SENSE_SAUDE_NAO_APLICA) \
+  X(SENSE_SAUDE_NENHUM_LENTO) \
+  X(SENSE_TV_AVALIAR) \
+  X(SENSE_SOFA_QUEM) \
+  X(SENSE_SOFA_COMBINAR) \
+  X(SENSE_SOFA_MINIMO) \
+  X(SENSE_SOFA_PROTEGIDO) \
+  X(SENSE_SOFA_SEM_GOSTO) \
+  X(SENSE_SOFA_COMBINA_DOIS) \
+  X(SENSE_SOFA_COMBINA_MAIS) \
+  X(SENSE_SOFA_ENCERRAR) \
+  X(SENSE_FAMILIA_NOITE) \
+  X(SENSE_FAMILIA_ATIVA) \
+  X(SENSE_FAMILIA_ENCERRADA) \
+  X(SENSE_REGRAS_TITULO) \
+  X(SENSE_REGRA_SEM_TERROR) \
+  X(SENSE_REGRA_ATE_105) \
+  X(SENSE_REGRA_SEM_ANIME) \
+  X(SENSE_REGRA_SEM_SERIES_LONGAS) \
+  X(SENSE_REGRA_PREFIRO_DUBLADO) \
+  X(SENSE_REGRA_FRASE) \
+  X(SENSE_REGRA_EDITAR) \
+  X(SENSE_REGRA_APAGAR) \
+  X(SENSE_REGRA_SALVAR) \
+  X(SENSE_REGRA_NAO_ENTENDIDA) \
+  X(SENSE_REGRA_APLICADA) \
+  X(SENSE_REGRA_GENERO_EXCLUIR) \
+  X(SENSE_REGRA_GENERO_PREFERIR) \
+  X(SENSE_REGRA_MINUTOS) \
+  X(SENSE_REGRA_TEMPORADAS) \
+  X(SENSE_TV_FORMATOS) \
+  X(SENSE_TV_VIDEO) \
+  X(SENSE_TV_HDR_DV) \
+  X(SENSE_TV_AUDIO) \
+  X(SENSE_TV_DTS_ATMOS) \
+  X(SENSE_TV_RAM_GPU) \
+  X(SENSE_TV_REDE) \
+  X(SENSE_TV_ADDONS) \
+  X(SENSE_TV_CONFIRMADO) \
+  X(SENSE_TV_INDISPONIVEL) \
+  X(SENSE_TV_NAO_MEDIDO) \
+  X(SENSE_TV_EVID_BACKEND) \
+  X(SENSE_TV_EVID_REPRODUCAO) \
+  X(SENSE_TV_EVID_CONVERSAO) \
+  X(SENSE_TV_EVID_REDE) \
+  X(SENSE_TV_RAM_MB) \
+  X(SENSE_TV_GPU_NIVEL) \
+  X(SENSE_TV_PROPOSTA) \
+  X(SENSE_TV_MUDANCA) \
+  X(SENSE_TV_SEM_AJUSTES) \
+  X(SENSE_TV_APLICAR) \
+  X(SENSE_TV_DESFAZER_TUDO) \
+  X(SENSE_TV_CONFLITO) \
+  X(SENSE_BYOK_PROVEDOR) \
+  X(SENSE_BYOK_SERVIDOR) \
+  X(SENSE_BYOK_GEMINI) \
+  X(SENSE_BYOK_OPENAI) \
+  X(SENSE_BYOK_CLAUDE) \
+  X(SENSE_BYOK_GROQ) \
+  X(SENSE_BYOK_CHAVE) \
+  X(SENSE_BYOK_SO_NESTA_TV) \
+  X(SENSE_BYOK_CONFIGURADA) \
+  X(SENSE_BYOK_INSERIR) \
+  X(SENSE_BYOK_SUBSTITUIR) \
+  X(SENSE_BYOK_APAGAR) \
+  X(SENSE_BYOK_TECLADO) \
+  X(SENSE_BYOK_QR) \
+  X(SENSE_BYOK_IPC) \
+  X(SENSE_BYOK_QR_INDISPONIVEL) \
+  X(SENSE_BYOK_EXPIRADO) \
+  X(SENSE_BYOK_INVALIDA) \
+  X(SENSE_BYOK_RESPOSTA_LOCAL) \
+  X(SENSE_MIX_TITULO) \
+  X(SENSE_MIX_COMEDIA) \
+  X(SENSE_MIX_ANOS_90) \
+  X(SENSE_MIX_SERIES) \
+  X(SENSE_MIX_EPISODIO) \
+  X(SENSE_MIX_SORTEAR_OUTRO) \
+  X(SENSE_MIX_FIXAR_HOME) \
+  X(SENSE_MIX_FIXADO) \
+  X(SENSE_MIX_HOME_CHEIA) \
+  X(SENSE_MIX_SEM_CANDIDATOS)
 
 // Textos longos de ajuda, guia e consentimento (quebrados em multiplas linhas
 // por txt_bloco; fora de FAROL_FRASES porque nao sao falas curtas de 62 chars
@@ -852,6 +952,114 @@
 #define FT_SENSE_OV_SUG3            "Criar fileira de suspense na Home"
 #define FT_SENSE_OV_SUG4            "Como configurar legendas?"
 #define FT_SENSE_OV_SUG5            "Ativar Dolby Vision"
+#define FT_SENSE_PAG_ANTERIOR          "Página anterior"        // ja existe
+#define FT_SENSE_PAG_SEGUINTE          "Página seguinte"        // ja existe
+#define FT_SENSE_PAG_CONTAGEM          "Página %d de %d"
+#define FT_SENSE_SEM_RESULTADOS        "Sem resultados."
+#define FT_SENSE_DADOS_MUDARAM         "Os dados mudaram."
+#define FT_SENSE_FALHA_GRAVAR          "Falha ao gravar."
+#define FT_SENSE_SAUDE_ADDONS          "Saúde dos add-ons"
+#define FT_SENSE_SAUDE_DEBRIDS         "Saúde dos debrids"
+#define FT_SENSE_SAUDE_OK              "OK"                     // ja existe
+#define FT_SENSE_SAUDE_LENTO           "Lento"
+#define FT_SENSE_SAUDE_FORA            "Fora"
+#define FT_SENSE_SAUDE_SEM_MEDIDA      "Sem medição"
+#define FT_SENSE_SAUDE_MEDIANA_MS      "%u ms"
+#define FT_SENSE_SAUDE_QUARENTENA_RESTA "Quarentena · %d h"
+#define FT_SENSE_SAUDE_RETOMAR         "Retomar"                // ja existe
+#define FT_SENSE_SAUDE_DESLIGADO       "Desligado"              // ja existe
+#define FT_SENSE_SAUDE_NAO_CONFIGURADO "Não configurado"        // ja existe
+#define FT_SENSE_SAUDE_OFFLINE         "Sem internet"           // ja existe
+#define FT_SENSE_SAUDE_NAO_APLICA      "Não se aplica"          // ja existe
+#define FT_SENSE_SAUDE_NENHUM_LENTO    "Nenhum debrid lento."
+#define FT_SENSE_TV_AVALIAR            "Avaliar TV"
+#define FT_SENSE_ESCOLHA5_TITULO       "Escolha 5 para começar"
+#define FT_SENSE_ESCOLHA5_SUB          "Selecione 5 títulos que você curte para calibrar seu gosto."
+#define FT_SENSE_ESCOLHA5_CONTAGEM     "%d de 5"
+#define FT_SENSE_ESCOLHA5_CONCLUIR     "Concluir"               // ja existe
+#define FT_SENSE_ESCOLHA5_POUCOS       "Catálogo ainda sem 5 títulos suficientes para calibrar."
+#define FT_SENSE_ESCOLHA5_PRONTO       "Gosto calibrado. Recomendações atualizadas."
+#define FT_SENSE_CALIBRAR_GOSTO        "Calibrar gosto"
+#define FT_SENSE_SELECIONADO           "Selecionado"
+#define FT_SENSE_SOFA_QUEM             "Quem está no sofá?"
+#define FT_SENSE_SOFA_COMBINAR         "Combinar"
+#define FT_SENSE_SOFA_MINIMO           "Selecione ao menos 2 perfis elegíveis."
+#define FT_SENSE_SOFA_PROTEGIDO        "Protegido por PIN"
+#define FT_SENSE_SOFA_SEM_GOSTO        "Gosto indisponível"
+#define FT_SENSE_SOFA_COMBINA_DOIS     "Combina com %s + %s"
+#define FT_SENSE_SOFA_COMBINA_MAIS     "Combina com %s + %d perfis"
+#define FT_SENSE_SOFA_ENCERRAR         "Encerrar sofá"
+#define FT_SENSE_FAMILIA_NOITE         "Noite em família"
+#define FT_SENSE_FAMILIA_ATIVA         "Modo Noite em família ativado."
+#define FT_SENSE_FAMILIA_ENCERRADA     "Modo Noite em família encerrado."
+#define FT_SENSE_REGRAS_TITULO         "Regras"                 // ja existe
+#define FT_SENSE_REGRA_SEM_TERROR      "Sem terror"
+#define FT_SENSE_REGRA_ATE_105         "Filmes até 1h45"
+#define FT_SENSE_REGRA_SEM_ANIME       "Sem anime"
+#define FT_SENSE_REGRA_SEM_SERIES_LONGAS "Sem séries longas"
+#define FT_SENSE_REGRA_PREFIRO_DUBLADO "Prefiro dublado"
+#define FT_SENSE_REGRA_FRASE           "Regra livre"
+#define FT_SENSE_REGRA_EDITAR          "Editar regra"
+#define FT_SENSE_REGRA_APAGAR          "Apagar regra"
+#define FT_SENSE_REGRA_SALVAR          "Salvar regra"
+#define FT_SENSE_REGRA_NAO_ENTENDIDA   "Não entendi toda a regra. Mantive a anterior."
+#define FT_SENSE_REGRA_APLICADA        "Regra permanente atualizada."
+#define FT_SENSE_REGRA_GENERO_EXCLUIR  "Nunca recomende %s"
+#define FT_SENSE_REGRA_GENERO_PREFERIR "Prefiro %s"
+#define FT_SENSE_REGRA_MINUTOS         "até %d minutos"
+#define FT_SENSE_REGRA_TEMPORADAS      "até %d temporadas"
+#define FT_SENSE_TV_FORMATOS           "Avaliação da TV"
+#define FT_SENSE_TV_VIDEO              "Vídeo"                  // ja existe
+#define FT_SENSE_TV_HDR_DV             "HDR e Dolby Vision"     // ja existe
+#define FT_SENSE_TV_AUDIO              "Áudio"                  // ja existe
+#define FT_SENSE_TV_DTS_ATMOS          "DTS e Atmos"
+#define FT_SENSE_TV_RAM_GPU            "Memória e GPU"
+#define FT_SENSE_TV_REDE               "Rede"                   // ja existe
+#define FT_SENSE_TV_ADDONS             "Add-ons de fontes"
+#define FT_SENSE_TV_CONFIRMADO         "Confirmado"
+#define FT_SENSE_TV_INDISPONIVEL       "Indisponível"           // ja existe
+#define FT_SENSE_TV_NAO_MEDIDO         "Ainda não medido"
+#define FT_SENSE_TV_EVID_BACKEND       "Capacidade informada pela TV"
+#define FT_SENSE_TV_EVID_REPRODUCAO    "Confirmado na reprodução"
+#define FT_SENSE_TV_EVID_CONVERSAO     "Conversão local de áudio ativa"
+#define FT_SENSE_TV_EVID_REDE          "Latência medida na rede"
+#define FT_SENSE_TV_RAM_MB             "%d MB de RAM"
+#define FT_SENSE_TV_GPU_NIVEL          "Nível GPU %d"
+#define FT_SENSE_TV_PROPOSTA           "Ajustes sugeridos"      // ja existe
+#define FT_SENSE_TV_MUDANCA            "%s: %s → %s"
+#define FT_SENSE_TV_SEM_AJUSTES        "Nenhum ajuste necessário agora."
+#define FT_SENSE_TV_APLICAR            "Aplicar ajustes"
+#define FT_SENSE_TV_DESFAZER_TUDO      "Desfazer tudo"
+#define FT_SENSE_TV_CONFLITO           "Ajuste mudou depois; não desfiz."
+#define FT_SENSE_BYOK_PROVEDOR         "Provedor de IA"
+#define FT_SENSE_BYOK_SERVIDOR         "Servidor Nuvio"
+#define FT_SENSE_BYOK_GEMINI           "Gemini"
+#define FT_SENSE_BYOK_OPENAI           "OpenAI"
+#define FT_SENSE_BYOK_CLAUDE           "Claude"
+#define FT_SENSE_BYOK_GROQ             "Groq"
+#define FT_SENSE_BYOK_CHAVE            "Chave da API"           // ja existe
+#define FT_SENSE_BYOK_SO_NESTA_TV      "Fica só nesta TV. Nunca sobe para a conta."
+#define FT_SENSE_BYOK_CONFIGURADA      "Chave configurada"
+#define FT_SENSE_BYOK_INSERIR          "Inserir chave"
+#define FT_SENSE_BYOK_SUBSTITUIR       "Substituir chave"
+#define FT_SENSE_BYOK_APAGAR           "Apagar chave"
+#define FT_SENSE_BYOK_TECLADO          "Digitar na TV"          // ja existe
+#define FT_SENSE_BYOK_QR               "Enviar pelo celular (QR)"
+#define FT_SENSE_BYOK_IPC              "Enviar por canal local"
+#define FT_SENSE_BYOK_QR_INDISPONIVEL  "QR indisponível neste aparelho"
+#define FT_SENSE_BYOK_EXPIRADO         "Código expirado. Gere outro na TV."
+#define FT_SENSE_BYOK_INVALIDA         "Chave inválida."
+#define FT_SENSE_BYOK_RESPOSTA_LOCAL   "Provedor indisponível; usando resposta local."
+#define FT_SENSE_MIX_TITULO            "Mixes"
+#define FT_SENSE_MIX_COMEDIA           "Mix de Comédia"
+#define FT_SENSE_MIX_ANOS_90           "Mix Anos 90"
+#define FT_SENSE_MIX_SERIES            "Séries aleatórias"
+#define FT_SENSE_MIX_EPISODIO          "T%d E%d · %s"
+#define FT_SENSE_MIX_SORTEAR_OUTRO     "Sortear outro"
+#define FT_SENSE_MIX_FIXAR_HOME        "Fixar na Home"          // ja existe
+#define FT_SENSE_MIX_FIXADO            "Fixado na Home."
+#define FT_SENSE_MIX_HOME_CHEIA        "A Home já atingiu o limite de fileiras."
+#define FT_SENSE_MIX_SEM_CANDIDATOS    "Nenhum título elegível neste mix agora."
 
 // --------------------------- textos longos de ajuda, guia e consentimento
 #define FT_GUIA_FAROL_DESC          "Testa a conexão, o cache e a TV para achar por que o vídeo falhou e abrir o conserto ou envio de registro."

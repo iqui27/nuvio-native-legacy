@@ -58,12 +58,16 @@
 #include "debrid.h"
 #include "redesaude.h"
 #include "farol.h"
+#include "farolrec.h"
+#include "farolsinal.h"
+#include "sensesaude.h"
 #include "farolacha.h"
 #include "faroltexto.h"
 #include "farolconsent.h"
 #include "farolacao_rede.h"
 #include "farolacao_addon.h"
 #include "perfilinfantil.h"
+#include "seguro.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -597,20 +601,87 @@ int spainel_pediu_agenda(void) {
 
 // --- ABA SENSE (Generative UI + Saúde da TV) --------------------------------
 enum { SPSENSE_CH_AGORA = 0, SPSENSE_CH_CURTO, SPSENSE_CH_NAO_VI, SPSENSE_CH_SAUDE, SPSENSE_CH_N };
-#define SPSENSE_HERO_H  102.0f
-#define SPSENSE_CHIP_H   46.0f
-#define SPSENSE_PICK_H  104.0f
-#define SPSENSE_FOOT_H   56.0f
-#define SPSENSE_SAUDE_H 144.0f
-#define SPSENSE_GOSTO_H  68.0f
+#define SPSENSE_HERO_H     102.0f
+#define SPSENSE_CHIP_H      46.0f
+#define SPSENSE_PICK_H     104.0f
+#define SPSENSE_FOOT_H      56.0f
+#define SPSENSE_SAUDE_H    144.0f
+#define SPSENSE_SERV_H      64.0f
+#define SPSENSE_GOSTO_H     68.0f
+#define SPSENSE_SOFA_H      58.0f
+#define SPSENSE_CALIBRAR_H  82.0f
+#define SPSENSE_SAUDE_MAX  (ADDONS_MAX + 4)
 
-static int senseHeroCol, senseChip, senseChipCol, senseFootCol, senseSaudeCol;
+enum { SPSR_HERO = 0, SPSR_CHIPS, SPSR_RESUMO, SPSR_SERVICO, SPSR_ACOES, SPSR_GOSTO };
+typedef struct {
+  int   tipo;
+  int   servIdx;
+  float h;
+} SpSenseRow;
+
+static int senseHeroCol, senseChip, senseChipCol, senseFootCol, senseSofaCol, senseSaudeCol;
 static FarolAchado sensePicks[3];
 static int sensePickN;
 static unsigned sensePickRev;
 static unsigned sensePickSeed = 0x5E45E1u;
 static int sensePedido, sensePedidoArg;
 static int senseCmpIdx[3], senseCmpN;
+static SenseSaudeLinha senseSaude[SPSENSE_SAUDE_MAX];
+static int             senseSaudeN;
+static unsigned        senseSaudeRev;
+static time_t          senseSaudeUltTs;
+static SpSenseRow      senseSaudeRows[SPSENSE_SAUDE_MAX + 5];
+static int             senseSaudeRowsN;
+static int             senseSaudeAcoesRow = 3;
+
+static float senseAnimFoco(int row) {
+  if (row >= 0 && row < SP_MAX) return animFoco[row];
+  return (aberto && aba == SP_ABA_SENSE && row == foco) ? 1.0f : 0.0f;
+}
+
+static const char *senseSaudeEstadoChave(SenseSaudeEstado e) {
+  switch (e) {
+    case SENSE_SAUDE_OK:              return FT_SENSE_SAUDE_OK;
+    case SENSE_SAUDE_LENTO:           return FT_SENSE_SAUDE_LENTO;
+    case SENSE_SAUDE_FORA:            return FT_SENSE_SAUDE_FORA;
+    case SENSE_SAUDE_DESLIGADO:       return FT_SENSE_SAUDE_DESLIGADO;
+    case SENSE_SAUDE_NAO_CONFIGURADO: return FT_SENSE_SAUDE_NAO_CONFIGURADO;
+    case SENSE_SAUDE_OFFLINE:         return FT_SENSE_SAUDE_OFFLINE;
+    case SENSE_SAUDE_SEM_MEDIDA:
+    default:                          return FT_SENSE_SAUDE_SEM_MEDIDA;
+  }
+}
+
+static int senseTemDesfazer(void) {
+  return farolacao_rede_hdr_desligado_ativo() || farolacao_addon_isolados_n() > 0;
+}
+
+static int sensePrecisaCalibrar(void) {
+  FarolGosto m;
+  if (senseChip == SPSENSE_CH_SAUDE) return 0;
+  if (!farolsinal_recomendar() || perfil_infantil_ativo() || seguro_perfil_ativo())
+    return 0;
+  if (!farolsinal_modelo(&m)) return 0;
+  return farolrec_nivel(&m) == 0;
+}
+
+static void reconstruirSenseSaude(void) {
+  senseSaudeN = sensesaude_listar(senseSaude, SPSENSE_SAUDE_MAX, &senseSaudeRev);
+  if (senseSaudeN < 0) senseSaudeN = 0;
+  if (senseSaudeN > SPSENSE_SAUDE_MAX) senseSaudeN = SPSENSE_SAUDE_MAX;
+  senseSaudeUltTs = time(NULL);
+
+  senseSaudeRowsN = 0;
+  senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_HERO, -1, SPSENSE_HERO_H };
+  senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_CHIPS, -1, SPSENSE_CHIP_H };
+  senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_RESUMO, -1, SPSENSE_SAUDE_H };
+  for (int i = 0; i < senseSaudeN; i++)
+    senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_SERVICO, i, SPSENSE_SERV_H };
+  senseSaudeAcoesRow = senseSaudeRowsN;
+  senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_ACOES, -1, SPSENSE_FOOT_H };
+  senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_GOSTO, -1, SPSENSE_GOSTO_H };
+  if (!senseTemDesfazer() && senseSaudeCol > 1) senseSaudeCol = 1;
+}
 
 static void reconstruirSense(void) {
   FarolAchaTipo t = senseChip == SPSENSE_CH_CURTO ? FA_CURTO
@@ -620,19 +691,21 @@ static void reconstruirSense(void) {
   if (senseChip == SPSENSE_CH_SAUDE) {
     sensePickN = 0;
     sensePickRev = cat_revisao();
+    reconstruirSenseSaude();
     return;
   }
   sensePickN = farolacha_listar_rev(t, FAROL_ACHA_CURTO_PADRAO, sensePicks, 3, sensePickSeed, &rev);
   sensePickRev = rev;
 }
 
-static int senseTemDesfazer(void) {
-  return farolacao_rede_hdr_desligado_ativo() || farolacao_addon_isolados_n() > 0;
-}
-
 static int senseNLinhas(void) {
-  if (senseChip == SPSENSE_CH_SAUDE) return 5; // hero, chips, health card, actions, gosto
-  return 2 + sensePickN + (sensePickN > 0 ? 1 : 0) + 1;
+  int cal;
+  if (senseChip == SPSENSE_CH_SAUDE) {
+    if (senseSaudeRowsN <= 0) reconstruirSenseSaude();
+    return senseSaudeRowsN;
+  }
+  cal = sensePrecisaCalibrar();
+  return 2 + cal + sensePickN + (sensePickN > 0 ? 1 : 0) + 1 + 1;
 }
 
 static float senseAntes(int i) {
@@ -643,15 +716,18 @@ static float senseAntes(int i) {
 }
 
 static float senseAltLinha(int i) {
+  int cal;
   if (i == 0) return SPSENSE_HERO_H;
   if (i == 1) return SPSENSE_CHIP_H;
   if (senseChip == SPSENSE_CH_SAUDE) {
-    if (i == 2) return SPSENSE_SAUDE_H;
-    if (i == 3) return SPSENSE_FOOT_H;
-    return SPSENSE_GOSTO_H;
+    if (senseSaudeRowsN <= 0) reconstruirSenseSaude();
+    return (i >= 0 && i < senseSaudeRowsN) ? senseSaudeRows[i].h : SPSENSE_GOSTO_H;
   }
-  if (i >= 2 && i < 2 + sensePickN) return SPSENSE_PICK_H;
-  if (sensePickN > 0 && i == 2 + sensePickN) return SPSENSE_FOOT_H;
+  cal = sensePrecisaCalibrar();
+  if (cal && i == 2) return SPSENSE_CALIBRAR_H;
+  if (i >= 2 + cal && i < 2 + cal + sensePickN) return SPSENSE_PICK_H;
+  if (sensePickN > 0 && i == 2 + cal + sensePickN) return SPSENSE_FOOT_H;
+  if (i == 2 + cal + sensePickN + (sensePickN > 0 ? 1 : 0)) return SPSENSE_SOFA_H;
   return SPSENSE_GOSTO_H;
 }
 
@@ -708,53 +784,92 @@ static void okSense(void) {
     return;
   }
   if (senseChip == SPSENSE_CH_SAUDE) {
-    if (foco == 2 || foco == 3) {
-      if (foco == 3 && senseSaudeCol == 1 && senseTemDesfazer()) {
-        senseDesfazerSaude();
-        senseSaudeCol = 0;
+    if (senseSaudeRowsN <= 0) reconstruirSenseSaude();
+    if (foco < 0 || foco >= senseSaudeRowsN) return;
+    {
+      int rt = senseSaudeRows[foco].tipo;
+      int si = senseSaudeRows[foco].servIdx;
+      if (rt == SPSR_SERVICO) {
+        if (si >= 0 && si < senseSaudeN &&
+            senseSaude[si].origem == SENSE_SAUDE_ADDON &&
+            senseSaude[si].quarentena && senseSaude[si].chave[0]) {
+          if (sensesaude_retomar_addon(senseSaude[si].chave))
+            reconstruirSenseSaude();
+        }
         return;
       }
-      sensePedido = SP_SENSE_DIAGNOSTICAR;
-      sensePedidoArg = 0;
-      aberto = 0;
-      return;
+      if (rt == SPSR_ACOES) {
+        if (senseSaudeCol == 2 && senseTemDesfazer()) {
+          senseDesfazerSaude();
+          reconstruirSenseSaude();
+          senseSaudeCol = 0;
+          return;
+        }
+        if (senseSaudeCol == 1) {
+          sensePedido = SP_SENSE_AVALIAR_TV;
+          sensePedidoArg = 0;
+          aberto = 0;
+          return;
+        }
+      }
+      if (rt == SPSR_RESUMO || rt == SPSR_ACOES) {
+        sensePedido = SP_SENSE_DIAGNOSTICAR;
+        sensePedidoArg = 0;
+        aberto = 0;
+        return;
+      }
     }
     sensePedido = SP_SENSE_GOSTO;
     sensePedidoArg = 0;
     aberto = 0;
     return;
   }
-  if (foco >= 2 && foco < 2 + sensePickN) {
-    int k = foco - 2;
-    const CatItem *ci = farolacha_item(&sensePicks[k], sensePickRev);
-    if (ci && ci->imdb[0]) {
-      snprintf(pedido, sizeof pedido, "%s", ci->imdb);
-      temPedido = 1;
+  {
+    int cal = sensePrecisaCalibrar();
+    if (cal && foco == 2) {
+      sensePedido = SP_SENSE_ESCOLHA5;
+      sensePedidoArg = 0;
       aberto = 0;
-    } else {
-      reconstruirSense();
+      return;
     }
-    return;
-  }
-  if (sensePickN > 0 && foco == 2 + sensePickN) {
-    if (senseFootCol == 0 && sensePickN >= 2) {
-      senseCmpN = 0;
-      for (int i = 0; i < sensePickN && senseCmpN < 3; i++) {
-        const CatItem *ci = farolacha_item(&sensePicks[i], sensePickRev);
-        if (ci) senseCmpIdx[senseCmpN++] = sensePicks[i].indice;
-      }
-      if (senseCmpN >= 2) {
-        sensePedido = SP_SENSE_COMPARAR;
-        sensePedidoArg = senseChip;
+    if (foco >= 2 + cal && foco < 2 + cal + sensePickN) {
+      int k = foco - (2 + cal);
+      const CatItem *ci = farolacha_item(&sensePicks[k], sensePickRev);
+      if (ci && ci->imdb[0]) {
+        snprintf(pedido, sizeof pedido, "%s", ci->imdb);
+        temPedido = 1;
         aberto = 0;
-        return;
+      } else {
+        reconstruirSense();
       }
+      return;
     }
-    sensePedido = SP_SENSE_VER_MAIS;
-    sensePedidoArg = senseChip == SPSENSE_CH_CURTO ? FA_CURTO
-                   : senseChip == SPSENSE_CH_NAO_VI ? FA_NAO_VI : FA_SURPRESA;
-    aberto = 0;
-    return;
+    if (sensePickN > 0 && foco == 2 + cal + sensePickN) {
+      if (senseFootCol == 0 && sensePickN >= 2) {
+        senseCmpN = 0;
+        for (int i = 0; i < sensePickN && senseCmpN < 3; i++) {
+          const CatItem *ci = farolacha_item(&sensePicks[i], sensePickRev);
+          if (ci) senseCmpIdx[senseCmpN++] = sensePicks[i].indice;
+        }
+        if (senseCmpN >= 2) {
+          sensePedido = SP_SENSE_COMPARAR;
+          sensePedidoArg = senseChip;
+          aberto = 0;
+          return;
+        }
+      }
+      sensePedido = SP_SENSE_VER_MAIS;
+      sensePedidoArg = senseChip == SPSENSE_CH_CURTO ? FA_CURTO
+                     : senseChip == SPSENSE_CH_NAO_VI ? FA_NAO_VI : FA_SURPRESA;
+      aberto = 0;
+      return;
+    }
+    if (foco == 2 + cal + sensePickN + (sensePickN > 0 ? 1 : 0)) {
+      sensePedido = (senseSofaCol == 0) ? SP_SENSE_SOFA : SP_SENSE_FAMILIA;
+      sensePedidoArg = (senseSofaCol == 1) ? 1 : 0;
+      aberto = 0;
+      return;
+    }
   }
   sensePedido = SP_SENSE_GOSTO;
   sensePedidoArg = 0;
@@ -2647,12 +2762,18 @@ void spainel_evento(const SDL_Event *e) {
     } else if (foco == 1) {
       int nc = senseChipCol + d;
       if (nc >= 0 && nc < SPSENSE_CH_N) { senseChipCol = nc; return; }
-    } else if (senseChip == SPSENSE_CH_SAUDE && foco == 3 && senseTemDesfazer()) {
+    } else if (senseChip == SPSENSE_CH_SAUDE && foco == senseSaudeAcoesRow) {
+      int maxCol = senseTemDesfazer() ? 2 : 1;
       int nc = senseSaudeCol + d;
-      if (nc >= 0 && nc <= 1) { senseSaudeCol = nc; return; }
-    } else if (senseChip != SPSENSE_CH_SAUDE && sensePickN >= 2 && foco == 2 + sensePickN) {
+      if (nc >= 0 && nc <= maxCol) { senseSaudeCol = nc; return; }
+    } else if (senseChip != SPSENSE_CH_SAUDE && sensePickN >= 2 &&
+               foco == 2 + sensePrecisaCalibrar() + sensePickN) {
       int nc = senseFootCol + d;
       if (nc >= 0 && nc <= 1) { senseFootCol = nc; return; }
+    } else if (senseChip != SPSENSE_CH_SAUDE &&
+               foco == 2 + sensePrecisaCalibrar() + sensePickN + (sensePickN > 0 ? 1 : 0)) {
+      int nc = senseSofaCol + d;
+      if (nc >= 0 && nc <= 1) { senseSofaCol = nc; return; }
     }
   }
   if (k == SDLK_LEFT) {
@@ -2842,10 +2963,19 @@ void spainel_atualizar(float dt, Uint32 agora) {
   // aparecer foi reconciliada com o servidor — esta ultima acontece quando a
   // pessoa respondeu SIM em outra TV e o registro deste aparelho adotou a
   // resposta. Sem ela a pergunta continuaria na tela ja respondida.
-  if (aberto && aba == SP_ABA_SENSE && senseChip != SPSENSE_CH_SAUDE &&
-      sensePickRev != cat_revisao()) {
-    reconstruirSense();
-    if (foco >= nVisiveis()) foco = nVisiveis() > 0 ? nVisiveis() - 1 : SP_FOCO_ABAS;
+  if (aberto && aba == SP_ABA_SENSE) {
+    if (senseChip == SPSENSE_CH_SAUDE) {
+      unsigned revNow = 0;
+      time_t agoraTs = time(NULL);
+      (void)sensesaude_listar(NULL, 0, &revNow);
+      if (senseSaudeRowsN <= 0 || revNow != senseSaudeRev || agoraTs - senseSaudeUltTs >= 60) {
+        reconstruirSenseSaude();
+        if (foco >= nVisiveis()) foco = nVisiveis() > 0 ? nVisiveis() - 1 : SP_FOCO_ABAS;
+      }
+    } else if (sensePickRev != cat_revisao()) {
+      reconstruirSense();
+      if (foco >= nVisiveis()) foco = nVisiveis() > 0 ? nVisiveis() - 1 : SP_FOCO_ABAS;
+    }
   }
   if (aberto && (aba == SP_ABA_SOCIAL || aba == SP_ABA_ATIVIDADE)) socialvis_atualizar();
   if (aberto && agVer != agenda_versao()) {
@@ -5209,8 +5339,11 @@ static void ponteiroSenseFoco(int linha, int col) {
   editLapis = 0;
   if (linha == 0) senseHeroCol = col;
   else if (linha == 1) senseChipCol = col;
-  else if (senseChip == SPSENSE_CH_SAUDE && linha == 3) senseSaudeCol = col;
-  else if (senseChip != SPSENSE_CH_SAUDE && sensePickN > 0 && linha == 2 + sensePickN) senseFootCol = col;
+  else if (senseChip == SPSENSE_CH_SAUDE && linha == senseSaudeAcoesRow) senseSaudeCol = col;
+  else if (senseChip != SPSENSE_CH_SAUDE && sensePickN > 0 &&
+           linha == 2 + sensePrecisaCalibrar() + sensePickN) senseFootCol = col;
+  else if (senseChip != SPSENSE_CH_SAUDE &&
+           linha == 2 + sensePrecisaCalibrar() + sensePickN + (sensePickN > 0 ? 1 : 0)) senseSofaCol = col;
 }
 
 static void desenhaSenseAurora(GfxRect p, float raioForma, float a, Uint32 agora) {
@@ -5304,6 +5437,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
 
   row = 2;
   if (senseChip == SPSENSE_CH_SAUDE) {
+    if (senseSaudeRowsN <= 0) { reconstruirSenseSaude(); nl = senseNLinhas(); }
     // Row 2: Live TV & Add-ons Health Card
     float ry = y + senseAntes(2);
     GfxRect r = { lx, ry, wFull, SPSENSE_SAUDE_H };
@@ -5312,11 +5446,16 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     int nIso = farolacao_addon_isolados_n();
     int debSem = debrid_sem_plano();
     int hdrOff = farolacao_rede_hdr_desligado_ativo();
-    int problema = offline || nAdd <= 0 || nIso > 0 || debSem || hdrOff;
+    int anyFora = 0, anyLento = 0;
+    for (int i = 0; i < senseSaudeN; i++) {
+      if (senseSaude[i].estado == SENSE_SAUDE_FORA) anyFora = 1;
+      else if (senseSaude[i].estado == SENSE_SAUDE_LENTO) anyLento = 1;
+    }
+    int problema = offline || nAdd <= 0 || nIso > 0 || debSem || hdrOff || anyFora || anyLento;
     if (r.y + r.h >= listaTopo() && r.y <= SP_LISTA_BASE) {
       if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, listaTopo(), SP_LISTA_BASE,
                                       ponteiroSenseFoco, NULL, row, 0);
-      superficieCaixa(r, SP_LINHA_RAIO / r.h, animFoco[row], a);
+      superficieCaixa(r, SP_LINHA_RAIO / r.h, senseAnimFoco(row), a);
       float br = problema ? 0.98f : 0.25f, bg = problema ? 0.65f : 0.92f, bb = problema ? 0.28f : 0.62f;
       gfx_cor((GfxRect){ r.x + 22.0f, r.y + 28.0f, 44.0f, 44.0f }, 0.35f, br, bg, bb, 0.16f * a);
       gfx_icone((GfxRect){ r.x + 33.0f, r.y + 39.0f, 22.0f, 22.0f },
@@ -5325,6 +5464,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
                           : nAdd <= 0 ? FT_ADDON_NENHUM_L1
                           : nIso > 0 ? FT_ADDON_ISOLADO
                           : hdrOff ? FT_HDR_DESLIGADO
+                          : anyFora ? FT_SENSE_SAUDE_FORA
+                          : anyLento ? FT_SENSE_SAUDE_LENTO
                           : FT_SENSE_TUDO_BEM);
       char t2[192];
       if (!problema) snprintf(t2, sizeof t2, "%s", i18n(FT_SENSE_ADDONS_OK));
@@ -5337,35 +5478,139 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     y = ry + SPSENSE_SAUDE_H;
     row++;
 
-    // Row 3: Action buttons (Diagnosticar | Desfazer)
+    // Individual service rows (add-ons + debrid providers, 64 px each inside 708 px column)
+    for (int i = 0; i < senseSaudeN; i++, row++) {
+      const SenseSaudeLinha *ln = &senseSaude[i];
+      float ryS = y + senseAntes(row);
+      GfxRect sr = { lx, ryS, wFull, SPSENSE_SERV_H };
+      if (sr.y + sr.h >= listaTopo() && sr.y <= SP_LISTA_BASE) {
+        if (spPont) ponteiro_alvo_faixa(sr.x, sr.y, sr.w, sr.h, listaTopo(), SP_LISTA_BASE,
+                                        ponteiroSenseFoco, NULL, row, 0);
+        float f = senseAnimFoco(row), v = focoVisual(f);
+        superficieItem(sr, SP_LINHA_RAIO / sr.h, f, a);
+
+        float dr = 0.56f, dg = 0.62f, db = 0.72f;
+        if (ln->estado == SENSE_SAUDE_OK) { dr = 0.24f; dg = 0.90f; db = 0.58f; }
+        else if (ln->estado == SENSE_SAUDE_LENTO) { dr = 0.98f; dg = 0.72f; db = 0.22f; }
+        else if (ln->estado == SENSE_SAUDE_FORA) { dr = 0.96f; dg = 0.30f; db = 0.36f; }
+        gfx_cor((GfxRect){ sr.x + 18.0f, sr.y + (sr.h - 10.0f) * 0.5f, 10.0f, 10.0f },
+                0.5f, dr, dg, db, 0.92f * a);
+
+        int podeRetomar = (ln->origem == SENSE_SAUDE_ADDON && ln->quarentena);
+        const char *pillKey = podeRetomar ? FT_SENSE_SAUDE_RETOMAR : senseSaudeEstadoChave(ln->estado);
+        const char *pillLbl = i18n(pillKey);
+        TxtLinha tp = txt_linha(TXT_ILHA_HORA, pillLbl, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
+        float pw = (float)tp.w + 26.0f;
+        if (pw < 84.0f) pw = 84.0f;
+        if (pw > 220.0f) pw = 220.0f;
+        GfxRect pr = { sr.x + sr.w - 14.0f - pw, sr.y + (sr.h - 30.0f) * 0.5f, pw, 30.0f };
+
+        if (podeRetomar) {
+          gfx_cor(pr, 0.5f, 0.071f, 0.949f, 1.0f, (f > 0.3f ? 0.32f : 0.18f) * a);
+          gfx_anel(pr, 0.5f, 1.2f, 0.071f, 0.949f, 1.0f, 0.65f * a);
+        } else {
+          gfx_cor(pr, 0.5f, dr, dg, db, 0.16f * a);
+          gfx_anel(pr, 0.5f, 1.0f, dr, dg, db, 0.42f * a);
+        }
+        {
+          TxtLinha pt = txt_linha_corta(TXT_ILHA_HORA, pillLbl, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255, pw - 16.0f);
+          txt_desenhar_alpha(pt, pr.x + (pr.w - (float)pt.w) * 0.5f,
+                             pr.y + (pr.h - (float)pt.h) * 0.5f, a * 0.95f);
+        }
+
+        float tx = sr.x + 38.0f;
+        float tw = pr.x - tx - 14.0f;
+        if (tw < 120.0f) tw = 120.0f;
+        TxtLinha tnRep = txt_linha_corta(TXT_ILHA_ITEM, ln->nome, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255, tw);
+        TxtLinha tnFoc = txt_linha_corta(TXT_ILHA_ITEM, ln->nome, tf, tf, tf, 255, tw);
+        txt_desenhar_alpha(tnRep, tx, sr.y + 11.0f, a * (1.0f - v));
+        txt_desenhar_alpha(tnFoc, tx, sr.y + 11.0f, a * v);
+
+        char msBuf[40] = "", qBuf[48] = "", sub[160] = "";
+        if (ln->respostas > 0)
+          snprintf(msBuf, sizeof msBuf, i18n(FT_SENSE_SAUDE_MEDIANA_MS), ln->medianaMs);
+        if (podeRetomar) {
+          int hrs = (int)((ln->restamS + 3599u) / 3600u);
+          if (hrs < 1) hrs = 1;
+          snprintf(qBuf, sizeof qBuf, i18n(FT_SENSE_SAUDE_QUARENTENA_RESTA), hrs);
+        }
+        juntar(sub, sizeof sub, msBuf);
+        juntar(sub, sizeof sub, qBuf);
+        if (!sub[0])
+          snprintf(sub, sizeof sub, "%s", i18n(senseSaudeEstadoChave(ln->estado)));
+        txt_desenhar_alpha(txtIlha(TXT_ILHA_HORA, sub, tw), tx, sr.y + 37.0f, a * 0.68f);
+      }
+      y = ryS + SPSENSE_SERV_H;
+    }
+
+    // Actions row: Diagnosticar | Avaliar TV | (optional) Desfazer
     { float ry3 = y + senseAntes(row);
       int temDesf = senseTemDesfazer();
-      int nb = temDesf ? 2 : 1;
+      int nb = temDesf ? 3 : 2;
+      const char *keys[3] = { FT_SENSE_DIAGNOSTICAR, FT_SENSE_TV_AVALIAR, FT_ACAO_DESFAZER };
+      const char *ics[3]  = { "aj_wrench", "aj_cpu", "aj_rotate-cw" };
+      TxtLinha tls[3], tfLs[3];
+      float bws[3], somaW = 0.0f, gap = 10.0f;
+      for (int c = 0; c < nb; c++) {
+        const char *lbl = i18n(keys[c]);
+        tls[c] = txt_linha(TXT_ILHA_SEG, lbl, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
+        tfLs[c] = txt_linha(TXT_ILHA_SEG, lbl, tf, tf, tf, 255);
+        bws[c] = (float)tls[c].w + 68.0f;
+        somaW += bws[c];
+      }
+      if (somaW + gap * (float)(nb - 1) > wFull) {
+        float esc = (wFull - gap * (float)(nb - 1)) / (somaW > 1.0f ? somaW : 1.0f);
+        for (int c = 0; c < nb; c++) bws[c] *= esc;
+      }
       float bx = lx;
       for (int c = 0; c < nb; c++) {
-        const char *lbl = i18n(c == 0 ? FT_SENSE_DIAGNOSTICAR : FT_ACAO_DESFAZER);
-        const char *ic = c == 0 ? "aj_wrench" : "aj_rotate-cw";
-        TxtLinha tl = txt_linha(TXT_ILHA_SEG, lbl, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
-        TxtLinha tfL = txt_linha(TXT_ILHA_SEG, lbl, tf, tf, tf, 255);
-        float bw = (float)tl.w + 72.0f;
-        GfxRect br = { bx, ry3, bw, SPSENSE_FOOT_H };
-        float f = (foco == row && senseSaudeCol == c) ? animFoco[row] : 0.0f, v = focoVisual(f);
+        GfxRect br = { bx, ry3, bws[c], SPSENSE_FOOT_H };
+        float f = (foco == row && senseSaudeCol == c) ? senseAnimFoco(row) : 0.0f, v = focoVisual(f);
         if (br.y + br.h >= listaTopo() && br.y <= SP_LISTA_BASE) {
           if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, listaTopo(), SP_LISTA_BASE,
                                           ponteiroSenseFoco, NULL, row, c);
           botaoSup(br, 0.5f, f, a);
           float ci = anim_mistura(0.85f * 243.0f / 255.0f, tinta, v);
-          gfx_icone((GfxRect){ br.x + 20.0f, br.y + (br.h - 20.0f) * 0.5f, 20.0f, 20.0f }, ic, ci, ci, ci, a);
-          txt_desenhar_alpha(tl, br.x + 48.0f, br.y + (br.h - (float)tl.h) * 0.5f, a * 0.85f * (1.0f - v));
-          txt_desenhar_alpha(tfL, br.x + 48.0f, br.y + (br.h - (float)tfL.h) * 0.5f, a * v);
+          gfx_icone((GfxRect){ br.x + 18.0f, br.y + (br.h - 20.0f) * 0.5f, 20.0f, 20.0f }, ics[c], ci, ci, ci, a);
+          float txtW = br.w - 58.0f;
+          if (txtW < 40.0f) txtW = 40.0f;
+          if ((float)tls[c].w > txtW) {
+            const char *lbl = i18n(keys[c]);
+            TxtLinha cl = txt_linha_corta(TXT_ILHA_SEG, lbl, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255, txtW);
+            TxtLinha cf = txt_linha_corta(TXT_ILHA_SEG, lbl, tf, tf, tf, 255, txtW);
+            txt_desenhar_alpha(cl, br.x + 44.0f, br.y + (br.h - (float)cl.h) * 0.5f, a * 0.85f * (1.0f - v));
+            txt_desenhar_alpha(cf, br.x + 44.0f, br.y + (br.h - (float)cf.h) * 0.5f, a * v);
+          } else {
+            txt_desenhar_alpha(tls[c], br.x + 44.0f, br.y + (br.h - (float)tls[c].h) * 0.5f, a * 0.85f * (1.0f - v));
+            txt_desenhar_alpha(tfLs[c], br.x + 44.0f, br.y + (br.h - (float)tfLs[c].h) * 0.5f, a * v);
+          }
         }
-        bx += bw + 12.0f;
+        bx += bws[c] + gap;
       }
       y = ry3 + SPSENSE_FOOT_H;
       row++;
     }
   } else {
-    // Rows 2..2+sensePickN-1: Up to 3 Real Catalog Picks
+    if (sensePrecisaCalibrar()) {
+      float ryC = y + senseAntes(row), vC = focoVisual(senseAnimFoco(row));
+      GfxRect cr = { lx, ryC, wFull, SPSENSE_CALIBRAR_H };
+      if (cr.y + cr.h >= listaTopo() && cr.y <= SP_LISTA_BASE) {
+        if (spPont) ponteiro_alvo_faixa(cr.x, cr.y, cr.w, cr.h, listaTopo(), SP_LISTA_BASE,
+                                        ponteiroSenseFoco, NULL, row, 0);
+        superficieCaixa(cr, SP_LINHA_RAIO / cr.h, senseAnimFoco(row), a);
+        gfx_icone((GfxRect){ cr.x + 22.0f, cr.y + (cr.h - 24.0f) * 0.5f, 24.0f, 24.0f },
+                  "aj_sparkles", 0.28f, 0.86f, 0.98f, a * 0.95f);
+        {
+          float tx = cr.x + 60.0f, tw = cr.w - 84.0f;
+          nomeVerbo(i18n(FT_SENSE_ESCOLHA5_TITULO), NULL, tx, cr.y + 16.0f, tw / 0.6f, vC, a);
+          txt_desenhar_alpha(txtIlha(TXT_ILHA_SUB, i18n(FT_SENSE_ESCOLHA5_SUB), tw),
+                             tx, cr.y + 48.0f, a * 0.72f);
+        }
+      }
+      y = ryC + SPSENSE_CALIBRAR_H;
+      row++;
+    }
+    // Rows 2+cal..2+cal+sensePickN-1: Up to 3 Real Catalog Picks
     for (int k = 0; k < sensePickN; k++) {
       const CatItem *ci = farolacha_item(&sensePicks[k], sensePickRev);
       float ry = y + senseAntes(row), v = focoVisual(animFoco[row]);
@@ -5421,6 +5666,32 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       y = ryf + SPSENSE_FOOT_H;
       row++;
     }
+
+    // Sofa and Family shortcuts: Quem esta no sofa? | Noite em familia
+    {
+      float rys = y + senseAntes(row), bx = lx;
+      for (int c = 0; c < 2; c++) {
+        const char *lbl = i18n(c == 0 ? FT_SENSE_SOFA_QUEM : FT_SENSE_FAMILIA_NOITE);
+        const char *ic = c == 0 ? "aj_users" : "aj_sparkles";
+        TxtLinha tl = txt_linha(TXT_ILHA_SEG, lbl, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
+        TxtLinha tfL = txt_linha(TXT_ILHA_SEG, lbl, tf, tf, tf, 255);
+        float bw = (float)tl.w + 70.0f;
+        GfxRect br = { bx, rys, bw, SPSENSE_SOFA_H };
+        float f = (foco == row && senseSofaCol == c) ? senseAnimFoco(row) : 0.0f, v = focoVisual(f);
+        if (br.y + br.h >= listaTopo() && br.y <= SP_LISTA_BASE) {
+          if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, listaTopo(), SP_LISTA_BASE,
+                                          ponteiroSenseFoco, NULL, row, c);
+          botaoSup(br, 0.5f, f, a);
+          float ci = anim_mistura(0.85f * 243.0f / 255.0f, tinta, v);
+          gfx_icone((GfxRect){ br.x + 20.0f, br.y + (br.h - 20.0f) * 0.5f, 20.0f, 20.0f }, ic, ci, ci, ci, a);
+          txt_desenhar_alpha(tl, br.x + 48.0f, br.y + (br.h - (float)tl.h) * 0.5f, a * 0.85f * (1.0f - v));
+          txt_desenhar_alpha(tfL, br.x + 48.0f, br.y + (br.h - (float)tfL.h) * 0.5f, a * v);
+        }
+        bx += bw + 12.0f;
+      }
+      y = rys + SPSENSE_SOFA_H;
+      row++;
+    }
   }
 
   // Final Row: Seu gosto privacy footer
@@ -5430,7 +5701,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     if (gr.y + gr.h >= listaTopo() && gr.y <= SP_LISTA_BASE) {
       if (spPont) ponteiro_alvo_faixa(gr.x, gr.y, gr.w, gr.h, listaTopo(), SP_LISTA_BASE,
                                       ponteiroSenseFoco, NULL, row, 0);
-      superficieCaixa(gr, SP_LINHA_RAIO / gr.h, animFoco[row], a);
+      superficieCaixa(gr, SP_LINHA_RAIO / gr.h, senseAnimFoco(row), a);
       gfx_icone((GfxRect){ gr.x + 22.0f, gr.y + (gr.h - 22.0f) * 0.5f, 22.0f, 22.0f },
                 "aj_sliders-horizontal", 0.9f, 0.92f, 0.96f, a * 0.88f);
       const char *rotG = i18n(FT_SENSE_SEU_GOSTO);

@@ -682,4 +682,12 @@ int           cat_episodio_existe_final(int indiceItem, const char *id, int t, i
 int           cat_episodio_por_tvdb(int indiceItem, const char *id, int tvdb,
                                     int *t, int *e);
 
+// Episodios fixados por fileira de usuario (Onda 3 Lote F2 — Mixes reais):
+// nao altera sizeof(CatItem) e sobrevive ao cat_definir_tudo() da Home.
+void cat_fixar_episodio_fileira(const char *chaveFil, const char *imdb,
+                                int temporada, int episodio, const char *epVid);
+void cat_desfixar_episodio_fileira(const char *chaveFil);
+int  cat_episodio_fixado_item(int indice, int *temporada, int *episodio,
+                              char *vidOut, size_t vidCap);
+
 #endif

@@ -6255,7 +6255,95 @@ int desc_sessao_aberta(void) {
   return aberta;
 }
 
-void desc_sessao_passo(void) { descTentarAbertura(); }
+static _Atomic int farolRecomporPend;
+
+void desc_recompor_farol_agendar(void) {
+  __atomic_store_n(&farolRecomporPend, 1, __ATOMIC_RELEASE);
+}
+
+void desc_recompor_farol(void) {
+  int catN, nf, n = 0, cap, nFilsLote = 0;
+  CatItem *lote = NULL;
+  uint8_t *inFarol = NULL, *inOutro = NULL;
+  int *remap = NULL;
+  CatFileira *filsLote = NULL;
+
+  if (!descSessaoAtual()) return;
+  if (desc_montando()) {
+    __atomic_store_n(&farolRecomporPend, 1, __ATOMIC_RELEASE);
+    return;
+  }
+
+  catN = cat_n();
+  nf = cat_n_fileiras();
+  if (catN <= 0 || nf <= 0) return;
+
+  cap = catN + FAROL_HOME_ITENS + FAROL_USR_FIL_MAX * FAROL_USR_FIL_ITENS + 32;
+  lote = calloc((size_t)cap, sizeof *lote);
+  inFarol = calloc((size_t)catN, 1);
+  inOutro = calloc((size_t)catN, 1);
+  remap = malloc(sizeof(int) * (size_t)catN);
+  filsLote = calloc(CAT_FIL_MAX, sizeof *filsLote);
+  if (!lote || !inFarol || !inOutro || !remap || !filsLote) goto out;
+
+  for (int i = 0; i < catN; i++) remap[i] = -1;
+  for (int r = 0; r < nf; r++) {
+    const CatFileira *cf = cat_fileira(r);
+    int ehFarol;
+    if (!cf) continue;
+    ehFarol = !strncmp(cf->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1);
+    for (int j = 0; j < cf->n; j++) {
+      int idx = cf->ini + j;
+      if (idx >= 0 && idx < catN) {
+        if (ehFarol) inFarol[idx] = 1;
+        else inOutro[idx] = 1;
+      }
+    }
+  }
+
+  for (int i = 0; i < catN && n < cap; i++) {
+    if (inFarol[i] && !inOutro[i]) continue;
+    if (cat_copiar_item(i, &lote[n])) remap[i] = n++;
+  }
+
+  for (int r = 0; r < nf && nFilsLote < CAT_FIL_MAX; r++) {
+    const CatFileira *cf = cat_fileira(r);
+    CatFileira f;
+    if (!cf) continue;
+    if (!strncmp(cf->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) continue;
+    f = *cf;
+    if (f.n > 0) {
+      if (f.ini < 0 || f.ini >= catN || remap[f.ini] < 0) continue;
+      f.ini = remap[f.ini];
+      if (f.ini + f.n > n) f.n = n - f.ini;
+      if (f.n <= 0) continue;
+    } else {
+      f.ini = 0;
+    }
+    filsLote[nFilsLote++] = f;
+  }
+
+  if (farol_home_fileiras)
+    farol_home_fileiras(lote, &n, cap, filsLote, &nFilsLote, CAT_FIL_MAX);
+  ordenarPorSnapshot(filsLote, nFilsLote);
+  nFileirasMontadas = podarFarol(filsLote, nFilsLote, filsMontadas);
+  publicarMontagem(lote, n, filsMontadas, nFileirasMontadas);
+
+out:
+  free(lote);
+  free(inFarol);
+  free(inOutro);
+  free(remap);
+  free(filsLote);
+}
+
+void desc_sessao_passo(void) {
+  descTentarAbertura();
+  if (__atomic_load_n(&farolRecomporPend, __ATOMIC_ACQUIRE) && !desc_montando()) {
+    if (__atomic_exchange_n(&farolRecomporPend, 0, __ATOMIC_ACQ_REL))
+      desc_recompor_farol();
+  }
+}
 
 void desc_sessao_preparada(void) {
   NvPerfilSessao sessao = nv_perfil_sessao_ler();

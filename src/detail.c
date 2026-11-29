@@ -293,6 +293,7 @@ static GfxRect colecaoListaRect(void) {
 
 static HomeItem item;
 static int  aberto = 0, saindo = 0;
+static int  detEpAlvoT = 0, detEpAlvoE = 0;
 static unsigned ciclo = 0;
 static int  idx = 0;                 // titulo atual dentro do acervo
 // A IDENTIDADE do titulo aberto, e uma copia dele. Ver revalidarIdx.
@@ -1872,6 +1873,7 @@ static void abrirInterno(const HomeItem *it) {
   audAberta = 0; audTempAberta = -1; audTempVista = -1; frasesAberta = 0;
   item = *it;
   aberto = 1; saindo = 0; nivel = 0; botao = 0; focoAmigos = 0; focoServidor = -1; fonteServidorPedida = -1; servidoresDisponiveis = 0; srvAvailabilityIndex = -1;
+  detEpAlvoT = 0; detEpAlvoE = 0;
   if (!++ciclo) ciclo = 1;
   pedReproduzir = 0; pedDoInicio = 0; pedReproduzirExterno = 0;
   amtui_fechar();
@@ -2038,6 +2040,8 @@ void detail_fechar(void) {
   musicaui_fechar();
   pessoaBuscaCancelar();
   pediuRelogio = 0;
+  detEpAlvoT = 0;
+  detEpAlvoE = 0;
   sinopse_fechar();
   if (!aberto || saindo) return;
   faroldetalhe_fechar();
@@ -2053,6 +2057,8 @@ void detail_fechar_seco(void) {
   musicaui_fechar();
   pessoaBuscaCancelar();
   pediuRelogio = 0;
+  detEpAlvoT = 0;
+  detEpAlvoE = 0;
   sinopse_fechar();
   if (!aberto) return;
   faroldetalhe_fechar();
@@ -2290,10 +2296,33 @@ float detail_progresso(void) { return aberto && !carro ? suave(t) : 0.0f; }
 // dono relatou.
 //
 // `origem` (opcional) devolve 1 = foco, 2 = retomar, 3 = proximo, 0 = primeiro.
+void detail_selecionar_episodio(int temporada, int episodio) {
+  if (episodio > 0 && temporada >= 0) {
+    detEpAlvoT = temporada;
+    detEpAlvoE = episodio;
+  } else {
+    detEpAlvoT = 0;
+    detEpAlvoE = 0;
+  }
+}
+
 static int episodioPadrao(int *temp, int *epis, int *origem) {
   const CatItem *ci = cat_item(idx);
   const CatEp *ep;
+  int ft = 0, fe = 0;
   if (origem) *origem = 0;
+  if (detEpAlvoE > 0 && detEpAlvoT >= 0) {
+    if (temp) *temp = detEpAlvoT;
+    if (epis) *epis = detEpAlvoE;
+    if (origem) *origem = 1;
+    return 1;
+  }
+  if (cat_episodio_fixado_item(idx, &ft, &fe, NULL, 0) && fe > 0 && ft >= 0) {
+    if (temp) *temp = ft;
+    if (epis) *epis = fe;
+    if (origem) *origem = 1;
+    return 1;
+  }
   if (ci && rewatch_ativa(ci->imdb)) {
     int pct = 0;
     if (!rewatch_alvo(ci->imdb, cat_episodio(idx, 0), cat_n_episodios(idx), temp, epis, &pct)) return 0;

@@ -3,12 +3,25 @@
 #include "senseacao.h"
 #include "catalogo.h"
 #include "farol.h"
+#include "farolacha.h"
 #include "farolconsent.h"
+#include "farolficha.h"
+#include "farolgosto.h"
+#include "farolsinal.h"
 #include "faroltexto.h"
 #include "js.h"
 #include "lembrete.h"
+#include "perfisessao.h"
 #include "rede.h"
 #include "salvosorg.h"
+#include "sensesaude.h"
+#include "sensepolitica.h"
+#include "senseregras.h"
+#include "sensesofa.h"
+#include "sensetv.h"
+#include "sensebyok.h"
+#include "sensemix.h"
+#include "perfis.h"
 
 #include <ctype.h>
 #include <pthread.h>
@@ -58,6 +71,9 @@ extern __attribute__((weak)) int cat_n(void);
 extern __attribute__((weak)) const CatItem *cat_item(int i);
 extern __attribute__((weak)) int cat_indice_por_imdb(const char *imdb);
 extern __attribute__((weak)) int cat_copiar_item(int indice, CatItem *saida);
+extern __attribute__((weak)) int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida);
+extern __attribute__((weak)) unsigned cat_revisao(void);
+extern __attribute__((weak)) unsigned rede_pedido_capacidades(void);
 
 extern __attribute__((weak)) int sorg_criar_categoria(const char *nome);
 extern __attribute__((weak)) void sorg_excluir_categoria(int id);
@@ -69,16 +85,145 @@ extern __attribute__((weak)) const char *sorg_categoria_nome_id(int id);
 
 extern __attribute__((weak)) int farol_fileira_usuario_criar(const char *titulo, const FarolUsrItem *itens,
                                                                int n, char *chaveOut, size_t chaveCap);
+extern __attribute__((weak)) int farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
+                                                                       const FarolUsrItem *itens, int n,
+                                                                       char *chaveOut, size_t chaveCap,
+                                                                       int *jaExistiaOut);
 extern __attribute__((weak)) int farol_fileira_usuario_remover(const char *chave);
+extern __attribute__((weak)) int sensesaude_listar(SenseSaudeLinha *out, int max, unsigned *revisao);
+extern __attribute__((weak)) int sensesaude_retomar_addon(const char *chave);
+extern __attribute__((weak)) const char *i18n(const char *s);
+extern __attribute__((weak)) int farolsinal_recomendar(void);
+extern __attribute__((weak)) int farolsinal_calibrar_cinco(int perfil, uint64_t sessao,
+                                                            const CatItem *itens, int n);
+extern __attribute__((weak)) int farolficha_ler_item(const CatItem *ci, FarolFicha *f);
+extern __attribute__((weak)) int farolacha_listar_rev(FarolAchaTipo t, int maxMin,
+                                                        FarolAchado *out, int max,
+                                                        unsigned semente,
+                                                        unsigned *revisaoOut);
+extern __attribute__((weak)) const CatItem *farolacha_item(const FarolAchado *a,
+                                                           unsigned revisao);
+extern __attribute__((weak)) int farolsinal_modelo(FarolGosto *dst);
+extern __attribute__((weak)) uint16_t farolsinal_dia_atual(void);
+extern __attribute__((weak)) int32_t farolgosto_peso(const FarolGosto *g, int dim,
+                                                     int32_t id, uint16_t dia);
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+#pragma weak sensesofa_definir
+#pragma weak sensesofa_ativo
+#pragma weak sensesofa_familia_ativa
+#pragma weak sensesofa_tem_combinacao
+#pragma weak sensesofa_obter
+#pragma weak sensesofa_carregando
+#pragma weak sensesofa_participante_estado
+#pragma weak sensesofa_explicacao
+#pragma weak sensepolitica_atual
+#pragma weak sensepolitica_permite
+#pragma weak sensepolitica_bonus
+#pragma weak sensepolitica_ordenar_sofa
+#pragma weak senseregras_ler
+#pragma weak senseregras_revisao
+#pragma weak senseregras_compilar_ex
+#pragma weak senseregras_reconstruir
+#pragma weak senseregras_gravar
+#pragma weak senseregras_genero_chave
+#pragma weak perfis_n
+#pragma weak perfis_item
+#pragma weak perfis_acao
+#pragma weak perfis_trava_confirmada
+#pragma weak perfis_sofa_elegivel
+#pragma weak perfis_sessao_geracao
+#pragma weak perfil_infantil
+#pragma weak farol_gosto_atualizado
+#pragma weak sensetv_avaliar
+#pragma weak ajustes_sense_aplicar
+#pragma weak ajustes_sense_desfazer
+#pragma weak ajustes_sense_geracao
+#pragma weak ajustes_sense_op_rotulo
+#pragma weak ajustes_sense_op_valor_nome
+#pragma weak sensebyok_provedor
+#pragma weak sensebyok_tem_chave
+#pragma weak sensebyok_revisao
+#pragma weak sensebyok_copiar_chave_interna
+#pragma weak sensebyok_montar_envelope
+#pragma weak sensebyok_limpar_req
+#pragma weak sensebyok_extrair_texto_provedor
+#pragma weak sensebyok_validar_resposta
+#pragma weak cat_copiar_por_id
+#pragma weak cat_revisao
+#pragma weak rede_pedido_capacidades
+#pragma weak sensemix_sortear
+#pragma weak sensemix_limpar_vistos
+#pragma weak sensemix_revalidar_item
+#pragma weak sensemix_revalidar_resultado
+#pragma weak sensemix_para_usr_itens
+#pragma weak sensemix_tag_fileira
+#pragma weak sensemix_titulo_pt
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak sensesofa_definir
+#pragma weak sensesofa_ativo
+#pragma weak sensesofa_familia_ativa
+#pragma weak sensesofa_tem_combinacao
+#pragma weak sensesofa_obter
+#pragma weak sensesofa_carregando
+#pragma weak sensesofa_participante_estado
+#pragma weak sensesofa_explicacao
+#pragma weak sensepolitica_atual
+#pragma weak sensepolitica_permite
+#pragma weak sensepolitica_bonus
+#pragma weak sensepolitica_ordenar_sofa
+#pragma weak senseregras_ler
+#pragma weak senseregras_revisao
+#pragma weak senseregras_compilar_ex
+#pragma weak senseregras_reconstruir
+#pragma weak senseregras_gravar
+#pragma weak senseregras_genero_chave
+#pragma weak perfis_n
+#pragma weak perfis_item
+#pragma weak perfis_acao
+#pragma weak perfis_trava_confirmada
+#pragma weak perfis_sofa_elegivel
+#pragma weak perfis_sessao_geracao
+#pragma weak perfil_infantil
+#pragma weak farol_gosto_atualizado
+#pragma weak sensetv_avaliar
+#pragma weak ajustes_sense_aplicar
+#pragma weak ajustes_sense_desfazer
+#pragma weak ajustes_sense_geracao
+#pragma weak ajustes_sense_op_rotulo
+#pragma weak ajustes_sense_op_valor_nome
+#pragma weak sensebyok_provedor
+#pragma weak sensebyok_tem_chave
+#pragma weak sensebyok_revisao
+#pragma weak sensebyok_copiar_chave_interna
+#pragma weak sensebyok_montar_envelope
+#pragma weak sensebyok_limpar_req
+#pragma weak sensebyok_extrair_texto_provedor
+#pragma weak sensebyok_validar_resposta
+#pragma weak cat_copiar_por_id
+#pragma weak cat_revisao
+#pragma weak rede_pedido_capacidades
+#pragma weak sensemix_sortear
+#pragma weak sensemix_limpar_vistos
+#pragma weak sensemix_revalidar_item
+#pragma weak sensemix_revalidar_resultado
+#pragma weak sensemix_para_usr_itens
+#pragma weak sensemix_tag_fileira
+#pragma weak sensemix_titulo_pt
+#endif
+extern int perfil_infantil(int idx);
 
 #define SENSE_PRAZO_MS 5500u
 #define SENSE_HTTP_MAX 32768u
 #define SENSE_UNDO_ITEMS 8
+#define SENSE_SAUDE_CACHE_MAX 132
+#define SENSE_SAUDE_POR_PAGINA 6
 
 typedef struct {
   int         ativa;
   SenseAcaoTipo tipo;
   uint64_t    geracao;
+  int         perfil;
+  uint64_t    sessao;
   // lista
   int         catId;
   int         nSalvos;
@@ -103,12 +248,20 @@ typedef struct {
   int         ajPrevCor;
   int         ajPassosAplicados;
   char        ajChave[40];
+  // sofa / familia
+  unsigned    sofaPrevMask;
+  int         sofaPrevFam;
+  // regras permanentes
+  SenseRegras regrasPrev;
+  uint64_t    regrasRevDepois;
 } SenseUndoState;
 
 typedef struct SenseJob SenseJob;
 struct SenseJob {
   uint64_t    gen;
   int         cancelar;
+  int         perfilId;
+  uint64_t    sessao;
   char        frase[SENSE_FRASE_MAX];
   char        url[512];
   char        aut[2048];
@@ -123,6 +276,13 @@ struct SenseJob {
   char       *corpo;
   size_t      nCorpo;
   SenseResposta preLocal;
+  SenseByokProvedor byokProvedor;
+  uint64_t    byokRev;
+  unsigned    byokCatRev;
+  int         byokCandN;
+  SenseByokCandidato byokCands[SENSE_BYOK_CAND_MAX];
+  SenseTitulo byokTitulos[SENSE_BYOK_CAND_MAX];
+  char        byokRestricoes[512];
 };
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
@@ -139,6 +299,128 @@ static int             nLastTitulos = 0;
 static char            navPendente[64];
 static int             testeRedeOff = -1;
 static long long     (*testeRelogioFn)(void) = NULL;
+static int             sessaoPerfilAtual = -1;
+static uint64_t        sessaoGenAtual = 0;
+static SenseSaudeLinha saudeCache[SENSE_SAUDE_CACHE_MAX];
+static int             saudeCacheN = 0;
+static unsigned        saudeCacheRev = 0;
+static int             saudeModo = 0;
+static int             paginaAtual = 0;
+static int             paginaTotal = 0;
+
+#define SENSE_E5_POOL_MAX   36
+#define SENSE_E5_POR_PAGINA  6
+#define SENSE_E5_ALVO        5
+
+static int             e5Ativo = 0;
+static SenseTitulo     e5Pool[SENSE_E5_POOL_MAX];
+static int             e5PoolN = 0;
+static struct {
+  char tipo[8];
+  char imdb[64];
+} e5Sel[SENSE_E5_ALVO];
+static int             e5SelN = 0;
+
+static int             sofaUiAtivo = 0;
+static struct {
+  int  indice;
+  char nome[64];
+  int  estado;
+  int  elegivel;
+} sofaSlots[SENSE_SOFA_MAX];
+static int             sofaSlotN = 0;
+static unsigned        sofaDraftMask = 0;
+
+#define SENSE_TV_POR_PAGINA 4
+static int             tvAtivo = 0;
+static int             tvAplicado = 0;
+static SenseTvMatriz   tvMatriz;
+static char            tvStatusMsg[160];
+#define SENSE_MIX_POR_PAGINA 6
+static int               mixAtivo = 0;
+static SenseMixTipo      mixTipoAtual = SENSE_MIX_COMEDIA;
+static unsigned          mixSeedSeq = 1u;
+static unsigned          mixSemente = 1u;
+static int               mixFixado = 0;
+static char              mixChaveFixada[64];
+static char              mixStatusMsg[160];
+static SenseMixResultado mixRes;
+static int             byokRespAtiva = 0;
+static uint64_t        byokRespGen = 0;
+static unsigned        byokRespCatRev = 0;
+static SenseResposta   byokRespFallback;
+
+static void byokZerarMem(void *p, size_t n) {
+  volatile unsigned char *vp = (volatile unsigned char *)p;
+  if (!vp || !n) return;
+  while (n--) *vp++ = 0;
+}
+
+static void limparByokRespSemTrava(void) {
+  byokRespAtiva = 0;
+  byokRespGen = 0;
+  byokRespCatRev = 0;
+  memset(&byokRespFallback, 0, sizeof byokRespFallback);
+}
+
+static const char *txtLoc(const char *k) {
+  const char *r = (k && i18n) ? i18n(k) : k;
+  return (r && r[0]) ? r : (k ? k : "");
+}
+
+static void limparMixSemTrava(void) {
+  mixAtivo = 0;
+  mixTipoAtual = SENSE_MIX_COMEDIA;
+  mixSemente = 1u;
+  mixFixado = 0;
+  mixChaveFixada[0] = 0;
+  mixStatusMsg[0] = 0;
+  memset(&mixRes, 0, sizeof mixRes);
+}
+
+static void limparTvSemTrava(void) {
+  tvAtivo = 0;
+  tvAplicado = 0;
+  memset(&tvMatriz, 0, sizeof tvMatriz);
+  tvStatusMsg[0] = 0;
+  limparMixSemTrava();
+  limparByokRespSemTrava();
+}
+
+static void limparEstadoSessaoSemTrava(int novoP, uint64_t novaG) {
+  geracaoAtual++;
+  if (jobAtual) jobAtual->cancelar = 1;
+  estadoAtual = SENSE_EST_LIVRE;
+  memset(&respAtual, 0, sizeof respAtual);
+  memset(&undoAtual, 0, sizeof undoAtual);
+  nLastTitulos = 0;
+  memset(lastTitulos, 0, sizeof lastTitulos);
+  navPendente[0] = 0;
+  acaoExecutadaGen = 0;
+  saudeCacheN = 0;
+  saudeCacheRev = 0;
+  saudeModo = 0;
+  paginaAtual = 0;
+  paginaTotal = 0;
+  e5Ativo = 0;
+  e5PoolN = 0;
+  e5SelN = 0;
+  sofaUiAtivo = 0;
+  sofaSlotN = 0;
+  sofaDraftMask = 0;
+  limparTvSemTrava();
+  sessaoPerfilAtual = novoP;
+  sessaoGenAtual = novaG;
+}
+
+static void sincronizarSessaoSemTrava(int p, uint64_t g) {
+  if (sessaoPerfilAtual < 0) {
+    sessaoPerfilAtual = p;
+    sessaoGenAtual = g;
+  } else if (p != sessaoPerfilAtual || g != sessaoGenAtual) {
+    limparEstadoSessaoSemTrava(p, g);
+  }
+}
 
 // ------------------------------------------------------------ utilitarios ----
 static void copiarTxt(char *dst, size_t cap, const char *src) {
@@ -269,6 +551,11 @@ static void preencherSenseTituloDeCat(int idx, const CatItem *ci, const char *mo
 
 static int itemSeguroParaPerfil(const CatItem *ci) {
   if (!ci || !ci->imdb[0] || !ci->titulo[0]) return 0;
+  if (sensepolitica_atual && sensepolitica_permite) {
+    SensePoliticaSnap snap;
+    sensepolitica_atual(&snap);
+    if (!sensepolitica_permite(&snap.pol, ci)) return 0;
+  }
   if (perfil_infantil_ativo && perfil_infantil_ativo()) {
     char gen[160];
     dobrarAscii(ci->genero, gen, sizeof gen);
@@ -316,12 +603,24 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
                             int soTipoSerie, int soCurto, int permitirFallback, SenseTitulo *out) {
   char normQ[256], tokens[10][32];
   int nTok = 0, totalCat, got = 0;
-  int bestIdx[SENSE_TITULOS_MAX * 2];
-  int bestScore[SENSE_TITULOS_MAX * 2];
+  int bestIdx[64];
+  int bestScore[64];
   int nBest = 0;
+  SensePoliticaSnap pSnap;
+  int temPol = 0, usaSofaOrd = 0;
+  char sofaExp[120];
+  int temSofaExp = 0;
 
   if (!cat_n || !cat_item || !out || maxTitulos < 1) return 0;
   if (maxTitulos > SENSE_TITULOS_MAX) maxTitulos = SENSE_TITULOS_MAX;
+
+  memset(&pSnap, 0, sizeof pSnap);
+  if (sensepolitica_atual) { sensepolitica_atual(&pSnap); temPol = 1; }
+  usaSofaOrd = temPol && !pSnap.pol.infantil && pSnap.pol.nPerfis >= 2 &&
+               sensepolitica_ordenar_sofa;
+  sofaExp[0] = 0;
+  if (sensesofa_ativo && sensesofa_ativo() && sensesofa_explicacao)
+    temSofaExp = sensesofa_explicacao(sofaExp, sizeof sofaExp) && sofaExp[0];
 
   dobrarAscii(consulta, normQ, sizeof normQ);
   {
@@ -378,6 +677,9 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
       if (score > 0 && ci->nota >= 70) score += 3;
     }
 
+    if (score > 0 && temPol && pSnap.pol.familia && sensepolitica_bonus)
+      score += sensepolitica_bonus(&pSnap.pol, ci);
+
     if (soCurto) {
       int mins = 0;
       const char *pm = strstr(nm, "min");
@@ -393,7 +695,7 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
 
     if (score <= 0) continue;
 
-    int cap = maxTitulos;
+    int cap = (usaSofaOrd || (temPol && pSnap.pol.familia)) ? 64 : maxTitulos;
     if (nBest < cap) {
       bestIdx[nBest] = i;
       bestScore[nBest] = score;
@@ -421,7 +723,8 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
 
   // Fallback para top do catalogo caso filtro restritivo retorne vazio em busca generica
   if (permitirFallback && nBest == 0 && nTok > 0 && totalCat > 0) {
-    for (int i = 0; i < totalCat && nBest < maxTitulos; i++) {
+    int fbCap = usaSofaOrd ? 64 : maxTitulos;
+    for (int i = 0; i < totalCat && nBest < fbCap; i++) {
       const CatItem *ci = cat_item(i);
       if (!itemSeguroParaPerfil(ci)) continue;
       if (soTipoFilme && strcmp(ci->tipo, "movie") != 0) continue;
@@ -435,11 +738,27 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
     }
   }
 
+  if (usaSofaOrd && nBest > 1) {
+    const CatItem *ptrs[64];
+    int idxs[64], tmp[64], nOrd = nBest > 64 ? 64 : nBest;
+    for (int k = 0; k < nOrd; k++) {
+      ptrs[k] = cat_item(bestIdx[k]);
+      idxs[k] = k;
+    }
+    sensepolitica_ordenar_sofa(&pSnap.pol, ptrs, idxs, nOrd);
+    for (int k = 0; k < nOrd; k++) tmp[k] = bestIdx[idxs[k]];
+    for (int k = 0; k < nOrd; k++) bestIdx[k] = tmp[k];
+  }
+
+  if (nBest > maxTitulos) nBest = maxTitulos;
+
   for (int k = 0; k < nBest && got < maxTitulos; k++) {
     const CatItem *ci = cat_item(bestIdx[k]);
     char mot[120];
     if (!ci) continue;
-    if (ci->nota > 0 && ci->genero[0])
+    if (temSofaExp)
+      copiarTxt(mot, sizeof mot, sofaExp);
+    else if (ci->nota > 0 && ci->genero[0])
       snprintf(mot, sizeof mot, "%d%% · %.96s", ci->nota, ci->genero);
     else if (ci->genero[0])
       copiarTxt(mot, sizeof mot, ci->genero);
@@ -726,10 +1045,767 @@ static const SenseKbItem SENSE_KB[] = {
   }
 };
 
+// -------------------------------------------------- saude local e paginacao --
+static const char *estadoSaudeKey(SenseSaudeEstado e) {
+  switch (e) {
+    case SENSE_SAUDE_OK:              return FT_SENSE_SAUDE_OK;
+    case SENSE_SAUDE_LENTO:           return FT_SENSE_SAUDE_LENTO;
+    case SENSE_SAUDE_FORA:            return FT_SENSE_SAUDE_FORA;
+    case SENSE_SAUDE_DESLIGADO:       return FT_SENSE_SAUDE_DESLIGADO;
+    case SENSE_SAUDE_NAO_CONFIGURADO: return FT_SENSE_SAUDE_NAO_CONFIGURADO;
+    case SENSE_SAUDE_OFFLINE:         return FT_SENSE_SAUDE_OFFLINE;
+    case SENSE_SAUDE_SEM_MEDIDA:
+    default:                          return FT_SENSE_SAUDE_SEM_MEDIDA;
+  }
+}
+
+static void adicionarFato(SenseBloco *b, const char *k, const char *v);
+
+static int coletarLinhasSaude(int modo, SenseSaudeLinha *out, int max, unsigned *revOut) {
+  SenseSaudeLinha todas[SENSE_SAUDE_CACHE_MAX];
+  unsigned rev = 0;
+  int total = sensesaude_listar ? sensesaude_listar(todas, SENSE_SAUDE_CACHE_MAX, &rev) : 0;
+  int n = 0;
+  if (total > SENSE_SAUDE_CACHE_MAX) total = SENSE_SAUDE_CACHE_MAX;
+  for (int i = 0; i < total && n < max; i++) {
+    if (modo == 2 && todas[i].origem != SENSE_SAUDE_DEBRID) continue;
+    out[n++] = todas[i];
+  }
+  if (revOut) *revOut = rev;
+  return n;
+}
+
+static void preencherPaginaSaude(const SenseSaudeLinha *linhas, int n, int modo,
+                                 int pag, SenseResposta *out) {
+  SenseBloco *bf;
+  int ini, fim, totalPags;
+  int nConfDeb = 0, nMedDeb = 0, nLentoDeb = 0;
+  const char *primeiroLento = NULL;
+
+  if (!out) return;
+  memset(out, 0, sizeof *out);
+  totalPags = n > 0 ? (n + SENSE_SAUDE_POR_PAGINA - 1) / SENSE_SAUDE_POR_PAGINA : 1;
+  if (pag < 0) pag = 0;
+  if (pag >= totalPags) pag = totalPags - 1;
+  ini = pag * SENSE_SAUDE_POR_PAGINA;
+  fim = ini + SENSE_SAUDE_POR_PAGINA;
+  if (fim > n) fim = n;
+
+  copiarTxt(out->intencao, sizeof out->intencao, modo == 2 ? "saude_debrid" : "saude");
+  out->usouServidor = 0;
+  out->nBlocos = 1;
+  bf = &out->blocos[0];
+  bf->tipo = SENSE_B_FICHA;
+  copiarTxt(bf->cabecalho, sizeof bf->cabecalho,
+            txtLoc(modo == 2 ? FT_SENSE_SAUDE_DEBRIDS : FT_SENSE_SAUDE_ADDONS));
+
+  for (int i = 0; i < n; i++) {
+    if (linhas[i].origem != SENSE_SAUDE_DEBRID) continue;
+    if (linhas[i].estado != SENSE_SAUDE_NAO_CONFIGURADO) {
+      nConfDeb++;
+      if (linhas[i].amostras > 0) nMedDeb++;
+      if (linhas[i].estado == SENSE_SAUDE_LENTO) {
+        nLentoDeb++;
+        if (!primeiroLento) primeiroLento = linhas[i].nome;
+      }
+    }
+  }
+
+  if (modo == 2) {
+    if (nConfDeb == 0) {
+      copiarTxt(bf->corpo, sizeof bf->corpo, txtLoc(FT_SENSE_SAUDE_NAO_CONFIGURADO));
+      copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_SAUDE_NAO_CONFIGURADO));
+    } else if (nMedDeb == 0) {
+      copiarTxt(bf->corpo, sizeof bf->corpo, txtLoc(FT_SENSE_SAUDE_SEM_MEDIDA));
+      copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_SAUDE_SEM_MEDIDA));
+    } else if (nLentoDeb == 0) {
+      copiarTxt(bf->corpo, sizeof bf->corpo, txtLoc(FT_SENSE_SAUDE_NENHUM_LENTO));
+      copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_SAUDE_NENHUM_LENTO));
+    } else {
+      snprintf(out->fala, sizeof out->fala, "%s: %s",
+               primeiroLento ? primeiroLento : txtLoc(FT_SENSE_SAUDE_DEBRIDS),
+               txtLoc(FT_SENSE_SAUDE_LENTO));
+      copiarTxt(bf->corpo, sizeof bf->corpo, out->fala);
+    }
+  } else if (n == 0) {
+    copiarTxt(bf->corpo, sizeof bf->corpo, txtLoc(FT_SENSE_SEM_RESULTADOS));
+    copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_SEM_RESULTADOS));
+  } else {
+    copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_SAUDE_ADDONS));
+  }
+
+  for (int i = ini; i < fim; i++) {
+    const SenseSaudeLinha *ln = &linhas[i];
+    char val[160], msBuf[40] = "", qBuf[48] = "";
+    if (ln->respostas > 0)
+      snprintf(msBuf, sizeof msBuf, txtLoc(FT_SENSE_SAUDE_MEDIANA_MS), ln->medianaMs);
+    if (ln->origem == SENSE_SAUDE_ADDON && ln->quarentena) {
+      int hrs = (int)((ln->restamS + 3599u) / 3600u);
+      if (hrs < 1) hrs = 1;
+      snprintf(qBuf, sizeof qBuf, txtLoc(FT_SENSE_SAUDE_QUARENTENA_RESTA), hrs);
+    }
+    if (msBuf[0] && qBuf[0]) {
+      snprintf(val, sizeof val, "%s · %s · %s", txtLoc(estadoSaudeKey(ln->estado)), msBuf, qBuf);
+    } else if (msBuf[0]) {
+      snprintf(val, sizeof val, "%s · %s", txtLoc(estadoSaudeKey(ln->estado)), msBuf);
+    } else if (qBuf[0]) {
+      snprintf(val, sizeof val, "%s · %s", txtLoc(estadoSaudeKey(ln->estado)), qBuf);
+    } else {
+      snprintf(val, sizeof val, "%s", txtLoc(estadoSaudeKey(ln->estado)));
+    }
+    adicionarFato(bf, ln->nome, val);
+  }
+
+  for (int i = ini; i < fim && out->nBlocos < SENSE_BLOCOS_MAX; i++) {
+    const SenseSaudeLinha *ln = &linhas[i];
+    if (ln->origem != SENSE_SAUDE_ADDON || !ln->quarentena || !ln->chave[0]) continue;
+    SenseBloco *ba = &out->blocos[out->nBlocos++];
+    int hrs = (int)((ln->restamS + 3599u) / 3600u);
+    if (hrs < 1) hrs = 1;
+    memset(ba, 0, sizeof *ba);
+    ba->tipo = SENSE_B_ACAO;
+    ba->acaoTipo = SENSE_AC_RETOMAR_ADDON;
+    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, ln->nome);
+    copiarTxt(ba->acaoAlvo, sizeof ba->acaoAlvo, ln->nome);
+    copiarTxt(ba->acaoChave, sizeof ba->acaoChave, ln->chave);
+    snprintf(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc(FT_SENSE_SAUDE_QUARENTENA_RESTA), hrs);
+  }
+}
+
+static void preencherPaginaTv(const SenseTvMatriz *m, int aplicado, const char *statusMsg,
+                              int pag, SenseResposta *out) {
+  SenseBloco *bt;
+  int total, totalPags, ini, fim, k = 0;
+  if (!out) return;
+  memset(out, 0, sizeof *out);
+  copiarTxt(out->intencao, sizeof out->intencao, "avaliar_tv");
+  out->usouServidor = 0;
+  copiarTxt(out->fala, sizeof out->fala,
+            (statusMsg && statusMsg[0]) ? statusMsg : txtLoc(FT_SENSE_TV_FORMATOS));
+
+  out->nBlocos = 1;
+  bt = &out->blocos[0];
+  bt->tipo = SENSE_B_TV;
+  copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc(FT_SENSE_TV_FORMATOS));
+  if (statusMsg && statusMsg[0]) copiarTxt(bt->corpo, sizeof bt->corpo, statusMsg);
+  else if (m && m->pacote.n > 0) copiarTxt(bt->corpo, sizeof bt->corpo, txtLoc(FT_SENSE_TV_PROPOSTA));
+  else copiarTxt(bt->corpo, sizeof bt->corpo, txtLoc(FT_SENSE_TV_SEM_AJUSTES));
+  bt->acaoTipo = SENSE_AC_AVALIAR_TV;
+  bt->acaoExecutada = aplicado ? 1 : 0;
+
+  total = m ? m->nLinhas : 0;
+  if (total < 0) total = 0;
+  if (total > SENSE_TV_LINHAS_MAX) total = SENSE_TV_LINHAS_MAX;
+  totalPags = total > 0 ? (total + SENSE_TV_POR_PAGINA - 1) / SENSE_TV_POR_PAGINA : 1;
+  if (pag < 0) pag = 0;
+  if (pag >= totalPags) pag = totalPags - 1;
+  ini = pag * SENSE_TV_POR_PAGINA;
+  fim = ini + SENSE_TV_POR_PAGINA;
+  if (fim > total) fim = total;
+
+  for (int i = ini; i < fim && k < SENSE_FATOS_MAX; i++, k++) {
+    const SenseTvLinha *ln = &m->linhas[i];
+    copiarTxt(bt->fatos[k][0], sizeof bt->fatos[k][0], ln->nome);
+    if (ln->valor[0])
+      snprintf(bt->fatos[k][1], sizeof bt->fatos[k][1], "%s · %s", ln->resultado, ln->valor);
+    else
+      copiarTxt(bt->fatos[k][1], sizeof bt->fatos[k][1], ln->resultado);
+  }
+  bt->nFatos = k;
+}
+
+static void construirRespostaAvaliarTv(SenseResposta *out, SenseTvMatriz *matOut) {
+  SenseTvMatriz m;
+  memset(&m, 0, sizeof m);
+  if (sensetv_avaliar) sensetv_avaliar(&m);
+  if (matOut) *matOut = m;
+  preencherPaginaTv(&m, 0, NULL, 0, out);
+}
+
+static int e5NormalizarId(const char *src, char *dst, size_t cap) {
+  size_t i = 0;
+  if (!src || !dst || cap < 2) return 0;
+  while (*src && (unsigned char)*src <= ' ') src++;
+  while (*src && *src != ':' && *src != '/' && (unsigned char)*src > ' ') {
+    if (i + 1 >= cap) return 0;
+    dst[i++] = *src++;
+  }
+  dst[i] = 0;
+  if (i >= 2 && (dst[0] == 't' || dst[0] == 'T') &&
+      (dst[1] == 't' || dst[1] == 'T')) {
+    dst[0] = 't';
+    dst[1] = 't';
+  }
+  return i > 0;
+}
+
+static int e5EhSerie(const char *tipo) {
+  return tipo && !strcmp(tipo, "series");
+}
+
+static int e5ChaveIgual(const char *tipoA, const char *idA,
+                        const char *tipoB, const char *idB) {
+  char na[64], nb[64];
+  if (!e5NormalizarId(idA, na, sizeof na) || !e5NormalizarId(idB, nb, sizeof nb))
+    return 0;
+  return e5EhSerie(tipoA) == e5EhSerie(tipoB) && !strcmp(na, nb);
+}
+
+static int e5ItemValido(const CatItem *ci) {
+  FarolFicha f;
+  if (!ci || !ci->imdb[0]) return 0;
+  if (strcmp(ci->tipo, "movie") != 0 && strcmp(ci->tipo, "series") != 0)
+    return 0;
+  if (!itemSeguroParaPerfil(ci)) return 0;
+  if (farolficha_ler_item) {
+    if (!farolficha_ler_item(ci, &f)) return 0;
+    return (f.nGenero > 0 || f.nTema > 0 || f.nPessoa > 0);
+  }
+  return ci->genero[0] != 0;
+}
+
+static int e5PermitidoPerfil(void) {
+  int inf = (perfil_infantil_ativo && perfil_infantil_ativo()) ? 1 : 0;
+  int seg = (seguro_perfil_ativo && seguro_perfil_ativo()) ? 1 : 0;
+  int rec = farolsinal_recomendar ? farolsinal_recomendar() : 1;
+  int trav = (perfil_ajustes_travados && perfis_ativo)
+    ? perfil_ajustes_travados(perfis_ativo()) : 0;
+  return !inf && !seg && !trav && rec;
+}
+
+static int e5ColetarPool(SenseTitulo *out, int max) {
+  int tot = cat_n ? cat_n() : 0, n = 0;
+  char gens[12][32];
+  int nGen = 0;
+  if (!cat_item || !out || max < 1 || tot < 1) return 0;
+  if (max > SENSE_E5_POOL_MAX) max = SENSE_E5_POOL_MAX;
+
+  for (int pass = 0; pass < 2 && n < max; pass++) {
+    for (int i = 0; i < tot && n < max; i++) {
+      const CatItem *ci = cat_item(i);
+      char mot[120], gTok[32];
+      int dup = 0;
+      if (!e5ItemValido(ci)) continue;
+      for (int k = 0; k < n; k++) {
+        if (e5ChaveIgual(out[k].tipo, out[k].imdb, ci->tipo, ci->imdb)) {
+          dup = 1;
+          break;
+        }
+      }
+      if (dup) continue;
+      gTok[0] = 0;
+      if (pass == 0 && nGen < 12 && ci->genero[0]) {
+        const char *gStart = ci->genero;
+        size_t gl = 0;
+        int genVisto = 0;
+        while (*gStart == ' ') gStart++;
+        while (gStart[gl] && gStart[gl] != ',' && gStart[gl] != '|' &&
+               gStart[gl] != '/' && gl + 1 < sizeof gTok) {
+          gTok[gl] = (char)tolower((unsigned char)gStart[gl]);
+          gl++;
+        }
+        gTok[gl] = 0;
+        for (int g = 0; g < nGen; g++) {
+          if (!strcmp(gens[g], gTok)) { genVisto = 1; break; }
+        }
+        if (genVisto) continue;
+        if (gTok[0]) copiarTxt(gens[nGen++], sizeof gens[0], gTok);
+      }
+      if (ci->nota > 0 && ci->genero[0])
+        snprintf(mot, sizeof mot, "%d%% · %.96s", ci->nota, ci->genero);
+      else if (ci->genero[0])
+        copiarTxt(mot, sizeof mot, ci->genero);
+      else
+        copiarTxt(mot, sizeof mot, ci->meta);
+      preencherSenseTituloDeCat(i, ci, mot, &out[n++]);
+    }
+  }
+  return n;
+}
+
+static void e5PreencherPagina(const SenseTitulo *pool, int poolN, int pag,
+                              int selN, SenseResposta *out) {
+  int ini, show;
+  SenseBloco *bl;
+  memset(out, 0, sizeof *out);
+  copiarTxt(out->intencao, sizeof out->intencao, "escolha5");
+  copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_ESCOLHA5_SUB));
+  out->nBlocos = 1;
+  bl = &out->blocos[0];
+  bl->tipo = SENSE_B_ESCOLHA5;
+  copiarTxt(bl->cabecalho, sizeof bl->cabecalho, txtLoc(FT_SENSE_ESCOLHA5_TITULO));
+  copiarTxt(bl->corpo, sizeof bl->corpo, txtLoc(FT_SENSE_ESCOLHA5_SUB));
+  ini = pag * SENSE_E5_POR_PAGINA;
+  if (ini < 0) ini = 0;
+  if (ini >= poolN) ini = 0;
+  show = poolN - ini;
+  if (show > SENSE_E5_POR_PAGINA) show = SENSE_E5_POR_PAGINA;
+  for (int i = 0; i < show; i++) bl->titulos[i] = pool[ini + i];
+  bl->nTitulos = show;
+  bl->nFatos = 1;
+  snprintf(bl->fatos[0][0], sizeof bl->fatos[0][0],
+           txtLoc(FT_SENSE_ESCOLHA5_CONTAGEM), selN);
+  copiarTxt(bl->fatos[0][1], sizeof bl->fatos[0][1], txtLoc(FT_SENSE_ESCOLHA5_CONCLUIR));
+}
+
+static void construirRespostaEscolha5(SenseResposta *out, SenseTitulo *poolOut,
+                                      int *poolNOut) {
+  SenseTitulo tmp[SENSE_E5_POOL_MAX];
+  int n = 0;
+  if (poolNOut) *poolNOut = 0;
+  if (!out) return;
+  memset(out, 0, sizeof *out);
+  copiarTxt(out->intencao, sizeof out->intencao, "escolha5");
+  if (!e5PermitidoPerfil()) {
+    out->nBlocos = 1;
+    out->blocos[0].tipo = SENSE_B_TEXTO;
+    out->blocos[0].acaoBloqueada = 1;
+    copiarTxt(out->blocos[0].cabecalho, sizeof out->blocos[0].cabecalho,
+              txtLoc(FT_SENSE_ESCOLHA5_TITULO));
+    copiarTxt(out->blocos[0].corpo, sizeof out->blocos[0].corpo,
+              txtLoc(FT_SENSE_OV_BLOQUEADO));
+    copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_OV_BLOQUEADO));
+    return;
+  }
+  n = e5ColetarPool(tmp, SENSE_E5_POOL_MAX);
+  if (n < SENSE_E5_ALVO) {
+    out->nBlocos = 1;
+    out->blocos[0].tipo = SENSE_B_TEXTO;
+    copiarTxt(out->blocos[0].cabecalho, sizeof out->blocos[0].cabecalho,
+              txtLoc(FT_SENSE_ESCOLHA5_TITULO));
+    copiarTxt(out->blocos[0].corpo, sizeof out->blocos[0].corpo,
+              txtLoc(FT_SENSE_ESCOLHA5_POUCOS));
+    copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_ESCOLHA5_POUCOS));
+    return;
+  }
+  if (poolOut) memcpy(poolOut, tmp, sizeof tmp[0] * (size_t)n);
+  if (poolNOut) *poolNOut = n;
+  e5PreencherPagina(tmp, n, 0, 0, out);
+}
+
+static void sofaColetarSlots(unsigned *maskInit, SenseResposta *out,
+                             int *slotNOut,
+                             void *slotsOut) {
+  typedef struct { int indice; char nome[64]; int estado; int elegivel; } SSlot;
+  SSlot *sl = (SSlot *)slotsOut;
+  int np = perfis_n ? perfis_n() : 0;
+  int n = 0, pNow = perfis_ativo ? perfis_ativo() : 1;
+  unsigned curMask = 0;
+  SenseSofa sAt;
+  if (sensesofa_obter && sensesofa_obter(&sAt)) curMask = sAt.participantes;
+  for (int i = 0; i < np && n < SENSE_SOFA_MAX; i++) {
+    const ContaPerfil *cp = perfis_item ? perfis_item(i) : NULL;
+    int el = 0, st = SOFA_PART_LIVRE;
+    if (!cp || cp->indice < 1 || cp->indice > SENSE_SOFA_MAX) continue;
+    if (perfil_infantil && perfil_infantil(cp->indice)) {
+      st = SOFA_PART_INFANTIL;
+    } else if (!perfis_sofa_elegivel || !perfis_sofa_elegivel(cp->indice)) {
+      if ((perfis_trava_confirmada && !perfis_trava_confirmada(cp->indice)) ||
+          (perfis_acao && perfis_acao(i) == PERFIL_ACAO_PIN))
+        st = SOFA_PART_PROTEGIDO;
+      else
+        st = SOFA_PART_INDISPONIVEL;
+    } else {
+      el = 1;
+      st = sensesofa_participante_estado ? sensesofa_participante_estado(cp->indice) : SOFA_PART_LIVRE;
+    }
+    sl[n].indice = cp->indice;
+    copiarTxt(sl[n].nome, sizeof sl[n].nome, cp->nome);
+    sl[n].estado = st;
+    sl[n].elegivel = el;
+    n++;
+  }
+  unsigned mask = 0;
+  for (int i = 0; i < n; i++) {
+    if (!sl[i].elegivel) continue;
+    if (curMask ? (curMask & (1u << (sl[i].indice - 1))) : (sl[i].indice == pNow))
+      mask |= (1u << (sl[i].indice - 1));
+  }
+  if (maskInit) *maskInit = mask;
+  if (slotNOut) *slotNOut = n;
+
+  if (out) {
+    int cnt = 0;
+    for (int i = 0; i < n; i++)
+      if (sl[i].elegivel && (mask & (1u << (sl[i].indice - 1)))) cnt++;
+    memset(out, 0, sizeof *out);
+    copiarTxt(out->intencao, sizeof out->intencao, "sofa");
+    copiarTxt(out->fala, sizeof out->fala,
+              cnt >= 2 ? txtLoc(FT_SENSE_SOFA_COMBINAR) : txtLoc(FT_SENSE_SOFA_MINIMO));
+    out->nBlocos = 1;
+    SenseBloco *bl = &out->blocos[0];
+    bl->tipo = SENSE_B_SOFA;
+    copiarTxt(bl->cabecalho, sizeof bl->cabecalho, txtLoc(FT_SENSE_SOFA_QUEM));
+    copiarTxt(bl->corpo, sizeof bl->corpo,
+              cnt >= 2 ? txtLoc(FT_SENSE_SOFA_COMBINAR) : txtLoc(FT_SENSE_SOFA_MINIMO));
+    bl->nTitulos = n;
+    for (int i = 0; i < n && i < SENSE_TITULOS_MAX; i++) {
+      snprintf(bl->titulos[i].imdb, sizeof bl->titulos[i].imdb, "%d", sl[i].indice);
+      copiarTxt(bl->titulos[i].titulo, sizeof bl->titulos[i].titulo, sl[i].nome);
+      copiarTxt(bl->titulos[i].motivo, sizeof bl->titulos[i].motivo,
+                sl[i].estado == SOFA_PART_PROTEGIDO ? txtLoc(FT_SENSE_SOFA_PROTEGIDO)
+                : sl[i].estado == SOFA_PART_SEM_GOSTO ? txtLoc(FT_SENSE_SOFA_SEM_GOSTO)
+                : "");
+      bl->titulos[i].catIndice = sl[i].elegivel;
+    }
+    adicionarFato(bl, txtLoc(FT_SENSE_SOFA_COMBINAR),
+                  txtLoc(cnt >= 2 ? FT_SENSE_SOFA_COMBINAR : FT_SENSE_SOFA_MINIMO));
+  }
+}
+
+static void montarRespostaSofaDeSlots(unsigned mask, SenseResposta *out) {
+  int cnt = 0;
+  for (int i = 0; i < sofaSlotN; i++)
+    if (sofaSlots[i].elegivel && (mask & (1u << (sofaSlots[i].indice - 1)))) cnt++;
+  memset(out, 0, sizeof *out);
+  copiarTxt(out->intencao, sizeof out->intencao, "sofa");
+  copiarTxt(out->fala, sizeof out->fala,
+            cnt >= 2 ? txtLoc(FT_SENSE_SOFA_COMBINAR) : txtLoc(FT_SENSE_SOFA_MINIMO));
+  out->nBlocos = 1;
+  SenseBloco *bl = &out->blocos[0];
+  bl->tipo = SENSE_B_SOFA;
+  copiarTxt(bl->cabecalho, sizeof bl->cabecalho, txtLoc(FT_SENSE_SOFA_QUEM));
+  copiarTxt(bl->corpo, sizeof bl->corpo,
+            cnt >= 2 ? txtLoc(FT_SENSE_SOFA_COMBINAR) : txtLoc(FT_SENSE_SOFA_MINIMO));
+  bl->nTitulos = sofaSlotN > SENSE_TITULOS_MAX ? SENSE_TITULOS_MAX : sofaSlotN;
+  for (int i = 0; i < bl->nTitulos; i++) {
+    snprintf(bl->titulos[i].imdb, sizeof bl->titulos[i].imdb, "%d", sofaSlots[i].indice);
+    copiarTxt(bl->titulos[i].titulo, sizeof bl->titulos[i].titulo, sofaSlots[i].nome);
+    bl->titulos[i].catIndice = sofaSlots[i].elegivel;
+  }
+  adicionarFato(bl, txtLoc(FT_SENSE_SOFA_COMBINAR),
+                txtLoc(cnt >= 2 ? FT_SENSE_SOFA_COMBINAR : FT_SENSE_SOFA_MINIMO));
+}
+
+static void preencherRespostaFamilia(int ligou, SenseResposta *out) {
+  SenseBloco *ba;
+  SenseTitulo recs[SENSE_TITULOS_MAX];
+  int nr;
+  memset(out, 0, sizeof *out);
+  copiarTxt(out->intencao, sizeof out->intencao, "familia");
+  copiarTxt(out->fala, sizeof out->fala,
+            txtLoc(ligou ? FT_SENSE_FAMILIA_ATIVA : FT_SENSE_FAMILIA_ENCERRADA));
+  out->nBlocos = 1;
+  ba = &out->blocos[0];
+  ba->tipo = SENSE_B_ACAO;
+  ba->acaoTipo = SENSE_AC_FAMILIA;
+  ba->acaoExecutada = 1;
+  copiarTxt(ba->cabecalho, sizeof ba->cabecalho, txtLoc(FT_SENSE_FAMILIA_NOITE));
+  copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo,
+            txtLoc(ligou ? FT_SENSE_FAMILIA_ATIVA : FT_SENSE_FAMILIA_ENCERRADA));
+  out->temUndo = 1;
+  out->undoDisponivel = 1;
+  out->undoDesfeito = 0;
+  copiarTxt(out->undoResumo, sizeof out->undoResumo, ba->acaoResumo);
+  nr = buscarNoCatalogo("", SENSE_TITULOS_MAX, 0, 0, 0, 0, recs);
+  if (nr > 0) {
+    SenseBloco *bt = &out->blocos[out->nBlocos++];
+    bt->tipo = SENSE_B_TITULOS;
+    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc(FT_SENSE_PARA_AGORA));
+    bt->nTitulos = nr;
+    for (int i = 0; i < nr; i++) bt->titulos[i] = recs[i];
+  }
+}
+
+static int blocoTravadoParaMutacao(SenseAcaoTipo t);
+
+static int normTemRegraPermanente(const char *norm, int *clearModoOut) {
+  static const char *const FRASES_CLEAR[] = {
+    "apagar todas as regras", "apaga todas as regras",
+    "limpar todas as regras", "limpa todas as regras",
+    "remover todas as regras", "clear all rules",
+    "apagar regra", "apaga regra", "limpar regra", "limpa regra",
+    "remover regra", "remove regra", "clear rule"
+  };
+  static const char *const FRASES_REGRA[] = {
+    "nunca recomende", "nao recomende", "nao me recomende",
+    "nao mostre", "nao quero mais", "never recommend",
+    "dont recommend", "don't recommend", "no more",
+    "regra permanente", "sem terror", "no horror",
+    "sem anime", "no anime", "sem series longas", "no long series",
+    "filmes ate 1h45", "filmes ate 105", "movies up to 105",
+    "prefiro dublado", "sempre dublado", "prefer dubbed",
+    "excluir genero", "exclude genre"
+  };
+  if (clearModoOut) *clearModoOut = 0;
+  for (size_t i = 0; i < sizeof FRASES_CLEAR / sizeof *FRASES_CLEAR; i++) {
+    if (temSubstr(norm, FRASES_CLEAR[i])) {
+      if (clearModoOut) *clearModoOut = (i < 6) ? 1 : -1;
+      return 1;
+    }
+  }
+  for (size_t i = 0; i < sizeof FRASES_REGRA / sizeof *FRASES_REGRA; i++) {
+    if (temSubstr(norm, FRASES_REGRA[i])) return 1;
+  }
+  if (!strncmp(norm, "regra ", 6) || !strncmp(norm, "regra:", 6) ||
+      !strncmp(norm, "rule ", 5) || !strncmp(norm, "rule:", 5) ||
+      !strncmp(norm, "prefiro ", 8) || !strncmp(norm, "i prefer ", 9) ||
+      !strncmp(norm, "sempre ", 7) || !strncmp(norm, "always ", 7) ||
+      !strncmp(norm, "nunca ", 6) || !strncmp(norm, "never ", 6) ||
+      !strncmp(norm, "excluir ", 8) || !strncmp(norm, "exclude ", 8)) {
+    return 1;
+  }
+  return 0;
+}
+
+static int aplicarOuVisualizarRegra(const SensePedidoLocal *ped, int executar,
+                                    SenseResposta *out, SenseRegras *prevOut,
+                                    uint64_t *revDepoisOut) {
+  SenseBloco *ba;
+  SenseRegras prev, nova;
+  SenseRegraLivre comp;
+  char sug[192] = "";
+  int parcial = 0, clearModo = 0;
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  uint64_t pSess = perfis_sessao_geracao ? perfis_sessao_geracao() : gNow;
+
+  if (!ped || !out) return 0;
+  memset(out, 0, sizeof *out);
+  copiarTxt(out->intencao, sizeof out->intencao, "regras");
+  out->nBlocos = 1;
+  ba = &out->blocos[0];
+  ba->tipo = SENSE_B_ACAO;
+  ba->acaoTipo = SENSE_AC_REGRAS;
+  copiarTxt(ba->cabecalho, sizeof ba->cabecalho, txtLoc(FT_SENSE_REGRAS_TITULO));
+
+  if (blocoTravadoParaMutacao(SENSE_AC_REGRAS)) {
+    ba->acaoBloqueada = 1;
+    ba->acaoExecutada = 0;
+    copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_OV_BLOQUEADO));
+    copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc(FT_SENSE_OV_BLOQUEADO));
+    return 0;
+  }
+
+  clearModo = ped->arg;
+  memset(&comp, 0, sizeof comp);
+  if (clearModo == 0) {
+    if (!senseregras_compilar_ex ||
+        !senseregras_compilar_ex(ped->frase, &comp, &parcial)) {
+      ba->tipo = SENSE_B_TEXTO;
+      copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_REGRA_NAO_ENTENDIDA));
+      if (parcial && comp.ativa && senseregras_reconstruir &&
+          senseregras_reconstruir(&comp, sug, sizeof sug)) {
+        copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, sug);
+        copiarTxt(ba->corpo, sizeof ba->corpo, sug);
+      } else {
+        copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc(FT_SENSE_REGRA_NAO_ENTENDIDA));
+        copiarTxt(ba->corpo, sizeof ba->corpo, txtLoc(FT_SENSE_REGRA_NAO_ENTENDIDA));
+      }
+      return 0;
+    }
+  }
+
+  memset(&prev, 0, sizeof prev);
+  if (senseregras_ler && pNow > 0) senseregras_ler(pNow, &prev);
+  nova = prev;
+  if (clearModo > 0) {
+    memset(&nova, 0, sizeof nova);
+  } else if (clearModo < 0) {
+    memset(&nova.livre, 0, sizeof nova.livre);
+  } else {
+    nova.livre = comp;
+  }
+
+  if (nova.livre.ativa && senseregras_reconstruir &&
+      senseregras_reconstruir(&nova.livre, sug, sizeof sug)) {
+    copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, sug);
+  } else {
+    copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc(FT_SENSE_REGRA_APLICADA));
+  }
+  copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_REGRA_APLICADA));
+
+  if (!executar) return 1;
+
+  if (!senseregras_gravar || !senseregras_gravar(pNow, pSess, &nova)) {
+    ba->tipo = SENSE_B_TEXTO;
+    ba->acaoExecutada = 0;
+    copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_REGRA_NAO_ENTENDIDA));
+    copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc(FT_SENSE_REGRA_NAO_ENTENDIDA));
+    copiarTxt(ba->corpo, sizeof ba->corpo, txtLoc(FT_SENSE_REGRA_NAO_ENTENDIDA));
+    out->temUndo = 0;
+    out->undoDisponivel = 0;
+    return 0;
+  }
+
+  if (farol_gosto_atualizado) farol_gosto_atualizado();
+  if (prevOut) *prevOut = prev;
+  if (revDepoisOut) *revDepoisOut = senseregras_revisao ? senseregras_revisao() : 0;
+  ba->acaoExecutada = 1;
+  out->temUndo = 1;
+  out->undoDisponivel = 1;
+  out->undoDesfeito = 0;
+  copiarTxt(out->undoResumo, sizeof out->undoResumo, ba->acaoResumo);
+  return 1;
+}
+
+static int classificarPedidoLocal(const char *limpa, const char *norm, SensePedidoLocal *out) {
+  int clearModo = 0;
+  if (!norm || !norm[0] || !out) return 0;
+  memset(out, 0, sizeof *out);
+  if (temSubstr(norm, "noite em familia") || temSubstr(norm, "modo familia") ||
+      temSubstr(norm, "family night") ||
+      ((temSubstr(norm, "encerrar") || temSubstr(norm, "desligar") ||
+        temSubstr(norm, "desativar") || temSubstr(norm, "sair")) &&
+       temSubstr(norm, "familia"))) {
+    out->tipo = SENSE_PED_FAMILIA;
+    out->arg = (temSubstr(norm, "encerrar") || temSubstr(norm, "desligar") ||
+                temSubstr(norm, "desativar") || temSubstr(norm, "sair")) ? -1 : 1;
+    return 1;
+  }
+  if (temSubstr(norm, "quem esta no sofa") || temSubstr(norm, "no sofa") ||
+      temSubstr(norm, "combinar perfis") || temSubstr(norm, "modo sofa") ||
+      temSubstr(norm, "encerrar sofa") || temSubstr(norm, "who is on the couch") ||
+      temSubstr(norm, "blend tastes")) {
+    out->tipo = SENSE_PED_SOFA;
+    out->arg = (temSubstr(norm, "encerrar") || temSubstr(norm, "desligar") ||
+                temSubstr(norm, "sair") || temSubstr(norm, "end couch")) ? -1 : 0;
+    return 1;
+  }
+  if ((temSubstr(norm, "debrid") &&
+       (temSubstr(norm, "lento") || temSubstr(norm, "saude") ||
+        temSubstr(norm, "como estao") || temSubstr(norm, "status") ||
+        temSubstr(norm, "health") || temSubstr(norm, "slow"))) ||
+      temSubstr(norm, "qual debrid esta lento")) {
+    out->tipo = SENSE_PED_SAUDE_DEBRID;
+    return 1;
+  }
+  if ((temSubstr(norm, "saude") && (temSubstr(norm, "addon") || temSubstr(norm, "add-on"))) ||
+      ((temSubstr(norm, "como estao") || temSubstr(norm, "status") || temSubstr(norm, "health")) &&
+       (temSubstr(norm, "addon") || temSubstr(norm, "add-on")))) {
+    out->tipo = SENSE_PED_SAUDE;
+    return 1;
+  }
+  if (temSubstr(norm, "avaliar minha tv") || temSubstr(norm, "avaliar tv") ||
+      temSubstr(norm, "testar formatos") || temSubstr(norm, "assess my tv") ||
+      temSubstr(norm, "format check")) {
+    out->tipo = SENSE_PED_AVALIAR_TV;
+    return 1;
+  }
+  if (temSubstr(norm, "calibrar gosto") || temSubstr(norm, "calibrar perfil") ||
+      temSubstr(norm, "calibra meu gosto") || temSubstr(norm, "escolha 5") ||
+      temSubstr(norm, "escolher 5") || temSubstr(norm, "calibrate taste") ||
+      temSubstr(norm, "pick 5") || temSubstr(norm, "5 titulos")) {
+    out->tipo = SENSE_PED_ESCOLHA5;
+    return 1;
+  }
+  if (normTemRegraPermanente(norm, &clearModo)) {
+    out->tipo = SENSE_PED_REGRAS;
+    out->arg = clearModo;
+    if (limpa && limpa[0]) copiarTxt(out->frase, sizeof out->frase, limpa);
+    return 1;
+  }
+  if (temSubstr(norm, "mix de comedia") || temSubstr(norm, "mix comedia") ||
+      temSubstr(norm, "comedy mix")) {
+    out->tipo = SENSE_PED_MIX;
+    out->arg = SENSE_MIX_COMEDIA;
+    return 1;
+  }
+  if (temSubstr(norm, "mix anos 90") || temSubstr(norm, "mix dos anos 90") ||
+      temSubstr(norm, "90s mix") ||
+      (temSubstr(norm, "anos 90") &&
+       (temSubstr(norm, "mix") || !strcmp(norm, "anos 90")))) {
+    out->tipo = SENSE_PED_MIX;
+    out->arg = SENSE_MIX_ANOS_90;
+    return 1;
+  }
+  if (temSubstr(norm, "series aleatorias") || temSubstr(norm, "serie aleatoria") ||
+      temSubstr(norm, "episodio aleatorio") || temSubstr(norm, "random series")) {
+    out->tipo = SENSE_PED_MIX;
+    out->arg = SENSE_MIX_SERIES;
+    return 1;
+  }
+  if (!strcmp(norm, "mixes") || !strcmp(norm, "mix") ||
+      temSubstr(norm, "abrir mixes")) {
+    out->tipo = SENSE_PED_MIX;
+    out->arg = SENSE_MIX_COMEDIA;
+    return 1;
+  }
+  return 0;
+}
+
+static void preencherPaginaMix(const SenseMixResultado *mr, int fixado,
+                               const char *statusMsg, int pag,
+                               SenseResposta *out) {
+  const char *titMix;
+  SenseBloco *bm;
+  int ini, fim, i;
+
+  if (!mr || !out) return;
+  memset(out, 0, sizeof *out);
+  titMix = sensemix_titulo_pt ? txtLoc(sensemix_titulo_pt(mr->tipo))
+                              : txtLoc(FT_SENSE_MIX_TITULO);
+  copiarTxt(out->intencao, sizeof out->intencao, "mix");
+  if (statusMsg && statusMsg[0])
+    copiarTxt(out->fala, sizeof out->fala, statusMsg);
+  else if (mr->n <= 0)
+    copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_MIX_SEM_CANDIDATOS));
+  else
+    copiarTxt(out->fala, sizeof out->fala, titMix);
+
+  out->nBlocos = 1;
+  bm = &out->blocos[0];
+  bm->tipo = SENSE_B_MIX;
+  bm->acaoTipo = SENSE_AC_MIX;
+  bm->acaoExecutada = fixado ? 1 : 0;
+  copiarTxt(bm->cabecalho, sizeof bm->cabecalho, titMix);
+  if (statusMsg && statusMsg[0])
+    copiarTxt(bm->corpo, sizeof bm->corpo, statusMsg);
+  else if (mr->n <= 0)
+    copiarTxt(bm->corpo, sizeof bm->corpo, txtLoc(FT_SENSE_MIX_SEM_CANDIDATOS));
+
+  ini = pag * SENSE_MIX_POR_PAGINA;
+  if (ini < 0) ini = 0;
+  fim = ini + SENSE_MIX_POR_PAGINA;
+  if (fim > mr->n) fim = mr->n;
+
+  for (i = ini; i < fim && bm->nTitulos < SENSE_TITULOS_MAX; i++) {
+    const SenseMixItem *src = &mr->itens[i];
+    SenseTitulo *dst = &bm->titulos[bm->nTitulos++];
+    memset(dst, 0, sizeof *dst);
+    copiarTxt(dst->imdb, sizeof dst->imdb, src->imdb);
+    copiarTxt(dst->tipo, sizeof dst->tipo, src->tipo);
+    copiarTxt(dst->titulo, sizeof dst->titulo, src->titulo);
+    copiarTxt(dst->poster, sizeof dst->poster, src->poster);
+    copiarTxt(dst->backdrop, sizeof dst->backdrop, src->backdrop);
+    dst->catIndice = src->catIdx;
+    if (src->temEp && src->episodio > 0) {
+      char mBuf[240];
+      const char *epTit = src->epNome[0] ? src->epNome : src->titulo;
+      dst->temporada = src->temporada;
+      dst->episodio = src->episodio;
+      copiarTxt(dst->epVid, sizeof dst->epVid, src->epVid);
+      copiarTxt(dst->epNome, sizeof dst->epNome, src->epNome);
+      snprintf(mBuf, sizeof mBuf, txtLoc(FT_SENSE_MIX_EPISODIO),
+               src->temporada, src->episodio, epTit);
+      copiarTxt(dst->motivo, sizeof dst->motivo, mBuf);
+    } else if (src->meta[0]) {
+      copiarTxt(dst->motivo, sizeof dst->motivo, src->meta);
+    }
+  }
+  if (fixado) {
+    out->temUndo = 1;
+    out->undoDisponivel = 1;
+    copiarTxt(out->undoResumo, sizeof out->undoResumo, txtLoc(FT_SENSE_MIX_FIXADO));
+  }
+}
+
+static void executarSorteioMix(SenseMixTipo tipo, unsigned seed,
+                               SenseMixResultado *out) {
+  SensePoliticaSnap snap;
+  memset(out, 0, sizeof *out);
+  out->tipo = tipo;
+  out->semente = seed;
+  memset(&snap, 0, sizeof snap);
+  if (sensepolitica_atual) sensepolitica_atual(&snap);
+  if (sensemix_sortear) sensemix_sortear(tipo, seed, &snap.pol, out);
+}
+
 // -------------------------------------------------- motor local deterministico
 void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   char limpa[SENSE_FRASE_MAX], norm[SENSE_FRASE_MAX];
   uint16_t origOff[SENSE_FRASE_MAX];
+  SensePedidoLocal pedLoc;
   int ehPerguntaNuvio = 0, ehInfoFilme = 0, ehComparar = 0, ehDiag = 0, ehAbrir = 0;
   int ehLista = 0, ehLembrete = 0, ehFileira = 0, ehAjuste = 0;
   int soFilme = 0, soSerie = 0, soCurto = 0;
@@ -738,6 +1814,43 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   memset(out, 0, sizeof *out);
   limparTextoSimples(frase, limpa, sizeof limpa);
   dobrarAsciiMapa(limpa, norm, sizeof norm, origOff);
+
+  if (classificarPedidoLocal(limpa, norm, &pedLoc)) {
+    if (pedLoc.tipo == SENSE_PED_SAUDE || pedLoc.tipo == SENSE_PED_SAUDE_DEBRID) {
+      SenseSaudeLinha tmp[SENSE_SAUDE_CACHE_MAX];
+      int modo = (pedLoc.tipo == SENSE_PED_SAUDE_DEBRID) ? 2 : 1;
+      int n = coletarLinhasSaude(modo, tmp, SENSE_SAUDE_CACHE_MAX, NULL);
+      preencherPaginaSaude(tmp, n, modo, 0, out);
+    } else if (pedLoc.tipo == SENSE_PED_AVALIAR_TV) {
+      construirRespostaAvaliarTv(out, NULL);
+    } else if (pedLoc.tipo == SENSE_PED_ESCOLHA5) {
+      construirRespostaEscolha5(out, NULL, NULL);
+    } else if (pedLoc.tipo == SENSE_PED_SOFA) {
+      struct { int indice; char nome[64]; int estado; int elegivel; } tmpSlots[SENSE_SOFA_MAX];
+      unsigned mk = 0;
+      int sn = 0;
+      sofaColetarSlots(&mk, out, &sn, tmpSlots);
+    } else if (pedLoc.tipo == SENSE_PED_FAMILIA) {
+      copiarTxt(out->intencao, sizeof out->intencao, "familia");
+      copiarTxt(out->fala, sizeof out->fala,
+                txtLoc(pedLoc.arg < 0 ? FT_SENSE_FAMILIA_ENCERRADA : FT_SENSE_FAMILIA_ATIVA));
+      out->nBlocos = 1;
+      out->blocos[0].tipo = SENSE_B_ACAO;
+      out->blocos[0].acaoTipo = SENSE_AC_FAMILIA;
+      copiarTxt(out->blocos[0].cabecalho, sizeof out->blocos[0].cabecalho,
+                txtLoc(FT_SENSE_FAMILIA_NOITE));
+    } else if (pedLoc.tipo == SENSE_PED_REGRAS) {
+      aplicarOuVisualizarRegra(&pedLoc, 0, out, NULL, NULL);
+    } else if (pedLoc.tipo == SENSE_PED_MIX) {
+      SenseMixResultado tmpMix;
+      SenseMixTipo mTipo = (pedLoc.arg >= 0 && pedLoc.arg < SENSE_MIX_N)
+                         ? (SenseMixTipo)pedLoc.arg : SENSE_MIX_COMEDIA;
+      unsigned seed = (mixSeedSeq++) | 1u;
+      executarSorteioMix(mTipo, seed, &tmpMix);
+      preencherPaginaMix(&tmpMix, 0, "", 0, out);
+    }
+    return;
+  }
 
   soFilme = temSubstr(norm, "filme") || temSubstr(norm, "movie");
   soSerie = temSubstr(norm, "serie") || temSubstr(norm, "temporada") || temSubstr(norm, "episodio");
@@ -1121,8 +2234,14 @@ static void lerArrayItens(const char *obj, const char *fimObj, SenseTitulo *dst,
     if (nota > 0) snprintf(t->nota, sizeof t->nota, "%d%%", nota);
     js_texto(arr, f, "poster", t->poster, sizeof t->poster);
     js_texto(arr, f, "sinopse", t->sinopse, sizeof t->sinopse);
+    int permitido = 1;
     enriquecerTituloDoCatalogo(t);
-    if (t->titulo[0]) (*nOut)++;
+    if (t->catIndice >= 0 && cat_copiar_item) {
+      CatItem ci;
+      if (cat_copiar_item(t->catIndice, &ci) && !itemSeguroParaPerfil(&ci))
+        permitido = 0;
+    }
+    if (permitido && t->titulo[0]) (*nOut)++;
     arr = js_prox(f);
   }
 }
@@ -1236,7 +2355,9 @@ static int blocoTravadoParaMutacao(SenseAcaoTipo t) {
   int kids = (perfil_infantil_ativo && perfil_infantil_ativo()) ? 1 : 0;
   int seg = (seguro_perfil_ativo && seguro_perfil_ativo()) ? 1 : 0;
   if (t == SENSE_AC_MUDAR_AJUSTE) return trav || kids;
-  if (t == SENSE_AC_CRIAR_FILEIRA || t == SENSE_AC_CRIAR_LISTA) return trav || seg;
+  if (t == SENSE_AC_REGRAS) return trav || kids || seg;
+  if (t == SENSE_AC_CRIAR_FILEIRA || t == SENSE_AC_CRIAR_LISTA || t == SENSE_AC_MIX)
+    return trav || seg;
   return 0;
 }
 
@@ -1246,7 +2367,11 @@ int senseacao_executar_acao(SenseResposta *resp) {
   for (int i = 0; i < resp->nBlocos; i++) {
     if (resp->blocos[i].tipo == SENSE_B_ACAO) { ba = &resp->blocos[i]; break; }
   }
-  if (!ba || ba->acaoTipo == SENSE_AC_NENHUMA || ba->acaoExecutada || ba->acaoBloqueada)
+  if (!ba || ba->acaoTipo == SENSE_AC_NENHUMA ||
+      ba->acaoTipo == SENSE_AC_RETOMAR_ADDON ||
+      ba->acaoTipo == SENSE_AC_AVALIAR_TV ||
+      ba->acaoTipo == SENSE_AC_REGRAS ||
+      ba->acaoExecutada || ba->acaoBloqueada)
     return 0;
 
   if (blocoTravadoParaMutacao(ba->acaoTipo)) {
@@ -1269,6 +2394,8 @@ int senseacao_executar_acao(SenseResposta *resp) {
   memset(&undoAtual, 0, sizeof undoAtual);
   undoAtual.geracao = resp->geracao;
   undoAtual.tipo = ba->acaoTipo;
+  undoAtual.perfil = perfis_ativo ? perfis_ativo() : 0;
+  undoAtual.sessao = nv_perfil_sessao_ler();
 
   if (ba->acaoTipo == SENSE_AC_CRIAR_LISTA) {
     const char *nome = ba->acaoAlvo[0] ? ba->acaoAlvo : "Sense";
@@ -1504,11 +2631,28 @@ int senseacao_executar_acao(SenseResposta *resp) {
 }
 
 int senseacao_desfazer(void) {
-  int rev = 0;
+  int rev = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
   SenseUndoState u;
 
   pthread_mutex_lock(&trava);
-  if (!undoAtual.ativa) { pthread_mutex_unlock(&trava); return 0; }
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (!undoAtual.ativa || undoAtual.perfil != pNow || undoAtual.sessao != gNow) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  u = undoAtual;
+  pthread_mutex_unlock(&trava);
+
+  if (blocoTravadoParaMutacao(u.tipo)) return 0;
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (!undoAtual.ativa || undoAtual.geracao != u.geracao ||
+      undoAtual.perfil != pNow || undoAtual.sessao != gNow) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
   u = undoAtual;
   undoAtual.ativa = 0;
   pthread_mutex_unlock(&trava);
@@ -1533,9 +2677,26 @@ int senseacao_desfazer(void) {
         agenda_lembrete && agenda_lembrete(u.agendaImdb))
       agenda_alternar_lembrete(u.agendaImdb);
     rev = 1;
-  } else if (u.tipo == SENSE_AC_CRIAR_FILEIRA) {
+  } else if (u.tipo == SENSE_AC_CRIAR_FILEIRA || u.tipo == SENSE_AC_MIX) {
     if (u.fileiraChave[0] && farol_fileira_usuario_remover)
       rev = farol_fileira_usuario_remover(u.fileiraChave);
+    if (rev && u.tipo == SENSE_AC_MIX) {
+      pthread_mutex_lock(&trava);
+      sincronizarSessaoSemTrava(pNow, gNow);
+      if (mixAtivo && !strcmp(mixChaveFixada, u.fileiraChave)) {
+        mixFixado = 0;
+        mixChaveFixada[0] = 0;
+        copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_OV_DESFEITO));
+        geracaoAtual++;
+        preencherPaginaMix(&mixRes, 0, mixStatusMsg, paginaAtual, &respAtual);
+        respAtual.geracao = geracaoAtual;
+        respAtual.temUndo = 1;
+        respAtual.undoDisponivel = 0;
+        respAtual.undoDesfeito = 1;
+        estadoAtual = SENSE_EST_PRONTO;
+      }
+      pthread_mutex_unlock(&trava);
+    }
   } else if (u.tipo == SENSE_AC_MUDAR_AJUSTE) {
     if (u.ajOp == AJ_RAPIDO_COR) {
       if (ajustes_rapido_cor_definir && u.ajPrevCor >= 0)
@@ -1544,6 +2705,25 @@ int senseacao_desfazer(void) {
       for (int k = 0; k < u.ajPassosAplicados; k++)
         ajustes_rapido_passo(u.ajOp, -1);
       rev = 1;
+    }
+  } else if (u.tipo == SENSE_AC_SOFA || u.tipo == SENSE_AC_FAMILIA) {
+    uint64_t pSess = perfis_sessao_geracao ? perfis_sessao_geracao() : gNow;
+    if (sensesofa_definir && sensesofa_definir(pSess, u.sofaPrevMask, u.sofaPrevFam)) {
+      if (farol_gosto_atualizado) farol_gosto_atualizado();
+      rev = 1;
+    }
+  } else if (u.tipo == SENSE_AC_REGRAS) {
+    uint64_t pSess = perfis_sessao_geracao ? perfis_sessao_geracao() : gNow;
+    if (senseregras_revisao && senseregras_gravar &&
+        senseregras_revisao() == u.regrasRevDepois) {
+      if (senseregras_gravar(u.perfil, pSess, &u.regrasPrev)) {
+        if (farol_gosto_atualizado) farol_gosto_atualizado();
+        rev = 1;
+      }
+    } else {
+      pthread_mutex_lock(&trava);
+      if (respAtual.geracao == u.geracao) respAtual.undoDisponivel = 0;
+      pthread_mutex_unlock(&trava);
     }
   }
 
@@ -1565,9 +2745,19 @@ int senseacao_desfazer(void) {
 
 // -------------------------------------------------- worker HTTP + lifecycle --
 static int jobCancelado(SenseJob *j) {
-  int sim;
+  int sim, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  int byokInvalido = 0;
+  if (j->byokProvedor != SENSE_BYOK_SERVIDOR) {
+    int cons = (farolconsent_estado && farolconsent_estado() == FAROL_CONSENT_SIM) ? 1 : 0;
+    if (!cons || !sensebyok_provedor || sensebyok_provedor() != j->byokProvedor ||
+        !sensebyok_revisao || sensebyok_revisao() != j->byokRev)
+      byokInvalido = 1;
+  }
   pthread_mutex_lock(&trava);
-  sim = j->cancelar || j->gen != geracaoAtual;
+  sincronizarSessaoSemTrava(pNow, gNow);
+  sim = byokInvalido || j->cancelar || j->gen != geracaoAtual ||
+        j->perfilId != sessaoPerfilAtual || j->sessao != sessaoGenAtual;
   pthread_mutex_unlock(&trava);
   return sim;
 }
@@ -1579,11 +2769,232 @@ static int jobParar(void *u) {
 
 static void limparJob(SenseJob *j) {
   if (!j) return;
-  if (j->corpo) { memset(j->corpo, 0, j->nCorpo); free(j->corpo); }
-  memset(j->aut, 0, sizeof j->aut);
-  memset(j->via, 0, sizeof j->via);
-  memset(j->perfil, 0, sizeof j->perfil);
+  if (j->corpo) { byokZerarMem(j->corpo, j->nCorpo); free(j->corpo); }
+  byokZerarMem(j->aut, sizeof j->aut);
+  byokZerarMem(j->via, sizeof j->via);
+  byokZerarMem(j->perfil, sizeof j->perfil);
+  byokZerarMem(j->byokRestricoes, sizeof j->byokRestricoes);
+  byokZerarMem(j->byokCands, sizeof j->byokCands);
   free(j);
+}
+
+static void aplicarAvisoFallbackByok(SenseResposta *r) {
+  const char *msg = txtLoc(FT_SENSE_BYOK_RESPOSTA_LOCAL);
+  if (!r || !msg || !msg[0]) return;
+  if (!r->fala[0]) copiarTxt(r->fala, sizeof r->fala, msg);
+  if (r->nBlocos < SENSE_BLOCOS_MAX) {
+    SenseBloco *bl = &r->blocos[r->nBlocos++];
+    memset(bl, 0, sizeof *bl);
+    bl->tipo = SENSE_B_TEXTO;
+    copiarTxt(bl->corpo, sizeof bl->corpo, msg);
+  } else {
+    copiarTxt(r->fala, sizeof r->fala, msg);
+  }
+}
+
+static int converterByokResposta(const SenseJob *j, const SenseByokRespostaOut *out,
+                                 SenseResposta *parsed) {
+  if (!j || !out || !parsed) return 0;
+  memset(parsed, 0, sizeof *parsed);
+  parsed->usouServidor = 1;
+  copiarTxt(parsed->intencao, sizeof parsed->intencao, "byok");
+  copiarTxt(parsed->fala, sizeof parsed->fala, out->fala);
+
+  for (int i = 0; i < out->nBlocos && parsed->nBlocos < SENSE_BLOCOS_MAX; i++) {
+    const SenseByokBlocoOut *sb = &out->blocos[i];
+    SenseBloco *db = &parsed->blocos[parsed->nBlocos];
+    memset(db, 0, sizeof *db);
+    if (!strcmp(sb->tipo, "texto")) {
+      db->tipo = SENSE_B_TEXTO;
+      copiarTxt(db->cabecalho, sizeof db->cabecalho, sb->titulo);
+      copiarTxt(db->corpo, sizeof db->corpo, sb->corpo);
+    } else if (!strcmp(sb->tipo, "titulos")) {
+      db->tipo = SENSE_B_TITULOS;
+      copiarTxt(db->cabecalho, sizeof db->cabecalho, sb->titulo);
+      copiarTxt(db->corpo, sizeof db->corpo, sb->corpo);
+      for (int r = 0; r < sb->nRefs && db->nTitulos < SENSE_TITULOS_MAX; r++) {
+        int idx = sb->refs[r];
+        if (idx >= 0 && idx < j->byokCandN)
+          db->titulos[db->nTitulos++] = j->byokTitulos[idx];
+      }
+      if (db->nTitulos == 0) continue;
+    } else if (!strcmp(sb->tipo, "comparar")) {
+      db->tipo = SENSE_B_COMPARAR;
+      copiarTxt(db->cabecalho, sizeof db->cabecalho, sb->titulo);
+      copiarTxt(db->corpo, sizeof db->corpo, sb->corpo);
+      for (int r = 0; r < sb->nRefs && db->nTitulos < SENSE_TITULOS_MAX; r++) {
+        int idx = sb->refs[r];
+        if (idx >= 0 && idx < j->byokCandN)
+          db->titulos[db->nTitulos++] = j->byokTitulos[idx];
+      }
+      if (db->nTitulos < 2) continue;
+    } else if (!strcmp(sb->tipo, "ficha")) {
+      int idx = sb->nRefs > 0 ? sb->refs[0] : -1;
+      if (idx < 0 || idx >= j->byokCandN) continue;
+      db->tipo = SENSE_B_FICHA;
+      copiarTxt(db->cabecalho, sizeof db->cabecalho,
+                sb->titulo[0] ? sb->titulo : j->byokTitulos[idx].titulo);
+      copiarTxt(db->corpo, sizeof db->corpo, sb->corpo);
+      db->titulos[0] = j->byokTitulos[idx];
+      db->nTitulos = 1;
+    } else {
+      continue;
+    }
+    parsed->nBlocos++;
+  }
+  for (int i = 0; i < out->nSugestoes && parsed->nSugestoes < SENSE_SUGESTOES_MAX; i++) {
+    copiarTxt(parsed->sugestoes[parsed->nSugestoes++],
+              sizeof parsed->sugestoes[0], out->sugestoes[i]);
+  }
+  return parsed->nBlocos > 0;
+}
+
+static int coletarCandidatosByok(const SenseResposta *preLocal, SenseByokCandidato *cands,
+                                 SenseTitulo *tits, int max) {
+  int n = 0;
+  if (!cands || !tits || max <= 0) return 0;
+  memset(cands, 0, sizeof *cands * (size_t)max);
+  memset(tits, 0, sizeof *tits * (size_t)max);
+
+  if (preLocal) {
+    for (int b = 0; b < preLocal->nBlocos && n < max; b++) {
+      const SenseBloco *bl = &preLocal->blocos[b];
+      for (int t = 0; t < bl->nTitulos && n < max; t++) {
+        const SenseTitulo *st = &bl->titulos[t];
+        int dup = 0;
+        SenseTitulo copia = *st;
+        if (!st->imdb[0] || !st->titulo[0]) continue;
+        if (st->catIndice >= 0 && cat_copiar_item) {
+          CatItem ci;
+          if (!cat_copiar_item(st->catIndice, &ci) || !itemSeguroParaPerfil(&ci))
+            continue;
+          preencherSenseTituloDeCat(st->catIndice, &ci, st->motivo, &copia);
+        }
+        for (int k = 0; k < n; k++) {
+          if (!strcmp(tits[k].imdb, copia.imdb)) { dup = 1; break; }
+        }
+        if (dup) continue;
+        snprintf(cands[n].ref, sizeof cands[n].ref, "r%u", (unsigned)(n % 100));
+        copiarTxt(cands[n].imdb, sizeof cands[n].imdb, copia.imdb);
+        copiarTxt(cands[n].tipo, sizeof cands[n].tipo, copia.tipo[0] ? copia.tipo : "movie");
+        copiarTxt(cands[n].titulo, sizeof cands[n].titulo, copia.titulo);
+        copiarTxt(cands[n].ano, sizeof cands[n].ano, copia.ano);
+        copiarTxt(cands[n].nota, sizeof cands[n].nota, copia.nota);
+        cands[n].catIndice = copia.catIndice;
+        tits[n] = copia;
+        n++;
+      }
+    }
+  }
+
+  if (cat_n && cat_copiar_item) {
+    int total = cat_n();
+    if (total > 240) total = 240;
+    for (int i = 0; i < total && n < max; i++) {
+      CatItem ci;
+      int dup = 0;
+      if (!cat_copiar_item(i, &ci) || !itemSeguroParaPerfil(&ci)) continue;
+      for (int k = 0; k < n; k++) {
+        if (!strcmp(tits[k].imdb, ci.imdb)) { dup = 1; break; }
+      }
+      if (dup) continue;
+      preencherSenseTituloDeCat(i, &ci, ci.genero, &tits[n]);
+      snprintf(cands[n].ref, sizeof cands[n].ref, "r%u", (unsigned)(n % 100));
+      copiarTxt(cands[n].imdb, sizeof cands[n].imdb, tits[n].imdb);
+      copiarTxt(cands[n].tipo, sizeof cands[n].tipo, tits[n].tipo[0] ? tits[n].tipo : "movie");
+      copiarTxt(cands[n].titulo, sizeof cands[n].titulo, tits[n].titulo);
+      copiarTxt(cands[n].ano, sizeof cands[n].ano, tits[n].ano);
+      copiarTxt(cands[n].nota, sizeof cands[n].nota, tits[n].nota);
+      cands[n].catIndice = i;
+      n++;
+    }
+  }
+  return n;
+}
+
+static void executarByokWorker(SenseJob *j, int *canceladoOut, int *okServOut,
+                               SenseResposta *parsedOut) {
+  char chave[SENSE_BYOK_CHAVE_MAX + 1];
+  uint64_t rev = 0;
+  SenseByokReq *req = NULL;
+  RedePedido rReq;
+  RedeResposta rRes;
+  long long rest;
+
+  *canceladoOut = 0;
+  *okServOut = 0;
+  memset(parsedOut, 0, sizeof *parsedOut);
+  if (jobCancelado(j)) { *canceladoOut = 1; return; }
+  if (!j->consentiu || j->infantil) return;
+  if (!sensebyok_copiar_chave_interna || !sensebyok_montar_envelope ||
+      !sensebyok_limpar_req || !sensebyok_extrair_texto_provedor ||
+      !sensebyok_validar_resposta)
+    return;
+
+  memset(chave, 0, sizeof chave);
+  if (!sensebyok_copiar_chave_interna(j->byokProvedor, chave, sizeof chave, &rev) ||
+      rev != j->byokRev) {
+    byokZerarMem(chave, sizeof chave);
+    return;
+  }
+
+  req = (SenseByokReq *)calloc(1, sizeof *req);
+  if (!req) {
+    byokZerarMem(chave, sizeof chave);
+    return;
+  }
+  if (!sensebyok_montar_envelope(j->byokProvedor, chave, j->frase, j->idioma,
+                                 j->byokRestricoes, j->byokCands, j->byokCandN, req)) {
+    byokZerarMem(chave, sizeof chave);
+    sensebyok_limpar_req(req);
+    free(req);
+    return;
+  }
+  byokZerarMem(chave, sizeof chave);
+
+  rest = j->fimMs - agoraMs();
+  if (rest <= 200) {
+    sensebyok_limpar_req(req);
+    free(req);
+    return;
+  }
+
+  memset(&rReq, 0, sizeof rReq);
+  memset(&rRes, 0, sizeof rRes);
+  rReq.metodo = "POST";
+  rReq.url = req->url;
+  rReq.cabecalhos = req->cabPtrs;
+  rReq.corpo = req->corpo;
+  rReq.n_corpo = req->nCorpo;
+  rReq.prazo_ms = (unsigned)rest;
+  rReq.max_bytes = SENSE_HTTP_MAX;
+  rReq.max_cabecalhos = 8192;
+  rReq.seguir = 0;
+  rReq.tls_pessoal = 0;
+  rReq.parar = jobParar;
+  rReq.parar_usuario = j;
+
+  rede_pedir(&rReq, &rRes);
+  sensebyok_limpar_req(req);
+  free(req);
+
+  if (jobCancelado(j)) {
+    *canceladoOut = 1;
+  } else if (rRes.erro == REDE_OK && rRes.status == 200 &&
+             rRes.corpo && rRes.n_corpo > 0 && rRes.n_corpo <= SENSE_HTTP_MAX) {
+    char *txtOut = (char *)calloc(1, 8192);
+    SenseByokRespostaOut *byokOut = (SenseByokRespostaOut *)calloc(1, sizeof *byokOut);
+    if (txtOut && byokOut &&
+        sensebyok_extrair_texto_provedor(j->byokProvedor, rRes.corpo, rRes.n_corpo, txtOut, 8192) &&
+        sensebyok_validar_resposta(txtOut, j->byokCands, j->byokCandN, byokOut) &&
+        converterByokResposta(j, byokOut, parsedOut)) {
+      *okServOut = 1;
+    }
+    if (txtOut) { byokZerarMem(txtOut, 8192); free(txtOut); }
+    if (byokOut) { byokZerarMem(byokOut, sizeof *byokOut); free(byokOut); }
+  }
+  if (rRes.corpo && rRes.n_corpo) byokZerarMem(rRes.corpo, rRes.n_corpo);
+  rede_resposta_limpar(&rRes);
 }
 
 static void *executarAssistente(void *u) {
@@ -1593,69 +3004,92 @@ static void *executarAssistente(void *u) {
   char *respCorpo = NULL;
   size_t respLen = 0;
   SenseResposta parsed;
+  memset(&parsed, 0, sizeof parsed);
 
   if (jobCancelado(j)) cancelado = 1;
 
-  if (!cancelado && j->url[0] && j->consentiu && !j->infantil) {
-    char aut[2048] = "", via[128] = "", prof[64] = "";
-    int temAuth = 0;
-    if (recomenda_cabecalhos) {
-      RedePararEstado prev = rede_parar_trocar(jobParar, j);
-      temAuth = recomenda_cabecalhos(cab, aut, sizeof aut, via, sizeof via, prof, sizeof prof);
-      rede_parar_trocar(prev.parar, prev.usuario);
-    }
-    if (!jobCancelado(j) && temAuth) {
-      long long rest = j->fimMs - agoraMs();
-      if (rest > 200) {
-        if (aut[0]) cab[nc++] = aut;
-        if (via[0]) cab[nc++] = via;
-        if (prof[0]) cab[nc++] = prof;
-        cab[nc++] = "Content-Type: application/json";
-        cab[nc] = NULL;
+  if (!cancelado && j->byokProvedor != SENSE_BYOK_SERVIDOR) {
+    executarByokWorker(j, &cancelado, &okServ, &parsed);
+  } else {
+    if (!cancelado && j->url[0] && j->consentiu && !j->infantil) {
+      char aut[2048] = "", via[128] = "", prof[64] = "";
+      int temAuth = 0;
+      if (recomenda_cabecalhos) {
+        RedePararEstado prev = rede_parar_trocar(jobParar, j);
+        temAuth = recomenda_cabecalhos(cab, aut, sizeof aut, via, sizeof via, prof, sizeof prof);
+        rede_parar_trocar(prev.parar, prev.usuario);
+      }
+      if (!jobCancelado(j) && temAuth) {
+        long long rest = j->fimMs - agoraMs();
+        if (rest > 200) {
+          if (aut[0]) cab[nc++] = aut;
+          if (via[0]) cab[nc++] = via;
+          if (prof[0]) cab[nc++] = prof;
+          cab[nc++] = "Content-Type: application/json";
+          cab[nc] = NULL;
 
-        RedePedido req;
-        RedeResposta res;
-        memset(&req, 0, sizeof req);
-        memset(&res, 0, sizeof res);
-        req.metodo = "POST";
-        req.url = j->url;
-        req.cabecalhos = cab;
-        req.corpo = j->corpo;
-        req.n_corpo = j->nCorpo;
-        req.prazo_ms = (unsigned)rest;
-        req.max_bytes = SENSE_HTTP_MAX;
-        req.max_cabecalhos = 8192;
-        req.parar = jobParar;
-        req.parar_usuario = j;
+          RedePedido req;
+          RedeResposta res;
+          memset(&req, 0, sizeof req);
+          memset(&res, 0, sizeof res);
+          req.metodo = "POST";
+          req.url = j->url;
+          req.cabecalhos = cab;
+          req.corpo = j->corpo;
+          req.n_corpo = j->nCorpo;
+          req.prazo_ms = (unsigned)rest;
+          req.max_bytes = SENSE_HTTP_MAX;
+          req.max_cabecalhos = 8192;
+          req.parar = jobParar;
+          req.parar_usuario = j;
 
-        rede_pedir(&req, &res);
-        http = res.status;
-        if (!jobCancelado(j) && res.erro == REDE_OK && http == 200 && res.corpo && res.n_corpo > 0) {
-          respCorpo = res.corpo;
-          respLen = res.n_corpo;
-          res.corpo = NULL;
+          rede_pedir(&req, &res);
+          http = res.status;
+          if (!jobCancelado(j) && res.erro == REDE_OK && http == 200 && res.corpo && res.n_corpo > 0) {
+            respCorpo = res.corpo;
+            respLen = res.n_corpo;
+            res.corpo = NULL;
+          }
+          rede_resposta_limpar(&res);
         }
-        rede_resposta_limpar(&res);
       }
     }
+
+    if (!cancelado && respCorpo && senseacao_parsear_resposta(respCorpo, respLen, &parsed)) {
+      parsed.usouServidor = 1;
+      okServ = 1;
+    }
+    free(respCorpo);
+
+    if (!cancelado && http == 401 && trakt_http_recusada) trakt_http_recusada();
   }
 
-  if (!cancelado && respCorpo && senseacao_parsear_resposta(respCorpo, respLen, &parsed)) {
-    parsed.usouServidor = 1;
-    okServ = 1;
-  }
-  free(respCorpo);
+  if (j->byokProvedor != SENSE_BYOK_SERVIDOR && !cancelado && !okServ)
+    aplicarAvisoFallbackByok(&j->preLocal);
+  if (!cancelado && jobCancelado(j)) cancelado = 1;
 
-  if (!cancelado && http == 401 && trakt_http_recusada) trakt_http_recusada();
-
-  pthread_mutex_lock(&trava);
-  if (jobAtual == j) jobAtual = NULL;
-  if (j->gen == geracaoAtual && !j->cancelar) {
-    respAtual = okServ ? parsed : j->preLocal;
-    respAtual.geracao = j->gen;
-    estadoAtual = SENSE_EST_PRONTO;
+  {
+    int pNow = perfis_ativo ? perfis_ativo() : 0;
+    uint64_t gNow = nv_perfil_sessao_ler();
+    pthread_mutex_lock(&trava);
+    sincronizarSessaoSemTrava(pNow, gNow);
+    if (jobAtual == j) jobAtual = NULL;
+    if (j->gen == geracaoAtual && !j->cancelar && !cancelado &&
+        j->perfilId == sessaoPerfilAtual && j->sessao == sessaoGenAtual) {
+      respAtual = okServ ? parsed : j->preLocal;
+      respAtual.geracao = j->gen;
+      if (j->byokProvedor != SENSE_BYOK_SERVIDOR && okServ) {
+        byokRespAtiva = 1;
+        byokRespGen = j->gen;
+        byokRespCatRev = j->byokCatRev;
+        byokRespFallback = j->preLocal;
+      } else {
+        limparByokRespSemTrava();
+      }
+      estadoAtual = SENSE_EST_PRONTO;
+    }
+    pthread_mutex_unlock(&trava);
   }
-  pthread_mutex_unlock(&trava);
 
   limparJob(j);
   return NULL;
@@ -1679,12 +3113,30 @@ static size_t jsonEscapar(const char *s, char *dst, size_t cap) {
 }
 
 void senseacao_iniciar(void) {
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
   pthread_mutex_lock(&trava);
   estadoAtual = SENSE_EST_LIVRE;
   memset(&respAtual, 0, sizeof respAtual);
   memset(&undoAtual, 0, sizeof undoAtual);
+  nLastTitulos = 0;
+  memset(lastTitulos, 0, sizeof lastTitulos);
   navPendente[0] = 0;
   acaoExecutadaGen = 0;
+  saudeCacheN = 0;
+  saudeCacheRev = 0;
+  saudeModo = 0;
+  paginaAtual = 0;
+  paginaTotal = 0;
+  e5Ativo = 0;
+  e5PoolN = 0;
+  e5SelN = 0;
+  sofaUiAtivo = 0;
+  sofaSlotN = 0;
+  sofaDraftMask = 0;
+  limparTvSemTrava();
+  sessaoPerfilAtual = pNow;
+  sessaoGenAtual = gNow;
   pthread_mutex_unlock(&trava);
 }
 
@@ -1696,6 +3148,13 @@ void senseacao_encerrar(void) {
   geracaoAtual++;
   if (jobAtual) jobAtual->cancelar = 1;
   estadoAtual = SENSE_EST_LIVRE;
+  e5Ativo = 0;
+  e5PoolN = 0;
+  e5SelN = 0;
+  sofaUiAtivo = 0;
+  sofaSlotN = 0;
+  sofaDraftMask = 0;
+  limparTvSemTrava();
   juntar = fioVivo;
   t = fioAtual;
   fioVivo = 0;
@@ -1709,6 +3168,13 @@ void senseacao_cancelar(void) {
   geracaoAtual++;
   if (jobAtual) jobAtual->cancelar = 1;
   estadoAtual = SENSE_EST_LIVRE;
+  e5Ativo = 0;
+  e5PoolN = 0;
+  e5SelN = 0;
+  sofaUiAtivo = 0;
+  sofaSlotN = 0;
+  sofaDraftMask = 0;
+  limparTvSemTrava();
   pthread_mutex_unlock(&trava);
 }
 
@@ -1717,28 +3183,452 @@ void senseacao_limpar(void) {
   pthread_mutex_lock(&trava);
   memset(&respAtual, 0, sizeof respAtual);
   navPendente[0] = 0;
+  saudeCacheN = 0;
+  saudeCacheRev = 0;
+  saudeModo = 0;
+  paginaAtual = 0;
+  paginaTotal = 0;
+  e5Ativo = 0;
+  e5PoolN = 0;
+  e5SelN = 0;
+  sofaUiAtivo = 0;
+  sofaSlotN = 0;
+  sofaDraftMask = 0;
+  limparTvSemTrava();
   pthread_mutex_unlock(&trava);
 }
 
+static const char *srGeneroChaveSegura(int g) {
+  if (senseregras_genero_chave) return senseregras_genero_chave(g);
+  switch (g) {
+    case SR_GEN_ACAO:         return "acao";
+    case SR_GEN_AVENTURA:     return "aventura";
+    case SR_GEN_ANIMACAO:     return "animacao";
+    case SR_GEN_ANIME:        return "anime";
+    case SR_GEN_COMEDIA:      return "comedia";
+    case SR_GEN_CRIME:        return "crime";
+    case SR_GEN_DOCUMENTARIO: return "documentario";
+    case SR_GEN_DRAMA:        return "drama";
+    case SR_GEN_FAMILIA:      return "familia";
+    case SR_GEN_FANTASIA:     return "fantasia";
+    case SR_GEN_FICCAO:       return "ficcao";
+    case SR_GEN_ROMANCE:      return "romance";
+    case SR_GEN_SUSPENSE:     return "suspense";
+    case SR_GEN_TERROR:       return "terror";
+    default:                  return "";
+  }
+}
+
+static void escreverRestricoesJson(char *dst, size_t cap, int inf) {
+  SensePoliticaSnap snap;
+  SenseRegras rg;
+  int semTerror, semAnime, prefDub, maxMin = 0, maxTemp = 0;
+  const char *tipoStr = "qualquer", *audioStr = "qualquer";
+  char exclArr[128] = "[", prefArr[64] = "[";
+  int nExcl = 0, nPref = 0;
+  const char *exclLista[4];
+
+  if (!dst || !cap) return;
+  memset(&snap, 0, sizeof snap);
+  if (sensepolitica_atual) {
+    sensepolitica_atual(&snap);
+    rg = snap.pol.regras;
+  } else {
+    memset(&rg, 0, sizeof rg);
+    if (senseregras_ler && perfis_ativo) {
+      int p = perfis_ativo();
+      if (p > 0) senseregras_ler(p, &rg);
+    }
+    snap.pol.infantil = inf ? 1 : 0;
+  }
+
+  semTerror = (snap.pol.infantil || snap.pol.familia ||
+               (rg.flags & SR_F_SEM_TERROR) ||
+               (rg.livre.ativa && rg.livre.polaridade == SR_POL_EXCLUIR &&
+                rg.livre.genero == SR_GEN_TERROR)) ? 1 : 0;
+  semAnime = ((rg.flags & SR_F_SEM_ANIME) ||
+              (rg.livre.ativa && rg.livre.polaridade == SR_POL_EXCLUIR &&
+               rg.livre.genero == SR_GEN_ANIME)) ? 1 : 0;
+  prefDub = ((rg.flags & SR_F_PREFIRO_DUBLADO) ||
+             (rg.livre.ativa && rg.livre.audio == SR_AUDIO_DUBLADO)) ? 1 : 0;
+
+  if (rg.flags & SR_F_FILME_ATE_105) maxMin = 105;
+  if (rg.livre.ativa && rg.livre.maxMinutos >= 15 && rg.livre.maxMinutos <= 300) {
+    if (maxMin == 0 || (int)rg.livre.maxMinutos < maxMin) maxMin = (int)rg.livre.maxMinutos;
+  }
+  if (rg.flags & SR_F_SEM_SERIES_LONGAS) maxTemp = 3;
+  if (rg.livre.ativa && rg.livre.maxTemporadas >= 1 && rg.livre.maxTemporadas <= 20) {
+    if (maxTemp == 0 || (int)rg.livre.maxTemporadas < maxTemp) maxTemp = (int)rg.livre.maxTemporadas;
+  }
+
+  if (rg.livre.ativa) {
+    if (rg.livre.tipo == SR_TIPO_FILME) tipoStr = "filme";
+    else if (rg.livre.tipo == SR_TIPO_SERIE) tipoStr = "serie";
+    if (rg.livre.audio == SR_AUDIO_ORIGINAL) audioStr = "original";
+    else if (prefDub) audioStr = "dublado";
+  } else if (prefDub) {
+    audioStr = "dublado";
+  }
+
+  if (semTerror) exclLista[nExcl++] = "terror";
+  if (semAnime) exclLista[nExcl++] = "anime";
+  if (rg.livre.ativa && rg.livre.polaridade == SR_POL_EXCLUIR && rg.livre.genero != SR_GEN_NENHUM) {
+    const char *gk = srGeneroChaveSegura(rg.livre.genero);
+    int dup = 0;
+    for (int i = 0; i < nExcl; i++) if (!strcmp(exclLista[i], gk)) { dup = 1; break; }
+    if (gk[0] && !dup && nExcl < 4) exclLista[nExcl++] = gk;
+  }
+  for (int i = 0; i < nExcl; i++) {
+    size_t l = strlen(exclArr);
+    snprintf(exclArr + l, sizeof exclArr - l, "%s\"%s\"", i > 0 ? "," : "", exclLista[i]);
+  }
+  snprintf(exclArr + strlen(exclArr), sizeof exclArr - strlen(exclArr), "]");
+
+  if (rg.livre.ativa && rg.livre.polaridade != SR_POL_EXCLUIR &&
+      rg.livre.genero != SR_GEN_NENHUM) {
+    const char *gk = srGeneroChaveSegura(rg.livre.genero);
+    if (gk[0]) {
+      snprintf(prefArr + 1, sizeof prefArr - 2, "\"%s\"", gk);
+      nPref = 1;
+    }
+  }
+  (void)nPref;
+  snprintf(prefArr + strlen(prefArr), sizeof prefArr - strlen(prefArr), "]");
+
+  snprintf(dst, cap,
+           "{\"sem_terror\":%s,\"sem_anime\":%s,\"prefiro_dublado\":%s,"
+           "\"max_minutos\":%d,\"max_temporadas\":%d,"
+           "\"tipo\":\"%s\",\"audio\":\"%s\","
+           "\"excluir_generos\":%s,\"preferir_generos\":%s}",
+           semTerror ? "true" : "false",
+           semAnime ? "true" : "false",
+           prefDub ? "true" : "false",
+           maxMin, maxTemp, tipoStr, audioStr, exclArr, prefArr);
+}
+
+uint64_t senseacao_pedir_local(SensePedidoLocal pedido) {
+  SenseSaudeLinha tmp[SENSE_SAUDE_CACHE_MAX];
+  SenseTitulo poolTmp[SENSE_E5_POOL_MAX];
+  struct { int indice; char nome[64]; int estado; int elegivel; } tmpSlots[SENSE_SOFA_MAX];
+  unsigned tmpMask = 0;
+  int tmpSlotN = 0, ehSofa = 0, ehFam = 0, famAlvo = 1, sofaEncerrado = 0;
+  int ehRegra = 0, regraExecOk = 0, ehTv = 0, ehMix = 0;
+  unsigned prevMask = 0;
+  int prevFam = 0;
+  SenseRegras prevRegras;
+  uint64_t revDepoisRegras = 0;
+  SenseTvMatriz tmpTv;
+  SenseMixResultado tmpMix;
+  unsigned mixSeed = 0;
+  SenseMixTipo mixTipoPed = SENSE_MIX_COMEDIA;
+  SenseResposta resp;
+  unsigned rev = 0;
+  int n = 0, nPool = 0, modo = 0, ehE5 = 0;
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler(), gen;
+  uint64_t pSess = perfis_sessao_geracao ? perfis_sessao_geracao() : gNow;
+
+  if (pedido.tipo == SENSE_PED_NENHUM) return 0;
+  memset(&resp, 0, sizeof resp);
+  memset(&prevRegras, 0, sizeof prevRegras);
+  memset(&tmpTv, 0, sizeof tmpTv);
+
+  if (pedido.tipo == SENSE_PED_SAUDE || pedido.tipo == SENSE_PED_SAUDE_DEBRID) {
+    modo = (pedido.tipo == SENSE_PED_SAUDE_DEBRID) ? 2 : 1;
+    n = coletarLinhasSaude(modo, tmp, SENSE_SAUDE_CACHE_MAX, &rev);
+    preencherPaginaSaude(tmp, n, modo, 0, &resp);
+  } else if (pedido.tipo == SENSE_PED_AVALIAR_TV) {
+    ehTv = 1;
+    construirRespostaAvaliarTv(&resp, &tmpTv);
+  } else if (pedido.tipo == SENSE_PED_ESCOLHA5) {
+    ehE5 = 1;
+    construirRespostaEscolha5(&resp, poolTmp, &nPool);
+  } else if (pedido.tipo == SENSE_PED_SOFA) {
+    if (pedido.arg < 0) {
+      SenseSofa prev;
+      if (sensesofa_obter && sensesofa_obter(&prev)) {
+        prevMask = prev.participantes;
+        prevFam = prev.familia;
+      }
+      if (!sensesofa_definir || !sensesofa_definir(pSess, 0, 0)) return 0;
+      if (farol_gosto_atualizado) farol_gosto_atualizado();
+      sofaEncerrado = 1;
+      memset(&resp, 0, sizeof resp);
+      copiarTxt(resp.intencao, sizeof resp.intencao, "sofa");
+      copiarTxt(resp.fala, sizeof resp.fala, txtLoc(FT_SENSE_SOFA_ENCERRAR));
+      resp.nBlocos = 1;
+      resp.blocos[0].tipo = SENSE_B_ACAO;
+      resp.blocos[0].acaoTipo = SENSE_AC_SOFA;
+      resp.blocos[0].acaoExecutada = 1;
+      copiarTxt(resp.blocos[0].cabecalho, sizeof resp.blocos[0].cabecalho,
+                txtLoc(FT_SENSE_SOFA_QUEM));
+      copiarTxt(resp.blocos[0].acaoResumo, sizeof resp.blocos[0].acaoResumo,
+                txtLoc(FT_SENSE_SOFA_ENCERRAR));
+      resp.temUndo = 1;
+      resp.undoDisponivel = 1;
+      copiarTxt(resp.undoResumo, sizeof resp.undoResumo, resp.blocos[0].acaoResumo);
+    } else {
+      ehSofa = 1;
+      sofaColetarSlots(&tmpMask, &resp, &tmpSlotN, tmpSlots);
+    }
+  } else if (pedido.tipo == SENSE_PED_FAMILIA) {
+    SenseSofa prev;
+    if (sensesofa_obter && sensesofa_obter(&prev)) {
+      prevMask = prev.participantes;
+      prevFam = prev.familia;
+    }
+    famAlvo = (pedido.arg < 0) ? 0 : 1;
+    if (!sensesofa_definir || !sensesofa_definir(pSess, prevMask, famAlvo)) return 0;
+    if (farol_gosto_atualizado) farol_gosto_atualizado();
+    ehFam = 1;
+    preencherRespostaFamilia(famAlvo, &resp);
+  } else if (pedido.tipo == SENSE_PED_REGRAS) {
+    ehRegra = 1;
+    regraExecOk = aplicarOuVisualizarRegra(&pedido, 1, &resp, &prevRegras, &revDepoisRegras);
+  } else if (pedido.tipo == SENSE_PED_MIX) {
+    ehMix = 1;
+    mixTipoPed = (pedido.arg >= 0 && pedido.arg < SENSE_MIX_N)
+               ? (SenseMixTipo)pedido.arg : SENSE_MIX_COMEDIA;
+    mixSeed = (++mixSeedSeq) | 1u;
+    executarSorteioMix(mixTipoPed, mixSeed, &tmpMix);
+    preencherPaginaMix(&tmpMix, 0, "", 0, &resp);
+  } else {
+    return 0;
+  }
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  geracaoAtual++;
+  if (jobAtual) jobAtual->cancelar = 1;
+  gen = geracaoAtual;
+  e5Ativo = 0;
+  e5PoolN = 0;
+  e5SelN = 0;
+  sofaUiAtivo = 0;
+  sofaSlotN = 0;
+  sofaDraftMask = 0;
+  limparTvSemTrava();
+  if (ehSofa) {
+    sofaSlotN = tmpSlotN;
+    if (tmpSlotN > 0) memcpy(sofaSlots, tmpSlots, sizeof sofaSlots[0] * (size_t)tmpSlotN);
+    sofaDraftMask = tmpMask;
+    sofaUiAtivo = 1;
+  }
+  if (ehFam || sofaEncerrado) {
+    memset(&undoAtual, 0, sizeof undoAtual);
+    undoAtual.ativa = 1;
+    undoAtual.geracao = gen;
+    undoAtual.tipo = ehFam ? SENSE_AC_FAMILIA : SENSE_AC_SOFA;
+    undoAtual.perfil = pNow;
+    undoAtual.sessao = gNow;
+    undoAtual.sofaPrevMask = prevMask;
+    undoAtual.sofaPrevFam = prevFam;
+  } else if (ehRegra) {
+    memset(&undoAtual, 0, sizeof undoAtual);
+    if (regraExecOk) {
+      undoAtual.ativa = 1;
+      undoAtual.geracao = gen;
+      undoAtual.tipo = SENSE_AC_REGRAS;
+      undoAtual.perfil = pNow;
+      undoAtual.sessao = gNow;
+      undoAtual.regrasPrev = prevRegras;
+      undoAtual.regrasRevDepois = revDepoisRegras;
+    }
+  }
+  if (modo != 0) {
+    if (n > 0) memcpy(saudeCache, tmp, sizeof tmp[0] * (size_t)n);
+    saudeCacheN = n;
+    saudeCacheRev = rev;
+    saudeModo = modo;
+    paginaAtual = 0;
+    paginaTotal = n > 0 ? (n + SENSE_SAUDE_POR_PAGINA - 1) / SENSE_SAUDE_POR_PAGINA : 1;
+  } else if (ehE5 && nPool >= SENSE_E5_ALVO) {
+    saudeCacheN = 0;
+    saudeCacheRev = 0;
+    saudeModo = 0;
+    memcpy(e5Pool, poolTmp, sizeof poolTmp[0] * (size_t)nPool);
+    e5PoolN = nPool;
+    e5Ativo = 1;
+    paginaAtual = 0;
+    paginaTotal = (nPool + SENSE_E5_POR_PAGINA - 1) / SENSE_E5_POR_PAGINA;
+  } else if (ehTv) {
+    saudeCacheN = 0;
+    saudeCacheRev = 0;
+    saudeModo = 0;
+    tvMatriz = tmpTv;
+    tvAtivo = 1;
+    tvAplicado = 0;
+    tvStatusMsg[0] = 0;
+    paginaAtual = 0;
+    paginaTotal = tmpTv.nLinhas > 0
+      ? (tmpTv.nLinhas + SENSE_TV_POR_PAGINA - 1) / SENSE_TV_POR_PAGINA
+      : 1;
+  } else if (ehMix) {
+    saudeCacheN = 0;
+    saudeCacheRev = 0;
+    saudeModo = 0;
+    mixAtivo = 1;
+    mixTipoAtual = mixTipoPed;
+    mixSemente = mixSeed;
+    mixFixado = 0;
+    mixChaveFixada[0] = 0;
+    mixStatusMsg[0] = 0;
+    mixRes = tmpMix;
+    paginaAtual = 0;
+    paginaTotal = tmpMix.n > SENSE_MIX_POR_PAGINA ? 2 : 1;
+  } else {
+    saudeCacheN = 0;
+    saudeCacheRev = 0;
+    saudeModo = 0;
+    paginaAtual = 0;
+    paginaTotal = 0;
+  }
+  respAtual = resp;
+  respAtual.geracao = gen;
+  estadoAtual = SENSE_EST_PRONTO;
+  acaoExecutadaGen = (ehSofa || ehFam || sofaEncerrado || ehRegra || ehTv || ehMix) ? 1 : 0;
+  pthread_mutex_unlock(&trava);
+  if (ehFam) registrarContextoTitulos(&resp);
+  return gen;
+}
+
 uint64_t senseacao_pedir(const char *frase) {
-  char limpa[SENSE_FRASE_MAX];
-  int off, inf, seg, cons;
-  char baseUrl[440] = "", escFrase[520], escIdioma[32], escTela[48];
-  char corpoJson[1024];
+  char limpa[SENSE_FRASE_MAX], norm[SENSE_FRASE_MAX];
+  SensePedidoLocal pedLoc;
+  int off, inf, seg, cons, sofa, pNow;
+  uint64_t gNow;
+  SenseByokProvedor byokProv;
+  char baseUrl[440] = "", escFrase[520], escIdioma[32], escTela[48], escRestricoes[512];
+  char corpoJson[1536];
   SenseResposta preLocal;
   uint64_t gen;
 
   limparTextoSimples(frase, limpa, sizeof limpa);
   if (!limpa[0]) return 0;
 
+  dobrarAscii(limpa, norm, sizeof norm);
+  if (classificarPedidoLocal(limpa, norm, &pedLoc))
+    return senseacao_pedir_local(pedLoc);
+
+  pNow = perfis_ativo ? perfis_ativo() : 0;
+  gNow = nv_perfil_sessao_ler();
   senseacao_resolver_local(limpa, &preLocal);
 
   off = (testeRedeOff >= 0) ? testeRedeOff : (rede_saude_offline ? rede_saude_offline() : 0);
   inf = (perfil_infantil_ativo && perfil_infantil_ativo()) ? 1 : 0;
   seg = (seguro_perfil_ativo && seguro_perfil_ativo()) ? 1 : 0;
+  sofa = (sensesofa_ativo && sensesofa_ativo()) ? 1 : 0;
   cons = (farolconsent_estado && farolconsent_estado() == FAROL_CONSENT_SIM) ? 1 : 0;
+  byokProv = sensebyok_provedor ? sensebyok_provedor() : SENSE_BYOK_SERVIDOR;
 
-  if (!off && cons && !inf && !seg && nv_rec_url_copiar) {
+  const char *idi = (ajustes_tmdb_idioma && ajustes_tmdb_idioma()) ? ajustes_tmdb_idioma() : "pt-BR";
+  const char *tel = (app_tela_nome && app_tela_nome()) ? app_tela_nome() : "home";
+
+  if (byokProv != SENSE_BYOK_SERVIDOR) {
+    int temChave = (sensebyok_tem_chave && sensebyok_tem_chave(byokProv)) ? 1 : 0;
+    unsigned caps = rede_pedido_capacidades ? rede_pedido_capacidades() : REDE_CAP_CORPO;
+    int podeByok = !off && cons && !inf && !seg && !sofa && temChave &&
+                   (caps & REDE_CAP_CORPO) && sensebyok_montar_envelope &&
+                   sensebyok_copiar_chave_interna;
+    if (!podeByok) {
+      if (cons && !inf && !seg && !sofa)
+        aplicarAvisoFallbackByok(&preLocal);
+      pthread_mutex_lock(&trava);
+      sincronizarSessaoSemTrava(pNow, gNow);
+      geracaoAtual++;
+      if (jobAtual) jobAtual->cancelar = 1;
+      gen = geracaoAtual;
+      saudeModo = 0;
+      saudeCacheN = 0;
+      e5Ativo = 0;
+      e5PoolN = 0;
+      e5SelN = 0;
+      sofaUiAtivo = 0;
+      sofaSlotN = 0;
+      sofaDraftMask = 0;
+      limparTvSemTrava();
+      paginaAtual = 0;
+      paginaTotal = 0;
+      respAtual = preLocal;
+      respAtual.geracao = gen;
+      estadoAtual = SENSE_EST_PRONTO;
+      acaoExecutadaGen = 0;
+      pthread_mutex_unlock(&trava);
+      return gen;
+    }
+
+    SenseJob *j = calloc(1, sizeof *j);
+    if (!j) return 0;
+    copiarTxt(j->frase, sizeof j->frase, limpa);
+    copiarTxt(j->idioma, sizeof j->idioma, idi);
+    copiarTxt(j->tela, sizeof j->tela, tel);
+    escreverRestricoesJson(j->byokRestricoes, sizeof j->byokRestricoes, inf);
+    j->perfilId = pNow;
+    j->sessao = gNow;
+    j->infantil = inf;
+    j->consentiu = cons;
+    j->prazoMs = SENSE_PRAZO_MS;
+    j->fimMs = agoraMs() + (long long)j->prazoMs;
+    j->preLocal = preLocal;
+    j->byokProvedor = byokProv;
+    j->byokRev = sensebyok_revisao ? sensebyok_revisao() : 0;
+    j->byokCatRev = cat_revisao ? cat_revisao() : 0;
+    j->byokCandN = coletarCandidatosByok(&preLocal, j->byokCands, j->byokTitulos, SENSE_BYOK_CAND_MAX);
+
+    pthread_t oldT;
+    int joinOld = 0;
+    pthread_mutex_lock(&trava);
+    sincronizarSessaoSemTrava(pNow, gNow);
+    geracaoAtual++;
+    if (jobAtual) jobAtual->cancelar = 1;
+    gen = geracaoAtual;
+    j->gen = gen;
+    jobAtual = j;
+    estadoAtual = SENSE_EST_PENSANDO;
+    acaoExecutadaGen = 0;
+    saudeModo = 0;
+    saudeCacheN = 0;
+    e5Ativo = 0;
+    e5PoolN = 0;
+    e5SelN = 0;
+    sofaUiAtivo = 0;
+    sofaSlotN = 0;
+    sofaDraftMask = 0;
+    limparTvSemTrava();
+    paginaAtual = 0;
+    paginaTotal = 0;
+    if (fioVivo) { oldT = fioAtual; joinOld = 1; fioVivo = 0; }
+    pthread_mutex_unlock(&trava);
+
+    if (joinOld) pthread_join(oldT, NULL);
+
+    pthread_attr_t attr;
+    int attrOk = pthread_attr_init(&attr) == 0;
+    if (attrOk) pthread_attr_setstacksize(&attr, 512u * 1024u);
+    if (pthread_create(&fioAtual, attrOk ? &attr : NULL, executarAssistente, j) != 0) {
+      if (attrOk) pthread_attr_destroy(&attr);
+      aplicarAvisoFallbackByok(&preLocal);
+      pthread_mutex_lock(&trava);
+      sincronizarSessaoSemTrava(pNow, gNow);
+      if (jobAtual == j) jobAtual = NULL;
+      if (gen == geracaoAtual) {
+        respAtual = preLocal;
+        respAtual.geracao = gen;
+        estadoAtual = SENSE_EST_PRONTO;
+      }
+      pthread_mutex_unlock(&trava);
+      limparJob(j);
+      return gen;
+    }
+    if (attrOk) pthread_attr_destroy(&attr);
+
+    pthread_mutex_lock(&trava);
+    fioVivo = 1;
+    pthread_mutex_unlock(&trava);
+    return gen;
+  }
+
+  if (!off && cons && !inf && !seg && !sofa && nv_rec_url_copiar) {
     nv_rec_url_copiar(baseUrl, sizeof baseUrl);
     size_t nb = strlen(baseUrl);
     while (nb > 0 && baseUrl[nb - 1] == '/') baseUrl[--nb] = 0;
@@ -1747,9 +3637,21 @@ uint64_t senseacao_pedir(const char *frase) {
   // Sem rede / sem consentimento / infantil: entrega na hora sem spawn de fio
   if (!baseUrl[0]) {
     pthread_mutex_lock(&trava);
+    sincronizarSessaoSemTrava(pNow, gNow);
     geracaoAtual++;
     if (jobAtual) jobAtual->cancelar = 1;
     gen = geracaoAtual;
+    saudeModo = 0;
+    saudeCacheN = 0;
+    e5Ativo = 0;
+    e5PoolN = 0;
+    e5SelN = 0;
+    sofaUiAtivo = 0;
+    sofaSlotN = 0;
+    sofaDraftMask = 0;
+    limparTvSemTrava();
+    paginaAtual = 0;
+    paginaTotal = 0;
     respAtual = preLocal;
     respAtual.geracao = gen;
     estadoAtual = SENSE_EST_PRONTO;
@@ -1758,15 +3660,15 @@ uint64_t senseacao_pedir(const char *frase) {
     return gen;
   }
 
-  const char *idi = (ajustes_tmdb_idioma && ajustes_tmdb_idioma()) ? ajustes_tmdb_idioma() : "pt-BR";
-  const char *tel = (app_tela_nome && app_tela_nome()) ? app_tela_nome() : "home";
   jsonEscapar(limpa, escFrase, sizeof escFrase);
   jsonEscapar(idi, escIdioma, sizeof escIdioma);
   jsonEscapar(tel, escTela, sizeof escTela);
+  escreverRestricoesJson(escRestricoes, sizeof escRestricoes, inf);
   int cw = snprintf(corpoJson, sizeof corpoJson,
-                    "{\"frase\":%s,\"idioma\":%s,\"tela\":%s,\"infantil\":%s,\"privado\":%s,\"consentiu\":%s}",
+                    "{\"frase\":%s,\"idioma\":%s,\"tela\":%s,\"infantil\":%s,\"privado\":%s,\"consentiu\":%s,\"sofa\":%s,\"restricoes\":%s}",
                     escFrase, escIdioma, escTela,
-                    inf ? "true" : "false", seg ? "true" : "false", cons ? "true" : "false");
+                    inf ? "true" : "false", seg ? "true" : "false", cons ? "true" : "false",
+                    sofa ? "true" : "false", escRestricoes);
   if (cw <= 0 || (size_t)cw >= sizeof corpoJson) return 0;
 
   SenseJob *j = calloc(1, sizeof *j);
@@ -1777,6 +3679,8 @@ uint64_t senseacao_pedir(const char *frase) {
   j->nCorpo = (size_t)cw;
   copiarTxt(j->frase, sizeof j->frase, limpa);
   snprintf(j->url, sizeof j->url, "%s/v1/farol/assistente", baseUrl);
+  j->perfilId = pNow;
+  j->sessao = gNow;
   j->infantil = inf;
   j->consentiu = cons;
   j->prazoMs = SENSE_PRAZO_MS;
@@ -1786,6 +3690,7 @@ uint64_t senseacao_pedir(const char *frase) {
   pthread_t oldT;
   int joinOld = 0;
   pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
   geracaoAtual++;
   if (jobAtual) jobAtual->cancelar = 1;
   gen = geracaoAtual;
@@ -1793,6 +3698,17 @@ uint64_t senseacao_pedir(const char *frase) {
   jobAtual = j;
   estadoAtual = SENSE_EST_PENSANDO;
   acaoExecutadaGen = 0;
+  saudeModo = 0;
+  saudeCacheN = 0;
+  e5Ativo = 0;
+  e5PoolN = 0;
+  e5SelN = 0;
+  sofaUiAtivo = 0;
+  sofaSlotN = 0;
+  sofaDraftMask = 0;
+  limparTvSemTrava();
+  paginaAtual = 0;
+  paginaTotal = 0;
   if (fioVivo) { oldT = fioAtual; joinOld = 1; fioVivo = 0; }
   pthread_mutex_unlock(&trava);
 
@@ -1804,6 +3720,7 @@ uint64_t senseacao_pedir(const char *frase) {
   if (pthread_create(&fioAtual, attrOk ? &attr : NULL, executarAssistente, j) != 0) {
     if (attrOk) pthread_attr_destroy(&attr);
     pthread_mutex_lock(&trava);
+    sincronizarSessaoSemTrava(pNow, gNow);
     if (jobAtual == j) jobAtual = NULL;
     if (gen == geracaoAtual) {
       respAtual = preLocal;
@@ -1822,28 +3739,1214 @@ uint64_t senseacao_pedir(const char *frase) {
   return gen;
 }
 
+int senseacao_pagina_atual(void) {
+  int p, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  p = paginaAtual;
+  pthread_mutex_unlock(&trava);
+  return p;
+}
+
+int senseacao_pagina_total(void) {
+  int t, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  t = paginaTotal;
+  pthread_mutex_unlock(&trava);
+  return t;
+}
+
+int senseacao_pagina_mover(int delta) {
+  int mudou = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if ((saudeModo != 0 || e5Ativo || tvAtivo || mixAtivo) && paginaTotal > 1) {
+    int novo = paginaAtual + delta;
+    if (novo < 0) novo = 0;
+    if (novo >= paginaTotal) novo = paginaTotal - 1;
+    if (novo != paginaAtual) {
+      paginaAtual = novo;
+      geracaoAtual++;
+      if (e5Ativo) e5PreencherPagina(e5Pool, e5PoolN, paginaAtual, e5SelN, &respAtual);
+      else if (tvAtivo) preencherPaginaTv(&tvMatriz, tvAplicado, tvStatusMsg, paginaAtual, &respAtual);
+      else if (mixAtivo) preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, &respAtual);
+      else preencherPaginaSaude(saudeCache, saudeCacheN, saudeModo, paginaAtual, &respAtual);
+      respAtual.geracao = geracaoAtual;
+      estadoAtual = SENSE_EST_PRONTO;
+      acaoExecutadaGen = 1;
+      mudou = 1;
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  return mudou;
+}
+
+int senseacao_escolha5_ativo(void) {
+  int r, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  r = e5Ativo;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int senseacao_escolha5_contagem(void) {
+  int r, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  r = e5Ativo ? e5SelN : 0;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int senseacao_escolha5_selecionado(const char *tipo, const char *imdb) {
+  int achou = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  if (!imdb || !imdb[0]) return 0;
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (e5Ativo) {
+    for (int i = 0; i < e5SelN; i++) {
+      if (e5ChaveIgual(e5Sel[i].tipo, e5Sel[i].imdb, tipo, imdb)) {
+        achou = 1;
+        break;
+      }
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  return achou;
+}
+
+int senseacao_escolha5_alternar(const char *tipo, const char *imdb) {
+  int ok = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  if (!imdb || !imdb[0]) return 0;
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (e5Ativo) {
+    int posSel = -1, inPool = 0;
+    for (int i = 0; i < e5SelN; i++) {
+      if (e5ChaveIgual(e5Sel[i].tipo, e5Sel[i].imdb, tipo, imdb)) {
+        posSel = i;
+        break;
+      }
+    }
+    if (posSel >= 0) {
+      for (int k = posSel; k + 1 < e5SelN; k++) e5Sel[k] = e5Sel[k + 1];
+      e5SelN--;
+      ok = 1;
+    } else if (e5SelN < SENSE_E5_ALVO) {
+      for (int i = 0; i < e5PoolN; i++) {
+        if (e5ChaveIgual(e5Pool[i].tipo, e5Pool[i].imdb, tipo, imdb)) {
+          copiarTxt(e5Sel[e5SelN].tipo, sizeof e5Sel[0].tipo, e5Pool[i].tipo);
+          copiarTxt(e5Sel[e5SelN].imdb, sizeof e5Sel[0].imdb, e5Pool[i].imdb);
+          e5SelN++;
+          inPool = 1;
+          break;
+        }
+      }
+      ok = inPool;
+    }
+    if (ok) {
+      geracaoAtual++;
+      e5PreencherPagina(e5Pool, e5PoolN, paginaAtual, e5SelN, &respAtual);
+      respAtual.geracao = geracaoAtual;
+      estadoAtual = SENSE_EST_PRONTO;
+      acaoExecutadaGen = 1;
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+
+void senseacao_escolha5_descartar(void) {
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  e5Ativo = 0;
+  e5PoolN = 0;
+  e5SelN = 0;
+  sofaUiAtivo = 0;
+  sofaSlotN = 0;
+  sofaDraftMask = 0;
+  paginaAtual = 0;
+  paginaTotal = 0;
+  memset(&respAtual, 0, sizeof respAtual);
+  estadoAtual = SENSE_EST_LIVRE;
+  geracaoAtual++;
+  pthread_mutex_unlock(&trava);
+}
+
+int senseacao_escolha5_concluir(void) {
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  int pEfetivo = (pNow >= 1 && pNow <= 8) ? pNow : 1;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  struct { char tipo[8]; char imdb[64]; } selCopy[SENSE_E5_ALVO];
+  CatItem itens5[SENSE_E5_ALVO];
+  int achou5 = 0, totCat;
+  SenseResposta resp;
+
+  if (!e5PermitidoPerfil() || !farolsinal_calibrar_cinco || !cat_n || !cat_item)
+    return 0;
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (!e5Ativo || e5SelN != SENSE_E5_ALVO) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  memcpy(selCopy, e5Sel, sizeof selCopy);
+  pthread_mutex_unlock(&trava);
+
+  totCat = cat_n();
+  memset(itens5, 0, sizeof itens5);
+  for (int k = 0; k < SENSE_E5_ALVO; k++) {
+    int okItem = 0;
+    for (int i = 0; i < totCat; i++) {
+      const CatItem *ci = cat_item(i);
+      if (!ci || !e5ChaveIgual(selCopy[k].tipo, selCopy[k].imdb, ci->tipo, ci->imdb))
+        continue;
+      if (!e5ItemValido(ci)) continue;
+      if (cat_copiar_item) {
+        if (!cat_copiar_item(i, &itens5[k])) continue;
+      } else {
+        itens5[k] = *ci;
+      }
+      okItem = 1;
+      break;
+    }
+    if (!okItem) break;
+    for (int j = 0; j < k; j++) {
+      if (e5ChaveIgual(itens5[j].tipo, itens5[j].imdb,
+                       itens5[k].tipo, itens5[k].imdb)) {
+        okItem = 0;
+        break;
+      }
+    }
+    if (!okItem) break;
+    achou5++;
+  }
+  if (achou5 != SENSE_E5_ALVO) return 0;
+  if (!nv_perfil_sessao_atual(gNow)) return 0;
+
+  if (!farolsinal_calibrar_cinco(pEfetivo, gNow, itens5, SENSE_E5_ALVO))
+    return 0;
+  if (!nv_perfil_sessao_atual(gNow)) return 0;
+
+  memset(&resp, 0, sizeof resp);
+  copiarTxt(resp.intencao, sizeof resp.intencao, "calibrar");
+  copiarTxt(resp.fala, sizeof resp.fala, txtLoc(FT_SENSE_ESCOLHA5_PRONTO));
+  resp.nBlocos = 1;
+  resp.blocos[0].tipo = SENSE_B_ACAO;
+  resp.blocos[0].acaoTipo = SENSE_AC_CALIBRAR_CINCO;
+  resp.blocos[0].acaoExecutada = 1;
+  copiarTxt(resp.blocos[0].cabecalho, sizeof resp.blocos[0].cabecalho,
+            txtLoc(FT_SENSE_ESCOLHA5_TITULO));
+  copiarTxt(resp.blocos[0].acaoResumo, sizeof resp.blocos[0].acaoResumo,
+            txtLoc(FT_SENSE_ESCOLHA5_PRONTO));
+
+  // Monta bloco imediato de recomendacoes ja calibradas pelo gosto novo.
+  {
+    SenseTitulo recs[SENSE_TITULOS_MAX];
+    int nr = 0;
+    if (farolsinal_modelo && farolgosto_peso && farolficha_ler_item &&
+        farolacha_listar_rev && farolacha_item) {
+      FarolGosto mod;
+      if (farolsinal_modelo(&mod)) {
+        uint16_t dia = farolsinal_dia_atual ? farolsinal_dia_atual() : 1;
+        FarolAchado pool[SENSE_E5_POOL_MAX];
+        unsigned rev = 0;
+        int na = farolacha_listar_rev(FA_SURPRESA, 0, pool, SENSE_E5_POOL_MAX,
+                                      (unsigned)pEfetivo + 0x5E45E5u, &rev);
+        int candIdx[SENSE_E5_POOL_MAX], candScore[SENSE_E5_POOL_MAX], nc = 0;
+        for (int i = 0; i < na; i++) {
+          const CatItem *ci = farolacha_item(&pool[i], rev);
+          FarolFicha f;
+          int32_t sc = 0;
+          int jaSeed = 0;
+          if (!ci || !itemSeguroParaPerfil(ci) || !farolficha_ler_item(ci, &f))
+            continue;
+          for (int k = 0; k < SENSE_E5_ALVO; k++) {
+            if (e5ChaveIgual(itens5[k].tipo, itens5[k].imdb, ci->tipo, ci->imdb)) {
+              jaSeed = 1;
+              break;
+            }
+          }
+          if (jaSeed) continue;
+          for (int j = 0; j < f.nGenero && j < FAROL_FICHA_GEN; j++)
+            sc += farolgosto_peso(&mod, FG_DIM_GENERO, f.genero[j], dia);
+          for (int j = 0; j < f.nPessoa && j < FAROL_FICHA_PESSOA; j++)
+            sc += farolgosto_peso(&mod, FG_DIM_PESSOA, f.pessoa[j], dia);
+          for (int j = 0; j < f.nTema && j < FAROL_FICHA_TEMA; j++)
+            sc += farolgosto_peso(&mod, FG_DIM_TEMA, f.tema[j], dia);
+          candIdx[nc] = pool[i].indice;
+          candScore[nc] = sc;
+          nc++;
+        }
+        for (int a = 0; a < nc; a++) {
+          for (int b = a + 1; b < nc; b++) {
+            if (candScore[b] > candScore[a]) {
+              int ti = candIdx[a], ts = candScore[a];
+              candIdx[a] = candIdx[b]; candScore[a] = candScore[b];
+              candIdx[b] = ti; candScore[b] = ts;
+            }
+          }
+        }
+        for (int k = 0; k < nc && nr < SENSE_TITULOS_MAX; k++) {
+          const CatItem *ci = cat_item(candIdx[k]);
+          char mot[120];
+          if (!ci) continue;
+          if (ci->nota > 0 && ci->genero[0])
+            snprintf(mot, sizeof mot, "%d%% · %.96s", ci->nota, ci->genero);
+          else if (ci->genero[0])
+            copiarTxt(mot, sizeof mot, ci->genero);
+          else
+            copiarTxt(mot, sizeof mot, ci->meta);
+          preencherSenseTituloDeCat(candIdx[k], ci, mot, &recs[nr++]);
+        }
+      }
+    }
+    if (nr == 0 && farolacha_listar_rev && farolacha_item) {
+      FarolAchado ach[SENSE_TITULOS_MAX];
+      unsigned rev = 0;
+      int na = farolacha_listar_rev(FA_SURPRESA, FAROL_ACHA_CURTO_PADRAO,
+                                    ach, SENSE_TITULOS_MAX,
+                                    (unsigned)pEfetivo + 0x5E45E5u, &rev);
+      for (int i = 0; i < na && nr < SENSE_TITULOS_MAX; i++) {
+        const CatItem *ci = farolacha_item(&ach[i], rev);
+        char mot[120];
+        if (!ci || !itemSeguroParaPerfil(ci)) continue;
+        if (ci->nota > 0 && ci->genero[0])
+          snprintf(mot, sizeof mot, "%d%% · %.96s", ci->nota, ci->genero);
+        else if (ci->genero[0])
+          copiarTxt(mot, sizeof mot, ci->genero);
+        else
+          copiarTxt(mot, sizeof mot, ci->meta);
+        preencherSenseTituloDeCat(ach[i].indice, ci, mot, &recs[nr++]);
+      }
+    }
+    if (nr == 0) nr = e5ColetarPool(recs, SENSE_TITULOS_MAX);
+    if (nr > 0) {
+      SenseBloco *bt = &resp.blocos[resp.nBlocos++];
+      bt->tipo = SENSE_B_TITULOS;
+      copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc(FT_SENSE_PARA_AGORA));
+      bt->nTitulos = nr;
+      for (int i = 0; i < nr; i++) bt->titulos[i] = recs[i];
+    }
+  }
+
+  {
+    int pCur = perfis_ativo ? perfis_ativo() : 0;
+    uint64_t gCur = nv_perfil_sessao_ler();
+    pthread_mutex_lock(&trava);
+    sincronizarSessaoSemTrava(pCur, gCur);
+    if (pCur == pNow && gCur == gNow && e5Ativo) {
+      e5Ativo = 0;
+      e5PoolN = 0;
+      e5SelN = 0;
+      paginaAtual = 0;
+      paginaTotal = 0;
+      geracaoAtual++;
+      respAtual = resp;
+      respAtual.geracao = geracaoAtual;
+      estadoAtual = SENSE_EST_PRONTO;
+      acaoExecutadaGen = 1;
+    }
+    pthread_mutex_unlock(&trava);
+  }
+  registrarContextoTitulos(&resp);
+  return 1;
+}
+
+int senseacao_sofa_ativo(void) {
+  int r, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  r = sofaUiAtivo;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int senseacao_sofa_slot_n(void) {
+  int r, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  r = sofaUiAtivo ? sofaSlotN : 0;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int senseacao_sofa_slot(int pos, int *indiceOut, char *nomeOut,
+                        size_t cap, int *estadoOut, int *selOut) {
+  int ok = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  if (indiceOut) *indiceOut = 0;
+  if (nomeOut && cap) nomeOut[0] = 0;
+  if (estadoOut) *estadoOut = SOFA_PART_LIVRE;
+  if (selOut) *selOut = 0;
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (sofaUiAtivo && pos >= 0 && pos < sofaSlotN) {
+    if (indiceOut) *indiceOut = sofaSlots[pos].indice;
+    if (nomeOut && cap) copiarTxt(nomeOut, cap, sofaSlots[pos].nome);
+    if (estadoOut) *estadoOut = sofaSlots[pos].estado;
+    if (selOut) {
+      int idx = sofaSlots[pos].indice;
+      *selOut = (sofaSlots[pos].elegivel && idx >= 1 && idx <= SENSE_SOFA_MAX &&
+                 (sofaDraftMask & (1u << (idx - 1)))) ? 1 : 0;
+    }
+    ok = 1;
+  }
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+
+int senseacao_sofa_selecionado(int indice) {
+  int r = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  if (indice < 1 || indice > SENSE_SOFA_MAX) return 0;
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (sofaUiAtivo) {
+    for (int i = 0; i < sofaSlotN; i++) {
+      if (sofaSlots[i].indice == indice && sofaSlots[i].elegivel &&
+          (sofaDraftMask & (1u << (indice - 1)))) {
+        r = 1;
+        break;
+      }
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int senseacao_sofa_contagem(void) {
+  int r = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (sofaUiAtivo) {
+    for (int i = 0; i < sofaSlotN; i++) {
+      int idx = sofaSlots[i].indice;
+      if (sofaSlots[i].elegivel && idx >= 1 && idx <= SENSE_SOFA_MAX &&
+          (sofaDraftMask & (1u << (idx - 1))))
+        r++;
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int senseacao_sofa_alternar(int indice) {
+  int ok = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  if (indice < 1 || indice > SENSE_SOFA_MAX) return 0;
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (sofaUiAtivo) {
+    for (int i = 0; i < sofaSlotN; i++) {
+      if (sofaSlots[i].indice == indice && sofaSlots[i].elegivel) {
+        sofaDraftMask ^= (1u << (indice - 1));
+        geracaoAtual++;
+        montarRespostaSofaDeSlots(sofaDraftMask, &respAtual);
+        respAtual.geracao = geracaoAtual;
+        estadoAtual = SENSE_EST_PRONTO;
+        acaoExecutadaGen = 1;
+        ok = 1;
+        break;
+      }
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+
+int senseacao_sofa_combinar(void) {
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  uint64_t pSess = perfis_sessao_geracao ? perfis_sessao_geracao() : gNow;
+  unsigned mask = 0, prevMask = 0;
+  int prevFam = 0, cnt = 0;
+  SenseSofa prev;
+  SenseResposta resp;
+  SenseTitulo recs[SENSE_TITULOS_MAX];
+  int nr = 0;
+  char exp[128];
+
+  if (!sensesofa_definir) return 0;
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (sofaUiAtivo) {
+    for (int i = 0; i < sofaSlotN; i++) {
+      int idx = sofaSlots[i].indice;
+      if (sofaSlots[i].elegivel && idx >= 1 && idx <= SENSE_SOFA_MAX &&
+          (sofaDraftMask & (1u << (idx - 1)))) {
+        mask |= (1u << (idx - 1));
+        cnt++;
+      }
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  if (cnt < 2) return 0;
+
+  if (sensesofa_obter && sensesofa_obter(&prev)) {
+    prevMask = prev.participantes;
+    prevFam = prev.familia;
+  }
+  if (!sensesofa_definir(pSess, mask, prevFam)) return 0;
+  if (farol_gosto_atualizado) farol_gosto_atualizado();
+
+  memset(&resp, 0, sizeof resp);
+  copiarTxt(resp.intencao, sizeof resp.intencao, "sofa");
+  exp[0] = 0;
+  if (sensesofa_explicacao && sensesofa_explicacao(exp, sizeof exp) && exp[0])
+    copiarTxt(resp.fala, sizeof resp.fala, exp);
+  else if (sensesofa_carregando && sensesofa_carregando())
+    copiarTxt(resp.fala, sizeof resp.fala, txtLoc(FT_SENSE_SOFA_COMBINAR));
+  else
+    copiarTxt(resp.fala, sizeof resp.fala, txtLoc(FT_SENSE_SOFA_SEM_GOSTO));
+
+  resp.nBlocos = 1;
+  resp.blocos[0].tipo = SENSE_B_ACAO;
+  resp.blocos[0].acaoTipo = SENSE_AC_SOFA;
+  resp.blocos[0].acaoExecutada = 1;
+  copiarTxt(resp.blocos[0].cabecalho, sizeof resp.blocos[0].cabecalho,
+            txtLoc(FT_SENSE_SOFA_QUEM));
+  copiarTxt(resp.blocos[0].acaoResumo, sizeof resp.blocos[0].acaoResumo, resp.fala);
+  resp.temUndo = 1;
+  resp.undoDisponivel = 1;
+  copiarTxt(resp.undoResumo, sizeof resp.undoResumo, resp.fala);
+
+  nr = buscarNoCatalogo("", SENSE_TITULOS_MAX, 0, 0, 0, 0, recs);
+  if (nr > 0) {
+    SenseBloco *bt = &resp.blocos[resp.nBlocos++];
+    bt->tipo = SENSE_B_TITULOS;
+    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc(FT_SENSE_PARA_AGORA));
+    bt->nTitulos = nr;
+    for (int i = 0; i < nr; i++) bt->titulos[i] = recs[i];
+  }
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  sofaUiAtivo = 0;
+  sofaSlotN = 0;
+  sofaDraftMask = 0;
+  geracaoAtual++;
+  memset(&undoAtual, 0, sizeof undoAtual);
+  undoAtual.ativa = 1;
+  undoAtual.geracao = geracaoAtual;
+  undoAtual.tipo = SENSE_AC_SOFA;
+  undoAtual.perfil = pNow;
+  undoAtual.sessao = gNow;
+  undoAtual.sofaPrevMask = prevMask;
+  undoAtual.sofaPrevFam = prevFam;
+  respAtual = resp;
+  respAtual.geracao = geracaoAtual;
+  estadoAtual = SENSE_EST_PRONTO;
+  acaoExecutadaGen = 1;
+  pthread_mutex_unlock(&trava);
+  registrarContextoTitulos(&resp);
+  return 1;
+}
+
+int senseacao_sofa_encerrar(void) {
+  return senseacao_pedir_local((SensePedidoLocal){ .tipo = SENSE_PED_SOFA, .arg = -1 }) != 0;
+}
+
+void senseacao_sofa_descartar(void) {
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  sofaUiAtivo = 0;
+  sofaSlotN = 0;
+  sofaDraftMask = 0;
+  memset(&respAtual, 0, sizeof respAtual);
+  estadoAtual = SENSE_EST_LIVRE;
+  geracaoAtual++;
+  pthread_mutex_unlock(&trava);
+}
+
+static const char *tvOpRotulo(AjSenseOp op) {
+  if (ajustes_sense_op_rotulo) {
+    const char *r = ajustes_sense_op_rotulo(op);
+    if (r && r[0]) return txtLoc(r);
+  }
+  if (op == AJ_SENSE_OP_FONTE_HDR) return txtLoc(FT_SENSE_TV_HDR_DV);
+  if (op == AJ_SENSE_OP_FONTE_PRIORIDADE) return txtLoc("A escolha automática prioriza");
+  return "";
+}
+
+static const char *tvOpValor(AjSenseOp op, int idx) {
+  if (ajustes_sense_op_valor_nome) {
+    const char *v = ajustes_sense_op_valor_nome(op, idx);
+    if (v && v[0]) return txtLoc(v);
+  }
+  if (op == AJ_SENSE_OP_FONTE_HDR) {
+    static const char *const V_HDR[3] = { "Preferir", "Indiferente", "Evitar" };
+    return (idx >= 0 && idx < 3) ? txtLoc(V_HDR[idx]) : "";
+  }
+  if (op == AJ_SENSE_OP_FONTE_PRIORIDADE) {
+    static const char *const V_PRIO[4] = { "Equilíbrio", "Qualidade máxima", "Começar rápido", "Do addon" };
+    return (idx >= 0 && idx < 4) ? txtLoc(V_PRIO[idx]) : "";
+  }
+  return "";
+}
+
+int senseacao_tv_ativo(void) {
+  int r, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  r = tvAtivo;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int senseacao_tv_aplicado(void) {
+  int r, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  r = (tvAtivo && tvAplicado) ? 1 : 0;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int senseacao_tv_proposta_n(void) {
+  int r, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  r = tvAtivo ? tvMatriz.pacote.n : 0;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int senseacao_tv_proposta_linha(int pos, char *dst, size_t cap) {
+  AjSenseMudanca m;
+  int ok = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  if (!dst || !cap) return 0;
+  dst[0] = 0;
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (tvAtivo && pos >= 0 && pos < tvMatriz.pacote.n && pos < AJ_SENSE_PACOTE_MAX) {
+    m = tvMatriz.pacote.itens[pos];
+    ok = 1;
+  }
+  pthread_mutex_unlock(&trava);
+  if (!ok) return 0;
+
+  snprintf(dst, cap, txtLoc(FT_SENSE_TV_MUDANCA),
+           tvOpRotulo(m.op), tvOpValor(m.op, m.antes), tvOpValor(m.op, m.depois));
+  return 1;
+}
+
+int senseacao_tv_linha_n(void) {
+  int r = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (tvAtivo) {
+    int total = tvMatriz.nLinhas;
+    int ini = paginaAtual * SENSE_TV_POR_PAGINA;
+    int fim = ini + SENSE_TV_POR_PAGINA;
+    if (fim > total) fim = total;
+    if (fim > ini) r = fim - ini;
+  }
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int senseacao_tv_linha(int pos, char *nomeOut, size_t nomeCap,
+                       char *resOut, size_t resCap,
+                       char *valOut, size_t valCap,
+                       char *justOut, size_t justCap,
+                       int *estadoOut) {
+  SenseTvLinha ln;
+  int ok = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+
+  if (nomeOut && nomeCap) nomeOut[0] = 0;
+  if (resOut && resCap) resOut[0] = 0;
+  if (valOut && valCap) valOut[0] = 0;
+  if (justOut && justCap) justOut[0] = 0;
+  if (estadoOut) *estadoOut = 0;
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (tvAtivo && pos >= 0 && pos < SENSE_TV_POR_PAGINA) {
+    int idx = paginaAtual * SENSE_TV_POR_PAGINA + pos;
+    if (idx >= 0 && idx < tvMatriz.nLinhas) {
+      ln = tvMatriz.linhas[idx];
+      ok = 1;
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  if (!ok) return 0;
+
+  if (nomeOut && nomeCap) copiarTxt(nomeOut, nomeCap, ln.nome);
+  if (resOut && resCap) copiarTxt(resOut, resCap, ln.resultado);
+  if (valOut && valCap) copiarTxt(valOut, valCap, ln.valor);
+  if (justOut && justCap) copiarTxt(justOut, justCap, ln.justificativa);
+  if (estadoOut) *estadoOut = (int)ln.estado;
+  return 1;
+}
+
+int senseacao_tv_aplicar(void) {
+  AjSensePacote pac;
+  uint64_t genIni = 0;
+  int pode = 0, r = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (tvAtivo && !tvAplicado && tvMatriz.pacote.n > 0) {
+    pac = tvMatriz.pacote;
+    genIni = geracaoAtual;
+    pode = 1;
+  }
+  pthread_mutex_unlock(&trava);
+  if (!pode || !ajustes_sense_aplicar) return 0;
+
+  r = ajustes_sense_aplicar(&pac);
+
+  pNow = perfis_ativo ? perfis_ativo() : 0;
+  gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (!tvAtivo || geracaoAtual != genIni ||
+      sessaoPerfilAtual != pNow || sessaoGenAtual != gNow) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  if (r == 1) {
+    tvAplicado = 1;
+    copiarTxt(tvStatusMsg, sizeof tvStatusMsg, txtLoc(FT_SENSE_OV_CONCLUIDO));
+  } else if (r == -1) {
+    tvAplicado = 0;
+    copiarTxt(tvStatusMsg, sizeof tvStatusMsg, txtLoc(FT_SENSE_TV_CONFLITO));
+  } else {
+    tvAplicado = 0;
+    copiarTxt(tvStatusMsg, sizeof tvStatusMsg, txtLoc(FT_SENSE_OV_BLOQUEADO));
+  }
+  geracaoAtual++;
+  preencherPaginaTv(&tvMatriz, tvAplicado, tvStatusMsg, paginaAtual, &respAtual);
+  respAtual.geracao = geracaoAtual;
+  estadoAtual = SENSE_EST_PRONTO;
+  acaoExecutadaGen = 1;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int senseacao_tv_desfazer_tudo(void) {
+  AjSensePacote pac;
+  uint64_t genIni = 0;
+  int pode = 0, r = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (tvAtivo && tvAplicado && tvMatriz.pacote.n > 0) {
+    pac = tvMatriz.pacote;
+    genIni = geracaoAtual;
+    pode = 1;
+  }
+  pthread_mutex_unlock(&trava);
+  if (!pode || !ajustes_sense_desfazer) return 0;
+
+  r = ajustes_sense_desfazer(&pac);
+
+  pNow = perfis_ativo ? perfis_ativo() : 0;
+  gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (!tvAtivo || geracaoAtual != genIni ||
+      sessaoPerfilAtual != pNow || sessaoGenAtual != gNow) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  if (r == 1) {
+    tvAplicado = 0;
+    copiarTxt(tvStatusMsg, sizeof tvStatusMsg, txtLoc(FT_SENSE_OV_DESFEITO));
+  } else if (r == -1) {
+    copiarTxt(tvStatusMsg, sizeof tvStatusMsg, txtLoc(FT_SENSE_TV_CONFLITO));
+  } else {
+    // Falha de escrita/fechamento/rename preserva undo ativo para nova tentativa.
+    tvAplicado = 1;
+    copiarTxt(tvStatusMsg, sizeof tvStatusMsg, txtLoc(FT_SENSE_FALHA_GRAVAR));
+  }
+  geracaoAtual++;
+  preencherPaginaTv(&tvMatriz, tvAplicado, tvStatusMsg, paginaAtual, &respAtual);
+  respAtual.geracao = geracaoAtual;
+  estadoAtual = SENSE_EST_PRONTO;
+  acaoExecutadaGen = 1;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+void senseacao_tv_descartar(void) {
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  limparTvSemTrava();
+  memset(&respAtual, 0, sizeof respAtual);
+  estadoAtual = SENSE_EST_LIVRE;
+  geracaoAtual++;
+  pthread_mutex_unlock(&trava);
+}
+
+int senseacao_mix_ativo(void) {
+  int r, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  r = mixAtivo;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int senseacao_mix_tipo(void) {
+  int r, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  r = (int)mixTipoAtual;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int senseacao_mix_fixado(void) {
+  int r, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  r = mixAtivo ? mixFixado : 0;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+static int mixRedesenharLocked(SenseMixTipo tipo) {
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  unsigned seed;
+  SenseMixResultado tmp;
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (!mixAtivo) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  seed = (++mixSeedSeq) | 1u;
+  pthread_mutex_unlock(&trava);
+
+  executarSorteioMix(tipo, seed, &tmp);
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (!mixAtivo || sessaoPerfilAtual != pNow || sessaoGenAtual != gNow) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  mixTipoAtual = tipo;
+  mixSemente = seed;
+  mixFixado = 0;
+  mixChaveFixada[0] = 0;
+  mixStatusMsg[0] = 0;
+  mixRes = tmp;
+  paginaAtual = 0;
+  paginaTotal = tmp.n > SENSE_MIX_POR_PAGINA ? 2 : 1;
+  geracaoAtual++;
+  preencherPaginaMix(&mixRes, 0, "", 0, &respAtual);
+  respAtual.geracao = geracaoAtual;
+  estadoAtual = SENSE_EST_PRONTO;
+  acaoExecutadaGen = 1;
+  pthread_mutex_unlock(&trava);
+  return 1;
+}
+
+int senseacao_mix_sortear_outro(void) {
+  int t = senseacao_mix_tipo();
+  if (t < 0 || t >= SENSE_MIX_N) t = SENSE_MIX_COMEDIA;
+  return mixRedesenharLocked((SenseMixTipo)t);
+}
+
+int senseacao_mix_trocar_tipo(int mixTipo) {
+  if (mixTipo < 0 || mixTipo >= SENSE_MIX_N) mixTipo = SENSE_MIX_COMEDIA;
+  return mixRedesenharLocked((SenseMixTipo)mixTipo);
+}
+
+int senseacao_mix_fixar_home(void) {
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  SenseMixResultado localRes;
+  SensePoliticaSnap snap;
+  FarolUsrItem usr[FAROL_USR_FIL_ITENS];
+  char chave[64] = "";
+  const char *titMix, *tagMix;
+  int ni, st, ja = 0;
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (!mixAtivo) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  if (blocoTravadoParaMutacao(SENSE_AC_MIX)) {
+    copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_OV_BLOQUEADO));
+    geracaoAtual++;
+    preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, &respAtual);
+    respAtual.geracao = geracaoAtual;
+    estadoAtual = SENSE_EST_PRONTO;
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  localRes = mixRes;
+  pthread_mutex_unlock(&trava);
+
+  memset(&snap, 0, sizeof snap);
+  if (sensepolitica_atual) sensepolitica_atual(&snap);
+  if (sensemix_revalidar_resultado) sensemix_revalidar_resultado(&localRes, &snap.pol);
+
+  if (localRes.n <= 0 || !sensemix_para_usr_itens || !farol_fileira_usuario_criar_estrito) {
+    pthread_mutex_lock(&trava);
+    sincronizarSessaoSemTrava(pNow, gNow);
+    if (mixAtivo && sessaoPerfilAtual == pNow && sessaoGenAtual == gNow) {
+      mixRes = localRes;
+      paginaTotal = localRes.n > SENSE_MIX_POR_PAGINA ? 2 : 1;
+      if (paginaAtual >= paginaTotal) paginaAtual = paginaTotal - 1;
+      copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_DADOS_MUDARAM));
+      geracaoAtual++;
+      preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, &respAtual);
+      respAtual.geracao = geracaoAtual;
+      estadoAtual = SENSE_EST_PRONTO;
+    }
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+
+  ni = sensemix_para_usr_itens(&localRes, usr, FAROL_USR_FIL_ITENS);
+  titMix = sensemix_titulo_pt ? txtLoc(sensemix_titulo_pt(localRes.tipo))
+                              : txtLoc(FT_SENSE_MIX_TITULO);
+  tagMix = sensemix_tag_fileira ? sensemix_tag_fileira(localRes.tipo)
+                                : "sense_usr_mix";
+  st = (ni > 0) ? farol_fileira_usuario_criar_estrito(titMix, tagMix, usr, ni,
+                                                      chave, sizeof chave, &ja)
+                : FAROL_USR_INVALIDO;
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (!mixAtivo || sessaoPerfilAtual != pNow || sessaoGenAtual != gNow) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  mixRes = localRes;
+  paginaTotal = localRes.n > SENSE_MIX_POR_PAGINA ? 2 : 1;
+  if (paginaAtual >= paginaTotal) paginaAtual = paginaTotal - 1;
+  if (st == FAROL_USR_OK) {
+    mixFixado = 1;
+    copiarTxt(mixChaveFixada, sizeof mixChaveFixada, chave);
+    copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_MIX_FIXADO));
+    geracaoAtual++;
+    memset(&undoAtual, 0, sizeof undoAtual);
+    undoAtual.ativa = 1;
+    undoAtual.geracao = geracaoAtual;
+    undoAtual.tipo = SENSE_AC_MIX;
+    undoAtual.perfil = pNow;
+    undoAtual.sessao = gNow;
+    copiarTxt(undoAtual.fileiraChave, sizeof undoAtual.fileiraChave, chave);
+    preencherPaginaMix(&mixRes, 1, mixStatusMsg, paginaAtual, &respAtual);
+    respAtual.geracao = geracaoAtual;
+    estadoAtual = SENSE_EST_PRONTO;
+    pthread_mutex_unlock(&trava);
+    return 1;
+  }
+  if (st == FAROL_USR_CHEIA)
+    copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_MIX_HOME_CHEIA));
+  else if (st == FAROL_USR_FALHA_GRAVAR)
+    copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_FALHA_GRAVAR));
+  else
+    copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_OV_BLOQUEADO));
+  geracaoAtual++;
+  preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, &respAtual);
+  respAtual.geracao = geracaoAtual;
+  estadoAtual = SENSE_EST_PRONTO;
+  pthread_mutex_unlock(&trava);
+  return 0;
+}
+
+int senseacao_mix_desfazer_fixar(void) {
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  char chave[64] = "";
+  int rem = 0;
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (!mixAtivo || !mixFixado || !mixChaveFixada[0]) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  copiarTxt(chave, sizeof chave, mixChaveFixada);
+  pthread_mutex_unlock(&trava);
+
+  if (farol_fileira_usuario_remover)
+    rem = farol_fileira_usuario_remover(chave);
+  if (!rem) return 0;
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (mixAtivo && !strcmp(mixChaveFixada, chave)) {
+    mixFixado = 0;
+    mixChaveFixada[0] = 0;
+    if (undoAtual.ativa && undoAtual.tipo == SENSE_AC_MIX &&
+        !strcmp(undoAtual.fileiraChave, chave))
+      undoAtual.ativa = 0;
+    copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_OV_DESFEITO));
+    geracaoAtual++;
+    preencherPaginaMix(&mixRes, 0, mixStatusMsg, paginaAtual, &respAtual);
+    respAtual.geracao = geracaoAtual;
+    respAtual.temUndo = 1;
+    respAtual.undoDisponivel = 0;
+    respAtual.undoDesfeito = 1;
+    estadoAtual = SENSE_EST_PRONTO;
+  }
+  pthread_mutex_unlock(&trava);
+  return 1;
+}
+
+int senseacao_mix_revalidar_titulo(int slotIdx, int *catIdxOut,
+                                   int *tempOut, int *epOut) {
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  SenseMixTipo tipo = SENSE_MIX_COMEDIA;
+  SenseMixItem slot;
+  SensePoliticaSnap snap;
+  int absIdx, idxVivo = -1, ok = 0;
+
+  if (catIdxOut) *catIdxOut = -1;
+  if (tempOut) *tempOut = 0;
+  if (epOut) *epOut = 0;
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (!mixAtivo || slotIdx < 0) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  absIdx = paginaAtual * SENSE_MIX_POR_PAGINA + slotIdx;
+  if (absIdx < 0 || absIdx >= mixRes.n) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  tipo = mixTipoAtual;
+  slot = mixRes.itens[absIdx];
+  pthread_mutex_unlock(&trava);
+
+  memset(&snap, 0, sizeof snap);
+  if (sensepolitica_atual) sensepolitica_atual(&snap);
+  if (sensemix_revalidar_item)
+    ok = sensemix_revalidar_item(tipo, &slot, &snap.pol, &idxVivo);
+  if (ok && idxVivo >= 0) {
+    if (catIdxOut) *catIdxOut = idxVivo;
+    if (tempOut) *tempOut = slot.temEp ? slot.temporada : 0;
+    if (epOut) *epOut = slot.temEp ? slot.episodio : 0;
+    return 1;
+  }
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (mixAtivo && sessaoPerfilAtual == pNow && sessaoGenAtual == gNow) {
+    copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_DADOS_MUDARAM));
+    geracaoAtual++;
+    preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, &respAtual);
+    respAtual.geracao = geracaoAtual;
+    estadoAtual = SENSE_EST_PRONTO;
+  }
+  pthread_mutex_unlock(&trava);
+  return 0;
+}
+
+void senseacao_mix_descartar(void) {
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  limparMixSemTrava();
+  memset(&respAtual, 0, sizeof respAtual);
+  estadoAtual = SENSE_EST_LIVRE;
+  geracaoAtual++;
+  pthread_mutex_unlock(&trava);
+}
+
+int senseacao_retomar_addon(const char *chave) {
+  int modo = 0, ok = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  if (!chave || !chave[0] || !sensesaude_retomar_addon) return 0;
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  modo = saudeModo;
+  pthread_mutex_unlock(&trava);
+
+  ok = sensesaude_retomar_addon(chave);
+  if (ok && modo != 0) {
+    SenseSaudeLinha tmp[SENSE_SAUDE_CACHE_MAX];
+    unsigned rev = 0;
+    int n = coletarLinhasSaude(modo, tmp, SENSE_SAUDE_CACHE_MAX, &rev);
+    pthread_mutex_lock(&trava);
+    sincronizarSessaoSemTrava(pNow, gNow);
+    if (saudeModo == modo && sessaoPerfilAtual == pNow && sessaoGenAtual == gNow) {
+      int totalPags = n > 0 ? (n + SENSE_SAUDE_POR_PAGINA - 1) / SENSE_SAUDE_POR_PAGINA : 1;
+      if (n > 0) memcpy(saudeCache, tmp, sizeof tmp[0] * (size_t)n);
+      saudeCacheN = n;
+      saudeCacheRev = rev;
+      paginaTotal = totalPags;
+      if (paginaAtual >= paginaTotal) paginaAtual = paginaTotal - 1;
+      if (paginaAtual < 0) paginaAtual = 0;
+      geracaoAtual++;
+      preencherPaginaSaude(saudeCache, saudeCacheN, saudeModo, paginaAtual, &respAtual);
+      respAtual.geracao = geracaoAtual;
+      estadoAtual = SENSE_EST_PRONTO;
+      acaoExecutadaGen = 1;
+    }
+    pthread_mutex_unlock(&trava);
+  }
+  return ok;
+}
+
+static void filtrarBlocosPorPolitica(SenseResposta *r) {
+  if (!r || !cat_indice_por_imdb || !cat_copiar_item) return;
+  for (int b = 0; b < r->nBlocos; b++) {
+    SenseBloco *bl = &r->blocos[b];
+    if (bl->nTitulos <= 0) continue;
+    int w = 0;
+    for (int i = 0; i < bl->nTitulos; i++) {
+      SenseTitulo *st = &bl->titulos[i];
+      int idx = st->catIndice;
+      if (idx < 0 && st->imdb[0]) idx = cat_indice_por_imdb(st->imdb);
+      if (idx >= 0) {
+        CatItem ci;
+        if (cat_copiar_item(idx, &ci) && !itemSeguroParaPerfil(&ci))
+          continue;
+      }
+      if (w != i) bl->titulos[w] = *st;
+      w++;
+    }
+    bl->nTitulos = w;
+  }
+}
+
+static int revalidarByokNoCatalogo(SenseResposta *r, unsigned revEsperada) {
+  int revMudou = (cat_revisao && revEsperada && cat_revisao() != revEsperada);
+  int temCat = (cat_copiar_por_id != NULL) || (cat_indice_por_imdb && cat_copiar_item);
+  int perdeuRef = 0, wB = 0;
+  if (!r || !temCat) return !revMudou;
+
+  for (int b = 0; b < r->nBlocos; b++) {
+    SenseBloco *bl = &r->blocos[b];
+    if (bl->tipo == SENSE_B_TITULOS || bl->tipo == SENSE_B_COMPARAR || bl->tipo == SENSE_B_FICHA) {
+      int wT = 0;
+      for (int i = 0; i < bl->nTitulos; i++) {
+        SenseTitulo *st = &bl->titulos[i];
+        CatItem ci;
+        int idx = -1, achou = 0;
+        if (cat_copiar_por_id && st->imdb[0]) {
+          achou = cat_copiar_por_id(st->imdb, st->tipo, &ci);
+          if (achou && cat_indice_por_imdb) idx = cat_indice_por_imdb(st->imdb);
+        } else if (cat_indice_por_imdb && cat_copiar_item && st->imdb[0]) {
+          idx = cat_indice_por_imdb(st->imdb);
+          if (idx >= 0) achou = cat_copiar_item(idx, &ci);
+        }
+        if (!achou || !itemSeguroParaPerfil(&ci)) {
+          perdeuRef = 1;
+          continue;
+        }
+        preencherSenseTituloDeCat(idx >= 0 ? idx : st->catIndice, &ci, st->motivo, &bl->titulos[wT++]);
+      }
+      bl->nTitulos = wT;
+      if ((bl->tipo == SENSE_B_FICHA && bl->nTitulos < 1) ||
+          (bl->tipo == SENSE_B_TITULOS && bl->nTitulos < 1) ||
+          (bl->tipo == SENSE_B_COMPARAR && bl->nTitulos < 2)) {
+        perdeuRef = 1;
+        continue;
+      }
+    }
+    if (wB != b) r->blocos[wB] = *bl;
+    wB++;
+  }
+  r->nBlocos = wB;
+  if (revMudou && perdeuRef) return 0;
+  return r->nBlocos > 0;
+}
+
 SenseEstado senseacao_estado(SenseResposta *out) {
   SenseEstado st;
   SenseResposta tmp;
-  int executar = 0;
+  int executar = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  int ehByokSrv = 0;
+  unsigned byokRev = 0;
+  SenseResposta byokFb;
+  memset(&byokFb, 0, sizeof byokFb);
 
   pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
   st = estadoAtual;
   if (st == SENSE_EST_PRONTO) {
+    if (undoAtual.ativa && undoAtual.tipo == SENSE_AC_REGRAS &&
+        senseregras_revisao && senseregras_revisao() != undoAtual.regrasRevDepois) {
+      undoAtual.ativa = 0;
+      respAtual.undoDisponivel = 0;
+    }
     tmp = respAtual;
     if (!acaoExecutadaGen) {
       acaoExecutadaGen = 1;
       executar = 1;
+      if (byokRespAtiva && byokRespGen == tmp.geracao) {
+        ehByokSrv = 1;
+        byokRev = byokRespCatRev;
+        byokFb = byokRespFallback;
+      }
     }
   }
   pthread_mutex_unlock(&trava);
 
   if (executar) {
+    if (ehByokSrv && !revalidarByokNoCatalogo(&tmp, byokRev)) {
+      uint64_t savedGen = tmp.geracao;
+      tmp = byokFb;
+      tmp.geracao = savedGen;
+      aplicarAvisoFallbackByok(&tmp);
+    }
+    filtrarBlocosPorPolitica(&tmp);
     senseacao_executar_acao(&tmp);
     registrarContextoTitulos(&tmp);
+    pNow = perfis_ativo ? perfis_ativo() : 0;
+    gNow = nv_perfil_sessao_ler();
     pthread_mutex_lock(&trava);
-    if (respAtual.geracao == tmp.geracao) respAtual = tmp;
-    else tmp = respAtual;
+    sincronizarSessaoSemTrava(pNow, gNow);
+    if (estadoAtual == SENSE_EST_PRONTO && respAtual.geracao == tmp.geracao &&
+        sessaoPerfilAtual == pNow && sessaoGenAtual == gNow) {
+      respAtual = tmp;
+    } else {
+      st = estadoAtual;
+      tmp = respAtual;
+    }
     pthread_mutex_unlock(&trava);
   }
 

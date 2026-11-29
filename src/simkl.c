@@ -30,6 +30,17 @@
 
 // Optional imports belong to consumers: public declarations keep producers strong.
 extern int trakt_enfeitar_lote_sessao(CatItem *, int, uint64_t) NV_PERFIL_OPCIONAL;
+extern int farolsinal_importacao_pode(int perfil, FarolNotaOrigem origem,
+                                      unsigned long long contaSig,
+                                      char *cursorOut, size_t cursorCap,
+                                      int *completoOut) NV_PERFIL_OPCIONAL;
+extern int farolsinal_importar_notas(int perfil, uint64_t sessao,
+                                     const FarolNotaSync *itens, int n) NV_PERFIL_OPCIONAL;
+extern int farolsinal_importacao_marcar(int perfil, uint64_t sessao,
+                                        FarolNotaOrigem origem,
+                                        unsigned long long contaSig,
+                                        const char *cursor, int completo) NV_PERFIL_OPCIONAL;
+extern void farol_gosto_atualizado_fundo(void) NV_PERFIL_OPCIONAL;
 
 #define SMK_API "https://api.simkl.com"
 // Retomada: o mesmo teto da fileira (CONT_MAX de descoberta.c) com folga para
@@ -959,6 +970,100 @@ int simkl_ler_vistos(const char *json, SimklVisto *dst, int max) {
   return n;
 }
 
+int simkl_atividades_notas_mudaram(const char *velho, const char *novo) {
+  static const char *const blocos[] = { "tv_shows", "anime", "movies" };
+  const char *vf, *nf;
+  if (!novo) return 0;
+  if (!velho) return 1;
+  vf = js_fim(velho);
+  nf = js_fim(novo);
+  if (!vf || !nf) return 1;
+  for (int b = 0; b < 3; b++) {
+    const char *vi, *vfim, *ni, *nfim;
+    char x[48] = "", y[48] = "";
+    if (!objetoRaiz(velho, vf, blocos[b], &vi, &vfim) ||
+        !objetoRaiz(novo, nf, blocos[b], &ni, &nfim))
+      return 1;
+    js_texto_raiz_em(vi, vfim, "rated_at", x, sizeof x);
+    js_texto_raiz_em(ni, nfim, "rated_at", y, sizeof y);
+    if (strcmp(x, y)) return 1;
+  }
+  return 0;
+}
+
+static void lerNotasLista(const char *ini, const char *fim, const char *chave,
+                          int filme, FarolNotaSync *dst, int *n, int max,
+                          char *maisNova, size_t cap, int *mal) {
+  const char *v, *vf, *p;
+  if (!valorRaiz(ini, fim, chave, &v, &vf)) return;
+  if (vf - v == 4 && !strncmp(v, "null", 4)) return;
+  if (*v != '[' || vf[-1] != ']') { *mal = 1; return; }
+  for (p = v + 1; p < vf; ) {
+    const char *f, *obra, *ofim, *ids, *idsf;
+    char imdb[24] = "", quando[48] = "";
+    double notaNum;
+    int nota = -1;
+    while (p < vf && ((unsigned char)*p <= ' ' || *p == ',')) p++;
+    if (p >= vf || *p == ']') break;
+    if (*p != '{') { *mal = 1; return; }
+    f = js_fim(p);
+    if (!f || f > vf) { *mal = 1; return; }
+    notaNum = js_num(p, f, "user_rating", -1.0);
+    if (notaNum < 0.0) notaNum = js_num(p, f, "rating", -1.0);
+    if (notaNum >= 0.0) nota = (int)notaNum;
+    if (nota >= 0 && nota <= 10) {
+      int achouObra = 0;
+      if (filme) achouObra = objetoRaiz(p, f, "movie", &obra, &ofim);
+      else achouObra = objetoRaiz(p, f, "show", &obra, &ofim) ||
+                       objetoRaiz(p, f, "anime", &obra, &ofim);
+      if (!achouObra) { obra = p; ofim = f; }
+      if (objetoRaiz(obra, ofim, "ids", &ids, &idsf) && *n < max) {
+        long tmdb = (long)js_num(ids, idsf, "tmdb", 0.0);
+        js_texto(ids, idsf, "imdb", imdb, sizeof imdb);
+        if (imdb[0] || tmdb > 0) {
+          FarolNotaSync *it = &dst[*n];
+          memset(it, 0, sizeof *it);
+          if (imdbValido(imdb)) snprintf(it->id, sizeof it->id, "%s", imdb);
+          else if (tmdb > 0) snprintf(it->id, sizeof it->id, "tmdb:%ld", tmdb);
+          if (it->id[0]) {
+            it->tipo = filme ? DIARIO_FILME : DIARIO_SERIE;
+            it->tmdb = tmdb;
+            it->nota = (int8_t)nota;
+            it->origem = FSIN_ORIG_SIMKL;
+            if (!js_texto_raiz_em(p, f, "user_rated_at", quando, sizeof quando))
+              js_texto_raiz_em(p, f, "rated_at", quando, sizeof quando);
+            it->quando = quando[0] ? vistoEpoch(quando) : 0;
+            if (maisNova && cap && quando[0] && it->quando > 0 &&
+                strcmp(quando, maisNova) > 0)
+              snprintf(maisNova, cap, "%s", quando);
+            (*n)++;
+          }
+        }
+      }
+    }
+    p = f;
+  }
+}
+
+int simkl_ler_notas(const char *json, FarolNotaSync *dst, int max,
+                    char *maisNovaOut, size_t maisNovaCap) {
+  const char *ini = json, *fim, *tail;
+  int n = 0, mal = 0;
+  if (maisNovaOut && maisNovaCap) maisNovaOut[0] = 0;
+  if (!json || !dst || max <= 0) return -1;
+  while (*ini && (unsigned char)*ini <= ' ') ini++;
+  if (*ini != '{') return -1;
+  fim = js_fim(ini);
+  if (!fim || fim[-1] != '}') return -1;
+  tail = fim;
+  while (*tail && (unsigned char)*tail <= ' ') tail++;
+  if (*tail) return -1;
+  lerNotasLista(ini, fim, "movies", 1, dst, &n, max, maisNovaOut, maisNovaCap, &mal);
+  lerNotasLista(ini, fim, "shows", 0, dst, &n, max, maisNovaOut, maisNovaCap, &mal);
+  lerNotasLista(ini, fim, "anime", 0, dst, &n, max, maisNovaOut, maisNovaCap, &mal);
+  return mal ? -1 : n;
+}
+
 // Only activities are polled. HTTP, token files and persistence stay off UI.
 #define VISTOS_TTL_S 120
 #define VISTOS_CACHE_MAX 24
@@ -1863,11 +1968,125 @@ static void bibGravar(BibCarga c, char *ativ, char *corpo) {
   }
 }
 
+static void ativMaxRatedAt(const char *ativ, char *dst, size_t cap) {
+  static const char *const blocos[] = { "tv_shows", "anime", "movies" };
+  const char *f;
+  if (!dst || !cap) return;
+  dst[0] = 0;
+  if (!ativ) return;
+  f = js_fim(ativ);
+  if (!f) return;
+  for (int b = 0; b < 3; b++) {
+    const char *bi, *bfim;
+    char ra[48] = "";
+    if (!objetoRaiz(ativ, f, blocos[b], &bi, &bfim)) continue;
+    if (js_texto_raiz_em(bi, bfim, "rated_at", ra, sizeof ra) && ra[0] &&
+        vistoEpoch(ra) > 0 && (!dst[0] || strcmp(ra, dst) > 0)) {
+      snprintf(dst, cap, "%s", ra);
+    }
+  }
+}
+
+#define SMK_GOSTO_MAX 512
+
+static void simklSincronizarGosto(BibCarga c, SmkPedido pedido,
+                                  unsigned long long conta,
+                                  const char *bibJson,
+                                  const char *ativVelho,
+                                  const char *ativNovo) {
+  char cur[48] = "", query[80] = "", maisNova[48] = "", cursorFinal[48] = "";
+  int comp = 0, mudaram = 0, st = 0, nv = 0, nr = 0, nLote = 0, cap = 0;
+  char *r = NULL;
+  SimklVisto *vistos = NULL;
+  FarolNotaSync *notas = NULL, *lote = NULL;
+
+  if (!farolsinal_importacao_pode || !farolsinal_importar_notas ||
+      !farolsinal_importacao_marcar)
+    return;
+  if (!farolsinal_importacao_pode(c.perfil, FSIN_ORIG_SIMKL, conta,
+                                  cur, sizeof cur, &comp))
+    return;
+
+  mudaram = !comp || (ativNovo && simkl_atividades_notas_mudaram(ativVelho, ativNovo));
+  if (!mudaram) return;
+
+  if (bibJson && !comp) {
+    vistos = malloc(sizeof *vistos * SMK_GOSTO_MAX);
+    if (vistos) nv = simkl_ler_vistos(bibJson, vistos, SMK_GOSTO_MAX);
+  }
+
+  if (comp && cur[0]) snprintf(query, sizeof query, "date_from=%s", cur);
+  r = pedir(pedido, 'G', "/sync/ratings", query[0] ? query : NULL, NULL, &st);
+  if (!pedidoAtual(pedido) || !r || st < 200 || st >= 300) {
+    free(r);
+    free(vistos);
+    return;
+  }
+
+  notas = malloc(sizeof *notas * SMK_GOSTO_MAX);
+  if (!notas) { free(r); free(vistos); return; }
+  nr = simkl_ler_notas(r, notas, SMK_GOSTO_MAX, maisNova, sizeof maisNova);
+  free(r);
+  if (nr < 0) {
+    free(notas);
+    free(vistos);
+    return;
+  }
+
+  cap = nv + nr;
+  if (cap > 0) lote = calloc((size_t)cap, sizeof *lote);
+  if (cap > 0 && !lote) {
+    free(notas);
+    free(vistos);
+    return;
+  }
+
+  for (int i = 0; i < nv; i++) {
+    uint8_t tp = !strcmp(vistos[i].tipo, "series") ? DIARIO_SERIE : DIARIO_FILME;
+    int dup = 0;
+    for (int j = 0; j < nLote; j++) {
+      if (lote[j].tipo == tp && !strcmp(lote[j].id, vistos[i].imdb)) {
+        if (vistos[i].quando > lote[j].quando) lote[j].quando = vistos[i].quando;
+        dup = 1;
+        break;
+      }
+    }
+    if (!dup) {
+      FarolNotaSync *it = &lote[nLote++];
+      snprintf(it->id, sizeof it->id, "%s", vistos[i].imdb);
+      it->tipo = tp;
+      it->visto = 1;
+      it->quando = vistos[i].quando;
+      it->origem = FSIN_ORIG_SIMKL;
+    }
+  }
+  free(vistos);
+  vistos = NULL;
+
+  for (int i = 0; i < nr; i++) lote[nLote++] = notas[i];
+  free(notas);
+  notas = NULL;
+
+  if (!pedidoAtual(pedido)) { free(lote); return; }
+  if (farolsinal_importar_notas(c.perfil, pedido.sessao, lote, nLote) &&
+      pedidoAtual(pedido)) {
+    if (maisNova[0]) snprintf(cursorFinal, sizeof cursorFinal, "%s", maisNova);
+    else if (ativNovo) ativMaxRatedAt(ativNovo, cursorFinal, sizeof cursorFinal);
+    if (!cursorFinal[0] && cur[0]) snprintf(cursorFinal, sizeof cursorFinal, "%s", cur);
+    if (farolsinal_importacao_marcar(c.perfil, pedido.sessao, FSIN_ORIG_SIMKL,
+                                     conta, cursorFinal, 1) &&
+        farol_gosto_atualizado_fundo)
+      farol_gosto_atualizado_fundo();
+  }
+  free(lote);
+}
+
 static void *bibCarregarFio(void *arg) {
   BibCarga c = *(BibCarga *)arg;
   SmkPedido pedido = c.pedido;
   unsigned long long conta = pedidoConta(pedido);
   char *ativ, *corpo = NULL, *ativVelho = NULL, *novo = NULL, *delta = NULL;
+  char *ativNovo = NULL, *corpoSnap = NULL;
   int tem, igual, st = 0, r = 3;
   free(arg);
   pthread_mutex_lock(&trava);
@@ -1900,8 +2119,14 @@ static void *bibCarregarFio(void *arg) {
   pthread_mutex_unlock(&trava);
   if (igual) {
     printf("[simkl] library: activities unchanged, saved copy is current\n");
+    bibAtivCopiar(pedido, &corpo, &ativVelho);
+    ativNovo = ativ ? strdup(ativ) : NULL;
     free(ativ);
     bibPublicar(pedido, NULL, NULL, 1);
+    if (corpo) simklSincronizarGosto(c, pedido, conta, corpo, NULL, ativVelho ? ativVelho : ativNovo);
+    free(ativNovo);
+    free(corpo);
+    free(ativVelho);
     goto fim;
   }
   if (!ativ && tem) {
@@ -1915,31 +2140,41 @@ static void *bibCarregarFio(void *arg) {
   // trusted with, or changes over max_items: the whole library below.
   if (tem && ativ && bibAtivCopiar(pedido, &corpo, &ativVelho))
     r = bibliotecaAtualizar(pedido, corpo, ativVelho, ativ, &novo, &delta, &st);
-  free(corpo);
-  free(ativVelho);
-  corpo = NULL;
   if (r == 2) {
     free(delta);
+    ativNovo = ativ ? strdup(ativ) : NULL;
+    corpoSnap = novo ? strdup(novo) : NULL;
     bibGravar(c, ativ, novo);
     bibPublicar(pedido, novo, ativ, 1);
+    simklSincronizarGosto(c, pedido, conta, corpoSnap, ativVelho, ativNovo);
   } else if (r == 1) {
-    printf("[simkl] library: only playback/ratings/settings moved, nothing to download\n");
+    printf("[simkl] library: only playback/ratings/settings moved, updating ratings if needed\n");
+    ativNovo = ativ ? strdup(ativ) : NULL;
     bibPublicar(pedido, NULL, ativ, 1);
+    simklSincronizarGosto(c, pedido, conta, corpo, ativVelho, ativNovo);
   } else if (r == 0) {
     // Nothing saved or published: the next reader asks again.
     printf("[simkl] library: delta failed (HTTP %d), keeping the library\n", st);
     free(ativ);
     bibPublicar(pedido, NULL, NULL, 0);
-  } else if (bibliotecaPuxar(pedido, NULL, &corpo, &st) > 0) {
+  } else if (free(corpo), corpo = NULL, bibliotecaPuxar(pedido, NULL, &corpo, &st) > 0) {
     // Without activities the copy is used but not saved: a later delta would
     // have no date to start from.
+    ativNovo = ativ ? strdup(ativ) : NULL;
+    corpoSnap = corpo ? strdup(corpo) : NULL;
     if (ativ) bibGravar(c, ativ, corpo);
     bibPublicar(pedido, corpo, ativ, ativ != NULL);
+    corpo = NULL;
+    simklSincronizarGosto(c, pedido, conta, corpoSnap, ativVelho, ativNovo);
   } else {
     printf("[simkl] library: download failed (HTTP %d)\n", st);
     free(ativ);
     bibPublicar(pedido, NULL, NULL, 0);
   }
+  free(corpoSnap);
+  free(ativNovo);
+  free(corpo);
+  free(ativVelho);
 fim:
   fflush(stdout);
   pthread_mutex_lock(&trava);

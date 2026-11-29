@@ -11,6 +11,7 @@
 #define NV_AJUSTES_H
 int ajustes_tv_home(void);
 #include <SDL2/SDL.h>
+#include <stdint.h>
 #include "idiomacod.h"
 #include "gfx.h"
 #include "video.h"
@@ -89,6 +90,7 @@ void ajustes_abrir_na_espera_fonte(void);
 // (ajustes_pediu_novidades, lido e zerado pelo app.c).
 void ajustes_abrir_no_guia(int daNovidades);
 int  ajustes_pediu_novidades(void);
+void ajustes_abrir_byok_editor(void);
 // O guia esta na tela (por cima das ilhas de Ajustes).
 int  ajustes_guia_aberto(void);
 // Os atalhos "Abrir o Guia de TV / a Biblioteca / a Agenda / o Explorar /
@@ -1019,6 +1021,32 @@ void ajustes_farol_recomendar_definir(int ligado);
 int  ajustes_farol_llm_ativo(void);
 // Onda 2: 0 = Nuvio Sense (falar), 1 = Central de controle ao segurar CH+.
 int  ajustes_segurar_ilha(void);
+
+// Onda 3 Lote E: aplicacao e desfazer em pacote atomico de ajustes locais da TV.
+#define AJ_SENSE_PACOTE_MAX 4
+typedef enum {
+  AJ_SENSE_OP_NENHUM = 0,
+  AJ_SENSE_OP_FONTE_HDR = 1,
+  AJ_SENSE_OP_FONTE_PRIORIDADE = 2
+} AjSenseOp;
+
+typedef struct {
+  AjSenseOp op;
+  int       antes;
+  int       depois;
+} AjSenseMudanca;
+
+typedef struct {
+  uint64_t       geracao;
+  int            n;
+  AjSenseMudanca itens[AJ_SENSE_PACOTE_MAX];
+} AjSensePacote;
+
+int         ajustes_sense_aplicar(const AjSensePacote *p);
+int         ajustes_sense_desfazer(const AjSensePacote *p);
+uint64_t    ajustes_sense_geracao(void);
+const char *ajustes_sense_op_rotulo(AjSenseOp op);
+const char *ajustes_sense_op_valor_nome(AjSenseOp op, int idx);
 #endif
 
 // External audio uses the webOS converter; disabled by default.

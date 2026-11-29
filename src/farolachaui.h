@@ -93,5 +93,9 @@ void          farolachaui_definir_expandido(int ativo);
 int           farolachaui_pediu_comparar(int *catIndices, int max);
 int           farolachaui_consumir_escolha(int *catIdxOut, char *imdbOut, size_t imdbCap,
                                            char *tipoOut, size_t tipoCap);
+void          farolachaui_abrir_mix(int mixTipo, unsigned semente);
+int           farolachaui_consumir_escolha_ep(int *catIdxOut, char *imdbOut, size_t imdbCap,
+                                              char *tipoOut, size_t tipoCap,
+                                              int *tempOut, int *epOut);
 
 #endif

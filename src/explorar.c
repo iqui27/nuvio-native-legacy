@@ -65,6 +65,10 @@ extern int  farolachaui_pediu_voz(void) __attribute__((weak));
 extern int  farolachaui_pediu_comparar(int *catIndices, int max) __attribute__((weak));
 extern int  farolachaui_consumir_escolha(int *catIdxOut, char *imdbOut, size_t imdbCap,
                                          char *tipoOut, size_t tipoCap) __attribute__((weak));
+extern void farolachaui_abrir_mix(int mixTipo, unsigned semente) __attribute__((weak));
+extern int  farolachaui_consumir_escolha_ep(int *catIdxOut, char *imdbOut, size_t imdbCap,
+                                            char *tipoOut, size_t tipoCap,
+                                            int *tempOut, int *epOut) __attribute__((weak));
 extern void farolescolhaui_abrir(void) __attribute__((weak));
 extern void farolescolhaui_fechar(void) __attribute__((weak));
 extern int  farolescolhaui_evento(const SDL_Event *e, int *pediuSair, int *pediuAbrir) __attribute__((weak));
@@ -104,7 +108,7 @@ static float explorarDireita(void) {
 #define EX_CL_TOPO      282.0f
 #define EX_DOCK_Y       196.0f
 #define EX_DOCK_H       68.0f
-#define EX_DOCK_N       5
+#define EX_DOCK_N       6
 
 // Clima aberto: duas fileiras de cartazes.
 #define EX_CA_W         200.0f
@@ -138,7 +142,7 @@ typedef struct {
 } ExPasso;
 
 static int modo;
-static int sair, pediuAbrir, pediuIndice, abrindo, pediuRelogio;
+static int sair, pediuAbrir, pediuIndice, pediuEpT, pediuEpE, abrindo, pediuRelogio;
 static float tempo, entrada, focoT;
 static int exDockFoco = -1, exSenseConsentPend, exSenseConsentArg;
 static float exDockAnim[EX_DOCK_N];
@@ -626,6 +630,12 @@ static void entrarModoSense(int modoSense, int arg) {
       farolachaui_definir_expandido(1);
       trocarModo(MODO_SENSE_ACHAR);
     }
+  } else if (modoSense == EX_SENSE_MIXES) {
+    if (farolachaui_abrir_mix && farolachaui_definir_expandido) {
+      farolachaui_abrir_mix(arg, 0);
+      farolachaui_definir_expandido(1);
+      trocarModo(MODO_SENSE_ACHAR);
+    }
   }
 }
 
@@ -645,6 +655,7 @@ static void ativarDockSense(int idx) {
   else if (idx == 2) explorar_abrir_sense(EX_SENSE_ACHAR, EX_FA_CURTO);
   else if (idx == 3) explorar_abrir_sense(EX_SENSE_ACHAR, EX_FA_NAO_VI);
   else if (idx == 4) explorar_abrir_sense(EX_SENSE_ACHAR, EX_FA_SURPRESA);
+  else if (idx == 5) explorar_abrir_sense(EX_SENSE_MIXES, 0);
 }
 
 static void abrirEscolhaSense(int catIdx, const char *imdb, const char *tipo) {
@@ -796,9 +807,14 @@ void explorar_evento(const SDL_Event *e) {
     if (farolachaui_pediu_voz && farolachaui_pediu_voz()) {
       if (farolvozui_disponivel && farolvozui_disponivel() && farolvozui_abrir && farolvozui_abrir(0))
         trocarModo(MODO_SENSE_VOZ);
-    } else if (pa && farolachaui_consumir_escolha) {
-      int ci = -1; char im[64] = "", tp[16] = "";
-      if (farolachaui_consumir_escolha(&ci, im, sizeof im, tp, sizeof tp)) {
+    } else if (pa && (farolachaui_consumir_escolha_ep || farolachaui_consumir_escolha)) {
+      int ci = -1, ept = 0, epe = 0; char im[64] = "", tp[16] = "";
+      int okEsc = farolachaui_consumir_escolha_ep
+        ? farolachaui_consumir_escolha_ep(&ci, im, sizeof im, tp, sizeof tp, &ept, &epe)
+        : farolachaui_consumir_escolha(&ci, im, sizeof im, tp, sizeof tp);
+      if (okEsc) {
+        pediuEpT = ept;
+        pediuEpE = epe;
         abrirEscolhaSense(ci, im, tp);
         trocarModo(MODO_CLIMAS);
       }
@@ -1087,10 +1103,11 @@ static float exClTopo(void) {
 static void desenharDockSense(float x0) {
   static const char *const ROOTS[EX_DOCK_N] = {
     FT_SENSE_PEDIR, FT_SENSE_TRES_PERGUNTAS,
-    FT_INTENCAO_CURTO, FT_INTENCAO_NAO_VI, FT_INTENCAO_SURPRESA
+    FT_INTENCAO_CURTO, FT_INTENCAO_NAO_VI, FT_INTENCAO_SURPRESA,
+    FT_SENSE_MIX_TITULO
   };
   static const char *const ICONS[EX_DOCK_N] = {
-    "aj_sparkles", "aj_compass", NULL, NULL, NULL
+    "aj_sparkles", "aj_compass", NULL, NULL, NULL, NULL
   };
   float wTotal = EX_DIR - x0, px = x0 + 132.0f, avail = wTotal - 148.0f;
   float pw[EX_DOCK_N], soma = 0.0f, gap = 10.0f, padX = 18.0f;
@@ -1749,7 +1766,7 @@ void explorar_iniciar(void) {
   exPaginaRestaurar=0;exPaginaDesejada=0;
   clRolar=0; toqueCl=(ToqueRolagem){0};
 #endif
-  sair = pediuAbrir = abrindo = pediuRelogio = 0;
+  sair = pediuAbrir = abrindo = pediuRelogio = pediuEpT = pediuEpE = 0;
   tempo = 0.0f;
   memset(&climas, 0, sizeof climas);
   climasRev = 0;
@@ -1801,6 +1818,7 @@ void explorar_abrir_titulo_fio(const MapaObra *o, const char *temaFio, int temaE
 void explorar_abrir_sense(int modoSense, int arg) {
   exDockFoco = (modoSense == EX_SENSE_PEDIR) ? 0
              : (modoSense == EX_SENSE_PERGUNTAS) ? 1
+             : (modoSense == EX_SENSE_MIXES) ? 5
              : (arg == EX_FA_NAO_VI ? 3 : arg == EX_FA_SURPRESA ? 4 : 2);
   if ((modoSense == EX_SENSE_PEDIR || modoSense == EX_SENSE_PERGUNTAS) &&
       farolconsent_deve_perguntar && farolconsent_deve_perguntar() == 1 &&
@@ -1818,6 +1836,8 @@ void explorar_abrir_sense(int modoSense, int arg) {
 void explorar_encerrar(void) {
   pediuRelogio = 0;
   pediuAbrir = 0;
+  pediuEpT = 0;
+  pediuEpE = 0;
   sair = 0;
   exDockFoco = -1;
   exSenseConsentPend = 0;
@@ -1928,10 +1948,18 @@ int explorar_quer_sair(void) {
 
 int explorar_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 
-int explorar_pediu_abrir(int *indice) {
+int explorar_pediu_abrir_ep(int *indice, int *temporada, int *episodio) {
   if (!pediuAbrir) return 0;
   pediuAbrir = 0;
   if (indice) *indice = pediuIndice;
+  if (temporada) *temporada = pediuEpT;
+  if (episodio) *episodio = pediuEpE;
+  pediuEpT = 0;
+  pediuEpE = 0;
   if (farolsinal_uso_limpar_alvo) farolsinal_uso_limpar_alvo(NULL);
   return 1;
+}
+
+int explorar_pediu_abrir(int *indice) {
+  return explorar_pediu_abrir_ep(indice, NULL, NULL);
 }

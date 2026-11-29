@@ -20,7 +20,7 @@ void explorar_abrir_titulo_fio(const MapaObra *o, const char *temaFio, int temaE
 void explorar_abrir_titulo_selo(const MapaObra *o, const char *temaFio, int temaEhGenero,
                                 long generoId);
 // Abertura direta de fluxos do Nuvio Sense dentro do Explorar.
-enum { EX_SENSE_PEDIR = 1, EX_SENSE_PERGUNTAS, EX_SENSE_ACHAR };
+enum { EX_SENSE_PEDIR = 1, EX_SENSE_PERGUNTAS, EX_SENSE_ACHAR, EX_SENSE_MIXES };
 void explorar_abrir_sense(int modo, int arg);
 void explorar_encerrar(void);
 void explorar_evento(const SDL_Event *e);
@@ -32,5 +32,6 @@ void explorar_desenhar(Uint32 agora);
 int explorar_quer_sair(void);
 int explorar_pediu_relogio(void);
 int explorar_pediu_abrir(int *indice);
+int explorar_pediu_abrir_ep(int *indice, int *temporada, int *episodio);
 
 #endif

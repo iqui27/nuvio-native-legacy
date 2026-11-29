@@ -158,6 +158,42 @@ int  farolsinal_pendencias(void);
 int  farolsinal_trakt_quer(void);
 void farolsinal_trakt_notas(int perfil, const char *json);
 
+// --- importacao desde o primeiro uso + calibracao "Escolha 5" (Onda 3 B) --
+typedef enum {
+  FSIN_ORIG_TRAKT = 1,
+  FSIN_ORIG_SIMKL = 2
+} FarolNotaOrigem;
+
+typedef struct {
+  char      id[64];       // IMDb/chave normalizada da obra (sem :S:E)
+  uint8_t   tipo;         // DIARIO_FILME (1) ou DIARIO_SERIE (2)
+  long      tmdb;         // TMDB opcional
+  int8_t    nota;         // 1..10 pessoal, ou 0 = removida / so visto
+  int8_t    visto;        // 1 = obra concluida no provedor (ex.: Simkl)
+  long long quando;       // epoch s (rated_at / watched_at)
+  uint8_t   origem;       // FarolNotaOrigem
+} FarolNotaSync;
+
+// Verifica elegibilidade (perfil, coleta ligada, privacidade e consentimento)
+// e devolve estado/cursor de sense-importacao-p<N>.txt para esta origem+vinculo.
+int  farolsinal_importacao_pode(int perfil, FarolNotaOrigem origem,
+                                unsigned long long contaSig,
+                                char *cursorOut, size_t cursorCap,
+                                int *completoOut);
+// Absorve notas pessoais e obras concluidas sem duplicar diario e persistindo
+// modelo/estado/fichas de forma duravel. 1 = lote integralmente entregue e salvo.
+int  farolsinal_importar_notas(int perfil, uint64_t sessao,
+                               const FarolNotaSync *itens, int n);
+// Grava cursor/conclusao em sense-importacao-p<N>.txt somente apos entrega ok.
+int  farolsinal_importacao_marcar(int perfil, uint64_t sessao,
+                                  FarolNotaOrigem origem,
+                                  unsigned long long contaSig,
+                                  const char *cursor, int completo);
+// Calibra o gosto com exatos 5 itens distintos e validos do catalogo em uma
+// operacao atomica e dispara farol_gosto_atualizado(). 1 = sucesso.
+int  farolsinal_calibrar_cinco(int perfil, uint64_t sessao,
+                               const CatItem *itens, int n);
+
 // --- leitura (medida e issues seguintes) -------------------------------------
 // Copia o modelo do perfil carregado (a 41 pontua com ele).
 int  farolsinal_modelo(FarolGosto *dst);

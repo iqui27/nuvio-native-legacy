@@ -82,6 +82,8 @@ void farol_gosto_zerar(const char *dirArte);
 // carimba a emissao na CatFileira (farolSelo) e confere na publicacao e na
 // remontagem — o que foi montado antes do reset nao republica (FAROL45C).
 unsigned farol_selo(void);
+void     farol_gosto_atualizado(void);
+void     farol_gosto_atualizado_fundo(void);
 
 // "Recomendar nesta TV": ao DESLIGAR, remove as fileiras com a identidade
 // atual antes de registrar a preferencia — ligar nao toca no catalogo.
@@ -116,10 +118,23 @@ typedef struct {
   char backdrop[512];
   char genero[160];
   char meta[96];
+  int  temporada;
+  int  episodio;
+  char epVid[64];
+  char epNome[120];
 } FarolUsrItem;
+
+#define FAROL_USR_OK            1
+#define FAROL_USR_INVALIDO      0
+#define FAROL_USR_CHEIA        -1
+#define FAROL_USR_FALHA_GRAVAR -2
 
 int  farol_fileira_usuario_criar(const char *titulo, const FarolUsrItem *itens,
                                  int n, char *chaveOut, size_t chaveCap);
+int  farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
+                                         const FarolUsrItem *itens, int n,
+                                         char *chaveOut, size_t chaveCap,
+                                         int *jaExistiaOut);
 int  farol_fileira_usuario_remover(const char *chave);
 int  farol_fileira_usuario_n(void);
 int  farol_fileira_usuario_ativa(const char *chave);

@@ -1,0 +1,41 @@
+#!/bin/bash
+export TMPDIR="${TMPDIR:-/tmp}"
+TMPDIR="${TMPDIR%/}"
+# Testes Onda 3 Lote B — aquecimento Trakt/Simkl, durabilidade de importacao,
+# Escolha 5 e recomposicao offline da Home.
+#   bash tests/sense_aquecimento.sh
+#   SANITIZE=1 bash tests/sense_aquecimento.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+flags=(-O1 -g -Isrc -pthread -lm -Wall -Wextra -Wno-deprecated-declarations -Wno-format-truncation -Wno-unused-function -Wno-macro-redefined)
+if [ "${SANITIZE:-0}" = "1" ]; then
+  flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+fi
+
+dir="$(mktemp -d "$TMPDIR/nuvio-sense-aq.XXXXXX")"
+trap 'rm -rf "$dir"' EXIT
+
+cc "${flags[@]}" -DNV_MAPA_PURO -Werror \
+  tests/sense_aquecimento.c \
+  src/farolsinal.c src/farolgosto.c src/farolficha.c src/farolanel.c \
+  src/farolconsent.c src/farolrec.c src/faroltexto.c src/mapa.c \
+  src/js.c src/senseacao.c -o "$dir/core"
+"$dir/core"
+
+cc "${flags[@]}" \
+  tests/sense_aquecimento_simkl.c \
+  src/simklbib.c src/js.c src/traktscrobble.c src/metaep.c -o "$dir/simkl"
+"$dir/simkl"
+
+cc "${flags[@]}" -DNV_DESC_MIN_MS=0ull -DNV_MAPA_PURO \
+  tests/discovery_boundary_stub.c src/cwordem.c \
+  tests/sense_aquecimento_home.c src/homeestado.c src/catalogo.c \
+  src/progresso.c src/js.c src/metaep.c src/metaprov.c src/colecoes.c \
+  src/redeurl.c src/catordem.c src/cotacat.c \
+  src/farol.c src/farolcena.c src/farolrec.c src/farolgosto.c src/farolinfo.c \
+  src/farolpeca.c src/faroltexto.c src/farolficha.c src/farolanel.c \
+  src/mapa.c src/farolcompor.c -o "$dir/home"
+"$dir/home"
+
+echo "sense_aquecimento: tudo ok (SANITIZE=${SANITIZE:-0})"

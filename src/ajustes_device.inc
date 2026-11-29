@@ -128,6 +128,8 @@ static char *ajJsonMerge(const char *base, const char *be, const char *patch, co
 
 #define AJ_DEVICE_FILES 34
 static void ajusteDeviceFile(int k, char *name, size_t cap) {
+  // Fixed allowlist: sense-byok.txt and sense-byok-ipc.secret stay out of device
+  // backup/restore and cloud sync by design so API keys never leave this TV.
   static const char *const fixed[] = {
     "player.txt", "player-externo.txt", "fanart.txt", "seekr.txt", "posteres.txt",
     "p2p.txt", "curadoria.txt", "debrid.txt"

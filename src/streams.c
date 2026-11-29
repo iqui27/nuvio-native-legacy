@@ -1264,6 +1264,15 @@ void stream_definir_audio_capacidades(int truehd, int dts, int dtshd, int eac3, 
   pthread_mutex_unlock(&autoExclTrava);
   atomic_fetch_add(&folhaRevisao, 1);
 }
+void stream_audio_capacidades(int *truehd, int *dts, int *dtshd, int *eac3, int *ac3) {
+  pthread_mutex_lock(&autoExclTrava);
+  if (truehd) *truehd = audioCap[0];
+  if (dts) *dts = audioCap[1];
+  if (dtshd) *dtshd = audioCap[2];
+  if (eac3) *eac3 = audioCap[3];
+  if (ac3) *ac3 = audioCap[4];
+  pthread_mutex_unlock(&autoExclTrava);
+}
 int stream_incompat_padrao(int regra) {
   incompatPlataforma();
   pthread_mutex_lock(&autoExclTrava);

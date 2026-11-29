@@ -616,6 +616,7 @@ static void teclasInjetadas(void (*entregar)(const SDL_Event *)) {
     if (!strcmp(linha, "farol")) { resolver_abrir(); continue; }
     if (!strcmp(linha, "sense")) { app_abrir_sense(NULL, 1); continue; }
     if (dp && !strncmp(linha, "sense:", 6)) { app_abrir_sense(dp + 1, 0); continue; }
+    if (!strcmp(linha, "byok:abrir")) { app_abrir_byok_editor(); continue; }
     // "minhanoite" sintoniza o canal pessoal (minhanoite.h) de qualquer tela,
     // pelo mesmo caminho do chip do guia.
     if (!strcmp(linha, "minhanoite")) { app_minha_noite(0); continue; }
@@ -716,6 +717,7 @@ static void teclasInjetadas(void (*entregar)(const SDL_Event *)) {
     SDL_Event e; SDL_zero(e);
     e.type = SDL_KEYDOWN; e.key.state = SDL_PRESSED; e.key.keysym.sym = k;
     if (k == SDLK_PAGEUP) e.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_CH_UP;
+    if (k == SDLK_s) e.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_BLUE;
     if (getenv("NV_CAPTURA")) SDL_PushEvent(&e);
     else if (!(teclaCh(&e) && central_tecla(&e, !app_zap_ativo() && app_central_pode()))) entregar(&e);
 

@@ -359,6 +359,10 @@ static const char *uxSinonimos(int op) {
       return "sense nuvio farol gosto llm ia privacidade tv consentimento infantil";
     case AJ_SENSE_SEGURAR_ILHA:
       return "sense nuvio segurar ch ilha central controle voz assistente";
+    case AJ_SENSE_BYOK_PROVEDOR:
+    case AJ_SENSE_BYOK_CHAVE:
+    case AJ_SENSE_BYOK_APAGAR:
+      return "sense byok ia api chave provedor gemini openai claude groq";
     default: return "";
   }
 }

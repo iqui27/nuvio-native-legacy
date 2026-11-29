@@ -206,3 +206,155 @@ test("queda local deterministica em JSON invalido do LLM e cota 429", async (t) 
   }), env);
   assert.equal(rBig.status, 413);
 });
+
+test("restricoes estruturadas, bloqueio de chaves aninhadas e sofa/privacidade (Onda 3 Lote D)", async (t) => {
+  const { DB } = criarBanco(t);
+  const h = helpers({ t: 1795000500 });
+  const quem = { id: "nuvio:conta-assist-a:1" };
+
+  // 1. Onda 2 sem restricoes continua valido.
+  const vCompat = validarPedidoAssistente({ frase: "filmes curtos", idioma: "pt-BR" });
+  assert.equal(vCompat.ok, true);
+  assert.equal(vCompat.pedido.restricoes, null);
+  assert.equal(vCompat.pedido.sofa, false);
+
+  // 2. Restricoes validas e rejeicao estrita de chaves/tipos/limites/prototipos.
+  const vOk = validarPedidoAssistente({
+    frase: "sugere algo leve",
+    sofa: false,
+    restricoes: {
+      sem_terror: true,
+      sem_anime: true,
+      prefiro_dublado: true,
+      max_minutos: 105,
+      max_temporadas: 3,
+      tipo: "filme",
+      audio: "dublado",
+      excluir_generos: ["terror", "anime"],
+      preferir_generos: ["comedia"],
+    },
+  });
+  assert.equal(vOk.ok, true);
+  assert.equal(vOk.pedido.restricoes.max_minutos, 105);
+  assert.deepEqual(vOk.pedido.restricoes.preferir_generos, ["comedia"]);
+
+  const invalidos = [
+    { frase: "oi", restricoes: [] },
+    { frase: "oi", restricoes: { desconhecido: true } },
+    { frase: "oi", restricoes: { sem_terror: 1 } },
+    { frase: "oi", restricoes: { max_minutos: 10 } },
+    { frase: "oi", restricoes: { max_minutos: 301 } },
+    { frase: "oi", restricoes: { max_temporadas: 21 } },
+    { frase: "oi", restricoes: { tipo: "anime" } },
+    { frase: "oi", restricoes: { audio: "atmos" } },
+    { frase: "oi", restricoes: { excluir_generos: ["horror"] } },
+    JSON.parse('{"frase":"oi","restricoes":{"__proto__":{}}}'),
+    JSON.parse('{"frase":"oi","restricoes":{"constructor":"x"}}'),
+    JSON.parse('{"frase":"oi","restricoes":{"prototype":1}}'),
+  ];
+  for (const inv of invalidos) {
+    assert.equal(validarPedidoAssistente(inv).ok, false);
+    const rBad = await rotaFarolAssistente({ DB, FAROL_SAL: "sal-assist-teste" }, quem, inv, h, limitar);
+    assert.equal(rBad.status, 400);
+  }
+
+  // 3. Sofa, infantil, privado e sem consentimento ficam locais (0 chamadas ao LLM) e limpam dados pessoais.
+  const vSofa = validarPedidoAssistente({
+    frase: "filmes para todos",
+    sofa: true,
+    consentiu: true,
+    generos: ["drama"],
+    historico: ["tt0111161"],
+    listas: ["Salvos"],
+  });
+  assert.equal(vSofa.ok, true);
+  assert.equal(vSofa.pedido.sofa, true);
+  assert.deepEqual(vSofa.pedido.generos, []);
+  assert.deepEqual(vSofa.pedido.historico, []);
+  assert.deepEqual(vSofa.pedido.listas, []);
+
+  let llmCalls = 0;
+  const envLocalCheck = {
+    DB,
+    FAROL_SAL: "sal-assist-teste",
+    TMDB_KEY: "tmdb-fake",
+    FAROL_LLM_PROVEDOR: "openai",
+    FAROL_LLM_KEY: "llm-fake",
+  };
+  for (const corpo of [
+    { frase: "sugere filmes", sofa: true },
+    { frase: "sugere filmes", infantil: true },
+    { frase: "sugere filmes", privado: true },
+    { frase: "sugere filmes", consentiu: false },
+  ]) {
+    const rLoc = await rotaFarolAssistente(envLocalCheck, quem, corpo, h, limitar, async (u) => {
+      if (String(u).includes("openai.com")) llmCalls++;
+      return Response.json({ results: [] });
+    });
+    assert.equal(rLoc.status, 200);
+    const bLoc = await rLoc.json();
+    assert.equal(bLoc.origem, "local");
+    assert.equal(bLoc.llm_status, 200);
+  }
+  assert.equal(llmCalls, 0);
+
+  // 4. LLM recebe restricoes no payload e enriquecimento TMDB respeita sem_anime != animacao, sem_terror e limites.
+  let cargaEnviada = null;
+  const fetchRestrito = async (url, init) => {
+    const u = String(url);
+    if (u.includes("openai.com")) {
+      const bodyObj = JSON.parse(init.body);
+      cargaEnviada = JSON.parse(bodyObj.messages[1].content);
+      return Response.json({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              intencao: "buscar",
+              titulo: "Selecao filtrada",
+              subtitulo: "Respeita suas regras",
+              blocos: [{
+                tipo: "titulos",
+                titulo: "Sugestoes",
+                motivo: "Sem terror e sem anime",
+                consultas: ["Familia"],
+              }],
+            }),
+          },
+        }],
+      });
+    }
+    if (u.includes("/search/multi")) {
+      return Response.json({
+        results: [
+          { id: 101, media_type: "movie", title: "Filme Terror", genre_ids: [27], release_date: "2020-01-01", vote_average: 7.5 },
+          { id: 102, media_type: "movie", title: "Anime Japones", genre_ids: [16], original_language: "ja", origin_country: ["JP"], release_date: "2021-01-01", vote_average: 8.1 },
+          { id: 103, media_type: "movie", title: "Filme Longo", genre_ids: [35], runtime: 140, release_date: "2022-01-01", vote_average: 7.0 },
+          { id: 104, media_type: "movie", title: "Animacao Pixar", genre_ids: [16, 10751], original_language: "en", origin_country: ["US"], runtime: 95, release_date: "2023-05-05", vote_average: 8.6 },
+        ],
+      });
+    }
+    if (u.includes("/movie/104/external_ids")) return Response.json({ imdb_id: "tt1040104" });
+    return new Response("not found", { status: 404 });
+  };
+
+  const rFilt = await rotaFarolAssistente(envLocalCheck, quem, {
+    frase: "sugere animacao curta",
+    restricoes: {
+      sem_terror: true,
+      sem_anime: true,
+      max_minutos: 105,
+      tipo: "filme",
+      excluir_generos: ["terror", "anime"],
+      preferir_generos: ["comedia"],
+    },
+  }, h, limitar, fetchRestrito);
+  assert.equal(rFilt.status, 200);
+  const bFilt = await rFilt.json();
+  assert.equal(bFilt.origem, "llm");
+  assert.equal(cargaEnviada.restricoes.sem_terror, true);
+  assert.equal(cargaEnviada.restricoes.sem_anime, true);
+  assert.equal(cargaEnviada.restricoes.max_minutos, 105);
+  assert.equal(bFilt.blocos[0].itens.length, 1);
+  assert.equal(bFilt.blocos[0].itens[0].imdb, "tt1040104");
+  assert.equal(bFilt.blocos[0].itens[0].titulo, "Animacao Pixar");
+});

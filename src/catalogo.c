@@ -233,6 +233,18 @@ static int  *epIni, *epQtd, nEps;
 // vaga e reescrita na volta le texto misturado por um quadro. Nao e heap
 // liberado e nao cresce; copiar para fora mudaria as 35 chamadas.
 static pthread_mutex_t epTrava = PTHREAD_MUTEX_INITIALIZER;
+
+typedef struct {
+  int  ativo;
+  char chaveFil[64];
+  char imdb[64];
+  int  temporada;
+  int  episodio;
+  char epVid[64];
+} CatEpFixo;
+
+#define CAT_EP_FIXO_MAX 128
+static CatEpFixo epFixos[CAT_EP_FIXO_MAX];
 // SOBE A CADA TROCA DO CATALOGO INTEIRO. Quem guarda um indice (a pagina de
 // detalhe guarda) precisa saber que ele deixou de valer — e, no caso dos
 // episodios, que a faixa dele foi ZERADA junto e ninguem vai repedir sozinho.
@@ -1340,6 +1352,7 @@ int cat_remover_fileira_chave(const char *chave) {
   pthread_mutex_unlock(&pubTrava);
   if (!tiradas) return 0;
   cat_republicar_fileiras(manter, m);
+  cat_desfixar_episodio_fileira(chave);
   return 1;
 }
 
@@ -2155,6 +2168,15 @@ int cat_id_stream(int indiceItem, int t, int e, char *dst, unsigned tam) {
       const CatEp *ep = cat_episodio(indiceItem, i);
       if (ep && ep->temporada == t && ep->episodio == e && ep->vid[0]) {
         snprintf(dst, tam, "%s", ep->vid);
+        return 1;
+      }
+    }
+    {
+      int ft = 0, fe = 0;
+      char fvid[64];
+      if (cat_episodio_fixado_item(indiceItem, &ft, &fe, fvid, sizeof fvid) &&
+          ft == t && fe == e && fvid[0]) {
+        snprintf(dst, tam, "%s", fvid);
         return 1;
       }
     }
@@ -3177,4 +3199,84 @@ int cat_similares(int indice, int *saida, int max) {
           t = saida[a]; saida[a] = saida[b]; saida[b] = t;
         } }
   return k;
+}
+
+void cat_fixar_episodio_fileira(const char *chaveFil, const char *imdb,
+                                int temporada, int episodio, const char *epVid) {
+  int i, livre = -1;
+  if (!chaveFil || !chaveFil[0] || !imdb || !imdb[0] || episodio <= 0 || temporada < 0)
+    return;
+  pthread_mutex_lock(&epTrava);
+  for (i = 0; i < CAT_EP_FIXO_MAX; i++) {
+    if (epFixos[i].ativo) {
+      if (!strcmp(epFixos[i].chaveFil, chaveFil) && !strcmp(epFixos[i].imdb, imdb)) {
+        livre = i;
+        break;
+      }
+    } else if (livre < 0) {
+      livre = i;
+    }
+  }
+  if (livre < 0) {
+    memmove(&epFixos[0], &epFixos[1], sizeof epFixos[0] * (CAT_EP_FIXO_MAX - 1));
+    livre = CAT_EP_FIXO_MAX - 1;
+  }
+  memset(&epFixos[livre], 0, sizeof epFixos[livre]);
+  epFixos[livre].ativo = 1;
+  snprintf(epFixos[livre].chaveFil, sizeof epFixos[livre].chaveFil, "%s", chaveFil);
+  snprintf(epFixos[livre].imdb, sizeof epFixos[livre].imdb, "%s", imdb);
+  epFixos[livre].temporada = temporada;
+  epFixos[livre].episodio = episodio;
+  if (epVid && epVid[0])
+    snprintf(epFixos[livre].epVid, sizeof epFixos[livre].epVid, "%s", epVid);
+  pthread_mutex_unlock(&epTrava);
+}
+
+void cat_desfixar_episodio_fileira(const char *chaveFil) {
+  int i;
+  if (!chaveFil || !chaveFil[0]) return;
+  pthread_mutex_lock(&epTrava);
+  for (i = 0; i < CAT_EP_FIXO_MAX; i++) {
+    if (epFixos[i].ativo && !strcmp(epFixos[i].chaveFil, chaveFil))
+      memset(&epFixos[i], 0, sizeof epFixos[i]);
+  }
+  pthread_mutex_unlock(&epTrava);
+}
+
+int cat_episodio_fixado_item(int indice, int *temporada, int *episodio,
+                              char *vidOut, size_t vidCap) {
+  int r, i, achou = 0;
+  if (temporada) *temporada = 0;
+  if (episodio) *episodio = 0;
+  if (vidOut && vidCap) vidOut[0] = 0;
+  catTravar();
+  if (indice >= 0 && indice < n && itens && itens[indice].imdb[0]) {
+    const char *imdb = itens[indice].imdb;
+    const char *chaveFil = NULL;
+    for (r = 0; r < nFils && r < CAT_FIL_MAX; r++) {
+      if (indice >= fils[r].ini && indice < fils[r].ini + fils[r].n) {
+        chaveFil = fils[r].chave;
+        break;
+      }
+    }
+    if (chaveFil && chaveFil[0]) {
+      pthread_mutex_lock(&epTrava);
+      for (i = 0; i < CAT_EP_FIXO_MAX; i++) {
+        if (epFixos[i].ativo &&
+            !strcmp(epFixos[i].chaveFil, chaveFil) &&
+            !strcmp(epFixos[i].imdb, imdb) &&
+            epFixos[i].episodio > 0) {
+          if (temporada) *temporada = epFixos[i].temporada;
+          if (episodio) *episodio = epFixos[i].episodio;
+          if (vidOut && vidCap && epFixos[i].epVid[0])
+            snprintf(vidOut, vidCap, "%s", epFixos[i].epVid);
+          achou = 1;
+          break;
+        }
+      }
+      pthread_mutex_unlock(&epTrava);
+    }
+  }
+  pthread_mutex_unlock(&pubTrava);
+  return achou;
 }

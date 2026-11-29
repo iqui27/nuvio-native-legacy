@@ -186,4 +186,22 @@ int   debrid_tb_link(int usenet, int id, int arquivo, char *url, unsigned n);
 int   debrid_tb_adicionar(const char *hash);
 int   debrid_tb_airlock(int usenet, int item, int ligar, char *detalhe, unsigned n);
 
+#define DEBRID_SAUDE_JANELA 8
+typedef struct {
+  int      servico;
+  int      configurado;
+  int      amostras;
+  int      respostas;
+  int      falhasSeguidas;
+  int      contaRecusada;
+  int      semPlano;
+  unsigned medianaMs;
+  unsigned janelaMs[DEBRID_SAUDE_JANELA];
+  uint8_t  janelaOk[DEBRID_SAUDE_JANELA];
+} DebridSaude;
+
+int  debrid_saude_copiar(int servico, DebridSaude *out);
+int  debrid_saude_lento(const DebridSaude *s, unsigned limiteMs);
+void debrid_saude_registrar_teste(int servico, unsigned ms, int ok, int contaRecusada, int semPlano);
+
 #endif

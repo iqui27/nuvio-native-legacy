@@ -33,6 +33,7 @@
 #include "farolinfo.h"
 #include "farolsinal.h"
 #include "faroltexto.h"
+#include "senseregras.h"
 #include "gfx.h"
 #include "ilha.h"
 #include "ilhaacao.h"
@@ -737,6 +738,41 @@ static void testarGlRender(const char *dir) {
     if (px[i] > 180 && px[i + 1] > 180 && px[i + 2] > 180) claros++;
   assert(claros > 1500);
   farolgostoui_fechar();
+
+  // Subpagina Regras (Lote D): abre modo 3, alterna preset, desfaz com Voltar->Aprendeu,
+  // renderiza em GL e recusa abrir quando perfil infantil estiver ativo.
+  {
+    SenseRegras sr;
+    farolgostoui_abrir_regras();
+    assert(farolgostoui_aberto() && farolgostoui_modo() == 3);
+    teclaFgui(SDLK_RETURN, 0); // alterna SR_F_SEM_TERROR
+    assert(senseregras_ler(1, &sr) == 1 && (sr.flags & SR_F_SEM_TERROR));
+    claros = 0;
+    for (i = 0; i < 20; i++) {
+      farolgostoui_atualizar(0.016f, gMs + (Uint32)(40 + i) * 16u);
+      txt_novo_quadro();
+      gfx_novo_quadro();
+      glViewport(0, 0, W, H);
+      glClearColor(0.04f, 0.05f, 0.07f, 1.0f);
+      glClear(GL_COLOR_BUFFER_BIT);
+      farolgostoui_desenhar(gMs + (Uint32)(40 + i) * 16u);
+      glFinish();
+    }
+    glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    for (i = 0; i < W * H * 4; i += 4)
+      if (px[i] > 180 && px[i + 1] > 180 && px[i + 2] > 180) claros++;
+    assert(claros > 1500);
+    teclaFgui(SDLK_ESCAPE, 0); // Back em Regras volta para Aprendeu (modo 1)
+    assert(farolgostoui_aberto() && farolgostoui_modo() == 1);
+    farolgostoui_fechar();
+    senseregras_esquecer();
+
+    perfil_infantil_definir(1, 1);
+    farolgostoui_abrir_regras();
+    assert(!farolgostoui_aberto());
+    perfil_infantil_definir(1, 0);
+  }
+
   (void)dir;
   free(px);
   puts("  gl render (farolgostoui): ok");

@@ -427,3 +427,6 @@
   0, /* Nuvio Casa, use a helper: On */
   1, /* Nuvio Casa, help other TVs: Off */
   0, /* senseSegurarIlhaLocal: 0 = Nuvio Sense (falar), 1 = Central de controle */
+  0, /* senseByokProvedor (em sense-byok.txt): 0 = Servidor Nuvio */
+  0, /* senseByokChave (acao: editor local privado 0600) */
+  0, /* senseByokApagar (acao: remover chave local) */

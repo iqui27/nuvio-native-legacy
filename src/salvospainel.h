@@ -79,7 +79,11 @@ enum {
   SP_SENSE_VER_MAIS,
   SP_SENSE_COMPARAR,
   SP_SENSE_DIAGNOSTICAR,
-  SP_SENSE_GOSTO
+  SP_SENSE_GOSTO,
+  SP_SENSE_AVALIAR_TV,
+  SP_SENSE_ESCOLHA5,
+  SP_SENSE_SOFA,
+  SP_SENSE_FAMILIA
 };
 void spainel_abrir_sense(void);
 int  spainel_pediu_sense(int *arg);

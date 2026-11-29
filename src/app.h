@@ -61,6 +61,7 @@ void app_minha_noite(int oferta);   // oferta=1: so abre a folha do OK
 void app_abrir_sessao_sala(void);
 // Abre o Nuvio Sense overlay (com iniciarOuvindo=1 ou submetendo `frase`).
 void app_abrir_sense(const char *frase, int iniciarOuvindo);
+void app_abrir_byok_editor(void);
 #ifdef NV_DESKTOP_UI
 void app_desktop_preview(const char *screen);
 #endif

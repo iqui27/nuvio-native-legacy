@@ -1361,6 +1361,14 @@ static void trocarTela(Tela nova) {
   }
 }
 
+void app_abrir_byok_editor(void) {
+  if (central_aberta()) central_fechar();
+  if (senseui_aberto()) senseui_fechar();
+  ajustes_abrir_byok_editor();
+  menu_ir(MENU_AJUSTES);
+  if (tela != TELA_AJUSTES) trocarTela(TELA_AJUSTES);
+}
+
 #ifdef NV_DESKTOP_UI
 // Offline proof uses the production routers, never an alternate renderer.
 void app_desktop_preview(const char *screen) {
@@ -4972,6 +4980,13 @@ int app_iniciar(const char *dirArte) {
 #if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
   if (uiPreview) {
     tela = TELA_HOME;
+    perfilAntes = perfis_ativo();
+    addons_abrir_sessao();
+    sync_iniciar();
+    ajustes_provedores_abrir_sessao();
+    perfilSessaoAplicada = perfis_sessao_geracao();
+    perfis_manter_ativo();
+    perfilsel_continuar_ativo();
     printf("[linux] UI preview: no account sync or video playback\n");
   } else
 #endif
@@ -5322,7 +5337,7 @@ static int relogioFocoMobile(void) {
 }
 static int relogioFocoPermitido(void) {
   if (!ajustes_relogio_ligado() || !relogioCabe() ||
-      !login_concluido() || !perfilsel_concluido() ||
+      !mnAppPronto() ||
       tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
       player_aberto() || player_mini_ativo() || menu_aberto() ||
       spainel_aberto() || central_aberta() || ilha_modal_aberto() ||
@@ -6675,9 +6690,13 @@ void app_atualizar(float dt, Uint32 agora) {
   if (senseui_pediu_central()) central_abrir();
   {
     char simdb[64] = "";
-    int sCatIdx = -1;
-    if (senseui_pediu_titulo(simdb, sizeof simdb, &sCatIdx) && simdb[0])
-      app_abrir_titulo(simdb);
+    int sCatIdx = -1, sEpT = 0, sEpE = 0;
+    if (senseui_pediu_titulo_ep(simdb, sizeof simdb, &sCatIdx, &sEpT, &sEpE) &&
+        (simdb[0] || sCatIdx >= 0)) {
+      if (sCatIdx >= 0) abrirPorIndice(sCatIdx);
+      else app_abrir_titulo(simdb);
+      if (sEpE > 0) detail_selecionar_episodio(sEpT, sEpE);
+    }
   }
   {
     int sComp[3], sNc = senseui_pediu_comparar(sComp, 3);
@@ -7386,6 +7405,18 @@ void app_atualizar(float dt, Uint32 agora) {
         if (n >= 2) farolcompara_abrir_titulos(idxs, n, NULL, 0);
       } else if (sAcao == SP_SENSE_DIAGNOSTICAR) {
         resolver_abrir_diagnostico();
+      } else if (sAcao == SP_SENSE_AVALIAR_TV) {
+        SensePedidoLocal ped = { .tipo = SENSE_PED_AVALIAR_TV };
+        senseui_abrir_pedido(ped);
+      } else if (sAcao == SP_SENSE_ESCOLHA5) {
+        SensePedidoLocal ped = { .tipo = SENSE_PED_ESCOLHA5 };
+        senseui_abrir_pedido(ped);
+      } else if (sAcao == SP_SENSE_SOFA) {
+        SensePedidoLocal ped = { .tipo = SENSE_PED_SOFA };
+        senseui_abrir_pedido(ped);
+      } else if (sAcao == SP_SENSE_FAMILIA) {
+        SensePedidoLocal ped = { .tipo = SENSE_PED_FAMILIA, .arg = sArg ? sArg : 1 };
+        senseui_abrir_pedido(ped);
       } else if (sAcao == SP_SENSE_GOSTO) {
         ajustes_abrir_no_gosto();
         if (tela == TELA_AJUSTES) ajustes_iniciar();
@@ -7617,7 +7648,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
   // Pedidos de abrir um titulo, vindos de qualquer tela.
   if (!detail_aberto() && !player_visivel()) {
-    int idx = -1;
+    int idx = -1, eT = 0, eE = 0;
     HomeItem it;
     SpotPedido pedPessoa;
     if (tela == TELA_HOME && home_pediu_abrir()) {
@@ -7627,8 +7658,9 @@ void app_atualizar(float dt, Uint32 agora) {
         abrirTitulo(&it, !(ci && ci->imdb[0]), 1);
         if (acaoDet >= 0) { homeAcaoDet = acaoDet; homeAcaoDetEm = SDL_GetTicks(); }
       }
-    } else if (tela == TELA_EXPLORAR && explorar_pediu_abrir(&idx)) {
+    } else if (tela == TELA_EXPLORAR && (explorar_pediu_abrir_ep(&idx, &eT, &eE))) {
       abrirPorIndice(idx);
+      if (eE > 0) detail_selecionar_episodio(eT, eE);
     } else if (tela == TELA_HOME && home_pediu_tocar()) {
       farolPendCancelar();
       // OK no card da retomada com "OK no card" = Retomar (issue #93): abre a
@@ -9998,8 +10030,8 @@ int app_zap_ativo(void) {
 }
 int app_central_pode(void) {
   if (central_aberta() || senseui_aberto()) return 1;   // o CH+ que fecha passa pelo mesmo caminho
-  return tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL && login_concluido() &&
-         perfilsel_concluido() && !registro_aberto() && !spot_aberto() &&
+  return tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL && mnAppPronto() &&
+         !registro_aberto() && !spot_aberto() &&
          !teclado_aberto() && !diagnostico_intro_aberto() && !novidades20_aberto() &&
          !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() &&
          !resolver_aberto() && !comecar_aberto() && !conquistas_aberto() && !trilhas_aberta() && !dicascontrole_ocupado();

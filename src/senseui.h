@@ -10,9 +10,11 @@
 
 #include <SDL2/SDL.h>
 #include <stddef.h>
+#include "senseacao.h"
 
 void senseui_abrir(int iniciarOuvindo);
 void senseui_abrir_frase(const char *frase);
+void senseui_abrir_pedido(SensePedidoLocal pedido);
 void senseui_fechar(void);
 int  senseui_aberto(void);
 
@@ -23,6 +25,8 @@ void senseui_desenhar(Uint32 agora);
 // Consumidores one-shot lidos por app.c a cada quadro:
 int  senseui_pediu_central(void);
 int  senseui_pediu_titulo(char *imdbOut, size_t cap, int *catIdxOut);
+int  senseui_pediu_titulo_ep(char *imdbOut, size_t cap, int *catIdxOut,
+                             int *tempOut, int *epOut);
 int  senseui_pediu_comparar(int *catIndices, int max);
 int  senseui_pediu_tela(char *telaOut, size_t cap);
 
