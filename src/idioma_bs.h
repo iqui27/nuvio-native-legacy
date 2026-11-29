@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "Kodek · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Kodek, kadrovi i protok: TV ih ne javlja"),
   T("Cofre", "Trezor"),
+  T("Cofre na nuvem", "Trezor u oblaku"),
   T("Coincidência por regex", "Podudaranje po regexu"),
   T("Colar", "Zalijepi"),
   T("Colar link", "Zalijepi vezu"),

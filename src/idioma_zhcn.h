@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "编码 · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "编码、帧数和码率：电视未提供"),
   T("Cofre", "保险库"),
+  T("Cofre na nuvem", "云端保险库"),
   T("Coincidência por regex", "正则匹配"),
   T("Colar", "粘贴"),
   T("Colar link", "粘贴链接"),

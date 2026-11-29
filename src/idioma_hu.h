@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "Kodek · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Kodek, képkockák és bitráta: a tévé nem jelzi"),
   T("Cofre", "Széf"),
+  T("Cofre na nuvem", "Felhőszéf"),
   T("Coincidência por regex", "Regex-egyezés"),
   T("Colar", "Beillesztés"),
   T("Colar link", "Link beillesztése"),

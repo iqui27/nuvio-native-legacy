@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "Codec · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Codec, frames en bitrate: de tv geeft ze niet door"),
   T("Cofre", "Kluis"),
+  T("Cofre na nuvem", "Cloudkluis"),
   T("Coincidência por regex", "Regex-overeenkomst"),
   T("Colar", "Plakken"),
   T("Colar link", "Link plakken"),

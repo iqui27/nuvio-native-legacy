@@ -2130,6 +2130,7 @@
   T("Codec · HDR", "Codec · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Codec, Bildrate und Bitrate: vom TV nicht gemeldet"),
   T("Cofre", "Tresor"),
+  T("Cofre na nuvem", "Cloud-Tresor"),
   T("Coincidência por regex", "Regex-Abgleich"),
   T("Colar", "Einfügen"),
   T("Colar link", "Link einfügen"),

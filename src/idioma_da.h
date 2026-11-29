@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "Codec · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Codec, billeder og bitrate: TV'et oplyser dem ikke"),
   T("Cofre", "Boks"),
+  T("Cofre na nuvem", "Skyboks"),
   T("Coincidência por regex", "Regex-match"),
   T("Colar", "Indsæt"),
   T("Colar link", "Indsæt link"),

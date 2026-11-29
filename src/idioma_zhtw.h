@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "編碼 · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "編碼、影格和位元率：電視未提供"),
   T("Cofre", "保險庫"),
+  T("Cofre na nuvem", "雲端保險庫"),
   T("Coincidência por regex", "正規表示式比對"),
   T("Colar", "貼上"),
   T("Colar link", "貼上連結"),

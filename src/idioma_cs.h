@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "Kodek · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Kodek, snímky a datový tok: televize je nehlásí"),
   T("Cofre", "Trezor"),
+  T("Cofre na nuvem", "Cloudový trezor"),
   T("Coincidência por regex", "Shoda podle regexu"),
   T("Colar", "Vložit"),
   T("Colar link", "Vložit odkaz"),

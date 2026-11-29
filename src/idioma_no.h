@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "Kodek · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Kodek, bilder og bitrate: TV-en oppgir dem ikke"),
   T("Cofre", "Hvelv"),
+  T("Cofre na nuvem", "Skyhvelv"),
   T("Coincidência por regex", "Regex-treff"),
   T("Colar", "Lim inn"),
   T("Colar link", "Lim inn link"),

@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "コーデック · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "コーデック、フレーム、ビットレート: テレビから取得できません"),
   T("Cofre", "保管庫"),
+  T("Cofre na nuvem", "クラウド保管庫"),
   T("Coincidência por regex", "正規表現で一致"),
   T("Colar", "貼り付け"),
   T("Colar link", "リンクを貼り付けます"),

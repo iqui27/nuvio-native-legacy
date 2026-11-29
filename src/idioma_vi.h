@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "Codec · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Codec, khung hình và bitrate: TV không cung cấp"),
   T("Cofre", "Kho lưu trữ"),
+  T("Cofre na nuvem", "Kho lưu trữ đám mây"),
   T("Coincidência por regex", "Khớp regex"),
   T("Colar", "Dán"),
   T("Colar link", "Dán liên kết"),

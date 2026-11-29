@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "Kodek · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Kodek, klatki i przepływność: telewizor ich nie podaje"),
   T("Cofre", "Skarbiec"),
+  T("Cofre na nuvem", "Skarbiec w chmurze"),
   T("Coincidência por regex", "Dopasowanie regex"),
   T("Colar", "Wklej"),
   T("Colar link", "Wklej link"),

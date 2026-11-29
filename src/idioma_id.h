@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "Codec · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Codec, frame, dan bitrate: TV tidak melaporkannya"),
   T("Cofre", "Brankas"),
+  T("Cofre na nuvem", "Brankas cloud"),
   T("Coincidência por regex", "Pencocokan regex"),
   T("Colar", "Tempel"),
   T("Colar link", "Tempel tautan"),

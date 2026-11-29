@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "Codec · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Codec, fotogrammi e bitrate: la TV non li comunica"),
   T("Cofre", "Cassaforte"),
+  T("Cofre na nuvem", "Cassaforte cloud"),
   T("Coincidência por regex", "Corrispondenza regex"),
   T("Colar", "Incolla"),
   T("Colar link", "Incolla collegamento"),

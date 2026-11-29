@@ -675,6 +675,7 @@ static void toqueDest(int i, int b) {
     focoZ1 = Z1_DEST;
     item = i;
     escolhido = i;
+    ponteiro_ocultar();
   }
 }
 
@@ -1840,7 +1841,21 @@ static void desenharDestaques(float a) {
     }
 
     {
-      char sub[180], minTxt[32];
+      char sub[180], minTxt[32], titBuf[160], postBuf[512];
+      const char *titTxt = h->titulo;
+      if ((!titTxt[0] || !strcmp(titTxt, h->id)) &&
+          diario_nome(h->id, titBuf, sizeof titBuf, NULL, postBuf, sizeof postBuf) &&
+          titBuf[0]) {
+        titTxt = titBuf;
+        if (!tex && !art[0] && postBuf[0]) {
+          GLuint tex2 = tex_obter_larg(postBuf, mini.w);
+          if (tex2) {
+            gfx_tex_aspect_atual = tex_aspecto(postBuf);
+            gfx_rect(mini, tex2, GFX_CARD, 0, 0, 0, 8.0f / mini.h, 1, 1, 1, a);
+            gfx_tex_aspect_atual = 0;
+          }
+        }
+      }
       formatarDuracao(h->minutos, minTxt, sizeof minTxt);
       if (dados.destaquesRecentes) {
         snprintf(sub, sizeof sub, "%s", h->detalhe);
@@ -1849,7 +1864,7 @@ static void desenharDestaques(float a) {
                  h->minutos > 0 ? minTxt : "", h->plays);
         plrui_limpar_sep(sub);
       }
-      escrever(TXT_ROW_TITULO, h->titulo, PF_FORTE, tx, lr.y + lr.h * 0.24f, tw, PF_ESC_LIN, a);
+      escrever(TXT_ROW_TITULO, titTxt, PF_FORTE, tx, lr.y + lr.h * 0.24f, tw, PF_ESC_LIN, a);
       escrever(TXT_CAPTION2, sub, f > 0.5f ? PF_MEDIO : PF_FRACO, tx, lr.y + lr.h * 0.58f,
                tw, PF_ESC_APOIO, a);
     }
@@ -1927,7 +1942,7 @@ static void desenharCardHorarios(GfxRect r, float f, float a) {
   float x = r.x + PF_PAD_X, w = r.w - PF_PAD_X * 2.0f;
   float gridX = x + 46.0f, gridW = w - 46.0f;
   float gridY = r.y + PF_PAD_Y + 52.0f;
-  float gridH = r.h - PF_PAD_Y - 52.0f - 60.0f;
+  float gridH = r.h - PF_PAD_Y - 52.0f - 84.0f;
   float gapX = 3.0f, gapY = 3.0f;
   float cw = (gridW - gapX * 23.0f) / 24.0f;
   float ch = (gridH - gapY * 6.0f) / 7.0f;
@@ -1988,7 +2003,7 @@ static void desenharCardHorarios(GfxRect r, float f, float a) {
   }
 
   {
-    float fy = r.y + r.h - PF_PAD_Y - 20.0f;
+    float fy = r.y + r.h - PF_PAD_Y - 18.0f;
     if (pDia >= 0 && pHora >= 0 && maxV > 0) {
       struct tm tmPico;
       char hStr[32], msg[160];
@@ -2264,11 +2279,11 @@ static void desenharFolhaDias(float a) {
   ponteiro_alvo(sh.x, sh.y, sh.w, sh.h, NULL, NULL, 0, 0);
 
   texto(TXT_TITULO3, i18n("Dias ativos"), PF_FORTE, x, y, a);
-  escrever(TXT_CAPTION2, dados.periodo, PF_FRACO, x, y + 40.0f, cw - btnW - 20.0f, PF_ESC_APOIO, a);
+  escrever(TXT_CAPTION2, dados.periodo, PF_FRACO, x, y + 52.0f, cw - btnW - 20.0f, PF_ESC_APOIO, a);
   plrui_botao(fecharBtn.x, fecharBtn.y, i18n("Fechar"), NULL, 1.0f, a);
   ponteiro_alvo(fecharBtn.x, fecharBtn.y, fecharBtn.w, fecharBtn.h, NULL, toqueFecharFolha, 1, 0);
 
-  y += 82.0f;
+  y += 94.0f;
   if (nDiasFolha <= 0) {
     escrever(TXT_ILHA_SUB, i18n("Nenhum dia confirmado neste mês."),
              PF_FRACO, x, y + 32.0f, cw, 1.0f, a);

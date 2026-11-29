@@ -2130,6 +2130,7 @@
   T("Codec · HDR", "Codec · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Codec, cadre și rată: nu sunt raportate de TV"),
   T("Cofre", "Seif"),
+  T("Cofre na nuvem", "Seif în cloud"),
   T("Coincidência por regex", "Potrivire regex"),
   T("Colar", "Lipește"),
   T("Colar link", "Lipiți linkul"),

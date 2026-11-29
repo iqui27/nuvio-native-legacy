@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "Κωδικοποιητής · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Codec, καρέ και ρυθμός bit: η τηλεόραση δεν τα αναφέρει"),
   T("Cofre", "Θησαυροφυλάκιο"),
+  T("Cofre na nuvem", "Θησαυροφυλάκιο cloud"),
   T("Coincidência por regex", "Αντιστοίχιση regex"),
   T("Colar", "Επικόλληση"),
   T("Colar link", "Επικόλληση συνδέσμου"),

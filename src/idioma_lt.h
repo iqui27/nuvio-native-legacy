@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "Kodekas · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Kodekas, kadrai ir sparta: televizorius jų nepateikia"),
   T("Cofre", "Saugykla"),
+  T("Cofre na nuvem", "Debesies saugykla"),
   T("Coincidência por regex", "Regex atitikimas"),
   T("Colar", "Įklijuoti"),
   T("Colar link", "Įklijuoti nuorodą"),

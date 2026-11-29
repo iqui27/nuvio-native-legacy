@@ -2130,6 +2130,7 @@
   T("Codec · HDR", "Códec · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Códec, fotogramas y tasa: el TV no los informa"),
   T("Cofre", "Bóveda"),
+  T("Cofre na nuvem", "Bóveda en la nube"),
   T("Coincidência por regex", "Coincidencia por regex"),
   T("Colar", "Pegar"),
   T("Colar link", "Pegar enlace"),

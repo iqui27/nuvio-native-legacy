@@ -2130,6 +2130,7 @@
   { "Codec · HDR", "Codec · HDR" },
   { "Codec, quadros e taxa: a TV não informa", "Codec, frames and bitrate: not reported by the TV" },
   { "Cofre", "Vault" },
+  { "Cofre na nuvem", "Cloud vault" },
   { "Coincidência por regex", "Regex match" },
   { "Colar", "Paste" },
   { "Colar link", "Paste link" },

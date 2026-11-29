@@ -809,11 +809,12 @@ static void ptrAtivarMural(int z, int slot) {
   (void)z;
   if (S.folha != FOLHA_NADA) return;
   if (S.nItens == 0) {
+    ponteiro_ocultar();
     if (S.filtro != DF_TUDO) selecionarFiltro(DF_TUDO);
     else trocarMes(-1);
     return;
   }
-  if (S.nItens <= 7 && slot == 7) { trocarMes(-1); return; }
+  if (S.nItens <= 7 && slot == 7) { ponteiro_ocultar(); trocarMes(-1); return; }
   if (slot >= 0 && slot < np) {
     S.muralSel = S.pagina * MURAL_PAG + slot;
     S.zona = Z_ACOES;
@@ -1867,7 +1868,7 @@ static void desenharFolhaSync(float a, int ptr) {
                                      T21_TEXT_G, T21_TEXT_B, 255, pw), px, y, a);
   y += 58.0f;
 
-  desenharLinhaSync(px, y, pw, "aj_cloud", "Cofre na nuvem", stCofre, a);
+  desenharLinhaSync(px, y, pw, "aj_cloud", i18n("Cofre na nuvem"), stCofre, a);
   y += 86.0f;
   desenharLinhaSync(px, y, pw, "aj_shield-check", "Trakt", stTrakt, a);
   y += 86.0f;
@@ -1931,7 +1932,7 @@ void diarioui_desenhar(Uint32 agora) {
 
   {
     const char *keys[2] = { "OK", "Voltar" };
-    const char *lbls[2] = { "Selecionar", "Voltar" };
+    const char *lbls[2] = { "Selecionar", "Perfil" };
     plrui_dicas(keys, lbls, 2, g.cx + g.cw, ANC(1054.0f), 1, 0.85f * a);
   }
 

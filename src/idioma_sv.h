@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "Codec · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Codec, bildrutor och bitrate: TV:n rapporterar dem inte"),
   T("Cofre", "Valv"),
+  T("Cofre na nuvem", "Molnvalv"),
   T("Coincidência por regex", "Regex-matchning"),
   T("Colar", "Klistra in"),
   T("Colar link", "Klistra in länken"),

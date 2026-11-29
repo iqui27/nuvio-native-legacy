@@ -128,20 +128,31 @@ void diariofontes_player_saiu(double pos, double dur, int concluiu) {
 // ------------------------------------------------------------------- conta
 
 void diariofontes_passo(void) {
-  static unsigned revVista;
-  static int perfilVisto = -1;
+  static unsigned revCat, revCatCont, revVista;
+  static int nLibUlt = -1, perfilVisto = -1;
+  unsigned rCat = cat_revisao_itens(), rCont = cat_revisao_conteudo();
   unsigned rev = contalib_vistos_revisao();
+  int nLib = contalib_n();
   int perfil = perfis_ativo(), n, i, k = 0;
   static DiarioEntrada lote[512];
+  // Nomes do catalogo ja carregado (Continue Watching, fileiras da Home, busca).
+  if (rCat != revCat || rCont != revCatCont) {
+    int nc = cat_n();
+    revCat = rCat; revCatCont = rCont;
+    for (i = 0; i < nc; i++) diariofontes_nome(cat_item(i));
+  }
+  // Nomes da biblioteca da conta: de graca, ja estao na memoria.
+  if (nLib != nLibUlt || perfil != perfilVisto) {
+    nLibUlt = nLib;
+    for (i = 0; i < nLib; i++) {
+      const ContaLibItem *it = contalib_item(i);
+      if (it && it->titulo[0]) diario_nome_definir(it->id, it->titulo, diariofontes_ano(it->meta), it->poster);
+    }
+  }
   if (rev == revVista && perfil == perfilVisto) return;
   revVista = rev; perfilVisto = perfil;
   n = contalib_n_vistos();
   if (n <= 0) return;
-  // Nomes da biblioteca da conta: de graca, ja estao na memoria.
-  for (i = 0; i < contalib_n(); i++) {
-    const ContaLibItem *it = contalib_item(i);
-    if (it && it->titulo[0]) diario_nome_definir(it->id, it->titulo, diariofontes_ano(it->meta), it->poster);
-  }
   for (i = 0; i < n; i++) {
     const ContaVisto *v = contalib_visto(i);
     DiarioEntrada *d;

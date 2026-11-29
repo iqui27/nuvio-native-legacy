@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "Codec · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Codec, kare ve bit hızı: TV bildirmiyor"),
   T("Cofre", "Kasa"),
+  T("Cofre na nuvem", "Bulut kasası"),
   T("Coincidência por regex", "Regex eşleşmesi"),
   T("Colar", "Yapıştır"),
   T("Colar link", "Bağlantıyı yapıştır"),

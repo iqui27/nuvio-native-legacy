@@ -2130,6 +2130,7 @@
   T("Codec · HDR", "Кодек · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "Кодек, кадры и битрейт: ТВ не сообщает"),
   T("Cofre", "Хранилище"),
+  T("Cofre na nuvem", "Облачное хранилище"),
   T("Coincidência por regex", "Совпадение по regex"),
   T("Colar", "Вставить"),
   T("Colar link", "Вставить ссылку"),

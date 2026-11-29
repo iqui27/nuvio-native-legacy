@@ -2131,6 +2131,7 @@
   T("Codec · HDR", "الترميز · HDR"),
   T("Codec, quadros e taxa: a TV não informa", "الترميز والإطارات ومعدل البت: لا يبلغ عنها التلفاز"),
   T("Cofre", "الخزنة"),
+  T("Cofre na nuvem", "الخزنة السحابية"),
   T("Coincidência por regex", "تطابق regex"),
   T("Colar", "لصق"),
   T("Colar link", "لصق الرابط"),
