@@ -90,6 +90,26 @@ void sessao_login_email(const char *email, const char *senha);
 // Ultima falha do login por e-mail, ja traduzida; "" sem falha.
 const char *sessao_erro_email(void);
 
+// O TIPO da ultima falha do e-mail, para a tela escolher icone e foco (Fluxo
+// 00, Lote 1): senha errada volta para Password; servidor, limite, e-mail nao
+// confirmado e recusa HTTP vao para Sign in.
+typedef enum {
+  SES_EMAIL_ERRO_NENHUM = 0,
+  SES_EMAIL_ERRO_CREDENCIAL,
+  SES_EMAIL_ERRO_SERVIDOR,
+  SES_EMAIL_ERRO_LIMITE,
+  SES_EMAIL_ERRO_NAO_CONFIRMADO,
+  SES_EMAIL_ERRO_RECUSA
+} SesEmailErro;
+SesEmailErro sessao_erro_email_classe(void);
+// Puro: a mesma regra de sessao_email_erro_de, devolvendo o tipo.
+SesEmailErro sessao_email_erro_classe_de(int status, const char *corpo);
+// Back durante "Entrando…": o pedido guardado some; o que ja esta em voo
+// volta e e descartado (nem tokens, nem erro). O estado cai para DESLOGADO.
+void sessao_login_email_cancelar(void);
+// 1 quando o SES_ERRO atual e o codigo do QR que venceu, nao uma falha de rede.
+int sessao_qr_expirou(void);
+
 // Puro, para tests/sessao_email.c: a frase da tela para uma resposta de erro
 // do /auth/v1/token (status + corpo). Escreve em dst.
 void sessao_email_erro_de(int status, const char *corpo, char *dst, unsigned tam);

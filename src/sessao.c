@@ -84,6 +84,19 @@ static unsigned pollMs = POLL_MS;
 static char emailPend[256], senhaPend[256];
 static int  emailPedido;          // pedido guardado ate o fio do QR acabar
 static char erroEmail[240];
+static SesEmailErro erroEmailClasse;
+// CANCELAR SEM RESULTADO TARDIO (Fluxo 00, Lote 1): Back durante "Entrando…"
+// sobe a geracao; o fio do e-mail que voltar com a geracao velha descarta a
+// resposta inteira (nem tokens, nem estado, nem frase de erro). A geracao do
+// fio e anotada ANTES de solta-lo, e a decisao (conferir + gravar) e o
+// cancelamento correm sob emailTrava: um Back nunca perde a corrida.
+static int emailGeracao, emailGeracaoFio;
+static pthread_mutex_t emailTrava = PTHREAD_MUTEX_INITIALIZER;
+// O QR pedido com um fio ainda em voo (o do e-mail cancelado): sai no passo
+// seguinte ao fim do fio, em vez de ficar em SES_PEDINDO para sempre.
+static int pedirPendente;
+// O codigo venceu (LOGIN_LIMITE_MS): a tela mostra "expirou", nao "sem rede".
+static int qrExpirou;
 
 static pthread_t fio;
 static int fioVivo;
@@ -726,38 +739,56 @@ static void *fioPoll(void *u) {
 // vem em ingles e com codigo interno. Dois formatos convivem: o antigo
 // {"error":"invalid_grant","error_description":"Invalid login credentials"} e
 // o novo {"error_code":"invalid_credentials","msg":"..."}.
-void sessao_email_erro_de(int st, const char *corpo, char *dst, unsigned tam) {
-  char cod[80], desc[200];
+static void emailErroCampos(const char *corpo, char *cod, size_t nCod, char *desc, size_t nDesc) {
   const char *fim;
   cod[0] = desc[0] = 0;
-  if (corpo) {
-    fim = corpo + strlen(corpo);
-    js_texto(corpo, fim, "error_code", cod, sizeof cod);
-    if (!cod[0]) js_texto(corpo, fim, "error", cod, sizeof cod);
-    js_texto(corpo, fim, "error_description", desc, sizeof desc);
-    if (!desc[0]) js_texto(corpo, fim, "msg", desc, sizeof desc);
-    if (!desc[0]) js_texto(corpo, fim, "message", desc, sizeof desc);
-  }
-  if (st == 0 || st >= 500) {
+  if (!corpo) return;
+  fim = corpo + strlen(corpo);
+  js_texto(corpo, fim, "error_code", cod, nCod);
+  if (!cod[0]) js_texto(corpo, fim, "error", cod, nCod);
+  js_texto(corpo, fim, "error_description", desc, nDesc);
+  if (!desc[0]) js_texto(corpo, fim, "msg", desc, nDesc);
+  if (!desc[0]) js_texto(corpo, fim, "message", desc, nDesc);
+}
+
+SesEmailErro sessao_email_erro_classe_de(int st, const char *corpo) {
+  char cod[80], desc[200];
+  emailErroCampos(corpo, cod, sizeof cod, desc, sizeof desc);
+  if (st == 0 || st >= 500) return SES_EMAIL_ERRO_SERVIDOR;
+  if (st == 429 || !strcmp(cod, "over_request_rate_limit") ||
+      !strcmp(cod, "over_email_send_rate_limit")) return SES_EMAIL_ERRO_LIMITE;
+  if (!strcmp(cod, "email_not_confirmed") || strstr(desc, "not confirmed"))
+    return SES_EMAIL_ERRO_NAO_CONFIRMADO;
+  if (!strcmp(cod, "invalid_credentials") || !strcmp(cod, "invalid_grant") ||
+      strstr(desc, "Invalid login credentials") || st == 400) return SES_EMAIL_ERRO_CREDENCIAL;
+  return SES_EMAIL_ERRO_RECUSA;
+}
+
+void sessao_email_erro_de(int st, const char *corpo, char *dst, unsigned tam) {
+  switch (sessao_email_erro_classe_de(st, corpo)) {
+  case SES_EMAIL_ERRO_SERVIDOR:
     if (st) snprintf(dst, tam, i18n("O servidor da conta Nuvio não respondeu (HTTP %d). Tente de novo em alguns minutos."), st);
     else    snprintf(dst, tam, "%s", i18n("O servidor da conta Nuvio não respondeu. Tente de novo em alguns minutos."));
-  } else if (st == 429 || !strcmp(cod, "over_request_rate_limit") ||
-             !strcmp(cod, "over_email_send_rate_limit")) {
+    break;
+  case SES_EMAIL_ERRO_LIMITE:
     snprintf(dst, tam, "%s", i18n("Muitas tentativas. Espere um minuto e tente de novo."));
-  } else if (!strcmp(cod, "email_not_confirmed") || strstr(desc, "not confirmed")) {
+    break;
+  case SES_EMAIL_ERRO_NAO_CONFIRMADO:
     snprintf(dst, tam, "%s", i18n("Este e-mail ainda não foi confirmado. Abra o link que a Nuvio mandou e tente de novo."));
-  } else if (!strcmp(cod, "invalid_credentials") || !strcmp(cod, "invalid_grant") ||
-             strstr(desc, "Invalid login credentials") || st == 400) {
+    break;
+  case SES_EMAIL_ERRO_CREDENCIAL:
     snprintf(dst, tam, "%s", i18n("E-mail ou senha incorretos."));
-  } else {
+    break;
+  default:
     snprintf(dst, tam, i18n("O servidor da conta Nuvio recusou o login (HTTP %d)."), st);
+    break;
   }
 }
 
 static void *fioEmail(void *u) {
   Jsw w;
   char *resp;
-  int st = 0;
+  int st = 0, geracao = emailGeracaoFio;
   (void)u;
   jsw_iniciar(&w);
   jsw_obj_ini(&w);
@@ -769,8 +800,12 @@ static void *fioEmail(void *u) {
   { char *t = (char *)jsw_texto_final(&w); if (t) apagar(t, strlen(t)); }
   jsw_livre(&w);
   apagar(emailPend, sizeof emailPend);
-  if (resp && st >= 200 && st < 300 && guardarTokens(resp, 0)) {
+  pthread_mutex_lock(&emailTrava);
+  if (geracao != emailGeracao) {
+    printf("[login] stage=email-response class=cancelled\n");
+  } else if (resp && st >= 200 && st < 300 && guardarTokens(resp, 0)) {
     erroEmail[0] = 0;
+    erroEmailClasse = SES_EMAIL_ERRO_NENHUM;
     codigo[0] = 0;
     estado = SES_LOGADO;
     printf("[sessao] logado por e-mail como %s\n", sub[0] ? sub : "(sem sub)");
@@ -780,11 +815,15 @@ static void *fioEmail(void *u) {
     printf("[login] stage=email-response class=%s http=%d curl=%d utc=%lld\n",
            loginClasse(st), st, loginCurl(st), (long long)time(NULL));
     sessao_email_erro_de(st == 200 ? 0 : st, resp, erroEmail, sizeof erroEmail);
+    erroEmailClasse = sessao_email_erro_classe_de(st == 200 ? 0 : st, resp);
     anexarTransporte(erroEmail, sizeof erroEmail, st);
-    if (st >= 200 && st < 300)
+    if (st >= 200 && st < 300) {
       snprintf(erroEmail, sizeof erroEmail, "%s [response]", i18n("O servidor da conta Nuvio não respondeu. Tente de novo em alguns minutos."));
+      erroEmailClasse = SES_EMAIL_ERRO_SERVIDOR;
+    }
     estado = SES_DESLOGADO;
   }
+  pthread_mutex_unlock(&emailTrava);
   if (resp) { apagar(resp, strlen(resp)); free(resp); }
   passoPronto = 1;
   return NULL;
@@ -795,12 +834,15 @@ static void soltar(void *(*rotina)(void *));
 void sessao_login_email(const char *email, const char *senha) {
   if (!nuvem_pronta()) {
     snprintf(erroEmail, sizeof erroEmail, "%s", i18n("Este pacote foi montado sem servidor."));
+    erroEmailClasse = SES_EMAIL_ERRO_SERVIDOR;
     return;
   }
   if (estado == SES_EMAIL || emailPedido) return;
   snprintf(emailPend, sizeof emailPend, "%s", email ? email : "");
   snprintf(senhaPend, sizeof senhaPend, "%s", senha ? senha : "");
   erroEmail[0] = 0;
+  erroEmailClasse = SES_EMAIL_ERRO_NENHUM;
+  pedirPendente = 0;
   // O QR para aqui: com o estado fora de AGUARDANDO o poll nao e reagendado.
   // Um pedido de codigo ou poll ja em voo termina antes (sessao_passo so
   // solta o fio do e-mail com fioVivo em 0) — dois fios nunca escrevem os
@@ -812,6 +854,25 @@ void sessao_login_email(const char *email, const char *senha) {
 }
 
 const char *sessao_erro_email(void) { return erroEmail; }
+SesEmailErro sessao_erro_email_classe(void) { return erroEmailClasse; }
+int sessao_qr_expirou(void) { return estado == SES_ERRO && qrExpirou; }
+
+void sessao_login_email_cancelar(void) {
+  pthread_mutex_lock(&emailTrava);
+  if (emailPedido) {
+    emailPedido = 0;
+    apagar(emailPend, sizeof emailPend); apagar(senhaPend, sizeof senhaPend);
+  } else if (estado != SES_EMAIL) {
+    pthread_mutex_unlock(&emailTrava);
+    return;
+  }
+  emailGeracao++;
+  erroEmail[0] = 0;
+  erroEmailClasse = SES_EMAIL_ERRO_NENHUM;
+  estado = SES_DESLOGADO;
+  pthread_mutex_unlock(&emailTrava);
+  printf("[login] stage=email class=cancelled\n");
+}
 
 static void soltar(void *(*rotina)(void *)) {
   if (fioVivo) return;
@@ -926,14 +987,20 @@ void sessao_login_comecar(void) {
       estado == SES_EMAIL || emailPedido) return;
   erro[0] = 0;
   codigo[0] = 0;
+  qrExpirou = 0;
   estado = SES_PEDINDO;
   loginComecouMs = 0;
+  if (fioVivo) { pedirPendente = 1; return; }
   soltar(fioPedir);
 }
 
 void sessao_passo(unsigned agoraMs) {
   if (fioVivo && passoPronto) { fioVivo = 0; passoPronto = 0; }
   if (fioVivo) return;
+  if (pedirPendente) {
+    pedirPendente = 0;
+    if (estado == SES_PEDINDO && !emailPedido) { soltar(fioPedir); return; }
+  }
   if (emailPedido) {
     emailPedido = 0;
     // Um fio do QR que acabou depois do pedido pode ter mexido no estado.
@@ -942,6 +1009,7 @@ void sessao_passo(unsigned agoraMs) {
       return;
     }
     estado = SES_EMAIL;
+    emailGeracaoFio = emailGeracao;
     soltar(fioEmail);
     if (!fioVivo) {
       apagar(emailPend, sizeof emailPend); apagar(senhaPend, sizeof senhaPend);
@@ -955,6 +1023,7 @@ void sessao_passo(unsigned agoraMs) {
     if (!loginComecouMs) loginComecouMs = agoraMs;
     if (agoraMs - loginComecouMs > LOGIN_LIMITE_MS) {
       snprintf(erro, sizeof erro, "o código expirou");
+      qrExpirou = 1;
       estado = SES_ERRO;
       codigo[0] = 0;
       return;
