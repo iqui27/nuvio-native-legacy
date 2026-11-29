@@ -1,0 +1,109 @@
+#!/bin/bash
+# Regressao dos achados do PR #883: includes aninhados entram na varredura por
+# caminho repo-relativo, enquanto dados de protocolo/JavaScript embutido nao
+# viram falsa exigencia de traducao.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+python3 - <<'PY'
+import importlib.util
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+RAIZ = Path.cwd()
+spec = importlib.util.spec_from_file_location("gates", RAIZ / "tools/run-gates.py")
+gates = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gates)
+
+
+def git(repo, *args):
+    subprocess.run(["git", "-C", str(repo), *args], check=True,
+                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+def fixture(arquivos):
+    repo = Path(tempfile.mkdtemp(prefix="nuvio-varredura-escopo-"))
+    (repo / "tools").mkdir(parents=True)
+    (repo / "src").mkdir()
+    shutil.copy2(RAIZ / "tools/varredura-i18n.py", repo / "tools/varredura-i18n.py")
+    (repo / "src/idioma_tab.h").write_text("", encoding="utf-8")
+    for nome, conteudo in arquivos.items():
+        alvo = repo / nome
+        alvo.parent.mkdir(parents=True, exist_ok=True)
+        alvo.write_text(conteudo, encoding="utf-8")
+    git(repo, "init", "-q")
+    git(repo, "config", "user.email", "devin@example.invalid")
+    git(repo, "config", "user.name", "Devin")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "base")
+    base = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+    return repo, base
+
+
+def audit(repo, base):
+    return gates.audit_varredura(repo, base, None, os.environ.copy())
+
+
+def esperar(cond, msg):
+    if not cond:
+        raise AssertionError(msg)
+
+
+# Include aninhado: um texto visivel novo precisa aparecer com o caminho
+# repo-relativo, sem colisao de basename com includes de mesmo nome.
+repo, base = fixture({
+    "src/novidades/210.inc": "static const int VAZIO = 0;\n",
+})
+try:
+    (repo / "src/novidades/210.inc").write_text(
+        "static const NovItem ITENS_210[] = {\n"
+        "  { .frase = \"Nova opção sem tradução para esta página\" },\n"
+        "};\n",
+        encoding="utf-8",
+    )
+    status, _, detail = audit(repo, base)
+    esperar(status == "FAIL", "include aninhado nao falhou o gate: %s" % detail)
+    esperar("src/novidades/210.inc:2" in detail,
+            "finding sem caminho repo-relativo da linha 2: %s" % detail)
+finally:
+    shutil.rmtree(repo)
+
+# Dados de protocolo do negcache: editar a politica nao pode falhar pelo hostname.
+politica_base = (
+    "static const struct { const char *host; int c404, c400; } POLITICA[] = {\n"
+    "  { \"api.tiffara.com\", 1, 1 },\n"
+    "};\n"
+)
+repo, base = fixture({"src/negcache.inc": politica_base})
+try:
+    (repo / "src/negcache.inc").write_text(politica_base.replace("1, 1 },", "1, 0 },"), encoding="utf-8")
+    status, _, detail = audit(repo, base)
+    esperar(status == "PASS", "hostname de protocolo virou exigencia de traducao: %s" % detail)
+
+    with (repo / "src/negcache.inc").open("a", encoding="utf-8") as f:
+        f.write("static const char *ROTULO = \"Texto visível sem tradução\";\n")
+    status, _, detail = audit(repo, base)
+    esperar(status == "FAIL", "rotulo visivel fora da mascara passou: %s" % detail)
+    esperar("src/negcache.inc:4" in detail, "rotulo fora da mascara sem linha exata: %s" % detail)
+finally:
+    shutil.rmtree(repo)
+
+# JavaScript da pagina do celular: os rotulos entram pelo objeto L em pecatv.c;
+# o template JS em si nao e copiavel para a tabela de idiomas.
+pagina_base = (
+    "static const char PAGINA_B[] =\n"
+    "  \";var ocup=0;$('b').textContent=L.b;\"\n"
+    "  \"if(s.e=='pronto')return;post('/p',v).then(ler);\";\n"
+)
+repo, base = fixture({"src/pecapagina.inc": pagina_base})
+try:
+    (repo / "src/pecapagina.inc").write_text(pagina_base.replace("ocup=0", "ocup=1"), encoding="utf-8")
+    status, _, detail = audit(repo, base)
+    esperar(status == "PASS", "JavaScript embutido virou exigencia de traducao: %s" % detail)
+finally:
+    shutil.rmtree(repo)
+
+print("varredura-i18n escopo: includes aninhados, paths relativos e mascaras de dados ok")
+PY

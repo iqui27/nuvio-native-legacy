@@ -697,6 +697,75 @@ def sem_corpo_em_js(txt):
     return "".join(saida)
 
 
+def apagar_preservando_linhas(txt, inicio, fim):
+    """Troca um trecho por espacos sem mover nenhuma linha."""
+    saida = list(txt)
+    for k in range(inicio, min(fim, len(txt))):
+        if saida[k] != "\n":
+            saida[k] = " "
+    return "".join(saida)
+
+
+def fim_inicializador_c(txt, inicio):
+    """Acha o ';' final de um inicializador, sem cair em ';' dentro de string."""
+    nivel_chave = nivel_parentese = nivel_colchete = 0
+    quote = None
+    comentario_linha = comentario_bloco = False
+    i = inicio
+    while i < len(txt):
+        c = txt[i]
+        par = txt[i:i + 2]
+        if comentario_linha:
+            if c == "\n":
+                comentario_linha = False
+        elif comentario_bloco:
+            if par == "*/":
+                comentario_bloco = False
+                i += 1
+        elif quote:
+            if c == "\\":
+                i += 1
+            elif c == quote:
+                quote = None
+        elif par == "//":
+            comentario_linha = True
+            i += 1
+        elif par == "/*":
+            comentario_bloco = True
+            i += 1
+        elif c in ('"', "'"):
+            quote = c
+        elif c == "{":
+            nivel_chave += 1
+        elif c == "}":
+            nivel_chave -= 1
+        elif c == "(":
+            nivel_parentese += 1
+        elif c == ")":
+            nivel_parentese -= 1
+        elif c == "[":
+            nivel_colchete += 1
+        elif c == "]":
+            nivel_colchete -= 1
+        elif c == ";" and not (nivel_chave or nivel_parentese or nivel_colchete):
+            return i + 1
+        i += 1
+    return len(txt)
+
+
+def sem_inicializador_vetor(txt, nome):
+    """Apaga o inicializador de um vetor const especifico, preservando posicoes.
+
+    Serve para dados de protocolo e codigo embutido que nunca passam pela
+    interface da TV. A mascara e por nome exato para nao esconder texto de UI
+    que apareca em outra parte do mesmo include.
+    """
+    padrao = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(nome) + r"\s*\[[^\]]*\]\s*=")
+    for m in list(padrao.finditer(txt)):
+        txt = apagar_preservando_linhas(txt, m.end(), fim_inicializador_c(txt, m.end()))
+    return txt
+
+
 def sem_corpo_uxsinonimos(txt):
     """Apaga o corpo de uxSinonimos mantendo os numeros de linha.
 
@@ -759,14 +828,19 @@ def varrer():
     faltando_tabela, faltando_i18n = {}, {}
     faltando_funcao = {}
     src = RAIZ / "src"
-    arquivos = sorted(src.glob("*.c")) + sorted(src.glob("*.inc"))
+    arquivos = sorted(src.glob("*.c")) + sorted(src.rglob("*.inc"))
     for arq in sorted(arquivos):
         if arq.name == "idioma.c":
             continue
+        rel = arq.relative_to(RAIZ).as_posix()
         txt = arq.read_text(encoding="utf-8")
         txt = sem_corpo_em_js(txt)
-        if arq.name == "ajustes_ux_dados.inc":
+        if rel == "src/ajustes_ux_dados.inc":
             txt = sem_corpo_uxsinonimos(txt)
+        elif rel == "src/negcache.inc":
+            txt = sem_inicializador_vetor(txt, "POLITICA")
+        elif rel == "src/pecapagina.inc":
+            txt = sem_inicializador_vetor(txt, "PAGINA_B")
         # numero da linha por deslocamento
         quebras = [0]
         for k, c in enumerate(txt):
@@ -782,7 +856,7 @@ def varrer():
 
         for nome, ln in achar_rotulo_sem_i18n(txt, linha_de, contexto, RE_DESENHO,
                                               RE_NAO_E_TELA, arq.name):
-            faltando_funcao.setdefault(nome, []).append(f"{arq.name}:{ln}")
+            faltando_funcao.setdefault(nome, []).append(f"{rel}:{ln}")
 
         # Fora de comentario e fora de #include: percorre e pega cada bloco de
         # literais adjacentes uma vez so.
@@ -842,7 +916,7 @@ def varrer():
                 continue
             if RE_CABECALHO_HTTP.match(s):
                 continue
-            onde = f"{arq.name}:{linha_de(ini)}"
+            onde = f"{rel}:{linha_de(ini)}"
             # MONTAGEM: o formato tem de ser envolvido na origem, porque a
             # string final nunca casa com chave. Sem "%", o literal chega
             # inteiro na tela e basta a chave.
