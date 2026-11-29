@@ -21,13 +21,19 @@ static CatItem fakeCat = { .imdb = "tt1234567", .titulo = "Teste Filme", .tipo =
 static SvAmigo fakeAmigo = { .id = "friend-1", .nome = "Ana" };
 
 static int toastCalls = 0, ilhaCalls = 0, codeEnters = 0, acceptedOrder = -1, reactionCalls = 0;
-static int velvetSeen = 0, sessionHeaderSeen = 0, windowsPlatSeen = 0;
+static int velvetSeen = 0, sessionHeaderSeen = 0, windowsPlatSeen = 0, sessaoSeen = 0;
+static int pauseReqCalls = 0, esperaValSet = 0, fakeControles = 0, fakeClockRect = 0;
+static float avatarXs[8], avatarWs[8], avatarYs[8], avatarHs[8];
+static int avatarCount = 0;
+static char lastIlhaKey[64], lastIlhaB0[40], lastIlhaB1[40], lastIlhaText[160];
+static int lastIlhaNB = 0;
 static int bgHits = 0;
 
 static void checkRenderedText(const char *s) {
   if (!s) return;
   if (strstr(s, "Velvet")) velvetSeen++;
-  if (!strcmp(s, "Sessão em andamento")) sessionHeaderSeen++;
+  if (!strcmp(s, "Sala em andamento")) sessionHeaderSeen++;
+  if (strstr(s, "Sessão") || strstr(s, "sessão")) sessaoSeen++;
   if (strstr(s, "Windows")) windowsPlatSeen++;
 }
 
@@ -134,7 +140,8 @@ int logotitulo_desenhar(const CatItem *ci, const char *nome, TxtEstilo e, float 
   (void)ci; (void)nome; (void)e; (void)x; (void)y; (void)maxW; (void)maxH; (void)lh; (void)a; return 0;
 }
 void rec_avatar(GfxRect a, const char *u, const char *nome, const char *id, float alpha) {
-  (void)a; (void)u; (void)nome; (void)id; (void)alpha;
+  (void)u; (void)nome; (void)id; (void)alpha;
+  if (avatarCount < 8) { avatarXs[avatarCount] = a.x; avatarYs[avatarCount] = a.y; avatarWs[avatarCount] = a.w; avatarHs[avatarCount] = a.h; avatarCount++; }
 }
 float badges_desenhar(uint64_t mask, float x, float y, float w, float h, float a) {
   (void)mask; (void)x; (void)y; (void)w; (void)h; (void)a; return 0;
@@ -156,7 +163,15 @@ int central_aberta(void) { return 0; }
 void ilha_avisar(const char *c, int t, const char *ic, const char *txt, unsigned ms, int m) {
   (void)c; (void)t; (void)ic; (void)txt; (void)ms; (void)m;
 }
-void ilha_avisar_ex(const IlhaAvisoEx *e) { (void)e; ilhaCalls++; }
+void ilha_avisar_ex(const IlhaAvisoEx *e) {
+  ilhaCalls++;
+  if (!e) return;
+  snprintf(lastIlhaKey, sizeof lastIlhaKey, "%s", e->chave ? e->chave : "");
+  snprintf(lastIlhaText, sizeof lastIlhaText, "%s", e->texto ? e->texto : "");
+  lastIlhaNB = e->modal ? e->modal->nBotoes : 0;
+  snprintf(lastIlhaB0, sizeof lastIlhaB0, "%s", (e->modal && e->modal->nBotoes > 0) ? e->modal->botao[0] : "");
+  snprintf(lastIlhaB1, sizeof lastIlhaB1, "%s", (e->modal && e->modal->nBotoes > 1) ? e->modal->botao[1] : "");
+}
 const char *ilha_forte(char *dst, size_t tam, const char *s) { snprintf(dst, tam, "%s", s ? s : ""); return dst; }
 void ilha_cartao(int qual, const IlhaCartao *c) { (void)qual; (void)c; }
 
@@ -171,6 +186,12 @@ static PlrIlhaPedido pedPlr = {0};
 static int hasPedPlr = 0;
 void plrilha_pedir(const PlrIlhaPedido *p) { pedPlr = *p; hasPedPlr = 1; }
 void plrilha_esconder(void) {}
+int plrilha_direita(void) { return 1; }
+int plrilha_rect(GfxRect *r) {
+  if (!fakeClockRect) return 0;
+  if (r) *r = (GfxRect){ 1420.0f, 32.0f, 436.0f, 60.0f };
+  return 1;
+}
 
 void spainel_lateral(float e, const char *kick, const char *tit, SpLateralCorpo fn, void *u) {
   (void)e; (void)kick; (void)tit;
@@ -184,7 +205,7 @@ void spainel_lateral_linha(GfxRect a, float y, float h, float f, float alpha) {
 }
 
 int player_aberto(void) { return fakePlayerAberto; }
-int player_controles_visiveis(void) { return 0; }
+int player_controles_visiveis(void) { return fakeControles; }
 void player_toast_ex(const char *s, unsigned ms, const char *ic, int a) {
   (void)s; (void)ms; (void)ic; (void)a; toastCalls++;
 }
@@ -213,6 +234,8 @@ int juntos_precarregando(void) { return fakePreload; }
 int juntos_comecar(void) { return 1; }
 int juntos_encerrar(void) { return 1; }
 int juntos_controle_anfitriao(int so) { fakeMotor.sala.controleAnf = so; return 1; }
+int juntos_definir_espera(int seg) { fakeMotor.sala.espera = seg; esperaValSet = seg; return 1; }
+int juntos_pedir_pausa(void) { pauseReqCalls++; return 1; }
 void juntos_pedir_celular(void) {}
 void juntos_recusar(const char *id) { (void)id; }
 void juntos_silenciar(const char *de) { (void)de; }
@@ -226,6 +249,7 @@ int juntos_banner(void) { return 1; }
 const JsMembro *jsm_membro(const JsMotor *m, const char *id) {
   (void)id; return m->sala.n ? &m->sala.m[0] : NULL;
 }
+double jsr_local(const JsRelogio *r, double tServ) { (void)r; return tServ; }
 int jsm_aceitar(JsMotor *m, const char *id, int sim) { (void)m; (void)id; acceptedOrder = sim; return 1; }
 int jsm_reacao(JsMotor *m, const char *k) { (void)m; (void)k; reactionCalls++; return 1; }
 int jsm_frase(JsMotor *m, const char *k) { (void)m; (void)k; reactionCalls++; return 1; }
@@ -429,6 +453,59 @@ int main(void) {
   mouseClick(100, 200); // Left outside sidebar closes cleanly without bg leak.
   assert(bgHits == 0 && camada == CAMADA_NADA);
 
+  // Onda 2: no "Sessao"/"sessao" UI strings, wait selector 10->20->60, Pedir pausa,
+  // host island modal "juntos:pedir-pausa", in-player invite overlay, Trava bridge, OSD avatars.
+  assert(sessaoSeen == 0);
+  fakeHost = 1; fakeCanCtrl = 1; fakeMotor.sala.espera = 20;
+  apertarSala(BT_ESPERA);
+  assert(esperaValSet == 60);
+  apertarSala(BT_ESPERA);
+  assert(esperaValSet == 10);
+  apertarSala(BT_ESPERA);
+  assert(esperaValSet == 20);
+
+  // Host receives JSV_PEDIR_PAUSA -> actionable island modal "juntos:pedir-pausa" with 2 buttons.
+  JsEvento pauseEv = { .tipo = JSV_PEDIR_PAUSA };
+  snprintf(pauseEv.quem, sizeof pauseEv.quem, "friend-1");
+  snprintf(pauseEv.txt, sizeof pauseEv.txt, "Ana");
+  juntosui_evento(&pauseEv);
+  assert(!strcmp(lastIlhaKey, "juntos:pedir-pausa") && lastIlhaNB == 2);
+  assert(!strcmp(lastIlhaB0, "Pausar") && !strcmp(lastIlhaB1, "Continuar"));
+
+  // Guest (!juntos_pode_controlar()) sees Pedir pausa in CH+ sidebar and invokes juntos_pedir_pausa().
+  fakeHost = 0; fakeCanCtrl = 0; pauseReqCalls = 0;
+  abrirPainel();
+  assert(painelLinhas() == 1 + fakeMotor.sala.n + 1 + 1 + 1 + 1 + 1);
+  apertarPainel(1 + fakeMotor.sala.n + 1 + 2);
+  assert(pauseReqCalls == 1 && camada == CAMADA_NADA);
+  fakeHost = 1; fakeCanCtrl = 1;
+
+  // In-player "Chamar alguem" opens invite drawer over playing video without covering screen.
+  lobbyAberto = 0;
+  juntosui_abrir_convidar_player();
+  renderFrame();
+  assert(camada == CAMADA_SALA && mostrarQr == 1 && conviteSobrePlayer == 1 && !juntosui_cobre_tela());
+  SDL_Event backEv = {0}; backEv.type = SDL_KEYDOWN; backEv.key.keysym.sym = SDLK_ESCAPE;
+  assert(juntosui_evento_sdl(&backEv) && !mostrarQr && camada == CAMADA_NADA);
+  for (int i = 0; i < 60; i++) juntosui_atualizar(SDL_GetTicks() + (Uint32)(i * 20));
+  assert(!conviteSobrePlayer);
+
+  // OSD discrete avatars appear when osdVisivel() == 1 and stay strictly outside top-right Clock rect.
+  fakeControles = 1; fakeClockRect = 1; avatarCount = 0; lobbyAberto = 0; camada = camadaVisual = CAMADA_NADA;
+  juntosui_desenhar(SDL_GetTicks());
+  assert(avatarCount == fakeMotor.sala.n);
+  for (int i = 0; i < avatarCount; i++)
+    assert(avatarXs[i] + avatarWs[i] <= 1420.0f || avatarYs[i] >= 92.0f);
+  fakeControles = 0; fakeClockRect = 0;
+
+  // Trava -> Watch Together sheet pre-selects specified friends.
+  fakeJuntosAtivo = fakeJuntosNoPlayer = 0;
+  char preAmigos[1][96];
+  snprintf(preAmigos[0], sizeof preAmigos[0], "friend-1");
+  juntosui_abrir_folha_amigos(0, 1, 2, preAmigos, 1);
+  assert(camada == CAMADA_FOLHA && marcado[0] == 1);
+
+  assert(sessaoSeen == 0);
   puts("PASS: juntos_ui_onda0 (convite player toast, abrir_codigo, Windows/no-Velvet, ponteiro_camada across all layers)");
   return 0;
 }

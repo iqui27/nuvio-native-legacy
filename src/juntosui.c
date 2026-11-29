@@ -97,7 +97,7 @@ static struct { char quem[96], nome[64], av[256], icone[32], txt[220]; Uint32 at
 // QR and the invite panel (code + QR + friends), over the lobby
 static GLuint texQr;
 static char texQrDe[200];
-static int mostrarQr, focoConv;
+static int mostrarQr, focoConv, conviteSobrePlayer;
 static float convAnim, convFoco[FOLHA_AMIGOS], anelAnim[5];
 static int focoAcao;   // last action-row focus, restored coming down from seats
 
@@ -282,7 +282,7 @@ static void textoAcao(const JsEvento *e, char *t, size_t n) {
   t[0] = 0;
   if (!strcmp(e->k, "pausa")) snprintf(t, n, i18n("%s pausou"), quem);
   else if (!strcmp(e->k, "play")) snprintf(t, n, i18n("%s continuou"), quem);
-  else if (!strcmp(e->k, "comecar")) snprintf(t, n, i18n("%s começou a sessão"), quem);
+  else if (!strcmp(e->k, "comecar")) snprintf(t, n, i18n("%s começou a sala"), quem);
   else if (!strcmp(e->k, "proximo")) snprintf(t, n, i18n("%s foi para o próximo episódio"), quem);
   else if (!strcmp(e->k, "seek")) {
     if (e->n < 0) snprintf(t, n, i18n("%s voltou %d s"), quem, -e->n);
@@ -311,10 +311,10 @@ void juntosui_evento(const JsEvento *e) {
       else if (!strcmp(e->k, "saiu")) snprintf(t, sizeof t, i18n("%s saiu"), n);
       else if (!strcmp(e->k, "ausente")) snprintf(t, sizeof t, i18n("%s saiu por um momento"), n);
       else if (!strcmp(e->k, "anfitriao")) {
-        if (souEu) snprintf(t, sizeof t, "%s", i18n("Agora você controla a sessão"));
+        if (souEu) snprintf(t, sizeof t, "%s", i18n("Agora você controla a sala"));
         else snprintf(t, sizeof t, i18n("Agora %s controla"), n);
       } else if (!strcmp(e->k, "esperando")) snprintf(t, sizeof t, i18n("Esperando %s · %d s"), n, e->n);
-      else if (!strcmp(e->k, "seguindo")) snprintf(t, sizeof t, i18n("%s continua carregando. A sessão segue sem esperar."), n);
+      else if (!strcmp(e->k, "seguindo")) snprintf(t, sizeof t, i18n("%s continua carregando. A sala segue sem esperar."), n);
       aviso("juntos:aviso", t, "aj_users", e->quem, !strcmp(e->k, "esperando") ? 4000u : 3000u);
       break;
     }
@@ -329,7 +329,36 @@ void juntosui_evento(const JsEvento *e) {
       break;
     case JSV_PEDIR_PAUSA:
       snprintf(t, sizeof t, i18n("%s pediu uma pausa"), nomeDe(e->quem, e->txt));
-      aviso("juntos:pedir", t, "aj_pause", e->quem, 5000u);
+      if (juntos_sou_anfitriao()) {
+        static IlhaModal pm;
+        IlhaAvisoEx a;
+        const JsMotor *jm = juntos_motor();
+        const JsMembro *jp = jm && e->quem[0] ? jsm_membro(jm, e->quem) : NULL;
+        const char *quemNome = nomeDe(e->quem, e->txt);
+        memset(&pm, 0, sizeof pm);
+        memset(&a, 0, sizeof a);
+        snprintf(pm.kicker, sizeof pm.kicker, "%s", i18n("Assistir Juntos"));
+        snprintf(pm.titulo, sizeof pm.titulo, "%s", t);
+        snprintf(pm.texto, sizeof pm.texto, "%s", i18n("Só você controla a reprodução nesta sala."));
+        snprintf(pm.rosto, sizeof pm.rosto, "%s", jp ? jp->av : "");
+        snprintf(pm.rostoNome, sizeof pm.rostoNome, "%s", quemNome);
+        pm.tipo = ILHA_ACENTO;
+        pm.nBotoes = 2;
+        snprintf(pm.botao[0], sizeof pm.botao[0], "%s", i18n("Pausar"));
+        snprintf(pm.botaoIcone[0], sizeof pm.botaoIcone[0], "aj_pause");
+        snprintf(pm.botao[1], sizeof pm.botao[1], "%s", i18n("Continuar"));
+        snprintf(pm.botaoIcone[1], sizeof pm.botaoIcone[1], "aj_play");
+        a.chave = "juntos:pedir-pausa";
+        a.tipo = ILHA_ACENTO;
+        a.icone = "aj_pause";
+        a.texto = t;
+        a.ms = 12000u;
+        a.modal = &pm;
+        if (jp) { a.rosto = jp->av; a.rostoNome = jp->nome; }
+        ilha_avisar_ex(&a);
+      }
+      if (noPlayer()) player_toast_ex(t, 5000, "aj_pause", 0);
+      else if (!juntos_sou_anfitriao()) aviso("juntos:pedir", t, "aj_pause", e->quem, 5000u);
       break;
     case JSV_RECUSADO:
       if (!strcmp(e->k, "anfitriao")) aviso("juntos:erro", i18n("O anfitrião não aceitou a entrada"), "aj_x", NULL, 5000u);
@@ -340,7 +369,7 @@ void juntosui_evento(const JsEvento *e) {
       char dur[48] = "";
       if (e->n >= 3600) snprintf(dur, sizeof dur, "%d h %d min", e->n / 3600, (e->n % 3600) / 60);
       else snprintf(dur, sizeof dur, "%d min", e->n / 60 > 0 ? e->n / 60 : 1);
-      snprintf(t, sizeof t, i18n("Sessão encerrada · %s"), dur);
+      snprintf(t, sizeof t, i18n("Sala encerrada · %s"), dur);
       aviso("juntos:fim", t, "aj_users", NULL, 6000u);
       break;
     }
@@ -350,16 +379,16 @@ void juntosui_evento(const JsEvento *e) {
 
 void juntosui_erro(const char *k) {
   if (juntos_ativo() && !juntos_no_player()) return;
-  const char *t = i18n("Não foi possível entrar nesta sessão");
-  if (!strcmp(k, "sem_sala") || !strcmp(k, "sala_fechada")) t = i18n("Essa sessão não existe mais");
-  else if (!strcmp(k, "cheia")) t = i18n("A sessão está cheia");
+  const char *t = i18n("Não foi possível entrar nesta sala");
+  if (!strcmp(k, "sem_sala") || !strcmp(k, "sala_fechada")) t = i18n("Essa sala não existe mais");
+  else if (!strcmp(k, "cheia")) t = i18n("A sala está cheia");
   else if (!strcmp(k, "limite")) t = i18n("Muitas tentativas. Tente de novo mais tarde.");
-  else if (!strcmp(k, "caiu")) t = i18n("A conexão com a sessão caiu");
-  else if (!strcmp(k, "fim")) t = i18n("A sessão terminou");
-  else if (!strcmp(k, "rede")) t = i18n("Sem conexão com o serviço de sessões");
+  else if (!strcmp(k, "caiu")) t = i18n("A conexão com a sala caiu");
+  else if (!strcmp(k, "fim")) t = i18n("A sala terminou");
+  else if (!strcmp(k, "rede")) t = i18n("Sem conexão com o serviço de salas");
   else if (!strcmp(k, "auth")) t = i18n("Entre na sua conta para enviar");
-  else if (!strcmp(k, "ep invalido")) t = i18n("A sessão precisa de um ID IMDb e episódio válidos");
-  else if (!strcmp(k, "json invalido")) t = i18n("Os dados da sessão não são um JSON válido");
+  else if (!strcmp(k, "ep invalido")) t = i18n("A sala precisa de um ID IMDb e episódio válidos");
+  else if (!strcmp(k, "json invalido")) t = i18n("Os dados da sala não são um JSON válido");
   else if (!strcmp(k, "infantil")) t = i18n("Este é um perfil infantil: as ações de administrador não ficam disponíveis aqui.");
   else if (!strcmp(k, "juntos indisponivel")) t = i18n("Acesso ao serviço indisponível");
   else if (!strcmp(k, "tente de novo")) t = i18n("Não foi possível carregar. Tente de novo mais tarde.");
@@ -374,6 +403,7 @@ void juntosui_sala_abriu(void) {
   if (camada != CAMADA_SALA) printf("[juntos] lobby: shown (focus %d)\n", foco);
   camada = CAMADA_SALA;
   lobbyAberto = 1;
+  conviteSobrePlayer = 0;
   qrPendente = mostrarQr && !juntos_url_celular()[0];
   if (!qrPendente) mostrarQr = 0;
 }
@@ -385,15 +415,22 @@ void juntosui_sala_fechou(void) {
   okSegurando = pediuReproduzir = pediuEscolherFilme = pediuFontes = pediuFecharPlayer = 0;
   memset(bolha, 0, sizeof bolha);
   lobbyAberto = escolhendoFilme = qrPendente = cinema = 0;
-  mostrarQr = 0;
+  mostrarQr = conviteSobrePlayer = 0;
   gfx_mini_liberar(&cinemaVeu);
 }
 
 void juntosui_fonte_diferente(int v, int pal) {
   const char *t = NULL;
-  if (v == JSF_NENHUMA) t = i18n("Nenhuma fonte encontrada nos seus addons para esta sessão");
-  else if (v == JSF_DIFERENTE) t = pal ? i18n("Sua fonte é uma versão PAL, mais rápida. Pode desalinhar.")
-                                       : i18n("Sua fonte tem duração diferente. Pode desalinhar em cenas.");
+  if (v == JSF_NENHUMA) {
+    t = pal ? i18n("Clipe de aviso detectado · trocando de fonte…")
+            : i18n("Nenhuma fonte encontrada nos seus addons para esta sala");
+    if (pal) {
+      ilha_avisar("juntos:fonte", ILHA_INFO, "aj_layers", t, 5000u, 0);
+      if (noPlayer()) player_toast_ex(t, 5000, "aj_layers", 0);
+      return;
+    }
+  } else if (v == JSF_DIFERENTE) t = pal ? i18n("Sua fonte é uma versão PAL, mais rápida. Pode desalinhar.")
+                                         : i18n("Sua fonte tem duração diferente. Pode desalinhar em cenas.");
   if (t) aviso("juntos:fonte", t, "aj_triangle-alert", NULL, 7000u);
 }
 
@@ -470,6 +507,51 @@ static void abrirSala(void) {
   camada = CAMADA_SALA;
 }
 
+void juntosui_abrir_folha_amigos(int idxCat, int t, int e, const char (*amigos)[96], int nAmigosArg) {
+  if (!juntos_disponivel()) {
+    ilha_avisar("juntos:erro", ILHA_INFO, "aj_users", i18n("Ligue a conta Nuvio e o Social para assistir junto"), 5000u, 0);
+    return;
+  }
+  if (juntos_ativo() && !juntos_no_player()) return;
+  if (juntos_ativo()) {
+    const CatItem *ci = cat_item(idxCat);
+    if (escolhendoFilme && ci) juntos_escolher_titulo(ci->imdb, t, e, ci->titulo, ci->poster);
+    if (amigos && nAmigosArg > 0) {
+      const char *lista[FOLHA_AMIGOS];
+      int k, n = 0;
+      carregarAmigos();
+      for (k = 0; k < nAmigosArg && n < FOLHA_AMIGOS; k++) {
+        if (!amigos[k][0]) continue;
+        for (int i = 0; i < nAmigos; i++)
+          if (!strcmp(amigoId[i], amigos[k]) || !strcmp(amigoNome[i], amigos[k])) { lista[n++] = amigoId[i]; break; }
+      }
+      if (n > 0) juntos_convidar(lista, n);
+    }
+    juntosui_sala_abriu();
+    return;
+  }
+  folhaIdx = idxCat; folhaT = t; folhaE = e;
+  { const CatItem *ci = cat_item(idxCat); snprintf(folhaTitulo, sizeof folhaTitulo, "%s", ci ? ci->titulo : ""); }
+  carregarAmigos();
+  if (amigos && nAmigosArg > 0) {
+    for (int k = 0; k < nAmigosArg; k++) {
+      if (!amigos[k][0]) continue;
+      for (int i = 0; i < nAmigos; i++)
+        if (!strcmp(amigoId[i], amigos[k]) || !strcmp(amigoNome[i], amigos[k])) marcado[i] = 1;
+    }
+  }
+  camada = CAMADA_FOLHA;
+  foco = 0;
+}
+
+static void abrirConvite(void);
+void juntosui_abrir_convidar_player(void) {
+  if (!juntos_no_player()) return;
+  abrirConvite();
+  conviteSobrePlayer = !lobbyAberto;
+  camada = CAMADA_SALA;
+}
+
 int juntosui_pediu_reproduzir(void) { int p = pediuReproduzir && (!juntos_ativo() || juntos_no_player()); pediuReproduzir = 0; return p; }
 int juntosui_pediu_escolher_filme(void) { int p = pediuEscolherFilme && juntos_no_player(); pediuEscolherFilme = 0; return p; }
 int juntosui_pediu_fechar_player(void) { int p = pediuFecharPlayer && (!juntos_ativo() || juntos_no_player()); pediuFecharPlayer = 0; return p; }
@@ -477,12 +559,20 @@ int juntosui_pediu_fontes(void) { int p = pediuFontes && juntos_no_player(); ped
 int juntosui_aberta(void) { return (!juntos_ativo() || juntos_no_player()) && (camada != CAMADA_NADA || okSegurando); }
 int juntosui_cobre_tela(void) {
   if (juntos_ativo() && !juntos_no_player()) return 0;
-  return camadaVisual == CAMADA_SALA && !escolhendoFilme &&
+  return camadaVisual == CAMADA_SALA && !conviteSobrePlayer && !escolhendoFilme &&
          !cinema && anim_suave(entrada) >= .9999f;
 }
 
 // --- botoes do cartao da sala ------------------------------------------------------------------
-enum { BT_COMECAR, BT_CELULAR, BT_FILME, BT_FONTES, BT_TRAVA, BT_SAIR, BT_CODIGO, BT_N };
+enum { BT_COMECAR, BT_CELULAR, BT_FILME, BT_FONTES, BT_TRAVA, BT_SAIR, BT_CODIGO, BT_ESPERA, BT_N };
+static int esperaAtual(const JsMotor *m) {
+  int s = m ? m->sala.espera : 20;
+  return (s == 10 || s == 20 || s == 60) ? s : 20;
+}
+static int proxEspera(const JsMotor *m) {
+  int s = esperaAtual(m);
+  return s == 10 ? 20 : s == 20 ? 60 : 10;
+}
 static int botoesSala(int *b) {
   const JsMotor *m = juntos_motor();
   int n = 0;
@@ -493,10 +583,12 @@ static int botoesSala(int *b) {
   if (juntos_sou_anfitriao()) b[n++] = BT_TRAVA;
   b[n++] = BT_SAIR;
   b[n++] = BT_CODIGO;
+  if (juntos_sou_anfitriao()) b[n++] = BT_ESPERA;
   return n;
 }
 static const char *rotuloBotao(int b) {
   const JsMotor *m = juntos_motor();
+  static char esperaRot[48];
   switch (b) {
     case BT_COMECAR: return m && todosProntos(m) ? i18n("Começar juntos") : i18n("Começar agora");
     case BT_CELULAR: return i18n("Convidar");
@@ -504,7 +596,10 @@ static const char *rotuloBotao(int b) {
     case BT_FILME: return i18n("Escolher um filme");
     case BT_FONTES: return i18n("Fontes");
     case BT_TRAVA: return m && m->sala.controleAnf ? i18n("Só eu controlo") : i18n("Todos controlam");
-    default: return i18n("Sair da sessão");
+    case BT_ESPERA:
+      snprintf(esperaRot, sizeof esperaRot, i18n("Esperar: %d s"), esperaAtual(m));
+      return esperaRot;
+    default: return (juntos_sou_anfitriao() && (!m || m->sala.n <= 1)) ? i18n("Encerrar sala") : i18n("Sair da sala");
   }
 }
 static const char *iconeBotao(int b) {
@@ -515,11 +610,12 @@ static const char *iconeBotao(int b) {
     case BT_FILME: return "aj_film";
     case BT_FONTES: return "aj_circle-check";
     case BT_TRAVA: return "aj_users";
+    case BT_ESPERA: return "aj_clock";
     default: return "aj_log-out";
   }
 }
 
-static const char *NOME_BT[BT_N] = { "start", "invite", "choose-film", "sources", "control", "leave", "join-code" };
+static const char *NOME_BT[BT_N] = { "start", "invite", "choose-film", "sources", "control", "leave", "join-code", "wait" };
 
 // The invite panel: the room may still be preparing (no server room, no socket),
 // so the code/QR arrive later; until then the panel shows progress, never a blank box.
@@ -553,6 +649,7 @@ static void apertarSala(int b) {
     // The shared 2.0.8 Sources sheet (app.c); the lobby keeps focus on this button.
     case BT_FONTES: focoSala = foco; mostrarQr = 0; pediuFontes = 1; break;
     case BT_TRAVA: if (m) juntos_controle_anfitriao(!m->sala.controleAnf); break;
+    case BT_ESPERA: if (m) juntos_definir_espera(proxEspera(m)); break;
     case BT_SAIR: {
       int fechar = juntos_precarregando();
       if (juntos_sou_anfitriao() && m && m->sala.n > 1) { juntos_sair(); }
@@ -568,7 +665,10 @@ static void apertarSala(int b) {
 // --- the session sidebar (CH+ during the film) -------------------------------------------------
 // Focus order matches the rendered session, participants, invitations and controls.
 static int painelMembros(void) { const JsMotor *m = juntos_motor(); return m ? m->sala.n : 0; }
-static int painelLinhas(void) { if (!juntos_motor()) return 1; return 1 + painelMembros() + nAmigos + 1 + juntos_sou_anfitriao() + 1; }
+static int painelLinhas(void) {
+  if (!juntos_motor()) return 1;
+  return 1 + painelMembros() + nAmigos + 1 + 1 + (juntos_sou_anfitriao() ? 2 : !juntos_pode_controlar() ? 1 : 0) + 1;
+}
 static void abrirPainel(void) {
   if (!nAmigos) carregarAmigos();
   camada = CAMADA_PAINEL; foco = 0;
@@ -580,10 +680,23 @@ static void apertarPainel(int i) {
   if (!m) { juntosui_perguntar_sair(); return; }
   if (i <= painelMembros()) return; // Session and member details are readable focus rows.
   i -= 1 + painelMembros();
-  if (i < nAmigos) convidarAmigo(i);
-  else if (i == nAmigos) pediuFontes = 1;
-  else if (juntos_sou_anfitriao() && i == nAmigos + 1) { if (m) juntos_controle_anfitriao(!m->sala.controleAnf); }
-  else juntosui_perguntar_sair();
+  if (i < nAmigos) { convidarAmigo(i); return; }
+  i -= nAmigos;
+  if (i == 0) { juntosui_abrir_convidar_player(); return; }
+  if (i == 1) { pediuFontes = 1; return; }
+  if (juntos_sou_anfitriao()) {
+    if (i == 2) juntos_controle_anfitriao(!m->sala.controleAnf);
+    else if (i == 3) juntos_definir_espera(proxEspera(m));
+    else juntosui_perguntar_sair();
+  } else if (!juntos_pode_controlar()) {
+    if (i == 2) {
+      juntos_pedir_pausa();
+      camada = CAMADA_NADA;
+      player_toast_ex(i18n("Pedido de pausa enviado"), 2500, "aj_pause", 0);
+    } else juntosui_perguntar_sair();
+  } else {
+    juntosui_perguntar_sair();
+  }
 }
 static int ehCanal(const SDL_Event *e, int mais) {
   SDL_Keycode k = e->key.keysym.sym;
@@ -626,12 +739,13 @@ int juntosui_evento_sdl(const SDL_Event *e) {
       !escolhendoFilme && !lobbyAberto && ehCanal(e, 1)) { abrirPainel(); return 1; }
   if (camada == CAMADA_NADA) return 0;
   if(camada==CAMADA_SALA&&!mostrarQr&&!cinema&&e->type==SDL_KEYDOWN&&(k==SDLK_UP||k==SDLK_DOWN||k==SDLK_LEFT||k==SDLK_RIGHT)){
-    int buttons[BT_N], codigo=botoesSala(buttons)-1;
+    int buttons[BT_N], totalBotoes=botoesSala(buttons), codigo=0;
+    while(codigo<totalBotoes && buttons[codigo]!=BT_CODIGO) codigo++;
     if(k==SDLK_DOWN&&foco==codigo&&juntos_motor()&&juntos_motor()->sala.n<5){foco=-1;return 1;}
-    if(k==SDLK_DOWN&&(foco<0||foco==codigo)){foco=focoAcao<codigo?focoAcao:0;return 1;}
+    if(k==SDLK_DOWN&&(foco<0||foco==codigo)){foco=(focoAcao>=0&&focoAcao<totalBotoes&&focoAcao!=codigo)?focoAcao:0;return 1;}
     int current=-1;for(int i=0;i<navigationCount;i++)if(navigationIds[i]==foco)current=i;
     int next=focus_rect_nearest(navigationRects,navigationCount,current,(k==SDLK_RIGHT)-(k==SDLK_LEFT),(k==SDLK_DOWN)-(k==SDLK_UP));
-    if(next>=0){foco=navigationIds[next];if(foco>=0&&foco<codigo)focoAcao=foco;return 1;}
+    if(next>=0){foco=navigationIds[next];if(foco>=0&&foco<totalBotoes&&foco!=codigo)focoAcao=foco;return 1;}
   }
   if (e->type == SDL_KEYUP) return 1;
   switch (camada) {
@@ -666,19 +780,24 @@ int juntosui_evento_sdl(const SDL_Event *e) {
     case CAMADA_SALA: {
       int b[BT_N], n = botoesSala(b);
       const JsMotor *mo = juntos_motor();
-      int temVazio = mo && mo->sala.n < 5, codigo = n - 1;
+      int temVazio = mo && mo->sala.n < 5, codigo = 0;
+      while (codigo < n && b[codigo] != BT_CODIGO) codigo++;
       if (cinema) {   // the film started: Enter session (OK/Back) or Pause/Continue
-        int nb = juntos_pode_controlar() ? 2 : 1;
+        int pausado = mo && mo->sala.rel.estado == JSE_PAUSADO;
+        int nb = (juntos_pode_controlar() || !pausado) ? 2 : 1;
         if (foco < 0 || foco >= nb) foco = 0;
         if (k == SDLK_LEFT && foco > 0) foco--;
         else if (k == SDLK_RIGHT && foco < nb - 1) foco++;
-        else if (ehOk(k) && foco == 1) juntos_ao_alternar(mo && mo->sala.rel.estado == JSE_TOCANDO);
+        else if (ehOk(k) && foco == 1) {
+          if (juntos_pode_controlar()) juntos_ao_alternar(mo && mo->sala.rel.estado == JSE_TOCANDO);
+          else { juntos_pedir_pausa(); player_toast_ex(i18n("Pedido de pausa enviado"), 2500, "aj_pause", 0); }
+        }
         else if (ehOk(k) || ehVoltar(k)) { lobbyAberto = 0; camada = CAMADA_NADA; printf("[juntos] cinema: entered the session\n"); }
         return 1;
       }
       if (foco >= n) foco = n - 1;
       if (mostrarQr) {   // invite panel: friends list; Back returns to the control that opened it
-        if (ehVoltar(k)) { mostrarQr = qrPendente = 0; printf("[juntos] lobby: invite panel closed\n"); }
+        if (ehVoltar(k)) { mostrarQr = qrPendente = 0; if (conviteSobrePlayer) camada = CAMADA_NADA; printf("[juntos] lobby: invite panel closed\n"); }
         else if (k == SDLK_UP && focoConv > 0) focoConv--;
         else if (k == SDLK_DOWN && focoConv < nAmigos - 1) focoConv++;
         else if (ehOk(k)) convidarAmigo(focoConv);
@@ -686,12 +805,12 @@ int juntosui_evento_sdl(const SDL_Event *e) {
       }
       // Three rows: "Join with a code" (top right), the open seat, the actions.
       if (ehVoltar(k)) juntosui_perguntar_sair();
-      else if (k == SDLK_UP) { if (foco >= 0 && foco < codigo && temVazio) foco = -1; else if (foco != codigo) foco = codigo; }
-      else if (k == SDLK_DOWN) { if (foco == codigo && temVazio) foco = -1; else if (foco == codigo || foco < 0) foco = focoAcao < codigo ? focoAcao : 0; }
+      else if (k == SDLK_UP) { if (foco >= 0 && foco != codigo && temVazio) foco = -1; else if (foco != codigo) foco = codigo; }
+      else if (k == SDLK_DOWN) { if (foco == codigo && temVazio) foco = -1; else if (foco == codigo || foco < 0) foco = (focoAcao >= 0 && focoAcao < n && focoAcao != codigo) ? focoAcao : 0; }
       else if (foco < 0) { if (ehOk(k)) { printf("[juntos] lobby: OK on open seat\n"); abrirConvite(); } }
       else if (foco == codigo) { if (ehOk(k)) apertarSala(b[foco]); }
-      else if (k == SDLK_LEFT && foco > 0) foco--;
-      else if (k == SDLK_RIGHT && foco < codigo - 1) foco++;
+      else if (k == SDLK_LEFT) { int j = foco - 1; if (j == codigo) j--; if (j >= 0) foco = j; }
+      else if (k == SDLK_RIGHT) { int j = foco + 1; if (j == codigo) j++; if (j < n) foco = j; }
       else if (ehOk(k)) apertarSala(b[foco]);
       if (foco >= 0 && foco < codigo) focoAcao = foco;
       return 1;
@@ -767,7 +886,7 @@ void juntosui_atualizar(Uint32 agora) {
   if (juntos_ativo() && !juntos_no_player()) {
     camada = camadaVisual = CAMADA_NADA;
     entrada = 0;
-    lobbyAberto = cinema = mostrarQr = qrPendente = escolhendoFilme = okSegurando = 0;
+    lobbyAberto = cinema = mostrarQr = conviteSobrePlayer = qrPendente = escolhendoFilme = okSegurando = 0;
     pediuReproduzir = pediuEscolherFilme = pediuFontes = pediuFecharPlayer = 0;
     memset(bolha, 0, sizeof bolha);
   }
@@ -806,9 +925,9 @@ void juntosui_atualizar(Uint32 agora) {
     fmaxf(0, 48 + 40 + 72 + 48 + (foco + 1) * 76.0f + 24 - corpoAltura(948));
   folhaScroll = anim_mola2(&folhaVel, folhaScroll, alvoScroll, dt, NV_MOLA2_SCROLL);
   if (camada != CAMADA_NADA) tempoEntrada += dt;
-  else if (entrada <= 0) { camadaVisual = CAMADA_NADA; if (!lobbyAberto) cinema = 0; }
+  else if (entrada <= 0) { camadaVisual = CAMADA_NADA; conviteSobrePlayer = 0; if (!lobbyAberto) cinema = 0; }
   for (int c = 1; c < 9; c++) for (int i = 0; i < 32; i++) {
-    int alvo = camada == c && (camada == CAMADA_CODIGO ? codPos + 1 :
+    int alvo = (int)camada == c && (camada == CAMADA_CODIGO ? codPos + 1 :
                camada == CAMADA_REACOES ? foco + 1 + linhaReacao * 6 : foco + 1) == i;
     focoAnim[c][i] = anim_mola(focoAnim[c][i], alvo, dt, NV_MOLA_FOCO);
   }
@@ -961,23 +1080,33 @@ static void pontAtivarConvite(int a, int b) {
   focoConv = a;
   convidarAmigo(a);
 }
-static void pontFecharConvite(int a, int b) { (void)a; (void)b; if (camada == CAMADA_SALA && mostrarQr) mostrarQr = qrPendente = 0; }
+static void pontFecharConvite(int a, int b) {
+  (void)a; (void)b;
+  if (camada == CAMADA_SALA && mostrarQr) {
+    mostrarQr = qrPendente = 0;
+    if (conviteSobrePlayer) camada = CAMADA_NADA;
+  }
+}
 static void pontFocarCinema(int a, int b) { (void)b; if (camada == CAMADA_SALA && cinema) foco = a; }
 static void pontAtivarCinema(int a, int b) {
   const JsMotor *m = juntos_motor();
   (void)b;
   if (camada != CAMADA_SALA || !cinema) return;
   foco = a;
-  if (a == 1) juntos_ao_alternar(m && m->sala.rel.estado == JSE_TOCANDO);
+  if (a == 1) {
+    if (juntos_pode_controlar()) juntos_ao_alternar(m && m->sala.rel.estado == JSE_TOCANDO);
+    else { juntos_pedir_pausa(); player_toast_ex(i18n("Pedido de pausa enviado"), 2500, "aj_pause", 0); }
+  }
   else { lobbyAberto = 0; camada = CAMADA_NADA; printf("[juntos] cinema: entered the session\n"); }
 }
 static void pontFocarSala(int idx, int botao) {
-  int tmp[BT_N], codIdx;
+  int tmp[BT_N], nTmp, codIdx = 0;
   (void)botao;
   if (camada != CAMADA_SALA || mostrarQr || cinema) return;
   foco = idx;
-  codIdx = botoesSala(tmp) - 1;
-  if (idx >= 0 && idx < codIdx) focoAcao = idx;
+  nTmp = botoesSala(tmp);
+  while (codIdx < nTmp && tmp[codIdx] != BT_CODIGO) codIdx++;
+  if (idx >= 0 && idx < nTmp && idx != codIdx) focoAcao = idx;
 }
 static void pontAtivarSala(int idx, int botao) {
   int tmp[BT_N], n;
@@ -1355,7 +1484,7 @@ static const char *fraseEspera(const JsMembro *p) {
 }
 
 static void cabecalhoSala(float esquerda, float direita, float y, float a) {
-  const char *c = i18n("Sessão em andamento");
+  const char *c = i18n("Sala em andamento");
   float w = largura(TXT_ILHA_NOME, c);
   gfx_icone((GfxRect){ esquerda, y, 36, 36 }, "aj_users", 0.92f, 0.92f, 0.9f, a);
   txt_tracking(TXT_V2_KICK, i18n("Assistir Juntos"), 245, 245, 245, esquerda + 56, y + 6, a, 2.5f);
@@ -1550,7 +1679,7 @@ static void desenharConvite(float R, float topo, float fim, float a) {
     snprintf(c, sizeof c, "%.3s-%s", juntos_codigo(), juntos_codigo() + 3);
     texto(TXT_ILHA_TITULO, c, rx, y + 128, 250, a, rw);
   } else texto(TXT_ILHA_NOME, juntos_precisa_auth() ? i18n("Entre na sua conta para enviar") : i18n("Preparando o código…"), rx, y + 134, 215, a, rw);
-  txt_bloco_corta(TXT_ILHA_META, i18n("Escaneie com o celular para mandar mensagens e controlar a sessão."),
+  txt_bloco_corta(TXT_ILHA_META, i18n("Escaneie com o celular para mandar mensagens e controlar a sala."),
                   185, 185, 185, rx, y + 196, rw, 26, a, 4);
   float ly = y + 340, clipY0, clipY1;
   if (camada == CAMADA_SALA && mostrarQr) {
@@ -1585,7 +1714,8 @@ static void desenharConvite(float R, float topo, float fim, float a) {
 static void desenharCinema(GfxRect tela, float L, float B, float e) {
   const JsMotor *m = juntos_motor();
   float y = B - 150, x = L;
-  int i, nb = juntos_pode_controlar() ? 2 : 1, pausado = m->sala.rel.estado == JSE_PAUSADO;
+  int i, pausado = m->sala.rel.estado == JSE_PAUSADO;
+  int nb = (juntos_pode_controlar() || !pausado) ? 2 : 1;
   if (camada == CAMADA_SALA) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, NV_VTELA_W, NV_VTELA_H, NULL, pontSemAcao, 0, 0);
@@ -1596,8 +1726,8 @@ static void desenharCinema(GfxRect tela, float L, float B, float e) {
   texto(TXT_CAPTION, m->sala.titulo[0] ? m->sala.titulo : juntos_titulo(), L, y - 112, 225, e, 900);
   texto(TXT_ILHA_TITULO, i18n("O filme começou"), L, y - 76, 250, e, 1000);
   for (i = 0; i < nb; i++) {
-    const char *rot = i == 0 ? i18n("Entrar na sessão") : pausado ? i18n("Continuar") : i18n("Pausar");
-    const char *ic = i == 0 ? "aj_clapperboard" : pausado ? "aj_play" : "aj_pause";
+    const char *rot = i == 0 ? i18n("Entrar na sala") : !juntos_pode_controlar() ? i18n("Pedir pausa") : pausado ? i18n("Continuar") : i18n("Pausar");
+    const char *ic = i == 0 ? "aj_clapperboard" : !juntos_pode_controlar() ? "aj_pause" : pausado ? "aj_play" : "aj_pause";
     float w = botao_largura(rot, ic, i == 0), h = i == 0 ? BOTAO_H_PRIMARIO : BOTAO_H_SECUNDARIO;
     GfxRect rb = { x, y + (BOTAO_H_PRIMARIO - h) / 2, w, h };
     if (camada == CAMADA_SALA) pontAlvo(rb, pontFocarCinema, pontAtivarCinema, i, 0);
@@ -1611,7 +1741,8 @@ static void desenharSala(void) {
   GfxRect tela = telaReal();
   float L = tela.x + SALA_MARGEM, R = tela.x + tela.w - SALA_MARGEM, T = tela.y, B = tela.y + tela.h;
   float larguras[BT_N], total = 0, a = 1, convFundo = 1 - .35f * anim_suave(convAnim);
-  int i, b[BT_N], n = botoesSala(b) - 1, nm, k;
+  int i, b[BT_N], totalBotoes = botoesSala(b), n = 0, nm, k;
+  while (n < totalBotoes && b[n] != BT_CODIGO) n++;
   char linha[200];
   if (!m) return;
   nm = m->sala.n < 5 ? m->sala.n : 5;
@@ -1621,6 +1752,13 @@ static void desenharSala(void) {
   float acoesY = B - 150, statusY = acoesY - 66, lugarY = statusY - 40 - queda - LUGAR_H;
   lugarW = fminf(248, (R - L - 4 * LUGAR_GAP) / 5);
   if (cinema) { desenharCinema(tela, L, B, anim_suave(cinemaAnim)); custoCamada(4); return; }
+  if (conviteSobrePlayer) {
+    if (camada == CAMADA_SALA) ponteiro_camada();
+    gfx_cor(tela, 0, 0, 0, 0, .45f * anim_suave(convAnim));
+    desenharConvite(R, T + 180, acoesY - 24, 1);
+    custoCamada(3);
+    return;
+  }
   telaCinema(tela, a);
   if (camada == CAMADA_SALA && !mostrarQr) {
     ponteiro_camada();
@@ -1638,7 +1776,7 @@ static void desenharSala(void) {
   // Hero block like Detail: kicker, headline, then the film's logo (or title).
   {
     float e = entradaItem(1), dy = (1 - e) * NV_ENTRA_DY, logoH = 150, logoY = lugarY - 56 - logoH;
-    snprintf(linha, sizeof linha, i18n("Sua sessão privada · %d de %d lugares"), nm, 5);
+    snprintf(linha, sizeof linha, i18n("Sua sala privada · %d de %d lugares"), nm, 5);
     texto(TXT_CAPTION, linha, L, logoY - 112 + dy, 225, a * e, 900);
     texto(TXT_ILHA_TITULO, i18n("Os melhores lugares são juntos"), L, logoY - 76 + dy, 250, a * e, 1000);
     const char *tit = m->sala.titulo[0] ? m->sala.titulo : juntos_titulo();
@@ -1667,6 +1805,13 @@ static void desenharSala(void) {
       snprintf(frase, sizeof frase, fraseEspera(&m->sala.m[falta]), quem);
       snprintf(linha, sizeof linha, i18n("%d de %d prontos. %s"), prontos, m->sala.n, frase);
     } else snprintf(linha, sizeof linha, "%s", i18n("Esperando os outros ficarem prontos"));
+    if (m->sala.rel.estado == JSE_LOBBY && m->sala.autoMs > 0) {
+      int faltaS = (int)ceil(fmax(0.0, (jsr_local(&m->rel, m->sala.autoMs) - (double)nv_ticks64()) / 1000.0));
+      if (faltaS > 0) {
+        size_t len = strlen(linha);
+        snprintf(linha + len, sizeof linha - len, i18n(" · %d s"), faltaS);
+      }
+    }
     if (strcmp(linha, prontinha)) { snprintf(prontinha, sizeof prontinha, "%s", linha); prontinhaAnim = 0; }
     float v = ajustes_animacoes_reduzidas_usuario() ? 1 : anim_suave(prontinhaAnim);
     float r = pr ? 0.55f : .92f, g = pr ? 0.92f : .92f, bl = pr ? 0.65f : .92f, ya = statusY + (1 - v) * 12;
@@ -1678,15 +1823,17 @@ static void desenharSala(void) {
     else { gfx_anel(ic, .5f, 3, 1, 1, 1, 0.15f * la); gfx_arco(ic, 3, fmodf(agoraUlt / 1100.0f, 1), .25f, 0.62f, 0.78f, 1, la); }
     txt_desenhar_alpha(l, lx + 48, ya, la);
   }
-  for (i = 0; i < n; i++) {
+  for (i = 0; i < totalBotoes; i++) {
+    if (i == n) continue;
     larguras[i] = botao_largura(rotuloBotao(b[i]), iconeBotao(b[i]), b[i] == BT_COMECAR && todosProntos(m));
-    total += larguras[i] + (i ? BOTAO_GAP : 0);
+    total += larguras[i] + (total > 0 ? BOTAO_GAP : 0);
   }
   // Actions row, anchored like Detail's: main group left, session group right.
   {
     float xe = L, xd = R, y = acoesY;
     int quebra = total > R - L;
-    for (i = 0; i < n; i++) {
+    for (i = 0; i < totalBotoes; i++) {
+      if (i == n) continue;
       int prim = b[i] == BT_COMECAR && todosProntos(m), esq = quebra || b[i] <= BT_FONTES;
       if (!esq) continue;
       float h = prim ? BOTAO_H_PRIMARIO : BOTAO_H_SECUNDARIO;
@@ -1702,15 +1849,19 @@ static void desenharSala(void) {
                    a * entradaItem(i + 2) * (b[i] == BT_FILME && !m->temSala ? .4f : 1));
       xe += larguras[i] + BOTAO_GAP;
     }
-    for (i = n - 1; !quebra && i >= 0; i--) {
-      if (b[i] <= BT_FONTES) continue;
-      xd -= larguras[i];
-      GfxRect rr = { xd, acoesY + (BOTAO_H_PRIMARIO - BOTAO_H_SECUNDARIO) / 2, larguras[i], BOTAO_H_SECUNDARIO };
-      navigationTarget(i, rr);
-      if (camada == CAMADA_SALA && !mostrarQr)
-        pontAlvo(rr, pontFocarSala, pontAtivarSala, i, b[i]);
-      botao_pilula(rr, rotuloBotao(b[i]), iconeBotao(b[i]), focoDe(i), 0, 0, a * entradaItem(i + 2));
-      xd -= BOTAO_GAP;
+    if (!quebra) {
+      static const int DIR[3] = { BT_SAIR, BT_ESPERA, BT_TRAVA };
+      for (int d = 0; d < 3; d++) {
+        for (i = 0; i < totalBotoes; i++) if (b[i] == DIR[d]) break;
+        if (i >= totalBotoes) continue;
+        xd -= larguras[i];
+        GfxRect rr = { xd, acoesY + (BOTAO_H_PRIMARIO - BOTAO_H_SECUNDARIO) / 2, larguras[i], BOTAO_H_SECUNDARIO };
+        navigationTarget(i, rr);
+        if (camada == CAMADA_SALA && !mostrarQr)
+          pontAlvo(rr, pontFocarSala, pontAtivarSala, i, b[i]);
+        botao_pilula(rr, rotuloBotao(b[i]), iconeBotao(b[i]), focoDe(i), 0, 0, a * entradaItem(i + 2));
+        xd -= BOTAO_GAP;
+      }
     }
   }
 
@@ -1743,12 +1894,12 @@ static void corpoPainel(GfxRect A, float a, void *u) {
     texto(TXT_ILHA_NOME, juntos_titulo(), x, y + 16, 245, a, A.w);
     texto(TXT_ILHA_META, i18n("Sincronizando…"), x, y + 60, 185, a, A.w);
     painelLinha(A, y + 112, 72, 0, a);
-    texto(TXT_ILHA_NOME, i18n("Sair da sessão"), x, y + 132, 245, a, A.w);
+    texto(TXT_ILHA_NOME, i18n("Sair da sala"), x, y + 132, 245, a, A.w);
     return;
   }
   nm = m->sala.n;
   GfxRecorteAnt fora = gfx_recorte_dentro(A.x - 48, A.y, A.w + 96, A.h);
-  y += spainel_lateral_secao(A, y, i18n("Sessão"), a, 1);
+  y += spainel_lateral_secao(A, y, i18n("Sala"), a, 1);
   if (juntos_codigo()[0]) snprintf(c, sizeof c, "%.3s-%s", juntos_codigo(), juntos_codigo() + 3);
   else snprintf(c, sizeof c, "%s", i18n("Sincronizando…"));
   painelLinha(A, y, 150, f++, a);
@@ -1799,15 +1950,45 @@ static void corpoPainel(GfxRect A, float a, void *u) {
               dentro ? 0.55f : 1, dentro ? 0.92f : 1, dentro ? 0.65f : 1, marcado[i] || dentro ? a : .6f * a);
     y += h;
   }
+  {
+    float h = painelLinha(A, y, 72, f++, a);
+    if (y + h >= A.y && y <= A.y + A.h) {
+      gfx_icone((GfxRect){ x, y + 20, 32, 32 }, "aj_user-plus", 1, 1, 1, .8f * a);
+      texto(TXT_ILHA_NOME, i18n("Chamar alguém"), x + 52, y + 20, 245, a, A.w - 52);
+    }
+    y += h;
+  }
   y += spainel_lateral_secao(A, y, i18n("Ajustes"), a, 0);
   painelLinha(A, y, 72, f++, a);
   gfx_icone((GfxRect){ x, y + 20, 32, 32 }, "aj_layers", 1, 1, 1, .8f * a);
   texto(TXT_ILHA_NOME, i18n("Fontes"), x + 52, y + 20, 245, a, A.w - 52);
   y += 72;
-  for (int b = juntos_sou_anfitriao() ? BT_TRAVA : BT_SAIR; b <= BT_SAIR; b++, f++) {
-    float h = painelLinha(A, y, 72, f, a);
-    gfx_icone((GfxRect){ x, y + 20, 32, 32 }, b == BT_TRAVA ? "aj_lock" : "aj_log-out", 1, 1, 1, .8f * a);
-    texto(TXT_ILHA_NOME, rotuloBotao(b), x + 52, y + 20, 245, a, A.w - 52);
+  if (juntos_sou_anfitriao()) {
+    static const int HBT[3] = { BT_TRAVA, BT_ESPERA, BT_SAIR };
+    for (int j = 0; j < 3; j++, f++) {
+      int b = HBT[j];
+      const char *ic = b == BT_TRAVA ? "aj_lock" : b == BT_ESPERA ? "aj_clock" : "aj_log-out";
+      float h = painelLinha(A, y, 72, f, a);
+      if (y + h >= A.y && y <= A.y + A.h) {
+        gfx_icone((GfxRect){ x, y + 20, 32, 32 }, ic, 1, 1, 1, .8f * a);
+        texto(TXT_ILHA_NOME, rotuloBotao(b), x + 52, y + 20, 245, a, A.w - 52);
+      }
+      y += h;
+    }
+  } else {
+    if (!juntos_pode_controlar()) {
+      float h = painelLinha(A, y, 72, f++, a);
+      if (y + h >= A.y && y <= A.y + A.h) {
+        gfx_icone((GfxRect){ x, y + 20, 32, 32 }, "aj_pause", 1, 1, 1, .8f * a);
+        texto(TXT_ILHA_NOME, i18n("Pedir pausa"), x + 52, y + 20, 245, a, A.w - 52);
+      }
+      y += h;
+    }
+    float h = painelLinha(A, y, 72, f++, a);
+    if (y + h >= A.y && y <= A.y + A.h) {
+      gfx_icone((GfxRect){ x, y + 20, 32, 32 }, "aj_log-out", 1, 1, 1, .8f * a);
+      texto(TXT_ILHA_NOME, rotuloBotao(BT_SAIR), x + 52, y + 20, 245, a, A.w - 52);
+    }
     y += h;
   }
   gfx_recorte_voltar(fora);
@@ -1870,9 +2051,45 @@ static void desenharReacoes(void) {
   }
 }
 
+// Discrete member avatars on the player OSD, always outside the top-right Clock zone.
+static void desenharRostos(void) {
+  const JsMotor *m = juntos_motor();
+  GfxRect ir = { 0 };
+  int irOk = plrilha_rect(&ir);
+  int dir = plrilha_direita();
+  int i, n;
+  float rightEdge = 1920.0f - NV_ILHA_MARGEM_D;
+  float y = NV_ILHA_Y + 10.0f;
+  if (!m || !m->temSala || m->sala.n <= 0) return;
+  n = m->sala.n > 5 ? 5 : m->sala.n;
+  if (dir) {
+    float clockLeft = (irOk && ir.x > 960.0f) ? ir.x : (1920.0f - NV_ILHA_MARGEM_D - 440.0f);
+    rightEdge = clockLeft - 24.0f;
+    if (rightEdge - (n * 30.0f + 10.0f) < 960.0f) {
+      rightEdge = 1920.0f - NV_ILHA_MARGEM_D;
+      y = fmaxf(NV_ILHA_Y + NV_ILHA_H + 18.0f, irOk ? ir.y + ir.h + 18.0f : 110.0f);
+    }
+  }
+  {
+    float w = n * 30.0f + 10.0f;
+    float x = rightEdge - w - 12.0f;
+    gfx_vidro_painel((GfxRect){ x, y - 6.0f, w + 12.0f, 52.0f }, 0.5f, 0.72f, 0.85f);
+    for (i = 0; i < n; i++) {
+      const JsMembro *p = &m->sala.m[i];
+      float ax = x + 8.0f + i * 30.0f;
+      rec_avatar((GfxRect){ ax, y, 40.0f, 40.0f }, p->av, p->nome, p->id, p->on ? 0.92f : 0.42f);
+      if (!strcmp(p->st, "carregando") || !strcmp(p->st, "procurando"))
+        gfx_cor((GfxRect){ ax + 28.0f, y + 28.0f, 10.0f, 10.0f }, 0.5f, 1.0f, 0.8f, 0.3f, 0.95f);
+    }
+  }
+}
+
 static void desenharBolhas(Uint32 agora) {
+  GfxRect ir = { 0 };
   float y = 210;
   int i;
+  if (plrilha_direita() && plrilha_rect(&ir) && ir.x + ir.w > 960.0f && ir.y + ir.h + 20.0f > y)
+    y = ir.y + ir.h + 20.0f;
   for (i = 0; i < BOLHAS; i++) {
     float a, w;
     if (!bolha[i].ate || agora >= bolha[i].ate) continue;
@@ -1957,8 +2174,8 @@ static void desenharCorpo(GfxRect c, float a, void *u) {
     case CAMADA_FONTES: desenharFontes(); break;
     case CAMADA_REACOES: desenharReacoes(); break;
     case CAMADA_SAIR:
-      desenharPergunta(i18n("Sair da sessão?"), i18n("Os outros continuam assistindo sem você."),
-                       NULL, NULL, i18n("Sair da sessão"), i18n("Ficar"));
+      desenharPergunta(i18n("Sair da sala?"), i18n("Os outros continuam assistindo sem você."),
+                       NULL, NULL, i18n("Sair da sala"), i18n("Ficar"));
       break;
     case CAMADA_PEDIDO: {
       char t[160];
@@ -2011,7 +2228,10 @@ void juntosui_desenhar(Uint32 agora) {
   origemX = (NV_VTELA_W - 1920) / 2;
   origemY = (NV_VTELA_H - 1080) / 2;
   gfx_transformar(960, 540, 1, origemX, origemY);
-  if (noPlayer() && juntos_ativo() && !lobbyAberto && camadaVisual != CAMADA_PAINEL) desenharBolhas(agora);
+  if (noPlayer() && juntos_ativo() && !lobbyAberto && camadaVisual != CAMADA_PAINEL) {
+    if (osdVisivel() && !conviteSobrePlayer) desenharRostos();
+    desenharBolhas(agora);
+  }
   float opacidade = gfx_opacidade_grupo;
   gfx_opacidade_grupo *= anim_suave(entrada);
   int folha = camadaVisual != CAMADA_SALA && camadaVisual != CAMADA_FONTES && camadaVisual != CAMADA_REACOES && camadaVisual != CAMADA_PAINEL;

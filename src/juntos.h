@@ -48,6 +48,8 @@ void juntos_preparar(const char *imdb, int temporada, int episodio, const char *
 // Convidar mais gente para a sala aberta (anfitriao).
 int  juntos_convidar(const char *const *convidados, int n);   // 1 = sent or queued
 int  juntos_controle_anfitriao(int soAnfitriao);   // a trava "So eu controlo"
+int  juntos_definir_espera(int seg);               // anfitriao: 10 / 20 / 60 s de espera
+int  juntos_pedir_pausa(void);                     // convidado sem controle pede pausa ao anfitriao
 int juntos_precisa_auth(void);
 const char *juntos_codigo(void);                   // "K7M2QX" da sala aberta ("" sem)
 
@@ -77,6 +79,7 @@ int  juntos_escolhendo_fonte(void);
 int  juntos_escolher_fonte(const Stream *lista, int n, Uint32 agora, Uint32 desdeMs);
 // Reuse the room fingerprint when the existing VOD watchdog retries.
 void juntos_preferir_reserva(void);
+int  juntos_pediu_trocar_fonte(void);
 
 // --- player.c ---------------------------------------------------------------------------
 // A pessoa pausou/continuou (OK, PAUSE). 1 = a sala cuidou (o player nao mexe

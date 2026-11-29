@@ -524,7 +524,7 @@ export class SalaLogica {
           s.cfg.poster = txt(m.poster, 512);
         }
         this.mudarRel({ ep, estado: "lobby", pos0: 0, t0: t,
-          auto: 0 }, autor, "proximo");
+          auto: t + LIMITES.autoProximoMs }, autor, "proximo");
         break;
       }
       case "encerrar":

@@ -9,7 +9,12 @@
 static char dataDir[256];
 static int playing = 0, prepared = 0, failedVideo = 0, playerOpen = 1;
 static int selectedStream = 0, currentRate = 1000, preferred = -1;
-static int roomErrors = 0, roomOpened = 0, roomClosed = 0, sourceAlerts = 0, lastVerdict = -1;
+static int roomErrors = 0, roomOpened = 0, roomClosed = 0, sourceAlerts = 0, lastVerdict = -1, lastVerdictPal = 0;
+static int excludedCalls = 0;
+static unsigned char testExcluded[4];
+static int mockWsOpen = 0, sentCount = 0;
+static double mockDurSec = 3600.0;
+static char lastSentJson[512];
 static Stream testStreams[2];
 static int testStreamN = 2;
 
@@ -51,14 +56,19 @@ int player_tem_video(void) { return prepared; }
 int video_velocidade_atual(void) { return 100; }
 void video_velocidade(int v) { (void)v; }
 void video_estatisticas(VideoStats *s) { memset(s, 0, sizeof *s); }
-int dws_estado(DiscordWs *w) { (void)w; return DWS_CONECTANDO; }
+int dws_estado(DiscordWs *w) { (void)w; return mockWsOpen ? DWS_ABERTO : DWS_CONECTANDO; }
 int dws_codigo_fechamento(DiscordWs *w) { (void)w; return 0; }
 char *dws_receber(DiscordWs *w) { (void)w; return NULL; }
-int dws_enviar(DiscordWs *w, const char *j) { (void)w; (void)j; return 0; }
+int dws_enviar(DiscordWs *w, const char *j) {
+  (void)w;
+  if (j) snprintf(lastSentJson, sizeof lastSentJson, "%s", j);
+  sentCount++;
+  return 0;
+}
 DiscordWs *dws_abrir(const char *u) { (void)u; return NULL; }
 void dws_fechar(DiscordWs *w) { (void)w; }
 void juntosui_evento(const JsEvento *e) { (void)e; }
-void juntosui_fonte_diferente(int v, int pal) { (void)pal; sourceAlerts++; lastVerdict = v; }
+void juntosui_fonte_diferente(int v, int pal) { sourceAlerts++; lastVerdict = v; lastVerdictPal = pal; }
 void juntosui_sala_abriu(void) { roomOpened++; }
 void juntosui_sala_fechou(void) { roomClosed++; }
 void juntosui_erro(const char *k) { (void)k; roomErrors++; }
@@ -67,7 +77,7 @@ void player_toast_ex(const char *s, unsigned ms, const char *ic, int c) { (void)
 int stream_n(void) { return testStreamN; }
 const Stream *stream_item(int i) { return (i >= 0 && i < testStreamN) ? &testStreams[i] : NULL; }
 int stream_atual(void) { return prepared ? selectedStream : -1; }
-int stream_automatico_excluida(int i) { (void)i; return 0; }
+int stream_automatico_excluida(int i) { excludedCalls++; return (i >= 0 && i < 4) ? testExcluded[i] : 0; }
 void stream_preferir(int i) { preferred = i; }
 double video_pos(void) { return 0; }
 int video_velocidade_suportada(void) { return 1; }
@@ -84,7 +94,7 @@ int player_pausado(void) { return !playing; }
 int video_pronto(void) { return prepared; }
 int player_juntos_preparado(void) { return prepared && !failedVideo; }
 int video_tocando(void) { return playing; }
-double video_duracao(void) { return 3600.0; }
+double video_duracao(void) { return mockDurSec; }
 unsigned video_bufferando_ms(void) { return 0; }
 double video_pos_amostra(Uint64 *t) { *t = 1000; return 0; }
 void player_juntos_pausar(int p) { playing = !p; }
@@ -247,6 +257,67 @@ static void test_registrar_diario(void) {
   zerar();
 }
 
+static void test_onda2_espera_pedir_pausa_e_clipe_curto(void) {
+  zerar();
+  memset(testExcluded, 0, sizeof testExcluded);
+  preferred = -1;
+  sourceAlerts = 0;
+  lastVerdict = -1;
+  lastVerdictPal = 0;
+  sentCount = 0;
+  lastSentJson[0] = 0;
+  mockDurSec = 3600.0;
+  testStreamN = 2;
+  memset(testStreams, 0, sizeof testStreams);
+  snprintf(testStreams[0].arquivo, sizeof testStreams[0].arquivo, "Show.S01E01.1080p.WEB.mkv");
+  snprintf(testStreams[0].rotulo, sizeof testStreams[0].rotulo, "Primary 1080p");
+  testStreams[0].altura = 1080;
+  snprintf(testStreams[1].arquivo, sizeof testStreams[1].arquivo, "Show.S01E01.1080p.ALT.mkv");
+  snprintf(testStreams[1].rotulo, sizeof testStreams[1].rotulo, "Reserve 1080p");
+  testStreams[1].altura = 1080;
+
+  juntos_preparar("tt8888", 1, 1, "Show", "", NULL, 0, 0);
+  assert(juntos_definir_espera(15) == -1);
+  assert(juntos_definir_espera(60) == 0 && motor.sala.espera == 60);
+  ws = (DiscordWs *)(intptr_t)1;
+  motor.temSala = 1;
+  jsm_conectou(&motor, 1000.0);
+  assert(juntos_definir_espera(10) > 0 && motor.sala.espera == 10);
+  assert(strstr(lastSentJson, "\"op\":\"espera\"") && strstr(lastSentJson, "\"valor\":10"));
+
+  // Host action for pause prompt only sends pause on button 1 ("Pausar"), not 2 ("Continuar").
+  motor.sala.rel.estado = JSE_TOCANDO;
+  int s0 = sentCount;
+  juntos_acao("juntos:pedir-pausa", 2);
+  assert(sentCount == s0);
+  juntos_acao("juntos:pedir-pausa", 1);
+  assert(sentCount == s0 + 1 && strstr(lastSentJson, "\"op\":\"pausa\""));
+
+  // Guest request sends "pedir" "pausa".
+  motor.sala.m[0].anf = 0;
+  motor.sala.controleAnf = 1;
+  assert(juntos_pedir_pausa() > 0 && strstr(lastSentJson, "\"t\":\"pedir\"") && strstr(lastSentJson, "\"k\":\"pausa\""));
+  motor.sala.m[0].anf = 1;
+
+  // Short 120s warning clip vs 45m room duration triggers fallback latch and excludes warning stream.
+  impSala.durMs = 2700000;
+  fonteEscolhida = 0;
+  fonteVista = 0;
+  selectedStream = 0;
+  prepared = 1;
+  salaDurConferida = 0;
+  veredito = JSF_MESMA;
+  mockDurSec = 120.0;
+  juntos_passo(2000);
+  assert(lastVerdict == JSF_NENHUMA && lastVerdictPal == 1);
+  assert(juntos_pediu_trocar_fonte() == 1);
+  assert(preferred == 1);
+  assert(juntos_pediu_trocar_fonte() == 0);
+  mockDurSec = 3600.0;
+  ws = NULL;
+  zerar();
+}
+
 int main(void) {
   char tmpl[] = "/tmp/nuvio-juntos-onda0.XXXXXX";
   assert(mkdtemp(tmpl) != NULL);
@@ -258,6 +329,7 @@ int main(void) {
   test_episode_switch_matching();
   test_marcar_sem_fonte();
   test_registrar_diario();
+  test_onda2_espera_pedir_pausa_e_clipe_curto();
   puts("PASS: juntos_onda0 (cancelar_preparo, episode switch imp/escolhendo, sem_fonte latch, diario DIARIO_F_JUNTOS)");
   return 0;
 }
