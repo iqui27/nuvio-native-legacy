@@ -216,7 +216,7 @@ int main(int argc, char **argv) {
     clock_gettime(CLOCK_MONOTONIC, &t1);
     long ms = (t1.tv_sec - t0.tv_sec) * 1000L + (t1.tv_nsec - t0.tv_nsec) / 1000000L;
     // one bounded wait for the two workers together, not one per worker or per call
-    assert(sync_saida_abandonou() && !atomic_load(&perfisPararam) && !atomic_load(&pontoParou) &&
+    assert(sync_saida_abandonou() == 3 && !atomic_load(&perfisPararam) && !atomic_load(&pontoParou) &&
            ms >= SY_SAIDA_ESPERA_MS - 50 && ms < SY_SAIDA_ESPERA_MS + 400);
     printf("sync_shutdown: both workers blocked past the stop flag are left behind after %ld ms\n", ms);
     fflush(NULL);

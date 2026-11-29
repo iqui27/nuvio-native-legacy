@@ -2635,7 +2635,7 @@ static void juntarFio(void) {
 #endif
 int sync_saida_abandonou(void) {
 #ifdef NV_WEBOS
-  return fioPreso || pontoPreso;
+  return (fioPreso ? 1 : 0) | (pontoPreso ? 2 : 0);
 #else
   return 0;
 #endif
