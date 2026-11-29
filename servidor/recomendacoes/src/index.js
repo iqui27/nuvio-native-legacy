@@ -34,6 +34,7 @@ import { rotaFarolRegistro, rotaFarolConhecido, rotaFarolPagina, limparFarol, FA
 import { rotaFarolBusca, FAROL_BUSCA_CORPO_MAX } from "./farol-busca.js";
 import { rotaFarolCompor, rotaFarolEscolha, FAROL_COMPOR_CORPO_MAX, FAROL_ESCOLHA_CORPO_MAX } from "./farolgosto.js";
 import { rotaVaiTocar, limparVaiTocar, VAITOCAR_CORPO_MAX } from "./vtreg.js";
+import { rotaCompanionPublica, rotaCompanionTv, limpezaCompanion } from "./companion.js";
 
 const DIA = 86400;
 const RETENCAO = 90 * DIA;
@@ -1062,6 +1063,12 @@ export default {
       if (r) return r;
     }
 
+    // Nuvio Companion (Onda 3): rotas publicas/do celular antes do Bearer da TV.
+    if (rota.startsWith("/v1/companion/")) {
+      const r = await rotaCompanionPublica(rota, req, env, { json, erro, agora, corpoLimitado }, limitar);
+      if (r) return r;
+    }
+
     // TRAILER NA SAMSUNG (#136): a pergunta ao IMDb (que exige Referer) e a
     // pagina que embute o YouTube com origem valida. Regras em trailer.js.
     if (rota === "/v1/trailer/imdb" && req.method === "GET") return rotaTrailerImdb(url, fetch, caches.default);
@@ -1146,6 +1153,7 @@ export default {
         if (rota.startsWith("/v1/diario") &&
             cru.length > (rota === "/v1/diario/letterboxd" ? DIARIO_CORPO_MAX_LB : DIARIO_CORPO_MAX))
           return erro("corpo grande", 413);
+        if (rota.startsWith("/v1/companion/") && cru.length > 8192) return erro("corpo grande", 413);
         if (cru) {
           try { corpo = JSON.parse(cru); } catch { return erro("json invalido", 400); }
         }
@@ -1240,6 +1248,10 @@ export default {
     const trv = await rotaTrava(rota, req.method, env, quem, corpo, h, req, { limitar, mesmaConta });
     if (trv) return trv;
 
+    // Nuvio Companion (Onda 3; exige migracao-024).
+    const comp = await rotaCompanionTv(rota, req.method, env, quem, corpo, url, h, limitar);
+    if (comp) return comp;
+
     // Perfil publico, busca, pedidos, bloqueio e atividade (amigos.js).
     const amigos = await rotaAmigos(rota, req.method, env, quem, corpo, h);
     if (amigos) return amigos;
@@ -1273,6 +1285,7 @@ export default {
     // existe e o lote inteiro (90 dias de retencao) falharia junto.
     try { await env.DB.batch(limpezaSala(env, t)); } catch {}
     try { await env.DB.batch(limpezaParear(env, t)); } catch {}
+    try { await env.DB.batch(limpezaCompanion(env, t)); } catch {}
     try { await env.DB.prepare("DELETE FROM ident_hora WHERE hora < ?").bind(t - 30 * 86400).run(); } catch {}
   },
 };
