@@ -65,8 +65,8 @@ const char *i18n(const char *texto) { return texto; }
 Uint32 SDL_GetTicks(void) { return relogio; }
 int SDL_PushEvent(SDL_Event *e) { (void)e; return 1; }
 int ajustes_login_codigo(void) { return 1; }
-void teclado_abrir_com(const char *t, const char *d, int m, const char *a, const char *i) {
-  (void)t; (void)d; (void)m; (void)a; (void)i;
+void teclado_abrir_fluxo00(int tipo, const char *t, const char *d, int m, const char *a, const char *i) {
+  (void)tipo; (void)t; (void)d; (void)m; (void)a; (void)i;
 }
 void teclado_tipo(int tipo) { (void)tipo; }
 void teclado_mascarar(int mascara) { (void)mascara; }

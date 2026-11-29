@@ -43,9 +43,14 @@ int parear_rede_renovar(void) {
   redeFalhou = 0;
   return 1;
 }
-void teclado_abrir_com(const char *titulo, const char *dica, int max, const char *alfa,
-                      const char *inicial) {
-  (void)titulo; (void)dica; (void)max; (void)alfa; (void)inicial;
+void teclado_abrir_fluxo00(int tipo, const char *titulo, const char *dica, int max, const char *alfa,
+                         const char *inicial) {
+  (void)tipo; (void)titulo; (void)dica; (void)max; (void)alfa; (void)inicial;
+}
+int teclado_credencial_ime(void) { return TECLADO_TIPO_TEXTO; }
+int teclado_fluxo00_ativo(void) { return 0; }
+int st_cursor_prefixo(int dono, const char *texto, char *dst, size_t n) {
+  (void)dono; (void)texto; (void)dst; (void)n; return 0;
 }
 void teclado_tipo(int tipo) { (void)tipo; }
 void teclado_mascarar(int mascara) { (void)mascara; }

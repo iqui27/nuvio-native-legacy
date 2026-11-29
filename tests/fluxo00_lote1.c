@@ -81,8 +81,9 @@ const char *parear_rede_pagina(void) { return "example.test/pair"; }
 void parear_rede_esquecer(void) { esquecidos++; }
 int parear_rede_falhou(void) { return 0; }
 int parear_rede_renovar(void) { return 1; }
-void teclado_abrir_com(const char *titulo, const char *dica, int max, const char *alfa,
-                      const char *inicial) {
+void teclado_abrir_fluxo00(int tipo, const char *titulo, const char *dica, int max, const char *alfa,
+                          const char *inicial) {
+  (void)tipo;
   (void)dica; (void)max; (void)alfa; (void)inicial;
   abriuCampo = !strcmp(titulo, "E-mail") ? 1 : !strcmp(titulo, "Senha") ? 2 : -1;
 }
