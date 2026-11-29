@@ -3082,7 +3082,7 @@ static void tocarTrailerCheio(int k) {
       GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
       if (trailer_abrir_trailerio(ci->imdb, ci->tipo, tela, ajustes_trailer_som(), ajuste == TRF_AUTO)) {
         trailerTentado = 1;
-        trailerCartaoPend = k;
+        trailerCartaoPend = ajuste == TRF_AUTO ? k : -1;   // "Trailerio" alone never falls to YouTube
         (void)trailer_sem_fonte();
         return;
       }
