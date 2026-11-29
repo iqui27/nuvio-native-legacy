@@ -24,6 +24,7 @@ import { rotaEuNome, rotaAlcance, rotaEvento, rotaFeed, rotaAmigo, limpezaSocial
          limparNome, avatarPerfilOk, resolverNome, rotaRecResposta } from "./social.js";
 import { rotaEnquete } from "./enquete.js";
 import { rotaCaca } from "./conquista.js";
+import { rotaResenha } from "./resenha.js";
 import { rotaSala, limpezaSala } from "./sala.js";
 import { rotaDiario, DIARIO_CORPO_MAX, DIARIO_CORPO_MAX_LB } from "./diario.js";
 import { rotaTrava, travaRev } from "./trava.js";
@@ -1154,6 +1155,7 @@ export default {
             cru.length > (rota === "/v1/diario/letterboxd" ? DIARIO_CORPO_MAX_LB : DIARIO_CORPO_MAX))
           return erro("corpo grande", 413);
         if (rota.startsWith("/v1/companion/") && cru.length > 8192) return erro("corpo grande", 413);
+        if (rota === "/v1/resenha" && cru.length > 8192) return erro("corpo grande", 413);
         if (cru) {
           try { corpo = JSON.parse(cru); } catch { return erro("json invalido", 400); }
         }
@@ -1244,6 +1246,9 @@ export default {
     // segredo TMDB_KEY para /v1/filmografia).
     const caca = await rotaCaca(rota, req.method, env, quem, corpo, url, h);
     if (caca) return caca;
+    // Resenhas de amigos (resenha.js; exige migracao-025).
+    const resenha = await rotaResenha(rota, req.method, env, quem, corpo, url, h, limitar);
+    if (resenha) return resenha;
     // Trava de serie (trava.js; exige migracao-012).
     const trv = await rotaTrava(rota, req.method, env, quem, corpo, h, req, { limitar, mesmaConta });
     if (trv) return trv;
