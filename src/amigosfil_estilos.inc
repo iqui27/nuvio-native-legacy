@@ -132,13 +132,32 @@ static void afFocar(GfxRect *r, float raio, float f, int foco) {
     if (foco) afFoco = *r;
   }
 }
+static void afVerboCartao(const SvEvento *e, char *dst, size_t tam) {
+  if (!e || !dst || !tam) { if (dst && tam) dst[0] = 0; return; }
+  if (!e->sobreMinhaRec && e->acao == SV_FIM && e->eps > 1) {
+    const char *f = e->reacao == SV_REAC_GOSTOU ? i18n("viu %d episódios e gostou")
+                  : e->reacao == SV_REAC_NAO    ? i18n("viu %d episódios e não gostou")
+                  : i18n("assistiu %d episódios");
+    snprintf(dst, tam, f, e->eps);
+    return;
+  }
+  if (!e->sobreMinhaRec && e->acao == SV_REACAO) {
+    const char *v = e->reacao == SV_REAC_GOSTOU ? i18n("gostou")
+                  : e->reacao == SV_REAC_NAO    ? i18n("não gostou")
+                  : i18n("achou mais ou menos");
+    snprintf(dst, tam, "%s", v);
+    return;
+  }
+  snprintf(dst, tam, "%s", socialvis_verbo(e));
+}
 static void afLegenda(int i, GfxRect r, float alpha) {
   const SvAmigo *a = afAmigo(i);
   const SvEvento *e = afEvento(i);
-  char linha[256], status[160], curto[64];
+  char linha[256], status[160], curto[64], verbo[96];
   if (!a) return;
   socialvis_nome_curto(a->nome, curto, sizeof curto);
-  snprintf(linha, sizeof linha, "%s%s%s", curto, e ? " " : "", e ? socialvis_verbo(e) : "");
+  afVerboCartao(e, verbo, sizeof verbo);
+  snprintf(linha, sizeof linha, "%s%s%s", curto, e ? " " : "", verbo);
   if (ajustes_amigos_estilo() == 4 && e) {
     linha[0] = 0;
     for (int k = 0; k < socialvis_n_amigos(); k++) {
@@ -242,14 +261,15 @@ static void afCartao(int i, GfxRect r, int foco, Uint32 agora) {
     return;
   }
   if (s == 1 && (!e || e->acao != SV_AGORA)) {
-    char linha[256], ep[32], curto[64];
+    char linha[256], ep[32], curto[64], verbo[96];
     socialvis_nome_curto(a->nome, curto, sizeof curto);
     if (f > .01f) {
       svd_superficie(r, raio, 0, 1);
       gfx_foco_placa(r, raio, f, 1);
     }
     svd_rosto((GfxRect){r.x + 16, r.y + (r.h - 48) * .5f, 48, 48}, a, 0, 1, agora);
-    snprintf(linha, sizeof linha, "%s%s%s", curto, e ? " " : "", e ? socialvis_verbo(e) : "");
+    afVerboCartao(e, verbo, sizeof verbo);
+    snprintf(linha, sizeof linha, "%s%s%s", curto, e ? " " : "", verbo);
     afTexto(linha, base.x + 82, base.y + 6, base.w - 96, TXT_CAPTION, 1);
     if (e) {
       socialvis_ep(e, ep, sizeof ep);

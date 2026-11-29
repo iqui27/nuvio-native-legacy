@@ -324,7 +324,7 @@ void  gfx_luz_canto(GfxRect r, float ra, float cx, float cy, float alc,
   (void)r; (void)ra; (void)cx; (void)cy; (void)alc; (void)cr; (void)cg; (void)cb; (void)ca;
 }
 void  ajustes_area_conteudo(float padEsq, float padDir, float *x, float *w) {
-  if (x) *x = 0.0f;
+  if (x) *x = padEsq;
   if (w) *w = 1920.0f - padEsq - padDir;
 }
 int prog_ler(ProgRegistro *saida, int max) { (void)saida; (void)max; return 0; }

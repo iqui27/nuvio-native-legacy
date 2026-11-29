@@ -3268,6 +3268,17 @@ static int heroiCuradoriaIndice(void) {
   return idx;
 }
 
+static int socialRowCols(const Fileira *s) {
+  int nc = amigosfil_n_colunas();
+  if (amigosfil_convite() && s->ini >= 0) {
+    for (int q = 0; q < cat_n_fileiras(); q++) {
+      const CatFileira *cf = cat_fileira(q);
+      if (cf && !strcmp(cf->chave, "social_activity")) { if (cf->n == 0) nc = 0; break; }
+    }
+  }
+  return nc;
+}
+
 static void sincronizarFileiras(void) {
   desc_ocultar_vistos_atualizar();
   unsigned assistiuRev = home_assistiu_passo(SDL_GetTicks());
@@ -4116,8 +4127,13 @@ static void sincronizarFileiras(void) {
     // A fileira e reencontrada pela CHAVE do catalogo, nao pelo indice: uma
     // fileira nova pode entrar no meio (a ordem vem de art/fileiras.txt), e o
     // indice antigo passaria a apontar para outra coisa.
-    for (k = 0; k < nFileiras; k++)
+    for (k = 0; k < nFileiras; k++) {
+      if (fileiras[k].tipo == FILEIRA_SOCIAL) {
+        fileiras[k].n = socialRowCols(&fileiras[k]);
+        fileiras[k].verTudo = 0;
+      }
       cols[k] = fileiras[k].n + (fileiras[k].verTudo ? 1 : 0);
+    }
     focus_iniciar(&foco, nFileiras, cols);
     posAplicarTabela(posViva, nPosViva, posVivaFoco, posVivaCol);
     // Garante que nenhuma fileira com dica nao focavel (acao: nada) fique com
@@ -4281,16 +4297,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
     int focada = !focoHero && foco.fileira == r;
     int c = focada ? foco.coluna : foco.colunaLembrada[r];
     amigosfil_atualizar(dt, focada, &c);
-    int nc = amigosfil_n_colunas();
-    // A FILEIRA DO CATALOGO QUE RESPONDEU VAZIA (estado 1) continua sem
-    // coluna quando nao ha amigo nenhum: o convite so mora no lugar reservado
-    // (ini < 0), e um cabecalho vazio nao recebe foco (tests/fimfileira).
-    if (amigosfil_convite() && fileiras[r].ini >= 0) {
-      for (int q = 0; q < cat_n_fileiras(); q++) {
-        const CatFileira *cf = cat_fileira(q);
-        if (cf && !strcmp(cf->chave, "social_activity")) { if (cf->n == 0) nc = 0; break; }
-      }
-    }
+    int nc = socialRowCols(&fileiras[r]);
     if (fileiras[r].n != nc || fileiras[r].verTudo) {
       fileiras[r].n = nc; fileiras[r].verTudo = 0;
       if (r < FOCUS_MAX_FILEIRAS) foco.nColunas[r] = nc;

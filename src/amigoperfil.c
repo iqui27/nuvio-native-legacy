@@ -17,6 +17,9 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "conquistasarte.h"
 #include "conquistasregra.h"
 #include "plrui.h"
+#undef NV_ESCALA_TELA_ATIVA
+#undef NV_ESCALA_TELA
+#define NV_TXT_TELA
 #include "tela21.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
@@ -743,13 +746,13 @@ static void desenharVisaoPerfil(float cx, float cw, float a, Uint32 agora) {
   // 1. Breadcrumb e barra horizontal de troca rapida.
   {
     TxtLinha p1 = txt_linha(TXT_ILHA_SUB, "Perfil", 160, 159, 166, 255);
-    TxtLinha sep = txt_linha_bruta(TXT_ILHA_SUB, "  \xe2\x80\xba  ", 125, 124, 132, 255);
+    TxtLinha sep = txt_linha_bruta(TXT_ILHA_SUB, "\xe2\x80\xba", 125, 124, 132, 255);
     TxtLinha p2 = txt_linha(TXT_ILHA_SUB, "Amigos", 218, 217, 222, 255);
     txt_desenhar_alpha(p1, cx, 42.0f, a);
-    txt_desenhar_alpha(sep, cx + (float)p1.w, 42.0f, a);
-    txt_desenhar_alpha(p2, cx + (float)p1.w + (float)sep.w, 42.0f, a);
+    txt_desenhar_alpha(sep, cx + (float)p1.w + 10.0f, 42.0f, a);
+    txt_desenhar_alpha(p2, cx + (float)p1.w + 20.0f + (float)sep.w, 42.0f, a);
   }
-  desenharBarraAmigos(cx, 74.0f, cw, a);
+  desenharBarraAmigos(cx, 78.0f, cw - (ajustes_relogio_ligado() ? ANC(132.0f) : 0.0f), a);
   if (!temPerfil) {
     TxtLinha v = txt_linha(TXT_TITULO2, "Perfil indisponível", 240, 240, 244, 255);
     txt_desenhar_alpha(v, cx, 210.0f, a);
@@ -766,18 +769,18 @@ static void desenharVisaoPerfil(float cx, float cw, float a, Uint32 agora) {
     float bxT = cx + cw - wT, bxJ = bxT - 14.0f - wJ, by = 141.0f;
     svd_avatar(avR, perf.a.avatar, perf.a.nome, perf.a.id, a);
     if (perf.a.agora) svd_ponto_vivo(avR.x + 68.0f, avR.y + 68.0f, 12.0f, 3.0f, a, agora);
-    txt_desenhar_alpha(nm, cx + 96.0f, 130.0f, a);
+    txt_desenhar_alpha(nm, cx + 96.0f, 126.0f, a);
     if (perf.a.selo[0]) {
       const char *sl = !strcmp(perf.a.selo, "criador") ? i18n("Criador") : perf.a.selo;
       TxtLinha ls = txt_linha_bruta(TXT_ILHA_HORA, sl, 245, 224, 165, 255);
-      GfxRect sr = { cx + 96.0f + (float)nm.w + 14.0f, 141.0f, (float)ls.w + 20.0f, 26.0f };
+      GfxRect sr = { cx + 96.0f + (float)nm.w + 14.0f, 138.0f, (float)ls.w + 20.0f, 26.0f };
       gfx_cor(sr, 0.5f, ar, ag, ab, 0.18f * a);
       gfx_anel(sr, 0.5f, ar, ag, ab, 0.45f * a, 1.0f);
       txt_desenhar_alpha(ls, sr.x + 10.0f, sr.y + (sr.h - (float)ls.h) * 0.5f, a);
     }
     desdeTexto(subHero, sizeof subHero);
     ds = txt_linha_corta_bruta(TXT_ILHA_SUB, subHero, 172, 171, 178, 255, bxJ - (cx + 112.0f));
-    txt_desenhar_alpha(ds, cx + 96.0f, 181.0f, a);
+    txt_desenhar_alpha(ds, cx + 96.0f, 190.0f, a);
     plrui_botao(bxJ, by, "Assistir Juntos", "aj_users", apFocoHero[0], a);
     ponteiro_alvo(bxJ, by, wJ, 60.0f, ponteiroFocar, ponteiroAtivar, AP_F_HERO, 0);
     plrui_botao(bxT, by, "Travar série", "aj_lock", apFocoHero[1], a);
@@ -922,11 +925,13 @@ static void desenharVisaoReviews(float cx, float cw, float a) {
   // 2. Esquerda: arte do titulo em destaque.
   {
     GfxRect arR = { cx, cardY, artW, 740.0f };
-    const char *img = ind.arte[0] ? ind.arte : ind.poster;
+    const char *img = ind.poster[0] ? ind.poster : ind.arte;
     GLuint tex = img[0] ? tex_obter_larg(img, arR.w) : 0;
     float raio = 20.0f / arR.h;
     if (tex) {
+      gfx_card_forcar_cover_atual = 1.0f;
       svd_poster(arR, img, raio, a);
+      gfx_card_forcar_cover_atual = 0.0f;
       gfx_veu_base(arR, raio, 0.68f, 0.94f * a);
     } else {
       desenharCartazTipografico(arR, ind.titulo[0] ? ind.titulo : shortNome,
@@ -1060,6 +1065,7 @@ static void desenharVisaoReviews(float cx, float cw, float a) {
 void amigoperfil_desenhar(Uint32 agora) {
   float a = anim_clamp(entrada, 0.0f, 1.0f), cx, cw;
   if (a <= 0.01f) return;
+  TXT_INI();
   gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0, 0.039f, 0.039f, 0.051f, 0.96f * a);
   t21_inicio(&cx, &cw);
   if (apVisao) desenharVisaoReviews(cx, cw, a);
@@ -1067,6 +1073,7 @@ void amigoperfil_desenhar(Uint32 agora) {
   {
     const char *keys[] = {"OK", "Voltar"};
     const char *lbls[] = {"Selecionar", apVisao ? "Voltar ao perfil" : "Voltar"};
-    plrui_dicas(keys, lbls, 2, cx + cw, 1004.0f, 1, a);
+    plrui_dicas(keys, lbls, 2, cx + cw, NV_TELA_H - ANC(76.0f), 1, a);
   }
+  TXT_FIM();
 }

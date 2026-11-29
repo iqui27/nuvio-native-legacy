@@ -67,7 +67,7 @@ __attribute__((weak)) const CatItem *cat_item(int idx) { (void)idx; return NULL;
 
 #define Q_W              1920.0f
 #define Q_H              1080.0f
-#define MG               148.0f
+#define MG               0.0f
 #define ABRIR_MS         320.0f
 #define FECHAR_MS        180.0f
 #define PILULA_H          54.0f
@@ -433,14 +433,10 @@ static void garantir_rail_card_visivel(int m) {
 #define RODAPE_H  56.0f
 
 static void origem(void) {
-  int gw, gh;
-  float k;
   t21_inicio(&ox, &largura);
   colunas = 3; linhasVis = 3;
   gradeW = largura - COL_W - 40.0f;
-  gfx_tamanho_tela(&gw, &gh);
-  k = gfx_escala();
-  oy = (float)gh / (k > 0.0f ? k : 1.0f) * 0.5f - Q_H * 0.5f;
+  oy = 0.0f;
 }
 
 static GfxRect em(float x, float y, float w, float h) {
@@ -467,9 +463,9 @@ static GfxRect r_voltar(void) {
 static GfxRect r_hub_seg(int s) {
   const char *lblJ = i18n("Jornadas");
   const char *lblC = i18n("Conquistas");
-  float wJ = txt_largura(TXT_ILHA_SEG, lblJ) + 40.0f;
-  float wC = txt_largura(TXT_ILHA_SEG, lblC) + 40.0f;
-  float tot = wJ + wC + 12.0f;
+  float wJ = larg_pilula(lblJ, NULL);
+  float wC = larg_pilula(lblC, NULL);
+  float tot = wJ + wC + 8.0f;
   float x0 = MG + largura - tot;
   if (s == HUB_JORNADAS) return em(x0, ANC(132.0f), wJ, PILULA_H);
   return em(x0 + wJ + 8.0f, ANC(132.0f), wC, PILULA_H);
@@ -538,14 +534,14 @@ static GfxRect r_decada_btn(int d) {
 
 static GfxRect r_fechar(void) {
   float w = fminf(920.0f, largura - 120.0f), h = 680.0f;
-  float x0 = MG + (largura - w) * 0.5f, y0 = (Q_H - h) * 0.5f;
+  float x0 = MG + (largura - w) * 0.5f, y0 = (NV_TELA_H - h) * 0.5f;
   float bw = larg_pilula(i18n("Fechar"), NULL);
   return em(x0 + w - 40.0f - bw, y0 + 36.0f, bw, PILULA_H);
 }
 
 static GfxRect r_trilha(void) {
   float w = fminf(920.0f, largura - 120.0f), h = 680.0f;
-  float x0 = MG + (largura - w) * 0.5f, y0 = (Q_H - h) * 0.5f;
+  float x0 = MG + (largura - w) * 0.5f, y0 = (NV_TELA_H - h) * 0.5f;
   float rx = x0 + 340.0f, rw = w - 380.0f;
   return em(rx, y0 + h - 94.0f, fminf(340.0f, rw), PILULA_H);
 }
@@ -613,13 +609,13 @@ static GfxRect r_sug(int i) {
 }
 
 static GfxRect r_mod_fechar(void) {
-  float x0 = (Q_W - 960.0f) * 0.5f, y0 = 136.0f;
+  float x0 = (largura - 960.0f) * 0.5f, y0 = (NV_TELA_H - 640.0f) * 0.5f;
   float bw = larg_pilula(i18n("Fechar"), NULL);
   return em(x0 + 960.0f - 32.0f - bw, y0 + 28.0f, bw, 50.0f);
 }
 
 static GfxRect r_mod_item(int slot) {
-  float x0 = (Q_W - 960.0f) * 0.5f, y0 = 136.0f;
+  float x0 = (largura - 960.0f) * 0.5f, y0 = (NV_TELA_H - 640.0f) * 0.5f;
   return em(x0 + 32.0f, y0 + 104.0f + (float)slot * 84.0f, 896.0f, 72.0f);
 }
 
@@ -1515,7 +1511,7 @@ static void desenha_jornadas_hub(float a) {
 
   // Faixa de acoes ("Em andamento  < 1 / N >"  |  "+ Cacar pessoa" "+ Nova trilha / Colecao")
   texto(TXT_ILHA_TITULO, i18n(cn > 0 ? "Em andamento" : "Pelo seu Diário"),
-        MG + ox, JOR_BAR_Y + oy + 8.0f, 240.0f, PRI, a);
+        MG + ox, JOR_BAR_Y + oy + 8.0f, cn > 1 ? 218.0f : 560.0f, PRI, a);
   if (cn > 1) {
     GfxRect antR = r_jor_ant(), proxR = r_jor_prox();
     char pag[36];
@@ -1687,8 +1683,8 @@ static void desenha_jornadas_hub(float a) {
   }
 
   if (modalNova) {
-    gfx_cor((GfxRect){ ox, oy, Q_W, Q_H }, 0, 0.04f, 0.05f, 0.07f, 0.72f * a);
-    GfxRect mr = em((Q_W - 960.0f) * 0.5f, 136.0f, 960.0f, 640.0f);
+    gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0, 0.04f, 0.05f, 0.07f, 0.72f * a);
+    GfxRect mr = em((largura - 960.0f) * 0.5f, (NV_TELA_H - 640.0f) * 0.5f, 960.0f, 640.0f);
     plrui_material(mr, T21_R_SHEET, 1, a);
     texto(TXT_ILHA_TITULO, i18n("Nova trilha ou coleção"), mr.x + 32.0f, mr.y + 34.0f, 640.0f, PRI, a);
     GfxRect fc = r_mod_fechar();
@@ -1790,9 +1786,9 @@ static void desenha_detalhe(float a) {
   if (detIdx < 0 || detIdx >= st.n) return;
   const CqEntrada *e = &st.e[detIdx];
   float p = anim_suave(detP), sc = 0.96f + 0.04f * p, cA = a * p;
-  gfx_cor((GfxRect){ ox, oy, Q_W, Q_H }, 0, 0.055f, 0.06f, 0.07f, 0.72f * cA);
+  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0, 0.055f, 0.06f, 0.07f, 0.72f * cA);
   float w = fminf(920.0f, largura - 120.0f), h = 680.0f;
-  float x0 = ox + MG + (largura - w) * 0.5f, y0 = oy + (Q_H - h) * 0.5f;
+  float x0 = ox + MG + (largura - w) * 0.5f, y0 = oy + (NV_TELA_H - h) * 0.5f;
   gfx_transformar(x0 + w * 0.5f, y0 + h * 0.5f, sc, 0, 0);
   GfxRect m = { x0, y0, w, h };
   plrui_material(m, T21_R_SHEET, 1, cA);
@@ -2159,7 +2155,7 @@ void conquistas_aviso_desenhar(void) {
   TXT_INI();
   ESCALA_SE_COUBER_INI(Q_W, Q_H);
   origem();
-  x = 120.0f; y = Q_H - 72.0f - 156.0f;
+  x = 16.0f; y = Q_H - 72.0f - 156.0f;
   r = em(x, y, 820.0f, 156.0f);
   t21_ilha(r, T21_R_SHEET, a);
 
