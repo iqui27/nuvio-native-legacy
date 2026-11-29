@@ -302,6 +302,7 @@ def teste_formato_composto_contexto_lexico(tmp):
         '  snprintf(id, n, "seguro:%d:%s", sessao, "perfil");\n  snprintf(id, n, "%s|%s", sessao, "perfil");\n'
         "  // txt_linha(TXT_X, ling_nome(c));\n"
         '  static const char *exemplo = "ling_nome(c)";\n'
+        '  snprintf(id, n, "%s %s", "[abrir-diag]", ling_nome(c));\n'
         "}\n")
     alvo.write_text(bruto, encoding="utf-8")
     base = commit_fixture(repo)

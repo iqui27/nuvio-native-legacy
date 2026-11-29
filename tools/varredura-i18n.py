@@ -386,7 +386,8 @@ def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome
         if RE_I18N_ANTES.search(pedaco):
             continue
         ctx = ctx_fn(scan, m.start())
-        if re_desenho.search(ctx) or re_nao_e_tela.search(ctx):
+        ctx_original = ctx_fn(sem_comentarios(txt), m.start())
+        if re_desenho.search(ctx) or re_nao_e_tela.search(ctx_original):
             continue
         ln = linha_de(m.start())
         if f"{nome_arq}:{ln}" in IGNORAR_FUNCAO:
