@@ -450,49 +450,70 @@ static void lg_painel_stremio(float x, float y, float w, float ph, ImpfEstado e,
       // do painel, frases no corpo menor e a espera curta; o QR fica com a
       // altura que sobra.
       float ky, fixo, g = 12.0f, topo = 44.0f, base = 24.0f;
+      int semQr = 0, codL = 1;
+      char cod1[16] = "", cod2[16] = "";
       static const float VAO[] = { 12.0f, 8.0f, 6.0f }, TOPO[] = { 44.0f, 36.0f, 28.0f }, BASE[] = { 24.0f, 20.0f, 16.0f };
       if (e != IMPF_OK) espera = i18n("Esperando o celular");
       // Alturas medidas com as linhas efetivas (traducao e escala de texto);
       // o respiro encolhe em degraus (vaos, topo, base, e por fim a margem
-      // lateral, que tambem tira linhas) ate o QR ter 120, nunca abaixo de 96.
-      for (int m = 0; m < 2; m++) {
-        cx = x + (m ? 28.0f : 44.0f); cw = w - 2.0f * (cx - x);
-        eH = fmaxf(30.0f, txt_bloco(TXT_ILHA_SUB, espera, 0, 0, 0, 0, 0, cw - 80.0f, 28.0f, 0, 0));
-        kH = kW <= cw ? 30.0f : txt_bloco(T21_KICKER, up, 0, 0, 0, 0, 0, cw, 30.0f, 0, 0);
-        aH = txt_bloco(TXT_ILHA_SUB, aponte, 0, 0, 0, 0, 0, cw, 28.0f, 0, 0);
-        lH = txt_bloco(TXT_ILHA_SUB, digite, 0, 0, 0, 0, 0, cw, 28.0f, 0, 0);
-        uH = lg_url_quebrada(TXT_ILHA_SUB, ultimoLink, 0, 0, cw, 28.0f, 0);
-        trk = 4.0f; codW = txt_tracking(TXT_V2_TIT, cod, 0, 0, 0, -1, 0, 0, trk);
-        if (codW > cw) { trk = 0.0f; codW = txt_tracking(TXT_V2_TIT, cod, 0, 0, 0, -1, 0, 0, 0.0f); }
-        for (int n = 0; n < 3; n++) {
-          g = VAO[n]; topo = TOPO[n]; base = BASE[n];
-          fixo = kH + g + g + aH + g + lH + uH + g + 48.0f + g + eH;
-          lado = fminf(fminf(300.0f, cw), ph - topo - base - fixo);
-          if (lado >= 120.0f) break;
+      // lateral, que tambem tira linhas) ate o QR ter 120. O QR nunca passa do
+      // que sobra: abaixo de 96 ele nao e legivel e sai, junto com a frase da
+      // camera; codigo, endereco e espera ficam inteiros.
+      for (int s = 0; s < 2; s++) {
+        float sobra = 0.0f;
+        for (int m = 0; m < 2; m++) {
+          cx = x + (m ? 28.0f : 44.0f); cw = w - 2.0f * (cx - x);
+          eH = fmaxf(30.0f, txt_bloco(TXT_ILHA_SUB, espera, 0, 0, 0, 0, 0, cw - 80.0f, 28.0f, 0, 0));
+          kH = kW <= cw ? 30.0f : txt_bloco(T21_KICKER, up, 0, 0, 0, 0, 0, cw, 30.0f, 0, 0);
+          aH = txt_bloco(TXT_ILHA_SUB, aponte, 0, 0, 0, 0, 0, cw, 28.0f, 0, 0);
+          lH = txt_bloco(TXT_ILHA_SUB, digite, 0, 0, 0, 0, 0, cw, 28.0f, 0, 0);
+          uH = lg_url_quebrada(TXT_ILHA_SUB, ultimoLink, 0, 0, cw, 28.0f, 0);
+          trk = 4.0f; codW = txt_tracking(TXT_V2_TIT, cod, 0, 0, 0, -1, 0, 0, trk);
+          if (codW > cw) { trk = 0.0f; codW = txt_tracking(TXT_V2_TIT, cod, 0, 0, 0, -1, 0, 0, 0.0f); }
+          codL = 1;
+          if (codW > cw && strchr(cod, ' ')) {   // "K7Q X2M" em duas linhas, sem encolher o corpo
+            size_t c = (size_t)(strchr(cod, ' ') - cod);
+            snprintf(cod1, sizeof cod1, "%.*s", (int)c, cod); snprintf(cod2, sizeof cod2, "%s", cod + c + 1);
+            trk = 4.0f; codL = 2;
+            codW = fmaxf(txt_tracking(TXT_V2_TIT, cod1, 0, 0, 0, -1, 0, 0, trk), txt_tracking(TXT_V2_TIT, cod2, 0, 0, 0, -1, 0, 0, trk));
+          }
+          for (int n = 0; n < 3; n++) {
+            g = VAO[n]; topo = TOPO[n]; base = BASE[n];
+            fixo = kH + g + lH + uH + g + 48.0f * codL + g + eH + (s ? 0.0f : g + aH + g);
+            sobra = ph - topo - base - fixo;
+            lado = s ? 0.0f : fminf(fminf(300.0f, cw), sobra);
+            if (s ? sobra >= 0.0f : lado >= 120.0f) break;
+          }
+          if (s ? sobra >= 0.0f : lado >= 96.0f) break;
         }
-        if (lado >= 96.0f) break;
+        if (s || lado >= 96.0f) break;
+        semQr = 1;
       }
-      if (lado < 96.0f) lado = 96.0f;
       ky = y + topo;
       if (kW <= cw) lg_kicker("Conta Stremio · pelo celular", cx, ky, a);
       else txt_bloco(T21_KICKER, up, 150, 156, 168, cx, ky, cw, 30.0f, a, 0);
       CM_TESTE_CAIXA("kicker", cx, ky, fminf(kW, cw), kH);
-      qy = ky + kH + g;
-      celb_qr_desenhar_lado(ultimoLink, cx, qy, lado, a);
-      CM_TESTE_CAIXA("qr", cx, qy, lado, lado);
-      sy = qy + lado + g;
-      txt_bloco(TXT_ILHA_SUB, aponte, 220, 224, 230, cx, sy, cw, 28.0f, a, 0);
-      CM_TESTE_CAIXA("aponte", cx, sy, cw, aH);
-      sy += aH + g;
+      sy = qy = ky + kH + g;
+      if (!semQr) {
+        celb_qr_desenhar_lado(ultimoLink, cx, qy, lado, a);
+        CM_TESTE_CAIXA("qr", cx, qy, lado, lado);
+        sy = qy + lado + g;
+        txt_bloco(TXT_ILHA_SUB, aponte, 220, 224, 230, cx, sy, cw, 28.0f, a, 0);
+        CM_TESTE_CAIXA("aponte", cx, sy, cw, aH);
+        sy += aH + g;
+      }
       txt_bloco(TXT_ILHA_SUB, digite, 150, 156, 168, cx, sy, cw, 28.0f, a, 0);
       CM_TESTE_CAIXA("digite", cx, sy, cw, lH);
       sy += lH;
       lg_url_quebrada(TXT_ILHA_SUB, ultimoLink, cx, sy, cw, 28.0f, a);
       CM_TESTE_CAIXA("endereco", cx, sy, cw, uH);
       sy += uH + g;
-      txt_tracking(TXT_V2_TIT, cod, 248, 249, 252, cx, sy, a, trk);
-      CM_TESTE_CAIXA("codigo", cx, sy, codW, 48.0f);
-      sy += 48.0f + g;
+      if (codL == 2) {
+        txt_tracking(TXT_V2_TIT, cod1, 248, 249, 252, cx, sy, a, trk);
+        txt_tracking(TXT_V2_TIT, cod2, 248, 249, 252, cx, sy + 48.0f, a, trk);
+      } else txt_tracking(TXT_V2_TIT, cod, 248, 249, 252, cx, sy, a, trk);
+      CM_TESTE_CAIXA("codigo", cx, sy, codW, 48.0f * codL);
+      sy += 48.0f * codL + g;
       lg_espera_em(cx, sy, cw, espera, a);
       return;
     }

@@ -194,9 +194,10 @@ static void layout_passos(const char *onde, int specEsperada) {
 }
 
 // PNG do quadro atual (o drawable inteiro), para conferir a composicao.
+static int calarPng;   // matriz de todos os idiomas: mede sem gravar imagem
 static void salvar_png(const char *nome) {
   char caminho[1024];
-  if (!saida) return;
+  if (!saida || calarPng) return;
   SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, telaW, telaH, 32, SDL_PIXELFORMAT_ABGR8888);
   assert(s);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -272,6 +273,19 @@ static void caixas_stremio(const char *nome) {
     }
   }
   if (!comecar_teste_spec() && r[0].w < 900.0f * gfx_escala_tela_txt() && !temEndereco) FALHA("%s: painel estreito sem o endereco medido", nome);
+  {
+    int temCodigo = 0, temQr = 0;
+    for (int i = 1; i < q; i++) {
+      if (!strcmp(n[i], "codigo")) temCodigo = 1;
+      if (!strcmp(n[i], "qr")) {
+        temQr = 1;
+        // QR menor que 96 nao le; o piso antigo forcava 96 por cima do orcamento.
+        if (r[i].w < 96.0f - .5f || fabsf(r[i].w - r[i].h) > .5f) FALHA("%s: QR ilegivel %.1fx%.1f", nome, r[i].w, r[i].h);
+      }
+    }
+    if (!comecar_teste_spec() && !temCodigo) FALHA("%s: painel do Stremio sem o codigo", nome);
+    if (!temQr) printf("stremio: %s sem QR (codigo e endereco inteiros)\n", nome);
+  }
   printf("stremio: %s %d caixas, painel %.0fx%.0f\n", nome, q, r[0].w, r[0].h);
 }
 
@@ -338,17 +352,17 @@ static void layout(void) {
         if (ESCALAS[i] == 1.3f) {
           // Traducoes longas no mesmo 130%: o painel apertado recalcula com as
           // linhas efetivas de cada idioma (o frances estourava a espera).
-          static const struct { int id; const char *cod; } LONGAS[] = {
-            { IDIOMA_FR, "fr" }, { IDIOMA_DE, "de" }, { IDIOMA_RU, "ru" }, { IDIOMA_EL, "el" },
-          };
-          for (unsigned l = 0; l < sizeof LONGAS / sizeof *LONGAS; l++) {
+          // Todos os idiomas medem; fr/de/ru/el tambem gravam a imagem.
+          for (int l = 0; l < IDIOMA_N; l++) {
             char aj[32];
-            snprintf(aj, sizeof aj, "idioma %d\n", LONGAS[l].id);
+            snprintf(aj, sizeof aj, "idioma %d\n", l);
             ajustes_com(aj);
             aplicar_tela(TELAS[t].w, TELAS[t].h, TELAS[t].desktop);   // os ajustes recarregados voltam a tela
             gfx_escala_txt_definir(1.3f);
-            snprintf(onde, sizeof onde, "%s-130-%s", TELAS[t].nome, LONGAS[l].cod);
+            snprintf(onde, sizeof onde, "%s-130-%s", TELAS[t].nome, idioma_iso(l));
+            calarPng = !(l == IDIOMA_FR || l == IDIOMA_DE || l == IDIOMA_RU || l == IDIOMA_EL);
             passo2_estreito(onde, TELAS[t].w < TELAS[t].h);
+            calarPng = 0;
           }
           ajustes_com("idioma 0\n");
           aplicar_tela(TELAS[t].w, TELAS[t].h, TELAS[t].desktop);
@@ -359,6 +373,29 @@ static void layout(void) {
     printf("layout: %s (drawable %dx%d, layout %.0fx%.0f) dentro da tela\n", TELAS[t].nome, telaW, telaH,
            (double)NV_LAYOUT_REAL_W, (double)NV_LAYOUT_REAL_H);
   }
+#ifdef NV_DESKTOP_UI
+  // Janelas fora da matriz de layout (o app nao impoe minimo): o painel do
+  // Stremio na escala maxima, em todos os idiomas. 900x900 com grego deixava
+  // 73,5 para o QR e o piso de 96 empurrava a espera para fora.
+  {
+    static const struct { int w, h; const char *nome; } EXTRAS[] = {
+      { 900, 900, "desktop-900x900" }, { 800, 600, "desktop-800x600" },
+    };
+    for (unsigned t = 0; t < sizeof EXTRAS / sizeof *EXTRAS; t++)
+      for (int l = 0; l < IDIOMA_N; l++) {
+        char aj[32];
+        snprintf(aj, sizeof aj, "idioma %d\n", l);
+        ajustes_com(aj);
+        aplicar_tela(EXTRAS[t].w, EXTRAS[t].h, 1);
+        gfx_escala_txt_definir(1.3f);
+        snprintf(onde, sizeof onde, "%s-130-%s", EXTRAS[t].nome, idioma_iso(l));
+        calarPng = !(l == IDIOMA_FR || l == IDIOMA_EL);
+        passo2_estreito(onde, 0);
+        calarPng = 0;
+      }
+    ajustes_com("idioma 0\n");
+  }
+#endif
   gfx_escala_txt_definir(1);
 #else
   for (unsigned i = 0; i < sizeof ESCALAS / sizeof *ESCALAS; i++) {

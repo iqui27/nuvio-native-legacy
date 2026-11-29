@@ -113,10 +113,13 @@ static char  ultimoCodigo[24], ultimoLink[200];
 // O QR e o codigo do Stremio so valem na espera ativa: na saida dela (erro,
 // cancelado, pronto) o cache e a textura somem, e nenhum painel desenha um
 // codigo morto nem "Esperando o celular".
+static void soltar_codigo_stremio(void) {
+  if (ultimoCodigo[0] || ultimoLink[0]) celb_qr_soltar();
+  ultimoCodigo[0] = ultimoLink[0] = 0;
+}
 static int codigo_stremio_ativo(void) {
   if (importarfluxo_fonte() != IMPF_STREMIO || importarfluxo_estado() != IMPF_ESPERA) {
-    if (ultimoCodigo[0] || ultimoLink[0]) celb_qr_soltar();
-    ultimoCodigo[0] = ultimoLink[0] = 0;
+    soltar_codigo_stremio();
     return 0;
   }
   if (!importarfluxo_codigo()[0] && ultimoCodigo[0]) celb_qr_soltar();   // tentativa nova, codigo ainda nao veio
@@ -262,7 +265,7 @@ static int foco_padrao(void) {
 static void ir_passo(int p) {
   int voltando = p < passo;
   focoAnterior[passo] = foco;
-  if (p != passo) importarfluxo_cancelar();
+  if (p != passo) { importarfluxo_cancelar(); soltar_codigo_stremio(); }   // Pular este passo: o QR sai junto
   passo = p < 0 ? 0 : p >= PASSOS ? PASSOS - 1 : p;
   foco = voltando ? focoAnterior[passo] : foco_padrao();
   pagina = tempoPasso = 0;
