@@ -220,8 +220,9 @@ int  sync_addons_fora(void);
 // account. sync_escoar_progresso waits up to `ms` for that upload, then
 // sync_encerrar cancels what is left and joins every worker.
 void sync_parar_fundo(void);
-// webOS: 1 when the exit left a worker behind (blocked past the wait, in the
-// firmware's DNS for example). 0 elsewhere.
+// webOS: the workers the exit left behind (blocked past the wait, in the
+// firmware's DNS for example): bit 1 the account worker, bit 2 the progress
+// upload. 0 elsewhere.
 int  sync_saida_abandonou(void);
 void sync_escoar_progresso(unsigned ms);
 void sync_encerrar(void);
