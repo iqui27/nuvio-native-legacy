@@ -53,8 +53,9 @@ Skip only items falling into these explicit exclusions (report them under **In p
 ## 3. Rank candidate next actions
 Evaluate all non-excluded candidates in strict priority order:
 1. **Priority boost (`devin: ready`):** any PR or issue explicitly labeled `devin: ready` (optional boost, never required).
-2. **Collision-free open PRs on `integracao/2.1`:** infra, `tools/run-gates.py`, config/docs, or isolated non-UI C bugfixes/backports that need rebase/conflict resolution, gate fixes, or objective review follow-up; use step 3's details rather than `mergeStateStatus` alone, and treat passing checks plus resolved threads as readiness evidence after repair rather than eligibility gates.
-3. **Collision-free open issues targeting `integracao/2.1`:** scoped C bugfixes, backports, or tests fully verifiable on Linux/macOS (`tools/run-gates.py`) without physical TV hardware.
+2. **Collision-free merge-ready open PRs on `integracao/2.1`:** eligible PRs whose checks pass and whose review threads are resolved; prepare them for integration even when `devin: ready` is absent.
+3. **Collision-free repairable open PRs on `integracao/2.1`:** infra, `tools/run-gates.py`, config/docs, or isolated non-UI C bugfixes/backports that need rebase/conflict resolution, gate fixes, or objective review follow-up; use step 3's details rather than `mergeStateStatus` alone, and treat passing checks plus resolved threads as readiness evidence after repair rather than eligibility gates.
+4. **Collision-free open issues targeting `integracao/2.1`:** scoped C bugfixes, backports, or tests fully verifiable on Linux/macOS (`tools/run-gates.py`) without physical TV hardware.
 
 ## 4. Output & execution handoff
 - Summarize concisely in 3 blocks: **Recently landed on `integracao/2.1`**, **In progress / Skipped (avoided collisions)**, and **Recommended / Active next step**.
