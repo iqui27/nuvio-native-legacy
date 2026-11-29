@@ -1877,17 +1877,21 @@ void cat_salvar_progresso(int indice, double posSeg, double durSeg) {
 
 int cat_salvar_progresso_ep(int indice, double posSeg, double durSeg, int temporada, int episodio,
                              int tocou) {
+  char videoId[64] = "";
   indice = normalizarIndice(indice);
   if (indice < 0 || !itens[indice].imdb[0]) return 0;
   // O arquivo e de progresso.c: chave igual a do web, pendente, com hora. O
-  // imdb do item pode vir composto ("tt123:4:9", itens do Trakt) — a funcao
-  // corta e usa o episodio explicito quando ha.
+  // Mantem a identidade da serie em content_id/progress_key e persiste o
+  // video_id publicado do episodio como campo separado.
   // PERSONAL SERVER ITEMS never enter the Nuvio account progress: the
   // server's own check-ins (jellyfin.c) are their authority, and an opaque
   // server id would sync to every device of the account. The card still
   // shows the new position in this session.
   if (jfid_e(itens[indice].imdb)) { cat_aplicar_progresso(indice, posSeg, durSeg, temporada, episodio); return 1; }
-  if (!prog_gravar_local(itens[indice].imdb, temporada, episodio, posSeg, durSeg, tocou)) return 0;
+  if (episodio > 0) cat_id_stream(indice, temporada, episodio, videoId, sizeof videoId);
+  if (!prog_gravar_local_video(itens[indice].imdb, temporada, episodio,
+                               posSeg, durSeg, tocou,
+                               videoId[0] ? videoId : NULL)) return 0;
   cat_aplicar_progresso(indice, posSeg, durSeg, temporada, episodio);
   return 1;
 }
@@ -2075,7 +2079,7 @@ int cat_episodios_copiar_token(int item, CatEp *out, int n, CatEpToken token) {
   return ok;
 }
 
-int cat_id_stream(int indiceItem, int t, int e, char *dst, unsigned tam) {
+static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigned tam) {
   const CatItem *c = cat_item(indiceItem);
   char base[96];
   int i, n;
@@ -2104,6 +2108,23 @@ int cat_id_stream(int indiceItem, int t, int e, char *dst, unsigned tam) {
   }
   snprintf(dst, tam, "%s:%d:%d", base, t, e);
   return 1;
+}
+
+int cat_id_stream(int indiceItem, int t, int e, char *dst, unsigned tam) {
+  int ok;
+  catTravar();
+  ok = cat_id_stream_locked(indiceItem, t, e, dst, tam);
+  pthread_mutex_unlock(&pubTrava);
+  return ok;
+}
+
+int cat_id_stream_por_id(const char *id, int t, int e, char *dst, unsigned tam) {
+  int indice, ok;
+  catTravar();
+  indice = id && *id ? cat_indice_titulo(id, -1) : -1;
+  ok = indice >= 0 ? cat_id_stream_locked(indice, t, e, dst, tam) : 0;
+  pthread_mutex_unlock(&pubTrava);
+  return ok;
 }
 
 static int episodioFaixaValidaEx(int indice, const char *id, int exigirFinal) {
@@ -2950,7 +2971,7 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
     memmove(novas + 1, novas, sizeof *novas * (size_t)nv);
     memset(&novas[0], 0, sizeof novas[0]);
     snprintf(novas[0].chave,  sizeof novas[0].chave,  "continue_watching");
-    snprintf(novas[0].titulo, sizeof novas[0].titulo, "Continuar assistindo");
+    snprintf(novas[0].titulo, sizeof novas[0].titulo, "%s", i18n("Continuar assistindo"));
     snprintf(novas[0].tipo,   sizeof novas[0].tipo,   "movie");
     novas[0].ini = 0; novas[0].n = qtd;
     nv++;

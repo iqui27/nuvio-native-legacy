@@ -46,6 +46,9 @@ const char *desc_genero_pt(const char *g) { return g; }
 int prog_gravar_local(const char *imdb, int t, int e, double p, double d, int tocou) {
   (void)imdb; (void)t; (void)e; (void)p; (void)d; (void)tocou; return 0;
 }
+int prog_gravar_local_video(const char *imdb, int t, int e, double p, double d, int tocou, const char *videoId) {
+  (void)videoId; return prog_gravar_local(imdb, t, e, p, d, tocou);
+}
 // Um registro de progresso, para a aplicacao do disco ter o que fazer em cada
 // troca (e o caminho de aplicarUm que o TSAN tambem pegou).
 int prog_ler(ProgRegistro *saida, int max) {

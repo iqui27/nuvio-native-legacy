@@ -108,6 +108,12 @@ int main(void) {
   confere("Sáb", "Sat");
   confere("Mostrar \"Continuar assistindo\"", "Show \"Continue Watching\"");
 
+  lg = IDIOMA_IT;
+  confere("Continuar assistindo", "Continua a guardare");
+  confere("Buscando miniaturas", "Caricamento delle miniature");
+  confere("Este título não tem miniaturas", "Questo titolo non ha miniature");
+  lg = IDIOMA_EN;
+
   // Os selos da guia parental: nao sao literais no ponto de desenho (vem de
   // parental_rotulo/parental_gravidade), entao a varredura estatica nao os
   // cobre. Ficaram em portugues ate a v1.0.35 por isso.
