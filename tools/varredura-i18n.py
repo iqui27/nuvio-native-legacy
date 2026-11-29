@@ -247,9 +247,14 @@ RE_DESENHO = re.compile(
 RE_I18N = re.compile(r"(?<![A-Za-z0-9_])i18n\s*\(\s*$")
 
 # Percentual literal ("85% a 130%") nao e formato de printf. So trate como
-# formato quando houver um especificador real colado ao '%'.
+# formato quando houver um especificador real. O ramo com espaco exige largura,
+# precisao ou tamanho; sem isso, "50% de" viraria um falso "% d".
 RE_FORMATO_PRINTF = re.compile(
-    r"%(?:\d+\$)?[-+0#]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|ll|[hljztL])?[diuoxXfFeEgGaAcCsSpn]"
+    r"%(?:\d+\$)?(?:"
+    r"[-+0#]*(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|ll|[hljztL])?[diuoxXfFeEgGaAcCsSpn]"
+    r"|[-+0#]*\s+(?=(?:\d|\.|\*|hh|ll|[hljztL]))"
+    r"(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|ll|[hljztL])?[diuoxXfFeEgGaAcCsSpn]"
+    r")"
 )
 
 RE_NAO_E_TELA = re.compile(

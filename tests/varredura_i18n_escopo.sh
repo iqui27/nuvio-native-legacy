@@ -16,6 +16,14 @@ RAIZ = Path.cwd()
 spec = importlib.util.spec_from_file_location("gates", RAIZ / "tools/run-gates.py")
 gates = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gates)
+spec_v = importlib.util.spec_from_file_location("varredura", RAIZ / "tools/varredura-i18n.py")
+varredura = importlib.util.module_from_spec(spec_v)
+spec_v.loader.exec_module(varredura)
+
+for formato in ("% .1f", "%.f", "%.*s"):
+    assert varredura.RE_FORMATO_PRINTF.search(formato), formato
+for literal in ("Texto de 85% a 130%", "100% de desconto", "Tamanho de até 300%."):
+    assert not varredura.RE_FORMATO_PRINTF.search(literal), literal
 
 
 def git(repo, *args):
