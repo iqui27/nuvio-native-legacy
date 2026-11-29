@@ -92,6 +92,8 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "plrui.h"
 #include "livetvdiag.h"
 #include "proxyts.h"
+#include "dvr.h"
+#include "edremoto.h"
 #include "webosver.h"
 #include "livetv_regras.h"
 #include "livestall.h"
@@ -9199,6 +9201,7 @@ void app_atualizar(float dt, Uint32 agora) {
     glem_canal_do_jogo(espcasar_canal);
     espcasar_passo(time(NULL));
     glem_passo(dt, agora);
+    dvr_passo();
     // "Assistir" no cartao: o canal em tela cheia, de onde a pessoa estiver.
     if (aguardandoFonte != 2 && glem_pediu_assistir(lid, sizeof lid, lnome, sizeof lnome,
                                                      lbase, sizeof lbase) &&
@@ -9934,6 +9937,7 @@ void app_encerrar(void) {
   aguardandoFonte = 0;
   limparFonteVOD();
   player_encerrar();
+  edremoto_encerrar();
   proxyts_timeshift_encerrar();
   perdifio_encerrar();   // "O que eu perdi?": cancela o POST ao Gemini e junta o fio
   simkl_scrobble_drenar(3000);   // stop sem resposta fica em disco para retry

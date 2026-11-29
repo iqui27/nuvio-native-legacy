@@ -46,11 +46,6 @@
 #include <stdlib.h>
 #include <stdio.h>
 
-extern int ajustes_guia_nomes_limpos(void);
-extern void ajustes_definir_guia_nomes_limpos(int v);
-extern int ajustes_guia_transparente(void);
-extern void ajustes_definir_guia_transparente(int v);
-
 static int gv_reduzir_movimento(void){return ajustes_animacoes_reduzidas()||anim_politica_reduzida;}
 static float gv_bezier_eval(float t,float x1,float y1,float x2,float y2){
   if(t<=0.0f)return 0.0f;if(t>=1.0f)return 1.0f;
@@ -2675,14 +2670,36 @@ static void gv_copia(GVCh *c,int i,const char *id,const char *nome,const char *l
   c->raw_idx=i;c->num=gv_num_de(i);c->fav=guia_e_favorito(id);
   if(!progs)return;
   time_t t0=gv_t0();
-  c->np=guia_programa_faixa(id,t0-3600,t0+6*3600,c->p,GV_PROGS);
-  if(c->np>GV_PROGS)c->np=GV_PROGS;
-  for(int k=0;k<c->np;k++){
-    snprintf(c->titulo[k],sizeof c->titulo[k],"%s",c->p[k].titulo?c->p[k].titulo:"");
-    c->p[k].titulo=c->titulo[k];
-    snprintf(c->descr[k],sizeof c->descr[k],"%s",c->p[k].desc?c->p[k].desc:"");
-    c->p[k].desc=c->descr[k];
+  EpgProg raw[GV_PROGS];
+  int raw_n=guia_programa_faixa(id,t0-3600,t0+6*3600,raw,GV_PROGS);
+  if(raw_n>GV_PROGS)raw_n=GV_PROGS;
+  for(int a=1;a<raw_n;a++){
+    EpgProg key=raw[a];int b=a-1;
+    while(b>=0&&(raw[b].ini>key.ini||(raw[b].ini==key.ini&&raw[b].fim<key.fim))){raw[b+1]=raw[b];b--;}
+    raw[b+1]=key;
   }
+  int out=0;
+  for(int k=0;k<raw_n&&out<GV_PROGS;k++){
+    if(raw[k].fim<=raw[k].ini)continue;
+    const char *tk=raw[k].titulo?raw[k].titulo:"";
+    const char *dk=raw[k].desc?raw[k].desc:"";
+    if(out>0&&raw[k].ini<c->p[out-1].fim){
+      if(!strcmp(tk,c->titulo[out-1])){
+        if(!c->descr[out-1][0]&&dk[0])snprintf(c->descr[out-1],sizeof c->descr[out-1],"%s",dk);
+        continue;
+      }
+      if(raw[k].fim<=c->p[out-1].fim)continue;
+      c->p[out-1].fim=raw[k].ini;
+      if(c->p[out-1].fim<=c->p[out-1].ini)out--;
+    }
+    c->p[out]=raw[k];
+    snprintf(c->titulo[out],sizeof c->titulo[out],"%s",tk);
+    c->p[out].titulo=c->titulo[out];
+    snprintf(c->descr[out],sizeof c->descr[out],"%s",dk);
+    c->p[out].desc=c->descr[out];
+    out++;
+  }
+  c->np=out;
 }
 /* Recolhe os canais, contagens e categorias do guia publicado. Barato: o
  * guia ja publica tudo em memoria; e refeito por tela aberta, quando a janela
@@ -3372,7 +3389,7 @@ static void gv_row(float y,float row_h,float rad_px,float meta_h,float meta_a,GV
       float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*meta_a;
       char srcn[64],mtxt[240];
       int tier=guia_canal_epg_tier(c->id,srcn,sizeof srcn);
-      const char *tstr=tier==EPG_TIER_PROVEDOR?"Provedor":tier==EPG_TIER_PUBLICO?"Público":tier==EPG_TIER_MANUAL?"Manual":"";
+      const char *tstr=tier==EPG_TIER_PROVEDOR?"Provedor":tier==EPG_TIER_PUBLICO?"EPG público":tier==EPG_TIER_MANUAL?"Manual":"";
       if(p->desc&&p->desc[0])snprintf(mtxt,sizeof mtxt,"%s%s%s",tstr[0]?i18n(tstr):"",tstr[0]?" · ":"",p->desc);
       else if(tstr[0])snprintf(mtxt,sizeof mtxt,"%s · %s",i18n("Guia"),i18n(tstr));
       else snprintf(mtxt,sizeof mtxt,"%s",ndisp);
@@ -3677,10 +3694,12 @@ static void gv_canal_opcoes_sheet(void){
   const char *ndisp=gv_nome_disp(c,disp,sizeof disp);
   guia_nome_limpo(c->nome,limpo,sizeof limpo);
   int tier=guia_canal_epg_tier(c->id,fnome,sizeof fnome);
-  const char *trot=tier==EPG_TIER_PROVEDOR?"Provedor":tier==EPG_TIER_PUBLICO?"Público":tier==EPG_TIER_MANUAL?"Manual":"Sem grade";
+  const char *trot=tier==EPG_TIER_PROVEDOR?"Provedor":tier==EPG_TIER_PUBLICO?"EPG público":tier==EPG_TIER_MANUAL?"Manual":"Sem grade";
+  const char *ti=i18n(trot);
+  int show_f=fnome[0]&&strcmp(fnome,ti)!=0;
   {char titulo[180],sub[140];
    snprintf(titulo,sizeof titulo,"%d %s",c->num,ndisp);
-   snprintf(sub,sizeof sub,"%s · %s%s%s",i18n("EPG"),i18n(trot),fnome[0]?" · ":"",fnome);
+   snprintf(sub,sizeof sub,"%s · %s%s%s",i18n("EPG"),ti,show_f?" · ":"",show_f?fnome:"");
    gv_sheet_head(x,192,titulo,sub);}
   const char *ops[]={"Adicionar aos favoritos","Editar nome do canal","Vincular canal EPG","Buscar logo do canal","Adicionar à pasta","Criar lembrete"};
   const char *oicons[]={"aj_star","aj_pencil","aj_calendar","aj_search","aj_folders","aj_bell"};
@@ -3695,7 +3714,7 @@ static void gv_canal_opcoes_sheet(void){
       int ep=gv_epg_sug[i];
       const char *ef=epg_canal_fonte(ep);
       char sub[180];
-      snprintf(sub,sizeof sub,"%s · %s",i18n((ef&&ef[0])?"Provedor":"Público"),epg_canal_id(ep));
+      snprintf(sub,sizeof sub,"%s · %s",i18n((ef&&ef[0])?"Provedor":"EPG público"),epg_canal_id(ep));
       gv_opt(1927+i,"aj_calendar",epg_canal_nome(ep)[0]?epg_canal_nome(ep):epg_canal_id(ep),sub,rx,344+i*76,700,68);
     }else{
       GfxRect mr={rx,344+i*76,700,68};gfx_cor(mr,18.0f/68,.082f,.09f,.106f,1);

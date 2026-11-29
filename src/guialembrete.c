@@ -19,14 +19,6 @@
 #include <string.h>
 #include <time.h>
 
-#ifdef __APPLE__
-#define GLEM_OPCIONAL __attribute__((weak_import))
-#else
-#define GLEM_OPCIONAL __attribute__((weak))
-#endif
-extern int ajustes_esportes_autosintonia(void) GLEM_OPCIONAL;
-extern void ajustes_definir_esportes_autosintonia(int v) GLEM_OPCIONAL;
-
 // 0 = nada; 1 = cartao com botoes; 2 = aviso curto; 3 = troca automatica (banner cancelavel).
 static int    modo, ultimoModo;
 static Uint32 desde, ultConferido;
@@ -34,19 +26,17 @@ static float  anim;
 static int    foco;                 // 0 = Assistir, 1 = Dispensar/Cancelar
 static int    engolirOkUp;
 static char   aCanal[80], aNome[120], aTitulo[120], aBase[600], aTexto[300];
-static int    pedAssistir, autosintoniaLocal;
+static int    pedAssistir;
 static int  (*canalDoJogo)(const Lembrete *, char *, size_t, char *, size_t, char *, size_t);
 void glem_canal_do_jogo(int (*acha)(const Lembrete *, char *, size_t, char *, size_t, char *, size_t)) {
   canalDoJogo = acha;
 }
 
 int glem_autosintonia_ativa(void) {
-  return ajustes_esportes_autosintonia ? ajustes_esportes_autosintonia() : autosintoniaLocal;
+  return ajustes_esportes_autosintonia();
 }
 void glem_definir_autosintonia(int v) {
-  int val = v ? 1 : 0;
-  autosintoniaLocal = val;
-  if (ajustes_definir_esportes_autosintonia) ajustes_definir_esportes_autosintonia(val);
+  ajustes_definir_esportes_autosintonia(v ? 1 : 0);
 }
 int glem_autosintonia_contagem(void) { return modo == 3; }
 

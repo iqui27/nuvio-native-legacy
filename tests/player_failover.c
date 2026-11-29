@@ -293,7 +293,7 @@ void artehero_logo_sessao_iniciar(const CatItem *c) { (void)c; }
 const char *artehero_url(const CatItem *c) { (void)c; return ""; }
 void assrender_posicao_video(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
 void directcache_encerrar(void) {}
-void directcache_preparar(const char *u, const char *c) { (void)u; (void)c; }
+const char *directcache_preparar(const char *u, const char *c, char *b, size_t n) { (void)c; (void)b; (void)n; return u; }
 void epg_iniciar(void) {}
 int episodios_aberto(void) { return 0; }
 void episodios_fechar(void) {}

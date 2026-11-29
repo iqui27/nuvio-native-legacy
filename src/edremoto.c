@@ -692,7 +692,10 @@ int edremoto_ordem(char ids[][96], int max) {
   carregarEstado();
   int k = commN < max ? commN : max;
   if (ids && max > 0) {
-    for (int i = 0; i < k; i++) snprintf(ids[i], 96, "%s", commLista[i].id);
+    for (int i = 0; i < k; i++) {
+      memcpy(ids[i], commLista[i].id, 95);
+      ids[i][95] = 0;
+    }
   }
   return k;
 }

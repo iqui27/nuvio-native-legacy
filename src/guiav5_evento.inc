@@ -1,38 +1,14 @@
 #include "horafmt.h"
 #include "esportes_canal.h"
 #include "esportes_casar.h"
-#if defined(__has_include) && __has_include("dvr.h")
 #include "dvr.h"
-#endif
 #define ESPEVENTO_IMPLEMENTED 1
 
-#ifdef __APPLE__
-#define GS_OPCIONAL __attribute__((weak_import))
-#else
-#define GS_OPCIONAL __attribute__((weak))
-#endif
-
-extern int ajustes_esportes_sem_spoiler(void) GS_OPCIONAL;
-extern void ajustes_definir_esportes_sem_spoiler(int v) GS_OPCIONAL;
-extern int ajustes_esportes_autosintonia(void) GS_OPCIONAL;
-extern void ajustes_definir_esportes_autosintonia(int v) GS_OPCIONAL;
-
-#if !defined(NV_DVR_H) && (!defined(__has_include) || !__has_include("dvr.h"))
-extern int dvr_suportado(char *motivo, size_t n) GS_OPCIONAL;
-extern int dvr_agendar(const char *canalId, const char *canalNome, const char *titulo,
-                       time_t ini, time_t fim, int manterN) GS_OPCIONAL;
-extern int dvr_cancelar(const char *canalId, time_t ini) GS_OPCIONAL;
-extern int dvr_agendado(const char *canalId, time_t ini) GS_OPCIONAL;
-#endif
-
-static int gs_spoiler_local;
 static int gs_sem_spoiler(void) {
-  return ajustes_esportes_sem_spoiler ? ajustes_esportes_sem_spoiler() : gs_spoiler_local;
+  return ajustes_esportes_sem_spoiler();
 }
 static void gs_definir_sem_spoiler(int v) {
-  int val = v ? 1 : 0;
-  gs_spoiler_local = val;
-  if (ajustes_definir_esportes_sem_spoiler) ajustes_definir_esportes_sem_spoiler(val);
+  ajustes_definir_esportes_sem_spoiler(v ? 1 : 0);
 }
 
 /* Event details share guide navigation, playback and profile reminders.

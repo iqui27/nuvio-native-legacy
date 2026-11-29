@@ -436,7 +436,7 @@ static void test_progressive_and_transparent_overlay(void) {
   g5ui_draw();
   CHECK(n_cap_cor > 0 && cap_cors[0].alpha < 0.8f && cap_cors[0].alpha > 0.4f,
         "Transparent guide overlay draws translucent backdrop over live video");
-  CHECK(saw_text("Ao vivo atr"), "Transparent guide preview shows live-behind indicator");
+  CHECK(saw_text(i18n("Ao vivo atrás do guia")), "Transparent guide preview shows live-behind indicator");
 
   /* Toggle via 't' shortcut & Back closes overlay */
   ajustes_definir_guia_transparente(0);
@@ -474,7 +474,7 @@ static void test_smart_pin_and_recents(void) {
   gv_zone = 0;
   cap_reset();
   g5ui_draw();
-  CHECK(saw_text("Fixar canal recorrente?"), "Smart pin banner displays for focused >=3x unpinned channel");
+  CHECK(saw_text(i18n("Fixar canal recorrente?")), "Smart pin banner displays for focused >=3x unpinned channel");
   focus = 1410; gv_activate(); gv_snapshot();
   CHECK(guia_e_favorito("ch-disc") && !guia_sugerir_fixar("ch-disc") && gv_npins >= 1,
         "Activating smart pin fixes channel to top pins");
@@ -566,6 +566,58 @@ static void test_multiview_quick_audio_and_hold_guard(void) {
         "Quick audio key 'a' switches main audio directly on focused playing tile");
 }
 
+static void fmt_utc(time_t t, char *out, size_t n) {
+  struct tm tm_v;
+  gmtime_r(&t, &tm_v);
+  strftime(out, n, "%Y%m%d%H%M%S +0000", &tm_v);
+}
+
+static void test_overlapping_epg_dedup(void) {
+  time_t now = time(NULL);
+  time_t b0 = now - (now % 1800);
+  char s1a[32], s1b[32], s2a[32], s2b[32], s3a[32], s3b[32];
+  fmt_utc(b0 - 600, s1a, sizeof s1a);
+  fmt_utc(b0 + 3000, s1b, sizeof s1b);
+  fmt_utc(b0 + 60, s2a, sizeof s2a);
+  fmt_utc(b0 + 3660, s2b, sizeof s2b);
+  fmt_utc(b0 + 2400, s3a, sizeof s3a);
+  fmt_utc(b0 + 6000, s3b, sizeof s3b);
+
+  char xml[4096];
+  snprintf(xml, sizeof xml,
+    "<tv>"
+    "<channel id=\"globonews.br\"><display-name>Globo News</display-name></channel>"
+    "<programme start=\"%s\" stop=\"%s\" channel=\"globonews.br\">"
+      "<title>Annabelle 2</title><desc>Horror movie</desc></programme>"
+    "<programme start=\"%s\" stop=\"%s\" channel=\"globonews.br\">"
+      "<title>Annabelle 2</title><desc></desc></programme>"
+    "<programme start=\"%s\" stop=\"%s\" channel=\"globonews.br\">"
+      "<title>Next Movie</title><desc>Action film</desc></programme>"
+    "</tv>",
+    s1a, s1b, s2a, s2b, s3a, s3b);
+  assert(epg_xml_processar(xml) >= 1);
+  for (int i = 0; i < nCanais; i++) canais[i].epg = -1;
+
+  g5ui_open("grade");
+  gv_filtrar("", "grade");
+  gv_tdesl = 0;
+  gv_snap_force = 1;
+  gv_snapshot();
+
+  GVCh *ch = NULL;
+  for (int i = 0; i < gv_n; i++) {
+    if (!strcmp(gv_ch[i].id, "ch-globonews")) { ch = &gv_ch[i]; break; }
+  }
+  CHECK(ch != NULL && ch->np == 2,
+        "Overlapping same-title XMLTV programmes deduplicate to 2 clean cells");
+  if (ch && ch->np == 2) {
+    CHECK(!strcmp(ch->p[0].titulo, "Annabelle 2") &&
+          !strcmp(ch->p[1].titulo, "Next Movie") &&
+          ch->p[0].fim <= ch->p[1].ini,
+          "Distinct overlapping programmes clamp cleanly with zero overlap");
+  }
+}
+
 int main(void) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
   dados_iniciar(getenv("NUVIO_DADOS"));
@@ -580,6 +632,7 @@ int main(void) {
   test_smart_pin_and_recents();
   test_hybrid_epg_and_override();
   test_multiview_quick_audio_and_hold_guard();
+  test_overlapping_epg_dedup();
 
   SDL_Quit();
   printf("guia_onda2: %d failures\n", failures);
