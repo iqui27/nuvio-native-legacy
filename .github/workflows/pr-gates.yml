@@ -1,0 +1,28 @@
+name: PR Portable Gates
+
+on:
+  pull_request:
+    branches:
+      - integracao/2.1
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable-gates:
+    name: Portable i18n, Token & C Gates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ensure origin/integracao/2.1 ref is present
+        run: |
+          git rev-parse --verify --quiet refs/remotes/origin/integracao/2.1 >/dev/null ||             git fetch --no-tags origin +refs/heads/integracao/2.1:refs/remotes/origin/integracao/2.1
+
+      - name: Run portable PR gates
+        run: |
+          python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1

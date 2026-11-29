@@ -487,6 +487,23 @@ int seekr_quadro_velho(void) {
   if (a) return a->quadro_velho();
   return quadroVelho;
 }
+// Seek landing and reel (2.0.9, owner 28/11): the alternative provider answers when it makes its own tiles;
+// Seekr.tv cues are not this file's keyframes, so it lands on the 10 s mark (-1) and its side cards are plain
+// seekr_quadros.
+double seekr_encaixe(double posSeg, double de, double ate) {
+  const SeekrProvedor *a = ALT();
+  if (a && a->encaixe) return a->encaixe(posSeg, de, ate);
+  return -1.0;
+}
+int seekr_quadro_lado(double posSeg, GLuint *tex, double *cueSeg) {
+  const SeekrProvedor *a = ALT();
+  if (a && a->quadro_lado) return a->quadro_lado(posSeg, tex, cueSeg);
+  return seekr_quadros(posSeg, 1, tex, cueSeg);
+}
+void seekr_preparar(double posSeg) {
+  const SeekrProvedor *a = ALT();
+  if (a && a->preparar) a->preparar(posSeg);
+}
 #ifdef NV_SHOT_HOOKS
 // Capturas: quadros fixos (anterior, atual, seguinte), sem rede nem cota.
 static int shotVelho;
@@ -611,6 +628,20 @@ GLuint seekr_quadro(double posSeg, double *cueSeg) {
   GLuint t = 0;
   seekr_quadros(posSeg, 1, &t, cueSeg);
   return t;
+}
+
+// No chapter pictures from the Seekr API (one sheet per title, no chapter
+// starts): the chapter row shows plain tiles with the names. A provider that
+// makes the pictures on the device (miniatura.c) answers for them.
+void seekr_capitulos(const double *iniSeg, int n, double durSeg) {
+  const SeekrProvedor *a = ALT();
+  if (a && a->capitulos) a->capitulos(iniSeg, n, durSeg);
+}
+int seekr_capitulo_quadros(const int *idx, int n, GLuint *texs) {
+  const SeekrProvedor *a = ALT();
+  if (a && a->capitulo_quadros) return a->capitulo_quadros(idx, n, texs);
+  for (int i = 0; i < n; i++) texs[i] = 0;
+  return 0;
 }
 
 int seekr_validar(const char *c) {

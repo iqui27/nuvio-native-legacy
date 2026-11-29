@@ -208,6 +208,9 @@ def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome
 # E a lista que separa "[rede] OpenSSL travado para %d regioes" (log, fica em
 # portugues de proposito) de "Nenhuma fonte" (interface, tem de traduzir).
 NAO_E_TELA = ("printf", "fprintf", "puts", "fputs", "perror", "marco",
+              # src/dts: fail() só preenche o diagnóstico interno que o player
+              # registra no log; o aviso de tela é uma chave genérica traduzida.
+              "fail(",
               "strcmp", "strncmp", "strcasecmp", "strstr", "strchr", "strrchr",
               "getenv", "setenv", "fopen", "unlink", "remove", "rename",
               # Guide state route IDs, never rendered UI copy.
@@ -246,6 +249,11 @@ RE_DESENHO = re.compile(
 # heuristicar depois disso.
 RE_I18N = re.compile(r"(?<![A-Za-z0-9_])i18n\s*\(\s*$")
 
+# Em src/novidades/<versao>.inc os campos de texto são chaves traduzidas no
+# desenho do cartão, não formatos de snprintf. Um "%" no texto ("85% a 130%")
+# não transforma o literal em formato.
+RE_CAMPO_NOVIDADES = re.compile(r"\.(?:grupo|nome|frase|subtitulo)\s*=\s*$")
+
 RE_NAO_E_TELA = re.compile(
     r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(f) for f in NAO_E_TELA) + r")")
 
@@ -273,6 +281,8 @@ def contexto(txt, i):
 # virar teste ela nao impede a proxima regressao.
 IGNORAR = {
     "real-debrid.com", "alldebrid.com",
+    # rede.c hostLimitaPorUsuario: hosts de debrid que limitam conexoes por usuario (2.0.9).
+    "debrid-link.com", "easydebrid.com", "offcloud.com",
     # perdi.c: instrucao ao modelo (Gemini), em ingles; nunca e desenhada.
     "You are the recap feature of a TV media player. The viewer stepped away and asks what they missed. "
     "You receive the subtitle text of the title from its beginning up to the current playback position, "
@@ -697,23 +707,139 @@ def sem_corpo_em_js(txt):
     return "".join(saida)
 
 
+def _fim_inicializador(txt, i):
+    """Acha o fim de um inicializador C começando depois do `=`."""
+    nivel = 0
+    quote = None
+    comentario_linha = comentario_bloco = False
+    while i < len(txt):
+        c = txt[i]
+        par = txt[i:i + 2]
+        if comentario_linha:
+            if c == "\n":
+                comentario_linha = False
+        elif comentario_bloco:
+            if par == "*/":
+                comentario_bloco = False
+                i += 1
+        elif quote:
+            if c == "\\":
+                i += 1
+            elif c == quote:
+                quote = None
+        elif par == "//":
+            comentario_linha = True
+            i += 1
+        elif par == "/*":
+            comentario_bloco = True
+            i += 1
+        elif c in ('"', "'"):
+            quote = c
+        elif c == "{":
+            nivel += 1
+        elif c == "}":
+            nivel = max(0, nivel - 1)
+        elif c == ";" and nivel == 0:
+            return i + 1
+        i += 1
+    return len(txt)
+
+
+def sem_inicializadores(txt, nomes):
+    """Apaga inicializadores nomeados mantendo os números de linha.
+
+    Alguns includes guardam protocolo, HTML ou JavaScript em vetores C. Esses
+    literais são dados de transporte, não texto desenhado pela TV; sem a máscara,
+    editar uma flag numerica ao lado deles faz o gate exigir tradução de um host
+    ou de código JS.
+    """
+    saida = list(txt)
+    for nome in nomes:
+        m = re.search(r"(?<![A-Za-z0-9_])" + re.escape(nome) + r"\s*\[[^\]]*\]\s*=", txt)
+        if not m:
+            continue
+        fim = _fim_inicializador(txt, m.end())
+        for k in range(m.start(), min(fim, len(txt))):
+            if saida[k] != "\n":
+                saida[k] = " "
+    return "".join(saida)
+
+
+def sem_corpo_uxsinonimos(txt):
+    """Apaga o corpo de uxSinonimos mantendo os numeros de linha.
+
+    Os literais dessa funcao sao apelidos para o indice de busca dos Ajustes:
+    entram em uxIndiceAcrescentar(), mas nunca sao desenhados. Sem esta mascara,
+    editar uma palavra de busca fazia a varredura exigir traducao de keyword.
+    """
+    tokens = re.compile(
+        r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|//[^\n]*|/\*.*?\*/',
+        re.DOTALL,
+    )
+    limpo = tokens.sub(lambda m: "".join("\n" if c == "\n" else " " for c in m.group(0)), txt)
+    m = re.search(r"^\s*(?:(?:static|inline)\s+)*const\s+char\s*\*\s*uxSinonimos\s*\([^)]*\)\s*\{", limpo, re.MULTILINE)
+    if not m:
+        return txt
+    nivel = 1
+    fim = m.end()
+    quote = None
+    comentario_linha = comentario_bloco = False
+    while fim < len(txt):
+        c = txt[fim]
+        par = txt[fim:fim + 2]
+        if comentario_linha:
+            if c == "\n":
+                comentario_linha = False
+        elif comentario_bloco:
+            if par == "*/":
+                comentario_bloco = False
+                fim += 1
+        elif quote:
+            if c == "\\":
+                fim += 1
+            elif c == quote:
+                quote = None
+        elif par == "//":
+            comentario_linha = True
+            fim += 1
+        elif par == "/*":
+            comentario_bloco = True
+            fim += 1
+        elif c in ('"', "'"):
+            quote = c
+        elif c == "{":
+            nivel += 1
+        elif c == "}":
+            nivel -= 1
+            if nivel == 0:
+                fim += 1
+                break
+        fim += 1
+    saida = list(txt)
+    for k in range(m.end() - 1, min(fim, len(txt))):
+        if saida[k] != "\n":
+            saida[k] = " "
+    return "".join(saida)
+
+
 def varrer():
     chaves = chaves_da_tabela()
     faltando_tabela, faltando_i18n = {}, {}
     faltando_funcao = {}
     src = RAIZ / "src"
-    arquivos = sorted(src.glob("*.c")) + [
-        src / nome for nome in ("ajustes_ux_tela.inc", "ajustes_ux_interacao.inc",
-                                "ajustes_ux_desenho.inc", "ajustes_ux_ilha.inc",
-                                "registro_ilha.inc", "registro_envio.inc") if (src / nome).exists()
-    ]
-    # 2.1: as tres ilhas (ajustes_tri*.inc), os presets e o parental.
-    arquivos += [src / nome for nome in ("ajustes_tri.inc", "ajustes_tri_desenho.inc", "ajustes_presets.inc", "ajustes_parental.inc") if (src / nome).exists()]
+    arquivos = sorted(src.glob("*.c")) + sorted(src.rglob("*.inc"))
     for arq in sorted(arquivos):
         if arq.name == "idioma.c":
             continue
+        rel = arq.relative_to(RAIZ).as_posix()
         txt = arq.read_text(encoding="utf-8")
         txt = sem_corpo_em_js(txt)
+        if arq.name == "ajustes_ux_dados.inc":
+            txt = sem_corpo_uxsinonimos(txt)
+        if rel == "src/negcache.inc":
+            txt = sem_inicializadores(txt, ("POLITICA",))
+        if rel == "src/pecapagina.inc":
+            txt = sem_inicializadores(txt, ("PAGINA_A", "PAGINA_B"))
         # numero da linha por deslocamento
         quebras = [0]
         for k, c in enumerate(txt):
@@ -729,7 +855,7 @@ def varrer():
 
         for nome, ln in achar_rotulo_sem_i18n(txt, linha_de, contexto, RE_DESENHO,
                                               RE_NAO_E_TELA, arq.name):
-            faltando_funcao.setdefault(nome, []).append(f"{arq.name}:{ln}")
+            faltando_funcao.setdefault(nome, []).append(f"{rel}:{ln}")
 
         # Fora de comentario e fora de #include: percorre e pega cada bloco de
         # literais adjacentes uma vez so.
@@ -789,11 +915,14 @@ def varrer():
                 continue
             if RE_CABECALHO_HTTP.match(s):
                 continue
-            onde = f"{arq.name}:{linha_de(ini)}"
+            onde = f"{rel}:{linha_de(ini)}"
             # MONTAGEM: o formato tem de ser envolvido na origem, porque a
             # string final nunca casa com chave. Sem "%", o literal chega
             # inteiro na tela e basta a chave.
-            if not pencil and "%" in s and "i18n" not in ctx.split("(")[0][-40:] and "i18n" not in ctx:
+            chave_novidades = (rel.startswith("src/novidades/")
+                               and RE_CAMPO_NOVIDADES.search(ctx) is not None)
+            if (not pencil and not chave_novidades and "%" in s
+                    and "i18n" not in ctx.split("(")[0][-40:] and "i18n" not in ctx):
                 if s not in IGNORAR:
                     faltando_i18n.setdefault(s, []).append(onde)
             elif s not in chaves and s not in IGNORAR:
@@ -802,6 +931,10 @@ def varrer():
 
 if __name__ == "__main__":
     tab, fmt, func = varrer()
+    if "--json" in sys.argv:
+        import json
+        print(json.dumps({"sec1": tab, "sec2": fmt, "sec3": func}, ensure_ascii=False))
+        sys.exit(1 if (tab or fmt or func) else 0)
     if "--tabela" in sys.argv:
         for s in sorted(tab): print('  { "%s", "" },' % s.replace('"', '\\"'))
         sys.exit(0)

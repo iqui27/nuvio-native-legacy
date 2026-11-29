@@ -193,6 +193,10 @@ const char *video_cabecalhos(void);
 // transmitindo, e num MP4 ela e trabalho garantidamente perdido — o proprio
 // log dizia "nenhuma faixa lida" toda vez.
 void video_definir_mp4(int ehMp4);
+// A Trailerio source (trailerio.c): no headers, no DV, MP4 or HLS by `hls`.
+// webOS (video.c), Android (video_android.c) and the native .tpk
+// (video_tpk.c, MP4 only: 0 for HLS, so the caller tries the next source).
+int video_tocar_trailerio(const char *url, int hls);
 // RECONEXAO quando a rede cai no meio da reproducao (video_reconexao.h). Chamar
 // ANTES de video_tocar, como video_definir_dv; vale so para a proxima fonte
 // (video_tocar consome). Quem nao pede — trailer, canal ao vivo, que tem o
@@ -217,6 +221,7 @@ int    video_reconectando(void);
 // seeks the TV refused (EV_BUSCA_FALHOU). Used by player.c to hold the bar on
 // the target instead of the stale position.
 int      video_busca_em_voo(void);
+int      video_tpk_reabrindo(void);
 unsigned video_busca_falhas(void);
 // SUBTITLE CLOCK (owner 25/10). The host reads the TV's position with a query
 // that takes 50-600 ms and stamps the MIDDLE of it (CLOCK_MONOTONIC, s); half

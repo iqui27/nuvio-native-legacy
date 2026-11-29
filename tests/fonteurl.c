@@ -1,4 +1,5 @@
 #define FONTEURL_TEST 1
+#include <SDL2/SDL.h>
 #include "../src/fonteurl.c"
 #include <assert.h>
 void dados_fs_travar(void) {}

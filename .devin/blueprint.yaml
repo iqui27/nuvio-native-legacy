@@ -1,0 +1,26 @@
+runs-on: default
+initialize:
+  - name: "Install Linux C/SDL2 and Python dependencies"
+    run: |
+      sudo apt-get update -qq
+      sudo apt-get install -y -qq build-essential pkg-config python3 libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev zlib1g-dev
+maintenance: |
+  git fetch --no-tags origin +refs/heads/integracao/2.1:refs/remotes/origin/integracao/2.1 || git fetch origin
+knowledge:
+  - name: pr-gates-linux
+    contents: |
+      Before marking any PR ready on Linux, run:
+      TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1
+---
+runs-on: macos
+initialize:
+  - name: "Install macOS SDL2 dependencies via Homebrew"
+    run: |
+      brew install sdl2 sdl2_image sdl2_ttf
+maintenance: |
+  git fetch --no-tags origin +refs/heads/integracao/2.1:refs/remotes/origin/integracao/2.1 || git fetch origin
+knowledge:
+  - name: pr-gates-macos
+    contents: |
+      Xcode and the iOS Simulator are pre-installed on macOS snapshots. Always set TMPDIR=/tmp and run:
+      TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer all --base origin/integracao/2.1
