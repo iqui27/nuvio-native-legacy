@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "Sunucunun yanıt verip vermediğini kontrol edin"),
   T("Confere se os pôsteres voltam", "Posterlerin geri gelip gelmediğini kontrol edin"),
   T("Conferindo o arquivo...", "Dosya kontrol ediliyor..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "Sunucu denetleniyor…"),
   T("Conferindo os dados com o provedor.", "Veriler sağlayıcıyla doğrulanıyor."),
   T("Conferindo…", "Kontrol ediliyor…"),

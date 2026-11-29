@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "Preverite, ali se strežnik odziva"),
   T("Confere se os pôsteres voltam", "Preverite, ali se plakati vrnejo"),
   T("Conferindo o arquivo...", "Preverjanje datoteke ..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "Preverjanje strežnika…"),
   T("Conferindo os dados com o provedor.", "Preverjanje podatkov pri ponudniku."),
   T("Conferindo…", "Preverjanje…"),

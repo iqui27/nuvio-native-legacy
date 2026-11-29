@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "Ellenőrizze, hogy a szerver válaszol-e"),
   T("Confere se os pôsteres voltam", "Ellenőrizze, hogy visszatérnek-e a plakátok"),
   T("Conferindo o arquivo...", "Fájl ellenőrzése..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "A szerver ellenőrzése…"),
   T("Conferindo os dados com o provedor.", "Az adatok ellenőrzése a szolgáltatóval."),
   T("Conferindo…", "Ellenőrzés…"),

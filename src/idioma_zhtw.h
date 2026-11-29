@@ -2396,6 +2396,7 @@
   T("Confere se o servidor responde", "檢查伺服器是否回應"),
   T("Confere se os pôsteres voltam", "檢查海報是否回來"),
   T("Conferindo o arquivo...", "正在檢查檔案..."),
+  T("Conferindo o manifesto…", ""),
   T("Conferindo o servidor…", "正在檢查伺服器…"),
   T("Conferindo os dados com o provedor.", "正在與提供者核對資料。"),
   T("Conferindo…", "正在核對…"),
