@@ -1940,6 +1940,16 @@ static void abrirInterno(const HomeItem *it) {
       trailerapple_pedir(ci->imdb, ci->titulo, ci->meta, ehSerie());
       if (!trailerfonte_tizen() || trailerfonte_imdb_tizen()) trailerimdb_pedir(ci->imdb);
     }
+    if (ci && ci->imdb[0]) {
+      char base[24];
+      size_t k = 0;
+      while (ci->imdb[k] && ci->imdb[k] != ':' && k + 1 < sizeof base) {
+        base[k] = ci->imdb[k];
+        k++;
+      }
+      base[k] = 0;
+      if (base[0]) recomenda_resenhas_pedir(base);
+    }
   }
   // A aba marcada tem de ser a da temporada de "Continuar assistindo", nao a
   // do primeiro episodio da serie. Issue #43: abrindo pela fileira com S2E2 em

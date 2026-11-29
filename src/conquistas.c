@@ -1563,7 +1563,7 @@ static void desenha_jornadas_hub(float a) {
     if (ci.total > 0)
       snprintf(sub, sizeof sub, i18n("Nível %d · %d de %d títulos vistos"), nv, ci.vistos, ci.total);
     else if (ci.estado == CACA_CARREGANDO)
-      snprintf(sub, sizeof sub, "%s", i18n("Carregando filmografia..."));
+      snprintf(sub, sizeof sub, "%s", i18n("Carregando filmografia…"));
     else
       snprintf(sub, sizeof sub, i18n("Nível %d"), nv);
     texto(TXT_V2_24, sub, mr.x + 216.0f, mr.y + 122.0f, mr.w - 252.0f, SEC, a);

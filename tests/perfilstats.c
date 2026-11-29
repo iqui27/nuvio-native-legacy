@@ -46,15 +46,17 @@ static void navigation(PerfilDados *d) {
   perfil_voltar_ao_duelo();
   assert(modo == PF_RESUMO);
 
-  // 5. Down from last friend reaches Comparar com %s CTA; Return opens Duel, Escape returns to Comparar.
+  // 5. Down from last friend reaches Comparar com %s CTA; Return asks for friend profile,
+  //    and perfil_voltar_ao_duelo() restores focus to Z1_COMP.
   while (focoZ1 == Z1_AMIGO) key(SDLK_DOWN);
   assert(focoZ1 == Z1_COMP);
   key(SDLK_RETURN);
-  assert(modo == PF_DUELO);
-  key(SDLK_ESCAPE);
+  assert(modo == PF_RESUMO && perfil_pediu_amigo(amigoId, sizeof amigoId));
+  focoZ1 = Z1_MES;
+  perfil_voltar_ao_duelo();
   assert(modo == PF_RESUMO && focoZ1 == Z1_COMP);
 
-  // 6. Mais do perfil sheet: all 4 rows (Diario, Conquistas, Caca, Travas) separated from Page 2!
+  // 6. Mais do perfil sheet: 4 unified rows (Diario, Jornadas & Conquistas, Travas, Celulares)!
   while (focoZ1 != Z1_MAIS) key(SDLK_UP);
   assert(focoZ1 == Z1_MAIS);
   key(SDLK_RETURN);
@@ -73,15 +75,17 @@ static void navigation(PerfilDados *d) {
   key(SDLK_DOWN); key(SDLK_DOWN);
   assert(maisSel == 2);
   key(SDLK_RETURN);
-  assert(!maisAberto && perfil_pediu_caca());
+  assert(!maisAberto && emTravas && pagAtual == 0);
+  key(SDLK_ESCAPE);
+  assert(!emTravas && pagAtual == 0);
 
   key(SDLK_RETURN);
   key(SDLK_DOWN); key(SDLK_DOWN); key(SDLK_DOWN);
   assert(maisSel == 3);
-  key(SDLK_RETURN);
-  assert(!maisAberto && emTravas && pagAtual == 0);
+  key(SDLK_DOWN);
+  assert(maisSel == 0);
   key(SDLK_ESCAPE);
-  assert(!emTravas && pagAtual == 0);
+  assert(!maisAberto && pagAtual == 0);
 
   // 7. Page 2 (Sobre voce): segmented switch -> 2x2 grid navigation & back to Visao geral.
   key(SDLK_LEFT); // Z1_MES

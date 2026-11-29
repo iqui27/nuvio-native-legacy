@@ -157,6 +157,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "novidades142.h"
 #include "comecar.h"
 #include "conquistas.h"
+#include "conquistasdados.h"
 #include "trilhas.h"
 #include "novidades148.h"
 #include "novidades170.h"
@@ -187,6 +188,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "atualizacao.h"
 #include "pipintro.h"
 #include "social.h"
+#include "socialvis.h"
 #include "amigoperfil.h"
 #include "amigosfil.h"
 #include "ajustes.h"
@@ -1275,6 +1277,77 @@ static void abrirTituloDoPainel(void) {
   if (k >= 0) abrirPorIndice(k); else desc_pedir_titulo(alvo);
 }
 
+typedef struct {
+  const char *imdb, *tipo, *titulo, *poster;
+  int t, e;
+} AmigoTitCand;
+
+static int coletarCandsAmigo(const SvPerfil *sv, AmigoTitCand *out, int max) {
+  int i, n = 0;
+  for (i = 0; i < sv->nMandou && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->mandou[i].imdb, "", sv->mandou[i].titulo, sv->mandou[i].poster, 0, 0 };
+  for (i = 0; i < sv->nGostou && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->gostou[i].imdb, sv->gostou[i].tipo, sv->gostou[i].titulo, sv->gostou[i].poster,
+                               sv->gostou[i].temporada, sv->gostou[i].episodio };
+  for (i = 0; i < sv->nAssistindo && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->assistindo[i].imdb, sv->assistindo[i].tipo, sv->assistindo[i].titulo, sv->assistindo[i].poster,
+                               sv->assistindo[i].temporada, sv->assistindo[i].episodio };
+  for (i = 0; i < sv->nResenhas && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->resenhas[i].imdb, sv->resenhas[i].midia, "", "", 0, 0 };
+  for (i = 0; i < sv->a.nTit && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->a.tit[i].imdb, sv->a.tit[i].tipo, sv->a.tit[i].titulo, sv->a.tit[i].poster,
+                               sv->a.tit[i].temporada, sv->a.tit[i].episodio };
+  return n;
+}
+
+static int acharTituloAmigo(const char *pid, int soSerie, int *jtOut, int *jeOut) {
+  SvPerfil sv;
+  AmigoTitCand cands[40];
+  int i, n;
+  if (jtOut) *jtOut = 0;
+  if (jeOut) *jeOut = 0;
+  if (!pid || !pid[0] || !socialvis_perfil(pid, &sv)) return -1;
+  n = coletarCandsAmigo(&sv, cands, 40);
+  for (i = 0; i < n; i++) {
+    int idx;
+    const CatItem *ci;
+    if (!cands[i].imdb || !cands[i].imdb[0]) continue;
+    idx = cat_indice_por_imdb(cands[i].imdb);
+    if (idx < 0) continue;
+    ci = cat_item(idx);
+    if (!ci) continue;
+    if (soSerie && strcmp(ci->tipo, "series")) continue;
+    if (!strcmp(ci->tipo, "series")) {
+      if (jtOut) *jtOut = cands[i].t > 0 ? cands[i].t : 1;
+      if (jeOut) *jeOut = cands[i].e > 0 ? cands[i].e : 1;
+    }
+    return idx;
+  }
+  for (i = 0; i < n; i++) {
+    CatItem seed = {0};
+    int idx;
+    const char *tp = (cands[i].tipo && cands[i].tipo[0]) ? cands[i].tipo : "movie";
+    if (!cands[i].imdb || strncmp(cands[i].imdb, "tt", 2) != 0) continue;
+    if (soSerie && strcmp(tp, "series")) continue;
+    snprintf(seed.imdb, sizeof seed.imdb, "%s", cands[i].imdb);
+    snprintf(seed.tipo, sizeof seed.tipo, "%s", tp);
+    snprintf(seed.titulo, sizeof seed.titulo, "%s",
+             (cands[i].titulo && cands[i].titulo[0]) ? cands[i].titulo : cands[i].imdb);
+    if (cands[i].poster && cands[i].poster[0])
+      snprintf(seed.poster, sizeof seed.poster, "%s", cands[i].poster);
+    arte_metahub_preencher(&seed);
+    idx = cat_acrescentar(&seed);
+    if (idx >= 0) {
+      if (!strcmp(seed.tipo, "series")) {
+        if (jtOut) *jtOut = cands[i].t > 0 ? cands[i].t : 1;
+        if (jeOut) *jeOut = cands[i].e > 0 ? cands[i].e : 1;
+      }
+      return idx;
+    }
+  }
+  return -1;
+}
+
 // Monta o id que os addons esperam. Para serie e "tt1234567:temporada:episodio";
 // sem os dois numeros a resposta volta VAZIA com HTTP 200, e era por isso que o
 // addons_buscar cravava ":1:1" — o que fazia toda a serie mostrar as fontes do
@@ -1413,7 +1486,7 @@ void app_desktop_preview(const char *screen) {
   else if (!strcmp(screen,"profile") || !strcmp(screen,"perfil")) { menu_ir(MENU_PERFIL); trocarTela(TELA_PERFIL); }
   else if (!strcmp(screen,"profile-sobre") || !strcmp(screen,"perfil-sobre")) { menu_ir(MENU_PERFIL); trocarTela(TELA_PERFIL); perfil_abrir_aba(1); }
   else if (!strcmp(screen,"diary") || !strcmp(screen,"diario")) { menu_ir(MENU_PERFIL); ponteiro_ocultar(); diarioui_abrir(); trocarTela(TELA_DIARIO); }
-  else if (!strcmp(screen,"achievements")) { menu_definir_destino(MENU_CONQUISTAS); ponteiro_ocultar(); conquistas_abrir(); }
+  else if (!strcmp(screen,"achievements")) { menu_definir_destino(MENU_CONQUISTAS); ponteiro_ocultar(); cqd_sincronizar_servidor(); conquistas_abrir(); }
   else if (!strcmp(screen,"collapse")) menu_desktop_alternar();
   else if (!strcmp(screen,"expand")) menu_desktop_expandir();
   else if (!strcmp(screen,"streaming")) menu_ir(MENU_STREAMING);
@@ -5592,7 +5665,7 @@ void app_evento(const SDL_Event *e) {
   // antes das Conquistas, que a chamam. Voltar fecha e devolve a tela de baixo.
   if (trilhas_aberta()) { trilhas_evento(e); return; }
   // A TELA DE CONQUISTAS (2.1), aberta pelo Perfil: tela inteira, come o teclado.
-  if (conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando()))) { conquistas_evento(e); return; }
+  if (conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel()))) { conquistas_evento(e); return; }
   // O GUIA DA 2.0 (novidades20.h) e tela inteira e come o teclado todo,
   // inclusive a AZUL (pula para o resumo). "Abrir o Guia de uso" leva a
   // Ajustes › Sobre e ajuda › Guia de uso.
@@ -7484,14 +7557,42 @@ void app_atualizar(float dt, Uint32 agora) {
     atomic_store_explicit(&perfilCarga, 0, memory_order_release);
   }
   if (tela == TELA_PERFIL && perfil_pediu_atualizar()) pedirPerfil();
-  if (tela == TELA_PERFIL && perfil_pediu_conquistas()) { ponteiro_ocultar(); conquistas_abrir(); }
+  if (tela == TELA_PERFIL && perfil_pediu_conquistas()) {
+    ponteiro_ocultar();
+    cqd_sincronizar_servidor();
+    conquistas_abrir();
+  }
   { char chave[96];
     if (trilhas_pediu_conquistas(chave, sizeof chave)) {
       emblemaDaTrilha = 1;
       ponteiro_ocultar();
+      cqd_sincronizar_servidor();
       conquistas_abrir_emblema(chave);
     } }
   if (!conquistas_aberto() || trilhas_aberta()) emblemaDaTrilha = 0;
+  { char si[24]; CacaFilme cf;
+    if (!player_visivel() && conquistas_pediu_titulo(si, sizeof si, &cf) && (si[0] || cf.tmdb > 0)) {
+      int indice = si[0] ? cat_indice_por_imdb(si) : -1;
+      const CatItem *c = indice >= 0 ? cat_item(indice) : NULL;
+      emblemaDaTrilha = 0;
+      if (indice >= 0 && podeAbrirPorIndice(c)) {
+        if (detail_aberto()) detail_volta_notar(indice);
+        abrirItemPorIndice(indice, c);
+      } else {
+        CatItem seed = {0}; char ano[12] = "";
+        if (si[0]) snprintf(seed.imdb, sizeof seed.imdb, "%s", si);
+        if (cf.poster[0]) snprintf(seed.poster, sizeof seed.poster, "%s", cf.poster);
+        if (si[0]) arte_metahub_preencher(&seed);
+        if (cf.data > 0) snprintf(ano, sizeof ano, "%ld", cf.data / 10000);
+        desc_pedir_titulo_semente(si, cf.tmdb, "movie", cf.titulo, ano, seed.poster);
+      }
+    } }
+  if (conquistas_pediu_busca()) {
+    conquistas_ocultar();
+    if (detail_aberto()) detail_fechar_seco();
+    trocarTela(TELA_BUSCA);
+    menu_definir_destino(MENU_BUSCAR);
+  }
   { CqPasso passo;
     if (trilhas_pediu_titulo(&passo)) {
       int indice = cat_indice_por_imdb_tipo(passo.imdb, "movie");
@@ -7669,9 +7770,18 @@ void app_atualizar(float dt, Uint32 agora) {
       if (spainel_aberto()) spainel_fechar();
       amigoperfil_abrir(pid); trocarTela(TELA_SOCIAL);
     }
+    if (tela == TELA_HOME && amigosfil_pediu_adicionar()) {
+      if (!celb_aberto() && !recenviar_aberto()) {
+        if (!recomenda_ativo() || (!recenviar_abrir_amigos() && !pessoas_abrir())) {
+          trocarTela(TELA_AJUSTES);
+          menu_definir_destino(MENU_AJUSTES);
+        }
+      }
+    }
     if (tela == TELA_PERFIL && perfil_pediu_caca()) {
-      cacaui_abrir(-1); trocarTela(TELA_CACA);
-      cacaDoPerfil = 1;
+      ponteiro_ocultar();
+      cqd_sincronizar_servidor();
+      conquistas_abrir_jornadas(-1);
     }
     if (tela == TELA_PERFIL && perfil_pediu_diario()) {
       ponteiro_ocultar(); diarioui_abrir(); trocarTela(TELA_DIARIO);
@@ -7680,8 +7790,65 @@ void app_atualizar(float dt, Uint32 agora) {
       trocarTela(TELA_BUSCA); menu_definir_destino(MENU_BUSCAR);
     }
     if (tela == TELA_PERFIL && perfil_pediu_amigo(pid, sizeof pid)) {
-      amigoperfil_abrir(pid); trocarTela(TELA_SOCIAL);
+      amigoperfil_abrir(pid);
+      abrirTelaFilha(TELA_SOCIAL);
       socialDoPerfil = 1;
+    }
+    if (tela == TELA_SOCIAL && amigoperfil_pediu_juntos(pid, sizeof pid)) {
+      int jt = 0, je = 0;
+      int idxCat = acharTituloAmigo(pid, 0, &jt, &je);
+      ponteiro_ocultar();
+      if (idxCat >= 0) {
+        char amigos[1][96];
+        snprintf(amigos[0], sizeof amigos[0], "%s", pid);
+        juntosui_abrir_folha_amigos(idxCat, jt, je, (const char (*)[96])amigos, 1);
+      } else if (juntos_ativo()) {
+        if (juntos_no_player()) juntosui_sala_abriu();
+        else juntos_reentrar();
+      } else {
+        juntosui_abrir_codigo();
+      }
+    }
+    if (tela == TELA_SOCIAL && amigoperfil_pediu_trava(pid, sizeof pid)) {
+      if (!travaui_disponivel()) {
+        ilha_avisar("trava:indisp", ILHA_INFO, "aj_lock",
+                    i18n(perfil_infantil_ativo()
+                           ? "Perfil infantil não usa travas de série"
+                           : "Adicione um amigo ou perfil para travar séries"),
+                    4500u, 0);
+      } else {
+        int abriu = 0, i, n = trava_n(), ativo = trava_perfil_ativo();
+        for (i = 0; i < n && !abriu; i++) {
+          const Trava *tv = trava_i(i);
+          int k, eu;
+          if (!tv) continue;
+          eu = trava_membro_do_perfil(tv, ativo);
+          if (eu < 0 || tv->m[eu].estado == TRAVA_SAIU) continue;
+          for (k = 0; k < tv->n; k++) {
+            if (tv->m[k].estado != TRAVA_SAIU && !strcmp(tv->m[k].pessoa, pid)) {
+              ponteiro_ocultar();
+              abriu = travaui_abrir_gerenciar(tv->id);
+              break;
+            }
+          }
+        }
+        if (!abriu) {
+          int jt = 0, je = 0;
+          int idxCat = acharTituloAmigo(pid, 1, &jt, &je);
+          const CatItem *ci = idxCat >= 0 ? cat_item(idxCat) : NULL;
+          if (ci) {
+            ponteiro_ocultar();
+            abriu = travaui_abrir(ci, idxCat);
+          }
+        }
+        if (!abriu) {
+          ponteiro_ocultar();
+          trocarTela(TELA_BUSCA);
+          menu_definir_destino(MENU_BUSCAR);
+          ilha_avisar("trava:sel", ILHA_INFO, "aj_lock",
+                      i18n("Busque a série que vocês querem travar"), 4500u, 0);
+        }
+      }
     } }
   // "ABRIR A AGENDA COMPLETA" da aba Agenda do painel Social.
   if (spainel_pediu_agenda()) {
@@ -7856,8 +8023,13 @@ void app_atualizar(float dt, Uint32 agora) {
         trocarTela(TELA_PERFIL);
         menu_definir_destino(MENU_PERFIL);
       } else if (tela == TELA_SOCIAL && socialDoPerfil) {
-        trocarTela(TELA_PERFIL);
-        menu_definir_destino(MENU_PERFIL);
+        if (routeCount && routeHistory[routeCount - 1].page == TELA_PERFIL &&
+            routeHistory[routeCount - 1].profile == perfis_ativo()) {
+          voltarTela();
+        } else {
+          trocarTela(TELA_PERFIL);
+          menu_definir_destino(MENU_PERFIL);
+        }
         perfil_voltar_ao_duelo();
       } else {
         voltarTela();
@@ -7938,7 +8110,7 @@ void app_atualizar(float dt, Uint32 agora) {
       case MENU_PERFIL:     trocarTela(TELA_PERFIL);     break;
 #ifdef NV_DESKTOP_UI
       case MENU_LISTAS:     trocarTela(TELA_BIBLIOTECA); biblioteca_abrir_listas(); break;
-      case MENU_CONQUISTAS: ponteiro_ocultar(); conquistas_abrir(); break;
+      case MENU_CONQUISTAS: ponteiro_ocultar(); cqd_sincronizar_servidor(); conquistas_abrir(); break;
       case MENU_FONTES:     addonsui_abrir(); trocarTela(TELA_ADDONS); break;
       case MENU_JUNTOS:
         if (juntos_ativo()) {
@@ -10293,8 +10465,8 @@ void app_desenhar(Uint32 agora) {
   // As Conquistas: tela inteira (ou o esmaecer de saida) e, por baixo de tudo
   // que e aviso, o aviso depois dos creditos, que nao e camada do ponteiro.
   if (!registro_aberto()) {
-    CAMADA_SE(conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando())));
-    if (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando())) conquistas_desenhar(agora);
+    CAMADA_SE(conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel())));
+    if (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel())) conquistas_desenhar(agora);
     CAMADA_SE(trilhas_aberta());
     trilhas_desenhar(agora);
     conquistas_aviso_desenhar();

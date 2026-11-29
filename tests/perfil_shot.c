@@ -223,8 +223,9 @@ int main(int argc, char **argv) {
   captura(nome);
 
 #ifdef NV_SOCIALVIS_DEMO
-  // 4c. O DUELO com o Pedro: desce ate "Comparar com ..." e confirma.
+  // 4c. Comparar com ... pede o perfil unico do amigo e restaura Z1_COMP na volta.
   { SvPerfil pp;
+    char amigoId[96] = "";
     int k = socialvis_amigo_indice("nuvio:pedro");
     assert(k >= 0 && socialvis_perfil("nuvio:pedro", &pp));
     pp.estado = SV_PERFIL_OK; pp.compartilha = 1;
@@ -235,22 +236,11 @@ int main(int argc, char **argv) {
     socialvis_definir_perfil_extra("nuvio:pedro", &pp);
     for (i = 0; i < k; i++) tecla(SDLK_DOWN);
     snprintf(nome, sizeof nome, "%s-amigos-pedro.bmp", prefixo);
-    captura(nome); }
-  for (i = 0; i < 4; i++) tecla(SDLK_DOWN); // chega ao botao Comparar com ...
-  tecla(SDLK_RETURN);
-  snprintf(nome, sizeof nome, "%s-duelo.bmp", prefixo);
-  captura(nome);
-  tecla(SDLK_DOWN);
-  snprintf(nome, sizeof nome, "%s-duelo-cartazes.bmp", prefixo);
-  captura(nome);
-  // Um amigo SEM perfil do servidor: os numeros dele sao "—" com o motivo.
-  tecla(SDLK_UP); tecla(SDLK_LEFT);
-  snprintf(nome, sizeof nome, "%s-duelo-sem-dado.bmp", prefixo);
-  captura(nome);
-  // Voltar sai do duelo para o resumo, e nao da tela.
-  { SDL_Event e = { 0 };
-    e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE;
-    perfil_evento(&e);
+    captura(nome);
+    for (i = 0; i < 4; i++) tecla(SDLK_DOWN); // chega ao botao Comparar com ...
+    tecla(SDLK_RETURN);
+    assert(perfil_pediu_amigo(amigoId, sizeof amigoId) && amigoId[0]);
+    perfil_voltar_ao_duelo();
     assert(perfil_aberto()); }
 #endif
 
