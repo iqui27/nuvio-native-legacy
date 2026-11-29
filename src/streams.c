@@ -4435,16 +4435,15 @@ static int grupoRes(const Stream *s) {
 // universal ("4K", "1080p", "DV", "HDR10", "SDR"), sem palavra para traduzir.
 static int selosPacoteVisiveis(Stream *s);
 static uint64_t logosDa(const Stream *s, uint64_t tira);
+static int seloAlnum(unsigned char c) {
+  return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+}
 static int seloFiltroTemDvTexto(const char *txt) {
   if (!txt || !*txt) return 0;
   for (const char *p = txt; *p; p++) {
     if ((p[0] == 'd' || p[0] == 'D') && (p[1] == 'v' || p[1] == 'V')) {
-      int antes = p == txt || !(((unsigned char)p[-1] >= 'A' && (unsigned char)p[-1] <= 'Z') ||
-                                ((unsigned char)p[-1] >= 'a' && (unsigned char)p[-1] <= 'z') ||
-                                ((unsigned char)p[-1] >= '0' && (unsigned char)p[-1] <= '9'));
-      int depois = !p[2] || !(((unsigned char)p[2] >= 'A' && (unsigned char)p[2] <= 'Z') ||
-                              ((unsigned char)p[2] >= 'a' && (unsigned char)p[2] <= 'z') ||
-                              ((unsigned char)p[2] >= '0' && (unsigned char)p[2] <= '9'));
+      int antes = p == txt || !seloAlnum((unsigned char)p[-1]);
+      int depois = !p[2] || !seloAlnum((unsigned char)p[2]);
       if (antes && depois) return 1;
     }
     if ((p[0] == 'd' || p[0] == 'D') &&
@@ -4454,9 +4453,24 @@ static int seloFiltroTemDvTexto(const char *txt) {
   }
   return 0;
 }
+static int seloFiltroTemHdr10Texto(const char *txt, int plus) {
+  if (!txt || !*txt) return 0;
+  for (const char *p = txt; *p; p++) {
+    if (strncasecmp(p, "hdr10", 5)) continue;
+    if (p != txt && seloAlnum((unsigned char)p[-1])) continue;
+    int ehPlus = p[5] == '+' ||
+                 (!strncasecmp(p + 5, "plus", 4) && !seloAlnum((unsigned char)p[9])) ||
+                 (!strncasecmp(p + 5, "-plus", 5) && !seloAlnum((unsigned char)p[10])) ||
+                 (!strncasecmp(p + 5, "_plus", 5) && !seloAlnum((unsigned char)p[10])) ||
+                 ((p[5] == 'p' || p[5] == 'P') && !seloAlnum((unsigned char)p[6]));
+    if (plus ? ehPlus : (!ehPlus && !seloAlnum((unsigned char)p[5]))) return 1;
+  }
+  return 0;
+}
 static int seloGraficoDv(const Stream *s) {
   uint64_t dvBits;
   if (!s) return 0;
+  if (folhaDesktop() && selospacote_ativo() < 0 && !ajustes_selos_coloridos()) return 0;
   if (selosPacoteVisiveis((Stream *)s)) {
     for (int k = 0; k < (int)s->nSelosPacote; k++) {
       const SeloFiltro *f = selospacote_filtro(s->selosPacote[k]);
@@ -4464,9 +4478,23 @@ static int seloGraficoDv(const Stream *s) {
     }
     return 0;
   }
-  if (folhaDesktop() && selospacote_ativo() < 0 && !ajustes_selos_coloridos()) return 0;
   dvBits = badges_bit("v-dv") | badges_bit("a-atmos-dv") | badges_bit("a-truehd-dv") | badges_bit("a-dd-dv");
   return (logosDa(s, 0) & dvBits) != 0;
+}
+static int seloGraficoHdr10(const Stream *s, int plus) {
+  uint64_t bits;
+  if (!s) return 0;
+  if (folhaDesktop() && selospacote_ativo() < 0 && !ajustes_selos_coloridos()) return 0;
+  if (selosPacoteVisiveis((Stream *)s)) {
+    for (int k = 0; k < (int)s->nSelosPacote; k++) {
+      const SeloFiltro *f = selospacote_filtro(s->selosPacote[k]);
+      if (f && (seloFiltroTemHdr10Texto(f->nome, plus) || seloFiltroTemHdr10Texto(f->imagem, plus)))
+        return 1;
+    }
+    return 0;
+  }
+  bits = plus ? badges_bit("v-hdr10plus") : badges_bit("v-hdr10");
+  return (logosDa(s, 0) & bits) != 0;
 }
 static void rotuloQualidade(const Stream *s, char *res, size_t nr, char *faixa, size_t nf, int *hdr) {
   static const char *const RES[FOLHA_RES] = { "4K", "1080p", "720p", "SD" };
@@ -4478,8 +4506,14 @@ static void rotuloQualidade(const Stream *s, char *res, size_t nr, char *faixa, 
     if (seloGraficoDv(s)) faixa[0] = 0;
     else snprintf(faixa, nf, "DV");
   }
-  else if (b & badges_bit("v-hdr10plus")) snprintf(faixa, nf, "HDR10+");
-  else if (b & badges_bit("v-hdr10")) snprintf(faixa, nf, "HDR10");
+  else if (b & badges_bit("v-hdr10plus")) {
+    if (seloGraficoHdr10(s, 1)) faixa[0] = 0;
+    else snprintf(faixa, nf, "HDR10+");
+  }
+  else if (b & badges_bit("v-hdr10")) {
+    if (seloGraficoHdr10(s, 0)) faixa[0] = 0;
+    else snprintf(faixa, nf, "HDR10");
+  }
   else if (b & badges_bit("v-hlg")) snprintf(faixa, nf, "HLG");
   else if (*hdr) snprintf(faixa, nf, "HDR");
   else snprintf(faixa, nf, "SDR");
@@ -7505,7 +7539,9 @@ static void desenhaDetalhe(float x, float w, int ptr) {
   float cx=x+(w-cw)*.5f, cy=(NV_TELA_H-ch)*.5f+(1.0f-a)*16.0f;
   float pad=40.0f, ix=cx+pad, iw=cw-2*pad;
   // Veu so sobre a folha (a modal e dela): escurece a lista sem esconde-la.
-  gfx_cor((GfxRect){x,0,w,NV_TELA_H},0,0,0,0,.55f*a);
+  gfx_cor((GfxRect){x,0,w,NV_TELA_H},0,0,0,0,.76f*a);
+  // Dark backing under the modal glass so bright list rows do not bleed through.
+  gfx_cor((GfxRect){cx,cy,cw,ch},(FOLHA_RAIO_IL*.8f)/ch,.055f,.059f,.071f,.92f*a);
   // The card fades WITH its contents (ajustes_ui_ilha_a). It used to stay at
   // full opacity while the veil and the text faded: on Back the list rows
   // showed through the glass under the fading text (ghosting, owner 20/10),
@@ -7516,7 +7552,7 @@ static void desenhaDetalhe(float x, float w, int ptr) {
     ponteiro_alvo(cx,cy,cw,ch,NULL,NULL,0,0);
   }
   float y=cy+34.0f;
-  plrui_kicker(detTemFonte ? "Por que esta fonte?" : "Transparência de Fontes",ix,y,243,242,239,a*.45f);
+  plrui_kicker(detTemFonte ? "Detalhes da fonte" : "Transparência de Fontes",ix,y,243,242,239,a*.45f);
   gfx_icone((GfxRect){ix+iw-24,y-3,24,24},"aj_info",.7f,.7f,.7f,a*.8f);
   y+=34.0f;
   if(detProv[0]) txt_desenhar_alpha(txt_linha_corta(TXT_PAINEL_ITEM,detProv,(int)(ar*255),(int)(ag*255),(int)(ab*255),255,iw),ix,y,a);
