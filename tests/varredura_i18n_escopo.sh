@@ -70,6 +70,25 @@ try:
 finally:
     shutil.rmtree(repo)
 
+# Nome acentuado: diff/status em formato -z preservam o mesmo path Unicode
+# reportado pela varredura, entao o finding casa com o arquivo tocado.
+repo, base = fixture({
+    "src/novidades/é.inc": "static const int VAZIO = 0;\n",
+})
+try:
+    (repo / "src/novidades/é.inc").write_text(
+        "static const NovItem ITENS[] = {\n"
+        "  { .frase = \"Nova opção sem tradução\" },\n"
+        "};\n",
+        encoding="utf-8",
+    )
+    status, _, detail = audit(repo, base)
+    esperar(status == "FAIL", "include acentuado nao falhou o gate: %s" % detail)
+    esperar("src/novidades/é.inc:2" in detail,
+            "finding nao casou com o path Unicode tocado: %s" % detail)
+finally:
+    shutil.rmtree(repo)
+
 # Dados de protocolo do negcache: editar a politica nao pode falhar pelo hostname.
 politica_base = (
     "static const struct { const char *host; int c404, c400; } POLITICA[] = {\n"
