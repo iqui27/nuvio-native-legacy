@@ -152,7 +152,11 @@ int main(int argc,char **argv) {
   { int n=0; int64_t prev=INT64_MIN;
     while((r=dts_engine_next(e,&f))>0) if(f.kind==DTS_AUDIO) {
       assert(f.size==2560 && f.data[0]==0x0b && f.data[1]==0x77);   /* AC3 sync word */
-      if(prev!=INT64_MIN) assert(f.pts_ns-prev==32000000);
+      /* From 0:00 the encoder priming (-5.3 ms) is trimmed: the TV pipeline
+       * refuses a packet before 0, so the first one starts at 0. */
+      assert(f.pts_ns>=0 && f.dts_ns>=0);
+      if(!n) assert(f.pts_ns==0 && f.duration_ns>0 && f.duration_ns<32000000);
+      if(n>1) assert(f.pts_ns-prev==32000000);
       prev=f.pts_ns; n++;
     }
     check(e,r); assert(n>100); }

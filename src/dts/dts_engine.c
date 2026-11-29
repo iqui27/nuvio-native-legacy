@@ -275,6 +275,7 @@ struct DtsEngine {
   AVAudioFifo *fifo;
   AVPacket *in, *out;
   int allow_p7, dv7, preserve_p7_mapping, mapping_reported;
+  int neg_audio_logged;   /* encoder priming before 0 trimmed (once per media) */
   uint8_t *dv7_buffer;
   unsigned dv7_capacity;
 #ifdef NV_MP4_BD_TEST
@@ -1708,7 +1709,7 @@ static void close_media(DtsEngine *e) {
   avcodec_free_context(&e->dec); avcodec_free_context(&e->enc);
   av_bsf_free(&e->bsf); swr_free(&e->swr); av_audio_fifo_free(e->fifo); e->fifo=NULL;
   nv_hevc_annexb_close(&e->hevc_annexb);
-  av_freep(&e->dv7_buffer); e->dv7_capacity=0; e->dv7=0; e->mapping_reported=0;
+  av_freep(&e->dv7_buffer); e->dv7_capacity=0; e->dv7=0; e->mapping_reported=0; e->neg_audio_logged=0;
 #ifdef NV_MP4_BD_TEST
   e->mp4_p8_compat_verified=0; e->hdr10_base=0;
   if(e->mp4) {
@@ -5155,6 +5156,23 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
   int result;
   for (;;) {
     result=next_frame(e,f);
+    /* The AC-3 encoder primes 256 samples, so audio converted from 0:00
+     * starts at -5.3 ms, and the TV pipeline refuses any packet before 0
+     * ("invalid packet": Dolby Vision P8 with DTS only, a new episode from
+     * the start, owner's log 29/11). A packet ending by 0 is dropped; one
+     * that crosses 0 starts at 0. A few ms of the very start are lost. */
+    if(result==1 && f->kind==DTS_AUDIO && f->pts_ns<0) {
+      int64_t end=f->duration_ns>0 ? f->pts_ns+f->duration_ns : 0;
+      if(!e->neg_audio_logged) {
+        e->neg_audio_logged=1;
+        printf("[dts] audio before 0 (%.1f ms, encoder priming): %s\n",f->pts_ns/1e6,
+               end>0 ? "starts at 0" : "dropped");
+        fflush(stdout);
+      }
+      if(end<=0) continue;
+      f->duration_ns=end; f->pts_ns=0;
+      if(f->dts_ns<0) f->dts_ns=0;
+    }
     if(result==1 && e->dv_strip && f->kind==DTS_VIDEO) {
       if(f->size>INT_MAX-8192) return fail(e,"Video packet too large",0);
       av_fast_malloc(&e->dv7_buffer,&e->dv7_capacity,(size_t)f->size+8192);
