@@ -9,6 +9,17 @@
 #include <string.h>
 #include <strings.h>
 
+// Implemented by ajustes-pro; weak on ELF/Apple so standalone audio tests link cleanly.
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern int ajustes_bitstream_codec(int codec) __attribute__((weak_import));
+#elif (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+extern int ajustes_bitstream_codec(int codec) __attribute__((weak));
+#else
+extern int ajustes_bitstream_codec(int codec);
+#endif
+
+static int bsOverride[3] = { -1, -1, -1 };
+
 static char chaveAtual[96];
 static AudioLembrada lembrada;
 static int temLembrada;
@@ -243,4 +254,28 @@ int audioesc_escolher(const AudioCand *c, int n, int *origem) {
   }
   if (origem) *origem = o;
   return k;
+}
+
+void audioesc_bitstream_definir(int bsCodec, int permitido) {
+  if (bsCodec < 0 || bsCodec >= 3) return;
+  bsOverride[bsCodec] = permitido < 0 ? -1 : (permitido ? 1 : 0);
+}
+
+int audioesc_bitstream_permitido(const char *codec, const char *rotulo) {
+  int bs = audioinfo_bitstream_codec(codec, rotulo);
+  if (bs < 0 || bs >= 3) return 1;
+  if (bsOverride[bs] >= 0) return bsOverride[bs];
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+  { int (*fn)(int) = ajustes_bitstream_codec;
+    if (fn) return fn(bs) ? 1 : 0; }
+  return 1;
+#else
+  return ajustes_bitstream_codec(bs) ? 1 : 0;
+#endif
+}
+
+int audioesc_negociar_superficie(int passthrough, const char *codec, const char *rotulo,
+                                 int canais, int atmos, int matCapaz) {
+  int permit = audioesc_bitstream_permitido(codec, rotulo);
+  return audioinfo_superficie(passthrough, codec, rotulo, canais, atmos, matCapaz, permit);
 }

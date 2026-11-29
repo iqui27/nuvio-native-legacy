@@ -47,6 +47,20 @@ int  player_parece_parte(void);
 void player_confirmar_partes(void);
 // O aviso de duracao com a acao "Manter esta fonte (OK)" ainda esta no ar.
 int  player_aviso_duracao_ativo(void);
+
+// Confirmacao >10% de divergencia de duracao (ligada a duracaook.c e streamfitdur.h).
+int  player_duracao_divergente_aberta(void);
+int  player_duracao_divergente_info(double *realSeg, double *esperadaSeg, double *diffPct);
+void player_duracao_divergente_responder(int manter);
+
+// Superficie de audio negociada (Bitstream / MAT / PCM) respeitando o gate por codec.
+int  player_audio_superficie(void);
+const char *player_audio_superficie_nome(void);
+
+// Auto-failover de variantes de canal ao vivo (4K -> FHD -> HD) com trava anti-loop.
+int  player_variante_failover_tentar(const char *motivo);
+int  player_variante_tentadas(void);
+void player_definir_resolvedor_variante(int (*fn)(const char *id, char *url, size_t n));
 // Posicao confiavel para preparar o Android: registro com duracao conhecida,
 // coerente com o percentual escolhido. Zero mantem a retomada normal depois
 // da duracao real; metadados/reservas nao servem para converter percentual.
