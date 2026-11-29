@@ -5,9 +5,24 @@
 #include "catalogo.h"
 #include "ajustes.h"
 #include "dados.h"
+#include "idioma.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef NV_TRAVA_STUBS_TESTE
+int trava_esperando_perfil(int perfil, char *serie, size_t ns,
+                           char *titulo, size_t nt, char *quem, size_t nq,
+                           int *t, int *e);
+#elif defined(__GNUC__) || defined(__clang__)
+__attribute__((weak)) int trava_esperando_perfil(int perfil, char *serie, size_t ns,
+                                                  char *titulo, size_t nt, char *quem, size_t nq,
+                                                  int *t, int *e) {
+  (void)perfil; (void)serie; (void)ns; (void)titulo; (void)nt; (void)quem; (void)nq;
+  (void)t; (void)e;
+  return 0;
+}
+#endif
 
 #define ARQ "perfilcont.txt"
 #define SNAP_MAX CONTA_PERFIL_MAX
@@ -83,12 +98,34 @@ static int doCatalogo(const ProgRegistro *r) {
          rascunho.titulo[0];
 }
 
+// Preenche lembrete discreto de trava esperando o perfil (!p->temPin).
+static void preencherTravaAviso(const ContaPerfil *p, char *dst, size_t tam) {
+  char serie[64] = "", tit[160] = "", quem[96] = "", ep[24] = "";
+  int t = 0, e = 0;
+  if (!dst || !tam) return;
+  dst[0] = 0;
+  if (!p || p->temPin) return;
+  if (!trava_esperando_perfil(p->indice, serie, sizeof serie, tit, sizeof tit,
+                              quem, sizeof quem, &t, &e))
+    return;
+  if (!tit[0] || !strcmp(tit, serie)) {
+    memset(&rascunho, 0, sizeof rascunho);
+    if (cat_copiar_por_id(serie, "series", &rascunho) && rascunho.titulo[0])
+      snprintf(tit, sizeof tit, "%s", rascunho.titulo);
+  }
+  if (!tit[0]) snprintf(tit, sizeof tit, "%s", serie);
+  if (!tit[0] || !quem[0] || t <= 0 || e <= 0) return;
+  snprintf(ep, sizeof ep, i18n("T%dE%d"), t, e);
+  snprintf(dst, tam, i18n("%s · %s esperando no %s"), tit, quem, ep);
+}
+
 int perfilcont_de(const ContaPerfil *p, PerfilCont *saida) {
   ProgRegistro r;
   int i;
+  if (saida) memset(saida, 0, sizeof *saida);
   if (!p || !saida || p->temPin) return 0;
+  preencherTravaAviso(p, saida->travaAviso, sizeof saida->travaAviso);
   if (!prog_continuar_de_perfil_min(p->indice, ajustes_cw_minimo(), ajustes_cw_concluido(), &r)) return 0;
-  memset(saida, 0, sizeof *saida);
   if (doCatalogo(&r)) {
     snprintf(saida->titulo, sizeof saida->titulo, "%s", rascunho.titulo);
     snprintf(saida->poster, sizeof saida->poster, "%s", rascunho.poster);

@@ -48,6 +48,16 @@ int  travaui_segurar_detalhe(void);
 int  travaui_pediu_reproduzir(int *idxCat, int *t, int *e);
 // Authorized episode playback requested from outside the player/detail, consumed once.
 int  travaui_pediu_reproduzir_fora(int *idxCat, int *t, int *e);
+// "Assistir juntos agora" pedido na folha de espera com amigos online, consumido uma vez.
+int  travaui_pediu_juntos(char *imdb, size_t ni, int *t, int *e,
+                          char amigos[][96], int *nAmigos);
+// Chip do Hero para detail.c: 1 quando o perfil ativo participa de trava nesta serie.
+// Monta "Travada · Sem passar na frente" ou "Travada · Assistir Juntos", e
+// opcionalmente preenche `perfis` / `*nPerfis` (amigos vem com token negativo).
+int  travaui_chip_texto(const char *imdb, char *dst, size_t tam,
+                        int *perfis, int *nPerfis);
+// Peso da trava para ordenacao estavel em home.c (-1 todos prontos, 0 normal, +1 esperando).
+int  continuar_trava_peso(const CatItem *ci, int idx);
 // Last episode unlocked via "Assistir mesmo assim", consumed once.
 int  travaui_ultimo_liberado(int *idxCat, int *t, int *e);
 // Optional callback invoked when "Assistir mesmo assim" unlocks outside the player.
@@ -69,6 +79,8 @@ void travaui_perfil_entrar(void);
 int  travaui_perfil_evento(const SDL_Event *e);
 void travaui_perfil_atualizar(float dt);
 void travaui_perfil_desenhar(float x, float y, float w, float h, float a);
+// Botao "+ Nova trava" em T6, consumido uma vez.
+int  travaui_pediu_nova_trava(void);
 
 #ifdef NV_SHOT_HOOKS
 // Captura: foco direto numa linha/coluna do modal, PIN digitado.
