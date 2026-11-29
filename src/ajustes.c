@@ -9075,12 +9075,11 @@ static const char *ajudaOpcaoTv(int op) {
       return extras_mdblist_tem_chave()
         ? "Ative MDBList para mostrar esta nota."
         : "Esta nota vem do MDBList e precisa da chave dele na sua conta Nuvio.";
-    if (op == AJ_ADDON_POSTER)
-      return "Ative Pôsteres personalizados para escolher quando o pôster do addon aparece.";
     if ((op >= AJ_JF_SERVIDOR && op <= AJ_JF_SAIR) ||
         (op >= AJ_EM_SERVIDOR && op <= AJ_EM_SAIR) ||
         (op >= AJ_PX_ENTRAR && op <= AJ_PX_SAIR))
       return "Ative Servidores pessoais para configurar ou sair do servidor nesta TV.";
+    if (op == AJ_ADDON_POSTER)
       return "Sem Pôsteres personalizados ligado o pôster já é o que o addon manda. Escolha um serviço para decidir quem vence.";
     if (op == AJ_ADDON_LOGO)
       return "O logo do addon só é trocado pela Arte localizada do TMDB. Ative TMDB e Arte localizada para escolher.";

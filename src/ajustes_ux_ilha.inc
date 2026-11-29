@@ -1778,6 +1778,9 @@ static void desenhaFolhaDebrid(void) {
   qr = celb_embutido(CELB_ADDON);
   m = (GfxRect){ 460.0f, 70.0f, 1000.0f, qr ? 940.0f : 720.0f };
   ponteiro_camada();
+#ifdef NV_TOUCH_UI
+  ajToqueCamada();
+#endif
   ajVeuModal();
   ajCentraModal(&m);
   ajIlha(m, 36.0f, 1.0f, 1.0f);
