@@ -32,6 +32,8 @@
 #include "horafmt.h"
 #include "trava.h"
 #include "travaui.h"
+#include "companion.h"
+#include "companionui.h"
 #include "rolagemtoque.h"
 
 #include <math.h>
@@ -166,7 +168,7 @@ static float entrada, tCena;
 static float segFocoMola, segSelMola, maisFocoMola, mesFocoMola, ritmoFocoMola;
 static float compFocoMola;
 static float cardFoco[PERFIL_MAX_DESTAQUES], amigoFoco[PF_ROSTOS_MAX];
-static float s2Foco[4], sonoFoco[2], maisRowFoco[4], dFoco[SV_FILA_MAX];
+static float s2Foco[4], sonoFoco[2], maisRowFoco[5], dFoco[SV_FILA_MAX];
 static float pfScroll, pfMaxScroll;
 #ifdef NV_TOUCH_UI
 static ToqueRolagem pfToque;
@@ -727,7 +729,7 @@ static void toqueFecharFolha(int qual, int b) {
 
 static void focoMaisRow(int i, int b) {
   (void)b;
-  if (i >= 0 && i < 4) maisSel = i;
+  if (i >= 0 && i < 5) maisSel = i;
 }
 
 static void executarMaisRow(int row) {
@@ -742,12 +744,14 @@ static void executarMaisRow(int row) {
   } else if (row == 3) {
     emTravas = 1;
     travaui_perfil_entrar();
+  } else if (row == 4) {
+    companionui_abrir_gerenciar();
   }
 }
 
 static void toqueMaisRow(int i, int b) {
   (void)b;
-  if (i >= 0 && i < 4) executarMaisRow(i);
+  if (i >= 0 && i < 5) executarMaisRow(i);
 }
 
 static void toqueHoraModo(int m, int b) {
@@ -1387,8 +1391,8 @@ void perfil_evento(const SDL_Event *e) {
       ponteiro_ocultar();
       return;
     }
-    if (k == SDLK_UP) { maisSel = (maisSel + 3) % 4; return; }
-    if (k == SDLK_DOWN) { maisSel = (maisSel + 1) % 4; return; }
+    if (k == SDLK_UP) { maisSel = (maisSel + 4) % 5; return; }
+    if (k == SDLK_DOWN) { maisSel = (maisSel + 1) % 5; return; }
     if (ok) { executarMaisRow(maisSel); return; }
     return;
   }
@@ -1492,7 +1496,7 @@ void perfil_atualizar(float dt, Uint32 agora) {
       float alv = (pagAtual == 1 && focoZ2 == Z2_SONO && sonoIdx == i) ? 1.0f : 0.0f;
       sonoFoco[i] = reduzida ? alv : anim_mola(sonoFoco[i], alv, dt, sp);
     }
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 5; i++) {
       float alv = (maisAberto && maisSel == i) ? 1.0f : 0.0f;
       maisRowFoco[i] = reduzida ? alv : anim_mola(maisRowFoco[i], alv, dt, sp);
     }
@@ -2211,13 +2215,17 @@ static void desenharSobreVoce(float a) {
 // --- Desenho: Folhas (Mais do perfil & Dias ativos) ------------------------
 
 static void desenharFolhaMais(float a) {
-  float w = 620.0f, h = 474.0f;
+  float w = 620.0f, h = 552.0f;
   GfxRect sh = { (NV_TELA_W - w) * 0.5f, (NV_TELA_H - h) * 0.5f, w, h };
-  const char *rot[4] = {
-    i18n("Diário"), i18n("Conquistas"), i18n("Caça à filmografia"), i18n("Travas de série")
+  const char *rot[5] = {
+    i18n("Diário"), i18n("Conquistas"), i18n("Caça à filmografia"),
+    i18n("Travas de série"), i18n("Celulares")
   };
-  const char *ico[4] = { "aj_bookmark", "aj_star", "aj_crosshair", "aj_lock" };
-  char cnt[4][32];
+  const char *ico[5] = { "aj_bookmark", "aj_star", "aj_crosshair", "aj_lock", "aj_smartphone" };
+  char cnt[5][32];
+  CompDispositivo disps[COMP_MAX_DISPOSITIVOS];
+  int nPar = companion_dispositivos(disps, COMP_MAX_DISPOSITIVOS);
+  int nOn = companion_conectado_n();
   float x = sh.x + T21_SHEET_PAD, cw = sh.w - 2.0f * T21_SHEET_PAD;
   float y = sh.y + T21_SHEET_PAD;
   int i;
@@ -2238,15 +2246,20 @@ static void desenharFolhaMais(float a) {
   snprintf(cnt[1], sizeof cnt[1], "%d", conquistasGanhosCount());
   snprintf(cnt[2], sizeof cnt[2], "%d", caca_n());
   snprintf(cnt[3], sizeof cnt[3], "%d", travasPerfilCount());
+  snprintf(cnt[4], sizeof cnt[4], "%d", nOn > 0 ? nOn : nPar);
 
   y += 66.0f;
-  for (i = 0; i < 4; i++) {
+  for (i = 0; i < 5; i++) {
     GfxRect lr = { x, y + (float)i * 78.0f, cw, 66.0f };
     float rf = maisRowFoco[i];
     if (rf > 0.01f) linhaFoco(lr, 16.0f / lr.h, rf, a);
     else plrui_material_plano(lr, 16.0f, a);
     gfx_icone((GfxRect){ lr.x + 18.0f, lr.y + (lr.h - 24.0f) * 0.5f, 24.0f, 24.0f },
               ico[i], 0.95f, 0.95f, 0.94f, a * 0.88f);
+    if (i == 4 && nOn > 0) {
+      gfx_cor((GfxRect){ lr.x + 36.0f, lr.y + (lr.h - 24.0f) * 0.5f + 17.0f, 8.0f, 8.0f },
+              0.5f, 0.24f, 0.80f, 0.45f, a);
+    }
     escrever(TXT_ROW_TITULO, rot[i], PF_FORTE, lr.x + 56.0f, lr.y + (lr.h - 22.0f) * 0.5f,
              lr.w - 150.0f, PF_ESC_LIN, a);
     escreverDir(TXT_ROW_TITULO, cnt[i], rf > 0.5f ? PF_FORTE : PF_MEDIO,

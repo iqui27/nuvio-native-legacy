@@ -682,6 +682,8 @@ void travaui_ao_liberar(TravaLiberarFn fn, void *ctx) {
 
 int travaui_aberta(void) { return tela != TU_NADA; }
 
+int travaui_pin_ativo(void) { return tela != TU_NADA && pinEstado != PIN_NADA; }
+
 static void fechar(void) {
   if (tela) ponteiro_ocultar();
   tela = TU_NADA;

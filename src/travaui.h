@@ -68,6 +68,7 @@ void travaui_ao_liberar(TravaLiberarFn fn, void *ctx);
 int  travaui_proximo_segura(const char *imdb, int idxCat, int t, int e);
 
 int  travaui_aberta(void);
+int  travaui_pin_ativo(void);
 void travaui_evento(const SDL_Event *e);
 void travaui_atualizar(float dt, Uint32 agora);
 void travaui_desenhar(Uint32 agora);
