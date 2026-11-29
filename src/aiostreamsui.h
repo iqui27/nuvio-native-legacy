@@ -10,8 +10,6 @@ int aioui_opaco(void);
 void aioui_evento(const SDL_Event *e);
 void aioui_atualizar(float dt, Uint32 agora);
 void aioui_desenhar(Uint32 agora);
-void aioui_addons_desenhar(int foco);
-int aioui_addons_mover(int foco, int dx, int dy);
 int aioui_detectar(int addon);
 // Multi-instance selection & safe redacted labels (for Fontes & Hub).
 int aioui_instancias(int *indices, int max);

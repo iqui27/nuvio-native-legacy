@@ -110,8 +110,7 @@ static int connectState;
 static void manualConnect(void);
 static float abertura, corpo=1, entradaTempo, scrollFoco, scrollVel;
 static float focoAnim[2][AIO_DETAIL_MAX+40];
-static float listaPos, deslocamento, addonsFoco[168], addonsScroll, addonsVel;
-static Uint32 addonsTick;
+static float listaPos, deslocamento;
 static float janela(int manter,int total,int visiveis,int ativo) {
   float pos=ativo ? anim_clamp(scrollFoco-manter,0,fmaxf(0,total-visiveis)) : 0;
   // The spring can settle just below an integer; truncation would hide the focused last row.
@@ -3046,73 +3045,6 @@ static void workspace(void) {
     :"Instância, latência e erros observados";
   txtCor(TXT_ILHA_SUB_L,i18n(intro),L,204,1848-L,aioTexto,.68f,0);
   if (pagina != REVISAR && pagina != TITULO_BUSCA) sidebar();
-}
-int aioui_addons_mover(int f,int dx,int dy) {
-  if(f<addons_n() && dy && (dy<0?f>0:f+1<addons_n())) return f+dy;
-  for(int i=0;i<navigationCount;i++) if(!navigationTargets[i].lateral && navigationTargets[i].foco==f) {
-    int next=focus_rect_nearest(navigationRects,navigationCount,i,dx,dy);
-    if(next!=i && !navigationTargets[next].lateral) return navigationTargets[next].foco;
-  }
-  // Rows outside the rendered window still page through the same list.
-  if(f<addons_n() && dy)return dy<0?(f>0?f-1:f):f+1;
-  return f;
-}
-static void addonPointer(int i,int b) { (void)b; addonsui_ponteiro(i,0); }
-static void addonClick(int i,int b) {
-  addonPointer(i,b); SDL_Event e={0}; e.type=SDL_KEYDOWN; e.key.keysym.sym=SDLK_RETURN; addonsui_evento(&e);
-}
-static void addonsPainel(float x,float y,float w,float h) { painel(x,y,w,h); }
-static void addonsDesenhar(int f);
-void aioui_addons_desenhar(int f) {
-  navigationCount=0;
-  int semAro=gfx_vidro_sem_aro; gfx_vidro_sem_aro=1;
-  addonsDesenhar(f);
-  gfx_vidro_sem_aro=semAro;
-}
-static void addonsDesenhar(int f) {
-  Uint32 now=SDL_GetTicks(); float dt=addonsTick?fminf((now-addonsTick)/1000.f,.05f):0;
-  addonsTick=now;
-  {
-    float decay = (dt <= 0 || anim_politica_reduzida) ? 1.0f : 1.0f - expf(-NV_MOLA_FOCO * dt);
-    for (int i = 0; i < 168; i++) {
-      float t = (i == f) ? 1.0f : 0.0f;
-      if (addonsFoco[i] == t) continue;
-      float nxt = addonsFoco[i] + (t - addonsFoco[i]) * decay;
-      addonsFoco[i] = fabsf(nxt - t) < 0.001f ? t : nxt;
-    }
-  }
-  addonsScroll=anim_mola2(&addonsVel,addonsScroll,fmaxf(0,f-4),dt,NV_MOLA2_SCROLL);
-  gfx_cor((GfxRect){0,0,1920,1080},0,.035f,.065f,.077f,1);
-  GLuint fundo=tex_obter_hero(arteFundo); if(fundo) gfx_textura((GfxRect){0,0,1920,1080},fundo);
-  addonsPainel(72,148,315,824); addonsPainel(411,148,1437,824);
-  texto(TXT_ILHA_SUB,i18n("Ajustes / Addons / AIOStreams"),150,65,1400,196);
-  texto(TXT_ILHA_SECAO,i18n("Ajustes"),111,190,240,180);
-  texto(TXT_ILHA_NOME,i18n("Addons"),111,395,240,240);
-  texto(TXT_ILHA_HORA,i18n("Ligados nesta TV"),453,199,1200,174);
-  texto(TXT_ILHA_TITULO,i18n("Addons"),453,230,1200,240);
-  texto(TXT_ILHA_SUB,i18n("Ligados nesta TV"),453,290,1200,170);
-  int n=addons_n();
-  float scroll=anim_clamp(addonsScroll,0,fmaxf(0,n-5)); int start=(int)scroll;
-  for(int i=start;i<n && i<start+5;i++) {
-    float y=360+(i-scroll)*105;
-    plrui_linha_foco((GfxRect){453,y,1340,94},22,addonsFoco[i]);
-    if(aioui_detectar(i)) {
-      GLuint logo=tex_obter(arteLogo); if(logo) gfx_rect((GfxRect){477,y+24,43,43},logo,GFX_MARCA,0,0,0,0,1,1,1,1);
-    } else gfx_icone((GfxRect){477,y+28,28,28},"aj_puzzle",.85f,.88f,.9f,1);
-    texto(TXT_ILHA_NOME_L,addons_nome(i),535,y+17,1190,242);
-    texto(TXT_ILHA_SUB_L,aioui_detectar(i)?i18n("Abrir painel"):addons_ativo(i)?i18n("Ativado"):i18n("Desativado"),535,y+53,1190,174);
-    ponteiro_alvo(453,y,1340,94,addonPointer,addonClick,i,0);
-  }
-  GfxRect r={453,866,350,56};
-  botao_pilula(r,sync_manual_addons_rodando()?i18n("Sincronizando…"):i18n("Sincronizar addons"),NULL,addonsFoco[n],0,0,1);
-  ponteiro_alvo(r.x,r.y,r.w,r.h,addonPointer,addonClick,n,0);
-  r.x=820; r.w=350;
-  botao_pilula(r,i18n("TV ao vivo"),NULL,addonsFoco[n+1],0,0,1);
-  ponteiro_alvo(r.x,r.y,r.w,r.h,addonPointer,addonClick,n+1,0);
-  r.x=1187; r.w=606;
-  botao_pilula(r,i18n("Conectar ou importar sua configuração"),NULL,addonsFoco[n+2],0,0,1);
-  ponteiro_alvo(r.x,r.y,r.w,r.h,addonPointer,addonClick,n+2,0);
-
 }
 static void connectClick(int i,int unused) {
   (void)unused; connectFocus=i;

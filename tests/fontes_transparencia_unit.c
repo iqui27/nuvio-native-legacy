@@ -176,7 +176,7 @@ int main(void) {
   stream_filtro_atualizar();
   folhaDados();
   dica = fraseDicaChips();
-  assert(dica != NULL && (strstr(dica, "Filtros") != NULL || strstr(dica, "1") != NULL));
+  assert(dica != NULL && folhaFiltrosCfgOcultos > 0 && (strstr(dica, "Filtros") != NULL || strstr(dica, "Filters") != NULL));
 
   detalheAbrir(&lista[2]);
   assert(stream_detalhe_aberto());
