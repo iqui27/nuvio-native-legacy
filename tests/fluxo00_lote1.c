@@ -1,0 +1,256 @@
+// LOGIN [spec] (Fluxo 00, Lote 1): transicoes, foco e erros, sem janela.
+//
+// Inclui o login.c inteiro (caminho de PRODUCAO, sem AJUSTES_TESTE) e troca a
+// sessao, o codigo remoto e o teclado por stubs dirigidos pelo teste; o
+// --gc-sections descarta o desenho. Confere o que o CAPTURE-MAP e o LOTES.md
+// pedem e que uma captura nao prova:
+//   - foco de entrada de cada vista (Exit sem servidor, Try again nos erros,
+//     Sign in with email and password no QR, nenhum nas transicoes) e o reset
+//     para Try again ao cair num erro vindo do New code;
+//   - setas sem vizinho nao circulam: batem (AnimBorda) e o foco fica;
+//   - OK retido (repeat) nunca repete; Exit sem servidor sai UMA vez;
+//   - Back por camada: e-mail -> QR (senha apagada), QR -> nada;
+//   - campo vazio -> foco no primeiro campo vazio; envio em curso bloqueia OK e
+//     setas; Back durante o envio cancela e volta ao QR sem resultado tardio;
+//   - foco por tipo de erro: credencial -> Password; servidor, limite, nao
+//     confirmado e recusa HTTP -> Sign in.
+#include "../src/login.c"
+#include <assert.h>
+
+static int nuvem = 1, expirou, logada, pedidosQr, pedidosEmail, cancelados, saidas, abriuCampo;
+static SesEstado estado = SES_AGUARDANDO;
+static const char *codigoRemoto = "123 456";
+static char erroEmailTxt[120];
+static SesEmailErro classe;
+static int falhas;
+
+#define CONF(c, o) do { if (c) printf("  ok: %s\n", o); else { printf("  FALHA: %s\n", o); falhas++; } } while (0)
+
+Uint32 SDL_GetTicks(void) { return 1000; }
+int SDL_PushEvent(SDL_Event *e) { if (e->type == SDL_QUIT) saidas++; return 1; }
+SesEstado sessao_estado(void) { return estado; }
+int sessao_logada(void) { return logada; }
+int nuvem_pronta(void) { return nuvem; }
+const char *sessao_url_login(void) { return "https://example.test/tv?code=0123456789abcdef0123456789abcdef"; }
+void sessao_passo(unsigned agora) { (void)agora; }
+void sessao_login_comecar(void) { pedidosQr++; estado = SES_PEDINDO; }
+void sessao_login_email(const char *e, const char *s) {
+  assert(e[0] && s[0]);
+  pedidosEmail++;
+  estado = SES_EMAIL;
+  erroEmailTxt[0] = 0;
+  classe = SES_EMAIL_ERRO_NENHUM;
+}
+void sessao_login_email_cancelar(void) { cancelados++; if (estado == SES_EMAIL) estado = SES_DESLOGADO; }
+const char *sessao_erro_email(void) { return erroEmailTxt; }
+SesEmailErro sessao_erro_email_classe(void) { return classe; }
+int sessao_qr_expirou(void) { return estado == SES_ERRO && expirou; }
+int ajustes_login_codigo(void) { return 1; }
+void parear_rede_passo(const char *url, int ligado) { (void)url; (void)ligado; }
+const char *parear_rede_codigo(void) { return codigoRemoto; }
+const char *parear_rede_pagina(void) { return "example.test/pair"; }
+void parear_rede_esquecer(void) {}
+int parear_rede_falhou(void) { return 0; }
+int parear_rede_renovar(void) { return 1; }
+void teclado_abrir_com(const char *titulo, const char *dica, int max, const char *alfa,
+                      const char *inicial) {
+  (void)dica; (void)max; (void)alfa; (void)inicial;
+  abriuCampo = !strcmp(titulo, "E-mail") ? 1 : !strcmp(titulo, "Senha") ? 2 : -1;
+}
+void teclado_tipo(int tipo) { (void)tipo; }
+void teclado_mascarar(int mascara) { (void)mascara; }
+int teclado_mascarado(void) { return 1; }
+int teclado_aberto(void) { return 0; }
+void teclado_evento(const SDL_Event *evento) { (void)evento; }
+void teclado_atualizar(float dt, Uint32 agora) { (void)dt; (void)agora; }
+int teclado_resultado(void) { return TECLADO_NADA; }
+const char *teclado_texto(void) { return ""; }
+void teclado_esquecer(void) {}
+const char *i18n(const char *texto) { return texto; }
+
+static void teclaR(SDL_Keycode k, int repetida) {
+  SDL_Event e = { .key = { .type = SDL_KEYDOWN, .repeat = (Uint8)repetida, .keysym.sym = k } };
+  login_evento(&e);
+}
+static void tecla(SDL_Keycode k) { teclaR(k, 0); }
+static void quadro(void) { login_atualizar(1.0f / 60.0f, 1000); }
+static void semBatida(void) { memset(&bordaH, 0, sizeof bordaH); memset(&bordaV, 0, sizeof bordaV); }
+static int bateu(void) { return bordaH.alvo != 0.0f || bordaV.alvo != 0.0f; }
+
+static void entrar(SesEstado st, int comNuvem) {
+  nuvem = comNuvem; estado = st; expirou = 0; logada = st == SES_LOGADO; codigoRemoto = "123 456";
+  pedidosQr = pedidosEmail = cancelados = saidas = 0; abriuCampo = 0;
+  login_iniciar();
+  // login_iniciar pede o codigo (o stub vai a PEDINDO); a sessao responde com
+  // o estado que o caso quer antes do primeiro quadro.
+  CONF(pedidosQr == (comNuvem && st != SES_LOGADO), "entrar: pede o QR so com servidor");
+  estado = st; pedidosQr = 0;
+  quadro();
+  semBatida();
+}
+
+static void semServidor(void) {
+  puts("-- sem servidor (j97lS)");
+  entrar(SES_DESLOGADO, 0);
+  CONF(focoQr == QF_SAIR, "foco de entrada: Exit");
+  CONF(pedidosQr == 0, "sem servidor nao pede codigo");
+  tecla(SDLK_LEFT);
+  CONF(focoQr == QF_SAIR && bateu(), "seta sem vizinho bate e o foco fica");
+  semBatida();
+  teclaR(SDLK_RETURN, 1);
+  CONF(saidas == 0, "OK retido (repeat) nao sai");
+  tecla(SDLK_RETURN);
+  tecla(SDLK_RETURN);
+  tecla(SDLK_ESCAPE);
+  CONF(saidas == 1, "Exit sai UMA vez (OK, OK e Back)");
+}
+
+static void qrAguardando(void) {
+  puts("-- QR aguardando / renovando (l0neOt, FcGTH)");
+  entrar(SES_AGUARDANDO, 1);
+  CONF(focoQr == QF_EMAIL, "foco de entrada: Sign in with email and password");
+  tecla(SDLK_DOWN);
+  CONF(focoQr == QF_EMAIL && bateu(), "BAIXO na pilula do e-mail nao circula");
+  semBatida();
+  tecla(SDLK_RIGHT);
+  CONF(focoQr == QF_NOVO, "DIREITA vai para New code");
+  tecla(SDLK_UP);
+  CONF(focoQr == QF_NOVO && bateu(), "CIMA no New code bate e fica");
+  semBatida();
+  tecla(SDLK_RETURN);
+  CONF(renovando == 1, "OK no New code pede um codigo novo");
+  codigoRemoto = "";
+  quadro();
+  CONF(focoQr == QF_NOVO, "renovando: o foco fica no New code (mesma vista)");
+  tecla(SDLK_ESCAPE);
+  CONF(saidas == 0 && focoQr == QF_NOVO && !modo, "Back no QR nao sai nem muda nada");
+  // O codigo do QR falhou no meio da renovacao: a vista muda e o foco vai
+  // para Try again (zUuc6), nao fica num New code que nao existe mais.
+  estado = SES_ERRO;
+  quadro();
+  CONF(focoQr == QF_RETRY, "erro vindo do New code: foco reseta para Try again");
+  expirou = 1;
+  quadro();
+  CONF(focoQr == QF_RETRY, "expirado (efx73): foco em Try again");
+}
+
+static void qrErro(void) {
+  puts("-- QR erro de rede (zUuc6) e expirado (efx73)");
+  entrar(SES_ERRO, 1);
+  CONF(focoQr == QF_RETRY, "foco de entrada: Try again");
+  tecla(SDLK_UP);
+  CONF(focoQr == QF_RETRY && bateu(), "CIMA no Try again bate");
+  semBatida();
+  tecla(SDLK_DOWN);
+  CONF(focoQr == QF_EMAIL, "BAIXO vai para o e-mail");
+  tecla(SDLK_DOWN);
+  CONF(focoQr == QF_EMAIL && bateu(), "BAIXO no ultimo nao circula");
+  semBatida();
+  tecla(SDLK_UP);
+  tecla(SDLK_RETURN);
+  CONF(pedidosQr == 1, "OK no Try again pede o QR de novo");
+  CONF(focoQr == QF_EMAIL || focoQr == QF_RETRY, "o pedido nao deixa foco invalido");
+  quadro();
+  CONF(focoQr == QF_EMAIL, "pedindo (ljmO9): foco no e-mail");
+}
+
+static void transicoes(void) {
+  puts("-- trocando (pRoie) e pronto (yRf5i)");
+  entrar(SES_TROCANDO, 1);
+  CONF(focoQr == -1, "trocando: nenhum foco");
+  tecla(SDLK_DOWN); tecla(SDLK_RETURN);
+  CONF(focoQr == -1 && pedidosQr == 0 && !modo, "trocando: entrada bloqueada");
+  entrar(SES_LOGADO, 1);
+  logada = 1;
+  quadro();
+  CONF(focoQr == -1, "pronto: nenhum foco");
+}
+
+static void formulario(void) {
+  static const struct { SesEmailErro c; int foco; const char *nome; } ERROS[] = {
+    { SES_EMAIL_ERRO_CREDENCIAL, LE_SENHA, "credencial (BcLyM) -> Password" },
+    { SES_EMAIL_ERRO_SERVIDOR, LE_ENTRAR, "servidor (soc0k) -> Sign in" },
+    { SES_EMAIL_ERRO_LIMITE, LE_ENTRAR, "limite (KqJH0) -> Sign in" },
+    { SES_EMAIL_ERRO_NAO_CONFIRMADO, LE_ENTRAR, "nao confirmado (x4IZB) -> Sign in" },
+    { SES_EMAIL_ERRO_RECUSA, LE_ENTRAR, "recusa HTTP (OFss6) -> Sign in" },
+  };
+  size_t i;
+  puts("-- formulario de e-mail (P4iOpp e variantes)");
+  entrar(SES_AGUARDANDO, 1);
+  email[0] = 0;
+  tecla(SDLK_RETURN);
+  CONF(modo == LG_EMAIL && foco == LE_EMAIL, "OK na pilula abre o e-mail com foco no campo Email");
+  tecla(SDLK_UP);
+  CONF(foco == LE_EMAIL && bateu(), "CIMA no Email bate");
+  semBatida();
+  tecla(SDLK_RETURN);
+  CONF(abriuCampo == 1, "OK no Email abre a modal do e-mail");
+  tecla(SDLK_DOWN); tecla(SDLK_RIGHT);
+  CONF(foco == LE_MOSTRAR, "Password -> DIREITA -> Show");
+  tecla(SDLK_RIGHT);
+  CONF(foco == LE_MOSTRAR && bateu(), "DIREITA no Show bate");
+  semBatida();
+  tecla(SDLK_LEFT); tecla(SDLK_DOWN); tecla(SDLK_DOWN);
+  CONF(foco == LE_QR, "Password -> Sign in -> Use QR code");
+  tecla(SDLK_DOWN);
+  CONF(foco == LE_QR && bateu(), "BAIXO no ultimo nao circula");
+  semBatida();
+  tecla(SDLK_UP);
+  // eBRl8: vazio -> primeiro campo vazio.
+  tecla(SDLK_RETURN);
+  CONF(pedidosEmail == 0 && aviso[0] && foco == LE_EMAIL, "tudo vazio: aviso e foco no Email");
+  snprintf(email, sizeof email, "%s", "pessoa@example.test");
+  foco = LE_ENTRAR;
+  tecla(SDLK_RETURN);
+  CONF(pedidosEmail == 0 && foco == LE_SENHA, "senha vazia: foco no Password");
+  for (i = 0; i < sizeof ERROS / sizeof ERROS[0]; i++) {
+    snprintf(senha, sizeof senha, "%s", "segredo");
+    foco = LE_ENTRAR;
+    tecla(SDLK_RETURN);
+    CONF(pedidosEmail == (int)i + 1 && estado == SES_EMAIL, "OK em Sign in envia");
+    CONF(!senha[0], "a senha sai da memoria da tela no envio");
+    tecla(SDLK_RETURN); tecla(SDLK_UP); tecla(SDLK_DOWN);
+    CONF(pedidosEmail == (int)i + 1 && foco == LE_ENTRAR, "envio em curso: OK e setas bloqueados");
+    quadro();
+    estado = SES_DESLOGADO;
+    classe = ERROS[i].c;
+    snprintf(erroEmailTxt, sizeof erroEmailTxt, "%s", "erro");
+    quadro();
+    CONF(foco == ERROS[i].foco && mostrarErroEmail, ERROS[i].nome);
+  }
+  // X2reta: Back durante "Entrando…" cancela e volta ao QR.
+  snprintf(senha, sizeof senha, "%s", "segredo");
+  foco = LE_ENTRAR;
+  pedidosQr = 0;
+  tecla(SDLK_RETURN);
+  teclaR(SDLK_ESCAPE, 1);
+  CONF(cancelados == 0 && modo == LG_EMAIL, "Back retido (repeat) nao cancela");
+  tecla(SDLK_ESCAPE);
+  CONF(cancelados == 1 && modo == LG_QR && estado != SES_EMAIL, "Back no envio cancela e volta ao QR");
+  CONF(pedidosQr == 1, "e pede o QR de novo");
+  estado = SES_AGUARDANDO;
+  erroEmailTxt[0] = 0; classe = SES_EMAIL_ERRO_NENHUM;
+  quadro();
+  CONF(focoQr == QF_EMAIL && !mostrarErroEmail, "nenhum resultado tardio na volta");
+  // Back no formulario (sem envio): volta ao QR e apaga a senha.
+  tecla(SDLK_RETURN);
+  snprintf(senha, sizeof senha, "%s", "segredo");
+  tecla(SDLK_ESCAPE);
+  CONF(modo == LG_QR && !senha[0] && cancelados == 1, "Back no formulario: QR, senha apagada, sem cancelar nada");
+  tecla(SDLK_ESCAPE);
+  CONF(modo == LG_QR && saidas == 0, "Back no QR nao herda o Exit");
+  // QiNlD: com o e-mail ja digitado, o formulario reabre no Password.
+  tecla(SDLK_RETURN);
+  CONF(foco == LE_SENHA, "e-mail preenchido: foco de entrada no Password");
+}
+
+int main(void) {
+  anim_politica_reduzida = 0;
+  semServidor();
+  qrAguardando();
+  qrErro();
+  transicoes();
+  formulario();
+  printf("fluxo00_lote1: %s\n", falhas ? "FALHOU" : "ok");
+  return falhas ? 1 : 0;
+}
