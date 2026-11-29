@@ -180,11 +180,17 @@ int syncprog_empurrar_sessao(int perfil, uint64_t sessao) {
     if (p->durSeg < DUR_MINIMA_SEG) continue;   // ruido: o web tambem nao manda
     if (p->episodio > 0) {
       if (p->videoId[0]) snprintf(video, sizeof video, "%s", p->videoId);
-      else if (idbase_e_imdb(p->contentId))
-        snprintf(video, sizeof video, "%s:%d:%d", p->contentId, p->temporada, p->episodio);
       else {
-        idbase_copiar(p->contentId, base, sizeof base);
-        snprintf(video, sizeof video, "%s:%d", base, p->episodio);
+        int indice = cat_indice_titulo(p->contentId, -1);
+        if (indice < 0 || !cat_id_stream(indice, p->temporada, p->episodio,
+                                         video, sizeof video) || !video[0]) {
+          if (idbase_e_imdb(p->contentId)) {
+            snprintf(video, sizeof video, "%s:%d:%d", p->contentId, p->temporada, p->episodio);
+          } else {
+            idbase_copiar(p->contentId, base, sizeof base);
+            snprintf(video, sizeof video, "%s:%d", base, p->episodio);
+          }
+        }
       }
     } else snprintf(video, sizeof video, "%s", p->contentId);
     jsw_obj_ini(&w);

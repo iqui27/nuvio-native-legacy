@@ -19,8 +19,9 @@
 // de perfil: puxar o perfil 2 nao pode escrever por cima do que o perfil 1
 // gravou, e o logout apaga tudo de uma vez sem precisar enumerar perfis.
 //
-// O formato antigo e lido e migrado na primeira gravacao. Linhas antigas e
-// series V2 entram como PENDENTES para corrigir o servidor no proximo push.
+// O formato antigo e lido e migrado na primeira gravacao. Linhas antigas
+// entram como pendentes locais; series V2 recebem um marcador separado para
+// corrigir o video_id sem bloquear um pull cloud mais novo.
 //
 // Este modulo nao conhece catalogo nem rede. catalogo.c so recebe o resultado
 // para atualizar itens[]; syncprog.c so le pendentes e aplica remotos.
@@ -35,11 +36,12 @@ typedef struct {
   char chave[48];       // progress_key, igual ao web: "tt123_s4e9" ou "tt123"
   char contentId[48];   // titulo puro, sem ":temp:ep" ("tt...", "kitsu:41370", "tmdb:t1399")
   char videoId[64];     // id exato do episodio publicado pelo metadata; vazio em filmes/legado
+  int  videoIdPendente;  // migracao de ID; nao representa escrita local mais nova
   char tipo[8];         // "movie" | "series"
   int  temporada, episodio;   // 0 quando filme
   double posSeg, durSeg;
   long long lastWatchedMs;    // 0 = desconhecido (linha migrada)
-  int  pendente;              // 1 = escrito aqui, ainda nao empurrado
+  int  pendente;              // 1 = escrito aqui, ainda nao empurrado (vence pull remoto)
   // COMO ESTA POSICAO FOI ALCANCADA (#205), so deste aparelho e nao
   // sincronizado: 1 tocando, 0 por seek, -1 desconhecido (linha antiga ou vinda
   // do servidor) — vale como 1, como antes da #205. Descreve ESTA posSeg.

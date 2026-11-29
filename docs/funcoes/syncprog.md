@@ -71,7 +71,7 @@ sequenceDiagram
 
 ## IMPACTOS
 
-- **Formato da RPC**: `content_id` e `progress_key` identificam a obra/série; `video_id` usa o ID publicado do episódio sem alterar essa identidade. O fallback é `content_id:S:E` para IMDb, `content_id:E` para addons e `content_id` para filmes. Linhas de série salvas no formato local V2 são re-enviadas uma vez na migração para V3.
+- **Formato da RPC**: `content_id` e `progress_key` identificam a obra/série; `video_id` usa o ID publicado do episódio sem alterar essa identidade. Quando não há ID salvo, o push consulta o catálogo antes de usar `content_id:S:E` para IMDb ou `content_id:E` para addons. Séries V2 são re-enviadas uma vez para atualizar o ID, sem bloquear um pull cloud mais novo.
 - **Se mexer em `syncprog_puxar`**: `position_ms`/`duration_ms` ganham de `position`/`duration` (`syncprog.c:97-100`); posições são convertidas de ms para segundos (`syncprog.c:101-102`).
 - **Se mexer em `syncprog_aplicar`**: a regra "pendente local vence" vive em `prog_aplicar_remoto`, não aqui. A caixa é filtrada pelo perfil ativo (`syncprog.c:225`).
 - **Se mexer em `syncprog_empurrar`**: linhas com `durSeg < 60` são ignoradas (`syncprog.c:151`). Nunca empurra vazio.

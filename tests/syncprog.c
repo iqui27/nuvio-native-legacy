@@ -64,6 +64,17 @@ void cat_aplicar_progresso(int i, double pos, double dur, int t, int e) {
   aplicadosNoCatalogo++;
   ultimaPosAplicada = pos;
 }
+int cat_indice_titulo(const char *imdb, int preferido) {
+  (void)preferido;
+  return imdb && !strcmp(imdb, "kitsu:41370") ? 3 : -1;
+}
+int cat_id_stream(int indice, int temporada, int episodio, char *dst, unsigned tam) {
+  if (!dst || !tam) return 0;
+  dst[0] = 0;
+  if (indice != 3 || temporada != 0 || episodio != 5) return 0;
+  snprintf(dst, tam, "addon:episode-id-5");
+  return 1;
+}
 
 static void zerar(void) {
   free(arquivo); arquivo = NULL;
@@ -155,12 +166,25 @@ static void migracaoV2ReenviaSeries(void) {
   zerar();
   arquivo = strdup("#nvprog2\n"
                    "1\ttt1234567_s4e9\ttt1234567\tseries\t4\t9\t1432\t2640\t1757000100000\t0\t-1\n");
-  assert(prog_pendentes(r, 8) == 1 && r[0].pendente);
+  assert(prog_pendentes(r, 8) == 1 && !r[0].pendente && r[0].videoIdPendente);
   assert(!strncmp(arquivo, "#nvprog3\n", 9));
   assert(syncprog_empurrar() == 1);
   assert(tem("\"video_id\":\"tt1234567:4:9\""));
   assert(prog_pendentes(r, 8) == 0);
   puts("ok  migração V2: séries já enviadas são re-enfileiradas uma vez");
+}
+
+static void migracaoV2UsaVideoIdAtual(void) {
+  ProgRegistro r[8];
+  zerar();
+  arquivo = strdup("#nvprog2\n"
+                   "1\tkitsu:41370_s0e5\tkitsu:41370\tseries\t0\t5\t1432\t2640\t1757000100000\t0\t-1\n");
+  assert(prog_pendentes(r, 8) == 1 && r[0].videoIdPendente && !r[0].pendente);
+  assert(syncprog_empurrar() == 1);
+  assert(tem("\"content_id\":\"kitsu:41370\""));
+  assert(tem("\"video_id\":\"addon:episode-id-5\""));
+  assert(prog_pendentes(r, 8) == 0);
+  puts("ok  migração V2: envia o ID de episódio atual do catálogo");
 }
 
 static void pullAceitaOsFormatosDoServidor(void) {
@@ -371,6 +395,7 @@ int main(void) {
   pushFalhoMantemPendente();
   pushPreservaIdDeAddon();
   migracaoV2ReenviaSeries();
+  migracaoV2UsaVideoIdAtual();
   pullAceitaOsFormatosDoServidor();
   rollbackNaoAcontece();
   completedEpisodeCannotResume();
