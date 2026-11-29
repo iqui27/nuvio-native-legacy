@@ -59,6 +59,10 @@ int  dormiu_suspeita(const char *id, DiarioEntrada *saida);
 void dormiu_confirmar(const DiarioEntrada *e);   // Voltar
 void dormiu_negar(const DiarioEntrada *e);       // Nao dormi
 
+// Chave de ativacao (padrao 1). Quando 0, nao registra nem pergunta.
+void dormiu_definir_ativo(int ligado);
+int  dormiu_ativo(void);
+
 // --- ilha (dormiuilha.c) -------------------------------------------------------
 // Laco principal: pergunta quando a pagina do titulo esta assentada.
 void dormiu_passo(void);

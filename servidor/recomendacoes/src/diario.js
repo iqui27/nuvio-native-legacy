@@ -25,7 +25,7 @@ const PAGINA_MAX = 500;
 const PENDENTES_MAX = 5000;
 const CSV_PARTE_MAX = 1000000; // bytes, abaixo do 1 MB do importador
 const CHAVE = /^[A-Za-z0-9:._-]{1,40}(_s\d{1,4}e\d{1,5})?$/;
-const ORIGENS = new Set(["p", "t", "c", "l", "m"]);
+const ORIGENS = new Set(["p", "t", "s", "c", "l", "m"]);
 
 const inteiro = (v, min, max, padrao) => {
   if (v === undefined || v === null) return padrao;
@@ -72,11 +72,18 @@ async function cofreLigado(env, pessoa) {
 // `atualizado` e estritamente crescente por pessoa: a pagina de restauracao corta por
 // `atualizado > desde`, e dois lotes no mesmo milissegundo furariam a paginacao.
 async function proximoAtualizado(env, pessoa) {
-  const r = await env.DB.prepare("SELECT MAX(atualizado) AS m FROM diario WHERE pessoa = ?").bind(pessoa).first();
+  const r = await env.DB.prepare(
+    "SELECT MAX(m) AS m FROM (" +
+    "SELECT MAX(atualizado) AS m FROM diario WHERE pessoa = ? " +
+    "UNION ALL SELECT MAX(atualizado) AS m FROM diario_apagado WHERE pessoa = ? " +
+    "UNION ALL SELECT rev AS m FROM diario_rev WHERE pessoa = ?)"
+  ).bind(pessoa, pessoa, pessoa).first();
   return Math.max(Date.now(), (r && r.m ? r.m : 0) + 1);
 }
 
 const COLUNAS = "chave, quando, nota10, flags, tags, cor, seg, hora, origem, tmdb, dormiu, dur, com, titulo, ano, link, atualizado";
+const CONFIANCA_SQL = (col) =>
+  `CASE ${col} WHEN 'p' THEN 5 WHEN 't' THEN 4 WHEN 's' THEN 4 WHEN 'c' THEN 3 WHEN 'l' THEN 2 ELSE 1 END`;
 
 export async function rotaDiario(rota, metodo, env, quem, corpo, url, h) {
   if (rota !== "/v1/diario" && !rota.startsWith("/v1/diario/")) return null;
@@ -96,6 +103,8 @@ export async function rotaDiario(rota, metodo, env, quem, corpo, url, h) {
     // DESLIGAR APAGA: o consentimento e a unica razao de os dados estarem aqui.
     if (lig === 0) await env.DB.batch([
       env.DB.prepare("DELETE FROM diario WHERE pessoa = ?").bind(pessoa),
+      env.DB.prepare("DELETE FROM diario_apagado WHERE pessoa = ?").bind(pessoa),
+      env.DB.prepare("DELETE FROM diario_rev WHERE pessoa = ?").bind(pessoa),
       env.DB.prepare("DELETE FROM diario_lb_pendente WHERE pessoa = ?").bind(pessoa), grava]);
     else await grava.run();
     return json({ ligado: lig });
@@ -104,6 +113,8 @@ export async function rotaDiario(rota, metodo, env, quem, corpo, url, h) {
   if (rota === "/v1/diario" && metodo === "DELETE") {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM diario WHERE pessoa = ?").bind(pessoa),
+      env.DB.prepare("DELETE FROM diario_apagado WHERE pessoa = ?").bind(pessoa),
+      env.DB.prepare("DELETE FROM diario_rev WHERE pessoa = ?").bind(pessoa),
       env.DB.prepare("DELETE FROM diario_lb_pendente WHERE pessoa = ?").bind(pessoa)]);
     return json({ ok: 1 });
   }
@@ -113,13 +124,26 @@ export async function rotaDiario(rota, metodo, env, quem, corpo, url, h) {
     const d = url.searchParams.get("desde"), l = url.searchParams.get("limite");
     if (d !== null) { if (!/^\d{1,15}$/.test(d)) return erro("desde invalido", 400); desde = parseInt(d, 10); }
     if (l !== null) { if (!/^\d{1,4}$/.test(l)) return erro("limite invalido", 400); lim = Math.min(PAGINA_MAX, Math.max(1, parseInt(l, 10))); }
-    const r = await env.DB.prepare(
-      `SELECT ${COLUNAS} FROM diario WHERE pessoa = ? AND atualizado > ? ORDER BY atualizado LIMIT ?`)
-      .bind(pessoa, desde, lim + 1).all();
+    const [r, rd, rr] = await env.DB.batch([
+      env.DB.prepare(`SELECT ${COLUNAS} FROM diario WHERE pessoa = ? AND atualizado > ? ORDER BY atualizado LIMIT ?`)
+        .bind(pessoa, desde, lim + 1),
+      env.DB.prepare("SELECT chave, quando, atualizado FROM diario_apagado WHERE pessoa = ? AND atualizado > ? ORDER BY atualizado LIMIT ?")
+        .bind(pessoa, desde, lim + 1),
+      env.DB.prepare("SELECT rev FROM diario_rev WHERE pessoa = ?").bind(pessoa),
+    ]);
     const rows = r.results || [];
-    const mais = rows.length > lim ? 1 : 0;
-    const itens = rows.slice(0, lim);
-    return json({ itens, mais, ate: itens.length ? itens[itens.length - 1].atualizado : desde });
+    const delRows = rd.results || [];
+    const misto = [];
+    for (const x of rows) misto.push({ tipo: 0, atualizado: x.atualizado, d: x });
+    for (const x of delRows) misto.push({ tipo: 1, atualizado: x.atualizado, d: x });
+    misto.sort((a, b) => a.atualizado - b.atualizado);
+    const mais = misto.length > lim ? 1 : 0;
+    const fatia = misto.slice(0, lim);
+    const itens = [], apagados = [];
+    for (const x of fatia) (x.tipo === 0 ? itens : apagados).push(x.d);
+    const ate = fatia.length ? fatia[fatia.length - 1].atualizado : desde;
+    const rev = rr?.results?.[0]?.rev || 0;
+    return json({ itens, apagados, mais, ate, rev });
   }
 
   if (rota === "/v1/diario/lote" && metodo === "POST") {
@@ -141,35 +165,67 @@ export async function rotaDiario(rota, metodo, env, quem, corpo, url, h) {
       dels.push(a);
     }
     if (!(await cofreLigado(env, pessoa))) return erro("cofre", 409);
+    if (!limpos.length && !dels.length) {
+      const rr = await env.DB.prepare("SELECT rev FROM diario_rev WHERE pessoa = ?").bind(pessoa).first();
+      return json({ ok: 1, gravadas: 0, apagadas: 0, rev: rr?.rev || 0 });
+    }
     let at = await proximoAtualizado(env, pessoa);
     const cmds = [];
     // O link ja guardado nao some quando a TV reenvia a linha (a TV nao conhece o
-    // link), e a flag 128 acompanha o link.
+    // link), e a flag 128 acompanha o link. Merge por campo nao zera dados ja
+    // preenchidos quando o lado novo vier 0/vazio.
     for (const o of limpos) {
       cmds.push(env.DB.prepare(
         `INSERT INTO diario (pessoa, ${COLUNAS.replace(" link,", "")}) ` +
         "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? " +
         "WHERE EXISTS (SELECT 1 FROM diario_cofre WHERE pessoa = ? AND ligado = 1) " +
-        "ON CONFLICT(pessoa, chave, quando) DO UPDATE SET nota10 = excluded.nota10, " +
-        "flags = excluded.flags | (CASE WHEN diario.link <> '' THEN 128 ELSE 0 END), tags = excluded.tags, " +
-        "cor = excluded.cor, seg = excluded.seg, hora = excluded.hora, origem = excluded.origem, tmdb = excluded.tmdb, " +
-        "dormiu = excluded.dormiu, dur = excluded.dur, com = excluded.com, titulo = excluded.titulo, " +
-        "ano = excluded.ano, atualizado = excluded.atualizado")
+        "ON CONFLICT(pessoa, chave, quando) DO UPDATE SET " +
+        "nota10 = CASE WHEN excluded.nota10 > 0 THEN excluded.nota10 ELSE diario.nota10 END, " +
+        "flags = excluded.flags | (CASE WHEN diario.link <> '' THEN 128 ELSE 0 END), " +
+        "tags = CASE WHEN excluded.tags > 0 THEN excluded.tags ELSE diario.tags END, " +
+        "cor = CASE WHEN excluded.cor > 0 THEN excluded.cor ELSE diario.cor END, " +
+        "seg = CASE WHEN excluded.seg > 0 THEN excluded.seg ELSE diario.seg END, " +
+        "hora = CASE WHEN excluded.hora >= 0 THEN excluded.hora ELSE diario.hora END, " +
+        `origem = CASE WHEN ${CONFIANCA_SQL("excluded.origem")} >= ${CONFIANCA_SQL("diario.origem")} THEN excluded.origem ELSE diario.origem END, ` +
+        "tmdb = CASE WHEN excluded.tmdb > 0 THEN excluded.tmdb ELSE diario.tmdb END, " +
+        "dormiu = CASE WHEN excluded.dormiu > 0 THEN excluded.dormiu ELSE diario.dormiu END, " +
+        "dur = CASE WHEN excluded.dur > 0 THEN excluded.dur ELSE diario.dur END, " +
+        "com = diario.com | excluded.com, " +
+        "titulo = CASE WHEN excluded.titulo <> '' THEN excluded.titulo ELSE diario.titulo END, " +
+        "ano = CASE WHEN excluded.ano > 0 THEN excluded.ano ELSE diario.ano END, " +
+        "atualizado = excluded.atualizado")
         .bind(pessoa, o.chave, o.quando, o.nota10, o.flags, o.tags, o.cor, o.seg, o.hora, o.origem, o.tmdb,
           o.dormiu, o.dur, o.com, o.titulo, o.ano, at++, pessoa));
+      cmds.push(env.DB.prepare(
+        "DELETE FROM diario_apagado WHERE pessoa = ? AND chave = ? AND quando = ? " +
+        "AND EXISTS (SELECT 1 FROM diario_cofre WHERE pessoa = ? AND ligado = 1)")
+        .bind(pessoa, o.chave, o.quando, pessoa));
     }
-    for (const a of dels)
+    for (const a of dels) {
       cmds.push(env.DB.prepare(
         "DELETE FROM diario WHERE pessoa = ? AND chave = ? AND quando = ? " +
         "AND EXISTS (SELECT 1 FROM diario_cofre WHERE pessoa = ? AND ligado = 1)")
         .bind(pessoa, a.chave, a.quando, pessoa));
-    if (cmds.length) cmds.push(env.DB.prepare("SELECT ligado FROM diario_cofre WHERE pessoa = ?").bind(pessoa));
-    const res = cmds.length ? await env.DB.batch(cmds) : [];
-    if (cmds.length && res[cmds.length - 1]?.results?.[0]?.ligado !== 1) return erro("cofre", 409);
+      cmds.push(env.DB.prepare(
+        "INSERT INTO diario_apagado (pessoa, chave, quando, atualizado) " +
+        "SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM diario_cofre WHERE pessoa = ? AND ligado = 1) " +
+        "ON CONFLICT(pessoa, chave, quando) DO UPDATE SET atualizado = excluded.atualizado")
+        .bind(pessoa, a.chave, a.quando, at++, pessoa));
+    }
+    cmds.push(env.DB.prepare(
+      "INSERT INTO diario_rev (pessoa, rev) " +
+      "SELECT ?, 1 WHERE EXISTS (SELECT 1 FROM diario_cofre WHERE pessoa = ? AND ligado = 1) " +
+      "ON CONFLICT(pessoa) DO UPDATE SET rev = diario_rev.rev + 1")
+      .bind(pessoa, pessoa));
+    cmds.push(env.DB.prepare("SELECT ligado FROM diario_cofre WHERE pessoa = ?").bind(pessoa));
+    cmds.push(env.DB.prepare("SELECT rev FROM diario_rev WHERE pessoa = ?").bind(pessoa));
+    const res = await env.DB.batch(cmds);
+    if (res[cmds.length - 2]?.results?.[0]?.ligado !== 1) return erro("cofre", 409);
     let gravadas = 0, apagadas = 0;
-    for (let i = 0; i < limpos.length; i++) gravadas += res[i]?.meta?.changes || 0;
-    for (let i = limpos.length; i < limpos.length + dels.length; i++) apagadas += res[i]?.meta?.changes || 0;
-    return json({ ok: 1, gravadas, apagadas });
+    for (let i = 0; i < limpos.length; i++) gravadas += res[i * 2]?.meta?.changes || 0;
+    for (let i = 0; i < dels.length; i++) apagadas += res[limpos.length * 2 + i * 2]?.meta?.changes || 0;
+    const rev = res[cmds.length - 1]?.results?.[0]?.rev || 0;
+    return json({ ok: 1, gravadas, apagadas, rev });
   }
 
   if (rota === "/v1/diario/letterboxd.csv" && metodo === "GET") return csvExport(env, pessoa, url, h);
@@ -204,6 +260,8 @@ export async function rotaDiario(rota, metodo, env, quem, corpo, url, h) {
           "ano = CASE WHEN diario.ano = 0 THEN excluded.ano ELSE diario.ano END, " +
           "link = CASE WHEN diario.link <> '' THEN diario.link ELSE excluded.link END, atualizado = excluded.atualizado")
           .bind(pessoa, l.chave, l.quando, l.nota10, flags, l.tags, l.tmdb, l.titulo, l.ano, l.link, at++));
+        cmds.push(env.DB.prepare(
+          "DELETE FROM diario_apagado WHERE pessoa = ? AND chave = ? AND quando = ?").bind(pessoa, l.chave, l.quando));
       } else {
         if (jaPend + pendentes >= PENDENTES_MAX) return erro("pendentes cheio", 409);
         pendentes++;
@@ -214,6 +272,10 @@ export async function rotaDiario(rota, metodo, env, quem, corpo, url, h) {
           .bind(pessoa, l.titulo, l.ano, l.quando, l.nota10, flags, l.tags, l.link, t));
       }
     }
+    if (casadas > 0)
+      cmds.push(env.DB.prepare(
+        "INSERT INTO diario_rev (pessoa, rev) VALUES (?, 1) ON CONFLICT(pessoa) DO UPDATE SET rev = diario_rev.rev + 1")
+        .bind(pessoa));
     if (cmds.length) await env.DB.batch(cmds);
     return json({ casadas, pendentes });
   }
@@ -243,6 +305,9 @@ export async function rotaDiario(rota, metodo, env, quem, corpo, url, h) {
       "UPDATE diario SET link = ?, flags = flags | 128, atualizado = ? WHERE pessoa = ? AND chave = ? AND quando = ?")
       .bind(u, at, pessoa, chave, quando).run();
     if (!(r?.meta?.changes > 0)) return erro("entrada desconhecida", 404);
+    await env.DB.prepare(
+      "INSERT INTO diario_rev (pessoa, rev) VALUES (?, 1) ON CONFLICT(pessoa) DO UPDATE SET rev = diario_rev.rev + 1")
+      .bind(pessoa).run();
     return json({ ok: 1, quando });
   }
 

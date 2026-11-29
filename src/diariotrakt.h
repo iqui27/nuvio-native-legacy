@@ -12,6 +12,8 @@
 
 // Laco principal: dispara a volta quando cabe (barato: um relogio).
 void diariotrakt_passo(void);
+// Dispara sincronia manual imediata na proxima oportunidade (ignora cooldown).
+void diariotrakt_forcar(void);
 
 // --- puro, para teste ---------------------------------------------------------
 // Corpo de /sync/history: cada item vira uma entrada 't'. Devolve quantas;

@@ -191,6 +191,28 @@ int main(void) {
   dormiu_iniciar();
   assert(diario_n(0) == 0);
 
+  // Chave de ativacao: padrao 1; quando 0, nao registra nem devolve suspeita.
+  diario_dono("toggle-sono");
+  assert(dormiu_ativo() == 1);
+  // Gera uma suspeita previa com ativo=1.
+  double sPos = tocar("tt8880", 'm', 0, 0, 0, 7200, 3300, 0);
+  dormiu_player_saiu(sPos, 7200, 0);
+  assert(dormiu_suspeita("tt8880", NULL) == 1);
+  dormiu_definir_ativo(0);
+  assert(dormiu_ativo() == 0);
+  // Nao pergunta nem expoe suspeita previa enquanto desligado.
+  assert(dormiu_suspeita("tt8880", NULL) == 0);
+  // Nao registra nova suspeita enquanto desligado.
+  double oPos = tocar("tt8881", 'm', 0, 0, 0, 7200, 3300, 3000);
+  dormiu_player_saiu(oPos, 7200, 1);
+  relogio += 900; dormiu_relogio_teste = relogio;
+  dormiu_tecla();
+  assert(diario_n(0) == 1);
+  dormiu_definir_ativo(1);
+  assert(dormiu_ativo() == 1);
+  assert(dormiu_suspeita("tt8880", NULL) == 1);
+  assert(!dormiu_suspeita("tt8881", NULL));
+
   { char c[600]; snprintf(c, sizeof c, "rm -rf '%s'", pasta); system(c); }
   printf("dormiu: ok\n");
   return 0;

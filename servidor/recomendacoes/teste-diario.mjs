@@ -15,7 +15,7 @@ const MIGRACOES = [
   "schema.sql", "migracao-001-avatar-nota.sql", "migracao-002-descobrivel.sql",
   "migracao-003-registro.sql", "migracao-004-triagem.sql", "migracao-005-amigos.sql",
   "migracao-006-social.sql", "migracao-007-resposta.sql", "migracao-008-identidade.sql",
-  "migracao-009-enquete.sql", "migracao-011-diario.sql",
+  "migracao-009-enquete.sql", "migracao-011-diario.sql", "migracao-023-diario-sync.sql",
 ];
 
 function criarBanco(t) {
@@ -159,19 +159,22 @@ test("diario: cofre, lote, restauracao, link, csv, letterboxd e isolamento", asy
     ok("valida: quando +1 dia aceito", (await api(A, "POST", "/v1/diario/lote", { itens: [item("tt9", agora + dia)] })).s === 200);
     await api(A, "POST", "/v1/diario/lote", { apagar: [{ chave: "tt9", quando: agora + dia }] });
   }
+  const cursorValidacao = (await api(A, "GET", "/v1/diario")).j.ate;
 
   // --- lote + restauracao
   const t1 = agora - 5 * dia, t2 = agora - 4 * dia, t3 = agora - 3 * dia;
   {
     const r = await api(A, "POST", "/v1/diario/lote", { itens: [
       item("tt0133093", t1), item("tt0944947_s2e5", t2, { titulo: "GoT", nota10: 0, flags: 0 }), item("tt0111161", t3, { titulo: "Shawshank", ano: 1994, nota10: 10, flags: 1 })] });
-    eq("lote: gravadas", r.j, { ok: 1, gravadas: 3, apagadas: 0 });
+    ok("lote: rev positivo", r.j.rev >= 1);
+    eq("lote: gravadas", r.j, { ok: 1, gravadas: 3, apagadas: 0, rev: r.j.rev });
   }
   let todos;
   {
     const r = await api(A, "GET", "/v1/diario");
     todos = r.j;
-    eq("restore: 3 itens, mais 0", [todos.itens.length, todos.mais], [3, 0]);
+    eq("restore: 3 itens, mais 0", [todos.itens.length, todos.mais, Array.isArray(todos.apagados), todos.rev >= 1], [3, 0, true, true]);
+    eq("restore: tombstone tt9 visivel desde 0", todos.apagados.map((x) => x.chave), ["tt9"]);
     const m = todos.itens.find((x) => x.chave === "tt0133093");
     eq("restore: campos do item", [m.quando, m.nota10, m.flags, m.tags, m.cor, m.seg, m.hora, m.origem, m.tmdb, m.dormiu, m.dur, m.com, m.titulo, m.ano, m.link],
       [t1, 8, 4, 3, 123, 7000, 50, "p", 603, 0, 8160, 0, "Matrix", 1999, ""]);
@@ -179,21 +182,30 @@ test("diario: cofre, lote, restauracao, link, csv, letterboxd e isolamento", asy
     ok("restore: ordenado por atualizado, estritamente crescente", todos.itens[0].atualizado < todos.itens[1].atualizado && todos.itens[1].atualizado < todos.itens[2].atualizado);
     const inc = await api(A, "GET", "/v1/diario?desde=" + todos.itens[1].atualizado);
     eq("restore: desde devolve so os mais novos", inc.j.itens.map((x) => x.chave), ["tt0111161"]);
-    const pag = await api(A, "GET", "/v1/diario?limite=2");
-    eq("restore: limite=2 pagina", [pag.j.itens.length, pag.j.mais, pag.j.ate === pag.j.itens[1].atualizado], [2, 1, true]);
+    const pagMista = await api(A, "GET", "/v1/diario?limite=2");
+    eq("restore: limite=2 pagina mista com tombstone", [pagMista.j.apagados.length, pagMista.j.itens.length, pagMista.j.mais], [1, 1, 1]);
+    const pag = await api(A, "GET", "/v1/diario?limite=2&desde=" + cursorValidacao);
+    eq("restore: limite=2 pagina itens", [pag.j.itens.length, pag.j.mais, pag.j.ate === pag.j.itens[1].atualizado], [2, 1, true]);
     const pag2 = await api(A, "GET", "/v1/diario?limite=2&desde=" + pag.j.ate);
     eq("restore: segunda pagina", [pag2.j.itens.length, pag2.j.mais], [1, 0]);
     ok("restore: desde invalido 400", (await api(A, "GET", "/v1/diario?desde=abc")).s === 400);
   }
 
-  // --- editar (upsert) e link preservado
+  // --- editar (upsert) com merge por campo e link preservado
   {
     await api(A, "POST", "/v1/diario/lote", { itens: [item("tt0133093", t1, { nota10: 6, flags: 5 })] });
-    const r = (await api(A, "GET", "/v1/diario")).j.itens;
+    let r = (await api(A, "GET", "/v1/diario")).j.itens;
     eq("editar: ainda 3 linhas", r.length, 3);
-    const m = r.find((x) => x.chave === "tt0133093");
+    let m = r.find((x) => x.chave === "tt0133093");
     eq("editar: nota e flags novas", [m.nota10, m.flags], [6, 5]);
     ok("editar: foi para o fim da fila incremental", r[r.length - 1].chave === "tt0133093");
+    // reenviar zeros/vazio nao apaga campos preenchidos
+    await api(A, "POST", "/v1/diario/lote", { itens: [item("tt0133093", t1, {
+      nota10: 0, tags: 0, cor: 0, seg: 0, dormiu: 0, dur: 0, tmdb: 0, titulo: "", ano: 0, flags: 5, origem: "s",
+    })] });
+    m = (await api(A, "GET", "/v1/diario")).j.itens.find((x) => x.chave === "tt0133093");
+    eq("merge: zeros/vazio preservam preenchidos", [m.nota10, m.tags, m.cor, m.seg, m.dur, m.tmdb, m.titulo, m.ano],
+      [6, 3, 123, 7000, 8160, 603, "Matrix", 1999]);
   }
 
   // --- link
@@ -214,11 +226,27 @@ test("diario: cofre, lote, restauracao, link, csv, letterboxd e isolamento", asy
     ok("link: quando errado 404", (await api(A, "POST", "/v1/diario/link", { chave: "tt0133093", quando: 12345, url })).s === 404);
   }
 
-  // --- apagar
+  // --- apagar e tombstones incrementais
   {
+    const simkl = await api(A, "POST", "/v1/diario/lote", { itens: [item("tt0816692", t1 - dia, { origem: "s", titulo: "Interstellar", ano: 2014, nota10: 0, tags: 0, cor: 0, seg: 0, dormiu: 0, dur: 0, tmdb: 0 })] });
+    eq("lote: origem s aceita", [simkl.s, simkl.j.gravadas], [200, 1]);
+    await api(A, "POST", "/v1/diario/lote", { apagar: [{ chave: "tt0816692", quando: t1 - dia }] });
+    const antesApag = (await api(A, "GET", "/v1/diario")).j;
+    const revAntes = antesApag.rev;
     const r = await api(A, "POST", "/v1/diario/lote", { apagar: [{ chave: "tt0944947_s2e5", quando: t2 }, { chave: "tt000", quando: 5 }] });
-    eq("apagar: so conta o que existia", r.j, { ok: 1, gravadas: 0, apagadas: 1 });
+    ok("apagar: rev avancou", r.j.rev > revAntes);
+    eq("apagar: so conta o que existia", r.j, { ok: 1, gravadas: 0, apagadas: 1, rev: r.j.rev });
     eq("apagar: restou 2", (await api(A, "GET", "/v1/diario")).j.itens.map((x) => x.chave).sort(), ["tt0111161", "tt0133093"]);
+    const incApag = await api(A, "GET", "/v1/diario?desde=" + antesApag.ate);
+    eq("apagar: tombstones incrementais", incApag.j.apagados.map((x) => [x.chave, x.quando]), [["tt0944947_s2e5", t2], ["tt000", 5]]);
+    // paginacao com limite=1 intercalando apagados antes de item novo
+    const revRein = await api(A, "POST", "/v1/diario/lote", { itens: [item("tt000", 5, { titulo: "Voltou" })] });
+    eq("reinserir: rev avancou", revRein.j.rev > r.j.rev, true);
+    const incSem = await api(A, "GET", "/v1/diario?desde=" + antesApag.ate + "&limite=1");
+    eq("paginar tombstone primeiro", [incSem.j.itens.length, incSem.j.apagados.length, incSem.j.mais], [0, 1, 1]);
+    const incSem2 = await api(A, "GET", "/v1/diario?desde=" + incSem.j.ate + "&limite=1");
+    eq("paginar item reinserido depois", [incSem2.j.itens.map((x) => x.chave), incSem2.j.apagados.length, incSem2.j.mais], [["tt000"], 0, 0]);
+    await api(A, "POST", "/v1/diario/lote", { apagar: [{ chave: "tt000", quando: 5 }] });
     ok("apagar: item invalido 400", (await api(A, "POST", "/v1/diario/lote", { apagar: [{ chave: "tt1" }] })).s === 400);
   }
 
@@ -269,7 +297,8 @@ test("diario: cofre, lote, restauracao, link, csv, letterboxd e isolamento", asy
       { titulo: "Outro Sem Id", ano: 2002, data: "2026-03-04", nota10: 0, rever: 0, tags: "" },
     ];
     eq("lb: casadas e pendentes", (await api(A, "POST", "/v1/diario/letterboxd", { linhas })).j, { casadas: 2, pendentes: 2 });
-    const it = (await api(A, "GET", "/v1/diario?limite=500")).j.itens;
+    const it = [];
+    for (let desde = 0; ;) { const q = (await api(A, "GET", `/v1/diario?desde=${desde}`)).j; it.push(...q.itens); desde = q.ate; if (!q.mais) break; }
     const heat = it.find((x) => x.chave === "tt0113277"), alien = it.find((x) => x.chave === "tmdb:348");
     eq("lb: imdb vira chave, origem l, flag 16", [heat.origem, heat.flags, heat.nota10, heat.tags, heat.quando, heat.titulo], ["l", 16, 9, 1, Date.UTC(2026, 1, 27, 12) / 1000, "Heat"]);
     eq("lb: tmdb vira tmdb:<n>, rever |1, link |128", [alien.chave, alien.flags, alien.tmdb, alien.link], ["tmdb:348", 16 | 1 | 128, 348, "https://boxd.it/bbb"]);
@@ -295,14 +324,16 @@ test("diario: cofre, lote, restauracao, link, csv, letterboxd e isolamento", asy
     ok("perfil 2: sem cofre 409", (await api(A2, "POST", "/v1/diario/lote", { itens: [item("tt1", t1)] })).s === 409);
     await api(A2, "POST", "/v1/diario/cofre", { ligado: 1 });
     eq("perfil 2: comeca vazio", (await api(A2, "GET", "/v1/diario")).j.itens, []);
-    await api(A2, "POST", "/v1/diario/lote", { itens: [item("tt777", t1, { titulo: "Perfil2" })] });
+    await api(A2, "POST", "/v1/diario/lote", { itens: [item("tt777", t1, { titulo: "Perfil2" }), item("tt888", t1 + 10, { titulo: "Perfil2Apagar" })] });
+    await api(A2, "POST", "/v1/diario/lote", { apagar: [{ chave: "tt888", quando: t1 + 10 }] });
     eq("perfil 2: ve so o seu", (await api(A2, "GET", "/v1/diario")).j.itens.map((x) => x.titulo), ["Perfil2"]);
     ok("perfil 2: nao ve o do perfil principal", !(await api(A2, "GET", "/v1/diario?limite=500")).txt.includes("Matrix"));
     ok("perfil 1 nao ve o do perfil 2", !(await api(A, "GET", "/v1/diario?limite=500")).txt.includes("Perfil2"));
     eq("perfil 2: pendentes vazios", (await api(A2, "GET", "/v1/diario/pendentes")).j.total, 0);
     // DELETE /v1/diario so apaga a propria pessoa e mantem o cofre
     eq("DELETE: ok", (await api(A2, "DELETE", "/v1/diario")).j, { ok: 1 });
-    eq("DELETE: perfil 2 vazio, cofre segue ligado", [(await api(A2, "GET", "/v1/diario")).j.itens.length, (await api(A2, "GET", "/v1/diario/cofre")).j.ligado], [0, 1]);
+    const p2AposDel = (await api(A2, "GET", "/v1/diario")).j;
+    eq("DELETE: perfil 2 vazio, cofre segue ligado, rev/apagados zerados", [p2AposDel.itens.length, p2AposDel.apagados.length, p2AposDel.rev, (await api(A2, "GET", "/v1/diario/cofre")).j.ligado], [0, 0, 0, 1]);
     ok("DELETE: nao tocou o perfil principal", (await api(A, "GET", "/v1/diario")).j.itens.length > 0);
     ok("DELETE: nao tocou a conta B", (await api(B, "GET", "/v1/diario")).j.itens.length === 1);
   }
@@ -310,8 +341,10 @@ test("diario: cofre, lote, restauracao, link, csv, letterboxd e isolamento", asy
   // --- desligar apaga tudo
   {
     ok("A tem dados antes", (await api(A, "GET", "/v1/diario")).j.itens.length > 0 && (await api(A, "GET", "/v1/diario/pendentes")).j.total > 0);
+    await api(A, "POST", "/v1/diario/lote", { apagar: [{ chave: "tt999999", quando: t1 }] });
     eq("desligar: responde ligado 0", (await api(A, "POST", "/v1/diario/cofre", { ligado: 0 })).j, { ligado: 0 });
-    eq("desligar: diario apagado", (await api(A, "GET", "/v1/diario")).j.itens, []);
+    const aposDesl = (await api(A, "GET", "/v1/diario")).j;
+    eq("desligar: diario, apagados e rev apagados", [aposDesl.itens, aposDesl.apagados, aposDesl.rev], [[], [], 0]);
     eq("desligar: pendentes apagados", (await api(A, "GET", "/v1/diario/pendentes")).j.total, 0);
     eq("desligar: csv so cabecalho", (await (await rawFetch("/v1/diario/letterboxd.csv", { headers: A })).text()), "Title,Year,imdbID,tmdbID,WatchedDate,Rating10,Rewatch,Tags,Review\r\n");
     ok("desligar: lote volta a 409", (await api(A, "POST", "/v1/diario/lote", { itens: [item("tt1", t1)] })).s === 409);
@@ -372,6 +405,8 @@ test("diario: POST /v1/diario/lote nao grava nem apaga apos desligamento concorr
     assert.equal(r2.j.erro, "cofre");
     const chaves = sqlite.prepare("SELECT chave FROM diario WHERE pessoa = ?").all("nuvio:aaa").map((x) => x.chave);
     assert.deepEqual(chaves, ["tt0133093"]);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM diario_apagado WHERE pessoa = ?").get("nuvio:aaa").n, 0);
+    assert.equal(sqlite.prepare("SELECT rev FROM diario_rev WHERE pessoa = ?").get("nuvio:aaa").rev, 1);
   } else {
     // Modo HTTP externo: dispara lote e desligamento em paralelo e garante consistencia final.
     const [rLote] = await Promise.all([

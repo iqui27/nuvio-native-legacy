@@ -140,8 +140,9 @@ int diariotrakt_ler_vistos(const char *json, int series, DiarioEntrada *v, int m
 // ------------------------------------------------------------------ fio
 
 static _Atomic int vivo;
-static _Atomic int erroPendente, erroPerfil;
-static _Atomic unsigned erroDono;
+static _Atomic int erroPendente, erroPerfil, forcarPendente;
+static _Atomic unsigned erroDono, forcarDono;
+static pthread_mutex_t passoTrava = PTHREAD_MUTEX_INITIALIZER;
 static long long proxima[CONTA_PERFIL_MAX + 1];
 static long long arranque;
 static unsigned donoUlt;
@@ -239,16 +240,26 @@ fim:
 
 void diariotrakt_passo(void) {
   long long agora;
-  int p, z = 0;
+  int p, z = 0, forcar = 0;
   unsigned d = diario_dono_geracao();
   pthread_t t;
   Volta *vt;
+  pthread_mutex_lock(&passoTrava);
   if (d != donoUlt) {
     donoUlt = d;
     memset(proxima, 0, sizeof proxima);
     atomic_store(&erroPendente, 0);
+    if (atomic_load(&forcarDono) != d) atomic_store(&forcarPendente, 0);
   }
-  if (!trakt_ativo() || atomic_load(&vivo)) return;
+  if (!trakt_ativo()) {
+    atomic_store(&forcarPendente, 0);
+    pthread_mutex_unlock(&passoTrava);
+    return;
+  }
+  if (atomic_load(&vivo)) {
+    pthread_mutex_unlock(&passoTrava);
+    return;
+  }
   if (atomic_exchange(&erroPendente, 0)) {
     int ep = atomic_load(&erroPerfil);
     unsigned ed = atomic_load(&erroDono);
@@ -256,24 +267,40 @@ void diariotrakt_passo(void) {
       proxima[ep] = (long long)time(NULL) + ERRO_VOLTA_S;
   }
   p = perfis_ativo();
-  if (p < 1 || p > CONTA_PERFIL_MAX) return;
+  if (p < 1 || p > CONTA_PERFIL_MAX) { pthread_mutex_unlock(&passoTrava); return; }
   agora = (long long)time(NULL);
   // Nao disputa com a Home: a primeira volta so 90 s depois do arranque.
   if (!arranque) arranque = agora;
-  if (agora - arranque < 90) return;
-  if (agora < proxima[p]) return;
+  forcar = atomic_exchange(&forcarPendente, 0);
+  if (!forcar && (agora - arranque < 90 || agora < proxima[p])) {
+    pthread_mutex_unlock(&passoTrava);
+    return;
+  }
   vt = calloc(1, sizeof *vt);
-  if (!vt) return;
+  if (!vt) { pthread_mutex_unlock(&passoTrava); return; }
   vt->perfil = p;
   vt->dono = d;
   vt->cursor = lerCursor(p, diario_dono_hash());
-  if (!atomic_compare_exchange_strong(&vivo, &z, 1)) { free(vt); return; }
+  if (!atomic_compare_exchange_strong(&vivo, &z, 1)) {
+    free(vt);
+    pthread_mutex_unlock(&passoTrava);
+    return;
+  }
   proxima[p] = agora + VOLTA_S;
+  pthread_mutex_unlock(&passoTrava);
   if (pthread_create(&t, NULL, fio, vt)) {
-    proxima[p] = agora + ERRO_VOLTA_S;
+    pthread_mutex_lock(&passoTrava);
+    if (donoUlt == d) proxima[p] = agora + ERRO_VOLTA_S;
+    pthread_mutex_unlock(&passoTrava);
     atomic_store(&vivo, 0);
     free(vt);
     return;
   }
   pthread_detach(t);
+}
+
+void diariotrakt_forcar(void) {
+  atomic_store(&forcarDono, diario_dono_geracao());
+  atomic_store(&forcarPendente, 1);
+  diariotrakt_passo();
 }

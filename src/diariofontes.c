@@ -34,6 +34,29 @@ void diariofontes_nome(const CatItem *ci) {
   diario_nome_definir(ci->imdb, ci->titulo, diariofontes_ano(ci->meta), ci->poster);
 }
 
+void diariofontes_marcar_manual(const char *id, const char *tipo, int t, int e,
+                                const char *titulo, int ano, const char *poster) {
+  char base[DIARIO_ID_MAX];
+  int t2 = 0, e2 = 0;
+  DiarioEntrada d;
+  if (!id || !id[0]) return;
+  diario_separar_id(id, base, sizeof base, &t2, &e2);
+  if (!base[0]) return;
+  if (!t && !e) { t = t2; e = e2; }
+  if (titulo && titulo[0]) diario_nome_definir(base, titulo, ano, poster);
+  memset(&d, 0, sizeof d);
+  snprintf(d.id, sizeof d.id, "%s", base);
+  d.tipo = ((tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "s"))) || t || e)
+           ? DIARIO_SERIE : DIARIO_FILME;
+  d.temporada = (short)t;
+  d.episodio = (short)e;
+  d.origem = DIARIO_ORIG_MANUAL;
+  d.flags = DIARIO_F_DATA_APROX;
+  d.hora = -1;
+  d.quando = (long long)time(NULL);
+  diario_adicionar(0, &d);
+}
+
 static short horaAgora(void) {
   time_t t = time(NULL);
   struct tm tmv;

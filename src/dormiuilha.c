@@ -54,6 +54,7 @@ void dormiu_perguntar(const char *titulo, const char *poster, const char *arte, 
   IlhaAvisoEx a;
   char chave[48], forte[200], texto[320], rot[16], ep[24];
   conferirIdentidade();
+  if (!dormiu_ativo()) return;
   memset(&m, 0, sizeof m);
   memset(&a, 0, sizeof a);
   dormiu_rotulo(e->dormiuSeg, rot, sizeof rot);
@@ -90,6 +91,17 @@ void dormiu_passo(void) {
   char id[DIARIO_ID_MAX];
   int idx;
   conferirIdentidade();
+  if (!dormiu_ativo()) {
+    if (aberta.ativo) {
+      char chave[48];
+      snprintf(chave, sizeof chave, "dormiu:%s", aberta.e.id);
+      ilha_modal_fechar(1);
+      ilha_retirar(chave);
+      memset(&aberta, 0, sizeof aberta);
+    }
+    idxVisto = -1;
+    return;
+  }
   if (!detail_aberto() || !detail_assentado()) { idxVisto = -1; return; }
   idx = detail_indice();
   if (idx == idxVisto) return;            // um teste por titulo aberto

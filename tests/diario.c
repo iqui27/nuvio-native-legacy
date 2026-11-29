@@ -310,6 +310,64 @@ int main(void) {
     assert(diario_n(0) == n1);
     diario_dono(""); }
 
+  // 17. Origem Simkl, cursor Simkl, tombstones (diario-del-*), apagar_nuvem e merge por campo.
+  assert(diario_regra_confianca(DIARIO_ORIG_SIMKL) == 4);
+  { DiarioEntrada del[8], lot[4];
+    char dn[64], *db;
+    diario_dono("sync-core");
+    unsigned gen = diario_dono_geracao();
+    assert(diario_simkl_cursor(1, 987654, gen));
+    assert(!diario_simkl_cursor(1, 111111, gen - 1));
+    snprintf(dn, sizeof dn, "diario-simkl-%08x-p1.txt", diario_dono_hash());
+    db = dados_ler(dn);
+    assert(db && atoll(db) == 987654);
+    free(db);
+
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
+    DiarioEntrada e1 = ent("tt5010", 'p', T0 - 2000);
+    e1.nota10 = 8; e1.tags = 3; e1.cor = 0x112233; e1.seg = 120; e1.durSeg = 6000; e1.dormiuSeg = 900; e1.tmdb = 555;
+    assert(diario_adicionar(1, &e1) == 1);
+    DiarioEntrada e2 = ent("tt5011", 's', T0 - 1000);
+    assert(diario_adicionar(1, &e2) == 1);
+    assert(diario_nuvem_lote(1, lot, 4) == 2);
+    diario_nuvem_confirmar(1, lot, 2);
+    assert(diario_nuvem_pendentes(1) == 0);
+
+    // Apagar localmente com cofre ligado cria tombstone persistido em diario-del-* e conta como pendente.
+    assert(diario_apagar(1, "tt5011", 0, 0, T0 - 1000) == 1);
+    assert(diario_nuvem_pendentes(1) == 1);
+    assert(diario_nuvem_apagados(1, del, 8) == 1 && !strcmp(del[0].id, "tt5011"));
+    snprintf(dn, sizeof dn, "diario-del-%08x-p1.txt", diario_dono_hash());
+    diario_esquecer();
+    assert(diario_nuvem_apagados(1, del, 8) == 1 && !strcmp(del[0].id, "tt5011"));
+    diario_nuvem_confirmar_apagados(1, del, 1);
+    assert(diario_nuvem_apagados(1, del, 8) == 0 && diario_nuvem_pendentes(1) == 0);
+    // Verificar arquivo vazio apos confirmar.
+    db = dados_ler(dn); assert(!db || !db[0]); free(db);
+
+    // Re-adicionar anula tombstone pendente; apagar_nuvem remove sem enfileirar tombstone nem aceitar gen velha.
+    assert(diario_adicionar(1, &e2) == 1);
+    assert(diario_nuvem_lote(1, lot, 4) == 1);
+    diario_nuvem_confirmar(1, lot, 1);
+    assert(diario_apagar_nuvem(1, "tt5011", 0, 0, T0 - 1000, gen - 1) == 0);
+    assert(diario_apagar_nuvem(1, "tt5011", 0, 0, T0 - 1000, gen) == 1);
+    assert(diario_nuvem_pendentes(1) == 0 && diario_nuvem_apagados(1, del, 8) == 0);
+
+    // Merge por campo via nuvem: zeros nao apagam campos preenchidos nem marcam F_NUVEM.
+    DiarioEntrada rem = ent("tt5010", 's', T0 - 2000);
+    rem.nota10 = 0; rem.tags = 0; rem.cor = 0; rem.seg = 0; rem.durSeg = 0; rem.dormiuSeg = 0; rem.tmdb = 0;
+    assert(diario_adicionar_lote_nuvem(1, &rem, 1, gen) == 0);
+    assert(diario_por_titulo(1, "tt5010", v, 16) == 1);
+    assert(v[0].nota10 == 8 && v[0].tags == 3 && v[0].cor == 0x112233 && v[0].seg == 120 && v[0].tmdb == 555);
+    assert(diario_nuvem_pendentes(1) == 0);
+    // Campo nao-zero da nuvem atualiza sem marcar F_NUVEM.
+    rem.origem = 'p'; rem.nota10 = 9;
+    assert(diario_adicionar_lote_nuvem(1, &rem, 1, gen) == 0);
+    assert(diario_por_titulo(1, "tt5010", v, 16) == 1 && v[0].nota10 == 9 && v[0].origem == 'p');
+    assert(diario_nuvem_pendentes(1) == 0);
+    diario_dono(""); }
+
   // 15. Nomes: compartilhados, sobrevivem ao arquivo, TAB nao quebra a linha.
   { char tit[160], pos[512]; int ano;
     diario_nome_definir("tt0111161:1:2", "Um\tSonho", 1994, "https://img/x.jpg");
