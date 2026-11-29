@@ -3289,7 +3289,7 @@ static void cacheLoteConferir(uint64_t sessao, int max, int soAuto) {
   int *idx;
   signed char *res;
   unsigned char *ok, *naoDe;
-  int foi = 0;   // rows that reached a service; the time budget can stop a call short of m
+  int foi = 0;   // rows that reached every service; the time budget can stop a call short of m
   for (int q = 0; q < DEBRID_N; q++) if (debrid_servico_disponivel(q)) ativos |= 1 << q;
   if (ativos & (1 << DEBRID_TB)) servs[ns++] = DEBRID_TB;
   if (ativos & (1 << DEBRID_PM)) servs[ns++] = DEBRID_PM;
@@ -3324,7 +3324,7 @@ static void cacheLoteConferir(uint64_t sessao, int max, int soAuto) {
   for (int a = 0; a < ns; a++) {
     int f = debrid_cache_lote(servs[a], (const char (*)[48])hs, m, res, 2500);
     if (f <= 0) continue;
-    if (f > foi) foi = f;
+    if (!foi || f < foi) foi = f;   // a row counts only when every service reached it
     for (int j = 0; j < m; j++) {
       if (res[j] == 1) ok[j] = 1;
       else if (res[j] == 0) naoDe[j] |= (unsigned char)(1 << servs[a]);
@@ -3338,7 +3338,7 @@ static void cacheLoteConferir(uint64_t sessao, int max, int soAuto) {
       if (i >= n || strcmp(lista[i].infoHash, hs[j])) continue;
       s = &lista[i];
       // Cut by the time budget before its request went out: the next pass asks.
-      if (foi > 0 && j >= foi) { s->cacheConsultado = 0; continue; }
+      if (foi > 0 && j >= foi && !ok[j]) { s->cacheConsultado = 0; continue; }
       if (ok[j]) {
         cacheConfirmar(s);
         s->foraCache = 0;
