@@ -49,6 +49,19 @@ void sessao_login_email(const char *e, const char *s) {
   classe = SES_EMAIL_ERRO_NENHUM;
 }
 void sessao_login_email_cancelar(void) { cancelados++; if (estado == SES_EMAIL) estado = SES_DESLOGADO; }
+// As transicoes reais da tela (sessao.h): o formulario encerra a tentativa QR;
+// a volta cancela o e-mail em voo e pede uma tentativa QR nova.
+static int uiEmail, uiQr, esquecidos;
+void sessao_login_ui_email(void) {
+  uiEmail++;
+  if (estado == SES_PEDINDO || estado == SES_AGUARDANDO || estado == SES_TROCANDO || estado == SES_ERRO)
+    estado = logada ? SES_LOGADO : SES_DESLOGADO;
+}
+void sessao_login_ui_qr(void) {
+  uiQr++;
+  if (estado == SES_EMAIL) sessao_login_email_cancelar();
+  if (!logada) sessao_login_comecar();
+}
 const char *sessao_erro_email(void) { return erroEmailTxt; }
 SesEmailErro sessao_erro_email_classe(void) { return classe; }
 SesQrMotivo sessao_qr_motivo(void) { return estado == SES_ERRO ? motivo : SES_QR_OK; }
@@ -56,7 +69,7 @@ int ajustes_login_codigo(void) { return 1; }
 void parear_rede_passo(const char *url, int ligado) { (void)url; (void)ligado; }
 const char *parear_rede_codigo(void) { return codigoRemoto; }
 const char *parear_rede_pagina(void) { return "example.test/pair"; }
-void parear_rede_esquecer(void) {}
+void parear_rede_esquecer(void) { esquecidos++; }
 int parear_rede_falhou(void) { return 0; }
 int parear_rede_renovar(void) { return 1; }
 void teclado_abrir_com(const char *titulo, const char *dica, int max, const char *alfa,
@@ -168,6 +181,8 @@ static void qrLongo(void) {
   CONF(modo == LG_EMAIL, "OK segue no e-mail");
   urlLogin = "https://example.test/tv?code=0123456789abcdef0123456789abcdef";
   tecla(SDLK_ESCAPE);
+  CONF(estado == SES_PEDINDO, "a volta pede uma tentativa QR nova");
+  estado = SES_AGUARDANDO;   // o codigo novo chegou
   quadro();
   CONF(qrOk() && alvoExiste(QF_NOVO), "URL curta de novo: New code volta");
 }
@@ -226,8 +241,11 @@ static void formulario(void) {
   puts("-- formulario de e-mail (P4iOpp e variantes)");
   entrar(SES_AGUARDANDO, 1);
   email[0] = 0;
-  tecla(SDLK_RETURN);
-  CONF(modo == LG_EMAIL && foco == LE_EMAIL, "OK na pilula abre o e-mail com foco no campo Email");
+  { int e0 = esquecidos, u0 = uiEmail;
+    tecla(SDLK_RETURN);
+    CONF(modo == LG_EMAIL && foco == LE_EMAIL, "OK na pilula abre o e-mail com foco no campo Email");
+    CONF(uiEmail == u0 + 1 && estado == SES_DESLOGADO && esquecidos > e0,
+         "abrir o formulario encerra a tentativa QR (sessao) e o codigo remoto"); }
   tecla(SDLK_UP);
   CONF(foco == LE_EMAIL && bateu(), "CIMA no Email bate");
   semBatida();
@@ -282,9 +300,15 @@ static void formulario(void) {
   CONF(focoQr == QF_EMAIL && !mostrarErroEmail, "nenhum resultado tardio na volta");
   // Back no formulario (sem envio): volta ao QR e apaga a senha.
   tecla(SDLK_RETURN);
+  CONF(estado == SES_DESLOGADO, "reabrir o formulario encerra de novo a tentativa QR");
   snprintf(senha, sizeof senha, "%s", "segredo");
-  tecla(SDLK_ESCAPE);
-  CONF(modo == LG_QR && !senha[0] && cancelados == 1, "Back no formulario: QR, senha apagada, sem cancelar nada");
+  { int q0 = pedidosQr, u0 = uiQr;
+    tecla(SDLK_ESCAPE);
+    CONF(modo == LG_QR && !senha[0] && cancelados == 1, "Back no formulario: QR, senha apagada, sem cancelar nada");
+    CONF(uiQr == u0 + 1 && pedidosQr == q0 + 1 && estado == SES_PEDINDO,
+         "Back sem envio comeca uma tentativa QR nova"); }
+  estado = SES_AGUARDANDO;
+  quadro();
   tecla(SDLK_ESCAPE);
   CONF(modo == LG_QR && saidas == 0, "Back no QR nao herda o Exit");
   // QiNlD: com o e-mail ja digitado, o formulario reabre no Password.

@@ -100,7 +100,7 @@ static void apagarTexto(char *p, size_t n) { volatile char *v = p; while (n--) *
 // sob demanda. Fora dos testes, LG_T e so a chamada real.
 #ifdef AJUSTES_TESTE
 static LoginTeste lgT;
-static int lgTAtivo, lgTSaidas, lgTPedidosNovo, lgTPedidosQr, lgTPedidosEmail, lgTCancelados;
+static int lgTAtivo, lgTSaidas, lgTPedidosNovo, lgTPedidosQr, lgTPedidosEmail, lgTCancelados, lgTUiEmail, lgTUiQr;
 #define LG_T(campo, real) (lgTAtivo ? (lgT.campo) : (real))
 #else
 #define LG_T(campo, real) (real)
@@ -138,6 +138,22 @@ static void lgEnviarEmail(const char *e, const char *s) {
   if (lgTAtivo) { lgTPedidosEmail++; lgT.estado = SES_EMAIL; lgT.erroEmail = ""; lgT.classe = SES_EMAIL_ERRO_NENHUM; return; }
 #endif
   sessao_login_email(e, s);
+}
+// QR -> formulario e formulario -> QR: a sessao encerra a tentativa QR e o
+// codigo remoto (parear) da tentativa velha e esquecido (geracao nova la).
+static void lgUiEmail(void) {
+#ifdef AJUSTES_TESTE
+  if (lgTAtivo) { lgTUiEmail++; return; }
+#endif
+  sessao_login_ui_email();
+  parear_rede_esquecer();
+}
+static void lgUiQr(void) {
+#ifdef AJUSTES_TESTE
+  if (lgTAtivo) { lgTUiQr++; return; }
+#endif
+  parear_rede_esquecer();
+  sessao_login_ui_qr();
 }
 static void lgCancelarEmail(void) {
 #ifdef AJUSTES_TESTE
@@ -229,15 +245,15 @@ static int alvoExiste(int alvo) {
 
 static void abrirEmail(void) {
   modo = LG_EMAIL; foco = email[0] ? LE_SENHA : LE_EMAIL; aviso[0] = 0;
-  mostrarErroEmail = 0;
+  mostrarErroEmail = 0; renovando = 0;
+  lgUiEmail();
 }
 static void voltarQr(void) {
-  SesEstado st;
   modo = LG_QR; vistaAnt = -1; aviso[0] = 0; mostrarErroEmail = 0; esperando = 0;
   apagarTexto(senha, sizeof senha);
-  st = lgEstado();
-  if (!lgLogada() && st != SES_AGUARDANDO && st != SES_PEDINDO && st != SES_EMAIL)
-    lgComecar();
+  renovando = 0;
+  lgQr.pronto = 0;
+  if (!lgLogada()) lgUiQr();
 }
 static void abrirCampo(int c) {
   campoAberto = c;
@@ -680,28 +696,32 @@ static void cta(GfxRect r, const char *rot, const char *icone, float k, int foca
 // do cartao, a arte de fundo desfocada ($blur-surface, NV_BLUR_SURFACE: a
 // copia de gfx_desfocado, que em 1920 px tem um texel a cada 20 px e o
 // gaussiano por cima); depois o halo e a vinheta da tela, o miolo $glass-modal
-// e o fio $glass-divider. Sem copia desfocada (efeitos minimos, sem alvo de
-// render) o miolo fica so o $glass-modal sobre a arte: o fallback solido.
+// e o fio $glass-divider. O $glass-modal (translucido) so existe SOBRE a
+// camada de backdrop: sem ela (efeitos minimos, sem alvo de render, sem arte)
+// o miolo e o fallback solido $glass-solid (DESIGN.md, vidro em fallback).
 #define LG_SOMBRA_DY   24.0f
 #define LG_SOMBRA_BLUR 60.0f
-static void backdropDesfocado(GfxRect c) {
+// 1 = a camada de backdrop desfocado foi desenhada dentro do cartao.
+static int backdropDesfocado(GfxRect c) {
   GLuint d;
-  if (gfx_efeitos_minimos() || !fundoVeus.tex || fundoVeus.w <= 0 || fundoVeus.h <= 0) return;
+  if (gfx_efeitos_minimos() || !fundoVeus.tex || fundoVeus.w <= 0 || fundoVeus.h <= 0) return 0;
   d = gfx_desfocado(fundoVeus.tex, fundoVeus.cam);
-  if (!d) return;
+  if (!d) return 0;
   gfx_tex_aspect_atual = (float)fundoVeus.w / (float)fundoVeus.h;
   gfx_rect(c, d, GFX_TELA_ARTE, 0, (float)NV_TELA_W / (float)NV_TELA_H, 0, (float)NV_R_ISLAND / c.h,
            1, 1, 1, 1.0f);
   gfx_tex_aspect_atual = 0.0f;
+  return 1;
 }
 static void cartao(GfxRect c) {
   GfxRect s = { c.x - LG_SOMBRA_BLUR, c.y + LG_SOMBRA_DY - LG_SOMBRA_BLUR,
                 c.w + 2.0f * LG_SOMBRA_BLUR, c.h + 2.0f * LG_SOMBRA_BLUR };
+  int vidro;
   gfx_rect(s, 0, GFX_SOMBRA, 1.0f, 2.0f * LG_SOMBRA_BLUR, 0, ((float)NV_R_ISLAND + LG_SOMBRA_BLUR) / s.h,
            GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW));
-  backdropDesfocado(c);
+  vidro = backdropDesfocado(c);
   desenharVeus();
-  corRet(c, (float)NV_R_ISLAND, NV_C_GLASS_MODAL, 1.0f);
+  corRet(c, (float)NV_R_ISLAND, vidro ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, 1.0f);
   aro(c, (float)NV_R_ISLAND, NV_C_GLASS_DIVIDER, 1.0f);
 }
 
@@ -1190,6 +1210,8 @@ int login_teste_contador(const char *nome) {
   if (!strcmp(nome, "qr")) return lgTPedidosQr;
   if (!strcmp(nome, "email")) return lgTPedidosEmail;
   if (!strcmp(nome, "cancelados")) return lgTCancelados;
+  if (!strcmp(nome, "ui-email")) return lgTUiEmail;
+  if (!strcmp(nome, "ui-qr")) return lgTUiQr;
   return -1;
 }
 int login_teste_modo_email(void) { return modo == LG_EMAIL; }

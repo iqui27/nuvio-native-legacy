@@ -213,6 +213,40 @@ static void emailEstados(void) {
   salvar("login-email-entrando", "");
 }
 
+// Maior faixa vertical contigua na coluna x=960 com a cor exata do token (+/-1).
+static int faixaToken(Uint32 tok) {
+  unsigned char *pix = malloc(1080 * 4);
+  int y, run = 0, melhor = 0;
+  int r = (int)(tok >> 24) & 255, g = (int)(tok >> 16) & 255, b = (int)(tok >> 8) & 255;
+  assert(pix);
+  quadros(45);
+  for (y = 0; y < 1080; y++) glReadPixels(960, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pix + y * 4);
+  for (y = 0; y < 1080; y++) {
+    unsigned char *p = pix + y * 4;
+    if (abs(p[0] - r) <= 1 && abs(p[1] - g) <= 1 && abs(p[2] - b) <= 1) { if (++run > melhor) melhor = run; }
+    else run = 0;
+  }
+  free(pix);
+  return melhor;
+}
+
+// P2: sem a camada de backdrop (efeitos minimos) o cartao cai no $glass-solid;
+// com ela o miolo e $glass-modal sobre o desfoque. Le pixels, nao grava PNG.
+static void fallbackCartao(void) {
+  LoginTeste t = base(SES_DESLOGADO);
+  int solido, vidro;
+  t.nuvem = 0;
+  gfx_definir_efeitos_minimos(1);
+  comecar(t);
+  solido = faixaToken(NV_C_GLASS_SOLID);
+  gfx_definir_efeitos_minimos(0);
+  comecar(t);
+  vidro = faixaToken(NV_C_GLASS_SOLID);
+  printf("fallback: faixa $glass-solid efeitos minimos=%d px, backdrop=%d px\n", solido, vidro);
+  CONF(solido >= 20, "efeitos minimos: miolo do cartao em $glass-solid");
+  CONF(vidro < 20, "com backdrop: miolo nao e o fallback solido");
+}
+
 int main(int argc, char **argv) {
   const char *dir = getenv("NUVIO_DADOS");
   SDL_Window *w;
@@ -264,6 +298,7 @@ int main(int argc, char **argv) {
 
   qrEstados();
   emailEstados();
+  fallbackCartao();
   login_teste_estado(NULL);
   printf("fluxo00_lote1_shot: %s\n", falhas ? "FALHOU" : "ok");
   SDL_GL_DeleteContext(gl);
