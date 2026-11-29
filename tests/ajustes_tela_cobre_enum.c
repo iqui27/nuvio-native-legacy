@@ -9,7 +9,7 @@ int main(void) {
   for (i = 0; i < AJ_N_TELA; i++)
     if (TELA[i].tipo == IT_OPC && TELA[i].op >= 0 && TELA[i].op < AJ_N) vezes[TELA[i].op]++;
   for (i = 0; i < AJ_N; i++) {
-    int ok = foraDestaPlataforma(i) ? vezes[i] == 0 : vezes[i] == 1;
+    int ok = (foraDestaPlataforma(i) || triForaDeTela(i)) ? vezes[i] == 0 : vezes[i] == 1;
     if (!ok) { printf("FAIL: %d %s (\"%s\") in TELA %d time(s)\n", i, CHAVE[i], OPCOES[i].rotulo, vezes[i]); ruins++; }
   }
   if (TELA[0].tipo != IT_SEC) { printf("FAIL: TELA does not start with a category\n"); ruins++; }

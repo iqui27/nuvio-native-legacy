@@ -238,7 +238,9 @@ static void toque(void) {
 static void difJanela(void) {
   const PonteiroAlvo *v[64], *a; int n, antes[AJ_N], feitos = 0;
   memcpy(antes, valor, sizeof antes);
-  ajEscalaTestePct = 100; assert(ajustes_tamanho_ajustes() == 1.0f);   // the supported 100% scale
+  valor[AJ_TAMANHO_AJUSTES] = 2; valor[AJ_ESCALA_TEXTO] = 2;
+  gfx_escala_txt_definir(ajustes_escala_texto());
+  ajEscalaTestePct = 100; assert(ajustes_tamanho_ajustes() == 1.0f);   // the supported 100%x100% scale
   for (int i = secIni[0] + 1; i < secFim(0) && feitos < 16; i++) {
     int op = TELA[i].tipo == IT_OPC ? TELA[i].op : -1;
     if (op < 0 || !triMutavel(op) || !ajOpcaoDisponivel(op) || uxDiferente(op) || OPCOES[op].tipo != OP_ESCOLHA || nValores(op) < 2) continue;
@@ -261,6 +263,7 @@ static void difJanela(void) {
     confere(uxDifFoco == 0 && visivelEm(a, topo, pilula), "Diferentes: de volta ao topo a 1a linha esta visivel"); }
   key(SDLK_ESCAPE); quadros(5);
   memcpy(valor, antes, sizeof antes); ajEscalaTestePct = 0;
+  gfx_escala_txt_definir(ajustes_escala_texto());
 }
 // A real finger tap on a target (FINGERDOWN/UP through the pointer).
 static void tocar(const PonteiroAlvo *a) {
@@ -396,23 +399,29 @@ static void palcoSegmentada(void) {
 // shared focus surface (the old draw zeroed scrollY for every non-top blade).
 static void palcoProfundoRolado(void) {
   char msg[240];
+  int antesT = valor[AJ_TAMANHO_AJUSTES], antesE = valor[AJ_ESCALA_TEXTO];
+  valor[AJ_TAMANHO_AJUSTES] = 2; valor[AJ_ESCALA_TEXTO] = 2; gfx_escala_txt_definir(1.0f);
   layout_modo_definir(0); tela(1920, 1080);
-  triIniciar(); focarOpcao(AJ_PLR_FORMATO); triFocar(AJ_PLR_FORMATO); quadros(120);
+  triIniciar(); focarOpcao(AJ_AMIGOS_ESTILO); triFocar(AJ_AMIGOS_ESTILO); quadros(120);
   float y = AJ_TOPO + yDoItem(focoItem) - scrollY;
-  confere(focoOp == AJ_PLR_FORMATO && scrollY > 100.0f && y >= AJ_TOPO && y + ajLinhaH(focoItem) <= AJ_BASE &&
+  confere(focoOp == AJ_AMIGOS_ESTILO && scrollY > 100.0f && y >= AJ_TOPO && y + ajLinhaH(focoItem) <= AJ_BASE &&
           AJ_TOPO + yDoItem(focoItem) > AJ_BASE + 4.0f, "Palco: scrolled opener visible before opening (off screen without scroll)");
   key(SDLK_RETURN); quadros(60);
-  confere(uxEditor == 1 && uxOp == AJ_PLR_FORMATO && triProfundidade() == 3, "Palco: OK opens depth-3 format editor");
-  snprintf(msg, sizeof msg, "Palco format depth 3 (parent scroll %.0f): opener row visible with focus surface (y %.0f..%.0f, a %.2f)",
+  confere(uxEditor == 1 && uxOp == AJ_AMIGOS_ESTILO && triProfundidade() == 3, "Palco: OK opens depth-3 choice editor");
+  snprintf(msg, sizeof msg, "Palco choice depth 3 (parent scroll %.0f): opener row visible with focus surface (y %.0f..%.0f, a %.2f)",
            scrollY, triSupAlvo[1], triSupAlvo[1] + triSupAlvo[3], triSupA);
   confere(triSupTem && triSupA > 0.9f && triSupDonoAlvo == 1 &&
           triSupAlvo[1] >= AJ_TOPO - 1.0f && triSupAlvo[1] + triSupAlvo[3] <= AJ_BASE + 1.0f, msg);
   png("p1-palco-prof3-rolado");
   key(SDLK_ESCAPE); quadros(20);
-  triIniciar(); quadros(5);
+  triIniciar();
+  valor[AJ_TAMANHO_AJUSTES] = antesT; valor[AJ_ESCALA_TEXTO] = antesE; gfx_escala_txt_definir(ajustes_escala_texto());
+  quadros(5);
 }
 static void palcoChoiceEditorRender(void) {
   int salvo = valor[AJ_TELA_ABERTURA];
+  int antesT = valor[AJ_TAMANHO_AJUSTES], antesE = valor[AJ_ESCALA_TEXTO];
+  valor[AJ_TAMANHO_AJUSTES] = 2; valor[AJ_ESCALA_TEXTO] = 2; gfx_escala_txt_definir(1.0f);
   layout_modo_definir(0); tela(1920, 1080);
   triIniciar(); focarOpcao(AJ_TELA_ABERTURA); triFocar(AJ_TELA_ABERTURA);
   confere(nValores(AJ_TELA_ABERTURA) == 2, "Palco: video-opening choice has two values");
@@ -427,7 +436,9 @@ static void palcoChoiceEditorRender(void) {
   key(SDLK_ESCAPE); quadros(20);
   confere(!uxEditor && triProfundidade() == 2, "Palco: repeated choice open and Back remain stable");
   valor[AJ_TELA_ABERTURA] = salvo;
-  triIniciar(); quadros(5);
+  triIniciar();
+  valor[AJ_TAMANHO_AJUSTES] = antesT; valor[AJ_ESCALA_TEXTO] = antesE; gfx_escala_txt_definir(ajustes_escala_texto());
+  quadros(5);
 }
 static unsigned long long cenaHash(int op, float t) {
   static unsigned char px[960 * 540 * 4];
@@ -475,8 +486,28 @@ static void openingPreviews(void) {
     ajustes_teste_cena_t(-1.0f); valor[AJ_TELA_ABERTURA] = saved[0]; ajMovReiniciar();
   }
 }
-static float palcoX(void) { return fmaxf(triPalcoR().x, triEstagioBorda); }
+static float palcoX(void) { return triPalcoR().x; }
+static void palcoFrameAssert(int *edgeOk, int *widthOk, int *plateOk, int *ghostOk) {
+  float s = ajustes_tamanho_ajustes(), R = NV_LAYOUT_REAL_W - 48.0f;
+  GfxRect p = triPalcoR();
+  TriPalcoGeom g; triPalcoGeomCalc(&g);
+  if (fabsf((p.x + p.w) * s - R) > 1.0f) *edgeOk = 0;
+  int prof = triProfundidade();
+  for (int k = 0; k < prof && k < 4; k++)
+    if (g.clip[k].w <= 0.0f && triProfF > (float)k + 0.05f) *widthOk = 0;
+  if (triIlha == TRI_LISTA && (!triSupTem || triSupA <= 0.01f)) *plateOk = 0;
+  if (triPgVivos > prof) {
+    // Exiting ghost blade sits past active stack edge; no pointer list item may target it.
+    const PonteiroAlvo *t; int nt = ponteiro_teste_lista(&t);
+    int topIdx = triTopoNivel();
+    float activeRight = (prof > 0 ? g.clip[topIdx].x + g.clip[topIdx].w : g.menuR.x + g.menuR.w) * s + 4.0f;
+    for (int i = 0; i < nt; i++) {
+      if (t[i].focar == ajPonteiroItem && t[i].x + t[i].w * 0.5f > activeRight) *ghostOk = 0;
+    }
+  }
+}
 static void palcoRetorno(void) {
+  int edgeOk = 1, widthOk = 1, plateOk = 1, ghostOk = 1;
   layout_modo_definir(0); tela(1920, 1080);
   triIniciar(); triEntrar(AJS_REPRODUCAO); quadros(60);
   float inicial = palcoX();
@@ -487,9 +518,69 @@ static void palcoRetorno(void) {
   float antes = palcoX();
   triIrSecoes();
   int continuo = 1;
-  for (int i = 0; i < 20; i++) { quadros(1); if (fabsf(palcoX() - antes) >= 90.0f) continuo = 0; antes = palcoX(); }
+  for (int i = 0; i < 20; i++) {
+    quadros(1);
+    if (fabsf(palcoX() - antes) >= 90.0f) continuo = 0;
+    antes = palcoX();
+    palcoFrameAssert(&edgeOk, &widthOk, &plateOk, &ghostOk);
+  }
   confere(continuo, "reversing entry keeps stage position continuous on every frame");
-  triEntrar(AJS_REPRODUCAO); quadros(60);
+
+  // Full 0 -> 1 -> 2 -> 3 -> 2 -> 1 -> 0 traversal + dt == 0 reversal + mid-flight reversals (25/50/75%).
+  triIniciar(); quadros(5);
+  int sec = AJS_IDIOMAS;
+  triEntrar(sec); quadros(3);   // ~25% toward depth 1
+  int bloco0 = -1, bloco1 = -1;
+  for (int i = secIni[sec] + 1; i < secFim(sec); i++)
+    if (triTopico(i)) { if (bloco0 < 0) bloco0 = i; else if (bloco1 < 0) { bloco1 = i; break; } }
+  assert(bloco0 >= 0 && bloco1 >= 0);
+  key(SDLK_RETURN); quadros(5); // ~50% into depth 2
+  focarOpcao(AJ_AUD_LINGUA); int edOp = AJ_AUD_LINGUA; uxAbrirEditor(edOp); quadros(8); // ~75% into depth 3
+  antes = palcoX();
+  float profAntes = triProfF;
+  key(SDLK_ESCAPE);
+  ajustes_atualizar(0.0f, relogio);
+  confere(triProfF == profAntes && palcoX() == antes, "Palco: dt == 0 reversal causes zero displacement");
+  // Step 3 -> 2 -> 1 -> 0 with mid-flight checks + ghost pointer isolation.
+  for (int i = 0; i < 25; i++) {
+    quadros(1);
+    if (fabsf(palcoX() - antes) >= 90.0f) continuo = 0;
+    antes = palcoX();
+    palcoFrameAssert(&edgeOk, &widthOk, &plateOk, &ghostOk);
+  }
+  key(SDLK_ESCAPE);
+  for (int i = 0; i < 5; i++) { quadros(1); palcoFrameAssert(&edgeOk, &widthOk, &plateOk, &ghostOk); }
+  // Reopen the SAME topic mid-flight, then cancel and switch to a DIFFERENT topic mid-flight.
+  key(SDLK_RETURN);
+  for (int i = 0; i < 4; i++) { quadros(1); palcoFrameAssert(&edgeOk, &widthOk, &plateOk, &ghostOk); }
+  key(SDLK_ESCAPE);
+  for (int i = 0; i < 4; i++) { quadros(1); palcoFrameAssert(&edgeOk, &widthOk, &plateOk, &ghostOk); }
+  focar(bloco1); key(SDLK_RETURN);
+  for (int i = 0; i < 20; i++) { quadros(1); palcoFrameAssert(&edgeOk, &widthOk, &plateOk, &ghostOk); }
+  // Verify Back from topic restores parent scroll and caller row.
+  key(SDLK_ESCAPE); quadros(30);
+  confere(triSubmenu < 0 && focoItem == bloco1, "Palco: Back restores caller topic row");
+  key(SDLK_ESCAPE); quadros(30);
+  confere(edgeOk && widthOk && plateOk && ghostOk,
+          "Palco: stage right=R, positive widths, visible focus plate, zero ghost pointer targets on reversals");
+
+  // Caller scroll restoration inside scrolled section when returning from topic.
+  {
+    triEntrar(AJS_REPRODUCAO); quadros(20);
+    int ultTop = -1;
+    for (int i = secIni[AJS_REPRODUCAO] + 1; i < secFim(AJS_REPRODUCAO); i++)
+      if (triTopico(i)) ultTop = i;
+    assert(ultTop >= 0);
+    focar(ultTop); quadros(40);
+    float paiScroll = scrollY;
+    key(SDLK_RETURN); quadros(30);
+    key(SDLK_DOWN); quadros(10);
+    key(SDLK_ESCAPE); quadros(20);
+    confere(focoItem == ultTop && fabsf(scrollY - paiScroll) < 2.0f,
+            "Palco: Back from topic restores exact caller row and parent scroll");
+  }
+
+  triIniciar(); triEntrar(AJS_REPRODUCAO); quadros(60);
   int bloco = -1;
   for (int i = secIni[secAtual] + 1; i < secFim(secAtual); i++)
     if (triTopico(i)) { bloco = i; break; }
@@ -500,8 +591,9 @@ static void palcoRetorno(void) {
   confere(continuo, "reversing nested entry keeps stage position continuous on every frame");
   valor[AJ_ANIM] = 1;
   triEntrar(AJS_REPRODUCAO); quadros(1);
+  confere(triProfF == 1.0f, "reduced motion opens section immediately");
   triIrSecoes(); quadros(1);
-  confere(triProfF == 0.0f && triEstagioBorda == 0.0f,
+  confere(triProfF == 0.0f && fabs(palcoX() * ajustes_tamanho_ajustes() - 476.0f) < 1.5f,
           "reduced motion returns the stage immediately");
   valor[AJ_ANIM] = 0;
 }
@@ -513,7 +605,13 @@ int main(int argc, char **argv) {
   snprintf(dir, sizeof dir, "%s/nuvio-ajustes-tri-p1-XXXXXX", nvt_dir());
   assert(mkdtemp(dir)); assert(setenv("NUVIO_DADOS", dir, 1) == 0);
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+#ifdef __APPLE__
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#endif
   win = SDL_CreateWindow("Settings P1", 0, 0, 1920, 1920, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
   assert(win && SDL_GL_CreateContext(win)); glViewport(0, 0, 1920, 1080); gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar() && txt_iniciar("deploy/app", 1)); tex_iniciar(64); IMG_Init(IMG_INIT_PNG);

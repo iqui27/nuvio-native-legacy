@@ -29,7 +29,8 @@ static int ajDicasDe(int op, AjDica *d) {
     return 3;
   }
   if (op >= 0 && ajEditandoLinha(op)) {
-    d[0] = (AjDica){ "← →", "Escolher" }; d[1] = (AjDica){ "OK", "Confirmar" };
+    d[0] = (AjDica){ "← →", ajOrdenada(op) ? "Ajustar" : "Escolher" };
+    d[1] = (AjDica){ "OK", "Confirmar" };
     d[2] = (AjDica){ "Voltar", "Cancelar" };
     return 3;
   }
@@ -779,7 +780,99 @@ static void ajDependencia(void) {
     else ponteiro_alvo(bx, y, w, 60, NULL, ajPontFecharEditor, 0, 0); }
 }
 
+static void triPontBuscaAuth(int sim, int b) { (void)b; if (triBuscaAuthOp >= 0) triBuscaAuthFoco = sim ? 0 : 1; }
+static void triPontSheetConfirm(int sim, int b) { (void)b; if (triSheetModo == 3) triSheetFoco = sim ? 0 : 1; }
+static void triPontSheetRow(int i, int b) { (void)b; if (triSheetModo == 1 || triSheetModo == 2) triSheetFoco = i; }
+static int triBuscaReqDisabled(int op) {
+  int r = op, k, req = -1;
+  for (k = 0; k < 4 && r >= 0; k++) {
+    int p = uxRequisito(r);
+    if (p < 0 || p == r) break;
+    if ((ehInterruptor(p) || OPCOES[p].valores == V_LIGA_AUTO) && !lig(p)) req = p;
+    r = p;
+  }
+  return req;
+}
 static void ajDesenharModais(void) {
+  if (triBuscaAuthOp >= 0) {
+    char perg[220], txt[320];
+    int adv = uxAvancada(triBuscaAuthOp) && !lig(AJ_AVANCADAS);
+    int req = triBuscaReqDisabled(triBuscaAuthOp);
+    ponteiro_camada();
+    ajVeuModal();
+    snprintf(perg, sizeof perg, i18n("Ativar para abrir \"%s\"?"), i18n(rotuloOpcao(triBuscaAuthOp)));
+    if (adv && req >= 0)
+      snprintf(txt, sizeof txt, i18n("Esta opção exige Avançado e \"%s\" ligados. Deseja ativar e abrir agora?"), i18n(rotuloOpcao(req)));
+    else if (adv)
+      snprintf(txt, sizeof txt, "%s", i18n("Esta opção está oculta no modo Avançado. Deseja ativar Avançado e abrir agora?"));
+    else if (req >= 0)
+      snprintf(txt, sizeof txt, i18n("Esta opção depende de \"%s\" ligado. Deseja ativar e abrir agora?"), i18n(rotuloOpcao(req)));
+    else
+      snprintf(txt, sizeof txt, "%s", i18n("Esta opção está oculta no momento. Deseja ativar e abrir agora?"));
+    ajConfirmacao(uxCaminho(triBuscaAuthOp), 0, perg, txt, i18n("Oculto"), i18n("Visível"),
+                  i18n("Ativar e abrir"), i18n("Voltar"), triBuscaAuthFoco == 0, triPontBuscaAuth);
+    return;
+  }
+  if (triSheetModo > 0 && triSheetOp >= 0) {
+    ponteiro_camada();
+    ajVeuModal();
+    if (triSheetModo == 3) {
+      char perg[200];
+      snprintf(perg, sizeof perg, i18n("Desconectar %s?"), i18n(rotuloOpcao(triSheetOp)));
+      ajConfirmacao(uxCaminho(triSheetOp), 1, perg,
+                    i18n("Remove o servidor e o acesso salvos para este perfil."),
+                    i18n("Conectado"), i18n("Desconectado"),
+                    i18n("Manter conexão"), i18n("Desconectar"), triSheetFoco == 0, triPontSheetConfirm);
+      return;
+    }
+    {
+      int n = triSheetModo == 1 ? 2 : 3, i;
+      const char *rot1[2] = { "Editar chave", "Testar chave" };
+      const char *ico1[2] = { "aj_key-round", "aj_activity" };
+      const char *rot2[3] = { "Gerenciar", "Testar conexão", "Desconectar" };
+      const char *ico2[3] = { "aj_server", "aj_activity", "aj_log-out" };
+      float mh = 250.0f + n * 70.0f;
+      GfxRect m = { (NV_VTELA_W - 640.0f) * 0.5f, (NV_VTELA_H - mh) * 0.5f, 640.0f, mh };
+      float x, y;
+      const char *st = textoLeitura(triSheetOp);
+      ajCentraModal(&m);
+      ajIlha(m, 34.0f, 1, 1);
+      x = m.x + 48.0f;
+      y = m.y + 42.0f;
+      ajKicker(uxCaminho(triSheetOp), x, y, 1);
+      y += 26.0f;
+      { TxtLinha t = ajTxtC(TXT_ILHA_TITULO, rotuloOpcao(triSheetOp), m.w - 96.0f);
+        txt_desenhar(t, x, y); y += 48.0f; }
+      if (st && st[0]) {
+        TxtLinha s = ajTxtC(TXT_V2_24, st, m.w - 96.0f);
+        txt_desenhar_alpha(s, x, y, 0.58f);
+      }
+      y += 42.0f;
+      for (i = 0; i < n; i++) {
+        const char *lbl = triSheetModo == 1 ? i18n(rot1[i]) : i18n(rot2[i]);
+        const char *ico = triSheetModo == 1 ? ico1[i] : ico2[i];
+        int f = (triSheetFoco == i);
+        GfxRect rr = { x, y, m.w - 96.0f, 60.0f };
+        ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, triPontSheetRow, NULL, i, 0);
+        if (f) {
+          float ar, ag, ab;
+          ajFocoLinha(rr, 18.0f, 1.0f, 1.0f);
+          ajustes_acento(&ar, &ag, &ab);
+          gfx_cor(rr, 18.0f / rr.h, ar, ag, ab, 0.16f);
+        } else {
+          ajNeutro(rr, 18.0f, 0.06f, AJ_CHIP_SOL, 1.0f);
+        }
+        ajIcone(ico, rr.x + 18.0f, rr.y + 18.0f, 24.0f, f ? 0.95f : 0.65f);
+        { TxtLinha lt = ajTxtC(f ? TXT_V2_LN_B : TXT_V2_LN, lbl, rr.w - 86.0f);
+          txt_desenhar_alpha(lt, rr.x + 54.0f, rr.y + (rr.h - lt.h) * 0.5f, f ? 1.0f : 0.85f); }
+        ajIcone("aj_chevron-right", rr.x + rr.w - 34.0f, rr.y + 20.0f, 20.0f, f ? 0.72f : 0.35f);
+        y += 70.0f;
+      }
+      { AjDica d[2] = { { "OK", "Selecionar" }, { "Voltar", "Fechar" } };
+        ajDicasLinha(d, 2, x, m.y + m.h - 46.0f, 1); }
+    }
+    return;
+  }
   if (!uxEditor || ajEditandoLinha(uxOp)) return;
   // v2: os editores sao o terceiro degrau da pilha (aj2DesenharEditor); aqui
   // ficam so as perguntas — confirmar, restaurar e a dependencia.
@@ -1277,9 +1370,9 @@ static void aj2DesenharDiferencas(void) {
 #endif
   y = topo + 8.0f - rol;
   float x = fr.x + 18, w = fr.w - 36;
-  ajPaginaIlha(fr, 40.0f, 1);
+  if (!ajPalcoSemFundo) ajPaginaIlha(fr, 40.0f, 1);
   aj2CabecalhoA3(fr, "Diferentes do padrão", 0, 1);
-  gfx_recorte(fr.x, topo, fr.w, base - topo);
+  { GfxRecorteAnt ra = gfx_recorte_dentro(fr.x, topo, fr.w, base - topo);
   if (!uxNDifs) {
     TxtLinha t = ajTxt(TXT_V2_LN, "Tudo está no padrão");
     txt_desenhar(t, x + 22, y + 20);
@@ -1294,7 +1387,7 @@ static void aj2DesenharDiferencas(void) {
     if (foco) { fl0 = y + rol; fl1 = fl0 + 76.0f; }
     if (y + 76 < topo || y > base) { y += 78; continue; }   // fora da janela: so conta a altura
     if (ajPontLista || ajPontUtil) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, base, ajPontDif, NULL, i, 0);
-    if (foco) {
+    if (foco && !ajFocoMudo) {
       float ar, ag, ab;
       ajFocoLinha(r, 18, 1, a);
       ajustes_acento(&ar, &ag, &ab);
@@ -1328,7 +1421,7 @@ static void aj2DesenharDiferencas(void) {
     TxtLinha n = ajTxt(TXT_V2_24, "Seus serviços e credenciais não entram nesta lista.");
     txt_desenhar_alpha(n, x + 22, y + 24, 0.42f);
   }
-  gfx_sem_recorte();
+    gfx_recorte_voltar(ra); }
   if (triUtil == TRI_U_DIF) triUtilRolar(fl0, fl1, topo, base, total);
 }
 static void aj2InspetorDiferencas(void) {
@@ -1392,14 +1485,14 @@ static void aj2InspetorDiferencas(void) {
       else snprintf(sb, sizeof sb, "%s", i18n(uxCaminho(op)));
       aj2Meta(i18n("Seção"), sb, x, y, w, 1); }
   }
-  { AjDica d[3] = { { "OK", "Revisar" }, { "↑ ↓", "Navegar" }, { "←", "Categorias" } };
+  { AjDica d[3] = { { "OK", "Revisar" }, { "↑ ↓", "Navegar" }, { "←", "Voltar" } };
     aj2Dicas(d, 3, ir.x, ir.y + ir.h - 8, ir.w, 1); }
 }
 
 // --- A TELA ---------------------------------------------------------------------
 static int ajModalAberto(void) {
   return (uxEditor && (uxRestaurar || uxAvisoRisco || uxEditor == 2)) || riscoFolha || frAberta || capFolha || hcAberta || ajVinculoAtivo() ||
-         pfTela || teclado_aberto() || registro_envio_aberto() || apoioAberto;
+         pfTela || teclado_aberto() || registro_envio_aberto() || apoioAberto || triSheetModo > 0 || triBuscaAuthOp >= 0;
 }
 #ifdef NV_TOUCH_UI
 // Inline pointer editing (Confirm/Cancel footer, Mobile hit targets) is Mobile only.
@@ -1494,7 +1587,8 @@ static void ajDesenharTela(void) {
     gfx_sem_transformar();
   }
   gfx_opacidade_grupo = 1.0f;
-  if (modal && !(uxEditor && (uxRestaurar || uxAvisoRisco || uxEditor == 2)) && !riscoFolha && !teclado_aberto()) ajVeuModal();
+  if (modal && !(uxEditor && (uxRestaurar || uxAvisoRisco || uxEditor == 2)) && !riscoFolha && !teclado_aberto() &&
+      !triSheetModo && triBuscaAuthOp < 0) ajVeuModal();
   // O aviso mora no rodape da lista (aj2RodapeA3); com o editor por cima (ou na
   // lista de diferencas, que nao tem rodape de aviso) ele vai na base do painel.
   if (uxAviso[0] && !(uxEditor && (uxRestaurar || uxAvisoRisco || uxEditor == 2)) && (aj2EdVisto || uxIndice < 2)) {

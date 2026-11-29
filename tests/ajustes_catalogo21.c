@@ -14,12 +14,22 @@
 static const int PLATAFORMA[] = {
   AJ_INTERFACE_MODO,                                  // touch builds
   AJ_TECLADO_ANDROID,                                 // system keyboard builds
-  AJ_DV7, AJ_HDR10P_STRIP,                            // webOS / DV7 conversion builds
+  AJ_DV7, AJ_DV7_MAPPING, AJ_MP4_BD_TEST, AJ_HDR10P_STRIP, // webOS / DV7 conversion builds
+  AJ_BUFFER_NATIVE_CONNECTIONS, AJ_BUFFER_CONVERSION_CONNECTIONS, AJ_BUFFER_DADOS,
+  AJ_RAM_OVERLAY, AJ_RAM_VERDE, AJ_BUFFER_RAM_REDUZ,  // webOS buffer/RAM diagnostics
   AJ_TV_HOME, AJ_PLAYER_EXTERNO, AJ_PLAYER_ANIME,     // Android (#501)
   AJ_FONTE_PRECARREGAR, AJ_LEG_SYNC_AUDIO, AJ_LIMPAR_CACHE, AJ_TUNNELING, AJ_AFR, // Android
   AJ_TRAILER_AUDIO,                                   // web (YouTube id)
   AJ_TRAILER_ZOOM_TPK, AJ_AUDIO_OFFSET,               // .tpk
   AJ_MIC_BUSCA,                                       // .tpk 6+ and .wgt
+  AJ_MINIATURA_RES,                                   // Android (#456)
+};
+// Contextual mini-sheet / chip options: omitted from TELA[] on purpose in Wave 2,
+// reached via TRI_C_AV, short-OK mini-sheets (triSheetModo 1/2), or Search aliases.
+static const int CONTEXTUAL[] = {
+  AJ_AVANCADAS,
+  AJ_DEBRID_AD_TESTAR, AJ_DEBRID_RD_TESTAR, AJ_DEBRID_TB_TESTAR, AJ_DEBRID_PM_TESTAR,
+  AJ_JF_SERVIDOR, AJ_JF_SAIR, AJ_EM_SERVIDOR, AJ_EM_SAIR, AJ_PX_SERVIDOR, AJ_PX_SAIR,
 };
 // Sub-editors: no row of their own, opened from the parent sheet (checked below).
 static const int COMPOSTO[] = {
@@ -53,8 +63,10 @@ static void key(SDL_Keycode k) {
 }
 static unsigned char visto[AJ_N];
 static void percorrer(void) {
+  int avAntes = valor[AJ_AVANCADAS];
+  valor[AJ_AVANCADAS] = 0;   // 0 = Avancado ligado, so Down visits OPCA() rows too
   for (int s = 0; s < nSecoes; s++) {
-    triEntrar(s); maisAberto[s] = 1; focar(primeiroDaSecao(s));
+    triEntrar(s); focar(primeiroDaSecao(s));
     for (int passos = 0; passos <= AJ_N_TELA; passos++) {
       int item = focoItem;
       if (focoOp >= 0) visto[focoOp] = 1;
@@ -73,6 +85,7 @@ static void percorrer(void) {
     }
     key(SDLK_ESCAPE);
   }
+  valor[AJ_AVANCADAS] = avAntes;
 }
 
 int main(void) {
@@ -97,7 +110,8 @@ int main(void) {
   for (int c = 0; c < N(CAT21); c++) {
     int op = CAT21[c], i = linha(op);
     const char *porque = NULL;
-    if (em(REMOVIDA, N(REMOVIDA), op) || em(COMPOSTO, N(COMPOSTO), op)) continue;
+    if (em(REMOVIDA, N(REMOVIDA), op) || em(COMPOSTO, N(COMPOSTO), op) ||
+        em(CONTEXTUAL, N(CONTEXTUAL), op)) continue;
     if (i < 0 || foraDestaPlataforma(op)) {
       if (!em(PLATAFORMA, N(PLATAFORMA), op)) porque = "no row on any platform";
       else if (!naFonte(CAT21_NOME[c])) porque = "platform row missing from ajustes_ux_tela.inc";
@@ -110,10 +124,11 @@ int main(void) {
   int filhos = 0;
   assert(linha(AJ_FILTROS_FONTES) >= 0 && visto[AJ_FILTROS_FONTES]);
   ffAbrir(); assert(frAberta == 6);
-  ffFoco = 2; ffEscolher(); assert(uxEditor && uxOp == AJ_FILTRO_TAM_MAX); filhos++;
-  uxCancelar(); ffAbrir(); ffFoco = 8; ffEscolher();
+  ffFoco = 3; ffEscolher(); assert(uxEditor && uxOp == AJ_FILTRO_TAM_MAX); filhos++;
+  uxCancelar(); ffAbrir(); ffFoco = 9; ffEscolher();
   assert(teclado_aberto() && stCampo == AJ_FILTRO_GRUPOS); filhos++;
   { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE; teclado_evento(&e); }
+  teclado_esquecer(); teclado_resultado(); stCampo = -1;
   frAberta = 0;
   assert(linha(AJ_FALHA_PROVEDOR_ORDEM) >= 0 && visto[AJ_FALHA_PROVEDOR_ORDEM]);
   for (int s = 0; s < 4; s++) {
@@ -126,17 +141,32 @@ int main(void) {
   }
   assert(filhos == N(COMPOSTO));
 
-  // Fifth review: the eight MDBList sources and the advanced switch are rows
-  // again, reached by Down; the switch makes "Mais opcoes" unnecessary.
+  // Wave 2: zero MAIS() rows in TELA[]; advanced options toggle globally via
+  // TRI_C_AV; Debrid test and server actions live inside contextual mini-sheets
+  // and Spotlight aliases.
   for (int op = AJ_MDB_TRAKT; op <= AJ_MDB_MAL; op++)
     assert(linha(op) >= 0 && uxAvancada(op) && visto[op]);
-  assert(linha(AJ_AVANCADAS) >= 0 && !uxAvancada(AJ_AVANCADAS) && visto[AJ_AVANCADAS]);
-  memset(maisAberto, 0, sizeof maisAberto);
+  for (int i = 0; i < AJ_N_TELA; i++) assert(TELA[i].tipo != IT_MAIS);
+  valor[AJ_AVANCADAS] = 1;
   assert(!visivel(linha(AJ_MDB_MAL)));
-  focarOpcao(AJ_AVANCADAS); key(SDLK_RETURN); assert(lig(AJ_AVANCADAS));
-  assert(visivel(linha(AJ_MDB_MAL)));
-  for (int i = 0; i < AJ_N_TELA; i++) assert(TELA[i].tipo != IT_MAIS || !visivel(i));
-  key(SDLK_RETURN); assert(!lig(AJ_AVANCADAS));
+  triIniciar(); triIlha = TRI_CHIPS; triChip = TRI_C_AV; key(SDLK_RETURN);
+  assert(lig(AJ_AVANCADAS) && visivel(linha(AJ_MDB_MAL)));
+  key(SDLK_RETURN); assert(!lig(AJ_AVANCADAS) && !visivel(linha(AJ_MDB_MAL)));
+
+  // Verify CONTEXTUAL[] keys resolve cleanly via mini-sheets or Search aliases.
+  {
+    AjusteBuscaResultado res[AJ_N];
+    debrid_definir_chave_local("realdebrid", "cat21-key");
+    triAbrirAcaoCurta(AJ_DEBRID_RD); assert(triSheetModo == 1 && triSheetOp == AJ_DEBRID_RD);
+    triSheetModo = 0; triSheetOp = -1;
+    debrid_definir_chave_local("realdebrid", "");
+    int n = ajustes_buscar("Testar TorBox", res, AJ_N), hasTest = 0, hasSair = 0;
+    for (int i = 0; i < n; i++) if (res[i].op == AJ_DEBRID_TB && res[i].subacao == 1) hasTest = 1;
+    assert(hasTest);
+    n = ajustes_buscar("Sair do Plex", res, AJ_N);
+    for (int i = 0; i < n; i++) if (res[i].op == AJ_PX_ENTRAR && res[i].subacao == 2) hasSair = 1;
+    assert(hasSair);
+  }
 
   if (falhas) { printf("FAIL: %d of %d catalog options have no route\n", falhas, N(CAT21)); return 1; }
   printf("PASS: %d catalog options routed, %d sub-editors opened, %d removals documented\n",

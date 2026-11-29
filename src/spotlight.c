@@ -155,6 +155,7 @@ typedef struct {
   int  tipo;
   int  ref;          // indice de catalogo / pasta / canal / fileira / addon / termo
   int  ref2;         // pessoa: indice do titulo de onde ela veio
+  int  subacao;      // ajuste: 0 abrir/focar, 1 testar chave, 2 desconectar servidor
   long tmdb;
   long tituloTmdb;   // pessoa do TMDB: o titulo pelo qual a filmografia abre
   char tituloTipo[8];
@@ -769,9 +770,11 @@ static void montarAjustes(const char *consultaLocal) {
       Linha *l = nova(L_AJUSTE);
       if (!l) return;
       l->ref = resultados[i].op;
+      l->subacao = resultados[i].subacao;
       snprintf(l->t1, sizeof l->t1, "%s", resultados[i].titulo);
-      snprintf(l->t2, sizeof l->t2, "%s%s%s", resultados[i].caminho,
-               resultados[i].valor[0] ? "  ·  " : "", resultados[i].valor);
+      snprintf(l->t2, sizeof l->t2, "%s%s%s%s%s", resultados[i].caminho,
+               resultados[i].valor[0] ? "  ·  " : "", resultados[i].valor,
+               resultados[i].acao[0] ? "  ·  " : "", resultados[i].acao);
       snprintf(l->icone, sizeof l->icone, "%s", resultados[i].icone[0] ? resultados[i].icone : "menu_settings");
       snprintf(l->chave, sizeof l->chave, "aj|%d", resultados[i].op);
     }
@@ -791,6 +794,7 @@ static void montarAjustes(const char *consultaLocal) {
     l = nova(L_AJUSTE);
     if (!l) return;
     l->ref = resultados[i].op;
+    l->subacao = resultados[i].subacao;
     if (topo && i == 0) {
       l->ref2 = 1;
       // So a primeira frase: o melhor resultado e um resumo, nao a ajuda.
@@ -802,8 +806,11 @@ static void montarAjustes(const char *consultaLocal) {
     snprintf(l->t1, sizeof l->t1, "%s", resultados[i].titulo);
     snprintf(l->t2, sizeof l->t2, "%s%s%s%s", resultados[i].caminho,
              resultados[i].valor[0] ? "  ·  " : "", resultados[i].valor,
-             resultados[i].bloqueado ? "  ·  " : "");
-    if (resultados[i].bloqueado) {
+             resultados[i].acao[0] ? "  ·  " : resultados[i].acao[0] ? "" : resultados[i].bloqueado ? "  ·  " : "");
+    if (resultados[i].acao[0]) {
+      size_t usado = strlen(l->t2);
+      snprintf(l->t2 + usado, sizeof l->t2 - usado, "%s", resultados[i].acao);
+    } else if (resultados[i].bloqueado) {
       size_t usado = strlen(l->t2);
       snprintf(l->t2 + usado, sizeof l->t2 - usado, "%s", i18n("Indisponível"));
     }
@@ -1256,7 +1263,7 @@ static void acionar(int i) {
     case L_COLECAO:  pedido.tipo = SPOT_COLECAO;  pedido.indice = l->ref; break;
     case L_CATALOGO: pedido.tipo = SPOT_CATALOGO; pedido.indice = l->ref; break;
     case L_ADDON:    pedido.tipo = SPOT_ADDONS;   pedido.indice = l->ref; break;
-    case L_AJUSTE:   pedido.tipo = SPOT_AJUSTE;   pedido.indice = l->ref; break;
+    case L_AJUSTE:   pedido.tipo = SPOT_AJUSTE;   pedido.indice = l->ref + l->subacao * 10000; break;
     case L_GUIA:     pedido.tipo = SPOT_GUIA;     pedido.indice = l->ref; break;
     case L_CANAL:
       pedido.tipo = SPOT_CANAL;

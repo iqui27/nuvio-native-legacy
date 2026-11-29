@@ -45,7 +45,19 @@ int main(void) {
   CHECK(triUtil==TRI_U_REVISAO && rvN==differences,"P1 reset review equals all listed profile and TV differences");
   CHECK(rvAplicar() && valor[AJ_QUALIDADE]==valorPadrao[AJ_QUALIDADE] && valor[AJ_GPU_EFEITOS]==valorPadrao[AJ_GPU_EFEITOS],"P1 reset applies both scopes");
   AjusteBuscaResultado direct[AJ_N];int total=ajustes_buscar("legenda",direct,AJ_N),all=total>0;
-  for(int i=0;i<total;i++){int op=direct[i].op;triIniciar();focarOpcao(op);all&=focoOp==op && triIlha==TRI_LISTA && visivel(focoItem);}
+  for(int i=0;i<total;i++){
+    int op=direct[i].op;
+    if(direct[i].avancado || uxDepOculta(op)){
+      int av0=valor[AJ_AVANCADAS];
+      ajustes_abrir_opcao(op);ajustes_iniciar();
+      all&=triBuscaAuthOp==op;
+      press(SDLK_RETURN);
+      all&=triBuscaAuthOp<0 && focoOp==op && triIlha==TRI_LISTA && visivel(focoItem);
+      valor[AJ_AVANCADAS]=av0;assert(gravar());
+    } else {
+      triIniciar();focarOpcao(op);all&=focoOp==op && triIlha==TRI_LISTA && visivel(focoItem);
+    }
+  }
   CHECK(all,"P1 every subtitle search hit lands on its row");
   const int secondary[]={AJ_LEG2_ATRASO,AJ_LEG2_NEGRITO,AJ_LEG2_OPACIDADE,AJ_LEG2_COR_BORDA,AJ_LEG2_POSICAO};int reachable=1;
   for(int i=0;i<5;i++){triIniciar();focarOpcao(secondary[i]);reachable&=focoOp==secondary[i] && visivel(focoItem);}
