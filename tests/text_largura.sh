@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")/.."
 sources=()
 for source in src/*.c src/dts/*.c; do [ "$source" != src/main.c ] && sources+=("$source"); done
-flags=(-O1 -g)
+flags=(-O1 -g -DNV_TXT_ITALICO_TEST)
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 "${CC:-cc}" "${flags[@]}" "${sources[@]}" tests/text_largura.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-text-largura \
   -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \

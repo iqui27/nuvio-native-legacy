@@ -1709,15 +1709,18 @@ static void estiloVolta(TTF_Font *g, TTF_Font *f, int ant) {
   if (g != f && TTF_GetFontStyle(g) != ant) TTF_SetFontStyle(g, ant);
 }
 
+// `h` (may be NULL) gets the height renderCorridas' surface will have: the
+// tallest ascent plus the deepest part below it. On SDL_ttf 2.0.14 a glyph
+// that hangs below the face's descent makes that taller than TTF_FontHeight.
 static int medirCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b, const char *s,
-                         int extra, int *w) {
+                         int extra, int *w, int *h) {
 #ifdef NV_ADDON_LAYOUT_TEST
   extern void fonte_addon_measure(void);
   fonte_addon_measure();
 #endif
   Corrida c[TXT_CORR_MAX];
-  int n = corridasDe(f, a, b, s, c, TXT_CORR_MAX), i, soma = 0;
-  if (n <= 1) { int h; return TTF_SizeUTF8(f, s, w, &h); }
+  int n = corridasDe(f, a, b, s, c, TXT_CORR_MAX), i, soma = 0, asc = 0, abaixo = 0;
+  if (n <= 1) { int ah = 0, r = TTF_SizeUTF8(f, s, w, &ah); if (h) *h = ah; return r; }
   for (i = 0; i < n; i++) {
     char pedaco[1600];
     int cw = 0, ch = 0, ant, len = c[i].fim - c[i].ini;
@@ -1729,10 +1732,16 @@ static int medirCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b, const char *s,
         if (bf) { g = bf; ex &= ~TTF_STYLE_BOLD; }
       }
       ant = estiloSoma(g, f, ex);
-      if (TTF_SizeUTF8(g, pedaco, &cw, &ch) == 0) soma += cw;
+      if (TTF_SizeUTF8(g, pedaco, &cw, &ch) == 0) {
+        int as = TTF_FontAscent(g);
+        soma += cw;
+        if (as > asc) asc = as;
+        if (ch - as > abaixo) abaixo = ch - as;
+      }
       estiloVolta(g, f, ant); }
   }
   *w = soma;
+  if (h) *h = asc + abaixo;
   return 0;
 }
 
@@ -1876,7 +1885,7 @@ static SDL_Surface *addonSurface(TxtEstilo style, const char *s, SDL_Color color
         if (f) {
           char vis[4096]; altDe(family, style, f, &a, &b);
           const char *v = visualDe(f, run, vis, sizeof vis);
-          medirCorridas(f, a, b, v, 0, &rw);
+          medirCorridas(f, a, b, v, 0, &rw, NULL);
           // Run height includes every fallback face, even during measure-only.
           Corrida c[TXT_CORR_MAX]; int nc = corridasDe(f, a, b, v, c, TXT_CORR_MAX);
           int ascent = 0, below = 0;
@@ -2182,6 +2191,10 @@ static SDL_Surface *inclinar(SDL_Surface *src, SDL_Color cor) {
   return out;
 }
 
+#ifdef NV_TXT_ITALICO_TEST
+void txt_teste_italico_proprio(int ligado) { italicoProprio = ligado; }
+#endif
+
 // A superficie de uma linha ja limpa, no formato da textura.
 static SDL_Surface *rasterLinha(TxtEstilo estilo, const char *s, SDL_Color cor,
                                 TxtFamilia familia, int enfase) {
@@ -2365,9 +2378,10 @@ static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia
   if (enfase) fonte = fonteComEnfase(familia, estilo, fonte, enfase, &novo);
   estiloAnt = TTF_GetFontStyle(fonte);
   if (enfase && novo != estiloAnt) TTF_SetFontStyle(fonte, novo);
-  int w = 0;
-  int ok = medirCorridas(fonte, a1, a2, v, enfaseTtf(enfase), &w);
-  if (inclina) w += inclinaExtra(TTF_FontHeight(fonte));
+  int w = 0, h = 0;
+  int ok = medirCorridas(fonte, a1, a2, v, enfaseTtf(enfase), &w, &h);
+  // The shear grows with the rendered picture's real height (see medirCorridas).
+  if (inclina) w += inclinaExtra(h);
   if (enfase && novo != estiloAnt) TTF_SetFontStyle(fonte, estiloAnt);
   if (ok != 0) return 0;
   return (int)(w / ESC_T + 0.5f);
