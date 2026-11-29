@@ -118,7 +118,11 @@ PT = re.compile(
     re.IGNORECASE)
 
 PRINTF_FMT_RE = re.compile(
-    r"%(?:\d+\$)?[-+0-9#*]*(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
+    r"%(?:\d+\$)?(?:"
+    r"[-+0#]*(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
+    r"|[-+0#]*\s+(?=(?:\d|\.|\*|hh|h|ll|l|z|t|j|L))"
+    r"(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
+    r")"
 )
 
 def contem_formato_printf(s):
