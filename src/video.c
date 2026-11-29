@@ -2042,7 +2042,7 @@ static void ack_publicar(void) {
   if (pausaPedida) e |= ACK_PAUSA;
   if (terminou) e |= ACK_FIM;
   if (falhou) e |= ACK_ERRO;
-  if (video_segura_screensaver(ackMidia, tocando, pausaPedida, falhou, terminou, 0))
+  if (video_segura_screensaver(ackMidia, tocando, pausaPedida, falhou, terminou, trailer_preview_home()))
     e |= ACK_SEGURAR;
   else if (esmaecer_segura_protetor_tv()) e |= ACK_DESCANSO;
   __atomic_store_n(&ackEstado, e, __ATOMIC_RELEASE);
@@ -4414,7 +4414,7 @@ static void bombearDts(void) {
     } else {
       for (i = 0; i < nLeg; i++) if (faixaLeg[i].stream_index == selectedSub) legAtual = i;
     }
-    if (dtsModoDv && audioAtual >= 0 && audioAtual < nAudio) {
+    if (dtsModoDv && !extAtivo && audioAtual >= 0 && audioAtual < nAudio) {
       snprintf(dvMemUrl, sizeof dvMemUrl, "%s", urlAtual);
       snprintf(dvMemIdioma, sizeof dvMemIdioma, "%s", faixaAudio[audioAtual].idioma);
       dvMemOrd = audioAtual;
@@ -4422,8 +4422,9 @@ static void bombearDts(void) {
     /* Each worker revision names both the selected source and actual output.
      * Session-start metadata is stale after an audio switch or safe remap. */
     const char *codec = sourceAudio ? sourceAudio->codec : "";
+    int ehDts = !strcmp(codec, "dca") || !strncmp(codec, "dts", 3) || !strncmp(codec, "A_DTS", 5);
     const char *src = nv_dts_truehd_codec(codec) ? "TrueHD" : !strcmp(codec, "eac3") ? "E-AC-3"
-                    : !strcmp(codec, "ac3") ? "AC3" : "DTS";
+                    : !strcmp(codec, "ac3") ? "AC3" : ehDts ? "DTS" : audioinfo_codec(codec);
     int convertido = sourceAudio && (!dtsModoDv || strcmp(st.info.audio_codec, codec));
     /* Audio from another version: the donor's own label wins. */
     if (extAtivo) {
@@ -4434,13 +4435,14 @@ static void bombearDts(void) {
       dtsEstado = 0;
       if (!audioext_tocando()) audioext_diferenca(st.ext_cut_s, st.ext_speed);
       audioext_tocando_definir(1);
-    } else if (dtsModoDv && !strcmp(codec, "dts") && !strcmp(st.info.audio_codec, "dts")) {
+    } else if (dtsModoDv && ehDts && !strcmp(st.info.audio_codec, "dts")) {
       snprintf(dtsSaida, sizeof dtsSaida, "DTS · Dolby Vision");
       dtsEstado = VIDEO_DTS_NATIVO;
     } else if (convertido) {
-      snprintf(dtsSaida, sizeof dtsSaida, "%s → %s", src, !strcmp(st.info.audio_codec, "ac3") ? "AC3 5.1" : "AAC Stereo");
+      const char *lab = (src && src[0]) ? src : codec;
+      snprintf(dtsSaida, sizeof dtsSaida, "%s → %s", lab, !strcmp(st.info.audio_codec, "ac3") ? "AC3 5.1" : "AAC Stereo");
       /* The island notice speaks of DTS only; TrueHD/fixed keep the label. */
-      dtsEstado = !strcmp(src, "DTS") ? VIDEO_DTS_CONVERTIDO : 0;
+      dtsEstado = ehDts ? VIDEO_DTS_CONVERTIDO : 0;
     } else { dtsSaida[0] = 0; dtsEstado = 0; }
     if (expWin[0]) expJanelaAplicar();
     protegerScreensaver();

@@ -66,6 +66,17 @@ static inline const char *idioma_iso(int idioma) {
   }
 }
 
+// BCP-47 com regiao quando o app distingue variantes (Gemini / resumo).
+static inline const char *idioma_bcp47(int idioma) {
+  switch (idioma) {
+    case IDIOMA_PT:   return "pt-BR";
+    case IDIOMA_PTPT: return "pt-PT";
+    case IDIOMA_ZHCN: return "zh-CN";
+    case IDIOMA_ZHTW: return "zh-TW";
+    default:          return idioma_iso(idioma);
+  }
+}
+
 // 1 = a interface escreve o decimal com PONTO ("8.4"); 0 = com virgula ("8,4").
 // Ingles, japones, chines e arabe (com algarismos ocidentais) usam ponto; os
 // demais idiomas usam virgula.

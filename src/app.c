@@ -57,6 +57,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "sessao.h"
 #include "perfis.h"
 #include "audioext.h"
+#include "pausao.h"
 #include "fontevolta.h"
 #include "rotahost.h"
 #include "cacheboost.h"
@@ -1242,19 +1243,30 @@ static int abrirFarolPedido(const FarolAchaPedido *p) {
 // Consume the panel request through the same title route as other screens.
 // Titulo aberto pelo painel ou pelo aviso: se um amigo mandou uma cena dele,
 // o Play abre naquele instante (cenas.h), como pelo cartao.
-static void armarCenaRecebida(const char *imdb) {
-  int t, e, seg, dur;
-  if (recomenda_cena_de(imdb, &t, &e, &seg, &dur)) cenas_armar(imdb, t, e, seg, dur);
+static void armarCenaRecebida(const char *imdb, int *outT, int *outE) {
+  int t = 0, e = 0, seg = 0, dur = 0;
+  if (outT) *outT = 0;
+  if (outE) *outE = 0;
+  if (recomenda_cena_de(imdb, &t, &e, &seg, &dur)) {
+    cenas_armar(imdb, t, e, seg, dur);
+    if (outT) *outT = t;
+    if (outE) *outE = e;
+  }
 }
 static void abrirTituloDoPainel(void) {
   if (player_aberto()) return;
   const char *alvo = spainel_pediu_abrir();
   if (!alvo || !alvo[0]) return;
+  int ct = 0, ce = 0;
   tituloDoPainel = 1;
-  armarCenaRecebida(alvo);
+  armarCenaRecebida(alvo, &ct, &ce);
   int k = cat_indice_por_imdb(alvo);
   if (detail_aberto()) detail_fechar_seco();
-  if (k >= 0) abrirPorIndice(k); else desc_pedir_titulo(alvo);
+  if (k >= 0) {
+    if (abrirPorIndice(k) && ct >= 0 && ce > 0) {
+      cwTocarT = ct; cwTocarE = ce; cwEspera = 0; cwRewatch = -1;
+    }
+  } else desc_pedir_titulo(alvo);
 }
 
 // Monta o id que os addons esperam. Para serie e "tt1234567:temporada:episodio";
@@ -3790,7 +3802,7 @@ static void vigiarPartes(void) {
         // Voltou para antes dos creditos: a contagem pode voltar.
         if (partescartao_modo_contagem()) partescartao_fechar();
         parteContagemFeita = 0;
-      } else if (cred > 0 && !parteContagemFeita && !parteForcar && pos >= cred && pos < d - 3.0 &&
+      } else if (ajustes_proximo_auto() && cred > 0 && !parteContagemFeita && !parteForcar && pos >= cred && pos < d - 3.0 &&
                  video_pronto() && !player_carregando()) {
         parteContagemFeita = 1;
         partescartao_contagem(partes_numero(sl, prox), partes_principais(sl), SDL_GetTicks(),
@@ -5498,6 +5510,15 @@ void app_evento(const SDL_Event *e) {
     ilhacart_tecla(SDL_GetTicks());
     dormiu_tecla();   // "Pegou no sono": qualquer gesto fecha o vao sem tecla
   }
+  if (player_aberto()) {
+    switch (e->type) {
+      case SDL_KEYDOWN: case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEWHEEL:
+      case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP:
+      case SDL_CONTROLLERBUTTONDOWN: case SDL_JOYBUTTONDOWN: case SDL_JOYHATMOTION:
+        pausao_activity(); break;
+      default: break;
+    }
+  }
   if (relogioFocoEvento(e)) return;
 
   // A explicacao de primeira abertura bloqueia o restante da interface ate
@@ -5865,7 +5886,6 @@ void app_evento(const SDL_Event *e) {
 
   // A folha de fontes fica acima de tudo: ela e uma pergunta, e enquanto ela
   // esta em pe nada mais deve responder ao D-pad.
-  if (faixas_pilula_tecla(e)) return;
   if (faixas_aberta()) { faixas_evento(e); return; }
   if (episodios_aberto()) { episodios_evento(e); return; }
   if (stream_folha_aberta()) { stream_folha_evento(e); return; }
@@ -5903,6 +5923,7 @@ void app_evento(const SDL_Event *e) {
       return;
     }
   }
+  if (faixas_pilula_tecla(e)) return;
   // O PiP continua podendo acompanhar a navegacao, mas a barra nao pode
   // capturar o D-pad por cima dele. Se um canal foi minimizado enquanto a
   // barra estava em animacao, fecha a camada antes de devolver as teclas.
@@ -7083,9 +7104,13 @@ void app_atualizar(float dt, Uint32 agora) {
   abrirTituloDoPainel();
   if (!detail_aberto() && !player_aberto()) {
     const char *alvo = recomenda_pediu_abrir();   // mesmo contrato, outra origem
-    { char cImdb[24]; int ct, ce, cs, cd;   // cartao de cena marcada: o Play abre naquele instante
-      if (alvo && recomenda_pediu_cena(cImdb, sizeof cImdb, &ct, &ce, &cs, &cd)) cenas_armar(cImdb, ct, ce, cs, cd); }
-    if (!alvo && (alvo = avisos_pediu_abrir()) != NULL) armarCenaRecebida(alvo);
+    { int cenaT = 0, cenaE = 0;
+      { char cImdb[24]; int ct, ce, cs, cd;   // cartao de cena marcada: o Play abre naquele instante
+        if (alvo && recomenda_pediu_cena(cImdb, sizeof cImdb, &ct, &ce, &cs, &cd)) {
+          cenas_armar(cImdb, ct, ce, cs, cd);
+          cenaT = ct; cenaE = ce;
+        } }
+      if (!alvo && (alvo = avisos_pediu_abrir()) != NULL) armarCenaRecebida(alvo, &cenaT, &cenaE);
     { static char afImdb[24];
       if (!alvo && amigosfil_pediu_titulo(afImdb, sizeof afImdb)) alvo = afImdb; }
     if (!alvo && tela == TELA_AGENDA) alvo = agendaui_pediu_abrir();
@@ -7118,8 +7143,12 @@ void app_atualizar(float dt, Uint32 agora) {
       } }
     if (alvo && alvo[0]) {
       int k = cat_indice_por_imdb(alvo);
-      if (k >= 0) abrirPorIndice(k); else desc_pedir_titulo(alvo);
-    }
+      if (k >= 0) {
+        if (abrirPorIndice(k) && cenaT >= 0 && cenaE > 0) {
+          cwTocarT = cenaT; cwTocarE = cenaE; cwEspera = 0; cwRewatch = -1;
+        }
+      } else desc_pedir_titulo(alvo);
+    } }
   }
 
   // O PERFIL DO AMIGO (amigoperfil.c): OK num rosto da fileira de amigos ou
@@ -8562,7 +8591,12 @@ void app_atualizar(float dt, Uint32 agora) {
       farolacao_rede_reabrir_fim(reabriu);
     } }
   juntosAbrirEFonte(agora);
-  if (player_pediu_marcar_cena()) cenas_tecla();
+  if (player_pediu_marcar_cena()) {
+    int estava = recenviar_aberto();
+    cenas_tecla();
+    if (!estava && recenviar_aberto() && player_aberto() && !player_eh_canal())
+      player_pausar(1);
+  }
   cenas_atualizar();
   if (aguardandoFonte != 2 && (player_pediu_fontes() || juntosui_pediu_fontes())) {
     char base[24];
@@ -8879,6 +8913,12 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
 #endif
+  if (player_aberto() && (central_aberta() || recenviar_aberto() || travaui_aberta() ||
+      pessoas_aberto() || recomenda_aberta() || guia_overlay_aberta() || avisos_aberto() ||
+      ilha_modal_aberto() || registro_aberto() || registro_envio_aberto() ||
+      estatvivo_aberto() || juntosui_aberta() || addonguia_aberto() ||
+      glem_cartao_aberto() || celb_aberto() || resolver_aberto()))
+    player_bloquear_pausa_quadro();
   player_atualizar(dt, agora);
 #ifdef NV_TPK
   tpkborda_quadro();   // premult do GLView so enquanto o libass desenha (tpkborda.c)
@@ -9726,6 +9766,7 @@ int app_zap_ativo(void) {
   if (tela == TELA_GUIA) return 1;
   // Minha noite (minhanoite.h) e canal na ordem de zapping, com video de VOD.
   if (player_aberto() && player_minha_noite()) return 1;
+  if (player_aberto() && !player_eh_canal() && audioext_tocando()) return 1;
   return (tela == TELA_PLAYER || player_mini_ativo()) && player_id_canal()[0];
 }
 int app_central_pode(void) {

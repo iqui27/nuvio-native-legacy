@@ -341,6 +341,7 @@ void posplay_fechar(void) {}
 int posplay_abrir_relacionados(int i) { (void)i; return 0; }
 int pausao_visivel(void) { return 0; }
 void pausao_fechar(void) {}
+void pausao_dispensar(void) {}
 void pausao_activity(void) {}
 int abrecine_tecla(AbreCine *c, SDL_Keycode k) { (void)c; (void)k; return 0; }
 int abrecine_cinema(const AbreCine *c) { (void)c; return 0; }

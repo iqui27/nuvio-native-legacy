@@ -382,6 +382,15 @@ MiniMotor *mini_motor_abrir(MiniLer ler, void *usuario, int64_t tamanho, char *e
   m->info.largura = par->width; m->info.altura = par->height;
 pronto:
   m->info.hdr = par->color_trc == AVCOL_TRC_SMPTE2084 || par->color_trc == AVCOL_TRC_ARIB_STD_B67;
+  { const AVPacketSideData *sd = av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_DOVI_CONF);
+    if (sd && sd->size >= sizeof(AVDOVIDecoderConfigurationRecord)) {
+      const AVDOVIDecoderConfigurationRecord *dv = (const AVDOVIDecoderConfigurationRecord *)sd->data;
+      if (dv->dv_profile == 5 && dv->dv_bl_signal_compatibility_id == 0) {
+        m->info.hdr = 2;
+        m->hdrDica = 1;
+        m->doviRequired = 1;
+      }
+    } }
   const AVPixFmtDescriptor *d = av_pix_fmt_desc_get((enum AVPixelFormat)par->format);
   m->info.bits = d && d->comp[0].depth > 8 ? d->comp[0].depth : 8;
   // Without probing, an HEVC stream's pixel format can be unknown: plan for 10-bit.

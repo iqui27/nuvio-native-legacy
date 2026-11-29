@@ -90,6 +90,11 @@ void pausao_activity(void) {
   desdeQuando = 0;
 }
 
+void pausao_dispensar(void) {
+  visivel = 0;
+  desdeQuando = 0;
+}
+
 void pausao_fechar(void) {
   visivel = 0;
   anim = 0.0f;
@@ -197,7 +202,7 @@ int pausao_evento(const SDL_Event *e) {
 // O SELO "Pausado" (pilula de 56 px com o icone). Publico desde 29/09/2026: o
 // OSD do canal ao vivo pausado usa este mesmo selo, e nao um parecido.
 float pausao_selo(float x, float y, int direita, float a) {
-  TxtLinha lp = txt_linha(TXT_PLR_CORPO, "Pausado", 246, 247, 250, 255);
+  TxtLinha lp = txt_linha(TXT_PLR_CORPO, i18n("Pausado"), 246, 247, 250, 255);
   float d = PAUSAO_SELO_H, pw = d + 18.0f + (float)lp.w + 26.0f;
   GfxRect pil, ic;
   if (direita) x -= pw;
@@ -289,7 +294,7 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   gfx_veu_css((GfxRect){ 0, NV_TELA_H - 300.0f, NV_TELA_W, 300.0f }, 0, 1.0f, 1.0f, 0.60f * a);
 
   // --- A PILULA DA ILHA diz "Pausado" (hora e "termina as" vem do player) ----
-  { PlrIlhaPedido p;
+  if (visivel) { PlrIlhaPedido p;
     memset(&p, 0, sizeof p);
     p.icone = "pl_pause-f"; p.texto = i18n("Pausado");
     plrilha_pedir(&p); }
@@ -495,7 +500,7 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
     { TxtLinha l2 = txt_linha(TXT_ILHA_NOME, t2, 243, 242, 239, 128);
       TxtLinha l1 = txt_linha(TXT_ILHA_NOME, t1, 243, 242, 239, 235);
       float xr = NV_TELA_W - PAUSAO_X - l2.w;
-      float timeY = telefoneui_ativo() ? PAUSAO_BARRA_Y - 52.0f : 938.0f;
+      float timeY = PAUSAO_BARRA_Y - 52.0f;
       txt_desenhar_alpha(l2, xr, timeY, a);
       txt_desenhar_alpha(l1, xr - 8.0f - l1.w, timeY, a); }
   }

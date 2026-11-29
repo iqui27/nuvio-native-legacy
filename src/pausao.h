@@ -81,6 +81,7 @@ int  pausao_visivel(void);
 //
 // Call on EVERY key, not only the ones the panel consumes.
 void pausao_activity(void);
+void pausao_dispensar(void);
 
 // So chame com o painel de pe. Ver o enum acima.
 int  pausao_evento(const SDL_Event *e);

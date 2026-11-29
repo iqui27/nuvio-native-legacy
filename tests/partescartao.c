@@ -43,10 +43,15 @@ void plrui_material_video(GfxRect r, float raioPx, float a) { (void)r; (void)rai
 float plrui_kicker(const char *s, float x, float y, int r, int g, int b, float a) {
   (void)s; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; return 10.0f;
 }
+float plrui_botao_largura(const char *r, const char *ic) {
+  (void)r; (void)ic; return 120.0f;
+}
 float plrui_botao_video(float x, float y, const char *rotulo, const char *icone,
                         float foco, float a) {
   (void)x; (void)y; (void)rotulo; (void)icone; (void)foco; (void)a; return 120.0f;
 }
+int plrui_tinta(void) { return 22; }
+void plrui_decimal(char *s) { (void)s; }
 float plrui_dicas_video(const char *const *teclas, const char *const *rotulos, int n,
                         float x, float y, int direita, float a) {
   (void)teclas; (void)rotulos; (void)n; (void)x; (void)y; (void)direita; (void)a;

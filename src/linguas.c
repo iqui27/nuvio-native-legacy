@@ -226,13 +226,21 @@ const char *ling_selo(const char *cod) {
 int ling_afinidade(const char *cod, const char *pref) {
   if (!pref || !*pref) return 1;
   if (!cod || !*cod || !ling_casa(cod, pref)) return 0;
-  { char fam[8];
-    const char *fp = familia(pref, fam), *fc = familia(cod, fam);
+  { char fpb[8], fcb[8];
+    const char *fp = familia(pref, fpb), *fc = familia(cod, fcb);
     if (!strcmp(fp, "pt")) {
-      if (!strcasecmp(pref, "pt-br") || !strcasecmp(pref, "pt_br"))
-        return !strcmp(ling_selo(cod), "PT-BR") ? 3 : (ling_casa(cod, "pt") ? 1 : 0);
-      if (!strcasecmp(pref, "pt-pt") || !strcasecmp(pref, "pt_pt"))
-        return !strcmp(ling_selo(cod), "PT-PT") ? 3 : (ling_casa(cod, "pt") ? 1 : 0);
+      if (!strcasecmp(pref, "pt-br") || !strcasecmp(pref, "pt_br")) {
+        const char *s = ling_selo(cod);
+        if (!strcmp(s, "PT-BR")) return 3;
+        if (!strcmp(s, "PT-PT")) return 1;
+        return 2;
+      }
+      if (!strcasecmp(pref, "pt-pt") || !strcasecmp(pref, "pt_pt")) {
+        const char *s = ling_selo(cod);
+        if (!strcmp(s, "PT-PT")) return 3;
+        if (!strcmp(s, "PT-BR")) return 1;
+        return 2;
+      }
       /* Legenda com pref genérica pt: PT-BR (pob) ganha de pt genérico (#777). */
       if (!strcmp(fc, "pt"))
         return !strcmp(ling_selo(cod), "PT-BR") ? 3 : 2;
@@ -481,11 +489,11 @@ static int temPalavra(const char *nome, const char *w) {
 // os do classificador de tipo (abaixo) — "cc" so como palavra inteira, senao
 // "access" e "account" casavam.
 int ling_nome_sdh(const char *nome) {
-  static const char *const SURDO[] = { "sdh", "hearing", "surdo", "deaf" };
+  static const char *const SURDO[] = { "sdh", "hearing", "surdo", "deaf", "sourd", "sord", "closed caption", "closed-caption" };
   size_t i;
   if (!nome) return 0;
   for (i = 0; i < sizeof SURDO / sizeof *SURDO; i++) if (temRadical(nome, SURDO[i])) return 1;
-  return temPalavra(nome, "cc");
+  return temPalavra(nome, "cc") || temPalavra(nome, "hoh");
 }
 
 int ling_tipo_legenda(const char *nome, int forcado, int sdh) {
@@ -494,14 +502,12 @@ int ling_tipo_legenda(const char *nome, int forcado, int sdh) {
   static const char FORCAD[] = { 'f', 'o', 'r', (char)0xc3, (char)0xa7, 'a', 'd', 0 };
   static const char *const SIGNS[] = { "sign", "song", "letreiro" };
   static const char *const FORC[] = { "forced", FORCAD, "forzad" };
-  static const char *const SURDO[] = { "sdh", "hearing", "surdo", "deaf" };
   int temSigns = 0, temForc = 0, temSurdo = sdh != 0;
   size_t i;
   if (!nome) nome = "";
   for (i = 0; i < sizeof SIGNS / sizeof *SIGNS; i++) if (temRadical(nome, SIGNS[i])) temSigns = 1;
   for (i = 0; i < sizeof FORC / sizeof *FORC; i++) if (temRadical(nome, FORC[i])) temForc = 1;
-  for (i = 0; i < sizeof SURDO / sizeof *SURDO; i++) if (temRadical(nome, SURDO[i])) temSurdo = 1;
-  if (temPalavra(nome, "cc")) temSurdo = 1;
+  if (ling_nome_sdh(nome)) temSurdo = 1;
   // A FLAG manda: o arquivo diz que a faixa e forcada, seja qual for o nome.
   if (forcado) return temSigns ? LING_LEG_LETREIROS : LING_LEG_FORCADA;
   // "Full + Songs", "Dialogue & Signs": a faixa inteira que TAMBEM traz as

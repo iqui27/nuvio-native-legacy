@@ -93,6 +93,7 @@ static int player_buscando(void) { return 0; }
 static int player_carregando(void) { return !video_pronto(); }
 static int player_pausa_pessoa(void) { return 0; }
 static double parteCreditos(double d) { (void)d; return 1490; }
+static int ajustes_proximo_auto(void) { return 1; }
 static int ajustes_proximo_contagem(void) { return 10; }
 int partes_numero(const PartesLista *l, int k) { (void)l; return k + 1; }
 int partes_principais(const PartesLista *l) { (void)l; return 2; }

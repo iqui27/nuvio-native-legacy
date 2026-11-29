@@ -10,7 +10,7 @@
 
 #define TAB 6
 
-typedef struct { char chave[32]; int estado; long quando; NesteElenco el; } Entrada;
+typedef struct { char chave[48]; int estado; long quando; NesteElenco el; } Entrada;
 static Entrada tab[TAB];
 static int nTab, prox;
 static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -47,11 +47,11 @@ static void chaveDe(char *dst, unsigned tam, const char *imdb, int t, int e) {
   snprintf(dst, tam, "%s:%d:%d", imdb, t, e);
 }
 
-typedef struct { char imdb[16]; int t, e; } Pedido;
+typedef struct { char imdb[24]; int t, e; } Pedido;
 
 static void *buscar(void *arg) {
   Pedido pd = *(Pedido *)arg;
-  char url[300], chave[32];
+  char url[300], chave[48];
   const char *key = desc_chave_tmdb();
   char *corpo;
   NesteElenco el;
@@ -66,6 +66,7 @@ static void *buscar(void *arg) {
     corpo = rede_baixar(url, 10);
     if (corpo) {
       const char *v = js_array(corpo, NULL, "tv_results");
+      ok = 1;
       if (v) id = (long)js_num(v, js_fim(v), "id", 0.0);
       free(corpo);
     }
@@ -74,7 +75,8 @@ static void *buscar(void *arg) {
                "https://api.themoviedb.org/3/tv/%ld/season/%d/episode/%d/credits?api_key=%s&language=%s",
                id, pd.t, pd.e, key, desc_tmdb_idioma());
       corpo = rede_baixar(url, 10);
-      if (corpo) { ok = 1; achou = neste_interpretar(corpo, &el); free(corpo); }
+      ok = corpo != NULL;
+      if (corpo) { achou = neste_interpretar(corpo, &el); free(corpo); }
     }
   }
   chaveDe(chave, sizeof chave, pd.imdb, pd.t, pd.e);
@@ -88,7 +90,7 @@ static void *buscar(void *arg) {
 }
 
 void neste_pedir(const char *imdb, int temp, int ep) {
-  char chave[32];
+  char chave[48];
   Entrada *e;
   Pedido *pd;
   pthread_t f;
@@ -104,18 +106,30 @@ void neste_pedir(const char *imdb, int temp, int ep) {
   e->estado = NESTE_CARREGANDO;
   pthread_mutex_unlock(&mtx);
   pd = calloc(1, sizeof *pd);
-  if (!pd) return;
+  if (!pd) {
+    pthread_mutex_lock(&mtx);
+    e = achar(chave);
+    if (e && e->estado == NESTE_CARREGANDO) e->estado = NESTE_NADA;
+    pthread_mutex_unlock(&mtx);
+    return;
+  }
   snprintf(pd->imdb, sizeof pd->imdb, "%s", imdb);
   pd->t = temp; pd->e = ep;
   if (pthread_create(&f, NULL, buscar, pd) == 0) pthread_detach(f);
-  else { free(pd); pthread_mutex_lock(&mtx); e->estado = NESTE_ERRO; pthread_mutex_unlock(&mtx); }
+  else {
+    free(pd);
+    pthread_mutex_lock(&mtx);
+    e = achar(chave);
+    if (e && e->estado == NESTE_CARREGANDO) e->estado = NESTE_ERRO;
+    pthread_mutex_unlock(&mtx);
+  }
 }
 
 NesteEstado neste_estado(const char *imdb, int temp, int ep, NesteElenco *out) {
-  char chave[32];
+  char chave[48];
   Entrada *e;
   NesteEstado r = NESTE_NADA;
-  if (!imdb) return r;
+  if (!imdb || !imdb[0] || temp < 0 || ep <= 0) return r;
   chaveDe(chave, sizeof chave, imdb, temp, ep);
   pthread_mutex_lock(&mtx);
   e = achar(chave);

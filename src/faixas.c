@@ -416,7 +416,8 @@ static int autoTroca(const char *idioma, const uint64_t *tent, int n, int voltar
     if (!v[j].url[0]) continue;
     if (voltar) { if (n < 1 || h != tent[0]) continue; }
     else {
-      if (!idioma || !idioma[0] || strcasecmp(idioma, v[j].idioma)) continue;
+      if (!idioma || !idioma[0] || !ling_casa(v[j].idioma, idioma)) continue;
+      if (ajustes_legenda_evitar_sdh() && (ling_nome_sdh(v[j].arquivo) || ling_nome_sdh(v[j].rotulo))) continue;
       for (k = 0; k < n; k++) if (tent[k] == h) jaFoi = 1;
       if (jaFoi) continue;
     }
@@ -1423,11 +1424,8 @@ static void legendaAutomatica(Uint32 agora) {
       }
       if (v) {
       int b = legauto_escolher(v, nv, pref, legauto_midia(video_url_atual()), NULL, 0, lem);
-      // "Evitar SDH" ja filtrou as de surdos acima: se o ranqueador nao acha
-      // nenhuma do idioma, a comum filtrada ainda vale mais que a SDH que o
-      // tipo2 tinha apontado (ex.: pref "eng", addon so tem eng SDH + spa).
-      if (b < 0 && ajustes_legenda_evitar_sdh() && nv > 0) b = 0;
-      if (b >= 0 && b < nv) {
+      if (b < 0 && ajustes_legenda_evitar_sdh()) r = LING_AUTO_NADA;
+      if (r != LING_AUTO_NADA && b >= 0 && b < nv) {
         // O indice voltou da lista FILTRADA: achar a mesma URL na combinada.
         const char *esc = v[b].url;
         int k;

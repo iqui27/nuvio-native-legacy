@@ -143,7 +143,17 @@ static void desenharCorpo(Uint32 agora) {
   gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 420.0f, NV_TELA_W, 420.0f }, 0, GFX_VEU_BAIXO,
            0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.62f * a);
   if (modo == PC_CONTAGEM) {
-    GfxRect ilha = { x, NV_TELA_H - 344.0f + sobe, 1040.0f, 232.0f };
+    const char *hk[2] = { "\xe2\x86\x93", "Voltar" }, *hr[2] = { "Voltar ao player", "Ficar nesta parte" };
+    float w0 = plrui_botao_largura("Começar agora", "pl_play-f");
+    float w1 = plrui_botao_largura("Continuar assistindo", NULL);
+    float dw = plrui_dicas_video(hk, hr, 2, -1.0f, 0.0f, 0, a);
+    float maxW = NV_TELA_W - 2.0f * x;
+    float precisou = 56.0f + w0 + 16.0f + w1 + (dw > 0.0f ? 22.0f + dw : 0.0f);
+    int quebra = dw > 0.0f && precisou > maxW;
+    GfxRect ilha = { x, NV_TELA_H - 344.0f + sobe - (quebra ? 36.0f : 0.0f),
+                     quebra ? fminf(maxW, fmaxf(1040.0f, 56.0f + w0 + 16.0f + w1))
+                            : fminf(maxW, fmaxf(1040.0f, precisou)),
+                     232.0f + (quebra ? 36.0f : 0.0f) };
     int resta = fimEm > agora ? (int)((fimEm - agora + 999) / 1000) : 0;
     char cab[64], tit[64];
     float tx, ty, by, b0, b1;
@@ -157,15 +167,15 @@ static void desenharCorpo(Uint32 agora) {
     snprintf(tit, sizeof tit, i18n("Parte %d de %d"), parteN, parteTotal);
     { TxtLinha t = txt_linha_corta(TXT_ILHA_TITULO, tit, 243, 242, 239, 255, ilha.w - 56.0f);
       txt_desenhar_alpha(t, tx, ty + 38.0f, a); }
-    by = ilha.y + ilha.h - 24.0f - 60.0f;
+    by = ilha.y + ilha.h - 24.0f - (quebra ? 36.0f : 0.0f) - 60.0f;
     b0 = plrui_botao_video(tx, by, "Começar agora", "pl_play-f", foco == 0 ? 1.0f : 0.0f, a);
     b1 = plrui_botao_video(tx + b0 + 16.0f, by, "Continuar assistindo", NULL, foco == 1 ? 1.0f : 0.0f, a);
     if (visivel && a > 0.99f && a < 1.01f) {
       ponteiro_alvo(tx, by, b0, 60.0f, ponteiroBotao, NULL, 0, 0);
       ponteiro_alvo(tx + b0 + 16.0f, by, b1, 60.0f, ponteiroBotao, NULL, 1, 0);
     }
-    { const char *k[2] = { "\xe2\x86\x93", "Voltar" }, *r[2] = { "Voltar ao player", "Ficar nesta parte" };
-      plrui_dicas_video(k, r, 2, tx + b0 + 16.0f + b1 + 22.0f, by + 30.0f, 0, a); }
+    if (quebra) plrui_dicas_video(hk, hr, 2, tx, by + 60.0f + 22.0f, 0, a);
+    else plrui_dicas_video(hk, hr, 2, tx + b0 + 16.0f + b1 + 22.0f, by + 30.0f, 0, a);
     return;
   }
   // ARQUIVOS DESTA FONTE: a fileira, o atual marcado e o foco no seguinte.
@@ -194,15 +204,20 @@ static void desenharCorpo(Uint32 agora) {
       if (i == foco) plrui_pilula_foco_video(r, a);
       else plrui_botao_repouso_video(r, a);
       // Na pilula de foco (clara) o texto e escuro, como nos botoes do plrui.
-      { int c = i == foco ? 22 : 243;
-        TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, arq[i].nome, c, c, c + (i == foco ? 2 : -4), 255, r.w - 40.0f);
+      { int c = i == foco ? plrui_tinta() : 243;
+        TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, arq[i].nome, c, c, c + (i == foco ? 0 : -4), 255, r.w - 40.0f);
         txt_desenhar_alpha(l, r.x + 22.0f, r.y + 16.0f, a); }
       if (i == atual) snprintf(sub, sizeof sub, "%s", i18n("Tocando agora"));
-      else if (arq[i].bytes > 0)
+      else if (arq[i].bytes >= 1000000000ULL) {
         snprintf(sub, sizeof sub, "%s \xc2\xb7 %.1f GB", rotuloTipo(arq[i].tipo), (double)arq[i].bytes / 1e9);
-      else snprintf(sub, sizeof sub, "%s", rotuloTipo(arq[i].tipo));
-      { int c = i == foco ? 22 : 243;
-        TxtLinha l = txt_linha_corta(TXT_MINI, sub, c, c, c + (i == foco ? 2 : -4), i == foco ? 190 : 150, r.w - 40.0f);
+        plrui_decimal(sub);
+      } else if (arq[i].bytes > 0) {
+        unsigned long mb = (unsigned long)((arq[i].bytes + 500000ULL) / 1000000ULL);
+        if (mb < 1) mb = 1;
+        snprintf(sub, sizeof sub, "%s \xc2\xb7 %lu MB", rotuloTipo(arq[i].tipo), mb);
+      } else snprintf(sub, sizeof sub, "%s", rotuloTipo(arq[i].tipo));
+      { int c = i == foco ? plrui_tinta() : 243;
+        TxtLinha l = txt_linha_corta(TXT_MINI, sub, c, c, c + (i == foco ? 0 : -4), i == foco ? 190 : 150, r.w - 40.0f);
         txt_desenhar_alpha(l, r.x + 22.0f, r.y + r.h - 16.0f - (float)l.h, a); }
       if (visivel && a > 0.99f && a < 1.01f) {
         float ax = fmaxf(r.x, cx0), aw = fminf(r.x + r.w, cx0 + vista) - ax;

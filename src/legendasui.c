@@ -261,13 +261,15 @@ static int recomendada(const char *pref, int secundaria) {
     for (i = 0; i < nCand; i++) if (cand[i].embutida) {
       emb[ne] = cand[i].idioma; tipos[ne] = cand[i].tipo; mapa[ne++] = i;
     }
-    r = ling_legenda_auto_tipo(pref, "", 0, emb, tipos, ne, 1, NULL, 0, 1);
+    r = ling_legenda_auto_tipo2(pref, "", 0, ajustes_legenda_evitar_sdh(), emb, tipos, ne, 1, NULL, 0, 1);
     if (r >= 0) return mapa[r];
   }
   add = malloc(sizeof *add * LEG_MAX);
   if (!add) return -1;
   for (i = 0; i < nCand && na < LEG_MAX; i++)
-    if (!cand[i].embutida && (!secundaria || legendasui_cand_secundaria_ok(&cand[i]))) {
+    if (!cand[i].embutida && (!secundaria || legendasui_cand_secundaria_ok(&cand[i])) &&
+        (!ajustes_legenda_evitar_sdh() || (cand[i].tipo != LING_LEG_SDH &&
+         !ling_nome_sdh(cand[i].leg.arquivo) && !ling_nome_sdh(cand[i].leg.rotulo)))) {
       add[na] = cand[i].leg; mapa[na++] = i;
     }
   r = legauto_escolher(add, na, pref, legauto_midia(video_url_atual()), NULL, 0, 0);
@@ -285,6 +287,7 @@ static uint64_t recAssinatura(void) {
   int i;
   h = recHashStr(h, prefLinha(0)); h = recHashStr(h, prefLinha(1));
   h = recHashStr(h, legauto_midia(video_url_atual()));
+  h = h * 33u + (uint64_t)(ajustes_legenda_evitar_sdh() ? 1 : 0);
   h = h * 33u + (uint64_t)nCand;
   for (i = 0; i < nCand; i++) {
     h = h * 33u + (uint64_t)(cand[i].embutida ? 1 : 0) * 3u + (uint64_t)(cand[i].tipo + 1);
