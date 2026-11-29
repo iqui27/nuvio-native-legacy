@@ -7,7 +7,7 @@ dir="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-sessao-email.XXXXXX")"
 srv=""
 trap '[ -n "$srv" ] && kill "$srv" 2>/dev/null; rm -rf "$dir"' EXIT
 cat > "$dir/falso.py" <<'PY'
-import http.server, json, sys, os
+import http.server, json, sys, os, time
 modo_arq, log_arq, porta_arq = sys.argv[1], sys.argv[2], sys.argv[3]
 JWT = "x.eyJzdWIiOiJ1MSIsImV4cCI6NDEwMjQ0NDgwMH0.y"
 class H(http.server.BaseHTTPRequestHandler):
@@ -16,6 +16,7 @@ class H(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         corpo = self.rfile.read(n).decode("utf-8")
         modo = open(modo_arq).read().strip()
+        if modo == "lento": time.sleep(1.0)
         with open(log_arq, "a") as f:
             f.write(json.dumps({"path": self.path, "apikey": self.headers.get("apikey"),
                                 "auth": self.headers.get("Authorization"),
@@ -73,6 +74,9 @@ roda errado_antigo "E-mail ou senha incorretos."
 roda naoconfirmado "Este e-mail ainda não foi confirmado. Abra o link que a Nuvio mandou e tente de novo."
 roda limite "Muitas tentativas. Espere um minuto e tente de novo."
 roda fora503 "O servidor da conta Nuvio não respondeu (HTTP 503). Tente de novo em alguns minutos."
+roda classes ""
+roda lento ""
+grep -q 'stage=email-response class=cancelled' "$dir/saida" || { echo "sessao_email.sh: cancelamento sem log"; exit 1; }
 kill "$srv"; wait "$srv" 2>/dev/null || true; srv=""
 roda semservidor "O servidor da conta Nuvio não respondeu. Tente de novo em alguns minutos."
 echo "sessao_email.sh: ok"
