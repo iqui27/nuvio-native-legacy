@@ -1,6 +1,6 @@
 ---
 name: triagem-21
-description: Inspect current state of integracao/2.1, open PRs, and GitHub issues using an opt-out autonomy model (free to pick any safe non-colliding work without waiting for devin: ready).
+description: "Inspect current state of integracao/2.1, open PRs, and GitHub issues using an opt-out autonomy model (free to pick any safe non-colliding work without waiting for devin: ready)."
 triggers:
   - user
   - model
