@@ -33,9 +33,13 @@ LOGO_GRADIENT_EXCEPTIONS = {
     "3B66FC00",
 }
 HEX_RE = re.compile(r"(?<![A-Za-z0-9_])(?:0x[0-9a-fA-F]{6,8}u?|#[0-9a-fA-F]{6,8})(?![A-Za-z0-9_])")
-NON_COLOR_DEFINE_RE = re.compile(
-    r"^\s*#\s*define\s+[A-Z0-9_]*(?:MAGI[AC]|MAGIC|MASK|MASCARA|FLAGS?|CRC|HASH|SEED|FOURCC|VERS(?:AO|ION)|ALIGN|SHIFT|OFFSET)[A-Z0-9_]*\b"
-)
+DEFINE_RE = re.compile(r"^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)\b")
+NON_COLOR_DEFINE_ALLOWLIST = {
+    ("src/epg.c", "EPGX_MAGIA"),
+    ("src/catalogo.c", "CACHE_MAGIA"),
+    ("src/catalogo.c", "CACHE_MAGIA_RLE"),
+    ("src/guia.c", "GC_MAGIA"),
+}
 PURE_BITMASK_HEX = {
     "000000FF", "0000FF00", "00FF0000", "FF000000",
     "00FFFFFF", "FFFFFF00", "FFFFFFFF", "7FFFFFFF",
@@ -256,10 +260,12 @@ def audit_varredura(repo, base_rev, base_err, env):
     return "PASS", dt, f"0 findings in touched files (upstream baseline: s1={s1}, s2={s2}, s3=0)"
 
 
-def _scan_hex_line(body, cur_file, in_block_comment, findings):
+def _scan_hex_line(body, cur_file, in_block_comment, findings, report=True):
     cleaned, in_block_comment = strip_c_comments(body, in_block_comment)
     stripped = cleaned.lstrip()
-    if not stripped or stripped.startswith("#include") or NON_COLOR_DEFINE_RE.match(stripped):
+    define = DEFINE_RE.match(stripped)
+    exempt_define = define and (cur_file, define.group(1)) in NON_COLOR_DEFINE_ALLOWLIST
+    if not report or not stripped or stripped.startswith("#include") or exempt_define:
         return in_block_comment
     for m in HEX_RE.finditer(cleaned):
         tok = m.group(0)
@@ -274,6 +280,81 @@ def _scan_hex_line(body, cur_file, in_block_comment, findings):
             continue
         findings.append(f"{cur_file}: {tok} -> {stripped[:90]}")
     return in_block_comment
+
+
+def _decode_git_path(raw):
+    if len(raw) < 2 or raw[0] != '"' or raw[-1] != '"':
+        return raw
+    out = bytearray()
+    escapes = {"a": 7, "b": 8, "f": 12, "n": 10, "r": 13, "t": 9, "v": 11, "\\": 92, '"': 34}
+    i = 1
+    end = len(raw) - 1
+    while i < end:
+        if raw[i] != "\\":
+            out.extend(raw[i].encode("utf-8"))
+            i += 1
+            continue
+        i += 1
+        if i >= end:
+            break
+        if raw[i] in "01234567":
+            digits = raw[i]
+            i += 1
+            while i < end and len(digits) < 3 and raw[i] in "01234567":
+                digits += raw[i]
+                i += 1
+            out.append(int(digits, 8))
+            continue
+        esc = raw[i]
+        out.append(escapes.get(esc, ord(esc)))
+        i += 1
+    return os.fsdecode(bytes(out))
+
+
+def _diff_postimage_path(line):
+    path = _decode_git_path(line[4:])
+    return path[2:] if path.startswith("b/") else path
+
+
+def _parse_added_lines(diff_text):
+    added = {}
+    cur_file = None
+    new_line = None
+    for line in diff_text.splitlines():
+        if line.startswith("diff --git "):
+            cur_file = None
+            new_line = None
+            continue
+        if line.startswith("+++ "):
+            cur_file = None if line == "+++ /dev/null" else _diff_postimage_path(line)
+            if cur_file:
+                added.setdefault(cur_file, set())
+            new_line = None
+            continue
+        if cur_file is None:
+            continue
+        if line.startswith("@@ "):
+            m = re.search(r"\+(\d+)(?:,\d+)?", line)
+            new_line = int(m.group(1)) if m else None
+            continue
+        if new_line is None:
+            continue
+        if line.startswith("+"):
+            added[cur_file].add(new_line)
+            new_line += 1
+        elif line.startswith(" "):
+            new_line += 1
+    return added
+
+
+def _scan_source_file_hex(repo, rel, added_lines, findings):
+    p = repo / rel
+    if not p.is_file():
+        return
+    in_block_comment = False
+    for lineno, body in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        report = added_lines is None or lineno in added_lines
+        in_block_comment = _scan_hex_line(body, rel, in_block_comment, findings, report=report)
 
 
 def audit_diff_hex(repo, base_rev, base_err, strict_hex, env):
@@ -292,39 +373,26 @@ def audit_diff_hex(repo, base_rev, base_err, strict_hex, env):
         return "FAIL", dt, f"git diff returned rc={diff.returncode}: {diff.stderr.strip()}"
 
     findings = []
-    cur_file = "?"
-    in_block_comment = False
-    for line in diff.stdout.splitlines():
-        if line.startswith("+++ b/"):
-            cur_file = line[6:]
-            in_block_comment = False
-            continue
-        if line.startswith("@@ "):
-            in_block_comment = False
-            continue
-        if not line.startswith("+") or line.startswith("+++"):
-            continue
-        in_block_comment = _scan_hex_line(line[1:], cur_file, in_block_comment, findings)
+    for rel, added_lines in _parse_added_lines(diff.stdout).items():
+        if added_lines:
+            _scan_source_file_hex(repo, rel, added_lines, findings)
 
     untracked = subprocess.run(
-        ["git", "-C", str(repo), "ls-files", "--others", "--exclude-standard", "--", *SOURCE_DIFF_GLOBS, ":!src/nv_tokens.h"],
-        text=True,
+        ["git", "-C", str(repo), "ls-files", "-z", "--others", "--exclude-standard", "--", *SOURCE_DIFF_GLOBS, ":!src/nv_tokens.h"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
     )
     if untracked.returncode != 0:
-        return "FAIL", round(time.monotonic() - t0, 2), f"git ls-files returned rc={untracked.returncode}: {untracked.stderr.strip()}"
-    for rel in untracked.stdout.splitlines():
-        rel = rel.strip()
-        if not rel or rel == "src/nv_tokens.h":
+        err = untracked.stderr.decode("utf-8", errors="replace").strip()
+        return "FAIL", round(time.monotonic() - t0, 2), f"git ls-files returned rc={untracked.returncode}: {err}"
+    for rel_bytes in untracked.stdout.split(b"\0"):
+        if not rel_bytes:
             continue
-        p = repo / rel
-        if not p.is_file():
+        rel = os.fsdecode(rel_bytes)
+        if rel == "src/nv_tokens.h":
             continue
-        in_block_comment = False
-        for body in p.read_text(encoding="utf-8", errors="replace").splitlines():
-            in_block_comment = _scan_hex_line(body, rel, in_block_comment, findings)
+        _scan_source_file_hex(repo, rel, None, findings)
 
     dt = round(time.monotonic() - t0, 2)
     if not findings:
