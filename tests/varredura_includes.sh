@@ -26,11 +26,15 @@ def carregar(caminho, nome):
 gates = carregar(RAIZ / "tools/run-gates.py", "run_gates_mod")
 varredura = carregar(RAIZ / "tools/varredura-i18n.py", "varredura_i18n_mod")
 
-for formato in ("% .1f", "%.f", "%.*s", "% ld", "% lld", "% zu", "% hi"):
+for formato in ("% .1f", "%.f", "%.*s", "% ld", "% lld", "% zu", "% hi", "versão 1% .1f"):
     assert varredura.contem_formato_printf(formato), formato
-for literal in ("Texto de 85% a 130%", "100% de desconto", "Tamanho de até 300%.", "50% de", "100% logo", "100% legal", "Áudio 100% hi-fi"):
-    assert not varredura.contem_formato_printf(literal), literal
-print("ok  formatos printf dinâmico/espaçado/vazio sem confundir percentual literal")
+# A sintaxe de "100% logo" também é um printf válido ("% lo"); quem decide se
+# ela é formato é a chamada printf no contexto, exercitada nos testes de gate.
+assert varredura.contem_formato_printf("100% logo")
+assert varredura.contem_formato_printf("Áudio 100% hi-fi")
+assert not varredura.contem_formato_printf_ui("Áudio 100% hi-fi", '  { .frase = ')
+assert varredura.contem_formato_printf_ui("versão 1% .1f", '  snprintf(b, n, ')
+print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
 
 
 def git(repo, *args):
@@ -152,6 +156,24 @@ def teste_percentual_traduzido_fora_novidades(tmp):
     print("ok  percentual traduzido fora de novidades: edição não relacionada passa")
 
 
+def teste_printf_depois_de_digito_exige_i18n(tmp):
+    repo = novo_repo(tmp)
+    original = "Versão estável"
+    texto = "Versão 1% .1f"
+    alvo = repo / "src/medidor.inc"
+    alvo.write_text(
+        "static void medidor(char *b, unsigned long n) {\n"
+        f'  snprintf(b, n, "{original}", 1.0);\n'
+        "}\n",
+        encoding="utf-8")
+    base = commit_fixture(repo)
+    alvo.write_text(alvo.read_text(encoding="utf-8").replace(original, texto, 1), encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "FAIL", f"printf depois de dígito sem i18n passou no gate:\n{detail}"
+    assert texto in detail, detail
+    print("ok  printf depois de dígito: formato sem i18n reprova")
+
+
 def teste_path_unicode_modificado(tmp):
     repo = novo_repo(tmp)
     rel = "src/ação com espaço.inc"
@@ -233,6 +255,7 @@ with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_novidades_aninhado(os.path.join(tmp, "nov"))
     teste_novidades_percentual_traduzido(os.path.join(tmp, "pct"))
     teste_percentual_traduzido_fora_novidades(os.path.join(tmp, "pct-out"))
+    teste_printf_depois_de_digito_exige_i18n(os.path.join(tmp, "printf"))
     teste_path_unicode_modificado(os.path.join(tmp, "unicode"))
     teste_dts_diagnostico(os.path.join(tmp, "dts"))
     teste_include_novo_em_diretorio_nao_rastreado(os.path.join(tmp, "new"))

@@ -118,36 +118,39 @@ PT = re.compile(
     re.IGNORECASE)
 
 PRINTF_FMT_RE = re.compile(
-    r"%(?:\d+\$)?(?:"
-    r"[-+0#]*(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
-    # Com a flag espaço exige largura/precisão; caso contrário "% logo" vira "% lo".
-    # Exceção: modificador de tamanho seguido de conversão completa ("% ld").
-    r"|[-+0#]*\s+(?:"
-    r"(?=(?:\d|\.|\*))(?:\d+|\*)?(?:\.(?:\d+|\*)?)?(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
-    r"|(?:hh|h|ll|l|z|t|j|L)[diuoxXfFeEgGaAcspn](?![A-Za-z])"
-    r")"
-    r")"
+    r"%(?:\d+\$)?[-+0# ']*(?:\d+|\*)?(?:\.(?:\d+|\*)?)?"
+    r"(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
 )
 
-def contem_formato_printf(s):
-    """Detecta especificador printf real; percentual solto ("300%") nao e formato."""
+# A forma de um percentual literal pode ser identica a uma conversão printf
+# ("100% hi-fi" contém "% hi"). Quando o "%" vem colado num dígito, a sintaxe
+# é ambígua; o que desempata é o uso numa chamada formatadora.
+RE_CHAMADA_FORMATO = re.compile(r"(?<![A-Za-z0-9_])(?:\w*printf|linhaEsc)\s*\(")
+
+def iter_formatos_printf(s):
     i = 0
     while i < len(s):
         if s[i] != "%":
             i += 1
             continue
-        # Em "100% hi-fi" o espaço é texto depois de um percentual literal,
-        # não a flag espaço de um especificador printf.
-        if (i > 0 and s[i - 1].isdigit()
-                and i + 1 < len(s) and s[i + 1].isspace()):
-            i += 1
-            continue
         if i + 1 < len(s) and s[i + 1] == "%":
             i += 2
             continue
-        if PRINTF_FMT_RE.match(s, i):
-            return True
+        m = PRINTF_FMT_RE.match(s, i)
+        if m:
+            yield m
         i += 1
+
+def contem_formato_printf(s):
+    """Detecta a sintaxe de um especificador printf."""
+    return next(iter_formatos_printf(s), None) is not None
+
+def contem_formato_printf_ui(s, ctx):
+    """Detecta formato de UI sem ler percentual colado em dígito como printf."""
+    em_chamada = RE_CHAMADA_FORMATO.search(ctx) is not None
+    for m in iter_formatos_printf(s):
+        if em_chamada or m.start() == 0 or not s[m.start() - 1].isdigit():
+            return True
     return False
 
 
@@ -955,7 +958,7 @@ def varrer():
             # inteiro na tela e basta a chave.
             chave_novidades = (rel.startswith("src/novidades/")
                                and RE_CAMPO_NOVIDADES.search(ctx) is not None)
-            if (not pencil and not chave_novidades and contem_formato_printf(s)
+            if (not pencil and not chave_novidades and contem_formato_printf_ui(s, ctx)
                     and "i18n" not in ctx.split("(")[0][-40:] and "i18n" not in ctx):
                 if s not in IGNORAR:
                     faltando_i18n.setdefault(s, []).append(onde)
