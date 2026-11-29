@@ -6677,6 +6677,7 @@
   T("Os últimos 200 KB desta sessão, sem senhas nem chaves, para quem faz o app. Endereços vão cortados no host.", "Τα τελευταία 200 KB αυτής της συνεδρίας, χωρίς κωδικούς ή κλειδιά, για όσους φτιάχνουν την εφαρμογή. Οι διευθύνσεις κόβονται στον διακομιστή."),
   T("Os últimos 200 KB do registro desta sessão", "The last 200 KB of this session's log"),
   T("Os últimos 5 minutos em eventos técnicos", "Τα τελευταία 5 λεπτά σε τεχνικά γεγονότα"),
+  T("Oscar de Melhor Filme", "Όσκαρ Καλύτερης Ταινίας"),
   T("Oscar de Melhor Filme Internacional", "Όσκαρ Καλύτερης Διεθνούς Ταινίας"),
   T("Otimização", "Βελτιστοποίηση"),
   T("Ou abra este endereço no celular", "Or open this address on your phone"),

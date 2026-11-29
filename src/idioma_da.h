@@ -6677,6 +6677,7 @@
   T("Os últimos 200 KB desta sessão, sem senhas nem chaves, para quem faz o app. Endereços vão cortados no host.", "De seneste 200 KB af sessionen, uden adgangskoder eller nøgler, til dem, der laver appen. Adresser afkortes ved værten."),
   T("Os últimos 200 KB do registro desta sessão", "The last 200 KB of this session's log"),
   T("Os últimos 5 minutos em eventos técnicos", "De sidste 5 minutter i tekniske hændelser"),
+  T("Oscar de Melhor Filme", "Oscar for bedste film"),
   T("Oscar de Melhor Filme Internacional", "Oscar for bedste internationale film"),
   T("Otimização", "Optimering"),
   T("Ou abra este endereço no celular", "Or open this address on your phone"),

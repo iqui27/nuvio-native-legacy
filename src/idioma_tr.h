@@ -6677,6 +6677,7 @@
   T("Os últimos 200 KB desta sessão, sem senhas nem chaves, para quem faz o app. Endereços vão cortados no host.", "Bu oturumun son 200 KB’ı, parola ve anahtar olmadan, uygulamayı yapanlara. Adresler sunucuda kesilir."),
   T("Os últimos 200 KB do registro desta sessão", "The last 200 KB of this session's log"),
   T("Os últimos 5 minutos em eventos técnicos", "Teknik olaylarla son 5 dakika"),
+  T("Oscar de Melhor Filme", "En İyi Film Oscar’ı"),
   T("Oscar de Melhor Filme Internacional", "En İyi Uluslararası Film Oscar’ı"),
   T("Otimização", "Optimizasyon"),
   T("Ou abra este endereço no celular", "Or open this address on your phone"),

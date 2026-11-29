@@ -592,6 +592,7 @@ static void desenharBarraAmigos(float cx, float cy, float cw, float a) {
   float x = cx - apAmigosScroll, fimX = cx + cw;
   int i;
   if (n <= 0) return;
+  GfxRecorteAnt clip = gfx_recorte_dentro(cx - 6.0f, cy - 6.0f, cw + 12.0f, 50.0f);
   for (i = 0; i < n; i++) {
     const SvAmigo *am = socialvis_amigo(i);
     char curto[64];
@@ -625,6 +626,7 @@ static void desenharBarraAmigos(float cx, float cy, float cw, float a) {
     }
     x += pw + 10.0f;
   }
+  gfx_recorte_voltar(clip);
 }
 
 static void desenharColunaAfinidade(GfxRect r, float a) {

@@ -6677,6 +6677,7 @@
   T("Os últimos 200 KB desta sessão, sem senhas nem chaves, para quem faz o app. Endereços vão cortados no host.", "Posledních 200 kB této relace, bez hesel a klíčů, pro tvůrce aplikace. Adresy jsou zkrácené na hostitele."),
   T("Os últimos 200 KB do registro desta sessão", "The last 200 KB of this session's log"),
   T("Os últimos 5 minutos em eventos técnicos", "Posledních 5 minut v technických událostech"),
+  T("Oscar de Melhor Filme", "Oscar za nejlepší film"),
   T("Oscar de Melhor Filme Internacional", "Oscar za nejlepší mezinárodní film"),
   T("Otimização", "Optimalizace"),
   T("Ou abra este endereço no celular", "Or open this address on your phone"),

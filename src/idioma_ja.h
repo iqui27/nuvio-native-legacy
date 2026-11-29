@@ -6677,6 +6677,7 @@
   T("Os últimos 200 KB desta sessão, sem senhas nem chaves, para quem faz o app. Endereços vão cortados no host.", "このセッションの最後の 200 KB を、パスワードや鍵を含めずにアプリの作者へ送ります。アドレスはホストまでに切り詰めます。"),
   T("Os últimos 200 KB do registro desta sessão", "The last 200 KB of this session's log"),
   T("Os últimos 5 minutos em eventos técnicos", "直近5分間の技術イベント"),
+  T("Oscar de Melhor Filme", "アカデミー作品賞"),
   T("Oscar de Melhor Filme Internacional", "アカデミー国際長編映画賞"),
   T("Otimização", "最適化"),
   T("Ou abra este endereço no celular", "Or open this address on your phone"),

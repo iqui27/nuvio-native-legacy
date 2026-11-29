@@ -80,6 +80,7 @@ __attribute__((weak)) const CatItem *cat_item(int idx) { (void)idx; return NULL;
 #define AVISO_FADE_MS    220.0f
 #define LINHAS_VISIVEIS  linhasVis
 #define MODAL_LINHAS      7
+#define MODAL_H         712.0f
 #define RAIL_CARD_W      148.0f
 #define RAIL_CARD_H      222.0f
 #define RAIL_CARD_GAP     24.0f
@@ -609,13 +610,13 @@ static GfxRect r_sug(int i) {
 }
 
 static GfxRect r_mod_fechar(void) {
-  float x0 = (largura - 960.0f) * 0.5f, y0 = (NV_TELA_H - 640.0f) * 0.5f;
+  float x0 = (largura - 960.0f) * 0.5f, y0 = (NV_TELA_H - MODAL_H) * 0.5f;
   float bw = larg_pilula(i18n("Fechar"), NULL);
   return em(x0 + 960.0f - 32.0f - bw, y0 + 28.0f, bw, 50.0f);
 }
 
 static GfxRect r_mod_item(int slot) {
-  float x0 = (largura - 960.0f) * 0.5f, y0 = (NV_TELA_H - 640.0f) * 0.5f;
+  float x0 = (largura - 960.0f) * 0.5f, y0 = (NV_TELA_H - MODAL_H) * 0.5f;
   return em(x0 + 32.0f, y0 + 104.0f + (float)slot * 84.0f, 896.0f, 72.0f);
 }
 
@@ -1684,7 +1685,7 @@ static void desenha_jornadas_hub(float a) {
 
   if (modalNova) {
     gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0, 0.04f, 0.05f, 0.07f, 0.72f * a);
-    GfxRect mr = em((largura - 960.0f) * 0.5f, (NV_TELA_H - 640.0f) * 0.5f, 960.0f, 640.0f);
+    GfxRect mr = em((largura - 960.0f) * 0.5f, (NV_TELA_H - MODAL_H) * 0.5f, 960.0f, MODAL_H);
     plrui_material(mr, T21_R_SHEET, 1, a);
     texto(TXT_ILHA_TITULO, i18n("Nova trilha ou coleção"), mr.x + 32.0f, mr.y + 34.0f, 640.0f, PRI, a);
     GfxRect fc = r_mod_fechar();
@@ -1698,8 +1699,10 @@ static void desenha_jornadas_hub(float a) {
       GfxRect ir = r_mod_item(i);
       if (!caca_trilha(modalOff + i, &ct)) continue;
       superficie(ir, T21_R_ROW, qf(B_MOD_ITEM0 + i), a, NULL, NULL);
-      plrui_kicker(tipo_jornada_txt(ct.tipo), ir.x + 22.0f, ir.y + 24.0f, MUDO.r, MUDO.g, MUDO.b, a);
-      texto(TXT_ILHA_NOME, i18n(ct.nome), ir.x + 140.0f, ir.y + 20.0f, 580.0f, PRI, a);
+      float kw = plrui_kicker(tipo_jornada_txt(ct.tipo), ir.x + 22.0f, ir.y + 24.0f, MUDO.r, MUDO.g, MUDO.b, a);
+      float nx = ir.x + fmaxf(192.0f, 22.0f + kw + 24.0f);
+      float nw = fmaxf(200.0f, (ir.x + ir.w - 140.0f) - nx);
+      texto(TXT_ILHA_NOME, i18n(ct.nome), nx, ir.y + 20.0f, nw, PRI, a);
       texto_dir(TXT_ILHA_SUB, i18n("Começar"), ir.x + ir.w - 24.0f, ir.y + 22.0f, 160.0f, PRI, a);
       alvo(ir, B_MOD_ITEM0 + i);
     }

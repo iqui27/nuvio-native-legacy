@@ -6677,6 +6677,7 @@
   T("Os últimos 200 KB desta sessão, sem senhas nem chaves, para quem faz o app. Endereços vão cortados no host.", "Paskutiniai 200 KB šios sesijos, be slaptažodžių ir raktų, programos kūrėjams. Adresai nukirpti ties serveriu."),
   T("Os últimos 200 KB do registro desta sessão", "The last 200 KB of this session's log"),
   T("Os últimos 5 minutos em eventos técnicos", "Paskutinės 5 minutės techniniuose įvykiuose"),
+  T("Oscar de Melhor Filme", "Oskaras už geriausią filmą"),
   T("Oscar de Melhor Filme Internacional", "Oskaras už geriausią tarptautinį filmą"),
   T("Otimização", "Optimizavimas"),
   T("Ou abra este endereço no celular", "Or open this address on your phone"),

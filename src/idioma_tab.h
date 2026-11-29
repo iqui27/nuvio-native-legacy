@@ -6676,6 +6676,7 @@
   { "Os últimos 200 KB desta sessão, sem senhas nem chaves, para quem faz o app. Endereços vão cortados no host.", "The last 200 KB of this session, without passwords or keys, to the app’s makers. Addresses are cut at the host." },
   { "Os últimos 200 KB do registro desta sessão", "The last 200 KB of this session's log" },
   { "Os últimos 5 minutos em eventos técnicos", "The last 5 minutes in technical events" },
+  { "Oscar de Melhor Filme", "Academy Award for Best Picture" },
   { "Oscar de Melhor Filme Internacional", "Academy Award for Best International Feature" },
   { "Otimização", "Optimization" },
   { "Ou abra este endereço no celular", "Or open this address on your phone" },

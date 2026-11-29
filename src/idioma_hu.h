@@ -6677,6 +6677,7 @@
   T("Os últimos 200 KB desta sessão, sem senhas nem chaves, para quem faz o app. Endereços vão cortados no host.", "A munkamenet utolsó 200 KB-ja, jelszavak és kulcsok nélkül, az alkalmazás készítőinek. A címek a kiszolgálónál le vannak vágva."),
   T("Os últimos 200 KB do registro desta sessão", "The last 200 KB of this session's log"),
   T("Os últimos 5 minutos em eventos técnicos", "Az utolsó 5 perc műszaki eseményekben"),
+  T("Oscar de Melhor Filme", "Oscar a legjobb filmnek"),
   T("Oscar de Melhor Filme Internacional", "Oscar a legjobb nemzetközi filmnek"),
   T("Otimização", "Optimalizálás"),
   T("Ou abra este endereço no celular", "Or open this address on your phone"),

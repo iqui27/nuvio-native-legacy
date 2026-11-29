@@ -6676,6 +6676,7 @@
   T("Os últimos 200 KB desta sessão, sem senhas nem chaves, para quem faz o app. Endereços vão cortados no host.", "Останні 200 КБ цієї сесії, без паролів і ключів, для розробників застосунку. Адреси обрізано до хоста."),
   T("Os últimos 200 KB do registro desta sessão", "The last 200 KB of this session's log"),
   T("Os últimos 5 minutos em eventos técnicos", "Останні 5 хвилин у технічних подіях"),
+  T("Oscar de Melhor Filme", "Оскар за найкращий фільм"),
   T("Oscar de Melhor Filme Internacional", "Оскар за найкращий міжнародний фільм"),
   T("Otimização", "Оптимізація"),
   T("Ou abra este endereço no celular", "Or open this address on your phone"),

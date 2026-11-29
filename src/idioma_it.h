@@ -6677,6 +6677,7 @@
   T("Os últimos 200 KB desta sessão, sem senhas nem chaves, para quem faz o app. Endereços vão cortados no host.", "Gli ultimi 200 KB di questa sessione, senza password né chiavi, per chi fa l’app. Gli indirizzi sono tagliati all’host."),
   T("Os últimos 200 KB do registro desta sessão", "Gli ultimi 200 KB del registro di questa sessione"),
   T("Os últimos 5 minutos em eventos técnicos", "Gli ultimi 5 minuti in eventi tecnici"),
+  T("Oscar de Melhor Filme", "Oscar al miglior film"),
   T("Oscar de Melhor Filme Internacional", "Oscar al miglior film internazionale"),
   T("Otimização", "Ottimizzazione"),
   T("Ou abra este endereço no celular", "Or open this address on your phone"),

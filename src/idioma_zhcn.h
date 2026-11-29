@@ -6677,6 +6677,7 @@
   T("Os últimos 200 KB desta sessão, sem senhas nem chaves, para quem faz o app. Endereços vão cortados no host.", "本次会话最后 200 KB，不含密码和密钥，发给应用开发者。地址只保留到主机。"),
   T("Os últimos 200 KB do registro desta sessão", "The last 200 KB of this session's log"),
   T("Os últimos 5 minutos em eventos técnicos", "最近 5 分钟的技术事件"),
+  T("Oscar de Melhor Filme", "奥斯卡最佳影片"),
   T("Oscar de Melhor Filme Internacional", "奥斯卡最佳国际影片"),
   T("Otimização", "优化"),
   T("Ou abra este endereço no celular", "Or open this address on your phone"),
