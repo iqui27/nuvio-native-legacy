@@ -46,12 +46,18 @@ class H(http.server.BaseHTTPRequestHandler):
                       "user": {"id": "u1", "email": "pessoa@exemplo.test"}}
         c = json.loads(corpo) if corpo else {}
         if self.path.startswith("/auth/v1/signup"):
-            r = {"access_token": jwt({"exp": 4102444800, "is_anonymous": True}), "refresh_token": "refresh-anon"}
+            # qr_signup503: todo signup 503 (transitorio: o loginPost repetiria).
+            # ctl/signups conta quantos o servidor viu.
+            conta("signups")
+            if modo == "qr_signup503": st, r = 503, None
+            else: r = {"access_token": jwt({"exp": 4102444800, "is_anonymous": True}), "refresh_token": "refresh-anon"}
         elif "start_tv_login_session" in self.path:
             # Um codigo NOVO por tentativa (c0de1, c0de2...): prova a geracao nova.
+            # qr_codigo503: todo pedido do codigo 503 (conta igual em ctl/codigos).
             k = conta("codigos")
-            r = {"code": "c0de%d" % k, "web_url": "http://127.0.0.1/tv?code=c0de%d" % k,
-                 "poll_interval_seconds": 1}
+            if modo == "qr_codigo503": st, r = 503, None
+            else: r = {"code": "c0de%d" % k, "web_url": "http://127.0.0.1/tv?code=c0de%d" % k,
+                       "poll_interval_seconds": 1}
         elif self.path.startswith("/v1/parear"):
             # PAREAR (parearrede.c real): 6 digitos por pedido, 111111, 222222...
             k = conta("parear")
