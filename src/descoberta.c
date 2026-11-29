@@ -5084,7 +5084,7 @@ static void *montar(void *u) {
     CatFileira *f0 = &filsMontadas[0];
     memset(f0, 0, sizeof *f0);
     snprintf(f0->chave, sizeof f0->chave, "continue_watching");
-    snprintf(f0->titulo, sizeof f0->titulo, "Continuar assistindo");
+    snprintf(f0->titulo, sizeof f0->titulo, "%s", i18n("Continuar assistindo"));
     snprintf(f0->tipo, sizeof f0->tipo, "movie");
     f0->ini = 0; f0->n = nContinuar;
     nFileirasMontadas = 1;
@@ -5122,7 +5122,7 @@ static void *montar(void *u) {
       CatFileira *f0 = &fil[nFil++];
       memset(f0, 0, sizeof *f0);
       snprintf(f0->chave,  sizeof f0->chave,  "continue_watching");
-      snprintf(f0->titulo, sizeof f0->titulo, "Continuar assistindo");
+      snprintf(f0->titulo, sizeof f0->titulo, "%s", i18n("Continuar assistindo"));
       snprintf(f0->tipo,   sizeof f0->tipo,   "movie");
       f0->ini = 0; f0->n = nContinuar;
     }
