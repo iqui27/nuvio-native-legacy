@@ -5953,12 +5953,16 @@ typedef struct {
   char rot[96];
   char chave[32];
 } DetAcao;
-static int   detAberto, detTemFonte, detFonteIdx = -1, detFoco, detNAcoes;
+static int   detAberto, detTemFonte, detFonteIdx = -1, detFoco, detNAcoes, detVisiveis;
 static float detAnim, detRol, detRolAlvo, detAlt;   // detAlt: altura do corpo, medida no desenho
 static char  detProv[96], detTit[512], detArq[512], detDesc[4096];
 static char  detAudio[4096], detLegendas[4096];
 static char  detPorque[512], detFit[320], detOcultos[512];
 static DetAcao detAcoes[DET_MAX_ACOES];
+static GfxRect detAcaoRects[DET_MAX_ACOES];
+static int detVisiveisContar(void) {
+  return detVisiveis > 0 && detVisiveis <= detNAcoes ? detVisiveis : detNAcoes;
+}
 #define DET_PASSO 84.0f
 static void detAdicionarAcao(int tipo, int arg, const char *rot, const char *chave) {
   if (detNAcoes >= DET_MAX_ACOES) return;
@@ -6138,7 +6142,8 @@ static void detMontarTransparencia(int idx, const Stream *s) {
   }
   if (!detOcultos[0])
     snprintf(detOcultos, sizeof detOcultos, "%s", i18n("Nenhum filtro, regra do Farol ou quarentena está ocultando fontes."));
-  if (detFoco >= detNAcoes) detFoco = 0;
+  detVisiveis = detNAcoes;
+  if (detFoco >= detVisiveisContar()) detFoco = 0;
 }
 static void detalheAbrir(const Stream *s) {
   char tmp[sizeof s->descricao];
@@ -6239,9 +6244,11 @@ static int detalheEvento(const SDL_Event *e) {
   if(e->key.repeat && stream_detalhe_tecla_abre(e)) return 1;   // o dedo que abriu nao fecha
   if(k==SDLK_ESCAPE||k==SDLK_AC_BACK||k==SDLK_BACKSPACE||k==SDLK_DELETE||
      stream_detalhe_tecla_abre(e)) { detAberto=0; return 1; }
-  if(k==SDLK_RETURN||k==SDLK_KP_ENTER) { detAcaoExecutar(detFoco); return 1; }
-  if(k==SDLK_LEFT && detNAcoes>1) { detFoco=(detFoco-1+detNAcoes)%detNAcoes; return 1; }
-  if(k==SDLK_RIGHT && detNAcoes>1) { detFoco=(detFoco+1)%detNAcoes; return 1; }
+  { int na = detVisiveisContar();
+    if(k==SDLK_RETURN||k==SDLK_KP_ENTER) { detAcaoExecutar(detFoco < na ? detFoco : 0); return 1; }
+    if(k==SDLK_LEFT && na>1) { detFoco=(detFoco-1+na)%na; return 1; }
+    if(k==SDLK_RIGHT && na>1) { detFoco=(detFoco+1)%na; return 1; }
+  }
   if(k==SDLK_UP) detRolAlvo-=DET_PASSO;
   else if(k==SDLK_DOWN) detRolAlvo+=DET_PASSO;
   else if(k==SDLK_PAGEUP) detRolAlvo-=DET_PASSO*3;
@@ -7449,6 +7456,47 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha);
 // desenho (detAlt = o que passa da janela) e o alvo da rolagem preso nela.
 #define DET_JAN_H   440.0f
 #define DET_LD       30.0f
+static int detLayoutAcoes(float ix, float iw, float minAreaTop, float bottomY, float *labelW, float *labelH, float *areaTop) {
+  const float ah = 38.0f, hGap = 10.0f, vGap = 8.0f;
+  int rows[DET_MAX_ACOES], count = 0, nRows = 0, row = 0;
+  float xs[DET_MAX_ACOES], ws[DET_MAX_ACOES], ax = ix;
+  memset(detAcaoRects, 0, sizeof detAcaoRects);
+  if (detNAcoes <= 1 || iw <= 20.0f) {
+    *areaTop = bottomY;
+    return detNAcoes;
+  }
+  for (int k = 0; k < detNAcoes; k++) {
+    TxtLinha tl = txt_linha(TXT_HERO_META, detAcoes[k].rot, 240, 240, 238, 255);
+    float bw = fminf(fmaxf(92.0f, (float)tl.w + 28.0f), iw);
+    if (k > 0 && ax > ix && ax + bw > ix + iw + 0.5f) {
+      int nextRows = row + 2;
+      float nextH = nextRows * ah + (nextRows - 1) * vGap;
+      if (bottomY - nextH < minAreaTop) break;
+      row++;
+      ax = ix;
+    }
+    if (ax + bw > ix + iw + 0.5f) break;
+    xs[count] = ax;
+    ws[count] = bw;
+    rows[count] = row;
+    labelW[count] = (float)tl.w;
+    labelH[count] = (float)tl.h;
+    nRows = row + 1;
+    count++;
+    ax += bw + hGap;
+  }
+  if (count <= 0) {
+    *areaTop = bottomY;
+    return 0;
+  }
+  float totalH = nRows * ah + (nRows - 1) * vGap;
+  float top = bottomY - totalH;
+  for (int k = 0; k < count; k++) {
+    detAcaoRects[k] = (GfxRect){xs[k], top + rows[k] * (ah + vGap), ws[k], ah};
+  }
+  *areaTop = top;
+  return count;
+}
 static void desenhaDetalhe(float x, float w, int ptr) {
   float a=detAnim;
   if(a<.01f) return;
@@ -7474,8 +7522,12 @@ static void desenhaDetalhe(float x, float w, int ptr) {
   if(detProv[0]) txt_desenhar_alpha(txt_linha_corta(TXT_PAINEL_ITEM,detProv,(int)(ar*255),(int)(ag*255),(int)(ab*255),255,iw),ix,y,a);
   y+=48.0f;
   // CORPO ROLAVEL
-  float acaoBarH=detNAcoes>1?58.0f:0.0f;
-  float jy=y, jh=DET_JAN_H-60.0f-acaoBarH;
+  float labelW[DET_MAX_ACOES], labelH[DET_MAX_ACOES];
+  float acaoAreaTop = cy + ch - pad - 22.0f;
+  float jy=y;
+  detVisiveis = detLayoutAcoes(ix, iw, jy + 136.0f, cy + ch - pad - 22.0f, labelW, labelH, &acaoAreaTop);
+  if (detVisiveis > 0 && detFoco >= detVisiveis) detFoco = 0;
+  float jh = detVisiveis > 1 ? fmaxf(120.0f, acaoAreaTop - 16.0f - jy) : (DET_JAN_H - 60.0f);
   GfxRecorteAnt clip = gfx_recorte_dentro(ix-4,jy,iw+8,jh);
   float by=jy-detRol;
   if(detTit[0]) {
@@ -7515,15 +7567,11 @@ static void desenhaDetalhe(float x, float w, int ptr) {
     if(detRol<detAlt-1.0f) { float e=detAlt-detRol>30?1:(detAlt-detRol)/30; (void)fr;
       gfx_rect((GfxRect){ix-4,jy+jh-40,iw+8,40},0,GFX_BRILHO_TOPO,0,1.0f,.02f,0,.09f,.095f,.108f,.92f*e*a); } }
   gfx_recorte_voltar(clip);
-  if (detNAcoes > 1) {
-    float ax = ix, ay = cy + ch - pad - 60.0f, ah = 38.0f;
-    for (int k = 0; k < detNAcoes; k++) {
-      TxtLinha tl = txt_linha(TXT_HERO_META, detAcoes[k].rot, 240, 240, 238, 255);
-      float aw2 = fminf(fmaxf(92.0f, tl.w + 28.0f), iw - (ax - ix));
-      if (ax + aw2 > ix + iw + 1.0f) break;
+  if (detVisiveis > 1) {
+    for (int k = 0; k < detVisiveis; k++) {
+      GfxRect br = detAcaoRects[k];
       int focA = detFoco == k;
       int tc = focA ? ajustes_tinta_foco() : 230;
-      GfxRect br = {ax, ay, aw2, ah};
       if (focA) {
         if (ajustes_vidro()) gfx_vidro_pilula_cheia(br, .5f, 1.0f, a);
         else gfx_cor(br, .5f, ar, ag, ab, a);
@@ -7531,13 +7579,12 @@ static void desenhaDetalhe(float x, float w, int ptr) {
         gfx_cor(br, .5f, 1, 1, 1, .10f * a);
       }
       txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META, detAcoes[k].rot, tc, tc, tc, 255, br.w - 16.0f),
-                         br.x + (br.w - fminf(tl.w, br.w - 16.0f)) * .5f, br.y + (br.h - tl.h) * .5f, a);
+                         br.x + (br.w - fminf(labelW[k], br.w - 16.0f)) * .5f, br.y + (br.h - labelH[k]) * .5f, a);
       if (ptr) ponteiro_alvo(br.x, br.y, br.w, br.h, NULL, detAcaoClick, k, 0);
-      ax += br.w + 10.0f;
     }
   }
   // Rodape: o que as teclas fazem.
-  { const char *dica=detNAcoes>1?"← → ação · OK confirma · ↑ ↓ rola · Voltar fecha":detAlt>0?"↑ ↓ rola · OK ou Voltar fecha":"OK ou Voltar fecha";
+  { const char *dica=detVisiveis>1?"← → ação · OK confirma · ↑ ↓ rola · Voltar fecha":detAlt>0?"↑ ↓ rola · OK ou Voltar fecha":"OK ou Voltar fecha";
     txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,dica,120,120,118,255,iw),ix,cy+ch-pad-8,a); }
 }
 // A MODAL "ARQUIVOS DESTA FONTE": o mesmo cartao da de detalhes. Cada linha:

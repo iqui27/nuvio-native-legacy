@@ -217,6 +217,58 @@ int main(void) {
   stream_folha_desenhar(216);
   detAberto = 0;
 
+  // 7b. Narrow sheet (!temAio(), 820px) with >=4 simultaneous actions wraps cleanly without negative widths or blind focus
+  {
+    addons_esquecer();
+    if (temAio()) {
+      AddonRemoto nonAio = {"Torrentio", "https://example.com/manifest.json", 1};
+      assert(addons_definir_lista(&nonAio, 1));
+    }
+    assert(!temAio() && FOLHA_W == 820.0f);
+    FonteFiltroConfig cfg4 = {0};
+    cfg4.maxGB = 10;
+    cfg4.cache = FONTEFILTRO_CACHE_SIM;
+    assert(fontefalha_filtro_definir(&cfg4));
+    soMp4 = 1;
+    soCache = 1;
+    stream_filtro_atualizar();
+    detalheAbrir(&lista[2]);
+    assert(detNAcoes >= 4 && "narrow sheet fixture must produce >=4 simultaneous actions");
+    detAnim = 1.0f;
+    anim = 1.0f;
+    stream_folha_atualizar(0.016f, 218);
+    stream_folha_desenhar(220);
+    assert(detVisiveis == detNAcoes && detVisiveis >= 4);
+    float sheetX = NV_TELA_W - FOLHA_W - FOLHA_MARGEM;
+#ifdef NV_DESKTOP_UI
+    if (folhaDesktop()) sheetX = folhaDesktopRect().x;
+#endif
+    float cw = FOLHA_W - 96.0f, cx = sheetX + (FOLHA_W - cw) * .5f;
+    float ix = cx + 40.0f, iw = cw - 80.0f;
+    int multiRow = 0;
+    for (int k = 0; k < detVisiveis; k++) {
+      assert(detAcaoRects[k].w > 0.0f && detAcaoRects[k].h > 0.0f);
+      assert(detAcaoRects[k].x >= ix - 0.5f && detAcaoRects[k].x + detAcaoRects[k].w <= ix + iw + 0.5f);
+      if (k > 0 && detAcaoRects[k].y > detAcaoRects[0].y + 1.0f) multiRow = 1;
+      for (int m = k + 1; m < detVisiveis; m++) {
+        int overlapX = detAcaoRects[k].x < detAcaoRects[m].x + detAcaoRects[m].w &&
+                       detAcaoRects[m].x < detAcaoRects[k].x + detAcaoRects[k].w;
+        int overlapY = detAcaoRects[k].y < detAcaoRects[m].y + detAcaoRects[m].h &&
+                       detAcaoRects[m].y < detAcaoRects[k].y + detAcaoRects[k].h;
+        assert(!(overlapX && overlapY));
+      }
+    }
+    assert(multiRow && "narrow sheet with >=4 actions must wrap onto >=2 rows");
+    tecla(SDLK_LEFT);
+    assert(detFoco == detVisiveis - 1);
+    tecla(SDLK_RIGHT);
+    assert(detFoco == 0);
+    soMp4 = 0; soCache = 0;
+    detAberto = 0;
+    memset(&cfg4, 0, sizeof cfg4);
+    fontefalha_filtro_definir(&cfg4);
+  }
+
   // Verify BT_FECHAR tooltip
   for (int i = 0; i < nBotoes(); i++) {
     if (botaoDe(i) == BT_FECHAR) {
