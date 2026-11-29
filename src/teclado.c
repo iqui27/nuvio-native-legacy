@@ -1451,14 +1451,15 @@ static void tePhoneCampo(GfxRect r, GfxRect corpo, float a, Uint32 agora) {
   txt_desenhar_alpha(contagem, r.x + 20, r.y + 68, .5f * a);
 }
 static void tePhoneBotao(TePhoneControle c, float a) {
-  int foco = tePhoneFoco == c.id, tom = foco ? ajustes_tinta_foco() : 243;
+  int foco = tePhoneFoco == c.id;
+  unsigned tinta = foco ? ajustes_tinta_preenchimento(18, 255) : GFX_CINZA_RGB(243);
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   if (foco) gfx_cor(c.r, 20 / c.r.h, ar, ag, ab, a);
   else teNeutro(c.r, 20, c.id == TE_P_CEL && celb_embutido(CELB_TECLADO) ? .16f : .08f,
                 .14f, .15f, .17f, a);
   float h = tePhoneTexto(TXT_ILHA_SEG, c.rotulo, c.r.w - 32, 28);
-  txt_bloco(TXT_ILHA_SEG, c.rotulo, tom, tom, tom, c.r.x + 16,
+  txt_bloco(TXT_ILHA_SEG, c.rotulo, GFX_RGB_BYTES(tinta), c.r.x + 16,
             c.r.y + (c.r.h - h) * .5f, c.r.w - 32, 28,
             (c.id == TE_P_PRONTO && !n && !confirmarVazio ? .4f : .95f) * a, 0);
 }
@@ -1536,8 +1537,8 @@ static float deBotao(const char *rotulo, float xDir, float y, int id, int ativo,
   else teNeutro((GfxRect){ x, y, w, h }, h * 0.5f, 0.10f, 0.17f, 0.18f, 0.20f, a);
   if (deFoco == id) gfx_anel_fora((GfxRect){ x, y, w, h }, 0.5f, 2.0f, 3.0f, ar, ag, ab, 0.8f * a);
   if (destaque) {
-    int tom = ajustes_tinta_foco();
-    t = txt_linha(TXT_ILHA_SEG, rotulo, tom, tom, tom, 255);
+    unsigned tinta = ajustes_tinta_preenchimento(18, 255);
+    t = txt_linha(TXT_ILHA_SEG, rotulo, GFX_RGB_BYTES(tinta), 255);
   }
   txt_desenhar_alpha(t, x + 24.0f, y + (h - t.h) * 0.5f, (ativo ? 1.0f : 0.5f) * a);
   if (aberto && ponteiro_ativo()) ponteiro_alvo(x, y, w, h, NULL, deAcionar, id, 0);
@@ -1783,8 +1784,8 @@ static void teDesenhar(Uint32 agora) {
         sx += 5.0f;
         for (i = ini; i < fim; i++) {
           int foco = aberto && fileira < 0 && coluna == col[i];
-          int ti = foco ? ajustes_tinta_foco() : 243;
-          TxtLinha t = txt_linha(segEst, rot[i], ti, ti, ti, 255);
+          unsigned tinta = foco ? ajustes_tinta_preenchimento(18, 255) : GFX_CINZA_RGB(243);
+          TxtLinha t = txt_linha(segEst, rot[i], GFX_RGB_BYTES(tinta), 255);
           GfxRect r = { sx, py + 5.0f, t.w + 2 * segPad, ih };
           if (aberto && ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, focarBarra, NULL, col[i], 0);
           if (foco) teAcento(r, ih * 0.5f, animBarra[col[i]] > 0.5f ? 1.0f : animBarra[col[i]] * 2.0f, a);
@@ -1847,7 +1848,6 @@ static void teDesenhar(Uint32 agora) {
       GfxRect t;
       const char *s;
       char ch[2];
-      int tom;
       base.y += dy;
       if (aberto && ponteiro_ativo()) ponteiro_alvo(base.x, base.y, base.w, base.h, focarTecla, NULL, f, c);
       t.w = base.w * esc; t.h = base.h * esc;
@@ -1880,17 +1880,20 @@ static void teDesenhar(Uint32 agora) {
         if (ch[0] == ' ') { s = i18n("espaço"); est = TXT_AJ_ESTADO; }
       } else { s = rotuloExtra(c); est = TXT_AJ_SEG; alfaTxt = 0.85f; }
       // A cor do texto em DEGRAU (a chave do cache de linhas de text.c).
-      tom = k >= 0.5f ? ajustes_tinta_foco() : 243;
-      { TxtLinha l = cam ? txt_linha_corta(est, s, tom, tom, tom, 255, t.w - 28.0f) : txt_linha(est, s, tom, tom, tom, 255);
+      unsigned tinta = k >= 0.5f ? ajustes_tinta_preenchimento(18, 255) : GFX_CINZA_RGB(243);
+      { TxtLinha l = cam ? txt_linha_corta(est, s, GFX_RGB_BYTES(tinta), 255, t.w - 28.0f) : txt_linha(est, s, GFX_RGB_BYTES(tinta), 255);
         const char *ic = extra ? (c == 0 ? "aj_delete" : concluir ? "aj_check" : NULL) : NULL;
         int ponto = kc == TE_K_CAIXA && caixa == 2;
         float iw = ic ? 22.0f + 10.0f : ponto ? 8.0f + 10.0f : 0.0f, lx = t.x + (t.w - l.w - iw) * 0.5f;
-        if (ic) gfx_icone((GfxRect){ lx, t.y + (t.h - 22) * 0.5f, 22, 22 }, ic, tom / 255.0f, tom / 255.0f, tom / 255.0f, (k >= 0.5f ? 1.0f : 0.85f) * a);
+        if (ic) gfx_icone((GfxRect){ lx, t.y + (t.h - 22) * 0.5f, 22, 22 }, ic, GFX_RGB_NORMALIZADO(tinta), (k >= 0.5f ? 1.0f : 0.85f) * a);
         if (ponto) {
-          float ar, ag, ab;
-          ajustes_acento(&ar, &ag, &ab);
-          if (k >= 0.5f) ar = ag = ab = (float)tom / 255.0f;   // em cima do realce, o ponto vai na tinta
-          gfx_cor((GfxRect){ lx, t.y + (t.h - 8.0f) * 0.5f, 8.0f, 8.0f }, 0.5f, ar, ag, ab, a);
+          GfxRect marca = { lx, t.y + (t.h - 8.0f) * 0.5f, 8.0f, 8.0f };
+          if (k >= 0.5f) gfx_cor(marca, 0.5f, GFX_RGB_NORMALIZADO(tinta), a);
+          else {
+            float ar, ag, ab;
+            ajustes_acento(&ar, &ag, &ab);
+            gfx_cor(marca, 0.5f, ar, ag, ab, a);
+          }
         }
         txt_desenhar_alpha(l, lx + iw, t.y + (t.h - l.h) * 0.5f, (k >= 0.5f ? 1.0f : alfaTxt) * a); }
     }

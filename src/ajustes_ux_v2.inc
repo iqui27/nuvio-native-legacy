@@ -792,15 +792,17 @@ static GfxRect aj2GradeSuperficie(GfxRect r, float raio, float k, float cresce, 
 }
 // Texto que troca para a tinta do acento conforme o foco.
 static void aj2GradeTexto(TxtEstilo e, const char *s, float x, float yc, float maxW, float alNormal, float k) {
-  int ti = ajTinta();
-  TxtLinha a = ajTxtC(e, s, maxW), b = txt_linha_corta(e, s, ti, ti, ti, 255, maxW);
+  unsigned tinta = ajustes_tinta_preenchimento(18, 255);
+  TxtLinha a = ajTxtC(e, s, maxW), b = txt_linha_corta(e, s, GFX_RGB_BYTES(tinta), 255, maxW);
   if (k < 0.99f) txt_desenhar_alpha(a, x, yc - a.h * 0.5f, alNormal * (1.0f - k));
   if (k > 0.01f) txt_desenhar_alpha(b, x, yc - b.h * 0.5f, (alNormal > 0.9f ? 1.0f : 0.80f) * k);
 }
 static void aj2GradeIcone(const char *ic, float x, float y, float lado, float k) {
-  float tinta = ajTinta() / 255.0f;
   if (k < 0.99f) ajIcone(ic, x, y, lado, 0.9f * (1.0f - k));
-  if (k > 0.01f) gfx_icone((GfxRect){ x, y, lado, lado }, ic, tinta, tinta, tinta, k);
+  if (k > 0.01f) {
+    unsigned tinta = ajustes_tinta_preenchimento(18, 255);
+    gfx_icone((GfxRect){ x, y, lado, lado }, ic, GFX_RGB_NORMALIZADO(tinta), k);
+  }
 }
 // #339: o segmentado "Painel | Lista" (pilula do indice e cabecalho da
 // categoria). Fundo neutro e, em foco, o acento com o halo (a linguagem das
@@ -1005,7 +1007,7 @@ static float aj2LMascara(float yc) {
 }
 static void aj2LLinha(int sec, float f, float a) {
   GfxRect r = aj2LLinhaR(sec);
-  float k = aj2Suave(f), yc = r.y + aj2LRh * 0.5f, x = aj2LTextoX(r), xDir = r.x + r.w - 26.0f, tinta = ajTinta() / 255.0f;
+  float k = aj2Suave(f), yc = r.y + aj2LRh * 0.5f, x = aj2LTextoX(r), xDir = r.x + r.w - 26.0f;
   float grupo = gfx_opacidade_grupo;
   int j = sec + 2;
   char vb[200];
@@ -1026,7 +1028,10 @@ static void aj2LLinha(int sec, float f, float a) {
   { float xv = xDir - 22.0f;
     float wNome = (float)txt_largura(TXT_V3_DESC, aj2MenuTitulo(j));
     if (k < 0.99f) ajIcone("aj_chevron-right", xv, yc - 11.0f, 22.0f, 0.32f * (1.0f - k));
-    if (k > 0.01f) gfx_icone((GfxRect){ xv, yc - 11.0f, 22.0f, 22.0f }, "aj_chevron-right", tinta, tinta, tinta, 0.85f * k);
+    if (k > 0.01f) {
+      unsigned tinta = ajustes_tinta_preenchimento(18, 255);
+      gfx_icone((GfxRect){ xv, yc - 11.0f, 22.0f, 22.0f }, "aj_chevron-right", GFX_RGB_NORMALIZADO(tinta), 0.85f * k);
+    }
     xv -= 18.0f;
     aj2MenuValor(sec, vb, sizeof vb);
     if (vb[0]) {
@@ -1039,9 +1044,9 @@ static void aj2LLinha(int sec, float f, float a) {
     aj2GradeTexto(TXT_V3_DESC, aj2MenuTitulo(j), x, yc, xv - x - 20.0f, 1.0f, k); }
   // a frase da categoria, aberta embaixo do nome
   if (k > 0.01f) {
-    int ti = ajTinta();
+    unsigned tinta = ajustes_tinta_preenchimento(18, 255);
     float w = r.w - (x - r.x) - 60.0f;
-    txt_bloco(TXT_V3_SUB, aj2LDesc(sec), ti, ti, ti, x, yc + aj2LRh * 0.5f - 12.0f, w, AJ2_L_DLH, 0.80f * k * k, 2);
+    txt_bloco(TXT_V3_SUB, aj2LDesc(sec), GFX_RGB_BYTES(tinta), x, yc + aj2LRh * 0.5f - 12.0f, w, AJ2_L_DLH, 0.80f * k * k, 2);
   }
   gfx_opacidade_grupo = grupo;
 }

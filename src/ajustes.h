@@ -323,6 +323,8 @@ const char *ajustes_p2p_url(void);
 // Normaliza e grava; texto vazio esquece. 0 se o texto nao e um endereco (nada
 // muda), 1 se gravou.
 int  ajustes_definir_p2p_url(const char *texto);
+unsigned ajustes_tinta_sobre_acento(void);
+unsigned ajustes_tinta_preenchimento(int escuraLegada, int claraLegada);
 // A MESMA cor mais a TINTA que contrasta com ela (acentos-mockup.html, 03/10):
 // 0.071 (#121316) sobre os CLAROS e 1.0 (branco) sobre os PROFUNDOS — a que
 // le a 4,5:1 ou mais (tests/acentos.sh). Com Textura e um titulo em cena, a
@@ -971,7 +973,7 @@ int         ajustes_idioma_passo(int dir);
 // um acento dinamico; `definir` grava como a tela de Ajustes (0 = falhou).
 int         ajustes_rapido_cor_n(void);
 const char *ajustes_rapido_cor_nome(int i);
-float       ajustes_rapido_cor(int i, float *r, float *g, float *b);
+unsigned    ajustes_rapido_cor(int i, float *r, float *g, float *b);
 int         ajustes_rapido_cor_atual(void);
 const char *ajustes_rapido_cor_atual_nome(void);
 int         ajustes_rapido_cor_definir(int i);

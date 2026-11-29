@@ -5,6 +5,7 @@
 #define NV_TEXT_H
 #include <stddef.h>
 #include "gl_compat.h"
+#include "nv_tokens.h"
 
 // Escala do tvOS. Cada estilo carrega tamanho E peso: no aparelho a diferenca
 // entre um titulo e um subtitulo vem tanto do peso quanto do corpo, e usar um

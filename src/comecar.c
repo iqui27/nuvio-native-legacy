@@ -537,12 +537,17 @@ static void seta(GfxRect r, float a) {
 
 // Mock .lig: 64x36 switch; accent track with contrast knob when on.
 static void interruptor(float x, float y, int ligado, float a) {
-  float ar, ag, ab, t = ajustes_tinta_foco() / 255.0f;
+  float ar, ag, ab;
+  GfxRect botao = { x + (ligado ? 32.0f : 4.0f), y + 4, 28, 28 };
   ajustes_acento(&ar, &ag, &ab);
-  if (ligado) gfx_cor((GfxRect){ x, y, 64, 36 }, .5f, ar, ag, ab, a);
-  else gfx_cor((GfxRect){ x, y, 64, 36 }, .5f, 1, 1, 1, .14f * a);
-  gfx_cor((GfxRect){ x + (ligado ? 32.0f : 4.0f), y + 4, 28, 28 }, .5f,
-          ligado ? t : .73f, ligado ? t : .73f, ligado ? t : .73f, a);
+  if (ligado) {
+    unsigned tinta = ajustes_tinta_preenchimento(18, 255);
+    gfx_cor((GfxRect){ x, y, 64, 36 }, .5f, ar, ag, ab, a);
+    gfx_cor(botao, .5f, GFX_RGB_NORMALIZADO(tinta), a);
+  } else {
+    gfx_cor((GfxRect){ x, y, 64, 36 }, .5f, 1, 1, 1, .14f * a);
+    gfx_cor(botao, .5f, .73f, .73f, .73f, a);
+  }
 }
 
 // Three waiting dots of the mock .espera (shared breathing point).
@@ -789,8 +794,11 @@ static const char *rotulo_chip(int id, char *buf, size_t tam) {
 // Mock .chip: 56 high pill, label + muted value; focus = the shared accent pill.
 static void chip(GfxRect r, int id, float f, float a) {
   char b[160];
-  float tc = ajustes_tinta_foco() / 255.0f;
-  int ti = (int)(243 + (ajustes_tinta_foco() - 243) * f);
+  unsigned tinta = ajustes_tinta_preenchimento(18, 255);
+  Tinta canais = { GFX_RGB_BYTES(tinta) };
+  int tr = (int)(243 + (canais.r - 243) * f);
+  int tg = (int)(243 + (canais.g - 243) * f);
+  int tb = (int)(243 + (canais.b - 243) * f);
   const char *pre = i18n(id == I_CH_CW ? "Continuar assistindo vem de" : "O + salva em");
   float x = r.x + 20.0f;
   plrui_botao_repouso(r, a);
@@ -800,14 +808,18 @@ static void chip(GfxRect r, int id, float f, float a) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
     if (on) gfx_cor((GfxRect){ x, r.y + r.h * .5f - 4, 8, 8 }, .5f,
-                    ar + (tc - ar) * f, ag + (tc - ag) * f, ab + (tc - ab) * f, a);
-    txt_em(TXT_AJ_SEG, rotulo_chip(id, b, sizeof b), x + 17.0f, r.y + (r.h - 26.0f) * .5f, r.w - 57.0f, ti, ti, ti, a);
+                    ar + (canais.r / 255.0f - ar) * f,
+                    ag + (canais.g / 255.0f - ag) * f,
+                    ab + (canais.b / 255.0f - ab) * f, a);
+    txt_em(TXT_AJ_SEG, rotulo_chip(id, b, sizeof b), x + 17.0f, r.y + (r.h - 26.0f) * .5f, r.w - 57.0f, tr, tg, tb, a);
     return;
   }
-  txt_em(TXT_AJ_SEG, pre, x, r.y + (r.h - 26.0f) * .5f, r.w, ti, ti, ti, a);
+  txt_em(TXT_AJ_SEG, pre, x, r.y + (r.h - 26.0f) * .5f, r.w, tr, tg, tb, a);
   x += txt_w(TXT_AJ_SEG, pre) + txt_w(TXT_AJ_SEG, " ");
-  { int v = (int)(150 + (ajustes_tinta_foco2() - 150) * f);
-    txt_em(TXT_AJ_SEG, i18n(ajustes_rapido_valor(op_chip(id))), x, r.y + (r.h - 26.0f) * .5f, r.x + r.w - x, v, v, v, a); }
+  tinta = ajustes_tinta_preenchimento(60, 238);
+  canais = (Tinta){ GFX_RGB_BYTES(tinta) };
+  txt_em(TXT_AJ_SEG, i18n(ajustes_rapido_valor(op_chip(id))), x, r.y + (r.h - 26.0f) * .5f, r.x + r.w - x,
+         (int)(150 + (canais.r - 150) * f), (int)(150 + (canais.g - 150) * f), (int)(150 + (canais.b - 150) * f), a);
 }
 
 static void desenha_passo2(float a) {
@@ -873,15 +885,16 @@ static void desenha_passo2(float a) {
 
 // Mock 3D check (status, never focusable): accent disc with tick (or ring while working), title, detail, hairline.
 static float resumo_feito(float x, float y, float w, float h, const char *t, const char *d, int vai, int i, float a) {
-  float ar, ag, ab, tc = ajustes_tinta_foco() / 255.0f;
+  float ar, ag, ab;
   GfxRect r = {x, y, w, h};
   float grupo = entrada_item(&r, i);
   y = r.y;
   ajustes_acento(&ar, &ag, &ab);
   if (vai) plrui_anel(x + 18.0f, y + 16.0f + 18.0f, 36.0f, 0, SDL_GetTicks(), a);
   else {
+    unsigned tinta = ajustes_tinta_preenchimento(18, 255);
     gfx_cor((GfxRect){ x, y + 16.0f, 36.0f, 36.0f }, .5f, ar, ag, ab, a);
-    gfx_icone((GfxRect){ x + 8.0f, y + 24.0f, 20.0f, 20.0f }, "aj_check", tc, tc, tc, a);
+    gfx_icone((GfxRect){ x + 8.0f, y + 24.0f, 20.0f, 20.0f }, "aj_check", GFX_RGB_NORMALIZADO(tinta), a);
   }
   txt_em(TXT_ILHA_NOME, t, x + 54.0f, y + 12.0f, w - 54.0f, 243, 242, 239, a);
   txt_em(TXT_ILHA_SUB, d, x + 54.0f, y + 46.0f, w - 54.0f, 150, 156, 168, a);

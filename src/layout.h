@@ -8,6 +8,7 @@
 #ifndef NV_LAYOUT_H
 #define NV_LAYOUT_H
 #include <math.h>
+#include "nv_tokens.h"
 #ifdef NV_DESKTOP_UI
 #include <SDL2/SDL.h>
 extern Uint32 nv_desktop_wheel_until;
@@ -850,8 +851,8 @@ extern float nv_cor_fundo_viva[3];   // corviva.c
 // aqui vinha do HIG do tvOS, nao desta interface: na referencia os dois lados
 // levam o mesmo tempo, e com tempos diferentes existe um instante com DOIS
 // aneis na tela, que a referencia nunca mostra.
-#define NV_MOLA_FOCO     25.0f    // entrando no foco  (95% em 120ms)
-#define NV_MOLA_DESFOCO  25.0f    // saindo dele       (mesmo tempo: ver acima)
+#define NV_MOLA_FOCO     ((float)NV_MOTION_FOCUS_K)    // entrando no foco  (95% em 120ms)
+#define NV_MOLA_DESFOCO  ((float)NV_MOTION_FOCUS_K)    // saindo dele       (mesmo tempo: ver acima)
 #define NV_MOLA_SCROLL    8.0f
 // Quanto a pagina de titulo espera, assentada e no topo, antes de trocar a
 // arte pelo trailer mudo (trailer.h). Tempo de ler o titulo e a sinopse.
@@ -887,8 +888,8 @@ extern float nv_cor_fundo_viva[3];   // corviva.c
 // faz a curva inteira bater, porque nessa mola a cauda e so metade do ajuste:
 // p(t)=1-(1+wt)e^-wt cruza a metade em 1,678/w = 146 ms com w=11,5, e o medido
 // foi ~145 ms. Ver anim_mola2() em anim.h para o porque da troca de mola.
-#define NV_MOLA2_SCROLL  11.5f
-#define NV_MOLA_TELA      9.0f
+#define NV_MOLA2_SCROLL  NV_MOTION_GLIDE_W
+#define NV_MOLA_TELA     ((float)NV_MOTION_VEIL_K)
 // Abertura da PAGINA de secoes do detalhe. MEDIDO na folha do app web:
 // `.series-detail-shell.detail-scrolled .series-detail-backdrop` vai a
 // `opacity: 0.15` em 0.8s cubic-bezier(0.4, 0, 0.2, 1). exp(-3.8*0.8) = 0.05,

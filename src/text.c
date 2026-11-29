@@ -274,6 +274,11 @@ enum { PESO_REGULAR, PESO_MEDIUM, PESO_BOLD,
        // Numeral fino do relogio da tela de descanso (descanso.c). Sem o
        // arquivo cai no Regular da familia.
        PESO_FINO };
+#define PESO_UI_400 PESO_REGULAR
+#define PESO_UI_500 PESO_MEDIUM
+#define PESO_UI_700 PESO_BOLD
+#define PESO_UI(peso) PESO_UI_(peso)
+#define PESO_UI_(peso) PESO_UI_##peso
 static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { NV_FT_TITULO1,  PESO_BOLD   },   // titulo do filme na tela de detalhe
   // ERA PESO_REGULAR, pelo cabecalho espacado da pagina de titulo do app da
@@ -285,10 +290,10 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { NV_FT_TITULO2,  PESO_BOLD    },  // .library-page-title e estados vazios
   { NV_FT_TITULO3,  PESO_BOLD   },   // nome dentro do card destaque
   { NV_FT_HEADLINE, PESO_MEDIUM },   // cabecalho de fileira
-  { NV_FT_BODY,     PESO_MEDIUM },   // rotulo de botao, titulo de episodio
+  { NV_TXT_ROW_SIZE, PESO_UI(NV_TXT_ROW_WEIGHT) }, // rotulo de botao, titulo de episodio
   { NV_FT_CALLOUT,  PESO_MEDIUM },   // linha de genero
   { NV_FT_CAPTION,  PESO_REGULAR },  // sinopse, texto corrido
-  { NV_FT_CAPTION2, PESO_REGULAR },  // creditos, datas, rotulos
+  { NV_TXT_BODY_SIZE, PESO_UI(NV_TXT_BODY_WEIGHT) }, // creditos, datas, rotulos
   // Abaixo do minimo de 23px que o tvOS estabelece para TEXTO — mas isto nao e
   // texto para ler, e um selo de classificacao indicativa, que no aparelho tem
   // mesmo o tamanho de um icone.
@@ -338,7 +343,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { NV_TOP10_NUM_CORPO, PESO_BOLD },   // numeral do Top 10 da Dinamica
   // Escala das ilhas (text.h). 600 e 800 claros sobre o vidro escuro vao para
   // Bold pela regra optica escrita acima; 400 fica Regular.
-  { NV_FT_SHEET_BODY * 20 / 13, PESO_BOLD }, // TXT_ILHA_TITULO
+  { NV_TXT_DISPLAY_SIZE, PESO_UI(NV_TXT_DISPLAY_WEIGHT) }, // TXT_ILHA_TITULO
   { 22, PESO_BOLD    },   // TXT_ILHA_SECAO
   { 24, PESO_BOLD    },   // TXT_ILHA_NOME
   { 24, PESO_REGULAR },   // TXT_ILHA_CORPO
@@ -381,7 +386,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 22, PESO_REGULAR },   // TXT_AJ_TEXTO: texto corrido dos modais (20/400)
   { 25, PESO_BOLD    },   // TXT_AJ_NOME: botao e nome forte (24/600)
   // Escala do player no Glass UI (text.h, TXT_G*), na mesma ordem do enum.
-  { 14, PESO_BOLD    },   // TXT_G14B
+  { NV_TXT_MIN_SIZE, PESO_UI(NV_TXT_MIN_WEIGHT) }, // TXT_G14B
   { 16, PESO_BOLD    },   // TXT_G16B
   { 18, PESO_REGULAR },   // TXT_G18R
   { 18, PESO_MEDIUM  },   // TXT_G18M
@@ -392,10 +397,10 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 22, PESO_MEDIUM  },   // TXT_G22M
   { 23, PESO_BOLD    },   // TXT_G23B
   { 26, PESO_BOLD    },   // TXT_G26B
-  { 28, PESO_BOLD    },   // TXT_G28B
+  { NV_TXT_TITLE_SIZE, PESO_UI(NV_TXT_TITLE_WEIGHT) }, // TXT_G28B
   { 30, PESO_BOLD    },   // TXT_G30B
   { 30, PESO_MEDIUM  },   // TXT_G30M
-  { 52, PESO_BOLD    },   // TXT_G52B
+  { NV_TXT_HERO_SIZE, PESO_UI(NV_TXT_HERO_WEIGHT) }, // TXT_G52B
   // Registro do app (text.h, TXT_MONO* e TXT_LOG*), na mesma ordem do enum.
   { 18, PESO_MONO_R  },   // TXT_MONO18
   { 18, PESO_MONO_B  },   // TXT_MONO18B
@@ -457,7 +462,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 28, PESO_BOLD    },   // TXT_V3_INSP_B
   { 26, PESO_BOLD   },   // TXT_DET_META_FORTE (meta fica em 26)
   { 26, PESO_MEDIUM },   // TXT_DET_META_GEN
-  { 25, PESO_MEDIUM },   // TXT_TV_ROTULO: item da barra Apple TV (25/500)
+  { NV_TXT_ROW_SIZE, PESO_UI(NV_TXT_ROW_WEIGHT) }, // TXT_TV_ROTULO: item da barra Apple TV (25/500)
   { 24, PESO_BOLD   },   // TXT_TV_SECAO: "STREAMING" em caixa alta (24/700)
   { 24, PESO_REGULAR },  // TXT_HERO_SIN_GRANDE
   { 19, PESO_REGULAR }, { 21, PESO_REGULAR }, { 22, PESO_REGULAR }, { 23, PESO_REGULAR },

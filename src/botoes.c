@@ -96,9 +96,10 @@ int botao_superficie(GfxRect r, float foco, float a) {
 
 void botao_pilula(GfxRect r, const char *rotulo, const char *icone,
                   float foco, int primario, int alinhar, float a) {
-  float fr, fg, fb, ti = botao_cor_foco(&fr, &fg, &fb);
+  float fr, fg, fb;
+  ajustes_acento(&fr, &fg, &fb);
   int emFoco = foco >= 0.5f;
-  int c = emFoco ? (int)(ti * 255.0f + 0.5f) : BT_TEXTO_REP;
+  unsigned tinta = emFoco ? ajustes_tinta_preenchimento(18, 255) : GFX_CINZA_RGB(BT_TEXTO_REP);
   int vidro = ajustes_vidro();
   float raio = 0.5f;
   TxtLinha l;
@@ -109,19 +110,22 @@ void botao_pilula(GfxRect r, const char *rotulo, const char *icone,
     if (vidro) gfx_vidro_painel_sem_aro(r, raio, 0.55f, a);
     else gfx_cor(r, raio, BT_REP_R, BT_REP_G, BT_REP_B, a);
     plrui_pilula_foco(r, foco * a);
-    c = emFoco ? plrui_tinta() : BT_TEXTO_REP;
   } else if (vidro) {
     // O mesmo vidro nos dois tamanhos: a hierarquia continua sendo a altura
     // (72 x 56) e a lavagem do realce so vai no primario. O foco e a pilula
     // cheia no realce (branca no tema padrao) com a tinta que contrasta.
-    if (primario) c = botao_superficie(r, foco, a);
+    if (primario) {
+      int cinza = botao_superficie(r, foco, a);
+      tinta = layout_desktop_ativo() ? GFX_CINZA_RGB(cinza) : gfx_vidro_tinta_rgb(foco);
+    }
     else {
       gfx_vidro_painel(r, 0.5f, 0.55f, a);
       vidroFoco(r, foco, a);
-      c = gfx_vidro_tinta(foco);
+      tinta = gfx_vidro_tinta_rgb(foco);
     }
   } else if (primario) {
     botao_superficie(r, foco, a);
+    if (emFoco && layout_desktop_ativo()) tinta = GFX_CINZA_RGB(ajustes_tinta_foco());
   } else {
     botao_luz(r, foco, a);
     // O miolo so existe na medida do foco; em repouso e o contorno. A
@@ -137,34 +141,35 @@ void botao_pilula(GfxRect r, const char *rotulo, const char *icone,
       gfx_anel(r, raio, 1.5f, 1, 1, 1, 0.22f * (1.0f - foco) * a);
   }
 
-  l = txt_linha(TXT_DET_BOTAO, rotulo, c, c, c, 255);
+  l = txt_linha(TXT_DET_BOTAO, rotulo, GFX_RGB_BYTES(tinta), 255);
   grupo = (float)l.w + temIcone * (BOTAO_ICONE + BOTAO_ICONE_GAP);
   x0 = alinhar ? r.x + padx : r.x + (r.w - grupo) * 0.5f;
   if (temIcone > 0.0f) {
-    float ic = (float)c / 255.0f;
     GfxRect ig = { x0, r.y + (r.h - BOTAO_ICONE) * 0.5f, BOTAO_ICONE, BOTAO_ICONE };
-    gfx_icone(ig, icone, ic, ic, ic, a);
+    gfx_icone(ig, icone, GFX_RGB_NORMALIZADO(tinta), a);
     x0 += BOTAO_ICONE + BOTAO_ICONE_GAP;
   }
   txt_desenhar_alpha(l, x0, r.y + (r.h - (float)l.h) * 0.5f, a);
 }
 
 void botao_disco(GfxRect r, const char *icone, float foco, float a) {
-  float fr, fg, fb, ti = botao_cor_foco(&fr, &fg, &fb);
-  float ic = foco >= 0.5f ? ti : 1.0f;
+  float fr, fg, fb;
+  ajustes_acento(&fr, &fg, &fb);
+  unsigned tinta = GFX_CINZA_RGB(255);
   int vidro = ajustes_vidro();
   // O glifo mede um terco do disco — proporcao medida no aparelho (detail.h,
   // NV_DETW2_CIRC_GLIFO).
   float g = r.w * 0.333f;
   GfxRect ig = { r.x + (r.w - g) * 0.5f, r.y + (r.h - g) * 0.5f, g, g };
   if (vidro) {
-    ic = foco >= 0.5f ? (float)gfx_vidro_tinta(foco) / 255.0f : 1.0f;
+    if (foco >= 0.5f) tinta = gfx_vidro_tinta_rgb(foco);
     gfx_vidro_painel(r, 0.5f, 0.55f, a);
     vidroFoco(r, foco, a);
   } else {
+    if (foco >= 0.5f) tinta = ajustes_tinta_preenchimento(18, 255);
     botao_luz(r, foco, a);
     gfx_cor(r, 0.5f, anim_mistura(BT_REP_R, fr, foco),
             anim_mistura(BT_REP_G, fg, foco), anim_mistura(BT_REP_B, fb, foco), a);
   }
-  gfx_icone(ig, icone, ic, ic, ic, a);
+  gfx_icone(ig, icone, GFX_RGB_NORMALIZADO(tinta), a);
 }
