@@ -248,6 +248,22 @@ int main(void) {
     assert(dvr_cancelar("ch_esp", tCancel) == 1);
     assert(dvr_agendado("ch_esp", tCancel) == 0);
 
+    // Rebooking a cancelled slot must reuse that row: a duplicate pending row
+    // used to make dvr_passo attach the capture/error to the cancelled row.
+    time_t tRebook = 1700000000;
+    assert(dvr_agendar("ch_sem", "Sem sinal", "Reagendado", tRebook, tRebook + 10, 2) == 1);
+    assert(dvr_cancelar("ch_sem", tRebook) == 1);
+    assert(dvr_agendar("ch_sem", "Sem sinal", "Reagendado", tRebook, tRebook + 10, 2) == 1);
+    gAgora = tRebook;
+    dvr_passo();
+    {
+        DvrAgendamento ags[8];
+        int na = dvr_listar_agendados(ags, 8), rebookRows = 0;
+        for (int i = 0; i < na; i++)
+            if (!strcmp(ags[i].canalId, "ch_sem") && ags[i].ini == tRebook) rebookRows++;
+        assert(rebookRows == 1);
+    }
+
     // Run capture #1
     gAgora = t1;
     dvr_passo();
