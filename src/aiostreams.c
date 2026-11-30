@@ -734,7 +734,7 @@ int aio_parse_sync_resolve(const char *json, AioSyncResolveResult *out) {
     }
   }
   if (nErr) out->resolved = 0;
-  snprintf(out->summary, sizeof out->summary, "%d%s", out->count, nErr ? " com erros" : "");
+  snprintf(out->summary, sizeof out->summary, "%d", out->count);
   out->ok = 1;
   return 1;
 }
