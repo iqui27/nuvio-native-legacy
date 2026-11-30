@@ -44,6 +44,7 @@
 #include <strings.h>
 #include <ctype.h>
 #include <time.h>
+#include <stdatomic.h>
 
 int rede_aio_sessao_definir(const char *escopo, const char *url, const char *valor, int maxAgeSeg);
 int rede_aio_sessao_cabecalho(const char *escopo, const char *url, char *dst, size_t n);
@@ -240,7 +241,8 @@ static int authMode, searchNeedsAuth, pendingSessionUpgrade;
 static char buscaTermo[128];
 static AddonAioRequest histCache[10];
 static int histCount, histSel = -1;
-static int nuvioSyncState, nuvioSyncBusy;
+static int nuvioSyncState;
+static atomic_int nuvioSyncBusy;
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static int ocupado, entregue, entregaInstalar, entregaOp;
@@ -1065,7 +1067,7 @@ static void *nuvioSyncThread(void *arg) {
   }
   pthread_mutex_lock(&trava);
   nuvioSyncState = ok ? 1 : 2;
-  nuvioSyncBusy = 0;
+  atomic_fetch_sub_explicit(&nuvioSyncBusy, 1, memory_order_seq_cst);
   pthread_mutex_unlock(&trava);
   free(payload);
   return NULL;
@@ -1103,10 +1105,10 @@ static void guardarInstalacao(void) {
     char *copy = nb ? strdup(nb) : NULL;
     jsw_livre(&nw);
     if (copy) {
-      nuvioSyncBusy = 1;   // a trava ja esta tomada pelo chamador (aioui_atualizar)
+      atomic_fetch_add_explicit(&nuvioSyncBusy, 1, memory_order_seq_cst);
       pthread_t nt;
       if (pthread_create(&nt, NULL, nuvioSyncThread, copy)) {
-        nuvioSyncBusy = 0;
+        atomic_fetch_sub_explicit(&nuvioSyncBusy, 1, memory_order_seq_cst);
         free(copy);
       } else pthread_detach(nt);
     }
