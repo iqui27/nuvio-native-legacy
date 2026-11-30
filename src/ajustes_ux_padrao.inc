@@ -396,7 +396,7 @@
   1, 1, 1, // bufferDataLocal/ramOverlayLocal/ramGreenLocal: Desligado
   0, // bufferRamReduzLocal: Ligado (reducao automatica mantem a protecao)
   0, // heroListaLocal: 10 titulos no carrossel do destaque (#797)
-  0, // showSkipCenaLocal: desligado (#342)
+  1, // showSkipCenaLocal (#342)
   1, // personalizacaoDoPerfilPrincipalLocal: Desligado (#679) — opt-in
 
   1, // legendaEvitarSdhLocal: Desligado (V_LIGA 1)
@@ -426,4 +426,6 @@
   0, // Sessao pelo celular: acao, sem valor
   0, /* Nuvio Casa, use a helper: On */
   1, /* Nuvio Casa, help other TVs: Off */
+  VIDEO_LEG_FUNDO_OPAC_PADRAO, /* leg1FundoOpacLocal: player.txt */
+  VIDEO_LEG_ESPACO_PADRAO, /* leg1EspacoLocal: player.txt */
   0, /* Configurar um servidor · Guiado: acao */
