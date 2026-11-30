@@ -421,7 +421,12 @@ static void farolPendLimpar(void) {
   farolPendT = farolPendE = 0;
 }
 
+// A trava ja segurou o alvo explicito (cwTocar*/cena) desta ficha: o proximo
+// pedido da propria ficha descarta esse alvo. Cena nova zera junto.
+static int travaSegurouAlvo;
+
 static void cenaPainelLimpar(void) {
+  travaSegurouAlvo = 0;
   cenaPainelT = cenaPainelE = 0;
   cenaPainelCiclo = 0;
   cenaPainelImdb[0] = 0;
@@ -7861,7 +7866,6 @@ void app_atualizar(float dt, Uint32 agora) {
     int doInicio = detail_pediu_do_inicio();
     int pedidoUsuario = detail_pedido_usuario_pendente();
     int querTocar = detail_pediu_reproduzir() || doInicio;
-    static int travaSegurouAlvo;   // a trava segurou o episodio de cwTocar*/cena
     if (pedidoUsuario) {
       // Pedido da propria ficha (Reproduzir/do inicio): uma folha de espera
       // dispensada nao deixa resquicio — o episodio gravado em cwTocar* (ou o
