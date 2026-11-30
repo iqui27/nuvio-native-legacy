@@ -69,6 +69,10 @@ def achados_rotulo(txt):
         varredura.RE_DESENHO, varredura.RE_NAO_E_TELA, "x.c")
 assert achados_rotulo('snprintf(b, n, "remover %s", ling_nome(c));')
 assert not achados_rotulo('printf("return x %s", ling_nome(c));')
+assert not achados_rotulo('snprintf(b, n, "%s %s", "[fonte-cdn]", ling_nome(c));')
+assert not achados_rotulo('snprintf(b, n, "%s %s", "[voltafonte-x]", ling_nome(c));')
+assert not achados_rotulo('snprintf(b, n, "%s %s", u8"[abrir-diag]", ling_nome(c));')
+assert achados_rotulo('snprintf(b, n, "%s %s", "[outro]", ling_nome(c));')
 assert "return" in varredura.contexto("// don't\nif (x) {\nreturn \"abc\"", len("// don't\nif (x) {\nreturn \"abc\""))
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
 print("ok  vírgulas em subscrito/inicializador e comentários não mudam o contexto")
@@ -311,6 +315,9 @@ def teste_formato_composto_contexto_lexico(tmp):
         "  // txt_linha(TXT_X, ling_nome(c));\n"
         '  static const char *exemplo = "ling_nome(c)";\n'
         '  snprintf(id, n, "%s %s", "[abrir-diag]", ling_nome(c));\n'
+        '  snprintf(id, n, "%s %s", u8"[tocar-diag]", ling_nome(c));\n'
+        '  snprintf(id, n, "%s %s", "[fonte-cdn]", ling_nome(c));\n'
+        '  snprintf(id, n, "%s %s", "[voltafonte-x]", ling_nome(c));\n'
         "}\n")
     alvo.write_text(bruto, encoding="utf-8")
     base = commit_fixture(repo)
@@ -326,6 +333,32 @@ def teste_formato_composto_contexto_lexico(tmp):
     st, _dt, detail = audit(repo, base)
     assert st == "PASS", f"id compacto/comentário não podem reprovar o gate:\n{detail}"
     print("ok  formato composto: inicializador, parênteses espaçados, id e comentário")
+
+
+def teste_isencao_literal_diagnostico(tmp):
+    repo = novo_repo(tmp)
+    alvo = repo / "src/tags_diagnostico.inc"
+    base_txt = "static void registrar(void (*anotar)(const char *, const char *)) {\n}\n"
+    alvo.write_text(base_txt, encoding="utf-8")
+    base = commit_fixture(repo)
+    isento = base_txt.replace(
+        "{\n}",
+        "{\n"
+        '  anotar("[fonte-cdn]", "Texto em português");\n'
+        '  anotar("[voltafonte-x]", "Outro texto em português");\n'
+        '  anotar(u8"[abrir-diag]", "Terceiro texto em português");\n'
+        '  anotar("[tocar-diag]", "Quarto texto em português");\n'
+        "}")
+    alvo.write_text(isento, encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "PASS", f"tags literais de diagnóstico reprovaram a passagem de literais:\n{detail}"
+    assert "Texto em português" not in detail, detail
+
+    alvo.write_text(isento.replace('"[fonte-cdn]"', '"[outro]"', 1), encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "FAIL", f"tag fora da lista de isenções passou na passagem de literais:\n{detail}"
+    assert "Texto em português" in detail, detail
+    print("ok  isenções literais: mesma lista vale na passagem de literais")
 
 
 def teste_i18n_de_irmao_nao_cobre_argumento_cru(tmp):
@@ -479,6 +512,7 @@ with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_rotulo_em_formato_composto_exige_i18n(os.path.join(tmp, "composto"))
     teste_concatenacao_compacta_exige_i18n(os.path.join(tmp, "compacta"))
     teste_formato_composto_contexto_lexico(os.path.join(tmp, "composto-lexico"))
+    teste_isencao_literal_diagnostico(os.path.join(tmp, "tag-literal"))
     teste_i18n_de_irmao_nao_cobre_argumento_cru(os.path.join(tmp, "composto-irmaos"))
     teste_copia_anterior_nao_isenta_formato_seguinte(os.path.join(tmp, "copia-seguinte"))
     teste_path_unicode_modificado(os.path.join(tmp, "unicode"))
