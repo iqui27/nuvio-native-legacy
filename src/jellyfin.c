@@ -1086,8 +1086,8 @@ int jf_indice(const JfConta *c, RedeJob *job, int inicio, int limite, long long 
         int n = jf_indice_biblioteca(c, job, tok, pular, resto, desde, x, &subTotal);
         if (n < 0) return n;
         somaVistos += n;
+        somaTotal += subTotal;
       }
-      somaTotal += subTotal;
     }
     tok = sep ? sep + 1 : NULL;
   }
@@ -2057,6 +2057,7 @@ static void jfi_esquecer(JfInst *I) {
   dados_apagar(nome);
   srvidx_apagar(perfis_ativo(), I->idxTipo);
   srvvisto_apagar(perfis_ativo(), I->idxTipo);
+  srvvisto_apagar_tag(perfis_ativo(), I->idxTipo, I->idxTag);
   servidores_cache_apagar(perfis_ativo(), I->tipo == JF_TIPO_EMBY ? 2 : 1);
   I->nVistoPend = 0; I->nEpDesm = 0; I->nUltImport = 0; I->nVistoLocal = 0;
   apagarSegredo(&I->conta, sizeof I->conta);
@@ -2696,8 +2697,16 @@ static void indexar(JfInst *I, const Tarefa *t, RedeJob *j, const JfConta *c, co
           ultImportRegistrarLocked(I, nv->item, 1, agoraImp);
         } else if (old && old->visto) {
           ultImportRegistrarLocked(I, nv->item, 0, agoraImp);
-          if (nv->imdb[0])
-            cat_historico_definir_tempo(nv->imdb, nv->tipo == 's' ? "series" : "movie", 0, agoraWall);
+          if (nv->imdb[0]) {
+            // Nao apaga o historico local quando outro servidor ainda marca o
+            // titulo como visto (este indice pertence so a esta instancia).
+            SrvAchado oa;
+            const char *tp = nv->tipo == 's' ? "series" : "movie";
+            int outro = (I->tipo != JF_TIPO_JELLYFIN && jellyfin_tem(nv->imdb, tp, &oa) && oa.visto) ||
+                        (I->tipo != JF_TIPO_EMBY && emby_tem(nv->imdb, tp, &oa) && oa.visto) ||
+                        (plex_tem(nv->imdb, tp, &oa) && oa.visto);
+            if (!outro) cat_historico_definir_tempo(nv->imdb, tp, 0, agoraWall);
+          }
         }
       }
       if (incremental) {
@@ -3199,9 +3208,10 @@ static int jfi_marcar_visto(JfInst *I, const char *id, const char *tipo,
   agora = agoraMs();
   ms = (long long)time(NULL) * 1000LL;
   if (pares && n > 0) {
+    // Serie so-no-servidor (fora do indice local): as marcas entram no diario
+    // pelo imdb; sincronizam quando o item aparecer no indice.
     k = idxAcharLocked(I, id, "series", NULL, 0, NULL, NULL);
-    if (k < 0) { pthread_mutex_unlock(&I->trava); return 0; }
-    copiar(serieItem, sizeof serieItem, I->idx.v[k].item);
+    if (k >= 0) copiar(serieItem, sizeof serieItem, I->idx.v[k].item);
     for (int i = 0; i < n; i++) {
       SrvVistoEnt ent = {0};
       int t = pares[i].temporada, ep = pares[i].episodio;
