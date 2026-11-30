@@ -2824,6 +2824,11 @@ static int limita(int op, int v);
 // 2.1: sessao de edicao dos ajustes de OUTRO perfil (ver ajustes_edicao_iniciar).
 static int edPerfil;
 static int edSalvo[AJ_N];   // os valores do perfil ativo enquanto valor[] e do outro
+// Heranca do principal em valor[]: o arquivo do perfil continua com os valores
+// proprios em herdadoBase; so uma troca explicita daquela chave retira a mascara.
+static int herdPerfil = -1;
+static char herdado[AJ_N];
+static int herdadoBase[AJ_N];
 // Durante a edicao, mudar ajuste nao e mudanca do perfil ativo: nada vai para a
 // pendencia dele (gravar() marca a do perfil editado).
 static void protegerLocais(void) { if (!edPerfil) sync_proteger_ajustes_locais(); }
@@ -3748,7 +3753,11 @@ int ajustes_personalizacao_do_principal(void) { return lig(AJ_AJUSTES_DO_PRINCIP
 // sao lidos do disco (ou do valor[] quando o principal e o ativo e a memoria
 // e a verdade). Ler o valor[] global aqui sem esse cuidado devolvia o padrao
 // recem-posto por ajustes_perfil_padrao e a heranca nunca acontecia.
-static void ajustes_complementar_do_principal(int perfil, int *v, char *tem) {
+static int ajHerdaChaveLocal(int i) {
+  return i != AJ_AJUSTES_DO_PRINCIPAL && dePerfil(i) && somenteDesteAparelho(i);
+}
+static void ajustes_complementar_do_principal_marcar(int perfil, int *v, char *tem,
+                                                     char *herdado, int *base) {
   int pri[AJ_N], i;
   char ptem[AJ_N];
   if (perfil <= 0 || perfil == perfis_principal()) return;
@@ -3761,8 +3770,39 @@ static void ajustes_complementar_do_principal(int perfil, int *v, char *tem) {
   { int priLig = ptem[AJ_AJUSTES_DO_PRINCIPAL] && pri[AJ_AJUSTES_DO_PRINCIPAL] == 0;
     int secLig = tem[AJ_AJUSTES_DO_PRINCIPAL] && v[AJ_AJUSTES_DO_PRINCIPAL] == 0;
     if (!priLig && !secLig) return; }
+  for (i = 0; i < AJ_N; i++) {
+    if (!ajHerdaChaveLocal(i)) continue;
+    if (herdado && !herdado[i]) { herdado[i] = 1; if (base) base[i] = v[i]; }
+    v[i] = pri[i]; tem[i] = 1;
+  }
+}
+static void ajustes_complementar_do_principal(int perfil, int *v, char *tem) {
+  ajustes_complementar_do_principal_marcar(perfil, v, tem, NULL, NULL);
+}
+static void ajustes_heranca_aplicar_ativo(void) {
+  int hv[AJ_N], hb[AJ_N], i;
+  char htem[AJ_N], hm[AJ_N];
+  int perfil = perfis_ativo();
+  if (perfil <= 0 || perfil == perfis_principal() || valor[AJ_AJUSTES_DO_PRINCIPAL] != 0) return;
+  memcpy(hv, valor, sizeof hv);
+  memset(htem, 1, sizeof htem);
+  memset(hm, 0, sizeof hm);
+  memset(hb, 0, sizeof hb);
+  ajustes_complementar_do_principal_marcar(perfil, hv, htem, hm, hb);
+  herdPerfil = perfil;
+  for (i = 0; i < AJ_N; i++) {
+    if (!hm[i]) continue;
+    if (!herdado[i]) herdadoBase[i] = valor[i];
+    herdado[i] = 1;
+    valor[i] = hv[i];
+  }
+}
+static void ajustes_heranca_restaurar_base(void) {
+  int i;
   for (i = 0; i < AJ_N; i++)
-    if (dePerfil(i) && somenteDesteAparelho(i) && !tem[i]) { v[i] = pri[i]; tem[i] = 1; }
+    if (herdado[i]) valor[i] = herdadoBase[i];
+  memset(herdado, 0, sizeof herdado);
+  memset(herdadoBase, 0, sizeof herdadoBase);
 }
 int ajustes_foco_acento(void) { return lig(AJ_FOCO_ACENTO); }
 float ajustes_vidro_opacidade(void) {
@@ -7640,9 +7680,10 @@ static int perfilGravarVetor(int perfil, const int *v) {
   free(anterior);
   p = (size_t)snprintf(buf, sizeof buf, "bibliotecaFonteEscolhidaLocal %d\n", fonteEscolhida);
   for (i = 0; i < AJ_N; i++) {
-    int k;
+    int k, val;
     if (!dePerfil(i)) continue;
-    k = snprintf(buf + p, sizeof buf - p, "%s %d\n", CHAVE[i], v[i]);
+    val = perfil == herdPerfil && herdado[i] ? herdadoBase[i] : v[i];
+    k = snprintf(buf + p, sizeof buf - p, "%s %d\n", CHAVE[i], val);
     if (k < 0 || (size_t)k >= sizeof buf - p) return 0;
     p += (size_t)k;
   }
@@ -7701,13 +7742,19 @@ void ajustes_perfil_guardar(int perfil) {
 
 int ajustes_perfil_restaurar(int perfil) {
   int v[AJ_N], i, mudou = 0;
-  char tem[AJ_N];
+  char tem[AJ_N], hm[AJ_N];
+  int hb[AJ_N];
   if (perfil <= 0) return 0;
   // As listas e a regex do auto-play (#202) seguem o perfil do mesmo jeito.
   fonteregra_perfil_restaurar(perfil);
   memcpy(v, valor, sizeof v);
   int existe = perfilLerVetor(perfil, v, tem);
-  ajustes_complementar_do_principal(perfil, v, tem);
+  memset(hm, 0, sizeof hm);
+  memset(hb, 0, sizeof hb);
+  ajustes_complementar_do_principal_marcar(perfil, v, tem, hm, hb);
+  herdPerfil = perfil;
+  memcpy(herdado, hm, sizeof herdado);
+  memcpy(herdadoBase, hb, sizeof herdadoBase);
   if (!tem[AJ_MENU_TOPO]) { v[AJ_MENU_TOPO] = 0; tem[AJ_MENU_TOPO] = 1; }
   if (!tem[AJ_DET_TOPO]) { v[AJ_DET_TOPO] = 0; tem[AJ_DET_TOPO] = 1; }
   if (!tem[AJ_ABAS_ESTILO]) { v[AJ_ABAS_ESTILO] = 0; tem[AJ_ABAS_ESTILO] = 1; }
@@ -11749,17 +11796,32 @@ static int definirValorDireto(int op, int novo) {
   if (op == AJ_TEX_MB) memoriaEscolhida = 1;
   if (op == AJ_SALVOS_DEST) bibliotecaFonteEscolhida = 1;
   // Heranca roda na leitura (ajustes_complementar_do_principal): ligar ou
-  // desligar nao sobrescreve os ajustes salvos deste perfil.
-  valor[op] = novo;
+  // desligar nao sobrescreve os ajustes salvos deste perfil. Mexer numa chave
+  // herdada a tira da heranca; as demais continuam seguindo o principal.
+  { int herdadoAntes = op >= 0 && op < AJ_N ? herdado[op] : 0;
+    if (op != AJ_AJUSTES_DO_PRINCIPAL && perfis_ativo() == herdPerfil && op >= 0 && op < AJ_N)
+      herdado[op] = 0;
+    valor[op] = novo;
   if (op == AJ_ASS_MOTOR) assMotorPublicar();
   if (op == AJ_FAROL_AVISOS) farolAvisosPublicar();
   if (novo == 0) notaLigarPar(op);
   { int ok; ajOrigem = ajOrigemDireto; ok = gravar(); ajOrigem = 0;
     if (!ok) {
       valor[op] = antes; valor[AJ_LEG2_POSICAO] = posicaoAntes; memoriaEscolhida = memoriaAntes; bibliotecaFonteEscolhida = bibliotecaAntes;
+      if (op >= 0 && op < AJ_N) herdado[op] = herdadoAntes;
       if (op == AJ_ASS_MOTOR) assMotorPublicar();
       if (op == AJ_FAROL_AVISOS) farolAvisosPublicar();
-      return 0; } }
+      return 0; } } }
+  if (op == AJ_AJUSTES_DO_PRINCIPAL) {
+    if (novo == 0) ajustes_heranca_aplicar_ativo();
+    else ajustes_heranca_restaurar_base();
+    aplicarIdioma(AJ_LEG_LINGUA);
+    aplicarIdioma(AJ_LEG_LINGUA2);
+    aplicarIdioma(AJ_AUD_LINGUA);
+    aplicarIdioma(AJ_AUD_LINGUA2);
+    gfx_escala_ui_definir(ajustes_tamanho_ui());
+    gfx_escala_txt_definir(ajustes_escala_texto());
+  }
   if ((op == AJ_DV_MKV || op == AJ_DV7 || op == AJ_DV7_MAPPING) && antes != 0 && novo == 0) video_dv_guard_reiniciar();
   if (op == AJ_LIVETV_SUGERIR) guia_sugestoes_mudaram();
   if (op == AJ_LIVETV_AGRUPAR) guia_reordenar();
