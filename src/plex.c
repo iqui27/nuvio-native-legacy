@@ -2679,11 +2679,12 @@ static void indexar(const Tarefa *t, RedeJob *j, const PxConta *c, const PxBibli
       } while (inicio < total && novo.n < SRVIDX_MAX);
     }
     if (e != PX_OK) break;
+    char desmImdb[64][12]; char desmTipo[64]; int nDesm = 0;
+    long long agoraWall = (long long)time(NULL) * 1000LL;
     pthread_mutex_lock(&trava);
     if (!aindaVale(t, j) || strcmp(tag, idxTag)) e = PX_ERR_CANCELADO;
     else {
       unsigned long long agoraImp = agoraMs();
-      long long agoraWall = (long long)time(NULL) * 1000LL;
       for (int qi = 0; qi < novo.n; qi++) {
         SrvIdxItem *nv = &novo.v[qi];
         unsigned char pendV = 0;
@@ -2732,6 +2733,13 @@ static void indexar(const Tarefa *t, RedeJob *j, const PxConta *c, const PxBibli
     }
     snapSeq = vistoSeq;
     pthread_mutex_unlock(&trava);
+    for (int di = 0; di < nDesm; di++) {
+      SrvAchado oa;
+      const char *tp = desmTipo[di] == 's' ? "series" : "movie";
+      int outro = (jellyfin_tem(desmImdb[di], tp, &oa) && oa.visto) ||
+                  (emby_tem(desmImdb[di], tp, &oa) && oa.visto);
+      if (!outro) cat_historico_definir_tempo(desmImdb[di], tp, 0, agoraWall);
+    }
     srvidx_limpar(&novo);
     if (e != PX_OK) break;
     printf("[plex] index: %d title(s), %s pass\n", nAtual, incremental ? "incremental" : "full");
@@ -3025,7 +3033,7 @@ static void *trabalharRel(void *u) {
           removidoSemItem = 1;
         }
         if (e >= 0 && ent.item[0]) e = px_marcar_visto(&c, j, ent.item, ent.visto);
-        else if (removidoSemItem) e = PX_OK;
+        else if (removidoSemItem) e = PX_ERR_HTTP; // item ainda nao indexado: mantem na fila para a proxima indexacao
         pthread_mutex_lock(&trava);
         vistoEmVoo = 0;
         int atualizadoNaRam = 0;
