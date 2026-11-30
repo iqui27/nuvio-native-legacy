@@ -93,25 +93,37 @@ const SUBTIPOS_ACAO = new Set([
 
 const BASE_NUVIO_KB = [
   {
-    chaves: ["vai tocar", "verde", "fonte", "stream", "cache", "debrid"],
+    chaves: ["ready to play", "listo para reproducir", "vai tocar", "verde", "fonte", "stream", "cache", "debrid"],
     titulo: "Vai Tocar & Qualidade das Fontes",
     corpo: "O selo Vai Tocar analisa as fontes antes do Play. Ponto verde indica fonte em cache pronta para tocar na hora em 4K, HDR/Dolby Vision e Atmos.",
     tags: ["Vai Tocar", "Debrid", "Add-ons"],
     sugestoes: ["Explicar Dolby Vision", "Abrir diagnostico", "Como funcionam os add-ons?"],
+    en: ["Ready to Play and source quality", "The Ready to Play badge checks sources before playback. A green dot marks a cached source that can play right away in 4K, HDR/Dolby Vision and Atmos.",
+      ["Ready to Play", "Debrid", "Add-ons"], ["Explain Dolby Vision", "Open diagnostics", "How do add-ons work?"]],
+    es: ["Listo para reproducir y calidad de las fuentes", "El sello Listo para reproducir analiza las fuentes antes de reproducir. El punto verde indica una fuente en caché lista para reproducirse en 4K, HDR/Dolby Vision y Atmos.",
+      ["Listo para reproducir", "Debrid", "Complementos"], ["Explicar Dolby Vision", "Abrir diagnóstico", "¿Cómo funcionan los complementos?"]],
   },
   {
-    chaves: ["ilha", "relogio", "central", "segurar", "ch+", "atalho", "botao"],
+    chaves: ["clock island", "isla del reloj", "ilha", "relogio", "central", "segurar", "ch+", "atalho", "botao"],
     titulo: "Ilha do Relógio & Segurar CH+",
     corpo: "Toque curto no CH+/Azul abre a Ilha do Relógio com a aba Sense em primeiro. Segurar CH+ chama o Nuvio Sense ouvindo na hora, com atalho para a Central de Controle.",
     tags: ["Ilha", "Nuvio Sense", "Central"],
     sugestoes: ["Abrir Central de Controle", "Desligar Dolby Vision", "O que o Sense resolve sozinho?"],
+    en: ["Clock Island and holding CH+", "Press CH+ or the blue button to open Clock Island with the Sense tab first. Hold CH+ to start speaking to Nuvio Sense, with a shortcut to Control Center.",
+      ["Clock Island", "Nuvio Sense", "Control Center"], ["Open Control Center", "Disable Dolby Vision", "What can Sense fix automatically?"]],
+    es: ["Isla del Reloj y mantener pulsado CH+", "Pulsa CH+ o el botón azul para abrir la Isla del Reloj con la pestaña Sense primero. Mantén pulsado CH+ para hablar con Sense y acceder al Centro de control.",
+      ["Isla del Reloj", "Nuvio Sense", "Centro de control"], ["Abrir Centro de control", "Desactivar Dolby Vision", "¿Qué puede resolver Sense automáticamente?"]],
   },
   {
-    chaves: ["lista", "categoria", "salvos", "salvar"],
+    chaves: ["custom list", "guardados", "lista", "categoria", "salvos", "salvar"],
     titulo: "Listas e Categorias Personalizadas",
     corpo: "Você pode criar categorias próprias nos Salvos dizendo por voz, como 'Cria uma lista Terror Anos 80'. O Sense cria a lista, adiciona títulos e oferece Desfazer em 1 clique.",
     tags: ["Salvos", "Listas", "Desfazer"],
     sugestoes: ["Cria uma lista de ficção", "Mostra filmes curtos", "Abrir Salvos"],
+    en: ["Custom lists and categories", "Create your own categories in Saved by voice, for example, 'Create a list of 80s horror'. Sense creates the list, adds titles and offers Undo in one click.",
+      ["Saved", "Lists", "Undo"], ["Create a science fiction list", "Show short movies", "Open Saved"]],
+    es: ["Listas y categorías personalizadas", "Crea categorías en Guardados por voz, por ejemplo, 'Crea una lista de terror de los años 80'. Sense crea la lista, añade títulos y permite deshacerla con un clic.",
+      ["Guardados", "Listas", "Deshacer"], ["Crea una lista de ciencia ficción", "Muestra películas cortas", "Abrir Guardados"]],
   },
   {
     chaves: ["lembrete", "agenda", "episodio", "estreia", "avisar", "hora"],
@@ -119,6 +131,10 @@ const BASE_NUVIO_KB = [
     corpo: "Diga por exemplo 'Cria um lembrete assistir Duna às 21h' ou peça para lembrar uma série da Agenda. Um card aparece na tela no horário marcado.",
     tags: ["Lembretes", "Agenda", "Guia TV"],
     sugestoes: ["Cria um lembrete hoje às 21h", "Filmes curtos para hoje", "Como criar fileira na Home?"],
+    en: ["Reminders and Schedule", "Say 'Remind me to watch Dune at 21:00' or set a reminder for a series in Schedule. A card appears at the scheduled time.",
+      ["Reminders", "Schedule", "TV Guide"], ["Remind me today at 21:00", "Short movies for today", "How do I create a Home row?"]],
+    es: ["Recordatorios y Agenda", "Di 'Recuérdame ver Dune a las 21:00' o programa un recordatorio de una serie de la Agenda. Aparecerá una tarjeta a la hora programada.",
+      ["Recordatorios", "Agenda", "Guía de TV"], ["Crea un recordatorio a las 21:00", "Películas cortas para hoy", "¿Cómo creo una fila en Inicio?"]],
   },
   {
     chaves: ["fileira", "home", "prateleira", "capa"],
@@ -126,6 +142,10 @@ const BASE_NUVIO_KB = [
     corpo: "Peça 'Cria uma fileira de ação na Home' e o Sense monta e fixa a fileira no seu perfil imediatamente, com opção Desfazer se quiser remover.",
     tags: ["Home", "Fileiras", "Personalização"],
     sugestoes: ["Cria uma fileira de ficção", "Cria uma lista Terror Anos 80", "Comparar filmes curtos"],
+    en: ["Home rows with Sense", "Say 'Create an action row on Home' and Sense pins the row to your profile. Use Undo to remove it.",
+      ["Home", "Rows", "Personalization"], ["Create a science fiction row", "Create a list of 80s horror", "Compare short movies"]],
+    es: ["Filas en Inicio con Sense", "Di 'Crea una fila de acción en Inicio' y Sense fija la fila en tu perfil. Usa Deshacer para quitarla.",
+      ["Inicio", "Filas", "Personalización"], ["Crea una fila de ciencia ficción", "Crea una lista de terror de los años 80", "Comparar películas cortas"]],
   },
   {
     chaves: ["sense", "auto", "erro", "trav", "conserta", "resolver", "som", "dolby", "hdr", "atmos", "dts"],
@@ -133,6 +153,10 @@ const BASE_NUVIO_KB = [
     corpo: "Quando um vídeo trava, falha codec ou perde áudio, o Sense troca fonte, evita DV/DTS problemático, ajusta faixa/rede e avisa o que corrigiu automaticamente.",
     tags: ["Auto-cura", "Diagnóstico", "Informar e Resolver"],
     sugestoes: ["Abrir diagnóstico", "Desligar Dolby Vision", "Como funciona o Vai Tocar?"],
+    en: ["Nuvio Sense troubleshooting", "When playback stalls or loses sound, Sense can swap sources, avoid problematic DV/DTS, adjust audio or network settings and report what it fixed.",
+      ["Auto-repair", "Diagnostics", "Troubleshooting"], ["Open diagnostics", "Disable Dolby Vision", "How does Ready to Play work?"]],
+    es: ["Nuvio Sense: informar y resolver", "Si el vídeo se congela o pierde el sonido, Sense puede cambiar de fuente, evitar DV/DTS problemáticos, ajustar el audio o la red y avisar qué corrigió.",
+      ["Reparación automática", "Diagnóstico", "Informar y resolver"], ["Abrir diagnóstico", "Desactivar Dolby Vision", "¿Cómo funciona Listo para reproducir?"]],
   },
 ];
 
@@ -254,7 +278,7 @@ export function validarPedidoAssistente(corpo, infantilBanco = false) {
   const vr = validarRestricoes(corpo.restricoes);
   if (!vr.ok) return vr;
 
-  let idioma = "pt-BR";
+  let idioma = "en";
   if (typeof corpo.idioma === "string" && /^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(corpo.idioma))
     idioma = corpo.idioma;
 
@@ -410,67 +434,37 @@ export function validarRespostaAssistente(bruto, infantil = false) {
   };
 }
 
-const AJUSTE_FALLBACK_I18N = {
-  pt: ["Ajustes", "Abrir Ajustes"],
-  ar: ["الإعدادات", "فتح الإعدادات"],
-  bg: ["Настройки", "Отворете настройките"],
-  bs: ["Postavke", "Otvorena postavka"],
-  cs: ["Nastavení", "Otevřete nastavení"],
-  da: ["Indstillinger", "Åbne indstillinger"],
-  de: ["Einstellungen", "Einstellungen öffnen"],
-  el: ["Ρυθμίσεις", "Ανοίξτε τις ρυθμίσεις"],
-  es: ["Ajustes", "Abrir Ajustes"],
-  fr: ["Réglages", "Ouvrir les réglages"],
-  hu: ["Beállítások", "Nyitott beállítások"],
-  id: ["Pengaturan", "Setelan Buka"],
-  it: ["Impostazioni", "Impostazioni aperte"],
-  ja: ["設定", "設定を開く"],
-  lt: ["Nustatymai", "Atvirai nustatymai"],
-  nl: ["Instellingen", "Open instellingen"],
-  no: ["Innstillinger", "Åpne innstillinger"],
-  pl: ["Ustawienia", "Otwarte ustawienia"],
-  "pt-pt": ["Definições", "Abrir as definições"],
-  ro: ["Setări", "Deschide setările"],
-  ru: ["Настройки", "Открытые настройки"],
-  sk: ["Nastavenia", "Otvorené nastavenia"],
-  sl: ["Nastavitve", "Odprte nastavitve"],
-  sr: ["Podešavanja", "Otvori podešavanja"],
-  sv: ["Inställningar", "Öppna inställningar"],
-  en: ["Settings", "Open Settings"],
-  tr: ["Ayarlar", "Açık Ayarlar"],
-  uk: ["Налаштування", "Відкрити налаштування"],
-  vi: ["Cài đặt", "Mở cài đặt"],
-  "zh-cn": ["设置", "开放设置"],
-  "zh-tw": ["設定", "開啟設定"],
-};
-
 export function responderLocalAssistente(pedido) {
   const f = pedido.frase.toLowerCase();
-  const verbo = f.match(/\b(desligar|desliga|desative|desativar|desativa|turn off|disable|ligar|liga|ative|ativar|ativa|turn on|enable)\b/)?.[0];
+  const idioma = (pedido.idioma || "en").toLowerCase().split("-")[0];
+  const tr = (pt, en, es) => idioma === "pt" ? pt : idioma === "es" ? es : en;
+  const central = tr("Central de Controle", "Control Center", "Centro de control");
+  const ajudaReproducao = [tr("Desligar Dolby Vision", "Disable Dolby Vision", "Desactivar Dolby Vision"),
+    tr("Como funciona o Vai Tocar?", "How does Ready to Play work?", "¿Cómo funciona Listo para reproducir?")];
+  const comparar = tr("Comparar top 3", "Compare the top 3", "Comparar los 3 mejores");
+  const criarLista = tr("Criar lista com esses", "Create a list with these", "Crear una lista con estos títulos");
+  const verbo = f.match(/\b(desligar|desliga|desative|desativar|desativa|desactivar|desactiva|turn off|disable|ligar|liga|ative|ativar|ativa|activar|activa|turn on|enable)\b/)?.[0];
   const alvo = f.replace(/\s+/g, " ");
-  const ch = /\bdolby atmos\b/.test(alvo) ? "dolbyAtmos"
-    : /\bdolby vision\b/.test(alvo) ? "dolbyVision"
-    : /\bhdr\b/.test(alvo) ? "fonteHdrLocal"
-    : /\bvidro\b/.test(alvo) ? "vidroLocal"
-    : /\btrailers?\b/.test(alvo) ? "trailerAuto"
-    : /\bfonte manual\b/.test(alvo) ? "escolherFonteManual"
-    : "";
-  if (verbo && ch && !pedido.infantil) {
+  const ajuste = /\bdolby atmos\b/.test(alvo) ? ["dolbyAtmos", "Dolby Atmos"]
+    : /\bdolby vision\b/.test(alvo) ? ["dolbyVision", "Dolby Vision"]
+    : /\bhdr\b/.test(alvo) ? ["fonteHdrLocal", "HDR"]
+    : /relógio|\b(relogio|clock|reloj)\b/.test(alvo) ? ["relogio", tr("Relógio", "Clock", "Reloj")]
+    : /\b(vidro|glass|vidrio)\b/.test(alvo) ? ["vidroLocal", tr("Vidro", "Glass", "Vidrio")]
+    : /\btrailers?\b|tráiler/.test(alvo) ? ["trailerAuto", tr("Trailers", "Trailers", "Tráilers")]
+    : /\b(fonte manual|manual source|fuente manual)\b/.test(alvo)
+      ? ["escolherFonteManual", tr("Fonte manual", "Manual source selection", "Selección manual de fuente")]
+      : null;
+  if (verbo && ajuste && !pedido.infantil) {
     const off = /^(des|turn off|disable)/.test(verbo);
-    const idioma = (pedido.idioma || "pt-BR").toLowerCase();
-    const base = idioma.split("-")[0];
-    const variante = { nb: "no", nn: "no", zh: idioma === "zh-hant" ? "zh-tw" : "zh-cn" };
-    const [titulo, subtitulo] = AJUSTE_FALLBACK_I18N[idioma] ||
-      AJUSTE_FALLBACK_I18N[variante[base] || base] || AJUSTE_FALLBACK_I18N.en;
     return {
       intencao: "mudar_ajuste",
-      titulo,
-      subtitulo,
+      titulo: tr("Ajustes", "Settings", "Ajustes"),
+      subtitulo: tr("Abrir Ajustes", "Open Settings", "Abrir Ajustes"),
       blocos: [{
         tipo: "acao",
         subtipo: "ajuste",
-        nome: ch,
-        chave_ajuste: ch,
+        nome: ajuste[1],
+        chave_ajuste: ajuste[0],
         valor: off ? "desligar" : "ligar",
         assunto: "",
         horario: "",
@@ -481,28 +475,35 @@ export function responderLocalAssistente(pedido) {
     };
   }
 
-  if (/\b(cria|criar|nova|novo|monte|monta|fazer|faz).*(lista|colecao|coleção|categoria)\b/i.test(f)) {
-    const m = pedido.frase.match(/(?:lista|categoria)\s+(?:de\s+|chamada\s+)?(.+)/i);
-    const nome = limparCurto(m ? m[1] : "Favoritos do Sense", 30);
+  if (/\b(cria|criar|nova|novo|monte|monta|fazer|faz|create|make|crea|crear).*(lista|list|colecao|coleção|colección|categoria|categoría|category)\b/i.test(f)) {
+    const m = pedido.frase.match(/(?:lista|list|categoria|categoría|category)\s+(?:(?:de|chamada|of|called)\s+)?(.+)/i);
+    const nome = limparCurto(m ? m[1] : tr("Favoritos do Sense", "Sense favorites", "Favoritos de Sense"), 30);
     return {
       intencao: "criar_lista",
-      titulo: `Lista "${nome}"`,
-      subtitulo: "Categoria criada nos seus Salvos pelo Sense.",
+      titulo: `${tr("Lista", "List", "Lista")} "${nome}"`,
+      subtitulo: tr("Categoria criada nos seus Salvos pelo Sense.", "Sense created a category in Saved.", "Sense creó una categoría en Guardados."),
       blocos: [
         { tipo: "acao", subtipo: "lista", nome, chave_ajuste: "", valor: "", assunto: nome, horario: "", consultas: [nome], itens: [] },
-        { tipo: "titulos", titulo: "Sugestões para a lista", motivo: nome, consultas: [nome], filtro: null, itens: [] },
+        { tipo: "titulos", titulo: tr("Sugestões para a lista", "Suggestions for the list", "Sugerencias para la lista"), motivo: nome, consultas: [nome], filtro: null, itens: [] },
       ],
-      sugestoes: ["Fixar como fileira na Home", "Comparar top 3", "Criar outro lembrete"],
+      sugestoes: [tr("Fixar como fileira na Home", "Pin as a Home row", "Fijar como fila en Inicio"), comparar,
+        tr("Criar outro lembrete", "Create another reminder", "Crear otro recordatorio")],
     };
   }
 
-  if (/\b(lembrete|lembrar|avisa|avisar|remind)\b/i.test(f)) {
-    const mh = pedido.frase.match(/(?:às|as|at)?\s*(\d{1,2}(?:[:h]\d{0,2})|\bem\s+\d+\s*(?:min|h))/i);
-    const horario = mh ? mh[1].trim() : "em 1 hora";
+  if (/\b(lembrete|lembrar|avisa|avisar|remind|reminder|recordatorio|recordar)\b/i.test(f)) {
+    const relativa = f.match(/\b(?:em|in|en)\s+(\d+)\s*(horas?|hours?|h|min(?:utos?|utes?)?)\b/);
+    const absoluta = f.match(/\b(\d{1,2})(?:[:h](\d{0,2}))/);
+    const demora = relativa ? Number(relativa[1]) * (/^h/.test(relativa[2]) ? 60 : 1) : 60;
+    const hora = absoluta ? `${absoluta[1].padStart(2, "0")}:${(absoluta[2] || "0").padStart(2, "0")}` : "";
+    const horario = !relativa && hora ? hora : `em ${demora} min`;
     return {
       intencao: "criar_lembrete",
-      titulo: "Lembrete agendado",
-      subtitulo: `Aviso programado para ${horario}.`,
+      titulo: tr("Lembrete agendado", "Reminder scheduled", "Recordatorio programado"),
+      subtitulo: !relativa && hora
+        ? tr(`Aviso programado para ${hora}.`, `Reminder set for ${hora}.`, `Aviso programado para las ${hora}.`)
+        : tr(`Aviso programado para daqui a ${demora} min.`, `Reminder set for ${demora} min from now.`,
+            `Aviso programado para dentro de ${demora} min.`),
       blocos: [{
         tipo: "acao",
         subtipo: "lembrete",
@@ -514,93 +515,105 @@ export function responderLocalAssistente(pedido) {
         consultas: [],
         itens: [],
       }],
-      sugestoes: ["Abrir Agenda", "Filmes curtos para agora", "Abrir Central de Controle"],
+      sugestoes: [tr("Abrir Agenda", "Open Schedule", "Abrir Agenda"),
+        tr("Filmes curtos para agora", "Short movies to watch now", "Películas cortas para ahora"),
+        tr("Abrir Central de Controle", "Open Control Center", "Abrir Centro de control")],
     };
   }
 
-  if (/\b(fileira|prateleira|row)\b/i.test(f)) {
-    const m = pedido.frase.match(/(?:fileira|prateleira|row)\s+(?:de\s+|com\s+)?(.+?)(?:\s+na\s+home)?$/i);
-    const nome = limparCurto(m ? m[1] : "Escolhas do Sense", 36);
+  if (/\b(fileira|prateleira|row|fila)\b/i.test(f)) {
+    const m = pedido.frase.match(/(?:fileira|prateleira|row|fila)\s+(?:(?:de|com|of|with)\s+)?(.+?)(?:\s+(?:na home|on home|en inicio))?$/i);
+    const nome = limparCurto(m ? m[1] : tr("Escolhas do Sense", "Sense picks", "Selección de Sense"), 36);
     return {
       intencao: "criar_fileira",
-      titulo: `Fileira "${nome}"`,
-      subtitulo: "Adicionada à sua tela inicial.",
+      titulo: `${tr("Fileira", "Row", "Fila")} "${nome}"`,
+      subtitulo: tr("Adicionada à sua tela inicial.", "Added to your Home screen.", "Añadida a tu pantalla de Inicio."),
       blocos: [
         { tipo: "acao", subtipo: "fileira", nome, chave_ajuste: "", valor: "", assunto: nome, horario: "", consultas: [nome], itens: [] },
-        { tipo: "titulos", titulo: nome, motivo: "Adicionados à Home", consultas: [nome], filtro: null, itens: [] },
+        { tipo: "titulos", titulo: nome, motivo: tr("Adicionados à Home", "Added to Home", "Añadidos a Inicio"), consultas: [nome], filtro: null, itens: [] },
       ],
-      sugestoes: ["Criar lista com esses", "Comparar top 3", "O que o Sense resolve?"],
+      sugestoes: [criarLista, comparar, tr("O que o Sense resolve?", "What can Sense fix?", "¿Qué puede resolver Sense?")],
     };
   }
 
-  if (/\b(central de controle|control center)\b/i.test(f)) {
+  if (/\b(central de controle|control center|centro de control)\b/i.test(f)) {
     return {
       intencao: "abrir_central",
-      titulo: "Central de Controle",
-      subtitulo: "Atalhos rápidos de reprodução e visual.",
-      blocos: [{ tipo: "acao", subtipo: "central", nome: "Central de Controle", chave_ajuste: "", valor: "", assunto: "", horario: "", consultas: [], itens: [] }],
-      sugestoes: ["Desligar Dolby Vision", "Como funciona o Vai Tocar?"],
+      titulo: central,
+      subtitulo: tr("Atalhos rápidos de reprodução e visual.", "Quick playback and display shortcuts.", "Atajos rápidos de reproducción y pantalla."),
+      blocos: [{ tipo: "acao", subtipo: "central", nome: central, chave_ajuste: "", valor: "", assunto: "", horario: "", consultas: [], itens: [] }],
+      sugestoes: ajudaReproducao,
     };
   }
 
-  if (/\b(diagn|trav|lento|sem som|nao abre|não abre|tela preta|erro)\b/i.test(f)) {
+  if (/\b(diagn\w*|trav|lento|sem som|nao abre|não abre|tela preta|erro|error|black screen|pantalla negra|no sound|sin sonido)\b/i.test(f)) {
     return {
       intencao: "diagnosticar",
-      titulo: "Diagnóstico Sense",
-      subtitulo: "Informar e Resolver verifica rede, fontes, codecs e add-ons.",
+      titulo: tr("Diagnóstico Sense", "Sense diagnostics", "Diagnóstico de Sense"),
+      subtitulo: tr("Informar e Resolver verifica rede, fontes, codecs e add-ons.",
+        "Troubleshooting checks your network, sources, codecs and add-ons.",
+        "Informar y resolver comprueba la red, las fuentes, los códecs y los complementos."),
       blocos: [
-        { tipo: "texto", titulo: "Verificação imediata", corpo: "O Sense analisa erros do player nos bastidores, troca fontes/faixas ou isola add-ons instáveis e permite desfazer qualquer ajuste.", tags: ["Auto-cura", "Diagnóstico"] },
-        { tipo: "acao", subtipo: "diagnostico", nome: "Abrir diagnóstico completo", chave_ajuste: "", valor: "", assunto: "", horario: "", consultas: [], itens: [] },
+        { tipo: "texto", titulo: tr("Verificação imediata", "Quick check", "Comprobación inmediata"), corpo: tr("O Sense analisa erros do player nos bastidores, troca fontes/faixas ou isola add-ons instáveis e permite desfazer qualquer ajuste.",
+          "Sense checks playback errors in the background, switches sources or tracks, isolates unstable add-ons and lets you undo any change.",
+          "Sense analiza errores de reproducción en segundo plano, cambia fuentes o pistas, aísla complementos inestables y permite deshacer los ajustes."), tags: tr(["Auto-cura", "Diagnóstico"], ["Auto-repair", "Diagnostics"], ["Reparación automática", "Diagnóstico"]) },
+        { tipo: "acao", subtipo: "diagnostico", nome: tr("Abrir diagnóstico completo", "Open full diagnostics", "Abrir diagnóstico completo"), chave_ajuste: "", valor: "", assunto: "", horario: "", consultas: [], itens: [] },
       ],
-      sugestoes: ["Desligar Dolby Vision", "Como funciona o Vai Tocar?"],
+      sugestoes: ajudaReproducao,
     };
   }
 
   for (const k of BASE_NUVIO_KB) {
     if (k.chaves.some((w) => f.includes(w))) {
+      const [titulo, corpo, tags, sugestoes] = tr(
+        [k.titulo, k.corpo, k.tags, k.sugestoes], k.en, k.es);
       return {
         intencao: "responder_nuvio",
-        titulo: k.titulo,
-        subtitulo: "Guia rápido do Nuvio 2.1",
-        blocos: [{ tipo: "texto", titulo: k.titulo, corpo: k.corpo, tags: k.tags }],
-        sugestoes: k.sugestoes,
+        titulo,
+        subtitulo: tr("Guia rápido do Nuvio 2.1", "Nuvio 2.1 quick guide", "Guía rápida de Nuvio 2.1"),
+        blocos: [{ tipo: "texto", titulo, corpo, tags }],
+        sugestoes,
       };
     }
   }
 
-  if (/\b(fale sobre|sobre|quem|elenco|diretor|dura|nota|sinopse|esse filme|esta serie|esta série)\b/i.test(f)) {
-    const nome = pedido.tituloAtual?.titulo || limparCurto(pedido.frase.replace(/^.*?(?:sobre|do filme|da s[eé]rie)\s+/i, ""), 80);
+  if (/\b(fale sobre|sobre|quem|elenco|diretor|dura|nota|sinopse|esse filme|esta serie|esta série|tell me about|cast|director|synopsis|sinopsis|reparto)\b/i.test(f)) {
+    const nome = pedido.tituloAtual?.titulo || limparCurto(pedido.frase.replace(/^.*?(?:sobre|about|do filme|da s[eé]rie)\s+/i, ""), 80);
     return {
       intencao: "responder_titulo",
-      titulo: nome || "Ficha do título",
-      subtitulo: "Resumo e detalhes pelo Nuvio Sense",
+      titulo: nome || tr("Ficha do título", "Title details", "Ficha del título"),
+      subtitulo: tr("Resumo e detalhes pelo Nuvio Sense", "Summary and details from Nuvio Sense", "Resumen y detalles de Nuvio Sense"),
       blocos: [{
         tipo: "ficha",
         consulta: nome || "Guardians of the Galaxy",
-        titulo: nome || "Título",
+        titulo: nome || tr("Título", "Title", "Título"),
         ano: pedido.tituloAtual?.ano || 0,
         kind: pedido.tituloAtual?.tipo === "series" ? "series" : "movie",
-        sinopse: "Consulte elenco, nota, duração e onde assistir direto na ficha.",
+        sinopse: tr("Consulte elenco, nota, duração e onde assistir direto na ficha.",
+          "See the cast, rating, runtime and where to watch in the title details.",
+          "Consulta el reparto, la puntuación, la duración y dónde ver el título en su ficha."),
         fatos: [],
         itens: [],
       }],
-      sugestoes: ["Criar lembrete", "Comparar com parecidos", "Criar lista com esse"],
+      sugestoes: [tr("Criar lembrete", "Create a reminder", "Crear un recordatorio"),
+        tr("Comparar com parecidos", "Compare with similar titles", "Comparar con títulos similares"),
+        tr("Criar lista com esse", "Create a list with this title", "Crear una lista con este título")],
     };
   }
 
   return {
     intencao: "buscar",
-    titulo: "Achados do Sense",
-    subtitulo: "Seleção montada para o seu pedido.",
+    titulo: tr("Achados do Sense", "Sense picks", "Selección de Sense"),
+    subtitulo: tr("Seleção montada para o seu pedido.", "A selection based on your request.", "Una selección basada en tu solicitud."),
     blocos: [{
       tipo: "titulos",
-      titulo: "Recomendações",
+      titulo: tr("Recomendações", "Recommendations", "Recomendaciones"),
       motivo: pedido.frase.slice(0, 72),
       consultas: [pedido.frase.slice(0, 64)],
       filtro: null,
       itens: [],
     }],
-    sugestoes: ["Criar lista com esses", "Fixar fileira na Home", "Comparar top 3"],
+    sugestoes: [criarLista, tr("Fixar fileira na Home", "Pin row to Home", "Fijar fila en Inicio"), comparar],
   };
 }
 

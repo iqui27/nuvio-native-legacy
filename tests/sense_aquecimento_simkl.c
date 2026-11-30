@@ -2,12 +2,58 @@
 #include "../src/simkl.c"
 #define main simkl_cw_fixture_main
 #define atividades fixture_activities
+#define rede_pedir rede_pedir_fixture
 #include "simkl_cw.c"
+#undef rede_pedir
 #undef atividades
 #undef main
 
 #define FALHA(m) do { fprintf(stderr, "sense_aquecimento_simkl: %s:%d: %s\n", __FILE__, __LINE__, m); return 1; } while (0)
 #define CHK(c, m) do { if (!(c)) FALHA(m); } while (0)
+
+static const char *ratingsPrimeira, *ratingsSegunda;
+static char cursorImportado[48];
+static int importacaoCompleta, chamadas, nImportadas;
+static unsigned char importadas[514];
+
+int rede_pedir(const RedePedido *req, RedeResposta *res) {
+  if (!strstr(req->url, "/sync/ratings?")) return rede_pedir_fixture(req, res);
+  chamadas++;
+  const char *data = strstr(req->url, "date_from=");
+  if (data) assert(!strcmp(data, "date_from=2026-02-05T10:00:01Z"));
+  res->status = 200;
+  res->corpo = strdup(data ? ratingsSegunda : ratingsPrimeira);
+  return 1;
+}
+
+int farolsinal_importacao_pode(int perfil, FarolNotaOrigem origem,
+                               unsigned long long conta, char *cursor, size_t cap,
+                               int *completo) {
+  assert(perfil == 2 && origem == FSIN_ORIG_SIMKL && conta == 123);
+  snprintf(cursor, cap, "%s", cursorImportado);
+  *completo = importacaoCompleta;
+  return 1;
+}
+
+int farolsinal_importar_notas(int perfil, uint64_t sessao,
+                              const FarolNotaSync *notas, int n) {
+  assert(perfil == 2 && sessao == 1);
+  for (int i = 0; i < n; i++) {
+    int id = atoi(notas[i].id + 2);
+    assert(id >= 1 && id <= 514 && !importadas[id - 1]);
+    importadas[id - 1] = 1;
+  }
+  nImportadas += n;
+  return 1;
+}
+
+int farolsinal_importacao_marcar(int perfil, uint64_t sessao, FarolNotaOrigem origem,
+                                 unsigned long long conta, const char *cursor, int completo) {
+  assert(perfil == 2 && sessao == 1 && origem == FSIN_ORIG_SIMKL && conta == 123);
+  snprintf(cursorImportado, sizeof cursorImportado, "%s", cursor);
+  importacaoCompleta = completo;
+  return 1;
+}
 
 int main(void) {
   static const char ativ0[] =
@@ -81,6 +127,41 @@ int main(void) {
   CHK(loteNotasCursor(lote, datas, n, cursor, sizeof cursor) == 512 &&
       !strcmp(cursor, "2026-02-05T10:08:30Z"),
       "cursor não pula nota empatada que ficou fora do lote");
+
+  usados = snprintf(jsonLote, sizeof jsonLote, "{\"movies\":[");
+  for (int i = 0; i < 513; i++) {
+    usados += snprintf(jsonLote + usados, sizeof jsonLote - (size_t)usados,
+                       "%s{\"rating\":8,\"rated_at\":\"2026-02-05T10:00:00Z\","
+                       "\"ids\":{\"imdb\":\"tt%07d\"}}", i ? "," : "", i + 1);
+  }
+  snprintf(jsonLote + usados, sizeof jsonLote - (size_t)usados, "]}");
+  tokenAtual = TOKEN;
+  SmkPedido pedido = pedidoCapturar();
+  BibCarga carga = {.pedido = pedido, .perfil = 2, .cred = credGeracao};
+  ratingsPrimeira = jsonLote;
+  simklSincronizarGosto(carga, pedido, 123, NULL, NULL, NULL);
+  CHK(nImportadas == 513 && chamadas == 1 && importacaoCompleta &&
+      !strcmp(cursorImportado, "2026-02-05T10:00:00Z"),
+      "513 notas empatadas são importadas juntas e concluem o lote");
+  simklSincronizarGosto(carga, pedido, 123, NULL, NULL, NULL);
+  CHK(chamadas == 1, "lote completo não repete a consulta");
+
+  static const char posterior[] =
+      "{\"rating\":9,\"rated_at\":\"2026-02-05T10:00:01Z\",\"ids\":{\"imdb\":\"tt0000514\"}}";
+  char ultimaNota[128];
+  snprintf(ultimaNota, sizeof ultimaNota, "{\"movies\":[%s]}", posterior);
+  ratingsSegunda = ultimaNota;
+  snprintf(jsonLote + usados, sizeof jsonLote - (size_t)usados, ",%s]}", posterior);
+  memset(importadas, 0, sizeof importadas);
+  cursorImportado[0] = 0;
+  importacaoCompleta = chamadas = nImportadas = 0;
+  simklSincronizarGosto(carga, pedido, 123, NULL, NULL, NULL);
+  CHK(nImportadas == 513 && !importacaoCompleta &&
+      !strcmp(cursorImportado, "2026-02-05T10:00:01Z"),
+      "com nota posterior, o cursor pula todo o empate");
+  simklSincronizarGosto(carga, pedido, 123, NULL, NULL, NULL);
+  CHK(nImportadas == 514 && chamadas == 2 && importacaoCompleta,
+      "a importação seguinte recebe somente a nota posterior e termina");
 
   printf("sense_aquecimento_simkl: ok\n");
   return 0;

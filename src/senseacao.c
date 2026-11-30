@@ -3069,9 +3069,23 @@ static void *executarAssistente(void *u) {
     if (!cancelado && respCorpo && senseacao_parsear_resposta(respCorpo, respLen, &parsed)) {
       char origem[16] = "";
       js_texto_raiz_em(respCorpo, respCorpo + respLen, "origem", origem, sizeof origem);
-      // O interpretador da TV conhece os ajustes disponíveis e seus valores.
-      if (strcmp(origem, "local") ||
-          (strcmp(j->preLocal.intencao, "mudar_ajuste") && strcmp(parsed.intencao, "mudar_ajuste"))) {
+      // Para o fallback, use o ajuste da TV quando ela já reconheceu a frase.
+      int aceitar = strcmp(origem, "local") != 0;
+      if (!aceitar && strcmp(j->preLocal.intencao, "mudar_ajuste")) {
+        aceitar = 1;
+        int temAjuste = 0;
+        for (int i = 0; i < parsed.nBlocos; i++) {
+          const SenseBloco *bl = &parsed.blocos[i];
+          if (bl->acaoTipo != SENSE_AC_MUDAR_AJUSTE) continue;
+          temAjuste = 1;
+          if (!bl->acaoChave[0] || !ajustes_rapido_op || ajustes_rapido_op(bl->acaoChave) < 0) {
+            aceitar = 0;
+            break;
+          }
+        }
+        if (!temAjuste && !strcmp(parsed.intencao, "mudar_ajuste")) aceitar = 0;
+      }
+      if (aceitar) {
         parsed.usouServidor = 1;
         okServ = 1;
       }

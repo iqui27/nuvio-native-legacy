@@ -474,6 +474,25 @@ int main(void) {
   esperarPronto(&r);
   assert(mockRelogio == 1 && mockDvLigado == 0 && r.blocos[0].acaoExecutada);
 
+  const char *ajusteFallback =
+      "{\"ok\":1,\"origem\":\"local\",\"intencao\":\"mudar_ajuste\","
+      "\"blocos\":[{\"tipo\":\"acao\",\"subtipo\":\"ajuste\",\"chave_ajuste\":\"%s\",\"valor\":\"desligar\"}]}";
+  senseacao_resolver_local("disable Dolby Vision", &r);
+  assert(strcmp(r.intencao, "mudar_ajuste"));
+  mockDvLigado = 1;
+  snprintf(mockHttpCorpo, sizeof mockHttpCorpo, ajusteFallback, "dolbyVision");
+  assert(senseacao_pedir("disable Dolby Vision") > 0);
+  esperarPronto(&r);
+  assert(r.usouServidor && !strcmp(r.intencao, "mudar_ajuste") &&
+         r.blocos[0].acaoExecutada && mockDvLigado == 0);
+
+  mockDvLigado = 1;
+  snprintf(mockHttpCorpo, sizeof mockHttpCorpo, ajusteFallback, "chaveDesconhecida");
+  assert(senseacao_pedir("disable Dolby Vision") > 0);
+  esperarPronto(&r);
+  assert(!r.usouServidor && strcmp(r.intencao, "mudar_ajuste") && mockDvLigado == 1);
+  mockDvLigado = 0;
+
   const char *semChave =
       "{\"ok\":1,\"intencao\":\"mudar_ajuste\",\"blocos\":[{\"tipo\":\"acao\",\"subtipo\":\"ajuste\"}]}";
   assert(senseacao_parsear_resposta(semChave, strlen(semChave), &r));

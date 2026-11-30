@@ -79,6 +79,8 @@ typedef struct {
   uint64_t proxSeq;      // proximo evento do anel a processar
   int      pronto;       // 1 = o vídeo voltou a avançar
   uint32_t prontoMs;     // primeira evidência após a ação
+  double   posPronto, posUlt;
+  uint32_t ultAvancoMs;
 } FarolConserto;
 
 // Arma a observacao de `acao` (FAROL_A_*, valida e != ENVIAR_REGISTRO) aplicada
@@ -92,7 +94,7 @@ int farol_conserto_iniciar(FarolConserto *c, int acao, int acaoAlt,
                            uint32_t agoraMs, uint64_t fronteiraSeq);
 
 // Troca de faixa em reprodução pode avançar sem abrir outro pipeline.
-void farol_conserto_audio_andando(FarolConserto *c, uint32_t agoraMs);
+void farol_conserto_audio_andando(FarolConserto *c, uint32_t agoraMs, double pos);
 
 // Avanca a maquina com os eventos novos do anel e o relogio `agoraMs`. Cada
 // resultado diferente de FCP_NADA sai UMA vez. Barato (uma copia do anel).

@@ -1998,10 +1998,51 @@ static int loteNotasCursor(const FarolNotaSync *notas, SimklDataNota *datas, int
   int i = fim - 1;
   if (n > fim) {
     while (i >= 0 && notas[i].quando >= notas[fim].quando) i--;
+    if (i < 0) {
+      while (fim < n && notas[fim].quando == notas[0].quando) fim++;
+      if (fim < n) {
+        char depois[48];
+        if (notas[0].quando > 0) {
+          time_t seguinte = (time_t)(notas[0].quando + 1);
+          struct tm utc;
+          if (!gmtime_r(&seguinte, &utc) ||
+              !strftime(depois, sizeof depois, "%Y-%m-%dT%H:%M:%SZ", &utc))
+            snprintf(depois, sizeof depois, "%s", datas[fim]);
+        } else {
+          snprintf(depois, sizeof depois, "%s", datas[fim]);
+        }
+        if (strcmp(depois, cursor) > 0) snprintf(cursor, cap, "%s", depois);
+        return fim;
+      }
+      i = fim - 1;
+    }
   }
   if (i >= 0 && strcmp(datas[i], cursor) > 0)
     snprintf(cursor, cap, "%s", datas[i]);
   return fim;
+}
+
+// A primeira nota omitida distingue o fim da resposta de uma borda de lote.
+// Se todo o início estiver empatado, precisamos localizar o fim do empate.
+static int lerLoteNotas(const char *json, FarolNotaSync **notas, char *cursor,
+                        size_t cursorCap, int *completo) {
+  int limite = SMK_GOSTO_MAX + 1;
+  for (;;) {
+    FarolNotaSync *lote = malloc(sizeof *lote * (size_t)limite);
+    SimklDataNota *datas = malloc(sizeof *datas * (size_t)limite);
+    int n = lote && datas ? lerNotas(json, lote, limite, datas, NULL, 0) : -1;
+    if (n >= 0 && (n < limite || lote[0].quando != lote[n - 1].quando)) {
+      int usados = loteNotasCursor(lote, datas, n, cursor, cursorCap);
+      *completo = n < limite && usados == n;
+      *notas = lote;
+      free(datas);
+      return usados;
+    }
+    free(lote);
+    free(datas);
+    if (n < 0 || limite > INT_MAX / 2) return -1;
+    limite *= 2;
+  }
 }
 
 static void simklSincronizarGosto(BibCarga c, SmkPedido pedido,
@@ -2010,7 +2051,6 @@ static void simklSincronizarGosto(BibCarga c, SmkPedido pedido,
                                   const char *ativVelho,
                                   const char *ativNovo) {
   char cur[48] = "", query[80] = "";
-  SimklDataNota datas[SMK_GOSTO_MAX + 1];
   int comp = 0, mudaram = 0, st = 0, nv = 0, nr = 0, nLote = 0, cap = 0;
   char *r = NULL;
   SimklVisto *vistos = NULL;
@@ -2039,18 +2079,14 @@ static void simklSincronizarGosto(BibCarga c, SmkPedido pedido,
     return;
   }
 
-  notas = malloc(sizeof *notas * (SMK_GOSTO_MAX + 1));
-  if (!notas) { free(r); free(vistos); return; }
-  nr = lerNotas(r, notas, SMK_GOSTO_MAX + 1, datas, NULL, 0);
+  int loteCompleto = 0;
+  nr = lerLoteNotas(r, &notas, cur, sizeof cur, &loteCompleto);
   free(r);
   if (nr < 0) {
-    free(notas);
     free(vistos);
     return;
   }
 
-  int loteCompleto = nr < SMK_GOSTO_MAX;
-  nr = loteNotasCursor(notas, datas, nr, cur, sizeof cur);
   cap = nv + nr;
   if (cap > 0) lote = calloc((size_t)cap, sizeof *lote);
   if (cap > 0 && !lote) {

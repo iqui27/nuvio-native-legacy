@@ -2342,8 +2342,9 @@ static void usrFixarEpisodiosRow_(const FarolUsrFil *f) {
   }
 }
 
-static void usrPublicarCatalogo_(const FarolUsrFil *nova) {
-  if (!nova || !cat_publicar_fileira_extra || fil_oculta(nova->chave)) return;
+static int usrPublicarCatalogo_(const FarolUsrFil *nova) {
+  if (fil_oculta(nova->chave)) return 1;
+  if (!cat_publicar_fileira_extra) return 0;
   CatFileira cf;
   CatItem cat[FAROL_USR_FIL_ITENS];
   memset(&cf, 0, sizeof cf);
@@ -2351,7 +2352,7 @@ static void usrPublicarCatalogo_(const FarolUsrFil *nova) {
   snprintf(cf.titulo, sizeof cf.titulo, "%s", nova->titulo);
   for (int i = 0; i < nova->nItens; i++)
     usrPreencherCatItem_(&nova->it[i], &cat[i]);
-  cat_publicar_fileira_extra(&cf, cat, nova->nItens);
+  return cat_publicar_fileira_extra(&cf, cat, nova->nItens);
 }
 
 int farol_fileira_usuario_criar(const char *titulo, const FarolUsrItem *itens,
@@ -2427,16 +2428,17 @@ int farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
   seqAntes = usrSeq;
   snprintf(nova.chave, sizeof nova.chave, "%s%u", CAT_PREFIXO_SENSE_USR, usrSeq++);
   usrFil[slot] = nova;
-  if (!usrGravarLocked_()) {
+  int publicou = usrPublicarCatalogo_(&nova);
+  if (!publicou || !usrGravarLocked_()) {
+    if (publicou && cat_remover_fileira_chave) cat_remover_fileira_chave(nova.chave);
     usrSeq = seqAntes;
     memset(&usrFil[slot], 0, sizeof usrFil[slot]);
     usrDestravar_();
-    return FAROL_USR_FALHA_GRAVAR;
+    return publicou ? FAROL_USR_FALHA_GRAVAR : FAROL_USR_CHEIA;
   }
 
   if (chaveOut && chaveCap) snprintf(chaveOut, chaveCap, "%s", nova.chave);
   usrFixarEpisodiosRow_(&nova);
-  usrPublicarCatalogo_(&nova);
   usrDestravar_();
   return FAROL_USR_OK;
 }

@@ -155,7 +155,8 @@ static void testa_loop_conserto(void) {
 
 // Dispatch real de app.c, com o pipeline e os executores como fronteiras.
 static int videoAtivo, nParadas, trocas, acaoPrincipal, acaoAlternativa;
-static double fonteFalhaPos, videoAmostra = 42.0;
+static double fonteFalhaPos, videoAmostra = 42.0, posAberta;
+static int fonteTrocada;
 static int fonteVODAutomatica, folhaParaTocar, aguardandoFonte;
 static FarolRegra regra;
 static FarolVeredito veredito = { .regra = &regra };
@@ -164,7 +165,7 @@ Uint32 SDL_GetTicks(void) { return gAgora; }
 static int stream_atual(void) { return 0; }
 static const void *stream_item(int i) { return i == 0 ? &regra : NULL; }
 static int video_pronto(void) { return videoAtivo; }
-static double video_pos(void) { return 42.0; }
+static double video_pos(void) { return videoAtivo ? videoAmostra : -1.0; }
 static double video_pos_amostra(Uint64 *ms) { (void)ms; return videoAmostra; }
 static int video_tocando(void) { return videoAtivo; }
 static double player_posicao_seg(void) { return 17.0; }
@@ -177,8 +178,16 @@ static void player_registrar_erro_farol_silencioso(void) {}
 static void player_limpar_erro_fonte(void) {}
 static void player_voltar_a_esperar(void) { nParadas++; videoAtivo = 0; }
 static void tocarFonteInterno(int i, int manual, int reabrir, double pos) {
-  assert(i == 0 && manual == 0 && reabrir && pos == 42.0);
+  assert(i == 0 && (manual == 2 || (manual == 0 && reabrir)));
+  posAberta = pos;
   videoAtivo = 1;
+}
+static void __attribute__((unused)) tocarFonteEscolhida(int i, int manual) {
+  tocarFonteInterno(i, manual, 0, -1.0);
+}
+static int stream_farol_troca_escolheu(int *i) {
+  *i = 0;
+  return fonteTrocada;
 }
 void farol_fatos_ler(FarolFatos *f) { memset(f, 0, sizeof *f); }
 static int farolacao_audio_executar(int a, const FarolFatos *f) {
@@ -222,8 +231,13 @@ static void testa_despacho_app(void) {
   videoAmostra += 0.25;
   senseAvancarConserto(++gAgora);
   assert(farolanel_seq() == seq);  // O pipeline não abriu uma nova fonte.
-  gAgora += FAROL_CONSERTO_ANDANDO_MS;
-  senseAvancarConserto(gAgora);
+  for (int i = 0; i < 4; i++) {
+    videoAmostra += 1.0;
+    senseAvancarConserto(gAgora += 1000);
+  }
+  assert(farol_conserto_estado(&senseConserto) == FCS_OBSERVANDO);
+  videoAmostra += 1.0;
+  senseAvancarConserto(gAgora += 1000);
   assert(farol_conserto_estado(&senseConserto) == FCS_OCIOSO);
 
   acaoPrincipal = FAROL_A_TROCAR_FAIXA;
@@ -236,11 +250,38 @@ static void testa_despacho_app(void) {
   senseCancelarConserto();
 }
 
+static void testa_troca_fonte_retoma_posicao(void) {
+  videoAmostra = 42.25;
+  videoAtivo = fonteTrocada = 1;
+  despacharTrocaFonte();
+  assert(posAberta == 42.25);
+  fonteTrocada = 0;
+}
+
+static void testa_faixa_parada_vence(void) {
+  videoAmostra = 42.0;
+  videoAtivo = 1;
+  acaoPrincipal = FAROL_A_TROCAR_FAIXA;
+  acaoAlternativa = FAROL_A_NENHUMA;
+  assert(senseTentarAutoHeal(1));
+  farol_ev(FM_PLAYER, FE_PRONTO, 0, 0, 0, "ok");
+  videoAmostra = 42.25;
+  senseAvancarConserto(++gAgora);
+  for (int i = 0; i < 6; i++) senseAvancarConserto(gAgora += 1000);
+  assert(farol_conserto_estado(&senseConserto) == FCS_OBSERVANDO);
+  senseAvancarConserto(gAgora += FAROL_CONSERTO_PRAZO_MS);
+  assert(folhaParaTocar == 1 && farol_conserto_estado(&senseConserto) == FCS_OCIOSO);
+}
+
 int main(void) {
   testa_acao_automatica_e_frases();
   testa_bypass_outro_formato();
   testa_loop_conserto();
+  testa_troca_fonte_retoma_posicao();
+  nParadas = 0;
+  videoAmostra = 42.0;
   testa_despacho_app();
+  testa_faixa_parada_vence();
   printf("farol_autoheal: ok\n");
   return 0;
 }

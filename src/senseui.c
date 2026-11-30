@@ -1358,8 +1358,11 @@ static void desenharStatusChip(float x, float y, float a) {
       cr = 0.14f; cg = 0.84f; cb = 0.56f;
       for (int i = 0; i < S.resp.nBlocos; i++) {
         const SenseBloco *bl = &S.resp.blocos[i];
-        if (bl->tipo != SENSE_B_ACAO || bl->acaoExecutada) continue;
-        txt = rotuloAcao(bl);
+        if (bl->acaoExecutada) continue;
+        if (bl->tipo == SENSE_B_MIX) txt = bl->corpo[0] ? bl->corpo : "Esperando";
+        else if (bl->acaoTipo != SENSE_AC_NENHUMA || bl->acaoBloqueada || bl->acaoDesfeita)
+          txt = rotuloAcao(bl);
+        else continue;
         cr = 0.96f; cg = 0.62f; cb = 0.14f;
         break;
       }

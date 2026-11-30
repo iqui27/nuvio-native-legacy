@@ -161,6 +161,28 @@ int cat_blocos_aposentados(void) {
 static CatItem *itens;
 static int n;
 static CatFileira fils[CAT_FIL_MAX];
+// Janelas do Sense continuam pertencendo à conta quando a Home oculta a fileira.
+// Os marcadores seguem os índices de itens e são escritos sob pubTrava.
+static unsigned char itensSense[CAT_MAX];
+
+static int fileiraSense(const char *chave) {
+  return !strncmp(chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1);
+}
+
+static int fileiraDinamica(const char *chave) {
+  return fileiraSense(chave) || !strncmp(chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1);
+}
+
+static void marcarJanela(unsigned char *marcas, int qtd, const CatFileira *f,
+                         unsigned char marca) {
+  if (f->ini < 0 || f->ini >= qtd || f->n <= 0) return;
+  int fim = f->ini + (f->n < qtd - f->ini ? f->n : qtd - f->ini);
+  for (int i = f->ini; i < fim; i++) marcas[i] |= marca;
+}
+
+static int vagaExtra(const CatItem *it) {
+  return !it->imdb[0] && !it->titulo[0] && !it->tipo[0];
+}
 static int nFils;
 static int nAlocado;
 // 1 enquanto o catalogo na tela veio do cache em disco, e nao da rede desta
@@ -573,6 +595,7 @@ int cat_carregar(const char *dirArte) {
   if (!f) { printf("catalogo: %s ausente, seguindo sem ele\n", caminho); return 0; }
 
   char linha[2048];
+  memset(itensSense, 0, sizeof itensSense);
   n = 0;
   while (n < CAT_MAX && garantirEspaco(n + 1) && fgets(linha, sizeof linha, f)) {
     if (linha[0] == '\n' || linha[0] == '#') continue;
@@ -1138,6 +1161,11 @@ int cat_gravar_cache_se_sessao(const char *dirArte, const char *donoEsperado,
   }
   if (qtd > 0) memcpy(copia, itens, sizeof(CatItem) * (size_t)qtd);
   if (qf > 0) memcpy(copiaFils, fils, sizeof(CatFileira) * (size_t)qf);
+  // Uma fileira ocultada não estará no disco para identificar a janela órfã.
+  unsigned char visiveis[CAT_MAX] = {0};
+  for (int r = 0; r < qf; r++) marcarJanela(visiveis, qtd, &copiaFils[r], 1);
+  for (int i = 0; i < qtd; i++)
+    if (itensSense[i] && !visiveis[i]) memset(&copia[i], 0, sizeof copia[i]);
   pthread_mutex_unlock(&pubTrava);
   nv_perfil_sessao_destravar();
   c.nItens = qtd; c.nFileiras = qf;
@@ -1304,12 +1332,18 @@ int cat_ler_cache(const char *dirArte) {
   fclose(f);
   // Fileiras do Farol so aparecem quando o compositor as reentrega na volta;
   // a copia do disco nunca e desenhada antes disso.
-  { int r, w = 0;
-    for (r = 0; r < nLidas; r++)
-      if (strncmp(lidas[r].chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1) &&
-          strncmp(lidas[r].chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1))
-        lidas[w++] = lidas[r];
-    nLidas = w; }
+  unsigned char marcas[CAT_MAX] = {0};
+  int manter = 0;
+  for (int r = 0; r < nLidas; r++) {
+    int dinamica = fileiraDinamica(lidas[r].chave);
+    marcarJanela(marcas, c.nItens, &lidas[r], dinamica ? 1 : 2);
+    if (!dinamica) lidas[manter++] = lidas[r];
+  }
+  nLidas = manter;
+  for (int i = 0; i < c.nItens; i++)
+    if (marcas[i] == 1) memset(&novo[i], 0, sizeof novo[i]);
+  while (c.nItens > 0 && marcas[c.nItens - 1] < 2 && vagaExtra(&novo[c.nItens - 1]))
+    c.nItens--;
   // Reaproveita o caminho de troca de bloco, que ja e o seguro para o fio de
   // desenho — e o que corta as janelas de fileira pelo tamanho real.
   cat_definir_tudo(novo, c.nItens, lidas, nLidas);
@@ -1334,10 +1368,6 @@ static int janelaExtraExclusiva(int r) {
   return 1;
 }
 
-static int vagaExtra(const CatItem *it) {
-  return !it->imdb[0] && !it->titulo[0] && !it->tipo[0];
-}
-
 // As vagas são reutilizáveis sem deslocar índices persistidos pelo player e
 // sem mexer nas janelas de fileiras temporariamente ocultas pela Home.
 static void publicarItensExtra(CatItem *novo, int qtd) {
@@ -1357,26 +1387,25 @@ static int removerFileirasLocked(const char *chave, size_t prefixo) {
   static CatFileira manter[CAT_FIL_MAX];
   CatItem *novo = NULL;
   int m = 0, tiradas = 0;
-  unsigned char limparJanela[CAT_FIL_MAX] = {0};
+  unsigned char marcas[CAT_MAX] = {0};
+  int limparOrfas = prefixo == sizeof CAT_PREFIXO_SENSE_USR - 1 && fileiraSense(chave);
+  if (limparOrfas) memcpy(marcas, itensSense, (size_t)n);
   for (int r = 0; r < nFils; r++) {
     CatFileira *f = &fils[r];
     int corresponde = prefixo ? !strncmp(f->chave, chave, prefixo) : !strcmp(f->chave, chave);
     if (!corresponde) {
       manter[m++] = *f;
-      continue;
+      marcarJanela(marcas, n, f, 2);
+    } else {
+      tiradas++;
+      if (fileiraSense(f->chave)) marcarJanela(marcas, n, f, 1);
     }
-    tiradas++;
-    if (!strncmp(f->chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1) &&
-        janelaExtraExclusiva(r)) {
-      if (!novo) {
-        novo = malloc(sizeof *novo * (size_t)n);
-        if (novo) memcpy(novo, itens, sizeof *novo * (size_t)n);
-      }
-      if (novo) {
-        memset(novo + f->ini, 0, sizeof *novo * (size_t)f->n);
-        limparJanela[r] = 1;
-      }
-    }
+  }
+  int limparItens = 0;
+  for (int i = 0; i < n && !limparItens; i++) limparItens = marcas[i] == 1;
+  if (limparItens) {
+    novo = malloc(sizeof *novo * (size_t)n);
+    if (novo) memcpy(novo, itens, sizeof *novo * (size_t)n);
   }
   pthread_mutex_lock(&epTrava);
   for (int i = 0; i < CAT_EP_FIXO_MAX; i++) {
@@ -1384,17 +1413,26 @@ static int removerFileirasLocked(const char *chave, size_t prefixo) {
     if (ep->ativo && (prefixo ? !strncmp(ep->chaveFil, chave, prefixo) : !strcmp(ep->chaveFil, chave)))
       memset(ep, 0, sizeof *ep);
   }
-  if (novo) {
-    for (int r = 0; r < nFils; r++) {
-      if (!limparJanela[r]) continue;
-      for (int i = fils[r].ini; i < fils[r].ini + fils[r].n && i < nFaixas; i++)
-        epQtd[i] = epIni[i] = 0;
-    }
+  if (limparItens) {
+    // Sob pressão de memória, a limpeza de conta ainda precisa acontecer.
+    CatItem *destino = novo ? novo : itens;
     nFils = 0;
-    publicarItensExtra(novo, n);
+    for (int i = 0; i < n; i++) {
+      if (marcas[i] != 1) continue;
+      memset(&destino[i], 0, sizeof *destino);
+      itensSense[i] = 0;
+      if (i < nFaixas) epQtd[i] = epIni[i] = 0;
+    }
+    if (novo) publicarItensExtra(novo, n);
+    else {
+      int novoN = n;
+      while (novoN > 0 && vagaExtra(&itens[novoN - 1])) novoN--;
+      epVersaoSobe();
+      __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
+    }
   }
   pthread_mutex_unlock(&epTrava);
-  if (tiradas) {
+  if (tiradas || limparItens) {
     nFils = 0;
     memcpy(fils, manter, sizeof *manter * (size_t)m);
     nFils = m;
@@ -1463,6 +1501,8 @@ int cat_publicar_fileira_extra(const CatFileira *meta, const CatItem *novos, int
   pthread_mutex_lock(&epTrava);
   for (int i = iniAntiga; i < fimAntiga && i < nFaixas; i++) epQtd[i] = epIni[i] = 0;
   for (int i = ini; i < ini + nNovos && i < nFaixas; i++) epQtd[i] = epIni[i] = 0;
+  memset(itensSense + iniAntiga, 0, (size_t)(fimAntiga - iniAntiga));
+  memset(itensSense + ini, fileiraSense(meta->chave), (size_t)nNovos);
   publicarItensExtra(novo, qtd);
   pthread_mutex_unlock(&epTrava);
   if (novaFileira) {
@@ -1895,6 +1935,7 @@ static void tirarDaJanela(int r, int indice) {
   orfao = f->ini + f->n;
   if (quantos > 0) {
     memmove(&itens[indice], &itens[indice + 1], sizeof(CatItem) * (size_t)quantos);
+    memmove(itensSense + indice, itensSense + indice + 1, (size_t)quantos);
   }
   pthread_mutex_lock(&epTrava);
   if (quantos > 0 && epIni && epQtd && orfao < nFaixas) {
@@ -3048,6 +3089,7 @@ void cat_definir_tudo(const CatItem *lista, int qtd,
     pthread_mutex_lock(&epTrava);
     zerarFaixas(nAlocado);
     pthread_mutex_unlock(&epTrava);
+    memset(itensSense, 0, sizeof itensSense);
     __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
     if (novasFils && nNovas > 0) {
       int k, q = nNovas > CAT_FIL_MAX ? CAT_FIL_MAX : nNovas;
@@ -3058,7 +3100,8 @@ void cat_definir_tudo(const CatItem *lista, int qtd,
         // menos itens do que o esperado deixaria a fileira apontando para o
         // vizinho.
         if (f.ini < 0 || f.ini > n || (f.n < 1 && !f.estado)) continue;
-        if (f.ini + f.n > n) f.n = n - f.ini;
+        if (f.n > n - f.ini) f.n = n - f.ini;
+        if (fileiraSense(f.chave)) marcarJanela(itensSense, n, &f, 1);
         fils[v++] = f;
       }
       nFils = v;
@@ -3157,6 +3200,10 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
   zerarFaixas(nAlocado);
   pthread_mutex_unlock(&epTrava);
   __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
+  memmove(itensSense + cwIni + qtd, itensSense + cwIni + cwN,
+          (size_t)(novoN - cwIni - qtd));
+  memset(itensSense + cwIni, 0, (size_t)qtd);
+  memset(itensSense + novoN, 0, (size_t)(CAT_MAX - novoN));
   memcpy(fils, novas, sizeof *novas * (size_t)nv);
   nFils = nv;
   // A REFACAO NAO TRAZ DE VOLTA O QUE FOI TIRADO. montarContinuar ja filtra,

@@ -146,6 +146,20 @@ int main(void) {
     cat_definir_tudo(estadoItens, 4, &vazio, 1);   // restaura o que os proximos casos usam
   }
 
+  // Ao carregar o cache, as fileiras dinâmicas e seus itens exclusivos somem.
+  {
+    CatItem privado = *cat_item(0), copia;
+    snprintf(privado.imdb, sizeof privado.imdb, "tt999001");
+    CatFileira sense = { .chave = CAT_PREFIXO_SENSE_USR "cache" };
+    CatFileira farol = { .chave = CAT_PREFIXO_FAROL "cache" };
+    confere("publicou fileiras dinâmicas", cat_publicar_fileira_extra(&sense, &privado, 1) &&
+            cat_publicar_fileira_extra(&farol, &privado, 1));
+    confere("gravou cache com fileiras dinâmicas", cat_gravar_cache(dirPacote));
+    confere("reabre sem itens exclusivos das fileiras removidas", cat_ler_cache(dirPacote) &&
+            cat_n() == 4 && !cat_copiar_item(4, &copia));
+    semearCatalogo("alice");
+  }
+
   // #634: metadata language changes independently of the interface language.
   {
     CatItem item = *cat_item(0);

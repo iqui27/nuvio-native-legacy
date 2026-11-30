@@ -17,7 +17,11 @@ import sys
 app = Path('src/app.c').read_text()
 start = app.index('static FarolConserto senseConserto;')
 end = app.index('// WATCH TOGETHER:', start)
-Path(sys.argv[1]).write_text(app[start:end])
+startTroca = app.index('  if (aguardandoFonte != 2 && stream_farol_troca_escolheu(&fonte))')
+endTroca = app.index('\n  }', startTroca) + len('\n  }')
+Path(sys.argv[1]).write_text(app[start:end] +
+    '\nstatic void despacharTrocaFonte(void) {\n  int fonte;\n' +
+    app[startTroca:endTroca] + '\n}\n')
 PY_APP
 
 cc -O1 -g -Wall -Wextra -Isrc -I"$dir" "${sdl[@]}" \

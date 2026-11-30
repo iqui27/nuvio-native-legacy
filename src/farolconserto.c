@@ -4,6 +4,7 @@
 #include "farolanel.h"
 #include "farolregra.h"
 #include "faroltexto.h"
+#include <math.h>
 #include <stddef.h>
 
 static int acaoValida(int a) {
@@ -41,11 +42,18 @@ static int andouTudo(const FarolConserto *c) {
          dif(c->prontoMs + FAROL_CONSERTO_ANDANDO_MS, c->inicioMs) <= FAROL_CONSERTO_PRAZO_MS;
 }
 
-void farol_conserto_audio_andando(FarolConserto *c, uint32_t agoraMs) {
-  if (!c || c->estado != FCS_OBSERVANDO || c->acao != FAROL_A_TROCAR_FAIXA || c->pronto)
+void farol_conserto_audio_andando(FarolConserto *c, uint32_t agoraMs, double pos) {
+  if (!c || c->estado != FCS_OBSERVANDO || c->acao != FAROL_A_TROCAR_FAIXA ||
+      !isfinite(pos) || pos < 0.0 || dif(agoraMs, c->inicioMs) > FAROL_CONSERTO_PRAZO_MS)
     return;
-  c->pronto = 1;
-  c->prontoMs = agoraMs;
+  if (!c->pronto || pos < c->posUlt) {
+    c->pronto = 1;
+    c->prontoMs = c->ultAvancoMs = agoraMs;
+    c->posPronto = c->posUlt = pos;
+  } else if (pos > c->posUlt) {
+    c->posUlt = pos;
+    c->ultAvancoMs = agoraMs;
+  }
 }
 
 int farol_conserto_passo(FarolConserto *c, uint32_t agoraMs) {
@@ -63,12 +71,15 @@ int farol_conserto_passo(FarolConserto *c, uint32_t agoraMs) {
     if (e->mod == FM_FAROL) continue;
     // O video ja andava os 5 s antes deste evento? Entao o que vem depois nao
     // desfaz a confirmacao.
-    if (andouTudo(c) && dif(e->t_ms, c->prontoMs) >= FAROL_CONSERTO_ANDANDO_MS) { ok = 1; break; }
+    if (c->acao != FAROL_A_TROCAR_FAIXA && andouTudo(c) &&
+        dif(e->t_ms, c->prontoMs) >= FAROL_CONSERTO_ANDANDO_MS) { ok = 1; break; }
     if (dif(e->t_ms, c->inicioMs) > FAROL_CONSERTO_PRAZO_MS) { falhou = 1; break; }
     switch (e->ev) {
       case FE_PRONTO:
-        c->pronto = 1;
-        c->prontoMs = e->t_ms;
+        if (c->acao != FAROL_A_TROCAR_FAIXA) {
+          c->pronto = 1;
+          c->prontoMs = e->t_ms;
+        }
         break;
       case FE_ERRO_FONTE:
       case FE_ERRO_NATIVO:
@@ -83,7 +94,10 @@ int farol_conserto_passo(FarolConserto *c, uint32_t agoraMs) {
     }
   }
   if (!falhou && !ok) {
-    if (andouTudo(c) && dif(agoraMs, c->prontoMs) >= FAROL_CONSERTO_ANDANDO_MS) ok = 1;
+    if (andouTudo(c) && dif(agoraMs, c->prontoMs) >= FAROL_CONSERTO_ANDANDO_MS &&
+        (c->acao != FAROL_A_TROCAR_FAIXA ||
+         (dif(agoraMs, c->inicioMs) <= FAROL_CONSERTO_PRAZO_MS &&
+          c->posUlt - c->posPronto >= 2.0 && dif(agoraMs, c->ultAvancoMs) <= 2000))) ok = 1;
     else if (dif(agoraMs, c->inicioMs) >= FAROL_CONSERTO_PRAZO_MS) falhou = 1;
   }
   if (ok) {

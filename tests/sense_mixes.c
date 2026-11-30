@@ -559,12 +559,27 @@ static int test_fileira_janela_e_conta(void) {
   OK(farol_fileira_usuario_criar_estrito("Mix", "ciclos", itens, 1,
                                        chave, sizeof chave, NULL) == FAROL_USR_OK,
      "publica Mix na conta original");
+  FarolUsrItem extraConta = { .imdb = "tt7654321", .tipo = "movie", .titulo = "Conta 1" };
+  OK(farol_fileira_usuario_criar_estrito("Privada", "privada", &extraConta, 1,
+                                       NULL, 0, NULL) == FAROL_USR_OK,
+     "publica título exclusivo da primeira conta");
+  CatFileira baseRep = {0};
+  for (int i = 0; i < cat_n_fileiras(); i++) {
+    const CatFileira *f = cat_fileira(i);
+    if (strncmp(f->chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1)) baseRep = *f;
+  }
+  cat_republicar_fileiras(&baseRep, 1);
+  CatItem copia;
+  OK(cat_copiar_item(2, &copia) && !strcmp(copia.imdb, extraConta.imdb),
+     "a republicação deixa o item órfão até a troca de conta");
   s_conta = "conta-b";
   OK(farol_fileira_usuario_n() == 0 && cat_n_fileiras() == 1 &&
      !cat_episodio_fixado_item(1, NULL, NULL, NULL, 0),
      "outra conta no mesmo perfil não lê disco, RAM ou fixações anteriores");
+  OK(!cat_copiar_item(2, &copia) && cat_n() == 1,
+     "a segunda conta não encontra o item órfão nem a janela da primeira conta");
   s_conta = "conta-ciclos";
-  OK(farol_fileira_usuario_n() == 1, "a mesma conta recupera sua fileira do disco");
+  OK(farol_fileira_usuario_n() == 2, "a mesma conta recupera sua fileira do disco");
   CatItem loteReaberto[2] = { serie };
   CatFileira fileirasReabertas[2] = { *cat_fileira(0) };
   int n = 1, nf = 1;
@@ -578,6 +593,16 @@ static int test_fileira_janela_e_conta(void) {
   s_conta = "";
   OK(farol_fileira_usuario_n() == 0 && cat_n_fileiras() == 1,
      "logout descarta o cache e as fileiras publicadas");
+  s_conta = "conta-a";
+  return 0;
+}
+
+static int test_fixar_home_cheia(void) {
+  resetarArmazenamento();
+  CatItem serie;
+  preencherItem(&serie, "tt9876543", "series", "Série", "Drama", "2021", "12");
+  FarolUsrItem itens[] = {{ .imdb = "tt9876543", .tipo = "series", .titulo = "Série" }};
+  char chave[32];
   static CatFileira cheias[CAT_FIL_MAX];
   for (int i = 0; i < CAT_FIL_MAX; i++) {
     snprintf(cheias[i].chave, sizeof cheias[i].chave, "fileira-%d", i);
@@ -587,6 +612,13 @@ static int test_fileira_janela_e_conta(void) {
   CatFileira extra = { .chave = "sense_usr_extra" };
   OK(!cat_publicar_fileira_extra(&extra, &serie, 1) && cat_n() == 1 &&
      cat_n_fileiras() == CAT_FIL_MAX, "tabela cheia recusa a publicação antes de anexar itens");
+  s_conta = "conta-home-cheia";
+  OK(farol_fileira_usuario_criar_estrito("Mix", "home-cheia", itens, 1,
+                                       chave, sizeof chave, NULL) == FAROL_USR_CHEIA &&
+     !chave[0] && farol_fileira_usuario_n() == 0,
+     "fixação recusada não cria uma fileira de usuário");
+  farol_fileiras_usuario_esquecer();
+  OK(farol_fileira_usuario_n() == 0, "fixação recusada não chega ao disco");
   s_conta = "conta-a";
   return 0;
 }
@@ -658,7 +690,9 @@ int main(void) {
   if (test_singleton_e_esgotamento_sem_repeticao()) return 1;
   if (test_series_episodios_e_revalidacao()) return 1;
   if (test_farol_fixar_estrito_e_restart()) return 1;
-  if (test_fileira_janela_e_conta()) return 1;
+  int falhas = test_fileira_janela_e_conta();
+  falhas |= test_fixar_home_cheia();
+  if (falhas) return 1;
   if (test_senseacao_mix_frases_e_fluxo()) return 1;
   printf("sense_mixes: ok\n");
   return 0;

@@ -191,6 +191,41 @@ test("fallback de ajustes respeita o verbo, o destino e o idioma", () => {
   assert.equal(dv.titulo, "Settings");
 });
 
+test("fallback da Central de Controle localiza título, bloco, subtítulo e sugestões", () => {
+  const central = responderLocalAssistente({ frase: "Control Center", idioma: "en" });
+  assert.equal(central.intencao, "abrir_central");
+  assert.equal(central.titulo, "Control Center");
+  assert.equal(central.subtitulo, "Quick playback and display shortcuts.");
+  assert.equal(central.blocos[0].nome, "Control Center");
+  assert.deepEqual(central.sugestoes, ["Disable Dolby Vision", "How does Ready to Play work?"]);
+});
+
+test("fallback localiza todas as intenções e usa inglês para outros idiomas", () => {
+  const casos = [
+    ["Cria uma lista de ação", "criar_lista", 'List "ação"', 'Lista "ação"'],
+    ["Lembrete às 21h", "criar_lembrete", "Reminder scheduled", "Recordatorio programado"],
+    ["Fileira de comédia", "criar_fileira", 'Row "comédia"', 'Fila "comédia"'],
+    ["Tela preta", "diagnosticar", "Sense diagnostics", "Diagnóstico de Sense"],
+    ["Como funciona o Vai Tocar?", "responder_nuvio", "Ready to Play and source quality", "Listo para reproducir y calidad de las fuentes"],
+    ["Fale sobre Duna", "responder_titulo", "Duna", "Duna"],
+    ["Filmes curtos", "buscar", "Sense picks", "Selección de Sense"],
+    ["Desligar Dolby Vision", "mudar_ajuste", "Settings", "Ajustes"],
+  ];
+  for (const [frase, intencao, en, es] of casos) {
+    const ingles = responderLocalAssistente({ frase, idioma: "de-DE" });
+    const espanhol = responderLocalAssistente({ frase, idioma: "es-MX" });
+    assert.equal(ingles.intencao, intencao);
+    assert.equal(espanhol.intencao, intencao);
+    assert.equal(ingles.titulo, en);
+    assert.equal(espanhol.titulo, es);
+    assert.notEqual(ingles.subtitulo, espanhol.subtitulo);
+    if (intencao !== "mudar_ajuste") {
+      if (intencao !== "criar_lembrete") assert.notDeepEqual(ingles.blocos, espanhol.blocos);
+      assert.notDeepEqual(ingles.sugestoes, espanhol.sugestoes);
+    }
+  }
+});
+
 test("queda local deterministica em JSON invalido do LLM e cota 429", async (t) => {
   const { DB } = criarBanco(t);
   const env = { DB, FAROL_SAL: "sal-assist-teste", FAROL_LLM_KEY: "llm-fake" };

@@ -6507,12 +6507,16 @@ static void senseCancelarConserto(void) {
   senseConsertoPosAudio = -1.0;
 }
 
+static double farolPosicaoRetomada(void) {
+  double pos = video_pronto() ? video_pos() : fonteFalhaPos;
+  if (!(pos >= 0.0 && isfinite(pos))) pos = player_posicao_seg();
+  return pos >= 0.0 && isfinite(pos) ? pos : -1.0;
+}
+
 static void farolReabrirMesmaFonte(void) {
   int atual = stream_atual();
   if (atual < 0 || !stream_item(atual)) return;
-  double pos = video_pronto() ? video_pos() : fonteFalhaPos;
-  if (!(pos >= 0.0 && isfinite(pos))) pos = player_posicao_seg();
-  if (!(pos >= 0.0 && isfinite(pos))) pos = -1.0;
+  double pos = farolPosicaoRetomada();
   player_voltar_a_esperar();
   tocarFonteInterno(atual, 0, 1, pos);
 }
@@ -6579,10 +6583,10 @@ static void senseAvancarConserto(Uint32 agora) {
     return;
   }
   // Uma troca de faixa pode manter o pipeline e não emitir outro FE_PRONTO.
-  if (senseConsertoPosAudio >= 0.0 && video_pronto() && video_tocando() &&
-      video_pos_amostra(NULL) > senseConsertoPosAudio) {
-    farol_conserto_audio_andando(&senseConserto, agora);
-    senseConsertoPosAudio = -1.0;
+  if (senseConsertoPosAudio >= 0.0 && video_pronto() && video_tocando()) {
+    double pos = video_pos_amostra(NULL);
+    if (pos > senseConsertoPosAudio)
+      farol_conserto_audio_andando(&senseConserto, agora, pos);
   }
   int passo = farol_conserto_passo(&senseConserto, agora);
   if (passo == FCP_CONSERTOU) {
@@ -8954,8 +8958,9 @@ void app_atualizar(float dt, Uint32 agora) {
   // Troca pedida pelo Farol (acoes de fonte): abre como escolha manual, mas sem
   // guardar a fonte como preferencia do titulo (manual == 2).
   if (aguardandoFonte != 2 && stream_farol_troca_escolheu(&fonte)) {
+    double pos = farolPosicaoRetomada();
     player_voltar_a_esperar();
-    tocarFonteEscolhida(fonte, 2);
+    tocarFonteInterno(fonte, 2, 1, pos);
   }
   // Farol (#34): "Buffer maior" / "Desligar o HDR" pedem para reabrir a MESMA
   // fonte na posicao atual, sem gravar preferencia manual de fonte e mantendo os

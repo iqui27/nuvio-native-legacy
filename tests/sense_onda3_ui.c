@@ -76,6 +76,7 @@ static int g_vozDisponivel = 0;
 static int g_ajSenseAplicado = 0;
 static uint64_t g_ajSenseGen = 1;
 static int g_e5CalibradoCount = 0;
+static int g_falhaGravarMix;
 
 static CatItem g_cat[32];
 static int g_catN = 0;
@@ -496,6 +497,7 @@ int farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
                                         char *chaveOut, size_t chaveCap,
                                         int *jaExistiaOut) {
   int freeSlot = -1;
+  if (g_falhaGravarMix) return FAROL_USR_FALHA_GRAVAR;
   if (!titulo || !titulo[0] || !itens || n <= 0) return FAROL_USR_INVALIDO;
   if (jaExistiaOut) *jaExistiaOut = 0;
   for (int i = 0; i < FAROL_USR_FIL_MAX; i++) {
@@ -921,6 +923,12 @@ static void testarSenseUiFluxos(void) {
   assert(senseacao_mix_ativo() == 1);
   assert(senseacao_pagina_total() == 2);
   assertGeometriaSenseUi("mixes p1");
+  int pendente = 0;
+  for (int i = 0; i < g_nTxt; i++) {
+    assert(strcmp(g_txt[i].texto, i18n(FT_SENSE_OV_CONCLUIDO)));
+    if (!strcmp(g_txt[i].texto, i18n("Esperando"))) pendente++;
+  }
+  assert(pendente == 1);
 
   /* D-pad: OK no card 0 deve emitir pedido de titulo identico ao clique no mesmo card */
   int mixCardsP1 = 0;
@@ -980,6 +988,17 @@ static void testarSenseUiFluxos(void) {
   assert(senseacao_pagina_atual() == 0);
   assert(senseacao_pagina_total() == 2);
   assertGeometriaSenseUi("mixes series p1");
+
+  g_falhaGravarMix = 1;
+  assert(!senseacao_mix_fixar_home());
+  g_falhaGravarMix = 0;
+  frameSenseUi(0.05f);
+  int falha = 0;
+  for (int i = 0; i < g_nTxt; i++) {
+    assert(strcmp(g_txt[i].texto, i18n(FT_SENSE_OV_CONCLUIDO)));
+    if (!strcmp(g_txt[i].texto, i18n(FT_SENSE_FALHA_GRAVAR))) falha++;
+  }
+  assert(falha >= 2); // Chip do cabeçalho e mensagem na resposta.
 
   /* Validar TV + Scroll clip + Escolha 5 + Sofa */
   senseui_fechar();
