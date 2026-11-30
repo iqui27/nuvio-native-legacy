@@ -1271,7 +1271,7 @@ static void subAcaoFontes(void) {
     } else if (mp && foco - 8 < opts) {
       const AioPresetOption *o = &mp->options[foco - 8];
       snprintf(p, sizeof p, "presets.%d.options.%s", subIdx, o->id);
-      if (!strcmp(o->type, "boolean")) editToggleBool(p);
+      if (!strcmp(o->type, "boolean")) editToggleBoolDef(p, !strcmp(o->defaultVal, "true"));
       else if (o->nChoices > 0) {
         const char *cPtrs[10]; for (int c = 0; c < o->nChoices && c < 10; c++) cPtrs[c] = o->choices[c];
         editCycleStr(p, cPtrs, o->nChoices < 10 ? o->nChoices : 10, o->defaultVal);
@@ -1344,7 +1344,7 @@ static void subAcaoFiltros(void) {
     if (foco == 0) editCycleTriBool("excludeUncached");
     else if (foco == 1) { static const char *const um[] = {"or", "and"}; editCycleStr("excludeUncachedMode", um, 2, "or"); }
     else if (foco == 2) { static const char *const dm[] = {"preserve", "aggressive", "conservative"}; editCycleStr("deduplicator.multiGroupBehaviour", dm, 3, "preserve"); }
-    else if (foco - 3 < NUM_BOOL_RULES) editToggleBool(kBoolRuleSpecs[foco - 3].path);
+    else if (foco - 3 < NUM_BOOL_RULES) editToggleBoolDef(kBoolRuleSpecs[foco - 3].path, kBoolRuleSpecs[foco - 3].defVal);
     else subVoltar();
   } else if (subModo == SUB_FILTROS_ORDEM) {
     char sPath[64]; snprintf(sPath, sizeof sPath, "sortCriteria.%s", kSortScopes[subScopeIdx]);
@@ -1463,7 +1463,7 @@ static void subAcaoCatalogosSaude(void) {
       char idBuf[40], elem[256] = "";
       snprintf(idBuf, sizeof idBuf, "merged_%u", (unsigned)(SDL_GetTicks() % 100000u));
       Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w);
-      jsw_cs(&w, "id", idBuf); jsw_cs(&w, "name", "Mesclado"); jsw_cs(&w, "type", "movie");
+      jsw_cs(&w, "id", idBuf); jsw_cs(&w, "name", i18n("Mesclado")); jsw_cs(&w, "type", "movie");
       jsw_cb(&w, "enabled", 1); jsw_cs(&w, "mergeMethod", "interleave");
       jsw_chave(&w, "catalogIds"); jsw_arr_ini(&w); jsw_arr_fim(&w); jsw_obj_fim(&w);
       const char *t = jsw_texto_final(&w); if (t && strlen(t) < sizeof elem) snprintf(elem, sizeof elem, "%s", t);
@@ -1476,6 +1476,7 @@ static void subAcaoCatalogosSaude(void) {
     if (subIdx < 0 || subIdx >= mn) { subVoltar(); return; }
     char p[128], iPath[80]; snprintf(iPath, sizeof iPath, "mergedCatalogs.%d.catalogIds", subIdx);
     int nIds = editArrCount(iPath);
+    if (nIds > 32) nIds = 32; // mesmo teto da lista: Voltar nao remove id oculto
     if (foco == 0) { snprintf(p, sizeof p, "mergedCatalogs.%d.enabled", subIdx); editToggleBool(p); }
     else if (foco == 1) {
       if (!subConfirmDel) { subConfirmDel = 1; snprintf(mensagem, sizeof mensagem, "%s", i18n("Toque novamente para confirmar remoção")); }
@@ -1572,7 +1573,7 @@ static void subAcaoAvancado(void) {
   } else if (subModo == SUB_AV_PLAYBACK) {
     if (foco >= 0 && foco < NUM_PLAYBACK_SPECS) {
       const PlaybackSpec *sp = &kPlaybackSpecs[foco];
-      if (sp->kind == PB_BOOL) editToggleBool(sp->path);
+      if (sp->kind == PB_BOOL) editToggleBoolDef(sp->path, sp->defVal);
       else if (sp->kind == PB_INT) {
         int64_t cur = sp->defVal; char num[32];
         editReadInt64(sp->path, &cur, sp->defVal);
