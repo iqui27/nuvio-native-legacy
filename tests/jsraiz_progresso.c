@@ -158,6 +158,8 @@ void dados_fs_liberar(void) { }
 void dados_fs_travar(void) { }
 int dados_gravar_leve(const char *nome, const char *conteudo) { (void)nome; (void)conteudo; return 0; }
 char *dados_ler(const char *nome) { (void)nome; return NULL; }
+int dados_apagar(const char *nome) { (void)nome; return 0; }
+int ajustes_jellyfin_ligado(void) { return 1; }
 const char *i18n(const char *s) { return s; }
 Uint32 SDL_GetTicks(void) { return 0; }
 FILE *teste_tmpfile(void) { return NULL; }
