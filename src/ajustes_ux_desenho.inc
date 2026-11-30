@@ -24,6 +24,10 @@ static const char *uxResumo(int op) {
 }
 static int uxOpcaoNaTela(int op) {
   if (op == AJ_FILTRO_TAM_MAX || op == AJ_FILTRO_GRUPOS) return AJ_FILTROS_FONTES;
+  if (op == AJ_DEBRID_RD_TESTAR) return AJ_DEBRID_RD;
+  if (op == AJ_DEBRID_TB_TESTAR) return AJ_DEBRID_TB;
+  if (op == AJ_DEBRID_PM_TESTAR) return AJ_DEBRID_PM;
+  if (op == AJ_DEBRID_AD_TESTAR) return AJ_DEBRID_AD;
   return op >= AJ_FALHA_RD_LIMITE && op <= AJ_FALHA_AD_LIMITE
     ? AJ_FALHA_PROVEDOR_ORDEM : op;
 }
@@ -1204,12 +1208,15 @@ static int ajEstadoLigado(int op) {
   if (di >= 0) {
     int dserv = debServicoDeOp(op);
     if (debrid_origem(DEB_SERV[di]) <= 0) return 0;
-    if (dserv >= 0 && dserv == adTesteServico && atomic_load_explicit(&adTeste, memory_order_acquire) == 2) {
-      DebridContexto atual;
-      debrid_contexto_capturar(&atual);
-      if (atual.sessao == adTesteSessao && atual.busca == adTesteBusca &&
-          adTesteEscopo == valor[AJ_PROVEDORES_ESCOPO] && adTesteGen == adTesteGeracao && !adTesteOk)
-        return 0;
+    if (dserv >= 0) {
+      DebTesteSlot *sl = &debTesteSlot[dserv];
+      if (atomic_load_explicit(&sl->est, memory_order_acquire) == 2) {
+        DebridContexto atual;
+        debrid_contexto_capturar(&atual);
+        if (atual.sessao == sl->sessao && atual.busca == sl->busca &&
+            sl->escopo == valor[AJ_PROVEDORES_ESCOPO] && sl->gen == adTesteGeracao && !sl->ok)
+          return 0;
+      }
     }
     return 1;
   }
