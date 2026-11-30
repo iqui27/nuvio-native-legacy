@@ -4268,8 +4268,13 @@ const char *rec_frase_texto(int modelo, const char *texto) {
   if (!texto) return "";
   // MARCAR CENA: o texto livre "cena 1h02m03s" vira a frase traduzida.
   if (marcacena_ler_texto(texto, &m)) {
-    char tempo[16];
-    snprintf(cena, sizeof cena, i18n("Cena marcada em %s"), marcacena_tempo(m.seg, tempo, sizeof tempo));
+    char tempo[16], detalhe[48];
+    marcacena_tempo(m.seg, tempo, sizeof tempo);
+    if (m.temporada >= 0 && m.episodio > 0)
+      snprintf(detalhe, sizeof detalhe, "T%dE%d \xc2\xb7 %s", m.temporada, m.episodio, tempo);
+    else
+      snprintf(detalhe, sizeof detalhe, "%s", tempo);
+    snprintf(cena, sizeof cena, i18n("Cena marcada em %s"), detalhe);
     return cena;
   }
   return texto;

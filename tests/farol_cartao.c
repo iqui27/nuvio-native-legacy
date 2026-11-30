@@ -314,6 +314,7 @@ float plrui_botao_video(float x, float y, const char *rot, const char *ic, float
 }
 void plrui_pilula_foco_video(GfxRect r, float a) { (void)r; (void)a; }
 void plrui_botao_repouso_video(GfxRect r, float a) { (void)r; (void)a; }
+void plrui_barra_marcas(float x, float y, float w, int f, const float *m, int n, float a) { (void)x; (void)y; (void)w; (void)f; (void)m; (void)n; (void)a; }
 int plrui_tinta(void) { return 16; }
 
 void ilhaacao_feita(const IlhaAcao *a) { (void)a; }
@@ -341,7 +342,14 @@ void posplay_fechar(void) {}
 int posplay_abrir_relacionados(int i) { (void)i; return 0; }
 int pausao_visivel(void) { return 0; }
 void pausao_fechar(void) {}
+void pausao_dispensar(void) {}
 void pausao_activity(void) {}
+int pausao_consumir_acao(void) { return 0; }
+int cenas_listar_titulo(const char *i, int t, int e, MarcaCena *o, int m) { (void)i; (void)t; (void)e; (void)o; (void)m; return 0; }
+int cenas_tem_perto(const char *i, int t, int e, int s) { (void)i; (void)t; (void)e; (void)s; return 0; }
+int cenas_remover(const char *i, int t, int e, int s) { (void)i; (void)t; (void)e; (void)s; return 0; }
+int cenas_enviar_marca(const MarcaCena *m) { (void)m; return 0; }
+char *marcacena_tempo(int seg, char *dst, size_t tam) { snprintf(dst, tam, "%d:%02d", seg / 60, seg % 60); return dst; }
 int abrecine_tecla(AbreCine *c, SDL_Keycode k) { (void)c; (void)k; return 0; }
 int abrecine_cinema(const AbreCine *c) { (void)c; return 0; }
 int audioext_tocando(void) { return 0; }
