@@ -381,6 +381,48 @@ static void testarM6Tamanhos(const CatItem *itens, int n) {
   }
 }
 
+static void testarM6RolagemPaisagemGrande(void) {
+  const int layouts[] = {HOME_LAYOUT_MODERNA, HOME_LAYOUT_PADRAO};
+  const struct { int n, verTudo, coluna, passos; } casos[] = {
+    {2, 0, 1, 0},
+    {1, 1, 1, 0},
+    {3, 0, 1, 1},
+    {3, 0, 2, 1},
+    {40, 0, 39, 38}
+  };
+  const float y = M6_CAB_Y + M6_CARTAO_DY;
+  for (unsigned l = 0; l < sizeof layouts / sizeof layouts[0]; l++) {
+    homeCom(layouts[l], 1);
+    nFileiras = 1;
+    focoHero = 0;
+    bordaFil[0].x = 0.0f;
+    for (unsigned i = 0; i < sizeof casos / sizeof casos[0]; i++) {
+      const int col = casos[i].coluna;
+      const int ultima = casos[i].n + casos[i].verTudo - 1;
+      fileiras[0] = (Fileira){.tipo = FILEIRA_DESTAQUE, .escalaTam = 1.2f,
+                              .n = casos[i].n, .verTudo = casos[i].verTudo};
+      const M6Estilo e = m6EstiloFil(0);
+      const float passo = passoFil(0);
+      assert(e == M6_PAIS_M && passo == 624.0f);
+      foco.fileira = 0; foco.coluna = col;
+      memset(animFoco[0], 0, sizeof animFoco[0]);
+      animFoco[0][col] = 1.0f;
+      scrollX[0] = alvoScrollFil(0, col, scrollX[0], 0.0f);
+      assert(scrollX[0] == casos[i].passos * passo);
+
+      M6Cartao fim;
+      assert(m6Montar(0, ultima, y, e, &fim, NULL));
+      assert(fim.verTudo == casos[i].verTudo && fim.r.x + fim.r.w <= NV_TELA_W);
+      if (col == ultima) {
+        M6Cartao anterior;
+        assert(m6Montar(0, col - 1, y, e, &anterior, NULL));
+        assert(anterior.r.x == M6_X && anterior.r.x + anterior.r.w == 696.0f);
+      }
+    }
+  }
+  homeCom(HOME_LAYOUT_MODERNA, 1);
+}
+
 // O teto do Destaque 4:3 G nao deve anular o tamanho Grande da pasta M6.
 static void testarM6TamanhoColecao(void) {
   const char *json = "{\"collections\":[{\"id\":\"tamanho\",\"title\":\"Tamanho M6\",\"folders\":["
@@ -1696,6 +1738,7 @@ int main(void) {
   testarM6GrupoRepublicado(itensTeste, 48);
   testarM6FuroTrailer();
   testarM6Tamanhos(itensTeste, 48);
+  testarM6RolagemPaisagemGrande();
   testarM6TamanhoColecao();
   free(itensTeste);
   puts("home layout: PASS (fallback, colecoes, ordem, ranks, foco, rolagem #103)");

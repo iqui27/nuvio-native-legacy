@@ -107,6 +107,7 @@ int player_aberto(void);
 #include "trailercinema.h"
 #if defined(NV_TPK) && !defined(__EMSCRIPTEN__)
 #include "video.h"   /* cartaoVideoRect: tamanho do quadro para o LetterBox no cartao */
+#define NV_TPK_VIDEO_FURO 1
 #endif
 int video_registro_negado(void); /* video.h: motivo do trailer bloqueado */
 #include "trailerimdb.h"
@@ -2320,7 +2321,15 @@ static float alvoScrollFil(int r, int col, float atual, float abre) {
   // fim da fileira fica no slot 4 do Rico e no 5 do Pôster). O slot nao anda
   // com o foco: so a fileira.
   if (m6_ativo()) {
-    int k = m6_colunas_antes_de_rolar_escala(m6EstiloFil(r), m6EscalaFil(r));
+    const M6Estilo e = m6EstiloFil(r);
+    const float esc = m6EscalaFil(r);
+    const int nCol = fileiras[r].n + (fileiras[r].verTudo ? 1 : 0);
+    int k = m6_colunas_antes_de_rolar_escala(e, esc);
+    // No fim, o segundo slot pode mostrar o foco e manter o anterior inteiro.
+    if (k == 0 && col >= nCol - 1) {
+      const M6Medida m = m6_medida_escala(e, esc);
+      if (M6_X + m.passo + 0.5f * (m.w + m.fw) <= NV_TELA_W) k = 1;
+    }
     (void)atual; (void)abre;
     return col > k ? (float)(col - k) * passo : 0.0f;
   }
@@ -9427,7 +9436,7 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
       kf.trailer = cartaoTrailerAlpha(idx, agora);
       if (kf.trailer > 0.004f) {
         GfxRect v = capa;
-#if defined(NV_TPK) && !defined(__EMSCRIPTEN__)
+#ifdef NV_TPK_VIDEO_FURO
         video_tpk_cartao_furo(capa.x, capa.y, capa.w, capa.h, &v.x, &v.y, &v.w, &v.h);
 #endif
         kf.video = v;
