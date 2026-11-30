@@ -48,6 +48,7 @@ extern int xtream_url(const char *id, char *url, unsigned n);
 #define DVR_ARQ_AGENDA "dvr-agenda.txt"
 #define DVR_ARQ_GRAV "dvr-gravacoes.txt"
 #define DVR_ARQ_SMB "dvr-smb.txt"
+#define DVR_ARQ_SMB_CHAVE "dvr-smb.key"
 
 typedef struct {
   int configurado;
@@ -202,11 +203,35 @@ static void dvrSha256(const uint8_t *msg, size_t len, uint8_t out[32]) {
   }
 }
 
-static void smbDerivarChave(uint8_t key[32]) {
-  char material[700];
-  const char *d = baseDados();
-  int n = snprintf(material, sizeof material, "nuvio-dvr-smb-v1|%s", d);
-  dvrSha256((const uint8_t *)material, n > 0 ? (size_t)n : 16, key);
+static int smbChaveSecreta(uint8_t key[32]) {
+#if defined(_WIN32)
+  (void)key;
+  return 0;
+#else
+  char path[640];
+  FILE *f;
+  size_t n;
+  arqCaminho(DVR_ARQ_SMB_CHAVE, path, sizeof path);
+  f = fopen(path, "rb");
+  if (f) {
+    n = fread(key, 1, 32, f);
+    fclose(f);
+    if (n == 32) return 1;
+  }
+  criarPastaRec(baseDados());
+  {
+    int fd = open("/dev/urandom", O_RDONLY);
+    ssize_t got = fd >= 0 ? read(fd, key, 32) : 0;
+    if (fd >= 0) close(fd);
+    if (got != 32) return 0;
+  }
+  f = fopen(path, "wb");
+  if (!f) return 0;
+  n = fwrite(key, 1, 32, f);
+  fclose(f);
+  chmod(path, 0600);
+  return n == 32;
+#endif
 }
 
 static void smbKeystream(const uint8_t key[32], const uint8_t nonce[8], uint32_t blk, uint8_t out[32]) {
@@ -277,7 +302,7 @@ static void salvarSmb(void) {
   uint8_t key[32], nonce[8], cipher[160], mac[16];
   size_t plen = strlen(smbCfg.pass);
   char hNonce[20], hCipher[328], hMac[36];
-  smbDerivarChave(key);
+  if (!smbChaveSecreta(key)) return;
 #if !defined(_WIN32)
   int fd = open("/dev/urandom", O_RDONLY);
   ssize_t got = fd >= 0 ? read(fd, nonce, sizeof nonce) : 0;
@@ -340,18 +365,19 @@ static void carregarSmb(void) {
           if (hexDec(copy, nonce, sizeof nonce, &nn) && nn == 8 &&
               hexDec(c1 + 1, cipher, sizeof cipher, &nc) &&
               hexDec(c2 + 1, macGot, sizeof macGot, &nm) && nm == 16) {
-            smbDerivarChave(key);
-            smbMac(key, nonce, &smbCfg, cipher, nc, macEsp);
-            if (memcmp(macEsp, macGot, 16) == 0) {
-              for (size_t off = 0; off < nc; off += 32) {
-                uint8_t ks[32];
-                smbKeystream(key, nonce, (uint32_t)(off / 32), ks);
-                for (size_t j = 0; j < 32 && off + j < nc; j++)
-                  smbCfg.pass[off + j] = (char)(cipher[off + j] ^ ks[j]);
+            if (smbChaveSecreta(key)) {
+              smbMac(key, nonce, &smbCfg, cipher, nc, macEsp);
+              if (memcmp(macEsp, macGot, 16) == 0) {
+                for (size_t off = 0; off < nc; off += 32) {
+                  uint8_t ks[32];
+                  smbKeystream(key, nonce, (uint32_t)(off / 32), ks);
+                  for (size_t j = 0; j < 32 && off + j < nc; j++)
+                    smbCfg.pass[off + j] = (char)(cipher[off + j] ^ ks[j]);
+                }
+                smbCfg.pass[nc] = 0;
+                smbCfg.configurado = (smbCfg.host[0] && smbCfg.share[0]) ? 1 : 0;
+                macOk = 1;
               }
-              smbCfg.pass[nc] = 0;
-              smbCfg.configurado = (smbCfg.host[0] && smbCfg.share[0]) ? 1 : 0;
-              macOk = 1;
             }
           }
         }
