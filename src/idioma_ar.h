@@ -1669,6 +1669,7 @@
   T("Ação", "أكشن"),
   T("Ação ao clicar", "إجراء النقر"),
   T("Ações ao focar, elenco alinhado e temporadas mais compactas.", "إجراءات عند التركيز، وتسميات طاقم التمثيل محاذاة وحبوب مواسم أصغر."),
+  T("Ações do add-on", "إجراءات الإضافة"),
   T("Ações mais leves", "إجراءات أخف"),
   T("B (sem seleção de faixa)", "B (بلا اختيار مسار)"),
   T("BEM-VINDO", "مرحبًا"),
