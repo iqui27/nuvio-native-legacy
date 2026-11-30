@@ -49,6 +49,12 @@ static void fluxo_anel(GfxRect r, float raio, float esp, float cr, float cg, flo
 #undef desc_vertudo_item
 #undef desc_vertudo_n_bruto
 #undef desc_vertudo_item_bruto
+#undef desc_genero_opcoes
+#undef desc_genero_obrigatorio
+// As declaracoes foram renomeadas pela inclusao do vertudo.c.
+int desc_genero_obrigatorio(const char *base, const char *tipo, const char *id);
+int desc_genero_opcoes(const char *base, const char *tipo, const char *id,
+                       char (*out)[128], int max);
 #include <assert.h>
 #include <string.h>
 #include "perfis.h"
@@ -69,11 +75,14 @@ int shot_collection(const ColSource *s, const char *base, NvPerfilSessao sessao,
 }
 const char *shot_tmdb_key(void) { return ""; }
 const char *shot_trakt_client(void) { return ""; }
-static char openedGenre[96];
+void registrarManifestoGenero(const char *base);
+static int generoReal;
+static char openedGenre[96], openedBase[NV_ADDON_URL_MAX];
 static int openedPage, requiredGenre, optionsAvailable = 1, includeNone = 0, singleNone = 0, testItemCount = 2;
 void shot_filter_from(const char *base, const char *type, const char *id,
                       const char *genre, int page) {
-  (void)base; (void)type; (void)id;
+  (void)type; (void)id;
+  snprintf(openedBase, sizeof openedBase, "%s", base);
   openedPage = page;
   snprintf(openedGenre, sizeof openedGenre, "%s", genre ? genre : "");
 }
@@ -88,11 +97,12 @@ TxtLinha shot_text(TxtEstilo style, const char *s, int r, int g, int b, int a, f
 static ColFolder pasta;
 static ColSource fontes[2];
 int test_genre_required(const char *base, const char *tipo, const char *id) {
-  (void)base; (void)tipo; (void)id; return requiredGenre;
+  if (generoReal) return desc_genero_obrigatorio(base, tipo, id);
+  return requiredGenre;
 }
 int test_genre_options(const char *base, const char *tipo, const char *id,
                             char (*out)[128], int max) {
-  (void)base; (void)tipo; (void)id;
+  if (generoReal) return desc_genero_opcoes(base, tipo, id, out, max);
   if (!optionsAvailable || !out || max < 1) return 0;
   if (singleNone) { snprintf(out[0], 128, "None"); return 1; }
   if (includeNone && max >= 4) {
@@ -207,6 +217,18 @@ int main(void) {
     tabFocus = 3; e.key.keysym.sym = SDLK_RETURN; vertudo_evento(&e);
     assert(genSel == 0 && !strcmp(openedGenre, "Action"));
   }
+  // A descoberta guarda 299 bytes da base por manifesto. A tela deve
+  // consultar aquele prefixo e recarregar com todos os 367 bytes.
+  char baseLonga[368] = "https://long.example/";
+  size_t inicio = strlen(baseLonga);
+  memset(baseLonga + inicio, 'x', sizeof baseLonga - inicio - 1);
+  registrarManifestoGenero(baseLonga);
+  generoReal = 1;
+  vertudo_abrir(baseLonga, "movie", "long-url", "Long URL");
+  assert(!collection && genTem() && genN == 2 && genSel == -1);
+  tabFocus = 3; e.key.keysym.sym = SDLK_RETURN; vertudo_evento(&e);
+  assert(!strcmp(openedGenre, "Action") && !strcmp(openedBase, baseLonga) && openedPage == 0);
+  puts("colecao_genero: manifesto e recarga com URL de 367 bytes: PASS");
   puts("colecao_genero: PASS");
   return 0;
 }

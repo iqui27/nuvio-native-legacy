@@ -15,6 +15,8 @@ void     ov_esquecer(void);
 // Chave da fileira de uma pasta fixada: "colpin_<id da pasta>".
 #define CF_MAX 16
 #define CF_PREFIXO "colpin_"
+void cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
+                            const char *const *depois, int n);
 int          cf_fixada(const char *pastaId);
 int          cf_alternar(const ColFolder *pasta);   // devolve o estado NOVO
 unsigned     cf_revisao(void);

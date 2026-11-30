@@ -41,6 +41,8 @@ typedef enum {
 typedef struct {
   char nome[96], autor[64];
   int nGrupos, nPastas;
+  // IDs do export, usados so para reconciliar as chaves locais entre kits.
+  char idGrupo[HK_GRUPOS_MAX][96], idPasta[HK_PASTAS_MAX][96];
   // pastas[i].sources aponta para fontes[i]: a struct NAO pode ser copiada com
   // memcpy/atribuicao (o ponteiro ficaria apontando para a copia velha).
   ColFolder pastas[HK_PASTAS_MAX];

@@ -248,7 +248,7 @@ static float ddAnim, ddMenuX, ddMenuW, ddMenuY, ddAreaW, barraX, barraW = -1.0f,
 // GENERO DO CATALOGO (issue #656): opcoes do manifesto, escolha manual nesta
 // sessao. genSel=-1 e "Todos"; senao indice em genOps.
 #define GEN_MAX 32
-static char genOps[GEN_MAX][128], vtBase[256], vtTipo[24];
+static char genOps[GEN_MAX][128], vtBase[NV_ADDON_URL_MAX], vtTipo[24];
 static int genN, genSel = -1, genAtivo, genObrigatorio, genTemCustom, genPend;
 static Uint32 genPendEm;
 static float genAnim;

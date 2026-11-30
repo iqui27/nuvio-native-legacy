@@ -830,23 +830,35 @@ void fil_remover(int i) {
   pthread_mutex_unlock(&trava);
 }
 
-void fil_apagar_prefixo(const char *prefixo) {
-  size_t plen;
+void fil_reconciliar_prefixo(const char *prefixo, const char *const *antes,
+                             const char *const *depois, int n) {
+  size_t plen = strlen(prefixo);
   int mudou = 0, w = 0;
-  if (!prefixo || !prefixo[0]) return;
-  plen = strlen(prefixo);
   pthread_mutex_lock(&trava);
   garantir();
   for (int i = 0; i < nLinhas; i++) {
-    if (!strncmp(linhas[i].chave, prefixo, plen)) { mudou = 1; continue; }
+    if (!strncmp(linhas[i].chave, prefixo, plen)) {
+      int j;
+      for (j = 0; j < n; j++) if (!strcmp(linhas[i].chave + plen, antes[j])) break;
+      if (j == n) { mudou = 1; continue; }
+      if (strcmp(antes[j], depois[j])) {
+        snprintf(linhas[i].chave, sizeof linhas[i].chave, "%s%s", prefixo, depois[j]);
+        mudou = 1;
+      }
+    }
     if (w != i) linhas[w] = linhas[i];
     w++;
   }
-  if (mudou) {
-    nLinhas = w;
-    revisao++;
-    gravar();
+  if (!strncmp(heroFonte, prefixo, plen)) {
+    int j;
+    for (j = 0; j < n; j++) if (!strcmp(heroFonte + plen, antes[j])) break;
+    if (j == n) { heroFonte[0] = 0; mudou = 1; }
+    else if (strcmp(antes[j], depois[j])) {
+      snprintf(heroFonte, sizeof heroFonte, "%s%s", prefixo, depois[j]);
+      mudou = 1;
+    }
   }
+  if (mudou) { nLinhas = w; gravar(); }
   pthread_mutex_unlock(&trava);
 }
 

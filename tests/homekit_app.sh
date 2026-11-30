@@ -1,0 +1,20 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-homekit-app.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+if [ "$(uname -s)" = Darwin ]; then
+  cflags=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+  strip=-Wl,-dead_strip
+else
+  read -r -a cflags <<< "$(pkg-config --cflags sdl2 glesv2 egl)"
+  strip=-Wl,--gc-sections
+fi
+${CC:-cc} src/homekitapp.c src/homekit.c src/colfileiras.c src/colecoes.c src/catordem.c \
+  src/homefil.c src/fileiras.c src/dados.c src/redeurl.c src/js.c tests/homekit_app.c \
+  -Isrc -Wno-format-truncation -O1 -g -ffunction-sections -fdata-sections "${cflags[@]}" "$strip" -pthread -lm -o "$work/test"
+if [ "$#" -eq 0 ]; then set -- preferencias download; fi
+for caso in "$@"; do
+  mkdir "$work/$caso"
+  NUVIO_DADOS="$work/$caso" "$work/test" "$caso"
+done

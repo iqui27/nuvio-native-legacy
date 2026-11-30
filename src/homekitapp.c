@@ -4,6 +4,7 @@
 #include "colfileiras.h"
 #include "dados.h"
 #include "fileiras.h"
+#include "homefil.h"
 #include "idioma.h"
 #include "perfis.h"
 #include "perfisessao.h"
@@ -97,23 +98,65 @@ void homekit_iniciar(void) {
 #endif
 }
 
+static int mesmaIdentidade(const char *idAntes, const char *idDepois,
+                           const char *tituloAntes, const char *tituloDepois) {
+  // Kits salvos antes de guardar o ID e exports sem ID ainda casam por titulo.
+  return idAntes[0] && idDepois[0] ? !strcmp(idAntes, idDepois)
+                                   : !strcmp(tituloAntes, tituloDepois);
+}
+
+static void reconciliarFileiras(const HkKit *novo) {
+  const char *grupoAntes[HK_GRUPOS_MAX], *grupoDepois[HK_GRUPOS_MAX];
+  const char *pastaAntes[HK_PASTAS_MAX], *pastaDepois[HK_PASTAS_MAX];
+  int grupos = 0, pastas = 0;
+  if (novo && temKit) {
+    int usadosGrupos[HK_GRUPOS_MAX] = {0}, usadasPastas[HK_PASTAS_MAX] = {0};
+    for (int i = 0; i < kit.nPastas; i++) {
+      int g = kit.grupoDe[i];
+      if (i && kit.grupoDe[i - 1] == g) continue;
+      for (int j = 0; j < novo->nPastas; j++) {
+        int ng = novo->grupoDe[j];
+        if (usadosGrupos[ng] || (j && novo->grupoDe[j - 1] == ng)) continue;
+        if (!mesmaIdentidade(kit.idGrupo[g], novo->idGrupo[ng],
+                             kit.pastas[i].group, novo->pastas[j].group)) continue;
+        usadosGrupos[ng] = 1;
+        grupoAntes[grupos] = kit.pastas[i].groupId + strlen("kit_home_");
+        grupoDepois[grupos++] = novo->pastas[j].groupId + strlen("kit_home_");
+        for (int p = i; p < kit.nPastas && kit.grupoDe[p] == g; p++) {
+          for (int q = j; q < novo->nPastas && novo->grupoDe[q] == ng; q++) {
+            if (usadasPastas[q] || !mesmaIdentidade(kit.idPasta[p], novo->idPasta[q],
+                                                   kit.pastas[p].title, novo->pastas[q].title)) continue;
+            usadasPastas[q] = 1;
+            pastaAntes[pastas] = kit.pastas[p].id + strlen("kit_");
+            pastaDepois[pastas++] = novo->pastas[q].id + strlen("kit_");
+            break;
+          }
+        }
+        break;
+      }
+    }
+  }
+  fil_reconciliar_prefixo("collection_kit_home_", grupoAntes, grupoDepois, grupos);
+  fil_reconciliar_prefixo(CF_PREFIXO "kit_", pastaAntes, pastaDepois, pastas);
+  cf_reconciliar_prefixo("kit_", pastaAntes, pastaDepois, pastas);
+}
+
 HkResultado homekit_aplicar_json(const char *json) {
   // Valida num kit a parte: um JSON ruim nao derruba o kit que esta na Home.
   static HkKit novo, validado;
   char nome[48], *s;
   HkResultado r = hk_ler(json, &novo, addonInstalado);
+  if (perfilLido != perfis_ativo()) lerDoPerfil();
   ignorados = novo.pulAddon + novo.pulFonte + novo.pulPasta + novo.pulArte;
   if (r != HK_OK) return r;
   s = hk_serializar(&novo);
   if (!s || hk_ler(s, &validado, NULL) != HK_OK) { free(s); return HK_ERR_JSON; }
   arquivo(nome, sizeof nome);
   if (!dados_gravar(nome, s)) printf("[kit] nao deu para guardar o kit: vale so ate fechar o app\n");
+  reconciliarFileiras(&validado);
   // Relido do proprio texto guardado: `kit` fica com os ponteiros dele mesmo.
   if (hk_ler(s, &kit, NULL) != HK_OK) { free(s); return HK_ERR_JSON; }
   free(s);
-  esquecer();
-  fil_apagar_prefixo("collection_kit_home_");
-  fil_apagar_prefixo("colpin_kit_");
   porNaHome();
   colfileiras_sincronizar();
   printf("[kit] kit de Home importado: %d pastas em %d fileiras; fora: %d addon, %d fonte, %d pasta, %d arte\n",
@@ -123,11 +166,13 @@ HkResultado homekit_aplicar_json(const char *json) {
 
 void homekit_remover(void) {
   char nome[48];
+  // So o fio principal usa o perfil do pedido. O download termina e o
+  // passo recolhe o fio e libera o corpo, sem aplicar a resposta.
+  perfilDoPedido = -1;
   arquivo(nome, sizeof nome);
   dados_apagar(nome);
   esquecer();
-  fil_apagar_prefixo("collection_kit_home_");
-  fil_apagar_prefixo("colpin_kit_");
+  reconciliarFileiras(NULL);
   colfileiras_sincronizar();
   urlAtiva[0] = 0;
   avisoPend[0] = 0;
@@ -171,11 +216,11 @@ static void *baixarFio(void *u) {
 void homekit_importar(const char *url) {
   char t[NV_HK_URL_MAX];
   size_t n;
-  if (fioVivo) return;
   while (url && (*url == ' ' || *url == '\t')) url++;
   n = url ? strlen(url) : 0;
   while (n && (url[n - 1] == ' ' || url[n - 1] == '\t' || url[n - 1] == '\n' || url[n - 1] == '\r')) n--;
   if (!n) { homekit_remover(); return; }
+  if (fioVivo) return;
   // Nunca um endereco cortado: o que nao cabe e recusado.
   if (n >= sizeof t) {
     resultado = 102;
@@ -208,7 +253,7 @@ void homekit_passo(void) {
     pthread_join(fio, NULL);
     fioVivo = 0;
     atomic_store_explicit(&estado, 0, memory_order_release);
-    // O perfil trocou no meio do download: o kit era para o outro, some.
+    // Uma remocao ou troca de perfil invalida a resposta.
     if (perfilDoPedido == perfis_ativo() && sessaoDoPedido == perfis_sessao_geracao()) {
       resultado = corpo ? (int)homekit_aplicar_json(corpo) : 100;
       if (resultado == HK_OK) {

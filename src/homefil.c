@@ -195,6 +195,27 @@ static void cfGravar(void) {
   dados_gravar(nome, buf);
 }
 
+void cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
+                            const char *const *depois, int n) {
+  size_t plen = strlen(prefixo);
+  int mudou = 0, w = 0;
+  cfGarantir();
+  for (int i = 0; i < cfN; i++) {
+    if (!strncmp(cfFixas[i].id, prefixo, plen)) {
+      int j;
+      for (j = 0; j < n; j++) if (!strcmp(cfFixas[i].id + plen, antes[j])) break;
+      if (j == n) { mudou = 1; continue; }
+      if (strcmp(antes[j], depois[j])) {
+        snprintf(cfFixas[i].id, sizeof cfFixas[i].id, "%s%s", prefixo, depois[j]);
+        mudou = 1;
+      }
+    }
+    if (w != i) cfFixas[w] = cfFixas[i];
+    w++;
+  }
+  if (mudou) { cfN = w; cfRev++; cfGravar(); }
+}
+
 int cf_fixada(const char *pastaId) {
   cfGarantir();
   return cfIndice(pastaId) >= 0;

@@ -1,9 +1,16 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."
-flags=(-O1 -g -DNV_SHOT_HOOKS -Isrc -pthread -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -ffunction-sections -fdata-sections -Wno-deprecated-declarations -Wno-macro-redefined)
+flags=(-O1 -g -DNV_SHOT_HOOKS -Isrc -pthread -ffunction-sections -fdata-sections -Wno-deprecated-declarations)
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 bin="$(mktemp "${TMPDIR:-/tmp}/nuvio-colfileiras-home.XXXXXXXX")"
 trap 'rm -f "$bin"' EXIT
-cc "${flags[@]}" src/catalogo.c src/progresso.c src/focus.c src/ajustes.c src/ajlog.c src/fonteregra.c src/regexjs.c src/posterprov.c src/redeurl.c src/colecoes.c src/colfileiras.c src/js.c src/catordem.c src/fileiras.c src/homefil.c src/artehero.c src/cwordem.c src/cwretido.c src/buscanorm.c tests/colfileiras_home.c tests/amigosfil_stub.c tests/home_boundary_stub.c -Wl,-dead_strip -o "$bin"
+if [ "$(uname -s)" = Darwin ]; then
+  cflags=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -Wno-macro-redefined)
+  libs=(-Wl,-dead_strip)
+else
+  read -r -a cflags <<< "$(pkg-config --cflags sdl2 glesv2 egl)"
+  libs=(-Wl,--gc-sections -lm -pthread)
+fi
+cc "${flags[@]}" src/catalogo.c src/progresso.c src/focus.c src/ajustes.c src/fontefalha.c src/ajlog.c src/fonteregra.c src/regexjs.c src/posterprov.c src/redeurl.c src/colecoes.c src/colfileiras.c src/js.c src/catordem.c src/fileiras.c src/homefil.c src/artehero.c src/cwordem.c src/cwretido.c src/buscanorm.c tests/colfileiras_home.c tests/amigosfil_stub.c tests/home_boundary_stub.c "${cflags[@]}" "${libs[@]}" -o "$bin"
 "$bin"

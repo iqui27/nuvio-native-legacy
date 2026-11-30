@@ -12,15 +12,31 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.media.tv.TvContract.Programs.COLUMN_EPISODE_TITLE
 import android.net.Uri
 import android.os.Build
+import androidx.core.content.contentValuesOf
 import androidx.tvprovider.media.tv.Channel
 import androidx.tvprovider.media.tv.PreviewProgram
 import androidx.tvprovider.media.tv.TvContractCompat
+import androidx.tvprovider.media.tv.TvContractCompat.PreviewProgramColumns.COLUMN_DURATION_MILLIS
+import androidx.tvprovider.media.tv.TvContractCompat.PreviewProgramColumns.COLUMN_LAST_PLAYBACK_POSITION_MILLIS
 import androidx.tvprovider.media.tv.WatchNextProgram
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
+
+internal fun tvHomeEpisodeColumn(episode: Int, title: String): Pair<String, String?> =
+    COLUMN_EPISODE_TITLE to title.takeIf { episode > 0 && it.isNotEmpty() }
+
+internal inline fun tvHomePlaybackColumns(isNext: Boolean, durationMs: Int, positionMs: () -> Int):
+    Array<Pair<String, Int?>> {
+    val hasProgress = !isNext && durationMs > 0
+    return arrayOf(
+        COLUMN_LAST_PLAYBACK_POSITION_MILLIS to if (hasProgress) positionMs() else null,
+        COLUMN_DURATION_MILLIS to durationMs.takeIf { hasProgress }
+    )
+}
 
 internal object TvHome {
     private const val JOB = 2121
@@ -149,10 +165,6 @@ internal object TvHome {
                 .setWatchNextType(if (isNext) TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT
                     else TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
                 .setLastEngagementTimeUtcMillis(item.getLong("watched"))
-            if (!isNext && durationMs > 0) {
-                watchProgram.setLastPlaybackPositionMillis(item.getInt("position"))
-                watchProgram.setDurationMillis(durationMs)
-            }
             val previewProgram = PreviewProgram.Builder().setChannelId(channelId)
                 .setInternalProviderId(key).setTitle(item.getString("title")).setWeight(items.length() - i)
                 .setType(if (episode > 0) TvContractCompat.PreviewProgramColumns.TYPE_TV_EPISODE else TvContractCompat.PreviewProgramColumns.TYPE_MOVIE)
@@ -160,11 +172,6 @@ internal object TvHome {
             if (episode > 0) {
                 watchProgram.setSeasonNumber(season).setEpisodeNumber(episode)
                 previewProgram.setSeasonNumber(season).setEpisodeNumber(episode)
-                val epTitle = item.optString("episodeTitle")
-                if (epTitle.isNotEmpty()) {
-                    watchProgram.setEpisodeTitle(epTitle)
-                    previewProgram.setEpisodeTitle(epTitle)
-                }
             }
             val poster = artwork(item.optString("poster"))
             val backdrop = artwork(item.optString("backdrop"))
@@ -183,8 +190,17 @@ internal object TvHome {
                 previewProgram.setPosterArtUri(pUri)
                     .setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_2_3)
             }
-            upsert(context, watch, oldWatch.remove(key), watchProgram.build().toContentValues())
-            upsert(context, preview, oldPreview.remove(key), previewProgram.build().toContentValues())
+            // The provider updates only supplied columns on the existing profile/title row.
+            val episodeColumn = tvHomeEpisodeColumn(episode, item.optString("episodeTitle"))
+            val playbackColumns = tvHomePlaybackColumns(isNext, durationMs) { item.getInt("position") }
+            val watchValues = watchProgram.build().toContentValues().apply {
+                putAll(contentValuesOf(episodeColumn, *playbackColumns))
+            }
+            val previewValues = previewProgram.build().toContentValues().apply {
+                putAll(contentValuesOf(episodeColumn))
+            }
+            upsert(context, watch, oldWatch.remove(key), watchValues)
+            upsert(context, preview, oldPreview.remove(key), previewValues)
         }
         for (id in oldWatch.values) resolver.delete(ContentUris.withAppendedId(watch, id), null, null)
         for (id in oldPreview.values) resolver.delete(ContentUris.withAppendedId(preview, id), null, null)
