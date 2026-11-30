@@ -210,7 +210,7 @@ typedef struct {
   int cachedExcludeUncached;
   int cachedCleanResults;
   int cachedPresetActive[AIO_MAX];
-  int hasConflict;
+  int hasConflict, conflictOp;
   char conflictPath[128];
   char *r1ConflictJson; size_t r1ConflictLen;
   int hasUndo;
@@ -735,15 +735,13 @@ static void *worker(void *arg) {
           char *merged = NULL; size_t mergedLen = 0;
           AioJsonReconcileStatus rs = aiojson_reconcile(
             &ra, p->r0Json, p->r0Len, p->payloadJson, p->payloadLen,
-            r1Data, r1DataLen, ptrs, (size_t)p->nTouched,
+            r1Data, r1DataLen, ptrs, (size_t)p->nTouched, p->forceOverwrite,
             wConflictPath, sizeof wConflictPath, &merged, &mergedLen);
           if (rs == AIOJSON_RECONCILE_CONFLICT && !p->forceOverwrite) {
             wConflict = 1;
             r1Copy = r1Data; r1Len = r1DataLen; r1Data = NULL;
           } else {
-            if (rs == AIOJSON_RECONCILE_CONFLICT && p->forceOverwrite) {
-              merged = p->payloadJson; mergedLen = p->payloadLen;
-            }
+
             char *putBody = NULL; size_t putLen = 0;
             if (merged && aiojson_build_put_body(&ra, merged, mergedLen, &putBody, &putLen)) {
               char *afterBody = NULL;
@@ -861,16 +859,20 @@ static void *worker(void *arg) {
 
       char manifestOrigin[256] = "";
       int authorized = 0;
+      int authFromManifest = 0;
       if (p->auth[0] && aio_url_mesma_origem(p->host, p->authOrigin))
         authorized = !!snprintf(auth, sizeof auth, "%s", p->auth);
-      else if (aio_url(p->base, manifestOrigin, sizeof manifestOrigin) && aio_url_mesma_origem(p->host, manifestOrigin))
+      else if (aio_url(p->base, manifestOrigin, sizeof manifestOrigin) && aio_url_mesma_origem(p->host, manifestOrigin)) {
         authorized = aio_autorizacao(p->base, auth, sizeof auth);
+        authFromManifest = authorized;
+      }
 
-      // Credenciais vindas do manifesto valem para o api_base do manifesto; num
-      // add-on sob prefixo de proxy a configuracao nao fica na raiz do host.
+      // Credenciais vindas do manifesto valem apenas para o api_base do
+      // manifesto: sob prefixo de proxy a configuracao nao fica na raiz, e
+      // credenciais de outra subpath na mesma origem nao sao enviadas.
       const char *reqEp = ep;
       char manifestApi[1024] = "";
-      if (authorized && aio_api_base(p->base, manifestApi, sizeof manifestApi) &&
+      if (authFromManifest && aio_api_base(p->base, manifestApi, sizeof manifestApi) &&
           aio_url_mesma_origem(ep, manifestApi)) reqEp = manifestApi;
 
       int hasSessionCookie = 0;
@@ -1154,6 +1156,28 @@ static int editReadBool(const char *path, int fallback) {
   aiojson_arena_free(&a);
   return res;
 }
+// Indice do preset na ordem do rascunho (que pode ter sido reordenado).
+static int editDraftPresetIdx(const char *name) {
+  const char *src = editState.draftJson ? editState.draftJson : editState.r0Json;
+  size_t len = editState.draftJson ? editState.draftLen : editState.r0Len;
+  AioJsonArena a; AioJsonDoc d; int idx = -1, i = 0;
+  if (!src || !len || !aiojson_arena_init(&a, 256 * 1024)) return -1;
+  if (aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root) {
+    const AioJsonNode *arr = aiojson_path(d.root, "presets");
+    if (arr && arr->type == AIOJSON_ARRAY)
+      for (const AioJsonElem *el = arr->u.arr.first; el; el = el->next, i++) {
+        char nm[64] = "";
+        if (el->val && el->val->type == AIOJSON_OBJECT) {
+          const AioJsonNode *opts = aiojson_obj_get(el->val, "options");
+          if (opts) aiojson_node_str(aiojson_obj_get(opts, "name"), nm, sizeof nm);
+        }
+        if (nm[0] && !strcmp(nm, name)) { idx = i; break; }
+      }
+  }
+  aiojson_arena_free(&a);
+  return idx;
+}
+static int editToggleBoolDef(const char *dotPath, int fallback);
 static int editToggleBool(const char *dotPath) {
   if (!aio_transporte_permite_edicao()) {
     snprintf(mensagem, sizeof mensagem, "%s", i18n("Edição autenticada indisponível neste transporte (.wgt)."));
@@ -1161,6 +1185,14 @@ static int editToggleBool(const char *dotPath) {
   }
   if (!editEnsureDraft() || !editRecordPath(dotPath)) return 0;
   int fallback = (!strncmp(dotPath, "presets.", 8) && !strstr(dotPath, ".options.")) ? 1 : 0;
+  return editToggleBoolDef(dotPath, fallback);
+}
+static int editToggleBoolDef(const char *dotPath, int fallback) {
+  if (!aio_transporte_permite_edicao()) {
+    snprintf(mensagem, sizeof mensagem, "%s", i18n("Edição autenticada indisponível neste transporte (.wgt)."));
+    return 0;
+  }
+  if (!editEnsureDraft() || !editRecordPath(dotPath)) return 0;
   int cur = editReadBool(dotPath, fallback);
   char *nextText = NULL; size_t nextLen = 0;
   aiojson_arena_reset(&editState.arena);
@@ -1216,6 +1248,17 @@ static void startMutationPedido(int op, int forceOverwrite) {
   snprintf(p->authOrigin, sizeof p->authOrigin, "%s", configOrigin);
   snprintf(p->authApiBase, sizeof p->authApiBase, "%s", configApiBase);
   snprintf(p->scope, sizeof p->scope, "%s", sessScope);
+  // Mesma derivacao do INSPECT: credenciais do manifesto valem tambem para
+  // salvar, restritas ao api_base do manifesto.
+  if (!p->auth[0]) {
+    char mo[256], ma[1024];
+    if (aio_url(p->base, mo, sizeof mo) && aio_url_mesma_origem(p->host, mo) &&
+        aio_autorizacao(p->base, p->auth, sizeof p->auth)) {
+      snprintf(p->authOrigin, sizeof p->authOrigin, "%s", p->host);
+      if (aio_api_base(p->base, ma, sizeof ma) && aio_url_mesma_origem(ep, ma))
+        snprintf(p->authApiBase, sizeof p->authApiBase, "%s", ma);
+    }
+  }
   if (op == AIO_OP_APPLY_DRAFT && editState.draftJson && editState.r0Json) {
     const char *baseR0 = (forceOverwrite && editState.r1ConflictJson) ? editState.r1ConflictJson : editState.r0Json;
     size_t baseR0Len = (forceOverwrite && editState.r1ConflictJson) ? editState.r1ConflictLen : editState.r0Len;
@@ -1551,7 +1594,9 @@ static void acao(void) {
         if (k++ == foco) { presetIdx = i; break; }
       }
       if (presetIdx >= 0) {
-        char pPath[96]; snprintf(pPath, sizeof pPath, "presets.%d.enabled", presetIdx);
+        char pPath[96];
+        int dIdx = editDraftPresetIdx(snap.addon[presetIdx].nome);
+        snprintf(pPath, sizeof pPath, "presets.%d.enabled", dIdx >= 0 ? dIdx : presetIdx);
         editToggleBool(pPath);
       }
     }
@@ -1588,7 +1633,7 @@ static void acao(void) {
   } else if(pagina==REVISAR) {
     if (editState.hasConflict) {
       if (foco == 0) { geracao++; atualizarRede(0); editDiscard(); mudar(CONTA); }
-      else if (foco == 1) startMutationPedido(AIO_OP_APPLY_DRAFT, 1);
+      else if (foco == 1) startMutationPedido(editState.conflictOp == AIO_OP_UNDO_SAVE ? AIO_OP_UNDO_SAVE : AIO_OP_APPLY_DRAFT, 1);
       else { editDiscard(); mudar(CONTA); }
     } else {
       if (foco == 0) startMutationPedido(AIO_OP_APPLY_DRAFT, 0);
@@ -1942,6 +1987,7 @@ void aioui_atualizar(float dt,Uint32 agora) {
         }
         if (entregaWriteConflict) {
           editState.hasConflict = 1;
+          editState.conflictOp = entregaOp;
           snprintf(editState.conflictPath, sizeof editState.conflictPath, "%s", entregaConflictPath);
           if (editState.r1ConflictJson) { wipeBuf(editState.r1ConflictJson, editState.r1ConflictLen); free(editState.r1ConflictJson); }
           editState.r1ConflictJson = entregaR1Json; editState.r1ConflictLen = entregaR1Len; entregaR1Json = NULL;
@@ -2017,6 +2063,11 @@ void aioui_atualizar(float dt,Uint32 agora) {
           snprintf(mensagem, sizeof mensagem, "%s", i18n("Nova configuração criada no AIOStreams."));
         } else if (entregaOp == AIO_OP_CREATE_USER) {
           snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), entrega.http[2]);
+        }
+        if (entregaRawJson && editState.draftJson && editState.nTouched > 0) {
+          // Rascunho em edicao: manter a baseline original preserva a deteccao
+          // de conflito no Apply; o refresh entra apos salvar ou descartar.
+          wipeBuf(entregaRawJson, entregaRawLen); free(entregaRawJson); entregaRawJson = NULL;
         }
         if (entregaRawJson) {
           if (editState.r0Json) { wipeBuf(editState.r0Json, editState.r0Len); free(editState.r0Json); }
