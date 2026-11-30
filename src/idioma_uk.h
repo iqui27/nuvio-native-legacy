@@ -3250,6 +3250,7 @@
   T("Emissora", "Телеканал"),
   T("Emocionante", "Зворушливий"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Нічия на першому місці (%d б.). Оберіть разом або крутіть жереб."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Нічия на першому місці (1 б.). Оберіть разом або крутіть жереб."),
   T("Encerra a sessão do Emby", "Вийти з Emby"),
   T("Encerrada", "Завершено"),
   T("Encerrado", "Finished"),

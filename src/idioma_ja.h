@@ -3251,6 +3251,7 @@
   T("Emissora", "放送局"),
   T("Emocionante", "感動的"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "%dポイントで同率1位です。話し合うか公平な抽選を回しましょう。"),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "1ポイントで同率1位です。話し合うか公平な抽選を回しましょう。"),
   T("Encerra a sessão do Emby", "Embyからログアウトする"),
   T("Encerrada", "終了"),
   T("Encerrado", "Finished"),

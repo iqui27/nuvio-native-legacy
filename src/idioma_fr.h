@@ -3250,6 +3250,7 @@
   T("Emissora", "Diffuseur"),
   T("Emocionante", "Émouvant"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Égalité en tête avec %d points. Choisissez ensemble ou tirez au sort."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Égalité en tête avec 1 point. Choisissez ensemble ou tirez au sort."),
   T("Encerra a sessão do Emby", "Se déconnecter d'Emby"),
   T("Encerrada", "Terminée"),
   T("Encerrado", "Finished"),

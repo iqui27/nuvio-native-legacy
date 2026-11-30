@@ -3250,6 +3250,7 @@
   T("Emissora", "Sender"),
   T("Emocionante", "Bewegend"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Gleichstand oben mit %d Punkten. Gemeinsam wählen oder fair auslosen."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Gleichstand oben mit 1 Punkt. Gemeinsam wählen oder fair auslosen."),
   T("Encerra a sessão do Emby", "Melden Sie sich von Emby ab"),
   T("Encerrada", "Beendet"),
   T("Encerrado", "Finished"),

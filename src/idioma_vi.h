@@ -3251,6 +3251,7 @@
   T("Emissora", "Kênh phát sóng"),
   T("Emocionante", "Cảm động"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Hòa ở top đầu với %d điểm. Hãy cùng chọn hoặc quay số công bằng."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Hòa ở top đầu với 1 điểm. Hãy cùng chọn hoặc quay số công bằng."),
   T("Encerra a sessão do Emby", "Đăng xuất khỏi Emby"),
   T("Encerrada", "Đã kết thúc"),
   T("Encerrado", "Finished"),

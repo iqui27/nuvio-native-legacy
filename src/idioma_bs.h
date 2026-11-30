@@ -3251,6 +3251,7 @@
   T("Emissora", "Mreža"),
   T("Emocionante", "Dirljivo"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Izjednačeno na vrhu s %d bodova. Izaberite zajedno ili zavrtite žrijeb."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Izjednačeno na vrhu s 1 bodom. Izaberite zajedno ili zavrtite žrijeb."),
   T("Encerra a sessão do Emby", "Odjavite se iz Embyja"),
   T("Encerrada", "Završeno"),
   T("Encerrado", "Finished"),

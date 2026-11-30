@@ -3250,6 +3250,7 @@
   T("Emissora", "Canal TV"),
   T("Emocionante", "Emoționant"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Egalitate la vârf cu %d puncte. Alegeți împreună sau trageți la sorți."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Egalitate la vârf cu 1 punct. Alegeți împreună sau trageți la sorți."),
   T("Encerra a sessão do Emby", "Deconectați-vă de la Emby"),
   T("Encerrada", "Încheiat"),
   T("Encerrado", "Finished"),

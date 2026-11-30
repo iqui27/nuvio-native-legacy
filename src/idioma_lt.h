@@ -3251,6 +3251,7 @@
   T("Emissora", "Tinklas"),
   T("Emocionante", "Jaudinantis"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Lygiosios viršūnėje su %d tšk. Rinkitės kartu arba meskite burtus."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Lygiosios viršūnėje su 1 tšk. Rinkitės kartu arba meskite burtus."),
   T("Encerra a sessão do Emby", "Atsijunkite nuo Emby"),
   T("Encerrada", "Baigėsi"),
   T("Encerrado", "Finished"),

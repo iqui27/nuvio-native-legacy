@@ -3251,6 +3251,7 @@
   T("Emissora", "Kanal"),
   T("Emocionante", "Duygusal"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Zirvede %d puanla eşitlik var. Birlikte seçin veya adil kura çekin."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Zirvede 1 puanla eşitlik var. Birlikte seçin veya adil kura çekin."),
   T("Encerra a sessão do Emby", "Emby'den çıkış yap"),
   T("Encerrada", "Bitti"),
   T("Encerrado", "Finished"),

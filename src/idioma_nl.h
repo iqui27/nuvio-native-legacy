@@ -3251,6 +3251,7 @@
   T("Emissora", "Netwerk"),
   T("Emocionante", "Ontroerend"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Gelijke stand bovenaan met %d punten. Kies samen of lot eerlijk."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Gelijke stand bovenaan met 1 punt. Kies samen of lot eerlijk."),
   T("Encerra a sessão do Emby", "Meld u af bij Emby"),
   T("Encerrada", "Afgelopen"),
   T("Encerrado", "Finished"),

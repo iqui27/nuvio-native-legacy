@@ -3251,6 +3251,7 @@
   T("Emissora", "Csatorna"),
   T("Emocionante", "Megható"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Holtvágány az élen %d ponttal. Válasszatok együtt, vagy pörgessetek."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Holtvágány az élen 1 ponttal. Válasszatok együtt, vagy pörgessetek."),
   T("Encerra a sessão do Emby", "Jelentkezzen ki az Embyből"),
   T("Encerrada", "Befejeződött"),
   T("Encerrado", "Finished"),

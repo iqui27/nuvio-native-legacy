@@ -3251,6 +3251,7 @@
   T("Emissora", "Δίκτυο"),
   T("Emocionante", "Συγκινητικό"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Ισοπαλία στην κορυφή με %d βαθμούς. Επιλέξτε μαζί ή κάντε κλήρωση."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Ισοπαλία στην κορυφή με 1 βαθμό. Επιλέξτε μαζί ή κάντε κλήρωση."),
   T("Encerra a sessão do Emby", "Αποσυνδεθείτε από το Emby"),
   T("Encerrada", "Ολοκληρώθηκε"),
   T("Encerrado", "Finished"),

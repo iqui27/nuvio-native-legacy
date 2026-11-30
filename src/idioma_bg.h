@@ -3251,6 +3251,7 @@
   T("Emissora", "Мрежа"),
   T("Emocionante", "Трогателно"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Равенство на върха с %d точки. Изберете заедно или завъртете жребия."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Равенство на върха с 1 точка. Изберете заедно или завъртете жребия."),
   T("Encerra a sessão do Emby", "Излезте от Emby"),
   T("Encerrada", "Приключил"),
   T("Encerrado", "Finished"),

@@ -3251,6 +3251,7 @@
   T("Emissora", "الشبكة"),
   T("Emocionante", "مؤثر"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "تعادل في الصدارة بـ %d نقاط. اختاروا معاً أو أديروا القرعة العادلة."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "تعادل في الصدارة بنقطة واحدة. اختاروا معاً أو أديروا القرعة العادلة."),
   T("Encerra a sessão do Emby", "تسجيل الخروج من إمبي"),
   T("Encerrada", "انتهى"),
   T("Encerrado", "Finished"),

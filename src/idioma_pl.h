@@ -3251,6 +3251,7 @@
   T("Emissora", "Sieć"),
   T("Emocionante", "Wzruszający"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Remis na szczycie (%d pkt). Wybierzcie razem lub zakręćcie losowaniem."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Remis na szczycie (1 pkt). Wybierzcie razem lub zakręćcie losowaniem."),
   T("Encerra a sessão do Emby", "Wyloguj się z Emby"),
   T("Encerrada", "Zakończony"),
   T("Encerrado", "Finished"),

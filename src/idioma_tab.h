@@ -3250,6 +3250,7 @@
   { "Emissora", "Network" },
   { "Emocionante", "Moving" },
   { "Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Tied at the top with %d points. Pick together or spin a fair tiebreaker." },
+  { "Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Tied at the top with 1 point. Pick together or spin a fair tiebreaker." },
   { "Encerra a sessão do Emby", "Log out of Emby" },
   { "Encerrada", "Ended" },
   { "Encerrado", "Finished" },

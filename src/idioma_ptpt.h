@@ -3251,6 +3251,7 @@
   T("Emissora", "Emissora"),
   T("Emocionante", "Emocionante"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo."),
   T("Encerra a sessão do Emby", "Encerra a sessão do Emby"),
   T("Encerrada", "Terminada"),
   T("Encerrado", "Finished"),

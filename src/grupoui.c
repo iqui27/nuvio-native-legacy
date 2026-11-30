@@ -1,6 +1,3 @@
-#define NV_ESCALA_TELA_ATIVA
-#define NV_TXT_TELA
-
 #include "grupoui.h"
 #include "tela21.h"
 #include "escala.h"
@@ -254,7 +251,7 @@ static void desenhar_poster(GfxRect r, const GrupoCarta *c, float foco,
                     r.x + 14.0f, r.y + 62.0f, r.w - 28.0f, alpha * 0.85f);
     txt_bloco_bruto(r.w >= 200.0f ? TXT_ILHA_TITULO : TXT_ILHA_NOME, c->titulo,
                     244, 244, 248, r.x + 14.0f, r.y + r.h * 0.38f,
-                    r.w - 28.0f, 1.15f, alpha, 3);
+                    r.w - 28.0f, r.w >= 200.0f ? 34.0f : 28.0f, alpha, 3);
     if (c->ano > 0 && c->durLabel[0])
       snprintf(rodape, sizeof rodape, "%d · %s", c->ano, c->durLabel);
     else if (c->ano > 0)
@@ -383,7 +380,7 @@ static void desenhar_cabecalho(const GrupoMotor *m, GrupoFase fase, float mar, f
   if (m) {
     char salaTxt[48] = {0};
     int online = 0;
-    float pw = 330.0f;
+    float pw = 360.0f;
     float ph = 52.0f;
     GfxRect pill = {dirMax - pw, y + 20.0f, pw, ph};
     float ax = pill.x + 12.0f;
@@ -403,13 +400,13 @@ static void desenhar_cabecalho(const GrupoMotor *m, GrupoFase fase, float mar, f
     }
     if (shown > 0) ax += 14.0f;
     txt_corta_bruto(TXT_ILHA_SEG, salaTxt, 232, 234, 240, ax, pill.y + 15.0f,
-                    pill.x + pill.w - ax - 110.0f, alpha);
+                    pill.x + pill.w - ax - 138.0f, alpha);
     if (m->codigo[0]) {
-      GfxRect cr = {pill.x + pill.w - 102.0f, pill.y + 9.0f, 90.0f, 34.0f};
+      GfxRect cr = {pill.x + pill.w - 130.0f, pill.y + 9.0f, 120.0f, 34.0f};
       gfx_cor(cr, 0.5f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.16f);
       gfx_anel(cr, 0.5f, 1.0f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.65f);
       txt_corta_bruto(TXT_ILHA_SEG, m->codigo, GR_OURO_IR, GR_OURO_IG, GR_OURO_IB,
-                      cr.x + 12.0f, cr.y + 6.0f, cr.w - 20.0f, alpha);
+                      cr.x + 12.0f, cr.y + 6.0f, cr.w - 24.0f, alpha);
     }
   }
 }
@@ -542,7 +539,7 @@ static void desenhar_montando(const GrupoMotor *m, float mar, float alpha) {
     float ay = esq.y + esq.h - 92.0f;
     float ax = esq.x + 32.0f;
     const char *b0 = i18n("Abrir votação");
-    const char *b1 = i18n("+ Sugerir título");
+    const char *b1 = i18n("Sugerir título");
     const char *b2 = i18n("Limpar filtros");
     float w0 = largura_botao_gr(b0, "aj_play");
     float w1 = largura_botao_gr(b1, "aj_plus");
@@ -580,7 +577,7 @@ static void desenhar_montando(const GrupoMotor *m, float mar, float alpha) {
     txt_bruto(TXT_V2_TIT, m->codigo, 250, 250, 252, tx, py + 32.0f, alpha);
     txt_bloco_bruto(TXT_ILHA_SUB,
                     i18n("Escaneie o código no celular para votar em segredo junto com a TV."),
-                    188, 192, 200, tx, py + 104.0f, tw, 1.25f, alpha, 3);
+                    188, 192, 200, tx, py + 104.0f, tw, 26.0f, alpha, 3);
 
     {
       GfxRect dot = {tx, py + 194.0f, 10.0f, 10.0f};
@@ -749,7 +746,7 @@ static void desenhar_votando(const GrupoMotor *m, float mar, float alpha) {
     }
 
     txt_bloco_bruto(TXT_DET_SIN, c->pitch, 214, 218, 226,
-                    tx, esq.y + 272.0f, tw, 1.32f, alpha, 5);
+                    tx, esq.y + 272.0f, tw, 32.0f, alpha, 5);
 
     /* Botoes tateis de voto */
     {
@@ -888,7 +885,7 @@ static void desenhar_match(const GrupoMotor *m, float mar, float alpha) {
               esq.x + (esq.w - medir_bruto_w(TXT_ILHA_TITULO, t1)) * 0.5f,
               esq.y + 296.0f, alpha);
     txt_bloco_bruto(TXT_ILHA_CORPO, t2, 184, 188, 198,
-                    esq.x + 120.0f, esq.y + 356.0f, esq.w - 240.0f, 1.35f, alpha, 3);
+                    esq.x + 120.0f, esq.y + 356.0f, esq.w - 240.0f, 32.0f, alpha, 3);
     desenhar_botao((GfxRect){esq.x + (esq.w - bw) * 0.5f, esq.y + 468.0f, bw, 60.0f},
                    btn, "aj_rotate-ccw", 1, 1, 0, alpha, Z_MATCH_ACOES, 1);
     return;
@@ -924,13 +921,13 @@ static void desenhar_match(const GrupoMotor *m, float mar, float alpha) {
     }
 
     txt_bloco_bruto(TXT_DET_SIN, w->pitch, 214, 218, 226,
-                    tx, esq.y + 252.0f, tw, 1.32f, alpha, 4);
+                    tx, esq.y + 252.0f, tw, 32.0f, alpha, 4);
 
     resumir_votos_carta(m, m->vencedorIdx, votosTxt, sizeof votosTxt);
     txt_bruto(TXT_ILHA_HORA, i18n("Votos revelados"), 158, 162, 172,
               esq.x + 36.0f, esq.y + 522.0f, alpha);
     txt_bloco_bruto(TXT_ILHA_CORPO, votosTxt, 232, 234, 240,
-                    esq.x + 36.0f, esq.y + 548.0f, esq.w - 72.0f, 1.3f, alpha, 3);
+                    esq.x + 36.0f, esq.y + 548.0f, esq.w - 72.0f, 32.0f, alpha, 3);
 
     /* CTAs principais */
     {
@@ -958,7 +955,7 @@ static void desenhar_match(const GrupoMotor *m, float mar, float alpha) {
     if (m->nRunners <= 0) {
       txt_bloco_bruto(TXT_ILHA_SUB,
                       i18n("Quando outro título receber votos, você pode promovê-lo aqui."),
-                      166, 170, 180, px, py + 12.0f, dir.w - 64.0f, 1.35f, alpha, 3);
+                      166, 170, 180, px, py + 12.0f, dir.w - 64.0f, 26.0f, alpha, 3);
     } else {
       for (i = 0; i < m->nRunners && i < 2; i++) {
         int rIdx = m->runners[i];
@@ -993,11 +990,16 @@ static void desenhar_match(const GrupoMotor *m, float mar, float alpha) {
 
         resumir_votos_carta(m, rIdx, vRes, sizeof vRes);
         txt_bloco_bruto(TXT_ILHA_HORA, vRes, 180, 184, 194,
-                        card.x + 144.0f, card.y + 88.0f, card.w - 164.0f, 1.25f, alpha, 2);
+                        card.x + 144.0f, card.y + 88.0f, card.w - 164.0f, 22.0f, alpha, 2);
 
-        desenhar_botao((GfxRect){card.x + 144.0f, card.y + 140.0f, 152.0f, 40.0f},
-                       i18n("Promover"), "aj_chevron-right", 0, foc, 0,
-                       alpha, Z_MATCH_RUNNERS, i);
+        {
+          float pw = largura_botao_gr(i18n("Promover"), "aj_chevron-right");
+          if (pw < 152.0f) pw = 152.0f;
+          if (pw > card.w - 164.0f) pw = card.w - 164.0f;
+          desenhar_botao((GfxRect){card.x + 144.0f, card.y + 140.0f, pw, 40.0f},
+                         i18n("Promover"), "aj_chevron-right", 0, foc, 0,
+                         alpha, Z_MATCH_RUNNERS, i);
+        }
         py += 216.0f;
       }
     }
@@ -1023,9 +1025,13 @@ static void desenhar_desempate(const GrupoMotor *m, float mar, float alpha) {
     animIdx = ((int)(frac * 12.0f)) & 1;
   }
 
-  snprintf(banner, sizeof banner,
-           i18n("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo."),
-           m->desempate.votosA);
+  if (m->desempate.votosA == 1)
+    snprintf(banner, sizeof banner, "%s",
+             i18n("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo."));
+  else
+    snprintf(banner, sizeof banner,
+             i18n("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo."),
+             m->desempate.votosA);
   txt_corta_bruto(TXT_ILHA_CORPO, banner, 214, 218, 226, mar, 156.0f,
                   1920.0f - 2.0f * mar, alpha);
 
@@ -1053,16 +1059,19 @@ static void desenhar_desempate(const GrupoMotor *m, float mar, float alpha) {
     snprintf(meta, sizeof meta, "%d · %s · %s", ct->ano, ct->durLabel, ct->generos);
     txt_corta_bruto(TXT_ILHA_SUB, meta, 174, 178, 188, tx, card.y + 90.0f, tw, alpha);
 
-    snprintf(ptsTxt, sizeof ptsTxt, i18n("%d pontos"),
-             c == 0 ? m->desempate.votosA : m->desempate.votosB);
+    {
+      int cPts = (c == 0 ? m->desempate.votosA : m->desempate.votosB);
+      if (cPts == 1) snprintf(ptsTxt, sizeof ptsTxt, i18n("%d ponto"), cPts);
+      else snprintf(ptsTxt, sizeof ptsTxt, i18n("%d pontos"), cPts);
+    }
     txt_bruto(TXT_ILHA_SECAO, ptsTxt, GR_OURO_IR, GR_OURO_IG, GR_OURO_IB,
               tx, card.y + 132.0f, alpha);
     txt_bloco_bruto(TXT_ILHA_CORPO, ct->pitch, 210, 214, 222,
-                    tx, card.y + 174.0f, tw, 1.3f, alpha, 4);
+                    tx, card.y + 174.0f, tw, 30.0f, alpha, 4);
 
     resumir_votos_carta(m, pIdx, votos, sizeof votos);
     txt_bloco_bruto(TXT_ILHA_SEG, votos, 224, 226, 234,
-                    card.x + 28.0f, card.y + 444.0f, card.w - 56.0f, 1.3f, alpha, 2);
+                    card.x + 28.0f, card.y + 444.0f, card.w - 56.0f, 26.0f, alpha, 2);
 
     desenhar_botao((GfxRect){card.x + 28.0f, card.y + card.h - 82.0f, 220.0f, 54.0f},
                    i18n("Escolher este"), "aj_check", 0, foc, G.sorteando,
@@ -1350,6 +1359,7 @@ int grupoui_evento_sdl(const SDL_Event *e) {
   if (!G.aberta || !e) return 0;
 
   if (nv_tecla_voltar(e)) {
+    if (e->type != SDL_KEYDOWN) return 1;
     if (G.sorteando) {
       G.sorteando = 0;
       G.sorteoRest = 0.0f;
@@ -1423,9 +1433,9 @@ void grupoui_desenhar(Uint32 agora) {
   if (alpha > 1.0f) alpha = 1.0f;
 
   qr_sincronizar(m);
+  ESCALA_REAL_INI();
   ponteiro_camada();
-  TXT_INI();
-  t21_inicio(&mar, &cw);
+  ajustes_area_conteudo(NV_CONTENT_PAD, NV_LEGACY_CONTENT_RIGHT, &mar, &cw);
   (void)cw;
 
   desenhar_wash(m, fase, alpha);
@@ -1449,7 +1459,7 @@ void grupoui_desenhar(Uint32 agora) {
     plrui_dicas(teclas, rotulos, 3, mar, 1026.0f, 0, alpha);
   }
 
-  TXT_FIM();
+  ESCALA_REAL_FIM();
 }
 
 int grupoui_pediu_assistir_juntos(char *imdbOut, size_t nImdb,

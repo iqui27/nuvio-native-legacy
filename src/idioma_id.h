@@ -3251,6 +3251,7 @@
   T("Emissora", "Jaringan"),
   T("Emocionante", "Mengharukan"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Seri di puncak dengan %d poin. Pilih bersama atau putar undian adil."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Seri di puncak dengan 1 poin. Pilih bersama atau putar undian adil."),
   T("Encerra a sessão do Emby", "Keluar dari Emby"),
   T("Encerrada", "Tamat"),
   T("Encerrado", "Finished"),

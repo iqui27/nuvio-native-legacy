@@ -3251,6 +3251,7 @@
   T("Emissora", "Kanal"),
   T("Emocionante", "Rørende"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Uavgjort øverst med %d poeng. Velg sammen eller snurr loddtrekning."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Uavgjort øverst med 1 poeng. Velg sammen eller snurr loddtrekning."),
   T("Encerra a sessão do Emby", "Logg ut av Emby"),
   T("Encerrada", "Avsluttet"),
   T("Encerrado", "Finished"),

@@ -3251,6 +3251,7 @@
   T("Emissora", "Televízia"),
   T("Emocionante", "Dojímavé"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "Remíza na čele s %d bodmi. Vyberte spolu alebo roztočte žreb."),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "Remíza na čele s 1 bodom. Vyberte spolu alebo roztočte žreb."),
   T("Encerra a sessão do Emby", "Odhláste sa z Emby"),
   T("Encerrada", "Ukončené"),
   T("Encerrado", "Finished"),

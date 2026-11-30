@@ -3251,6 +3251,7 @@
   T("Emissora", "電視網"),
   T("Emocionante", "感人"),
   T("Empate no topo com %d pontos. Escolham juntos ou girem o sorteio justo.", "並列第一（%d分）。請共同決定或轉動公平抽籤。"),
+  T("Empate no topo com 1 ponto. Escolham juntos ou girem o sorteio justo.", "並列第一（1分）。請共同決定或轉動公平抽籤。"),
   T("Encerra a sessão do Emby", "退出 Emby"),
   T("Encerrada", "已完結"),
   T("Encerrado", "Finished"),
