@@ -795,7 +795,10 @@ static int teModos(const char **rot, int *col) {
   if (imeOk()) { rot[k] = "Teclado da TV"; col[k++] = TE_B_IME; }
   if (vozOk()) { rot[k] = "Falar"; col[k++] = TE_B_FALAR; }
   if (celOk()) { rot[k] = "Digitar pelo celular"; col[k++] = TE_B_CEL; }
-  if (ehSenha && semGrade()) { rot[k] = mascarar ? "Mostrar" : "Ocultar"; col[k++] = TE_B_MASCARA; }
+  // No fluxo00 semGrade() e imeCredencial, e com o IME de credencial aberto
+  // o teSpecDesenhar volta sem desenhar: a tecla existiria na lista sem nunca
+  // aparecer (alvo de foco fantasma). Fora dele o sistema tem o proprio olho.
+  if (ehSenha && semGrade() && !fluxo00) { rot[k] = mascarar ? "Mostrar" : "Ocultar"; col[k++] = TE_B_MASCARA; }
   return k;
 }
 // O alvo `c` da coluna da esquerda existe agora?

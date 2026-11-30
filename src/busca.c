@@ -2474,14 +2474,16 @@ static void desenhaFundoDireto(int emFbo) {
 #endif
   GfxRect area = { 0, 0, emFbo ? NV_LAYOUT_REAL_W : NV_TELA_W,
                    emFbo ? NV_LAYOUT_REAL_H : NV_TELA_H };
-  if (emFbo || buRetratoTelefone())
+  // No FBO vale o modo escolhido como fora dele: forcar Frost aqui ignorava
+  // Arte/Borrada na TV, onde TODO o fundo passa pelo cache.
+  if (buRetratoTelefone())
     fundo_desenhar_modo(FUNDO_FROST, area, 0, NULL, 1);
   else ajustes_ui_fundo();
   gfx_veu_css_base(area, 0, 1.0f, 1.0f, 0.60f, 0.45f);
 }
 static void desenhaFundo(void) {
   static float cor[3], largura, altura;
-  static int leves;
+  static int leves, modoFundo = -1;
   static unsigned long long modos;
   float ac[3]; ajustes_acento(&ac[0], &ac[1], &ac[2]);
   // Cache only the static backdrop. Live ambient light keeps its own clock.
@@ -2491,7 +2493,8 @@ static void desenhaFundo(void) {
   }
   if (fundoBusca.tex && !glIsTexture(fundoBusca.tex)) memset(&fundoBusca, 0, sizeof fundoBusca);
   if (!fundoBusca.tex || largura != NV_TELA_W || altura != NV_TELA_H ||
-      leves != gfx_efeitos_leves() || modos != gfx_modos_desligados || memcmp(cor, ac, sizeof cor)) {
+      leves != gfx_efeitos_leves() || modos != gfx_modos_desligados ||
+      modoFundo != fundo_modo() || memcmp(cor, ac, sizeof cor)) {
     if (!gfx_mini_alvo(&fundoBusca, 480, (int)(480.0f * NV_LAYOUT_REAL_H / NV_LAYOUT_REAL_W))) {
       desenhaFundoDireto(0); return;
     }
@@ -2503,6 +2506,7 @@ static void desenhaFundo(void) {
     gfx_opacidade_grupo = grupo;
     memcpy(cor, ac, sizeof cor); largura = NV_TELA_W; altura = NV_TELA_H;
     leves = gfx_efeitos_leves(); modos = gfx_modos_desligados;
+    modoFundo = fundo_modo();
   }
   gfx_mini_desenhar(&fundoBusca, (GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 1);
 }
