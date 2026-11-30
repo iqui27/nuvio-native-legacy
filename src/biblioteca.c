@@ -2379,7 +2379,12 @@ static void pollEscrita(void) {
     if (mesma) { lst_abrir(&aberta, abertaMidia); remapear(1); }
     dizer("Nota salva");
   } else if (q == LSTESC_REMOVER_ITEM) {
-    if (mesma) { lst_abrir(&aberta, abertaMidia); remapear(1); }
+    if (mesma) {
+      // O servidor ja descontou o titulo; sem descer a conta aqui a recarga
+      // deixa lst_itens_n() < aberta.itens e a reordenacao passa a recusar.
+      if (aberta.itens > 0) aberta.itens--;
+      lst_abrir(&aberta, abertaMidia); remapear(1);
+    }
     dizer("Removido da lista");
   } else if (q == LSTESC_APAGAR) {
     lst_remover_local(lstesc_lista_id());
