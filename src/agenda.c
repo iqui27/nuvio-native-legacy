@@ -523,13 +523,11 @@ static AgReg *acharTrancado(const char *imdb) {
 }
 
 // O id que o app usa para um episodio e composto ("tt123:4:9"). O registro da
-// agenda e da SERIE — corta no primeiro ':'.
+// agenda e da SERIE — o sufixo sai pela MESMA regra dos salvos: cortar no
+// primeiro ':' reduziria "kitsu:12" e "kitsu:34" a "kitsu" e fundiria series
+// distintas do mesmo provedor na lista e no cache.
 static void serieDe(char *dst, size_t tam, const char *imdb) {
-  size_t i = 0;
-  if (!tam) return;
-  if (!imdb) { dst[0] = 0; return; }
-  while (imdb[i] && imdb[i] != ':' && i + 1 < tam) { dst[i] = imdb[i]; i++; }
-  dst[i] = 0;
+  salvos_id_titulo(imdb, dst, tam);
 }
 
 void agenda_registrar(const char *imdb, const char *titulo, const char *poster,
