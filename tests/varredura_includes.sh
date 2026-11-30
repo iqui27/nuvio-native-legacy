@@ -88,6 +88,9 @@ assert varredura.chamada_ignorada_funcao(scan_rotulos_esp, scan_rotulos_esp.inde
 fluxo_i18n = 'static void uxValorTexto(void) { texto = cond ? "x" : ling_nome(cod); texto = i18n(texto); }'
 assert not achados_rotulo(fluxo_i18n)
 assert achados_rotulo(fluxo_i18n.replace('texto = i18n(texto);', ''))
+assert not achados_rotulo('static void f(void) { texto = ling_nome(cod); texto = i18n(texto); }')
+assert not achados_rotulo('static void f(void) { texto = cod == alvo ? "x" : ling_nome(cod); texto = i18n(texto); }')
+assert achados_rotulo('static void f(void) { texto = outro = ling_nome(cod); outro = i18n(outro); }')
 assert "return" in varredura.contexto("// don't\nif (x) {\nreturn \"abc\"", len("// don't\nif (x) {\nreturn \"abc\""))
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
 print("ok  vírgulas em subscrito/inicializador e comentários não mudam o contexto")

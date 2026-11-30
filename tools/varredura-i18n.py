@@ -405,8 +405,13 @@ def rotulo_traduzido_na_sequencia(scan, pos):
     """True para `var = ... ling_nome(...); var = i18n(var);` imediato."""
     inicio = max(scan.rfind(";", 0, pos), scan.rfind("{", 0, pos),
                  scan.rfind("}", 0, pos)) + 1
-    atrib = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*[^;=]+$", scan[inicio:pos])
+    atrib = re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$",
+                     scan[inicio:pos], re.S)
     if not atrib:
+        return False
+    resto_sem_comparacao = re.sub(
+        r"==|!=|<=|>=|\+=|-=|\*=|/=|%=", "", atrib.group(2))
+    if "=" in resto_sem_comparacao:
         return False
     var = re.escape(atrib.group(1))
     fim = scan.find(";", pos)
