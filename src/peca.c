@@ -275,12 +275,32 @@ PecaResultado peca_resposta(int http, const char *corpo, PecaSugestao *v, int ma
   return PECA_ERRO;
 }
 
-// Nome para COMPARAR: minusculas ASCII, sem pontuacao nem espacos; bytes
-// UTF-8 altos ficam como estao ("Amélie" != "Amelie": cai para o original).
+static char dobrarLatin1(unsigned char b2) {
+  switch (b2) {
+    case 0x80: case 0x81: case 0x82: case 0x83: case 0x84: case 0x85:
+    case 0xA0: case 0xA1: case 0xA2: case 0xA3: case 0xA4: case 0xA5: return 'a';
+    case 0x87: case 0xA7: return 'c';
+    case 0x88: case 0x89: case 0x8A: case 0x8B:
+    case 0xA8: case 0xA9: case 0xAA: case 0xAB: return 'e';
+    case 0x8C: case 0x8D: case 0x8E: case 0x8F:
+    case 0xAC: case 0xAD: case 0xAE: case 0xAF: return 'i';
+    case 0x91: case 0xB1: return 'n';
+    case 0x92: case 0x93: case 0x94: case 0x95: case 0x96:
+    case 0xB2: case 0xB3: case 0xB4: case 0xB5: case 0xB6: return 'o';
+    case 0x99: case 0x9A: case 0x9B: case 0x9C:
+    case 0xB9: case 0xBA: case 0xBB: case 0xBC: return 'u';
+    case 0x9D: case 0xBD: case 0xBF: return 'y';
+    default: return 0;
+  }
+}
 static void norma(const char *s, char *d, size_t n) {
   size_t k = 0;
   for (; s && *s && k + 1 < n; s++) {
     unsigned char c = (unsigned char)*s;
+    if (c == 0xC3 && (unsigned char)s[1] >= 0x80 && (unsigned char)s[1] <= 0xBF) {
+      char f = dobrarLatin1((unsigned char)s[1]);
+      if (f) { d[k++] = f; s++; continue; }
+    }
     if (c >= 0x80) d[k++] = (char)c;
     else if (isalnum(c)) d[k++] = (char)tolower(c);
     else if (c == '&') { if (k + 4 < n) { memcpy(d + k, "and", 3); k += 3; } }

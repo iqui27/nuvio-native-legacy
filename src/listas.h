@@ -111,6 +111,7 @@ void lst_esquecer_conta(void);
 // fazer e volta na hora. Repetir a mesma fonte com resultado em maos nao
 // refaz o pedido.
 void lst_pedir(int fonte);
+void lst_invalidar_trakt(void);
 void lst_pedir_servidores(int provider, int collections);
 int lst_servidor_chave(const CatItem *item, char *out, size_t n);
 int lst_servidor_entrar(const CatItem *item);
@@ -133,6 +134,9 @@ int  lst_n(void);
 const LstLista *lst_lista(int i);
 // Espelha uma descricao confirmada pelo Trakt nas tabelas em memoria.
 void lst_descricao_atualizar(long traktId, const char *descricao);
+void lst_nome_atualizar(long traktId, const char *titulo);
+void lst_privacidade_atualizar(long traktId, int privada);
+void lst_remover_local(long traktId);
 // Motivo de a lista ter vindo vazia, ja em portugues e pronto para i18n: "" =
 // nao ha motivo a mostrar (veio cheia, ou ainda esta carregando).
 const char *lst_aviso(void);
