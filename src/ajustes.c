@@ -3359,6 +3359,7 @@ static int triRTL(void);
 static int uxTemPadrao(int op);
 static int uxDiferente(int op);
 static int uxDepOculta(int op);
+static int visivelSemMaisDep(int i, int depAlternavel);
 static int uxRequisito(int op);
 static void uxCancelar(void);
 static void triSegCancelar(void);
@@ -9061,6 +9062,19 @@ static int maisContar(int sec, char *resumo, size_t n) {
 // --- NAVEGACAO SOBRE TELA[] ---------------------------------------------------
 // Item desenhado agora? Opcao de grupo fechado nao e — nem desenhada, nem
 // alcancada pelo cima/baixo.
+/* Escondida por ausencia de provedor/recurso, e nao por um interruptor do
+ * caminho: nao ha o que ligar antes, entao nem a busca indexa. O resto de
+ * uxDepOculta (pais desligados) entra na busca marcada com o requisito. */
+static int uxDepOcultaDura(int op) {
+  if (op < 0 || op >= AJ_N) return 0;
+  if (op == AJ_MINIATURA_RES && !previaLocal()) return 1;
+  if ((op == AJ_SEEKR_CHAVE || op == AJ_SEEKR_TESTAR || op == AJ_SEEKR_AJUSTE) &&
+      (previaOpenSeek() || previaLocal()))
+    return 1;
+  if (op >= AJ_OPENSEEK_SERVIDOR && op <= AJ_OPENSEEK_ULT && !previaOpenSeek()) return 1;
+  if (op >= AJ_OPENSEEK_COMPART && op <= AJ_OPENSEEK_ULT && openseek_papel() != OS_PAPEL_CONVIDADO) return 1;
+  return 0;
+}
 static int uxDepOculta(int op) {
   if (op < 0 || op >= AJ_N) return 0;
   if (!lig(AJ_JF_LIGADO) &&
@@ -9127,7 +9141,10 @@ static int uxDepOculta(int op) {
     return 1;
   return 0;
 }
-static int visivelSemMais(int i) {
+/* depAlternavel: a busca ainda ve o que so falta um interruptor do caminho
+ * ligar (sai marcada com o requisito); continua sem ver o que depende de
+ * provedor/recurso ausente. */
+static int visivelSemMaisDep(int i, int depAlternavel) {
   if (i >= 0 && i < AJ_N_TELA && TELA[i].tipo == IT_OPC && TELA[i].op == AJ_FALHA_ADDON_LIMITE) return 0;
   if (i >= 0 && i < AJ_N_TELA && TELA[i].tipo == IT_OPC &&
       TELA[i].op == AJ_ICONE_APP && !apoiador_ativo()) return 0;
@@ -9135,7 +9152,7 @@ static int visivelSemMais(int i) {
   if (TELA[i].tipo == IT_ROT) {
     int j;
     for (j = i + 1; j < AJ_N_TELA && TELA[j].tipo == IT_OPC; j++)
-      if (visivelSemMais(j)) return 1;
+      if (visivelSemMaisDep(j, depAlternavel)) return 1;
     return 0;
   }
   if (TELA[i].tipo == IT_OPC) {
@@ -9147,10 +9164,13 @@ static int visivelSemMais(int i) {
     if (op == AJ_BUSCA_CINEMETA && valor[op] == 0 && !cinemetaInstalado()) return 0;
     if (op == AJ_DIARIO_NUVEM && !diarionuvem_disponivel()) return 0;
     if (op == AJ_AMPLIACAO_NITIDEZ && valor[AJ_AMPLIACAO_ALGO] != 2 && valor[AJ_AMPLIACAO_ALGO] != 3) return 0;
-    if (uxDepOculta(op)) return 0;
+    if (uxDepOculta(op) && (!depAlternavel || uxDepOcultaDura(op))) return 0;
   }
   if (TELA[i].tipo == IT_MAIS) return 0;
   return 1;
+}
+static int visivelSemMais(int i) {
+  return visivelSemMaisDep(i, 0);
 }
 static int visivel(int i) {
   if (!visivelSemMais(i)) return 0;
@@ -9909,9 +9929,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_EXT_AUDIO_AVISO: return "Mostra um aviso discreto na tela quando o áudio externo é sincronizado automaticamente.";
     case AJ_EXT_AUDIO_AUTO: return "Na busca automática, já inicia a sincronização ao abrir um vídeo com áudio externo.";
     case AJ_AUD_ORIGINAL: return "Prefere a faixa no idioma original do título em vez da dublagem no idioma da interface.";
-    case AJ_LEG_ESTILO_LIGADO: return "Usa as suas preferências de tamanho, cor, borda e fundo em legendas de texto, em vez do estilo padrão do aparelho.";
     case AJ_FOLHA_CLASSICA: return "Escolhe entre a folha moderna integrada à ilha do relógio ou a lista clássica de fontes em tela cheia.";
-    case AJ_FONTE_CARGA_BRILHO: return "Clareia os cartões das fontes que ainda estão sendo carregadas em segundo plano.";
     case AJ_DET_FONTE_ANTECIP: return "Mostra um resumo da melhor fonte disponível já na ficha do título antes de apertar Assistir.";
     case AJ_P2P_PRAZO_META: return "Quanto tempo o motor P2P espera pelos metadados do arquivo antes de desistir e abrir outra fonte.";
     case AJ_DIRECT_CACHE_USB: return "Usa o pendrive USB conectado para guardar o cache de links diretos e Debrid quando o cache do P2P já está no USB.";

@@ -542,7 +542,7 @@ int ajustes_buscar(const char *consulta, AjusteBuscaResultado *resultados, int c
     if (item->tipo != IT_OPC) continue;
     op = item->op;
     if (op < 0 || op >= AJ_N || visto[op]) continue;
-    if (!visivelSemMais(i)) continue;
+    if (!visivelSemMaisDep(i, 1)) continue;
     if (foraDestaPlataforma(op)) continue;
     visto[op] = 1;
     uxNormalizar(i18n(rotuloOpcao(op)), titulo, sizeof titulo);
