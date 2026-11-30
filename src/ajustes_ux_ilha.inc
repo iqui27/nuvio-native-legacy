@@ -1949,6 +1949,8 @@ static void desenhaFolhaDebrid(void) {
   }
   if (qr) {
     float qy = y + 8.0f, qh = base - qy - 8.0f;
+    // Reserva o rodape (Fechar + dicas) para nao cobrir o endereco de pareamento.
+    qh = fminf(qh, m.y + m.h - 96.0f - qy);
     if (qh > 60.0f) celb_desenhar_em(CELB_ADDON, (GfxRect){ m.x + 36.0f, qy, m.w - 72.0f, qh }, 1.0f);
   } else {
     escopo = valor[AJ_PROVEDORES_ESCOPO]

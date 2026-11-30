@@ -49,9 +49,6 @@ RETIRADAS = {
     # into each provider's Debrid sheet.
     "AJ_AVANCADAS",
     "AJ_DEBRID_RD_TESTAR", "AJ_DEBRID_TB_TESTAR", "AJ_DEBRID_PM_TESTAR", "AJ_DEBRID_AD_TESTAR",
-    "AJ_JF_SERVIDOR", "AJ_JF_SAIR",
-    "AJ_EM_SERVIDOR", "AJ_EM_SAIR",
-    "AJ_PX_SERVIDOR", "AJ_PX_SAIR",
 }
 opcoes = [op for op in opcoes if op not in RETIRADAS]
 

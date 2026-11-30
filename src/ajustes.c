@@ -5577,7 +5577,6 @@ static void debDefinir(int op, const char *txt) {
     snprintf(debLocal[i], sizeof debLocal[i], "%s", nova);
     debrid_aplicar_chaves_locais(&conta);
     debTesteResetar(debServicoDeOp(op));
-    adTesteGeracao++;
     uxNotificar(nova[0] ? "Chave local salva nesta TV." : "Chave local removida desta TV.");
   } else uxNotificar("Não foi possível agora. Tente novamente.");
   memset(&conta, 0, sizeof conta); memset(nova, 0, sizeof nova);
@@ -11746,38 +11745,18 @@ static int definirValorDireto(int op, int novo) {
   if (op == AJ_TEX_MB && texAcima(novo)) return 0;
   if (op == AJ_TEX_MB) memoriaEscolhida = 1;
   if (op == AJ_SALVOS_DEST) bibliotecaFonteEscolhida = 1;
-  int copiouPri = 0, priSalvo[AJ_N];
-  if (op == AJ_AJUSTES_DO_PRINCIPAL && novo == 0 && !edPerfil && perfis_ativo() != perfis_principal()) {
-    int pri[AJ_N];
-    char ptem[AJ_N];
-    memcpy(priSalvo, valor, sizeof priSalvo);
-    memcpy(pri, valorPadrao, sizeof pri);
-    memset(ptem, 0, sizeof ptem);
-    if (perfis_principal() > 0 && perfilLerVetor(perfis_principal(), pri, ptem)) {
-      for (int i = 0; i < AJ_N; i++)
-        if (i != AJ_AJUSTES_DO_PRINCIPAL && dePerfil(i) && somenteDesteAparelho(i) && ptem[i])
-          valor[i] = pri[i];
-      copiouPri = 1;
-    }
-  }
+  // Heranca roda na leitura (ajustes_complementar_do_principal): ligar ou
+  // desligar nao sobrescreve os ajustes salvos deste perfil.
   valor[op] = novo;
   if (op == AJ_ASS_MOTOR) assMotorPublicar();
   if (op == AJ_FAROL_AVISOS) farolAvisosPublicar();
   if (novo == 0) notaLigarPar(op);
   { int ok; ajOrigem = ajOrigemDireto; ok = gravar(); ajOrigem = 0;
     if (!ok) {
-      if (copiouPri) memcpy(valor, priSalvo, sizeof valor);
       valor[op] = antes; valor[AJ_LEG2_POSICAO] = posicaoAntes; memoriaEscolhida = memoriaAntes; bibliotecaFonteEscolhida = bibliotecaAntes;
       if (op == AJ_ASS_MOTOR) assMotorPublicar();
       if (op == AJ_FAROL_AVISOS) farolAvisosPublicar();
       return 0; } }
-  if (copiouPri) {
-    ajPenFeaturesApply();
-    player_leg_estilo_mudou();
-    gfx_escala_ui_definir(ajustes_tamanho_ui());
-    gfx_escala_txt_definir(ajustes_escala_texto());
-    iconeapp_aplicar_plataforma();
-  }
   if ((op == AJ_DV_MKV || op == AJ_DV7 || op == AJ_DV7_MAPPING) && antes != 0 && novo == 0) video_dv_guard_reiniciar();
   if (op == AJ_LIVETV_SUGERIR) guia_sugestoes_mudaram();
   if (op == AJ_LIVETV_AGRUPAR) guia_reordenar();
@@ -12040,7 +12019,6 @@ static int triSheetEvento(SDL_Keycode k) {
         } else {
           debRemoverArmado = 0;
           debDefinir(op, "");
-          uxNotificar("Chave local removida.");
         }
       }
     } else if (modo == 2) {
@@ -12088,6 +12066,7 @@ void ajustes_evento(const SDL_Event *e) {
     if (isOk && e->key.repeat && triSegDesde) return;
     if (isOk && !e->key.repeat && !guiaAberto && !tourAberto && !apoioAberto && !teclado_aberto() &&
         !pfTela && !riscoFolha && !hcAberta && !frAberta && !filAberta && !uxEditor &&
+        !debFolhaOp &&
         !triSheetModo && triBuscaAuthOp < 0 && !triUtil && !focoIndice && triIlha == TRI_LISTA &&
         focoOp >= 0 && triSegElegivel(focoOp)) {
       Uint32 ts = e->key.timestamp ? e->key.timestamp : SDL_GetTicks();
