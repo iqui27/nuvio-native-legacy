@@ -117,7 +117,7 @@ static void comecar(float e) {
 
 void novidades202_abrir(void) { comecar(0.0f); }
 
-void novidades202_primeira_vez(void) {
+void novidades202_primeira_vez(void) { return; /* Lume: sem cartoes de novidades */
   char *s;
   if (decidido) return;
   decidido = 1;

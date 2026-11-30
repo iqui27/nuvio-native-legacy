@@ -77,7 +77,7 @@ static void fechar(int explorar) {
   pedido = explorar ? N151_PEDIU_AJUSTES : N151_PEDIU_NADA;
 }
 
-void novidades151_primeira_vez(void) {
+void novidades151_primeira_vez(void) { return; /* Lume: sem cartoes de novidades */
   char *s;
   if (decidido) return;
   decidido = 1;

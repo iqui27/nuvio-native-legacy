@@ -47,7 +47,7 @@ int novidades131_aberto(void) { return aberto; }
 static void marcarVisto(void) { dados_gravar(N131_ARQ, "1\n"); }
 void novidades131_abrir(void) { aberto = 1; decidido = 1; entrada = 1.0f; }
 
-void novidades131_primeira_vez(void) {
+void novidades131_primeira_vez(void) { return; /* Lume: sem cartoes de novidades */
   char *s;
   if (decidido) return;
   decidido = 1;

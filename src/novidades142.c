@@ -84,7 +84,7 @@ void novidades142_abrir(void) {
   fase = 0.0f;
 }
 
-void novidades142_primeira_vez(void) {
+void novidades142_primeira_vez(void) { return; /* Lume: sem cartoes de novidades */
   if (decidido) return;
   decidido = 1;
   if (visto()) return;
