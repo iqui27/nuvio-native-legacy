@@ -1471,7 +1471,7 @@ static int nConteudo(void) {
   if(pagina==IMPORTAR) return 2;
   if(pagina==PRONTO) return 2;
   if(pagina==PAINEL) return 11;
-  if(pagina==CONTA) { int inst[16]; int ni = aioui_instancias(inst, 16); return (ni > 1 ? ni : 0) + 9; }
+  if(pagina==CONTA) { int inst[64]; int ni = aioui_instancias(inst, 64); return (ni > 1 ? ni : 0) + 9; }
   if(pagina==CATALOGOS) return snap.catalogos+5;
   if(pagina==FONTES) return snap.addons-nLegendas()+snap.servicos+9;
   if(pagina==LEGENDAS) return nLegendas()+snap.legendas+2;
@@ -1550,8 +1550,8 @@ static void acao(void) {
     }
     else { geracao++; atualizarRede(0); }
   } else if(pagina==CONTA) {
-    int inst[16], ni = aioui_instancias(inst, 16);
-    int multi = ni > 1 ? (ni > 16 ? 16 : ni) : 0;
+    int inst[64], ni = aioui_instancias(inst, 64);
+    int multi = ni > 1 ? (ni > 64 ? 64 : ni) : 0;
     if (foco < multi) { aioui_selecionar_instancia(inst[foco]); }
     else {
       int btn = foco - multi;
@@ -3043,8 +3043,8 @@ static void secoes(void) {
   Uint32 agora = SDL_GetTicks();
   if (subModo != SUB_NENHUM) { subSecoes(); return; }
   if(pagina==CONTA) {
-    int inst[16], ni = aioui_instancias(inst, 16);
-    int multi = ni > 1 ? (ni > 16 ? 16 : ni) : 0;
+    int inst[64], ni = aioui_instancias(inst, 64);
+    int multi = ni > 1 ? (ni > 64 ? 64 : ni) : 0;
     for (int k = 0; k < multi; k++) {
       char rotulo[128] = "";
       aioui_instancia_rotulo(inst[k], rotulo, sizeof rotulo);
