@@ -360,6 +360,10 @@ static float metaPontos(const char *meta, float x, float y, float maxW, float a)
 // PONTEIRO (#99): alvo de fundo na tela inteira para manter a ficha clicavel;
 // as pilulas de acao e setas de comentario registradas depois vencem nos pontos delas.
 static void ponteiroFicha(int a, int b) { (void)a; (void)b; }
+// Clique no fundo (fora de qualquer pilula): retomar, nao ativar o botao em
+// foco. Sem `ativar` proprio o clique vira um OK sintetico (ponteiro.c) e o
+// painel disparava a acao focada — "Marcar cena" em vez de voltar a tocar.
+static void ponteiroFichaRetomar(int a, int b) { (void)a; (void)b; if (visivel) acaoPendente = PAUSAO_RETOMAR; }
 static void ponteiroAcaoFocar(int idx, int b) { (void)b; if (visivel && idx >= 0 && idx < nAcoes) { acaoIdx = idx; comFoco = 0; } }
 static void ponteiroAcaoAtivar(int idx, int b) {
   int ac;
@@ -413,7 +417,7 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   NotasPlano notas;
 
   if (a <= 0.004f) return;
-  if (visivel) ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, ponteiroFicha, NULL, 0, 0);
+  if (visivel) ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, ponteiroFicha, ponteiroFichaRetomar, 0, 0);
   // PELO TITULO, e nao so pelo indice (#190): uma troca de bloco entre o
   // pausao_atualizar e este desenho poe outro titulo na mesma posicao.
   { int i = cat_indice_vivo(idxItem, idItem);
