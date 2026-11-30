@@ -90,6 +90,8 @@
 #include "farolprodutor.h"
 #include "linguas.h"
 #include "audioescolha.h"
+#include "audioinfo.h"
+#include "video_faixa_rotulo.h"
 #include "idioma.h"
 #include "marco.h"
 #include "mkv.h"
@@ -739,6 +741,8 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
       // montado do lado C, que ja tem a tabela (linguas.c) — duplicar aqui
       // criaria uma segunda lista de idiomas para divergir da primeira.
       var rot = x.track_name || x.name || "";
+      var ch = parseInt(x.channels || x.channel || 0, 10) || 0;
+      var cc = ("" + (x.fourCC || x.codec || "")).replace(/[\\t\\n]/g, " ");
       // ATENCAO: as barras invertidas vao DOBRADAS. O corpo de um EM_JS
       // atravessa o compilador C como literal de string, entao "\n" viraria uma
       // QUEBRA DE LINHA de verdade dentro do literal JS — que e erro de sintaxe,
@@ -748,7 +752,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
       if (isNaN(ordinalMkv) || ordinalMkv < 0) ordinalMkv = -1;
       out += (t === "AUDIO" ? "A" : "T") + "\\t" + (lista[i].index | 0) +
              "\\t" + lang + "\\t" + ("" + rot).replace(/[\\t\\n]/g, " ") +
-             "\\t" + ordinalMkv + "\\n";
+             "\\t" + ordinalMkv + "\\t" + ch + "\\t" + cc + "\\n";
       n++;
     }
     stringToUTF8(out, dst, dstTam);
@@ -1123,6 +1127,32 @@ static void escolherAudioPreferido(void) {
 // nesse caso nao escreve nada. Idioma errado e pior que idioma nenhum: a
 // pessoa escolhe "Portugues" e ouve ingles, e nao tem como saber que foi o app
 // que mentiu.
+static void rotuloAudioTizen(VideoFaixa *f, int ord) {
+  char base[sizeof f->rotulo], ai[40], nm[sizeof f->nome] = "";
+  const char *pNome = f->nome[0] ? ling_do_nome(f->nome) : NULL;
+  int temAi = audioinfo_texto(f->codec, f->canais, 0, ai, sizeof ai);
+  int util = f->nome[0] && !nv_titulo_e_arquivo(f->nome) &&
+             !(pNome && !strchr(f->nome, ' ')) &&
+             (!f->idioma[0] || strcasecmp(f->nome, f->idioma) != 0) &&
+             (!temAi || strcasecmp(f->nome, ai) != 0);
+  if (f->idioma[0]) snprintf(base, sizeof base, "%s", i18n(ling_nome(f->idioma)));
+  else snprintf(base, sizeof base, "%s %d", i18n("\xc3\x81udio"), ord);
+  if (util) {
+    nv_rotulo_limpar_nome(f->nome, nm, sizeof nm);
+    util = nm[0] != 0 && strcasecmp(nm, base) != 0;
+  }
+  if (!temAi && !util && !f->idioma[0] && f->codec[0])
+    snprintf(f->rotulo, sizeof f->rotulo, "%s", f->codec);
+  else if (temAi && util)
+    snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s \xc2\xb7 %s", base, ai, nm);
+  else if (temAi)
+    snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s", base, ai);
+  else if (util)
+    snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s", base, nm);
+  else
+    snprintf(f->rotulo, sizeof f->rotulo, "%s", base);
+}
+
 static void aplicarIdiomasDoMkv(const MkvFaixa *fx, int n) {
   int j, kA = 0, kL = 0, nA = 0, nL = 0, casou = 0;
   const int TIPO_AUDIO = 2, TIPO_LEG = 17;   // TrackType do Matroska
@@ -1145,7 +1175,22 @@ static void aplicarIdiomasDoMkv(const MkvFaixa *fx, int n) {
     else if (fx[j].tipo == TIPO_LEG && nL == nLeg && kL < nLeg)
       f = &faixaLeg[kL++];
     if (!f) continue;
-    if (fx[j].tipo == TIPO_LEG && fx[j].nome[0])
+    if (fx[j].tipo == TIPO_AUDIO) {
+      int mud = 0;
+      if (!f->canais && fx[j].canais > 0) { f->canais = fx[j].canais; mud = 1; }
+      if (!f->codec[0] && fx[j].codec[0]) { snprintf(f->codec, sizeof f->codec, "%s", fx[j].codec); mud = 1; }
+      if (!f->nome[0] && fx[j].nome[0]) { snprintf(f->nome, sizeof f->nome, "%s", fx[j].nome); mud = 1; }
+      if (!f->idioma[0] && fx[j].idioma[0] && strcmp(fx[j].idioma, "und")) {
+        snprintf(f->idioma, sizeof f->idioma, "%s", fx[j].idioma);
+        mud = 1;
+      }
+      if (mud) {
+        rotuloAudioTizen(f, kA);
+        casou++;
+      }
+      continue;
+    }
+    if (fx[j].nome[0])
       snprintf(f->nome, sizeof f->nome, "%s", fx[j].nome);
     if (f->idioma[0]) continue;                 // o player ja sabia: nao mexer
     if (!fx[j].idioma[0] || !strcmp(fx[j].idioma, "und")) continue;
@@ -1212,24 +1257,28 @@ static void lerFaixas(void) {
   nAudio = nLeg = 0;
   for (linha = buf; *linha; linha = fim) {
     char tipo;
-    int idx = 0, ordinalMkv = -1;
-    char idioma[8] = "", rot[48] = "", nome[128] = "";
+    int idx = 0, ordinalMkv = -1, canais = 0;
+    char idioma[8] = "", rot[48] = "", nome[128] = "", codec[24] = "";
     VideoFaixa *f;
     fim = strchr(linha, '\n');
     if (fim) *fim++ = 0; else fim = linha + strlen(linha);
     if (!*linha) continue;
     tipo = linha[0];
-    { // "<tipo>\t<indice>\t<idioma>\t<rotulo>"
+    { // "<tipo>\t<indice>\t<idioma>\t<rotulo>\t<ordinalMkv>[\t<canais>\t<codec>]"
       char *p1 = strchr(linha, '\t');
       char *p2 = p1 ? strchr(p1 + 1, '\t') : NULL;
       char *p3 = p2 ? strchr(p2 + 1, '\t') : NULL;
       char *p4 = p3 ? strchr(p3 + 1, '\t') : NULL;
+      char *p5 = p4 ? strchr(p4 + 1, '\t') : NULL;
+      char *p6 = p5 ? strchr(p5 + 1, '\t') : NULL;
       if (!p1 || !p2 || !p3 || !p4) continue;
       *p1 = *p2 = *p3 = *p4 = 0;
+      if (p5) *p5 = 0;
+      if (p6) *p6 = 0;
       idx = atoi(p1 + 1);
       snprintf(idioma, sizeof idioma, "%s", p2 + 1);
       snprintf(rot, sizeof rot, "%s", p3 + 1);
-      if (tipo == 'T') {
+      {
         size_t k = strlen(p3 + 1);
         if (k >= sizeof nome) {
           k = sizeof nome - 1;
@@ -1238,6 +1287,8 @@ static void lerFaixas(void) {
         memcpy(nome, p3 + 1, k); nome[k] = 0;
       }
       ordinalMkv = atoi(p4 + 1);
+      if (p5) canais = atoi(p5 + 1);
+      if (p6) snprintf(codec, sizeof codec, "%s", p6 + 1);
     }
     if (tipo == 'A') {
       if (nAudio >= NV_FAIXA_MAX) continue;
@@ -1249,26 +1300,22 @@ static void lerFaixas(void) {
     memset(f, 0, sizeof *f);
     f->numero = idx;
     f->ordinalMkv = tipo == 'T' ? ordinalMkv : -1;
+    f->canais = tipo == 'A' && canais > 0 ? canais : 0;
+    if (tipo == 'A' && codec[0]) snprintf(f->codec, sizeof f->codec, "%s", codec);
     snprintf(f->idioma, sizeof f->idioma, "%s", idioma);
     snprintf(f->nome, sizeof f->nome, "%s", nome);
-    // O rotulo e escrito por ULTIMO, depois do idioma, e de uma vez so: e o
-    // campo que a tela desenha, e este arquivo — como o da LG — nao tem mutex
-    // nenhum. O dano possivel e um rotulo lido pela metade em UM quadro.
-    //
-    // i18n() ANTES de montar, e nao depois: "Português  ·  AAC 5.1" (idioma +
-    // rot) nunca casa com chave nenhuma da tabela (varredura-i18n.py, porta
-    // 2), entao ficava em portugues mesmo com o app em ingles. Mesmo bug do
-    // video.c (LG) — este arquivo e o espelho Tizen, ver #42.
-    if (idioma[0] && rot[0])
-      snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s", i18n(ling_nome(idioma)), rot);
-    else if (idioma[0])
-      snprintf(f->rotulo, sizeof f->rotulo, "%s", i18n(ling_nome(idioma)));
-    else if (rot[0])
-      snprintf(f->rotulo, sizeof f->rotulo, "%s", rot);
-    else
-      snprintf(f->rotulo, sizeof f->rotulo, "%s %d",
-               i18n(tipo == 'A' ? "Áudio" : "Legenda"),
-               tipo == 'A' ? nAudio : nLeg);
+    if (tipo == 'A') {
+      rotuloAudioTizen(f, nAudio);
+    } else {
+      if (idioma[0] && rot[0])
+        snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s", i18n(ling_nome(idioma)), rot);
+      else if (idioma[0])
+        snprintf(f->rotulo, sizeof f->rotulo, "%s", i18n(ling_nome(idioma)));
+      else if (rot[0])
+        snprintf(f->rotulo, sizeof f->rotulo, "%s", rot);
+      else
+        snprintf(f->rotulo, sizeof f->rotulo, "%s %d", i18n("Legenda"), nLeg);
+    }
   }
   printf("[video] faixas: %d audio, %d legenda\n", nAudio, nLeg);
   fflush(stdout);

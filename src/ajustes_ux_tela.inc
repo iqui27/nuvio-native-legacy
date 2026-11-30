@@ -68,6 +68,7 @@ static const Item TELA[] = {
       OPC(AJ_MINIATURA_RES),
 #endif
       OPCA(AJ_SEEKR_AJUSTE),
+    MAIS(),
     ROT("Som e vídeo desta TV"),
       OPCA(AJ_DTS_AC3), OPCA(AJ_MODO_NOITE),
 #if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__)
@@ -81,7 +82,7 @@ static const Item TELA[] = {
       OPCA(AJ_TUNNELING),
       OPCA(AJ_BARRAS_PRETAS),
 #endif
-#if !defined(NV_TPK) && !defined(NV_ANDROID)
+#if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__)
       OPCA(AJ_DV_MKV),
       OPCA(AJ_DV_AUDIO),
 #ifdef NV_DV7_CONVERSION
@@ -122,6 +123,9 @@ static const Item TELA[] = {
       OPCA(AJ_LEG_ASS_PESO),
 #endif
       OPC(AJ_LEG_MOSTRAR), OPC(AJ_LEG_SYNC_AUTO), OPCA(AJ_TMDB_IDIOMA),
+#if defined(NV_TPK) || defined(NV_ASS_NOVO) || defined(AJUSTES_TESTE)
+      OPCA(AJ_ASS_MOTOR),
+#endif
 #ifdef NV_ANDROID
       // Sincronia pelo audio (F06): so o player do Android entrega o PCM. Na LG e
       // na Samsung a linha so diria "indisponivel nesta plataforma" (decisao do
@@ -131,8 +135,9 @@ static const Item TELA[] = {
     ROT("Legenda principal"),
       OPC(AJ_LEG_ESTILO_LIGADO),
       OPC(AJ_LEG1_TAMANHO), OPC(AJ_LEG1_FONTE), OPC(AJ_LEG1_COR), OPC(AJ_LEG1_OPACIDADE),
-      OPC(AJ_LEG1_FUNDO), OPC(AJ_LEG1_POSICAO), OPC(AJ_LEG1_BORDA), OPC(AJ_LEG1_COR_BORDA),
-      OPC(AJ_LEG1_NEGRITO), OPC(AJ_LEG1_ATRASO), OPC(AJ_LEG1_RESTAURAR),
+      OPC(AJ_LEG1_FUNDO), OPC(AJ_LEG1_FUNDO_OPAC), OPC(AJ_LEG1_POSICAO), OPC(AJ_LEG1_ESPACO),
+      OPC(AJ_LEG1_BORDA), OPC(AJ_LEG1_COR_BORDA), OPC(AJ_LEG1_NEGRITO), OPC(AJ_LEG1_ATRASO),
+      OPC(AJ_LEG1_RESTAURAR),
     ROT("Segunda legenda"),
       OPC(AJ_LEG_LINGUA2),
       OPC(AJ_LEG2_TAMANHO), OPC(AJ_LEG2_FONTE), OPC(AJ_LEG2_COR), OPC(AJ_LEG2_OPACIDADE),
@@ -332,9 +337,7 @@ static const Item TELA[] = {
 #ifdef NV_ANDROID
       OPCA(AJ_BAIXAR_REGISTRO),
 #endif
-#if defined(NV_TPK) || defined(NV_ASS_NOVO) || defined(AJUSTES_TESTE)
-      { IT_OPC, AJ_ASS_MOTOR, NULL, NULL, NULL, 1 },   /* PR 734 etapa D: FIM da lista — motor antigo de ASS */
-#endif
+
 };
 #define AJ_N_TELA (int)(sizeof TELA / sizeof *TELA)
 #define AJ_MAX_SECOES 16

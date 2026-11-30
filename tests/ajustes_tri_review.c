@@ -62,12 +62,11 @@ int main(int argc,char **argv) {
   assert(mkdtemp(dir));assert(setenv("NUVIO_DADOS",dir,1)==0);dados_iniciar(dir);
   snprintf(dirAjustes,sizeof dirAjustes,"%s",dir);
   assert(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)==0);IMG_Init(IMG_INIT_PNG);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);
-#ifdef __APPLE__
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,1);
+#if defined(__APPLE__) || defined(_WIN32)
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,1);
 #else
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,0);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,0);
 #endif
   SDL_Window *win=SDL_CreateWindow("Settings review",0,0,1920,1080,SDL_WINDOW_OPENGL|SDL_WINDOW_HIDDEN);
   assert(win && SDL_GL_CreateContext(win));glViewport(0,0,1920,1080);gfx_tamanho_alvo(1920,1080);
@@ -125,6 +124,52 @@ int main(int argc,char **argv) {
   key(SDLK_RETURN);
   expect(lig(AJ_SEEKR_LIGADO)&&lig(AJ_SEEKR_FITA),"second OK enables thumbnail strip and prerequisite");
   frame(win,output,"strip-enabled");
+  // Subtitle opacity and spacing are hidden with the primary style switch and
+  // must use the same prerequisite when opened from Search.
+  valor[AJ_LEG_ESTILO_LIGADO]=1;
+  expect(uxDepOculta(AJ_LEG1_FUNDO_OPAC) && uxDepOculta(AJ_LEG1_ESPACO) &&
+         inativa(AJ_LEG1_FUNDO_OPAC) && inativa(AJ_LEG1_ESPACO) &&
+         uxRequisito(AJ_LEG1_FUNDO_OPAC)==AJ_LEG_ESTILO_LIGADO &&
+         uxRequisito(AJ_LEG1_ESPACO)==AJ_LEG_ESTILO_LIGADO,
+         "subtitle opacity and spacing resolve to the style switch");
+  expect(uxLigarRequisitos(AJ_LEG1_FUNDO_OPAC,1)==1 && lig(AJ_LEG_ESTILO_LIGADO),
+         "search authorization enables subtitle style for opacity");
+  valor[AJ_LEG_ESTILO_LIGADO]=1;
+  expect(uxLigarRequisitos(AJ_LEG1_ESPACO,1)==1 && lig(AJ_LEG_ESTILO_LIGADO),
+         "search authorization enables subtitle style for spacing");
+  valor[AJ_LEG_ESTILO_LIGADO]=valorPadrao[AJ_LEG_ESTILO_LIGADO];
+  // Tour links open locally collapsed advanced rows and route hidden dependent
+  // settings through the same authorization sheet as the guide.
+  { int i, noite=-1, pausa=-1, sec=uxSecaoDe(AJ_MODO_NOITE), mais=-1;
+    if(sec>=0&&sec<nSecoes) mais=maisItem[sec];
+    for(i=0;i<tourN();i++) {
+      if(tourOp(i)==AJ_MODO_NOITE) noite=i;
+      if(tourOp(i)==AJ_PAUSA_AMBIENTE) pausa=i;
+    }
+    valor[AJ_AVANCADAS]=1; maisAberto[sec]=0; tourAberto=1;
+    triSubmenu=-1;
+    expect(mais>=0, "playback section has a More options row");
+    expect(maisContar(sec,NULL,0)>0, "playback section contains advanced settings");
+    expect(mais>=0 && visivel(mais), "More options remains visible when Advanced is off");
+    expect(mais>=0 && focavel(mais), "More options remains focusable when Advanced is off");
+    tourOnde(noite); tourAtualizar(0);
+    expect(noite>=0 && focoOp==AJ_MODO_NOITE && maisAberto[sec] && !lig(AJ_AVANCADAS),
+           "tour opens the collapsed advanced playback row");
+    valor[AJ_PAUSA_OVERLAY]=1; triBuscaAuthOp=-1; tourAberto=1;
+    tourOnde(pausa); tourAtualizar(0);
+    expect(pausa>=0 && triBuscaAuthOp==AJ_PAUSA_AMBIENTE,
+           "tour routes hidden pause setting through authorization");
+    triBuscaAuthOp=-1;
+    tourAberto=1; tourLigar(pausa); tourAtualizar(0);
+    expect(triBuscaAuthOp==AJ_PAUSA_AMBIENTE && triBuscaAuthSub==TRI_BUSCA_SUB_EDITOR,
+           "tour keeps the edit action through pause authorization");
+    triBuscaAutorizarExecutar();
+    expect(lig(AJ_PAUSA_OVERLAY) && uxEditor==1 && uxOp==AJ_PAUSA_AMBIENTE,
+           "pause authorization opens the requested editor");
+    uxCancelar();
+    valor[AJ_AVANCADAS]=valorPadrao[AJ_AVANCADAS];
+    valor[AJ_PAUSA_OVERLAY]=valorPadrao[AJ_PAUSA_OVERLAY];
+  }
   // The compact blade choice editor fits unclipped; Wave 3 inline slider shows inline hint;
   // blade number editor (from Dif route, uxIndice=1) shows "salvo:" unclipped.
   focarOpcao(AJ_AUD_LINGUA);uxAbrirEditor(AJ_AUD_LINGUA);

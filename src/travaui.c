@@ -317,13 +317,18 @@ int travaui_abrir_espera(int idxCat, int t, int e) {
   return 1;
 }
 
-int travaui_segurar_detalhe(void) {
-  int t = 0, e = 0, i = detail_aberto() ? detail_indice() : -1;
+int travaui_segurar_detalhe_em(int t, int e) {
+  int i = detail_aberto() ? detail_indice() : -1;
   const CatItem *ci = cat_item(i);
-  if (i < 0 || !ci || strcmp(ci->tipo, "series")) return 0;
-  if (!detail_ep_foco(&t, &e) || t <= 0 || e <= 0) return 0;
+  if (i < 0 || !ci || strcmp(ci->tipo, "series") || t <= 0 || e <= 0) return 0;
   if (!travaui_segura(ci->imdb, i, t, e, NULL, NULL)) return 0;
   return travaui_abrir_espera(i, t, e);
+}
+
+int travaui_segurar_detalhe(void) {
+  int t = 0, e = 0;
+  if (!detail_aberto() || !detail_ep_foco(&t, &e)) return 0;
+  return travaui_segurar_detalhe_em(t, e);
 }
 
 int travaui_proximo_segura(const char *imdb, int idxCat, int t, int e) {

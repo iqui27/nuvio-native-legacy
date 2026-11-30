@@ -217,8 +217,10 @@ static int rvEstiloLegenda(int *ops, int *values, int n) {
       case AJ_LEG1_FONTE: style.familia = v; break;
       case AJ_LEG1_COR: style.cor = v; break;
       case AJ_LEG1_OPACIDADE: style.opacidade = leg_opacidade_do_indice(v); break;
-      case AJ_LEG1_FUNDO: style.fundo = v; break;
+      case AJ_LEG1_FUNDO: style.fundo = v ? 1 : 0; break;
+      case AJ_LEG1_FUNDO_OPAC: style.fundoOpacidade = v; break;
       case AJ_LEG1_POSICAO: style.posicao = v; break;
+      case AJ_LEG1_ESPACO: style.espacamento = v; break;
       case AJ_LEG1_BORDA: style.borda = v; break;
       case AJ_LEG1_ATRASO: style.atrasoMs = v; break;
       case AJ_LEG1_NEGRITO: style.negrito = !v; break;
