@@ -9,7 +9,7 @@
 # no repositorio. Sem ela, as artes de deploy/app/art.
 # Cada cena roda num processo com NUVIO_DADOS proprio: o limite de fileiras do
 # aviso de fim (p4v0gL/A5XOip) oculta fileiras e nao pode vazar para as outras.
-set -eu
+set -euo pipefail
 cd "$(dirname "$0")/.."
 saida="${1:-${TMPDIR:-/tmp}/nv-f01-lote1}"
 shift || true

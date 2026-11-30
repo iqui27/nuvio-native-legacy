@@ -442,8 +442,23 @@ static int focar(const Cena *cn) {
   quadros(10, NULL);
   int col = cn->focoCol;
   if (col < 0) {   // o See all: o fim da fileira
-    for (int c = 0; c < 30; c++) { tecla(SDLK_RIGHT); quadros(2, NULL); }
+    // O hero do See all e o do ultimo titulo em repouso (A3hG4P = Tetvd,
+    // J04Sv3 = wClgk: a coluna 2). Repousa nela e varre ate o fim sem quadro
+    // entre as teclas, senao o titulo que assenta no caminho depende do
+    // tempo de cada quadro.
+    tecla(SDLK_RIGHT); quadros(30, NULL);
+    for (int c = 0; c < 30; c++) tecla(SDLK_RIGHT);
+    quadros(10, NULL);
   } else for (int c = 0; c < col; c++) { tecla(SDLK_RIGHT); quadros(6, NULL); }
+  // A coluna pedida (o See all e a coluna n): sem isto, uma fileira mais
+  // curta que a cena deixaria o foco no ultimo cartao e a captura sairia de
+  // outro estado sem acusar.
+  int got = home_coluna_focada(), n = home_fileira_n(alvo), quer = col < 0 ? n : col;
+  if (got != quer) {
+    fprintf(stderr, "[f01] %s: coluna %d em vez de %d na fileira %s (n=%d)\n",
+            cn->spec, got, quer, alvo, n);
+    return 0;
+  }
   return 1;
 }
 
