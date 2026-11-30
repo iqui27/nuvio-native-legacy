@@ -2093,6 +2093,13 @@ void aioui_atualizar(float dt,Uint32 agora) {
         else if (entregaCreatedAuth[0]) { snprintf(configAuth, sizeof configAuth, "%s", entregaCreatedAuth); }
         wipeBuf(entregaCreatedAuth, sizeof entregaCreatedAuth);
         if (entregaCreatedUuid[0]) {
+          // A nova instalacao comeca vazia: descartar baseline/rascunho/undo da
+          // configuracao anterior antes de instalar o raw recem-criado abaixo.
+          editDiscard();
+          if (editState.r0Json) { wipeBuf(editState.r0Json, editState.r0Len); free(editState.r0Json); editState.r0Json = NULL; editState.r0Len = 0; }
+          if (editState.undoR0Json) { wipeBuf(editState.undoR0Json, editState.undoR0Len); free(editState.undoR0Json); editState.undoR0Json = NULL; editState.undoR0Len = 0; }
+          if (editState.undoAppliedJson) { wipeBuf(editState.undoAppliedJson, editState.undoAppliedLen); free(editState.undoAppliedJson); editState.undoAppliedJson = NULL; editState.undoAppliedLen = 0; }
+          editState.hasUndo = 0; editState.nUndoPaths = 0;
           snprintf(identidade.config_id, sizeof identidade.config_id, "%s", entregaCreatedUuid);
           snprintf(configOrigin, sizeof configOrigin, "%s", host);
           snprintf(configApiBase, sizeof configApiBase, "%s", apiBase[0] ? apiBase : host);
