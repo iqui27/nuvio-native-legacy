@@ -2055,6 +2055,7 @@ void plex_esquecer(void) {
   dados_apagar(nome);
   srvidx_apagar(perfis_ativo(), "px");
   srvvisto_apagar(perfis_ativo(), "px");
+  srvvisto_apagar_tag(perfis_ativo(), "px", idxTag);
   servidores_cache_apagar(perfis_ativo(), 0);
   nVistoPend = 0; nEpDesm = 0; nUltImport = 0; nVistoLocal = 0;
   apagarSegredo(&conta, sizeof conta);
