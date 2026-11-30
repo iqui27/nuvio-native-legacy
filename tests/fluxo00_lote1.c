@@ -60,7 +60,7 @@ void sessao_login_email(const char *e, const char *s) {
 void sessao_login_email_cancelar(void) { cancelados++; if (estado == SES_EMAIL) estado = SES_DESLOGADO; }
 // As transicoes reais da tela (sessao.h): o formulario encerra a tentativa QR;
 // a volta cancela o e-mail em voo e pede uma tentativa QR nova.
-static int uiEmail, uiQr, esquecidos;
+static int uiEmail, uiQr, esquecidos, editando, resultadoTeclado;
 void sessao_login_ui_email(void) {
   uiEmail++;
   if (estado == SES_PEDINDO || estado == SES_AGUARDANDO || estado == SES_TROCANDO || estado == SES_ERRO)
@@ -81,18 +81,30 @@ const char *parear_rede_pagina(void) { return "example.test/pair"; }
 void parear_rede_esquecer(void) { esquecidos++; }
 int parear_rede_falhou(void) { return 0; }
 int parear_rede_renovar(void) { return 1; }
-void teclado_abrir_com(const char *titulo, const char *dica, int max, const char *alfa,
-                      const char *inicial) {
+void teclado_abrir_fluxo00(int tipo, const char *titulo, const char *dica, int max, const char *alfa,
+                          const char *inicial) {
+  (void)tipo;
   (void)dica; (void)max; (void)alfa; (void)inicial;
   abriuCampo = !strcmp(titulo, "E-mail") ? 1 : !strcmp(titulo, "Senha") ? 2 : -1;
+  editando = 1;
 }
 void teclado_tipo(int tipo) { (void)tipo; }
 void teclado_mascarar(int mascara) { (void)mascara; }
 int teclado_mascarado(void) { return 1; }
-int teclado_aberto(void) { return 0; }
-void teclado_evento(const SDL_Event *evento) { (void)evento; }
+int teclado_aberto(void) { return editando; }
+void teclado_evento(const SDL_Event *evento) {
+  if (editando && evento->type == SDL_KEYDOWN && !evento->key.repeat &&
+      evento->key.keysym.sym == SDLK_ESCAPE) {
+    editando = 0;
+    resultadoTeclado = TECLADO_CANCELOU;
+  }
+}
 void teclado_atualizar(float dt, Uint32 agora) { (void)dt; (void)agora; }
-int teclado_resultado(void) { return TECLADO_NADA; }
+int teclado_resultado(void) {
+  int resultado = resultadoTeclado;
+  resultadoTeclado = TECLADO_NADA;
+  return resultado;
+}
 const char *teclado_texto(void) { return ""; }
 void teclado_esquecer(void) {}
 const char *i18n(const char *texto) { return texto; }
@@ -110,6 +122,7 @@ static void entrar(SesEstado st, int comNuvem) {
   nuvem = comNuvem; estado = st; motivo = st == SES_ERRO ? SES_QR_REDE : SES_QR_OK;
   logada = st == SES_LOGADO; codigoRemoto = "123 456";
   pedidosQr = pedidosEmail = cancelados = saidas = 0; abriuCampo = 0;
+  editando = 0; resultadoTeclado = TECLADO_NADA;
   login_iniciar();
   // login_iniciar pede o codigo (o stub vai a PEDINDO); a sessao responde com
   // o estado que o caso quer antes do primeiro quadro.
@@ -260,6 +273,12 @@ static void formulario(void) {
   semBatida();
   tecla(SDLK_RETURN);
   CONF(abriuCampo == 1, "OK no Email abre a modal do e-mail");
+  tecla(SDLK_DOWN);
+  CONF(foco == LE_EMAIL && editando, "seta da modal nao move o foco do formulario");
+  tecla(SDLK_ESCAPE);
+  tecla(SDLK_DOWN);
+  quadro();
+  CONF(modo == LG_EMAIL && foco == LE_EMAIL && !editando, "Back cancela apenas a edicao");
   tecla(SDLK_DOWN); tecla(SDLK_RIGHT);
   CONF(foco == LE_MOSTRAR, "Password -> DIREITA -> Show");
   tecla(SDLK_RIGHT);

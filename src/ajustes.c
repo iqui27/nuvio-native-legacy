@@ -4183,13 +4183,16 @@ int ajustes_jellyfin_ligado(void) { return lig(AJ_JF_LIGADO) && jellyfin_disponi
 void ajustes_definir_servidores(int ligado) { valor[AJ_JF_LIGADO] = ligado ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); }
 void ajustes_definir_p2p_ligado(int ligado) { int a = valor[AJ_P2P_LIGADO]; valor[AJ_P2P_LIGADO] = ligado ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); riscoNotar(AJ_P2P_LIGADO, a); }
 
-// ENTRADA SEM PERFIL (Fluxo 00, login [spec]): enquanto o login desenha, o
+// ENTRADA SEM PERFIL (Fluxo 00 [spec]): enquanto a entrada desenha, o
 // destaque que a pessoa NAO escolheu (o dinamico de fabrica, que ali nao tem
 // arte para seguir, ou a reserva) e o $accent do Pencil (NV_C_ACCENT). Um tema
-// fixo escolhido continua valendo. Ligado e desligado em volta do desenho do
-// login (login_desenhar): nenhuma outra tela ve a diferenca.
+// fixo escolhido continua valendo.
 static int acentoEntrada;
-void ajustes_acento_entrada(int ligado) { acentoEntrada = ligado ? 1 : 0; }
+int ajustes_acento_entrada(int ligado) {
+  int anterior = acentoEntrada;
+  acentoEntrada = ligado != 0;
+  return anterior;
+}
 static int acentoEntradaPadrao(void) {
   int i = valor[AJ_TEMA];
   if (!acentoEntrada) return 0;
