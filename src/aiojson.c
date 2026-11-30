@@ -1427,6 +1427,37 @@ int aiojson_diff_paths(AioJsonArena *arena, const AioJsonDoc *r0, const AioJsonD
   return count;
 }
 
+static int rebasePresetPath(AioJsonDoc *dDraft, AioJsonDoc *d1, const char *path,
+                            char *out, size_t cap) {
+  const char *p;
+  char *end = NULL;
+  long idx;
+  char id[96] = "", pp[160];
+  if (!dDraft || !d1 || !path || !out || !cap) return 0;
+  if (strncmp(path, "presets.", 8)) return 0;
+  p = path + 8;
+  idx = strtol(p, &end, 10);
+  if (!end || *end != '.') return 0;
+  snprintf(pp, sizeof pp, "presets.%ld", idx);
+  const AioJsonNode *obj = aiojson_path(dDraft->root, pp);
+  if (!obj || obj->type != AIOJSON_OBJECT) return 0;
+  aiojson_node_str(aiojson_obj_get(obj, "instanceId"), id, sizeof id);
+  if (!id[0]) return 0;
+  const AioJsonNode *arr = aiojson_path(d1->root, "presets");
+  if (!arr || arr->type != AIOJSON_ARRAY) return -1;
+  long found = -1, at = 0;
+  for (const AioJsonElem *e = arr->u.arr.first; e; e = e->next, at++) {
+    char other[96] = "";
+    if (e->val && e->val->type == AIOJSON_OBJECT)
+      aiojson_node_str(aiojson_obj_get(e->val, "instanceId"), other, sizeof other);
+    if (!strcmp(other, id)) { found = at; break; }
+  }
+  if (found < 0) return -1;
+  if (found == idx) return 0;
+  snprintf(out, cap, "presets.%ld.%s", found, end + 1);
+  return 1;
+}
+
 AioJsonReconcileStatus aiojson_reconcile(AioJsonArena *arena,
                                          const char *r0Json, size_t r0Len,
                                          const char *draftJson, size_t draftLen,
@@ -1452,9 +1483,16 @@ AioJsonReconcileStatus aiojson_reconcile(AioJsonArena *arena,
   curLen = r1Len;
 
   for (size_t i = 0; i < nPaths; i++) {
+    char rebased[160];
+    int rb = rebasePresetPath(&dDraft, &d1, paths[i], rebased, sizeof rebased);
+    const char *serverPath = rb > 0 ? rebased : paths[i];
+    if (rb < 0) {
+      if (conflictPath && conflictCap) snprintf(conflictPath, conflictCap, "%s", paths[i]);
+      return AIOJSON_RECONCILE_CONFLICT;
+    }
     const AioJsonNode *v0 = aiojson_path(d0.root, paths[i]);
     const AioJsonNode *vD = aiojson_path(dDraft.root, paths[i]);
-    const AioJsonNode *v1 = aiojson_path(d1.root, paths[i]);
+    const AioJsonNode *v1 = aiojson_path(d1.root, serverPath);
     if (aiojson_equal(&d0, v0, &dDraft, vD)) continue;
     if (!force && !aiojson_equal(&d0, v0, &d1, v1) && !aiojson_equal(&dDraft, vD, &d1, v1)) {
       if (conflictPath && conflictCap) snprintf(conflictPath, conflictCap, "%s", paths[i]);
@@ -1468,7 +1506,7 @@ AioJsonReconcileStatus aiojson_reconcile(AioJsonArena *arena,
       rawCopy = aiojson_arena_strndup(arena, rawPtr, rawLen);
       if (!rawCopy) return AIOJSON_RECONCILE_ERROR;
     }
-    if (aiojson_set_path_raw(arena, curText, curLen, paths[i], rawCopy, &curText, &curLen) != AIOJSON_OK) {
+    if (aiojson_set_path_raw(arena, curText, curLen, serverPath, rawCopy, &curText, &curLen) != AIOJSON_OK) {
       return AIOJSON_RECONCILE_ERROR;
     }
   }

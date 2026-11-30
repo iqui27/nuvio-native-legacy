@@ -254,6 +254,20 @@ static void testReconcileConflictDiffAndUndo(void) {
   assert(aiojson_node_bool(aiojson_path(dArr.root, "presets.1.enabled"), &b1) && b1 == 0);
   assert(aiojson_obj_get(dArr.root, "remoteAdd") != NULL);
 
+  // Remote reorder: indexed preset edits are re-anchored by stable instanceId.
+  const char *ord0 = "{\"presets\":[{\"instanceId\":\"a\",\"enabled\":true},{\"instanceId\":\"b\",\"enabled\":true}]}";
+  const char *ordD = "{\"presets\":[{\"instanceId\":\"a\",\"enabled\":false},{\"instanceId\":\"b\",\"enabled\":true}]}";
+  const char *ord1 = "{\"presets\":[{\"instanceId\":\"b\",\"enabled\":true},{\"instanceId\":\"a\",\"enabled\":true}]}";
+  const char *ordPaths[] = {"presets.0.enabled"};
+  char *ordMerged = NULL; size_t ordMergedLen = 0; char ordConflict[128];
+  assert(aiojson_reconcile(&arena, ord0, strlen(ord0), ordD, strlen(ordD), ord1, strlen(ord1),
+                           ordPaths, 1, 0, ordConflict, sizeof ordConflict, &ordMerged, &ordMergedLen) == AIOJSON_RECONCILE_MERGED);
+  AioJsonDoc ordDoc;
+  assert(aiojson_parse(&arena, ordMerged, ordMergedLen, &ordDoc) == AIOJSON_OK);
+  int ordB = 0, ordA = 0;
+  assert(aiojson_node_bool(aiojson_path(ordDoc.root, "presets.0.enabled"), &ordB) && ordB == 1);
+  assert(aiojson_node_bool(aiojson_path(ordDoc.root, "presets.1.enabled"), &ordA) && ordA == 0);
+
   // Array raw wrappers + nested secret redaction (all Wave 4 secret keys) + userData/format envelopes.
   const char *w4R0 =
     "{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"credentials\":{\"apiKey\":\"TOP_TB_SECRET\",\"auth\":\"AUTH_HDR\"}}],"
