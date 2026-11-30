@@ -7990,7 +7990,6 @@ void app_atualizar(float dt, Uint32 agora) {
       int entrar = c ? !biblioteca_na_lista(i) : 0;
       // Primeira vez: a ilha pergunta onde o + salva e grava DEPOIS (ilhasalvar.c).
       if (c && ilhasalvar_perguntar(c, entrar)) c = NULL;
-      biblioteca_alternar_lista(i);
       // LOCAL SEMPRE, e primeiro. E o unico destino que sobrevive ao
       // fechamento do app sem depender de conta nenhuma; ver salvos.h. Sem
       // isto, quem nao tem Trakt vinculado apertava "+" e nao guardava nada.
@@ -8015,6 +8014,7 @@ void app_atualizar(float dt, Uint32 agora) {
         if (ajustes_salvos_no_trakt() && trakt_ativo()) cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_TRAKT);
         if (ajustes_salvos_no_simkl() && simkl_ativo()) cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_SIMKL);
       }
+      biblioteca_alternar_lista(i);
       if (c) ilhasalvar_aviso(c, entrar);   // o voo da capa e o "Salvo em ..." na ilha
     }
     if (detail_pediu_fontes()) {
@@ -9518,7 +9518,7 @@ static int relogioCabe(void) {
   // O MENU ABERTO NAO ESCONDE MAIS O RELOGIO (Glass UI, mockup "ilha" tela 1):
   // a ilha do menu nasce logo abaixo da do relogio, na mesma margem
   // (ilha_posicionar), e as duas formam a coluna da esquerda.
-  if (ctx_aberto() || stream_folha_aberta() || faixas_aberta() || episodios_aberto()) return 0;
+  if (ctx_aberto() || spainel_visivel() || stream_folha_aberta() || faixas_aberta() || episodios_aberto()) return 0;
   if (relogioCamadaAberta()) return 0;
   if (sintro_aberto() || novidades_aberto() || novidades11_aberto() || novidades12_aberto() ||
       novidades13_aberto() || novidades131_aberto() || novidades132_aberto() ||
@@ -9822,7 +9822,7 @@ void app_desenhar(Uint32 agora) {
       spainel_recolher_para(ok, ix, iy, iw, ih); }
     // O CARTAO DA ATUALIZACAO e a pilula crescida (atualizacao.c): enquanto
     // ele esta na tela, ela fica por baixo, medindo, sem se desenhar.
-    ilha_coberta(spainel_da_ilha() || atualizacao_cobre_ilha());
+    ilha_coberta(spainel_visivel() || atualizacao_cobre_ilha());
 #ifdef NV_TOUCH_UI
     if (layout_modo_mobile()) CAMADA_SE(central_aberta() || ilha_modal_aberto());
 #endif

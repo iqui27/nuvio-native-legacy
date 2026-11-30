@@ -5207,6 +5207,7 @@ static void geminiDefinir(const char *txt) {
   perdi_chave_limpar(txt, geminiChave, sizeof geminiChave);
   if (geminiChave[0]) dados_gravar("gemini.txt", geminiChave);
   else dados_apagar("gemini.txt");
+  pecatv_recarregar_chave();
 }
 static const char *geminiMascarada(void) {
   static char m[24];
@@ -6729,6 +6730,7 @@ static void pstAtivar(int op) {
       stCampo = op;
       teclado_abrir_com("Token do SpatialPosters", "Token ou endereço do manifest (…/c/TOKEN/manifest.json). Vazio apaga.",
                         PP_TOKEN_MAX, PST_ALFA_TOKEN, NULL);
+      teclado_permitir_vazio(1);
       break;
     case AJ_POSTER_EXTRA:
       stCampo = op;
@@ -6739,6 +6741,7 @@ static void pstAtivar(int op) {
       stCampo = op;
       teclado_abrir_com("Chave do RPDB", "Sua chave em ratingposterdb.com. Vazio apaga.",
                         PP_CHAVE_MAX - 1, PST_ALFA_CHAVE, NULL);
+      teclado_permitir_vazio(1);
       break;
     case AJ_POSTER_MODELO:
       stCampo = op;
@@ -12174,6 +12177,7 @@ static void eventoTela(const SDL_Event *e) {
       stCampo = focoOp;
       teclado_abrir_com("Chave do Seekr", "Chave pessoal: seekr.tv. Vazio apaga.",
                         90, SEEKR_ALFA, NULL);
+      teclado_permitir_vazio(1);
       return;
     }
     if (focoOp == AJ_SEEKR_TESTAR) { skTesteIniciar(); return; }
@@ -12237,6 +12241,7 @@ static void eventoTela(const SDL_Event *e) {
       stCampo = focoOp;
       teclado_abrir_com("ID do Anime-Skip", "Seu Client ID em anime-skip.com. Vazio usa o da conta Nuvio.",
                         64, PST_ALFA_CHAVE, NULL);
+      teclado_permitir_vazio(1);
       return;
     }
     if (focoOp == AJ_FANART_CHAVE) {
@@ -12245,6 +12250,7 @@ static void eventoTela(const SDL_Event *e) {
       stCampo = focoOp;
       teclado_abrir_com("Chave do fanart.tv", "Chave pessoal: fanart.tv/get-an-api-key. Vazio apaga.",
                         40, "0123456789abcdef", NULL);
+      teclado_permitir_vazio(1);
       return;
     }
     if (focoOp == AJ_P2P_URL) {
