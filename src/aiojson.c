@@ -1124,9 +1124,116 @@ int aiojson_build_user_data_body(AioJsonArena *arena, const char *userDataJson, 
 int aiojson_build_format_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
                               const char *streamJson, size_t streamLen,
                               char **outBody, size_t *outLen) {
-  if (!streamJson || !streamLen) return 0;
-  return buildUserEnvelope(arena, "{\"userData\":", userDataJson, userDataLen,
-                           ",\"stream\":", streamJson, streamLen, outBody, outLen);
+  AioJsonDoc check;
+  size_t need, w = 0;
+  char *body;
+  if (!arena || !streamJson || !streamLen || !outBody) return 0;
+  if (aiojson_parse(arena, userDataJson, userDataLen, &check) != AIOJSON_OK ||
+      !check.root || check.root->type != AIOJSON_OBJECT) return 0;
+  if (aiojson_parse(arena, streamJson, streamLen, &check) != AIOJSON_OK ||
+      !check.root || check.root->type != AIOJSON_OBJECT) return 0;
+  need = streamLen + userDataLen + 64;
+  body = aiojson_arena_alloc(arena, need + 1, 1);
+  if (!body) return 0;
+  w += (size_t)snprintf(body + w, need + 1 - w, "{\"stream\":");
+  memcpy(body + w, streamJson, streamLen); w += streamLen;
+  w += (size_t)snprintf(body + w, need + 1 - w, ",\"context\":{\"userData\":");
+  memcpy(body + w, userDataJson, userDataLen); w += userDataLen;
+  w += (size_t)snprintf(body + w, need + 1 - w, "}}");
+  *outBody = body;
+  if (outLen) *outLen = w;
+  return 1;
+}
+
+static const AioJsonNode *pathNode(AioJsonDoc *doc, const char *path) {
+  return doc && doc->root ? aiojson_path(doc->root, path) : NULL;
+}
+
+static int copyRaw(AioJsonArena *arena, AioJsonDoc *doc, const AioJsonNode *node,
+                   const char **raw, size_t *len) {
+  const char *p = NULL;
+  size_t n = 0;
+  if (!node) return 0;
+  if (!aiojson_node_raw(doc, node, &p, &n)) return 0;
+  *raw = aiojson_arena_strndup(arena, p, n);
+  *len = n;
+  return *raw != NULL;
+}
+
+int aiojson_build_variants_eval_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
+                                     char **outBody, size_t *outLen) {
+  AioJsonDoc doc;
+  const char *vars = NULL, *health = NULL;
+  size_t nv = 0, nh = 0, need, w = 0;
+  char *body;
+  if (!arena || aiojson_parse(arena, userDataJson, userDataLen, &doc) != AIOJSON_OK) return 0;
+  copyRaw(arena, &doc, pathNode(&doc, "variants"), &vars, &nv);
+  copyRaw(arena, &doc, pathNode(&doc, "healthChecks"), &health, &nh);
+  need = 64 + nv + nh;
+  body = aiojson_arena_alloc(arena, need + 1, 1);
+  if (!body) return 0;
+  w += (size_t)snprintf(body + w, need + 1 - w, "{");
+  int first = 1;
+  if (vars) { w += (size_t)snprintf(body + w, need + 1 - w, "\"variants\":"); memcpy(body + w, vars, nv); w += nv; first = 0; }
+  if (health) { w += (size_t)snprintf(body + w, need + 1 - w, "%s\"healthChecks\":", first ? "" : ","); memcpy(body + w, health, nh); w += nh; }
+  body[w++] = '}'; body[w] = 0;
+  *outBody = body; if (outLen) *outLen = w;
+  return 1;
+}
+
+int aiojson_build_health_test_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
+                                   char **outBody, size_t *outLen) {
+  AioJsonDoc doc;
+  const AioJsonNode *checks, *first = NULL;
+  const char *raw = NULL;
+  size_t len = 0;
+  if (!arena || aiojson_parse(arena, userDataJson, userDataLen, &doc) != AIOJSON_OK) return 0;
+  checks = pathNode(&doc, "healthChecks");
+  if (checks && checks->type == AIOJSON_ARRAY && checks->u.arr.first) first = checks->u.arr.first->val;
+  else if (checks && checks->type == AIOJSON_OBJECT) first = checks;
+  if (!copyRaw(arena, &doc, first, &raw, &len)) return 0;
+  *outBody = (char *)raw; if (outLen) *outLen = len;
+  return 1;
+}
+
+static size_t appendUrlArrayItems(AioJsonDoc *doc, const char *path,
+                                  char *body, size_t w, size_t cap, int *count) {
+  const AioJsonNode *arr = pathNode(doc, path);
+  if (!arr || arr->type != AIOJSON_ARRAY) return w;
+  for (const AioJsonElem *e = arr->u.arr.first; e; e = e->next) {
+    const char *raw = NULL;
+    size_t len = 0;
+    if (!aiojson_node_raw(doc, e->val, &raw, &len) || *count >= 10 || w + len + 2 >= cap) continue;
+    if (*count) body[w++] = ',';
+    memcpy(body + w, raw, len); w += len;
+    (*count)++;
+  }
+  return w;
+}
+
+int aiojson_build_sync_resolve_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
+                                    char **outBody, size_t *outLen) {
+  static const char *const rePaths[] = {
+    "syncedIncludedRegexUrls", "syncedExcludedRegexUrls", "syncedPreferredRegexUrls"
+  };
+  static const char *const selPaths[] = {
+    "syncedIncludedStreamExpressionUrls", "syncedExcludedStreamExpressionUrls", "syncedPreferredStreamExpressionUrls"
+  };
+  AioJsonDoc doc;
+  size_t cap = userDataLen * 2 + 128, w = 0;
+  int nr = 0, ns = 0;
+  char *body;
+  if (!arena || aiojson_parse(arena, userDataJson, userDataLen, &doc) != AIOJSON_OK) return 0;
+  body = aiojson_arena_alloc(arena, cap + 1, 1);
+  if (!body) return 0;
+  w += (size_t)snprintf(body + w, cap + 1 - w, "{\"regexUrls\":[");
+  for (size_t i = 0; i < 3; i++) w = appendUrlArrayItems(&doc, rePaths[i], body, w, cap, &nr);
+  w += (size_t)snprintf(body + w, cap + 1 - w, "],\"selUrls\":[");
+  for (size_t i = 0; i < 3; i++) w = appendUrlArrayItems(&doc, selPaths[i], body, w, cap, &ns);
+  w += (size_t)snprintf(body + w, cap + 1 - w, "]}");
+  if (!nr && !ns) return 0;
+  *outBody = body; if (outLen) *outLen = w;
+  return 1;
 }
 
 // Canonical decimal tuple comparison so int64 > 2^53 and decimal representations
@@ -1320,6 +1427,44 @@ int aiojson_diff_paths(AioJsonArena *arena, const AioJsonDoc *r0, const AioJsonD
   return count;
 }
 
+static long presetIndexById(AioJsonDoc *doc, const char *id) {
+  const AioJsonNode *arr = doc && doc->root ? aiojson_path(doc->root, "presets") : NULL;
+  long at = 0;
+  if (!arr || arr->type != AIOJSON_ARRAY) return -1;
+  for (const AioJsonElem *e = arr->u.arr.first; e; e = e->next, at++) {
+    char other[96] = "";
+    if (e->val && e->val->type == AIOJSON_OBJECT)
+      aiojson_node_str(aiojson_obj_get(e->val, "instanceId"), other, sizeof other);
+    if (!strcmp(other, id)) return at;
+  }
+  return -1;
+}
+
+static int rebasePresetPaths(AioJsonDoc *d0, AioJsonDoc *dDraft, AioJsonDoc *d1,
+                             const char *path, char *path0, size_t cap0,
+                             char *path1, size_t cap1) {
+  const char *p, *suffix;
+  char *end = NULL;
+  long idx, i0, i1;
+  char id[96] = "", pp[160];
+  if (!d0 || !dDraft || !d1 || !path || strncmp(path, "presets.", 8)) return 0;
+  p = path + 8;
+  idx = strtol(p, &end, 10);
+  if (!end || *end != '.') return 0;
+  suffix = end + 1;
+  snprintf(pp, sizeof pp, "presets.%ld", idx);
+  const AioJsonNode *obj = aiojson_path(dDraft->root, pp);
+  if (!obj || obj->type != AIOJSON_OBJECT) return 0;
+  aiojson_node_str(aiojson_obj_get(obj, "instanceId"), id, sizeof id);
+  if (!id[0]) return 0;
+  i0 = presetIndexById(d0, id);
+  i1 = presetIndexById(d1, id);
+  if (i1 < 0) return -1;
+  if (i0 >= 0 && i0 != idx) snprintf(path0, cap0, "presets.%ld.%s", i0, suffix);
+  if (i1 != idx) snprintf(path1, cap1, "presets.%ld.%s", i1, suffix);
+  return 1;
+}
+
 AioJsonReconcileStatus aiojson_reconcile(AioJsonArena *arena,
                                          const char *r0Json, size_t r0Len,
                                          const char *draftJson, size_t draftLen,
@@ -1344,10 +1489,27 @@ AioJsonReconcileStatus aiojson_reconcile(AioJsonArena *arena,
   if (!curText) return AIOJSON_RECONCILE_ERROR;
   curLen = r1Len;
 
+  int hasPresetParent = 0;
+  for (size_t j = 0; j < nPaths; j++) if (!strcmp(paths[j], "presets")) hasPresetParent = 1;
   for (size_t i = 0; i < nPaths; i++) {
-    const AioJsonNode *v0 = aiojson_path(d0.root, paths[i]);
+    if (hasPresetParent && !strcmp(paths[i], "presets")) {
+      /* A reorganizacao inteira ja carrega as edicoes filhas feitas depois dela. */
+    } else if (hasPresetParent && !strncmp(paths[i], "presets.", 8)) {
+      continue;
+    }
+    char rebased0[160], rebased1[160];
+    snprintf(rebased0, sizeof rebased0, "%s", paths[i]);
+    snprintf(rebased1, sizeof rebased1, "%s", paths[i]);
+    int rb = rebasePresetPaths(&d0, &dDraft, &d1, paths[i], rebased0, sizeof rebased0, rebased1, sizeof rebased1);
+    const char *basePath = rebased0;
+    const char *serverPath = rebased1;
+    if (rb < 0) {
+      if (conflictPath && conflictCap) snprintf(conflictPath, conflictCap, "%s", paths[i]);
+      return AIOJSON_RECONCILE_CONFLICT;
+    }
+    const AioJsonNode *v0 = aiojson_path(d0.root, basePath);
     const AioJsonNode *vD = aiojson_path(dDraft.root, paths[i]);
-    const AioJsonNode *v1 = aiojson_path(d1.root, paths[i]);
+    const AioJsonNode *v1 = aiojson_path(d1.root, serverPath);
     if (aiojson_equal(&d0, v0, &dDraft, vD)) continue;
     if (!force && !aiojson_equal(&d0, v0, &d1, v1) && !aiojson_equal(&dDraft, vD, &d1, v1)) {
       if (conflictPath && conflictCap) snprintf(conflictPath, conflictCap, "%s", paths[i]);
@@ -1361,7 +1523,7 @@ AioJsonReconcileStatus aiojson_reconcile(AioJsonArena *arena,
       rawCopy = aiojson_arena_strndup(arena, rawPtr, rawLen);
       if (!rawCopy) return AIOJSON_RECONCILE_ERROR;
     }
-    if (aiojson_set_path_raw(arena, curText, curLen, paths[i], rawCopy, &curText, &curLen) != AIOJSON_OK) {
+    if (aiojson_set_path_raw(arena, curText, curLen, serverPath, rawCopy, &curText, &curLen) != AIOJSON_OK) {
       return AIOJSON_RECONCILE_ERROR;
     }
   }

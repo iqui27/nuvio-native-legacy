@@ -73,7 +73,7 @@ int main(int argc, char **argv) {
     "{\"name\":\"Mobile\",\"condition\":\"false\",\"enabled\":false}]}";
   char *reqBody = NULL;
   size_t reqLen = 0;
-  assert(aiojson_build_user_data_body(&arena, udJson, sizeof udJson - 1, &reqBody, &reqLen));
+  assert(aiojson_build_sync_resolve_body(&arena, udJson, sizeof udJson - 1, &reqBody, &reqLen));
 
   snprintf(url, sizeof url, "%s/api/v1/sync/resolve", baseUrl);
   fetch("POST", url, caFile, reqBody, &st, &body);
@@ -84,7 +84,9 @@ int main(int argc, char **argv) {
   free(body);
   free(sr);
 
-  snprintf(url, sizeof url, "%s/api/v1/variants/evaluate", baseUrl);
+  aiojson_arena_reset(&arena);
+  assert(aiojson_build_variants_eval_body(&arena, udJson, sizeof udJson - 1, &reqBody, &reqLen));
+  snprintf(url, sizeof url, "%s/api/v1/user/variants/evaluate", baseUrl);
   fetch("POST", url, caFile, reqBody, &st, &body);
   assert(st == 200 && body);
   AioVariantsEvalResult *vr = calloc(1, sizeof *vr);

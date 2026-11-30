@@ -46,12 +46,10 @@ RETIRADAS = {
     "AJ_FILTRO_TAM_MAX", "AJ_FILTRO_GRUPOS",
     "AJ_BORDA_FOCO",  # 2.1: retired in favor of unified scale + elevation focus (#852)
     # 2.1 (Bloco 11 Wave 2 / triForaDeTela): moved to global header chip or
-    # contextual service sheets / guided setup.
+    # contextual service sheets / guided setup. Provider test actions moved
+    # into each provider's Debrid sheet.
     "AJ_AVANCADAS",
     "AJ_DEBRID_RD_TESTAR", "AJ_DEBRID_TB_TESTAR", "AJ_DEBRID_PM_TESTAR", "AJ_DEBRID_AD_TESTAR",
-    "AJ_JF_SERVIDOR", "AJ_JF_SAIR",
-    "AJ_EM_SERVIDOR", "AJ_EM_SAIR",
-    "AJ_PX_SERVIDOR", "AJ_PX_SAIR",
 }
 opcoes = [op for op in opcoes if op not in RETIRADAS]
 

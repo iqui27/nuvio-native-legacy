@@ -187,6 +187,12 @@ int aiojson_build_user_data_body(AioJsonArena *arena, const char *userDataJson, 
 int aiojson_build_format_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
                               const char *streamJson, size_t streamLen,
                               char **outBody, size_t *outLen);
+int aiojson_build_variants_eval_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
+                                     char **outBody, size_t *outLen);
+int aiojson_build_health_test_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
+                                   char **outBody, size_t *outLen);
+int aiojson_build_sync_resolve_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
+                                    char **outBody, size_t *outLen);
 int aiojson_path_is_secret(const char *path);
 
 // Canonical semantic equality (ignores object key order & formatting; preserves exact

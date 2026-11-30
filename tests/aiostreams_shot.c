@@ -5,6 +5,7 @@
 #include "addons.h"
 #include "ajustes.h"
 #include "gfx.h"
+#include "gl_compat.h"
 #include "text.h"
 #include "tex_cache.h"
 #include "streams.h"
@@ -16,13 +17,13 @@
 #include <stdlib.h>
 #include <string.h>
 static GLuint fbo, color;
-static unsigned char pixels[1920*1080*3];
+static unsigned char pixels[1920*1080*4];
 static void save(const char *dir,const char *name) {
   glFinish(); glPixelStorei(GL_PACK_ALIGNMENT,1);
-  glReadPixels(0,0,1920,1080,GL_RGB,GL_UNSIGNED_BYTE,pixels);
-  SDL_Surface *s=SDL_CreateRGBSurface(0,1920,1080,24,0xff,0xff00,0xff0000,0); assert(s);
-  for(int y=0;y<1080;y++) memcpy((char *)s->pixels+y*s->pitch,pixels+(1079-y)*1920*3,1920*3);
-  char path[1024]; snprintf(path,sizeof path,"%s/aio-%s.png",dir,name); assert(!IMG_SavePNG(s,path)); SDL_FreeSurface(s);
+  glReadPixels(0,0,1920,1080,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+  SDL_Surface *s=SDL_CreateRGBSurfaceWithFormat(0,1920,1080,32,SDL_PIXELFORMAT_RGBA32); assert(s);
+  for(int y=0;y<1080;y++) memcpy((char *)s->pixels+y*s->pitch,pixels+(1079-y)*1920*4,1920*4);
+  char path[4096]; snprintf(path,sizeof path,"%s/aio-%s.png",dir,name); assert(!IMG_SavePNG(s,path)); SDL_FreeSurface(s);
   printf("PNG %s\n",path);
 }
 static Uint32 clockMs=100000;
@@ -36,12 +37,17 @@ static void frame(int ms) {
 int main(int argc,char **argv) {
   assert(argc==2);
   SDL_SetHint("SDL_MAC_BACKGROUND_APP","1"); assert(!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)); IMG_Init(IMG_INIT_PNG|IMG_INIT_JPG);
+#if defined(__APPLE__)
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,1);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,0);
+#endif
   SDL_Window *w=SDL_CreateWindow("AIOStreams",0,0,64,64,SDL_WINDOW_OPENGL|SDL_WINDOW_HIDDEN); assert(w); assert(SDL_GL_CreateContext(w));
   glGenTextures(1,&color); glBindTexture(GL_TEXTURE_2D,color); glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1920,1080,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
   glGenFramebuffers(1,&fbo); glBindFramebuffer(GL_FRAMEBUFFER,fbo); glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color,0);
   assert(glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
-  glViewport(0,0,1920,1080); gfx_tamanho_alvo(1920,1080); assert(gfx_iniciar()); assert(txt_iniciar("deploy/app",1)); assert(tex_iniciar(32)); char arte[1024];assert(realpath("deploy/app/art",arte)); gfx_icones_dir(arte); aioui_arte(arte);
+  glViewport(0,0,1920,1080); gfx_tamanho_alvo(1920,1080); assert(gfx_iniciar()); assert(txt_iniciar("deploy/app",1)); assert(tex_iniciar(32)); char arte[4096];assert(realpath("deploy/app/art",arte)); gfx_icones_dir(arte); aioui_arte(arte);
   ajustes_dir(getenv("NUVIO_DADOS")); ajustes_iniciar(); setenv("NUVIO_SHOT_VIDRO_FOSCO","1",1); ajustes_teste_vidro_env(); assert(ajustes_vidro_fosco());
   static AioSnapshot s;
   aio_manifesto(&s,"{\"id\":\"aiostreams.test\",\"name\":\"AIOStreams\",\"version\":\"2.36.0\",\"resources\":[\"stream\",\"catalog\",\"subtitles\",\"meta\"],\"catalogs\":[{\"id\":\"trending\",\"name\":\"Filmes em alta\",\"type\":\"movie\"},{\"id\":\"popular\",\"name\":\"Séries populares\",\"type\":\"series\"},{\"id\":\"netflix\",\"name\":\"Filmes Netflix\",\"type\":\"movie\"},{\"id\":\"disney\",\"name\":\"Séries Disney+\",\"type\":\"series\"}]}");
@@ -101,16 +107,16 @@ int main(int argc,char **argv) {
     }
     return 0;
   }
-  const char *names[]={"sem-config","setup-instancia","setup-importar","setup-servicos","setup-pronto","painel","catalogos","fontes","links","legendas","filtros","saude","titulo-debug"};
+  const char *names[]={"sem-config","setup-instancia","setup-importar","setup-servicos","setup-pronto","painel","conta","fontes","filtros","catalogos","saude","avancado","links","legendas","titulo-debug"};
   const int scales[]={100,85,90,110,120,130};
   int de=0,ate=11;if(getenv("AIO_SHOT_PASSES"))sscanf(getenv("AIO_SHOT_PASSES"),"%d-%d",&de,&ate);
-  int primeira=0,ultima=12;if(getenv("AIO_SHOT_ROUTES"))sscanf(getenv("AIO_SHOT_ROUTES"),"%d-%d",&primeira,&ultima);
+  int primeira=0,ultima=14;if(getenv("AIO_SHOT_ROUTES"))sscanf(getenv("AIO_SHOT_ROUTES"),"%d-%d",&primeira,&ultima);
   for(int scale=0;scale<6;scale++) for(int glass=0;glass<2;glass++) {
     if(scale*2+glass<de||scale*2+glass>ate)continue;
     gfx_escala_txt_definir(scales[scale]/100.f); ajustes_definir_vidro(glass);
-    for(int p=0;p<13;p++) {
+    for(int p=0;p<15;p++) {
       if(p<primeira||p>ultima)continue;
-      if(getenv("AIO_SHOT_DASHBOARD") && p!=5 && p!=10) continue;
+      if(getenv("AIO_SHOT_DASHBOARD") && p!=5 && p!=8) continue;
       aioui_shot(p,&s);
       for(int f=0;f<=80;f++) {
         frame(f?10:0); SDL_Delay(2);
@@ -127,11 +133,11 @@ int main(int argc,char **argv) {
         save(argv[1],name);
         key.key.keysym.sym=SDLK_RIGHT; aioui_evento(&key); frame(800);
       }
-      if(getenv("AIO_SHOT_DASHBOARD") && p==10 && getenv("AIO_SHOT_DETAILS")) {
-        const int groups[]={2,6,7};
+      if(getenv("AIO_SHOT_DASHBOARD") && p==8 && getenv("AIO_SHOT_DETAILS")) {
+        const int groups[]={3,7,8};
         const char *details[]={"languages-end","sort","formatter"};
         for(int d=0;d<3;d++) {
-          aioui_shot(10,&s); frame(800);
+          aioui_shot(8,&s); frame(800);
           SDL_Event key={0}; key.type=SDL_KEYDOWN; key.key.keysym.sym=SDLK_DOWN;
           for(int i=0;i<groups[d]/2;i++) aioui_evento(&key);
           if(groups[d]%2) { key.key.keysym.sym=SDLK_RIGHT; aioui_evento(&key); }
