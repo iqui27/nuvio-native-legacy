@@ -1062,7 +1062,14 @@ int main(void) {
       float fim = M6_CAB_Y + M6_CARTAO_DY + m->h + M6_AVISO_DY + M6_AVISO_H - sobe;
       assert(sobe >= 0.0f && fim <= M6_SEGURO_Y + 0.01f);
       assert(fabsf(corteFileiras() - (M6_CORTE_Y - sobe)) < 0.01f);
-      if (tipos[k] == FILEIRA_DESTAQUE_QUADRADO) { assert(sobe > 0.0f); subiu = 1; }
+      // A fileira em foco, subida, continua inteira (alfaFileiraHome com o
+      // topo deslocado pelo mesmo m6SobeFim).
+      float yFoco = topoFileiras() - sobe;
+      assert(alfaFileiraHome(1, yFoco, topoFileiras(), corteFileiras()) == 1.0f);
+      if (tipos[k] == FILEIRA_DESTAQUE_QUADRADO) {
+        assert(sobe > 0.0f && yFoco < M6_CAB_Y - 80.0f);
+        subiu = 1;
+      }
     }
     assert(subiu);
     foco.fileira = 0;

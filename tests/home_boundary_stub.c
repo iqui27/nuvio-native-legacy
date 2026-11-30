@@ -73,3 +73,6 @@ __attribute__((weak)) int openseek_pareado(void) { return 0; }
 // que a descoberta deixou de fora; o fixture tem catalogo e pediu todos.
 __attribute__((weak)) int homevazio_ativo(int fileiras) { return fileiras <= 0; }
 __attribute__((weak)) int desc_catalogos_fora(void) { return 0; }
+// O OK da Home marca de onde o cartaz saiu (farolsinal.c, fora destes fixtures).
+#include "farolsinal.h"
+__attribute__((weak)) void farolsinal_origem(const CatItem *ci, int origem) { (void)ci; (void)origem; }

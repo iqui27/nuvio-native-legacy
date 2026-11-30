@@ -3,6 +3,11 @@
 // (fil_estilos), cada escolha vale (fil_definir_tipo) e a Home desenha o card
 // DO ESTILO — a mesma medida do catalogo, com a pasta no lugar do cartaz.
 // Base: tests/colfileiras_home.c (mesma montagem da Home sem renderizador).
+// FLUXO 01 · M6: na TV a Moderna e o Padrao medem pela familia de hero fixo
+// (homem6.c, provada em home_layout.c). Este teste prova a medida legada das
+// colecoes, a que o desktop, o telefone e a Dinamica seguem usando.
+#define m6_ativo colestilos_m6_desligado
+static int colestilos_m6_desligado(void) { return 0; }
 #define main cwordem_home_fixture_main
 #include "cwordem_home.c"
 #undef main
