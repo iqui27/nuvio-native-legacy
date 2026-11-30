@@ -125,24 +125,36 @@ static int mesmasFontes(const ColFolder *a, const ColFolder *b) {
   return 1;
 }
 
+static int pastaCompativel(const HkLinha *a, int i, const HkLinha *b, int j) {
+  return idCompativel(a->kit->idPasta[a->inicio + i], b->kit->idPasta[b->inicio + j]) &&
+         mesmasFontes(&a->pastas[i], &b->pastas[j]);
+}
+
+static int emparelharPasta(const HkLinha *a, const HkLinha *b, int i, int *parB, int *visto) {
+  for (int j = 0; j < b->nPastas; j++) {
+    if (visto[j] || !pastaCompativel(a, i, b, j)) continue;
+    visto[j] = 1;
+    if (parB[j] < 0 || emparelharPasta(a, b, parB[j], parB, visto)) {
+      parB[j] = i;
+      return 1;
+    }
+  }
+  return 0;
+}
+
 static int mesmoConteudo(const HkLinha *a, const HkLinha *b, int comTituloPasta) {
   if (a->nPastas <= 0 || a->nPastas != b->nPastas) return 0;
   if (comTituloPasta) {
     for (int i = 0; i < a->nPastas; i++)
-      if (!idCompativel(a->kit->idPasta[a->inicio + i], b->kit->idPasta[b->inicio + i]) ||
-          strcmp(a->pastas[i].title, b->pastas[i].title) ||
-          !mesmasFontes(&a->pastas[i], &b->pastas[i])) return 0;
+      if (strcmp(a->pastas[i].title, b->pastas[i].title) || !pastaCompativel(a, i, b, i)) return 0;
     return 1;
   }
-  int usadas[HK_PASTAS_MAX] = {0};
+  // Caminhos aumentantes permitem realocar uma pasta sem ID quando outra precisa do par.
+  int parB[HK_PASTAS_MAX];
+  for (int j = 0; j < b->nPastas; j++) parB[j] = -1;
   for (int i = 0; i < a->nPastas; i++) {
-    int j;
-    for (j = 0; j < b->nPastas; j++)
-      if (!usadas[j] &&
-          idCompativel(a->kit->idPasta[a->inicio + i], b->kit->idPasta[b->inicio + j]) &&
-          mesmasFontes(&a->pastas[i], &b->pastas[j])) break;
-    if (j == b->nPastas) return 0;
-    usadas[j] = 1;
+    int visto[HK_PASTAS_MAX] = {0};
+    if (!emparelharPasta(a, b, i, parB, visto)) return 0;
   }
   return 1;
 }
@@ -152,9 +164,9 @@ enum { PAREAR_ID, PAREAR_IDS_PASTAS, PAREAR_CONTEUDO, PAREAR_FONTES, PAREAR_TITU
 static int mesmoCriterio(const HkLinha *a, const HkLinha *b, int passe) {
   if (passe == PAREAR_ID) return a->id[0] && !strcmp(a->id, b->id);
   if (!idCompativel(a->id, b->id)) return 0;
-  if (passe == PAREAR_IDS_PASTAS) return compartilhaIdPasta(a, b);
   if (passe == PAREAR_SO_FONTES) return mesmoConteudo(a, b, 0);
   if (strcmp(a->titulo, b->titulo)) return 0;
+  if (passe == PAREAR_IDS_PASTAS) return compartilhaIdPasta(a, b);
   return passe == PAREAR_TITULO || mesmoConteudo(a, b, passe == PAREAR_CONTEUDO);
 }
 

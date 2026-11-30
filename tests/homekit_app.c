@@ -177,6 +177,51 @@ static void colecoesComIdPastaMisto(void) {
   puts("homekit_app: reimportacao preserva preferencias de colecoes com e sem ID de pasta");
 }
 
+static void pastaMoveEntreColecoes(void) {
+  const char *streaming = "collection_kit_home_0", *highlights = "collection_kit_home_1";
+  const char *antes = "[" GRUPO("", "Streaming", LEGADO("Netflix", "1") "," PASTA("weekly", "Weekly", "42")) ","
+                          GRUPO("", "Highlights", LEGADO("Outros", "2")) "]";
+  const char *depois = "[" GRUPO("", "Streaming", LEGADO("Netflix", "1")) ","
+                           GRUPO("", "Highlights", LEGADO("Outros", "2") "," PASTA("weekly", "Weekly", "42")) "]";
+  assert(homekit_aplicar_json(antes) == HK_OK);
+  fil_registrar(streaming, "Streaming", "", "", -1);
+  fil_remover(homefil_indice(streaming));
+  assert(cf_alternar(col_folder(0)));
+  assert(fil_oculta(streaming) && !fil_oculta(highlights) && cf_fixada("kit_0_0"));
+
+  assert(homekit_aplicar_json(depois) == HK_OK);
+  assert(fil_oculta(streaming));
+  assert(!fil_oculta(highlights));
+  assert(cf_fixada("kit_0_0"));
+  assert(cf_pasta(0) && !strcmp(cf_pasta(0)->title, "Netflix"));
+  puts("homekit_app: mover uma pasta entre colecoes preserva as preferencias das duas");
+}
+
+static void colecaoRenomeadaComIds(int invertida, int idCompartilhado) {
+  const char *grupo = "collection_kit_home_0";
+  const char *antes = "[" COLECAO_LEGADA(LEGADO("Uma", "42") "," PASTA("p1", "Duas", "42")) "]";
+  const char *renomeada = invertida
+      ? GRUPO("", "Renomeada", PASTA("p2", "Uma", "42") "," PASTA("p1", "Duas", "42"))
+      : GRUPO("", "Renomeada", PASTA("p1", "Duas", "42") "," PASTA("p2", "Uma", "42"));
+  // O ID compartilhado por duas colecoes exige comparar o conteudo completo.
+  const char *outra = idCompartilhado ? "," GRUPO("", "Outra", PASTA("p1", "Tres", "43")) : "";
+  char depois[512];
+  snprintf(depois, sizeof depois, "[%s%s]", renomeada, outra);
+  assert(homekit_aplicar_json(antes) == HK_OK);
+  fil_registrar(grupo, "Alfa", "", "", -1);
+  fil_remover(homefil_indice(grupo));
+  assert(cf_alternar(col_folder(0)));
+  assert(fil_oculta(grupo) && cf_fixada("kit_0_0"));
+
+  assert(homekit_aplicar_json(depois) == HK_OK);
+  assert(fil_oculta(grupo));
+  assert(cf_fixada(invertida ? "kit_0_0" : "kit_0_1"));
+  assert(!cf_fixada(invertida ? "kit_0_1" : "kit_0_0"));
+  assert(cf_pasta(0) && !strcmp(cf_pasta(0)->title, "Uma"));
+  printf("homekit_app: renomear colecao e migrar IDs preserva preferencias na ordem %s\n",
+      invertida ? "p2, p1" : "p1, p2");
+}
+
 static void colecoesAmbiguas(void) {
   const char *primeira = "collection_kit_home_0", *segunda = "collection_kit_home_1";
   const char *json = "[" COLECAO_LEGADA(LEGADO("Uma", "42")) ","
@@ -308,6 +353,10 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "homonimas")) colecoesHomonimas();
   else if (argc == 2 && !strcmp(argv[1], "ids-pastas")) colecoesComIdPasta();
   else if (argc == 2 && !strcmp(argv[1], "ids-pastas-mistos")) colecoesComIdPastaMisto();
+  else if (argc == 2 && !strcmp(argv[1], "pasta-movida")) pastaMoveEntreColecoes();
+  else if (argc == 2 && !strcmp(argv[1], "migrar-ids-p1-p2")) colecaoRenomeadaComIds(0, 0);
+  else if (argc == 2 && !strcmp(argv[1], "migrar-ids-p2-p1")) colecaoRenomeadaComIds(1, 0);
+  else if (argc == 2 && !strcmp(argv[1], "migrar-id-compartilhado")) colecaoRenomeadaComIds(0, 1);
   else if (argc == 2 && !strcmp(argv[1], "ambiguas")) colecoesAmbiguas();
   else if (argc == 2 && !strcmp(argv[1], "gravar")) falhaAoGravar();
   else if (argc == 2 && !strcmp(argv[1], "capacidade")) capacidade();
