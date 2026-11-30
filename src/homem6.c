@@ -45,6 +45,28 @@ static void txtEm(TxtLinha l, float x, float y, float a) { if (l.tex) txt_desenh
 // o texto manda de fato ao GL (canto encaixado na grade do drawable, text.c),
 // o que for mais baixo. Em 720p o encaixe desce o texto ate 0,75 unidade.
 static float baseTxt(TxtLinha l, float y) { return fmaxf(y + (float)l.h, txt_base_desenhada(l, y)); }
+// Sobe a linha (no maximo maxSobe) ate a base DESENHADA caber sob o teto. A
+// linha que ja cabe fica onde estava, intacta; a que nao cabe nem subindo
+// maxSobe tambem volta intacta, e a guarda dura de quem chamou a recusa.
+static float caberEmBase(TxtLinha l, float y0, float teto, float maxSobe) {
+  if (baseTxt(l, y0) <= teto + M6_MARGEM_EPS) return y0;
+  float y = y0;
+  for (int i = 0; i < 6; i++) {
+    float b = baseTxt(l, y);
+    if (b <= teto + M6_MARGEM_EPS) return y;
+    float prox = y - fmaxf(b - teto, 0.25f);
+    if (y0 - prox >= maxSobe) {
+      prox = y0 - maxSobe;
+      return baseTxt(l, prox) <= teto + M6_MARGEM_EPS ? prox : y0;
+    }
+    y = prox;
+  }
+  return baseTxt(l, y) <= teto + M6_MARGEM_EPS ? y : y0;
+}
+// Quanto uma linha do cabecalho pode subir para caber: o que ela passa da
+// caixa de 34 mais 2, no maximo 8. Uma fonte de caixa alta (Atkinson 38 em
+// 720p) sobe 1 ou 2 px; uma caixa absurda continua recusada.
+static float cabSobe(TxtLinha l) { return fminf(fmaxf(0.0f, (float)l.h - M6_CAB_H) + 2.0f, 8.0f); }
 static float lerp(float a, float b, float t) { return a + (b - a) * t; }
 static float clamp01(float v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
 
@@ -164,43 +186,56 @@ void m6_cabecalho(float y, const char *titulo, const char *contador, int focado,
   const int temCont = contador && contador[0], temExtra = extra && extra[0];
   if (temCont) c = txtTok(TXT_M6_CAP_FORTE, contador, focado ? NV_C_GLASS_FG : NV_C_GLASS_FG_62);
   if (temExtra) a = txtTok(TXT_M6_TITULO, extra, NV_C_GLASS_FG);
-  // Um px acima do centro: a linha de base cai onde o Pencil a pos (566..592
-  // no cabecalho em foco, 1006..1032 no seguinte).
-  float ty = y + (M6_CAB_H - (float)t.h) * 0.5f - 1.0f;
   // Margem segura (LOTES.md, LvEx7): o cabecalho da proxima fileira entra no
   // quadro com o TOPO da caixa ate y 1030 — e o que as pranchas mostram
   // (Tetvd, A3hG4P, bjoPF: caixa em 1030..1064, "Top Rated" em 1037..1062).
-  // A BASE DESENHADA (a caixa M6_CAB_H e cada texto com a altura medida)
-  // termina no maximo M6_CAB_BORDA px acima do fim da tela; um cabecalho que
-  // passaria disso nao se desenha, nem cortado. Sem folga: em y 1030 o titulo
-  // termina em y + 16 + h/2 (Inter 34: 1063; Atkinson 36: 1064) e uma caixa de
-  // 37 ou mais fica fora, como y 1030,2. Cada texto conta pela base DESENHADA
-  // (baseTxt: o encaixe na grade do drawable, que em 720p desce a linha ate
-  // 0,75), e a pilula do contador pela base dela e a do texto dentro. So o
-  // ruido da mola (M6_MARGEM_EPS) e tolerado.
+  // A caixa M6_CAB_H termina no maximo M6_CAB_BORDA px acima do fim da tela
+  // (teto 1064): y 1030,2 e o cabecalho que entra na rolagem nao se desenham.
+  // Cada texto conta pela base DESENHADA (baseTxt: o encaixe na grade do
+  // drawable, que em 720p desce a linha ate 0,75). Um texto de caixa mais alta
+  // que a do Pencil (Atkinson mede 38 em 720p e terminaria em 1065,5) sobe o
+  // minimo para caber (caberEmBase, ate cabSobe); o que ja cabe — Inter em
+  // 1080p e 720p, e qualquer cabecalho acima de y 1024 — fica onde estava. A
+  // pilula em foco nao sobe: um contador que nao cabe nela e recusado. Depois
+  // a guarda dura: nada se desenha se alguma base passar do teto. So o ruido
+  // da mola (M6_MARGEM_EPS) e tolerado.
+  const float teto = NV_TELA_H - M6_CAB_BORDA;
+  if (y + M6_CAB_H > teto + M6_MARGEM_EPS) return;
+  // Um px acima do centro: a linha de base cai onde o Pencil a pos (566..592
+  // no cabecalho em foco, 1006..1032 no seguinte).
+  float ty = caberEmBase(t, y + (M6_CAB_H - (float)t.h) * 0.5f - 1.0f, teto, cabSobe(t));
+  float cy = 0.0f, ay = 0.0f;
   float base = fmaxf(y + M6_CAB_H, baseTxt(t, ty));
   if (temCont) {
-    if (focado) base = fmaxf(base, fmaxf(y + 1.5f + 31.0f, baseTxt(c, y + 1.5f + (31.0f - (float)c.h) * 0.5f)));
-    else base = fmaxf(base, baseTxt(c, y + (M6_CAB_H - (float)c.h) * 0.5f));
+    if (focado) {
+      cy = y + 1.5f + (31.0f - (float)c.h) * 0.5f;
+      base = fmaxf(base, fmaxf(y + 1.5f + 31.0f, baseTxt(c, cy)));
+    } else {
+      cy = caberEmBase(c, y + (M6_CAB_H - (float)c.h) * 0.5f, teto, cabSobe(c));
+      base = fmaxf(base, baseTxt(c, cy));
+    }
   }
-  if (temExtra) base = fmaxf(base, baseTxt(a, y - 2.0f));
-  if (base > NV_TELA_H - M6_CAB_BORDA + M6_MARGEM_EPS) return;
+  if (temExtra) {
+    ay = caberEmBase(a, y - 2.0f, teto, cabSobe(a));
+    base = fmaxf(base, baseTxt(a, ay));
+  }
+  if (base > teto + M6_MARGEM_EPS) return;
   if (temCont) {
     if (focado) {
       // Pilula do contador: 31 de altura, padding 6/16, canto direito na borda.
       float pw = (float)c.w + 32.0f;
       GfxRect p = { xDir - pw, y + 1.5f, pw, 31.0f };
       corTok(p, NV_R_PILL, NV_C_FLOW00_MEDIA_LABEL_SCRIM, alfa);
-      txtEm(c, p.x + 16.0f, p.y + (p.h - (float)c.h) * 0.5f, alfa);
+      txtEm(c, p.x + 16.0f, cy, alfa);
       xDir = p.x;
     } else {
-      txtEm(c, xDir - (float)c.w, y + (M6_CAB_H - (float)c.h) * 0.5f, alfa);
+      txtEm(c, xDir - (float)c.w, cy, alfa);
       xDir -= (float)c.w;
     }
   }
   if (temExtra) {
     // Linha do tempo: o ano do foco no cabecalho (j5dc5: x 1520, 28/700).
-    txtEm(a, xDir - 146.0f - (float)a.w, y - 2.0f, alfa);
+    txtEm(a, xDir - 146.0f - (float)a.w, ay, alfa);
   }
   txtEm(t, M6_X, ty, alfa);
 }

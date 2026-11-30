@@ -1196,54 +1196,81 @@ int main(void) {
       testeRaster = 1.0f;
     }
     // Cabecalho seguinte em y 1030 (Tetvd, A3hG4P, bjoPF). O titulo fica 1 px
-    // acima do centro da caixa de 34: ty = y + (34 - h)/2 - 1, base = y + 16 +
-    // h/2. Inter Display Bold (34) termina em 1063 e Atkinson Bold (36) em 1064
-    // — os dois desenham; uma caixa de 37 (1064,5) ou 38 (1065) nao, nem y
-    // 1030,2 (a caixa termina em 1064,2). Com e sem contador, cinza e pilula.
-    static const struct { int h; float y; int desenha; } casos[] = {
-      { 34, 1030.0f, 1 }, { 36, 1030.0f, 1 }, { 37, 1030.0f, 0 }, { 38, 1030.0f, 0 },
-      { 38, 1029.0f, 1 }, { 34, 1030.2f, 0 }, { 36, 1030.2f, 0 },
-      { 36, 1030.000122f, 1 },
-    };
-    for (int foc = 0; foc <= 1; foc++)
-      for (int cont = 0; cont <= 1; cont++)
-        for (size_t k = 0; k < sizeof casos / sizeof casos[0]; k++) {
-          testeTxtH[TXT_M6_TITULO] = casos[k].h;
-          stageTextDraws = 0;
-          m6_cabecalho(casos[k].y, "Top Rated", cont ? "20" : NULL, foc, NULL, 1.0f);
-          assert(stageTextDraws == (casos[k].desenha ? 1 + cont : 0));
-        }
-    // O ano da Linha do tempo (extra) tambem entra na base: TXT_M6_TITULO 38
-    // a partir de y - 2 termina em y + 36, fora da margem em y 1030.
+    // acima do centro da caixa de 34: ty = y + (34 - h)/2 - 1. Uma caixa mais
+    // alta que a do Pencil (Atkinson mede 37 em 1080p e 38 em 720p) sobe o
+    // minimo para a base DESENHADA caber em 1064, em 1080p, 720p e Retina; com
+    // e sem contador, cinza e em pilula. So a caixa do cabecalho fora (y
+    // 1030,2: 1064,2) recusa.
+    {
+      static const float grades[] = { 1.0f, 1280.0f / 1920.0f, 2.0f };
+      static const float ys[] = { 1030.0f, 1029.5f, 1030.000122f };
+      for (size_t gi = 0; gi < sizeof grades / sizeof grades[0]; gi++)
+        for (size_t yi = 0; yi < sizeof ys / sizeof ys[0]; yi++)
+          for (int h = 34; h <= 40; h++)
+            for (int foc = 0; foc <= 1; foc++)
+              for (int cont = 0; cont <= 1; cont++) {
+                testeRaster = grades[gi];
+                testeTxtH[TXT_M6_TITULO] = h;
+                stageTextDraws = 0; testeBaseMax = 0.0f;
+                m6_cabecalho(ys[yi], "Top Rated", cont ? "20" : NULL, foc, NULL, 1.0f);
+                assert(stageTextDraws == 1 + cont);
+                assert(testeBaseMax <= NV_TELA_H - M6_CAB_BORDA + M6_MARGEM_EPS);
+                stageTextDraws = 0;
+                m6_cabecalho(1030.2f, "Top Rated", cont ? "20" : NULL, foc, NULL, 1.0f);
+                assert(stageTextDraws == 0);
+              }
+      // Quem ja cabe nao se move: Inter (34) em y 1030 fica em ty 1029, em
+      // 1080p e em 720p (1029 cai na grade de 1,5).
+      for (size_t gi = 0; gi < 2; gi++) {
+        testeRaster = grades[gi];
+        testeTxtH[TXT_M6_TITULO] = 34;
+        stageTextDraws = 0; m6_cabecalho(1030.0f, "Top Rated", NULL, 0, NULL, 1.0f);
+        assert(stageTextDraws == 1 && stageGenreRect.y == 1029.0f);
+      }
+      // Atkinson 38 em 720p: o titulo centrado (1027) encaixaria em 1027,5 e
+      // iria a 1065,5; ele sobe para caber e termina ate 1064.
+      testeRaster = 1280.0f / 1920.0f;
+      testeTxtH[TXT_M6_TITULO] = 38;
+      stageTextDraws = 0; testeBaseMax = 0.0f;
+      m6_cabecalho(1030.0f, "Top Rated", NULL, 0, NULL, 1.0f);
+      assert(stageTextDraws == 1 && stageGenreRect.y < 1027.0f && testeBaseMax <= 1064.0f);
+      // A subida tem teto (cabSobe: 8). Uma caixa de 50 a partir de 1021 sobe
+      // 7 e cabe; uma de 60 (de 1016, base 1076) precisaria de 12: recusada.
+      for (size_t gi = 0; gi < sizeof grades / sizeof grades[0]; gi++) {
+        testeRaster = grades[gi];
+        testeTxtH[TXT_M6_TITULO] = 50;
+        stageTextDraws = 0; testeBaseMax = 0.0f;
+        m6_cabecalho(1030.0f, "Top Rated", NULL, 0, NULL, 1.0f);
+        assert(stageTextDraws == 1 && testeBaseMax <= 1064.0f + M6_MARGEM_EPS);
+        testeTxtH[TXT_M6_TITULO] = 60;
+        stageTextDraws = 0; m6_cabecalho(1030.0f, "Top Rated", NULL, 0, NULL, 1.0f);
+        assert(stageTextDraws == 0);
+      }
+      testeRaster = 1.0f;
+    }
+    // O ano da Linha do tempo (extra) tambem entra na base, em y - 2.
     testeTxtH[TXT_M6_TITULO] = 34;
     stageTextDraws = 0; m6_cabecalho(1030.0f, "Saga", NULL, 0, "2016", 1.0f);
     assert(stageTextDraws == 2);
     // Contador em foco alto (36): o texto centrado na pilula de 31 comeca em
-    // y - 1 e termina em y + 35 = 1065, abaixo da pilula; nao desenha. Com 20
-    // ele fica dentro da pilula e desenha.
-    testeTxtH[TXT_M6_CAP_FORTE] = 36;
-    stageTextDraws = 0; m6_cabecalho(1030.0f, "Top Rated", "3 / 20", 1, NULL, 1.0f);
-    assert(stageTextDraws == 0);
-    testeTxtH[TXT_M6_CAP_FORTE] = 20;
-    stageTextDraws = 0; m6_cabecalho(1030.0f, "Top Rated", "3 / 20", 1, NULL, 1.0f);
-    assert(stageTextDraws == 2);
-    // 720p com Atkinson: «Top Rated» em y 1030 continua (Atkinson 36: o titulo
-    // encaixa em 1027,5 e termina em 1063,5). Uma caixa de 37 em y 1029,5 tem
-    // base de layout 1064, mas encaixa em 1027,5 e desenharia ate 1064,5: nao.
-    testeRaster = 1280.0f / 1920.0f;
-    testeTxtH[TXT_M6_TITULO] = 36;
-    stageTextDraws = 0; testeBaseMax = 0.0f;
-    m6_cabecalho(1030.0f, "Top Rated", "20", 0, NULL, 1.0f);
-    assert(stageTextDraws == 2 && testeBaseMax <= NV_TELA_H - M6_CAB_BORDA);
-    testeTxtH[TXT_M6_TITULO] = 37;
-    stageTextDraws = 0; m6_cabecalho(1029.5f, "Top Rated", NULL, 0, NULL, 1.0f);
-    assert(stageTextDraws == 0);
+    // y - 1 e termina em y + 35 = 1065, abaixo da pilula. A pilula nao sobe:
+    // nao desenha, em nenhuma grade. Com 20 ele fica dentro dela e desenha.
+    for (int gi = 0; gi < 3; gi++) {
+      testeRaster = gi == 0 ? 1.0f : gi == 1 ? 1280.0f / 1920.0f : 2.0f;
+      testeTxtH[TXT_M6_CAP_FORTE] = 36;
+      stageTextDraws = 0; m6_cabecalho(1030.0f, "Top Rated", "3 / 20", 1, NULL, 1.0f);
+      assert(stageTextDraws == 0);
+      testeTxtH[TXT_M6_CAP_FORTE] = 20;
+      stageTextDraws = 0; m6_cabecalho(1030.0f, "Top Rated", "3 / 20", 1, NULL, 1.0f);
+      assert(stageTextDraws == 2);
+    }
+    testeRaster = 1.0f;
     // Varredura: em 1080p, 720p e Retina, titulo Inter/Atkinson, contador
     // cinza, em pilula e alto, e o ano da Linha do tempo: se o cabecalho
     // desenhou, nenhum texto passa de NV_TELA_H - M6_CAB_BORDA.
     {
       static const float grades[] = { 1.0f, 1280.0f / 1920.0f, 2.0f };
-      static const int alturas[] = { 34, 36, 37 }, contAlt[] = { 20, 36 };
+      static const int alturas[] = { 34, 36, 37, 38, 40, 60 }, contAlt[] = { 20, 36 };
       int desenhou = 0;
       for (size_t gi = 0; gi < sizeof grades / sizeof grades[0]; gi++)
         for (size_t hi = 0; hi < sizeof alturas / sizeof alturas[0]; hi++)
