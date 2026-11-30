@@ -2674,12 +2674,13 @@ static void indexar(JfInst *I, const Tarefa *t, RedeJob *j, const JfConta *c, co
       total = totalTodos;
     }
     if (e != JF_OK) break;
+    char desmImdb[64][12]; char desmTipo[64]; int nDesm = 0;
+    long long agoraWall = (long long)time(NULL) * 1000LL;
     pthread_mutex_lock(&I->trava);
     if (!aindaVale(I, t, j) || strcmp(tag, I->idxTag)) {
       e = JF_ERR_CANCELADO;
     } else {
       unsigned long long agoraImp = agoraMs();
-      long long agoraWall = (long long)time(NULL) * 1000LL;
       for (int qi = 0; qi < novo.n; qi++) {
         SrvIdxItem *nv = &novo.v[qi];
         unsigned char pendV = 0;
@@ -2697,15 +2698,13 @@ static void indexar(JfInst *I, const Tarefa *t, RedeJob *j, const JfConta *c, co
           ultImportRegistrarLocked(I, nv->item, 1, agoraImp);
         } else if (old && old->visto) {
           ultImportRegistrarLocked(I, nv->item, 0, agoraImp);
-          if (nv->imdb[0]) {
-            // Nao apaga o historico local quando outro servidor ainda marca o
-            // titulo como visto (este indice pertence so a esta instancia).
-            SrvAchado oa;
-            const char *tp = nv->tipo == 's' ? "series" : "movie";
-            int outro = (I->tipo != JF_TIPO_JELLYFIN && jellyfin_tem(nv->imdb, tp, &oa) && oa.visto) ||
-                        (I->tipo != JF_TIPO_EMBY && emby_tem(nv->imdb, tp, &oa) && oa.visto) ||
-                        (plex_tem(nv->imdb, tp, &oa) && oa.visto);
-            if (!outro) cat_historico_definir_tempo(nv->imdb, tp, 0, agoraWall);
+          // Nao apaga o historico local quando outro servidor ainda marca o
+          // titulo como visto. A consulta aos pares roda FORA do I->trava:
+          // dois imports simultaneos travariam um ao outro na ordem inversa.
+          if (nv->imdb[0] && nDesm < 64) {
+            copiar(desmImdb[nDesm], sizeof desmImdb[0], nv->imdb);
+            desmTipo[nDesm] = nv->tipo;
+            nDesm++;
           }
         }
       }
@@ -2725,6 +2724,14 @@ static void indexar(JfInst *I, const Tarefa *t, RedeJob *j, const JfConta *c, co
       }
     }
     pthread_mutex_unlock(&I->trava);
+    for (int di = 0; di < nDesm; di++) {
+      SrvAchado oa;
+      const char *tp = desmTipo[di] == 's' ? "series" : "movie";
+      int outro = (I->tipo != JF_TIPO_JELLYFIN && jellyfin_tem(desmImdb[di], tp, &oa) && oa.visto) ||
+                  (I->tipo != JF_TIPO_EMBY && emby_tem(desmImdb[di], tp, &oa) && oa.visto) ||
+                  (plex_tem(desmImdb[di], tp, &oa) && oa.visto);
+      if (!outro) cat_historico_definir_tempo(desmImdb[di], tp, 0, agoraWall);
+    }
     srvidx_limpar(&novo);
     if (e != JF_OK) break;
     // WATCHED STATE BACK (#617): the per-user flag the server reports lands
@@ -3086,7 +3093,7 @@ static void *trabalharRel(void *u) {
           removidoSemItem = 1;
         }
         if (e >= 0 && ent.item[0]) e = jf_marcar_visto(&c, j, ent.item, ent.visto);
-        else if (removidoSemItem) e = JF_OK;
+        else if (removidoSemItem) e = JF_ERR_HTTP; // item ainda nao indexado: mantem na fila para a proxima indexacao
         pthread_mutex_lock(&I->trava);
         I->vistoEmVoo = 0;
         int atualizadoNaRam = 0;
