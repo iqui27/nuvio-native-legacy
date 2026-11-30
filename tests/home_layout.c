@@ -27,6 +27,15 @@ static int testeFundoDin = 0;
 static float testeFundoCor[3] = { 0.07f, 0.46f, 0.81f };
 static int teste_fundo_din(void) { return testeFundoDin; }
 static void teste_fundo_din_cor(float rgb[3]) { memcpy(rgb, testeFundoCor, sizeof(float) * 3); }
+// FLUXO 01 · M6 (homem6.c, linkado de verdade): desligado por padrao, o
+// fixture mede a composicao de sempre, a que o desktop, o telefone e a
+// Dinamica seguem usando. testeM6 liga a familia de hero fixo nos blocos que
+// provam o M6 (Moderna e Padrao na TV).
+#define m6_ativo teste_m6_ativo
+#define m6_padrao teste_m6_padrao
+static int testeM6;
+static int teste_m6_ativo(void);
+static int teste_m6_padrao(void);
 #define NV_TESTE_HOME 1
 #include "../src/home.c"
 void desc_sinopse_hero(const int *idx, int n) { (void)idx; (void)n; }
@@ -78,6 +87,10 @@ void    addons_destravar_lista(void) {}
 static int testeLayout = HOME_LAYOUT_MODERNA, testeHero = 1;
 int teste_home_layout(void) { return testeLayout; }
 int teste_hero_ligado(void) { return testeHero; }
+static int teste_m6_ativo(void) {
+  return testeM6 && (testeLayout == HOME_LAYOUT_MODERNA || testeLayout == HOME_LAYOUT_PADRAO);
+}
+static int teste_m6_padrao(void) { return testeLayout == HOME_LAYOUT_PADRAO; }
 void teste_txt_desenhar(TxtLinha l, float x, float y) { (void)l; (void)x; (void)y; nTxtDesenhado++; }
 // Escala de texto e componentes (gfx.c): a mesma conta, sem GL. testeTxt e o
 // fator da camada; o padrao 1 deixa tudo como era.
@@ -794,7 +807,9 @@ int main(void) {
     const float lw    = larguraFil(0);
     const float passo = passoFil(0);
     const float esc   = 1.0f + escalaDe(FILEIRA_NORMAL);
-    const float anel  = ajustes_borda_foco() ? NV_ANEL_FOCO : 0.0f;
+    // Desde 585a043b5 (foco unico da 2.1) o cartao da Home nao tem anel por
+    // fora: a sobra e so a escala e a abertura.
+    const float anel  = 0.0f;
     const float limite = NV_TELA_W - NV_HOME_SAFE_RIGHT;
 
     // As duas maneiras de o cartao ficar maior que a caixa em repouso: so a
@@ -840,11 +855,8 @@ int main(void) {
       float abertura = alturaFil(0) * e * NV_EXP_ASPECTO - lw * e;
       assert(fabsf(sobraDireitaFoco(0, 1.0f) - sobraDireitaFoco(0, 0.0f)
                    - abertura) < 0.01f); }
-    // O anel so entra quando existe, e a escala so quando o card cresce: as
-    // duas nunca valem juntas (ver escalaDe).
-    assert(fabsf(sobraDireitaFoco(0, 0.0f)
-                 - (lw * escalaDe(FILEIRA_NORMAL) * 0.5f
-                    + (ajustes_borda_foco() ? NV_ANEL_FOCO : 0.0f))) < 0.01f);
+    // Sem a abertura, a sobra e so meia escala de foco (sem anel desde 585a043b5).
+    assert(fabsf(sobraDireitaFoco(0, 0.0f) - lw * escalaDe(FILEIRA_NORMAL) * 0.5f) < 0.01f);
   }
 
   // "Mostrar genero no destaque": o card editorial sem logo desenha nome +
@@ -1002,6 +1014,61 @@ int main(void) {
       assert(pior >= 7.0f);
       testeFundoDin = 0;
     }
+  }
+
+  // FLUXO 01 · M6 (Moderna/Padrao na TV): tipo efetivo, grupo do ranking e
+  // aviso de fim dentro da margem segura.
+  {
+    testeM6 = 1; testeLayout = HOME_LAYOUT_MODERNA;
+    assert(m6_ativo());
+    assert(m6TipoEfetivo(FILEIRA_PALCO) == FILEIRA_POSTER);
+    assert(m6TipoEfetivo(FILEIRA_FICHA) == FILEIRA_POSTER);
+    assert(m6TipoEfetivo(FILEIRA_HEROI) == FILEIRA_POSTER);
+    assert(m6TipoEfetivo(FILEIRA_HEROI_DIVIDIDO) == FILEIRA_POSTER);
+    assert(m6TipoEfetivo(FILEIRA_TOP10) == FILEIRA_TOP10);
+    assert(m6TipoEfetivo(FILEIRA_DESTAQUE_QUADRADO) == FILEIRA_DESTAQUE_QUADRADO);
+
+    // hSVrI: o OK no grupo "4–6" abre so os titulos 4, 5 e 6, numerados.
+    for (int usa = 0; usa <= 1; usa++) {
+      Fileira g = {.tipo = FILEIRA_TOP10, .ini = 0, .stackN = 9, .n = 3, .escala = 1.0f};
+      g.usaItens = usa;
+      for (int c = 0; c < 9; c++) g.itens[c] = c;
+      m6AbrirGrupo(&g, 3);
+      assert(g.n == 3 && !g.stackN && g.verTudo && g.grupoAberto == 4 && g.usaItens);
+      for (int c = 0; c < 3; c++) {
+        assert(fileiraItemIndice(&g, c) == 3 + c);
+        const CatItem *it = cat_item(3 + c);
+        assert(fileiraRanking(&g, c) == (it && it->ranking > 0 ? it->ranking : 4 + c));
+      }
+      Fileira u = {.tipo = FILEIRA_TOP10, .ini = 0, .stackN = 10, .n = 4, .usaItens = 1};
+      for (int c = 0; c < 10; c++) u.itens[c] = c;
+      m6AbrirGrupo(&u, 9);
+      assert(u.n == 1 && u.itens[0] == 9 && u.grupoAberto == 10);
+    }
+
+    // Aviso de fim: com o foco na ultima fileira, o caminho termina em y <= 1032.
+    static const TipoFileira tipos[] = {
+      FILEIRA_NORMAL, FILEIRA_POSTER, FILEIRA_POSTER_GRANDE, FILEIRA_TOP10_NUM,
+      FILEIRA_DESTAQUE, FILEIRA_DESTAQUE_QUADRADO, FILEIRA_LARGA, FILEIRA_REDONDA,
+    };
+    nFileiras = 2; focoHero = 0; cortadasPeloLimite = 1;
+    foco.fileira = 1;
+    fileiras[0] = (Fileira){.tipo = FILEIRA_POSTER, .n = 6, .escala = 1.0f};
+    int subiu = 0;
+    for (size_t k = 0; k < sizeof tipos / sizeof tipos[0]; k++) {
+      fileiras[1] = (Fileira){.tipo = tipos[k], .n = 6, .escala = 1.0f};
+      const M6Medida *m = m6_medida(m6EstiloFil(1));
+      float sobe = m6SobeFim();
+      float fim = M6_CAB_Y + M6_CARTAO_DY + m->h + M6_AVISO_DY + M6_AVISO_H - sobe;
+      assert(sobe >= 0.0f && fim <= M6_SEGURO_Y + 0.01f);
+      assert(fabsf(corteFileiras() - (M6_CORTE_Y - sobe)) < 0.01f);
+      if (tipos[k] == FILEIRA_DESTAQUE_QUADRADO) { assert(sobe > 0.0f); subiu = 1; }
+    }
+    assert(subiu);
+    foco.fileira = 0;
+    assert(m6SobeFim() == 0.0f && corteFileiras() == M6_CORTE_Y);
+    cortadasPeloLimite = 0; testeM6 = 0;
+    puts("home m6: PASS (palco efetivo, grupo 4-6, aviso de fim na margem)");
   }
 
   free(itensTeste);

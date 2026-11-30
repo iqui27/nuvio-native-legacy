@@ -8,5 +8,5 @@
 // _tex_falhou/_tex_largura_fonte antes de o teste rodar um caso — o que
 // escondia a falha deliberada dele (nFileiras == 17). "Nada falhou, largura
 // desconhecida" e o estado de um cache que ainda nao viu a url.
-int tex_falhou(const char *caminho) { (void)caminho; return 0; }
-int tex_largura_fonte(const char *caminho) { (void)caminho; return 0; }
+__attribute__((weak)) int tex_falhou(const char *caminho) { (void)caminho; return 0; }
+__attribute__((weak)) int tex_largura_fonte(const char *caminho) { (void)caminho; return 0; }
