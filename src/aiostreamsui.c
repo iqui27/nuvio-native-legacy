@@ -275,6 +275,13 @@ static void wipeBuf(void *p, size_t n) {
   volatile unsigned char *v = p;
   while (n--) *v++ = 0;
 }
+static int mesmoApiBase(const char *a, const char *b) {
+  if (!a || !b || !a[0] || !b[0]) return 0;
+  size_t la = strlen(a), lb = strlen(b);
+  while (la > 1 && a[la - 1] == '/') la--;
+  while (lb > 1 && b[lb - 1] == '/') lb--;
+  return la == lb && !strncmp(a, b, la);
+}
 static void buildScope(const char *user, int prof, const char *epUrl, const char *cfgId, char *out, size_t n) {
   char raw[1400];
   snprintf(raw, sizeof raw, "%s|%d|%s|%s",
@@ -719,7 +726,7 @@ static void *worker(void *arg) {
       wipeBuf(p->createPassword, sizeof p->createPassword);
     } else if ((p->op == AIO_OP_APPLY_DRAFT || p->op == AIO_OP_UNDO_SAVE) && p->r0Json && p->payloadJson) {
       const char *reqApi = p->authApiBase[0] ? p->authApiBase : ep;
-      int sameApi = aio_url_mesma_origem(ep, reqApi);
+      int sameApi = mesmoApiBase(ep, reqApi);
       const char *authUse = (p->auth[0] && sameApi && !strncmp(ep, "https://", 8)) ? p->auth : NULL;
       const char *scopeUse = (p->scope[0] && !strncmp(ep, "https://", 8)) ? p->scope : NULL;
       snprintf(url, sizeof url, "%s/api/v1/user?raw=true", ep);
@@ -778,7 +785,7 @@ static void *worker(void *arg) {
       int isLoopHttp = !strncmp(ep, "http://127.0.0.1:", 17) || !strncmp(ep, "http://localhost:", 17);
       if ((isHttps || isLoopHttp) && aio_transporte_permite_edicao()) {
         const char *reqApi = p->authApiBase[0] ? p->authApiBase : ep;
-        int sameApi = aio_url_mesma_origem(ep, reqApi);
+        int sameApi = mesmoApiBase(ep, reqApi);
         const char *authUse = (p->auth[0] && sameApi && isHttps) ? p->auth : NULL;
         const char *scopeUse = (p->scope[0] && isHttps) ? p->scope : NULL;
         if (p->op == AIO_OP_COMMUNITY_LIST) {
@@ -872,8 +879,10 @@ static void *worker(void *arg) {
       // credenciais de outra subpath na mesma origem nao sao enviadas.
       const char *reqEp = ep;
       char manifestApi[1024] = "";
-      if (authFromManifest && aio_api_base(p->base, manifestApi, sizeof manifestApi) &&
-          aio_url_mesma_origem(ep, manifestApi)) reqEp = manifestApi;
+      if (authFromManifest) {
+        if (aio_api_base(p->base, manifestApi, sizeof manifestApi) && mesmoApiBase(ep, manifestApi)) reqEp = manifestApi;
+        else { authorized = 0; auth[0] = 0; }
+      }
 
       int hasSessionCookie = 0;
       if (s->valida && !strncmp(ep, "https://", 8) && p->scope[0]) {
@@ -1255,8 +1264,13 @@ static void startMutationPedido(int op, int forceOverwrite) {
     if (aio_url(p->base, mo, sizeof mo) && aio_url_mesma_origem(p->host, mo) &&
         aio_autorizacao(p->base, p->auth, sizeof p->auth)) {
       snprintf(p->authOrigin, sizeof p->authOrigin, "%s", p->host);
-      if (aio_api_base(p->base, ma, sizeof ma) && aio_url_mesma_origem(ep, ma))
+      if (aio_api_base(p->base, ma, sizeof ma) && mesmoApiBase(ep, ma))
         snprintf(p->authApiBase, sizeof p->authApiBase, "%s", ma);
+      else {
+        wipeBuf(p->auth, sizeof p->auth);
+        p->authOrigin[0] = 0;
+        p->authApiBase[0] = 0;
+      }
     }
   }
   if (op == AIO_OP_APPLY_DRAFT && editState.draftJson && editState.r0Json) {
