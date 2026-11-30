@@ -950,7 +950,7 @@ static void *buscar(void *arg) {
                                   srv[i].vistoMs > 0 ? srv[i].vistoMs : (long long)time(NULL) * 1000LL,
                                   NULL, perfilSessao);
         if (srv[i].retomadoTicks > 0 && srv[i].duracaoTicks > srv[i].retomadoTicks &&
-            !vistoep_estado(id, srv[i].temporada, srv[i].episodio) && lw < EX_EP_PROG_MAX) {
+            vistoep_estado(id, srv[i].temporada, srv[i].episodio) != 1 && lw < EX_EP_PROG_MAX) {
           int pct = (int)(srv[i].retomadoTicks * 100.0 / srv[i].duracaoTicks + 0.5);
           if (pct > 1 && pct < 98) {
             localProg[lw].t = srv[i].temporada;

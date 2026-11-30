@@ -1132,7 +1132,7 @@ void srvsetup_desenhar(Uint32 now) {
       else if(libraryProviderCounts[i]) snprintf(sub,sizeof sub,i18n("%d títulos · %s"),libraryProviderCounts[i],stamp);
       else snprintf(sub,sizeof sub,"%s · %s",i18n("Catálogo salvo"),stamp);
       row(i,label,sub,410+i*92,i);
-      if (connected(i)) button(4 + i, "Remover", 960, 423 + i * 92, 180);
+      if (connected(i) || srvNome[0]) button(4 + i, "Remover", 960, 423 + i * 92, 180);
       text(TXT_ILHA_SUB_L,connected(i)?i18n("Online"):i18n("Offline"),1620,438+i*92,connected(i)?168:236,180); }
     button(3,"+ Conectar um servidor",232,738,330);
     text(TXT_ILHA_SUB_L,"Remover a conexão não apaga arquivos do servidor.",232,800,155,1500);
