@@ -489,7 +489,7 @@ static int temPalavra(const char *nome, const char *w) {
 // os do classificador de tipo (abaixo) — "cc" so como palavra inteira, senao
 // "access" e "account" casavam.
 int ling_nome_sdh(const char *nome) {
-  static const char *const SURDO[] = { "sdh", "hearing", "surdo", "deaf", "sourd", "sord", "closed caption", "closed-caption" };
+  static const char *const SURDO[] = { "sdh", "hearing", "surdo", "deaf", "sourd", "closed caption", "closed-caption" };
   size_t i;
   if (!nome) return 0;
   for (i = 0; i < sizeof SURDO / sizeof *SURDO; i++) if (temRadical(nome, SURDO[i])) return 1;
