@@ -401,8 +401,32 @@ def chamada_ignorada_funcao(scan, pos, nome_arq):
     return False
 
 
+def chamada_fecha_instrucao(scan, pos):
+    """True quando a chamada termina imediatamente no `;` da instrução."""
+    chamada = RE_FUNC_ROTULO.match(scan, pos)
+    if not chamada:
+        return False
+    abre = chamada.end() - 1
+    profundidade = 0
+    fecha = -1
+    for i in range(abre, len(scan)):
+        if scan[i] == "(":
+            profundidade += 1
+        elif scan[i] == ")":
+            profundidade -= 1
+            if not profundidade:
+                fecha = i + 1
+                break
+    if fecha < 0:
+        return False
+    fim = scan.find(";", fecha)
+    return fim >= 0 and not scan[fecha:fim].strip()
+
+
 def rotulo_traduzido_na_sequencia(scan, pos):
     """True para `var = ... ling_nome(...); var = i18n(var);` imediato."""
+    if not chamada_fecha_instrucao(scan, pos):
+        return False
     inicio = max(scan.rfind(";", 0, pos), scan.rfind("{", 0, pos),
                  scan.rfind("}", 0, pos)) + 1
     atrib = re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$",
