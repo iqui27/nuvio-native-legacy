@@ -249,6 +249,9 @@
 #define NV_C_GOLD                       0xF5B93EFFu  // $gold
 #define NV_C_GREEN                      0x3DDC84FFu  // $green
 #define NV_C_HERO_PURPLE                0x4B1A5AFFu  // $hero-purple
+#define NV_C_ISLAND_SOLID_FILL          0x1F1F1FEBu  // $island-solid-fill
+#define NV_C_ISLAND_SOLID_FILL_MODAL    0x141414F2u  // $island-solid-fill-modal
+#define NV_C_ISLAND_SOLID_STROKE        0xFFFFFF16u  // $island-solid-stroke
 #define NV_C_MINT                       0x3DD9A0FFu  // $mint
 #define NV_C_OSK_FOCUS_INK              0x18151AFFu  // $osk-focus-ink
 #define NV_C_OSK_FOCUS_PAPER            0xF8F6F8FFu  // $osk-focus-paper

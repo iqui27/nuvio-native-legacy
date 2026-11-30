@@ -3,6 +3,11 @@
 // (fil_estilos), cada escolha vale (fil_definir_tipo) e a Home desenha o card
 // DO ESTILO — a mesma medida do catalogo, com a pasta no lugar do cartaz.
 // Base: tests/colfileiras_home.c (mesma montagem da Home sem renderizador).
+// FLUXO 01 · M6: na TV a Moderna e o Padrao medem pela familia de hero fixo
+// (homem6.c, provada em home_layout.c). Este teste prova a medida legada das
+// colecoes, a que o desktop, o telefone e a Dinamica seguem usando.
+#define m6_ativo colestilos_m6_desligado
+static int colestilos_m6_desligado(void) { return 0; }
 #define main cwordem_home_fixture_main
 #include "cwordem_home.c"
 #undef main
@@ -105,8 +110,16 @@ int main(void) {
         assert(alturaFil(rCol) == alturaDe(FILEIRA_TOP10) * escalaFil(rCol));
         continue;
       }
-      assert(larguraFil(rCol) == larguraFil(rCat));
-      assert(alturaFil(rCol) == alturaFil(rCat));
+      if (t == FIL_TIPO_POSTER_GRANDE) {
+        // O teto da sinopse da fileira de titulos so vale para a pasta na
+        // variante maior. A pasta de tamanho medio preserva a medida nominal.
+        assert(escalaFil(rCol) == 1.0f && escalaFil(rCat) < escalaFil(rCol));
+        assert(larguraFil(rCat) == larguraDe(FILEIRA_POSTER_GRANDE) * escalaFil(rCat));
+        assert(alturaFil(rCat) == alturaDe(FILEIRA_POSTER_GRANDE) * escalaFil(rCat));
+      } else {
+        assert(larguraFil(rCol) == larguraFil(rCat));
+        assert(alturaFil(rCol) == alturaFil(rCat));
+      }
       assert(alturaFil(rCol) == alturaDe(tipoDaEscolha(t)) * escalaFil(rCol));
       if (t == FIL_TIPO_POSTER_GRANDE_G) {
         // e50a38ef6: o teto de altura do Poster grande maior devolve na
