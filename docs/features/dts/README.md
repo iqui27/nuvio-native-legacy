@@ -16,10 +16,10 @@ cancellation; four workers prefetch up to 33 MiB of compressed data. Native
 backpressure and roughly six seconds of A/V lead bound feeding.
 
 Audio selection, pause, seek, volume and subtitles are preserved. On webOS 4
-(including the LG C9) or when the webOS version is unknown, seeks and audio
-track changes reload the native pipeline without firmware flush. Other versions
-can reuse the pipeline when the stream format is unchanged. Stalls allow two
-recovery rebuilds. Decode/CPU failure may
+(including the LG C9) or when the webOS version is unknown, resume, seek and
+audio track changes reload the native pipeline rather than reuse its paused or
+flushed decoder. Other versions can reuse the pipeline when the stream format
+is unchanged. Stalls allow two recovery rebuilds. Decode/CPU failure may
 retry once using an available DTS core. Stereo conversion is lossy and loses
 DTS:X objects and lossless DTS-HD audio.
 

@@ -94,6 +94,10 @@ int dts_pipeline_available(int major) {
   pthread_mutex_unlock(&sondaTrava);
   return r;
 }
+int dts_pipeline_resume_requires_reload(void) {
+  int webos = nv_webos_major();
+  return webos == 4 || webos == 0;
+}
 void dts_pipeline_available_esquecer(void) {
   pthread_mutex_lock(&sondaTrava);
   for (int i = 0; i < 3; i++) sondaResposta[i] = -1;
@@ -119,9 +123,9 @@ int dts_pipeline_play(DtsPipeline *p) { return p ? p->api->play(p->native) : 0; 
 int dts_pipeline_pause(DtsPipeline *p) { return p ? p->api->pause(p->native) : 0; }
 int dts_pipeline_flush(DtsPipeline *p, double t) {
   if (!p) return 0;
-  /* The C9 (webOS 4) can abort in the player's audioFlush path. Without
-   * a firmware version we cannot rule out that player. Let playback reload
-   * the native pipeline instead of calling the firmware flush. */
+  /* C9 logs report a missing audioFlush node, but do not identify the native
+   * operation that triggers it. Avoid firmware flush on webOS 4/unknown; the
+   * playback worker reloads the native pipeline instead. */
   int webos = nv_webos_major();
   if (webos == 4 || webos == 0) return 0;
   return p->api->flush(p->native,t);
