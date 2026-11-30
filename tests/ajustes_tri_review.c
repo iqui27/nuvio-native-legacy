@@ -124,6 +124,37 @@ int main(int argc,char **argv) {
   key(SDLK_RETURN);
   expect(lig(AJ_SEEKR_LIGADO)&&lig(AJ_SEEKR_FITA),"second OK enables thumbnail strip and prerequisite");
   frame(win,output,"strip-enabled");
+  // Subtitle opacity and spacing are hidden with the primary style switch and
+  // must use the same prerequisite when opened from Search.
+  valor[AJ_LEG_ESTILO_LIGADO]=1;
+  expect(uxDepOculta(AJ_LEG1_FUNDO_OPAC) && uxDepOculta(AJ_LEG1_ESPACO) &&
+         inativa(AJ_LEG1_FUNDO_OPAC) && inativa(AJ_LEG1_ESPACO) &&
+         uxRequisito(AJ_LEG1_FUNDO_OPAC)==AJ_LEG_ESTILO_LIGADO &&
+         uxRequisito(AJ_LEG1_ESPACO)==AJ_LEG_ESTILO_LIGADO,
+         "subtitle opacity and spacing resolve to the style switch");
+  expect(uxLigarRequisitos(AJ_LEG1_FUNDO_OPAC,1)==1 && lig(AJ_LEG_ESTILO_LIGADO),
+         "search authorization enables subtitle style for opacity");
+  valor[AJ_LEG_ESTILO_LIGADO]=1;
+  expect(uxLigarRequisitos(AJ_LEG1_ESPACO,1)==1 && lig(AJ_LEG_ESTILO_LIGADO),
+         "search authorization enables subtitle style for spacing");
+  valor[AJ_LEG_ESTILO_LIGADO]=valorPadrao[AJ_LEG_ESTILO_LIGADO];
+  // Tour links open locally collapsed advanced rows and route hidden dependent
+  // settings through the same authorization sheet as the guide.
+  { int i, noite=-1, pausa=-1, sec=uxSecaoDe(AJ_MODO_NOITE);
+    for(i=0;i<tourN();i++) {
+      if(tourOp(i)==AJ_MODO_NOITE) noite=i;
+      if(tourOp(i)==AJ_PAUSA_AMBIENTE) pausa=i;
+    }
+    valor[AJ_AVANCADAS]=1; maisAberto[sec]=0; tourAberto=1;
+    tourOnde(noite); tourAtualizar(0);
+    expect(noite>=0 && focoOp==AJ_MODO_NOITE && maisAberto[sec] && !lig(AJ_AVANCADAS),
+           "tour opens the collapsed advanced playback row");
+    valor[AJ_PAUSA_OVERLAY]=1; triBuscaAuthOp=-1; tourAberto=1;
+    tourOnde(pausa); tourAtualizar(0);
+    expect(pausa>=0 && triBuscaAuthOp==AJ_PAUSA_AMBIENTE,
+           "tour routes hidden pause setting through authorization");
+    triBuscaAuthOp=-1;
+  }
   // The compact blade choice editor fits unclipped; Wave 3 inline slider shows inline hint;
   // blade number editor (from Dif route, uxIndice=1) shows "salvo:" unclipped.
   focarOpcao(AJ_AUD_LINGUA);uxAbrirEditor(AJ_AUD_LINGUA);

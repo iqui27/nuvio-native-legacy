@@ -77,6 +77,17 @@ int main(void) {
   CHECK(c.aproximado == 1 && c.verificado == 0 && c.a == 1.0 && c.b == 0.0 && c.tiles == 976 && c.nTiles == 976 && c.fonteMs == 9759134);
   CHECK(c.exp == 1900000000LL && c.nCandidatos == 2 && strstr(openseek_rotulo_compart(&c), "aproximadas"));
   CHECK(!strstr(openseek_rotulo_compart(&c), "verificadas"));
+  // Undo refreshes the requested preview even when it is no longer first.
+  resp = "{\"candidates\":["
+    "{\"preview_id\":\"00112233445566778899aabbccddeeff\",\"kind\":\"same_length\","
+    "\"mapping\":{\"a\":1.0,\"b\":0.0},"
+    "\"vtt_url\":\"https://192.168.0.107:8787/v1/c/A/00112233445566778899aabbccddeeff/thumbs.vtt?exp=1900000000\"},"
+    "{\"preview_id\":\"ffeeddccbbaa99887766554433221100\",\"kind\":\"same_length\","
+    "\"mapping\":{\"a\":1.0,\"b\":0.0},"
+    "\"vtt_url\":\"https://192.168.0.107:8787/v1/c/B/ffeeddccbbaa99887766554433221100/thumbs.vtt?exp=1900000000\"}]}";
+  CHECK(openseek_ler_procura_id(resp, base, "ffeeddccbbaa99887766554433221100", &c) == 1 &&
+        !strcmp(c.id, "ffeeddccbbaa99887766554433221100") && c.b == 0.0 && c.nCandidatos == 2);
+  CHECK(openseek_ler_procura_id(resp, base, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", &c) == 0);
   // ajuste manual: o servidor devolve user_adjusted com b negativo
   resp = "{\"candidates\":[{\"preview_id\":\"00112233445566778899aabbccddeeff\",\"kind\":\"user_adjusted\",\"approximate\":true,\"verified\":false,"
          "\"mapping\":{\"a\":1.0,\"b\":-49633.0},\"vtt_url\":\"https://192.168.0.107:8787/v1/c/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/00112233445566778899aabbccddeeff/thumbs.vtt?exp=1900000000\"}]}";

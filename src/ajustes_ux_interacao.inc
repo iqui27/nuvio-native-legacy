@@ -144,6 +144,7 @@ static int uxRequisito(int op) {
     case AJ_LEG1_TAMANHO: case AJ_LEG1_FONTE: case AJ_LEG1_COR: case AJ_LEG1_OPACIDADE:
     case AJ_LEG1_FUNDO: case AJ_LEG1_POSICAO: case AJ_LEG1_BORDA: case AJ_LEG1_COR_BORDA:
     case AJ_LEG1_NEGRITO: case AJ_LEG1_ATRASO: case AJ_LEG1_RESTAURAR:
+    case AJ_LEG1_FUNDO_OPAC: case AJ_LEG1_ESPACO:
       return AJ_LEG_ESTILO_LIGADO;
     case AJ_TIMESHIFT_LOCAL:
       return AJ_LIVETV_PROXY;

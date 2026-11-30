@@ -9103,6 +9103,8 @@ static int inativa(int op) {
   if (op > AJ_EXT_AUDIO && op <= AJ_EXT_AUDIO_AUTO) return !ajustes_audio_externo();
   if (ajustes_fonte_prioridade() == 3 &&
       (op == AJ_FONTE_AUTO || op == AJ_FONTE_GRUPO || op == AJ_FONTE_GRUPO_SESSOES || op == AJ_LINK_REUSAR || op == AJ_LINK_PRAZO)) return 1;
+  if (!lig(AJ_LEG_ESTILO_LIGADO) &&
+      (ajLegendaPrincipal(op) || op == AJ_LEG1_RESTAURAR)) return 1;
   switch (op) {
     case AJ_AMPLIAR_UI: return !gpun_upscale_suportado() || !ampliarUiVale();
     case AJ_AMPLIACAO_ALGO: case AJ_AMPLIACAO_NITIDEZ:
@@ -9343,7 +9345,7 @@ static int uxDepOculta(int op) {
   if ((op == AJ_P2P_DESTINO || op == AJ_DIRECT_CACHE_USB) && !p2pmotor_usb_presente())
     return 1;
   if (!lig(AJ_LEG_ESTILO_LIGADO) &&
-      op >= AJ_LEG1_TAMANHO && op <= AJ_LEG1_RESTAURAR)
+      (ajLegendaPrincipal(op) || op == AJ_LEG1_RESTAURAR))
     return 1;
   return 0;
 }

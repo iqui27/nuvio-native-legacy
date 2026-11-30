@@ -1533,7 +1533,7 @@ static void *compartFio(void *u) {
     if (openseek_json_procura(corpo2, sizeof corpo2, o->imdb, o->t, o->e, o->durMs, o->tamanho)) {
       snprintf(url2, sizeof url2, "%s/v1/lookup", o->base);
       if (chamar("POST", url2, o->token, o->pino, 0, corpo2, OS_PRAZO_API_MS, NULL, &r) == 200
-          && r.corpo && openseek_ler_procura(r.corpo, o->base, &p2) && !strcmp(p2.id, o->id))
+          && r.corpo && openseek_ler_procura_id(r.corpo, o->base, o->id, &p2))
         ok = 2;                                  // 2 = achou o mapeamento novo em p2
       rede_resposta_limpar(&r);
     }
@@ -1547,8 +1547,8 @@ fim:
         compart.aprox = p2.aproximado; compart.verif = p2.verificado;
         snprintf(compart.tipo, sizeof compart.tipo, "%s", p2.tipo); snprintf(compart.tipoOrig, sizeof compart.tipoOrig, "%s", p2.tipo);
         compart.a = p2.a; compart.b = p2.b; compart.bOrig = p2.b;
-      } else {                                   // sem resposta: a melhor pista local e o que o lookup deu
-        compart.b = compart.bOrig; snprintf(compart.tipo, sizeof compart.tipo, "%s", compart.tipoOrig);
+      } else {
+        compart.valido = 0;                      // nunca reaproveitar o offset que o DELETE acabou de apagar
       }
     }
     if (o->op == 3) compart.valido = 0;

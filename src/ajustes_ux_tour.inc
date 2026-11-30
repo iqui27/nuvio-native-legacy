@@ -122,10 +122,17 @@ static void tourAtualizar(float dt) {
     int op = uxAbrirOp == AJ_XTREAM_SERVIDOR ? AJ_IPTV_LISTA_XTREAM : uxAbrirOp, editar = uxAbrirEdicao;
     tourPend = uxAbrirEdicao = 0; uxAbrirOp = -1;
     triUtil = TRI_U_NADA; uxVeioBusca = 0;
-    focarOpcao(op);
-    if (editar) {
-      if (op == AJ_PERFIL_ATIVO) pfAbrir();
-      else uxAbrirEditor(op);
+    if (uxDepOculta(op)) triAbrirBuscaAutorizacao(op, 0);
+    else {
+      if (uxAvancada(op) && !lig(AJ_AVANCADAS)) {
+        int sec = uxSecaoDe(op);
+        if (sec >= 0 && sec < AJ_MAX_SECOES) maisAberto[sec] = 1;
+      }
+      focarOpcao(op);
+      if (editar) {
+        if (op == AJ_PERFIL_ATIVO) pfAbrir();
+        else uxAbrirEditor(op);
+      }
     }
     return;
   }
