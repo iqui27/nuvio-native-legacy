@@ -2555,7 +2555,11 @@ static void celulaEstilo(int i, int pos, GfxRect r, float a, int ativa) {
 
 #define IL_EST_FILEIRAS ((nEst() + FX_BARRA_COLS - 1) / FX_BARRA_COLS)
 static float estiloGradeH(void) {
-  float h = IL_EST_CEL_H * IL_EST_FILEIRAS + 6.0f * (IL_EST_FILEIRAS - 1);
+  // O controle aberto ocupa duas linhas: o item em cima e o slider/paleta
+  // embaixo (controleEstilo). Uma grade de linha unica (PGS: 2 itens) corta
+  // a metade de baixo, entao a altura minima sao duas fileiras.
+  int fil = IL_EST_FILEIRAS < 2 ? 2 : IL_EST_FILEIRAS;
+  float h = IL_EST_CEL_H * fil + 6.0f * (fil - 1);
   if (ctl == EST_FONTE || (ctlVis == EST_FONTE && ctlAnim > .005f)) {
     int rows = (TXT_FAMILIA_N + legfontes_n() + 1) / 2;
     float fontes = estiloCelulaH() * rows + 8.0f * (rows - 1);
