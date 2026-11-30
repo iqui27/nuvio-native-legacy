@@ -689,8 +689,10 @@ int main(int argc,char **argv) {
   emit("{\"currentTime\":{\"currentTime\":1000}}");
   int before_loads=count(&loads),before_creates=count(&creates),before_opens=count(&opens);
   if(audio_fallback) {
+   wait_count(&plays,1);int before_plays=count(&plays);
    atomic_store(&flush_failure,1);dts_playback_audio_at(p,9,42);
-   wait_count(&loads,before_loads+1);wait_count(&accepted,8);wait_start(p,42,&s);
+   wait_count(&loads,before_loads+1);wait_count(&plays,before_plays+1);
+   wait_count(&accepted,8);wait_start(p,42,&s);
    assert(!s.failed && s.info.audio_stream==9 && s.start_position==42);
    assert(s.load_revision==2 && s.revision==2 && count(&seeks)==0);
    assert(count(&audio_swaps)>=1 && last_audio_target==42);
