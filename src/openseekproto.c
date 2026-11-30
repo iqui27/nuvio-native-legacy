@@ -849,7 +849,10 @@ static int openseek_ler_procura_alvo(const char *json, const char *base, const c
   memset(c, 0, sizeof *c);
   el = js_array(json, NULL, "candidates");
   if (!el || *el != '{') return 0;
-  for (const char *q = el; q && n < 8; q = js_prox(js_fim(q))) {
+  // Sem id basta o 1o candidato (8 chega); com id a varredura precisa passar
+  // dele — compartFio pede a previa N, que o doador gerou de qualquer ponto.
+  const int lim = id ? 64 : 8;
+  for (const char *q = el; q && n < lim; q = js_prox(js_fim(q))) {
     const char *fim;
     char candidato[33];
     if (*q != '{') break;
