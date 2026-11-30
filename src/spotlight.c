@@ -485,7 +485,10 @@ static void montarTitulos(const char *alvo) {
         busca_normalizar(it.titulo, nome, sizeof nome);
         c[nc].pont = pontuar(nome, alvo);
         if (c[nc].pont < 20) c[nc].pont = 20;
-        c[nc].pont += 6 - (a < 6 ? a : 6);   // primeiro addon desempata
+        // Classe de casamento primeiro: com o artigo a busca ficou com 6
+        // classes a 10 pontos, e bonus de 15 pularia uma classe. p*100 deixa
+        // a classe decidir antes da ordem do addon (0..6) e do bonus (<=15).
+        c[nc].pont = c[nc].pont * 100 + 6 - (a < 6 ? a : 6);   // primeiro addon desempata
         c[nc].ordem = ordem++;
         if (idx >= 0) c[nc++].idx = idx;
         else if (nNovos < DESC_BUSCA_POR_ALVO) {
@@ -505,7 +508,7 @@ static void montarTitulos(const char *alvo) {
     } }
   free(novos);
   // Salvos podem estar fora das fileiras. O bonus pessoal (15) vence a
-  // ordem dos addons (0..6), mas nao a classe de casamento do nome (20).
+  // ordem dos addons (0..6), mas nao a classe de casamento do nome (p*100).
   // Nao usamos nota como popularidade: CatItem nao tem esse dado.
   for (r = -1; r < cat_n_fileiras(); r++) {
     const CatFileira *cf = r >= 0 ? cat_fileira(r) : NULL;
@@ -522,10 +525,11 @@ static void montarTitulos(const char *alvo) {
       bonus = tituloDoUsuario(ci) || (cf && !strcmp(cf->chave, "continue_watching")) ? 15 : 5;
       busca_normalizar(ci->titulo, nome, sizeof nome);
       if (!(p = pontuar(nome, alvo))) continue;
+      p = p * 100 + bonus;
       for (k = 0; k < nc; k++) {
         const CatItem *o = c[k].idx >= 0 ? cat_item(c[k].idx) : NULL;
         if (c[k].idx == idx || (o && ci->imdb[0] && !strcmp(o->imdb, ci->imdb))) {
-          if (p + bonus > c[k].pont) c[k].pont = p + bonus;
+          if (p > c[k].pont) c[k].pont = p;
           dup = 1; break;
         }
       }
@@ -535,9 +539,9 @@ static void montarTitulos(const char *alvo) {
       if (nc == capacidade) {
         k = 0;
         for (int j = 1; j < nc; j++) if (candCmp(&c[j], &c[k]) > 0) k = j;
-        if (p + bonus <= c[k].pont) continue;
+        if (p <= c[k].pont) continue;
       } else nc++;
-      c[k].idx = idx; c[k].pont = p + bonus; c[k].ordem = ordem++;
+      c[k].idx = idx; c[k].pont = p; c[k].ordem = ordem++;
     }
   }
   // tira os -1 (catalogo no teto) antes de ordenar
