@@ -49,6 +49,8 @@
 #include "descoberta.h"
 #include "extras.h"
 #include "notasfontes.h"
+#include "ilha.h"
+#include "segurar.h"
 #include "fileiras.h"
 #include "herocat_regras.h"
 #include "listas.h"
@@ -942,6 +944,7 @@ typedef enum {
   // ajudante na rede (ligado de fabrica; so age com o P2P ligado e sem endereco).
   // AJUDAR: este aparelho abre uma porta na rede local (DESLIGADO de fabrica).
   AJ_CASA_USAR, AJ_CASA_AJUDAR,
+  AJ_SRV_GUIADO,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1121,7 +1124,7 @@ static const unsigned P2P_LIMITE_MB[] = { 0, 2048, 4096, 8192, 16384 };
 static const char *V_P2P_DESTINO[] = { "Interno", "Pendrive USB" };
 static const char *V_P2P_PRAZO_META[] = { "30 s (padrao)", "60 s", "2 min", "Sem limite" };
 static const char *V_FOLHA_FONTE[] = { "Nova (ilha)", "Classica Nuvio" };
-static const char *V_FONTE_CARGA[] = { "Padrao", "Mais claro" };
+static const char *V_FONTE_CARGA[] = { "Padrão", "Mais claro" };
 // Only the Android player has an app-controlled disk cache (cacheboost.h);
 // LG/Samsung show the row with "Não disponível nesta TV". Compile-time, so the
 // many tests that compile ajustes.c alone need no extra source.
@@ -2239,6 +2242,7 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Sessão pelo celular"),
   ESC("Usar um ajudante Nuvio da rede", V_LIGA, 2),    // local: casaUsarLocal
   ESC("Ajudar outras TVs da rede", V_LIGA, 2),         // local: casaAjudarLocal
+  ACAO("Configurar um servidor"),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2654,6 +2658,7 @@ static const char *CHAVE[] = {
   "-",
   "casaUsarLocal",
   "casaAjudarLocal",
+  "-srvGuiado",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -2744,6 +2749,7 @@ static int maisItem[AJ_MAX_SECOES];   // indice em TELA do IT_MAIS da categoria 
 #define AJ_TRI_POLISH 1
 static int triSubmenu = -1;         // TELA topic index; presentation only
 static int triBladeLayout(void);   // ajustes_tri_desenho.inc
+static int triRodapeAviso(void);   // ajustes_tri_desenho.inc: o aviso do Palco esta no rodape
 static int triTopico(int i) {
   if (i < 0 || i >= AJ_N_TELA || TELA[i].tipo != IT_ROT) return 0;
   int end = i + 1;
@@ -2823,6 +2829,8 @@ static void pfAbrir(void);
 static void pfEntrada(void);
 static void pfSaida(void);
 static void pfVigiar(void);
+static int  pfTravado(void);
+static int  pfBloqueado(void);
 static void pfPinCancelado(void);
 static int  pfDigitado(const char *pin);
 static int  pfTela;
@@ -3290,7 +3298,17 @@ static int guiaDoIndice;   // o guia foi aberto por um cartao da grade: Voltar v
 // mede e o desenho (aj2ChipsMedir, pelo texto traduzido); a navegacao so le.
 static int uxChipLinha[3];
 static int uxUltimoItem[AJ_MAX_SECOES];
-static int uxAbrirOp = -1, uxPediuBusca, uxVeioBusca, uxRetornarOp = -1;
+static int uxAbrirOp = -1, uxAbrirSubacao, uxPediuBusca, uxVeioBusca, uxRetornarOp = -1;
+static int triBuscaAuthOp = -1, triBuscaAuthSub = 0, triBuscaAuthFoco = 0;
+static int triSheetModo = 0, triSheetOp = -1, triSheetFoco = 0;
+static int triSegOp = -1, triSegPerfil = -1, triSegRota = -1, triSegDisparou = 0, triSegConsumirUp = 0;
+static Uint32 triSegDesde = 0;
+static int triSrvTesteOp = -1, triSrvTestePerfil = -1, triSrvTesteRes = 0;
+static unsigned triSrvTesteVersao = 0;
+static Uint32 triSrvTesteDesde = 0;
+static int ajSeekrAtivarDepois = 0;
+// Perfil do pareamento OpenSeek em voo (parearFio e assincrono); -1 sem espera.
+static int ajSeekrAtivarPerfil = -1;
 // 2.0.3: ao voltar das listas de addons/plugins, Ajustes reabre na categoria
 // de onde elas sairam, com o foco na linha (e nao no indice).
 static int uxVoltarOp = -1;
@@ -3312,18 +3330,33 @@ static char uxAviso[160];
 static Uint32 uxAvisoAte;
 static const char *textoValor(int op);
 static int ajOpcaoDisponivel(int op);
+static int foraDestaPlataforma(int op);
 static int triEvento(SDL_Keycode k);
 static void ajPenSavedForget(void);
 static int triRTL(void);
 static int uxTemPadrao(int op);
 static int uxDiferente(int op);
+static int uxDepOculta(int op);
+static int uxRequisito(int op);
 static void uxCancelar(void);
+static void triSegCancelar(void);
+static void triAbrirBuscaAutorizacao(int op, int subacao);
+static int previaAbrirFluxoCredencial(void);
 
 int ajustes_pediu_busca(void) { int p = uxPediuBusca; uxPediuBusca = 0; return p; }
-void ajustes_abrir_opcao(int op) {
-  if (op < 0 || op >= AJ_N || !ajOpcaoDisponivel(op)) return;
-  uxAbrirOp = op; uxVeioBusca = 1;
+void ajustes_abrir_opcao_acao(int op, int subacao) {
+  if (op >= 10000) { subacao = op / 10000; op %= 10000; }
+  if (op == AJ_DEBRID_RD_TESTAR) { op = AJ_DEBRID_RD; subacao = 1; }
+  else if (op == AJ_DEBRID_TB_TESTAR) { op = AJ_DEBRID_TB; subacao = 1; }
+  else if (op == AJ_DEBRID_PM_TESTAR) { op = AJ_DEBRID_PM; subacao = 1; }
+  else if (op == AJ_DEBRID_AD_TESTAR) { op = AJ_DEBRID_AD; subacao = 1; }
+  else if (op == AJ_JF_SAIR || op == AJ_JF_SERVIDOR) { if (op == AJ_JF_SAIR) subacao = 2; op = AJ_JF_ENTRAR; }
+  else if (op == AJ_EM_SAIR || op == AJ_EM_SERVIDOR) { if (op == AJ_EM_SAIR) subacao = 2; op = AJ_EM_ENTRAR; }
+  else if (op == AJ_PX_SAIR || op == AJ_PX_SERVIDOR) { if (op == AJ_PX_SAIR) subacao = 2; op = AJ_PX_ENTRAR; }
+  if (op < 0 || op >= AJ_N || !ajOpcaoDisponivel(op) || foraDestaPlataforma(op)) return;
+  uxAbrirOp = op; uxAbrirSubacao = subacao; uxVeioBusca = 1;
 }
+void ajustes_abrir_opcao(int op) { ajustes_abrir_opcao_acao(op, 0); }
 
 
 // Rotulo da fonte do destaque (fil_hero_fonte). Definida junto da folha de
@@ -3372,6 +3405,15 @@ static int previaLocal(void) {
 static int previaCredencial(void) {
   return previaLocal() ? 1 : previaOpenSeek() ? openseek_pareado() : seekrChave[0] != 0;
 }
+// Sem a credencial do provedor escolhido (ligado ou desligado), a linha que
+// pede essa credencial continua visivel, para ninguem ficar preso entre
+// "Ligado exige chave" e "a chave so aparece ligado". Teste, fita, ajuste e o
+// estado do pareamento seguem ocultos enquanto as miniaturas estao desligadas.
+static int previaCredencialPendente(int op) {
+  if (previaLocal() || previaCredencial()) return 0;
+  if (previaOpenSeek()) return op == AJ_OPENSEEK_SERVIDOR || (op == AJ_OPENSEEK_PAREAR && openseek_endereco()[0]);
+  return op == AJ_SEEKR_CHAVE;
+}
 static int lig(int op) {
   if (op == AJ_FALHA_PROVEDORES || op == AJ_FALHA_ADDONS) return ajFalhaValor(op) == 0;
   return valor[op] == 0 && (op != AJ_SEEKR_LIGADO || previaCredencial());
@@ -3383,6 +3425,8 @@ static void previaAplicar(void) {
   int quer = previaLocal() ? 2 : previaOpenSeek();
   if (quer == aplicado) return;
   aplicado = quer;
+  // Outro provedor: o "liga quando a credencial chegar" era do anterior.
+  ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
   seekr_usar_provedor(quer == 2 ? miniatura_provedor() : quer ? openseek_provedor() : NULL);
 }
 // #311: "Buscar no Cinemeta" so governa a BUSCA (o add-on Cinemeta e a reserva
@@ -3797,7 +3841,7 @@ void ajustes_teste_escala(int percentual) {
 // #339: as capturas e os testes escolhem o arranjo sem gravar arquivo.
 void ajustes_teste_layout(int lista) { valor[AJ_LAYOUT_AJUSTES] = lista ? 1 : 0; }
 #endif
-float ajustes_tamanho_ajustes(void) {
+static float ajEscalaBase(void) {
   static const float F[] = { 0.8f, 0.9f, 1.0f };
   int v = valor[AJ_TAMANHO_AJUSTES];
 #ifdef AJUSTES_TESTE
@@ -3805,7 +3849,10 @@ float ajustes_tamanho_ajustes(void) {
 #endif
   float s = v >= 0 && v < 3 ? F[v] : 1.0f;
   if (gfx_escala_ui_base() < 1) s *= gfx_escala_ui_base();
-  s *= gfx_escala_txt();
+  return s;
+}
+float ajustes_tamanho_ajustes(void) {
+  float s = ajEscalaBase() * gfx_escala_txt();
   if (layout_desktop_ativo()) s *= NV_DESKTOP_AJUSTES_DENSIDADE;   // pointer density: Mac-sized rows, not 10-foot
   return ajRetrato() ? s * 1.25f : s;
 }
@@ -3855,7 +3902,11 @@ static int ajOpcaoDisponivel(int op) {
   if(op==AJ_IPTV_ORDEM)return iptv_contas(NULL,0)>0;
   if (op == AJ_FALHA_ADDON_LIMITE) return faAddonEditar[0] != 0;
   if (op == AJ_HDR_INTERFACE) return 0;
+  if ((op == AJ_AMPLIACAO_ALGO || op == AJ_AMPLIACAO_NITIDEZ) && !ajOpcaoDisponivel(AJ_AMPLIAR_UI)) return 0;
   if (op == AJ_LEG_ASS_PESO && !AJ_ASS_PESO_AQUI) return 0;   // .tpk/.tpk40, sem libass: ver AJ_ASS_PESO_AQUI
+#if !defined(NV_ANDROID) && !defined(NV_TPK) && !defined(NV_WEBOS)
+  if (op == AJ_MINIATURA_RES) return 0;
+#endif
 #ifndef NV_ANDROID
 #ifndef AJUSTES_TESTE
   if (op == AJ_FONTE_PRECARREGAR || op == AJ_TUNNELING || op == AJ_AFR || op == AJ_BARRAS_PRETAS) return 0;
@@ -5446,6 +5497,25 @@ void ajustes_provedores_abrir_sessao(void) {
   ajFalhaEspelhar();
   ajSombra[AJ_PROVEDORES_ESCOPO] = valor[AJ_PROVEDORES_ESCOPO];
 }
+static pthread_t adFio;
+static int adFioVivo;
+static _Atomic int adTeste;             // 0 nunca/livre, 1 testando, 2 pronto, 3 fio terminou
+static int adTesteOk;
+static int adTesteServico = DEBRID_AD;
+static char adTesteMsg[64], adTesteData[16];
+static DebridContexto adTesteContexto;
+static uint64_t adTesteSessao;
+static unsigned adTesteBusca;
+static int adTesteEscopo = -1;
+static uint32_t adTesteGeracao = 1, adTesteGen = 0;
+static int debTesteServico(int op) {
+  return op == AJ_DEBRID_RD_TESTAR ? DEBRID_RD : op == AJ_DEBRID_TB_TESTAR ? DEBRID_TB
+       : op == AJ_DEBRID_PM_TESTAR ? DEBRID_PM : op == AJ_DEBRID_AD_TESTAR ? DEBRID_AD : -1;
+}
+static int debServicoDeOp(int op) {
+  return op == AJ_DEBRID_RD ? DEBRID_RD : op == AJ_DEBRID_TB ? DEBRID_TB
+       : op == AJ_DEBRID_PM ? DEBRID_PM : op == AJ_DEBRID_AD ? DEBRID_AD : -1;
+}
 int ajustes_definir_provedores_compartilhados(int compartilhados) {
   char escopo[128], privado[128], *t;
   DebridContexto contexto;
@@ -5471,6 +5541,8 @@ int ajustes_definir_provedores_compartilhados(int compartilhados) {
   }
   if (!dados_gravar(escopo, novo ? "1\n" : "0\n")) return 0;
   valor[AJ_PROVEDORES_ESCOPO] = novo;
+  adTesteGeracao++;
+  if (!adFioVivo) atomic_store_explicit(&adTeste, 0, memory_order_release);
   debCarregar();
   if (ajustes_provedores_arquivo(privado, sizeof privado, "fontefalha")) fontefalha_arquivo(privado);
   ajFalhaEspelhar();
@@ -5488,6 +5560,8 @@ static void debDefinir(int op, const char *txt) {
   if (debGravarEm(nome, &conta)) {
     snprintf(debLocal[i], sizeof debLocal[i], "%s", nova);
     debrid_aplicar_chaves_locais(&conta);
+    adTesteGeracao++;
+    if (!adFioVivo) atomic_store_explicit(&adTeste, 0, memory_order_release);
   } else uxNotificar("Não foi possível agora. Tente novamente.");
   memset(&conta, 0, sizeof conta); memset(nova, 0, sizeof nova);
 }
@@ -5496,6 +5570,7 @@ int ajustes_debrid_celular(const char *servico, const char *chave) {
   char nome[128], nova[200];
   int i, k;
   if (!servico || !chave || !*chave || strlen(chave) >= sizeof nova) return 0;
+  if (pfTravado()) return 0;
   for (i = 0; i < 5; i++) if (i != 1 && !strcmp(servico, DEB_SERV[i])) break;
   if (i == 5 || !ajustes_provedores_arquivo(nome, sizeof nome, "debrid")) return 0;
   debLimpar(nova, sizeof nova, chave);
@@ -5505,15 +5580,32 @@ int ajustes_debrid_celular(const char *servico, const char *chave) {
   if (!debGravarEm(nome, &conta)) { memset(&conta, 0, sizeof conta); memset(nova, 0, sizeof nova); return 0; }
   snprintf(debLocal[i], sizeof debLocal[i], "%s", nova);
   debrid_aplicar_chaves_locais(&conta);
+  adTesteGeracao++;
+  if (!adFioVivo) atomic_store_explicit(&adTeste, 0, memory_order_release);
   memset(&conta, 0, sizeof conta); memset(nova, 0, sizeof nova);
   return 1;
 }
 static const char *debValor(int op) {
-  static char buf[64], m[24];
-  int i = debIdx(op);
+  static char buf[96], m[24];
+  int i = debIdx(op), dserv = debServicoDeOp(op);
   const char *serv;
   if (i < 0) return "";
   serv = DEB_SERV[i];
+  if (dserv >= 0 && debrid_origem(serv) > 0 && dserv == adTesteServico) {
+    int e = atomic_load_explicit(&adTeste, memory_order_acquire);
+    if (e == 1 || e == 3) return i18n("Testando…");
+    if (e == 2) {
+      DebridContexto atual;
+      debrid_contexto_capturar(&atual);
+      int pertence = atual.sessao == adTesteSessao && atual.busca == adTesteBusca &&
+                     adTesteEscopo == valor[AJ_PROVEDORES_ESCOPO] && adTesteGen == adTesteGeracao;
+      memset(&atual, 0, sizeof atual);
+      if (pertence) {
+        if (adTesteOk && adTesteData[0]) { snprintf(buf, sizeof buf, i18n("premium até %s"), adTesteData); return buf; }
+        return i18n(adTesteMsg);
+      }
+    }
+  }
   debrid_chave_mascarada(serv, m, sizeof m);
   switch (debrid_origem(serv)) {
     case 2: snprintf(buf, sizeof buf, "%s", m[0] ? m : "····"); return buf;
@@ -5524,19 +5616,6 @@ static const char *debValor(int op) {
 
 // "TESTAR CHAVE DO ALLDEBRID": um GET v4/user, que espera a rede; fio proprio
 // como o teste do P2P para a TV nao parar de desenhar.
-static pthread_t adFio;
-static int adFioVivo;
-static _Atomic int adTeste;             // 0 nunca/livre, 1 testando, 2 pronto, 3 fio terminou
-static int adTesteOk;
-static int adTesteServico = DEBRID_AD;
-static int debTesteServico(int op) {
-  return op == AJ_DEBRID_RD_TESTAR ? DEBRID_RD : op == AJ_DEBRID_TB_TESTAR ? DEBRID_TB
-       : op == AJ_DEBRID_PM_TESTAR ? DEBRID_PM : op == AJ_DEBRID_AD_TESTAR ? DEBRID_AD : -1;
-}
-static char adTesteMsg[64], adTesteData[16];
-static DebridContexto adTesteContexto;
-static uint64_t adTesteSessao;
-static unsigned adTesteBusca;
 static void *adTesteFio(void *u) {
   char m[64], d[16];
   (void)u;
@@ -5554,6 +5633,9 @@ static void adTesteIniciar(int servico) {
   debrid_contexto_capturar(&adTesteContexto);
   adTesteSessao = adTesteContexto.sessao;
   adTesteBusca = adTesteContexto.busca;
+  adTesteEscopo = valor[AJ_PROVEDORES_ESCOPO];
+  adTesteGen = adTesteGeracao;
+  adTesteOk = 0; adTesteMsg[0] = adTesteData[0] = 0;
   atomic_store_explicit(&adTeste, 1, memory_order_release);
   if (pthread_create(&adFio, NULL, adTesteFio, NULL) != 0) {
     snprintf(adTesteMsg, sizeof adTesteMsg, "sem resposta do servidor");
@@ -5569,7 +5651,8 @@ static void adTesteRecolher(void) {
     pthread_join(adFio, NULL);
     adFioVivo = 0;
     debrid_contexto_capturar(&atual);
-    int pertence = atual.sessao == adTesteContexto.sessao && atual.busca == adTesteContexto.busca;
+    int pertence = atual.sessao == adTesteContexto.sessao && atual.busca == adTesteContexto.busca &&
+                   adTesteEscopo == valor[AJ_PROVEDORES_ESCOPO] && adTesteGen == adTesteGeracao;
     memset(&atual, 0, sizeof atual); memset(&adTesteContexto, 0, sizeof adTesteContexto);
     if (!pertence) { adTesteOk = 0; adTesteMsg[0] = adTesteData[0] = 0; }
     atomic_store_explicit(&adTeste, pertence ? 2 : 0, memory_order_release);
@@ -5583,7 +5666,8 @@ static const char *adTesteTexto(int servico) {
   if (e == 2) {
     DebridContexto atual;
     debrid_contexto_capturar(&atual);
-    int pertence = atual.sessao == adTesteSessao && atual.busca == adTesteBusca;
+    int pertence = atual.sessao == adTesteSessao && atual.busca == adTesteBusca &&
+                   adTesteEscopo == valor[AJ_PROVEDORES_ESCOPO] && adTesteGen == adTesteGeracao;
     memset(&atual, 0, sizeof atual);
     if (!pertence) {
       adTesteOk = 0; adTesteMsg[0] = adTesteData[0] = 0;
@@ -5592,7 +5676,7 @@ static const char *adTesteTexto(int servico) {
     }
   }
   if (e == 0 || servico != adTesteServico) return debrid_origem(debrid_servico_id(servico)) ? i18n("OK testa") : i18n("informe a chave primeiro");
-  if (e == 1 || e == 3) return i18n("testando…");
+  if (e == 1 || e == 3) return i18n("Testando…");
   {
     // TorBox: the test also names the plan read from user/me (owner 26/11/2026).
     static const char *const PLANOS[] = { "Free", "Essential", "Pro", "Standard" };
@@ -7978,6 +8062,9 @@ static int foraDestaPlataforma(int op) {
   if (op == AJ_DV7) return 1;
   if (op == AJ_DV7_MAPPING) return 1;
 #endif
+#ifndef NV_WEBOS
+  if (op >= AJ_BUFFER_NATIVE_CONNECTIONS && op <= AJ_BUFFER_RAM_REDUZ) return 1;
+#endif
 #if !defined(NV_WEBOS) || !defined(NV_DV7_CONVERSION) || !defined(NV_MP4_BD_TEST) || defined(NV_TPK) || defined(NV_ANDROID)
   if (op == AJ_MP4_BD_TEST) return 1;
 #endif
@@ -7989,8 +8076,11 @@ static int foraDestaPlataforma(int op) {
 #if !defined(NV_TPK) && !defined(NV_WEBOS)
   if (op == AJ_HDR10P_STRIP) return 1;
 #endif
+#if !defined(NV_ANDROID) && !defined(NV_TPK) && !defined(NV_WEBOS)
+  if (op == AJ_MINIATURA_RES) return 1;
+#endif
 #ifndef NV_ANDROID
-  if (op == AJ_MINIATURA_RES || op == AJ_FONTE_PRECARREGAR || op == AJ_LEG_SYNC_AUDIO || op == AJ_LIMPAR_CACHE) return 1;
+  if (op == AJ_FONTE_PRECARREGAR || op == AJ_LEG_SYNC_AUDIO || op == AJ_LIMPAR_CACHE) return 1;
 #ifndef AJUSTES_TESTE
   if (op == AJ_TUNNELING || op == AJ_AFR || op == AJ_BARRAS_PRETAS) return 1;
 #endif
@@ -8016,13 +8106,25 @@ int ajustes_teclado_na_tela(void) {
   for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == AJ_TECLADO_ANDROID) n++;
   return n;
 }
+static int triForaDeTela(int op) {
+  switch (op) {
+    case AJ_AVANCADAS:
+    case AJ_DEBRID_AD_TESTAR: case AJ_DEBRID_RD_TESTAR:
+    case AJ_DEBRID_TB_TESTAR: case AJ_DEBRID_PM_TESTAR:
+    case AJ_JF_SERVIDOR: case AJ_JF_SAIR:
+    case AJ_EM_SERVIDOR: case AJ_EM_SAIR:
+    case AJ_PX_SERVIDOR: case AJ_PX_SAIR:
+      return 1;
+    default: return 0;
+  }
+}
 static void conferirTela(void) {
   int i, vezes[AJ_N] = { 0 };
   for (i = 0; i < AJ_N_TELA; i++)
     if (TELA[i].tipo == IT_OPC && TELA[i].op >= 0 && TELA[i].op < AJ_N)
       vezes[TELA[i].op]++;
   for (i = 0; i < AJ_N; i++)
-    if (vezes[i] != 1 && !(vezes[i] == 0 && foraDestaPlataforma(i)))
+    if (vezes[i] != 1 && !(vezes[i] == 0 && (foraDestaPlataforma(i) || triForaDeTela(i))))
       printf("[ajustes] opcao %d (\"%s\") aparece %d vez(es) em TELA\n",
              i, OPCOES[i].rotulo, vezes[i]);
   if (TELA[0].tipo != IT_SEC)
@@ -8101,6 +8203,8 @@ int ajustes_iniciar(void) {
   // linhas), e quem veio da 1.3.9 com o autoplay nascido ligado recebe o
   // reset unico em ajustes_dir() (marca trailer-1310.txt).
   ajIptvLimparForm(); iptvTipoPagina=0; memset(&iptvAlvo,0,sizeof iptvAlvo);
+  if (teclado_aberto()) { SDL_Event esc = { .type = SDL_KEYDOWN }; esc.key.keysym.sym = SDLK_ESCAPE; teclado_evento(&esc); }
+  teclado_esquecer(); teclado_resultado(); stCampo = -1;
   scrollY = 0.0f; velY = 0.0f; sair = 0; sairArmado = 0;
 #ifdef NV_TOUCH_UI
   ajToqueLimpar(); ajToqueCamada(); memset(ajToqueOffset, 0, sizeof ajToqueOffset);
@@ -8131,10 +8235,33 @@ int ajustes_iniciar(void) {
   // "Abrir o guia" do cartao da 1.8.0: a linha do guia em Sobre e ajuda e o
   // guia aberto por cima dela (Voltar devolve ao cartao).
   guiaFechar();
-  if (abrirNoGuia) { abrirNoGuia = 0; focarOpcao(AJ_GUIA); guiaAbrir(guiaDaNovidades); guiaDaNovidades = 0; }
-  if (uxAbrirOp >= 0) { int op = uxAbrirOp; uxAbrirOp = -1; focarOpcao(op); }
-  if (uxVoltarOp >= 0) { int op = uxVoltarOp; uxVoltarOp = -1; focarOpcao(op); }
-  uxCancelar(); uxAviso[0] = 0; uxRetornarOp = -1;
+  // Perfil infantil travado: so o foco na linha, o guia nao abre sobre PF_BLOQUEIO.
+  if (abrirNoGuia) {
+    int daNov = guiaDaNovidades;
+    abrirNoGuia = 0; guiaDaNovidades = 0;
+    focarOpcao(AJ_GUIA);
+    if (!pfBloqueado()) guiaAbrir(daNov);
+  }
+  { int openOp = uxAbrirOp, openSub = uxAbrirSubacao;
+    uxAbrirOp = -1; uxAbrirSubacao = 0;
+    uxCancelar(); uxAviso[0] = 0; uxRetornarOp = -1;
+    if (openOp >= 0 && pfBloqueado()) focarOpcao(openOp);
+    else if (openOp >= 0) {
+      if ((uxAvancada(openOp) && !lig(AJ_AVANCADAS)) || uxDepOculta(openOp))
+        triAbrirBuscaAutorizacao(openOp, openSub);
+      else {
+        focarOpcao(openOp);
+        if (openSub == 1 && debIdx(openOp) >= 0) {
+          if (debrid_origem(DEB_SERV[debIdx(openOp)]) > 0) adTesteIniciar(debServicoDeOp(openOp));
+          else addonguia_abrir(AG_CONECTAR, 0, NULL);
+        } else if (openSub == 2 && (openOp == AJ_JF_ENTRAR || openOp == AJ_EM_ENTRAR || openOp == AJ_PX_ENTRAR)) {
+          int con = openOp == AJ_JF_ENTRAR ? jellyfin_conectado() : openOp == AJ_EM_ENTRAR ? emby_conectado() : plex_conectado();
+          if (con) { triSheetModo = 3; triSheetOp = openOp; triSheetFoco = 0; }
+        }
+      }
+    }
+  }
+  if (uxVoltarOp >= 0) { int op = uxVoltarOp; uxAbrirSubacao = 0; uxVoltarOp = -1; focarOpcao(op); }
   filAberta = 0; filFoco = 0; filCampo = 0; filPegou = 0; filTopo = 0;
   emEdicao = 0;
   fil_confirmar_limite();   // rajada de uma visita anterior que nao fechou
@@ -8156,6 +8283,7 @@ void ajustes_encerrar(void) {
   ajIptvLimparForm(); teclado_esquecer();
   // One network cycle for all row changes made in this visit (low-end TVs).
   if (fileirasBusca) { fileirasBusca = 0; desc_repetir(); }
+  ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
   pediuRelogio = 0; faRetornarFolha = 0; pfSaida(); uxCancelar(); uxRetornarOp = -1; guiaFechar(); ajlog_vazar_tudo();
 }
 void ajustes_suspender(void){
@@ -8184,7 +8312,17 @@ static const char *rotuloNovo(int op) {
     case AJ_PROXIMO_AUTO: return "Tocar o próximo episódio sozinho";
     case AJ_REACAO_CREDITOS: return "Perguntar o que achou no fim";
     case AJ_AJUSTES_DO_PRINCIPAL: return "Personalização igual ao perfil principal";
+    case AJ_ADDONS_LIGADO: return "Ativar add-ons";
+    case AJ_ADDONS: return "Gerenciar add-ons";
     case AJ_ADDONS_PRINCIPAL: return "Addons do perfil principal";
+    case AJ_SRV_GUIADO: return "Configurar um servidor";
+    case AJ_JF_ENTRAR: return "Jellyfin";
+    case AJ_EM_ENTRAR: return "Emby";
+    case AJ_PX_ENTRAR: return "Plex";
+    case AJ_DEBRID_RD: return "Real-Debrid";
+    case AJ_DEBRID_TB: return "TorBox";
+    case AJ_DEBRID_PM: return "Premiumize";
+    case AJ_DEBRID_AD: return "AllDebrid";
     case AJ_BUSCA_NUVIO: return "Catálogo do Nuvio na busca";
     case AJ_BUSCA_ORIGEM: return "Fonte nos resultados da busca";
     case AJ_JF_LIGADO: return "Servidores pessoais (beta)";
@@ -8266,6 +8404,11 @@ static const char *jfTexto(int op) {
     return s[0] ? s : i18n("Não configurado");
   }
   if (op == AJ_JF_ENTRAR) {
+    if (triSrvTesteOp == AJ_JF_ENTRAR && triSrvTestePerfil == perfis_ativo()) {
+      if (triSrvTesteRes == 1) return i18n("Testando…");
+      if (triSrvTesteRes == 2) return i18n("Conexão OK");
+      if (triSrvTesteRes == 3) return i18n("Falhou");
+    }
     switch (e) {
       case JF_EST_CONECTADO:
         snprintf(buf, sizeof buf, i18n("Conectado: %s"), jellyfin_usuario());
@@ -8328,6 +8471,11 @@ static const char *emTexto(int op) {
     return s[0] ? s : i18n("Não configurado");
   }
   if (op == AJ_EM_ENTRAR) {
+    if (triSrvTesteOp == AJ_EM_ENTRAR && triSrvTestePerfil == perfis_ativo()) {
+      if (triSrvTesteRes == 1) return i18n("Testando…");
+      if (triSrvTesteRes == 2) return i18n("Conexão OK");
+      if (triSrvTesteRes == 3) return i18n("Falhou");
+    }
     switch (e) {
       case JF_EST_CONECTADO:
         snprintf(buf, sizeof buf, i18n("Conectado: %s"), emby_usuario());
@@ -8405,6 +8553,11 @@ static const char *pxTexto(int op) {
     return s[0] && e == PX_EST_CONECTADO ? s : i18n("Não configurado");
   }
   if (op == AJ_PX_ENTRAR) {
+    if (triSrvTesteOp == AJ_PX_ENTRAR && triSrvTestePerfil == perfis_ativo()) {
+      if (triSrvTesteRes == 1) return i18n("Testando…");
+      if (triSrvTesteRes == 2) return i18n("Conexão OK");
+      if (triSrvTesteRes == 3) return i18n("Falhou");
+    }
     switch (e) {
       case PX_EST_CONECTADO:
         snprintf(buf, sizeof buf, i18n("Conectado: %s"), plex_usuario()[0] ? plex_usuario() : plex_servidor_nome());
@@ -8873,6 +9026,72 @@ static int maisContar(int sec, char *resumo, size_t n) {
 // --- NAVEGACAO SOBRE TELA[] ---------------------------------------------------
 // Item desenhado agora? Opcao de grupo fechado nao e — nem desenhada, nem
 // alcancada pelo cima/baixo.
+static int uxDepOculta(int op) {
+  if (op < 0 || op >= AJ_N) return 0;
+  if (!lig(AJ_JF_LIGADO) &&
+      (op == AJ_SRV_GUIADO || op == AJ_JF_ENTRAR || op == AJ_EM_ENTRAR || op == AJ_PX_ENTRAR))
+    return 1;
+  if (!lig(AJ_DEBRID_LIGADO) &&
+      (op == AJ_PROVEDORES_ESCOPO || op == AJ_DEBRID_RD || op == AJ_DEBRID_TB ||
+       op == AJ_DEBRID_PM || op == AJ_DEBRID_AD))
+    return 1;
+  if (!lig(AJ_ADDONS_LIGADO) &&
+      (op == AJ_ADDONS || op == AJ_PLUGINS || op == AJ_ADDONS_PRINCIPAL))
+    return 1;
+  if (!lig(AJ_PAUSA_OVERLAY) &&
+      (op == AJ_PAUSA_COMENTARIOS || op == AJ_PAUSA_NOTAS || op == AJ_PAUSA_ELENCO || op == AJ_PAUSA_AMBIENTE))
+    return 1;
+  if (!ajustes_cw_ligado() &&
+      (op == AJ_CW_OK || op == AJ_CW_ESTILO || op == AJ_CW_THUMB || op == AJ_CW_BLUR_PROX ||
+       op == AJ_CW_ORDEM || op == AJ_CW_NAO_EXIBIDOS || op == AJ_CW_RETIDO_TAMBEM ||
+       op == AJ_CW_FONTE || op == AJ_CW_PROXIMO || op == AJ_CW_CONCLUIDO ||
+       op == AJ_CW_MINIMO || op == AJ_CW_FURTHEST))
+    return 1;
+  if (!lig(AJ_SEEKR_LIGADO) && !previaCredencialPendente(op) &&
+      (op == AJ_SEEKR_CHAVE || op == AJ_SEEKR_TESTAR ||
+       op == AJ_SEEKR_FITA || op == AJ_SEEKR_AJUSTE || op == AJ_MINIATURA_RES ||
+       (op >= AJ_OPENSEEK_SERVIDOR && op <= AJ_OPENSEEK_ULT)))
+    return 1;
+  if (op == AJ_MINIATURA_RES && !previaLocal()) return 1;
+  if ((op == AJ_SEEKR_CHAVE || op == AJ_SEEKR_TESTAR || op == AJ_SEEKR_AJUSTE) &&
+      (previaOpenSeek() || previaLocal()))
+    return 1;
+  if (op >= AJ_OPENSEEK_SERVIDOR && op <= AJ_OPENSEEK_ULT && !previaOpenSeek()) return 1;
+  if (op >= AJ_OPENSEEK_COMPART && op <= AJ_OPENSEEK_ULT && openseek_papel() != OS_PAPEL_CONVIDADO) return 1;
+  if (valor[AJ_POSTER_PROV] == PP_DESLIGADO &&
+      ((op >= AJ_POSTER_INST && op <= AJ_POSTER_TESTAR) || op == AJ_ADDON_POSTER))
+    return 1;
+  if ((op == AJ_POSTER_INST || op == AJ_POSTER_TOKEN || op == AJ_POSTER_EXTRA) &&
+      valor[AJ_POSTER_PROV] != PP_SPATIAL && valor[AJ_POSTER_PROV] != PP_POSTERSPLUS)
+    return 1;
+  if (op == AJ_POSTER_CHAVE && valor[AJ_POSTER_PROV] != PP_RPDB) return 1;
+  if (op == AJ_POSTER_MODELO && valor[AJ_POSTER_PROV] != PP_MODELO) return 1;
+  if (!lig(AJ_VIDRO) &&
+      (op == AJ_VIDRO_CONTORNO || op == AJ_VIDRO_OPAC || op == AJ_VIDRO_FOSCO || op == AJ_VIDRO_QUALIDADE))
+    return 1;
+  if (!ajustes_tmdb_ligado() &&
+      (op == AJ_TMDB_IDIOMA || (op >= AJ_TMDB_ARTE && op <= AJ_TMDB_EPS) ||
+       op == AJ_TMDB_MAIS || op == AJ_TMDB_COL || op == AJ_TMDB_CW))
+    return 1;
+  if (op == AJ_ADDON_LOGO && (!ajustes_tmdb_ligado() || !ajustes_tmdb_arte())) return 1;
+  if (!ajustes_mdblist_ligado() &&
+      (op == AJ_MDB_TRAKT || op == AJ_MDB_IMDB || op == AJ_MDB_TMDB || op == AJ_MDB_LETTER ||
+       op == AJ_MDB_TOMATES || op == AJ_MDB_AUDIENCIA || op == AJ_MDB_META || op == AJ_MDB_MAL))
+    return 1;
+  if (!lig(AJ_P2P_LIGADO) &&
+      (op == AJ_P2P_URL || op == AJ_P2P_TESTAR || op == AJ_P2P_LIMITE || op == AJ_P2P_DESTINO ||
+       op == AJ_P2P_PRAZO_META || op == AJ_DIRECT_CACHE_USB || op == AJ_CASA_USAR || op == AJ_CASA_AJUDAR))
+    return 1;
+  if ((op == AJ_P2P_LIMITE || op == AJ_P2P_DESTINO || op == AJ_P2P_PRAZO_META || op == AJ_DIRECT_CACHE_USB) &&
+      (!p2pmotor_disponivel() || p2pEndereco[0]))
+    return 1;
+  if ((op == AJ_P2P_DESTINO || op == AJ_DIRECT_CACHE_USB) && !p2pmotor_usb_presente())
+    return 1;
+  if (!lig(AJ_LEG_ESTILO_LIGADO) &&
+      op >= AJ_LEG1_TAMANHO && op <= AJ_LEG1_RESTAURAR)
+    return 1;
+  return 0;
+}
 static int visivel(int i) {
   if (i >= 0 && i < AJ_N_TELA && TELA[i].tipo == IT_OPC && TELA[i].op == AJ_FALHA_ADDON_LIMITE) return 0;
   if (i >= 0 && i < AJ_N_TELA && TELA[i].tipo == IT_OPC &&
@@ -8887,25 +9106,16 @@ static int visivel(int i) {
   if (TELA[i].tipo == IT_OPC) {
     int op = TELA[i].op;
     if (!ajOpcaoDisponivel(op) || !ajIptvLinhaVisivel(op)) return 0;
-    // #205: o fundo so existe no layout Dinamica; a cor, so com o fundo "Cor".
     if ((op == AJ_FUNDO_DIN || op == AJ_FUNDO_DIN_COR) && ajustes_home_layout() != HOME_LAYOUT_DINAMICA) return 0;
-    if (op == AJ_MINIATURA_RES && !previaLocal()) return 0;
-    // Miniaturas: so as opcoes do provedor escolhido. A sincronia manual existe
-    // para a folha do Seekr tirada de OUTRA versao; a do OpenSeek e do proprio video.
-    if ((op == AJ_SEEKR_CHAVE || op == AJ_SEEKR_TESTAR || op == AJ_SEEKR_AJUSTE) && (previaOpenSeek() || previaLocal())) return 0;
-    if (op >= AJ_OPENSEEK_SERVIDOR && op <= AJ_OPENSEEK_ULT && !previaOpenSeek()) return 0;
-    // As linhas de biblioteca compartilhada so existem num aparelho CONVIDADO.
-    if (op >= AJ_OPENSEEK_COMPART && op <= AJ_OPENSEEK_ULT && openseek_papel() != OS_PAPEL_CONVIDADO) return 0;
     if (op == AJ_FUNDO_DIN_COR && ajustes_fundo_din() != 1) return 0;
     if ((op == AJ_PERFIL_PESQ || op == AJ_PERFIL_EDITAR || op == AJ_AMIGOS_PERFIS) && !recomenda_ativo()) return 0;
     if (op == AJ_BUSCA_CINEMETA && valor[op] == 0 && !cinemetaInstalado()) return 0;
     if (op == AJ_DIARIO_NUVEM && !diarionuvem_disponivel()) return 0;
-    // Keep unavailable algorithms visible, disabled with the actual reason.
     if (op == AJ_AMPLIACAO_NITIDEZ && valor[AJ_AMPLIACAO_ALGO] != 2 && valor[AJ_AMPLIACAO_ALGO] != 3) return 0;
-    if (uxAvancada(op) && !lig(AJ_AVANCADAS) && !maisAberto[secDoItem[i]]) return 0;
+    if (uxAvancada(op) && !lig(AJ_AVANCADAS)) return 0;
+    if (uxDepOculta(op)) return 0;
   }
-  // A linha "Mais opcoes" some com a pilula Avancadas ligada (ja esta tudo a vista).
-  if (TELA[i].tipo == IT_MAIS) return !lig(AJ_AVANCADAS) && maisContar(secDoItem[i], NULL, 0) > 0;
+  if (TELA[i].tipo == IT_MAIS) return 0;
   return 1;
 }
 static int focavel(int i) {
@@ -8945,9 +9155,6 @@ static void focarOpcao(int op) {
   if (!ajOpcaoDisponivel(op)) return;
   for (i = 0; i < AJ_N_TELA; i++) {
     if (TELA[i].tipo != IT_OPC || TELA[i].op != op) continue;
-    // Busca/atalho para uma avancada: abre o "Mais opcoes" da categoria dela
-    // (so nesta sessao) em vez de esconder o destino.
-    if (uxAvancada(op) && !lig(AJ_AVANCADAS)) maisAberto[secDoItem[i]] = 1;
     focar(i);
     triFocar(op);
     return;
@@ -9066,10 +9273,20 @@ static const char *ajudaOpcaoTv(int op) {
     if (op == AJ_DESCANSO_ESTILO || (op == AJ_DESCANSO_FONTE && valor[AJ_ESMAECER] == 0))
       return "Ative a Tela de descanso para escolher como ela fica.";
     if (op == AJ_DESCANSO_FONTE) return "Só vale no estilo Vitrine.";
-    if(op==AJ_PAUSA_COMENTARIOS || op==AJ_PAUSA_NOTAS || op==AJ_PAUSA_ELENCO)
+    if (op == AJ_PAUSA_COMENTARIOS || op == AJ_PAUSA_NOTAS || op == AJ_PAUSA_ELENCO || op == AJ_PAUSA_AMBIENTE)
       return "Ative Painel ao pausar para ajustar os comentários, notas e elenco.";
-    if(op==AJ_PLR_FORMATO_POS || op==AJ_PLR_CODEC)
+    if (op == AJ_PLR_FORMATO_POS || op == AJ_PLR_CODEC)
       return "Ative Formato no player para ajustar a posição e o codec.";
+    if (op >= AJ_EXT_AUDIO_CACHE && op <= AJ_EXT_AUDIO_AUTO)
+      return "Ative Áudio externo nas faixas para usar esta opção.";
+    if (op == AJ_TIMESHIFT_LOCAL)
+      return "Ative Proxy do app na TV ao vivo para pausar e voltar a programação.";
+    if (op == AJ_OPENSEEK_PAREAR || op == AJ_OPENSEEK_ESTADO)
+      return "Escolha OpenSeek e informe o endereço do servidor para usar esta opção.";
+    if (op >= AJ_OPENSEEK_AJ_M30 && op <= AJ_OPENSEEK_REJEITAR)
+      return "Só vale com OpenSeek e uma fonte compartilhada em uso.";
+    if (op == AJ_SOURCE_BADGE_POSITION)
+      return "Só vale quando o texto da fonte usa Do add-on.";
     return "Indisponível com os ajustes atuais.";
   }
   switch (op) {
@@ -9092,7 +9309,9 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_LEG_LINGUA: return "Idioma ligado sozinho quando o vídeo começa. Legendas dos addons aparecem em inglês e no idioma escolhido aqui. \"Da conta\" segue o que está no seu perfil.";
     case AJ_AUD_LINGUA: return "Faixa de áudio escolhida quando o arquivo tem mais de uma. Sem esse idioma no arquivo, vale o segundo idioma, depois o idioma original do título.";
     case AJ_AUD_LINGUA2: return "Usado quando o arquivo não tem o idioma de áudio principal. \"Da conta\" segue o que está no seu perfil.";
-    case AJ_PAUSA_OVERLAY: return "Ao pausar, sobe uma ficha com a sinopse e os dados do que você está vendo.";
+    case AJ_PAUSA_OVERLAY:
+      if (!lig(AJ_PAUSA_OVERLAY)) return "Ligando, libera comentários do Trakt, notas, elenco e tela ambiente ao pausar.";
+      return "Ao pausar, sobe uma ficha com a sinopse e os dados do que você está vendo.";
     case AJ_PULAR_ABERTURA: return "Pula a abertura sozinho quando o episódio tem o trecho marcado, e avisa na tela. Sem marcador, nada é pulado. O botão Pular abertura continua valendo.";
     case AJ_PULAR_RESUMO: return "Pula o resumo do episódio anterior sozinho quando o episódio tem o trecho marcado, e avisa na tela. Sem marcador, nada é pulado.";
     case AJ_PULAR_CREDITOS: return "Pula o encerramento sozinho, de série ou de filme, e avisa na tela, só quando o marcador diz onde ele começa e onde acaba. Com uma cena pós-créditos depois, para no começo da cena. Sem marcador completo, nada é pulado.";
@@ -9152,6 +9371,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_LOGO_APP: return "O símbolo que o Nuvio mostra na abertura e nas telas de entrada. Novo é o play em degradê; Clássico é a TV retrô de sempre. Vale só nesta TV.";
     case AJ_ABERTURA: return "Como o logo some quando o app abre. Padrão para um instante, aproxima e esmaece; Só esmaece não aproxima; Direto abre a Home sem parar. Vale só nesta TV.";
     case AJ_FONTE_HDR: return "Preferir: fontes com HDR ou Dolby Vision vêm na frente. Indiferente: o formato não conta. Evitar: prefere SDR na mesma resolução. O Dolby Vision só entra se estiver ligado em Imagem e som; perfil 5 sem HDR10 fica atrás do HDR10, porque sai com cores erradas fora de TV Dolby Vision. Só vale para a escolha automática.";
+    case AJ_FONTE_CARGA_BRILHO: return "Define o brilho da apresentação enquanto as fontes carregam. Mais claro destaca melhor o título enquanto aguarda a resposta dos add-ons.";
     case AJ_FONTE_ORDEM_ADDON: return "Por qualidade: as fontes vêm agrupadas por resolução, da maior para a menor, e do maior arquivo para o menor. Do addon: cada addon na ordem em que você o instalou, e as fontes de cada um na ordem em que ele mandou — para quem já ordena no AIOStreams. A escolha automática não muda.";
     case AJ_FONTE_OCULTAR_DV: return "Esconde Dolby Vision sem camada de fallback quando esta TV não o decodifica. Perfis com base HDR10 continuam visíveis. Vale só nesta TV.";
     case AJ_FONTE_OCULTAR_AUDIO: return "Esconde fontes só com áudio que esta TV não decodifica, converte ou envia ao receptor. Formatos desconhecidos continuam visíveis. Vale só nesta TV.";
@@ -9255,7 +9475,9 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_GRAD_CLASSICO: return "Volta ao degradê antigo sob o cartaz em foco, no lugar do realce atual.";
 
     // --- Continuar assistindo
-    case AJ_CW_LIGADO: return "A fileira de retomada, com o que você deixou pela metade e o próximo episódio das séries que acompanha.";
+    case AJ_CW_LIGADO:
+      if (!ajustes_cw_ligado()) return "Ligando, libera estilo dos cards, miniatura, ordem e critérios do Continuar assistindo.";
+      return "A fileira de retomada, com o que você deixou pela metade e o próximo episódio das séries que acompanha.";
     case AJ_CW_OK: return "O que o OK faz no card da retomada: toca de onde parou, ou abre a página do título. Segurar OK abre o menu nos dois casos.";
     case AJ_CW_FONTE: return "De onde vem a fileira de retomada. \"Todas as fontes\" usa a conta Nuvio e completa com o Trakt e, se estiver vinculado, com o Simkl.";
     case AJ_CW_ESTILO: return "A forma do card da retomada: quadrado com a arte, deitado largo, ou o cartaz em pé.";
@@ -9356,6 +9578,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_VIDRO_FOSCO: return "Teste: põe a arte borrada atrás de cada painel de vidro, como um vidro jateado. Onde não há arte borrada, o vidro fica como sempre.";
     case AJ_FUNDO: return "O que fica atrás dos painéis. Arte: a imagem do título, nítida. Arte borrada: a imagem do título desfocada. Frost: superfície fosca tingida pela cor de destaque. Com a interface de vidro desligada os painéis são opacos e o efeito é pequeno.";
     case AJ_P2P_LIGADO:
+      if (!lig(AJ_P2P_LIGADO)) return "Ligando, libera conexão P2P, testes de servidor e armazenamento em disco suportado.";
       // Com o motor neste pacote o aviso diz o que a TV passa a fazer (baixar
       // e COMPARTILHAR), o teto de disco e o risco legal.
       if (p2pmotor_disponivel())
@@ -9371,7 +9594,19 @@ static const char *ajudaOpcaoTv(int op) {
       return "IP e porta do servidor de streaming do Stremio na sua rede, por exemplo 192.168.1.5:11470. Em Docker: docker run -p 11470:11470 stremio/server.";
     case AJ_CASA_USAR: return "Experimental. Uma TV que não baixa torrents sozinha procura na rede local outro aparelho com Nuvio que esteja ajudando e toca o torrent por ele. Vale com o P2P ligado e sem endereço de servidor.";
     case AJ_CASA_AJUDAR: return "Experimental. Este aparelho baixa torrents a pedido de outras TVs com Nuvio na mesma rede e entrega o vídeo a elas. Abre uma porta na rede local: qualquer aparelho da sua rede pode pedir. Um pedido por vez, só com o app aberto.";
-    case AJ_JF_LIGADO: return "Experimental. Mostra na Home os filmes e séries do seu servidor Jellyfin/Emby/Plex e toca por ele. O token fica só nesta TV e neste perfil; a senha nunca é guardada.";
+    case AJ_JF_LIGADO:
+      if (!lig(AJ_JF_LIGADO)) return "Ligando, libera o assistente guiado e a entrada em Jellyfin, Emby e Plex nesta TV e neste perfil.";
+      return "Experimental. Mostra na Home os filmes e séries do seu servidor Jellyfin/Emby/Plex e toca por ele. O token fica só nesta TV e neste perfil; a senha nunca é guardada.";
+    case AJ_SRV_GUIADO: return "Um assistente guiado conecta Jellyfin, Emby ou Plex passo a passo: escolha o serviço, conecte, entre e selecione as bibliotecas. O token fica só nesta TV e neste perfil.";
+    case AJ_DEBRID_LIGADO:
+      if (!lig(AJ_DEBRID_LIGADO)) return "Ligando, libera o escopo compartilhado/por perfil e os provedores Real-Debrid, TorBox, Premiumize e AllDebrid.";
+      return "Ativa o uso de contas e chaves Debrid nas fontes. Desligado, as chaves continuam salvas mas não são usadas.";
+    case AJ_ADDONS_LIGADO:
+      if (!lig(AJ_ADDONS_LIGADO)) return "Ligando, libera o gerenciamento de add-ons, plugins e preferências do perfil principal.";
+      return "Ativa os add-ons instalados. Desligado, a configuração permanece salva mas eles não participam da busca.";
+    case AJ_LEG_ESTILO_LIGADO:
+      if (!lig(AJ_LEG_ESTILO_LIGADO)) return "Ligando, libera o estilo da legenda principal: tamanho, fonte, cor, fundo, posição e atraso.";
+      return "Aplica o estilo personalizado na legenda principal. Desligado, o estilo continua salvo e o player usa o padrão.";
     case AJ_EM_SERVIDOR: return "IP e porta do servidor, como 192.168.1.5:8096, ou o endereço com https://";
     case AJ_EM_ENTRAR: return "Pede usuário e senha do Emby. A senha só vai ao servidor e nunca é guardada; fica só um token nesta TV e neste perfil.";
     case AJ_EM_SAIR: return "Pede o OK duas vezes. Encerra a sessão no servidor e apaga o token desta TV.";
@@ -9407,7 +9642,9 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_COLECAO_EXIBICAO: return "Vale para coleções sem escolha própria neste perfil. Automático mantém a exibição original. Em Exibição, escolha Padrão para seguir este ajuste novamente.";
     case AJ_MURAL_TITULOS: return "Ligado (padrão): cada ladrilho do Mural mostra o nome do título. Desligado: o nome fica só no painel da direita. Vale só nesta TV.";
     case AJ_HOME_LAYOUT: return "Moderna: destaque atrás das fileiras. Padrão: destaque num banner no topo. Dinâmica: estilo Apple TV, com destaques grandes e Top 10.";
-    case AJ_VIDRO: return "Painéis, botões e menus viram ilhas translúcidas que deixam a arte aparecer. Desligado, as mesmas ilhas ficam opacas. Só muda o visual; nada muda de lugar.";
+    case AJ_VIDRO:
+      if (!lig(AJ_VIDRO)) return "Ligando, libera opções de contorno, opacidade, vidro fosco e qualidade de render.";
+      return "Painéis, botões e menus viram ilhas translúcidas que deixam a arte aparecer. Desligado, as mesmas ilhas ficam opacas. Só muda o visual; nada muda de lugar.";
     case AJ_PROVEDORES_ESCOPO: return "Compartilhada usa as mesmas contas de provedores neste aparelho. Separada guarda uma cópia para este perfil. Trocar de opção mantém as duas configurações.";
     case AJ_AJUSTES_DO_PRINCIPAL: return "Ligado, cada perfil secundário desta conta herda da TV os ajustes locais de personalização que ainda não tiver salvos — o mesmo Hero, fileiras e visual do perfil principal. Desligado, só vale o que já estiver no arquivo do perfil.";
     case AJ_ADDONS_PRINCIPAL: return "Os outros perfis desta conta usam os addons do perfil principal. Desligado, cada perfil usa os seus — a não ser que a conta já diga para usar os do principal.";
@@ -9557,7 +9794,9 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_VELOCIDADE: return "Mede a velocidade dos seus addons e das fontes nesta TV e diz até quantos GB por filme e por episódio tocam sem travar. Não muda nenhum ajuste.";
 
     // --- Integracoes
-    case AJ_TMDB_LIGADO: return "O TMDB enriquece títulos com sinopse, elenco com foto, ficha técnica e trailers. Desligar corta tudo isso de uma vez.";
+    case AJ_TMDB_LIGADO:
+      if (!ajustes_tmdb_ligado()) return "Ligando, libera idioma dos metadados, arte localizada, ficha técnica, elenco e recomendações.";
+      return "O TMDB enriquece títulos com sinopse, elenco com foto, ficha técnica e trailers. Desligar corta tudo isso de uma vez.";
     case AJ_TMDB_IDIOMA: return "Idioma dos textos que o TMDB traz (sinopse, títulos). \"Da interface\" segue o idioma do app.";
     case AJ_TMDB_ARTE: return "Prefere pôster e fundo traduzidos pelo TMDB quando o título tem arte no seu idioma.";
     case AJ_TMDB_BASICO: return "Usa título e sinopse do TMDB no lugar dos que vieram no catálogo do addon.";
@@ -9571,9 +9810,14 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_TMDB_MAIS: return "A aba \"Mais como este\" passa a usar as recomendações do TMDB.";
     case AJ_TMDB_COL: return "A aba de coleção/saga (as outras partes da franquia) na página do filme.";
     case AJ_TMDB_CW: return "Usa o TMDB para preencher os cartazes da fileira de retomada.";
-    case AJ_MDB_LIGADO: return "O MDBList junta notas de várias fontes na página do título. Desligar esconde a fileira inteira.";
+    case AJ_MDB_LIGADO:
+      if (!ajustes_mdblist_ligado()) return "Ligando, libera a escolha individual das notas do MDBList na página do título.";
+      return "O MDBList junta notas de várias fontes na página do título. Desligar esconde a fileira inteira.";
     case AJ_MDB_CHAVE: return "A chave vem da sua conta Nuvio ou do arquivo do pacote. Não dá para digitar nesta TV.";
-    case AJ_SEEKR_LIGADO: case AJ_SEEKR_CHAVE: return seekrAjuda(op);
+    case AJ_SEEKR_LIGADO:
+      if (!lig(AJ_SEEKR_LIGADO)) return "Ligando, libera provedor de miniaturas, credencial e visualização na barra de tempo.";
+      return seekrAjuda(op);
+    case AJ_SEEKR_CHAVE: return seekrAjuda(op);
     case AJ_MINIATURA_RES: return "Tamanho das miniaturas feitas neste aparelho. Automático mantém o perfil recomendado. Vale no próximo vídeo; resoluções maiores usam mais recursos.";
     case AJ_SEEKR_FITA: return "Mostra o quadro anterior e o seguinte ao lado da miniatura, com o tempo de cada um. Deixa claro que há um quadro a cada 10 segundos.";
     case AJ_SEEKR_AJUSTE: return "Use quando a miniatura mostra sempre a cena de alguns segundos antes ou depois. Acontece quando a sua versão do título é diferente da usada pelo Seekr (outro corte, abertura mais longa). Vale para todos os títulos; volte a 0 ao trocar de filme.";
@@ -9772,12 +10016,18 @@ static const char *beneficioProprio(int op) {
     case AJ_FONTE_GRUPO: return "No próximo episódio, tenta primeiro a mesma fonte do anterior.";
     case AJ_LINK_REUSAR: return "Ao abrir de novo o mesmo título, toca direto o link que funcionou.";
     case AJ_PULAR_RESUMO: return "Pula o resumo do episódio anterior quando ele está marcado.";
-    case AJ_SHOW_SKIP_INTRO: return "Mostra o botão Pular abertura quando há um trecho marcado. Desligado esconde só o botão, inclusive com os controles abertos; o pulo automático é outra opção.";
-    case AJ_SHOW_SKIP_RECAP: return "Mostra o botão Pular resumo quando há um trecho marcado. Desligado esconde só este botão; o pulo automático do resumo é outra opção.";
-    case AJ_MARCAR_CENA: return "No filme ou episódio, a tecla amarela do controle (ou M no teclado) guarda o instante. Apertar de novo envia a cena a um amigo, que abre o título naquele ponto.";
-    case AJ_SHOW_SKIP_CENA: return "Mostra o botão Pular cena em trechos pós-créditos marcados no arquivo ou nas fontes de capítulos — conteúdo explícito ou cenas longas. Desligado, só abertura, resumo e créditos.";
-    case AJ_SHOW_SKIP_CREDITS: return "Mostra o botão Pular créditos quando há um trecho marcado. Desligado esconde só o botão; o pulo automático e o episódio seguinte são outras opções.";
-    case AJ_REMEMBER_PROFILE: return "Abre direto no último perfil usado ao ligar o app, se ele ainda existir e não tiver PIN. Desligado, a escolha de perfil aparece a cada sessão. Vale só nesta TV; perfis protegidos continuam pedindo PIN.";
+    case AJ_SHOW_SKIP_INTRO: return "Mostra o botão Pular abertura quando há trecho marcado.";
+    case AJ_SHOW_SKIP_RECAP: return "Mostra o botão Pular resumo quando há trecho marcado.";
+    case AJ_MARCAR_CENA: return "Guarda um instante do vídeo com a tecla amarela ou M e compartilha.";
+    case AJ_SHOW_SKIP_CENA: return "Mostra o botão Pular cena nos trechos pós-créditos marcados.";
+    case AJ_SHOW_SKIP_CREDITS: return "Mostra o botão Pular créditos quando há trecho marcado.";
+    case AJ_REMEMBER_PROFILE: return "Abre direto no último perfil usado ao iniciar o app.";
+    case AJ_CAPITULOS: return "Mostra os capítulos do arquivo na barra de tempo para pular trechos.";
+    case AJ_OPENSEEK_COMPART: return "Usa as miniaturas de outra versão guardadas no servidor do convite.";
+    case AJ_AJUSTES_DO_PRINCIPAL: return "Perfis secundários herdam Hero, fileiras e visual do perfil principal.";
+    case AJ_JF_LIGADO: return "Libera o assistente guiado e o acesso a Jellyfin, Emby e Plex.";
+    case AJ_SRV_GUIADO: return "Conecta Jellyfin, Emby ou Plex passo a passo neste perfil.";
+    case AJ_KIT_HOME: return "Importa ou gera um conjunto pronto de fileiras de coleções.";
     case AJ_PULAR_CREDITOS: return "Pula os créditos quando o marcador diz onde começam e acabam.";
     case AJ_REACAO_CREDITOS: return "Nos créditos, um cartão pequeno pergunta o que você achou.";
     case AJ_PLUGINS: return "Plugins do Nuvio entram como mais uma fonte, ao lado dos add-ons.";
@@ -11249,6 +11499,7 @@ static int ajFonteAplicar(int op, int novo) {
 #ifdef NV_ANDROID
     return legfontes_pedir_importacao(slot);
 #else
+    if (pfBloqueado()) { ajFonteUrlOp = 0; return 0; }
     ajFonteUrlOp = op; ajFonteUrlSessao = nv_perfil_sessao_ler();
     teclado_abrir_com("Importar fonte TTF/OTF", "URL direta de uma fonte TTF ou OTF (https://…). Até 32 MB.",
       TECLADO_LONGO, CUR_ALFA_URL, NULL);
@@ -11363,7 +11614,10 @@ static int definirValorDireto(int op, int novo) {
   if(op==AJ_AUD_ORIGINAL)aplicarIdioma(AJ_AUD_LINGUA);
   if (op == AJ_LEG_LINGUA || op == AJ_LEG_LINGUA2 || op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2) aplicarIdioma(op);
   if (op == AJ_IDIOMA) { idiomaEscolhido(); desc_repetir(); }
-  if (op == AJ_PREVIA_PROVEDOR) previaAplicar();
+  if (op == AJ_PREVIA_PROVEDOR) {
+    if (antes != novo) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; }
+    previaAplicar();
+  }
   if (op == AJ_BARRAS_PRETAS) barraspretas_invalidar();
   if (op == AJ_ASS_MOTOR) assrender_motor_invalidar();   /* epoca sobe, mesmo pts pede de novo, motor que saiu solta tudo */
   if (op == AJ_TAMANHO_UI) gfx_escala_ui_definir(ajustes_tamanho_ui());
@@ -11438,11 +11692,226 @@ static int ehInterruptor(int op) {
 #include "ajustes_ux_perfil.inc"
 #include "ajustes_tri.inc"
 
+static int previaAbrirFluxoCredencial(void) {
+  if (pfBloqueado()) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; return 0; }
+  ajSeekrAtivarDepois = 1; ajSeekrAtivarPerfil = -1;
+  if (previaOpenSeek()) {
+    if (!openseek_endereco()[0]) {
+      stCampo = AJ_OPENSEEK_SERVIDOR;
+      teclado_abrir_com("Endereço do servidor OpenSeek", "IP e porta na sua rede: 192.168.1.5:8787. Vazio apaga.", 64, ST_ALFA_PORTAL, NULL);
+    } else {
+      stCampo = AJ_OPENSEEK_PAREAR;
+      teclado_abrir_com("Código de pareamento ou convite", "8 letras (XXXX-XXXX) ou o convite de 16 letras que o dono enviou.", 200, ST_ALFA_PORTAL, NULL);
+    }
+  } else {
+    stCampo = AJ_SEEKR_CHAVE;
+    teclado_abrir_com("Chave do Seekr", "Chave pessoal: seekr.tv. Vazio apaga.", 90, SEEKR_ALFA, NULL);
+  }
+  return 1;
+}
+// A espera "liga as miniaturas quando a credencial chegar" ainda vale? Morre com a
+// trava infantil e com o provedor que nao e o dela, MESMO com o teclado ainda
+// aberto (perfil -1): o pareamento em voo e do OpenSeek; a linha aberta diz o resto.
+static int ajSeekrEsperaValida(void) {
+  if (pfBloqueado()) return 0;
+  if (ajSeekrAtivarPerfil >= 0) return previaOpenSeek();
+  if (stCampo == AJ_SEEKR_CHAVE) return !previaOpenSeek() && !previaLocal();
+  if (stCampo == AJ_OPENSEEK_SERVIDOR || stCampo == AJ_OPENSEEK_PAREAR) return previaOpenSeek();
+  return 0;
+}
+// A linha de credencial que o teclado devolveu ainda e do provedor escolhido?
+static int ajCredencialDoProvedor(int campo) {
+  if (campo == AJ_SEEKR_CHAVE) return !previaOpenSeek() && !previaLocal();
+  if (campo == AJ_OPENSEEK_SERVIDOR || campo == AJ_OPENSEEK_PAREAR) return previaOpenSeek();
+  return 1;
+}
+static void triSegCancelar(void) {
+  triSegOp = triSegPerfil = triSegRota = -1;
+  triSegDesde = 0;
+  triSegDisparou = 0;
+}
+static int triSegElegivel(int op) {
+  int di = debIdx(op);
+  if (di >= 0) return debrid_origem(DEB_SERV[di]) > 0;
+  if (op == AJ_JF_ENTRAR) return jellyfin_conectado();
+  if (op == AJ_EM_ENTRAR) return emby_conectado();
+  if (op == AJ_PX_ENTRAR) return plex_conectado();
+  return 0;
+}
+static void triSrvTestarConexao(int op) {
+  triSrvTesteOp = op;
+  triSrvTestePerfil = perfis_ativo();
+  triSrvTesteDesde = SDL_GetTicks() ? SDL_GetTicks() : 1;
+  // Each click owns one tagged refresh: an older one (background or a previous
+  // click) still in flight never answers for this one. 0: nothing was queued.
+  triSrvTesteVersao = op == AJ_JF_ENTRAR ? jellyfin_testar_bibliotecas()
+                    : op == AJ_EM_ENTRAR ? emby_testar_bibliotecas() : plex_testar_bibliotecas();
+  triSrvTesteRes = triSrvTesteVersao ? 1 : 3;
+}
+static void triAbrirAcaoCurta(int op) {
+  int di = debIdx(op);
+  if (di >= 0) {
+    if (debrid_origem(DEB_SERV[di]) == 0) addonguia_abrir(AG_CONECTAR, 0, NULL);
+    else { triSheetModo = 1; triSheetOp = op; triSheetFoco = 0; }
+    return;
+  }
+  if (op == AJ_JF_ENTRAR || op == AJ_EM_ENTRAR || op == AJ_PX_ENTRAR) {
+    int con = op == AJ_JF_ENTRAR ? jellyfin_conectado() : op == AJ_EM_ENTRAR ? emby_conectado() : plex_conectado();
+    int prov = op == AJ_JF_ENTRAR ? 1 : op == AJ_EM_ENTRAR ? 2 : 0;
+    if (!con) {
+      if (triSrvTesteOp == op) { triSrvTesteOp = -1; triSrvTesteRes = 0; }
+      srvsetup_abrir(prov);
+    } else { triSheetModo = 2; triSheetOp = op; triSheetFoco = 0; }
+  }
+}
+static void triAbrirBuscaAutorizacao(int op, int subacao) {
+  // Uma linha que esta plataforma nao tem (OpenSeek no .wgt) nem pede autorizacao.
+  if (op < 0 || op >= AJ_N || foraDestaPlataforma(op) || !ajOpcaoDisponivel(op)) return;
+  triBuscaAuthOp = op;
+  triBuscaAuthSub = subacao;
+  triBuscaAuthFoco = 0;
+}
+static void triBuscaAutorizarExecutar(void) {
+  int op = triBuscaAuthOp, sub = triBuscaAuthSub;
+  int reqs[4], nr = 0, k, r;
+  if (pfBloqueado()) {
+    triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0;
+    return;
+  }
+  triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0;
+  if (op < 0 || op >= AJ_N) return;
+  // Antes de tocar em Avancadas, provedor ou requisitos: a linha tem de existir
+  // nesta plataforma (foraDestaPlataforma) e agora (ajOpcaoDisponivel).
+  if (foraDestaPlataforma(op) || !ajOpcaoDisponivel(op)) return;
+  if (uxAvancada(op) && !lig(AJ_AVANCADAS)) definirValorDireto(AJ_AVANCADAS, 0);
+  // A linha pedida e de um provedor de miniaturas: escolhe esse provedor antes
+  // de ligar (e de pedir a credencial dele), senao a busca cai na do outro.
+  // Onde a linha OpenSeek ou o seletor de provedor nao existem, nada muda.
+  if (op >= AJ_OPENSEEK_SERVIDOR && op <= AJ_OPENSEEK_ULT) {
+    if (!foraDestaPlataforma(op) && !foraDestaPlataforma(AJ_PREVIA_PROVEDOR) && ajOpcaoDisponivel(op))
+      definirValorDireto(AJ_PREVIA_PROVEDOR, 1);
+  }
+  else if (op == AJ_SEEKR_CHAVE || op == AJ_SEEKR_TESTAR || op == AJ_SEEKR_AJUSTE) definirValorDireto(AJ_PREVIA_PROVEDOR, 0);
+  else if (op == AJ_MINIATURA_RES && previaLocalCapaz()) definirValorDireto(AJ_PREVIA_PROVEDOR, 2);
+  r = op;
+  for (k = 0; k < 4; k++) {
+    int p = uxRequisito(r);
+    if (p < 0 || p == r) break;
+    reqs[nr++] = p;
+    r = p;
+  }
+  for (k = nr - 1; k >= 0; k--) {
+    int p = reqs[k];
+    if (p == AJ_SEEKR_LIGADO && !previaCredencial()) {
+      focarOpcao(p);
+      previaAbrirFluxoCredencial();
+      return;
+    }
+    if ((ehInterruptor(p) || OPCOES[p].valores == V_LIGA_AUTO) && !lig(p)) definirValorDireto(p, 0);
+  }
+  focarOpcao(op);
+  if (sub == 1 && debIdx(op) >= 0) {
+    if (debrid_origem(DEB_SERV[debIdx(op)]) > 0) adTesteIniciar(debServicoDeOp(op));
+    else addonguia_abrir(AG_CONECTAR, 0, NULL);
+  } else if (sub == 2 && (op == AJ_JF_ENTRAR || op == AJ_EM_ENTRAR || op == AJ_PX_ENTRAR)) {
+    int con = op == AJ_JF_ENTRAR ? jellyfin_conectado() : op == AJ_EM_ENTRAR ? emby_conectado() : plex_conectado();
+    if (con) { triSheetModo = 3; triSheetOp = op; triSheetFoco = 0; }
+  }
+}
+static int triBuscaAuthEvento(SDL_Keycode k) {
+  if (triBuscaAuthOp < 0) return 0;
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
+    triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0;
+    uxVeioBusca = 0; uxPediuBusca = 2;
+    return 1;
+  }
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    triBuscaAuthFoco = (k == SDLK_RIGHT) ? 1 : 0;
+    return 1;
+  }
+  if (k == SDLK_UP || k == SDLK_DOWN) return 1;
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (triBuscaAuthFoco == 0) triBuscaAutorizarExecutar();
+    else { triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0; uxVeioBusca = 0; uxPediuBusca = 2; }
+    return 1;
+  }
+  return 1;
+}
+static int triSheetEvento(SDL_Keycode k) {
+  int maxF;
+  if (!triSheetModo) return 0;
+  maxF = triSheetModo == 1 ? 1 : triSheetModo == 2 ? 2 : 1;
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_LEFT) {
+    if (triSheetModo == 3 && k == SDLK_LEFT) { triSheetFoco = 0; return 1; }
+    triSheetModo = 0; triSheetOp = -1; triSheetFoco = 0;
+    return 1;
+  }
+  if (triSheetModo == 3 && k == SDLK_RIGHT) { triSheetFoco = 1; return 1; }
+  if (k == SDLK_UP) { if (triSheetFoco > 0) triSheetFoco--; return 1; }
+  if (k == SDLK_DOWN) { if (triSheetFoco < maxF) triSheetFoco++; return 1; }
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    int op = triSheetOp, modo = triSheetModo, foco = triSheetFoco;
+    triSheetModo = 0; triSheetOp = -1; triSheetFoco = 0;
+    if (modo == 1) {
+      if (foco == 0) addonguia_abrir(AG_CONECTAR, 0, NULL);
+      else if (debServicoDeOp(op) >= 0) adTesteIniciar(debServicoDeOp(op));
+    } else if (modo == 2) {
+      int prov = op == AJ_JF_ENTRAR ? 1 : op == AJ_EM_ENTRAR ? 2 : 0;
+      if (foco == 0) { if (triSrvTesteOp == op) { triSrvTesteOp = -1; triSrvTesteRes = 0; } srvsetup_abrir(prov); }
+      else if (foco == 1) triSrvTestarConexao(op);
+      else { triSheetModo = 3; triSheetOp = op; triSheetFoco = 0; }
+    } else if (modo == 3 && foco == 1) {
+      if (op == AJ_JF_ENTRAR) { jellyfin_esquecer(); desc_repetir_silencioso(); }
+      else if (op == AJ_EM_ENTRAR) { emby_esquecer(); desc_repetir_silencioso(); }
+      else if (op == AJ_PX_ENTRAR) { plex_esquecer(); desc_repetir_silencioso(); }
+      if (triSrvTesteOp == op) { triSrvTesteOp = -1; triSrvTesteRes = 0; }
+      uxNotificar("Servidor desconectado.");
+    }
+    return 1;
+  }
+  return 1;
+}
+
 static const char *uxCaminho(int op);
 static const char *uxBloco(int op);
 static void eventoTela(const SDL_Event *e);
+static int ajModalAberto(void);
 void ajustes_evento(const SDL_Event *e) {
   pediuRelogio = 0;
+  if (e->type == SDL_KEYUP && (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER)) {
+    if (triSegConsumirUp) { triSegConsumirUp = 0; return; }
+    if (triSegDesde) {
+      int opUp = triSegOp, disp = triSegDisparou;
+      int perf = triSegPerfil, rota = triSegRota;
+      triSegCancelar();
+      if (!disp && opUp >= 0 && opUp == focoOp && perf == perfis_ativo() && rota == triRota() &&
+          !ajModalAberto() && !triSheetModo && triBuscaAuthOp < 0) {
+        AJ_ESCALA_INI();
+        triAbrirAcaoCurta(opUp);
+        AJ_ESCALA_FIM();
+      }
+      return;
+    }
+  }
+  if (e->type == SDL_KEYDOWN) {
+    SDL_Keycode sym = e->key.keysym.sym;
+    int isOk = sym == SDLK_RETURN || sym == SDLK_KP_ENTER;
+    if (triSegDesde && !isOk) triSegCancelar();
+    if (isOk && e->key.repeat && triSegDesde) return;
+    if (isOk && !e->key.repeat && !guiaAberto && !tourAberto && !apoioAberto && !teclado_aberto() &&
+        !pfTela && !riscoFolha && !hcAberta && !frAberta && !filAberta && !uxEditor &&
+        !triSheetModo && triBuscaAuthOp < 0 && !triUtil && !focoIndice && triIlha == TRI_LISTA &&
+        focoOp >= 0 && triSegElegivel(focoOp)) {
+      Uint32 ts = e->key.timestamp ? e->key.timestamp : SDL_GetTicks();
+      triSegOp = focoOp;
+      triSegDesde = ts ? ts : 1;
+      triSegPerfil = perfis_ativo();
+      triSegRota = triRota();
+      triSegDisparou = 0;
+      triSegConsumirUp = 0;
+      return;
+    }
+  }
 #ifdef NV_TOUCH_UI
   if (e->type == SDL_KEYDOWN) ajToqueLimpar();
 #endif
@@ -11518,6 +11987,8 @@ static void eventoTela(const SDL_Event *e) {
   if (frAberta) { frEvento(k); return; }
   // A folha de fileiras e modal, como a do vinculo acima.
   if (filAberta) { eventoFileiras(k); return; }
+  if (triBuscaAuthEvento(k)) return;
+  if (triSheetEvento(k)) return;
   if (uxEvento(k)) return;
 
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
@@ -11790,6 +12261,11 @@ static void eventoTela(const SDL_Event *e) {
                           299, CUR_ALFA_URL, rec[0] ? rec : NULL); }
       return;
     }
+    if (focoOp == AJ_SRV_GUIADO) { srvsetup_abrir(-1); return; }
+    if (focoOp == AJ_JF_ENTRAR || focoOp == AJ_EM_ENTRAR || focoOp == AJ_PX_ENTRAR || debIdx(focoOp) >= 0) {
+      triAbrirAcaoCurta(focoOp);
+      return;
+    }
     if (focoOp >= AJ_JF_SERVIDOR && focoOp <= AJ_JF_SAIR) { srvsetup_abrir(1); return; }
     if (focoOp >= AJ_EM_SERVIDOR && focoOp <= AJ_EM_SAIR) { srvsetup_abrir(2); return; }
     if (focoOp >= AJ_PX_ENTRAR && focoOp <= AJ_PX_SAIR) { srvsetup_abrir(0); return; }
@@ -11797,10 +12273,6 @@ static void eventoTela(const SDL_Event *e) {
     if (focoOp == AJ_AMIGOS_PERFIS) { recenviar_abrir_perfis(); return; }
     if (focoOp == AJ_P2P_TESTAR) { p2pTesteIniciar(); return; }
     if (focoOp >= AJ_POSTER_INST && focoOp <= AJ_POSTER_TESTAR) { pstAtivar(focoOp); return; }
-    if (debIdx(focoOp) >= 0) {
-      addonguia_abrir(AG_CONECTAR, 0, NULL);
-      return;
-    }
     if (debTesteServico(focoOp) >= 0) { adTesteIniciar(debTesteServico(focoOp)); return; }
     if (focoOp == AJ_TRAKT) {
       if (traktauth_estado() == TRA_LIGADO || (traktauth_estado() == TRA_PARADO && trakt_ativo())) { traktauth_desconectar(); desc_repetir(); }
@@ -11856,7 +12328,8 @@ void ajustes_fontes_atualizar(void) {
 }
 void ajustes_atualizar(float dt, Uint32 agora) {
 #ifndef NV_ANDROID
-  if (ajFonteUrlOp && !nv_perfil_sessao_atual(ajFonteUrlSessao)) {
+  // A trava infantil fecha a importacao de fonte como a troca de perfil.
+  if (ajFonteUrlOp && (!nv_perfil_sessao_atual(ajFonteUrlSessao) || pfBloqueado())) {
     ajFonteUrlOp = 0;
     if (teclado_aberto()) { SDL_Event e = {.type=SDL_KEYDOWN}; e.key.keysym.sym=SDLK_ESCAPE; teclado_evento(&e); }
     teclado_esquecer();
@@ -11889,6 +12362,63 @@ void ajustes_atualizar(float dt, Uint32 agora) {
   skTesteRecolher();
   spRecolher();
   urlEspelhar();
+  if (triSegDesde) {
+    if (focoOp != triSegOp || perfis_ativo() != triSegPerfil || triRota() != triSegRota ||
+        ajModalAberto() || triSheetModo || triBuscaAuthOp >= 0) {
+      triSegCancelar();
+    } else if (segurar_venceu(agora, triSegDesde, "ajustes")) {
+      int opHold = triSegOp;
+      triSegDisparou = 1; triSegConsumirUp = 1; triSegDesde = 0;
+      if (debIdx(opHold) >= 0 && debServicoDeOp(opHold) >= 0) adTesteIniciar(debServicoDeOp(opHold));
+      else if (opHold == AJ_JF_ENTRAR || opHold == AJ_EM_ENTRAR || opHold == AJ_PX_ENTRAR) {
+        triSheetModo = 3; triSheetOp = opHold; triSheetFoco = 0;
+      }
+    }
+  }
+  if (triSrvTesteOp >= 0) {
+    if (perfis_ativo() != triSrvTestePerfil) { triSrvTesteOp = -1; triSrvTesteRes = 0; }
+    else if (triSrvTesteRes == 1) {
+      int con = triSrvTesteOp == AJ_JF_ENTRAR ? jellyfin_conectado()
+              : triSrvTesteOp == AJ_EM_ENTRAR ? emby_conectado() : plex_conectado();
+      int probeOk = 0;
+      int fim = triSrvTesteOp == AJ_JF_ENTRAR ? jellyfin_teste_bibliotecas_estado(triSrvTesteVersao, &probeOk)
+              : triSrvTesteOp == AJ_EM_ENTRAR ? emby_teste_bibliotecas_estado(triSrvTesteVersao, &probeOk)
+              : plex_teste_bibliotecas_estado(triSrvTesteVersao, &probeOk);
+      int err = triSrvTesteOp == AJ_JF_ENTRAR ? jellyfin_estado(NULL, 0) == JF_EST_ERRO
+              : triSrvTesteOp == AJ_EM_ENTRAR ? emby_estado(NULL, 0) == JF_EST_ERRO
+              : plex_estado(NULL, 0) == PX_EST_ERRO;
+      // Only a finished refresh says "OK": a slow or silent server times out as
+      // a failure, never as a success.
+      if (!con || err) triSrvTesteRes = 3;
+      else if (fim) triSrvTesteRes = probeOk ? 2 : 3;
+      else if (SDL_TICKS_PASSED(agora, triSrvTesteDesde + 15000)) triSrvTesteRes = 3;
+    }
+  }
+  if (!uxEditor && !triUtil && !triSheetModo && triBuscaAuthOp < 0 && triIlha == TRI_LISTA &&
+      focoItem >= 0 && focoItem < AJ_N_TELA && TELA[focoItem].tipo == IT_OPC &&
+      !triTopico(focoItem) && !visivel(focoItem)) {
+    int p = uxRequisito(TELA[focoItem].op), k;
+    for (k = 0; k < 3 && p >= 0 && uxDepOculta(p); k++) p = uxRequisito(p);
+    if (p >= 0 && !uxDepOculta(p)) focarOpcao(p);
+    else focar(primeiroDaSecao(secAtual));
+  }
+  // O pareamento OpenSeek termina num fio: so liga as miniaturas quando o token
+  // foi gravado, no mesmo perfil que pediu.
+  if (ajSeekrAtivarDepois && !ajSeekrEsperaValida()) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; }
+  if (ajSeekrAtivarDepois && ajSeekrAtivarPerfil >= 0) {
+    int st = openseek_status(NULL, 0);
+    // Outro perfil, outro provedor ou a trava infantil: a espera morre aqui.
+    if (perfis_ativo() != ajSeekrAtivarPerfil || !previaOpenSeek() || pfBloqueado()) {
+      ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
+    }
+    else if (st != OSU_PAREANDO && openseek_pareado()) {
+      ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
+      if (previaOpenSeek() && !pfBloqueado() && previaCredencial() && definirValorDireto(AJ_SEEKR_LIGADO, 0))
+        uxNotificar("Ajuste salvo nesta TV.");
+    } else if (st != OSU_PAREANDO && st != OSU_NAO_CONFIGURADO && st != OSU_VERIFICANDO && !teclado_aberto()) {
+      ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
+    }
+  }
   // "Procurar atualização" achou versao nova: abre o cartao por cima dos
   // Ajustes, como o OK em "Atualizar o aplicativo" ja fazia.
   if (atualizacao_busca_achou() && !atualizacao_aberta()) atualizacao_abrir();
@@ -11902,7 +12432,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
 #ifndef NV_ANDROID
     if (ajFonteUrlOp && r != TECLADO_NADA) {
       int op = ajFonteUrlOp; ajFonteUrlOp = 0;
-      if (r == TECLADO_PRONTO && nv_perfil_sessao_atual(ajFonteUrlSessao) && teclado_texto()[0]) {
+      if (r == TECLADO_PRONTO && !pfBloqueado() && nv_perfil_sessao_atual(ajFonteUrlSessao) && teclado_texto()[0]) {
         int ok = legfontes_pedir_url(ajFonteSlot(op), teclado_texto());
         uxNotificar(ok ? "Baixando" : "Não foi possível importar a fonte. Use um arquivo TTF ou OTF de até 32 MB.");
       }
@@ -11916,8 +12446,17 @@ void ajustes_atualizar(float dt, Uint32 agora) {
     }
     if(ajPenPinAsk && r==TECLADO_CANCELOU)ajPenPinAsk=ajPenPinRepeat=0;
     if(ajPenSaveKeyboard && r!=TECLADO_NADA) {
-      if(r==TECLADO_PRONTO && ajPenSaveProfile==perfis_ativo())uxNotificar(ajPenSavedSave(teclado_texto())?"Preset salvo.":"Não foi possível salvar. O valor anterior foi mantido.");
+      if(r==TECLADO_PRONTO && !pfBloqueado() && ajPenSaveProfile==perfis_ativo())uxNotificar(ajPenSavedSave(teclado_texto())?"Preset salvo.":"Não foi possível salvar. O valor anterior foi mantido.");
       ajPenSaveKeyboard=0;teclado_esquecer();r=TECLADO_NADA;
+    }
+    // Trava infantil: so o PIN (PF_CAMPO) passa. Qualquer outro campo e descartado
+    // sem gravar nada; e a credencial de miniaturas so vale para o provedor dela.
+    if (r == TECLADO_PRONTO && stCampo && stCampo != PF_CAMPO &&
+        (pfBloqueado() || !ajCredencialDoProvedor(stCampo))) {
+      if (stCampo == AJ_JF_ENTRAR || stCampo == AJ_EM_ENTRAR) memset(jfUsuario, 0, sizeof jfUsuario);
+      if (pfBloqueado()) ajIptvLimparForm();
+      ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
+      teclado_esquecer(); stCampo = 0; r = TECLADO_NADA;
     }
     if (r == TECLADO_PRONTO && stCampo) {
       size_t cap;char *rascunho=ajIptvRascunho(stCampo,&cap);
@@ -11944,15 +12483,34 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       else if (stCampo == AJ_FANART_CHAVE)    fanartDefinir(teclado_texto());
       else if (stCampo == AJ_ANIMESKIP_ID)    animeskipDefinir(teclado_texto());
       else if (stCampo == AJ_PERDI_CHAVE)     geminiDefinir(teclado_texto());
-      else if (stCampo == AJ_SEEKR_CHAVE)     { seekrDefinir(teclado_texto()); atomic_store_explicit(&skTeste, 0, memory_order_release); }
+      else if (stCampo == AJ_SEEKR_CHAVE) {
+        seekrDefinir(teclado_texto());
+        atomic_store_explicit(&skTeste, 0, memory_order_release);
+        if (ajSeekrAtivarDepois) {
+          ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
+          if (!previaOpenSeek() && !previaLocal() && !pfBloqueado() && previaCredencial() &&
+              definirValorDireto(AJ_SEEKR_LIGADO, 0))
+            uxNotificar("Ajuste salvo nesta TV.");
+        }
+      }
       else if (stCampo == AJ_SELOS_PACOTE_ADD) spAdicionar(teclado_texto());
       else if (stCampo == AJ_URL_M3U_ADD || stCampo == AJ_URL_XMLTV_ADD)
         urlAdicionar(stCampo == AJ_URL_M3U_ADD ? LTV_URL_M3U : LTV_URL_XMLTV, teclado_texto());
       else if (stCampo == AJ_P2P_URL)         ajustes_definir_p2p_url(teclado_texto());
       else if (stCampo == AJ_OPENSEEK_SERVIDOR) {
-        if (!openseek_definir_endereco(teclado_texto())) uxNotificar("endereço inválido");
+        if (!openseek_definir_endereco(teclado_texto())) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; uxNotificar("endereço inválido"); }
+        else if (ajSeekrAtivarDepois && (pfBloqueado() || !previaOpenSeek())) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; }
+        else if (ajSeekrAtivarDepois && openseek_endereco()[0] && !openseek_pareado()) {
+          stCampo = AJ_OPENSEEK_PAREAR;
+          teclado_esquecer();
+          teclado_abrir_com("Código de pareamento ou convite", "8 letras (XXXX-XXXX) ou o convite de 16 letras que o dono enviou.",
+                            200, ST_ALFA_PORTAL, NULL);
+          r = TECLADO_NADA;
+        }
       } else if (stCampo == AJ_OPENSEEK_PAREAR) {
-        if (!openseek_parear(teclado_texto())) uxNotificar("código ou convite inválido");
+        if (!openseek_parear(teclado_texto())) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; uxNotificar("código ou convite inválido"); }
+        else if (ajSeekrAtivarDepois && (pfBloqueado() || !previaOpenSeek())) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; }
+        else if (ajSeekrAtivarDepois) ajSeekrAtivarPerfil = perfis_ativo();
       }
       else if (stCampo == AJ_KIT_HOME) {
         int tinha = homekit_tem();
@@ -12005,6 +12563,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       if (r == TECLADO_PRONTO) stCampo = 0;
     } else if (r == TECLADO_CANCELOU) {
       int tipo=iptvForm.nova && iptvForm.entradaInicial ? iptvForm.tipo : 0;
+      ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
       if (stCampo == PF_CAMPO) pfPinCancelado();
       if (stCampo == AJ_JF_ENTRAR || stCampo == AJ_EM_ENTRAR) { teclado_esquecer(); memset(jfUsuario, 0, sizeof jfUsuario); }
       stCampo = 0;
@@ -12999,6 +13558,7 @@ static int ajustesTesteGuia(const char *id) {
     ajArteFundoN = Q[i].arte;
     focarOpcao(AJ_GUIA);
     guiaAbrir(Q[i].daNov);
+    if (!guiaAberto) return 1;   // trava infantil: so o foco na linha (guiaAbrir recusou)
     gv.idx = Q[i].idx; gv.col = Q[i].col; gv.ent = -1; gv.botao = 0;
     if (Q[i].ent) for (k = 0; k < GUIA_NENT; k++) if (!strcmp(GUIA_ENT[k].id, Q[i].ent)) gv.ent = k;
     guiaRolar(); guiaRol = guiaRolAlvo;
@@ -13071,7 +13631,7 @@ int ajustes_teste_quadro(const char *id) {
     for (i = 0; i < AJ_N_TELA; i++)
       if (TELA[i].tipo == IT_ROT) {
         if (rotCores < 0 && !strcmp(TELA[i].titulo, "Cores e vidro")) rotCores = i;   // o 1.º (o de apresentacao)
-        else if (!strcmp(TELA[i].titulo, "Durante e depois")) rotDurante = i;
+        else if (!strcmp(TELA[i].titulo, "Painel e informações")) rotDurante = i;
       }
     triIniciar(); pfTela = 0; uxVeioBusca = 0; valor[AJ_AVANCADAS] = 1;
     valor[AJ_TEMA] = getenv("NUVIO_SHOT_TEMA") && *getenv("NUVIO_SHOT_TEMA") ? atoi(getenv("NUVIO_SHOT_TEMA")) : 6;   // a captura escolhe o tema; o quadro do mockup e Rosa

@@ -718,7 +718,8 @@ static int clockProfile,clockSettings;
 void ilha_posicionar(int guia) {
   clockSettings = guia == 3;
   clockProfile = guia == 2 || clockSettings;
-  if (clockProfile) ilha_ancorar(48.0f / gfx_escala_txt(), 36.0f / gfx_escala_txt(), 0);
+  if (clockSettings) ilha_ancorar(NV_TELA_W - nv_inset_d - 32.0f / gfx_escala_txt(), nv_inset_t + 24.0f / gfx_escala_txt(), 1);
+  else if (clockProfile) ilha_ancorar(48.0f / gfx_escala_txt(), 36.0f / gfx_escala_txt(), 0);
   else ilha_ancorar(NV_TELA_W - nv_inset_d - NV_ILHA_MARGEM_D / gfx_escala_txt(), nv_inset_t + NV_ILHA_Y / gfx_escala_txt(), 1);
 }
 

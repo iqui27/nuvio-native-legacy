@@ -2894,6 +2894,13 @@ float txt_bloco_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
                         maxLinhas, 0, 0);
 }
 
+float txt_bloco_corta_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
+                            float x, float y, float larg, float leading,
+                            float alpha, int maxLinhas) {
+  return txt_bloco_impl(estilo, s, r, g, b, x, y, larg, leading, alpha,
+                        maxLinhas, 1, 0);
+}
+
 // Quebra igual a txt_bloco, mas posiciona cada linha pela BORDA DIREITA. A
 // duplicacao com txt_bloco e pequena e proposital: unificar as duas exigiria um
 // parametro de alinhamento em todas as chamadas, e so este caso precisa.

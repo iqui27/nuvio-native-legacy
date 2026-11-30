@@ -7,6 +7,7 @@ for the test only.
 import json
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -18,7 +19,13 @@ PORT = [0]
 
 lock = threading.Lock()
 state = {"polls": 0, "total_polls": 0, "events": [], "pins": 0, "sections_hits": 0, "probe_hits": 0,
-         "decisions": 0, "refuse": set(), "incr": 0, "leaves": 0}
+         "decisions": 0, "refuse": set(), "incr": 0, "leaves": 0,
+         # /control/sections?slow=S&fail=CODE&n=N: the NEXT section list waits S s; the next N
+         # answer CODE instead (state read on arrival, before the wait).
+         "sections_slow": 0.0, "sections_fail": 0, "sections_fail_n": 0}
+# /control/ondeck?slow=S: the NEXT /library/onDeck waits S s (it answers 404:
+# no Next Up row, as before). "resources" counts plex.tv server lookups.
+state.update({"ondeck_slow": 0.0, "ondeck_hits": 0, "resources_hits": 0})
 
 MOVIES = [
     {"ratingKey": "101", "type": "movie", "title": "Movie One", "year": 1999, "summary": "Overview one",
@@ -96,12 +103,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, status, obj=None):
         body = b"" if obj is None else json.dumps(obj).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        if body:
-            self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if body:
+                self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the app cancelled this request (a slow one): expected
 
     def tok(self):
         return self.headers.get("X-Plex-Token", "")
@@ -120,10 +130,23 @@ class Handler(BaseHTTPRequestHandler):
                                             "sections": state["sections_hits"],
                                             "polls": state["total_polls"],
                                             "decisions": state["decisions"], "incr": state["incr"],
-                                            "leaves": state["leaves"]})
+                                            "leaves": state["leaves"], "resources": state["resources_hits"],
+                                            "ondeck": state["ondeck_hits"]})
+            if p == "/control/ondeck":
+                with lock:
+                    state["ondeck_slow"] = float(q.get("slow", ["0"])[0])
+                return self.reply(200, {})
             if p == "/control/refuse":
                 with lock:
                     state["refuse"] = set(int(x) for x in q.get("media", [""])[0].split(",") if x)
+                return self.reply(200, {})
+            if p == "/control/sections":
+                with lock:
+                    if "slow" in q:
+                        state["sections_slow"] = float(q["slow"][0])
+                    if "fail" in q:
+                        state["sections_fail"] = int(q["fail"][0])
+                        state["sections_fail_n"] = int(q.get("n", ["1"])[0])
                 return self.reply(200, {})
             return self.reply(404)
         cid = self.headers.get("X-Plex-Client-Identifier", "")
@@ -151,6 +174,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"id": 7, "username": "someone", "title": "Some One",
                                         "email": "private@example.invalid"})
             if p == "/api/v2/resources":
+                with lock:
+                    state["resources_hits"] += 1
                 port = PORT[0]
                 return self.reply(200, [
                     {"name": "Phone", "product": "Plex for Android", "provides": "player",
@@ -177,10 +202,27 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/library/sections":
             with lock:
                 state["sections_hits"] += 1
+                slow = state["sections_slow"]
+                state["sections_slow"] = 0.0
+                fail = state["sections_fail"] if state["sections_fail_n"] > 0 else 0
+                if fail:
+                    state["sections_fail_n"] -= 1
+            if slow:
+                time.sleep(slow)
+            if fail:
+                return self.reply(fail)
             return self.reply(200, {"MediaContainer": {"size": 3, "Directory": [
                 {"key": "1", "type": "movie", "title": "Movies"},
                 {"key": "2", "type": "show", "title": "TV Shows"},
                 {"key": "3", "type": "artist", "title": "Music"}]}})
+        if p == "/library/onDeck":
+            with lock:
+                state["ondeck_hits"] += 1
+                slow = state["ondeck_slow"]
+                state["ondeck_slow"] = 0.0
+            if slow:
+                time.sleep(slow)
+            return self.reply(404)
         if p in ("/library/all", "/playlists"):
             kind = "collection" if p == "/library/all" else "playlist"
             return self.reply(200, self.page([{"ratingKey": "4001" if kind == "collection" else "5001",
