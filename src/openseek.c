@@ -138,6 +138,7 @@ static struct {
   char id[33], tipo[24];
   double a, b;
   double bOrig; char tipoOrig[24];    // mapeamento do lookup: o que "desfazer" restaura
+  char imdb[32]; int t, e; long durMs; unsigned long long tamanho;  // refaz a procura apos o desfazer
   int ultimo; char ultimoMsg[96];     // resultado da ultima acao (0 nada, 1 ok, 2 falhou)
 } compart;
 int openseek_definir_endereco(const char *dig) {
@@ -782,6 +783,8 @@ static int procurarCompart(Sessao *s) {
       snprintf(compart.id, sizeof compart.id, "%s", p.id); snprintf(compart.tipo, sizeof compart.tipo, "%s", p.tipo);
       snprintf(compart.tipoOrig, sizeof compart.tipoOrig, "%s", p.tipo);
       compart.a = p.a; compart.b = p.b; compart.bOrig = p.b;
+      snprintf(compart.imdb, sizeof compart.imdb, "%s", s->imdb);
+      compart.t = s->t; compart.e = s->e; compart.durMs = s->durMs; compart.tamanho = s->tamanho;
       ok = 1; retryUtc = 0;
     } else if (http == 404) {            // nada compativel na biblioteca (ainda): a reproducao segue normal
       compart.valido = 0;
@@ -1502,14 +1505,16 @@ int openseek_compart_ultimo(char *msg, size_t n) {
   pthread_mutex_unlock(&trava);
   return r;
 }
-typedef struct { int op; long delta; char base[OS_BASE_MAX], pino[OS_PINO_MAX], token[OS_TOKEN_MAX], id[33]; double b; } CompartOp;
+typedef struct { int op; long delta; char base[OS_BASE_MAX], pino[OS_PINO_MAX], token[OS_TOKEN_MAX], id[33], imdb[32]; int t, e; long durMs; unsigned long long tamanho; double b; } CompartOp;
 static int compartOcupado;
 static void *compartFio(void *u) {
   CompartOp *o = u;
   char url[OS_BASE_MAX + 96], corpo[64];
   RedeResposta r;
+  OpenSeekCompart p2;
   int http = 0, ok = 0;
   long nb = 0;
+  memset(&p2, 0, sizeof p2);
   snprintf(url, sizeof url, "%s/v1/previews/%s/%s", o->base, o->id, o->op == 3 ? "reject" : "offset");
   if (o->op == 1) {
     nb = openseek_offset_apos(o->b, o->delta);
@@ -1519,14 +1524,33 @@ static void *compartFio(void *u) {
   else http = chamar("POST", url, o->token, o->pino, 0, "{}", OS_PRAZO_API_MS, NULL, &r);
   ok = http == 200 || http == 204;
   rede_resposta_limpar(&r);
+  // Desfeito: o DELETE apaga o deslocamento no servidor e o mapeamento efetivo
+  // volta ao automatico — que pode nao ser o do lookup (ele ja vinha
+  // "user_adjusted"). Refaz a procura para saber o mapeamento real; sem ela o
+  // proximo ajuste partiria de um b que nao existe mais.
+  if (o->op == 2 && ok) {
+    char corpo2[512], url2[OS_BASE_MAX + 32];
+    if (openseek_json_procura(corpo2, sizeof corpo2, o->imdb, o->t, o->e, o->durMs, o->tamanho)) {
+      snprintf(url2, sizeof url2, "%s/v1/lookup", o->base);
+      if (chamar("POST", url2, o->token, o->pino, 0, corpo2, OS_PRAZO_API_MS, NULL, &r) == 200
+          && r.corpo && openseek_ler_procura(r.corpo, o->base, &p2) && !strcmp(p2.id, o->id))
+        ok = 2;                                  // 2 = achou o mapeamento novo em p2
+      rede_resposta_limpar(&r);
+    }
+  }
 fim:
   pthread_mutex_lock(&trava);
   if (ok && !strcmp(compart.id, o->id)) {
     if (o->op == 1) { compart.b = (double)nb; snprintf(compart.tipo, sizeof compart.tipo, "user_adjusted"); }
-    // Desfeito: o DELETE apaga o deslocamento no servidor e o mapeamento volta
-    // ao do lookup — o cache acompanha, ou o proximo ajuste partiria do offset
-    // que nao existe mais (sessao encerrada nao refaz a procura).
-    if (o->op == 2) { compart.b = compart.bOrig; snprintf(compart.tipo, sizeof compart.tipo, "%s", compart.tipoOrig); }
+    if (o->op == 2) {
+      if (ok == 2) {                             // procura deu o mapeamento automatico real
+        compart.aprox = p2.aproximado; compart.verif = p2.verificado;
+        snprintf(compart.tipo, sizeof compart.tipo, "%s", p2.tipo); snprintf(compart.tipoOrig, sizeof compart.tipoOrig, "%s", p2.tipo);
+        compart.a = p2.a; compart.b = p2.b; compart.bOrig = p2.b;
+      } else {                                   // sem resposta: a melhor pista local e o que o lookup deu
+        compart.b = compart.bOrig; snprintf(compart.tipo, sizeof compart.tipo, "%s", compart.tipoOrig);
+      }
+    }
     if (o->op == 3) compart.valido = 0;
     if (atual && atual->convidado && !strcmp(atual->id, o->id)) {       // a barra passa a usar o VTT novo
       atual->temVtt = 0;
@@ -1555,6 +1579,8 @@ static int compartIniciar(int op, long delta) {
     pthread_mutex_unlock(&trava); free(o); return 0;
   }
   o->op = op; o->delta = delta; o->b = compart.b;
+  snprintf(o->imdb, sizeof o->imdb, "%s", compart.imdb);
+  o->t = compart.t; o->e = compart.e; o->durMs = compart.durMs; o->tamanho = compart.tamanho;
   snprintf(o->base, sizeof o->base, "%s", cfgBase); snprintf(o->pino, sizeof o->pino, "%s", cfgPino);
   snprintf(o->token, sizeof o->token, "%s", cfgToken); snprintf(o->id, sizeof o->id, "%s", compart.id);
   compartOcupado = 1;
