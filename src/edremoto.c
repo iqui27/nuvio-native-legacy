@@ -660,9 +660,6 @@ void edremoto_encerrar(void) {
   sesAtual.usado = 1;
   sesAtual.codigo[0] = 0;
   sesAtual.expiraEm = 0;
-  temStage = 0;
-  stageN = 0;
-  stageAlteracoes = 0;
   salvarSessao();
 }
 

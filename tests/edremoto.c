@@ -124,9 +124,13 @@ int main(void) {
              c1);
     assert(edremoto_aplicar_lote(loteAuto, 1) == 1);
     assert(edremoto_pendentes() == 0);
+    assert(edremoto_aplicar_lote("{\"edicoes\":[{\"id\":\"ch1\",\"nome\":\"Pendente\"}]}", 0) == 1);
+    int pendentesAntes = edremoto_pendentes();
+    assert(pendentesAntes > 0);
 
     edremoto_encerrar();
     assert(edremoto_ativo() == 0);
+    assert(edremoto_pendentes() == pendentesAntes);
     assert(edremoto_resgatar_codigo(c1) == 0);
 
     // Simulate restart: reload from disk

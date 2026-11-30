@@ -4231,8 +4231,7 @@ static void gv_edremoto_sheet(void){
   float x=gv_sheet_base(240,140,1440,800);
   gv_sheet_head(x,174,i18n("Editor remoto pelo celular"),i18n("Edite nomes, logos, ocultação e ordem dos canais no navegador sem sair da TV."));
   char code[16]="";time_t exp=0;int usado=0;
-  if(!edremoto_codigo_atual(code,sizeof code,&exp,&usado)||!code[0])
-    edremoto_gerar_codigo(code,sizeof code,&exp);
+  edremoto_codigo_atual(code,sizeof code,&exp,&usado);
   const char *u=celular_url();
   if(u&&u[0]){
     celb_qr_desenhar_lado(u,x,290,224,1);
