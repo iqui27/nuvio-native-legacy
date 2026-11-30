@@ -36,6 +36,16 @@ int seekr_horario_local(long long t, char *saida, size_t n) {
   if (!t) return 0;
   snprintf(saida, n, "%s", "19/05 21:00"); return 1;
 }
+// "Ligado" sem chave abre o teclado da chave (previaAbrirFluxoCredencial).
+void teclado_abrir_com(const char *t, const char *d, int m, const char *alfa, const char *ini) {
+  (void)t; (void)d; (void)m; (void)alfa; (void)ini;
+}
+static int visivelOp(int op) {
+  int n = 0;
+  for (int i = 0; i < AJ_N_TELA; i++)
+    if (TELA[i].tipo == IT_OPC && TELA[i].op == op) n += visivel(i);
+  return n;
+}
 int main(void) {
   dados_iniciar(nvt(""));
   seekrCarregar();
@@ -62,13 +72,15 @@ int main(void) {
   assert(uxAlternarDireto(AJ_SEEKR_LIGADO));
   assert(!strcmp(uxAviso, pedido) && !ajustes_seekr_habilitado());
   valor[AJ_AVANCADAS] = 0;   /* advanced options shown (global toggle on) */
-  int visiveis = 0;
-  for (int i = 0; i < AJ_N_TELA; i++)
-    if (TELA[i].tipo == IT_OPC && (TELA[i].op == AJ_SEEKR_CHAVE || TELA[i].op == AJ_SEEKR_TESTAR))
-      visiveis += visivel(i);
-  assert(visiveis == 2); // A package key never hides the personal controls.
+  // Desligado e sem chave pessoal: a chave aparece (da para digita-la antes de
+  // ligar); o teste so aparece com as miniaturas ligadas.
+  assert(valor[AJ_SEEKR_LIGADO] == 1 && !seekrChave[0]);
+  assert(visivelOp(AJ_SEEKR_CHAVE) == 1 && visivelOp(AJ_SEEKR_TESTAR) == 0);
   seekrDefinir("personal-test-key"); assert(!strcmp(efetiva, "personal-test-key"));
   valor[AJ_SEEKR_LIGADO] = 0;
+  // Chave gravada e miniaturas ligadas: chave e teste visiveis.
+  int visiveis = visivelOp(AJ_SEEKR_CHAVE) + visivelOp(AJ_SEEKR_TESTAR);
+  assert(visiveis == 2);
   assert(ajustes_seekr_ligado() && uxValorAtual(AJ_SEEKR_LIGADO) == 0);
   assert(!strstr(seekrMascarada(), "personal-test-key"));
   falharChave = 1;
