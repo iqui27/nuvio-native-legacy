@@ -703,47 +703,61 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   if (acaoIdx >= nAcoes) acaoIdx = nAcoes - 1;
   { float ax = PAUSAO_X, maxAx = NV_TELA_W - PAUSAO_X - 280.0f;
     float yA = PAUSAO_ACOES_Y + sobe;
+    // Fileira medida ANTES de desenhar: sem largura para os rotulos, todas as
+    // pilulas encolhem para so o icone em vez de cortar o rabo da lista — o
+    // botao cortado ficava fora da tela mas continuava na navegacao do
+    // controle, disparando uma acao invisivel e sumindo do toque.
+    char lbls[PAC_N][64];
+    const char *ics[PAC_N];
+    float pws[PAC_N], tot = 0.0f;
+    int soIcones;
     for (i = 0; i < nAcoes; i++) {
-      int ac = acaoLista[i], focado = visivel && !comFoco && i == acaoIdx;
+      int ac = acaoLista[i];
       const char *ic = "pl_play-f";
-      char lbl[64];
-      float pw;
       switch (ac) {
         case PAC_PERDI:
           ic = "aj_sparkles";
-          snprintf(lbl, sizeof lbl, "%s", i18n("O que eu perdi?"));
+          snprintf(lbls[i], sizeof lbls[i], "%s", i18n("O que eu perdi?"));
           break;
         case PAC_MARCAR:
           ic = (cena && cena->cenaMarcada) ? "pl_star-f" : "pl_star";
-          snprintf(lbl, sizeof lbl, "%s", i18n((cena && cena->cenaMarcada) ? "Cena marcada" : "Marcar cena"));
+          snprintf(lbls[i], sizeof lbls[i], "%s", i18n((cena && cena->cenaMarcada) ? "Cena marcada" : "Marcar cena"));
           break;
         case PAC_CENAS:
           ic = "pl_bookmark";
-          snprintf(lbl, sizeof lbl, "%s (%d)", i18n("Cenas"), cena ? cena->nCenas : 0);
+          snprintf(lbls[i], sizeof lbls[i], "%s (%d)", i18n("Cenas"), cena ? cena->nCenas : 0);
           break;
         case PAC_AMBIENTE:
           ic = (ambAlfa > 0.5f) ? "aj_eye" : "aj_image";
-          snprintf(lbl, sizeof lbl, "%s", i18n(ambAlfa > 0.5f ? "Ver quadro" : "Ambiente"));
+          snprintf(lbls[i], sizeof lbls[i], "%s", i18n(ambAlfa > 0.5f ? "Ver quadro" : "Ambiente"));
           break;
         case PAC_RETOMAR:
         default:
           ic = "pl_play-f";
-          snprintf(lbl, sizeof lbl, "%s", i18n("Retomar"));
+          snprintf(lbls[i], sizeof lbls[i], "%s", i18n("Retomar"));
           break;
       }
+      ics[i] = ic;
+      pws[i] = 18.0f + 20.0f + 10.0f + (float)txt_linha(TXT_G19M, lbls[i], 0, 0, 0, 255).w + 20.0f;
+      tot += pws[i] + (i ? 12.0f : 0.0f);
+    }
+    soIcones = tot > maxAx - PAUSAO_X;
+    for (i = 0; i < nAcoes; i++) {
+      int ac = acaoLista[i], focado = visivel && !comFoco && i == acaoIdx;
       int tinta = focado ? plrui_tinta() : 243;
-      TxtLinha tl = txt_linha(TXT_G19M, lbl, tinta, tinta, tinta, 255);
-      pw = 18.0f + 20.0f + 10.0f + (float)tl.w + 20.0f;
-      if (ax + pw > maxAx) break;
+      float pw = soIcones ? (18.0f + 20.0f + 18.0f) : pws[i];
       GfxRect rp = { ax, yA, pw, PAUSAO_ACOES_H };
       if (focado) plrui_pilula_foco(rp, a);
       else plrui_botao_repouso_video(rp, a);
       { float ir = (ac == PAC_MARCAR && cena && cena->cenaMarcada && !focado) ? 0.96f : tinta / 255.0f;
         float ig = (ac == PAC_MARCAR && cena && cena->cenaMarcada && !focado) ? 0.77f : tinta / 255.0f;
         float ib = (ac == PAC_MARCAR && cena && cena->cenaMarcada && !focado) ? 0.25f : tinta / 255.0f;
-        gfx_icone((GfxRect){ ax + 18.0f, yA + (PAUSAO_ACOES_H - 20.0f) * 0.5f, 20.0f, 20.0f },
-                  ic, ir, ig, ib, a * 0.95f); }
-      txt_desenhar_alpha(tl, ax + 18.0f + 20.0f + 10.0f, yA + (PAUSAO_ACOES_H - (float)tl.h) * 0.5f, a);
+        gfx_icone((GfxRect){ ax + (soIcones ? (pw - 20.0f) * 0.5f : 18.0f), yA + (PAUSAO_ACOES_H - 20.0f) * 0.5f, 20.0f, 20.0f },
+                  ics[i], ir, ig, ib, a * 0.95f); }
+      if (!soIcones) {
+        TxtLinha tl = txt_linha(TXT_G19M, lbls[i], tinta, tinta, tinta, 255);
+        txt_desenhar_alpha(tl, ax + 18.0f + 20.0f + 10.0f, yA + (PAUSAO_ACOES_H - (float)tl.h) * 0.5f, a);
+      }
       if (visivel) ponteiro_alvo(rp.x, rp.y, rp.w, rp.h, ponteiroAcaoFocar, ponteiroAcaoAtivar, i, 0);
       ax += pw + 12.0f;
     } }
