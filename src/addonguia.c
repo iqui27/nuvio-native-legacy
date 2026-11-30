@@ -353,7 +353,7 @@ void addonguia_atualizar(int permitir) {
 }
 extern __attribute__((weak)) int player_fonte_falhou(void);
 void addonguia_falha(void) {
-  if(tela>=0||(player_fonte_falhou&&player_fonte_falhou()))return;
+  if(tela>=0)return;
   int i=stream_ordem_addon(stream_atual());if(i<0)i=0;
   const Stream *s=stream_item(stream_atual());
   if(s && s->addonIdentidade)for(int a=0;a<addons_n();a++)
