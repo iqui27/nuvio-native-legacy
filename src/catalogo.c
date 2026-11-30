@@ -2156,6 +2156,10 @@ int cat_episodios_copiar_token(int item, CatEp *out, int n, CatEpToken token) {
   return ok;
 }
 
+// O chamador já segura pubTrava. A consulta só adquire epTrava.
+static int episodioFixadoLocked(int indice, int *temporada, int *episodio,
+                                char *vidOut, size_t vidCap);
+
 static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigned tam) {
   const CatItem *c = cat_item(indiceItem);
   char base[96];
@@ -2178,7 +2182,7 @@ static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigne
     {
       int ft = 0, fe = 0;
       char fvid[64];
-      if (cat_episodio_fixado_item(indiceItem, &ft, &fe, fvid, sizeof fvid) &&
+      if (episodioFixadoLocked(indiceItem, &ft, &fe, fvid, sizeof fvid) &&
           ft == t && fe == e && fvid[0]) {
         snprintf(dst, tam, "%s", fvid);
         return 1;
@@ -3264,13 +3268,12 @@ void cat_desfixar_episodio_fileira(const char *chaveFil) {
   pthread_mutex_unlock(&epTrava);
 }
 
-int cat_episodio_fixado_item(int indice, int *temporada, int *episodio,
-                              char *vidOut, size_t vidCap) {
+static int episodioFixadoLocked(int indice, int *temporada, int *episodio,
+                                char *vidOut, size_t vidCap) {
   int r, i, achou = 0;
   if (temporada) *temporada = 0;
   if (episodio) *episodio = 0;
   if (vidOut && vidCap) vidOut[0] = 0;
-  catTravar();
   if (indice >= 0 && indice < n && itens && itens[indice].imdb[0]) {
     const char *imdb = itens[indice].imdb;
     const char *chaveFil = NULL;
@@ -3298,6 +3301,14 @@ int cat_episodio_fixado_item(int indice, int *temporada, int *episodio,
       pthread_mutex_unlock(&epTrava);
     }
   }
+  return achou;
+}
+
+int cat_episodio_fixado_item(int indice, int *temporada, int *episodio,
+                            char *vidOut, size_t vidCap) {
+  int achou;
+  catTravar();
+  achou = episodioFixadoLocked(indice, temporada, episodio, vidOut, vidCap);
   pthread_mutex_unlock(&pubTrava);
   return achou;
 }

@@ -490,6 +490,12 @@ static void testarAjustesEGostoUI(void) {
     teclaAj(SDLK_RETURN);
     assert(triIlha == TRI_LISTA);
     steps = 0;
+    while (!(triTopico(focoItem) && !strcmp(TELA[focoItem].titulo, "Farol")) &&
+           steps++ < AJ_N_TELA) teclaAj(SDLK_DOWN);
+    assert(triTopico(focoItem) && !strcmp(TELA[focoItem].titulo, "Farol"));
+    teclaAj(SDLK_RETURN);
+    assert(triSubmenu >= 0);
+    steps = 0;
     while (focoOp != AJ_FAROL_APRENDEU && steps++ < 25) teclaAj(SDLK_DOWN);
     assert(focoOp == AJ_FAROL_APRENDEU);
     teclaAj(SDLK_RETURN);
