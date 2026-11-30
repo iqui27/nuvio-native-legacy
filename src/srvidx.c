@@ -423,6 +423,38 @@ static void vistoArquivoTag(char *dst, size_t tam, int perfil, const char *tipoS
   else vistoArquivo(dst, tam, perfil, tipoSrv);
 }
 
+// Indice de tags do diario: sem listagem de diretorio, gravar mantem aqui as
+// tags ja usadas para o perfil/tipo — e apagar()/esquecer() limpa TODOS os
+// diarios (logout nao deixa marcas de um servidor esquecido voltarem).
+static void vistoTagsArquivo(char *dst, size_t tam, int perfil, const char *tipoSrv) {
+  snprintf(dst, tam, "srvvisto-p%d-%s-tags.txt", perfil, tipoSrv);
+}
+static void vistoTagsLembrar(int perfil, const char *tipoSrv, const char *tag) {
+  char nome[64], t[25];
+  int j = 0;
+  for (int i = 0; tag && tag[i] && j < 24; i++) {
+    char c = tag[i];
+    if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') t[j++] = c;
+  }
+  t[j] = 0;
+  if (!j) return;
+  vistoTagsArquivo(nome, sizeof nome, perfil, tipoSrv);
+  char *txt = dados_ler(nome);
+  if (txt) {
+    if (strstr(txt, t)) { free(txt); return; }
+    size_t cap = strlen(txt) + 32;
+    char *nv = malloc(cap);
+    if (!nv) { free(txt); return; }
+    snprintf(nv, cap, "%s%s\n", txt, t);
+    dados_gravar_leve(nome, nv);
+    free(nv); free(txt);
+  } else {
+    char nv[32];
+    snprintf(nv, sizeof nv, "%s\n", t);
+    dados_gravar_leve(nome, nv);
+  }
+}
+
 static int vistoCasa(const SrvVistoEnt *a, const SrvVistoEnt *b) {
   if (a->item[0] && b->item[0]) return !strcmp(a->item, b->item);
   return a->imdb[0] && b->imdb[0] && !strcmp(a->imdb, b->imdb) && a->temp == b->temp && a->ep == b->ep;
@@ -463,7 +495,8 @@ int srvvisto_gravar(int perfil, const char *tipoSrv, const char *tag, const SrvV
   size_t cap, k;
   int ok;
   if (perfil < 0 || !tipoSrv || !tipoSrv[0] || !tag || !tag[0]) return 0;
-  if (n <= 0) { srvvisto_apagar(perfil, tipoSrv); return 1; }
+  if (n <= 0) { srvvisto_apagar_tag(perfil, tipoSrv, tag); return 1; }
+  vistoTagsLembrar(perfil, tipoSrv, tag);
   vistoArquivoTag(nome, sizeof nome, perfil, tipoSrv, tag);
   cap = 128 + (size_t)n * 128;
   buf = malloc(cap);
@@ -490,8 +523,16 @@ int srvvisto_carregar(int perfil, const char *tipoSrv, const char *tag, SrvVisto
   if (perfil < 0 || !tipoSrv || !tipoSrv[0] || !tag || !tag[0] || !out || max <= 0) return 0;
   vistoArquivoTag(nome, sizeof nome, perfil, tipoSrv, tag);
   txt = dados_ler(nome);
-  if (!txt) return 0;
-  if (sscanf(txt, "srvvisto 1 %63s", ft) != 1 || strcmp(ft, tag)) { free(txt); return 0; }
+  if (!txt) {
+    // Diario legado (pre-tag): as marcas pendentes gravadas antes do upgrade
+    // continuam valendo para a mesma tag do servidor.
+    vistoArquivo(nome, sizeof nome, perfil, tipoSrv);
+    txt = dados_ler(nome);
+    if (!txt) return 0;
+    if (sscanf(txt, "srvvisto 1 %63s", ft) != 1) { free(txt); return 0; }
+  } else {
+    if (sscanf(txt, "srvvisto 1 %63s", ft) != 1 || strcmp(ft, tag)) { free(txt); return 0; }
+  }
   p = strchr(txt, '\n');
   while (p && *++p && n < max) {
     const char *f[7], *q = p, *fim = strchr(p, '\n');
@@ -526,10 +567,25 @@ int srvvisto_carregar(int perfil, const char *tipoSrv, const char *tag, SrvVisto
 }
 
 void srvvisto_apagar(int perfil, const char *tipoSrv) {
-  char nome[64];
+  char nome[64], tn[64];
   if (perfil < 0 || !tipoSrv || !tipoSrv[0]) return;
   vistoArquivo(nome, sizeof nome, perfil, tipoSrv);
   dados_apagar(nome);
+  vistoTagsArquivo(tn, sizeof tn, perfil, tipoSrv);
+  char *txt = dados_ler(tn);
+  if (txt) {
+    for (const char *p = txt; *p;) {
+      const char *eol = strchr(p, '\n');
+      size_t len = eol ? (size_t)(eol - p) : strlen(p);
+      char tag[25];
+      if (len > 24) len = 24;
+      memcpy(tag, p, len); tag[len] = 0;
+      if (tag[0]) srvvisto_apagar_tag(perfil, tipoSrv, tag);
+      p = eol ? eol + 1 : p + strlen(p);
+    }
+    free(txt);
+  }
+  dados_apagar(tn);
 }
 
 void srvvisto_apagar_tag(int perfil, const char *tipoSrv, const char *tag) {
