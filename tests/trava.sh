@@ -43,8 +43,8 @@ typedef int (*SDL_ThreadFunction)(void *);
 Uint32 SDL_GetTicks(void);
 Uint64 SDL_GetTicks64(void);
 SDL_mutex *SDL_CreateMutex(void);
-void SDL_LockMutex(SDL_mutex *);
-void SDL_UnlockMutex(SDL_mutex *);
+int SDL_LockMutex(SDL_mutex *);
+int SDL_UnlockMutex(SDL_mutex *);
 SDL_Thread *SDL_CreateThread(SDL_ThreadFunction, const char *, void *);
 void SDL_DetachThread(SDL_Thread *);
 #endif

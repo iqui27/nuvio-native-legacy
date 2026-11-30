@@ -386,8 +386,8 @@ static int liberaCbIdx = -1, liberaCbT, liberaCbE;
 static CatItem stubItens[2];
 
 SDL_mutex *SDL_CreateMutex(void) { return (SDL_mutex *)(uintptr_t)1; }
-void SDL_LockMutex(SDL_mutex *m) { (void)m; }
-void SDL_UnlockMutex(SDL_mutex *m) { (void)m; }
+int SDL_LockMutex(SDL_mutex *m) { (void)m; return 0; }
+int SDL_UnlockMutex(SDL_mutex *m) { (void)m; return 0; }
 SDL_Thread *SDL_CreateThread(SDL_ThreadFunction fn, const char *n, void *d) {
   (void)n;
   if (fn) fn(d);
@@ -611,8 +611,8 @@ static void ui_testes(void) {
 #include <stdint.h>
 
 SDL_mutex *SDL_CreateMutex(void) { return (SDL_mutex *)(uintptr_t)1; }
-void SDL_LockMutex(SDL_mutex *m) { (void)m; }
-void SDL_UnlockMutex(SDL_mutex *m) { (void)m; }
+int SDL_LockMutex(SDL_mutex *m) { (void)m; return 0; }
+int SDL_UnlockMutex(SDL_mutex *m) { (void)m; return 0; }
 SDL_Thread *SDL_CreateThread(SDL_ThreadFunction fn, const char *n, void *d) {
   (void)n;
   if (fn) fn(d);
