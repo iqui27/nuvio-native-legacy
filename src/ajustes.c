@@ -13757,6 +13757,7 @@ void ajustes_teste_ux_captura(int cenario) {
     if (cenario == 36) { ajustes_edicao_iniciar(2); focarOpcao(AJ_VIDRO); focoIndice = 0; }
   }
   if (cenario == 40) {
+    snprintf(debLocal[debIdx(AJ_DEBRID_RD)], sizeof debLocal[debIdx(AJ_DEBRID_RD)], "%s", "0123456789abcdef");
     debFolhaFechar();
     debFolhaAbrir(AJ_DEBRID_RD);
     debFolhaExecutar(0);
