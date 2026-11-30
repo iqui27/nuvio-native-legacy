@@ -318,19 +318,18 @@ static void smbMac(const uint8_t key[32], const uint8_t nonce[8], const DvrSmbCf
   memcpy(macOut, dig, 16);
 }
 
-static void salvarSmb(void) {
+static int salvarSmb(void) {
   char path[640];
   FILE *f;
   arqCaminho(DVR_ARQ_SMB, path, sizeof path);
   criarPastaRec(baseDados());
   if (!smbCfg.configurado) {
-    remove(path);
-    return;
+    return remove(path) == 0 || errno == ENOENT;
   }
   uint8_t key[32], nonce[8], cipher[160], mac[16];
   size_t plen = strlen(smbCfg.pass);
   char hNonce[20], hCipher[328], hMac[36];
-  if (!smbChaveSecreta(key)) return;
+  if (!smbChaveSecreta(key)) return 0;
 #if !defined(_WIN32)
   int fd = open("/dev/urandom", O_RDONLY);
   ssize_t got = fd >= 0 ? read(fd, nonce, sizeof nonce) : 0;
@@ -354,12 +353,13 @@ static void salvarSmb(void) {
   hexEnc(cipher, plen, hCipher, sizeof hCipher);
   hexEnc(mac, sizeof mac, hMac, sizeof hMac);
   f = fopen(path, "w");
-  if (!f) return;
-  fprintf(f, "%s\t%s\t%s\tnvsmb1:%s:%s:%s\n", smbCfg.host, smbCfg.share, smbCfg.user, hNonce, hCipher, hMac);
-  fclose(f);
+  if (!f) return 0;
+  int ok = fprintf(f, "%s\t%s\t%s\tnvsmb1:%s:%s:%s\n", smbCfg.host, smbCfg.share, smbCfg.user, hNonce, hCipher, hMac) >= 0;
+  if (fclose(f) != 0) ok = 0;
 #if !defined(_WIN32)
-  chmod(path, 0600);
+  if (chmod(path, 0600) != 0) ok = 0;
 #endif
+  return ok;
 }
 
 static void carregarSmb(void) {
@@ -670,14 +670,16 @@ int dvr_smb_configurar(const char *host, const char *share, const char *user, co
   if (!h[0] || !s[0]) return 0;
   DVR_TRAVA();
   carregarDados();
+  DvrSmbCfg antes = smbCfg;
   smbCfg.configurado = 1;
   snprintf(smbCfg.host, sizeof smbCfg.host, "%s", h);
   snprintf(smbCfg.share, sizeof smbCfg.share, "%s", s);
   snprintf(smbCfg.user, sizeof smbCfg.user, "%s", u);
   snprintf(smbCfg.pass, sizeof smbCfg.pass, "%s", pw);
-  salvarSmb();
+  int ok = salvarSmb();
+  if (!ok) smbCfg = antes;
   DVR_DESTRAVA();
-  return 1;
+  return ok;
 }
 
 int dvr_smb_definir_campo(int campo, const char *val) {
@@ -685,14 +687,16 @@ int dvr_smb_definir_campo(int campo, const char *val) {
   const char *v = val ? val : "";
   DVR_TRAVA();
   carregarDados();
+  DvrSmbCfg antes = smbCfg;
   if (campo == 0) limparTab(smbCfg.host, sizeof smbCfg.host, v);
   else if (campo == 1) normalizarShare(v, smbCfg.share, sizeof smbCfg.share);
   else if (campo == 2) limparTab(smbCfg.user, sizeof smbCfg.user, v);
   else snprintf(smbCfg.pass, sizeof smbCfg.pass, "%s", v);
   smbCfg.configurado = (smbCfg.host[0] && smbCfg.share[0]) ? 1 : 0;
-  salvarSmb();
+  int ok = salvarSmb();
+  if (!ok) smbCfg = antes;
   DVR_DESTRAVA();
-  return 1;
+  return ok;
 }
 
 int dvr_smb_info(char *host, size_t nhost, char *share, size_t nshare,
