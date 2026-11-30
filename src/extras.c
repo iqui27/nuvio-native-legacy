@@ -935,28 +935,65 @@ static void *buscar(void *arg) {
   // PERSONAL SERVER (#617): watched flags and resume positions for episodes,
   // same thread as Trakt — no extra round trip when the index is already warm.
   if (parte != 1 && serie && ajustes_jellyfin_ligado()) {
-    SrvEp srv[512];
-    int k = servidores_episodios(id, srv, (int)(sizeof srv / sizeof *srv));
-    int i, w = 0;
+    SrvEp *srv = calloc(512, sizeof *srv);
+    int k = srv ? servidores_episodios(id, srv, 512) : 0;
     if (k > 0) {
-      for (i = 0; i < k && w < EX_EP_PROG_MAX; i++) {
+      struct { short t, e; int pct; } localProg[EX_EP_PROG_MAX];
+      int lw = 0;
+      for (int i = 0; i < k; i++) {
+        if (!pedidoAindaAtual(id)) break;
         if (srv[i].visto)
           vistoep_fonte_se_sessao(id, srv[i].temporada, srv[i].episodio, 1,
                                   srv[i].vistoMs, NULL, perfilSessao);
-        if (srv[i].retomadoTicks > 0 && srv[i].duracaoTicks > srv[i].retomadoTicks) {
+        else if (srv[i].desmarcado)
+          vistoep_fonte_se_sessao(id, srv[i].temporada, srv[i].episodio, 0,
+                                  srv[i].vistoMs > 0 ? srv[i].vistoMs : (long long)time(NULL) * 1000LL,
+                                  NULL, perfilSessao);
+        if (srv[i].retomadoTicks > 0 && srv[i].duracaoTicks > srv[i].retomadoTicks &&
+            !vistoep_estado(id, srv[i].temporada, srv[i].episodio) && lw < EX_EP_PROG_MAX) {
           int pct = (int)(srv[i].retomadoTicks * 100.0 / srv[i].duracaoTicks + 0.5);
           if (pct > 1 && pct < 98) {
-            epProg[w].t = srv[i].temporada;
-            epProg[w].e = srv[i].episodio;
-            epProg[w].pct = pct;
-            w++;
+            localProg[lw].t = srv[i].temporada;
+            localProg[lw].e = srv[i].episodio;
+            localProg[lw].pct = pct;
+            lw++;
           }
         }
       }
-      pthread_mutex_lock(&trava);
-      if (!strcmp(id, idPedido) && sessaoDoFioAtual()) { nEpProg = w; progressoPronto = 1; }
-      pthread_mutex_unlock(&trava);
+      if (pedidoAindaAtual(id)) {
+        pthread_mutex_lock(&trava);
+        if (!strcmp(id, idPedido) && sessaoDoFioAtual()) {
+          for (int i = 0; i < k; i++) {
+            int t = srv[i].temporada, ep = srv[i].episodio;
+            if (t > 0 && t < EX_VIS_T && ep > 0 && ep < EX_VIS_E) {
+              int est = vistoep_estado(id, t, ep);
+              if (est == 1) vistos[t][ep] = 1;
+              else if (srv[i].desmarcado && est == 0) vistos[t][ep] = 0;
+            }
+          }
+          for (int i = 0; i < lw; i++) {
+            int m;
+            for (m = 0; m < nEpProg; m++)
+              if (epProg[m].t == localProg[i].t && epProg[m].e == localProg[i].e) break;
+            if (m < nEpProg) epProg[m].pct = localProg[i].pct;
+            else if (nEpProg < EX_EP_PROG_MAX) {
+              epProg[nEpProg].t = localProg[i].t;
+              epProg[nEpProg].e = localProg[i].e;
+              epProg[nEpProg].pct = localProg[i].pct;
+              nEpProg++;
+            }
+          }
+          if (!temTrakt) {
+            epsVistos = vistoep_contar(id);
+            epsBase = epsVistos;
+          }
+          epsRev = vistoep_revisao();
+          progressoPronto = 1;
+        }
+        pthread_mutex_unlock(&trava);
+      }
     }
+    free(srv);
   }
 
   // O usuario ja abriu outro titulo. Nao gastar varias viagens opcionais com

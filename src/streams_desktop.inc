@@ -1,11 +1,32 @@
-// Approved Mac Sources core. Data, filtering, focus, details and playback stay shared.
+// Approved Desktop Sources core (macOS, Linux & Windows). Data, filtering, focus, details and playback stay shared.
+#ifndef NV_DESKTOP_NATIVE_CONTROLS
+typedef struct {
+  float x, y, w, h;
+  int action, selected, enabled, kind; // 0 push, 1 filter, 2 close, 3 primary
+  char title[160];
+} DesktopSourceControl;
+static inline unsigned desktop_native_sources(const DesktopSourceControl *controls, int count,
+                                              void (*activate)(int), float x, float y, float w, float h,
+                                              float scale, float alpha) {
+  (void)controls; (void)count; (void)activate; (void)x; (void)y; (void)w; (void)h; (void)scale; (void)alpha;
+  return 0;
+}
+#endif
 static void folhaDesktopAcao(int action) {
   if(action==200) { aberta=0; menu_ir(MENU_FONTES); return; }
   if(action>=100) { ponteiroFolhaFiltro(action-101,0); return; }
   ponteiroFolhaBotao(action,0);
+  if(botaoDe(action)==BT_RECARREGAR_FONTE) {
+    if(recarregarFontePode() && player_recarregar_fonte(recarregarFonteContexto)) {
+      escolha=-1; recarregar=0; aberta=0;
+    }
+    return;
+  }
   SDL_Event event={0}; event.type=SDL_KEYDOWN; event.key.keysym.sym=SDLK_RETURN;
   stream_folha_evento(&event);
 }
+static void folhaDesktopBotaoClick(int i, int b) { (void)b; folhaDesktopAcao(i); }
+static void folhaDesktopDetalhe(int i, int b) { (void)b; if (i >= 0 && i < n) detalheAbrir(&lista[i]); }
 static void folhaDesktopGerenciar(int a,int b) { (void)a;(void)b;folhaDesktopAcao(200); }
 // pary < .5 draws a continuous decorative border, outside the focus-ring heuristic.
 static void folhaDesktopBorda(GfxRect r,float radius,float width,float alpha) {
@@ -21,19 +42,26 @@ static void folhaDesktopTag(const char *name,float *x,float y,float right,float 
   *x+=w+22;
 }
 static void folhaDesktopLinha(const Stream *s,int i,GfxRect r,int sel,float a,Uint32 now) {
-  const float x=r.x+24,right=r.x+r.w-24;
-  char provider[220],size[40]="",title[240],ep[64];
+  (void)now;
+  const float x=r.x+24,right=r.x+r.w-24,cw=right-x;
+  char provider[220],gb[24]="",size[40]="",title[240],ep[64];
   legendaProvedor(s,provider,sizeof provider);
   if(i==melhorFolha && nFiltrados()>1) {
     size_t len=strlen(provider);snprintf(provider+len,sizeof provider-len," · %s",i18n("Escolha automática"));
   }
-  unsigned long long mb=tamanhoMBFonte(s);
-  if(mb) { snprintf(size,sizeof size,"%.1f GB",mb/1024.0);plrui_decimal(size); }
+  if(formatarGBFonte(s,gb,sizeof gb)) snprintf(size,sizeof size,"%s GB",gb);
   gfx_cor(r,28/r.h,sel?.15f:.085f,sel?.16f:.09f,sel?.18f:.10f,(sel?.90f:.68f)*a);
   folhaDesktopBorda(r,28/r.h,1.2f,(sel?.38f:.25f)*a);
   TxtLinha sz=txt_linha(TXT_PG_FIM,size,164,165,168,255);
+  float infoPad=sel?34.0f:0.0f;
   txt_desenhar_alpha(sz,right-sz.w,r.y+16,a);
-  txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,provider,164,165,168,255,r.w-80-sz.w),x,r.y+16,a);
+  if(sel) {
+    GfxRect ir={right-sz.w-28,r.y+12,24,24};
+    gfx_icone((GfxRect){ir.x+3,ir.y+3,18,18},"aj_info",.75f,.75f,.75f,a);
+    if(aberta && anim>.5f && !detAberto && !ptAberto)
+      ponteiro_alvo(ir.x-4,ir.y-4,ir.w+8,ir.h+8,NULL,folhaDesktopDetalhe,i,0);
+  }
+  txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,provider,164,165,168,255,r.w-80-sz.w-infoPad),x,r.y+16,a);
   float cy=r.y+54;
   if(temMarca(i,automaticaDaFolha()) && (i==atual || i==preferida || fitPesada(i) || s->foraCache || stream_vod_falhou_ha(i)>=0)) {
     const char *mark=i==atual?"Reproduzindo agora":i==preferida?"Sua escolha anterior":fitPesada(i)?"Acima da conexão":s->foraCache?"Fora do cache":"Indisponível";
@@ -46,8 +74,20 @@ static void folhaDesktopLinha(const Stream *s,int i,GfxRect r,int sel,float a,Ui
     char shortEp[80];snprintf(shortEp,sizeof shortEp," · T%d:E%d",atoi(c1+1),atoi(c2+1));
     size_t len=strlen(title);snprintf(title+len,sizeof title-len,"%s%s%s",shortEp,item&&item->nomeEpisodio[0]?" · ":"",item?item->nomeEpisodio:"");
   }
+  float expanded=sel?abreFoco:0;
   if(ajustes_fonte_texto_addon()) {
-    blocoAddon(s,x,cy,right-x,sel?235:215,a);
+    float top=blocoAddon(s,x,cy,cw,sel?235:215,a);
+    cy+=top;
+    float fitH=expanded>.02f ? fitLinhas(i)*FOLHA_FIT_H : 0;
+    float fH=desenharFaixas(s,x,cy,cw,sel,a);
+    cy+=fH;
+    addonSelos(s,x,cy+4,cw,sel,a);
+    cy+=FOLHA_ADDON_SELOS;
+    if(expanded>.02f && fitH>0) {
+      char line[160],line2[128];fitTexto2(i,line,sizeof line,line2,sizeof line2);
+      if(line[0]) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,line,160,160,158,255,cw),x,cy,a*expanded);
+      if(line2[0]) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,line2,160,160,158,255,cw),x,cy+FOLHA_FIT_H,a*expanded);
+    }
     return;
   }
   const CatItem *item=ajustes_fonte_texto_logo() && itemFolha>=0?cat_item(itemFolha):NULL;
@@ -55,9 +95,9 @@ static void folhaDesktopLinha(const Stream *s,int i,GfxRect r,int sel,float a,Ui
   GLuint logo=logoURL?tex_obter_larg_qualquer(logoURL,FOLHA_LOGO_W):0;
   float aspect=logoURL?tex_aspecto(logoURL):0;
   if(logo && aspect>.01f) {
-    float h=40,w=fminf(right-x,h*aspect);h=w/aspect;
+    float h=40,w=fminf(cw,h*aspect);h=w/aspect;
     gfx_rect((GfxRect){x,cy,w,h},logo,tex_marca_escura(logoURL)?GFX_MARCA:GFX_TEXTO,0,0,0,0,1,1,1,a);
-  } else txt_desenhar_alpha(txt_linha_corta(TXT_CALLOUT,title,243,242,239,255,right-x),x,cy,a);
+  } else txt_desenhar_alpha(txt_linha_corta(TXT_CALLOUT,title,243,242,239,255,cw),x,cy,a);
   cy+=48;
   float tx=x;
   char res[16],range[16];int hdr;
@@ -79,15 +119,47 @@ static void folhaDesktopLinha(const Stream *s,int i,GfxRect r,int sel,float a,Ui
   if(extra) badges_desenhar_tom(extra,tx,cy,right-tx,20,.85f,.85f,.85f,a);
   }
   cy+=FOLHA_SELO_H+12;
-  cy+=desenharFaixas(s,x,cy,right-x,sel,a);
-  float expanded=sel?abreFoco:0;
+  cy+=desenharFaixas(s,x,cy,cw,sel,a);
   if(expanded>.02f) {
-    float aw=FOLHA_W-FOLHA_PAD_E-FOLHA_PAD_D-2*FOLHA_TXT;
-    const char *file=arquivoFolha(s,aw);
-    if(file[0]) { arquivoDesenhar(file,x,cy,aw,a*expanded);cy+=arquivoAltura(file,aw); }
+    const char *file=arquivoFolha(s,cw);
+    if(file[0]) { arquivoDesenhar(file,x,cy,cw,a*expanded);cy+=arquivoAltura(file,cw); }
     char line[160],line2[128];fitTexto2(i,line,sizeof line,line2,sizeof line2);
-    if(line[0]) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,line,160,160,158,255,right-x),x,cy,a*expanded);
-    if(line2[0]) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,line2,160,160,158,255,right-x),x,cy+FOLHA_FIT_H,a*expanded);
+    if(line[0]) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,line,160,160,158,255,cw),x,cy,a*expanded);
+    if(line2[0]) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,line2,160,160,158,255,cw),x,cy+FOLHA_FIT_H,a*expanded);
+  }
+}
+static void folhaDesktopDesenharControles(const DesktopSourceControl *controls,int count,GfxRect panel,float alpha) {
+  float ar,ag,ab; ajustes_acento(&ar,&ag,&ab);
+  for(int k=0;k<count;k++) {
+    const DesktopSourceControl *c=&controls[k];
+    GfxRect cr={panel.x+c->x,panel.y+c->y,c->w,c->h};
+    int foc=(c->action>=100 && c->action-101==filtro && grupo==0) ||
+            (c->action<100 && grupo==-1 && foco==c->action);
+    float rad=fminf(.5f,12.0f/fmaxf(1,cr.h));
+    float ca=c->enabled?alpha:alpha*.38f;
+    if(c->kind==3) {
+      if(foc) gfx_cor(cr,rad,ar,ag,ab,ca);
+      else gfx_cor(cr,rad,ar,ag,ab,.24f*ca);
+      folhaDesktopBorda(cr,rad,1.0f,.38f*ca);
+    } else if(foc) {
+      gfx_cor(cr,rad,ar,ag,ab,ca);
+    } else if(c->selected) {
+      gfx_cor(cr,rad,ar,ag,ab,.22f*ca);
+    } else {
+      gfx_cor(cr,rad,1,1,1,.08f*ca);
+    }
+    if(c->kind==2) {
+      float g=cr.h*.52f;
+      int fg=foc?ajustes_tinta_foco():235;
+      gfx_icone((GfxRect){cr.x+(cr.w-g)*.5f,cr.y+(cr.h-g)*.5f,g,g},"aj_x",fg/255.f,fg/255.f,fg/255.f,ca);
+    } else {
+      int tc=foc?ajustes_tinta_foco():c->selected?(int)(ar*255):c->kind==3?245:225;
+      int tr_=foc?tc:c->selected?(int)(ar*255):tc;
+      int tg_=foc?tc:c->selected?(int)(ag*255):tc;
+      int tb_=foc?tc:c->selected?(int)(ab*255):tc;
+      TxtLinha tl=txt_linha_corta(TXT_HERO_META,c->title,tr_,tg_,tb_,255,fmaxf(20,cr.w-16));
+      txt_desenhar_alpha(tl,cr.x+(cr.w-tl.w)*.5f,cr.y+(cr.h-tl.h)*.5f,ca);
+    }
   }
 }
 static void folhaDesktopDesenhar(Uint32 now) {
@@ -111,21 +183,40 @@ static void folhaDesktopDesenhar(Uint32 now) {
   plrui_kicker(contexto[0]?contexto:nomeFolha,x,panel.y+38,243,242,239,anim*.55f);
   txt_desenhar_alpha(txt_linha(TXT_ILHA_TITULO,"Fontes",243,242,239,255),x,panel.y+74,anim);
   DesktopSourceControl controls[32]={0};int count=0;
-  float filterX=42,extraX=42;
+  float filterX=42,available=panel.w-84;
+  float manageW=fmaxf(184.0f,fminf(240.0f,(float)txt_linha(TXT_HERO_META,i18n("Gerenciar add-ons"),255,255,255,255).w+36.0f));
+  float footerRight=panel.w-42.0f-manageW-12.0f;
+  float extraX=42.0f, extraRowY=panel.h-74.0f;
   for(int i=0;i<nBotoes() && count<16;i++) {
     int b=botaoDe(i),filter=b==BT_SO_MP4 || b==BT_CACHE || b==BT_DUB;
+    const char *label=b==BT_RECARREGAR?i18n("Atualizar fontes"):b==BT_FECHAR?i18n("Fechar")
+                     :b==BT_RECARREGAR_FONTE?i18n("Recarregar vídeo")
+                     :rotuloBotaoCurto(b)?rotuloBotaoCurto(b):i18n("Recarregar");
+    float lw=(float)txt_linha(TXT_HERO_META,label,255,255,255,255).w;
     DesktopSourceControl *c=&controls[count++];
     c->action=i;c->enabled=ptr && (b!=BT_RECARREGAR_FONTE || recarregarFontePode());c->selected=botaoLigado(b);
-    c->x=filter?filterX:b==BT_FECHAR?panel.w-68:b==BT_RECARREGAR?panel.w-248:extraX;
-    c->y=filter?148:b==BT_FECHAR?36:b==BT_RECARREGAR?78:panel.h-68;
-    c->w=b==BT_FECHAR?32:filter?150:b==BT_RECARREGAR?120:160;c->h=filter?42:32;
     c->kind=filter?1:b==BT_FECHAR?2:0;
-    snprintf(c->title,sizeof c->title,"%s",i18n(b==BT_RECARREGAR?"Atualizar":b==BT_FECHAR?"Fechar":rotuloBotao(b)?rotuloBotao(b):"Recarregar"));
-    if(filter) filterX+=c->w+18;else if(b!=BT_FECHAR && b!=BT_RECARREGAR) extraX+=c->w+12;
-    if(ptr) ponteiro_alvo(panel.x+c->x,panel.y+c->y,c->w,c->h,ponteiroFolhaBotao,NULL,i,0);
+    snprintf(c->title,sizeof c->title,"%s",label);
+    if(filter) {
+      c->w=fmaxf(136.0f,lw+32.0f); c->h=40.0f; c->x=filterX; c->y=148.0f;
+      filterX+=c->w+14.0f;
+    } else if(b==BT_FECHAR) {
+      c->w=34.0f; c->h=34.0f; c->x=panel.w-68.0f; c->y=34.0f;
+    } else if(b==BT_RECARREGAR) {
+      c->w=fmaxf(148.0f,lw+28.0f); c->h=36.0f; c->x=panel.w-42.0f-c->w; c->y=78.0f;
+    } else {
+      float cw=fminf(fmaxf(124.0f,lw+26.0f),fmaxf(124.0f,footerRight-42.0f));
+      if(extraX>42.0f && extraX+cw>footerRight) {
+        /* Keep extra footer buttons on a single clean baseline by scaling into available span. */
+        cw=fmaxf(96.0f,footerRight-extraX);
+      }
+      c->x=extraX; c->y=extraRowY; c->w=cw; c->h=38.0f;
+      extraX+=c->w+10.0f;
+    }
+    if(ptr) ponteiro_alvo(panel.x+c->x,panel.y+c->y,c->w,c->h,ponteiroFolhaBotao,folhaDesktopBotaoClick,i,0);
   }
   folhaDados();
-  float tabX=42,available=panel.w-84;
+  float tabX=42;
   int tabs=nProvedores+1;
   float tabW=fminf(250,(available-18*(tabs-1))/tabs);
   // Overflow providers retain the shared keyboard selection; show the selected range.
@@ -141,17 +232,18 @@ static void folhaDesktopDesenhar(Uint32 now) {
     tabX+=tabW+18;
   }
   DesktopSourceControl *manage=&controls[count++];
-  manage->x=extraX;manage->y=panel.h-86;manage->w=192;manage->h=46;
+  manage->x=panel.w-42.0f-manageW;manage->y=extraRowY;manage->w=manageW;manage->h=38.0f;
   manage->action=200;manage->enabled=ptr;manage->kind=3;snprintf(manage->title,sizeof manage->title,"%s",i18n("Gerenciar add-ons"));
   if(ptr) ponteiro_alvo(panel.x+manage->x,panel.y+manage->y,manage->w,manage->h,NULL,folhaDesktopGerenciar,0,0);
   unsigned native=desktop_native_sources(controls,count,folhaDesktopAcao,panel.x,panel.y,panel.w,panel.h,
                                         gfx_escala(),anim);
   if(native) gfx_rect(panel,native,GFX_TEXTO,0,0,0,0,1,1,1,anim);
+  else folhaDesktopDesenharControles(controls,count,panel,anim);
   const char *hint=fraseDicaChips();
   if(hint) {
     GfxRect r={x,FOLHA_TOPO-folhaDica+4,w,folhaDica-6};
     txt_bloco(TXT_HERO_META,hint,190,190,188,r.x,r.y,r.w,28,anim,0);
-    if(ptr) ponteiro_alvo(r.x,r.y,r.w,r.h,ponteiroFolhaDica,NULL,0,0);
+    if(ptr) ponteiro_alvo(r.x,r.y,r.w,r.h,ponteiroFolhaDica,ponteiroFolhaDicaClick,0,0);
   }
   if(folhaSala>0) stream_folha_sala_desenhar(x,FOLHA_TOPO-folhaSala,w,anim);
   int automatic=automaticaDaFolha();melhorFolha=automaticoDaFolhaModo();montar(automatic);
@@ -197,7 +289,7 @@ static void folhaDesktopDesenhar(Uint32 now) {
     float h=areaLista()*fminf(1,areaLista()/alturaTotal),travel=areaLista()-h;
     gfx_cor((GfxRect){right+18,FOLHA_TOPO+travel*fmaxf(0,fminf(1,rolagem/fmaxf(1,alturaTotal-areaLista()))),6,h},.5f,.75f,.75f,.74f,anim*.65f);
   }
-  if(temServidor()) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,"A cópia do seu servidor aparece primeiro quando disponível.",150,153,162,255,w),x,folhaBase+12,anim);
+  if(temServidor()) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,"A cópia do seu servidor aparece primeiro quando disponível.",150,153,162,255,w),x,folhaBase+8,anim);
   if(detAnim>.01f) desenhaDetalhe(panel.x,panel.w,aberta);
   if(ptAnim>.01f) desenhaPartes(panel.x,panel.w,aberta&&ptAberto,now);
 }
