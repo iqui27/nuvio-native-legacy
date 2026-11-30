@@ -46,9 +46,31 @@
 #define COMP_WS_OUT_CAP 8
 
 static void copiar_str(char *dst, size_t n, const char *src) {
+  size_t len;
   if (!dst || n == 0) return;
   if (!src) { dst[0] = '\0'; return; }
-  snprintf(dst, n, "%s", src);
+  len = strlen(src);
+  if (len >= n) len = n - 1;
+  if (len > 0) memcpy(dst, src, len);
+  dst[len] = '\0';
+}
+
+static int clamp_int_num(double v, int lo, int hi, int def) {
+  if (!(v == v)) return def;
+  if (v <= (double)lo) return lo;
+  if (v >= (double)hi) return hi;
+  return (int)v;
+}
+
+static const char *motivo_seguro(const char *motivo) {
+  size_t i;
+  if (!motivo || !motivo[0]) return COMP_MOTIVO_BUSCA;
+  for (i = 0; motivo[i]; i++) {
+    unsigned char c = (unsigned char)motivo[i];
+    if (i >= 31 || !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
+      return COMP_MOTIVO_BUSCA;
+  }
+  return motivo;
 }
 
 #ifndef COMP_MOTOR_PURO
@@ -203,8 +225,24 @@ static void sanitizar_estado_copia(const CompEstadoTela *in, CompEstadoTela *out
     out->salaCod[0] = '\0';
     out->salaMembros = 0;
     out->salaMax = 0;
-  } else if (!out->tela[0]) {
-    copiar_str(out->tela, sizeof out->tela, "home");
+    out->grupoCod[0] = '\0';
+    out->grupoFase[0] = '\0';
+    out->grupoVencedor[0] = '\0';
+    out->grupoMembros = 0;
+    out->grupoProntos = 0;
+    out->resenhaImdb[0] = '\0';
+    out->resenhaNota10 = 0;
+    out->resenhaSpoiler = 0;
+    out->resenhaLinkLb[0] = '\0';
+    out->diarioTotal = 0;
+  } else {
+    if (!out->tela[0]) copiar_str(out->tela, sizeof out->tela, "home");
+    if (out->grupoMembros < 0) out->grupoMembros = 0;
+    if (out->grupoProntos < 0) out->grupoProntos = 0;
+    if (out->resenhaNota10 < 0) out->resenhaNota10 = 0;
+    if (out->resenhaNota10 > 10) out->resenhaNota10 = 10;
+    out->resenhaSpoiler = out->resenhaSpoiler ? 1 : 0;
+    if (out->diarioTotal < 0) out->diarioTotal = 0;
   }
 }
 
@@ -219,6 +257,11 @@ static int estados_discretos_iguais(const CompEstadoTela *a, const CompEstadoTel
          a->trava == b->trava &&
          a->salaMembros == b->salaMembros &&
          a->salaMax == b->salaMax &&
+         a->grupoMembros == b->grupoMembros &&
+         a->grupoProntos == b->grupoProntos &&
+         a->resenhaNota10 == b->resenhaNota10 &&
+         a->resenhaSpoiler == b->resenhaSpoiler &&
+         a->diarioTotal == b->diarioTotal &&
          strcmp(a->tela, b->tela) == 0 &&
          strcmp(a->perfilNome, b->perfilNome) == 0 &&
          strcmp(a->consulta, b->consulta) == 0 &&
@@ -229,7 +272,12 @@ static int estados_discretos_iguais(const CompEstadoTela *a, const CompEstadoTel
          strcmp(a->legenda, b->legenda) == 0 &&
          strcmp(a->audio, b->audio) == 0 &&
          strcmp(a->salaId, b->salaId) == 0 &&
-         strcmp(a->salaCod, b->salaCod) == 0;
+         strcmp(a->salaCod, b->salaCod) == 0 &&
+         strcmp(a->grupoCod, b->grupoCod) == 0 &&
+         strcmp(a->grupoFase, b->grupoFase) == 0 &&
+         strcmp(a->grupoVencedor, b->grupoVencedor) == 0 &&
+         strcmp(a->resenhaImdb, b->resenhaImdb) == 0 &&
+         strcmp(a->resenhaLinkLb, b->resenhaLinkLb) == 0;
 }
 
 void comp_motor_iniciar(CompMotor *m, uint32_t semente) {
@@ -338,6 +386,16 @@ int comp_motor_gerar_estado_json(CompMotor *m, char *dst, size_t n) {
   jsw_cs(&w, "salaCod", pub.salaCod);
   jsw_ci(&w, "salaMembros", pub.salaMembros);
   jsw_ci(&w, "salaMax", pub.salaMax);
+  jsw_cs(&w, "grupoCod", pub.grupoCod);
+  jsw_cs(&w, "grupoFase", pub.grupoFase);
+  jsw_cs(&w, "grupoVencedor", pub.grupoVencedor);
+  jsw_ci(&w, "grupoMembros", pub.grupoMembros);
+  jsw_ci(&w, "grupoProntos", pub.grupoProntos);
+  jsw_cs(&w, "resenhaImdb", pub.resenhaImdb);
+  jsw_ci(&w, "resenhaNota10", pub.resenhaNota10);
+  jsw_ci(&w, "resenhaSpoiler", pub.resenhaSpoiler ? 1 : 0);
+  jsw_cs(&w, "resenhaLinkLb", pub.resenhaLinkLb);
+  jsw_ci(&w, "diarioTotal", pub.diarioTotal);
   jsw_obj_fim(&w);
   txt = jsw_texto_final(&w);
   if (!txt || strlen(txt) >= n) {
@@ -386,7 +444,7 @@ int comp_motor_gerar_revogar_json(const char *celId, char *dst, size_t n) {
 int comp_motor_gerar_chamar_json(const char *celId, const char *motivo, char *dst, size_t n) {
   Jsw w;
   const char *txt;
-  const char *m = (motivo && motivo[0]) ? motivo : "chamar_busca";
+  const char *m = motivo_seguro(motivo);
   if (!dst || n == 0) return 0;
   jsw_iniciar(&w);
   jsw_obj_ini(&w);
@@ -420,6 +478,62 @@ int comp_motor_gerar_sala_bilhete_json(const char *salaId, const char *codigoCel
   return 1;
 }
 
+static const char *cmd_op_str(CompCmdTipo tipo) {
+  switch (tipo) {
+    case COMP_CMD_PLAY: return "play";
+    case COMP_CMD_PAUSA: return "pausa";
+    case COMP_CMD_SEEK_REL: return "seek_rel";
+    case COMP_CMD_SEEK: return "seek";
+    case COMP_CMD_LEGENDA: return "legenda";
+    case COMP_CMD_AUDIO: return "audio";
+    case COMP_CMD_ASSISTIR: return "assistir";
+    case COMP_CMD_SALVAR: return "salvar";
+    case COMP_CMD_ABRIR_BUSCA: return "abrir_busca";
+    case COMP_CMD_PEDIR_SALA: return "pedir_sala";
+    case COMP_CMD_GRUPO_VOTAR: return "grupo_votar";
+    case COMP_CMD_GRUPO_ABRIR_SALA: return "grupo_abrir_sala";
+    case COMP_CMD_RESENHA_ATUALIZADA: return "resenha_atualizada";
+    case COMP_CMD_DIARIO_ATUALIZADO: return "diario_atualizado";
+    case COMP_CMD_NENHUM:
+    default:
+      return NULL;
+  }
+}
+
+int comp_motor_gerar_cmd_json(const CompCmd *cmd, uint32_t geracao, char *dst, size_t n) {
+  Jsw w;
+  const char *op;
+  const char *txt;
+  if (!cmd || !dst || n == 0 || geracao == 0u) return 0;
+  op = cmd_op_str(cmd->tipo);
+  if (!op) return 0;
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  jsw_cs(&w, "t", "cmd");
+  jsw_ci(&w, "geracao", (long long)geracao);
+  jsw_cs(&w, "op", op);
+  if (cmd->delta != 0) jsw_ci(&w, "delta", cmd->delta);
+  if (cmd->pos != 0) jsw_ci(&w, "pos", cmd->pos);
+  if (cmd->valor[0]) jsw_cs(&w, "valor", cmd->valor);
+  if (cmd->imdb[0]) jsw_cs(&w, "imdb", cmd->imdb);
+  if (cmd->salaId[0]) jsw_cs(&w, "salaId", cmd->salaId);
+  if (cmd->celId[0]) jsw_cs(&w, "celId", cmd->celId);
+  if (cmd->celNome[0]) jsw_cs(&w, "celNome", cmd->celNome);
+  if (cmd->tipo == COMP_CMD_RESENHA_ATUALIZADA || cmd->nota10 > 0)
+    jsw_ci(&w, "nota10", clamp_int_num((double)cmd->nota10, 0, 10, 0));
+  if (cmd->tipo == COMP_CMD_RESENHA_ATUALIZADA || cmd->spoiler != 0)
+    jsw_ci(&w, "spoiler", cmd->spoiler ? 1 : 0);
+  if (cmd->tipo == COMP_CMD_DIARIO_ATUALIZADO || cmd->total > 0)
+    jsw_ci(&w, "diarioTotal", cmd->total < 0 ? 0 : cmd->total);
+  if (cmd->linkLb[0]) jsw_cs(&w, "linkLb", cmd->linkLb);
+  jsw_obj_fim(&w);
+  txt = jsw_texto_final(&w);
+  if (!txt || strlen(txt) >= n) { jsw_livre(&w); return 0; }
+  copiar_str(dst, n, txt);
+  jsw_livre(&w);
+  return 1;
+}
+
 static CompCmdTipo mapear_cmd_op(const char *op) {
   if (!op || !op[0]) return COMP_CMD_NENHUM;
   if (strcmp(op, "play") == 0) return COMP_CMD_PLAY;
@@ -432,6 +546,10 @@ static CompCmdTipo mapear_cmd_op(const char *op) {
   if (strcmp(op, "salvar") == 0) return COMP_CMD_SALVAR;
   if (strcmp(op, "abrir_busca") == 0) return COMP_CMD_ABRIR_BUSCA;
   if (strcmp(op, "pedir_sala") == 0) return COMP_CMD_PEDIR_SALA;
+  if (strcmp(op, "grupo_votar") == 0) return COMP_CMD_GRUPO_VOTAR;
+  if (strcmp(op, "grupo_abrir_sala") == 0) return COMP_CMD_GRUPO_ABRIR_SALA;
+  if (strcmp(op, "resenha_atualizada") == 0) return COMP_CMD_RESENHA_ATUALIZADA;
+  if (strcmp(op, "diario_atualizado") == 0) return COMP_CMD_DIARIO_ATUALIZADO;
   return COMP_CMD_NENHUM;
 }
 
@@ -442,10 +560,10 @@ static int processar_ws_presenca(CompMotor *m, const char *ini, const char *fim)
 
   if (js_tem(ini, fim, "geracao")) {
     double g = js_num(ini, fim, "geracao", -1.0);
-    if (g < 1.0 || (uint32_t)g != m->geracao) return 0;
+    if (!(g == g) || g < 1.0 || g > 4294967295.0 || (uint32_t)g != m->geracao) return 0;
   }
 
-  con = (int)js_num(ini, fim, "conectados", -1.0);
+  con = clamp_int_num(js_num(ini, fim, "conectados", -1.0), -1, COMP_MAX_DISPOSITIVOS * 4, -1);
   js_texto_raiz_em(ini, fim, "focoCelId", fId, sizeof fId);
   js_texto_raiz_em(ini, fim, "focoNome", fNome, sizeof fNome);
 
@@ -558,7 +676,7 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
     char q[COMP_CONSULTA_MAX] = {0};
     if (m->restrito) return 0;
     g = js_num(ini, fim, "geracao", -1.0);
-    if (g < 1.0 || (uint32_t)g != m->geracao) return 0;
+    if (!(g == g) || g < 1.0 || g > 4294967295.0 || (uint32_t)g != m->geracao) return 0;
     js_texto_raiz_em(ini, fim, "celId", cId, sizeof cId);
     js_texto_raiz_em(ini, fim, "celNome", cNome, sizeof cNome);
     js_texto_raiz_em(ini, fim, "q", q, sizeof q);
@@ -581,18 +699,59 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
     CompCmd c;
     if (m->restrito) return 0;
     g = js_num(ini, fim, "geracao", -1.0);
-    if (g < 1.0 || (uint32_t)g != m->geracao) return 0;
+    if (!(g == g) || g < 1.0 || g > 4294967295.0 || (uint32_t)g != m->geracao) return 0;
     js_texto_raiz_em(ini, fim, "op", opStr, sizeof opStr);
     memset(&c, 0, sizeof c);
     c.tipo = mapear_cmd_op(opStr);
     if (c.tipo == COMP_CMD_NENHUM) return 0;
-    c.delta = (int)js_num(ini, fim, "delta", 0.0);
-    c.pos = (int)js_num(ini, fim, "pos", 0.0);
+    c.delta = clamp_int_num(js_num(ini, fim, "delta", 0.0), -86400, 86400, 0);
+    c.pos = clamp_int_num(js_num(ini, fim, "pos", 0.0), 0, 86400, 0);
     js_texto_raiz_em(ini, fim, "valor", c.valor, sizeof c.valor);
     js_texto_raiz_em(ini, fim, "imdb", c.imdb, sizeof c.imdb);
     js_texto_raiz_em(ini, fim, "salaId", c.salaId, sizeof c.salaId);
+    if (!c.salaId[0] &&
+        (c.tipo == COMP_CMD_GRUPO_VOTAR || c.tipo == COMP_CMD_GRUPO_ABRIR_SALA)) {
+      js_texto_raiz_em(ini, fim, "grupoCod", c.salaId, sizeof c.salaId);
+      if (!c.salaId[0])
+        js_texto_raiz_em(ini, fim, "codigo", c.salaId, sizeof c.salaId);
+    }
     js_texto_raiz_em(ini, fim, "celId", c.celId, sizeof c.celId);
     js_texto_raiz_em(ini, fim, "celNome", c.celNome, sizeof c.celNome);
+    js_texto_raiz_em(ini, fim, "linkLb", c.linkLb, sizeof c.linkLb);
+
+    if (c.tipo == COMP_CMD_RESENHA_ATUALIZADA && !c.linkLb[0] &&
+        strncmp(c.valor, "https://", 8) == 0) {
+      copiar_str(c.linkLb, sizeof c.linkLb, c.valor);
+    }
+    if (!c.valor[0] && c.linkLb[0] && strlen(c.linkLb) < sizeof c.valor)
+      copiar_str(c.valor, sizeof c.valor, c.linkLb);
+
+    if (c.tipo == COMP_CMD_GRUPO_VOTAR) {
+      if (!c.valor[0])
+        js_texto_raiz_em(ini, fim, "voto", c.valor, sizeof c.valor);
+      if (c.delta == 0 && js_tem(ini, fim, "voto"))
+        c.delta = clamp_int_num(js_num(ini, fim, "voto", 0.0), -1, 2, 0);
+    }
+
+    if (js_tem(ini, fim, "nota10"))
+      c.nota10 = clamp_int_num(js_num(ini, fim, "nota10", 0.0), 0, 10, 0);
+    else if (c.tipo == COMP_CMD_RESENHA_ATUALIZADA && js_tem(ini, fim, "pos"))
+      c.nota10 = clamp_int_num((double)c.pos, 0, 10, 0);
+
+    if (js_tem(ini, fim, "spoiler"))
+      c.spoiler = js_num(ini, fim, "spoiler", 0.0) != 0.0 ? 1 : 0;
+    else if (c.tipo == COMP_CMD_RESENHA_ATUALIZADA && js_tem(ini, fim, "delta"))
+      c.spoiler = c.delta != 0 ? 1 : 0;
+
+    if (js_tem(ini, fim, "diarioTotal"))
+      c.total = clamp_int_num(js_num(ini, fim, "diarioTotal", 0.0), 0, 1000000, 0);
+    else if (js_tem(ini, fim, "total"))
+      c.total = clamp_int_num(js_num(ini, fim, "total", 0.0), 0, 1000000, 0);
+    else if (js_tem(ini, fim, "totalTitulos"))
+      c.total = clamp_int_num(js_num(ini, fim, "totalTitulos", 0.0), 0, 1000000, 0);
+    else if (c.tipo == COMP_CMD_DIARIO_ATUALIZADO && js_tem(ini, fim, "pos"))
+      c.total = clamp_int_num((double)c.pos, 0, 1000000, 0);
+
     push_cmd_motor(m, &c);
     return 1;
   }
@@ -600,7 +759,7 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
   if (strcmp(tipo, "push_resultado") == 0) {
     int disparar = js_num(ini, fim, "dispararPush", 0.0) ? 1 : 0;
     int suprimido = js_num(ini, fim, "suprimido", 0.0) ? 1 : 0;
-    int envWs = (int)js_num(ini, fim, "enviadosWs", 0.0);
+    int envWs = clamp_int_num(js_num(ini, fim, "enviadosWs", 0.0), 0, 1000, 0);
     if (disparar) {
       char cId[COMP_ID_MAX] = {0}, mot[32] = {0};
       js_texto_raiz_em(ini, fim, "celId", cId, sizeof cId);
@@ -608,7 +767,7 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
       m->pushPend.ativo = 1;
       copiar_str(m->pushPend.celId, sizeof m->pushPend.celId, cId);
       copiar_str(m->pushPend.motivo, sizeof m->pushPend.motivo,
-                 mot[0] ? mot : "chamar_busca");
+                 motivo_seguro(mot));
     } else if (suprimido || envWs > 0) {
       push_aviso_motor(m, i18n("Aviso enviado para o celular."));
     }
@@ -864,6 +1023,22 @@ static struct {
   int             reqN;
   CompHttpResp    resps[COMP_HTTP_CAP];
   int             respN;
+
+  int             grupoDefAtivo;
+  char            grupoCodDef[COMP_CODIGO_MAX];
+  char            grupoFaseDef[COMP_TELA_MAX];
+  char            grupoVencedorDef[COMP_TITULO_MAX];
+  int             grupoMembrosDef;
+  int             grupoProntosDef;
+
+  int             resenhaDefAtivo;
+  char            resenhaImdbDef[COMP_IMDB_MAX];
+  int             resenhaNota10Def;
+  int             resenhaSpoilerDef;
+  char            resenhaLinkLbDef[COMP_URL_MAX];
+
+  int             diarioDefAtivo;
+  int             diarioTotalDef;
 } G;
 
 static const char *nome_tv_padrao(void) {
@@ -1403,6 +1578,34 @@ int companion_disponivel(void) {
   return sessao_logada() || recomenda_ativo();
 }
 
+static void montar_corpo_push_locked(const char *celId, const char *motivo,
+                                     char *dst, size_t n) {
+  Jsw w;
+  const char *txt;
+  if (!dst || n == 0) return;
+  dst[0] = '\0';
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  jsw_cs(&w, "tvId", G.tvId);
+  if (celId && celId[0]) jsw_cs(&w, "celId", celId);
+  jsw_cs(&w, "motivo", motivo_seguro(motivo));
+  if (!G.motor.restrito) {
+    const char *tit = G.motor.estado.titulo[0]
+                          ? G.motor.estado.titulo
+                          : G.motor.estado.grupoVencedor;
+    if (G.motor.estado.perfilNome[0])
+      jsw_cs(&w, "perfilNome", G.motor.estado.perfilNome);
+    if (tit[0])
+      jsw_cs(&w, "titulo", tit);
+    if (G.motor.estado.grupoCod[0])
+      jsw_cs(&w, "grupoCod", G.motor.estado.grupoCod);
+  }
+  jsw_obj_fim(&w);
+  txt = jsw_texto_final(&w);
+  if (txt) copiar_str(dst, n, txt);
+  jsw_livre(&w);
+}
+
 void companion_atualizar(uint32_t agora) {
   if (!G.iniciado) return;
 
@@ -1455,7 +1658,7 @@ void companion_atualizar(uint32_t agora) {
         G.wsOutN--;
       }
       if (G.motor.estadoSujo) {
-        char json[1536];
+        char json[4096];
         if (comp_motor_gerar_estado_json(&G.motor, json, sizeof json))
           dws_enviar(G.ws, json);
       }
@@ -1486,27 +1689,11 @@ void companion_atualizar(uint32_t agora) {
       if (base_rec_copiar(base, sizeof base)) {
         memset(&r, 0, sizeof r);
         if (preencher_auth_req(&r)) {
-          Jsw w;
-          const char *txt;
           garantir_tv_id_locked();
           r.op = COMP_HTTP_PUSH_CHAMAR;
           r.isPost = 1;
           snprintf(r.url, sizeof r.url, "%s/v1/companion/push/chamar", base);
-          jsw_iniciar(&w);
-          jsw_obj_ini(&w);
-          jsw_cs(&w, "tvId", G.tvId);
-          if (cId[0]) jsw_cs(&w, "celId", cId);
-          jsw_cs(&w, "motivo", mot);
-          if (!G.motor.restrito) {
-            if (G.motor.estado.perfilNome[0])
-              jsw_cs(&w, "perfilNome", G.motor.estado.perfilNome);
-            if (G.motor.estado.titulo[0])
-              jsw_cs(&w, "titulo", G.motor.estado.titulo);
-          }
-          jsw_obj_fim(&w);
-          txt = jsw_texto_final(&w);
-          if (txt) copiar_str(r.corpo, sizeof r.corpo, txt);
-          jsw_livre(&w);
+          montar_corpo_push_locked(cId, mot, r.corpo, sizeof r.corpo);
           enfileirar_http_locked(&r);
         }
       }
@@ -1516,10 +1703,110 @@ void companion_atualizar(uint32_t agora) {
   pthread_mutex_unlock(&G.mtx);
 }
 
+static void aplicar_defs_em_estado_locked(CompEstadoTela *st) {
+  int restrito;
+  if (!st) return;
+  restrito = comp_motor_restrito_estado(st);
+  if (st->grupoCod[0] || st->grupoFase[0] || st->grupoVencedor[0] ||
+      st->grupoMembros > 0 || st->grupoProntos > 0) {
+    G.grupoDefAtivo = 0;
+  } else if (G.grupoDefAtivo && !restrito) {
+    copiar_str(st->grupoCod, sizeof st->grupoCod, G.grupoCodDef);
+    copiar_str(st->grupoFase, sizeof st->grupoFase, G.grupoFaseDef);
+    copiar_str(st->grupoVencedor, sizeof st->grupoVencedor, G.grupoVencedorDef);
+    st->grupoMembros = G.grupoMembrosDef;
+    st->grupoProntos = G.grupoProntosDef;
+  }
+
+  if (st->resenhaImdb[0] || st->resenhaNota10 > 0 ||
+      st->resenhaSpoiler || st->resenhaLinkLb[0]) {
+    G.resenhaDefAtivo = 0;
+  } else if (G.resenhaDefAtivo && !restrito) {
+    copiar_str(st->resenhaImdb, sizeof st->resenhaImdb, G.resenhaImdbDef);
+    st->resenhaNota10 = G.resenhaNota10Def;
+    st->resenhaSpoiler = G.resenhaSpoilerDef;
+    copiar_str(st->resenhaLinkLb, sizeof st->resenhaLinkLb, G.resenhaLinkLbDef);
+  }
+
+  if (st->diarioTotal > 0) {
+    G.diarioDefAtivo = 0;
+  } else if (G.diarioDefAtivo && !restrito) {
+    st->diarioTotal = G.diarioTotalDef;
+  }
+}
+
 void companion_publicar_estado(const CompEstadoTela *st) {
+  CompEstadoTela merged;
   if (!G.iniciado || !st) return;
   pthread_mutex_lock(&G.mtx);
-  comp_motor_publicar_estado(&G.motor, st);
+  merged = *st;
+  aplicar_defs_em_estado_locked(&merged);
+  comp_motor_publicar_estado(&G.motor, &merged);
+  pthread_mutex_unlock(&G.mtx);
+}
+
+static void preparar_estado_base_locked(CompEstadoTela *st) {
+  *st = G.motor.estado;
+  if (!G.motor.temEnv) {
+    if (perfil_infantil_ativo()) st->infantil = 1;
+    if (perfis_precisa_escolher()) st->emEscolha = 1;
+  }
+}
+
+void companion_definir_grupo(const char *codigo, const char *fase,
+                             const char *vencedor, int membros, int prontos) {
+  CompEstadoTela st;
+  if (!G.iniciado) return;
+  pthread_mutex_lock(&G.mtx);
+  copiar_str(G.grupoCodDef, sizeof G.grupoCodDef, codigo ? codigo : "");
+  copiar_str(G.grupoFaseDef, sizeof G.grupoFaseDef, fase ? fase : "");
+  copiar_str(G.grupoVencedorDef, sizeof G.grupoVencedorDef, vencedor ? vencedor : "");
+  G.grupoMembrosDef = membros < 0 ? 0 : membros;
+  G.grupoProntosDef = prontos < 0 ? 0 : prontos;
+  G.grupoDefAtivo = (G.grupoCodDef[0] || G.grupoFaseDef[0] || G.grupoVencedorDef[0] ||
+                     G.grupoMembrosDef > 0 || G.grupoProntosDef > 0) ? 1 : 0;
+
+  preparar_estado_base_locked(&st);
+  copiar_str(st.grupoCod, sizeof st.grupoCod, G.grupoCodDef);
+  copiar_str(st.grupoFase, sizeof st.grupoFase, G.grupoFaseDef);
+  copiar_str(st.grupoVencedor, sizeof st.grupoVencedor, G.grupoVencedorDef);
+  st.grupoMembros = G.grupoMembrosDef;
+  st.grupoProntos = G.grupoProntosDef;
+  comp_motor_publicar_estado(&G.motor, &st);
+  pthread_mutex_unlock(&G.mtx);
+}
+
+void companion_definir_resenha(const char *imdb, int nota10, int spoiler,
+                               const char *linkLb) {
+  CompEstadoTela st;
+  if (!G.iniciado) return;
+  pthread_mutex_lock(&G.mtx);
+  copiar_str(G.resenhaImdbDef, sizeof G.resenhaImdbDef, imdb ? imdb : "");
+  G.resenhaNota10Def = clamp_int_num((double)nota10, 0, 10, 0);
+  G.resenhaSpoilerDef = spoiler ? 1 : 0;
+  copiar_str(G.resenhaLinkLbDef, sizeof G.resenhaLinkLbDef, linkLb ? linkLb : "");
+  G.resenhaDefAtivo = (G.resenhaImdbDef[0] || G.resenhaNota10Def > 0 ||
+                       G.resenhaSpoilerDef || G.resenhaLinkLbDef[0]) ? 1 : 0;
+
+  preparar_estado_base_locked(&st);
+  copiar_str(st.resenhaImdb, sizeof st.resenhaImdb, G.resenhaImdbDef);
+  st.resenhaNota10 = G.resenhaNota10Def;
+  st.resenhaSpoiler = G.resenhaSpoilerDef;
+  copiar_str(st.resenhaLinkLb, sizeof st.resenhaLinkLb, G.resenhaLinkLbDef);
+  comp_motor_publicar_estado(&G.motor, &st);
+  pthread_mutex_unlock(&G.mtx);
+}
+
+void companion_definir_diario(int total) {
+  CompEstadoTela st;
+  if (!G.iniciado) return;
+  pthread_mutex_lock(&G.mtx);
+  G.diarioTotalDef = total < 0 ? 0 : total;
+  G.diarioDefAtivo = (G.diarioTotalDef > 0) ? 1 : 0;
+
+  preparar_estado_base_locked(&st);
+  st.diarioTotal = G.diarioTotalDef;
+  comp_motor_publicar_estado(&G.motor, &st);
   pthread_mutex_unlock(&G.mtx);
 }
 
@@ -1727,7 +2014,7 @@ int companion_revogar(const char *celId) {
 }
 
 int companion_chamar_celular(const char *celId, const char *motivo) {
-  const char *mot = (motivo && motivo[0]) ? motivo : "chamar_busca";
+  const char *mot = motivo_seguro(motivo);
   char wsMsg[256];
 
   if (!G.iniciado || !companion_disponivel()) return 0;
@@ -1748,8 +2035,6 @@ int companion_chamar_celular(const char *celId, const char *motivo) {
   {
     CompHttpReq r;
     char base[COMP_URL_MAX];
-    Jsw w;
-    const char *txt;
     if (!base_rec_copiar(base, sizeof base)) {
       pthread_mutex_unlock(&G.mtx);
       return 0;
@@ -1764,21 +2049,7 @@ int companion_chamar_celular(const char *celId, const char *motivo) {
     r.isPost = 1;
     if (celId && celId[0]) copiar_str(r.celId, sizeof r.celId, celId);
     snprintf(r.url, sizeof r.url, "%s/v1/companion/push/chamar", base);
-    jsw_iniciar(&w);
-    jsw_obj_ini(&w);
-    jsw_cs(&w, "tvId", G.tvId);
-    if (celId && celId[0]) jsw_cs(&w, "celId", celId);
-    jsw_cs(&w, "motivo", mot);
-    if (!G.motor.restrito) {
-      if (G.motor.estado.perfilNome[0])
-        jsw_cs(&w, "perfilNome", G.motor.estado.perfilNome);
-      if (G.motor.estado.titulo[0])
-        jsw_cs(&w, "titulo", G.motor.estado.titulo);
-    }
-    jsw_obj_fim(&w);
-    txt = jsw_texto_final(&w);
-    if (txt) copiar_str(r.corpo, sizeof r.corpo, txt);
-    jsw_livre(&w);
+    montar_corpo_push_locked(celId, mot, r.corpo, sizeof r.corpo);
     enfileirar_http_locked(&r);
   }
   pthread_mutex_unlock(&G.mtx);

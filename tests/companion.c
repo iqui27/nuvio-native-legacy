@@ -265,10 +265,283 @@ static void testar_backoff_limites(void) {
   }
 }
 
+static void testar_onda5_espelho_e_privacidade(void) {
+  CompMotor m;
+  CompEstadoTela st, st2;
+  CompCmd cmd;
+  char buf[4096];
+
+  comp_motor_iniciar(&m, 0x51505150u);
+  comp_motor_marcar_ws_aberto(&m, 1);
+
+  memset(&st, 0, sizeof st);
+  snprintf(st.tela, sizeof st.tela, "%s", "home");
+  st.perfil = 1;
+  snprintf(st.perfilNome, sizeof st.perfilNome, "%s", "Henrique");
+  snprintf(st.grupoCod, sizeof st.grupoCod, "%s", "482910");
+  snprintf(st.grupoFase, sizeof st.grupoFase, "%s", "votando");
+  snprintf(st.grupoVencedor, sizeof st.grupoVencedor, "%s", "Duna: Parte Dois");
+  st.grupoMembros = 3;
+  st.grupoProntos = 2;
+  snprintf(st.resenhaImdb, sizeof st.resenhaImdb, "%s", "tt15239678");
+  st.resenhaNota10 = 9;
+  st.resenhaSpoiler = 1;
+  snprintf(st.resenhaLinkLb, sizeof st.resenhaLinkLb, "%s",
+           "https://letterboxd.com/henrique/film/dune-part-two/");
+  st.diarioTotal = 42;
+
+  assert(comp_motor_restrito_estado(&st) == 0);
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(m.estadoSujo == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(m.estadoSujo == 0);
+  assert(strstr(buf, "\"grupoCod\":\"482910\"") != NULL);
+  assert(strstr(buf, "\"grupoFase\":\"votando\"") != NULL);
+  assert(strstr(buf, "\"grupoVencedor\":\"Duna: Parte Dois\"") != NULL);
+  assert(strstr(buf, "\"grupoMembros\":3") != NULL);
+  assert(strstr(buf, "\"grupoProntos\":2") != NULL);
+  assert(strstr(buf, "\"resenhaImdb\":\"tt15239678\"") != NULL);
+  assert(strstr(buf, "\"resenhaNota10\":9") != NULL);
+  assert(strstr(buf, "\"resenhaSpoiler\":1") != NULL);
+  assert(strstr(buf, "\"resenhaLinkLb\":\"https://letterboxd.com/henrique/film/dune-part-two/\"") != NULL);
+  assert(strstr(buf, "\"diarioTotal\":42") != NULL);
+
+  /* Dedup: publishing identical Onda 5 state (or only pos tick) must NOT dirty. */
+  st.tocando = 1;
+  st.pos = 10;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  st.pos = 15;
+  assert(comp_motor_publicar_estado(&m, &st) == 0);
+  assert(m.estadoSujo == 0);
+
+  /* Discrete changes on each Onda 5 mirror field must emit immediately. */
+  st.grupoProntos = 3;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  snprintf(st.grupoFase, sizeof st.grupoFase, "%s", "match");
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  st.resenhaNota10 = 10;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  st.resenhaSpoiler = 0;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  st.diarioTotal = 43;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "\"grupoFase\":\"match\"") != NULL);
+  assert(strstr(buf, "\"grupoProntos\":3") != NULL);
+  assert(strstr(buf, "\"resenhaNota10\":10") != NULL);
+  assert(strstr(buf, "\"resenhaSpoiler\":0") != NULL);
+  assert(strstr(buf, "\"diarioTotal\":43") != NULL);
+
+  /* Bounds clamping when unrestricted. */
+  st2 = st;
+  st2.grupoMembros = -5;
+  st2.grupoProntos = -2;
+  st2.resenhaNota10 = 19;
+  st2.resenhaSpoiler = 7;
+  st2.diarioTotal = -10;
+  assert(comp_motor_publicar_estado(&m, &st2) == 1);
+  assert(m.estado.grupoMembros == 0);
+  assert(m.estado.grupoProntos == 0);
+  assert(m.estado.resenhaNota10 == 10);
+  assert(m.estado.resenhaSpoiler == 1);
+  assert(m.estado.diarioTotal == 0);
+
+  /* Restore rich Onda 5 state before strict privacy transitions. */
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(m.geracao == 1u);
+
+  /* Strict privacy: pinAtivo = 1 MUST zero/hide ALL Onda 5 mirror fields! */
+  st.pinAtivo = 1;
+  assert(comp_motor_restrito_estado(&st) == 1);
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(m.geracao == 2u);
+  assert(m.estado.grupoCod[0] == '\0' && m.estado.grupoFase[0] == '\0' &&
+         m.estado.grupoVencedor[0] == '\0');
+  assert(m.estado.grupoMembros == 0 && m.estado.grupoProntos == 0);
+  assert(m.estado.resenhaImdb[0] == '\0' && m.estado.resenhaNota10 == 0 &&
+         m.estado.resenhaSpoiler == 0 && m.estado.resenhaLinkLb[0] == '\0');
+  assert(m.estado.diarioTotal == 0);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "\"tela\":\"pin\"") != NULL);
+  assert(strstr(buf, "\"grupoCod\":\"\"") != NULL);
+  assert(strstr(buf, "\"grupoFase\":\"\"") != NULL);
+  assert(strstr(buf, "\"grupoVencedor\":\"\"") != NULL);
+  assert(strstr(buf, "\"grupoMembros\":0") != NULL);
+  assert(strstr(buf, "\"grupoProntos\":0") != NULL);
+  assert(strstr(buf, "\"resenhaImdb\":\"\"") != NULL);
+  assert(strstr(buf, "\"resenhaNota10\":0") != NULL);
+  assert(strstr(buf, "\"resenhaSpoiler\":0") != NULL);
+  assert(strstr(buf, "\"resenhaLinkLb\":\"\"") != NULL);
+  assert(strstr(buf, "\"diarioTotal\":0") != NULL);
+  assert(strstr(buf, "482910") == NULL);
+  assert(strstr(buf, "Duna") == NULL);
+  assert(strstr(buf, "tt15239678") == NULL);
+  assert(strstr(buf, "letterboxd.com") == NULL);
+
+  /* All Onda 5 WS commands MUST be rejected while pinAtivo = 1 (stale or current gen). */
+  assert(comp_motor_receber_ws(&m,
+         "{\"t\":\"cmd\",\"geracao\":2,\"celId\":\"c1\",\"op\":\"grupo_votar\",\"imdb\":\"tt15239678\",\"valor\":\"super\"}",
+         103) == 0);
+  assert(comp_motor_receber_ws(&m,
+         "{\"t\":\"cmd\",\"geracao\":2,\"celId\":\"c1\",\"op\":\"grupo_abrir_sala\",\"imdb\":\"tt15239678\"}",
+         89) == 0);
+  assert(comp_motor_receber_ws(&m,
+         "{\"t\":\"cmd\",\"geracao\":2,\"celId\":\"c1\",\"op\":\"resenha_atualizada\",\"imdb\":\"tt15239678\",\"nota10\":8}",
+         101) == 0);
+  assert(comp_motor_receber_ws(&m,
+         "{\"t\":\"cmd\",\"geracao\":2,\"celId\":\"c1\",\"op\":\"diario_atualizado\",\"diarioTotal\":50}",
+         87) == 0);
+  assert(comp_motor_pegar_cmd(&m, &cmd) == 0);
+
+  /* Strict privacy: infantil = 1 MUST also zero/hide ALL Onda 5 mirror fields! */
+  st.pinAtivo = 0;
+  st.infantil = 1;
+  assert(comp_motor_restrito_estado(&st) == 1);
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(m.geracao == 3u);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "\"tela\":\"infantil\"") != NULL);
+  assert(strstr(buf, "\"grupoCod\":\"\"") != NULL);
+  assert(strstr(buf, "\"resenhaImdb\":\"\"") != NULL);
+  assert(strstr(buf, "\"diarioTotal\":0") != NULL);
+  assert(strstr(buf, "482910") == NULL);
+  assert(strstr(buf, "tt15239678") == NULL);
+  assert(comp_motor_receber_ws(&m,
+         "{\"t\":\"cmd\",\"geracao\":3,\"celId\":\"c1\",\"op\":\"grupo_votar\",\"imdb\":\"tt15239678\",\"valor\":\"topo\"}",
+         102) == 0);
+
+  /* Direct comp_motor_gerar_estado_json call scrubs even if m.estado was tampered. */
+  snprintf(m.estado.grupoCod, sizeof m.estado.grupoCod, "%s", "999999");
+  snprintf(m.estado.resenhaImdb, sizeof m.estado.resenhaImdb, "%s", "tt9999999");
+  m.estado.diarioTotal = 77;
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "999999") == NULL);
+  assert(strstr(buf, "tt9999999") == NULL);
+  assert(strstr(buf, "\"diarioTotal\":0") != NULL);
+}
+
+static void testar_onda5_comandos_roundtrip(void) {
+  CompMotor m;
+  CompEstadoTela st;
+  CompCmd in, out;
+  char json[1024];
+
+  comp_motor_iniciar(&m, 0x2468ace0u);
+  comp_motor_marcar_ws_aberto(&m, 1);
+
+  memset(&st, 0, sizeof st);
+  snprintf(st.tela, sizeof st.tela, "%s", "home");
+  st.perfil = 1;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(m.geracao == 1u);
+
+  /* 1. Roundtrip COMP_CMD_GRUPO_VOTAR */
+  memset(&in, 0, sizeof in);
+  in.tipo = COMP_CMD_GRUPO_VOTAR;
+  in.delta = 2;
+  snprintf(in.valor, sizeof in.valor, "%s", "super");
+  snprintf(in.imdb, sizeof in.imdb, "%s", "tt2543164");
+  snprintf(in.salaId, sizeof in.salaId, "%s", "482910");
+  snprintf(in.celId, sizeof in.celId, "%s", "cel-1");
+  snprintf(in.celNome, sizeof in.celNome, "%s", "iPhone");
+  assert(comp_motor_gerar_cmd_json(&in, m.geracao, json, sizeof json) == 1);
+  assert(strstr(json, "\"op\":\"grupo_votar\"") != NULL);
+  assert(comp_motor_receber_ws(&m, json, strlen(json)) == 1);
+  assert(comp_motor_pegar_cmd(&m, &out) == 1);
+  assert(out.tipo == COMP_CMD_GRUPO_VOTAR);
+  assert(out.delta == 2);
+  assert(strcmp(out.valor, "super") == 0);
+  assert(strcmp(out.imdb, "tt2543164") == 0);
+  assert(strcmp(out.salaId, "482910") == 0);
+  assert(strcmp(out.celId, "cel-1") == 0);
+  assert(strcmp(out.celNome, "iPhone") == 0);
+
+  /* 2. Roundtrip COMP_CMD_GRUPO_ABRIR_SALA */
+  memset(&in, 0, sizeof in);
+  in.tipo = COMP_CMD_GRUPO_ABRIR_SALA;
+  snprintf(in.valor, sizeof in.valor, "%s", "A Chegada");
+  snprintf(in.imdb, sizeof in.imdb, "%s", "tt2543164");
+  snprintf(in.salaId, sizeof in.salaId, "%s", "SALA88");
+  snprintf(in.celId, sizeof in.celId, "%s", "cel-1");
+  assert(comp_motor_gerar_cmd_json(&in, m.geracao, json, sizeof json) == 1);
+  assert(strstr(json, "\"op\":\"grupo_abrir_sala\"") != NULL);
+  assert(comp_motor_receber_ws(&m, json, strlen(json)) == 1);
+  assert(comp_motor_pegar_cmd(&m, &out) == 1);
+  assert(out.tipo == COMP_CMD_GRUPO_ABRIR_SALA);
+  assert(strcmp(out.imdb, "tt2543164") == 0);
+  assert(strcmp(out.valor, "A Chegada") == 0);
+  assert(strcmp(out.salaId, "SALA88") == 0);
+
+  /* 3. Roundtrip COMP_CMD_RESENHA_ATUALIZADA */
+  memset(&in, 0, sizeof in);
+  in.tipo = COMP_CMD_RESENHA_ATUALIZADA;
+  snprintf(in.imdb, sizeof in.imdb, "%s", "tt1856101");
+  in.nota10 = 9;
+  in.spoiler = 1;
+  snprintf(in.linkLb, sizeof in.linkLb, "%s", "https://boxd.it/4abc");
+  snprintf(in.celId, sizeof in.celId, "%s", "cel-2");
+  assert(comp_motor_gerar_cmd_json(&in, m.geracao, json, sizeof json) == 1);
+  assert(strstr(json, "\"op\":\"resenha_atualizada\"") != NULL);
+  assert(comp_motor_receber_ws(&m, json, strlen(json)) == 1);
+  assert(comp_motor_pegar_cmd(&m, &out) == 1);
+  assert(out.tipo == COMP_CMD_RESENHA_ATUALIZADA);
+  assert(strcmp(out.imdb, "tt1856101") == 0);
+  assert(out.nota10 == 9 && out.spoiler == 1);
+  assert(strcmp(out.linkLb, "https://boxd.it/4abc") == 0);
+  assert(strcmp(out.valor, "https://boxd.it/4abc") == 0);
+
+  /* 4. Roundtrip COMP_CMD_DIARIO_ATUALIZADO */
+  memset(&in, 0, sizeof in);
+  in.tipo = COMP_CMD_DIARIO_ATUALIZADO;
+  in.total = 128;
+  snprintf(in.valor, sizeof in.valor, "%s", "importar");
+  snprintf(in.imdb, sizeof in.imdb, "%s", "tt3397884");
+  snprintf(in.celId, sizeof in.celId, "%s", "cel-2");
+  assert(comp_motor_gerar_cmd_json(&in, m.geracao, json, sizeof json) == 1);
+  assert(strstr(json, "\"op\":\"diario_atualizado\"") != NULL);
+  assert(comp_motor_receber_ws(&m, json, strlen(json)) == 1);
+  assert(comp_motor_pegar_cmd(&m, &out) == 1);
+  assert(out.tipo == COMP_CMD_DIARIO_ATUALIZADO);
+  assert(out.total == 128);
+  assert(strcmp(out.valor, "importar") == 0);
+  assert(strcmp(out.imdb, "tt3397884") == 0);
+
+  /* Raw server-style JSON variants and boundary safety (no UBSan overflow). */
+  {
+    const char *rawVote =
+        "{\"t\":\"cmd\",\"geracao\":1,\"op\":\"grupo_votar\",\"imdb\":\"tt1\",\"voto\":2,\"grupoCod\":\"654321\"}";
+    const char *rawDiary =
+        "{\"t\":\"cmd\",\"geracao\":1,\"op\":\"diario_atualizado\",\"totalTitulos\":1e12}";
+    const char *rawHugeGen =
+        "{\"t\":\"cmd\",\"geracao\":1e25,\"op\":\"diario_atualizado\",\"diarioTotal\":5}";
+    assert(comp_motor_receber_ws(&m, rawVote, strlen(rawVote)) == 1);
+    assert(comp_motor_pegar_cmd(&m, &out) == 1);
+    assert(out.tipo == COMP_CMD_GRUPO_VOTAR && out.delta == 2);
+    assert(strcmp(out.salaId, "654321") == 0);
+
+    assert(comp_motor_receber_ws(&m, rawDiary, strlen(rawDiary)) == 1);
+    assert(comp_motor_pegar_cmd(&m, &out) == 1);
+    assert(out.tipo == COMP_CMD_DIARIO_ATUALIZADO && out.total == 1000000);
+
+    assert(comp_motor_receber_ws(&m, rawHugeGen, strlen(rawHugeGen)) == 0);
+  }
+
+  /* Notification motifs helper validation. */
+  assert(comp_motor_gerar_chamar_json("c1", COMP_MOTIVO_GRUPO, json, sizeof json) == 1);
+  assert(strstr(json, "\"motivo\":\"chamar_grupo\"") != NULL);
+  assert(comp_motor_gerar_chamar_json("c1", COMP_MOTIVO_RESENHA, json, sizeof json) == 1);
+  assert(strstr(json, "\"motivo\":\"chamar_resenha\"") != NULL);
+  assert(comp_motor_gerar_chamar_json("c1", "bad motivo!", json, sizeof json) == 1);
+  assert(strstr(json, "\"motivo\":\"chamar_busca\"") != NULL);
+}
+
 int main(void) {
   testar_dedup_e_privacidade();
   testar_foco_unico_pareamento_revogar();
   testar_backoff_limites();
+  testar_onda5_espelho_e_privacidade();
+  testar_onda5_comandos_roundtrip();
   printf("companion_motor: ok\n");
   return 0;
 }
@@ -312,7 +585,7 @@ struct DiscordWs {
   int  codigo;
   char rx[16][512];
   int  rxN;
-  char tx[16][1024];
+  char tx[16][4096];
   int  txN;
 };
 static DiscordWs *mkWsAtual = NULL;
@@ -661,6 +934,89 @@ int main(void) {
   assert(strstr(par.erro, "limite") == NULL);
   assert(strcmp(par.erro, "Muitas tentativas seguidas. Aguarde um momento e tente novamente.") == 0);
 
+  /* 12. Onda 5 client setters, WS state emission, PIN/infantil privacy, and new WS commands. */
+  pthread_mutex_lock(&mkMtx);
+  mkParearErroStatus = 0;
+  mkHttpRevogarCnt = 0;
+  pthread_mutex_unlock(&mkMtx);
+  assert(companion_iniciar_pareamento(0) == 1);
+  rodar_frames(43000u, 20);
+  mk_ws_injetar("{\"t\":\"parear_pendente\",\"celId\":\"cel1\",\"nome\":\"iPhone\",\"escopo\":\"perfil\",\"perfilDono\":0}");
+  companion_atualizar(43500u);
+  assert(companion_confirmar_pareamento("cel1", 1) == 1);
+  rodar_frames(43600u, 10);
+  assert(companion_teste_ws_ativo() == 1);
+
+  {
+    CompEstadoTela st;
+    CompCmd cmd;
+    int txIni = mkWsAtual->txN;
+    memset(&st, 0, sizeof st);
+    snprintf(st.tela, sizeof st.tela, "%s", "home");
+    st.perfil = 1;
+    snprintf(st.perfilNome, sizeof st.perfilNome, "%s", "Henrique");
+    companion_publicar_estado(&st);
+    companion_definir_grupo("482910", "votando", "Duna: Parte Dois", 3, 2);
+    companion_definir_resenha("tt15239678", 9, 1, "https://boxd.it/5xyz");
+    companion_definir_diario(64);
+    companion_atualizar(44000u);
+    assert(mkWsAtual->txN > txIni);
+    {
+      const char *sent = mkWsAtual->tx[mkWsAtual->txN - 1];
+      assert(strstr(sent, "\"grupoCod\":\"482910\"") != NULL);
+      assert(strstr(sent, "\"grupoFase\":\"votando\"") != NULL);
+      assert(strstr(sent, "\"grupoVencedor\":\"Duna: Parte Dois\"") != NULL);
+      assert(strstr(sent, "\"resenhaImdb\":\"tt15239678\"") != NULL);
+      assert(strstr(sent, "\"resenhaNota10\":9") != NULL);
+      assert(strstr(sent, "\"resenhaSpoiler\":1") != NULL);
+      assert(strstr(sent, "\"resenhaLinkLb\":\"https://boxd.it/5xyz\"") != NULL);
+      assert(strstr(sent, "\"diarioTotal\":64") != NULL);
+    }
+
+    /* Stack-allocated companion_publicar_estado keeps companion_definir_* values. */
+    txIni = mkWsAtual->txN;
+    snprintf(st.titulo, sizeof st.titulo, "%s", "Arrival");
+    companion_publicar_estado(&st);
+    companion_atualizar(44100u);
+    assert(mkWsAtual->txN > txIni);
+    assert(strstr(mkWsAtual->tx[mkWsAtual->txN - 1], "\"grupoCod\":\"482910\"") != NULL);
+    assert(strstr(mkWsAtual->tx[mkWsAtual->txN - 1], "\"diarioTotal\":64") != NULL);
+
+    /* Incoming Onda 5 WS commands arrive cleanly in adult mode. */
+    {
+      uint32_t gen = companion_teste_motor()->geracao;
+      char rxMsg[256];
+      snprintf(rxMsg, sizeof rxMsg,
+               "{\"t\":\"cmd\",\"geracao\":%u,\"celId\":\"cel1\",\"op\":\"grupo_votar\",\"imdb\":\"tt15239678\",\"valor\":\"topo\"}",
+               gen);
+      mk_ws_injetar(rxMsg);
+      snprintf(rxMsg, sizeof rxMsg,
+               "{\"t\":\"cmd\",\"geracao\":%u,\"celId\":\"cel1\",\"op\":\"resenha_atualizada\",\"imdb\":\"tt15239678\",\"nota10\":8,\"spoiler\":0}",
+               gen);
+      mk_ws_injetar(rxMsg);
+      companion_atualizar(44200u);
+      assert(companion_pegar_cmd(&cmd) == 1 && cmd.tipo == COMP_CMD_GRUPO_VOTAR);
+      assert(companion_pegar_cmd(&cmd) == 1 && cmd.tipo == COMP_CMD_RESENHA_ATUALIZADA && cmd.nota10 == 8);
+    }
+
+    /* Entering PIN hides ALL Onda 5 mirror fields on WS immediately. */
+    txIni = mkWsAtual->txN;
+    st.pinAtivo = 1;
+    companion_publicar_estado(&st);
+    companion_atualizar(44300u);
+    assert(mkWsAtual->txN > txIni);
+    {
+      const char *sent = mkWsAtual->tx[mkWsAtual->txN - 1];
+      assert(strstr(sent, "\"tela\":\"pin\"") != NULL);
+      assert(strstr(sent, "\"grupoCod\":\"\"") != NULL);
+      assert(strstr(sent, "\"resenhaImdb\":\"\"") != NULL);
+      assert(strstr(sent, "\"diarioTotal\":0") != NULL);
+      assert(strstr(sent, "482910") == NULL);
+      assert(strstr(sent, "tt15239678") == NULL);
+      assert(strstr(sent, "5xyz") == NULL);
+    }
+  }
+
   companion_encerrar();
   printf("companion_cliente: ok\n");
   return 0;
@@ -765,12 +1121,23 @@ static char uiQrUrl[COMP_URL_MAX];
 static float uiScrimAlpha = -1.0f;
 static int uiClockOverlap = 0;
 static int uiConfirmadoAceitar = -1;
+static int uiSawGrupo = 0;
+static int uiSawResenha = 0;
+static int uiSawLetterboxd = 0;
+static char uiUltMotivo[32];
 
 int companion_iniciar(void) { return 1; }
 void companion_encerrar(void) {}
 void companion_atualizar(uint32_t a) { (void)a; }
 int companion_disponivel(void) { return 1; }
 void companion_publicar_estado(const CompEstadoTela *st) { (void)st; }
+void companion_definir_grupo(const char *c, const char *f, const char *v, int m, int p) {
+  (void)c; (void)f; (void)v; (void)m; (void)p;
+}
+void companion_definir_resenha(const char *i, int n, int s, const char *l) {
+  (void)i; (void)n; (void)s; (void)l;
+}
+void companion_definir_diario(int t) { (void)t; }
 int companion_iniciar_pareamento(int escopo) {
   memset(&uiPar, 0, sizeof uiPar);
   uiPar.estado = COMP_PAR_PRONTO;
@@ -795,7 +1162,11 @@ int companion_dispositivos(CompDispositivo *out, int max) {
   return n;
 }
 int companion_revogar(const char *celId) { (void)celId; uiNDisps = 0; return 1; }
-int companion_chamar_celular(const char *celId, const char *motivo) { (void)celId; (void)motivo; return 1; }
+int companion_chamar_celular(const char *celId, const char *motivo) {
+  (void)celId;
+  snprintf(uiUltMotivo, sizeof uiUltMotivo, "%s", motivo ? motivo : "");
+  return 1;
+}
 int companion_enviar_bilhete_sala(const char *s, const char *c) { (void)s; (void)c; return 1; }
 int companion_conectado_n(void) { return uiNDisps; }
 int companion_digitando_nome(char *dst, size_t n) { (void)dst; (void)n; return 0; }
@@ -853,6 +1224,11 @@ const char *i18n(const char *s) {
   assert(strstr(s, "hibern") == NULL);
   assert(strstr(s, "geracao #") == NULL);
   assert(strstr(s, "WS ") == NULL);
+  assert(strstr(s, "Worker") == NULL);
+  assert(strstr(s, "Onda 5") == NULL);
+  if (strstr(s, "grupo")) uiSawGrupo = 1;
+  if (strstr(s, "resenhas")) uiSawResenha = 1;
+  if (strstr(s, "Letterboxd")) uiSawLetterboxd = 1;
   return s;
 }
 void ponteiro_camada(void) {}
@@ -920,15 +1296,18 @@ int main(void) {
   companionui_desenhar(100u);
   assert(uiScrimAlpha > 0.65f && uiScrimAlpha <= 0.73f);
   assert(uiClockOverlap == 0);
+  assert(uiSawGrupo && uiSawResenha && uiSawLetterboxd);
 
   memset(&ev, 0, sizeof ev);
   ev.type = SDL_KEYDOWN;
   ev.key.keysym.sym = SDLK_RETURN;
   assert(companionui_evento(&ev) == 1);
+  uiSawGrupo = uiSawResenha = uiSawLetterboxd = 0;
   companionui_atualizar(0.5f, 200u);
   companionui_desenhar(200u);
   assert(strcmp(uiQrUrl, "https://j.local/c/483921") == 0);
   assert(uiClockOverlap == 0);
+  assert(uiSawGrupo && uiSawResenha && uiSawLetterboxd);
 
   /* Toggle scope via RIGHT arrow -> escopoCasa = 1. */
   ev.key.keysym.sym = SDLK_RIGHT;
@@ -975,6 +1354,7 @@ int main(void) {
   assert(uiClockOverlap == 0);
   ev.key.keysym.sym = SDLK_RETURN; /* Chamar */
   assert(companionui_evento(&ev) == 1);
+  assert(strcmp(uiUltMotivo, COMP_MOTIVO_CENTRAL) == 0);
   ev.key.keysym.sym = SDLK_RIGHT;  /* Move to Revogar */
   assert(companionui_evento(&ev) == 1);
   ev.key.keysym.sym = SDLK_RETURN; /* Revogar */

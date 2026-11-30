@@ -1,7 +1,24 @@
-// Nuvio Companion (Onda 3): pareamento TV <-> celular, emissao de bilhetes
-// HMAC para o Durable Object (`nuvio-juntos`) e disparo Web Push (`RFC 8291`
-// + `RFC 8292`). Tabelas: migracao-024-companion.sql.
+// Nuvio Companion (Onda 3 + Onda 5): pareamento TV <-> celular, emissao de bilhetes
+// HMAC para o Durable Object (`nuvio-juntos`), Web Push (`RFC 8291` + `RFC 8292`)
+// e rotas moveis autenticadas via dispositivo pareado (resenha, Letterboxd, diario).
+// Tabelas: migracao-024-companion.sql, migracao-011-diario.sql, migracao-025/026.
 import * as bilheteJuntos from "../../juntos/src/bilhete.js";
+import {
+  cofreLigado,
+  DIARIO_CORPO_MAX_LB,
+  exportarLetterboxdCsv,
+  gravarLinkDiario,
+  importarLetterboxd,
+  marcarCoracaoDiario,
+  tabelaDiarioAusente,
+  totalTitulosDiario,
+} from "./diario.js";
+import { linkReviewOk } from "./letterboxd.js";
+import {
+  obterResenhaPessoa,
+  salvarResenha,
+  validarResenhaCorpo,
+} from "./resenha.js";
 import { b64url, deB64url, endpointPushValido, enviarWebPush, parseVapidPublica } from "./webpush.js";
 
 const ID_HEX_32 = /^[0-9a-f]{32}$/;
@@ -56,7 +73,7 @@ function noStore(resp) {
 }
 
 function tabelaAusente(err) {
-  return /no such table:\s*companion_/i.test(String(err?.message || err?.cause?.message || err || ""));
+  return /no such table:\s*(companion_|resenha|diario)/i.test(String(err?.message || err?.cause?.message || err || ""));
 }
 
 async function assinarBilhete(segredo, carga) {
@@ -127,14 +144,14 @@ async function listarDispositivos(env, tvId, conta) {
   }));
 }
 
-async function autenticarCelular(env, corpo) {
+export async function autenticarCelular(env, corpo) {
   const tvId = typeof corpo?.tvId === "string" ? corpo.tvId : "";
   const celId = typeof corpo?.celId === "string" ? corpo.celId : "";
   const celSegredo = typeof corpo?.celSegredo === "string" ? corpo.celSegredo : "";
   if (!ID_HEX_32.test(tvId) || !ID_HEX_32.test(celId) || !celSegredo || celSegredo.length > 256) return null;
   const dev = await env.DB.prepare(
     "SELECT d.tv_id, d.cel_id, d.conta, d.nome, d.escopo, d.perfil_dono, d.segredo_hash, d.estado, d.revogado, " +
-    "COALESCE(t.nome_tv, '') AS nome_tv " +
+    "COALESCE(t.nome_tv, '') AS nome_tv, COALESCE(t.perfil_ativo, 0) AS perfil_ativo, COALESCE(t.inf, 0) AS tv_inf " +
     "FROM companion_dispositivo d " +
     "LEFT JOIN companion_tv t ON t.tv_id = d.tv_id " +
     "WHERE d.tv_id = ? AND d.cel_id = ?"
@@ -143,6 +160,39 @@ async function autenticarCelular(env, corpo) {
   const h = await sha256Hex(celSegredo);
   if (!tempoConstanteIgual(dev.segredo_hash, h)) return null;
   return dev;
+}
+
+export function resolverPessoaCompanion(dev, corpo) {
+  const conta = String(dev?.conta || "");
+  if (!conta.startsWith("nuvio:")) return conta;
+  const perfilDono = Number(dev?.perfil_dono) || 0;
+  if (dev?.escopo === "casa") {
+    const reqPerfil = corpo?.perfil !== undefined ? corpo.perfil : corpo?.perfilAtivo;
+    if (Number.isInteger(reqPerfil) && reqPerfil >= 1 && reqPerfil <= 32) {
+      return `${conta}:${reqPerfil}`;
+    }
+    const ativoTv = Number(dev?.perfil_ativo) || 0;
+    if (Number.isInteger(ativoTv) && ativoTv >= 1 && ativoTv <= 32) {
+      return `${conta}:${ativoTv}`;
+    }
+  }
+  return `${conta}:${perfilDono || 1}`;
+}
+
+async function exigirCelularAtivo(env, req, corpo, h, limitar, t) {
+  const ip = req.headers.get("cf-connecting-ip") || "0.0.0.0";
+  if (!(await limitar(env, `comp-cel:${ip}`, 120, 600, t))) {
+    return { falha: noStore(h.erro("limite", 429)) };
+  }
+  const dev = await autenticarCelular(env, corpo);
+  if (!dev || dev.estado !== "ativo") {
+    return { falha: noStore(h.erro("nao autorizado", 403)) };
+  }
+  await env.DB.prepare(
+    "UPDATE companion_dispositivo SET visto_em = ? WHERE tv_id = ? AND cel_id = ?"
+  ).bind(t, dev.tv_id, dev.cel_id).run();
+  const pessoa = resolverPessoaCompanion(dev, corpo);
+  return { dev, pessoa };
 }
 
 function textoNotificacao(motivo, nomeTv, perfilNome, titulo) {
@@ -170,6 +220,12 @@ const ROTAS_PUBLICAS = new Set([
   "/v1/companion/parear/resgatar",
   "/v1/companion/celular/sessao",
   "/v1/companion/push/assinar",
+  "/v1/companion/celular/resenha",
+  "/v1/companion/celular/resenha/obter",
+  "/v1/companion/celular/letterboxd/importar",
+  "/v1/companion/celular/letterboxd/exportar",
+  "/v1/companion/celular/letterboxd/link",
+  "/v1/companion/celular/diario/resumo",
 ]);
 
 export async function rotaCompanionPublica(rota, req, env, h, limitar) {
@@ -179,7 +235,12 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
   const end = juntosEnderecos(env);
   if (!env?.SALA_SEGREDO || !end) return noStore(h.erro("companion indisponivel", 503));
 
-  const limiteBytes = rota === "/v1/companion/push/assinar" ? 4096 : 1024;
+  const limiteBytes =
+    rota === "/v1/companion/celular/letterboxd/importar" ? (h.maxLb || DIARIO_CORPO_MAX_LB)
+    : rota === "/v1/companion/push/assinar" || rota.startsWith("/v1/companion/celular/resenha")
+      || rota.startsWith("/v1/companion/celular/letterboxd/") || rota === "/v1/companion/celular/diario/resumo"
+      ? 4096
+      : 1024;
   const { corpo, falha } = await lerCorpo(req, h, limiteBytes);
   if (falha) return falha;
 
@@ -311,6 +372,115 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
       ]);
 
       return noStore(h.json({ ok: 1 }));
+    }
+
+    if (rota === "/v1/companion/celular/resenha") {
+      const t = h.agora();
+      const { pessoa, falha: authFalha } = await exigirCelularAtivo(env, req, corpo, h, limitar, t);
+      if (authFalha) return authFalha;
+      const dados = validarResenhaCorpo(corpo, { maxTags: 3 });
+      if (dados.erro) return noStore(h.erro(dados.erro, 400));
+      if (!(await limitar(env, `res:${pessoa}`, 60, 3600, t))) {
+        return noStore(h.erro("limite", 429));
+      }
+      const resenha = await salvarResenha(env, pessoa, dados, t);
+      if (dados.temAmei) {
+        try {
+          await marcarCoracaoDiario(env, pessoa, dados.imdb, dados.amei);
+        } catch (err) {
+          if (!tabelaDiarioAusente(err)) throw err;
+        }
+      }
+      return noStore(h.json({ ok: 1, resenha }));
+    }
+
+    if (rota === "/v1/companion/celular/resenha/obter") {
+      const t = h.agora();
+      const { pessoa, falha: authFalha } = await exigirCelularAtivo(env, req, corpo, h, limitar, t);
+      if (authFalha) return authFalha;
+      const imdb = typeof corpo?.imdb === "string" ? corpo.imdb.trim() : "";
+      if (!/^tt\d{1,10}$/.test(imdb)) return noStore(h.erro("imdb invalido", 400));
+      if (corpo?.midia !== undefined && corpo?.midia !== null && corpo.midia !== "movie" && corpo.midia !== "series") {
+        return noStore(h.erro("midia invalida", 400));
+      }
+      const resenha = await obterResenhaPessoa(env, pessoa, imdb);
+      let linkLb = "";
+      let coracao = 0;
+      try {
+        const d = await env.DB.prepare(
+          "SELECT link, flags FROM diario WHERE pessoa = ? AND chave = ? ORDER BY (link <> '') DESC, quando DESC LIMIT 1"
+        ).bind(pessoa, imdb).first();
+        if (d?.link) linkLb = d.link;
+        if (d && (Number(d.flags) & 4)) coracao = 1;
+      } catch (err) {
+        if (!tabelaDiarioAusente(err)) throw err;
+      }
+      if (resenha && resenha.amei === null) resenha.amei = coracao;
+      return noStore(h.json({ ok: 1, resenha, linkLb }));
+    }
+
+    if (rota === "/v1/companion/celular/letterboxd/importar") {
+      const t = h.agora();
+      const { pessoa, falha: authFalha } = await exigirCelularAtivo(env, req, corpo, h, limitar, t);
+      if (authFalha) return authFalha;
+      if (!(await limitar(env, `comp-lb-imp:${pessoa}`, 20, 3600, t))) {
+        return noStore(h.erro("limite", 429));
+      }
+      let ligar = false;
+      if (corpo?.ligarCofre !== undefined && corpo?.ligarCofre !== null) {
+        if (corpo.ligarCofre === 1 || corpo.ligarCofre === true) ligar = true;
+        else if (corpo.ligarCofre !== 0 && corpo.ligarCofre !== false) {
+          return noStore(h.erro("ligarCofre invalido", 400));
+        }
+      }
+      if (ligar && (corpo?.confirmado === 0 || corpo?.confirmado === false || corpo?.confirmacao === 0 || corpo?.confirmacao === false)) {
+        ligar = false;
+      }
+      const res = await importarLetterboxd(env, pessoa, corpo?.linhas, t, { ligarCofre: ligar });
+      if (res.status !== 200) return noStore(h.json(res.corpo, res.status));
+      const totalTitulos = await totalTitulosDiario(env, pessoa);
+      return noStore(h.json({
+        ok: 1,
+        casadas: res.corpo.casadas,
+        pendentes: res.corpo.pendentes,
+        totalTitulos,
+      }));
+    }
+
+    if (rota === "/v1/companion/celular/letterboxd/exportar") {
+      const t = h.agora();
+      const { pessoa, falha: authFalha } = await exigirCelularAtivo(env, req, corpo, h, limitar, t);
+      if (authFalha) return authFalha;
+      if (!(await limitar(env, `comp-lb-exp:${pessoa}`, 30, 3600, t))) {
+        return noStore(h.erro("limite", 429));
+      }
+      return await exportarLetterboxdCsv(env, pessoa, corpo?.parte, h, { comResenha: true });
+    }
+
+    if (rota === "/v1/companion/celular/letterboxd/link") {
+      const t = h.agora();
+      const { pessoa, falha: authFalha } = await exigirCelularAtivo(env, req, corpo, h, limitar, t);
+      if (authFalha) return authFalha;
+      if (!(await limitar(env, `comp-lb-link:${pessoa}`, 60, 3600, t))) {
+        return noStore(h.erro("limite", 429));
+      }
+      const chave = typeof corpo?.chave === "string" && corpo.chave
+        ? corpo.chave
+        : (typeof corpo?.imdb === "string" ? corpo.imdb : "");
+      const url = corpo?.url !== undefined ? corpo.url : corpo?.link;
+      if (!linkReviewOk(url)) return noStore(h.erro("link invalido", 400));
+      const res = await gravarLinkDiario(env, pessoa, chave, url, corpo?.quando);
+      if (res.status !== 200) return noStore(h.json(res.corpo, res.status));
+      return noStore(h.json({ ok: 1, chave, quando: res.corpo.quando, url }));
+    }
+
+    if (rota === "/v1/companion/celular/diario/resumo") {
+      const t = h.agora();
+      const { pessoa, falha: authFalha } = await exigirCelularAtivo(env, req, corpo, h, limitar, t);
+      if (authFalha) return authFalha;
+      const ligado = (await cofreLigado(env, pessoa)) ? 1 : 0;
+      const totalTitulos = ligado ? await totalTitulosDiario(env, pessoa) : 0;
+      return noStore(h.json({ ok: 1, cofreLigado: ligado, totalTitulos }));
     }
   } catch (err) {
     if (tabelaAusente(err)) return noStore(h.erro("companion indisponivel", 503));

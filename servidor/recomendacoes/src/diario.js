@@ -27,6 +27,9 @@ const CSV_PARTE_MAX = 1000000; // bytes, abaixo do 1 MB do importador
 const CHAVE = /^[A-Za-z0-9:._-]{1,40}(_s\d{1,4}e\d{1,5})?$/;
 const ORIGENS = new Set(["p", "t", "s", "c", "l", "m"]);
 
+export const tabelaDiarioAusente = (err) =>
+  /no such table:\s*diario/i.test(String(err?.message || err?.cause?.message || err || ""));
+
 const inteiro = (v, min, max, padrao) => {
   if (v === undefined || v === null) return padrao;
   return Number.isInteger(v) && v >= min && v <= max ? v : NaN;
@@ -64,9 +67,21 @@ function itemOk(it, t) {
   return o;
 }
 
-async function cofreLigado(env, pessoa) {
+export async function cofreLigado(env, pessoa) {
   const r = await env.DB.prepare("SELECT ligado FROM diario_cofre WHERE pessoa = ?").bind(pessoa).first();
   return !!(r && r.ligado === 1);
+}
+
+export async function totalTitulosDiario(env, pessoa) {
+  const r = await env.DB.prepare(
+    "SELECT DISTINCT chave FROM diario WHERE pessoa = ? AND (flags & 256) = 0"
+  ).bind(pessoa).all();
+  const titulos = new Set();
+  for (const row of r.results || []) {
+    const base = String(row.chave || "").replace(/_s\d+e\d+$/, "");
+    if (base) titulos.add(base);
+  }
+  return titulos.size;
 }
 
 // `atualizado` e estritamente crescente por pessoa: a pagina de restauracao corta por
@@ -84,6 +99,102 @@ async function proximoAtualizado(env, pessoa) {
 const COLUNAS = "chave, quando, nota10, flags, tags, cor, seg, hora, origem, tmdb, dormiu, dur, com, titulo, ano, link, atualizado";
 const CONFIANCA_SQL = (col) =>
   `CASE ${col} WHEN 'p' THEN 5 WHEN 't' THEN 4 WHEN 's' THEN 4 WHEN 'c' THEN 3 WHEN 'l' THEN 2 ELSE 1 END`;
+
+export async function importarLetterboxd(env, pessoa, linhas, t, { ligarCofre = false } = {}) {
+  if (!Array.isArray(linhas)) return { status: 400, corpo: { erro: "linhas invalidas" } };
+  if (linhas.length > LB_MAX) return { status: 413, corpo: { erro: "lote grande" } };
+  const ok = [];
+  for (let i = 0; i < linhas.length; i++) {
+    const l = linhaLbOk(linhas[i]);
+    if (!l) return { status: 400, corpo: { erro: "linha invalida", indice: i } };
+    ok.push(l);
+  }
+  let ligado = await cofreLigado(env, pessoa);
+  if (!ligado) {
+    if (!ligarCofre) return { status: 409, corpo: { erro: "cofre" } };
+    await env.DB.prepare(
+      "INSERT INTO diario_cofre (pessoa, ligado, quando) VALUES (?, 1, ?) " +
+      "ON CONFLICT(pessoa) DO UPDATE SET ligado = 1, quando = excluded.quando"
+    ).bind(pessoa, t).run();
+    ligado = true;
+  }
+  let at = await proximoAtualizado(env, pessoa);
+  const cmds = [];
+  let casadas = 0, pendentes = 0;
+  const jaPend = (await env.DB.prepare("SELECT COUNT(*) AS n FROM diario_lb_pendente WHERE pessoa = ?").bind(pessoa).first())?.n || 0;
+  for (const l of ok) {
+    const flags = 16 | (l.rever ? 1 : 0) | (l.link ? 128 : 0);
+    if (l.chave) {
+      casadas++;
+      cmds.push(env.DB.prepare(
+        "INSERT INTO diario (pessoa, chave, quando, nota10, flags, tags, origem, tmdb, titulo, ano, link, atualizado) " +
+        "VALUES (?, ?, ?, ?, ?, ?, 'l', ?, ?, ?, ?, ?) " +
+        "ON CONFLICT(pessoa, chave, quando) DO UPDATE SET " +
+        "nota10 = CASE WHEN excluded.nota10 > 0 THEN excluded.nota10 ELSE diario.nota10 END, " +
+        "flags = diario.flags | excluded.flags, tags = diario.tags | excluded.tags, " +
+        "tmdb = CASE WHEN excluded.tmdb > 0 THEN excluded.tmdb ELSE diario.tmdb END, " +
+        "titulo = CASE WHEN diario.titulo = '' THEN excluded.titulo ELSE diario.titulo END, " +
+        "ano = CASE WHEN diario.ano = 0 THEN excluded.ano ELSE diario.ano END, " +
+        "link = CASE WHEN diario.link <> '' THEN diario.link ELSE excluded.link END, atualizado = excluded.atualizado")
+        .bind(pessoa, l.chave, l.quando, l.nota10, flags, l.tags, l.tmdb, l.titulo, l.ano, l.link, at++));
+      cmds.push(env.DB.prepare(
+        "DELETE FROM diario_apagado WHERE pessoa = ? AND chave = ? AND quando = ?").bind(pessoa, l.chave, l.quando));
+    } else {
+      if (jaPend + pendentes >= PENDENTES_MAX) return { status: 409, corpo: { erro: "pendentes cheio" } };
+      pendentes++;
+      cmds.push(env.DB.prepare(
+        "INSERT INTO diario_lb_pendente (pessoa, titulo, ano, quando, nota10, flags, tags, link, criado) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(pessoa, titulo, ano, quando) DO UPDATE SET " +
+        "nota10 = excluded.nota10, flags = excluded.flags, tags = excluded.tags, link = excluded.link")
+        .bind(pessoa, l.titulo, l.ano, l.quando, l.nota10, flags, l.tags, l.link, t));
+    }
+  }
+  if (casadas > 0)
+    cmds.push(env.DB.prepare(
+      "INSERT INTO diario_rev (pessoa, rev) VALUES (?, 1) ON CONFLICT(pessoa) DO UPDATE SET rev = diario_rev.rev + 1")
+      .bind(pessoa));
+  if (cmds.length) await env.DB.batch(cmds);
+  return { status: 200, corpo: { casadas, pendentes } };
+}
+
+export async function gravarLinkDiario(env, pessoa, chave, u, quando) {
+  if (typeof chave !== "string" || !CHAVE.test(chave)) return { status: 400, corpo: { erro: "chave invalida" } };
+  if (!linkReviewOk(u)) return { status: 400, corpo: { erro: "link invalido" } };
+  if (quando !== undefined && (!Number.isInteger(quando) || quando <= 0)) return { status: 400, corpo: { erro: "quando invalido" } };
+  if (quando === undefined) {
+    const r = await env.DB.prepare("SELECT quando FROM diario WHERE pessoa = ? AND chave = ? ORDER BY quando DESC LIMIT 1")
+      .bind(pessoa, chave).first();
+    if (!r) return { status: 404, corpo: { erro: "entrada desconhecida" } };
+    quando = r.quando;
+  }
+  const at = await proximoAtualizado(env, pessoa);
+  const r = await env.DB.prepare(
+    "UPDATE diario SET link = ?, flags = flags | 128, atualizado = ? WHERE pessoa = ? AND chave = ? AND quando = ?")
+    .bind(u, at, pessoa, chave, quando).run();
+  if (!(r?.meta?.changes > 0)) return { status: 404, corpo: { erro: "entrada desconhecida" } };
+  await env.DB.prepare(
+    "INSERT INTO diario_rev (pessoa, rev) VALUES (?, 1) ON CONFLICT(pessoa) DO UPDATE SET rev = diario_rev.rev + 1")
+    .bind(pessoa).run();
+  return { status: 200, corpo: { ok: 1, quando } };
+}
+
+export async function marcarCoracaoDiario(env, pessoa, chave, amei) {
+  if (!(await cofreLigado(env, pessoa))) return;
+  const ult = await env.DB.prepare(
+    "SELECT quando FROM diario WHERE pessoa = ? AND chave = ? ORDER BY quando DESC LIMIT 1"
+  ).bind(pessoa, chave).first();
+  if (!ult) return;
+  const at = await proximoAtualizado(env, pessoa);
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE diario SET flags = CASE WHEN ? = 1 THEN (flags | 4) ELSE (flags & ~4) END, atualizado = ? " +
+      "WHERE pessoa = ? AND chave = ? AND quando = ?"
+    ).bind(amei ? 1 : 0, at, pessoa, chave, ult.quando),
+    env.DB.prepare(
+      "INSERT INTO diario_rev (pessoa, rev) VALUES (?, 1) ON CONFLICT(pessoa) DO UPDATE SET rev = diario_rev.rev + 1"
+    ).bind(pessoa),
+  ]);
+}
 
 export async function rotaDiario(rota, metodo, env, quem, corpo, url, h) {
   if (rota !== "/v1/diario" && !rota.startsWith("/v1/diario/")) return null;
@@ -228,56 +339,13 @@ export async function rotaDiario(rota, metodo, env, quem, corpo, url, h) {
     return json({ ok: 1, gravadas, apagadas, rev });
   }
 
-  if (rota === "/v1/diario/letterboxd.csv" && metodo === "GET") return csvExport(env, pessoa, url, h);
+  if (rota === "/v1/diario/letterboxd.csv" && metodo === "GET") {
+    return exportarLetterboxdCsv(env, pessoa, url.searchParams.get("parte"), h);
+  }
 
   if (rota === "/v1/diario/letterboxd" && metodo === "POST") {
-    const linhas = corpo?.linhas;
-    if (!Array.isArray(linhas)) return erro("linhas invalidas", 400);
-    if (linhas.length > LB_MAX) return erro("lote grande", 413);
-    const ok = [];
-    for (let i = 0; i < linhas.length; i++) {
-      const l = linhaLbOk(linhas[i]);
-      if (!l) return json({ erro: "linha invalida", indice: i }, 400);
-      ok.push(l);
-    }
-    if (!(await cofreLigado(env, pessoa))) return erro("cofre", 409);
-    let at = await proximoAtualizado(env, pessoa);
-    const cmds = [];
-    let casadas = 0, pendentes = 0;
-    const jaPend = (await env.DB.prepare("SELECT COUNT(*) AS n FROM diario_lb_pendente WHERE pessoa = ?").bind(pessoa).first())?.n || 0;
-    for (const l of ok) {
-      const flags = 16 | (l.rever ? 1 : 0) | (l.link ? 128 : 0);
-      if (l.chave) {
-        casadas++;
-        cmds.push(env.DB.prepare(
-          "INSERT INTO diario (pessoa, chave, quando, nota10, flags, tags, origem, tmdb, titulo, ano, link, atualizado) " +
-          "VALUES (?, ?, ?, ?, ?, ?, 'l', ?, ?, ?, ?, ?) " +
-          "ON CONFLICT(pessoa, chave, quando) DO UPDATE SET " +
-          "nota10 = CASE WHEN excluded.nota10 > 0 THEN excluded.nota10 ELSE diario.nota10 END, " +
-          "flags = diario.flags | excluded.flags, tags = diario.tags | excluded.tags, " +
-          "tmdb = CASE WHEN excluded.tmdb > 0 THEN excluded.tmdb ELSE diario.tmdb END, " +
-          "titulo = CASE WHEN diario.titulo = '' THEN excluded.titulo ELSE diario.titulo END, " +
-          "ano = CASE WHEN diario.ano = 0 THEN excluded.ano ELSE diario.ano END, " +
-          "link = CASE WHEN diario.link <> '' THEN diario.link ELSE excluded.link END, atualizado = excluded.atualizado")
-          .bind(pessoa, l.chave, l.quando, l.nota10, flags, l.tags, l.tmdb, l.titulo, l.ano, l.link, at++));
-        cmds.push(env.DB.prepare(
-          "DELETE FROM diario_apagado WHERE pessoa = ? AND chave = ? AND quando = ?").bind(pessoa, l.chave, l.quando));
-      } else {
-        if (jaPend + pendentes >= PENDENTES_MAX) return erro("pendentes cheio", 409);
-        pendentes++;
-        cmds.push(env.DB.prepare(
-          "INSERT INTO diario_lb_pendente (pessoa, titulo, ano, quando, nota10, flags, tags, link, criado) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(pessoa, titulo, ano, quando) DO UPDATE SET " +
-          "nota10 = excluded.nota10, flags = excluded.flags, tags = excluded.tags, link = excluded.link")
-          .bind(pessoa, l.titulo, l.ano, l.quando, l.nota10, flags, l.tags, l.link, t));
-      }
-    }
-    if (casadas > 0)
-      cmds.push(env.DB.prepare(
-        "INSERT INTO diario_rev (pessoa, rev) VALUES (?, 1) ON CONFLICT(pessoa) DO UPDATE SET rev = diario_rev.rev + 1")
-        .bind(pessoa));
-    if (cmds.length) await env.DB.batch(cmds);
-    return json({ casadas, pendentes });
+    const r = await importarLetterboxd(env, pessoa, corpo?.linhas, t);
+    return r.status === 200 ? json(r.corpo) : json(r.corpo, r.status);
   }
 
   if (rota === "/v1/diario/pendentes" && metodo === "GET") {
@@ -289,33 +357,15 @@ export async function rotaDiario(rota, metodo, env, quem, corpo, url, h) {
   }
 
   if (rota === "/v1/diario/link" && metodo === "POST") {
-    const chave = corpo?.chave, u = corpo?.url;
-    if (typeof chave !== "string" || !CHAVE.test(chave)) return erro("chave invalida", 400);
-    if (!linkReviewOk(u)) return erro("link invalido", 400);
-    let quando = corpo?.quando;
-    if (quando !== undefined && (!Number.isInteger(quando) || quando <= 0)) return erro("quando invalido", 400);
-    if (quando === undefined) {
-      const r = await env.DB.prepare("SELECT quando FROM diario WHERE pessoa = ? AND chave = ? ORDER BY quando DESC LIMIT 1")
-        .bind(pessoa, chave).first();
-      if (!r) return erro("entrada desconhecida", 404);
-      quando = r.quando;
-    }
-    const at = await proximoAtualizado(env, pessoa);
-    const r = await env.DB.prepare(
-      "UPDATE diario SET link = ?, flags = flags | 128, atualizado = ? WHERE pessoa = ? AND chave = ? AND quando = ?")
-      .bind(u, at, pessoa, chave, quando).run();
-    if (!(r?.meta?.changes > 0)) return erro("entrada desconhecida", 404);
-    await env.DB.prepare(
-      "INSERT INTO diario_rev (pessoa, rev) VALUES (?, 1) ON CONFLICT(pessoa) DO UPDATE SET rev = diario_rev.rev + 1")
-      .bind(pessoa).run();
-    return json({ ok: 1, quando });
+    const r = await gravarLinkDiario(env, pessoa, corpo?.chave, corpo?.url, corpo?.quando);
+    return json(r.corpo, r.status);
   }
 
   return erro("rota desconhecida", 404);
 }
 
 // Linha de importacao do Letterboxd. `chave` vazia = nao casou com id.
-function linhaLbOk(l) {
+export function linhaLbOk(l) {
   if (!l || typeof l !== "object") return null;
   const titulo = texto(l.titulo, 160);
   if (!titulo) return null;
@@ -346,21 +396,34 @@ function linhaLbOk(l) {
   return { titulo, ano, quando: dataParaEpoch(l.data), nota10, rever, tags: textoParaTags(l.tags), link, chave, tmdb };
 }
 
-async function csvExport(env, pessoa, url, h) {
+export async function exportarLetterboxdCsv(env, pessoa, parteParam, h, { comResenha = false } = {}) {
   const { erro } = h;
   let parte = 1;
-  const p = url.searchParams.get("parte");
-  if (p !== null) { if (!/^\d{1,3}$/.test(p) || p === "0" || /^0\d/.test(p)) return erro("parte invalida", 400); parte = parseInt(p, 10); }
+  const p = parteParam === undefined || parteParam === null ? null : String(parteParam);
+  if (p !== null) {
+    if (!/^\d{1,3}$/.test(p) || p === "0" || /^0\d/.test(p)) return erro("parte invalida", 400);
+    parte = parseInt(p, 10);
+  }
   const r = await env.DB.prepare(
     "SELECT chave, quando, nota10, flags, tags, tmdb, titulo, ano FROM diario " +
     "WHERE pessoa = ? AND chave NOT GLOB '*_s[0-9]*e[0-9]*' AND (flags & 256) = 0 ORDER BY quando, chave LIMIT 50000")
     .bind(pessoa).all();
+  let resenhasPorImdb = null;
+  if (comResenha) {
+    resenhasPorImdb = new Map();
+    try {
+      const rs = await env.DB.prepare("SELECT imdb, texto FROM resenha WHERE pessoa = ? AND texto <> ''")
+        .bind(pessoa).all();
+      for (const x of rs.results || []) resenhasPorImdb.set(x.imdb, x.texto);
+    } catch {}
+  }
   const linhas = (r.results || []).filter((x) => !/_s\d+e\d+$/.test(x.chave)).map((x) => {
     let imdb = "", tmdb = x.tmdb || "";
     if (/^tt\d+$/.test(x.chave)) imdb = x.chave;
     else if (/^tmdb:\d+$/.test(x.chave)) tmdb = parseInt(x.chave.slice(5), 10);
+    const review = imdb && resenhasPorImdb ? (resenhasPorImdb.get(imdb) || "") : "";
     return { titulo: x.titulo, ano: x.ano || "", imdb, tmdb, data: epochParaData(x.quando), nota10: x.nota10,
-      rever: x.flags & 1, tags: tagsParaTexto(x.tags), review: "" };
+      rever: x.flags & 1, tags: tagsParaTexto(x.tags), review };
   });
   // Cortes por tamanho em bytes: cada parte leva o cabecalho e fica sob 1 MB.
   const partes = [];
@@ -373,7 +436,7 @@ async function csvExport(env, pessoa, url, h) {
   }
   if (atual.length || !partes.length) partes.push(atual);
   if (parte > partes.length) return erro("parte inexistente", 404);
-  return new Response("﻿" + csvLetterboxd(partes[parte - 1]), { status: 200, headers: {
+  return new Response("\ufeff" + csvLetterboxd(partes[parte - 1]), { status: 200, headers: {
     "content-type": "text/csv; charset=utf-8",
     "content-disposition": `attachment; filename="nuvio-letterboxd-${parte}.csv"`,
     "x-partes": String(partes.length),

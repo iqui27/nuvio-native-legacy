@@ -25,6 +25,14 @@
 #define COMP_BACKOFF_MIN_MS    1000u
 #define COMP_BACKOFF_MAX_MS    30000u
 
+#define COMP_MOTIVO_BUSCA      "chamar_busca"
+#define COMP_MOTIVO_CENTRAL    "chamar_central"
+#define COMP_MOTIVO_SALA       "convite_sala"
+#define COMP_MOTIVO_TRAVA      "convite_trava"
+#define COMP_MOTIVO_GRUPO      "chamar_grupo"
+#define COMP_MOTIVO_RESENHA    "chamar_resenha"
+#define COMP_MOTIVO_DIARIO     "chamar_diario"
+
 typedef enum CompParEstado {
   COMP_PAR_NENHUM = 0,
   COMP_PAR_CRIANDO,
@@ -48,7 +56,11 @@ typedef enum CompCmdTipo {
   COMP_CMD_ASSISTIR,
   COMP_CMD_SALVAR,
   COMP_CMD_ABRIR_BUSCA,
-  COMP_CMD_PEDIR_SALA
+  COMP_CMD_PEDIR_SALA,
+  COMP_CMD_GRUPO_VOTAR,
+  COMP_CMD_GRUPO_ABRIR_SALA,
+  COMP_CMD_RESENHA_ATUALIZADA,
+  COMP_CMD_DIARIO_ATUALIZADO
 } CompCmdTipo;
 
 typedef struct CompEstadoTela {
@@ -73,6 +85,16 @@ typedef struct CompEstadoTela {
   char salaCod[COMP_SALA_COD_MAX];
   int  salaMembros;
   int  salaMax;
+  char grupoCod[COMP_CODIGO_MAX];
+  char grupoFase[COMP_TELA_MAX];
+  char grupoVencedor[COMP_TITULO_MAX];
+  int  grupoMembros;
+  int  grupoProntos;
+  char resenhaImdb[COMP_IMDB_MAX];
+  int  resenhaNota10;
+  int  resenhaSpoiler;
+  char resenhaLinkLb[COMP_URL_MAX];
+  int  diarioTotal;
 } CompEstadoTela;
 
 typedef struct CompDispositivo {
@@ -112,6 +134,10 @@ typedef struct CompCmd {
   char        salaId[COMP_ID_MAX];
   char        celId[COMP_ID_MAX];
   char        celNome[COMP_NOME_MAX];
+  int         nota10;
+  int         spoiler;
+  int         total;
+  char        linkLb[COMP_URL_MAX];
 } CompCmd;
 
 typedef struct CompConfirmacao {
@@ -183,6 +209,7 @@ int      comp_motor_gerar_revogar_json(const char *celId, char *dst, size_t n);
 int      comp_motor_gerar_chamar_json(const char *celId, const char *motivo, char *dst, size_t n);
 int      comp_motor_gerar_sala_bilhete_json(const char *salaId, const char *codigoCel,
                                             const char *celId, char *dst, size_t n);
+int      comp_motor_gerar_cmd_json(const CompCmd *cmd, uint32_t geracao, char *dst, size_t n);
 int      comp_motor_receber_ws(CompMotor *m, const char *json, size_t len);
 int      comp_motor_decidir_pareamento(CompMotor *m, const char *celId, int aceitar);
 int      comp_motor_marcar_revogado(CompMotor *m, const char *celId);
@@ -208,6 +235,11 @@ int  companion_disponivel(void);
 
 /* TV Context */
 void companion_publicar_estado(const CompEstadoTela *st);
+void companion_definir_grupo(const char *codigo, const char *fase,
+                             const char *vencedor, int membros, int prontos);
+void companion_definir_resenha(const char *imdb, int nota10, int spoiler,
+                               const char *linkLb);
+void companion_definir_diario(int total);
 
 /* Pairing & Device Management */
 int  companion_iniciar_pareamento(int escopo);
