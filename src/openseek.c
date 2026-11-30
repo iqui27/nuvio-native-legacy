@@ -456,7 +456,10 @@ static void sessaoEncerrar(void) {
   s = atual; atual = NULL;
   geracao++;
   soltarVtt(); soltarProntos();
-  compart.valido = 0;
+  // O match fica: e "a do video atual ou a ultima" e os ajustes do convidado
+  // (deslocar, desfazer, rejeitar) precisam dele depois da reproducao. Sair da
+  // lista e so um ponto de troca — quem invalida e o pareio novo (parearFio,
+  // esquecer) ou a procura da proxima sessao (404/403 ou novo match).
   estado = SEEKR_DESLIGADO; motivo = OSM_NENHUM;
   if (s) {
     s->fim = 1;
