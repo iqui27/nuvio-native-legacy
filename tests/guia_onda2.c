@@ -694,6 +694,7 @@ static void test_dvr_and_edremoto_ui(void) {
         "Remote editor sheet displays 48h code cleanly");
   gv_voltar();
   CHECK(!strcmp(screen, "grade"), "Back exits Remote Editor sheet cleanly");
+  CHECK(edremoto_ativo() == 0, "Back from Remote Editor expires its logical session");
 
   /* 4) Footer D-pad navigation reaches Phone editor (92) cleanly without wrapping past end */
   gv_zone = 4;

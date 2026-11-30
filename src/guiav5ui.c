@@ -238,7 +238,7 @@ static void context(void){
   sources_cancel();sources_edit[0]=0;
   gs_reset();catalog_group[0]=0;
   if(atomic_load(&busy))worker_cancel=1;
-  if(screen[0])celular_fechar();phone_stage=0;screen[0]=0;
+  if(screen[0]){if(!strcmp(screen,"edremoto-tv"))edremoto_encerrar();celular_fechar();}phone_stage=0;screen[0]=0;
   profile=p;snprintf(account,sizeof account,"%s",owner);
   worker_cancel=1;clear_catalog();erase(&draft,sizeof draft);erase(&lease,sizeof lease);committed=0;catalog_fetch_pending=0;
   memset(&rules,0,sizeof rules);rules.hide_adult=1;rules.max_age=18;group_count=0;
@@ -437,6 +437,10 @@ static int pg_igual(const char *a,const char *b){
   return !strcmp(a,b)||(!strncmp(a,"multiview-",10)&&!strncmp(b,"multiview-",10)&&!modal_tela(a)&&!modal_tela(b));
 }
 static void go(const char *name){
+  if(!strcmp(screen,"edremoto-tv")&&strcmp(name,"edremoto-tv")){
+    edremoto_encerrar();
+    celular_fechar();
+  }
   if(sources_adding&&strncmp(name,"setup-",6)&&strncmp(name,"parental-",9))sources_cancel();
   int volta=0,vfoco=0;
   if(!pg_nivel(screen)||!pg_nivel(name))pg_n=0;
@@ -549,6 +553,7 @@ void g5ui_close(void){
     video_mv_parar_todos();memset(&mvctl,0,sizeof mvctl);memset(mv_extra_on,0,sizeof mv_extra_on);
     mv_main_req=0;mv_aberto=0;for(int i=0;i<4;i++){mv_glide[i].ok=0;mv_born[i]=0;}
   }
+  if(!strcmp(screen,"edremoto-tv"))edremoto_encerrar();
   sources_cancel();gs_reset();celular_fechar();phone_stage=0;screen[0]=0;edit=-1;worker_cancel=1;erase(draft.password,sizeof draft.password);nav=-1;
 }
 int g5ui_active(void){return screen[0]!=0;}
@@ -4554,7 +4559,7 @@ static int gv_activate(void){
   if(!strcmp(screen,"edremoto-tv")){
     if(focus==2940){int ok=edremoto_commit();gv_snap_force=1;glem_aviso_curto(i18n(ok?"Alterações aplicadas":"Sem alterações pendentes"));}
     else if(focus==2941){edremoto_descartar();glem_aviso_curto(i18n("Alterações descartadas"));}
-    else if(focus==2942){char cod[16];time_t exp=0;edremoto_encerrar();edremoto_gerar_codigo(cod,sizeof cod,&exp);gv_voltar();gv_edremoto_abrir();}
+    else if(focus==2942){gv_voltar();gv_edremoto_abrir();}
     else gv_voltar();
     return 1;}
   if(!strcmp(screen,"fontes-erro")){
