@@ -2900,7 +2900,10 @@ int faixas_legenda_temporaria_ativa(void) { return legTempDona != 0; }
 void faixas_legenda_temporaria_manter(void) {
   if (!legTempDona) return;
   legTempDona = 0; legTempDesde = 0;
-  lembrarManual(legendaAtiva());
+  // Com a sonda do mkv pendente a faixa esta em legOverlayEsperando e a TV
+  // esta com a legenda desligada: legendaAtiva() devolve -1 e a memoria
+  // gravaria "none", restaurando sem legenda na proxima reproducao.
+  lembrarManual(legOverlayEsperando >= 0 ? legOverlayEsperando : legendaAtiva());
 }
 
 // --- F04: the selector (legendasui.c) acts on the primary through these -------
