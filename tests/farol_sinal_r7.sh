@@ -80,10 +80,26 @@ teste() {
       run "$1" "$1"
       run reinicio-516 "$1"
       ;;
-    calibracao-alias)
-      run prepara-510-alias "$1"
-      run calibracao-alias "$1"
-      run reinicio-alias "$1"
+    calibracao-alias|calibracao-alias-serie)
+      local sufixo=${1#calibracao-alias} falhou=0
+      run "prepara-510-alias$sufixo" "$1"
+      run "$1" "$1" || falhou=1
+      run "reinicio-alias$sufixo" "$1" || falhou=1
+      return "$falhou"
+      ;;
+    alias-conflitante)
+      run prepara-510 "$1"
+      local estado="$tmp/$1/farol-sinal-p1.txt" aliases qtd falhou=0
+      cp "$estado" "$estado.valido"
+      for aliases in $'a 123 456\na 123 789' 'a 123 123' 'a 0 123' 'a 123 0'; do
+        qtd=1
+        [[ $aliases != *$'\n'* ]] || qtd=2
+        printf 'FS 3 1 1 0 0\no 123\n%s\nz 0 0 0 1 %s 0\n' "$aliases" "$qtd" > "$estado"
+        run "$1" "$1" || falhou=1
+      done
+      mv "$estado.valido" "$estado"
+      run reinicio-510 "$1"
+      return "$falhou"
       ;;
     backup-fora-trava|backup-destino-alterado)
       run prepara-510 "$1"
@@ -99,7 +115,8 @@ if (($# == 0)); then
     atomica atomica-clone atomica-modelo atomica-estado atomica-fichas atomica-despejo atomica-grava \
     indice-opcional sd rodape legado volume volume-sem-data fs2-legado troca-perfil-alias \
     atomica-grava-estado atomica-grava-fichas atomica-concorrente-falha atomica-concorrente-sucesso \
-    normalizar-comprimento flush-antigo calibracao-alias rodape-alias backup-fora-trava backup-destino-alterado
+    normalizar-comprimento flush-antigo calibracao-alias calibracao-alias-serie alias-conflitante \
+    rodape-alias backup-fora-trava backup-destino-alterado
 fi
 ret=0
 # Cada caso roda em um processo com errexit proprio para registrar todas as falhas.

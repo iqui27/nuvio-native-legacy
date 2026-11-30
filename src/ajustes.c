@@ -972,11 +972,11 @@ typedef enum {
   // AJUDAR: este aparelho abre uma porta na rede local (DESLIGADO de fabrica).
   AJ_CASA_USAR, AJ_CASA_AJUDAR,
   AJ_LEG1_FUNDO_OPAC, AJ_LEG1_ESPACO,
-  AJ_SRV_GUIADO,
   AJ_SENSE_SEGURAR_ILHA,
   AJ_SENSE_BYOK_PROVEDOR,
   AJ_SENSE_BYOK_CHAVE,
   AJ_SENSE_BYOK_APAGAR,
+  AJ_SRV_GUIADO,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -2278,11 +2278,11 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Ajudar outras TVs da rede", V_LIGA, 2),         // local: casaAjudarLocal
   NUM("Opacidade do fundo", 0, 100, 5, "%"),           // player.txt: leg_fundo_opac
   NUM("Espaçamento", VIDEO_LEG_ESPACO_MIN, VIDEO_LEG_ESPACO_MAX, 1, " px"), // player.txt: leg_espaco
-  ACAO("Configurar um servidor"),
   ESC(FT_AJ_SENSE_SEGURAR, V_SEGURAR_ILHA, 2),         // local: senseSegurarIlhaLocal
   ESC(FT_SENSE_BYOK_PROVEDOR, V_BYOK_PROV, 5),         // local: sense-byok.txt (nunca vai para ajustes.txt)
   ACAO(FT_SENSE_BYOK_CHAVE),
   ACAO(FT_SENSE_BYOK_APAGAR),
+  ACAO("Configurar um servidor"),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2700,11 +2700,11 @@ static const char *CHAVE[] = {
   "casaAjudarLocal",
   "-legenda1FundoOpacidade",
   "-legenda1Espaco",
-  "-srvGuiado",
   "senseSegurarIlhaLocal",
   "-senseByokProvedor",
   "-senseByokChave",
   "-senseByokApagar",
+  "-srvGuiado",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao

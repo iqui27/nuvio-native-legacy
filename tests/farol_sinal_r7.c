@@ -221,29 +221,51 @@ static void prepara510(void) {
      titulosModelo() == 510, "prepara 510 notas");
 }
 
-static void preparaAliasCalibracao(void) {
-  prepara510();
-  int64_t reserva = chaveObra("tt1000000", 0, 0);
-  int64_t tmdb = chaveObra("tt1000000", 0, 10000);
+static const char *idCalibracaoAlias(int serie) {
+  return serie ? "tt8350000" : "tt1000000";
+}
+
+static void preparaAliasCalibracao(int serie) {
+  const char *id = idCalibracaoAlias(serie);
+  FarolNotaSync notas[510] = {0};
+  historico(notas, 510);
+  if (serie) {
+    snprintf(notas[0].id, sizeof notas[0].id, "%s", id);
+    notas[0].tipo = DIARIO_SERIE;
+    cat_add(id, "series", 10000, "Acao", "Teste");
+  }
+  OK(farolsinal_importar_notas(1, 0, notas, 510) && S.nCred == 510 &&
+     titulosModelo() == 510, "prepara 510 notas com alias");
+  int64_t reserva = chaveObra(id, serie, 0);
+  int64_t tmdb = chaveObra(id, serie, 10000);
   TRAVA();
   OK(S.nObra == 510 && obraVista(tmdb) && !obraVista(reserva), "historico usa a chave TMDB");
   aliasPoe(reserva, tmdb);
   DTRAVA();
 }
 
-static void confereAliasCalibracao(void) {
-  int64_t reserva = chaveObra("tt1000000", 0, 0);
-  int64_t tmdb = chaveObra("tt1000000", 0, 10000);
+static void confereAliasCalibracao(int serie) {
+  const char *idComAlias = idCalibracaoAlias(serie);
+  int64_t reserva = chaveObra(idComAlias, serie, 0);
+  int64_t tmdb = chaveObra(idComAlias, serie, 10000);
   OK(!S.estadoFalhou && S.nCred == 515, "calibracao com alias perdeu creditos");
+  printf("calibracao com alias: titulos=%u, obras=%d, creditos=%d, estadoFalhou=%d\n",
+         titulosModelo(), S.nObra, S.nCred, S.estadoFalhou);
   OK(titulosModelo() == 514 && S.nObra == 514 && obraVista(tmdb) && !obraVista(reserva),
      "calibracao contou a reserva da obra TMDB como novo titulo");
-  int credito = achaHb(hDom("tt1000000", K_MAIS, 1));
+  int credito = achaHb(hDom(idComAlias, K_MAIS, 1));
   OK(aliasPara(reserva) == tmdb && credito >= 0 && S.cred[credito].chave == tmdb,
      "calibracao perdeu a identidade TMDB");
+  if (serie) {
+    FarolFicha ficha;
+    OK(farolficha_obter(&S.fc, reserva, &ficha) &&
+       !farolficha_obter(&S.fc, chaveObra("tt8350000:2:3", 1, 0), &ficha),
+       "ficha da calibracao usa id de episodio em vez de obra");
+  }
   for (int i = 0; i < 510; i++) {
     char id[24];
     snprintf(id, sizeof id, "tt%d", 1000000 + i);
-    OK(S.cred[i].idh == h1(id) && S.cred[i].kind == K_NOTA &&
+    OK(S.cred[i].idh == h1(i ? id : idComAlias) && S.cred[i].kind == K_NOTA &&
        S.cred[i].orig == FSIN_ORIG_SIMKL, "perdeu credito importado");
   }
   for (int i = 1; i < 5; i++) {
@@ -253,16 +275,39 @@ static void confereAliasCalibracao(void) {
   }
 }
 
-static void calibraAlias(void) {
+static void calibraAlias(int serie) {
+  const char *id = idCalibracaoAlias(serie);
   CatItem itens[5];
   escolhas(itens);
-  strcpy(itens[0].imdb, "tt1000000");
+  if (serie) {
+    snprintf(itens[0].imdb, sizeof itens[0].imdb, "%s:2:3", id);
+    strcpy(itens[0].tipo, "series");
+  } else {
+    strcpy(itens[0].imdb, id);
+  }
   itens[0].tmdb = 0;
-  OK(!S.estadoFalhou && S.nCred == 510 && titulosModelo() == 510 &&
-     aliasPara(chaveObra(itens[0].imdb, 0, 0)) == chaveObra(itens[0].imdb, 0, 10000),
+  OK(!S.estadoFalhou && S.nCred == 510 && S.nObra == 510 && titulosModelo() == 510 &&
+     aliasPara(chaveObra(id, serie, 0)) == chaveObra(id, serie, 10000),
      "alias TMDB persistido ausente antes da calibracao");
   OK(farolsinal_calibrar_cinco(1, 0, itens, 5) == 1, "calibracao com alias falhou");
-  confereAliasCalibracao();
+  confereAliasCalibracao(serie);
+}
+
+static void rejeitaAliasInvalido(void) {
+  size_t n;
+  unsigned char *estado = le(arquivosLote[1], &n);
+  printf("alias invalido: estadoFalhou=%d, obras=%d, aliases=%d\n",
+         S.estadoFalhou, S.nObra, S.nAli);
+  OK(S.estadoFalhou && S.nAli == 0 && S.nObra == 0 && S.nCred == 0,
+     "FS 3 aceitou alias invalido ou conservou estado parcial");
+  OK(titulosModelo() == 510 && S.cur == LLONG_MIN && S.curSeq == FSIN_SEQ_TODA &&
+     !farolsinal_importacao_pode(1, FSIN_ORIG_SIMKL, 1, NULL, 0, NULL),
+     "estado invalido nao protegeu o modelo e o cursor");
+  S.sujo = 1;
+  farolsinal_gravar();
+  farolsinal_sair();
+  confereArquivo(arquivosLote[1], estado, n);
+  free(estado);
 }
 
 static void normalizaRodapeAlias(void) {
@@ -677,6 +722,7 @@ static void estadoLegado(void) {
 int main(int argc, char **argv) {
   OK(argc == 3, "uso: farol_sinal_r7 <fase> <diretorio>");
   const char *fase = argv[1];
+  int serieAlias = strstr(fase, "-alias-serie") != NULL;
   snprintf(T_dir, sizeof T_dir, "%s", argv[2]);
   T_now = agoraTeste;
   genAcao = (int32_t)mapa_hash_nome("Acao");
@@ -714,12 +760,15 @@ int main(int argc, char **argv) {
       estadoRuim(!strcmp(fase, "estado-enomem"));
       return 0;
     } else if (!strcmp(fase, "prepara-510")) prepara510();
-    else if (!strcmp(fase, "prepara-510-alias")) preparaAliasCalibracao();
-    else if (!strcmp(fase, "calibracao-alias")) {
-      calibraAlias();
+    else if (!strncmp(fase, "prepara-510-alias", 17)) preparaAliasCalibracao(serieAlias);
+    else if (!strncmp(fase, "calibracao-alias", 16)) {
+      calibraAlias(serieAlias);
       return 0;  // o proximo processo le os arquivos do lote, sem flush na saida
-    } else if (!strcmp(fase, "reinicio-alias")) confereAliasCalibracao();
-    else if (!strncmp(fase, "fs2-legado", 10)) fs2Legado(!strcmp(fase, "fs2-legado-meta"));
+    } else if (!strncmp(fase, "reinicio-alias", 14)) confereAliasCalibracao(serieAlias);
+    else if (!strcmp(fase, "alias-conflitante")) {
+      rejeitaAliasInvalido();
+      return 0;
+    } else if (!strncmp(fase, "fs2-legado", 10)) fs2Legado(!strcmp(fase, "fs2-legado-meta"));
     else if (!strncmp(fase, "atomica-grava-", 14) || !strncmp(fase, "backup-", 7)) {
       verificaCopiaLivre = !strncmp(fase, "backup-", 7);
       atomicaGrava(fase);

@@ -1034,10 +1034,13 @@ static int aplicaEstado(char *b, size_t n) {    // com a trava tomada
       } else { mal = 1; break; }
     } else if (s[0] == 'a') {
       long long de, para; int pos = -1;
-      if (sscanf(s + 1, "%lld %lld%n", &de, &para, &pos) == 2 &&
-          pos > 0 && !s[1 + pos] && nAliLidos < FSIN_ALIAS_N)
-        aliLidos[nAliLidos++] = (Ali){de, para};
-      else { mal = 1; break; }
+      if (sscanf(s + 1, "%lld %lld%n", &de, &para, &pos) != 2 ||
+          pos <= 0 || s[1 + pos] || nAliLidos >= FSIN_ALIAS_N ||
+          !de || !para || de == para) { mal = 1; break; }
+      for (i = 0; i < nAliLidos; i++)
+        if (aliLidos[i].de == de) { mal = 1; break; }
+      if (mal) break;
+      aliLidos[nAliLidos++] = (Ali){de, para};
     } else if (s[0] == 'i' && S.nOri < FSIN_ORI_N) {
       unsigned h, o, d; int pos = -1;
       if (sscanf(s + 1, "%u %u %u%n", &h, &o, &d, &pos) == 3 &&
@@ -2730,13 +2733,15 @@ static void aplicaCalibracaoCinco(const CatItem *itens, char ids[5][64],
     uint64_t hb = hDom(ids[i], K_MAIS, 1);
     int64_t baseChave = chaveObra(ids[i], series[i], itens[i].tmdb);
     int64_t fichaChave = farolficha_chave(&fichas[i]);
-    int64_t real = fichaChave ? aliasPara(fichaChave) : 0;
-    if (!real && baseChave) real = aliasPara(baseChave);
+    int64_t baseRes = baseChave ? aliasPara(baseChave) : 0;
+    int64_t fichaRes = fichaChave ? aliasPara(fichaChave) : 0;
+    // A ficha local pode ser provisoria mesmo quando o alias ja aponta para o TMDB.
+    int64_t real = (baseRes > 0 || !fichaRes) ? baseRes : fichaRes;
     Cred c;
     if (achaHb(hb) >= 0) continue;
     farolficha_guardar(&S.fc, &fichas[i]);
     marcaFichaSuja();
-    if (baseChave && real && real != baseChave && aliasPara(baseChave) != real)
+    if (baseChave && real && real != baseChave && real != baseRes)
       aliasPoe(baseChave, real);
     memset(&c, 0, sizeof c);
     c.idh = h1(ids[i]); c.hb = hb;
@@ -2784,7 +2789,9 @@ int farolsinal_calibrar_cinco(int perfil, uint64_t sessao,
     for (j = 0; j < i; j++) {
       if (series[j] == series[i] && !strcmp(ids[j], ids[i])) return 0;
     }
-    if (!farolficha_ler_item(&itens[i], &fichas[i])) return 0;
+    CatItem norm = itens[i];
+    strcpy(norm.imdb, ids[i]);
+    if (!farolficha_ler_item(&norm, &fichas[i])) return 0;
     if (fichas[i].nGenero == 0 && fichas[i].nTema == 0 && fichas[i].nPessoa == 0)
       return 0;
   }
