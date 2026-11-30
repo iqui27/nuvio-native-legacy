@@ -4181,8 +4181,8 @@ static void gv_edremoto_abrir(void){
     "const dn=document.createElement('button');dn.type='button';dn.textContent='v';dn.onclick=()=>mv(i,1);"
     "r1.append(inp,up,dn,hd);d.append(r1);el.append(d);});}"
     "$('mb').onclick=()=>{mb=mb?0:1;$('mb').className=mb?'on':'';};"
-    "function resetedits(){ch=base.map(c=>({...c}));draw();$('msg').textContent='%s';}"
-    "async function sync(){try{const r=await fetch(location.pathname+'/s');if(r.ok){const s=await r.json();if(s.s==='reset'&&s.n!==resetSeq){resetSeq=s.n;resetedits();return 1}}}catch(e){}return 0};setInterval(sync,1000);"
+    "function resetedits(){ch=base.map(c=>({...c}));mb=0;$('mb').className='';draw();$('msg').textContent='%s';}"
+    "async function sync(){try{const r=await fetch(location.pathname+'/s');if(r.ok){const s=await r.json();if(typeof s.n==='number'&&s.n!==resetSeq){resetSeq=s.n;if(s.s==='reset'){resetedits();return 1}}}}catch(e){}return 0};setInterval(sync,1000);"
     "$('send').onclick=async()=>{if(await sync())return;const edits=ch.map((c,idx)=>({id:c.id,nome:c.n,oculto:c.h,ordem:idx}));"
     "const payload={code:$('cod').value,auto_commit:$('ac').checked?1:0,make_beautiful:mb,reset_seq:resetSeq,edits};"
     "try{const r=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({t:JSON.stringify(payload)})});"
@@ -4893,7 +4893,7 @@ static void gv_tick(void){
       int auto_c=(int)js_num(data,NULL,"auto_commit",0)!=0;
       int ok=(long)js_num(data,NULL,"reset_seq",-1)==(long)gv_edremoto_reset_seq&&edremoto_aplicar_lote(data,auto_c);
       if(ok)gv_snap_force=1;
-      celular_status(ok?"{\"s\":\"ok\"}":"{\"s\":\"err\"}");
+      {char st[64];snprintf(st,sizeof st,"{\"s\":\"%s\",\"n\":%u}",ok?"ok":"err",gv_edremoto_reset_seq);celular_status(st);}
       glem_aviso_curto(i18n(ok?(auto_c?"Alterações aplicadas":"Edições recebidas na fila"):"Código inválido ou sem alterações"));
     }
   }
