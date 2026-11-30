@@ -6143,7 +6143,7 @@ enum {
   DET_ACT_FILTRO_GRUPOS,
   DET_ACT_QUARENTENA
 };
-#define DET_MAX_ACOES 8
+#define DET_MAX_ACOES 12
 typedef struct {
   int tipo, arg;
   char rot[96];
@@ -8044,7 +8044,7 @@ static void corpoIlhaFolha(GfxRect c, float a, void *u) {
 #endif
 static void stream_folha_desenharCorpo_(Uint32 agora) {
 #ifdef NV_DESKTOP_UI
-  if (folhaDesktop() && !canaisFolha) { folhaDesktopDesenhar(agora); return; }
+  if (folhaDesktop() && !canaisFolha) { folhaDesktopDesenhar(agora); if (fmAnim > .01f) desenhaFonteMenu(0, NV_TELA_W, NV_TELA_W - 24, ponteiro_ativo() && fmAberto); return; }
   desktop_native_sources(NULL, 0, NULL, 0, 0, 0, 0, 0, 0);
 #endif
   if(anim<.005f) return;
