@@ -69,6 +69,9 @@ def achados_rotulo(txt):
         varredura.RE_DESENHO, varredura.RE_NAO_E_TELA, "x.c")
 assert achados_rotulo('snprintf(b, n, "remover %s", ling_nome(c));')
 assert not achados_rotulo('printf("return x %s", ling_nome(c));')
+assert not achados_rotulo('snprintf(b, n, "%s %s", "[fonte-cdn]", ling_nome(c));')
+assert not achados_rotulo('snprintf(b, n, "%s %s", "[voltafonte-x]", ling_nome(c));')
+assert achados_rotulo('snprintf(b, n, "%s %s", "[outro]", ling_nome(c));')
 assert "return" in varredura.contexto("// don't\nif (x) {\nreturn \"abc\"", len("// don't\nif (x) {\nreturn \"abc\""))
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
 print("ok  vírgulas em subscrito/inicializador e comentários não mudam o contexto")
@@ -311,6 +314,8 @@ def teste_formato_composto_contexto_lexico(tmp):
         "  // txt_linha(TXT_X, ling_nome(c));\n"
         '  static const char *exemplo = "ling_nome(c)";\n'
         '  snprintf(id, n, "%s %s", "[abrir-diag]", ling_nome(c));\n'
+        '  snprintf(id, n, "%s %s", "[fonte-cdn]", ling_nome(c));\n'
+        '  snprintf(id, n, "%s %s", "[voltafonte-x]", ling_nome(c));\n'
         "}\n")
     alvo.write_text(bruto, encoding="utf-8")
     base = commit_fixture(repo)
