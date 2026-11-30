@@ -2286,8 +2286,10 @@ static unsigned fundoHash;
 // A backdrop crossfading under moving glass (detail page title <-> episodes,
 // #205): every frame changed the hash and recaptured + reblurred it, a copy
 // that flushes the tiles on Mali (C9/TCL lag both ways). While the caller sets
-// a step key, one full-screen capture serves every frame of the same step; the
-// exact hash path resumes once the key is cleared (-1, every frame).
+// a step key, one capture serves every frame of the same step; the exact hash
+// path resumes once the key is cleared (-1, every frame). Only the regions the
+// glasses read are captured: the rest of the screen never reaches a blurred
+// pixel, and copying it cost a full screen of bandwidth on every crossfade step.
 static int fundoPasso = -1, fundoPassoCap = -1;
 void gfx_vidro_fundo_passo(int passo) { fundoPasso = passo; }
 // Retained clean backdrop (vidBackdrop, full screen, before foreground), valid
@@ -4025,9 +4027,12 @@ static void vidroFundoFechar(void) {
   float reg[VID_NREG][4];
   int n = vidroNRegAnt, i, fora = 0;
   int ativo = ajustes_vidro() && vidroFrost();
+  // VID_FOLGA is speculative reuse slack. A keyed crossfade recaptures for the
+  // new step anyway, so the slack only enlarges the copy without buying reuse.
+  float folga = fundoPasso >= 0 ? 0.0f : VID_FOLGA;
   for (i = 0; i < n; i++) {
-    reg[i][0] = vidroRegAnt[i][0] - VID_FOLGA; reg[i][1] = vidroRegAnt[i][1] - VID_FOLGA;
-    reg[i][2] = vidroRegAnt[i][2] + VID_FOLGA; reg[i][3] = vidroRegAnt[i][3] + VID_FOLGA;
+    reg[i][0] = vidroRegAnt[i][0] - folga; reg[i][1] = vidroRegAnt[i][1] - folga;
+    reg[i][2] = vidroRegAnt[i][2] + folga; reg[i][3] = vidroRegAnt[i][3] + folga;
   }
   fundoFim = 2;
   if (gfx_quadro_n < 3 || foscoBloq || !ajustes_vidro_fosco() || efeitosMinimos) return;
@@ -4043,11 +4048,9 @@ static void vidroFundoFechar(void) {
   // (furo, mini, alvo) ja resolvem o fundo; aqui faltava.
   dinDescarregar();
   if (fundoPasso < 0) fundoPassoCap = -1;   // a later crossfade starts with a fresh capture
-  if (fundoPasso >= 0) { reg[0][0] = reg[0][1] = 0; reg[0][2] = NV_TELA_W; reg[0][3] = NV_TELA_H; n = 1; }
   for (i = 0; i < vidroNRegAnt; i++) fora |= !vidroRegContem(fundoReg, fundoNReg, vidroRegAnt[i]);
   canalFonteQuadro = (ultimoFundoCanalTex && !fundoDepois && !dinPendente && !dinAdiado) ? ultimoFundoCanalTex : 0;
   retidoQuadro = !canalFonteQuadro && retidoValido && retidoHash == vidroHash;
-  // A step key already reads the whole screen: no region can miss.
   if (!canalFonteQuadro && !retidoQuadro && fundoPasso < 0 && ativo)
     retidoQuadro = vidReter();
   if (!fundoValido || fora || (fundoPasso >= 0 ? fundoPasso != fundoPassoCap : fundoHash != vidroHash)) {
