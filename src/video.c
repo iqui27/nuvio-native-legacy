@@ -3297,6 +3297,11 @@ static void aplicarOrdemAudioMkv(void) {
   }
 }
 
+static int audioMkvRotulosMudaram(const char (*antes)[sizeof faixaAudio[0].rotulo], int n) {
+  for (int i = 0; i < n && i < NV_FAIXA_MAX; i++)
+    if (strcmp(antes[i], faixaAudio[i].rotulo)) return 1;
+  return 0;
+}
 static void audioMkvOmitidas(void) {
   static int antes = -1;
   static unsigned sessaoVista;
@@ -3312,9 +3317,15 @@ static void audioMkvOmitidas(void) {
   }
   /* DTS "Off" or converter disabled: apply readable DTS-HD/MKV track names
    * on the TV's rows, and keep only the TV's selectable rows. */
+  /* rotular reescreve o codec e aplicar_nomes devolve o nome a cada passada:
+   * "mudou" so conta quando o rotulo final difere do que ja estava na tela,
+   * senao o Modo noite reordenava o audio a cada quadro. */
+  static char rotAntes[NV_FAIXA_MAX][sizeof faixaAudio[0].rotulo];
+  for (int i = 0; i < NV_FAIXA_MAX; i++) snprintf(rotAntes[i], sizeof rotAntes[i], "%s", faixaAudio[i].rotulo);
   if (!dtsHabilitado || ajustes_dts_desligado()) {
     int k = nv_audio_mkv_rotular(faixaAudio, nAudio, fx, dvAudios);
-    int kn = nv_audio_mkv_aplicar_nomes(faixaAudio, nAudio, fx, dvAudios);
+    int kn = nv_audio_mkv_aplicar_nomes(faixaAudio, nAudio, fx, dvAudios) &&
+             audioMkvRotulosMudaram(rotAntes, nAudio);
     if (k != rotulou) {
       rotulou = k;
       if (k) { printf("[audio-mkv] DTS off: %d DTS-HD label(s) on the TV's rows\n", k); fflush(stdout); }
@@ -3327,7 +3338,8 @@ static void audioMkvOmitidas(void) {
                                 dvAudioCanais, (const char (*)[48])dvAudioNome, ling_casa, audioinfo_codec);
   /* A DTS track the TV plays itself: its line too says DTS-HD / Master Audio. */
   nv_audio_mkv_rotular(faixaAudio, n, fx, dvAudios);
-  int kn = nv_audio_mkv_aplicar_nomes(faixaAudio, n, fx, dvAudios);
+  int kn = nv_audio_mkv_aplicar_nomes(faixaAudio, n, fx, dvAudios) &&
+           audioMkvRotulosMudaram(rotAntes, n);
   for (int i = 0; i < n; i++) {
     VideoFaixa *f = &faixaAudio[i];
     if (!nv_audio_mkv_recuperado(f)) continue;
