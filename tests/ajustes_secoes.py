@@ -45,7 +45,8 @@ RETIRADAS = {
     "AJ_FALHA_RD_LIMITE", "AJ_FALHA_TB_LIMITE", "AJ_FALHA_PM_LIMITE", "AJ_FALHA_AD_LIMITE",
     "AJ_FILTRO_TAM_MAX", "AJ_FILTRO_GRUPOS",
     # 2.1 (Bloco 11 Wave 2 / triForaDeTela): moved to global header chip or
-    # contextual service sheets / guided setup.
+    # contextual service sheets / guided setup. Provider test actions moved
+    # into each provider's Debrid sheet.
     "AJ_AVANCADAS",
     "AJ_DEBRID_RD_TESTAR", "AJ_DEBRID_TB_TESTAR", "AJ_DEBRID_PM_TESTAR", "AJ_DEBRID_AD_TESTAR",
     "AJ_JF_SERVIDOR", "AJ_JF_SAIR",

@@ -85,5 +85,32 @@ void testarHeranca(void) {
   ajustes_perfil_restaurar(2);              // secundario parcial/sem arquivo
   assert(valor[AJ_VIDRO_OPAC] == valorPadrao[AJ_VIDRO_OPAC]);
 
+  // Secondary profile enabling AJ_AJUSTES_DO_PRINCIPAL inherits from principal even when
+  // the principal profile leaves its own copy at default (disabled).
+  memset(valor, 0, sizeof valor);
+  for (int i = 0; i < AJ_N; i++) valor[i] = valorPadrao[i];
+  valor[AJ_VIDRO_OPAC] = 3;
+  valor[AJ_HERO_TAMANHO] = 2;
+  ajustes_perfil_guardar(1);
+  ajustes_perfil_padrao();
+  { static const char *const nomes[2] = { "Principal", "Secundario" };
+    perfis_teste_definir(nomes, NULL, 2, 2);
+    assert(perfis_principal() == 1 && perfis_ativo() == 2);
+    { int secV[AJ_N]; char secTem[AJ_N];
+      memcpy(secV, valorPadrao, sizeof secV);
+      memset(secTem, 0, sizeof secTem);
+      secV[AJ_AJUSTES_DO_PRINCIPAL] = 0; secTem[AJ_AJUSTES_DO_PRINCIPAL] = 1;
+      ajustes_complementar_do_principal(2, secV, secTem);
+      assert(secV[AJ_VIDRO_OPAC] == 3 && secV[AJ_HERO_TAMANHO] == 2);
+    }
+    ajustes_perfil_padrao();
+    ajustes_perfil_guardar(2);
+    ajustes_perfil_restaurar(2);
+    assert(valor[AJ_VIDRO_OPAC] == valorPadrao[AJ_VIDRO_OPAC]);
+    assert(definirValorDireto(AJ_AJUSTES_DO_PRINCIPAL, 0));
+    assert(valor[AJ_AJUSTES_DO_PRINCIPAL] == 0);
+    assert(valor[AJ_VIDRO_OPAC] == 3 && valor[AJ_HERO_TAMANHO] == 2);
+  }
+
   puts("ok ajustes_heranca_principal");
 }
