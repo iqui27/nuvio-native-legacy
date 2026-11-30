@@ -1269,12 +1269,20 @@ static void semear_reserva_offline(GrupoMotor *m) {
     GrupoCarta c;
     memset(&c, 0, sizeof c);
     copiar_str(c.imdb, sizeof c.imdb, BASE[i].imdb);
-    copiar_str(c.titulo, sizeof c.titulo, BASE[i].tit);
+    copiar_str(c.titulo, sizeof c.titulo, i18n(BASE[i].tit));
     c.ano = BASE[i].ano;
-    copiar_str(c.durLabel, sizeof c.durLabel, BASE[i].dur);
-    copiar_str(c.generos, sizeof c.generos, BASE[i].gen);
+    if (!strcmp(BASE[i].dur, "2 temps."))
+      snprintf(c.durLabel, sizeof c.durLabel, i18n("%d temps."), 2);
+    else if (!strcmp(BASE[i].dur, "6 ep."))
+      snprintf(c.durLabel, sizeof c.durLabel, i18n("%d episódios"), 6);
+    else
+      copiar_str(c.durLabel, sizeof c.durLabel, BASE[i].dur);
+    if (!strcmp(BASE[i].gen, "Suspense / Drama"))
+      snprintf(c.generos, sizeof c.generos, "%s / %s", i18n("Suspense"), i18n("Drama"));
+    else
+      copiar_str(c.generos, sizeof c.generos, i18n(BASE[i].gen));
     copiar_str(c.notaStr, sizeof c.notaStr, BASE[i].nota);
-    copiar_str(c.pitch, sizeof c.pitch, BASE[i].pitch);
+    copiar_str(c.pitch, sizeof c.pitch, i18n(BASE[i].pitch));
     copiar_str(c.motivo, sizeof c.motivo, i18n(BASE[i].motivo));
     c.tipo = BASE[i].tipo;
     c.durMin = BASE[i].durMin;

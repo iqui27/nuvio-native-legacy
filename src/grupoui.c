@@ -308,7 +308,7 @@ static void desenhar_wash(const GrupoMotor *m, GrupoFase fase, float alpha) {
 static void texto_voto(int voto, char *dst, size_t n) {
   if (voto == GR_VOTO_SUPER) snprintf(dst, n, "%s", i18n("Super"));
   else if (voto == GR_VOTO_TOPO) snprintf(dst, n, "%s", i18n("Topo"));
-  else if (voto == GR_VOTO_PASSO) snprintf(dst, n, "%s", i18n("Passo"));
+  else if (voto == GR_VOTO_PASSO) snprintf(dst, n, "%s", i18n("Passar"));
   else snprintf(dst, n, "%s", i18n("Na fila"));
 }
 
@@ -755,7 +755,7 @@ static void desenhar_votando(const GrupoMotor *m, float mar, float alpha) {
     {
       float by = esq.y + esq.h - 102.0f;
       float bx = esq.x + 36.0f;
-      const char *b0 = i18n("Passo");
+      const char *b0 = i18n("Passar");
       const char *b1 = i18n("Super-voto");
       const char *b2 = i18n("Topo");
       const char *b3 = i18n("Voltar");
