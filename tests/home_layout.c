@@ -69,6 +69,7 @@ Uint32 SDL_GetTicks(void) { return 0; }
 
 // catalogo.c agora le o progresso de progresso.c, que fala com dados.c e
 // perfis.c. Aqui nao ha disco nem conta: dublês vazios bastam.
+#ifndef NV_TEST_DADOS_REAL
 char *dados_ler(const char *nome) { (void)nome; return NULL; }
 int   dados_gravar(const char *nome, const char *c) { (void)nome; (void)c; return 1; }
 // NULL de proposito: fileiras.c sai cedo em carregar() e a lista nasce vazia,
@@ -79,6 +80,7 @@ char *dados_caminho(char *dst, unsigned tam, const char *nome) {
 }
 int   dados_apagar(const char *nome) { (void)nome; return 1; }
 void  dados_marcar_sujo(int leve) { (void)leve; }
+#endif
 void  sync_proteger_ajustes_locais(void) {}
 int   perfis_ativo(void) { return 1; }
 int   contalib_tem_conta(void) { return 0; }

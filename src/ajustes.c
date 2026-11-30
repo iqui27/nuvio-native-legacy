@@ -12129,8 +12129,8 @@ static void eventoTela(const SDL_Event *e) {
     if (pedeConfirmacao(focoOp) && sairArmado != focoOp) { sairArmado = focoOp; return; }
     sairArmado = 0;
     if (focoOp == AJ_KIT_HOME_REMOVER) {
-      homekit_remover();
-      uxNotificar("Kit de Home removido.");
+      if (homekit_remover()) uxNotificar("Kit de Home removido.");
+      else uxNotificar("Não foi possível agora. Tente novamente.");
       return;
     }
     if(focoOp==AJ_IPTV_REMOVER) {

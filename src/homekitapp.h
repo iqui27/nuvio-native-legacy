@@ -19,7 +19,7 @@ void homekit_passo(void);
 // Comeca a baixar `url` (http/https). "" ou so espacos REMOVE o kit atual.
 // Nao bloqueia; o resultado sai em homekit_estado/homekit_estado_texto.
 void homekit_importar(const char *url);
-void homekit_remover(void);
+int homekit_remover(void); // 1 se a remocao foi confirmada
 void homekit_esquecer_disco(void);
 
 // O mesmo caminho sem rede (teste e homekit_passo): valida, guarda e aplica.

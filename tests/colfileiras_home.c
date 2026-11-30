@@ -6,12 +6,6 @@
 #include "../src/colfileiras.h"
 #include "../src/homekitapp.h"
 
-int dados_gravar_lote(const DadosGravacao *gravacoes, int n) {
-  for (int i = 0; i < n; i++)
-    if (!dados_gravar(gravacoes[i].nome, gravacoes[i].conteudo)) return 0;
-  return 1;
-}
-
 static Uint32 ticks = 1000;
 Uint32 SDL_GetTicks(void) { return ticks; }
 
@@ -48,7 +42,7 @@ static void removerKitPublicado(void) {
   cat_definir_tudo(&item, 1, filas, 2);
   sincronizarFileiras();
   assert(naHome("colpin_kit_0_0") && naHome("colpin_outra"));
-  homekit_remover();
+  assert(homekit_remover());
   sincronizarFileiras();
   assert(!naHome("colpin_kit_0_0") && naHome("colpin_outra"));
   assert(cf_alternar(&outra) == 0);
@@ -58,6 +52,7 @@ static void removerKitPublicado(void) {
 }
 
 int main(void) {
+  dados_iniciar(NULL);
   removerKitPublicado();
   fil_definir_limite(3);
   assert(ajustes_shot_valor("continueWatchingEnabled", 0));

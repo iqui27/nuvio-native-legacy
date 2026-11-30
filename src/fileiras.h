@@ -257,7 +257,8 @@ int  fil_n_capacidade(void); // catalogue slots used, excluding app/collections
 // escreve em `estado` onde ela caiu — NA_HOME quando coube, NA_FILA quando a
 // home estava cheia. Quem chama mostra "home cheia" nesse caso.
 int  fil_adicionar(int i, int *estado);
-void fil_remover(int i);
+int  fil_remover(int i);   // 1 se a ocultacao foi persistida
+void fil_mostrar(const char *chave); // reativa a fileira oculta ao refixar a pasta
 typedef struct {
   const char *prefixo;
   const char *const *antes;
@@ -265,9 +266,12 @@ typedef struct {
   int n;
 } FilRemapeamento;
 
-// Registros sem par sao removidos. O callback persiste a escolha junto com
-// os outros dados da importacao; se falhar, preserva-se o registro anterior.
-int fil_reconciliar_prefixos(const FilRemapeamento *mapas, int n,
+// A trava de fileiras vem antes da de fixacoes e da de dados.
+int fil_lote_executar(int (*fn)(void *), void *contexto);
+void fil_kit_carregado(int perfil, const char *json, size_t tam);
+// Comparacao e reconciliacao sob as travas do lote. Registros sem par saem.
+int fil_kit_corresponde(int perfil, const char *json, size_t tam);
+int fil_reconciliar_prefixos(const FilRemapeamento *mapas, int n, int preservarKit, int gravarSempre,
                              DadosPersistir persistir, void *contexto);
 // Ligada alem do limite que NAO foi posta na fila pela pessoa vira "fora".
 // Chamar ao abrir a folha. Ver a definicao para a protecao da vaga garantida.

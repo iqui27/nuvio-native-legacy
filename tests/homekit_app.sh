@@ -25,7 +25,10 @@ if [ "$#" -eq 0 ]; then
     renomear-id-unico renomear-id-empatado gravar gravar-fileiras gravar-fixadas alternar-fixacao reservar-fixadas \
     interromper-reserva interromper-limpeza interromper-publicacao remover-fileiras-bloqueadas \
     concorrer-diario concorrer-diario-tmp concorrer-reservas perfil-lote-fixadas \
-    perfil-lote-fixadas-bloqueadas perfil-lote-fileiras perfil-lote-kit capacidade concorrencia download
+    perfil-lote-fixadas-bloqueadas perfil-lote-fileiras perfil-lote-kit capacidade concorrencia download \
+    remover-sigkill-reserva remover-sigkill-commit remover-contencao arquivos-independentes cliente-ilegivel \
+    cache-antigo refixar-cache-antigo reimportar-cache-antigo ler-apos-nul kit-corrompido ocultar-fileira-bloqueada \
+    ocultar-vistos-bloqueado download-contencao
 fi
 for caso in "$@"; do
   mkdir "$work/$caso"

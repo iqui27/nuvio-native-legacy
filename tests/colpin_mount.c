@@ -9,10 +9,9 @@
 #undef main
 #include "homefil.h"
 
-// fileiras.c row-order edits homefil.c can reach; montagem_cedo's fil_oculta
-// is always 0, so pinning never moves/unhides rows here.
-void fil_alternar(int i) { (void)i; assert(!"fil_alternar"); }
-void fil_remover(int i) { (void)i; assert(!"fil_remover"); }
+// This mount fixture exercises the pin registry and catalogue rows.
+void fil_mostrar(const char *chave) { (void)chave; }
+int fil_remover(int i) { (void)i; assert(!"fil_remover"); return 0; }
 int fil_mover(int i, int d) { (void)i; (void)d; assert(!"fil_mover"); return 0; }
 
 // Same addon/catalog for every folder; the genre extra is the only difference.

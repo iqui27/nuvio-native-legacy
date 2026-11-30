@@ -314,7 +314,7 @@ static void falhaAoGravar(const char *nomeTmp) {
 }
 
 enum { APOS_RESERVAS = 71, ANTES_DA_LIMPEZA, PUBLICACAO_PARCIAL,
-       DIARIO_TEMPORARIO, DIARIO_PUBLICADO, RESERVAS_ATIVAS };
+       DIARIO_TEMPORARIO, DIARIO_PUBLICADO, RESERVAS_ATIVAS, REMOCAO_EM_RESERVA, REMOCAO_CONFIRMADA };
 static int interromperEm, reservas, publicacoes;
 
 static int terminaCom(const char *nome, const char *sufixo) {
@@ -327,13 +327,16 @@ int testeRenomear(const char *de, const char *para) {
     raise(SIGSTOP);
   int rc = rename(de, para);
   if (rc == 0 && interromperEm) {
+    if ((interromperEm == REMOCAO_EM_RESERVA && terminaCom(para, "kit-home-p1.json.kit-bak")) ||
+        (interromperEm == REMOCAO_CONFIRMADA && terminaCom(para, "/.dados-lote.done")))
+      raise(SIGKILL);
     if (interromperEm == DIARIO_PUBLICADO && terminaCom(para, "/.dados-lote.pend"))
       raise(SIGSTOP);
     if (terminaCom(para, ".kit-bak") && ++reservas == 3) {
       if (interromperEm == APOS_RESERVAS) raise(SIGKILL);
       if (interromperEm == RESERVAS_ATIVAS) raise(SIGSTOP);
     }
-    if (interromperEm == PUBLICACAO_PARCIAL && terminaCom(de, "lote-novo.txt.tmp"))
+    if (interromperEm == PUBLICACAO_PARCIAL && terminaCom(de, "kit-home-lote-novo.txt.tmp"))
       _exit(interromperEm);
     if (terminaCom(de, "fileirasui-p1.txt.tmp") || terminaCom(de, "colfixada.txt.tmp") ||
         terminaCom(de, "kit-home-p1.json.tmp")) publicacoes++;
@@ -438,7 +441,7 @@ static void interromperGravacao(int ponto) {
 
 static void concorrerEntreProcessos(int ponto) {
   prepararGravacao();
-  assert(dados_gravar("sentinela.txt", "original"));
+  assert(dados_gravar("kit-home-sentinela.txt", "original"));
   pid_t dono = fork();
   assert(dono >= 0);
   if (dono == 0) {
@@ -454,13 +457,13 @@ static void concorrerEntreProcessos(int ponto) {
   if (concorrente == 0) {
     alarm(5);
     dados_iniciar(NULL);
-    const DadosGravacao lote[] = { { "sentinela.txt", "substituto" }, { "extra.txt", "extra" } };
+    const DadosGravacao lote[] = { { "kit-home-sentinela.txt", "substituto" }, { "kit-home-extra.txt", "extra" } };
     int gravouLote = dados_gravar_lote(lote, 2);
-    int gravou = dados_gravar("sentinela.txt", "substituto");
-    char *leitura = dados_ler("sentinela.txt");
+    int gravou = dados_gravar("kit-home-sentinela.txt", "substituto");
+    char *leitura = dados_ler("kit-home-sentinela.txt");
     int leu = leitura != NULL;
     free(leitura);
-    int apagou = dados_apagar("sentinela.txt");
+    int apagou = dados_apagar("kit-home-sentinela.txt");
     _exit(gravouLote || gravou || leu || apagou);
   }
   int statusConcorrente;
@@ -478,8 +481,8 @@ static void concorrerEntreProcessos(int ponto) {
          WEXITSTATUS(statusConcorrente) == 0);
   assert(WIFEXITED(statusDono) && WEXITSTATUS(statusDono) == HK_OK);
   verificarLimpeza();
-  assert(!existeNoPerfil("extra.txt"));
-  char *leitura = dados_ler("sentinela.txt");
+  assert(!existeNoPerfil("kit-home-extra.txt"));
+  char *leitura = dados_ler("kit-home-sentinela.txt");
   assert(leitura && !strcmp(leitura, "original"));
   free(leitura);
 
@@ -494,7 +497,7 @@ static void concorrerEntreProcessos(int ponto) {
   esperarInterrupcao(seguinte, HK_OK);
   verificarLimpeza();
   const DadosGravacao reservado[] = {
-    { ".dados-lote.lock", "substituto" }, { "extra.txt", "extra" }
+    { ".dados-lote.lock", "substituto" }, { "kit-home-extra.txt", "extra" }
   };
   assert(!dados_gravar_lote(reservado, 2));
   assert(!dados_gravar_lote(reservado, 1));
@@ -536,7 +539,7 @@ static void verificarPerfilConcorrente(const char *caso) {
     assert(!strcmp(titulo, "Outro"));
   }
   if (!strcmp(caso, "perfil-lote-fixadas-bloqueadas"))
-    assert(ov_ativa("antes") && !ov_ativa("durante"));
+    assert(ov_ativa("antes") && ov_ativa("durante"));
   assert(fil_oculta(reimportou ? "collection_kit_home_0" : "collection_kit_home_1"));
   if (!strcmp(caso, "perfil-lote-fileiras")) assert(fil_oculta("last_added"));
 }
@@ -549,7 +552,7 @@ static void alterarPerfilConcorrente(const char *caso) {
   if (!strcmp(caso, "perfil-lote-fixadas-bloqueadas")) {
     int fixou = cf_alternar(&outro);
     int ocultou = ov_alternar("durante");
-    recusou = !fixou && !ocultou;
+    recusou = !fixou && ocultou;
   }
   if (!strcmp(caso, "perfil-lote-fileiras")) fil_definir_limite(2);
   if (!strcmp(caso, "perfil-lote-kit"))
@@ -599,8 +602,10 @@ static void concorrerLeituraPerfil(const char *teste, const char *caso) {
 }
 
 static void interromperPublicacaoParcial(void) {
-  const DadosGravacao lote[] = { { "lote-novo.txt", "novo" }, { "lote-existente.txt", "substituto" } };
-  assert(dados_gravar("lote-existente.txt", "original"));
+  const DadosGravacao lote[] = {
+    { "kit-home-lote-novo.txt", "novo" }, { "kit-home-lote-existente.txt", "substituto" }
+  };
+  assert(dados_gravar("kit-home-lote-existente.txt", "original"));
   pid_t filho = fork();
   assert(filho >= 0);
   if (filho == 0) {
@@ -609,15 +614,18 @@ static void interromperPublicacaoParcial(void) {
     _exit(1);
   }
   esperarInterrupcao(filho, PUBLICACAO_PARCIAL);
-  char *original = dados_ler("lote-existente.txt");
+  char *original = dados_ler("kit-home-lote-existente.txt");
   assert(original && !strcmp(original, "original"));
   free(original);
-  assert(!dados_ler("lote-novo.txt"));
+  assert(!dados_ler("kit-home-lote-novo.txt"));
   assert(dados_gravar_lote(lote, 2));
+  const DadosGravacao remocao = { lote[0].nome, NULL };
+  assert(dados_gravar_lote(&remocao, 1) && !existeNoPerfil(remocao.nome));
+  assert(dados_gravar_lote(&remocao, 1));
   puts("homekit_app: leitura reverte lote parcial e remove destino sem original");
 }
 
-static void removerComFileirasBloqueadas(void) {
+static void prepararRemocao(void) {
   const char *alfa = "collection_kit_home_0";
   const char *json = "[" GRUPO("a", "Alfa",
       PASTA("p01", "P01", "1") "," PASTA("p02", "P02", "2") ","
@@ -637,16 +645,222 @@ static void removerComFileirasBloqueadas(void) {
   assert(fil_oculta(alfa));
   fil_gravar_registro();
 
+}
+
+static void verificarRemocao(int removido) {
+  const char *alfa = "collection_kit_home_0";
+  assert(homekit_tem() == !removido && col_n() == (removido ? 0 : CF_MAX));
+  assert(cf_n() == (removido ? 0 : CF_MAX) && fil_oculta(alfa) == !removido);
+  assert(existeNoPerfil(arquivo) == !removido);
+}
+
+static void removerComFileirasBloqueadas(void) {
+  prepararRemocao();
   char tmp[600];
   assert(dados_caminho(tmp, sizeof tmp, "fileirasui-p1.txt.tmp"));
   assert(mkdir(tmp, 0700) == 0);
-  homekit_remover();
+  assert(homekit_remover() == 0);
+  verificarRemocao(0);
+  homekit_importar("");
+  assert(!strcmp(homekit_estado_texto(), "Não foi possível salvar"));
+  char aviso[200];
+  assert(homekit_consumir_aviso(aviso, sizeof aviso));
+  assert(!strcmp(aviso, "Não foi possível salvar"));
   recarregarPerfil();
-  assert(!homekit_tem() && cf_n() == 0);
-  static const ColFolder comum = { .id = "comum", .title = "Comum" };
-  assert(cf_alternar(&comum) && cf_fixada(comum.id));
+  verificarRemocao(0);
   assert(rmdir(tmp) == 0);
-  puts("homekit_app: remover kit libera as fixacoes com a gravacao de fileiras bloqueada");
+  assert(homekit_remover() == 1);
+  verificarRemocao(1);
+  recarregarPerfil();
+  verificarRemocao(1);
+}
+
+static void interromperRemocao(int ponto) {
+  prepararRemocao();
+  pid_t filho = fork();
+  assert(filho >= 0);
+  if (!filho) {
+    interromperEm = ponto;
+    homekit_remover();
+    _exit(1);
+  }
+  int status;
+  assert(waitpid(filho, &status, 0) == filho);
+  assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+  recarregarPerfil();
+  verificarRemocao(ponto == REMOCAO_CONFIRMADA);
+  verificarLimpeza();
+}
+
+static pid_t pausarImportacao(void) {
+  pid_t filho = fork();
+  assert(filho >= 0);
+  if (!filho) {
+    alarm(5);
+    interromperEm = DIARIO_PUBLICADO;
+    _exit(homekit_aplicar_json(novo));
+  }
+  int status;
+  assert(waitpid(filho, &status, WUNTRACED) == filho);
+  assert(WIFSTOPPED(status) && WSTOPSIG(status) == SIGSTOP);
+  return filho;
+}
+
+static void arquivosIndependentes(void) {
+  prepararGravacao();
+  static const char *nomes[] = { "progresso.txt", "salvos.txt", "perfil.txt" };
+  static const char uuid[] = "c0a57211-ee86-4870-b962-55849f2499d9";
+  assert(dados_gravar("cliente.txt", uuid));
+  for (int i = 0; i < 3; i++) assert(dados_gravar(nomes[i], "antes"));
+  const DadosGravacao lote[] = { { "progresso.txt", "substituto" }, { "kit-home-extra.txt", "extra" } };
+  assert(!dados_gravar_lote(lote, 1) && !dados_gravar_lote(lote, 2));
+  pid_t dono = pausarImportacao();
+  pid_t concorrente = fork();
+  assert(concorrente >= 0);
+  if (!concorrente) {
+    alarm(3);
+    for (int i = 0; i < 3; i++) {
+      char *txt = dados_ler(nomes[i]);
+      assert(txt && !strcmp(txt, "antes"));
+      free(txt);
+      assert(dados_gravar(nomes[i], "depois"));
+    }
+    assert(!strcmp(dados_cliente_id(), uuid));
+    _exit(0);
+  }
+  int status;
+  assert(waitpid(concorrente, &status, 0) == concorrente);
+  assert(kill(dono, SIGCONT) == 0);
+  esperarInterrupcao(dono, HK_OK);
+  assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+  for (int i = 0; i < 3; i++) {
+    char *txt = dados_ler(nomes[i]);
+    assert(txt && !strcmp(txt, "depois"));
+    free(txt);
+  }
+  char *txt = dados_ler("cliente.txt");
+  assert(txt && !strcmp(txt, uuid));
+  free(txt);
+}
+
+static void clienteIlegivel(void) {
+  char caminho[600], alvo[600];
+  assert(dados_caminho(caminho, sizeof caminho, "cliente.txt"));
+  assert(dados_caminho(alvo, sizeof alvo, "ilegivel"));
+  assert(mkdir(alvo, 0700) == 0);
+  assert(symlink(alvo, caminho) == 0);
+  DadosLerEstado estado;
+  assert(!dados_ler_estado("cliente.txt", &estado) && estado == DADOS_LER_ERRO);
+  assert(strlen(dados_cliente_id()) == 36);
+  struct stat st;
+  assert(lstat(caminho, &st) == 0 && S_ISLNK(st.st_mode));
+}
+
+static void removerSobContencao(void) {
+  prepararRemocao();
+  pid_t dono = pausarImportacao();
+  unsigned fil = fil_revisao(), cf = cf_revisao(), col = col_revisao();
+  assert(homekit_remover() == 0);
+  assert(kill(dono, SIGKILL) == 0);
+  int status;
+  assert(waitpid(dono, &status, 0) == dono && WIFSIGNALED(status));
+  assert(fil_revisao() == fil && cf_revisao() == cf && col_revisao() == col);
+  verificarRemocao(0);
+  recarregarPerfil();
+  verificarRemocao(0);
+}
+
+static void alterarCacheAntigo(int reimportar, int refixar) {
+  prepararGravacao();
+  const char *alfaAntes = "collection_kit_home_0", *alfaDepois = "collection_kit_home_1";
+  fil_definir_hero_fonte(alfaAntes);
+  if (refixar) {
+    assert(cf_alternar(&outro));
+    fil_registrar("colpin_outro", "Outro", "", "", -1);
+    assert(homefil_ocultar("colpin_outro"));
+    assert(!cf_alternar(&outro));
+  }
+  fil_registrar("last_added", "Recentes", "", "", -1);
+  fil_registrar("colpin_kit_2_2", "Pasta antiga", "", "", -1);
+  pid_t filho = fork();
+  assert(filho >= 0);
+  if (!filho) _exit(homekit_aplicar_json(novo));
+  esperarInterrupcao(filho, HK_OK);
+  if (reimportar) assert(homekit_aplicar_json(kit) == HK_OK);
+  else {
+    assert(cf_alternar(&outro));
+    if (refixar) {
+      assert(!fil_oculta("colpin_outro"));
+      assert(fil_oculta(alfaDepois) && !fil_oculta(alfaAntes));
+    }
+    assert(homefil_ocultar("last_added"));
+  }
+  recarregarPerfil();
+  verificarGravacao(reimportar);
+  assert(!strcmp(fil_hero_fonte(), reimportar ? alfaAntes : alfaDepois));
+  assert(homefil_indice("colpin_kit_2_2") < 0);
+  if (!reimportar) assert(cf_fixada(outro.id) && fil_oculta("last_added"));
+}
+
+static void gravarBytes(const char *nome, const char *bytes, size_t n) {
+  char caminho[600];
+  assert(dados_caminho(caminho, sizeof caminho, nome));
+  FILE *f = fopen(caminho, "wb");
+  assert(f && fwrite(bytes, 1, n, f) == n && fclose(f) == 0);
+}
+
+static void lerAposNul(void) {
+  static const char filas[] = "linha last_added\t1\t0\t0\t0\tRecentes\n"
+      "\0\r\n\0linha collection_kit_home_0\t1\t0\t0\t0\tAlfa\n";
+  static const char fixas[] = "comum\tComum\n\0\r\n\0kit_0_0\tUma\n";
+  static const char vistos[] = "antes\n\0\r\n\0depois\n";
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  gravarBytes("fileirasui-p1.txt", filas, sizeof filas - 1);
+  gravarBytes("colfixada.txt", fixas, sizeof fixas - 1);
+  gravarBytes("ocultavistos.txt", vistos, sizeof vistos - 1);
+  recarregarPerfil();
+  assert(fil_oculta("last_added") && fil_oculta("collection_kit_home_0"));
+  assert(cf_fixada(comum.id) && cf_fixada("kit_0_0"));
+  assert(ov_ativa("antes") && ov_ativa("depois"));
+  fil_registrar("episodios", "Episódios", "", "", -1);
+  assert(homefil_ocultar("episodios"));
+  assert(cf_alternar(&outro) && ov_alternar("ultima"));
+  recarregarPerfil();
+  assert(fil_oculta("collection_kit_home_0") && fil_oculta("episodios"));
+  assert(cf_fixada("kit_0_0") && cf_fixada(outro.id));
+  char *txt = dados_ler("ocultavistos.txt");
+  assert(txt && !strcmp(txt, "antes\ndepois\nultima\n"));
+  free(txt);
+}
+
+static void reimportarKitCorrompido(void) {
+  prepararGravacao();
+  assert(dados_gravar(arquivo, "[{"));
+  recarregarPerfil();
+  assert(!homekit_tem());
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  verificarGravacao(1);
+}
+
+static void ocultarComTmpBloqueado(int vistos) {
+  prepararGravacao();
+  assert(ov_alternar("antes"));
+  fil_registrar("last_added", "Recentes", "", "", -1);
+  const char *nome = vistos ? "ocultavistos.txt" : "fileirasui-p1.txt";
+  char *antes = dados_ler(nome), tmp[600], temporario[64];
+  snprintf(temporario, sizeof temporario, "%s.tmp", nome);
+  assert(antes && dados_caminho(tmp, sizeof tmp, temporario) && mkdir(tmp, 0700) == 0);
+  unsigned rev = vistos ? ov_revisao() : fil_revisao();
+  if (vistos) {
+    assert(!ov_alternar("durante") && !ov_ativa("durante"));
+    assert(ov_alternar("antes") && ov_ativa("antes"));
+  } else assert(!homefil_ocultar("last_added") && !fil_oculta("last_added"));
+  assert((vistos ? ov_revisao() : fil_revisao()) == rev);
+  char *depois = dados_ler(nome);
+  assert(depois && !strcmp(antes, depois));
+  free(antes);
+  free(depois);
+  assert(rmdir(tmp) == 0);
 }
 
 static void verificarQuatroPastas(void) {
@@ -716,7 +930,7 @@ static void removerDuranteDownload(void) {
   while (!downloadIniciado) pthread_cond_wait(&sinal, &trava);
   pthread_mutex_unlock(&trava);
   assert(homekit_baixando());
-  homekit_remover();
+  assert(homekit_remover() == 1);
   assert(!homekit_tem() && !dados_ler(arquivo));
   pthread_mutex_lock(&trava);
   liberarDownload = 1;
@@ -731,6 +945,30 @@ static void removerDuranteDownload(void) {
   assert(!dados_ler(arquivo) && !col_n());
   assert(!homekit_consumir_aviso(aviso, sizeof aviso));
   puts("homekit_app: download concluido apos remover foi descartado");
+}
+
+static void downloadSobContencao(void) {
+  prepararGravacao();
+  pid_t dono = pausarImportacao();
+  homekit_iniciar(); // leitura inicial bloqueada: perfilLido continua -1
+  homekit_importar(urlPedido);
+  pthread_mutex_lock(&trava);
+  while (!downloadIniciado) pthread_cond_wait(&sinal, &trava);
+  liberarDownload = 1;
+  pthread_cond_signal(&sinal);
+  pthread_mutex_unlock(&trava);
+  for (int i = 0; i < 5000 && homekit_baixando(); i++) {
+    homekit_passo();
+    usleep(1000);
+  }
+  assert(kill(dono, SIGCONT) == 0);
+  esperarInterrupcao(dono, HK_OK);
+  homekit_passo();
+  char aviso[200];
+  const char *erro = homekit_estado_texto();
+  assert(!homekit_baixando() && erro && !strcmp(erro, "Não foi possível salvar"));
+  assert(!strcmp(homekit_url(), urlPedido));
+  assert(homekit_consumir_aviso(aviso, sizeof aviso) && !strcmp(aviso, erro));
 }
 
 int main(int argc, char **argv) {
@@ -770,6 +1008,19 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "concorrer-diario-tmp")) concorrerEntreProcessos(DIARIO_TEMPORARIO);
   else if (argc == 2 && !strcmp(argv[1], "concorrer-reservas")) concorrerEntreProcessos(RESERVAS_ATIVAS);
   else if (argc == 2 && !strcmp(argv[1], "remover-fileiras-bloqueadas")) removerComFileirasBloqueadas();
+  else if (argc == 2 && !strcmp(argv[1], "remover-sigkill-reserva")) interromperRemocao(REMOCAO_EM_RESERVA);
+  else if (argc == 2 && !strcmp(argv[1], "remover-sigkill-commit")) interromperRemocao(REMOCAO_CONFIRMADA);
+  else if (argc == 2 && !strcmp(argv[1], "remover-contencao")) removerSobContencao();
+  else if (argc == 2 && !strcmp(argv[1], "arquivos-independentes")) arquivosIndependentes();
+  else if (argc == 2 && !strcmp(argv[1], "cliente-ilegivel")) clienteIlegivel();
+  else if (argc == 2 && !strcmp(argv[1], "cache-antigo")) alterarCacheAntigo(0, 0);
+  else if (argc == 2 && !strcmp(argv[1], "refixar-cache-antigo")) alterarCacheAntigo(0, 1);
+  else if (argc == 2 && !strcmp(argv[1], "reimportar-cache-antigo")) alterarCacheAntigo(1, 0);
+  else if (argc == 2 && !strcmp(argv[1], "ler-apos-nul")) lerAposNul();
+  else if (argc == 2 && !strcmp(argv[1], "kit-corrompido")) reimportarKitCorrompido();
+  else if (argc == 2 && !strcmp(argv[1], "ocultar-fileira-bloqueada")) ocultarComTmpBloqueado(0);
+  else if (argc == 2 && !strcmp(argv[1], "ocultar-vistos-bloqueado")) ocultarComTmpBloqueado(1);
+  else if (argc == 2 && !strcmp(argv[1], "download-contencao")) downloadSobContencao();
   else if (argc == 2 && !strcmp(argv[1], "capacidade")) capacidade();
   else if (argc == 2 && !strcmp(argv[1], "concorrencia")) concorrencia();
   else { assert(argc == 2 && !strcmp(argv[1], "download")); removerDuranteDownload(); }

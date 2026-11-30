@@ -28,32 +28,28 @@ static void ovNome(char *dst, size_t tam, int p) {
 }
 
 static void ovCarregar(int p) {
-  char nome[64], *txt, *s, *fim;
+  char nome[64];
+  size_t tam;
   DadosLerEstado estado;
   ovPerfil = -1;
   ovN = 0;
   ovNome(nome, sizeof nome, p);
-  txt = dados_ler_estado(nome, &estado);
+  char *txt = dados_ler_bytes(nome, &tam, &estado);
   if (estado != DADOS_LER_ERRO) ovPerfil = p;
-  // Sem arquivo proprio, o ovPerfil > 1 nao herda nada: a marca e um gosto tao
-  // simples que prefere nascer desligada a arrastar a do outro ovPerfil. O
-  // ovPerfil 1 usa o arquivo sem sufixo — o mesmo trato de fileirasui.txt.
   if (!txt) return;
-  s = txt;
-  while (*s && ovN < OV_MAX) {
-    size_t n;
-    while (*s == '\n' || *s == '\r') s++;
-    fim = strchr(s, '\n');
-    n = fim ? (size_t)(fim - s) : strlen(s);
-    while (n && (s[n - 1] == '\r')) n--;
+  const char *fim = txt + tam;
+  for (const char *s = txt; s < fim && ovN < OV_MAX;) {
+    while (s < fim && (*s == '\0' || *s == '\n' || *s == '\r')) s++;
+    if (s == fim) break;
+    const char *eol = memchr(s, '\n', (size_t)(fim - s));
+    const char *lim = eol ? eol : fim;
+    const char *nul = memchr(s, '\0', (size_t)(lim - s));
+    size_t n = (size_t)((nul ? nul : lim) - s);
+    while (n && s[n - 1] == '\r') n--;
     if (n >= OV_CHAVE) n = OV_CHAVE - 1;
-    if (n) {
-      memcpy(ovChaves[ovN], s, n);
-      ovChaves[ovN][n] = 0;
-      ovN++;
-    }
-    if (!fim) break;
-    s = fim + 1;
+    memcpy(ovChaves[ovN], s, n);
+    ovChaves[ovN++][n] = 0;
+    s = eol ? eol + 1 : fim;
   }
   free(txt);
 }
@@ -72,7 +68,7 @@ int ov_ativa(const char *chave) {
   return 0;
 }
 
-static void ovGravar(void) {
+static int ovGravar(void) {
   char nome[64];
   char buf[OV_MAX * (OV_CHAVE + 1)] = "";
   size_t uso = 0;
@@ -80,12 +76,15 @@ static void ovGravar(void) {
   ovNome(nome, sizeof nome, ovPerfil);
   for (i = 0; i < ovN; i++)
     uso += (size_t)snprintf(buf + uso, sizeof buf - uso, "%s\n", ovChaves[i]);
-  dados_gravar(nome, buf);
+  return dados_gravar(nome, buf);
 }
 
 int ov_alternar(const char *chave) {
   int i, ligar = 1;
   if (!chave || !chave[0] || !ovGarantir()) return 0;
+  char antes[sizeof ovChaves];
+  int totalAntes = ovN;
+  memcpy(antes, ovChaves, sizeof antes);
   for (i = 0; i < ovN; i++)
     if (!strcmp(ovChaves[i], chave)) {
       ovN--;
@@ -98,8 +97,12 @@ int ov_alternar(const char *chave) {
     snprintf(ovChaves[ovN], OV_CHAVE, "%s", chave);
     ovN++;
   }
+  if (!ovGravar()) {
+    memcpy(ovChaves, antes, sizeof antes);
+    ovN = totalAntes;
+    return !ligar;
+  }
   ovRev++;
-  ovGravar();
   return ligar;
 }
 
@@ -139,32 +142,28 @@ static void cfNome(char *dst, size_t tam, int p) {
   else        snprintf(dst, tam, "colfixada-p%d.txt", p);
 }
 
-static void cfCarregar(int p) {
-  char nome[64], *txt, *s;
+static int cfCarregar(int p) {
+  char nome[64];
+  size_t tam;
   DadosLerEstado estado;
-  cfPerfil = -1;
-  cfN = 0;
   cfNome(nome, sizeof nome, p);
-  txt = dados_ler_estado(nome, &estado);
-  if (estado != DADOS_LER_ERRO) cfPerfil = p;
-  if (!txt) return;
-  s = txt;
-  while (*s && cfN < CF_MAX) {
-    char *tab, *fim;
-    size_t nId, nTi;
-    while (*s == '\n' || *s == '\r') s++;
-    if (!*s) break;
-    fim = strchr(s, '\n');
-    if (!fim) fim = s + strlen(s);
-    tab = strchr(s, '\t');
-    if (tab && tab < fim) {
-      nId = (size_t)(tab - s);
-      nTi = (size_t)(fim - tab - 1);
-      while (nTi && (tab[1 + nTi - 1] == '\r')) nTi--;
-    } else {
-      nId = (size_t)(fim - s);
-      nTi = 0;
-    }
+  char *txt = dados_ler_bytes(nome, &tam, &estado);
+  if (estado == DADOS_LER_ERRO) return 0;
+  cfPerfil = p;
+  cfN = 0;
+  if (!txt) return 1;
+  const char *fim = txt + tam;
+  for (const char *s = txt; s < fim && cfN < CF_MAX;) {
+    while (s < fim && (*s == '\0' || *s == '\n' || *s == '\r')) s++;
+    if (s == fim) break;
+    const char *eol = memchr(s, '\n', (size_t)(fim - s));
+    const char *lim = eol ? eol : fim;
+    const char *nul = memchr(s, '\0', (size_t)(lim - s));
+    if (nul) lim = nul;
+    while (lim > s && lim[-1] == '\r') lim--;
+    const char *tab = memchr(s, '\t', (size_t)(lim - s));
+    size_t nId = (size_t)((tab ? tab : lim) - s);
+    size_t nTi = tab ? (size_t)(lim - tab - 1) : 0;
     if (nId >= sizeof cfFixas[0].id) nId = sizeof cfFixas[0].id - 1;
     if (nTi >= sizeof cfFixas[0].titulo) nTi = sizeof cfFixas[0].titulo - 1;
     if (nId) {
@@ -172,15 +171,19 @@ static void cfCarregar(int p) {
       memcpy(cfFixas[cfN].titulo, tab ? tab + 1 : "", nTi); cfFixas[cfN].titulo[nTi] = 0;
       cfN++;
     }
-    s = *fim ? fim + 1 : fim;
+    s = eol ? eol + 1 : fim;
   }
   free(txt);
+  return 1;
 }
 
 static int cfGarantir(void) {
   int p = perfis_ativo();
-  if (cfPerfil != p) cfCarregar(p);
-  return cfPerfil == perfis_ativo();
+  if (cfPerfil != p && !cfCarregar(p)) {
+    cfPerfil = -1;
+    cfN = 0;
+  }
+  return cfPerfil == p;
 }
 
 static int cfIndice(const char *pastaId) {
@@ -207,16 +210,38 @@ static int cfGravar(void) {
   return dados_gravar(nome, buf);
 }
 
+typedef struct {
+  CfFixa fixas[CF_MAX];
+  int n, perfil;
+} CfEstado;
+
+static void cfSalvarEstado(CfEstado *antes) {
+  memcpy(antes->fixas, cfFixas, sizeof cfFixas);
+  antes->n = cfN;
+  antes->perfil = cfPerfil;
+}
+
+static void cfRestaurarEstado(const CfEstado *antes) {
+  memcpy(cfFixas, antes->fixas, sizeof cfFixas);
+  cfN = antes->n;
+  cfPerfil = antes->perfil;
+}
+
+int cf_lote_executar(int (*fn)(void *), void *contexto) {
+  pthread_mutex_lock(&cfTrava);
+  int ok = dados_lote_executar(fn, contexto);
+  pthread_mutex_unlock(&cfTrava);
+  return ok;
+}
+
 int cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
-                            const char *const *depois, int n,
+                            const char *const *depois, int n, int gravarSempre,
                             DadosPersistir persistir, void *contexto) {
+  CfEstado estado;
+  cfSalvarEstado(&estado);
+  if (!cfCarregar(perfis_ativo())) return 0;
   size_t plen = strlen(prefixo);
   int mudou = 0, w = 0;
-  pthread_mutex_lock(&cfTrava);
-  if (!cfGarantir()) { pthread_mutex_unlock(&cfTrava); return 0; }
-  CfFixa fixasAntes[CF_MAX];
-  int totalAntes = cfN;
-  memcpy(fixasAntes, cfFixas, sizeof fixasAntes);
   for (int i = 0; i < cfN; i++) {
     if (!strncmp(cfFixas[i].id, prefixo, plen)) {
       int j;
@@ -230,20 +255,17 @@ int cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
     if (w != i) cfFixas[w] = cfFixas[i];
     w++;
   }
+  cfN = w;
   char nome[64], buf[CF_TXT_MAX];
   DadosGravacao gravacao = { nome, buf };
-  if (mudou) {
-    cfN = w;
+  if (mudou || gravarSempre) {
     cfNome(nome, sizeof nome, cfPerfil);
     cfSerializar(buf, sizeof buf);
   }
-  int ok = persistir(contexto, mudou ? &gravacao : NULL);
-  if (mudou && ok) cfRev++;
-  if (!ok && mudou) {
-    cfN = totalAntes;
-    memcpy(cfFixas, fixasAntes, sizeof cfFixas);
-  }
-  pthread_mutex_unlock(&cfTrava);
+  int ok = persistir(contexto, mudou || gravarSempre ? &gravacao : NULL);
+  if (!ok) cfRestaurarEstado(&estado);
+  else if (mudou || cfN != estado.n || cfPerfil != estado.perfil ||
+           memcmp(cfFixas, estado.fixas, (size_t)cfN * sizeof *cfFixas)) cfRev++;
   return ok;
 }
 
@@ -255,40 +277,47 @@ int cf_fixada(const char *pastaId) {
   return fixada;
 }
 
-int cf_alternar(const ColFolder *pasta) {
-  int i, ligar = 1;
-  CfFixa removida;
-  if (!pasta || !pasta->id[0]) return 0;
-  pthread_mutex_lock(&cfTrava);
-  if (!cfGarantir()) { pthread_mutex_unlock(&cfTrava); return 0; }
-  i = cfIndice(pasta->id);
+typedef struct {
+  const ColFolder *pasta;
+  int ligar;
+} CfAlternancia;
+
+static int cfAlternarTrancado(void *contexto) {
+  CfAlternancia *op = contexto;
+  const ColFolder *pasta = op->pasta;
+  CfEstado antes;
+  cfSalvarEstado(&antes);
+  if (!cfCarregar(perfis_ativo())) return 0;
+  int i = cfIndice(pasta->id);
+  op->ligar = i < 0;
   if (i >= 0) {
-    removida = cfFixas[i];
     cfN--;
     if (i < cfN) memmove(&cfFixas[i], &cfFixas[i + 1], (size_t)(cfN - i) * sizeof *cfFixas);
-    ligar = 0;
+  } else if (cfN == CF_MAX) {
+    cfRestaurarEstado(&antes);
+    return 0;
   } else {
-    if (cfN >= CF_MAX) { pthread_mutex_unlock(&cfTrava); return 0; }
     snprintf(cfFixas[cfN].id, sizeof cfFixas[cfN].id, "%s", pasta->id);
     snprintf(cfFixas[cfN].titulo, sizeof cfFixas[cfN].titulo, "%s", pasta->title);
     cfN++;
   }
   if (!cfGravar()) {
-    if (ligar) cfN--;
-    else {
-      if (i < cfN) memmove(&cfFixas[i + 1], &cfFixas[i], (size_t)(cfN - i) * sizeof *cfFixas);
-      cfFixas[i] = removida;
-      cfN++;
-    }
-    pthread_mutex_unlock(&cfTrava);
+    cfRestaurarEstado(&antes);
     return 0;
   }
   cfRev++;
-  pthread_mutex_unlock(&cfTrava);
+  return 1;
+}
+
+int cf_alternar(const ColFolder *pasta) {
+  if (!pasta || !pasta->id[0]) return 0;
+  CfAlternancia op = { .pasta = pasta };
+  if (!cf_lote_executar(cfAlternarTrancado, &op)) return 0;
+  int ligar = op.ligar;
   if (ligar) {
     char chave[sizeof CF_PREFIXO + sizeof pasta->id];
     snprintf(chave, sizeof chave, "%s%s", CF_PREFIXO, pasta->id);
-    if (fil_oculta(chave)) fil_alternar(homefil_indice(chave));
+    fil_mostrar(chave);
   }
   printf("[colfixada] %s %s\n", ligar ? "fixada" : "desafixada", pasta->id);
   fflush(stdout);
@@ -383,7 +412,10 @@ int cf_itens(const ColFolder *pasta, int *indicesCat, int max) {
 
 void cf_definir_perfil(int p) {
   pthread_mutex_lock(&cfTrava);
-  if (p != cfPerfil) { cfCarregar(p); cfRev++; }
+  if (p != cfPerfil) {
+    if (!cfCarregar(p)) { cfPerfil = -1; cfN = 0; }
+    cfRev++;
+  }
   pthread_mutex_unlock(&cfTrava);
 }
 
@@ -410,8 +442,7 @@ int homefil_indice(const char *chave) {
 int homefil_ocultar(const char *chave) {
   int i = homefil_indice(chave);
   if (i < 0) return 0;
-  fil_remover(i);
-  return 1;
+  return fil_remover(i);
 }
 int homefil_mover(const char *chave, int dir) {
   int i = homefil_indice(chave), j;

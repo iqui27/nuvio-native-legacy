@@ -16,9 +16,11 @@ void     ov_esquecer(void);
 // Chave da fileira de uma pasta fixada: "colpin_<id da pasta>".
 #define CF_MAX 16
 #define CF_PREFIXO "colpin_"
-// Preserva as fixacoes anteriores em memoria se o callback falhar.
+// Executa a reconciliacao sob cfTrava -> trava de dados, apos a de fileiras.
+int cf_lote_executar(int (*fn)(void *), void *contexto);
+// Chamado sob as travas acima. Preserva a memoria se a persistencia falhar.
 int cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
-                            const char *const *depois, int n,
+                            const char *const *depois, int n, int gravarSempre,
                             DadosPersistir persistir, void *contexto);
 int          cf_fixada(const char *pastaId);
 int          cf_alternar(const ColFolder *pasta);   // devolve o estado NOVO

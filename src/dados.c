@@ -6,6 +6,7 @@
 #include "dados.h"
 #include "androidcache.h"
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -461,6 +462,38 @@ static void loteDestravarArquivos(LoteTrava trava) {
   NV_ARQUIVOS_LIBERAR();
 }
 
+static _Thread_local int loteProfundidade = 0;
+
+static int arquivoDeLote(const char *nome) {
+  return nome && (!strncmp(nome, "kit-home-", sizeof "kit-home-" - 1) ||
+                  !strncmp(nome, "fileirasui", sizeof "fileirasui" - 1) ||
+                  !strncmp(nome, "colfixada", sizeof "colfixada" - 1));
+}
+
+int dados_lote_executar(int (*fn)(void *), void *contexto) {
+  LoteTrava trava;
+  if (!fn || (!loteProfundidade && !loteTravarArquivos(&trava))) return 0;
+  loteProfundidade++;
+  int ok = fn(contexto);
+  if (!--loteProfundidade) loteDestravarArquivos(trava);
+  return ok;
+}
+
+// As operacoes avulsas do kit compartilham a trava do diario. Os demais
+// arquivos precisam apenas do mutex local, que o fio pode ja estar segurando.
+static int travarArquivo(const char *nome, LoteTrava *trava) {
+  if (loteProfundidade) return 1;
+  if (arquivoDeLote(nome)) return loteTravarArquivos(trava);
+  NV_ARQUIVOS_TRAVAR();
+  return 1;
+}
+
+static void destravarArquivo(const char *nome, const LoteTrava *trava) {
+  if (loteProfundidade) return;
+  if (arquivoDeLote(nome)) loteDestravarArquivos(*trava);
+  else NV_ARQUIVOS_LIBERAR();
+}
+
 static int loteNomeTrava(const char *nome) {
   if (!nome) return 0;
   const char *barra = strrchr(nome, '/');
@@ -779,13 +812,13 @@ static LoteRecuperacao recuperarLote(void) {
 // Posicao de cursor e re-obtivel — perde-la ao fechar o app custa uma rolagem,
 // contra 30-52 ms de quadro travado a cada passo.
 static int gravarInterno(const char *nome, const char *conteudo, int leve) {
-  char caminho[600], tmp[600];
+  char caminho[600], tmp[604];
   LoteTrava trava;
   int ok = 0;
   if (loteNomeTrava(nome) || !dados_caminho(caminho, sizeof caminho, nome)) return 0;
   snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
-  if (!loteTravarArquivos(&trava)) return 0;
-  if (recuperarLote() == LOTE_BLOQUEADO) goto fim;
+  if (!travarArquivo(nome, &trava)) return 0;
+  if (arquivoDeLote(nome) && recuperarLote() == LOTE_BLOQUEADO) goto fim;
   FILE *f = abrirTemporario(tmp, conteudo);
   if (!f) goto fim;
   // Progress must survive power loss, including the directory entry rename.
@@ -808,7 +841,7 @@ static int gravarInterno(const char *nome, const char *conteudo, int leve) {
   dados_marcar_sujo(leve);
   ok = 1;
 fim:
-  loteDestravarArquivos(trava);
+  destravarArquivo(nome, &trava);
   return ok;
 }
 
@@ -831,16 +864,28 @@ static int gravarDiario(const char *pend, const DadosGravacao *gravacoes,
   return 0;
 }
 
-int dados_gravar_lote(const DadosGravacao *gravacoes, int n) {
-  if (n < 0) return 0;
-  if (n == 1) return dados_gravar(gravacoes[0].nome, gravacoes[0].conteudo);
+typedef struct {
+  const DadosGravacao *gravacoes;
+  int n;
+} LoteGravacao;
+
+static int gravarLoteTrancado(void *contexto) {
+  const LoteGravacao *lote = contexto;
+  const DadosGravacao *gravacoes = lote->gravacoes;
+  int n = lote->n;
+  if (recuperarLote() != LOTE_PRONTO) return 0;
+  if (!n) return 1;
+  if (n == 1) {
+    LoteArquivo arq;
+    if (!loteCaminhos(&arq, gravacoes[0].nome)) return 0;
+    if (gravacoes[0].conteudo) return dados_gravar(gravacoes[0].nome, gravacoes[0].conteudo);
+    if (!loteApagar(arq.caminho)) return 0;
+    dados_marcar_sujo(0);
+    return 1;
+  }
   int ok = 0, temDiario = 0;
-  LoteTrava trava;
-  if (!loteTravarArquivos(&trava)) return 0;
-  LoteArquivo *arq = n ? calloc((size_t)n, sizeof *arq) : NULL;
-  if (recuperarLote() != LOTE_PRONTO) goto fim;
-  if (!n) { ok = 1; goto fim; }
-  if (!arq) goto fim;
+  LoteArquivo *arq = calloc((size_t)n, sizeof *arq);
+  if (!arq) return 0;
   char pend[600], done[600];
   if (!dados_caminho(pend, sizeof pend, LOTE_PEND) ||
       !dados_caminho(done, sizeof done, LOTE_DONE)) goto fim;
@@ -855,22 +900,30 @@ int dados_gravar_lote(const DadosGravacao *gravacoes, int n) {
   if (!gravarDiario(pend, gravacoes, arq, n)) goto fim;
   temDiario = 1;
   for (int i = 0; i < n; i++) {
+    if (!gravacoes[i].conteudo) continue;
     FILE *f = abrirTemporario(arq[i].tmp, gravacoes[i].conteudo);
     if (!f || fclose(f) != 0) goto fim;
   }
   for (int i = 0; i < n; i++)
     if (arq[i].tinhaOriginal && rename(arq[i].caminho, arq[i].reserva) != 0) goto fim;
   for (int i = 0; i < n; i++)
-    if (rename(arq[i].tmp, arq[i].caminho) != 0) goto fim;
+    if (gravacoes[i].conteudo && rename(arq[i].tmp, arq[i].caminho) != 0) goto fim;
   // O rename do diario e o ponto de commit. No Windows vale o rename com
   // substituicao do platform.h, inclusive ao restaurar uma reserva.
   ok = rename(pend, done) == 0;
 
 fim:
   if (temDiario && recuperarLote() != LOTE_PRONTO && ok) dados_marcar_sujo(0);
-  loteDestravarArquivos(trava);
   free(arq);
   return ok;
+}
+
+int dados_gravar_lote(const DadosGravacao *gravacoes, int n) {
+  if (n < 0 || (n && !gravacoes)) return 0;
+  for (int i = 0; i < n; i++)
+    if (!arquivoDeLote(gravacoes[i].nome)) return 0;
+  LoteGravacao lote = { gravacoes, n };
+  return dados_lote_executar(gravarLoteTrancado, &lote);
 }
 
 int dados_gravar_leve(const char *nome, const char *conteudo) {
@@ -881,14 +934,15 @@ int dados_gravar_leve(const char *nome, const char *conteudo) {
   return ok;
 }
 
-char *dados_ler_estado(const char *nome, DadosLerEstado *estado) {
+char *dados_ler_bytes(const char *nome, size_t *tam, DadosLerEstado *estado) {
   char caminho[600];
   LoteTrava trava;
   char *buf = NULL;
+  if (tam) *tam = 0;
   if (estado) *estado = DADOS_LER_ERRO;
   if (loteNomeTrava(nome) || !dados_caminho(caminho, sizeof caminho, nome)) return NULL;
-  if (!loteTravarArquivos(&trava)) return NULL;
-  if (recuperarLote() == LOTE_BLOQUEADO) goto fim;
+  if (!travarArquivo(nome, &trava)) return NULL;
+  if (arquivoDeLote(nome) && recuperarLote() == LOTE_BLOQUEADO) goto fim;
   FILE *f = fopen(caminho, "rb");
   if (!f) {
     if (errno == ENOENT && estado) *estado = DADOS_LER_AUSENTE;
@@ -897,9 +951,10 @@ char *dados_ler_estado(const char *nome, DadosLerEstado *estado) {
 #ifdef NV_ANDROID
   if (nv_android_cache_name(nome)) nv_android_cache_touch(caminho);
 #endif
-  if (fseek(f, 0, SEEK_END) == 0) {
+  struct stat st;
+  if (fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode) && fseek(f, 0, SEEK_END) == 0) {
     long n = ftell(f);
-    if (n >= 0 && fseek(f, 0, SEEK_SET) == 0) {
+    if (n >= 0 && (uintmax_t)n < SIZE_MAX && fseek(f, 0, SEEK_SET) == 0) {
       buf = malloc((size_t)n + 1);
       if (buf) {
         if (fread(buf, 1, (size_t)n, f) != (size_t)n || ferror(f)) {
@@ -907,6 +962,7 @@ char *dados_ler_estado(const char *nome, DadosLerEstado *estado) {
           buf = NULL;
         } else {
           buf[n] = 0;
+          if (tam) *tam = (size_t)n;
           if (estado) *estado = DADOS_LER_OK;
         }
       }
@@ -914,8 +970,12 @@ char *dados_ler_estado(const char *nome, DadosLerEstado *estado) {
   }
   fclose(f);
 fim:
-  loteDestravarArquivos(trava);
+  destravarArquivo(nome, &trava);
   return buf;
+}
+
+char *dados_ler_estado(const char *nome, DadosLerEstado *estado) {
+  return dados_ler_bytes(nome, NULL, estado);
 }
 
 char *dados_ler(const char *nome) {
@@ -926,10 +986,10 @@ int dados_apagar(const char *nome) {
   char caminho[600];
   LoteTrava trava;
   if (loteNomeTrava(nome) || !dados_caminho(caminho, sizeof caminho, nome)) return 0;
-  if (!loteTravarArquivos(&trava)) return 0;
-  int ok = recuperarLote() != LOTE_BLOQUEADO && remove(caminho) == 0;
+  if (!travarArquivo(nome, &trava)) return 0;
+  int ok = (!arquivoDeLote(nome) || recuperarLote() != LOTE_BLOQUEADO) && remove(caminho) == 0;
   if (ok) dados_marcar_sujo(0);
-  loteDestravarArquivos(trava);
+  destravarArquivo(nome, &trava);
   return ok;
 }
 
@@ -1183,7 +1243,8 @@ const char *dados_aparelho_id(void) {
 static pthread_once_t clienteIdUmaVez = PTHREAD_ONCE_INIT;
 
 static void clienteIdIniciar(void) {
-  char *lido = dados_ler("cliente.txt");
+  DadosLerEstado estado;
+  char *lido = dados_ler_estado("cliente.txt", &estado);
   if (lido) {
     char *fim = lido + strlen(lido);
     while (fim > lido && (fim[-1] == '\n' || fim[-1] == '\r' || fim[-1] == ' ')) *--fim = 0;
@@ -1196,6 +1257,7 @@ static void clienteIdIniciar(void) {
   // aleatoriedade nao precisa ser criptografica — este numero identifica um
   // aparelho para nao ecoar a propria escrita, nao protege nada.
   dados_uuid(clienteId, sizeof clienteId);
+  if (estado == DADOS_LER_ERRO) return;
 
   { char linha[64];
     snprintf(linha, sizeof linha, "%s\n", clienteId);

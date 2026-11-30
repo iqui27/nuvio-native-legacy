@@ -30,10 +30,12 @@ static uint64_t sessaoDoPedido;
 static int resultado = -1;
 static int ignorados;
 static int temKit;
+static int kitCorrompido;
 static char nomeKit[96];
 static int perfilLido = -1;
+static int perfilAtual = -1;
 // Cada kit aponta para o seu proprio bloco de fontes.
-static HkKit kits[2];
+static HkKit kits[2], kitLeitura;
 static HkKit *kit = &kits[0];
 
 static void arquivo(char *dst, unsigned n, int p) { snprintf(dst, n, "kit-home-p%d.json", p); }
@@ -46,38 +48,69 @@ static int addonInstalado(const char *id) {
 
 static void guardarNome(void) {
   temKit = 1;
+  kitCorrompido = 0;
   snprintf(nomeKit, sizeof nomeKit, "%s", kit->nome[0] ? kit->nome : "Kit de Home");
+}
+
+static void limparKit(void) {
+  temKit = 0;
+  kitCorrompido = 0;
+  nomeKit[0] = 0;
 }
 
 static void esquecer(void) {
   if (temKit) col_extra_substituir_prefixo(HK_GRUPO_PREFIXO, NULL, 0, NULL, NULL);
-  temKit = 0;
-  nomeKit[0] = 0;
+  limparKit();
+}
+
+static int sincronizarPerfil(void) {
+  int p = perfis_ativo();
+  if (p != perfilAtual) {
+    esquecer();
+    urlAtiva[0] = 0;
+    avisoPend[0] = 0;
+    resultado = -1;
+    ignorados = 0;
+    perfilLido = -1;
+    perfilAtual = p;
+  }
+  return p;
+}
+
+static int lerKit(const char *json, size_t tam, HkKit *destino) {
+  return !memchr(json, '\0', tam) && hk_ler(json, destino, NULL) == HK_OK;
 }
 
 static void lerDoPerfil(void) {
-  char nome[48], *j;
-  int p = perfis_ativo();
+  char nome[48];
+  size_t tam;
+  int p = sincronizarPerfil();
   DadosLerEstado estadoLeitura;
-  esquecer();
-  urlAtiva[0] = 0;
-  avisoPend[0] = 0;
-  resultado = -1;
-  ignorados = 0;
-  perfilLido = -1;
   arquivo(nome, sizeof nome, p);
-  j = dados_ler_estado(nome, &estadoLeitura);
-  if (estadoLeitura != DADOS_LER_ERRO) perfilLido = p;
-  if (!j) return;
-  // O arquivo e o que ESTE app ja aceitou: sem filtro de addon instalado (a
-  // lista de addons pode nem ter chegado ainda; fonte de addon que sumiu fica
-  // vazia na pasta, como em qualquer colecao da conta).
-  if (hk_ler(j, kit, NULL) != HK_OK) {
-    printf("[kit] arquivo do kit de Home ilegivel: ignorado\n");
-  } else if (col_extra_substituir_prefixo(HK_GRUPO_PREFIXO, kit->pastas, kit->nPastas, NULL, NULL) >= 0) {
-    guardarNome();
-    printf("[kit] kit de Home do perfil %d: %d pastas em %d fileiras\n", perfilLido, kit->nPastas, kit->nGrupos);
-  } else printf("[kit] sem vagas ou memoria para as pastas do kit\n");
+  char *j = dados_ler_bytes(nome, &tam, &estadoLeitura);
+  perfilLido = estadoLeitura == DADOS_LER_ERRO ? -1 : p;
+  if (estadoLeitura == DADOS_LER_ERRO) return;
+  if (!j) {
+    esquecer();
+  } else {
+    // O arquivo e o que este app ja aceitou, mesmo com addons ainda indisponiveis.
+    HkKit *lido = kit == &kits[0] ? &kits[1] : &kits[0];
+    if (!lerKit(j, tam, lido)) {
+      esquecer();
+      kitCorrompido = 1;
+      printf("[kit] arquivo do kit de Home ilegivel: ignorado\n");
+    } else if (col_extra_substituir_prefixo(HK_GRUPO_PREFIXO, lido->pastas, lido->nPastas, NULL, NULL) >= 0) {
+      kit = lido;
+      guardarNome();
+      printf("[kit] kit de Home do perfil %d: %d pastas em %d fileiras\n", p, kit->nPastas, kit->nGrupos);
+    } else {
+      perfilLido = -1;
+      printf("[kit] sem vagas ou memoria para as pastas do kit\n");
+      free(j);
+      return;
+    }
+  }
+  fil_kit_carregado(p, j, tam);
   free(j);
 }
 
@@ -217,6 +250,8 @@ static void linhasPastas(const HkKit *k, const HkLinha *grupo, HkLinha *linhas) 
 }
 
 typedef struct {
+  const HkKit *novo;
+  int perfil;
   FilRemapeamento pastas;
   const DadosGravacao *kit, *fileiras;
 } HkGravacoes;
@@ -235,32 +270,38 @@ static int reconciliarFixadas(void *contexto, const DadosGravacao *fileiras) {
   HkGravacoes *h = contexto;
   h->fileiras = fileiras;
   return cf_reconciliar_prefixo("kit_", h->pastas.antes, h->pastas.depois, h->pastas.n,
-                                gravarLote, h);
+                                !h->novo, gravarLote, h);
 }
 
-static int gravarPreferencia(void *contexto, const DadosGravacao *gravacao) {
-  (void)contexto;
-  return !gravacao || dados_gravar(gravacao->nome, gravacao->conteudo);
-}
-
-static int reconciliarFileiras(const HkKit *novo, const DadosGravacao *gravacaoKit) {
+static int reconciliarLote(void *contexto) {
+  HkGravacoes *gravacoes = contexto;
+  const HkKit *novo = gravacoes->novo;
+  DadosLerEstado estadoLeitura;
+  size_t tam;
+  char *json = dados_ler_bytes(gravacoes->kit->nome, &tam, &estadoLeitura);
+  if (estadoLeitura == DADOS_LER_ERRO) return 0;
+  int mesmoKit = fil_kit_corresponde(gravacoes->perfil, json, tam);
+  int corrompido = novo && json && ((mesmoKit && kitCorrompido) || !lerKit(json, tam, &kitLeitura));
+  int temAnterior = json && !corrompido;
+  free(json);
   const char *grupoAntes[HK_GRUPOS_MAX], *grupoDepois[HK_GRUPOS_MAX];
   const char *pastaAntes[HK_PASTAS_MAX], *pastaDepois[HK_PASTAS_MAX];
   int grupos = 0, pastas = 0;
-  if (novo && temKit) {
+  if (novo && temAnterior) {
+    const HkKit *anterior = &kitLeitura;
     HkLinha antes[HK_GRUPOS_MAX], depois[HK_GRUPOS_MAX];
     int pares[HK_GRUPOS_MAX];
-    linhasGrupos(kit, antes);
+    linhasGrupos(anterior, antes);
     linhasGrupos(novo, depois);
-    parearLinhas(antes, kit->nGrupos, depois, novo->nGrupos, pares);
-    for (int i = 0; i < kit->nGrupos; i++) {
+    parearLinhas(antes, anterior->nGrupos, depois, novo->nGrupos, pares);
+    for (int i = 0; i < anterior->nGrupos; i++) {
       if (pares[i] < 0) continue;
       const HkLinha *a = &antes[i], *b = &depois[pares[i]];
       HkLinha pa[HK_PASTAS_MAX], pb[HK_PASTAS_MAX];
       int paresPastas[HK_PASTAS_MAX];
       grupoAntes[grupos] = a->chave;
       grupoDepois[grupos++] = b->chave;
-      linhasPastas(kit, a, pa);
+      linhasPastas(anterior, a, pa);
       linhasPastas(novo, b, pb);
       parearLinhas(pa, a->nPastas, pb, b->nPastas, paresPastas);
       for (int p = 0; p < a->nPastas; p++) if (paresPastas[p] >= 0) {
@@ -268,18 +309,35 @@ static int reconciliarFileiras(const HkKit *novo, const DadosGravacao *gravacaoK
         pastaDepois[pastas++] = pb[paresPastas[p]].chave;
       }
     }
+  } else if (corrompido) {
+    HkLinha linhas[HK_GRUPOS_MAX];
+    linhasGrupos(novo, linhas);
+    for (int i = 0; i < novo->nGrupos; i++) {
+      grupoAntes[grupos] = grupoDepois[grupos] = linhas[i].chave;
+      grupos++;
+    }
+    for (int i = 0; i < novo->nPastas; i++) {
+      pastaAntes[pastas] = pastaDepois[pastas] = novo->pastas[i].id + sizeof "kit_" - 1;
+      pastas++;
+    }
   }
   const FilRemapeamento mapas[] = {
     { "collection_" HK_GRUPO_PREFIXO, grupoAntes, grupoDepois, grupos },
     { CF_PREFIXO "kit_", pastaAntes, pastaDepois, pastas }
   };
-  if (!gravacaoKit) {
-    int fileirasOk = fil_reconciliar_prefixos(mapas, 2, gravarPreferencia, NULL);
-    int fixadasOk = cf_reconciliar_prefixo("kit_", NULL, NULL, 0, gravarPreferencia, NULL);
-    return fileirasOk && fixadasOk;
-  }
-  HkGravacoes gravacoes = { .pastas = mapas[1], .kit = gravacaoKit };
-  return fil_reconciliar_prefixos(mapas, 2, reconciliarFixadas, &gravacoes);
+  gravacoes->pastas = mapas[1];
+  return fil_reconciliar_prefixos(mapas, 2, mesmoKit, !novo, reconciliarFixadas, gravacoes);
+}
+
+static int reconciliarSobTrava(void *contexto) {
+  return cf_lote_executar(reconciliarLote, contexto);
+}
+
+static int reconciliarFileiras(int perfil, const HkKit *novo, const DadosGravacao *gravacaoKit) {
+  // colTrava -> fileiras -> fixadas -> dados. A leitura e o commit usam
+  // a mesma trava de dados e as pastas so sao publicadas apos o commit.
+  HkGravacoes gravacoes = { .novo = novo, .perfil = perfil, .kit = gravacaoKit };
+  return fil_lote_executar(reconciliarSobTrava, &gravacoes);
 }
 
 typedef struct {
@@ -290,50 +348,58 @@ typedef struct {
 static int gravarKit(void *contexto) {
   const HkImportacao *importacao = contexto;
   char nome[48];
-  arquivo(nome, sizeof nome, perfis_ativo());
-  // colTrava -> fileiras -> fixadas -> dados. As pastas so sao publicadas
-  // depois de gravar o kit e as duas preferencias.
+  arquivo(nome, sizeof nome, perfilAtual);
   DadosGravacao gravacao = { nome, importacao->json };
-  return reconciliarFileiras(importacao->kit, &gravacao);
+  return reconciliarFileiras(perfilAtual, importacao->kit, &gravacao);
 }
 
 HkResultado homekit_aplicar_json(const char *json) {
-  static HkKit novo;
-  if (perfilLido != perfis_ativo()) lerDoPerfil();
-  if (perfilLido != perfis_ativo()) return HK_ERR_SALVAR;
-  HkResultado r = hk_ler(json, &novo, addonInstalado);
+  int p = sincronizarPerfil();
+  HkResultado r = hk_ler(json, &kitLeitura, addonInstalado);
   if (r != HK_OK) return r;
+  int pulAddon = kitLeitura.pulAddon, pulFonte = kitLeitura.pulFonte;
+  int pulPasta = kitLeitura.pulPasta, pulArte = kitLeitura.pulArte;
   HkKit *validado = kit == &kits[0] ? &kits[1] : &kits[0];
-  char *s = hk_serializar(&novo);
+  char *s = hk_serializar(&kitLeitura);
   if (!s || hk_ler(s, validado, NULL) != HK_OK) { free(s); return HK_ERR_JSON; }
   HkImportacao importacao = { validado, s };
   int instaladas = col_extra_substituir_prefixo(HK_GRUPO_PREFIXO, validado->pastas,
                                                validado->nPastas, gravarKit, &importacao);
+  if (instaladas >= 0) fil_kit_carregado(p, s, strlen(s));
   free(s);
   if (instaladas < 0) return HK_ERR_SALVAR;
   kit = validado;
+  perfilLido = p;
   guardarNome();
-  ignorados = novo.pulAddon + novo.pulFonte + novo.pulPasta + novo.pulArte;
+  ignorados = pulAddon + pulFonte + pulPasta + pulArte;
   colfileiras_sincronizar();
   printf("[kit] kit de Home importado: %d pastas em %d fileiras; fora: %d addon, %d fonte, %d pasta, %d arte\n",
-         kit->nPastas, kit->nGrupos, novo.pulAddon, novo.pulFonte, novo.pulPasta, novo.pulArte);
+         kit->nPastas, kit->nGrupos, pulAddon, pulFonte, pulPasta, pulArte);
   return HK_OK;
 }
 
-void homekit_remover(void) {
+static int removerKitCb(void *contexto) {
+  int p = *(const int *)contexto;
   char nome[48];
-  // So o fio principal usa o perfil do pedido. O download termina e o
-  // passo recolhe o fio e libera o corpo, sem aplicar a resposta.
+  arquivo(nome, sizeof nome, p);
+  DadosGravacao remocaoKit = { nome, NULL };
+  return reconciliarFileiras(p, NULL, &remocaoKit);
+}
+
+int homekit_remover(void) {
+  int p = perfis_ativo();
+  if (col_extra_substituir_prefixo(HK_GRUPO_PREFIXO, NULL, 0, removerKitCb, &p) < 0) return 0;
+  // O download termina, mas a resposta e descartada depois do commit.
   perfilDoPedido = -1;
-  arquivo(nome, sizeof nome, perfis_ativo());
-  dados_apagar(nome);
-  esquecer();
-  reconciliarFileiras(NULL, NULL);
-  colfileiras_sincronizar();
+  perfilAtual = perfilLido = p;
+  fil_kit_carregado(p, NULL, 0);
+  limparKit();
   urlAtiva[0] = 0;
   avisoPend[0] = 0;
   resultado = -1;
   ignorados = 0;
+  colfileiras_sincronizar();
+  return 1;
 }
 
 void homekit_esquecer_disco(void) {
@@ -350,6 +416,8 @@ void homekit_esquecer_disco(void) {
   perfilDoPedido = -1;
   sessaoDoPedido = 0;
   perfilLido = -1;
+  perfilAtual = -1;
+  fil_kit_carregado(-1, NULL, 0);
   resultado = -1;
   ignorados = 0;
 }
@@ -375,7 +443,14 @@ void homekit_importar(const char *url) {
   while (url && (*url == ' ' || *url == '\t')) url++;
   n = url ? strlen(url) : 0;
   while (n && (url[n - 1] == ' ' || url[n - 1] == '\t' || url[n - 1] == '\n' || url[n - 1] == '\r')) n--;
-  if (!n) { homekit_remover(); return; }
+  if (!n) {
+    if (!homekit_remover()) {
+      resultado = HK_ERR_SALVAR;
+      snprintf(avisoPend, sizeof avisoPend, "%s", i18n(homekit_estado_texto()));
+    }
+    return;
+  }
+  sincronizarPerfil();
   if (fioVivo) return;
   // Nunca um endereco cortado: o que nao cabe e recusado.
   if (n >= sizeof t) {
@@ -405,12 +480,14 @@ void homekit_importar(const char *url) {
 }
 
 void homekit_passo(void) {
+  int p = sincronizarPerfil();
   if (fioVivo && atomic_load_explicit(&estado, memory_order_acquire) == 3) {
     pthread_join(fio, NULL);
     fioVivo = 0;
     atomic_store_explicit(&estado, 0, memory_order_release);
     // Uma remocao ou troca de perfil invalida a resposta.
-    if (perfilDoPedido == perfis_ativo() && sessaoDoPedido == perfis_sessao_geracao()) {
+    int falhou = 0;
+    if (perfilDoPedido == p && sessaoDoPedido == perfis_sessao_geracao()) {
       resultado = corpo ? (int)homekit_aplicar_json(corpo) : 100;
       if (resultado == HK_OK) {
         if (ignorados > 0)
@@ -421,14 +498,16 @@ void homekit_passo(void) {
                    i18n("Kit de Home aplicado: %s"), nomeKit);
         resultado = -1;
       } else {
+        falhou = 1;
         const char *msg = homekit_estado_texto();
         if (msg) snprintf(avisoPend, sizeof avisoPend, "%s", i18n(msg));
         printf("[kit] importacao recusada (%d): %s\n", resultado, rede_url_publica(urlPedida, (char[160]){0}, 160));
       }
     }
     free(corpo); corpo = NULL;
+    if (falhou) return;
   }
-  if (perfilLido != perfis_ativo()) lerDoPerfil();
+  if (perfilLido != p) lerDoPerfil();
 }
 
 int homekit_tem(void) { return temKit; }
@@ -450,7 +529,7 @@ void homekit_limpar_erro(void) {
 }
 
 const char *homekit_estado_texto(void) {
-  if (homekit_baixando()) return "baixando…";
+  if (homekit_baixando() && resultado != HK_ERR_SALVAR) return "baixando…";
   switch (resultado) {
     case HK_ERR_JSON:   return "isso não é um kit de Home";
     case HK_ERR_VERSAO: return "kit feito para uma versão mais nova do app";
