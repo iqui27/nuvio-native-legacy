@@ -6,7 +6,7 @@
 #include "dados.h"
 #include "androidcache.h"
 #include <stdio.h>
-#include <stdatomic.h>
+#include <inttypes.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,11 +17,15 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <pthread.h>
+#ifndef O_CLOEXEC
+#define O_CLOEXEC 0
+#endif
 #if defined(__linux__)
 #include <sys/syscall.h>
 #endif
 #if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
 #define NV_LOTE_FCNTL
+#include <dirent.h>
 #include <ifaddrs.h>
 #include <sys/socket.h>
 #ifdef __APPLE__
@@ -320,14 +324,13 @@ static void nvTravaTeste(void) {
 #else
 #define NV_FS_TRAVAR()   ((void)0)
 #define NV_FS_LIBERAR()  ((void)0)
-// As operacoes de dados compartilham o diario tambem no sistema nativo.
-static pthread_mutex_t arquivosTrava = PTHREAD_MUTEX_INITIALIZER;
-#define NV_ARQUIVOS_TRAVAR()  pthread_mutex_lock(&arquivosTrava)
-#define NV_ARQUIVOS_LIBERAR() pthread_mutex_unlock(&arquivosTrava)
+static pthread_mutex_t avulsoTrava = PTHREAD_MUTEX_INITIALIZER;
+#define NV_AVULSO_TRAVAR()  pthread_mutex_lock(&avulsoTrava)
+#define NV_AVULSO_LIBERAR() pthread_mutex_unlock(&avulsoTrava)
 #endif
-#ifndef NV_ARQUIVOS_TRAVAR
-#define NV_ARQUIVOS_TRAVAR()  NV_FS_TRAVAR()
-#define NV_ARQUIVOS_LIBERAR() NV_FS_LIBERAR()
+#ifndef NV_AVULSO_TRAVAR
+#define NV_AVULSO_TRAVAR()  NV_FS_TRAVAR()
+#define NV_AVULSO_LIBERAR() NV_FS_LIBERAR()
 #endif
 
 // Fora do #ifdef: main.c imprime estes numeros em todo alvo, e no webOS e no
@@ -451,19 +454,42 @@ static void loteDestravarProcesso(LoteTrava trava) {
 #endif
 }
 
-static int loteTravarArquivos(LoteTrava *trava) {
-  NV_ARQUIVOS_TRAVAR();
-  if (loteTravarProcesso(trava, LOTE_ESPERA_MS)) return 1;
-  NV_ARQUIVOS_LIBERAR();
-  return 0;
+static pthread_mutex_t loteMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t loteEstadoTrava = PTHREAD_MUTEX_INITIALIZER;
+static int loteAtivo, loteProfundidade;
+static pthread_t loteDono;
+static LoteTrava loteProcesso;
+
+static int loteEntrar(void) {
+  pthread_t eu = pthread_self();
+  pthread_mutex_lock(&loteEstadoTrava);
+  int mesmoFio = loteAtivo && pthread_equal(loteDono, eu);
+  if (mesmoFio) loteProfundidade++;
+  pthread_mutex_unlock(&loteEstadoTrava);
+  if (mesmoFio) return 1;
+
+  pthread_mutex_lock(&loteMutex);
+  if (!loteTravarProcesso(&loteProcesso, LOTE_ESPERA_MS)) {
+    pthread_mutex_unlock(&loteMutex);
+    return 0;
+  }
+  pthread_mutex_lock(&loteEstadoTrava);
+  loteAtivo = loteProfundidade = 1;
+  loteDono = eu;
+  pthread_mutex_unlock(&loteEstadoTrava);
+  return 1;
 }
 
-static void loteDestravarArquivos(LoteTrava trava) {
-  loteDestravarProcesso(trava);
-  NV_ARQUIVOS_LIBERAR();
+static void loteSair(void) {
+  pthread_mutex_lock(&loteEstadoTrava);
+  int fim = --loteProfundidade == 0;
+  if (fim) loteAtivo = 0;
+  pthread_mutex_unlock(&loteEstadoTrava);
+  if (fim) {
+    loteDestravarProcesso(loteProcesso);
+    pthread_mutex_unlock(&loteMutex);
+  }
 }
-
-static _Thread_local int loteProfundidade = 0;
 
 static int arquivoDeLote(const char *nome) {
   return nome && (!strncmp(nome, "kit-home-", sizeof "kit-home-" - 1) ||
@@ -472,27 +498,25 @@ static int arquivoDeLote(const char *nome) {
 }
 
 int dados_lote_executar(int (*fn)(void *), void *contexto) {
-  LoteTrava trava;
-  if (!fn || (!loteProfundidade && !loteTravarArquivos(&trava))) return 0;
-  loteProfundidade++;
+  if (!fn || !loteEntrar()) return 0;
   int ok = fn(contexto);
-  if (!--loteProfundidade) loteDestravarArquivos(trava);
+  loteSair();
   return ok;
 }
 
-// As operacoes avulsas do kit compartilham a trava do diario. Os demais
-// arquivos precisam apenas do mutex local, que o fio pode ja estar segurando.
-static int travarArquivo(const char *nome, LoteTrava *trava) {
-  if (loteProfundidade) return 1;
-  if (arquivoDeLote(nome)) return loteTravarArquivos(trava);
-  NV_ARQUIVOS_TRAVAR();
+static int travarArquivo(int lote) {
+  if (lote) {
+    if (!loteEntrar()) return 0;
+    NV_FS_TRAVAR();
+  } else NV_AVULSO_TRAVAR();
   return 1;
 }
 
-static void destravarArquivo(const char *nome, const LoteTrava *trava) {
-  if (loteProfundidade) return;
-  if (arquivoDeLote(nome)) loteDestravarArquivos(*trava);
-  else NV_ARQUIVOS_LIBERAR();
+static void destravarArquivo(int lote) {
+  if (lote) {
+    NV_FS_LIBERAR();
+    loteSair();
+  } else NV_AVULSO_LIBERAR();
 }
 
 static int loteNomeTrava(const char *nome) {
@@ -509,17 +533,65 @@ static int loteNomeTrava(const char *nome) {
 #endif
 }
 
+#ifdef NV_LOTE_FCNTL
+static int travarTemporario(int fd) {
+  struct flock regiao = { .l_type = F_WRLCK, .l_whence = SEEK_SET };
+  int rc;
+  do rc = fcntl(fd, F_SETLK, &regiao); while (rc < 0 && errno == EINTR);
+  return rc == 0;
+}
+
+static int mesmoTemporario(int fd, const char *caminho) {
+  struct stat aberto, atual;
+  return fstat(fd, &aberto) == 0 && S_ISREG(aberto.st_mode) && aberto.st_nlink > 0 &&
+         lstat(caminho, &atual) == 0 && aberto.st_dev == atual.st_dev && aberto.st_ino == atual.st_ino;
+}
+
+// avulsoTrava impede que a varredura solte uma trava deste processo por close().
+// Para outros processos, a trava do inode cobre da escrita ate o rename.
+static void limparTemporarios(const char *pasta, const char *nome) {
+  DIR *d = opendir(pasta);
+  if (!d) return;
+  size_t prefixo = nome ? strlen(nome) : 0;
+  char caminho[1024];
+  struct dirent *item;
+  while ((item = readdir(d))) {
+    const char *entrada = item->d_name;
+    size_t n = strlen(entrada);
+    const size_t tamSufixo = sizeof ".tmp.0000000000000000" - 1;
+    if (n <= tamSufixo || (nome && (n != prefixo + tamSufixo || strncmp(entrada, nome, prefixo))))
+      continue;
+    const char *sufixo = entrada + n - tamSufixo;
+    if (strncmp(sufixo, ".tmp.", 5) || strspn(sufixo + 5, "0123456789abcdefABCDEF") != 16) continue;
+    int tam = snprintf(caminho, sizeof caminho, "%s/%s", pasta, entrada);
+    if (tam < 0 || tam >= (int)sizeof caminho) continue;
+    int fd = open(caminho, O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) continue;
+    if (travarTemporario(fd) && mesmoTemporario(fd, caminho)) unlink(caminho);
+    close(fd);
+  }
+  closedir(d);
+}
+#endif
+
 static void abrirDiretorio(const char *caminho) {
   char tmp[600];
   LoteTrava trava;
-  NV_ARQUIVOS_TRAVAR();
+  pthread_mutex_lock(&loteMutex);
+  NV_AVULSO_TRAVAR();
   snprintf(dir, sizeof dir, "%s", caminho);
+#ifdef NV_LOTE_FCNTL
+  limparTemporarios(dir, NULL);
+#endif
+  NV_AVULSO_LIBERAR();
   if (loteTravarProcesso(&trava, 0)) {
+    NV_FS_TRAVAR();
     if (dados_caminho(tmp, sizeof tmp, LOTE_TMP)) unlink(tmp);
     recuperarLote();
+    NV_FS_LIBERAR();
     loteDestravarProcesso(trava);
   }
-  NV_ARQUIVOS_LIBERAR();
+  pthread_mutex_unlock(&loteMutex);
   printf("[dados] gravando em %s\n", dir);
   fflush(stdout);
 }
@@ -826,6 +898,88 @@ static LoteRecuperacao recuperarLote(void) {
   return concluido ? LOTE_LIMPEZA_PENDENTE : LOTE_BLOQUEADO;
 }
 
+static void uuidBits(unsigned char *bytes, size_t n);
+
+static int gravarArquivoDeLote(const char *caminho, const char *conteudo) {
+  char tmp[604];
+  snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
+  FILE *f = abrirTemporario(tmp, conteudo);
+  if (!f) return 0;
+  if (fecharTemporario(f, 0) && rename(tmp, caminho) == 0) return 1;
+  remove(tmp);
+  return 0;
+}
+
+static int gravarAvulso(char *caminho, const char *conteudo, int duravel) {
+  char tmp[621];
+  for (int tentativa = 0; tentativa < 32; tentativa++) {
+    uint64_t bits;
+    uuidBits((unsigned char *)&bits, sizeof bits);
+    snprintf(tmp, sizeof tmp, "%s.tmp.%016" PRIx64, caminho, bits);
+#ifdef _WIN32
+    HANDLE h = CreateFileA(tmp, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+                           CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+      DWORD erro = GetLastError();
+      if (erro == ERROR_FILE_EXISTS || erro == ERROR_ALREADY_EXISTS) continue;
+      return 0;
+    }
+    int fd = _open_osfhandle((intptr_t)h, O_RDWR | O_BINARY);
+    if (fd < 0) { CloseHandle(h); remove(tmp); return 0; }
+#else
+    int fd = open(tmp, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600);
+    if (fd < 0) {
+      if (errno == EEXIST) continue;
+      return 0;
+    }
+#ifdef NV_LOTE_FCNTL
+    if (!travarTemporario(fd)) {
+      int erro = errno;
+      close(fd);
+      if (erro == EACCES || erro == EAGAIN) continue;
+      return 0;
+    }
+    if (!mesmoTemporario(fd, tmp)) { close(fd); continue; }
+#endif
+#endif
+    FILE *f = fdopen(fd, "wb");
+    if (!f) {
+#ifndef _WIN32
+      remove(tmp);
+#endif
+      close(fd);
+#ifdef _WIN32
+      remove(tmp);
+#endif
+      return 0;
+    }
+    size_t n = conteudo ? strlen(conteudo) : 0;
+    int ok = !n || fwrite(conteudo, 1, n, f) == n;
+#ifdef _WIN32
+    ok = fecharTemporario(f, ok && duravel) && ok && rename(tmp, caminho) == 0;
+    if (!ok) remove(tmp);
+#else
+    if (ok) ok = fflush(f) == 0;
+#ifdef NV_LOTE_FCNTL
+    if (ok && duravel) ok = fsync(fd) == 0;
+#endif
+    // O descritor mantem a trava do inode ate a publicacao.
+    if (ok) ok = rename(tmp, caminho) == 0;
+    if (!ok) remove(tmp);
+    ok = fclose(f) == 0 && ok;
+#endif
+    if (!ok || (duravel && !sincronizarDiretorio())) return 0;
+#ifdef NV_LOTE_FCNTL
+    char *barra = strrchr(caminho, '/');
+    *barra = 0;
+    limparTemporarios(caminho, barra + 1);
+    *barra = '/';
+#endif
+    return 1;
+  }
+  return 0;
+}
+
 // GRAVACAO QUE NAO MERECE UMA DESCARGA SO PARA ELA.
 //
 // `leve` escolhe entre os dois relogios do topo deste arquivo: 700 ms para dado
@@ -838,40 +992,23 @@ static LoteRecuperacao recuperarLote(void) {
 // pelo caminho de 700 ms. Andar pela home virava uma descarga a cada movimento.
 // Posicao de cursor e re-obtivel — perde-la ao fechar o app custa uma rolagem,
 // contra 30-52 ms de quadro travado a cada passo.
-static int gravarInterno(const char *nome, const char *conteudo, int leve, int duravel) {
-  static atomic_uint contadorTmp;
-  char caminho[600], tmp[sizeof caminho + 40];
-  LoteTrava trava;
-  int ok = 0;
-  if (loteNomeTrava(nome) || !dados_caminho(caminho, sizeof caminho, nome)) return 0;
+static int gravarInterno(const char *nome, const char *conteudo, int leve) {
+  char caminho[600];
   int lote = arquivoDeLote(nome);
-  if (lote) snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
-  else {
-#ifdef _WIN32
-    long pid = (long)GetCurrentProcessId();
-#else
-    long pid = (long)getpid();
-#endif
-    unsigned chamada = atomic_fetch_add_explicit(&contadorTmp, 1, memory_order_relaxed);
-    snprintf(tmp, sizeof tmp, "%s.tmp.%ld.%u", caminho, pid, chamada);
+  if (loteNomeTrava(nome) || !travarArquivo(lote)) return 0;
+  int ok = 0;
+  if (dados_caminho(caminho, sizeof caminho, nome)) {
+    // Progress must survive power loss, including the directory entry rename.
+    if (lote) ok = recuperarLote() != LOTE_BLOQUEADO && gravarArquivoDeLote(caminho, conteudo);
+    else ok = gravarAvulso(caminho, conteudo, !strcmp(nome, "progresso.txt"));
+    if (ok) dados_marcar_sujo(leve);
   }
-  if (!travarArquivo(nome, &trava)) return 0;
-  if (lote && recuperarLote() == LOTE_BLOQUEADO) goto fim;
-  FILE *f = abrirTemporario(tmp, conteudo);
-  if (!f) goto fim;
-  // Progress must survive power loss, including the directory entry rename.
-  duravel = duravel || !strcmp(nome, "progresso.txt");
-  if (!fecharTemporario(f, duravel) || rename(tmp, caminho) != 0) { remove(tmp); goto fim; }
-  if (duravel && !sincronizarDiretorio()) goto fim;
-  dados_marcar_sujo(leve);
-  ok = 1;
-fim:
-  destravarArquivo(nome, &trava);
+  destravarArquivo(lote);
   return ok;
 }
 
 int dados_gravar(const char *nome, const char *conteudo) {
-  return gravarInterno(nome, conteudo, 0, 0);
+  return gravarInterno(nome, conteudo, 0);
 }
 
 static int gravarDiario(const char *pend, const DadosGravacao *gravacoes,
@@ -894,21 +1031,11 @@ typedef struct {
   int n;
 } LoteGravacao;
 
-static int gravarLoteTrancado(void *contexto) {
-  const LoteGravacao *lote = contexto;
+static int gravarLoteArquivos(const LoteGravacao *lote) {
   const DadosGravacao *gravacoes = lote->gravacoes;
   int n = lote->n;
   if (recuperarLote() != LOTE_PRONTO) return 0;
   if (!n) return 1;
-  if (n == 1) {
-    LoteArquivo arq;
-    if (!loteCaminhos(&arq, gravacoes[0].nome)) return 0;
-    if (gravacoes[0].conteudo)
-      return gravarInterno(gravacoes[0].nome, gravacoes[0].conteudo, 0, 1);
-    if (!loteApagar(arq.caminho) || !sincronizarDiretorio()) return 0;
-    dados_marcar_sujo(0);
-    return 1;
-  }
   int ok = 0, temDiario = 0;
   LoteArquivo *arq = calloc((size_t)n, sizeof *arq);
   if (!arq) return 0;
@@ -939,12 +1066,22 @@ static int gravarLoteTrancado(void *contexto) {
   // O rename do diario e o ponto de commit. No Windows vale o rename com
   // substituicao do platform.h, inclusive ao restaurar uma reserva.
   if (!sincronizarDiretorio() || rename(pend, done) != 0) goto fim;
-  ok = sincronizarDiretorio();
-  if (!ok) temDiario = 0;  // Guarda o marcador e as reservas para a proxima recuperacao.
+  ok = 1;
+  if (!sincronizarDiretorio()) {
+    temDiario = 0;  // Guarda o marcador e as reservas para a proxima recuperacao.
+    dados_marcar_sujo(0);
+  }
 
 fim:
   if (temDiario && recuperarLote() != LOTE_PRONTO && ok) dados_marcar_sujo(0);
   free(arq);
+  return ok;
+}
+
+static int gravarLoteTrancado(void *contexto) {
+  NV_FS_TRAVAR();
+  int ok = gravarLoteArquivos(contexto);
+  NV_FS_LIBERAR();
   return ok;
 }
 
@@ -957,7 +1094,7 @@ int dados_gravar_lote(const DadosGravacao *gravacoes, int n) {
 }
 
 int dados_gravar_leve(const char *nome, const char *conteudo) {
-  int ok = gravarInterno(nome, conteudo, 1, 0);
+  int ok = gravarInterno(nome, conteudo, 1);
 #ifndef __EMSCRIPTEN__
   if (ok) espacoGravado(nome);
 #endif
@@ -966,13 +1103,13 @@ int dados_gravar_leve(const char *nome, const char *conteudo) {
 
 char *dados_ler_bytes(const char *nome, size_t *tam, DadosLerEstado *estado) {
   char caminho[600];
-  LoteTrava trava;
   char *buf = NULL;
   if (tam) *tam = 0;
   if (estado) *estado = DADOS_LER_ERRO;
-  if (loteNomeTrava(nome) || !dados_caminho(caminho, sizeof caminho, nome)) return NULL;
-  if (!travarArquivo(nome, &trava)) return NULL;
-  if (arquivoDeLote(nome) && recuperarLote() == LOTE_BLOQUEADO) goto fim;
+  int lote = arquivoDeLote(nome);
+  if (loteNomeTrava(nome) || !travarArquivo(lote)) return NULL;
+  if (!dados_caminho(caminho, sizeof caminho, nome)) goto fim;
+  if (lote && recuperarLote() == LOTE_BLOQUEADO) goto fim;
   FILE *f = fopen(caminho, "rb");
   if (!f) {
     if (errno == ENOENT && estado) *estado = DADOS_LER_AUSENTE;
@@ -1000,7 +1137,7 @@ char *dados_ler_bytes(const char *nome, size_t *tam, DadosLerEstado *estado) {
   }
   fclose(f);
 fim:
-  destravarArquivo(nome, &trava);
+  destravarArquivo(lote);
   return buf;
 }
 
@@ -1014,12 +1151,12 @@ char *dados_ler(const char *nome) {
 
 int dados_apagar(const char *nome) {
   char caminho[600];
-  LoteTrava trava;
-  if (loteNomeTrava(nome) || !dados_caminho(caminho, sizeof caminho, nome)) return 0;
-  if (!travarArquivo(nome, &trava)) return 0;
-  int ok = (!arquivoDeLote(nome) || recuperarLote() != LOTE_BLOQUEADO) && remove(caminho) == 0;
+  int lote = arquivoDeLote(nome);
+  if (loteNomeTrava(nome) || !travarArquivo(lote)) return 0;
+  int ok = dados_caminho(caminho, sizeof caminho, nome) &&
+           (!lote || recuperarLote() != LOTE_BLOQUEADO) && remove(caminho) == 0;
   if (ok) dados_marcar_sujo(0);
-  destravarArquivo(nome, &trava);
+  destravarArquivo(lote);
   return ok;
 }
 
@@ -1107,14 +1244,12 @@ EM_JS(int, nv_uuid_crypto, (unsigned char *b, int n), {
 });
 #endif
 
-#ifndef O_CLOEXEC
-#define O_CLOEXEC 0
-#endif
-
 // Enche b com n bytes de entropia do sistema; 0 se nenhuma fonte serviu.
 static int uuidEntropia(unsigned char *b, size_t n) {
 #if defined(__EMSCRIPTEN__)
   return nv_uuid_crypto(b, (int)n);
+#elif defined(_WIN32)
+  return BCryptGenRandom(NULL, b, (ULONG)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
 #else
   size_t lidos = 0;
 #if defined(SYS_getrandom)
@@ -1188,26 +1323,27 @@ static int uuidEntropia(unsigned char *b, size_t n) {
 #endif
 }
 
+static void uuidBits(unsigned char *b, size_t n) {
+  pthread_once(&uuidUmaVez, uuidIniciar);
+  if (uuidEntropia(b, n)) return;
+  // O contador garante uma entrada distinta do splitmix64 para cada bloco.
+  while (n) {
+    unsigned long long v = uuidMistura(
+        uuidSemente ^ (unsigned long long)__atomic_add_fetch(&uuidChamadas, 1, __ATOMIC_RELAXED));
+    size_t bloco = n < sizeof v ? n : sizeof v;
+    memcpy(b, &v, bloco);
+    b += bloco;
+    n -= bloco;
+  }
+}
+
 void dados_uuid(char *dst, unsigned tam) {
   static const char *hex = "0123456789abcdef";
   unsigned char b[16];
   unsigned n = 0;
   int i;
   if (tam < 37) { if (tam) dst[0] = 0; return; }
-  pthread_once(&uuidUmaVez, uuidIniciar);
-  if (!uuidEntropia(b, sizeof b)) {
-    // Plano B: semente fixa do processo XOR contador atomico, espalhados por
-    // splitmix64 — nunca rand_r de 32 bits. O contador nunca repete a entrada
-    // do misturador em nenhuma das duas metades; o relogio so entra na
-    // semente, uma vez por processo e com retorno checado.
-    for (i = 0; i < (int)sizeof b; i += 8) {
-      unsigned long long v = uuidMistura(
-          uuidSemente ^
-          (unsigned long long)__atomic_add_fetch(&uuidChamadas, 1,
-                                                 __ATOMIC_RELAXED));
-      memcpy(b + i, &v, sizeof v);
-    }
-  }
+  uuidBits(b, sizeof b);
   b[6] = (unsigned char)((b[6] & 0x0f) | 0x40);   // versao 4
   b[8] = (unsigned char)((b[8] & 0x3f) | 0x80);   // variante 10xx
   for (i = 0; i < 36; i++) {

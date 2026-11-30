@@ -15,7 +15,8 @@ if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 if [ "${SANITIZE_THREAD:-0}" = 1 ]; then flags+=(-fsanitize=thread -fno-omit-frame-pointer); fi
 # Interrupt the real file operations in a child process without production hooks.
 ${CC:-cc} "${flags[@]}" -Drename=testeRenomear -Dremove=testeRemover -Dunlink=testeDesvincular \
-  -Dfwrite=testeEscrever src/dados.c \
+  -Dfwrite=testeEscrever -Dfsync=testeSincronizar -Dgetpid=testePid \
+  -Dsyscall=testeSyscall -Dread=testeLer src/dados.c \
   -Isrc -Wno-format-truncation -O1 -g -ffunction-sections -fdata-sections "${cflags[@]}" -c -o "$work/dados.o"
 ${CC:-cc} "${flags[@]}" src/homekitapp.c src/homekit.c src/colfileiras.c src/colecoes.c src/catordem.c \
   src/homefil.c src/fileiras.c "$work/dados.o" src/redeurl.c src/js.c tests/homekit_app.c \
@@ -28,11 +29,25 @@ if [ "$#" -eq 0 ]; then
     concorrer-diario concorrer-diario-tmp concorrer-reservas perfil-lote-fixadas \
     perfil-lote-fixadas-bloqueadas perfil-lote-fileiras perfil-lote-kit capacidade concorrencia download \
     remover-sigkill-reserva remover-sigkill-commit remover-contencao arquivos-independentes \
-    progresso-concorrente addon-novo-apos-flush cliente-ilegivel \
+    remover-eio-commit importar-eio-commit importar-unico-eio-commit remover-unico-eio-commit \
+    refixar-kit-removido refixar-kit-trocado avulsos-thread catalogo-gravado-colecao-removida \
+    progresso-concorrente temporario-orfao-inicio temporario-orfao-gravacao addon-novo-apos-flush cliente-ilegivel \
     cache-antigo refixar-cache-antigo reimportar-cache-antigo ler-apos-nul kit-corrompido ocultar-fileira-bloqueada \
     ocultar-vistos-bloqueado download-contencao
+  if [ "$(uname -s)" = Linux ]; then set -- "$@" tpk40-sem-tls; fi
 fi
 for caso in "$@"; do
+  if [ "$caso" = tpk40-sem-tls ]; then
+    ${CC:-cc} -DNV_TPK40 -fPIC -Isrc "${cflags[@]}" -c src/dados.c -o "$work/tpk40.o"
+    ${CC:-cc} -shared "$work/tpk40.o" -o "$work/tpk40.so"
+    readelf -lW "$work/tpk40.so" > "$work/segmentos"
+    readelf -rW "$work/tpk40.o" "$work/tpk40.so" > "$work/relocacoes"
+    readelf -sW "$work/tpk40.o" "$work/tpk40.so" > "$work/simbolos"
+    if grep -E '[[:space:]]TLS[[:space:]]|TLS|TPOFF|DTPMOD|DTPOFF|__tls_get_addr' \
+        "$work/segmentos" "$work/relocacoes" "$work/simbolos"; then exit 1; fi
+    printf "%s\n" "TPK40 dados.c: 0 PT_TLS, 0 relocacoes TLS, 0 __tls_get_addr"
+    continue
+  fi
   mkdir "$work/$caso"
   NUVIO_DADOS="$work/$caso" "$work/test" "$caso"
 done

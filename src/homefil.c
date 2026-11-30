@@ -287,26 +287,36 @@ static int cfAlternarTrancado(void *contexto) {
   const ColFolder *pasta = op->pasta;
   CfEstado antes;
   cfSalvarEstado(&antes);
-  if (!cfCarregar(perfis_ativo())) return 0;
+  int p = perfis_ativo();
+  if (!cfCarregar(p)) goto falha;
   int i = cfIndice(pasta->id);
   op->ligar = i < 0;
   if (i >= 0) {
     cfN--;
     if (i < cfN) memmove(&cfFixas[i], &cfFixas[i + 1], (size_t)(cfN - i) * sizeof *cfFixas);
-  } else if (cfN == CF_MAX) {
-    cfRestaurarEstado(&antes);
-    return 0;
   } else {
+    if (cfN == CF_MAX) goto falha;
+    if (!strncmp(pasta->id, "kit_", sizeof "kit_" - 1)) {
+      char nome[48];
+      size_t tam;
+      DadosLerEstado estado;
+      snprintf(nome, sizeof nome, "kit-home-p%d.json", p);
+      char *json = dados_ler_bytes(nome, &tam, &estado);
+      int corresponde = estado == DADOS_LER_OK && fil_kit_corresponde(p, json, tam);
+      free(json);
+      if (!corresponde) goto falha;
+    }
     snprintf(cfFixas[cfN].id, sizeof cfFixas[cfN].id, "%s", pasta->id);
     snprintf(cfFixas[cfN].titulo, sizeof cfFixas[cfN].titulo, "%s", pasta->title);
     cfN++;
   }
-  if (!cfGravar()) {
-    cfRestaurarEstado(&antes);
-    return 0;
-  }
+  if (!cfGravar()) goto falha;
   cfRev++;
   return 1;
+
+falha:
+  cfRestaurarEstado(&antes);
+  return 0;
 }
 
 int cf_alternar(const ColFolder *pasta) {

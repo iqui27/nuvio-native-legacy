@@ -886,6 +886,7 @@ static int fileiraDeKit(const char *chave) {
 
 // As chaves do kit sao posicionais. Se o JSON mudou em outro processo,
 // uma fileira que so existia nesta sessao pode ter perdido seu dono.
+static pthread_mutex_t kitVersaoTrava = PTHREAD_MUTEX_INITIALIZER;
 static int kitPerfil = -1;
 static uint64_t kitVersao;
 
@@ -897,14 +898,19 @@ static uint64_t versaoKit(const char *json, size_t tam) {
 }
 
 void fil_kit_carregado(int p, const char *json, size_t tam) {
-  pthread_mutex_lock(&trava);
+  uint64_t versao = versaoKit(json, tam);
+  pthread_mutex_lock(&kitVersaoTrava);
   kitPerfil = p;
-  kitVersao = versaoKit(json, tam);
-  pthread_mutex_unlock(&trava);
+  kitVersao = versao;
+  pthread_mutex_unlock(&kitVersaoTrava);
 }
 
 int fil_kit_corresponde(int p, const char *json, size_t tam) {
-  return p == kitPerfil && versaoKit(json, tam) == kitVersao;
+  uint64_t versao = versaoKit(json, tam);
+  pthread_mutex_lock(&kitVersaoTrava);
+  int corresponde = p == kitPerfil && versao == kitVersao;
+  pthread_mutex_unlock(&kitVersaoTrava);
+  return corresponde;
 }
 
 static int recarregarMesclando(const FilSnapshot *antes, int preservarKit) {
@@ -924,6 +930,7 @@ static int recarregarMesclando(const FilSnapshot *antes, int preservarKit) {
       memcpy(nova->conteudo, antiga->conteudo, sizeof nova->conteudo);
       nova->itens = antiga->itens;
       nova->vista = antiga->vista;
+      nova->doDisco = antiga->doDisco;
       nova->naHome = antiga->naHome;
       nova->ocultaConta = antiga->ocultaConta;
       nova->emColecao = antiga->emColecao;
@@ -942,13 +949,17 @@ typedef struct {
 static int alterarVisibilidade(void *contexto) {
   const FilVisibilidade *escolha = contexto;
   int preservarKit = 1;
-  if (kitPerfil >= 0 && (perfil == kitPerfil || (!perfil && kitPerfil == 1))) {
+  pthread_mutex_lock(&kitVersaoTrava);
+  int pKit = kitPerfil;
+  uint64_t versao = kitVersao;
+  pthread_mutex_unlock(&kitVersaoTrava);
+  if (pKit >= 0 && (perfil == pKit || (!perfil && pKit == 1))) {
     char nome[48];
     size_t tam;
     DadosLerEstado estado;
-    snprintf(nome, sizeof nome, "kit-home-p%d.json", kitPerfil);
+    snprintf(nome, sizeof nome, "kit-home-p%d.json", pKit);
     char *json = dados_ler_bytes(nome, &tam, &estado);
-    preservarKit = estado != DADOS_LER_ERRO && fil_kit_corresponde(kitPerfil, json, tam);
+    preservarKit = estado != DADOS_LER_ERRO && versaoKit(json, tam) == versao;
     free(json);
     if (estado == DADOS_LER_ERRO || (!preservarKit && fileiraDeKit(escolha->chave))) return 0;
   }
@@ -1694,7 +1705,7 @@ void fil_colecao_catalogo_removido(const char *chave) {
   pthread_mutex_lock(&trava);
   int i = achar(chave);
   if (i >= 0 && !temEscolha(&linhas[i]) && !linhas[i].naHome &&
-      !(ordemLocal && linhas[i].doDisco && !linhas[i].oculta &&
+      !(ordemLocal && linhas[i].gravada && !linhas[i].oculta &&
         posicaoLigada(i) < limite) && linhas[i].oculta != OC_COLECAO) {
     linhas[i].oculta = OC_COLECAO;
     registroSujo = 1;

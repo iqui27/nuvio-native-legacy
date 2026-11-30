@@ -56,6 +56,7 @@ int fil_remover(int i) { (void)i; return 1; }
 int fil_mover(int i, int d) { (void)d; return i; }
 int fil_oculta(const char *chave) { (void)chave; return 0; }
 void fil_mostrar(const char *chave) { (void)chave; }
+int fil_kit_corresponde(int p, const char *json, size_t tam) { (void)p; (void)json; (void)tam; return 0; }
 // colecoes.c idem
 static ColFolder pastas[2];
 int col_n(void) { return 2; }

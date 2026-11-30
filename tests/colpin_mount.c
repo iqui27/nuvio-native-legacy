@@ -11,6 +11,7 @@
 
 // This mount fixture exercises the pin registry and catalogue rows.
 void fil_mostrar(const char *chave) { (void)chave; }
+int fil_kit_corresponde(int p, const char *json, size_t tam) { (void)p; (void)json; (void)tam; return 0; }
 int fil_remover(int i) { (void)i; assert(!"fil_remover"); return 0; }
 int fil_mover(int i, int d) { (void)i; (void)d; assert(!"fil_mover"); return 0; }
 

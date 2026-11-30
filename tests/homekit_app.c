@@ -1,11 +1,15 @@
 #include "addons.h"
 #include "colecoes.h"
+#include "colfileiras.h"
 #include "dados.h"
 #include "fileiras.h"
 #include "homefil.h"
 #include "homekitapp.h"
 #include "rede.h"
 #include <assert.h>
+#include <dirent.h>
+#include <errno.h>
+#include <stdarg.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -13,7 +17,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define PASTA(id, title, list) "{\"id\":\"" id "\",\"title\":\"" title "\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":" list "}]}"
@@ -315,8 +323,49 @@ static void falhaAoGravar(const char *nomeTmp) {
 
 enum { APOS_RESERVAS = 71, ANTES_DA_LIMPEZA, PUBLICACAO_PARCIAL,
        DIARIO_TEMPORARIO, DIARIO_PUBLICADO, RESERVAS_ATIVAS, REMOCAO_EM_RESERVA,
-       REMOCAO_CONFIRMADA, ANTES_DE_ESCREVER };
+       REMOCAO_CONFIRMADA, ANTES_DE_ESCREVER, FALHA_SYNC_COMMIT, PAUSAR_THREAD_LOTE };
 static int interromperEm, reservas, publicacoes;
+static int falharSync, falhouSync, lotePausado, retomarLote, avulsosProntos;
+static int loteEioEsperado;
+static int simularColisao, chamadasEntropia;
+
+pid_t testePid(void) { return simularColisao ? 1 : getpid(); }
+
+static void entropiaRepetida(void *buf, size_t n) {
+  memset(buf, 0x11 + chamadasEntropia++, n);
+}
+
+#ifdef SYS_getrandom
+long testeSyscall(long numero, ...) {
+  assert(numero == SYS_getrandom);
+  va_list args;
+  va_start(args, numero);
+  void *buf = va_arg(args, void *);
+  size_t n = va_arg(args, size_t);
+  int flags = va_arg(args, int);
+  va_end(args);
+  if (!simularColisao) return syscall(numero, buf, n, flags);
+  entropiaRepetida(buf, n);
+  return (long)n;
+}
+#endif
+
+ssize_t testeLer(int fd, void *buf, size_t n) {
+  if (!simularColisao) return read(fd, buf, n);
+  entropiaRepetida(buf, n);
+  return (ssize_t)n;
+}
+
+int testeSincronizar(int fd) {
+  if (falharSync) {
+    struct stat st;
+    assert(fstat(fd, &st) == 0 && S_ISDIR(st.st_mode));
+    falhouSync = 1;
+    errno = EIO;
+    return -1;
+  }
+  return fsync(fd);
+}
 
 size_t testeEscrever(const void *buf, size_t tamanho, size_t n, FILE *f) {
   if (interromperEm == ANTES_DE_ESCREVER) raise(SIGSTOP);
@@ -328,6 +377,12 @@ static int terminaCom(const char *nome, const char *sufixo) {
   return n >= t && !strcmp(nome + n - t, sufixo);
 }
 
+static int diarioPendente(void) {
+  char caminho[600];
+  assert(dados_caminho(caminho, sizeof caminho, ".dados-lote.pend"));
+  return access(caminho, F_OK) == 0;
+}
+
 int testeRenomear(const char *de, const char *para) {
   if (interromperEm == DIARIO_TEMPORARIO && terminaCom(de, "/.dados-lote.tmp"))
     raise(SIGSTOP);
@@ -336,6 +391,18 @@ int testeRenomear(const char *de, const char *para) {
     if ((interromperEm == REMOCAO_EM_RESERVA && terminaCom(para, "kit-home-p1.json.kit-bak")) ||
         (interromperEm == REMOCAO_CONFIRMADA && terminaCom(para, "/.dados-lote.done")))
       raise(SIGKILL);
+    if (interromperEm == FALHA_SYNC_COMMIT &&
+        (terminaCom(para, "/.dados-lote.done") ||
+         (loteEioEsperado == 1 && terminaCom(para, "/kit-home-p1.json") &&
+          terminaCom(de, "/kit-home-p1.json.tmp") && !diarioPendente())))
+      falharSync = 1;
+    if (interromperEm == PAUSAR_THREAD_LOTE && terminaCom(para, "/.dados-lote.pend")) {
+      pthread_mutex_lock(&trava);
+      lotePausado = 1;
+      pthread_cond_broadcast(&sinal);
+      while (!retomarLote) pthread_cond_wait(&sinal, &trava);
+      pthread_mutex_unlock(&trava);
+    }
     if (interromperEm == DIARIO_PUBLICADO && terminaCom(para, "/.dados-lote.pend"))
       raise(SIGSTOP);
     if (terminaCom(para, ".kit-bak") && ++reservas == 3) {
@@ -357,7 +424,10 @@ static void antesDeLimpar(const char *nome) {
 
 int testeDesvincular(const char *nome) {
   antesDeLimpar(nome);
-  return unlink(nome);
+  int rc = unlink(nome);
+  if (rc == 0 && interromperEm == FALHA_SYNC_COMMIT && loteEioEsperado == 1 &&
+      terminaCom(nome, "/kit-home-p1.json") && !diarioPendente()) falharSync = 1;
+  return rc;
 }
 
 int testeRemover(const char *nome) {
@@ -698,6 +768,90 @@ static void interromperRemocao(int ponto) {
   verificarLimpeza();
 }
 
+static void verificarDiarioConfirmado(int entradas) {
+  char caminho[600], linha[604];
+  assert(!diarioPendente());
+  assert(dados_caminho(caminho, sizeof caminho, ".dados-lote.done"));
+  FILE *f = fopen(caminho, "r");
+  assert(f);
+  int n = 0;
+  while (fgets(linha, sizeof linha, f)) n++;
+  assert(!ferror(f) && fclose(f) == 0 && n == entradas);
+}
+
+static void removerComFalhaAposCommit(void) {
+  prepararRemocao();
+  interromperEm = FALHA_SYNC_COMMIT;
+  int removido = homekit_remover();
+  interromperEm = falharSync = 0;
+  assert(falhouSync && removido == 1);
+  assert(!homekit_tem() && cf_n() == 0);
+  assert(!existeNoPerfil(arquivo));
+  verificarDiarioConfirmado(3);
+  assert(reservasDoKitPresentes());
+  recarregarPerfil();
+  verificarRemocao(1);
+  verificarLimpeza();
+}
+
+static void importarComFalhaAposCommit(int unico) {
+  if (!unico) prepararGravacao();
+  loteEioEsperado = unico ? 1 : 3;
+  interromperEm = FALHA_SYNC_COMMIT;
+  HkResultado resultado = homekit_aplicar_json(novo);
+  interromperEm = falharSync = 0;
+  assert(falhouSync && resultado == HK_OK);
+  assert(homekit_tem() && col_n() == 3);
+  assert(col_folder(0)->sources[0].traktLista == 2);
+  assert(existeNoPerfil(arquivo));
+  verificarDiarioConfirmado(loteEioEsperado);
+  if (!unico) assert(reservasDoKitPresentes());
+  recarregarPerfil();
+  if (!unico) verificarGravacao(0);
+  else {
+    assert(homekit_tem() && col_n() == 3 && cf_n() == 0);
+    assert(col_folder(0)->sources[0].traktLista == 2);
+    assert(existeNoPerfil(arquivo));
+  }
+  verificarLimpeza();
+}
+
+static void apagarKitUnicoComFalhaAposCommit(void) {
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  // homekit_remover tambem persiste as duas preferencias. Exercita aqui
+  // a remocao de um so arquivo pela mesma API transacional.
+  const DadosGravacao remocao = { arquivo, NULL };
+  loteEioEsperado = 1;
+  interromperEm = FALHA_SYNC_COMMIT;
+  int removido = dados_gravar_lote(&remocao, 1);
+  interromperEm = falharSync = 0;
+  assert(falhouSync && removido == 1);
+  assert(!existeNoPerfil(arquivo) && existeNoPerfil("kit-home-p1.json.kit-bak"));
+  verificarDiarioConfirmado(1);
+  recarregarPerfil();
+  assert(!homekit_tem() && col_n() == 0 && cf_n() == 0);
+  assert(!existeNoPerfil(arquivo));
+  verificarLimpeza();
+}
+
+static void refixarKitAntigo(int trocar) {
+  prepararRemocao();
+  pid_t filho = fork();
+  assert(filho >= 0);
+  if (!filho) _exit(trocar ? homekit_aplicar_json(novo) : !homekit_remover());
+  esperarInterrupcao(filho, 0);
+  assert(col_n() == CF_MAX);
+  int recusadas = 0;
+  for (int i = 0; i < CF_MAX; i++) recusadas += cf_alternar(col_folder(i)) == 0;
+  assert(recusadas == CF_MAX);
+  char *fixadas = dados_ler("colfixada.txt");
+  assert(!fixadas || !*fixadas);
+  free(fixadas);
+  assert(cf_alternar(&comum) && cf_n() == 1);
+  recarregarPerfil();
+  assert(cf_n() == 1 && cf_fixada(comum.id));
+}
+
 static pid_t pausarImportacao(void) {
   pid_t filho = fork();
   assert(filho >= 0);
@@ -749,23 +903,94 @@ static void arquivosIndependentes(void) {
   free(txt);
 }
 
-static void progressoConcorrente(void) {
-  const char *nome = "progresso.txt";
+static void *pausarLoteNaThread(void *ignorado) {
+  (void)ignorado;
+  assert(homekit_aplicar_json(novo) == HK_OK);
+  return NULL;
+}
+
+static void *gravarELerAvulsos(void *ignorado) {
+  (void)ignorado;
+  static const char *nomes[] = { "progresso.txt", "salvos.txt", "perfil.txt", "cliente.txt" };
+  for (size_t i = 0; i < sizeof nomes / sizeof nomes[0]; i++) {
+    assert(dados_gravar(nomes[i], nomes[i]));
+    char *txt = dados_ler(nomes[i]);
+    assert(txt && !strcmp(txt, nomes[i]));
+    free(txt);
+  }
+  pthread_mutex_lock(&trava);
+  avulsosProntos = 1;
+  pthread_cond_broadcast(&sinal);
+  pthread_mutex_unlock(&trava);
+  return NULL;
+}
+
+static void arquivosIndependentesNaThread(void) {
+  prepararGravacao();
+  interromperEm = PAUSAR_THREAD_LOTE;
+  pthread_t lote, avulsos;
+  assert(pthread_create(&lote, NULL, pausarLoteNaThread, NULL) == 0);
+  pthread_mutex_lock(&trava);
+  while (!lotePausado) pthread_cond_wait(&sinal, &trava);
+  struct timespec prazo;
+  assert(clock_gettime(CLOCK_REALTIME, &prazo) == 0);
+  prazo.tv_nsec += 200000000L;
+  if (prazo.tv_nsec >= 1000000000L) {
+    prazo.tv_nsec -= 1000000000L;
+    prazo.tv_sec++;
+  }
+  assert(pthread_create(&avulsos, NULL, gravarELerAvulsos, NULL) == 0);
+  int rc = 0;
+  while (!avulsosProntos && rc == 0) rc = pthread_cond_timedwait(&sinal, &trava, &prazo);
+  int concluiuDuranteLote = rc == 0 && avulsosProntos;
+  retomarLote = 1;
+  pthread_cond_broadcast(&sinal);
+  pthread_mutex_unlock(&trava);
+  assert(pthread_join(lote, NULL) == 0 && pthread_join(avulsos, NULL) == 0);
+  assert(concluiuDuranteLote);
+}
+
+static pid_t pausarProgresso(void) {
   pid_t primeiro = fork();
   assert(primeiro >= 0);
   if (!primeiro) {
     interromperEm = ANTES_DE_ESCREVER;
-    _exit(!dados_gravar(nome, "AA"));
+    _exit(!dados_gravar("progresso.txt", "AA"));
   }
   int status;
   assert(waitpid(primeiro, &status, WUNTRACED) == primeiro);
   assert(WIFSTOPPED(status) && WSTOPSIG(status) == SIGSTOP);
+  return primeiro;
+}
+
+static int contarTemporariosProgresso(void) {
+  DIR *pasta = opendir(dados_dir());
+  assert(pasta);
+  int n = 0;
+  struct dirent *item;
+  while ((item = readdir(pasta)))
+    if (!strncmp(item->d_name, "progresso.txt.tmp.", sizeof "progresso.txt.tmp." - 1)) n++;
+  assert(closedir(pasta) == 0);
+  return n;
+}
+
+static void progressoConcorrente(void) {
+  const char *nome = "progresso.txt";
+  simularColisao = 1;
+  pid_t primeiro = pausarProgresso();
+  dados_iniciar(NULL);
+  assert(contarTemporariosProgresso() == 1);
   pid_t segundo = fork();
   assert(segundo >= 0);
-  if (!segundo) _exit(!dados_gravar(nome, "BBBBBB"));
+  if (!segundo) {
+    int ok = dados_gravar(nome, "BBBBBB");
+    _exit(!ok ? 1 : chamadasEntropia == 2 ? 0 : 2);
+  }
+  int status;
   assert(waitpid(segundo, &status, 0) == segundo);
   int segundoGravou = WIFEXITED(status) && WEXITSTATUS(status) == 0;
   char *antesDeRetomar = dados_ler(nome);
+  int ativos = contarTemporariosProgresso();
 
   // O segundo publica enquanto o primeiro ainda tem o temporario aberto.
   assert(kill(primeiro, SIGCONT) == 0);
@@ -774,10 +999,22 @@ static void progressoConcorrente(void) {
   if (!final || strcmp(final, "AA"))
     fprintf(stderr, "progresso apos as duas gravacoes: %s\n", final ? final : "(ausente)");
   assert(final && !strcmp(final, "AA"));
-  assert(segundoGravou && antesDeRetomar && !strcmp(antesDeRetomar, "BBBBBB"));
+  assert(ativos == 1 && segundoGravou && antesDeRetomar && !strcmp(antesDeRetomar, "BBBBBB"));
   assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
   free(antesDeRetomar);
   free(final);
+}
+
+static void limparTemporarioOrfao(int reiniciar) {
+  pid_t filho = pausarProgresso();
+  assert(contarTemporariosProgresso() == 1);
+  assert(kill(filho, SIGKILL) == 0);
+  int status;
+  assert(waitpid(filho, &status, 0) == filho && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+  assert(contarTemporariosProgresso() == 1);
+  if (reiniciar) dados_iniciar(NULL);
+  else assert(dados_gravar("progresso.txt", "novo"));
+  assert(contarTemporariosProgresso() == 0);
 }
 
 static void addonNovoAposFlush(void) {
@@ -789,9 +1026,34 @@ static void addonNovoAposFlush(void) {
   assert(registro && strstr(registro, "org.novo_movie_a"));
   free(registro);
   assert(fil_addon_novo(id, base) == 1);
+  fil_registrar("last_added", "Recentes", "", "", -1);
+  assert(homefil_ocultar("last_added"));
+  assert(fil_addon_novo(id, base) == 1);
   fil_definir_perfil(2);
   fil_definir_perfil(1);
   assert(fil_addon_novo(id, base) == 0);
+}
+
+static void manterCatalogoGravadoAoRemoverColecao(void) {
+  const char *id = "org.novo", *base = "https://novo.example", *chave = "org.novo_movie_a";
+  fil_registrar("continue_watching", "Continuar", "", "", -1);
+  fil_registrar("last_added", "Recentes", "", "", -1);
+  assert(homefil_mover("last_added", -1));
+  assert(colfileiras_receber("{\"collections\":[{\"id\":\"conta\",\"title\":\"Conta\","
+                             "\"folders\":[{\"id\":\"pasta\",\"title\":\"Pasta\",\"sources\":["
+                             "{\"addonId\":\"org.novo\",\"type\":\"movie\",\"catalogId\":\"a\"}]}]}]}") == 1);
+  fil_registrar(chave, "Novo", "Novo", "movie", 1);
+  colfileiras_sincronizar();
+  assert(fil_escolhida(chave) < 0 && !fil_oculta(chave));
+  fil_gravar_registro();
+  assert(fil_addon_novo(id, base) == 1);
+  assert(colfileiras_receber("{\"collections\":[]}") == 0);
+  colfileiras_sincronizar();
+  assert(!fil_oculta(chave) && fil_escolhida(chave) >= 0);
+  assert(fil_addon_novo(id, base) == 1);
+  assert(homefil_ocultar("last_added"));
+  assert(!fil_oculta(chave) && fil_escolhida(chave) >= 0);
+  assert(fil_addon_novo(id, base) == 1);
 }
 
 static void clienteIlegivel(void) {
@@ -1068,9 +1330,19 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "remover-sigkill-reserva")) interromperRemocao(REMOCAO_EM_RESERVA);
   else if (argc == 2 && !strcmp(argv[1], "remover-sigkill-commit")) interromperRemocao(REMOCAO_CONFIRMADA);
   else if (argc == 2 && !strcmp(argv[1], "remover-contencao")) removerSobContencao();
+  else if (argc == 2 && !strcmp(argv[1], "remover-eio-commit")) removerComFalhaAposCommit();
+  else if (argc == 2 && !strcmp(argv[1], "importar-eio-commit")) importarComFalhaAposCommit(0);
+  else if (argc == 2 && !strcmp(argv[1], "importar-unico-eio-commit")) importarComFalhaAposCommit(1);
+  else if (argc == 2 && !strcmp(argv[1], "remover-unico-eio-commit")) apagarKitUnicoComFalhaAposCommit();
+  else if (argc == 2 && !strcmp(argv[1], "refixar-kit-removido")) refixarKitAntigo(0);
+  else if (argc == 2 && !strcmp(argv[1], "refixar-kit-trocado")) refixarKitAntigo(1);
+  else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
+  else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-inicio")) limparTemporarioOrfao(1);
+  else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-gravacao")) limparTemporarioOrfao(0);
   else if (argc == 2 && !strcmp(argv[1], "arquivos-independentes")) arquivosIndependentes();
   else if (argc == 2 && !strcmp(argv[1], "progresso-concorrente")) progressoConcorrente();
   else if (argc == 2 && !strcmp(argv[1], "addon-novo-apos-flush")) addonNovoAposFlush();
+  else if (argc == 2 && !strcmp(argv[1], "catalogo-gravado-colecao-removida")) manterCatalogoGravadoAoRemoverColecao();
   else if (argc == 2 && !strcmp(argv[1], "cliente-ilegivel")) clienteIlegivel();
   else if (argc == 2 && !strcmp(argv[1], "cache-antigo")) alterarCacheAntigo(0, 0);
   else if (argc == 2 && !strcmp(argv[1], "refixar-cache-antigo")) alterarCacheAntigo(0, 1);
