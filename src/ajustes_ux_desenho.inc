@@ -24,6 +24,10 @@ static const char *uxResumo(int op) {
 }
 static int uxOpcaoNaTela(int op) {
   if (op == AJ_FILTRO_TAM_MAX || op == AJ_FILTRO_GRUPOS) return AJ_FILTROS_FONTES;
+  if (op == AJ_DEBRID_RD_TESTAR) return AJ_DEBRID_RD;
+  if (op == AJ_DEBRID_TB_TESTAR) return AJ_DEBRID_TB;
+  if (op == AJ_DEBRID_PM_TESTAR) return AJ_DEBRID_PM;
+  if (op == AJ_DEBRID_AD_TESTAR) return AJ_DEBRID_AD;
   return op >= AJ_FALHA_RD_LIMITE && op <= AJ_FALHA_AD_LIMITE
     ? AJ_FALHA_PROVEDOR_ORDEM : op;
 }
@@ -188,6 +192,8 @@ static void ajIlhaMiolo(GfxRect r, float raioPx, float miolo) {
 static const char *ajVisualIcone(int op);   // ajustes_ux_visual.inc
 static int ajFocoCompart, ajSupNivel = -2;
 static int ajFocoMudo;   // Palco parent/ghost list blades: no per-row focus plate
+static int ajPalcoSemFundo;
+static float ajAjudaOpF(int op) { return op >= 0 && op == triAjudaOp ? triAjudaF : 1.0f; }
 static void triSupReportar(GfxRect r) {
   triSupAlvo[0] = r.x; triSupAlvo[1] = r.y; triSupAlvo[2] = r.w; triSupAlvo[3] = r.h;
   triSupTem = 1; triSupDonoAlvo = ajSupNivel;
@@ -241,10 +247,29 @@ static TxtLinha ajTxt(TxtEstilo e, const char *s) { return txt_linha(AJ_TEXTO(e)
 static TxtLinha ajTxtC(TxtEstilo e, const char *s, float maxW) { return txt_linha_corta(AJ_TEXTO(e), s, AJ_TX, maxW); }
 static TxtLinha ajTxtT(TxtEstilo e, const char *s) { int t = ajTinta(); return txt_linha(AJ_TEXTO(e), s, t, t, t, 255); }
 // Caixa alta espacada (kicker): i18n antes, maiusculas (latim + acentos) e tracking.
+// O buffer pode cortar no meio de um caractere UTF-8: recua o NUL para antes
+// da sequencia incompleta (senao a medida e o corte veem um byte solto).
+static void ajUtf8Aparar(char *s) {
+  size_t n = strlen(s), i = n, precisa;
+  unsigned char c;
+  while (i > 0 && ((unsigned char)s[i - 1] & 0xC0) == 0x80) i--;
+  // Nenhum byte de continuacao no fim: o ultimo ainda pode ser um lider
+  // (0xC0..0xFF) sem nenhum dos bytes que ele pede.
+  if (i == n) {
+    if (n > 0 && (unsigned char)s[n - 1] >= 0xC0) s[n - 1] = 0;
+    return;
+  }
+  if (i == 0) { s[0] = 0; return; }
+  c = (unsigned char)s[i - 1];
+  precisa = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+  if (precisa == 1) s[i] = 0;
+  else if (n - (i - 1) < precisa) s[i - 1] = 0;
+}
 static float ajCapsRGB(TxtEstilo e, const char *s, float track, float x, float y, float al, int cr, int cg, int cb) {
   char up[200];
   // 2.0.3: a caixa alta da lingua (cirilico e grego tambem), nao so ASCII/latim.
   idioma_maiusc_em(ajustes_idioma(), up, sizeof up, i18n(s));
+  ajUtf8Aparar(up);
   return txt_tracking(e, up, cr, cg, cb, x, y, al, track);
 }
 static float ajCaps(TxtEstilo e, const char *s, float track, float x, float y, float al) {
@@ -257,6 +282,7 @@ static float ajCapsC(TxtEstilo e, const char *s, float track, float x, float y, 
   char up[240];
   size_t n;
   idioma_maiusc_em(ajustes_idioma(), up, sizeof up, i18n(s));
+  ajUtf8Aparar(up);
   if (maxW > 0 && txt_tracking(e, up, 243, 242, 239, -1, 0, 1, track) > maxW) {
     if (txt_tracking(e, up, 243, 242, 239, -1, 0, 1, track * 0.6f) <= maxW) track *= 0.6f;   // aperta o tracking antes de cortar
     else {
@@ -509,13 +535,42 @@ static int ajSegmentada(int op) {
     if (w + (float)txt_largura(TXT_V2_ROT, rotuloOpcao(op)) + 60.0f + 20.0f > aj2ListaWRef() - 44.0f) return 0;
     return w < 560.0f; }
 }
-// O editor desta opcao acontece NA LINHA (segmentado, interruptor, cor, fundo),
-// e nao no painel do editor. Vindo da lista de diferencas a linha nao esta na
-// tela: la e o editor.
+// Ordem natural (continuos / escalas / posicoes) editada na linha apos armar OK.
+static int ajOrdenada(int op) {
+  if (op < 0 || op >= AJ_N) return 0;
+  if (OPCOES[op].tipo == OP_NUMERO) return 1;
+  switch (op) {
+    case AJ_LEG1_OPACIDADE: case AJ_LEG2_OPACIDADE: case AJ_LEG2_TAMANHO:
+    case AJ_LEG1_POSICAO: case AJ_LEG2_POSICAO:
+    case AJ_LEG1_FUNDO: case AJ_LEG2_FUNDO:
+    case AJ_ESCALA_TEXTO: case AJ_TAMANHO_AJUSTES: case AJ_TAMANHO_UI:
+    case AJ_VIDRO_OPAC: case AJ_FONTE_CARGA_BRILHO:
+    case AJ_PROF_BORDA: case AJ_PROF_BRILHO: case AJ_PROF_COBERTURA:
+      return 1;
+    default: return 0;
+  }
+}
+static int ajAssinado(int op) {
+  return op >= 0 && op < AJ_N && OPCOES[op].tipo == OP_NUMERO && OPCOES[op].min < 0 && OPCOES[op].max > 0;
+}
+// O editor desta opcao acontece NA LINHA (segmentado, interruptor, cor, fundo,
+// controles ordenados), e nao no painel do editor. Vindo da lista de diferencas
+// a linha nao esta na tela: la e o editor.
 static int ajEmLinha(int op) {
+  int ordenada;
   if (op < 0 || uxIndice < 2) return 0;
-  if (op == AJ_P2P_DESTINO) return 0;   // #205: o editor completo mostra o painel do pendrive
-  return ajTipo(op) == AJL_TOG || ajSegmentada(op) || ajPaleta(op) || op == AJ_FUNDO;
+  if (op == AJ_P2P_DESTINO || op == AJ_SALVOS_DEST) return 0;   // editor vertical (pendrive / fontes ligadas)
+  // Sub-editores das folhas contextuais (limites de failover, tamanho maximo)
+  // e as rotas utilitarias nao tem linha visivel na lista: o editor e o painel.
+  if (faRetornarFolha || triUtil || op == AJ_FILTRO_TAM_MAX || op == AJ_FALHA_ADDON_LIMITE ||
+      (op >= AJ_FALHA_RD_LIMITE && op <= AJ_FALHA_AD_LIMITE))
+    return 0;
+  ordenada = ajOrdenada(op);
+#ifdef NV_TOUCH_UI
+  // Mobile: o trilho ordenado na linha e so visual; o painel tem os controles de toque.
+  if (layout_modo_mobile()) ordenada = 0;
+#endif
+  return ajTipo(op) == AJL_TOG || ajSegmentada(op) || ajPaleta(op) || op == AJ_FUNDO || ordenada;
 }
 static int ajEditandoLinha(int op) {
   return uxEditor == 1 && !uxRestaurar && !uxAvisoRisco && uxOp == op && ajEmLinha(op);
@@ -767,6 +822,11 @@ static void ajLetreiro(TxtEstilo e, const char *chave, float tx, float yc, float
   TxtLinha t = ajTxt(e, chave);
   float per = (float)t.w + 64.0f, ciclo = 1.6f + per / 48.0f, u = fmodf(ajRotT, ciclo);
   float off = u < 1.6f ? 0.0f : (u - 1.6f) * 48.0f;
+  if (off <= 0.01f) {
+    TxtLinha c = ajTxtC(e, chave, maxW);
+    txt_desenhar_alpha(c, tx, yc - c.h * 0.5f, a);
+    return;
+  }
   GfxRecorteAnt ra = gfx_recorte_dentro(tx, yc - (float)t.h, maxW, 2.0f * (float)t.h);
   txt_desenhar_alpha(t, tx - off, yc - t.h * 0.5f, a);
   if (off > 0.0f) txt_desenhar_alpha(t, tx - off + per, yc - t.h * 0.5f, a);
@@ -918,8 +978,7 @@ static const char *ajSelo(int op) {
   if (op == AJ_DV_MKV) return "Só LG";
 #endif
   if (op == AJ_LEG_SYNC_AUDIO) return "Android";
-  // 2.1: "Avancado", "Esta TV" e "Este perfil" sairam da linha; o alcance mora
-  // no inspetor ("Vale para") e as tecnicas ja estao atras de "Mais opcoes".
+  if (lig(AJ_AVANCADAS) && uxAvancada(op)) return "Avançado";
   return NULL;
 }
 // O aviso de dependencia ("Precisa ligar X — OK liga as duas") em 1 a 3
@@ -951,8 +1010,8 @@ static float ajLinhaH(int i) {
   // a ajuda (ate 3 linhas); a que perde o foco encolhe no mesmo passo.
   if (triBladeLayout()) {
     if (op != AJ_GUIA && animItem[i] > 0.002f) {
-      float b = ajPalcoAjudaH(op);
-      if (b > 0.0f) h = AJ2_LN_H + (b + 6.0f) * animItem[i] * triAjudaF;
+      float b = ajPalcoAjudaH(op), af = ajAjudaOpF(op);
+      if (b > 0.0f) h = AJ2_LN_H + (b + 6.0f) * animItem[i] * af;
       if (ajRotDuas(i)) h += AJ_ROT_LH * animItem[i];   // the wrapped label's 2nd line
     }
     return h;
@@ -1108,11 +1167,21 @@ static float ajFracaoLimite(float v) {
   return (v - FIL_LIMITE_MIN) / (float)(FIL_LIMITE_MAX - FIL_LIMITE_MIN);
 #endif
 }
-static float ajFracao(int op, int v) {
+static float ajFracaoF(int op, float v) {
   const Opcao *o = &OPCOES[op];
-  if (op == AJ_FIL_LIMITE) return ajFracaoLimite((float)v);
-  return o->max > o->min ? (float)(v - o->min) / (float)(o->max - o->min) : 0.0f;
+  if (op == AJ_FIL_LIMITE) return ajFracaoLimite(v);
+  if (ajAssinado(op)) {
+    if (v < 0.0f) return 0.5f + 0.5f * (v / (float)(-o->min));
+    if (v > 0.0f) return 0.5f + 0.5f * (v / (float)o->max);
+    return 0.5f;
+  }
+  if (o->tipo == OP_ESCOLHA && ajOrdenada(op)) {
+    int n = nValores(op);
+    return n > 1 ? v / (float)(n - 1) : 0.0f;
+  }
+  return o->max > o->min ? (v - o->min) / (float)(o->max - o->min) : 0.0f;
 }
+static float ajFracao(int op, int v) { return ajFracaoF(op, (float)v); }
 // O padrao que a tela MOSTRA. O limite de fileiras mora em fileiras.c e nao
 // tem "Restaurar padrao" (uxTemPadrao), mas o risco do 7 no trilho ainda diz
 // onde o valor de fabrica fica.
@@ -1141,6 +1210,21 @@ static float ajPressao(void) {
 }
 // O estado curto de uma acao leva o ponto no acento quando e um VINCULO ativo.
 static int ajEstadoLigado(int op) {
+  int di = debIdx(op);
+  if (di >= 0) {
+    int dserv = debServicoDeOp(op);
+    if (debrid_origem(DEB_SERV[di]) <= 0) return 0;
+    if (dserv >= 0) {
+      DebTesteSlot *sl = &debTesteSlot[dserv];
+      if (atomic_load_explicit(&sl->est, memory_order_acquire) == 2 &&
+          adTestePertence(sl) && !sl->ok)
+        return 0;
+    }
+    return 1;
+  }
+  if (op == AJ_JF_ENTRAR) return jellyfin_conectado() && !(triSrvTesteOp == op && triSrvTestePerfil == perfis_ativo() && triSrvTesteRes == 3);
+  if (op == AJ_EM_ENTRAR) return emby_conectado() && !(triSrvTesteOp == op && triSrvTestePerfil == perfis_ativo() && triSrvTesteRes == 3);
+  if (op == AJ_PX_ENTRAR) return plex_conectado() && !(triSrvTesteOp == op && triSrvTestePerfil == perfis_ativo() && triSrvTesteRes == 3);
   return (op == AJ_TRAKT && traktauth_estado() == TRA_LIGADO) ||
          (op == AJ_SIMKL && simklauth_estado() == SMK_LIGADO) ||
          (op == AJ_DISCORD && discord_estado() == DIS_LIGADO);
@@ -1161,6 +1245,7 @@ static const char *ajEstadoAcao(int op) {
       u += snprintf(b + u, sizeof b - (size_t)u, "%s%s", i ? " · " : "", apoio_nome(apoio_qual(i)));
     return b;
   }
+  if (op == AJ_SRV_GUIADO) return i18n("Guiado");
   return textoLeitura(op);
 }
 
@@ -1184,10 +1269,7 @@ static float ajMov(int op, float alvo) {
   return ajMovValor[op];
 }
 static float ajMovFracao(int op, int alvo) {
-  const Opcao *o = &OPCOES[op];
-  float v = ajMov(op, alvo);
-  if (op == AJ_FIL_LIMITE) return ajFracaoLimite(v);
-  return o->max > o->min ? (v-o->min)/(o->max-o->min) : 0.0f;
+  return ajFracaoF(op, ajMov(op, (float)alvo));
 }
 static void ajMovAtualizar(float dt) {
   int op;
@@ -1308,6 +1390,25 @@ static void aj2Trilho(float x, float yc, float w, float frac, int foco, float a)
     else gfx_cor((GfxRect){ x, yc - 3, w * frac, 6 }, 0.5f, 0.953f, 0.949f, 0.937f, 0.55f * a);
   }
 }
+static void aj2TrilhoOp(int op, float x, float yc, float w, float frac, int foco, int ed, float a) {
+  float ar, ag, ab;
+  ajustes_acento(&ar, &ag, &ab);
+  if (frac < 0.0f) frac = 0.0f;
+  if (frac > 1.0f) frac = 1.0f;
+  gfx_cor((GfxRect){ x, yc - 3.0f, w, 6.0f }, 0.5f, 1, 1, 1, (ed ? 0.24f : 0.14f) * a);
+  if (ajAssinado(op)) {
+    float x0 = frac < 0.5f ? frac : 0.5f, x1 = frac > 0.5f ? frac : 0.5f, fw = (x1 - x0) * w;
+    gfx_cor((GfxRect){ x + w * 0.5f - 1.0f, yc - 7.0f, 2.0f, 14.0f }, 0.5f, 1, 1, 1, 0.52f * a);
+    if (fw >= 1.0f) {
+      if (foco || ed) gfx_cor((GfxRect){ x + x0 * w, yc - 3.0f, fw, 6.0f }, 0.5f, ar, ag, ab, a);
+      else gfx_cor((GfxRect){ x + x0 * w, yc - 3.0f, fw, 6.0f }, 0.5f, 0.953f, 0.949f, 0.937f, 0.55f * a);
+    }
+  } else if (frac * w >= 1.0f) {
+    if (foco || ed) gfx_cor((GfxRect){ x, yc - 3.0f, w * frac, 6.0f }, 0.5f, ar, ag, ab, a);
+    else gfx_cor((GfxRect){ x, yc - 3.0f, w * frac, 6.0f }, 0.5f, 0.953f, 0.949f, 0.937f, 0.55f * a);
+  }
+  if (ed) gfx_cor((GfxRect){ x + w * frac - 7.0f, yc - 7.0f, 14.0f, 14.0f }, 0.5f, ar, ag, ab, a);
+}
 static void aj2MiniFundo(int modo, float x, float y, float w, float a);
 // Os tres cartoes do Fundo dentro da linha em foco: a tela de Ajustes em
 // miniatura em cada fundo, a escolhida em superficie com o check.
@@ -1381,7 +1482,7 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
     cauda = 320;
   } else
 #endif
-  if ((tipo == AJL_TOG && ed) || ((!aj2TemInsp() || ajRetrato()) && ajSegmentada(op) && !desligada && (ed || emFoco))) {
+  if ((tipo == AJL_TOG && ed) || ((!aj2TemInsp() || ajRetrato()) && ajSegmentada(op) && !ajOrdenada(op) && !desligada && (ed || emFoco))) {
     int n = nOpcoesLista(op);
     if (n > 3) n = 3;
     cauda = aj2Seg(op, n, ajOpcoesListaIdx(op, ed ? uxPendente : uxValorAtual(op)), ed, xDir, yc, aTx);
@@ -1405,12 +1506,11 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
     char vb[96];
     const char *v = textoValor(op);
     float x = xDir;
-    if (op == AJ_FUNDO && ed) { uxValorTexto(op, uxPendente, vb, sizeof vb); v = vb; }
-    if ((ajSegmentada(op) || op == AJ_FUNDO_DIN_COR) && ed) { uxValorTexto(op, uxPendente, vb, sizeof vb); v = vb; }
-    if (!desligada && !ajSegmentada(op)) { aj2Chevron(x, yc, (emFoco ? 0.7f : 0.32f) * aT); x -= 22.0f + 12.0f; }
+    if ((ajEmLinha(op) || ajOrdenada(op)) && ed) { uxValorTexto(op, uxPendente, vb, sizeof vb); v = vb; }
+    if (!desligada && !ajSegmentada(op) && !ajOrdenada(op)) { aj2Chevron(x, yc, (emFoco ? 0.7f : 0.32f) * aT); x -= 22.0f + 12.0f; }
     // 2.1: a estrela do "padrao de fabrica" saiu da linha; o inspetor mostra "Recomendado".
-    if (tipo == AJL_NUM) {
-      aj2Trilho(x - 120.0f, yc, 120.0f, ajMovFracao(op, valor[op]), emFoco, aT);
+    if (tipo == AJL_NUM || (tipo == AJL_ESC && ajOrdenada(op))) {
+      aj2TrilhoOp(op, x - 120.0f, yc, 120.0f, ajMovFracao(op, ed ? uxPendente : uxValorAtual(op)), emFoco, ed, aT);
       x -= 120.0f + 14.0f;
     }
     { int fv = marcaDoValor(op, v);
@@ -1427,9 +1527,9 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
           else if (strcmp(triRolAgora, v)) {
             snprintf(triRolVelho, sizeof triRolVelho, "%s", triRolAgora);
             snprintf(triRolAgora, sizeof triRolAgora, "%s", v);
-            triRolF = 0.0f;
+            triRolF = ajustes_animacoes_reduzidas() ? 1.0f : 0.0f;
           }
-          if (triRolF < 0.995f) {
+          if (!ajustes_animacoes_reduzidas() && triRolF < 0.995f) {
             TxtLinha o = ajTxtC(TXT_AJ_VALOR, triRolVelho, vw);
             txt_desenhar_alpha(o, x - o.w, yc - o.h * 0.5f - 26.0f * triRolF, 0.95f * (1.0f - triRolF) * aT);
             dy = 26.0f * (1.0f - triRolF); va = triRolF;
@@ -1447,7 +1547,7 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
       } }
     // Palco (mockup claude-c): escolhas curtas mostram o valor ROLANDO e os
     // PIPS da posicao na propria linha (o palco nao tem controle nenhum).
-    if (triBladeLayout() && ajSegmentada(op) && !desligada) {
+    if (triBladeLayout() && ajSegmentada(op) && !ajOrdenada(op) && !desligada) {
       int pn = nOpcoesLista(op), pv = ajOpcoesListaIdx(op, (ed && uxOp == op) ? uxPendente : uxValorAtual(op)), p_;
       if (pn > 5) pn = 5;
       // O pip da posicao cresce em pilula quando o valor rola (mesma mola).
@@ -1472,14 +1572,24 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
     float x = xDir;
     if (!desligada) { aj2Chevron(x, yc, (emFoco ? 0.7f : 0.32f) * aT); x -= 22.0f + 12.0f; }
     if (st && st[0]) {
-      TxtLinha t = ajTxtC(TXT_V2_24, st, AJ_VMAX(x) - (ajEstadoLigado(op) ? 18.0f : 0.0f));
-      txt_desenhar_alpha(t, x - t.w, yc - t.h * 0.5f, (emFoco ? 0.9f : 0.62f) * aT);
-      x -= t.w;
-      if (ajEstadoLigado(op)) {
+      if (op == AJ_SRV_GUIADO) {
         float ar, ag, ab;
         ajustes_acento(&ar, &ag, &ab);
-        gfx_cor((GfxRect){ x - 10 - 8, yc - 4, 8, 8 }, 0.5f, ar, ag, ab, aT);
-        x -= 18.0f;
+        TxtLinha t = txt_linha_corta(AJ_TEXTO(TXT_V2_24), st,
+                                     (int)(ar * 255.0f + 0.5f), (int)(ag * 255.0f + 0.5f), (int)(ab * 255.0f + 0.5f), 255,
+                                     AJ_VMAX(x));
+        txt_desenhar_alpha(t, x - t.w, yc - t.h * 0.5f, (emFoco ? 1.0f : 0.90f) * aT);
+        x -= t.w;
+      } else {
+        TxtLinha t = ajTxtC(TXT_V2_24, st, AJ_VMAX(x) - (ajEstadoLigado(op) ? 18.0f : 0.0f));
+        txt_desenhar_alpha(t, x - t.w, yc - t.h * 0.5f, (emFoco ? 0.9f : 0.62f) * aT);
+        x -= t.w;
+        if (ajEstadoLigado(op)) {
+          float ar, ag, ab;
+          ajustes_acento(&ar, &ag, &ab);
+          gfx_cor((GfxRect){ x - 10 - 8, yc - 4, 8, 8 }, 0.5f, ar, ag, ab, aT);
+          x -= 18.0f;
+        }
       }
     }
     cauda = xDir - x;
@@ -1570,7 +1680,7 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
   if (palco && !aviso && !sub && h > AJ2_LN_H + 1.0f) {
     GfxRecorteAnt ra = gfx_recorte_dentro(ln.x, y, ln.w, h);
     txt_bloco_corta(TXT_ILHA_SUB, uxResumo(op), 243, 242, 239, ln.x + 18.0f, y + 58.0f + (ajRotDuas(item) ? AJ_ROT_LH : 0.0f), ajPalcoAjudaW(), AJ_PALCO_AJ_LH,
-                    0.66f * f * f * triAjudaF * aT, 3);
+                    0.66f * f * f * ajAjudaOpF(op) * aT, 3);
     gfx_recorte_voltar(ra);
   }
   // 2.0.3: o que falta para a linha valer, na propria linha (ambar).

@@ -1,3 +1,4 @@
+#include <string.h>
 // Pure Home navigation fixtures keep scale and remote library services inert.
 #include "gfx.h"
 #include "menu.h"
@@ -57,3 +58,21 @@ __attribute__((weak)) void addons_catalogo_chave(const char *id, const char *bas
 __attribute__((weak)) int prox_seguinte(const CatItem *ci, const CatEp *eps, int n, int pct, long long agora, ProxSugestao *out) {
   (void)ci; (void)eps; (void)n; (void)pct; (void)agora; (void)out; return 0;
 }
+
+// No Linux o --gc-sections nao poupa o que o -dead_strip do Darwin descarta:
+// os Ajustes ainda citam as fontes de reserva e o OpenSeek.
+#include "fontefalha.h"
+#include "openseek.h"
+__attribute__((weak)) int fontefalha_provedores(void) { return 0; }
+__attribute__((weak)) int fontefalha_addons(void) { return 0; }
+__attribute__((weak)) void fontefalha_filtro(FonteFiltroConfig *saida) { if (saida) memset(saida, 0, sizeof *saida); }
+__attribute__((weak)) int fontefalha_provedor_limite(int servico) { (void)servico; return 0; }
+__attribute__((weak)) int fontefalha_addon_limite(const char *chave) { (void)chave; return 0; }
+__attribute__((weak)) int openseek_pareado(void) { return 0; }
+// O aviso de fim do M6 (m6SobeFim) pergunta pela tela vazia e pelos catalogos
+// que a descoberta deixou de fora; o fixture tem catalogo e pediu todos.
+__attribute__((weak)) int homevazio_ativo(int fileiras) { return fileiras <= 0; }
+__attribute__((weak)) int desc_catalogos_fora(void) { return 0; }
+// O OK da Home marca de onde o cartaz saiu (farolsinal.c, fora destes fixtures).
+#include "farolsinal.h"
+__attribute__((weak)) void farolsinal_origem(const CatItem *ci, int origem) { (void)ci; (void)origem; }

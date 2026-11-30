@@ -18,6 +18,7 @@
 #include "spotlight.h"
 #include "fileiras.h"
 #include "catalogo.h"
+#include "celbotao.h"
 #include "dados.h"
 #include "gfx.h"
 #include "gpunivel.h"
@@ -103,6 +104,7 @@ static void captura(const char *nome, SDL_Window *win) {
     tex_novo_quadro();
     tex_bombear(6);
     ajustes_atualizar(1.0f / 60.0f, SDL_GetTicks());
+    celb_atualizar(1.0f / 60.0f);
     if (getenv("NUVIO_SHOT_UPSCALE")) gpun_quadro_inicio();   // 720p target, as on the C9
     glClearColor(0.025f, 0.025f, 0.03f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -188,8 +190,14 @@ int main(int argc, char **argv) {
 
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+#ifdef __linux__
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#endif
   w = SDL_CreateWindow("Nuvio: revisao dos Ajustes", SDL_WINDOWPOS_CENTERED,
                        SDL_WINDOWPOS_CENTERED, 1920, 1080,
                        SDL_WINDOW_OPENGL | (getenv("NUVIO_SHOT_OCULTA") ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN));
@@ -546,6 +554,18 @@ int main(int argc, char **argv) {
       }
     }
     fclose(manifest);
+    goto fim_capturas;
+  }
+
+  // NUVIO_SHOT_DEBRID=1: prova visual da folha Debrid — QR/endereco e toast
+  // em espanhol. Use com NUVIO_SHOT_DADOS=<pasta vazia> para a chave de mentira gravar.
+  if (getenv("NUVIO_SHOT_DEBRID")) {
+    static const char *const nomes[] = { "qr", "toast-es" };
+    for (i = 0; i < 2; i++) {
+      ajustes_teste_ux_captura(40 + i);
+      snprintf(nome, sizeof nome, "%s-debrid-%s.png", saida, nomes[i]);
+      captura(nome, w);
+    }
     goto fim_capturas;
   }
 

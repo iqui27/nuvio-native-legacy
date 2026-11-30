@@ -69,7 +69,7 @@ if [ "$SAN" != thread ]; then
     src/focus.c src/posterprov.c src/redeurl.c
     src/colecoes.c src/catordem.c src/fileiras.c src/homefil.c
     src/artehero.c src/cwordem.c src/cwretido.c src/curadoria.c
-    src/buscanorm.c
+    src/buscanorm.c src/homem6.c tests/home_tex_duble.c
   )
 
   "$CC_BIN" ${flags[@]+"${flags[@]}"} -DNV_MAPA_PURO -DCURADORIA_TESTE \

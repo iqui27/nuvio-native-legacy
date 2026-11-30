@@ -132,6 +132,16 @@ void metaprov_duracao(char *s, size_t n) {
   for (p = s; *p >= '0' && *p <= '9' && k < 5; p++, k++) v = v * 10 + (*p - '0');
   if (!k || v <= 0) return;
   while (*p == ' ') p++;
+  if (*p == 'h') {
+    int m = 0, km = 0;
+    const char *q = p + 1;
+    while (*q == ' ') q++;
+    for (; *q >= '0' && *q <= '9' && km < 4; q++, km++) m = m * 10 + (*q - '0');
+    while (*q == ' ') q++;
+    if (km > 0 && *q == 'm' && (!q[1] || !strcmp(q, "min")))
+      snprintf(s, n, "%dh %dmin", v, m);
+    return;
+  }
   if (*p == 'm' && (!p[1] || !strcmp(p, "min"))) snprintf(s, n, "%d min", v);
 }
 

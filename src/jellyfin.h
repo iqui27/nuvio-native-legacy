@@ -46,6 +46,7 @@
 #include "rede.h"
 #include "srvidx.h"
 #include "streams.h"
+#include "vistoep.h"
 
 // ---------------------------------------------------------------- results
 enum {
@@ -100,6 +101,7 @@ typedef struct {
   char usuarioNome[96];
   char token[JF_TOKEN_MAX]; // never logged
   SrvPlayback playback;    // local connection + Nuvio profile; never account sync
+  int hlsVisto;            // persisted per server across restarts
   char bibliotecas[JF_SELECAO_MAX]; // selected library IDs, newline-delimited; empty means all
   char connectUser[64], connectKey[128]; // Emby exchange credentials, never logged
   char dispositivoId[80];  // per device + profile (Jellyfin binds tokens to it)
@@ -207,6 +209,7 @@ int jf_setup_aceitar(int emby, const JfConta *c, int perfil, unsigned generation
 int  jellyfin_disponivel(void);     // strict HTTP present on this backend
 void jellyfin_carregar(void);       // reads the active profile's connection
 void jellyfin_perfil_trocou(void);  // cancels in-flight work, reloads
+void jellyfin_suspender(void);      // drops active workers/rows, preserves disk config
 void jellyfin_esquecer(void);       // sign out this profile (best-effort server logout)
 void jellyfin_esquecer_todos(void); // Nuvio account logout: every profile file
 void jellyfin_encerrar(void);       // joins workers (tests, app exit)
@@ -251,6 +254,14 @@ _Static_assert(JF_SELECAO_MAX >= JF_FIL_MAX * 33 + 1, "every library can be sele
 #define JF_POR_FILEIRA 24
 #define JF_ITENS_MAX (6 * JF_POR_FILEIRA)
 unsigned jellyfin_fileiras_versao(void);
+// Sequence of finished library refreshes ("Testar conexao"); *ultimoOk gets
+// whether the last one succeeded. Compare the value before and after a reload.
+unsigned jellyfin_bibliotecas_probe(int *ultimoOk);
+// "Testar conexao" per click: queues one tagged library refresh and returns its
+// id (0 when not connected). _estado: 0 pending, 1 finished (*ok = succeeded);
+// a background refresh in flight never answers for the click.
+unsigned jellyfin_testar_bibliotecas(void);
+int jellyfin_teste_bibliotecas_estado(unsigned id, int *ok);
 int  jellyfin_fileiras_copiar(CatItem *itens, int maxItens, CatFileira *fils,
                               int maxFils, int *nItens);
 int  jellyfin_chave_fileira(const char *chave);   // "jellyfin_<lib>"
@@ -277,8 +288,16 @@ int  jellyfin_fontes_colher(const char *alvo, Stream **lista, int *n);
 #define JF_PROGRESSO_MS 10000u
 void jellyfin_reproducao_tick(const char *url, double posSeg, double durSeg, int tocando);
 void jellyfin_reproducao_fim(const char *url, double posSeg, double durSeg);
+int  jellyfin_url_ativa(const char *url, char *itemOut, size_t tam);
 // For tests: queued check-ins not yet sent.
 int  jellyfin_relatorios_pendentes(void);
+
+// Bidirectional watched state (#617): POST/DELETE /UserPlayedItems (Jellyfin)
+// or /Users/{UserId}/PlayedItems (Emby), queued in durable per-profile journal.
+int  jf_marcar_visto(const JfConta *c, RedeJob *job, const char *itemId, int visto);
+int  jellyfin_marcar_visto(const char *id, const char *tipo, const VistoPar *pares, int n, int visto);
+int  jellyfin_visto_pendentes(void);
+void jellyfin_sincronizar_visto(void);
 
 // MATCHED CATALOGUE TITLES (srvidx.h). The index is built after the Home
 // rows (incremental when one is on disk) and kept per profile and server.
@@ -298,6 +317,12 @@ int  jellyfin_indice_n(void);
 int  jellyfin_episodios(const char *id, SrvEp *out, int max);
 int  jellyfin_consultar(const char *id, const char *tipo, const char *titulo, int ano,
                         int (*cancelado)(void *), void *ctx, Stream **saida);
+typedef struct JfPreparo JfPreparo;
+JfPreparo *jellyfin_preparo_capturar(void);
+int  jellyfin_preparo_atual(const JfPreparo *p);
+int  jellyfin_preparo_consultar(const JfPreparo *p, const char *id, const char *tipo,
+                                int (*cancelado)(void *), void *ctx, Stream **saida);
+void jellyfin_preparo_liberar(JfPreparo *p);
 
 // ------------------------------------------------------------- Emby twin
 // The same integration API for the Emby instance (see the note at the top).
@@ -306,6 +331,7 @@ int  jellyfin_consultar(const char *id, const char *tipo, const char *titulo, in
 #define JF_EMBY_DECL(P)                                                                  \
   void P##_carregar(void);                                                               \
   void P##_perfil_trocou(void);                                                          \
+  void P##_suspender(void);                                                              \
   void P##_esquecer(void);                                                               \
   void P##_esquecer_todos(void);                                                         \
   void P##_encerrar(void);                                                               \
@@ -321,6 +347,9 @@ int  jellyfin_consultar(const char *id, const char *tipo, const char *titulo, in
   void P##_cancelar_entrada(void);                                                       \
   void P##_recarregar_bibliotecas(void);                                                 \
   unsigned P##_fileiras_versao(void);                                                    \
+  unsigned P##_bibliotecas_probe(int *ultimoOk);                                         \
+  unsigned P##_testar_bibliotecas(void);                                                 \
+  int P##_teste_bibliotecas_estado(unsigned id, int *ok);                                \
   int P##_chave_fileira(const char *chave);                                              \
   int P##_pagina(const char *chave, int inicio, int limite, CatItem *out, int max, int *total, int *raw); \
   int P##_atividade(const char *modo, CatItem *out, int max);                              \
@@ -332,12 +361,21 @@ int  jellyfin_consultar(const char *id, const char *tipo, const char *titulo, in
   int P##_fontes_colher(const char *alvo, Stream **lista, int *n);                       \
   void P##_reproducao_tick(const char *url, double posSeg, double durSeg, int tocando);  \
   void P##_reproducao_fim(const char *url, double posSeg, double durSeg);                \
+  int P##_url_ativa(const char *url, char *itemOut, size_t tam);                         \
   int P##_relatorios_pendentes(void);                                                    \
+  int P##_marcar_visto(const char *id, const char *tipo, const VistoPar *pares, int n, int visto); \
+  int P##_visto_pendentes(void);                                                         \
+  void P##_sincronizar_visto(void);                                                      \
   int P##_tem(const char *id, const char *tipo, SrvAchado *info);                        \
   int P##_episodios(const char *id, SrvEp *out, int max);                                  \
   int P##_indice_n(void);                                                                \
   int P##_consultar(const char *id, const char *tipo, const char *titulo, int ano,       \
-                    int (*cancelado)(void *), void *ctx, Stream **saida);
+                    int (*cancelado)(void *), void *ctx, Stream **saida);                \
+  JfPreparo *P##_preparo_capturar(void);                                                 \
+  int P##_preparo_atual(const JfPreparo *p);                                             \
+  int P##_preparo_consultar(const JfPreparo *p, const char *id, const char *tipo,        \
+                            int (*cancelado)(void *), void *ctx, Stream **saida);        \
+  void P##_preparo_liberar(JfPreparo *p);
 JF_EMBY_DECL(emby)
 
 #endif

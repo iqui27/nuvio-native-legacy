@@ -211,6 +211,11 @@ static const char *botao_icone(int id) {
 static int op_chip(int id) {
   return ajustes_rapido_op(id == I_CH_CW ? "cwFonteLocal" : "salvosDestino");
 }
+// A Central esconde o atalho da opcao inativa ("Continuar assistindo vem de"
+// sem CW ligado): o chip some junto em vez de renderizar sem valor e inerte.
+static int chip_ativo(int id) {
+  return id == I_CH_HIST || op_chip(id) >= 0;
+}
 
 // ------------------------------------------------------------------- layout
 // Mock 2.1 (design/2.1/comecar.html): 120 px margins, title at 200, footer
@@ -266,7 +271,9 @@ static int linhas_chips(void) {
   float x = 0;
   int l = 1;
   for (int i = I_CH_CW; i <= I_CH_HIST; i++) {
-    float cw = fminf(largura, chip_largura(i, b, sizeof b));
+    float cw;
+    if (!chip_ativo(i)) continue;
+    cw = fminf(largura, chip_largura(i, b, sizeof b));
     if (x > 0 && x + cw > largura) { l++; x = 0; }
     x += cw + 14.0f;
   }
@@ -329,7 +336,9 @@ static int montar(Item *it) {
     char b[160];
     for (i = 0; i < 3; i++) poe(it, &n, i, MARGEM + (float)i * (w + 28.0f), corpo_y(), w, th);
     for (i = I_CH_CW; i <= I_CH_HIST; i++) {
-      float cw = fminf(largura, chip_largura(i, b, sizeof b));
+      float cw;
+      if (!chip_ativo(i)) continue;
+      cw = fminf(largura, chip_largura(i, b, sizeof b));
       if (x > MARGEM && x + cw > MARGEM + largura) { x = MARGEM; cy += BOTAO_H_SECUNDARIO + 14.0f; }   // wrap at large text
       poe(it, &n, i, x, cy, cw, BOTAO_H_SECUNDARIO);
       x += cw + 14.0f;

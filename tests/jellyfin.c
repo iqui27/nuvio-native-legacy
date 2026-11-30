@@ -47,13 +47,18 @@ int dados_gravar_leve(const char *nome, const char *conteudo) {
 void dados_fs_travar(void) {}
 void dados_fs_liberar(void) {}
 // The index feeds the catalogue watched history (issue #617): record it.
-static int nHistVistos;
-static char histId[8][16];
+static int nHistVistos, nHistDesmarcados;
+static char histId[8][16], unmarkId[8][16];
 static long long histMs[8];
 void cat_historico_definir_tempo(const char *imdb, const char *tipo,
                                  int visto, long long ms) {
   (void)tipo;
-  if (!visto || nHistVistos >= 8) return;
+  if (!visto) {
+    if (nHistDesmarcados < 8)
+      snprintf(unmarkId[nHistDesmarcados++], sizeof unmarkId[0], "%s", imdb ? imdb : "");
+    return;
+  }
+  if (nHistVistos >= 8) return;
   snprintf(histId[nHistVistos], sizeof histId[0], "%s", imdb ? imdb : "");
   histMs[nHistVistos] = ms;
   nHistVistos++;
@@ -81,6 +86,19 @@ static char *controle(const char *rota) {
   c = strdup(r.corpo ? r.corpo : "");
   rede_resposta_limpar(&r);
   return c;
+}
+// Waits until the fake server holds a library-list request it has not answered
+// yet (a slow one is "in flight"), instead of a fixed sleep (PR #880 r5).
+static void esperarViewsEmVoo(void) {
+  unsigned long long fim = ms() + 5000;
+  for (;;) {
+    char *c = controle("views_inflight"), *n = strstr(c, "\"inflight\":");
+    int em = n ? atoi(n + 11) : 0;
+    free(c);
+    if (em > 0) return;
+    assert(ms() < fim);
+    dormir(5);
+  }
 }
 static int conta(const char *h, const char *agulha) {
   int n = 0;
@@ -408,8 +426,8 @@ static void testarIntegracao(void) {
   assert(arq && !strncmp(arq, "srvidx 1 0f1e2d3c ", 18) && strstr(arq, "tt0001007") && !strstr(arq, "Movie"));
   free(arq);
   { SrvAchado a;
-    assert(jellyfin_tem("tt0001007", "movie", &a) && a.altura == 2160 && !strcmp(a.servidor, "Home Server") &&
-           !strcmp(a.tipoSrv, "Jellyfin") && a.local);
+    assert(jellyfin_tem("tt0001007", "movie", &a) && a.altura == 2160 && a.hdr == SRVIDX_HDR_HDR10 &&
+           !strcmp(a.servidor, "Home Server") && !strcmp(a.tipoSrv, "Jellyfin") && a.local);
     assert(!jellyfin_tem("tt0001007", "series", NULL) && !jellyfin_tem("tt7777777", "movie", NULL));
     assert(jellyfin_tem("tmdb:5055", "movie", NULL) && jellyfin_tem("tt0900001:1:2", "series", NULL)); }
   free(controle("reset"));
@@ -448,6 +466,79 @@ static void testarIntegracao(void) {
   { SrvEp srvEps[16];
     int ne = jellyfin_episodios("tt0900001", srvEps, 16);
     assert(ne == 6 && srvEps[0].visto && srvEps[1].visto && !srvEps[2].visto); }
+  // "Testar conexao" probe: every finished refresh bumps the sequence, even with
+  // the same rows; a failed one reports not-OK (never a silent success).
+  { int ok = -1; unsigned s0 = jellyfin_bibliotecas_probe(&ok), s1;
+    jellyfin_recarregar_bibliotecas();
+    fim = ms() + 5000;
+    while ((s1 = jellyfin_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(20);
+    assert(s1 != s0 && ok == 1);
+    free(controle("views?down=1"));
+    s0 = s1;
+    jellyfin_recarregar_bibliotecas();
+    fim = ms() + 5000;
+    while ((s1 = jellyfin_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(20);
+    assert(s1 != s0 && ok == 0);
+    assert(jellyfin_estado(NULL, 0) == JF_EST_CONECTADO);   // the old flow read this as "OK"
+    free(controle("views?down=0"));
+    s0 = s1;
+    jellyfin_recarregar_bibliotecas();
+    fim = ms() + 5000;
+    while ((s1 = jellyfin_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(20);
+    assert(s1 != s0 && ok == 1); }
+  // "Testar conexao" per click (PR #880 r3): a background refresh already in
+  // flight answers 200 AFTER the click; the click's own refresh gets 503. The
+  // click stays pending through the 200 and ends as a failure.
+  { int ok = -1, pend200 = 0;
+    unsigned s0 = jellyfin_bibliotecas_probe(&ok), s1, id, id2;
+    assert(jellyfin_teste_bibliotecas_estado(0, &ok) == 1 && ok == 0);
+    free(controle("views?slow=1.5&down=0"));
+    jellyfin_recarregar_bibliotecas();
+    esperarViewsEmVoo();                          // the slow 200 is on the server now
+    id = jellyfin_testar_bibliotecas();
+    assert(id != 0);
+    free(controle("views?down=1&slow=1"));        // the click's own request will get 503, 1 s later
+    assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 0);
+    fim = ms() + 6000;
+    while ((s1 = jellyfin_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(10);
+    assert(s1 != s0 && ok == 1);                  // the background refresh finished with 200...
+    pend200 = jellyfin_teste_bibliotecas_estado(id, &ok) == 0;
+    assert(pend200);                              // ...and did not answer for the click
+    fim = ms() + 6000;
+    while (!jellyfin_teste_bibliotecas_estado(id, &ok) && ms() < fim) dormir(10);
+    ok = -1;
+    assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    assert(jellyfin_estado(NULL, 0) == JF_EST_CONECTADO);
+    // A newer click that succeeds settles; the older id reads as finished, not OK.
+    free(controle("views?down=0"));
+    id2 = jellyfin_testar_bibliotecas();
+    assert(id2 && id2 != id);
+    fim = ms() + 6000;
+    while (!jellyfin_teste_bibliotecas_estado(id2, &ok) && ms() < fim) dormir(10);
+    ok = -1; assert(jellyfin_teste_bibliotecas_estado(id2, &ok) == 1 && ok == 1);
+    ok = -1; assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    printf("[teste] testar conexao: recarga 200 em voo nao responde pelo clique (503 -> falhou)\n"); }
+  // PR #880 r4 (P1): a cancel (account re-accepted -> avancarComPlaybackLocked)
+  // ends the probe the worker is RUNNING at once, as a failure, never "pending";
+  // the worker's late return does not answer for it again.
+  { int ok = -1, perfil;
+    unsigned id, g, s;
+    JfConta cx;
+    free(controle("views?slow=3&down=0"));
+    id = jellyfin_testar_bibliotecas();
+    assert(id);
+    esperarViewsEmVoo();                          // the slow views request is on the server now
+    assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 0);
+    s = jellyfin_bibliotecas_probe(&ok);
+    g = jf_setup_conta(0, &cx, &perfil);
+    assert(jf_setup_aceitar(0, &cx, perfil, g));
+    memset(&cx, 0, sizeof cx);
+    ok = -1; assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    fim = ms() + 8000;
+    while (jellyfin_bibliotecas_probe(&ok) == s && ms() < fim) dormir(10);
+    assert(ok == 1);
+    ok = -1; assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    printf("[teste] r4: cancelar conclui o probe em execucao (falha, nunca pendente)\n"); }
   // INCREMENTAL: a movie added on the server comes with a "since" request only.
   free(controle("add?n=70"));
   jellyfin_recarregar_bibliotecas();
@@ -557,7 +648,7 @@ static void testarIntegracao(void) {
     assert(n == 33 && ni <= JF_ITENS_MAX && muitas[0].n == por && muitas[31].n == por);
     assert(strstr(muitas[31].titulo, "Catalog 29") && strstr(muitas[32].chave, "_nextup") && muitas[32].ini + 1 == ni);
     // A 30-library selection is saved whole (was 256 bytes: 7 ids), filters
-    // the rows and the index (ParentIds), and comes back from disk.
+    // the rows and the index (singular ParentId per library), and comes back from disk.
     g = jf_setup_conta(0, &cc, &pc);
     { size_t q = (size_t)snprintf(cc.bibliotecas, sizeof cc.bibliotecas, "%s",
                                   "1111aaaa2222bbbb3333cccc4444dddd\n5555eeee6666ffff7777aaaa8888bbbb");
@@ -603,6 +694,58 @@ static void testarIntegracao(void) {
   assert(jellyfin_entrar_quick_connect());
   assert(esperarEstado(JF_EST_CONECTADO, 8000) == JF_EST_CONECTADO);
   testarPlaybackLocal(0);
+  // #617 bidirectional watched sync: mark, unmark, offline durable retry, and 1->0 server unmark.
+  { char jpath[700]; struct stat js; unsigned long long wfim; SrvAchado av;
+    #define JF_VISTO(id, tp) (jellyfin_tem((id), (tp), &av) ? av.visto : -1)
+    free(controle("reset"));
+    assert(jellyfin_marcar_visto("tt0001008", "movie", NULL, 0, 1) > 0);
+    for (wfim = ms() + 4000; jellyfin_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(jellyfin_visto_pendentes() == 0 && JF_VISTO("tt0001008", "movie") == 1);
+    ev = controle("events");
+    assert(strstr(ev, "\"op\": \"played\"") && strstr(ev, "\"played\": true") && strstr(ev, "c0ffee008"));
+    free(ev);
+    assert(jellyfin_marcar_visto("tt0001008", "movie", NULL, 0, 0) > 0);
+    for (wfim = ms() + 4000; jellyfin_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(jellyfin_visto_pendentes() == 0 && JF_VISTO("tt0001008", "movie") == 0);
+    ev = controle("events"); assert(strstr(ev, "\"played\": false")); free(ev);
+    free(controle("played?fail=1"));
+    assert(jellyfin_marcar_visto("tt0001009", "movie", NULL, 0, 1) > 0);
+    dormir(200);
+    assert(jellyfin_visto_pendentes() >= 1);
+    dados_caminho(jpath, sizeof jpath, "srvvisto-p1-jf.txt");
+    assert(stat(jpath, &js) == 0);
+    perfilAtivo = 2; jellyfin_perfil_trocou();
+    perfilAtivo = 1; jellyfin_perfil_trocou();
+    assert(jellyfin_visto_pendentes() >= 1);
+    free(controle("played?fail=0"));
+    jellyfin_sincronizar_visto();
+    for (wfim = ms() + 4000; jellyfin_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(jellyfin_visto_pendentes() == 0 && stat(jpath, &js) != 0);
+    assert(JF_VISTO("tt0001009", "movie") == 1);
+    // Server-side 1->0 unmark for episode and movie.
+    { SrvEp seps[8];
+      assert(jellyfin_episodios("tt0900001", seps, 8) == 6 && seps[0].visto == 1);
+      free(controle("played?id=000000000000000000000000e9000065&v=0"));
+      perfilAtivo = 2; jellyfin_perfil_trocou();
+      perfilAtivo = 1; jellyfin_perfil_trocou();
+      nHistDesmarcados = 0;
+      assert(jellyfin_episodios("tt0900001", seps, 8) == 6 && seps[0].visto == 0 && seps[0].desmarcado == 1); }
+    assert(JF_VISTO("tt0001005", "movie") == 1);
+    free(controle("played?id=00000000000000000000000c0ffee005&v=0&at=2026-10-03T00:00:00Z"));
+    jellyfin_recarregar_bibliotecas();
+    for (wfim = ms() + 5000; JF_VISTO("tt0001005", "movie") != 0 && ms() < wfim;) dormir(20);
+    assert(JF_VISTO("tt0001005", "movie") == 0);
+    { int u = 0;
+      for (int hi = 0; hi < nHistDesmarcados; hi++)
+        if (!strcmp(unmarkId[hi], "tt0001005")) u = 1;
+      assert(u); }
+    // Import echo suppression: immediate same-state call on newly imported tt0001005 does not bounce.
+    free(controle("reset"));
+    assert(jellyfin_marcar_visto("tt0001005", "movie", NULL, 0, 0) == 0);
+    free(controle("played?id=000000000000000000000000e9000065&v=1"));
+    free(controle("played?id=00000000000000000000000c0ffee005&v=1"));
+    #undef JF_VISTO
+  }
   free(controle("reset"));
   jellyfin_esquecer();
   assert(jellyfin_estado(NULL, 0) == JF_EST_SEM_SERVIDOR);
@@ -698,6 +841,7 @@ int main(int argc, char **argv) {
   snprintf(base, sizeof base, "%s/jf", argv[1]);
   snprintf(dirDados, sizeof dirDados, "%s", argv[2]);
   setvbuf(stdout, NULL, _IOLBF, 0);
+  jellyfin_backend_definir(JF_BACKEND_HOST);
   if (argc == 4) {
     testarReinicio(argv[3]);
     jellyfin_encerrar();

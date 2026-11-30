@@ -6,6 +6,7 @@
 
 static VideoFaixa emb[4];
 static int nEmb, ativa = -1, canal, trocas, semVideo, evitaSdh, sondaPendente;
+static int permiteSalvarMem, salvouMem, memTituloNone;
 int ajustes_legenda_evitar_sdh(void) { return evitaSdh; }
 static const char *ultima = "";
 static CatItem titulo;
@@ -20,17 +21,25 @@ int addons_legendas_copiar(Legenda *v, int max, unsigned *geracao, int *prontas)
 }
 const CatItem *cat_item(int i) { (void)i; return &titulo; }
 int faixasmkv_overlay(const char *c, int t) { (void)c; (void)t; return 0; }
+unsigned legenda_carregar_idioma(const char *u, const char *i, LegendaBaixada p, void *ctx) {
+  (void)u; (void)i; (void)p; (void)ctx; return 1;
+}
 void legenda_desligar(void) {}
 void legenda_pre_reiniciar(void) {}
 const char *legenda_idioma(const char *i, const char *a) { (void)a; return i; }
 void legendasui_id_addon(const Legenda *l, char out[24]) { (void)l; out[0] = 0; }
 void legendasui_reiniciar(void) {}
 const LegMem *legmem_do_titulo(const char *t) { (void)t; return NULL; }
-void legmem_guardar(const LegMem *e) { (void)e; assert(0 && "subtitle preference changed"); }
+void legmem_guardar(const LegMem *e) {
+  (void)e;
+  if (!permiteSalvarMem) assert(0 && "subtitle preference changed");
+  salvouMem++;
+}
 void legmem_id_titulo(const char *id, char *dst, unsigned tam) { snprintf(dst, tam, "%s", id); }
 const char *legmem_ultima(void) { return ultima; }
 const char *legmem_preferencia(const char *aj, const LegMem *m, const char *ult, int *origem) {
   (void)m; if (origem) *origem = 0;
+  if (memTituloNone) return "none";
   return aj && aj[0] ? aj : ult;
 }
 uint64_t legsync_hash_url(const char *u) { (void)u; return 0; }
@@ -140,10 +149,36 @@ int main(void) {
   // Titulo novo (faixas_reiniciar) esquece a posse.
   faixa(0, "eng", LING_LEG_COMUM);
   legAuto = 0;
-  assert(faixas_legenda_temporaria(1, "en") == 1 && legTempDona);
+  assert(faixas_legenda_temporaria(1, "en") == 1 && legTempDona && faixas_legenda_temporaria_ativa());
   faixas_reiniciar();
-  assert(!legTempDona);
+  legAuto = 0;
+  assert(!legTempDona && !faixas_legenda_temporaria_ativa());
   assert(faixas_legenda_temporaria(0, "") == -1);
+
+  // Per-title "none" must still fall back to Settings language before app language.
+  ativa = -1;
+  faixa(0, "eng", LING_LEG_COMUM); faixa(1, "por", LING_LEG_COMUM); nEmb = 2;
+  ling_local_legenda("eng"); memTituloNone = 1;
+  assert(faixas_legenda_temporaria(1, "pt") == 1 && ativa == 0);
+  memTituloNone = 0; ling_local_legenda("");
+  assert(faixas_legenda_temporaria(0, "") == 1 && ativa == -1);
+
+  // Image subtitle (PGS) is skipped when picking a temporary subtitle.
+  faixa(0, "eng", LING_LEG_COMUM); snprintf(emb[0].codec, sizeof emb[0].codec, "S_HDMV/PGS");
+  faixa(1, "eng", LING_LEG_COMUM); nEmb = 2;
+  assert(faixas_legenda_temporaria(1, "en") == 1 && ativa == 1);
+  assert(faixas_legenda_temporaria(0, "") == 1 && ativa == -1);
+  nEmb = 1;
+  assert(faixas_legenda_temporaria(1, "en") == -1 && ativa == -1);
+
+  // "Manter ligada" promotes the temporary subtitle to a permanent user choice.
+  faixa(0, "eng", LING_LEG_COMUM); nEmb = 1;
+  assert(faixas_legenda_temporaria(1, "en") == 1 && faixas_legenda_temporaria_ativa());
+  permiteSalvarMem = 1; salvouMem = 0;
+  faixas_legenda_temporaria_manter();
+  assert(!faixas_legenda_temporaria_ativa() && salvouMem == 1);
+  assert(faixas_legenda_temporaria(0, "") == -1 && ativa == 0);
+  permiteSalvarMem = 0;
 
   puts("legtemp_faixas: ok");
   return 0;

@@ -238,7 +238,9 @@ static void toque(void) {
 static void difJanela(void) {
   const PonteiroAlvo *v[64], *a; int n, antes[AJ_N], feitos = 0;
   memcpy(antes, valor, sizeof antes);
-  ajEscalaTestePct = 100; assert(ajustes_tamanho_ajustes() == 1.0f);   // the supported 100% scale
+  valor[AJ_TAMANHO_AJUSTES] = 2; valor[AJ_ESCALA_TEXTO] = 2;
+  gfx_escala_txt_definir(ajustes_escala_texto());
+  ajEscalaTestePct = 100; assert(ajustes_tamanho_ajustes() == 1.0f);   // the supported 100%x100% scale
   for (int i = secIni[0] + 1; i < secFim(0) && feitos < 16; i++) {
     int op = TELA[i].tipo == IT_OPC ? TELA[i].op : -1;
     if (op < 0 || !triMutavel(op) || !ajOpcaoDisponivel(op) || uxDiferente(op) || OPCOES[op].tipo != OP_ESCOLHA || nValores(op) < 2) continue;
@@ -261,6 +263,7 @@ static void difJanela(void) {
     confere(uxDifFoco == 0 && visivelEm(a, topo, pilula), "Diferentes: de volta ao topo a 1a linha esta visivel"); }
   key(SDLK_ESCAPE); quadros(5);
   memcpy(valor, antes, sizeof antes); ajEscalaTestePct = 0;
+  gfx_escala_txt_definir(ajustes_escala_texto());
 }
 // A real finger tap on a target (FINGERDOWN/UP through the pointer).
 static void tocar(const PonteiroAlvo *a) {
@@ -298,6 +301,19 @@ static void inlineToque(void) {
     if (!a) { if (uxEditor) key(SDLK_ESCAPE); continue; }
     { int v = a->a;
       if (k == 0) png("p1-inline-paleta");
+      if (k == 0) {   // PR #880 r5: Confirmar/Cancelar inside the portrait margins (triXFim mirrors triX0)
+        const PonteiroAlvo *lv; int nv = ponteiro_teste_lista(&lv), botoes = 0, dentroOk = 1;
+        float sc = ajustes_tamanho_ajustes(), x0 = triX0() * sc, xf = triXFim() * sc, maisDir = 0.0f;
+        for (int i = 0; i < nv; i++) if (lv[i].ativar == ajToqueConfirmar || lv[i].ativar == ajToqueCancelar) {
+          botoes++;
+          if (lv[i].x < x0 - 1.0f || lv[i].x + lv[i].w > xf + 1.0f) dentroOk = 0;
+          if (lv[i].x + lv[i].w > maisDir) maisDir = lv[i].x + lv[i].w;
+        }
+        printf("r5: retrato: botoes inline %d, borda direita %.1f, triXFim %.1f, margem direita %.1f, esquerda %.1f\n",
+               botoes, maisDir, xf, NV_TELA_W - maisDir, x0);
+        confere(botoes >= 2 && dentroOk && fabsf(maisDir - xf) < 1.0f && fabsf((NV_TELA_W - maisDir) - x0) < 1.0f,
+                "r5: retrato: Confirmar/Cancelar terminam em triXFim (margem direita = esquerda)");
+      }
       tocar(a);
       snprintf(msg, sizeof msg, "Inline %s: toque no valor muda o rascunho, nao grava", CHAVE[op]); confere(uxPendente == v && valor[op] == salvo && uxEditor == 1, msg);
       a = alvoAtivar(ajToqueConfirmar);
@@ -396,23 +412,29 @@ static void palcoSegmentada(void) {
 // shared focus surface (the old draw zeroed scrollY for every non-top blade).
 static void palcoProfundoRolado(void) {
   char msg[240];
+  int antesT = valor[AJ_TAMANHO_AJUSTES], antesE = valor[AJ_ESCALA_TEXTO];
+  valor[AJ_TAMANHO_AJUSTES] = 2; valor[AJ_ESCALA_TEXTO] = 2; gfx_escala_txt_definir(1.0f);
   layout_modo_definir(0); tela(1920, 1080);
-  triIniciar(); focarOpcao(AJ_PLR_FORMATO); triFocar(AJ_PLR_FORMATO); quadros(120);
+  triIniciar(); focarOpcao(AJ_AMIGOS_ESTILO); triFocar(AJ_AMIGOS_ESTILO); quadros(120);
   float y = AJ_TOPO + yDoItem(focoItem) - scrollY;
-  confere(focoOp == AJ_PLR_FORMATO && scrollY > 100.0f && y >= AJ_TOPO && y + ajLinhaH(focoItem) <= AJ_BASE &&
+  confere(focoOp == AJ_AMIGOS_ESTILO && scrollY > 100.0f && y >= AJ_TOPO && y + ajLinhaH(focoItem) <= AJ_BASE &&
           AJ_TOPO + yDoItem(focoItem) > AJ_BASE + 4.0f, "Palco: scrolled opener visible before opening (off screen without scroll)");
   key(SDLK_RETURN); quadros(60);
-  confere(uxEditor == 1 && uxOp == AJ_PLR_FORMATO && triProfundidade() == 3, "Palco: OK opens depth-3 format editor");
-  snprintf(msg, sizeof msg, "Palco format depth 3 (parent scroll %.0f): opener row visible with focus surface (y %.0f..%.0f, a %.2f)",
+  confere(uxEditor == 1 && uxOp == AJ_AMIGOS_ESTILO && triProfundidade() == 3, "Palco: OK opens depth-3 choice editor");
+  snprintf(msg, sizeof msg, "Palco choice depth 3 (parent scroll %.0f): opener row visible with focus surface (y %.0f..%.0f, a %.2f)",
            scrollY, triSupAlvo[1], triSupAlvo[1] + triSupAlvo[3], triSupA);
   confere(triSupTem && triSupA > 0.9f && triSupDonoAlvo == 1 &&
           triSupAlvo[1] >= AJ_TOPO - 1.0f && triSupAlvo[1] + triSupAlvo[3] <= AJ_BASE + 1.0f, msg);
   png("p1-palco-prof3-rolado");
   key(SDLK_ESCAPE); quadros(20);
-  triIniciar(); quadros(5);
+  triIniciar();
+  valor[AJ_TAMANHO_AJUSTES] = antesT; valor[AJ_ESCALA_TEXTO] = antesE; gfx_escala_txt_definir(ajustes_escala_texto());
+  quadros(5);
 }
 static void palcoChoiceEditorRender(void) {
   int salvo = valor[AJ_TELA_ABERTURA];
+  int antesT = valor[AJ_TAMANHO_AJUSTES], antesE = valor[AJ_ESCALA_TEXTO];
+  valor[AJ_TAMANHO_AJUSTES] = 2; valor[AJ_ESCALA_TEXTO] = 2; gfx_escala_txt_definir(1.0f);
   layout_modo_definir(0); tela(1920, 1080);
   triIniciar(); focarOpcao(AJ_TELA_ABERTURA); triFocar(AJ_TELA_ABERTURA);
   confere(nValores(AJ_TELA_ABERTURA) == 2, "Palco: video-opening choice has two values");
@@ -427,7 +449,9 @@ static void palcoChoiceEditorRender(void) {
   key(SDLK_ESCAPE); quadros(20);
   confere(!uxEditor && triProfundidade() == 2, "Palco: repeated choice open and Back remain stable");
   valor[AJ_TELA_ABERTURA] = salvo;
-  triIniciar(); quadros(5);
+  triIniciar();
+  valor[AJ_TAMANHO_AJUSTES] = antesT; valor[AJ_ESCALA_TEXTO] = antesE; gfx_escala_txt_definir(ajustes_escala_texto());
+  quadros(5);
 }
 static unsigned long long cenaHash(int op, float t) {
   static unsigned char px[960 * 540 * 4];
@@ -475,8 +499,28 @@ static void openingPreviews(void) {
     ajustes_teste_cena_t(-1.0f); valor[AJ_TELA_ABERTURA] = saved[0]; ajMovReiniciar();
   }
 }
-static float palcoX(void) { return fmaxf(triPalcoR().x, triEstagioBorda); }
+static float palcoX(void) { return triPalcoR().x; }
+static void palcoFrameAssert(int *edgeOk, int *widthOk, int *plateOk, int *ghostOk) {
+  float s = ajustes_tamanho_ajustes(), R = NV_LAYOUT_REAL_W - 48.0f;
+  GfxRect p = triPalcoR();
+  TriPalcoGeom g; triPalcoGeomCalc(&g);
+  if (fabsf((p.x + p.w) * s - R) > 1.0f) *edgeOk = 0;
+  int prof = triProfundidade();
+  for (int k = 0; k < prof && k < 4; k++)
+    if (g.clip[k].w <= 0.0f && triProfF > (float)k + 0.05f) *widthOk = 0;
+  if (triIlha == TRI_LISTA && (!triSupTem || triSupA <= 0.01f)) *plateOk = 0;
+  if (triPgVivos > prof) {
+    // Exiting ghost blade sits past active stack edge; no pointer list item may target it.
+    const PonteiroAlvo *t; int nt = ponteiro_teste_lista(&t);
+    int topIdx = triTopoNivel();
+    float activeRight = (prof > 0 ? g.clip[topIdx].x + g.clip[topIdx].w : g.menuR.x + g.menuR.w) * s + 4.0f;
+    for (int i = 0; i < nt; i++) {
+      if (t[i].focar == ajPonteiroItem && t[i].x + t[i].w * 0.5f > activeRight) *ghostOk = 0;
+    }
+  }
+}
 static void palcoRetorno(void) {
+  int edgeOk = 1, widthOk = 1, plateOk = 1, ghostOk = 1;
   layout_modo_definir(0); tela(1920, 1080);
   triIniciar(); triEntrar(AJS_REPRODUCAO); quadros(60);
   float inicial = palcoX();
@@ -487,9 +531,69 @@ static void palcoRetorno(void) {
   float antes = palcoX();
   triIrSecoes();
   int continuo = 1;
-  for (int i = 0; i < 20; i++) { quadros(1); if (fabsf(palcoX() - antes) >= 90.0f) continuo = 0; antes = palcoX(); }
+  for (int i = 0; i < 20; i++) {
+    quadros(1);
+    if (fabsf(palcoX() - antes) >= 90.0f) continuo = 0;
+    antes = palcoX();
+    palcoFrameAssert(&edgeOk, &widthOk, &plateOk, &ghostOk);
+  }
   confere(continuo, "reversing entry keeps stage position continuous on every frame");
-  triEntrar(AJS_REPRODUCAO); quadros(60);
+
+  // Full 0 -> 1 -> 2 -> 3 -> 2 -> 1 -> 0 traversal + dt == 0 reversal + mid-flight reversals (25/50/75%).
+  triIniciar(); quadros(5);
+  int sec = AJS_IDIOMAS;
+  triEntrar(sec); quadros(3);   // ~25% toward depth 1
+  int bloco0 = -1, bloco1 = -1;
+  for (int i = secIni[sec] + 1; i < secFim(sec); i++)
+    if (triTopico(i)) { if (bloco0 < 0) bloco0 = i; else if (bloco1 < 0) { bloco1 = i; break; } }
+  assert(bloco0 >= 0 && bloco1 >= 0);
+  key(SDLK_RETURN); quadros(5); // ~50% into depth 2
+  focarOpcao(AJ_AUD_LINGUA); int edOp = AJ_AUD_LINGUA; uxAbrirEditor(edOp); quadros(8); // ~75% into depth 3
+  antes = palcoX();
+  float profAntes = triProfF;
+  key(SDLK_ESCAPE);
+  ajustes_atualizar(0.0f, relogio);
+  confere(triProfF == profAntes && palcoX() == antes, "Palco: dt == 0 reversal causes zero displacement");
+  // Step 3 -> 2 -> 1 -> 0 with mid-flight checks + ghost pointer isolation.
+  for (int i = 0; i < 25; i++) {
+    quadros(1);
+    if (fabsf(palcoX() - antes) >= 90.0f) continuo = 0;
+    antes = palcoX();
+    palcoFrameAssert(&edgeOk, &widthOk, &plateOk, &ghostOk);
+  }
+  key(SDLK_ESCAPE);
+  for (int i = 0; i < 5; i++) { quadros(1); palcoFrameAssert(&edgeOk, &widthOk, &plateOk, &ghostOk); }
+  // Reopen the SAME topic mid-flight, then cancel and switch to a DIFFERENT topic mid-flight.
+  key(SDLK_RETURN);
+  for (int i = 0; i < 4; i++) { quadros(1); palcoFrameAssert(&edgeOk, &widthOk, &plateOk, &ghostOk); }
+  key(SDLK_ESCAPE);
+  for (int i = 0; i < 4; i++) { quadros(1); palcoFrameAssert(&edgeOk, &widthOk, &plateOk, &ghostOk); }
+  focar(bloco1); key(SDLK_RETURN);
+  for (int i = 0; i < 20; i++) { quadros(1); palcoFrameAssert(&edgeOk, &widthOk, &plateOk, &ghostOk); }
+  // Verify Back from topic restores parent scroll and caller row.
+  key(SDLK_ESCAPE); quadros(30);
+  confere(triSubmenu < 0 && focoItem == bloco1, "Palco: Back restores caller topic row");
+  key(SDLK_ESCAPE); quadros(30);
+  confere(edgeOk && widthOk && plateOk && ghostOk,
+          "Palco: stage right=R, positive widths, visible focus plate, zero ghost pointer targets on reversals");
+
+  // Caller scroll restoration inside scrolled section when returning from topic.
+  {
+    triEntrar(AJS_REPRODUCAO); quadros(20);
+    int ultTop = -1;
+    for (int i = secIni[AJS_REPRODUCAO] + 1; i < secFim(AJS_REPRODUCAO); i++)
+      if (triTopico(i)) ultTop = i;
+    assert(ultTop >= 0);
+    focar(ultTop); quadros(40);
+    float paiScroll = scrollY;
+    key(SDLK_RETURN); quadros(30);
+    key(SDLK_DOWN); quadros(10);
+    key(SDLK_ESCAPE); quadros(20);
+    confere(focoItem == ultTop && fabsf(scrollY - paiScroll) < 2.0f,
+            "Palco: Back from topic restores exact caller row and parent scroll");
+  }
+
+  triIniciar(); triEntrar(AJS_REPRODUCAO); quadros(60);
   int bloco = -1;
   for (int i = secIni[secAtual] + 1; i < secFim(secAtual); i++)
     if (triTopico(i)) { bloco = i; break; }
@@ -500,10 +604,644 @@ static void palcoRetorno(void) {
   confere(continuo, "reversing nested entry keeps stage position continuous on every frame");
   valor[AJ_ANIM] = 1;
   triEntrar(AJS_REPRODUCAO); quadros(1);
+  confere(triProfF == 1.0f, "reduced motion opens section immediately");
   triIrSecoes(); quadros(1);
-  confere(triProfF == 0.0f && triEstagioBorda == 0.0f,
+  confere(triProfF == 0.0f && fabs(palcoX() * ajustes_tamanho_ajustes() - 476.0f) < 1.5f,
           "reduced motion returns the stage immediately");
   valor[AJ_ANIM] = 0;
+}
+// PR #880 r2 (P1): numeric editors opened from contextual sheets have no list
+// row, so they must use the editor panel; Mobile never edits an ordered value
+// on the visual-only rail.
+static void r2EditoresFolha(void) {
+  triIniciar(); quadros(5);
+  uxAbrirEditor(AJ_FILTRO_TAM_MAX); quadros(4);
+  confere(uxEditor == 1 && uxOp == AJ_FILTRO_TAM_MAX && aj2EditorPainel() == 1 && !ajEmLinha(AJ_FILTRO_TAM_MAX),
+          "r2: AJ_FILTRO_TAM_MAX (folha de filtros) abre no painel do editor, nao inline");
+  key(SDLK_ESCAPE); quadros(4);
+  if (uxEditor) uxCancelar();
+  frAberta = 4; faRetornarFolha = 0; faMontar(); quadros(2);
+  assert(faN > 0 && faItem[0].servico >= 0);
+  faAbrirLimite(0); quadros(4);
+  confere(uxEditor == 1 && uxOp == AJ_FALHA_RD_LIMITE + faItem[0].servico && faRetornarFolha == 4 &&
+          aj2EditorPainel() == 1 && !ajEmLinha(uxOp),
+          "r2: faAbrirLimite (folha de provedores) abre o limite no painel do editor, nao inline");
+  key(SDLK_ESCAPE); quadros(4);
+  if (uxEditor) uxCancelar();
+  frAberta = 0; faRetornarFolha = 0; quadros(4);
+  assert(ajOrdenada(AJ_LEG1_TAMANHO) && !ajSegmentada(AJ_LEG1_TAMANHO));
+  confere(ajEmLinha(AJ_LEG1_TAMANHO), "r2: TV: AJ_LEG1_TAMANHO segue no trilho inline");
+  layout_modo_definir(1); tela(1080, 1920); quadros(4);
+  confere(layout_modo_mobile() && !ajEmLinha(AJ_LEG1_TAMANHO),
+          "r2: Mobile: valor ordenado (AJ_LEG1_TAMANHO) abre o painel tatil, nao o trilho");
+  layout_modo_definir(0); tela(1920, 1080); quadros(4);
+}
+// PR #880 r2 (P1): a click on another section while an inline draft is open
+// must not reach the rail (ponteiro.c turns a click on a target into OK).
+static void r2CliqueSecaoNaoGrava(void) {
+  int salvo, sec, alvo = -1, alvos = 0;
+  const PonteiroAlvo *v; int n;
+  GfxRect r;
+  triIniciar(); focarOpcao(AJ_ESCALA_TEXTO); triFocar(AJ_ESCALA_TEXTO); quadros(30);
+  sec = secAtual; salvo = valor[AJ_ESCALA_TEXTO];
+  key(SDLK_RETURN); quadros(30);
+  confere(uxEditor == 1 && ajEditandoLinha(AJ_ESCALA_TEXTO), "r2: AJ_ESCALA_TEXTO edita na linha");
+  key(uxPendente > 0 ? SDLK_LEFT : SDLK_RIGHT); quadros(10);
+  confere(uxPendente != salvo && valor[AJ_ESCALA_TEXTO] == salvo, "r2: o rascunho inline mudou sem gravar");
+  n = ponteiro_teste_lista(&v);
+  for (int i = 0; i < n; i++) if (v[i].focar == triPontSecao || v[i].ativar == triPontSecaoAbrir || v[i].focar == triPontChip) alvos++;
+  confere(alvos == 0, "r2: sem alvos de secao/chips durante a edicao inline");
+  for (int j = 0; j <= nSecoes && alvo < 0; j++) if (j != sec && !triParental(j)) alvo = j;
+  if (alvo >= 0 && triSecRowRect(triSecR(), alvo, &r, NULL, NULL, NULL)) {
+    float s = ajustes_tamanho_ajustes();
+    float cx = (r.x + r.w * 0.5f) * s, cy = (r.y + r.h * 0.5f) * s;
+    int i;
+    n = ponteiro_teste_lista(&v);
+    i = ponteiro_achar(v, n, cx, cy);
+    printf("r2: alvo sob o clique na secao %d: %d de %d (%.0f,%.0f)\n", alvo, i, n, cx, cy);
+    confere(i >= 0 && !v[i].focar && !v[i].ativar,
+            "r2: sob o clique na secao ha um anteparo (o clique fora nao vira OK)");
+    clique(cx, cy);
+  }
+  else confere(0, "r2: ha outra secao com retangulo para clicar");
+  confere(valor[AJ_ESCALA_TEXTO] == salvo && secAtual == sec,
+          "r2: clicar em outra secao durante a edicao inline nao confirma nem grava o rascunho");
+  if (uxEditor) key(SDLK_ESCAPE);
+  quadros(10);
+  valor[AJ_ESCALA_TEXTO] = salvo;
+}
+// PR #880 r2 (P1): the pointer moving inside the open topic keeps the parent's
+// saved scroll; Back restores it.
+static void r2RolagemDoPai(void) {
+  int bloco = -1, outro = -1;
+  triIniciar(); triEntrar(AJS_REPRODUCAO); quadros(20);
+  for (int i = secIni[AJS_REPRODUCAO] + 1; i < secFim(AJS_REPRODUCAO) && bloco < 0; i++)
+    if (triTopico(i)) bloco = i;
+  assert(bloco >= 0);
+  focar(bloco); quadros(10);
+  key(SDLK_RETURN); quadros(30);
+  confere(triSubmenu == bloco, "r2: topico aberto");
+  for (int i = bloco + 1; i < secFim(AJS_REPRODUCAO) && outro < 0; i++)
+    if (i != focoItem && triDono(i) == bloco && focavel(i)) outro = i;
+  if (outro < 0) { confere(0, "r2: o topico tem uma segunda linha focavel"); key(SDLK_ESCAPE); return; }
+  triPgRol[0] = 120.0f;
+  ajPonteiroItem(outro, 0);
+  confere(triSubmenu == bloco && focoItem == outro && triPgRol[0] == 120.0f,
+          "r2: ponteiro dentro do topico aberto preserva a rolagem salva do pai");
+  triSubVoltar();
+  confere(triSubmenu < 0 && fabsf(scrollY - 120.0f) < 0.01f, "r2: Voltar restaura a rolagem salva do pai");
+  quadros(10);
+}
+// PR #880 r2 (P1): "Testar conexao" against an offline server must end in
+// "Falhou" (3) and never "Conexao OK" (2), even after the old 1.5 s fallback.
+static void r2TesteConexaoFalha(void) {
+  char nome[64], txt[256];
+  int viu2 = 0;
+  snprintf(nome, sizeof nome, "jellyfin-p%d.txt", perfis_ativo());
+  snprintf(txt, sizeof txt, "base=http://127.0.0.1:9\nsid=srv-teste\nuid=usr-teste\ntoken=tok-teste\nlibs=\n");
+  assert(dados_gravar(nome, txt));
+  jellyfin_carregar();
+  confere(jellyfin_conectado(), "r2: conta Jellyfin (servidor offline) carregada como conectada");
+  triIniciar(); quadros(4);
+  triSrvTestarConexao(AJ_JF_ENTRAR);
+  confere(triSrvTesteRes == 1, "r2: Testar conexao comeca em Testando");
+  for (int i = 0; i < 400 && triSrvTesteRes == 1; i++) {
+    relogio += 50; ajustes_atualizar(0.05f, relogio);
+    if (triSrvTesteRes == 2) viu2 = 1;
+    usleep(10000);
+  }
+  relogio += 2000; ajustes_atualizar(0.05f, relogio);
+  if (triSrvTesteRes == 2) viu2 = 1;
+  confere(!viu2 && triSrvTesteRes == 3, "r2: falha de recarga apos 1,5 s devolve Falhou (3), nunca Conexao OK (2)");
+  triSrvTesteOp = -1; triSrvTesteRes = 0;
+  dados_apagar(nome); jellyfin_carregar();
+}
+// PR #880 r2 (P1): a Spotlight sub-action into a locked kids profile stays on
+// the lock screen and never opens AG_CONECTAR / the key test / the sheet.
+static void r2TravaInfantil(void) {
+  static const char *const nomes[] = { "Ana", "Bia", "Cris" };
+  perfis_teste_definir(nomes, NULL, 3, 3);
+  assert(perfil_infantil_definir(3, 1) && perfil_ajustes_travar(3, 1));
+  ajustes_abrir_opcao_acao(AJ_DEBRID_RD + 10000, 0);
+  ajustes_iniciar(); quadros(10);
+  confere(pfTela == PF_BLOQUEIO, "r2: perfil infantil travado abre em PF_BLOQUEIO");
+  confere(!addonguia_aberto() && atomic_load(&adTeste) != 1 && triBuscaAuthOp < 0 && triSheetModo == 0,
+          "r2: Spotlight AJ_DEBRID_RD+10000 no perfil travado nao abre AG_CONECTAR, teste, folha nem autorizacao");
+  triBuscaAuthOp = AJ_DEBRID_RD; triBuscaAuthSub = 1;
+  triBuscaAutorizarExecutar(); quadros(4);
+  confere(!addonguia_aberto() && triBuscaAuthOp < 0 && pfTela == PF_BLOQUEIO,
+          "r2: triBuscaAutorizarExecutar nao age com a trava infantil");
+  confere(!ajustes_debrid_celular(DEB_SERV[0], "chave-do-celular"),
+          "r2: o celular (Companion) nao grava chave Debrid no perfil travado");
+  if (addonguia_aberto()) addonguia_fechar();
+  perfil_ajustes_travar(3, 0); perfil_infantil_definir(3, 0); perfil_infantil_esquecer();
+  perfis_teste_definir(nomes, NULL, 3, 1);
+}
+// PR #880 r3 (P1): the Guide (from the 1.8.0 card, Spotlight or the Farol
+// button) never opens over PF_BLOQUEIO, and the OpenSeek wait dies there too.
+static void r3GuiaTravado(void) {
+  static const char *const nomes[] = { "Ana", "Bia", "Cris" };
+  int farol = -1, b, bs[3], nb, tela0 = pediuTela, lig0 = valor[AJ_SEEKR_LIGADO], prov0 = valor[AJ_PREVIA_PROVEDOR];
+  for (int e = 0; e < GUIA_NENT && farol < 0; e++) if (GUIA_ENT[e].tela == GT_FAROL) farol = e;
+  assert(farol >= 0);
+  perfis_teste_definir(nomes, NULL, 3, 3);
+  assert(perfil_infantil_definir(3, 1) && perfil_ajustes_travar(3, 1));
+  ajustes_abrir_no_guia(1);
+  ajustes_iniciar(); quadros(6);
+  confere(pfTela == PF_BLOQUEIO && !guiaAberto && focoOp == AJ_GUIA && !abrirNoGuia && !guiaDaNovidades,
+          "r3: \"Abrir o guia\" no perfil travado foca a linha do Guia, sem abrir o guia sobre PF_BLOQUEIO");
+  ajustes_guia_ir(farol); quadros(4);
+  confere(!guiaAberto && focoOp == AJ_GUIA, "r3: ajustes_guia_ir (Spotlight) no perfil travado nao abre o guia");
+  guiaAbrir(0);
+  confere(!guiaAberto, "r3: guiaAbrir recusa o perfil travado");
+  gv.ent = farol; nb = guiaBotoes(farol, bs);
+  for (b = 0; b < nb && bs[b] != GB_TELA; b++) {}
+  assert(b < nb);
+  guiaAgir(b); quadros(4);
+  confere(!resolver_aberto() && !guiaAberto && focoOp == AJ_FAROL && pediuTela == tela0,
+          "r3: \"Abrir o Farol\" do Guia no perfil travado foca AJ_FAROL sem abrir o Farol");
+  valor[AJ_PREVIA_PROVEDOR] = 1; valor[AJ_SEEKR_LIGADO] = 1;
+  ajSeekrAtivarDepois = 1; ajSeekrAtivarPerfil = perfis_ativo();
+  quadros(2);
+  confere(!ajSeekrAtivarDepois && ajSeekrAtivarPerfil < 0 && valor[AJ_SEEKR_LIGADO] == 1,
+          "r3: a espera do pareamento OpenSeek morre com a trava infantil, sem ligar as miniaturas");
+  if (resolver_aberto()) resolver_fechar();
+  perfil_ajustes_travar(3, 0); perfil_infantil_definir(3, 0); perfil_infantil_esquecer();
+  perfis_teste_definir(nomes, NULL, 3, 1);
+  ajustes_iniciar(); quadros(4);
+  ajustes_abrir_no_guia(0); ajustes_iniciar(); quadros(4);
+  confere(guiaAberto && pfTela != PF_BLOQUEIO, "r3: sem trava, \"Abrir o guia\" abre o guia (controle)");
+  guiaFechar(); quadros(2);
+  valor[AJ_SEEKR_LIGADO] = lig0; valor[AJ_PREVIA_PROVEDOR] = prov0; previaAplicar();
+}
+// PR #880 r3 (P1): with thumbnails saved as Off and no credential, the chosen
+// provider's credential row stays reachable; test/strip/tuning/state stay
+// hidden; changing provider drops the "turn on when the credential arrives".
+static void r3MiniaturasDesligadas(void) {
+  int lig0 = valor[AJ_SEEKR_LIGADO], prov0 = valor[AJ_PREVIA_PROVEDOR], av0 = valor[AJ_AVANCADAS];
+  assert(!seekrChave[0] && !openseek_pareado());
+  valor[AJ_AVANCADAS] = 0; valor[AJ_SEEKR_LIGADO] = 1;
+  assert(definirValorDireto(AJ_PREVIA_PROVEDOR, 0) || valor[AJ_PREVIA_PROVEDOR] == 0);
+  confere(!lig(AJ_SEEKR_LIGADO) && !uxDepOculta(AJ_PREVIA_PROVEDOR) && !uxDepOculta(AJ_SEEKR_CHAVE),
+          "r3: Seekr, miniaturas desligadas e sem chave: a chave do Seekr fica visivel");
+  confere(uxDepOculta(AJ_SEEKR_TESTAR) && uxDepOculta(AJ_SEEKR_FITA) && uxDepOculta(AJ_SEEKR_AJUSTE) &&
+          uxDepOculta(AJ_OPENSEEK_SERVIDOR),
+          "r3: Seekr desligado: teste, fita, ajuste e o OpenSeek seguem ocultos");
+  assert(definirValorDireto(AJ_PREVIA_PROVEDOR, 1));
+  assert(openseek_definir_endereco(""));
+  confere(!uxDepOculta(AJ_OPENSEEK_SERVIDOR) && uxDepOculta(AJ_OPENSEEK_PAREAR) && uxDepOculta(AJ_SEEKR_CHAVE),
+          "r3: OpenSeek desligado e sem endereco: o endereco do servidor fica visivel");
+  assert(openseek_definir_endereco("192.168.1.5:8787") && openseek_endereco()[0]);
+  confere(!uxDepOculta(AJ_OPENSEEK_SERVIDOR) && !uxDepOculta(AJ_OPENSEEK_PAREAR) &&
+          uxDepOculta(AJ_OPENSEEK_ESTADO) && uxDepOculta(AJ_OPENSEEK_COMPART) && uxDepOculta(AJ_OPENSEEK_ULT),
+          "r3: OpenSeek desligado com endereco: pareamento visivel, estado e compartilhamento ocultos");
+  ajSeekrAtivarDepois = 1; ajSeekrAtivarPerfil = perfis_ativo();
+  assert(definirValorDireto(AJ_PREVIA_PROVEDOR, 0));
+  confere(!ajSeekrAtivarDepois && ajSeekrAtivarPerfil < 0 && valor[AJ_SEEKR_LIGADO] == 1,
+          "r3: trocar o provedor (definirValorDireto) cancela a ativacao pendente");
+  assert(definirValorDireto(AJ_PREVIA_PROVEDOR, 1));
+  ajSeekrAtivarDepois = 1; ajSeekrAtivarPerfil = perfis_ativo();
+  valor[AJ_PREVIA_PROVEDOR] = 0;   // o provedor mudou por fora (reset, sync)
+  quadros(2);
+  confere(!ajSeekrAtivarDepois && ajSeekrAtivarPerfil < 0 && valor[AJ_SEEKR_LIGADO] == 1,
+          "r3: o poll do pareamento OpenSeek desiste quando o provedor deixou de ser o OpenSeek");
+  assert(openseek_definir_endereco(""));
+  valor[AJ_SEEKR_LIGADO] = lig0; valor[AJ_PREVIA_PROVEDOR] = prov0; valor[AJ_AVANCADAS] = av0; previaAplicar();
+}
+// PR #880 r3 (P1): a number and a choice opened from "Diferentes do padrao"
+// stack an editor blade over the route in the Palco (it was invisible).
+static void r3DifEditor(void) {
+  static const int ops[2] = { AJ_PROXIMO_CONTAGEM, AJ_TELA_ABERTURA };
+  int antes[AJ_N];
+  memcpy(antes, valor, sizeof antes);
+  valor[AJ_TAMANHO_AJUSTES] = 2; valor[AJ_ESCALA_TEXTO] = 2; gfx_escala_txt_definir(ajustes_escala_texto());
+  layout_modo_definir(0); tela(1920, 1080);
+  valor[AJ_PROXIMO_CONTAGEM] = valorPadrao[AJ_PROXIMO_CONTAGEM] == 20 ? 30 : 20;
+  valor[AJ_TELA_ABERTURA] = (valorPadrao[AJ_TELA_ABERTURA] + 1) % nValores(AJ_TELA_ABERTURA);
+  for (int k = 0; k < 2; k++) {
+    int op = ops[k], idx = -1, t[4], v[4], p[4], n, alvos, salvo = valor[op], p0, dono = -2;
+    const PonteiroAlvo *lv[64];
+    TriPalcoGeom g;
+    GfxRect r, c;
+    char msg[200];
+    triIniciar(); triUtilAbrir(TRI_U_DIF); quadros(30);
+    for (int i = 0; i < uxNDifs; i++) if (uxDifs[i] == op) idx = i;
+    snprintf(msg, sizeof msg, "r3: %s esta em Diferentes do padrao", rotuloOpcao(op));
+    confere(idx >= 0, msg);
+    if (idx < 0) continue;
+    for (int i = 0; i < idx; i++) key(SDLK_DOWN);
+    key(SDLK_RETURN); quadros(40);
+    n = triPilha(t, v, p);
+    snprintf(msg, sizeof msg, "r3: Palco: %s aberto de Diferentes empilha TRI_PG_UTIL + TRI_PG_ED (n=%d)", rotuloOpcao(op), n);
+    confere(triBladeLayout() && triUtil == TRI_U_DIF && uxEditor == 1 && uxOp == op &&
+            n == 2 && t[0] == TRI_PG_UTIL && t[1] == TRI_PG_ED && v[1] == op, msg);
+    triPalcoGeomCalc(&g);
+    alvos = listar(g.full[1], lv, 64);
+    snprintf(msg, sizeof msg, "r3: o editor de %s e desenhado na blade 1 com alvos de ponteiro (%d)", rotuloOpcao(op), alvos);
+    confere(alvos > 0 && ajPontEditor, msg);
+    confere(triSondaAlvoGeom(&r, &c, &dono) && dono == 0,
+            "r3: o realce fica na linha de Diferentes (dono = a rota) com o editor por cima");
+    p0 = uxPendente;
+    // A number moves with LEFT/RIGHT (UP/DOWN go to the "Restaurar" footer);
+    // a choice list moves with UP/DOWN (RIGHT goes to the footer).
+    { int numero = OPCOES[op].tipo == OP_NUMERO;
+      key(numero ? SDLK_RIGHT : SDLK_UP); quadros(4);
+      if (uxPendente == p0) { key(numero ? SDLK_LEFT : SDLK_DOWN); quadros(4); } }
+    confere(uxEditor == 1 && uxPendente != p0 && valor[op] == salvo, "r3: as setas mudam o rascunho do editor sem gravar");
+    key(SDLK_ESCAPE); quadros(30);
+    confere(!uxEditor && triUtil == TRI_U_DIF && valor[op] == salvo && triProfundidade() == 1,
+            "r3: Voltar fecha o editor e devolve Diferentes do padrao");
+    for (int i = 0; i < uxNDifs; i++) if (uxDifs[i] == op) uxDifFoco = i;
+    key(SDLK_RETURN); quadros(40);
+    alvos = listar(g.full[1], lv, 64);
+    { const PonteiroAlvo *outro = NULL;
+      int pAntes = uxPendente;
+      for (int i = 0; i < alvos && !outro; i++) if ((lv[i]->ativar || lv[i]->focar) && lv[i]->a != pAntes) outro = lv[i];
+      if (outro) clicar(outro);
+      confere(outro && (uxPendente != pAntes || valor[op] != salvo || !uxEditor),
+              "r3: o editor na blade 1 responde ao ponteiro"); }
+    if (uxEditor) key(SDLK_ESCAPE);
+    quadros(20);
+    valor[op] = salvo;
+    triIniciar(); quadros(4);
+  }
+  memcpy(valor, antes, sizeof antes);
+  gfx_escala_txt_definir(ajustes_escala_texto());
+}
+// Bright pixels (text) of the drawn frame inside the virtual rect `r`, minus `fora`.
+static int luzEm(GfxRect r, GfxRect fora) {
+  float sc = ajustes_tamanho_ajustes();
+  int x0 = (int)fmaxf(0.0f, r.x * sc), x1 = (int)fminf((float)telaW, (r.x + r.w) * sc);
+  int y0 = (int)fmaxf(0.0f, r.y * sc), y1 = (int)fminf((float)telaH, (r.y + r.h) * sc), n = 0;
+  unsigned char *px;
+  if (x1 <= x0 || y1 <= y0) return 0;
+  px = malloc((size_t)telaW * telaH * 4); assert(px);
+  glReadPixels(0, 0, telaW, telaH, GL_RGBA, GL_UNSIGNED_BYTE, px);
+  for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+    const unsigned char *c = px + ((size_t)(telaH - 1 - y) * telaW + x) * 4;
+    float vx = x / sc, vy = y / sc;
+    if (vx >= fora.x && vx < fora.x + fora.w && vy >= fora.y && vy < fora.y + fora.h) continue;
+    if (c[0] > 150 && c[1] > 150 && c[2] > 150) n++;
+  }
+  free(px);
+  return n;
+}
+// PR #880 r5 (P1 visual): in the Palco, "Diferentes do padrao" at 130% drew its
+// hints (OK Revisar · ↑↓ Navegar · ← Voltar) on the same bottom band as
+// "✓ Ajuste salvo nesta TV." (triRodape). With the toast up, the hints go.
+static void r5DifAvisoSemDicas(void) {
+  GfxRect ir = aj2InspR(), dicas, aviso;
+  TxtLinha t = ajTxtC(TXT_V2_24, uxAviso, 700.0f);
+  int cruza, comAviso, semAviso;
+  char msg[240];
+  aviso = (GfxRect){ triXFim() - t.w - 34.0f - 4.0f, NV_VTELA_H - 46.0f - 22.0f, t.w + 34.0f + 8.0f, 44.0f };
+  dicas = (GfxRect){ ir.x, ir.y + ir.h - 8.0f - 36.0f * 2 - 12.0f - 20.0f, ir.w, 36.0f * 2 + 12.0f + 20.0f + 8.0f };
+  cruza = aviso.x < dicas.x + dicas.w && dicas.x < aviso.x + aviso.w && aviso.y < dicas.y + dicas.h && dicas.y < aviso.y + aviso.h;
+  confere(triBladeLayout() && triUtil == TRI_U_DIF && uxAviso[0] && triRodapeAviso(),
+          "r5: 130%: \"Ajuste salvo nesta TV.\" ativo no rodape do Palco em Diferentes do padrao");
+  comAviso = luzEm(dicas, aviso);
+  uxAviso[0] = 0; quadros(2);
+  semAviso = luzEm(dicas, aviso);
+  snprintf(msg, sizeof msg, "r5: 130%%: com o aviso as dicas de Diferentes saem da faixa de baixo "
+           "(faixas se cruzam: %d; luz sem aviso %d, com aviso %d)", cruza, semAviso, comAviso);
+  confere(!triRodapeAviso() && semAviso > 200 && comAviso * 10 < semAviso, msg);
+  uxNotificar("Ajuste salvo nesta TV."); uxAvisoAte = relogio + 600000; quadros(2);
+  confere(triRodapeAviso() && luzEm(dicas, aviso) == comAviso, "r5: 130%: o aviso de volta suprime as dicas de novo (sem sobreposicao)");
+}
+// PR #880 r3 (P2): at 130% text, "Restaurar tudo" / "Desfazer" wrap to two
+// rows and the list of differences stops above both.
+static void r3DifPilulas130(void) {
+  static const char *const rot[] = { "Restaurar tudo", "Desfazer" };
+  const PonteiroAlvo *v; int n, antes[AJ_N], feitos = 0, undo0 = rvUndoN, dentroOk = 1, linhas = 0;
+  TriPalcoGeom g;
+  float s, topoPil, base;
+  GfxRect r, c; int dono;
+  memcpy(antes, valor, sizeof antes);
+  valor[AJ_TAMANHO_AJUSTES] = 2; valor[AJ_ESCALA_TEXTO] = 5;
+  gfx_escala_txt_definir(ajustes_escala_texto());
+  layout_modo_definir(0); tela(1920, 1080);
+  for (int i = secIni[0] + 1; i < secFim(0) && feitos < 16; i++) {
+    int op = TELA[i].tipo == IT_OPC ? TELA[i].op : -1;
+    if (op < 0 || !triMutavel(op) || !ajOpcaoDisponivel(op) || uxDiferente(op) || OPCOES[op].tipo != OP_ESCOLHA || nValores(op) < 2) continue;
+    valor[op] = (valorPadrao[op] + 1) % nValores(op); if (uxDiferente(op)) feitos++;
+  }
+  rvUndoN = 1;
+  triIniciar(); triUtilAbrir(TRI_U_DIF); quadros(30);
+  for (int i = 0; i + 1 < uxNDifs; i++) key(SDLK_DOWN);
+  // PR #880 r5: the "saved" toast on screen in the 130% capture.
+  uxNotificar("Ajuste salvo nesta TV."); uxAvisoAte = relogio + 600000;
+  quadros(60); png("r3-diferentes-130");
+  r5DifAvisoSemDicas();
+  triPalcoGeomCalc(&g);
+  s = ajustes_tamanho_ajustes();
+  topoPil = triPilulasTopo(g.full[0], rot, 2);
+  base = triDifBase(g.full[0]);
+  confere(triBladeLayout() && ajustes_escala_texto() > 1.29f && topoPil < g.full[0].y + g.full[0].h - 86.0f - 1.0f,
+          "r3: 130%: Restaurar tudo / Desfazer quebram em 2 linhas na blade");
+  confere(fabsf(base - (topoPil - 16.0f)) < 0.01f, "r3: triDifBase = topo das pilulas - 16");
+  n = ponteiro_teste_lista(&v);
+  for (int i = 0; i < n; i++) if (v[i].focar == ajPontDif) {
+    linhas++;
+    if (v[i].y + v[i].h > topoPil * s + 1.0f) dentroOk = 0;
+  }
+  confere(linhas > 0 && dentroOk, "r3: 130%: nenhuma linha de Diferentes invade as 2 linhas de pilulas");
+  confere(uxDifFoco == uxNDifs - 1 && triSondaAlvoGeom(&r, &c, &dono) && dono == 0 &&
+          fabsf(c.y + c.h - base) < 0.5f && r.y + r.h <= base + 0.5f,
+          "r3: 130%: o realce da ultima linha recorta acima das pilulas (triSondaAlvoGeom)");
+  key(SDLK_ESCAPE); quadros(5);
+  rvUndoN = undo0;
+  memcpy(valor, antes, sizeof antes);
+  gfx_escala_txt_definir(ajustes_escala_texto());
+}
+// PR #880 r3 (P2): txt_bloco_corta_bruto wraps and ellipsizes like
+// txt_bloco_corta but never runs i18n again on an already localized text.
+static void r3TextoBruto(void) {
+  int id0 = valor[AJ_IDIOMA];
+  const char *s = uxResumo(AJ_PREVIA_PROVEDOR);
+  float corta, cortaBruto, bruto, traduzido;
+  valor[AJ_IDIOMA] = IDIOMA_EN + 1;
+  assert(strcmp(i18n(s), s));
+  corta = txt_bloco_corta(TXT_V2_24, s, 255, 255, 255, 0, 0, 260.0f, 34.0f, 0.0f, 0);
+  traduzido = txt_bloco(TXT_V2_24, s, 255, 255, 255, 0, 0, 260.0f, 34.0f, 0.0f, 0);
+  cortaBruto = txt_bloco_corta_bruto(TXT_V2_24, s, 255, 255, 255, 0, 0, 260.0f, 34.0f, 0.0f, 0);
+  bruto = txt_bloco_bruto(TXT_V2_24, s, 255, 255, 255, 0, 0, 260.0f, 34.0f, 0.0f, 0);
+  printf("r3: bloco 260px: corta %.0f traduzido %.0f corta_bruto %.0f bruto %.0f\n", corta, traduzido, cortaBruto, bruto);
+  confere(corta == traduzido && cortaBruto == bruto && cortaBruto != corta,
+          "r3: txt_bloco_corta_bruto mede o texto como veio (sem i18n); txt_bloco_corta traduz");
+  confere(txt_bloco_corta_bruto(TXT_V2_24, s, 255, 255, 255, 0, 0, 260.0f, 34.0f, 0.0f, 2) <= 2 * 34.0f + 1.0f,
+          "r3: txt_bloco_corta_bruto respeita maxLinhas (corta com reticencias)");
+  valor[AJ_IDIOMA] = id0;
+}
+// PR #880 r3 (P2): ajUtf8Aparar drops a lone lead byte left at the end.
+static void r3Utf8Aparar(void) {
+  static const struct { const char *in, *out; } casos[] = {
+    { "abc\xC3", "abc" }, { "abc\xE2", "abc" }, { "abc\xF0", "abc" }, { "\xC3", "" },
+    { "abc\xE2\x82", "abc" }, { "abc\xF0\x9F\x98", "abc" },
+    { "abc\xC3\xA9", "abc\xC3\xA9" }, { "abc\xE2\x82\xAC", "abc\xE2\x82\xAC" }, { "abc", "abc" }, { "", "" },
+  };
+  int ok = 1;
+  for (size_t i = 0; i < sizeof casos / sizeof casos[0]; i++) {
+    char b[16];
+    snprintf(b, sizeof b, "%s", casos[i].in);
+    ajUtf8Aparar(b);
+    if (strcmp(b, casos[i].out)) { ok = 0; printf("  ajUtf8Aparar caso %zu: \"%s\"\n", i, b); }
+  }
+  confere(ok, "r3: ajUtf8Aparar corta o byte lider isolado no fim (0xC3/0xE2/0xF0) e preserva o UTF-8 inteiro");
+}
+// PR #880 r4: the real keyboard path (text, then the action row's OK, then one
+// Settings frame reads the result) for the field `campo` (0: no stCampo).
+void teclado_teste_texto(const char *t);
+void teclado_teste_foco(int f, int c);
+static int r4Digitar(int campo, const char *alfa, const char *t) {
+  SDL_Event e; SDL_zero(e);
+  stCampo = campo;
+  teclado_abrir_com("R4", "", 200, alfa, NULL);
+  teclado_teste_texto(t); teclado_teste_foco(0, 0);
+  e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_DOWN;
+  for (int i = 0; i < 20; i++) teclado_evento(&e);
+  e.key.keysym.sym = SDLK_RIGHT;
+  for (int i = 0; i < (teclado_mascarado() ? 3 : 2); i++) teclado_evento(&e);
+  e.key.keysym.sym = SDLK_RETURN; teclado_evento(&e);
+  int fechou = !teclado_aberto();
+  quadros(1);
+  return fechou;
+}
+static void r4FecharTeclado(void) {
+  if (teclado_aberto()) { SDL_Event e; SDL_zero(e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE; teclado_evento(&e); }
+  quadros(1); teclado_esquecer(); stCampo = 0;
+}
+// PR #880 r4 (P1): with the kids lock on, nothing typed on the keyboard is saved
+// (credential, font URL, preset, any other field) and the "turn on thumbnails
+// when the credential arrives" wait dies even while the keyboard is still open
+// (ajSeekrAtivarPerfil == -1). P2: the Guide's "Ver exemplo" obeys the lock too.
+static void r4TecladoTravado(void) {
+  static const char *const nomes[] = { "Ana", "Bia", "Cris" };
+  int lig0 = valor[AJ_SEEKR_LIGADO], prov0 = valor[AJ_PREVIA_PROVEDOR], n0, ex = -1, b, bs[3], nb, ok;
+  seekrDefinir(""); assert(!seekrChave[0] && openseek_definir_endereco(""));
+  perfis_teste_definir(nomes, NULL, 3, 3);
+  // P2: the Guide open, then the lock arrives before any frame (pfVigiar).
+  assert(perfil_infantil_definir(3, 1));
+  ajustes_iniciar(); quadros(4);
+  for (int e = 0; e < GUIA_NENT && ex < 0; e++) if (GUIA_ENT[e].exemplo) ex = e;
+  assert(ex >= 0);
+  guiaAbrir(0); assert(guiaAberto);
+  gv.ent = ex; nb = guiaBotoes(ex, bs);
+  for (b = 0; b < nb && bs[b] != GB_EXEMPLO; b++) {}
+  assert(b < nb);
+  assert(perfil_ajustes_travar(3, 1) && pfBloqueado());
+  guiaAgir(b);
+  confere(!guiaExemplo && !guiaAberto, "r4: \"Ver exemplo\" do Guia com a trava infantil fecha o Guia, sem abrir o exemplo");
+  quadros(4);
+  assert(pfTela == PF_BLOQUEIO);
+
+  valor[AJ_SEEKR_LIGADO] = 1; valor[AJ_PREVIA_PROVEDOR] = 0;
+  ok = !previaAbrirFluxoCredencial();
+  confere(ok && !ajSeekrAtivarDepois && !teclado_aberto(),
+          "r4: previaAbrirFluxoCredencial recusa a trava infantil (sem espera, sem teclado)");
+  ajSeekrAtivarDepois = 1; ajSeekrAtivarPerfil = -1; stCampo = AJ_SEEKR_CHAVE;
+  teclado_abrir_com("R4", "", 90, SEEKR_ALFA, NULL);
+  quadros(1);
+  confere(!ajSeekrAtivarDepois && ajSeekrAtivarPerfil < 0,
+          "r4: a espera ajSeekrAtivarDepois com perfil -1 (teclado aberto) morre com a trava infantil");
+  r4FecharTeclado();
+  ok = r4Digitar(AJ_SEEKR_CHAVE, SEEKR_ALFA, "abc123def456");
+  confere(ok && !seekrChave[0] && !stCampo && valor[AJ_SEEKR_LIGADO] == 1,
+          "r4: chave do Seekr digitada com a trava infantil e descartada (nada gravado, miniaturas seguem desligadas)");
+  valor[AJ_PREVIA_PROVEDOR] = 1;
+  ok = r4Digitar(AJ_OPENSEEK_SERVIDOR, ST_ALFA_PORTAL, "192.168.1.9:8787");
+  confere(ok && !openseek_endereco()[0] && !stCampo,
+          "r4: endereco OpenSeek digitado com a trava infantil e descartado");
+  ok = ajFonteAplicar(AJ_FONTE_UI, ajFonteBase(AJ_FONTE_UI) + legfontes_n());
+  confere(!ok && !ajFonteUrlOp && !teclado_aberto(), "r4: importar fonte por URL nao abre o teclado com a trava infantil");
+  ajFonteUrlOp = AJ_FONTE_UI; ajFonteUrlSessao = nv_perfil_sessao_ler();
+  teclado_abrir_com("R4", "", TECLADO_LONGO, CUR_ALFA_URL, NULL);
+  quadros(1);
+  confere(!ajFonteUrlOp && !teclado_aberto(), "r4: ajFonteUrlOp pendente e descartado (teclado fechado) com a trava infantil");
+  r4FecharTeclado();
+  n0 = ajPenSavedCount;
+  ajPenSaveKeyboard = 1; ajPenSaveProfile = perfis_ativo();
+  ok = r4Digitar(0, ST_ALFA_PORTAL, "Preset R4");
+  confere(ok && ajPenSavedCount == n0 && !ajPenSaveKeyboard, "r4: preset digitado com a trava infantil nao e salvo");
+  confere(pfTela == PF_BLOQUEIO && !guiaAberto, "r4: PF_BLOQUEIO segue na tela depois dos teclados descartados");
+  png("r4-trava-teclado-descartado");
+  perfil_ajustes_travar(3, 0); perfil_infantil_definir(3, 0); perfil_infantil_esquecer();
+  perfis_teste_definir(nomes, NULL, 3, 1);
+  ajustes_iniciar(); quadros(4);
+  assert(openseek_definir_endereco(""));
+  valor[AJ_SEEKR_LIGADO] = lig0; valor[AJ_PREVIA_PROVEDOR] = prov0; previaAplicar();
+}
+// PR #880 r4 (P1): a credential typed for one thumbnail provider is only taken
+// while that provider is the chosen one (Seekr key; OpenSeek address/pairing).
+static void r4CredencialProvedor(void) {
+  int lig0 = valor[AJ_SEEKR_LIGADO], prov0 = valor[AJ_PREVIA_PROVEDOR], ok;
+  seekrDefinir(""); assert(!seekrChave[0] && openseek_definir_endereco(""));
+  assert(!pfBloqueado());
+  valor[AJ_SEEKR_LIGADO] = 1;
+  valor[AJ_PREVIA_PROVEDOR] = 1;
+  ok = r4Digitar(AJ_SEEKR_CHAVE, SEEKR_ALFA, "abc123def456");
+  confere(ok && !seekrChave[0] && !stCampo, "r4: chave do Seekr com o OpenSeek escolhido e descartada (seekrDefinir nao roda)");
+  valor[AJ_PREVIA_PROVEDOR] = 0;
+  ok = r4Digitar(AJ_OPENSEEK_SERVIDOR, ST_ALFA_PORTAL, "192.168.1.9:8787");
+  confere(ok && !openseek_endereco()[0] && !stCampo,
+          "r4: endereco OpenSeek com o Seekr escolhido e descartado (openseek_definir_endereco nao roda)");
+  uxAviso[0] = 0;
+  ok = r4Digitar(AJ_OPENSEEK_PAREAR, ST_ALFA_PORTAL, "zz");
+  confere(ok && !uxAviso[0] && openseek_status(NULL, 0) != OSU_PAREANDO && !stCampo,
+          "r4: codigo de pareamento com o Seekr escolhido e descartado (openseek_parear nao roda)");
+  valor[AJ_PREVIA_PROVEDOR] = 1; uxAviso[0] = 0;
+  ok = r4Digitar(AJ_OPENSEEK_PAREAR, ST_ALFA_PORTAL, "zz");
+  confere(ok && strstr(uxAviso, "inválido") != NULL, "r4: com o OpenSeek escolhido o pareamento e tentado (controle)");
+  valor[AJ_PREVIA_PROVEDOR] = 0;
+  ok = r4Digitar(AJ_SEEKR_CHAVE, SEEKR_ALFA, "abc123def456");
+  confere(ok && seekrChave[0], "r4: com o Seekr escolhido a chave do Seekr e gravada (controle)");
+  seekrDefinir("");
+  valor[AJ_PREVIA_PROVEDOR] = 0; valor[AJ_SEEKR_LIGADO] = 1;
+  triBuscaAuthOp = AJ_OPENSEEK_SERVIDOR; triBuscaAuthSub = 0;
+  triBuscaAutorizarExecutar();
+  confere(triBuscaAuthOp < 0 && ajOpcaoDisponivel(AJ_OPENSEEK_SERVIDOR) && valor[AJ_PREVIA_PROVEDOR] == 1,
+          "r4: triBuscaAutorizarExecutar escolhe o OpenSeek em runtime (ajOpcaoDisponivel), sem #ifdef");
+  r4FecharTeclado();
+  confere(!ajSeekrAtivarDepois, "r4: cancelar o teclado da credencial encerra a espera");
+  assert(openseek_definir_endereco(""));
+  valor[AJ_SEEKR_LIGADO] = lig0; valor[AJ_PREVIA_PROVEDOR] = prov0; previaAplicar();
+}
+// PR #880 r5 (P1 visual): portrait 1080 x 1920 keeps the same margin on both
+// sides (the right one was 0: everything touched x = 1079).
+static int simetrico(GfxRect r) { return fabsf((NV_VTELA_W - (r.x + r.w)) - r.x) < 1.0f; }
+static void r5RetratoMargens(void) {
+  const PonteiroAlvo *v; int n, alvos = 0, dentroOk = 1;
+  GfxRect a, b, l;
+  char msg[220];
+  float sc, xf;
+  layout_modo_definir(1); tela(1080, 1920);
+  assert(ajRetrato());
+  triIniciar(); triIrSecoes(); triSecFoco = 0; focarSecao(0); quadros(20);
+  assert(triIlha == TRI_SECOES);
+  b = triSecR();
+  snprintf(msg, sizeof msg, "r5: retrato: triSecR simetrica (esq %.1f, dir %.1f)", b.x, NV_VTELA_W - (b.x + b.w));
+  confere(simetrico(b) && b.x > 1.0f, msg);
+  confere(fabsf(triXFim() - (NV_VTELA_W - triX0())) < 0.01f, "r5: retrato: triXFim = NV_VTELA_W - triX0");
+  sc = ajustes_tamanho_ajustes(); xf = triXFim() * sc;
+  n = ponteiro_teste_lista(&v);
+  for (int i = 0; i < n; i++) if (v[i].ativar == triPontSecaoAbrir) {
+    alvos++;
+    if (v[i].x + v[i].w > xf + 1.0f || v[i].x < triX0() * sc - 1.0f) {
+      dentroOk = 0;
+      printf("  secao %d: x %.1f..%.1f fora de %.1f..%.1f\n", v[i].a, v[i].x, v[i].x + v[i].w, triX0() * sc, xf);
+    }
+  }
+  confere(alvos > 0 && dentroOk, "r5: retrato: alvos da faixa de secoes dentro de triX0..triXFim");
+  key(SDLK_RETURN); quadros(30);
+  assert(triIlha == TRI_LISTA);
+  a = triIlha2R(); l = triListaR();
+  snprintf(msg, sizeof msg, "r5: retrato: triIlha2R simetrica (esq %.1f, dir %.1f)", a.x, NV_VTELA_W - (a.x + a.w));
+  confere(simetrico(a) && a.x > 1.0f, msg);
+  snprintf(msg, sizeof msg, "r5: retrato: triListaR simetrica e dentro da tela (esq %.1f, dir %.1f)", l.x, NV_VTELA_W - (l.x + l.w));
+  confere(simetrico(l) && l.x >= 0.0f && l.x + l.w <= NV_VTELA_W, msg);
+  n = ponteiro_teste_lista(&v); alvos = 0; dentroOk = 1;
+  for (int i = 0; i < n; i++) if (v[i].focar == ajPonteiroItem || v[i].ativar == ajPonteiroItem) {
+    alvos++;
+    if (v[i].x < l.x * sc - 1.0f || v[i].x + v[i].w > (l.x + l.w) * sc + 1.0f) dentroOk = 0;
+  }
+  confere(dentroOk, "r5: retrato: linhas da lista nao vazam a direita de triListaR");
+  layout_modo_definir(0); tela(1920, 1080);
+  sair = 0;
+}
+// PR #880 r6 (P1 visual): the portrait header subtracted triX0() again after
+// triXFim() already did, so the header's round buttons ended ~74 px from the
+// right edge instead of the ~37 px of the main card and Confirmar.
+static void r6RetratoCabecalho(void) {
+  int antesT = valor[AJ_TAMANHO_AJUSTES], antesE = valor[AJ_ESCALA_TEXTO];
+  static const int escalas[] = { 2, 5 };
+  char msg[260];
+  assert(nv_inset_d == 0.0f);
+  for (int k = 0; k < 2; k++) {
+    const PonteiroAlvo *v; int n, chips = 0, txt;
+    float sc, xf, x0, maisDir = 0.0f;
+    valor[AJ_TAMANHO_AJUSTES] = 2; valor[AJ_ESCALA_TEXTO] = escalas[k]; gfx_escala_txt_definir(ajustes_escala_texto());
+    txt = (int)(ajustes_escala_texto() * 100.0f + 0.5f);
+    layout_modo_definir(1); tela(1080, 1920);
+    assert(ajRetrato());
+    triIniciar(); triIrSecoes(); triSecFoco = 0; focarSecao(0); quadros(30);
+    sc = ajustes_tamanho_ajustes(); xf = triXFim() * sc; x0 = triX0() * sc;
+    n = ponteiro_teste_lista(&v);
+    for (int i = 0; i < n; i++) if (v[i].focar == triPontChip) {
+      chips++;
+      if (v[i].x + v[i].w > maisDir) maisDir = v[i].x + v[i].w;
+    }
+    snprintf(msg, sizeof msg, "r6: retrato texto %d%%: botoes do cabecalho %d, borda direita %.1f, triXFim %.1f, "
+             "margem direita %.1f (esquerda %.1f), alinhada ao cartao e ao Confirmar", txt, chips, maisDir, xf, NV_TELA_W - maisDir, x0);
+    confere(chips == TRI_C_N && fabsf(maisDir - xf) < 2.0f && fabsf((NV_TELA_W - maisDir) - x0) < 2.0f
+            && NV_TELA_W - maisDir < 1.5f * x0, msg);
+  }
+  valor[AJ_TAMANHO_AJUSTES] = antesT; valor[AJ_ESCALA_TEXTO] = antesE; gfx_escala_txt_definir(ajustes_escala_texto());
+  layout_modo_definir(0); tela(1920, 1080);
+  sair = 0;
+}
+// PR #880 r5 (P1 C): an option this platform leaves out (foraDestaPlataforma,
+// e.g. OpenSeek and the provider picker on the .wgt) is never indexed by the
+// search, never opened from Spotlight, never asks for authorization and never
+// runs it: Advanced, the thumbnail provider and the prerequisites stay as they are.
+static void r5ForaDaPlataforma(void) {
+  static AjusteBuscaResultado res[32];
+  int antes[AJ_N], fora = 0, avancadas = 0, indexadas = 0, abriu = 0, pediu = 0, mudou = 0;
+  int av0 = valor[AJ_AVANCADAS], foco0, controle = -1;
+  assert(!pfBloqueado());
+  layout_modo_definir(0); tela(1920, 1080);
+  triIniciar(); quadros(4);
+  valor[AJ_AVANCADAS] = 0;
+  for (int op = 0; op < AJ_N; op++) {
+    int nr;
+    if (!foraDestaPlataforma(op)) continue;
+    fora++;
+    if (uxAvancada(op) || uxRequisito(op) >= 0) avancadas++;
+    nr = ajustes_buscar(rotuloOpcao(op), res, 32);
+    for (int i = 0; i < nr; i++) if (res[i].op == op) { indexadas++; printf("  indexada fora da plataforma: %s\n", CHAVE[op]); }
+    nr = ajustes_buscar(CHAVE[op], res, 32);
+    for (int i = 0; i < nr; i++) if (res[i].op == op) { indexadas++; printf("  indexada (chave) fora da plataforma: %s\n", CHAVE[op]); }
+    uxAbrirOp = -1; ajustes_abrir_opcao(op);
+    if (uxAbrirOp >= 0 && uxAbrirOp == op) { abriu++; printf("  Spotlight abre fora da plataforma: %s\n", CHAVE[op]); }
+    uxAbrirOp = -1; uxAbrirSubacao = 0; uxVeioBusca = 0;
+    triBuscaAuthOp = -1; triAbrirBuscaAutorizacao(op, 0);
+    if (triBuscaAuthOp >= 0) { pediu++; printf("  autorizacao aberta fora da plataforma: %s\n", CHAVE[op]); }
+    memcpy(antes, valor, sizeof antes); foco0 = focoOp;
+    triBuscaAuthOp = op; triBuscaAuthSub = 0;
+    triBuscaAutorizarExecutar();
+    if (memcmp(antes, valor, sizeof antes) || focoOp != foco0 || teclado_aberto() || triBuscaAuthOp >= 0 || triSheetModo > 0) {
+      mudou++; printf("  autorizacao executada fora da plataforma: %s\n", CHAVE[op]);
+    }
+    memcpy(valor, antes, sizeof antes);
+    if (teclado_aberto()) r4FecharTeclado();
+    triSheetModo = 0;
+  }
+  printf("r5: %d opcoes fora desta plataforma (%d avancadas ou com requisito)\n", fora, avancadas);
+  confere(fora > 0 && avancadas > 0, "r5: ha opcoes fora desta plataforma com Avancadas/requisito para provar a guarda");
+  confere(!indexadas, "r5: ajustes_buscar nunca indexa uma opcao fora desta plataforma");
+  confere(!abriu, "r5: ajustes_abrir_opcao (Spotlight) recusa uma opcao fora desta plataforma");
+  confere(!pediu, "r5: triAbrirBuscaAutorizacao recusa uma opcao fora desta plataforma");
+  confere(!mudou, "r5: triBuscaAutorizarExecutar sai antes de Avancadas/provedor/requisitos fora desta plataforma");
+  // Control: an advanced option that exists here still turns Advanced on.
+  for (int i = 0; i < AJ_N_TELA && controle < 0; i++) {
+    int op = TELA[i].tipo == IT_OPC ? TELA[i].op : -1;
+    if (op >= 0 && uxAvancada(op) && uxRequisito(op) < 0 && ajOpcaoDisponivel(op) && !foraDestaPlataforma(op)) controle = op;
+  }
+  assert(controle >= 0);
+  valor[AJ_AVANCADAS] = 0;
+  triBuscaAuthOp = controle; triBuscaAuthSub = 0;
+  triBuscaAutorizarExecutar();
+  confere(lig(AJ_AVANCADAS) && focoOp == controle, "r5: controle: opcao avancada desta plataforma liga Avancadas e recebe o foco");
+  // OpenSeek (only out of the .wgt): here it is in, so the search may switch the provider.
+  if (!foraDestaPlataforma(AJ_OPENSEEK_SERVIDOR) && !foraDestaPlataforma(AJ_PREVIA_PROVEDOR)) {
+    int prov0 = valor[AJ_PREVIA_PROVEDOR], lig0 = valor[AJ_SEEKR_LIGADO];
+    valor[AJ_PREVIA_PROVEDOR] = 0; valor[AJ_SEEKR_LIGADO] = 1;
+    triBuscaAuthOp = AJ_OPENSEEK_SERVIDOR; triBuscaAuthSub = 0;
+    triBuscaAutorizarExecutar();
+    confere(valor[AJ_PREVIA_PROVEDOR] == 1, "r5: OpenSeek desta plataforma: a busca escolhe o provedor OpenSeek (controle)");
+    r4FecharTeclado();
+    valor[AJ_PREVIA_PROVEDOR] = prov0; valor[AJ_SEEKR_LIGADO] = lig0; previaAplicar();
+  }
+  valor[AJ_AVANCADAS] = av0;
+  triIniciar(); quadros(4);
 }
 int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IONBF, 0);
@@ -513,7 +1251,13 @@ int main(int argc, char **argv) {
   snprintf(dir, sizeof dir, "%s/nuvio-ajustes-tri-p1-XXXXXX", nvt_dir());
   assert(mkdtemp(dir)); assert(setenv("NUVIO_DADOS", dir, 1) == 0);
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+#ifdef __APPLE__
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#endif
   win = SDL_CreateWindow("Settings P1", 0, 0, 1920, 1920, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
   assert(win && SDL_GL_CreateContext(win)); glViewport(0, 0, 1920, 1080); gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar() && txt_iniciar("deploy/app", 1)); tex_iniciar(64); IMG_Init(IMG_INIT_PNG);
@@ -540,6 +1284,22 @@ int main(int argc, char **argv) {
   openingPreviews();
   previaNaoAplica();
   escalas();
+  r2EditoresFolha();
+  r2CliqueSecaoNaoGrava();
+  r2RolagemDoPai();
+  r2TesteConexaoFalha();
+  r2TravaInfantil();
+  r3GuiaTravado();
+  r3MiniaturasDesligadas();
+  r3DifEditor();
+  r3DifPilulas130();
+  r3TextoBruto();
+  r3Utf8Aparar();
+  r4TecladoTravado();
+  r4CredencialProvedor();
+  r5RetratoMargens();
+  r6RetratoCabecalho();
+  r5ForaDaPlataforma();
   if (!falhas) puts("PASS: three-island Settings P1s: portrait rail, utility targets, scrolling, parental chooser");
   return falhas ? 1 : 0;
 }

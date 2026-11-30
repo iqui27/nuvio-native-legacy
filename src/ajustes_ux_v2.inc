@@ -566,11 +566,12 @@ static float aj2PreviaCategoria(int sec, float x, float y, float w, float h);
 static float aj2PreviaCategoria(int sec, float x, float y, float w, float h) {
   float cheia = w * 9.0f / 16.0f;
   if (h >= cheia - 0.5f) return ajVisualCena(sec, -1, x, y, w);
-  // Sem altura para o 16:9 (Ajustes grandes): o quadro encolhe por cima e por
-  // baixo, a cena fica no meio.
-  gfx_recorte(x, y, w, h);
-  ajVisualCena(sec, -1, x, y - (cheia - h) * 0.5f, w);
-  gfx_sem_recorte();
+  // Sem altura para o 16:9 (Ajustes grandes): encaixa pela altura mantendo 16:9.
+  { float sw = h * 16.0f / 9.0f, r = 22.0f * (h / 360.0f) / h;
+    gfx_cor((GfxRect){ x, y, w, h }, r, 0.075f, 0.082f, 0.102f, 1.0f);
+    gfx_recorte(x, y, w, h);
+    ajVisualCena(sec, -1, x + (w - sw) * 0.5f, y, sw);
+    gfx_sem_recorte(); }
   return h;
 }
 // Os cartoes da linha Fundo: a tela de cada modo, gerada (2.0.2, sem foto).

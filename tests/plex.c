@@ -18,6 +18,7 @@
 static char dirDados[512];
 static int perfilAtivo = 1;
 int perfis_ativo(void) { return perfilAtivo; }
+int ajustes_jellyfin_ligado(void) { return 1; }
 char *dados_caminho(char *dst, unsigned tam, const char *nome) {
   snprintf(dst, tam, "%s/%s", dirDados, nome);
   return dst;
@@ -51,14 +52,19 @@ void dados_fs_travar(void) {}
 void dados_fs_liberar(void) {}
 // The index feeds the catalogue watched history (issue #617): record it.
 static int partialShowHistoryCalls;
-static int nHistVistos;
-static char histId[8][16];
+static int nHistVistos, nHistDesmarcados;
+static char histId[8][16], unmarkId[8][16];
 static long long histMs[8];
 void cat_historico_definir_tempo(const char *imdb, const char *tipo,
                                  int visto, long long ms) {
   (void)tipo;
   if (imdb && !strcmp(imdb, "tt0000201")) partialShowHistoryCalls++;
-  if (!visto || nHistVistos >= 8) return;
+  if (!visto) {
+    if (nHistDesmarcados < 8)
+      snprintf(unmarkId[nHistDesmarcados++], sizeof unmarkId[0], "%s", imdb ? imdb : "");
+    return;
+  }
+  if (nHistVistos >= 8) return;
   snprintf(histId[nHistVistos], sizeof histId[0], "%s", imdb ? imdb : "");
   histMs[nHistVistos] = ms;
   nHistVistos++;
@@ -93,6 +99,17 @@ static int conta(const char *h, const char *agulha) {
   for (; (h = strstr(h, agulha)) != NULL; h += strlen(agulha)) n++;
   return n;
 }
+// One counter of /control/counts ("sections", "resources", "ondeck"...).
+static int contagem(const char *chave) {
+  char agulha[40], *c = controle("counts"), *p;
+  int v;
+  snprintf(agulha, sizeof agulha, "\"%s\": ", chave);
+  p = strstr(c, agulha);
+  v = p ? atoi(p + strlen(agulha)) : -1;
+  free(c);
+  return v;
+}
+static void apagarConta(PxConta *c) { memset(c, 0, sizeof *c); }
 static PxEstado esperarEstado(PxEstado alvo, unsigned prazo) {
   unsigned long long fim = ms() + prazo;
   PxEstado e;
@@ -630,7 +647,8 @@ static void integracao(void) {
   assert(plex_consultar("tt4444444", "movie", "No External Id", 2013, nuncaCancela, NULL, &lista) == 0);
   { SrvAchado a;
     assert(plex_tem("tt0000101", "movie", &a) && !strcmp(a.servidor, "Home PMS") && !strcmp(a.tipoSrv, "Plex") &&
-           a.altura == 1080 && a.local);
+           a.altura == 1080 && a.hdr == SRVIDX_HDR_HDR10 && a.local);
+    assert(plex_tem("px:01234567.101", "movie", NULL));
     assert(plex_tem("tt0000201:1:2", "series", NULL) && !plex_tem("tt0000201", "movie", NULL)); }
   { char arqIdx[700]; struct stat sx;
     snprintf(arqIdx, sizeof arqIdx, "%s/srvidx-p1-px.txt", dirDados);
@@ -654,6 +672,105 @@ static void integracao(void) {
     ev = controle("events");
     assert(strstr(ev, "transcode-stop"));
     free(ev); }
+
+  // "Testar conexao" per click (PR #880 r3): a background refresh in flight
+  // answers 200 AFTER the click; the click's own refresh gets 503 and ends
+  // as a failure. Then a 401 takes the one re-resolve, which carries the
+  // click's id to the refresh it queues (OK at the end, never "pending").
+  { int ok = -1;
+    unsigned s0 = plex_bibliotecas_probe(&ok), s1, id, id2;
+    assert(plex_teste_bibliotecas_estado(0, &ok) == 1 && ok == 0);
+    free(controle("sections?slow=1.5"));
+    plex_recarregar_bibliotecas();
+    dormir(400);                                  // the slow 200 is on the server now
+    id = plex_testar_bibliotecas();
+    assert(id != 0);
+    free(controle("sections?fail=503&n=1&slow=1"));   // the click's own request: 503, 1 s later
+    assert(plex_teste_bibliotecas_estado(id, &ok) == 0);
+    fim = ms() + 6000;
+    while ((s1 = plex_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(10);
+    assert(s1 != s0 && ok == 1);                  // the background refresh finished with 200...
+    assert(plex_teste_bibliotecas_estado(id, &ok) == 0);   // ...and did not answer for the click
+    fim = ms() + 6000;
+    while (!plex_teste_bibliotecas_estado(id, &ok) && ms() < fim) dormir(10);
+    ok = -1; assert(plex_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    assert(plex_conectado());
+    free(controle("sections?fail=401&n=1"));
+    id2 = plex_testar_bibliotecas();
+    assert(id2 && id2 != id);
+    fim = ms() + 15000;
+    while (!plex_teste_bibliotecas_estado(id2, &ok) && ms() < fim) dormir(20);
+    ok = -1; assert(plex_teste_bibliotecas_estado(id2, &ok) == 1 && ok == 1);
+    ok = -1; assert(plex_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    assert(plex_conectado());
+    printf("[teste] testar conexao: recarga 200 em voo nao responde pelo clique; 401 re-resolve leva o id\n"); }
+
+  // PR #880 r4 (P1): the automatic re-resolve keeps its mark. A server that keeps
+  // answering 401 gets ONE re-resolve per failure chain, and the click ends as a
+  // failure (it used to loop re-resolve -> 401 -> re-resolve until 401 stopped).
+  { int ok = -1, sec0 = contagem("sections"), res0 = contagem("resources"), s;
+    unsigned id;
+    free(controle("sections?fail=401&n=3"));
+    id = plex_testar_bibliotecas();
+    assert(id);
+    fim = ms() + 15000;
+    while (!plex_teste_bibliotecas_estado(id, &ok) && ms() < fim) dormir(20);
+    ok = -1; assert(plex_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    dormir(300);                                  // nothing else may be queued behind it
+    assert(contagem("resources") == res0 + 1);    // one re-resolve...
+    assert(contagem("sections") == sec0 + 2);     // ...and one retry, then it gives up
+    free(controle("sections?fail=0&n=0"));
+    s = (int)plex_bibliotecas_probe(&ok);
+    plex_recarregar_bibliotecas();
+    fim = ms() + 6000;
+    while ((int)plex_bibliotecas_probe(&ok) == s && ms() < fim) dormir(10);
+    assert(ok == 1 && plex_conectado());
+    printf("[teste] r4: 401 persistente: um re-resolve automatico, sem laco\n"); }
+
+  // PR #880 r4 (P1): a cancel (account re-accepted -> avancarComPlaybackLocked)
+  // ends the probe the worker is RUNNING at once, as a failure, never "pending".
+  { int ok = -1, perfil, sec0 = contagem("sections");
+    unsigned id, g, s;
+    PxConta cx;
+    free(controle("sections?slow=3"));
+    id = plex_testar_bibliotecas();
+    assert(id);
+    fim = ms() + 3000;
+    while (contagem("sections") == sec0 && ms() < fim) dormir(10);   // the slow request is on the server
+    assert(plex_teste_bibliotecas_estado(id, &ok) == 0);
+    s = plex_bibliotecas_probe(&ok);
+    g = px_setup_conta(&cx, &perfil);
+    assert(px_setup_aceitar(&cx, perfil, g));
+    ok = -1; assert(plex_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    apagarConta(&cx);
+    fim = ms() + 8000;
+    while (plex_bibliotecas_probe(&ok) == s && ms() < fim) dormir(10);
+    assert(ok == 1);
+    ok = -1; assert(plex_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);   // the worker's late return changed nothing
+    printf("[teste] r4: cancelar conclui o probe em execucao (falha, nunca pendente)\n"); }
+
+  // PR #880 r4 (P1): the refresh's /library/onDeck runs on the worker's job, so
+  // a cancel does not wait for it (the next refresh starts right away).
+  { int ok = -1, perfil, od0 = contagem("ondeck");
+    unsigned g, s;
+    unsigned long long t0;
+    PxConta cx;
+    free(controle("ondeck?slow=6"));
+    s = plex_bibliotecas_probe(&ok);
+    plex_recarregar_bibliotecas();
+    fim = ms() + 6000;
+    while (contagem("ondeck") == od0 && ms() < fim) dormir(10);       // the slow onDeck is on the server
+    assert(contagem("ondeck") == od0 + 1);
+    g = px_setup_conta(&cx, &perfil);
+    t0 = ms();
+    assert(px_setup_aceitar(&cx, perfil, g));
+    apagarConta(&cx);
+    fim = ms() + 12000;
+    while (plex_bibliotecas_probe(&ok) == s && ms() < fim) dormir(10);
+    assert(plex_bibliotecas_probe(&ok) != s && ok == 1);
+    if (ms() - t0 >= 3000) fprintf(stderr, "onDeck cancel took %llu ms\n", ms() - t0);
+    assert(ms() - t0 < 3000);                    // not the 6 s of the cancelled onDeck
+    printf("[teste] r4: o onDeck da recarga usa o job do worker e cai no cancelamento\n"); }
 
   // ---- profile switch: nothing of profile 1 survives in profile 2, and it comes back
   perfilAtivo = 2;
@@ -690,6 +807,51 @@ static void integracao(void) {
   assert(plex_indice_n() >= 5);
 
   testarPlaybackPlex();
+
+  // ---- >6 libraries (PX_FIL_MAX=32) & #617 Plex bidirectional scrobble/unscrobble + manual tokenConta
+  { free(controle("sections?n=10"));
+    plex_recarregar_bibliotecas();
+    fim = ms() + 5000;
+    while ((nf = plex_fileiras_copiar(itens, PX_FIL_MAX * PX_POR_FILEIRA, fils, PX_FIL_MAX, &nItens)) < 10 && ms() < fim)
+      dormir(20);
+    assert(nf >= 10 && nf <= PX_FIL_MAX);
+    free(controle("sections?n=0"));
+    plex_recarregar_bibliotecas();
+    for (fim = ms() + 5000; plex_fileiras_copiar(itens, PX_FIL_MAX * PX_POR_FILEIRA, fils, PX_FIL_MAX, &nItens) != 2 && ms() < fim;)
+      dormir(20); }
+  { PxConta manual = {0};
+    snprintf(manual.tokenConta, sizeof manual.tokenConta, "keep-acct-token");
+    assert(px_setup_manual(&manual, "http://127.0.0.1:1", NULL) != PX_OK);
+    assert(!strcmp(manual.tokenConta, "keep-acct-token")); }
+  { unsigned long long wfim; struct stat xs; char ppath[700]; SrvAchado av;
+    #define PX_VISTO(id, tp) (plex_tem((id), (tp), &av) ? av.visto : -1)
+    assert(plex_marcar_visto("tmdb:5102", "movie", NULL, 0, 1) > 0);
+    for (wfim = ms() + 4000; plex_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(plex_visto_pendentes() == 0 && PX_VISTO("tmdb:5102", "movie") == 1);
+    ev = controle("events");
+    assert(strstr(ev, "\"state\": \"scrobble\"") && strstr(ev, "\"rk\": \"102\""));
+    free(ev);
+    assert(plex_marcar_visto("tmdb:5102", "movie", NULL, 0, 0) > 0);
+    for (wfim = ms() + 4000; plex_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(plex_visto_pendentes() == 0 && PX_VISTO("tmdb:5102", "movie") == 0);
+    ev = controle("events"); assert(strstr(ev, "\"state\": \"unscrobble\"")); free(ev);
+    free(controle("played?fail=1"));
+    assert(plex_marcar_visto("tmdb:5102", "movie", NULL, 0, 1) > 0);
+    dormir(200);
+    dados_caminho(ppath, sizeof ppath, "srvvisto-p1-px.txt");
+    assert(plex_visto_pendentes() >= 1 && stat(ppath, &xs) == 0);
+    free(controle("played?fail=0"));
+    plex_sincronizar_visto();
+    for (wfim = ms() + 4000; plex_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(plex_visto_pendentes() == 0 && stat(ppath, &xs) != 0);
+    assert(PX_VISTO("tt0000101", "movie") == 1);
+    free(controle("played?rk=101&v=0&updated=1700009999"));
+    nHistDesmarcados = 0;
+    plex_recarregar_bibliotecas();
+    for (wfim = ms() + 5000; PX_VISTO("tt0000101", "movie") != 0 && ms() < wfim;) dormir(20);
+    assert(PX_VISTO("tt0000101", "movie") == 0 && nHistDesmarcados >= 1);
+    #undef PX_VISTO
+  }
 
   // ---- sign out: file gone, state clean
   plex_esquecer();
