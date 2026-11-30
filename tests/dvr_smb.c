@@ -177,6 +177,14 @@ int main(void) {
     pthread_create(&th, NULL, smbSrvFio, &srv);
 
     snprintf(hostPort, sizeof hostPort, "127.0.0.1:%d", srv.port);
+    {
+      char collision[720];
+      snprintf(collision, sizeof collision, "%s/dvr-smb.txt.tmp.%ld", dadosDir, (long)getpid());
+      assert(mkdir(collision, 0700) == 0);
+      assert(dvr_smb_configurar(hostPort, "Recordings", "henrique", "S3nha!Secreta#42") == 0);
+      assert(dvr_smb_info(host, sizeof host, share, sizeof share, user, sizeof user, &temPass) == 0);
+      assert(rmdir(collision) == 0);
+    }
     assert(dvr_smb_configurar(hostPort, "Recordings", "henrique", "S3nha!Secreta#42") == 1);
     {
       char collision[720];
