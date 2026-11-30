@@ -181,6 +181,13 @@ int main(void) {
 
     // Check raw file is obfuscated/encrypted, never plaintext password
     snprintf(smbFile, sizeof smbFile, "%s/dvr-smb.txt", dadosDir);
+    {
+      char keyFile[640];
+      struct stat stKey;
+      snprintf(keyFile, sizeof keyFile, "%s/dvr-smb.key", dadosDir);
+      assert(stat(keyFile, &stKey) == 0);
+      assert((stKey.st_mode & 0777) == 0600);
+    }
     FILE *sf = fopen(smbFile, "r");
     assert(sf != NULL);
     char raw[1024];
@@ -260,7 +267,10 @@ int main(void) {
         DvrAgendamento ags[8];
         int na = dvr_listar_agendados(ags, 8), rebookRows = 0;
         for (int i = 0; i < na; i++)
-            if (!strcmp(ags[i].canalId, "ch_sem") && ags[i].ini == tRebook) rebookRows++;
+            if (!strcmp(ags[i].canalId, "ch_sem") && ags[i].ini == tRebook) {
+                rebookRows++;
+                assert(ags[i].estado == DVR_AG_ERRO);
+            }
         assert(rebookRows == 1);
     }
 

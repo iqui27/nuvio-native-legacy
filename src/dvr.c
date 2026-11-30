@@ -210,27 +210,50 @@ static int smbChaveSecreta(uint8_t key[32]) {
 #else
   char path[640];
   FILE *f;
-  size_t n;
+  size_t n, feitos;
+  int fd, erroAbertura;
   arqCaminho(DVR_ARQ_SMB_CHAVE, path, sizeof path);
   f = fopen(path, "rb");
   if (f) {
     n = fread(key, 1, 32, f);
     fclose(f);
-    if (n == 32) return 1;
+    if (n == 32) {
+      chmod(path, 0600);  // repara chaves escritas por builds anteriores desta branch
+      return 1;
+    }
+    return 0;  // nunca substitui uma chave existente por causa de leitura curta/erro
   }
+  erroAbertura = errno;
+  if (erroAbertura != ENOENT) return 0;
   criarPastaRec(baseDados());
   {
-    int fd = open("/dev/urandom", O_RDONLY);
-    ssize_t got = fd >= 0 ? read(fd, key, 32) : 0;
-    if (fd >= 0) close(fd);
+    int rnd = open("/dev/urandom", O_RDONLY);
+    ssize_t got = rnd >= 0 ? read(rnd, key, 32) : 0;
+    if (rnd >= 0) close(rnd);
     if (got != 32) return 0;
   }
-  f = fopen(path, "wb");
-  if (!f) return 0;
-  n = fwrite(key, 1, 32, f);
-  fclose(f);
-  chmod(path, 0600);
-  return n == 32;
+  fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+  if (fd < 0) {
+    if (errno != EEXIST) return 0;
+    f = fopen(path, "rb");
+    if (!f) return 0;
+    n = fread(key, 1, 32, f);
+    fclose(f);
+    return n == 32;
+  }
+  feitos = 0;
+  while (feitos < 32) {
+    ssize_t w = write(fd, key + feitos, 32 - feitos);
+    if (w < 0 && errno == EINTR) continue;
+    if (w <= 0) break;
+    feitos += (size_t)w;
+  }
+  if (close(fd) != 0) feitos = 0;
+  if (feitos != 32) {
+    unlink(path);
+    return 0;
+  }
+  return 1;
 #endif
 }
 
