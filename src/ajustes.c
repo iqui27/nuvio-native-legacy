@@ -5543,7 +5543,6 @@ void ajustes_provedores_abrir_sessao(void) {
   ajFalhaEspelhar();
   ajSombra[AJ_PROVEDORES_ESCOPO] = valor[AJ_PROVEDORES_ESCOPO];
 }
-static uint32_t adTesteGeracao = 1;
 static void debTesteResetar(int servico);
 static int debTesteServico(int op) {
   return op == AJ_DEBRID_RD_TESTAR ? DEBRID_RD : op == AJ_DEBRID_TB_TESTAR ? DEBRID_TB
@@ -5578,7 +5577,6 @@ int ajustes_definir_provedores_compartilhados(int compartilhados) {
   }
   if (!dados_gravar(escopo, novo ? "1\n" : "0\n")) return 0;
   valor[AJ_PROVEDORES_ESCOPO] = novo;
-  adTesteGeracao++;
   for (int s = 0; s < DEBRID_N; s++) debTesteResetar(s);
   debCarregar();
   if (ajustes_provedores_arquivo(privado, sizeof privado, "fontefalha")) fontefalha_arquivo(privado);
@@ -5594,11 +5592,28 @@ typedef struct {
   char msg[64], data[16];
   DebridContexto ctx;
   uint64_t sessao;
-  unsigned busca;
   int escopo;
-  uint32_t gen;
+  uint32_t chaveMarca;
 } DebTesteSlot;
 static DebTesteSlot debTesteSlot[DEBRID_N];
+static uint32_t debChaveMarca(const char *s) {
+  uint32_t h = 2166136261u;
+  const unsigned char *p = (const unsigned char *)(s ? s : "");
+  while (*p) { h ^= *p++; h *= 16777619u; }
+  return h;
+}
+static int adTestePertence(DebTesteSlot *sl) {
+  DebridContexto atual;
+  uint32_t marca;
+  int pertence;
+  if (!sl || sl->servico < 0 || sl->servico >= DEBRID_N) return 0;
+  debrid_contexto_capturar(&atual);
+  marca = debChaveMarca(atual.chave[sl->servico]);
+  pertence = atual.sessao == sl->sessao && sl->escopo == valor[AJ_PROVEDORES_ESCOPO] &&
+             marca == sl->chaveMarca;
+  memset(&atual, 0, sizeof atual);
+  return pertence;
+}
 static void debTesteResetar(int servico) {
   if (servico < 0 || servico >= DEBRID_N) return;
   DebTesteSlot *sl = &debTesteSlot[servico];
@@ -5638,7 +5653,6 @@ int ajustes_debrid_celular(const char *servico, const char *chave) {
   snprintf(debLocal[i], sizeof debLocal[i], "%s", nova);
   debrid_aplicar_chaves_locais(&conta);
   { int sv = debrid_servico_por_nome(DEB_SERV[i]); debTesteResetar(sv); }
-  adTesteGeracao++;
   memset(&conta, 0, sizeof conta); memset(nova, 0, sizeof nova);
   return 1;
 }
@@ -5653,11 +5667,7 @@ static const char *debValor(int op) {
     int e = atomic_load_explicit(&sl->est, memory_order_acquire);
     if (e == 1 || e == 3) return i18n("Testando…");
     if (e == 2) {
-      DebridContexto atual;
-      debrid_contexto_capturar(&atual);
-      int pertence = atual.sessao == sl->sessao && atual.busca == sl->busca &&
-                     sl->escopo == valor[AJ_PROVEDORES_ESCOPO] && sl->gen == adTesteGeracao;
-      memset(&atual, 0, sizeof atual);
+      int pertence = adTestePertence(sl);
       if (pertence) {
         if (sl->ok && sl->data[0]) { snprintf(buf, sizeof buf, i18n("premium até %s"), sl->data); return buf; }
         return i18n(sl->msg);
@@ -5691,9 +5701,8 @@ static void adTesteIniciar(int servico) {
   sl->servico = servico;
   debrid_contexto_capturar(&sl->ctx);
   sl->sessao = sl->ctx.sessao;
-  sl->busca = sl->ctx.busca;
   sl->escopo = valor[AJ_PROVEDORES_ESCOPO];
-  sl->gen = adTesteGeracao;
+  sl->chaveMarca = debChaveMarca(sl->ctx.chave[servico]);
   sl->ok = 0; sl->msg[0] = sl->data[0] = 0;
   atomic_store_explicit(&sl->est, 1, memory_order_release);
   if (pthread_create(&sl->fio, NULL, adTesteFio, sl) != 0) {
@@ -5708,13 +5717,11 @@ static void adTesteRecolher(void) {
   for (int s = 0; s < DEBRID_N; s++) {
     DebTesteSlot *sl = &debTesteSlot[s];
     if (sl->fioVivo && atomic_load_explicit(&sl->est, memory_order_acquire) == 3) {
-      DebridContexto atual;
+      int pertence;
       pthread_join(sl->fio, NULL);
       sl->fioVivo = 0;
-      debrid_contexto_capturar(&atual);
-      int pertence = atual.sessao == sl->ctx.sessao && atual.busca == sl->ctx.busca &&
-                     sl->escopo == valor[AJ_PROVEDORES_ESCOPO] && sl->gen == adTesteGeracao;
-      memset(&atual, 0, sizeof atual); memset(&sl->ctx, 0, sizeof sl->ctx);
+      pertence = adTestePertence(sl);
+      memset(&sl->ctx, 0, sizeof sl->ctx);
       if (!pertence) { sl->ok = 0; sl->msg[0] = sl->data[0] = 0; }
       atomic_store_explicit(&sl->est, pertence ? 2 : 0, memory_order_release);
     }
@@ -5726,11 +5733,7 @@ static const char *adTesteTexto(int servico) {
   DebTesteSlot *sl = &debTesteSlot[servico];
   int e = atomic_load_explicit(&sl->est, memory_order_acquire);
   if (e == 2) {
-    DebridContexto atual;
-    debrid_contexto_capturar(&atual);
-    int pertence = atual.sessao == sl->sessao && atual.busca == sl->busca &&
-                   sl->escopo == valor[AJ_PROVEDORES_ESCOPO] && sl->gen == adTesteGeracao;
-    memset(&atual, 0, sizeof atual);
+    int pertence = adTestePertence(sl);
     if (!pertence) {
       sl->ok = 0; sl->msg[0] = sl->data[0] = 0;
       atomic_store_explicit(&sl->est, 0, memory_order_release);

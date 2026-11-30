@@ -1210,13 +1210,9 @@ static int ajEstadoLigado(int op) {
     if (debrid_origem(DEB_SERV[di]) <= 0) return 0;
     if (dserv >= 0) {
       DebTesteSlot *sl = &debTesteSlot[dserv];
-      if (atomic_load_explicit(&sl->est, memory_order_acquire) == 2) {
-        DebridContexto atual;
-        debrid_contexto_capturar(&atual);
-        if (atual.sessao == sl->sessao && atual.busca == sl->busca &&
-            sl->escopo == valor[AJ_PROVEDORES_ESCOPO] && sl->gen == adTesteGeracao && !sl->ok)
-          return 0;
-      }
+      if (atomic_load_explicit(&sl->est, memory_order_acquire) == 2 &&
+          adTestePertence(sl) && !sl->ok)
+        return 0;
     }
     return 1;
   }
