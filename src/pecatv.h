@@ -18,6 +18,7 @@ int  pecatv_disponivel(void);
 void pecatv_parear(void);
 int  pecatv_pareado(void);
 int  pecatv_tem_chave(void);
+void pecatv_recarregar_chave(void);
 int  pecatv_aberto(void);
 void pecatv_fechar(void);
 // `podeMostrar` = 0 com o player ou o login na tela: o pedido ainda e
