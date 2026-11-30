@@ -224,7 +224,7 @@ static int gravarLote(void *contexto, const DadosGravacao *fixadas) {
   int n = 0;
   if (h->fileiras) gravacoes[n++] = *h->fileiras;
   if (fixadas) gravacoes[n++] = *fixadas;
-  if (h->kit) gravacoes[n++] = *h->kit;
+  gravacoes[n++] = *h->kit;
   return dados_gravar_lote(gravacoes, n);
 }
 
@@ -233,6 +233,11 @@ static int reconciliarFixadas(void *contexto, const DadosGravacao *fileiras) {
   h->fileiras = fileiras;
   return cf_reconciliar_prefixo("kit_", h->pastas.antes, h->pastas.depois, h->pastas.n,
                                 gravarLote, h);
+}
+
+static int gravarPreferencia(void *contexto, const DadosGravacao *gravacao) {
+  (void)contexto;
+  return !gravacao || dados_gravar(gravacao->nome, gravacao->conteudo);
 }
 
 static int reconciliarFileiras(const HkKit *novo, const DadosGravacao *gravacaoKit) {
@@ -265,6 +270,11 @@ static int reconciliarFileiras(const HkKit *novo, const DadosGravacao *gravacaoK
     { "collection_" HK_GRUPO_PREFIXO, grupoAntes, grupoDepois, grupos },
     { CF_PREFIXO "kit_", pastaAntes, pastaDepois, pastas }
   };
+  if (!gravacaoKit) {
+    int fileirasOk = fil_reconciliar_prefixos(mapas, 2, gravarPreferencia, NULL);
+    int fixadasOk = cf_reconciliar_prefixo("kit_", NULL, NULL, 0, gravarPreferencia, NULL);
+    return fileirasOk && fixadasOk;
+  }
   HkGravacoes gravacoes = { .pastas = mapas[1], .kit = gravacaoKit };
   return fil_reconciliar_prefixos(mapas, 2, reconciliarFixadas, &gravacoes);
 }

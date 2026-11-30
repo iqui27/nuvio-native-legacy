@@ -40,8 +40,8 @@ typedef struct {
   const char *conteudo;
 } DadosGravacao;
 
-// Prepara todas as escritas antes de substituir os arquivos e restaura os
-// originais se alguma substituicao falhar. Nomes distintos, dados do usuario.
+// Grava um lote recuperavel de arquivos do perfil, com nomes simples e distintos.
+// O diario permite restaurar ou concluir o lote apos uma interrupcao.
 int dados_gravar_lote(const DadosGravacao *gravacoes, int n);
 
 // Callback sincrono com a gravacao preparada pelo chamador, se houve mudanca.

@@ -316,6 +316,14 @@ static void nvTravaTeste(void) {
 #else
 #define NV_FS_TRAVAR()   ((void)0)
 #define NV_FS_LIBERAR()  ((void)0)
+// As operacoes de dados compartilham o diario tambem no sistema nativo.
+static pthread_mutex_t arquivosTrava = PTHREAD_MUTEX_INITIALIZER;
+#define NV_ARQUIVOS_TRAVAR()  pthread_mutex_lock(&arquivosTrava)
+#define NV_ARQUIVOS_LIBERAR() pthread_mutex_unlock(&arquivosTrava)
+#endif
+#ifndef NV_ARQUIVOS_TRAVAR
+#define NV_ARQUIVOS_TRAVAR()  NV_FS_TRAVAR()
+#define NV_ARQUIVOS_LIBERAR() NV_FS_LIBERAR()
 #endif
 
 // Fora do #ifdef: main.c imprime estes numeros em todo alvo, e no webOS e no
@@ -357,6 +365,25 @@ void dados_sincronizar_logo(void) {
 
 static char dir[512];
 static char clienteId[64];
+
+#define LOTE_PEND ".dados-lote.pend"
+#define LOTE_DONE ".dados-lote.done"
+#define LOTE_TMP  ".dados-lote.tmp"
+
+typedef enum { LOTE_BLOQUEADO, LOTE_PRONTO, LOTE_LIMPEZA_PENDENTE } LoteRecuperacao;
+
+static LoteRecuperacao recuperarLote(void);
+
+static void abrirDiretorio(const char *caminho) {
+  char tmp[600];
+  NV_ARQUIVOS_TRAVAR();
+  snprintf(dir, sizeof dir, "%s", caminho);
+  if (dados_caminho(tmp, sizeof tmp, LOTE_TMP)) unlink(tmp);
+  recuperarLote();
+  NV_ARQUIVOS_LIBERAR();
+  printf("[dados] gravando em %s\n", dir);
+  fflush(stdout);
+}
 
 // Tenta criar a pasta e escrever nela. Criar nao basta: em varios pontos do
 // sistema de arquivos do aparelho o mkdir passa e o open falha depois, e um
@@ -402,8 +429,7 @@ void dados_iniciar(const char *dirArte) {
       fputs("[dados] capture requires writable isolated NUVIO_DADOS; refusing default data\n", stderr);
       exit(78);
     }
-    snprintf(dir, sizeof dir, "%s", env);
-    printf("[dados] gravando em %s\n", dir); fflush(stdout);
+    abrirDiretorio(env);
     return;
   }
 #endif
@@ -458,9 +484,7 @@ void dados_iniciar(const char *dirArte) {
 
   for (i = 0; i < n; i++) {
     if (serve(candidatos[i])) {
-      snprintf(dir, sizeof dir, "%s", candidatos[i]);
-      printf("[dados] gravando em %s\n", dir);
-      fflush(stdout);
+      abrirDiretorio(candidatos[i]);
       return;
     }
     printf("[dados] recusou %s\n", candidatos[i]);
@@ -557,6 +581,86 @@ static FILE *abrirTemporario(const char *tmp, const char *conteudo) {
   return f;
 }
 
+typedef struct {
+  char caminho[600], tmp[604], reserva[608];
+  int tinhaOriginal;
+} LoteArquivo;
+
+static int loteCaminhos(LoteArquivo *arq, const char *nome) {
+  // O diario contem so nomes de arquivos do perfil. Sufixos reservados nao
+  // podem ser destinos de outro arquivo do lote.
+  if (!nome || !*nome || strpbrk(nome, "/\\:\r\n") || !strcmp(nome, ".") || !strcmp(nome, "..") ||
+      !strncmp(nome, ".dados-lote.", sizeof ".dados-lote." - 1)) return 0;
+  const char *ext = strrchr(nome, '.');
+  if (ext && (!strcmp(ext, ".tmp") || !strcmp(ext, ".kit-bak"))) return 0;
+  if (!dir[0]) return 0;
+  int n = snprintf(arq->caminho, sizeof arq->caminho, "%s/%s", dir, nome);
+  if (n < 0 || n >= (int)sizeof arq->caminho) return 0;
+  snprintf(arq->tmp, sizeof arq->tmp, "%s.tmp", arq->caminho);
+  snprintf(arq->reserva, sizeof arq->reserva, "%s.kit-bak", arq->caminho);
+  return 1;
+}
+
+static int loteEstado(const char *caminho) {
+  struct stat st;
+  if (lstat(caminho, &st) == 0) return S_ISREG(st.st_mode) ? 1 : -1;
+  return errno == ENOENT ? 0 : -1;
+}
+
+static int loteApagar(const char *caminho) {
+  return unlink(caminho) == 0 || errno == ENOENT;
+}
+
+static int recuperarArquivo(const LoteArquivo *arq, int concluido) {
+  if (concluido) {
+    if (!loteApagar(arq->reserva)) return 0;
+  } else if (arq->tinhaOriginal) {
+    int reserva = loteEstado(arq->reserva);
+    // Sem reserva, o original ainda esta no destino ou ja foi restaurado.
+    if (reserva < 0 || (reserva && rename(arq->reserva, arq->caminho) != 0)) return 0;
+  } else if (!loteApagar(arq->caminho)) {
+    return 0;
+  }
+  return loteApagar(arq->tmp);
+}
+
+// Sob a trava dos arquivos. Reexecutar a limpeza ou a reversao apos outra
+// interrupcao e seguro. O diario so sai depois de concluir todos os registros.
+static LoteRecuperacao recuperarLote(void) {
+  char diario[600], linha[604];
+  if (!dados_caminho(diario, sizeof diario, LOTE_PEND)) return LOTE_PRONTO;
+  int concluido = 0;
+  FILE *f = fopen(diario, "rb");
+  if (!f && errno == ENOENT) {
+    concluido = 1;
+    dados_caminho(diario, sizeof diario, LOTE_DONE);
+    f = fopen(diario, "rb");
+  }
+  if (!f) return errno == ENOENT ? LOTE_PRONTO : LOTE_BLOQUEADO;
+
+  int ok = 1;
+  while (ok && fgets(linha, sizeof linha, f)) {
+    LoteArquivo arq;
+    char *fim = strchr(linha, '\n');
+    if (!fim || (linha[0] != '0' && linha[0] != '1') || linha[1] != ' ') {
+      ok = 0;
+      break;
+    }
+    *fim = 0;
+    arq.tinhaOriginal = linha[0] == '1';
+    ok = loteCaminhos(&arq, linha + 2) && recuperarArquivo(&arq, concluido);
+  }
+  if (ferror(f)) ok = 0;
+  if (fclose(f) != 0) ok = 0;
+  if (ok) ok = loteApagar(diario);
+  if (ok) {
+    dados_marcar_sujo(0);
+    return LOTE_PRONTO;
+  }
+  fprintf(stderr, "[dados] falha ao recuperar gravacao em lote: %s\n", diario);
+  return concluido ? LOTE_LIMPEZA_PENDENTE : LOTE_BLOQUEADO;
+}
+
 // GRAVACAO QUE NAO MERECE UMA DESCARGA SO PARA ELA.
 //
 // `leve` escolhe entre os dois relogios do topo deste arquivo: 700 ms para dado
@@ -574,28 +678,29 @@ static int gravarInterno(const char *nome, const char *conteudo, int leve) {
   FILE *f;
   if (!dados_caminho(caminho, sizeof caminho, nome)) return 0;
   snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
-  NV_FS_TRAVAR();
+  NV_ARQUIVOS_TRAVAR();
+  if (recuperarLote() == LOTE_BLOQUEADO) { NV_ARQUIVOS_LIBERAR(); return 0; }
   f = abrirTemporario(tmp, conteudo);
-  if (!f) { NV_FS_LIBERAR(); return 0; }
+  if (!f) { NV_ARQUIVOS_LIBERAR(); return 0; }
   // Progress must survive power loss, including the directory entry rename.
 #ifndef __EMSCRIPTEN__
   int durable = !strcmp(nome, "progresso.txt");
   if (durable && (fflush(f) != 0 || fsync(fileno(f)) != 0)) {
-    fclose(f); remove(tmp); NV_FS_LIBERAR(); return 0;
+    fclose(f); remove(tmp); NV_ARQUIVOS_LIBERAR(); return 0;
   }
 #endif
-  if (fclose(f) != 0) { remove(tmp); NV_FS_LIBERAR(); return 0; }
-  if (rename(tmp, caminho) != 0) { remove(tmp); NV_FS_LIBERAR(); return 0; }
+  if (fclose(f) != 0) { remove(tmp); NV_ARQUIVOS_LIBERAR(); return 0; }
+  if (rename(tmp, caminho) != 0) { remove(tmp); NV_ARQUIVOS_LIBERAR(); return 0; }
 // Windows rename uses MOVEFILE_WRITE_THROUGH; directory fsync is POSIX only.
 #if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
   if (durable) {
     int fd = open(dir, O_RDONLY | O_DIRECTORY);
     int ok = fd >= 0 && fsync(fd) == 0;
     if (fd >= 0) close(fd);
-    if (!ok) { NV_FS_LIBERAR(); return 0; }
+    if (!ok) { NV_ARQUIVOS_LIBERAR(); return 0; }
   }
 #endif
-  NV_FS_LIBERAR();
+  NV_ARQUIVOS_LIBERAR();
 #ifdef __EMSCRIPTEN__
   if (leve) sujoLeve = 1; else sujo = 1;
 #else
@@ -608,57 +713,60 @@ int dados_gravar(const char *nome, const char *conteudo) {
   return gravarInterno(nome, conteudo, 0);
 }
 
+static int gravarDiario(const char *pend, const DadosGravacao *gravacoes,
+                        const LoteArquivo *arq, int n) {
+  char tmp[600];
+  if (!dados_caminho(tmp, sizeof tmp, LOTE_TMP) || !loteApagar(tmp)) return 0;
+  FILE *f = fopen(tmp, "wb");
+  if (!f) return 0;
+  int ok = 1;
+  for (int i = 0; i < n && ok; i++)
+    ok = fprintf(f, "%d %s\n", arq[i].tinhaOriginal, gravacoes[i].nome) > 0;
+  if (fclose(f) != 0) ok = 0;
+  if (ok && rename(tmp, pend) == 0) return 1;
+  loteApagar(tmp);
+  return 0;
+}
+
 int dados_gravar_lote(const DadosGravacao *gravacoes, int n) {
-  if (n <= 0) return n == 0;
+  if (n < 0) return 0;
   if (n == 1) return dados_gravar(gravacoes[0].nome, gravacoes[0].conteudo);
-  struct {
-    char caminho[600], tmp[604], reserva[608];
-    int tinhaOriginal;
-  } *arq = calloc((size_t)n, sizeof *arq);
-  int preparados = 0, reservados = 0, publicados = 0;
-  if (!arq) return 0;
-  NV_FS_TRAVAR();
-  for (; preparados < n; preparados++) {
-    int i = preparados;
-    if (!dados_caminho(arq[i].caminho, sizeof arq[i].caminho, gravacoes[i].nome)) goto fim;
-    snprintf(arq[i].tmp, sizeof arq[i].tmp, "%s.tmp", arq[i].caminho);
-    snprintf(arq[i].reserva, sizeof arq[i].reserva, "%s.kit-bak", arq[i].caminho);
+  int ok = 0, temDiario = 0;
+  LoteArquivo *arq = n ? calloc((size_t)n, sizeof *arq) : NULL;
+  NV_ARQUIVOS_TRAVAR();
+  if (recuperarLote() != LOTE_PRONTO) goto fim;
+  if (!n) { ok = 1; goto fim; }
+  if (!arq) goto fim;
+  char pend[600], done[600];
+  if (!dados_caminho(pend, sizeof pend, LOTE_PEND) ||
+      !dados_caminho(done, sizeof done, LOTE_DONE)) goto fim;
+  for (int i = 0; i < n; i++) {
+    if (!loteCaminhos(&arq[i], gravacoes[i].nome)) goto fim;
+    for (int j = 0; j < i; j++)
+      if (!strcmp(arq[j].caminho, arq[i].caminho)) goto fim;
+    arq[i].tinhaOriginal = loteEstado(arq[i].caminho);
+    if (arq[i].tinhaOriginal < 0 || loteEstado(arq[i].reserva) != 0 ||
+        loteEstado(arq[i].tmp) < 0) goto fim;
+  }
+  if (!gravarDiario(pend, gravacoes, arq, n)) goto fim;
+  temDiario = 1;
+  for (int i = 0; i < n; i++) {
     FILE *f = abrirTemporario(arq[i].tmp, gravacoes[i].conteudo);
-    if (!f) goto fim;
-    if (fclose(f) != 0) { remove(arq[i].tmp); goto fim; }
+    if (!f || fclose(f) != 0) goto fim;
   }
-  // Mantenha os originais no mesmo diretorio para restaurar com rename,
-  // inclusive quando a falha foi falta de espaco para escrever outro arquivo.
-  for (; reservados < n; reservados++) {
-    int i = reservados;
-    struct stat st;
-    if (stat(arq[i].caminho, &st) != 0) {
-      if (errno != ENOENT) goto fim;
-      continue;
-    }
-    if (!S_ISREG(st.st_mode) || stat(arq[i].reserva, &st) == 0 || errno != ENOENT ||
-        rename(arq[i].caminho, arq[i].reserva) != 0) goto fim;
-    arq[i].tinhaOriginal = 1;
-  }
-  for (; publicados < n; publicados++)
-    if (rename(arq[publicados].tmp, arq[publicados].caminho) != 0) goto fim;
+  for (int i = 0; i < n; i++)
+    if (arq[i].tinhaOriginal && rename(arq[i].caminho, arq[i].reserva) != 0) goto fim;
+  for (int i = 0; i < n; i++)
+    if (rename(arq[i].tmp, arq[i].caminho) != 0) goto fim;
+  // O rename do diario e o ponto de commit. No Windows vale o rename com
+  // substituicao do platform.h, inclusive ao restaurar uma reserva.
+  ok = rename(pend, done) == 0;
 
 fim:
-  for (int i = reservados - 1; i >= 0; i--) {
-    if (publicados == n) {
-      if (arq[i].tinhaOriginal) remove(arq[i].reserva);
-    } else if (arq[i].tinhaOriginal) {
-      if (rename(arq[i].reserva, arq[i].caminho) != 0)
-        fprintf(stderr, "[dados] falha ao restaurar arquivo da gravacao em lote\n");
-    } else if (i < publicados) {
-      remove(arq[i].caminho);
-    }
-  }
-  for (int i = publicados; i < preparados; i++) remove(arq[i].tmp);
-  NV_FS_LIBERAR();
+  if (temDiario && recuperarLote() != LOTE_PRONTO && ok) dados_marcar_sujo(0);
+  NV_ARQUIVOS_LIBERAR();
   free(arq);
-  if (publicados == n) dados_marcar_sujo(0);
-  return publicados == n;
+  return ok;
 }
 
 int dados_gravar_leve(const char *nome, const char *conteudo) {
@@ -675,21 +783,22 @@ char *dados_ler(const char *nome) {
   long n;
   char *buf;
   if (!dados_caminho(caminho, sizeof caminho, nome)) return NULL;
-  NV_FS_TRAVAR();
+  NV_ARQUIVOS_TRAVAR();
+  if (recuperarLote() == LOTE_BLOQUEADO) { NV_ARQUIVOS_LIBERAR(); return NULL; }
   f = fopen(caminho, "rb");
-  if (!f) { NV_FS_LIBERAR(); return NULL; }
+  if (!f) { NV_ARQUIVOS_LIBERAR(); return NULL; }
 #ifdef NV_ANDROID
   if (nv_android_cache_name(nome)) nv_android_cache_touch(caminho);
 #endif
   fseek(f, 0, SEEK_END);
   n = ftell(f);
   fseek(f, 0, SEEK_SET);
-  if (n < 0) { fclose(f); NV_FS_LIBERAR(); return NULL; }
+  if (n < 0) { fclose(f); NV_ARQUIVOS_LIBERAR(); return NULL; }
   buf = (char *)malloc((size_t)n + 1);
-  if (!buf) { fclose(f); NV_FS_LIBERAR(); return NULL; }
+  if (!buf) { fclose(f); NV_ARQUIVOS_LIBERAR(); return NULL; }
   n = (long)fread(buf, 1, (size_t)n, f);
   fclose(f);
-  NV_FS_LIBERAR();
+  NV_ARQUIVOS_LIBERAR();
   buf[n] = 0;
   return buf;
 }
@@ -697,9 +806,9 @@ char *dados_ler(const char *nome) {
 int dados_apagar(const char *nome) {
   char caminho[600];
   if (!dados_caminho(caminho, sizeof caminho, nome)) return 0;
-  NV_FS_TRAVAR();
-  if (remove(caminho) != 0) { NV_FS_LIBERAR(); return 0; }
-  NV_FS_LIBERAR();
+  NV_ARQUIVOS_TRAVAR();
+  if (recuperarLote() == LOTE_BLOQUEADO || remove(caminho) != 0) { NV_ARQUIVOS_LIBERAR(); return 0; }
+  NV_ARQUIVOS_LIBERAR();
 #ifdef __EMSCRIPTEN__
   sujo = 1;
 #endif
