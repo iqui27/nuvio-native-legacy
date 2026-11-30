@@ -127,7 +127,9 @@ int  srvidx_gravar_texto(int perfil, const char *tipoSrv, const char *txt);
 void srvidx_apagar(int perfil, const char *tipoSrv);
 
 // Durable bidirectional watched journal (#617), per profile and server.
-#define SRV_VISTO_MAX 128
+// Menu de episodios encaminha ate 256 marcacoes por gesto (ex.: "Ate aqui") —
+// a fila precisa caber todas, senao as primeiras mudancas sao descartadas.
+#define SRV_VISTO_MAX 256
 typedef struct {
   char item[SRVIDX_ITEM];    // resolved server itemId, or "" if needs episode lookup
   char imdb[16];             // canonical "tt..." / "tmdb:..." / series id
