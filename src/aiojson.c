@@ -1324,7 +1324,7 @@ AioJsonReconcileStatus aiojson_reconcile(AioJsonArena *arena,
                                          const char *r0Json, size_t r0Len,
                                          const char *draftJson, size_t draftLen,
                                          const char *r1Json, size_t r1Len,
-                                         const char *const *paths, size_t nPaths,
+                                         const char *const *paths, size_t nPaths, int force,
                                          char *conflictPath, size_t conflictCap,
                                          char **outMergedJson, size_t *outMergedLen) {
   AioJsonDoc d0, dDraft, d1;
@@ -1349,7 +1349,7 @@ AioJsonReconcileStatus aiojson_reconcile(AioJsonArena *arena,
     const AioJsonNode *vD = aiojson_path(dDraft.root, paths[i]);
     const AioJsonNode *v1 = aiojson_path(d1.root, paths[i]);
     if (aiojson_equal(&d0, v0, &dDraft, vD)) continue;
-    if (!aiojson_equal(&d0, v0, &d1, v1) && !aiojson_equal(&dDraft, vD, &d1, v1)) {
+    if (!force && !aiojson_equal(&d0, v0, &d1, v1) && !aiojson_equal(&dDraft, vD, &d1, v1)) {
       if (conflictPath && conflictCap) snprintf(conflictPath, conflictCap, "%s", paths[i]);
       return AIOJSON_RECONCILE_CONFLICT;
     }
