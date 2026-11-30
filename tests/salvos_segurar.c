@@ -292,11 +292,10 @@ int main(int argc, char **argv) {
   empurrar(SDL_KEYUP, SDLK_RETURN);
   capturaAssentada(w, "salvos-segurar-menu.png", 40);
   confere("soltar depois do limiar nao abre o titulo", spainel_pediu_abrir() == NULL);
-  { GfxRect ri, rm; int lado = 0;
-    int tem = ctx_info_caixa(&ri, &rm, &lado);
-    confere("a extensao de informacoes abre junto do menu", tem);
-    confere("no painel ela fica a ESQUERDA do menu, sem cobri-lo",
-            tem && lado < 0 && ri.x + ri.w <= rm.x + 0.5f && ri.x >= 0.0f); }
+  { char t[1200];
+    ctxinfo_texto(ctx_titulo(), NULL, t, sizeof t);
+    confere("a extensao inline abre dentro do painel", ctx_inline_t() > 0.5f);
+    confere("e preenche as informacoes da extensao", t[0] != 0); }
 
   printf("\nremover dos salvos:\n");
   r0 = spainel_n_reconstrucoes();

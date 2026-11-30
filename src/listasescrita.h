@@ -19,7 +19,10 @@
 
 enum { LSTESC_OCIOSO = 0, LSTESC_PENDENTE, LSTESC_OK, LSTESC_FALHA };
 // O que a ultima escrita foi, para a tela dizer a coisa certa.
-enum { LSTESC_CRIAR = 1, LSTESC_DESCRICAO, LSTESC_ADICIONAR, LSTESC_ORDENAR, LSTESC_NOTA };
+enum {
+  LSTESC_CRIAR = 1, LSTESC_DESCRICAO, LSTESC_ADICIONAR, LSTESC_ORDENAR, LSTESC_NOTA,
+  LSTESC_REMOVER_ITEM, LSTESC_PRIVACIDADE, LSTESC_RENOMEAR, LSTESC_APAGAR
+};
 
 // --- corpos (puros; testados) ----------------------------------------------
 // Escapa `s` como TEXTO JSON (sem as aspas) em `dst`. Devolve o tamanho; corta
@@ -37,6 +40,10 @@ int lstesc_corpo_item(char *dst, size_t n, const char *imdb, const char *tipo, c
 int lstesc_corpo_ordem(char *dst, size_t n, const long *ids, int k);
 // {"notes":..}
 int lstesc_corpo_nota(char *dst, size_t n, const char *nota);
+// {"privacy":"private"|"public"}
+int lstesc_corpo_privacidade(char *dst, size_t n, int privada);
+// {"name":..}
+int lstesc_corpo_renomear(char *dst, size_t n, const char *nome);
 
 // --- escrita (assincrona) --------------------------------------------------
 // Todas: 1 = pedido disparado, 0 = recusado (sem token, argumento vazio ou
@@ -46,6 +53,10 @@ int lstesc_descricao(long traktId, const char *desc);
 int lstesc_adicionar(long traktId, const char *imdb, const char *tipo, const char *nota);
 int lstesc_ordenar(long traktId, const long *itemIds, int k);
 int lstesc_nota(long traktId, long itemId, const char *nota);
+int lstesc_remover_item(long traktId, const char *imdb, const char *tipo);
+int lstesc_privacidade(long traktId, int privada);
+int lstesc_renomear(long traktId, const char *nome);
+int lstesc_apagar(long traktId);
 
 // "Adicionar a uma lista" do menu do titulo: dispara lstesc_adicionar e guarda o
 // que a ilha vai dizer quando a resposta chegar (lstesc_passo).
