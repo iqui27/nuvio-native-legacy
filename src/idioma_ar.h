@@ -3981,7 +3981,7 @@
   T("Fontes do automático", "مصادر التشغيل التلقائي"),
   T("Fontes e Trakt", "المصادر وTrakt"),
   T("Fontes e addons", "المصادر والإضافات"),
-  T("Ações do add-on", ""),
+  T("Ações do add-on", "إجراءات الإضافة"),
   T("Fontes e desempenho", "المصادر والأداء"),
   T("Fontes e programação", "المصادر والجدول"),
   T("Fontes e regras", "المصادر والقواعد"),
