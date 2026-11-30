@@ -4124,24 +4124,34 @@ static void gv_edremoto_abrir(void){
   char code[16]="";time_t exp=0;int usado=0;
   if(!edremoto_codigo_atual(code,sizeof code,&exp,&usado)||!code[0])
     edremoto_gerar_codigo(code,sizeof code,&exp);
-  static char ch_json[10240];
-  size_t jw=0;ch_json[jw++]='[';
+  static char ch_json[10240], base_json[10240];
+  size_t jw=0,bw=0;ch_json[jw++]='[';base_json[bw++]='[';
   int added=0;
   for(int i=0;added<48&&guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
     const char *id,*nome;
     if(!guia_canal_campos(i,&id,&nome,NULL,NULL,NULL)||!id||!id[0])continue;
-    EdremotoCanalEdicao ed;int has_ed=edremoto_obter_pendencia(id,&ed)||edremoto_obter_edicao(id,&ed);
+    EdremotoCanalEdicao ed,base_ed;
+    int has_base=edremoto_obter_edicao(id,&base_ed);
+    int has_ed=edremoto_obter_pendencia(id,&ed);
+    if(!has_ed&&has_base){ed=base_ed;has_ed=1;}
     const char *cur=(has_ed&&ed.nome[0])?ed.nome:nome;
-    char eid[256],enome[320];
+    const char *base_cur=(has_base&&base_ed.nome[0])?base_ed.nome:nome;
+    char eid[256],enome[320],base_nome[320];
     gv_json_esc(eid,sizeof eid,id);
     gv_json_esc(enome,sizeof enome,cur);
+    gv_json_esc(base_nome,sizeof base_nome,base_cur);
     if(jw+strlen(eid)+strlen(enome)+48>=sizeof ch_json)break;
+    if(bw+strlen(eid)+strlen(base_nome)+48>=sizeof base_json)break;
     int n=snprintf(ch_json+jw,sizeof ch_json-jw,"%s{\"id\":\"%s\",\"n\":\"%s\",\"h\":%d}",
       added?",":"",eid,enome,(has_ed&&ed.oculto)?1:0);
     if(n>0)jw+=(size_t)n;
+    n=snprintf(base_json+bw,sizeof base_json-bw,"%s{\"id\":\"%s\",\"n\":\"%s\",\"h\":%d}",
+      added?",":"",eid,base_nome,(has_base&&base_ed.oculto)?1:0);
+    if(n>0)bw+=(size_t)n;
     added++;
   }
   if(jw+2<=sizeof ch_json){ch_json[jw++]=']';ch_json[jw]=0;}
+  if(bw+2<=sizeof base_json){base_json[bw++]=']';base_json[bw]=0;}
   static char ed_html[24576];
   snprintf(ed_html,sizeof ed_html,
     "<!doctype html><html lang='pt-BR'><meta charset='utf-8'>"
@@ -4160,7 +4170,7 @@ static void gv_edremoto_abrir(void){
     "<div class=row><button type=button id=mb>%s</button><button type=button class=pri id=send style='margin:0;flex:1'>%s</button></div>"
     "<div id=msg class=s style='margin-top:8px'></div></div><div id=lst></div>"
     "<script>const $=id=>document.getElementById(id);"
-    "let ch=%s,mb=0;"
+    "let ch=%s,base=%s,mb=0;"
     "function mv(i,d){const j=i+d;if(j<0||j>=ch.length)return;const t=ch[i];ch[i]=ch[j];ch[j]=t;draw();}"
     "function draw(){const el=$('lst');el.replaceChildren();ch.forEach((c,i)=>{const d=document.createElement('div');d.className='card';"
     "const r1=document.createElement('div');r1.className='row';"
@@ -4170,7 +4180,9 @@ static void gv_edremoto_abrir(void){
     "const dn=document.createElement('button');dn.type='button';dn.textContent='v';dn.onclick=()=>mv(i,1);"
     "r1.append(inp,up,dn,hd);d.append(r1);el.append(d);});}"
     "$('mb').onclick=()=>{mb=mb?0:1;$('mb').className=mb?'on':'';};"
-    "$('send').onclick=async()=>{const edits=ch.map((c,idx)=>({id:c.id,nome:c.n,oculto:c.h,ordem:idx}));"
+    "function resetedits(){ch=base.map(c=>({...c}));draw();$('msg').textContent='%s';}"
+    "async function sync(){try{const r=await fetch(location.pathname+'/s');if(r.ok){const s=await r.json();if(s.s==='reset'){resetedits();return 1}}}catch(e){}return 0};setInterval(sync,1000);"
+    "$('send').onclick=async()=>{if(await sync())return;const edits=ch.map((c,idx)=>({id:c.id,nome:c.n,oculto:c.h,ordem:idx}));"
     "const payload={code:$('cod').value,auto_commit:$('ac').checked?1:0,make_beautiful:mb,edits};"
     "try{const r=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({t:JSON.stringify(payload)})});"
     "$('msg').textContent=r.ok?'%s':'%s';}catch(e){$('msg').textContent='%s';}};draw();</script></main></html>",
@@ -4179,7 +4191,7 @@ static void gv_edremoto_abrir(void){
     i18n("Código válido por 48h"),code,
     i18n("Aplicar automaticamente na TV"),
     i18n("Embelezar nomes"),i18n("Enviar para a TV"),
-    ch_json,i18n("Oculto"),i18n("Visível"),
+    ch_json,base_json,i18n("Oculto"),i18n("Visível"),i18n("Alterações descartadas"),
     i18n("Enviado para a TV."),i18n("Falha na conexão"),i18n("Falha na conexão"));
   celular_fechar();
   celular_sessao_opcoes(48*3600,0);
@@ -4557,7 +4569,7 @@ static int gv_activate(void){
     return 1;}
   if(!strcmp(screen,"edremoto-tv")){
     if(focus==2940){int ok=edremoto_commit();gv_snap_force=1;glem_aviso_curto(i18n(ok?"Alterações aplicadas":"Sem alterações pendentes"));}
-    else if(focus==2941){edremoto_descartar();glem_aviso_curto(i18n("Alterações descartadas"));}
+    else if(focus==2941){edremoto_descartar();celular_status("{\"s\":\"reset\"}");glem_aviso_curto(i18n("Alterações descartadas"));}
     else if(focus==2942){gv_voltar();gv_edremoto_abrir();}
     else gv_voltar();
     return 1;}
