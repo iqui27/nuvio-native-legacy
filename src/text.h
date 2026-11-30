@@ -419,6 +419,10 @@ float txt_bloco_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
 float txt_bloco_corta(TxtEstilo estilo, const char *s, int r, int g, int b,
                       float x, float y, float larg, float leading,
                       float alpha, int maxLinhas);
+// txt_bloco_corta sem traducao: para texto ja localizado (montado com i18n).
+float txt_bloco_corta_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
+                            float x, float y, float larg, float leading,
+                            float alpha, int maxLinhas);
 
 // Mesmo bloco, mas ALINHADO A DIREITA: cada linha termina em `xDir`. Os
 // creditos do canto inferior direito precisam disso — alinhados a esquerda,

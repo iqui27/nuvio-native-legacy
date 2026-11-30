@@ -1,6 +1,7 @@
 // Three-island Settings contract (2.1): D-pad routes, reachability of every
-// catalog option, batch review/undo and the parental route. Isolated storage,
-// no window, no network, no real profiles.
+// catalog option, batch review/undo, parental route, and Waves 1-3 contracts
+// (Debrid/Servers gates, Hold-OK timing, mini-sheets, TRI_C_AV, ordered/signed scales).
+// Isolated storage, no window, no network, no real profiles.
 #include "../src/ajustes.c"
 #include "nvtmp.h"
 #include <assert.h>
@@ -9,6 +10,25 @@
 static void key(SDL_Keycode k) {
   SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = k;
   ajustes_evento(&e);
+}
+static void keyT(SDL_Keycode k, Uint32 tipo, Uint32 ts, Uint8 repeat) {
+  SDL_Event e = {0}; e.type = tipo; e.key.keysym.sym = k;
+  e.key.timestamp = ts; e.key.repeat = repeat;
+  ajustes_evento(&e);
+}
+static int itemDe(int op) {
+  for (int i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == op) return i;
+  return -1;
+}
+static int countBlockVisible(int sec, const char *titulo) {
+  int inBlock = 0, c = 0;
+  for (int i = secIni[sec] + 1; i < secFim(sec); i++) {
+    if (TELA[i].tipo == IT_ROT) {
+      if (inBlock) break;
+      inBlock = !strcmp(TELA[i].titulo, titulo);
+    } else if (inBlock && TELA[i].tipo == IT_OPC && visivel(i)) c++;
+  }
+  return c;
 }
 int main(void) {
   char dir[1024];
@@ -39,18 +59,18 @@ int main(void) {
   key(SDLK_DOWN); assert(triIlha == TRI_SECOES && triSecFoco == 0);
   // Right in the list never changes a value; in the Palco it opens the
   // drill-in (the choice editor as a blade) without touching the value.
-  // (Palco: every block is a drill row, so Right first opens the block.)
   triEntrar(0); if (triTopico(focoItem)) { key(SDLK_RIGHT); assert(triSubmenu >= 0 && focoOp >= 0); }
   { int v = valor[focoOp]; key(SDLK_RIGHT);
     assert(valor[focoOp] == v && triIlha == TRI_LISTA);
     assert(uxEditor == 1); uxCancelar(); assert(!uxEditor && triIlha == TRI_LISTA); }
 
-  // Every available option is reachable through the category and its topics
-  // once More options is open. Back restores the originating topic row.
+  // Every visible option is reachable through the category and its topics once
+  // global Avancado (TRI_C_AV) is enabled. Back restores the originating topic row.
+  valor[AJ_AVANCADAS] = 0;   // 0 = Avancado ligado
   for (int s = 0; s < nSecoes; s++) {
     unsigned char seen[AJ_N] = {0};
     int steps = 0;
-    triEntrar(s); maisAberto[s] = 1;
+    triEntrar(s);
     focar(primeiroDaSecao(s));
     for (;;) {
       int item = focoItem;
@@ -72,10 +92,37 @@ int main(void) {
       if (TELA[i].tipo == IT_OPC && visivel(i)) assert(seen[TELA[i].op] && "every visible option is reachable by Down");
     key(SDLK_ESCAPE); assert(triIlha == TRI_SECOES && triSecFoco == s);
   }
-  // A deep link lands on the row inside its section, even behind "Mais opcoes".
-  memset(maisAberto, 0, sizeof maisAberto); valor[AJ_AVANCADAS] = 1;
+
+  // Wave 2: Deep-link to an OPCA item while Avancado is OFF opens authorization prompt;
+  // Cancel returns to Search leaving Avancado OFF; Confirm enables Avancado and focuses row.
+  valor[AJ_AVANCADAS] = 1; assert(gravar());
   ajustes_abrir_opcao(AJ_TEX_MB); ajustes_iniciar();
-  assert(triIlha == TRI_LISTA && focoOp == AJ_TEX_MB && maisAberto[secAtual]);
+  assert(triBuscaAuthOp == AJ_TEX_MB && !lig(AJ_AVANCADAS));
+  key(SDLK_ESCAPE);
+  assert(triBuscaAuthOp < 0 && ajustes_pediu_busca() == 2 && !lig(AJ_AVANCADAS));
+  ajustes_abrir_opcao(AJ_TEX_MB); ajustes_iniciar();
+  assert(triBuscaAuthOp == AJ_TEX_MB);
+  key(SDLK_RETURN);
+  assert(triBuscaAuthOp < 0 && lig(AJ_AVANCADAS) && triIlha == TRI_LISTA && focoOp == AJ_TEX_MB);
+
+  // Wave 2: TRI_C_AV toggles AJ_AVANCADAS and triContar reflects live counts.
+  {
+    int nOpOff = 0, nAvOff = 0, nOpOn = 0, nAvOn = 0;
+    valor[AJ_AVANCADAS] = 1;
+    triContar(AJS_HOME, &nOpOff, &nAvOff);
+    assert(nOpOff > 0 && nAvOff == 0);
+    triIniciar(); triIlha = TRI_CHIPS; triChip = TRI_C_AV; key(SDLK_RETURN);
+    assert(lig(AJ_AVANCADAS));
+    triContar(AJS_HOME, &nOpOn, &nAvOn);
+    assert(nOpOn == nOpOff && nAvOn > 0);
+    // Dependency-gated OPCA rows in Aparência also appear when glass is active.
+    { int v0 = valor[AJ_VIDRO], nApOp = 0, nApAv = 0;
+      valor[AJ_VIDRO] = 0; triContar(AJS_APARENCIA, &nApOp, &nApAv);
+      assert(nApOp > 0 && nApAv > 0);
+      valor[AJ_VIDRO] = v0; }
+    key(SDLK_RETURN); assert(!lig(AJ_AVANCADAS));
+  }
+
   // The choice editor keeps the value until OK; Back cancels.
   focarOpcao(AJ_TEMA); uxAbrirEditor(AJ_TEMA); int theme = valor[AJ_TEMA];
   key(SDLK_DOWN); assert(uxPendente >= 0 && uxPendente < nValores(AJ_TEMA));
@@ -86,7 +133,60 @@ int main(void) {
   focarOpcao(AJ_DEBRID_LIGADO); key(SDLK_RETURN); assert(!lig(AJ_DEBRID_LIGADO) && !debrid_ativo());
   assert(debrid_origem("realdebrid") > 0);
   key(SDLK_RETURN); assert(lig(AJ_DEBRID_LIGADO) && debrid_ativo());
+
+  // Wave 2: Debrid (6/1) and Personal Servers (5/1 with AJ_SRV_GUIADO) progressive gates.
+  valor[AJ_DEBRID_LIGADO] = 0; assert(countBlockVisible(AJS_FONTES, "Debrid") == 6);
+  valor[AJ_DEBRID_LIGADO] = 1; assert(countBlockVisible(AJS_FONTES, "Debrid") == 1);
+  valor[AJ_DEBRID_LIGADO] = 0;
+  valor[AJ_JF_LIGADO] = 0; assert(countBlockVisible(AJS_FONTES, "Servidores pessoais") == 5);
+  assert(visivel(itemDe(AJ_SRV_GUIADO)));
+  valor[AJ_JF_LIGADO] = 1; assert(countBlockVisible(AJS_FONTES, "Servidores pessoais") == 1);
+
+  // Wave 2: Short-OK vs Hold-OK (699 ms / 700 ms / 701 ms, repeat ignored, single KEYUP consumption,
+  // and cancellation on focus/profile/modal change) + safe default focus in disconnect confirm.
+  {
+    focarOpcao(AJ_DEBRID_RD); assert(triSegElegivel(AJ_DEBRID_RD));
+    // Repeat while unarmed does not arm; short release at 699 ms opens mini-sheet modo 1.
+    keyT(SDLK_RETURN, SDL_KEYDOWN, 1000, 1); assert(!triSegDesde);
+    keyT(SDLK_RETURN, SDL_KEYDOWN, 1000, 0); assert(triSegDesde == 1000 && triSegOp == AJ_DEBRID_RD);
+    ajustes_atualizar(1.0f / 60.0f, 1699);   // 699 ms: NOT expired
+    assert(!triSegDisparou && triSegDesde == 1000);
+    keyT(SDLK_RETURN, SDL_KEYUP, 1699, 0);
+    assert(triSheetModo == 1 && triSheetOp == AJ_DEBRID_RD && triSheetFoco == 0);
+    key(SDLK_ESCAPE); assert(!triSheetModo);
+
+    // Repeat while armed keeps waiting without re-arming; >= 700 ms fires Hold-OK and consumes KEYUP.
+    keyT(SDLK_RETURN, SDL_KEYDOWN, 2000, 0);
+    keyT(SDLK_RETURN, SDL_KEYDOWN, 2200, 1);
+    assert(triSegDesde == 2000 && !triSegDisparou);
+    ajustes_atualizar(1.0f / 60.0f, 2700);   // 700 ms: triggers Hold-OK
+    assert(triSegDisparou && triSegConsumirUp && !triSheetModo);
+    keyT(SDLK_RETURN, SDL_KEYUP, 2710, 0);
+    assert(!triSegConsumirUp && !triSheetModo);
+
+    // 701 ms fires cleanly; focus/route change cancels Hold-OK before 700 ms.
+    keyT(SDLK_RETURN, SDL_KEYDOWN, 3000, 0);
+    ajustes_atualizar(1.0f / 60.0f, 3701);
+    assert(triSegDisparou && triSegConsumirUp);
+    keyT(SDLK_RETURN, SDL_KEYUP, 3705, 0);
+
+    keyT(SDLK_RETURN, SDL_KEYDOWN, 4000, 0); assert(triSegDesde == 4000);
+    key(SDLK_DOWN); assert(!triSegDesde);   // D-pad move cancels pending hold
+    focarOpcao(AJ_DEBRID_RD);
+    keyT(SDLK_RETURN, SDL_KEYDOWN, 5000, 0);
+    triSheetModo = 1; ajustes_atualizar(1.0f / 60.0f, 5800);   // modal cancels hold
+    assert(!triSegDesde && !triSegDisparou);
+    triSheetModo = 0;
+
+    // Personal server mini-sheet (modo 2) -> Disconnect (modo 3) opens with safe focus on Manter (0).
+    triSheetModo = 2; triSheetOp = AJ_PX_ENTRAR; triSheetFoco = 0;
+    key(SDLK_DOWN); key(SDLK_DOWN); assert(triSheetFoco == 2);
+    key(SDLK_RETURN);
+    assert(triSheetModo == 3 && triSheetOp == AJ_PX_ENTRAR && triSheetFoco == 0);
+    key(SDLK_ESCAPE); assert(!triSheetModo);
+  }
   debrid_definir_chave_local("realdebrid", "");
+
   // The profile row opens the profile sheet; Back closes it and keeps the row.
   focarOpcao(AJ_PERFIL_ATIVO); key(SDLK_RETURN); assert(pfTela == PF_MENU);
   key(SDLK_ESCAPE); assert(!pfTela && focoOp == AJ_PERFIL_ATIVO && triIlha == TRI_LISTA);
@@ -95,7 +195,7 @@ int main(void) {
   // "Restaurar tudo" goes through the batch review before anything changes.
   memcpy(valor, before, sizeof before); valor[AJ_QUALIDADE] = 3; valor[AJ_GPU_EFEITOS] = 1; assert(gravar());
   triIniciar(); triIlha = TRI_CHIPS; triChip = TRI_C_DIF; key(SDLK_RETURN);
-  assert(triUtil == TRI_U_DIF && uxNDifs >= 2 && uxIndice == 1);
+  assert(triUtil == TRI_U_DIF && uxNDifs >= 2 && uxIndice == 1 && triProfundidade() == 1);
   { int n = uxNDifs; key(SDLK_DOWN); for (int i = 1; i < n; i++) key(SDLK_DOWN); assert(triAcao == 1); }
   { int q = valor[AJ_QUALIDADE]; key(SDLK_RETURN); assert(triUtil == TRI_U_REVISAO && rvN == uxNDifs && valor[AJ_QUALIDADE] == q); }
   key(SDLK_RIGHT); assert(triAcao == 2); key(SDLK_RETURN); assert(triUtil == TRI_U_DIF && valor[AJ_QUALIDADE] == 3);
@@ -108,6 +208,8 @@ int main(void) {
   key(SDLK_ESCAPE); assert(!triUtil && triIlha == TRI_CHIPS && triChip == TRI_C_DIF && uxIndice >= 2);
   // Presets: OK previews, Manter keeps, Aplicar applies; a saved preset round-trips.
   triChip = TRI_C_PRESETS; key(SDLK_RETURN); assert(triUtil == TRI_U_PRESETS && triLinha == 0);
+  // Utility route is 1 level deep even after visiting a deeper section.
+  assert(triProfundidade() == 1);
   valor[AJ_DET_BLUR_NAO_VISTOS] = 1; valor[AJ_PAUSA_ELENCO] = 1; valor[AJ_HERO_TRAILER] = 1;
   key(SDLK_DOWN); key(SDLK_DOWN); assert(triLinha == 2);
   key(SDLK_RETURN); assert(triUtil == TRI_U_REVISAO && rvN == 3 && triUtilVolta == TRI_U_PRESETS);
@@ -122,13 +224,32 @@ int main(void) {
   // The tour chip opens the tour; leaving it returns to the chip.
   triChip = TRI_C_TOUR; key(SDLK_RETURN); assert(tourAberto);
   tourSair(); assert(!tourAberto && triIlha == TRI_CHIPS && triChip == TRI_C_TOUR);
-  // Parental: the last entry of the sections island, with its own rows.
-  triIniciar(); triSecFoco = nSecoes; key(SDLK_RETURN);
-  assert(triUtil == TRI_U_PARENTAL && triIlha == TRI_LISTA);
+
+  // Parental + Wave 1: TRI_P_REMOVER_PIN hidden when no PIN is defined, shown when PIN exists.
+  triIniciar();
+  assert(!admin_perfil_pin_definido(perfis_ativo()) && !triParentalVisivel(TRI_P_REMOVER_PIN));
+  triSecFoco = nSecoes; key(SDLK_RETURN);
+  assert(triUtil == TRI_U_PARENTAL && triIlha == TRI_LISTA && triLinha == TRI_P_INFANTIL);
+  key(SDLK_DOWN); assert(triLinha == TRI_P_TRAVAR);
+  key(SDLK_DOWN); assert(triLinha == TRI_P_PIN);
+  key(SDLK_DOWN); assert(triLinha == TRI_P_TEMPO);   // TRI_P_REMOVER_PIN skipped!
   for (int i = 0; i < TRI_P_N + 2; i++) key(SDLK_DOWN); assert(triLinha == TRI_P_N - 1);
+  assert(admin_perfil_pin_definir(perfis_ativo(), "4826"));
+  assert(triParentalVisivel(TRI_P_REMOVER_PIN));
+  triLinha = TRI_P_PIN; key(SDLK_DOWN); assert(triLinha == TRI_P_REMOVER_PIN);
+  admin_perfil_pin_remover(perfis_ativo());
   key(SDLK_ESCAPE); assert(!triUtil && triIlha == TRI_SECOES && triSecFoco == nSecoes);
+
+  // Wave 3: Ordered inline controls vs nominal lists, and signed offsets centered at 0.5.
+  assert(!ajOrdenada(AJ_IDIOMA) && !ajOrdenada(AJ_AUD_LINGUA) && !ajOrdenada(AJ_FONTE_UI));
+  assert(!ajOrdenada(AJ_VIDRO_FOSCO) && !ajOrdenada(AJ_TELA_ABERTURA) && ajOrdenada(AJ_LARGURA_DP));
+  assert(ajOrdenada(AJ_LEG1_OPACIDADE) && ajOrdenada(AJ_ESCALA_TEXTO) && ajOrdenada(AJ_TAMANHO_AJUSTES));
+  assert(ajAssinado(AJ_LEG1_ATRASO) && fabsf(ajFracao(AJ_LEG1_ATRASO, 0) - 0.5f) < 1e-4f);
+  assert(ajAssinado(AJ_LEG2_ATRASO) && fabsf(ajFracao(AJ_LEG2_ATRASO, 0) - 0.5f) < 1e-4f);
+  assert(ajAssinado(AJ_AUDIO_OFFSET) && fabsf(ajFracao(AJ_AUDIO_OFFSET, 0) - 0.5f) < 1e-4f);
+
   // Values other than the ones this test touched are untouched.
   memcpy(valor, before, sizeof before);
-  puts("PASS: three-island Settings: routes, reachability, review/undo, presets, parental");
+  puts("PASS: three-island Settings: routes, reachability, review/undo, presets, parental, Waves 1-3");
   return 0;
 }

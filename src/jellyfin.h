@@ -251,6 +251,14 @@ _Static_assert(JF_SELECAO_MAX >= JF_FIL_MAX * 33 + 1, "every library can be sele
 #define JF_POR_FILEIRA 24
 #define JF_ITENS_MAX (6 * JF_POR_FILEIRA)
 unsigned jellyfin_fileiras_versao(void);
+// Sequence of finished library refreshes ("Testar conexao"); *ultimoOk gets
+// whether the last one succeeded. Compare the value before and after a reload.
+unsigned jellyfin_bibliotecas_probe(int *ultimoOk);
+// "Testar conexao" per click: queues one tagged library refresh and returns its
+// id (0 when not connected). _estado: 0 pending, 1 finished (*ok = succeeded);
+// a background refresh in flight never answers for the click.
+unsigned jellyfin_testar_bibliotecas(void);
+int jellyfin_teste_bibliotecas_estado(unsigned id, int *ok);
 int  jellyfin_fileiras_copiar(CatItem *itens, int maxItens, CatFileira *fils,
                               int maxFils, int *nItens);
 int  jellyfin_chave_fileira(const char *chave);   // "jellyfin_<lib>"
@@ -321,6 +329,9 @@ int  jellyfin_consultar(const char *id, const char *tipo, const char *titulo, in
   void P##_cancelar_entrada(void);                                                       \
   void P##_recarregar_bibliotecas(void);                                                 \
   unsigned P##_fileiras_versao(void);                                                    \
+  unsigned P##_bibliotecas_probe(int *ultimoOk);                                         \
+  unsigned P##_testar_bibliotecas(void);                                                 \
+  int P##_teste_bibliotecas_estado(unsigned id, int *ok);                                \
   int P##_chave_fileira(const char *chave);                                              \
   int P##_pagina(const char *chave, int inicio, int limite, CatItem *out, int max, int *total, int *raw); \
   int P##_atividade(const char *modo, CatItem *out, int max);                              \
