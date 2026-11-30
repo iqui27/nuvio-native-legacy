@@ -17,9 +17,10 @@ SRV_TOKEN = "plexsrv-token-0001"
 PIN_ID = 123456
 PORT = [0]
 
-lock = threading.Lock()
+lock = threading.RLock()
 state = {"polls": 0, "total_polls": 0, "events": [], "pins": 0, "sections_hits": 0, "probe_hits": 0,
          "decisions": 0, "refuse": set(), "incr": 0, "leaves": 0,
+         "played": {}, "updated": {}, "fail_played": False, "extra_sections": 0,
          # /control/sections?slow=S&fail=CODE&n=N: the NEXT section list waits S s; the next N
          # answer CODE instead (state read on arrival, before the wait).
          "sections_slow": 0.0, "sections_fail": 0, "sections_fail_n": 0}
@@ -32,7 +33,8 @@ MOVIES = [
      "rating": 7.8, "contentRating": "R", "duration": 7200000, "viewOffset": 3600000,
      "thumb": "/library/metadata/101/thumb/17", "art": "/library/metadata/101/art/17",
      "Genre": [{"tag": "Drama"}, {"tag": "Thriller"}],
-     "updatedAt": 1700000101, "Media": [{"id": 1, "videoResolution": "1080", "container": "mkv"}],
+     "updatedAt": 1700000101, "Media": [{"id": 1, "videoResolution": "1080", "container": "mkv",
+                                          "Part": [{"Stream": [{"streamType": 1, "colorTrc": "smpte2084"}]}]}],
      # watched without lastViewedAt — the "unknown timestamp" case of #617
      "viewCount": 1,
      "Guid": [{"id": "imdb://tt0000101"}, {"id": "tmdb://5101"}, {"id": "tvdb://301"}]},
@@ -82,6 +84,21 @@ def media_for(rk):
                    "Stream": [{"id": 5, "streamType": 1, "codec": "hevc"},
                               {"id": 6, "streamType": 2, "codec": "dca", "channels": 8, "selected": True}]}]},
     ]}
+
+
+def with_state(it):
+    d = dict(it)
+    rk = d.get("ratingKey", "")
+    with lock:
+        if rk in state["played"]:
+            v = state["played"][rk]
+            if v:
+                d["viewCount"] = v
+            else:
+                d.pop("viewCount", None)
+        if rk in state["updated"]:
+            d["updatedAt"] = state["updated"][rk]
+    return d
 
 
 def container(items, total=None):
@@ -140,8 +157,19 @@ class Handler(BaseHTTPRequestHandler):
                 with lock:
                     state["refuse"] = set(int(x) for x in q.get("media", [""])[0].split(",") if x)
                 return self.reply(200, {})
+            if p == "/control/played":
+                with lock:
+                    if "fail" in q:
+                        state["fail_played"] = q["fail"][0] != "0"
+                    if "rk" in q:
+                        rk = q["rk"][0]
+                        state["played"][rk] = int(q.get("v", ["0"])[0])
+                        if "updated" in q:
+                            state["updated"][rk] = int(q["updated"][0])
+                return self.reply(200, {})
             if p == "/control/sections":
                 with lock:
+                    state["extra_sections"] = int(q.get("n", ["0"])[0])
                     if "slow" in q:
                         state["sections_slow"] = float(q["slow"][0])
                     if "fail" in q:
@@ -202,6 +230,7 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/library/sections":
             with lock:
                 state["sections_hits"] += 1
+                n_extra = state["extra_sections"]
                 slow = state["sections_slow"]
                 state["sections_slow"] = 0.0
                 fail = state["sections_fail"] if state["sections_fail_n"] > 0 else 0
@@ -211,10 +240,13 @@ class Handler(BaseHTTPRequestHandler):
                 time.sleep(slow)
             if fail:
                 return self.reply(fail)
-            return self.reply(200, {"MediaContainer": {"size": 3, "Directory": [
+            dirs = [
                 {"key": "1", "type": "movie", "title": "Movies"},
-                {"key": "2", "type": "show", "title": "TV Shows"},
-                {"key": "3", "type": "artist", "title": "Music"}]}})
+                {"key": "2", "type": "show", "title": "Shows"},
+                {"key": "3", "type": "artist", "title": "Music"}]
+            for i in range(n_extra):
+                dirs.append({"key": str(10 + i), "type": "movie", "title": "Extra %d" % i})
+            return self.reply(200, {"MediaContainer": {"size": len(dirs), "Directory": dirs}})
         if p == "/library/onDeck":
             with lock:
                 state["ondeck_hits"] += 1
@@ -223,6 +255,7 @@ class Handler(BaseHTTPRequestHandler):
             if slow:
                 time.sleep(slow)
             return self.reply(404)
+
         if p in ("/library/all", "/playlists"):
             kind = "collection" if p == "/library/all" else "playlist"
             return self.reply(200, self.page([{"ratingKey": "4001" if kind == "collection" else "5001",
@@ -237,15 +270,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, self.page(MOVIES, q))
         if p == "/library/sections/2/all":
             return self.reply(200, self.page(SHOWS, q))
+        if p.startswith("/library/sections/") and p.endswith("/all"):
+            sec = p.split("/")[3]
+            with lock:
+                n_extra = state["extra_sections"]
+            if sec.isdigit() and 10 <= int(sec) < 10 + n_extra:
+                return self.reply(200, self.page(MOVIES[:1], q))
         if p == "/library/metadata/201/allLeaves":
             with lock:
                 state["leaves"] += 1
-            return self.reply(200, container(EPISODES))
+            return self.reply(200, container([with_state(e) for e in EPISODES]))
         if p.startswith("/library/metadata/"):
             rk = p.rsplit("/", 1)[1]
             for it in MOVIES + SHOWS + EPISODES:
                 if it["ratingKey"] == rk:
-                    d = dict(it)
+                    d = with_state(it)
                     if it["type"] in ("movie", "episode"):
                         d.update(media_for(rk))
                     d["Role"] = [{"tag": "Actor One", "role": "Lead", "thumb": "https://image.example/a.jpg"},
@@ -257,6 +296,19 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 state["events"].append({"state": q.get("state", [""])[0], "time": q.get("time", [""])[0],
                                         "rk": q.get("ratingKey", [""])[0], "dur": q.get("duration", [""])[0]})
+            return self.reply(200, {})
+        if p in ("/:/scrobble", "/:/unscrobble"):
+            if q.get("identifier", [""])[0] != "com.plexapp.plugins.library":
+                return self.reply(400)
+            rk = q.get("key", [""])[0]
+            if not rk:
+                return self.reply(400)
+            with lock:
+                if state["fail_played"]:
+                    return self.reply(503)
+                v = 1 if p == "/:/scrobble" else 0
+                state["played"][rk] = v
+                state["events"].append({"state": "scrobble" if v else "unscrobble", "rk": rk})
             return self.reply(200, {})
         if p == "/video/:/transcode/universal/decision":
             # The profile must come in the header, and the item by path.
@@ -282,6 +334,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(404)
 
     def page(self, items, q):
+        items = [with_state(x) for x in items]
         if "updatedAt>>" in q:
             since = int(q["updatedAt>>"][0])
             items = [x for x in items if x.get("updatedAt", 0) > since]

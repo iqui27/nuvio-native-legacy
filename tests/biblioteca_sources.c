@@ -63,7 +63,7 @@ int main(int argc, char **argv) {
   biblioteca_origens_servidores(rows, biblioteca_servidor_filtrar);
   biblioteca_servidores_contem(contains);
   reset_picker(MODO_PARAVER); shot(argv[1], "library-closed");
-  CHECK(nCelulas == 7, "All must include every source, independently of save destination");
+  CHECK(nCelulas == 4, "Watchlist stays separate from server library until filtered");
   key(SDLK_RETURN); shot(argv[1], "library-open");
   CHECK(origensAbertas, "Sources opens");
   key(SDLK_DOWN); CHECK(focoOrigem, "Down enters picker after drawing");
@@ -91,7 +91,7 @@ int main(int argc, char **argv) {
       for (int n = 0; n < source; n++) key(SDLK_DOWN);
       key(SDLK_RETURN);
       CHECK(!origensAbertas && !focoOrigem && focoBotaoOrig && !sair, "Selecting a source closes picker and restores button");
-      int expected[] = {7, 1, 2, 2, 1, 1, 1, 1};
+      int expected[] = {m == MODO_PARAVER ? 4 : 7, 1, 2, 2, 1, 1, 1, 1};
       CHECK(nCelulas == expected[source], "Selected source filters real grid, including duplicate memberships");
       CHECK(source >= BIB_N_ORIG || contaOrigem[source] == expected[source], "Source counts match each provider, including duplicate memberships");
       if (m == MODO_PARAVER && source == 1) shot(argv[1], "library-selected");
