@@ -388,7 +388,8 @@ def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome
         ctx = ctx_fn(scan, m.start())
         ctx_original = ctx_fn(sem_comentarios(txt), m.start())
         if (re_desenho.search(ctx) or re_nao_e_tela.search(ctx)
-                or RE_TAG_DIAGNOSTICO.search(ctx_original)):
+                or dentro_chamada_busca_ux(ctx)
+                or RE_TAGS_NAO_E_TELA.search(ctx_original)):
             continue
         ln = linha_de(m.start())
         if f"{nome_arq}:{ln}" in IGNORAR_FUNCAO:
@@ -416,7 +417,7 @@ NAO_E_TELA = ("printf", "fprintf", "puts", "fputs", "perror", "marco",
               # JNI method names (miniatura_android.c "tela"), never UI copy.
               "GetStaticMethodID", "GetMethodID",
               # logrede.c: log filter terms and LAN browser page, never TV UI.
-              '"[fonte", "[voltafonte"', '"[abrir-diag]"', '"[tocar-diag]"',
+              '"[fonte', '"[voltafonte', '"[abrir-diag]"', '"[tocar-diag]"',
               "static const char PAGINA[]",
               "idioma_registrar", "assert", "_Static_assert",
               "EM_ASM", "MAIN_THREAD",
@@ -434,6 +435,11 @@ NAO_E_TELA = ("printf", "fprintf", "puts", "fputs", "perror", "marco",
               # resposta do servidor, nao rotulo.
               "objeto(")
 
+# Indice e matching de busca em Ajustes (ajustes_ux_dados.inc): nunca texto
+# desenhado. Eles nao entram em NAO_E_TELA porque uma isencao por contexto
+# simples tambem esconderia um rotulo sob `if (uxContem(...))` sem chaves.
+BUSCA_UX_SEM_TELA = {"uxIndiceAcrescentar", "uxContem"}
+
 RE_DESENHO = re.compile(
     r"(?<![A-Za-z0-9_])(" + "|".join(DESENHO) + r")\s*\(")
 
@@ -446,9 +452,22 @@ RE_I18N = re.compile(r"(?<![A-Za-z0-9_])i18n\s*\(\s*$")
 # não transforma o literal em formato.
 RE_CAMPO_NOVIDADES = re.compile(r"\.(?:grupo|nome|frase|subtitulo)\s*=\s*$")
 
+def padrao_nao_e_tela(f):
+    """Isenção escapada; literais C podem ter prefixo de codificação."""
+    corpo = re.escape(f)
+    if f.startswith('"'):
+        return r"(?:u8|[uUL])?" + corpo
+    return corpo
+
+
 RE_NAO_E_TELA = re.compile(
-    r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(f) for f in NAO_E_TELA) + r")")
-RE_TAG_DIAGNOSTICO = re.compile(r"\"(?:\[abrir-diag\]|\[tocar-diag\])\"")
+    r"(?<![A-Za-z0-9_])(" + "|".join(padrao_nao_e_tela(f) for f in NAO_E_TELA) + r")")
+# As isenções que dependem do texto literal precisam valer igual nas duas
+# passagens: a varredura de literais e a de funções de rótulo. Deriva a lista
+# de NAO_E_TELA para não haver um subconjunto paralelo para esquecer.
+TAGS_NAO_E_TELA = tuple(f for f in NAO_E_TELA if f.startswith('"'))
+RE_TAGS_NAO_E_TELA = re.compile(
+    r"(?<![A-Za-z0-9_])(" + "|".join(padrao_nao_e_tela(f) for f in TAGS_NAO_E_TELA) + r")")
 
 # CABECALHO DE HTTP NAO E TELA, e a forma dele e inconfundivel: "Nome: valor",
 # com o nome em ASCII e hifen. Foi preciso porque a heuristica de portugues casa
@@ -568,6 +587,29 @@ def contexto(txt, i, cortes=None):
     base = txt[j:i]
     k = sem_literais(sem_comentarios(base)).rfind("return")
     return sem_comentarios(base[k:] if k >= 0 else base)
+
+
+def dentro_chamada_busca_ux(ctx):
+    """True quando o literal esta dentro de uxIndiceAcrescentar/uxContem.
+
+    A checagem usa parênteses abertos, não apenas o nome no contexto: em
+    `if (uxContem(...)) txt_linha(..., "rotulo")`, a chamada de busca já está
+    fechada quando o rótulo começa e não pode isentar esse literal.
+    """
+    scan = sem_literais(sem_comentarios(ctx))
+    pilha = []
+    for i, c in enumerate(scan):
+        if c == "(":
+            j = i - 1
+            while j >= 0 and scan[j].isspace():
+                j -= 1
+            fim = j + 1
+            while j >= 0 and (scan[j].isalnum() or scan[j] == "_"):
+                j -= 1
+            pilha.append(scan[j + 1:fim])
+        elif c == ")" and pilha:
+            pilha.pop()
+    return any(nome in BUSCA_UX_SEM_TELA for nome in pilha)
 
 # NAO E INTERFACE, conferido um a um. Cada entrada aqui e uma decisao, nao um
 # "nao sei o que e": sem esta lista a ferramenta nao pode virar teste, e sem
@@ -1208,7 +1250,7 @@ def varrer():
             # "snprintf", e foi assim que "A seguir" (posplay.c) — uma das
             # telas da foto do #12 — passou batido nesta propria ferramenta.
             # Todo texto montado com snprintf estava sendo descartado calado.
-            if RE_NAO_E_TELA.search(ctx):
+            if RE_NAO_E_TELA.search(ctx) or dentro_chamada_busca_ux(ctx):
                 continue
             if RE_CABECALHO_HTTP.match(s):
                 continue

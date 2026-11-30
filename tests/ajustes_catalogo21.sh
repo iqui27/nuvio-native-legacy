@@ -7,11 +7,19 @@ TMPDIR="${TMPDIR%/}"
 #   bash tests/ajustes_catalogo21.sh [ref]
 set -eu
 cd "$(dirname "$0")/.."
-ref="${1:-integracao/2.1}"
-if ! git rev-parse --verify -q "$ref^{commit}" >/dev/null; then
+ref="${1:-}"
+if [ -z "$ref" ]; then
+  if git rev-parse --verify -q "integracao/2.1^{commit}" >/dev/null 2>&1; then
+    ref="integracao/2.1"
+  elif git rev-parse --verify -q "lote21g/integracao/2.1^{commit}" >/dev/null 2>&1; then
+    ref="lote21g/integracao/2.1"
+  else
+    echo "SKIP: integracao/2.1 not in this clone"; exit 0
+  fi
+elif ! git rev-parse --verify -q "$ref^{commit}" >/dev/null 2>&1; then
   echo "SKIP: $ref not in this clone"; exit 0
 fi
-work="$(mktemp -d ${TMPDIR:-/tmp}/nuvio-catalogo21.XXXXXX)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-catalogo21.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 {
   git show "$ref:src/ajustes_ux_tela.inc" | grep -oE 'OPCA?\(AJ_[A-Z0-9_]*' | sed -E 's/OPCA?\(//'
@@ -49,9 +57,18 @@ for source in src/*.c src/dts/*.c; do
   case "$source" in src/main.c|src/ajustes.c) continue;; esac
   sources+=("$source")
 done
-cc "${sources[@]}" tests/ajustes_catalogo21.c -Isrc -I"$work" -o "$work/t" -DAJUSTES_TESTE \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
-  -Wno-deprecated-declarations -Wno-macro-redefined
+if [ "$(uname -s)" = Darwin ]; then
+  cc "${sources[@]}" tests/ajustes_catalogo21.c -Isrc -I"$work" -o "$work/t" -DAJUSTES_TESTE \
+    -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
+    -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+    -Wno-deprecated-declarations -Wno-macro-redefined
+else
+  cflags=$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)
+  libs=$(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)
+  objs=("${sources[@]}")
+  if [ -n "${NUVIO_TEST_OBJS:-}" ]; then objs=("$NUVIO_TEST_OBJS"/*.o); fi
+  ${CC:-gcc} "${objs[@]}" tests/ajustes_catalogo21.c -Isrc -I"$work" -Itests -o "$work/t" -DAJUSTES_TESTE \
+    -O1 -g -D_GNU_SOURCE $cflags $libs -lm -lpthread -ldl
+fi
 "$work/t" || fail=1
 exit $fail

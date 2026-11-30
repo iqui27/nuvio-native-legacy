@@ -426,4 +426,5 @@
   0, // Sessao pelo celular: acao, sem valor
   0, /* Nuvio Casa, use a helper: On */
   1, /* Nuvio Casa, help other TVs: Off */
+  0, /* Configurar um servidor · Guiado: acao */
   0, /* Remover kit de Home: acao */

@@ -49,6 +49,7 @@ static int pfEhAdmin(void) { return perfis_ativo() == perfis_principal(); }
 static int pfTravado(void) {
   return perfil_ajustes_travados(perfis_ativo()) && pfDesbloq != perfis_ativo();
 }
+static int pfBloqueado(void) { return pfTravado() || pfTela == PF_BLOQUEIO; }
 // 0 sem trava, 1 infantil, 2 infantil com ajustes travados (rotulo da lista).
 static int pfEstadoInfantil(int idx) {
   return perfil_infantil(idx) ? (perfil_ajustes_travados(idx) ? 2 : 1) : 0;
@@ -206,6 +207,7 @@ static void pfVigiar(void) {
     ajustes_edicao_encerrar();
     uxCancelar();
     if (guiaAberto) guiaFechar();
+    triBuscaAuthOp = -1; triBuscaAuthSub = 0; triSheetModo = 0;
     pfTela = PF_BLOQUEIO; pfFoco = 0;
   } else if (!pfTravado() && pfTela == PF_BLOQUEIO) pfFechar();
 }

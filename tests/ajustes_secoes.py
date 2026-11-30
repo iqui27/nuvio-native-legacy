@@ -19,7 +19,8 @@ catalogo = Path(args.catalogo).read_text(encoding="utf-8")
 enum = re.search(r"typedef enum \{(.*?)\n\} OpcaoId;", fonte, re.S)
 if not enum:
     sys.exit("FALHA: enum OpcaoId nao encontrado em " + args.fonte)
-corpo = re.sub(r"//[^\n]*", "", enum.group(1))
+corpo = re.sub(r"/\*.*?\*/", "", enum.group(1), flags=re.S)
+corpo = re.sub(r"//[^\n]*", "", corpo)
 corpo = re.sub(r"^\s*#[^\n]*", "", corpo, flags=re.M)  # #ifdef NV_ANDROID slots
 opcoes = [n.strip() for n in corpo.split(",") if n.strip() and n.strip() != "AJ_N"]
 # Retired from the screen on purpose; the enum slot stays (positional valor[]/CHAVE[]).
@@ -44,14 +45,27 @@ RETIRADAS = {
     "AJ_FALHA_RD_LIMITE", "AJ_FALHA_TB_LIMITE", "AJ_FALHA_PM_LIMITE", "AJ_FALHA_AD_LIMITE",
     "AJ_FILTRO_TAM_MAX", "AJ_FILTRO_GRUPOS",
     "AJ_BORDA_FOCO",  # 2.1: retired in favor of unified scale + elevation focus (#852)
+    # 2.1 (Bloco 11 Wave 2 / triForaDeTela): moved to global header chip or
+    # contextual service sheets / guided setup.
+    "AJ_AVANCADAS",
+    "AJ_DEBRID_RD_TESTAR", "AJ_DEBRID_TB_TESTAR", "AJ_DEBRID_PM_TESTAR", "AJ_DEBRID_AD_TESTAR",
+    "AJ_JF_SERVIDOR", "AJ_JF_SAIR",
+    "AJ_EM_SERVIDOR", "AJ_EM_SAIR",
+    "AJ_PX_SERVIDOR", "AJ_PX_SAIR",
 }
 opcoes = [op for op in opcoes if op not in RETIRADAS]
 
 tabela = re.search(r"static const Item TELA\[\] = \{(.*?)\n\};", catalogo, re.S)
 if not tabela:
     sys.exit("FALHA: static const Item TELA[] nao encontrado em " + args.catalogo)
-corpo_tela = re.sub(r"//[^\n]*", "", tabela.group(1))
-itens = re.findall(r'\b(SEC|GRP|ROT|OPC)A?\(\s*("(?:[^"\\]|\\.)*"|AJ_[A-Z_0-9]+)', corpo_tela)
+corpo_tela = re.sub(r"/\*.*?\*/", "", tabela.group(1), flags=re.S)
+corpo_tela = re.sub(r"//[^\n]*", "", corpo_tela)
+itens = []
+for m in re.finditer(
+    r'\b(SEC|GRP|ROT|OPC)A?\(\s*("(?:[^"\\]|\\.)*"|AJ_[A-Z_0-9]+)|\{\s*IT_OPC\s*,\s*(AJ_[A-Z_0-9]+)',
+    corpo_tela,
+):
+    itens.append((m.group(1), m.group(2)) if m.group(1) else ("OPC", m.group(3)))
 
 falhas = []
 if not itens:
