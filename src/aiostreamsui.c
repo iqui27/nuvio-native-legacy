@@ -408,6 +408,35 @@ static void qrAtual(void) {
   const char *ep = apiBase[0] ? apiBase : host;
   snprintf(configure, sizeof configure, "%s/stremio/configure", ep);
 }
+static int editSchemaSecretPath(const char *path) {
+  if (!path || strncmp(path, "presets.", 8)) return 0;
+  const char *idxP = path + 8;
+  char *end = NULL;
+  long idx = strtol(idxP, &end, 10);
+  if (!end || strncmp(end, ".options.", 9) != 0 || !end[9]) return 0;
+  const char *optId = end + 9;
+  const char *src = editState.draftJson ? editState.draftJson : editState.r0Json;
+  size_t len = editState.draftJson ? editState.draftLen : editState.r0Len;
+  if (!src || !len || !editState.statusCat || !editState.statusCat->loaded) return 0;
+  AioJsonArena a; AioJsonDoc d;
+  if (!aiojson_arena_init(&a, 256 * 1024)) return 0;
+  char type[64] = "";
+  if (aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root) {
+    char pp[64]; snprintf(pp, sizeof pp, "presets.%ld.type", idx);
+    aiojson_node_str(aiojson_path(d.root, pp), type, sizeof type);
+  }
+  aiojson_arena_free(&a);
+  if (!type[0]) return 0;
+  for (int i = 0; i < editState.statusCat->nPresets; i++) {
+    const AioMarketplacePreset *mp = &editState.statusCat->presets[i];
+    if (strcmp(mp->type, type)) continue;
+    for (int j = 0; j < mp->nOptions; j++) {
+      const AioPresetOption *op = &mp->options[j];
+      if (!strcmp(op->id, optId)) return op->secret || !strcmp(op->type, "password");
+    }
+  }
+  return 0;
+}
 static void editRefreshCache(void) {
   editState.cachedPendingCount = 0;
   editState.cachedDiffN = 0;
@@ -440,6 +469,12 @@ static void editRefreshCache(void) {
       for (int i = 0; i < editState.nTouched; i++) ptrs[i] = editState.touchedPaths[i];
       editState.cachedDiffN = aiojson_diff_paths(&editState.arena, &d0, &dD, ptrs, (size_t)editState.nTouched,
                                                  editState.cachedDiffs, AIO_EDIT_MAX_PATHS);
+      for (int i = 0; i < editState.cachedDiffN; i++) {
+        if (editSchemaSecretPath(editState.cachedDiffs[i].path)) {
+          snprintf(editState.cachedDiffs[i].before, sizeof editState.cachedDiffs[i].before, "***");
+          snprintf(editState.cachedDiffs[i].after, sizeof editState.cachedDiffs[i].after, "***");
+        }
+      }
       editState.cachedPendingCount = editState.cachedDiffN;
     }
   }
