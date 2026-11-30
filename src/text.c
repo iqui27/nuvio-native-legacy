@@ -2180,10 +2180,10 @@ static SDL_Surface *inclinar(SDL_Surface *src, SDL_Color cor) {
       Uint32 sa = o[x] >> 24, a0, a1;
       if (!sa) continue;
       a0 = (dd[x + i] >> 24) + ((sa * (Uint32)(256 - wf)) >> 8);
-      dd[x + i] = (dd[x + i] & 0xFFFFFFu) | (a0 > 255 ? 255u : a0) << 24;
+      dd[x + i] = (dd[x + i] & ((1u << 24) - 1u)) | (a0 > 255 ? 255u : a0) << 24;
       if (wf) {
         a1 = (dd[x + i + 1] >> 24) + ((sa * (Uint32)wf) >> 8);
-        dd[x + i + 1] = (dd[x + i + 1] & 0xFFFFFFu) | (a1 > 255 ? 255u : a1) << 24;
+        dd[x + i + 1] = (dd[x + i + 1] & ((1u << 24) - 1u)) | (a1 > 255 ? 255u : a1) << 24;
       }
     }
   }
