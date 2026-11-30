@@ -1,5 +1,5 @@
 // Reusa os fakes do diario/catalogo do teste de sinais. Inclui o modulo para
-// conferir o estado interno nas fronteiras de ENOMEM e o formato FS 2.
+// conferir o estado interno nas fronteiras de ENOMEM e o estado em disco.
 #define main farol_sinal_fixture_main
 #include "farol_sinal.c"
 #undef main
@@ -30,6 +30,60 @@ void *__wrap_realloc(void *p, size_t n) {
   return __real_realloc(p, n);
 }
 void farol_gosto_atualizado(void) { callbacks++; }
+
+static const char *const arquivosLote[] = {
+  "farol-gosto-p1.txt", "farol-sinal-p1.txt", "farol-fichas.bin",
+};
+static const char *falhaRename;
+static const CatItem *sinalConcorrente;
+static const CatItem *calibracaoConcorrente;
+static int falhaAbre, semHardLink, nPreparos, titulosDurante, nRenames, posFalhaRename;
+
+int __real_rename(const char *, const char *);
+int __real_link(const char *, const char *);
+FILE *__real_fopen(const char *, const char *);
+
+int __wrap_link(const char *origem, const char *destino) {
+  if (semHardLink) { errno = EOPNOTSUPP; return -1; }
+  return __real_link(origem, destino);
+}
+
+int __wrap_rename(const char *origem, const char *destino) {
+  const char *nome = strrchr(destino, '/');
+  if (falhaRename && strstr(origem, ".tmp.") && ++nRenames == posFalhaRename) {
+    OK(nome && !strcmp(nome + 1, falhaRename), "ordem de publicacao do lote");
+    falhaRename = NULL;
+    errno = EIO;
+    return -1;
+  }
+  return __real_rename(origem, destino);
+}
+
+static void *enviaSinal(void *item) {
+  titulosDurante = (int)titulosModelo();
+  farolsinal_mais_assim(item);
+  return NULL;
+}
+
+FILE *__wrap_fopen(const char *cam, const char *modo) {
+  if (strstr(cam, "/farol-gosto-p1.txt.tmp.") && modo[0] == 'w') {
+    nPreparos++;
+    if (calibracaoConcorrente) {
+      const CatItem *itens = calibracaoConcorrente;
+      calibracaoConcorrente = NULL;
+      OK(farolsinal_calibrar_cinco(1, 0, itens, 5), "publica calibracao com flush em voo");
+    }
+    if (sinalConcorrente) {
+      pthread_t fio;
+      const CatItem *item = sinalConcorrente;
+      sinalConcorrente = NULL;
+      OK(!pthread_create(&fio, NULL, enviaSinal, (void *)item), "inicia sinal concorrente");
+      OK(!pthread_join(fio, NULL), "aguarda sinal concorrente durante a E/S");
+      if (falhaAbre) { errno = EIO; return NULL; }
+    }
+  }
+  return __real_fopen(cam, modo);
+}
 
 static void ficha(int tmdb, int genero) {
   FarolFicha f = {0};
@@ -74,6 +128,16 @@ static void confereArquivo(const char *nome, const unsigned char *antes, size_t 
   free(atual);
 }
 
+static void confereLimpezaLote(void) {
+  DIR *dir = opendir(T_dir);
+  OK(dir, "abre pasta do lote");
+  struct dirent *de;
+  while ((de = readdir(dir)))
+    OK(!strstr(de->d_name, ".tmp.") && !strstr(de->d_name, ".bak."),
+       "gravacao atomica deixou temporario ou backup");
+  closedir(dir);
+}
+
 static void escolhas(CatItem itens[5]) {
   for (int i = 0; i < 5; i++) {
     CatItem *it = &itens[i];
@@ -83,6 +147,146 @@ static void escolhas(CatItem itens[5]) {
     strcpy(it->genero, "Acao");
     strcpy(it->meta, "2010 · 2h");
     it->tmdb = 21000 + i;
+  }
+}
+
+static void escreveEstado(const char *nome, const char *texto) {
+  char cam[640];
+  snprintf(cam, sizeof cam, "%s/%s", T_dir, nome);
+  FILE *f = fopen(cam, "w");
+  OK(f && fputs(texto, f) >= 0 && !fclose(f), "grava fixture de estado");
+}
+
+static void fs2Legado(int metadados) {
+  OK(!S.estadoFalhou && S.nCred == 510, "FS 2 da base perdeu creditos na carga");
+  OK(S.cred[0].kind == K_NOTA && S.cred[0].orig == (metadados ? FSIN_ORIG_SIMKL : 0) &&
+     S.cred[0].nota == (metadados ? 8 : 0) && S.cred[0].aplicado == 512 && !S.cred[0].semData &&
+     peso(FG_DIM_GENERO, genDrama) == 2405, "FS 2 da base perdeu metadados ou pesos");
+  FarolNotaSync notas[511] = {0};
+  historico(notas, 511);
+  OK(farolsinal_importar_notas(1, 0, &notas[510], 1) && S.nCred == 511 &&
+     titulosModelo() == 511, "FS 2 da base bloqueou nova importacao");
+  size_t n;
+  unsigned char *estado = le(arquivosLote[1], &n);
+  OK(n >= 5 && !memcmp(estado, "FS 3 ", 5), "FS 2 da base nao migrou para FS 3");
+  free(estado);
+}
+
+static void trocaPerfilAlias(void) {
+  escreveEstado(arquivosLote[1], "FS 2 1 1 0 0\np 100 1 1 1 1 512 3 0 0 0 0 0 tt1\n"
+                               "a 10 20\nz 1 0 0 0 1 0\n");
+  farolsinal_iniciar();
+  OK(!S.estadoFalhou && S.nAli == 1 && aliasPara(10) == 20, "carrega alias do perfil 1");
+  OK(S.nPed == 1, "carrega busca pendente do perfil 1");
+  for (int versao = 2; versao <= 3; versao++) {
+    char estado[80];
+    snprintf(estado, sizeof estado, "FS %d 2 1 0 0\na 30 40\nz 0 0 0 0 1 0\n", versao);
+    escreveEstado("farol-sinal-p2.txt", estado);
+    T_perfil = 2;
+    farolsinal_iniciar();
+    OK(S.perfil == 2 && !S.estadoFalhou && S.nAli == 1 && aliasPara(30) == 40 &&
+       aliasPara(10) == 10, "troca manteve alias de outro perfil ou rejeitou estado valido");
+    OK(S.nPed == 0, "troca manteve busca pendente de outro perfil");
+    OK(farolsinal_importacao_pode(2, FSIN_ORIG_SIMKL, 1, NULL, 0, NULL),
+       "troca de perfil bloqueou importacao");
+    T_perfil = 1;
+    farolsinal_iniciar();
+  }
+}
+
+static void normalizarComprimento(void) {
+  char id[64];
+  int cap10 = normalizarObraId("tmdb:1000:1:2", id, 10);
+  int cap13 = normalizarObraId("tmdb:1000:1:2", id, 13);
+  OK(!cap10 && !cap13, "normalizacao aceitou token bruto maior que cap - 1");
+  OK(normalizarObraId("tmdb:1000:1:2", id, 14) && !strcmp(id, "tmdb:1000"),
+     "normalizacao perdeu token bruto que cabe em cap");
+}
+
+static void prepara510(void) {
+  FarolNotaSync notas[510] = {0};
+  historico(notas, 510);
+  OK(farolsinal_importar_notas(1, 0, notas, 510) && S.nCred == 510 &&
+     titulosModelo() == 510, "prepara 510 notas");
+}
+
+static void atomicaGrava(const char *fase) {
+  int indice = strstr(fase, "estado") ? 1 : 2;
+  const char *nome = arquivosLote[indice];
+  char cam[640], salvo[640];
+  CatItem itens[5];
+  size_t n[3];
+  unsigned char *antes[3];
+  escolhas(itens);
+  for (int i = 0; i < 3; i++) antes[i] = le(arquivosLote[i], &n[i]);
+  int diretorio = strstr(fase, "-diretorio") != NULL;
+  if (diretorio) {
+    snprintf(cam, sizeof cam, "%s/%s", T_dir, nome);
+    snprintf(salvo, sizeof salvo, "%s/%s.original", T_dir, nome);
+    OK(!rename(cam, salvo) && !mkdir(cam, 0700), "obstrui destino com diretorio");
+  } else {
+    falhaRename = nome;
+    posFalhaRename = indice + 1;
+    nRenames = 0;
+    semHardLink = indice == 2;
+  }
+  OK(!farolsinal_calibrar_cinco(1, 0, itens, 5), "calibracao aceitou falha de gravacao");
+  semHardLink = 0;
+  if (diretorio)
+    OK(!rmdir(cam) && !rename(salvo, cam), "recoloca arquivo apos desfazer obstrucao");
+  OK(!falhaRename && S.nCred == 510 && titulosModelo() == 510 && !callbacks,
+     "falha de gravacao deixou calibracao parcial em RAM");
+  for (int i = 0; i < 3; i++) {
+    confereArquivo(arquivosLote[i], antes[i], n[i]);
+    free(antes[i]);
+  }
+  confereLimpezaLote();
+}
+
+static uint64_t hbConcorrente(void) { return hDom("tt9900000", K_MAIS, 0); }
+
+static const CatItem *preparaSinalConcorrente(void) {
+  return &C_it[cat_add("tt9900000", "movie", 22000, "Acao", "Sinal concorrente")];
+}
+
+static void atomicaConcorrente(int falha) {
+  CatItem itens[5];
+  escolhas(itens);
+  sinalConcorrente = preparaSinalConcorrente();
+  falhaAbre = falha;
+  nPreparos = 0;
+  OK(farolsinal_calibrar_cinco(1, 0, itens, 5) == !falha, "retorno da calibracao concorrente");
+  OK(achaHb(hbConcorrente()) >= 0, "rollback descartou o sinal aceito durante a E/S");
+  OK(callbacks == !falha && S.nCred == (falha ? 511 : 516) &&
+     titulosModelo() == (unsigned)(falha ? 511 : 516), "calibracao parcial com sinal concorrente");
+  OK(titulosDurante == 510, "calibracao especulativa visivel ao sinal durante a E/S");
+  OK(falha || nPreparos == 2, "calibracao nao refez o lote apos a mutacao concorrente");
+  confereLimpezaLote();
+  if (falha) farolsinal_gravar();
+  // A proxima invocacao abre o disco anterior ao flush de farolsinal_sair().
+}
+
+static void flushAntigo(void) {
+  CatItem itens[5];
+  escolhas(itens);
+  farolsinal_mais_assim(preparaSinalConcorrente());
+  S.largadaVarrida = 1; S.diaFrio = 0; S.ultGrav = 0;
+  calibracaoConcorrente = itens;
+  trabFatia();
+  OK(!calibracaoConcorrente && S.nCred == 516 && titulosModelo() == 516 && callbacks == 1,
+     "flush antigo bloqueou calibracao");
+  confereLimpezaLote();
+}
+
+static void confereReinicio(int n) {
+  OK(!S.estadoFalhou && S.nCred == n && titulosModelo() == (unsigned)n,
+     "reinicio perdeu titulos ou creditos apos gravacao atomica");
+  if (n != 510) OK(achaHb(hbConcorrente()) >= 0, "reinicio perdeu sinal concorrente");
+  if (n == 516) {
+    CatItem itens[5];
+    escolhas(itens);
+    for (int i = 0; i < 5; i++)
+      OK(achaHb(hDom(itens[i].imdb, K_MAIS, 1)) >= 0, "reinicio perdeu item da calibracao");
   }
 }
 
@@ -98,7 +302,7 @@ static void estadoRuim(int enomem) {
   historico(notas, 513);
   int importou = farolsinal_importar_notas(1, 0, notas, 513);
   uint32_t depois = titulosModelo();
-  fprintf(stderr, "FS 2 indisponivel: importar=%d, titulos=%u, Drama %d/%d, Acao %d/%d\n",
+  fprintf(stderr, "FS 3 indisponivel: importar=%d, titulos=%u, Drama %d/%d, Acao %d/%d\n",
           importou, depois, drama, peso(FG_DIM_GENERO, genDrama), acao, peso(FG_DIM_GENERO, genAcao));
   if (importou || depois != 513 || peso(FG_DIM_GENERO, genDrama) != drama ||
       peso(FG_DIM_GENERO, genAcao) != acao) {
@@ -262,7 +466,7 @@ static void atomica(const char *fase) {
     OK(rename(destino, anterior) == 0 && mkdir(destino, 0700) == 0,
        "prepara falha de gravacao");
   } else {
-    // A reserva do FS 2 com 515 creditos e 515 obras fica nessa faixa.
+    // A reserva do FS 3 com 515 creditos e 515 obras fica nessa faixa.
     falhaMallocTamanho = 130000; falhaMallocMax = 140000;
   }
   int ok = farolsinal_calibrar_cinco(1, 0, itens, 5);
@@ -288,8 +492,8 @@ static void volume(int comSemData) {
   char cam[640];
   snprintf(cam, sizeof cam, "%s/farol-sinal-p1.txt", T_dir);
   FILE *f = fopen(cam, "w");
-  OK(f != NULL, "abre fixture FS 2");
-  fprintf(f, "FS 2 1 1 0 0\n");
+  OK(f != NULL, "abre fixture FS 3");
+  fprintf(f, "FS 3 1 1 0 0\n");
   for (int i = 1; i <= 65536; i++) {
     if (i % 2)
       fprintf(f, "m 0 %d %d %d %d%s\n", i, i % 513, 1 + i % 2, 7 + i % 4,
@@ -303,12 +507,12 @@ static void volume(int comSemData) {
     }
   }
   fputs("z 0 66048 65536 0 0 0\n", f);
-  OK(fclose(f) == 0, "fecha fixture FS 2");
+  OK(fclose(f) == 0, "fecha fixture FS 3");
   clock_gettime(CLOCK_MONOTONIC, &ini);
   farolsinal_iniciar();
   clock_gettime(CLOCK_MONOTONIC, &fim);
   double ms = (fim.tv_sec - ini.tv_sec) * 1000.0 + (fim.tv_nsec - ini.tv_nsec) / 1e6;
-  fprintf(stderr, "FS 2: %d importados + %d locais em %.3f ms\n", S.nCred - S.nCredLoc, S.nCredLoc, ms);
+  fprintf(stderr, "FS 3: %d importados + %d locais em %.3f ms\n", S.nCred - S.nCredLoc, S.nCredLoc, ms);
   OK(S.nCred == 66048 && S.nCredLoc == 512, "perdeu creditos na carga");
   int j = 0;
   for (int i = 1; i <= 65536; i++) {
@@ -323,7 +527,7 @@ static void volume(int comSemData) {
     }
   }
 #ifdef FSIN_TESTE_TEMPO
-  OK(ms < 500.0, "carregamento excedeu 500 ms");
+  OK(ms < 200.0, "carregamento excedeu 200 ms");
 #endif
 }
 
@@ -331,14 +535,14 @@ static void indiceOpcional(void) {
   char cam[640];
   snprintf(cam, sizeof cam, "%s/farol-sinal-p1.txt", T_dir);
   FILE *f = fopen(cam, "w");
-  OK(f != NULL, "abre FS 2 intercalado");
-  fputs("FS 2 1 1 0 0\n", f);
+  OK(f != NULL, "abre FS 3 intercalado");
+  fputs("FS 3 1 1 0 0\n", f);
   for (int i = 1; i <= 40; i++)
     fprintf(f, "c %d %d %d %lld %d 512 3 %d\n", i, i, i, agoraTeste, i, K_NOTA);
   fputs("m 0 40 256 2 8 1\nm 0 41 -512 1 2 0\n", f);
   fprintf(f, "c 41 41 41 %lld 41 512 3 %d\n", agoraTeste, K_NOTA);
   fputs("z 0 41 2 0 0 0\n", f);
-  OK(fclose(f) == 0, "fecha FS 2 intercalado");
+  OK(fclose(f) == 0, "fecha FS 3 intercalado");
   falhaMallocTamanho = (128 + 41) * sizeof(int);
   farolsinal_iniciar();
   OK(!falhaMallocTamanho && S.nCred == 41 && !S.estadoFalhou, "ENOMEM no indice descartou o estado");
@@ -352,7 +556,7 @@ static void indiceOpcional(void) {
 static void estadoInvalido(const char *fase) {
   static const char *const rodapesInvalidos[] = {
     "", "z 0 1 0 0 0 0\n", "z 0 1 1 0 0 0\n\n", "z 0 1 1 0 0 0 extra\n",
-    "z 1 1 1 0 0 0\n", "z 4294967296 1 1 0 0 0\n",
+    "z 1 1 1 0 0 0\n", "z 4294967296 1 1 0 0 0\n", "z 0 1 1 0 0 0\no 1\n",
   };
   static const char *const sdInvalidos[] = {
     " 4294967297", " 2", "  1", "\t1", " 01", " 1 ", " 1 extra", " ",
@@ -361,16 +565,26 @@ static void estadoInvalido(const char *fase) {
   if (!strcmp(fase, "sd")) {
     for (size_t i = 0; i < sizeof sdInvalidos / sizeof *sdInvalidos; i++) {
       int n = snprintf(buf, sizeof buf,
-                       "FS 2 1 1 0 0\nc 1 1 1 1 1 512 3 %d\nm 0 1 -512 1 2%s\nz 0 1 1 0 0 0\n",
+                       "FS 3 1 1 0 0\nc 1 1 1 1 1 512 3 %d\nm 0 1 -512 1 2%s\nz 0 1 1 0 0 0\n",
                        K_NOTA, sdInvalidos[i]);
-      OK(!aplicaEstado(buf, (size_t)n), "FS 2 aceitou sd invalido");
+      OK(!aplicaEstado(buf, (size_t)n), "FS 3 aceitou sd invalido");
     }
   } else {
-    for (size_t i = 0; i < sizeof rodapesInvalidos / sizeof *rodapesInvalidos; i++) {
-      int n = snprintf(buf, sizeof buf, "FS 2 1 1 0 0\nc 1 1 1 1 1 512 3 %d\nm 0 1 -512 1 2\n%s",
-                       K_NOTA, rodapesInvalidos[i]);
-      OK(!aplicaEstado(buf, (size_t)n), "FS 2 aceitou rodape invalido");
+    for (int versao = 2; versao <= 3; versao++)
+      for (size_t i = versao == 2; i < sizeof rodapesInvalidos / sizeof *rodapesInvalidos; i++) {
+        int n = snprintf(buf, sizeof buf, "FS %d 1 1 0 0\nc 1 1 1 1 1 512 3 %d\nm 0 1 -512 1 2\n%s",
+                         versao, K_NOTA, rodapesInvalidos[i]);
+        OK(!aplicaEstado(buf, (size_t)n), "estado aceitou rodape invalido");
+      }
+    static const char registros[] = "c 1 1 1 1 1 512 3 0\nm 0 1 512 0 0\n"
+                                   "o 1\na 2 3\ni 1 2 3\nr 1\n";
+    for (const char *corte = strchr(registros, '\n'); corte; corte = strchr(corte + 1, '\n')) {
+      int n = snprintf(buf, sizeof buf, "FS 3 1 1 0 0\n%.*s",
+                       (int)(corte + 1 - registros), registros);
+      OK(!aplicaEstado(buf, (size_t)n), "FS 3 aceitou corte entre registros");
     }
+    int n = snprintf(buf, sizeof buf, "FS 3 1 1 0 0\nx 1\nz 0 0 0 0 0 0\n");
+    OK(!aplicaEstado(buf, (size_t)n), "FS 3 aceitou tag desconhecida");
   }
 }
 
@@ -394,7 +608,11 @@ int main(int argc, char **argv) {
   genComedia = (int32_t)mapa_hash_nome("Comedia");
   farolsinal_relogio(fakeS, fakeMs);
   farolsinal_pasta(T_dir);
-  if (!strcmp(fase, "volume") || !strcmp(fase, "volume-sem-data")) {
+  if (!strcmp(fase, "normalizar-comprimento")) {
+    normalizarComprimento();
+  } else if (!strcmp(fase, "troca-perfil-alias")) {
+    trocaPerfilAlias();
+  } else if (!strcmp(fase, "volume") || !strcmp(fase, "volume-sem-data")) {
     volume(!strcmp(fase, "volume-sem-data"));
   } else if (!strcmp(fase, "indice-opcional")) {
     indiceOpcional();
@@ -417,7 +635,19 @@ int main(int argc, char **argv) {
       OK(!falhaRealloc, "injecao de ENOMEM nao atingiu a carga");
       estadoRuim(!strcmp(fase, "estado-enomem"));
       return 0;
-    } else if (!strncmp(fase, "tmdb", 4)) tmdb(fase);
+    } else if (!strcmp(fase, "prepara-510")) prepara510();
+    else if (!strncmp(fase, "fs2-legado", 10)) fs2Legado(!strcmp(fase, "fs2-legado-meta"));
+    else if (!strncmp(fase, "atomica-grava-", 14)) {
+      atomicaGrava(fase);
+      return 0;
+    } else if (!strncmp(fase, "atomica-concorrente-", 20)) {
+      atomicaConcorrente(!strcmp(fase, "atomica-concorrente-falha"));
+      return 0;
+    } else if (!strcmp(fase, "flush-antigo")) {
+      flushAntigo();
+      return 0;
+    } else if (!strncmp(fase, "reinicio-", 9)) confereReinicio(atoi(fase + 9));
+    else if (!strncmp(fase, "tmdb", 4)) tmdb(fase);
     else if (!strcmp(fase, "sem-data") || !strcmp(fase, "datada")) notasDatadas(fase);
     else if (!strcmp(fase, "kitsu")) kitsu();
     else if (!strncmp(fase, "atomica", 7)) atomica(fase);

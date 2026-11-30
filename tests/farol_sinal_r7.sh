@@ -1,12 +1,15 @@
 #!/bin/bash
-# Regressao do FS 2. Cada invocacao do binario equivale a um reinicio.
+# Regressao do estado persistido. Cada invocacao do binario equivale a um reinicio.
 # SANITIZE=0 CC=gcc bash tests/farol_sinal_r7.sh volume mede o GCC -O1 puro.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 flags=()
-if [[ ${SANITIZE:-1} != 0 ]]; then
+if [[ ${SANITIZE:-1} == thread ]]; then
+  flags+=(-fsanitize=thread -fno-omit-frame-pointer)
+  export TSAN_OPTIONS="halt_on_error=1${TSAN_OPTIONS:+:$TSAN_OPTIONS}"
+elif [[ ${SANITIZE:-1} != 0 ]]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
   export ASAN_OPTIONS="detect_leaks=1${ASAN_OPTIONS:+:$ASAN_OPTIONS}"
   export UBSAN_OPTIONS="halt_on_error=1${UBSAN_OPTIONS:+:$UBSAN_OPTIONS}"
@@ -16,7 +19,8 @@ fi
 "${CC:-gcc}" "${flags[@]}" -Wall -Wextra -O1 -g -DNV_MAPA_PURO \
   -ffunction-sections -fdata-sections -Isrc tests/farol_sinal_r7.c \
   src/simkl.c src/farolgosto.c src/farolficha.c src/farolanel.c src/mapa.c src/js.c \
-  -Wl,--gc-sections,--wrap=realloc,--wrap=malloc -no-pie -lpthread -lm -o "$tmp/r7"
+  -Wl,--gc-sections,--wrap=realloc,--wrap=malloc,--wrap=fopen,--wrap=rename,--wrap=link \
+  -no-pie -lpthread -lm -o "$tmp/r7"
 
 run() { "$tmp/r7" "$1" "$tmp/$2"; }
 teste() {
@@ -45,14 +49,47 @@ teste() {
       run sem-data "$1"
       run datada "$1"
       ;;
-    atomica*|kitsu|sd|rodape|legado|indice-opcional|volume|volume-sem-data) run "$1" "$1" ;;
+    fs2-legado)
+      run prepara-510 "$1"
+      mkdir "$tmp/$1-meta"
+      cp "$tmp/$1/"* "$tmp/$1-meta/"
+      # A base 6f4de2b1b gravava os creditos sem metadados separados e sem rodape.
+      sed -i -e '1s/^FS [23] /FS 2 /' -e '/^[mz] /d' "$tmp/$1/farol-sinal-p1.txt"
+      sed -i -e '1s/^FS [23] /FS 2 /' -e '/^z /d' "$tmp/$1-meta/farol-sinal-p1.txt"
+      local falhou=0
+      run fs2-legado "$1" || falhou=1
+      run fs2-legado-meta "$1-meta" || falhou=1
+      return "$falhou"
+      ;;
+    atomica-grava-estado|atomica-grava-fichas)
+      run prepara-510 "$1"
+      mkdir "$tmp/$1-rename"
+      cp "$tmp/$1/"* "$tmp/$1-rename/"
+      local falhou=0
+      run "$1-diretorio" "$1" && run reinicio-510 "$1" || falhou=1
+      run "$1-rename" "$1-rename" && run reinicio-510 "$1-rename" || falhou=1
+      return "$falhou"
+      ;;
+    atomica-concorrente-*)
+      run prepara-510 "$1"
+      run "$1" "$1"
+      if [[ $1 == *-falha ]]; then run reinicio-511 "$1"; else run reinicio-516 "$1"; fi
+      ;;
+    flush-antigo)
+      run prepara-510 "$1"
+      run "$1" "$1"
+      run reinicio-516 "$1"
+      ;;
+    atomica*|kitsu|sd|rodape|legado|indice-opcional|volume|volume-sem-data|troca-perfil-alias|normalizar-comprimento) run "$1" "$1" ;;
     *) echo "Cenario desconhecido: $1" >&2; return 2 ;;
   esac
 }
 if (($# == 0)); then
   set -- estado-truncado estado-truncado-linha estado-enomem tmdb kitsu datada \
     atomica atomica-clone atomica-modelo atomica-estado atomica-fichas atomica-despejo atomica-grava \
-    indice-opcional sd rodape legado volume volume-sem-data
+    indice-opcional sd rodape legado volume volume-sem-data fs2-legado troca-perfil-alias \
+    atomica-grava-estado atomica-grava-fichas atomica-concorrente-falha atomica-concorrente-sucesso \
+    normalizar-comprimento flush-antigo
 fi
 ret=0
 # Cada caso roda em um processo com errexit proprio para registrar todas as falhas.

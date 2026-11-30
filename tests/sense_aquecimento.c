@@ -277,7 +277,7 @@ static void simklCreditosGravados(int total) {
   int n = 0, meta = 0;
   snprintf(cam, sizeof cam, "%s/farol-sinal-p1.txt", T_dir);
   FILE *f = fopen(cam, "r");
-  OK(f && fgets(linha, sizeof linha, f) && !strncmp(linha, "FS 2 ", 5), "estado FS 2");
+  OK(f && fgets(linha, sizeof linha, f) && !strncmp(linha, "FS 3 ", 5), "estado FS 3");
   while (fgets(linha, sizeof linha, f)) {
     unsigned long long id, eh;
     unsigned origem;
