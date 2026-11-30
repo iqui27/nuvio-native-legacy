@@ -3951,7 +3951,10 @@ static void *fioExtraCapturado(void *u) {
                                 cancelaConsultaCapturada, o->pai,
                                 avisoExtraCapturado, o, &o->fontes);
   debrid_contexto_sair();
-  if (o->n < 0 || (o->n > 0 && !o->fontes) || (!o->fontes && atomic_load(&o->avisos) == 0) ||
+  // Uma consulta extra que volta vazia e sem avisos e legimita (o provedor nao
+  // tem fontes extras para o titulo); nao marca incompleta, senao derruba a
+  // busca VOD inteira na guarda de extraIncompleta.
+  if (o->n < 0 || (o->n > 0 && !o->fontes) ||
       atomic_load(&o->pendentes) || cancelaConsultaCapturada(o->pai)) atomic_store(&o->incompleta, 1);
   for (int i = 0; o->fontes && i < o->n; i++) {
     int ordem = o->origem->ordem;
