@@ -9,6 +9,8 @@ export const TELAS_TV = new Set([
   "player",
   "serie",
   "sala",
+  "grupo",
+  "detalhe",
   "escolha",
   "pin",
   "infantil",
@@ -25,6 +27,10 @@ export const OPS_CMD = new Set([
   "salvar",
   "abrir_busca",
   "pedir_sala",
+  "grupo_votar",
+  "grupo_abrir_sala",
+  "resenha_atualizada",
+  "diario_atualizado",
 ]);
 
 const LIMITES_TV = {
@@ -73,6 +79,19 @@ function limparPoster(v) {
   return typeof v === "string" && /^https:\/\/[^\s"'()<>\\]+$/.test(v) ? v.slice(0, 512) : "";
 }
 
+function limparLinkLb(v) {
+  if (typeof v !== "string") return "";
+  const s = v.trim();
+  if (s.length > 200) return "";
+  if (
+    /^https:\/\/letterboxd\.com\/[A-Za-z0-9_-]{1,40}\/film\/[a-z0-9-]{1,100}\/(\d{1,4}\/)?$/i.test(s) ||
+    /^https:\/\/boxd\.it\/[A-Za-z0-9]{1,12}$/i.test(s)
+  ) {
+    return s;
+  }
+  return "";
+}
+
 function normPerfil(v) {
   if (Number.isInteger(v) && v >= 0) return v;
   if (typeof v === "string" && v.length > 0 && v.length <= 32) {
@@ -105,6 +124,16 @@ function estadoVazio() {
     salaCod: "",
     salaMembros: 0,
     salaMax: 0,
+    grupoCod: "",
+    grupoFase: "",
+    grupoVencedor: "",
+    grupoMembros: 0,
+    grupoProntos: 0,
+    resenhaImdb: "",
+    resenhaNota10: 0,
+    resenhaSpoiler: 0,
+    resenhaLinkLb: "",
+    diarioTotal: 0,
     legendas: [],
     audios: [],
     recentes: [],
@@ -580,7 +609,11 @@ export class TvLogica {
         nextNomeTv === prevNomeTv &&
         prevEstado.tela === telaRestrita &&
         !prevEstado.consulta &&
-        !prevEstado.titulo;
+        !prevEstado.titulo &&
+        !prevEstado.grupoCod &&
+        !prevEstado.grupoVencedor &&
+        !prevEstado.resenhaImdb &&
+        !prevEstado.diarioTotal;
       if (nadaMudou) return;
 
       s.geracao = nextGeracao;
@@ -613,6 +646,23 @@ export class TvLogica {
     const nextSalaMembros =
       src.salaMembros !== undefined ? int(src.salaMembros, 0, 32, prevEstado.salaMembros) : prevEstado.salaMembros;
     const nextSalaMax = src.salaMax !== undefined ? int(src.salaMax, 0, 32, prevEstado.salaMax) : prevEstado.salaMax;
+    const nextGrupoCod = src.grupoCod !== undefined ? txt(src.grupoCod, 16) : prevEstado.grupoCod;
+    const nextGrupoFase = src.grupoFase !== undefined ? txt(src.grupoFase, 16) : prevEstado.grupoFase;
+    const nextGrupoVencedor =
+      src.grupoVencedor !== undefined ? txt(src.grupoVencedor, 128) : prevEstado.grupoVencedor;
+    const nextGrupoMembros =
+      src.grupoMembros !== undefined ? int(src.grupoMembros, 0, 32, prevEstado.grupoMembros) : prevEstado.grupoMembros;
+    const nextGrupoProntos =
+      src.grupoProntos !== undefined ? int(src.grupoProntos, 0, 32, prevEstado.grupoProntos) : prevEstado.grupoProntos;
+    const nextResenhaImdb = src.resenhaImdb !== undefined ? txt(src.resenhaImdb, 32) : prevEstado.resenhaImdb;
+    const nextResenhaNota10 =
+      src.resenhaNota10 !== undefined ? int(src.resenhaNota10, 0, 10, prevEstado.resenhaNota10) : prevEstado.resenhaNota10;
+    const nextResenhaSpoiler =
+      src.resenhaSpoiler !== undefined ? bit(src.resenhaSpoiler) : prevEstado.resenhaSpoiler;
+    const nextResenhaLinkLb =
+      src.resenhaLinkLb !== undefined ? limparLinkLb(src.resenhaLinkLb) : prevEstado.resenhaLinkLb;
+    const nextDiarioTotal =
+      src.diarioTotal !== undefined ? int(src.diarioTotal, 0, 1000000, prevEstado.diarioTotal) : prevEstado.diarioTotal;
     const nextLegendas =
       src.legendas !== undefined ? listaTextos(src.legendas, 20, 48) : prevEstado.legendas;
     const nextAudios = src.audios !== undefined ? listaTextos(src.audios, 20, 48) : prevEstado.audios;
@@ -643,6 +693,16 @@ export class TvLogica {
       nextSalaCod !== prevEstado.salaCod ||
       nextSalaMembros !== prevEstado.salaMembros ||
       nextSalaMax !== prevEstado.salaMax ||
+      nextGrupoCod !== prevEstado.grupoCod ||
+      nextGrupoFase !== prevEstado.grupoFase ||
+      nextGrupoVencedor !== prevEstado.grupoVencedor ||
+      nextGrupoMembros !== prevEstado.grupoMembros ||
+      nextGrupoProntos !== prevEstado.grupoProntos ||
+      nextResenhaImdb !== prevEstado.resenhaImdb ||
+      nextResenhaNota10 !== prevEstado.resenhaNota10 ||
+      nextResenhaSpoiler !== prevEstado.resenhaSpoiler ||
+      nextResenhaLinkLb !== prevEstado.resenhaLinkLb ||
+      nextDiarioTotal !== prevEstado.diarioTotal ||
       JSON.stringify(nextLegendas) !== JSON.stringify(prevEstado.legendas) ||
       JSON.stringify(nextAudios) !== JSON.stringify(prevEstado.audios) ||
       JSON.stringify(nextRecentes) !== JSON.stringify(prevEstado.recentes) ||
@@ -685,6 +745,16 @@ export class TvLogica {
       salaCod: nextSalaCod,
       salaMembros: nextSalaMembros,
       salaMax: nextSalaMax,
+      grupoCod: nextGrupoCod,
+      grupoFase: nextGrupoFase,
+      grupoVencedor: nextGrupoVencedor,
+      grupoMembros: nextGrupoMembros,
+      grupoProntos: nextGrupoProntos,
+      resenhaImdb: nextResenhaImdb,
+      resenhaNota10: nextResenhaNota10,
+      resenhaSpoiler: nextResenhaSpoiler,
+      resenhaLinkLb: nextResenhaLinkLb,
+      diarioTotal: nextDiarioTotal,
       legendas: nextLegendas,
       audios: nextAudios,
       recentes: nextRecentes,
@@ -827,6 +897,34 @@ export class TvLogica {
       if (typeof m.imdb === "string" && m.imdb) cmd.imdb = txt(m.imdb, 32);
     } else if (m.op === "pedir_sala") {
       if (typeof m.salaId === "string" && m.salaId) cmd.salaId = txt(m.salaId, 64);
+    } else if (m.op === "grupo_votar") {
+      if (typeof m.codigo === "string" && m.codigo) cmd.codigo = txt(m.codigo, 16);
+      if (typeof m.cartaId === "string" && m.cartaId) cmd.cartaId = txt(m.cartaId, 64);
+      if (typeof m.imdb === "string" && m.imdb) cmd.imdb = txt(m.imdb, 32);
+      if (Number.isFinite(m.voto)) cmd.voto = int(m.voto, -1, 2, 0);
+      else if (typeof m.voto === "string" && m.voto) cmd.voto = txt(m.voto, 16);
+      if (typeof m.valor === "string" && m.valor) cmd.valor = txt(m.valor, 64);
+    } else if (m.op === "grupo_abrir_sala") {
+      if (typeof m.imdb === "string" && m.imdb) cmd.imdb = txt(m.imdb, 32);
+      if (typeof m.titulo === "string" && m.titulo) cmd.titulo = txt(m.titulo, 128);
+      if (typeof m.codigo === "string" && m.codigo) cmd.codigo = txt(m.codigo, 16);
+      if (typeof m.valor === "string" && m.valor) cmd.valor = txt(m.valor, 128);
+    } else if (m.op === "resenha_atualizada") {
+      if (typeof m.imdb === "string" && m.imdb) cmd.imdb = txt(m.imdb, 32);
+      if (Number.isFinite(m.nota10)) cmd.nota10 = int(m.nota10, 0, 10, 0);
+      if (m.spoiler !== undefined) cmd.spoiler = bit(m.spoiler);
+      if (m.visivel !== undefined) cmd.visivel = bit(m.visivel);
+      if (m.amei !== undefined) cmd.amei = bit(m.amei);
+      if (typeof m.linkLb === "string") {
+        const limpo = limparLinkLb(m.linkLb);
+        if (limpo) cmd.linkLb = limpo;
+      }
+      if (typeof m.valor === "string" && m.valor) cmd.valor = txt(m.valor, 160);
+    } else if (m.op === "diario_atualizado") {
+      if (Number.isFinite(m.total)) cmd.total = int(m.total, 0, 1000000, 0);
+      if (Number.isFinite(m.casadas)) cmd.casadas = int(m.casadas, 0, 1000000, 0);
+      if (Number.isFinite(m.pendentes)) cmd.pendentes = int(m.pendentes, 0, 1000000, 0);
+      if (typeof m.valor === "string" && m.valor) cmd.valor = txt(m.valor, 160);
     }
     if (this.vivos.tv) out.envios.push({ para: "tv", msg: cmd });
   }

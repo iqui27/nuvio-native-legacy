@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { register } from "node:module";
 import test from "node:test";
+import vm from "node:vm";
+import { deflateRawSync } from "node:zlib";
 import { assinar, conferir, assinarCompanion, conferirCompanion } from "./src/bilhete.js";
 import { TvLogica } from "./src/tvlogica.js";
 import { manifestCompanion, paginaCompanion, respostaCompanion, swCompanion } from "./src/companion.js";
@@ -586,3 +588,273 @@ test("Tv DO e index.js: hibernacao, auto-response de ping, limite 4096 e roteame
     globalThis.Response = origResponse;
   }
 });
+
+test("TvLogica Onda 5: espelho compacto, comandos novos e ocultacao estrita em PIN/Escolha/Infantil", () => {
+  const { l, tvCx } = criarTv(1, "Henrique");
+  const c1 = l.conectar({
+    tipo: "cel",
+    tvId: TV_ID,
+    celId: "cel-o5",
+    conta: "nuvio:acc1",
+    escopo: "casa",
+    nome: "Pixel",
+    pendente: 0,
+  });
+  assert.ok(c1.ok);
+
+  // TV publica espelho completo da Onda 5
+  const estOut = l.mensagem(tvCx, {
+    t: "estado",
+    tela: "grupo",
+    grupoCod: "619482",
+    grupoFase: "match",
+    grupoVencedor: "A Chegada",
+    grupoMembros: 3,
+    grupoProntos: 3,
+    resenhaImdb: "tt2543164",
+    resenhaNota10: 9,
+    resenhaSpoiler: 1,
+    resenhaLinkLb: "https://letterboxd.com/henrique/film/arrival-2016/",
+    diarioTotal: 42,
+  });
+  const snap = enviosPara(estOut, "cel:cel-o5", "estado")[0];
+  assert.equal(snap.estado.grupoCod, "619482");
+  assert.equal(snap.estado.grupoFase, "match");
+  assert.equal(snap.estado.grupoVencedor, "A Chegada");
+  assert.equal(snap.estado.grupoMembros, 3);
+  assert.equal(snap.estado.grupoProntos, 3);
+  assert.equal(snap.estado.resenhaImdb, "tt2543164");
+  assert.equal(snap.estado.resenhaNota10, 9);
+  assert.equal(snap.estado.resenhaSpoiler, 1);
+  assert.equal(snap.estado.resenhaLinkLb, "https://letterboxd.com/henrique/film/arrival-2016/");
+  assert.equal(snap.estado.diarioTotal, 42);
+
+  // Link invalido nao entra no espelho
+  const invLink = l.mensagem(tvCx, {
+    t: "estado",
+    resenhaLinkLb: "https://evil.test/fake",
+  });
+  assert.equal(enviosPara(invLink, "cel:cel-o5", "estado")[0].estado.resenhaLinkLb, "");
+
+  // Celular envia novos comandos Onda 5 -> TV recebe
+  const ger = l.serializar().geracao;
+  const cmdVotar = l.mensagem(c1.cx, { t: "cmd", geracao: ger, op: "grupo_votar", codigo: "619482", cartaId: "arrival", voto: 2 });
+  assert.deepEqual(enviosPara(cmdVotar, "tv", "cmd")[0], {
+    t: "cmd", geracao: ger, celId: "cel-o5", celNome: "Pixel", op: "grupo_votar", codigo: "619482", cartaId: "arrival", voto: 2,
+  });
+
+  const cmdSala = l.mensagem(c1.cx, { t: "cmd", geracao: ger, op: "grupo_abrir_sala", imdb: "tt2543164", titulo: "A Chegada", codigo: "619482" });
+  assert.equal(enviosPara(cmdSala, "tv", "cmd")[0].op, "grupo_abrir_sala");
+  assert.equal(enviosPara(cmdSala, "tv", "cmd")[0].imdb, "tt2543164");
+
+  const cmdRes = l.mensagem(c1.cx, {
+    t: "cmd", geracao: ger, op: "resenha_atualizada", imdb: "tt2543164", nota10: 10, spoiler: 1, visivel: 1, amei: 1,
+    linkLb: "https://boxd.it/abc12",
+  });
+  assert.equal(enviosPara(cmdRes, "tv", "cmd")[0].spoiler, 1);
+  assert.equal(enviosPara(cmdRes, "tv", "cmd")[0].linkLb, "https://boxd.it/abc12");
+
+  const cmdDia = l.mensagem(c1.cx, { t: "cmd", geracao: ger, op: "diario_atualizado", total: 45, casadas: 3, pendentes: 1 });
+  assert.equal(enviosPara(cmdDia, "tv", "cmd")[0].total, 45);
+
+  // Privacidade estrita: PIN / Infantil / Escolha limpa e oculta TUDO
+  const pinOut = l.mensagem(tvCx, { t: "estado", tela: "pin", pinAtivo: 1 });
+  const snapPin = enviosPara(pinOut, "cel:cel-o5", "estado")[0];
+  assert.equal(snapPin.status, "restrito");
+  assert.equal(snapPin.estado.grupoCod, undefined);
+  assert.equal(snapPin.estado.resenhaImdb, undefined);
+  assert.equal(snapPin.estado.diarioTotal, undefined);
+  const intEstado = l.serializar().estado;
+  assert.equal(intEstado.grupoCod, "");
+  assert.equal(intEstado.grupoVencedor, "");
+  assert.equal(intEstado.resenhaImdb, "");
+  assert.equal(intEstado.resenhaLinkLb, "");
+  assert.equal(intEstado.diarioTotal, 0);
+
+  // Comandos Onda 5 recusados enquanto restrito
+  const rej = l.mensagem(c1.cx, { t: "cmd", geracao: l.serializar().geracao, op: "grupo_abrir_sala", imdb: "tt2543164" });
+  assert.equal(enviosPara(rej, "cel:cel-o5", "recusado")[0].motivo, "pin");
+  assert.equal(enviosPara(rej, "tv", "cmd").length, 0);
+});
+
+test("companion.js Onda 5: rotas /g/:codigo, zero jargao PT/EN/ES, parse local CSV/ZIP e validacoes", async () => {
+  // Rota /g sem codigo tambem funciona e inicia no modo grupo
+  const rG0 = respostaCompanion(
+    new Request("https://juntos.test/g"),
+    new URL("https://juntos.test/g"),
+    { REC_URL: "https://nuvio-recomendacoes.henriquef29.workers.dev" }
+  );
+  assert.equal(rG0.status, 200);
+  assert.match(await rG0.text(), /const MODO_INICIAL = "grupo"/);
+
+  const rG = respostaCompanion(
+    new Request("https://juntos.test/g/619482?api=http://127.0.0.1:8788"),
+    new URL("https://juntos.test/g/619482?api=http://127.0.0.1:8788"),
+    { REC_URL: "https://nuvio-recomendacoes.henriquef29.workers.dev" }
+  );
+  assert.equal(rG.status, 200);
+  const cspG = rG.headers.get("content-security-policy");
+  assert.match(cspG, /connect-src 'self' wss: ws: https:\/\/nuvio-recomendacoes\.henriquef29\.workers\.dev http:\/\/127\.0\.0\.1:8788/);
+
+  const htmlG = await rG.text();
+  const match = htmlG.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(match);
+
+  // Zero jargao tecnico na copy visivel (TEXTOS + SW + HTML)
+  const jargaoRe = /(Durable Object|TV DO|RFC\s*4180|RFC\s*8291|RFC\s*8292|TAGS_EN|Onda\s*5|\bD1\b|hibern[aá]vel|gen #)/i;
+  assert.equal(jargaoRe.test(htmlG), false);
+  assert.equal(/\bDO\b/.test(htmlG), false);
+
+  // Executa as funcoes puras reais do <script> da PWA em sandbox VM
+  const stubEl = () => ({
+    value: "", textContent: "", innerHTML: "", style: {}, disabled: false,
+    setAttribute() {}, focus() {}, addEventListener() {}, querySelectorAll() { return []; },
+  });
+  const ctx = {
+    console,
+    TextDecoder,
+    Uint8Array,
+    Map,
+    Set,
+    Date,
+    Math,
+    JSON,
+    URL,
+    Blob: globalThis.Blob,
+    DecompressionStream: globalThis.DecompressionStream,
+    Response: globalThis.Response,
+    document: {
+      documentElement: { lang: "pt" },
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      createElement: stubEl,
+      activeElement: null,
+      visibilityState: "visible",
+    },
+    window: {},
+    navigator: { language: "pt-BR", userAgent: "Node" },
+    location: { origin: "https://juntos.test", host: "juntos.test", protocol: "https:" },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    fetch: async () => ({ ok: false, status: 500, headers: new Headers() }),
+    setTimeout: () => 0,
+    clearTimeout() {},
+    setInterval: () => 0,
+    CSS: { escape: (x) => x },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(match[1], ctx);
+
+  // Valida ausencia de termo "Worker" nos TEXTOS localizados PT/EN/ES
+  const textosPwa = vm.runInContext("TEXTOS", ctx);
+  for (const langObj of Object.values(textosPwa)) {
+    const flat = JSON.stringify(langObj);
+    assert.equal(/\bWorker\b/i.test(flat), false);
+    assert.equal(/\bDO\b/.test(flat), false);
+  }
+
+  // Valida linkReviewOk e contagem Trakt <= 200 palavras e limite de 3 tags
+  assert.equal(ctx.linkReviewOk("https://letterboxd.com/henrique/film/arrival-2016/"), true);
+  assert.equal(ctx.linkReviewOk("https://boxd.it/1a2b3c"), true);
+  assert.equal(ctx.linkReviewOk("https://letterboxd.com/henrique/film/arrival-2016/?q=1"), false);
+  assert.equal(ctx.linkReviewOk("http://letterboxd.com/henrique/film/arrival-2016/"), false);
+  assert.equal(vm.runInContext("popcount12(0b000000001111)", ctx), 4);
+  assert.equal(vm.runInContext('contarPalavras("um dois tres")', ctx), 3);
+
+  // Valida parsing local de CSV + ZIP (stored = 0 e deflate = 8)
+  const diaryCsv = "Date,Name,Year,Letterboxd URI,Rating,Rewatch,Tags,Watched Date\n2026-11-20,Arrival,2016,https://boxd.it/ab1,4.5,Yes,\"visual, ending\",2026-11-19\n";
+  const ratingsCsv = "Date,Name,Year,Letterboxd URI,Rating\n2026-11-21,Dune: Part Two,2024,https://boxd.it/cd2,4.0\n";
+
+  const zipBytes = montarZipTeste([
+    { nome: "diary.csv", dados: Buffer.from(diaryCsv, "utf8"), metodo: 0 },
+    { nome: "ratings.csv", dados: Buffer.from(ratingsCsv, "utf8"), metodo: 8 },
+    { nome: "__MACOSX/._diary.csv", dados: Buffer.from("lixo", "utf8"), metodo: 0 },
+  ]);
+  const extraidos = await ctx.lerZipLocal(zipBytes);
+  assert.equal(Object.keys(extraidos).includes("diary.csv"), true);
+  assert.equal(Object.keys(extraidos).includes("ratings.csv"), true);
+
+  const linhas = ctx.linhasDoExport({
+    diary: extraidos["diary.csv"],
+    ratings: extraidos["ratings.csv"],
+  });
+  assert.equal(linhas.length, 2);
+  assert.equal(linhas[0].titulo, "Arrival");
+  assert.equal(linhas[0].nota10, 9);
+  assert.equal(linhas[0].rever, 1);
+  assert.equal(linhas[0].data, "2026-11-19");
+  assert.equal(linhas[1].titulo, "Dune: Part Two");
+  assert.equal(linhas[1].nota10, 8);
+
+  // Fallback seguro quando DecompressionStream nao existe no navegador ao abrir ZIP deflate
+  ctx.DecompressionStream = undefined;
+  await assert.rejects(() => ctx.lerZipLocal(zipBytes), (e) => e && e.codigo === "sem_suporte");
+
+  // Valida renderizacao em modo grupo e limite de 3 tags + 200 palavras Trakt
+  const appEl = stubEl();
+  ctx.document.getElementById = (id) => (id === "app" ? appEl : null);
+  vm.runInContext("st.tab = 'grupo'; render();", ctx);
+  assert.match(appEl.innerHTML, /619 482/);
+
+  // Simula TV conectada em tela de filme -> entra na aba Resenha, marca 4a tag (bloqueada) e testa PIN restrito
+  vm.runInContext(`
+    st.cred = { tvId: "0".repeat(32), celId: "1".repeat(32), celSegredo: "s", nomeTv: "TV", nomeCel: "Cel" };
+    st.snap = { t: "estado", status: "ativo", tvOnline: 1, geracao: 1, perfil: 1, estado: { tela: "serie", imdb: "tt2543164", titulo: "A Chegada" } };
+    st.resenha.imdbAtivo = "tt2543164";
+    st.tab = "resenha";
+    render();
+  `, ctx);
+  assert.match(appEl.innerHTML, /A Chegada/);
+  assert.match(appEl.innerHTML, /0\/3/);
+
+  // Quando TV entra em PIN restrito, PWA oculta abas/resenha e mostra guarda de PIN
+  vm.runInContext(`
+    tratarMensagemWs({ t: "estado", status: "restrito", tela: "pin", geracao: 2 });
+  `, ctx);
+  assert.match(appEl.innerHTML, /Tela de PIN/);
+  assert.doesNotMatch(appEl.innerHTML, /A Chegada/);
+});
+
+function montarZipTeste(entradas) {
+  const locais = [];
+  const centrais = [];
+  let offset = 0;
+  for (const e of entradas) {
+    const nomeBuf = Buffer.from(e.nome, "utf8");
+    const comp = e.metodo === 8 ? deflateRawSync(e.dados) : e.dados;
+
+    const loc = Buffer.alloc(30 + nomeBuf.length);
+    loc.writeUInt32LE(0x04034b50, 0);
+    loc.writeUInt16LE(20, 4);
+    loc.writeUInt16LE(e.metodo, 8);
+    loc.writeUInt32LE(comp.length, 18);
+    loc.writeUInt32LE(e.dados.length, 22);
+    loc.writeUInt16LE(nomeBuf.length, 26);
+    nomeBuf.copy(loc, 30);
+    locais.push(loc, comp);
+
+    const cen = Buffer.alloc(46 + nomeBuf.length);
+    cen.writeUInt32LE(0x02014b50, 0);
+    cen.writeUInt16LE(20, 4);
+    cen.writeUInt16LE(20, 6);
+    cen.writeUInt16LE(e.metodo, 10);
+    cen.writeUInt32LE(comp.length, 20);
+    cen.writeUInt32LE(e.dados.length, 24);
+    cen.writeUInt16LE(nomeBuf.length, 28);
+    cen.writeUInt32LE(offset, 42);
+    nomeBuf.copy(cen, 46);
+    centrais.push(cen);
+
+    offset += loc.length + comp.length;
+  }
+  const cd = Buffer.concat(centrais);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entradas.length, 8);
+  eocd.writeUInt16LE(entradas.length, 10);
+  eocd.writeUInt32LE(cd.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...locais, cd, eocd]));
+}

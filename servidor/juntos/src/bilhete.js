@@ -118,3 +118,25 @@ export async function conferirCompanion(segredos, bilhete, agoraS = Math.floor(D
   }
   return null;
 }
+
+// Bilhete de votacao em grupo (mesmo formato e segredo SALA_SEGREDO).
+//   tipo === "grupo": exige grupoId (32 hex), codigo (6 digitos), pessoa, nome,
+//                     papel ("anfitriao"|"convidado"), exp; opcionais: inf, n, cfg.
+export async function assinarGrupo(segredo, carga) {
+  return assinar(segredo, carga);
+}
+
+export async function conferirGrupo(segredos, bilhete, agoraS = Math.floor(Date.now() / 1000)) {
+  const c = await verificarHmac(segredos, bilhete);
+  if (!c) return null;
+  if (c.tipo !== "grupo") return null;
+  if (typeof c.grupoId !== "string" || !HEX32.test(c.grupoId)) return null;
+  if (typeof c.codigo !== "string" || !/^\d{6}$/.test(c.codigo)) return null;
+  if (typeof c.pessoa !== "string" || !c.pessoa || c.pessoa.length > 128) return null;
+  if (typeof c.nome !== "string" || c.nome.length > 64) return null;
+  if (c.papel !== "anfitriao" && c.papel !== "convidado") return null;
+  if (!Number.isFinite(c.exp) || c.exp < agoraS) return null;
+  if (!optBit(c.inf) || !optTexto(c.n, 64)) return null;
+  if (c.cfg !== undefined && (typeof c.cfg !== "object" || c.cfg === null || Array.isArray(c.cfg))) return null;
+  return c;
+}

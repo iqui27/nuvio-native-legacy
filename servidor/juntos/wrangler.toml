@@ -14,6 +14,10 @@ class_name = "Sala"
 name = "TV"
 class_name = "Tv"
 
+[[durable_objects.bindings]]
+name = "GRUPO"
+class_name = "Grupo"
+
 [[migrations]]
 tag = "v1-sala"
 new_sqlite_classes = ["Sala"]
@@ -21,6 +25,10 @@ new_sqlite_classes = ["Sala"]
 [[migrations]]
 tag = "v2-tv"
 new_sqlite_classes = ["Tv"]
+
+[[migrations]]
+tag = "v3-grupo"
+new_sqlite_classes = ["Grupo"]
 
 [vars]
 # TVs por sala, anfitriao incluido (decisao 6). Celulares nao contam.
