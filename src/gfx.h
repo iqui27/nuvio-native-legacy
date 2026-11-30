@@ -895,14 +895,14 @@ void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
 // raio do Pencil/CSS (sigma = blur / 2). `raioPx` e o canto da peca.
 void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur,
                       unsigned cor);
-// Brilho do cartao em foco (componente IVR3l): `gerar` prepara a copia
-// desfocada da arte `tex` (aspecto `texAsp`) recortada em cover na caixa de
-// `boxW` x `boxH` px, com o desfoque `blur` do Pencil (sigma = blur / 2);
-// so refaz quando a arte, a caixa ou o desfoque mudam. `desenhar` pinta a
-// elipse inscrita em `box`, com a borda desfocada pelo mesmo sigma e alfa `a`.
-// Devolve 0 sem alvo de render (o chamador segue sem brilho).
+// Brilho do cartao em foco (componente IVR3l): `gerar` prepara a elipse
+// inscrita na caixa de `boxW` x `boxH` px com a arte `tex` (aspecto `texAsp`)
+// em cover, recortada nela e desfocada inteira pelo `blur` do Pencil (sigma =
+// blur / 2); so refaz quando a arte, a caixa ou o desfoque mudam. Devolve a
+// vaga (1..2: o brilho que sai e o que entra) ou 0 sem alvo de render (o
+// chamador segue sem brilho). `desenhar` pinta a vaga em `box`, alfa `a`.
 int  gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blur);
-void gfx_brilho_desenhar(GfxRect box, float blur, float a);
+void gfx_brilho_desenhar(int vaga, GfxRect box, float blur, float a);
 void gfx_brilho_encerrar(void);
 // Arte em cover puro com cantos de `raioPx` (so os de cima com `soTopo`).
 void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a);

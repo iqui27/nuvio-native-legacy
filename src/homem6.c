@@ -179,8 +179,11 @@ void m6_cabecalho(float y, const char *titulo, const char *contador, int focado,
     TxtLinha a = txtTok(TXT_M6_TITULO, extra, NV_C_GLASS_FG);
     txtEm(a, xDir - 146.0f - (float)a.w, y - 2.0f, alfa);
   }
+  // Um px acima do centro: a linha de base cai onde o Pencil a pos (566..592
+  // no cabecalho em foco, 1006..1032 no seguinte), com o descendente dentro
+  // da margem segura.
   TxtLinha t = txtTokCorta(TXT_M6_TITULO, titulo, NV_C_GLASS_FG_88, maxTit);
-  txtEm(t, M6_X, y + (M6_CAB_H - (float)t.h) * 0.5f, alfa);
+  txtEm(t, M6_X, y + (M6_CAB_H - (float)t.h) * 0.5f - 1.0f, alfa);
 }
 
 // --- foco ----------------------------------------------------------------------
@@ -193,8 +196,8 @@ GfxRect m6_caixa_brilho(GfxRect c) {
 void m6_brilho(GfxRect capa, GLuint tex, float texAsp, float alfa) {
   if (!tex || alfa <= 0.003f) return;
   GfxRect b = m6_caixa_brilho(capa);
-  if (!gfx_brilho_gerar(tex, texAsp, b.w, b.h, M6_BRILHO_BLUR)) return;
-  gfx_brilho_desenhar(b, M6_BRILHO_BLUR, M6_BRILHO_ALFA * alfa);
+  int vaga = gfx_brilho_gerar(tex, texAsp, b.w, b.h, M6_BRILHO_BLUR);
+  if (vaga) gfx_brilho_desenhar(vaga, b, M6_BRILHO_BLUR, M6_BRILHO_ALFA * alfa);
 }
 
 void m6_sombra(GfxRect capa, float raio, float f, float alfa) {

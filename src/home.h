@@ -78,6 +78,7 @@ int  home_n_artes(void);                   // acervo de backdrops, usado pelo de
 // arranque, e nao so que existia na hora de abrir.
 int  home_tem_fileiras(void);
 const char *home_fileira_focada(void);   // chave sob o foco, "" no destaque
+int home_coluna_focada(void);            // coluna sob o foco (n = See all), -1 no destaque
 int  home_fileiras_n(void);                // fileiras na tela, na ordem
 const char *home_fileira_chave(int i);     // chave da i-esima, "" fora da faixa
 int  home_fileira_n(const char *chave);    // cartoes da fileira na tela; -1 se nao existe

@@ -180,6 +180,9 @@ typedef struct {
   char chave[192];
   int folders[MAX_CARDS];
   int stackN;
+  // M6 (hSVrI): o grupo do ranking empilhado que o OK abriu, como 1 + a
+  // posicao do primeiro titulo dele na pilha; 0 = a fileira inteira.
+  int grupoAberto;
   // Normalmente os itens de uma fileira são contíguos em `cat[]` e `ini` basta.
   // A faixa de destaque pode ganhar uma alternativa de outro catálogo quando a
   // fonte original tem só dois itens; neste caso guardamos os índices reais,
@@ -253,6 +256,20 @@ static int fileiraColMin(const Fileira *f) {
 
 static int fileiraNoDica(const Fileira *f, int coluna) {
   return f && f->temDica && coluna == 0;
+}
+
+// M6: abre o grupo do ranking empilhado que comeca em `ini` (0, 3, 6, 9): a
+// fileira passa a ter so os titulos dele, numerados, e o See all. Os itens ja
+// sao os indices do catalogo (sincronizarFileiras, #366), entao o ranking de
+// cada um continua o dele.
+static void m6AbrirGrupo(Fileira *s, int ini) {
+  int n = s->stackN;
+  if (ini < 0 || ini >= n) ini = 0;
+  int k = n - ini < 3 ? n - ini : 3;
+  for (int c = 0; c < k; c++) s->itens[c] = s->usaItens ? s->itens[ini + c] : s->ini + ini + c;
+  s->usaItens = 1;
+  s->n = k; s->stackN = 0; s->verTudo = 1;
+  s->grupoAberto = ini + 1;
 }
 
 static int fileiraItemIndice(const Fileira *f, int coluna) {
@@ -1041,8 +1058,9 @@ static float topoFileiras(void) {
 // fileiras subirem 96 px por cima da arte; o Padrao corta rente ao banner, para
 // a fileira que sai NAO passar por cima dele; a Dinamica nao corta — a fileira
 // some pelo esvanecer e o destaque ja subiu.
+static float m6SobeFim(void);
 static float corteFileiras(void) {
-  if (m6_ativo()) return M6_CORTE_Y;
+  if (m6_ativo()) return M6_CORTE_Y - m6SobeFim();
   if (homeRetratoTelefone() && !ajustes_hero_ligado()) return 132.0f;
 #ifdef NV_TOUCH_UI
   if (heroCompactoTelefone() && toqueLivreY) {
@@ -1158,6 +1176,38 @@ static void medidaColecao(int forma, float *w, float *h) {
       } else { *w = 360.0f * gfx_poster_k(); *h = 203.0f * gfx_poster_k(); }
       break;
   }
+}
+
+// FLUXO 01 · M6 (hero fixo): as formas que so existem na Dinamica (Palco,
+// Ficha, Heroi, Heroi dividido — LOTES.md, Lote 2) viram o Pôster no
+// Moderna e no Padrao. A troca e no `tipo`, uma vez por sincronizacao, para
+// a selecao, a medida, o desenho e a rolagem verem a MESMA forma: com o Palco
+// salvo, o desenho do M6 caia no pôster mas a rolagem horizontal ainda pulava
+// a fileira (palcoPasso) e o foco saia da tela. A preferencia salva fica
+// intacta e volta a valer na Dinamica.
+static TipoFileira m6TipoEfetivo(TipoFileira t) {
+  switch (t) {
+    case FILEIRA_PALCO: case FILEIRA_FICHA: case FILEIRA_HEROI:
+    case FILEIRA_HEROI_DIVIDIDO: return FILEIRA_POSTER;
+    default: return t;
+  }
+}
+
+// FLUXO 01 · M6: o aviso de fim (p4v0gL/A5XOip) fica M6_AVISO_DY abaixo da
+// ultima fileira em repouso, e com o Pôster (322 px) o caminho dele termina
+// em y 1032. Uma ultima fileira mais alta (Rico, Top 10, Linha do tempo,
+// Destaque 4:3 P...) o empurraria para fora da margem segura — com o Destaque
+// 4:3 P ele comecava em y 1060. Com o foco nela, a pilha sobe o que falta, e o
+// recorte das fileiras (corteFileiras) sobe junto para o cabecalho em foco
+// continuar inteiro. O mesmo teste do desenho: so com o aviso na tela.
+static M6Estilo m6EstiloFil(int r);
+static float m6SobeFim(void) {
+  if (!m6_ativo() || focoHero || nFileiras < 1 || homevazio_ativo(nFileiras) ||
+      foco.fileira != nFileiras - 1 || desc_catalogos_fora() + cortadasPeloLimite <= 0)
+    return 0.0f;
+  const M6Medida *m = m6_medida(m6EstiloFil(nFileiras - 1));
+  float fim = M6_CAB_Y + M6_CARTAO_DY + m->h + M6_AVISO_DY + M6_AVISO_H;
+  return fim > M6_SEGURO_Y ? fim - M6_SEGURO_Y : 0.0f;
 }
 
 // FLUXO 01 · M6 (hero fixo): o estilo da familia de cartoes de cada fileira
@@ -2942,12 +2992,11 @@ static void home_evento_(const SDL_Event *e) {
       }
       if(fileiras[foco.fileira].tipo==FILEIRA_TOP10 && fileiras[foco.fileira].stackN) {
         Fileira *s=&fileiras[foco.fileira];
-        // M6: o OK abre o grupo no primeiro titulo dele (hSVrI).
-        int primeiro = m6_ativo() ? foco.coluna * 3 : 0;
-        s->n=s->stackN;   // a fileira inteira, nao 10 (issue #201)
-        s->stackN=0;s->verTudo=1;
-        if (primeiro >= s->n) primeiro = s->n > 0 ? s->n - 1 : 0;
-        foco.coluna=primeiro;foco.colunaLembrada[foco.fileira]=primeiro;
+        // M6 (hSVrI, LOTES.md): o OK abre SO o grupo em foco ("4–6"), no
+        // primeiro titulo dele; fora do M6, a fileira inteira (issue #201).
+        if (m6_ativo()) m6AbrirGrupo(s, foco.coluna * 3);
+        else { s->n=s->stackN; s->stackN=0; s->verTudo=1; }
+        foco.coluna=0;foco.colunaLembrada[foco.fileira]=0;
         foco.nColunas[foco.fileira]=s->n+1;
         return;
       }
@@ -3195,7 +3244,10 @@ static int assinaturaPrefs(void) {
        // (vitrineNaPrimeira).
        | (ajustes_hero_ligado() ? 1 << 12 : 0)
        | (ajustes_ocultar_filmes_vistos() ? 1 << 13 : 0)
-       | (ajustes_bib_home() ? 1 << 14 : 0);
+       | (ajustes_bib_home() ? 1 << 14 : 0)
+       // O M6 (homem6.h) tambem depende do desktop e do telefone: a forma
+       // efetiva das fileiras muda com ele (m6TipoEfetivo).
+       | (m6_ativo() ? 1 << 15 : 0);
 }
 
 // A PRIMEIRA FILEIRA DE CATALOGO VIRA VITRINE (cartoes 16:9 grandes) so quando
@@ -3727,6 +3779,7 @@ static void sincronizarFileiras(void) {
     if (fileiras[i].tipo == FILEIRA_CATALOGOS)
       fileiras[i].estiloCol = t != FIL_TIPO_AUTO ? tipoDaEscolha(t) : FILEIRA_CATALOGOS;
     else if (t != FIL_TIPO_AUTO) fileiras[i].tipo = tipoDaEscolha(t);
+    if (m6_ativo()) fileiras[i].tipo = m6TipoEfetivo(fileiras[i].tipo);
   }
   if (ajustes_home_layout() == HOME_LAYOUT_DINAMICA) dinAtribuirTipos(destino);
   for(int i=0;i<destino;i++) {
@@ -3918,6 +3971,7 @@ static void sincronizarFileiras(void) {
         f->tipoAuto = FILEIRA_NORMAL;
         int t = fil_tipo(key);
         f->tipo = t == FIL_TIPO_AUTO ? FILEIRA_NORMAL : tipoDaEscolha(t);
+        if (m6_ativo()) f->tipo = m6TipoEfetivo(f->tipo);
         f->escala = fil_escala(key); f->fator = fil_tipo_fator(t);
         ch[destino++] = f->chave;
       }
@@ -4112,8 +4166,12 @@ static void sincronizarFileiras(void) {
 #endif
         if(fileiras[r].tipo==FILEIRA_TOP10 && antigas[a].tipo==FILEIRA_TOP10 &&
            !antigas[a].stackN && antigas[a].verTudo && fileiras[r].stackN) {
-          fileiras[r].n=fileiras[r].stackN;
-          fileiras[r].stackN=0;fileiras[r].verTudo=1;
+          if (antigas[a].grupoAberto && m6_ativo())
+            m6AbrirGrupo(&fileiras[r], antigas[a].grupoAberto - 1);
+          else {
+            fileiras[r].n=fileiras[r].stackN;
+            fileiras[r].stackN=0;fileiras[r].verTudo=1;
+          }
         }
         break;
       }
@@ -4162,6 +4220,9 @@ int home_tem_fileiras(void) { return nFileiras > 0; }
 // tem na tela agora (com o filtro de vistos). Para os testes de tela.
 const char *home_fileira_focada(void) {
   return (!focoHero && foco.fileira >= 0 && foco.fileira < nFileiras) ? fileiras[foco.fileira].chave : "";
+}
+int home_coluna_focada(void) {
+  return (!focoHero && foco.fileira >= 0 && foco.fileira < nFileiras) ? foco.coluna : -1;
 }
 int home_fileiras_n(void) { return nFileiras; }
 const char *home_fileira_chave(int i) { return (i >= 0 && i < nFileiras) ? fileiras[i].chave : ""; }
@@ -4422,7 +4483,10 @@ static void home_atualizar_(float dt, Uint32 agora) {
     // COM O DESTAQUE EM FOCO, a arte e escolhida por ele — pela seta ou pelo
     // carrossel — e nao pelo card que ficou para tras nas fileiras.
     if (!focoHero && foco.fileira >= 0 && foco.fileira < nFileiras) {
-      int i = fileiraItemIndice(&fileiras[foco.fileira], foco.coluna);
+      // No ranking empilhado do M6 a coluna e um GRUPO de 3: o hero e o
+      // primeiro titulo dele (hSVrI: "4–6" mostra Dune: Part Two, o 4).
+      const Fileira *ff = &fileiras[foco.fileira];
+      int i = fileiraItemIndice(ff, ff->stackN && m6_ativo() ? foco.coluna * 3 : foco.coluna);
       if (fileiras[foco.fileira].tipo == FILEIRA_CATALOGOS)
         i = -1;
       else if (foco.coluna >= fileiras[foco.fileira].n) i = -1;
@@ -4456,6 +4520,10 @@ static void home_atualizar_(float dt, Uint32 agora) {
       // aconteceu, senao ela dispararia depois sem ninguem ter pedido.
       if (heroPendente == heroAtual) heroDesejado = -1;
     }
+    // M6 (hero fixo): com o foco nas fileiras o hero e o do titulo delas. No
+    // See all e nas pastas (alvo < 0) ele fica no ultimo titulo em repouso
+    // (A3hG4P = Tetvd, J04Sv3 = wClgk); o carrossel so volta no destaque.
+    const int m6HeroParado = m6_ativo() && !focoHero;
     if (alvo >= 0 && agora - heroPendenteEm >= 300u)
       heroPreBuscarInfo(alvo);
     else if (focoHero && agora - heroUltTecla >= 300u)
@@ -4467,7 +4535,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
       if (heroDesejado != heroPendente) heroDesejadoEm = agora;
       heroDesejado = heroPendente;
       heroDirDesejado = 0;   // seguir o cartaz nao e carrossel: esvanece
-    } else if (alvo < 0 && agora >= heroTrocaEm &&
+    } else if (alvo < 0 && agora >= heroTrocaEm && !m6HeroParado &&
                (!focoHero || agora - heroUltTecla >= HOME_HERO_OCIO_MS) &&
                !heroAutoDesligado &&
                // Com o trailer tocando, preparando ou ainda dentro da janela
@@ -4510,12 +4578,12 @@ static void home_atualizar_(float dt, Uint32 agora) {
     // Hero no comando e nenhuma virada em curso: aquece os vizinhos (ver
     // heroVizBase). Com card em foco (alvo>=0) o hero segue o card, e durante a
     // virada (heroDesejado>=0) o pedido de quem esta chegando e que manda.
-    if (alvo < 0 && heroDesejado < 0 && !homeOculta) heroAquecerVizinhos(agora);
+    if (alvo < 0 && heroDesejado < 0 && !homeOculta && !m6HeroParado) heroAquecerVizinhos(agora);
     heroPreItem = -1;
     { const int janela = agora + NV_HERO_PRE_MS >= heroTrocaEm;
       const int seg = heroTrailerSegurando(agora);
       const int tocando = heroTrailerTocando();
-      if (alvo < 0 && heroDesejado < 0 && !heroAutoDesligado && janela &&
+      if (alvo < 0 && heroDesejado < 0 && !heroAutoDesligado && janela && !m6HeroParado &&
           (!focoHero || agora + NV_HERO_PRE_MS - heroUltTecla >= HOME_HERO_OCIO_MS) &&
           (!seg || !tocando)) {
         int total = heroNLista();
@@ -4674,7 +4742,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
   // O deslocamento e a soma das fileiras ANTES da que tem foco, entao o topo da
   // focada cai exatamente em NV_SHELF_TOP. Continua com mola: o salto seco
   // entre fileiras de alturas diferentes le como corte, nao como navegacao.
-  float alvoY = 0.0f;
+  float alvoY = m6SobeFim();
   if (focoHero) {
     // ROLAGEM NEGATIVA: as fileiras sao desenhadas em NV_SHELF_TOP - scrollY,
     // entao empurra-las para baixo e o mesmo movimento de sempre com o sinal
@@ -9049,8 +9117,10 @@ static int m6Montar(int r, int c, float cardY, M6Estilo e, M6Cartao *k, const ch
   if (e == M6_DIRETOR) k->nome = ci ? ci->titulo : NULL;
   if (e == M6_LINHA && ci) {
     k->ano = nv_ano_meta(ci->meta);
-    int antes = c > 0 ? cat_item_exato(fileiraItemIndice(F, c - 1)) ?
-                nv_ano_meta(cat_item_exato(fileiraItemIndice(F, c - 1))->meta) : 0 : 0;
+    // Um ponteiro so: a descoberta pode publicar outro catalogo entre duas
+    // chamadas, e a segunda voltaria NULL.
+    const CatItem *ant = c > 0 ? cat_item_exato(fileiraItemIndice(F, c - 1)) : NULL;
+    int antes = ant ? nv_ano_meta(ant->meta) : 0;
     k->anoRotulo = k->ano > 0 && k->ano != antes;
   }
   if (e == M6_PROXIMOS && ci) {
@@ -9081,7 +9151,7 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
   const M6Estilo e = m6EstiloFil(r);
   const int focada = !focoHero && foco.fileira == r;
   const int nCol = F->n + (F->verTudo ? 1 : 0);
-  char tit[96], cont[48] = "", anoFoco[8] = "";
+  char tit[96], cont[48] = "", anoFoco[12] = "";
   const char *rot = m6TituloFil(r, tit, sizeof tit);
   // Contador: "2 / 14" na fileira em foco (pilula), "See all" com o foco no
   // fim, o total em cinza nas outras (Tetvd, A3hG4P, MM6l2).
@@ -9098,6 +9168,10 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
   m6_cabecalho(y, rot, cont[0] ? cont : NULL, focada, anoFoco[0] ? anoFoco : NULL, 1.0f);
   if (F->tipo == FILEIRA_SOCIAL) {
     // A fileira social e do Lote 4: aqui so o cabecalho novo sobre o desenho dela.
+#ifdef NV_TOUCH_UI
+    ponteiroSocialFileira = r;
+    amigosfil_ponteiro(ponteiroSocial);
+#endif
     amigosfil_desenhar(homeConteudoX() + bordaX(r), cardY, alturaFil(r), corte,
                        focada, foco.coluna, agora);
     if (focada) temItemFoco = 0;
@@ -9110,21 +9184,37 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
   if (!focada && cardY + m6_medida(e)->h > M6_SEGURO_Y && e != M6_PASTA && e != M6_REDONDO)
     return;
   if (e == M6_LINHA) m6_linha_eixo(cardY, 1.0f);
-  // Primeiro o cartao em foco (para o brilho), depois os outros.
+  // Primeiro os BRILHOS (efeitos-fundo.md §6), por baixo de todos os cartoes:
+  // o do foco e o do cartao que ele acabou de deixar, cada um com o alfa da
+  // propria mola — o brilho sai de um e entra no outro, sem corte seco. Na
+  // fileira em foco o recorte das fileiras (y 530) nao vale para eles: a
+  // elipse desfocada se dissolve por cima do hero, como no Pencil. Os cartoes
+  // seguem recortados.
   int cf = focada ? foco.coluna : -1;
-  M6Cartao kf; const char *arteF = NULL; int temF = 0;
-  if (cf >= 0 && cf < nCol && m6Montar(r, cf, cardY, e, &kf, &arteF)) {
-    temF = 1;
-    // O BRILHO: a arte do proprio cartao; o See all (sem arte) usa a do
-    // ultimo titulo da fileira.
-    GLuint bt = kf.arte ? kf.arte : kf.logo;
-    float ba = kf.arte ? kf.arteAsp : kf.logoAsp;
-    if (kf.verTudo && F->n > 0) {
-      M6Cartao ku; const char *au = NULL;
-      if (m6Montar(r, F->n - 1, cardY, e, &ku, &au)) { bt = ku.arte; ba = ku.arteAsp; }
+  { int bc[2] = { -1, -1 }; float bf[2] = { 0.0f, 0.0f };
+    for (int c = 0; c < nCol && c < MAX_CARDS; c++) {
+      float f = c == cf ? 2.0f : animFoco[r][c];   // o foco primeiro, sempre
+      if (f <= 0.004f) continue;
+      if (f > bf[0]) { bc[1] = bc[0]; bf[1] = bf[0]; bc[0] = c; bf[0] = f; }
+      else if (f > bf[1]) { bc[1] = c; bf[1] = f; }
     }
-    m6_brilho(m6_capa(e, kf.r, kf.f), bt, ba, kf.f * gfx_opacidade_grupo);
-  }
+    if (focada && bc[0] >= 0) gfx_recorte(0.0f, 0.0f, NV_TELA_W, NV_TELA_H);
+    for (int i = 1; i >= 0; i--) {   // o que sai por baixo do que entra
+      M6Cartao kb; const char *ab = NULL;
+      if (bc[i] < 0 || !m6Montar(r, bc[i], cardY, e, &kb, &ab) || kb.f <= 0.004f) continue;
+      // O BRILHO: a arte do proprio cartao; o See all (sem arte) usa a do
+      // ultimo titulo da fileira.
+      GLuint bt = kb.arte ? kb.arte : kb.logo;
+      float ba = kb.arte ? kb.arteAsp : kb.logoAsp;
+      if (kb.verTudo && F->n > 0) {
+        M6Cartao ku; const char *au = NULL;
+        if (m6Montar(r, F->n - 1, cardY, e, &ku, &au)) { bt = ku.arte; ba = ku.arteAsp; }
+      }
+      m6_brilho(m6_capa(e, kb.r, kb.f), bt, ba, kb.f * gfx_opacidade_grupo);
+    }
+    if (focada && bc[0] >= 0) gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte); }
+  M6Cartao kf; const char *arteF = NULL; int temF = 0;
+  if (cf >= 0 && cf < nCol && m6Montar(r, cf, cardY, e, &kf, &arteF)) temF = 1;
   for (int c = 0; c < nCol && c < MAX_CARDS; c++) {
     if (c == cf && temF) continue;
     M6Cartao k; const char *arte = NULL;
@@ -9942,7 +10032,7 @@ static void home_desenhar_(Uint32 agora) {
       snprintf(aviso, sizeof aviso,
                fora == 1 ? i18n("Cabe %d fileira a mais aqui")
                          : i18n("Cabem %d fileiras a mais aqui"), fora);
-      m6_aviso_fim(y - mu->vaoV + 41.0f, aviso, "Ajustes  ·  Fileiras da Home  ·  Limite de fileiras",
+      m6_aviso_fim(y - mu->vaoV + M6_AVISO_DY, aviso, "Ajustes  ·  Fileiras da Home  ·  Limite de fileiras",
                    1.0f - cinema);
     } else if (fora > 0 && nFileiras > 0 && !fileirasOcultas && !vazioQr) {
       char aviso[160];
