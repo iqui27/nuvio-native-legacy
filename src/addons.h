@@ -357,8 +357,6 @@ void addons_lista_destravar(void);
 // a causa raiz do issue #10, e ela nao estava em nenhuma das funcoes que
 // pareciam culpadas. O caminho normal agora e addons_manifesto_lido, abaixo.
 void addons_sondar_manifestos(void);
-void addons_testar_agora(int i);
-int  addons_busca_ativa(void);
 
 // O MANIFESTO DO ADDON `i`, JA BAIXADO POR OUTRO. Preenche id, nome e
 // capacidades a partir de `corpo`.

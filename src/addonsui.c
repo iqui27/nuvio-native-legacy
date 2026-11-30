@@ -199,8 +199,7 @@ static void folhaAtivar(void) {
       char ck[32];
       int estavaIso = addons_isolado_s(a) > 0;
       if (estavaIso && addons_chave_estatistica(a, ck)) farolacao_addon_desfazer(ck);
-      if (alvo_busca_ativa()) addons_tentar_de_novo();
-      else addons_testar_agora(a);
+      addons_tentar_de_novo();
       ilha_avisar("addon-saude", ILHA_INFO, "aj_rotate-cw",
                   i18n(estavaIso ? "Saiu da quarentena; tentando novamente." : "Testando conexão com o add-on…"),
                   3500u, 0);

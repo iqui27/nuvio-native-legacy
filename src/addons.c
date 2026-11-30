@@ -2510,35 +2510,6 @@ void addons_manifesto_lido_base(int i, const char *base, const char *destino,
   }
 }
 
-typedef struct { uint64_t sessao; int i; char base[NV_ADDON_URL_MAX]; } PedidoTesteAddon;
-// Reteste de um addon so, sempre pela rede (sem o cache do manifesto): a acao
-// "Tentar novamente" da folha de saude precisa responder com o estado real do
-// provedor, nao com a copia cacheada que ja falhou.
-static void *fioTesteAddon(void *u) {
-  PedidoTesteAddon *p = u;
-  char url[NV_ADDON_URL_MAX], *corpo;
-  if (nv_addon_pedido_coube(p->base, nv_addon_url(url, sizeof url, p->base, "/manifest.json"), sizeof url)) {
-    corpo = rede_baixar(url, 12);
-    if (corpo && nv_perfil_sessao_atual(p->sessao)) addons_manifesto_lido(p->i, corpo);
-    free(corpo);
-  }
-  free(p);
-  return NULL;
-}
-void addons_testar_agora(int i) {
-  PedidoTesteAddon *p = calloc(1, sizeof *p);
-  pthread_t fio;
-  if (!p) return;
-  p->sessao = nv_perfil_sessao_ler();
-  pthread_mutex_lock(&addonTrava);
-  addons_lista_travar();
-  if (i >= 0 && i < nAddon) { p->i = i; snprintf(p->base, sizeof p->base, "%s", addon[i].base); }
-  else p->i = -1;
-  addons_lista_destravar();
-  pthread_mutex_unlock(&addonTrava);
-  if (p->i < 0 || pthread_create(&fio, NULL, fioTesteAddon, p) != 0) free(p);
-  else pthread_detach(fio);
-}
 void addons_sondar_manifestos(void) {
   if (sondaViva || nAddon <= 0) return;
   PedidoSonda *pedido = calloc(1, sizeof *pedido);
@@ -4337,7 +4308,6 @@ static void buscarPedido(const char *imdb, const char *tipo, int forcar) {
   dispararBusca();
 }
 
-int addons_busca_ativa(void) { return alvoId[0] != 0; }
 void addons_buscar(const char *imdb, const char *tipo) { buscarPedido(imdb, tipo, 0); }
 void addons_buscar_renovar(const char *imdb, const char *tipo) { buscarPedido(imdb, tipo, 1); }
 void addons_tentar_de_novo(void) {
