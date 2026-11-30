@@ -658,7 +658,8 @@ static int extControles(void) {
   return 0;
 }
 int faixas_ch_sincronia(void) {
-  return aberta && !modo && audioext_tocando() && extMenu() && extControles() == 3;
+  return aberta && !modo && audioext_tocando() && extMenu() && extControles() == 3 &&
+         coluna == 0 && foco[0] == video_n_audio();
 }
 
 static int extEscolher(int linha) {
@@ -1703,8 +1704,7 @@ void faixas_evento(const SDL_Event *e) {
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) { aberta = 0; return; }
     return;
   }
-  if (!modo && audioext_tocando() && extMenu() && extControles() == 3 &&
-      coluna == 0 && foco[0] == video_n_audio()) {
+  if (faixas_ch_sincronia()) {
     int sc = (int)e->key.keysym.scancode, d = 0;
     if (sc == NV_SCANCODE_CH_UP || k == SDLK_PAGEUP)
       d = audioext_passo(ajustes_audio_externo_passo(), e->key.repeat);

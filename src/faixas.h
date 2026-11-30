@@ -25,8 +25,9 @@ void faixas_abrir(void);
 // botao.
 void faixas_abrir_em(int col);
 int  faixas_aberta(void);
-// 1 quando CH+/- da folha sao o passo da sincronia do audio externo; sem
-// esse controle (Android/Tizen nativos), CH+ segurado continua sendo Central.
+// 1 quando a linha de sincronia do audio externo esta focada e CH+/- sao o
+// passo dela; fora dela (e sem esse controle, Android/Tizen nativos), CH+
+// segurado continua sendo Central.
 int  faixas_ch_sincronia(void);
 // A folha de legenda esta como BARRA DE ESTILO no topo (foco na coluna
 // Estilo): o player desenha a legenda onde ela vai tocar, com uma linha de
