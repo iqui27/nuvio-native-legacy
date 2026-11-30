@@ -15,6 +15,7 @@ int proof_new_recommendations(void) { return 0; }
 int proof_friends(void) { return 16; }
 #include <SDL2/SDL_image.h>
 #include <assert.h>
+#include <limits.h>
 #include "dados.h"
 
 static unsigned char *pixels;
@@ -60,7 +61,7 @@ int main(int argc, char **argv) {
   glViewport(0, 0, 1920, 1080); gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar()); assert(txt_iniciar("deploy/app", 1));
   tex_iniciar(64);
-  { char art[1024]; assert(realpath("deploy/app/art", art)); gfx_icones_dir(art); }
+  { char art[PATH_MAX]; assert(realpath("deploy/app/art", art)); gfx_icones_dir(art); }
   /* Complete migrations before choosing matrix settings. */
   ajustes_dir(dir);
   pixels = malloc(1920 * 1080 * 4); assert(pixels);

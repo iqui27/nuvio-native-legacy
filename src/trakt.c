@@ -849,7 +849,11 @@ static int enfeitar(CatItem *d, const char *tipo, uint64_t sessao) {
       }
     }
   }
-  if (!d->titulo[0]) js_texto(corpo, NULL, "name", d->titulo, sizeof d->titulo);
+  if (!d->titulo[0] || d->socialNome[0]) {
+    char nomeLoc[sizeof d->titulo] = "";
+    if (js_texto(corpo, NULL, "name", nomeLoc, sizeof nomeLoc) && nomeLoc[0])
+      snprintf(d->titulo, sizeof d->titulo, "%s", nomeLoc);
+  }
   if (!d->sinopse[0]) js_texto(corpo, NULL, "description", d->sinopse, sizeof d->sinopse);
   if (!d->backdrop[0] && strlen(d->poster) < sizeof d->backdrop)
     snprintf(d->backdrop, sizeof d->backdrop, "%s", d->poster);
@@ -869,11 +873,16 @@ static int enfeitar(CatItem *d, const char *tipo, uint64_t sessao) {
                (ano[0] && r[0]) ? "  \xc2\xb7  " : "", r);
     // Minutos que faltam: Trakt da a %, Cinemeta a duracao.
     if (d->restanteMin <= 0) {
+      int total = atoi(r);
+      const char *hp = strchr(r, 'h');
+      if (hp && total > 0) {
+        while (*hp == 'h' || *hp == ' ') hp++;
+        total = total * 60 + atoi(hp);
+      }
       if (d->progresso > 0 && d->progresso < 100) {
-        int total = atoi(r);
         if (total > 0) d->restanteMin = total - (total * d->progresso) / 100;
       } else if (d->progresso == 0) {
-        d->restanteMin = atoi(r);
+        d->restanteMin = total;
       }
     }
   }
