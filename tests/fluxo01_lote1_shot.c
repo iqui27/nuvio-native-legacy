@@ -112,6 +112,8 @@ typedef struct {
 #define TOP10 "oppenheimer pulp-fiction the-batman dune-part-two interstellar everything-everywhere-all-at-once nope arrival blade-runner-2049 past-lives"
 #define CW5   "martian fallout prestige andor the-bear"
 #define CANON "dune-part-two interstellar past-lives nope arrival barbarian smile talk-to-me"
+#define PGP   "dune-part-two arrival interstellar blade-runner-2049 andor the-bear"
+#define PILHA "oppenheimer pulp-fiction the-batman dune-part-two interstellar past-lives nope arrival barbarian smile"
 #define PAIS  "dune-part-two arrival interstellar everything-everywhere-all-at-once andor the-bear the-batman nope"
 
 static const Cena CENAS[] = {
@@ -125,8 +127,7 @@ static const Cena CENAS[] = {
     { { "continue_watching", "Continue Watching", 0, R_CW, CW5, 6 },
       { "toprated", "Top Rated", FIL_TIPO_CARTAZ, R_CAT, TOPR, 20 } }, 0, "continue_watching", 0, 0, 0 },
   { "oT09L", "after-moderna-top-10-em-foco.png", HOME_LAYOUT_MODERNA,
-    { { "top10_movies", "Top 10 Movies today", FIL_TIPO_RANKING, R_CAT, TOP10, 10 },
-      { "continue_watching", "Continue Watching", 0, R_CW, CW5, 6 } }, 0, "top10_movies", 0, 0, 0 },
+    { { "top10_movies", "Top 10 Movies today", FIL_TIPO_RANKING, R_CAT, TOP10, 10 } }, 0, "top10_movies", 0, 0, 0 },
   { "H2DHpT", "after-moderna-diretores-em-foco-studios.png", HOME_LAYOUT_MODERNA,
     { { "directors", "Directors", FIL_TIPO_REDONDA, R_PESSOAS, "", 6 } }, 1, "directors", 2, 0, 0 },
   { "A3hG4P", "after-moderna-see-all-no-fim-batida-de-borda.png", HOME_LAYOUT_MODERNA,
@@ -135,7 +136,7 @@ static const Cena CENAS[] = {
   { "p4v0gL", "after-moderna-ultima-fileira-aviso-de-fim.png", HOME_LAYOUT_MODERNA,
     { { "toprated", "Top Rated", FIL_TIPO_CARTAZ, R_CAT, TOPR, 20 },
       { "scifi", "Sci-fi picks for you", FIL_TIPO_CARTAZ, R_CAT, SCIFI, 14 },
-      { "canon", "Canon & Best-Of", FIL_TIPO_CARTAZ, R_CAT, CANON, 8 },
+      { "canon", "Canon & Best-Of", FIL_TIPO_CARTAZ, R_CAT, CANON, 12 },
       { "extra1", "Extra one", FIL_TIPO_CARTAZ, R_CAT, TOPR, 8 },
       { "extra2", "Extra two", FIL_TIPO_CARTAZ, R_CAT, TOPR, 8 } }, 0, "canon", 0, 3, 0 },
   { "wClgk", "after-padrao-poster-em-foco-m-piloto.png", HOME_LAYOUT_PADRAO,
@@ -148,8 +149,7 @@ static const Cena CENAS[] = {
     { { "continue_watching", "Continue Watching", 0, R_CW, CW5, 6 },
       { "toprated", "Top Rated", FIL_TIPO_CARTAZ, R_CAT, TOPR, 20 } }, 0, "continue_watching", 0, 0, 0 },
   { "apncr", "after-padrao-top-10-em-foco.png", HOME_LAYOUT_PADRAO,
-    { { "top10_movies", "Top 10 Movies today", FIL_TIPO_RANKING, R_CAT, TOP10, 10 },
-      { "continue_watching", "Continue Watching", 0, R_CW, CW5, 6 } }, 0, "top10_movies", 2, 0, 0 },
+    { { "top10_movies", "Top 10 Movies today", FIL_TIPO_RANKING, R_CAT, TOP10, 10 } }, 0, "top10_movies", 2, 0, 0 },
   { "m1XN3K", "after-padrao-streaming-redondo-em-foco-studios.png", HOME_LAYOUT_PADRAO,
     // Uma fileira de titulos antes das colecoes: e dela que o hero tira o
     // titulo (com o foco numa pasta ele mantem o ultimo).
@@ -160,7 +160,7 @@ static const Cena CENAS[] = {
   { "A5XOip", "after-padrao-ultima-fileira-aviso-de-fim.png", HOME_LAYOUT_PADRAO,
     { { "toprated", "Top Rated", FIL_TIPO_CARTAZ, R_CAT, TOPR, 20 },
       { "scifi", "Sci-fi picks for you", FIL_TIPO_CARTAZ, R_CAT, SCIFI, 14 },
-      { "canon", "Canon & Best-Of", FIL_TIPO_CARTAZ, R_CAT, CANON, 8 },
+      { "canon", "Canon & Best-Of", FIL_TIPO_CARTAZ, R_CAT, CANON, 12 },
       { "extra1", "Extra one", FIL_TIPO_CARTAZ, R_CAT, TOPR, 8 },
       { "extra2", "Extra two", FIL_TIPO_CARTAZ, R_CAT, TOPR, 8 } }, 0, "canon", 0, 3, 0 },
   { "wsNPX", "after-catalogo-proximos-episodios.png", HOME_LAYOUT_MODERNA,
@@ -169,19 +169,19 @@ static const Cena CENAS[] = {
   { "GgRmS", "after-catalogo-retomar-agora.png", HOME_LAYOUT_MODERNA,
     { { "toprated", "Top Rated", FIL_TIPO_CARTAZ, R_CAT, "dune-part-two " TOPR, 20 } }, 0, "last_session", 0, 0, 1 },
   { "BdW3F", "after-catalogo-paisagem-m.png", HOME_LAYOUT_MODERNA,
-    { { "awards", "Award winners", FIL_TIPO_COLECAO, R_CAT, PAIS, 8 } }, 0, "awards", 1, 0, 0 },
+    { { "awards", "Award winners", FIL_TIPO_COLECAO, R_CAT, PAIS, 14 } }, 0, "awards", 1, 0, 0 },
   { "S5TLuy", "after-catalogo-paisagem-p.png", HOME_LAYOUT_MODERNA,
-    { { "netflix", "Netflix", FIL_TIPO_SERVICO, R_CAT, PAIS, 8 } }, 0, "netflix", 1, 0, 0 },
+    { { "netflix", "Netflix", FIL_TIPO_SERVICO, R_CAT, PAIS, 20 } }, 0, "netflix", 1, 0, 0 },
   { "hSVrI", "after-catalogo-ranking-empilhado.png", HOME_LAYOUT_MODERNA,
-    { { "top10_stacked", "Top 10 · stacked", FIL_TIPO_TOP10, R_CAT, TOP10, 10 } }, 0, "top10_stacked", 1, 0, 0 },
+    { { "top10_stacked", "Top 10 · stacked", FIL_TIPO_TOP10, R_CAT, PILHA, 10 } }, 0, "top10_stacked", 1, 0, 0 },
   { "j5dc5", "after-catalogo-linha-do-tempo.png", HOME_LAYOUT_MODERNA,
     { { "saga", "Saga · in order", FIL_TIPO_LINHA_TEMPO, R_CAT,
         "interstellar arrival blade-runner-2049 the-batman nope smile oppenheimer dune-part-two", 8 } },
     0, "saga", 1, 0, 0 },
   { "gsxtH", "after-catalogo-destaque-43-p.png", HOME_LAYOUT_MODERNA,
-    { { "featured43", "Featured 4:3", FIL_TIPO_DESTAQUE_QUADRADO, R_CAT, PAIS, 8 } }, 0, "featured43", 1, 0, 0 },
+    { { "featured43", "Featured 4:3", FIL_TIPO_DESTAQUE_QUADRADO, R_CAT, PAIS, 10 } }, 0, "featured43", 1, 0, 0 },
   { "saEGY", "after-catalogo-poster-grande-p.png", HOME_LAYOUT_MODERNA,
-    { { "largeposters", "Large posters", FIL_TIPO_POSTER_GRANDE_P, R_CAT, PAIS, 8 } }, 0, "largeposters", 1, 0, 0 },
+    { { "largeposters", "Large posters", FIL_TIPO_POSTER_GRANDE_P, R_CAT, PGP, 12 } }, 0, "largeposters", 1, 0, 0 },
 };
 #define NCENAS (int)(sizeof CENAS / sizeof *CENAS)
 
@@ -335,7 +335,7 @@ static int montar(const Cena *cn) {
     snprintf(f->chave, sizeof f->chave, "%s", rw->chave);
     snprintf(f->titulo, sizeof f->titulo, "%s", rw->titulo);
     snprintf(f->tipo, sizeof f->tipo, "movie");
-    if (rw->tipoLinha == R_CAT || rw->tipoLinha == R_PESSOAS) {
+    if (rw->tipoLinha == R_CAT) {
       snprintf(f->base, sizeof f->base, "https://addon.invalid/x");
       snprintf(f->catId, sizeof f->catId, "%s", rw->chave);
     }
@@ -370,19 +370,26 @@ static int montar(const Cena *cn) {
       if (!(cn->rows[k].filTipo == FIL_TIPO_COLECAO || cn->rows[k].filTipo == FIL_TIPO_SERVICO) ||
           strcmp(t->slug, "everything-everywhere-all-at-once"))
         arte(c->logo, sizeof c->logo, t->slug, "logo");
+      // Retomar agora (GgRmS): Dune: Part Two parado com 1 h 12 restante, 70% visto.
+      if (cn->retomar && !strcmp(t->slug, "dune-part-two") && i == 0) { c->progresso = 70; c->restanteMin = 72; }
       if (rw->tipoLinha == R_CW) {
-        static const int prog[] = { 40, 70, 30, 55, 20, 60 };
-        static const int resta[] = { 86, 18, 54, 31, 40, 25 };
-        c->progresso = prog[i % 6];
-        c->restanteMin = resta[i % 6];
-        if (!strcmp(t->tipo, "series")) { c->temporada = 1; c->episodio = 1 + i % 3; }
+        // B9tD42/aBQAm: Martian 1h 26min (40%), Fallout S1E1 18min (65%),
+        // Prestige 1h 50min (5%), Andor S2E3 38min (60%).
+        static const struct { const char *slug; int prog, resta, temp, ep; } CW[] = {
+          { "martian", 40, 86, 0, 0 }, { "fallout", 65, 18, 1, 1 }, { "prestige", 5, 110, 0, 0 },
+          { "andor", 60, 38, 2, 3 }, { "the-bear", 30, 24, 3, 2 } };
+        for (int q = 0; q < (int)(sizeof CW / sizeof *CW); q++)
+          if (!strcmp(CW[q].slug, t->slug)) {
+            c->progresso = CW[q].prog; c->restanteMin = CW[q].resta;
+            c->temporada = CW[q].temp; c->episodio = CW[q].ep;
+          }
       }
-      // Retomar agora (GgRmS): Dune: Part Two parado com 1 h 12 restante.
-      if (cn->retomar && !strcmp(t->slug, "dune-part-two") && i == 0) { c->progresso = 57; c->restanteMin = 72; }
       if (rw->tipoLinha == R_PROX) {
-        static const char *EP[] = { "Attila", "Harvest", "Bolognese", "The Head" };
-        c->temporada = 2; c->episodio = 4 + i;
-        snprintf(c->nomeEpisodio, sizeof c->nomeEpisodio, "%s", EP[i % 4]);
+        // wsNPX: S2E6 Attila, S2E4 Harvest, S4E2 Opening Night, S2E1 The Strip.
+        static const struct { const char *nome; int temp, ep; } EP[] = {
+          { "Attila", 2, 6 }, { "Harvest", 2, 4 }, { "Opening Night", 4, 2 }, { "The Strip", 2, 1 } };
+        c->temporada = EP[i % 4].temp; c->episodio = EP[i % 4].ep;
+        snprintf(c->nomeEpisodio, sizeof c->nomeEpisodio, "%s", EP[i % 4].nome);
       }
     }
     total += rw->n;
@@ -392,9 +399,17 @@ static int montar(const Cena *cn) {
   if (cn->rows[0].chave && cn->rows[0].tipoLinha == R_PROX) {
     const char *ids[8]; int n = 0;
     long long agora = (long long)time(NULL) * 1000LL;
+    time_t ta = (time_t)(agora / 1000LL);
+    struct tm hoje;
+    gmtime_r(&ta, &hoje);
+    // Severance na sexta, Andor na terca, The Bear na quarta (proximos 7 dias,
+    // calendario UTC); Fallout a 18 dias (a data curta).
+    static const int DIA[] = { 5, 2, 3, -1 };
     for (int i = 0; i < cn->rows[0].n && n < 8; i++) {
+      int d = DIA[i % 4];
+      long long dias = d < 0 ? 18 : (long long)((d - hoje.tm_wday + 7) % 7);
       ids[n++] = itens[i].imdb;
-      cwo_marcar_estreia(itens[i].imdb, agora + (long long)(2 + i) * 86400000LL);
+      cwo_marcar_estreia(itens[i].imdb, (agora / 86400000LL + dias) * 86400000LL + 23LL * 3600000LL);
     }
     cwo_publicar_futuros(ids, n);
   }
@@ -447,8 +462,16 @@ int main(int argc, char **argv) {
   if (dirArte && access(dirArte, R_OK)) dirArte = NULL;
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+#ifdef NV_LINUX_DESKTOP
+  // O contexto de main.c no Linux: GLES2, o dialeto da TV.
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#endif
   janela = SDL_CreateWindow("Nuvio: Fluxo 01 lote 1", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                             1920, 1080, SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN);
   assert(janela);
@@ -488,10 +511,16 @@ int main(int argc, char **argv) {
       if (cn->rows[k].filTipo) fil_definir_tipo(cn->rows[k].chave, cn->rows[k].filTipo);
     if (cn->colecoes == 2) fil_definir_tipo(colStreaming, FIL_TIPO_REDONDA);
     if (cn->retomar) {
-      // Dune: Part Two interrompido com 1 h 12 restante (GgRmS), relogio desligado.
+      // GgRmS so tem a faixa Retomar agora: a fileira fonte fica desligada,
+      // como a tela de Ajustes faz (o titulo continua no catalogo).
+      static char chaves[64][FIL_CHAVE];
+      int nk = fil_copiar_chaves(chaves, 64);
+      for (int q = 0; q < nk; q++)
+        if (!strcmp(chaves[q], cn->rows[0].chave)) { fil_alternar(q); break; }
+      // Dune: Part Two interrompido com 1 h 12 restante, 70% visto (GgRmS), relogio desligado.
       for (int c = 0; c < 400; c++)
         if (!strcmp(itens[c].titulo, "Dune: Part Two")) {
-          home_registrar_retorno(c, 94.0 * 60.0, 166.0 * 60.0);
+          home_registrar_retorno(c, 168.0 * 60.0, 240.0 * 60.0);
           break;
         }
     }

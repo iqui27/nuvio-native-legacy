@@ -25,12 +25,22 @@ if [ -z "$bin" ]; then
   done
   case "$(uname -s)" in
     Darwin) libs=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL)
-            incs=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2) ;;
-    *)      libs=($(pkg-config --libs sdl2 SDL2_image SDL2_ttf) -lGL -lz -lm -lpthread -ldl)
-            incs=($(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)) ;;
+            incs=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+            defs=() ;;
+    # Linux: o mesmo GLES2/EGL do tools/linux.sh (o dialeto da TV).
+    *)      libs=($(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2 egl zlib) -lm -lpthread -ldl)
+            incs=($(pkg-config --cflags sdl2 SDL2_image SDL2_ttf glesv2 egl zlib))
+            defs=(-DNV_LINUX_DESKTOP) ;;
   esac
-  if ! cc "${sources[@]}" tests/fluxo01_lote1_shot.c -Isrc "${incs[@]}" -o "$build/shot" -O1 -g \
-      ${NV_CFLAGS:-} "${libs[@]}" -Wno-deprecated-declarations -Wno-macro-redefined >"$build/build.log" 2>&1; then
+  # Um objeto por fonte, em paralelo; depois o link.
+  sources+=(tests/fluxo01_lote1_shot.c)
+  jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+  if ! printf '%s\n' "${sources[@]}" | xargs -P "$jobs" -I{} sh -c \
+      'o="$1/$(echo "$2" | tr / _).o"; shift 2; cc -c "$0" -o "$o" "$@"' {} "$build" {} \
+      -Isrc "${incs[@]}" ${defs[@]+"${defs[@]}"} -O1 -g ${NV_CFLAGS:-} -Wno-deprecated-declarations \
+      -Wno-macro-redefined \
+      >"$build/build.log" 2>&1 ||
+     ! cc "$build"/*.o -o "$build/shot" "${libs[@]}" >>"$build/build.log" 2>&1; then
     cat "$build/build.log" >&2
     exit 1
   fi
@@ -44,8 +54,8 @@ fi
 rc=0
 for s in "${specs[@]}"; do
   dados=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-f01-shot.XXXXXX")
-  if ! NUVIO_DADOS="$dados" "$bin" "$saida" "$s" 2>"$dados/err.log" | grep "^\[f01\] $s"; then
-    echo "[f01] $s FALHOU" >&2; tail -5 "$dados/err.log" >&2; rc=1
+  if ! NUVIO_DADOS="$dados" "$bin" "$saida" "$s" 2>"$dados/err.log" | tee "$dados/out.log" | grep "^\[f01\] $s"; then
+    echo "[f01] $s FALHOU" >&2; tail -n 20 "$dados/out.log" "$dados/err.log" >&2; rc=1
   fi
   rm -rf "$dados"
 done
