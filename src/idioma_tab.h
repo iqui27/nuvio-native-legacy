@@ -3980,6 +3980,7 @@
   { "Fontes do automático", "Auto-play sources" },
   { "Fontes e Trakt", "Sources and Trakt" },
   { "Fontes e addons", "Sources and add-ons" },
+  { "Ações do add-on", "Add-on actions" },
   { "Fontes e desempenho", "Sources and performance" },
   { "Fontes e programação", "Sources and schedule" },
   { "Fontes e regras", "Sources and rules" },

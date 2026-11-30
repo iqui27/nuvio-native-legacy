@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Zdroje automatického přehrávání"),
   T("Fontes e Trakt", "Zdroje a Trakt"),
   T("Fontes e addons", "Zdroje a doplňky"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Zdroje a výkon"),
   T("Fontes e programação", "Zdroje a program"),
   T("Fontes e regras", "Zdroje a pravidla"),

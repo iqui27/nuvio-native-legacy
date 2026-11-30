@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Πηγές αυτόματης αναπαραγωγής"),
   T("Fontes e Trakt", "Πηγές και Trakt"),
   T("Fontes e addons", "Πηγές και πρόσθετα"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Πηγές και απόδοση"),
   T("Fontes e programação", "Πηγές και πρόγραμμα"),
   T("Fontes e regras", "Πηγές και κανόνες"),

@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Fonti della riproduzione automatica"),
   T("Fontes e Trakt", "Fonti e Trakt"),
   T("Fontes e addons", "Fonti e add-on"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Fonti e prestazioni"),
   T("Fontes e programação", "Fonti e guida TV"),
   T("Fontes e regras", "Fonti e regole"),

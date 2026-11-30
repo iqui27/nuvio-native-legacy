@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Izvori automatske reprodukcije"),
   T("Fontes e Trakt", "Izvori i Trakt"),
   T("Fontes e addons", "Izvori i dodaci"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Izvori i performanse"),
   T("Fontes e programação", "Izvori i raspored"),
   T("Fontes e regras", "Izvori i pravila"),

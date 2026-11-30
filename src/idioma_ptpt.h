@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Fontes da reprodução automática"),
   T("Fontes e Trakt", "Fontes e Trakt"),
   T("Fontes e addons", "Fontes e add-ons"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Fontes e desempenho"),
   T("Fontes e programação", "Fontes e programação"),
   T("Fontes e regras", "Fontes e regras"),

@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Източници за автоматично пускане"),
   T("Fontes e Trakt", "Източници и Trakt"),
   T("Fontes e addons", "Източници и добавки"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Източници и производителност"),
   T("Fontes e programação", "Източници и програма"),
   T("Fontes e regras", "Източници и правила"),

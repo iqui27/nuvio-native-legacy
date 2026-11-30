@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Källor för autouppspelning"),
   T("Fontes e Trakt", "Källor och Trakt"),
   T("Fontes e addons", "Källor och Add-ons"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Källor och prestanda"),
   T("Fontes e programação", "Källor och tablå"),
   T("Fontes e regras", "Källor och regler"),

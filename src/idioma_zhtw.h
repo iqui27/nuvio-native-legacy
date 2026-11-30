@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "自動播放的來源"),
   T("Fontes e Trakt", "片源與 Trakt"),
   T("Fontes e addons", "片源和附加元件"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "片源與效能"),
   T("Fontes e programação", "來源與節目表"),
   T("Fontes e regras", "來源和規則"),

@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Otomatik oynatma kaynakları"),
   T("Fontes e Trakt", "Kaynaklar ve Trakt"),
   T("Fontes e addons", "Kaynaklar ve eklentiler"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Kaynaklar ve performans"),
   T("Fontes e programação", "Kaynaklar ve yayın akışı"),
   T("Fontes e regras", "Kaynaklar ve kurallar"),

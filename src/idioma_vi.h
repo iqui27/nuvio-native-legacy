@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Nguồn tự động phát"),
   T("Fontes e Trakt", "Nguồn và Trakt"),
   T("Fontes e addons", "Nguồn và tiện ích"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Nguồn và hiệu năng"),
   T("Fontes e programação", "Nguồn và lịch phát"),
   T("Fontes e regras", "Nguồn và quy tắc"),

@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Automatikus lejátszás forrásai"),
   T("Fontes e Trakt", "Források és Trakt"),
   T("Fontes e addons", "Források és bővítmények"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Források és teljesítmény"),
   T("Fontes e programação", "Források és műsor"),
   T("Fontes e regras", "Források és szabályok"),

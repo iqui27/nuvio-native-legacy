@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Sumber putar otomatis"),
   T("Fontes e Trakt", "Sumber dan Trakt"),
   T("Fontes e addons", "Sumber dan addon"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Sumber dan performa"),
   T("Fontes e programação", "Sumber dan jadwal"),
   T("Fontes e regras", "Sumber dan aturan"),

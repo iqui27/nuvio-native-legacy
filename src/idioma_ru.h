@@ -3980,6 +3980,7 @@
   T("Fontes do automático", "Источники автовоспроизведения"),
   T("Fontes e Trakt", "Источники и Trakt"),
   T("Fontes e addons", "Источники и аддоны"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Источники и производительность"),
   T("Fontes e programação", "Источники и программа"),
   T("Fontes e regras", "Источники и правила"),

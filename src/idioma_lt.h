@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Automatinio paleidimo šaltiniai"),
   T("Fontes e Trakt", "Šaltiniai ir Trakt"),
   T("Fontes e addons", "Šaltiniai ir papildiniai"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Šaltiniai ir našumas"),
   T("Fontes e programação", "Šaltiniai ir programa"),
   T("Fontes e regras", "Šaltiniai ir taisyklės"),

@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "自動再生のソース"),
   T("Fontes e Trakt", "ソースと Trakt"),
   T("Fontes e addons", "ソースとアドオン"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "ソースとパフォーマンス"),
   T("Fontes e programação", "ソースと番組表"),
   T("Fontes e regras", "ソースとルール"),

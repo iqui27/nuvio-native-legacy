@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Kilder til autoafspilning"),
   T("Fontes e Trakt", "Kilder og Trakt"),
   T("Fontes e addons", "Kilder og Add-ons"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Kilder og ydeevne"),
   T("Fontes e programação", "Kilder og program"),
   T("Fontes e regras", "Kilder og regler"),

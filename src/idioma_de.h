@@ -3980,6 +3980,7 @@
   T("Fontes do automático", "Quellen für Autoplay"),
   T("Fontes e Trakt", "Quellen und Trakt"),
   T("Fontes e addons", "Quellen und Addons"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Quellen und Leistung"),
   T("Fontes e programação", "Quellen und Programm"),
   T("Fontes e regras", "Quellen und Regeln"),

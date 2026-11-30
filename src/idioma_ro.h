@@ -3980,6 +3980,7 @@
   T("Fontes do automático", "Surse pentru redare automată"),
   T("Fontes e Trakt", "Surse și Trakt"),
   T("Fontes e addons", "Surse și addon-uri"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Surse și performanță"),
   T("Fontes e programação", "Surse și program TV"),
   T("Fontes e regras", "Surse și reguli"),

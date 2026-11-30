@@ -3980,6 +3980,7 @@
   T("Fontes do automático", "Sources de la lecture auto"),
   T("Fontes e Trakt", "Sources et Trakt"),
   T("Fontes e addons", "Sources et addons"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Sources et performances"),
   T("Fontes e programação", "Sources et programme"),
   T("Fontes e regras", "Sources et règles"),

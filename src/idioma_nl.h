@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Bronnen voor automatisch afspelen"),
   T("Fontes e Trakt", "Bronnen en Trakt"),
   T("Fontes e addons", "Bronnen en add-ons"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Bronnen en prestaties"),
   T("Fontes e programação", "Bronnen en gidsprogramma"),
   T("Fontes e regras", "Bronnen en regels"),

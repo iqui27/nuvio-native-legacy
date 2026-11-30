@@ -3981,6 +3981,7 @@
   T("Fontes do automático", "Viri samodejnega predvajanja"),
   T("Fontes e Trakt", "Viri in Trakt"),
   T("Fontes e addons", "Viri in dodatki"),
+  T("Ações do add-on", ""),
   T("Fontes e desempenho", "Viri in zmogljivost"),
   T("Fontes e programação", "Viri in spored"),
   T("Fontes e regras", "Viri in pravila"),
