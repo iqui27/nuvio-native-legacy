@@ -137,7 +137,7 @@ static void ptr_ger_ativar(int row, int col) {
   }
   if (row >= 0 && row < U.nDisps) {
     if (col == 0) {
-      companion_chamar_celular(U.disps[row].celId, "chamar_busca");
+      companion_chamar_celular(U.disps[row].celId, COMP_MOTIVO_CENTRAL);
       mostrar_toast(i18n("Chamando celular..."), SDL_GetTicks());
     } else {
       companion_revogar(U.disps[row].celId);
@@ -565,7 +565,7 @@ static void desenhar_gerenciar(float a, Uint32 agora) {
 
   desenhar_cabecalho_modal(painel, a, "aj_smartphone",
                            i18n("Celulares"),
-                           i18n("Use o celular para digitar buscas e controlar o que passa na TV."));
+                           i18n("Busque, controle a TV, vote em grupo, escreva resenhas longas e importe do Letterboxd."));
 
   if (U.nDisps > 0) {
     int con = companion_conectado_n();
@@ -603,13 +603,13 @@ static void desenhar_gerenciar(float a, Uint32 agora) {
       float yBtn = card.y + 252.0f;
       TxtLinha tVazio = txt_linha_corta_bruta(TXT_G26B, i18n("Nenhum celular conectado."),
                                               T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, card.w - 48.0f);
-      TxtLinha tSub = txt_linha_corta_bruta(TXT_G20M,
-                                            i18n("Conecte um celular para digitar buscas e controlar a TV do sofá."),
-                                            T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, card.w - 48.0f);
 
       desenhar_icone_disco(cx, card.y + 94.0f, 64.0f, "aj_smartphone", 0, a);
       txt_desenhar_alpha(tVazio, cx - tVazio.w * 0.5f, card.y + 150.0f, a);
-      txt_desenhar_alpha(tSub, cx - tSub.w * 0.5f, card.y + 192.0f, T21_TEXT_SECONDARY * a);
+      desenhar_bloco_centralizado(
+          TXT_G20M,
+          i18n("Conecte um celular para buscar, controlar a TV, votar em grupo, escrever resenhas longas e importar do Letterboxd."),
+          cx, card.y + 186.0f, card.w - 96.0f, 26.0f, T21_TEXT_SECONDARY * a, 2);
 
       plrui_botao(xBtn, yBtn, rotCta, "aj_plus", U.parBtnAnim[0], a);
       ponteiro_alvo(xBtn, yBtn, wCta, T21_CTRL_H, ptr_ger_focar, ptr_ger_ativar, 0, 0);
@@ -799,6 +799,10 @@ static void desenhar_parear(float a, Uint32 agora) {
                 "aj_lock", 0.90f, 0.90f, 0.94f, 0.72f * a);
       txt_desenhar_alpha(tLock, lockCard.x + 50.0f, lockCard.y + (lockCard.h - tLock.h) * 0.5f,
                          0.78f * a);
+      txt_bloco_bruto(TXT_G18R,
+                      i18n("Ajuda também a votar em grupo, escrever resenhas longas e importar do Letterboxd."),
+                      T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
+                      dirX, yLock + 66.0f, dirW, 22.0f, T21_TEXT_SECONDARY * a, 2);
     }
 
     plrui_botao(painel.x + pad, yFoot, rotGer, "aj_smartphone", U.parBtnAnim[0], a);
@@ -837,7 +841,7 @@ static void desenhar_parear(float a, Uint32 agora) {
                                              T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, painel.w - 120.0f);
       GfxRect infoCard = { cx - 320.0f, cyTop + 206.0f, 640.0f, 118.0f };
       tit = i18n("Permitir esta conexão?");
-      sub = i18n("Este celular poderá escrever na busca e controlar o que toca na TV.");
+      sub = i18n("Este celular poderá buscar, controlar a TV, votar em grupo, escrever resenhas longas e importar do Letterboxd.");
       b0 = i18n("Permitir conexão");
       b0Ico = "aj_check";
       b1 = i18n("Recusar");
@@ -960,9 +964,10 @@ static void desenhar_confirmacao(float a) {
                      0.85f * a);
 
   bodyH = desenhar_bloco_centralizado(
-      TXT_G18R, i18n("Este celular poderá escrever na busca e controlar o que toca na TV."),
-      cx, painel.y + 230.0f, painel.w - 140.0f, 24.0f, T21_TEXT_SECONDARY * a, 2);
-  txt_desenhar_alpha(tLock, cx - tLock.w * 0.5f, painel.y + 230.0f + bodyH + 10.0f,
+      TXT_G18R,
+      i18n("Este celular poderá buscar, controlar a TV, votar em grupo, escrever resenhas longas e importar do Letterboxd."),
+      cx, painel.y + 226.0f, painel.w - 120.0f, 23.0f, T21_TEXT_SECONDARY * a, 2);
+  txt_desenhar_alpha(tLock, cx - tLock.w * 0.5f, painel.y + 226.0f + bodyH + 8.0f,
                      T21_TEXT_SUPPORT * a);
 
   plrui_botao(xb, yb, rotAceitar, "aj_check", U.confBtnAnim[0], a);
