@@ -118,6 +118,10 @@ typedef struct {
   // Proximos: quando ("Novo · sex")
   const char *quando;
   float alfa;
+  // Trailer no cartao (modo No card): o fade dele e o retangulo do video em
+  // px de tela. Com trailer > 0 a capa vira furo e o cartao sai com 1 - trailer.
+  float trailer;
+  GfxRect video;
 } M6Cartao;
 // A capa (a parte da arte) de um cartao: Top 10 e Linha tem rotulo abaixo.
 GfxRect m6_capa(M6Estilo e, GfxRect cartao, float f);
@@ -142,7 +146,8 @@ typedef struct {
   const CatItem *item;
   GLuint logo; float logoAsp; int logoEscuro;
   const char *meta;      // "Movie · Drama · Romance · 2023 · 1 h 46"
-  const char *sinopse;
+  const char *sinopse;   // NULL: o ajuste da sinopse esta desligado
+  int semNota;           // o ajuste das notas desligado: sem o selo IMDb
   int focoBotao;         // o foco esta no hero (View title)
   float alfa;
 } M6Hero;

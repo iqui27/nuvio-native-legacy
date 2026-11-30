@@ -221,6 +221,10 @@ typedef struct {
   // a coluna 0 da ordem de foco (acao == FP_ACAO_NADA).
   int temDica;
   int dicaFocavel;
+  // M6 (hSVrI): a pilha inteira do ranking, guardada quando o OK abre um grupo
+  // (m6AbrirGrupo) para o Back devolve-la (m6FecharGrupo).
+  int pilhaItens[MAX_CARDS];
+  int pilhaN, pilhaStackN, pilhaUsaItens;
 } Fileira;
 
 // Cache local da dica ativa (issue 48): atualizado apenas quando a geracao
@@ -265,11 +269,26 @@ static int fileiraNoDica(const Fileira *f, int coluna) {
 static void m6AbrirGrupo(Fileira *s, int ini) {
   int n = s->stackN;
   if (ini < 0 || ini >= n) ini = 0;
+  memcpy(s->pilhaItens, s->itens, sizeof s->pilhaItens);
+  s->pilhaN = s->n; s->pilhaStackN = n; s->pilhaUsaItens = s->usaItens;
   int k = n - ini < 3 ? n - ini : 3;
-  for (int c = 0; c < k; c++) s->itens[c] = s->usaItens ? s->itens[ini + c] : s->ini + ini + c;
+  for (int c = 0; c < k; c++) s->itens[c] = s->pilhaUsaItens ? s->pilhaItens[ini + c] : s->ini + ini + c;
   s->usaItens = 1;
   s->n = k; s->stackN = 0; s->verTudo = 1;
   s->grupoAberto = ini + 1;
+}
+
+// O Back com um grupo aberto devolve a pilha inteira, com o foco no cartao do
+// grupo que estava aberto. Devolve a coluna dele, ou -1 se nao havia grupo.
+static int m6FecharGrupo(Fileira *s) {
+  if (!s || s->grupoAberto <= 0 || s->pilhaStackN <= 0) return -1;
+  int col = (s->grupoAberto - 1) / 3;
+  memcpy(s->itens, s->pilhaItens, sizeof s->itens);
+  s->usaItens = s->pilhaUsaItens;
+  s->stackN = s->pilhaStackN; s->n = s->pilhaN;
+  s->verTudo = 0; s->grupoAberto = 0; s->pilhaStackN = 0;
+  if (col >= s->n) col = s->n > 0 ? s->n - 1 : 0;
+  return col;
 }
 
 static int fileiraItemIndice(const Fileira *f, int coluna) {
@@ -1870,6 +1889,13 @@ static float gapDe(TipoFileira t) {
 static float fileiraGapBase(void);
 // No M6 o vao vertical e do ESTILO (M6Medida.vaoV) e entra em alturaTotalFil.
 static float fileiraGap(void) { return m6_ativo() ? 0.0f : fileiraGapBase() * ajustes_espaco_fileiras(); }
+// O vao M6 obedece ao "Espaco entre fileiras" para MAIS, nunca para menos: o
+// do estilo ja e o minimo da spec (LOTES.md, decisao 3: 24 px mais o
+// crescimento do maior cartao, folga final em foco de pelo menos 24 px).
+static float m6VaoFil(int r) {
+  const float fator = ajustes_espaco_fileiras();
+  return m6_medida(m6EstiloFil(r))->vaoV * (fator > 1.0f ? fator : 1.0f);
+}
 static float fileiraGapBase(void) {
   // Padrao: o respiro largo entre secoes da home original do Nuvio (~100 px da
   // base dos cartoes ao titulo seguinte na captura do dono); o fundo e liso, e
@@ -2146,7 +2172,7 @@ static float extraTipo(TipoFileira t) {
        : t == FILEIRA_HEROI_DIVIDIDO ? NV_DIV_META_H : 0.0f;
 }
 static float alturaTotalFil(int r) {
-  if (m6_ativo()) { const M6Medida *m = m6_medida(m6EstiloFil(r)); return m->h + m->vaoV; }
+  if (m6_ativo()) return m6_medida(m6EstiloFil(r))->h + m6VaoFil(r);
   int rotulo = temRotulo(fileiras[r].tipo) ||
     (fileiras[r].tipo == FILEIRA_CATALOGOS && fileiras[r].estiloCol == FILEIRA_REDONDA);
   return alturaFil(r) + (rotulo && fileiras[r].tipo != FILEIRA_HEROI_DIVIDIDO
@@ -2895,6 +2921,23 @@ static int focoVertical(int dy) {
   return moveu;
 }
 
+// O Back na fileira em foco com um grupo aberto: fecha o grupo e poe o foco no
+// cartao dele. 1 = o Back foi consumido aqui.
+static int m6VoltarGrupo(void) {
+  if (focoHero || foco.fileira < 0 || foco.fileira >= nFileiras ||
+      fileiras[foco.fileira].grupoAberto <= 0)
+    return 0;
+  Fileira *s = &fileiras[foco.fileira];
+  int col = m6FecharGrupo(s);
+  if (col < 0) return 0;
+  foco.coluna = col;
+  if (foco.fileira < FOCUS_MAX_FILEIRAS) {
+    foco.colunaLembrada[foco.fileira] = col;
+    foco.nColunas[foco.fileira] = s->n + (s->verTudo ? 1 : 0);
+  }
+  return 1;
+}
+
 static void home_evento_(const SDL_Event *e) {
   pedidoRelogio = 0;
   if (e->type == SDL_QUIT) { sair = 1; return; }
@@ -3124,6 +3167,9 @@ static void home_evento_(const SDL_Event *e) {
 
   if (e->type != SDL_KEYDOWN) return;
   SDL_Keycode k = e->key.keysym.sym;
+  // M6 (hSVrI): com um grupo do ranking aberto, o Back fecha o grupo e volta
+  // a pilha inteira, no cartao dele — antes de subir ao topo ou sair.
+  if ((k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) && m6VoltarGrupo()) return;
 #if defined(__APPLE__) || defined(NV_LINUX_DESKTOP)
   // Rodando no Mac, o Back na home NAO fecha: fechar a janela no meio de um
   // teste custa recompilar e reabrir. No aparelho ele sai do app, como deve.
@@ -6009,6 +6055,50 @@ static void desenhaPalcoArte(void) {
     desenhaPalcoItem(&palcoItens[1], palcoFundoAlpha * (1.0f - palcoItemA));
   desenhaPalcoItem(&palcoItens[0], palcoFundoAlpha * palcoItemA);
 }
+// M6 (y6BHN): a linha "Movie · Drama · 2023 · 1 h 46" do hero fixo, com cada
+// campo obedecendo ao seu ajuste (genero, ano, duracao), como no hero de
+// sempre. Com tudo ligado e o `meta` do catalogo inteiro, sem remontar.
+static void m6HeroMeta(const CatItem *ci, char *dst, size_t n) {
+  dst[0] = 0;
+  if (!ci) return;
+  const char *gen = ajustes_hero_genero() ? ci->genero : "";
+  char resto[200] = "";
+  if (ajustes_hero_ano() && ajustes_hero_duracao()) snprintf(resto, sizeof resto, "%s", ci->meta);
+  else if (ci->meta[0]) {
+    // O `meta` chega como "ANO  ·  DURACAO" (descoberta.c); sem o separador e
+    // so digitos e o ano, senao e a duracao (o mesmo corte do hero de sempre).
+    char ano[28] = "", dur[96] = "";
+    const char *sep = strstr(ci->meta, "\xc2\xb7");
+    if (sep) {
+      size_t k = (size_t)(sep - ci->meta);
+      while (k && ci->meta[k - 1] == ' ') k--;
+      if (k >= sizeof ano) k = sizeof ano - 1;
+      memcpy(ano, ci->meta, k); ano[k] = 0;
+      const char *d = sep + 2;
+      while (*d == ' ') d++;
+      snprintf(dur, sizeof dur, "%s", d);
+    } else {
+      int soDigitos = 1;
+      for (const char *p = ci->meta; *p; p++) if (*p < '0' || *p > '9') { soDigitos = 0; break; }
+      snprintf(soDigitos ? ano : dur, soDigitos ? sizeof ano : sizeof dur, "%s", ci->meta);
+    }
+    if (!ajustes_hero_ano()) ano[0] = 0;
+    if (!ajustes_hero_duracao()) dur[0] = 0;
+    snprintf(resto, sizeof resto, "%s%s%s", ano, ano[0] && dur[0] ? " \xc2\xb7 " : "", dur);
+  }
+  snprintf(dst, n, "%s%s%s", gen, gen[0] && resto[0] ? " \xc2\xb7 " : "", resto);
+}
+
+// O hero M6 com os textos que os ajustes do destaque deixam: a linha de
+// meta, a sinopse e o selo IMDb (zera o resto de `h`).
+static void m6HeroTextos(const CatItem *ci, M6Hero *h, char *meta, size_t n) {
+  memset(h, 0, sizeof *h);
+  m6HeroMeta(ci, meta, n);
+  h->item = ci; h->meta = meta;
+  h->sinopse = ci && ajustes_hero_sinopse() ? ci->sinopse : NULL;
+  h->semNota = !ajustes_hero_notas();
+}
+
 static void desenhaHero(Uint32 agora, float saida) {
   (void)agora;
   const int motionReduzido = ajustes_animacoes_reduzidas();
@@ -6597,11 +6687,10 @@ static void desenhaHero(Uint32 agora, float saida) {
     float aT = (1.0f - saida) * heroVisivelToque() * (1.0f - trailercinema_t(&heroCinema));
     // y6BHN: "Movie · Drama · Romance · 2023 · 1 h 46" — genero e a meta do
     // catalogo numa linha so, com o separador " · " das pranchas.
-    char meta[260] = "";
-    if (ci) snprintf(meta, sizeof meta, "%s%s%s", ci->genero, ci->genero[0] && ci->meta[0] ? " \xc2\xb7 " : "", ci->meta);
+    // Cada campo, o IMDb e a sinopse obedecem aos ajustes do destaque.
+    char meta[sizeof ((CatItem *)0)->genero + 4 + 200];
     M6Hero h;
-    memset(&h, 0, sizeof h);
-    h.item = ci; h.meta = meta; h.sinopse = ci ? ci->sinopse : NULL;
+    m6HeroTextos(ci, &h, meta, sizeof meta);
     h.focoBotao = focoHero; h.alfa = aT;
     { const char *u = ci ? artehero_logo_sessao_larg(ci, 380.0f) : NULL;
       GLuint tl = u ? tex_obter_logo_larg(u, 380.0f) : 0;
@@ -9293,6 +9382,30 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
   }
   if (temF) {
     alvoCard(kf.r.x, kf.r.y, kf.r.w, kf.r.h, r, cf);
+    // TRAILER NO CARTAO (modo No card), como no cartao de sempre: o cartao em
+    // foco diz ao passo se recebe o trailer e, com ele tocando, abre o furo
+    // na capa. Retangulos na escala 1 do M6 (px de tela).
+    if (!kf.verTudo && kf.item && e != M6_EMPILHADO && e != M6_PASTA && e != M6_REDONDO &&
+        F->tipo != FILEIRA_CONTINUE && F->tipo != FILEIRA_RETORNO &&
+        F->tipo != FILEIRA_SOCIAL && F->tipo != FILEIRA_CATALOGOS &&
+        F->tipo != FILEIRA_HEROI && F->tipo != FILEIRA_FICHA) {
+      const GfxRect capa = m6_capa(e, kf.r, kf.f);
+      const int idx = fileiraItemIndice(F, cf);
+      const int deitadoJa = capa.h > 1.0f && capa.w / capa.h >= NV_CARTAO_TRAILER_ASP;
+      const int naTela = capa.x >= 0.0f && capa.y >= 0.0f &&
+                         capa.x + capa.w <= NV_TELA_W && capa.y + capa.h <= NV_TELA_H;
+      cartaoTrailerItem = idx;
+      cartaoTrailerRect = m6Camada(capa);
+      cartaoTrailerPode = cartaoTrailerServe = naTela && deitadoJa;
+      kf.trailer = cartaoTrailerAlpha(idx, agora);
+      if (kf.trailer > 0.004f) {
+        GfxRect v = capa;
+#if defined(NV_TPK) && !defined(__EMSCRIPTEN__)
+        video_tpk_cartao_furo(capa.x, capa.y, capa.w, capa.h, &v.x, &v.y, &v.w, &v.h);
+#endif
+        kf.video = v;
+      }
+    }
     m6_cartao(&kf);
     m6Foco = kf; m6TemFoco = 1;
     ancoraFoco = m6Camada(kf.r); temAncoraFoco = 1;
@@ -10096,8 +10209,7 @@ static void home_desenhar_(Uint32 agora) {
       // Lq3po/heO2O: 41 px abaixo da base da ultima fileira em repouso (o vao
       // do estilo ja esta no `y`), centrado, o caminho terminando em y 1032.
       char aviso[160];
-      const M6Medida *mu = m6_medida(m6EstiloFil(nFileiras - 1));
-      m6_aviso_fim(y - mu->vaoV + M6_AVISO_DY, m6AvisoFimTexto(aviso, sizeof aviso, fora),
+      m6_aviso_fim(y - m6VaoFil(nFileiras - 1) + M6_AVISO_DY, m6AvisoFimTexto(aviso, sizeof aviso, fora),
                    M6_AVISO_CAMINHO, 1.0f - cinema);
     } else if (fora > 0 && nFileiras > 0 && !fileirasOcultas && !vazioQr) {
       char aviso[160];

@@ -657,8 +657,22 @@ void m6_cartao(const M6Cartao *k) {
   const M6Medida *m = m6_medida(k->estilo);
   GfxRect capa = m6_capa(k->estilo, k->r, k->f);
   // Sombra antes do cartao, presa a capa (o rotulo de baixo nao tem sombra).
-  m6_sombra(capa, m->raio >= NV_R_PILL ? capa.h * 0.5f : m->raio, k->f, k->alfa);
+  const float raioCapa = m->raio >= NV_R_PILL ? capa.h * 0.5f : m->raio;
+  m6_sombra(capa, raioCapa, k->f, k->alfa);
   if (k->verTudo) { verTudo(k, m->raio >= NV_R_PILL ? NV_R_CARD : m->raio); return; }
+  // TRAILER NO CARTAO: o furo na capa depois da sombra e antes da arte, que
+  // sai com 1 - trailer por cima do video, como no cartao de sempre. Com o
+  // quadro encaixado (.tpk), o resto da capa fica preto.
+  const float og = gfx_opacidade_grupo;
+  if (k->trailer > 0.004f && capa.h > 0.0f) {
+    const float rn = fminf(raioCapa / capa.h, 0.5f);
+    const GfxRect v = k->video;
+    if (v.w > 0.0f && v.h > 0.0f && (v.x != capa.x || v.y != capa.y || v.w != capa.w || v.h != capa.h)) {
+      gfx_cor(capa, rn, 0.0f, 0.0f, 0.0f, 1.0f);
+      gfx_furo(v);
+    } else gfx_furo_raio(capa, rn);
+    gfx_opacidade_grupo = og * (1.0f - k->trailer);
+  }
   switch (k->estilo) {
     case M6_RICO: rico(k); break;
     case M6_POSTER: poster(k, capa); break;
@@ -676,6 +690,7 @@ void m6_cartao(const M6Cartao *k) {
     case M6_RETOMAR: retomar(k); break;
     default: poster(k, capa); break;
   }
+  gfx_opacidade_grupo = og;
 }
 
 // --- aviso de fim -------------------------------------------------------------
@@ -750,7 +765,7 @@ void m6_hero_coluna(const M6Hero *h) {
     txtEm(m, x, y, a);
   }
   y += 27.0f + 16.0f;
-  if (h->item && h->item->nota > 0) {
+  if (h->item && h->item->nota > 0 && !h->semNota) {
     // Selo IMDb: 57x23 $status-yellow, $r-badge, "IMDb" 16/600 $glass-bg; nota ao lado.
     TxtLinha lb = txtTok(TXT_M6_CAP_FORTE, "IMDb", NV_C_GLASS_BG);
     GfxRect b = { x, y, (float)lb.w + 16.0f, 23.0f };

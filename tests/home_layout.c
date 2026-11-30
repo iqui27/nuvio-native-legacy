@@ -13,6 +13,16 @@ static int teste_posteres_deitados(void) { return testeDeitados; }
 #define txt_desenhar teste_txt_desenhar
 static int testeGenero = 1, nTxtDesenhado = 0, nBadge = 0, testeImdb = 0;
 static int teste_hero_genero(void) { return testeGenero; }
+// Os outros ajustes do destaque (Hero M6): ligados por padrao, como de fabrica.
+#define ajustes_hero_ano teste_hero_ano
+#define ajustes_hero_duracao teste_hero_duracao
+#define ajustes_hero_notas teste_hero_notas
+#define ajustes_hero_sinopse teste_hero_sinopse
+static int testeAno = 1, testeDuracao = 1, testeNotas = 1, testeSinopse = 1;
+static int teste_hero_ano(void) { return testeAno; }
+static int teste_hero_duracao(void) { return testeDuracao; }
+static int teste_hero_notas(void) { return testeNotas; }
+static int teste_hero_sinopse(void) { return testeSinopse; }
 #define ajustes_espaco_fileiras teste_espaco_fileiras
 #define ajustes_ocultar_filmes_vistos teste_ocultar_vistos
 static int ocultarVistos;
@@ -122,8 +132,10 @@ void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float a, float b, float c
   (void)r; (void)t; (void)m; (void)f; (void)a; (void)b; (void)c; (void)d; (void)e; (void)g; (void)h; }
 // O desenho do cartao M6 (homem6.c) sem GL: cada peca registra onde caiu.
 float gfx_opacidade_grupo = 1.0f;
+static float arteOpacidade = -1.0f;   // gfx_opacidade_grupo na ultima arte
 void gfx_arte_cover(GfxRect r, GLuint t, float asp, float raio, int soTopo, float a) {
-  (void)t; (void)asp; (void)raio; (void)soTopo; (void)a; testeRegistra(r); }
+  (void)t; (void)asp; (void)raio; (void)soTopo; (void)a; testeRegistra(r);
+  arteOpacidade = gfx_opacidade_grupo; }
 void gfx_degrade(GfxRect r, float raio, int hor, int n, const float *pos, const unsigned *cor) {
   (void)raio; (void)hor; (void)n; (void)pos; (void)cor; testeRegistra(r); }
 void gfx_sombra_caixa(GfxRect r, float raio, float dx, float dy, float blur, unsigned cor) {
@@ -138,6 +150,14 @@ void gfx_brilho_desenhar(int vaga, GfxRect r, float blur, float a) {
 GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
   (void)x; (void)y; (void)w; (void)h; return (GfxRecorteAnt){ 0 }; }
 void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
+// Trailer no cartao M6: o passo do trailer e o furo, sem video nem GL.
+static int nFuro;
+static GfxRect furoRect;
+void gfx_furo(GfxRect r) { nFuro++; furoRect = r; }
+void gfx_furo_raio(GfxRect r, float raio) { (void)raio; nFuro++; furoRect = r; }
+int memlog_android_fraco(void) { return 0; }
+int trailer_dono(void) { return TRAILER_DONO_HOME; }
+int trailer_mostra_video(void) { return 1; }
 GLuint tex_obter_larg(const char *c, float l) { (void)c; (void)l; return 1; }
 #undef ponteiro_alvo   // home.c o troca por navigationTarget, que chama este
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn focar, PonteiroFn ativar, int a, int b) {
@@ -719,6 +739,31 @@ int main(void) {
         assert(fileiras[r].stackN==3 && fileiras[r].n==1);
       }
     assert(tops==2); }
+  // R7 · BUG 0004 (M6): a sincronizacao reabre o grupo que esta aberto (o
+  // Back ainda devolve a pilha inteira), mas nunca o que o Back ja fechou.
+  { char ch[192] = "";
+    int rt = -1;
+    testeM6 = 1; filsAplicadas = -1; sincronizarFileiras();
+    for (int r = 0; r < nFileiras && rt < 0; r++)
+      if (fileiras[r].tipo == FILEIRA_TOP10 && fileiras[r].stackN) rt = r;
+    assert(rt >= 0 && fileiras[rt].stackN == 3 && fileiras[rt].n == 1);
+    snprintf(ch, sizeof ch, "%s", fileiras[rt].chave);
+    focoHero = 0; foco.fileira = rt; foco.coluna = 0;
+    m6AbrirGrupo(&fileiras[rt], 0);
+    filsAplicadas = -1; sincronizarFileiras();
+    rt = -1;
+    for (int r = 0; r < nFileiras; r++) if (!strcmp(fileiras[r].chave, ch)) rt = r;
+    assert(rt >= 0 && fileiras[rt].grupoAberto == 1 && !fileiras[rt].stackN && fileiras[rt].verTudo);
+    focoHero = 0; foco.fileira = rt; foco.coluna = 2;
+    assert(m6VoltarGrupo());
+    assert(foco.coluna == 0 && fileiras[rt].stackN == 3 && fileiras[rt].n == 1 &&
+           !fileiras[rt].grupoAberto && !fileiras[rt].verTudo);
+    filsAplicadas = -1; sincronizarFileiras();
+    rt = -1;
+    for (int r = 0; r < nFileiras; r++) if (!strcmp(fileiras[r].chave, ch)) rt = r;
+    assert(rt >= 0 && fileiras[rt].stackN == 3 && fileiras[rt].n == 1 &&
+           !fileiras[rt].grupoAberto && !fileiras[rt].verTudo);
+    testeM6 = 0; filsAplicadas = -1; sincronizarFileiras(); }
   // #366: o primeiro do Top 10 visto. desenhaPilha andava em ini+k.
   { int r, k; Fileira *top = NULL;
     for (int i = 0; i < 48; i++) {
@@ -1329,6 +1374,135 @@ int main(void) {
       fileiras[0] = (Fileira){.tipo = FILEIRA_POSTER, .n = 6, .escala = 1.0f};
       nFileiras = 2; cortadasPeloLimite = 1; foco.fileira = 1; foco.coluna = 0;
     }
+
+    // R7 · BUG 0001: o cartao M6 em foco publica o destino do trailer no
+    // cartao (item, retangulo na camada, Pode/Serve) e, com o trailer
+    // tocando, abre o furo na capa e atenua a arte; sem trailer, nada muda.
+    {
+      nFileiras = 1; focoHero = 0; cortadasPeloLimite = 0;
+      fileiras[0] = (Fileira){.tipo = FILEIRA_DESTAQUE, .n = 4, .escala = 1.0f};
+      memset(animFoco[0], 0, sizeof animFoco[0]);
+      foco.fileira = 0; foco.coluna = 1; animFoco[0][1] = 1.0f;
+      const M6Estilo ed = m6EstiloFil(0);
+      const float cy = M6_CAB_Y + M6_CARTAO_DY;
+      M6Cartao kd;
+      assert(m6Montar(0, 1, cy, ed, &kd, NULL));
+      const GfxRect capa = m6_capa(ed, kd.r, kd.f);
+      const GfxRect camada = m6Camada(capa);
+      const int idx = fileiraItemIndice(&fileiras[0], 1);
+      assert(idx >= 0 && capa.w / capa.h >= NV_CARTAO_TRAILER_ASP);
+      for (int toca = 0; toca <= 1; toca++) {
+        heroTrailerNoCartao = toca; heroTrailerItem = idx; heroTrailerFade = toca ? 0.75f : 0.0f;
+        cartaoTrailerItem = -1; cartaoTrailerPode = cartaoTrailerServe = 0;
+        nFuro = 0; arteOpacidade = -1.0f; gfx_opacidade_grupo = 1.0f;
+        m6Fileira(0, M6_CAB_Y, cy, M6_CORTE_Y, 0);
+        assert(cartaoTrailerItem == idx && cartaoTrailerPode && cartaoTrailerServe);
+        assert(fabsf(cartaoTrailerRect.x - camada.x) < .01f && fabsf(cartaoTrailerRect.y - camada.y) < .01f &&
+               fabsf(cartaoTrailerRect.w - camada.w) < .01f && fabsf(cartaoTrailerRect.h - camada.h) < .01f);
+        assert(gfx_opacidade_grupo == 1.0f);   // o cartao devolve a opacidade
+        if (toca) {
+          assert(nFuro == 1 && fabsf(furoRect.x - capa.x) < .01f && fabsf(furoRect.y - capa.y) < .01f &&
+                 fabsf(furoRect.w - capa.w) < .01f && fabsf(furoRect.h - capa.h) < .01f);
+          assert(fabsf(arteOpacidade - 0.25f) < .01f);
+        } else assert(nFuro == 0 && arteOpacidade == 1.0f);
+      }
+      // A pilha do ranking (sem capa unica) nao recebe trailer.
+      fileiras[0] = (Fileira){.tipo = FILEIRA_TOP10, .n = 2, .stackN = 6, .usaItens = 1, .escala = 1.0f};
+      for (int c = 0; c < 6; c++) fileiras[0].itens[c] = c;
+      foco.coluna = 0; animFoco[0][1] = 0.0f; animFoco[0][0] = 1.0f;
+      assert(m6EstiloFil(0) == M6_EMPILHADO);
+      cartaoTrailerItem = -1; nFuro = 0;
+      m6Fileira(0, M6_CAB_Y, cy, M6_CORTE_Y, 0);
+      assert(cartaoTrailerItem == -1 && nFuro == 0);
+      heroTrailerNoCartao = 0; heroTrailerItem = -1; heroTrailerFade = 0.0f;
+      animFoco[0][0] = 0.0f;
+    }
+
+    // R7 · BUG 0004: OK abre o grupo "4–6"; o Back devolve a pilha inteira com
+    // o foco no cartao do grupo, e a sincronizacao seguinte nao o reabre.
+    {
+      nFileiras = 1; focoHero = 0;
+      fileiras[0] = (Fileira){.tipo = FILEIRA_TOP10, .n = 3, .stackN = 9, .usaItens = 1, .escala = 1.0f};
+      for (int c = 0; c < 9; c++) fileiras[0].itens[c] = 20 + c;
+      foco.fileira = 0; foco.coluna = 1; foco.nColunas[0] = 3;
+      m6AbrirGrupo(&fileiras[0], foco.coluna * 3);
+      foco.coluna = 0; foco.nColunas[0] = fileiras[0].n + 1;
+      assert(fileiras[0].grupoAberto == 4 && fileiras[0].n == 3 && fileiras[0].itens[0] == 23);
+      assert(m6VoltarGrupo());   // o Back de home_evento_, antes do topo/sair
+      assert(!focoHero && foco.fileira == 0 && foco.coluna == 1);
+      assert(foco.colunaLembrada[0] == 1 && foco.nColunas[0] == 3);
+      assert(fileiras[0].stackN == 9 && fileiras[0].n == 3 && fileiras[0].usaItens &&
+             !fileiras[0].verTudo && !fileiras[0].grupoAberto);
+      for (int c = 0; c < 9; c++) assert(fileiras[0].itens[c] == 20 + c);
+      // Um segundo Back ja nao e do grupo: segue o caminho de sempre.
+      assert(!m6VoltarGrupo() && m6FecharGrupo(&fileiras[0]) == -1);
+      // A pilha sem itens proprios (ini contiguo) tambem volta inteira.
+      fileiras[0] = (Fileira){.tipo = FILEIRA_TOP10, .ini = 5, .n = 4, .stackN = 10, .escala = 1.0f};
+      m6AbrirGrupo(&fileiras[0], 9);
+      assert(fileiras[0].n == 1 && fileiras[0].itens[0] == 14);
+      assert(m6FecharGrupo(&fileiras[0]) == 3);
+      assert(fileiras[0].stackN == 10 && fileiras[0].n == 4 && !fileiras[0].usaItens &&
+             fileiraItemIndice(&fileiras[0], 9) == 14);
+    }
+
+    // R7 · BUG 0002: o Hero M6 obedece a cada ajuste do destaque; com todos
+    // ligados (fabrica) a linha e a de sempre, byte a byte.
+    {
+      CatItem hi;
+      memset(&hi, 0, sizeof hi);
+      snprintf(hi.genero, sizeof hi.genero, "Movie \xc2\xb7 Drama");
+      snprintf(hi.meta, sizeof hi.meta, "2023  \xc2\xb7  1 h 46");
+      snprintf(hi.sinopse, sizeof hi.sinopse, "Sinopse.");
+      hi.nota = 78;
+      char meta[384];
+      M6Hero h;
+      m6HeroTextos(&hi, &h, meta, sizeof meta);
+      assert(!strcmp(meta, "Movie \xc2\xb7 Drama \xc2\xb7 2023  \xc2\xb7  1 h 46"));
+      assert(h.sinopse == hi.sinopse && !h.semNota && h.item == &hi);
+      testeGenero = 0; m6HeroTextos(&hi, &h, meta, sizeof meta);
+      assert(!strcmp(meta, "2023  \xc2\xb7  1 h 46")); testeGenero = 1;
+      testeAno = 0; m6HeroTextos(&hi, &h, meta, sizeof meta);
+      assert(!strcmp(meta, "Movie \xc2\xb7 Drama \xc2\xb7 1 h 46")); testeAno = 1;
+      testeDuracao = 0; m6HeroTextos(&hi, &h, meta, sizeof meta);
+      assert(!strcmp(meta, "Movie \xc2\xb7 Drama \xc2\xb7 2023")); testeDuracao = 1;
+      testeAno = testeDuracao = 0; m6HeroTextos(&hi, &h, meta, sizeof meta);
+      assert(!strcmp(meta, "Movie \xc2\xb7 Drama")); testeAno = testeDuracao = 1;
+      testeSinopse = 0; m6HeroTextos(&hi, &h, meta, sizeof meta);
+      assert(h.sinopse == NULL && !h.semNota); testeSinopse = 1;
+      testeNotas = 0; m6HeroTextos(&hi, &h, meta, sizeof meta);
+      assert(h.semNota && h.sinopse == hi.sinopse);
+      // O selo IMDb (57x23 na linha dele) sai so com as notas ligadas.
+      for (int nota = 0; nota <= 1; nota++) {
+        testeNotas = nota; m6HeroTextos(&hi, &h, meta, sizeof meta); h.alfa = 1.0f;
+        nTesteRects = 0; testeGrava = 1;
+        m6_hero_coluna(&h);
+        testeGrava = 0;
+        int selos = 0;
+        for (int i = 0; i < nTesteRects; i++)
+          if (testeRects[i].h == 23.0f && testeRects[i].x == M6_X) selos++;
+        assert(selos == nota);
+      }
+      testeNotas = 1;
+      // Sem ano no catalogo (so a duracao): desligar o ano nao a apaga.
+      snprintf(hi.meta, sizeof hi.meta, "1 h 46");
+      testeAno = 0; m6HeroTextos(&hi, &h, meta, sizeof meta);
+      assert(!strcmp(meta, "Movie \xc2\xb7 Drama \xc2\xb7 1 h 46")); testeAno = 1;
+    }
+
+    // R7 · BUG 0006: o "Espaco entre fileiras" alarga o vao M6 e nunca o
+    // aperta abaixo do da spec; no padrao (1,0), o vao do estilo exato.
+    {
+      nFileiras = 1;
+      fileiras[0] = (Fileira){.tipo = FILEIRA_POSTER, .n = 6, .escala = 1.0f};
+      const M6Medida *m = m6_medida(m6EstiloFil(0));
+      espacoFil = 1.0f; assert(alturaTotalFil(0) == m->h + m->vaoV);
+      espacoFil = 2.0f; assert(fabsf(alturaTotalFil(0) - (m->h + 2.0f * m->vaoV)) < .01f);
+      espacoFil = 0.5f; assert(alturaTotalFil(0) == m->h + m->vaoV);
+      espacoFil = 1.0f;
+    }
+    fileiras[0] = (Fileira){.tipo = FILEIRA_POSTER, .n = 6, .escala = 1.0f};
+    fileiras[1] = (Fileira){.tipo = FILEIRA_POSTER, .n = 6, .escala = 1.0f};
+    nFileiras = 2; cortadasPeloLimite = 1; foco.fileira = 1; foco.coluna = 0;
 
     foco.fileira = 0;
     assert(m6SobeFim() == 0.0f && corteFileiras() == M6_CORTE_Y);
