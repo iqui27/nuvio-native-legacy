@@ -191,6 +191,21 @@ test("fallback de ajustes respeita o verbo, o destino e o idioma", () => {
   assert.equal(dv.titulo, "Settings");
 });
 
+test("fallback de ajustes usa traduções regionais e os aliases da r2", () => {
+  for (const [idioma, titulo, subtitulo] of [
+    ["de-DE", "Einstellungen", "Einstellungen öffnen"],
+    ["fr-CA", "Réglages", "Ouvrir les réglages"],
+    ["ja", "設定", "設定を開く"],
+    ["zh-TW", "設定", "開啟設定"],
+    ["zh-Hant", "設定", "開啟設定"],
+    ["pt-PT", "Definições", "Abrir as definições"],
+    ["nb-NO", "Innstillinger", "Åpne innstillinger"],
+  ]) {
+    const resposta = responderLocalAssistente({ frase: "Disable Dolby Vision", idioma });
+    assert.deepEqual([resposta.titulo, resposta.subtitulo], [titulo, subtitulo], idioma);
+  }
+});
+
 test("fallback da Central de Controle localiza título, bloco, subtítulo e sugestões", () => {
   const central = responderLocalAssistente({ frase: "Control Center", idioma: "en" });
   assert.equal(central.intencao, "abrir_central");
@@ -212,7 +227,7 @@ test("fallback localiza todas as intenções e usa inglês para outros idiomas",
     ["Desligar Dolby Vision", "mudar_ajuste", "Settings", "Ajustes"],
   ];
   for (const [frase, intencao, en, es] of casos) {
-    const ingles = responderLocalAssistente({ frase, idioma: "de-DE" });
+    const ingles = responderLocalAssistente({ frase, idioma: "xx-XX" });
     const espanhol = responderLocalAssistente({ frase, idioma: "es-MX" });
     assert.equal(ingles.intencao, intencao);
     assert.equal(espanhol.intencao, intencao);

@@ -11,7 +11,10 @@
 #define FALHA(m) do { fprintf(stderr, "sense_aquecimento_simkl: %s:%d: %s\n", __FILE__, __LINE__, m); return 1; } while (0)
 #define CHK(c, m) do { if (!(c)) FALHA(m); } while (0)
 
+enum { SO_EMPATE, INCLUSIVO, EXCLUSIVO };
+static int cenario;
 static const char *ratingsPrimeira, *ratingsSegunda;
+static const char *ratingsVazias = "{\"movies\":[]}";
 static char cursorImportado[48];
 static int importacaoCompleta, chamadas, nImportadas;
 static unsigned char importadas[514];
@@ -20,9 +23,11 @@ int rede_pedir(const RedePedido *req, RedeResposta *res) {
   if (!strstr(req->url, "/sync/ratings?")) return rede_pedir_fixture(req, res);
   chamadas++;
   const char *data = strstr(req->url, "date_from=");
-  if (data) assert(!strcmp(data, "date_from=2026-02-05T10:00:01Z"));
+  const char *ratings = ratingsPrimeira;
+  if (data && cenario == EXCLUSIVO)
+    ratings = !strcmp(data, "date_from=2026-02-05T10:00:00Z") ? ratingsSegunda : ratingsVazias;
   res->status = 200;
-  res->corpo = strdup(data ? ratingsSegunda : ratingsPrimeira);
+  res->corpo = strdup(ratings);
   return 1;
 }
 
@@ -40,10 +45,11 @@ int farolsinal_importar_notas(int perfil, uint64_t sessao,
   assert(perfil == 2 && sessao == 1);
   for (int i = 0; i < n; i++) {
     int id = atoi(notas[i].id + 2);
-    assert(id >= 1 && id <= 514 && !importadas[id - 1]);
+    assert(id >= 1 && id <= 514);
+    // O importador real também é idempotente para o mesmo ID e timestamp.
+    if (!importadas[id - 1]) nImportadas++;
     importadas[id - 1] = 1;
   }
-  nImportadas += n;
   return 1;
 }
 
@@ -124,45 +130,53 @@ int main(void) {
   char cursor[48] = "";
   n = lerNotas(jsonLote, lote, SMK_GOSTO_MAX + 1, datas, NULL, 0);
   CHK(n == 513 && !strcmp(lote[0].id, "tt0000001"), "lote pega as notas mais antigas");
-  CHK(loteNotasCursor(lote, datas, n, cursor, sizeof cursor) == 512 &&
+  CHK(loteNotasCursor(lote, datas, n - 1, cursor, sizeof cursor) == 511 &&
       !strcmp(cursor, "2026-02-05T10:08:30Z"),
       "cursor não pula nota empatada que ficou fora do lote");
 
-  usados = snprintf(jsonLote, sizeof jsonLote, "{\"movies\":[");
-  for (int i = 0; i < 513; i++) {
-    usados += snprintf(jsonLote + usados, sizeof jsonLote - (size_t)usados,
-                       "%s{\"rating\":8,\"rated_at\":\"2026-02-05T10:00:00Z\","
-                       "\"ids\":{\"imdb\":\"tt%07d\"}}", i ? "," : "", i + 1);
-  }
-  snprintf(jsonLote + usados, sizeof jsonLote - (size_t)usados, "]}");
   tokenAtual = TOKEN;
   SmkPedido pedido = pedidoCapturar();
   BibCarga carga = {.pedido = pedido, .perfil = 2, .cred = credGeracao};
-  ratingsPrimeira = jsonLote;
-  simklSincronizarGosto(carga, pedido, 123, NULL, NULL, NULL);
-  CHK(nImportadas == 513 && chamadas == 1 && importacaoCompleta &&
-      !strcmp(cursorImportado, "2026-02-05T10:00:00Z"),
-      "513 notas empatadas são importadas juntas e concluem o lote");
-  simklSincronizarGosto(carga, pedido, 123, NULL, NULL, NULL);
-  CHK(chamadas == 1, "lote completo não repete a consulta");
-
-  static const char posterior[] =
-      "{\"rating\":9,\"rated_at\":\"2026-02-05T10:00:01Z\",\"ids\":{\"imdb\":\"tt0000514\"}}";
   char ultimaNota[128];
-  snprintf(ultimaNota, sizeof ultimaNota, "{\"movies\":[%s]}", posterior);
-  ratingsSegunda = ultimaNota;
-  snprintf(jsonLote + usados, sizeof jsonLote - (size_t)usados, ",%s]}", posterior);
-  memset(importadas, 0, sizeof importadas);
-  cursorImportado[0] = 0;
-  importacaoCompleta = chamadas = nImportadas = 0;
-  simklSincronizarGosto(carga, pedido, 123, NULL, NULL, NULL);
-  CHK(nImportadas == 513 && !importacaoCompleta &&
-      !strcmp(cursorImportado, "2026-02-05T10:00:01Z"),
-      "com nota posterior, o cursor pula todo o empate");
-  simklSincronizarGosto(carga, pedido, 123, NULL, NULL, NULL);
-  CHK(nImportadas == 514 && chamadas == 2 && importacaoCompleta,
-      "a importação seguinte recebe somente a nota posterior e termina");
+  int falhasCursor = 0;
+  for (cenario = SO_EMPATE; cenario <= EXCLUSIVO; cenario++) {
+    memset(importadas, 0, sizeof importadas);
+    cursorImportado[0] = 0;
+    importacaoCompleta = chamadas = nImportadas = 0;
+    int total = cenario == SO_EMPATE ? 513 : 514;
+    usados = snprintf(jsonLote, sizeof jsonLote, "{\"movies\":[");
+    for (int i = 1; i <= total; i++) {
+      const char *data = cenario == INCLUSIVO && i == 1 ? "2026-02-05T09:59:59Z"
+                       : cenario == EXCLUSIVO && i == 514 ? "2026-02-05T10:00:01Z"
+                       : "2026-02-05T10:00:00Z";
+      usados += snprintf(jsonLote + usados, sizeof jsonLote - (size_t)usados,
+                         "%s{\"rating\":8,\"rated_at\":\"%s\",\"ids\":{\"imdb\":\"tt%07d\"}}",
+                         i == 1 ? "" : ",", data, i);
+    }
+    snprintf(jsonLote + usados, sizeof jsonLote - (size_t)usados, "]}");
+    snprintf(ultimaNota, sizeof ultimaNota,
+             "{\"movies\":[{\"rating\":8,\"rated_at\":\"2026-02-05T10:00:01Z\","
+             "\"ids\":{\"imdb\":\"tt0000514\"}}]}");
+    ratingsPrimeira = jsonLote;
+    ratingsSegunda = ultimaNota;
+    for (int tentativa = 0; tentativa < 3 && !importacaoCompleta; tentativa++)
+      simklSincronizarGosto(carga, pedido, 123, NULL, NULL, NULL);
+    if (nImportadas != total || !importacaoCompleta) {
+      fprintf(stderr, "cenário %d: %d/%d, completo=%d, cursor=%s\n",
+              cenario, nImportadas, total, importacaoCompleta, cursorImportado);
+      falhasCursor++;
+      continue;
+    }
+    printf("cenário %d: %d/%d, completo=1\n", cenario, nImportadas, total);
+    CHK(!strcmp(cursorImportado, cenario == EXCLUSIVO ? "2026-02-05T10:00:01Z" :
+                                                       "2026-02-05T10:00:00Z"),
+        "cursor final é a data da última nota importada");
+    int chamadasAntes = chamadas;
+    simklSincronizarGosto(carga, pedido, 123, NULL, NULL, NULL);
+    CHK(chamadas == chamadasAntes, "lote completo não repete a consulta");
+  }
 
+  if (falhasCursor) return 1;
   printf("sense_aquecimento_simkl: ok\n");
   return 0;
 }

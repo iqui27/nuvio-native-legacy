@@ -613,12 +613,37 @@ static int test_fixar_home_cheia(void) {
   OK(!cat_publicar_fileira_extra(&extra, &serie, 1) && cat_n() == 1 &&
      cat_n_fileiras() == CAT_FIL_MAX, "tabela cheia recusa a publicação antes de anexar itens");
   s_conta = "conta-home-cheia";
+  OK(!farol_fileira_usuario_criar("Seleção", itens, 1, chave, sizeof chave) &&
+     !chave[0] && farol_fileira_usuario_n() == 0,
+     "criação comum recusada pela Home não cria uma fileira de usuário");
+  farol_fileiras_usuario_esquecer();
+  OK(farol_fileira_usuario_n() == 0, "criação comum recusada não chega ao disco");
   OK(farol_fileira_usuario_criar_estrito("Mix", "home-cheia", itens, 1,
                                        chave, sizeof chave, NULL) == FAROL_USR_CHEIA &&
      !chave[0] && farol_fileira_usuario_n() == 0,
      "fixação recusada não cria uma fileira de usuário");
   farol_fileiras_usuario_esquecer();
   OK(farol_fileira_usuario_n() == 0, "fixação recusada não chega ao disco");
+  carregarLoteSimples(&serie, 1);
+  char chaves[FAROL_USR_FIL_MAX][32];
+  itens[0].temporada = 2;
+  itens[0].episodio = 5;
+  snprintf(itens[0].epVid, sizeof itens[0].epVid, "episodio-fixado");
+  for (int i = 0; i < FAROL_USR_FIL_MAX; i++)
+    OK(farol_fileira_usuario_criar("Seleção", itens, 1, chaves[i], sizeof chaves[i]),
+       "preenche as fileiras de usuário");
+  OK(!strcmp(chaves[0], "sense_usr_0"), "recusa anterior preservou a sequência");
+  for (int i = 0; i < CAT_FIL_MAX - FAROL_USR_FIL_MAX - 1; i++)
+    OK(cat_publicar_fileira_extra(&cheias[i], &serie, 1), "completa as 40 fileiras");
+  OK(cat_n_fileiras() == CAT_FIL_MAX &&
+     !farol_fileira_usuario_criar("Recusada", itens, 1, chave, sizeof chave) && !chave[0],
+     "Home e fileiras de usuário cheias recusam a criação");
+  OK(farol_fileira_usuario_ativa(chaves[0]) &&
+     cat_episodio_fixado_item(1, NULL, NULL, NULL, 0) && cat_n_fileiras() == CAT_FIL_MAX,
+     "recusa preserva a primeira fileira e a fixação");
+  farol_fileiras_usuario_esquecer();
+  OK(farol_fileira_usuario_n() == FAROL_USR_FIL_MAX && farol_fileira_usuario_ativa(chaves[0]),
+     "primeira fileira continua gravada após a recusa");
   s_conta = "conta-a";
   return 0;
 }

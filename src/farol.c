@@ -2366,21 +2366,27 @@ int farol_fileira_usuario_criar(const char *titulo, const FarolUsrItem *itens,
   if (!usrTravar_()) return 0;
   for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
     if (!usrFil[k].ativa) { slot = k; break; }
+  snprintf(nova.chave, sizeof nova.chave, "%s%u", CAT_PREFIXO_SENSE_USR, usrSeq);
+  if (!usrPublicarCatalogo_(&nova)) {
+    usrDestravar_();
+    return 0;
+  }
   cheia = slot < 0;
+  removida = usrFil[cheia ? 0 : slot];
   if (cheia) {
-    removida = usrFil[0];
     memmove(usrFil, usrFil + 1, sizeof usrFil[0] * (FAROL_USR_FIL_MAX - 1));
     slot = FAROL_USR_FIL_MAX - 1;
   }
-  snprintf(nova.chave, sizeof nova.chave, "%s%u", CAT_PREFIXO_SENSE_USR, usrSeq++);
+  usrSeq++;
   usrFil[slot] = nova;
   if (!usrGravarLocked_()) {
+    if (cat_remover_fileira_chave) cat_remover_fileira_chave(nova.chave);
     usrSeq--;
-    memset(&usrFil[slot], 0, sizeof usrFil[slot]);
     if (cheia) {
       memmove(usrFil + 1, usrFil, sizeof usrFil[0] * (FAROL_USR_FIL_MAX - 1));
-      usrFil[0] = removida;
+      slot = 0;
     }
+    usrFil[slot] = removida;
     usrDestravar_();
     return 0;
   }
@@ -2389,7 +2395,6 @@ int farol_fileira_usuario_criar(const char *titulo, const FarolUsrItem *itens,
 
   if (chaveOut && chaveCap) snprintf(chaveOut, chaveCap, "%s", nova.chave);
   usrFixarEpisodiosRow_(&nova);
-  usrPublicarCatalogo_(&nova);
   usrDestravar_();
   return 1;
 }

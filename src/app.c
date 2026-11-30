@@ -6582,13 +6582,9 @@ static void senseAvancarConserto(Uint32 agora) {
     senseCancelarConserto();
     return;
   }
-  // Uma troca de faixa pode manter o pipeline e não emitir outro FE_PRONTO.
-  if (senseConsertoPosAudio >= 0.0 && video_pronto() && video_tocando()) {
-    double pos = video_pos_amostra(NULL);
-    if (pos > senseConsertoPosAudio)
-      farol_conserto_audio_andando(&senseConserto, agora, pos);
-  }
-  int passo = farol_conserto_passo(&senseConserto, agora);
+  double pos = video_pronto() && video_tocando() ? video_pos_amostra(NULL) : -1.0;
+  if (senseConsertoPosAudio >= 0.0 && pos <= senseConsertoPosAudio) pos = -1.0;
+  int passo = farol_conserto_passo(&senseConserto, agora, pos);
   if (passo == FCP_CONSERTOU) {
     int a = farol_conserto_acao(&senseConserto);
     player_toast_ex(i18n(farol_conserto_frase_acao(a)), 5000u, "aj_sparkles", 0);

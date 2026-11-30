@@ -14,14 +14,25 @@
 
 void farol_registrar_acao(int acao) { (void)acao; }
 void farol_registrar_resultado(int acao, int ok) { (void)acao; (void)ok; }
-void farol_registrar_consertou(int acao) { (void)acao; }
+void farol_registrar_consertou(int acao) { farol_ev(FM_FAROL, FE_FAROL_CONSERTOU, 0, acao, 1, NULL); }
 int fontefiltro_config_validar(const FonteFiltroConfig *c) { (void)c; return 1; }
 void fontefalha_filtro(FonteFiltroConfig *c) { memset(c, 0, sizeof *c); }
 int fontefalha_filtro_definir(const FonteFiltroConfig *c) { (void)c; return 1; }
+static unsigned geracaoFonte;
+static int fonteTrocada;
 int stream_farol_fontes(FarolFonteLinha *d, int m, unsigned *g) {
-  (void)d; (void)m; if (g) *g = 0; return 0;
+  if (!geracaoFonte) return 0;
+  assert(m >= 2);
+  *g = geracaoFonte;
+  d[0] = (FarolFonteLinha){ .indice = 1, .atual = 1 };
+  d[1] = (FarolFonteLinha){ .indice = 0, .ok = 1 };
+  return 2;
 }
-int stream_farol_trocar(int i, unsigned g) { (void)i; (void)g; return 0; }
+int stream_farol_trocar(int i, unsigned g) {
+  assert(i == 0 && g == geracaoFonte);
+  fonteTrocada = 1;
+  return 1;
+}
 const char *i18n(const char *s) { return s; }
 void ilhaacao_feita(const void *a) { (void)a; }
 
@@ -129,15 +140,16 @@ static void testa_loop_conserto(void) {
   // Acao 1 falha -> dispara alternativa (A_BUFFER_MAIOR).
   gAgora += 500;
   farol_ev(FM_PLAYER, FE_ERRO_FONTE, 2, 0, 0, "codec");
-  int passo = farol_conserto_passo(&c, gAgora);
+  int passo = farol_conserto_passo(&c, gAgora, -1.0);
   assert(passo == FCP_EXECUTAR_ALT);
   assert(farol_conserto_acao(&c) == FAROL_A_BUFFER_MAIOR);
 
   // Alternativa abre e anda por > 5 s -> FCP_CONSERTOU.
   gAgora += 400;
   farol_ev(FM_PLAYER, FE_PRONTO, 0, 0, 0, "ok");
+  assert(farol_conserto_passo(&c, gAgora, 42.25) == FCP_NADA);
   gAgora += FAROL_CONSERTO_ANDANDO_MS + 100;
-  passo = farol_conserto_passo(&c, gAgora);
+  passo = farol_conserto_passo(&c, gAgora, 47.25);
   assert(passo == FCP_CONSERTOU);
   assert(strcmp(farol_conserto_frase_acao(farol_conserto_acao(&c)),
                 FT_SENSE_AUTO_BUFFER) == 0);
@@ -149,14 +161,13 @@ static void testa_loop_conserto(void) {
                                 gAgora, farolanel_seq()) == 1);
   gAgora += 500;
   farol_ev(FM_PLAYER, FE_ERRO_FONTE, 2, 0, 0, "hdr");
-  passo = farol_conserto_passo(&c, gAgora);
+  passo = farol_conserto_passo(&c, gAgora, -1.0);
   assert(passo == FCP_ESCALAR);
 }
 
 // Dispatch real de app.c, com o pipeline e os executores como fronteiras.
 static int videoAtivo, nParadas, trocas, acaoPrincipal, acaoAlternativa;
 static double fonteFalhaPos, videoAmostra = 42.0, posAberta;
-static int fonteTrocada;
 static int fonteVODAutomatica, folhaParaTocar, aguardandoFonte;
 static FarolRegra regra;
 static FarolVeredito veredito = { .regra = &regra };
@@ -273,6 +284,41 @@ static void testa_faixa_parada_vence(void) {
   assert(folhaParaTocar == 1 && farol_conserto_estado(&senseConserto) == FCS_OCIOSO);
 }
 
+static void testa_troca_fonte_observa_posicao(void) {
+  for (int avanca = 0; avanca <= 1; avanca++) {
+    farolanel_zerar();
+    folhaParaTocar = 0;
+    videoAmostra = 42.25;
+    videoAtivo = 1;
+    geracaoFonte = 8 + (unsigned)avanca;
+    acaoPrincipal = FAROL_A_PROXIMA_FONTE;
+    acaoAlternativa = FAROL_A_NENHUMA;
+    assert(senseTentarAutoHeal(1));
+    despacharTrocaFonte();
+    fonteTrocada = 0;
+    assert(posAberta == 42.25);
+    farol_ev(FM_PLAYER, FE_PRONTO, 0, 0, 0, NULL);
+    senseAvancarConserto(gAgora);
+    uint64_t seq = farolanel_seq();
+    for (int i = 0; i < 5; i++) {
+      if (avanca) videoAmostra += 1.0;
+      senseAvancarConserto(gAgora += 1000);
+    }
+    if (avanca) {
+      assert(farolanel_seq() == seq + 1);
+      assert(farol_conserto_estado(&senseConserto) == FCS_OCIOSO);
+      assert(!folhaParaTocar);
+    } else {
+      assert(farolanel_seq() == seq);
+      assert(farol_conserto_estado(&senseConserto) == FCS_OBSERVANDO);
+      gAgora += 3000;
+      farol_ev(FM_PLAYER, FE_PARADO, 1, 8000, 0, NULL);
+      senseAvancarConserto(gAgora);
+      assert(folhaParaTocar && farol_conserto_estado(&senseConserto) == FCS_OCIOSO);
+    }
+  }
+}
+
 int main(void) {
   testa_acao_automatica_e_frases();
   testa_bypass_outro_formato();
@@ -282,6 +328,7 @@ int main(void) {
   videoAmostra = 42.0;
   testa_despacho_app();
   testa_faixa_parada_vence();
+  testa_troca_fonte_observa_posicao();
   printf("farol_autoheal: ok\n");
   return 0;
 }

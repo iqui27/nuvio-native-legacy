@@ -1990,40 +1990,17 @@ static void bibGravar(BibCarga c, char *ativ, char *corpo) {
 
 #define SMK_GOSTO_MAX 512
 
-// Um cursor por data não pode atravessar um empate com registros que ficaram
-// fora do lote. O próximo pedido pode repetir notas pela mesma data.
-static int loteNotasCursor(const FarolNotaSync *notas, SimklDataNota *datas, int n,
-                           char *cursor, size_t cap) {
-  int fim = n > SMK_GOSTO_MAX ? SMK_GOSTO_MAX : n;
+// Só usa uma data realmente importada antes da próxima nota omitida.
+// Zero indica que o limite atual não contém uma fronteira que avance o cursor.
+static int loteNotasCursor(const FarolNotaSync *notas, const SimklDataNota *datas,
+                           int fim, char *cursor, size_t cap) {
   int i = fim - 1;
-  if (n > fim) {
-    while (i >= 0 && notas[i].quando >= notas[fim].quando) i--;
-    if (i < 0) {
-      while (fim < n && notas[fim].quando == notas[0].quando) fim++;
-      if (fim < n) {
-        char depois[48];
-        if (notas[0].quando > 0) {
-          time_t seguinte = (time_t)(notas[0].quando + 1);
-          struct tm utc;
-          if (!gmtime_r(&seguinte, &utc) ||
-              !strftime(depois, sizeof depois, "%Y-%m-%dT%H:%M:%SZ", &utc))
-            snprintf(depois, sizeof depois, "%s", datas[fim]);
-        } else {
-          snprintf(depois, sizeof depois, "%s", datas[fim]);
-        }
-        if (strcmp(depois, cursor) > 0) snprintf(cursor, cap, "%s", depois);
-        return fim;
-      }
-      i = fim - 1;
-    }
-  }
-  if (i >= 0 && strcmp(datas[i], cursor) > 0)
-    snprintf(cursor, cap, "%s", datas[i]);
-  return fim;
+  while (i >= 0 && notas[i].quando >= notas[fim].quando) i--;
+  if (i < 0 || strcmp(datas[i], cursor) <= 0) return 0;
+  snprintf(cursor, cap, "%s", datas[i]);
+  return i + 1;
 }
 
-// A primeira nota omitida distingue o fim da resposta de uma borda de lote.
-// Se todo o início estiver empatado, precisamos localizar o fim do empate.
 static int lerLoteNotas(const char *json, FarolNotaSync **notas, char *cursor,
                         size_t cursorCap, int *completo) {
   int limite = SMK_GOSTO_MAX + 1;
@@ -2031,12 +2008,22 @@ static int lerLoteNotas(const char *json, FarolNotaSync **notas, char *cursor,
     FarolNotaSync *lote = malloc(sizeof *lote * (size_t)limite);
     SimklDataNota *datas = malloc(sizeof *datas * (size_t)limite);
     int n = lote && datas ? lerNotas(json, lote, limite, datas, NULL, 0) : -1;
-    if (n >= 0 && (n < limite || lote[0].quando != lote[n - 1].quando)) {
-      int usados = loteNotasCursor(lote, datas, n, cursor, cursorCap);
-      *completo = n < limite && usados == n;
+    if (n >= 0 && n < limite) {
+      if (n > 0 && strcmp(datas[n - 1], cursor) > 0)
+        snprintf(cursor, cursorCap, "%s", datas[n - 1]);
+      *completo = 1;
       *notas = lote;
       free(datas);
-      return usados;
+      return n;
+    }
+    if (n == limite) {
+      int usados = loteNotasCursor(lote, datas, n - 1, cursor, cursorCap);
+      if (usados > 0) {
+        *completo = 0;
+        *notas = lote;
+        free(datas);
+        return usados;
+      }
     }
     free(lote);
     free(datas);

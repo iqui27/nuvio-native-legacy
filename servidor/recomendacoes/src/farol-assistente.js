@@ -434,9 +434,52 @@ export function validarRespostaAssistente(bruto, infantil = false) {
   };
 }
 
+const AJUSTE_FALLBACK_I18N = {
+  pt: ["Ajustes", "Abrir Ajustes"],
+  ar: ["الإعدادات", "فتح الإعدادات"],
+  bg: ["Настройки", "Отворете настройките"],
+  bs: ["Postavke", "Otvorena postavka"],
+  cs: ["Nastavení", "Otevřete nastavení"],
+  da: ["Indstillinger", "Åbne indstillinger"],
+  de: ["Einstellungen", "Einstellungen öffnen"],
+  el: ["Ρυθμίσεις", "Ανοίξτε τις ρυθμίσεις"],
+  es: ["Ajustes", "Abrir Ajustes"],
+  fr: ["Réglages", "Ouvrir les réglages"],
+  hu: ["Beállítások", "Nyitott beállítások"],
+  id: ["Pengaturan", "Setelan Buka"],
+  it: ["Impostazioni", "Impostazioni aperte"],
+  ja: ["設定", "設定を開く"],
+  lt: ["Nustatymai", "Atvirai nustatymai"],
+  nl: ["Instellingen", "Open instellingen"],
+  no: ["Innstillinger", "Åpne innstillinger"],
+  pl: ["Ustawienia", "Otwarte ustawienia"],
+  "pt-pt": ["Definições", "Abrir as definições"],
+  ro: ["Setări", "Deschide setările"],
+  ru: ["Настройки", "Открытые настройки"],
+  sk: ["Nastavenia", "Otvorené nastavenia"],
+  sl: ["Nastavitve", "Odprte nastavitve"],
+  sr: ["Podešavanja", "Otvori podešavanja"],
+  sv: ["Inställningar", "Öppna inställningar"],
+  en: ["Settings", "Open Settings"],
+  tr: ["Ayarlar", "Açık Ayarlar"],
+  uk: ["Налаштування", "Відкрити налаштування"],
+  vi: ["Cài đặt", "Mở cài đặt"],
+  "zh-cn": ["设置", "开放设置"],
+  "zh-tw": ["設定", "開啟設定"],
+};
+
+function idiomaAjusteFallback(locale, base) {
+  const variante = { nb: "no", nn: "no", zh: locale === "zh-hant" ? "zh-tw" : "zh-cn" };
+  const alternativo = Object.hasOwn(variante, base) ? variante[base] : base;
+  if (Object.hasOwn(AJUSTE_FALLBACK_I18N, locale)) return AJUSTE_FALLBACK_I18N[locale];
+  if (Object.hasOwn(AJUSTE_FALLBACK_I18N, alternativo)) return AJUSTE_FALLBACK_I18N[alternativo];
+  return AJUSTE_FALLBACK_I18N.en;
+}
+
 export function responderLocalAssistente(pedido) {
   const f = pedido.frase.toLowerCase();
-  const idioma = (pedido.idioma || "en").toLowerCase().split("-")[0];
+  const locale = (pedido.idioma || "en").toLowerCase();
+  const idioma = locale.split("-")[0];
   const tr = (pt, en, es) => idioma === "pt" ? pt : idioma === "es" ? es : en;
   const central = tr("Central de Controle", "Control Center", "Centro de control");
   const ajudaReproducao = [tr("Desligar Dolby Vision", "Disable Dolby Vision", "Desactivar Dolby Vision"),
@@ -455,11 +498,12 @@ export function responderLocalAssistente(pedido) {
       ? ["escolherFonteManual", tr("Fonte manual", "Manual source selection", "Selección manual de fuente")]
       : null;
   if (verbo && ajuste && !pedido.infantil) {
+    const [titulo, subtitulo] = idiomaAjusteFallback(locale, idioma);
     const off = /^(des|turn off|disable)/.test(verbo);
     return {
       intencao: "mudar_ajuste",
-      titulo: tr("Ajustes", "Settings", "Ajustes"),
-      subtitulo: tr("Abrir Ajustes", "Open Settings", "Abrir Ajustes"),
+      titulo,
+      subtitulo,
       blocos: [{
         tipo: "acao",
         subtipo: "ajuste",
