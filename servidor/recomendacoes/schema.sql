@@ -249,6 +249,7 @@ CREATE TABLE IF NOT EXISTS resenha (
   texto      TEXT NOT NULL DEFAULT '',
   spoiler    INTEGER NOT NULL DEFAULT 0,
   visivel    INTEGER NOT NULL DEFAULT 1,
+  amei       INTEGER NOT NULL DEFAULT 0,
   criado     INTEGER NOT NULL,
   atualizado INTEGER NOT NULL,
   PRIMARY KEY (pessoa, imdb)
@@ -264,3 +265,20 @@ CREATE TABLE IF NOT EXISTS titulo_meta (
   generos    TEXT NOT NULL DEFAULT '',
   atualizado INTEGER NOT NULL
 );
+
+-- Ver migracao-026-grupo.sql (Onda 5: Escolher em Grupo).
+CREATE TABLE IF NOT EXISTS grupo_rodada (
+  id            TEXT PRIMARY KEY,
+  codigo        TEXT NOT NULL,
+  anfitriao     TEXT NOT NULL,
+  conta         TEXT NOT NULL,
+  filtros_json  TEXT NOT NULL DEFAULT '{}',
+  pilha_json    TEXT NOT NULL DEFAULT '[]',
+  estado        TEXT NOT NULL DEFAULT 'montando',
+  vencedor_imdb TEXT NOT NULL DEFAULT '',
+  criado        INTEGER NOT NULL,
+  expira        INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS grupo_rodada_codigo ON grupo_rodada(codigo);
+CREATE INDEX IF NOT EXISTS grupo_rodada_expira ON grupo_rodada(expira);
+CREATE INDEX IF NOT EXISTS grupo_rodada_anfitriao ON grupo_rodada(anfitriao);

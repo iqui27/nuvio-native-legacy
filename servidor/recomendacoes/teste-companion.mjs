@@ -30,7 +30,11 @@ const MIGRACOES = [
   "migracao-007-resposta.sql",
   "migracao-008-identidade.sql",
   "migracao-009-enquete.sql",
+  "migracao-011-diario.sql",
+  "migracao-023-diario-sync.sql",
   "migracao-024-companion.sql",
+  "migracao-025-jornadas-social.sql",
+  "migracao-026-grupo.sql",
 ];
 
 const SEGREDO = "segredo-companion-teste";
@@ -53,6 +57,7 @@ function banco(t, semCompanion = false) {
   }
   const stmt = (sql, valores) => {
     const st = sqlite.prepare(sql);
+    const isSelect = /^\s*(SELECT|WITH)\b/i.test(sql);
     return {
       first: async () => st.get(...valores) ?? null,
       all: async () => ({ results: st.all(...valores) }),
@@ -60,7 +65,11 @@ function banco(t, semCompanion = false) {
         const r = st.run(...valores);
         return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
       },
-      _exec: () => st.run(...valores),
+      _exec() {
+        if (isSelect) return { results: st.all(...valores) };
+        const r = st.run(...valores);
+        return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
+      },
     };
   };
   const DB = {
@@ -71,13 +80,13 @@ function banco(t, semCompanion = false) {
     async batch(lista) {
       sqlite.exec("BEGIN");
       try {
-        for (const s of lista) s._exec();
+        const res = lista.map((s) => s._exec());
         sqlite.exec("COMMIT");
+        return res;
       } catch (e) {
         sqlite.exec("ROLLBACK");
         throw e;
       }
-      return [];
     },
   };
   const sessao = (token, id, nome) => sqlite.prepare(
@@ -147,16 +156,16 @@ function cenario(t, extra = {}) {
     try { body = txt ? JSON.parse(txt) : null; } catch { body = txt; }
     return { status: res.status, body, headers: res.headers };
   };
-  const apiPub = async (rota, corpo, ip = "10.20.30.40", metodo = "POST") => {
+  const apiPub = async (rota, corpo, ip = "10.20.30.40", metodo = "POST", rawBody = undefined) => {
     const res = await worker.fetch(new Request("https://w.test" + rota, {
       method: metodo,
       headers: { "cf-connecting-ip": ip, "content-type": "application/json" },
-      body: metodo === "POST" ? JSON.stringify(corpo ?? {}) : undefined,
+      body: metodo === "POST" ? (rawBody !== undefined ? rawBody : JSON.stringify(corpo ?? {})) : undefined,
     }), env);
     const txt = await res.text();
     let body = null;
     try { body = txt ? JSON.parse(txt) : null; } catch { body = txt; }
-    return { status: res.status, body, headers: res.headers };
+    return { status: res.status, body, txt, headers: res.headers };
   };
   return { sqlite, env, apiTv, apiPub };
 }
@@ -514,4 +523,220 @@ test("limites de taxa: iniciar 20/h por conta e resgatar 15/10min por IP; codigo
     assert.equal((await apiPub("/v1/companion/parear/resgatar", { codigo: "000000" }, "8.8.8.8")).status, 404);
   }
   assert.equal((await apiPub("/v1/companion/parear/resgatar", { codigo: "000000" }, "8.8.8.8")).status, 429);
+});
+
+async function parearEConfirmar(apiTv, apiPub, token, tvId, { escopo = "perfil", perfil = 1, nomeCel = "Pixel" } = {}) {
+  await apiTv(token, "POST", "/v1/companion/tv/sessao", { tvId, nomeTv: "Sala", perfil, perfilNome: "Pessoa" });
+  const ini = await apiTv(token, "POST", "/v1/companion/parear/iniciar", { tvId, escopo, perfil });
+  const resg = await apiPub("/v1/companion/parear/resgatar", { codigo: ini.body.codigo, nomeCel });
+  const { celId, celSegredo } = resg.body;
+  await apiTv(token, "POST", "/v1/companion/parear/confirmar", { tvId, celId, aceitar: 1 });
+  return { tvId, celId, celSegredo };
+}
+
+test("Companion Onda 5: auth/estado/metodo, escopo perfil vs casa e teto estrito de 3 tags em resenha", async (t) => {
+  const { sqlite, apiTv, apiPub } = cenario(t);
+
+  // Dispositivo pendente nao acessa nenhuma das 6 rotas moveis.
+  const iniPend = await apiTv("tok-a", "POST", "/v1/companion/parear/iniciar", { tvId: TV_A, escopo: "perfil", perfil: 2 });
+  const resgPend = await apiPub("/v1/companion/parear/resgatar", { codigo: iniPend.body.codigo, nomeCel: "Pend" });
+  const credsPend = { tvId: TV_A, celId: resgPend.body.celId, celSegredo: resgPend.body.celSegredo };
+
+  for (const [rota, corpo] of [
+    ["/v1/companion/celular/resenha", { imdb: "tt0133093", nota10: 8 }],
+    ["/v1/companion/celular/resenha/obter", { imdb: "tt0133093" }],
+    ["/v1/companion/celular/letterboxd/importar", { linhas: [] }],
+    ["/v1/companion/celular/letterboxd/exportar", {}],
+    ["/v1/companion/celular/letterboxd/link", { imdb: "tt0133093", url: "https://boxd.it/abc" }],
+    ["/v1/companion/celular/diario/resumo", {}],
+  ]) {
+    assert.equal((await apiPub(rota, corpo, "1.1.1.1", "GET")).status, 405, `GET ${rota} -> 405`);
+    assert.equal((await apiPub(rota, { ...credsPend, ...corpo })).status, 403, `pendente ${rota} -> 403`);
+    assert.equal((await apiPub(rota, { tvId: TV_A, celId: TV_B, celSegredo: "errado", ...corpo })).status, 403);
+  }
+
+  // Confirma dispositivo escopo="perfil" dono=2.
+  await apiTv("tok-a", "POST", "/v1/companion/parear/confirmar", { tvId: TV_A, celId: credsPend.celId, aceitar: 1 });
+  // Mesmo se TV mudar para perfil 3 ou celular mandar perfil: 3, escopo="perfil" fixa perfilDono=2.
+  await apiTv("tok-a", "POST", "/v1/companion/tv/sessao", { tvId: TV_A, nomeTv: "Sala", perfil: 3 });
+
+  // Validacoes de resenha + rejeicao estrita > 3 tags (popcount > 3 -> 400).
+  assert.equal((await apiPub("/v1/companion/celular/resenha", { ...credsPend, imdb: "ruim" })).status, 400);
+  assert.equal((await apiPub("/v1/companion/celular/resenha", { ...credsPend, imdb: "tt0133093", midia: "audio" })).status, 400);
+  assert.equal((await apiPub("/v1/companion/celular/resenha", { ...credsPend, imdb: "tt0133093", nota10: 11 })).status, 400);
+  assert.equal((await apiPub("/v1/companion/celular/resenha", { ...credsPend, imdb: "tt0133093", spoiler: 2 })).status, 400);
+  assert.equal((await apiPub("/v1/companion/celular/resenha", { ...credsPend, imdb: "tt0133093", visivel: 2 })).status, 400);
+  assert.equal((await apiPub("/v1/companion/celular/resenha", { ...credsPend, imdb: "tt0133093", amei: 2 })).status, 400);
+  assert.equal((await apiPub("/v1/companion/celular/resenha", { ...credsPend, imdb: "tt0133093", tags: 4096 })).status, 400);
+  assert.equal((await apiPub("/v1/companion/celular/resenha", { ...credsPend, imdb: "tt0133093", tags: 0b1111 })).status, 400);
+  assert.equal((await apiPub("/v1/companion/celular/resenha", {
+    ...credsPend, imdb: "tt0133093", tags: (1 << 0) | (1 << 4) | (1 << 8) | (1 << 11),
+  })).status, 400);
+
+  // Exatamente 3 tags e texto <= 500 passam e gravam em nuvio:aaa:2.
+  const okRes = await apiPub("/v1/companion/celular/resenha", {
+    ...credsPend,
+    perfil: 3,
+    imdb: "tt0133093",
+    midia: "movie",
+    nota10: 9,
+    tags: (1 << 0) | (1 << 5) | (1 << 11),
+    texto: "  Texto\tcom\n" + "a".repeat(600),
+    spoiler: 1,
+    visivel: 1,
+    amei: 1,
+  });
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.body.ok, 1);
+  assert.equal(okRes.body.resenha.pessoaId, "nuvio:aaa:2");
+  assert.equal(okRes.body.resenha.amei, 1);
+  assert.equal(okRes.body.resenha.spoiler, 1);
+  assert.equal(okRes.body.resenha.visivel, 1);
+  assert.equal(okRes.body.resenha.texto.length, 500);
+  assert.ok(!/[\t\n]/.test(okRes.body.resenha.texto));
+
+  // Amigo mutuo ve a resenha do perfil 2; perfil 3 nao tem nada.
+  sqlite.prepare("UPDATE pessoa SET alcance = 1 WHERE id = 'nuvio:aaa:2'").run();
+  sqlite.prepare("INSERT OR IGNORE INTO pessoa (id, nome, codigo, avatar, criado, visto, alcance) VALUES ('nuvio:aaa:2', 'Perfil 2', 'p2code', '', 1, 1, 1)").run();
+  sqlite.prepare("INSERT OR IGNORE INTO pessoa (id, nome, codigo, avatar, criado, visto, alcance) VALUES ('nuvio:bbb', 'Gustavo', 'bcode1', '', 1, 1, 1)").run();
+  sqlite.prepare("INSERT INTO contato (a, b, criado, via) VALUES ('nuvio:bbb', 'nuvio:aaa:2', 1, 'codigo'), ('nuvio:aaa:2', 'nuvio:bbb', 1, 'codigo')").run();
+  const verAmigo = await apiTv("tok-b", "GET", "/v1/resenhas?imdb=tt0133093");
+  assert.equal(verAmigo.body.itens.length, 1);
+  assert.equal(verAmigo.body.itens[0].pessoaId, "nuvio:aaa:2");
+
+  // /resenha/obter retorna resenha com amei e linkLb vazio (antes de ligar link).
+  const obt2 = await apiPub("/v1/companion/celular/resenha/obter", { ...credsPend, perfil: 3, imdb: "tt0133093" });
+  assert.equal(obt2.status, 200);
+  assert.equal(obt2.body.resenha.pessoaId, "nuvio:aaa:2");
+  assert.equal(obt2.body.resenha.amei, 1);
+  assert.equal(obt2.body.linkLb, "");
+
+  // Dispositivo com escopo="casa": segue perfil_ativo da TV e perfil informado quando valido.
+  const credsCasa = await parearEConfirmar(apiTv, apiPub, "tok-a", TV_B, { escopo: "casa", perfil: 0, nomeCel: "Casa" });
+  // TV com perfil=0 -> fallback para perfilDono || 1 => nuvio:aaa:1.
+  const rCasa1 = await apiPub("/v1/companion/celular/resenha", {
+    ...credsCasa, imdb: "tt0816692", nota10: 10, amei: 0,
+  });
+  assert.equal(rCasa1.body.resenha.pessoaId, "nuvio:aaa:1");
+
+  // TV muda perfil ativo para 4 -> escopo casa segue perfil 4; perfil invalido no corpo cai no ativo (4).
+  await apiTv("tok-a", "POST", "/v1/companion/tv/sessao", { tvId: TV_B, nomeTv: "Sala", perfil: 4 });
+  const rCasa4 = await apiPub("/v1/companion/celular/resenha", {
+    ...credsCasa, perfil: 99, imdb: "tt0816692", nota10: 8, amei: 1,
+  });
+  assert.equal(rCasa4.body.resenha.pessoaId, "nuvio:aaa:4");
+
+  // Perfil explicito valido (3) no escopo casa vai para perfil 3.
+  const rCasa3 = await apiPub("/v1/companion/celular/resenha", {
+    ...credsCasa, perfil: 3, imdb: "tt0816692", nota10: 7, visivel: 0,
+  });
+  assert.equal(rCasa3.body.resenha.pessoaId, "nuvio:aaa:3");
+  assert.equal((await apiPub("/v1/companion/celular/resenha/obter", { ...credsCasa, perfil: 3, imdb: "tt0133093" })).body.resenha, null);
+
+  // Revogacao corta imediatamente acesso as rotas moveis.
+  await apiTv("tok-a", "POST", "/v1/companion/dispositivos/revogar", { tvId: TV_A, celId: credsPend.celId });
+  assert.equal((await apiPub("/v1/companion/celular/resenha/obter", { ...credsPend, imdb: "tt0133093" })).status, 403);
+});
+
+test("Companion Onda 5: Letterboxd importar, exportar CSV RFC 4180, linkReviewOk, diario/resumo e 413 DIARIO_CORPO_MAX_LB", async (t) => {
+  const { sqlite, apiTv, apiPub } = cenario(t);
+  const creds = await parearEConfirmar(apiTv, apiPub, "tok-a", TV_A, { escopo: "perfil", perfil: 2 });
+
+  // 1. Diario comeca desligado.
+  const res0 = await apiPub("/v1/companion/celular/diario/resumo", creds);
+  assert.equal(res0.status, 200);
+  assert.deepEqual(res0.body, { ok: 1, cofreLigado: 0, totalTitulos: 0 });
+
+  // 2. Importar com cofre desligado sem ligarCofre === 1 retorna 409 e nao liga cofre.
+  const linhas = [
+    { titulo: "Matrix", ano: 1999, data: "2026-02-20", nota10: 9, rever: 1, tags: "visual, acting", imdb: "tt0133093" },
+    { titulo: 'Filme "Com", Virgula', ano: 2020, data: "2026-02-21", nota10: 8, rever: 0, tags: "ending", tmdb: 550, link: "https://boxd.it/ab12" },
+    { titulo: "Sem ID Pendente", ano: 2015, data: "2026-02-22", nota10: 7, rever: 0, tags: "" },
+  ];
+  assert.equal((await apiPub("/v1/companion/celular/letterboxd/importar", { ...creds, linhas })).status, 409);
+  assert.equal((await apiPub("/v1/companion/celular/letterboxd/importar", { ...creds, linhas, ligarCofre: 1, confirmado: false })).status, 409);
+  assert.equal((await apiPub("/v1/companion/celular/diario/resumo", creds)).body.cofreLigado, 0);
+
+  // Linha invalida nao liga o cofre mesmo com ligarCofre: 1.
+  assert.equal((await apiPub("/v1/companion/celular/letterboxd/importar", {
+    ...creds, ligarCofre: 1, linhas: [{ titulo: "Ruim", ano: 2020, data: "2026-99-99" }],
+  })).status, 400);
+  assert.equal((await apiPub("/v1/companion/celular/diario/resumo", creds)).body.cofreLigado, 0);
+
+  // Teto DIARIO_CORPO_MAX_LB (128 KB) barrado com 413 (sem Content-Length e com header).
+  const corpoGrande = JSON.stringify({ ...creds, ligarCofre: 1, linhas: [], lixo: "X".repeat(129 * 1024) });
+  assert.equal((await apiPub("/v1/companion/celular/letterboxd/importar", null, "10.20.30.40", "POST", corpoGrande)).status, 413);
+
+  // 3. Importar com confirmacao explicita ligarCofre: 1 liga o cofre e grava diario + pendentes.
+  const imp = await apiPub("/v1/companion/celular/letterboxd/importar", { ...creds, linhas, ligarCofre: 1 });
+  assert.equal(imp.status, 200);
+  assert.deepEqual(imp.body, { ok: 1, casadas: 2, pendentes: 1, totalTitulos: 2 });
+  assert.deepEqual((await apiPub("/v1/companion/celular/diario/resumo", creds)).body, {
+    ok: 1, cofreLigado: 1, totalTitulos: 2,
+  });
+
+  // 4. Salvar resenha com amei=1 atualiza DIARIO_F_CORACAO (bit 4) no diario quando existe entrada.
+  await apiPub("/v1/companion/celular/resenha", {
+    ...creds, imdb: "tt0133093", nota10: 10, texto: "Obra-prima!", amei: 1,
+  });
+  const flagsAposAmei = sqlite.prepare("SELECT flags FROM diario WHERE pessoa = 'nuvio:aaa:2' AND chave = 'tt0133093'").get().flags;
+  assert.equal(flagsAposAmei & 4, 4);
+
+  // 5. letterboxd/link valida linkReviewOk e grava em diario, aparecendo em resenha/obter.
+  for (const ruim of [
+    "http://letterboxd.com/ana/film/matrix/",
+    "https://evil.com/ana/film/matrix/",
+    "https://letterboxd.com/ana/film/matrix/?utm=1",
+    "https://boxd.it/",
+    "javascript:alert(1)",
+  ]) {
+    assert.equal((await apiPub("/v1/companion/celular/letterboxd/link", {
+      ...creds, imdb: "tt0133093", url: ruim,
+    })).status, 400);
+  }
+  assert.equal((await apiPub("/v1/companion/celular/letterboxd/link", {
+    ...creds, imdb: "tt9999999", url: "https://letterboxd.com/ana/film/matrix/",
+  })).status, 404);
+
+  const linkOk = await apiPub("/v1/companion/celular/letterboxd/link", {
+    ...creds, imdb: "tt0133093", url: "https://letterboxd.com/ana/film/the-matrix/",
+  });
+  assert.equal(linkOk.status, 200);
+  assert.equal(linkOk.body.ok, 1);
+
+  const obt = await apiPub("/v1/companion/celular/resenha/obter", { ...creds, imdb: "tt0133093" });
+  assert.equal(obt.status, 200);
+  assert.equal(obt.body.linkLb, "https://letterboxd.com/ana/film/the-matrix/");
+  assert.equal(obt.body.resenha.amei, 1);
+
+  // 6. Exportar CSV RFC 4180 com cabecalho oficial + escape + review.
+  const exp = await apiPub("/v1/companion/celular/letterboxd/exportar", creds);
+  assert.equal(exp.status, 200);
+  assert.match(exp.headers.get("content-type"), /^text\/csv/);
+  const linhasCsv = exp.txt.split("\r\n");
+  assert.equal(linhasCsv[0], "Title,Year,imdbID,tmdbID,WatchedDate,Rating10,Rewatch,Tags,Review");
+  assert.ok(exp.txt.includes('Matrix,1999,tt0133093,,2026-02-20,9,true,"visual, acting",Obra-prima!'));
+  assert.ok(exp.txt.includes('"Filme ""Com"", Virgula",2020,,550,2026-02-21,8,false,ending,'));
+  assert.equal((await apiPub("/v1/companion/celular/letterboxd/exportar", { ...creds, parte: 0 })).status, 400);
+  assert.equal((await apiPub("/v1/companion/celular/letterboxd/exportar", { ...creds, parte: 2 })).status, 404);
+
+  // 7. Rate limits nas novas rotas.
+  const jan = Math.floor(Math.floor(Date.now() / 1000) / 3600);
+  sqlite.prepare("INSERT OR REPLACE INTO limite (chave, janela, n, expira) VALUES (?, ?, 60, ?)")
+    .run("res:nuvio:aaa:2", jan, (jan + 1) * 3600);
+  assert.equal((await apiPub("/v1/companion/celular/resenha", { ...creds, imdb: "tt0133093", nota10: 8 })).status, 429);
+
+  sqlite.prepare("INSERT OR REPLACE INTO limite (chave, janela, n, expira) VALUES (?, ?, 20, ?)")
+    .run("comp-lb-imp:nuvio:aaa:2", jan, (jan + 1) * 3600);
+  assert.equal((await apiPub("/v1/companion/celular/letterboxd/importar", { ...creds, linhas: [] })).status, 429);
+});
+
+test("Companion Onda 5: 503 limpo sem tabelas resenha/diario", async (t) => {
+  const { sqlite, apiTv, apiPub } = cenario(t);
+  const creds = await parearEConfirmar(apiTv, apiPub, "tok-a", TV_A, { escopo: "perfil", perfil: 1 });
+  sqlite.exec("DROP TABLE IF EXISTS resenha; DROP TABLE IF EXISTS diario; DROP TABLE IF EXISTS diario_cofre; DROP TABLE IF EXISTS diario_lb_pendente;");
+  assert.equal((await apiPub("/v1/companion/celular/resenha", { ...creds, imdb: "tt0133093", nota10: 8 })).status, 503);
+  assert.equal((await apiPub("/v1/companion/celular/resenha/obter", { ...creds, imdb: "tt0133093" })).status, 503);
+  assert.equal((await apiPub("/v1/companion/celular/diario/resumo", creds)).status, 503);
+  assert.equal((await apiPub("/v1/companion/celular/letterboxd/exportar", creds)).status, 503);
 });

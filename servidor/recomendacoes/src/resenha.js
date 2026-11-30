@@ -1,7 +1,7 @@
-// RESENHAS DE AMIGOS (Onda 4). Tabelas: migracao-025-jornadas-social.sql.
+// RESENHAS DE AMIGOS (Onda 4 + Companion Onda 5). Tabelas: migracao-025-jornadas-social.sql, migracao-026-grupo.sql.
 // Mesma autenticacao das demais rotas (index.js resolve `quem` antes).
 //
-//   POST   /v1/resenha              { imdb, midia?, nota10?, tags?, texto?, spoiler?, visivel? }
+//   POST   /v1/resenha              { imdb, midia?, nota10?, tags?, texto?, spoiler?, visivel?, amei? }
 //   DELETE /v1/resenha?imdb=tt...   apaga a resenha do dono para imdb
 //   GET    /v1/resenhas?imdb=tt...  resenhas de amigos mutuos + minha
 //   GET    /v1/resenhas?amigo=<id>  ate 10 resenhas visiveis de um amigo mutuo
@@ -18,8 +18,17 @@ const RESENHAS_TITULO_MAX = 20;
 const RESENHAS_AMIGO_MAX = 10;
 export const RESENHAS_PERFIL_MAX = 6;
 
-const tabelaAusente = (err) =>
+export const tabelaResenhaAusente = (err) =>
   /no such table:\s*resenha/i.test(String(err?.message || err?.cause?.message || err || ""));
+
+const colunaAmeiAusente = (err) =>
+  /no such column:\s*amei/i.test(String(err?.message || err?.cause?.message || err || ""));
+
+export function contarBits(n) {
+  let c = 0;
+  for (let x = n >>> 0; x; x &= x - 1) c++;
+  return c;
+}
 
 function formatar(x) {
   return {
@@ -36,11 +45,11 @@ function formatar(x) {
   };
 }
 
-function validarCorpo(corpo, h) {
+export function validarResenhaCorpo(corpo, { maxTags = 0 } = {}) {
   if (!corpo || typeof corpo !== "object" || Array.isArray(corpo)) {
     return { erro: "corpo invalido" };
   }
-  const imdb = h.limpar(corpo.imdb, 16);
+  const imdb = String(corpo.imdb == null ? "" : corpo.imdb).slice(0, 16);
   if (!IMDB_RE.test(imdb)) return { erro: "imdb invalido" };
 
   let midia = "movie";
@@ -62,13 +71,16 @@ function validarCorpo(corpo, h) {
     if (!Number.isInteger(corpo.tags) || corpo.tags < 0 || corpo.tags > TAGS_MAX) {
       return { erro: "tags invalidas" };
     }
+    if (maxTags > 0 && contarBits(corpo.tags) > maxTags) {
+      return { erro: "limite de tags" };
+    }
     tags = corpo.tags;
   }
 
   let texto = "";
   if (corpo.texto !== undefined && corpo.texto !== null) {
     if (typeof corpo.texto !== "string") return { erro: "texto invalido" };
-    texto = h.limpar(corpo.texto.replace(/[\u0000-\u001f\u007f]/g, " ").trim(), TEXTO_MAX).trim();
+    texto = corpo.texto.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, TEXTO_MAX).trim();
   }
 
   let spoiler = 0;
@@ -85,7 +97,89 @@ function validarCorpo(corpo, h) {
     else return { erro: "visivel invalido" };
   }
 
-  return { imdb, midia, nota10, tags, texto, spoiler, visivel };
+  let amei = 0;
+  const temAmei = corpo.amei !== undefined && corpo.amei !== null;
+  if (temAmei) {
+    if (corpo.amei === 1 || corpo.amei === true) amei = 1;
+    else if (corpo.amei === 0 || corpo.amei === false) amei = 0;
+    else return { erro: "amei invalido" };
+  }
+
+  return { imdb, midia, nota10, tags, texto, spoiler, visivel, amei, temAmei };
+}
+
+export async function salvarResenha(env, pessoa, dados, t, { preservarAmeiOmitido = false } = {}) {
+  try {
+    await env.DB.prepare(
+      "INSERT INTO resenha (pessoa, imdb, midia, nota10, tags, texto, spoiler, visivel, amei, criado, atualizado) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT(pessoa, imdb) DO UPDATE SET " +
+      "midia = excluded.midia, nota10 = excluded.nota10, tags = excluded.tags, " +
+      "texto = excluded.texto, spoiler = excluded.spoiler, visivel = excluded.visivel, " +
+      (preservarAmeiOmitido && !dados.temAmei ? "" : "amei = excluded.amei, ") +
+      "atualizado = excluded.atualizado"
+    ).bind(
+      pessoa, dados.imdb, dados.midia, dados.nota10, dados.tags,
+      dados.texto, dados.spoiler, dados.visivel, dados.amei, t, t
+    ).run();
+  } catch (err) {
+    if (!colunaAmeiAusente(err)) throw err;
+    await env.DB.prepare(
+      "INSERT INTO resenha (pessoa, imdb, midia, nota10, tags, texto, spoiler, visivel, criado, atualizado) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT(pessoa, imdb) DO UPDATE SET " +
+      "midia = excluded.midia, nota10 = excluded.nota10, tags = excluded.tags, " +
+      "texto = excluded.texto, spoiler = excluded.spoiler, visivel = excluded.visivel, " +
+      "atualizado = excluded.atualizado"
+    ).bind(
+      pessoa, dados.imdb, dados.midia, dados.nota10, dados.tags,
+      dados.texto, dados.spoiler, dados.visivel, t, t
+    ).run();
+  }
+  return {
+    pessoaId: pessoa,
+    imdb: dados.imdb,
+    midia: dados.midia,
+    nota10: dados.nota10,
+    tags: dados.tags,
+    texto: dados.texto,
+    spoiler: dados.spoiler,
+    visivel: dados.visivel,
+    amei: dados.amei,
+    atualizado: t,
+  };
+}
+
+export async function obterResenhaPessoa(env, pessoa, imdb) {
+  if (!IMDB_RE.test(String(imdb || ""))) return null;
+  let row = null;
+  let temColunaAmei = true;
+  try {
+    row = await env.DB.prepare(
+      "SELECT pessoa, imdb, midia, nota10, tags, texto, spoiler, visivel, amei, atualizado " +
+      "FROM resenha WHERE pessoa = ? AND imdb = ?"
+    ).bind(pessoa, imdb).first();
+  } catch (err) {
+    if (!colunaAmeiAusente(err)) throw err;
+    temColunaAmei = false;
+    row = await env.DB.prepare(
+      "SELECT pessoa, imdb, midia, nota10, tags, texto, spoiler, visivel, atualizado " +
+      "FROM resenha WHERE pessoa = ? AND imdb = ?"
+    ).bind(pessoa, imdb).first();
+  }
+  if (!row) return null;
+  return {
+    pessoaId: row.pessoa,
+    imdb: row.imdb,
+    midia: row.midia === "series" ? "series" : "movie",
+    nota10: Number(row.nota10) || 0,
+    tags: Number(row.tags) || 0,
+    texto: row.texto || "",
+    spoiler: row.spoiler ? 1 : 0,
+    visivel: row.visivel ? 1 : 0,
+    amei: temColunaAmei ? (row.amei ? 1 : 0) : null,
+    atualizado: Number(row.atualizado) || 0,
+  };
 }
 
 // Ate 6 resenhas visiveis de `alvo`, para /v1/amigo. Conferindo `alcance >= 1`
@@ -177,22 +271,13 @@ export async function rotaResenha(rota, metodo, env, quem, corpo, url, h, limita
   try {
     if (rota === "/v1/resenha") {
       if (metodo === "POST") {
-        const dados = validarCorpo(corpo, h);
+        const dados = validarResenhaCorpo(corpo);
         if (dados.erro) return h.erro(dados.erro, 400);
         const t = h.agora();
         if (!(await limitar(env, "res:" + quem.id, 60, 3600, t))) return h.erro("limite", 429);
-        await env.DB.prepare(
-          "INSERT INTO resenha (pessoa, imdb, midia, nota10, tags, texto, spoiler, visivel, criado, atualizado) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-          "ON CONFLICT(pessoa, imdb) DO UPDATE SET " +
-          "midia = excluded.midia, nota10 = excluded.nota10, tags = excluded.tags, " +
-          "texto = excluded.texto, spoiler = excluded.spoiler, visivel = excluded.visivel, " +
-          "atualizado = excluded.atualizado"
-        ).bind(
-          quem.id, dados.imdb, dados.midia, dados.nota10, dados.tags,
-          dados.texto, dados.spoiler, dados.visivel, t, t
-        ).run();
-        return h.json({ ok: 1, ...dados, atualizado: t });
+        await salvarResenha(env, quem.id, dados, t, { preservarAmeiOmitido: true });
+        const { temAmei: _, ...saida } = dados;
+        return h.json({ ok: 1, ...saida, atualizado: t });
       }
       if (metodo === "DELETE") {
         const imdb = h.limpar(url.searchParams.get("imdb"), 16);
@@ -215,7 +300,7 @@ export async function rotaResenha(rota, metodo, env, quem, corpo, url, h, limita
     }
     return h.erro("parametro imdb ou amigo obrigatorio", 400);
   } catch (err) {
-    if (tabelaAusente(err)) return h.erro("servico indisponivel", 503);
+    if (tabelaResenhaAusente(err)) return h.erro("servico indisponivel", 503);
     throw err;
   }
 }

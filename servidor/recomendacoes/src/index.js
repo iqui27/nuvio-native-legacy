@@ -26,6 +26,7 @@ import { rotaEnquete } from "./enquete.js";
 import { rotaCaca } from "./conquista.js";
 import { rotaResenha } from "./resenha.js";
 import { rotaSala, limpezaSala } from "./sala.js";
+import { rotaGrupo, rotaGrupoPublica, limpezaGrupo } from "./grupo.js";
 import { rotaDiario, DIARIO_CORPO_MAX, DIARIO_CORPO_MAX_LB } from "./diario.js";
 import { rotaTrava, travaRev } from "./trava.js";
 import { rotaParear, limpezaParear } from "./parear.js";
@@ -1064,10 +1065,25 @@ export default {
       if (r) return r;
     }
 
-    // Nuvio Companion (Onda 3): rotas publicas/do celular antes do Bearer da TV.
+    // Nuvio Companion (Onda 3 + Onda 5): rotas publicas/do celular antes do Bearer da TV.
     if (rota.startsWith("/v1/companion/")) {
-      const r = await rotaCompanionPublica(rota, req, env, { json, erro, agora, corpoLimitado }, limitar);
+      if (rota === "/v1/companion/celular/letterboxd/importar" && req.method === "POST") {
+        const cl = Number(req.headers.get("content-length"));
+        if (Number.isFinite(cl) && cl > DIARIO_CORPO_MAX_LB) return erro("corpo grande", 413);
+      }
+      const r = await rotaCompanionPublica(
+        rota,
+        req,
+        env,
+        { json, erro, agora, corpoLimitado, maxLb: DIARIO_CORPO_MAX_LB },
+        limitar
+      );
       if (r) return r;
+    }
+
+    // Escolher em Grupo (Onda 5): rota publica para celular / QR antes do Bearer da TV.
+    if (rota === "/v1/grupo/celular/entrar") {
+      return rotaGrupoPublica(rota, req, env, { json, erro, agora, corpoLimitado }, limitar);
     }
 
     // TRAILER NA SAMSUNG (#136): a pergunta ao IMDb (que exige Referer) e a
@@ -1155,6 +1171,7 @@ export default {
             cru.length > (rota === "/v1/diario/letterboxd" ? DIARIO_CORPO_MAX_LB : DIARIO_CORPO_MAX))
           return erro("corpo grande", 413);
         if (rota.startsWith("/v1/companion/") && cru.length > 8192) return erro("corpo grande", 413);
+        if (rota.startsWith("/v1/grupo") && cru.length > 65536) return erro("corpo grande", 413);
         if (rota === "/v1/resenha" && cru.length > 8192) return erro("corpo grande", 413);
         if (cru) {
           try { corpo = JSON.parse(cru); } catch { return erro("json invalido", 400); }
@@ -1239,6 +1256,9 @@ export default {
     // Watch Together: salas, convites e bilhetes (sala.js; exige migracao-010).
     const sala = await rotaSala(rota, req.method, env, quem, corpo, url, h, limitar);
     if (sala) return sala;
+    // Escolher em Grupo: rodadas e bilhetes (grupo.js; exige migracao-026).
+    const grupo = await rotaGrupo(rota, req.method, env, quem, corpo, url, h, limitar);
+    if (grupo) return grupo;
     // Diario por perfil, cofre e Letterboxd (diario.js; exige migracao-011).
     const dia = await rotaDiario(rota, req.method, env, quem, corpo, url, h);
     if (dia) return dia;
@@ -1289,6 +1309,7 @@ export default {
     // Separado de proposito: sem a migracao 010 aplicada, a tabela `sala` nao
     // existe e o lote inteiro (90 dias de retencao) falharia junto.
     try { await env.DB.batch(limpezaSala(env, t)); } catch {}
+    try { await env.DB.batch(limpezaGrupo(env, t)); } catch {}
     try { await env.DB.batch(limpezaParear(env, t)); } catch {}
     try { await env.DB.batch(limpezaCompanion(env, t)); } catch {}
     try { await env.DB.prepare("DELETE FROM ident_hora WHERE hora < ?").bind(t - 30 * 86400).run(); } catch {}
