@@ -9372,7 +9372,9 @@ static int visivelSemMaisDep(int i, int depAlternavel) {
     if (op == AJ_AMPLIACAO_NITIDEZ && valor[AJ_AMPLIACAO_ALGO] != 2 && valor[AJ_AMPLIACAO_ALGO] != 3) return 0;
     if (uxDepOculta(op) && (!depAlternavel || uxDepOcultaDura(op))) return 0;
   }
-  if (TELA[i].tipo == IT_MAIS) return 0;
+  // A linha "Mais opcoes" some com a pilula Avancadas ligada (ja esta tudo a
+  // vista): sem ela e a porta das avancadas da categoria (maisAberto).
+  if (TELA[i].tipo == IT_MAIS) return !lig(AJ_AVANCADAS) && maisContar(secDoItem[i], NULL, 0) > 0;
   return 1;
 }
 static int visivelSemMais(int i) {
