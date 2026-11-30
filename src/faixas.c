@@ -2903,7 +2903,16 @@ void faixas_legenda_temporaria_manter(void) {
   // Com a sonda do mkv pendente a faixa esta em legOverlayEsperando e a TV
   // esta com a legenda desligada: legendaAtiva() devolve -1 e a memoria
   // gravaria "none", restaurando sem legenda na proxima reproducao.
-  lembrarManual(legOverlayEsperando >= 0 ? legOverlayEsperando : legendaAtiva());
+  { int i = legOverlayEsperando >= 0 ? legOverlayEsperando : legendaAtiva();
+    lembrarManual(i);
+    // A externa ligada como temporaria nao virou documento do AutoSync
+    // (escolherLegenda com legTempMexendo pula primaria_externa); mantida,
+    // ela passa a ser o primario como numa escolha comum da folha.
+    if (i >= video_n_legenda() && legExternaId[0]) {
+      const Legenda *l = addons_legenda(i - video_n_legenda());
+      if (l) legsync_primaria_externa(l->url, legenda_idioma(l->idioma, l->arquivo), l->provedor);
+    }
+  }
 }
 
 // --- F04: the selector (legendasui.c) acts on the primary through these -------
