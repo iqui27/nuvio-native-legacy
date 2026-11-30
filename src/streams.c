@@ -6916,6 +6916,7 @@ static int fonteMenuEvento(const SDL_Event *e) {
 }
 static void ponteiroFonteMenu(int r, int b) { (void)b; if (fmAberto) fmFoco = r; }
 static void ponteiroFonteMenuEscolher(int r, int b) { (void)b; if (fmAberto) { fmFoco = r + fmPrimeiro; fonteMenuEscolher(); } }
+static void ponteiroFonteMenuFoco(int r, int b) { (void)b; if (fmAberto) fmFoco = r + fmPrimeiro; }
 static void ponteiroFonteMenuFora(int a, int b) { (void)a; (void)b; fmAberto = 0; }
 
 // O toque curto (ou o OK de sempre) numa linha da lista: a mesma acao de antes.
@@ -7858,7 +7859,8 @@ static void desenhaFonteMenu(float x, float w, float direita, int ptr) {
   if (ptr) ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroFonteMenuFora, 0, 0);
   ctx_menu_veu(fmAnim);
   fmPrimeiro = first;
-  ctx_menu_desenhar(m, i18n("Áudio"), "", 0, rows, count, focus, 1, fmAnim, ptr ? ponteiroFonteMenuEscolher : NULL);
+  ctx_menu_desenhar(m, i18n("Áudio"), "", 0, rows, count, focus, 1, fmAnim,
+                    ptr ? ponteiroFonteMenuFoco : NULL, ptr ? ponteiroFonteMenuEscolher : NULL);
 }
 static void desenhaPartes(float x, float w, int ptr, Uint32 agora) {
   float a = ptAnim;
