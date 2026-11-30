@@ -1147,6 +1147,37 @@ static void r5RetratoMargens(void) {
   layout_modo_definir(0); tela(1920, 1080);
   sair = 0;
 }
+// PR #880 r6 (P1 visual): the portrait header subtracted triX0() again after
+// triXFim() already did, so the header's round buttons ended ~74 px from the
+// right edge instead of the ~37 px of the main card and Confirmar.
+static void r6RetratoCabecalho(void) {
+  int antesT = valor[AJ_TAMANHO_AJUSTES], antesE = valor[AJ_ESCALA_TEXTO];
+  static const int escalas[] = { 2, 5 };
+  char msg[260];
+  assert(nv_inset_d == 0.0f);
+  for (int k = 0; k < 2; k++) {
+    const PonteiroAlvo *v; int n, chips = 0, txt;
+    float sc, xf, x0, maisDir = 0.0f;
+    valor[AJ_TAMANHO_AJUSTES] = 2; valor[AJ_ESCALA_TEXTO] = escalas[k]; gfx_escala_txt_definir(ajustes_escala_texto());
+    txt = (int)(ajustes_escala_texto() * 100.0f + 0.5f);
+    layout_modo_definir(1); tela(1080, 1920);
+    assert(ajRetrato());
+    triIniciar(); triIrSecoes(); triSecFoco = 0; focarSecao(0); quadros(30);
+    sc = ajustes_tamanho_ajustes(); xf = triXFim() * sc; x0 = triX0() * sc;
+    n = ponteiro_teste_lista(&v);
+    for (int i = 0; i < n; i++) if (v[i].focar == triPontChip) {
+      chips++;
+      if (v[i].x + v[i].w > maisDir) maisDir = v[i].x + v[i].w;
+    }
+    snprintf(msg, sizeof msg, "r6: retrato texto %d%%: botoes do cabecalho %d, borda direita %.1f, triXFim %.1f, "
+             "margem direita %.1f (esquerda %.1f), alinhada ao cartao e ao Confirmar", txt, chips, maisDir, xf, NV_TELA_W - maisDir, x0);
+    confere(chips == TRI_C_N && fabsf(maisDir - xf) < 2.0f && fabsf((NV_TELA_W - maisDir) - x0) < 2.0f
+            && NV_TELA_W - maisDir < 1.5f * x0, msg);
+  }
+  valor[AJ_TAMANHO_AJUSTES] = antesT; valor[AJ_ESCALA_TEXTO] = antesE; gfx_escala_txt_definir(ajustes_escala_texto());
+  layout_modo_definir(0); tela(1920, 1080);
+  sair = 0;
+}
 // PR #880 r5 (P1 C): an option this platform leaves out (foraDestaPlataforma,
 // e.g. OpenSeek and the provider picker on the .wgt) is never indexed by the
 // search, never opened from Spotlight, never asks for authorization and never
@@ -1267,6 +1298,7 @@ int main(int argc, char **argv) {
   r4TecladoTravado();
   r4CredencialProvedor();
   r5RetratoMargens();
+  r6RetratoCabecalho();
   r5ForaDaPlataforma();
   if (!falhas) puts("PASS: three-island Settings P1s: portrait rail, utility targets, scrolling, parental chooser");
   return falhas ? 1 : 0;

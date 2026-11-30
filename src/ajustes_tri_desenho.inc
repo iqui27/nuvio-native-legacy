@@ -321,7 +321,7 @@ static void triCabecalho(void) {
     return;
   }
   if (ajRetrato()) {
-    xd -= nv_inset_d / ajustes_tamanho_ajustes() + triX0();
+    xd -= nv_inset_d / ajustes_tamanho_ajustes();
     y = fmaxf(y, (nv_inset_t + 112.0f) / ajustes_tamanho_ajustes());
   }
   // O kicker: o perfil em uso (as preferencias "Conta/perfil" sao dele).
