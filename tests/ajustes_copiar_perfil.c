@@ -123,6 +123,9 @@ void testarHeranca(void) {
 
     // Um reset do ativo tambem zera a base gravada das chaves herdadas.
     herdadoBase[AJ_VIDRO_OPAC] = 4;
+    assert(ajustes_restaurar_padrao_perfil(2) >= 0);
+    assert(herdadoBase[AJ_VIDRO_OPAC] == valorPadrao[AJ_VIDRO_OPAC]);
+    herdadoBase[AJ_VIDRO_OPAC] = 4;
     ajustes_perfil_padrao();
     assert(herdadoBase[AJ_VIDRO_OPAC] == valorPadrao[AJ_VIDRO_OPAC]);
   }

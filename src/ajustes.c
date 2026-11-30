@@ -7939,7 +7939,10 @@ int ajustes_copiar_perfil(int origem, int destino) {
 }
 
 int ajustes_restaurar_padrao_perfil(int perfil) {
+  int i;
   if (perfil <= 0 || edPerfil) return -1;
+  if (perfil == perfis_ativo() && perfil == herdPerfil)
+    for (i = 0; i < AJ_N; i++) if (herdado[i]) herdadoBase[i] = valorPadrao[i];
   return levarParaPerfil(valorPadrao, NULL, perfil);
 }
 
