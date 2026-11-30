@@ -15,7 +15,7 @@ if [ "${SANITIZE_THREAD:-0}" = 1 ]; then flags+=(-fsanitize=thread -fno-omit-fra
 ${CC:-cc} "${flags[@]}" src/homekitapp.c src/homekit.c src/colfileiras.c src/colecoes.c src/catordem.c \
   src/homefil.c src/fileiras.c src/dados.c src/redeurl.c src/js.c tests/homekit_app.c \
   -Isrc -Wno-format-truncation -O1 -g -ffunction-sections -fdata-sections "${cflags[@]}" "$strip" -pthread -lm -o "$work/test"
-if [ "$#" -eq 0 ]; then set -- preferencias id-explicito homonimas gravar capacidade download; fi
+if [ "$#" -eq 0 ]; then set -- preferencias id-explicito homonimas gravar capacidade concorrencia download; fi
 for caso in "$@"; do
   mkdir "$work/$caso"
   NUVIO_DADOS="$work/$caso" "$work/test" "$caso"

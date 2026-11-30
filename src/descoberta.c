@@ -1650,7 +1650,7 @@ static int lerCatalogoHome(const char *base, const char *tipo, const char *id,
 // fixtures da montagem) fica com "nenhuma fixada", o comportamento de antes;
 // no app homefil.c entra e estes fracos nao valem (mesma regra de catalogo.c).
 __attribute__((weak)) int cf_n(void) { return 0; }
-__attribute__((weak)) const ColFolder *cf_pasta(int i) { (void)i; return NULL; }
+__attribute__((weak)) int cf_id(int i, char *dst, unsigned tam) { (void)i; if (dst && tam) dst[0] = 0; return 0; }
 __attribute__((weak)) int cf_fixada(const char *pastaId) { (void)pastaId; return 0; }
 // A fonte de uma colecao carrega `genre` quando a pasta aponta para UM dos
 // generos do catalogo. cf_itens() devolve 0 para ela (nunca apresenta outro
@@ -5706,12 +5706,10 @@ static void *montar(void *u) {
         static char mortas[COLPIN_MORTAS][sizeof fontesCopia[0].base];
         static ColFolder copia;
         for (int cf = 0; cf < ncf && nFil < CAT_FIL_MAX; cf++) {
-          const ColFolder *ref = cf_pasta(cf);
           ColFolder *pasta = &copia;
           char id[sizeof copia.id], chave[sizeof CF_PREFIXO + sizeof copia.id];
           int got;
-          if (!ref) continue;
-          snprintf(id, sizeof id, "%s", ref->id);
+          if (!cf_id(cf, id, sizeof id)) continue;
           if (!col_copiar_pasta(id, &copia, fontesCopia)) continue;
           snprintf(chave, sizeof chave, "%s%s", CF_PREFIXO, copia.id);
           if (fil_oculta(chave)) continue;

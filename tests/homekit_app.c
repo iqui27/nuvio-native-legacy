@@ -118,10 +118,21 @@ static void colecoesHomonimas(void) {
   assert(homekit_aplicar_json("[" COLECAO_LEGADA(LEGADO("Uma", "2")) "," COLECAO_LEGADA(LEGADO("Uma", "1")) "]") == HK_OK);
   assert(!fil_oculta(primeira) && fil_oculta(segunda));
   assert(col_folder(1)->sources[0].traktLista == 1);
+  assert(cf_alternar(col_folder(1)));
+  fil_registrar("colpin_kit_1_1", "Uma", "", "", -1);
+  fil_remover(homefil_indice("colpin_kit_1_1"));
+
+  assert(homekit_aplicar_json("[" COLECAO_LEGADA(LEGADO("Renomeada A", "1")) ","
+      COLECAO_LEGADA(LEGADO("Renomeada B", "2")) "]") == HK_OK);
+  assert(fil_oculta(primeira) && !fil_oculta(segunda));
+  assert(col_folder(0)->sources[0].traktLista == 1);
+  assert(cf_fixada("kit_0_0") && !cf_fixada("kit_1_1"));
+  assert(cf_pasta(0) && cf_pasta(0)->sources[0].traktLista == 1);
+  assert(fil_oculta("colpin_kit_0_0") && !fil_oculta("colpin_kit_1_1"));
 
   assert(homekit_aplicar_json("[" COLECAO_LEGADA(LEGADO("Uma", "3")) "," COLECAO_LEGADA(LEGADO("Uma", "4")) "]") == HK_OK);
   assert(!fil_oculta(primeira) && !fil_oculta(segunda));
-  puts("homekit_app: ocultacao acompanha fontes das colecoes legadas homonimas");
+  puts("homekit_app: ocultacao e fixacao acompanham fontes das colecoes legadas homonimas");
 }
 
 static void falhaAoGravar(void) {
@@ -177,12 +188,18 @@ static void capacidade(void) {
 static atomic_int consultar;
 
 static void *consultarFixadas(void *arg) {
+  ColFolder copia;
+  ColSource fontes[COL_SOURCE_MAX];
   (void)arg;
   assert(cf_fixada("kit_0_0"));
   atomic_store(&consultar, 1);
   while (atomic_load(&consultar) == 1) {
-    cf_fixada("kit_0_0");
-    cf_fixada("kit_1_1");
+    for (int j = 0, n = cf_n(); j < n; j++) {
+      char id[sizeof copia.id];
+      if (!cf_id(j, id, sizeof id)) continue;
+      if (!col_copiar_pasta(id, &copia, fontes)) continue;
+      assert(!strcmp(copia.id, id));
+    }
   }
   return NULL;
 }

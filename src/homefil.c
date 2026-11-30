@@ -282,6 +282,16 @@ static CfFixa cfCopiar(int i) {
   return fixa;
 }
 
+int cf_id(int i, char *dst, unsigned tam) {
+  CfFixa fixa = cfCopiar(i);
+  if (!dst || !tam || !fixa.id[0]) {
+    if (dst && tam) dst[0] = 0;
+    return 0;
+  }
+  snprintf(dst, tam, "%s", fixa.id);
+  return 1;
+}
+
 static const ColFolder *cfBuscarPasta(const char *id) {
   if (!id[0]) return NULL;
   for (int k = 0, n = col_n(); k < n; k++) {

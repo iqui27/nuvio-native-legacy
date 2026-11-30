@@ -94,7 +94,7 @@ typedef struct {
 } HkLinha;
 
 static int mesmasFontes(const ColFolder *a, const ColFolder *b) {
-  if (a->nSources != b->nSources) return 0;
+  if (a->nSources <= 0 || a->nSources != b->nSources) return 0;
   for (int i = 0; i < a->nSources; i++) {
     const ColSource *f = &a->sources[i], *g = &b->sources[i];
     if (strcmp(f->prov, g->prov) || strcmp(f->addonId, g->addonId) ||
@@ -108,11 +108,22 @@ static int mesmasFontes(const ColFolder *a, const ColFolder *b) {
   return 1;
 }
 
-static int mesmoConteudo(const HkLinha *a, const HkLinha *b) {
-  if (a->nPastas != b->nPastas) return 0;
-  for (int i = 0; i < a->nPastas; i++)
-    if (strcmp(a->pastas[i].title, b->pastas[i].title) ||
-        !mesmasFontes(&a->pastas[i], &b->pastas[i])) return 0;
+static int mesmoConteudo(const HkLinha *a, const HkLinha *b, int comTituloPasta) {
+  if (a->nPastas <= 0 || a->nPastas != b->nPastas) return 0;
+  if (comTituloPasta) {
+    for (int i = 0; i < a->nPastas; i++)
+      if (strcmp(a->pastas[i].title, b->pastas[i].title) ||
+          !mesmasFontes(&a->pastas[i], &b->pastas[i])) return 0;
+    return 1;
+  }
+  int usadas[HK_PASTAS_MAX] = {0};
+  for (int i = 0; i < a->nPastas; i++) {
+    int j;
+    for (j = 0; j < b->nPastas; j++)
+      if (!usadas[j] && mesmasFontes(&a->pastas[i], &b->pastas[j])) break;
+    if (j == b->nPastas) return 0;
+    usadas[j] = 1;
+  }
   return 1;
 }
 
@@ -120,18 +131,20 @@ static int idsCompativeis(const HkLinha *a, const HkLinha *b) {
   return !a->id[0] || !b->id[0] || !strcmp(a->id, b->id);
 }
 
-enum { PAREAR_ID, PAREAR_CONTEUDO, PAREAR_TITULO };
+enum { PAREAR_ID, PAREAR_CONTEUDO, PAREAR_FONTES, PAREAR_TITULO, PAREAR_SO_FONTES };
 
 static int mesmoCriterio(const HkLinha *a, const HkLinha *b, int passe) {
   if (passe == PAREAR_ID) return a->id[0] && !strcmp(a->id, b->id);
+  if (!idsCompativeis(a, b)) return 0;
+  if (passe == PAREAR_SO_FONTES) return mesmoConteudo(a, b, 0);
   if (strcmp(a->titulo, b->titulo)) return 0;
-  return passe == PAREAR_TITULO || (idsCompativeis(a, b) && mesmoConteudo(a, b));
+  return passe == PAREAR_TITULO || mesmoConteudo(a, b, passe == PAREAR_CONTEUDO);
 }
 
 static void parearLinhas(const HkLinha *antes, int na, const HkLinha *depois, int nd, int *pares) {
   int usados[HK_PASTAS_MAX] = {0};
   for (int i = 0; i < na; i++) pares[i] = -1;
-  for (int passe = PAREAR_ID; passe <= PAREAR_TITULO; passe++) {
+  for (int passe = PAREAR_ID; passe <= PAREAR_SO_FONTES; passe++) {
     for (int i = 0; i < na; i++) {
       int par = -1, candidatos = 0;
       if (pares[i] >= 0) continue;
@@ -139,7 +152,7 @@ static void parearLinhas(const HkLinha *antes, int na, const HkLinha *depois, in
         par = j;
         candidatos++;
       }
-      if (candidatos != 1 || !idsCompativeis(&antes[i], &depois[par])) continue;
+      if (candidatos != 1) continue;
       candidatos = 0;
       for (int k = 0; k < na; k++)
         if (pares[k] < 0 && mesmoCriterio(&antes[k], &depois[par], passe)) candidatos++;
