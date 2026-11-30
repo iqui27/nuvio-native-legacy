@@ -1049,13 +1049,43 @@ int fil_perfil_trancado(int p) {
   return p == perfil || (p == 1 && !perfil);
 }
 
+static int temEscolha(const Linha *l);
+
 static int renomearChaves(const FilRemapeamento *mapa) {
   int mudou = 0;
   for (int k = 0; k < mapa->n; k++) {
     const char *antes = mapa->antes[k], *depois = mapa->depois[k];
-    if (!strcmp(antes, depois) || strlen(depois) >= FIL_CHAVE || achar(depois) >= 0) continue;
-    int i = achar(antes);
-    if (i >= 0) {
+    if (!strcmp(antes, depois) || strlen(depois) >= FIL_CHAVE) continue;
+    int i = achar(antes), j = achar(depois);
+    if (i >= 0 && j >= 0) {
+      const Linha *legada = &linhas[i];
+      Linha *destino = &linhas[j];
+      int manterDestino = temEscolha(destino);
+      if (!destino->visPessoal && !destino->oculta && !destino->fila && !destino->addVenceConta) {
+        destino->oculta = legada->oculta;
+        destino->visPessoal = legada->visPessoal;
+        destino->fila = legada->fila;
+        destino->addVenceConta = legada->addVenceConta;
+      }
+      if (destino->tipo == FIL_TIPO_AUTO) destino->tipo = legada->tipo;
+      if (destino->tam == FIL_TAM_PADRAO) destino->tam = legada->tam;
+      if (!destino->ordem) destino->ordem = legada->ordem;
+      if (!destino->palco) destino->palco = legada->palco;
+      destino->nova = legada->nova && destino->nova;
+      destino->vista |= legada->vista;
+      destino->naHome |= legada->naHome;
+      destino->doDisco |= legada->doDisco;
+      destino->gravada |= legada->gravada;
+      if (!destino->titulo[0]) memcpy(destino->titulo, legada->titulo, sizeof destino->titulo);
+      if (!destino->addon[0]) memcpy(destino->addon, legada->addon, sizeof destino->addon);
+      if (!destino->conteudo[0]) memcpy(destino->conteudo, legada->conteudo, sizeof destino->conteudo);
+      if (destino->itens < 0) destino->itens = legada->itens;
+      if (!manterDestino) linhas[i] = *destino;
+      int duplicata = manterDestino ? i : j;
+      nLinhas--;
+      memmove(&linhas[duplicata], &linhas[duplicata + 1], (size_t)(nLinhas - duplicata) * sizeof *linhas);
+      mudou = 1;
+    } else if (i >= 0) {
       snprintf(linhas[i].chave, sizeof linhas[i].chave, "%s", depois);
       mudou = 1;
     }

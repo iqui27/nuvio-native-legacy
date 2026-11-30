@@ -116,7 +116,7 @@ static void lerDoPerfil(void) {
 
 void homekit_iniciar(void) {
   lerDoPerfil();
-  if (perfilLido == perfis_ativo() && cf_precisa_migrar()) cf_migrar_legado(temKit || kitCorrompido);
+  if (perfilLido == perfis_ativo() && cf_precisa_migrar()) cf_migrar_legado(kitCorrompido ? 2 : temKit);
 #ifdef NV_LINUX_DESKTOP
   // So no preview de mesa: importar sem digitar o endereco no teclado da TV.
   //   NUVIO_KIT_URL=http://127.0.0.1:8000/kit.json build/linux/nuvio-native-legacy ...
@@ -284,11 +284,13 @@ static int reconciliarLote(void *contexto) {
   int mesmoKit = fil_kit_corresponde(gravacoes->perfil, json, tam);
   int kitLegivel = json && !(mesmoKit && kitCorrompido) && lerKit(json, tam, &kitLeitura);
   int corrompido = novo && json && !kitLegivel;
+  int tinhaKitDisco = json != NULL;
   int temAnterior = json && !corrompido;
+  const ColFolder *pastasAnterior = kitLegivel ? kitLeitura.pastas : (corrompido ? novo->pastas : NULL);
+  int nPastasAnterior = kitLegivel ? kitLeitura.nPastas : (corrompido ? novo->nPastas : 0);
   free(json);
   if (gravacoes->perfil != perfis_ativo() ||
-      !cf_migrar_legado_no_lote(gravacoes->perfil, temAnterior, kitLeitura.pastas,
-                              kitLegivel ? kitLeitura.nPastas : 0)) return 0;
+      !cf_migrar_legado_no_lote(gravacoes->perfil, tinhaKitDisco, pastasAnterior, nPastasAnterior)) return 0;
   const char *grupoAntes[HK_GRUPOS_MAX], *grupoDepois[HK_GRUPOS_MAX];
   const char *pastaAntes[HK_PASTAS_MAX], *pastaDepois[HK_PASTAS_MAX];
   int grupos = 0, pastas = 0;

@@ -118,6 +118,8 @@ static unsigned long long assinatura(void) {
 static char dirPacote[600];
 static int semConta;
 static int contaAplicada;
+static int contaPerfil = -1;
+extern int perfis_ativo(void) __attribute__((weak));
 static void localiza(char *value,size_t cap,const char *dir) {
   if(!value[0]||strstr(value,"://")||value[0]=='/')return;
   char rel[600];snprintf(rel,sizeof rel,"%s",value);snprintf(value,cap,"%s/%s",dir,rel);
@@ -279,6 +281,16 @@ int col_lote_executar(int (*fn)(void *), void *contexto) {
   int ok = fn(contexto);
   pthread_mutex_unlock(&colTrava);
   return ok;
+}
+
+int col_conta_pronta_trancado(int perfil) {
+  return contaAplicada && contaPerfil == perfil;
+}
+
+int col_tem_kit_trancado(void) {
+  for (int i = 0; i < nExtras; i++)
+    if (!strncmp(extras[i].id, "kit_", 4)) return 1;
+  return 0;
 }
 
 void col_pastas_fixacao_trancado(const char *id, const ColFolder **conta, const ColFolder **kit) {
@@ -1243,6 +1255,7 @@ static int definirJson(const char *json) {
   free(antigas);
   semConta = nConta == 0;
   contaAplicada = 1;
+  contaPerfil = perfis_ativo ? perfis_ativo() : 1;
   { char *copia = strdup(original);
     if (copia) { free(ultimoJson); ultimoJson = copia; } }
   ultimoComConta = nConta > 0;
@@ -1312,6 +1325,7 @@ void col_esquecer_perfil(void) {
   ultimoJson = NULL;
   ultimoComConta = 0;
   contaAplicada = 0;
+  contaPerfil = -1;
   count = 0;
   semConta = 1;
   aplicarExtras();

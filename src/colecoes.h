@@ -136,6 +136,8 @@ int col_tem_conta(void);
 const ColFolder *col_folder(int i);
 // A consulta de origens usa a trava ja adquirida pelo lote ou pela troca de extras.
 int col_lote_executar(int (*fn)(void *), void *contexto);
+int col_conta_pronta_trancado(int perfil);
+int col_tem_kit_trancado(void);
 void col_pastas_fixacao_trancado(const char *id, const ColFolder **conta, const ColFolder **kit);
 // COPIA de uma pasta (por id) sob a trava das colecoes, com as fontes copiadas
 // para `fontes` (COL_SOURCE_MAX posicoes; dst->sources aponta para la). Para

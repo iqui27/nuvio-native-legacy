@@ -41,7 +41,8 @@ if [ "$#" -eq 0 ]; then
     remover-eio-commit importar-eio-commit importar-unico-eio-commit remover-unico-eio-commit \
     refixar-kit-removido refixar-kit-trocado fixar-pasta-da-conta fixar-pastas-com-mesmo-id escapar-prefixo-conta \
     migrar-fixacoes migrar-primeiro-kit migrar-colisao-kit migrar-colisao-conta migrar-colisao-empate migrar-falha \
-    migrar-origem-pendente \
+    migrar-origem-pendente migrar-arranque-conta alternar-com-orfao-legado \
+    mesclar-fileira-padrao-migracao reinstalar-kit-corrompido-legado \
     avulsos-thread catalogo-gravado-colecao-removida \
     progresso-concorrente temporario-orfao-inicio temporario-orfao-gravacao \
     temporario-legado-inicio temporario-legado-gravacao trava-eopnotsupp trava-enosys trava-enolck \

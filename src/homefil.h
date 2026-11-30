@@ -29,7 +29,7 @@ const ColFolder *cf_buscar_pasta_qualificada(const char *pinId);
 // Executa a reconciliacao sob cfTrava -> trava de dados, apos a de fileiras.
 int cf_lote_executar(int (*fn)(void *), void *contexto);
 int cf_precisa_migrar(void);
-// temKitDisco < 0 consulta o arquivo do perfil sob a trava de dados.
+// temKitDisco: 0 ausente, 1 presente, 2 ilegivel. < 0 consulta o arquivo sob a trava de dados.
 int cf_migrar_legado(int temKitDisco);
 // Sob as travas de colecoes, fileiras, fixacoes e dados, com o kit anterior do disco.
 int cf_migrar_legado_no_lote(int perfil, int temKitDisco, const ColFolder *pastasKit, int nPastasKit);
