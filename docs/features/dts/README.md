@@ -5,7 +5,22 @@ uses the TV's native URI pipeline. If it reports unsupported audio (error 200)
 for the selected DTS track, the app converts that track to stereo AAC-LC
 (48 kHz, 192 kbps) and feeds it alongside the original compressed video into
 LG's hardware pipeline. TVs that accept DTS keep native playback; there is no
-software video decoding or output-format setting.
+software video decoding.
+
+## Experimental DTS core to a receiver
+
+For developer testing, launch Nuvio with `NUVIO_DTS_CORE_PASSTHROUGH=1`. This is off by default.
+On webOS 6 with `liblxa`, the existing DTS fallback can send a 48 kHz DTS core as IEC 61937
+over ARC/eARC or optical instead of converting it. Set the TV's Digital Sound Output to
+Pass Through and use a receiver that decodes DTS. This does not need root or an eARC module,
+and it does not send DTS-HD extensions or TrueHD.
+
+The app checks the active sound output before loading the PCM carrier. If it is not a
+supported receiver output, the reply is unavailable, or the carrier is rejected, it uses
+the existing conversion path. Native URI playback, Dolby Vision and external audio keep
+their normal routes. Use the receiver for volume; changing the app's volume away from 100%
+returns to conversion. Stop playback before changing the TV's sound output. This route
+has not been verified on a physical TV.
 
 ## Architecture and limits
 

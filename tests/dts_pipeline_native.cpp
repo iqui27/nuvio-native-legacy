@@ -43,9 +43,19 @@ bool StarfishMediaAPIs::Load(const char *j,void (*cb)(int,long long,const char *
  assert(js_bruto(contents,nullptr,"esInfo",es,sizeof es) && js_num(es,nullptr,"ptsToDecode",-1)==2500000000);
  assert(js_bruto(contents,nullptr,"codec",codec,sizeof codec));
  assert(js_texto_raiz(codec,"video",text,sizeof text) && !strcmp(text,"H265"));
- assert(js_texto_raiz(codec,"audio",text,sizeof text) && !strcmp(text,"AAC"));
- assert(strstr(j,"\"format\":\"raw\"")); assert(strstr(j,"\"frequency\":48"));
- assert(strstr(j,"\"channels\":2"));
+ assert(js_texto_raiz(codec,"audio",text,sizeof text));
+ if(getenv("DTS_EXPECT_PCM")) {
+  assert(!strcmp(text,"PCM") && !js_tem(contents,nullptr,"aacInfo"));
+  assert(js_bruto(contents,nullptr,"pcmInfo",source,sizeof source));
+  assert(js_texto_raiz(source,"format",text,sizeof text) && !strcmp(text,"S16LE"));
+  assert(js_texto_raiz(source,"channelMode",text,sizeof text) && !strcmp(text,"stereo"));
+  assert(js_texto_raiz(source,"layout",text,sizeof text) && !strcmp(text,"interleaved"));
+  assert(js_num(source,nullptr,"sampleRate",0)==48 && js_num(source,nullptr,"bitsPerSample",0)==16);
+ } else {
+  assert(!strcmp(text,"AAC"));
+  assert(strstr(j,"\"format\":\"raw\"")); assert(strstr(j,"\"frequency\":48"));
+  assert(strstr(j,"\"channels\":2"));
+ }
  if(strstr(j,"DolbyHdrInfo")) {
   assert(strstr(j,"\"profileId\":8"));assert(strstr(j,"\"trackType\":\"single\""));
  }

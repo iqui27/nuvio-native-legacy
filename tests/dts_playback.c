@@ -2,6 +2,7 @@
 #include "dts/dts_playback.h"
 #include "dts/dts_engine.h"
 #include "dts/dts_pipeline.h"
+#include "dts/dts_iec61937.h"
 #include "mediaurl.h"
 #include <assert.h>
 #include <stdatomic.h>
@@ -30,6 +31,9 @@ static atomic_int refill_info_barrier, refill_info_entered, refill_timestamp;
 static atomic_int recovery_barrier, recovery_entered, refill_decode, freeze_fast_clock;
 static atomic_int change_format, reposition_barrier, reposition_entered;
 static int last_dv, late_dv_fixture;
+static atomic_int receiver_active;
+static int reject_core, core_refusals;
+static int receiver_probe(void) { return atomic_load(&receiver_active); }
 static const char *expected_url="fixture://movie";
 static int last_p7;
 static int ext_swaps, ext_reject;
@@ -74,6 +78,12 @@ int dts_engine_available(void) { return 1; }
 void dts_engine_p7_mapping(DtsEngine *e,int on) { (void)e; (void)on; }
 void dts_engine_mp4_test(DtsEngine *e,int on) { (void)e;(void)on; }
 void dts_engine_audio_route(DtsEngine *e,int t,int f,int o) { (void)e;(void)t;(void)f;(void)o; }
+int dts_engine_receiver_core(DtsEngine *e, int (*probe)(void), int core, double target) {
+  (void)core; (void)target;
+  if (probe || !strcmp(e->info.audio_codec,NV_DTS_CORE_PCM))
+    strcpy(e->info.audio_codec,probe && probe()?NV_DTS_CORE_PCM:"aac");
+  return 0;
+}
 void dts_engine_allow_p7(DtsEngine *e,int on) { (void)e; (void)on;
  last_p7=on;
 }
@@ -261,7 +271,10 @@ DtsPipeline *dts_pipeline_create(const char *a,const char *w,int m,void (*cb)(vo
  pthread_mutex_lock(&fixture);creates++;p->generation=creates;p->flushed=creates>1;native_event=cb;native_user=u;pthread_mutex_unlock(&fixture);return p;
 }
 int dts_pipeline_load(DtsPipeline *p,const DtsMediaInfo *m,double t) {
- (void)m; if(p->loaded) return 0;p->loaded=1;p->target=t;
+ if(reject_core && !strcmp(m->audio_codec,NV_DTS_CORE_PCM)) {
+  pthread_mutex_lock(&fixture);core_refusals++;pthread_mutex_unlock(&fixture);return 0;
+ }
+ if(p->loaded) return 0;p->loaded=1;p->target=t;
  pthread_mutex_lock(&fixture);loads++;last_open_target=scenario==SEAMLESS?t:last_open_target;pthread_mutex_unlock(&fixture);return 1;
 }
 int dts_pipeline_feed(DtsPipeline *p,const DtsFrame *f) {
@@ -380,6 +393,21 @@ static DtsPlayback *start(int paused,int stream,const DtsTrack *selected,int ord
 }
 int main(int argc,char **argv) {
  assert(argc==2);assert(!dts_playback_enabled());DtsPlayback *p;DtsPlaybackStatus s;
+ if(!strcmp(argv[1],"receiver-change") || !strcmp(argv[1],"receiver-refused")) {
+  reject_core=!strcmp(argv[1],"receiver-refused");
+  atomic_store(&receiver_active,1);
+  dts_playback_next_receiver_core(receiver_probe);dts_playback_next_seamless(1);
+  p=start(1,4,NULL,0,0);s=wait_status(p,0,0);
+  if(reject_core) {
+   assert(count(&core_refusals)==1 && count(&creates)==2 && !strcmp(s.info.audio_codec,"aac"));
+  } else {
+   assert(!strcmp(s.info.audio_codec,NV_DTS_CORE_PCM));
+   atomic_store(&receiver_active,0);dts_playback_seek(p,20);
+   wait_count(&loads,2);wait_start(p,20,&s);
+   assert(!s.failed && !strcmp(s.info.audio_codec,"aac") && count(&flushes)==0);
+  }
+  dts_playback_close(p);return 0;
+ }
  if(!strcmp(argv[1],"ext-swap") || !strcmp(argv[1],"ext-reject")) {
   ext_reject=!strcmp(argv[1],"ext-reject");
   dts_playback_next_external_audio("fixture:donor-a","","en",-2300);

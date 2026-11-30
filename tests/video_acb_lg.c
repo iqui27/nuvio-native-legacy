@@ -40,6 +40,7 @@ void dts_playback_next_p7(int on) { (void)on; }
 void dts_playback_next_p7_mapping(int on) { (void)on; }
 void dts_playback_next_seamless(int on) { (void)on; }
 void dts_playback_next_audio_route(int t,int f,int o) { (void)t;(void)f;(void)o; }
+void dts_playback_next_receiver_core(int (*probe)(void)) { (void)probe; }
 /* D's external-audio controller is linked by converter startup and failure
  * paths; these fixtures never request another version (extAtivo stays 0). */
 int dts_playback_enabled(void) { return 0; }

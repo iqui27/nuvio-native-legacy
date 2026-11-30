@@ -320,7 +320,8 @@ binary is ARMv7 regardless of the build host architecture.
 webOS builds include DTS audio fallback by default. TVs that accept DTS keep
 native playback; when the selected DTS track is unsupported, the app converts
 its audio to stereo AAC and keeps video on the TV's hardware pipeline. See the
-[DTS guide](docs/features/dts/README.md) for limits and verification, and
+[DTS guide](docs/features/dts/README.md) for limits, the experimental DTS core
+receiver option and verification, and
 [DTS Debug build commands](tools/dts-pipeline/DEBUG.md) for a separate diagnostic
 app that can be installed alongside the normal one.
 

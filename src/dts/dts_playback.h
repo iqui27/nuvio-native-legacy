@@ -40,6 +40,7 @@ void dts_playback_next_p7_mapping(int enabled);
 /* Main thread: snapshot the audio route for the next session (TrueHD
  * conversion, fixed DV audio 0/1 AAC/2 AC-3, DTS row Off). */
 void dts_playback_next_audio_route(int truehd, int fixed, int dts_off);
+void dts_playback_next_receiver_core(int (*probe)(void));
 /* Main thread: the next session may use native seek/track reconfiguration
  * (pipeline flush plus engine seek/audio reuse) instead of a fresh Load for
  * each command. The bounded no-progress reload stays authoritative. */

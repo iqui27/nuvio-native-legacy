@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "dts/dts_pipeline.h"
+#include "dts/dts_iec61937.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,7 +47,7 @@ int main(int argc,char **argv) {
  DtsPipeline *p=dts_pipeline_create("app","\"window",0,event,&loads); assert(p);
  assert(!strcmp(dts_pipeline_media_id(p),getenv("DTS_MEDIA_ID_PHASE") ? "" : "fake-media"));
  DtsMediaInfo m={0}; strcpy(m.video_codec,"hevc"); strcpy(m.audio_codec,"aac"); m.channels=2;m.sample_rate=48000;m.width=1920;m.height=1080;
- strcpy(m.audio_codec,"ac3");m.channels=4;assert(!dts_pipeline_load(p,&m,2.5));m.channels=2;
+ strcpy(m.audio_codec,"ac3");m.channels=9;assert(!dts_pipeline_load(p,&m,2.5));
  strcpy(m.audio_codec,"eac3");assert(!dts_pipeline_load(p,&m,2.5));strcpy(m.audio_codec,"aac");
  m.channels=6;assert(!dts_pipeline_load(p,&m,2.5));m.channels=2;
  m.sample_rate=44100;assert(!dts_pipeline_load(p,&m,2.5));m.sample_rate=48000;
@@ -151,6 +152,12 @@ int main(int argc,char **argv) {
  m.dovi_profile=7;m.dovi_bl_present=1;m.dovi_rpu_present=1;assert(!dts_pipeline_load(p,&m,2.5));
  m.dovi_profile=8;m.dovi_el_present=1;assert(!dts_pipeline_load(p,&m,2.5));
  m.dovi_el_present=0;assert(dts_pipeline_load(p,&m,2.5));dts_pipeline_destroy(p);
+ p=dts_pipeline_create("app","\"window",0,event,&loads);assert(p);
+ m.dovi_profile=0;m.hdr[0]=0;strcpy(m.audio_codec,NV_DTS_CORE_PCM);
+ m.sample_rate=44100;assert(!dts_pipeline_load(p,&m,2.5));m.sample_rate=48000;
+ setenv("DTS_EXPECT_PCM","1",1);
+ assert(dts_pipeline_load(p,&m,2.5));dts_pipeline_destroy(p);
+ unsetenv("DTS_EXPECT_PCM");
  dlclose(native);
  puts("DTS adapter ABI, native control counts, asynchronous preroll, timestamps and retained pointer tests passed");
 }

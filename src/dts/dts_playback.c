@@ -3,6 +3,7 @@
 #include "../mediaurl.h"
 #include "dts_engine.h"
 #include "dts_audio_codec.h"
+#include "dts_iec61937.h"
 #include "dts_pipeline.h"
 #include "dts_picture_diag.h"
 #ifdef NV_DTS_PICTURE_DIAG
@@ -46,6 +47,7 @@ struct DtsPlayback {
   size_t picture_last_size;
 #endif
   int truehd, dts_off;       /* audio route snapshot (dts_audio_codec.h) */
+  int (*receiver_probe)(void);
   int allow_p7, dv, starved; /* Dolby Vision path: passthrough audio, starvation fallback. */
   pthread_t thread;
   pthread_mutex_t lock;
@@ -226,6 +228,10 @@ static void retirePipeline(DtsPlayback *p, double target) {
   p->suppress_events = 0;
   pthread_mutex_unlock(&p->lock);
 }
+static int receiverCore(DtsPlayback *p) {
+  const DtsMediaInfo *info=dts_engine_info(p->engine);
+  return info && !strcmp(info->audio_codec,NV_DTS_CORE_PCM);
+}
 static int prepareMode(DtsPlayback *p, int stream, int core, double target,int reuse) {
   const DtsMediaInfo *info=dts_engine_info(p->engine);
   /* A native Load is single-use. Retire its callbacks before reconfiguration. */
@@ -334,10 +340,20 @@ static int prepareMode(DtsPlayback *p, int stream, int core, double target,int r
 #ifdef NV_DTS_PICTURE_DIAG
   p->picture_epoch++;p->picture_samples=0;p->picture_last_pts=INT64_MIN;p->picture_last_size=0;
 #endif
+  if (dts_engine_receiver_core(p->engine, p->receiver_probe, core, target) < 0) {
+    fail(p, dts_engine_error(p->engine)); return 0;
+  }
+  if (stopped(p)) return 0;
+  info = dts_engine_info(p->engine);
   p->pipeline = dts_pipeline_create(NV_APP_ID, p->window,
                                     p->major, nativeEvent, p);
   if (!p->pipeline) { fail(p, "DTS native pipeline unavailable"); return 0; }
   if (!info || !dts_pipeline_load(p->pipeline, info, target)) {
+    if (p->receiver_probe && receiverCore(p) && !stopped(p)) {
+      p->receiver_probe = NULL;
+      nativeEvent(p,"{\"dtsStage\":{\"name\":\"receiver-core-load-refused\"}}");
+      return prepareMode(p, info->audio_stream, core, target, -1);
+    }
     fail(p, dts_pipeline_error(p->pipeline)); return 0;
   }
   {
@@ -702,7 +718,7 @@ static void *run(void *user) {
      * clock would leave the UI request parked until a recovery timeout. */
     /* A donor swap (D) is its own reuse path in prepareMode, never a
      * track-change reposition. */
-    if((seek || audio) && !p->ext_swap_now && p->seamless && !p->seamless_disabled && !native_unhealthy &&
+    if((seek || audio) && !receiverCore(p) && !p->ext_swap_now && p->seamless && !p->seamless_disabled && !native_unhealthy &&
        complete && (clock_seen || pause || fast_pending) && !eof && !refill) {
       int selected=audio?new_stream:stream;
       int moved=reposition(p,selected,audio?0:core,target);
@@ -736,7 +752,16 @@ static void *run(void *user) {
       snprintf(p->status.media_id,sizeof p->status.media_id,"%s",media_id ? media_id : "");
       pthread_mutex_unlock(&p->lock);
     }
-    if (audio_error) {
+    if (volume != 100) p->receiver_probe = NULL;
+    if (receiverCore(p) && (audio_error || volume != 100)) {
+      p->receiver_probe = NULL;
+      if (!seek && !audio) target = presented;
+      seek = 1; refill = 0;
+#ifdef NV_DTS_WEBOS_RECOVERY
+      pthread_mutex_lock(&p->lock); p->refill_active = 0; pthread_mutex_unlock(&p->lock);
+#endif
+      nativeEvent(p,"{\"dtsStage\":{\"name\":\"receiver-core-fallback\"}}");
+    } else if (audio_error) {
       fail(p, "DTS stereo output is not supported by this pipeline");
       break;
     }
@@ -843,6 +868,10 @@ static void *run(void *user) {
       if (control_interrupt) continue;
 #endif
       const char *error = r < 0 ? dts_engine_error(p->engine) : "";
+      if (r < 0 && !strcmp(error, NV_DTS_CORE_BURST_ERROR)) {
+        pthread_mutex_lock(&p->lock); p->native_audio_error = 1; pthread_mutex_unlock(&p->lock);
+        continue;
+      }
       if (r < 0 && !strcmp(error, DTS_ENGINE_TIMESTAMP_DISCONTINUITY)) {
 #ifndef NV_DTS_WEBOS_RECOVERY
         fail(p, error); break;
@@ -1039,6 +1068,10 @@ static void *run(void *user) {
 #ifdef NV_DTS_PICTURE_DIAG
       if(frame.kind==DTS_VIDEO && r>0 && p->picture_samples<120)p->picture_samples++;
 #endif
+      if (r < 0 && frame.kind == DTS_AUDIO && receiverCore(p)) {
+        pthread_mutex_lock(&p->lock); p->native_audio_error = 1; pthread_mutex_unlock(&p->lock);
+        continue;
+      }
       if (r < 0) { fail(p, dts_pipeline_error(p->pipeline)); break; }
       if (r) {
 #ifdef NV_DTS_WEBOS_RECOVERY
@@ -1086,6 +1119,8 @@ done:
 }
 
 static int dvNext, p7Next, p7MappingNext, truehdNext, fixedNext, dtsOffNext, mp4Next, seamlessNext;
+static int (*receiverProbeNext)(void);
+void dts_playback_next_receiver_core(int (*probe)(void)) { receiverProbeNext = probe; }
 void dts_playback_next_mp4_test(int enabled) { mp4Next=!!enabled; }
 void dts_playback_next_audio_route(int truehd, int fixed, int dts_off) {
   truehdNext = !!truehd; fixedNext = fixed; dtsOffNext = dts_off == NV_DTS_ROUTE_NATIVE ? dts_off : !!dts_off;
@@ -1181,6 +1216,7 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
                                int paused, const char *window, int major,
                                const DtsTrack *selected, int ordinal, int count) {
   DtsPlayback *p;
+  int (*probe)(void) = receiverProbeNext; receiverProbeNext = NULL;
   if (!url || !*url || strlen(url) >= NV_MEDIA_URL_MAX || (headers && strlen(headers) >= 2048) ||
       (window && strlen(window) >= 64) || !isfinite(position) || position >= 9e9 || !dts_engine_available()) return NULL;
   p = calloc(1, sizeof *p);
@@ -1198,6 +1234,7 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   pthread_cond_init(&p->wake, NULL);
   p->engine = dts_engine_create();
   if (!p->engine) { dts_playback_close(p); return NULL; }
+  p->receiver_probe = probe;
   p->dv = dvNext; dvNext = 0;
   dts_engine_dv(p->engine, p->dv);
   p->seamless = seamlessNext; seamlessNext = 0;
