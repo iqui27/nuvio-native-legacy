@@ -1905,6 +1905,9 @@ static void desenhaFolhaDebrid(void) {
   if (!debFolhaOp) return;
   qr = celb_embutido(CELB_ADDON);
   m = (GfxRect){ 460.0f, 70.0f, 1000.0f, qr ? 940.0f : 720.0f };
+#ifdef AJUSTES_TESTE
+  if (qr && getenv("NUVIO_SHOT_DEBRID_H")) m.h = (float)atoi(getenv("NUVIO_SHOT_DEBRID_H"));
+#endif
   ponteiro_camada();
 #ifdef NV_TOUCH_UI
   ajToqueCamada();

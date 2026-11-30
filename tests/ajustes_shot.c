@@ -558,9 +558,9 @@ int main(int argc, char **argv) {
   }
 
   // NUVIO_SHOT_DEBRID=1: prova visual da folha Debrid — QR/endereco e toast
-  // em ingles. Use com NUVIO_SHOT_DADOS=<pasta vazia> para a chave de mentira gravar.
+  // em espanhol. Use com NUVIO_SHOT_DADOS=<pasta vazia> para a chave de mentira gravar.
   if (getenv("NUVIO_SHOT_DEBRID")) {
-    static const char *const nomes[] = { "qr", "toast-en" };
+    static const char *const nomes[] = { "qr", "toast-es" };
     for (i = 0; i < 2; i++) {
       ajustes_teste_ux_captura(40 + i);
       snprintf(nome, sizeof nome, "%s-debrid-%s.png", saida, nomes[i]);

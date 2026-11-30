@@ -13763,7 +13763,7 @@ void ajustes_teste_ux_captura(int cenario) {
     debFolhaExecutar(0);
   }
   if (cenario == 41) {
-    valor[AJ_IDIOMA] = IDIOMA_EN + 1;
+    valor[AJ_IDIOMA] = IDIOMA_ES + 1;
     debDefinir(AJ_DEBRID_RD, "0123456789abcdef");
     debDefinir(AJ_DEBRID_RD, "");
   }
