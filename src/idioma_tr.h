@@ -5172,6 +5172,7 @@
   T("Menu lateral", "Yan menü"),
   T("Menu no topo", "Üst menü"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Cam görünümlü menü, kaynaklar ve bölümler. Ayarlar › Görünüm."),
+  T("Mesclado", "Birleştirilmiş"),
   T("Mesma opinião em %d de %d títulos", "%d / %d yapımda aynı görüş"),
   T("Mesmo arquivo. Sincronia automática.", "Aynı dosya. Otomatik eşitleme."),
   T("Mesmo grupo", "Aynı grup"),

@@ -5172,6 +5172,7 @@
   T("Menu lateral", "Πλαϊνό μενού"),
   T("Menu no topo", "Μενού στην κορυφή"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Γυάλινο μενού, πηγές και επεισόδια. Ρυθμίσεις › Εμφάνιση."),
+  T("Mesclado", "Συγχωνευμένο"),
   T("Mesma opinião em %d de %d títulos", "Ίδια γνώμη για %d από %d τίτλους"),
   T("Mesmo arquivo. Sincronia automática.", "Ίδιο αρχείο. Αυτόματος συγχρονισμός."),
   T("Mesmo grupo", "Ίδια ομάδα"),

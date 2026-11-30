@@ -5172,6 +5172,7 @@
   T("Menu lateral", "Sidemeny"),
   T("Menu no topo", "Meny øverst"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Meny, kilder og episoder i glass. Innstillinger › Utseende."),
+  T("Mesclado", "Slått sammen"),
   T("Mesma opinião em %d de %d títulos", "Samme mening om %d av %d titler"),
   T("Mesmo arquivo. Sincronia automática.", "Samme fil. Automatisk synkronisering."),
   T("Mesmo grupo", "Samme gruppe"),

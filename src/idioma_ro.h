@@ -5171,6 +5171,7 @@
   T("Menu lateral", "Meniu lateral"),
   T("Menu no topo", "Meniu în partea de sus"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Meniu, surse și episoade din sticlă. Setări › Aspect."),
+  T("Mesclado", "Combinat"),
   T("Mesma opinião em %d de %d títulos", "Aceeași opinie despre %d din %d titluri"),
   T("Mesmo arquivo. Sincronia automática.", "Același fișier. Sincronizare automată."),
   T("Mesmo grupo", "Același grup"),

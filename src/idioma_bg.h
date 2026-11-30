@@ -5172,6 +5172,7 @@
   T("Menu lateral", "Странично меню"),
   T("Menu no topo", "Меню отгоре"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Стъклено меню, източници и епизоди. Настройки › Изглед."),
+  T("Mesclado", "Обединено"),
   T("Mesma opinião em %d de %d títulos", "Еднакво мнение за %d от %d заглавия"),
   T("Mesmo arquivo. Sincronia automática.", "Същият файл. Автоматична синхронизация."),
   T("Mesmo grupo", "Същата група"),

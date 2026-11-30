@@ -1934,13 +1934,32 @@ static void subSecoesFontes(void) {
   }
 }
 
+static void readFilterCounts(int counts[NUM_FILTER_CATS][4]) {
+  size_t len = 0;
+  const char *src = editViewSrc(&len);
+  memset(counts, 0, sizeof counts[0][0] * NUM_FILTER_CATS * 4);
+  if (!src || !len) return;
+  AioJsonArena a; AioJsonDoc d;
+  if (!aiojson_arena_init(&a, 256 * 1024)) return;
+  if (aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root) {
+    for (int i = 0; i < NUM_FILTER_CATS; i++) {
+      for (int b = 0; b < 4; b++) {
+        char path[96]; filterBucketPath(i, b, path, sizeof path);
+        const AioJsonNode *node = aiojson_path(d.root, path);
+        if (node && node->type == AIOJSON_ARRAY) counts[i][b] = (int)node->u.arr.count;
+      }
+    }
+  }
+  aiojson_arena_free(&a);
+}
+
 static void subSecoesFiltros(void) {
   char tmp[192], p[64];
   if (subModo == SUB_FILTROS_LISTAS) {
+    int counts[NUM_FILTER_CATS][4];
+    readFilterCounts(counts);
     for (int i = 0; i < NUM_FILTER_CATS; i++) {
-      int counts[4];
-      for (int b = 0; b < 4; b++) { filterBucketPath(i, b, p, sizeof p); counts[b] = editArrCount(p); }
-      snprintf(tmp, sizeof tmp, i18n("Req %d · Inc %d · Exc %d · Pref %d"), counts[0], counts[1], counts[2], counts[3]);
+      snprintf(tmp, sizeof tmp, i18n("Req %d · Inc %d · Exc %d · Pref %d"), counts[i][0], counts[i][1], counts[i][2], counts[i][3]);
       secAdd(i, i18n("Listas de filtro"), "aj_sliders-horizontal", NULL, i18n(kFilterCats[i].label), tmp)->tipo = SV_SETA;
     }
     int ids[] = {NUM_FILTER_CATS}; const char *nomes[] = {i18n("Voltar")};

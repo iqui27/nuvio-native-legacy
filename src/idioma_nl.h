@@ -5172,6 +5172,7 @@
   T("Menu lateral", "Zijmenu"),
   T("Menu no topo", "Menu bovenaan"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Menu, bronnen en afleveringen van glas. Instellingen › Uiterlijk."),
+  T("Mesclado", "Samengevoegd"),
   T("Mesma opinião em %d de %d títulos", "Dezelfde mening over %d van %d titels"),
   T("Mesmo arquivo. Sincronia automática.", "Hetzelfde bestand. Automatische synchronisatie."),
   T("Mesmo grupo", "Zelfde groep"),

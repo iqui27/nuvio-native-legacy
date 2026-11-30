@@ -5171,6 +5171,7 @@
   T("Menu lateral", "Menú lateral"),
   T("Menu no topo", "Menú superior"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Menú, fuentes y episodios de cristal. Ajustes › Apariencia."),
+  T("Mesclado", "Combinado"),
   T("Mesma opinião em %d de %d títulos", "Misma opinión en %d de %d títulos"),
   T("Mesmo arquivo. Sincronia automática.", "Mismo archivo. Sincronización automática."),
   T("Mesmo grupo", "Mismo grupo"),

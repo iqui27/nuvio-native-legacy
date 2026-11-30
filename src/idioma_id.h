@@ -5172,6 +5172,7 @@
   T("Menu lateral", "Menu samping"),
   T("Menu no topo", "Menu atas"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Menu, sumber, dan episode bergaya kaca. Pengaturan › Tampilan."),
+  T("Mesclado", "Digabungkan"),
   T("Mesma opinião em %d de %d títulos", "Pendapat sama pada %d dari %d judul"),
   T("Mesmo arquivo. Sincronia automática.", "Berkas yang sama. Sinkronisasi otomatis."),
   T("Mesmo grupo", "Grup sama"),

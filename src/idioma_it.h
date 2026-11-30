@@ -5172,6 +5172,7 @@
   T("Menu lateral", "Menu laterale"),
   T("Menu no topo", "Menu in alto"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Menu, fonti ed episodi in stile Glass. Impostazioni › Aspetto."),
+  T("Mesclado", "Unito"),
   T("Mesma opinião em %d de %d títulos", "Stessa opinione su %d di %d titoli"),
   T("Mesmo arquivo. Sincronia automática.", "Stesso file. Sincronizzazione automatica."),
   T("Mesmo grupo", "Stesso gruppo"),

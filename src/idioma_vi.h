@@ -5172,6 +5172,7 @@
   T("Menu lateral", "Menu bên"),
   T("Menu no topo", "Menu trên cùng"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Menu, nguồn và tập phim kiểu kính. Cài đặt › Giao diện."),
+  T("Mesclado", "Đã hợp nhất"),
   T("Mesma opinião em %d de %d títulos", "Cùng ý kiến về %d trong %d tựa phim"),
   T("Mesmo arquivo. Sincronia automática.", "Cùng một tệp. Đồng bộ tự động."),
   T("Mesmo grupo", "Cùng nhóm"),
