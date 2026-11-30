@@ -93,6 +93,16 @@ test("validacao de privacidade e rejeicao de entradas invalidas", () => {
   assert.deepEqual(pPriv.pedido.historico, []);
   assert.deepEqual(pPriv.pedido.listas, []);
 
+  const semConsentimento = validarPedidoAssistente({
+    frase: "sugere filmes", historico: ["tt0111161"], generos: ["terror"], listas: ["Minha lista"],
+    titulo_atual: { titulo: "Filme privado" },
+  });
+  assert.equal(semConsentimento.pedido.consentiu, false);
+  assert.deepEqual(semConsentimento.pedido.historico, []);
+  assert.deepEqual(semConsentimento.pedido.generos, []);
+  assert.deepEqual(semConsentimento.pedido.listas, []);
+  assert.equal(semConsentimento.pedido.tituloAtual, null);
+
   const pKids = validarPedidoAssistente({
     frase: "ajuste",
     consentiu: 1,
@@ -159,7 +169,7 @@ test("todas intencoes via LLM mockado e enriquecimento TMDB", async (t) => {
       return new Response("not found", { status: 404 });
     };
 
-    const r = await rotaFarolAssistente(env, quem, { frase: c.frase }, h, limitar, fetchMock);
+    const r = await rotaFarolAssistente(env, quem, { frase: c.frase, consentiu: true }, h, limitar, fetchMock);
     assert.equal(r.status, 200);
     const body = await r.json();
     assert.equal(body.ok, 1);
@@ -170,6 +180,17 @@ test("todas intencoes via LLM mockado e enriquecimento TMDB", async (t) => {
   }
 });
 
+test("fallback de ajustes respeita o verbo, o destino e o idioma", () => {
+  const relogio = responderLocalAssistente({ frase: "ligar o relógio", idioma: "pt-BR" });
+  assert.ok(!relogio.blocos.some((b) => b.chave_ajuste === "dolbyVision"));
+  const desconhecido = responderLocalAssistente({ frase: "ligar o brilho", idioma: "pt-BR" });
+  assert.ok(!desconhecido.blocos.some((b) => b.subtipo === "ajuste"));
+  const dv = responderLocalAssistente({ frase: "desligar Dolby Vision", idioma: "en-US" });
+  assert.equal(dv.blocos[0].chave_ajuste, "dolbyVision");
+  assert.equal(dv.blocos[0].valor, "desligar");
+  assert.equal(dv.titulo, "Settings");
+});
+
 test("queda local deterministica em JSON invalido do LLM e cota 429", async (t) => {
   const { DB } = criarBanco(t);
   const env = { DB, FAROL_SAL: "sal-assist-teste", FAROL_LLM_KEY: "llm-fake" };
@@ -177,7 +198,7 @@ test("queda local deterministica em JSON invalido do LLM e cota 429", async (t) 
   const quem = { id: "nuvio:conta-assist-a:1" };
 
   const fetchQuebrado = async () => Response.json({ choices: [{ message: { content: "{invalido" } }] });
-  const r1 = await rotaFarolAssistente(env, quem, { frase: "cria uma lista SciFi" }, h, limitar, fetchQuebrado);
+  const r1 = await rotaFarolAssistente(env, quem, { frase: "cria uma lista SciFi", consentiu: true }, h, limitar, fetchQuebrado);
   assert.equal(r1.status, 200);
   const b1 = await r1.json();
   assert.equal(b1.origem, "local");
@@ -339,6 +360,7 @@ test("restricoes estruturadas, bloqueio de chaves aninhadas e sofa/privacidade (
 
   const rFilt = await rotaFarolAssistente(envLocalCheck, quem, {
     frase: "sugere animacao curta",
+    consentiu: true,
     restricoes: {
       sem_terror: true,
       sem_anime: true,

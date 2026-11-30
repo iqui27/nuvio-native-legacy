@@ -973,7 +973,7 @@ static void resolverChaveAjuste(const char *norm, char *chaveOut, size_t cap,
     else if (temSubstr(norm, "dourad")) copiarTxt(alvoOut, acap, "dourado");
     return;
   }
-  copiarTxt(chaveOut, cap, "dolbyVision");
+  chaveOut[0] = 0;
 }
 
 // -------------------------------------------------- respostas locais Nuvio ---
@@ -2017,12 +2017,12 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     char chave[40], val[24], alvo[32];
     resolverChaveAjuste(norm, chave, sizeof chave, val, sizeof val, alvo, sizeof alvo);
     copiarTxt(out->intencao, sizeof out->intencao, "mudar_ajuste");
-    copiarTxt(out->fala, sizeof out->fala, txtLoc("Preferência aplicada nesta TV."));
+    copiarTxt(out->fala, sizeof out->fala, txtLoc("Ajustes"));
 
     SenseBloco *ba = &out->blocos[out->nBlocos++];
     ba->tipo = SENSE_B_ACAO;
     ba->acaoTipo = SENSE_AC_MUDAR_AJUSTE;
-    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, txtLoc("Ajuste alterado"));
+    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, txtLoc("Ajustes"));
     copiarTxt(ba->acaoChave, sizeof ba->acaoChave, chave);
     copiarTxt(ba->acaoValor, sizeof ba->acaoValor, val);
     copiarTxt(ba->acaoAlvo, sizeof ba->acaoAlvo, alvo);
@@ -2525,7 +2525,7 @@ int senseacao_executar_acao(SenseResposta *resp) {
   }
 
   if (ba->acaoTipo == SENSE_AC_CRIAR_FILEIRA) {
-    const char *nome = ba->acaoAlvo[0] ? ba->acaoAlvo : "Seleção do Sense";
+    const char *nome = ba->acaoAlvo[0] ? ba->acaoAlvo : i18n("Seleção do Sense");
     FarolUsrItem items[FAROL_USR_FIL_ITENS];
     int ni = 0;
     memset(items, 0, sizeof items);
@@ -2573,8 +2573,8 @@ int senseacao_executar_acao(SenseResposta *resp) {
   }
 
   if (ba->acaoTipo == SENSE_AC_MUDAR_AJUSTE) {
-    const char *chave = ba->acaoChave[0] ? ba->acaoChave : "dolbyVision";
-    if (!ajustes_rapido_op) return 0;
+    const char *chave = ba->acaoChave;
+    if (!chave[0] || !ajustes_rapido_op) return 0;
     int op = ajustes_rapido_op(chave);
     if (op < 0) return 0;
 
@@ -2604,14 +2604,9 @@ int senseacao_executar_acao(SenseResposta *resp) {
       const char *rot = ajustes_rapido_rotulo ? ajustes_rapido_rotulo(op) : chave;
       int lig = ajustes_rapido_ligado ? ajustes_rapido_ligado(op) : -1;
       int querDesligar = temSubstr(ba->acaoValor, "deslig");
-      int passos = 0;
-      if (lig >= 0) {
-        int desejado = querDesligar ? 0 : 1;
-        if (lig != desejado && ajustes_rapido_passo && ajustes_rapido_passo(op, 1))
-          passos = 1;
-      } else if (ajustes_rapido_passo) {
-        if (ajustes_rapido_passo(op, 1)) passos = 1;
-      }
+      int precisaMudar = lig < 0 || lig != !querDesligar;
+      int passos = precisaMudar && ajustes_rapido_passo && ajustes_rapido_passo(op, 1) > 0;
+      if (precisaMudar && !passos) return 0;
       if (passos > 0) {
         undoAtual.ativa = 1;
         undoAtual.ajPassosAplicados = passos;
@@ -2686,7 +2681,17 @@ int senseacao_desfazer(void) {
   } else if (u.tipo == SENSE_AC_CRIAR_FILEIRA || u.tipo == SENSE_AC_MIX) {
     if (u.fileiraChave[0] && farol_fileira_usuario_remover)
       rev = farol_fileira_usuario_remover(u.fileiraChave);
-    if (rev && u.tipo == SENSE_AC_MIX) {
+    if (!rev) {
+      pthread_mutex_lock(&trava);
+      sincronizarSessaoSemTrava(pNow, gNow);
+      if (!undoAtual.ativa && respAtual.geracao == u.geracao && nv_perfil_sessao_atual(gNow)) {
+        undoAtual = u;
+        copiarTxt(respAtual.fala, sizeof respAtual.fala, txtLoc(FT_SENSE_FALHA_GRAVAR));
+      }
+      pthread_mutex_unlock(&trava);
+      return 0;
+    }
+    if (u.tipo == SENSE_AC_MIX) {
       pthread_mutex_lock(&trava);
       sincronizarSessaoSemTrava(pNow, gNow);
       if (mixAtivo && !strcmp(mixChaveFixada, u.fileiraChave)) {
@@ -2741,7 +2746,7 @@ int senseacao_desfazer(void) {
       if (respAtual.blocos[i].tipo == SENSE_B_ACAO) {
         respAtual.blocos[i].acaoDesfeita = 1;
         copiarTxt(respAtual.blocos[i].acaoResumo, sizeof respAtual.blocos[i].acaoResumo,
-                  "Alteracao revertida nesta TV.");
+                  i18n("Alteração revertida nesta TV."));
       }
     }
     pthread_mutex_unlock(&trava);
@@ -3062,8 +3067,14 @@ static void *executarAssistente(void *u) {
     }
 
     if (!cancelado && respCorpo && senseacao_parsear_resposta(respCorpo, respLen, &parsed)) {
-      parsed.usouServidor = 1;
-      okServ = 1;
+      char origem[16] = "";
+      js_texto_raiz_em(respCorpo, respCorpo + respLen, "origem", origem, sizeof origem);
+      // O interpretador da TV conhece os ajustes disponíveis e seus valores.
+      if (strcmp(origem, "local") ||
+          (strcmp(j->preLocal.intencao, "mudar_ajuste") && strcmp(parsed.intencao, "mudar_ajuste"))) {
+        parsed.usouServidor = 1;
+        okServ = 1;
+      }
     }
     free(respCorpo);
 
@@ -4941,6 +4952,15 @@ SenseEstado senseacao_estado(SenseResposta *out) {
     }
     filtrarBlocosPorPolitica(&tmp);
     senseacao_executar_acao(&tmp);
+    for (int i = 0; i < tmp.nBlocos; i++) {
+      const SenseBloco *bl = &tmp.blocos[i];
+      if (bl->tipo != SENSE_B_ACAO) continue;
+      if (!bl->acaoExecutada && !bl->acaoBloqueada && !bl->acaoDesfeita &&
+          bl->acaoTipo != SENSE_AC_RETOMAR_ADDON && bl->acaoTipo != SENSE_AC_AVALIAR_TV &&
+          bl->acaoTipo != SENSE_AC_REGRAS)
+        copiarTxt(tmp.fala, sizeof tmp.fala, i18n("Não foi possível agora. Tente novamente."));
+      break;
+    }
     registrarContextoTitulos(&tmp);
     pNow = perfis_ativo ? perfis_ativo() : 0;
     gNow = nv_perfil_sessao_ler();

@@ -504,15 +504,14 @@ static size_t jsonEsc(const char *s, char *dst, size_t cap) {
   size_t w = 0;
   if (!dst || cap < 3) return 0;
   dst[w++] = '"';
-  if (s) {
-    for (size_t i = 0; s[i] && w + 8 < cap; i++) {
-      unsigned char c = (unsigned char)s[i];
-      if (c == '"' || c == '\\') { dst[w++] = '\\'; dst[w++] = (char)c; }
-      else if (c == '\n') { dst[w++] = '\\'; dst[w++] = 'n'; }
-      else if (c == '\r' || c == '\t') { dst[w++] = ' '; }
-      else if (c < 0x20) { continue; }
-      else dst[w++] = (char)c;
-    }
+  for (size_t i = 0; s && s[i]; i++) {
+    unsigned char c = (unsigned char)s[i];
+    if (c == '\r' || c == '\t') c = ' ';
+    if (c < 0x20 && c != '\n') continue;
+    size_t bytes = (c == '"' || c == '\\' || c == '\n') ? 2 : 1;
+    if (bytes > cap - w - 2) return 0;
+    if (bytes == 2) dst[w++] = '\\';
+    dst[w++] = c == '\n' ? 'n' : (char)c;
   }
   dst[w++] = '"';
   dst[w] = 0;
@@ -541,12 +540,14 @@ static int escreverPromptUsuario(const char *frase, const char *idioma, const ch
   if (n <= 0 || (size_t)n >= cap) return 0;
   w = (size_t)n;
   for (int i = 0; i < nCands && i < SENSE_BYOK_CAND_MAX; i++) {
-    char et[192], eref[24], ea[24], en[32], etp[24];
-    jsonEsc(cands[i].ref, eref, sizeof eref);
-    jsonEsc(cands[i].titulo, et, sizeof et);
-    jsonEsc(cands[i].ano, ea, sizeof ea);
-    jsonEsc(cands[i].nota, en, sizeof en);
-    jsonEsc(cands[i].tipo, etp, sizeof etp);
+    char et[2 * sizeof cands[i].titulo + 1], eref[2 * sizeof cands[i].ref + 1];
+    char ea[2 * sizeof cands[i].ano + 1], en[2 * sizeof cands[i].nota + 1];
+    char etp[2 * sizeof cands[i].tipo + 1];
+    if (!jsonEsc(cands[i].ref, eref, sizeof eref) ||
+        !jsonEsc(cands[i].titulo, et, sizeof et) ||
+        !jsonEsc(cands[i].ano, ea, sizeof ea) ||
+        !jsonEsc(cands[i].nota, en, sizeof en) ||
+        !jsonEsc(cands[i].tipo, etp, sizeof etp)) return 0;
     n = snprintf(dst + w, cap - w, "%s{\"ref\":%s,\"tipo\":%s,\"titulo\":%s,\"ano\":%s,\"nota\":%s}",
                  i > 0 ? "," : "", eref, etp, et, ea, en);
     if (n <= 0 || (size_t)n >= cap - w) return 0;
@@ -567,15 +568,16 @@ int sensebyok_montar_envelope(SenseByokProvedor prov, const char *chave,
                               const char *restricoesJson,
                               const SenseByokCandidato *cands, int nCands,
                               SenseByokReq *outReq) {
-  char prompt[3200], escPrompt[3800];
+  char prompt[sizeof outReq->corpo], escPrompt[sizeof outReq->corpo];
   int nc = 0, n = -1;
   if (!outReq) return 0;
   zerarSegredoMem(outReq, sizeof *outReq);
   if (prov <= SENSE_BYOK_SERVIDOR || prov >= SENSE_BYOK_N) return 0;
-  if (!sensebyok_chave_valida(chave) || !frase || !frase[0]) return 0;
+  if (!sensebyok_chave_valida(chave) || !frase || !frase[0] || (nCands > 0 && !cands))
+    return 0;
   if (!escreverPromptUsuario(frase, idioma, restricoesJson, cands, nCands, prompt, sizeof prompt))
     return 0;
-  jsonEsc(prompt, escPrompt, sizeof escPrompt);
+  if (!jsonEsc(prompt, escPrompt, sizeof escPrompt)) return 0;
 
   if (snprintf(outReq->cabBuf[nc], sizeof outReq->cabBuf[nc], "Content-Type: application/json")
       >= (int)sizeof outReq->cabBuf[nc]) {

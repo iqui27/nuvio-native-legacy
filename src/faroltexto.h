@@ -944,7 +944,7 @@
 #define FT_SENSE_OV_ABRIR           "Abrir"                    // ja existe
 #define FT_SENSE_OV_COMPARAR        "Comparar"                 // ja existe
 #define FT_SENSE_OV_LIMPAR          "Novo pedido"
-#define FT_SENSE_OV_CONCLUIDO       "Feito"                    // ja existe
+#define FT_SENSE_OV_CONCLUIDO       "Concluído"
 #define FT_SENSE_OV_BLOQUEADO       "Indisponível neste perfil"
 #define FT_SENSE_OV_DICA_RODAPE     "↑↓ navegar · OK agir · Voltar fecha"
 #define FT_SENSE_OV_SUG1            "Criar lista de ficção científica"

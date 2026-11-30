@@ -1,16 +1,20 @@
 #include <assert.h>
 #include <stdio.h>
+#include <math.h>
+#include <SDL.h>
 #include <string.h>
 
 #include "farolconserto.h"
 #include "farolacao_fonte.h"
 #include "farolanel.h"
 #include "farolregra.h"
+#include "farol.h"
+#include "resolverregra.h"
 #include "faroltexto.h"
 
 void farol_registrar_acao(int acao) { (void)acao; }
 void farol_registrar_resultado(int acao, int ok) { (void)acao; (void)ok; }
-void farol_registrar_consertou(int acao, int acoes) { (void)acao; (void)acoes; }
+void farol_registrar_consertou(int acao) { (void)acao; }
 int fontefiltro_config_validar(const FonteFiltroConfig *c) { (void)c; return 1; }
 void fontefalha_filtro(FonteFiltroConfig *c) { memset(c, 0, sizeof *c); }
 int fontefalha_filtro_definir(const FonteFiltroConfig *c) { (void)c; return 1; }
@@ -149,10 +153,94 @@ static void testa_loop_conserto(void) {
   assert(passo == FCP_ESCALAR);
 }
 
+// Dispatch real de app.c, com o pipeline e os executores como fronteiras.
+static int videoAtivo, nParadas, trocas, acaoPrincipal, acaoAlternativa;
+static double fonteFalhaPos, videoAmostra = 42.0;
+static int fonteVODAutomatica, folhaParaTocar, aguardandoFonte;
+static FarolRegra regra;
+static FarolVeredito veredito = { .regra = &regra };
+
+Uint32 SDL_GetTicks(void) { return gAgora; }
+static int stream_atual(void) { return 0; }
+static const void *stream_item(int i) { return i == 0 ? &regra : NULL; }
+static int video_pronto(void) { return videoAtivo; }
+static double video_pos(void) { return 42.0; }
+static double video_pos_amostra(Uint64 *ms) { (void)ms; return videoAmostra; }
+static int video_tocando(void) { return videoAtivo; }
+static double player_posicao_seg(void) { return 17.0; }
+static int player_aberto(void) { return 1; }
+static int player_retido(void) { return 0; }
+static const char *player_id_canal(void) { return ""; }
+static int player_indice(void) { return 7; }
+static int player_quer_sair(void) { return 0; }
+static void player_registrar_erro_farol_silencioso(void) {}
+static void player_limpar_erro_fonte(void) {}
+static void player_voltar_a_esperar(void) { nParadas++; videoAtivo = 0; }
+static void tocarFonteInterno(int i, int manual, int reabrir, double pos) {
+  assert(i == 0 && manual == 0 && reabrir && pos == 42.0);
+  videoAtivo = 1;
+}
+void farol_fatos_ler(FarolFatos *f) { memset(f, 0, sizeof *f); }
+static int farolacao_audio_executar(int a, const FarolFatos *f) {
+  (void)f;
+  if (a != FAROL_A_TROCAR_FAIXA) return 0;
+  assert(videoAtivo);
+  trocas++;
+  return 1;
+}
+static int farolacao_rede_acao_valida(int a) { return a == FAROL_A_LIMPAR_CACHE; }
+static int farolacao_rede_executar(int a, int persistir) { (void)a; (void)persistir; return 1; }
+static int farolacao_rede_buffer_maior_ativo(void) { return 0; }
+enum { FAAD_OK = 1 };
+static int farolacao_addon_isolar_lento(void) { return 0; }
+static void buscarParaPlayerModo(int m) { (void)m; }
+static void player_erro_fonte_motivo(const char *a, const char *b) { (void)a; (void)b; }
+static void player_erro_fonte(void) {}
+static void nomeParaFolha(void) {}
+static void stream_folha_abrir(void) {}
+static void stream_folha_contexto(const char *t) { (void)t; }
+static void player_toast_ex(const char *a, Uint32 ms, const char *b, int c) { (void)a; (void)ms; (void)b; (void)c; }
+static int farolilha_conserto(int a, int b) { (void)a; (void)b; return 1; }
+int farol_julgar(int s) { (void)s; regra.acao = acaoPrincipal; regra.acaoAlt = acaoAlternativa; return 1; }
+const FarolVeredito *farol_veredito(void) { return &veredito; }
+
+#include "autoheal_app.inc"
+
+static void testa_despacho_app(void) {
+  farolanel_zerar();
+  gAgora += 1000;
+  videoAtivo = 1;
+  acaoPrincipal = FAROL_A_LIMPAR_CACHE;
+  acaoAlternativa = FAROL_A_TROCAR_FAIXA;
+  assert(senseTentarAutoHeal(1));
+  assert(nParadas == 1 && videoAtivo);
+
+  farol_ev(FM_PLAYER, FE_ERRO_FONTE, 2, 0, 0, "codec");
+  senseAvancarConserto(++gAgora);
+  assert(trocas == 1 && nParadas == 1 && videoAtivo);
+  uint64_t seq = farolanel_seq();
+  videoAmostra += 0.25;
+  senseAvancarConserto(++gAgora);
+  assert(farolanel_seq() == seq);  // O pipeline não abriu uma nova fonte.
+  gAgora += FAROL_CONSERTO_ANDANDO_MS;
+  senseAvancarConserto(gAgora);
+  assert(farol_conserto_estado(&senseConserto) == FCS_OCIOSO);
+
+  acaoPrincipal = FAROL_A_TROCAR_FAIXA;
+  acaoAlternativa = FAROL_A_LIMPAR_CACHE;
+  assert(senseTentarAutoHeal(1));
+  assert(trocas == 2 && nParadas == 1 && videoAtivo);
+  farol_ev(FM_PLAYER, FE_ERRO_FONTE, 2, 0, 0, "codec");
+  senseAvancarConserto(++gAgora);
+  assert(nParadas == 2 && videoAtivo);
+  senseCancelarConserto();
+}
+
 int main(void) {
   testa_acao_automatica_e_frases();
   testa_bypass_outro_formato();
   testa_loop_conserto();
+  testa_despacho_app();
   printf("farol_autoheal: ok\n");
   return 0;
 }

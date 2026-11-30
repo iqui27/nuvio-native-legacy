@@ -30,13 +30,14 @@
 // ---------------- armazenamento simulado para dados_ler/gravar/apagar -------
 typedef struct {
   int  usado;
-  char nome[64];
+  char nome[200];
   char corpo[32768];
 } ArqSim;
 
 static ArqSim s_arqs[8];
 static int s_falharGravacao = 0;
 static int s_perfil = 1;
+static const char *s_conta = "conta-a";
 static int s_infantil = 0;
 static int s_seguro = 0;
 
@@ -69,7 +70,7 @@ int dados_gravar(const char *nome, const char *conteudo) {
 }
 
 int dados_apagar(const char *nome) {
-  if (!nome) return 0;
+  if (s_falharGravacao || !nome) return 0;
   for (int i = 0; i < 8; i++) {
     if (s_arqs[i].usado && !strcmp(s_arqs[i].nome, nome)) {
       memset(&s_arqs[i], 0, sizeof s_arqs[i]);
@@ -90,7 +91,7 @@ int ajustes_idioma(void) { return 0; }
 const char *i18n(const char *s) { return s ? s : ""; }
 const char *idioma_mes_data(int m, const char *s) { (void)m; return s ? s : ""; }
 const char *dados_dir(void) { return ""; }
-const char *sessao_usuario(void) { return ""; }
+const char *sessao_usuario(void) { return s_conta; }
 int perfis_ativo(void) { return s_perfil; }
 int seguro_perfil_ativo(void) { return s_seguro; }
 int perfil_infantil_ativo(void) { return s_infantil; }
@@ -453,6 +454,8 @@ static int test_farol_fixar_estrito_e_restart(void) {
   OK(cat_n_fileiras() == 1, "falha de disco nao publica fileira no catalogo");
 
   // 2) Gravacao ok + idempotencia em duplo OK
+  OK(!farol_fileira_usuario_criar("Seleção", usr, ni, chave, sizeof chave) &&
+     farol_fileira_usuario_n() == 0, "a publicação comum também propaga a falha de disco");
   s_falharGravacao = 0;
   st = farol_fileira_usuario_criar_estrito("Séries aleatórias",
                                            sensemix_tag_fileira(SENSE_MIX_SERIES),
@@ -498,12 +501,11 @@ static int test_farol_fixar_estrito_e_restart(void) {
      !strcmp(sid, "kitsu:41370:5"),
      "cat_id_stream usa epVid kitsu exato antes mesmo de /meta recarregar");
 
-  // 4) Compatibilidade retroativa TSV antigo (ROW 2 cols + ITEM 7 cols) + Teto de 6 fileiras (Home cheia)
+  // Uma fileira legada sem dono nunca deve aparecer em outra conta ou perfil.
   dados_gravar("sense-fileiras-p2.txt",
                "ROW\tsense_usr_0\tAntiga\nITEM\ttt0001\tmovie\tAntigo\t\t\tDrama\t1998\n");
   s_perfil = 2;
-  OK(farol_fileira_usuario_n() == 1 && farol_fileira_usuario_ativa("sense_usr_0"),
-     "le formato TSV antigo com 2/7 colunas sem perder linhas");
+  OK(farol_fileira_usuario_n() == 0, "ignora TSV legado sem dono");
 
   s_perfil = 1;
   char keys[FAROL_USR_FIL_MAX][64];
@@ -521,11 +523,71 @@ static int test_farol_fixar_estrito_e_restart(void) {
   OK(st == FAROL_USR_CHEIA, "Home cheia recusa nova fileira com FAROL_USR_CHEIA");
   OK(farol_fileira_usuario_ativa(keys[0]), "Home cheia nao despeja fileira antiga");
 
+  s_falharGravacao = 1;
+  OK(!farol_fileira_usuario_remover(keys[0]) && farol_fileira_usuario_ativa(keys[0]),
+     "desfazer recusa e preserva a fileira quando o disco falha");
+  s_falharGravacao = 0;
   // 5) Desfazer remove apenas a fileira criada e os episodios fixados dela
   OK(farol_fileira_usuario_remover(keys[0]) == 1, "desfazer remove fileira do Mix");
   OK(!farol_fileira_usuario_ativa(keys[0]), "fileira do Mix removida");
   OK(farol_fileira_usuario_ativa(keys[1]), "demais fileiras preservadas");
   OK(farol_fileira_usuario_n() == FAROL_USR_FIL_MAX - 1, "contagem caiu em exatamente 1");
+  return 0;
+}
+
+static int test_fileira_janela_e_conta(void) {
+  resetarArmazenamento();
+  s_conta = "conta-ciclos";
+  CatItem serie;
+  preencherItem(&serie, "tt9876543", "series", "Série", "Drama", "2021", "12");
+  serie.epsParciais = 1;
+  carregarLoteSimples(&serie, 1);
+  CatEp parcial = { .temporada = 2, .episodio = 4, .vid = "tt9876543:2:4" };
+  cat_definir_episodios(0, &parcial, 1);
+  FarolUsrItem itens[] = {{ .imdb = "tt9876543", .tipo = "series", .titulo = "Série",
+                            .temporada = 2, .episodio = 5, .epVid = "custom-episode-5" }};
+  char chave[32], vid[64];
+  for (int i = 0; i < 20; i++) {
+    OK(farol_fileira_usuario_criar_estrito("Mix", "ciclos", itens, 1,
+                                         chave, sizeof chave, NULL) == FAROL_USR_OK,
+       "republica o Mix");
+    OK(cat_n() == 2 && cat_id_stream(1, 2, 5, vid, sizeof vid) &&
+       !strcmp(vid, "custom-episode-5"), "a cópia parcial não substitui o ID exato fixado");
+    OK(farol_fileira_usuario_remover(chave) && cat_n() == 1,
+       "vinte ciclos de Desfazer devolvem a janela do Mix");
+  }
+  OK(farol_fileira_usuario_criar_estrito("Mix", "ciclos", itens, 1,
+                                       chave, sizeof chave, NULL) == FAROL_USR_OK,
+     "publica Mix na conta original");
+  s_conta = "conta-b";
+  OK(farol_fileira_usuario_n() == 0 && cat_n_fileiras() == 1 &&
+     !cat_episodio_fixado_item(1, NULL, NULL, NULL, 0),
+     "outra conta no mesmo perfil não lê disco, RAM ou fixações anteriores");
+  s_conta = "conta-ciclos";
+  OK(farol_fileira_usuario_n() == 1, "a mesma conta recupera sua fileira do disco");
+  CatItem loteReaberto[2] = { serie };
+  CatFileira fileirasReabertas[2] = { *cat_fileira(0) };
+  int n = 1, nf = 1;
+  farol_home_fileiras(loteReaberto, &n, 2, fileirasReabertas, &nf, 2);
+  cat_definir_tudo(loteReaberto, n, fileirasReabertas, nf);
+  OK(n == 2 && nf == 2 && cat_episodio_fixado_item(1, NULL, NULL, NULL, 0),
+     "a conta original restaura a fileira e a fixação");
+  farol_fileiras_usuario_esquecer();
+  OK(cat_n_fileiras() == 1 && !cat_episodio_fixado_item(1, NULL, NULL, NULL, 0),
+     "o gancho do logout limpa a Home antes que outra conta leia o catálogo");
+  s_conta = "";
+  OK(farol_fileira_usuario_n() == 0 && cat_n_fileiras() == 1,
+     "logout descarta o cache e as fileiras publicadas");
+  static CatFileira cheias[CAT_FIL_MAX];
+  for (int i = 0; i < CAT_FIL_MAX; i++) {
+    snprintf(cheias[i].chave, sizeof cheias[i].chave, "fileira-%d", i);
+    cheias[i].n = 1;
+  }
+  cat_definir_tudo(&serie, 1, cheias, CAT_FIL_MAX);
+  CatFileira extra = { .chave = "sense_usr_extra" };
+  OK(!cat_publicar_fileira_extra(&extra, &serie, 1) && cat_n() == 1 &&
+     cat_n_fileiras() == CAT_FIL_MAX, "tabela cheia recusa a publicação antes de anexar itens");
+  s_conta = "conta-a";
   return 0;
 }
 
@@ -596,6 +658,7 @@ int main(void) {
   if (test_singleton_e_esgotamento_sem_repeticao()) return 1;
   if (test_series_episodios_e_revalidacao()) return 1;
   if (test_farol_fixar_estrito_e_restart()) return 1;
+  if (test_fileira_janela_e_conta()) return 1;
   if (test_senseacao_mix_frases_e_fluxo()) return 1;
   printf("sense_mixes: ok\n");
   return 0;

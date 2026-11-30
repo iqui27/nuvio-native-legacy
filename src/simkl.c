@@ -991,9 +991,30 @@ int simkl_atividades_notas_mudaram(const char *velho, const char *novo) {
   return 0;
 }
 
+typedef char SimklDataNota[48];
+
+static void notaAdicionar(FarolNotaSync *dst, SimklDataNota *datas, int *n, int max,
+                          const FarolNotaSync *nota, const char *data) {
+  int pos = *n;
+  if (datas) {
+    // Retém o início cronológico, inclusive o primeiro registro fora do lote.
+    // Notas sem data conhecida vêm primeiro e não adiantam o cursor.
+    while (pos > 0 && dst[pos - 1].quando > nota->quando) pos--;
+  }
+  if (pos >= max) return;
+  if (*n < max) (*n)++;
+  size_t mover = (size_t)(*n - pos - 1);
+  if (mover) memmove(dst + pos + 1, dst + pos, mover * sizeof *dst);
+  dst[pos] = *nota;
+  if (datas) {
+    if (mover) memmove(datas + pos + 1, datas + pos, mover * sizeof *datas);
+    snprintf(datas[pos], sizeof datas[pos], "%s", data);
+  }
+}
+
 static void lerNotasLista(const char *ini, const char *fim, const char *chave,
                           int filme, FarolNotaSync *dst, int *n, int max,
-                          char *maisNova, size_t cap, int *mal) {
+                          SimklDataNota *datas, char *maisNova, size_t cap, int *mal) {
   const char *v, *vf, *p;
   if (!valorRaiz(ini, fim, chave, &v, &vf)) return;
   if (vf - v == 4 && !strncmp(v, "null", 4)) return;
@@ -1001,52 +1022,46 @@ static void lerNotasLista(const char *ini, const char *fim, const char *chave,
   for (p = v + 1; p < vf; ) {
     const char *f, *obra, *ofim, *ids, *idsf;
     char imdb[24] = "", quando[48] = "";
-    double notaNum;
-    int nota = -1;
     while (p < vf && ((unsigned char)*p <= ' ' || *p == ',')) p++;
     if (p >= vf || *p == ']') break;
     if (*p != '{') { *mal = 1; return; }
     f = js_fim(p);
     if (!f || f > vf) { *mal = 1; return; }
-    notaNum = js_num(p, f, "user_rating", -1.0);
-    if (notaNum < 0.0) notaNum = js_num(p, f, "rating", -1.0);
-    if (notaNum >= 0.0) nota = (int)notaNum;
-    if (nota >= 0 && nota <= 10) {
-      int achouObra = 0;
-      if (filme) achouObra = objetoRaiz(p, f, "movie", &obra, &ofim);
-      else achouObra = objetoRaiz(p, f, "show", &obra, &ofim) ||
-                       objetoRaiz(p, f, "anime", &obra, &ofim);
-      if (!achouObra) { obra = p; ofim = f; }
-      if (objetoRaiz(obra, ofim, "ids", &ids, &idsf) && *n < max) {
-        long tmdb = (long)js_num(ids, idsf, "tmdb", 0.0);
-        js_texto(ids, idsf, "imdb", imdb, sizeof imdb);
-        if (imdb[0] || tmdb > 0) {
-          FarolNotaSync *it = &dst[*n];
-          memset(it, 0, sizeof *it);
-          if (imdbValido(imdb)) snprintf(it->id, sizeof it->id, "%s", imdb);
-          else if (tmdb > 0) snprintf(it->id, sizeof it->id, "tmdb:%ld", tmdb);
-          if (it->id[0]) {
-            it->tipo = filme ? DIARIO_FILME : DIARIO_SERIE;
-            it->tmdb = tmdb;
-            it->nota = (int8_t)nota;
-            it->origem = FSIN_ORIG_SIMKL;
-            if (!js_texto_raiz_em(p, f, "user_rated_at", quando, sizeof quando))
-              js_texto_raiz_em(p, f, "rated_at", quando, sizeof quando);
-            it->quando = quando[0] ? vistoEpoch(quando) : 0;
-            if (maisNova && cap && quando[0] && it->quando > 0 &&
-                strcmp(quando, maisNova) > 0)
-              snprintf(maisNova, cap, "%s", quando);
-            (*n)++;
-          }
-        }
+    double nota = js_num(p, f, "user_rating", -1.0);
+    if (nota < 0.0) nota = js_num(p, f, "rating", -1.0);
+    if (!(nota >= 0.0 && nota <= 10.0 && trunc(nota) == nota) || (!datas && *n == max)) {
+      p = f;
+      continue;
+    }
+    int achouObra = filme ? objetoRaiz(p, f, "movie", &obra, &ofim)
+      : objetoRaiz(p, f, "show", &obra, &ofim) || objetoRaiz(p, f, "anime", &obra, &ofim);
+    if (!achouObra) { obra = p; ofim = f; }
+    if (objetoRaiz(obra, ofim, "ids", &ids, &idsf)) {
+      FarolNotaSync it = {0};
+      double tmdb = js_num(ids, idsf, "tmdb", 0.0);
+      if (isfinite(tmdb) && trunc(tmdb) == tmdb) (void)idNumOk(tmdb, &it.tmdb);
+      js_texto(ids, idsf, "imdb", imdb, sizeof imdb);
+      if (imdbValido(imdb)) snprintf(it.id, sizeof it.id, "%s", imdb);
+      else if (it.tmdb > 0) snprintf(it.id, sizeof it.id, "tmdb:%ld", it.tmdb);
+      if (it.id[0]) {
+        it.tipo = filme ? DIARIO_FILME : DIARIO_SERIE;
+        it.nota = (int8_t)nota;
+        it.origem = FSIN_ORIG_SIMKL;
+        if (!js_texto_raiz_em(p, f, "user_rated_at", quando, sizeof quando))
+          js_texto_raiz_em(p, f, "rated_at", quando, sizeof quando);
+        it.quando = quando[0] ? vistoEpoch(quando) : 0;
+        if (it.quando <= 0) quando[0] = 0;
+        if (maisNova && cap && quando[0] && strcmp(quando, maisNova) > 0)
+          snprintf(maisNova, cap, "%s", quando);
+        notaAdicionar(dst, datas, n, max, &it, quando);
       }
     }
     p = f;
   }
 }
 
-int simkl_ler_notas(const char *json, FarolNotaSync *dst, int max,
-                    char *maisNovaOut, size_t maisNovaCap) {
+static int lerNotas(const char *json, FarolNotaSync *dst, int max,
+                    SimklDataNota *datas, char *maisNovaOut, size_t maisNovaCap) {
   const char *ini = json, *fim, *tail;
   int n = 0, mal = 0;
   if (maisNovaOut && maisNovaCap) maisNovaOut[0] = 0;
@@ -1058,10 +1073,15 @@ int simkl_ler_notas(const char *json, FarolNotaSync *dst, int max,
   tail = fim;
   while (*tail && (unsigned char)*tail <= ' ') tail++;
   if (*tail) return -1;
-  lerNotasLista(ini, fim, "movies", 1, dst, &n, max, maisNovaOut, maisNovaCap, &mal);
-  lerNotasLista(ini, fim, "shows", 0, dst, &n, max, maisNovaOut, maisNovaCap, &mal);
-  lerNotasLista(ini, fim, "anime", 0, dst, &n, max, maisNovaOut, maisNovaCap, &mal);
+  lerNotasLista(ini, fim, "movies", 1, dst, &n, max, datas, maisNovaOut, maisNovaCap, &mal);
+  lerNotasLista(ini, fim, "shows", 0, dst, &n, max, datas, maisNovaOut, maisNovaCap, &mal);
+  lerNotasLista(ini, fim, "anime", 0, dst, &n, max, datas, maisNovaOut, maisNovaCap, &mal);
   return mal ? -1 : n;
+}
+
+int simkl_ler_notas(const char *json, FarolNotaSync *dst, int max,
+                    char *maisNovaOut, size_t maisNovaCap) {
+  return lerNotas(json, dst, max, NULL, maisNovaOut, maisNovaCap);
 }
 
 // Only activities are polled. HTTP, token files and persistence stay off UI.
@@ -1968,33 +1988,29 @@ static void bibGravar(BibCarga c, char *ativ, char *corpo) {
   }
 }
 
-static void ativMaxRatedAt(const char *ativ, char *dst, size_t cap) {
-  static const char *const blocos[] = { "tv_shows", "anime", "movies" };
-  const char *f;
-  if (!dst || !cap) return;
-  dst[0] = 0;
-  if (!ativ) return;
-  f = js_fim(ativ);
-  if (!f) return;
-  for (int b = 0; b < 3; b++) {
-    const char *bi, *bfim;
-    char ra[48] = "";
-    if (!objetoRaiz(ativ, f, blocos[b], &bi, &bfim)) continue;
-    if (js_texto_raiz_em(bi, bfim, "rated_at", ra, sizeof ra) && ra[0] &&
-        vistoEpoch(ra) > 0 && (!dst[0] || strcmp(ra, dst) > 0)) {
-      snprintf(dst, cap, "%s", ra);
-    }
-  }
-}
-
 #define SMK_GOSTO_MAX 512
+
+// Um cursor por data não pode atravessar um empate com registros que ficaram
+// fora do lote. O próximo pedido pode repetir notas pela mesma data.
+static int loteNotasCursor(const FarolNotaSync *notas, SimklDataNota *datas, int n,
+                           char *cursor, size_t cap) {
+  int fim = n > SMK_GOSTO_MAX ? SMK_GOSTO_MAX : n;
+  int i = fim - 1;
+  if (n > fim) {
+    while (i >= 0 && notas[i].quando >= notas[fim].quando) i--;
+  }
+  if (i >= 0 && strcmp(datas[i], cursor) > 0)
+    snprintf(cursor, cap, "%s", datas[i]);
+  return fim;
+}
 
 static void simklSincronizarGosto(BibCarga c, SmkPedido pedido,
                                   unsigned long long conta,
                                   const char *bibJson,
                                   const char *ativVelho,
                                   const char *ativNovo) {
-  char cur[48] = "", query[80] = "", maisNova[48] = "", cursorFinal[48] = "";
+  char cur[48] = "", query[80] = "";
+  SimklDataNota datas[SMK_GOSTO_MAX + 1];
   int comp = 0, mudaram = 0, st = 0, nv = 0, nr = 0, nLote = 0, cap = 0;
   char *r = NULL;
   SimklVisto *vistos = NULL;
@@ -2015,7 +2031,7 @@ static void simklSincronizarGosto(BibCarga c, SmkPedido pedido,
     if (vistos) nv = simkl_ler_vistos(bibJson, vistos, SMK_GOSTO_MAX);
   }
 
-  if (comp && cur[0]) snprintf(query, sizeof query, "date_from=%s", cur);
+  if (cur[0]) snprintf(query, sizeof query, "date_from=%s", cur);
   r = pedir(pedido, 'G', "/sync/ratings", query[0] ? query : NULL, NULL, &st);
   if (!pedidoAtual(pedido) || !r || st < 200 || st >= 300) {
     free(r);
@@ -2023,9 +2039,9 @@ static void simklSincronizarGosto(BibCarga c, SmkPedido pedido,
     return;
   }
 
-  notas = malloc(sizeof *notas * SMK_GOSTO_MAX);
+  notas = malloc(sizeof *notas * (SMK_GOSTO_MAX + 1));
   if (!notas) { free(r); free(vistos); return; }
-  nr = simkl_ler_notas(r, notas, SMK_GOSTO_MAX, maisNova, sizeof maisNova);
+  nr = lerNotas(r, notas, SMK_GOSTO_MAX + 1, datas, NULL, 0);
   free(r);
   if (nr < 0) {
     free(notas);
@@ -2033,6 +2049,8 @@ static void simklSincronizarGosto(BibCarga c, SmkPedido pedido,
     return;
   }
 
+  int loteCompleto = nr < SMK_GOSTO_MAX;
+  nr = loteNotasCursor(notas, datas, nr, cur, sizeof cur);
   cap = nv + nr;
   if (cap > 0) lote = calloc((size_t)cap, sizeof *lote);
   if (cap > 0 && !lote) {
@@ -2070,11 +2088,8 @@ static void simklSincronizarGosto(BibCarga c, SmkPedido pedido,
   if (!pedidoAtual(pedido)) { free(lote); return; }
   if (farolsinal_importar_notas(c.perfil, pedido.sessao, lote, nLote) &&
       pedidoAtual(pedido)) {
-    if (maisNova[0]) snprintf(cursorFinal, sizeof cursorFinal, "%s", maisNova);
-    else if (ativNovo) ativMaxRatedAt(ativNovo, cursorFinal, sizeof cursorFinal);
-    if (!cursorFinal[0] && cur[0]) snprintf(cursorFinal, sizeof cursorFinal, "%s", cur);
     if (farolsinal_importacao_marcar(c.perfil, pedido.sessao, FSIN_ORIG_SIMKL,
-                                     conta, cursorFinal, 1) &&
+                                     conta, cur, loteCompleto) &&
         farol_gosto_atualizado_fundo)
       farol_gosto_atualizado_fundo();
   }
@@ -2120,11 +2135,9 @@ static void *bibCarregarFio(void *arg) {
   if (igual) {
     printf("[simkl] library: activities unchanged, saved copy is current\n");
     bibAtivCopiar(pedido, &corpo, &ativVelho);
-    ativNovo = ativ ? strdup(ativ) : NULL;
-    free(ativ);
     bibPublicar(pedido, NULL, NULL, 1);
-    if (corpo) simklSincronizarGosto(c, pedido, conta, corpo, NULL, ativVelho ? ativVelho : ativNovo);
-    free(ativNovo);
+    if (corpo) simklSincronizarGosto(c, pedido, conta, corpo, ativVelho, ativ);
+    free(ativ);
     free(corpo);
     free(ativVelho);
     goto fim;

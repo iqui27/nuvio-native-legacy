@@ -46,8 +46,11 @@ static char mockAvisoCurto[160];
 static char mockFileiraChave[32];
 static char mockFileiraTitulo[96];
 static int mockFileiraAtiva = 0;
+static int mockFalhaRemoverFileira;
 static int mockFileiraNItens = 0;
 
+static int mockRelogio;
+static int mockFalhaAjuste;
 static int mockDvLigado = 0; // 0=Desligado, 1=Ligado
 static int mockCorAtual = 0;
 static int mockHttpChamadas = 0;
@@ -217,7 +220,7 @@ int farol_fileira_usuario_criar(const char *titulo, const FarolUsrItem *itens,
   return 1;
 }
 int farol_fileira_usuario_remover(const char *chave) {
-  if (!chave || strcmp(chave, mockFileiraChave) != 0) return 0;
+  if (mockFalhaRemoverFileira || !chave || strcmp(chave, mockFileiraChave) != 0) return 0;
   mockFileiraAtiva = 0;
   return 1;
 }
@@ -225,14 +228,17 @@ int farol_fileira_usuario_remover(const char *chave) {
 // Ajustes rapidos
 int ajustes_rapido_op(const char *chave) {
   if (!strcmp(chave, "dolbyVision")) return 1;
+  if (!strcmp(chave, "relogioTelaLocal")) return 2;
   if (!strcmp(chave, "corDestaque")) return 9000;
   return -1;
 }
 const char *ajustes_rapido_rotulo(int op) { return op == 1 ? "Dolby Vision" : ""; }
 const char *ajustes_rapido_valor(int op) { return op == 1 ? (mockDvLigado ? "Ligado" : "Desligado") : ""; }
-int ajustes_rapido_ligado(int op) { return op == 1 ? mockDvLigado : -1; }
+int ajustes_rapido_ligado(int op) { return op == 1 ? mockDvLigado : (op == 2 ? mockRelogio : -1); }
 int ajustes_rapido_passo(int op, int dir) {
   (void)dir;
+  if (mockFalhaAjuste) return 0;
+  if (op == 2) { mockRelogio = !mockRelogio; return 1; }
   if (op == 1) { mockDvLigado = !mockDvLigado; return 1; }
   return 0;
 }
@@ -376,6 +382,12 @@ int main(void) {
   esperarPronto(&r);
   assert(r.temUndo && mockFileiraAtiva == 1);
   assert(strstr(mockFileiraTitulo, "Suspense") != NULL);
+  mockFalhaRemoverFileira = 1;
+  assert(senseacao_desfazer() == 0 && mockFileiraAtiva);
+  esperarPronto(&r);
+  assert(r.undoDisponivel && !r.undoDesfeito);
+  assert(!strcmp(r.fala, "Falha ao gravar."));
+  mockFalhaRemoverFileira = 0;
   assert(senseacao_desfazer() == 1);
   assert(mockFileiraAtiva == 0);
 
@@ -447,6 +459,29 @@ int main(void) {
   assert(senseacao_pedir("Como configurar legendas?") > 0);
   esperarPronto(&r);
   assert(r.usouServidor == 0 && !strcmp(r.intencao, "responder_nuvio"));
+
+  // Quando a origem é o fallback do servidor, o relógio é interpretado pela TV.
+  snprintf(mockHttpCorpo, sizeof mockHttpCorpo,
+           "{\"ok\":1,\"origem\":\"local\",\"intencao\":\"buscar\","
+           "\"blocos\":[{\"tipo\":\"texto\",\"titulo\":\"Sense\",\"corpo\":\"Fallback\"}]}");
+  mockDvLigado = 0;
+  assert(senseacao_pedir("ligar o relógio") > 0);
+  esperarPronto(&r);
+  assert(mockRelogio == 1 && mockDvLigado == 0 && r.blocos[0].acaoExecutada);
+
+  mockDvLigado = 1;
+  assert(senseacao_pedir("desligar Dolby Vision") > 0);
+  esperarPronto(&r);
+  assert(mockRelogio == 1 && mockDvLigado == 0 && r.blocos[0].acaoExecutada);
+
+  const char *semChave =
+      "{\"ok\":1,\"intencao\":\"mudar_ajuste\",\"blocos\":[{\"tipo\":\"acao\",\"subtipo\":\"ajuste\"}]}";
+  assert(senseacao_parsear_resposta(semChave, strlen(semChave), &r));
+  assert(!senseacao_executar_acao(&r) && mockDvLigado == 0);
+
+  mockFalhaAjuste = 1;
+  senseacao_resolver_local("ligar Dolby Vision", &r);
+  assert(!senseacao_executar_acao(&r) && !r.blocos[0].acaoExecutada && mockDvLigado == 0);
 
   senseacao_encerrar();
   puts("  privacidade, bloqueio infantil, parse JSON, servidor e fallback: ok");

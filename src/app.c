@@ -6497,12 +6497,14 @@ static void tocarFonteEscolhida(int fonte, int manual) {
 static FarolConserto senseConserto;
 static int senseConsertoMotivo;
 static int senseConsertoTitulo = -1;
+static double senseConsertoPosAudio = -1.0;
 
 static void senseCancelarConserto(void) {
   if (farol_conserto_estado(&senseConserto) != FCS_OCIOSO)
     farol_conserto_cancelar(&senseConserto);
   senseConsertoMotivo = 0;
   senseConsertoTitulo = -1;
+  senseConsertoPosAudio = -1.0;
 }
 
 static void farolReabrirMesmaFonte(void) {
@@ -6511,6 +6513,7 @@ static void farolReabrirMesmaFonte(void) {
   double pos = video_pronto() ? video_pos() : fonteFalhaPos;
   if (!(pos >= 0.0 && isfinite(pos))) pos = player_posicao_seg();
   if (!(pos >= 0.0 && isfinite(pos))) pos = -1.0;
+  player_voltar_a_esperar();
   tocarFonteInterno(atual, 0, 1, pos);
 }
 
@@ -6540,6 +6543,19 @@ static int farolExecutarAcaoApp(int acao, int persistir) {
   return 0;
 }
 
+static int senseExecutarConserto(int acao) {
+  senseConsertoPosAudio = -1.0;
+  if (!farolExecutarAcaoApp(acao, 0)) return 0;
+  if (acao == FAROL_A_LIMPAR_CACHE || acao == FAROL_A_RECONECTAR_REDE)
+    farolReabrirMesmaFonte();
+  else if (acao == FAROL_A_TROCAR_FAIXA) {
+    player_limpar_erro_fonte();
+    double pos = video_pos_amostra(NULL);
+    senseConsertoPosAudio = isfinite(pos) && pos >= 0.0 ? pos : 0.0;
+  }
+  return 1;
+}
+
 static void senseEscalarErroVOD(int motivo) {
   fonteVODAutomatica = 0;
   if (motivo == 2 || motivo == 3)
@@ -6562,6 +6578,12 @@ static void senseAvancarConserto(Uint32 agora) {
     senseCancelarConserto();
     return;
   }
+  // Uma troca de faixa pode manter o pipeline e não emitir outro FE_PRONTO.
+  if (senseConsertoPosAudio >= 0.0 && video_pronto() && video_tocando() &&
+      video_pos_amostra(NULL) > senseConsertoPosAudio) {
+    farol_conserto_audio_andando(&senseConserto, agora);
+    senseConsertoPosAudio = -1.0;
+  }
   int passo = farol_conserto_passo(&senseConserto, agora);
   if (passo == FCP_CONSERTOU) {
     int a = farol_conserto_acao(&senseConserto);
@@ -6570,11 +6592,7 @@ static void senseAvancarConserto(Uint32 agora) {
     senseCancelarConserto();
   } else if (passo == FCP_EXECUTAR_ALT) {
     int altAcao = farol_conserto_acao(&senseConserto);
-    int ok = farolExecutarAcaoApp(altAcao, 0);
-    if (ok && (altAcao == FAROL_A_LIMPAR_CACHE || altAcao == FAROL_A_RECONECTAR_REDE))
-      farolReabrirMesmaFonte();
-    if (ok) {
-      player_voltar_a_esperar();
+    if (senseExecutarConserto(altAcao)) {
       player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", 0);
     } else {
       int m = senseConsertoMotivo;
@@ -6619,30 +6637,27 @@ static int senseTentarAutoHeal(int motivo) {
   else if (alt == FAROL_A_NENHUMA && acao != FAROL_A_FONTE_OUTRO_FORMATO)
     alt = FAROL_A_FONTE_OUTRO_FORMATO;
   if (!farol_conserto_iniciar(&senseConserto, acao, alt, agora, farolanel_seq())) return 0;
-  int execOk = farolExecutarAcaoApp(acao, 0);
+  int execOk = senseExecutarConserto(acao);
   if (!execOk && alt != FAROL_A_NENHUMA && farol_conserto_acao_automatica(alt)) {
     farol_conserto_cancelar(&senseConserto);
     if (!farol_conserto_iniciar(&senseConserto, alt, FAROL_A_NENHUMA, agora, farolanel_seq()))
       return 0;
     acao = alt;
-    execOk = farolExecutarAcaoApp(acao, 0);
+    execOk = senseExecutarConserto(acao);
   }
   if (!execOk && acao != FAROL_A_BUFFER_MAIOR && motivo == 3 && !farolacao_rede_buffer_maior_ativo()) {
     farol_conserto_cancelar(&senseConserto);
     acao = FAROL_A_BUFFER_MAIOR;
     if (!farol_conserto_iniciar(&senseConserto, acao, FAROL_A_NENHUMA, agora, farolanel_seq()))
       return 0;
-    execOk = farolExecutarAcaoApp(acao, 0);
+    execOk = senseExecutarConserto(acao);
   }
   if (!execOk) {
     farol_conserto_cancelar(&senseConserto);
     return 0;
   }
-  if (acao == FAROL_A_LIMPAR_CACHE || acao == FAROL_A_RECONECTAR_REDE)
-    farolReabrirMesmaFonte();
   senseConsertoMotivo = motivo;
   senseConsertoTitulo = player_indice();
-  player_voltar_a_esperar();
   player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", 0);
   printf("[sense] auto-heal iniciou acao=%d alt=%d motivo=%d\n", acao, alt, motivo);
   fflush(stdout);
@@ -8938,7 +8953,10 @@ void app_atualizar(float dt, Uint32 agora) {
   if (aguardandoFonte != 2 && stream_folha_escolheu(&fonte)) tocarFonteEscolhida(fonte, 1);
   // Troca pedida pelo Farol (acoes de fonte): abre como escolha manual, mas sem
   // guardar a fonte como preferencia do titulo (manual == 2).
-  if (aguardandoFonte != 2 && stream_farol_troca_escolheu(&fonte)) tocarFonteEscolhida(fonte, 2);
+  if (aguardandoFonte != 2 && stream_farol_troca_escolheu(&fonte)) {
+    player_voltar_a_esperar();
+    tocarFonteEscolhida(fonte, 2);
+  }
   // Farol (#34): "Buffer maior" / "Desligar o HDR" pedem para reabrir a MESMA
   // fonte na posicao atual, sem gravar preferencia manual de fonte e mantendo os
   // overrides temporarios desta reproducao.
@@ -8950,6 +8968,7 @@ void app_atualizar(float dt, Uint32 agora) {
       int reabriu = 0;
       if (fonteFarol < 0) fonteFarol = stream_atual();
       if (fonteFarol >= 0 && stream_item(fonteFarol)) {
+        player_voltar_a_esperar();
         tocarFonteInterno(fonteFarol, 0, 1, posFarol);
         reabriu = player_aberto();
       }
@@ -9013,14 +9032,10 @@ void app_atualizar(float dt, Uint32 agora) {
       int ok = farolExecutarAcaoApp(fa, 0);
       if (ok) {
         if (farol_sessao_reiniciar) farol_sessao_reiniciar();
-        if (fa == FAROL_A_LIMPAR_CACHE || fa == FAROL_A_RECONECTAR_REDE) {
-          player_voltar_a_esperar();
+        if (fa == FAROL_A_LIMPAR_CACHE || fa == FAROL_A_RECONECTAR_REDE)
           farolReabrirMesmaFonte();
-        } else if (fa == FAROL_A_TROCAR_FAIXA) {
+        else if (fa == FAROL_A_TROCAR_FAIXA)
           player_limpar_erro_fonte();
-        } else {
-          player_voltar_a_esperar();
-        }
       }
     }
   }

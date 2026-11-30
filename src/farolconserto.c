@@ -41,6 +41,13 @@ static int andouTudo(const FarolConserto *c) {
          dif(c->prontoMs + FAROL_CONSERTO_ANDANDO_MS, c->inicioMs) <= FAROL_CONSERTO_PRAZO_MS;
 }
 
+void farol_conserto_audio_andando(FarolConserto *c, uint32_t agoraMs) {
+  if (!c || c->estado != FCS_OBSERVANDO || c->acao != FAROL_A_TROCAR_FAIXA || c->pronto)
+    return;
+  c->pronto = 1;
+  c->prontoMs = agoraMs;
+}
+
 int farol_conserto_passo(FarolConserto *c, uint32_t agoraMs) {
   FarolEvento ev[FAROL_ANEL_N];
   uint64_t seqFim = 0, base;

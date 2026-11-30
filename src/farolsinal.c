@@ -2338,6 +2338,7 @@ int farolsinal_importacao_marcar(int perfil, uint64_t sessao,
   DTRAVA();
   if (!ok) return 0;
   (void)lerImportacao(cam, &st);
+  if (st.sig[k] != contaSig) st.cur[k][0] = 0;
   st.sig[k] = contaSig;
   st.comp[k] = completo ? 1 : 0;
   if (cursor && cursor[0]) sanitizarCursor(cursor, st.cur[k], sizeof st.cur[k]);

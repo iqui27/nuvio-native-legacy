@@ -8,6 +8,7 @@
 #include "catalogo.h"
 #include "farolconsent.h"
 #include "faroltexto.h"
+#include "js.h"
 #include "lembrete.h"
 #include "perfisessao.h"
 #include "sensepolitica.h"
@@ -752,6 +753,43 @@ static void testeCancelamentoERevisao(void) {
          strcmp(resp.blocos[0].titulos[0].imdb, "tt1160419") != 0);
 }
 
+static void testeEnvelopeComDozeCandidatos(void) {
+  SenseByokCandidato candidatos[SENSE_BYOK_CAND_MAX] = {0};
+  SenseByokReq req;
+  char restricoes[920];
+  for (int i = 0; i < SENSE_BYOK_CAND_MAX; i++) {
+    snprintf(candidatos[i].ref, sizeof candidatos[i].ref, "r%u", (unsigned)i);
+    memset(candidatos[i].titulo, '"', 90);
+    memcpy(candidatos[i].titulo + 90, " ação final", sizeof " ação final");
+  }
+  assert(sensebyok_montar_envelope(SENSE_BYOK_OPENAI, "chave-teste-123456",
+                                   "filmes para hoje", "pt-BR", "{}",
+                                   candidatos, SENSE_BYOK_CAND_MAX, &req));
+  const char *msg = js_array(req.corpo, NULL, "messages");
+  char prompt[6144];
+  assert(msg && js_texto(msg, js_fim(msg), "content", prompt, sizeof prompt));
+  const char *lista = strstr(prompt, "Candidatos:[");
+  assert(lista);
+  const char *candidato = lista + sizeof "Candidatos:[" - 1;
+  for (int i = 0; i < SENSE_BYOK_CAND_MAX; i++) {
+    char ref[8], titulo[160];
+    const char *fim = js_fim(candidato);
+    assert(fim && js_texto(candidato, fim, "ref", ref, sizeof ref) &&
+           js_texto(candidato, fim, "titulo", titulo, sizeof titulo));
+    assert(!strcmp(ref, candidatos[i].ref) && !strcmp(titulo, candidatos[i].titulo));
+    assert(*fim == (i + 1 == SENSE_BYOK_CAND_MAX ? ']' : ','));
+    candidato = fim + 1;
+  }
+  assert(!*candidato);
+
+  memset(restricoes, '\\', sizeof restricoes - 1);
+  restricoes[sizeof restricoes - 1] = 0;
+  assert(!sensebyok_montar_envelope(SENSE_BYOK_OPENAI, "chave-teste-123456",
+                                    "filmes para hoje", "pt-BR", restricoes,
+                                    candidatos, SENSE_BYOK_CAND_MAX, &req));
+  assert(req.nCorpo == 0 && !req.corpo[0]);
+}
+
 int main(void) {
   char tmpl[] = "/tmp/nv-sensebyok-XXXXXX";
   assert(mkdtemp(tmpl) != NULL);
@@ -762,6 +800,7 @@ int main(void) {
   testeHttpsPareamento();
   testeQuatroProvedores();
   testeFallbacksEValidacao();
+  testeEnvelopeComDozeCandidatos();
   testeCancelamentoERevisao();
 
   senseacao_encerrar();

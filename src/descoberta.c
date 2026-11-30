@@ -3122,7 +3122,8 @@ static int fileiraPodeSerPreservada(const CatFileira *f) {
     return cf_fixada(f->chave + sizeof CF_PREFIXO - 1);
   // Fileiras do Farol ("farol_*") sao recalculadas pelo compositor a cada
   // volta; uma falha dele nao reanexa a fileira anterior.
-  if (!strncmp(f->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) return 0;
+  if (!strncmp(f->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1) ||
+      !strncmp(f->chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1)) return 0;
   return !servidores_chave_fileira(f->chave) && homeestado_contexto_valido() &&
          homeestado_tem_fileira(f->chave);
 }
@@ -4349,6 +4350,9 @@ static int podarFarol(const CatFileira *fils, int nf, CatFileira *saida) {
     if (!strncmp(fils[k].chave, CAT_PREFIXO_FAROL,
                  sizeof CAT_PREFIXO_FAROL - 1) &&
         (!ativo || fils[k].farolSelo != selo))
+      continue;
+    if (!strncmp(fils[k].chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1) &&
+        !(farol_fileira_usuario_ativa && farol_fileira_usuario_ativa(fils[k].chave)))
       continue;
     saida[w++] = fils[k];
   }
@@ -6515,9 +6519,13 @@ void desc_remontar_fileiras(void) {
          nOut, nFileirasMontadas,
          engolidas ? " (algumas engolidas por colecao)" : "");
   fflush(stdout);
-  nFileirasMontadas = nOut;
-  memcpy(filsMontadas, saidaFil, sizeof(CatFileira) * (size_t)nOut);
-  DESC_PUBLICAR(cat_republicar_fileiras(saidaFil, nOut));
+  if (nv_perfil_sessao_travar(montagemSessao)) {
+    nOut = podarFarol(saidaFil, nOut, saidaFil);
+    nFileirasMontadas = nOut;
+    memcpy(filsMontadas, saidaFil, sizeof(CatFileira) * (size_t)nOut);
+    cat_republicar_fileiras(saidaFil, nOut);
+    nv_perfil_sessao_destravar();
+  }
 
   // A VAGA QUE A COLECAO LIBEROU TEM DE SER PREENCHIDA, e so a rede tem com que.
   //

@@ -1033,6 +1033,8 @@ static float climaConteudoTelefone(const MapaClima *c, float x, float y, float w
   return y-inicio;
 }
 
+static float exClTopo(void);
+
 static int climaGradeTelefone(GfxRect *cards) {
   int cols=climaColunas(), linhas=(climas.n+cols-1)/cols;
   float x=ajustes_conteudo_x(), w=(EX_DIR-x-EX_CL_GAP*(cols-1))/cols, y=exClTopo();

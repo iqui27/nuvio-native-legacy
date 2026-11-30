@@ -149,6 +149,7 @@ test("consentimento, infantil, privado, sofa e ausencia de PII na carga capturad
   };
 
   for (const flags of [
+    {},
     { consentiu: false },
     { infantil: true },
     { privado: true },
@@ -227,6 +228,7 @@ test("filtragem pos-enriquecimento TMDB respeita max_temporadas, tipo e excluir_
 
   const resp = await rotaFarolAssistente(env, quem, {
     frase: "series curtas de comedia",
+    consentiu: 1,
     restricoes: {
       tipo: "serie",
       sem_terror: true,

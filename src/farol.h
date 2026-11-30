@@ -105,7 +105,7 @@ int  farol_gosto_top(int dim, char (*nomes)[64], int max);
 void farol_esquecer(void);
 
 // --- Fileiras criadas pelo usuario via Nuvio Sense (Onda 2) ----------------
-// Persistem por perfil em sense-fileiras-p<N>.txt, sobrevivem mesmo com
+// Persistem por conta e perfil, sobrevivem mesmo com
 // "Recomendar nesta TV" desligado (so respeitam modo seguro e ocultar).
 #define FAROL_USR_FIL_MAX   6
 #define FAROL_USR_FIL_ITENS 12
@@ -137,6 +137,7 @@ int  farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
                                          int *jaExistiaOut);
 int  farol_fileira_usuario_remover(const char *chave);
 int  farol_fileira_usuario_n(void);
+void farol_fileiras_usuario_esquecer(void);
 int  farol_fileira_usuario_ativa(const char *chave);
 
 // Relogio injetado para teste: `s` devolve epoch em segundos (NULL = time()).

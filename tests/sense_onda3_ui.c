@@ -150,19 +150,18 @@ static int medirTextoPx(TxtEstilo est, const char *s) {
   return iw;
 }
 
-static const char *lookupTexto(GLuint tex);
+static char slotsTexto[2048][256];
 static GLuint guardarTexto(const char *s) {
-  static char slots[2048][256];
   static int seq = 0;
   int idx = seq % 2048;
   seq++;
   if (!s) s = "";
-  snprintf(slots[idx], sizeof slots[idx], "%s", s);
+  snprintf(slotsTexto[idx], sizeof slotsTexto[idx], "%s", s);
   return (GLuint)(idx + 1);
 }
 
 static const char *lookupTexto(GLuint tex) {
-  return tex ? "tex" : "";
+  return tex && tex <= 2048 ? slotsTexto[tex - 1] : "";
 }
 
 /* ---------------- stubs UI / GFX / Text / Ponteiro / Botoes ---------------- */
@@ -240,7 +239,6 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g,
 }
 
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
-  (void)lookupTexto(l.tex);
   (void)alpha;
   if (g_nTxt < MAX_TEXTOS_TESTE && l.w > 0 && l.h > 0) {
     TextoDesenhado *d = &g_txt[g_nTxt++];
@@ -249,6 +247,7 @@ void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
     d->y = y;
     d->w = (float)l.w;
     d->h = (float)l.h;
+    snprintf(d->texto, sizeof d->texto, "%s", lookupTexto(l.tex));
   }
 }
 
@@ -1299,9 +1298,25 @@ static void testarIdiomasLongos(int lang) {
   g_idioma = IDIOMA_PT;
 }
 
+static void testarFalhaSemSucesso(void) {
+  senseui_fechar();
+  senseui_abrir_frase("ligar Dolby Vision");
+  for (int i = 0; i < 4; i++) frameSenseUi(0.1f);
+  // A fixture não fornece um ajuste gravável. Cabeçalho e cartão devem
+  // mostrar a falha da ação, inclusive no chip global da resposta.
+  int falhas = 0;
+  for (int i = 0; i < g_nTxt; i++) {
+    assert(strcmp(g_txt[i].texto, "Concluído") != 0 && strcmp(g_txt[i].texto, "Feito") != 0);
+    if (!strcmp(g_txt[i].texto, "Falhou")) falhas++;
+  }
+  assert(falhas == 2);
+}
+
 int main(void) {
   popularAmbiente();
   testarSenseUiFluxos();
+  popularAmbiente();
+  testarFalhaSemSucesso();
   popularAmbiente();
   testarFarolAchaFluxos();
   popularAmbiente();

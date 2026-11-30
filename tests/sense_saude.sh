@@ -39,11 +39,13 @@ mkdir -p "$work/dados"
 
 cc "${flags[@]}" -Werror -c src/sensesaude.c -o "$work/sensesaude.w.o"
 cc "${flags[@]}" -Werror -c src/senseacao.c -o "$work/senseacao.w.o"
-cc "${flags[@]}" -Werror -Wno-format-truncation -Dtime=debrid_test_time -c src/debrid.c -o "$work/debrid.w.o"
+cc "${flags[@]}" -Werror -Wno-format-truncation -DDEBRID_TB_PLANO_SEM_FIO -Dtime=debrid_test_time -c src/debrid.c -o "$work/debrid.w.o"
 cc "${flags[@]}" -Werror -c tests/sense_saude.c -o "$work/sense_saude.w.o"
 rm -f "$work"/*.w.o
 
-cc "${flags[@]}" -Dtime=debrid_test_time \
+# A fixture injeta latências exatas. A consulta automática do plano poderia
+# somar uma quarta amostra depois de trocar a chave do TorBox.
+cc "${flags[@]}" -DDEBRID_TB_PLANO_SEM_FIO -Dtime=debrid_test_time \
   tests/sense_saude.c \
   src/sensesaude.c src/addonstats.c src/farolacao_addon.c \
   src/debrid.c src/farolanel.c src/stream_parse.c src/fontefiltro.c \

@@ -1335,6 +1335,15 @@ static void desenharOndasVoz(float x, float y, float a, Uint32 agora) {
   }
 }
 
+static const char *rotuloAcao(const SenseBloco *bl) {
+  if (bl->acaoBloqueada) return FT_SENSE_OV_BLOQUEADO;
+  if (bl->acaoDesfeita) return FT_SENSE_OV_DESFEITO;
+  if (bl->acaoExecutada) return FT_SENSE_OV_CONCLUIDO;
+  if (bl->acaoTipo == SENSE_AC_RETOMAR_ADDON) return FT_ADDON_DE_LADO;
+  if (bl->acaoTipo == SENSE_AC_AVALIAR_TV) return "Esperando";
+  return "Falhou";
+}
+
 static void desenharStatusChip(float x, float y, float a) {
   const char *txt = FT_SENSE_MARCA;
   float cr = 0.22f, cg = 0.85f, cb = 0.98f;
@@ -1345,7 +1354,16 @@ static void desenharStatusChip(float x, float y, float a) {
   } else if (S.est == SENSE_EST_PRONTO && S.resp.nBlocos > 0) {
     txt = S.resp.undoDesfeito ? FT_SENSE_OV_DESFEITO : FT_SENSE_OV_CONCLUIDO;
     if (S.resp.undoDesfeito) { cr = 0.96f; cg = 0.62f; cb = 0.14f; }
-    else { cr = 0.14f; cg = 0.84f; cb = 0.56f; }
+    else {
+      cr = 0.14f; cg = 0.84f; cb = 0.56f;
+      for (int i = 0; i < S.resp.nBlocos; i++) {
+        const SenseBloco *bl = &S.resp.blocos[i];
+        if (bl->tipo != SENSE_B_ACAO || bl->acaoExecutada) continue;
+        txt = rotuloAcao(bl);
+        cr = 0.96f; cg = 0.62f; cb = 0.14f;
+        break;
+      }
+    }
   } else if (S.ouvindo) {
     txt = FT_OUVINDO;
   }
@@ -1496,12 +1514,14 @@ void senseui_desenhar(Uint32 agora) {
 
       if (bl->tipo == SENSE_B_ACAO) {
         int esperarManual = (bl->acaoTipo == SENSE_AC_RETOMAR_ADDON && !bl->acaoExecutada);
-        float srC = bl->acaoBloqueada ? 0.95f : ((bl->acaoDesfeita || esperarManual) ? 0.96f : 0.14f);
-        float sgC = bl->acaoBloqueada ? 0.28f : ((bl->acaoDesfeita || esperarManual) ? 0.64f : 0.84f);
-        float sbC = bl->acaoBloqueada ? 0.42f : ((bl->acaoDesfeita || esperarManual) ? 0.14f : 0.58f);
-        const char *badgeKey = bl->acaoBloqueada ? FT_SENSE_OV_BLOQUEADO
-          : (bl->acaoDesfeita ? FT_SENSE_OV_DESFEITO
-          : (esperarManual ? FT_ADDON_DE_LADO : FT_SENSE_OV_CONCLUIDO));
+        int pendente = esperarManual || (bl->acaoTipo == SENSE_AC_AVALIAR_TV && !bl->acaoExecutada);
+        int falhou = !bl->acaoExecutada && !pendente && !bl->acaoDesfeita;
+        int alerta = bl->acaoBloqueada || falhou;
+        int aviso = bl->acaoDesfeita || pendente;
+        float srC = alerta ? 0.95f : (aviso ? 0.96f : 0.14f);
+        float sgC = alerta ? 0.28f : (aviso ? 0.64f : 0.84f);
+        float sbC = alerta ? 0.42f : (aviso ? 0.14f : 0.58f);
+        const char *badgeKey = rotuloAcao(bl);
 
         gfx_vidro_painel(card, cr, 0.36f, a);
         gfx_cor((GfxRect){ card.x, card.y, 7.0f, card.h }, 0.4f, srC, sgC, sbC, 0.92f * a);

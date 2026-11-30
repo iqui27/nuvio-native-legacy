@@ -54,6 +54,34 @@ int main(void) {
       "JSON truncado rejeitado (-1)");
   CHK(simkl_ler_notas("{}", out, 16, maisNova, sizeof maisNova) == 0, "objeto vazio = 0");
 
+  const char extremos[] = "{\"movies\":["
+    "{\"rating\":1e99,\"ids\":{\"imdb\":\"tt1111111\"}},"
+    "{\"rating\":10.5,\"ids\":{\"imdb\":\"tt2222222\"}},"
+    "{\"rating\":8,\"ids\":{\"tmdb\":1e99}}]}";
+  CHK(simkl_ler_notas(extremos, out, 16, maisNova, sizeof maisNova) == 0,
+      "notas e IDs fora dos limites são rejeitados antes do cast");
+
+  // Resposta em ordem inversa com a primeira nota omitida empatada com a
+  // última nota do lote. O cursor deve parar antes desse empate.
+  char jsonLote[65536];
+  int usados = snprintf(jsonLote, sizeof jsonLote, "{\"movies\":[");
+  for (int i = 512; i >= 0; i--) {
+    int segundo = i == 512 ? 511 : i;
+    usados += snprintf(jsonLote + usados, sizeof jsonLote - (size_t)usados,
+                        "%s{\"rating\":8,\"rated_at\":\"2026-02-05T10:%02d:%02dZ\","
+                        "\"ids\":{\"imdb\":\"tt%07d\"}}",
+                        i == 512 ? "" : ",", segundo / 60, segundo % 60, i + 1);
+  }
+  snprintf(jsonLote + usados, sizeof jsonLote - (size_t)usados, "]}");
+  static FarolNotaSync lote[SMK_GOSTO_MAX + 1];
+  static SimklDataNota datas[SMK_GOSTO_MAX + 1];
+  char cursor[48] = "";
+  n = lerNotas(jsonLote, lote, SMK_GOSTO_MAX + 1, datas, NULL, 0);
+  CHK(n == 513 && !strcmp(lote[0].id, "tt0000001"), "lote pega as notas mais antigas");
+  CHK(loteNotasCursor(lote, datas, n, cursor, sizeof cursor) == 512 &&
+      !strcmp(cursor, "2026-02-05T10:08:30Z"),
+      "cursor não pula nota empatada que ficou fora do lote");
+
   printf("sense_aquecimento_simkl: ok\n");
   return 0;
 }

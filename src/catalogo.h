@@ -583,6 +583,7 @@ void cat_republicar_fileiras(const CatFileira *fils, int nNovas);
 // publicado da rede; remove exatamente uma chave da tela (sem apagar outras).
 int  cat_publicar_fileira_extra(const CatFileira *meta, const CatItem *novos, int nNovos);
 int  cat_remover_fileira_chave(const char *chave);
+void cat_descartar_fileiras_sense(void);
 
 // Assinatura do que a home desenha (fileiras + identidade dos itens). A
 // descoberta compara a do candidato com a da tela e SO publica se mudou.

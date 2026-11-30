@@ -46,6 +46,8 @@
 #include "diario.h"
 #include "salvos.h"
 #include "perfis.h"
+#include "perfisessao.h"
+#include "sessao.h"
 #include "idioma.h"
 #include "mapa.h"
 #include <limits.h>
@@ -106,7 +108,8 @@ extern void sensebyok_esquecer_tudo(void);
 #endif
 extern __attribute__((weak)) char *dados_ler(const char *nome);
 extern __attribute__((weak)) int dados_gravar(const char *nome, const char *conteudo);
-extern __attribute__((weak)) int dados_apagar(const char *nome);
+extern __attribute__((weak)) const char *sessao_usuario(void);
+extern __attribute__((weak)) void cat_descartar_fileiras_sense(void);
 extern __attribute__((weak)) int cat_publicar_fileira_extra(const CatFileira *meta, const CatItem *novos, int nNovos);
 extern __attribute__((weak)) int cat_remover_fileira_chave(const char *chave);
 extern __attribute__((weak)) void cat_fixar_episodio_fileira(const char *chaveFil, const char *imdb, int temporada, int episodio, const char *epVid);
@@ -1358,12 +1361,10 @@ static int mesmaObraImdb(const char *a, const char *b) {
   return la == lb && !strncmp(a, b, la);
 }
 
-static void usrLimparMem_(void);
-
 void farol_esquecer(void) {
   limparUndoRecusa();
   invalidar();
-  usrLimparMem_();
+  farol_fileiras_usuario_esquecer();
   farol_sessao_reiniciar();
   farolcompor_trocar_perfil();
   farolconsent_esquecer();
@@ -2095,6 +2096,7 @@ typedef struct {
 static pthread_mutex_t travaUsr = PTHREAD_MUTEX_INITIALIZER;
 static FarolUsrFil     usrFil[FAROL_USR_FIL_MAX];
 static int             usrPerfil = -1;
+static char            usrDono[160];
 static unsigned        usrSeq = 0;
 
 static void usrSanearCampo_(char *dst, size_t cap, const char *src) {
@@ -2109,33 +2111,58 @@ static void usrSanearCampo_(char *dst, size_t cap, const char *src) {
   dst[w] = 0;
 }
 
-static void usrNomeArq_(int perfil, char *dst, size_t cap) {
-  if (perfil <= 0) snprintf(dst, cap, "sense-fileiras.txt");
-  else snprintf(dst, cap, "sense-fileiras-p%d.txt", perfil);
+// Hexadecimal mantém o identificador do dono injetivo e seguro no nome do
+// arquivo. Sem dono autenticado a TV tem um espaço local próprio.
+static void usrDonoAtual_(char *dst) {
+  static const char hex[] = "0123456789abcdef";
+  const unsigned char *p = (const unsigned char *)(sessao_usuario ? sessao_usuario() : "");
+  size_t i = 0;
+  for (; p && *p && i + 2 < sizeof usrDono; p++) {
+    dst[i++] = hex[*p >> 4];
+    dst[i++] = hex[*p & 15];
+  }
+  dst[i] = 0;
 }
 
-static void usrLimparMem_(void) {
-  pthread_mutex_lock(&travaUsr);
+static void usrNomeArq_(char *dst, size_t cap) {
+  snprintf(dst, cap, "sense_rows_v2-%s-p%d.txt", usrDono[0] ? usrDono : "local", usrPerfil);
+}
+
+static void usrLimparLocked_(void) {
   memset(usrFil, 0, sizeof usrFil);
   usrPerfil = -1;
+  usrDono[0] = 0;
+  usrSeq = 0;
+  if (cat_descartar_fileiras_sense) cat_descartar_fileiras_sense();
+}
+
+void farol_fileiras_usuario_esquecer(void) {
+  pthread_mutex_lock(&travaUsr);
+  usrLimparLocked_();
   pthread_mutex_unlock(&travaUsr);
 }
 
 static void usrCarregarSePrecisoLocked_(int perfil) {
-  char nome[48], *txt, *p;
+  char dono[sizeof usrDono], nome[200], *txt, *p;
   int cur = -1;
-  if (usrPerfil == perfil) return;
-  memset(usrFil, 0, sizeof usrFil);
+  usrDonoAtual_(dono);
+  if (usrPerfil == perfil && !strcmp(usrDono, dono)) return;
+  usrLimparLocked_();
   usrPerfil = perfil;
+  snprintf(usrDono, sizeof usrDono, "%s", dono);
   if (!dados_ler) return;
-  usrNomeArq_(perfil, nome, sizeof nome);
+  // Arquivos sem proprietário do formato anterior nunca são carregados.
+  usrNomeArq_(nome, sizeof nome);
   txt = dados_ler(nome);
   if (!txt) return;
   p = txt;
   while (*p) {
     char *nl = strchr(p, '\n');
     if (nl) *nl = 0;
-    if (!strncmp(p, "ROW\t", 4)) {
+    if (!strncmp(p, "SEQ\t", 4)) {
+      unsigned long seq = strtoul(p + 4, NULL, 10);
+      if (seq <= UINT_MAX && seq > usrSeq) usrSeq = (unsigned)seq;
+    } else if (!strncmp(p, "ROW\t", 4)) {
       char *c1 = p + 4;
       char *c2 = strchr(c1, '\t');
       if (c2) {
@@ -2201,21 +2228,29 @@ static void usrCarregarSePrecisoLocked_(int perfil) {
     if (usrFil[k].ativa && usrFil[k].nItens < 1) usrFil[k].ativa = 0;
 }
 
-static int usrGravarLocked_(int perfil) {
-  char nome[48];
-  int ativos = 0, ok = 1;
+static int usrTravar_(void) {
+  if (!nv_perfil_sessao_travar(nv_perfil_sessao_ler())) return 0;
+  pthread_mutex_lock(&travaUsr);
+  usrCarregarSePrecisoLocked_(perfis_ativo());
+  return 1;
+}
+
+static void usrDestravar_(void) {
+  pthread_mutex_unlock(&travaUsr);
+  nv_perfil_sessao_destravar();
+}
+
+static int usrGravarLocked_(void) {
+  char nome[200];
+  int ativos = 0, ok;
   for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
     if (usrFil[k].ativa && usrFil[k].nItens > 0) ativos++;
-  usrNomeArq_(perfil, nome, sizeof nome);
-  if (!ativos) {
-    if (dados_apagar) dados_apagar(nome);
-    return 1;
-  }
+  usrNomeArq_(nome, sizeof nome);
   if (!dados_gravar) return 0;
-  size_t cap = (size_t)ativos * (384 + FAROL_USR_FIL_ITENS * 1700) + 64;
+  size_t cap = (size_t)ativos * (384 + FAROL_USR_FIL_ITENS * (sizeof(FarolUsrItem) + 32)) + 64;
   char *buf = malloc(cap);
   if (!buf) return 0;
-  size_t u = 0;
+  size_t u = (size_t)snprintf(buf, cap, "SEQ\t%u\n", usrSeq);
   for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
     int w;
     if (!usrFil[k].ativa || usrFil[k].nItens < 1) continue;
@@ -2225,7 +2260,8 @@ static int usrGravarLocked_(int perfil) {
     else
       w = snprintf(buf + u, cap - u, "ROW\t%s\t%s\n",
                    usrFil[k].chave, usrFil[k].titulo);
-    if (w > 0 && (size_t)w < cap - u) u += (size_t)w;
+    if (w < 0 || (size_t)w >= cap - u) { free(buf); return 0; }
+    u += (size_t)w;
     for (int i = 0; i < usrFil[k].nItens; i++) {
       const FarolUsrItem *it = &usrFil[k].it[i];
       if (it->episodio > 0) {
@@ -2239,7 +2275,8 @@ static int usrGravarLocked_(int perfil) {
                      it->imdb, it->tipo, it->titulo, it->poster, it->backdrop,
                      it->genero, it->meta);
       }
-      if (w > 0 && (size_t)w < cap - u) u += (size_t)w;
+      if (w < 0 || (size_t)w >= cap - u) { free(buf); return 0; }
+      u += (size_t)w;
     }
   }
   buf[u] = 0;
@@ -2319,31 +2356,40 @@ static void usrPublicarCatalogo_(const FarolUsrFil *nova) {
 
 int farol_fileira_usuario_criar(const char *titulo, const FarolUsrItem *itens,
                                  int n, char *chaveOut, size_t chaveCap) {
-  int perfil, slot = -1;
-  FarolUsrFil nova;
+  int slot = -1, cheia;
+  FarolUsrFil nova, removida;
   if (chaveOut && chaveCap) chaveOut[0] = 0;
   if (seguro_perfil_ativo() || !usrPrepararLinha_(titulo, NULL, itens, n, &nova))
     return 0;
 
-  perfil = perfis_ativo();
-  pthread_mutex_lock(&travaUsr);
-  usrCarregarSePrecisoLocked_(perfil);
+  if (!usrTravar_()) return 0;
   for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
     if (!usrFil[k].ativa) { slot = k; break; }
-  if (slot < 0) {
-    if (cat_remover_fileira_chave && usrFil[0].chave[0])
-      cat_remover_fileira_chave(usrFil[0].chave);
-    memmove(&usrFil[0], &usrFil[1], sizeof usrFil[0] * (FAROL_USR_FIL_MAX - 1));
+  cheia = slot < 0;
+  if (cheia) {
+    removida = usrFil[0];
+    memmove(usrFil, usrFil + 1, sizeof usrFil[0] * (FAROL_USR_FIL_MAX - 1));
     slot = FAROL_USR_FIL_MAX - 1;
   }
   snprintf(nova.chave, sizeof nova.chave, "%s%u", CAT_PREFIXO_SENSE_USR, usrSeq++);
   usrFil[slot] = nova;
-  usrGravarLocked_(perfil);
-  pthread_mutex_unlock(&travaUsr);
+  if (!usrGravarLocked_()) {
+    usrSeq--;
+    memset(&usrFil[slot], 0, sizeof usrFil[slot]);
+    if (cheia) {
+      memmove(usrFil + 1, usrFil, sizeof usrFil[0] * (FAROL_USR_FIL_MAX - 1));
+      usrFil[0] = removida;
+    }
+    usrDestravar_();
+    return 0;
+  }
+  if (cheia && cat_remover_fileira_chave)
+    cat_remover_fileira_chave(removida.chave);
 
   if (chaveOut && chaveCap) snprintf(chaveOut, chaveCap, "%s", nova.chave);
   usrFixarEpisodiosRow_(&nova);
   usrPublicarCatalogo_(&nova);
+  usrDestravar_();
   return 1;
 }
 
@@ -2351,7 +2397,7 @@ int farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
                                          const FarolUsrItem *itens, int n,
                                          char *chaveOut, size_t chaveCap,
                                          int *jaExistiaOut) {
-  int perfil, slot = -1;
+  int slot = -1;
   unsigned seqAntes;
   FarolUsrFil nova;
   if (chaveOut && chaveCap) chaveOut[0] = 0;
@@ -2359,9 +2405,7 @@ int farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
   if (seguro_perfil_ativo() || !usrPrepararLinha_(titulo, mixTag, itens, n, &nova))
     return FAROL_USR_INVALIDO;
 
-  perfil = perfis_ativo();
-  pthread_mutex_lock(&travaUsr);
-  usrCarregarSePrecisoLocked_(perfil);
+  if (!usrTravar_()) return 0;
   if (nova.mixTag[0]) {
     for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
       if (usrFil[k].ativa && usrFil[k].nItens > 0 &&
@@ -2369,7 +2413,7 @@ int farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
         if (chaveOut && chaveCap)
           snprintf(chaveOut, chaveCap, "%s", usrFil[k].chave);
         if (jaExistiaOut) *jaExistiaOut = 1;
-        pthread_mutex_unlock(&travaUsr);
+        usrDestravar_();
         return FAROL_USR_OK;
       }
     }
@@ -2377,105 +2421,94 @@ int farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
   for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
     if (!usrFil[k].ativa) { slot = k; break; }
   if (slot < 0) {
-    pthread_mutex_unlock(&travaUsr);
+    usrDestravar_();
     return FAROL_USR_CHEIA;
   }
   seqAntes = usrSeq;
   snprintf(nova.chave, sizeof nova.chave, "%s%u", CAT_PREFIXO_SENSE_USR, usrSeq++);
   usrFil[slot] = nova;
-  if (!usrGravarLocked_(perfil)) {
+  if (!usrGravarLocked_()) {
     usrSeq = seqAntes;
     memset(&usrFil[slot], 0, sizeof usrFil[slot]);
-    pthread_mutex_unlock(&travaUsr);
+    usrDestravar_();
     return FAROL_USR_FALHA_GRAVAR;
   }
-  pthread_mutex_unlock(&travaUsr);
 
   if (chaveOut && chaveCap) snprintf(chaveOut, chaveCap, "%s", nova.chave);
   usrFixarEpisodiosRow_(&nova);
   usrPublicarCatalogo_(&nova);
+  usrDestravar_();
   return FAROL_USR_OK;
 }
 
 int farol_fileira_usuario_remover(const char *chave) {
-  int perfil, achou = 0;
-  if (!chave || !chave[0]) return 0;
-  perfil = perfis_ativo();
-  pthread_mutex_lock(&travaUsr);
-  usrCarregarSePrecisoLocked_(perfil);
+  if (!chave || !chave[0] || !usrTravar_()) return 0;
   for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
-    if (usrFil[k].ativa && !strcmp(usrFil[k].chave, chave)) {
-      usrFil[k].ativa = 0;
-      achou = 1;
+    if (!usrFil[k].ativa || strcmp(usrFil[k].chave, chave)) continue;
+    usrFil[k].ativa = 0;
+    if (!usrGravarLocked_()) {
+      usrFil[k].ativa = 1;
+      usrDestravar_();
+      return 0;
     }
+    if (cat_remover_fileira_chave) cat_remover_fileira_chave(chave);
+    else if (cat_desfixar_episodio_fileira) cat_desfixar_episodio_fileira(chave);
+    usrDestravar_();
+    return 1;
   }
-  if (achou) usrGravarLocked_(perfil);
-  pthread_mutex_unlock(&travaUsr);
-  if (achou && cat_desfixar_episodio_fileira) cat_desfixar_episodio_fileira(chave);
-  if (achou && cat_remover_fileira_chave) cat_remover_fileira_chave(chave);
-  return achou;
+  usrDestravar_();
+  return 0;
 }
 
 int farol_fileira_usuario_n(void) {
-  int perfil = perfis_ativo(), c = 0;
-  if (seguro_perfil_ativo()) return 0;
-  pthread_mutex_lock(&travaUsr);
-  usrCarregarSePrecisoLocked_(perfil);
+  int c = 0;
+  if (seguro_perfil_ativo() || !usrTravar_()) return 0;
   for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
     if (usrFil[k].ativa && usrFil[k].nItens > 0) c++;
-  pthread_mutex_unlock(&travaUsr);
+  usrDestravar_();
   return c;
 }
 
 int farol_fileira_usuario_ativa(const char *chave) {
-  int perfil, ok = 0;
-  if (seguro_perfil_ativo() || !chave || !chave[0] || fil_oculta(chave)) return 0;
-  perfil = perfis_ativo();
-  pthread_mutex_lock(&travaUsr);
-  usrCarregarSePrecisoLocked_(perfil);
+  int ok = 0;
+  if (seguro_perfil_ativo() || !chave || !chave[0] || fil_oculta(chave) || !usrTravar_()) return 0;
   for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
     if (usrFil[k].ativa && usrFil[k].nItens > 0 && !strcmp(usrFil[k].chave, chave)) {
       ok = 1;
       break;
     }
   }
-  pthread_mutex_unlock(&travaUsr);
+  usrDestravar_();
   return ok;
 }
 
 static void emitirUsrFileiras_(CatItem *lote, int *n, int cap,
                                CatFileira *fils, int *nFils, int capFils) {
-  FarolUsrFil copia[FAROL_USR_FIL_MAX];
-  int perfil;
-  if (!lote || !n || !fils || !nFils || seguro_perfil_ativo()) return;
-  perfil = perfis_ativo();
-  pthread_mutex_lock(&travaUsr);
-  usrCarregarSePrecisoLocked_(perfil);
-  memcpy(copia, usrFil, sizeof copia);
-  pthread_mutex_unlock(&travaUsr);
+  if (!lote || !n || !fils || !nFils || seguro_perfil_ativo() || !usrTravar_()) return;
 
   for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
     CatFileira *cf;
     int dup = 0;
-    if (!copia[k].ativa || copia[k].nItens < 1) continue;
-    if (fil_oculta(copia[k].chave)) continue;
+    if (!usrFil[k].ativa || usrFil[k].nItens < 1) continue;
+    if (fil_oculta(usrFil[k].chave)) continue;
     for (int j = 0; j < *nFils; j++)
-      if (!strcmp(fils[j].chave, copia[k].chave)) { dup = 1; break; }
+      if (!strcmp(fils[j].chave, usrFil[k].chave)) { dup = 1; break; }
     if (dup) continue;
     if (*nFils >= capFils || *n >= cap) break;
     cf = &fils[*nFils];
     memset(cf, 0, sizeof *cf);
-    snprintf(cf->chave, sizeof cf->chave, "%s", copia[k].chave);
-    snprintf(cf->titulo, sizeof cf->titulo, "%s", copia[k].titulo);
+    snprintf(cf->chave, sizeof cf->chave, "%s", usrFil[k].chave);
+    snprintf(cf->titulo, sizeof cf->titulo, "%s", usrFil[k].titulo);
     cf->ini = *n;
     cf->n = 0;
-    usrFixarEpisodiosRow_(&copia[k]);
-    for (int i = 0; i < copia[k].nItens && *n < cap; i++) {
-      usrPreencherCatItem_(&copia[k].it[i], &lote[*n]);
+    usrFixarEpisodiosRow_(&usrFil[k]);
+    for (int i = 0; i < usrFil[k].nItens && *n < cap; i++) {
+      usrPreencherCatItem_(&usrFil[k].it[i], &lote[*n]);
       (*n)++;
       cf->n++;
     }
     if (cf->n > 0) (*nFils)++;
     else memset(cf, 0, sizeof *cf);
   }
+  usrDestravar_();
 }

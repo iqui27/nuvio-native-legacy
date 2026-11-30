@@ -260,7 +260,7 @@ export function validarPedidoAssistente(corpo, infantilBanco = false) {
 
   const infantil = Boolean(infantilBanco || corpo.infantil === 1 || corpo.infantil === true);
   const privado = Boolean(corpo.privado === 1 || corpo.privado === true);
-  const consentiu = !(corpo.consentiu === 0 || corpo.consentiu === false);
+  const consentiu = corpo.consentiu === true || corpo.consentiu === 1;
   const sofa = Boolean(corpo.sofa === 1 || corpo.sofa === true);
   const semPessoal = infantil || privado || !consentiu || sofa;
 
@@ -268,7 +268,7 @@ export function validarPedidoAssistente(corpo, infantilBanco = false) {
   let tituloAtual = null;
   if (corpo.titulo_atual && typeof corpo.titulo_atual === "object" && !Array.isArray(corpo.titulo_atual)) {
     if (temChaveProibida(corpo.titulo_atual)) return { ok: false, erro: "pedido invalido" };
-    tituloAtual = {
+    if (!semPessoal) tituloAtual = {
       imdb: limparCurto(corpo.titulo_atual.imdb || "", 24),
       tmdb: Number.isInteger(corpo.titulo_atual.tmdb) ? corpo.titulo_atual.tmdb : 0,
       tipo: corpo.titulo_atual.tipo === "series" ? "series" : "movie",
@@ -286,7 +286,7 @@ export function validarPedidoAssistente(corpo, infantilBanco = false) {
   const listas = !semPessoal && Array.isArray(corpo.listas)
     ? corpo.listas.filter((x) => typeof x === "string").slice(0, 12).map((x) => limparCurto(x, 32))
     : [];
-  const ajustes = Array.isArray(corpo.ajustes)
+  const ajustes = !semPessoal && Array.isArray(corpo.ajustes)
     ? corpo.ajustes.filter((x) => typeof x === "string").slice(0, 16).map((x) => limparCurto(x, 40))
     : [];
 
@@ -410,35 +410,74 @@ export function validarRespostaAssistente(bruto, infantil = false) {
   };
 }
 
+const AJUSTE_FALLBACK_I18N = {
+  pt: ["Ajustes", "Abrir Ajustes"],
+  ar: ["الإعدادات", "فتح الإعدادات"],
+  bg: ["Настройки", "Отворете настройките"],
+  bs: ["Postavke", "Otvorena postavka"],
+  cs: ["Nastavení", "Otevřete nastavení"],
+  da: ["Indstillinger", "Åbne indstillinger"],
+  de: ["Einstellungen", "Einstellungen öffnen"],
+  el: ["Ρυθμίσεις", "Ανοίξτε τις ρυθμίσεις"],
+  es: ["Ajustes", "Abrir Ajustes"],
+  fr: ["Réglages", "Ouvrir les réglages"],
+  hu: ["Beállítások", "Nyitott beállítások"],
+  id: ["Pengaturan", "Setelan Buka"],
+  it: ["Impostazioni", "Impostazioni aperte"],
+  ja: ["設定", "設定を開く"],
+  lt: ["Nustatymai", "Atvirai nustatymai"],
+  nl: ["Instellingen", "Open instellingen"],
+  no: ["Innstillinger", "Åpne innstillinger"],
+  pl: ["Ustawienia", "Otwarte ustawienia"],
+  "pt-pt": ["Definições", "Abrir as definições"],
+  ro: ["Setări", "Deschide setările"],
+  ru: ["Настройки", "Открытые настройки"],
+  sk: ["Nastavenia", "Otvorené nastavenia"],
+  sl: ["Nastavitve", "Odprte nastavitve"],
+  sr: ["Podešavanja", "Otvori podešavanja"],
+  sv: ["Inställningar", "Öppna inställningar"],
+  en: ["Settings", "Open Settings"],
+  tr: ["Ayarlar", "Açık Ayarlar"],
+  uk: ["Налаштування", "Відкрити налаштування"],
+  vi: ["Cài đặt", "Mở cài đặt"],
+  "zh-cn": ["设置", "开放设置"],
+  "zh-tw": ["設定", "開啟設定"],
+};
+
 export function responderLocalAssistente(pedido) {
   const f = pedido.frase.toLowerCase();
-
-  if (/\b(deslig|ligar|ativ|desativ|mudar|alter|trocar).*(dolby|vision|atmos|hdr|vidro|brilho|relogio|relógio|animac|animaç|trailer|fonte|cor)\b/i.test(f) ||
-      /\b(dolby vision|dolby atmos|efeito vidro)\b/i.test(f)) {
-    const off = /\b(deslig|desativ|tira|sem|off|disable)\b/i.test(f);
-    const ch = /atmos/i.test(f) ? "dolbyAtmos"
-      : /hdr/i.test(f) ? "fonteHdrLocal"
-      : /vidro/i.test(f) ? "vidroLocal"
-      : /trailer/i.test(f) ? "trailerAuto"
-      : /cor|azul|roxo|vermelho/i.test(f) ? "corDestaque"
-      : /fonte/i.test(f) ? "escolherFonteManual"
-      : "dolbyVision";
+  const verbo = f.match(/\b(desligar|desliga|desative|desativar|desativa|turn off|disable|ligar|liga|ative|ativar|ativa|turn on|enable)\b/)?.[0];
+  const alvo = f.replace(/\s+/g, " ");
+  const ch = /\bdolby atmos\b/.test(alvo) ? "dolbyAtmos"
+    : /\bdolby vision\b/.test(alvo) ? "dolbyVision"
+    : /\bhdr\b/.test(alvo) ? "fonteHdrLocal"
+    : /\bvidro\b/.test(alvo) ? "vidroLocal"
+    : /\btrailers?\b/.test(alvo) ? "trailerAuto"
+    : /\bfonte manual\b/.test(alvo) ? "escolherFonteManual"
+    : "";
+  if (verbo && ch && !pedido.infantil) {
+    const off = /^(des|turn off|disable)/.test(verbo);
+    const idioma = (pedido.idioma || "pt-BR").toLowerCase();
+    const base = idioma.split("-")[0];
+    const variante = { nb: "no", nn: "no", zh: idioma === "zh-hant" ? "zh-tw" : "zh-cn" };
+    const [titulo, subtitulo] = AJUSTE_FALLBACK_I18N[idioma] ||
+      AJUSTE_FALLBACK_I18N[variante[base] || base] || AJUSTE_FALLBACK_I18N.en;
     return {
       intencao: "mudar_ajuste",
-      titulo: off ? "Ajuste desligado" : "Ajuste atualizado",
-      subtitulo: "Alteração aplicada pelo Nuvio Sense com Desfazer em 1 clique.",
+      titulo,
+      subtitulo,
       blocos: [{
         tipo: "acao",
         subtipo: "ajuste",
         nome: ch,
         chave_ajuste: ch,
         valor: off ? "desligar" : "ligar",
-        assunto: pedido.frase.slice(0, 72),
+        assunto: "",
         horario: "",
         consultas: [],
         itens: [],
       }],
-      sugestoes: ["Abrir Central de Controle", "Desfazer alteração", "Como funciona o Vai Tocar?"],
+      sugestoes: [],
     };
   }
 
