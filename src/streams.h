@@ -74,6 +74,10 @@ typedef struct Stream {
   int filtroLido;       // 1 = classificado pelo parser; 0 = origem sintetica
   char descricao[2048];
   char arquivo[1024];
+  // 1 = `arquivo` veio de um campo filename (behaviorHints/clientResolve/raw),
+  // 0 = do torrentName ou vazio. So o primeiro escolhe o arquivo do pacote no
+  // debrid (debrid_dica_fonte, 2.0.9): o nome do torrent nao e o de arquivo nenhum.
+  int arquivoReal;
   char container[24]; // declared original container, never reused for transformed output
   // O QUE O ADDON DECLARA COMO "a mesma fonte" entre episodios:
   // behaviorHints.bingeGroup, a convencao do Stremio. Quem manda o campo
@@ -135,6 +139,13 @@ typedef struct Stream {
   // Uma resposta nativa pronta e mais recente que a negativa antiga do addon.
   // So atualiza a exibicao; nao limpa foraCache nem muda as tentativas.
   int  cacheNativo;
+  // THE DEBRID ITSELF SAID NO (TorBox list check, the cache-only resolve, or
+  // "downloading"). Only this keeps a link-less torrent out of auto-play: the
+  // addon's word alone (foraCache) sends it to the cache-only resolve, as
+  // NuvioTVSmart does (LG log 27/11/2026, AIO marked all 198 not cached).
+  int  foraDebrid;
+  // The TorBox list check already asked about this hash (never asks twice).
+  int  cacheConsultado;
   // A SONDA VIU A URL RESPONDER PAGINA (HTML/JSON/texto) e nao video (2.0.2,
   // naovideo.h): linha de aviso do addon. A folha a mostra apagada ("Nao e
   // video") e o automatico a pula. Marcada na verificacao, nunca no parser.
@@ -410,6 +421,9 @@ int  stream_url_serve(const char *url, const char *cabecalhos);
 // endereco final, para o .tpk entregar o link do CDN ao player sem pedir de
 // novo. NULL fora do .tpk (o tpk.c liga) e nos testes.
 extern void (*stream_cdn_lembrar)(const char *orig, const char *final, const char *cabecalhos, uint64_t sessao);
+// A source focused 1 s in the source list (2.0.9, owner 18/11): once per focused row.
+// app.c sets it (the early TorBox lookup, tbabrir.h); NULL in the tests.
+extern void (*stream_foco_demorado)(const Stream *s);
 
 // 1 quando o texto da fonte diz "fora de cache" (ver Stream.foraCache).
 // Publica para o parser e o teste; a lista ja vem com o campo preenchido.

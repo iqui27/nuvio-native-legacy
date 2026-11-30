@@ -235,6 +235,9 @@ int  prog_ler(ProgRegistro *v, int n) { (void)v; (void)n; return 0; }
 int  prog_gravar_local(const char *id, int t, int e, double p, double d, int tocou) {
   (void)id; (void)t; (void)e; (void)p; (void)d; (void)tocou; return 0;
 }
+int prog_gravar_local_video(const char *id, int t, int e, double p, double d, int tocou, const char *videoId) {
+  (void)videoId; return prog_gravar_local(id, t, e, p, d, tocou);
+}
 void perfilcont_esquecer(void) {}
 void recomenda_esquecer(void) {}
 void recomenda_esquecer_conta(void) {}

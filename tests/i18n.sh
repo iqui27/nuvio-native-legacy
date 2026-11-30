@@ -33,6 +33,7 @@ assert len(errors) == 61, "Expected all 61 diagnostics, got %d" % len(errors)
 assert errors[-1] == "idioma_ar.h:61: traducao arabe vazia", errors[-1]
 print("i18n: all 61 diagnostics retained")
 PY
+tests/continuar_i18n.sh
 cc tests/idioma.c src/idioma.c -Isrc -I/opt/homebrew/include \
    -I/opt/homebrew/include/SDL2 -o ${TMPDIR:-/tmp}/nuvio-idioma-tests \
    -Wno-macro-redefined -Wno-deprecated-declarations
