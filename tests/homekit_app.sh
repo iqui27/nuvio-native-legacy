@@ -24,7 +24,7 @@ if [ "$#" -eq 0 ]; then
     migrar-ids-p1-p2 migrar-ids-p2-p1 migrar-id-compartilhado ambiguas \
     renomear-id-unico renomear-id-empatado gravar gravar-fileiras gravar-fixadas reservar-fixadas \
     interromper-reserva interromper-limpeza interromper-publicacao remover-fileiras-bloqueadas \
-    capacidade concorrencia download
+    concorrer-diario concorrer-diario-tmp concorrer-reservas capacidade concorrencia download
 fi
 for caso in "$@"; do
   mkdir "$work/$caso"

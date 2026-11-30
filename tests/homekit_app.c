@@ -7,6 +7,7 @@
 #include "rede.h"
 #include <assert.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -312,7 +313,8 @@ static void falhaAoGravar(const char *nomeTmp) {
   puts("homekit_app: falha de gravacao preserva kit e preferencias apos releitura e permite reimportar");
 }
 
-enum { APOS_RESERVAS = 71, ANTES_DA_LIMPEZA, PUBLICACAO_PARCIAL };
+enum { APOS_RESERVAS = 71, ANTES_DA_LIMPEZA, PUBLICACAO_PARCIAL,
+       DIARIO_TEMPORARIO, DIARIO_PUBLICADO, RESERVAS_ATIVAS };
 static int interromperEm, reservas, publicacoes;
 
 static int terminaCom(const char *nome, const char *sufixo) {
@@ -321,10 +323,16 @@ static int terminaCom(const char *nome, const char *sufixo) {
 }
 
 int testeRenomear(const char *de, const char *para) {
+  if (interromperEm == DIARIO_TEMPORARIO && terminaCom(de, "/.dados-lote.tmp"))
+    raise(SIGSTOP);
   int rc = rename(de, para);
   if (rc == 0 && interromperEm) {
-    if (terminaCom(para, ".kit-bak") && ++reservas == 3 && interromperEm == APOS_RESERVAS)
-      _exit(interromperEm);
+    if (interromperEm == DIARIO_PUBLICADO && terminaCom(para, "/.dados-lote.pend"))
+      raise(SIGSTOP);
+    if (terminaCom(para, ".kit-bak") && ++reservas == 3) {
+      if (interromperEm == APOS_RESERVAS) raise(SIGKILL);
+      if (interromperEm == RESERVAS_ATIVAS) raise(SIGSTOP);
+    }
     if (interromperEm == PUBLICACAO_PARCIAL && terminaCom(de, "lote-novo.txt.tmp"))
       _exit(interromperEm);
     if (terminaCom(de, "fileirasui-p1.txt.tmp") || terminaCom(de, "colfixada.txt.tmp") ||
@@ -335,7 +343,7 @@ int testeRenomear(const char *de, const char *para) {
 
 static void antesDeLimpar(const char *nome) {
   if (interromperEm == ANTES_DA_LIMPEZA && publicacoes == 3 && terminaCom(nome, ".kit-bak"))
-    _exit(interromperEm);
+    raise(SIGKILL);
 }
 
 int testeDesvincular(const char *nome) {
@@ -363,26 +371,19 @@ static void esperarInterrupcao(pid_t filho, int ponto) {
   assert(WIFEXITED(status) && WEXITSTATUS(status) == ponto);
 }
 
-static void interromperGravacao(int ponto) {
-  const char *alfa = "collection_kit_home_0", *beta = "collection_kit_home_1";
+static void prepararGravacao(void) {
+  const char *alfa = "collection_kit_home_0";
   assert(homekit_aplicar_json(kit) == HK_OK);
   assert(cf_alternar(col_folder(0)));
   fil_registrar(alfa, "Alfa", "", "", -1);
   fil_remover(homefil_indice(alfa));
   fil_gravar_registro();
+}
 
-  pid_t filho = fork();
-  assert(filho >= 0);
-  if (filho == 0) {
-    interromperEm = ponto;
-    homekit_aplicar_json(novo);
-    _exit(1);
-  }
-  esperarInterrupcao(filho, ponto);
-  recarregarPerfil();
-
+static void verificarGravacao(int reverteu) {
+  const char *alfa = "collection_kit_home_0", *beta = "collection_kit_home_1";
   assert(homekit_tem() && col_n() == 3);
-  if (ponto == APOS_RESERVAS) {
+  if (reverteu) {
     assert(col_folder(0)->sources[0].traktLista == 1);
     assert(fil_oculta(alfa) && !fil_oculta(beta));
     assert(cf_fixada("kit_0_0") && !cf_fixada("kit_1_1"));
@@ -391,21 +392,115 @@ static void interromperGravacao(int ponto) {
     assert(fil_oculta(beta) && !fil_oculta(alfa));
     assert(cf_fixada("kit_1_1") && !cf_fixada("kit_0_0"));
   }
+}
+
+static int existeNoPerfil(const char *nome) {
+  char caminho[600];
+  assert(dados_caminho(caminho, sizeof caminho, nome));
+  return access(caminho, F_OK) == 0;
+}
+
+static int reservasDoKitPresentes(void) {
+  return existeNoPerfil("fileirasui-p1.txt.kit-bak") &&
+         existeNoPerfil("colfixada.txt.kit-bak") &&
+         existeNoPerfil("kit-home-p1.json.kit-bak");
+}
+
+static void verificarLimpeza(void) {
   const char *residuos[] = {
     "fileirasui-p1.txt.kit-bak", "colfixada.txt.kit-bak", "kit-home-p1.json.kit-bak",
     "fileirasui-p1.txt.tmp", "colfixada.txt.tmp", "kit-home-p1.json.tmp",
     ".dados-lote.pend", ".dados-lote.done", ".dados-lote.tmp"
   };
-  for (size_t i = 0; i < sizeof residuos / sizeof residuos[0]; i++) {
-    char caminho[600];
-    assert(dados_caminho(caminho, sizeof caminho, residuos[i]));
-    assert(access(caminho, F_OK) != 0);
+  for (size_t i = 0; i < sizeof residuos / sizeof residuos[0]; i++)
+    assert(!existeNoPerfil(residuos[i]));
+}
+
+static void interromperGravacao(int ponto) {
+  prepararGravacao();
+  pid_t filho = fork();
+  assert(filho >= 0);
+  if (filho == 0) {
+    interromperEm = ponto;
+    homekit_aplicar_json(novo);
+    _exit(1);
   }
-  if (ponto == ANTES_DA_LIMPEZA) {
-    assert(homekit_aplicar_json(kit) == HK_OK);
-    assert(homekit_aplicar_json(novo) == HK_OK);
+  int status;
+  assert(waitpid(filho, &status, 0) == filho);
+  assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+  recarregarPerfil();
+  verificarGravacao(ponto == APOS_RESERVAS);
+  verificarLimpeza();
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  assert(homekit_aplicar_json(novo) == HK_OK);
+  puts("homekit_app: perfil consistente apos SIGKILL durante a gravacao em lote");
+}
+
+static void concorrerEntreProcessos(int ponto) {
+  prepararGravacao();
+  assert(dados_gravar("sentinela.txt", "original"));
+  pid_t dono = fork();
+  assert(dono >= 0);
+  if (dono == 0) {
+    alarm(10);
+    interromperEm = ponto;
+    _exit(homekit_aplicar_json(novo));
   }
-  puts("homekit_app: perfil consistente apos interrupcao da gravacao em lote");
+  int statusDono;
+  assert(waitpid(dono, &statusDono, WUNTRACED) == dono);
+  assert(WIFSTOPPED(statusDono) && WSTOPSIG(statusDono) == SIGSTOP);
+
+  pid_t concorrente = fork();
+  if (concorrente == 0) {
+    alarm(5);
+    dados_iniciar(NULL);
+    const DadosGravacao lote[] = { { "sentinela.txt", "substituto" }, { "extra.txt", "extra" } };
+    int gravouLote = dados_gravar_lote(lote, 2);
+    int gravou = dados_gravar("sentinela.txt", "substituto");
+    char *leitura = dados_ler("sentinela.txt");
+    int leu = leitura != NULL;
+    free(leitura);
+    int apagou = dados_apagar("sentinela.txt");
+    _exit(gravouLote || gravou || leu || apagou);
+  }
+  int statusConcorrente;
+  pid_t terminou = concorrente > 0 ? waitpid(concorrente, &statusConcorrente, 0) : -1;
+  int diarioIntacto = existeNoPerfil(ponto == DIARIO_TEMPORARIO ? ".dados-lote.tmp" : ".dados-lote.pend");
+  int reservasIntactas = reservasDoKitPresentes();
+  assert(kill(dono, SIGCONT) == 0);
+  assert(waitpid(dono, &statusDono, 0) == dono);
+  if (!diarioIntacto && WIFEXITED(statusDono))
+    fprintf(stderr, "homekit_app: diario perdido, dono retornou %d, reservas orfas: %d\n",
+            WEXITSTATUS(statusDono), reservasDoKitPresentes());
+  assert(diarioIntacto);
+  assert(ponto != RESERVAS_ATIVAS || reservasIntactas);
+  assert(terminou > 0 && terminou == concorrente && WIFEXITED(statusConcorrente) &&
+         WEXITSTATUS(statusConcorrente) == 0);
+  assert(WIFEXITED(statusDono) && WEXITSTATUS(statusDono) == HK_OK);
+  verificarLimpeza();
+  assert(!existeNoPerfil("extra.txt"));
+  char *leitura = dados_ler("sentinela.txt");
+  assert(leitura && !strcmp(leitura, "original"));
+  free(leitura);
+
+  pid_t seguinte = fork();
+  assert(seguinte >= 0);
+  if (seguinte == 0) {
+    alarm(5);
+    recarregarPerfil();
+    verificarGravacao(0);
+    _exit(homekit_aplicar_json(kit));
+  }
+  esperarInterrupcao(seguinte, HK_OK);
+  verificarLimpeza();
+  const DadosGravacao reservado[] = {
+    { ".dados-lote.lock", "substituto" }, { "extra.txt", "extra" }
+  };
+  assert(!dados_gravar_lote(reservado, 2));
+  assert(!dados_gravar_lote(reservado, 1));
+  assert(!dados_apagar("./.dados-lote.lock"));
+  assert(existeNoPerfil(".dados-lote.lock"));
+  puts("homekit_app: instancia concorrente preserva o lote ativo e a proxima importa normalmente");
 }
 
 static void interromperPublicacaoParcial(void) {
@@ -567,6 +662,9 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "interromper-reserva")) interromperGravacao(APOS_RESERVAS);
   else if (argc == 2 && !strcmp(argv[1], "interromper-limpeza")) interromperGravacao(ANTES_DA_LIMPEZA);
   else if (argc == 2 && !strcmp(argv[1], "interromper-publicacao")) interromperPublicacaoParcial();
+  else if (argc == 2 && !strcmp(argv[1], "concorrer-diario")) concorrerEntreProcessos(DIARIO_PUBLICADO);
+  else if (argc == 2 && !strcmp(argv[1], "concorrer-diario-tmp")) concorrerEntreProcessos(DIARIO_TEMPORARIO);
+  else if (argc == 2 && !strcmp(argv[1], "concorrer-reservas")) concorrerEntreProcessos(RESERVAS_ATIVAS);
   else if (argc == 2 && !strcmp(argv[1], "remover-fileiras-bloqueadas")) removerComFileirasBloqueadas();
   else if (argc == 2 && !strcmp(argv[1], "capacidade")) capacidade();
   else if (argc == 2 && !strcmp(argv[1], "concorrencia")) concorrencia();
