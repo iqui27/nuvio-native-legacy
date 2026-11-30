@@ -140,12 +140,18 @@ int main(int argc,char **argv) {
   valor[AJ_LEG_ESTILO_LIGADO]=valorPadrao[AJ_LEG_ESTILO_LIGADO];
   // Tour links open locally collapsed advanced rows and route hidden dependent
   // settings through the same authorization sheet as the guide.
-  { int i, noite=-1, pausa=-1, sec=uxSecaoDe(AJ_MODO_NOITE);
+  { int i, noite=-1, pausa=-1, sec=uxSecaoDe(AJ_MODO_NOITE), mais=-1;
+    if(sec>=0&&sec<nSecoes) mais=maisItem[sec];
     for(i=0;i<tourN();i++) {
       if(tourOp(i)==AJ_MODO_NOITE) noite=i;
       if(tourOp(i)==AJ_PAUSA_AMBIENTE) pausa=i;
     }
     valor[AJ_AVANCADAS]=1; maisAberto[sec]=0; tourAberto=1;
+    triSubmenu=-1;
+    expect(mais>=0, "playback section has a More options row");
+    expect(maisContar(sec,NULL,0)>0, "playback section contains advanced settings");
+    expect(mais>=0 && visivel(mais), "More options remains visible when Advanced is off");
+    expect(mais>=0 && focavel(mais), "More options remains focusable when Advanced is off");
     tourOnde(noite); tourAtualizar(0);
     expect(noite>=0 && focoOp==AJ_MODO_NOITE && maisAberto[sec] && !lig(AJ_AVANCADAS),
            "tour opens the collapsed advanced playback row");
@@ -154,6 +160,15 @@ int main(int argc,char **argv) {
     expect(pausa>=0 && triBuscaAuthOp==AJ_PAUSA_AMBIENTE,
            "tour routes hidden pause setting through authorization");
     triBuscaAuthOp=-1;
+    tourAberto=1; tourLigar(pausa); tourAtualizar(0);
+    expect(triBuscaAuthOp==AJ_PAUSA_AMBIENTE && triBuscaAuthSub==TRI_BUSCA_SUB_EDITOR,
+           "tour keeps the edit action through pause authorization");
+    triBuscaAutorizarExecutar();
+    expect(lig(AJ_PAUSA_OVERLAY) && uxEditor==1 && uxOp==AJ_PAUSA_AMBIENTE,
+           "pause authorization opens the requested editor");
+    uxCancelar();
+    valor[AJ_AVANCADAS]=valorPadrao[AJ_AVANCADAS];
+    valor[AJ_PAUSA_OVERLAY]=valorPadrao[AJ_PAUSA_OVERLAY];
   }
   // The compact blade choice editor fits unclipped; Wave 3 inline slider shows inline hint;
   // blade number editor (from Dif route, uxIndice=1) shows "salvo:" unclipped.

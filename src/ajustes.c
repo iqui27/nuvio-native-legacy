@@ -3329,6 +3329,7 @@ static int guiaDoIndice;   // o guia foi aberto por um cartao da grade: Voltar v
 static int uxChipLinha[3];
 static int uxUltimoItem[AJ_MAX_SECOES];
 static int uxAbrirOp = -1, uxAbrirSubacao, uxPediuBusca, uxVeioBusca, uxRetornarOp = -1;
+enum { TRI_BUSCA_SUB_NADA, TRI_BUSCA_SUB_TESTE, TRI_BUSCA_SUB_SERVIDOR, TRI_BUSCA_SUB_EDITOR };
 static int triBuscaAuthOp = -1, triBuscaAuthSub = 0, triBuscaAuthFoco = 0;
 static int triSheetModo = 0, triSheetOp = -1, triSheetFoco = 0;
 static int triSegOp = -1, triSegPerfil = -1, triSegRota = -1, triSegDisparou = 0, triSegConsumirUp = 0;
@@ -12147,12 +12148,16 @@ static void triBuscaAutorizarExecutar(void) {
     if ((ehInterruptor(p) || OPCOES[p].valores == V_LIGA_AUTO) && !lig(p)) definirValorDireto(p, 0);
   }
   focarOpcao(op);
-  if (sub == 1 && debIdx(op) >= 0) {
+  if (sub == TRI_BUSCA_SUB_TESTE && debIdx(op) >= 0) {
     if (debrid_origem(DEB_SERV[debIdx(op)]) > 0) adTesteIniciar(debServicoDeOp(op));
     else addonguia_abrir(AG_CONECTAR, 0, NULL);
-  } else if (sub == 2 && (op == AJ_JF_ENTRAR || op == AJ_EM_ENTRAR || op == AJ_PX_ENTRAR)) {
+  } else if (sub == TRI_BUSCA_SUB_SERVIDOR &&
+             (op == AJ_JF_ENTRAR || op == AJ_EM_ENTRAR || op == AJ_PX_ENTRAR)) {
     int con = op == AJ_JF_ENTRAR ? jellyfin_conectado() : op == AJ_EM_ENTRAR ? emby_conectado() : plex_conectado();
     if (con) { triSheetModo = 3; triSheetOp = op; triSheetFoco = 0; }
+  } else if (sub == TRI_BUSCA_SUB_EDITOR) {
+    if (op == AJ_PERFIL_ATIVO) pfAbrir();
+    else uxAbrirEditor(op);
   }
 }
 static int triBuscaAuthEvento(SDL_Keycode k) {
