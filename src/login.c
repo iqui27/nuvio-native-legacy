@@ -15,33 +15,47 @@
 #include "botoes.h"
 #include "plrui.h"
 #include "parearrede.h"
+#include "tex_cache.h"
 #include <SDL2/SDL_image.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+// LOGIN [spec] (Fluxo 00, Lote 1). Tres modos — sem servidor, QR e e-mail —
+// num CARTAO CENTRAL DE VIDRO sobre o fundo de veus em repouso (desenharArte/desenharVeus). A geometria e
+// a das pranchas do Pencil (j97lS, l0neOt, P4iOpp e variantes); o que nao e
+// token mora aqui, uma vez, com o id da prancha de onde foi medido.
+//
 // O QR e o caminho principal, e nao por gosto. MEDIDO na resposta do servidor:
 // o codigo tem 32 digitos hexadecimais e a URL ~63 caracteres. Ninguem
 // transcreve isso da TV para o celular sem errar — sem QR, esta tela nao
 // funciona.
-#define LG_QR_LADO       440.0f
-#define LG_BLOCO_W      lgBlocoW()
-#define LG_PILL_W        360.0f
-#define LG_PILL_H         76.0f
-#define LG_EMAIL_PILL_W  560.0f
-#define LG_CAMPO_W       760.0f
-#define LG_CAMPO_H        88.0f
-#define LG_MOSTRAR_W     150.0f
-static float lgBlocoW(void) {
-#ifdef NV_TOUCH_UI
-  if (NV_TELA_H > NV_TELA_W) return NV_TELA_W - 2.0f * NV_MARGEM_X;
-#endif
-  return 1100.0f;
-}
+#define LG_CARTAO_W        834.0f   // j97lS, P4iOpp, TGcJ5: cartao estreito
+#define LG_CARTAO_QR_W    1440.0f   // l0neOt, FcGTH, iRxk3: QR + coluna remota
+#define LG_COL_QR_W        520.0f   // l0neOt: coluna do QR (pilula do e-mail)
+#define LG_QR_MOLDURA      380.0f   // l0neOt: papel branco do QR
+#define LG_NOVO_W          320.0f   // l0neOt: pilula "New code"
+#define LG_CTA_H            64.0f   // todas: pilulas de acao
+#define LG_CAMPO_H          72.0f   // P4iOpp: caixa do campo
+#define LG_MOSTRAR_H        48.0f   // BcLyM: "Show" dentro da senha
+#define LG_CIRCULO          88.0f   // zUuc6: circulo do icone de estado
+#define LG_ICONE_ESTADO     40.0f
+#define LG_ICONE_CTA        24.0f
+#define LG_LOGO             64.0f   // logo 64x64 em (64,52)
+#define LG_LOGO_X           64.0f
+#define LG_LOGO_Y           52.0f
 
-static float animBotao;
-static float pulso;
+#define LG_TXT(P) txt_papel(NV_TXT_##P##_SIZE, NV_TXT_##P##_WEIGHT)
+// LINE-HEIGHT "AUTO" DO PENCIL: os textos de uma linha das pranchas (kicker,
+// titulo, subtitulo, rotulos) nao trazem lineHeight; a caixa e a da propria
+// fonte, Inter (ascender 0,96875 + descender 0,2421875 do em). Metrica da
+// fonte, nao um espaco: os $leading-flow00-* ficam com os paragrafos.
+#define LG_LEAD_AUTO 1.2109375f
+#define LG_CAIXA(P, lead) ((float)NV_TXT_##P##_SIZE * (lead))
+#define LG_PAD  ((float)NV_SP_TV_SAFE)
+#define LG_GAP  ((float)NV_SP_COLUMNS)
 
 // LOGIN POR E-MAIL E SENHA (#216). O QR continua sendo o caminho da TV; o
 // e-mail entra como opcao ao lado dele, para quem esta num celular/tablet
@@ -50,13 +64,26 @@ static float pulso;
 // do sistema e na TV oferece a grade, o ditado e o celular.
 enum { LG_QR = 0, LG_EMAIL };
 enum { LE_EMAIL = 0, LE_SENHA, LE_MOSTRAR, LE_ENTRAR, LE_QR, LE_N };
+// Os alvos da camada do QR, pelo NOME (o indice e o do ponteiro).
+enum { QF_EMAIL = 0, QF_NOVO, QF_RETRY, QF_SAIR, QF_N };
+// O que a camada do QR mostra agora (uma prancha por vista).
+typedef enum {
+  LV_SEM_SERVIDOR = 0, LV_PEDINDO, LV_AGUARDANDO, LV_TROCANDO, LV_PRONTO,
+  LV_ERRO_REDE, LV_EXPIRADO
+} LgVista;
+
 static int modo, foco, focoQr;
+static int vistaAnt = -1;
 static int campoAberto = -1;
 static char email[TECLADO_LONGO + 1], senha[TECLADO_LONGO + 1];
 static char aviso[160];          // erro local ("preencha..."), traduzido no desenho
-static float animFoco[LE_N], animFocoQr[2];
+static float animFoco[LE_N], animFocoQr[QF_N];
 static int esperando;            // pedido de e-mail saiu, resposta ainda nao veio
+static int mostrarErroEmail;     // a resposta voltou com erro nesta visita ao formulario
 static int senhaVisivel;         // "Mostrar" na senha (campo e modal)
+static int saiu;                 // Exit sem servidor: sai UMA vez
+static float pulso;
+static AnimBorda bordaH, bordaV;
 
 // O e-mail: minusculas (o servidor compara sem caixa), digitos e o que um
 // endereco usa. A senha: todo ASCII imprimivel, com espaco — e a senha que a
@@ -68,39 +95,165 @@ static const char *ALFA_SENHA =
 
 static void apagarTexto(char *p, size_t n) { volatile char *v = p; while (n--) *v++ = 0; }
 
-// Quantos botoes a tela do QR tem agora: "Tentar de novo" so existe no erro.
-static int qrTemRetry(void) {
-  SesEstado st = sessao_estado();
-  return st == SES_ERRO || st == SES_DESLOGADO;
+// ESTADO INJETADO (so com AJUSTES_TESTE): o harness tests/fluxo00_lote1_shot.c
+// desenha pela funcao de producao os estados que o servidor real nao reproduz
+// sob demanda. Fora dos testes, LG_T e so a chamada real.
+#ifdef AJUSTES_TESTE
+static LoginTeste lgT;
+static int lgTAtivo, lgTSaidas, lgTPedidosNovo, lgTPedidosQr, lgTPedidosEmail, lgTCancelados, lgTUiEmail, lgTUiQr;
+#define LG_T(campo, real) (lgTAtivo ? (lgT.campo) : (real))
+#else
+#define LG_T(campo, real) (real)
+#endif
+
+static SesEstado lgEstado(void) { return LG_T(estado, sessao_estado()); }
+static int lgNuvem(void) { return LG_T(nuvem, nuvem_pronta()); }
+static const char *lgUrl(void) { return LG_T(url, sessao_url_login()); }
+static SesQrMotivo lgMotivo(void) { return LG_T(motivo, sessao_qr_motivo()); }
+static int lgExpirou(void) {
+  SesQrMotivo m = lgMotivo();
+  return m == SES_QR_EXPIRADO_LOCAL || m == SES_QR_EXPIRADO_REMOTO;
 }
-// CODIGO DE 6 DIGITOS: a coluna a direita do QR so existe em paisagem e com
-// espaco (em retrato a propria pessoa ja digita).
-#define LG_AJUDA_X ((NV_TELA_W + LG_QR_LADO) * 0.5f + 16.0f + 72.0f)
-static int codigoAjudaCabe(void) {
-  return NV_TELA_H <= NV_TELA_W && NV_TELA_W - NV_MARGEM_X - LG_AJUDA_X >= 360.0f;
+static const char *lgCodigo(void) { return LG_T(codigo, parear_rede_codigo()); }
+static const char *lgPagina(void) { return LG_T(pagina, parear_rede_pagina()); }
+static int lgRedeFalhou(void) { return LG_T(codigoFalhou, parear_rede_falhou()); }
+static const char *lgErroEmail(void) { return LG_T(erroEmail, sessao_erro_email()); }
+static SesEmailErro lgClasse(void) { return LG_T(classe, sessao_erro_email_classe()); }
+static int lgLogada(void) { return LG_T(estado == SES_LOGADO, sessao_logada()); }
+
+static void lgComecar(void) {
+#ifdef AJUSTES_TESTE
+  if (lgTAtivo) { lgTPedidosQr++; return; }
+#endif
+  sessao_login_comecar();
 }
+static int lgRenovar(void) {
+#ifdef AJUSTES_TESTE
+  if (lgTAtivo) { lgTPedidosNovo++; return 1; }
+#endif
+  return parear_rede_renovar();
+}
+static void lgEnviarEmail(const char *e, const char *s) {
+#ifdef AJUSTES_TESTE
+  if (lgTAtivo) { lgTPedidosEmail++; lgT.estado = SES_EMAIL; lgT.erroEmail = ""; lgT.classe = SES_EMAIL_ERRO_NENHUM; return; }
+#endif
+  sessao_login_email(e, s);
+}
+// QR -> formulario e formulario -> QR: a sessao encerra a tentativa QR e o
+// codigo remoto (parear) da tentativa velha e esquecido (geracao nova la).
+static void lgUiEmail(void) {
+#ifdef AJUSTES_TESTE
+  if (lgTAtivo) { lgTUiEmail++; return; }
+#endif
+  sessao_login_ui_email();
+  parear_rede_esquecer();
+}
+static void lgUiQr(void) {
+#ifdef AJUSTES_TESTE
+  if (lgTAtivo) { lgTUiQr++; return; }
+#endif
+  parear_rede_esquecer();
+  sessao_login_ui_qr();
+}
+static void lgCancelarEmail(void) {
+#ifdef AJUSTES_TESTE
+  if (lgTAtivo) { lgTCancelados++; if (lgT.estado == SES_EMAIL) lgT.estado = SES_DESLOGADO; return; }
+#endif
+  sessao_login_email_cancelar();
+}
+
+// A COLUNA REMOTA (codigo de 6 digitos) so existe em paisagem e com espaco
+// para ela ao lado da coluna do QR (em retrato a propria pessoa ja digita). O
+// cartao largo encolhe ate a margem segura; a coluna direita precisa de
+// LG_COL_DIR_MIN. Em 1920x1080 nada muda; 1500x1080 volta a ter o codigo.
+#define LG_COL_DIR_MIN 360.0f
+#define LG_COL_DIR_X (LG_COL_QR_W + 2.0f * (float)NV_SP_FLOW00_QR_COLUMNS + (float)NV_BORDER_FLOW00_HAIRLINE)
+static float lgCartaoLargoW(float telaW) {
+  float w = telaW - 2.0f * LG_PAD;
+  return w < LG_CARTAO_QR_W ? w : LG_CARTAO_QR_W;
+}
+static int lgColunaCabe(float telaW, float telaH) {
+  return telaH <= telaW && lgCartaoLargoW(telaW) - 2.0f * LG_PAD - LG_COL_DIR_X >= LG_COL_DIR_MIN;
+}
+static int colunaCabe(void) {
+#ifdef AJUSTES_TESTE
+  if (lgTAtivo && lgT.semColuna) return 0;
+#endif
+  return lgColunaCabe((float)NV_TELA_W, (float)NV_TELA_H);
+}
+
+// RESOLUCAO DO QR: a URL vira simbolo UMA vez por URL, fora do desenho. Alvos,
+// foco e o desenho (papel ou placa gn4Wi) leem a mesma resposta; uma URL que
+// nao cabe na versao 6 nunca deixa um New code fantasma navegavel.
+static struct { char url[512]; int longa, ok, pronto; Qr q; } lgQr;
+static void qrResolver(void) {
+  const char *u = lgUrl() ? lgUrl() : "";
+  int longa = strlen(u) >= sizeof lgQr.url;
+  if (lgQr.pronto && longa == lgQr.longa && !strncmp(lgQr.url, u, sizeof lgQr.url - 1)) return;
+  lgQr.pronto = 1;
+  lgQr.longa = longa;
+  snprintf(lgQr.url, sizeof lgQr.url, "%s", u);
+  lgQr.ok = u[0] && !longa && qr_gerar(&lgQr.q, u);
+  if (!lgQr.ok) {
+    lgQr.q.lado = 0;
+    if (u[0]) printf("[login] stage=qr class=capacity\n");
+  }
+}
+static int qrOk(void) { return lgQr.ok; }
 // 0 = ocioso, 1 = aguardando codigo novo, 2 = falhou ou esgotou o tempo.
 static int renovando;
 static Uint32 renovandoDesde;
-// O botao "Novo codigo" (indice 1 na tela do QR, a direita): com o codigo na
-// tela, ou logo depois de pedir um novo.
 static int qrTemNovo(void) {
-  if (sessao_estado() != SES_AGUARDANDO || !codigoAjudaCabe() || !parear_rede_pagina()[0]) return 0;
-  return parear_rede_codigo()[0] || renovando;
+  if (lgEstado() != SES_AGUARDANDO || !qrOk() || !colunaCabe() || !lgPagina()[0]) return 0;
+  return lgCodigo()[0] || renovando;
 }
-static int qrN(void) { return nuvem_pronta() ? (qrTemRetry() || qrTemNovo() ? 2 : 1) : 0; }
-// Indice do botao "e-mail" na tela do QR.
-static int qrEmail(void) { return qrTemRetry() ? 1 : 0; }
+
+static LgVista vista(void) {
+  if (!lgNuvem()) return LV_SEM_SERVIDOR;
+  switch (lgEstado()) {
+    case SES_PEDINDO: return LV_PEDINDO;
+    case SES_AGUARDANDO: return LV_AGUARDANDO;
+    case SES_TROCANDO: return LV_TROCANDO;
+    case SES_LOGADO: return LV_PRONTO;
+    case SES_EMAIL: return LV_PEDINDO;
+    case SES_ERRO: return lgExpirou() ? LV_EXPIRADO : LV_ERRO_REDE;
+    default: return LV_ERRO_REDE;
+  }
+}
+
+// Foco de entrada de cada vista: o e-mail onde o QR esta (ou vai estar), o
+// "Tentar de novo" nos erros (mesmo vindo do "Novo codigo"), o Sair sem
+// servidor, e nenhum nas transicoes.
+static int focoInicial(LgVista v) {
+  switch (v) {
+    case LV_SEM_SERVIDOR: return QF_SAIR;
+    case LV_ERRO_REDE: case LV_EXPIRADO: return QF_RETRY;
+    case LV_TROCANDO: case LV_PRONTO: return -1;
+    default: return QF_EMAIL;
+  }
+}
+static int alvoExiste(int alvo) {
+  LgVista v = vista();
+  switch (alvo) {
+    case QF_EMAIL: return v == LV_PEDINDO || v == LV_AGUARDANDO || v == LV_ERRO_REDE || v == LV_EXPIRADO;
+    case QF_NOVO: return v == LV_AGUARDANDO && qrTemNovo();
+    case QF_RETRY: return v == LV_ERRO_REDE || v == LV_EXPIRADO;
+    case QF_SAIR: return v == LV_SEM_SERVIDOR;
+    default: return 0;
+  }
+}
 
 static void abrirEmail(void) {
   modo = LG_EMAIL; foco = email[0] ? LE_SENHA : LE_EMAIL; aviso[0] = 0;
+  mostrarErroEmail = 0; renovando = 0;
+  lgUiEmail();
 }
 static void voltarQr(void) {
-  modo = LG_QR; focoQr = 0; aviso[0] = 0;
+  modo = LG_QR; vistaAnt = -1; aviso[0] = 0; mostrarErroEmail = 0; esperando = 0;
   apagarTexto(senha, sizeof senha);
-  if (!sessao_logada() && sessao_estado() != SES_AGUARDANDO &&
-      sessao_estado() != SES_PEDINDO && sessao_estado() != SES_EMAIL)
-    sessao_login_comecar();
+  renovando = 0;
+  lgQr.pronto = 0;
+  if (!lgLogada()) lgUiQr();
 }
 static void abrirCampo(int c) {
   campoAberto = c;
@@ -116,15 +269,21 @@ static void abrirCampo(int c) {
   }
 }
 static void enviar(void) {
-  if (sessao_estado() == SES_EMAIL) return;
+  if (lgEstado() == SES_EMAIL) return;
   if (!email[0] || !senha[0]) {
     snprintf(aviso, sizeof aviso, "%s", "Preencha o e-mail e a senha.");
     foco = email[0] ? LE_SENHA : LE_EMAIL;
+    mostrarErroEmail = 0;
     return;
   }
   aviso[0] = 0;
-  sessao_login_email(email, senha);
-  esperando = sessao_estado() == SES_EMAIL;
+  mostrarErroEmail = 0;
+  // O envio fica registrado ANTES de sair: uma conclusao imediata (sem
+  // servidor, recusa sincrona, fio que responde antes do proximo quadro) e
+  // consumida uma vez em login_atualizar, com erro e foco. Back/voltarQr zera
+  // a bandeira, entao tentativa cancelada nunca volta a ser lida.
+  esperando = 1;
+  lgEnviarEmail(email, senha);
   // A senha sai da memoria da tela ja: errada, a pessoa digita de novo.
   apagarTexto(senha, sizeof senha);
 }
@@ -137,36 +296,73 @@ static void okEmail(void) {
   }
 }
 
+// SAIR SEM SERVIDOR: o mesmo SDL_QUIT do sistema, uma vez so (OK e Back
+// repetidos nao empilham pedidos).
+static void sairApp(void) {
+  SDL_Event q;
+  if (saiu) return;
+  saiu = 1;
+#ifdef AJUSTES_TESTE
+  if (lgTAtivo) { lgTSaidas++; return; }
+#endif
+  memset(&q, 0, sizeof q);
+  q.type = SDL_QUIT;
+  SDL_PushEvent(&q);
+}
+
 // Ponteiro e dedo: o alvo poe o foco; o OK (do ponteiro) faz o resto.
-static void ptFocoEmail(int i, int b) { (void)b; if (modo == LG_EMAIL) foco = i; }
-static void ptFocoQr(int i, int b) { (void)b; if (modo == LG_QR) focoQr = i; }
+static void ptFocoEmail(int i, int b) {
+  (void)b;
+  if (modo == LG_EMAIL && lgEstado() != SES_EMAIL) foco = i;
+}
+static void ptFocoQr(int i, int b) { (void)b; if (modo == LG_QR && alvoExiste(i)) focoQr = i; }
 
 static GLuint texQr;
 static char   qrDe[512];
 
-// FUNDO (1.7.2): a arte das listras, a mesma familia do splash. A abertura
-// dissolve o logo por cima dela (abertura_fundo_fica), entao a tela de login
-// nasce do splash sem corte. 1280x720 ampliada: e fundo, nao precisa de mais.
-// Carregada no primeiro desenho e solta ao entrar (login_soltar).
-static char   fundoCam[600];
-static GLuint texFundo;
-static int    tentouFundo;
+// FUNDO LEGADO (1.7.2): a arte das listras, a mesma familia do splash. O login
+// [spec] nao a usa mais; a escolha de perfil com o mural desligado ainda pinta
+// este arquivo (perfilsel.c), por isso a API fica.
+// FUNDO [spec] EM REPOUSO: a arte dos veus parados (camada "Background image
+// cover" das pranchas j97lS/l0neOt/P4iOpp), o halo neutro e a vinheta radial.
+// O shader animado (T1) e do Lote 6.
+typedef struct { char cam[600]; GLuint tex; int tentou, w, h; } LgArte;
+static LgArte fundoLegado, fundoVeus;
+// MARCA DA ENTRADA (OA8yI): o quadro 64x64 inteiro, com o glifo ja na posicao
+// da prancha (~40x44,6 em 13,3/9,7). So no logo padrao; o icone de apoiador e o
+// logo Classico escolhidos em Ajustes continuam vencendo (logoapp_marca).
+static char logoEntrada[600];
 
 void login_recursos(const char *dirArte) {
-  snprintf(fundoCam, sizeof fundoCam, "%s/marcas/login-fundo.jpg", dirArte ? dirArte : ".");
+  snprintf(fundoLegado.cam, sizeof fundoLegado.cam, "%s/marcas/login-fundo.jpg", dirArte ? dirArte : ".");
+  snprintf(fundoVeus.cam, sizeof fundoVeus.cam, "%s/marcas/login-veus.jpg", dirArte ? dirArte : ".");
+  snprintf(logoEntrada, sizeof logoEntrada, "%s/marcas/login-logo.png", dirArte ? dirArte : ".");
 }
 
-static void carregarFundo(void) {
+static void desenharLogo(void) {
+  GfxRect r = { LG_LOGO_X, LG_LOGO_Y, LG_LOGO, LG_LOGO };
+  GLuint t;
+  if (iconeapp_atual() != 0 || logoapp_atual() != LOGO_NOVO || !logoEntrada[0]) {
+    logoapp_marca(r, 1.0f);
+    return;
+  }
+  t = tex_obter_larg(logoEntrada, r.w);
+  if (!t) return;
+  gfx_tex_aspect_atual = 0.0f;
+  gfx_rect(r, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, 1.0f);
+}
+
+static void carregarArte(LgArte *a) {
   SDL_Surface *s, *c;
-  tentouFundo = 1;
-  if (!fundoCam[0]) return;
-  s = IMG_Load(fundoCam);
-  if (!s) { printf("[login] sem o fundo (%s)\n", fundoCam); return; }
+  a->tentou = 1;
+  if (!a->cam[0]) return;
+  s = IMG_Load(a->cam);
+  if (!s) { printf("[login] sem o fundo (%s)\n", a->cam); return; }
   c = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ABGR8888, 0);   // RGBA em bytes
   SDL_FreeSurface(s);
   if (!c) return;
-  glGenTextures(1, &texFundo);
-  glBindTexture(GL_TEXTURE_2D, texFundo);
+  glGenTextures(1, &a->tex);
+  glBindTexture(GL_TEXTURE_2D, a->tex);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, c->w, c->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, c->pixels);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -174,45 +370,176 @@ static void carregarFundo(void) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   gfx_tex_esquecer(0);   // o gfx guarda a ultima textura ligada
+  a->w = c->w; a->h = c->h;
   SDL_FreeSurface(c);
 }
 
+static void soltarArte(LgArte *a) {
+  if (a->tex) { gfx_tex_esquecer(a->tex); glDeleteTextures(1, &a->tex); a->tex = 0; }
+  a->tentou = 0;
+}
+
 int login_fundo_desenhar(float alfa) {
-  if (!tentouFundo) carregarFundo();
-  if (!texFundo) return 0;
+  if (!fundoLegado.tentou) carregarArte(&fundoLegado);
+  if (!fundoLegado.tex) return 0;
   gfx_tex_aspect_atual = 0.0f;
-  gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, texFundo, GFX_TEXTO,
+  gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, fundoLegado.tex, GFX_TEXTO,
            0, 0, 0, 0.0f, 1, 1, 1, alfa);
   return 1;
 }
 
+// Halo: elipse LG_HALO x LG_HALO em (LG_HALO_X, LG_HALO_Y), $glass-fg-32 com
+// opacidade 0.12 e blur 180. A mancha do GFX_SOMBRA cresce o blur para fora e
+// cai em 2x o blur, de modo que a borda da elipse fica na meia queda.
+#define LG_HALO       800.0f
+#define LG_HALO_X     560.0f
+#define LG_HALO_Y     140.0f
+#define LG_HALO_BLUR  180.0f
+#define LG_HALO_OPAC  0.12f
+#define LG_VINHETA_ABRE 0.35f
+
+// O fundo sai em duas metades: a arte nitida primeiro; o halo e a vinheta so
+// depois do backdrop desfocado do cartao (cartao()), por cima dos dois, como
+// as camadas da prancha ficam por baixo do vidro.
+static int veusFeitos;
+static void desenharArte(void) {
+  veusFeitos = 0;
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 1.0f);
+  if (!fundoVeus.tentou) carregarArte(&fundoVeus);
+  if (fundoVeus.tex && fundoVeus.w > 0 && fundoVeus.h > 0) {
+    float esc = fmaxf((float)NV_TELA_W / fundoVeus.w, (float)NV_TELA_H / fundoVeus.h);
+    float w = fundoVeus.w * esc, h = fundoVeus.h * esc;
+    gfx_tex_aspect_atual = 0.0f;
+    gfx_rect((GfxRect){ (NV_TELA_W - w) * 0.5f, (NV_TELA_H - h) * 0.5f, w, h }, fundoVeus.tex,
+             GFX_SNAP, 0, 0, 0, 0.0f, 1, 1, 1, 1.0f);
+  }
+}
+static void desenharVeus(void) {
+  if (veusFeitos) return;
+  veusFeitos = 1;
+  gfx_rect((GfxRect){ LG_HALO_X - LG_HALO_BLUR, LG_HALO_Y - LG_HALO_BLUR,
+                      LG_HALO + 2.0f * LG_HALO_BLUR, LG_HALO + 2.0f * LG_HALO_BLUR },
+           0, GFX_SOMBRA, 1.0f, 2.0f * LG_HALO_BLUR, 0, 0.5f,
+           GFX_TOK_RGB(NV_C_GLASS_FG_32), GFX_TOK_A(NV_C_GLASS_FG_32) * LG_HALO_OPAC);
+  gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_VINHETA, 0, LG_VINHETA_ABRE, 1.0f, 0.0f,
+           GFX_TOK_RGB(NV_C_FLOW00_VIGNETTE_EDGE), GFX_TOK_A(NV_C_FLOW00_VIGNETTE_EDGE));
+}
+
 void login_soltar(void) {
-  if (texFundo) { gfx_tex_esquecer(texFundo); glDeleteTextures(1, &texFundo); texFundo = 0; }
-  tentouFundo = 0;
-}   // conteudo ja desenhado, para nao refazer por quadro
+  soltarArte(&fundoLegado);
+  soltarArte(&fundoVeus);
+}
 
 // Sobe o simbolo como textura em vez de desenhar um retangulo por modulo: a
 // versao 4 tem 33x33 = 1089 modulos, e mil chamadas de desenho por quadro
-// custam mais que a tela inteira.
-static void gerarTexQr(const char *texto) {
-  if (!texto || !texto[0]) return;
-  if (!strcmp(qrDe, texto) && texQr) return;
-  if (!qr_textura(&texQr, texto)) { printf("[login] stage=qr class=capacity\n"); return; }
-  snprintf(qrDe, sizeof qrDe, "%s", texto);
+// custam mais que a tela inteira. 1 quando a textura e a DESTA url (um QR
+// antigo nunca fica na tela depois de uma falha de capacidade).
+static int gerarTexQr(void) {
+  if (!qrOk()) return 0;
+  if (texQr && !strcmp(qrDe, lgQr.url)) return 1;
+  qrDe[0] = 0;
+  if (!qr_textura_q(&texQr, &lgQr.q)) return 0;
+  snprintf(qrDe, sizeof qrDe, "%s", lgQr.url);
+  return 1;
 }
 
 void login_iniciar(void) {
-  animBotao = 0.0f;
+  int i;
   pulso = 0.0f;
-  modo = LG_QR; foco = LE_EMAIL; focoQr = 0; campoAberto = -1; aviso[0] = 0; esperando = 0;
+  modo = LG_QR; foco = LE_EMAIL; focoQr = QF_EMAIL; vistaAnt = -1; campoAberto = -1;
+  aviso[0] = 0; esperando = 0; mostrarErroEmail = 0; saiu = 0;
   senhaVisivel = 0;
+  for (i = 0; i < LE_N; i++) animFoco[i] = 0.0f;
+  for (i = 0; i < QF_N; i++) animFocoQr[i] = 0.0f;
+  memset(&bordaH, 0, sizeof bordaH); memset(&bordaV, 0, sizeof bordaV);
   apagarTexto(senha, sizeof senha);
   // Pedir o codigo JA, sem esperar o OK: a pessoa que acabou de instalar o app
   // nao tem nada para decidir nesta tela, e um botao "entrar" antes do codigo
   // so acrescenta um toque e uns segundos de espera depois dele.
+#ifdef AJUSTES_TESTE
+  if (!lgTAtivo)
+#endif
   parear_rede_esquecer();
   renovando = 0;
-  if (!sessao_logada()) sessao_login_comecar();
+  lgQr.pronto = 0;
+  qrResolver();
+  if (!lgLogada() && lgNuvem()) lgComecar();
+}
+
+// A seta sem vizinho nao circula: o alvo focado "bate" na borda (AnimBorda,
+// motion T8) e volta. Sem movimento reduzido nao ha deslocamento.
+static void bater(SDL_Keycode k) {
+  float a = (float)NV_MOTION_SHAKE_PX;
+  if (k == SDLK_LEFT) anim_borda_bater(&bordaH, -a);
+  else if (k == SDLK_RIGHT) anim_borda_bater(&bordaH, a);
+  else if (k == SDLK_UP) anim_borda_bater(&bordaV, -a);
+  else if (k == SDLK_DOWN) anim_borda_bater(&bordaV, a);
+}
+static int ehSeta(SDL_Keycode k) {
+  return k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT;
+}
+
+static void eventoEmail(SDL_Keycode k, int ok, int voltar) {
+  int novo = foco;
+  if (voltar) {
+    // Back durante "Entrando…": cancela sem resultado tardio e volta ao QR.
+    if (lgEstado() == SES_EMAIL) lgCancelarEmail();
+    voltarQr();
+    return;
+  }
+  if (lgEstado() == SES_EMAIL) return;   // envio em curso: OK e setas bloqueados
+  // Mostrar fica a direita da senha: cima/baixo pulam ele.
+  if (k == SDLK_UP)
+    novo = foco == LE_QR ? LE_ENTRAR : foco == LE_ENTRAR ? LE_SENHA : LE_EMAIL;
+  else if (k == SDLK_DOWN)
+    novo = foco == LE_EMAIL ? LE_SENHA : foco == LE_ENTRAR || foco == LE_QR ? LE_QR : LE_ENTRAR;
+  else if (k == SDLK_RIGHT && foco == LE_SENHA) novo = LE_MOSTRAR;
+  else if (k == SDLK_LEFT && foco == LE_MOSTRAR) novo = LE_SENHA;
+  else if (ok) { okEmail(); return; }
+  if (!ehSeta(k)) return;
+  if (novo == foco) bater(k);
+  foco = novo;
+}
+
+static void eventoQr(SDL_Keycode k, int ok, int voltar) {
+  LgVista v = vista();
+  int novo = focoQr;
+  if (v == LV_SEM_SERVIDOR) {
+    // Sem servidor nao ha o que tentar de novo: o unico alvo e o Sair, e o
+    // Back faz o mesmo.
+    if (ok || voltar) { sairApp(); return; }
+    if (ehSeta(k)) bater(k);
+    return;
+  }
+  if (voltar) return;   // Back no QR nao herda o Sair
+  if (v == LV_TROCANDO || v == LV_PRONTO) return;   // transicao: entrada bloqueada
+  if (!alvoExiste(focoQr)) focoQr = focoInicial(v);
+  if (ehSeta(k)) {
+    if (v == LV_AGUARDANDO && alvoExiste(QF_NOVO)) {
+      // "Novo codigo" mora na coluna da direita, ACIMA da pilula do e-mail:
+      // direita/cima vao para ele, esquerda/baixo voltam.
+      if (focoQr == QF_EMAIL && (k == SDLK_RIGHT || k == SDLK_UP)) novo = QF_NOVO;
+      else if (focoQr == QF_NOVO && (k == SDLK_LEFT || k == SDLK_DOWN)) novo = QF_EMAIL;
+    } else if (v == LV_ERRO_REDE || v == LV_EXPIRADO) {
+      if (focoQr == QF_RETRY && k == SDLK_DOWN) novo = QF_EMAIL;
+      else if (focoQr == QF_EMAIL && k == SDLK_UP) novo = QF_RETRY;
+    }
+    if (novo == focoQr) bater(k);
+    focoQr = novo;
+    return;
+  }
+  if (!ok) return;
+  switch (focoQr) {
+    case QF_EMAIL: abrirEmail(); break;
+    case QF_NOVO:
+      // NOVO CODIGO: quem ditou errado, ou desconfia que o codigo vazou, troca
+      // na hora. Durante a renovacao o OK nao pede outro.
+      if (renovando == 1) break;
+      if (lgRenovar()) { renovando = 1; renovandoDesde = SDL_GetTicks(); }
+      break;
+    case QF_RETRY: lgComecar(); break;
+    default: break;
+  }
 }
 
 void login_evento(const SDL_Event *e) {
@@ -221,62 +548,38 @@ void login_evento(const SDL_Event *e) {
   if (teclado_aberto()) { teclado_evento(e); return; }
   if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
+  // OK RETIDO NUNCA REPETE, em nenhuma camada.
   ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat;
+  if ((k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && e->key.repeat) return;
   voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || e->key.keysym.scancode == NV_SCANCODE_BACK;
-  if (modo == LG_EMAIL) {
-    if (voltar) { voltarQr(); return; }
-    if (sessao_estado() == SES_EMAIL) return;   // esperando o servidor
-    // Mostrar fica a direita da senha: cima/baixo pulam ele.
-    if (k == SDLK_UP)
-      foco = foco == LE_QR ? LE_ENTRAR : foco == LE_ENTRAR ? LE_SENHA : LE_EMAIL;
-    else if (k == SDLK_DOWN)
-      foco = foco == LE_EMAIL ? LE_SENHA : foco == LE_ENTRAR || foco == LE_QR ? LE_QR : LE_ENTRAR;
-    else if (k == SDLK_RIGHT && foco == LE_SENHA) foco = LE_MOSTRAR;
-    else if (k == SDLK_LEFT && foco == LE_MOSTRAR) foco = LE_SENHA;
-    else if (ok) okEmail();
-    return;
-  }
-  // "Novo codigo" mora na coluna da direita, ACIMA da pilula do e-mail:
-  // direita/cima vao para ele, esquerda/baixo voltam.
-  if (qrTemNovo()) {
-    if ((k == SDLK_RIGHT || k == SDLK_UP) && focoQr == 0) { focoQr = 1; return; }
-    if ((k == SDLK_LEFT || k == SDLK_DOWN) && focoQr == 1) { focoQr = 0; return; }
-    if (ok && focoQr == 1) {
-      if (parear_rede_renovar()) {
-        renovando = 1;
-        renovandoDesde = SDL_GetTicks();
-      }
-      return;
-    }
-    if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT) return;
-  }
-  if (k == SDLK_UP && focoQr > 0) focoQr--;
-  else if (k == SDLK_DOWN && focoQr + 1 < qrN()) focoQr++;
-  else if (ok && qrN()) {
-    if (focoQr >= qrN()) focoQr = qrN() - 1;
-    if (focoQr == qrEmail()) { abrirEmail(); return; }
-    // "Tentar de novo". OK so faz sentido quando ha o que refazer. Com o
-    // codigo na tela o unico botao e o do e-mail: reiniciar o fluxo trocaria o
-    // codigo que a pessoa acabou de digitar no celular.
-    if (sessao_estado() == SES_ERRO || sessao_estado() == SES_DESLOGADO)
-      sessao_login_comecar();
-  }
+  if (voltar && e->key.repeat) return;
+  qrResolver();
+  if (modo == LG_EMAIL && lgNuvem()) eventoEmail(k, ok, voltar);
+  else eventoQr(k, ok, voltar);
 }
 
 void login_atualizar(float dt, Uint32 agora) {
   int i, r;
-  sessao_passo((unsigned)agora);
-  // O codigo de 6 digitos so existe enquanto o QR esta na tela; fora disso o
-  // passo recebe "" e esquece o que tinha.
-  parear_rede_passo(sessao_estado() == SES_AGUARDANDO ? sessao_url_login() : "",
-                    ajustes_login_codigo());
-  if (parear_rede_codigo()[0] || sessao_estado() != SES_AGUARDANDO)
+  LgVista v;
+#ifdef AJUSTES_TESTE
+  if (!lgTAtivo)
+#endif
+  {
+    sessao_passo((unsigned)agora);
+    // O codigo de 6 digitos so existe enquanto o QR esta na tela; fora disso o
+    // passo recebe "" e esquece o que tinha.
+    parear_rede_passo(sessao_estado() == SES_AGUARDANDO ? sessao_url_login() : "",
+                      ajustes_login_codigo());
+  }
+  qrResolver();
+  if (lgCodigo()[0] || lgEstado() != SES_AGUARDANDO)
     renovando = 0;
   else if (renovando == 1 &&
-           (parear_rede_falhou() || (int32_t)(agora - renovandoDesde) > 20000))
+           (lgRedeFalhou() || (int32_t)(agora - renovandoDesde) > 20000))
     renovando = 2;
-  animBotao = anim_mola(animBotao, 1.0f, dt, NV_MOLA_FOCO);
   pulso += dt;
+  anim_borda_passo(&bordaH, dt, 0);
+  anim_borda_passo(&bordaV, dt, 0);
   teclado_atualizar(dt, agora);
   r = teclado_resultado();
   if (r != TECLADO_NADA && campoAberto >= 0) {
@@ -284,7 +587,7 @@ void login_atualizar(float dt, Uint32 agora) {
     if (campoAberto == LE_SENHA) senhaVisivel = !teclado_mascarado();
     if (r == TECLADO_PRONTO) {
       // PRONTO/ENTER AVANCA (#216): do e-mail direto para a senha, da senha
-      // para Entrar. So com o controle, sao dois OK a menos.
+      // para Entrar (sem enviar). So com o controle, sao dois OK a menos.
       if (campoAberto == LE_EMAIL) {
         snprintf(email, sizeof email, "%s", teclado_texto());
         foco = LE_SENHA;
@@ -299,249 +602,641 @@ void login_atualizar(float dt, Uint32 agora) {
     campoAberto = -1;
     if (seguir) abrirCampo(LE_SENHA);
   }
-  // Falhou: o foco vai para onde a pessoa conserta.
+  // A resposta voltou: o foco vai para onde a pessoa conserta. Senha errada,
+  // Password; servidor, limite, e-mail nao confirmado e recusa, Sign in.
   // (O estado muda no fio do pedido, entre quadros: por isso a bandeira.)
-  if (esperando && sessao_estado() != SES_EMAIL) {
+  if (esperando && lgEstado() != SES_EMAIL) {
     esperando = 0;
-    if (modo == LG_EMAIL && !sessao_logada()) foco = LE_SENHA;
+    if (modo == LG_EMAIL && !lgLogada()) {
+      mostrarErroEmail = lgErroEmail()[0] != 0;
+      foco = lgClasse() == SES_EMAIL_ERRO_CREDENCIAL ? LE_SENHA : LE_ENTRAR;
+    }
   }
-  if (focoQr >= qrN() && qrN()) focoQr = qrN() - 1;
+  // Ao ENTRAR numa vista o foco vai para o alvo dela; dentro da mesma vista
+  // (renovando, falhou) o foco fica onde estava.
+  v = vista();
+  if ((int)v != vistaAnt) {
+    focoQr = focoInicial(v);
+    vistaAnt = (int)v;
+  }
+  if (focoQr >= 0 && !alvoExiste(focoQr)) focoQr = focoInicial(v);
   for (i = 0; i < LE_N; i++)
-    animFoco[i] = anim_mola(animFoco[i], modo == LG_EMAIL && foco == i && !teclado_aberto() ? 1.0f : 0.0f,
+    animFoco[i] = anim_mola(animFoco[i], modo == LG_EMAIL && foco == i && !teclado_aberto() &&
+                                         lgEstado() != SES_EMAIL ? 1.0f : 0.0f,
                             dt, NV_MOLA_FOCO);
-  for (i = 0; i < 2; i++)
+  for (i = 0; i < QF_N; i++)
     animFocoQr[i] = anim_mola(animFocoQr[i], modo == LG_QR && focoQr == i ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
 }
 
-// Pilula de botao: cheia e clara no foco, vidro discreto fora dele.
-static void pilula(float cx, float y, float w, const char *rot, float k, float alpha,
-                   PonteiroFn focar, int i) {
-  GfxRect pill = { cx - w * 0.5f, y, w, LG_PILL_H };
-  botao_pilula_sem_aro(pill, i18n(rot), NULL, k, 0, 0, alpha);
-  if (focar) ponteiro_alvo(pill.x, pill.y, pill.w, pill.h, focar, NULL, i, 0);
+// ------------------------------------------------------------------ desenho
+
+static void corRet(GfxRect r, float raioPx, unsigned cor, float alpha) {
+  if (r.h <= 0.0f) return;
+  gfx_cor(r, raioPx / r.h, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * alpha);
+}
+static void aro(GfxRect r, float raioPx, unsigned cor, float alpha) {
+  if (r.h <= 0.0f) return;
+  gfx_anel(r, raioPx / r.h, (float)NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * alpha);
 }
 
-static void linhaCentrada(TxtEstilo est, const char *s, int r, int g, int b,
-                          float y, float alpha) {
-  TxtLinha l = txt_linha_corta(est, s, r, g, b, 255, LG_BLOCO_W);
-  txt_desenhar_alpha(l, (NV_TELA_W - l.w) * 0.5f, y, alpha);
+// Uma linha de texto numa caixa de altura `caixa`, centrada ou a esquerda.
+static float linha(TxtEstilo est, float caixa, const char *s, unsigned cor,
+                   float x, float y, float larg, int centrar, float alpha) {
+  TxtLinha l = txt_linha_corta(est, s, GFX_TOK_BYTES(cor), 255, larg);
+  txt_desenhar_alpha(l, centrar ? x + (larg - l.w) * 0.5f : x, y + (caixa - l.h) * 0.5f,
+                     alpha * GFX_TOK_A(cor));
+  return caixa;
 }
-static float tituloLogin(float y) {
-#ifdef NV_TOUCH_UI
-  const char *s = i18n("Entrar na sua conta");
-  if (NV_TELA_H > NV_TELA_W && txt_largura(TXT_TITULO1, s) > LG_BLOCO_W)
-    return txt_bloco_corta(TXT_TITULO1, s, 255, 255, 255,
-                          (NV_TELA_W - LG_BLOCO_W) * 0.5f, y, LG_BLOCO_W,
-                          86.0f, 1.0f, 2) + 42.0f;
-#endif
-  linhaCentrada(TXT_TITULO1, "Entrar na sua conta", 255, 255, 255, y, 1.0f);
-  return 118.0f;
+// Texto que pode quebrar: centrado quando cabe numa linha, a esquerda em ate
+// `max` linhas quando nao cabe. `alpha` 0 so mede.
+static float paragrafo(TxtEstilo est, float lead, const char *s, unsigned cor,
+                       float x, float y, float larg, int centrar, float alpha, int max) {
+  const char *t = i18n(s);
+  if (centrar && txt_largura(est, t) <= larg) {
+    if (alpha > 0.0f) linha(est, lead, t, cor, x, y, larg, 1, alpha);
+    return lead;
+  }
+  return txt_bloco_corta(est, t, GFX_TOK_BYTES(cor), x, y, larg, lead,
+                         alpha * GFX_TOK_A(cor), max);
 }
 
-// Campo da tela de e-mail: rotulo em cima, caixa com o valor (ou pontos).
-static void campo(float y, int i, const char *rotulo, const char *valor, int oculto) {
-  float x = (NV_TELA_W - LG_CAMPO_W) * 0.5f, k = animFoco[i];
-  GfxRect cx = { x, y + 42.0f, LG_CAMPO_W, LG_CAMPO_H };
-  TxtLinha r = txt_linha(TXT_ILHA_NOME, rotulo, 176, 178, 186, 255);
-  txt_desenhar_alpha(r, x + 4.0f, y, 1.0f);
-  gfx_cor(cx,22.0f/cx.h,.141f,.149f,.173f,.92f);
-  plrui_linha_foco(cx, 22.0f, k);
-  ponteiro_alvo(cx.x, y, cx.w, cx.h + 42.0f, ptFocoEmail, NULL, i, 0);
+static float deslocX(int focado) { return focado ? bordaH.x : 0.0f; }
+static float deslocY(int focado) { return focado ? bordaV.x : 0.0f; }
+
+// PILULA DE ACAO (CTA): vidro em repouso; no foco, o acento cheio com a tinta
+// adaptativa ($accent-ink, >= 4,5:1) e o brilho do acento por tras.
+static void cta(GfxRect r, const char *rot, const char *icone, float k, int focado,
+                float alpha, PonteiroFn focar, int alvo) {
+  float ar, ag, ab, iw = icone ? LG_ICONE_CTA + (float)NV_SP_BUTTONS : 0.0f, x;
+  int cr, cg, cb;
+  unsigned tinta = ajustes_tinta_sobre_acento();
+  TxtLinha l;
+  if (focar) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, NULL, alvo, 0);
+  r.x += deslocX(focado); r.y += deslocY(focado);
+  ajustes_acento(&ar, &ag, &ab);
+  if (k > 0.01f) {
+    GfxRect luz = { r.x - r.h * 0.9f, r.y - r.h * 0.9f, r.w + r.h * 1.8f, r.h * 2.8f };
+    gfx_rect(luz, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, ar, ag, ab,
+             GFX_TOK_A(NV_C_ACCENT_GLOW) * k * alpha);
+  }
+  corRet(r, r.h * 0.5f, NV_C_GLASS_CHIP, (1.0f - k) * alpha);
+  if (k > 0.01f) gfx_cor(r, 0.5f, ar, ag, ab, k * alpha);
+  // A cor do texto troca em DEGRAU em 0,5: ela faz parte da chave do cache.
+  if (k >= 0.5f) { cr = (int)((tinta >> 16) & 255u); cg = (int)((tinta >> 8) & 255u); cb = (int)(tinta & 255u); }
+  else { cr = (int)((NV_C_GLASS_FG >> 24) & 255u); cg = (int)((NV_C_GLASS_FG >> 16) & 255u);
+         cb = (int)((NV_C_GLASS_FG >> 8) & 255u); }
+  l = txt_linha_corta(LG_TXT(LABEL), rot, cr, cg, cb, 255, r.w - 2.0f * LG_PAD - iw);
+  x = r.x + (r.w - iw - l.w) * 0.5f;
+  if (icone) {
+    gfx_icone((GfxRect){ x, r.y + (r.h - LG_ICONE_CTA) * 0.5f, LG_ICONE_CTA, LG_ICONE_CTA },
+              icone, cr / 255.0f, cg / 255.0f, cb / 255.0f, alpha);
+    x += iw;
+  }
+  txt_desenhar_alpha(l, x, r.y + (r.h - l.h) * 0.5f, alpha);
+}
+
+// O CARTAO DE VIDRO (Dowc0/b8yM9/i3XWA): sombra externa $flow00-shadow com
+// deslocamento (0, LG_SOMBRA_DY) e blur LG_SOMBRA_BLUR; por cima dela, dentro
+// do cartao, a arte de fundo desfocada ($blur-surface, NV_BLUR_SURFACE: a
+// copia de gfx_desfocado, que em 1920 px tem um texel a cada 20 px e o
+// gaussiano por cima); depois o halo e a vinheta da tela, o miolo $glass-modal
+// e o fio $glass-divider. O $glass-modal (translucido) so existe SOBRE a
+// camada de backdrop: sem ela (efeitos minimos, sem alvo de render, sem arte)
+// o miolo e o fallback solido $glass-solid (DESIGN.md, vidro em fallback).
+#define LG_SOMBRA_DY   24.0f
+#define LG_SOMBRA_BLUR 60.0f
+// 1 = a camada de backdrop desfocado foi desenhada dentro do cartao.
+static int backdropDesfocado(GfxRect c) {
+  GLuint d;
+  if (gfx_efeitos_minimos() || !fundoVeus.tex || fundoVeus.w <= 0 || fundoVeus.h <= 0) return 0;
+  d = gfx_desfocado(fundoVeus.tex, fundoVeus.cam);
+  if (!d) return 0;
+  gfx_tex_aspect_atual = (float)fundoVeus.w / (float)fundoVeus.h;
+  gfx_rect(c, d, GFX_TELA_ARTE, 0, (float)NV_TELA_W / (float)NV_TELA_H, 0, (float)NV_R_ISLAND / c.h,
+           1, 1, 1, 1.0f);
+  gfx_tex_aspect_atual = 0.0f;
+  return 1;
+}
+static void cartao(GfxRect c) {
+  GfxRect s = { c.x - LG_SOMBRA_BLUR, c.y + LG_SOMBRA_DY - LG_SOMBRA_BLUR,
+                c.w + 2.0f * LG_SOMBRA_BLUR, c.h + 2.0f * LG_SOMBRA_BLUR };
+  int vidro;
+  gfx_rect(s, 0, GFX_SOMBRA, 1.0f, 2.0f * LG_SOMBRA_BLUR, 0, ((float)NV_R_ISLAND + LG_SOMBRA_BLUR) / s.h,
+           GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW));
+  vidro = backdropDesfocado(c);
+  desenharVeus();
+  corRet(c, (float)NV_R_ISLAND, vidro ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, 1.0f);
+  aro(c, (float)NV_R_ISLAND, NV_C_GLASS_DIVIDER, 1.0f);
+}
+
+// Cabecalho: kicker (opcional), titulo e subtitulo (opcional). Devolve a altura.
+static float cabecalho(float x, float y, float larg, const char *kicker, const char *sub, int desenhar) {
+  float y0 = y;
+  if (kicker) {
+    const char *k = i18n(kicker);
+    float w = txt_tracking(LG_TXT(LABEL_S), k, GFX_TOK_BYTES(NV_C_GLASS_MUT), -1.0f, 0, 1.0f,
+                           (float)NV_TRACKING_FLOW00_KICKER);
+    float caixa = LG_CAIXA(LABEL_S, LG_LEAD_AUTO);
+    if (desenhar) {
+      TxtLinha l = txt_linha(LG_TXT(LABEL_S), k, GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
+      txt_tracking(LG_TXT(LABEL_S), k, GFX_TOK_BYTES(NV_C_GLASS_MUT), x + (larg - w) * 0.5f,
+                   y + (caixa - l.h) * 0.5f, 1.0f, (float)NV_TRACKING_FLOW00_KICKER);
+    }
+    y += caixa + (float)NV_SP_BUTTONS;
+  }
+  if (desenhar) linha(LG_TXT(DISPLAY), LG_CAIXA(DISPLAY, LG_LEAD_AUTO), "Entrar na sua conta",
+                      NV_C_GLASS_FG, x, y, larg, 1, 1.0f);
+  y += LG_CAIXA(DISPLAY, LG_LEAD_AUTO);
+  if (sub) {
+    y += (float)NV_SP_BUTTONS;
+    y += paragrafo(LG_TXT(BODY_L), LG_CAIXA(BODY_L, LG_LEAD_AUTO), sub, NV_C_GLASS_MUT,
+                   x, y, larg, 1, desenhar ? 1.0f : 0.0f, 2);
+  }
+  return y - y0;
+}
+
+// Circulo do icone de estado: tinta vermelha nos erros, chip neutro no resto.
+static void circulo(float cx, float y, float lado, const char *icone, int erro, float giro) {
+  GfxRect c = { cx - lado * 0.5f, y, lado, lado };
+  float il = lado * LG_ICONE_ESTADO / LG_CIRCULO;
+  GfxRect i = { cx - il * 0.5f, y + (lado - il) * 0.5f, il, il };
+  unsigned cor = erro ? NV_C_STATUS_RED : NV_C_GLASS_FG;
+  corRet(c, lado * 0.5f, erro ? NV_C_STATUS_RED_TINT : NV_C_GLASS_CHIP, 1.0f);
+  if (giro != 0.0f) gfx_girar(giro, cx, y + lado * 0.5f);
+  gfx_icone(i, icone, GFX_TOK_RGB(cor), GFX_TOK_A(cor));
+  if (giro != 0.0f) gfx_sem_girar();
+}
+
+// BLOCO DE ESTADO (j97lS, zUuc6, efx73, ljmO9, pRoie, yRf5i): caixa interna de
+// vidro com o circulo e a mensagem. `extra1` (vermelho) e `extra2` (mut) so
+// existem sem servidor (j97lS): ali o circulo e maior (icone + $sp-flow00-row
+// de cada lado), o topo ganha $sp-in-badge e o circulo fica a $sp-blocks da
+// mensagem; nos estados do QR o circulo (icone + $sp-blocks) fica a $sp-items.
+static float blocoEstado(float x, float y, float larg, const char *icone, int erro,
+                         const char *msg, const char *extra1, const char *extra2,
+                         float giro, int desenhar) {
+  float lado = extra1 ? LG_ICONE_ESTADO + 2.0f * (float)NV_SP_FLOW00_ROW : LG_CIRCULO;
+  float topo = extra1 ? LG_PAD + (float)NV_SP_IN_BADGE : LG_PAD;
+  float gap = extra1 ? (float)NV_SP_BLOCKS : (float)NV_SP_ITEMS;
+  float in = larg - 2.0f * LG_PAD, h = topo + lado + gap, yy;
+  TxtEstilo est = LG_TXT(TITLE);
+  float lead = LG_CAIXA(TITLE, LG_LEAD_AUTO);
+  float hMsg = paragrafo(est, lead, msg, NV_C_GLASS_FG, x + LG_PAD, 0, in, 1, 0.0f, 2);
+  float h1 = extra1 ? paragrafo(LG_TXT(BODY_L_STRONG), LG_CAIXA(BODY_L_STRONG, NV_LEADING_FLOW00_NORMAL),
+                                extra1, NV_C_STATUS_RED, x + LG_PAD, 0, in, 1, 0.0f, 2) : 0.0f;
+  float h2 = extra2 ? paragrafo(LG_TXT(BODY_L), LG_CAIXA(BODY_L, NV_LEADING_FLOW00_NORMAL),
+                                extra2, NV_C_GLASS_MUT, x + LG_PAD, 0, in, 1, 0.0f, 3) : 0.0f;
+  h += hMsg + (extra1 ? (float)NV_SP_IN_BADGE + h1 : 0.0f) + (extra2 ? (float)NV_SP_IN_BADGE + h2 : 0.0f) + LG_PAD;
+  if (!desenhar) return h;
+  { GfxRect b = { x, y, larg, h };
+    corRet(b, (float)NV_R_CONTAINER, NV_C_GLASS_INFO, 1.0f);
+    aro(b, (float)NV_R_CONTAINER, NV_C_GLASS_DIVIDER, 1.0f); }
+  circulo(x + larg * 0.5f, y + topo, lado, icone, erro, giro);
+  yy = y + topo + lado + gap;
+  yy += paragrafo(est, lead, msg, erro && !extra1 ? NV_C_STATUS_RED : NV_C_GLASS_FG,
+                  x + LG_PAD, yy, in, 1, 1.0f, 2);
+  if (extra1) {
+    yy += (float)NV_SP_IN_BADGE;
+    yy += paragrafo(LG_TXT(BODY_L_STRONG), LG_CAIXA(BODY_L_STRONG, NV_LEADING_FLOW00_NORMAL),
+                    extra1, NV_C_STATUS_RED, x + LG_PAD, yy, in, 1, 1.0f, 2);
+  }
+  if (extra2) {
+    yy += (float)NV_SP_IN_BADGE;
+    paragrafo(LG_TXT(BODY_L), LG_CAIXA(BODY_L, NV_LEADING_FLOW00_NORMAL),
+              extra2, NV_C_GLASS_MUT, x + LG_PAD, yy, in, 1, 1.0f, 3);
+  }
+  return h;
+}
+
+// Dica de tecla: "[Back] Exit Nuvio".
+static float dicaTecla(float x, float y, float larg, const char *tecla, const char *acao, int desenhar) {
+  float caixa = LG_CAIXA(CAPTION, LG_LEAD_AUTO) + 2.0f * (float)NV_SP_FLOW00_HAIRLINE;
+  TxtLinha t, a;
+  float cw, total, xx;
+  if (!desenhar) return caixa;
+  t = txt_linha(LG_TXT(CAPTION_STRONG), tecla, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  a = txt_linha(LG_TXT(CAPTION), acao, GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
+  cw = t.w + 2.0f * (float)NV_SP_IN_BADGE;
+  total = cw + (float)NV_SP_IN_BADGE + a.w;
+  xx = x + (larg - total) * 0.5f;
+  corRet((GfxRect){ xx, y, cw, caixa }, (float)NV_R_BADGE, NV_C_GLASS_KEY, 1.0f);
+  txt_desenhar_alpha(t, xx + (float)NV_SP_IN_BADGE, y + (caixa - t.h) * 0.5f, 1.0f);
+  txt_desenhar_alpha(a, xx + cw + (float)NV_SP_IN_BADGE, y + (caixa - a.h) * 0.5f, 1.0f);
+  return caixa;
+}
+
+static GfxRect cartaoCentrado(float w, float h) {
+  float maxW = NV_TELA_W - 2.0f * LG_PAD;
+  if (w > maxW) w = maxW;
+  return (GfxRect){ (NV_TELA_W - w) * 0.5f, (NV_TELA_H - h) * 0.5f, w, h };
+}
+
+// --- vista: sem servidor (j97lS) --------------------------------------------
+// Este caso e de COMPILACAO, nao do usuario: o pacote saiu sem a configuracao
+// do servidor. Dizer "erro ao entrar" mandaria a pessoa tentar de novo para
+// sempre contra algo que nunca vai funcionar.
+static void desenharSemServidor(void) {
+  float in = LG_CARTAO_W - 2.0f * LG_PAD;
+  float hCab = cabecalho(0, 0, in, "BEM-VINDO", NULL, 0);
+  float hBloco = blocoEstado(0, 0, in, "aj_server-off", 1, "O login não está disponível",
+                             "Este pacote foi montado sem servidor.",
+                             "Quem gerou o pacote precisa informar a URL e a chave do projeto.", 0.0f, 0);
+  float hDica = dicaTecla(0, 0, in, "", "", 0);
+  float h = LG_PAD + hCab + LG_GAP + hBloco + LG_GAP + LG_CTA_H + LG_GAP + hDica + LG_PAD, x, y;
+  GfxRect c = cartaoCentrado(LG_CARTAO_W, h);
+  in = c.w - 2.0f * LG_PAD;
+  cartao(c);
+  x = c.x + LG_PAD; y = c.y + LG_PAD;
+  y += cabecalho(x, y, in, "BEM-VINDO", NULL, 1) + LG_GAP;
+  y += blocoEstado(x, y, in, "aj_server-off", 1, "O login não está disponível",
+                   "Este pacote foi montado sem servidor.",
+                   "Quem gerou o pacote precisa informar a URL e a chave do projeto.", 0.0f, 1) + LG_GAP;
+  cta((GfxRect){ x, y, in, LG_CTA_H }, "Sair", "aj_log-out", animFocoQr[QF_SAIR],
+      focoQr == QF_SAIR, 1.0f, ptFocoQr, QF_SAIR);
+  y += LG_CTA_H + LG_GAP;
+  dicaTecla(x, y, in, i18n("Voltar"), i18n("Sair do Nuvio"), 1);
+}
+
+// --- vistas de estado do QR (ljmO9, pRoie, yRf5i, zUuc6, efx73) -------------
+static void desenharEstadoQr(LgVista v) {
+  const char *icone, *msg;
+  int erro = 0, n = 0, i;
+  float in = LG_CARTAO_W - 2.0f * LG_PAD, giro = 0.0f, h, x, y, hb;
+  GfxRect c;
+  static const int ERRO_ALVOS[2] = { QF_RETRY, QF_EMAIL };
+  switch (v) {
+    case LV_PEDINDO: icone = "aj_loader-circle"; msg = "Preparando o código…"; n = 1;
+      if (!anim_politica_reduzida) giro = pulso * 2.0f;
+      break;
+    case LV_TROCANDO: icone = "aj_circle-check"; msg = "Autorizado. Entrando…"; break;
+    case LV_PRONTO: icone = "aj_circle-check"; msg = "Pronto."; break;
+    case LV_EXPIRADO: icone = "aj_timer-off"; msg = "o código expirou"; erro = 1; n = 2; break;
+    default: icone = "aj_wifi-off"; msg = "Não consegui falar com o servidor."; erro = 1; n = 2; break;
+  }
+  hb = blocoEstado(0, 0, in, icone, erro, msg, NULL, NULL, 0.0f, 0);
+  h = LG_PAD + cabecalho(0, 0, in, NULL, NULL, 0) + LG_GAP + hb +
+      (n ? LG_GAP + n * LG_CTA_H + (n - 1) * (float)NV_SP_BUTTONS : 0.0f) + LG_PAD;
+  c = cartaoCentrado(LG_CARTAO_W, h);
+  in = c.w - 2.0f * LG_PAD;
+  cartao(c);
+  x = c.x + LG_PAD; y = c.y + LG_PAD;
+  y += cabecalho(x, y, in, NULL, NULL, 1) + LG_GAP;
+  y += blocoEstado(x, y, in, icone, erro, msg, NULL, NULL, giro, 1);
+  if (!n) return;
+  y += LG_GAP;
+  for (i = 0; i < n; i++) {
+    int alvo = n == 1 ? QF_EMAIL : ERRO_ALVOS[i];
+    if (alvo == QF_RETRY)
+      cta((GfxRect){ x, y, in, LG_CTA_H }, "Tentar de novo", "aj_rotate-cw", animFocoQr[alvo],
+          focoQr == alvo, 1.0f, ptFocoQr, alvo);
+    else
+      cta((GfxRect){ x, y, in, LG_CTA_H }, "Entrar com e-mail e senha", "aj_mail", animFocoQr[alvo],
+          focoQr == alvo, 1.0f, ptFocoQr, alvo);
+    y += LG_CTA_H + (float)NV_SP_BUTTONS;
+  }
+}
+
+// --- vista: QR aguardando (l0neOt, FcGTH, iRxk3, TGcJ5, gn4Wi) --------------
+#define LG_CAIXA_CAPTION LG_CAIXA(CAPTION, NV_LEADING_FLOW00_NORMAL)
+static float colunaQrAltura(void) {
+  return LG_QR_MOLDURA + (float)NV_SP_BUTTONS + LG_CAIXA_CAPTION + (float)NV_SP_BUTTONS +
+         LG_CAIXA_CAPTION + (float)NV_SP_ITEMS + LG_CTA_H;
+}
+// O QR, o endereco em texto, o sinal de vida e a pilula do e-mail. `larg` e a
+// largura da coluna (520 ao lado da coluna remota, o cartao inteiro sem ela).
+static void colunaQr(float x, float y, float larg) {
+  const char *url = lgUrl();
+  float cx = x + larg * 0.5f;
+  GfxRect papel = { cx - LG_QR_MOLDURA * 0.5f, y, LG_QR_MOLDURA, LG_QR_MOLDURA };
+  if (gerarTexQr()) {
+    // A textura ja traz a margem de 4 modulos (qrtex.h), branca como o papel:
+    // ela cobre o papel inteiro, recuada so o bastante para o canto quadrado
+    // ficar dentro do canto redondo (r * (1 - 1/raiz de 2)). Os modulos ficam
+    // um pouco menores que os 332 da prancha, e a zona de silencio fica inteira.
+    float recuo = (float)NV_R_CONTAINER * (1.0f - 0.70710678f), lado = LG_QR_MOLDURA - 2.0f * recuo;
+    GfxRect r = { cx - lado * 0.5f, y + recuo, lado, lado };
+    corRet(papel, (float)NV_R_CONTAINER, NV_C_QR_PAPER, 1.0f);
+    gfx_tex_aspect_atual = 0.0f;   // 1:1, sem recorte
+    gfx_rect(r, texQr, GFX_SNAP, 0, 0.0f, 0.0f, 0.0f, 0, 0, 0, 1.0f);
+  } else {
+    // gn4Wi: a placa de vidro no lugar do papel, com o aviso. Nenhum alvo
+    // invisivel: a pilula do e-mail continua sendo o unico.
+    float hTxt = LG_CAIXA(TITLE, NV_LEADING_FLOW00_TIGHT);
+    float yy = y + (LG_QR_MOLDURA - LG_CIRCULO - (float)NV_SP_BLOCKS - hTxt) * 0.5f;
+    corRet(papel, (float)NV_R_CONTAINER, NV_C_GLASS_INFO, 1.0f);
+    circulo(cx, yy, LG_CIRCULO, "aj_qr-code", 1, 0.0f);
+    yy += LG_CIRCULO + (float)NV_SP_BLOCKS;
+    linha(LG_TXT(TITLE), hTxt, "não consegui desenhar o código", NV_C_STATUS_RED,
+          papel.x + (float)NV_SP_ITEMS, yy, papel.w - 2.0f * (float)NV_SP_ITEMS, 1, 1.0f);
+  }
+  y += LG_QR_MOLDURA + (float)NV_SP_BUTTONS;
+  // O endereco em texto e a saida de emergencia de quem nao tem camera — nao
+  // e o caminho principal, e por isso vem em corpo pequeno.
+  if (url[0]) linha(LG_TXT(CAPTION), LG_CAIXA_CAPTION, url, NV_C_GLASS_MUT, x, y, larg, 1, 1.0f);
+  y += LG_CAIXA_CAPTION + (float)NV_SP_BUTTONS;
+  // Sinal de vida. Sem ele a tela fica parada por minutos e parece travada —
+  // e a pessoa reinicia o app no meio do login. Respiracao lenta (ciclo de
+  // 2s), nao piscada: piscar em texto de espera le como alerta.
+  { TxtLinha l = txt_linha(LG_TXT(CAPTION), "Aguardando a autorização…", GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
+    float ponto = 2.0f * (float)NV_R_FLOW00_DOT, gap = (float)NV_SP_IN_BADGE;
+    float total = ponto + gap + l.w, xx = cx - total * 0.5f;
+    float a = anim_politica_reduzida ? 1.0f : 0.70f + 0.30f * (0.5f + 0.5f * cosf(pulso * 3.14159f));
+    corRet((GfxRect){ xx, y + (LG_CAIXA_CAPTION - ponto) * 0.5f, ponto, ponto }, (float)NV_R_FLOW00_DOT,
+           NV_C_GLASS_MUT, a);
+    txt_desenhar_alpha(l, xx + ponto + gap, y + (LG_CAIXA_CAPTION - l.h) * 0.5f, a); }
+  y += LG_CAIXA_CAPTION + (float)NV_SP_ITEMS;
+  cta((GfxRect){ x, y, larg, LG_CTA_H }, "Entrar com e-mail e senha", "aj_mail",
+      animFocoQr[QF_EMAIL], focoQr == QF_EMAIL, 1.0f, ptFocoQr, QF_EMAIL);
+}
+
+// CODIGO DE 6 DIGITOS (parear.h), a direita do QR: para quem vai configurar
+// esta TV de longe. A pessoa na frente da TV so precisa DITAR seis numeros.
+// A coluna fica disponivel durante a renovacao. Devolve a altura; `desenhar`
+// 0 so mede.
+static float desenharCodigoAjuda(float x, float y, float larg, int desenhar) {
+  const char *cod = lgCodigo(), *pag = lgPagina();
+  float y0 = y, a = desenhar ? 1.0f : 0.0f;
+  float leadL = LG_CAIXA(BODY_L, NV_LEADING_FLOW00_NORMAL), caixaCod = LG_CAIXA(HERO, LG_LEAD_AUTO);
+  y += paragrafo(LG_TXT(TITLE), LG_CAIXA(TITLE, NV_LEADING_FLOW00_TIGHT),
+                 "Alguém vai configurar esta TV de longe?", NV_C_GLASS_FG, x, y, larg, 0, a, 2);
+  y += (float)NV_SP_BUTTONS;
+  y += paragrafo(LG_TXT(BODY_L), leadL, "Diga estes números para a pessoa:", NV_C_GLASS_MUT, x, y, larg, 0, a, 2);
+  y += (float)NV_SP_BLOCKS;
+  if (desenhar) {
+    if (cod[0] || renovando == 2) {
+      // Os numeros nao sao texto traduzivel. "--- ---" quando a renovacao falhou.
+      const char *s = cod[0] ? cod : "--- ---";
+      unsigned cor = cod[0] ? NV_C_GLASS_FG : NV_C_GLASS_MUT;
+      // l0neOt: $txt-hero com $tracking-flow00-code.
+      TxtLinha l = txt_linha_bruta(LG_TXT(HERO), s, GFX_TOK_BYTES(cor), 255);
+      txt_tracking(LG_TXT(HERO), s, GFX_TOK_BYTES(cor), x, y + (caixaCod - l.h) * 0.5f, 1.0f,
+                   (float)NV_TRACKING_FLOW00_CODE);
+    } else {
+      // A renovacao esta em andamento; os numeros ficam ocultos ate a resposta.
+      linha(LG_TXT(TITLE), caixaCod, "Gerando um código novo…", NV_C_GLASS_MUT, x, y, larg, 0, 1.0f);
+    }
+  }
+  y += caixaCod + (float)NV_SP_BLOCKS;
+  if (renovando == 2) {
+    // iRxk3: o aviso vermelho entre o codigo e o endereco.
+    float ic = LG_CAIXA(BODY_L, 1.0f), iw = ic + (float)NV_SP_IN_BADGE, hAviso;
+    if (desenhar)
+      gfx_icone((GfxRect){ x, y + (leadL - ic) * 0.5f, ic, ic }, "aj_circle-alert",
+                GFX_TOK_RGBA(NV_C_STATUS_RED));
+    hAviso = paragrafo(LG_TXT(BODY_L), leadL,
+                       "Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.",
+                       NV_C_STATUS_RED, x + iw, y, larg - iw, 0, a, 3);
+    y += hAviso + (float)NV_SP_ITEMS;
+  }
+  y += paragrafo(LG_TXT(BODY_L), leadL,
+                 "Ela digita os números neste endereço e entra com a conta que vai ficar nesta TV:",
+                 NV_C_GLASS_MUT, x, y, larg, 0, a, 3);
+  y += (float)NV_SP_BUTTONS;
+  if (desenhar) {
+    TxtLinha l = txt_linha_corta(LG_TXT(SECTION), pag, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg);
+    txt_desenhar_alpha(l, x, y + (LG_CAIXA(SECTION, NV_LEADING_FLOW00_TIGHT) - l.h) * 0.5f, 1.0f);
+  }
+  y += LG_CAIXA(SECTION, NV_LEADING_FLOW00_TIGHT) + (float)NV_SP_BLOCKS;
+  if (desenhar) {
+    float w = larg < LG_NOVO_W ? larg : LG_NOVO_W;
+    cta((GfxRect){ x, y, w, LG_CTA_H }, "Novo código", "aj_refresh-cw", animFocoQr[QF_NOVO],
+        focoQr == QF_NOVO, 1.0f, ptFocoQr, QF_NOVO);
+  }
+  y += LG_CTA_H;
+  return y - y0;
+}
+
+static void desenharAguardando(void) {
+  int largo = qrTemNovo();
+  float w = largo ? lgCartaoLargoW((float)NV_TELA_W) : LG_CARTAO_W, in = w - 2.0f * LG_PAD;
+  const char *sub = "Aponte a câmera do celular para o código:";
+  float hCab = cabecalho(0, 0, in, NULL, sub, 0), hCol = colunaQrAltura(), hDir = 0.0f, hCorpo, x, y;
+  float colW = largo ? LG_COL_QR_W : in;
+  float xDir = LG_COL_DIR_X;
+  GfxRect c;
+  if (largo) hDir = desenharCodigoAjuda(0, 0, in - xDir, 0);
+  hCorpo = hCol > hDir ? hCol : hDir;
+  c = cartaoCentrado(w, LG_PAD + hCab + LG_GAP + hCorpo + LG_PAD);
+  in = c.w - 2.0f * LG_PAD;
+  if (!largo) colW = in;
+  cartao(c);
+  x = c.x + LG_PAD; y = c.y + LG_PAD;
+  y += cabecalho(x, y, in, NULL, sub, 1) + LG_GAP;
+  colunaQr(x, y + (hCorpo - hCol) * 0.5f, colW);
+  if (largo) {
+    float xd = x + LG_COL_QR_W + (float)NV_SP_FLOW00_QR_COLUMNS;
+    corRet((GfxRect){ xd, y + LG_PAD, (float)NV_BORDER_FLOW00_HAIRLINE, hCorpo - 2.0f * LG_PAD }, 0.0f,
+           NV_C_GLASS_DIVIDER, 1.0f);
+    desenharCodigoAjuda(x + xDir, y + (hCorpo - hDir) * 0.5f, in - xDir, 1);
+  }
+}
+
+// --- modo e-mail (P4iOpp e variantes) ----------------------------------------
+// P4iOpp/i3XWA/Lc33B: rotulo $txt-label (em foco $glass-fg, fora $glass-fg-66),
+// $sp-in-badge ate a caixa de 72; caixa em repouso $glass-key com o fio
+// $glass-divider, em foco $glass-seg-on com o anel do acento; padding
+// 0/$sp-buttons/0/$sp-blocks; valor $txt-body. Entre os campos, $sp-blocks.
+#define LG_CAIXA_ROTULO LG_CAIXA(LABEL, LG_LEAD_AUTO)
+static float campoAltura(void) { return LG_CAIXA_ROTULO + (float)NV_SP_IN_BADGE + LG_CAMPO_H; }
+static int campoFocado(int i) { return modo == LG_EMAIL && foco == i && lgEstado() != SES_EMAIL; }
+static float mostrarLargura(void);
+
+static void campo(float x, float y, float larg, int i, const char *rotulo, const char *valor, int oculto) {
+  float k = animFoco[i], ar, ag, ab;
+  GfxRect cx = { x, y + LG_CAIXA_ROTULO + (float)NV_SP_IN_BADGE, larg, LG_CAMPO_H };
+  linha(LG_TXT(LABEL), LG_CAIXA_ROTULO, rotulo,
+        campoFocado(i) || (i == LE_SENHA && campoFocado(LE_MOSTRAR)) ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, x, y, larg, 0, 1.0f);
+  ponteiro_alvo(cx.x, y, cx.w, cx.h + (cx.y - y), ptFocoEmail, NULL, i, 0);
+  cx.x += deslocX(foco == i); cx.y += deslocY(foco == i);
+  corRet(cx, (float)NV_R_CARD, NV_C_GLASS_KEY, 1.0f - k);
+  corRet(cx, (float)NV_R_CARD, NV_C_GLASS_SEG_ON, k);
+  aro(cx, (float)NV_R_CARD, NV_C_GLASS_DIVIDER, 1.0f - k);
+  if (k > 0.01f) {
+    ajustes_acento(&ar, &ag, &ab);
+    gfx_anel(cx, (float)NV_R_CARD / cx.h, (float)NV_FOCUS_RING_W, ar, ag, ab, k);
+  }
   if (valor[0]) {
     char pontos[TECLADO_LONGO * 3 + 1];
     TxtLinha t;
-    float larg = cx.w - 48.0f - (i == LE_SENHA ? LG_MOSTRAR_W + 12.0f : 0.0f);
+    float pad = (float)NV_SP_BLOCKS;
+    float lv = cx.w - pad - (float)NV_SP_BUTTONS -
+               (i == LE_SENHA ? mostrarLargura() + (float)NV_SP_BUTTONS : 0.0f);
     if (oculto) {
       size_t j, n = strlen(valor);
       for (j = 0; j < n && j < TECLADO_LONGO; j++) memcpy(pontos + j * 3, "\xE2\x80\xA2", 3);
       pontos[j * 3] = 0;
     }
-    // O valor e da pessoa; txt_linha procura traducao, e um e-mail nunca casa.
-    t = txt_linha(TXT_HEADLINE, oculto ? pontos : valor, 240, 242, 248, 255);
-    gfx_recorte(cx.x + 24.0f, cx.y, larg, cx.h);
-    txt_desenhar_alpha(t, cx.x + 24.0f - (t.w > larg ? t.w - larg : 0.0f),
-                       cx.y + (cx.h - t.h) * 0.5f, 1.0f);
+    // O valor e da pessoa: bruto, sem procurar traducao.
+    t = txt_linha_bruta(LG_TXT(BODY), oculto ? pontos : valor, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    gfx_recorte(cx.x + pad, cx.y, lv, cx.h);
+    txt_desenhar_alpha(t, cx.x + pad - (t.w > lv ? t.w - lv : 0.0f), cx.y + (cx.h - t.h) * 0.5f, 1.0f);
     gfx_sem_recorte();
   }
 }
 
-static void desenharEmail(float y, Uint32 agora) {
-  SesEstado st = sessao_estado();
-  const char *falha = sessao_erro_email();
-  (void)agora;
-  linhaCentrada(TXT_BODY, "Use o e-mail e a senha da sua conta Nuvio.", 176, 178, 186, y, 1.0f);
-  y += 84.0f;
-  campo(y, LE_EMAIL, "E-mail", email, 0);
-  y += 42.0f + LG_CAMPO_H + 30.0f;
-  campo(y, LE_SENHA, "Senha", senha, !senhaVisivel);
-  // MOSTRAR/OCULTAR dentro do campo, a direita (como nos sites).
-  { float x = (NV_TELA_W + LG_CAMPO_W) * 0.5f - LG_MOSTRAR_W - 12.0f;
-    float yb = y + 42.0f + (LG_CAMPO_H - 60.0f) * 0.5f, k = animFoco[LE_MOSTRAR];
-    GfxRect b = { x, yb, LG_MOSTRAR_W, 60.0f };
-    botao_pilula_sem_aro(b, i18n(senhaVisivel ? "Ocultar" : "Mostrar"), NULL, k, 0, 0, 1.0f);
-    ponteiro_alvo(b.x, b.y, b.w, b.h, ptFocoEmail, NULL, LE_MOSTRAR, 0); }
-  y += 42.0f + LG_CAMPO_H + 48.0f;
-  pilula(NV_TELA_W * 0.5f, y, LG_EMAIL_PILL_W, st == SES_EMAIL ? "Entrando…" : "Entrar",
-         animFoco[LE_ENTRAR], 1.0f, ptFocoEmail, LE_ENTRAR);
-  y += LG_PILL_H + 24.0f;
-  pilula(NV_TELA_W * 0.5f, y, LG_EMAIL_PILL_W, "Usar o código QR",
-         animFoco[LE_QR], 1.0f, ptFocoEmail, LE_QR);
-  y += LG_PILL_H + 36.0f;
-  if (aviso[0]) linhaCentrada(TXT_BODY, aviso, 236, 108, 108, y, 1.0f);
-  else if (st != SES_EMAIL && falha[0]) {
-    // Ja vem traduzida de sessao.c (formato com i18n): nao passa de novo.
-    TxtLinha l = txt_linha_corta(TXT_BODY, falha, 236, 108, 108, 255, LG_BLOCO_W);
-    txt_desenhar_alpha(l, (NV_TELA_W - l.w) * 0.5f, y, 1.0f);
-  }
+// "Mostrar/Ocultar" dentro do campo de senha, a direita (como nos sites):
+// pilula $glass-chip de LG_MOSTRAR_H, padding 0/$sp-flow00-compact, rotulo
+// $txt-label-s em $glass-fg-88; no foco, o acento com a tinta adaptativa.
+static float mostrarLargura(void) {
+  float a = (float)txt_largura(LG_TXT(LABEL_S), i18n("Mostrar"));
+  float b = (float)txt_largura(LG_TXT(LABEL_S), i18n("Ocultar"));
+  return (a > b ? a : b) + 2.0f * (float)NV_SP_FLOW00_COMPACT;
+}
+static void mostrar(float xCampo, float yCampo, float larg) {
+  float k = animFoco[LE_MOSTRAR], ar, ag, ab, bw = mostrarLargura();
+  unsigned tinta = ajustes_tinta_sobre_acento();
+  GfxRect cx = { xCampo, yCampo + LG_CAIXA_ROTULO + (float)NV_SP_IN_BADGE, larg, LG_CAMPO_H };
+  GfxRect b = { cx.x + cx.w - (float)NV_SP_BUTTONS - bw, cx.y + (LG_CAMPO_H - LG_MOSTRAR_H) * 0.5f,
+                bw, LG_MOSTRAR_H };
+  TxtLinha l;
+  ponteiro_alvo(b.x, b.y, b.w, b.h, ptFocoEmail, NULL, LE_MOSTRAR, 0);
+  b.x += deslocX(foco == LE_MOSTRAR); b.y += deslocY(foco == LE_MOSTRAR);
+  corRet(b, b.h * 0.5f, NV_C_GLASS_CHIP, 1.0f - k);
+  if (k > 0.01f) { ajustes_acento(&ar, &ag, &ab); gfx_cor(b, 0.5f, ar, ag, ab, k); }
+  if (k >= 0.5f)
+    l = txt_linha(LG_TXT(LABEL_S), senhaVisivel ? "Ocultar" : "Mostrar",
+                  (int)((tinta >> 16) & 255u), (int)((tinta >> 8) & 255u), (int)(tinta & 255u), 255);
+  else
+    l = txt_linha(LG_TXT(LABEL_S), senhaVisivel ? "Ocultar" : "Mostrar", GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255);
+  txt_desenhar_alpha(l, b.x + (b.w - l.w) * 0.5f, b.y + (b.h - l.h) * 0.5f,
+                     k >= 0.5f ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88));
 }
 
-// CODIGO DE 6 DIGITOS (parear.h), a direita do QR: para quem vai configurar
-// esta TV de longe. A pessoa na frente da TV so precisa DITAR seis numeros.
-// A coluna fica disponivel durante a renovacao. Em retrato (celular/tablet)
-// nao ha lado direito, e ali a propria pessoa ja digita.
-static void desenharCodigoAjuda(float yQr) {
-  const char *cod = parear_rede_codigo(), *pag = parear_rede_pagina();
-  float x = LG_AJUDA_X;
-  float larg = NV_TELA_W - NV_MARGEM_X - x, y = yQr + 40.0f, w;
-  TxtLinha l;
-  if (sessao_estado() != SES_AGUARDANDO || !codigoAjudaCabe() || !pag[0] ||
-      (!cod[0] && !renovando)) return;
-  if (larg > 520.0f) larg = 520.0f;
-  y += txt_bloco_corta(TXT_HEADLINE, i18n("Alguém vai configurar esta TV de longe?"),
-                       243, 242, 239, x, y, larg, 52.0f, 1.0f, 2) + 20.0f;
-  y += txt_bloco_corta(TXT_BODY, i18n("Diga estes números para a pessoa:"),
-                       163, 161, 156, x, y, larg, 44.0f, 1.0f, 2) + 14.0f;
-  if (cod[0]) {
-    // Os numeros nao sao texto traduzivel; TITULO1 e o maior tamanho da tela.
-    l = txt_linha(TXT_TITULO1, cod, 255, 255, 255, 255);
-    txt_desenhar_alpha(l, x, y, 1.0f);
-  } else if (renovando == 2) {
-    l = txt_linha(TXT_TITULO1, "--- ---", 163, 161, 156, 255);
-    txt_desenhar_alpha(l, x, y, 1.0f);
-  } else {
-    // A renovacao esta em andamento; os numeros ficam ocultos ate a resposta.
-    l = txt_linha_corta(TXT_HEADLINE, i18n("Gerando um código novo…"), 163, 161, 156, 255, larg);
-    txt_desenhar_alpha(l, x, y + 12.0f, 0.55f + 0.35f * (0.5f + 0.5f * sinf(pulso * 3.14159f)));
-    l.h = 60.0f;
+// A linha de erro do formulario: icone e texto, a esquerda, alinhados ao texto
+// dos campos. Vermelha nas falhas; mut no aviso local de campo vazio (eBRl8).
+static const char *iconeErro(SesEmailErro c) {
+  return c == SES_EMAIL_ERRO_LIMITE ? "aj_timer" :
+         c == SES_EMAIL_ERRO_NAO_CONFIRMADO ? "aj_mail-warning" : "aj_circle-alert";
+}
+static float linhaErro(float x, float y, float larg, const char *msg, const char *icone, int local, int desenhar) {
+  float lead = LG_CAIXA(BODY_L_STRONG, NV_LEADING_FLOW00_NORMAL), ic = LG_CAIXA(BODY_L, 1.0f);
+  float pad = (float)NV_SP_BLOCKS, iw = ic + (float)NV_SP_IN_BADGE;
+  unsigned cor = local ? NV_C_GLASS_MUT : NV_C_STATUS_RED;
+  TxtEstilo est = local ? LG_TXT(BODY_L) : LG_TXT(BODY_L_STRONG);
+  float h = txt_bloco_corta(est, msg, GFX_TOK_BYTES(cor), x + pad + iw, y, larg - 2.0f * pad - iw, lead,
+                            desenhar ? GFX_TOK_A(cor) : 0.0f, 3);
+  if (desenhar) gfx_icone((GfxRect){ x + pad, y + (lead - ic) * 0.5f, ic, ic }, icone, GFX_TOK_RGBA(cor));
+  return h;
+}
+
+static void desenharEmail(void) {
+  SesEstado st = lgEstado();
+  int enviando = st == SES_EMAIL;
+  const char *falha = mostrarErroEmail && !enviando ? lgErroEmail() : "";
+  int temAviso = aviso[0] != 0, temFalha = !temAviso && falha[0];
+  float in = LG_CARTAO_W - 2.0f * LG_PAD, hErro = 0.0f, h, x, y;
+  const char *sub = "Use o e-mail e a senha da sua conta Nuvio.";
+  float leadDica = LG_CAIXA(BODY_L, NV_LEADING_FLOW00_NORMAL);
+  // X2reta: "Entrando…" esmaecido; o QR, inativo no envio, mais apagado ainda.
+  float alfaEntrar = enviando ? GFX_TOK_A(NV_C_GLASS_FG_62) : 1.0f;
+  float alfaQr = enviando ? GFX_TOK_A(NV_C_GLASS_FG_45) : 1.0f;
+  GfxRect c;
+  if (temAviso) hErro = linhaErro(0, 0, in, aviso, "aj_circle-alert", 1, 0);
+  else if (temFalha) hErro = linhaErro(0, 0, in, falha, iconeErro(lgClasse()), 0, 0);
+  h = LG_PAD + cabecalho(0, 0, in, "BEM-VINDO DE VOLTA", sub, 0) + LG_GAP +
+      2.0f * campoAltura() + (float)NV_SP_BLOCKS + LG_GAP + 2.0f * LG_CTA_H + (float)NV_SP_BUTTONS +
+      (hErro > 0.0f ? LG_GAP + hErro : 0.0f) + (temFalha ? LG_GAP + leadDica : 0.0f) + LG_PAD;
+  c = cartaoCentrado(LG_CARTAO_W, h);
+  in = c.w - 2.0f * LG_PAD;
+  cartao(c);
+  x = c.x + LG_PAD; y = c.y + LG_PAD;
+  y += cabecalho(x, y, in, "BEM-VINDO DE VOLTA", sub, 1) + LG_GAP;
+  campo(x, y, in, LE_EMAIL, "E-mail", email, 0);
+  y += campoAltura() + (float)NV_SP_BLOCKS;
+  campo(x, y, in, LE_SENHA, "Senha", senha, !senhaVisivel);
+  mostrar(x, y, in);
+  y += campoAltura() + LG_GAP;
+  cta((GfxRect){ x, y, in, LG_CTA_H }, enviando ? "Entrando…" : "Entrar", "aj_log-in",
+      animFoco[LE_ENTRAR], foco == LE_ENTRAR, alfaEntrar, ptFocoEmail, LE_ENTRAR);
+  y += LG_CTA_H + (float)NV_SP_BUTTONS;
+  cta((GfxRect){ x, y, in, LG_CTA_H }, "Usar o código QR", "aj_qr-code",
+      animFoco[LE_QR], foco == LE_QR, alfaQr, ptFocoEmail, LE_QR);
+  y += LG_CTA_H;
+  if (hErro > 0.0f) {
+    y += LG_GAP;
+    if (temAviso) linhaErro(x, y, in, aviso, "aj_circle-alert", 1, 1);
+    // Ja vem traduzida de sessao.c (formato com i18n): nao passa de novo.
+    else linhaErro(x, y, in, falha, iconeErro(lgClasse()), 0, 1);
+    y += hErro;
   }
-  y += l.h + 26.0f;
-  y += txt_bloco_corta(TXT_BODY, i18n("Ela digita os números neste endereço e entra com a conta que vai ficar nesta TV:"),
-                       163, 161, 156, x, y, larg, 44.0f, 1.0f, 3) + 10.0f;
-  l = txt_linha_corta(TXT_HEADLINE, pag, 243, 242, 239, 255, larg);
-  txt_desenhar_alpha(l, x, y, 1.0f);
-  y += l.h + 28.0f;
-  // NOVO CODIGO: quem ditou errado, ou desconfia que o codigo vazou, troca na
-  // hora. O antigo morre no servidor; nao precisa esperar o vencimento.
-  w = larg < LG_PILL_W ? larg : LG_PILL_W;
-  pilula(x + w * 0.5f, y, w, "Novo código", animFocoQr[1], 1.0f, ptFocoQr, 1);
+  // A senha foi apagada ao enviar: toda falha remota pede para digitar de novo.
+  if (temFalha) {
+    y += LG_GAP;
+    linha(LG_TXT(BODY_L), leadDica, "Digite a senha de novo.", NV_C_GLASS_MUT, x, y, in, 1, 1.0f);
+  }
 }
 
 void login_desenhar(Uint32 agora) {
-  SesEstado st = sessao_estado();
-  float y;
-  (void)agora;
-
-  { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-    if (!login_fundo_desenhar(1.0f))
-      gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f); }
+  LgVista v;
+  ajustes_acento_entrada(1);   // destaque de fabrica = $accent so durante este desenho
+  desenharArte();
   // A tela inteira e a camada: nada de tras recebe toque.
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
-
-  logoapp_marca((GfxRect){ NV_MARGEM_X, NV_MARGEM_Y, 72.0f, 72.0f }, 1.0f);
-
-  y = 118.0f;
-  y += tituloLogin(y);
-
-  if (modo == LG_EMAIL && nuvem_pronta()) {
-    desenharEmail(y, agora);
-    teclado_desenhar(agora);
-    return;
-  }
-
-  if (!nuvem_pronta()) {
-    // Este caso e de COMPILACAO, nao do usuario: o pacote saiu sem a
-    // configuracao do servidor. Dizer "erro ao entrar" mandaria a pessoa tentar
-    // de novo para sempre contra algo que nunca vai funcionar.
-    linhaCentrada(TXT_HEADLINE, "Este pacote foi montado sem servidor.",
-                  236, 108, 108, y, 1.0f);
-    linhaCentrada(TXT_BODY,
-                  "Quem gerou o pacote precisa informar a URL e a chave do projeto.",
-                  176, 178, 186, y + 62.0f, 1.0f);
-    return;
-  }
-
-  switch (st) {
-    case SES_PEDINDO:
-      linhaCentrada(TXT_HEADLINE, "Preparando o código…", 210, 212, 220, y, 1.0f);
-      pilula(NV_TELA_W * 0.5f, y + 110.0f, LG_EMAIL_PILL_W, "Entrar com e-mail e senha",
-             animFocoQr[0], 1.0f, ptFocoQr, 0);
-      break;
-
-    case SES_AGUARDANDO: {
-      const char *url = sessao_url_login();
-      linhaCentrada(TXT_BODY, "Aponte a câmera do celular para o código:",
-                    176, 178, 186, y, 1.0f);
-      y += 62.0f;
-
-      gerarTexQr(url);
-      if (texQr) {
-        // Moldura clara um pouco maior que o simbolo: sobre o fundo escuro da
-        // tela, a zona de silencio da textura sozinha ja bastaria, mas a
-        // moldura arredondada faz o bloco ler como um cartao e nao como um
-        // buraco branco no meio da tela.
-        GfxRect moldura = { (NV_TELA_W - LG_QR_LADO - 32.0f) * 0.5f, y - 16.0f,
-                            LG_QR_LADO + 32.0f, LG_QR_LADO + 32.0f };
-        GfxRect r = { (NV_TELA_W - LG_QR_LADO) * 0.5f, y, LG_QR_LADO, LG_QR_LADO };
-        gfx_cor(moldura, 0.06f, 1.0f, 1.0f, 1.0f, 1.0f);
-        gfx_tex_aspect_atual = 0.0f;   // 1:1, sem recorte
-        gfx_rect(r, texQr, GFX_SNAP, 0, 0.0f, 0.0f, 0.0f, 0, 0, 0, 1.0f);
-      } else {
-        linhaCentrada(TXT_HEADLINE, "não consegui desenhar o código",
-                      236, 108, 108, y + 100.0f, 1.0f);
-      }
-      desenharCodigoAjuda(y);
-      y += LG_QR_LADO + 42.0f;
-
-      // O endereco em texto e a saida de emergencia de quem nao tem camera —
-      // nao e o caminho principal, e por isso vem em corpo pequeno.
-      if (url[0]) linhaCentrada(TXT_CAPTION, url, 150, 152, 160, y, 1.0f);
-      y += 46.0f;
-
-      // Sinal de vida. Sem ele a tela fica parada por minutos e parece travada
-      // — e a pessoa reinicia o app no meio do login. Respiracao lenta (ciclo
-      // de 2s), nao piscada: piscar em texto de espera le como alerta.
-      { float a = 0.5f + 0.5f * sinf(pulso * 3.14159f);
-        linhaCentrada(TXT_CAPTION, "Aguardando a autorização…",
-                      150, 152, 160, y, 0.45f + 0.40f * a); }
-      y += 64.0f;
-      pilula(NV_TELA_W * 0.5f, y, LG_EMAIL_PILL_W, "Entrar com e-mail e senha",
-             animFocoQr[0], 1.0f, ptFocoQr, 0);
-      break;
-    }
-
-    case SES_TROCANDO:
-      linhaCentrada(TXT_HEADLINE, "Autorizado. Entrando…", 210, 212, 220, y, 1.0f);
-      break;
-
-    case SES_LOGADO:
-      linhaCentrada(TXT_HEADLINE, "Pronto.", 210, 212, 220, y, 1.0f);
-      break;
-
-    case SES_ERRO:
-    case SES_DESLOGADO:
-    default: {
-      const char *msg = sessao_erro();
-      linhaCentrada(TXT_HEADLINE, msg[0] ? msg : "Não consegui falar com o servidor.",
-                    236, 108, 108, y, 1.0f);
-      y += 96.0f;
-      pilula(NV_TELA_W * 0.5f, y, LG_EMAIL_PILL_W, "Tentar de novo",
-             animFocoQr[0], animBotao, ptFocoQr, 0);
-      pilula(NV_TELA_W * 0.5f, y + LG_PILL_H + 24.0f, LG_EMAIL_PILL_W, "Entrar com e-mail e senha",
-             animFocoQr[1], animBotao, ptFocoQr, 1);
-      break;
+  qrResolver();
+  if (modo == LG_EMAIL && lgNuvem()) {
+    desenharEmail();
+  } else {
+    v = vista();
+    switch (v) {
+      case LV_SEM_SERVIDOR: desenharSemServidor(); break;
+      case LV_AGUARDANDO: desenharAguardando(); break;
+      default: desenharEstadoQr(v); break;
     }
   }
+  desenharVeus();
+  desenharLogo();
+  if (modo == LG_EMAIL && lgNuvem()) teclado_desenhar(agora);
+  ajustes_acento_entrada(0);
 }
 
 int login_concluido(void) { return sessao_logada(); }
+
+#ifdef AJUSTES_TESTE
+void login_teste_estado(const LoginTeste *t) {
+  if (!t) { lgTAtivo = 0; return; }
+  lgT = *t;
+  if (!lgT.url) lgT.url = "";
+  if (!lgT.codigo) lgT.codigo = "";
+  if (!lgT.pagina) lgT.pagina = "";
+  if (!lgT.erro) lgT.erro = "";
+  if (!lgT.erroEmail) lgT.erroEmail = "";
+  lgTAtivo = 1;
+}
+void login_teste_campos(const char *e, const char *s) {
+  snprintf(email, sizeof email, "%s", e ? e : "");
+  snprintf(senha, sizeof senha, "%s", s ? s : "");
+}
+void login_teste_renovando(int r) { renovando = r; renovandoDesde = SDL_GetTicks(); }
+int login_teste_contador(const char *nome) {
+  if (!strcmp(nome, "saidas")) return lgTSaidas;
+  if (!strcmp(nome, "novo")) return lgTPedidosNovo;
+  if (!strcmp(nome, "qr")) return lgTPedidosQr;
+  if (!strcmp(nome, "email")) return lgTPedidosEmail;
+  if (!strcmp(nome, "cancelados")) return lgTCancelados;
+  if (!strcmp(nome, "ui-email")) return lgTUiEmail;
+  if (!strcmp(nome, "ui-qr")) return lgTUiQr;
+  return -1;
+}
+int login_teste_modo_email(void) { return modo == LG_EMAIL; }
+// O rotulo (no idioma da tela) do alvo com foco; "" quando nada recebe foco.
+const char *login_teste_foco(void) {
+  if (modo == LG_EMAIL && lgNuvem()) {
+    if (lgEstado() == SES_EMAIL || teclado_aberto()) return "";
+    switch (foco) {
+      case LE_EMAIL: return i18n("E-mail");
+      case LE_SENHA: return i18n("Senha");
+      case LE_MOSTRAR: return i18n(senhaVisivel ? "Ocultar" : "Mostrar");
+      case LE_ENTRAR: return i18n("Entrar");
+      default: return i18n("Usar o código QR");
+    }
+  }
+  if (focoQr < 0 || !alvoExiste(focoQr)) return "";
+  switch (focoQr) {
+    case QF_EMAIL: return i18n("Entrar com e-mail e senha");
+    case QF_NOVO: return i18n("Novo código");
+    case QF_RETRY: return i18n("Tentar de novo");
+    default: return i18n("Sair");
+  }
+}
+#endif

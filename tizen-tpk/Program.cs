@@ -239,7 +239,7 @@ namespace NuvioTpk
             // Rastro nunca derruba o arranque: sem esses eventos, o app segue.
             try
             {
-                janela.VisibilityChanged += (s, e) => { if (!e.Visibility) { try { nv_tpk_ciclo(0); } catch (EntryPointNotFoundException) { } } principalVisivel = e.Visibility; Etapa("note main-window visible=" + e.Visibility + Contagem()); Janela("principal visivel=" + e.Visibility, false); if (e.Visibility) VoltarSePendente("main-window visible"); };
+                janela.VisibilityChanged += (s, e) => { if (!e.Visibility) { OkRetido.Soltar(); try { nv_tpk_ciclo(0); } catch (EntryPointNotFoundException) { } } principalVisivel = e.Visibility; Etapa("note main-window visible=" + e.Visibility + Contagem()); Janela("principal visivel=" + e.Visibility, false); if (e.Visibility) VoltarSePendente("main-window visible"); };
                 janela.FocusChanged += (s, e) => { Etapa("note main-window focus=" + e.FocusGained + Contagem()); if (e.FocusGained) SobeGlSePreciso("main-window focus"); };
             }
             catch (Exception e) { Etapa("note main-window events unavailable " + e.GetType().Name + ": " + e.Message); }
@@ -625,7 +625,7 @@ namespace NuvioTpk
             NuiWindow.Instance.KeyEvent += (s, e) => Tecla(e.Key, "main");
             try
             {
-                gl.VisibilityChanged += (s, e) => { if (!e.Visibility) { try { nv_tpk_ciclo(0); } catch (EntryPointNotFoundException) { } } glVisivel = e.Visibility; Etapa("note gl-window visible=" + e.Visibility + Contagem()); Janela("gl visivel=" + e.Visibility, false); if (e.Visibility) VoltarSePendente("gl-window visible"); };
+                gl.VisibilityChanged += (s, e) => { if (!e.Visibility) { OkRetido.Soltar(); try { nv_tpk_ciclo(0); } catch (EntryPointNotFoundException) { } } glVisivel = e.Visibility; Etapa("note gl-window visible=" + e.Visibility + Contagem()); Janela("gl visivel=" + e.Visibility, false); if (e.Visibility) VoltarSePendente("gl-window visible"); };
                 gl.FocusChanged += (s, e) => Etapa("note gl-window focus=" + e.FocusGained + Contagem());
             }
             catch (Exception e) { Etapa("note gl-window events unavailable " + e.GetType().Name + ": " + e.Message); }
@@ -1006,6 +1006,9 @@ namespace NuvioTpk
 
         void Tecla(Key k, string janela)
         {
+            // OK segurado: o campo nativo da Samsung nao confirma com ele, e o OK que
+            // um campo ja tomou na confirmacao direta nao chega ao C (OkRetido.cs).
+            if (OkRetido.Janela(k.KeyPressedName, k.State == Key.StateType.Down)) return;
             if (!primeiraTecla && k.State == Key.StateType.Down)
             {
                 primeiraTecla = true;
@@ -1062,6 +1065,7 @@ namespace NuvioTpk
         {
             bool recuperar = RecuperaPausaInicial();
             pausado = true;
+            OkRetido.Soltar();
             if (!jaPausou) { jaPausou = true; Janela("primeira pausa (canario 8: video no gl, gl opaco, sem prime, sobe no appcontrol; ela ainda vem?)"); }
             Etapa("note pause" + Contagem() + " mainVisible=" + principalVisivel + (JanelaUnica ? " (glview)" : " glVisible=" + glVisivel));
 #if !NV_TEXTO

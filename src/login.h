@@ -1,14 +1,16 @@
-// Tela de login: codigo grande, endereco, e nada mais.
+// Tela de login [spec] (Fluxo 00, Lote 1): cartao central de vidro sobre os
+// veus, em tres modos — sem servidor, QR (com a coluna do codigo remoto) e
+// e-mail e senha (os campos abrem a modal do teclado.h).
 //
-// Ela e a PRIMEIRA tela do app quando nao ha conta, e cobre tudo. Nao ha
-// campo de texto: o teclado do busca.c so tem "a-z0-9", sem maiuscula, sem "@"
-// e sem ponto, entao e-mail e senha nao sao digitaveis aqui. Quem digita e o
-// celular; a TV so exibe o codigo e espera.
+// Ela e a PRIMEIRA tela do app quando nao ha conta, e cobre tudo. O QR e o
+// caminho principal; o e-mail e a opcao para quem nao tem outro aparelho.
 #ifndef NV_LOGIN_H
 #define NV_LOGIN_H
 #include <SDL2/SDL.h>
+#include "sessao.h"
 
-// Pasta da arte (o fundo da tela vem de art/marcas/login-fundo.jpg).
+// Pasta da arte. O login [spec] desenha art/marcas/login-veus.jpg em repouso; o arquivo
+// art/marcas/login-fundo.jpg so serve a login_fundo_desenhar (perfilsel.c).
 void login_recursos(const char *dirArte);
 // Desenha o fundo das listras na tela inteira (carrega no primeiro uso).
 // 0 quando o arquivo nao existe; quem chama desenha o proprio fundo.
@@ -24,5 +26,25 @@ void login_desenhar(Uint32 agora);
 
 // 1 quando a tela terminou o trabalho dela (ha sessao) e o app deve seguir.
 int  login_concluido(void);
+
+#ifdef AJUSTES_TESTE
+// Estado injetado: o harness (tests/fluxo00_lote1_shot.c) e o teste logico
+// (tests/fluxo00_lote1.c) desenham e dirigem a tela pela funcao de producao
+// sem servidor. NULL volta as chamadas reais.
+typedef struct {
+  int nuvem;
+  SesEstado estado;
+  const char *url, *codigo, *pagina, *erro, *erroEmail;
+  SesQrMotivo motivo;
+  int codigoFalhou, semColuna;
+  SesEmailErro classe;
+} LoginTeste;
+void login_teste_estado(const LoginTeste *t);
+void login_teste_campos(const char *email, const char *senha);
+void login_teste_renovando(int r);
+int  login_teste_contador(const char *nome);
+int  login_teste_modo_email(void);
+const char *login_teste_foco(void);
+#endif
 
 #endif

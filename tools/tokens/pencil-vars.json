@@ -803,6 +803,10 @@
     "type": "number",
     "value": 36
   },
+  "r-island-modal": {
+    "type": "number",
+    "value": 30
+  },
   "r-panel": {
     "type": "number",
     "value": 28
@@ -926,6 +930,10 @@
   "sp-tv-safe": {
     "type": "number",
     "value": 48
+  },
+  "status-green": {
+    "type": "color",
+    "value": "#66DB8F"
   },
   "status-red": {
     "type": "color",

@@ -66,6 +66,7 @@ hard-drive volume-2 package tag
 tv layout-grid unplug chevron-down chevron-up arrow-left arrow-right
 bug crop repeat wand-sparkles network contact gamepad-2 scale square-dashed bold terminal
 farol
+mail mail-warning qr-code server-off timer-off circle-alert loader-circle
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e

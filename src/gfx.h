@@ -296,8 +296,27 @@ typedef enum {
   // Filmography mock's HSL stops, elliptical light and two reading veils.
   // uPar.x = palette hue (0..1), uCor.a = screen entry/exit alpha.
   GFX_FILMO_FUNDO = 54,
-  GFX_NMODOS = 55
+  // VINHETA RADIAL (gradiente radial do Pencil): elipse inscrita no rect,
+  // distancia normalizada r (1 = meio da borda). Alfa linear de 0 em uPar.x
+  // ate uCor.a em uPar.y; cor uCor.rgb. Sem textura e sem ler a tela.
+  GFX_VINHETA = 55,
+  // ARTE DE TELA NUM RECORTE (o backdrop do cartao de vidro do login): a
+  // textura em "cover" sobre a TELA inteira, lida na coordenada de tela do
+  // fragmento, e so o pedaco dentro do rect (cantos por SDF, raio em fracao da
+  // altura) e pintado. uPar.x = largura/altura da tela; gfx_tex_aspect_atual =
+  // a da textura. Para a copia de gfx_desfocado da arte de fundo.
+  GFX_TELA_ARTE = 56,
+  GFX_NMODOS = 57
 } GfxModo;
+
+// Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.
+#define GFX_TOK_R(c) ((float)(((c) >> 24) & 255u) / 255.0f)
+#define GFX_TOK_G(c) ((float)(((c) >> 16) & 255u) / 255.0f)
+#define GFX_TOK_B(c) ((float)(((c) >> 8) & 255u) / 255.0f)
+#define GFX_TOK_A(c) ((float)((c) & 255u) / 255.0f)
+#define GFX_TOK_RGB(c) GFX_TOK_R(c), GFX_TOK_G(c), GFX_TOK_B(c)
+#define GFX_TOK_RGBA(c) GFX_TOK_R(c), GFX_TOK_G(c), GFX_TOK_B(c), GFX_TOK_A(c)
+#define GFX_TOK_BYTES(c) (int)(((c) >> 24) & 255u), (int)(((c) >> 16) & 255u), (int)(((c) >> 8) & 255u)
 
 typedef struct {
   float x, y, w, h;
