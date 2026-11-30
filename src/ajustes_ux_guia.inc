@@ -1101,11 +1101,19 @@ static void guiaInspetorAjustes(GfxRect ir) {
 static void guiaAgir(int b) {
   int e = gv.ent, bs[3], nb = guiaBotoes(e, bs);
   if (e < 0 || b < 0 || b >= nb) return;
+  // Trava infantil antes de qualquer botao: nem o exemplo abre sobre PF_BLOQUEIO;
+  // "Abrir em Ajustes" e o Farol so levam o foco a linha, sem abrir nada.
+  if (pfBloqueado()) {
+    guiaFechar();
+    if (bs[b] == GB_AJUSTES) focarOpcao(GUIA_ENT[e].alvo);
+    else if (bs[b] == GB_TELA && GUIA_ENT[e].tela == GT_FAROL) focarOpcao(AJ_FAROL);
+    return;
+  }
   if (bs[b] == GB_EXEMPLO) { guiaExemplo = GUIA_ENT[e].exemplo; guiaExT = 0; return; }
   if (bs[b] == GB_AJUSTES) {
     int op = GUIA_ENT[e].alvo;
     guiaFechar();
-    if (op >= 0 && !pfBloqueado() && ((uxAvancada(op) && !lig(AJ_AVANCADAS)) || uxDepOculta(op)))
+    if (op >= 0 && ((uxAvancada(op) && !lig(AJ_AVANCADAS)) || uxDepOculta(op)))
       triAbrirBuscaAutorizacao(op, 0);
     else
       focarOpcao(op);
@@ -1113,10 +1121,9 @@ static void guiaAgir(int b) {
   }
   if (GUIA_ENT[e].tela == GT_FAROL) {
     guiaFechar(); focarOpcao(AJ_FAROL);
-    if (!pfBloqueado()) resolver_abrir();
+    resolver_abrir();
     return;
   }
-  if (pfBloqueado()) { guiaFechar(); return; }
   pediuTela = GUIA_ENT[e].tela;
 }
 static int guiaVoltar(SDL_Keycode k, const SDL_Event *e) {

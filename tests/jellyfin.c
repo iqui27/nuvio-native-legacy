@@ -500,6 +500,27 @@ static void testarIntegracao(void) {
     ok = -1; assert(jellyfin_teste_bibliotecas_estado(id2, &ok) == 1 && ok == 1);
     ok = -1; assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
     printf("[teste] testar conexao: recarga 200 em voo nao responde pelo clique (503 -> falhou)\n"); }
+  // PR #880 r4 (P1): a cancel (account re-accepted -> avancarComPlaybackLocked)
+  // ends the probe the worker is RUNNING at once, as a failure, never "pending";
+  // the worker's late return does not answer for it again.
+  { int ok = -1, perfil;
+    unsigned id, g, s;
+    JfConta cx;
+    free(controle("views?slow=3&down=0"));
+    id = jellyfin_testar_bibliotecas();
+    assert(id);
+    dormir(400);                                  // the slow views request is on the server now
+    assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 0);
+    s = jellyfin_bibliotecas_probe(&ok);
+    g = jf_setup_conta(0, &cx, &perfil);
+    assert(jf_setup_aceitar(0, &cx, perfil, g));
+    memset(&cx, 0, sizeof cx);
+    ok = -1; assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    fim = ms() + 8000;
+    while (jellyfin_bibliotecas_probe(&ok) == s && ms() < fim) dormir(10);
+    assert(ok == 1);
+    ok = -1; assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    printf("[teste] r4: cancelar conclui o probe em execucao (falha, nunca pendente)\n"); }
   // INCREMENTAL: a movie added on the server comes with a "since" request only.
   free(controle("add?n=70"));
   jellyfin_recarregar_bibliotecas();

@@ -40,6 +40,9 @@ int seekr_horario_local(long long t, char *saida, size_t n) {
 void teclado_abrir_com(const char *t, const char *d, int m, const char *alfa, const char *ini) {
   (void)t; (void)d; (void)m; (void)alfa; (void)ini;
 }
+// ...depois de conferir a trava infantil (pfBloqueado, PR #880 r4): perfil 1, sem trava.
+int perfis_ativo(void) { return 1; }
+int perfil_ajustes_travados(int idx) { (void)idx; return 0; }
 static int visivelOp(int op) {
   int n = 0;
   for (int i = 0; i < AJ_N_TELA; i++)

@@ -11497,6 +11497,7 @@ static int ajFonteAplicar(int op, int novo) {
 #ifdef NV_ANDROID
     return legfontes_pedir_importacao(slot);
 #else
+    if (pfBloqueado()) { ajFonteUrlOp = 0; return 0; }
     ajFonteUrlOp = op; ajFonteUrlSessao = nv_perfil_sessao_ler();
     teclado_abrir_com("Importar fonte TTF/OTF", "URL direta de uma fonte TTF ou OTF (https://…). Até 32 MB.",
       TECLADO_LONGO, CUR_ALFA_URL, NULL);
@@ -11690,6 +11691,7 @@ static int ehInterruptor(int op) {
 #include "ajustes_tri.inc"
 
 static int previaAbrirFluxoCredencial(void) {
+  if (pfBloqueado()) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; return 0; }
   ajSeekrAtivarDepois = 1; ajSeekrAtivarPerfil = -1;
   if (previaOpenSeek()) {
     if (!openseek_endereco()[0]) {
@@ -11703,6 +11705,22 @@ static int previaAbrirFluxoCredencial(void) {
     stCampo = AJ_SEEKR_CHAVE;
     teclado_abrir_com("Chave do Seekr", "Chave pessoal: seekr.tv. Vazio apaga.", 90, SEEKR_ALFA, NULL);
   }
+  return 1;
+}
+// A espera "liga as miniaturas quando a credencial chegar" ainda vale? Morre com a
+// trava infantil e com o provedor que nao e o dela, MESMO com o teclado ainda
+// aberto (perfil -1): o pareamento em voo e do OpenSeek; a linha aberta diz o resto.
+static int ajSeekrEsperaValida(void) {
+  if (pfBloqueado()) return 0;
+  if (ajSeekrAtivarPerfil >= 0) return previaOpenSeek();
+  if (stCampo == AJ_SEEKR_CHAVE) return !previaOpenSeek() && !previaLocal();
+  if (stCampo == AJ_OPENSEEK_SERVIDOR || stCampo == AJ_OPENSEEK_PAREAR) return previaOpenSeek();
+  return 0;
+}
+// A linha de credencial que o teclado devolveu ainda e do provedor escolhido?
+static int ajCredencialDoProvedor(int campo) {
+  if (campo == AJ_SEEKR_CHAVE) return !previaOpenSeek() && !previaLocal();
+  if (campo == AJ_OPENSEEK_SERVIDOR || campo == AJ_OPENSEEK_PAREAR) return previaOpenSeek();
   return 1;
 }
 static void triSegCancelar(void) {
@@ -11761,11 +11779,11 @@ static void triBuscaAutorizarExecutar(void) {
   if (uxAvancada(op) && !lig(AJ_AVANCADAS)) definirValorDireto(AJ_AVANCADAS, 0);
   // A linha pedida e de um provedor de miniaturas: escolhe esse provedor antes
   // de ligar (e de pedir a credencial dele), senao a busca cai na do outro.
-#ifndef __EMSCRIPTEN__
-  if (op >= AJ_OPENSEEK_SERVIDOR && op <= AJ_OPENSEEK_ULT) definirValorDireto(AJ_PREVIA_PROVEDOR, 1);
-  else
-#endif
-  if (op == AJ_SEEKR_CHAVE || op == AJ_SEEKR_TESTAR || op == AJ_SEEKR_AJUSTE) definirValorDireto(AJ_PREVIA_PROVEDOR, 0);
+  // Onde a linha OpenSeek nao existe (ajOpcaoDisponivel), nada muda de provedor.
+  if (op >= AJ_OPENSEEK_SERVIDOR && op <= AJ_OPENSEEK_ULT) {
+    if (ajOpcaoDisponivel(op)) definirValorDireto(AJ_PREVIA_PROVEDOR, 1);
+  }
+  else if (op == AJ_SEEKR_CHAVE || op == AJ_SEEKR_TESTAR || op == AJ_SEEKR_AJUSTE) definirValorDireto(AJ_PREVIA_PROVEDOR, 0);
   else if (op == AJ_MINIATURA_RES && previaLocalCapaz()) definirValorDireto(AJ_PREVIA_PROVEDOR, 2);
   r = op;
   for (k = 0; k < 4; k++) {
@@ -12302,7 +12320,8 @@ void ajustes_fontes_atualizar(void) {
 }
 void ajustes_atualizar(float dt, Uint32 agora) {
 #ifndef NV_ANDROID
-  if (ajFonteUrlOp && !nv_perfil_sessao_atual(ajFonteUrlSessao)) {
+  // A trava infantil fecha a importacao de fonte como a troca de perfil.
+  if (ajFonteUrlOp && (!nv_perfil_sessao_atual(ajFonteUrlSessao) || pfBloqueado())) {
     ajFonteUrlOp = 0;
     if (teclado_aberto()) { SDL_Event e = {.type=SDL_KEYDOWN}; e.key.keysym.sym=SDLK_ESCAPE; teclado_evento(&e); }
     teclado_esquecer();
@@ -12377,6 +12396,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
   }
   // O pareamento OpenSeek termina num fio: so liga as miniaturas quando o token
   // foi gravado, no mesmo perfil que pediu.
+  if (ajSeekrAtivarDepois && !ajSeekrEsperaValida()) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; }
   if (ajSeekrAtivarDepois && ajSeekrAtivarPerfil >= 0) {
     int st = openseek_status(NULL, 0);
     // Outro perfil, outro provedor ou a trava infantil: a espera morre aqui.
@@ -12404,7 +12424,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
 #ifndef NV_ANDROID
     if (ajFonteUrlOp && r != TECLADO_NADA) {
       int op = ajFonteUrlOp; ajFonteUrlOp = 0;
-      if (r == TECLADO_PRONTO && nv_perfil_sessao_atual(ajFonteUrlSessao) && teclado_texto()[0]) {
+      if (r == TECLADO_PRONTO && !pfBloqueado() && nv_perfil_sessao_atual(ajFonteUrlSessao) && teclado_texto()[0]) {
         int ok = legfontes_pedir_url(ajFonteSlot(op), teclado_texto());
         uxNotificar(ok ? "Baixando" : "Não foi possível importar a fonte. Use um arquivo TTF ou OTF de até 32 MB.");
       }
@@ -12418,8 +12438,17 @@ void ajustes_atualizar(float dt, Uint32 agora) {
     }
     if(ajPenPinAsk && r==TECLADO_CANCELOU)ajPenPinAsk=ajPenPinRepeat=0;
     if(ajPenSaveKeyboard && r!=TECLADO_NADA) {
-      if(r==TECLADO_PRONTO && ajPenSaveProfile==perfis_ativo())uxNotificar(ajPenSavedSave(teclado_texto())?"Preset salvo.":"Não foi possível salvar. O valor anterior foi mantido.");
+      if(r==TECLADO_PRONTO && !pfBloqueado() && ajPenSaveProfile==perfis_ativo())uxNotificar(ajPenSavedSave(teclado_texto())?"Preset salvo.":"Não foi possível salvar. O valor anterior foi mantido.");
       ajPenSaveKeyboard=0;teclado_esquecer();r=TECLADO_NADA;
+    }
+    // Trava infantil: so o PIN (PF_CAMPO) passa. Qualquer outro campo e descartado
+    // sem gravar nada; e a credencial de miniaturas so vale para o provedor dela.
+    if (r == TECLADO_PRONTO && stCampo && stCampo != PF_CAMPO &&
+        (pfBloqueado() || !ajCredencialDoProvedor(stCampo))) {
+      if (stCampo == AJ_JF_ENTRAR || stCampo == AJ_EM_ENTRAR) memset(jfUsuario, 0, sizeof jfUsuario);
+      if (pfBloqueado()) ajIptvLimparForm();
+      ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
+      teclado_esquecer(); stCampo = 0; r = TECLADO_NADA;
     }
     if (r == TECLADO_PRONTO && stCampo) {
       size_t cap;char *rascunho=ajIptvRascunho(stCampo,&cap);
@@ -13521,6 +13550,7 @@ static int ajustesTesteGuia(const char *id) {
     ajArteFundoN = Q[i].arte;
     focarOpcao(AJ_GUIA);
     guiaAbrir(Q[i].daNov);
+    if (!guiaAberto) return 1;   // trava infantil: so o foco na linha (guiaAbrir recusou)
     gv.idx = Q[i].idx; gv.col = Q[i].col; gv.ent = -1; gv.botao = 0;
     if (Q[i].ent) for (k = 0; k < GUIA_NENT; k++) if (!strcmp(GUIA_ENT[k].id, Q[i].ent)) gv.ent = k;
     guiaRolar(); guiaRol = guiaRolAlvo;

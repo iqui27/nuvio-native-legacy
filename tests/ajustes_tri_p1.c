@@ -932,6 +932,123 @@ static void r3Utf8Aparar(void) {
   }
   confere(ok, "r3: ajUtf8Aparar corta o byte lider isolado no fim (0xC3/0xE2/0xF0) e preserva o UTF-8 inteiro");
 }
+// PR #880 r4: the real keyboard path (text, then the action row's OK, then one
+// Settings frame reads the result) for the field `campo` (0: no stCampo).
+void teclado_teste_texto(const char *t);
+void teclado_teste_foco(int f, int c);
+static int r4Digitar(int campo, const char *alfa, const char *t) {
+  SDL_Event e; SDL_zero(e);
+  stCampo = campo;
+  teclado_abrir_com("R4", "", 200, alfa, NULL);
+  teclado_teste_texto(t); teclado_teste_foco(0, 0);
+  e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_DOWN;
+  for (int i = 0; i < 20; i++) teclado_evento(&e);
+  e.key.keysym.sym = SDLK_RIGHT;
+  for (int i = 0; i < (teclado_mascarado() ? 3 : 2); i++) teclado_evento(&e);
+  e.key.keysym.sym = SDLK_RETURN; teclado_evento(&e);
+  int fechou = !teclado_aberto();
+  quadros(1);
+  return fechou;
+}
+static void r4FecharTeclado(void) {
+  if (teclado_aberto()) { SDL_Event e; SDL_zero(e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE; teclado_evento(&e); }
+  quadros(1); teclado_esquecer(); stCampo = 0;
+}
+// PR #880 r4 (P1): with the kids lock on, nothing typed on the keyboard is saved
+// (credential, font URL, preset, any other field) and the "turn on thumbnails
+// when the credential arrives" wait dies even while the keyboard is still open
+// (ajSeekrAtivarPerfil == -1). P2: the Guide's "Ver exemplo" obeys the lock too.
+static void r4TecladoTravado(void) {
+  static const char *const nomes[] = { "Ana", "Bia", "Cris" };
+  int lig0 = valor[AJ_SEEKR_LIGADO], prov0 = valor[AJ_PREVIA_PROVEDOR], n0, ex = -1, b, bs[3], nb, ok;
+  seekrDefinir(""); assert(!seekrChave[0] && openseek_definir_endereco(""));
+  perfis_teste_definir(nomes, NULL, 3, 3);
+  // P2: the Guide open, then the lock arrives before any frame (pfVigiar).
+  assert(perfil_infantil_definir(3, 1));
+  ajustes_iniciar(); quadros(4);
+  for (int e = 0; e < GUIA_NENT && ex < 0; e++) if (GUIA_ENT[e].exemplo) ex = e;
+  assert(ex >= 0);
+  guiaAbrir(0); assert(guiaAberto);
+  gv.ent = ex; nb = guiaBotoes(ex, bs);
+  for (b = 0; b < nb && bs[b] != GB_EXEMPLO; b++) {}
+  assert(b < nb);
+  assert(perfil_ajustes_travar(3, 1) && pfBloqueado());
+  guiaAgir(b);
+  confere(!guiaExemplo && !guiaAberto, "r4: \"Ver exemplo\" do Guia com a trava infantil fecha o Guia, sem abrir o exemplo");
+  quadros(4);
+  assert(pfTela == PF_BLOQUEIO);
+
+  valor[AJ_SEEKR_LIGADO] = 1; valor[AJ_PREVIA_PROVEDOR] = 0;
+  ok = !previaAbrirFluxoCredencial();
+  confere(ok && !ajSeekrAtivarDepois && !teclado_aberto(),
+          "r4: previaAbrirFluxoCredencial recusa a trava infantil (sem espera, sem teclado)");
+  ajSeekrAtivarDepois = 1; ajSeekrAtivarPerfil = -1; stCampo = AJ_SEEKR_CHAVE;
+  teclado_abrir_com("R4", "", 90, SEEKR_ALFA, NULL);
+  quadros(1);
+  confere(!ajSeekrAtivarDepois && ajSeekrAtivarPerfil < 0,
+          "r4: a espera ajSeekrAtivarDepois com perfil -1 (teclado aberto) morre com a trava infantil");
+  r4FecharTeclado();
+  ok = r4Digitar(AJ_SEEKR_CHAVE, SEEKR_ALFA, "abc123def456");
+  confere(ok && !seekrChave[0] && !stCampo && valor[AJ_SEEKR_LIGADO] == 1,
+          "r4: chave do Seekr digitada com a trava infantil e descartada (nada gravado, miniaturas seguem desligadas)");
+  valor[AJ_PREVIA_PROVEDOR] = 1;
+  ok = r4Digitar(AJ_OPENSEEK_SERVIDOR, ST_ALFA_PORTAL, "192.168.1.9:8787");
+  confere(ok && !openseek_endereco()[0] && !stCampo,
+          "r4: endereco OpenSeek digitado com a trava infantil e descartado");
+  ok = ajFonteAplicar(AJ_FONTE_UI, ajFonteBase(AJ_FONTE_UI) + legfontes_n());
+  confere(!ok && !ajFonteUrlOp && !teclado_aberto(), "r4: importar fonte por URL nao abre o teclado com a trava infantil");
+  ajFonteUrlOp = AJ_FONTE_UI; ajFonteUrlSessao = nv_perfil_sessao_ler();
+  teclado_abrir_com("R4", "", TECLADO_LONGO, CUR_ALFA_URL, NULL);
+  quadros(1);
+  confere(!ajFonteUrlOp && !teclado_aberto(), "r4: ajFonteUrlOp pendente e descartado (teclado fechado) com a trava infantil");
+  r4FecharTeclado();
+  n0 = ajPenSavedCount;
+  ajPenSaveKeyboard = 1; ajPenSaveProfile = perfis_ativo();
+  ok = r4Digitar(0, ST_ALFA_PORTAL, "Preset R4");
+  confere(ok && ajPenSavedCount == n0 && !ajPenSaveKeyboard, "r4: preset digitado com a trava infantil nao e salvo");
+  confere(pfTela == PF_BLOQUEIO && !guiaAberto, "r4: PF_BLOQUEIO segue na tela depois dos teclados descartados");
+  png("r4-trava-teclado-descartado");
+  perfil_ajustes_travar(3, 0); perfil_infantil_definir(3, 0); perfil_infantil_esquecer();
+  perfis_teste_definir(nomes, NULL, 3, 1);
+  ajustes_iniciar(); quadros(4);
+  assert(openseek_definir_endereco(""));
+  valor[AJ_SEEKR_LIGADO] = lig0; valor[AJ_PREVIA_PROVEDOR] = prov0; previaAplicar();
+}
+// PR #880 r4 (P1): a credential typed for one thumbnail provider is only taken
+// while that provider is the chosen one (Seekr key; OpenSeek address/pairing).
+static void r4CredencialProvedor(void) {
+  int lig0 = valor[AJ_SEEKR_LIGADO], prov0 = valor[AJ_PREVIA_PROVEDOR], ok;
+  seekrDefinir(""); assert(!seekrChave[0] && openseek_definir_endereco(""));
+  assert(!pfBloqueado());
+  valor[AJ_SEEKR_LIGADO] = 1;
+  valor[AJ_PREVIA_PROVEDOR] = 1;
+  ok = r4Digitar(AJ_SEEKR_CHAVE, SEEKR_ALFA, "abc123def456");
+  confere(ok && !seekrChave[0] && !stCampo, "r4: chave do Seekr com o OpenSeek escolhido e descartada (seekrDefinir nao roda)");
+  valor[AJ_PREVIA_PROVEDOR] = 0;
+  ok = r4Digitar(AJ_OPENSEEK_SERVIDOR, ST_ALFA_PORTAL, "192.168.1.9:8787");
+  confere(ok && !openseek_endereco()[0] && !stCampo,
+          "r4: endereco OpenSeek com o Seekr escolhido e descartado (openseek_definir_endereco nao roda)");
+  uxAviso[0] = 0;
+  ok = r4Digitar(AJ_OPENSEEK_PAREAR, ST_ALFA_PORTAL, "zz");
+  confere(ok && !uxAviso[0] && openseek_status(NULL, 0) != OSU_PAREANDO && !stCampo,
+          "r4: codigo de pareamento com o Seekr escolhido e descartado (openseek_parear nao roda)");
+  valor[AJ_PREVIA_PROVEDOR] = 1; uxAviso[0] = 0;
+  ok = r4Digitar(AJ_OPENSEEK_PAREAR, ST_ALFA_PORTAL, "zz");
+  confere(ok && strstr(uxAviso, "inválido") != NULL, "r4: com o OpenSeek escolhido o pareamento e tentado (controle)");
+  valor[AJ_PREVIA_PROVEDOR] = 0;
+  ok = r4Digitar(AJ_SEEKR_CHAVE, SEEKR_ALFA, "abc123def456");
+  confere(ok && seekrChave[0], "r4: com o Seekr escolhido a chave do Seekr e gravada (controle)");
+  seekrDefinir("");
+  valor[AJ_PREVIA_PROVEDOR] = 0; valor[AJ_SEEKR_LIGADO] = 1;
+  triBuscaAuthOp = AJ_OPENSEEK_SERVIDOR; triBuscaAuthSub = 0;
+  triBuscaAutorizarExecutar();
+  confere(triBuscaAuthOp < 0 && ajOpcaoDisponivel(AJ_OPENSEEK_SERVIDOR) && valor[AJ_PREVIA_PROVEDOR] == 1,
+          "r4: triBuscaAutorizarExecutar escolhe o OpenSeek em runtime (ajOpcaoDisponivel), sem #ifdef");
+  r4FecharTeclado();
+  confere(!ajSeekrAtivarDepois, "r4: cancelar o teclado da credencial encerra a espera");
+  assert(openseek_definir_endereco(""));
+  valor[AJ_SEEKR_LIGADO] = lig0; valor[AJ_PREVIA_PROVEDOR] = prov0; previaAplicar();
+}
 int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IONBF, 0);
   char dir[1024];
@@ -984,6 +1101,8 @@ int main(int argc, char **argv) {
   r3DifPilulas130();
   r3TextoBruto();
   r3Utf8Aparar();
+  r4TecladoTravado();
+  r4CredencialProvedor();
   if (!falhas) puts("PASS: three-island Settings P1s: portrait rail, utility targets, scrolling, parental chooser");
   return falhas ? 1 : 0;
 }

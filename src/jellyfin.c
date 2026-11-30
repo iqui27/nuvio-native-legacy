@@ -1468,6 +1468,11 @@ typedef struct JfInst {
   // hold the newest finished probe. Background refreshes never touch them.
   unsigned bibProxId, bibTesteId;
   int bibTesteOk;
+  // The "Testar conexao" probe the control worker is running now (0: none or a
+  // background task): set by abrirTarefa, cleared by fecharTarefa, ended at once
+  // by a cancel (avancarComPlaybackLocked) instead of staying "pending".
+  unsigned probeAtivoId;
+  int probeAtivoPerfil;
 } JfInst;
 
 static JfInst instJf = { .tipo = JF_TIPO_JELLYFIN, .arqFmt = "jellyfin-p%d.txt", .log = "jellyfin", .idxTipo = "jf",
@@ -1700,18 +1705,25 @@ static void relatoriosDescartarLocked(JfInst *I) {
 }
 
 // Under I->trava. A probe that ended (done, dropped or cancelled) in the
-// profile that asked for it; an older id never overwrites a newer one.
-static void probeConcluirLocked(JfInst *I, const Tarefa *t, int ok) {
-  if (!t->probeId || t->perfil != I->perfilLido) return;
-  if (I->bibTesteId && (int)(t->probeId - I->bibTesteId) < 0) return;
-  I->bibTesteId = t->probeId;
+// profile that asked for it; an older id never overwrites a newer one, and a
+// probe ends once: the worker returning after a cancel does not answer again.
+static void probeConcluirIdLocked(JfInst *I, unsigned id, int perfil, int ok) {
+  if (!id || perfil != I->perfilLido) return;
+  if (I->bibTesteId && (int)(id - I->bibTesteId) <= 0) return;
+  I->bibTesteId = id;
   I->bibTesteOk = ok;
+}
+static void probeConcluirLocked(JfInst *I, const Tarefa *t, int ok) {
+  probeConcluirIdLocked(I, t->probeId, t->perfil, ok);
 }
 
 static void avancarComPlaybackLocked(JfInst *I, int manterPlayback) {
   int k;
   // Queued probes are dropped below: they end as failures, not as "pending".
   for (k = 0; k < I->nCtl; k++) probeConcluirLocked(I, &I->filaCtl[(I->iniCtl + k) % JF_FILA_CTL], 0);
+  // ...and so does the one the worker is running now: its job is cancelled below.
+  if (I->probeAtivoId) probeConcluirIdLocked(I, I->probeAtivoId, I->probeAtivoPerfil, 0);
+  I->probeAtivoId = 0; I->probeAtivoPerfil = -1;
   I->geracao++;
   if (I->grupo) rede_grupo_avancar(I->grupo);
   if (I->jobCtl) rede_job_cancelar(I->jobCtl);
@@ -2164,6 +2176,7 @@ static RedeJob *abrirTarefa(JfInst *I, const Tarefa *t, JfConta *c) {
     *c = I->conta;
     j = rede_job_criar(I->grupo);
     I->jobCtl = j;
+    I->probeAtivoId = t->probeId; I->probeAtivoPerfil = t->perfil;
   }
   pthread_mutex_unlock(&I->trava);
   return j;
@@ -2174,7 +2187,7 @@ static int aindaVale(JfInst *I, const Tarefa *t, RedeJob *j) {
 }
 static void fecharTarefa(JfInst *I, RedeJob *j) {
   pthread_mutex_lock(&I->trava);
-  if (I->jobCtl == j) I->jobCtl = NULL;
+  if (I->jobCtl == j) { I->jobCtl = NULL; I->probeAtivoId = 0; I->probeAtivoPerfil = -1; }
   pthread_mutex_unlock(&I->trava);
   rede_job_soltar(j);
 }
