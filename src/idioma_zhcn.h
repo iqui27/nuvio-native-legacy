@@ -1639,6 +1639,7 @@
   T("Azul: tela cheia · Voltar: fechar", "蓝色键：全屏 · 返回键：关闭"),
   T("Ação", "动作"),
   T("Ações ao focar, elenco alinhado e temporadas mais compactas.", "Actions on focus, aligned cast labels and smaller season pills."),
+  T("Ações do add-on", ""),
   T("Ações mais leves", "Lighter actions"),
   T("B (sem seleção de faixa)", "B (不选择轨道)"),
   T("BEM-VINDO", "欢迎"),

@@ -1639,6 +1639,7 @@
   T("Azul: tela cheia · Voltar: fechar", "Modra: celoten zaslon · Nazaj: zapri"),
   T("Ação", "Akcijski"),
   T("Ações ao focar, elenco alinhado e temporadas mais compactas.", "Actions on focus, aligned cast labels and smaller season pills."),
+  T("Ações do add-on", ""),
   T("Ações mais leves", "Lighter actions"),
   T("B (sem seleção de faixa)", "B (brez izbire sledi)"),
   T("BEM-VINDO", "DOBRODOŠLI"),

@@ -1639,6 +1639,7 @@
   T("Azul: tela cheia · Voltar: fechar", "Mėlyna: visas ekranas · Atgal: uždaryti"),
   T("Ação", "Veiksmo"),
   T("Ações ao focar, elenco alinhado e temporadas mais compactas.", "Actions on focus, aligned cast labels and smaller season pills."),
+  T("Ações do add-on", ""),
   T("Ações mais leves", "Lighter actions"),
   T("B (sem seleção de faixa)", "B (be takelio pasirinkimo)"),
   T("BEM-VINDO", "SVEIKI"),

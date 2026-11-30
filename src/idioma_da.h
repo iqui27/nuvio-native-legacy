@@ -1639,6 +1639,7 @@
   T("Azul: tela cheia · Voltar: fechar", "Blå: fuld skærm · Tilbage: luk"),
   T("Ação", "Action"),
   T("Ações ao focar, elenco alinhado e temporadas mais compactas.", "Actions on focus, aligned cast labels and smaller season pills."),
+  T("Ações do add-on", ""),
   T("Ações mais leves", "Lighter actions"),
   T("B (sem seleção de faixa)", "B (uden sporvalg)"),
   T("BEM-VINDO", "VELKOMMEN"),

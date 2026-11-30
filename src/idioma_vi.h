@@ -1639,6 +1639,7 @@
   T("Azul: tela cheia · Voltar: fechar", "Xanh dương: toàn màn hình · Quay lại: đóng"),
   T("Ação", "Hành động"),
   T("Ações ao focar, elenco alinhado e temporadas mais compactas.", "Actions on focus, aligned cast labels and smaller season pills."),
+  T("Ações do add-on", ""),
   T("Ações mais leves", "Lighter actions"),
   T("B (sem seleção de faixa)", "B (không chọn rãnh)"),
   T("BEM-VINDO", "CHÀO MỪNG"),

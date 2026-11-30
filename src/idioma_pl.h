@@ -1639,6 +1639,7 @@
   T("Azul: tela cheia · Voltar: fechar", "Niebieski: pełny ekran · Wstecz: zamknij"),
   T("Ação", "Akcja"),
   T("Ações ao focar, elenco alinhado e temporadas mais compactas.", "Actions on focus, aligned cast labels and smaller season pills."),
+  T("Ações do add-on", ""),
   T("Ações mais leves", "Lighter actions"),
   T("B (sem seleção de faixa)", "B (bez wyboru ścieżki)"),
   T("BEM-VINDO", "WITAJ"),
