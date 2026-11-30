@@ -388,7 +388,7 @@ def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome
         ctx = ctx_fn(scan, m.start())
         ctx_original = ctx_fn(sem_comentarios(txt), m.start())
         if (re_desenho.search(ctx) or re_nao_e_tela.search(ctx)
-                or RE_TAG_DIAGNOSTICO.search(ctx_original)):
+                or RE_TAGS_NAO_E_TELA.search(ctx_original)):
             continue
         ln = linha_de(m.start())
         if f"{nome_arq}:{ln}" in IGNORAR_FUNCAO:
@@ -416,7 +416,7 @@ NAO_E_TELA = ("printf", "fprintf", "puts", "fputs", "perror", "marco",
               # JNI method names (miniatura_android.c "tela"), never UI copy.
               "GetStaticMethodID", "GetMethodID",
               # logrede.c: log filter terms and LAN browser page, never TV UI.
-              '"[fonte", "[voltafonte"', '"[abrir-diag]"', '"[tocar-diag]"',
+              '"[fonte', '"[voltafonte', '"[abrir-diag]"', '"[tocar-diag]"',
               "static const char PAGINA[]",
               "idioma_registrar", "assert", "_Static_assert",
               "EM_ASM", "MAIN_THREAD",
@@ -448,7 +448,12 @@ RE_CAMPO_NOVIDADES = re.compile(r"\.(?:grupo|nome|frase|subtitulo)\s*=\s*$")
 
 RE_NAO_E_TELA = re.compile(
     r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(f) for f in NAO_E_TELA) + r")")
-RE_TAG_DIAGNOSTICO = re.compile(r"\"(?:\[abrir-diag\]|\[tocar-diag\])\"")
+# As isenções que dependem do texto literal precisam valer igual nas duas
+# passagens: a varredura de literais e a de funções de rótulo. Deriva a lista
+# de NAO_E_TELA para não haver um subconjunto paralelo para esquecer.
+TAGS_NAO_E_TELA = tuple(f for f in NAO_E_TELA if f.startswith('"'))
+RE_TAGS_NAO_E_TELA = re.compile(
+    r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(f) for f in TAGS_NAO_E_TELA) + r")")
 
 # CABECALHO DE HTTP NAO E TELA, e a forma dele e inconfundivel: "Nome: valor",
 # com o nome em ASCII e hifen. Foi preciso porque a heuristica de portugues casa
