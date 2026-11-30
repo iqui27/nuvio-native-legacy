@@ -365,12 +365,15 @@ static int autoParcialPronto(void) {
 // instante ainda nao tem a lista de episodios nem o "proximo" que
 // continuar_desenhar calculou para desenhar o card.
 static int cwTocarT, cwTocarE;
-// Episodio da cena compartilhada aberta pelo painel SEM pedido de Play
-// (spainel): vale so para o Play desta pagina deste titulo — amarrado ao
-// ciclo do detalhe e ao imdb, para nao vazar para o Play de outro titulo.
+// Episodio da cena compartilhada aberta sem pedido de Play: vale so para a
+// ficha do mesmo titulo, inclusive quando a descoberta fora do catalogo chega.
 static int cenaPainelT, cenaPainelE;
 static unsigned cenaPainelCiclo;
 static char cenaPainelImdb[sizeof(((CatItem *)0)->imdb)];
+static void cenaPainelLimpar(void);
+static void cenaPainelArmar(const char *imdb, int t, int e);
+static void cenaPainelAssociarFicha(const CatItem *ci);
+static int cenaPainelParaFicha(const CatItem *ci, int *t, int *e);
 static int homeAcaoDet = -1;   // home_pediu_acao_detalhe, esperando a pagina
 static Uint32 homeAcaoDetEm;
 static int cwRewatch = -1;
@@ -416,6 +419,36 @@ static void farolPendLimpar(void) {
   farolPendPerfil = 0;
   farolPendImdb[0] = 0;
   farolPendT = farolPendE = 0;
+}
+
+static void cenaPainelLimpar(void) {
+  cenaPainelT = cenaPainelE = 0;
+  cenaPainelCiclo = 0;
+  cenaPainelImdb[0] = 0;
+}
+
+static void cenaPainelArmar(const char *imdb, int t, int e) {
+  cenaPainelLimpar();
+  if (!imdb || !imdb[0] || strlen(imdb) >= sizeof cenaPainelImdb || t < 0 || e <= 0) return;
+  cenaPainelT = t; cenaPainelE = e;
+  snprintf(cenaPainelImdb, sizeof cenaPainelImdb, "%s", imdb);
+}
+
+static void cenaPainelAssociarFicha(const CatItem *ci) {
+  if (cenaPainelE <= 0) return;
+  if (!ci || !ci->imdb[0] || strcmp(ci->imdb, cenaPainelImdb) || !detail_ciclo()) {
+    cenaPainelLimpar();
+    return;
+  }
+  cenaPainelCiclo = detail_ciclo();
+}
+
+static int cenaPainelParaFicha(const CatItem *ci, int *t, int *e) {
+  if (!ci || cenaPainelE <= 0 || !cenaPainelCiclo ||
+      cenaPainelCiclo != detail_ciclo() || strcmp(ci->imdb, cenaPainelImdb)) return 0;
+  if (t) *t = cenaPainelT;
+  if (e) *e = cenaPainelE;
+  return 1;
 }
 
 static void farolPendCancelar(void) {
@@ -1185,6 +1218,7 @@ static int abrirTitulo(const HomeItem *it, int exigeArte, int descartarRetido) {
   // Discovery serves native tmdb: ids through Nuvio, including titles with
   // no IMDb mapping. Open the existing card and let its metadata load there.
   detail_abrir(it);
+  cenaPainelAssociarFicha(it->indice >= 0 ? cat_item(it->indice) : NULL);
   return 1;
 }
 
@@ -1255,31 +1289,30 @@ static int abrirFarolPedido(const FarolAchaPedido *p) {
 // Consume the panel request through the same title route as other screens.
 // Titulo aberto pelo painel ou pelo aviso: se um amigo mandou uma cena dele,
 // o Play abre naquele instante (cenas.h), como pelo cartao.
-static void armarCenaRecebida(const char *imdb, int *outT, int *outE) {
+static int armarCenaRecebida(const char *imdb, int *outT, int *outE) {
   int t = 0, e = 0, seg = 0, dur = 0;
+  cenaPainelLimpar();
   if (outT) *outT = 0;
   if (outE) *outE = 0;
   if (recomenda_cena_de(imdb, &t, &e, &seg, &dur)) {
     cenas_armar(imdb, t, e, seg, dur);
+    cenaPainelArmar(imdb, t, e);
     if (outT) *outT = t;
     if (outE) *outE = e;
+    return 1;
   }
+  return 0;
 }
 static void abrirTituloDoPainel(void) {
   if (player_aberto()) return;
   const char *alvo = spainel_pediu_abrir();
   if (!alvo || !alvo[0]) return;
-  int ct = 0, ce = 0;
   tituloDoPainel = 1;
-  armarCenaRecebida(alvo, &ct, &ce);
+  armarCenaRecebida(alvo, NULL, NULL);
   int k = cat_indice_por_imdb(alvo);
   if (detail_aberto()) detail_fechar_seco();
   if (k >= 0) {
-    if (abrirPorIndice(k) && ct >= 0 && ce > 0) {
-      cenaPainelT = ct; cenaPainelE = ce;
-      cenaPainelCiclo = detail_ciclo();
-      snprintf(cenaPainelImdb, sizeof cenaPainelImdb, "%s", alvo);
-    }
+    abrirPorIndice(k);
   } else desc_pedir_titulo(alvo);
 }
 
@@ -7224,13 +7257,15 @@ void app_atualizar(float dt, Uint32 agora) {
   abrirTituloDoPainel();
   if (!detail_aberto() && !player_aberto()) {
     const char *alvo = recomenda_pediu_abrir();   // mesmo contrato, outra origem
-    { int cenaT = 0, cenaE = 0;
-      { char cImdb[24]; int ct, ce, cs, cd;   // cartao de cena marcada: o Play abre naquele instante
-        if (alvo && recomenda_pediu_cena(cImdb, sizeof cImdb, &ct, &ce, &cs, &cd)) {
-          cenas_armar(cImdb, ct, ce, cs, cd);
-          cenaT = ct; cenaE = ce;
-        } }
-      if (!alvo && (alvo = avisos_pediu_abrir()) != NULL) armarCenaRecebida(alvo, &cenaT, &cenaE);
+    int cenaNova = 0;
+    { char cImdb[24]; int ct, ce, cs, cd;   // cartao de cena marcada: o Play abre naquele instante
+      if (alvo && recomenda_pediu_cena(cImdb, sizeof cImdb, &ct, &ce, &cs, &cd)) {
+        cenas_armar(cImdb, ct, ce, cs, cd);
+        cenaPainelArmar(cImdb, ct, ce);
+        cenaNova = 1;
+      } }
+    if (!alvo && (alvo = avisos_pediu_abrir()) != NULL)
+      cenaNova = armarCenaRecebida(alvo, NULL, NULL);
     { static char afImdb[24];
       if (!alvo && amigosfil_pediu_titulo(afImdb, sizeof afImdb)) alvo = afImdb; }
     if (!alvo && tela == TELA_AGENDA) alvo = agendaui_pediu_abrir();
@@ -7262,13 +7297,11 @@ void app_atualizar(float dt, Uint32 agora) {
         alvo = abrirAgora;
       } }
     if (alvo && alvo[0]) {
+      if (!cenaNova) cenaPainelLimpar();
       int k = cat_indice_por_imdb(alvo);
-      if (k >= 0) {
-        if (abrirPorIndice(k) && cenaT >= 0 && cenaE > 0) {
-          cwTocarT = cenaT; cwTocarE = cenaE; cwEspera = 0; cwRewatch = -1;
-        }
-      } else desc_pedir_titulo(alvo);
-    } }
+      if (k >= 0) abrirPorIndice(k);
+      else desc_pedir_titulo(alvo);
+    }
   }
 
   // O PERFIL DO AMIGO (amigoperfil.c): OK num rosto da fileira de amigos ou
@@ -7865,7 +7898,15 @@ void app_atualizar(float dt, Uint32 agora) {
     }
     // TRAVA DE SERIE: o episodio alvo alem do limite (quem esta a frente
     // espera) nao toca: abre a folha de espera, que tem "Assistir mesmo assim".
-    if (querTocar && aguardandoFonte != 2 && travaui_segurar_detalhe()) querTocar = 0;
+    if (querTocar && aguardandoFonte != 2) {
+      int travaT = 0, travaE = 0;
+      const CatItem *ciTrava = cat_item(detail_indice());
+      if (cwTocarT > 0 && cwTocarE > 0) {
+        travaT = cwTocarT; travaE = cwTocarE;
+      } else cenaPainelParaFicha(ciTrava, &travaT, &travaE);
+      if ((travaE > 0 ? travaui_segurar_detalhe_em(travaT, travaE)
+                      : travaui_segurar_detalhe())) querTocar = 0;
+    }
     // PERFIL INFANTIL (perfilinfantil.h): so classificacao livre ou ate 10 anos.
     if (querTocar && !perfilPermiteReproduzir(detail_indice())) querTocar = 0;
     if (querTocar && aguardandoFonte != 2) {
@@ -7882,9 +7923,11 @@ void app_atualizar(float dt, Uint32 agora) {
       idDoAlvo(ci, alvoPreparo, sizeof alvoPreparo);
       if (ci && cwTocarT >= 0 && cwTocarE > 0)
         cat_id_stream(detail_indice(), cwTocarT, cwTocarE, alvoPreparo, sizeof alvoPreparo);
-      else if (ci && cenaPainelE > 0 && cenaPainelCiclo == detail_ciclo() &&
-               !strcmp(ci->imdb, cenaPainelImdb))
-        cat_id_stream(detail_indice(), cenaPainelT, cenaPainelE, alvoPreparo, sizeof alvoPreparo);
+      else if (ci) {
+        int cenaT = 0, cenaE = 0;
+        if (cenaPainelParaFicha(ci, &cenaT, &cenaE))
+          cat_id_stream(detail_indice(), cenaT, cenaE, alvoPreparo, sizeof alvoPreparo);
+      }
       idBaseDoTitulo(basePreparo, sizeof basePreparo);
       int lembradaPreparo = basePreparo[0] ? fontepref_escolher(basePreparo) : -1;
 #ifdef NV_ANDROID
@@ -7913,11 +7956,10 @@ void app_atualizar(float dt, Uint32 agora) {
       }
       // Cena do painel: so aplica no Play desta mesma pagina deste titulo.
       if (cenaPainelE > 0) {
-        if (cenaPainelCiclo == detail_ciclo() && ci && !strcmp(ci->imdb, cenaPainelImdb))
-          player_definir_episodio(cenaPainelT, cenaPainelE);
-        cenaPainelT = cenaPainelE = 0;
-        cenaPainelCiclo = 0;
-        cenaPainelImdb[0] = 0;
+        int cenaT = 0, cenaE = 0;
+        if (cenaPainelParaFicha(ci, &cenaT, &cenaE))
+          player_definir_episodio(cenaT, cenaE);
+        cenaPainelLimpar();
       }
       if (cwRewatch >= 0) { player_rewatch(cwRewatch); cwRewatch=-1; }
       if (doInicio) { player_do_inicio(); cenas_armar(NULL, 0, 0, 0, 0); }

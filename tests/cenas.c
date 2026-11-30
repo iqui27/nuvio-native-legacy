@@ -22,6 +22,7 @@ const CatItem *cat_item(int i) { return i == 7 ? &titulo : NULL; }
 int player_indice(void) { return 7; }
 int player_aberto(void) { return 1; }
 float player_posicao_seg(void) { return (float)pos; }
+double player_posicao_filme_seg(void) { return pos; }
 int player_duracao_midia(double *s) { *s = dur; return temDur; }
 void player_episodio_atual(int *t, int *e) { *t = epT; *e = epE; }
 void player_do_inicio(void) { doInicio++; retomada = -1.0; }
