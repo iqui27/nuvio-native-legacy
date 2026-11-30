@@ -211,17 +211,20 @@ static int smbChaveSecreta(uint8_t key[32]) {
   char path[640];
   FILE *f;
   size_t n, feitos;
-  int fd, erroAbertura;
+  int fd, erroAbertura, erroLeitura = 0;
+  char tmp[700];
   arqCaminho(DVR_ARQ_SMB_CHAVE, path, sizeof path);
   f = fopen(path, "rb");
   if (f) {
     n = fread(key, 1, 32, f);
+    erroLeitura = ferror(f);
     fclose(f);
     if (n == 32) {
       chmod(path, 0600);  // repara chaves escritas por builds anteriores desta branch
       return 1;
     }
-    return 0;  // nunca substitui uma chave existente por causa de leitura curta/erro
+    if (erroLeitura) return 0;  // erro transitório não pode apagar uma chave talvez boa
+    unlink(path);               // EOF curto: arquivo incompleto/corrompido, recria abaixo
   }
   erroAbertura = errno;
   if (erroAbertura != ENOENT) return 0;
@@ -232,7 +235,9 @@ static int smbChaveSecreta(uint8_t key[32]) {
     if (rnd >= 0) close(rnd);
     if (got != 32) return 0;
   }
-  fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+  snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  unlink(tmp);
+  fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0600);
   if (fd < 0) {
     if (errno != EEXIST) return 0;
     f = fopen(path, "rb");
@@ -249,8 +254,8 @@ static int smbChaveSecreta(uint8_t key[32]) {
     feitos += (size_t)w;
   }
   if (close(fd) != 0) feitos = 0;
-  if (feitos != 32) {
-    unlink(path);
+  if (feitos != 32 || rename(tmp, path) != 0) {
+    unlink(tmp);
     return 0;
   }
   return 1;
