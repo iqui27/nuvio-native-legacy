@@ -549,6 +549,14 @@ char *dados_caminho(char *dst, unsigned tam, const char *nome) {
   return dst;
 }
 
+static FILE *abrirTemporario(const char *tmp, const char *conteudo) {
+  FILE *f = fopen(tmp, "w");
+  if (!f) return NULL;
+  size_t n = conteudo ? strlen(conteudo) : 0;
+  if (n && fwrite(conteudo, 1, n, f) != n) { fclose(f); remove(tmp); return NULL; }
+  return f;
+}
+
 // GRAVACAO QUE NAO MERECE UMA DESCARGA SO PARA ELA.
 //
 // `leve` escolhe entre os dois relogios do topo deste arquivo: 700 ms para dado
@@ -564,14 +572,11 @@ char *dados_caminho(char *dst, unsigned tam, const char *nome) {
 static int gravarInterno(const char *nome, const char *conteudo, int leve) {
   char caminho[600], tmp[600];
   FILE *f;
-  size_t n;
   if (!dados_caminho(caminho, sizeof caminho, nome)) return 0;
   snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
   NV_FS_TRAVAR();
-  f = fopen(tmp, "w");
+  f = abrirTemporario(tmp, conteudo);
   if (!f) { NV_FS_LIBERAR(); return 0; }
-  n = conteudo ? strlen(conteudo) : 0;
-  if (n && fwrite(conteudo, 1, n, f) != n) { fclose(f); remove(tmp); NV_FS_LIBERAR(); return 0; }
   // Progress must survive power loss, including the directory entry rename.
 #ifndef __EMSCRIPTEN__
   int durable = !strcmp(nome, "progresso.txt");
@@ -601,6 +606,59 @@ static int gravarInterno(const char *nome, const char *conteudo, int leve) {
 
 int dados_gravar(const char *nome, const char *conteudo) {
   return gravarInterno(nome, conteudo, 0);
+}
+
+int dados_gravar_lote(const DadosGravacao *gravacoes, int n) {
+  if (n <= 0) return n == 0;
+  if (n == 1) return dados_gravar(gravacoes[0].nome, gravacoes[0].conteudo);
+  struct {
+    char caminho[600], tmp[604], reserva[608];
+    int tinhaOriginal;
+  } *arq = calloc((size_t)n, sizeof *arq);
+  int preparados = 0, reservados = 0, publicados = 0;
+  if (!arq) return 0;
+  NV_FS_TRAVAR();
+  for (; preparados < n; preparados++) {
+    int i = preparados;
+    if (!dados_caminho(arq[i].caminho, sizeof arq[i].caminho, gravacoes[i].nome)) goto fim;
+    snprintf(arq[i].tmp, sizeof arq[i].tmp, "%s.tmp", arq[i].caminho);
+    snprintf(arq[i].reserva, sizeof arq[i].reserva, "%s.kit-bak", arq[i].caminho);
+    FILE *f = abrirTemporario(arq[i].tmp, gravacoes[i].conteudo);
+    if (!f) goto fim;
+    if (fclose(f) != 0) { remove(arq[i].tmp); goto fim; }
+  }
+  // Mantenha os originais no mesmo diretorio para restaurar com rename,
+  // inclusive quando a falha foi falta de espaco para escrever outro arquivo.
+  for (; reservados < n; reservados++) {
+    int i = reservados;
+    struct stat st;
+    if (stat(arq[i].caminho, &st) != 0) {
+      if (errno != ENOENT) goto fim;
+      continue;
+    }
+    if (!S_ISREG(st.st_mode) || stat(arq[i].reserva, &st) == 0 || errno != ENOENT ||
+        rename(arq[i].caminho, arq[i].reserva) != 0) goto fim;
+    arq[i].tinhaOriginal = 1;
+  }
+  for (; publicados < n; publicados++)
+    if (rename(arq[publicados].tmp, arq[publicados].caminho) != 0) goto fim;
+
+fim:
+  for (int i = reservados - 1; i >= 0; i--) {
+    if (publicados == n) {
+      if (arq[i].tinhaOriginal) remove(arq[i].reserva);
+    } else if (arq[i].tinhaOriginal) {
+      if (rename(arq[i].reserva, arq[i].caminho) != 0)
+        fprintf(stderr, "[dados] falha ao restaurar arquivo da gravacao em lote\n");
+    } else if (i < publicados) {
+      remove(arq[i].caminho);
+    }
+  }
+  for (int i = publicados; i < preparados; i++) remove(arq[i].tmp);
+  NV_FS_LIBERAR();
+  free(arq);
+  if (publicados == n) dados_marcar_sujo(0);
+  return publicados == n;
 }
 
 int dados_gravar_leve(const char *nome, const char *conteudo) {

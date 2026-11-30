@@ -63,6 +63,7 @@
 //      ao topo empurra o cabecalho para fora da tela na primeira descida.
 #include "menu.h"
 #include "biblioteca.h"
+#include "buscanorm.h"
 #include "desktop_native.h"
 #include "botoes.h"
 #include "teclavoltar.h"
@@ -1385,11 +1386,15 @@ static void reconstruirFonte(int novaFonte) {
   } else if (ordem != ORD_ADICIONADOS) {
     for (int i = 1; i < nFiltro; i++) {
       int v = filtro[i], j = i - 1;
+      char titulo[sizeof ((CatItem *)0)->titulo];
+      if (ordem == ORD_TITULO) busca_normalizar(tituloFiltro(v), titulo, sizeof titulo);
       while (j >= 0) {
         int maior;
-        if (ordem == ORD_TITULO)
-          maior = strcasecmp(tituloFiltro(filtro[j]), tituloFiltro(v)) > 0;
-        else { /* ORD_ANO, decrescente */
+        if (ordem == ORD_TITULO) {
+          char outroTitulo[sizeof titulo];
+          busca_normalizar(tituloFiltro(filtro[j]), outroTitulo, sizeof outroTitulo);
+          maior = strcmp(outroTitulo, titulo) > 0;
+        } else { /* ORD_ANO, decrescente */
           int ya = 0, yb = 0;
           const char *ma = metaFiltro(filtro[j]), *mb = metaFiltro(v);
           for (const char *p = ma; p && *p; p++)

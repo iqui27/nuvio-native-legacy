@@ -21,6 +21,7 @@
 // por uma perda de dados silenciosa nos outros aparelhos.
 #ifndef NV_FILEIRAS_H
 #define NV_FILEIRAS_H
+#include "dados.h"
 
 // 64 como o PREF_MAX de descoberta.c e o CATORD_MAX de catordem.c. O Xperience
 // sozinho declara 605 catalogos: a tela de Ajustes lista os 64 PRIMEIROS na
@@ -257,10 +258,17 @@ int  fil_n_capacidade(void); // catalogue slots used, excluding app/collections
 // home estava cheia. Quem chama mostra "home cheia" nesse caso.
 int  fil_adicionar(int i, int *estado);
 void fil_remover(int i);
-// Troca os sufixos em uma passada para preservar a ordem e as preferencias.
-// Registros do prefixo sem par sao removidos.
-void fil_reconciliar_prefixo(const char *prefixo, const char *const *antes,
-                             const char *const *depois, int n);
+typedef struct {
+  const char *prefixo;
+  const char *const *antes;
+  const char *const *depois;
+  int n;
+} FilRemapeamento;
+
+// Registros sem par sao removidos. O callback persiste a escolha junto com
+// os outros dados da importacao; se falhar, preserva-se o registro anterior.
+int fil_reconciliar_prefixos(const FilRemapeamento *mapas, int n,
+                             DadosPersistir persistir, void *contexto);
 // Ligada alem do limite que NAO foi posta na fila pela pessoa vira "fora".
 // Chamar ao abrir a folha. Ver a definicao para a protecao da vaga garantida.
 void fil_normalizar(void);

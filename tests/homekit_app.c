@@ -222,6 +222,27 @@ static void colecaoRenomeadaComIds(int invertida, int idCompartilhado) {
       invertida ? "p2, p1" : "p1, p2");
 }
 
+static void colecaoRenomeadaHomonima(int empate) {
+  const char *primeira = "collection_kit_home_0", *segunda = "collection_kit_home_1";
+  const char *antes = "[" GRUPO("", "Streaming", LEGADO("Netflix", "1") "," PASTA("weekly", "Weekly", "42")) "]";
+  const char *exata = GRUPO("", "Renomeada", PASTA("weekly", "Weekly", "42") "," LEGADO("Netflix", "1"));
+  const char *legada = GRUPO("", "Renomeada", PASTA("", "Weekly", "42") "," LEGADO("Netflix", "1"));
+  char depois[768];
+  snprintf(depois, sizeof depois, "[%s,%s]", empate ? exata : legada, exata);
+  assert(homekit_aplicar_json(antes) == HK_OK);
+  fil_registrar(primeira, "Streaming", "", "", -1);
+  fil_remover(homefil_indice(primeira));
+  assert(cf_alternar(col_folder(1)));
+  assert(cf_fixada("kit_0_1") && fil_oculta(primeira));
+
+  assert(homekit_aplicar_json(depois) == HK_OK);
+  int preservadas = fil_oculta(segunda) + cf_fixada("kit_1_2");
+  fprintf(stderr, "homekit_app: preferencias preservadas na colecao renomeada = %d (esperado %d)\n",
+          preservadas, empate ? 0 : 2);
+  assert(preservadas == (empate ? 0 : 2));
+  assert(!fil_oculta(primeira) && !cf_fixada("kit_0_0") && !cf_fixada("kit_0_1"));
+}
+
 static void colecoesAmbiguas(void) {
   const char *primeira = "collection_kit_home_0", *segunda = "collection_kit_home_1";
   const char *json = "[" COLECAO_LEGADA(LEGADO("Uma", "42")) ","
@@ -236,18 +257,44 @@ static void colecoesAmbiguas(void) {
   puts("homekit_app: colecoes sem IDs e com o mesmo conteudo continuam ambiguas");
 }
 
-static void falhaAoGravar(void) {
+static void falhaAoGravar(const char *nomeTmp) {
+  const char *streaming = "collection_kit_home_0", *highlights = "collection_kit_home_1";
+  const char *antes = "[" GRUPO("", "Streaming", PASTA("weekly", "Weekly", "1")) ","
+                          GRUPO("", "Highlights", PASTA("archive", "Archive", "2")) "]";
+  const char *depois = "[" GRUPO("", "Highlights", PASTA("archive", "Archive", "2")) ","
+                           GRUPO("", "Streaming", PASTA("weekly", "Weekly", "1")) "]";
+  const char *nomes[] = { arquivo, "fileirasui-p1.txt", "colfixada.txt" };
+  char *originais[3];
   char tmp[600];
-  assert(homekit_aplicar_json("[" ALFA "," BETA "]") == HK_OK);
+  assert(homekit_aplicar_json(antes) == HK_OK);
   assert(cf_alternar(col_folder(0)));
-  fil_registrar("collection_kit_home_0", "Alfa", "", "", -1);
-  fil_remover(homefil_indice("collection_kit_home_0"));
-  assert(dados_caminho(tmp, sizeof tmp, "kit-home-p1.json.tmp"));
+  fil_registrar(streaming, "Streaming", "", "", -1);
+  fil_remover(homefil_indice(streaming));
+  fil_registrar("colpin_kit_0_0", "Weekly", "", "", -1);
+  fil_remover(homefil_indice("colpin_kit_0_0"));
+  fil_gravar_registro();
+  unsigned revisaoFil = fil_revisao(), revisaoCf = cf_revisao(), revisaoCol = col_revisao();
+  for (int i = 0; i < 3; i++) {
+    originais[i] = dados_ler(nomes[i]);
+    assert(originais[i]);
+  }
+  assert(dados_caminho(tmp, sizeof tmp, nomeTmp));
   assert(mkdir(tmp, 0700) == 0);
-  assert(homekit_aplicar_json("[" BETA "," ALFA "]") != HK_OK);
+  HkResultado r = homekit_aplicar_json(depois);
+  fprintf(stderr, "homekit_app: falha em %s devolveu %d (esperado %d)\n", nomeTmp, r, HK_ERR_SALVAR);
+  assert(r == HK_ERR_SALVAR);
+  assert(fil_revisao() == revisaoFil && cf_revisao() == revisaoCf && col_revisao() == revisaoCol);
   assert(col_folder(0)->sources[0].traktLista == 1);
-  assert(cf_fixada("kit_0_0") && fil_oculta("collection_kit_home_0"));
+  assert(cf_fixada("kit_0_0") && !cf_fixada("kit_1_1"));
+  assert(fil_oculta(streaming) && !fil_oculta(highlights));
+  assert(fil_oculta("colpin_kit_0_0") && !fil_oculta("colpin_kit_1_1"));
   assert(rmdir(tmp) == 0);
+  for (int i = 0; i < 3; i++) {
+    char *atual = dados_ler(nomes[i]);
+    assert(atual && !strcmp(atual, originais[i]));
+    free(atual);
+    free(originais[i]);
+  }
 
   homekit_iniciar();
   cf_definir_perfil(2);
@@ -255,8 +302,13 @@ static void falhaAoGravar(void) {
   fil_definir_perfil(2);
   fil_definir_perfil(1);
   assert(cf_pasta(0) && cf_pasta(0)->sources[0].traktLista == 1);
-  assert(fil_oculta("collection_kit_home_0") && !fil_oculta("collection_kit_home_1"));
-  puts("homekit_app: falha de gravacao preserva kit e preferencias apos releitura");
+  assert(fil_oculta(streaming) && !fil_oculta(highlights));
+  assert(fil_oculta("colpin_kit_0_0") && !fil_oculta("colpin_kit_1_1"));
+  assert(homekit_aplicar_json(depois) == HK_OK);
+  assert(cf_fixada("kit_1_1") && !cf_fixada("kit_0_0"));
+  assert(fil_oculta(highlights) && !fil_oculta(streaming));
+  assert(fil_oculta("colpin_kit_1_1") && !fil_oculta("colpin_kit_0_0"));
+  puts("homekit_app: falha de gravacao preserva kit e preferencias apos releitura e permite reimportar");
 }
 
 static void verificarQuatroPastas(void) {
@@ -358,7 +410,12 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "migrar-ids-p2-p1")) colecaoRenomeadaComIds(1, 0);
   else if (argc == 2 && !strcmp(argv[1], "migrar-id-compartilhado")) colecaoRenomeadaComIds(0, 1);
   else if (argc == 2 && !strcmp(argv[1], "ambiguas")) colecoesAmbiguas();
-  else if (argc == 2 && !strcmp(argv[1], "gravar")) falhaAoGravar();
+  else if (argc == 2 && !strcmp(argv[1], "renomear-id-unico")) colecaoRenomeadaHomonima(0);
+  else if (argc == 2 && !strcmp(argv[1], "renomear-id-empatado")) colecaoRenomeadaHomonima(1);
+  else if (argc == 2 && !strcmp(argv[1], "gravar")) falhaAoGravar("kit-home-p1.json.tmp");
+  else if (argc == 2 && !strcmp(argv[1], "gravar-fileiras")) falhaAoGravar("fileirasui-p1.txt.tmp");
+  else if (argc == 2 && !strcmp(argv[1], "gravar-fixadas")) falhaAoGravar("colfixada.txt.tmp");
+  else if (argc == 2 && !strcmp(argv[1], "reservar-fixadas")) falhaAoGravar("colfixada.txt.kit-bak");
   else if (argc == 2 && !strcmp(argv[1], "capacidade")) capacidade();
   else if (argc == 2 && !strcmp(argv[1], "concorrencia")) concorrencia();
   else { assert(argc == 2 && !strcmp(argv[1], "download")); removerDuranteDownload(); }

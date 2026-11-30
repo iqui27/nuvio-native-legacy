@@ -11,13 +11,16 @@ else
   strip=-Wl,--gc-sections
 fi
 flags=()
+if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 if [ "${SANITIZE_THREAD:-0}" = 1 ]; then flags+=(-fsanitize=thread -fno-omit-frame-pointer); fi
 ${CC:-cc} "${flags[@]}" src/homekitapp.c src/homekit.c src/colfileiras.c src/colecoes.c src/catordem.c \
   src/homefil.c src/fileiras.c src/dados.c src/redeurl.c src/js.c tests/homekit_app.c \
   -Isrc -Wno-format-truncation -O1 -g -ffunction-sections -fdata-sections "${cflags[@]}" "$strip" -pthread -lm -o "$work/test"
 if [ "$#" -eq 0 ]; then
   set -- preferencias id-explicito homonimas ids-pastas ids-pastas-mistos pasta-movida \
-    migrar-ids-p1-p2 migrar-ids-p2-p1 migrar-id-compartilhado ambiguas gravar capacidade concorrencia download
+    migrar-ids-p1-p2 migrar-ids-p2-p1 migrar-id-compartilhado ambiguas \
+    renomear-id-unico renomear-id-empatado gravar gravar-fileiras gravar-fixadas reservar-fixadas \
+    capacidade concorrencia download
 fi
 for caso in "$@"; do
   mkdir "$work/$caso"

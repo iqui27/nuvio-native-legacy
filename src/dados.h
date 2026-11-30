@@ -34,6 +34,18 @@ char *dados_caminho(char *dst, unsigned tam, const char *nome);
 // metade e exatamente o tipo de defeito que so aparece no aparelho de outra
 // pessoa.
 int dados_gravar(const char *nome, const char *conteudo);
+
+typedef struct {
+  const char *nome;
+  const char *conteudo;
+} DadosGravacao;
+
+// Prepara todas as escritas antes de substituir os arquivos e restaura os
+// originais se alguma substituicao falhar. Nomes distintos, dados do usuario.
+int dados_gravar_lote(const DadosGravacao *gravacoes, int n);
+
+// Callback sincrono com a gravacao preparada pelo chamador, se houve mudanca.
+typedef int (*DadosPersistir)(void *contexto, const DadosGravacao *gravacao);
 // Mesma gravacao, mas a descarga para o IndexedDB pode esperar: e o relogio de
 // 15 s em vez do de 700 ms. So para conteudo RE-OBTIVEL — posicao de cursor,
 // cache de imagem. Dado do usuario continua em dados_gravar.

@@ -6,6 +6,12 @@
 #include "../src/colfileiras.h"
 #include "../src/homekitapp.h"
 
+int dados_gravar_lote(const DadosGravacao *gravacoes, int n) {
+  for (int i = 0; i < n; i++)
+    if (!dados_gravar(gravacoes[i].nome, gravacoes[i].conteudo)) return 0;
+  return 1;
+}
+
 static Uint32 ticks = 1000;
 Uint32 SDL_GetTicks(void) { return ticks; }
 

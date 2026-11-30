@@ -159,12 +159,15 @@ static int mesmoConteudo(const HkLinha *a, const HkLinha *b, int comTituloPasta)
   return 1;
 }
 
-enum { PAREAR_ID, PAREAR_IDS_PASTAS, PAREAR_CONTEUDO, PAREAR_FONTES, PAREAR_TITULO, PAREAR_SO_FONTES };
+enum { PAREAR_ID, PAREAR_IDS_PASTAS, PAREAR_CONTEUDO, PAREAR_FONTES, PAREAR_TITULO,
+       PAREAR_FONTES_COM_ID_PASTA, PAREAR_SO_FONTES };
 
 static int mesmoCriterio(const HkLinha *a, const HkLinha *b, int passe) {
   if (passe == PAREAR_ID) return a->id[0] && !strcmp(a->id, b->id);
   if (!idCompativel(a->id, b->id)) return 0;
   if (passe == PAREAR_SO_FONTES) return mesmoConteudo(a, b, 0);
+  if (passe == PAREAR_FONTES_COM_ID_PASTA)
+    return compartilhaIdPasta(a, b) && mesmoConteudo(a, b, 0);
   if (strcmp(a->titulo, b->titulo)) return 0;
   if (passe == PAREAR_IDS_PASTAS) return compartilhaIdPasta(a, b);
   return passe == PAREAR_TITULO || mesmoConteudo(a, b, passe == PAREAR_CONTEUDO);
@@ -210,7 +213,29 @@ static void linhasPastas(const HkKit *k, const HkLinha *grupo, HkLinha *linhas) 
   }
 }
 
-static void reconciliarFileiras(const HkKit *novo) {
+typedef struct {
+  FilRemapeamento pastas;
+  const DadosGravacao *kit, *fileiras;
+} HkGravacoes;
+
+static int gravarLote(void *contexto, const DadosGravacao *fixadas) {
+  const HkGravacoes *h = contexto;
+  DadosGravacao gravacoes[3];
+  int n = 0;
+  if (h->fileiras) gravacoes[n++] = *h->fileiras;
+  if (fixadas) gravacoes[n++] = *fixadas;
+  if (h->kit) gravacoes[n++] = *h->kit;
+  return dados_gravar_lote(gravacoes, n);
+}
+
+static int reconciliarFixadas(void *contexto, const DadosGravacao *fileiras) {
+  HkGravacoes *h = contexto;
+  h->fileiras = fileiras;
+  return cf_reconciliar_prefixo("kit_", h->pastas.antes, h->pastas.depois, h->pastas.n,
+                                gravarLote, h);
+}
+
+static int reconciliarFileiras(const HkKit *novo, const DadosGravacao *gravacaoKit) {
   const char *grupoAntes[HK_GRUPOS_MAX], *grupoDepois[HK_GRUPOS_MAX];
   const char *pastaAntes[HK_PASTAS_MAX], *pastaDepois[HK_PASTAS_MAX];
   int grupos = 0, pastas = 0;
@@ -236,15 +261,27 @@ static void reconciliarFileiras(const HkKit *novo) {
       }
     }
   }
-  fil_reconciliar_prefixo("collection_" HK_GRUPO_PREFIXO, grupoAntes, grupoDepois, grupos);
-  fil_reconciliar_prefixo(CF_PREFIXO "kit_", pastaAntes, pastaDepois, pastas);
-  cf_reconciliar_prefixo("kit_", pastaAntes, pastaDepois, pastas);
+  const FilRemapeamento mapas[] = {
+    { "collection_" HK_GRUPO_PREFIXO, grupoAntes, grupoDepois, grupos },
+    { CF_PREFIXO "kit_", pastaAntes, pastaDepois, pastas }
+  };
+  HkGravacoes gravacoes = { .pastas = mapas[1], .kit = gravacaoKit };
+  return fil_reconciliar_prefixos(mapas, 2, reconciliarFixadas, &gravacoes);
 }
 
-static int gravarKit(void *json) {
+typedef struct {
+  const HkKit *kit;
+  const char *json;
+} HkImportacao;
+
+static int gravarKit(void *contexto) {
+  const HkImportacao *importacao = contexto;
   char nome[48];
   arquivo(nome, sizeof nome);
-  return dados_gravar(nome, json);
+  // colTrava -> fileiras -> fixadas -> dados. As pastas so sao publicadas
+  // depois de gravar o kit e as duas preferencias.
+  DadosGravacao gravacao = { nome, importacao->json };
+  return reconciliarFileiras(importacao->kit, &gravacao);
 }
 
 HkResultado homekit_aplicar_json(const char *json) {
@@ -255,12 +292,11 @@ HkResultado homekit_aplicar_json(const char *json) {
   if (r != HK_OK) return r;
   char *s = hk_serializar(&novo);
   if (!s || hk_ler(s, validado, NULL) != HK_OK) { free(s); return HK_ERR_JSON; }
+  HkImportacao importacao = { validado, s };
   int instaladas = col_extra_substituir_prefixo(HK_GRUPO_PREFIXO, validado->pastas,
-                                               validado->nPastas, gravarKit, s);
+                                               validado->nPastas, gravarKit, &importacao);
   free(s);
   if (instaladas < 0) return HK_ERR_SALVAR;
-  // O retrato anterior continua em `kit` ate reconciliar as preferencias.
-  reconciliarFileiras(validado);
   kit = validado;
   guardarNome();
   ignorados = novo.pulAddon + novo.pulFonte + novo.pulPasta + novo.pulArte;
@@ -278,7 +314,7 @@ void homekit_remover(void) {
   arquivo(nome, sizeof nome);
   dados_apagar(nome);
   esquecer();
-  reconciliarFileiras(NULL);
+  reconciliarFileiras(NULL, NULL);
   colfileiras_sincronizar();
   urlAtiva[0] = 0;
   avisoPend[0] = 0;

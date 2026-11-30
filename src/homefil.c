@@ -12,9 +12,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-char *dados_ler(const char *nome);
-int   dados_gravar(const char *nome, const char *conteudo);
-int   dados_apagar(const char *nome);
 int   perfis_ativo(void);
 
 #define OV_CHAVE 200
@@ -186,24 +183,33 @@ static int cfIndice(const char *pastaId) {
   return -1;
 }
 
-static void cfGravar(void) {
-  char nome[64];
-  char buf[CF_MAX * (96 + 1 + 128 + 1)] = "";
+#define CF_TXT_MAX (CF_MAX * (sizeof cfFixas[0].id + sizeof cfFixas[0].titulo) + 1)
+
+static void cfSerializar(char *buf, size_t tam) {
   size_t uso = 0;
-  int i;
-  cfNome(nome, sizeof nome, cfPerfil);
-  for (i = 0; i < cfN; i++)
-    uso += (size_t)snprintf(buf + uso, sizeof buf - uso, "%s\t%s\n",
+  buf[0] = 0;
+  for (int i = 0; i < cfN; i++)
+    uso += (size_t)snprintf(buf + uso, tam - uso, "%s\t%s\n",
                             cfFixas[i].id, cfFixas[i].titulo);
-  dados_gravar(nome, buf);
 }
 
-void cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
-                            const char *const *depois, int n) {
+static int cfGravar(void) {
+  char nome[64], buf[CF_TXT_MAX];
+  cfNome(nome, sizeof nome, cfPerfil);
+  cfSerializar(buf, sizeof buf);
+  return dados_gravar(nome, buf);
+}
+
+int cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
+                            const char *const *depois, int n,
+                            DadosPersistir persistir, void *contexto) {
   size_t plen = strlen(prefixo);
   int mudou = 0, w = 0;
   pthread_mutex_lock(&cfTrava);
   cfGarantir();
+  CfFixa fixasAntes[CF_MAX];
+  int totalAntes = cfN;
+  memcpy(fixasAntes, cfFixas, sizeof fixasAntes);
   for (int i = 0; i < cfN; i++) {
     if (!strncmp(cfFixas[i].id, prefixo, plen)) {
       int j;
@@ -217,8 +223,21 @@ void cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
     if (w != i) cfFixas[w] = cfFixas[i];
     w++;
   }
-  if (mudou) { cfN = w; cfRev++; cfGravar(); }
+  char nome[64], buf[CF_TXT_MAX];
+  DadosGravacao gravacao = { nome, buf };
+  if (mudou) {
+    cfN = w;
+    cfNome(nome, sizeof nome, cfPerfil);
+    cfSerializar(buf, sizeof buf);
+  }
+  int ok = persistir(contexto, mudou ? &gravacao : NULL);
+  if (mudou && ok) cfRev++;
+  if (!ok && mudou) {
+    cfN = totalAntes;
+    memcpy(cfFixas, fixasAntes, sizeof cfFixas);
+  }
   pthread_mutex_unlock(&cfTrava);
+  return ok;
 }
 
 int cf_fixada(const char *pastaId) {

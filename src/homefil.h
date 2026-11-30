@@ -2,6 +2,7 @@
 #ifndef NV_HOMEFIL_H
 #define NV_HOMEFIL_H
 #include "colecoes.h"
+#include "dados.h"
 
 // --- "vistos ocultos" por fileira (#366) --------------------------------------
 #define OV_MAX 128
@@ -15,8 +16,10 @@ void     ov_esquecer(void);
 // Chave da fileira de uma pasta fixada: "colpin_<id da pasta>".
 #define CF_MAX 16
 #define CF_PREFIXO "colpin_"
-void cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
-                            const char *const *depois, int n);
+// Preserva as fixacoes anteriores em memoria se o callback falhar.
+int cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
+                            const char *const *depois, int n,
+                            DadosPersistir persistir, void *contexto);
 int          cf_fixada(const char *pastaId);
 int          cf_alternar(const ColFolder *pasta);   // devolve o estado NOVO
 unsigned     cf_revisao(void);

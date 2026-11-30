@@ -322,7 +322,7 @@ static int limita(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v
 //
 // dados_gravar ja e atomica (temporario + rename), ja pega a trava e ja marca a
 // sujeira. Montar o texto e entrega-lo pronto e menos codigo do que estava aqui.
-static void gravar(void) {
+static char *serializar(void) {
   // 64 linhas de ate ~310 bytes (chave 192 + titulo 96 + quatro numeros), mais
   // o cabecalho. Alocado e nao na pilha: sao ~20 KB e esta funcao roda no fio
   // do desenho.
@@ -330,7 +330,7 @@ static void gravar(void) {
   char *txt = malloc(cap);
   size_t k;
   int i;
-  if (!txt) return;
+  if (!txt) return NULL;
   // O comentario vai NO ARQUIVO: quem o encontrar pela primeira vez vai
   // procurar de onde ele e sincronizado, e a resposta e "de lugar nenhum".
   k = (size_t)snprintf(txt, cap,
@@ -383,9 +383,18 @@ static void gravar(void) {
       k += (size_t)snprintf(txt + k, cap - k, "palco %s %d\n",
                             linhas[i].chave, linhas[i].palco - 1);
 
-  if (k < cap) dados_gravar(arquivoDoPerfil(), txt);
+  if (k < cap) return txt;
+  free(txt);
+  return NULL;
+}
+
+static int gravar(void) {
+  char *txt = serializar();
+  if (!txt) return 0;
+  int ok = dados_gravar(arquivoDoPerfil(), txt);
   free(txt);
   revisao++;
+  return ok;
 }
 
 static void carregar(void) {
@@ -830,12 +839,12 @@ void fil_remover(int i) {
   pthread_mutex_unlock(&trava);
 }
 
-void fil_reconciliar_prefixo(const char *prefixo, const char *const *antes,
-                             const char *const *depois, int n) {
+static int reconciliarPrefixo(const FilRemapeamento *mapa) {
+  const char *prefixo = mapa->prefixo;
+  const char *const *antes = mapa->antes, *const *depois = mapa->depois;
+  int n = mapa->n;
   size_t plen = strlen(prefixo);
   int mudou = 0, w = 0;
-  pthread_mutex_lock(&trava);
-  garantir();
   for (int i = 0; i < nLinhas; i++) {
     if (!strncmp(linhas[i].chave, prefixo, plen)) {
       int j;
@@ -858,8 +867,36 @@ void fil_reconciliar_prefixo(const char *prefixo, const char *const *antes,
       mudou = 1;
     }
   }
-  if (mudou) { nLinhas = w; gravar(); }
+  nLinhas = w;
+  return mudou;
+}
+
+int fil_reconciliar_prefixos(const FilRemapeamento *mapas, int n,
+                             DadosPersistir persistir, void *contexto) {
+  pthread_mutex_lock(&trava);
+  garantir();
+  int totalAntes = nLinhas;
+  size_t bytesAntes = (size_t)totalAntes * sizeof linhas[0];
+  Linha *linhasAntes = bytesAntes ? malloc(bytesAntes) : NULL;
+  if (bytesAntes && !linhasAntes) { pthread_mutex_unlock(&trava); return 0; }
+  if (bytesAntes) memcpy(linhasAntes, linhas, bytesAntes);
+  char heroAntes[sizeof heroFonte];
+  memcpy(heroAntes, heroFonte, sizeof heroAntes);
+  int mudou = 0;
+  for (int i = 0; i < n; i++) mudou |= reconciliarPrefixo(&mapas[i]);
+  char *txt = mudou ? serializar() : NULL;
+  DadosGravacao gravacao = { arquivoDoPerfil(), txt };
+  int ok = (!mudou || txt) && persistir(contexto, txt ? &gravacao : NULL);
+  if (mudou && ok) revisao++;
+  if (!ok && mudou) {
+    nLinhas = totalAntes;
+    if (bytesAntes) memcpy(linhas, linhasAntes, bytesAntes);
+    memcpy(heroFonte, heroAntes, sizeof heroFonte);
+  }
+  free(txt);
+  free(linhasAntes);
   pthread_mutex_unlock(&trava);
+  return ok;
 }
 
 // PODA DE FANTASMAS. Um addon removido da conta deixa os catalogos dele na
