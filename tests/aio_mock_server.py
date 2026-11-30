@@ -410,10 +410,11 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return
 
         if path == "/api/v1/format":
-            if not isinstance(body, dict) or not isinstance(body.get("userData"), dict):
+            ctx = body.get("context") if isinstance(body, dict) else None
+            if not isinstance(ctx, dict) or not isinstance(ctx.get("userData"), dict):
                 self._send_json(400, {"success": False, "error": "invalid_format_request"})
                 return
-            ud = body["userData"]
+            ud = ctx["userData"]
             stream = body.get("stream") if isinstance(body.get("stream"), dict) else {}
             pf = stream.get("parsedFile") if isinstance(stream.get("parsedFile"), dict) else {}
             fmt = ud.get("formatter") if isinstance(ud.get("formatter"), dict) else {}
@@ -433,13 +434,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, {"success": True, "data": {"name": out_n, "description": out_d}})
             return
 
-        if path == "/api/v1/health-checks/test":
-            ud = body.get("userData") if isinstance(body, dict) else None
-            if not isinstance(ud, dict):
-                self._send_json(400, {"success": False, "error": "userData_required"})
+        if path in ("/api/v1/health-checks/test", "/api/v1/user/health-checks/test"):
+            if not isinstance(body, dict) or not body.get("id") or not body.get("url"):
+                self._send_json(400, {"success": False, "error": "health_check_required"})
                 return
             results = []
-            for idx, pr in enumerate(ud.get("presets", [])):
+            for idx, pr in enumerate((body.get("_presets") if isinstance(body.get("_presets"), list) else [])):
                 if not isinstance(pr, dict):
                     continue
                 nm = pr.get("options", {}).get("name") or pr.get("type") or f"addon-{idx}"
@@ -470,6 +470,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return
 
         if path == "/api/v1/sync/resolve":
+            if not isinstance(body, dict) or (not body.get("regexUrls") and not body.get("selUrls")):
+                self._send_json(400, {"success": False, "error": "regexUrls_or_selUrls_required"})
+                return
             self._send_json(200, {
                 "success": True,
                 "data": {
@@ -483,9 +486,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             })
             return
 
-        if path == "/api/v1/variants/evaluate":
-            ud = body.get("userData") if isinstance(body, dict) and isinstance(body.get("userData"), dict) else {}
-            vars_in = ud.get("variants") if isinstance(ud.get("variants"), list) else []
+        if path in ("/api/v1/variants/evaluate", "/api/v1/user/variants/evaluate"):
+            vars_in = body.get("variants") if isinstance(body, dict) and isinstance(body.get("variants"), list) else []
             out_vars = []
             matched = ""
             for v in vars_in:

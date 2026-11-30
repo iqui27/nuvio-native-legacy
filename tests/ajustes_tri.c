@@ -239,6 +239,42 @@ int main(void) {
   triLinha = TRI_P_PIN; key(SDLK_DOWN); assert(triLinha == TRI_P_REMOVER_PIN);
   admin_perfil_pin_remover(perfis_ativo());
   key(SDLK_ESCAPE); assert(!triUtil && triIlha == TRI_SECOES && triSecFoco == nSecoes);
+  // Server master switch disables server actions and AJ_*_SAIR uses 2-OK confirm.
+  assert(valor[AJ_JF_LIGADO] != 0 && inativa(AJ_JF_SAIR) && inativa(AJ_PX_SERVIDOR));
+  assert(uxRequisito(AJ_JF_SAIR) == AJ_JF_LIGADO && uxRequisito(AJ_PX_SERVIDOR) == AJ_JF_LIGADO);
+  valor[AJ_JF_LIGADO] = 0;
+  assert(!inativa(AJ_JF_SAIR) && !inativa(AJ_PX_SERVIDOR));
+  focarOpcao(AJ_JF_SAIR); triIlha = TRI_LISTA;
+  key(SDLK_RETURN); assert(sairArmado == AJ_JF_SAIR);
+  assert(strcmp(textoLeitura(AJ_JF_SAIR), i18n("OK de novo para sair")) == 0);
+  key(SDLK_RETURN); assert(sairArmado == 0);
+  // Debrid Provider Sheet opens cleanly, isolates test status per provider, and 2-OK removes local key.
+  definirValorDireto(AJ_DEBRID_LIGADO, 0);
+  debDefinir(AJ_DEBRID_RD, "rd-local-1234");
+  assert(debrid_origem("realdebrid") == 2 && debTemLocal(AJ_DEBRID_RD));
+  // Com chave gravada o OK curto abre a mini-folha (triSheet modo 1); a folha
+  // completa (debFolha) continua para a linha sem chave. Remover pede 2 OK.
+  focarOpcao(AJ_DEBRID_RD); keyT(SDLK_RETURN, SDL_KEYDOWN, 100, 0);
+  assert(triSegDesde && triSegOp == AJ_DEBRID_RD);
+  keyT(SDLK_RETURN, SDL_KEYUP, 300, 0);
+  assert(triSheetModo == 1 && triSheetOp == AJ_DEBRID_RD && triSheetFoco == 0);
+  key(SDLK_DOWN); assert(triSheetFoco == 1);
+  key(SDLK_DOWN); assert(triSheetFoco == 2);
+  debTesteSlot[DEBRID_TB].ok = 1;
+  snprintf(debTesteSlot[DEBRID_TB].msg, sizeof debTesteSlot[DEBRID_TB].msg, "%s", "tb-only");
+  atomic_store(&debTesteSlot[DEBRID_TB].est, 2);
+  assert(strcmp(adTesteTexto(DEBRID_RD), adTesteTexto(DEBRID_TB)) != 0);
+  key(SDLK_DOWN); assert(triSheetFoco == 2);
+  key(SDLK_RETURN); assert(debRemoverArmado == AJ_DEBRID_RD && debTemLocal(AJ_DEBRID_RD));
+  key(SDLK_RETURN); assert(!debRemoverArmado && !debTemLocal(AJ_DEBRID_RD) && debrid_origem("realdebrid") == 0 && !triSheetModo);
+  assert(focoOp == AJ_DEBRID_RD);
+  // Dedicated 2-column sub-page geometry (Add-ons & Plugins) keeps header above both columns and wide left list.
+  { GfxRect cab, lista, insp;
+    ajSubGeometria(&cab, &lista, &insp);
+    assert(lista.x == cab.x && lista.y >= cab.y + cab.h && insp.y >= cab.y + cab.h);
+    assert(insp.x >= lista.x + lista.w && insp.x + insp.w <= cab.x + cab.w + 0.5f);
+    assert(lista.w > cab.w * 0.50f); }
+
 
   // Wave 3: Ordered inline controls vs nominal lists, and signed offsets centered at 0.5.
   assert(!ajOrdenada(AJ_IDIOMA) && !ajOrdenada(AJ_AUD_LINGUA) && !ajOrdenada(AJ_FONTE_UI));
@@ -247,6 +283,7 @@ int main(void) {
   assert(ajAssinado(AJ_LEG1_ATRASO) && fabsf(ajFracao(AJ_LEG1_ATRASO, 0) - 0.5f) < 1e-4f);
   assert(ajAssinado(AJ_LEG2_ATRASO) && fabsf(ajFracao(AJ_LEG2_ATRASO, 0) - 0.5f) < 1e-4f);
   assert(ajAssinado(AJ_AUDIO_OFFSET) && fabsf(ajFracao(AJ_AUDIO_OFFSET, 0) - 0.5f) < 1e-4f);
+
 
   // Values other than the ones this test touched are untouched.
   memcpy(valor, before, sizeof before);
