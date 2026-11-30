@@ -110,6 +110,21 @@ void testarHeranca(void) {
     assert(definirValorDireto(AJ_AJUSTES_DO_PRINCIPAL, 0));
     assert(valor[AJ_AJUSTES_DO_PRINCIPAL] == 0);
     assert(valor[AJ_VIDRO_OPAC] == 3 && valor[AJ_HERO_TAMANHO] == 2);
+
+    // Editar outro perfil nao pode mexer na mascara de heranca do perfil ativo.
+    assert(ajustes_edicao_iniciar(1));
+    assert(definirValorDireto(AJ_VIDRO_OPAC, 4));
+    ajustes_edicao_encerrar();
+    assert(valor[AJ_VIDRO_OPAC] == 3 && herdado[AJ_VIDRO_OPAC]);
+    assert(definirValorDireto(AJ_AJUSTES_DO_PRINCIPAL, 1));
+    assert(valor[AJ_VIDRO_OPAC] == valorPadrao[AJ_VIDRO_OPAC]);
+    assert(definirValorDireto(AJ_AJUSTES_DO_PRINCIPAL, 0));
+    assert(valor[AJ_VIDRO_OPAC] == 4);
+
+    // Um reset do ativo tambem zera a base gravada das chaves herdadas.
+    herdadoBase[AJ_VIDRO_OPAC] = 4;
+    ajustes_perfil_padrao();
+    assert(herdadoBase[AJ_VIDRO_OPAC] == valorPadrao[AJ_VIDRO_OPAC]);
   }
 
   puts("ok ajustes_heranca_principal");

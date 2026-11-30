@@ -7659,6 +7659,8 @@ static int dePerfil(int i) {
 void ajustes_perfil_padrao(void) {
   int i;
   for (i = 0; i < AJ_N; i++) if (dePerfil(i)) valor[i] = valorPadrao[i];
+  if (perfis_ativo() == herdPerfil)
+    for (i = 0; i < AJ_N; i++) if (herdado[i]) herdadoBase[i] = valorPadrao[i];
   bibliotecaFonteEscolhida = 0;
   aplicarIdioma(AJ_LEG_LINGUA); aplicarIdioma(AJ_LEG_LINGUA2);
   aplicarIdioma(AJ_AUD_LINGUA); aplicarIdioma(AJ_AUD_LINGUA2);
@@ -11802,7 +11804,7 @@ static int definirValorDireto(int op, int novo) {
   // desligar nao sobrescreve os ajustes salvos deste perfil. Mexer numa chave
   // herdada a tira da heranca; as demais continuam seguindo o principal.
   { int herdadoAntes = op >= 0 && op < AJ_N ? herdado[op] : 0;
-    if (op != AJ_AJUSTES_DO_PRINCIPAL && perfis_ativo() == herdPerfil && op >= 0 && op < AJ_N)
+    if (!edPerfil && op != AJ_AJUSTES_DO_PRINCIPAL && perfis_ativo() == herdPerfil && op >= 0 && op < AJ_N)
       herdado[op] = 0;
     valor[op] = novo;
   if (op == AJ_ASS_MOTOR) assMotorPublicar();
@@ -11815,7 +11817,7 @@ static int definirValorDireto(int op, int novo) {
       if (op == AJ_ASS_MOTOR) assMotorPublicar();
       if (op == AJ_FAROL_AVISOS) farolAvisosPublicar();
       return 0; } } }
-  if (op == AJ_AJUSTES_DO_PRINCIPAL) {
+  if (!edPerfil && op == AJ_AJUSTES_DO_PRINCIPAL) {
     if (novo == 0) ajustes_heranca_aplicar_ativo();
     else ajustes_heranca_restaurar_base();
     aplicarIdioma(AJ_LEG_LINGUA);
@@ -13750,6 +13752,16 @@ void ajustes_teste_ux_captura(int cenario) {
     if (cenario == 33) { focoIndice = 1; uxIndice = 1; uxTopo = AJ2_T_PERFIL; pfAbrir(); pfTela = PF_COPIAR; pfMarca[0] = 1; pfFoco = 2; }
     if (cenario == 34) { focoIndice = 1; uxIndice = 1; uxTopo = AJ2_T_PERFIL; pfAbrir(); pfTela = PF_EDITAR; pfPend = PA_EDITAR; pfFase = 3; pfAbrirPin("Crie o PIN de administrador", "De 4 a 8 números. Vale só nesta TV e protege os ajustes dos outros perfis."); }
     if (cenario == 36) { ajustes_edicao_iniciar(2); focarOpcao(AJ_VIDRO); focoIndice = 0; }
+  }
+  if (cenario == 40) {
+    debFolhaFechar();
+    debFolhaAbrir(AJ_DEBRID_RD);
+    debFolhaExecutar(0);
+  }
+  if (cenario == 41) {
+    valor[AJ_IDIOMA] = IDIOMA_EN + 1;
+    debDefinir(AJ_DEBRID_RD, "0123456789abcdef");
+    debDefinir(AJ_DEBRID_RD, "");
   }
   if (cenario == 21) focarOpcao(getenv("NUVIO_SHOT_TRAILER_AUDIO") ? AJ_TRAILER_AUDIO : AJ_FOCO_TRAILER);
   if (cenario == 22) { focarOpcao(AJ_FOCO_TRAILER); uxAbrirEditor(AJ_FOCO_TRAILER); }
