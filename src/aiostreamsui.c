@@ -1085,12 +1085,10 @@ static void guardarInstalacao(void) {
     char *copy = nb ? strdup(nb) : NULL;
     jsw_livre(&nw);
     if (copy) {
-      pthread_mutex_lock(&trava);
-      nuvioSyncBusy = 1;
-      pthread_mutex_unlock(&trava);
+      nuvioSyncBusy = 1;   // a trava ja esta tomada pelo chamador (aioui_atualizar)
       pthread_t nt;
       if (pthread_create(&nt, NULL, nuvioSyncThread, copy)) {
-        pthread_mutex_lock(&trava); nuvioSyncBusy = 0; pthread_mutex_unlock(&trava);
+        nuvioSyncBusy = 0;
         free(copy);
       } else pthread_detach(nt);
     }
@@ -1503,7 +1501,7 @@ static void acao(void) {
     else { geracao++; atualizarRede(0); }
   } else if(pagina==CONTA) {
     int inst[16], ni = aioui_instancias(inst, 16);
-    int multi = ni > 1 ? ni : 0;
+    int multi = ni > 1 ? (ni > 16 ? 16 : ni) : 0;
     if (foco < multi) { aioui_selecionar_instancia(inst[foco]); }
     else {
       int btn = foco - multi;
@@ -2988,7 +2986,7 @@ static void secoes(void) {
   if (subModo != SUB_NENHUM) { subSecoes(); return; }
   if(pagina==CONTA) {
     int inst[16], ni = aioui_instancias(inst, 16);
-    int multi = ni > 1 ? ni : 0;
+    int multi = ni > 1 ? (ni > 16 ? 16 : ni) : 0;
     for (int k = 0; k < multi; k++) {
       char rotulo[128] = "";
       aioui_instancia_rotulo(inst[k], rotulo, sizeof rotulo);
