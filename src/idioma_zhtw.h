@@ -1669,6 +1669,7 @@
   T("Ação", "動作"),
   T("Ação ao clicar", ""),
   T("Ações ao focar, elenco alinhado e temporadas mais compactas.", "Actions on focus, aligned cast labels and smaller season pills."),
+  T("Ações do add-on", ""),
   T("Ações mais leves", "Lighter actions"),
   T("B (sem seleção de faixa)", "B (不選擇軌道)"),
   T("BEM-VINDO", "歡迎"),
