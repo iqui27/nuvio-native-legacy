@@ -8262,6 +8262,16 @@ void app_atualizar(float dt, Uint32 agora) {
     if (spainel_aberto()) spainel_fechar();
     trocarTela(TELA_AGENDA); menu_definir_destino(MENU_AGENDA);
   }
+  if (spainel_pediu_grupo()) {
+    if (spainel_aberto()) spainel_fechar();
+    if (compRestritoAtual()) {
+      if (perfil_infantil_ativo())
+        ilha_avisar("grupo:inf", ILHA_INFO, "aj_users",
+                    i18n("Disponível apenas em perfis adultos."), 3500u, 0);
+    } else {
+      grupoui_abrir();
+    }
+  }
   {
     char jimdb[64], jamigos[TRAVA_MEMBROS][96];
     int jt = 0, je = 0, jn = 0;
