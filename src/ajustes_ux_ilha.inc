@@ -1927,12 +1927,14 @@ static void desenhaFolhaDebrid(void) {
   if (qr && qrNeed > 0.0f && n * lh + qrNeed + 16.0f > base - topo) {
     float disponivel = base - topo - qrNeed - 16.0f;
     visN = (int)floorf(disponivel / lh);
-    if (visN < 1) visN = 1;
+    if (visN < 0) visN = 0;
     if (visN > n) visN = n;
     // O corte acontece so na fronteira entre linhas: uma acao nunca fica
-    // parcialmente coberta pelo cartao do QR.
+    // parcialmente coberta pelo cartao do QR. Sem espaco para uma linha
+    // inteira, a folha vira uma etapa so do QR; Voltar fecha o QR e devolve
+    // as acoes, como no fluxo normal da folha.
     acoesBase = topo + visN * lh;
-    primeiro = debFolhaFoco - visN / 2;
+    primeiro = visN ? debFolhaFoco - visN / 2 : 0;
     if (primeiro > n - visN) primeiro = n - visN;
     if (primeiro < 0) primeiro = 0;
     alvo = primeiro * lh;
@@ -1970,8 +1972,8 @@ static void desenhaFolhaDebrid(void) {
   if (acoesBase < base - 0.5f) {
     float ix = m.x + m.w - 58.0f;
     gfx_sem_recorte();
-    if (primeiro > 0) ajIcone("aj_chevron-up", ix, topo + 6.0f, 22.0f, 0.72f);
-    if (primeiro + visN < n) ajIcone("aj_chevron-down", ix, acoesBase - 28.0f, 22.0f, 0.72f);
+    if (visN > 0 && primeiro > 0) ajIcone("aj_chevron-up", ix, topo + 6.0f, 22.0f, 0.72f);
+    if (visN > 0 && primeiro + visN < n) ajIcone("aj_chevron-down", ix, acoesBase - 28.0f, 22.0f, 0.72f);
   }
   if (qr) {
     float qy = (acoesBase < base - 0.5f ? acoesBase : y) + 8.0f;
