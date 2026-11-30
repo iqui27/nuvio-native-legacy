@@ -4,6 +4,7 @@
 // channel never asks for subtitles again (tocarCanal in app.c), so the
 // Subtitles sheet of a live channel listed the previous movie's OpenSubtitles
 // results. On a live channel only the stream's own tracks count.
+void ajustes_modo_noite_definir(int nivel);
 #include "../src/faixas.c"
 #include <assert.h>
 static Legenda filme[3];
@@ -12,6 +13,13 @@ static VideoFaixa emb[2];
 static const char *canal = "";
 int video_n_legenda(void) { return nEmb; }
 const VideoFaixa *video_legenda(int i) { return i >= 0 && i < nEmb ? &emb[i] : NULL; }
+int ajustes_audio_externo(void) { return 0; }
+int audioext_tem_marca(void) { return 0; }
+int audioext_tocando(void) { return 0; }
+int audioext_carregando(void) { return 0; }
+void ajustes_modo_noite_definir(int n) { (void)n; }
+int video_legenda_atual(void) { return -1; }
+void legendasui_id_addon(const Legenda *l, char out[24]) { (void)l; out[0] = 0; }
 int mkvass_estado(void) { return 0; }
 int video_n_audio(void) { return 1; }
 int mkvass_varredura(void) { return 0; }

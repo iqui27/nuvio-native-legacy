@@ -39,6 +39,7 @@
 #include "xtream.h"
 #include "capmkv.h"
 #include "audioinfo.h"
+#include "video_faixa_rotulo.h"
 #include "video_reconexao.h"
 #include "farolprodutor.h"
 #include "idioma.h"
@@ -604,15 +605,27 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFaixa(JNIEnv
       snprintf(f->rotulo + k, sizeof f->rotulo - k, "  \xc2\xb7  %s", i18n(r));
     }
   } else {
-    // #293: codec (mime do Format) e canais; a linha de baixo da folha de Audio
-    // vira "E-AC-3 5.1 Atmos". Mime desconhecido: rotulo como estava.
+    // #293: codec (mime do Format), canais e nome da faixa (Format.label);
+    // a linha de baixo da folha de Audio vira "E-AC-3 5.1 Atmos · <nome>".
+    deJString(env, nome, f->nome, sizeof f->nome);
     deJString(env, mime, mm, sizeof mm);
     snprintf(f->codec, sizeof f->codec, "%s", mm);
     f->canais = canais;
-    if (audioinfo_texto(mm, canais, 0, ai, sizeof ai))
-    { char base[sizeof f->rotulo];
-      snprintf(base, sizeof base, "%s", f->rotulo);
-      snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s", base, ai); }
+    { int temAi = audioinfo_texto(mm, canais, 0, ai, sizeof ai);
+      char nomeLimpo[sizeof f->nome] = "";
+      const char *pNome = ling_do_nome(f->nome);
+      int util = f->nome[0] && !nv_titulo_e_arquivo(f->nome) &&
+                 !(pNome && !strchr(f->nome, ' ')) &&
+                 strcasecmp(f->nome, l) != 0 && strcasecmp(f->nome, f->rotulo) != 0 &&
+                 (!temAi || strcasecmp(f->nome, ai) != 0);
+      if (util) { nv_rotulo_limpar_nome(f->nome, nomeLimpo, sizeof nomeLimpo); util = nomeLimpo[0] != 0; }
+      if (temAi || util) {
+        char base[sizeof f->rotulo];
+        snprintf(base, sizeof base, "%s", f->rotulo);
+        if (temAi && util) snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s \xc2\xb7 %s", base, ai, nomeLimpo);
+        else if (temAi) snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s", base, ai);
+        else snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s", base, nomeLimpo);
+      } }
   }
 }
 
@@ -851,8 +864,8 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeHdr(JNIEnv *
   (void)cls;
   deJString(env, hdr, h, sizeof h);
   // So literais: video_hdr() devolve o ponteiro cru ao fio do app.
-  hdrAtual = !strcmp(h, "HDR10") ? "HDR10" : !strcmp(h, "HLG") ? "HLG" :
-             !strcmp(h, "DolbyVision") ? "DolbyVision" : "none";
+  hdrAtual = !strcmp(h, "HDR10+") ? "HDR10+" : !strcmp(h, "HDR10") ? "HDR10" :
+             !strcmp(h, "HLG") ? "HLG" : !strcmp(h, "DolbyVision") ? "DolbyVision" : "none";
   dvAtual = dv != 0;
   atmosAtual = atmos != 0;
   printf("[video] android hdr=%s dv=%d atmos=%d\n", (const char *)hdrAtual, dvAtual, atmosAtual);
