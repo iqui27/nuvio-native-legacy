@@ -112,22 +112,25 @@ static inline int nv_audio_mkv_aplicar_nomes(VideoFaixa *list, int n, const NvAu
     if (list[i].numero < 0) continue;
     int m = nv_dvaudio_lista(n, count, i, tv, mkv, ling_casa, audioinfo_codec);
     if (m < 0 || !file[m].nome[0]) continue;
-    if (!strcmp(list[i].nome, file[m].nome)) continue;
-    snprintf(list[i].nome, sizeof list[i].nome, "%s", file[m].nome);
+    int alterou = 0;
+    if (strcmp(list[i].nome, file[m].nome)) {
+      snprintf(list[i].nome, sizeof list[i].nome, "%s", file[m].nome);
+      alterou = 1;
+    }
     { const char *pNome = ling_do_nome(file[m].nome);
+      char nomeLimpo[sizeof file[m].nome];
+      nv_rotulo_limpar_nome(file[m].nome, nomeLimpo, sizeof nomeLimpo);
       if (!nv_titulo_e_arquivo(file[m].nome) &&
           !(pNome && !strchr(file[m].nome, ' ')) &&
-          !strstr(list[i].rotulo, file[m].nome)) {
-        char nomeLimpo[sizeof file[m].nome];
-        nv_rotulo_limpar_nome(file[m].nome, nomeLimpo, sizeof nomeLimpo);
-        if (nomeLimpo[0]) {
+          nomeLimpo[0] && !strstr(list[i].rotulo, nomeLimpo)) {
           size_t rl = strlen(list[i].rotulo);
           const char *sep = strstr(list[i].rotulo, "  \xc2\xb7  ") ? " \xc2\xb7 " : "  \xc2\xb7  ";
-          if (rl + strlen(sep) + 4 < sizeof list[i].rotulo)
+          if (rl + strlen(sep) + strlen(nomeLimpo) < sizeof list[i].rotulo) {
             snprintf(list[i].rotulo + rl, sizeof list[i].rotulo - rl, "%s%s", sep, nomeLimpo);
-        }
+            alterou = 1;
+          }
       } }
-    mudou++;
+    mudou += alterou;
   }
   return mudou;
 }

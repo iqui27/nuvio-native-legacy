@@ -1699,6 +1699,15 @@ void faixas_evento(const SDL_Event *e) {
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) { aberta = 0; return; }
     return;
   }
+  if (!modo && audioext_tocando() && extMenu() && extControles() == 3 &&
+      coluna == 0 && foco[0] == video_n_audio()) {
+    int sc = (int)e->key.keysym.scancode, d = 0;
+    if (sc == NV_SCANCODE_CH_UP || k == SDLK_PAGEUP)
+      d = audioext_passo(ajustes_audio_externo_passo(), e->key.repeat);
+    else if (sc == NV_SCANCODE_CH_DOWN || k == SDLK_PAGEDOWN)
+      d = -audioext_passo(ajustes_audio_externo_passo(), e->key.repeat);
+    if (d) { audioext_offset_somar(d); return; }
+  }
   if (!modo && k == SDLK_UP && foco[0] == 0 && noiteVisivel()) { noiteFoco = 1; return; }
   if (!modo && k == SDLK_UP && foco[0] == 0 && velFocavel()) { velFoco = 1; return; }
   if (!modo && k == SDLK_UP && foco[0] == 0 && volFocavel()) { volFoco = 1; return; }
