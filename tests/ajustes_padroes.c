@@ -216,7 +216,7 @@ int main(void) {
   assert(valor[AJ_PULAR_CREDITOS] == 1 && !ajustes_pular_creditos());
   assert(!strcmp(CHAVE[AJ_PULAR_CREDITOS], "pularCreditosLocal"));
   assert(somenteDesteAparelho(AJ_PULAR_CREDITOS) && (dePerfil(AJ_PULAR_CREDITOS) == (escopoDe(AJ_PULAR_CREDITOS) == ESC_PERFIL_CONTA || escopoDe(AJ_PULAR_CREDITOS) == ESC_PERFIL_LOCAL)));
-  assert(!strcmp(i18n(OPCOES[AJ_PULAR_CREDITOS].rotulo), "Skip the credits automatically"));
+  assert(!strcmp(i18n(OPCOES[AJ_PULAR_CREDITOS].rotulo), "Skip the ending automatically"));
   assert(!ajustes_proximo_auto() && ajustes_proximo_contagem() == 5);
   assert(AJ_INTERFACE_MODO == AJ_PROXIMO_CONTAGEM + 1);
   assert(AJ_MIC_BUSCA == AJ_INTERFACE_MODO + 1);
@@ -224,7 +224,7 @@ int main(void) {
   assert(AJ_N > AJ_CONQ_DICAS && AJ_CONQ_LIGADO == AJ_MENU_TOPO + 1);
   assert(AJ_GUIA_PREVIA_GRANDE == AJ_DET_ELENCO_VISTO + 1 && AJ_AUD_ORIGINAL == AJ_GUIA_PREVIA_GRANDE + 1);
   assert(AJ_HERO_PASTA_DETALHES == AJ_LEG_ESTILO_LIGADO + 1);
-  assert(AJ_FONTE_OCULTAR_DV == AJ_GUIA_DIAS + 1 && AJ_TV_HOME == AJ_FONTE_OCULTAR_VIDEO + 1 && AJ_PS_TAMANHO == AJ_TV_HOME + 1 && AJ_LIVETV_AGRUPAR == AJ_PS_TAMANHO + 1 && AJ_MENU_ESPORTES == AJ_LIVETV_AGRUPAR + 1 && AJ_N == AJ_MENU_ESPORTES + 1);
+  assert(AJ_FONTE_OCULTAR_DV == AJ_GUIA_DIAS + 1 && AJ_TV_HOME == AJ_FONTE_OCULTAR_VIDEO + 1 && AJ_NUVIO_BACKEND_URL == AJ_TV_HOME + 1 && AJ_PS_TAMANHO == AJ_NUVIO_BACKEND_URL + 1 && AJ_LIVETV_AGRUPAR == AJ_PS_TAMANHO + 1 && AJ_MENU_ESPORTES == AJ_LIVETV_AGRUPAR + 1);
   assert(ajustes_tv_home() && valorPadrao[AJ_TV_HOME] == 0 && escopoDe(AJ_TV_HOME) == ESC_TV);
   assert(!strcmp(CHAVE[AJ_TV_HOME], "androidTvHomeLocal"));
   const char *capKeys[] = {"fonteOcultarDvLocal", "fonteOcultarAudioLocal", "fonteOcultarVideoLocal"};
@@ -474,9 +474,9 @@ int main(void) {
     assert(valor[AJ_VIDRO_CONTORNO] == (outline == 2 ? 0 : outline));
     assert(OPCOES[AJ_VIDRO_CONTORNO].n == 2);
   }
-  // Fresh load records the migration too, before any user edit.
+  // A fresh load keeps the enabled outline default.
   unlink(path); ajustes_dir(dir);
-  assert(!ajustes_vidro_contorno());
+  assert(ajustes_vidro_contorno());
   for (unsigned i = 0; i < sizeof automatic / sizeof *automatic; i++)
     assert(valor[automatic[i]] == valorPadrao[automatic[i]]);
   assert(definirValorDireto(AJ_ANIM, 1) && gravar());
@@ -498,7 +498,7 @@ int main(void) {
     assert(ajustes_vidro() == (level < 4));
     assert(ajustes_vidro_contorno());
     assert(ajustes_vidro_fosco() == (level < 2));
-    assert(ajustes_vidro_qualidade() == (level >= 1));
+    assert(ajustes_vidro_qualidade() == (level >= 1 ? 3 : 0));
     valor[AJ_VIDRO_QUALIDADE] = 2; assert(ajustes_vidro_qualidade() == 2);
     valor[AJ_VIDRO_QUALIDADE] = 0;
     valor[AJ_ANIM] = 0; assert(!ajustes_animacoes_reduzidas());

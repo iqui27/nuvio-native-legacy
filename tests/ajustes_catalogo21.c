@@ -22,6 +22,7 @@ static const int PLATAFORMA[] = {
   AJ_TRAILER_AUDIO,                                   // web (YouTube id)
   AJ_TRAILER_ZOOM_TPK, AJ_AUDIO_OFFSET,               // .tpk
   AJ_MIC_BUSCA,                                       // .tpk 6+ and .wgt
+  AJ_LEG_ASS_PESO,                                       // libass builds
   AJ_MINIATURA_RES,                                   // Android, .tpk and webOS (#456)
 };
 // Contextual mini-sheet / chip options: omitted from TELA[] on purpose in Wave 2,
