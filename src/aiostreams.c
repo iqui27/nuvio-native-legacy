@@ -635,7 +635,7 @@ int aio_parse_health_test(const char *json, AioHealthResult *out) {
     AioHealthItem *it = &out->items[0];
     const char *e = js_fim(d);
     if (!e) return 0;
-    snprintf(it->name, sizeof it->name, "%s", "health");
+    snprintf(it->name, sizeof it->name, "%s", "#1");
     it->ok = boolean(d, "ok", 0) == 1;
     int hasMs = 0;
     it->elapsedMs = read_num_field(d, e, "latencyMs", &hasMs);
@@ -728,7 +728,7 @@ int aio_parse_sync_resolve(const char *json, AioSyncResolveResult *out) {
         char url[96] = "", err[96] = "";
         js_texto_raiz_em(p, e, "url", url, sizeof url); safe(url);
         js_texto_raiz_em(p, e, "error", err, sizeof err); safe(err);
-        snprintf(out->items[out->nItems++], sizeof out->items[0], "erro: %.80s", err[0] ? err : url);
+        snprintf(out->items[out->nItems++], sizeof out->items[0], "%.80s", err[0] ? err : url);
       }
       p = e;
     }
@@ -763,7 +763,11 @@ int aio_parse_variants_eval(const char *json, AioVariantsEvalResult *out) {
       it->matched = boolean(p, "matched", 0) == 1;
       it->enabled = boolean(p, "enabled", 1) == 1;
       if (it->name[0]) {
-        if (it->matched && !out->matchedName[0]) snprintf(out->matchedName, sizeof out->matchedName, "%s", it->name);
+        if (it->matched && !strstr(out->matchedName, it->name)) {
+          size_t used = strlen(out->matchedName);
+          if (!used) snprintf(out->matchedName, sizeof out->matchedName, "%s", it->name);
+          else if (used + 2 < sizeof out->matchedName) snprintf(out->matchedName + used, sizeof out->matchedName - used, ", %s", it->name);
+        }
         out->count++;
       }
       p = e;
