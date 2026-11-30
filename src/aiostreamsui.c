@@ -3062,7 +3062,15 @@ static void secoes(void) {
   secMoldura();
   char tmp[256];
   Uint32 agora = SDL_GetTicks();
-  if (subModo != SUB_NENHUM) { subSecoes(); return; }
+  if (subModo != SUB_NENHUM) {
+    subSecoes();
+    if (entrada == 30 && celular_url()[0]) {
+      float qy = fminf(secFY + 12, 736);
+      qrDesenhar(celular_url(), secFX + 28, qy, 176);
+      texto(TXT_ILHA_SUB, i18n("Aponte a câmera do celular. Mesma rede Wi-Fi, vale por 5 minutos."), secFX + 220, qy + 48, 192, 174);
+    }
+    return;
+  }
   if(pagina==CONTA) {
     int inst[64], ni = aioui_instancias(inst, 64);
     int multi = ni > 1 ? (ni > 64 ? 64 : ni) : 0;

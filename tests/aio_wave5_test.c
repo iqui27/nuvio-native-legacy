@@ -5,7 +5,7 @@
 static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile = 1;
 static char lastKeyboardTitle[128], lastKeyboardInitial[256];
 static const char *keyboardText = "";
-static int mockPhoneAvailable, mockPhoneOpened;
+static int mockPhoneAvailable, mockPhoneOpened, mockQrDraws;
 static char mockPhoneBuf[512];
 static char capturedText[32768], mockServerRaw[24576], mockCookie[256];
 static int mockServerUserPut, mockServerUserDelete, reqTotal;
@@ -148,7 +148,7 @@ int celular_pegar(char *d, size_t n) {
 }
 const char *celular_url(void) { return mockPhoneAvailable ? "http://192.168.1.99:47802/SECRETTOKEN" : ""; }
 float celb_qr_lado(void) { return 64; }
-void celb_qr_desenhar(const char *u, float x, float y, float a) { (void)u; (void)x; (void)y; (void)a; }
+void celb_qr_desenhar(const char *u, float x, float y, float a) { (void)x; (void)y; (void)a; if (u && *u) mockQrDraws++; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) { }
 int ajustes_fonte_prioridade(void) { return 0; }
@@ -361,6 +361,8 @@ int main(void) {
   foco = 2; acao(); // No celular (cnt=1 -> Add kbd=1, No celular=2)
   assert(entrada == 30 && mockPhoneOpened);
   assertNoSecretsInText(mensagem);
+  mockQrDraws = 0; secoes();
+  assert(mockQrDraws > 0);
   snprintf(mockPhoneBuf, sizeof mockPhoneBuf, "cached == true");
   aioui_atualizar(0.01f, SDL_GetTicks());
   assert(entrada == 0 && !mockPhoneOpened && editArrCount("requiredStreamExpressions") == 2);
