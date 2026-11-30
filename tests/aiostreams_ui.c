@@ -606,7 +606,7 @@ int main(void) {
   mudar(CONTA); foco=4+2; acao(); // multi(2) + btn 4 = Undo!
   waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(mockServerUserPut==3 && !editUndoAvailable(SDL_GetTicks()));
-  assert(strstr(mockServerRaw, "\"excludeUncached\":false") && strstr(mockServerRaw, "\"otherIndependent\":99"));
+  assert(strstr(mockServerRaw, "\"excludeUncached\":null") && strstr(mockServerRaw, "\"otherIndependent\":99"));
   assert(descRepeats > 0 && catalogResets > 0);
   // Logout clears cookie & triggers DELETE
   mudar(CONTA); foco=2+2; acao();

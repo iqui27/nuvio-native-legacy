@@ -1320,12 +1320,10 @@ static void startMutationPedido(int op, int forceOverwrite) {
     }
   }
   if (op == AIO_OP_APPLY_DRAFT && editState.draftJson && editState.r0Json) {
-    const char *baseR0 = (forceOverwrite && editState.r1ConflictJson) ? editState.r1ConflictJson : editState.r0Json;
-    size_t baseR0Len = (forceOverwrite && editState.r1ConflictJson) ? editState.r1ConflictLen : editState.r0Len;
-    p->r0Json = malloc(baseR0Len + 1);
+    p->r0Json = malloc(editState.r0Len + 1);
     p->payloadJson = malloc(editState.draftLen + 1);
     if (p->r0Json && p->payloadJson) {
-      memcpy(p->r0Json, baseR0, baseR0Len); p->r0Json[baseR0Len] = 0; p->r0Len = baseR0Len;
+      memcpy(p->r0Json, editState.r0Json, editState.r0Len); p->r0Json[editState.r0Len] = 0; p->r0Len = editState.r0Len;
       memcpy(p->payloadJson, editState.draftJson, editState.draftLen); p->payloadJson[editState.draftLen] = 0; p->payloadLen = editState.draftLen;
     }
     p->nTouched = editState.nTouched;
@@ -2068,8 +2066,18 @@ void aioui_atualizar(float dt,Uint32 agora) {
           if (entregaOp == AIO_OP_APPLY_DRAFT) {
             if (editState.undoR0Json) { wipeBuf(editState.undoR0Json, editState.undoR0Len); free(editState.undoR0Json); }
             if (editState.undoAppliedJson) { wipeBuf(editState.undoAppliedJson, editState.undoAppliedLen); free(editState.undoAppliedJson); }
-            editState.undoR0Json = editState.r0Json; editState.undoR0Len = editState.r0Len;
-            editState.r0Json = NULL; editState.r0Len = 0;
+            if (editState.r1ConflictJson) {
+              // Numa sobrescrita confirmada, Desfazer significa restaurar o
+              // estado do servidor que acabou de ser sobrescrito (R1), nao a
+              // baseline antiga do inicio da edicao.
+              editState.undoR0Json = editState.r1ConflictJson; editState.undoR0Len = editState.r1ConflictLen;
+              editState.r1ConflictJson = NULL; editState.r1ConflictLen = 0;
+              wipeBuf(editState.r0Json, editState.r0Len); free(editState.r0Json);
+              editState.r0Json = NULL; editState.r0Len = 0;
+            } else {
+              editState.undoR0Json = editState.r0Json; editState.undoR0Len = editState.r0Len;
+              editState.r0Json = NULL; editState.r0Len = 0;
+            }
             editState.undoAppliedJson = entregaAfterJson; editState.undoAppliedLen = entregaAfterLen; entregaAfterJson = NULL;
             editState.nUndoPaths = entregaNTouched;
             memcpy(editState.undoPaths, entregaTouchedPaths, sizeof editState.undoPaths);
