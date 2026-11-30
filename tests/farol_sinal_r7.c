@@ -38,6 +38,8 @@ static const char *falhaRename;
 static const CatItem *sinalConcorrente;
 static const CatItem *calibracaoConcorrente;
 static int falhaAbre, semHardLink, nPreparos, titulosDurante, nRenames, posFalhaRename;
+static int verificaCopiaLivre, nCopiasLivres;
+static const char *trocaOrigemBackup, *trocaDestinoBackup;
 
 int __real_rename(const char *, const char *);
 int __real_link(const char *, const char *);
@@ -66,6 +68,15 @@ static void *enviaSinal(void *item) {
 }
 
 FILE *__wrap_fopen(const char *cam, const char *modo) {
+  if (verificaCopiaLivre && strstr(cam, ".bak.") && !strcmp(modo, "wbx")) {
+    OK(!pthread_mutex_trylock(&trava), "copia de backup com a trava presa");
+    OK(!pthread_mutex_unlock(&trava), "libera a trava no hook de copia");
+    nCopiasLivres++;
+    if (trocaOrigemBackup && strstr(cam, "/farol-gosto-p1.txt.bak.")) {
+      OK(!__real_rename(trocaOrigemBackup, trocaDestinoBackup), "troca inode da origem aberta");
+      trocaOrigemBackup = NULL;
+    }
+  }
   if (strstr(cam, "/farol-gosto-p1.txt.tmp.") && modo[0] == 'w') {
     nPreparos++;
     if (calibracaoConcorrente) {
@@ -210,6 +221,57 @@ static void prepara510(void) {
      titulosModelo() == 510, "prepara 510 notas");
 }
 
+static void preparaAliasCalibracao(void) {
+  prepara510();
+  int64_t reserva = chaveObra("tt1000000", 0, 0);
+  int64_t tmdb = chaveObra("tt1000000", 0, 10000);
+  TRAVA();
+  OK(S.nObra == 510 && obraVista(tmdb) && !obraVista(reserva), "historico usa a chave TMDB");
+  aliasPoe(reserva, tmdb);
+  DTRAVA();
+}
+
+static void confereAliasCalibracao(void) {
+  int64_t reserva = chaveObra("tt1000000", 0, 0);
+  int64_t tmdb = chaveObra("tt1000000", 0, 10000);
+  OK(!S.estadoFalhou && S.nCred == 515, "calibracao com alias perdeu creditos");
+  OK(titulosModelo() == 514 && S.nObra == 514 && obraVista(tmdb) && !obraVista(reserva),
+     "calibracao contou a reserva da obra TMDB como novo titulo");
+  int credito = achaHb(hDom("tt1000000", K_MAIS, 1));
+  OK(aliasPara(reserva) == tmdb && credito >= 0 && S.cred[credito].chave == tmdb,
+     "calibracao perdeu a identidade TMDB");
+  for (int i = 0; i < 510; i++) {
+    char id[24];
+    snprintf(id, sizeof id, "tt%d", 1000000 + i);
+    OK(S.cred[i].idh == h1(id) && S.cred[i].kind == K_NOTA &&
+       S.cred[i].orig == FSIN_ORIG_SIMKL, "perdeu credito importado");
+  }
+  for (int i = 1; i < 5; i++) {
+    char id[24];
+    snprintf(id, sizeof id, "tt%d", 9000000 + i);
+    OK(achaHb(hDom(id, K_MAIS, 1)) >= 0, "perdeu credito da calibracao");
+  }
+}
+
+static void calibraAlias(void) {
+  CatItem itens[5];
+  escolhas(itens);
+  strcpy(itens[0].imdb, "tt1000000");
+  itens[0].tmdb = 0;
+  OK(!S.estadoFalhou && S.nCred == 510 && titulosModelo() == 510 &&
+     aliasPara(chaveObra(itens[0].imdb, 0, 0)) == chaveObra(itens[0].imdb, 0, 10000),
+     "alias TMDB persistido ausente antes da calibracao");
+  OK(farolsinal_calibrar_cinco(1, 0, itens, 5) == 1, "calibracao com alias falhou");
+  confereAliasCalibracao();
+}
+
+static void normalizaRodapeAlias(void) {
+  escreveEstado(arquivosLote[1], "FS 3 1 1 0 0\no 10\no 20\na 10 20\nz 0 0 0 2 1 0\n");
+  farolsinal_iniciar();
+  OK(!S.estadoFalhou && S.nAli == 1 && aliasPara(10) == 20 &&
+     S.nObra == 1 && S.obra[0] == 20, "rodape deve contar as obras antes de normalizar aliases");
+}
+
 static void atomicaGrava(const char *fase) {
   int indice = strstr(fase, "estado") ? 1 : 2;
   const char *nome = arquivosLote[indice];
@@ -217,8 +279,17 @@ static void atomicaGrava(const char *fase) {
   CatItem itens[5];
   size_t n[3];
   unsigned char *antes[3];
+  int mudaDestino = !strcmp(fase, "backup-destino-alterado");
   escolhas(itens);
   for (int i = 0; i < 3; i++) antes[i] = le(arquivosLote[i], &n[i]);
+  if (mudaDestino) {
+    snprintf(cam, sizeof cam, "%s/%s", T_dir, arquivosLote[0]);
+    snprintf(salvo, sizeof salvo, "%s/modelo-concorrente", T_dir);
+    FILE *f = fopen(salvo, "wb");
+    OK(f && fwrite(antes[0], 1, n[0], f) == n[0] && !fclose(f), "prepara modelo concorrente");
+    trocaOrigemBackup = salvo;
+    trocaDestinoBackup = cam;
+  }
   int diretorio = strstr(fase, "-diretorio") != NULL;
   if (diretorio) {
     snprintf(cam, sizeof cam, "%s/%s", T_dir, nome);
@@ -232,6 +303,11 @@ static void atomicaGrava(const char *fase) {
   }
   OK(!farolsinal_calibrar_cinco(1, 0, itens, 5), "calibracao aceitou falha de gravacao");
   semHardLink = 0;
+  if (verificaCopiaLivre) {
+    OK(nCopiasLivres == (mudaDestino ? 6 : 3) && !trocaOrigemBackup,
+       "deve copiar os tres backups e refazer o lote se o destino mudou");
+    verificaCopiaLivre = 0;
+  }
   if (diretorio)
     OK(!rmdir(cam) && !rename(salvo, cam), "recoloca arquivo apos desfazer obstrucao");
   OK(!falhaRename && S.nCred == 510 && titulosModelo() == 510 && !callbacks,
@@ -612,6 +688,8 @@ int main(int argc, char **argv) {
     normalizarComprimento();
   } else if (!strcmp(fase, "troca-perfil-alias")) {
     trocaPerfilAlias();
+  } else if (!strcmp(fase, "rodape-alias")) {
+    normalizaRodapeAlias();
   } else if (!strcmp(fase, "volume") || !strcmp(fase, "volume-sem-data")) {
     volume(!strcmp(fase, "volume-sem-data"));
   } else if (!strcmp(fase, "indice-opcional")) {
@@ -636,8 +714,14 @@ int main(int argc, char **argv) {
       estadoRuim(!strcmp(fase, "estado-enomem"));
       return 0;
     } else if (!strcmp(fase, "prepara-510")) prepara510();
+    else if (!strcmp(fase, "prepara-510-alias")) preparaAliasCalibracao();
+    else if (!strcmp(fase, "calibracao-alias")) {
+      calibraAlias();
+      return 0;  // o proximo processo le os arquivos do lote, sem flush na saida
+    } else if (!strcmp(fase, "reinicio-alias")) confereAliasCalibracao();
     else if (!strncmp(fase, "fs2-legado", 10)) fs2Legado(!strcmp(fase, "fs2-legado-meta"));
-    else if (!strncmp(fase, "atomica-grava-", 14)) {
+    else if (!strncmp(fase, "atomica-grava-", 14) || !strncmp(fase, "backup-", 7)) {
+      verificaCopiaLivre = !strncmp(fase, "backup-", 7);
       atomicaGrava(fase);
       return 0;
     } else if (!strncmp(fase, "atomica-concorrente-", 20)) {

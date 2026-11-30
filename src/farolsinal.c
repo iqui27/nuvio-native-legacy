@@ -954,7 +954,10 @@ static int lerMeta(const char *s, EstadoMeta *m) {
 // ressalva da r3: um id mordido pelo %31s ainda entrava).
 static int aplicaEstado(char *b, size_t n) {    // com a trava tomada
   char *s = b, *fim = b + n, *nl;
-  int i, mal = 0, versao = 1, fechado = 0, nMeta = 0;
+  int i, mal = 0, versao = 1, fechado = 0;
+  int nPendLidos = 0, nCredLidos = 0, nMeta = 0;
+  int nObraLidos = 0, nAliLidos = 0, nOriLidos = 0;
+  Ali aliLidos[FSIN_ALIAS_N];
   // A primeira linha TEM de ser o cabecalho "FS <ver> <perfil> <rec> <cur>
   // [<curSeq>]": versao desconhecida, perfil de outro ou arquivo
   // truncado/corrompido — recusa o arquivo INTEIRO (correcao FAROL38B). FS 1
@@ -1003,6 +1006,7 @@ static int aplicaEstado(char *b, size_t n) {    // com a trava tomada
         p->c.kind = (uint8_t)k; p->tent = (uint8_t)te; p->serie = (uint8_t)sr;
         p->devolve = (uint8_t)!!dv;
         S.nPend++;
+        nPendLidos++;
       } else { mal = 1; break; }
     } else if (s[0] == 'c') {
       int d, fx, k, pos = -1; long long ch, q;
@@ -1016,6 +1020,7 @@ static int aplicaEstado(char *b, size_t n) {    // com a trava tomada
         c->delta = d; c->aplicado = d; c->faixa = (int16_t)fx;
         c->kind = (uint8_t)k;
         S.nCred++;
+        nCredLidos++;
       } else { mal = 1; break; }
     } else if (s[0] == 'm') {
       EstadoMeta m;
@@ -1023,14 +1028,15 @@ static int aplicaEstado(char *b, size_t n) {    // com a trava tomada
       nMeta++;
     } else if (s[0] == 'o' && S.nObra < FSIN_OBRA_N) {
       long long ch; int pos = -1;
-      if (sscanf(s + 1, "%lld%n", &ch, &pos) == 1 && pos > 0 && !s[1 + pos])
+      if (sscanf(s + 1, "%lld%n", &ch, &pos) == 1 && pos > 0 && !s[1 + pos]) {
         S.obra[S.nObra++] = ch;
-      else { mal = 1; break; }
+        nObraLidos++;
+      } else { mal = 1; break; }
     } else if (s[0] == 'a') {
       long long de, para; int pos = -1;
       if (sscanf(s + 1, "%lld %lld%n", &de, &para, &pos) == 2 &&
-          pos > 0 && !s[1 + pos])
-        aliasPoe(de, para);
+          pos > 0 && !s[1 + pos] && nAliLidos < FSIN_ALIAS_N)
+        aliLidos[nAliLidos++] = (Ali){de, para};
       else { mal = 1; break; }
     } else if (s[0] == 'i' && S.nOri < FSIN_ORI_N) {
       unsigned h, o, d; int pos = -1;
@@ -1038,6 +1044,7 @@ static int aplicaEstado(char *b, size_t n) {    // com a trava tomada
           pos > 0 && !s[1 + pos]) {
         S.ori[S.nOri].h = h; S.ori[S.nOri].o = (uint8_t)o;
         S.ori[S.nOri].dia = (uint8_t)d; S.nOri++;
+        nOriLidos++;
       } else { mal = 1; break; }
     } else if (s[0] == 'r') {
       long long m; int pos = -1;
@@ -1048,7 +1055,7 @@ static int aplicaEstado(char *b, size_t n) {    // com a trava tomada
     } else if (versao >= 2 && s[0] == 'z') {
       char esperado[64];
       snprintf(esperado, sizeof esperado, "z %d %d %d %d %d %d",
-               S.nPend, S.nCred, nMeta, S.nObra, S.nAli, S.nOri);
+               nPendLidos, nCredLidos, nMeta, nObraLidos, nAliLidos, nOriLidos);
       fechado = nl + 1 == fim && !strcmp(s, esperado);
       if (!fechado) { mal = 1; break; }
     } else if (versao >= 2) {
@@ -1107,6 +1114,8 @@ static int aplicaEstado(char *b, size_t n) {    // com a trava tomada
     S.rec = 1; S.cur = 0; S.curSeq = 0; S.curRest = 0;
     return 0;
   }
+  // O rodape conta linhas; normalizar aliases pode reduzir o anel de obras.
+  for (i = 0; i < nAliLidos; i++) aliasPoe(aliLidos[i].de, aliLidos[i].para);
   // Pendencia que veio do disco volta a fila de busca: o reinicio nao pode
   // deixar ficha pedida para tras (correcao FAROL38B).
   for (i = 0; i < S.nPend; i++)
@@ -2213,6 +2222,11 @@ typedef struct {
   struct {
     char cam[1100], tmp[1200], bak[1200];
     int tinhaDestino, temTmp, temBak;
+    dev_t dev;
+    ino_t ino;
+    off_t tam;
+    long long mtimSec;
+    long mtimNsec;
   } arq[3];
   int n;
 } LoteDisco;
@@ -2224,10 +2238,38 @@ static void limpaLoteDisco(LoteDisco *lote) {
   }
 }
 
-static int destinoRegular(const char *cam, int *existe) {
-  struct stat st;
-  *existe = stat(cam, &st) == 0;
-  return *existe ? S_ISREG(st.st_mode) : errno == ENOENT;
+static int destinoRegular(const char *cam, int *existe, struct stat *st) {
+  *existe = stat(cam, st) == 0;
+  return *existe ? S_ISREG(st->st_mode) : errno == ENOENT;
+}
+
+static struct timespec destinoMtime(const struct stat *st) {
+#ifdef __APPLE__
+  return st->st_mtimespec;
+#else
+  return st->st_mtim;
+#endif
+}
+
+static int copiaBackup(const char *cam, const char *bak, struct stat *st) {
+  unsigned char buf[8192];
+  FILE *in = fopen(cam, "rb");
+  if (!in) return 0;
+  if (fstat(fileno(in), st) || !S_ISREG(st->st_mode)) {
+    fclose(in);
+    return 0;
+  }
+  FILE *out = fopen(bak, "wbx");
+  int ok = out != NULL;
+  if (out) {
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0 && fwrite(buf, 1, n, out) == n) {}
+    ok = !n && !ferror(in);
+    if (fclose(out)) ok = 0;
+    if (!ok) remove(bak);
+  }
+  fclose(in);
+  return ok;
 }
 
 // Resolve e valida todos os destinos antes de escrever o primeiro temporario.
@@ -2244,62 +2286,69 @@ static int preparaLoteDisco(LoteDisco *lote, const char *dir, int perfil,
   nomeEstado(perfil, estado, sizeof estado);
   for (int k = 0; k < 3; k++) {
     if (!bufs[k]) continue;
-    int i = lote->n++, existe;
+    int i = lote->n++;
     char cam[sizeof lote->arq[i].cam];
+    struct stat st;
     if (!caminhoNaPasta(dir, nomes[k], cam, sizeof cam) ||
-        !destinoRegular(cam, &existe)) return 0;
+        !destinoRegular(cam, &lote->arq[i].tinhaDestino, &st)) return 0;
     strcpy(lote->arq[i].cam, cam);
     snprintf(lote->arq[i].tmp, sizeof lote->arq[i].tmp, "%s.tmp.%ld.%u", cam, pid, seq);
     snprintf(lote->arq[i].bak, sizeof lote->arq[i].bak, "%s.bak.%ld.%u", cam, pid, seq);
   }
   for (int k = 0, i = 0; k < 3; k++) {
     if (!bufs[k]) continue;
-    if (!gravaTemporario(lote->arq[i].tmp, bufs[k], tamanhos[k])) {
-      limpaLoteDisco(lote);
-      return 0;
-    }
+    if (!gravaTemporario(lote->arq[i].tmp, bufs[k], tamanhos[k])) goto falha;
     lote->arq[i++].temTmp = 1;
   }
-  return 1;
-}
-
-static int copiaBackup(const char *cam, const char *bak) {
-  unsigned char buf[8192];
-  FILE *in = fopen(cam, "rb");
-  if (!in) return 0;
-  FILE *out = fopen(bak, "wbx");
-  int ok = out != NULL;
-  if (out) {
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, in)) > 0 && fwrite(buf, 1, n, out) == n) {}
-    ok = !n && !ferror(in);
-    if (fclose(out)) ok = 0;
-    if (!ok) remove(bak);
+  for (int i = 0; i < lote->n; i++) {
+    if (!lote->arq[i].tinhaDestino) continue;
+    const char *cam = lote->arq[i].cam, *bak = lote->arq[i].bak;
+    struct stat st;
+    if (link(cam, bak) == 0) {
+      lote->arq[i].temBak = 1;
+      if (stat(bak, &st) || !S_ISREG(st.st_mode)) goto falha;
+    } else {
+      if (!copiaBackup(cam, bak, &st)) goto falha;
+      lote->arq[i].temBak = 1;
+    }
+    struct timespec mtim = destinoMtime(&st);
+    lote->arq[i].dev = st.st_dev;
+    lote->arq[i].ino = st.st_ino;
+    lote->arq[i].tam = st.st_size;
+    lote->arq[i].mtimSec = mtim.tv_sec;
+    lote->arq[i].mtimNsec = mtim.tv_nsec;
   }
-  fclose(in);
-  return ok;
+  return 1;
+falha:
+  limpaLoteDisco(lote);
+  return 0;
 }
 
 // Sob TRAVA(): nenhum flush externo ao lote pode intercalar seus renames.
+// -1 pede outro preparo com a identidade atual dos destinos.
 static int publicaLoteDiscoTrancado(LoteDisco *lote, int eGer) {
-  int i, publicados = 0, ok = 0;
-  if (fioMorre || S.esqGer != eGer) goto fim;
-  for (i = 0; i < lote->n; i++)
-    if (!destinoRegular(lote->arq[i].cam, &lote->arq[i].tinhaDestino)) goto fim;
+  int i, publicados = 0, mudou = 0;
+  if (fioMorre || S.esqGer != eGer) return 0;
   for (i = 0; i < lote->n; i++) {
-    if (!lote->arq[i].tinhaDestino) continue;
-    const char *cam = lote->arq[i].cam, *bak = lote->arq[i].bak;
-    if (link(cam, bak) && !copiaBackup(cam, bak)) goto fim;
-    lote->arq[i].temBak = 1;
+    struct stat st;
+    int existe;
+    if (!destinoRegular(lote->arq[i].cam, &existe, &st)) return 0;
+    if (existe != lote->arq[i].tinhaDestino) mudou = 1;
+    else if (existe) {
+      struct timespec mtim = destinoMtime(&st);
+      if (st.st_dev != lote->arq[i].dev || st.st_ino != lote->arq[i].ino ||
+          st.st_size != lote->arq[i].tam || mtim.tv_sec != lote->arq[i].mtimSec ||
+          mtim.tv_nsec != lote->arq[i].mtimNsec) mudou = 1;
+    }
   }
+  if (mudou) return -1;
   for (i = 0; i < lote->n; i++) {
     if (rename(lote->arq[i].tmp, lote->arq[i].cam)) goto desfaz;
     lote->arq[i].temTmp = 0;
     publicados++;
   }
   if (lote->n) S.gravGer++;
-  ok = 1;
-  goto fim;
+  return 1;
 
 desfaz:
   for (i = publicados - 1; i >= 0; i--) {
@@ -2309,12 +2358,10 @@ desfaz:
       lote->arq[i].temBak = 0;
       while (rename(lote->arq[i].bak, cam) && errno == EINTR) {}
     } else {
-      while (remove(cam) && errno == EINTR) {}
+      while (unlink(cam) && errno == EINTR) {}
     }
   }
-fim:
-  limpaLoteDisco(lote);
-  return ok;
+  return 0;
 }
 
 // Um flush concorrente pode adiantar a importacao, ou alterar o instantaneo.
@@ -2330,15 +2377,15 @@ static int gravaEstadoImportacao(int perfil, int eGer, uint64_t mutGer,
   if (!fioMorre && S.perfil == perfil && S.esqGer == eGer &&
       !S.trocando && !S.recarrega && !S.estadoFalhou) {
     if (S.mutGer != mutGer) ok = -1;
-    else if (publicaLoteDiscoTrancado(&lote, eGer)) {
+    else ok = publicaLoteDiscoTrancado(&lote, eGer);
+    if (ok == 1) {
       if (gm) S.sujo = 0;
       if (gf) S.fichaSujo = 0;
       if (lote.n) { S.ultGrav = agoraS(); S.mutGer++; }
-      ok = 1;
     }
   }
   DTRAVA();
-  if (ok != 1) limpaLoteDisco(&lote);
+  limpaLoteDisco(&lote);
   return ok;
 }
 
@@ -2681,13 +2728,16 @@ static void aplicaCalibracaoCinco(const CatItem *itens, char ids[5][64],
                                    long long agora, CalibracaoAnterior *ant) {
   for (int i = 0; i < 5; i++) {
     uint64_t hb = hDom(ids[i], K_MAIS, 1);
-    int64_t real = farolficha_chave(&fichas[i]);
     int64_t baseChave = chaveObra(ids[i], series[i], itens[i].tmdb);
+    int64_t fichaChave = farolficha_chave(&fichas[i]);
+    int64_t real = fichaChave ? aliasPara(fichaChave) : 0;
+    if (!real && baseChave) real = aliasPara(baseChave);
     Cred c;
     if (achaHb(hb) >= 0) continue;
     farolficha_guardar(&S.fc, &fichas[i]);
     marcaFichaSuja();
-    if (baseChave && real != baseChave) aliasPoe(baseChave, real);
+    if (baseChave && real && real != baseChave && aliasPara(baseChave) != real)
+      aliasPoe(baseChave, real);
     memset(&c, 0, sizeof c);
     c.idh = h1(ids[i]); c.hb = hb;
     c.eh = hb ^ mix64((uint64_t)agora ^ (uint64_t)(unsigned)(i + 1));
@@ -2796,13 +2846,15 @@ int farolsinal_calibrar_cinco(int perfil, uint64_t sessao,
       continue;
     }
     ok = publicaLoteDiscoTrancado(&lote, eGer);
-    if (ok) {
+    if (ok == 1) {
       aplicaCalibracaoCinco(itens, ids, series, fichas, agora, NULL);
       S.sujo = S.fichaSujo = 0;
       if (lote.n) S.ultGrav = agora;
       S.mutGer++;
     }
     DTRAVA();
+    limpaLoteDisco(&lote);
+    if (ok < 0) continue;
     if (ok && farol_gosto_atualizado) farol_gosto_atualizado();
     return ok;
   }

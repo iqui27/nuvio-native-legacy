@@ -80,7 +80,17 @@ teste() {
       run "$1" "$1"
       run reinicio-516 "$1"
       ;;
-    atomica*|kitsu|sd|rodape|legado|indice-opcional|volume|volume-sem-data|troca-perfil-alias|normalizar-comprimento) run "$1" "$1" ;;
+    calibracao-alias)
+      run prepara-510-alias "$1"
+      run calibracao-alias "$1"
+      run reinicio-alias "$1"
+      ;;
+    backup-fora-trava|backup-destino-alterado)
+      run prepara-510 "$1"
+      run "$1" "$1"
+      run reinicio-510 "$1"
+      ;;
+    atomica*|kitsu|sd|rodape|rodape-alias|legado|indice-opcional|volume|volume-sem-data|troca-perfil-alias|normalizar-comprimento) run "$1" "$1" ;;
     *) echo "Cenario desconhecido: $1" >&2; return 2 ;;
   esac
 }
@@ -89,7 +99,7 @@ if (($# == 0)); then
     atomica atomica-clone atomica-modelo atomica-estado atomica-fichas atomica-despejo atomica-grava \
     indice-opcional sd rodape legado volume volume-sem-data fs2-legado troca-perfil-alias \
     atomica-grava-estado atomica-grava-fichas atomica-concorrente-falha atomica-concorrente-sucesso \
-    normalizar-comprimento flush-antigo
+    normalizar-comprimento flush-antigo calibracao-alias rodape-alias backup-fora-trava backup-destino-alterado
 fi
 ret=0
 # Cada caso roda em um processo com errexit proprio para registrar todas as falhas.
