@@ -60,6 +60,8 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "spotlight.h"
 #include "ctxlista.h"
 #include "corviva.h"
+#include "plrui.h"
+#include "tela21.h"
 #ifdef NV_DESKTOP_UI
 #include "desktop_native.h"
 #define BU_DESKTOP layout_desktop_ativo()
@@ -942,15 +944,14 @@ static void ponteiroResultado(int r, int c) {
 #endif
   painel = 1; focoRes.fileira = r; focoRes.coluna = c; focoRes.colunaLembrada[r] = c;
 }
-#ifdef NV_TOUCH_UI
 static void ponteiroRecente(int i, int b) {
   (void)b;
-  if (!buTelefone()) return;
   if (i < 0 || i >= nRecLayout) return;
+#ifdef NV_TOUCH_UI
   toqueBuscaLimpar();
+#endif
   painel = 2; focoRec = i;
 }
-#endif
 
 static void aplicarTecla(void) {
   if (focoKb.fileira < kbFil) {
@@ -2240,19 +2241,27 @@ static void desenhaVazio(void) {
   const char *t2 = nConsulta >= 2 ? "Os resultados dos addons aparecem aqui."
                              : "Digite ao menos 2 letras de um filme ou série.";
   float larg = fmaxf(1.0f, BU_DIR - BU_RES_X);
-  TxtLinha l1 = buTelefone() ? txt_linha_corta(TXT_ILHA_TITULO, t1, BU_TX, larg)
-                            : txt_linha(TXT_ILHA_TITULO, t1, BU_TX);
-  TxtLinha l2 = buTelefone() ? txt_linha_corta(TXT_ILHA_CORPO, t2, BU_TX, larg)
-                            : txt_linha(TXT_ILHA_CORPO, t2, BU_TX);
+  if (!buTelefone()) {
+    float cw = fminf(fmaxf(320.0f, larg - 40.0f), 760.0f);
+    float ch = nConsulta >= 2 ? 320.0f : 270.0f;
+    GfxRect panel = { BU_RES_X + (larg - cw) * 0.5f, BU_RES_Y + 120.0f, cw, ch };
+    t21_estado(panel, T21_EMPTY, "aj_search", t1, t2, NULL, (float)SDL_GetTicks() * 0.001f, 1.0f);
+    if (nConsulta >= 2)
+      txt_bloco_corta(TXT_ILHA_GENERO, "Se não aparecerem, confira a conexão ou tente outro nome.",
+                      T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
+                      panel.x + T21_SHEET_PAD, panel.y + panel.h - 56.0f,
+                      panel.w - 2.0f * T21_SHEET_PAD, 24.0f, 0.45f, 2);
+    return;
+  }
+  TxtLinha l1 = txt_linha_corta(TXT_ILHA_TITULO, t1, BU_TX, larg);
+  TxtLinha l2 = txt_linha_corta(TXT_ILHA_CORPO, t2, BU_TX, larg);
   float cx = BU_RES_X + (BU_DIR - BU_RES_X) * 0.5f;
   float y = BU_RES_Y + 220.0f;
   txt_desenhar(l1, cx - l1.w * 0.5f, y);
   txt_desenhar_alpha(l2, cx - l2.w * 0.5f, y + l1.h + 14.0f, 0.55f);
   if (nConsulta >= 2) {
-    TxtLinha ajuda = buTelefone() ? txt_linha_corta(TXT_ILHA_GENERO,
-        "Se não aparecerem, confira a conexão ou tente outro nome.", BU_TX, larg)
-        : txt_linha(TXT_ILHA_GENERO,
-        "Se não aparecerem, confira a conexão ou tente outro nome.", BU_TX);
+    TxtLinha ajuda = txt_linha_corta(TXT_ILHA_GENERO,
+        "Se não aparecerem, confira a conexão ou tente outro nome.", BU_TX, larg);
     txt_desenhar_alpha(ajuda, cx - ajuda.w * 0.5f, y + l1.h + l2.h + 36.0f, 0.42f);
   }
 }
@@ -2285,9 +2294,7 @@ static void desenhaRecentes(Uint32 agora, float dy) {
     recRect[i] = (GfxRect){ x, y, w, BU_REC_H };
     recLin[i] = lin;
     nRecLayout = i + 1;
-#ifdef NV_TOUCH_UI
-    if (buTelefone()) buAlvoResultado(recRect[i], ponteiroRecente, i, 0);
-#endif
+    buAlvoResultado(recRect[i], ponteiroRecente, i, 0);
     buNeutro(recRect[i], 28.0f, 0.08f, 1.0f - f);
     buPilulaAcento(recRect[i], 28.0f, f);
     txt_desenhar_alpha(l, x + BU_REC_PADX, y + (BU_REC_H - l.h) * 0.5f, i < n || f > 0.5f ? 1.0f : 0.85f);
@@ -2432,15 +2439,16 @@ static void desenhaResultados(Uint32 agora) {
         ajustes_ui_foco_linha(t, 26.0f);
         gfx_opacidade_grupo = grupo * entra;
       }
-      { const char *url = ci->backdrop[0] ? ci->backdrop : ci->poster;
+      { int temFundo = ci->backdrop[0] && strcmp(ci->backdrop, ci->poster) != 0;
+        const char *url = temFundo ? ci->backdrop : ci->poster;
         float pad = BU_DESKTOP ? 16.0f : 20.0f;
         GfxRect art = { t.x + pad, t.y + pad,
           (BU_DESKTOP ? 896.0f/3 : 330.0f) * gfx_poster_k(),
           (BU_DESKTOP ? 168.0f : 186.0f) * gfx_poster_k() };
         float tx, ty, bloco;
-        if (!ci->backdrop[0]) art.w = art.h * 2.0f / 3.0f;
+        if (!temFundo) art.w = art.h * 2.0f / 3.0f;
         if (buTelefone()) art.w = fminf(art.w, fmaxf(1.0f, (t.w - 68.0f) * 0.45f));
-        buArte(art, posterprov_card_formato(ci->origem, ci->imdb, ci->tmdb, ci->tipo, url, ci->backdrop[0] != 0),
+        buArte(art, posterprov_card_formato(ci->origem, ci->imdb, ci->tmdb, ci->tipo, url, temFundo),
                BU_DESKTOP ? 0 : 14.0f, 1.0f);
         tx = art.x + art.w + (BU_DESKTOP ? 88.0f/3 : 28.0f);
         { float tw = t.x + t.w - tx - 26.0f;
@@ -2535,9 +2543,9 @@ static void desenhaResultados(Uint32 agora) {
   gfx_sem_recorte();
 }
 
-static void desenhaFundoDireto(void) {
+static void desenhaFundoDireto(int emFbo) {
 #ifdef NV_DESKTOP_UI
-  if (BU_DESKTOP && nFil && !fil[0].pessoas) {
+  if (!emFbo && BU_DESKTOP && nFil && !fil[0].pessoas) {
     const CatItem *item=cat_item(fil[0].itens[0]);
     if(item) {
       fundo_desenhar_modo(FUNDO_BORRADA,(GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,
@@ -2547,36 +2555,41 @@ static void desenhaFundoDireto(void) {
     }
   }
 #endif
+  GfxRect area = { 0, 0, emFbo ? NV_LAYOUT_REAL_W : NV_TELA_W,
+                   emFbo ? NV_LAYOUT_REAL_H : NV_TELA_H };
+  // No FBO vale o modo escolhido como fora dele: forcar Frost aqui ignorava
+  // Arte/Borrada na TV, onde TODO o fundo passa pelo cache.
   if (buRetratoTelefone())
-    fundo_desenhar_modo(FUNDO_FROST, (GfxRect){0,0,NV_TELA_W,NV_TELA_H}, 0, NULL, 1);
+    fundo_desenhar_modo(FUNDO_FROST, area, 0, NULL, 1);
   else ajustes_ui_fundo();
-  gfx_veu_css_base((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H },
-                   0, 1.0f, 1.0f, 0.60f, 0.45f);
+  gfx_veu_css_base(area, 0, 1.0f, 1.0f, 0.60f, 0.45f);
 }
 static void desenhaFundo(void) {
   static float cor[3], largura, altura;
-  static int leves;
+  static int leves, modoFundo = -1;
   static unsigned long long modos;
   float ac[3]; ajustes_acento(&ac[0], &ac[1], &ac[2]);
   // Cache only the static backdrop. Live ambient light keeps its own clock.
   if (layout_desktop_ativo() || buRetratoTelefone() || nv_ambiente_forca > 0 || gfx_snap_ativo() || gfx_mini_ativo()) {
     gfx_mini_liberar(&fundoBusca);
-    desenhaFundoDireto(); return;
+    desenhaFundoDireto(0); return;
   }
   if (fundoBusca.tex && !glIsTexture(fundoBusca.tex)) memset(&fundoBusca, 0, sizeof fundoBusca);
   if (!fundoBusca.tex || largura != NV_TELA_W || altura != NV_TELA_H ||
-      leves != gfx_efeitos_leves() || modos != gfx_modos_desligados || memcmp(cor, ac, sizeof cor)) {
-    if (!gfx_mini_alvo(&fundoBusca, 480, (int)(480 * NV_TELA_H / NV_TELA_W))) {
-      desenhaFundoDireto(); return;
+      leves != gfx_efeitos_leves() || modos != gfx_modos_desligados ||
+      modoFundo != fundo_modo() || memcmp(cor, ac, sizeof cor)) {
+    if (!gfx_mini_alvo(&fundoBusca, 480, (int)(480.0f * NV_LAYOUT_REAL_H / NV_LAYOUT_REAL_W))) {
+      desenhaFundoDireto(0); return;
     }
     float grupo = gfx_opacidade_grupo;
     gfx_opacidade_grupo = 1;
-    gfx_mini_comecar(&fundoBusca, 0, 0, 480.0f / NV_TELA_W);
-    desenhaFundoDireto();
+    gfx_mini_comecar(&fundoBusca, 0, 0, 480.0f / NV_LAYOUT_REAL_W);
+    desenhaFundoDireto(1);
     gfx_mini_terminar();
     gfx_opacidade_grupo = grupo;
     memcpy(cor, ac, sizeof cor); largura = NV_TELA_W; altura = NV_TELA_H;
     leves = gfx_efeitos_leves(); modos = gfx_modos_desligados;
+    modoFundo = fundo_modo();
   }
   gfx_mini_desenhar(&fundoBusca, (GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 1);
 }
@@ -2596,6 +2609,24 @@ static void busca_desenhar_(Uint32 agora) {
     desenharPilulaDigitando(buCampoRect(), 0);
   }
   desenhaResultados(agora);
+  if (!BU_DESKTOP && !buTelefone() && !buUmaColuna() && !buResultadosPagina()) {
+    const char *ks[3], *ls[3];
+    int nD = 0;
+    if (painel == 0) {
+      ks[nD] = "OK"; ls[nD++] = "Digitar";
+      if (nFil > 0 || recentesVisiveis()) { ks[nD] = "\xe2\x86\x92"; ls[nD++] = "Resultados"; }
+      ks[nD] = "Voltar"; ls[nD++] = "Fechar";
+    } else if (painel == 2) {
+      ks[nD] = "OK"; ls[nD++] = "Buscar";
+      ks[nD] = "Segure OK"; ls[nD++] = "Remover";
+      ks[nD] = "Voltar"; ls[nD++] = "Fechar";
+    } else {
+      ks[nD] = "OK"; ls[nD++] = "Abrir";
+      ks[nD] = "Segure OK"; ls[nD++] = "Opções";
+      ks[nD] = "Voltar"; ls[nD++] = "Teclado";
+    }
+    plrui_dicas(ks, ls, nD, BU_KB_X, NV_TELA_H - 36.0f, 0, 1.0f);
+  }
   if (!layout_desktop_ativo() && buResultadosPagina()) {
     // Overlay the search action; reserve no row or keyboard space for it.
     GfxRect b = { BU_DIR - 64.0f, buTopoEsq(), 64.0f, 64.0f };

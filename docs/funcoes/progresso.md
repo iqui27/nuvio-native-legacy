@@ -14,8 +14,9 @@ Guarda localmente o ponto de reprodução de cada título (filme/série/episódi
 | `int prog_continuar_de_perfil(...)` | Item não terminado mais recente de um perfil. | Principal | — | `tranca` | Usado pela escolha de perfil. |
 | `int prog_por_chave(...)` | Copia registro ativo com essa chave. | Principal/sync | — | `tranca` | — |
 | `int prog_gravar_local(...)` | Grava progresso local (player, olho, pos-play). | Principal | `imdb` válido; tempos finitos; `durSeg > 1`. | `tranca` | Grava `progresso.txt`; marca pendente; `progresso.c:271-300`. |
+| `int prog_gravar_local_video(...)` | Grava progresso mantendo o ID da obra separado do `video_id` publicado. | Principal | `imdb` válido; tempos finitos; `durSeg > 1`. | `tranca` | `contentId` e `chave` continuam baseados na obra. |
 | `int prog_aplicar_remoto(...)` | Aplica linha remota (pendente local vence; senão mais novo). | Fio principal (via syncprog_aplicar) | — | `tranca` | Pode gravar `progresso.txt`; `progresso.c:302-329`. |
-| `int prog_pendentes(...)` | Devolve pendentes do perfil ativo. | Fio de sync | — | `tranca` | — |
+| `int prog_pendentes(...)` | Devolve gravações locais e correções de `video_id` do perfil ativo. | Fio de sync | — | `tranca` | — |
 | `void prog_confirmar_empurrados(...)` | Quita pendentes enviados que ainda têm mesmos valores. | Fio de sync | — | `tranca` | Grava `progresso.txt`; `progresso.c:331-348`. |
 | `void prog_marcar_empurrados(...)` | Quita pendentes por chave (compatibilidade). | Qualquer | — | `tranca` | `progresso.c:352-364`. |
 | `void prog_remover(...)` | Apaga registro local. | Principal | — | `tranca` | `progresso.c:366-374`. |
@@ -85,14 +86,14 @@ sequenceDiagram
 
 ## IMPACTOS
 
-- **Se mexer no formato do arquivo**: novo formato tem cabeçalho `#nvprog2` e 10 colunas tab (`progresso.c:14-15`, `105-117`); formato antigo é migrado e marcado como pendente (`progresso.c:80-102`).
-- **Se mexer em `prog_gravar_local`**: recusa `durSeg <= 1` e tempos não finitos (`progresso.c:21-23`, `275`); `jfid_e(imdb)` ignora personal-server ids (`progresso.c:276`).
+- **Se mexer no formato do arquivo**: V3 usa cabeçalho `#nvprog3`, persiste `videoId` e o marcador `videoIdPendente`; séries V2 são reenfileiradas para corrigir o ID sem bloquear progresso cloud mais novo. Formatos anteriores seguem migrados como pendentes locais.
+- **Se mexer em `prog_gravar_local`/`prog_gravar_local_video`**: recusa `durSeg <= 1` e tempos não finitos; `contentId`/`chave` usam a obra e `videoId` guarda o ID publicado do episódio separadamente.
 - **Se mexer em `prog_aplicar_remoto`**: regra "pendente local vence; senão mais novo; empate mantém local" (`progresso.c:318-320`).
 - **Se mexer em `abrirVaga`**: quando cheio, remove a linha não pendente mais antiga; pendentes nunca saem (`progresso.c:175-183`).
 - **Se mexer em `removidos`/`ocultos`**: `removidos` é só RAM (janela de DELETE em voo); `ocultos` persiste em `cwoculto.txt` (`progresso.c:388-391`, `458`). Ambos podem ser vencidos por um registro local mais novo (`progresso.c:439-442`, `526-530`).
 - **Se mexer em `PROG_MAX`**: afeta consumo de memória e tamanho do arquivo; hoje 480.
 - **Contratos com Kotlin/.NET/JS**: não há neste módulo.
-- **Testes**: `tests/vistoep_corrida.sh` indireto; `tests/progresso.c`? Não localizado. Não há teste unitário direto para `progresso.c`.
+- **Testes**: `tests/progresso.sh` cobre persistência/migração; `tests/syncprog.sh` cobre RPC, IDs de episódio e reenvio de séries V2.
 
 ## Regressões já acontecidas
 

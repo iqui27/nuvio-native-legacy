@@ -27,8 +27,17 @@ if [ "${1:-}" = --palco ]; then
   if [ "$#" -gt 1 ]; then mkdir -p "$2"; fi
 elif [ "$#" -gt 0 ]; then mkdir -p "$1"; fi
 sed "s#../src/ajustes.c#$source_root/src/ajustes.c#" tests/ajustes_tri_p1.c > "$NUVIO_DADOS/ajustes_tri_p1.c"
-cc "${sources[@]}" "$NUVIO_DADOS/ajustes_tri_p1.c" -DNV_TOUCH_UI -DAJUSTES_TESTE -I"$source_root/src" -Itests -o "$binary" \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
-  -Wno-deprecated-declarations -Wno-macro-redefined
+if [ "$(uname -s)" = Darwin ]; then
+  cc "${sources[@]}" "$NUVIO_DADOS/ajustes_tri_p1.c" -DNV_TOUCH_UI -DAJUSTES_TESTE -I"$source_root/src" -Itests -o "$binary" \
+    -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
+    -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+    -Wno-deprecated-declarations -Wno-macro-redefined
+else
+  cflags=$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)
+  libs=$(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)
+  objs=("${sources[@]}")
+  if [ -n "${NUVIO_TEST_OBJS:-}" ]; then objs=("$NUVIO_TEST_OBJS"/*.o); fi
+  ${CC:-gcc} "${objs[@]}" "$NUVIO_DADOS/ajustes_tri_p1.c" -DNV_TOUCH_UI -DAJUSTES_TESTE -D_GNU_SOURCE -I"$source_root/src" -Itests -o "$binary" \
+    -O1 -g $cflags $libs -lm -lpthread -ldl
+fi
 "$binary" "$@"

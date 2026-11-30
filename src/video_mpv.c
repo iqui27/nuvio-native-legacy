@@ -4,6 +4,7 @@
 #include "juntos.h"
 #include "mediaurl.h"
 #include "layout.h"
+#include "nv_ticks.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_opengl.h>
 #include <mpv/client.h>
@@ -280,12 +281,12 @@ void video_bombear(void) {
   }
   if (!active) return;
   double p = number("time-pos", -1);
-  if (p >= 0 && (p != position || !sampleAt)) { position = p; sampleAt = SDL_GetTicks64(); }
+  if (p >= 0 && (p != position || !sampleAt)) { position = p; sampleAt = nv_ticks64(); }
   duration = number("duration", 0);
   bufferEnd = position + number("demuxer-cache-duration", 0);
   width = (int)number("video-params/w", 0); height = (int)number("video-params/h", 0);
   paused = flag("pause");
-  if (flag("paused-for-cache")) { if (!bufferingAt) bufferingAt = SDL_GetTicks64(); }
+  if (flag("paused-for-cache")) { if (!bufferingAt) bufferingAt = nv_ticks64(); }
   else bufferingAt = 0;
   if (ready && !paused && !bufferingAt && p >= 0) played = 1;
   static int lastRate;
@@ -403,7 +404,7 @@ double video_creditos(void) { return 0; }
 double video_creditos_nomeado(void) { return 0; }
 double video_creditos_ultimo(double dur) { (void)dur; return 0; }
 double video_buffer_fim(void) { return bufferEnd; }
-unsigned video_bufferando_ms(void) { return bufferingAt ? (unsigned)(SDL_GetTicks64()-bufferingAt) : 0; }
+unsigned video_bufferando_ms(void) { return bufferingAt ? (unsigned)(nv_ticks64()-bufferingAt) : 0; }
 int video_tocando(void) { return active && ready && !paused && !bufferingAt; }
 int video_pausa_confirmada(void) { return active && ready && paused; }
 int video_pronto(void) { return ready; }

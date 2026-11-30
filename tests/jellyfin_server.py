@@ -26,7 +26,7 @@ SERIES = "abcdef0123456789abcdef0123456789"
 SERIES2 = "5e1e5e1e5e1e5e1e5e1e5e1e5e1e5e1e"     # IMDb + TVDB: matched
 PASSWORD = "pässwörd \"quoted\""
 
-lock = threading.Lock()
+lock = threading.RLock()
 # AIOStreams mints URL-safe base64 tokens of ~600 characters.
 QC_TOKEN = "qctoken" + "Ab0-_z9Y" * 75
 # Fake Quick Connect secret with the URL-safe characters AIOStreams uses.
@@ -44,7 +44,14 @@ state = {
     "index_calls": [],      # (StartIndex, Limit, MinDateLastSaved) of index requests
     "episode_index": 0,
     "catalogs": 0,          # > 0: that many populated catalog views (/control/catalogs)
-    "index_parents": 0,     # ParentIds count of the last index request
+    "index_parents": 0,     # ParentId count of the last index pass
+    "index_parents_set": set(),
+    "played": {},           # item_id -> bool override for UserData.Played (#617)
+    "played_at": {},        # item_id -> DateLastSaved override for incremental sync
+    "fail_played": False,   # simulate offline/503 on UserPlayedItems
+    "views_down": False,    # /control/views?down=1: the library list answers 503
+    "views_slow": 0.0,      # /control/views?slow=S: the NEXT library list waits S s (state read on arrival)
+    "views_inflight": 0,    # library lists received and not answered yet (/control/views_inflight)
 }
 
 
@@ -86,8 +93,11 @@ def ids(i):
 
 def movie(i):
     mid = movie_id(i)
-    return {
-        "ProviderIds": ids(i), "DateLastSaved": saved(i), "Height": 2160 if i == 7 else 1080,
+    with lock:
+        played = state["played"].get(mid, i in (5, 6))
+        dt = state["played_at"].get(mid, saved(i))
+    m = {
+        "ProviderIds": ids(i), "DateLastSaved": dt, "Height": 2160 if i == 7 else 1080,
         "Name": "Movie %02d" % i,
         "Id": mid,
         "ServerId": SERVER_ID,
@@ -102,9 +112,12 @@ def movie(i):
         "BackdropImageTags": ["btag%d" % i],
         "UserData": {"PlaybackPositionTicks": 36000000000, "PlayedPercentage": 50.0,
                      # 6: watched without a date — the "unknown timestamp" case of #617
-                     "Played": i in (5, 6), "Key": mid,
+                     "Played": played, "Key": mid,
                      "LastPlayedDate": "2026-09-15T12:00:00.0000000Z" if i == 5 else ""},
     }
+    if i == 7:
+        m["MediaStreams"] = [{"Type": "Video", "Height": 2160, "VideoRangeType": "HDR10"}]
+    return m
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -229,6 +242,19 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/UserViews":
             if q.get("userId", [""])[0] != USER_ID:
                 return self.reply(400)
+            with lock:
+                down = state["views_down"]
+                slow = state["views_slow"]
+                state["views_slow"] = 0.0
+                state["views_inflight"] += 1
+            try:
+                if slow:
+                    time.sleep(slow)
+            finally:
+                with lock:
+                    state["views_inflight"] -= 1
+            if down:
+                return self.reply(503)
             return self.reply(200, {"Items": [
                 {"Name": "Movies", "Id": LIB_MOVIES, "CollectionType": "movies"},
                 {"Name": "Shows", "Id": LIB_SHOWS, "CollectionType": "tvshows"},
@@ -249,6 +275,8 @@ class Handler(BaseHTTPRequestHandler):
                 items = [{"Id": "00000000000000000000000000004001" if kind == "BoxSet" else "00000000000000000000000000005001",
                           "Type": kind, "Name": "Fixture collection"}]
                 return self.reply(200, {"Items": items[int(q.get("StartIndex", ["0"])[0]):], "TotalRecordCount": 1})
+            if q.get("ParentIds"):
+                return self.reply(400, {"error": "ParentIds is invalid; use singular ParentId"})
             parent = q.get("ParentId", [""])[0]
             start = int(q.get("StartIndex", ["0"])[0])
             limit = int(q.get("Limit", ["100"])[0])
@@ -260,6 +288,13 @@ class Handler(BaseHTTPRequestHandler):
                       "ImageTags": {"Primary": "s2"}, "UserData": {"PlayedPercentage": 0}}]
             with lock:
                 movies = [movie(i) for i in range(60) if i not in state["gone"]] + list(state["extra"])
+            if kind == "Movie,Series" and q.get("Recursive", [""])[0] == "true":
+                since = q.get("MinDateLastSaved", [""])[0]
+                with lock:
+                    state["index_calls"].append([start, limit, since])
+                    if parent:
+                        state["index_parents_set"].add(parent)
+                        state["index_parents"] = len(state["index_parents_set"])
             if parent == "00000000000000000000000000004001":
                 allitems = [movie(7)]
             elif parent == LIB_MOVIES:
@@ -275,9 +310,6 @@ class Handler(BaseHTTPRequestHandler):
                 allitems = movies + shows
                 if since:
                     allitems = [x for x in allitems if x.get("DateLastSaved", "")[:19] >= since[:19]]
-                with lock:
-                    state["index_calls"].append([start, limit, since])
-                    state["index_parents"] = len([x for x in q.get("ParentIds", [""])[0].split(",") if x])
             else:
                 allitems = []
             return self.reply(200, {"Items": allitems[start:start + limit], "TotalRecordCount": len(allitems),
@@ -313,15 +345,32 @@ class Handler(BaseHTTPRequestHandler):
                     state["episode_index"] += 1
             for s in (1, 2):
                 for e in (1, 2, 3):
-                    eps.append({"Name": "S%dE%d" % (s, e), "Id": episode_id(s, e), "Type": "Episode",
+                    eid = episode_id(s, e)
+                    with lock:
+                        played = state["played"].get(eid, s == 1 and e <= 2)
+                    eps.append({"Name": "S%dE%d" % (s, e), "Id": eid, "Type": "Episode",
                                 "ParentIndexNumber": s, "IndexNumber": e, "RunTimeTicks": 26400000000,
                                 "SeriesId": m.group(1),
                                 "PremiereDate": "2019-0%d-1%dT00:00:00.0000000Z" % (s, e),
                                 "Overview": "ep", "ImageTags": {"Primary": "et"},
-                                "UserData": {"Played": s == 1 and e <= 2, "PlaybackPositionTicks": 0,
+                                "UserData": {"Played": played, "PlaybackPositionTicks": 0,
                                              "LastPlayedDate": "2026-09-10T10:00:00.0000000Z"
-                                             if s == 1 and e <= 2 else ""}})
+                                             if played else ""}})
             return self.reply(200, {"Items": eps, "TotalRecordCount": len(eps)})
+        m = re.match(r"^/UserPlayedItems/([0-9a-f]{32})$", p)
+        if m and method in ("POST", "DELETE"):
+            if q.get("userId", [""])[0] != USER_ID:
+                return self.reply(400)
+            iid = m.group(1)
+            with lock:
+                if state["fail_played"]:
+                    return self.reply(503)
+                played = (method == "POST")
+                state["played"][iid] = played
+                state["played_at"][iid] = "2026-10-01T00:00:00.0000000Z"
+                state["events"].append({"op": "played", "id": iid, "played": played,
+                                        "userId": q.get("userId", [""])[0]})
+            return self.reply(200, {"Played": played})
         m = re.match(r"^/Items/([0-9a-f]{32})/PlaybackInfo$", p)
         if m and method == "POST":
             with lock:
@@ -391,6 +440,8 @@ class Handler(BaseHTTPRequestHandler):
                                    "parents": state["index_parents"]}).encode()
                 state["index_calls"] = []
                 state["episode_index"] = 0
+                state["index_parents"] = 0
+                state["index_parents_set"] = set()
             elif p == "/control/add":
                 i = int(q.get("n", ["70"])[0])
                 m = movie(i)
@@ -407,8 +458,24 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/control/catalogs":
                 state["catalogs"] = int(q.get("n", ["0"])[0])
                 body = b"{}"
+            elif p == "/control/views":
+                if "down" in q:
+                    state["views_down"] = q["down"][0] == "1"
+                if "slow" in q:
+                    state["views_slow"] = float(q["slow"][0])
+                body = b"{}"
+            elif p == "/control/views_inflight":
+                body = json.dumps({"inflight": state["views_inflight"]}).encode()
             elif p == "/control/slow":
                 state["slow"] = float(q.get("s", ["4"])[0])
+                body = b"{}"
+            elif p == "/control/played":
+                if "fail" in q:
+                    state["fail_played"] = q["fail"][0] != "0"
+                if "id" in q:
+                    iid = q["id"][0]
+                    state["played"][iid] = q.get("v", ["0"])[0] != "0"
+                    state["played_at"][iid] = q.get("at", ["2026-10-02T00:00:00.0000000Z"])[0]
                 body = b"{}"
             else:
                 body = b"{}"

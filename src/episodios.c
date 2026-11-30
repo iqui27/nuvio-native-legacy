@@ -439,10 +439,15 @@ static int aplicarVisto(int modo, int visto) {
     for (int i = 0; i < n; i++) {
       ProgRegistro pr;
       char chave[192];
+      char videoId[64] = "";
       prog_chave(chave, sizeof chave, ci->imdb, lote[i].temporada, lote[i].episodio);
-      if (prog_por_chave(chave, &pr) && pr.posSeg < pr.durSeg &&
-          prog_gravar_local(ci->imdb, lote[i].temporada, lote[i].episodio,
-                            pr.durSeg, pr.durSeg, pr.tocou)) fechou = 1;
+      if (prog_por_chave(chave, &pr) && pr.posSeg < pr.durSeg) {
+        cat_id_stream(vmIdx, lote[i].temporada, lote[i].episodio, videoId, sizeof videoId);
+        if (prog_gravar_local_video(ci->imdb,
+                                    lote[i].temporada, lote[i].episodio,
+                                    pr.durSeg, pr.durSeg, pr.tocou,
+                                    videoId[0] ? videoId : NULL)) fechou = 1;
+      }
     }
     if (fechou) { sync_sujar_progresso(); desc_refazer_continuar(); }
   }
@@ -758,7 +763,7 @@ static void menuDesenhar(GfxRect area, float a0) {
       ctx_menu_linha(line,vmLin[i].rot,vmLin[i].icone,vmFocoAnim[i],content*(vmFeito?.35f:1),1);
     }
   } else ctx_menu_desenhar(m, vmCab, i18n(meta), vmFeito ? 0.8f : 0.5f, vmLin, vmOpcoes(), vmFocoAnim,
-                    vmFeito ? 0.35f : 1.0f, a, vmAberto && !vmFeito ? ponteiroVmOpcao : NULL);
+                    vmFeito ? 0.35f : 1.0f, a, vmAberto && !vmFeito ? ponteiroVmOpcao : NULL, NULL);
   if (comentarios.w > 0) {
     if (vmN && vmAcoes[vmN - 1] == VM_COMENT) {
       TxtLinha v = txt_linha(TXT_G18R, vmComentContagem, 180, 181, 187, 255);

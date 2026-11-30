@@ -38,10 +38,14 @@ void wgt_em(const char *js, ...) {
 }
 static void jsDigita(const char *v) { snprintf(valorJs, sizeof valorJs, "%s", v); seq++; }
 
-static int ler(int dono, char *t, size_t n) {
+static void quadro(void) {
   SDL_Event e;
   texto_sistema_quadro();
   while (SDL_PollEvent(&e)) st_evento(&e);
+}
+
+static int ler(int dono, char *t, size_t n) {
+  quadro();
   return st_ler(dono, t, n);
 }
 static const char *HINT = "Aperte o microfone do controle e fale.";
@@ -65,6 +69,15 @@ int main(int argc, char **argv) {
     assert(ler(ST_BUSCA, t, sizeof t) == ST_TEXTO && !strcmp(t, "matrix"));
     fim = 1;
     assert(ler(ST_BUSCA, t, sizeof t) == ST_FIM && !strcmp(t, "matrix"));
+    assert(st_ime_abrir(ST_TECLADO, "", 64));
+    jsDigita("draft@example.test");
+    fim = 0;
+    quadro();
+    int valorRecebido = 0;
+    r = st_ler_credencial(ST_TECLADO, t, sizeof t, &valorRecebido);
+    assert(r == ST_FECHOU_IME && st_estado() == ST_PARADO && !texto_sistema_aberto());
+    assert(valorRecebido && !strcmp(t, "draft@example.test"));
+    st_fechar(ST_TECLADO);
   }
   abriu = 0;
 

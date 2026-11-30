@@ -11,11 +11,11 @@ code = r'''
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-static int escrevendo, temAberta = 1, modo, fonte;
+static int escrevendo, temAberta = 1, modo, fonte, privNova;
 static LstLista aberta;
-static char abertaMidia[8], descNova[192] = "Description A";
+static char abertaMidia[8], descNova[192] = "Description A", nomeNovo[128] = "Renamed A";
 enum { MODO_LISTAS, FONTE_TRAKT };
-static int result = LSTESC_OK, operation = LSTESC_DESCRICAO, reloads;
+static int result = LSTESC_OK, operation = LSTESC_DESCRICAO, reloads, closed;
 int lstesc_estado(void) { return result; }
 int lstesc_qual(void) { return operation; }
 long lstesc_lista_id(void) { return 77; }
@@ -24,6 +24,7 @@ static void abrirStub(const LstLista *l, const char *m) { (void)l; (void)m; relo
 static void minhasStub(void) {}
 #define lst_abrir abrirStub
 #define lst_minhas_pedir minhasStub
+static void fecharAberta(void) { temAberta = 0; closed++; }
 static void pedirFonte(void) {}
 static void remapear(int x) { (void)x; }
 static void dizer(const char *s) { (void)s; }
@@ -31,8 +32,8 @@ static void dizer(const char *s) { (void)s; }
 code += src[a:b]
 a = src.index('static void abrirLista(int i) {')
 b = src.index('\n}', a) + 2
-code += '\nstatic int abertaPropria, edModo, ordemPega, ordemMudou, acaoSel, trilha, listaTab;\n'
-code += 'enum { ED_NADA }; static char recado[160]; static struct { int fileira, coluna; } foco;\n'
+code += '\nstatic int abertaPropria, edModo, ordemPega, ordemMudou, acaoSel, trilha, listaTab, apagarConfirm, temFocoListas;\n'
+code += 'enum { ED_NADA }; static char recado[160]; static struct { int fileira, coluna; } foco, focoListas;\n'
 code += src[a:b]
 code += r'''
 int main(void) {
@@ -54,6 +55,15 @@ int main(void) {
   abrirLista(0); assert(!strcmp(aberta.descricao, "Description A"));
   result = LSTESC_OK; descNova[0] = 0; escrevendo = 1; pollEscrita();
   abrirLista(0); assert(!aberta.descricao[0]);
+  operation = LSTESC_RENOMEAR; escrevendo = 1; pollEscrita();
+  assert(!strcmp(aberta.titulo, "Renamed A") && !strcmp(lst_lista(0)->titulo, "Renamed A"));
+  operation = LSTESC_PRIVACIDADE; privNova = 0; escrevendo = 1; pollEscrita();
+  assert(aberta.privada == 0 && lst_lista(0)->privada == 0);
+  int rel0 = reloads;
+  operation = LSTESC_REMOVER_ITEM; escrevendo = 1; pollEscrita();
+  assert(reloads == rel0 + 1);
+  operation = LSTESC_APAGAR; escrevendo = 1; pollEscrita();
+  assert(closed == 1 && !temAberta && lst_minhas_n() == 0);
 }
 '''
 # A delayed real PUT must retain A when the editor's second attempt B is refused.
@@ -65,13 +75,14 @@ race = r'''
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-static int escrevendo, temAberta = 1, modo, fonte;
+static int escrevendo, temAberta = 1, modo, fonte, privNova;
 static LstLista aberta;
-static char abertaMidia[8], descNova[192];
+static char abertaMidia[8], descNova[192], nomeNovo[128];
 static long notaItemId;
-enum { MODO_LISTAS, FONTE_TRAKT, TEC_BUSCA, TEC_NOVA, TEC_DESC, TEC_NOTA };
+enum { MODO_LISTAS, FONTE_TRAKT, TEC_BUSCA, TEC_NOVA, TEC_DESC, TEC_NOTA, TEC_RENOMEAR };
 static void dizer(const char *s) { (void)s; }
 static void remapear(int x) { (void)x; }
+static void fecharAberta(void) { temAberta = 0; }
 static void pedirFonte(void) {}
 static void abrirStub(const LstLista *l, const char *m) { (void)l; (void)m; }
 static void minhasStub(void) {}

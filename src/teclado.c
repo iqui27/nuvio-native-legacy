@@ -17,6 +17,7 @@
 #include "telefoneui.h"
 #include "rolagemtoque.h"
 #include "desktop_native.h"
+#include "nv_tokens.h"
 #include <ctype.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -118,13 +119,14 @@ static const char *ALFABETO = "abcdefghijklmnopqrstuvwxyz0123456789";
 // apertava para o lado onde via o campo e nada acontecia. La dentro o foco
 // segue o desenho — campo em cima, segmentos embaixo, em quantas fileiras o
 // segmentado quebrou (segFila[]).
-enum { TE_B_CAMPO = 0, TE_B_FALAR, TE_B_CEL, TE_B_IME, TE_B_N };
+enum { TE_B_CAMPO = 0, TE_B_FALAR, TE_B_CEL, TE_B_IME, TE_B_MASCARA, TE_B_N };
 static int   aberto, fileira, coluna;
 static int   voltaF, voltaC, barraAntes;
 // IME pendente do modo "Do Android": teclado_abrir_com nao abre na hora porque
 // o chamador pode chamar teclado_tipo em seguida e trocar o tipo; o primeiro
 // teclado_atualizar abre, uma vez so (abrirImeAgora desarma).
-static int   pendIme;
+static int   pendIme, fluxo00, imeCredencial, imeIndisponivel;
+static float eixoGrade = -1.0f;
 static float animBarra[TE_B_N];
 // Coluna de caractere de onde o foco desceu para apagar/limpar/pronto. Sem ela,
 // subir de "pronto" (coluna 2) numa grade de 13 caia no 'c', a dez teclas de
@@ -145,13 +147,24 @@ static int semCel;
 static int forcaIme = -1, forcaVoz = -1, forcaCel = -1;
 void teclado_teste_modos(int ime, int voz, int cel) { forcaIme = ime; forcaVoz = voz; forcaCel = cel; }
 static int ehSenha;
+static int modoTeclado(void);
 // Campo de senha onde o teclado do sistema nao sabe o modo senha (host antigo do
 // .tpk): a senha nao vai a um campo comum com previsao, fica na grade do app.
-static int senhaSemIme(void) { return ehSenha && !st_ime_senha_ok(); }
-static int imeOk(void) { return forcaIme >= 0 ? forcaIme : st_ime_disponivel() && !senhaSemIme(); }
+static int senhaSemIme(void) {
+#ifdef NV_TPK
+  return ehSenha && !st_ime_senha_ok();
+#else
+  return fluxo00 && ehSenha && !st_ime_senha_ok();
+#endif
+}
+static int imeOk(void) {
+  if (fluxo00 && (imeIndisponivel || senhaSemIme() || modoTeclado() == 1)) return 0;
+  return forcaIme >= 0 ? forcaIme : st_ime_disponivel() && !senhaSemIme();
+}
 // No .tpk a voz e o botao de microfone das BUSCAS (teclado da Samsung, Voz.cs):
 // o teclado modal (chaves, nomes) fica sem o "Falar".
 static int vozOk(void) {
+  if (fluxo00 && ehSenha) return 0;
   return forcaVoz >= 0 ? forcaVoz : st_voz_disponivel() && !texto_sistema_voz_pelo_teclado();
 }
 static int celOk(void) { return (forcaCel >= 0 ? forcaCel : celb_digitar_disponivel()) && !semCel; }
@@ -179,7 +192,8 @@ static float gradeW(void) {
 // A coluna da esquerda existe como destino do foco se tiver algum alvo: um
 // modo que seja (o campo so e alvo onde ha teclado da TV, que ja e um modo).
 static int teCursorApp(void);
-static int temBarra(void) { return imeOk() || vozOk() || celOk() || teCursorApp(); }
+static int semGrade(void);
+static int temBarra(void) { return imeOk() || vozOk() || celOk() || teCursorApp() || (ehSenha && semGrade()); }
 
 // A altura da modal depende de quantas fileiras o alfabeto pediu, entao as tres
 // medidas que dela dependem viraram funcao. Continuam sendo a mesma conta.
@@ -234,7 +248,7 @@ static float teEsqW0(void) {
 #define TE_SEG_PAD     20.0f
 #define TE_SEG_PAD_MIN 12.0f
 #define TE_FILA_GAP     8.0f
-static int   medido, segNFilas = 1, dicasFilas = 1, segFila[3];
+static int   medido, segNFilas = 1, dicasFilas = 1, segFila[4];
 static float ewMed, esqHMed, segPad = TE_SEG_PAD, qrH, qrHAnt;
 static TxtEstilo segEst = TXT_AJ_SEG;
 static float teEsqW(void) { return medido ? ewMed : teEsqW0(); }
@@ -244,8 +258,10 @@ static float teEsqH(void) {
 static float teGradeH(void) {
   return (float)(nFileiras - 1) * TE_PASSO - TE_GAP + 20.0f + TE_EXTRA_H;
 }
+static int semGrade(void);
 static float teW(void) {
   if (teRetrato()) return 2 * TE_ILHA_PX + fmaxf(teEsqW(), gradeW());
+  if (semGrade()) return 2 * TE_ILHA_PX + teEsqW();
   return 2 * TE_ILHA_PX + teEsqW() + TE_COL_GAP + gradeW();
 }
 static float teX(void) { return folhaDireita ? NV_TELA_W - 24.0f - teW() : (NV_TELA_W - teW()) * 0.5f; }
@@ -260,6 +276,7 @@ static float teH(void) {
   // grade sozinha deixaria as dicas em cima do texto.
   float esq = teEsqH();
   if (teRetrato()) return 2 * TE_ILHA_PY + esq + TE_COL_GAP + grade;
+  if (semGrade()) return 2 * TE_ILHA_PY + esq;
   return 2 * TE_ILHA_PY + (grade > esq ? grade : esq);
 }
 static float teY(void) { return (NV_TELA_H - teH()) * 0.5f; }
@@ -283,6 +300,7 @@ static int   mascarar, tipoIme, aceitaUtf8, abriuComValor;
 // So o campo de texto e alvo de foco: as caixas nao tem estado de foco
 // desenhado, e um foco que nao se ve e um foco perdido.
 static int campoCaixas(void) {
+  if (fluxo00) return 0;
   return !mascarar && maxN > 0 && (teEsqW() - (float)(maxN - 1) * TE_CGAP) / (float)maxN >= TE_CX_MIN;
 }
 // .tpk (6+) com a grade do app: o campo vira alvo de foco (ESQUERDA da primeira
@@ -345,7 +363,8 @@ static int fileirasChar(void) { return nFileiras - 1 - ((nAtalhos || emCamadas) 
 static int ehChar(int f) { return f >= 0 && f < fileirasChar(); }
 static int ehAtalho(int f) { return nAtalhos && f == fileirasChar(); }
 static int ehCamadas(int f) { return emCamadas && f == fileirasChar(); }
-static int colunaPronto(void) { return ehSenha ? 3 : 2; }
+static int emailCompacto(void) { return fluxo00 && tipoIme == ST_IME_EMAIL; }
+static int colunaPronto(void) { return ehSenha ? 3 : emailCompacto() ? 1 : 2; }
 
 // A letra como sai AGORA: na caixa pedida se o alfabeto a tiver, senao na que
 // ele tem. Nunca devolve o que nao esta no alfabeto.
@@ -370,7 +389,7 @@ static int teEncher(int cam, int f, const char *src, int n, int teto) {
 // Monta a grade a partir do alfabeto: as celulas de cada camada, colunas e
 // fileiras. `email` = a grade de 13 colunas com a fileira de atalhos.
 static void teMontar(int email) {
-  const char *a = alfa(), *p;
+  const char *a = email && fluxo00 ? "abcdefghijklmnopqrstuvwxyz@1234567890._-+" : alfa(), *p;
   int letras = (int)strlen(a), teto, f;
   memset(celula, 0, sizeof celula);
   memset(nCel, 0, sizeof nCel);
@@ -385,7 +404,7 @@ static void teMontar(int email) {
     // ou o que fizer caber em 7 fileiras, ate TE_COLS_MAX. O e-mail e sempre
     // 13 (a-m / n-z / 0-9@._ / -+) + atalhos: 6 fileiras, a altura do padrao.
     nCols = TE_COLS;
-    if (email) nCols = TE_COLS_LONGO;
+    if (email) nCols = fluxo00 ? 9 : TE_COLS_LONGO;
     else if (letras > (TE_FILEIRAS_TV_MAX - 1) * TE_COLS) {
       nCols = TE_COLS_LONGO;
       if (letras > (TE_FILEIRAS_TV_MAX - 1) * nCols)
@@ -485,7 +504,8 @@ void teclado_tipo(int tipo) {
   }
   // Onde o teclado do sistema abre sozinho (Android), ele ja vem aberto: quem
   // toca no campo de e-mail quer o teclado do aparelho, nao a grade.
-  if (aberto && imeOk() && (modoTeclado() == 2 || (semCel && st_abre_sozinho() && modoTeclado() == 0))) {
+  if (aberto && imeOk() && (modoTeclado() == 2 ||
+      (!fluxo00 && semCel && st_abre_sozinho() && modoTeclado() == 0))) {
     voltaF = 0; voltaC = 0;
     fileira = -1; coluna = campoFocavel() ? TE_B_CAMPO : TE_B_IME;
     abrirImeAgora();
@@ -527,7 +547,7 @@ void teclado_contexto(const char *kicker) {
 }
 #ifdef AJUSTES_TESTE
 void teclado_teste_texto(const char *t) { snprintf(texto, sizeof texto, "%s", t); n = (int)strlen(texto); cursorApp = -1; }
-void teclado_teste_foco(int f, int c) { fileira = f; coluna = c; }
+void teclado_teste_foco(int f, int c) { fileira = f; coluna = c; eixoGrade = -1.0f; }
 // O texto que chega do celular ou do teclado do sistema: o MESMO filtro de
 // alfabeto e teto de definirDoSistema (#390).
 static void definirDoSistema(const char *t);
@@ -577,8 +597,8 @@ void teclado_abrir(const char *titulo, const char *dica, int max) {
 }
 void teclado_permitir_vazio(int permitir) { confirmarVazio = aberto && permitir; }
 
-void teclado_abrir_com(const char *titulo, const char *dica, int max,
-                       const char *alfabeto, const char *inicial) {
+static void abrirCom(const char *titulo, const char *dica, int max,
+                     const char *alfabeto, const char *inicial, int compacto) {
 #ifdef NV_TOUCH_UI
   if (teTelefoneIme()) {
     // Uma nova modal nao herda nem o editor nem um dedo da entrada anterior.
@@ -587,9 +607,16 @@ void teclado_abrir_com(const char *titulo, const char *dica, int max,
     ponteiro_cancelar_toque();
   }
 #endif
-  alfabetoAtual = (alfabeto && *alfabeto) ? alfabeto : NULL;
+  fluxo00 = compacto && !layout_modo_mobile();
+#ifdef NV_DESKTOP_UI
+  fluxo00 = 0;
+#endif
+  alfabetoAtual = (alfabeto && *alfabeto) ? alfabeto : fluxo00 ?
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -" : NULL;
   celb_fechar_dono(CELB_TECLADO);   // reabrir por cima nao herda o QR da anterior
   mascarar = 0; tipoIme = ST_IME_TEXTO; ehSenha = 0; semCel = 0; pendIme = 0; aceitaUtf8 = 0;
+  imeCredencial = imeIndisponivel = 0;
+  eixoGrade = -1.0f;
   // Uma abertura consome o modo pedido: a proxima volta a modal central.
   folhaDireita = folhaDireitaPend == 1; folhaDireitaPend = 0;
   teMontar(0);
@@ -640,6 +667,23 @@ void teclado_abrir_com(const char *titulo, const char *dica, int max,
   nativoPend = layout_desktop_ativo();
 #endif
 }
+
+void teclado_abrir_com(const char *titulo, const char *dica, int max,
+                       const char *alfabeto, const char *inicial) {
+  abrirCom(titulo, dica, max, alfabeto, inicial, 0);
+}
+
+void teclado_abrir_fluxo00(int tipo, const char *titulo, const char *dica, int max,
+                          const char *alfabeto, const char *inicial) {
+  abrirCom(titulo, dica, max, alfabeto, inicial, 1);
+  if (tipo != TECLADO_TIPO_TEXTO) teclado_tipo(tipo);
+  else if (fluxo00) teclado_aceitar_utf8(1);
+}
+
+int teclado_credencial_ime(void) {
+  return aberto && imeCredencial ? (ehSenha ? TECLADO_TIPO_SENHA : TECLADO_TIPO_EMAIL) : TECLADO_TIPO_TEXTO;
+}
+int teclado_fluxo00_ativo(void) { return fluxo00 && aberto; }
 
 // O texto do sistema passa pelo ALFABETO da modal: o codigo de pareamento e
 // a-z0-9, o MAC e 0-9a-f — caixa alta vira baixa quando so a baixa existe, e
@@ -692,17 +736,37 @@ static int teNativo(void) {
 static int teNativo(void) { return 0; }
 #endif
 static void fechar(int r) {
+  if (imeCredencial) anim = 0.0f;
   aberto = 0;
-  pendIme = 0;
+  pendIme = imeCredencial = 0;
   celb_fechar_dono(CELB_TECLADO);
   resultado = r;
   st_fechar(ST_TECLADO);
 }
 
-static void abrirImeAgora(void) { pendIme = 0; st_ime_tipo(tipoIme); st_ime_abrir(ST_TECLADO, texto, maxN); }
 static void sairBarra(void);
+static void restaurarGrade(void) {
+  fileira = voltaF;
+  coluna = voltaC;
+  eixoGrade = -1.0f;
+}
+static void abrirImeAgora(void) {
+  int credencial = fluxo00 && semCel;
+  pendIme = 0;
+  if (credencial && !imeOk()) {
+    restaurarGrade();
+    return;
+  }
+  st_ime_tipo(tipoIme);
+  int abriu = st_ime_abrir(ST_TECLADO, texto, maxN);
+  if (!credencial) return;
+  imeCredencial = abriu;
+  if (abriu) { fileira = -1; coluna = TE_B_CAMPO; }
+  else { imeIndisponivel = 1; restaurarGrade(); }
+}
 static void okBarra(void) {
   if (coluna == TE_B_CAMPO && teCursorApp()) { sairBarra(); return; }   // OK volta as letras
+  if (coluna == TE_B_MASCARA) { mascarar = !mascarar; medido = 0; return; }
   if (coluna == TE_B_CEL) {
     // O QR abre AQUI DENTRO, embaixo do segmentado (celb_desenhar_em). OK com
     // o codigo na tela nao faz nada (quem aperta esta "confirmando"); com o
@@ -713,7 +777,14 @@ static void okBarra(void) {
     return;
   }
   celb_fechar_dono(CELB_TECLADO);   // um modo de cada vez
-  if (coluna == TE_B_FALAR) { st_voz_teclado_inicial(texto); st_voz_iniciar(ST_TECLADO); }
+  if (coluna == TE_B_FALAR) {
+    st_voz_teclado_inicial(texto);
+    st_voz_iniciar(ST_TECLADO);
+    if (emailCompacto() && st_estado() == ST_DIGITANDO && st_dono() == ST_TECLADO) {
+      imeCredencial = 1;
+      coluna = TE_B_CAMPO;
+    }
+  }
   else abrirImeAgora();
 }
 
@@ -724,19 +795,23 @@ static int teModos(const char **rot, int *col) {
   if (imeOk()) { rot[k] = "Teclado da TV"; col[k++] = TE_B_IME; }
   if (vozOk()) { rot[k] = "Falar"; col[k++] = TE_B_FALAR; }
   if (celOk()) { rot[k] = "Digitar pelo celular"; col[k++] = TE_B_CEL; }
+  // No fluxo00 semGrade() e imeCredencial, e com o IME de credencial aberto
+  // o teSpecDesenhar volta sem desenhar: a tecla existiria na lista sem nunca
+  // aparecer (alvo de foco fantasma). Fora dele o sistema tem o proprio olho.
+  if (ehSenha && semGrade() && !fluxo00) { rot[k] = mascarar ? "Mostrar" : "Ocultar"; col[k++] = TE_B_MASCARA; }
   return k;
 }
 // O alvo `c` da coluna da esquerda existe agora?
 static int barraValida(int c) {
-  const char *rot[3];
-  int col[3], k = teModos(rot, col), i;
+  const char *rot[4];
+  int col[4], k = teModos(rot, col), i;
   if (c == TE_B_CAMPO) return campoFocavel();
   for (i = 0; i < k; i++) if (col[i] == c) return 1;
   return 0;
 }
 static int barraPadrao(void) {
-  const char *rot[3];
-  int col[3], k = teModos(rot, col);
+  const char *rot[4];
+  int col[4], k = teModos(rot, col);
   return campoFocavel() ? TE_B_CAMPO : (k ? col[0] : TE_B_CAMPO);
 }
 // Entra na coluna da esquerda guardando de onde saiu; volta para o alvo em que
@@ -751,7 +826,10 @@ static int colunasDe(int f);
 // .tpk com "Teclado: Do sistema": a grade do app fica escondida e o foco nunca
 // entra nela. Excecao: texto que chegou do celular, que a pessoa confere e
 // conclui na tecla "Concluir".
-static int semGrade(void) { return st_teclado_so_sistema() && !celRecebido && !senhaSemIme(); }
+static int semGrade(void) {
+  if (fluxo00) return imeCredencial;
+  return st_teclado_so_sistema() && !celRecebido && !senhaSemIme();
+}
 static void sairBarra(void) {
   int f = voltaF, c = voltaC;
   if (semGrade()) { barraAntes = coluna; return; }
@@ -766,17 +844,26 @@ static void focarTecla(int f, int c) {
   if (fileira < 0) barraAntes = coluna;
   else if (!ehChar(f) && ehChar(fileira)) colunaAntes = coluna;
   fileira = f; coluna = c;
+  eixoGrade = -1.0f;
 }
 
 // Quantas teclas a fileira tem NA CAMADA A VISTA. Pode ser 0: a camada de
 // sinais costuma ter menos fileiras que a de letras, e a navegacao pula as
 // vazias (proxFileira) em vez de pousar numa celula que nao existe.
 static int colunasDe(int f) {
-  if (f >= nFileiras - 1) return ehSenha ? 4 : 3;   // apagar / limpar / (mostrar) / pronto
+  if (f >= nFileiras - 1) return colunaPronto() + 1;
   if (ehAtalho(f)) return nAtalhos;
   if (ehCamadas(f)) return nTeclasCam;
+  if (emailCompacto() && f == fileirasChar() - 1) return nCel[0][f] + 1;
   return f >= 0 ? nCel[camada][f] : 0;
 }
+#ifdef AJUSTES_TESTE
+int teclado_teste_colunas(void) { return nCols; }
+char teclado_teste_glifo(void) {
+  if (!aberto || !ehChar(fileira) || coluna < 0 || coluna >= nCel[camada][fileira]) return 0;
+  return teCaixa(celula[camada][fileira][coluna]);
+}
+#endif
 static int proxFileira(int f, int d) {
   do f += d; while (f >= 0 && f < nFileiras && colunasDe(f) < 1);
   return f;
@@ -819,6 +906,39 @@ static GfxRect retangulo(int f, int c) {
   return r;
 }
 
+enum { TE_SPEC_TECLA = 82, TE_SPEC_NOME_W = 492, TE_SPEC_CRED_W = 480 };
+static float teSpecGradeW(void) {
+  return nCols * TE_SPEC_TECLA + (nCols - 1) * NV_SP_BUTTONS;
+}
+static GfxRect teSpecTecla(int f, int c) {
+  float passo = TE_SPEC_TECLA + NV_SP_BUTTONS;
+  GfxRect r = { c * passo, f * passo, TE_SPEC_TECLA, TE_SPEC_TECLA };
+  if (ehChar(f)) {
+    if (emailCompacto() && c >= nCel[0][f]) r.w = teSpecGradeW() - r.x;
+  } else {
+    int quantidade = colunasDe(f);
+    r.w = (teSpecGradeW() - (quantidade - 1) * NV_SP_BUTTONS) / quantidade;
+    r.x = c * (r.w + NV_SP_BUTTONS);
+  }
+  return r;
+}
+
+static void teSpecMoverVertical(int dir) {
+  int destino = proxFileira(fileira, dir);
+  if (destino < 0 || destino >= nFileiras) return;
+  if (eixoGrade < 0.0f) {
+    GfxRect origem = teSpecTecla(fileira, coluna);
+    eixoGrade = origem.x + origem.w * 0.5f;
+  }
+  float menor = teSpecGradeW();
+  for (int c = 0; c < colunasDe(destino); c++) {
+    GfxRect tecla = teSpecTecla(destino, c);
+    float distancia = fabsf(tecla.x + tecla.w * 0.5f - eixoGrade);
+    if (distancia < menor) { menor = distancia; coluna = c; }
+  }
+  fileira = destino;
+}
+
 // O rotulo da ultima fileira. As tres teclas sao o unico ponto da modal com
 // palavra em vez de caractere, e por isso as tres estao na tabela de i18n.
 static const char *rotuloExtra(int c) {
@@ -831,9 +951,15 @@ static const char *rotuloExtra(int c) {
 static void aplicar(void) {
   if (ehChar(fileira)) {
     if (coluna >= colunasDe(fileira)) return;
-    { char c[2] = { teCaixa(celula[camada][fileira][coluna]), 0 };   // no cursor
-      n = (int)busca_inserir(texto, (size_t)n, (size_t)maxN + 1, &cursorApp, c); }
-    if (caixa == 1) caixa = 0;   // um toque vale para UM caractere
+    if (emailCompacto() && coluna >= nCel[0][fileira]) {
+      n = (int)busca_apagar_antes(texto, (size_t)n, &cursorApp);
+      return;
+    }
+    char letra = celula[camada][fileira][coluna];
+    char digitado[] = { teCaixa(letra), 0 };
+    int anterior = n;
+    n = (int)busca_inserir(texto, (size_t)n, (size_t)maxN + 1, &cursorApp, digitado);
+    if (caixa == 1 && (!fluxo00 || (n > anterior && isalpha((unsigned char)letra)))) caixa = 0;
     return;
   }
   if (ehCamadas(fileira)) {
@@ -850,20 +976,22 @@ static void aplicar(void) {
     n = (int)busca_inserir(texto, (size_t)n, (size_t)maxN + 1, &cursorApp, a);
     return;
   }
+  int acao = coluna + emailCompacto();
   // Apagar tira UM caractere (nao um byte: o texto pode ter UTF-8), o de antes do cursor.
-  if (coluna == 0) { n = (int)busca_apagar_antes(texto, (size_t)n, &cursorApp); return; }
-  if (coluna == 1) { n = 0; texto[0] = 0; cursorApp = -1; return; }
-  if (ehSenha && coluna == 2) { mascarar = !mascarar; return; }
+  if (acao == 0) { n = (int)busca_apagar_antes(texto, (size_t)n, &cursorApp); return; }
+  if (acao == 1) { teclado_esquecer(); return; }
+  if (ehSenha && acao == 2) { mascarar = !mascarar; return; }
   // Preserve clearing an existing field; optional fields may also explicitly
   // confirm an empty value when they opened empty. Pairing remains nonempty.
-  if (n < 1 && !abriuComValor && !confirmarVazio) return;
+  if (n < 1 && !abriuComValor && !confirmarVazio && !(fluxo00 && semCel)) return;
   fechar(TECLADO_PRONTO);
 }
 
-#ifdef NV_DESKTOP_UI
 // Accents, IME and emoji reach free-text fields (both cases and a space);
 // codes, PINs, MAC and lowercase-only fields keep the caller's alphabet.
-static int deLivre(void) { return aceitaUtf8 || (strchr(alfa(), ' ') && strchr(alfa(), 'A')); }
+static int teLivre(void) { return aceitaUtf8 || (strchr(alfa(), ' ') && strchr(alfa(), 'A')); }
+#ifdef NV_DESKTOP_UI
+static int deLivre(void) { return teLivre(); }
 static int dePasso(int i, int d) {
   if (d < 0) { if (i > 0) do i--; while (i > 0 && ((unsigned char)texto[i] & 0xC0) == 0x80); }
   else if (i < n) do i++; while (i < n && ((unsigned char)texto[i] & 0xC0) == 0x80);
@@ -979,21 +1107,38 @@ static void teclado_evento_(const SDL_Event *e) {
   if (aberto) deEvento(e);
   return;
 #endif
-  if (aberto && st_evento(e)) return;   // teclado da TV: valor inteiro por sistexto
-  if (!aberto || e->type != SDL_KEYDOWN) return;
+  if (!aberto) return;
+  if (st_evento(e)) return;   // teclado da TV: valor inteiro por sistexto
+  if (e->type == SDL_TEXTINPUT) {
+    if (imeCredencial) return;
+    char f[TECLADO_LONGO + 1];
+    int klen = filtrar(e->text.text, f, maxN - n, teLivre());
+    if (klen > 0) n = (int)busca_inserir(texto, (size_t)n, (size_t)maxN + 1, &cursorApp, f);
+    return;
+  }
+  if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
-  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
-      k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK) {
+  if (!imeCredencial && k == SDLK_BACKSPACE && n > 0) {
+    n = (int)busca_apagar_antes(texto, (size_t)n, &cursorApp);
+    return;
+  }
+  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || e->key.keysym.scancode == NV_SCANCODE_BACK ||
+      (!imeCredencial && (k == SDLK_BACKSPACE || k == SDLK_DELETE))) {
+    if (fluxo00 && e->key.repeat) return;
     fechar(TECLADO_CANCELOU);
     return;
   }
+  if (imeCredencial) return;
 #ifdef NV_TOUCH_UI
   if (teTelefoneIme() && tePhoneEvento(e)) return;
 #endif
   if (fileira < 0) {
-    const char *rot[3];
-    int col[3], nm = teModos(rot, col), i, ini, fim;
-    if (!barraValida(coluna)) coluna = barraPadrao();   // o modo sumiu com o foco nele
+    const char *rot[4];
+    int col[4], nm = teModos(rot, col), i, ini, fim;
+    if (!barraValida(coluna)) {
+      if (fluxo00 && !temBarra()) { restaurarGrade(); return; }
+      coluna = barraPadrao();
+    }
     if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !e->key.repeat) { okBarra(); return; }
     if (coluna == TE_B_CAMPO) {
       // O CAMPO, em cima: BAIXO desce para o segmentado, DIREITA volta a grade.
@@ -1027,6 +1172,10 @@ static void teclado_evento_(const SDL_Event *e) {
     }
     return;
   }
+  if (fluxo00 && (k == SDLK_UP || k == SDLK_DOWN)) {
+    teSpecMoverVertical(k == SDLK_UP ? -1 : 1);
+    return;
+  }
   if (k == SDLK_UP) {
     // CIMA da primeira fileira nao faz nada: a coluna do campo fica a
     // ESQUERDA, nao acima.
@@ -1047,8 +1196,8 @@ static void teclado_evento_(const SDL_Event *e) {
     return;
   }
   // ESQUERDA na primeira coluna de QUALQUER fileira entra na coluna do campo.
-  if (k == SDLK_LEFT)  { if (coluna > 0) coluna--; else entrarBarra(-1); return; }
-  if (k == SDLK_RIGHT) { if (coluna + 1 < colunasDe(fileira)) coluna++; return; }
+  if (k == SDLK_LEFT)  { eixoGrade = -1.0f; if (coluna > 0) coluna--; else entrarBarra(-1); return; }
+  if (k == SDLK_RIGHT) { eixoGrade = -1.0f; if (coluna + 1 < colunasDe(fileira)) coluna++; return; }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
     if (e->key.repeat) return;   // manter OK apertado nao digita a mesma letra
     aplicar();
@@ -1079,14 +1228,32 @@ static void teclado_atualizar_(float dt, Uint32 agora) {
       if (teTelefoneIme()) tePhoneFoco = TE_P_PRONTO;
 #endif
     }
-    if (teTelefoneIme()) {
+    if (imeCredencial) {
+      int valorRecebido = 0;
+      r = st_ler_credencial(ST_TECLADO, t, sizeof t, &valorRecebido);
+      if (r == ST_FECHOU_IME) {
+        if (valorRecebido) definirDoSistema(t);
+        st_fechar(ST_TECLADO);
+        imeCredencial = 0;
+        fileira = nFileiras - 1;
+        coluna = colunaPronto();
+        eixoGrade = -1.0f;
+      }
+    } else if (teTelefoneIme()) {
       int valorRecebido = 0;
       r = st_ler_valor(ST_TECLADO, t, sizeof t, &valorRecebido);
       // X pode vir no mesmo lote do ultimo T, inclusive um valor vazio.
       // Fechar o editor nativo conserva esse valor e a modal do chamador.
       if (valorRecebido) definirDoSistema(t);
     } else r = st_ler(ST_TECLADO, t, sizeof t);
-    if (r == ST_PEDE_TECLADO) {
+    if (imeCredencial && r == ST_CANCELOU) {
+      if (st_ime_falhou()) {
+        st_fechar(ST_TECLADO);
+        imeCredencial = 0;
+        imeIndisponivel = 1;
+        restaurarGrade();
+      } else fechar(TECLADO_CANCELOU);
+    } else if (r == ST_PEDE_TECLADO) {
       if (fileira < 0) coluna = campoFocavel() ? TE_B_CAMPO : TE_B_IME;
       abrirImeAgora();
     }
@@ -1094,7 +1261,7 @@ static void teclado_atualizar_(float dt, Uint32 agora) {
       if (!teTelefoneIme()) definirDoSistema(t);
       // "Concluir" no teclado da TV e o "pronto" da modal; o fim da FALA nao —
       // a pessoa confere o que o reconhecedor entendeu antes de enviar.
-      if (r == ST_FIM && !voz && (n > 0 || confirmarVazio)) fechar(TECLADO_PRONTO);
+      if (r == ST_FIM && !voz && (n > 0 || confirmarVazio || imeCredencial)) fechar(TECLADO_PRONTO);
     }
     // .tpk com "Teclado: Do sistema": Voltar no teclado da Samsung fecha a modal,
     // em vez de mostrar a grade do app (que nesse ajuste fica desligada).
@@ -1146,6 +1313,13 @@ static float teCaps(const char *s, float x, float y, float ew, float a) {
   }
   return txt_tracking(TXT_MINI, up, 243, 242, 239, x, y, 0.45f * a, trk);
 }
+static int teContarChars(const char *s) {
+  int c = 0;
+  for (const unsigned char *p = (const unsigned char *)s; p && *p; p++)
+    if ((*p & 0xC0) != 0x80) c++;
+  return c;
+}
+
 static void teDica(float *x, float y, const char *k, const char *l, float a) {
   TxtLinha tk = txt_linha(TXT_AJ_KBD, k, 243, 242, 239, 255), tl = txt_linha(TXT_ILHA_APOIO, l, 243, 242, 239, 255);
   float kw = tk.w + 18.0f < 34.0f ? 34.0f : tk.w + 18.0f;
@@ -1181,8 +1355,8 @@ static void teMedir(void) {
 #ifdef NV_TOUCH_UI
   teRefluir();
 #endif
-  const char *rot[3];
-  int col[3], k = teModos(rot, col), i;
+  const char *rot[4];
+  int col[4], k = teModos(rot, col), i;
   float base = teEsqW0(), teto = NV_TELA_W - 80.0f - 2 * TE_ILHA_PX - TE_COL_GAP - gradeW();
   if (teRetrato()) teto = NV_TELA_W - 80.0f - 2 * TE_ILHA_PX;
   float ew, segNeed = k ? teChipsLarg(TXT_AJ_SEG, TE_SEG_PAD, rot, 0, k) : 0.0f;
@@ -1202,7 +1376,7 @@ static void teMedir(void) {
   ewMed = ew;
   // O segmentado: folga, degrau de letra, depois fileiras.
   segEst = TXT_AJ_SEG; segPad = TE_SEG_PAD; segNFilas = 1;
-  for (i = 0; i < 3; i++) segFila[i] = 0;
+  for (i = 0; i < 4; i++) segFila[i] = 0;
   if (k && segNeed > ew) {
     if (teChipsLarg(TXT_AJ_SEG, TE_SEG_PAD_MIN, rot, 0, k) <= ew) segPad = TE_SEG_PAD_MIN;
     else if (teChipsLarg(TXT_ILHA_SEG, TE_SEG_PAD_MIN, rot, 0, k) <= ew) { segEst = TXT_ILHA_SEG; segPad = TE_SEG_PAD_MIN; }
@@ -1451,14 +1625,15 @@ static void tePhoneCampo(GfxRect r, GfxRect corpo, float a, Uint32 agora) {
   txt_desenhar_alpha(contagem, r.x + 20, r.y + 68, .5f * a);
 }
 static void tePhoneBotao(TePhoneControle c, float a) {
-  int foco = tePhoneFoco == c.id, tom = foco ? ajustes_tinta_foco() : 243;
+  int foco = tePhoneFoco == c.id;
+  unsigned tinta = foco ? ajustes_tinta_preenchimento(18, 255) : GFX_CINZA_RGB(243);
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   if (foco) gfx_cor(c.r, 20 / c.r.h, ar, ag, ab, a);
   else teNeutro(c.r, 20, c.id == TE_P_CEL && celb_embutido(CELB_TECLADO) ? .16f : .08f,
                 .14f, .15f, .17f, a);
   float h = tePhoneTexto(TXT_ILHA_SEG, c.rotulo, c.r.w - 32, 28);
-  txt_bloco(TXT_ILHA_SEG, c.rotulo, tom, tom, tom, c.r.x + 16,
+  txt_bloco(TXT_ILHA_SEG, c.rotulo, GFX_RGB_BYTES(tinta), c.r.x + 16,
             c.r.y + (c.r.h - h) * .5f, c.r.w - 32, 28,
             (c.id == TE_P_PRONTO && !n && !confirmarVazio ? .4f : .95f) * a, 0);
 }
@@ -1525,6 +1700,7 @@ void teclado_evento(const SDL_Event *e) { if (teNativo()) return; TXT_INI(); tec
 void teclado_atualizar(float dt, Uint32 agora) { if (teNativo()) return; TXT_INI(); teclado_atualizar_(dt, agora); TXT_FIM(); }
 
 static void teDesenhar(Uint32 agora);
+static void teSpecDesenhar(void);
 #ifdef NV_DESKTOP_UI
 static int deGradeDesenhos;   // tests: the TV grid never draws on desktop
 static float deBotao(const char *rotulo, float xDir, float y, int id, int ativo, float a) {
@@ -1536,8 +1712,8 @@ static float deBotao(const char *rotulo, float xDir, float y, int id, int ativo,
   else teNeutro((GfxRect){ x, y, w, h }, h * 0.5f, 0.10f, 0.17f, 0.18f, 0.20f, a);
   if (deFoco == id) gfx_anel_fora((GfxRect){ x, y, w, h }, 0.5f, 2.0f, 3.0f, ar, ag, ab, 0.8f * a);
   if (destaque) {
-    int tom = ajustes_tinta_foco();
-    t = txt_linha(TXT_ILHA_SEG, rotulo, tom, tom, tom, 255);
+    unsigned tinta = ajustes_tinta_preenchimento(18, 255);
+    t = txt_linha(TXT_ILHA_SEG, rotulo, GFX_RGB_BYTES(tinta), 255);
   }
   txt_desenhar_alpha(t, x + 24.0f, y + (h - t.h) * 0.5f, (ativo ? 1.0f : 0.5f) * a);
   if (aberto && ponteiro_ativo()) ponteiro_alvo(x, y, w, h, NULL, deAcionar, id, 0);
@@ -1648,9 +1824,260 @@ void teclado_desenhar(Uint32 agora) {
   }
 #endif
   TXT_INI();
-  teDesenhar(agora);
+  if (fluxo00) {
+    int acentoAnterior = ajustes_acento_entrada(1);
+    teSpecDesenhar();
+    ajustes_acento_entrada(acentoAnterior);
+  } else teDesenhar(agora);
   TXT_FIM();
 }
+
+#define TE_SPEC_TXT(papel) txt_papel(NV_TXT_##papel##_SIZE, NV_TXT_##papel##_WEIGHT)
+enum { TE_SPEC_CAMPO_H = 76, TE_SPEC_MODO_H = 56, TE_SPEC_CARET_H = 36,
+       TE_SPEC_ICONE = 18, TE_SPEC_HINT_H = 21, TE_SPEC_PONTO = 7 };
+static const float teSpecPassoPonto = 11.7f;
+
+static void teSpecCor(GfxRect r, float raio, unsigned cor, float alpha) {
+  gfx_cor(r, raio / r.h, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * alpha);
+}
+
+static void teSpecAro(GfxRect r, float raio, float espessura, unsigned cor, float alpha) {
+  gfx_anel(r, raio / r.h, espessura, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * alpha);
+}
+
+static void teSpecCampo(GfxRect campo, float a, float ar, float ag, float ab) {
+  int foco = fileira < 0 && coluna == TE_B_CAMPO && campoFocavel();
+  float raio = NV_R_CONTAINER;
+  char quantidade[64];
+  int caracteres = 0;
+  for (int i = 0; i < n; i++)
+    if (((unsigned char)texto[i] & 0xC0) != 0x80) caracteres++;
+  snprintf(quantidade, sizeof quantidade, i18n(caracteres == 1 ? "%d caractere" : "%d caracteres"), caracteres);
+  TxtEstilo corpo = TE_SPEC_TXT(BODY_L);
+  TxtLinha conta = txt_linha_bruta(TE_SPEC_TXT(CAPTION), quantidade, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  TxtLinha valorLinha = {0};
+  if (!mascarar && n) valorLinha = txt_linha_bruta(corpo, texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  float x = campo.x + NV_SP_BLOCKS, direita = campo.x + campo.w - NV_SP_BLOCKS - conta.w;
+  float livre = direita - NV_SP_ITEMS - x;
+  float cursor = valorLinha.w;
+  int antes = cursorApp >= 0 && cursorApp < caracteres ? cursorApp : caracteres;
+  if (mascarar) {
+    if (antes) cursor = antes * teSpecPassoPonto + NV_BORDER_FLOW00_HAIRLINE;
+  } else if (antes < caracteres) {
+    size_t pos = busca_byte_cursor(texto, antes);
+    char prefixo[sizeof texto];
+    memcpy(prefixo, texto, pos);
+    prefixo[pos] = 0;
+    cursor = txt_linha_bruta(corpo, prefixo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255).w;
+  }
+  float desloc = fmaxf(0.0f, cursor - livre + NV_SP_IN_BADGE + NV_FOCUS_RING_W);
+  teSpecCor(campo, raio, foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_KEY, a);
+  teSpecAro(campo, raio, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
+  if (foco) gfx_anel(campo, raio / campo.h, NV_FOCUS_RING_W, ar, ag, ab, a);
+  if (aberto && ponteiro_ativo() && campoFocavel())
+    ponteiro_alvo(campo.x, campo.y, campo.w, campo.h, focarBarra, NULL, TE_B_CAMPO, 0);
+  txt_desenhar_alpha(conta, direita, campo.y + (campo.h - conta.h) * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_66) * a);
+  gfx_recorte(x, campo.y, livre, campo.h);
+  if (mascarar) {
+    float yPonto = roundf(campo.y + (campo.h - TE_SPEC_PONTO) * 0.5f);
+    for (int i = 0; i < caracteres; i++) {
+      float xPonto = floorf(x - desloc + NV_FOCUS_RING_W + i * teSpecPassoPonto);
+      if (xPonto + TE_SPEC_PONTO > x && xPonto < x + livre)
+        teSpecCor((GfxRect){ xPonto, yPonto, TE_SPEC_PONTO, TE_SPEC_PONTO },
+                  TE_SPEC_PONTO * 0.5f, NV_C_GLASS_FG, a);
+    }
+  } else if (n) txt_desenhar_alpha(valorLinha, x - desloc, campo.y + (campo.h - valorLinha.h) * 0.5f, a);
+  gfx_cor((GfxRect){ floorf(x + cursor - desloc + (n ? NV_SP_IN_BADGE : 0)),
+                     floorf(campo.y + (campo.h - TE_SPEC_CARET_H) * 0.5f), NV_FOCUS_RING_W, TE_SPEC_CARET_H },
+          (float)NV_BORDER_FLOW00_HAIRLINE / TE_SPEC_CARET_H, ar, ag, ab, a);
+  gfx_sem_recorte();
+}
+
+static float teSpecModos(float x, float y, float largura, float a, float ar, float ag, float ab) {
+  static const char *const icones[TE_B_N] = {
+    [TE_B_IME] = "aj_keyboard", [TE_B_FALAR] = "aj_mic", [TE_B_CEL] = "aj_smartphone"
+  };
+  const char *rotulo[4];
+  int alvos[4], quantidade = teModos(rotulo, alvos);
+  float medidas[4], total = 0.0f, pad = NV_SP_FLOW00_COMPACT;
+  TxtEstilo est = TE_SPEC_TXT(CAPTION_STRONG);
+  for (int i = 0; i < quantidade; i++) {
+    medidas[i] = txt_largura(est, i18n(rotulo[i])) + TE_SPEC_ICONE + NV_SP_IN_BADGE;
+    total += medidas[i] + 2.0f * pad;
+  }
+  if (total > largura) pad = NV_SP_BUTTONS;
+  if (quantidade == 3 && total - 2 * quantidade * (NV_SP_FLOW00_COMPACT - pad) <= largura)
+    pad = (largura - medidas[0] - medidas[1] - medidas[2]) / (2 * quantidade);
+  segNFilas = 0;
+  for (int inicio = 0; inicio < quantidade; ) {
+    int fim = inicio;
+    float trecho = 0.0f;
+    while (fim < quantidade && (fim == inicio || trecho + medidas[fim] + 2 * pad <= largura))
+      trecho += medidas[fim++] + 2 * pad;
+    trecho = fminf(trecho, largura);
+    teSpecCor((GfxRect){ x, y, trecho, TE_SPEC_MODO_H }, TE_SPEC_MODO_H * 0.5f, NV_C_GLASS_SEG, a);
+    float sx = x;
+    for (int i = inicio; i < fim; i++) {
+      int alvo = alvos[i], foco = fileira < 0 && coluna == alvo;
+      int ativo = alvo == TE_B_CEL && (celRecebido || celb_embutido(CELB_TECLADO));
+      float w = fminf(medidas[i] + 2.0f * pad, largura);
+      GfxRect chip = { sx, y, w, TE_SPEC_MODO_H };
+      segFila[i] = segNFilas;
+      if (aberto && ponteiro_ativo()) ponteiro_alvo(chip.x, chip.y, chip.w, chip.h, focarBarra, NULL, alvo, 0);
+      if (ativo || foco) teSpecCor(chip, chip.h * 0.5f, NV_C_GLASS_SEG_ON, a);
+      if (foco) gfx_anel(chip, 0.5f, NV_FOCUS_RING_W, ar, ag, ab, a);
+      float alfaTexto = (foco ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_66)) * a;
+      const char *ic = alvo == TE_B_MASCARA ? (mascarar ? "aj_eye" : "aj_eye-off") : icones[alvo];
+      if (ic) gfx_icone((GfxRect){ sx + pad, y + (chip.h - TE_SPEC_ICONE) * 0.5f, TE_SPEC_ICONE, TE_SPEC_ICONE },
+                        ic, GFX_TOK_RGB(NV_C_GLASS_FG), alfaTexto);
+      TxtLinha t = txt_linha_corta(est, rotulo[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                   w - 2 * pad - TE_SPEC_ICONE - NV_SP_IN_BADGE);
+      txt_desenhar_alpha(t, sx + pad + TE_SPEC_ICONE + NV_SP_IN_BADGE, y + (chip.h - t.h) * 0.5f, alfaTexto);
+      sx += w;
+    }
+    segNFilas++;
+    y += TE_SPEC_MODO_H + NV_SP_IN_BADGE;
+    inicio = fim;
+  }
+  return y;
+}
+
+static float teSpecRodape(float x, float base, float largura, float a) {
+  const char *const teclas[] = { "Setas", "OK", "Voltar" };
+  const char *const acoes[] = { "Navegar", "Digitar", "Cancelar" };
+  TxtLinha chaves[3], descricoes[3];
+  float chW[3], pos[3], usado = 0.0f, passo = TE_SPEC_HINT_H + NV_SP_IN_BADGE;
+  int linha[3], ultima = 0;
+  for (int i = 0; i < 3; i++) {
+    chaves[i] = txt_linha(TE_SPEC_TXT(MIN), teclas[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    chW[i] = chaves[i].w + 2 * NV_SP_IN_BADGE;
+    descricoes[i] = txt_linha_corta(TE_SPEC_TXT(CAPTION), acoes[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                    largura - chW[i] - NV_SP_IN_BADGE);
+    float w = chW[i] + NV_SP_IN_BADGE + descricoes[i].w;
+    if (usado + w > largura && usado > 0.0f) { ultima++; usado = 0.0f; }
+    pos[i] = x + usado;
+    linha[i] = ultima;
+    usado += w + NV_SP_ITEMS;
+  }
+  for (int i = 0; i < 3; i++) {
+    float y = base - TE_SPEC_HINT_H - (ultima - linha[i]) * passo;
+    teSpecCor((GfxRect){ pos[i], y, chW[i], TE_SPEC_HINT_H }, NV_R_BADGE, NV_C_GLASS_CHIP, a);
+    txt_desenhar_alpha(chaves[i], pos[i] + NV_SP_IN_BADGE, y + (TE_SPEC_HINT_H - chaves[i].h) * 0.5f,
+                       GFX_TOK_A(NV_C_GLASS_FG_88) * a);
+    txt_desenhar_alpha(descricoes[i], pos[i] + chW[i] + NV_SP_IN_BADGE,
+                       y + (TE_SPEC_HINT_H - descricoes[i].h) * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_66) * a);
+  }
+  return base - TE_SPEC_HINT_H - ultima * passo;
+}
+
+static void teSpecDesenharTecla(int f, int c, GfxRect r, float a, float ar, float ag, float ab) {
+  int foco = aberto && fileira == f && coluna == c;
+  int caractere = ehChar(f) && c < nCel[camada][f];
+  int modificador = ehCamadas(f) ? teclaCam[c] : -1;
+  int ligado = (modificador == TE_K_CAIXA && caixa) || (modificador == TE_K_SINAIS && camada);
+  int travado = modificador == TE_K_CAIXA && caixa == 2;
+  unsigned tinta = foco ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG;
+  unsigned base = ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY;
+  char glifo[] = { caractere ? teCaixa(celula[camada][f][c]) : 0, 0 };
+  const char *rotulo = caractere ? glifo : ehChar(f) ? "apagar" : ehAtalho(f) ? ATALHOS_EMAIL[c] :
+    modificador == TE_K_CAIXA ? "shift" : modificador == TE_K_SINAIS ? (camada ? "abc" : "#+=") :
+    modificador == TE_K_ESPACO ? "espaço" : rotuloExtra(c + emailCompacto());
+  TxtEstilo est = TE_SPEC_TXT(LABEL);
+  if (caractere) est = txt_papel(NV_TXT_OSK_GLYPH_SIZE, foco ? NV_TXT_LABEL_WEIGHT : NV_TXT_BODY_L_WEIGHT);
+  else if (!foco && f == nFileiras - 1) est = TE_SPEC_TXT(BODY_L);
+  float marca = travado ? NV_SP_IN_BADGE + NV_SP_FLOW00_CAPTION : 0.0f;
+  TxtLinha t = caractere || ehAtalho(f) ? txt_linha_bruta(est, rotulo, GFX_TOK_BYTES(tinta), 255) :
+    txt_linha_corta(est, rotulo, GFX_TOK_BYTES(tinta), 255, r.w - 2 * NV_SP_IN_BADGE - marca);
+  if (aberto && ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, focarTecla, NULL, f, c);
+  teSpecCor(r, NV_R_TILE, foco ? NV_C_OSK_FOCUS_PAPER : ligado ? NV_C_GLASS_SEG_ON : base, a);
+  if (foco) {
+    float margem = NV_BORDER_FLOW00_EMPHASIS * 0.5f;
+    GfxRect aro = { r.x - margem, r.y - margem, r.w + 2 * margem, r.h + 2 * margem };
+    gfx_anel(aro, (NV_R_TILE + margem) / aro.h, NV_BORDER_FLOW00_EMPHASIS, ar, ag, ab, a);
+  } else if (ligado) {
+    teSpecAro(r, NV_R_TILE, NV_BORDER_FLOW00_FIELD, NV_C_GLASS_FG_55, a);
+  }
+  float x = r.x + (r.w - t.w - marca) * 0.5f;
+  if (travado)
+    gfx_cor((GfxRect){ x, r.y + (r.h - NV_SP_IN_BADGE) * 0.5f, NV_SP_IN_BADGE, NV_SP_IN_BADGE },
+            0.5f, foco ? GFX_TOK_R(tinta) : ar, foco ? GFX_TOK_G(tinta) : ag, foco ? GFX_TOK_B(tinta) : ab, a);
+  txt_desenhar_alpha(t, x + marca, r.y + (r.h - t.h) * 0.5f, a);
+}
+
+static float teSpecDica(float x, float y, float largura, float a) {
+  const char *chave = ehSenha && !mascarar ?
+    "Sua senha está visível na tela. Escolha ocultar para mascará-la novamente." : dicaAtual;
+  const char *dica = i18n(chave);
+  if (!dica[0]) return 0.0f;
+  float alfa = GFX_TOK_A(NV_C_GLASS_FG_66) * a, leading = NV_TXT_BODY_SIZE * NV_LEADING_FLOW00_NORMAL;
+  const char *quebra = NULL;
+  if (ajustes_idioma() == 1) {
+    if (ehSenha) quebra = strstr(dica, mascarar ? " on screen." : " hide to mask");
+    else if (!semCel) quebra = strstr(dica, "filled.");
+  }
+  if (quebra) {
+    char linhas[sizeof dicaAtual];
+    snprintf(linhas, sizeof linhas, "%.*s\n%s", (int)(quebra - dica), dica, quebra + (*quebra == ' '));
+    return txt_bloco_bruto(TE_SPEC_TXT(BODY), linhas, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, largura,
+                          leading, alfa, 3) + NV_SP_ITEMS;
+  }
+  return txt_bloco_corta(TE_SPEC_TXT(BODY), chave, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, largura,
+                         leading, alfa, 3) + NV_SP_ITEMS;
+}
+
+static void teSpecDesenhar(void) {
+  if (imeCredencial || anim < 0.01f) return;
+  float a = anim_suave(anim), esq = semCel ? TE_SPEC_CRED_W : TE_SPEC_NOME_W;
+  float gradeH = teSpecTecla(nFileiras - 1, 0).y + TE_SPEC_TECLA;
+  float pad = NV_SP_FLOW00_PANEL, w = esq + NV_SP_COLUMNS + teSpecGradeW() + 2 * pad, h = gradeH + 2 * pad;
+  float anterior = gfx_escala();
+  float escala = fminf(anterior, fminf((NV_LAYOUT_REAL_W - 2 * NV_SP_TV_SAFE) / w,
+                                      (NV_LAYOUT_REAL_H - 2 * NV_SP_TV_SAFE) / h));
+  gfx_escala_sair(escala);
+  float telaW = NV_LAYOUT_REAL_W / escala, telaH = NV_LAYOUT_REAL_H / escala;
+  GfxRect p = { (telaW - w) * 0.5f, (telaH - h) * 0.5f, w, h };
+  float raio = NV_R_ISLAND, ar, ag, ab;
+  ajustes_acento(&ar, &ag, &ab);
+  if (aberto && ponteiro_ativo()) {
+    ponteiro_camada();
+    ponteiro_alvo(0, 0, telaW, telaH, NULL, NULL, 0, 0);
+  }
+  teSpecCor((GfxRect){ 0, 0, telaW, telaH }, 0.0f, NV_C_FLOW00_PREVIEW_SCRIM, a);
+  const float blur = 60.0f;
+  GfxRect sombra = { p.x - blur, p.y + NV_SP_BLOCKS - blur, p.w + 2 * blur, p.h + 2 * blur };
+  gfx_rect(sombra, 0, GFX_SOMBRA, 1.0f, 2 * blur, 0, (raio + blur) / sombra.h,
+           GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW) * a);
+  teSpecCor(p, raio, ajustes_vidro() ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, a);
+  teSpecAro(p, raio, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
+
+  float x = p.x + pad, y = p.y + pad, base = y + gradeH;
+  TxtLinha titulo = txt_linha_corta(TE_SPEC_TXT(TITLE), tituloAtual, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, esq);
+  txt_desenhar_alpha(titulo, x, y, a);
+  y += titulo.h + NV_SP_ITEMS;
+  y += teSpecDica(x, y, esq, a);
+  teSpecCampo((GfxRect){ x, y, esq, TE_SPEC_CAMPO_H }, a, ar, ag, ab);
+  y = teSpecModos(x, y + TE_SPEC_CAMPO_H + NV_SP_ITEMS, esq, a, ar, ag, ab);
+  const char *aviso = st_dono() == ST_TECLADO ? st_aviso() : "";
+  if (celRecebido && !aviso[0]) aviso = "Recebido do celular. Confira e aperte Concluir.";
+  float rodape = teSpecRodape(x, base, esq, a);
+  if (aviso[0]) {
+    rodape -= NV_TXT_CAPTION_SIZE * NV_LEADING_FLOW00_NORMAL + NV_SP_IN_BADGE;
+    TxtLinha t = txt_linha_corta(TE_SPEC_TXT(CAPTION), aviso, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, esq);
+    txt_desenhar_alpha(t, x, rodape, a);
+  }
+  if (celOk() && celb_embutido(CELB_TECLADO) && rodape > y + NV_SP_ITEMS)
+    celb_desenhar_em(CELB_TECLADO, (GfxRect){ x, y + NV_SP_IN_BADGE, esq, rodape - y - NV_SP_ITEMS }, a * animQr);
+
+  if (!semGrade())
+    for (int f = 0; f < nFileiras; f++) for (int c = 0; c < colunasDe(f); c++) {
+      GfxRect r = teSpecTecla(f, c);
+      r.x += p.x + pad + esq + NV_SP_COLUMNS;
+      r.y += p.y + pad;
+      teSpecDesenharTecla(f, c, r, a, ar, ag, ab);
+    }
+  gfx_escala_sair(anterior);
+}
+
 static void teDesenhar(Uint32 agora) {
   float a = anim_suave(anim), dy, x, y, ew;
   int f, c, i;
@@ -1726,7 +2153,8 @@ static void teDesenhar(Uint32 agora) {
         teNeutro(campo, 24, 0.17f * kf, 0.255f, 0.263f, 0.298f, kf * a);
       }
       if (imeOk() && ponteiro_ativo()) ponteiro_alvo(campo.x, campo.y, campo.w, campo.h, focarBarra, NULL, TE_B_CAMPO, 0);
-      snprintf(q, sizeof q, n == 1 ? i18n("%d caractere") : i18n("%d caracteres"), n);
+      int nChars = teContarChars(texto);
+      snprintf(q, sizeof q, nChars == 1 ? i18n("%d caractere") : i18n("%d caracteres"), nChars);
       lq = txt_linha(TXT_ILHA_APOIO, q, 243, 242, 239, 255);
       txt_desenhar_alpha(lq, campo.x + campo.w - 24 - lq.w, campo.y + (campo.h - lq.h) * 0.5f, 0.4f * a);
       larg = campo.w - 48.0f - lq.w - 20.0f;
@@ -1736,7 +2164,7 @@ static void teDesenhar(Uint32 agora) {
         float ox;
         if (mascarar) {
           int i2;
-          for (i2 = 0; i2 < n && i2 < TECLADO_LONGO; i2++) memcpy(pontos + i2 * 3, "\xE2\x80\xA2", 3);
+          for (i2 = 0; i2 < nChars && i2 < TECLADO_LONGO; i2++) memcpy(pontos + i2 * 3, "\xE2\x80\xA2", 3);
           pontos[i2 * 3] = 0;
         }
         float pw = -1.0f;   // largura do trecho ANTES do cursor, se ele esta no meio do texto
@@ -1746,7 +2174,7 @@ static void teDesenhar(Uint32 agora) {
           int meio = 0;
           if (mascarar) {
             int c = cursorApp >= 0 ? cursorApp : st_cursor_chars(ST_TECLADO);
-            if (c >= 0 && c < n && c < TECLADO_LONGO) { memcpy(antes, pontos, (size_t)c * 3); antes[c * 3] = 0; meio = 1; }
+            if (c >= 0 && c < nChars && c < TECLADO_LONGO) { memcpy(antes, pontos, (size_t)c * 3); antes[c * 3] = 0; meio = 1; }
           } else if (!(meio = st_cursor_prefixo(ST_TECLADO, texto, antes, sizeof antes)) && cursorApp >= 0) {
             size_t b = busca_byte_cursor(texto, cursorApp);   // cursor do teclado do app
             memcpy(antes, texto, b); antes[b] = 0; meio = 1;
@@ -1768,7 +2196,7 @@ static void teDesenhar(Uint32 agora) {
       y += 76.0f;
     } }
   // MODOS: teclado da TV, falar e celular, num segmentado (o que existir).
-  { const char *rot[3]; int col[3], k = teModos(rot, col);
+  { const char *rot[4]; int col[4], k = teModos(rot, col);
     if (k) {
       float h = 55.0f, ih = 45.0f;
       int fila, ini = 0;
@@ -1783,8 +2211,8 @@ static void teDesenhar(Uint32 agora) {
         sx += 5.0f;
         for (i = ini; i < fim; i++) {
           int foco = aberto && fileira < 0 && coluna == col[i];
-          int ti = foco ? ajustes_tinta_foco() : 243;
-          TxtLinha t = txt_linha(segEst, rot[i], ti, ti, ti, 255);
+          unsigned tinta = foco ? ajustes_tinta_preenchimento(18, 255) : GFX_CINZA_RGB(243);
+          TxtLinha t = txt_linha(segEst, rot[i], GFX_RGB_BYTES(tinta), 255);
           GfxRect r = { sx, py + 5.0f, t.w + 2 * segPad, ih };
           if (aberto && ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, focarBarra, NULL, col[i], 0);
           if (foco) teAcento(r, ih * 0.5f, animBarra[col[i]] > 0.5f ? 1.0f : animBarra[col[i]] * 2.0f, a);
@@ -1818,10 +2246,18 @@ static void teDesenhar(Uint32 agora) {
       TxtLinha t = txt_linha_corta(TXT_ILHA_GENERO, "Recebido do celular. Confira e aperte Concluir.", 243, 242, 239, 255, ew);
       txt_desenhar_alpha(t, x, by + (30 - t.h) * 0.5f, 0.62f * a);
     } else if (fileira < 0) {
-      const char *ks[3] = { "OK", "→", "Voltar" };
-      const char *ls[3] = { coluna == TE_B_CEL ? "Digitar pelo celular" : coluna == TE_B_FALAR ? "Falar"
-                            : teCursorApp() ? "Digitar" : "Teclado da TV", "Teclado", "Cancelar" };
-      teDicas(ks, ls, 3, x, by, ew, a);
+      const char *acao = coluna == TE_B_CEL ? "Digitar pelo celular" : coluna == TE_B_FALAR ? "Falar"
+                         : coluna == TE_B_MASCARA ? (mascarar ? "Mostrar" : "Ocultar")
+                         : teCursorApp() ? "Digitar" : "Teclado da TV";
+      if (semGrade()) {
+        const char *ks[2] = { "OK", "Voltar" };
+        const char *ls[2] = { acao, "Cancelar" };
+        teDicas(ks, ls, 2, x, by, ew, a);
+      } else {
+        const char *ks[3] = { "OK", "→", "Voltar" };
+        const char *ls[3] = { acao, "Teclado", "Cancelar" };
+        teDicas(ks, ls, 3, x, by, ew, a);
+      }
     } else {
       const char *ks[3] = { "Setas", "OK", "Voltar" };
       const char *ls[3] = { "Navegar", "Digitar", "Cancelar" };
@@ -1847,7 +2283,6 @@ static void teDesenhar(Uint32 agora) {
       GfxRect t;
       const char *s;
       char ch[2];
-      int tom;
       base.y += dy;
       if (aberto && ponteiro_ativo()) ponteiro_alvo(base.x, base.y, base.w, base.h, focarTecla, NULL, f, c);
       t.w = base.w * esc; t.h = base.h * esc;
@@ -1880,17 +2315,20 @@ static void teDesenhar(Uint32 agora) {
         if (ch[0] == ' ') { s = i18n("espaço"); est = TXT_AJ_ESTADO; }
       } else { s = rotuloExtra(c); est = TXT_AJ_SEG; alfaTxt = 0.85f; }
       // A cor do texto em DEGRAU (a chave do cache de linhas de text.c).
-      tom = k >= 0.5f ? ajustes_tinta_foco() : 243;
-      { TxtLinha l = cam ? txt_linha_corta(est, s, tom, tom, tom, 255, t.w - 28.0f) : txt_linha(est, s, tom, tom, tom, 255);
+      unsigned tinta = k >= 0.5f ? ajustes_tinta_preenchimento(18, 255) : GFX_CINZA_RGB(243);
+      { TxtLinha l = cam ? txt_linha_corta(est, s, GFX_RGB_BYTES(tinta), 255, t.w - 28.0f) : txt_linha(est, s, GFX_RGB_BYTES(tinta), 255);
         const char *ic = extra ? (c == 0 ? "aj_delete" : concluir ? "aj_check" : NULL) : NULL;
         int ponto = kc == TE_K_CAIXA && caixa == 2;
         float iw = ic ? 22.0f + 10.0f : ponto ? 8.0f + 10.0f : 0.0f, lx = t.x + (t.w - l.w - iw) * 0.5f;
-        if (ic) gfx_icone((GfxRect){ lx, t.y + (t.h - 22) * 0.5f, 22, 22 }, ic, tom / 255.0f, tom / 255.0f, tom / 255.0f, (k >= 0.5f ? 1.0f : 0.85f) * a);
+        if (ic) gfx_icone((GfxRect){ lx, t.y + (t.h - 22) * 0.5f, 22, 22 }, ic, GFX_RGB_NORMALIZADO(tinta), (k >= 0.5f ? 1.0f : 0.85f) * a);
         if (ponto) {
-          float ar, ag, ab;
-          ajustes_acento(&ar, &ag, &ab);
-          if (k >= 0.5f) ar = ag = ab = (float)tom / 255.0f;   // em cima do realce, o ponto vai na tinta
-          gfx_cor((GfxRect){ lx, t.y + (t.h - 8.0f) * 0.5f, 8.0f, 8.0f }, 0.5f, ar, ag, ab, a);
+          GfxRect marca = { lx, t.y + (t.h - 8.0f) * 0.5f, 8.0f, 8.0f };
+          if (k >= 0.5f) gfx_cor(marca, 0.5f, GFX_RGB_NORMALIZADO(tinta), a);
+          else {
+            float ar, ag, ab;
+            ajustes_acento(&ar, &ag, &ab);
+            gfx_cor(marca, 0.5f, ar, ag, ab, a);
+          }
         }
         txt_desenhar_alpha(l, lx + iw, t.y + (t.h - l.h) * 0.5f, (k >= 0.5f ? 1.0f : alfaTxt) * a); }
     }

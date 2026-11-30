@@ -5,6 +5,7 @@
 #define NV_TEXT_H
 #include <stddef.h>
 #include "gl_compat.h"
+#include "nv_tokens.h"
 
 // Escala do tvOS. Cada estilo carrega tamanho E peso: no aparelho a diferenca
 // entre um titulo e um subtitulo vem tanto do peso quanto do corpo, e usar um
@@ -206,6 +207,23 @@ typedef enum {
   TXT_FILMO_ANO, // History chapter display, 84/700
   TXT_PEN_ROW, // Pencil small-text optical compensation, 22/700.
   TXT_PEN_VALUE, // Pencil values, 19/400.
+  // PAPEIS DO PENCIL (Fluxo 00, Lote 1, opcao A de 29/11/2026): corpo e peso
+  // lidos de NV_TXT_<PAPEL>_* (nv_tokens.h). Quem desenha nao nomeia estes:
+  // pede txt_papel(NV_TXT_<PAPEL>_SIZE, NV_TXT_<PAPEL>_WEIGHT). Os TXT_*
+  // acima nao mudam de valor.
+  TXT_PAPEL_STAT, TXT_PAPEL_DISPLAY, TXT_PAPEL_TITLE, TXT_PAPEL_SECTION,
+  TXT_PAPEL_LABEL, TXT_PAPEL_BODY_L, TXT_PAPEL_BODY_L_STRONG, TXT_PAPEL_BODY,
+  TXT_PAPEL_LABEL_S, TXT_PAPEL_CAPTION, TXT_PAPEL_CAPTION_STRONG, TXT_PAPEL_HERO,
+  TXT_PAPEL_OSK_GLYPH, TXT_PAPEL_OSK_GLYPH_FOCUS, TXT_PAPEL_MIN,
+  // FLUXO 01 · M6 (fileiras de hero fixo): os papeis das pranchas, direto dos
+  // tokens $txt-* (nv_tokens.h). No FIM do enum: os IDs anteriores ficam.
+  TXT_M6_TITULO,    // cabecalho de fileira, numero do Top 10   $txt-title (28/700)
+  TXT_M6_LABEL,     // titulo no cartao, "See all", botao       $txt-label (22/600)
+  TXT_M6_META,      // meta do hero e do Rico                    $txt-body-l (22/500)
+  TXT_M6_CORPO,     // sinopse do hero e do cartao               $txt-body (21/400)
+  TXT_M6_CAP_FORTE, // contador, selos, nome, kicker             $txt-caption-strong (16/600)
+  TXT_M6_CAP,       // linha de meta curta, contagem do See all  $txt-caption (16/500)
+  TXT_M6_NUM,       // relogio da pilula                         $txt-num (26/600)
   TXT_NFONTES
 } TxtEstilo;
 
@@ -247,6 +265,9 @@ TxtFamilia txt_fonte_interface(void);
 void txt_aliviar(void);
 // CORPO E PESO de um estilo, para teste e diagnostico (o desenho nao usa).
 void txt_estilo_medidas(TxtEstilo estilo, int *corpo, int *peso);
+// O estilo de um papel do Pencil pelo corpo e peso do token (NV_TXT_*_SIZE,
+// NV_TXT_*_WEIGHT). Par que nao e papel: TXT_PAPEL_BODY.
+TxtEstilo txt_papel(int corpo, int peso);
 // Que fonte desenharia a linha `s` no estilo dado, em texto ("principal",
 // "inter", "reserva:CJK:/caminho"). Para teste e diagnostico; NULL = nenhuma.
 // Linha de legenda ja quebrada -> ordem visual, arabe moldado so se a fonte tem
@@ -341,6 +362,11 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g,
 // Desenha no canto superior esquerdo (x,y).
 void txt_desenhar(TxtLinha l, float x, float y);
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha);
+// Onde a linha desenhada em `y` termina DE FATO: o r.y + r.h do retangulo que
+// txt_desenhar_alpha/tom manda ao gfx_rect, com o canto encaixado na grade do
+// drawable (em 720p a grade e de 1,5 unidade e o encaixe desce ate 0,75) e a
+// altura da textura na camada ampliada. Para guardas de margem segura.
+float txt_base_desenhada(TxtLinha l, float y);
 void txt_desenhar_peso(TxtLinha l, float x, float y, float alpha, float peso);
 // Borda da legenda (b = textura na cor da borda): 1 = contorno opaco nas 8
 // direcoes, 2 = sombra deslocada. Desenhar ANTES do texto.
@@ -393,6 +419,10 @@ float txt_bloco_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
 float txt_bloco_corta(TxtEstilo estilo, const char *s, int r, int g, int b,
                       float x, float y, float larg, float leading,
                       float alpha, int maxLinhas);
+// txt_bloco_corta sem traducao: para texto ja localizado (montado com i18n).
+float txt_bloco_corta_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
+                            float x, float y, float larg, float leading,
+                            float alpha, int maxLinhas);
 
 // Mesmo bloco, mas ALINHADO A DIREITA: cada linha termina em `xDir`. Os
 // creditos do canto inferior direito precisam disso — alinhados a esquerda,

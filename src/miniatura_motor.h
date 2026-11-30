@@ -9,12 +9,14 @@
 // container index, and makes ONE 320x180 JPEG from ONE keyframe at a time:
 //
 //   seek to the keyframe nearest the target -> read that packet only ->
-//   decode it (intra frames only, no loop filters) -> shrink it in our own C
-//   (with PQ/HLG -> SDR) -> encode JPEG -> free the frame and flush.
+//   decode it (intra frames only, no loop filters) -> find black bars
+//   (MiniConfig.corte) -> shrink it in our own C (with PQ/HLG -> SDR) ->
+//   encode JPEG -> free the frame and flush.
 //
 // So at most one decoded source frame is ever in memory (a 4K 10-bit frame is
-// ~25 MB). mini_motor_memoria() estimates what the next frame needs, for the
-// caller's free-memory check before every frame.
+// ~25 MB). mini_motor_memoria() says what the next frame needs, for the
+// caller's free-memory check before every frame: from what the open decoder
+// really holds (mini_motor_decoder_mem), not from free-memory swings.
 //
 // Built where miniplat.h says thumbnails are made on the device and FFmpeg is
 // linked (the .c is empty elsewhere).
@@ -53,6 +55,13 @@ typedef struct {
   int threads;
   int pedidos;          // range requests on the demuxer path
   long adiantadoKB;     // prefetched for the NEXT frame during this decode (not in bytesLidos)
+  // MiniConfig.corte: the black bars cut from the decoded picture (top, bottom, left, right, in its pixels, margin
+  // included) and how they were known: 0 not cropping, 1 seen in this frame, 2 uneven (subtitles in one bar: the
+  // larger bar on both sides), 3 a dark frame that took the title's usual bars (its own rows there are black too),
+  // 4 a dark frame that could not tell (no painted bar cut; still filled).
+  int barras[4];
+  int corteFonte;
+  int srcW, srcH;       // decoded picture size
 } MiniQuadro;
 
 // Read tuning. Defaults (mini_motor_config_padrao) are the TV-tested values.
@@ -61,6 +70,8 @@ typedef struct {
   int lerBlocos;        // 256 KiB blocks per range request, 1..7 (default 4 = 1 MiB)
   int prefetch;         // 1 = fetch the next keyframe (mini_motor_proximo) during a decode
   int tsBlocos;         // MPEG-TS: blocks per request while reading forward (default 7)
+  int corte;            // 1 = black bars painted into the picture are cut and every tile FILLS the 16:9 box (the
+                        // rest trimmed, centred); 0 = the whole picture fitted inside it, with bars (default)
 } MiniConfig;
 
 // Opens the container. `tamanho` = total file size. NULL on failure, with a
@@ -72,8 +83,15 @@ const MiniInfo *mini_motor_info(const MiniMotor *m);
 // nearest keyframe within `tolMs`, else the one before. -1 when the index does
 // not know. Two targets with the same answer share one decode.
 long mini_motor_chave(MiniMotor *m, long alvoMs, long tolMs);
-// Bytes one more decoded frame needs (frame + decoder working set), estimate.
+// Bytes the next frame needs on top of what is in use now: a few MB with the
+// decoder open and warm, what it held last time when it is closed (an estimate
+// of one picture + one placeholder before it ever opened).
 size_t mini_motor_memoria(const MiniMotor *m, int threads);
+// What the open decoder holds: picture buffers counted as they are handed out,
+// tables estimated (~0.75 byte per pixel per picture alive + 0.5 decoder-wide).
+// All zero when it is closed or has not decoded yet.
+typedef struct { size_t quadros, tabelas; int falsas; int aberto; } MiniDecMem;
+void mini_motor_decoder_mem(const MiniMotor *m, MiniDecMem *d);
 // Makes the JPEG for `alvoMs`. `threads` = 1..3 decoding threads (slice/WPP
 // threading only; frame threading is never used). Returns 0 and a malloc'd
 // JPEG in *jpg (caller frees), or -1 with `erro` set. `cancelar` (optional)

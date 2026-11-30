@@ -73,11 +73,48 @@ static void migraFormatoAntigo(void) {
   // Primeira gravacao converte o arquivo.
   agora += 1000;
   assert(prog_gravar_local("tt0000001", 0, 0, 30, 3600, -1));
-  assert(!strncmp(arquivo, "#nvprog2\n", 9));
+  assert(!strncmp(arquivo, "#nvprog3\n", 9));
   assert(contaLinhas(arquivo, "\n") == 5);   // cabecalho + 4
   prog_invalidar();
   assert(prog_ler(r, 8) == 4);
   puts("ok  formato antigo migrado como pendente");
+}
+
+static void leCabecalhosCRLF(void) {
+  ProgRegistro r[8];
+  zerar("#nvprog2\r\n"
+        "1\ttt1234567_s4e9\ttt1234567\tseries\t4\t9\t1432\t2640\t1757000100000\t0\t-1\r\n");
+  assert(prog_ler(r, 8) == 1 && !r[0].pendente && r[0].videoIdPendente);
+  assert(!strncmp(arquivo, "#nvprog3\n", 9));
+  assert(!strchr(arquivo, '\r'));
+  prog_invalidar();
+  assert(prog_ler(r, 8) == 1 && r[0].videoIdPendente);
+
+  zerar("#nvprog3\r\n"
+        "1\ttt1234567_s4e9\ttt1234567\tseries\t4\t9\t1432\t2640\t1757000100000\t0\t-1\tkitsu:41370:5\r\n");
+  assert(prog_ler(r, 8) == 1 && !r[0].pendente && !r[0].videoIdPendente);
+  assert(!strcmp(r[0].videoId, "kitsu:41370:5"));
+  puts("ok  arquivos de progresso V2/V3 com CRLF preservam as linhas");
+}
+
+static void idVideoComEspacosSobreviveAoDisco(void) {
+  ProgRegistro r[8];
+  zerar(NULL);
+  agora = 1757000100000LL;
+  assert(prog_gravar_local_video("kitsu:41370", 0, 5, 1432, 2640, -1,
+                                 "addon:episode id 5"));
+  assert(strstr(arquivo, "addon:episode id 5"));
+  prog_invalidar();
+  assert(prog_ler(r, 8) == 1);
+  assert(!strcmp(r[0].videoId, "addon:episode id 5") && !r[0].videoIdPendente);
+  puts("ok  ID publicado com espacos sobrevive ao disco");
+}
+
+static void linhaV2SemTocouSobreviveAoDisco(void) {
+  ProgRegistro r[8];
+  zerar("#nvprog2\n1\ttt1234567_s4e9\ttt1234567\tseries\t4\t9\t1432\t2640\t1757000100000\t0\n");
+  assert(prog_ler(r, 8) == 1 && r[0].tocou == -1 && r[0].videoIdPendente);
+  puts("ok  linha V2 sem tocou sobrevive ao disco");
 }
 
 static void gravarLocalEhPendenteComHora(void) {
@@ -146,6 +183,25 @@ static void pendenteVenceServidor(void) {
   s = porChave("tt4444444"); assert(s && !s->pendente && !strcmp(s->tipo, "movie"));
   { ProgRegistro r[8]; assert(prog_pendentes(r, 8) == 0); }
   puts("ok  conflito: pendente vence, depois o mais novo vence");
+}
+
+static void migracaoIdNaoBloqueiaPullMaisNovo(void) {
+  ProgRegistro rem, r[8], local;
+  zerar("#nvprog2\n"
+        "1\ttt1234567_s4e9\ttt1234567\tseries\t4\t9\t1432\t2640\t1757000100000\t0\t-1\n");
+  assert(prog_pendentes(r, 8) == 1 && !r[0].pendente && r[0].videoIdPendente);
+  memset(&rem, 0, sizeof rem);
+  snprintf(rem.contentId, sizeof rem.contentId, "tt1234567");
+  snprintf(rem.videoId, sizeof rem.videoId, "tt1234567:4:9");
+  snprintf(rem.tipo, sizeof rem.tipo, "series");
+  rem.temporada = 4; rem.episodio = 9; rem.posSeg = 1800; rem.durSeg = 2640;
+  rem.lastWatchedMs = 1757000100001LL;
+  assert(prog_aplicar_remoto(&rem) == 1);
+  assert(prog_por_chave("tt1234567_s4e9", &local));
+  assert(local.posSeg == 1800 && !local.pendente && local.videoIdPendente);
+  assert(!local.videoId[0]);  // the old cloud video ID must not replace the migration target
+  assert(prog_pendentes(r, 8) == 1 && r[0].posSeg == 1800 && r[0].videoIdPendente);
+  puts("ok  migração do ID não bloqueia progresso cloud mais novo");
 }
 
 // #205: coluna 11 = como a posicao foi alcancada (1 tocando, 0 seek, -1 nao
@@ -275,8 +331,12 @@ int main(void) {
   prog_definir_relogio(relogio);
   chaveIgualAoWeb();
   migraFormatoAntigo();
+  leCabecalhosCRLF();
+  idVideoComEspacosSobreviveAoDisco();
+  linhaV2SemTocouSobreviveAoDisco();
   gravarLocalEhPendenteComHora();
   pendenteVenceServidor();
+  migracaoIdNaoBloqueiaPullMaisNovo();
   bitTocouSobreviveAoSync();
   perfisNaoSeMisturam();
   ordemMaisNovoPrimeiro();

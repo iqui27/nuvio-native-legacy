@@ -236,6 +236,7 @@ static void doServidorPorAmigo(const RecContato *c) {
     if (k >= 0) {
       const CatItem *it = cat_item(k);
       if (it) {
+        if (it->titulo[0]) snprintf(e->titulo, sizeof e->titulo, "%s", it->titulo);
         snprintf(e->poster, sizeof e->poster, "%s", it->poster);
         snprintf(e->arte, sizeof e->arte, "%s", it->backdrop);
       }
@@ -249,6 +250,7 @@ static void dasRecomendacoes(void) {
   int i;
   for (i = 0; i < REC_MAX && recomenda_item(i, &r); i++) {
     SvEvento *e;
+    int k;
     if (!r.imdb[0] || !(e = novoBruto())) continue;
     snprintf(e->pessoaId, sizeof e->pessoaId, "%s", r.de);
     snprintf(e->pessoaNome, sizeof e->pessoaNome, "%s", r.deNome);
@@ -258,6 +260,11 @@ static void dasRecomendacoes(void) {
     snprintf(e->imdb, sizeof e->imdb, "%s", r.imdb);
     snprintf(e->tipo, sizeof e->tipo, "%s", r.tipo);
     snprintf(e->titulo, sizeof e->titulo, "%s", r.titulo);
+    k = cat_indice_por_imdb(r.imdb);
+    if (k >= 0) {
+      const CatItem *it = cat_item(k);
+      if (it && it->titulo[0]) snprintf(e->titulo, sizeof e->titulo, "%s", it->titulo);
+    }
     snprintf(e->poster, sizeof e->poster, "%s", r.poster);
     snprintf(e->texto, sizeof e->texto, "%s", rec_frase(&r));
     e->quando = r.criado;

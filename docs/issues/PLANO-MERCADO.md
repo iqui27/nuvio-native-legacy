@@ -49,7 +49,7 @@ As siglas nas seções remetem a esses arquivos; os trechos específicos também
 - Stremio: envelopes `meta`, `metas`, `streams`, `subtitles`; extensões ficam nos itens, salvo os contratos explícitos abaixo. Guardar corpo bruto em cache **não** significa consumir campos extras.
 - watch_state: manifesto `watchState`; pull com `version/items/watched/watchlist/ratings`. **Não existe campo `continueWatching`**: a fileira é a projeção de `items`.
 - Jellyfin: DTOs próprios, `MediaSources`, `UserData`, ticks; objeto `aiostreams` em respostas específicas. Não equivale ao formato Stremio.
-- Conta Nuvio: RPCs `sync_*`, `progress_key`, `p_profile_id` e vídeo sintético `__nuvio_episode__`; não são campos watch_state (`src/syncprog.c:133-185`).
+- Conta Nuvio: RPCs `sync_*`, `progress_key`, `p_profile_id` e `video_id` de episódio; não são campos watch_state (`src/syncprog.c`).
 - Social: `/v1/rec` e atividade têm autenticação/modelo próprios. Não são outbox nem tracker de addon (`servidor/recomendacoes/src/index.js:690-783`).
 
 ### Divergências que precisam de fixture, não de adivinhação

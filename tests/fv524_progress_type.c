@@ -19,6 +19,9 @@ int         ajustes_fonte_biblioteca(void) { return 0; }
 int prog_gravar_local(const char *imdb, int t, int e, double p, double d, int tocou) {
   (void)imdb; (void)t; (void)e; (void)p; (void)d; (void)tocou; return 1;
 }
+int prog_gravar_local_video(const char *imdb, int t, int e, double p, double d, int tocou, const char *videoId) {
+  (void)videoId; return prog_gravar_local(imdb, t, e, p, d, tocou);
+}
 
 static const char *BASE = "tt9054364";
 static const char *OTHER = "tt0111161";

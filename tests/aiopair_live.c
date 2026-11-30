@@ -2,6 +2,12 @@
 static const char *testService, *testCa;
 #define NV_REC_URL testService
 #define rede_pedir testTransport
+#include <stdio.h>
+size_t nv_rec_url_copiar(char *dst, size_t n) {
+  if (!dst || !n) return 0;
+  int w = snprintf(dst, n, "%s", NV_REC_URL);
+  return w > 0 && (size_t)w < n ? (size_t)w : 0;
+}
 #include "../src/aiopair.c"
 #undef rede_pedir
 #include <assert.h>

@@ -351,6 +351,7 @@ void addonguia_atualizar(int permitir) {
     return;
   }
 }
+extern __attribute__((weak)) int player_fonte_falhou(void);
 void addonguia_falha(void) {
   if(tela>=0)return;
   int i=stream_ordem_addon(stream_atual());if(i<0)i=0;
