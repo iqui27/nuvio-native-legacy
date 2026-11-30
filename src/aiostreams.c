@@ -763,10 +763,15 @@ int aio_parse_variants_eval(const char *json, AioVariantsEvalResult *out) {
       it->matched = boolean(p, "matched", 0) == 1;
       it->enabled = boolean(p, "enabled", 1) == 1;
       if (it->name[0]) {
-        if (it->matched && !strstr(out->matchedName, it->name)) {
-          size_t used = strlen(out->matchedName);
-          if (!used) snprintf(out->matchedName, sizeof out->matchedName, "%s", it->name);
-          else if (used + 2 < sizeof out->matchedName) snprintf(out->matchedName + used, sizeof out->matchedName - used, ", %s", it->name);
+        if (it->matched) {
+          int dup = !strcmp(out->matchedName, it->name);
+          for (int prior = 0; prior < out->count && !dup; prior++)
+            dup = out->items[prior].matched && !strcmp(out->items[prior].name, it->name);
+          if (!dup) {
+            size_t used = strlen(out->matchedName);
+            if (!used) snprintf(out->matchedName, sizeof out->matchedName, "%s", it->name);
+            else if (used + 2 < sizeof out->matchedName) snprintf(out->matchedName + used, sizeof out->matchedName - used, ", %s", it->name);
+          }
         }
         out->count++;
       }
