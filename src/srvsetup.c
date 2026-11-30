@@ -458,7 +458,7 @@ static void activate(void) {
       else if (selected == 3) change(CHOOSE);
       else if (selected >= 4 && selected < 7) {
         int target = selected - 4;
-        if (connected(target)) { provider = target; change(REMOVE); }
+        if (connected(target) || serverName(target)[0]) { provider = target; change(REMOVE); }
         else snprintf(message, sizeof message, "%s", i18n("Não configurado"));
       }
       break;
