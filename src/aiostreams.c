@@ -631,6 +631,22 @@ int aio_parse_health_test(const char *json, AioHealthResult *out) {
   memset(out, 0, sizeof *out);
   if (!json || !aio_json_valid(json) || !boolean(json, "success", 0)) return 0;
   const char *d = member(json, "data"); if (!d) d = json;
+  if (d && *d == '{' && !member(d, "results") && !member(d, "checks")) {
+    AioHealthItem *it = &out->items[0];
+    const char *e = js_fim(d);
+    if (!e) return 0;
+    snprintf(it->name, sizeof it->name, "%s", "health");
+    it->ok = boolean(d, "ok", 0) == 1;
+    int hasMs = 0;
+    it->elapsedMs = read_num_field(d, e, "latencyMs", &hasMs);
+    if (!hasMs) it->elapsedMs = -1;
+    js_texto_raiz_em(d, e, "error", it->message, sizeof it->message);
+    if (!it->message[0]) { double st = read_num_field(d, e, "status", &hasMs); if (hasMs) snprintf(it->message, sizeof it->message, "%d", (int)st); }
+    safe(it->message);
+    out->count = 1; out->passed = it->ok; out->failed = !it->ok; if (it->elapsedMs > 0) out->totalMs = it->elapsedMs;
+    out->ok = 1;
+    return 1;
+  }
   const char *arr = (d && *d == '[') ? d : member(d, "results");
   if (!arr) arr = member(d, "checks");
   if (!arr || *arr != '[') return 0;
@@ -677,11 +693,11 @@ int aio_parse_sync_resolve(const char *json, AioSyncResolveResult *out) {
   const char *d = member(json, "data"); if (!d || *d != '{') d = json;
   const char *dEnd = js_fim(d); if (!dEnd) return 0;
   out->resolved = boolean(d, "resolved", 1) == 1;
-  out->count = read_int_field(d, dEnd, "count", -1);
-  const char *arr = member(d, "items");
-  if (!arr || *arr != '[') arr = member(d, "patterns");
-  if (!arr || *arr != '[') arr = member(d, "expressions");
-  if (arr && arr < dEnd && *arr == '[') {
+  out->count = 0;
+  static const char *const keys[] = {"patterns", "expressions", "items"};
+  for (int k = 0; k < 3; k++) {
+    const char *arr = member(d, keys[k]);
+    if (!arr || arr >= dEnd || *arr != '[') continue;
     const char *p = arr + 1;
     while (out->nItems < AIO_SYNC_RES_MAX) {
       while (isspace((unsigned char)*p) || *p == ',') p++;
@@ -695,15 +711,34 @@ int aio_parse_sync_resolve(const char *json, AioSyncResolveResult *out) {
         if (!buf[0]) js_texto_raiz_em(p, e, "expression", buf, sizeof buf);
       }
       safe(buf);
-      if (buf[0]) snprintf(out->items[out->nItems++], sizeof out->items[0], "%s", buf);
+      if (buf[0]) { snprintf(out->items[out->nItems++], sizeof out->items[0], "%s", buf); out->count++; }
       p = e;
     }
   }
-  if (out->count < 0) out->count = out->nItems;
-  snprintf(out->summary, sizeof out->summary, "%d", out->count);
+  int nErr = 0;
+  const char *errs = member(d, "errors");
+  if (errs && errs < dEnd && *errs == '[') {
+    const char *p = errs + 1;
+    while (nErr < AIO_SYNC_RES_MAX) {
+      while (isspace((unsigned char)*p) || *p == ',') p++;
+      if (*p != '{') break;
+      const char *e = js_fim(p); if (!e || e <= p) break;
+      nErr++;
+      if (out->nItems < AIO_SYNC_RES_MAX) {
+        char url[96] = "", err[96] = "";
+        js_texto_raiz_em(p, e, "url", url, sizeof url); safe(url);
+        js_texto_raiz_em(p, e, "error", err, sizeof err); safe(err);
+        snprintf(out->items[out->nItems++], sizeof out->items[0], "erro: %.80s", err[0] ? err : url);
+      }
+      p = e;
+    }
+  }
+  if (nErr) out->resolved = 0;
+  snprintf(out->summary, sizeof out->summary, "%d%s", out->count, nErr ? " com erros" : "");
   out->ok = 1;
   return 1;
 }
+
 int aio_parse_variants_eval(const char *json, AioVariantsEvalResult *out) {
   if (!out) return 0;
   memset(out, 0, sizeof *out);
@@ -721,11 +756,16 @@ int aio_parse_variants_eval(const char *json, AioVariantsEvalResult *out) {
       const char *e = js_fim(p); if (!e || e <= p) break;
       AioVariantEvalItem *it = &out->items[out->count];
       memset(it, 0, sizeof *it);
-      js_texto_raiz_em(p, e, "name", it->name, sizeof it->name); safe(it->name);
-      js_texto_raiz_em(p, e, "reason", it->reason, sizeof it->reason); safe(it->reason);
+      js_texto_raiz_em(p, e, "name", it->name, sizeof it->name);
+      if (!it->name[0]) js_texto_raiz_em(p, e, "id", it->name, sizeof it->name);
+      safe(it->name);
+      js_texto_raiz_em(p, e, "error", it->reason, sizeof it->reason); safe(it->reason);
       it->matched = boolean(p, "matched", 0) == 1;
       it->enabled = boolean(p, "enabled", 1) == 1;
-      if (it->name[0]) out->count++;
+      if (it->name[0]) {
+        if (it->matched && !out->matchedName[0]) snprintf(out->matchedName, sizeof out->matchedName, "%s", it->name);
+        out->count++;
+      }
       p = e;
     }
   }

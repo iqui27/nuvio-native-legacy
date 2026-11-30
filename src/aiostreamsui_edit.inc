@@ -975,7 +975,8 @@ static int readVariantList(EditVariantInfo *out, int max) {
         memset(&out[n], 0, sizeof out[n]);
         out[n].enabled = 1;
         aiojson_node_str(aiojson_obj_get(el->val, "name"), out[n].name, sizeof out[n].name);
-        aiojson_node_str(aiojson_obj_get(el->val, "condition"), out[n].condition, sizeof out[n].condition);
+        if (!aiojson_node_str(aiojson_obj_get(el->val, "when"), out[n].condition, sizeof out[n].condition))
+          aiojson_node_str(aiojson_obj_get(el->val, "condition"), out[n].condition, sizeof out[n].condition);
         aiojson_node_bool(aiojson_obj_get(el->val, "enabled"), &out[n].enabled);
         if (!out[n].name[0]) snprintf(out[n].name, sizeof out[n].name, "variant_%d", n + 1);
         n++;
@@ -1620,7 +1621,9 @@ static void subAcaoAvancado(void) {
     else if (foco == 7) { startQueryPedido(AIO_OP_HEALTH_TEST); openSub(SUB_SAUDE_TESTE, 0, foco); }
     else if (foco - 8 < vn) openSub(SUB_AV_VARIANT_DET, foco - 8, foco);
     else if (foco == 8 + vn) {
-      if (editArrInsertRaw("variants", vn, "{\"name\":\"TV\",\"condition\":\"true\",\"enabled\":true}"))
+      char rawVariant[192];
+      snprintf(rawVariant, sizeof rawVariant, "{\"id\":\"tv-%d\",\"name\":\"TV %d\",\"script\":\"\",\"when\":\"true\",\"enabled\":true}", vn + 1, vn + 1);
+      if (editArrInsertRaw("variants", vn, rawVariant))
         openSub(SUB_AV_VARIANT_DET, vn, foco);
     } else if (foco == 9 + vn) startQueryPedido(AIO_OP_VARIANTS_EVAL);
     else subVoltar();
@@ -1635,10 +1638,10 @@ static void subAcaoAvancado(void) {
       snprintf(p, sizeof p, "variants.%d.name", subIdx);
       startSubTextKbd(22, p, i18n("Nome"), "TV", 64, 0, vs[subIdx].name);
     } else if (foco == 3) {
-      snprintf(p, sizeof p, "variants.%d.condition", subIdx);
+      snprintf(p, sizeof p, "variants.%d.when", subIdx);
       startSubTextKbd(22, p, i18n("Condição"), "true", 256, 0, vs[subIdx].condition);
     } else if (foco == 4) {
-      snprintf(p, sizeof p, "variants.%d.condition", subIdx);
+      snprintf(p, sizeof p, "variants.%d.when", subIdx);
       startSubPhoneInput(22, p, i18n("Condição"), "true", 256, vs[subIdx].condition);
     } else subVoltar();
   } else if (subModo == SUB_AV_COMMUNITY) {

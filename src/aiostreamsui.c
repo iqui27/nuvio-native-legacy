@@ -790,6 +790,7 @@ static void *worker(void *arg) {
             char *putBody = NULL; size_t putLen = 0;
             if (merged && aiojson_build_put_body(&ra, merged, mergedLen, &putBody, &putLen)) {
               char *afterBody = NULL;
+              if (!r1Copy && r1Data) { r1Copy = r1Data; r1Len = r1DataLen; r1Data = NULL; }
               free(body); body = NULL;
               snprintf(url, sizeof url, "%s/api/v1/user", ep);
               pedirJson("PUT", url, authUse, scopeUse, putBody, putLen, &st, &rt, &body, NULL);
@@ -854,7 +855,7 @@ static void *worker(void *arg) {
                 "{\"name\":\"4K DV Remux\",\"parsedFile\":{\"resolution\":\"2160p\",\"quality\":\"BluRay REMUX\","
                 "\"encode\":\"HEVC\",\"visualTags\":[\"DV\",\"HDR10+\"],\"audioTags\":[\"Atmos\",\"TrueHD\"],"
                 "\"audioChannels\":[\"7.1\"],\"languages\":[\"Portuguese\",\"English\"],\"releaseGroup\":\"NUVIO\"},"
-                "\"size\":12884901888,\"seeders\":42,\"addon\":\"Torrentio\",\"service\":{\"id\":\"torbox\",\"cached\":true}}";
+                "\"size\":12884901888,\"seeders\":42,\"id\":\"sample\",\"type\":\"debrid\",\"addon\":{\"preset\":{\"id\":\"torrentio\",\"type\":\"torrentio\",\"options\":{}},\"manifestUrl\":\"https://example.invalid/manifest.json\",\"enabled\":true,\"name\":\"Torrentio\",\"timeout\":15000},\"service\":{\"id\":\"torbox\",\"cached\":true}}";
               snprintf(url, sizeof url, "%s/api/v1/format", ep);
               built = aiojson_build_format_body(&qa, ud, udLen, sampleFmtStream, sizeof sampleFmtStream - 1, &reqBody, &reqLen);
             } else {
@@ -2066,12 +2067,11 @@ void aioui_atualizar(float dt,Uint32 agora) {
           if (entregaOp == AIO_OP_APPLY_DRAFT) {
             if (editState.undoR0Json) { wipeBuf(editState.undoR0Json, editState.undoR0Len); free(editState.undoR0Json); }
             if (editState.undoAppliedJson) { wipeBuf(editState.undoAppliedJson, editState.undoAppliedLen); free(editState.undoAppliedJson); }
-            if (editState.r1ConflictJson) {
-              // Numa sobrescrita confirmada, Desfazer significa restaurar o
-              // estado do servidor que acabou de ser sobrescrito (R1), nao a
-              // baseline antiga do inicio da edicao.
-              editState.undoR0Json = editState.r1ConflictJson; editState.undoR0Len = editState.r1ConflictLen;
-              editState.r1ConflictJson = NULL; editState.r1ConflictLen = 0;
+            if (entregaR1Json) {
+              // Desfazer parte da revisao do servidor imediatamente anterior ao
+              // PUT — inclusive se ela mudou depois do conflito mostrado na TV.
+              editState.undoR0Json = entregaR1Json; editState.undoR0Len = entregaR1Len; entregaR1Json = NULL;
+              if (editState.r1ConflictJson) { wipeBuf(editState.r1ConflictJson, editState.r1ConflictLen); free(editState.r1ConflictJson); editState.r1ConflictJson = NULL; editState.r1ConflictLen = 0; }
               wipeBuf(editState.r0Json, editState.r0Len); free(editState.r0Json);
               editState.r0Json = NULL; editState.r0Len = 0;
             } else {

@@ -1427,34 +1427,41 @@ int aiojson_diff_paths(AioJsonArena *arena, const AioJsonDoc *r0, const AioJsonD
   return count;
 }
 
-static int rebasePresetPath(AioJsonDoc *dDraft, AioJsonDoc *d1, const char *path,
-                            char *out, size_t cap) {
-  const char *p;
+static long presetIndexById(AioJsonDoc *doc, const char *id) {
+  const AioJsonNode *arr = doc && doc->root ? aiojson_path(doc->root, "presets") : NULL;
+  long at = 0;
+  if (!arr || arr->type != AIOJSON_ARRAY) return -1;
+  for (const AioJsonElem *e = arr->u.arr.first; e; e = e->next, at++) {
+    char other[96] = "";
+    if (e->val && e->val->type == AIOJSON_OBJECT)
+      aiojson_node_str(aiojson_obj_get(e->val, "instanceId"), other, sizeof other);
+    if (!strcmp(other, id)) return at;
+  }
+  return -1;
+}
+
+static int rebasePresetPaths(AioJsonDoc *d0, AioJsonDoc *dDraft, AioJsonDoc *d1,
+                             const char *path, char *path0, size_t cap0,
+                             char *path1, size_t cap1) {
+  const char *p, *suffix;
   char *end = NULL;
-  long idx;
+  long idx, i0, i1;
   char id[96] = "", pp[160];
-  if (!dDraft || !d1 || !path || !out || !cap) return 0;
-  if (strncmp(path, "presets.", 8)) return 0;
+  if (!d0 || !dDraft || !d1 || !path || strncmp(path, "presets.", 8)) return 0;
   p = path + 8;
   idx = strtol(p, &end, 10);
   if (!end || *end != '.') return 0;
+  suffix = end + 1;
   snprintf(pp, sizeof pp, "presets.%ld", idx);
   const AioJsonNode *obj = aiojson_path(dDraft->root, pp);
   if (!obj || obj->type != AIOJSON_OBJECT) return 0;
   aiojson_node_str(aiojson_obj_get(obj, "instanceId"), id, sizeof id);
   if (!id[0]) return 0;
-  const AioJsonNode *arr = aiojson_path(d1->root, "presets");
-  if (!arr || arr->type != AIOJSON_ARRAY) return -1;
-  long found = -1, at = 0;
-  for (const AioJsonElem *e = arr->u.arr.first; e; e = e->next, at++) {
-    char other[96] = "";
-    if (e->val && e->val->type == AIOJSON_OBJECT)
-      aiojson_node_str(aiojson_obj_get(e->val, "instanceId"), other, sizeof other);
-    if (!strcmp(other, id)) { found = at; break; }
-  }
-  if (found < 0) return -1;
-  if (found == idx) return 0;
-  snprintf(out, cap, "presets.%ld.%s", found, end + 1);
+  i0 = presetIndexById(d0, id);
+  i1 = presetIndexById(d1, id);
+  if (i1 < 0) return -1;
+  if (i0 >= 0 && i0 != idx) snprintf(path0, cap0, "presets.%ld.%s", i0, suffix);
+  if (i1 != idx) snprintf(path1, cap1, "presets.%ld.%s", i1, suffix);
   return 1;
 }
 
@@ -1482,15 +1489,25 @@ AioJsonReconcileStatus aiojson_reconcile(AioJsonArena *arena,
   if (!curText) return AIOJSON_RECONCILE_ERROR;
   curLen = r1Len;
 
+  int hasPresetParent = 0;
+  for (size_t j = 0; j < nPaths; j++) if (!strcmp(paths[j], "presets")) hasPresetParent = 1;
   for (size_t i = 0; i < nPaths; i++) {
-    char rebased[160];
-    int rb = rebasePresetPath(&dDraft, &d1, paths[i], rebased, sizeof rebased);
-    const char *serverPath = rb > 0 ? rebased : paths[i];
+    if (hasPresetParent && !strcmp(paths[i], "presets")) {
+      /* A reorganizacao inteira ja carrega as edicoes filhas feitas depois dela. */
+    } else if (hasPresetParent && !strncmp(paths[i], "presets.", 8)) {
+      continue;
+    }
+    char rebased0[160], rebased1[160];
+    snprintf(rebased0, sizeof rebased0, "%s", paths[i]);
+    snprintf(rebased1, sizeof rebased1, "%s", paths[i]);
+    int rb = rebasePresetPaths(&d0, &dDraft, &d1, paths[i], rebased0, sizeof rebased0, rebased1, sizeof rebased1);
+    const char *basePath = rebased0;
+    const char *serverPath = rebased1;
     if (rb < 0) {
       if (conflictPath && conflictCap) snprintf(conflictPath, conflictCap, "%s", paths[i]);
       return AIOJSON_RECONCILE_CONFLICT;
     }
-    const AioJsonNode *v0 = aiojson_path(d0.root, paths[i]);
+    const AioJsonNode *v0 = aiojson_path(d0.root, basePath);
     const AioJsonNode *vD = aiojson_path(dDraft.root, paths[i]);
     const AioJsonNode *v1 = aiojson_path(d1.root, serverPath);
     if (aiojson_equal(&d0, v0, &dDraft, vD)) continue;

@@ -268,6 +268,19 @@ static void testReconcileConflictDiffAndUndo(void) {
   assert(aiojson_node_bool(aiojson_path(ordDoc.root, "presets.0.enabled"), &ordB) && ordB == 1);
   assert(aiojson_node_bool(aiojson_path(ordDoc.root, "presets.1.enabled"), &ordA) && ordA == 0);
 
+  // Local reorder + rename: parent array already carries the child edit; never write it again at the old index.
+  const char *lr0 = "{\"presets\":[{\"instanceId\":\"a\",\"enabled\":true,\"options\":{\"name\":\"A\"}},{\"instanceId\":\"b\",\"enabled\":true,\"options\":{\"name\":\"B\"}}]}";
+  const char *lrD = "{\"presets\":[{\"instanceId\":\"b\",\"enabled\":true,\"options\":{\"name\":\"B-renamed\"}},{\"instanceId\":\"a\",\"enabled\":true,\"options\":{\"name\":\"A\"}}]}";
+  const char *lrPaths[] = {"presets", "presets.0.options.name"};
+  char *lrMerged = NULL; size_t lrLen = 0;
+  assert(aiojson_reconcile(&arena, lr0, strlen(lr0), lrD, strlen(lrD), lr0, strlen(lr0),
+                           lrPaths, 2, 0, NULL, 0, &lrMerged, &lrLen) == AIOJSON_RECONCILE_CLEAN);
+  AioJsonDoc lrDoc; assert(aiojson_parse(&arena, lrMerged, lrLen, &lrDoc) == AIOJSON_OK);
+  char lrName[32] = "";
+  assert(aiojson_node_str(aiojson_path(lrDoc.root, "presets.0.options.name"), lrName, sizeof lrName) && !strcmp(lrName, "B-renamed"));
+  memset(lrName, 0, sizeof lrName);
+  assert(aiojson_node_str(aiojson_path(lrDoc.root, "presets.1.options.name"), lrName, sizeof lrName) && !strcmp(lrName, "A"));
+
   // Array raw wrappers + nested secret redaction (all Wave 4 secret keys) + userData/format envelopes.
   const char *w4R0 =
     "{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"credentials\":{\"apiKey\":\"TOP_TB_SECRET\",\"auth\":\"AUTH_HDR\"}}],"
