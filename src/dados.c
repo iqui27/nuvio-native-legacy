@@ -547,22 +547,33 @@ static int mesmoTemporario(int fd, const char *caminho) {
          lstat(caminho, &atual) == 0 && aberto.st_dev == atual.st_dev && aberto.st_ino == atual.st_ino;
 }
 
+static int temporarioAvulso(const char *entrada, const char *nome) {
+  const char *sufixo = NULL;
+  for (const char *p = entrada; (p = strstr(p, ".tmp.")); p++) sufixo = p;
+  if (!sufixo || sufixo == entrada) return 0;
+  size_t prefixo = (size_t)(sufixo - entrada);
+  if (nome && (strlen(nome) != prefixo || strncmp(entrada, nome, prefixo))) return 0;
+  sufixo += sizeof ".tmp." - 1;
+  if (strspn(sufixo, "0123456789abcdefABCDEF") == 16 && !sufixo[16]) return 1;
+
+  // O formato legado tem dois campos decimais. O Farol usa apenas um.
+  const char *ponto = sufixo + strspn(sufixo, "0123456789");
+  if (ponto == sufixo || *ponto != '.') return 0;
+  const char *contador = ponto + 1;
+  size_t digitos = strspn(contador, "0123456789");
+  return digitos && !contador[digitos];
+}
+
 // avulsoTrava impede que a varredura solte uma trava deste processo por close().
 // Para outros processos, a trava do inode cobre da escrita ate o rename.
 static void limparTemporarios(const char *pasta, const char *nome) {
   DIR *d = opendir(pasta);
   if (!d) return;
-  size_t prefixo = nome ? strlen(nome) : 0;
   char caminho[1024];
   struct dirent *item;
   while ((item = readdir(d))) {
     const char *entrada = item->d_name;
-    size_t n = strlen(entrada);
-    const size_t tamSufixo = sizeof ".tmp.0000000000000000" - 1;
-    if (n <= tamSufixo || (nome && (n != prefixo + tamSufixo || strncmp(entrada, nome, prefixo))))
-      continue;
-    const char *sufixo = entrada + n - tamSufixo;
-    if (strncmp(sufixo, ".tmp.", 5) || strspn(sufixo + 5, "0123456789abcdefABCDEF") != 16) continue;
+    if (!temporarioAvulso(entrada, nome)) continue;
     int tam = snprintf(caminho, sizeof caminho, "%s/%s", pasta, entrada);
     if (tam < 0 || tam >= (int)sizeof caminho) continue;
     int fd = open(caminho, O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
@@ -935,9 +946,20 @@ static int gravarAvulso(char *caminho, const char *conteudo, int duravel) {
 #ifdef NV_LOTE_FCNTL
     if (!travarTemporario(fd)) {
       int erro = errno;
-      close(fd);
-      if (erro == EACCES || erro == EAGAIN) continue;
-      return 0;
+      if (erro == EACCES || erro == EAGAIN) {
+        close(fd);
+        continue;
+      }
+      int semSuporte = erro == EOPNOTSUPP || erro == ENOSYS || erro == EINVAL;
+#if defined(ENOTSUP) && ENOTSUP != EOPNOTSUPP
+      semSuporte = semSuporte || erro == ENOTSUP;
+#endif
+      // Sem suporte a trava, a criacao exclusiva reserva o temporario.
+      if (!semSuporte) {
+        if (mesmoTemporario(fd, tmp)) unlink(tmp);
+        close(fd);
+        return 0;
+      }
     }
     if (!mesmoTemporario(fd, tmp)) { close(fd); continue; }
 #endif

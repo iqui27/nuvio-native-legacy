@@ -13,10 +13,19 @@ fi
 flags=()
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 if [ "${SANITIZE_THREAD:-0}" = 1 ]; then flags+=(-fsanitize=thread -fno-omit-frame-pointer); fi
-# Interrupt the real file operations in a child process without production hooks.
+# Include fcntl.h first so libc's large-file alias cannot redirect the test hook.
+cat > "$work/trava.h" <<'EOF'
+#ifndef _FILE_OFFSET_BITS
+#define _FILE_OFFSET_BITS 64
+#endif
+#include <fcntl.h>
+int testeFcntl(int fd, int comando, struct flock *regiao);
+#define fcntl testeFcntl
+EOF
+# Inject interruptions and lock errors without production hooks.
 ${CC:-cc} "${flags[@]}" -Drename=testeRenomear -Dremove=testeRemover -Dunlink=testeDesvincular \
   -Dfwrite=testeEscrever -Dfsync=testeSincronizar -Dgetpid=testePid \
-  -Dsyscall=testeSyscall -Dread=testeLer src/dados.c \
+  -Dsyscall=testeSyscall -Dread=testeLer -include "$work/trava.h" src/dados.c \
   -Isrc -Wno-format-truncation -O1 -g -ffunction-sections -fdata-sections "${cflags[@]}" -c -o "$work/dados.o"
 ${CC:-cc} "${flags[@]}" src/homekitapp.c src/homekit.c src/colfileiras.c src/colecoes.c src/catordem.c \
   src/homefil.c src/fileiras.c "$work/dados.o" src/redeurl.c src/js.c tests/homekit_app.c \
@@ -30,8 +39,10 @@ if [ "$#" -eq 0 ]; then
     perfil-lote-fixadas-bloqueadas perfil-lote-fileiras perfil-lote-kit capacidade concorrencia download \
     remover-sigkill-reserva remover-sigkill-commit remover-contencao arquivos-independentes \
     remover-eio-commit importar-eio-commit importar-unico-eio-commit remover-unico-eio-commit \
-    refixar-kit-removido refixar-kit-trocado avulsos-thread catalogo-gravado-colecao-removida \
-    progresso-concorrente temporario-orfao-inicio temporario-orfao-gravacao addon-novo-apos-flush cliente-ilegivel \
+    refixar-kit-removido refixar-kit-trocado fixar-pasta-da-conta avulsos-thread catalogo-gravado-colecao-removida \
+    progresso-concorrente temporario-orfao-inicio temporario-orfao-gravacao \
+    temporario-legado-inicio temporario-legado-gravacao trava-eopnotsupp trava-enosys trava-enolck \
+    addon-novo-apos-flush cliente-ilegivel \
     cache-antigo refixar-cache-antigo reimportar-cache-antigo ler-apos-nul kit-corrompido ocultar-fileira-bloqueada \
     ocultar-vistos-bloqueado download-contencao
   if [ "$(uname -s)" = Linux ]; then set -- "$@" tpk40-sem-tls; fi

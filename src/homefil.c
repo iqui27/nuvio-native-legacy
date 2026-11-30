@@ -296,7 +296,7 @@ static int cfAlternarTrancado(void *contexto) {
     if (i < cfN) memmove(&cfFixas[i], &cfFixas[i + 1], (size_t)(cfN - i) * sizeof *cfFixas);
   } else {
     if (cfN == CF_MAX) goto falha;
-    if (!strncmp(pasta->id, "kit_", sizeof "kit_" - 1)) {
+    if (pasta->extra && !strncmp(pasta->id, "kit_", sizeof "kit_" - 1)) {
       char nome[48];
       size_t tam;
       DadosLerEstado estado;

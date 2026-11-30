@@ -9,6 +9,7 @@
 #include <assert.h>
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdarg.h>
 #include <pthread.h>
 #include <signal.h>
@@ -328,6 +329,16 @@ static int interromperEm, reservas, publicacoes;
 static int falharSync, falhouSync, lotePausado, retomarLote, avulsosProntos;
 static int loteEioEsperado;
 static int simularColisao, chamadasEntropia;
+static int erroTravaTemporario;
+
+int testeFcntl(int fd, int comando, struct flock *regiao) {
+  assert(comando == F_SETLK);
+  if (erroTravaTemporario) {
+    errno = erroTravaTemporario;
+    return -1;
+  }
+  return fcntl(fd, comando, regiao);
+}
 
 pid_t testePid(void) { return simularColisao ? 1 : getpid(); }
 
@@ -842,7 +853,11 @@ static void refixarKitAntigo(int trocar) {
   esperarInterrupcao(filho, 0);
   assert(col_n() == CF_MAX);
   int recusadas = 0;
-  for (int i = 0; i < CF_MAX; i++) recusadas += cf_alternar(col_folder(i)) == 0;
+  for (int i = 0; i < CF_MAX; i++) {
+    const ColFolder *pasta = col_folder(i);
+    assert(pasta->extra);
+    recusadas += cf_alternar(pasta) == 0;
+  }
   assert(recusadas == CF_MAX);
   char *fixadas = dados_ler("colfixada.txt");
   assert(!fixadas || !*fixadas);
@@ -850,6 +865,17 @@ static void refixarKitAntigo(int trocar) {
   assert(cf_alternar(&comum) && cf_n() == 1);
   recarregarPerfil();
   assert(cf_n() == 1 && cf_fixada(comum.id));
+}
+
+static void fixarPastaDaConta(void) {
+  assert(!homekit_tem());
+  assert(col_definir_json("[" GRUPO("conta", "Conta",
+      PASTA("kit_favoritos", "Favoritos", "1")) "]") == 1);
+  const ColFolder *pasta = col_folder(0);
+  assert(pasta && !pasta->extra && !strcmp(pasta->id, "kit_favoritos"));
+  assert(cf_alternar(pasta) == 1);
+  recarregarPerfil();
+  assert(cf_n() == 1 && cf_fixada("kit_favoritos"));
 }
 
 static pid_t pausarImportacao(void) {
@@ -972,6 +998,17 @@ static int contarTemporariosProgresso(void) {
     if (!strncmp(item->d_name, "progresso.txt.tmp.", sizeof "progresso.txt.tmp." - 1)) n++;
   assert(closedir(pasta) == 0);
   return n;
+}
+
+static void gravarComFalhaDeTrava(int erro, int esperado) {
+  erroTravaTemporario = erro;
+  int gravou = dados_gravar("progresso.txt", "AA");
+  erroTravaTemporario = 0;
+  assert(contarTemporariosProgresso() == 0);
+  assert(gravou == esperado);
+  char *progresso = dados_ler("progresso.txt");
+  assert(esperado ? progresso && !strcmp(progresso, "AA") : !progresso);
+  free(progresso);
 }
 
 static void progressoConcorrente(void) {
@@ -1120,6 +1157,44 @@ static void gravarBytes(const char *nome, const char *bytes, size_t n) {
   assert(dados_caminho(caminho, sizeof caminho, nome));
   FILE *f = fopen(caminho, "wb");
   assert(f && fwrite(bytes, 1, n, f) == n && fclose(f) == 0);
+}
+
+static void limparTemporarioLegado(int reiniciar) {
+  const char *orfao = "progresso.txt.tmp.69.0";
+  const char *ativo = "progresso.txt.tmp.69.1";
+  const char *farol = "farol-sinal-p1.txt.tmp.0";
+  const char *semPrefixo = ".tmp.69.0";
+  const char *outroNome = "progresso.txt.outro.tmp.69.0";
+  char caminho[600];
+  assert(dados_caminho(caminho, sizeof caminho, ativo));
+  gravarBytes(orfao, "orfao", sizeof "orfao" - 1);
+  gravarBytes(farol, "farol", sizeof "farol" - 1);
+  gravarBytes(semPrefixo, "sem prefixo", sizeof "sem prefixo" - 1);
+  gravarBytes(outroNome, "outro", sizeof "outro" - 1);
+
+  pid_t filho = fork();
+  assert(filho >= 0);
+  if (!filho) {
+    int fd = open(caminho, O_CREAT | O_EXCL | O_RDWR, 0600);
+    struct flock regiao = { .l_type = F_WRLCK, .l_whence = SEEK_SET };
+    if (fd < 0 || fcntl(fd, F_SETLK, &regiao) != 0) _exit(1);
+    raise(SIGSTOP);
+    _exit(close(fd) != 0);
+  }
+  int status;
+  assert(waitpid(filho, &status, WUNTRACED) == filho);
+  assert(WIFSTOPPED(status) && WSTOPSIG(status) == SIGSTOP);
+  if (reiniciar) dados_iniciar(NULL);
+  else assert(dados_gravar("progresso.txt", "novo"));
+  assert(kill(filho, SIGCONT) == 0);
+  esperarInterrupcao(filho, 0);
+
+  assert(!existeNoPerfil(orfao));
+  assert(existeNoPerfil(ativo) && existeNoPerfil(semPrefixo));
+  assert(existeNoPerfil(outroNome) == !reiniciar);
+  char *sinalFarol = dados_ler(farol);
+  assert(sinalFarol && !strcmp(sinalFarol, "farol"));
+  free(sinalFarol);
 }
 
 static void lerAposNul(void) {
@@ -1336,9 +1411,15 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "remover-unico-eio-commit")) apagarKitUnicoComFalhaAposCommit();
   else if (argc == 2 && !strcmp(argv[1], "refixar-kit-removido")) refixarKitAntigo(0);
   else if (argc == 2 && !strcmp(argv[1], "refixar-kit-trocado")) refixarKitAntigo(1);
+  else if (argc == 2 && !strcmp(argv[1], "fixar-pasta-da-conta")) fixarPastaDaConta();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-inicio")) limparTemporarioOrfao(1);
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-gravacao")) limparTemporarioOrfao(0);
+  else if (argc == 2 && !strcmp(argv[1], "temporario-legado-inicio")) limparTemporarioLegado(1);
+  else if (argc == 2 && !strcmp(argv[1], "temporario-legado-gravacao")) limparTemporarioLegado(0);
+  else if (argc == 2 && !strcmp(argv[1], "trava-eopnotsupp")) gravarComFalhaDeTrava(EOPNOTSUPP, 1);
+  else if (argc == 2 && !strcmp(argv[1], "trava-enosys")) gravarComFalhaDeTrava(ENOSYS, 1);
+  else if (argc == 2 && !strcmp(argv[1], "trava-enolck")) gravarComFalhaDeTrava(ENOLCK, 0);
   else if (argc == 2 && !strcmp(argv[1], "arquivos-independentes")) arquivosIndependentes();
   else if (argc == 2 && !strcmp(argv[1], "progresso-concorrente")) progressoConcorrente();
   else if (argc == 2 && !strcmp(argv[1], "addon-novo-apos-flush")) addonNovoAposFlush();
