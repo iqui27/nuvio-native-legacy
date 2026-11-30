@@ -34,7 +34,11 @@ typedef enum {
   // 16/10: o painel deitado do foco a esquerda (arte, logo e ficha) e a fila
   // de cartazes a direita; o painel segue o foco da fileira.
   FILEIRA_HEROI_DIVIDIDO,
-  FILEIRA_POSTER       // Explicit portrait row style, independent of global landscape.
+  FILEIRA_POSTER,      // Explicit portrait row style, independent of global landscape.
+  // FLUXO 01 · M6 (29/11/2026): o cartao Rico dos layouts de hero fixo — arte
+  // no topo, meta e sinopse na base (x4az4V / FQ7C7). Fora do M6 desenha como
+  // o pôster.
+  FILEIRA_RICO
 } TipoFileira;
 
 // O item sob o foco, com o retangulo que ele ocupa na tela NESTE quadro. A
@@ -74,6 +78,7 @@ int  home_n_artes(void);                   // acervo de backdrops, usado pelo de
 // arranque, e nao so que existia na hora de abrir.
 int  home_tem_fileiras(void);
 const char *home_fileira_focada(void);   // chave sob o foco, "" no destaque
+int home_coluna_focada(void);            // coluna sob o foco (n = See all), -1 no destaque
 int  home_fileiras_n(void);                // fileiras na tela, na ordem
 const char *home_fileira_chave(int i);     // chave da i-esima, "" fora da faixa
 int  home_fileira_n(const char *chave);    // cartoes da fileira na tela; -1 se nao existe

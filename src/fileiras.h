@@ -132,6 +132,9 @@ typedef enum {
   // no fim, como os 4:3 maiores, para o numero gravado nao mudar.
   FIL_TIPO_POSTER_GRANDE_P, // FILEIRA_POSTER_GRANDE x0,8  — menor, uma linha de sinopse
   FIL_TIPO_POSTER_GRANDE_G, // FILEIRA_POSTER_GRANDE x1,25 — maior, tres linhas de sinopse
+  // Fluxo 01 · M6 (29/11/2026): o cartao Rico dos layouts de hero fixo. No fim
+  // pelo mesmo motivo; a escolha pelo painel Row style entra no Lote 3.
+  FIL_TIPO_RICO,            // FILEIRA_RICO — arte no topo, meta e sinopse na base
   FIL_TIPO_N
 } FilTipo;
 
