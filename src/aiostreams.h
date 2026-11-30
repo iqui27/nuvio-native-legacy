@@ -35,12 +35,17 @@ typedef struct {
   int valida, requerida, configurada, recursos, catalogos, servicos, addons;
   int resultados, links, p2p, playable, regras[8], http[6], ms[6], retry[6];
   int legendas, detalhes, detalhesOmitidos, search, estatisticas, erros, filtrados, searchAtiva, p2pInstancia;
+  int proxyEnabled, proxyForced, statusPresetCount, statusServiceCount;
+  char limitsResumo[160];
   char versaoInstancia[40], canal[24];
   int evidencias, evidenceOmitted, responseValid;
+  int searchEvidencias, searchStats, searchErros, searchEvidenceOmitted;
   AioEvidencia evidencia[AIO_EVIDENCE_MAX];
   AioLegenda legenda[AIO_MAX];
   AioRegra detalhe[AIO_DETAIL_MAX];
-  char nome[96], versao[40], host[256], resumo[8][256];
+  char nome[96], versao[40], host[256], apiBase[1024], configId[256], variant[256], resumo[8][256];
+  int parentConfigPresent, variantsPresent;
+  char variantSummary[64];
   int regraCache, regraUncached;
   char resolucaoObrigatoria[128], resolucaoExcluida[128], idiomaPreferido[128];
   int catalogTotal, catalogOmitted;
@@ -49,6 +54,111 @@ typedef struct {
   AioResultado resultado[AIO_MAX];
   int configEmbedded;
 } AioSnapshot;
+
+#define AIO_MARKETPLACE_MAX 48
+#define AIO_PRESET_OPT_MAX 10
+#define AIO_REMOTE_CAT_MAX 128
+#define AIO_HEALTH_MAX 48
+
+typedef struct {
+  char id[64], name[64], description[144], type[20], defaultVal[64];
+  int secret, required, hasMin, hasMax;
+  double minVal, maxVal;
+  int nChoices;
+  char choices[10][40];
+} AioPresetOption;
+
+typedef struct {
+  char type[48], name[64], description[192], category[32];
+  char supportedServices[8][32];
+  int nServices;
+  char supportedResources[6][24];
+  int nResources;
+  AioPresetOption options[AIO_PRESET_OPT_MAX];
+  int nOptions;
+  int builtin;
+} AioMarketplacePreset;
+
+typedef struct {
+  char id[32], name[48];
+  int credCount;
+  char credKeys[4][32], credLabels[4][48];
+  int credSecret[4];
+} AioStatusService;
+
+typedef struct {
+  int loaded;
+  char version[40], channel[24];
+  int searchApiDisabled, allowP2P, proxyEnabled, proxyForced;
+  char forcedProxyId[48], limitsText[192];
+  int maxAddons, maxSizeBytes, maxFilters, maxCatalogs, maxMergedCatalogs;
+  AioMarketplacePreset presets[AIO_MARKETPLACE_MAX];
+  int nPresets, presetsOmitted;
+  AioStatusService services[24];
+  int nServices;
+} AioStatusCatalog;
+
+typedef struct {
+  char id[128], type[32], name[128], addonName[64], originalId[128];
+  int enabled, hideable;
+} AioRemoteCatalog;
+
+typedef struct {
+  int ok, count, omitted;
+  AioRemoteCatalog items[AIO_REMOTE_CAT_MAX];
+} AioRemoteCatalogList;
+
+typedef struct {
+  int ok;
+  char name[512], description[1536];
+} AioFormatPreview;
+
+typedef struct {
+  char name[96], status[24], message[192];
+  int ok;
+  double elapsedMs;
+} AioHealthItem;
+
+typedef struct {
+  int ok, passed, failed, count;
+  double totalMs;
+  AioHealthItem items[AIO_HEALTH_MAX];
+} AioHealthResult;
+
+#define AIO_SYNC_RES_MAX 24
+#define AIO_VARIANT_RES_MAX 16
+#define AIO_COMMUNITY_MAX 24
+
+typedef struct {
+  int ok, resolved, count;
+  char summary[160];
+  char items[AIO_SYNC_RES_MAX][128];
+  int nItems;
+} AioSyncResolveResult;
+
+typedef struct {
+  char name[64], reason[128];
+  int matched, enabled;
+} AioVariantEvalItem;
+
+typedef struct {
+  int ok, count;
+  char matchedName[64], summary[160];
+  AioVariantEvalItem items[AIO_VARIANT_RES_MAX];
+} AioVariantsEvalResult;
+
+typedef struct {
+  char id[64], name[96], description[192], version[24], category[32];
+  char configJson[2048];
+  int hasConfig;
+} AioCommunityItem;
+
+typedef struct {
+  int ok, count;
+  char kind[32];
+  AioCommunityItem items[AIO_COMMUNITY_MAX];
+} AioCommunityList;
+
 int aio_url(const char *url, char *origem, size_t n);
 int aio_autorizacao(const char *manifesto, char *dst, size_t n);
 int aio_basic(const char *credentials, char *dst, size_t n);
@@ -56,11 +166,37 @@ int aio_manifesto(AioSnapshot *s, const char *json);
 void aio_configuracao(AioSnapshot *s, const char *json);
 void aio_resultados(AioSnapshot *s, const char *json);
 void aio_status(AioSnapshot *s, const char *json);
+int aio_status_catalog(const char *json, AioStatusCatalog *out);
+int aio_parse_catalogs(const char *json, AioRemoteCatalogList *out);
+int aio_parse_format_preview(const char *json, AioFormatPreview *out);
+int aio_parse_health_test(const char *json, AioHealthResult *out);
+int aio_parse_sync_resolve(const char *json, AioSyncResolveResult *out);
+int aio_parse_variants_eval(const char *json, AioVariantsEvalResult *out);
+int aio_parse_community_list(const char *json, AioCommunityList *out);
 void aio_legendas(AioSnapshot *s, const char *json);
 void aio_search(AioSnapshot *s, const char *json);
 void aio_capability(AioCapability *capability, int http);
 unsigned long long aio_identidade(const char *s);
 void aio_evidence(AioSnapshot *s, const char *entry, const char *end, int error, int search);
+typedef struct {
+  char origin[256];
+  char api_base[1024];
+  char config_id[256];
+  char variant[256];
+  int is_alias;
+  int is_embedded;
+  int has_subpath;
+} AioIdentidade;
+
+int aio_api_base(const char *url, char *base, size_t n);
+int aio_identidade_url(const char *url, AioIdentidade *out);
+int aio_url_mesma_origem(const char *a, const char *b);
+int aio_extrair_cookie_sessao(const char *headers, size_t headersLen, char *valueOut, size_t n);
+int aio_transporte_permite_edicao(void);
+int aio_user_create_body(const char *configJson, const char *password, char **outBody, size_t *outLen);
+int aio_session_response_valid(const char *json);
+int aio_user_created_info(const char *json, char *uuidOut, size_t nUuid);
+
 #ifdef NV_SHOT_HOOKS
 void aio_shot(const AioSnapshot *s);
 #endif

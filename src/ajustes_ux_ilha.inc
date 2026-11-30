@@ -1784,6 +1784,77 @@ static const char *ajSyncAddonsApoio(void) {
   if (sync_manual_addons_rodando()) return "Sincronizando…";
   return "Busca agora os addons da sua conta, sem esperar a volta automática.";
 }
+static void ajModalFundoFolha(GfxRect m, float raioPx) {
+  gfx_cor((GfxRect){ 0, 0, NV_VTELA_W, NV_VTELA_H }, 0, 0, 0, 0, 0.76f);
+  if (ajVid()) gfx_cor(m, raioPx / m.h, 0.055f, 0.060f, 0.075f, 0.90f);
+  ajIlha(m, raioPx, 1.0f, 1);
+}
+static void ajDesenharAddonFolha(int a) {
+  AddonSheetAcao ac[8];
+  int na = addonsui_folha_acoes(ac, 8), ff = addonsui_folha_foco(), i;
+  char kick[160], sub[200];
+  const char *st;
+  float lh = 84.0f, topo, base, alvo, y;
+  GfxRect m;
+  if (na <= 0) return;
+  if (ff < 0) ff = 0;
+  if (ff >= na) ff = na - 1;
+  m = (GfxRect){ 460.0f, 90.0f, 1000.0f, 276.0f + na * lh };
+  if (m.h > 880.0f) m.h = 880.0f;
+  ponteiro_camada();
+#ifdef NV_TOUCH_UI
+  ajToqueCamada();
+#endif
+  ajCentraModal(&m);
+  ajModalFundoFolha(m, 36.0f);
+  snprintf(kick, sizeof kick, "%s · %s", i18n("Fontes e addons"), i18n("Ações do add-on"));
+  st = addons_estado_texto(a);
+  snprintf(sub, sizeof sub, "%s%s%s", ajAddonFornece(a), st[0] ? " · " : "", st[0] ? st : "");
+  topo = ajCabecalhoFolha(m, kick, addons_nome(a), sub, 0.0f, 1.0f);
+  base = m.y + m.h - 96.0f;
+  alvo = ff * lh - (base - topo - 80.0f) * 0.5f;
+  if (alvo > na * lh - (base - topo)) alvo = na * lh - (base - topo);
+  if (alvo < 0.0f) alvo = 0.0f;
+  gfx_recorte(m.x, topo, m.w, base - topo);
+  y = topo - alvo;
+  for (i = 0; i < na; i++, y += lh) {
+    GfxRect r = { m.x + 18.0f, y, m.w - 36.0f, 80.0f };
+    int f = i == ff;
+    float yc = y + r.h * 0.5f, cw = 0.0f, tx = r.x + 22.0f + 48.0f + 16.0f, tw;
+    TxtLinha t, c;
+    float bh, ty;
+    if (y + r.h < topo || y > base) continue;
+    ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, base, addonsui_ponteiro, NULL, i, 2);
+    if (f) {
+      float ar, ag, ab;
+      ajFocoLinha(r, 22.0f, 1.0f, 1.0f);
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor(r, 22.0f / r.h, ar, ag, ab, 0.14f);
+    }
+    ajNeutro((GfxRect){ r.x + 22.0f, y + 16.0f, 48.0f, 48.0f }, 14.0f, 0.09f, 0.141f, 0.149f, 0.173f, 1.0f);
+    ajIcone(ac[i].icone ? ac[i].icone : "aj_puzzle", r.x + 22.0f + 12.0f, y + 16.0f + 12.0f, 24.0f, f ? 0.95f : 0.80f);
+    if (ac[i].pilula >= 0) cw = aj2PilulaEstado(-1, r.x + r.w - 22.0f, yc, ac[i].pilula, 1.0f) + 16.0f;
+    if (ac[i].chevron) {
+      aj2Chevron(r.x + r.w - 22.0f - cw, yc, f ? 0.70f : 0.32f);
+      cw += 34.0f;
+    }
+    tw = r.x + r.w - 22.0f - cw - tx - 12.0f;
+    t = txt_linha_corta(f ? TXT_V3_LN_B : TXT_AJ_ROTULO, ac[i].titulo, AJ_TX, tw);
+    c = txt_linha_corta(TXT_ILHA_GENERO, ac[i].apoio ? ac[i].apoio : "", AJ_TX, tw);
+    bh = t.h + (c.w > 0.0f ? 4.0f + c.h : 0.0f);
+    ty = yc - bh * 0.5f;
+    txt_desenhar_alpha(t, tx, ty, f ? 1.0f : 0.86f);
+    if (c.w > 0.0f) txt_desenhar_alpha(c, tx, ty + t.h + 4.0f, 0.55f);
+  }
+  gfx_sem_recorte();
+  { TxtLinha fechar = ajTxt(TXT_V2_SEG, "Fechar");
+    GfxRect botao = { m.x + m.w - fechar.w - 84.0f, m.y + m.h - 76.0f, fechar.w + 40.0f, 48.0f };
+    ajNeutro(botao, 24.0f, 0.10f, AJ_CHIP_SOL, 1.0f);
+    txt_desenhar_alpha(fechar, botao.x + 20.0f, botao.y + (botao.h - fechar.h) * 0.5f, 0.9f);
+    ponteiro_alvo(botao.x, botao.y, botao.w, botao.h, NULL, addonsui_folha_fechar, 0, 0); }
+  { AjDica d[2] = { { "OK", "Selecionar" }, { "Voltar", "Lista" } };
+    ajDicasLinha(d, 2, m.x + 44.0f, m.y + m.h - 66.0f, 1.0f); }
+}
 static void ajDesenharAddons(int foco) {
   static AjSubLinha L[131];
   int n = addons_n(), i, lig = 0, live = addonsui_ao_vivo();
@@ -1830,6 +1901,7 @@ static void ajDesenharAddons(int foco) {
       aj2Meta(i18n("Endereço"), host, ir.x, y, ir.w, 1);
     }
   } else ajSubInspetor(AJ_ADDONS, k, "Addons", i18n("Nenhum addon nesta conta."));
+  if (addonsui_folha_aberta()) ajDesenharAddonFolha(addonsui_folha_addon());
 }
 
 // PONTEIRO (#99) NAS FOLHAS "PERMITIDOS" E "ORDEM": a linha (e, na ordem, o

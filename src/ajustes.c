@@ -13369,6 +13369,7 @@ static const struct { float w, h; } AJ_FIL_FORMA[FIL_TIPO_N] = {
   { 864.0f, 486.0f },                    // HERÓI DIVIDIDO — o painel deitado do foco
   { NV_POSTER_G_W * 0.8f,  NV_POSTER_G_H * 0.8f },  // PÔSTER GRANDE menor (fil_tipo_fator)
   { NV_POSTER_G_W * 1.25f, NV_POSTER_G_H * 1.25f }, // PÔSTER GRANDE maior
+  { 278.0f, 372.0f },                    // RICO — x4az4V (Fluxo 01 · M6)
 };
 
 // Uma frase por forma. Diz o que a forma E e para que serve, nao como se chama.
@@ -13395,6 +13396,7 @@ static const char *aj_fil_forma_ajuda(int t) {
     case FIL_TIPO_REDONDA:  return i18n("Foto circular com o nome embaixo, para fileiras de pessoas.");
     case FIL_TIPO_HEROI:    return i18n("Um cartão único do tamanho da fileira, com fundo, selo, título e duas linhas — o banner entre fileiras do Apple TV.");
     case FIL_TIPO_HEROI_DIVIDIDO: return i18n("O título em foco aparece grande à esquerda, com arte, nota, sinopse e elenco; os cartazes da fileira correm à direita.");
+    case FIL_TIPO_RICO:     return i18n("Arte no topo e, embaixo, gênero e uma linha de sinopse.");
     case FIL_TIPO_POSTER_GRANDE: return i18n("Cartaz 3:4 grande com logo, gênero, classificação e duas linhas de sinopse na base, sobre um véu na cor predominante da arte.");
     default:                return i18n("O app escolhe pela fileira: retomada e coleções já têm forma própria.");
   }

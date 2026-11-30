@@ -1777,7 +1777,7 @@ static void cabecalhoCtx(float hx, float hy, float hw, const char *nome,
 }
 void ctx_menu_desenhar(GfxRect m, const char *nome, const char *meta, float metaA,
                        const CtxLinha *l, int n, const float *focoL, float linhasA,
-                       float a, PonteiroFn focar) {
+                       float a, PonteiroFn focar, PonteiroFn ativar) {
   int i;
   ilhaCtx(m, CTX_ILHA_RAIO, a);
   cabecalhoCtx(m.x + CTX_ILHA_PAD + 20.0f, m.y + CTX_ILHA_PAD + 12.0f,
@@ -1786,7 +1786,7 @@ void ctx_menu_desenhar(GfxRect m, const char *nome, const char *meta, float meta
     GfxRect r = { m.x + CTX_ILHA_PAD,
                   m.y + CTX_ILHA_PAD + CTX_CAB + CTX_GAP + (float)i * (CTX_LINHA + CTX_GAP),
                   m.w - CTX_ILHA_PAD * 2.0f, CTX_LINHA };
-    if (focar && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, NULL, i, 0);
+    if (focar && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, ativar, i, 0);
     linhaCtx(r, l[i].rot, l[i].icone, focoL ? focoL[i] : 0.0f, linhasA * a);
   }
 }

@@ -3408,7 +3408,7 @@ typedef struct {
 typedef struct {
   PedidoExtra *pai;
   OrigemExtra f;
-  Stream *l; int n, indice;
+  Stream *l; int n, indice; _Atomic int avisos;
   // Callbacks de scrapers distintos escrevem linhas distintas; a leitura
   // final acontece so depois de a origem terminar e juntar seus workers.
   char chaves[ADD_EXTRA_MAX][FONTEFALHA_CHAVE];
@@ -3422,6 +3422,7 @@ static void avisoExtra(void *u, int k, const char *nome, const char *id,
   UmaOrigem *o = u;
   PedidoExtra *p = o->pai;
   if (cancelaExtra(p)) return;
+  atomic_fetch_add(&o->avisos, 1);
   if (fontes && n > 0 && k >= 0 && k < ADD_EXTRA_MAX) {
     const Stream *s = fontes;
     if (s->addonChave[0]) snprintf(o->chaves[k], sizeof o->chaves[k], "%s", s->addonChave);
@@ -3457,9 +3458,9 @@ static void *fioUmaOrigem(void *u) {
         if (!strcmp(o->l[i].addonChave, o->chaves[k])) { ordem = k; break; }
     o->l[i].addonOrdem = ADD_MAX + ordem;
   }
-  // ponytail: zero tambem pode ser falha sem callbacks (Plex/TMDB).
-  // Nao cachear ate as origens distinguirem falha de resposta vazia.
-  if (o->n <= 0) atomic_store(&o->pai->incompleta, 1);
+  // 0 com aviso completo (2) significa resposta valida sem fontes (ex.: sem copia no servidor).
+  // Retorno < 0, lista ausente ou retorno 0 sem nenhum callback (falha silenciosa) tornam incompleta.
+  if (o->n < 0 || (o->n > 0 && !o->l) || (!o->l && atomic_load(&o->avisos) == 0)) atomic_store(&o->pai->incompleta, 1);
   return NULL;
 }
 static void *fioExtra(void *u) {
@@ -3947,7 +3948,7 @@ typedef struct {
   ConsultaCapturada *pai;
   const OrigemCapturada *origem;
   Stream *fontes;
-  int n;
+  int n; _Atomic int avisos;
   _Atomic int pendentes, incompleta;
   char chaves[ADD_EXTRA_MAX][FONTEFALHA_CHAVE];
 } ResultadoExtraCapturado;
@@ -3960,6 +3961,7 @@ static void avisoExtraCapturado(void *u, int k, const char *nome, const char *id
                                 int estado, const void *fontes, int n) {
   ResultadoExtraCapturado *o = u;
   (void)nome; (void)id;
+  atomic_fetch_add(&o->avisos, 1);
   if (fontes && n > 0 && k >= 0 && k < ADD_EXTRA_MAX) {
     const Stream *s = fontes;
     if (s->addonChave[0]) snprintf(o->chaves[k], sizeof o->chaves[k], "%s", s->addonChave);
@@ -3977,8 +3979,11 @@ static void *fioExtraCapturado(void *u) {
                                 cancelaConsultaCapturada, o->pai,
                                 avisoExtraCapturado, o, &o->fontes);
   debrid_contexto_sair();
-  if (o->n < 0 || (o->n > 0 && !o->fontes) || atomic_load(&o->pendentes) ||
-      cancelaConsultaCapturada(o->pai)) atomic_store(&o->incompleta, 1);
+  // Uma consulta extra que volta vazia e sem avisos e legimita (o provedor nao
+  // tem fontes extras para o titulo); nao marca incompleta, senao derruba a
+  // busca VOD inteira na guarda de extraIncompleta.
+  if (o->n < 0 || (o->n > 0 && !o->fontes) ||
+      atomic_load(&o->pendentes) || cancelaConsultaCapturada(o->pai)) atomic_store(&o->incompleta, 1);
   for (int i = 0; o->fontes && i < o->n; i++) {
     int ordem = o->origem->ordem;
     fonteExtraCarimbar(&o->fontes[i], 1, ordem);

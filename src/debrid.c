@@ -255,6 +255,7 @@ static int semPlanoMarcar(int q, int status, int http) {
   return mudou;
 }
 static const char *chaveDoFio(int q) {
+  if (!atomic_load(&habilitado)) return "";
   const DebridContexto *c = contextoDoFio();
   return c && q >= 0 && q < SN ? c->chave[q] : "";
 }
@@ -405,9 +406,9 @@ const char *debrid_chave_mascarada(const char *servico, char *dst, unsigned n) {
 // As origens das APIs dos servicos com chave que PODEM resolver, para aquecer.c.
 // Sem caminho, sem chave: so "https://host".
 int debrid_origens(const char **o, int max) {
-  if(!atomic_load(&habilitado))return 0;
   static const char *const API[SN] = { "https://api.real-debrid.com", "https://api.torbox.app",
                                        "https://www.premiumize.me", "https://api.alldebrid.com" };
+  if (!atomic_load(&habilitado)) return 0;
   const DebridContexto *c = contextoDoFio();
   int q, k = 0;
   pthread_mutex_lock(&chaveTrava);
@@ -418,7 +419,7 @@ int debrid_origens(const char **o, int max) {
   return k;
 }
 int debrid_ativo(void) {
-  if(!atomic_load(&habilitado))return 0;
+  if (!atomic_load(&habilitado)) return 0;
   const DebridContexto *c = contextoDoFio();
   int q, r = 0;
   pthread_mutex_lock(&chaveTrava);
@@ -474,6 +475,7 @@ int debrid_recusa(char *dst, unsigned n) {
 int debrid_fora_de_cache(void) { return atomic_load(&foraCache); }
 
 int debrid_sem_plano(void) {
+  if (!atomic_load(&habilitado)) return 0;
   const DebridContexto *c = contextoDoFio();
   int q, m = 0;
   pthread_mutex_lock(&chaveTrava);
@@ -491,7 +493,7 @@ const char *debrid_sem_plano_frase(int mascara) {
   int rd = (mascara & (1 << SRD)) != 0, ad = (mascara & (1 << SAD)) != 0;
   for (int q = 0; q < SN; q++)
     if (q != SAD && (mascara & (1 << q)) && atomic_load(&semPlano[q]) == 2)
-      return "Chave de debrid recusada — confira em Ajustes > Integrações > Debrid";
+      return "Chave de debrid recusada — confira em Ajustes › Fontes e addons › Debrid";
   pthread_mutex_lock(&contaMutex);
   int vencida = 0;
   for (int q = 0; q < SN; q++)
@@ -506,7 +508,7 @@ const char *debrid_sem_plano_frase(int mascara) {
   // semPlano == 2 e a chave RECUSADA (AUTH_BAD_APIKEY), nao o plano: a
   // pessoa age em lugares diferentes (trocar a chave x assinar).
   if (ad) return atomic_load(&semPlano[SAD]) == 2
-      ? "Sua chave do AllDebrid foi recusada — confira em Ajustes > Integrações > Debrid"
+      ? "Sua chave do AllDebrid foi recusada — confira em Ajustes › Fontes e addons › Debrid"
       : "Sua conta AllDebrid não é premium — as fontes torrent do AllDebrid ficam de fora";
   return NULL;
 }
@@ -525,6 +527,7 @@ const char *debrid_sem_plano_nome(int mascara) {
 
 int debrid_sem_plano_novo(void) {
   int q, m = 0;
+  if (!atomic_load(&habilitado)) return 0;
   pthread_mutex_lock(&chaveTrava);
   for (q = 0; q < SN; q++) {
     int zero = 0;
@@ -1719,6 +1722,12 @@ static int testarAllDebrid(char *msg, unsigned n, char *data, unsigned nd) {
 }
 
 int debrid_testar_alldebrid(char *msg, unsigned n, char *data, unsigned nd) {
+  if (msg && n) msg[0] = 0;
+  if (data && nd) data[0] = 0;
+  if (!atomic_load(&habilitado)) {
+    if (msg && n) snprintf(msg, n, "Debrid desligado nesta TV");
+    return 0;
+  }
   DebridContexto c;
   int abriu = contextoAbrir(&c);
   int r = testarAllDebrid(msg, n, data, nd);
@@ -1733,6 +1742,10 @@ int debrid_testar_conta(int q, char *msg, unsigned n, char *data, unsigned nd) {
   time_t agora = time(NULL), ate = 0;
   if (msg && n) msg[0] = 0;
   if (data && nd) data[0] = 0;
+  if (!atomic_load(&habilitado)) {
+    if (msg && n) snprintf(msg, n, "Debrid desligado nesta TV");
+    return 0;
+  }
   if (q == SAD) return debrid_testar_alldebrid(msg, n, data, nd);
   if (q < 0 || q >= SN) return 0;
   pthread_mutex_lock(&consultaMutex);
@@ -2005,6 +2018,7 @@ static int contaEntrar(DebridContexto *c);
 static void contaSair(int aberto);
 static int tbChaveSessao(char *dst, size_t n, uint64_t *sess) {
   int ok;
+  if (!atomic_load(&habilitado)) { if (dst && n) dst[0] = 0; return 0; }
   pthread_mutex_lock(&chaveTrava);
   snprintf(dst, n, "%s", chave[STB]);
   ok = dst[0] != 0;
