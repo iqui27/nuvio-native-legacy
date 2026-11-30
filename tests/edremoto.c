@@ -131,6 +131,7 @@ int main(void) {
     edremoto_encerrar();
     assert(edremoto_ativo() == 0);
     assert(edremoto_pendentes() == pendentesAntes);
+    assert(edremoto_obter_pendencia("ch1", &ed) == 1 && !strcmp(ed.nome, "Pendente"));
     assert(edremoto_resgatar_codigo(c1) == 0);
 
     // Simulate restart: reload from disk

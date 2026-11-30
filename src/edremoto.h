@@ -27,6 +27,7 @@ int  edremoto_descartar(void);
 int  edremoto_pendentes(void);
 
 int  edremoto_obter_edicao(const char *canalId, EdremotoCanalEdicao *out);
+int  edremoto_obter_pendencia(const char *canalId, EdremotoCanalEdicao *out);
 int  edremoto_listar_edicoes(EdremotoCanalEdicao *out, int max);
 int  edremoto_ordem(char ids[][96], int max);
 int  edremoto_embelezar_nome(const char *orig, char *dst, size_t n);

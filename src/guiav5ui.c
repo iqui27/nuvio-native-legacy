@@ -4130,7 +4130,7 @@ static void gv_edremoto_abrir(void){
   for(int i=0;added<48&&guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
     const char *id,*nome;
     if(!guia_canal_campos(i,&id,&nome,NULL,NULL,NULL)||!id||!id[0])continue;
-    EdremotoCanalEdicao ed;int has_ed=edremoto_obter_edicao(id,&ed);
+    EdremotoCanalEdicao ed;int has_ed=edremoto_obter_pendencia(id,&ed)||edremoto_obter_edicao(id,&ed);
     const char *cur=(has_ed&&ed.nome[0])?ed.nome:nome;
     char eid[256],enome[320];
     gv_json_esc(eid,sizeof eid,id);

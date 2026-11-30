@@ -663,6 +663,18 @@ void edremoto_encerrar(void) {
   salvarSessao();
 }
 
+int edremoto_obter_pendencia(const char *canalId, EdremotoCanalEdicao *out) {
+  carregarEstado();
+  if (!temStage || !canalId || !canalId[0]) return 0;
+  for (int i = 0; i < stageN; i++) {
+    if (!strcmp(stageLista[i].id, canalId)) {
+      if (out) *out = stageLista[i];
+      return 1;
+    }
+  }
+  return 0;
+}
+
 int edremoto_obter_edicao(const char *canalId, EdremotoCanalEdicao *out) {
   carregarEstado();
   if (!canalId || !canalId[0]) return 0;
