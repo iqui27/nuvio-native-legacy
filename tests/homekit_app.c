@@ -135,6 +135,62 @@ static void colecoesHomonimas(void) {
   puts("homekit_app: ocultacao e fixacao acompanham fontes das colecoes legadas homonimas");
 }
 
+static void colecoesComIdPasta(void) {
+  const char *primeira = "collection_kit_home_0", *segunda = "collection_kit_home_1";
+  const char *json = "[" COLECAO_LEGADA(PASTA("weekly", "Uma", "42")) ","
+                         COLECAO_LEGADA(PASTA("archive", "Uma", "42")) "]";
+  const char *invertido = "[" COLECAO_LEGADA(PASTA("archive", "Uma", "42")) ","
+                              COLECAO_LEGADA(PASTA("weekly", "Uma", "42")) "]";
+  assert(homekit_aplicar_json(json) == HK_OK);
+  fil_registrar(primeira, "Alfa", "", "", -1);
+  fil_remover(homefil_indice(primeira));
+  assert(cf_alternar(col_folder(1)));
+  assert(fil_oculta(primeira) && !fil_oculta(segunda) && cf_fixada("kit_1_1"));
+
+  assert(homekit_aplicar_json(json) == HK_OK);
+  assert(fil_oculta(primeira) && !fil_oculta(segunda));
+  assert(!cf_fixada("kit_0_0") && cf_fixada("kit_1_1"));
+
+  assert(homekit_aplicar_json(invertido) == HK_OK);
+  assert(!fil_oculta(primeira) && fil_oculta(segunda));
+  assert(cf_fixada("kit_0_0") && !cf_fixada("kit_1_1"));
+  puts("homekit_app: preferencias seguem os IDs de pasta das colecoes homonimas");
+}
+
+static void colecoesComIdPastaMisto(void) {
+  const char *primeira = "collection_kit_home_0", *segunda = "collection_kit_home_1";
+  const char *json = "[" COLECAO_LEGADA(PASTA("weekly", "Uma", "42")) ","
+                         COLECAO_LEGADA(PASTA("", "Uma", "42")) "]";
+  assert(homekit_aplicar_json(json) == HK_OK);
+  fil_registrar(primeira, "Alfa", "", "", -1);
+  fil_registrar(segunda, "Alfa", "", "", -1);
+  fil_remover(homefil_indice(primeira));
+  fil_remover(homefil_indice(segunda));
+  assert(cf_alternar(col_folder(0)));
+  assert(cf_alternar(col_folder(1)));
+  assert(fil_oculta(primeira) && fil_oculta(segunda));
+  assert(cf_fixada("kit_0_0") && cf_fixada("kit_1_1"));
+
+  assert(homekit_aplicar_json(json) == HK_OK);
+  assert(fil_oculta(primeira) && fil_oculta(segunda));
+  assert(cf_fixada("kit_0_0") && cf_fixada("kit_1_1"));
+  puts("homekit_app: reimportacao preserva preferencias de colecoes com e sem ID de pasta");
+}
+
+static void colecoesAmbiguas(void) {
+  const char *primeira = "collection_kit_home_0", *segunda = "collection_kit_home_1";
+  const char *json = "[" COLECAO_LEGADA(LEGADO("Uma", "42")) ","
+                         COLECAO_LEGADA(LEGADO("Uma", "42")) "]";
+  assert(homekit_aplicar_json(json) == HK_OK);
+  fil_registrar(primeira, "Alfa", "", "", -1);
+  fil_remover(homefil_indice(primeira));
+  assert(fil_oculta(primeira) && !fil_oculta(segunda));
+
+  assert(homekit_aplicar_json(json) == HK_OK);
+  assert(!fil_oculta(primeira) && !fil_oculta(segunda));
+  puts("homekit_app: colecoes sem IDs e com o mesmo conteudo continuam ambiguas");
+}
+
 static void falhaAoGravar(void) {
   char tmp[600];
   assert(homekit_aplicar_json("[" ALFA "," BETA "]") == HK_OK);
@@ -250,6 +306,9 @@ int main(int argc, char **argv) {
   if (argc == 2 && !strcmp(argv[1], "preferencias")) preferencias();
   else if (argc == 2 && !strcmp(argv[1], "id-explicito")) idExplicito();
   else if (argc == 2 && !strcmp(argv[1], "homonimas")) colecoesHomonimas();
+  else if (argc == 2 && !strcmp(argv[1], "ids-pastas")) colecoesComIdPasta();
+  else if (argc == 2 && !strcmp(argv[1], "ids-pastas-mistos")) colecoesComIdPastaMisto();
+  else if (argc == 2 && !strcmp(argv[1], "ambiguas")) colecoesAmbiguas();
   else if (argc == 2 && !strcmp(argv[1], "gravar")) falhaAoGravar();
   else if (argc == 2 && !strcmp(argv[1], "capacidade")) capacidade();
   else if (argc == 2 && !strcmp(argv[1], "concorrencia")) concorrencia();

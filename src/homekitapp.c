@@ -91,7 +91,24 @@ typedef struct {
   const char *id, *titulo, *chave;
   const ColFolder *pastas;
   int nPastas;
+  const HkKit *kit;
+  int inicio, ehGrupo;
 } HkLinha;
+
+static int idCompativel(const char *a, const char *b) {
+  return !a[0] || !b[0] || !strcmp(a, b);
+}
+
+static int compartilhaIdPasta(const HkLinha *a, const HkLinha *b) {
+  if (!a->ehGrupo || !b->ehGrupo) return 0;
+  for (int i = 0; i < a->nPastas; i++) {
+    const char *idA = a->kit->idPasta[a->inicio + i];
+    if (!idA[0]) continue;
+    for (int j = 0; j < b->nPastas; j++)
+      if (!strcmp(idA, b->kit->idPasta[b->inicio + j])) return 1;
+  }
+  return 0;
+}
 
 static int mesmasFontes(const ColFolder *a, const ColFolder *b) {
   if (a->nSources <= 0 || a->nSources != b->nSources) return 0;
@@ -112,7 +129,8 @@ static int mesmoConteudo(const HkLinha *a, const HkLinha *b, int comTituloPasta)
   if (a->nPastas <= 0 || a->nPastas != b->nPastas) return 0;
   if (comTituloPasta) {
     for (int i = 0; i < a->nPastas; i++)
-      if (strcmp(a->pastas[i].title, b->pastas[i].title) ||
+      if (!idCompativel(a->kit->idPasta[a->inicio + i], b->kit->idPasta[b->inicio + i]) ||
+          strcmp(a->pastas[i].title, b->pastas[i].title) ||
           !mesmasFontes(&a->pastas[i], &b->pastas[i])) return 0;
     return 1;
   }
@@ -120,22 +138,21 @@ static int mesmoConteudo(const HkLinha *a, const HkLinha *b, int comTituloPasta)
   for (int i = 0; i < a->nPastas; i++) {
     int j;
     for (j = 0; j < b->nPastas; j++)
-      if (!usadas[j] && mesmasFontes(&a->pastas[i], &b->pastas[j])) break;
+      if (!usadas[j] &&
+          idCompativel(a->kit->idPasta[a->inicio + i], b->kit->idPasta[b->inicio + j]) &&
+          mesmasFontes(&a->pastas[i], &b->pastas[j])) break;
     if (j == b->nPastas) return 0;
     usadas[j] = 1;
   }
   return 1;
 }
 
-static int idsCompativeis(const HkLinha *a, const HkLinha *b) {
-  return !a->id[0] || !b->id[0] || !strcmp(a->id, b->id);
-}
-
-enum { PAREAR_ID, PAREAR_CONTEUDO, PAREAR_FONTES, PAREAR_TITULO, PAREAR_SO_FONTES };
+enum { PAREAR_ID, PAREAR_IDS_PASTAS, PAREAR_CONTEUDO, PAREAR_FONTES, PAREAR_TITULO, PAREAR_SO_FONTES };
 
 static int mesmoCriterio(const HkLinha *a, const HkLinha *b, int passe) {
   if (passe == PAREAR_ID) return a->id[0] && !strcmp(a->id, b->id);
-  if (!idsCompativeis(a, b)) return 0;
+  if (!idCompativel(a->id, b->id)) return 0;
+  if (passe == PAREAR_IDS_PASTAS) return compartilhaIdPasta(a, b);
   if (passe == PAREAR_SO_FONTES) return mesmoConteudo(a, b, 0);
   if (strcmp(a->titulo, b->titulo)) return 0;
   return passe == PAREAR_TITULO || mesmoConteudo(a, b, passe == PAREAR_CONTEUDO);
@@ -169,14 +186,15 @@ static void linhasGrupos(const HkKit *k, HkLinha *linhas) {
     int g = k->grupoDe[i], inicio = i++;
     while (i < k->nPastas && k->grupoDe[i] == g) i++;
     linhas[g] = (HkLinha){ k->idGrupo[g], p->group,
-                         p->groupId + sizeof HK_GRUPO_PREFIXO - 1, p, i - inicio };
+                         p->groupId + sizeof HK_GRUPO_PREFIXO - 1, p, i - inicio, k, inicio, 1 };
   }
 }
 
 static void linhasPastas(const HkKit *k, const HkLinha *grupo, HkLinha *linhas) {
   for (int i = 0; i < grupo->nPastas; i++) {
     const ColFolder *p = &grupo->pastas[i];
-    linhas[i] = (HkLinha){ k->idPasta[p - k->pastas], p->title, p->id + sizeof "kit_" - 1, p, 1 };
+    int inicio = (int)(p - k->pastas);
+    linhas[i] = (HkLinha){ k->idPasta[inicio], p->title, p->id + sizeof "kit_" - 1, p, 1, k, inicio, 0 };
   }
 }
 
