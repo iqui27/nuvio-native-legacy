@@ -79,6 +79,15 @@ int main(void) {
     char *name = strstr(f.rotulo, "Director - Commentary");
     assert(name && !strstr(name + strlen("Director - Commentary"), "Director - Commentary"));
   }
+  /* Manual memory strips the file-specific title suffix: codec-like names
+   * must not make the next episode prefer whichever track owns those words. */
+  { char mem[112];
+    nv_rotulo_sem_nome_anexado(mem, sizeof mem,
+      "English  \xc2\xb7  DTS-HD MA 5.1 \xc2\xb7 DTS-HD MA 7.1", "DTS-HD MA 7.1");
+    assert(!strcmp(mem, "English  \xc2\xb7  DTS-HD MA 5.1"));
+    nv_rotulo_sem_nome_anexado(mem, sizeof mem,
+      "English  \xc2\xb7  DTS-HD MA 5.1", "DTS-HD MA 7.1");
+    assert(!strcmp(mem, "English  \xc2\xb7  DTS-HD MA 5.1")); }
   /* The TV left one DTS row out: which of two identical file tracks it is
    * can't be told, so its label stays plain (never guess). */
   { NvAudioMkvTrack amb[2] = { {2, 6, "A_DTS", "en", "x", 3}, {3, 6, "A_DTS", "en", "x", 1} };

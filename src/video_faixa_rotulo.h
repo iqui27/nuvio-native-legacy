@@ -62,6 +62,26 @@ static inline void nv_rotulo_limpar_nome(const char *src, char *out, size_t n) {
   out[k] = 0;
 }
 
+/* The menu line can carry the file track title appended after the normal
+ * language/codec label (video_audio_mkv.h). That title is useful on screen but
+ * file-specific: remembering it makes the next scan prefer whichever track now
+ * carries the same codec words. Strip a trailing title for manual audio memory. */
+static inline void nv_rotulo_sem_nome_anexado(char *out, size_t n, const char *rotulo, const char *nome) {
+  char limpo[128];
+  size_t r, l;
+  if (!out || !n) return;
+  snprintf(out, n, "%s", rotulo ? rotulo : "");
+  nv_rotulo_limpar_nome(nome, limpo, sizeof limpo);
+  r = strlen(out); l = strlen(limpo);
+  if (!l || r <= l || strcmp(out + r - l, limpo)) return;
+  r -= l;
+  while (r && out[r - 1] == ' ') r--;
+  if (r >= 2 && (unsigned char)out[r - 2] == 0xc2 && (unsigned char)out[r - 1] == 0xb7) r -= 2;
+  while (r && out[r - 1] == ' ') r--;
+  out[r] = 0;
+}
+
+
 static inline void nv_rotulo_faixa(char *out, size_t n, const char *titulo,
                                    const char *idioma_nome, const char *sub) {
   char nome[160];

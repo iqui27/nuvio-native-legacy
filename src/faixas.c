@@ -6,6 +6,7 @@
 #include "idioma.h"
 #include "player.h"
 #include "video.h"
+#include "video_faixa_rotulo.h"
 #include "xtream.h"
 #include "addons.h"
 #include "gfx.h"
@@ -1254,9 +1255,16 @@ static void escolherAudioLembrando(int i) {
   // nos outros episodios: gravada no perfil (audiomemoria.h), com o numero
   // dela para a mesma release (bingeGroup).
   { const VideoFaixa *f = video_audio(i);
-    if (f && !player_id_canal()[0])
-      audioesc_lembrar_faixa(f->idioma, f->codec, f->rotulo, f->canais,
-                            video_audio_numero_memoria(f)); }
+    if (f && !player_id_canal()[0]) {
+      char rotuloMemoria[sizeof f->rotulo];
+      // O sufixo com o nome do arquivo ajuda a escolher na hora, mas nao
+      // identifica a faixa no episodio seguinte; a memoria fica com o rotulo
+      // canonico (idioma/codec/canais) para nao casar com a faixa errada.
+      nv_rotulo_sem_nome_anexado(rotuloMemoria, sizeof rotuloMemoria, f->rotulo, f->nome);
+      audioesc_lembrar_faixa(f->idioma, f->codec, rotuloMemoria, f->canais,
+                            video_audio_numero_memoria(f));
+    }
+  }
   video_escolher_audio(i);
 }
 
