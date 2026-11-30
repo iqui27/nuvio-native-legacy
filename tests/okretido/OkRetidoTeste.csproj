@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- tests/okretido.sh copia este projeto, ../../tizen-tpk/OkRetido.cs e
+       Teste.cs para uma pasta temporaria e roda la (nada de bin/obj no repo). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="OkRetido.cs" />
+    <Compile Include="Teste.cs" />
+  </ItemGroup>
+</Project>

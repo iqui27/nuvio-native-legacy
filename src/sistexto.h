@@ -52,7 +52,7 @@ enum { ST_DONO_NENHUM = 0, ST_SPOT, ST_BUSCA, ST_TECLADO };
 // O que esta aberto agora.
 enum { ST_PARADO = 0, ST_DIGITANDO, ST_PERMISSAO, ST_OUVINDO, ST_VOZ_SISTEMA };
 // Retorno de st_ler.
-enum { ST_NADA = 0, ST_TEXTO, ST_FIM, ST_CANCELOU, ST_PEDE_TECLADO };
+enum { ST_NADA = 0, ST_TEXTO, ST_FIM, ST_CANCELOU, ST_PEDE_TECLADO, ST_FECHOU_IME };
 
 int   st_ime_disponivel(void);
 int   st_voz_disponivel(void);
@@ -82,6 +82,10 @@ void  st_ime_tipo(int tipo);
 // 1 = um campo de SENHA pode abrir o teclado do sistema (o host do .tpk sabe pôr o
 // teclado da Samsung em modo senha, sem previsão). 0 = a senha fica na grade do app.
 int   st_ime_senha_ok(void);
+int   st_ime_falhou(void);
+#ifdef AJUSTES_TESTE
+void  st_teste_ime_senha(int seguro);
+#endif
 // Comeca o ditado (permissao, reconhecedor do app, ou os degraus de reserva).
 void  st_voz_teclado_inicial(const char *texto);
 int   st_voz_iniciar(int dono);
@@ -104,6 +108,8 @@ int   st_ler(int dono, char *dst, size_t n);
 // recebido de uma ausencia de texto, inclusive quando Voltar chega no mesmo
 // lote. O dono decide se conserva esse valor; fechar nao conclui a entrada.
 int   st_ler_valor(int dono, char *dst, size_t n, int *valorRecebido);
+// Igual a st_ler_valor, com ST_FECHOU_IME quando o host so sinaliza fechamento.
+int   st_ler_credencial(int dono, char *dst, size_t n, int *valorRecebido);
 
 // Primeira coisa no laco de eventos de quem tem o campo: 1 = o evento era do
 // texto do sistema (o aviso de valor/fim de entrada_texto.h, ou TEXTINPUT,

@@ -5,6 +5,11 @@
 #   bash tests/wgt_voz.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if ! pkg-config --exists sdl2 2>/dev/null && ! command -v sdl2-config >/dev/null &&
+   [[ -z ${NUVIO_SEM_DOCKER:-} ]] && command -v docker >/dev/null; then
+  exec docker run --rm -v "$PWD":/work -w /work --user "$(id -u):$(id -g)" \
+    -e NUVIO_SEM_DOCKER=1 -e SANITIZE nuvio-build:2.1 bash tests/wgt_voz.sh
+fi
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-wgt-voz-XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 read -r -a SDL_FLAGS <<< "$(pkg-config --cflags --libs sdl2 2>/dev/null || sdl2-config --cflags --libs)"

@@ -1747,6 +1747,22 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  c=mix(c,vec3(8.0,8.0,10.0)/255.0,shade);\n"
   "  gl_FragColor=nv_dither(c,uCor.a);\n"
   "}\n",
+  // GFX_VINHETA — see gfx.h.
+  [GFX_VINHETA] =
+  "void main(){\n"
+  "  float r=length((vUv-0.5)*2.0);\n"
+  "  float t=clamp((r-uPar.x)/max(uPar.y-uPar.x,0.001),0.0,1.0);\n"
+  "  gl_FragColor=nv_dither(uCor.rgb,t*uCor.a);\n"
+  "}\n",
+  // GFX_TELA_ARTE — see gfx.h.
+  [GFX_TELA_ARTE] =
+  "void main(){\n"
+  "  float m=bordaR(vUv,uRaio,uAspect);\n"
+  "  vec2 s=vec2(vAmb.x,1.0-vAmb.y);\n"
+  "  float ra=uPar.x/max(uTexAsp,0.01);\n"
+  "  if(ra>1.0) s.y=(s.y-0.5)/ra+0.5; else s.x=(s.x-0.5)*ra+0.5;\n"
+  "  gl_FragColor=nv_dither(texture2D(uTex,clamp(s,0.0,1.0)).rgb,uCor.a*m);\n"
+  "}\n",
   // GFX_GRAD4 — degrade linear do Pencil: ate 4 paradas RGBA em uG4c0..3 nas
   // posicoes uG4p (crescentes; as nao usadas repetem a ultima). uPar.x > 0.5 =
   // horizontal (rotation 270), senao vertical (180). Interpolacao em RGBA nao
@@ -1885,6 +1901,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,0}, {0,0}, {0,0},   /* GFX_COPIA_EASU, GFX_COPIA_LANCZOS, GFX_RCAS */
   {0,0},   /* GFX_HDR_OUTPUT */
   {0,0},   /* GFX_FILMO_FUNDO */
+  {0,0},   /* GFX_VINHETA — procedural */
+  {1,0},   /* GFX_TELA_ARTE — cantos do recorte */
   {1,0},   /* GFX_GRAD4 — SDF dos cantos */
   {0,0},   /* GFX_SOMBRA_CX — forma fechada propria */
   {0,0},   /* GFX_BRILHO — elipse propria */

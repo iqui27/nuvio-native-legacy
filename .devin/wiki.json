@@ -1,0 +1,60 @@
+{
+  "repo_notes": [
+    {
+      "content": "Nuvio Legacy is a C99/SDL2 cross-platform streaming client (Smart TVs, Desktop, and Mobile). Primary active release integration happens on branch `integracao/2.1`, while `master` is the GitHub default branch holding legacy 2.0.x plus shared repository tooling/config. Never link `-lcurl` in LG webOS ARM builds (`src/rede.c` resolves `libcurl` dynamically via `dlopen`). Respect `#ifdef NV_TPK`, `NV_TPK40`, `NV_WEBOS`, and `NV_TOUCH_UI` guards across platform code. All UI text uses `i18n()` with 29 language headers (`src/idioma_tab.h` and `src/idioma_*.h`).",
+      "author": "Maintainer"
+    }
+  ],
+  "pages": [
+    {
+      "title": "Nuvio Legacy Architecture Overview",
+      "purpose": "Explain the top-level C99/SDL2 application lifecycle (`src/app.c`, `src/arranque.c`, `src/dados.c`), active branch strategy (`master` vs `integracao/2.1`), and module boundaries under `src/` and `tools/`.",
+      "parent": null
+    },
+    {
+      "title": "Multi-Platform Builds and Isolation Guards",
+      "purpose": "Document target platforms and build scripts (`tools/tizen.sh`, `tools/tpk.sh`, `tools/arm.sh`, `tools/android.sh`, `tools/ios.sh`, `tools/mac.sh`, `tools/windows.sh`, `tools/linux.sh`), compile guards (`NV_TPK`, `NV_TPK40`, `NV_WEBOS`, `NV_TOUCH_UI`), and webOS `dlopen` `libcurl` constraints.",
+      "parent": "Nuvio Legacy Architecture Overview"
+    },
+    {
+      "title": "Rendering, Design Tokens, and Accent System",
+      "purpose": "Cover SDL2 rendering (`src/gfx.c`, `src/text.c`, `src/anim.h`, `src/revela.h`, `src/botoes.c`, `src/central.c`), Glass/motion primitives, adaptive accent contrast (`uAcento` / `ajustes_acento`), and Pencil design tokens (`NV_*` macros).",
+      "parent": "Nuvio Legacy Architecture Overview"
+    },
+    {
+      "title": "Onboarding, Authentication, Keyboard, and Profiles",
+      "purpose": "Document boot/onboarding (`src/comecar.c`, `src/comecarregra.c`), QR/remote pairing and email login (`src/login.c`, `src/sessao.c`, `src/qr.c`, `src/parear.c`), on-screen keyboard (`src/teclado.c`), and profile/PIN flows (`src/perfilsel.c`, `src/perfisedit.c`, `src/perfis.c`).",
+      "parent": "Nuvio Legacy Architecture Overview"
+    },
+    {
+      "title": "Home, Catalogs, Library, Search, and Collections",
+      "purpose": "Explain Home shelves and Continue Watching (`src/home.c`, `src/homefil.c`, `src/homekit.c`, `src/continuar.c`, `src/tvhome.c`), Library and Vertudo (`src/biblioteca.c`, `src/vertudo.c`), search (`src/busca.c`), collections (`src/colecoes.c`), and detail/episodes (`src/episodios.c`, `src/faroldetalhe.c`).",
+      "parent": "Nuvio Legacy Architecture Overview"
+    },
+    {
+      "title": "Settings Architecture (`src/ajustes*.inc`)",
+      "purpose": "Document the modular Settings subsystem built around `src/ajustes.c` and its included `.inc` slices (`src/ajustes_tri_desenho.inc`, `src/ajustes_ux_*.inc`, `src/ajustes_presets.inc`, `src/ajustes_sync.inc`), including parental locks, desktop/device options, and accent customization.",
+      "parent": "Nuvio Legacy Architecture Overview"
+    },
+    {
+      "title": "Player, Subtitles, and Live TV Guide",
+      "purpose": "Cover video playback backends (`src/player.c`, `src/video.c`, `src/video_mpv.c`, `src/video_android.c`, `src/video_tizen.c`, `src/video_tpk.c`), ASS/SRT subtitles (`src/legenda.c`, `src/legenda2.c`, `src/assfios.c`), and Live TV / EPG / Xtream (`src/guia.c`, `src/guiav5.c`, `src/aovivo.c`, `src/xtream.c`, `src/xmltv.c`).",
+      "parent": "Nuvio Legacy Architecture Overview"
+    },
+    {
+      "title": "Networking, Addons, Trakt, and Cloud Sync",
+      "purpose": "Document HTTP networking (`src/rede.c`), Stremio/AIOStreams addons (`src/addons.c`, `src/aiostreams.c`), Trakt integration (`src/trakt.c`, `src/traktauth.c`, `src/traktscrobble.c`), and cloud watch-state synchronization (`src/autosync.c`, `src/watchstate.c`, `src/visto.c`).",
+      "parent": "Nuvio Legacy Architecture Overview"
+    },
+    {
+      "title": "29-Language Internationalization Pipeline",
+      "purpose": "Explain `i18n()` key lookup across `src/idioma_tab.h` and the 29 language tables (`src/idioma_*.h`), plus automated validation via `tools/idiomas.py` and `tools/varredura-i18n.py`.",
+      "parent": null
+    },
+    {
+      "title": "Automated Tests and PR Integration Gates",
+      "purpose": "Document headless C/SDL2 test suites (`tests/*.sh`), local macOS build (`tools/build-local.sh`), and `tools/run-gates.py` portable/macOS gates (`REVIEW.md`, `.devin/rules/integracao-21.md`).",
+      "parent": null
+    }
+  ]
+}

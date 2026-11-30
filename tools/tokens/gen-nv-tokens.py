@@ -10,7 +10,6 @@ Uso: python3 tools/tokens/gen-nv-tokens.py [--check]
 """
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -91,10 +90,13 @@ def build(vars_):
 
 
 def collisions(names):
-    r = subprocess.run(
-        ["grep", "-rhoE", r"#define +NV_[A-Z0-9_]+", str(ROOT / "src"), "--exclude=nv_tokens.h"],
-        capture_output=True, text=True)
-    existing = {line.split()[-1] for line in r.stdout.splitlines()}
+    existing = set()
+    for p in (ROOT / "src").rglob("*"):
+        if not p.is_file() or p.name == "nv_tokens.h":
+            continue
+        text = p.read_text(encoding="utf-8", errors="ignore")
+        for m in re.findall(r"#define +(NV_[A-Z0-9_]+)", text):
+            existing.add(m)
     return sorted(set(names) & existing)
 
 

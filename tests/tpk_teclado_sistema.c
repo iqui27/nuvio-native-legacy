@@ -40,10 +40,14 @@ static void hAbrirTexto(const char *atual) { abriuTexto++; snprintf(textoAberto,
 static void hAbrirTipo(const char *atual, int tipo) { abriuTipo++; ultimoTipo = tipo; hAbrirTexto(atual); }
 
 // O laco do app: quadro + eventos para quem tem o campo.
-static int ler(int dono, char *t, size_t n) {
+static void quadro(void) {
   SDL_Event e;
   texto_sistema_quadro();
   while (SDL_PollEvent(&e)) st_evento(&e);
+}
+
+static int ler(int dono, char *t, size_t n) {
+  quadro();
   return st_ler(dono, t, n);
 }
 
@@ -103,9 +107,12 @@ int main(void) {
 
   // Voltar no teclado: cancela (a modal fecha; a busca fica no campo).
   assert(st_ime_abrir(ST_TECLADO, "abc", 64) && abriuTexto == 2);
+  nv_tpk_texto_valor("rascunho");
   nv_tpk_texto_fim(0);
-  r = ler(ST_TECLADO, t, sizeof t);
-  assert(r == ST_CANCELOU && st_estado() == ST_PARADO);
+  quadro();
+  int valorRecebido = 0;
+  r = st_ler_credencial(ST_TECLADO, t, sizeof t, &valorRecebido);
+  assert(r == ST_CANCELOU && st_estado() == ST_PARADO && valorRecebido && !strcmp(t, "rascunho"));
 
   // O app fecha a tela com o teclado aberto: o host esconde.
   assert(st_ime_abrir(ST_SPOT, "", 64) && abriuTexto == 3);
