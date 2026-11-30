@@ -157,7 +157,7 @@ void  ctx_menu_veu(float a);
 // NULL) vira o alvo de ponteiro de cada linha: focar(i, 0).
 void  ctx_menu_desenhar(GfxRect m, const char *nome, const char *meta, float metaA,
                         const CtxLinha *l, int n, const float *focoL, float linhasA,
-                        float a, void (*focar)(int, int));
+                        float a, void (*focar)(int, int), void (*ativar)(int, int));
 // As duas pecas soltas, para a forma que nao e um menu retangular (o painel em
 // que a aba da temporada se abre): a superficie da ilha e uma linha de opcao.
 void  ctx_menu_ilha(GfxRect p, float raioPx, float a);
