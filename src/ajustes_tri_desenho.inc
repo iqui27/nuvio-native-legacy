@@ -57,7 +57,8 @@ static float triXFim(void) {
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo()) return NV_VTELA_W - 36.0f / AJ2_S;
 #endif
-  return NV_VTELA_W - (ajRetrato() ? 0.0f : triPx(48.0f));
+  // Retrato: a mesma margem dos dois lados (antes a direita era 0 e colava em x = 1079).
+  return NV_VTELA_W - (ajRetrato() ? triX0() : triPx(48.0f));
 }
 static int triTemSecoes(void) { return !ajRetrato(); }
 
@@ -1745,6 +1746,9 @@ static void triPalcoDesenhar(int modal, float g0) {
 }
 
 // --- A TELA --------------------------------------------------------------------------
+// Palco: o rodape so mostra o aviso ("✓ Ajuste salvo nesta TV.") alinhado a
+// direita; quem desenha dicas nessa faixa de baixo cede a vez a ele.
+static int triRodapeAviso(void) { return triBladeLayout() && uxAviso[0] && !uxEditor; }
 static void triRodape(void) {
   AjDica d[4];
   int nd;
@@ -1767,7 +1771,7 @@ static void triRodape(void) {
   if (triBladeLayout()) {
     // Palco: SEM barra de dicas (o mockup claude-c nao tem; as teclas moram no
     // proprio controle). So o aviso "Ajuste salvo..." quando existe.
-    if (uxAviso[0] && !uxEditor) {
+    if (triRodapeAviso()) {
       TxtLinha t = ajTxtC(TXT_V2_24, uxAviso, 700.0f);
       ajIcone("aj_check", xd - t.w - 34.0f, yc - 11.0f, 22.0f, 0.7f);
       txt_desenhar_alpha(t, xd - t.w, yc - t.h * 0.5f, 0.75f);

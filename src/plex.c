@@ -1565,8 +1565,10 @@ static int bibOk;
 static unsigned bibProxId, bibTesteId;
 static int bibTesteOk;
 // The "Testar conexao" probe the control worker is running right now (0: none,
-// or a background task). Set by abrirTarefa, cleared by fecharTarefa; a cancel
-// (avancarComPlaybackLocked) ends it at once instead of leaving it "pending".
+// or a background task). Set by trabalharCtl in the same critical section that
+// takes the task off the queue; ended once, by the task (probeTarefaConcluirLocked),
+// by the hand-off to the next task, or by a cancel (avancarComPlaybackLocked),
+// never left "pending".
 static unsigned probeAtivoId;
 static int probeAtivoPerfil = -1;
 // Matching index (srvidx.h) of the connected server, this profile only.
@@ -1766,6 +1768,24 @@ static void probeConcluirLocked(unsigned id, int perfil, int ok) {
   if (bibTesteId && (int)(id - bibTesteId) <= 0) return;
   bibTesteId = id;
   bibTesteOk = ok;
+}
+// Under trava. The probe of the task the control worker is running ends here,
+// unless a cancel (avancarComPlaybackLocked) already ended it and cleared
+// probeAtivoId: then the late or aborted return answers for nothing.
+static void probeTarefaConcluirLocked(const Tarefa *t, int ok) {
+  if (!t->probeId || probeAtivoId != t->probeId || probeAtivoPerfil != t->perfil) return;
+  probeConcluirLocked(t->probeId, t->perfil, ok);
+  probeAtivoId = 0; probeAtivoPerfil = -1;
+}
+// Under trava. Queues the follow-up task and hands it the running probe (the
+// queue owns it from then on: a cancel ends it there); a probe a cancel already
+// ended is not handed on. Failing to queue ends the probe as a failure.
+static int enfileirarProbeLocked(int tipo, const char *a, unsigned probeId);
+static int probeTarefaPassarLocked(const Tarefa *t, int tipo) {
+  unsigned id = t->probeId && probeAtivoId == t->probeId && probeAtivoPerfil == t->perfil ? t->probeId : 0;
+  if (!enfileirarProbeLocked(tipo, "", id)) { probeTarefaConcluirLocked(t, 0); return 0; }
+  if (id) { probeAtivoId = 0; probeAtivoPerfil = -1; }
+  return 1;
 }
 
 static void avancarComPlaybackLocked(int manterPlayback) {
@@ -2227,7 +2247,6 @@ static RedeJob *abrirTarefa(const Tarefa *t, PxConta *c) {
     *c = conta;
     j = rede_job_criar(grupo);
     jobCtl = j;
-    probeAtivoId = t->probeId; probeAtivoPerfil = t->perfil;
   }
   pthread_mutex_unlock(&trava);
   return j;
@@ -2237,7 +2256,8 @@ static int aindaVale(const Tarefa *t, RedeJob *j) {
 }
 static void fecharTarefa(RedeJob *j) {
   pthread_mutex_lock(&trava);
-  if (jobCtl == j) { jobCtl = NULL; probeAtivoId = 0; probeAtivoPerfil = -1; }
+  // The probe is not cleared here: trabalharCtl ends whatever is left of it.
+  if (jobCtl == j) jobCtl = NULL;
   pthread_mutex_unlock(&trava);
   rede_job_soltar(j);
 }
@@ -2266,8 +2286,8 @@ static void publicarConta(const Tarefa *t, RedeJob *j, PxConta *c, int nServidor
     idxConferirLocked();
     definirEstadoLocked(PX_EST_CONECTADO, conta.servidorNome);
     // A re-resolve for "Testar conexao" hands its id to the refresh it queues.
-    if (!enfileirarProbeLocked(T_BIBLIOTECAS, "", t->probeId)) probeConcluirLocked(t->probeId, t->perfil, 0);
-  } else probeConcluirLocked(t->probeId, t->perfil, 0);
+    probeTarefaPassarLocked(t, T_BIBLIOTECAS);
+  } else probeTarefaConcluirLocked(t, 0);
   pthread_mutex_unlock(&trava);
 }
 
@@ -2393,7 +2413,7 @@ static void tarefaResolver(const Tarefa *t) {
   int e, nServidores = 0;
   if (!j) {
     pthread_mutex_lock(&trava);
-    probeConcluirLocked(t->probeId, t->perfil, 0);
+    probeTarefaConcluirLocked(t, 0);
     pthread_mutex_unlock(&trava);
     return;
   }
@@ -2406,7 +2426,7 @@ static void tarefaResolver(const Tarefa *t) {
       else definirErroLocked(e);
       bibOk = 0; bibSeq++;
     }
-    probeConcluirLocked(t->probeId, t->perfil, 0);
+    probeTarefaConcluirLocked(t, 0);
     pthread_mutex_unlock(&trava);
   }
   apagarSegredo(&c, sizeof c);
@@ -2499,14 +2519,14 @@ static void tarefaBibliotecas(const Tarefa *t) {
   int nl, nf = 0, ni = 0, e = PX_OK, i;
   if (!j) {
     pthread_mutex_lock(&trava);
-    probeConcluirLocked(t->probeId, t->perfil, 0);
+    probeTarefaConcluirLocked(t, 0);
     pthread_mutex_unlock(&trava);
     return;
   }
   itens = calloc((size_t)PX_FIL_MAX * PX_POR_FILEIRA, sizeof *itens);
   if (!itens) {
     pthread_mutex_lock(&trava);
-    probeConcluirLocked(t->probeId, t->perfil, 0);
+    probeTarefaConcluirLocked(t, 0);
     pthread_mutex_unlock(&trava);
     fecharTarefa(j);
     return;
@@ -2554,14 +2574,14 @@ static void tarefaBibliotecas(const Tarefa *t) {
       if (!igual) snapVersao++;
       reresolveu = 0;
       bibOk = 1; bibSeq++;
-      probeConcluirLocked(t->probeId, t->perfil, 1);
+      probeTarefaConcluirLocked(t, 1);
     } else if ((e == PX_ERR_REDE || e == PX_ERR_AUTH) && !reresolveu) {
       // The saved connection may be stale (new IP, relay, rotated server
       // token): ask plex.tv once for fresh ones before giving up.
       reresolveu = 1;
-      if (!enfileirarProbeLocked(T_RESOLVER, "", t->probeId)) { bibOk = 0; bibSeq++; probeConcluirLocked(t->probeId, t->perfil, 0); }
-    } else { bibOk = 0; bibSeq++; probeConcluirLocked(t->probeId, t->perfil, 0); }
-  } else probeConcluirLocked(t->probeId, t->perfil, 0);
+      if (!probeTarefaPassarLocked(t, T_RESOLVER)) { bibOk = 0; bibSeq++; }
+    } else { bibOk = 0; bibSeq++; probeTarefaConcluirLocked(t, 0); }
+  } else probeTarefaConcluirLocked(t, 0);
   pthread_mutex_unlock(&trava);
   free(itens);
   apagarSegredo(&c, sizeof c);
@@ -2637,6 +2657,9 @@ static void *trabalharCtl(void *u) {
     apagarSegredo(&filaCtl[iniCtl], sizeof filaCtl[iniCtl]);
     iniCtl = (iniCtl + 1) % PX_FILA_CTL;
     nCtl--;
+    // The probe leaves the queue and becomes the running one in the same
+    // critical section: a cancel in between always sees it (and ends it once).
+    probeAtivoId = t.probeId; probeAtivoPerfil = t.probeId ? t.perfil : -1;
     pthread_mutex_unlock(&trava);
     switch (t.tipo) {
       case T_PIN: tarefaPin(&t); break;
@@ -2645,6 +2668,10 @@ static void *trabalharCtl(void *u) {
       case T_FONTES: tarefaFontes(&t); break;
       default: break;
     }
+    // No task returns with its probe still "running": it ends as a failure.
+    pthread_mutex_lock(&trava);
+    probeTarefaConcluirLocked(&t, 0);
+    pthread_mutex_unlock(&trava);
     apagarSegredo(&t, sizeof t);
   }
   return NULL;

@@ -519,6 +519,7 @@ int ajustes_buscar(const char *consulta, AjusteBuscaResultado *resultados, int c
     op = item->op;
     if (op < 0 || op >= AJ_N || visto[op]) continue;
     if (!ajOpcaoDisponivel(op)) continue;
+    if (foraDestaPlataforma(op)) continue;
     visto[op] = 1;
     if (op == AJ_ICONE_APP && !apoiador_ativo()) continue;
     if ((op == AJ_PERFIL_PESQ || op == AJ_PERFIL_EDITAR || op == AJ_AMIGOS_PERFIS) && !recomenda_ativo()) continue;

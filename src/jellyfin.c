@@ -1469,8 +1469,10 @@ typedef struct JfInst {
   unsigned bibProxId, bibTesteId;
   int bibTesteOk;
   // The "Testar conexao" probe the control worker is running now (0: none or a
-  // background task): set by abrirTarefa, cleared by fecharTarefa, ended at once
-  // by a cancel (avancarComPlaybackLocked) instead of staying "pending".
+  // background task): set by trabalharCtl in the same critical section that
+  // takes the task off the queue; ended once, by the task
+  // (probeTarefaConcluirLocked) or at once by a cancel
+  // (avancarComPlaybackLocked), never left "pending".
   unsigned probeAtivoId;
   int probeAtivoPerfil;
 } JfInst;
@@ -1715,6 +1717,14 @@ static void probeConcluirIdLocked(JfInst *I, unsigned id, int perfil, int ok) {
 }
 static void probeConcluirLocked(JfInst *I, const Tarefa *t, int ok) {
   probeConcluirIdLocked(I, t->probeId, t->perfil, ok);
+}
+// Under I->trava. The probe of the task the control worker is running ends
+// here, unless a cancel (avancarComPlaybackLocked) already ended it and cleared
+// probeAtivoId: then the late or aborted return answers for nothing.
+static void probeTarefaConcluirLocked(JfInst *I, const Tarefa *t, int ok) {
+  if (!t->probeId || I->probeAtivoId != t->probeId || I->probeAtivoPerfil != t->perfil) return;
+  probeConcluirIdLocked(I, t->probeId, t->perfil, ok);
+  I->probeAtivoId = 0; I->probeAtivoPerfil = -1;
 }
 
 static void avancarComPlaybackLocked(JfInst *I, int manterPlayback) {
@@ -2176,7 +2186,6 @@ static RedeJob *abrirTarefa(JfInst *I, const Tarefa *t, JfConta *c) {
     *c = I->conta;
     j = rede_job_criar(I->grupo);
     I->jobCtl = j;
-    I->probeAtivoId = t->probeId; I->probeAtivoPerfil = t->perfil;
   }
   pthread_mutex_unlock(&I->trava);
   return j;
@@ -2187,7 +2196,8 @@ static int aindaVale(JfInst *I, const Tarefa *t, RedeJob *j) {
 }
 static void fecharTarefa(JfInst *I, RedeJob *j) {
   pthread_mutex_lock(&I->trava);
-  if (I->jobCtl == j) { I->jobCtl = NULL; I->probeAtivoId = 0; I->probeAtivoPerfil = -1; }
+  // The probe is not cleared here: trabalharCtl ends whatever is left of it.
+  if (I->jobCtl == j) I->jobCtl = NULL;
   pthread_mutex_unlock(&I->trava);
   rede_job_soltar(j);
 }
@@ -2425,7 +2435,7 @@ static void tarefaBibliotecas(JfInst *I, const Tarefa *t) {
   int nl, nf = 0, ni = 0, e = JF_OK, i, por;
   if (!j) {
     pthread_mutex_lock(&I->trava);
-    probeConcluirLocked(I, t, 0);
+    probeTarefaConcluirLocked(I, t, 0);
     pthread_mutex_unlock(&I->trava);
     return;
   }
@@ -2434,7 +2444,7 @@ static void tarefaBibliotecas(JfInst *I, const Tarefa *t) {
   if (!itens || !fils) {
     free(itens); free(fils);
     pthread_mutex_lock(&I->trava);
-    probeConcluirLocked(I, t, 0);
+    probeTarefaConcluirLocked(I, t, 0);
     pthread_mutex_unlock(&I->trava);
     fecharTarefa(I, j);
     return;
@@ -2503,8 +2513,8 @@ static void tarefaBibliotecas(JfInst *I, const Tarefa *t) {
     }
     I->bibOk = e == JF_OK;
     I->bibSeq++;
-    probeConcluirLocked(I, t, e == JF_OK);
-  } else probeConcluirLocked(I, t, 0);
+    probeTarefaConcluirLocked(I, t, e == JF_OK);
+  } else probeTarefaConcluirLocked(I, t, 0);
   pthread_mutex_unlock(&I->trava);
   free(itens);
   free(fils);
@@ -2596,6 +2606,9 @@ static void *trabalharCtl(void *u) {
     apagarSegredo(&I->filaCtl[I->iniCtl], sizeof I->filaCtl[I->iniCtl]);
     I->iniCtl = (I->iniCtl + 1) % JF_FILA_CTL;
     I->nCtl--;
+    // The probe leaves the queue and becomes the running one in the same
+    // critical section: a cancel in between always sees it (and ends it once).
+    I->probeAtivoId = t.probeId; I->probeAtivoPerfil = t.probeId ? t.perfil : -1;
     pthread_mutex_unlock(&I->trava);
     switch (t.tipo) {
       case T_VERIFICAR: tarefaVerificar(I, &t); break;
@@ -2606,6 +2619,10 @@ static void *trabalharCtl(void *u) {
       case T_SAIR: tarefaSair(I, &t); break;
       default: break;
     }
+    // No task returns with its probe still "running": it ends as a failure.
+    pthread_mutex_lock(&I->trava);
+    probeTarefaConcluirLocked(I, &t, 0);
+    pthread_mutex_unlock(&I->trava);
     apagarSegredo(&t, sizeof t);
   }
   return NULL;

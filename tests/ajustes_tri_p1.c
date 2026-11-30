@@ -301,6 +301,19 @@ static void inlineToque(void) {
     if (!a) { if (uxEditor) key(SDLK_ESCAPE); continue; }
     { int v = a->a;
       if (k == 0) png("p1-inline-paleta");
+      if (k == 0) {   // PR #880 r5: Confirmar/Cancelar inside the portrait margins (triXFim mirrors triX0)
+        const PonteiroAlvo *lv; int nv = ponteiro_teste_lista(&lv), botoes = 0, dentroOk = 1;
+        float sc = ajustes_tamanho_ajustes(), x0 = triX0() * sc, xf = triXFim() * sc, maisDir = 0.0f;
+        for (int i = 0; i < nv; i++) if (lv[i].ativar == ajToqueConfirmar || lv[i].ativar == ajToqueCancelar) {
+          botoes++;
+          if (lv[i].x < x0 - 1.0f || lv[i].x + lv[i].w > xf + 1.0f) dentroOk = 0;
+          if (lv[i].x + lv[i].w > maisDir) maisDir = lv[i].x + lv[i].w;
+        }
+        printf("r5: retrato: botoes inline %d, borda direita %.1f, triXFim %.1f, margem direita %.1f, esquerda %.1f\n",
+               botoes, maisDir, xf, NV_TELA_W - maisDir, x0);
+        confere(botoes >= 2 && dentroOk && fabsf(maisDir - xf) < 1.0f && fabsf((NV_TELA_W - maisDir) - x0) < 1.0f,
+                "r5: retrato: Confirmar/Cancelar terminam em triXFim (margem direita = esquerda)");
+      }
       tocar(a);
       snprintf(msg, sizeof msg, "Inline %s: toque no valor muda o rascunho, nao grava", CHAVE[op]); confere(uxPendente == v && valor[op] == salvo && uxEditor == 1, msg);
       a = alvoAtivar(ajToqueConfirmar);
@@ -855,6 +868,46 @@ static void r3DifEditor(void) {
   memcpy(valor, antes, sizeof antes);
   gfx_escala_txt_definir(ajustes_escala_texto());
 }
+// Bright pixels (text) of the drawn frame inside the virtual rect `r`, minus `fora`.
+static int luzEm(GfxRect r, GfxRect fora) {
+  float sc = ajustes_tamanho_ajustes();
+  int x0 = (int)fmaxf(0.0f, r.x * sc), x1 = (int)fminf((float)telaW, (r.x + r.w) * sc);
+  int y0 = (int)fmaxf(0.0f, r.y * sc), y1 = (int)fminf((float)telaH, (r.y + r.h) * sc), n = 0;
+  unsigned char *px;
+  if (x1 <= x0 || y1 <= y0) return 0;
+  px = malloc((size_t)telaW * telaH * 4); assert(px);
+  glReadPixels(0, 0, telaW, telaH, GL_RGBA, GL_UNSIGNED_BYTE, px);
+  for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+    const unsigned char *c = px + ((size_t)(telaH - 1 - y) * telaW + x) * 4;
+    float vx = x / sc, vy = y / sc;
+    if (vx >= fora.x && vx < fora.x + fora.w && vy >= fora.y && vy < fora.y + fora.h) continue;
+    if (c[0] > 150 && c[1] > 150 && c[2] > 150) n++;
+  }
+  free(px);
+  return n;
+}
+// PR #880 r5 (P1 visual): in the Palco, "Diferentes do padrao" at 130% drew its
+// hints (OK Revisar · ↑↓ Navegar · ← Voltar) on the same bottom band as
+// "✓ Ajuste salvo nesta TV." (triRodape). With the toast up, the hints go.
+static void r5DifAvisoSemDicas(void) {
+  GfxRect ir = aj2InspR(), dicas, aviso;
+  TxtLinha t = ajTxtC(TXT_V2_24, uxAviso, 700.0f);
+  int cruza, comAviso, semAviso;
+  char msg[240];
+  aviso = (GfxRect){ triXFim() - t.w - 34.0f - 4.0f, NV_VTELA_H - 46.0f - 22.0f, t.w + 34.0f + 8.0f, 44.0f };
+  dicas = (GfxRect){ ir.x, ir.y + ir.h - 8.0f - 36.0f * 2 - 12.0f - 20.0f, ir.w, 36.0f * 2 + 12.0f + 20.0f + 8.0f };
+  cruza = aviso.x < dicas.x + dicas.w && dicas.x < aviso.x + aviso.w && aviso.y < dicas.y + dicas.h && dicas.y < aviso.y + aviso.h;
+  confere(triBladeLayout() && triUtil == TRI_U_DIF && uxAviso[0] && triRodapeAviso(),
+          "r5: 130%: \"Ajuste salvo nesta TV.\" ativo no rodape do Palco em Diferentes do padrao");
+  comAviso = luzEm(dicas, aviso);
+  uxAviso[0] = 0; quadros(2);
+  semAviso = luzEm(dicas, aviso);
+  snprintf(msg, sizeof msg, "r5: 130%%: com o aviso as dicas de Diferentes saem da faixa de baixo "
+           "(faixas se cruzam: %d; luz sem aviso %d, com aviso %d)", cruza, semAviso, comAviso);
+  confere(!triRodapeAviso() && semAviso > 200 && comAviso * 10 < semAviso, msg);
+  uxNotificar("Ajuste salvo nesta TV."); uxAvisoAte = relogio + 600000; quadros(2);
+  confere(triRodapeAviso() && luzEm(dicas, aviso) == comAviso, "r5: 130%: o aviso de volta suprime as dicas de novo (sem sobreposicao)");
+}
 // PR #880 r3 (P2): at 130% text, "Restaurar tudo" / "Desfazer" wrap to two
 // rows and the list of differences stops above both.
 static void r3DifPilulas130(void) {
@@ -875,7 +928,10 @@ static void r3DifPilulas130(void) {
   rvUndoN = 1;
   triIniciar(); triUtilAbrir(TRI_U_DIF); quadros(30);
   for (int i = 0; i + 1 < uxNDifs; i++) key(SDLK_DOWN);
+  // PR #880 r5: the "saved" toast on screen in the 130% capture.
+  uxNotificar("Ajuste salvo nesta TV."); uxAvisoAte = relogio + 600000;
   quadros(60); png("r3-diferentes-130");
+  r5DifAvisoSemDicas();
   triPalcoGeomCalc(&g);
   s = ajustes_tamanho_ajustes();
   topoPil = triPilulasTopo(g.full[0], rot, 2);
@@ -1049,6 +1105,113 @@ static void r4CredencialProvedor(void) {
   assert(openseek_definir_endereco(""));
   valor[AJ_SEEKR_LIGADO] = lig0; valor[AJ_PREVIA_PROVEDOR] = prov0; previaAplicar();
 }
+// PR #880 r5 (P1 visual): portrait 1080 x 1920 keeps the same margin on both
+// sides (the right one was 0: everything touched x = 1079).
+static int simetrico(GfxRect r) { return fabsf((NV_VTELA_W - (r.x + r.w)) - r.x) < 1.0f; }
+static void r5RetratoMargens(void) {
+  const PonteiroAlvo *v; int n, alvos = 0, dentroOk = 1;
+  GfxRect a, b, l;
+  char msg[220];
+  float sc, xf;
+  layout_modo_definir(1); tela(1080, 1920);
+  assert(ajRetrato());
+  triIniciar(); triIrSecoes(); triSecFoco = 0; focarSecao(0); quadros(20);
+  assert(triIlha == TRI_SECOES);
+  b = triSecR();
+  snprintf(msg, sizeof msg, "r5: retrato: triSecR simetrica (esq %.1f, dir %.1f)", b.x, NV_VTELA_W - (b.x + b.w));
+  confere(simetrico(b) && b.x > 1.0f, msg);
+  confere(fabsf(triXFim() - (NV_VTELA_W - triX0())) < 0.01f, "r5: retrato: triXFim = NV_VTELA_W - triX0");
+  sc = ajustes_tamanho_ajustes(); xf = triXFim() * sc;
+  n = ponteiro_teste_lista(&v);
+  for (int i = 0; i < n; i++) if (v[i].ativar == triPontSecaoAbrir) {
+    alvos++;
+    if (v[i].x + v[i].w > xf + 1.0f || v[i].x < triX0() * sc - 1.0f) {
+      dentroOk = 0;
+      printf("  secao %d: x %.1f..%.1f fora de %.1f..%.1f\n", v[i].a, v[i].x, v[i].x + v[i].w, triX0() * sc, xf);
+    }
+  }
+  confere(alvos > 0 && dentroOk, "r5: retrato: alvos da faixa de secoes dentro de triX0..triXFim");
+  key(SDLK_RETURN); quadros(30);
+  assert(triIlha == TRI_LISTA);
+  a = triIlha2R(); l = triListaR();
+  snprintf(msg, sizeof msg, "r5: retrato: triIlha2R simetrica (esq %.1f, dir %.1f)", a.x, NV_VTELA_W - (a.x + a.w));
+  confere(simetrico(a) && a.x > 1.0f, msg);
+  snprintf(msg, sizeof msg, "r5: retrato: triListaR simetrica e dentro da tela (esq %.1f, dir %.1f)", l.x, NV_VTELA_W - (l.x + l.w));
+  confere(simetrico(l) && l.x >= 0.0f && l.x + l.w <= NV_VTELA_W, msg);
+  n = ponteiro_teste_lista(&v); alvos = 0; dentroOk = 1;
+  for (int i = 0; i < n; i++) if (v[i].focar == ajPonteiroItem || v[i].ativar == ajPonteiroItem) {
+    alvos++;
+    if (v[i].x < l.x * sc - 1.0f || v[i].x + v[i].w > (l.x + l.w) * sc + 1.0f) dentroOk = 0;
+  }
+  confere(dentroOk, "r5: retrato: linhas da lista nao vazam a direita de triListaR");
+  layout_modo_definir(0); tela(1920, 1080);
+  sair = 0;
+}
+// PR #880 r5 (P1 C): an option this platform leaves out (foraDestaPlataforma,
+// e.g. OpenSeek and the provider picker on the .wgt) is never indexed by the
+// search, never opened from Spotlight, never asks for authorization and never
+// runs it: Advanced, the thumbnail provider and the prerequisites stay as they are.
+static void r5ForaDaPlataforma(void) {
+  static AjusteBuscaResultado res[32];
+  int antes[AJ_N], fora = 0, avancadas = 0, indexadas = 0, abriu = 0, pediu = 0, mudou = 0;
+  int av0 = valor[AJ_AVANCADAS], foco0, controle = -1;
+  assert(!pfBloqueado());
+  layout_modo_definir(0); tela(1920, 1080);
+  triIniciar(); quadros(4);
+  valor[AJ_AVANCADAS] = 0;
+  for (int op = 0; op < AJ_N; op++) {
+    int nr;
+    if (!foraDestaPlataforma(op)) continue;
+    fora++;
+    if (uxAvancada(op) || uxRequisito(op) >= 0) avancadas++;
+    nr = ajustes_buscar(rotuloOpcao(op), res, 32);
+    for (int i = 0; i < nr; i++) if (res[i].op == op) { indexadas++; printf("  indexada fora da plataforma: %s\n", CHAVE[op]); }
+    nr = ajustes_buscar(CHAVE[op], res, 32);
+    for (int i = 0; i < nr; i++) if (res[i].op == op) { indexadas++; printf("  indexada (chave) fora da plataforma: %s\n", CHAVE[op]); }
+    uxAbrirOp = -1; ajustes_abrir_opcao(op);
+    if (uxAbrirOp >= 0 && uxAbrirOp == op) { abriu++; printf("  Spotlight abre fora da plataforma: %s\n", CHAVE[op]); }
+    uxAbrirOp = -1; uxAbrirSubacao = 0; uxVeioBusca = 0;
+    triBuscaAuthOp = -1; triAbrirBuscaAutorizacao(op, 0);
+    if (triBuscaAuthOp >= 0) { pediu++; printf("  autorizacao aberta fora da plataforma: %s\n", CHAVE[op]); }
+    memcpy(antes, valor, sizeof antes); foco0 = focoOp;
+    triBuscaAuthOp = op; triBuscaAuthSub = 0;
+    triBuscaAutorizarExecutar();
+    if (memcmp(antes, valor, sizeof antes) || focoOp != foco0 || teclado_aberto() || triBuscaAuthOp >= 0 || triSheetModo > 0) {
+      mudou++; printf("  autorizacao executada fora da plataforma: %s\n", CHAVE[op]);
+    }
+    memcpy(valor, antes, sizeof antes);
+    if (teclado_aberto()) r4FecharTeclado();
+    triSheetModo = 0;
+  }
+  printf("r5: %d opcoes fora desta plataforma (%d avancadas ou com requisito)\n", fora, avancadas);
+  confere(fora > 0 && avancadas > 0, "r5: ha opcoes fora desta plataforma com Avancadas/requisito para provar a guarda");
+  confere(!indexadas, "r5: ajustes_buscar nunca indexa uma opcao fora desta plataforma");
+  confere(!abriu, "r5: ajustes_abrir_opcao (Spotlight) recusa uma opcao fora desta plataforma");
+  confere(!pediu, "r5: triAbrirBuscaAutorizacao recusa uma opcao fora desta plataforma");
+  confere(!mudou, "r5: triBuscaAutorizarExecutar sai antes de Avancadas/provedor/requisitos fora desta plataforma");
+  // Control: an advanced option that exists here still turns Advanced on.
+  for (int i = 0; i < AJ_N_TELA && controle < 0; i++) {
+    int op = TELA[i].tipo == IT_OPC ? TELA[i].op : -1;
+    if (op >= 0 && uxAvancada(op) && uxRequisito(op) < 0 && ajOpcaoDisponivel(op) && !foraDestaPlataforma(op)) controle = op;
+  }
+  assert(controle >= 0);
+  valor[AJ_AVANCADAS] = 0;
+  triBuscaAuthOp = controle; triBuscaAuthSub = 0;
+  triBuscaAutorizarExecutar();
+  confere(lig(AJ_AVANCADAS) && focoOp == controle, "r5: controle: opcao avancada desta plataforma liga Avancadas e recebe o foco");
+  // OpenSeek (only out of the .wgt): here it is in, so the search may switch the provider.
+  if (!foraDestaPlataforma(AJ_OPENSEEK_SERVIDOR) && !foraDestaPlataforma(AJ_PREVIA_PROVEDOR)) {
+    int prov0 = valor[AJ_PREVIA_PROVEDOR], lig0 = valor[AJ_SEEKR_LIGADO];
+    valor[AJ_PREVIA_PROVEDOR] = 0; valor[AJ_SEEKR_LIGADO] = 1;
+    triBuscaAuthOp = AJ_OPENSEEK_SERVIDOR; triBuscaAuthSub = 0;
+    triBuscaAutorizarExecutar();
+    confere(valor[AJ_PREVIA_PROVEDOR] == 1, "r5: OpenSeek desta plataforma: a busca escolhe o provedor OpenSeek (controle)");
+    r4FecharTeclado();
+    valor[AJ_PREVIA_PROVEDOR] = prov0; valor[AJ_SEEKR_LIGADO] = lig0; previaAplicar();
+  }
+  valor[AJ_AVANCADAS] = av0;
+  triIniciar(); quadros(4);
+}
 int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IONBF, 0);
   char dir[1024];
@@ -1103,6 +1266,8 @@ int main(int argc, char **argv) {
   r3Utf8Aparar();
   r4TecladoTravado();
   r4CredencialProvedor();
+  r5RetratoMargens();
+  r5ForaDaPlataforma();
   if (!falhas) puts("PASS: three-island Settings P1s: portrait rail, utility targets, scrolling, parental chooser");
   return falhas ? 1 : 0;
 }

@@ -47,6 +47,7 @@ state = {
     "index_parents": 0,     # ParentIds count of the last index request
     "views_down": False,    # /control/views?down=1: the library list answers 503
     "views_slow": 0.0,      # /control/views?slow=S: the NEXT library list waits S s (state read on arrival)
+    "views_inflight": 0,    # library lists received and not answered yet (/control/views_inflight)
 }
 
 
@@ -235,8 +236,13 @@ class Handler(BaseHTTPRequestHandler):
                 down = state["views_down"]
                 slow = state["views_slow"]
                 state["views_slow"] = 0.0
-            if slow:
-                time.sleep(slow)
+                state["views_inflight"] += 1
+            try:
+                if slow:
+                    time.sleep(slow)
+            finally:
+                with lock:
+                    state["views_inflight"] -= 1
             if down:
                 return self.reply(503)
             return self.reply(200, {"Items": [
@@ -423,6 +429,8 @@ class Handler(BaseHTTPRequestHandler):
                 if "slow" in q:
                     state["views_slow"] = float(q["slow"][0])
                 body = b"{}"
+            elif p == "/control/views_inflight":
+                body = json.dumps({"inflight": state["views_inflight"]}).encode()
             elif p == "/control/slow":
                 state["slow"] = float(q.get("s", ["4"])[0])
                 body = b"{}"

@@ -1485,8 +1485,12 @@ static void aj2InspetorDiferencas(void) {
       else snprintf(sb, sizeof sb, "%s", i18n(uxCaminho(op)));
       aj2Meta(i18n("Seção"), sb, x, y, w, 1); }
   }
-  { AjDica d[3] = { { "OK", "Revisar" }, { "↑ ↓", "Navegar" }, { "←", "Voltar" } };
-    aj2Dicas(d, 3, ir.x, ir.y + ir.h - 8, ir.w, 1); }
+  // Palco: o "✓ Ajuste salvo nesta TV." do rodape (triRodape) cai na mesma
+  // faixa de baixo; enquanto ele esta na tela as dicas saem (a 130% colidiam).
+  if (!triRodapeAviso()) {
+    AjDica d[3] = { { "OK", "Revisar" }, { "↑ ↓", "Navegar" }, { "←", "Voltar" } };
+    aj2Dicas(d, 3, ir.x, ir.y + ir.h - 8, ir.w, 1);
+  }
 }
 
 // --- A TELA ---------------------------------------------------------------------

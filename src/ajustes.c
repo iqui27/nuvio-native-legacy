@@ -2749,6 +2749,7 @@ static int maisItem[AJ_MAX_SECOES];   // indice em TELA do IT_MAIS da categoria 
 #define AJ_TRI_POLISH 1
 static int triSubmenu = -1;         // TELA topic index; presentation only
 static int triBladeLayout(void);   // ajustes_tri_desenho.inc
+static int triRodapeAviso(void);   // ajustes_tri_desenho.inc: o aviso do Palco esta no rodape
 static int triTopico(int i) {
   if (i < 0 || i >= AJ_N_TELA || TELA[i].tipo != IT_ROT) return 0;
   int end = i + 1;
@@ -3329,6 +3330,7 @@ static char uxAviso[160];
 static Uint32 uxAvisoAte;
 static const char *textoValor(int op);
 static int ajOpcaoDisponivel(int op);
+static int foraDestaPlataforma(int op);
 static int triEvento(SDL_Keycode k);
 static void ajPenSavedForget(void);
 static int triRTL(void);
@@ -3351,7 +3353,7 @@ void ajustes_abrir_opcao_acao(int op, int subacao) {
   else if (op == AJ_JF_SAIR || op == AJ_JF_SERVIDOR) { if (op == AJ_JF_SAIR) subacao = 2; op = AJ_JF_ENTRAR; }
   else if (op == AJ_EM_SAIR || op == AJ_EM_SERVIDOR) { if (op == AJ_EM_SAIR) subacao = 2; op = AJ_EM_ENTRAR; }
   else if (op == AJ_PX_SAIR || op == AJ_PX_SERVIDOR) { if (op == AJ_PX_SAIR) subacao = 2; op = AJ_PX_ENTRAR; }
-  if (op < 0 || op >= AJ_N || !ajOpcaoDisponivel(op)) return;
+  if (op < 0 || op >= AJ_N || !ajOpcaoDisponivel(op) || foraDestaPlataforma(op)) return;
   uxAbrirOp = op; uxAbrirSubacao = subacao; uxVeioBusca = 1;
 }
 void ajustes_abrir_opcao(int op) { ajustes_abrir_opcao_acao(op, 0); }
@@ -11763,6 +11765,8 @@ static void triAbrirAcaoCurta(int op) {
   }
 }
 static void triAbrirBuscaAutorizacao(int op, int subacao) {
+  // Uma linha que esta plataforma nao tem (OpenSeek no .wgt) nem pede autorizacao.
+  if (op < 0 || op >= AJ_N || foraDestaPlataforma(op) || !ajOpcaoDisponivel(op)) return;
   triBuscaAuthOp = op;
   triBuscaAuthSub = subacao;
   triBuscaAuthFoco = 0;
@@ -11776,12 +11780,16 @@ static void triBuscaAutorizarExecutar(void) {
   }
   triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0;
   if (op < 0 || op >= AJ_N) return;
+  // Antes de tocar em Avancadas, provedor ou requisitos: a linha tem de existir
+  // nesta plataforma (foraDestaPlataforma) e agora (ajOpcaoDisponivel).
+  if (foraDestaPlataforma(op) || !ajOpcaoDisponivel(op)) return;
   if (uxAvancada(op) && !lig(AJ_AVANCADAS)) definirValorDireto(AJ_AVANCADAS, 0);
   // A linha pedida e de um provedor de miniaturas: escolhe esse provedor antes
   // de ligar (e de pedir a credencial dele), senao a busca cai na do outro.
-  // Onde a linha OpenSeek nao existe (ajOpcaoDisponivel), nada muda de provedor.
+  // Onde a linha OpenSeek ou o seletor de provedor nao existem, nada muda.
   if (op >= AJ_OPENSEEK_SERVIDOR && op <= AJ_OPENSEEK_ULT) {
-    if (ajOpcaoDisponivel(op)) definirValorDireto(AJ_PREVIA_PROVEDOR, 1);
+    if (!foraDestaPlataforma(op) && !foraDestaPlataforma(AJ_PREVIA_PROVEDOR) && ajOpcaoDisponivel(op))
+      definirValorDireto(AJ_PREVIA_PROVEDOR, 1);
   }
   else if (op == AJ_SEEKR_CHAVE || op == AJ_SEEKR_TESTAR || op == AJ_SEEKR_AJUSTE) definirValorDireto(AJ_PREVIA_PROVEDOR, 0);
   else if (op == AJ_MINIATURA_RES && previaLocalCapaz()) definirValorDireto(AJ_PREVIA_PROVEDOR, 2);

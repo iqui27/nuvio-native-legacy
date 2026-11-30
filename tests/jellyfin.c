@@ -82,6 +82,19 @@ static char *controle(const char *rota) {
   rede_resposta_limpar(&r);
   return c;
 }
+// Waits until the fake server holds a library-list request it has not answered
+// yet (a slow one is "in flight"), instead of a fixed sleep (PR #880 r5).
+static void esperarViewsEmVoo(void) {
+  unsigned long long fim = ms() + 5000;
+  for (;;) {
+    char *c = controle("views_inflight"), *n = strstr(c, "\"inflight\":");
+    int em = n ? atoi(n + 11) : 0;
+    free(c);
+    if (em > 0) return;
+    assert(ms() < fim);
+    dormir(5);
+  }
+}
 static int conta(const char *h, const char *agulha) {
   int n = 0;
   for (; (h = strstr(h, agulha)) != NULL; h += strlen(agulha)) n++;
@@ -476,7 +489,7 @@ static void testarIntegracao(void) {
     assert(jellyfin_teste_bibliotecas_estado(0, &ok) == 1 && ok == 0);
     free(controle("views?slow=1.5&down=0"));
     jellyfin_recarregar_bibliotecas();
-    dormir(400);                                  // the slow 200 is on the server now
+    esperarViewsEmVoo();                          // the slow 200 is on the server now
     id = jellyfin_testar_bibliotecas();
     assert(id != 0);
     free(controle("views?down=1&slow=1"));        // the click's own request will get 503, 1 s later
@@ -509,7 +522,7 @@ static void testarIntegracao(void) {
     free(controle("views?slow=3&down=0"));
     id = jellyfin_testar_bibliotecas();
     assert(id);
-    dormir(400);                                  // the slow views request is on the server now
+    esperarViewsEmVoo();                          // the slow views request is on the server now
     assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 0);
     s = jellyfin_bibliotecas_probe(&ok);
     g = jf_setup_conta(0, &cx, &perfil);

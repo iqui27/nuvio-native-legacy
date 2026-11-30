@@ -31,7 +31,7 @@ int main(void) {
   for (i = 0; i < AJ_N; i++) {
     const char *antigo;
     // the same doors ajustes_buscar keeps shut: not on this TV, or not unlocked
-    if (!vezes[i] || !ajOpcaoDisponivel(i)) continue;
+    if (!vezes[i] || !ajOpcaoDisponivel(i) || foraDestaPlataforma(i)) continue;
     if (i == AJ_ICONE_APP && !apoiador_ativo()) continue;
     if ((i == AJ_PERFIL_PESQ || i == AJ_PERFIL_EDITAR || i == AJ_AMIGOS_PERFIS) && !recomenda_ativo()) continue;
     if (i == AJ_BUSCA_CINEMETA && valor[i] == 0 && !cinemetaInstalado()) continue;
