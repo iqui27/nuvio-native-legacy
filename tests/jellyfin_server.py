@@ -45,6 +45,7 @@ state = {
     "episode_index": 0,
     "catalogs": 0,          # > 0: that many populated catalog views (/control/catalogs)
     "index_parents": 0,     # ParentIds count of the last index request
+    "views_down": False,    # /control/views?down=1: the library list answers 503
 }
 
 
@@ -229,6 +230,10 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/UserViews":
             if q.get("userId", [""])[0] != USER_ID:
                 return self.reply(400)
+            with lock:
+                down = state["views_down"]
+            if down:
+                return self.reply(503)
             return self.reply(200, {"Items": [
                 {"Name": "Movies", "Id": LIB_MOVIES, "CollectionType": "movies"},
                 {"Name": "Shows", "Id": LIB_SHOWS, "CollectionType": "tvshows"},
@@ -406,6 +411,9 @@ class Handler(BaseHTTPRequestHandler):
                 body = b"{}"
             elif p == "/control/catalogs":
                 state["catalogs"] = int(q.get("n", ["0"])[0])
+                body = b"{}"
+            elif p == "/control/views":
+                state["views_down"] = q.get("down", ["0"])[0] == "1"
                 body = b"{}"
             elif p == "/control/slow":
                 state["slow"] = float(q.get("s", ["4"])[0])

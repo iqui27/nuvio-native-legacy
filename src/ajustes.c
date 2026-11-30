@@ -2828,6 +2828,8 @@ static void pfAbrir(void);
 static void pfEntrada(void);
 static void pfSaida(void);
 static void pfVigiar(void);
+static int  pfTravado(void);
+static int  pfBloqueado(void);
 static void pfPinCancelado(void);
 static int  pfDigitado(const char *pin);
 static int  pfTela;
@@ -3304,6 +3306,8 @@ static int triSrvTesteOp = -1, triSrvTestePerfil = -1, triSrvTesteRes = 0;
 static unsigned triSrvTesteVersao = 0;
 static Uint32 triSrvTesteDesde = 0;
 static int ajSeekrAtivarDepois = 0;
+// Perfil do pareamento OpenSeek em voo (parearFio e assincrono); -1 sem espera.
+static int ajSeekrAtivarPerfil = -1;
 // 2.0.3: ao voltar das listas de addons/plugins, Ajustes reabre na categoria
 // de onde elas sairam, com o foco na linha (e nao no indice).
 static int uxVoltarOp = -1;
@@ -3398,6 +3402,14 @@ static int previaLocal(void) {
 // "Tem credencial" do provedor ativo: a chave do Seekr, o pareamento, ou nada a pedir (no aparelho).
 static int previaCredencial(void) {
   return previaLocal() ? 1 : previaOpenSeek() ? openseek_pareado() : seekrChave[0] != 0;
+}
+// Miniaturas pedidas (Ligado gravado) mas sem a credencial do provedor
+// escolhido: a linha que pede essa credencial continua visivel, para ninguem
+// ficar preso entre "Ligado exige chave" e "a chave so aparece ligado".
+static int previaCredencialPendente(int op) {
+  if (valor[AJ_SEEKR_LIGADO] != 0 || previaCredencial() || previaLocal()) return 0;
+  if (previaOpenSeek()) return op == AJ_OPENSEEK_SERVIDOR || (op == AJ_OPENSEEK_PAREAR && openseek_endereco()[0]);
+  return op == AJ_SEEKR_CHAVE;
 }
 static int lig(int op) {
   if (op == AJ_FALHA_PROVEDORES || op == AJ_FALHA_ADDONS) return ajFalhaValor(op) == 0;
@@ -3887,8 +3899,10 @@ static int ajOpcaoDisponivel(int op) {
   if (op == AJ_HDR_INTERFACE) return 0;
   if ((op == AJ_AMPLIACAO_ALGO || op == AJ_AMPLIACAO_NITIDEZ) && !ajOpcaoDisponivel(AJ_AMPLIAR_UI)) return 0;
   if (op == AJ_LEG_ASS_PESO && !AJ_ASS_PESO_AQUI) return 0;   // .tpk/.tpk40, sem libass: ver AJ_ASS_PESO_AQUI
-#ifndef NV_ANDROID
+#if !defined(NV_ANDROID) && !defined(NV_TPK) && !defined(NV_WEBOS)
   if (op == AJ_MINIATURA_RES) return 0;
+#endif
+#ifndef NV_ANDROID
 #ifndef AJUSTES_TESTE
   if (op == AJ_FONTE_PRECARREGAR || op == AJ_TUNNELING || op == AJ_AFR || op == AJ_BARRAS_PRETAS) return 0;
 #endif
@@ -5551,6 +5565,7 @@ int ajustes_debrid_celular(const char *servico, const char *chave) {
   char nome[128], nova[200];
   int i, k;
   if (!servico || !chave || !*chave || strlen(chave) >= sizeof nova) return 0;
+  if (pfTravado()) return 0;
   for (i = 0; i < 5; i++) if (i != 1 && !strcmp(servico, DEB_SERV[i])) break;
   if (i == 5 || !ajustes_provedores_arquivo(nome, sizeof nome, "debrid")) return 0;
   debLimpar(nova, sizeof nova, chave);
@@ -8056,8 +8071,11 @@ static int foraDestaPlataforma(int op) {
 #if !defined(NV_TPK) && !defined(NV_WEBOS)
   if (op == AJ_HDR10P_STRIP) return 1;
 #endif
+#if !defined(NV_ANDROID) && !defined(NV_TPK) && !defined(NV_WEBOS)
+  if (op == AJ_MINIATURA_RES) return 1;
+#endif
 #ifndef NV_ANDROID
-  if (op == AJ_MINIATURA_RES || op == AJ_FONTE_PRECARREGAR || op == AJ_LEG_SYNC_AUDIO || op == AJ_LIMPAR_CACHE) return 1;
+  if (op == AJ_FONTE_PRECARREGAR || op == AJ_LEG_SYNC_AUDIO || op == AJ_LIMPAR_CACHE) return 1;
 #ifndef AJUSTES_TESTE
   if (op == AJ_TUNNELING || op == AJ_AFR || op == AJ_BARRAS_PRETAS) return 1;
 #endif
@@ -8216,7 +8234,8 @@ int ajustes_iniciar(void) {
   { int openOp = uxAbrirOp, openSub = uxAbrirSubacao;
     uxAbrirOp = -1; uxAbrirSubacao = 0;
     uxCancelar(); uxAviso[0] = 0; uxRetornarOp = -1;
-    if (openOp >= 0) {
+    if (openOp >= 0 && pfBloqueado()) focarOpcao(openOp);
+    else if (openOp >= 0) {
       if ((uxAvancada(openOp) && !lig(AJ_AVANCADAS)) || uxDepOculta(openOp))
         triAbrirBuscaAutorizacao(openOp, openSub);
       else {
@@ -8253,6 +8272,7 @@ void ajustes_encerrar(void) {
   ajIptvLimparForm(); teclado_esquecer();
   // One network cycle for all row changes made in this visit (low-end TVs).
   if (fileirasBusca) { fileirasBusca = 0; desc_repetir(); }
+  ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
   pediuRelogio = 0; faRetornarFolha = 0; pfSaida(); uxCancelar(); uxRetornarOp = -1; guiaFechar(); ajlog_vazar_tudo();
 }
 void ajustes_suspender(void){
@@ -9016,8 +9036,8 @@ static int uxDepOculta(int op) {
        op == AJ_CW_FONTE || op == AJ_CW_PROXIMO || op == AJ_CW_CONCLUIDO ||
        op == AJ_CW_MINIMO || op == AJ_CW_FURTHEST))
     return 1;
-  if (!lig(AJ_SEEKR_LIGADO) &&
-      (op == AJ_PREVIA_PROVEDOR || op == AJ_SEEKR_CHAVE || op == AJ_SEEKR_TESTAR ||
+  if (!lig(AJ_SEEKR_LIGADO) && !previaCredencialPendente(op) &&
+      (op == AJ_SEEKR_CHAVE || op == AJ_SEEKR_TESTAR ||
        op == AJ_SEEKR_FITA || op == AJ_SEEKR_AJUSTE || op == AJ_MINIATURA_RES ||
        (op >= AJ_OPENSEEK_SERVIDOR && op <= AJ_OPENSEEK_ULT)))
     return 1;
@@ -11658,7 +11678,7 @@ static int ehInterruptor(int op) {
 #include "ajustes_tri.inc"
 
 static int previaAbrirFluxoCredencial(void) {
-  ajSeekrAtivarDepois = 1;
+  ajSeekrAtivarDepois = 1; ajSeekrAtivarPerfil = -1;
   if (previaOpenSeek()) {
     if (!openseek_endereco()[0]) {
       stCampo = AJ_OPENSEEK_SERVIDOR;
@@ -11691,9 +11711,9 @@ static void triSrvTestarConexao(int op) {
   triSrvTestePerfil = perfis_ativo();
   triSrvTesteRes = 1;
   triSrvTesteDesde = SDL_GetTicks() ? SDL_GetTicks() : 1;
-  if (op == AJ_JF_ENTRAR) { triSrvTesteVersao = jellyfin_fileiras_versao(); jellyfin_recarregar_bibliotecas(); }
-  else if (op == AJ_EM_ENTRAR) { triSrvTesteVersao = emby_fileiras_versao(); emby_recarregar_bibliotecas(); }
-  else { triSrvTesteVersao = plex_fileiras_versao(); plex_recarregar_bibliotecas(); }
+  if (op == AJ_JF_ENTRAR) { triSrvTesteVersao = jellyfin_bibliotecas_probe(NULL); jellyfin_recarregar_bibliotecas(); }
+  else if (op == AJ_EM_ENTRAR) { triSrvTesteVersao = emby_bibliotecas_probe(NULL); emby_recarregar_bibliotecas(); }
+  else { triSrvTesteVersao = plex_bibliotecas_probe(NULL); plex_recarregar_bibliotecas(); }
 }
 static void triAbrirAcaoCurta(int op) {
   int di = debIdx(op);
@@ -11719,9 +11739,21 @@ static void triAbrirBuscaAutorizacao(int op, int subacao) {
 static void triBuscaAutorizarExecutar(void) {
   int op = triBuscaAuthOp, sub = triBuscaAuthSub;
   int reqs[4], nr = 0, k, r;
+  if (pfBloqueado()) {
+    triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0;
+    return;
+  }
   triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0;
   if (op < 0 || op >= AJ_N) return;
   if (uxAvancada(op) && !lig(AJ_AVANCADAS)) definirValorDireto(AJ_AVANCADAS, 0);
+  // A linha pedida e de um provedor de miniaturas: escolhe esse provedor antes
+  // de ligar (e de pedir a credencial dele), senao a busca cai na do outro.
+#ifndef __EMSCRIPTEN__
+  if (op >= AJ_OPENSEEK_SERVIDOR && op <= AJ_OPENSEEK_ULT) definirValorDireto(AJ_PREVIA_PROVEDOR, 1);
+  else
+#endif
+  if (op == AJ_SEEKR_CHAVE || op == AJ_SEEKR_TESTAR || op == AJ_SEEKR_AJUSTE) definirValorDireto(AJ_PREVIA_PROVEDOR, 0);
+  else if (op == AJ_MINIATURA_RES && previaLocalCapaz()) definirValorDireto(AJ_PREVIA_PROVEDOR, 2);
   r = op;
   for (k = 0; k < 4; k++) {
     int p = uxRequisito(r);
@@ -12308,13 +12340,17 @@ void ajustes_atualizar(float dt, Uint32 agora) {
     else if (triSrvTesteRes == 1) {
       int con = triSrvTesteOp == AJ_JF_ENTRAR ? jellyfin_conectado()
               : triSrvTesteOp == AJ_EM_ENTRAR ? emby_conectado() : plex_conectado();
-      unsigned ver = triSrvTesteOp == AJ_JF_ENTRAR ? jellyfin_fileiras_versao()
-                   : triSrvTesteOp == AJ_EM_ENTRAR ? emby_fileiras_versao() : plex_fileiras_versao();
+      int probeOk = 0;
+      unsigned seq = triSrvTesteOp == AJ_JF_ENTRAR ? jellyfin_bibliotecas_probe(&probeOk)
+                   : triSrvTesteOp == AJ_EM_ENTRAR ? emby_bibliotecas_probe(&probeOk) : plex_bibliotecas_probe(&probeOk);
       int err = triSrvTesteOp == AJ_JF_ENTRAR ? jellyfin_estado(NULL, 0) == JF_EST_ERRO
               : triSrvTesteOp == AJ_EM_ENTRAR ? emby_estado(NULL, 0) == JF_EST_ERRO
               : plex_estado(NULL, 0) == PX_EST_ERRO;
+      // Only a finished refresh says "OK": a slow or silent server times out as
+      // a failure, never as a success.
       if (!con || err) triSrvTesteRes = 3;
-      else if (ver != triSrvTesteVersao || SDL_TICKS_PASSED(agora, triSrvTesteDesde + 1500)) triSrvTesteRes = 2;
+      else if (seq != triSrvTesteVersao) triSrvTesteRes = probeOk ? 2 : 3;
+      else if (SDL_TICKS_PASSED(agora, triSrvTesteDesde + 15000)) triSrvTesteRes = 3;
     }
   }
   if (!uxEditor && !triUtil && !triSheetModo && triBuscaAuthOp < 0 && triIlha == TRI_LISTA &&
@@ -12324,6 +12360,18 @@ void ajustes_atualizar(float dt, Uint32 agora) {
     for (k = 0; k < 3 && p >= 0 && uxDepOculta(p); k++) p = uxRequisito(p);
     if (p >= 0 && !uxDepOculta(p)) focarOpcao(p);
     else focar(primeiroDaSecao(secAtual));
+  }
+  // O pareamento OpenSeek termina num fio: so liga as miniaturas quando o token
+  // foi gravado, no mesmo perfil que pediu.
+  if (ajSeekrAtivarDepois && ajSeekrAtivarPerfil >= 0) {
+    int st = openseek_status(NULL, 0);
+    if (perfis_ativo() != ajSeekrAtivarPerfil) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; }
+    else if (st != OSU_PAREANDO && openseek_pareado()) {
+      ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
+      if (previaCredencial() && definirValorDireto(AJ_SEEKR_LIGADO, 0)) uxNotificar("Ajuste salvo nesta TV.");
+    } else if (st != OSU_PAREANDO && st != OSU_NAO_CONFIGURADO && st != OSU_VERIFICANDO && !teclado_aberto()) {
+      ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
+    }
   }
   // "Procurar atualização" achou versao nova: abre o cartao por cima dos
   // Ajustes, como o OK em "Atualizar o aplicativo" ja fazia.
@@ -12402,11 +12450,8 @@ void ajustes_atualizar(float dt, Uint32 agora) {
           r = TECLADO_NADA;
         }
       } else if (stCampo == AJ_OPENSEEK_PAREAR) {
-        if (!openseek_parear(teclado_texto())) { ajSeekrAtivarDepois = 0; uxNotificar("código ou convite inválido"); }
-        else if (ajSeekrAtivarDepois) {
-          ajSeekrAtivarDepois = 0;
-          if (previaCredencial() && definirValorDireto(AJ_SEEKR_LIGADO, 0)) uxNotificar("Ajuste salvo nesta TV.");
-        }
+        if (!openseek_parear(teclado_texto())) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; uxNotificar("código ou convite inválido"); }
+        else if (ajSeekrAtivarDepois) ajSeekrAtivarPerfil = perfis_ativo();
       }
       else if (stCampo == AJ_KIT_HOME) {
         int tinha = homekit_tem();
@@ -12459,7 +12504,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       if (r == TECLADO_PRONTO) stCampo = 0;
     } else if (r == TECLADO_CANCELOU) {
       int tipo=iptvForm.nova && iptvForm.entradaInicial ? iptvForm.tipo : 0;
-      ajSeekrAtivarDepois = 0;
+      ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
       if (stCampo == PF_CAMPO) pfPinCancelado();
       if (stCampo == AJ_JF_ENTRAR || stCampo == AJ_EM_ENTRAR) { teclado_esquecer(); memset(jfUsuario, 0, sizeof jfUsuario); }
       stCampo = 0;

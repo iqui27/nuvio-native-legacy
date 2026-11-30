@@ -448,6 +448,26 @@ static void testarIntegracao(void) {
   { SrvEp srvEps[16];
     int ne = jellyfin_episodios("tt0900001", srvEps, 16);
     assert(ne == 6 && srvEps[0].visto && srvEps[1].visto && !srvEps[2].visto); }
+  // "Testar conexao" probe: every finished refresh bumps the sequence, even with
+  // the same rows; a failed one reports not-OK (never a silent success).
+  { int ok = -1; unsigned s0 = jellyfin_bibliotecas_probe(&ok), s1;
+    jellyfin_recarregar_bibliotecas();
+    fim = ms() + 5000;
+    while ((s1 = jellyfin_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(20);
+    assert(s1 != s0 && ok == 1);
+    free(controle("views?down=1"));
+    s0 = s1;
+    jellyfin_recarregar_bibliotecas();
+    fim = ms() + 5000;
+    while ((s1 = jellyfin_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(20);
+    assert(s1 != s0 && ok == 0);
+    assert(jellyfin_estado(NULL, 0) == JF_EST_CONECTADO);   // the old flow read this as "OK"
+    free(controle("views?down=0"));
+    s0 = s1;
+    jellyfin_recarregar_bibliotecas();
+    fim = ms() + 5000;
+    while ((s1 = jellyfin_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(20);
+    assert(s1 != s0 && ok == 1); }
   // INCREMENTAL: a movie added on the server comes with a "since" request only.
   free(controle("add?n=70"));
   jellyfin_recarregar_bibliotecas();

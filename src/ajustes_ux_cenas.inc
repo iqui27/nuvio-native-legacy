@@ -1078,7 +1078,8 @@ static void ajcCenaLegendaReal(int op) {
     ajcLegLinha(i18n("Podemos começar agora."), 320.0f, y1, e1.tamanho, e1.cor, e1.fundo,
                 e1.borda, e1.corBorda, e1.opacidade, e1.negrito, fam1,
                 secFoco ? 0.72f * a1 : a1, !secFoco && !comTiming && op != AJ_LEG_ESTILO_LIGADO, NULL, &h1);
-    if (ajustes_leg2_posicao() >= 0) y2 = 312.0f - (e2.posicao >= 0 && e2.posicao < 8 ? e2.posicao : 0) * 16.0f;
+    if (uxEditor == 1 && uxOp == AJ_LEG2_POS) y2 = uxPendente == 1 ? y1 - h1 - 14.0f : 66.0f;   // o rascunho: Junto x No topo
+    else if (ajustes_leg2_posicao() >= 0) y2 = 312.0f - (e2.posicao >= 0 && e2.posicao < 8 ? e2.posicao : 0) * 16.0f;
     else if (ajustes_leg2_junto()) y2 = y1 - h1 - 14.0f;
     else y2 = 66.0f;
     if (fabsf(y2 - y1) < 26.0f) y2 = y1 - h1 - 14.0f;

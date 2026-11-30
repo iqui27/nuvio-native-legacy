@@ -597,6 +597,133 @@ static void palcoRetorno(void) {
           "reduced motion returns the stage immediately");
   valor[AJ_ANIM] = 0;
 }
+// PR #880 r2 (P1): numeric editors opened from contextual sheets have no list
+// row, so they must use the editor panel; Mobile never edits an ordered value
+// on the visual-only rail.
+static void r2EditoresFolha(void) {
+  triIniciar(); quadros(5);
+  uxAbrirEditor(AJ_FILTRO_TAM_MAX); quadros(4);
+  confere(uxEditor == 1 && uxOp == AJ_FILTRO_TAM_MAX && aj2EditorPainel() == 1 && !ajEmLinha(AJ_FILTRO_TAM_MAX),
+          "r2: AJ_FILTRO_TAM_MAX (folha de filtros) abre no painel do editor, nao inline");
+  key(SDLK_ESCAPE); quadros(4);
+  if (uxEditor) uxCancelar();
+  frAberta = 4; faRetornarFolha = 0; faMontar(); quadros(2);
+  assert(faN > 0 && faItem[0].servico >= 0);
+  faAbrirLimite(0); quadros(4);
+  confere(uxEditor == 1 && uxOp == AJ_FALHA_RD_LIMITE + faItem[0].servico && faRetornarFolha == 4 &&
+          aj2EditorPainel() == 1 && !ajEmLinha(uxOp),
+          "r2: faAbrirLimite (folha de provedores) abre o limite no painel do editor, nao inline");
+  key(SDLK_ESCAPE); quadros(4);
+  if (uxEditor) uxCancelar();
+  frAberta = 0; faRetornarFolha = 0; quadros(4);
+  assert(ajOrdenada(AJ_LEG1_TAMANHO) && !ajSegmentada(AJ_LEG1_TAMANHO));
+  confere(ajEmLinha(AJ_LEG1_TAMANHO), "r2: TV: AJ_LEG1_TAMANHO segue no trilho inline");
+  layout_modo_definir(1); tela(1080, 1920); quadros(4);
+  confere(layout_modo_mobile() && !ajEmLinha(AJ_LEG1_TAMANHO),
+          "r2: Mobile: valor ordenado (AJ_LEG1_TAMANHO) abre o painel tatil, nao o trilho");
+  layout_modo_definir(0); tela(1920, 1080); quadros(4);
+}
+// PR #880 r2 (P1): a click on another section while an inline draft is open
+// must not reach the rail (ponteiro.c turns a click on a target into OK).
+static void r2CliqueSecaoNaoGrava(void) {
+  int salvo, sec, alvo = -1, alvos = 0;
+  const PonteiroAlvo *v; int n;
+  GfxRect r;
+  triIniciar(); focarOpcao(AJ_ESCALA_TEXTO); triFocar(AJ_ESCALA_TEXTO); quadros(30);
+  sec = secAtual; salvo = valor[AJ_ESCALA_TEXTO];
+  key(SDLK_RETURN); quadros(30);
+  confere(uxEditor == 1 && ajEditandoLinha(AJ_ESCALA_TEXTO), "r2: AJ_ESCALA_TEXTO edita na linha");
+  key(uxPendente > 0 ? SDLK_LEFT : SDLK_RIGHT); quadros(10);
+  confere(uxPendente != salvo && valor[AJ_ESCALA_TEXTO] == salvo, "r2: o rascunho inline mudou sem gravar");
+  n = ponteiro_teste_lista(&v);
+  for (int i = 0; i < n; i++) if (v[i].focar == triPontSecao || v[i].ativar == triPontSecaoAbrir || v[i].focar == triPontChip) alvos++;
+  confere(alvos == 0, "r2: sem alvos de secao/chips durante a edicao inline");
+  for (int j = 0; j <= nSecoes && alvo < 0; j++) if (j != sec && !triParental(j)) alvo = j;
+  if (alvo >= 0 && triSecRowRect(triSecR(), alvo, &r, NULL, NULL, NULL)) {
+    float s = ajustes_tamanho_ajustes();
+    float cx = (r.x + r.w * 0.5f) * s, cy = (r.y + r.h * 0.5f) * s;
+    int i;
+    n = ponteiro_teste_lista(&v);
+    i = ponteiro_achar(v, n, cx, cy);
+    printf("r2: alvo sob o clique na secao %d: %d de %d (%.0f,%.0f)\n", alvo, i, n, cx, cy);
+    confere(i >= 0 && !v[i].focar && !v[i].ativar,
+            "r2: sob o clique na secao ha um anteparo (o clique fora nao vira OK)");
+    clique(cx, cy);
+  }
+  else confere(0, "r2: ha outra secao com retangulo para clicar");
+  confere(valor[AJ_ESCALA_TEXTO] == salvo && secAtual == sec,
+          "r2: clicar em outra secao durante a edicao inline nao confirma nem grava o rascunho");
+  if (uxEditor) key(SDLK_ESCAPE);
+  quadros(10);
+  valor[AJ_ESCALA_TEXTO] = salvo;
+}
+// PR #880 r2 (P1): the pointer moving inside the open topic keeps the parent's
+// saved scroll; Back restores it.
+static void r2RolagemDoPai(void) {
+  int bloco = -1, outro = -1;
+  triIniciar(); triEntrar(AJS_REPRODUCAO); quadros(20);
+  for (int i = secIni[AJS_REPRODUCAO] + 1; i < secFim(AJS_REPRODUCAO) && bloco < 0; i++)
+    if (triTopico(i)) bloco = i;
+  assert(bloco >= 0);
+  focar(bloco); quadros(10);
+  key(SDLK_RETURN); quadros(30);
+  confere(triSubmenu == bloco, "r2: topico aberto");
+  for (int i = bloco + 1; i < secFim(AJS_REPRODUCAO) && outro < 0; i++)
+    if (i != focoItem && triDono(i) == bloco && focavel(i)) outro = i;
+  if (outro < 0) { confere(0, "r2: o topico tem uma segunda linha focavel"); key(SDLK_ESCAPE); return; }
+  triPgRol[0] = 120.0f;
+  ajPonteiroItem(outro, 0);
+  confere(triSubmenu == bloco && focoItem == outro && triPgRol[0] == 120.0f,
+          "r2: ponteiro dentro do topico aberto preserva a rolagem salva do pai");
+  triSubVoltar();
+  confere(triSubmenu < 0 && fabsf(scrollY - 120.0f) < 0.01f, "r2: Voltar restaura a rolagem salva do pai");
+  quadros(10);
+}
+// PR #880 r2 (P1): "Testar conexao" against an offline server must end in
+// "Falhou" (3) and never "Conexao OK" (2), even after the old 1.5 s fallback.
+static void r2TesteConexaoFalha(void) {
+  char nome[64], txt[256];
+  int viu2 = 0;
+  snprintf(nome, sizeof nome, "jellyfin-p%d.txt", perfis_ativo());
+  snprintf(txt, sizeof txt, "base=http://127.0.0.1:9\nsid=srv-teste\nuid=usr-teste\ntoken=tok-teste\nlibs=\n");
+  assert(dados_gravar(nome, txt));
+  jellyfin_carregar();
+  confere(jellyfin_conectado(), "r2: conta Jellyfin (servidor offline) carregada como conectada");
+  triIniciar(); quadros(4);
+  triSrvTestarConexao(AJ_JF_ENTRAR);
+  confere(triSrvTesteRes == 1, "r2: Testar conexao comeca em Testando");
+  for (int i = 0; i < 400 && triSrvTesteRes == 1; i++) {
+    relogio += 50; ajustes_atualizar(0.05f, relogio);
+    if (triSrvTesteRes == 2) viu2 = 1;
+    usleep(10000);
+  }
+  relogio += 2000; ajustes_atualizar(0.05f, relogio);
+  if (triSrvTesteRes == 2) viu2 = 1;
+  confere(!viu2 && triSrvTesteRes == 3, "r2: falha de recarga apos 1,5 s devolve Falhou (3), nunca Conexao OK (2)");
+  triSrvTesteOp = -1; triSrvTesteRes = 0;
+  dados_apagar(nome); jellyfin_carregar();
+}
+// PR #880 r2 (P1): a Spotlight sub-action into a locked kids profile stays on
+// the lock screen and never opens AG_CONECTAR / the key test / the sheet.
+static void r2TravaInfantil(void) {
+  static const char *const nomes[] = { "Ana", "Bia", "Cris" };
+  perfis_teste_definir(nomes, NULL, 3, 3);
+  assert(perfil_infantil_definir(3, 1) && perfil_ajustes_travar(3, 1));
+  ajustes_abrir_opcao_acao(AJ_DEBRID_RD + 10000, 0);
+  ajustes_iniciar(); quadros(10);
+  confere(pfTela == PF_BLOQUEIO, "r2: perfil infantil travado abre em PF_BLOQUEIO");
+  confere(!addonguia_aberto() && atomic_load(&adTeste) != 1 && triBuscaAuthOp < 0 && triSheetModo == 0,
+          "r2: Spotlight AJ_DEBRID_RD+10000 no perfil travado nao abre AG_CONECTAR, teste, folha nem autorizacao");
+  triBuscaAuthOp = AJ_DEBRID_RD; triBuscaAuthSub = 1;
+  triBuscaAutorizarExecutar(); quadros(4);
+  confere(!addonguia_aberto() && triBuscaAuthOp < 0 && pfTela == PF_BLOQUEIO,
+          "r2: triBuscaAutorizarExecutar nao age com a trava infantil");
+  confere(!ajustes_debrid_celular(DEB_SERV[0], "chave-do-celular"),
+          "r2: o celular (Companion) nao grava chave Debrid no perfil travado");
+  if (addonguia_aberto()) addonguia_fechar();
+  perfil_ajustes_travar(3, 0); perfil_infantil_definir(3, 0); perfil_infantil_esquecer();
+  perfis_teste_definir(nomes, NULL, 3, 1);
+}
 int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IONBF, 0);
   char dir[1024];
@@ -638,6 +765,11 @@ int main(int argc, char **argv) {
   openingPreviews();
   previaNaoAplica();
   escalas();
+  r2EditoresFolha();
+  r2CliqueSecaoNaoGrava();
+  r2RolagemDoPai();
+  r2TesteConexaoFalha();
+  r2TravaInfantil();
   if (!falhas) puts("PASS: three-island Settings P1s: portrait rail, utility targets, scrolling, parental chooser");
   return falhas ? 1 : 0;
 }

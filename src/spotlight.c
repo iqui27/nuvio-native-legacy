@@ -806,7 +806,7 @@ static void montarAjustes(const char *consultaLocal) {
     snprintf(l->t1, sizeof l->t1, "%s", resultados[i].titulo);
     snprintf(l->t2, sizeof l->t2, "%s%s%s%s", resultados[i].caminho,
              resultados[i].valor[0] ? "  ·  " : "", resultados[i].valor,
-             resultados[i].acao[0] ? "  ·  " : resultados[i].acao[0] ? "" : resultados[i].bloqueado ? "  ·  " : "");
+             (resultados[i].acao[0] || resultados[i].bloqueado) ? "  ·  " : "");
     if (resultados[i].acao[0]) {
       size_t usado = strlen(l->t2);
       snprintf(l->t2 + usado, sizeof l->t2 - usado, "%s", resultados[i].acao);
@@ -882,6 +882,7 @@ static void montarGuia(const char *q) {
       Linha *l = nova(L_AJUSTE);
       if (!l) return;
       l->ref = r[k].op;
+      l->subacao = r[k].subacao;
       snprintf(l->t1, sizeof l->t1, "%s", r[k].titulo);
       snprintf(l->t2, sizeof l->t2, "%s%s%s", r[k].caminho, r[k].valor[0] ? " · " : "", r[k].valor);
       snprintf(l->icone, sizeof l->icone, "%s", r[k].icone[0] ? r[k].icone : "menu_settings");

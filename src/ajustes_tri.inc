@@ -149,9 +149,11 @@ static int triPilha(int *tipo, int *val, int *pend) {
 static int triProfundidade(void) { int t[4], v[4], p[4]; return triPilha(t, v, p); }
 // Foco direto numa opcao (busca, atalhos, tour): a lista da secao dela.
 static void triFocar(int op) {
+  int dono = triDono(focoItem);
   (void)op;
-  triSubmenu = triDono(focoItem);
-  triPgRol[0] = 0.0f;
+  // Mover o foco dentro do topico aberto guarda a rolagem salva do pai.
+  if (dono != triSubmenu) triPgRol[0] = 0.0f;
+  triSubmenu = dono;
   triUtil = TRI_U_NADA; triIlha = TRI_LISTA; triSecFoco = secAtual; focoIndice = 0;
 }
 // O foco numa secao da ilha 1, sem entrar (D-pad, ponteiro e os testes).

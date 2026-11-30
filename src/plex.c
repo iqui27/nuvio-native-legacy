@@ -1554,6 +1554,10 @@ static CatItem *snapItens;
 static CatFileira snapFils[PX_FIL_MAX];
 static int nSnapFils, nSnapItens;
 static unsigned snapVersao;
+// "Testar conexao": bibSeq bumps when a library refresh ends (rows equal,
+// failure, or the re-resolve after a failure gave up); bibOk is its outcome.
+static unsigned bibSeq;
+static int bibOk;
 // Matching index (srvidx.h) of the connected server, this profile only.
 static SrvIdx idx;
 static char idxTag[JFID_TAG + 1];
@@ -1685,6 +1689,7 @@ static void carregarLocked(void) {
   char nome[40], *txt;
   int p = perfis_ativo();
   perfilLido = p;
+  bibOk = 0;
   memset(&conta, 0, sizeof conta);
   nServ = 0; reresolveu = 0;
   arquivo(nome, sizeof nome, p);
@@ -1981,6 +1986,16 @@ int plex_proximo_servidor(void) {
   }
   pthread_mutex_unlock(&trava);
   return ok;
+}
+
+unsigned plex_bibliotecas_probe(int *ultimoOk) {
+  unsigned v;
+  pthread_mutex_lock(&trava);
+  conferirPerfilLocked();
+  v = bibSeq;
+  if (ultimoOk) *ultimoOk = bibOk;
+  pthread_mutex_unlock(&trava);
+  return v;
 }
 
 unsigned plex_fileiras_versao(void) {
@@ -2310,6 +2325,7 @@ static void tarefaResolver(const Tarefa *t) {
     if (aindaVale(t, j)) {
       if (e == PX_ERR_AUTH) expirouLocked();
       else definirErroLocked(e);
+      bibOk = 0; bibSeq++;
     }
     pthread_mutex_unlock(&trava);
   }
@@ -2446,12 +2462,13 @@ static void tarefaBibliotecas(const Tarefa *t) {
       nSnapFils = nf; nSnapItens = ni;
       if (!igual) snapVersao++;
       reresolveu = 0;
+      bibOk = 1; bibSeq++;
     } else if ((e == PX_ERR_REDE || e == PX_ERR_AUTH) && !reresolveu) {
       // The saved connection may be stale (new IP, relay, rotated server
       // token): ask plex.tv once for fresh ones before giving up.
       reresolveu = 1;
-      enfileirarLocked(T_RESOLVER, "");
-    }
+      if (!enfileirarLocked(T_RESOLVER, "")) { bibOk = 0; bibSeq++; }
+    } else { bibOk = 0; bibSeq++; }
   }
   pthread_mutex_unlock(&trava);
   free(itens);

@@ -464,6 +464,20 @@ static int uxContem(const char *texto, const char *termo) {
   return 0;
 }
 
+/* Subacao pelo comando no idioma da interface ("Tester la cle", "Abmelden").
+ * A frase inteira casa; uma palavra dela tambem, se tiver 4+ letras e nao
+ * estiver em `comum` (o substantivo de "Editar chave": so o verbo decide). */
+static int uxSubacaoLocal(const char *busca, const char *frase, const char *comum) {
+  char f[256], c[256], *p, *ctx = NULL;
+  uxNormalizar(frase, f, sizeof f);
+  if (!f[0]) return 0;
+  if (uxContem(busca, f)) return 1;
+  uxNormalizar(comum ? comum : "", c, sizeof c);
+  for (p = strtok_r(f, " ", &ctx); p; p = strtok_r(NULL, " ", &ctx))
+    if (strlen(p) >= 4 && !(c[0] && uxContem(c, p)) && uxContem(busca, p)) return 1;
+  return 0;
+}
+
 /* Desempate dentro da mesma faixa: quem traz o termo mais cedo vem antes
  * ("idioma" acha "Idioma do app" antes de "Preferir o idioma do audio"). */
 static int uxPosicao(const char *texto, const char *termo) {
@@ -517,11 +531,15 @@ int ajustes_buscar(const char *consulta, AjusteBuscaResultado *resultados, int c
     uxIndiceAcrescentar(indice, sizeof indice, aliases);
     if (op == AJ_DEBRID_RD || op == AJ_DEBRID_TB || op == AJ_DEBRID_PM || op == AJ_DEBRID_AD) {
       uxIndiceAcrescentar(indice, sizeof indice, "testar teste chave do da de of test key");
-      if (uxContem(busca, "test")) subacao = 1;
+      uxIndiceAcrescentar(indice, sizeof indice, i18n("Testar chave"));
+      if (uxContem(busca, "test") || uxSubacaoLocal(busca, i18n("Testar chave"), i18n("Editar chave"))) subacao = 1;
     } else if (op == AJ_JF_ENTRAR || op == AJ_EM_ENTRAR || op == AJ_PX_ENTRAR) {
       uxIndiceAcrescentar(indice, sizeof indice, "sair do da de of desconectar logout sign out disconnect remover servidor");
+      uxIndiceAcrescentar(indice, sizeof indice, i18n("Desconectar"));
+      uxIndiceAcrescentar(indice, sizeof indice, i18n("Sair"));
       if (uxContem(busca, "sair") || uxContem(busca, "desconect") || uxContem(busca, "logout") ||
-          uxContem(busca, "sign out") || uxContem(busca, "disconnect") || uxContem(busca, "remover"))
+          uxContem(busca, "sign out") || uxContem(busca, "disconnect") || uxContem(busca, "remover") ||
+          uxSubacaoLocal(busca, i18n("Desconectar"), NULL) || uxSubacaoLocal(busca, i18n("Sair"), NULL))
         subacao = 2;
     }
     // 2.0.3: o nome de antes da linha (ROTULO NOVO), em portugues e traduzido.

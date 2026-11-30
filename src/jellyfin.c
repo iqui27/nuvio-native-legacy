@@ -1458,6 +1458,10 @@ typedef struct JfInst {
   char idxTag[JFID_TAG + 1];      // server the index belongs to ("" none loaded)
   struct { char serie[SRVIDX_ITEM]; unsigned long long ms; } eps[JF_EPS_BUSCADOS];
   int nEps;
+  // "Testar conexao": every finished library refresh bumps bibSeq (even when
+  // the rows did not change or the request failed); bibOk is its outcome.
+  unsigned bibSeq;
+  int bibOk;
 } JfInst;
 
 static JfInst instJf = { .tipo = JF_TIPO_JELLYFIN, .arqFmt = "jellyfin-p%d.txt", .log = "jellyfin", .idxTipo = "jf",
@@ -1622,6 +1626,7 @@ static void carregarLocked(JfInst *I) {
   char nome[40], *txt;
   int p = perfis_ativo();
   I->perfilLido = p;
+  I->bibOk = 0;
   memset(&I->conta, 0, sizeof I->conta);
   I->conta.tipo = I->tipo;
   I->qcPermitido = -1;
@@ -1940,6 +1945,16 @@ static void jfi_recarregar_bibliotecas(JfInst *I) {
   conferirPerfilLocked(I);
   if (I->estado == JF_EST_CONECTADO) enfileirarLocked(I, T_BIBLIOTECAS, "", "");
   pthread_mutex_unlock(&I->trava);
+}
+
+static unsigned jfi_bibliotecas_probe(JfInst *I, int *ultimoOk) {
+  unsigned v;
+  pthread_mutex_lock(&I->trava);
+  conferirPerfilLocked(I);
+  v = I->bibSeq;
+  if (ultimoOk) *ultimoOk = I->bibOk;
+  pthread_mutex_unlock(&I->trava);
+  return v;
 }
 
 static unsigned jfi_fileiras_versao(JfInst *I) {
@@ -2408,6 +2423,8 @@ static void tarefaBibliotecas(JfInst *I, const Tarefa *t) {
       I->nSnapFils = nf; I->nSnapItens = ni;
       if (!igual) I->snapVersao++;
     }
+    I->bibOk = e == JF_OK;
+    I->bibSeq++;
   }
   pthread_mutex_unlock(&I->trava);
   free(itens);
@@ -3074,6 +3091,7 @@ int jf_setup_aceitar(int emby, const JfConta *c, int perfil, unsigned generation
   void P##_cancelar_entrada(void) { jfi_cancelar_entrada(I); }                                \
   void P##_recarregar_bibliotecas(void) { jfi_recarregar_bibliotecas(I); }                    \
   unsigned P##_fileiras_versao(void) { return jfi_fileiras_versao(I); }                       \
+  unsigned P##_bibliotecas_probe(int *ok) { return jfi_bibliotecas_probe(I, ok); }            \
   int P##_chave_fileira(const char *k) { return jfi_chave_fileira(I, k); }                    \
   int P##_atividade(const char *m, CatItem *out, int max) { return jfi_atividade(I, m, out, max); } \
   int P##_pagina(const char *k, int ini, int lim, CatItem *out, int max, int *total, int *raw) {        \

@@ -240,10 +240,24 @@ static TxtLinha ajTxt(TxtEstilo e, const char *s) { return txt_linha(AJ_TEXTO(e)
 static TxtLinha ajTxtC(TxtEstilo e, const char *s, float maxW) { return txt_linha_corta(AJ_TEXTO(e), s, AJ_TX, maxW); }
 static TxtLinha ajTxtT(TxtEstilo e, const char *s) { int t = ajTinta(); return txt_linha(AJ_TEXTO(e), s, t, t, t, 255); }
 // Caixa alta espacada (kicker): i18n antes, maiusculas (latim + acentos) e tracking.
+// O buffer pode cortar no meio de um caractere UTF-8: recua o NUL para antes
+// da sequencia incompleta (senao a medida e o corte veem um byte solto).
+static void ajUtf8Aparar(char *s) {
+  size_t n = strlen(s), i = n, precisa;
+  unsigned char c;
+  while (i > 0 && ((unsigned char)s[i - 1] & 0xC0) == 0x80) i--;
+  if (i == n) return;
+  if (i == 0) { s[0] = 0; return; }
+  c = (unsigned char)s[i - 1];
+  precisa = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+  if (precisa == 1) s[i] = 0;
+  else if (n - (i - 1) < precisa) s[i - 1] = 0;
+}
 static float ajCapsRGB(TxtEstilo e, const char *s, float track, float x, float y, float al, int cr, int cg, int cb) {
   char up[200];
   // 2.0.3: a caixa alta da lingua (cirilico e grego tambem), nao so ASCII/latim.
   idioma_maiusc_em(ajustes_idioma(), up, sizeof up, i18n(s));
+  ajUtf8Aparar(up);
   return txt_tracking(e, up, cr, cg, cb, x, y, al, track);
 }
 static float ajCaps(TxtEstilo e, const char *s, float track, float x, float y, float al) {
@@ -256,6 +270,7 @@ static float ajCapsC(TxtEstilo e, const char *s, float track, float x, float y, 
   char up[240];
   size_t n;
   idioma_maiusc_em(ajustes_idioma(), up, sizeof up, i18n(s));
+  ajUtf8Aparar(up);
   if (maxW > 0 && txt_tracking(e, up, 243, 242, 239, -1, 0, 1, track) > maxW) {
     if (txt_tracking(e, up, 243, 242, 239, -1, 0, 1, track * 0.6f) <= maxW) track *= 0.6f;   // aperta o tracking antes de cortar
     else {
@@ -527,9 +542,20 @@ static int ajAssinado(int op) {
 // controles ordenados), e nao no painel do editor. Vindo da lista de diferencas
 // a linha nao esta na tela: la e o editor.
 static int ajEmLinha(int op) {
+  int ordenada;
   if (op < 0 || uxIndice < 2) return 0;
   if (op == AJ_P2P_DESTINO || op == AJ_SALVOS_DEST) return 0;   // editor vertical (pendrive / fontes ligadas)
-  return ajTipo(op) == AJL_TOG || ajSegmentada(op) || ajPaleta(op) || op == AJ_FUNDO || ajOrdenada(op);
+  // Sub-editores das folhas contextuais (limites de failover, tamanho maximo)
+  // e as rotas utilitarias nao tem linha visivel na lista: o editor e o painel.
+  if (faRetornarFolha || triUtil || op == AJ_FILTRO_TAM_MAX || op == AJ_FALHA_ADDON_LIMITE ||
+      (op >= AJ_FALHA_RD_LIMITE && op <= AJ_FALHA_AD_LIMITE))
+    return 0;
+  ordenada = ajOrdenada(op);
+#ifdef NV_TOUCH_UI
+  // Mobile: o trilho ordenado na linha e so visual; o painel tem os controles de toque.
+  if (layout_modo_mobile()) ordenada = 0;
+#endif
+  return ajTipo(op) == AJL_TOG || ajSegmentada(op) || ajPaleta(op) || op == AJ_FUNDO || ordenada;
 }
 static int ajEditandoLinha(int op) {
   return uxEditor == 1 && !uxRestaurar && !uxAvisoRisco && uxOp == op && ajEmLinha(op);

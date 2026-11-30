@@ -1101,7 +1101,15 @@ static void guiaAgir(int b) {
   int e = gv.ent, bs[3], nb = guiaBotoes(e, bs);
   if (e < 0 || b < 0 || b >= nb) return;
   if (bs[b] == GB_EXEMPLO) { guiaExemplo = GUIA_ENT[e].exemplo; guiaExT = 0; return; }
-  if (bs[b] == GB_AJUSTES) { int op = GUIA_ENT[e].alvo; guiaFechar(); focarOpcao(op); return; }
+  if (bs[b] == GB_AJUSTES) {
+    int op = GUIA_ENT[e].alvo;
+    guiaFechar();
+    if (op >= 0 && !pfBloqueado() && ((uxAvancada(op) && !lig(AJ_AVANCADAS)) || uxDepOculta(op)))
+      triAbrirBuscaAutorizacao(op, 0);
+    else
+      focarOpcao(op);
+    return;
+  }
   if (GUIA_ENT[e].tela == GT_FAROL) { guiaFechar(); focarOpcao(AJ_FAROL); resolver_abrir(); return; }
   pediuTela = GUIA_ENT[e].tela;
 }

@@ -252,6 +252,9 @@ int  plex_proximo_servidor(void);     // cycle to the next server of the account
 #define PX_FIL_MAX 6
 #define PX_POR_FILEIRA 24
 unsigned plex_fileiras_versao(void);
+// Sequence of finished library refreshes ("Testar conexao"); *ultimoOk gets
+// whether the last one succeeded. Compare the value before and after a reload.
+unsigned plex_bibliotecas_probe(int *ultimoOk);
 int  plex_fileiras_copiar(CatItem *itens, int maxItens, CatFileira *fils, int maxFils, int *nItens);
 int  plex_chave_fileira(const char *chave);   // "plex_<section>"
 void plex_recarregar_bibliotecas(void);
