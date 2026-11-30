@@ -1925,6 +1925,7 @@ void aioui_atualizar(float dt,Uint32 agora) {
     }
   }
   if(entrada==3 || entrada==30) { char texto[2048]; if(celular_pegar(texto,sizeof texto)) { receber(texto); wipeBuf(texto,sizeof texto); celular_fechar(); } }
+  int syncPendente = 0;
   pthread_mutex_lock(&trava);
   if(entregue) {
     if(entregaGeracao==geracao) {
@@ -1993,6 +1994,9 @@ void aioui_atualizar(float dt,Uint32 agora) {
           editState.r1ConflictJson = entregaR1Json; editState.r1ConflictLen = entregaR1Len; entregaR1Json = NULL;
           snprintf(mensagem, sizeof mensagem, "%s", i18n("Conflito detectado: configuração mudou no servidor."));
         } else if (entregaWriteOk) {
+          // Escrita confirmada: limpa o conflito — senao a proxima revisao
+          // continua roteando para a tela de conflito (desfazer antigo).
+          editState.hasConflict = 0; editState.conflictPath[0] = 0;
           if (entregaOp == AIO_OP_APPLY_DRAFT) {
             if (editState.undoR0Json) { wipeBuf(editState.undoR0Json, editState.undoR0Len); free(editState.undoR0Json); }
             if (editState.undoAppliedJson) { wipeBuf(editState.undoAppliedJson, editState.undoAppliedLen); free(editState.undoAppliedJson); }
@@ -2103,7 +2107,7 @@ void aioui_atualizar(float dt,Uint32 agora) {
         else if(entregaInstalar) {
           if(addons_adicionar("AIOStreams",entregaBase)) {
             indice=addons_n()-1; instanciaSelecionada = indice; versao=addons_versao(); instanciaVersao = versao;
-            guardarInstalacao(); desc_repetir(); mudar(PRONTO);
+            syncPendente = 1; desc_repetir(); mudar(PRONTO);
           } else snprintf(mensagem,sizeof mensagem,"%s",i18n("AIOStreams já instalado ou lista cheia."));
         }
       }
@@ -2127,6 +2131,9 @@ void aioui_atualizar(float dt,Uint32 agora) {
     else if (nuvioSyncState == 2) { nuvioSyncState = 0; snprintf(mensagem, sizeof mensagem, "%s", i18n("Salvo localmente; não foi possível sincronizar na conta Nuvio.")); }
   }
   pthread_mutex_unlock(&trava);
+  // guardarInstalacao toma addonTrava: chamar FORA de `trava` para nao
+  // deadlock com addonsui/addons_tentar_de_novo (ordem inversa de travas).
+  if (syncPendente) guardarInstalacao();
   iniciarRede();
 }
 
