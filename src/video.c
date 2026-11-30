@@ -18,6 +18,7 @@
 #include "linguas.h"
 #include "audioescolha.h"
 #include "audioext.h"
+#include "modonoite.h"
 #include <SDL2/SDL.h>
 #include "marco.h"
 #include "mkv.h"
@@ -190,16 +191,18 @@ static int dtsEstado;
 #ifdef NV_TPK
 int video_tpk_dts_estado(void);   // video_tpk.c: enquanto o .tpk converte o DTS
 #endif
-/* Converter-session audio row. Matis94 47dec158d/b68f3de15: language on top,
- * readable codec below ("DTS 5.1"); only FLAC keeps the file's track name
- * (commentaries), unless that name is the release name. */
+/* Converter-session audio row: readable codec/Atmos below, track title on top
+ * when useful (commentaries/dubs), falling back to the language name. */
 static void dtsRotuloAudio(VideoFaixa *f, const DtsTrack *t) {
   const char *lang = t->language[0] ? i18n(ling_nome(t->language)) : i18n("Faixa");
   char sub[40];
-  if (!audioinfo_texto(t->codec, t->channels, 0, sub, sizeof sub)) snprintf(sub, sizeof sub, "%.12s", t->codec);
+  int atmos = audioinfo_codec_atmos(t->codec) ||
+              (t->title[0] && (strstr(t->title, "Atmos") || strstr(t->title, "ATMOS") || strstr(t->title, "atmos")));
+  const char *pNome = t->title[0] ? ling_do_nome(t->title) : NULL;
+  const char *titulo = (t->title[0] && !(pNome && !strchr(t->title, ' '))) ? t->title : lang;
+  if (!audioinfo_texto(t->codec, t->channels, atmos, sub, sizeof sub)) snprintf(sub, sizeof sub, "%.12s", t->codec);
   snprintf(f->nome, sizeof f->nome, "%s", t->title);
-  nv_rotulo_faixa(f->rotulo, sizeof f->rotulo,
-                  strcmp(audioinfo_codec(t->codec), "FLAC") ? lang : t->title, lang, sub);
+  nv_rotulo_faixa(f->rotulo, sizeof f->rotulo, titulo, lang, sub);
 }
 int video_dts_estado(void) {
   if (dtsEstado) return dtsEstado;
@@ -2043,7 +2046,7 @@ static void ack_publicar(void) {
   if (pausaPedida) e |= ACK_PAUSA;
   if (terminou) e |= ACK_FIM;
   if (falhou) e |= ACK_ERRO;
-  if (video_segura_screensaver(ackMidia, tocando, pausaPedida, falhou, terminou, 0))
+  if (video_segura_screensaver(ackMidia, tocando, pausaPedida, falhou, terminou, trailer_preview_home()))
     e |= ACK_SEGURAR;
   else if (esmaecer_segura_protetor_tv()) e |= ACK_DESCANSO;
   __atomic_store_n(&ackEstado, e, __ATOMIC_RELEASE);
@@ -3100,6 +3103,8 @@ static int fundoVigiar(Uint32 agora) {
   return 1;
 }
 
+int video_webos_retomando(void) { return fundoSusp || fundoRet; }
+
 void video_definir_reconexao(int sim) { reconProxima = sim ? 1 : 0; }
 int video_recarregar(void) {
   double alvo = posNativa;
@@ -3296,7 +3301,7 @@ static void audioMkvOmitidas(void) {
   static int antes = -1;
   static unsigned sessaoVista;
   static int rotulou;
-  if (!dtsHabilitado || !__atomic_load_n(&audioMkvPronto, __ATOMIC_ACQUIRE)) return;
+  if (!__atomic_load_n(&audioMkvPronto, __ATOMIC_ACQUIRE)) return;
   if (dvSessaoN != sessaoVista) { sessaoVista = dvSessaoN; antes = -1; rotulou = 0; }
   NvAudioMkvTrack fx[16];
   for (int i = 0; i < dvAudios; i++) {
@@ -3305,15 +3310,16 @@ static void audioMkvOmitidas(void) {
     snprintf(fx[i].nome, sizeof fx[i].nome, "%s", dvAudioNome[i]);
     fx[i].numero = -1; fx[i].canais = dvAudioCanais[i]; fx[i].dts_kind = dvAudioDtsKind[i];
   }
-  /* DTS "Off": the recovered DTS rows could not be played; keep the TV's list,
-   * but the rows paired with a DTS-HD track of the file still say so
-   * (tester 16/11: both "DTS 5.1" with DTS off). Labels only. */
-  if (ajustes_dts_desligado()) {
+  /* DTS "Off" or converter disabled: apply readable DTS-HD/MKV track names
+   * on the TV's rows, and keep only the TV's selectable rows. */
+  if (!dtsHabilitado || ajustes_dts_desligado()) {
     int k = nv_audio_mkv_rotular(faixaAudio, nAudio, fx, dvAudios);
+    int kn = nv_audio_mkv_aplicar_nomes(faixaAudio, nAudio, fx, dvAudios);
     if (k != rotulou) {
       rotulou = k;
       if (k) { printf("[audio-mkv] DTS off: %d DTS-HD label(s) on the TV's rows\n", k); fflush(stdout); }
     }
+    if (kn && modonoite_nivel() > 0) aplicarOrdemAudioMkv();
     return;
   }
   int n = nv_audio_mkv_omitidas(faixaAudio, nAudio, NV_FAIXA_MAX, dvAudios,
@@ -3321,13 +3327,14 @@ static void audioMkvOmitidas(void) {
                                 dvAudioCanais, (const char (*)[48])dvAudioNome, ling_casa, audioinfo_codec);
   /* A DTS track the TV plays itself: its line too says DTS-HD / Master Audio. */
   nv_audio_mkv_rotular(faixaAudio, n, fx, dvAudios);
+  int kn = nv_audio_mkv_aplicar_nomes(faixaAudio, n, fx, dvAudios);
   for (int i = 0; i < n; i++) {
     VideoFaixa *f = &faixaAudio[i];
     if (!nv_audio_mkv_recuperado(f)) continue;
     const char *lang = f->idioma[0] ? i18n(ling_nome(f->idioma)) : i18n("Faixa");
     char sub[40];
     if (!audioinfo_texto(nv_audio_mkv_rotulo_codec(&fx[f->ordinalMkv]), f->canais, 0, sub, sizeof sub)) snprintf(sub, sizeof sub, "DTS");
-    nv_rotulo_faixa(f->rotulo, sizeof f->rotulo, lang, lang, sub);
+    nv_rotulo_faixa(f->rotulo, sizeof f->rotulo, f->nome[0] ? f->nome : lang, lang, sub);
   }
   { int mudou = n != antes;
     if (mudou) {
@@ -3336,7 +3343,7 @@ static void audioMkvOmitidas(void) {
       antes = n;
     }
     nAudio = n;
-    if (mudou) aplicarOrdemAudioMkv();
+    if (mudou || (kn && modonoite_nivel() > 0)) aplicarOrdemAudioMkv();
   }
 }
 void video_bombear(void) {
@@ -4395,9 +4402,14 @@ static void bombearDts(void) {
       if (t->kind == DTS_AUDIO && t->stream_index >= DTS_ENGINE_EXTERNAL_STREAM && t->title[0]) {
         /* The other version's tracks keep their names ("Dubbing", "Lektor"):
          * two tracks of one language are told apart only by them. */
+        char sub[40];
+        int atmos = audioinfo_codec_atmos(t->codec) ||
+                    (strstr(t->title, "Atmos") || strstr(t->title, "ATMOS") || strstr(t->title, "atmos"));
+        if (!audioinfo_texto(t->codec, t->channels, atmos, sub, sizeof sub))
+          snprintf(sub, sizeof sub, "%.12s", t->codec);
         snprintf(f->nome, sizeof f->nome, "%s", t->title);
-        snprintf(f->rotulo, sizeof f->rotulo, "%.26s · %.24s · %.12s", t->language[0] ?
-                 i18n(ling_nome(t->language)) : i18n("Faixa"), t->title, t->codec);
+        snprintf(f->rotulo, sizeof f->rotulo, "%.26s · %.24s · %s", t->language[0] ?
+                 i18n(ling_nome(t->language)) : i18n("Faixa"), t->title, sub);
       } else if (t->kind == DTS_AUDIO) dtsRotuloAudio(f, t);
       else
         snprintf(f->rotulo, sizeof f->rotulo, "%.26s · %.12s", t->language[0] ?
@@ -4429,7 +4441,7 @@ static void bombearDts(void) {
     } else {
       for (i = 0; i < nLeg; i++) if (faixaLeg[i].stream_index == selectedSub) legAtual = i;
     }
-    if (dtsModoDv && audioAtual >= 0 && audioAtual < nAudio) {
+    if (dtsModoDv && !extAtivo && audioAtual >= 0 && audioAtual < nAudio) {
       snprintf(dvMemUrl, sizeof dvMemUrl, "%s", urlAtual);
       snprintf(dvMemIdioma, sizeof dvMemIdioma, "%s", faixaAudio[audioAtual].idioma);
       dvMemOrd = audioAtual;
@@ -4437,8 +4449,9 @@ static void bombearDts(void) {
     /* Each worker revision names both the selected source and actual output.
      * Session-start metadata is stale after an audio switch or safe remap. */
     const char *codec = sourceAudio ? sourceAudio->codec : "";
+    int ehDts = !strcmp(codec, "dca") || !strncmp(codec, "dts", 3) || !strncmp(codec, "A_DTS", 5);
     const char *src = nv_dts_truehd_codec(codec) ? "TrueHD" : !strcmp(codec, "eac3") ? "E-AC-3"
-                    : !strcmp(codec, "ac3") ? "AC3" : "DTS";
+                    : !strcmp(codec, "ac3") ? "AC3" : ehDts ? "DTS" : audioinfo_codec(codec);
     int convertido = sourceAudio && (!dtsModoDv || strcmp(st.info.audio_codec, codec));
     /* Audio from another version: the donor's own label wins. */
     if (extAtivo) {
@@ -4449,13 +4462,14 @@ static void bombearDts(void) {
       dtsEstado = 0;
       if (!audioext_tocando()) audioext_diferenca(st.ext_cut_s, st.ext_speed);
       audioext_tocando_definir(1);
-    } else if (dtsModoDv && !strcmp(codec, "dts") && !strcmp(st.info.audio_codec, "dts")) {
+    } else if (dtsModoDv && ehDts && !strcmp(st.info.audio_codec, "dts")) {
       snprintf(dtsSaida, sizeof dtsSaida, "DTS · Dolby Vision");
       dtsEstado = VIDEO_DTS_NATIVO;
     } else if (convertido) {
-      snprintf(dtsSaida, sizeof dtsSaida, "%s → %s", src, !strcmp(st.info.audio_codec, "ac3") ? "AC3 5.1" : "AAC Stereo");
+      const char *lab = (src && src[0]) ? src : codec;
+      snprintf(dtsSaida, sizeof dtsSaida, "%s → %s", lab, !strcmp(st.info.audio_codec, "ac3") ? "AC3 5.1" : "AAC Stereo");
       /* The island notice speaks of DTS only; TrueHD/fixed keep the label. */
-      dtsEstado = !strcmp(src, "DTS") ? VIDEO_DTS_CONVERTIDO : 0;
+      dtsEstado = ehDts ? VIDEO_DTS_CONVERTIDO : 0;
     } else { dtsSaida[0] = 0; dtsEstado = 0; }
     if (expWin[0]) expJanelaAplicar();
     protegerScreensaver();

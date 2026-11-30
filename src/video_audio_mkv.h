@@ -13,6 +13,7 @@
  * recovered rows are dropped and rebuilt. Returns the new list length. */
 #include "video.h"
 #include "video_dvaudio.h"
+#include "video_faixa_rotulo.h"
 #include "audioinfo.h"
 #include "linguas.h"
 #include <stdio.h>
@@ -99,5 +100,35 @@ static inline int nv_audio_mkv_omitidas(VideoFaixa *list, int n, int cap, int co
     snprintf(f->nome, sizeof f->nome, "%s", nome[m]);
   }
   return n;
+}
+
+static inline int nv_audio_mkv_aplicar_nomes(VideoFaixa *list, int n, const NvAudioMkvTrack *file, int count) {
+  NvDvAudioTrack tv[NV_FAIXA_MAX], mkv[NV_FAIXA_MAX];
+  int mudou = 0;
+  if (n < 1 || n > NV_FAIXA_MAX || count < 1 || count > NV_FAIXA_MAX) return 0;
+  for (int i = 0; i < count; i++) mkv[i] = (NvDvAudioTrack){ file[i].codec, file[i].idioma, file[i].canais };
+  for (int i = 0; i < n; i++) tv[i] = (NvDvAudioTrack){ list[i].codec, list[i].idioma, list[i].canais };
+  for (int i = 0; i < n; i++) {
+    if (list[i].numero < 0) continue;
+    int m = nv_dvaudio_lista(n, count, i, tv, mkv, ling_casa, audioinfo_codec);
+    if (m < 0 || !file[m].nome[0]) continue;
+    if (!strcmp(list[i].nome, file[m].nome)) continue;
+    snprintf(list[i].nome, sizeof list[i].nome, "%s", file[m].nome);
+    { const char *pNome = ling_do_nome(file[m].nome);
+      if (!nv_titulo_e_arquivo(file[m].nome) &&
+          !(pNome && !strchr(file[m].nome, ' ')) &&
+          !strstr(list[i].rotulo, file[m].nome)) {
+        char nomeLimpo[sizeof file[m].nome];
+        nv_rotulo_limpar_nome(file[m].nome, nomeLimpo, sizeof nomeLimpo);
+        if (nomeLimpo[0]) {
+          size_t rl = strlen(list[i].rotulo);
+          const char *sep = strstr(list[i].rotulo, "  \xc2\xb7  ") ? " \xc2\xb7 " : "  \xc2\xb7  ";
+          if (rl + strlen(sep) + 4 < sizeof list[i].rotulo)
+            snprintf(list[i].rotulo + rl, sizeof list[i].rotulo - rl, "%s%s", sep, nomeLimpo);
+        }
+      } }
+    mudou++;
+  }
+  return mudou;
 }
 #endif

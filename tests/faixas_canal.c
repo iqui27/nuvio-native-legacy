@@ -12,6 +12,8 @@ static VideoFaixa emb[2];
 static const char *canal = "";
 int video_n_legenda(void) { return nEmb; }
 const VideoFaixa *video_legenda(int i) { return i >= 0 && i < nEmb ? &emb[i] : NULL; }
+int video_legenda_atual(void) { return -1; }
+void legendasui_id_addon(const Legenda *l, char out[24]) { (void)l; out[0] = 0; }
 int mkvass_estado(void) { return 0; }
 int video_n_audio(void) { return 1; }
 int mkvass_varredura(void) { return 0; }
