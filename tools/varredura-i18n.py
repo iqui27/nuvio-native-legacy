@@ -360,17 +360,50 @@ IGNORAR_FUNCAO = {
     # cabecalho (`const char *ling_nome(const char *c) {`) — nao e uma
     # CHAMADA, e o regex nao distingue. So existe uma vez neste arquivo.
     "linguas.c",
-    # ajustes.c:1555 guarda ling_nome() CRU de proposito: rotulosDeIdioma() roda
-    # uma vez por abertura da tela, nao por quadro. Quem traduz de verdade e
+    # rotulosDeIdioma() guarda ling_nome() CRU de proposito: roda uma vez por
+    # abertura da tela, nao por quadro. Quem traduz de verdade e
     # desenhaLinha->txt_linha_corta, a cada quadro, com o idioma CORRENTE —
     # exatamente como os outros rotulos desta tela (V_QUALIDADE etc.), que
     # tambem ficam em portugues no vetor e so viram ingles no desenho. i18n()
     # aqui prenderia a lista no idioma de quando a tela abriu.
-    "ajustes.c:1555",
-    # ajustes_ux_dados.inc:130 passa o resultado por i18n(texto) na instrução
-    # seguinte antes de devolver; o scanner não acompanha esse fluxo entre linhas.
-    "ajustes_ux_dados.inc:130",
+    ("ajustes.c", "rotulosDeIdioma", "ling_nome(c)"),
+    # uxValorTexto() passa esse resultado por i18n(texto) na instrução seguinte
+    # antes de devolver; o scanner não acompanha esse fluxo entre linhas.
+    ("ajustes_ux_dados.inc", "uxValorTexto", "ling_nome(cod)"),
 }
+
+
+def dentro_funcao(scan, pos, nome):
+    """True se pos está dentro do corpo da função C nomeada."""
+    padrao = re.compile(
+        r"(?:^|\n)\s*(?:static\s+)?[A-Za-z_][A-Za-z0-9_\s\*]*?\s+"
+        + re.escape(nome) + r"\s*\([^;{}]*\)\s*\{")
+    achados = list(padrao.finditer(scan[:pos]))
+    if not achados:
+        return False
+    corpo = achados[-1].end()
+    profundidade = 1
+    for c in scan[corpo:pos]:
+        if c == "{":
+            profundidade += 1
+        elif c == "}":
+            profundidade -= 1
+            if not profundidade:
+                return False
+    return True
+
+
+def chamada_ignorada_funcao(scan, pos, nome_arq):
+    """Isenção por função e trecho de chamada, sem depender de linha."""
+    for entrada in IGNORAR_FUNCAO:
+        if not isinstance(entrada, tuple):
+            continue
+        arq, funcao, trecho = entrada
+        if (arq == nome_arq and scan.startswith(trecho, pos)
+                and dentro_funcao(scan, pos, funcao)):
+            return True
+    return False
+
 
 def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome_arq):
     """Toda chamada a uma FUNCOES_ROTULO_PT que nem e i18n(...), nem e
@@ -394,9 +427,9 @@ def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome
                 or dentro_chamada_nao_e_tela(ctx)
                 or RE_TAGS_NAO_E_TELA.search(ctx_original)):
             continue
-        ln = linha_de(m.start())
-        if f"{nome_arq}:{ln}" in IGNORAR_FUNCAO:
+        if chamada_ignorada_funcao(scan, m.start(), nome_arq):
             continue
+        ln = linha_de(m.start())
         achados.append((m.group(1), ln))
     return achados
 
