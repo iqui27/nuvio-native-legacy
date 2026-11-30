@@ -140,6 +140,11 @@ int celular_pegar(char *d,size_t n) { (void)d;(void)n;return 0; }
 const char *celular_url(void) { return ""; }
 float celb_qr_lado(void) { return 64; }
 void celb_qr_desenhar(const char *u,float x,float y,float a) { (void)u;(void)x;(void)y;(void)a; }
+int celb_abrir_embutido(int d, const char *t) { (void)d; (void)t; return celular_abrir(t); }
+int celb_embutido(int d) { (void)d; return 1; }
+void celb_desenhar_em(int d, GfxRect r, float a) { (void)d; (void)r; (void)a; }
+int celb_pegar(int d, char *dst, size_t n) { (void)d; int ok = celular_pegar(dst, n); if (ok) celular_fechar(); return ok; }
+void celb_fechar_dono(int d) { (void)d; celular_fechar(); }
 void gfx_transformar(float ox,float oy,float s,float dx,float dy) { (void)ox;(void)oy;(void)s;(void)dx;(void)dy; }
 void gfx_sem_transformar(void) { }
 float plrui_kicker(const char *s,float x,float y,int r,int g,int b,float a) { captureText(s);(void)x;(void)y;(void)r;(void)g;(void)b;(void)a;return 20; }

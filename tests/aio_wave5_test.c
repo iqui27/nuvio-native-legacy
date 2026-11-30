@@ -149,6 +149,11 @@ int celular_pegar(char *d, size_t n) {
 const char *celular_url(void) { return mockPhoneAvailable ? "http://192.168.1.99:47802/SECRETTOKEN" : ""; }
 float celb_qr_lado(void) { return 64; }
 void celb_qr_desenhar(const char *u, float x, float y, float a) { (void)x; (void)y; (void)a; if (u && *u) mockQrDraws++; }
+int celb_abrir_embutido(int d, const char *t) { (void)d; (void)t; mockPhoneOpened = mockPhoneAvailable; return mockPhoneAvailable; }
+int celb_embutido(int d) { (void)d; return mockPhoneOpened; }
+void celb_desenhar_em(int d, GfxRect r, float a) { (void)d; (void)r; (void)a; if (mockPhoneOpened) mockQrDraws++; }
+int celb_pegar(int d, char *dst, size_t n) { (void)d; if (!mockPhoneOpened) return 0; int ok = celular_pegar(dst, n); if (ok) mockPhoneOpened = 0; return ok; }
+void celb_fechar_dono(int d) { (void)d; mockPhoneOpened = 0; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) { }
 int ajustes_fonte_prioridade(void) { return 0; }

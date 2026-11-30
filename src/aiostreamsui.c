@@ -16,6 +16,7 @@
 #include "idioma.h"
 #include "js.h"
 #include "layout.h"
+#include "nv_tokens.h"
 #include "nuvem.h"
 #include "tela21.h"
 #include "revela.h"
@@ -1940,7 +1941,15 @@ void aioui_atualizar(float dt,Uint32 agora) {
       wipeBuf(auth,sizeof auth); wipeBuf(origin,sizeof origin);
     }
   }
-  if(entrada==3 || entrada==30) { char texto[2048]; if(celular_pegar(texto,sizeof texto)) { receber(texto); wipeBuf(texto,sizeof texto); celular_fechar(); } }
+  if(entrada==3 || entrada==30) {
+    char texto[2048];
+    int chegou = entrada == 30 ? celb_pegar(CELB_TECLADO, texto, sizeof texto) : celular_pegar(texto, sizeof texto);
+    if(chegou) {
+      receber(texto);
+      wipeBuf(texto,sizeof texto);
+      if(entrada == 3) celular_fechar();
+    }
+  }
   int syncPendente = 0;
   pthread_mutex_lock(&trava);
   if(entregue) {
@@ -2932,7 +2941,7 @@ typedef struct SecLinha {
 } SecLinha;
 static SecLinha *secItem;
 static int secN, secCap;
-static float secL,secLW,secFX,secFY;
+static float secL,secLW,secFX,secFY,secRight;
 static void secLiberar(void) {
   free(secItem); secItem = NULL; secN = secCap = 0;
 }
@@ -2951,7 +2960,7 @@ static SecLinha *secAdd(int id,const char *grupo,const char *ic,const char *mono
   return s;
 }
 static void secMoldura(void) {
-  secL=72+88+28+232*anim_clamp(sidebarOpen,0,1); secLW=1848-secL-460; secFX=1408; secFY=276; secN=0;
+  secL=72+88+28+232*anim_clamp(sidebarOpen,0,1); secLW=1848-secL-460; secFX=1408; secFY=276; secRight=1848; secN=0;
   plrui_material((GfxRect){secL,248,secLW,784},28,0,1);
   superficie((GfxRect){secFX,248,440,784},28,.035f,0);
 }
@@ -3066,10 +3075,10 @@ static void secoes(void) {
   Uint32 agora = SDL_GetTicks();
   if (subModo != SUB_NENHUM) {
     subSecoes();
-    if (entrada == 30 && celular_url()[0]) {
-      float qy = fminf(secFY + 12, 736);
-      qrDesenhar(celular_url(), secFX + 28, qy, 176);
-      texto(TXT_ILHA_SUB, i18n("Aponte a câmera do celular. Mesma rede Wi-Fi, vale por 5 minutos."), secFX + 220, qy + 48, 192, 174);
+    if (entrada == 30) {
+      float qx = secFX + NV_SP_FLOW00_INSET;
+      float qw = secRight - secFX - 2 * NV_SP_FLOW00_INSET;
+      celb_desenhar_em(CELB_TECLADO, (GfxRect){ qx, secFY + NV_SP_ITEMS, qw, INFINITY }, 1);
     }
     return;
   }

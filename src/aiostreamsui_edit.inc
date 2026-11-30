@@ -326,7 +326,7 @@ static void startSubPhoneInput(int kind, const char *path, const char *titulo, c
     return;
   }
   snprintf(subInputPath, sizeof subInputPath, "%s", path ? path : "");
-  if (celular_disponivel() && !teclado_aberto() && celular_abrir(titulo)) {
+  if (!teclado_aberto() && celb_abrir_embutido(CELB_TECLADO, titulo)) {
     subInputKind = kind;
     entrada = 30;
     snprintf(mensagem, sizeof mensagem, "%s", i18n("Envie pelo celular usando o QR na tela."));
@@ -1149,7 +1149,7 @@ static int subNConteudo(void) {
 }
 
 static int subVoltar(void) {
-  if (entrada == 30) { celular_fechar(); entrada = 0; }
+  if (entrada == 30) { celb_fechar_dono(CELB_TECLADO); entrada = 0; }
   if (subStackTop > 0) {
     subStackTop--;
     subModo = subStack[subStackTop];
