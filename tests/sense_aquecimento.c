@@ -448,8 +448,17 @@ static void testarJanelaLocal(void) {
   fclose(f);
   farolsinal_teste_zera();
   farolsinal_iniciar();
+  FarolGosto g;
+  OK(farolsinal_modelo(&g) && g.titulos == TOTAL, "modelo carregado com estado truncado");
+  OK(!farolsinal_importacao_pode(1, FSIN_ORIG_SIMKL, 123, NULL, 0, NULL),
+     "estado truncado bloqueia importação");
   farolsinal_sair();
-  simklCreditosGravados(0);
+  conferirJanelaLocal(TOTAL, 0);  // preserva os créditos gravados antes do corte
+  f = fopen(cam, "r");
+  char resto[6] = {0};
+  OK(f && fseek(f, -5, SEEK_END) == 0 && fread(resto, 1, 5, f) == 5 &&
+     !strcmp(resto, "c 123"), "a saída preserva o arquivo truncado");
+  fclose(f);
 }
 
 int main(int argc, char **argv) {
