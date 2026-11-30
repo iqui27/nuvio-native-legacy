@@ -352,13 +352,27 @@ static int salvarSmb(void) {
   hexEnc(nonce, sizeof nonce, hNonce, sizeof hNonce);
   hexEnc(cipher, plen, hCipher, sizeof hCipher);
   hexEnc(mac, sizeof mac, hMac, sizeof hMac);
-  f = fopen(path, "w");
+  char tmp[720];
+#if !defined(_WIN32)
+  snprintf(tmp, sizeof tmp, "%s.tmp.%ld", path, (long)getpid());
+  unlink(tmp);
+  int fdOut = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0600);
+  if (fdOut < 0) return 0;
+  f = fdopen(fdOut, "w");
+  if (!f) {
+    close(fdOut);
+    unlink(tmp);
+    return 0;
+  }
+#else
+  snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  f = fopen(tmp, "w");
   if (!f) return 0;
+#endif
   int ok = fprintf(f, "%s\t%s\t%s\tnvsmb1:%s:%s:%s\n", smbCfg.host, smbCfg.share, smbCfg.user, hNonce, hCipher, hMac) >= 0;
   if (fclose(f) != 0) ok = 0;
-#if !defined(_WIN32)
-  if (chmod(path, 0600) != 0) ok = 0;
-#endif
+  if (ok && rename(tmp, path) != 0) ok = 0;
+  if (!ok) unlink(tmp);
   return ok;
 }
 
