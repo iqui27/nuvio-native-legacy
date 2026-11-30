@@ -1008,15 +1008,22 @@ static int readClientAgentList(EditAgentInfo *out, int max) {
   return n;
 }
 
+static int editContainsNoCase(const char *haystack, const char *needle) {
+  size_t n = strlen(needle);
+  if (!n) return 1;
+  for (; haystack && *haystack; haystack++) if (!strncasecmp(haystack, needle, n)) return 1;
+  return 0;
+}
+
 static int countMatchingPresets(const char *needle) {
   if (!needle || !*needle) return 0;
   int found = 0;
   EditPresetInfo prs[64]; int pn = readPresetList(prs, 64);
   for (int i = 0; i < pn; i++) {
-    if (strcasestr(prs[i].type, needle) || strcasestr(prs[i].name, needle)) found++;
+    if (editContainsNoCase(prs[i].type, needle) || editContainsNoCase(prs[i].name, needle)) found++;
   }
   for (int i = 0; i < snap.addons && i < AIO_MAX; i++) {
-    if (strcasestr(snap.addon[i].nome, needle)) found++;
+    if (editContainsNoCase(snap.addon[i].nome, needle)) found++;
   }
   return found;
 }
