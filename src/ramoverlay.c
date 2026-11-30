@@ -30,7 +30,7 @@ void ramoverlay_desenhar(uint32_t now, int enabled) {
   ESCALA_INI();
   TxtLinha l1 = txt_linha(TXT_G19M, line1, 240, 240, 240, 255);
   TxtLinha l2 = txt_linha(TXT_G19M, line2, 220, 220, 220, 255);
-  float width = (l1.w > l2.w ? l1.w : l2.w) + 32.0f;
+  float width = (l1.w > l2.w ? l1.w : l2.w) + 2.0f * (float)NV_SP_ITEMS;
   float height = l1.h + l2.h + 28.0f;
   float x = NV_ILHA_MARGEM_D;
   float y = NV_ILHA_Y + 72.0f;
@@ -40,8 +40,8 @@ void ramoverlay_desenhar(uint32_t now, int enabled) {
     if (plrilha_rect(&ir)) y = ir.y + ir.h + 14.0f;
     if (y + height > NV_TELA_H - 160.0f) y = NV_ILHA_Y + 72.0f;
   }
-  gfx_cor((GfxRect){x, y, width, height}, 12.0f / height, 0.055f, 0.059f, 0.071f, 0.80f);
-  txt_desenhar_alpha(l1, x + 16.0f, y + 12.0f, 1.0f);
-  txt_desenhar_alpha(l2, x + 16.0f, y + 16.0f + (float)l1.h, 1.0f);
+  gfx_cor((GfxRect){x, y, width, height}, (float)NV_R_COMPACT / height, 0.055f, 0.059f, 0.071f, 0.80f);
+  txt_desenhar_alpha(l1, x + (float)NV_SP_ITEMS, y + 12.0f, 1.0f);
+  txt_desenhar_alpha(l2, x + (float)NV_SP_ITEMS, y + (float)NV_SP_ITEMS + (float)l1.h, 1.0f);
   ESCALA_FIM();
 }
