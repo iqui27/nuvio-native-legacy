@@ -222,7 +222,7 @@ int audioesc_estereo(const AudioCand *c, int n, int escolhida, int origem) {
   if (c[escolhida].canais >= 1 && c[escolhida].canais <= 2) return escolhida;
   id = c[escolhida].idioma;
   if (!id || !id[0]) return escolhida;
-  // The same tag first (es-419 stays es-419), then the same language.
+  // Exact tag first; a regional dub never falls back to another region.
   for (exata = 1; exata >= 0; exata--) for (i = 0; i < n; i++) {
     if (i == escolhida || !c[i].pode || c[i].dts || c[i].canais < 1 || c[i].canais > 2) continue;
     if (!c[i].idioma || !c[i].idioma[0] || !ling_casa(c[i].idioma, id) || !ling_casa(id, c[i].idioma)) continue;
