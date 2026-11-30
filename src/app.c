@@ -7861,12 +7861,17 @@ void app_atualizar(float dt, Uint32 agora) {
     int doInicio = detail_pediu_do_inicio();
     int pedidoUsuario = detail_pedido_usuario_pendente();
     int querTocar = detail_pediu_reproduzir() || doInicio;
+    static int travaSegurouAlvo;   // a trava segurou o episodio de cwTocar*/cena
     if (pedidoUsuario) {
       // Pedido da propria ficha (Reproduzir/do inicio): uma folha de espera
-      // dispensada nao deixa resquicio — o episodio gravado em cwTocar* nao
-      // pode reativar a trava por cima do pedido que a pessoa acabou de fazer.
+      // dispensada nao deixa resquicio — o episodio gravado em cwTocar* (ou o
+      // da cena ja segurada) nao pode reativar a trava por cima do episodio
+      // que a pessoa acabou de escolher. "Assistir mesmo assim" volta por
+      // detail_pedir_reproduzir (externo) e mantem o alvo da folha.
       cwEspera = 0; cwTocarT = cwTocarE = 0; cwRewatch = -1;
       cwEsperaDesde = 0; memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
+      if (travaSegurouAlvo) cenaPainelLimpar();
+      travaSegurouAlvo = 0;
     }
     if (farolPendExec) {
       unsigned cicloAtual = detail_ciclo();
@@ -7915,7 +7920,7 @@ void app_atualizar(float dt, Uint32 agora) {
         travaT = cwTocarT; travaE = cwTocarE;
       } else cenaPainelParaFicha(ciTrava, &travaT, &travaE);
       if ((travaE > 0 ? travaui_segurar_detalhe_em(travaT, travaE)
-                      : travaui_segurar_detalhe())) querTocar = 0;
+                      : travaui_segurar_detalhe())) { querTocar = 0; travaSegurouAlvo = travaE > 0; }
     }
     // PERFIL INFANTIL (perfilinfantil.h): so classificacao livre ou ate 10 anos.
     if (querTocar && !perfilPermiteReproduzir(detail_indice())) querTocar = 0;
