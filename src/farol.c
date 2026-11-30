@@ -948,7 +948,7 @@ static int compor(long long agora, int perfil) {
   memset(&nova, 0, sizeof nova);
   hm = hashModelo(&g);
   if (sofaAtivo) {
-    hm ^= 0x9e3779b9u ^ (unsigned)pSnap.pol.familia * 17u ^ (unsigned)pSnap.pol.nPerfis * 31u;
+    hm ^= 2654435769u ^ (unsigned)pSnap.pol.familia * 17u ^ (unsigned)pSnap.pol.nPerfis * 31u;
   }
   {
     const SenseRegraLivre *rl = &pSnap.pol.regras.livre;

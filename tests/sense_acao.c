@@ -5,6 +5,8 @@
 #include "../src/farolconsent.h"
 #include "../src/lembrete.h"
 #include "../src/rede.h"
+#include "../src/idiomacod.h"
+#include "../src/idioma.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -13,6 +15,9 @@
 #include <unistd.h>
 
 // ------------------------------------------------ mocks de estado da TV ------
+static int mockIdioma = IDIOMA_PT;
+int ajustes_idioma(void) { return mockIdioma; }
+
 static CatItem mockCat[8];
 static int mockCatN = 0;
 
@@ -294,6 +299,18 @@ int main(void) {
   popularCatalogo();
   senseacao_teste_relogio(relogioTeste);
   senseacao_iniciar();
+
+  mockIdioma = IDIOMA_EN;
+  senseacao_resolver_local("Como configurar legendas?", &r);
+  assert(!strcmp(r.fala, "Set up subtitles in Nuvio"));
+  assert(!strcmp(r.blocos[1].fatos[0][0], "Path"));
+  assert(!strcmp(r.blocos[1].fatos[0][1], "Settings › Languages and subtitles"));
+  assert(!strcmp(r.sugestoes[0], "Abrir Ajustes"));
+  assert(!strcmp(i18n(r.sugestoes[0]), "Open Settings"));
+  senseacao_resolver_local("Comparar Duna e Matrix", &r);
+  assert(strstr(r.blocos[0].corpo, "Duna") && strstr(r.blocos[0].corpo, "Matrix"));
+  assert(strstr(r.blocos[0].corpo, "check the rating, genre, and summary"));
+  mockIdioma = IDIOMA_PT;
 
   // 1. Todas as 10 intencoes locais
   senseacao_resolver_local("Como configurar legendas?", &r);

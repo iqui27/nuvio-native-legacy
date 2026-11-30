@@ -23,7 +23,7 @@ if grep -nE '\b(printf|fprintf|puts|fputs|syslog|NSLog|__android_log|LOGD|nv_log
   exit 1
 fi
 
-flags=(-O1 -g -Isrc -DNV_MAPA_PURO -pthread -lm -Wall -Wextra -Werror -Wno-deprecated-declarations)
+flags=(-O1 -g -Isrc -DNV_MAPA_PURO -pthread -Wall -Wextra -Werror -Wno-deprecated-declarations)
 if [ "${SANITIZE:-0}" = "1" ]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
 fi
@@ -41,7 +41,7 @@ cc "${flags[@]}" tests/sense_regras.c \
   src/farolacha.c src/farolbusca.c src/farolbuscaparse.c \
   src/farolgosto.c src/farolficha.c \
   src/perfis.c src/admin.c src/perfilinfantil.c \
-  src/js.c src/jsw.c src/redeurl.c "$mapa_obj" -o "$bin"
+  src/js.c src/jsw.c src/redeurl.c "$mapa_obj" -lm -o "$bin"
 
 NUVIO_TESTE_DIR="$dir" "$bin"
 echo "sense_regras: tudo ok (SANITIZE=${SANITIZE:-0})"

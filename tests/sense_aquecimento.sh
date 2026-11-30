@@ -8,7 +8,7 @@ TMPDIR="${TMPDIR%/}"
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-flags=(-O1 -g -Isrc -pthread -lm -Wall -Wextra -Wno-deprecated-declarations -Wno-format-truncation -Wno-unused-function -Wno-macro-redefined)
+flags=(-O1 -g -Isrc -pthread -Wall -Wextra -Wno-deprecated-declarations -Wno-format-truncation -Wno-unused-function -Wno-macro-redefined)
 if [ "${SANITIZE:-0}" = "1" ]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
 fi
@@ -20,12 +20,12 @@ cc "${flags[@]}" -DNV_MAPA_PURO -Werror \
   tests/sense_aquecimento.c \
   src/farolsinal.c src/farolgosto.c src/farolficha.c src/farolanel.c \
   src/farolconsent.c src/farolrec.c src/faroltexto.c src/mapa.c \
-  src/js.c src/senseacao.c -o "$dir/core"
+  src/js.c src/senseacao.c -lm -o "$dir/core"
 "$dir/core"
 
 cc "${flags[@]}" \
   tests/sense_aquecimento_simkl.c \
-  src/simklbib.c src/js.c src/traktscrobble.c src/metaep.c -o "$dir/simkl"
+  src/simklbib.c src/js.c src/traktscrobble.c src/metaep.c -lm -o "$dir/simkl"
 "$dir/simkl"
 
 cc "${flags[@]}" -DNV_DESC_MIN_MS=0ull -DNV_MAPA_PURO \
@@ -35,7 +35,7 @@ cc "${flags[@]}" -DNV_DESC_MIN_MS=0ull -DNV_MAPA_PURO \
   src/redeurl.c src/catordem.c src/cotacat.c \
   src/farol.c src/farolcena.c src/farolrec.c src/farolgosto.c src/farolinfo.c \
   src/farolpeca.c src/faroltexto.c src/farolficha.c src/farolanel.c \
-  src/mapa.c src/farolcompor.c -o "$dir/home"
+  src/mapa.c src/farolcompor.c -lm -o "$dir/home"
 "$dir/home"
 
 echo "sense_aquecimento: tudo ok (SANITIZE=${SANITIZE:-0})"

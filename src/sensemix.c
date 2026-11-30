@@ -210,7 +210,7 @@ static int itemElegivelMix(SenseMixTipo tipo, const SensePolitica *p,
 
 static unsigned misturaRand(unsigned *estado) {
   unsigned x = *estado;
-  if (!x) x = 0x9E3779B9u;
+  if (!x) x = 2654435769u;
   x ^= x << 13;
   x ^= x >> 17;
   x ^= x << 5;
@@ -219,7 +219,7 @@ static unsigned misturaRand(unsigned *estado) {
 }
 
 static void embaralharInts(int *v, int n, unsigned semente) {
-  unsigned rng = semente ? semente : 0xA5A55A5Au;
+  unsigned rng = semente ? semente : 2779077210u;
   int i;
   for (i = n - 1; i > 0; i--) {
     unsigned r = misturaRand(&rng);
@@ -473,7 +473,7 @@ static int sortearSeries(MixEstado *st, const int *elig, int nEl,
     st->n = 0;
     for (i = 0; i < nEl; i++) cand[nCand++] = elig[i];
   }
-  embaralharInts(cand, nCand, semente ^ 0x9E3779B9u ^ rev);
+  embaralharInts(cand, nCand, semente ^ 2654435769u ^ rev);
   for (i = 0; i < nCand && out->n < SENSE_MIX_MAX_ITENS; i++) {
     CatItem ci;
     CatEp ep;

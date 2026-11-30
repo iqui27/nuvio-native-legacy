@@ -17,7 +17,7 @@ if grep -nE '\b(printf|fprintf|puts|fputs|syslog|NSLog|__android_log|LOGD|nv_log
   exit 1
 fi
 
-flags=(-O1 -g -Isrc -DNV_MAPA_PURO -pthread -lm -Wall -Wextra -Werror -Wno-deprecated-declarations)
+flags=(-O1 -g -Isrc -DNV_MAPA_PURO -pthread -Wall -Wextra -Werror -Wno-deprecated-declarations)
 if [ "${SANITIZE:-0}" = "1" ]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
 fi
@@ -32,7 +32,7 @@ trap 'rm -rf "$bin" "$mapa_obj" "$dir"' EXIT
 cc "${flags[@]}" -Wno-format-truncation -c src/mapa.c -o "$mapa_obj"
 cc "${flags[@]}" tests/sense_sofa.c src/perfis.c src/admin.c src/perfilinfantil.c \
   src/js.c src/jsw.c src/sensepolitica.c src/sensesofa.c src/senseacao.c \
-  src/farolacha.c src/farolgosto.c src/farolficha.c "$mapa_obj" -o "$bin"
+  src/farolacha.c src/farolgosto.c src/farolficha.c "$mapa_obj" -lm -o "$bin"
 
 NUVIO_TESTE_DIR="$dir" "$bin"
 NUVIO_TESTE_DIR="$dir" "$bin" cache

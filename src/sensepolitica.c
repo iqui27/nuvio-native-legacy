@@ -73,7 +73,7 @@ static unsigned hashTituloPuro(const char *t) {
 }
 
 static int32_t hashNomePuro(const char *s) {
-  return (int32_t)(-(long)(hashTituloPuro(s) & 0x3fffffffu) - 1L);
+  return (int32_t)(-(long)(hashTituloPuro(s) & 1073741823u) - 1L);
 }
 
 static int ehRotuloTipoPuro(const char *seg) {

@@ -428,7 +428,10 @@ static void copiarTxt(char *dst, size_t cap, const char *src) {
   if (!dst || !cap) return;
   if (!src) { dst[0] = 0; return; }
   n = strlen(src);
-  if (n >= cap) n = cap - 1;
+  if (n >= cap) {
+    n = cap - 1;
+    while (n > 0 && ((unsigned char)src[n] & 0xc0) == 0x80) n--;
+  }
   if (n) memcpy(dst, src, n);
   dst[n] = 0;
 }
@@ -986,10 +989,10 @@ static const SenseKbItem SENSE_KB[] = {
   {
     { "legenda", "legendas", "subtitle", "ass", "sincron" },
     "Configurar legendas no Nuvio",
-    "Ajuste idioma, estilo e sincronia em Ajustes > Idiomas e legendas. Durante o filme, aperte CIMA para trocar faixa ou ajustar atraso na hora.",
+    "Ajuste idioma, estilo e sincronia em Ajustes › Idiomas e legendas. Durante o filme, aperte CIMA para trocar a faixa ou ajustar o atraso.",
     {
-      { "Caminho", "Ajustes > Idiomas e legendas" },
-      { "No player", "Botao Legendas ou Seta acima" },
+      { "Caminho", "Ajustes › Idiomas e legendas" },
+      { "No player", "Botão Legendas ou Seta para cima" },
       { "ASS com estilo", "Motor ASS + tamanho e contorno" },
       { "Sincronia", "Atraso ou AutoSync direto no filme" }
     },
@@ -997,51 +1000,51 @@ static const SenseKbItem SENSE_KB[] = {
   },
   {
     { "ilha", "relogio", "central", "segurar", "ch+", "atalho" },
-    "Ilha do Relogio e Segurar CH+",
-    "Toque curto em CH+ ou Azul abre a Ilha do Relogio com a aba Sense. Segurar CH+ abre o Nuvio Sense ouvindo na hora, com acesso rapido para a Central de Controle.",
+    "Ilha do relógio e botão CH+",
+    "Toque em CH+ ou no botão azul para abrir a Ilha do relógio na aba Sense. Segure CH+ para abrir o Nuvio Sense já ouvindo e acessar a Central de controle.",
     {
-      { "Toque curto CH+", "Abre Ilha do Relogio (aba Sense)" },
-      { "Segurar CH+", "Abre Nuvio Sense ouvindo" },
-      { "Trocar atalho", "Ajustes > Sobre > Segurar botao" },
-      { "Dentro do Sense", "Botao para Central de Controle" }
+      { "Toque curto em CH+", "Abre a Ilha do relógio (aba Sense)" },
+      { "Segurar CH+", "Abre o Nuvio Sense já ouvindo" },
+      { "Trocar atalho", "Ajustes › Sobre e ajuda › Sense › Segurar botão da ilha" },
+      { "Dentro do Sense", "Botão para a Central de controle" }
     },
-    { "Abrir Central de Controle", "Ativar Dolby Vision", "Como funciona o Vai Tocar?" }
+    { "Abrir Central de controle", "Ativar Dolby Vision", "Como funciona o Vai Tocar?" }
   },
   {
     { "vai tocar", "verde", "cache", "debrid", "fonte", "stream" },
     "Vai Tocar e qualidade das fontes",
-    "O Vai Tocar testa o caminho real da fonte antes do Play e o Sense age nos bastidores caso algo falhe, trocando fonte ou formato automaticamente.",
+    "O Vai Tocar testa a fonte antes da reprodução. Se algo falhar, o Sense pode trocar a fonte ou o formato automaticamente.",
     {
-      { "Ponto verde", "Em cache e compativel com esta TV" },
-      { "Auto-cura Sense", "Troca fonte/som/buffer se travar" },
-      { "Detalhes", "Linha tecnica unica no topo do titulo" },
-      { "Diagnostico", "6 etapas dentro do player ou aqui" }
+      { "Ponto verde", "Em cache e compatível com esta TV" },
+      { "Correção automática do Sense", "Troca a fonte, ajusta o som ou amplia o buffer se travar" },
+      { "Detalhes", "Linha técnica no topo da página do título" },
+      { "Diagnóstico", "6 etapas dentro do player ou aqui" }
     },
-    { "Diagnosticar video", "Comparar dois filmes", "Criar lista de ficcao cientifica" }
+    { "Diagnosticar vídeo", "Comparar dois filmes", "Criar lista de ficção científica" }
   },
   {
     { "lista", "salvos", "categoria", "lembrete", "fileira", "home" },
-    "Listas, Lembretes e Fileiras por voz",
-    "Peça ao Sense para criar categorias nos Salvos, marcar lembretes com horario ou montar fileiras personalizadas na Home — tudo executa na hora com Desfazer em 1 clique.",
+    "Listas, lembretes e fileiras por voz",
+    "Peça ao Sense para criar categorias em Salvos, marcar lembretes ou montar fileiras na Tela inicial. As ações são imediatas e podem ser desfeitas com um clique.",
     {
-      { "Criar lista", "'Cria uma lista de ficcao cientifica'" },
-      { "Lembrete", "'Me lembre as 21h de ver Duna'" },
-      { "Fileira Home", "'Cria uma fileira de suspense'" },
-      { "Reverter", "Botao Desfazer direto no cartao" }
+      { "Criar lista", "'Cria uma lista de ficção científica'" },
+      { "Lembrete", "'Me lembre às 21h de ver Duna'" },
+      { "Fileira na Tela inicial", "'Cria uma fileira de suspense'" },
+      { "Reverter", "Botão Desfazer no próprio cartão" }
     },
     { "Criar lista de ficção científica", "Me lembre às 21h de ver algo", "Criar fileira de suspense na Home" }
   },
   {
     { "addon", "trakt", "simkl", "conta", "nuvio", "sense", "ajuda" },
     "Como funciona o Nuvio Sense",
-    "O Sense responde duvidas sobre o Nuvio e filmes, busca nos seus catalogos, compara titulos, diagnostica travamentos e executa acoes na sua TV com Desfazer em 1 clique.",
+    "O Sense responde dúvidas sobre o Nuvio e filmes, busca nos catálogos, compara títulos, diagnostica travamentos e executa ações na TV que você pode desfazer com um clique.",
     {
-      { "Catalogos", "Busca e recomenda por voz/texto" },
-      { "Acoes locais", "Listas, lembretes, fileiras e ajustes" },
-      { "Auto-cura", "Resolve fonte/som/HDR sem sair" },
+      { "Catálogos", "Busca e recomenda por voz ou texto" },
+      { "Ações locais", "Listas, lembretes, fileiras e ajustes" },
+      { "Correção automática", "Resolve problemas de fonte, som e HDR durante a reprodução" },
       { "Privacidade", "Pode rodar 100% nesta TV" }
     },
-    { "Como configurar legendas?", "Quero filmes de ficcao cientifica", "Ativar Dolby Vision" }
+    { "Como configurar legendas?", "Quero filmes de ficção científica", "Ativar Dolby Vision" }
   }
 };
 
@@ -1898,14 +1901,14 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   if (ehLista) {
     static const char *const MARCAS[] = { "lista de ", "lista ", "categoria de ", "categoria " };
     char nome[48];
-    extrairNomeApos(limpa, norm, origOff, MARCAS, 4, nome, sizeof nome, "Favoritos Sense");
+    extrairNomeApos(limpa, norm, origOff, MARCAS, 4, nome, sizeof nome, txtLoc("Favoritos do Sense"));
     copiarTxt(out->intencao, sizeof out->intencao, "criar_lista");
-    snprintf(out->fala, sizeof out->fala, "Lista '%s' pronta nos seus Salvos.", nome);
+    snprintf(out->fala, sizeof out->fala, txtLoc("Lista '%s' pronta nos seus Salvos."), nome);
 
     SenseBloco *ba = &out->blocos[out->nBlocos++];
     ba->tipo = SENSE_B_ACAO;
     ba->acaoTipo = SENSE_AC_CRIAR_LISTA;
-    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, "Nova categoria em Salvos");
+    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, txtLoc("Nova categoria em Salvos"));
     copiarTxt(ba->acaoAlvo, sizeof ba->acaoAlvo, nome);
     copiarTxt(ba->acaoChave, sizeof ba->acaoChave, nome);
 
@@ -1923,7 +1926,7 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     if (ba->nTitulos > 0 && out->nBlocos < SENSE_BLOCOS_MAX) {
       SenseBloco *bt = &out->blocos[out->nBlocos++];
       bt->tipo = SENSE_B_TITULOS;
-      snprintf(bt->cabecalho, sizeof bt->cabecalho, "Titulos incluidos em %s", nome);
+      snprintf(bt->cabecalho, sizeof bt->cabecalho, txtLoc("Títulos incluídos em %s"), nome);
       bt->nTitulos = ba->nTitulos;
       memcpy(bt->titulos, ba->titulos, sizeof bt->titulos[0] * (size_t)ba->nTitulos);
     }
@@ -1938,7 +1941,7 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     };
     char assunto[80], hhmm[16];
     time_t ini = 0, fim = 0;
-    extrairNomeApos(limpa, norm, origOff, MARCAS, 7, assunto, sizeof assunto, "Hora do filme");
+    extrairNomeApos(limpa, norm, origOff, MARCAS, 7, assunto, sizeof assunto, txtLoc("Hora do filme"));
     // Remove horarios soltos do nome ("21h", "as 21h", "21:00")
     {
       char *h = strstr(assunto, "21h");
@@ -1949,26 +1952,26 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
         limparTextoSimples(assunto, assunto, sizeof assunto);
       }
     }
-    if (!assunto[0] || !strcmp(assunto, "Algo")) copiarTxt(assunto, sizeof assunto, "Sessao de hoje");
+    if (!assunto[0] || !strcmp(assunto, "Algo")) copiarTxt(assunto, sizeof assunto, txtLoc("Sessão de hoje"));
     calcularHorarioLembrete(norm, &ini, &fim, hhmm, sizeof hhmm);
 
     copiarTxt(out->intencao, sizeof out->intencao, "criar_lembrete");
-    snprintf(out->fala, sizeof out->fala, "Lembrete marcado para %s: %s.", hhmm, assunto);
+    snprintf(out->fala, sizeof out->fala, txtLoc("Lembrete marcado para %s: %s."), hhmm, assunto);
 
     SenseBloco *ba = &out->blocos[out->nBlocos++];
     ba->tipo = SENSE_B_ACAO;
     ba->acaoTipo = SENSE_AC_CRIAR_LEMBRETE;
-    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, "Lembrete agendado");
+    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, txtLoc("Lembrete agendado"));
     copiarTxt(ba->acaoAlvo, sizeof ba->acaoAlvo, assunto);
     copiarTxt(ba->acaoValor, sizeof ba->acaoValor, hhmm);
     snprintf(ba->acaoChave, sizeof ba->acaoChave, "%lld", (long long)ini);
 
     SenseBloco *bf = &out->blocos[out->nBlocos++];
     bf->tipo = SENSE_B_FICHA;
-    copiarTxt(bf->cabecalho, sizeof bf->cabecalho, "Detalhes do aviso");
-    adicionarFato(bf, "Programa", assunto);
-    adicionarFato(bf, "Horario", hhmm);
-    adicionarFato(bf, "Cartao", "Aparece na tela na hora");
+    copiarTxt(bf->cabecalho, sizeof bf->cabecalho, txtLoc("Detalhes do aviso"));
+    adicionarFato(bf, txtLoc("Programa"), assunto);
+    adicionarFato(bf, txtLoc("Horário"), hhmm);
+    adicionarFato(bf, txtLoc("Cartão"), txtLoc("Aparece na tela na hora"));
 
     adicionarSugestao(out, FT_SENSE_OV_SUG1);
     adicionarSugestao(out, FT_SENSE_OV_SUG4);
@@ -1980,14 +1983,14 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
       "fileira de ", "fileira com ", "fileira ", "prateleira de ", "home de "
     };
     char nome[64];
-    extrairNomeApos(limpa, norm, origOff, MARCAS, 5, nome, sizeof nome, "Selecao Sense");
+    extrairNomeApos(limpa, norm, origOff, MARCAS, 5, nome, sizeof nome, txtLoc("Seleção do Sense"));
     copiarTxt(out->intencao, sizeof out->intencao, "criar_fileira");
-    snprintf(out->fala, sizeof out->fala, "Fileira '%s' publicada na sua Home.", nome);
+    snprintf(out->fala, sizeof out->fala, txtLoc("Fileira '%s' publicada na sua Tela inicial."), nome);
 
     SenseBloco *ba = &out->blocos[out->nBlocos++];
     ba->tipo = SENSE_B_ACAO;
     ba->acaoTipo = SENSE_AC_CRIAR_FILEIRA;
-    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, "Fileira na Home");
+    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, txtLoc("Fileira na Tela inicial"));
     copiarTxt(ba->acaoAlvo, sizeof ba->acaoAlvo, nome);
     copiarTxt(ba->acaoChave, sizeof ba->acaoChave, nome);
 
@@ -2001,7 +2004,7 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     if (ba->nTitulos > 0 && out->nBlocos < SENSE_BLOCOS_MAX) {
       SenseBloco *bt = &out->blocos[out->nBlocos++];
       bt->tipo = SENSE_B_TITULOS;
-      snprintf(bt->cabecalho, sizeof bt->cabecalho, "Titulos na fileira: %s", nome);
+      snprintf(bt->cabecalho, sizeof bt->cabecalho, txtLoc("Títulos na fileira: %s"), nome);
       bt->nTitulos = ba->nTitulos;
       memcpy(bt->titulos, ba->titulos, sizeof bt->titulos[0] * (size_t)ba->nTitulos);
     }
@@ -2014,12 +2017,12 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     char chave[40], val[24], alvo[32];
     resolverChaveAjuste(norm, chave, sizeof chave, val, sizeof val, alvo, sizeof alvo);
     copiarTxt(out->intencao, sizeof out->intencao, "mudar_ajuste");
-    copiarTxt(out->fala, sizeof out->fala, "Preferencia aplicada nesta TV.");
+    copiarTxt(out->fala, sizeof out->fala, txtLoc("Preferência aplicada nesta TV."));
 
     SenseBloco *ba = &out->blocos[out->nBlocos++];
     ba->tipo = SENSE_B_ACAO;
     ba->acaoTipo = SENSE_AC_MUDAR_AJUSTE;
-    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, "Ajuste alterado");
+    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, txtLoc("Ajuste alterado"));
     copiarTxt(ba->acaoChave, sizeof ba->acaoChave, chave);
     copiarTxt(ba->acaoValor, sizeof ba->acaoValor, val);
     copiarTxt(ba->acaoAlvo, sizeof ba->acaoAlvo, alvo);
@@ -2031,20 +2034,20 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
 
   if (ehDiag) {
     copiarTxt(out->intencao, sizeof out->intencao, "diagnosticar");
-    copiarTxt(out->fala, sizeof out->fala, "Posso abrir o diagnostico completo ou testar outra fonte agora.");
+    copiarTxt(out->fala, sizeof out->fala, txtLoc("Posso abrir o diagnóstico completo ou testar outra fonte agora."));
 
     SenseBloco *ba = &out->blocos[out->nBlocos++];
     ba->tipo = SENSE_B_ACAO;
     ba->acaoTipo = SENSE_AC_DIAGNOSTICAR;
-    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, "Diagnostico do Nuvio Sense");
+    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, txtLoc("Diagnóstico do Nuvio Sense"));
     copiarTxt(ba->acaoAlvo, sizeof ba->acaoAlvo, "diagnostico");
-    copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, "Verifica rede, cache, addons e abre reparo em 6 etapas.");
+    copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc("Verifica rede, cache e add-ons e abre o reparo em 6 etapas."));
 
     SenseBloco *bt = &out->blocos[out->nBlocos++];
     bt->tipo = SENSE_B_TEXTO;
-    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, "O que o Sense corrige automaticamente");
+    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc("O que o Sense corrige automaticamente"));
     copiarTxt(bt->corpo, sizeof bt->corpo,
-              "Durante o player, o Sense troca fontes com falha, ajusta o audio, amplia o buffer e evita formatos sem suporte na sua TV antes de interromper o filme.");
+              txtLoc("Durante a reprodução, o Sense troca fontes com falha, ajusta o áudio, amplia o buffer e evita formatos incompatíveis com a TV antes de interromper o filme."));
 
     adicionarSugestao(out, FT_SENSE_OV_SUG4);
     adicionarSugestao(out, FT_SENSE_OV_SUG5);
@@ -2053,18 +2056,18 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
 
   if (ehAbrir) {
     const char *alvo = "central";
-    const char *rot = "Central de controle";
-    if (temSubstr(norm, "ajuste") || temSubstr(norm, "config")) { alvo = "ajustes"; rot = "Ajustes"; }
-    else if (temSubstr(norm, "explorar")) { alvo = "explorar"; rot = "Explorar"; }
-    else if (temSubstr(norm, "agenda")) { alvo = "agenda"; rot = "Agenda"; }
-    else if (temSubstr(norm, "biblio") || temSubstr(norm, "salvos")) { alvo = "biblioteca"; rot = "Biblioteca"; }
+    const char *rot = txtLoc("Central de controle");
+    if (temSubstr(norm, "ajuste") || temSubstr(norm, "config")) { alvo = "ajustes"; rot = txtLoc("Ajustes"); }
+    else if (temSubstr(norm, "explorar")) { alvo = "explorar"; rot = txtLoc("Explorar"); }
+    else if (temSubstr(norm, "agenda")) { alvo = "agenda"; rot = txtLoc("Agenda"); }
+    else if (temSubstr(norm, "biblio") || temSubstr(norm, "salvos")) { alvo = "biblioteca"; rot = txtLoc("Biblioteca"); }
 
     copiarTxt(out->intencao, sizeof out->intencao, "abrir_central");
-    snprintf(out->fala, sizeof out->fala, "Abrindo %s.", rot);
+    snprintf(out->fala, sizeof out->fala, txtLoc("Abrindo %s."), rot);
     SenseBloco *ba = &out->blocos[out->nBlocos++];
     ba->tipo = SENSE_B_ACAO;
     ba->acaoTipo = SENSE_AC_ABRIR_TELA;
-    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, "Atalho rapido");
+    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, txtLoc("Atalho rápido"));
     copiarTxt(ba->acaoAlvo, sizeof ba->acaoAlvo, alvo);
     copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, rot);
     return;
@@ -2072,10 +2075,10 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
 
   if (ehComparar) {
     copiarTxt(out->intencao, sizeof out->intencao, "comparar");
-    copiarTxt(out->fala, sizeof out->fala, "Comparacao lado a lado pelo seu catalogo.");
+    copiarTxt(out->fala, sizeof out->fala, txtLoc("Comparação lado a lado pelo seu catálogo."));
     SenseBloco *bc = &out->blocos[out->nBlocos++];
     bc->tipo = SENSE_B_COMPARAR;
-    copiarTxt(bc->cabecalho, sizeof bc->cabecalho, "Comparar opcoes");
+    copiarTxt(bc->cabecalho, sizeof bc->cabecalho, txtLoc("Comparar opções"));
     bc->nTitulos = buscarNoCatalogo(limpa, 3, soFilme, soSerie, 0, 1, bc->titulos);
     if (bc->nTitulos < 2 && nLastTitulos >= 2) {
       bc->nTitulos = 0;
@@ -2087,10 +2090,10 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
       copiarTxt(t0, sizeof t0, bc->titulos[0].titulo);
       copiarTxt(t1, sizeof t1, bc->titulos[1].titulo);
       snprintf(bc->corpo, sizeof bc->corpo,
-               "%.120s contra %.120s: veja nota, genero e resumo para decidir.",
+               txtLoc("%.120s contra %.120s: veja nota, gênero e resumo para decidir."),
                t0, t1);
     } else {
-      copiarTxt(bc->corpo, sizeof bc->corpo, "Busque antes dois titulos ou informe os nomes para comparar.");
+      copiarTxt(bc->corpo, sizeof bc->corpo, txtLoc("Busque dois títulos ou informe os nomes para comparar."));
     }
     adicionarSugestao(out, FT_SENSE_OV_SUG1);
     adicionarSugestao(out, FT_SENSE_OV_SUG3);
@@ -2107,21 +2110,21 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
       SenseBloco *bf = &out->blocos[out->nBlocos++];
       bf->tipo = SENSE_B_FICHA;
       copiarTxt(bf->cabecalho, sizeof bf->cabecalho, tit[0].titulo);
-      copiarTxt(bf->corpo, sizeof bf->corpo, tit[0].sinopse[0] ? tit[0].sinopse : "Titulo disponivel no seu catalogo.");
+      copiarTxt(bf->corpo, sizeof bf->corpo, tit[0].sinopse[0] ? tit[0].sinopse : txtLoc("Título disponível no seu catálogo."));
       bf->titulos[0] = tit[0];
       bf->nTitulos = 1;
-      adicionarFato(bf, "Tipo", !strcmp(tit[0].tipo, "series") ? "Serie" : "Filme");
-      if (tit[0].ano[0]) adicionarFato(bf, "Ano", tit[0].ano);
-      if (tit[0].nota[0]) adicionarFato(bf, "Nota", tit[0].nota);
+      adicionarFato(bf, txtLoc("Tipo"), !strcmp(tit[0].tipo, "series") ? txtLoc("Série") : txtLoc("Filme"));
+      if (tit[0].ano[0]) adicionarFato(bf, txtLoc("Ano"), tit[0].ano);
+      if (tit[0].nota[0]) adicionarFato(bf, txtLoc("Nota"), tit[0].nota);
       if (tit[0].catIndice >= 0 && cat_item) {
         const CatItem *ci = cat_item(tit[0].catIndice);
-        if (ci && ci->direcao[0]) adicionarFato(bf, "Direcao", ci->direcao);
-        if (ci && ci->genero[0]) adicionarFato(bf, "Genero", ci->genero);
+        if (ci && ci->direcao[0]) adicionarFato(bf, txtLoc("Direção"), ci->direcao);
+        if (ci && ci->genero[0]) adicionarFato(bf, txtLoc("Gênero"), ci->genero);
       }
 
       SenseBloco *bt = &out->blocos[out->nBlocos++];
       bt->tipo = SENSE_B_TITULOS;
-      copiarTxt(bt->cabecalho, sizeof bt->cabecalho, "Abrir agora");
+      copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc("Abrir agora"));
       bt->titulos[0] = tit[0];
       bt->nTitulos = 1;
 
@@ -2129,12 +2132,12 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
       adicionarSugestao(out, FT_SENSE_OV_SUG1);
       return;
     }
-    copiarTxt(out->fala, sizeof out->fala, "Titulo nao encontrado no catalogo atual.");
+    copiarTxt(out->fala, sizeof out->fala, txtLoc("Título não encontrado no catálogo atual."));
     SenseBloco *bt = &out->blocos[out->nBlocos++];
     bt->tipo = SENSE_B_TEXTO;
-    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, "Titulo nao encontrado no catalogo atual");
+    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc("Título não encontrado no catálogo atual"));
     copiarTxt(bt->corpo, sizeof bt->corpo,
-              "Esse nome nao apareceu no catalogo carregado agora. Tente pelo titulo original ou busque por genero.");
+              txtLoc("Esse nome não apareceu no catálogo atual. Tente pelo título original ou busque por gênero."));
     adicionarSugestao(out, FT_SENSE_OV_SUG1);
     adicionarSugestao(out, FT_SENSE_OV_SUG2);
     return;
@@ -2150,18 +2153,18 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
       if (pts > melhorPts) { melhorPts = pts; melhor = &SENSE_KB[k]; }
     }
     copiarTxt(out->intencao, sizeof out->intencao, "responder_nuvio");
-    copiarTxt(out->fala, sizeof out->fala, melhor->titulo);
+    copiarTxt(out->fala, sizeof out->fala, txtLoc(melhor->titulo));
 
     SenseBloco *bt = &out->blocos[out->nBlocos++];
     bt->tipo = SENSE_B_TEXTO;
-    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, melhor->titulo);
-    copiarTxt(bt->corpo, sizeof bt->corpo, melhor->corpo);
+    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc(melhor->titulo));
+    copiarTxt(bt->corpo, sizeof bt->corpo, txtLoc(melhor->corpo));
 
     SenseBloco *bf = &out->blocos[out->nBlocos++];
     bf->tipo = SENSE_B_FICHA;
-    copiarTxt(bf->cabecalho, sizeof bf->cabecalho, "Resumo pratico");
+    copiarTxt(bf->cabecalho, sizeof bf->cabecalho, txtLoc("Resumo prático"));
     for (int f = 0; f < 4 && melhor->fatos[f][0]; f++)
-      adicionarFato(bf, melhor->fatos[f][0], melhor->fatos[f][1]);
+      adicionarFato(bf, txtLoc(melhor->fatos[f][0]), txtLoc(melhor->fatos[f][1]));
 
     for (int s = 0; s < 3 && melhor->sug[s]; s++)
       adicionarSugestao(out, melhor->sug[s]);
@@ -2172,20 +2175,20 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   copiarTxt(out->intencao, sizeof out->intencao, "buscar");
   SenseBloco *bt = &out->blocos[out->nBlocos++];
   bt->tipo = SENSE_B_TITULOS;
-  copiarTxt(bt->cabecalho, sizeof bt->cabecalho, "Sugestoes no seu catalogo");
+  copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc("Sugestões no seu catálogo"));
   bt->nTitulos = buscarNoCatalogo(limpa, SENSE_TITULOS_MAX, soFilme, soSerie, soCurto, 1, bt->titulos);
   if (bt->nTitulos > 0) {
-    snprintf(out->fala, sizeof out->fala, "%d opcoes encontradas para \"%s\".", bt->nTitulos, limpa);
+    snprintf(out->fala, sizeof out->fala, txtLoc("%d opções encontradas para \"%s\"."), bt->nTitulos, limpa);
     adicionarSugestao(out, "Criar lista com esses");
     adicionarSugestao(out, "Criar fileira na Home com esses");
-    adicionarSugestao(out, "Comparar opcoes");
+    adicionarSugestao(out, "Comparar opções");
   } else {
     out->nBlocos = 1;
     bt->tipo = SENSE_B_TEXTO;
-    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, "Catalogo ainda carregando");
+    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc("Catálogo ainda carregando"));
     copiarTxt(bt->corpo, sizeof bt->corpo,
-              "Nao achei correspondencia exata ainda. Tente pedir um genero (acao, suspense, ficcao) ou pergunte algo sobre o Nuvio.");
-    copiarTxt(out->fala, sizeof out->fala, "Nenhum titulo correspondente no catalogo agora.");
+              txtLoc("Não achei correspondência exata. Tente pedir um gênero (ação, suspense, ficção) ou pergunte algo sobre o Nuvio."));
+    copiarTxt(out->fala, sizeof out->fala, txtLoc("Nenhum título correspondente no catálogo agora."));
     adicionarSugestao(out, FT_SENSE_OV_SUG4);
     adicionarSugestao(out, FT_SENSE_OV_SUG5);
   }
@@ -2376,7 +2379,7 @@ int senseacao_executar_acao(SenseResposta *resp) {
 
   if (blocoTravadoParaMutacao(ba->acaoTipo)) {
     ba->acaoBloqueada = 1;
-    copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, FT_SENSE_OV_BLOQUEADO);
+    copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc(FT_SENSE_OV_BLOQUEADO));
     return 0;
   }
 
@@ -2459,9 +2462,12 @@ int senseacao_executar_acao(SenseResposta *resp) {
     }
 
     ba->acaoExecutada = 1;
-    snprintf(ba->acaoResumo, sizeof ba->acaoResumo,
-             addCount > 0 ? "Categoria '%s' ativa com %d titulos." : "Categoria '%s' criada em Salvos.",
-             nome, addCount);
+    if (addCount > 0)
+      snprintf(ba->acaoResumo, sizeof ba->acaoResumo,
+               txtLoc("Categoria '%s' ativa com %d títulos."), nome, addCount);
+    else
+      snprintf(ba->acaoResumo, sizeof ba->acaoResumo,
+               txtLoc("Categoria '%s' criada em Salvos."), nome);
     resp->temUndo = 1;
     resp->undoDisponivel = 1;
     resp->undoDesfeito = 0;
@@ -2508,7 +2514,7 @@ int senseacao_executar_acao(SenseResposta *resp) {
 
     undoAtual.ativa = 1;
     ba->acaoExecutada = 1;
-    snprintf(ba->acaoResumo, sizeof ba->acaoResumo, "Lembrete '%.90s' marcado para %.12s.", titulo, hhmm);
+    snprintf(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc("Lembrete '%.90s' marcado para %.12s."), titulo, hhmm);
     if (glem_aviso_curto) glem_aviso_curto(ba->acaoResumo);
 
     resp->temUndo = 1;
@@ -2519,7 +2525,7 @@ int senseacao_executar_acao(SenseResposta *resp) {
   }
 
   if (ba->acaoTipo == SENSE_AC_CRIAR_FILEIRA) {
-    const char *nome = ba->acaoAlvo[0] ? ba->acaoAlvo : "Selecao Sense";
+    const char *nome = ba->acaoAlvo[0] ? ba->acaoAlvo : "Seleção do Sense";
     FarolUsrItem items[FAROL_USR_FIL_ITENS];
     int ni = 0;
     memset(items, 0, sizeof items);
@@ -2558,7 +2564,7 @@ int senseacao_executar_acao(SenseResposta *resp) {
     copiarTxt(undoAtual.fileiraChave, sizeof undoAtual.fileiraChave, chave);
     ba->acaoExecutada = 1;
     copiarTxt(ba->acaoUndoId, sizeof ba->acaoUndoId, chave);
-    snprintf(ba->acaoResumo, sizeof ba->acaoResumo, "Fileira '%.90s' fixada na Home (%d titulos).", nome, ni);
+    snprintf(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc("Fileira '%.90s' fixada na Tela inicial (%d títulos)."), nome, ni);
     resp->temUndo = 1;
     resp->undoDisponivel = 1;
     resp->undoDesfeito = 0;
@@ -2592,8 +2598,8 @@ int senseacao_executar_acao(SenseResposta *resp) {
       undoAtual.ativa = 1;
       undoAtual.ajPrevCor = prev;
       ba->acaoExecutada = 1;
-      snprintf(ba->acaoResumo, sizeof ba->acaoResumo, "Cor alterada para %s.",
-               ajustes_rapido_cor_nome ? ajustes_rapido_cor_nome(alvoIdx) : "nova cor");
+      snprintf(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc("Cor alterada para %s."),
+               txtLoc(ajustes_rapido_cor_nome ? ajustes_rapido_cor_nome(alvoIdx) : "nova cor"));
     } else {
       const char *rot = ajustes_rapido_rotulo ? ajustes_rapido_rotulo(op) : chave;
       int lig = ajustes_rapido_ligado ? ajustes_rapido_ligado(op) : -1;
@@ -2612,7 +2618,7 @@ int senseacao_executar_acao(SenseResposta *resp) {
       }
       ba->acaoExecutada = 1;
       const char *valNow = ajustes_rapido_valor ? ajustes_rapido_valor(op) : "";
-      snprintf(ba->acaoResumo, sizeof ba->acaoResumo, "%s: %s.", rot ? rot : chave, valNow ? valNow : "atualizado");
+      snprintf(ba->acaoResumo, sizeof ba->acaoResumo, "%s: %s.", txtLoc(rot ? rot : chave), txtLoc(valNow ? valNow : "Atualizado"));
       resp->temUndo = passos > 0;
       resp->undoDisponivel = passos > 0;
       resp->undoDesfeito = 0;
@@ -3964,7 +3970,7 @@ int senseacao_escolha5_concluir(void) {
         FarolAchado pool[SENSE_E5_POOL_MAX];
         unsigned rev = 0;
         int na = farolacha_listar_rev(FA_SURPRESA, 0, pool, SENSE_E5_POOL_MAX,
-                                      (unsigned)pEfetivo + 0x5E45E5u, &rev);
+                                      (unsigned)pEfetivo + 6178277u, &rev);
         int candIdx[SENSE_E5_POOL_MAX], candScore[SENSE_E5_POOL_MAX], nc = 0;
         for (int i = 0; i < na; i++) {
           const CatItem *ci = farolacha_item(&pool[i], rev);
@@ -4018,7 +4024,7 @@ int senseacao_escolha5_concluir(void) {
       unsigned rev = 0;
       int na = farolacha_listar_rev(FA_SURPRESA, FAROL_ACHA_CURTO_PADRAO,
                                     ach, SENSE_TITULOS_MAX,
-                                    (unsigned)pEfetivo + 0x5E45E5u, &rev);
+                                    (unsigned)pEfetivo + 6178277u, &rev);
       for (int i = 0; i < na && nr < SENSE_TITULOS_MAX; i++) {
         const CatItem *ci = farolacha_item(&ach[i], rev);
         char mot[120];

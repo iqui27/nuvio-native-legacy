@@ -413,7 +413,7 @@ static const signed char AJ_ARTE_SEC[AJS_N + 1][AJ_ARTE_BLOCOS] = {
   { 13, 35, 27, 15, 16, -1, -1, -1, -1, -1 },   // Cartazes e trailers: Cartaz em foco, Forma, Arte, Trailers, Som e imagem
   { 23, 33,  8, 28, 28, 23, -1, -1, -1, -1 },   // Conta e servicos: Perfil, Trakt e Simkl, Servidor Nuvio, Notificacoes, Conquistas, Sessao
   { 26, -1, -1, -1, -1, -1, -1, -1, -1, -1 },   // Esta TV (Memoria)
-  { 30, 36, 25, -1, -1, -1, -1, -1, -1, -1 },   // Sobre e ajuda: Farol, App, Registro
+  { 30, 30, 36, 25, -1, -1, -1, -1, -1, -1 },   // Sobre e ajuda: Farol e Sense compartilham a arte; App; Registro
   { 15, 16, -1, -1, -1, -1, -1, -1, -1, -1 },   // (cena) Trailers: Onde toca, Som e imagem
 };
 static int ajCenaArteN(int sec) {

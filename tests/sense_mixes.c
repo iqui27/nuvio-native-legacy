@@ -99,8 +99,10 @@ int perfil_infantil_classif_ok(const char *c) {
 }
 const char *desc_genero_pt(const char *s) { return s ? s : ""; }
 int prog_ler(ProgRegistro *v, int n) { (void)v; (void)n; return 0; }
-int prog_gravar_local(const char *id, int t, int e, double p, double d, int tocou) {
-  (void)id; (void)t; (void)e; (void)p; (void)d; (void)tocou; return 0;
+int prog_gravar_local_video(const char *id, int t, int e, double p, double d,
+                            int tocou, const char *videoId) {
+  (void)id; (void)t; (void)e; (void)p; (void)d; (void)tocou; (void)videoId;
+  return 0;
 }
 
 int home_fileiras_na_tela(void) { return 0; }

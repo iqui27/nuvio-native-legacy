@@ -147,6 +147,7 @@ sys.exit(ruim)
 PYEOF
 
 # (b) harness: extrai os trechos de producao e roda contra os JSONs reais.
+trap 'rm -f tests/farol_ums.inc' EXIT
 awk '/^static double numeroDe\(const char \*p, const char \*chave\) \{/,/^}/' \
     src/video.c > tests/farol_ums.inc
 awk '/^static void farolUmsErro\(const char \*p, double posicaoS, char \*erroTxt, size_t nErro\) \{/,/^}/' \
@@ -193,8 +194,8 @@ quadro = re.search(r"^  if \(memQuadroPendente && comVideo.*?^  \}",
                    player, re.M | re.S)[0]
 pronto = re.search(r"^  if \(!inicioImagem && comVideo && video_pronto\(\)\) \{.*?^  \}",
                    player, re.M | re.S)[0]
-erro = re.search(r"\{ int http = 0, causa = fontesonda_causa[^}]*FE_ERRO_FONTE[^}]*\}",
-                 player, re.S)[0]
+erro = re.search(r"^void player_registrar_erro_farol_silencioso\(void\) \{.*?^\}",
+                 player, re.M | re.S)[0]
 recusa = re.search(r"\{ int http = 0, causa = fontesonda_causa[^}]*FE_RECUSA_SINC[^}]*\}",
                    player, re.S)[0]
 print(macros)
@@ -209,9 +210,7 @@ print("static void quadro_atualizar(unsigned agora) {")
 print(quadro)
 print(pronto)
 print("  (void)agora;\n}")
-print("static void emitir_erro_fonte(void) {")
-print(erro)
-print("}")
+print(erro.replace("void player_registrar_erro_farol_silencioso(", "static void emitir_erro_fonte("))
 print("static void emitir_recusa(void) {")
 print(recusa)
 print("}")
@@ -228,7 +227,6 @@ grep -q "video_buscar" tests/farol_ums.inc || falha "seek pendente nao extraido"
 grep -q "emitir_recusa" tests/farol_ums.inc || falha "produtores de erro nao extraidos"
 grep -q "video_pos_amostra(NULL) > 0.0" tests/farol_ums.inc || \
   falha "guarda da amostra nativa ausente"
-trap 'rm -f tests/farol_ums.inc' EXIT
 
 bin="${TMPDIR:-/tmp}/nuvio-farol-prod-lg-test"
 cc -Wall -Wextra -O1 -g -Itests -Isrc -pthread \

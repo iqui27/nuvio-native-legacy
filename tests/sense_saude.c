@@ -522,7 +522,8 @@ static void testSensePaginacaoParidadeESessao(void) {
   assert(r.blocos[0].nFatos == DEBRID_N);
   assert(strstr(r.fala, FT_SENSE_SAUDE_NENHUM_LENTO) != NULL);
 
-  // Debrid lento detectado
+  // Mede a janela lenta sem reaproveitar as amostras do cenário anterior.
+  debrid_saude_registrar_teste(DEBRID_TB, 0, -1, 0, 0);
   debrid_saude_registrar_teste(DEBRID_TB, 6200, 1, 0, 0);
   debrid_saude_registrar_teste(DEBRID_TB, 6300, 1, 0, 0);
   debrid_saude_registrar_teste(DEBRID_TB, 6400, 1, 0, 0);

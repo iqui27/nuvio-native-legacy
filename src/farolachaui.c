@@ -818,7 +818,7 @@ static void recarregar(void) {
     unsigned r = 0;
     FarolAchado cand[24];
     FarolAchaTipo tipoQ = (S.expandido && S.refAtivo == 5) ? FA_SURPRESA : S.tipo;
-    unsigned semQ = (S.expandido && S.refAtivo == 5) ? (S.semente ^ 0x9e3779b9u) : S.semente;
+    unsigned semQ = (S.expandido && S.refAtivo == 5) ? (S.semente ^ 2654435769u) : S.semente;
     int capQ = (S.expandido && S.refAtivo >= 2 && S.refAtivo <= 4) ? 24 : maxRes;
     if (capQ > 24) capQ = 24;
 
@@ -1317,7 +1317,7 @@ int farolachaui_evento(const SDL_Event *e, int *pediuVoltar, int *pediuAbrir) {
           S.mixStatus[0] = 0;
           S.mixFixado = 0;
           S.mixChaveFixada[0] = 0;
-          S.semente = (S.semente + 0x9E3779B9u) | 1u;
+          S.semente = (S.semente + 2654435769u) | 1u;
           S.ultimoPoster = 0;
           S.paginaExp = 0;
           recarregar();
@@ -1364,7 +1364,7 @@ int farolachaui_evento(const SDL_Event *e, int *pediuVoltar, int *pediuAbrir) {
         S.mixStatus[0] = 0;
         S.mixFixado = 0;
         S.mixChaveFixada[0] = 0;
-        S.semente = (S.semente + 0x9E3779B9u) | 1u;
+        S.semente = (S.semente + 2654435769u) | 1u;
         S.ultimoPoster = 0;
         S.paginaExp = 0;
         carregarMix();

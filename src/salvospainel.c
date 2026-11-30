@@ -623,7 +623,7 @@ static int senseHeroCol, senseChip, senseChipCol, senseFootCol, senseSofaCol, se
 static FarolAchado sensePicks[3];
 static int sensePickN;
 static unsigned sensePickRev;
-static unsigned sensePickSeed = 0x5E45E1u;
+static unsigned sensePickSeed = 6178273u;
 static int sensePedido, sensePedidoArg;
 static int senseCmpIdx[3], senseCmpN;
 static SenseSaudeLinha senseSaude[SPSENSE_SAUDE_MAX];
@@ -764,7 +764,7 @@ static void senseSelecionarChip(int ch) {
   if (ch < 0 || ch >= SPSENSE_CH_N) return;
   senseChip = ch;
   senseChipCol = ch;
-  sensePickSeed += 0x9E3779B9u;
+  sensePickSeed += 2654435769u;
   reconstruirSense();
   scrollY = 0.0f;
   velY = 0.0f;

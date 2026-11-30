@@ -25,6 +25,6 @@ fi
 bin="$(mktemp "$TMPDIR/nuvio-sense-acao.XXXXXX")"
 trap 'rm -f "$bin"' EXIT
 
-cc "${flags[@]}" tests/sense_acao.c src/senseacao.c src/js.c -o "$bin"
+cc "${flags[@]}" tests/sense_acao.c src/senseacao.c src/js.c src/idioma.c -o "$bin"
 "$bin"
 echo "sense_acao: tudo ok (SANITIZE=${SANITIZE:-0})"

@@ -1870,7 +1870,7 @@ void senseui_desenhar(Uint32 agora) {
         desenharPillAcao(t, FT_SENSE_PAG_SEGUINTE, NULL, S.animTarg[i], a, 0);
         registrarAlvoRecorte(i, t->r);
       } else if (t->tipo == TARG_SUG_RESP) {
-        desenharPillAcao(t, NULL, t->frase, S.animTarg[i], a, 0);
+        desenharPillAcao(t, t->frase, NULL, S.animTarg[i], a, 0);
         registrarAlvoRecorte(i, t->r);
       }
     }
