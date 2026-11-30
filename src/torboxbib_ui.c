@@ -3,8 +3,12 @@
 #include "debrid.h"
 #include "partes.h"
 #include "js.h"
+#include <ctype.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
+extern __attribute__((weak)) const char *i18n(const char *s);
+static const char *tbTr(const char *s) { return i18n ? i18n(s) : s; }
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,10 +19,11 @@ static struct {
   int itemId;
   int arquivoId;         // o video principal do item (maior "files".id)
   int usenet;
+  int airlock;
   char nome[160];
   char hash[48];
 } itens[TBUI_MAX];
-static int nItens, pagina;
+static int nItens, nAirlock, pagina;
 static char status[96];
 // A lista chega num fio proprio: debrid_tb_mylist pode custar 20 s e a aba
 // atualiza a cada quadro (biblioteca.c chama atualizar() sem esperar). O fio
@@ -51,7 +56,66 @@ static void disparar(void) {
 
 static void limpar(void) {
   nItens = 0;
+  nAirlock = 0;
   status[0] = 0;
+}
+
+// Valor de `chave` estritamente na raiz do objeto [ob, fim) (profundidade 1),
+// respeitando strings e escapes para nao ler campos aninhados em files[].
+static const char *tbRaiz(const char *ob, const char *fim, const char *chave) {
+  size_t L = strlen(chave);
+  int prof = 0;
+  const char *p = ob;
+  if (!p || *p != '{') return NULL;
+  if (!fim) fim = p + strlen(p);
+  for (; p < fim && *p; p++) {
+    char c = *p;
+    if (c == '"') {
+      const char *ini = p + 1, *q = ini;
+      while (q < fim && *q && *q != '"') { if (*q == '\\' && q + 1 < fim && q[1]) q++; q++; }
+      if (q >= fim || !*q) return NULL;
+      if (prof == 1 && (size_t)(q - ini) == L && !memcmp(ini, chave, L)) {
+        const char *v = q + 1;
+        while (v < fim && isspace((unsigned char)*v)) v++;
+        if (v < fim && *v == ':') {
+          v++;
+          while (v < fim && isspace((unsigned char)*v)) v++;
+          return v < fim ? v : NULL;
+        }
+      }
+      p = q;
+      continue;
+    }
+    if (c == '{' || c == '[') prof++;
+    else if (c == '}' || c == ']') { if (--prof <= 0) return NULL; }
+  }
+  return NULL;
+}
+
+static double tbNumRaiz(const char *ob, const char *fim, const char *chave, double padrao) {
+  const char *v = tbRaiz(ob, fim, chave);
+  char *e;
+  double d;
+  if (!v || !(*v == '-' || isdigit((unsigned char)*v))) return padrao;
+  d = strtod(v, &e);
+  return e != v && isfinite(d) ? d : padrao;
+}
+
+static int tbFlagRaiz(const char *ob, const char *fim, const char *chave) {
+  const char *v = tbRaiz(ob, fim, chave);
+  if (!v) return 0;
+  if (!strncmp(v, "true", 4) && !(isalnum((unsigned char)v[4]) || v[4] == '_')) return 1;
+  if (!strncmp(v, "false", 5) && !(isalnum((unsigned char)v[5]) || v[5] == '_')) return 0;
+  if (*v == '"') {
+    char b[16];
+    return js_cadeia(v, b, sizeof b) && (!strcmp(b, "true") || !strcmp(b, "1"));
+  }
+  if (*v == '-' || isdigit((unsigned char)*v)) {
+    char *e;
+    double d = strtod(v, &e);
+    return e != v && isfinite(d) && d == 1.0;
+  }
+  return 0;
 }
 
 static int tbVideo(const char *nome) {
@@ -107,22 +171,19 @@ static void parseData(const char *json) {
     if (!f) break;
     {
       char idb[24], nome[160], hash[48];
-      int id = 0, usenet = 0;
+      int id = 0, usenet = 0, airlock = 0;
       nome[0] = hash[0] = idb[0] = 0;
       js_texto_raiz_em(p, f, "name", nome, sizeof nome);
       js_texto_raiz_em(p, f, "hash", hash, sizeof hash);
-      // id e usenet sao NUMEROS/booleanos no JSON do TorBox, nao strings:
-      // js_texto_raiz so aceita string e um "id":41 saia como 0 — o OK pedia
-      // sempre o arquivo do item 0.
-      id = (int)js_num(p, f, "id", 0);
-      // usenet pode vir numero (0/1) ou booleano (true/false); js_num so le
-      // numero, entao o booleano se confere no texto do campo.
-      { const char *ub = strstr(p, "\"usenet\"");
-        usenet = js_num(p, f, "usenet", -1) == 1 || (ub && ub < f && strstr(ub, "true") && strstr(ub, "true") < f); }
+      id = (int)tbNumRaiz(p, f, "id", 0);
+      usenet = tbFlagRaiz(p, f, "usenet");
+      airlock = tbFlagRaiz(p, f, "airlocked");
       if (!nome[0]) snprintf(nome, sizeof nome, "Item %d", id);
       itens[nItens].itemId = id;
       itens[nItens].arquivoId = arquivoPrincipal(p, f);
       itens[nItens].usenet = usenet;
+      itens[nItens].airlock = airlock;
+      if (airlock) nAirlock++;
       snprintf(itens[nItens].nome, sizeof itens[nItens].nome, "%s", nome);
       snprintf(itens[nItens].hash, sizeof itens[nItens].hash, "%s", hash);
       nItens++;
@@ -134,7 +195,7 @@ static void parseData(const char *json) {
 void torboxbib_ui_atualizar(void) {
   if (!torboxbib_disponivel()) {
     limpar();
-    snprintf(status, sizeof status, "TorBox não configurado");
+    snprintf(status, sizeof status, "%s", tbTr("TorBox não configurado"));
     return;
   }
   if (fioVivo && atomic_load_explicit(&respostaPronta, memory_order_acquire)) {
@@ -146,11 +207,14 @@ void torboxbib_ui_atualizar(void) {
     atomic_store_explicit(&respostaPronta, 0, memory_order_release);
     if (!json) {
       limpar();
-      snprintf(status, sizeof status, st ? "Erro HTTP %d" : "Falha na lista", st);
+      if (st) snprintf(status, sizeof status, tbTr("Erro HTTP %d"), st);
+      else snprintf(status, sizeof status, "%s", tbTr("Falha na lista"));
     } else {
       parseData(json);
       free(json);
-      snprintf(status, sizeof status, nItens == 0 ? "Lista vazia" : "%d itens", nItens);
+      if (nItens == 0) snprintf(status, sizeof status, "%s", tbTr("Lista vazia"));
+      else if (nAirlock > 0) snprintf(status, sizeof status, tbTr("%d itens · %d no Airlock"), nItens, nAirlock);
+      else snprintf(status, sizeof status, tbTr("%d itens"), nItens);
     }
     return;
   }
