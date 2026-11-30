@@ -541,6 +541,7 @@ void g5ui_open(const char *name){context();if(gv_is(screen)&&!gv_is(name))gv_dei
 void g5ui_remove_source(void){
   char file[64];filename(file,sizeof file,"source");dados_apagar(file);clear_catalog();erase(&draft,sizeof draft);committed=0;catalog_fetch_pending=0;
 }
+static unsigned gv_edremoto_reset_seq;
 static int dvr_play_pending;
 static char dvr_play_id[96], dvr_play_title[160], dvr_play_path[512];
 void g5ui_forget(void){
@@ -4170,7 +4171,7 @@ static void gv_edremoto_abrir(void){
     "<div class=row><button type=button id=mb>%s</button><button type=button class=pri id=send style='margin:0;flex:1'>%s</button></div>"
     "<div id=msg class=s style='margin-top:8px'></div></div><div id=lst></div>"
     "<script>const $=id=>document.getElementById(id);"
-    "let ch=%s,base=%s,mb=0;"
+    "let ch=%s,base=%s,resetSeq=%u,mb=0;"
     "function mv(i,d){const j=i+d;if(j<0||j>=ch.length)return;const t=ch[i];ch[i]=ch[j];ch[j]=t;draw();}"
     "function draw(){const el=$('lst');el.replaceChildren();ch.forEach((c,i)=>{const d=document.createElement('div');d.className='card';"
     "const r1=document.createElement('div');r1.className='row';"
@@ -4181,7 +4182,7 @@ static void gv_edremoto_abrir(void){
     "r1.append(inp,up,dn,hd);d.append(r1);el.append(d);});}"
     "$('mb').onclick=()=>{mb=mb?0:1;$('mb').className=mb?'on':'';};"
     "function resetedits(){ch=base.map(c=>({...c}));draw();$('msg').textContent='%s';}"
-    "async function sync(){try{const r=await fetch(location.pathname+'/s');if(r.ok){const s=await r.json();if(s.s==='reset'){resetedits();return 1}}}catch(e){}return 0};setInterval(sync,1000);"
+    "async function sync(){try{const r=await fetch(location.pathname+'/s');if(r.ok){const s=await r.json();if(s.s==='reset'&&s.n!==resetSeq){resetSeq=s.n;resetedits();return 1}}}catch(e){}return 0};setInterval(sync,1000);"
     "$('send').onclick=async()=>{if(await sync())return;const edits=ch.map((c,idx)=>({id:c.id,nome:c.n,oculto:c.h,ordem:idx}));"
     "const payload={code:$('cod').value,auto_commit:$('ac').checked?1:0,make_beautiful:mb,edits};"
     "try{const r=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({t:JSON.stringify(payload)})});"
@@ -4191,7 +4192,7 @@ static void gv_edremoto_abrir(void){
     i18n("Código válido por 48h"),code,
     i18n("Aplicar automaticamente na TV"),
     i18n("Embelezar nomes"),i18n("Enviar para a TV"),
-    ch_json,base_json,i18n("Oculto"),i18n("Visível"),i18n("Alterações descartadas"),
+    ch_json,base_json,gv_edremoto_reset_seq,i18n("Oculto"),i18n("Visível"),i18n("Alterações descartadas"),
     i18n("Enviado para a TV."),i18n("Falha na conexão"),i18n("Falha na conexão"));
   celular_fechar();
   celular_sessao_opcoes(48*3600,0);
@@ -4569,7 +4570,7 @@ static int gv_activate(void){
     return 1;}
   if(!strcmp(screen,"edremoto-tv")){
     if(focus==2940){int ok=edremoto_commit();gv_snap_force=1;glem_aviso_curto(i18n(ok?"Alterações aplicadas":"Sem alterações pendentes"));}
-    else if(focus==2941){edremoto_descartar();celular_status("{\"s\":\"reset\"}");glem_aviso_curto(i18n("Alterações descartadas"));}
+    else if(focus==2941){char st[64];edremoto_descartar();snprintf(st,sizeof st,"{\"s\":\"reset\",\"n\":%u}",++gv_edremoto_reset_seq);celular_status(st);glem_aviso_curto(i18n("Alterações descartadas"));}
     else if(focus==2942){gv_voltar();gv_edremoto_abrir();}
     else gv_voltar();
     return 1;}
