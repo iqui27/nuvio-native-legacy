@@ -866,6 +866,13 @@ static void *worker(void *arg) {
       else if (aio_url(p->base, manifestOrigin, sizeof manifestOrigin) && aio_url_mesma_origem(p->host, manifestOrigin))
         authorized = aio_autorizacao(p->base, auth, sizeof auth);
 
+      // Credenciais vindas do manifesto valem para o api_base do manifesto; num
+      // add-on sob prefixo de proxy a configuracao nao fica na raiz do host.
+      const char *reqEp = ep;
+      char manifestApi[1024] = "";
+      if (authorized && aio_api_base(p->base, manifestApi, sizeof manifestApi) &&
+          aio_url_mesma_origem(ep, manifestApi)) reqEp = manifestApi;
+
       int hasSessionCookie = 0;
       if (s->valida && !strncmp(ep, "https://", 8) && p->scope[0]) {
         char probeCookie[512] = "";
@@ -891,7 +898,7 @@ static void *worker(void *arg) {
       }
 
       if (s->valida && (authorized || hasSessionCookie) && !strncmp(ep, "https://", 8)) {
-        snprintf(url, sizeof url, "%s/api/v1/user?raw=true", ep);
+        snprintf(url, sizeof url, "%s/api/v1/user?raw=true", reqEp);
         const char *hdrAuth = hasSessionCookie ? NULL : auth;
         buscarComScope(s, url, hdrAuth, p->scope[0] ? p->scope : NULL, 2, &body, NULL);
         if (!body && hasSessionCookie && authorized) {
