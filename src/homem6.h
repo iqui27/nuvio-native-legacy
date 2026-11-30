@@ -60,6 +60,7 @@ typedef struct {
 #define M6_CORTE_Y      530.0f   // fileiras acima da em foco somem acima daqui
 #define M6_AVISO_DY     41.0f    // aviso de fim: da base da ultima fileira ao icone
 #define M6_AVISO_H      55.0f    // aviso de fim: do icone a base do caminho
+#define M6_CAB_BORDA    16.0f    // cabecalho: a caixa termina ate 16 px do fim da tela
 #define M6_BRILHO_BLUR  90.0f    // effect.blur do IVR3l (sigma 45)
 #define M6_BRILHO_ALFA  0.80f
 #define M6_BRILHO_LX    1.42f

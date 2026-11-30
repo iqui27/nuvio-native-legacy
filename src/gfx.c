@@ -2048,6 +2048,7 @@ void gfx_encerrar(void) {
   iconesEncerrar();
   desfEncerrar();
   vidLiberar();
+  gfx_brilho_encerrar();
   for (int m = 0; m < GFX_NMODOS; m++)
     if (progs[m].prog) { glDeleteProgram(progs[m].prog); progs[m].prog = 0; }
   progAtual = -1;

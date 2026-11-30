@@ -154,10 +154,12 @@ void m6_veu_fileiras(void) {
 void m6_cabecalho(float y, const char *titulo, const char *contador, int focado,
                   const char *extra, float alfa) {
   if (alfa <= 0.003f) return;
-  // A margem segura vale para o cabecalho INTEIRO (LvEx7): a fileira so entra
-  // no quadro quando ele cabe acima de y 1032. O titulo da proxima fileira
-  // aparece em y 1030 nas pranchas (Tetvd): a regra conta a linha de base.
-  if (y > M6_SEGURO_Y) return;
+  // Margem segura (LOTES.md, LvEx7): o cabecalho da proxima fileira entra no
+  // quadro com o TOPO da caixa ate y 1030 — e o que as pranchas mostram
+  // (Tetvd, A3hG4P, bjoPF: caixa em 1030..1064, "Top Rated" em 1037..1062).
+  // A caixa inteira (M6_CAB_H) termina no maximo M6_CAB_BORDA px acima do fim
+  // da tela; um cabecalho mais baixo que isso nao se desenha, nem cortado.
+  if (y + M6_CAB_H > NV_TELA_H - M6_CAB_BORDA + 0.5f) return;
   float xDir = M6_X_DIR, maxTit = 1100.0f;
   if (contador && contador[0]) {
     if (focado) {
@@ -627,8 +629,10 @@ void m6_cartao(const M6Cartao *k) {
 // --- aviso de fim -------------------------------------------------------------
 void m6_aviso_fim(float yTopo, const char *linha1, const char *linha2, float alfa) {
   // Lq3po/heO2O: icone 22 + 12 + texto 21/400 $glass-fg-55, centrados; o
-  // caminho 16/500 $glass-fg-55 36 px abaixo, terminando em y 1032.
-  if (!linha1 || alfa <= 0.003f) return;
+  // caminho 16/500 $glass-fg-55 36 px abaixo, terminando em y 1032. Num quadro
+  // de rolagem em que a base dele (yTopo + M6_AVISO_H) passaria da margem
+  // segura, ele nao se desenha.
+  if (!linha1 || alfa <= 0.003f || yTopo + M6_AVISO_H > M6_SEGURO_Y + 0.5f) return;
   TxtLinha l = txtTok(TXT_M6_CORPO, linha1, NV_C_GLASS_FG_55);
   float w = 22.0f + 12.0f + (float)l.w, x = (NV_TELA_W - w) * 0.5f;
   gfx_icone((GfxRect){ x, yTopo + 1.5f, 22.0f, 22.0f }, "aj_layout-list",
@@ -674,7 +678,7 @@ void m6_hero_coluna(const M6Hero *h) {
   GfxRect bt = { x, y, 269.0f, 56.0f };
   corTok(bt, NV_R_PILL, h->focoBotao ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
   if (h->focoBotao) anelTok(bt, NV_R_PILL, NV_FOCUS_RING_W, NV_C_GLASS_FG, a);
-  TxtLinha lt = txtTok(TXT_M6_LABEL, "Ver título", NV_C_GLASS_FG_88);
+  TxtLinha lt = txtTok(TXT_M6_LABEL, i18n("Ver título"), NV_C_GLASS_FG_88);
   txtEm(lt, bt.x + (bt.w - (float)lt.w) * 0.5f, bt.y + (bt.h - (float)lt.h) * 0.5f, a);
 }
 

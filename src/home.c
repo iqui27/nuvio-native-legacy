@@ -507,6 +507,10 @@ static void publicarItemFoco(void) {
   temItemFoco = 1;
 }
 static float animFoco[MAX_FIL][MAX_CARDS];
+// M6: a opacidade do brilho de cada cartao. Segue animFoco, mas com movimento
+// reduzido nao salta: troca por fade de $motion-fade-reduced-ms
+// (efeitos-fundo.md, "Com movimento reduzido").
+static float m6BriA[MAX_FIL][MAX_CARDS];
 // O TITULO DA FILEIRA acende (branco) quando a fileira e a focada e volta ao
 // cinza secundario quando nao e (dono, 14/10: "quando a fileira nao tiver
 // focada deixar o titulo da fileira em cinza") — a mesma mola do foco do card.
@@ -2128,6 +2132,10 @@ static float alturaTotalFil(int r) {
                          ? NV_POSTER_COPY_H : 0.0f) + extraTipo(fileiras[r].tipo);
 }
 static float alfaFileiraHome(int r, float y, float topo, float corte) {
+  // M6: a pilha subiu m6SobeFim() para o aviso de fim caber; a referencia do
+  // esvanecer sobe junto (como corteFileiras), senao a ultima fileira em foco
+  // passava de y 480 e apagava.
+  if (m6_ativo()) topo -= m6SobeFim();
   float fade = anim_clamp((y - (topo - 80.0f)) / 80.0f, 0.0f, 1.0f);
   if (layoutHome() == HOME_LAYOUT_DINAMICA) {
     float meia = 0.5f * (HOME_CAB_H + alturaTotalFil(r));
@@ -4147,6 +4155,7 @@ static void sincronizarFileiras(void) {
   filsAplicadas = nCat;
   prefsAplicadas = assin;
   memset(animFoco, 0, sizeof animFoco);
+  memset(m6BriA, 0, sizeof m6BriA);
   memset(animFocoFil, 0, sizeof animFocoFil);
   memset(heroEspecialCol, 0, sizeof heroEspecialCol);
   memset(heroEspecialAlpha, 0, sizeof heroEspecialAlpha);
@@ -4696,6 +4705,10 @@ static void home_atualizar_(float dt, Uint32 agora) {
                      ? alvo
                      : anim_mola(animFoco[r][c], alvo, dt,
                                  alvo > animFoco[r][c] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+      if (motionReduzido) {
+        float passo = dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS, d = alvo - m6BriA[r][c];
+        m6BriA[r][c] += anim_clamp(d, -passo, passo);
+      } else m6BriA[r][c] = animFoco[r][c];
     }
     { float alvoFil = (!focoHero && foco.fileira == r) ? 1.0f : 0.0f;
       animFocoFil[r] = motionReduzido ? alvoFil
@@ -6290,6 +6303,11 @@ static void desenhaHero(Uint32 agora, float saida) {
   // outro no meio faria o titulo que esta entrando saltar de volta ao lugar.
   // A seta segurada nao acumula: vale o ultimo desejo.
   // O logo do desejado entra na fila JUNTO com a arte (ver heroPedirLogo).
+  // M6 (hero fixo): o foco desceu para as fileiras com uma virada do destaque
+  // (carrossel ou seta, heroDirDesejado != 0) ainda pendente. No See all e nas
+  // pastas nada substitui o desejo, e ele trocaria o hero sozinho depois da
+  // saida; so o que segue um cartao (direcao 0) vale.
+  if (m6_ativo() && !focoHero && heroDirDesejado != 0) { heroDesejado = -1; heroDirDesejado = 0; }
   if (heroDesejado >= 0 && heroDesejado != heroAtual)
     heroPedirLogo(cat_item_exato(heroDesejado), lay, cheio);
   // O proximo do carrossel, nos ultimos NV_HERO_PRE_MS (ver heroPreItem).
@@ -9193,7 +9211,7 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
   int cf = focada ? foco.coluna : -1;
   { int bc[2] = { -1, -1 }; float bf[2] = { 0.0f, 0.0f };
     for (int c = 0; c < nCol && c < MAX_CARDS; c++) {
-      float f = c == cf ? 2.0f : animFoco[r][c];   // o foco primeiro, sempre
+      float f = c == cf ? 2.0f : m6BriA[r][c];   // o foco primeiro, sempre
       if (f <= 0.004f) continue;
       if (f > bf[0]) { bc[1] = bc[0]; bf[1] = bf[0]; bc[0] = c; bf[0] = f; }
       else if (f > bf[1]) { bc[1] = c; bf[1] = f; }
@@ -9201,7 +9219,9 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
     if (focada && bc[0] >= 0) gfx_recorte(0.0f, 0.0f, NV_TELA_W, NV_TELA_H);
     for (int i = 1; i >= 0; i--) {   // o que sai por baixo do que entra
       M6Cartao kb; const char *ab = NULL;
-      if (bc[i] < 0 || !m6Montar(r, bc[i], cardY, e, &kb, &ab) || kb.f <= 0.004f) continue;
+      if (bc[i] < 0) continue;
+      float bA = m6BriA[r][bc[i]];
+      if (bA <= 0.004f || !m6Montar(r, bc[i], cardY, e, &kb, &ab)) continue;
       // O BRILHO: a arte do proprio cartao; o See all (sem arte) usa a do
       // ultimo titulo da fileira.
       GLuint bt = kb.arte ? kb.arte : kb.logo;
@@ -9210,7 +9230,7 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
         M6Cartao ku; const char *au = NULL;
         if (m6Montar(r, F->n - 1, cardY, e, &ku, &au)) { bt = ku.arte; ba = ku.arteAsp; }
       }
-      m6_brilho(m6_capa(e, kb.r, kb.f), bt, ba, kb.f * gfx_opacidade_grupo);
+      m6_brilho(m6_capa(e, kb.r, kb.f), bt, ba, bA * gfx_opacidade_grupo);
     }
     if (focada && bc[0] >= 0) gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte); }
   M6Cartao kf; const char *arteF = NULL; int temF = 0;
@@ -10361,6 +10381,7 @@ void home_abrir_sessao(void) {
   memset(fileiras, 0, sizeof fileiras);
   filsAplicadas = prefsAplicadas = -1;
   memset(animFoco, 0, sizeof animFoco);
+  memset(m6BriA, 0, sizeof m6BriA);
   memset(revArte, 0, sizeof revArte); revVarre = (RevelaVarre){ -1, 0, 0 };
   memset(filEntraEm, 0, sizeof filEntraEm); memset(filNAntes, 0, sizeof filNAntes);
   memset(bordaFil, 0, sizeof bordaFil); memset(&bordaPag, 0, sizeof bordaPag);
