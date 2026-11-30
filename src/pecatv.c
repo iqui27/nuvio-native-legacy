@@ -124,10 +124,20 @@ static void novoToken(void) {
 
 void pecatv_parear(void) {
   if (!pecatv_disponivel() || !ajustes_peca()) return;
+  carregarChave();
   if (!pecatv_pareado()) novoToken();
   subir();
   tela = T_PAREAR; animT = 0.0f;
   puts("[peca] cartao de pareamento aberto");
+}
+
+void pecatv_recarregar_chave(void) {
+  carregarChave();
+  if (chave[0] && (res == PECA_SEM_CHAVE || res == PECA_CHAVE)) {
+    estado = "livre"; res = PECA_OK;
+    if (tela == T_ERRO) pecatv_fechar();
+  }
+  if (pecaserv_no_ar()) publicar();
 }
 
 // --- o contexto: o que a conta ja viu, esta vendo e salvou ------------------------
