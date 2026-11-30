@@ -95,6 +95,11 @@ int col_extra_definir(const ColFolder *v, int n);
    col_extra_definir e este com "listas_fixadas" (listas.c); a Caca usa os
    seus (caca.c). Cada pasta recebe o groupId passado. */
 int col_extra_definir_grupo(const char *groupId, const ColFolder *v, int n);
+/* Troca todos os grupos extras com este prefixo em uma so publicacao. Mantem
+   o groupId de v e chama persistir (se houver) com as vagas ja reservadas.
+   A funcao de persistencia nao chama colecoes.c. Falha devolve -1. */
+int col_extra_substituir_prefixo(const char *prefixo, const ColFolder *v, int n,
+                                int (*persistir)(void *), void *contexto);
 // Colecoes da CONTA (sync_pull_collections), no shape do collectionsStore.js do
 // web: collections[{id,title,backdropImageUrl,folders[{id,title,coverImageUrl,
 // heroBackdropUrl,titleLogoUrl,hideTitle,sources[{provider,addonBaseUrl,type,

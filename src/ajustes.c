@@ -3865,6 +3865,7 @@ static int ajLayoutSelecionavel(void) { return !telefoneui_ativo(); }
 #include "ajustes_desktop.inc"
 #endif
 static int ajOpcaoDisponivel(int op) {
+  if (op == AJ_MENU_ESPORTES && foraDestaPlataforma(op)) return 0;
 #ifdef NV_DESKTOP_UI
   if (ajDesktopOculta(op)) return 0;
 #endif
@@ -8025,6 +8026,8 @@ static int foraDestaPlataforma(int op) {
   if (op == AJ_FILTRO_TAM_MAX || op == AJ_FILTRO_GRUPOS) return 1;
 #ifndef NV_TOUCH_UI
   if (op == AJ_INTERFACE_MODO || op == AJ_MENU_ESPORTES) return 1;
+#else
+  if (op == AJ_MENU_ESPORTES && !layout_modo_mobile()) return 1;
 #endif
 #ifndef NV_ANDROID
   if (op == AJ_TV_HOME || op == AJ_PLAYER_EXTERNO || op == AJ_PLAYER_ANIME) return 1;   // #501: so ha outro player no Android
@@ -9112,7 +9115,6 @@ static int visivel(int i) {
   if (TELA[i].tipo == IT_OPC) {
     int op = TELA[i].op;
     if (!ajOpcaoDisponivel(op) || !ajIptvLinhaVisivel(op)) return 0;
-    if (op == AJ_MENU_ESPORTES && !layout_modo_mobile()) return 0;
     if ((op == AJ_FUNDO_DIN || op == AJ_FUNDO_DIN_COR) && ajustes_home_layout() != HOME_LAYOUT_DINAMICA) return 0;
     if (op == AJ_FUNDO_DIN_COR && ajustes_fundo_din() != 1) return 0;
     if ((op == AJ_PERFIL_PESQ || op == AJ_PERFIL_EDITAR || op == AJ_AMIGOS_PERFIS) && !recomenda_ativo()) return 0;

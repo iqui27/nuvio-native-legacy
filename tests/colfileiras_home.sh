@@ -12,5 +12,5 @@ else
   read -r -a cflags <<< "$(pkg-config --cflags sdl2 glesv2 egl)"
   libs=(-Wl,--gc-sections -lm -pthread)
 fi
-cc "${flags[@]}" src/catalogo.c src/progresso.c src/focus.c src/ajustes.c src/fontefalha.c src/ajlog.c src/fonteregra.c src/regexjs.c src/posterprov.c src/redeurl.c src/colecoes.c src/colfileiras.c src/js.c src/catordem.c src/fileiras.c src/homefil.c src/artehero.c src/cwordem.c src/cwretido.c src/buscanorm.c tests/colfileiras_home.c tests/amigosfil_stub.c tests/home_boundary_stub.c "${cflags[@]}" "${libs[@]}" -o "$bin"
+cc "${flags[@]}" src/catalogo.c src/progresso.c src/focus.c src/ajustes.c src/fontefalha.c src/ajlog.c src/fonteregra.c src/regexjs.c src/posterprov.c src/redeurl.c src/colecoes.c src/colfileiras.c src/homekitapp.c src/homekit.c src/js.c src/catordem.c src/fileiras.c src/homefil.c src/artehero.c src/cwordem.c src/cwretido.c src/buscanorm.c tests/colfileiras_home.c tests/amigosfil_stub.c tests/home_boundary_stub.c "${cflags[@]}" "${libs[@]}" -o "$bin"
 "$bin"

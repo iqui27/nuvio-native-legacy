@@ -2489,12 +2489,8 @@ static int aceitaSkip(const char *p, const char *f) {
 // Xperience sozinho declara 605, mas os que a cota deixa passar sao os que a
 // conta pode citar, e o anel gira em vez de recusar.
 #define NOMECAT_MAX 512
-// `base` aqui e so IDENTIDADE (nunca vira pedido) e fica em 300: 512 entradas
-// com NV_ADDON_URL_MAX custariam ~900 KB. Por isso a comparacao e por PREFIXO
-// (nomeCatBase): com strcmp, a base cortada de um addon de URL longa nunca
-// casava com a inteira e o nome do catalogo dele nunca era achado (#201).
-static struct { char base[300], tipo[8], id[96], nome[96], extras[768], generos[768]; } nomeCat[NOMECAT_MAX];
-#define nomeCatBase(i, b) (!strncmp(nomeCat[i].base, (b), sizeof nomeCat[i].base - 1))
+static struct { char base[NV_ADDON_URL_MAX], tipo[8], id[96], nome[96], extras[768], generos[768]; } nomeCat[NOMECAT_MAX];
+#define nomeCatBase(i, b) (!strcmp(nomeCat[i].base, (b)))
 static int nNomeCat, nomeCatProx;
 static pthread_mutex_t nomeCatTrava = PTHREAD_MUTEX_INITIALIZER;
 // Junta os `options` do extra `genre` DESTE catalogo em `dst`, separados por
@@ -2602,7 +2598,7 @@ static void catalogoExtras(const char *base, const char *tipo, const char *id,
 }
 static void registrarNomeCatalogo(const char *base, const char *tipo, const char *id, const char *nome) {
   int i;
-  if (!base || !nome || !nome[0]) return;
+  if (!base || strlen(base) >= NV_ADDON_URL_MAX || !nome || !nome[0]) return;
   pthread_mutex_lock(&nomeCatTrava);
   for (i = 0; i < nNomeCat; i++)
     if (nomeCatBase(i, base) && !strcmp(nomeCat[i].tipo, tipo) && !strcmp(nomeCat[i].id, id)) break;

@@ -3443,6 +3443,8 @@ static void sincronizarFileiras(void) {
     if (!strcmp(cf->chave, "continue_watching") && !ajustes_cw_ligado()) continue;
     // "Recursos sociais" desligado: a fileira de amigos nao existe.
     if (!strcmp(cf->chave, "social_activity") && !ajustes_social()) continue;
+    if (!strncmp(cf->chave, CF_PREFIXO, sizeof CF_PREFIXO - 1) &&
+        !cf_fixada(cf->chave + sizeof CF_PREFIXO - 1)) continue;
     // A fileira pode ser republicada depois de uma montagem em que o destaque
     // usou índices compostos. Limpar a marca evita que uma linha comum herde
     // silenciosamente os índices daquela montagem anterior.

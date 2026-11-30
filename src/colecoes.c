@@ -36,13 +36,18 @@ static int nFontes, nNovas, capNovas;
 // Destino das pastas que sobraram de um conjunto maior. So zeros.
 static ColSource vazias[COL_SOURCE_MAX];
 
-static int vagaPasta(int i) {
+static int reservarPasta(int i) {
   int b = i / COL_BLOCO;
   if (i < 0 || i >= COL_MAX) return 0;
   if (!blocos[b] && !(blocos[b] = calloc(COL_BLOCO, sizeof(ColFolder)))) {
     printf("[colecoes] sem memoria para mais %d pastas (bloco %d)\n", COL_BLOCO, b);
     return 0;
   }
+  return 1;
+}
+
+static int vagaPasta(int i) {
+  if (!reservarPasta(i)) return 0;
   if (i >= altaMarca) altaMarca = i + 1;
   return 1;
 }
@@ -144,41 +149,47 @@ static int fontesValidas(const ColFolder *v) {
   return v->nSources < 0 ? 0 : (v->nSources > COL_SOURCE_MAX ? COL_SOURCE_MAX : v->nSources);
 }
 
-// Substitui so as extras do GRUPO `groupId` (as dos outros donos ficam): as
-// listas fixadas (listas.c, "listas_fixadas") e as cacadas (caca.c) dividem a
-// mesma tabela sem um apagar o outro.
-int col_extra_definir_grupo(const char *groupId, const ColFolder *v, int n) {
+static int grupoExtraIgual(const ColFolder *pasta, const char *grupo, size_t prefixo) {
+  return prefixo ? !strncmp(pasta->groupId, grupo, prefixo) : !strcmp(pasta->groupId, grupo);
+}
+
+static int substituirExtras(const char *grupo, size_t prefixo, const ColFolder *v, int n,
+                            int (*persistir)(void *), void *contexto) {
   static ColFolder novas[COL_EXTRA_MAX];
-  int i, total = 0, k = 0;
-  ColSource *bloco, *velho;
-  const char *g = groupId ? groupId : "";
-  if (n < 0) n = 0;
-  if (n > COL_EXTRA_MAX) n = COL_EXTRA_MAX;
+  int total = 0, k = 0, preservadas = 0, base = 0;
+  ColSource *bloco = NULL, *velho;
   pthread_mutex_lock(&colTrava);
-  for (i = 0; i < nExtras; i++) if (strcmp(extras[i].groupId, g)) total += fontesValidas(&extras[i]);
-  for (i = 0; i < n && v; i++) total += fontesValidas(&v[i]);
+  int resultado = prefixo ? -1 : nExtras;
+  for (int i = 0; i < nExtras; i++) if (!grupoExtraIgual(&extras[i], grupo, prefixo)) {
+    preservadas++;
+    total += fontesValidas(&extras[i]);
+  }
+  if (prefixo) {
+    if (!n && preservadas == nExtras && !persistir) { resultado = nExtras; goto fim; }
+    for (int i = 0; i < count; i++) if (!PASTA(i).extra) base++;
+    if (n && (preservadas + n > COL_EXTRA_MAX || base + preservadas + n > COL_MAX)) goto fim;
+  }
+  for (int i = 0; i < n && v; i++) total += fontesValidas(&v[i]);
   // As fontes da pasta extra sao COPIADAS: quem chama monta a pasta na pilha.
   bloco = calloc((size_t)(total + COL_SOURCE_MAX), sizeof(ColSource));
   if (!bloco) {
-    pthread_mutex_unlock(&colTrava);
     printf("[colecoes] pastas extras: sem memoria, ficam as de antes\n");
-    return nExtras;
+    goto fim;
   }
   total = 0;
-  for (i = 0; i < nExtras && k < COL_EXTRA_MAX; i++) {
-    int ns;
-    if (!strcmp(extras[i].groupId, g)) continue;
-    ns = fontesValidas(&extras[i]);
+  for (int i = 0; i < nExtras; i++) {
+    if (grupoExtraIgual(&extras[i], grupo, prefixo)) continue;
+    int ns = fontesValidas(&extras[i]);
     novas[k] = extras[i];
     novas[k].sources = bloco + total;
     if (ns && extras[i].sources) memcpy(bloco + total, extras[i].sources, sizeof(ColSource) * (size_t)ns);
     total += ns;
     k++;
   }
-  for (i = 0; i < n && v && k < COL_EXTRA_MAX; i++) {
+  for (int i = 0; i < n && v && k < COL_EXTRA_MAX; i++) {
     int ns = fontesValidas(&v[i]);
     novas[k] = v[i];
-    snprintf(novas[k].groupId, sizeof novas[k].groupId, "%s", g);
+    if (!prefixo) snprintf(novas[k].groupId, sizeof novas[k].groupId, "%s", grupo);
     novas[k].sources = bloco + total;
     novas[k].nSources = ns;
     if (ns && v[i].sources) memcpy(bloco + total, v[i].sources, sizeof(ColSource) * (size_t)ns);
@@ -187,8 +198,13 @@ int col_extra_definir_grupo(const char *groupId, const ColFolder *v, int n) {
     novas[k].local = 0;   // nao e do pacote: nao disputa a arte curada
     k++;
   }
+  // Reserve as vagas e confirme a gravacao antes de publicar qualquer pasta.
+  if (prefixo && n)
+    for (int i = base; i < base + k; i++) if (!reservarPasta(i)) goto fim;
+  if (persistir && !persistir(contexto)) goto fim;
   velho = extrasFontes;
   extrasFontes = bloco;
+  bloco = NULL;
   memcpy(extras, novas, sizeof extras[0] * (size_t)k);
   nExtras = k;
   aplicarExtras();
@@ -196,8 +212,23 @@ int col_extra_definir_grupo(const char *groupId, const ColFolder *v, int n) {
   // A home so remonta quando ESTE numero muda. Sem o bump, fixar uma lista na
   // Home so apareceria no proximo ciclo de rede.
   revisao++;
+  resultado = nExtras;
+fim:
+  free(bloco);
   pthread_mutex_unlock(&colTrava);
-  return nExtras;
+  return resultado;
+}
+
+int col_extra_definir_grupo(const char *groupId, const ColFolder *v, int n) {
+  if (n < 0) n = 0;
+  if (n > COL_EXTRA_MAX) n = COL_EXTRA_MAX;
+  return substituirExtras(groupId ? groupId : "", 0, v, n, NULL, NULL);
+}
+
+int col_extra_substituir_prefixo(const char *prefixo, const ColFolder *v, int n,
+                                int (*persistir)(void *), void *contexto) {
+  if (!prefixo || !*prefixo || n < 0 || (n && !v) || n > COL_EXTRA_MAX) return -1;
+  return substituirExtras(prefixo, strlen(prefixo), v, n, persistir, contexto);
 }
 
 int col_extra_definir(const ColFolder *v, int n) {

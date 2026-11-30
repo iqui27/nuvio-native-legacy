@@ -7,13 +7,17 @@
 #include "rede.h"
 #include <assert.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define PASTA(id, title, list) "{\"id\":\"" id "\",\"title\":\"" title "\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":" list "}]}"
 #define GRUPO(id, title, folders) "{\"id\":\"" id "\",\"title\":\"" title "\",\"folders\":[" folders "]}"
+#define LEGADO(title, list) "{\"title\":\"" title "\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":" list "}]}"
+#define COLECAO_LEGADA(folder) "{\"title\":\"Alfa\",\"folders\":[" folder "]}"
 #define ALFA GRUPO("a", "Alfa", PASTA("p1", "Uma", "1"))
 #define BETA GRUPO("b", "Beta", PASTA("p2", "Duas", "2"))
 #define GAMA GRUPO("c", "Gama", PASTA("p3", "Tres", "3"))
@@ -93,6 +97,109 @@ static void preferencias(void) {
   puts("homekit_app: visibilidade, ordem, fixacao e poda preservam a identidade");
 }
 
+static void idExplicito(void) {
+  assert(homekit_aplicar_json("[" ALFA "]") == HK_OK);
+  assert(cf_alternar(col_folder(0)));
+  fil_registrar("colpin_kit_0_0", "Uma", "", "", -1);
+  fil_remover(homefil_indice("colpin_kit_0_0"));
+
+  assert(homekit_aplicar_json("[" GRUPO("a", "Alfa", LEGADO("Uma", "2") "," PASTA("p1", "Uma", "1")) "]") == HK_OK);
+  assert(!cf_fixada("kit_0_0") && cf_fixada("kit_0_1"));
+  assert(!fil_oculta("colpin_kit_0_0") && fil_oculta("colpin_kit_0_1"));
+  assert(cf_pasta(0) && cf_pasta(0)->sources[0].traktLista == 1);
+  puts("homekit_app: ID explicito tem prioridade sobre a pasta legada homonima");
+}
+
+static void colecoesHomonimas(void) {
+  const char *primeira = "collection_kit_home_0", *segunda = "collection_kit_home_1";
+  assert(homekit_aplicar_json("[" COLECAO_LEGADA(LEGADO("Uma", "1")) "," COLECAO_LEGADA(LEGADO("Uma", "2")) "]") == HK_OK);
+  fil_registrar(primeira, "Alfa", "", "", -1);
+  fil_remover(homefil_indice(primeira));
+  assert(homekit_aplicar_json("[" COLECAO_LEGADA(LEGADO("Uma", "2")) "," COLECAO_LEGADA(LEGADO("Uma", "1")) "]") == HK_OK);
+  assert(!fil_oculta(primeira) && fil_oculta(segunda));
+  assert(col_folder(1)->sources[0].traktLista == 1);
+
+  assert(homekit_aplicar_json("[" COLECAO_LEGADA(LEGADO("Uma", "3")) "," COLECAO_LEGADA(LEGADO("Uma", "4")) "]") == HK_OK);
+  assert(!fil_oculta(primeira) && !fil_oculta(segunda));
+  puts("homekit_app: ocultacao acompanha fontes das colecoes legadas homonimas");
+}
+
+static void falhaAoGravar(void) {
+  char tmp[600];
+  assert(homekit_aplicar_json("[" ALFA "," BETA "]") == HK_OK);
+  assert(cf_alternar(col_folder(0)));
+  fil_registrar("collection_kit_home_0", "Alfa", "", "", -1);
+  fil_remover(homefil_indice("collection_kit_home_0"));
+  assert(dados_caminho(tmp, sizeof tmp, "kit-home-p1.json.tmp"));
+  assert(mkdir(tmp, 0700) == 0);
+  assert(homekit_aplicar_json("[" BETA "," ALFA "]") != HK_OK);
+  assert(col_folder(0)->sources[0].traktLista == 1);
+  assert(cf_fixada("kit_0_0") && fil_oculta("collection_kit_home_0"));
+  assert(rmdir(tmp) == 0);
+
+  homekit_iniciar();
+  cf_definir_perfil(2);
+  cf_definir_perfil(1);
+  fil_definir_perfil(2);
+  fil_definir_perfil(1);
+  assert(cf_pasta(0) && cf_pasta(0)->sources[0].traktLista == 1);
+  assert(fil_oculta("collection_kit_home_0") && !fil_oculta("collection_kit_home_1"));
+  puts("homekit_app: falha de gravacao preserva kit e preferencias apos releitura");
+}
+
+static void verificarQuatroPastas(void) {
+  assert(col_n() == COL_EXTRA_MAX);
+  assert(col_folder(44)->sources[0].traktLista == 1);
+  assert(col_folder(45)->sources[0].traktLista == 2);
+  assert(col_folder(46)->sources[0].traktLista == 3);
+  assert(col_folder(47)->sources[0].traktLista == 4);
+}
+
+static void capacidade(void) {
+  static ColFolder outras[44];
+  for (int i = 0; i < 44; i++) snprintf(outras[i].id, sizeof outras[i].id, "extra_%d", i);
+  assert(col_extra_definir_grupo("externas", outras, 44) == 44);
+  assert(homekit_aplicar_json("[" ALFA ","
+      GRUPO("b", "Beta", PASTA("p2", "Duas", "2") "," PASTA("p3", "Tres", "3") "," PASTA("p4", "Quatro", "4")) "]") == HK_OK);
+  assert(homekit_aplicar_json("["
+      GRUPO("a", "Alfa", PASTA("p1", "Uma", "1") "," PASTA("p2", "Duas", "2") "," PASTA("p3", "Tres", "3")) ","
+      GRUPO("b", "Beta", PASTA("p4", "Quatro", "4")) "]") == HK_OK);
+  verificarQuatroPastas();
+  assert(homekit_aplicar_json("["
+      GRUPO("a", "Alfa", PASTA("p1", "Uma", "1") "," PASTA("p2", "Duas", "2") "," PASTA("p3", "Tres", "3")) ","
+      GRUPO("b", "Beta", PASTA("p4", "Quatro", "4") "," PASTA("p5", "Cinco", "5")) "]") != HK_OK);
+  verificarQuatroPastas();
+  homekit_iniciar();
+  verificarQuatroPastas();
+  puts("homekit_app: reimportacao usa todas as vagas e recusa kit que nao cabe");
+}
+
+static atomic_int consultar;
+
+static void *consultarFixadas(void *arg) {
+  (void)arg;
+  assert(cf_fixada("kit_0_0"));
+  atomic_store(&consultar, 1);
+  while (atomic_load(&consultar) == 1) {
+    cf_fixada("kit_0_0");
+    cf_fixada("kit_1_1");
+  }
+  return NULL;
+}
+
+static void concorrencia(void) {
+  pthread_t leitor;
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  assert(cf_alternar(col_folder(0)));
+  assert(pthread_create(&leitor, NULL, consultarFixadas, NULL) == 0);
+  while (!atomic_load(&consultar)) usleep(100);
+  for (int i = 0; i < 40; i++) assert(homekit_aplicar_json(i % 2 ? kit : novo) == HK_OK);
+  atomic_store(&consultar, 2);
+  assert(pthread_join(leitor, NULL) == 0);
+  assert(cf_pasta(0) && cf_pasta(0)->sources[0].traktLista == 1);
+  puts("homekit_app: reimportacao e consulta de fixacao concorrentes");
+}
+
 static void removerDuranteDownload(void) {
   char aviso[200];
   assert(homekit_aplicar_json(kit) == HK_OK);
@@ -124,6 +231,11 @@ int main(int argc, char **argv) {
   cf_definir_perfil(1);
   homekit_iniciar();
   if (argc == 2 && !strcmp(argv[1], "preferencias")) preferencias();
-  else removerDuranteDownload();
+  else if (argc == 2 && !strcmp(argv[1], "id-explicito")) idExplicito();
+  else if (argc == 2 && !strcmp(argv[1], "homonimas")) colecoesHomonimas();
+  else if (argc == 2 && !strcmp(argv[1], "gravar")) falhaAoGravar();
+  else if (argc == 2 && !strcmp(argv[1], "capacidade")) capacidade();
+  else if (argc == 2 && !strcmp(argv[1], "concorrencia")) concorrencia();
+  else { assert(argc == 2 && !strcmp(argv[1], "download")); removerDuranteDownload(); }
   return 0;
 }

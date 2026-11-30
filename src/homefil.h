@@ -22,7 +22,7 @@ int          cf_alternar(const ColFolder *pasta);   // devolve o estado NOVO
 unsigned     cf_revisao(void);
 int          cf_n(void);
 const ColFolder *cf_pasta(int i);   // NULL se a conta nao a trouxe mais
-const char  *cf_titulo(int i);
+void         cf_titulo(int i, char *dst, unsigned tam);
 // Titulos das janelas locais, na ordem das fontes e dos catalogos, sem
 // duplicatas. 0 se alguma fonte nao esta disponivel ou exige consulta propria:
 // a Home conserva o atalho para "Ver tudo", sem buscar dados novos.

@@ -5,7 +5,7 @@
 #include <string.h>
 #include <strings.h>
 
-void hk_grupo_id(int g, char *dst, unsigned n) { snprintf(dst, n, "kit_home_%d", g); }
+void hk_grupo_id(int g, char *dst, unsigned n) { snprintf(dst, n, HK_GRUPO_PREFIXO "%d", g); }
 
 int hk_url_valida(const char *url) {
   const char *h;

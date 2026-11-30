@@ -32,7 +32,9 @@ static int ignorados;
 static int temKit;
 static char nomeKit[96];
 static int perfilLido = -1;
-static HkKit kit;   // ~340 KB: estatico, nunca na pilha
+// Cada kit aponta para o seu proprio bloco de fontes.
+static HkKit kits[2];
+static HkKit *kit = &kits[0];
 
 static void arquivo(char *dst, unsigned n) { snprintf(dst, n, "kit-home-p%d.json", perfis_ativo()); }
 
@@ -42,28 +44,13 @@ static int addonInstalado(const char *id) {
   return 0;
 }
 
-static void limparHome(void) {
-  char g[32];
-  for (int i = 0; i < HK_GRUPOS_MAX; i++) { hk_grupo_id(i, g, sizeof g); col_extra_definir_grupo(g, NULL, 0); }
-}
-
-// `kit` ja validado -> pastas extras, um grupo (uma fileira) por colecao.
-static void porNaHome(void) {
-  char g[32];
-  for (int gi = 0; gi < HK_GRUPOS_MAX; gi++) {
-    int ini = -1, n = 0;
-    for (int i = 0; i < kit.nPastas; i++)
-      if (kit.grupoDe[i] == gi) { if (ini < 0) ini = i; n++; }
-    hk_grupo_id(gi, g, sizeof g);
-    // grupoDe e crescente (homekit.h): as pastas do grupo sao contiguas.
-    col_extra_definir_grupo(g, n ? &kit.pastas[ini] : NULL, n);
-  }
+static void guardarNome(void) {
   temKit = 1;
-  snprintf(nomeKit, sizeof nomeKit, "%s", kit.nome[0] ? kit.nome : "Kit de Home");
+  snprintf(nomeKit, sizeof nomeKit, "%s", kit->nome[0] ? kit->nome : "Kit de Home");
 }
 
 static void esquecer(void) {
-  if (temKit) limparHome();
+  if (temKit) col_extra_substituir_prefixo(HK_GRUPO_PREFIXO, NULL, 0, NULL, NULL);
   temKit = 0;
   nomeKit[0] = 0;
 }
@@ -82,10 +69,12 @@ static void lerDoPerfil(void) {
   // O arquivo e o que ESTE app ja aceitou: sem filtro de addon instalado (a
   // lista de addons pode nem ter chegado ainda; fonte de addon que sumiu fica
   // vazia na pasta, como em qualquer colecao da conta).
-  if (hk_ler(j, &kit, NULL) == HK_OK) {
-    porNaHome();
-    printf("[kit] kit de Home do perfil %d: %d pastas em %d fileiras\n", perfilLido, kit.nPastas, kit.nGrupos);
-  } else printf("[kit] arquivo do kit de Home ilegivel: ignorado\n");
+  if (hk_ler(j, kit, NULL) != HK_OK) {
+    printf("[kit] arquivo do kit de Home ilegivel: ignorado\n");
+  } else if (col_extra_substituir_prefixo(HK_GRUPO_PREFIXO, kit->pastas, kit->nPastas, NULL, NULL) >= 0) {
+    guardarNome();
+    printf("[kit] kit de Home do perfil %d: %d pastas em %d fileiras\n", perfilLido, kit->nPastas, kit->nGrupos);
+  } else printf("[kit] sem vagas ou memoria para as pastas do kit\n");
   free(j);
 }
 
@@ -98,11 +87,84 @@ void homekit_iniciar(void) {
 #endif
 }
 
-static int mesmaIdentidade(const char *idAntes, const char *idDepois,
-                           const char *tituloAntes, const char *tituloDepois) {
-  // Kits salvos antes de guardar o ID e exports sem ID ainda casam por titulo.
-  return idAntes[0] && idDepois[0] ? !strcmp(idAntes, idDepois)
-                                   : !strcmp(tituloAntes, tituloDepois);
+typedef struct {
+  const char *id, *titulo, *chave;
+  const ColFolder *pastas;
+  int nPastas;
+} HkLinha;
+
+static int mesmasFontes(const ColFolder *a, const ColFolder *b) {
+  if (a->nSources != b->nSources) return 0;
+  for (int i = 0; i < a->nSources; i++) {
+    const ColSource *f = &a->sources[i], *g = &b->sources[i];
+    if (strcmp(f->prov, g->prov) || strcmp(f->addonId, g->addonId) ||
+        strcmp(f->base, g->base) || strcmp(f->type, g->type) ||
+        strcmp(f->catId, g->catId) || strcmp(f->genre, g->genre) ||
+        strcmp(f->tmdbTipo, g->tmdbTipo) || f->tmdbId != g->tmdbId ||
+        f->traktLista != g->traktLista || strcmp(f->midia, g->midia) ||
+        strcmp(f->ordenar, g->ordenar) || strcmp(f->ordem, g->ordem) ||
+        strcmp(f->filtros, g->filtros)) return 0;
+  }
+  return 1;
+}
+
+static int mesmoConteudo(const HkLinha *a, const HkLinha *b) {
+  if (a->nPastas != b->nPastas) return 0;
+  for (int i = 0; i < a->nPastas; i++)
+    if (strcmp(a->pastas[i].title, b->pastas[i].title) ||
+        !mesmasFontes(&a->pastas[i], &b->pastas[i])) return 0;
+  return 1;
+}
+
+static int idsCompativeis(const HkLinha *a, const HkLinha *b) {
+  return !a->id[0] || !b->id[0] || !strcmp(a->id, b->id);
+}
+
+enum { PAREAR_ID, PAREAR_CONTEUDO, PAREAR_TITULO };
+
+static int mesmoCriterio(const HkLinha *a, const HkLinha *b, int passe) {
+  if (passe == PAREAR_ID) return a->id[0] && !strcmp(a->id, b->id);
+  if (strcmp(a->titulo, b->titulo)) return 0;
+  return passe == PAREAR_TITULO || (idsCompativeis(a, b) && mesmoConteudo(a, b));
+}
+
+static void parearLinhas(const HkLinha *antes, int na, const HkLinha *depois, int nd, int *pares) {
+  int usados[HK_PASTAS_MAX] = {0};
+  for (int i = 0; i < na; i++) pares[i] = -1;
+  for (int passe = PAREAR_ID; passe <= PAREAR_TITULO; passe++) {
+    for (int i = 0; i < na; i++) {
+      int par = -1, candidatos = 0;
+      if (pares[i] >= 0) continue;
+      for (int j = 0; j < nd; j++) if (!usados[j] && mesmoCriterio(&antes[i], &depois[j], passe)) {
+        par = j;
+        candidatos++;
+      }
+      if (candidatos != 1 || !idsCompativeis(&antes[i], &depois[par])) continue;
+      candidatos = 0;
+      for (int k = 0; k < na; k++)
+        if (pares[k] < 0 && mesmoCriterio(&antes[k], &depois[par], passe)) candidatos++;
+      if (candidatos != 1) continue;
+      pares[i] = par;
+      usados[par] = 1;
+    }
+  }
+}
+
+static void linhasGrupos(const HkKit *k, HkLinha *linhas) {
+  for (int i = 0; i < k->nPastas; ) {
+    const ColFolder *p = &k->pastas[i];
+    int g = k->grupoDe[i], inicio = i++;
+    while (i < k->nPastas && k->grupoDe[i] == g) i++;
+    linhas[g] = (HkLinha){ k->idGrupo[g], p->group,
+                         p->groupId + sizeof HK_GRUPO_PREFIXO - 1, p, i - inicio };
+  }
+}
+
+static void linhasPastas(const HkKit *k, const HkLinha *grupo, HkLinha *linhas) {
+  for (int i = 0; i < grupo->nPastas; i++) {
+    const ColFolder *p = &grupo->pastas[i];
+    linhas[i] = (HkLinha){ k->idPasta[p - k->pastas], p->title, p->id + sizeof "kit_" - 1, p, 1 };
+  }
 }
 
 static void reconciliarFileiras(const HkKit *novo) {
@@ -110,57 +172,58 @@ static void reconciliarFileiras(const HkKit *novo) {
   const char *pastaAntes[HK_PASTAS_MAX], *pastaDepois[HK_PASTAS_MAX];
   int grupos = 0, pastas = 0;
   if (novo && temKit) {
-    int usadosGrupos[HK_GRUPOS_MAX] = {0}, usadasPastas[HK_PASTAS_MAX] = {0};
-    for (int i = 0; i < kit.nPastas; i++) {
-      int g = kit.grupoDe[i];
-      if (i && kit.grupoDe[i - 1] == g) continue;
-      for (int j = 0; j < novo->nPastas; j++) {
-        int ng = novo->grupoDe[j];
-        if (usadosGrupos[ng] || (j && novo->grupoDe[j - 1] == ng)) continue;
-        if (!mesmaIdentidade(kit.idGrupo[g], novo->idGrupo[ng],
-                             kit.pastas[i].group, novo->pastas[j].group)) continue;
-        usadosGrupos[ng] = 1;
-        grupoAntes[grupos] = kit.pastas[i].groupId + strlen("kit_home_");
-        grupoDepois[grupos++] = novo->pastas[j].groupId + strlen("kit_home_");
-        for (int p = i; p < kit.nPastas && kit.grupoDe[p] == g; p++) {
-          for (int q = j; q < novo->nPastas && novo->grupoDe[q] == ng; q++) {
-            if (usadasPastas[q] || !mesmaIdentidade(kit.idPasta[p], novo->idPasta[q],
-                                                   kit.pastas[p].title, novo->pastas[q].title)) continue;
-            usadasPastas[q] = 1;
-            pastaAntes[pastas] = kit.pastas[p].id + strlen("kit_");
-            pastaDepois[pastas++] = novo->pastas[q].id + strlen("kit_");
-            break;
-          }
-        }
-        break;
+    HkLinha antes[HK_GRUPOS_MAX], depois[HK_GRUPOS_MAX];
+    int pares[HK_GRUPOS_MAX];
+    linhasGrupos(kit, antes);
+    linhasGrupos(novo, depois);
+    parearLinhas(antes, kit->nGrupos, depois, novo->nGrupos, pares);
+    for (int i = 0; i < kit->nGrupos; i++) {
+      if (pares[i] < 0) continue;
+      const HkLinha *a = &antes[i], *b = &depois[pares[i]];
+      HkLinha pa[HK_PASTAS_MAX], pb[HK_PASTAS_MAX];
+      int paresPastas[HK_PASTAS_MAX];
+      grupoAntes[grupos] = a->chave;
+      grupoDepois[grupos++] = b->chave;
+      linhasPastas(kit, a, pa);
+      linhasPastas(novo, b, pb);
+      parearLinhas(pa, a->nPastas, pb, b->nPastas, paresPastas);
+      for (int p = 0; p < a->nPastas; p++) if (paresPastas[p] >= 0) {
+        pastaAntes[pastas] = pa[p].chave;
+        pastaDepois[pastas++] = pb[paresPastas[p]].chave;
       }
     }
   }
-  fil_reconciliar_prefixo("collection_kit_home_", grupoAntes, grupoDepois, grupos);
+  fil_reconciliar_prefixo("collection_" HK_GRUPO_PREFIXO, grupoAntes, grupoDepois, grupos);
   fil_reconciliar_prefixo(CF_PREFIXO "kit_", pastaAntes, pastaDepois, pastas);
   cf_reconciliar_prefixo("kit_", pastaAntes, pastaDepois, pastas);
 }
 
+static int gravarKit(void *json) {
+  char nome[48];
+  arquivo(nome, sizeof nome);
+  return dados_gravar(nome, json);
+}
+
 HkResultado homekit_aplicar_json(const char *json) {
-  // Valida num kit a parte: um JSON ruim nao derruba o kit que esta na Home.
-  static HkKit novo, validado;
-  char nome[48], *s;
+  static HkKit novo;
+  HkKit *validado = kit == &kits[0] ? &kits[1] : &kits[0];
   HkResultado r = hk_ler(json, &novo, addonInstalado);
   if (perfilLido != perfis_ativo()) lerDoPerfil();
-  ignorados = novo.pulAddon + novo.pulFonte + novo.pulPasta + novo.pulArte;
   if (r != HK_OK) return r;
-  s = hk_serializar(&novo);
-  if (!s || hk_ler(s, &validado, NULL) != HK_OK) { free(s); return HK_ERR_JSON; }
-  arquivo(nome, sizeof nome);
-  if (!dados_gravar(nome, s)) printf("[kit] nao deu para guardar o kit: vale so ate fechar o app\n");
-  reconciliarFileiras(&validado);
-  // Relido do proprio texto guardado: `kit` fica com os ponteiros dele mesmo.
-  if (hk_ler(s, &kit, NULL) != HK_OK) { free(s); return HK_ERR_JSON; }
+  char *s = hk_serializar(&novo);
+  if (!s || hk_ler(s, validado, NULL) != HK_OK) { free(s); return HK_ERR_JSON; }
+  int instaladas = col_extra_substituir_prefixo(HK_GRUPO_PREFIXO, validado->pastas,
+                                               validado->nPastas, gravarKit, s);
   free(s);
-  porNaHome();
+  if (instaladas < 0) return HK_ERR_SALVAR;
+  // O retrato anterior continua em `kit` ate reconciliar as preferencias.
+  reconciliarFileiras(validado);
+  kit = validado;
+  guardarNome();
+  ignorados = novo.pulAddon + novo.pulFonte + novo.pulPasta + novo.pulArte;
   colfileiras_sincronizar();
   printf("[kit] kit de Home importado: %d pastas em %d fileiras; fora: %d addon, %d fonte, %d pasta, %d arte\n",
-         kit.nPastas, kit.nGrupos, novo.pulAddon, novo.pulFonte, novo.pulPasta, novo.pulArte);
+         kit->nPastas, kit->nGrupos, novo.pulAddon, novo.pulFonte, novo.pulPasta, novo.pulArte);
   return HK_OK;
 }
 
@@ -300,6 +363,7 @@ const char *homekit_estado_texto(void) {
     case HK_ERR_VERSAO: return "kit feito para uma versão mais nova do app";
     case HK_ERR_VAZIO:  return "nenhuma fileira do kit serve aqui";
     case HK_ERR_GRANDE: return "kit grande demais";
+    case HK_ERR_SALVAR: return "Não foi possível salvar";
     case 100:           return "sem resposta do servidor";
     case 101:           return "o endereço precisa começar com http";
     case 102:           return "o endereço é grande demais";

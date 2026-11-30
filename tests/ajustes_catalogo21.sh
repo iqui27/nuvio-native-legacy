@@ -4,7 +4,7 @@ TMPDIR="${TMPDIR%/}"
 # Every option of the integracao/2.1 catalog (its TELA plus the Pencil pages)
 # still has a route in Settings: a row, a composite editor that opens it, or a
 # documented removal that nothing outside Settings reads.
-#   bash tests/ajustes_catalogo21.sh [ref]
+#   NV_TOUCH_UI=1 bash tests/ajustes_catalogo21.sh [ref]  # test both interface modes
 set -eu
 cd "$(dirname "$0")/.."
 ref="${1:-}"
@@ -53,12 +53,14 @@ grep -q 'int ajustes_hdr_interface(void) { return 0; }' src/ajustes.c ||
   { echo "FAIL: AJ_HDR_INTERFACE is listed as removed but its getter is live"; fail=1; }
 
 sources=()
+flags=()
+if [ "${NV_TOUCH_UI:-0}" = 1 ]; then flags+=(-DNV_TOUCH_UI); fi
 for source in src/*.c src/dts/*.c; do
   case "$source" in src/main.c|src/ajustes.c) continue;; esac
   sources+=("$source")
 done
 if [ "$(uname -s)" = Darwin ]; then
-  cc "${sources[@]}" tests/ajustes_catalogo21.c -Isrc -I"$work" -o "$work/t" -DAJUSTES_TESTE \
+  cc "${flags[@]}" "${sources[@]}" tests/ajustes_catalogo21.c -Isrc -I"$work" -o "$work/t" -DAJUSTES_TESTE \
     -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
     -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
     -Wno-deprecated-declarations -Wno-macro-redefined
@@ -66,8 +68,8 @@ else
   cflags=$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)
   libs=$(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)
   objs=("${sources[@]}")
-  if [ -n "${NUVIO_TEST_OBJS:-}" ]; then objs=("$NUVIO_TEST_OBJS"/*.o); fi
-  ${CC:-gcc} "${objs[@]}" tests/ajustes_catalogo21.c -Isrc -I"$work" -Itests -o "$work/t" -DAJUSTES_TESTE \
+  if [ "${NV_TOUCH_UI:-0}" != 1 ] && [ -n "${NUVIO_TEST_OBJS:-}" ]; then objs=("$NUVIO_TEST_OBJS"/*.o); fi
+  ${CC:-gcc} "${flags[@]}" "${objs[@]}" tests/ajustes_catalogo21.c -Isrc -I"$work" -Itests -o "$work/t" -DAJUSTES_TESTE \
     -O1 -g -D_GNU_SOURCE $cflags $libs -lm -lpthread -ldl
 fi
 "$work/t" || fail=1

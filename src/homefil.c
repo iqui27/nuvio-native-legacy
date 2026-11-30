@@ -7,6 +7,7 @@
 #include "fileiras.h"
 #include "catalogo.h"
 #include "addons.h"
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -126,6 +127,8 @@ typedef struct {
   char titulo[128];
 } CfFixa;
 
+// Protege as fixacoes, o perfil carregado e a revisao.
+static pthread_mutex_t cfTrava = PTHREAD_MUTEX_INITIALIZER;
 static CfFixa cfFixas[CF_MAX];
 static int  cfN;
 static int  cfPerfil = -1;
@@ -188,7 +191,7 @@ static void cfGravar(void) {
   char buf[CF_MAX * (96 + 1 + 128 + 1)] = "";
   size_t uso = 0;
   int i;
-  cfNome(nome, sizeof nome, perfis_ativo());
+  cfNome(nome, sizeof nome, cfPerfil);
   for (i = 0; i < cfN; i++)
     uso += (size_t)snprintf(buf + uso, sizeof buf - uso, "%s\t%s\n",
                             cfFixas[i].id, cfFixas[i].titulo);
@@ -199,6 +202,7 @@ void cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
                             const char *const *depois, int n) {
   size_t plen = strlen(prefixo);
   int mudou = 0, w = 0;
+  pthread_mutex_lock(&cfTrava);
   cfGarantir();
   for (int i = 0; i < cfN; i++) {
     if (!strncmp(cfFixas[i].id, prefixo, plen)) {
@@ -214,65 +218,88 @@ void cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
     w++;
   }
   if (mudou) { cfN = w; cfRev++; cfGravar(); }
+  pthread_mutex_unlock(&cfTrava);
 }
 
 int cf_fixada(const char *pastaId) {
+  pthread_mutex_lock(&cfTrava);
   cfGarantir();
-  return cfIndice(pastaId) >= 0;
+  int fixada = cfIndice(pastaId) >= 0;
+  pthread_mutex_unlock(&cfTrava);
+  return fixada;
 }
 
 int cf_alternar(const ColFolder *pasta) {
   int i, ligar = 1;
-  cfGarantir();
   if (!pasta || !pasta->id[0]) return 0;
+  pthread_mutex_lock(&cfTrava);
+  cfGarantir();
   i = cfIndice(pasta->id);
   if (i >= 0) {
     cfN--;
     if (i < cfN) memmove(&cfFixas[i], &cfFixas[i + 1], (size_t)(cfN - i) * sizeof *cfFixas);
     ligar = 0;
   } else {
-    if (cfN >= CF_MAX) return 0;
+    if (cfN >= CF_MAX) { pthread_mutex_unlock(&cfTrava); return 0; }
     snprintf(cfFixas[cfN].id, sizeof cfFixas[cfN].id, "%s", pasta->id);
     snprintf(cfFixas[cfN].titulo, sizeof cfFixas[cfN].titulo, "%s", pasta->title);
     cfN++;
+  }
+  cfRev++;
+  cfGravar();
+  pthread_mutex_unlock(&cfTrava);
+  if (ligar) {
     char chave[sizeof CF_PREFIXO + sizeof pasta->id];
     snprintf(chave, sizeof chave, "%s%s", CF_PREFIXO, pasta->id);
     if (fil_oculta(chave)) fil_alternar(homefil_indice(chave));
   }
-  cfRev++;
-  cfGravar();
   printf("[colfixada] %s %s\n", ligar ? "fixada" : "desafixada", pasta->id);
   fflush(stdout);
   return ligar;
 }
 
-unsigned cf_revisao(void) { return cfRev; }
-
-int cf_n(void) {
-  cfGarantir();
-  return cfN;
+unsigned cf_revisao(void) {
+  pthread_mutex_lock(&cfTrava);
+  unsigned revisao = cfRev;
+  pthread_mutex_unlock(&cfTrava);
+  return revisao;
 }
 
-// col_n/col_folder vem de colecoes.h (via colfixada.h).
-
-const ColFolder *cf_pasta(int i) {
-  int k, n;
+int cf_n(void) {
+  pthread_mutex_lock(&cfTrava);
   cfGarantir();
-  if (i < 0 || i >= cfN) return NULL;
-  n = col_n();
-  for (k = 0; k < n; k++) {
+  int n = cfN;
+  pthread_mutex_unlock(&cfTrava);
+  return n;
+}
+
+static CfFixa cfCopiar(int i) {
+  CfFixa fixa = {0};
+  pthread_mutex_lock(&cfTrava);
+  cfGarantir();
+  if (i >= 0 && i < cfN) fixa = cfFixas[i];
+  pthread_mutex_unlock(&cfTrava);
+  return fixa;
+}
+
+static const ColFolder *cfBuscarPasta(const char *id) {
+  if (!id[0]) return NULL;
+  for (int k = 0, n = col_n(); k < n; k++) {
     const ColFolder *f = col_folder(k);
-    if (f && !strcmp(f->id, cfFixas[i].id)) return f;
+    if (f && !strcmp(f->id, id)) return f;
   }
   return NULL;
 }
 
-const char *cf_titulo(int i) {
-  const ColFolder *f = cf_pasta(i);
-  if (f) return f->title;
-  cfGarantir();
-  if (i < 0 || i >= cfN) return "";
-  return cfFixas[i].titulo;
+const ColFolder *cf_pasta(int i) {
+  CfFixa fixa = cfCopiar(i);
+  return cfBuscarPasta(fixa.id);
+}
+
+void cf_titulo(int i, char *dst, unsigned tam) {
+  CfFixa fixa = cfCopiar(i);
+  const ColFolder *f = cfBuscarPasta(fixa.id);
+  snprintf(dst, tam, "%s", f ? f->title : fixa.titulo);
 }
 
 int cf_itens(const ColFolder *pasta, int *indicesCat, int max) {
@@ -308,12 +335,13 @@ int cf_itens(const ColFolder *pasta, int *indicesCat, int max) {
 }
 
 void cf_definir_perfil(int p) {
-  if (p == cfPerfil) return;
-  cfCarregar(p);
-  cfRev++;
+  pthread_mutex_lock(&cfTrava);
+  if (p != cfPerfil) { cfCarregar(p); cfRev++; }
+  pthread_mutex_unlock(&cfTrava);
 }
 
 void cf_esquecer(void) {
+  pthread_mutex_lock(&cfTrava);
   cfN = 0;
   cfPerfil = perfis_ativo();
   cfRev++;
@@ -322,6 +350,7 @@ void cf_esquecer(void) {
     cfNome(nome, sizeof nome, p);
     dados_apagar(nome);
   }
+  pthread_mutex_unlock(&cfTrava);
 }
 
 // --- ocultar / mover pela chave ---------------------------------------------

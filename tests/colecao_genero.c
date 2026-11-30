@@ -75,7 +75,7 @@ int shot_collection(const ColSource *s, const char *base, NvPerfilSessao sessao,
 }
 const char *shot_tmdb_key(void) { return ""; }
 const char *shot_trakt_client(void) { return ""; }
-void registrarManifestoGenero(const char *base);
+void registrarManifestoGenero(const char *base, const char *genero);
 static int generoReal;
 static char openedGenre[96], openedBase[NV_ADDON_URL_MAX];
 static int openedPage, requiredGenre, optionsAvailable = 1, includeNone = 0, singleNone = 0, testItemCount = 2;
@@ -217,18 +217,24 @@ int main(void) {
     tabFocus = 3; e.key.keysym.sym = SDLK_RETURN; vertudo_evento(&e);
     assert(genSel == 0 && !strcmp(openedGenre, "Action"));
   }
-  // A descoberta guarda 299 bytes da base por manifesto. A tela deve
-  // consultar aquele prefixo e recarregar com todos os 367 bytes.
-  char baseLonga[368] = "https://long.example/";
+  // URLs com o mesmo prefixo de 299 bytes identificam manifestos distintos.
+  char baseLonga[368] = "https://long.example/", outraBase[368];
   size_t inicio = strlen(baseLonga);
   memset(baseLonga + inicio, 'x', sizeof baseLonga - inicio - 1);
-  registrarManifestoGenero(baseLonga);
+  memcpy(outraBase, baseLonga, sizeof outraBase);
+  outraBase[sizeof outraBase - 2] = 'y';
+  registrarManifestoGenero(baseLonga, "Action");
+  registrarManifestoGenero(outraBase, "Comedy");
   generoReal = 1;
   vertudo_abrir(baseLonga, "movie", "long-url", "Long URL");
-  assert(!collection && genTem() && genN == 2 && genSel == -1);
+  assert(!collection && genTem() && genN == 1 && genSel == -1);
   tabFocus = 3; e.key.keysym.sym = SDLK_RETURN; vertudo_evento(&e);
   assert(!strcmp(openedGenre, "Action") && !strcmp(openedBase, baseLonga) && openedPage == 0);
-  puts("colecao_genero: manifesto e recarga com URL de 367 bytes: PASS");
+  vertudo_abrir(outraBase, "movie", "long-url", "Long URL");
+  assert(genTem() && genN == 1 && genSel == -1);
+  tabFocus = 3; e.key.keysym.sym = SDLK_RETURN; vertudo_evento(&e);
+  assert(!strcmp(openedGenre, "Comedy") && !strcmp(openedBase, outraBase) && openedPage == 0);
+  puts("colecao_genero: manifestos e recarga com URLs distintas de 367 bytes: PASS");
   puts("colecao_genero: PASS");
   return 0;
 }

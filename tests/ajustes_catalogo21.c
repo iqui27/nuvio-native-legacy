@@ -97,19 +97,41 @@ int main(void) {
   assert(setenv("NUVIO_DADOS", dir, 1) == 0);
   dados_iniciar(dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); player_dir(dir); fontefalha_dir(dir);
   ajustes_iniciar(); assert(gravar());
+  layout_modo_definir(0);
   percorrer();
+  assert(!visto[AJ_MENU_ESPORTES]);
 #ifdef NV_TOUCH_UI
+  AjusteBuscaResultado esportes[AJ_N];
+  assert(!visivel(linha(AJ_MENU_ESPORTES)));
+  int nEsportes = ajustes_buscar("Esportes", esportes, N(esportes));
+  for (int i = 0; i < nEsportes; i++) assert(esportes[i].op != AJ_MENU_ESPORTES);
+  uxAbrirOp = -1;
+  ajustes_abrir_opcao(AJ_MENU_ESPORTES);
+  assert(uxAbrirOp == -1);
+
+  assert(definirValorDireto(AJ_INTERFACE_MODO, 1));
+  assert(layout_modo_mobile());
+  percorrer();
   assert(visto[AJ_MENU_ESPORTES]);
+  nEsportes = ajustes_buscar("Esportes", esportes, N(esportes));
+  int achouEsportes = 0;
+  for (int i = 0; i < nEsportes; i++) achouEsportes |= esportes[i].op == AJ_MENU_ESPORTES;
+  assert(achouEsportes);
+  ajustes_abrir_opcao(AJ_MENU_ESPORTES);
+  assert(uxAbrirOp == AJ_MENU_ESPORTES);
+  uxAbrirOp = -1;
+  uxVeioBusca = 0;
   assert(somenteDesteAparelho(AJ_MENU_ESPORTES));
   assert(ajustes_menu_esportes());
   focarOpcao(AJ_MENU_ESPORTES); key(SDLK_RETURN);
   assert(!ajustes_menu_esportes());
   ajustes_dir(dir);
+  assert(layout_modo_mobile());
   assert(!ajustes_menu_esportes());
   focarOpcao(AJ_MENU_ESPORTES); key(SDLK_RETURN);
   assert(ajustes_menu_esportes());
-#else
-  assert(!visto[AJ_MENU_ESPORTES]);
+  assert(definirValorDireto(AJ_INTERFACE_MODO, 0));
+  assert(!layout_modo_mobile());
 #endif
 
   int falhas = 0, rotas = 0;

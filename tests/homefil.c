@@ -109,10 +109,13 @@ int main(int argc, char **argv) {
   snprintf(pastas[0].title, sizeof pastas[0].title, "Saga");
   assert(!cf_fixada("pasta1") && cf_n() == 0);
   assert(cf_alternar(&pastas[0]) == 1 && cf_fixada("pasta1") && cf_n() == 1);
-  assert(cf_pasta(0) == &pastas[0] && !strcmp(cf_titulo(0), "Saga"));
+  char titulo[128];
+  cf_titulo(0, titulo, sizeof titulo);
+  assert(cf_pasta(0) == &pastas[0] && !strcmp(titulo, "Saga"));
   assert(cf_itens(&pastas[0], NULL, 0) == 0);          // ambar: sem dado
   pastas[0].id[0] = 0;                                  // conta nao a trouxe mais
-  assert(cf_pasta(0) == NULL && !strcmp(cf_titulo(0), "Saga"));
+  cf_titulo(0, titulo, sizeof titulo);
+  assert(cf_pasta(0) == NULL && !strcmp(titulo, "Saga"));
   snprintf(pastas[0].id, sizeof pastas[0].id, "pasta1");
   assert(cf_alternar(&pastas[0]) == 0 && cf_n() == 0);
   assert(homefil_ocultar("x") == 0 && homefil_mover("x", 1) == 0);
