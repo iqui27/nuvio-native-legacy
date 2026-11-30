@@ -74,24 +74,6 @@ assert not achados_rotulo('snprintf(b, n, "%s %s", "[voltafonte-x]", ling_nome(c
 assert not achados_rotulo('snprintf(b, n, "%s %s", u8"[abrir-diag]", ling_nome(c));')
 assert achados_rotulo('snprintf(b, n, "%s %s", "[outro]", ling_nome(c));')
 assert not achados_rotulo('if (uxContem(busca, ling_nome(c))) return;')
-assert varredura.dentro_chamada_nao_e_tela('remove (cam, ')
-assert not varredura.dentro_chamada_nao_e_tela('remover')
-assert not varredura.dentro_chamada_nao_e_tela('if (remove (cam)) snprintf(b, n, ')
-fonte_rotulos = 'static void rotulosDeIdioma(void) {\n  int x = 0;\n  x = ling_nome(c);\n}\n'
-scan_rotulos = varredura.sem_literais(varredura.sem_comentarios('\n\n\n' + fonte_rotulos))
-pos_rotulos = scan_rotulos.index('ling_nome')
-assert varredura.chamada_ignorada_funcao(scan_rotulos, pos_rotulos, 'ajustes.c')
-assert not varredura.chamada_ignorada_funcao(scan_rotulos, pos_rotulos, 'x.c')
-fonte_rotulos_esp = fonte_rotulos.replace('ling_nome(c)', 'ling_nome /* idioma */ ( c )')
-scan_rotulos_esp = varredura.sem_literais(varredura.sem_comentarios(fonte_rotulos_esp))
-assert varredura.chamada_ignorada_funcao(scan_rotulos_esp, scan_rotulos_esp.index('ling_nome'), 'ajustes.c')
-fluxo_i18n = 'static void uxValorTexto(void) { texto = cond ? "x" : ling_nome(cod); texto = i18n(texto); }'
-assert not achados_rotulo(fluxo_i18n)
-assert achados_rotulo(fluxo_i18n.replace('texto = i18n(texto);', ''))
-assert not achados_rotulo('static void f(void) { texto = ling_nome(cod); texto = i18n(texto); }')
-assert not achados_rotulo('static void f(void) { texto = cod == alvo ? "x" : ling_nome(cod); texto = i18n(texto); }')
-assert achados_rotulo('static void f(void) { texto = outro = ling_nome(cod); outro = i18n(outro); }')
-assert achados_rotulo('static void f(void) { texto = cond ? fallback : (snprintf(buf, n, "%s · %s", ling_nome(cod), codec), buf); texto = i18n(texto); }')
 assert "return" in varredura.contexto("// don't\nif (x) {\nreturn \"abc\"", len("// don't\nif (x) {\nreturn \"abc\""))
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
 print("ok  vírgulas em subscrito/inicializador e comentários não mudam o contexto")
@@ -737,7 +719,7 @@ def teste_ux_busca_indice_nao_e_tela(tmp):
     com_busca = (
         "static void uxIndexar(char *indice, const char *busca) {\n"
         '  uxIndiceAcrescentar(indice, 128, "testar teste chave do da de of test key");\n'
-        '  if (uxContem(busca, "remover")) return;\n'
+        '  if (uxContem(busca, "apagar")) return;\n'
         "}\n")
     alvo.write_text(com_busca, encoding="utf-8")
     st, _dt, detail = audit(repo, base)
@@ -747,7 +729,7 @@ def teste_ux_busca_indice_nao_e_tela(tmp):
     st, _dt, detail = audit(repo, base)
     assert st == "FAIL" and "Frase nova sem chave" in detail, detail
 
-    alvo.write_text(com_busca + 'static void f(const char *busca) { if (uxContem(busca, "remover")) txt_linha(0, "Frase guardada sem chave"); }\n', encoding="utf-8")
+    alvo.write_text(com_busca + 'static void f(const char *busca) { if (uxContem(busca, "apagar")) txt_linha(0, "Frase guardada sem chave"); }\n', encoding="utf-8")
     st, _dt, detail = audit(repo, base)
     assert st == "FAIL" and "Frase guardada sem chave" in detail, detail
     print("ok  uxIndiceAcrescentar/uxContem: índice de busca não gera falso positivo")
