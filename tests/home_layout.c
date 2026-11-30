@@ -25,6 +25,9 @@ static int teste_hero_notas(void) { return testeNotas; }
 static int teste_hero_sinopse(void) { return testeSinopse; }
 #define ajustes_espaco_fileiras teste_espaco_fileiras
 #define ajustes_ocultar_filmes_vistos teste_ocultar_vistos
+#define ajustes_social teste_social
+static int testeSocial = 1;
+static int teste_social(void) { return testeSocial; }
 static int ocultarVistos;
 static int teste_ocultar_vistos(void) { return ocultarVistos; }
 static float espacoTit = 1.0f, espacoFil = 1.0f;
@@ -151,10 +154,10 @@ GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
   (void)x; (void)y; (void)w; (void)h; return (GfxRecorteAnt){ 0 }; }
 void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
 // Trailer no cartao M6: o passo do trailer e o furo, sem video nem GL.
-static int nFuro;
+static int nFuro, nFuroReto, nFuroArredondado, nFundoPreto;
 static GfxRect furoRect;
-void gfx_furo(GfxRect r) { nFuro++; furoRect = r; }
-void gfx_furo_raio(GfxRect r, float raio) { (void)raio; nFuro++; furoRect = r; }
+void gfx_furo(GfxRect r) { nFuroReto++; nFuro++; furoRect = r; }
+void gfx_furo_raio(GfxRect r, float raio) { (void)raio; nFuroArredondado++; nFuro++; furoRect = r; }
 int memlog_android_fraco(void) { return 0; }
 int trailer_dono(void) { return TRAILER_DONO_HOME; }
 int trailer_mostra_video(void) { return 1; }
@@ -170,6 +173,7 @@ float txt_bloco(TxtEstilo e, const char *s, int r, int g, int b, float x, float 
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) {
   (void)r; (void)nome; (void)cr; (void)cg; (void)cb; (void)ca; }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
+  if (cr == 0.0f && cg == 0.0f && cb == 0.0f && a == 1.0f) nFundoPreto++;
   gfx_rect(r, 0, GFX_COR, 0, 0, 0, raio, cr, cg, cb, a);
 }
 GLuint tex_obter_logo_larg(const char *c, float l) { (void)c; (void)l; return 0; }
@@ -243,6 +247,127 @@ void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) {
 float sinopse_bloco(TxtEstilo o, const char *t, int r, int g, int b, float x, float y, float l, float d, float a, int m) {
   (void)o; (void)t; (void)r; (void)g; (void)b; (void)x; (void)y; (void)l; (void)d; (void)a; (void)m; return 90.0f; }
 static void homeCom(int layout, int heroLigado) { testeLayout = layout; testeHero = heroLigado; }
+
+// BUG 0004: o Back so pertence a fileira do ranking, mesmo apos a troca de slot.
+static void testarM6GrupoRepublicado(const CatItem *itens, int n) {
+  CatFileira linhas[] = {
+    {.chave = "ranking_m6", .titulo = "Top 100 - Filme", .ini = 0, .n = 9,
+     .base = "https://example.invalid/addon", .catId = "ranking", .tipo = "movie"},
+    {.chave = "catalogo_9", .titulo = "Catalogo", .ini = 9, .n = 3}
+  };
+  cat_definir_tudo(itens, n, linhas, 2);
+  sincronizarFileiras();
+  assert(fileiras[0].tipo == FILEIRA_TOP10 && fileiras[0].stackN == 9);
+  assert(!strcmp(fileiras[1].chave, "catalogo_9") && fileiras[1].tipo == FILEIRA_NORMAL);
+  m6AbrirGrupo(&fileiras[0], 3);
+  assert(fileiras[0].grupoAberto == 4);
+  const CatFileira ranking = linhas[0];
+  linhas[0] = linhas[1];
+  linhas[1] = ranking;
+  cat_definir_tudo(itens, n, linhas, 2);
+  sincronizarFileiras();
+  assert(!strcmp(fileiras[0].chave, "catalogo_9") && fileiras[0].tipo == FILEIRA_NORMAL);
+  assert(!fileiras[0].grupoAberto && !fileiras[0].pilhaStackN && !fileiras[0].stackN &&
+         fileiras[0].n == 3 && !fileiras[0].usaItens);
+  focoHero = 0; foco.fileira = 0; foco.coluna = 0;
+  assert(!m6VoltarGrupo() && fileiras[0].n == 3 && !fileiras[0].stackN);
+  assert(!strcmp(fileiras[1].chave, "ranking_m6") && fileiras[1].grupoAberto == 4 &&
+         fileiras[1].pilhaStackN == 9 && !fileiras[1].stackN && fileiraItemIndice(&fileiras[1], 0) == 3);
+  foco.fileira = 1; foco.coluna = 0;
+  assert(m6VoltarGrupo());
+  assert(foco.coluna == 1 && fileiras[1].stackN == 9 && fileiras[1].n == 3 && !fileiras[1].grupoAberto);
+  for (int c = 0; c < 9; c++) assert(fileiraItemIndice(&fileiras[1], c) == c);
+}
+
+// BUG 0001: uma intersecao vazia deixa o desenho da capa opaco.
+static void testarM6FuroTrailer(void) {
+  const GfxRect capa = {120, 614, 480, 270};
+  const GfxRect videos[] = {{0, 0, 0, 270}, {0, 0, 0, 0}, {140, 614, 440, 270}, capa};
+  for (int i = 0; i < 4; i++) {
+    const M6Cartao k = {.estilo = M6_PAIS_M, .r = capa, .alfa = 1.0f,
+                       .arte = 1, .trailer = 1.0f, .video = videos[i]};
+    nFuroReto = nFuroArredondado = nFundoPreto = 0;
+    arteOpacidade = -1.0f;
+    m6_cartao(&k);
+    assert(nFuroReto == (i == 2) && nFuroArredondado == (i == 3) && nFundoPreto == (i == 2));
+    assert(gfx_opacidade_grupo == 1.0f && arteOpacidade == (i < 2 ? 1.0f : 0.0f));
+    if (i >= 2) assert(!memcmp(&furoRect, &videos[i], sizeof furoRect));
+  }
+}
+
+// Exercita a mesma mutacao de tamanho usada pela tela de Ajustes.
+static void definirTamanhoM6(const char *chave, FilTam tam) {
+  for (int i = 0; i < fil_n(); i++) {
+    if (strcmp(fil_chave(i), chave)) continue;
+    for (int j = 0; j < FIL_TAM_N && fil_linha_tam(i) != tam; j++) fil_ciclar_tam(i);
+    assert(fil_linha_tam(i) == tam);
+    return;
+  }
+  assert(0 && "fileira de teste ausente em Ajustes");
+}
+
+// BUG 0005: o ajuste governa o desenho e a rolagem da Home, com margem segura.
+static void testarM6Tamanhos(const CatItem *itens, int n) {
+  const CatFileira linha = {.chave = "tamanho_m6", .titulo = "Catalogo", .n = 9,
+                           .base = "https://example.invalid/addon", .catId = "tamanho", .tipo = "movie"};
+  const struct { int tipo; M6Estilo estilo; } formas[] = {
+    {FIL_TIPO_CARTAZ, M6_POSTER}, {FIL_TIPO_DESTAQUE, M6_PAIS_M},
+    {FIL_TIPO_SERVICO, M6_PAIS_P}, {FIL_TIPO_RICO, M6_RICO},
+    {FIL_TIPO_RANKING, M6_TOP10}, {FIL_TIPO_LINHA_TEMPO, M6_LINHA},
+    {FIL_TIPO_POSTER_GRANDE_P, M6_PG_P}, {FIL_TIPO_DESTAQUE_QUADRADO_M, M6_Q43_P},
+    {FIL_TIPO_TOP10, M6_EMPILHADO}
+  };
+  const float y = M6_CAB_Y + M6_CARTAO_DY;
+  cat_definir_tudo(itens, n, &linha, 1);
+  sincronizarFileiras();
+  for (unsigned i = 0; i < sizeof formas / sizeof formas[0]; i++) {
+    const M6Estilo e = formas[i].estilo;
+    const M6Medida *base = m6_medida(e);
+    assert(fil_definir_tipo(linha.chave, formas[i].tipo));
+    for (int tam = FIL_TAM_COMPACTO; tam < FIL_TAM_N; tam++) {
+      definirTamanhoM6(linha.chave, tam);
+      sincronizarFileiras();
+      assert(nFileiras == 1 && !strcmp(fileiras[0].chave, linha.chave) && m6EstiloFil(0) == e);
+      focoHero = 0; foco.fileira = 0; foco.coluna = 0;
+      scrollX[0] = 0.0f; animFoco[0][0] = 1.0f;
+      M6Cartao k, vizinho;
+      assert(m6Montar(0, 0, y, e, &k, NULL) && m6Montar(0, 1, y, e, &vizinho, NULL));
+      if (e == M6_POSTER) {
+        const int slots[] = {5, 4, 3};
+        assert(alvoScrollFil(0, slots[tam], 0.0f, 0.0f) == 0.0f);
+        assert(alvoScrollFil(0, slots[tam] + 1, 0.0f, 0.0f) == passoFil(0));
+      }
+      if (tam == FIL_TAM_PADRAO) {
+        const M6Medida m = m6MedFil(0);
+        const float yc = (e == M6_LINHA ? base->artH - base->fArtH : base->h - base->fh) * 0.5f;
+        const GfxRect esperado = {M6_X + (base->w - base->fw) * 0.5f, y + yc, base->fw, base->fh};
+        assert(m6EscalaFil(0) == 1.0f && !memcmp(&m, base, sizeof m));
+        assert(!memcmp(&k.r, &esperado, sizeof esperado));
+        assert(larguraFil(0) == base->w && alturaFil(0) == base->h &&
+               passoFil(0) == base->passo && m6VaoFil(0) == base->vaoV);
+      } else {
+        if (tam == FIL_TAM_COMPACTO) {
+          assert(larguraFil(0) < base->w && alturaFil(0) < base->h && passoFil(0) < base->passo);
+          assert(k.r.w < base->fw && k.r.h < base->fh && m6VaoFil(0) == base->vaoV);
+        } else {
+          assert(larguraFil(0) > base->w && alturaFil(0) > base->h && passoFil(0) > base->passo);
+          assert(k.r.w > base->fw && k.r.h > base->fh && k.r.y + k.r.h <= M6_SEGURO_Y + M6_MARGEM_EPS);
+          cortadasPeloLimite = 1;
+          char aviso[160];
+          assert(m6_aviso_base(y + alturaFil(0) + M6_AVISO_DY - m6SobeFim(),
+                               m6AvisoFimTexto(aviso, sizeof aviso, 1),
+                               M6_AVISO_CAMINHO) <= M6_SEGURO_Y);
+          cortadasPeloLimite = 0;
+        }
+        assert(vizinho.r.x - (k.r.x + k.r.w) >= 24.0f);
+        nTesteRects = 0; testeGrava = 1;
+        m6_cartao(&k);
+        testeGrava = 0;
+        assert(nTesteRects > 0 && gfx_opacidade_grupo == 1.0f);
+      }
+    }
+  }
+}
 
 int main(void) {
   // Ficha reserves only a poster at rest. Expansion pushes neighbours and
@@ -1510,6 +1635,12 @@ int main(void) {
     puts("home m6: PASS (palco efetivo, grupo 4-6, aviso de fim e cabecalho na margem medida)");
   }
 
+  homeCom(HOME_LAYOUT_MODERNA, 1);
+  testeM6 = 1; testeSocial = 0;
+  col_definir_json("{\"collections\":[]}");
+  testarM6GrupoRepublicado(itensTeste, 48);
+  testarM6FuroTrailer();
+  testarM6Tamanhos(itensTeste, 48);
   free(itensTeste);
   puts("home layout: PASS (fallback, colecoes, ordem, ranks, foco, rolagem #103)");
   return 0;

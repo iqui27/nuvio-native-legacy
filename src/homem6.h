@@ -74,12 +74,14 @@ typedef struct {
 int  m6_ativo(void);
 int  m6_padrao(void);   // Padrao: hero em faixa de 528 px e sem veu de fileiras
 const M6Medida *m6_medida(M6Estilo e);
+M6Medida m6_medida_escala(M6Estilo e, float escala);
 // O estilo M6 de uma fileira. `redonda` = pasta redonda (estiloCol),
 // `pilha` = ranking empilhado, `pessoas` = fileira de pessoas.
 M6Estilo m6_estilo_de(TipoFileira t, int redonda, int pilha, int pessoas, int proximos);
 // Quantos slots a fileira mostra antes de rolar: a rolagem guarda pelo menos
 // um cartao inteiro depois do foco (A3hG4P/J04Sv3: See all no 5o slot).
 int  m6_colunas_antes_de_rolar(M6Estilo e);
+int  m6_colunas_antes_de_rolar_escala(M6Estilo e, float escala);
 
 // --- camadas de fundo (efeitos-fundo.md §2 e §3) ---------------------------
 void m6_hero_veus(GfxRect hero);     // veu lateral (270°) + veu base (180°)
@@ -119,7 +121,8 @@ typedef struct {
   const char *quando;
   float alfa;
   // Trailer no cartao (modo No card): o fade dele e o retangulo do video em
-  // px de tela. Com trailer > 0 a capa vira furo e o cartao sai com 1 - trailer.
+  // px de tela. Com trailer > 0 e video valido, a capa recebe o furo e sai
+  // com 1 - trailer. Um video vazio (w <= 0 ou h <= 0) preserva a capa inteira e opaca.
   float trailer;
   GfxRect video;
 } M6Cartao;
@@ -131,6 +134,7 @@ void m6_cartao(const M6Cartao *k);
 
 // --- linha do tempo: o eixo dos anos ---------------------------------------
 void m6_linha_eixo(float yCartoes, float alfa);
+void m6_linha_eixo_escala(float yCartoes, float escala, float alfa);
 
 // --- aviso de fim (p4v0gL / A5XOip) ----------------------------------------
 // A altura do aviso como ele se desenha (as linhas medidas), nunca menos que

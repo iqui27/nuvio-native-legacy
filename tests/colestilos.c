@@ -110,8 +110,16 @@ int main(void) {
         assert(alturaFil(rCol) == alturaDe(FILEIRA_TOP10) * escalaFil(rCol));
         continue;
       }
-      assert(larguraFil(rCol) == larguraFil(rCat));
-      assert(alturaFil(rCol) == alturaFil(rCat));
+      if (t == FIL_TIPO_POSTER_GRANDE) {
+        // O teto da sinopse da fileira de titulos so vale para a pasta na
+        // variante maior. A pasta de tamanho medio preserva a medida nominal.
+        assert(escalaFil(rCol) == 1.0f && escalaFil(rCat) < escalaFil(rCol));
+        assert(larguraFil(rCat) == larguraDe(FILEIRA_POSTER_GRANDE) * escalaFil(rCat));
+        assert(alturaFil(rCat) == alturaDe(FILEIRA_POSTER_GRANDE) * escalaFil(rCat));
+      } else {
+        assert(larguraFil(rCol) == larguraFil(rCat));
+        assert(alturaFil(rCol) == alturaFil(rCat));
+      }
       assert(alturaFil(rCol) == alturaDe(tipoDaEscolha(t)) * escalaFil(rCol));
       if (t == FIL_TIPO_POSTER_GRANDE_G) {
         // e50a38ef6: o teto de altura do Poster grande maior devolve na
