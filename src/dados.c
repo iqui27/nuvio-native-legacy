@@ -6,6 +6,7 @@
 #include "dados.h"
 #include "androidcache.h"
 #include <stdio.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -719,6 +720,31 @@ static FILE *abrirTemporario(const char *tmp, const char *conteudo) {
   return f;
 }
 
+static int fecharTemporario(FILE *f, int duravel) {
+  int ok = 1;
+#ifdef _WIN32
+  if (duravel) ok = fflush(f) == 0 && _commit(_fileno(f)) == 0;
+#elif defined(NV_LOTE_FCNTL)
+  if (duravel) ok = fflush(f) == 0 && fsync(fileno(f)) == 0;
+#else
+  (void)duravel;
+#endif
+  return fclose(f) == 0 && ok;
+}
+
+static int sincronizarDiretorio(void) {
+  // Windows usa MOVEFILE_WRITE_THROUGH. No navegador, dados_marcar_sujo descarrega o FS.
+#ifdef NV_LOTE_FCNTL
+  int fd = open(dir, O_RDONLY | O_DIRECTORY);
+  if (fd < 0) return 0;
+  int ok = fsync(fd) == 0;
+  close(fd);
+  return ok;
+#else
+  return 1;
+#endif
+}
+
 typedef struct {
   char caminho[600], tmp[604], reserva[608];
   int tinhaOriginal;
@@ -776,7 +802,8 @@ static LoteRecuperacao recuperarLote(void) {
   }
   if (!f) return errno == ENOENT ? LOTE_PRONTO : LOTE_BLOQUEADO;
 
-  int ok = 1;
+  // Confirma o marcador antes de descartar as reservas de um lote concluido.
+  int ok = !concluido || sincronizarDiretorio();
   while (ok && fgets(linha, sizeof linha, f)) {
     LoteArquivo arq;
     char *fim = strchr(linha, '\n');
@@ -790,7 +817,7 @@ static LoteRecuperacao recuperarLote(void) {
   }
   if (ferror(f)) ok = 0;
   if (fclose(f) != 0) ok = 0;
-  if (ok) ok = loteApagar(diario);
+  if (ok) ok = sincronizarDiretorio() && loteApagar(diario);
   if (ok) {
     dados_marcar_sujo(0);
     return LOTE_PRONTO;
@@ -811,33 +838,31 @@ static LoteRecuperacao recuperarLote(void) {
 // pelo caminho de 700 ms. Andar pela home virava uma descarga a cada movimento.
 // Posicao de cursor e re-obtivel — perde-la ao fechar o app custa uma rolagem,
 // contra 30-52 ms de quadro travado a cada passo.
-static int gravarInterno(const char *nome, const char *conteudo, int leve) {
-  char caminho[600], tmp[604];
+static int gravarInterno(const char *nome, const char *conteudo, int leve, int duravel) {
+  static atomic_uint contadorTmp;
+  char caminho[600], tmp[sizeof caminho + 40];
   LoteTrava trava;
   int ok = 0;
   if (loteNomeTrava(nome) || !dados_caminho(caminho, sizeof caminho, nome)) return 0;
-  snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
+  int lote = arquivoDeLote(nome);
+  if (lote) snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
+  else {
+#ifdef _WIN32
+    long pid = (long)GetCurrentProcessId();
+#else
+    long pid = (long)getpid();
+#endif
+    unsigned chamada = atomic_fetch_add_explicit(&contadorTmp, 1, memory_order_relaxed);
+    snprintf(tmp, sizeof tmp, "%s.tmp.%ld.%u", caminho, pid, chamada);
+  }
   if (!travarArquivo(nome, &trava)) return 0;
-  if (arquivoDeLote(nome) && recuperarLote() == LOTE_BLOQUEADO) goto fim;
+  if (lote && recuperarLote() == LOTE_BLOQUEADO) goto fim;
   FILE *f = abrirTemporario(tmp, conteudo);
   if (!f) goto fim;
   // Progress must survive power loss, including the directory entry rename.
-#ifndef __EMSCRIPTEN__
-  int durable = !strcmp(nome, "progresso.txt");
-  if (durable && (fflush(f) != 0 || fsync(fileno(f)) != 0)) {
-    fclose(f); remove(tmp); goto fim;
-  }
-#endif
-  if (fclose(f) != 0 || rename(tmp, caminho) != 0) { remove(tmp); goto fim; }
-// Windows rename uses MOVEFILE_WRITE_THROUGH; directory fsync is POSIX only.
-#if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
-  if (durable) {
-    int fd = open(dir, O_RDONLY | O_DIRECTORY);
-    int sincronizou = fd >= 0 && fsync(fd) == 0;
-    if (fd >= 0) close(fd);
-    if (!sincronizou) goto fim;
-  }
-#endif
+  duravel = duravel || !strcmp(nome, "progresso.txt");
+  if (!fecharTemporario(f, duravel) || rename(tmp, caminho) != 0) { remove(tmp); goto fim; }
+  if (duravel && !sincronizarDiretorio()) goto fim;
   dados_marcar_sujo(leve);
   ok = 1;
 fim:
@@ -846,7 +871,7 @@ fim:
 }
 
 int dados_gravar(const char *nome, const char *conteudo) {
-  return gravarInterno(nome, conteudo, 0);
+  return gravarInterno(nome, conteudo, 0, 0);
 }
 
 static int gravarDiario(const char *pend, const DadosGravacao *gravacoes,
@@ -858,8 +883,8 @@ static int gravarDiario(const char *pend, const DadosGravacao *gravacoes,
   int ok = 1;
   for (int i = 0; i < n && ok; i++)
     ok = fprintf(f, "%d %s\n", arq[i].tinhaOriginal, gravacoes[i].nome) > 0;
-  if (fclose(f) != 0) ok = 0;
-  if (ok && rename(tmp, pend) == 0) return 1;
+  if (!fecharTemporario(f, ok)) ok = 0;
+  if (ok && rename(tmp, pend) == 0) return sincronizarDiretorio();
   loteApagar(tmp);
   return 0;
 }
@@ -878,8 +903,9 @@ static int gravarLoteTrancado(void *contexto) {
   if (n == 1) {
     LoteArquivo arq;
     if (!loteCaminhos(&arq, gravacoes[0].nome)) return 0;
-    if (gravacoes[0].conteudo) return dados_gravar(gravacoes[0].nome, gravacoes[0].conteudo);
-    if (!loteApagar(arq.caminho)) return 0;
+    if (gravacoes[0].conteudo)
+      return gravarInterno(gravacoes[0].nome, gravacoes[0].conteudo, 0, 1);
+    if (!loteApagar(arq.caminho) || !sincronizarDiretorio()) return 0;
     dados_marcar_sujo(0);
     return 1;
   }
@@ -902,15 +928,19 @@ static int gravarLoteTrancado(void *contexto) {
   for (int i = 0; i < n; i++) {
     if (!gravacoes[i].conteudo) continue;
     FILE *f = abrirTemporario(arq[i].tmp, gravacoes[i].conteudo);
-    if (!f || fclose(f) != 0) goto fim;
+    if (!f || !fecharTemporario(f, 1)) goto fim;
   }
   for (int i = 0; i < n; i++)
     if (arq[i].tinhaOriginal && rename(arq[i].caminho, arq[i].reserva) != 0) goto fim;
+  // Nenhum destino novo pode ficar duravel antes das reservas dos originais.
+  if (!sincronizarDiretorio()) goto fim;
   for (int i = 0; i < n; i++)
     if (gravacoes[i].conteudo && rename(arq[i].tmp, arq[i].caminho) != 0) goto fim;
   // O rename do diario e o ponto de commit. No Windows vale o rename com
   // substituicao do platform.h, inclusive ao restaurar uma reserva.
-  ok = rename(pend, done) == 0;
+  if (!sincronizarDiretorio() || rename(pend, done) != 0) goto fim;
+  ok = sincronizarDiretorio();
+  if (!ok) temDiario = 0;  // Guarda o marcador e as reservas para a proxima recuperacao.
 
 fim:
   if (temDiario && recuperarLote() != LOTE_PRONTO && ok) dados_marcar_sujo(0);
@@ -927,7 +957,7 @@ int dados_gravar_lote(const DadosGravacao *gravacoes, int n) {
 }
 
 int dados_gravar_leve(const char *nome, const char *conteudo) {
-  int ok = gravarInterno(nome, conteudo, 1);
+  int ok = gravarInterno(nome, conteudo, 1, 0);
 #ifndef __EMSCRIPTEN__
   if (ok) espacoGravado(nome);
 #endif

@@ -55,7 +55,8 @@ typedef struct {
   int  itens;          // titulos que a fileira tem agora; -1 desconhecido
   int  vista;          // registrada nesta sessao (descoberta ou home)
   int  naHome;         // estava na ultima lista que a home montou
-  int  doDisco;        // a fileira ja foi lida ou gravada neste perfil
+  int  doDisco;        // a fileira foi lida por carregar()
+  int  gravada;        // a fileira ja foi persistida neste perfil
   int  ocultaConta;    // current account visibility; not a personal preference
   int  emColecao;      // visible collection owns this source; runtime projection
   int  semAddon;       // runtime only: no ENABLED add-on declares this catalog any more (#319)
@@ -397,7 +398,7 @@ static int gravar(void) {
   int ok = dados_gravar(arquivoDoPerfil(), txt);
   free(txt);
   if (ok) {
-    for (int i = 0; i < nLinhas; i++) linhas[i].doDisco = 1;
+    for (int i = 0; i < nLinhas; i++) linhas[i].gravada = 1;
     revisao++;
   }
   return ok;
@@ -527,6 +528,7 @@ static void carregar(void) {
       if (!tipoValido(linhas[nLinhas].chave, linhas[nLinhas].tipo))
         linhas[nLinhas].tipo = FIL_TIPO_AUTO;
       linhas[nLinhas].doDisco = 1;
+      linhas[nLinhas].gravada = 1;
       nLinhas++;
     }
   }
@@ -927,7 +929,7 @@ static int recarregarMesclando(const FilSnapshot *antes, int preservarKit) {
       nova->emColecao = antiga->emColecao;
       nova->semAddon = antiga->semAddon;
       nova->semDecl = antiga->semDecl;
-    } else if (!antiga->doDisco && nLinhas < FIL_MAX) linhas[nLinhas++] = *antiga;
+    } else if (!antiga->gravada && nLinhas < FIL_MAX) linhas[nLinhas++] = *antiga;
   }
   return 1;
 }
@@ -1046,7 +1048,7 @@ int fil_reconciliar_prefixos(const FilRemapeamento *mapas, int n, int preservarK
     ok = (!mudou || txt) && persistir(contexto, txt ? &gravacao : NULL);
     free(txt);
     if (ok && mudou)
-      for (int i = 0; i < nLinhas; i++) linhas[i].doDisco = 1;
+      for (int i = 0; i < nLinhas; i++) linhas[i].gravada = 1;
     if (ok && (mudou || nLinhas != antes->n || limite != antes->limite ||
                ordemLocal != antes->ordemLocal || strcmp(heroFonte, antes->heroFonte) ||
                memcmp(linhas, antes->linhas, (size_t)nLinhas * sizeof *linhas))) revisao++;

@@ -14,7 +14,8 @@ flags=()
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 if [ "${SANITIZE_THREAD:-0}" = 1 ]; then flags+=(-fsanitize=thread -fno-omit-frame-pointer); fi
 # Interrupt the real file operations in a child process without production hooks.
-${CC:-cc} "${flags[@]}" -Drename=testeRenomear -Dremove=testeRemover -Dunlink=testeDesvincular src/dados.c \
+${CC:-cc} "${flags[@]}" -Drename=testeRenomear -Dremove=testeRemover -Dunlink=testeDesvincular \
+  -Dfwrite=testeEscrever src/dados.c \
   -Isrc -Wno-format-truncation -O1 -g -ffunction-sections -fdata-sections "${cflags[@]}" -c -o "$work/dados.o"
 ${CC:-cc} "${flags[@]}" src/homekitapp.c src/homekit.c src/colfileiras.c src/colecoes.c src/catordem.c \
   src/homefil.c src/fileiras.c "$work/dados.o" src/redeurl.c src/js.c tests/homekit_app.c \
@@ -26,7 +27,8 @@ if [ "$#" -eq 0 ]; then
     interromper-reserva interromper-limpeza interromper-publicacao remover-fileiras-bloqueadas \
     concorrer-diario concorrer-diario-tmp concorrer-reservas perfil-lote-fixadas \
     perfil-lote-fixadas-bloqueadas perfil-lote-fileiras perfil-lote-kit capacidade concorrencia download \
-    remover-sigkill-reserva remover-sigkill-commit remover-contencao arquivos-independentes cliente-ilegivel \
+    remover-sigkill-reserva remover-sigkill-commit remover-contencao arquivos-independentes \
+    progresso-concorrente addon-novo-apos-flush cliente-ilegivel \
     cache-antigo refixar-cache-antigo reimportar-cache-antigo ler-apos-nul kit-corrompido ocultar-fileira-bloqueada \
     ocultar-vistos-bloqueado download-contencao
 fi

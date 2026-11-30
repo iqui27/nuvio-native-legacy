@@ -314,8 +314,14 @@ static void falhaAoGravar(const char *nomeTmp) {
 }
 
 enum { APOS_RESERVAS = 71, ANTES_DA_LIMPEZA, PUBLICACAO_PARCIAL,
-       DIARIO_TEMPORARIO, DIARIO_PUBLICADO, RESERVAS_ATIVAS, REMOCAO_EM_RESERVA, REMOCAO_CONFIRMADA };
+       DIARIO_TEMPORARIO, DIARIO_PUBLICADO, RESERVAS_ATIVAS, REMOCAO_EM_RESERVA,
+       REMOCAO_CONFIRMADA, ANTES_DE_ESCREVER };
 static int interromperEm, reservas, publicacoes;
+
+size_t testeEscrever(const void *buf, size_t tamanho, size_t n, FILE *f) {
+  if (interromperEm == ANTES_DE_ESCREVER) raise(SIGSTOP);
+  return fwrite(buf, tamanho, n, f);
+}
 
 static int terminaCom(const char *nome, const char *sufixo) {
   size_t n = strlen(nome), t = strlen(sufixo);
@@ -743,6 +749,51 @@ static void arquivosIndependentes(void) {
   free(txt);
 }
 
+static void progressoConcorrente(void) {
+  const char *nome = "progresso.txt";
+  pid_t primeiro = fork();
+  assert(primeiro >= 0);
+  if (!primeiro) {
+    interromperEm = ANTES_DE_ESCREVER;
+    _exit(!dados_gravar(nome, "AA"));
+  }
+  int status;
+  assert(waitpid(primeiro, &status, WUNTRACED) == primeiro);
+  assert(WIFSTOPPED(status) && WSTOPSIG(status) == SIGSTOP);
+  pid_t segundo = fork();
+  assert(segundo >= 0);
+  if (!segundo) _exit(!dados_gravar(nome, "BBBBBB"));
+  assert(waitpid(segundo, &status, 0) == segundo);
+  int segundoGravou = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+  char *antesDeRetomar = dados_ler(nome);
+
+  // O segundo publica enquanto o primeiro ainda tem o temporario aberto.
+  assert(kill(primeiro, SIGCONT) == 0);
+  assert(waitpid(primeiro, &status, 0) == primeiro);
+  char *final = dados_ler(nome);
+  if (!final || strcmp(final, "AA"))
+    fprintf(stderr, "progresso apos as duas gravacoes: %s\n", final ? final : "(ausente)");
+  assert(final && !strcmp(final, "AA"));
+  assert(segundoGravou && antesDeRetomar && !strcmp(antesDeRetomar, "BBBBBB"));
+  assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+  free(antesDeRetomar);
+  free(final);
+}
+
+static void addonNovoAposFlush(void) {
+  const char *id = "org.novo", *base = "https://novo.example";
+  fil_registrar("org.novo_movie_a", "Novo", "Novo", "movie", -1);
+  assert(fil_addon_novo(id, base) == 1);
+  fil_gravar_registro();
+  char *registro = dados_ler("fileirasui-p1.txt");
+  assert(registro && strstr(registro, "org.novo_movie_a"));
+  free(registro);
+  assert(fil_addon_novo(id, base) == 1);
+  fil_definir_perfil(2);
+  fil_definir_perfil(1);
+  assert(fil_addon_novo(id, base) == 0);
+}
+
 static void clienteIlegivel(void) {
   char caminho[600], alvo[600];
   assert(dados_caminho(caminho, sizeof caminho, "cliente.txt"));
@@ -842,25 +893,31 @@ static void reimportarKitCorrompido(void) {
   verificarGravacao(1);
 }
 
-static void ocultarComTmpBloqueado(int vistos) {
+static void ocultarComGravacaoBloqueada(int vistos) {
   prepararGravacao();
   assert(ov_alternar("antes"));
   fil_registrar("last_added", "Recentes", "", "", -1);
   const char *nome = vistos ? "ocultavistos.txt" : "fileirasui-p1.txt";
-  char *antes = dados_ler(nome), tmp[600], temporario[64];
-  snprintf(temporario, sizeof temporario, "%s.tmp", nome);
-  assert(antes && dados_caminho(tmp, sizeof tmp, temporario) && mkdir(tmp, 0700) == 0);
+  char *antes = dados_ler(nome), bloqueio[600], reserva[600];
+  assert(antes);
+  if (vistos) {
+    assert(dados_caminho(bloqueio, sizeof bloqueio, nome));
+    assert(dados_caminho(reserva, sizeof reserva, "ocultavistos-anterior.txt"));
+    assert(rename(bloqueio, reserva) == 0);
+  } else assert(dados_caminho(bloqueio, sizeof bloqueio, "fileirasui-p1.txt.tmp"));
+  assert(mkdir(bloqueio, 0700) == 0);
   unsigned rev = vistos ? ov_revisao() : fil_revisao();
   if (vistos) {
     assert(!ov_alternar("durante") && !ov_ativa("durante"));
     assert(ov_alternar("antes") && ov_ativa("antes"));
   } else assert(!homefil_ocultar("last_added") && !fil_oculta("last_added"));
   assert((vistos ? ov_revisao() : fil_revisao()) == rev);
+  assert(rmdir(bloqueio) == 0);
+  if (vistos) assert(rename(reserva, bloqueio) == 0);
   char *depois = dados_ler(nome);
   assert(depois && !strcmp(antes, depois));
   free(antes);
   free(depois);
-  assert(rmdir(tmp) == 0);
 }
 
 static void verificarQuatroPastas(void) {
@@ -1012,14 +1069,16 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "remover-sigkill-commit")) interromperRemocao(REMOCAO_CONFIRMADA);
   else if (argc == 2 && !strcmp(argv[1], "remover-contencao")) removerSobContencao();
   else if (argc == 2 && !strcmp(argv[1], "arquivos-independentes")) arquivosIndependentes();
+  else if (argc == 2 && !strcmp(argv[1], "progresso-concorrente")) progressoConcorrente();
+  else if (argc == 2 && !strcmp(argv[1], "addon-novo-apos-flush")) addonNovoAposFlush();
   else if (argc == 2 && !strcmp(argv[1], "cliente-ilegivel")) clienteIlegivel();
   else if (argc == 2 && !strcmp(argv[1], "cache-antigo")) alterarCacheAntigo(0, 0);
   else if (argc == 2 && !strcmp(argv[1], "refixar-cache-antigo")) alterarCacheAntigo(0, 1);
   else if (argc == 2 && !strcmp(argv[1], "reimportar-cache-antigo")) alterarCacheAntigo(1, 0);
   else if (argc == 2 && !strcmp(argv[1], "ler-apos-nul")) lerAposNul();
   else if (argc == 2 && !strcmp(argv[1], "kit-corrompido")) reimportarKitCorrompido();
-  else if (argc == 2 && !strcmp(argv[1], "ocultar-fileira-bloqueada")) ocultarComTmpBloqueado(0);
-  else if (argc == 2 && !strcmp(argv[1], "ocultar-vistos-bloqueado")) ocultarComTmpBloqueado(1);
+  else if (argc == 2 && !strcmp(argv[1], "ocultar-fileira-bloqueada")) ocultarComGravacaoBloqueada(0);
+  else if (argc == 2 && !strcmp(argv[1], "ocultar-vistos-bloqueado")) ocultarComGravacaoBloqueada(1);
   else if (argc == 2 && !strcmp(argv[1], "download-contencao")) downloadSobContencao();
   else if (argc == 2 && !strcmp(argv[1], "capacidade")) capacidade();
   else if (argc == 2 && !strcmp(argv[1], "concorrencia")) concorrencia();
