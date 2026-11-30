@@ -139,6 +139,7 @@ const ColFolder *col_folder(int i);
 // quem segura a pasta por segundos fora do laco principal (a rede da montagem,
 // #700): o sync refaz folders[] e libera o bloco de fontes no meio. 0 = sumiu.
 int col_copiar_pasta(const char *id, ColFolder *dst, ColSource *fontes);
+int col_copiar_pasta_origem(const char *id, int deKit, ColFolder *dst, ColSource *fontes);
 // IMPRESSAO DA ESTRUTURA das colecoes para o snapshot da Home (homeestado.c):
 // grupo, id e fontes de cada pasta, SEM arte (URL de arte muda sem criar
 // fileira nova). Calculada inteira sob a trava das colecoes (#203): pode ser

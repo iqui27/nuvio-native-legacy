@@ -13,16 +13,24 @@ void     ov_definir_perfil(int perfil);
 void     ov_esquecer(void);
 
 // --- colecao fixada: vira fileira propria -------------------------------------
-// Chave da fileira de uma pasta fixada: "colpin_<id da pasta>".
+// Chave da fileira de uma pasta fixada: "colpin_<id qualificado>".
 #define CF_MAX 16
 #define CF_PREFIXO "colpin_"
+#define CF_CONTA_ESC "conta:"
+#define CF_ID_MAX (sizeof ((ColFolder *)0)->id + sizeof CF_CONTA_ESC - 1)
+int cf_pasta_de_kit(const ColFolder *pasta);
+int cf_pin_id_pasta(const ColFolder *pasta, char *dst, size_t tam);
+int cf_chave_pasta(const ColFolder *pasta, char *dst, size_t tam);
+void cf_decodificar_pin_id(const char *pinId, const char **idOut, int *ehKitOut);
+const ColFolder *cf_buscar_pasta(const char *pinId);
 // Executa a reconciliacao sob cfTrava -> trava de dados, apos a de fileiras.
 int cf_lote_executar(int (*fn)(void *), void *contexto);
 // Chamado sob as travas acima. Preserva a memoria se a persistencia falhar.
 int cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
                             const char *const *depois, int n, int gravarSempre,
                             DadosPersistir persistir, void *contexto);
-int          cf_fixada(const char *pastaId);
+int          cf_fixada(const char *pinId);
+int          cf_fixada_pasta(const ColFolder *pasta);
 int          cf_alternar(const ColFolder *pasta);   // devolve o estado NOVO
 unsigned     cf_revisao(void);
 int          cf_n(void);

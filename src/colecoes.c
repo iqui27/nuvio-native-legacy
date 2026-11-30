@@ -274,12 +274,14 @@ const ColFolder *col_folder(int i) {
   pthread_mutex_unlock(&colTrava);
   return &PASTA(i);
 }
-int col_copiar_pasta(const char *id, ColFolder *dst, ColSource *fontes) {
+// deKit < 0 mantem a busca por ID de col_copiar_pasta().
+static int copiarPasta(const char *id, int deKit, ColFolder *dst, ColSource *fontes) {
   int ok = 0;
   if (!id || !id[0] || !dst || !fontes) return 0;
   pthread_mutex_lock(&colTrava);
   for (int i = 0; i < count && !ok; i++) {
     if (strcmp(PASTA(i).id, id)) continue;
+    if (deKit >= 0 && (PASTA(i).extra && !strncmp(PASTA(i).id, "kit_", 4)) != deKit) continue;
     resolverBases(&PASTA(i));
     *dst = PASTA(i);
     if (dst->nSources < 0 || !dst->sources) dst->nSources = 0;
@@ -290,6 +292,12 @@ int col_copiar_pasta(const char *id, ColFolder *dst, ColSource *fontes) {
   }
   pthread_mutex_unlock(&colTrava);
   return ok;
+}
+int col_copiar_pasta(const char *id, ColFolder *dst, ColSource *fontes) {
+  return copiarPasta(id, -1, dst, fontes);
+}
+int col_copiar_pasta_origem(const char *id, int deKit, ColFolder *dst, ColSource *fontes) {
+  return copiarPasta(id, !!deKit, dst, fontes);
 }
 // FNV-1a de 32 bits, igual ao de homeestado.c: o valor tem de bater com o do
 // hashColecoes que morava la, ou todo snapshot da Home ja gravado seria

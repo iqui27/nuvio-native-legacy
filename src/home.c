@@ -1800,9 +1800,10 @@ static void abrirMenuCartaz(void) {
        fileiraItemIndice(s, foco.coluna) < 0)) {
     // A pasta fixada conserva o menu de desafixar tambem com titulos locais.
     int fixada = !strncmp(s->chave, CF_PREFIXO, strlen(CF_PREFIXO));
-    const char *pastaId = fixada ? s->chave + strlen(CF_PREFIXO) : "";
+    char pinId[CF_ID_MAX] = "";
     const ColFolder *pf = !fixada && foco.coluna >= 0 && foco.coluna < s->n ? col_folder(s->folders[foco.coluna]) : NULL;
-    ctx_abrir_filmenu(s->chave, s->titulo, pf ? pf->id : pastaId,
+    if (pf) cf_pin_id_pasta(pf, pinId, sizeof pinId);
+    ctx_abrir_filmenu(s->chave, s->titulo, fixada ? s->chave + strlen(CF_PREFIXO) : pinId,
                       s->tipo != FILEIRA_CATALOGOS);
     return;
   }
@@ -3818,13 +3819,15 @@ static void sincronizarFileiras(void) {
   // mostra o cartao da propria colecao, que abre o "Ver tudo" dela. Escolha
   // local por perfil; a chave entra no registro de ordem como as demais.
   for(int i=0;i<cf_n() && destino<MAX_FIL;i++) {
-    const ColFolder *pf=cf_pasta(i);
+    char pinId[CF_ID_MAX];
+    if(!cf_id(i,pinId,sizeof pinId))continue;
+    const ColFolder *pf=cf_buscar_pasta(pinId);
     int fi=-1;
     Fileira v={0};
     if(!pf)continue;
     for(int k=0;k<col_n();k++)if(col_folder(k)==pf){fi=k;break;}
     if(fi<0)continue;
-    snprintf(v.chave,sizeof v.chave,CF_PREFIXO "%s",pf->id);
+    snprintf(v.chave,sizeof v.chave,CF_PREFIXO "%s",pinId);
     snprintf(v.titulo,sizeof v.titulo,"%s",pf->title);
     v.tipo=FILEIRA_CATALOGOS;
     v.forma=pf->forma>=0&&pf->forma<COL_FORMA_N?pf->forma:COL_FORMA_PAISAGEM;

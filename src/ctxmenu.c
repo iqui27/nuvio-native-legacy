@@ -149,7 +149,7 @@ static LstLista  lista;
 // opcoes agem pela CHAVE da fileira (homefil.h), nunca por indice.
 static int       doFil, filAlterou, filVistos;
 static int       filVoltaIdx = -1, filVoltaDisp;
-static char      filPastaId[96];
+static char      filPastaId[CF_ID_MAX];  // ID qualificado da fixacao
 static float anim, animV;
 // Abertura da pagina de estilos: exponencial de saida, sem repique (~200 ms).
 static float estPag;
@@ -1087,9 +1087,7 @@ static void aplicar(void) {
       montar(); return;
     }
     if (acao == OP_F_FIXAR) {
-      const ColFolder *pf = NULL;
-      int k, n = col_n();
-      for (k = 0; k < n; k++) { const ColFolder *f = col_folder(k); if (f && !strcmp(f->id, filPastaId)) pf = f; }
+      const ColFolder *pf = cf_buscar_pasta(filPastaId);
       if (pf) cf_alternar(pf);
       filAlterou = 1;
       // Tirar da Home some com a fileira fixada; nada mais a fazer aqui.

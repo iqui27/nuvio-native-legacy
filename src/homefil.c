@@ -126,7 +126,7 @@ void ov_esquecer(void) {
 }
 
 typedef struct {
-  char id[96];
+  char id[CF_ID_MAX];
   char titulo[128];
 } CfFixa;
 
@@ -269,16 +269,62 @@ int cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
   return ok;
 }
 
-int cf_fixada(const char *pastaId) {
+int cf_pasta_de_kit(const ColFolder *pasta) {
+  return pasta && pasta->extra && !strncmp(pasta->id, "kit_", sizeof "kit_" - 1);
+}
+
+int cf_pin_id_pasta(const ColFolder *pasta, char *dst, size_t tam) {
+  if (!dst || !tam) return 0;
+  dst[0] = 0;
+  if (!pasta || !pasta->id[0]) return 0;
+  const char *prefixo = "";
+  if (!cf_pasta_de_kit(pasta) &&
+      (!strncmp(pasta->id, "kit_", sizeof "kit_" - 1) ||
+       !strncmp(pasta->id, CF_CONTA_ESC, sizeof CF_CONTA_ESC - 1)))
+    prefixo = CF_CONTA_ESC;
+  int n = snprintf(dst, tam, "%s%s", prefixo, pasta->id);
+  if (n >= 0 && (size_t)n < tam) return 1;
+  dst[0] = 0;
+  return 0;
+}
+
+int cf_chave_pasta(const ColFolder *pasta, char *dst, size_t tam) {
+  if (!dst || !tam) return 0;
+  dst[0] = 0;
+  char pinId[CF_ID_MAX];
+  if (!cf_pin_id_pasta(pasta, pinId, sizeof pinId)) return 0;
+  int n = snprintf(dst, tam, CF_PREFIXO "%s", pinId);
+  if (n >= 0 && (size_t)n < tam) return 1;
+  dst[0] = 0;
+  return 0;
+}
+
+void cf_decodificar_pin_id(const char *pinId, const char **idOut, int *ehKitOut) {
+  if (!strncmp(pinId, CF_CONTA_ESC, sizeof CF_CONTA_ESC - 1)) {
+    *idOut = pinId + sizeof CF_CONTA_ESC - 1;
+    *ehKitOut = 0;
+  } else {
+    *idOut = pinId;
+    *ehKitOut = !strncmp(pinId, "kit_", sizeof "kit_" - 1);
+  }
+}
+
+int cf_fixada(const char *pinId) {
   pthread_mutex_lock(&cfTrava);
   cfGarantir();
-  int fixada = cfIndice(pastaId) >= 0;
+  int fixada = cfIndice(pinId) >= 0;
   pthread_mutex_unlock(&cfTrava);
   return fixada;
 }
 
+int cf_fixada_pasta(const ColFolder *pasta) {
+  char pinId[CF_ID_MAX];
+  return cf_pin_id_pasta(pasta, pinId, sizeof pinId) && cf_fixada(pinId);
+}
+
 typedef struct {
   const ColFolder *pasta;
+  char pinId[CF_ID_MAX];
   int ligar;
 } CfAlternancia;
 
@@ -289,24 +335,24 @@ static int cfAlternarTrancado(void *contexto) {
   cfSalvarEstado(&antes);
   int p = perfis_ativo();
   if (!cfCarregar(p)) goto falha;
-  int i = cfIndice(pasta->id);
+  if (cf_pasta_de_kit(pasta)) {
+    char nome[48];
+    size_t tam;
+    DadosLerEstado estado;
+    snprintf(nome, sizeof nome, "kit-home-p%d.json", p);
+    char *json = dados_ler_bytes(nome, &tam, &estado);
+    int corresponde = estado == DADOS_LER_OK && fil_kit_corresponde(p, json, tam);
+    free(json);
+    if (!corresponde) goto falha;
+  }
+  int i = cfIndice(op->pinId);
   op->ligar = i < 0;
   if (i >= 0) {
     cfN--;
     if (i < cfN) memmove(&cfFixas[i], &cfFixas[i + 1], (size_t)(cfN - i) * sizeof *cfFixas);
   } else {
     if (cfN == CF_MAX) goto falha;
-    if (pasta->extra && !strncmp(pasta->id, "kit_", sizeof "kit_" - 1)) {
-      char nome[48];
-      size_t tam;
-      DadosLerEstado estado;
-      snprintf(nome, sizeof nome, "kit-home-p%d.json", p);
-      char *json = dados_ler_bytes(nome, &tam, &estado);
-      int corresponde = estado == DADOS_LER_OK && fil_kit_corresponde(p, json, tam);
-      free(json);
-      if (!corresponde) goto falha;
-    }
-    snprintf(cfFixas[cfN].id, sizeof cfFixas[cfN].id, "%s", pasta->id);
+    snprintf(cfFixas[cfN].id, sizeof cfFixas[cfN].id, "%s", op->pinId);
     snprintf(cfFixas[cfN].titulo, sizeof cfFixas[cfN].titulo, "%s", pasta->title);
     cfN++;
   }
@@ -320,16 +366,16 @@ falha:
 }
 
 int cf_alternar(const ColFolder *pasta) {
-  if (!pasta || !pasta->id[0]) return 0;
   CfAlternancia op = { .pasta = pasta };
+  if (!cf_pin_id_pasta(pasta, op.pinId, sizeof op.pinId)) return 0;
   if (!cf_lote_executar(cfAlternarTrancado, &op)) return 0;
   int ligar = op.ligar;
   if (ligar) {
-    char chave[sizeof CF_PREFIXO + sizeof pasta->id];
-    snprintf(chave, sizeof chave, "%s%s", CF_PREFIXO, pasta->id);
+    char chave[sizeof CF_PREFIXO - 1 + CF_ID_MAX];
+    snprintf(chave, sizeof chave, CF_PREFIXO "%s", op.pinId);
     fil_mostrar(chave);
   }
-  printf("[colfixada] %s %s\n", ligar ? "fixada" : "desafixada", pasta->id);
+  printf("[colfixada] %s %s\n", ligar ? "fixada" : "desafixada", op.pinId);
   fflush(stdout);
   return ligar;
 }
@@ -368,23 +414,26 @@ int cf_id(int i, char *dst, unsigned tam) {
   return 1;
 }
 
-static const ColFolder *cfBuscarPasta(const char *id) {
-  if (!id[0]) return NULL;
+const ColFolder *cf_buscar_pasta(const char *pinId) {
+  if (!pinId || !pinId[0]) return NULL;
+  const char *id;
+  int ehKit;
+  cf_decodificar_pin_id(pinId, &id, &ehKit);
   for (int k = 0, n = col_n(); k < n; k++) {
     const ColFolder *f = col_folder(k);
-    if (f && !strcmp(f->id, id)) return f;
+    if (f && !strcmp(f->id, id) && cf_pasta_de_kit(f) == ehKit) return f;
   }
   return NULL;
 }
 
 const ColFolder *cf_pasta(int i) {
   CfFixa fixa = cfCopiar(i);
-  return cfBuscarPasta(fixa.id);
+  return cf_buscar_pasta(fixa.id);
 }
 
 void cf_titulo(int i, char *dst, unsigned tam) {
   CfFixa fixa = cfCopiar(i);
-  const ColFolder *f = cfBuscarPasta(fixa.id);
+  const ColFolder *f = cf_buscar_pasta(fixa.id);
   snprintf(dst, tam, "%s", f ? f->title : fixa.titulo);
 }
 

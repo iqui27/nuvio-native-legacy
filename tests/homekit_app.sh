@@ -39,7 +39,8 @@ if [ "$#" -eq 0 ]; then
     perfil-lote-fixadas-bloqueadas perfil-lote-fileiras perfil-lote-kit capacidade concorrencia download \
     remover-sigkill-reserva remover-sigkill-commit remover-contencao arquivos-independentes \
     remover-eio-commit importar-eio-commit importar-unico-eio-commit remover-unico-eio-commit \
-    refixar-kit-removido refixar-kit-trocado fixar-pasta-da-conta avulsos-thread catalogo-gravado-colecao-removida \
+    refixar-kit-removido refixar-kit-trocado fixar-pasta-da-conta fixar-pastas-com-mesmo-id escapar-prefixo-conta \
+    avulsos-thread catalogo-gravado-colecao-removida \
     progresso-concorrente temporario-orfao-inicio temporario-orfao-gravacao \
     temporario-legado-inicio temporario-legado-gravacao trava-eopnotsupp trava-enosys trava-enolck \
     addon-novo-apos-flush cliente-ilegivel \

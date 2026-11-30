@@ -867,6 +867,30 @@ static void refixarKitAntigo(int trocar) {
   assert(cf_n() == 1 && cf_fixada(comum.id));
 }
 
+static void verificarFixacaoDaConta(const char *pinId, const char *chave, const char *titulo) {
+  assert(cf_fixada(pinId));
+  assert(fil_oculta(chave));
+  assert(homefil_indice(chave) < homefil_indice("last_added"));
+  char linha[256];
+  snprintf(linha, sizeof linha, "%s\t%s\n", pinId, titulo);
+  char *fixadas = dados_ler("colfixada.txt");
+  assert(fixadas && strstr(fixadas, linha));
+  free(fixadas);
+  char *fileiras = dados_ler("fileirasui-p1.txt");
+  snprintf(linha, sizeof linha, "\nvisibilidade %s\n", chave);
+  assert(fileiras && strstr(fileiras, "\nordem 1\n") && strstr(fileiras, linha));
+  free(fileiras);
+}
+
+static void ocultarFixacaoDaConta(const char *chave, const char *titulo) {
+  fil_registrar("last_added", "Recentes", "", "", -1);
+  fil_registrar(chave, titulo, "", "", -1);
+  assert(homefil_indice(chave) > homefil_indice("last_added"));
+  while (homefil_indice(chave) > homefil_indice("last_added"))
+    assert(homefil_mover(chave, -1));
+  assert(fil_remover(homefil_indice(chave)));
+}
+
 static void fixarPastaDaConta(void) {
   assert(!homekit_tem());
   assert(col_definir_json("[" GRUPO("conta", "Conta",
@@ -874,8 +898,91 @@ static void fixarPastaDaConta(void) {
   const ColFolder *pasta = col_folder(0);
   assert(pasta && !pasta->extra && !strcmp(pasta->id, "kit_favoritos"));
   assert(cf_alternar(pasta) == 1);
+  char pinId[128], chave[160];
+  assert(cf_id(0, pinId, sizeof pinId));
+  snprintf(chave, sizeof chave, CF_PREFIXO "%s", pinId);
+  ocultarFixacaoDaConta(chave, pasta->title);
+  verificarFixacaoDaConta(pinId, chave, "Favoritos");
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  verificarFixacaoDaConta(pinId, chave, "Favoritos");
+  assert(homekit_aplicar_json(novo) == HK_OK);
+  verificarFixacaoDaConta(pinId, chave, "Favoritos");
+  assert(homekit_remover());
+  verificarFixacaoDaConta(pinId, chave, "Favoritos");
   recarregarPerfil();
-  assert(cf_n() == 1 && cf_fixada("kit_favoritos"));
+  assert(cf_n() == 1);
+  verificarFixacaoDaConta(pinId, chave, "Favoritos");
+  assert(!strcmp(pinId, "conta:kit_favoritos"));
+}
+
+static void fixarPastasComMesmoId(void) {
+  const char *pinConta = "conta:kit_0_0", *pinKit = "kit_0_0", *pinKitNovo = "kit_1_1";
+  const char *chaveConta = "colpin_conta:kit_0_0", *chaveKit = "colpin_kit_0_0";
+  const char *chaveKitNova = "colpin_kit_1_1";
+  assert(col_definir_json("[" GRUPO("conta", "Conta",
+      PASTA("kit_0_0", "Pasta da conta", "9")) "]") == 1);
+  assert(cf_alternar(col_folder(0)));
+  ocultarFixacaoDaConta(chaveConta, "Pasta da conta");
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  verificarFixacaoDaConta(pinConta, chaveConta, "Pasta da conta");
+
+  const ColFolder *conta = cf_buscar_pasta(pinConta), *doKit = cf_buscar_pasta(pinKit);
+  assert(conta && !conta->extra && doKit && doKit->extra);
+  assert(conta != doKit && !strcmp(conta->id, doKit->id));
+  assert(cf_alternar(doKit));
+  assert(cf_n() == 2 && cf_fixada_pasta(conta) && cf_fixada_pasta(doKit));
+  assert(cf_pasta(0) == conta && cf_pasta(1) == doKit);
+  char titulo[128];
+  cf_titulo(0, titulo, sizeof titulo);
+  assert(!strcmp(titulo, "Pasta da conta"));
+  cf_titulo(1, titulo, sizeof titulo);
+  assert(!strcmp(titulo, "Uma"));
+
+  ColFolder copia;
+  ColSource fontes[COL_SOURCE_MAX];
+  assert(col_copiar_pasta_origem(pinKit, 0, &copia, fontes));
+  assert(!copia.extra && copia.nSources == 1 && copia.sources[0].traktLista == 9);
+  assert(col_copiar_pasta_origem(pinKit, 1, &copia, fontes));
+  assert(copia.extra && copia.nSources == 1 && copia.sources[0].traktLista == 1);
+
+  assert(!cf_alternar(conta) && !cf_fixada_pasta(conta) && cf_fixada_pasta(doKit));
+  assert(cf_alternar(conta));
+  assert(!cf_alternar(doKit) && !cf_fixada_pasta(doKit) && cf_fixada_pasta(conta));
+  assert(cf_alternar(doKit));
+  assert(!fil_oculta(chaveConta));
+  assert(fil_remover(homefil_indice(chaveConta)));
+  fil_registrar(chaveKit, "Uma", "", "", -1);
+  assert(fil_remover(homefil_indice(chaveKit)));
+
+  assert(homekit_aplicar_json(novo) == HK_OK);
+  verificarFixacaoDaConta(pinConta, chaveConta, "Pasta da conta");
+  assert(cf_n() == 2 && !cf_fixada(pinKit) && cf_fixada(pinKitNovo));
+  assert(homefil_indice(chaveKit) < 0 && fil_oculta(chaveKitNova));
+  assert(cf_pasta(1) == cf_buscar_pasta(pinKitNovo));
+  assert(homekit_remover());
+  assert(!cf_buscar_pasta(pinKit) && !cf_fixada(pinKitNovo) && homefil_indice(chaveKitNova) < 0);
+  recarregarPerfil();
+  assert(cf_n() == 1 && cf_fixada_pasta(cf_buscar_pasta(pinConta)));
+  verificarFixacaoDaConta(pinConta, chaveConta, "Pasta da conta");
+}
+
+static void escaparPrefixoConta(void) {
+  assert(col_definir_json("[" GRUPO("conta", "Conta",
+      PASTA("teste", "Teste", "1") "," PASTA("conta:teste", "Conta Teste", "2")) "]") == 2);
+  assert(cf_alternar(col_folder(0)) && cf_alternar(col_folder(1)));
+  recarregarPerfil();
+  assert(cf_n() == 2 && cf_fixada("teste") && cf_fixada("conta:conta:teste"));
+  assert(cf_pasta(0) == col_folder(0) && cf_pasta(1) == col_folder(1));
+  char pinId[CF_ID_MAX], chave[sizeof CF_PREFIXO - 1 + CF_ID_MAX];
+  assert(cf_pin_id_pasta(cf_pasta(1), pinId, sizeof pinId));
+  assert(!strcmp(pinId, "conta:conta:teste"));
+  assert(cf_chave_pasta(cf_pasta(1), chave, sizeof chave));
+  assert(!strcmp(chave, "colpin_conta:conta:teste"));
+  const char *rawId;
+  int ehKit;
+  cf_decodificar_pin_id(pinId, &rawId, &ehKit);
+  assert(!ehKit && !strcmp(rawId, "conta:teste"));
+  assert(!cf_alternar(cf_pasta(1)) && cf_n() == 1 && cf_fixada("teste"));
 }
 
 static pid_t pausarImportacao(void) {
@@ -1294,10 +1401,14 @@ static void *consultarFixadas(void *arg) {
   atomic_store(&consultar, 1);
   while (atomic_load(&consultar) == 1) {
     for (int j = 0, n = cf_n(); j < n; j++) {
-      char id[sizeof copia.id];
-      if (!cf_id(j, id, sizeof id)) continue;
-      if (!col_copiar_pasta(id, &copia, fontes)) continue;
+      char pinId[CF_ID_MAX];
+      const char *id;
+      int ehKit;
+      if (!cf_id(j, pinId, sizeof pinId)) continue;
+      cf_decodificar_pin_id(pinId, &id, &ehKit);
+      if (!col_copiar_pasta_origem(id, ehKit, &copia, fontes)) continue;
       assert(!strcmp(copia.id, id));
+      assert(cf_pasta_de_kit(&copia) == ehKit);
     }
   }
   return NULL;
@@ -1412,6 +1523,8 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "refixar-kit-removido")) refixarKitAntigo(0);
   else if (argc == 2 && !strcmp(argv[1], "refixar-kit-trocado")) refixarKitAntigo(1);
   else if (argc == 2 && !strcmp(argv[1], "fixar-pasta-da-conta")) fixarPastaDaConta();
+  else if (argc == 2 && !strcmp(argv[1], "fixar-pastas-com-mesmo-id")) fixarPastasComMesmoId();
+  else if (argc == 2 && !strcmp(argv[1], "escapar-prefixo-conta")) escaparPrefixoConta();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-inicio")) limparTemporarioOrfao(1);
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-gravacao")) limparTemporarioOrfao(0);

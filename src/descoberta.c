@@ -1679,6 +1679,14 @@ static int lerCatalogoHome(const char *base, const char *tipo, const char *id,
 __attribute__((weak)) int cf_n(void) { return 0; }
 __attribute__((weak)) int cf_id(int i, char *dst, unsigned tam) { (void)i; if (dst && tam) dst[0] = 0; return 0; }
 __attribute__((weak)) int cf_fixada(const char *pastaId) { (void)pastaId; return 0; }
+__attribute__((weak)) void cf_decodificar_pin_id(const char *pinId, const char **idOut, int *ehKitOut) {
+  *idOut = pinId;
+  *ehKitOut = 0;
+}
+__attribute__((weak)) int col_copiar_pasta_origem(const char *id, int deKit, ColFolder *dst, ColSource *fontes) {
+  (void)id; (void)deKit; (void)dst; (void)fontes;
+  return 0;
+}
 // A fonte de uma colecao carrega `genre` quando a pasta aponta para UM dos
 // generos do catalogo. cf_itens() devolve 0 para ela (nunca apresenta outro
 // genero como se fosse o da pasta) e a Home mostrava o card da pasta; a
@@ -1699,7 +1707,7 @@ __attribute__((weak)) int cf_fixada(const char *pastaId) { (void)pastaId; return
 // static: montar() roda num fio so; o buffer soma ~1 MB e nao vai pra pilha.
 // `novas`/`nNovas`/`novosItens` sao as fileiras do lote que montar() acabou
 // de buscar (a janela sem genero sai da mesma remessa, nao da volta anterior).
-// `pasta` e uma COPIA (col_copiar_pasta): a rede leva segundos e o sync pode
+// `pasta` e uma COPIA (col_copiar_pasta_origem): a rede leva segundos e o sync pode
 // refazer as pastas no meio. `mortas` sao as bases que ja calaram nesta volta:
 // uma base fora do ar custa UM timeout de 8 s por montagem, nao um por pasta.
 #define COLPIN_MORTAS 8
@@ -5724,7 +5732,7 @@ static void *montar(void *u) {
       // aqui, depois dos catalogos e do alimento do destaque, porque as fontes
       // sem genero da pasta leem as janelas que o laco acabou de publicar em
       // fil[]/lote — e nao as da tela, que ainda sao as da volta anterior.
-      // A pasta vai COPIADA sob a trava (col_copiar_pasta) antes da rede; troca
+      // A pasta vai COPIADA sob a trava antes da rede; troca
       // de perfil no meio condena a volta (CONDENADA) e nada disto publica.
       // Fileira escondida pela pessoa nao faz pedido nenhum.
       { int ncf = cf_n(), nMortas = 0;
@@ -5734,11 +5742,13 @@ static void *montar(void *u) {
         static ColFolder copia;
         for (int cf = 0; cf < ncf && nFil < CAT_FIL_MAX; cf++) {
           ColFolder *pasta = &copia;
-          char id[sizeof copia.id], chave[sizeof CF_PREFIXO + sizeof copia.id];
-          int got;
-          if (!cf_id(cf, id, sizeof id)) continue;
-          if (!col_copiar_pasta(id, &copia, fontesCopia)) continue;
-          snprintf(chave, sizeof chave, "%s%s", CF_PREFIXO, copia.id);
+          char pinId[CF_ID_MAX], chave[sizeof CF_PREFIXO - 1 + CF_ID_MAX];
+          const char *rawId;
+          int ehKit, got;
+          if (!cf_id(cf, pinId, sizeof pinId)) continue;
+          cf_decodificar_pin_id(pinId, &rawId, &ehKit);
+          if (!col_copiar_pasta_origem(rawId, ehKit, &copia, fontesCopia)) continue;
+          snprintf(chave, sizeof chave, CF_PREFIXO "%s", pinId);
           if (fil_oculta(chave)) continue;
           got = colpinItens(pasta, uni, DESC_ITENS_POR_FILEIRA, fil, nFil, lote,
                             mortas, &nMortas);
@@ -5749,7 +5759,7 @@ static void *montar(void *u) {
           if (got <= 0) break;
           CatFileira *f = &fil[nFil++];
           memset(f, 0, sizeof *f);
-          snprintf(f->chave,  sizeof f->chave,  "%s%s", CF_PREFIXO, pasta->id);
+          snprintf(f->chave,  sizeof f->chave,  "%s", chave);
           snprintf(f->titulo, sizeof f->titulo, "%s", pasta->title);
           memcpy(lote + n, uni, sizeof(CatItem) * (size_t)got);
           f->ini = n; f->n = got;
