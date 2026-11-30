@@ -59,6 +59,7 @@
 #include "idiomaauto.h"
 #include "linguas.h"
 #include "addons.h"
+#include "celbotao.h"
 #include "plugins.h"
 #include "gfx.h"
 #include "escala.h"
@@ -124,6 +125,7 @@ static void navigationRange(float,float,float,float,float,float,PonteiroFn,Ponte
 #define ponteiro_alvo_faixa navigationRange
 #define ponteiro_alvo navigationTarget
 #include "addonsui.h"
+#include "aiostreamsui.h"
 #include "pluginsui.h"
 #include <math.h>
 #include <time.h>
@@ -131,6 +133,7 @@ static void navigationRange(float,float,float,float,float,float,PonteiroFn,Ponte
 #include "artehero.h"
 #include "jellyfin.h"
 #include "plex.h"
+#include "servidores.h"
 #include "srvsetup.h"
 #include "vertudo.h"
 #include "artereserva.h"
@@ -2821,6 +2824,11 @@ static int limita(int op, int v);
 // 2.1: sessao de edicao dos ajustes de OUTRO perfil (ver ajustes_edicao_iniciar).
 static int edPerfil;
 static int edSalvo[AJ_N];   // os valores do perfil ativo enquanto valor[] e do outro
+// Heranca do principal em valor[]: o arquivo do perfil continua com os valores
+// proprios em herdadoBase; so uma troca explicita daquela chave retira a mascara.
+static int herdPerfil = -1;
+static char herdado[AJ_N];
+static int herdadoBase[AJ_N];
 // Durante a edicao, mudar ajuste nao e mudanca do perfil ativo: nada vai para a
 // pendencia dele (gravar() marca a do perfil editado).
 static void protegerLocais(void) { if (!edPerfil) sync_proteger_ajustes_locais(); }
@@ -3745,7 +3753,11 @@ int ajustes_personalizacao_do_principal(void) { return lig(AJ_AJUSTES_DO_PRINCIP
 // sao lidos do disco (ou do valor[] quando o principal e o ativo e a memoria
 // e a verdade). Ler o valor[] global aqui sem esse cuidado devolvia o padrao
 // recem-posto por ajustes_perfil_padrao e a heranca nunca acontecia.
-static void ajustes_complementar_do_principal(int perfil, int *v, char *tem) {
+static int ajHerdaChaveLocal(int i) {
+  return i != AJ_AJUSTES_DO_PRINCIPAL && dePerfil(i) && somenteDesteAparelho(i);
+}
+static void ajustes_complementar_do_principal_marcar(int perfil, int *v, char *tem,
+                                                     char *herdado, int *base) {
   int pri[AJ_N], i;
   char ptem[AJ_N];
   if (perfil <= 0 || perfil == perfis_principal()) return;
@@ -3755,9 +3767,42 @@ static void ajustes_complementar_do_principal(int perfil, int *v, char *tem) {
     memcpy(pri, valor, sizeof pri);
     memset(ptem, 1, sizeof ptem);
   } else if (!perfilLerVetor(perfis_principal(), pri, ptem)) return;
-  if (!ptem[AJ_AJUSTES_DO_PRINCIPAL] || pri[AJ_AJUSTES_DO_PRINCIPAL] != 0) return;
+  { int priLig = ptem[AJ_AJUSTES_DO_PRINCIPAL] && pri[AJ_AJUSTES_DO_PRINCIPAL] == 0;
+    int secLig = tem[AJ_AJUSTES_DO_PRINCIPAL] && v[AJ_AJUSTES_DO_PRINCIPAL] == 0;
+    if (!priLig && !secLig) return; }
+  for (i = 0; i < AJ_N; i++) {
+    if (!ajHerdaChaveLocal(i)) continue;
+    if (herdado && !herdado[i]) { herdado[i] = 1; if (base) base[i] = v[i]; }
+    v[i] = pri[i]; tem[i] = 1;
+  }
+}
+static void ajustes_complementar_do_principal(int perfil, int *v, char *tem) {
+  ajustes_complementar_do_principal_marcar(perfil, v, tem, NULL, NULL);
+}
+static void ajustes_heranca_aplicar_ativo(void) {
+  int hv[AJ_N], hb[AJ_N], i;
+  char htem[AJ_N], hm[AJ_N];
+  int perfil = perfis_ativo();
+  if (perfil <= 0 || perfil == perfis_principal() || valor[AJ_AJUSTES_DO_PRINCIPAL] != 0) return;
+  memcpy(hv, valor, sizeof hv);
+  memset(htem, 1, sizeof htem);
+  memset(hm, 0, sizeof hm);
+  memset(hb, 0, sizeof hb);
+  ajustes_complementar_do_principal_marcar(perfil, hv, htem, hm, hb);
+  herdPerfil = perfil;
+  for (i = 0; i < AJ_N; i++) {
+    if (!hm[i]) continue;
+    if (!herdado[i]) herdadoBase[i] = valor[i];
+    herdado[i] = 1;
+    valor[i] = hv[i];
+  }
+}
+static void ajustes_heranca_restaurar_base(void) {
+  int i;
   for (i = 0; i < AJ_N; i++)
-    if (dePerfil(i) && somenteDesteAparelho(i) && !tem[i]) { v[i] = pri[i]; tem[i] = 1; }
+    if (herdado[i]) valor[i] = herdadoBase[i];
+  memset(herdado, 0, sizeof herdado);
+  memset(herdadoBase, 0, sizeof herdadoBase);
 }
 int ajustes_foco_acento(void) { return lig(AJ_FOCO_ACENTO); }
 float ajustes_vidro_opacidade(void) {
@@ -5498,17 +5543,7 @@ void ajustes_provedores_abrir_sessao(void) {
   ajFalhaEspelhar();
   ajSombra[AJ_PROVEDORES_ESCOPO] = valor[AJ_PROVEDORES_ESCOPO];
 }
-static pthread_t adFio;
-static int adFioVivo;
-static _Atomic int adTeste;             // 0 nunca/livre, 1 testando, 2 pronto, 3 fio terminou
-static int adTesteOk;
-static int adTesteServico = DEBRID_AD;
-static char adTesteMsg[64], adTesteData[16];
-static DebridContexto adTesteContexto;
-static uint64_t adTesteSessao;
-static unsigned adTesteBusca;
-static int adTesteEscopo = -1;
-static uint32_t adTesteGeracao = 1, adTesteGen = 0;
+static void debTesteResetar(int servico);
 static int debTesteServico(int op) {
   return op == AJ_DEBRID_RD_TESTAR ? DEBRID_RD : op == AJ_DEBRID_TB_TESTAR ? DEBRID_TB
        : op == AJ_DEBRID_PM_TESTAR ? DEBRID_PM : op == AJ_DEBRID_AD_TESTAR ? DEBRID_AD : -1;
@@ -5542,13 +5577,49 @@ int ajustes_definir_provedores_compartilhados(int compartilhados) {
   }
   if (!dados_gravar(escopo, novo ? "1\n" : "0\n")) return 0;
   valor[AJ_PROVEDORES_ESCOPO] = novo;
-  adTesteGeracao++;
-  if (!adFioVivo) atomic_store_explicit(&adTeste, 0, memory_order_release);
+  for (int s = 0; s < DEBRID_N; s++) debTesteResetar(s);
   debCarregar();
   if (ajustes_provedores_arquivo(privado, sizeof privado, "fontefalha")) fontefalha_arquivo(privado);
   ajFalhaEspelhar();
   ajSombra[AJ_PROVEDORES_ESCOPO] = novo;
   return 1;
+}
+typedef struct {
+  pthread_t fio;
+  int fioVivo;
+  _Atomic int est; // 0 nunca/livre, 1 testando, 2 pronto, 3 fio terminou
+  int ok, servico;
+  char msg[64], data[16];
+  DebridContexto ctx;
+  uint64_t sessao;
+  int escopo;
+  uint32_t chaveMarca;
+} DebTesteSlot;
+static DebTesteSlot debTesteSlot[DEBRID_N];
+static uint32_t debChaveMarca(const char *s) {
+  uint32_t h = 2166136261u;
+  const unsigned char *p = (const unsigned char *)(s ? s : "");
+  while (*p) { h ^= *p++; h *= 16777619u; }
+  return h;
+}
+static int adTestePertence(DebTesteSlot *sl) {
+  DebridContexto atual;
+  uint32_t marca;
+  int pertence;
+  if (!sl || sl->servico < 0 || sl->servico >= DEBRID_N) return 0;
+  debrid_contexto_capturar(&atual);
+  marca = debChaveMarca(atual.chave[sl->servico]);
+  pertence = atual.sessao == sl->sessao && sl->escopo == valor[AJ_PROVEDORES_ESCOPO] &&
+             marca == sl->chaveMarca;
+  memset(&atual, 0, sizeof atual);
+  return pertence;
+}
+static void debTesteResetar(int servico) {
+  if (servico < 0 || servico >= DEBRID_N) return;
+  DebTesteSlot *sl = &debTesteSlot[servico];
+  if (sl->fioVivo) return;
+  sl->ok = 0; sl->msg[0] = 0; sl->data[0] = 0;
+  atomic_store_explicit(&sl->est, 0, memory_order_release);
 }
 static void debDefinir(int op, const char *txt) {
   DebridConta conta;
@@ -5561,9 +5632,9 @@ static void debDefinir(int op, const char *txt) {
   if (debGravarEm(nome, &conta)) {
     snprintf(debLocal[i], sizeof debLocal[i], "%s", nova);
     debrid_aplicar_chaves_locais(&conta);
-    adTesteGeracao++;
-    if (!adFioVivo) atomic_store_explicit(&adTeste, 0, memory_order_release);
-  } else uxNotificar("Não foi possível agora. Tente novamente.");
+    debTesteResetar(debServicoDeOp(op));
+    uxNotificar(nova[0] ? i18n("Chave local salva nesta TV.") : i18n("Chave local removida desta TV."));
+  } else uxNotificar(i18n("Não foi possível agora. Tente novamente."));
   memset(&conta, 0, sizeof conta); memset(nova, 0, sizeof nova);
 }
 int ajustes_debrid_celular(const char *servico, const char *chave) {
@@ -5581,8 +5652,7 @@ int ajustes_debrid_celular(const char *servico, const char *chave) {
   if (!debGravarEm(nome, &conta)) { memset(&conta, 0, sizeof conta); memset(nova, 0, sizeof nova); return 0; }
   snprintf(debLocal[i], sizeof debLocal[i], "%s", nova);
   debrid_aplicar_chaves_locais(&conta);
-  adTesteGeracao++;
-  if (!adFioVivo) atomic_store_explicit(&adTeste, 0, memory_order_release);
+  { int sv = debrid_servico_por_nome(DEB_SERV[i]); debTesteResetar(sv); }
   memset(&conta, 0, sizeof conta); memset(nova, 0, sizeof nova);
   return 1;
 }
@@ -5592,18 +5662,15 @@ static const char *debValor(int op) {
   const char *serv;
   if (i < 0) return "";
   serv = DEB_SERV[i];
-  if (dserv >= 0 && debrid_origem(serv) > 0 && dserv == adTesteServico) {
-    int e = atomic_load_explicit(&adTeste, memory_order_acquire);
+  if (dserv >= 0 && debrid_origem(serv) > 0) {
+    DebTesteSlot *sl = &debTesteSlot[dserv];
+    int e = atomic_load_explicit(&sl->est, memory_order_acquire);
     if (e == 1 || e == 3) return i18n("Testando…");
     if (e == 2) {
-      DebridContexto atual;
-      debrid_contexto_capturar(&atual);
-      int pertence = atual.sessao == adTesteSessao && atual.busca == adTesteBusca &&
-                     adTesteEscopo == valor[AJ_PROVEDORES_ESCOPO] && adTesteGen == adTesteGeracao;
-      memset(&atual, 0, sizeof atual);
+      int pertence = adTestePertence(sl);
       if (pertence) {
-        if (adTesteOk && adTesteData[0]) { snprintf(buf, sizeof buf, i18n("premium até %s"), adTesteData); return buf; }
-        return i18n(adTesteMsg);
+        if (sl->ok && sl->data[0]) { snprintf(buf, sizeof buf, i18n("premium até %s"), sl->data); return buf; }
+        return i18n(sl->msg);
       }
     }
   }
@@ -5615,68 +5682,68 @@ static const char *debValor(int op) {
   }
 }
 
-// "TESTAR CHAVE DO ALLDEBRID": um GET v4/user, que espera a rede; fio proprio
-// como o teste do P2P para a TV nao parar de desenhar.
+// Teste de conta Debrid isolado por provedor em fio proprio.
 static void *adTesteFio(void *u) {
+  DebTesteSlot *sl = (DebTesteSlot *)u;
   char m[64], d[16];
-  (void)u;
-  debrid_contexto_entrar(&adTesteContexto);
-  adTesteOk = debrid_testar_conta(adTesteServico, m, sizeof m, d, sizeof d);
+  debrid_contexto_entrar(&sl->ctx);
+  sl->ok = debrid_testar_conta(sl->servico, m, sizeof m, d, sizeof d);
   debrid_contexto_sair();
-  snprintf(adTesteData, sizeof adTesteData, "%s", d);
-  snprintf(adTesteMsg, sizeof adTesteMsg, "%s", m);
-  atomic_store_explicit(&adTeste, 3, memory_order_release);
+  snprintf(sl->data, sizeof sl->data, "%s", d);
+  snprintf(sl->msg, sizeof sl->msg, "%s", m);
+  atomic_store_explicit(&sl->est, 3, memory_order_release);
   return NULL;
 }
 static void adTesteIniciar(int servico) {
-  if (adFioVivo) return;
-  adTesteServico = servico;
-  debrid_contexto_capturar(&adTesteContexto);
-  adTesteSessao = adTesteContexto.sessao;
-  adTesteBusca = adTesteContexto.busca;
-  adTesteEscopo = valor[AJ_PROVEDORES_ESCOPO];
-  adTesteGen = adTesteGeracao;
-  adTesteOk = 0; adTesteMsg[0] = adTesteData[0] = 0;
-  atomic_store_explicit(&adTeste, 1, memory_order_release);
-  if (pthread_create(&adFio, NULL, adTesteFio, NULL) != 0) {
-    snprintf(adTesteMsg, sizeof adTesteMsg, "sem resposta do servidor");
-    adTesteOk = 0;
-    atomic_store_explicit(&adTeste, 2, memory_order_release);
+  if (servico < 0 || servico >= DEBRID_N) return;
+  DebTesteSlot *sl = &debTesteSlot[servico];
+  if (sl->fioVivo) return;
+  sl->servico = servico;
+  debrid_contexto_capturar(&sl->ctx);
+  sl->sessao = sl->ctx.sessao;
+  sl->escopo = valor[AJ_PROVEDORES_ESCOPO];
+  sl->chaveMarca = debChaveMarca(sl->ctx.chave[servico]);
+  sl->ok = 0; sl->msg[0] = sl->data[0] = 0;
+  atomic_store_explicit(&sl->est, 1, memory_order_release);
+  if (pthread_create(&sl->fio, NULL, adTesteFio, sl) != 0) {
+    snprintf(sl->msg, sizeof sl->msg, "sem resposta do servidor");
+    sl->ok = 0;
+    atomic_store_explicit(&sl->est, 2, memory_order_release);
     return;
   }
-  adFioVivo = 1;
+  sl->fioVivo = 1;
 }
 static void adTesteRecolher(void) {
-  if (adFioVivo && atomic_load_explicit(&adTeste, memory_order_acquire) == 3) {
-    DebridContexto atual;
-    pthread_join(adFio, NULL);
-    adFioVivo = 0;
-    debrid_contexto_capturar(&atual);
-    int pertence = atual.sessao == adTesteContexto.sessao && atual.busca == adTesteContexto.busca &&
-                   adTesteEscopo == valor[AJ_PROVEDORES_ESCOPO] && adTesteGen == adTesteGeracao;
-    memset(&atual, 0, sizeof atual); memset(&adTesteContexto, 0, sizeof adTesteContexto);
-    if (!pertence) { adTesteOk = 0; adTesteMsg[0] = adTesteData[0] = 0; }
-    atomic_store_explicit(&adTeste, pertence ? 2 : 0, memory_order_release);
+  for (int s = 0; s < DEBRID_N; s++) {
+    DebTesteSlot *sl = &debTesteSlot[s];
+    if (sl->fioVivo && atomic_load_explicit(&sl->est, memory_order_acquire) == 3) {
+      int pertence;
+      pthread_join(sl->fio, NULL);
+      sl->fioVivo = 0;
+      pertence = adTestePertence(sl);
+      memset(&sl->ctx, 0, sizeof sl->ctx);
+      if (!pertence) { sl->ok = 0; sl->msg[0] = sl->data[0] = 0; }
+      atomic_store_explicit(&sl->est, pertence ? 2 : 0, memory_order_release);
+    }
   }
 }
-// O texto vem de debrid_testar_alldebrid como CHAVE de i18n (frases fixas,
-// listadas em idioma_tab.h); a de "premium até %s" leva a data a parte.
 static const char *adTesteTexto(int servico) {
   static char buf[128];
-  int e = atomic_load_explicit(&adTeste, memory_order_acquire);
+  if (servico < 0 || servico >= DEBRID_N) return "";
+  DebTesteSlot *sl = &debTesteSlot[servico];
+  int e = atomic_load_explicit(&sl->est, memory_order_acquire);
   if (e == 2) {
-    DebridContexto atual;
-    debrid_contexto_capturar(&atual);
-    int pertence = atual.sessao == adTesteSessao && atual.busca == adTesteBusca &&
-                   adTesteEscopo == valor[AJ_PROVEDORES_ESCOPO] && adTesteGen == adTesteGeracao;
-    memset(&atual, 0, sizeof atual);
+    int pertence = adTestePertence(sl);
     if (!pertence) {
-      adTesteOk = 0; adTesteMsg[0] = adTesteData[0] = 0;
-      atomic_store_explicit(&adTeste, 0, memory_order_release);
+      sl->ok = 0; sl->msg[0] = sl->data[0] = 0;
+      atomic_store_explicit(&sl->est, 0, memory_order_release);
       e = 0;
     }
   }
-  if (e == 0 || servico != adTesteServico) return debrid_origem(debrid_servico_id(servico)) ? i18n("OK testa") : i18n("informe a chave primeiro");
+  if (e == 0) {
+    if (!lig(AJ_DEBRID_LIGADO)) return i18n("Debrid desligado nesta TV");
+    return debrid_origem(debrid_servico_id(servico)) ? i18n("OK testa") : i18n("informe a chave primeiro");
+  }
   if (e == 1 || e == 3) return i18n("Testando…");
   {
     // TorBox: the test also names the plan read from user/me (owner 26/11/2026).
@@ -5684,11 +5751,105 @@ static const char *adTesteTexto(int servico) {
     int p = servico == DEBRID_TB ? debrid_tb_plano() : -1;
     const char *nome = p >= 0 && p < 4 ? PLANOS[p] : NULL;
     char base[96];   // the longest translated result is 62 bytes (el)
-    if (adTesteOk && adTesteData[0]) snprintf(base, sizeof base, i18n("premium até %s"), adTesteData);
-    else snprintf(base, sizeof base, "%s", i18n(adTesteMsg));
+    if (sl->ok && sl->data[0]) snprintf(base, sizeof base, i18n("premium até %s"), sl->data);
+    else snprintf(base, sizeof base, "%s", i18n(sl->msg));
     if (nome) snprintf(buf, sizeof buf, "%s · %s", nome, base);
     else snprintf(buf, sizeof buf, "%s", base);
     return buf;
+  }
+}
+
+// Folha do provedor Debrid: Conectar por QR (pre-selecionado), Digitar na TV,
+// Testar agora (slot isolado) e Remover chave local (2-OK).
+static int debFolhaOp;
+static int debFolhaFoco;
+static int debRemoverArmado;
+static int debFolhaQRSomente;
+static NvPerfilSessao debFolhaSessao;
+static const char *debOpNome(int op) {
+  switch (op) {
+    case AJ_DEBRID_RD: return "Real-Debrid";
+    case AJ_DEBRID_TB: return "TorBox";
+    case AJ_DEBRID_PM: return "Premiumize";
+    case AJ_DEBRID_AD: return "AllDebrid";
+    default: return "Debrid";
+  }
+}
+static const char *debQrTitulo(int op) {
+  switch (op) {
+    case AJ_DEBRID_RD: return "Chave do Real-Debrid";
+    case AJ_DEBRID_TB: return "Chave do TorBox";
+    case AJ_DEBRID_PM: return "Chave do Premiumize";
+    case AJ_DEBRID_AD: return "Chave do AllDebrid";
+    default: return "Chave";
+  }
+}
+static const char *debOpUrlDica(int op) {
+  switch (op) {
+    case AJ_DEBRID_RD: return "Sua chave em real-debrid.com/apitoken.";
+    case AJ_DEBRID_TB: return "Sua chave em torbox.app/settings.";
+    case AJ_DEBRID_PM: return "Sua chave em premiumize.me/account.";
+    case AJ_DEBRID_AD: return "Sua chave de API em alldebrid.com/apikeys.";
+    default: return "";
+  }
+}
+static int debTemLocal(int op) {
+  int i = debIdx(op);
+  return i >= 0 && debLocal[i][0] != 0;
+}
+static int debFolhaItensN(void) { return debTemLocal(debFolhaOp) ? 4 : 3; }
+static void debFolhaAbrir(int op) {
+  if (debIdx(op) < 0) return;
+  debFolhaOp = op; debFolhaFoco = 0; debRemoverArmado = 0;
+  debFolhaSessao = nv_perfil_sessao_ler();
+  celb_fechar_dono(CELB_ADDON);
+}
+static void debFolhaFechar(void) {
+  celb_fechar_dono(CELB_ADDON);
+  debFolhaOp = 0; debFolhaFoco = 0; debRemoverArmado = 0;
+}
+static void debPontFocar(int a, int b) { (void)b; if (a >= 0 && a < debFolhaItensN()) debFolhaFoco = a; }
+static void debPontFechar(int a, int b) { (void)a; (void)b; debFolhaFechar(); }
+static void debFolhaExecutar(int item) {
+  if (!debFolhaOp || !nv_perfil_sessao_atual(debFolhaSessao)) { debFolhaFechar(); return; }
+  if (item != 3) debRemoverArmado = 0;
+  if (item == 0) {
+    if (celb_embutido(CELB_ADDON)) { celb_fechar_dono(CELB_ADDON); return; }
+    if (!celb_abrir_embutido(CELB_ADDON, debQrTitulo(debFolhaOp)))
+      uxNotificar("QR indisponível nesta plataforma; use Digitar na TV.");
+    return;
+  }
+  if (item == 1) {
+    celb_fechar_dono(CELB_ADDON);
+    stCampo = debFolhaOp;
+    teclado_contexto(debOpNome(debFolhaOp));
+    teclado_abrir_com(debQrTitulo(debFolhaOp), debOpUrlDica(debFolhaOp), 199, DEB_ALFA, NULL);
+    return;
+  }
+  if (item == 2) {
+    celb_fechar_dono(CELB_ADDON);
+    adTesteIniciar(debServicoDeOp(debFolhaOp));
+    return;
+  }
+  if (item == 3) {
+    if (!debTemLocal(debFolhaOp)) return;
+    celb_fechar_dono(CELB_ADDON);
+    if (debRemoverArmado != debFolhaOp) { debRemoverArmado = debFolhaOp; return; }
+    debRemoverArmado = 0;
+    debDefinir(debFolhaOp, "");
+    if (debFolhaFoco >= debFolhaItensN()) debFolhaFoco = debFolhaItensN() - 1;
+  }
+}
+static void debFolhaEvento(SDL_Keycode k) {
+  if (!nv_perfil_sessao_atual(debFolhaSessao)) { debFolhaFechar(); return; }
+  if (debFolhaQRSomente && celb_embutido(CELB_ADDON) &&
+      (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) return;
+  if (k == SDLK_UP) { debRemoverArmado = 0; if (debFolhaFoco > 0) debFolhaFoco--; return; }
+  if (k == SDLK_DOWN) { debRemoverArmado = 0; if (debFolhaFoco + 1 < debFolhaItensN()) debFolhaFoco++; return; }
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) { debFolhaExecutar(debFolhaFoco); return; }
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_LEFT) {
+    if (celb_embutido(CELB_ADDON)) { celb_fechar_dono(CELB_ADDON); return; }
+    debFolhaFechar();
   }
 }
 
@@ -7501,6 +7662,8 @@ static int dePerfil(int i) {
 void ajustes_perfil_padrao(void) {
   int i;
   for (i = 0; i < AJ_N; i++) if (dePerfil(i)) valor[i] = valorPadrao[i];
+  if (perfis_ativo() == herdPerfil)
+    for (i = 0; i < AJ_N; i++) if (herdado[i]) herdadoBase[i] = valorPadrao[i];
   bibliotecaFonteEscolhida = 0;
   aplicarIdioma(AJ_LEG_LINGUA); aplicarIdioma(AJ_LEG_LINGUA2);
   aplicarIdioma(AJ_AUD_LINGUA); aplicarIdioma(AJ_AUD_LINGUA2);
@@ -7525,9 +7688,10 @@ static int perfilGravarVetor(int perfil, const int *v) {
   free(anterior);
   p = (size_t)snprintf(buf, sizeof buf, "bibliotecaFonteEscolhidaLocal %d\n", fonteEscolhida);
   for (i = 0; i < AJ_N; i++) {
-    int k;
+    int k, val;
     if (!dePerfil(i)) continue;
-    k = snprintf(buf + p, sizeof buf - p, "%s %d\n", CHAVE[i], v[i]);
+    val = perfil == herdPerfil && herdado[i] ? herdadoBase[i] : v[i];
+    k = snprintf(buf + p, sizeof buf - p, "%s %d\n", CHAVE[i], val);
     if (k < 0 || (size_t)k >= sizeof buf - p) return 0;
     p += (size_t)k;
   }
@@ -7586,13 +7750,19 @@ void ajustes_perfil_guardar(int perfil) {
 
 int ajustes_perfil_restaurar(int perfil) {
   int v[AJ_N], i, mudou = 0;
-  char tem[AJ_N];
+  char tem[AJ_N], hm[AJ_N];
+  int hb[AJ_N];
   if (perfil <= 0) return 0;
   // As listas e a regex do auto-play (#202) seguem o perfil do mesmo jeito.
   fonteregra_perfil_restaurar(perfil);
   memcpy(v, valor, sizeof v);
   int existe = perfilLerVetor(perfil, v, tem);
-  ajustes_complementar_do_principal(perfil, v, tem);
+  memset(hm, 0, sizeof hm);
+  memset(hb, 0, sizeof hb);
+  ajustes_complementar_do_principal_marcar(perfil, v, tem, hm, hb);
+  herdPerfil = perfil;
+  memcpy(herdado, hm, sizeof herdado);
+  memcpy(herdadoBase, hb, sizeof herdadoBase);
   if (!tem[AJ_MENU_TOPO]) { v[AJ_MENU_TOPO] = 0; tem[AJ_MENU_TOPO] = 1; }
   if (!tem[AJ_DET_TOPO]) { v[AJ_DET_TOPO] = 0; tem[AJ_DET_TOPO] = 1; }
   if (!tem[AJ_ABAS_ESTILO]) { v[AJ_ABAS_ESTILO] = 0; tem[AJ_ABAS_ESTILO] = 1; }
@@ -7772,7 +7942,10 @@ int ajustes_copiar_perfil(int origem, int destino) {
 }
 
 int ajustes_restaurar_padrao_perfil(int perfil) {
+  int i;
   if (perfil <= 0 || edPerfil) return -1;
+  if (perfil == perfis_ativo() && perfil == herdPerfil)
+    for (i = 0; i < AJ_N; i++) if (herdado[i]) herdadoBase[i] = valorPadrao[i];
   return levarParaPerfil(valorPadrao, NULL, perfil);
 }
 
@@ -8022,6 +8195,9 @@ static int foraDestaPlataforma(int op) {
   if (op >= AJ_FALHA_RD_LIMITE && op <= AJ_FALHA_AD_LIMITE) return 1;
   // Only the shared parent appears in the category; these editors are its children.
   if (op == AJ_FILTRO_TAM_MAX || op == AJ_FILTRO_GRUPOS) return 1;
+  // Provider test actions run inside each provider's Debrid sheet.
+  if (op == AJ_DEBRID_RD_TESTAR || op == AJ_DEBRID_TB_TESTAR ||
+      op == AJ_DEBRID_PM_TESTAR || op == AJ_DEBRID_AD_TESTAR) return 1;
 #ifndef NV_TOUCH_UI
   if (op == AJ_INTERFACE_MODO) return 1;
 #endif
@@ -8276,6 +8452,7 @@ int ajustes_iniciar(void) {
 }
 static int fileirasBusca;  // network cycle owed; run once when Settings closes
 void ajustes_encerrar(void) {
+  debFolhaFechar();
 #ifndef NV_ANDROID
   // A later Settings editor must not inherit a cancelled font-URL prompt.
   ajFonteUrlOp = 0;
@@ -8322,6 +8499,7 @@ static const char *rotuloNovo(int op) {
     case AJ_JF_ENTRAR: return "Jellyfin";
     case AJ_EM_ENTRAR: return "Emby";
     case AJ_PX_ENTRAR: return "Plex";
+    case AJ_DEBRID_LIGADO: return "Usar Debrid";
     case AJ_DEBRID_RD: return "Real-Debrid";
     case AJ_DEBRID_TB: return "TorBox";
     case AJ_DEBRID_PM: return "Premiumize";
@@ -8432,6 +8610,8 @@ static const char *jfTexto(int op) {
       default: return i18n("Não configurado");
     }
   }
+  if (op == AJ_JF_SAIR)
+    return sairArmado == op ? i18n("OK de novo para sair") : e == JF_EST_CONECTADO ? i18n("Conectado") : "";
   return "";
 }
 static void jfAtivar(int op) {
@@ -8445,7 +8625,7 @@ static void jfAtivar(int op) {
                       120, JF_ALFA_URL, jellyfin_servidor_curto()[0] ? jellyfin_servidor_curto() : NULL);
     return;
   }
-  if (op == AJ_JF_SAIR) { jellyfin_esquecer(); desc_repetir_silencioso(); return; }
+  if (op == AJ_JF_SAIR) { servidores_sair(1); desc_repetir_silencioso(); return; }
   if (op != AJ_JF_ENTRAR) return;
   if (e == JF_EST_QC_CODIGO || e == JF_EST_ENTRANDO) { jellyfin_cancelar_entrada(); return; }
   if (e == JF_EST_CONECTADO) { jellyfin_recarregar_bibliotecas(); vertudo_servidores(NULL); return; }
@@ -8495,6 +8675,8 @@ static const char *emTexto(int op) {
       default: return i18n("Não configurado");
     }
   }
+  if (op == AJ_EM_SAIR)
+    return sairArmado == op ? i18n("OK de novo para sair") : e == JF_EST_CONECTADO ? i18n("Conectado") : "";
   return "";
 }
 static void emAtivar(int op) {
@@ -8508,7 +8690,7 @@ static void emAtivar(int op) {
                       120, JF_ALFA_URL, emby_servidor_curto()[0] ? emby_servidor_curto() : NULL);
     return;
   }
-  if (op == AJ_EM_SAIR) { emby_esquecer(); desc_repetir_silencioso(); return; }
+  if (op == AJ_EM_SAIR) { servidores_sair(2); desc_repetir_silencioso(); return; }
   if (op != AJ_EM_ENTRAR) return;
   if (e == JF_EST_ENTRANDO) { emby_cancelar_entrada(); return; }
   if (e == JF_EST_CONECTADO) { emby_recarregar_bibliotecas(); vertudo_servidores(NULL); return; }
@@ -8581,14 +8763,27 @@ static const char *pxTexto(int op) {
       default: return i18n("Não configurado");
     }
   }
+  if (op == AJ_PX_SAIR)
+    return sairArmado == op ? i18n("OK de novo para sair") : e == PX_EST_CONECTADO ? i18n("Conectado") : "";
   return "";
+}
+// Rotas de Sair / Trocar servidor Plex (fachadas unificadas de servidores.h / srvsetup.h).
+static void ajServidoresSair(int srv) {
+  servidores_sair(srv);
+  desc_repetir_silencioso();
+  if (srv == 1) uxNotificar("Sessão do Jellyfin encerrada.");
+  else if (srv == 2) uxNotificar("Sessão do Emby encerrada.");
+  else if (srv == 0) uxNotificar("Sessão do Plex encerrada.");
+}
+static void ajPlexServidorSelecionar(void) {
+  srvsetup_abrir_servidor(0);
 }
 static void pxAtivar(int op) {
   PxEstado e;
   if (!ajustes_jellyfin_ligado()) return;
   e = plex_estado(NULL, 0);
-  if (op == AJ_PX_SERVIDOR) { plex_proximo_servidor(); return; }
-  if (op == AJ_PX_SAIR) { plex_esquecer(); desc_repetir_silencioso(); return; }
+  if (op == AJ_PX_SERVIDOR) { srvsetup_abrir_servidor(0); return; }
+  if (op == AJ_PX_SAIR) { servidores_sair(0); desc_repetir_silencioso(); return; }
   if (op != AJ_PX_ENTRAR) return;
   if (e == PX_EST_CODIGO || e == PX_EST_ENTRANDO) { plex_cancelar_entrada(); return; }
   if (e == PX_EST_CONECTADO) { plex_recarregar_bibliotecas(); vertudo_servidores(NULL); return; }
@@ -8683,7 +8878,6 @@ static const char *textoLeitura(int op) {
   if (op >= AJ_JF_SERVIDOR && op <= AJ_JF_SAIR) return jfTexto(op);
   if (op >= AJ_EM_SERVIDOR && op <= AJ_EM_SAIR) return emTexto(op);
   if (op >= AJ_PX_ENTRAR && op <= AJ_PX_SAIR) return pxTexto(op);
-  if (op == AJ_P2P_URL) return p2pEndereco[0] ? p2pEndereco : i18n("Não configurado");
   if (op == AJ_CURADORIA_URL) return curadoria_url()[0] ? curadoria_url() : i18n("Não configurado");
   if (op == AJ_KIT_HOME) {
     const char *e = homekit_estado_texto();
@@ -8992,6 +9186,10 @@ static int inativa(int op) {
       return perfil_ajustes_travados(perfis_ativo());
     case AJ_FAROL_LLM_SO_ESTA_TV:
       return perfil_infantil_ativo() || perfil_ajustes_travados(perfis_ativo());
+    case AJ_JF_SERVIDOR: case AJ_JF_ENTRAR: case AJ_JF_SAIR:
+    case AJ_EM_SERVIDOR: case AJ_EM_ENTRAR: case AJ_EM_SAIR:
+    case AJ_PX_ENTRAR: case AJ_PX_SERVIDOR: case AJ_PX_SAIR:
+      return !lig(AJ_JF_LIGADO);
     default: return 0;
   }
 }
@@ -9032,8 +9230,13 @@ static int maisContar(int sec, char *resumo, size_t n) {
 static int uxDepOculta(int op) {
   if (op < 0 || op >= AJ_N) return 0;
   if (!lig(AJ_JF_LIGADO) &&
-      (op == AJ_SRV_GUIADO || op == AJ_JF_ENTRAR || op == AJ_EM_ENTRAR || op == AJ_PX_ENTRAR))
+      (op == AJ_SRV_GUIADO || op == AJ_JF_ENTRAR || op == AJ_EM_ENTRAR || op == AJ_PX_ENTRAR ||
+       op == AJ_JF_SERVIDOR || op == AJ_JF_SAIR || op == AJ_EM_SERVIDOR || op == AJ_EM_SAIR ||
+       op == AJ_PX_SERVIDOR || op == AJ_PX_SAIR))
     return 1;
+  if ((op == AJ_JF_SERVIDOR || op == AJ_JF_SAIR) && !jellyfin_conectado()) return 1;
+  if ((op == AJ_EM_SERVIDOR || op == AJ_EM_SAIR) && !emby_conectado()) return 1;
+  if ((op == AJ_PX_SERVIDOR || op == AJ_PX_SAIR) && !plex_conectado()) return 1;
   if (!lig(AJ_DEBRID_LIGADO) &&
       (op == AJ_PROVEDORES_ESCOPO || op == AJ_DEBRID_RD || op == AJ_DEBRID_TB ||
        op == AJ_DEBRID_PM || op == AJ_DEBRID_AD))
@@ -9244,6 +9447,10 @@ static const char *ajudaOpcaoTv(int op) {
       return extras_mdblist_tem_chave()
         ? "Ative MDBList para mostrar esta nota."
         : "Esta nota vem do MDBList e precisa da chave dele na sua conta Nuvio.";
+    if ((op >= AJ_JF_SERVIDOR && op <= AJ_JF_SAIR) ||
+        (op >= AJ_EM_SERVIDOR && op <= AJ_EM_SAIR) ||
+        (op >= AJ_PX_ENTRAR && op <= AJ_PX_SAIR))
+      return "Ative Servidores pessoais para configurar ou sair do servidor nesta TV.";
     if (op == AJ_ADDON_POSTER)
       return "Sem Pôsteres personalizados ligado o pôster já é o que o addon manda. Escolha um serviço para decidir quem vence.";
     if (op == AJ_ADDON_LOGO)
@@ -9599,7 +9806,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_CASA_AJUDAR: return "Experimental. Este aparelho baixa torrents a pedido de outras TVs com Nuvio na mesma rede e entrega o vídeo a elas. Abre uma porta na rede local: qualquer aparelho da sua rede pode pedir. Um pedido por vez, só com o app aberto.";
     case AJ_JF_LIGADO:
       if (!lig(AJ_JF_LIGADO)) return "Ligando, libera o assistente guiado e a entrada em Jellyfin, Emby e Plex nesta TV e neste perfil.";
-      return "Experimental. Mostra na Home os filmes e séries do seu servidor Jellyfin/Emby/Plex e toca por ele. O token fica só nesta TV e neste perfil; a senha nunca é guardada.";
+      return "Experimental. Mostra na Home e nas buscas os filmes e séries do seu Jellyfin, Emby ou Plex e toca por eles. Os tokens ficam só nesta TV e neste perfil.";
     case AJ_SRV_GUIADO: return "Um assistente guiado conecta Jellyfin, Emby ou Plex passo a passo: escolha o serviço, conecte, entre e selecione as bibliotecas. O token fica só nesta TV e neste perfil.";
     case AJ_DEBRID_LIGADO:
       if (!lig(AJ_DEBRID_LIGADO)) return "Ligando, libera o escopo compartilhado/por perfil e os provedores Real-Debrid, TorBox, Premiumize e AllDebrid.";
@@ -9610,22 +9817,19 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_LEG_ESTILO_LIGADO:
       if (!lig(AJ_LEG_ESTILO_LIGADO)) return "Ligando, libera o estilo da legenda principal: tamanho, fonte, cor, fundo, posição e atraso.";
       return "Aplica o estilo personalizado na legenda principal. Desligado, o estilo continua salvo e o player usa o padrão.";
-    case AJ_EM_SERVIDOR: return "IP e porta do servidor, como 192.168.1.5:8096, ou o endereço com https://";
-    case AJ_EM_ENTRAR: return "Pede usuário e senha do Emby. A senha só vai ao servidor e nunca é guardada; fica só um token nesta TV e neste perfil.";
-    case AJ_EM_SAIR: return "Pede o OK duas vezes. Encerra a sessão no servidor e apaga o token desta TV.";
-    case AJ_PX_ENTRAR: return "Mostra um código de 4 letras: digite em plex.tv/link no celular. Nada é digitado nesta TV; só um token fica aqui.";
-    case AJ_PX_SERVIDOR: return "OK passa para o próximo servidor da sua conta Plex.";
-    case AJ_PX_SAIR: return "Pede o OK duas vezes. Apaga os tokens desta TV; o aparelho continua listado em plex.tv/devices até você remover.";
-    case AJ_JF_SERVIDOR: return "IP e porta do servidor, como 192.168.1.5:8096, ou o endereço com https://";
-    case AJ_JF_ENTRAR: return "Usa o Quick Connect se o servidor permitir: aprove o código em outro app do Jellyfin. Senão, pede usuário e senha.";
-    case AJ_JF_SAIR: return "Pede o OK duas vezes. Encerra a sessão no servidor e apaga o token desta TV.";
-    case AJ_DEBRID_AD: return "Sua chave de API do AllDebrid (alldebrid.com/apikeys). Com ela os torrents das fontes tocam pelo AllDebrid, que precisa de conta premium. Fica só nesta TV, aparece mascarada e vale no lugar da que vier da conta Nuvio.";
-    case AJ_DEBRID_RD_TESTAR: case AJ_DEBRID_TB_TESTAR: case AJ_DEBRID_PM_TESTAR:
-      return "Consulta se a chave vale e se a conta é premium. O resultado fica em cache por cinco minutos.";
-    case AJ_DEBRID_AD_TESTAR: return "Pergunta ao AllDebrid se a chave vale e até quando a conta é premium. Não mostra seu usuário nem e-mail.";
-    case AJ_DEBRID_RD: return "Chave de API do Real-Debrid (real-debrid.com/apitoken). Só precisa se a sua conta Nuvio não a traz. Fica só nesta TV e aparece mascarada.";
-    case AJ_DEBRID_TB: return "Chave de API do TorBox. Só precisa se a sua conta Nuvio não a traz. Fica só nesta TV e aparece mascarada.";
-    case AJ_DEBRID_PM: return "Chave de API do Premiumize. Só precisa se a sua conta Nuvio não a traz. Fica só nesta TV e aparece mascarada.";
+    case AJ_EM_SERVIDOR: return "Abre a configuração guiada do Emby para informar o endereço do servidor.";
+    case AJ_EM_ENTRAR: return "Abre o login guiado do Emby com usuário e senha. A senha só vai ao servidor e nunca é guardada; fica só um token nesta TV e neste perfil.";
+    case AJ_EM_SAIR: return "Pede o OK duas vezes na linha. Encerra a sessão no Emby e apaga o token desta TV.";
+    case AJ_PX_ENTRAR: return "Abre o vínculo guiado do Plex com código de 4 letras em plex.tv/link. Nada é digitado nesta TV; só um token fica aqui.";
+    case AJ_PX_SERVIDOR: return "Alterna entre os servidores da sua conta Plex ou abre a escolha guiada de servidor.";
+    case AJ_PX_SAIR: return "Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.";
+    case AJ_JF_SERVIDOR: return "Abre a configuração guiada do Jellyfin para informar endereço e entrar com Quick Connect ou usuário e senha.";
+    case AJ_JF_ENTRAR: return "Abre a entrada guiada do Jellyfin (Quick Connect quando permitido, ou usuário e senha). A senha nunca é guardada; fica só o token nesta TV.";
+    case AJ_JF_SAIR: return "Pede o OK duas vezes na linha. Encerra a sessão no Jellyfin e apaga o token desta TV.";
+    case AJ_DEBRID_AD: case AJ_DEBRID_RD: case AJ_DEBRID_TB: case AJ_DEBRID_PM:
+      return "Abre a folha do provedor para conectar por QR (já pré-selecionado), digitar a chave na TV, testar a conta agora ou remover a chave local.";
+    case AJ_DEBRID_RD_TESTAR: case AJ_DEBRID_TB_TESTAR: case AJ_DEBRID_PM_TESTAR: case AJ_DEBRID_AD_TESTAR:
+      return "Consulta dentro da folha do provedor se a chave vale e se a conta é premium. O resultado fica isolado por provedor.";
     case AJ_PERFIL_INFANTIL: return "Marca o perfil em uso como infantil. No Assistir Juntos, o servidor só aceita salas com quem a conta já conhece e o chat livre do celular fica desligado. A marca é só deste perfil, nesta TV. Se o perfil tem PIN, pede o PIN para mudar.";
     case AJ_AMIGOS_PERFIS: return "Escolha um perfil para adicionar aos seus amigos.";
     case AJ_PERFIL_PESQ: return "Desligado por padrão. Ligado, outras pessoas do Nuvio podem te achar pelo apelido e ver o que você escolher mostrar: bio, gêneros favoritos, foto e o que assistiu recentemente. Nunca aparecem e-mail, conta, addons nem aparelho. Desligar apaga o perfil do servidor na hora.";
@@ -9648,8 +9852,8 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_VIDRO:
       if (!lig(AJ_VIDRO)) return "Ligando, libera opções de contorno, opacidade, vidro fosco e qualidade de render.";
       return "Painéis, botões e menus viram ilhas translúcidas que deixam a arte aparecer. Desligado, as mesmas ilhas ficam opacas. Só muda o visual; nada muda de lugar.";
-    case AJ_PROVEDORES_ESCOPO: return "Compartilhada usa as mesmas contas de provedores neste aparelho. Separada guarda uma cópia para este perfil. Trocar de opção mantém as duas configurações.";
-    case AJ_AJUSTES_DO_PRINCIPAL: return "Ligado, cada perfil secundário desta conta herda da TV os ajustes locais de personalização que ainda não tiver salvos — o mesmo Hero, fileiras e visual do perfil principal. Desligado, só vale o que já estiver no arquivo do perfil.";
+    case AJ_PROVEDORES_ESCOPO: return "Define onde valem as chaves Debrid locais desta TV, os filtros de fontes e os limites/ordem de failover (não altera chaves da conta Nuvio). Compartilhada divide neste aparelho; Separada guarda uma cópia deste perfil.";
+    case AJ_AJUSTES_DO_PRINCIPAL: return "Ligado, este perfil secundário usa a mesma personalização local do perfil principal e herda ajustes ainda não salvos. Desligado, mantém apenas os ajustes próprios deste perfil.";
     case AJ_ADDONS_PRINCIPAL: return "Os outros perfis desta conta usam os addons do perfil principal. Desligado, cada perfil usa os seus — a não ser que a conta já diga para usar os do principal.";
     case AJ_VIDRO_CONTORNO: return "O contorno das linhas e dos cartões, inclusive o do foco.";
     case AJ_NT_EP: return "Qual nota aparece nos cartões de episódio. Como na linha do título segue os interruptores de Notas (IMDb, Trakt, TMDB). Só nesta TV.";
@@ -9752,7 +9956,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_RESOLUCAO: return "Resolução controla a nitidez; efeitos controlam a velocidade. Automática nunca baixa para 720p. Reinicie após mudar a resolução; o vídeo não muda.";
     case AJ_PERFIL_ATIVO: return "Perfil em uso nesta TV. Trocar de perfil é feito na tela de perfis, ao abrir o app.";
     case AJ_SYNC: return "Estado da última troca de dados com a sua conta: addons, progresso, coleções e preferências.";
-    case AJ_ADDONS: return "Abre a lista de addons da sua conta, para ligar e desligar cada um nesta TV.";
+    case AJ_ADDONS: return "Abre a lista unificada de add-ons da sua conta para ativar/desativar nesta TV, escolher rota de reprodução, isentar filtros VOD, configurar ou sincronizar.";
     case AJ_PLUGINS: return "Scrapers em JavaScript dos repositórios de plugins do Nuvio, como mais uma fonte na lista, ao lado dos add-ons. Os repositórios vêm da sua conta. Desligado por padrão.";
     case AJ_TRAKT: return "Conecta a sua conta do Trakt para marcar o que assistiu e usar a sua lista.";
     case AJ_SIMKL: return "Conecta a sua conta do Simkl, uma alternativa ao Trakt para acompanhar séries.";
@@ -10107,6 +10311,12 @@ static const char *beneficioProprio(int op) {
     case AJ_CACHE_SEEK: return "Guarda o que já baixou para voltar no filme sem esperar.";
     case AJ_MODO_NOITE: return "Diálogo mais claro e explosões mais baixas.";
     case AJ_MIC_BUSCA: return "Busque falando, pelo microfone do controle.";
+    case AJ_ADDONS: return "Lista unificada de add-ons para ativar, configurar ou sincronizar.";
+    case AJ_ADDONS_LIGADO: return "Liga ou desliga os add-ons como fonte nesta TV sem mexer na conta.";
+    case AJ_DEBRID_LIGADO: return "Liga ou desliga o Debrid nesta TV, mantendo suas chaves salvas.";
+    case AJ_PROVEDORES_ESCOPO: return "Onde valem chaves Debrid locais, filtros e limites de failover.";
+    case AJ_DEBRID_RD: case AJ_DEBRID_TB: case AJ_DEBRID_PM: case AJ_DEBRID_AD:
+      return "Pareie por QR, digite a chave na TV, teste ou remova a chave local.";
 #ifdef NV_ANDROID
     case AJ_TECLADO_ANDROID: return "Escolha entre o teclado do app e o do Android.";
 #else
@@ -10767,6 +10977,7 @@ static void riscoFolhaEvento(SDL_Keycode k) {
 static void desenhaRiscoFolha(void);
 static void desenhaFolhaFalha(void);
 static void desenhaFolhaFiltros(void);
+static void desenhaFolhaDebrid(void);
 
 // --- folha "Add-ons permitidos" / "Plugins permitidos" (#202) ----------------
 // Modal dentro desta tela, como a de fileiras: a lista dos instalados (e dos
@@ -11595,15 +11806,33 @@ static int definirValorDireto(int op, int novo) {
   if (op == AJ_TEX_MB && texAcima(novo)) return 0;
   if (op == AJ_TEX_MB) memoriaEscolhida = 1;
   if (op == AJ_SALVOS_DEST) bibliotecaFonteEscolhida = 1;
-  valor[op] = novo;
+  // Heranca roda na leitura (ajustes_complementar_do_principal): ligar ou
+  // desligar nao sobrescreve os ajustes salvos deste perfil. Mexer numa chave
+  // herdada a tira da heranca; as demais continuam seguindo o principal.
+  { int herdadoAntes = op >= 0 && op < AJ_N ? herdado[op] : 0;
+    if (!edPerfil && op != AJ_AJUSTES_DO_PRINCIPAL && perfis_ativo() == herdPerfil && op >= 0 && op < AJ_N)
+      herdado[op] = 0;
+    valor[op] = novo;
   if (op == AJ_ASS_MOTOR) assMotorPublicar();
   if (op == AJ_FAROL_AVISOS) farolAvisosPublicar();
   if (novo == 0) notaLigarPar(op);
   { int ok; ajOrigem = ajOrigemDireto; ok = gravar(); ajOrigem = 0;
-    if (!ok) { valor[op] = antes; valor[AJ_LEG2_POSICAO] = posicaoAntes; memoriaEscolhida = memoriaAntes; bibliotecaFonteEscolhida = bibliotecaAntes;
+    if (!ok) {
+      valor[op] = antes; valor[AJ_LEG2_POSICAO] = posicaoAntes; memoriaEscolhida = memoriaAntes; bibliotecaFonteEscolhida = bibliotecaAntes;
+      if (op >= 0 && op < AJ_N) herdado[op] = herdadoAntes;
       if (op == AJ_ASS_MOTOR) assMotorPublicar();
       if (op == AJ_FAROL_AVISOS) farolAvisosPublicar();
-      return 0; } }
+      return 0; } } }
+  if (!edPerfil && op == AJ_AJUSTES_DO_PRINCIPAL) {
+    if (novo == 0) ajustes_heranca_aplicar_ativo();
+    else ajustes_heranca_restaurar_base();
+    aplicarIdioma(AJ_LEG_LINGUA);
+    aplicarIdioma(AJ_LEG_LINGUA2);
+    aplicarIdioma(AJ_AUD_LINGUA);
+    aplicarIdioma(AJ_AUD_LINGUA2);
+    gfx_escala_ui_definir(ajustes_tamanho_ui());
+    gfx_escala_txt_definir(ajustes_escala_texto());
+  }
   if ((op == AJ_DV_MKV || op == AJ_DV7 || op == AJ_DV7_MAPPING) && antes != 0 && novo == 0) video_dv_guard_reiniciar();
   if (op == AJ_LIVETV_SUGERIR) guia_sugestoes_mudaram();
   if (op == AJ_LIVETV_AGRUPAR) guia_reordenar();
@@ -11843,21 +12072,31 @@ static int triBuscaAuthEvento(SDL_Keycode k) {
 static int triSheetEvento(SDL_Keycode k) {
   int maxF;
   if (!triSheetModo) return 0;
-  maxF = triSheetModo == 1 ? 1 : triSheetModo == 2 ? 2 : 1;
+  maxF = triSheetModo == 1 ? (debTemLocal(triSheetOp) ? 2 : 1) : triSheetModo == 2 ? 2 : 1;
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_LEFT) {
     if (triSheetModo == 3 && k == SDLK_LEFT) { triSheetFoco = 0; return 1; }
-    triSheetModo = 0; triSheetOp = -1; triSheetFoco = 0;
+    triSheetModo = 0; triSheetOp = -1; triSheetFoco = 0; debRemoverArmado = 0;
     return 1;
   }
   if (triSheetModo == 3 && k == SDLK_RIGHT) { triSheetFoco = 1; return 1; }
-  if (k == SDLK_UP) { if (triSheetFoco > 0) triSheetFoco--; return 1; }
-  if (k == SDLK_DOWN) { if (triSheetFoco < maxF) triSheetFoco++; return 1; }
+  if (k == SDLK_UP) { debRemoverArmado = 0; if (triSheetFoco > 0) triSheetFoco--; return 1; }
+  if (k == SDLK_DOWN) { debRemoverArmado = 0; if (triSheetFoco < maxF) triSheetFoco++; return 1; }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
     int op = triSheetOp, modo = triSheetModo, foco = triSheetFoco;
     triSheetModo = 0; triSheetOp = -1; triSheetFoco = 0;
     if (modo == 1) {
-      if (foco == 0) addonguia_abrir(AG_CONECTAR, 0, NULL);
-      else if (debServicoDeOp(op) >= 0) adTesteIniciar(debServicoDeOp(op));
+      if (foco == 0) { debRemoverArmado = 0; addonguia_abrir(AG_CONECTAR, 0, NULL); }
+      else if (foco == 1) { debRemoverArmado = 0; if (debServicoDeOp(op) >= 0) adTesteIniciar(debServicoDeOp(op)); }
+      else if (debTemLocal(op)) {
+        // Remover a chave desta TV pede 2 OK, como na folha da chave.
+        if (debRemoverArmado != op) {
+          debRemoverArmado = op;
+          triSheetModo = 1; triSheetOp = op; triSheetFoco = 2;
+        } else {
+          debRemoverArmado = 0;
+          debDefinir(op, "");
+        }
+      }
     } else if (modo == 2) {
       int prov = op == AJ_JF_ENTRAR ? 1 : op == AJ_EM_ENTRAR ? 2 : 0;
       if (foco == 0) { if (triSrvTesteOp == op) { triSrvTesteOp = -1; triSrvTesteRes = 0; } srvsetup_abrir(prov); }
@@ -11868,7 +12107,7 @@ static int triSheetEvento(SDL_Keycode k) {
       else if (op == AJ_EM_ENTRAR) { emby_esquecer(); desc_repetir_silencioso(); }
       else if (op == AJ_PX_ENTRAR) { plex_esquecer(); desc_repetir_silencioso(); }
       if (triSrvTesteOp == op) { triSrvTesteOp = -1; triSrvTesteRes = 0; }
-      uxNotificar("Servidor desconectado.");
+      uxNotificar(i18n("Servidor desconectado."));
     }
     return 1;
   }
@@ -11903,6 +12142,7 @@ void ajustes_evento(const SDL_Event *e) {
     if (isOk && e->key.repeat && triSegDesde) return;
     if (isOk && !e->key.repeat && !guiaAberto && !tourAberto && !apoioAberto && !teclado_aberto() &&
         !pfTela && !riscoFolha && !hcAberta && !frAberta && !filAberta && !uxEditor &&
+        !debFolhaOp &&
         !triSheetModo && triBuscaAuthOp < 0 && !triUtil && !focoIndice && triIlha == TRI_LISTA &&
         focoOp >= 0 && triSegElegivel(focoOp)) {
       Uint32 ts = e->key.timestamp ? e->key.timestamp : SDL_GetTicks();
@@ -11988,6 +12228,7 @@ static void eventoTela(const SDL_Event *e) {
   if (hcAberta) { hcEvento(k); return; }
   if (capFolha) { capFolhaEvento(k); return; }
   if (frAberta) { frEvento(k); return; }
+  if (debFolhaOp) { debFolhaEvento(k); return; }
   // A folha de fileiras e modal, como a do vinculo acima.
   if (filAberta) { eventoFileiras(k); return; }
   if (triBuscaAuthEvento(k)) return;
@@ -12268,17 +12509,23 @@ static void eventoTela(const SDL_Event *e) {
       return;
     }
     if (focoOp == AJ_SRV_GUIADO) { srvsetup_abrir(-1); return; }
-    if (focoOp == AJ_JF_ENTRAR || focoOp == AJ_EM_ENTRAR || focoOp == AJ_PX_ENTRAR || debIdx(focoOp) >= 0) {
-      triAbrirAcaoCurta(focoOp);
-      return;
-    }
-    if (focoOp >= AJ_JF_SERVIDOR && focoOp <= AJ_JF_SAIR) { srvsetup_abrir(1); return; }
-    if (focoOp >= AJ_EM_SERVIDOR && focoOp <= AJ_EM_SAIR) { srvsetup_abrir(2); return; }
-    if (focoOp >= AJ_PX_ENTRAR && focoOp <= AJ_PX_SAIR) { srvsetup_abrir(0); return; }
+    if (focoOp == AJ_JF_SAIR) { ajServidoresSair(1); return; }
+    if (focoOp == AJ_EM_SAIR) { ajServidoresSair(2); return; }
+    if (focoOp == AJ_PX_SAIR) { ajServidoresSair(0); return; }
+    if (focoOp == AJ_PX_SERVIDOR) { ajPlexServidorSelecionar(); return; }
+    if (focoOp == AJ_JF_SERVIDOR) { srvsetup_abrir_servidor(1); return; }
+    if (focoOp == AJ_JF_ENTRAR) { srvsetup_abrir(1); return; }
+    if (focoOp == AJ_EM_SERVIDOR) { srvsetup_abrir_servidor(2); return; }
+    if (focoOp == AJ_EM_ENTRAR) { srvsetup_abrir(2); return; }
+    if (focoOp == AJ_PX_ENTRAR) { srvsetup_abrir(0); return; }
     if (focoOp == AJ_PERFIL_EDITAR) { pessoas_abrir_perfil(); return; }
     if (focoOp == AJ_AMIGOS_PERFIS) { recenviar_abrir_perfis(); return; }
     if (focoOp == AJ_P2P_TESTAR) { p2pTesteIniciar(); return; }
     if (focoOp >= AJ_POSTER_INST && focoOp <= AJ_POSTER_TESTAR) { pstAtivar(focoOp); return; }
+    if (debIdx(focoOp) >= 0) {
+      debFolhaAbrir(focoOp);
+      return;
+    }
     if (debTesteServico(focoOp) >= 0) { adTesteIniciar(debTesteServico(focoOp)); return; }
     if (focoOp == AJ_TRAKT) {
       if (traktauth_estado() == TRA_LIGADO || (traktauth_estado() == TRA_PARADO && trakt_ativo())) { traktauth_desconectar(); desc_repetir(); }
@@ -12342,6 +12589,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
   }
 #endif
   if(iptvForm.tipo && !nv_perfil_sessao_atual(iptvForm.sessao)) { ajIptvLimparForm();uxCancelar();stCampo=0;teclado_esquecer(); }
+  if (debFolhaOp && !nv_perfil_sessao_atual(debFolhaSessao)) debFolhaFechar();
   ajLegendaEspelhar(); ajIptvEspelhar();
   AJ_ESCALA_INI();
   int route=tourAberto+frAberta*8+(ffCategoria+2)*128;   // 2.1: ilhas, editor e rotas animam por conta propria
@@ -12365,6 +12613,12 @@ void ajustes_atualizar(float dt, Uint32 agora) {
     else if (desc == -1) { uxNotificar("Descoberta falhou; mantido o endereço digitado."); nvbackend_descobrir_limpar(); } }
   pstTesteRecolher();
   adTesteRecolher();
+  { char ck[200];
+    if (debFolhaOp && celb_embutido(CELB_ADDON) && celb_pegar(CELB_ADDON, ck, sizeof ck)) {
+      debDefinir(debFolhaOp, ck);
+      memset(ck, 0, sizeof ck);
+      celb_fechar_dono(CELB_ADDON);
+    } }
   skTesteRecolher();
   spRecolher();
   urlEspelhar();
@@ -13185,7 +13439,8 @@ typedef enum {
 } AjPreview;
 
 static AjPreview familiaPreviaOpcao(int op) {
-  if (ajLegendaPrincipal(op) || op == AJ_LEG1_RESTAURAR || ajLegendaSecundaria(op)) return AJPV_REPRO;
+  if (ajLegendaPrincipal(op) || op == AJ_LEG1_RESTAURAR || ajLegendaSecundaria(op) ||
+      op == AJ_LEG_ESTILO_LIGADO) return AJPV_REPRO;
   switch (op) {
     case AJ_LEG_CONTORNO_COR:
     case AJ_LEG2_POS: case AJ_LEG2_TAMANHO: case AJ_LEG2_COR: case AJ_LEG2_FUNDO: case AJ_LEG2_BORDA:
@@ -13256,8 +13511,8 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_ESMAECER: case AJ_BRILHO_PLAYER: case AJ_HDR_UI: case AJ_MANTER_VIDEO:
     case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE:
       return AJPV_INTERFACE;
-    case AJ_PERFIL_ATIVO: case AJ_REMEMBER_PROFILE: case AJ_SYNC: case AJ_SAIR: case AJ_LOGIN_CODIGO:
-    case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_ADDONS_PRINCIPAL: case AJ_PROVEDORES_ESCOPO: case AJ_ENQUETES:
+    case AJ_PERFIL_ATIVO: case AJ_REMEMBER_PROFILE: case AJ_AJUSTES_DO_PRINCIPAL: case AJ_SYNC: case AJ_SAIR: case AJ_LOGIN_CODIGO:
+    case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_ADDONS_LIGADO: case AJ_DEBRID_LIGADO: case AJ_ADDONS_PRINCIPAL: case AJ_PROVEDORES_ESCOPO: case AJ_ENQUETES:
     case AJ_AMIGOS_PERFIS:
     case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS: case AJ_SESSAO_SALA:
       return AJPV_CONTA;
@@ -13373,6 +13628,7 @@ static void ajDesenharTudo(Uint32 agora) {
   else if (frAberta == 3) desenhaFolhaOrdem();
   else if (frAberta) desenhaFolhaPermitidos();
   if (capFolha) desenhaFolhaCapitulos();
+  if (debFolhaOp) desenhaFolhaDebrid();
   if (hcAberta) desenhaFolhaHeroCat();
 
   // Por cima de tudo: enquanto um vinculo esta em andamento, ele e a pergunta
@@ -13414,8 +13670,8 @@ int ajustes_relogio_cabe(void) {
 
 int ajustes_relogio_navegavel(void) {
   DisEstado da = discord_estado();
-  return ajustes_relogio_cabe() && !filAberta && !frAberta && !capFolha && !uxEditor &&
-         !guiaAberto && !tourAberto && !apoioAberto && !riscoFolha &&
+  return ajustes_relogio_cabe() && !filAberta && !frAberta && !capFolha && !debFolhaOp && !uxEditor &&
+         !guiaAberto && !tourAberto && !apoioAberto && !riscoFolha && !addonsui_folha_aberta() &&
          da != DIS_PEDINDO && da != DIS_AGUARDANDO && da != DIS_ERRO;
 }
 
@@ -13502,6 +13758,18 @@ void ajustes_teste_ux_captura(int cenario) {
     if (cenario == 33) { focoIndice = 1; uxIndice = 1; uxTopo = AJ2_T_PERFIL; pfAbrir(); pfTela = PF_COPIAR; pfMarca[0] = 1; pfFoco = 2; }
     if (cenario == 34) { focoIndice = 1; uxIndice = 1; uxTopo = AJ2_T_PERFIL; pfAbrir(); pfTela = PF_EDITAR; pfPend = PA_EDITAR; pfFase = 3; pfAbrirPin("Crie o PIN de administrador", "De 4 a 8 números. Vale só nesta TV e protege os ajustes dos outros perfis."); }
     if (cenario == 36) { ajustes_edicao_iniciar(2); focarOpcao(AJ_VIDRO); focoIndice = 0; }
+  }
+  if (cenario == 40) {
+    snprintf(debLocal[debIdx(AJ_DEBRID_RD)], sizeof debLocal[debIdx(AJ_DEBRID_RD)], "%s", "0123456789abcdef");
+    debFolhaFechar();
+    debFolhaAbrir(AJ_DEBRID_RD);
+    debFolhaExecutar(0);
+  }
+  if (cenario == 41) {
+    debFolhaFechar();
+    valor[AJ_IDIOMA] = IDIOMA_ES + 1;
+    debDefinir(AJ_DEBRID_RD, "0123456789abcdef");
+    debDefinir(AJ_DEBRID_RD, "");
   }
   if (cenario == 21) focarOpcao(getenv("NUVIO_SHOT_TRAILER_AUDIO") ? AJ_TRAILER_AUDIO : AJ_FOCO_TRAILER);
   if (cenario == 22) { focarOpcao(AJ_FOCO_TRAILER); uxAbrirEditor(AJ_FOCO_TRAILER); }

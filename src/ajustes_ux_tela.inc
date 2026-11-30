@@ -153,7 +153,9 @@ static const Item TELA[] = {
     ROT("Debrid"),
       OPC(AJ_DEBRID_LIGADO), OPC(AJ_PROVEDORES_ESCOPO), OPC(AJ_DEBRID_RD), OPC(AJ_DEBRID_TB), OPC(AJ_DEBRID_PM), OPC(AJ_DEBRID_AD),
     ROT("Servidores pessoais"),
-      OPC(AJ_JF_LIGADO), OPC(AJ_SRV_GUIADO), OPC(AJ_JF_ENTRAR), OPC(AJ_EM_ENTRAR), OPC(AJ_PX_ENTRAR),
+      OPC(AJ_JF_LIGADO), OPC(AJ_SRV_GUIADO), OPC(AJ_JF_SERVIDOR), OPC(AJ_JF_ENTRAR), OPC(AJ_JF_SAIR),
+      OPC(AJ_EM_SERVIDOR), OPC(AJ_EM_ENTRAR), OPC(AJ_EM_SAIR),
+      OPC(AJ_PX_ENTRAR), OPC(AJ_PX_SERVIDOR), OPC(AJ_PX_SAIR),
 
   SEC("TV ao vivo", "Provedor e solução de problemas ao assistir canais", "aj_tv-minimal-play"),
     ROT("Contas de TV ao vivo"),
