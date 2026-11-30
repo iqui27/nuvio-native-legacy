@@ -118,7 +118,12 @@ static void parseData(const char *json) {
       // usenet pode vir numero (0/1) ou booleano (true/false); js_num so le
       // numero, entao o booleano se confere no texto do campo.
       { const char *ub = strstr(p, "\"usenet\"");
-        usenet = js_num(p, f, "usenet", -1) == 1 || (ub && ub < f && strstr(ub, "true") && strstr(ub, "true") < f); }
+        usenet = 0;
+        if (ub && ub < f) {
+          const char *uv = ub + 8;
+          while (uv < f && (*uv == ' ' || *uv == '\t' || *uv == ':' || *uv == '\n' || *uv == '\r')) uv++;
+          if (uv < f && (*uv == '1' || (f - uv >= 4 && !strncmp(uv, "true", 4)))) usenet = 1;
+        } }
       if (!nome[0]) snprintf(nome, sizeof nome, "Item %d", id);
       itens[nItens].itemId = id;
       itens[nItens].arquivoId = arquivoPrincipal(p, f);
@@ -158,6 +163,7 @@ void torboxbib_ui_atualizar(void) {
 }
 
 int torboxbib_ui_visivel(void) { return torboxbib_disponivel(); }
+int torboxbib_ui_carregando(void) { return fioVivo; }
 int torboxbib_ui_n(void) { return nItens; }
 int torboxbib_ui_pagina(void) { return pagina; }
 
