@@ -117,7 +117,15 @@ int dts_pipeline_load(DtsPipeline *p, const DtsMediaInfo *m, double t) { return 
 int dts_pipeline_feed(DtsPipeline *p, const DtsFrame *f) { return p && f ? p->api->feed(p->native,f) : -1; }
 int dts_pipeline_play(DtsPipeline *p) { return p ? p->api->play(p->native) : 0; }
 int dts_pipeline_pause(DtsPipeline *p) { return p ? p->api->pause(p->native) : 0; }
-int dts_pipeline_flush(DtsPipeline *p, double t) { return p ? p->api->flush(p->native,t) : 0; }
+int dts_pipeline_flush(DtsPipeline *p, double t) {
+  if (!p) return 0;
+  /* The C9 (webOS 4) can abort in the player's audioFlush path. Without
+   * a firmware version we cannot rule out that player. Let playback reload
+   * the native pipeline instead of calling the firmware flush. */
+  int webos = nv_webos_major();
+  if (webos == 4 || webos == 0) return 0;
+  return p->api->flush(p->native,t);
+}
 int dts_pipeline_eos(DtsPipeline *p) { return p ? p->api->eos(p->native) : 0; }
 const char *dts_pipeline_media_id(DtsPipeline *p) { return p ? p->api->media_id(p->native) : ""; }
 const char *dts_pipeline_error(DtsPipeline *p) { return p ? p->api->error(p->native) : "native DTS adapter unavailable or ABI mismatch"; }

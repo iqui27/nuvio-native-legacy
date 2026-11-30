@@ -686,12 +686,19 @@ int main(int argc,char **argv) {
   emit("{\"currentTime\":{\"currentTime\":1000}}");
   int before_loads=count(&loads),before_creates=count(&creates),before_opens=count(&opens);
   if(fallback) {
-   atomic_store(&flush_failure,1);dts_playback_seek(p,42);wait_count(&loads,2);
-   dts_playback_status(p,&s);
-   /* Refused flush: reuse the already repositioned container for a fresh
-    * Load, without seeking or opening the source twice. */
+   dts_playback_pause(p,1);wait_count(&pauses,1);
+   int before_plays=count(&plays);
+   atomic_store(&flush_failure,1);dts_playback_seek(p,42);wait_start(p,42,&s);
+   /* Unavailable flush: fresh Load at the requested position, still paused
+    * and without seeking or opening the source twice. */
    assert(!s.failed && count(&seeks)==1 && last_seek==42);
    assert(count(&audio_swaps)==0 && count(&opens)==before_opens && s.load_revision==2);
+   wait_count(&pauses,2);assert(count(&flushes)==0 && count(&plays)==before_plays);
+   dts_playback_audio_at(p,9,45);wait_start(p,45,&s);
+   assert(!s.failed && s.info.audio_stream==9 && s.load_revision==3);
+   assert(count(&audio_swaps)==1 && count(&opens)==before_opens);
+   wait_count(&pauses,3);assert(count(&flushes)==0 && count(&plays)==before_plays);
+   dts_playback_pause(p,0);wait_count(&plays,before_plays+1);
    dts_playback_close(p);return 0;
   }
   if(audio||at) {
