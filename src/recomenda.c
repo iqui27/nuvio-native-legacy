@@ -361,7 +361,7 @@ static void avisarAlcance(void);
 
 // "Recursos sociais" desligado (por perfil, ajustes.h) tira o servico inteiro:
 // nenhuma chamada de rede, nenhuma tela. Cada funcao daqui ja começa por esta.
-int recomenda_ativo(void) { return NV_REC_URL[0] != 0 && ajustes_social(); }
+int recomenda_ativo(void) { return 0; /* Lume: servico social removido */ }
 int recomenda_aberta(void) { return cartaoAberto; }
 
 const char *recomenda_modelo(int i) {

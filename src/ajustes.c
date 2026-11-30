@@ -3148,6 +3148,9 @@ float ajustes_tamanho_ajustes(void) {
 // The phone always uses List. Keep the stored TV preference unchanged.
 static int ajLayoutSelecionavel(void) { return !telefoneui_ativo(); }
 static int ajOpcaoDisponivel(int op) {
+  // Lume: extras removidos nao aparecem no menu (nem na busca nem no resumo).
+  if (op == AJ_DISCORD || op == AJ_SOCIAL || op == AJ_ENQUETES || op == AJ_AMIGOS_ESTILO ||
+      op == AJ_PERFIL_PESQ || op == AJ_PERFIL_EDITAR || op == AJ_NOVIDADES20) return 0;
   // These controls use active-profile stores rather than the edited value array.
   if (edPerfil && (ajFalhaBackend(op) || op == AJ_PROVEDORES_ESCOPO || op == AJ_FILTROS_FONTES ||
                    op == AJ_FALHA_PROVEDOR_ORDEM || op == AJ_FALHA_ADDON_ORDEM ||
