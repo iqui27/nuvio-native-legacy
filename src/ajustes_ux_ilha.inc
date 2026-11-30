@@ -1898,7 +1898,7 @@ static void desenhaFolhaDebrid(void) {
     "aj_x"
   };
   int qr, n, i;
-  float topo, base, y, lh = 76.0f;
+  float topo, base, y, lh = 76.0f, acoesBase, alvo = 0.0f, qrNeed = 0.0f;
   char kick[160], sub[256];
   const char *kv, *tv, *escopo;
   GfxRect m;
@@ -1918,7 +1918,20 @@ static void desenhaFolhaDebrid(void) {
   topo = ajCabecalhoFolha(m, kick, debOpNome(debFolhaOp), sub, 0.0f, 1.0f);
   base = m.y + m.h - 96.0f;
   n = debFolhaItensN();
-  y = topo;
+  acoesBase = base;
+  if (qr) qrNeed = celb_embutido_altura(CELB_ADDON, m.w - 72.0f, 10000.0f);
+  if (qr && qrNeed > 0.0f && n * lh + qrNeed + 16.0f > base - topo) {
+    float vis, maxAlvo;
+    acoesBase = base - qrNeed - 16.0f;
+    if (acoesBase < topo) acoesBase = topo;
+    vis = acoesBase - topo;
+    alvo = debFolhaFoco * lh - (vis - lh) * 0.5f;
+    maxAlvo = n * lh - vis;
+    if (alvo > maxAlvo) alvo = maxAlvo;
+    if (alvo < 0.0f) alvo = 0.0f;
+  }
+  y = topo - alvo;
+  if (acoesBase < base - 0.5f) gfx_recorte(m.x, topo, m.w, acoesBase - topo);
   for (i = 0; i < n; i++, y += lh) {
     GfxRect r = { m.x + 18.0f, y, m.w - 36.0f, 72.0f };
     int f = i == debFolhaFoco;
@@ -1926,7 +1939,7 @@ static void desenhaFolhaDebrid(void) {
     const char *ap = "";
     TxtLinha t, c;
     float bh, ty;
-    ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, base, debPontFocar, NULL, i, 0);
+    ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, acoesBase, debPontFocar, NULL, i, 0);
     if (f) {
       float ar, ag, ab;
       ajFocoLinha(r, 22.0f, 1.0f, 1.0f);
@@ -1947,10 +1960,12 @@ static void desenhaFolhaDebrid(void) {
     txt_desenhar_alpha(t, tx, ty, f ? 1.0f : 0.86f);
     if (c.w > 0.0f) txt_desenhar_alpha(c, tx, ty + t.h + 3.0f, (i == 3 && debRemoverArmado == debFolhaOp) ? 0.92f : 0.55f);
   }
+  if (acoesBase < base - 0.5f) gfx_sem_recorte();
   if (qr) {
-    float qy = y + 8.0f, qh = base - qy - 8.0f;
-    // Reserva o rodape (Fechar + dicas) para nao cobrir o endereco de pareamento.
-    qh = fminf(qh, m.y + m.h - 96.0f - qy);
+    float qy = (acoesBase < base - 0.5f ? acoesBase : y) + 8.0f;
+    float qh = base - qy - 8.0f;
+    // Em altura apertada as acoes rolam acima; o QR recebe primeiro a altura
+    // medida por celb_embutido_altura, e o endereco nao entra no rodape.
     if (qh > 60.0f) celb_desenhar_em(CELB_ADDON, (GfxRect){ m.x + 36.0f, qy, m.w - 72.0f, qh }, 1.0f);
   } else {
     escopo = valor[AJ_PROVEDORES_ESCOPO]
