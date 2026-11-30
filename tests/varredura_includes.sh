@@ -727,6 +727,10 @@ def teste_ux_busca_indice_nao_e_tela(tmp):
     alvo.write_text(com_busca + 'static void f(void) { txt_linha(0, "Frase nova sem chave"); }\n', encoding="utf-8")
     st, _dt, detail = audit(repo, base)
     assert st == "FAIL" and "Frase nova sem chave" in detail, detail
+
+    alvo.write_text(com_busca + 'static void f(const char *busca) { if (uxContem(busca, "remover")) txt_linha(0, "Frase guardada sem chave"); }\n', encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "FAIL" and "Frase guardada sem chave" in detail, detail
     print("ok  uxIndiceAcrescentar/uxContem: índice de busca não gera falso positivo")
 
 
