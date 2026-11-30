@@ -14615,6 +14615,10 @@ int ajustes_rapido_op(const char *chave) {
   if (op == AJ_FIL_LIMITE || op == AJ_ITENS_FILEIRA) return -1;
   n = nValores(op);
   if (n < 2 || n > 6) return -1;
+  // A central respeita a mesma dependencia da tela: a "Tela ambiente ao
+  // pausar" nao se troca com o painel de pausa desligado — na tela a linha
+  // fica apagada, aqui o atalho some ate o overlay estar ligado.
+  if (inativa(op)) return -1;
   for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == op) return op;
   return -1;
 }
