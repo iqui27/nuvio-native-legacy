@@ -879,13 +879,13 @@ static void ajcCenaQualidade(int op) {
     float c = ajc_passo_t(3.0f);
     if (op == AJ_RESOLUCAO) max = valor[AJ_RESOLUCAO] == 1 ? 2 : valor[AJ_RESOLUCAO] == 2 ? 0 : 1;
     for (i = 0; i < 3; i++) {
-      float w = 120 + i * 50, h = w * 9.0f / 16.0f, x = 52 + i * 144 + (i > 1 ? 50 : 0), y = 250 - h;
+      float w = 120 + i * 50, h = w * 9.0f / 16.0f, x = 52 + i * 144 + (i > 1 ? 50 : 0), y = 216 - h;
       int on = i <= max;
       ajc_tv(x, y, w, h, on ? 1 : 0.35f);
       if (on) { ajc_cartaz(x + 4, y + 4, w - 8, h - 8, 1 + i, 1); ajc_veu(x + 4, y + 4, w - 8, h - 8, 0, 0.3f); }
-      ajcSelo(R[i], x + w * 0.5f - 26, 290, 14, i == max ? c : 0, on ? 1 : 0.35f);
+      ajcSelo(R[i], x + w * 0.5f - 26, 232, 14, i == max ? c : 0, on ? 1 : 0.35f);
     }
-    { float w = 120 + max * 50; ajc_foco(52 + max * 144 + (max > 1 ? 50 : 0), 250 - w * 9.0f / 16.0f, w, w * 9.0f / 16.0f, 12, c); } }
+    { float w = 120 + max * 50; ajc_foco(52 + max * 144 + (max > 1 ? 50 : 0), 216 - w * 9.0f / 16.0f, w, w * 9.0f / 16.0f, 12, c); } }
 }
 // Fontes: a lista de fontes com selos; a automatica escolhe uma.
 static void ajcCenaFontes(int op) {
@@ -956,127 +956,174 @@ static TxtEstilo ajcLegEstiloPx(int tamanho) {
   if (idx > maxIdx) idx = maxIdx;
   return (TxtEstilo)(TXT_LEG_50 + idx);
 }
-static void ajcLegendaReal(const VideoLegendaEstilo *e, float alphaMul, int op) {
-  static const unsigned char PAL[VIDEO_LEG_NCORES][3] = {
-    { 255, 255, 255 }, { 255, 222, 48 }, { 64, 224, 112 },
-    { 78, 156, 255 }, { 255, 80, 80 }, { 26, 26, 26 }
-  };
-  int c = e->cor >= 0 && e->cor < VIDEO_LEG_NCORES ? e->cor : 0;
-  int r = PAL[c][0], g = PAL[c][1], b = PAL[c][2];
-  int estiloOn = (uxEditor == 1 && uxOp == AJ_LEG_ESTILO_LIGADO) ? !uxPendente : ajustes_legenda_estilo_ligado();
-  TxtFamilia fam = (uxEditor == 1 && uxOp == AJ_LEG1_FONTE && uxPendente >= 0 && uxPendente < TXT_FAMILIA_N)
-    ? (TxtFamilia)uxPendente
-    : (estiloOn && legfontes_selecionada(LEGFONTE_PRINCIPAL) >= 0
-        ? TXT_FAMILIA_IMPORTADA1
-        : (TxtFamilia)(e->familia >= 0 && e->familia < TXT_FAMILIA_N ? e->familia : TXT_FAMILIA_INTER));
-  TxtEstilo est = ajcLegEstiloPx(e->tamanho);
-  int enf = e->negrito ? TXT_ENF_NEGRITO : 0;
-  float alpha = leg_opacidade_alpha(e->opacidade) * alphaMul * C.a;
-  float bgAlpha = e->fundo ? ((float)video_leg_fundo_opacidade(e) / 100.0f) * alphaMul * C.a : 0.0f;
-  float gap = (float)video_leg_espaco(e) * (C.s / 3.0f);
-  float maxW = ajc_px(580.0f), cx = ajc_x(320.0f);
-  char s1[256], s2[256], v1[256], v2[256];
-  const char *raw1 = i18n("Esta cena muda ao vivo.");
-  const char *raw2 = i18n("Tamanho, cor, borda e fundo.");
-  snprintf(s1, sizeof s1, "%s", raw1);
-  snprintf(s2, sizeof s2, "%s", raw2);
-  if (txt_bidi_legenda(fam, est, s1, v1, sizeof v1) > 0) snprintf(s1, sizeof s1, "%s", v1);
-  if (txt_bidi_legenda(fam, est, s2, v2, sizeof v2) > 0) snprintf(s2, sizeof s2, "%s", v2);
-  TxtLinha l1 = txt_linha_corta_enfase(est, s1, r, g, b, 255, maxW, fam, enf);
-  TxtLinha l2 = txt_linha_corta_enfase(est, s2, r, g, b, 255, maxW, fam, enf);
-  int pos = e->posicao < 0 ? 0 : e->posicao > 7 ? 7 : e->posicao;
-  float yBase = ajc_y(336.0f - (float)pos * 18.0f);
-  float y2 = yBase - (float)l2.h;
-  float y1 = y2 - gap - (float)l1.h;
-  float yMin = ajc_y(20.0f);
-  if (y1 < yMin) { float d = yMin - y1; y1 += d; y2 += d; }
-  if (e->fundo && bgAlpha > 0.005f && l1.w > 0 && l2.w > 0) {
-    float bw = (float)(l1.w > l2.w ? l1.w : l2.w);
-    float padX = 12.0f * C.s, padY = 5.0f * C.s;
-    GfxRect bg = { cx - bw * 0.5f - padX, y1 - padY, bw + 2.0f * padX,
-                   (y2 + (float)l2.h - y1) + 2.0f * padY };
-    gfx_cor(bg, 6.0f * C.s / bg.h, 0.0f, 0.0f, 0.0f, bgAlpha);
-  }
-  if ((e->borda == 1 || e->borda == 2) && l1.w > 0 && l2.w > 0) {
-    unsigned cb = ajustes_leg_borda_rgb(e->corBorda);
-    int br = (int)((cb >> 16) & 255), bgc = (int)((cb >> 8) & 255), bb = (int)(cb & 255);
-    TxtLinha b1 = txt_linha_corta_enfase(est, s1, br, bgc, bb, 255, maxW, fam, enf);
-    TxtLinha b2 = txt_linha_corta_enfase(est, s2, br, bgc, bb, 255, maxW, fam, enf);
-    txt_desenhar_borda(b1, cx - (float)l1.w * 0.5f, y1, e->borda, alpha);
-    txt_desenhar_borda(b2, cx - (float)l2.w * 0.5f, y2, e->borda, alpha);
-  }
-  if (l1.w > 0) txt_desenhar_alpha(l1, cx - (float)l1.w * 0.5f, y1, alpha);
-  if (l2.w > 0) txt_desenhar_alpha(l2, cx - (float)l2.w * 0.5f, y2, alpha);
-  { float pillX = 20.0f;
-    if (!estiloOn) {
-      const char *stdTxt = i18n("Padrão");
-      float sw = ajcLargura(stdTxt, 12.0f, 1) + 20.0f;
-      ajcPilula(pillX, 34.0f, sw, 26.0f, 1.0f);
-      ajcTexto(stdTxt, 12.0f, 1, pillX + 10.0f, 26.0f, 0.9f);
-      pillX += sw + 8.0f;
-    }
-    if (op == AJ_LEG1_ATRASO || e->atrasoMs != 0) {
-      char buf[32];
-      formatarAtrasoSeg(e->atrasoMs, buf, sizeof buf);
-      { float sw = ajcLargura(buf, 12.0f, 1) + 20.0f;
-        ajcPilula(pillX, 34.0f, sw, 26.0f, 1.0f);
-        ajcTexto(buf, 12.0f, 1, pillX + 10.0f, 26.0f, 0.9f); }
-    } }
-}
 // Legendas: a cena do player com a legenda (e a segunda) desenhada como a
 // opcao diz.
-static void ajcCenaLegenda(int op) {
-  static const float COR[7][3] = { { 1, 1, 1 }, { 1, 1, 1 }, { 1, 0.9f, 0.2f }, { 0.4f, 0.9f, 0.4f },
-                                   { 0.4f, 0.7f, 1 }, { 1, 0.35f, 0.3f }, { 0.1f, 0.1f, 0.1f } };
-  static const float FUN[6] = { 0.5f, 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
-  int c = valor[AJ_LEG2_COR] >= 0 && valor[AJ_LEG2_COR] < 7 ? valor[AJ_LEG2_COR] : 0;
-  // Tamanho real da opcao (ajustes_leg2_tamanho), nao mais a tabela antiga
-  // de 7: 0 = auto, 90% da principal; senao o percentual escolhido (60..300).
-  int pct2 = ajustes_leg2_tamanho();
-  float tam = pct2 > 0 ? pct2 / 100.0f : 0.9f;
-  float fun = FUN[valor[AJ_LEG2_FUNDO] >= 0 && valor[AJ_LEG2_FUNDO] < 6 ? valor[AJ_LEG2_FUNDO] : 0];
-  float borda = op == AJ_LEG2_BORDA ? ajcLig(op) : 0.0f, junto = ajcValor(AJ_LEG2_POS);
-  int segunda = op == AJ_LEG_LINGUA2 || op == AJ_LEG2_POS || op == AJ_LEG2_TAMANHO || op == AJ_LEG2_COR
-                || op == AJ_LEG2_FUNDO || op == AJ_LEG2_BORDA;
-  ajc_video(0, 0, 640, 360, 0, 1);
-  ajc_veu(0, 200, 640, 160, 0, 0.4f);
-  // a principal (estilo real ao vivo)
-  player_leg_estilo_carregar();
-  { VideoLegendaEstilo estLive = *player_leg_estilo_efetivo();
-    if (uxEditor == 1) {
-      switch (uxOp) {
-        case AJ_LEG1_TAMANHO: estLive.tamanho = uxPendente; break;
-        case AJ_LEG1_FONTE: estLive.familia = uxPendente; break;
-        case AJ_LEG1_COR: estLive.cor = uxPendente; break;
-        case AJ_LEG1_OPACIDADE: estLive.opacidade = leg_opacidade_do_indice(uxPendente); break;
-        case AJ_LEG1_FUNDO: estLive.fundo = uxPendente ? 1 : 0; break;
-        case AJ_LEG1_FUNDO_OPAC: estLive.fundoOpacidade = uxPendente; break;
-        case AJ_LEG1_POSICAO: estLive.posicao = uxPendente; break;
-        case AJ_LEG1_ESPACO: estLive.espacamento = uxPendente; break;
-        case AJ_LEG1_BORDA: estLive.borda = uxPendente; break;
-        case AJ_LEG1_COR_BORDA: estLive.corBorda = uxPendente; break;
-        case AJ_LEG1_ATRASO: estLive.atrasoMs = uxPendente; break;
-        case AJ_LEG1_NEGRITO: estLive.negrito = !uxPendente; break;
-        default: break;
-      }
+static int ajSubStyleOp(int op) {
+  return op == AJ_LEG_ESTILO_LIGADO ||
+         (op >= AJ_LEG1_TAMANHO && op <= AJ_LEG1_RESTAURAR) ||
+         (op >= AJ_LEG2_POS && op <= AJ_LEG2_BORDA) ||
+         (op >= AJ_LEG2_FONTE && op <= AJ_LEG2_RESTAURAR) ||
+         op == AJ_LEG_LINGUA2 || op == AJ_LEG_CONTORNO_COR;
+}
+static void ajcCenaServidorGuiado(void) {
+  static const char *const N[3] = { "Jellyfin", "Emby", "Plex" };
+  static const float COL[3][3] = { { 0.48f, 0.38f, 0.85f }, { 0.25f, 0.55f, 0.90f }, { 0.24f, 0.68f, 0.44f } };
+  int i, sel = ajc_passo(1.8f, 3);
+  ajc_painel(44, 34, 290, 292, 16, 1);
+  ajc_neutro(68, 56, 138, 34, 17, 1);
+  ajc_icone("aj_server", 88, 73, 16, 0.92f);
+  ajcTexto(N[sel], 12, 1, 108, 65, 0.92f);
+  for (i = 0; i < 3; i++) {
+    float ry = 110 + i * 64;
+    if (i == sel) ajc_ret(64, ry, 250, 52, 12, 1, 1, 1, 0.14f);
+    else ajc_neutro(64, ry, 250, 52, 12, 0.72f);
+    ajc_ret(76, ry + 12, 28, 28, 8, COL[i][0], COL[i][1], COL[i][2], 0.90f);
+    ajc_icone("aj_server", 90, ry + 26, 16, 0.95f);
+    ajcTexto(N[i], 14, i == sel, 118, ry + 17, i == sel ? 0.96f : 0.72f);
+  }
+  ajc_tv(368, 76, 224, 138, 1);
+  for (i = 0; i < 3; i++) ajc_cartaz(386 + i * 64, 96, 56, 84, 2 + i, i == 1 ? 0.95f : 0.72f);
+  ajc_foco(450, 96, 56, 84, 8, 0.7f + 0.3f * ajc_onda(2.0f));
+  ajc_icone("aj_rotate-ccw", 478, 138, 26, 0.92f);
+}
+static TxtFamilia ajLegFamiliaResolvida(int slot, int valIdx) {
+  if (valIdx >= TXT_FAMILIA_N) {
+    if (legfontes_n() > 0 && legfontes_selecionada(slot) >= 0)
+      return slot ? TXT_FAMILIA_IMPORTADA2 : TXT_FAMILIA_IMPORTADA1;
+    return TXT_FAMILIA_INTER;
+  }
+  return valIdx >= 0 && valIdx < TXT_FAMILIA_N ? (TxtFamilia)valIdx : TXT_FAMILIA_INTER;
+}
+static void ajcLegLinha(const char *msg, float cx, float yBase, int pct, int corIdx, int fundoIdx,
+                        int bordaIdx, int corBordaIdx, int opacModo, int negrito, TxtFamilia fam,
+                        float fundoAlphaOv, float extraA, int focar, float *outW, float *outH) {
+  static const int COR[6][3] = {
+    { 255, 255, 255 }, { 255, 225, 52 }, { 102, 230, 102 },
+    { 102, 178, 255 }, { 255, 90, 90 }, { 24, 24, 24 }
+  };
+  static const float FUN[5] = { 0.0f, 0.25f, 0.50f, 0.75f, 1.0f };
+  int ci = corIdx >= 0 && corIdx < 6 ? corIdx : 0;
+  int fi = fundoIdx >= 0 && fundoIdx < 5 ? fundoIdx : 0;
+  float funA = fundoAlphaOv >= 0.0f ? fundoAlphaOv : FUN[fi];
+  float px = 14.0f + (float)(pct - 50) * (24.0f / 250.0f);
+  if (px < 13.0f) px = 13.0f;
+  if (px > 38.0f) px = 38.0f;
+  float ta = leg_opacidade_alpha(opacModo) * extraA;
+  if (ta < 0.0f) ta = 0.0f;
+  if (ta > 1.0f) ta = 1.0f;
+  float rpx = ajc_px(px);
+  TxtEstilo est = ajEstiloPx(rpx, negrito ? 1 : 0);
+  if ((int)est < 0) est = negrito ? TXT_MINI : TXT_ILHA_APOIO;
+  float maxW = 560.0f * C.s;
+  int enf = negrito ? TXT_ENF_NEGRITO : 0;
+  TxtLinha l = txt_linha_corta_enfase(est, msg, COR[ci][0], COR[ci][1], COR[ci][2], 255, maxW, fam, enf);
+  float lw = C.s > 0.001f ? l.w / C.s : 160.0f;
+  float lh = C.s > 0.001f ? l.h / C.s : px * 1.2f;
+  float padX = 12.0f, padY = 5.0f;
+  float bx = cx - lw * 0.5f - padX, by = yBase - lh - padY, bw = lw + padX * 2.0f, bh = lh + padY * 2.0f;
+  if (funA > 0.01f && ta > 0.01f)
+    ajc_ret(bx, by, bw, bh, 6.0f, 0.0f, 0.0f, 0.0f, funA * extraA);
+  if (focar && ta > 0.01f)
+    ajc_foco(bx - 3.0f, by - 3.0f, bw + 6.0f, bh + 6.0f, 8.0f, 0.45f + 0.55f * ajc_onda(2.2f));
+  if (ta > 0.01f) {
+    float tx = ajc_x(cx) - l.w * 0.5f, ty = ajc_y(yBase) - l.h;
+    if (bordaIdx == 1 || bordaIdx == 2) {
+      unsigned rgb = ajustes_leg_borda_rgb(corBordaIdx);
+      int br = (int)((rgb >> 16) & 255), bg = (int)((rgb >> 8) & 255), bb = (int)(rgb & 255);
+      TxtLinha lb = txt_linha_corta_enfase(est, msg, br, bg, bb, 255, maxW, fam, enf);
+      txt_desenhar_borda(lb, tx, ty, bordaIdx, ta);
     }
-    ajcLegendaReal(&estLive, segunda ? 0.7f : 1.0f, op); }
-  if (segunda) {
-    float yb = 52 + (300 - 18 * 2 - 52) * junto + 24 * tam;
-    if (op == AJ_LEG2_TAMANHO) tam *= 0.85f + 0.15f * ajc_onda(2.5f);
-    ajc_legenda(320, yb, tam * 0.9f, op == AJ_LEG2_FUNDO ? fun * (0.5f + 0.5f * ajc_onda(2.5f)) + 0.1f : fun,
-                COR[c][0], COR[c][1], COR[c][2], borda, 1);
-    if (op == AJ_LEG2_POS || op == AJ_LEG2_COR || op == AJ_LEG2_TAMANHO || op == AJ_LEG2_FUNDO) {
-      float lw = 220 * tam * 0.9f;
-      ajc_foco(320 - lw * 0.5f, yb - 32 * tam * 0.9f, lw, 32 * tam * 0.9f, 6, 0.4f + 0.6f * ajc_onda(2.0f));
+    txt_desenhar_alpha(l, tx, ty, ta);
+  }
+  if (outW) *outW = lw;
+  if (outH) *outH = lh;
+}
+static void ajcCenaLegendaReal(int op) {
+  player_leg_estilo_carregar();
+  VideoLegendaEstilo e1 = *player_leg_estilo(), e2;
+  int pendOp = (uxEditor == 1 && uxOp >= 0) ? uxOp : op;
+  if (ajLegendaPrincipal(pendOp)) {
+    int pv = (uxEditor == 1 && uxOp == pendOp) ? uxPendente : valor[pendOp];
+    switch (pendOp) {
+      case AJ_LEG1_TAMANHO: e1.tamanho = pv; break;
+      case AJ_LEG1_FONTE: e1.familia = pv; break;
+      case AJ_LEG1_COR: e1.cor = pv; break;
+      case AJ_LEG1_OPACIDADE: e1.opacidade = leg_opacidade_do_indice(pv); break;
+      case AJ_LEG1_FUNDO: e1.fundo = pv; break;
+      case AJ_LEG1_POSICAO: e1.posicao = pv; break;
+      case AJ_LEG1_BORDA: e1.borda = pv; break;
+      case AJ_LEG1_ATRASO: e1.atrasoMs = pv; break;
+      case AJ_LEG1_NEGRITO: e1.negrito = !pv; break;
+      case AJ_LEG1_COR_BORDA: e1.corBorda = pv; break;
+      case AJ_LEG1_FUNDO_OPAC: e1.fundoOpacidade = pv; break;
+      case AJ_LEG1_ESPACO: e1.espacamento = pv; break;
+      default: break;
     }
   }
+  int pendSwap = (uxEditor == 1 && uxOp >= 0 && uxOp < AJ_N);
+  int salvoPend = pendSwap ? valor[uxOp] : 0;
+  if (pendSwap && !ajLegendaPrincipal(uxOp)) valor[uxOp] = uxPendente;
+  ajustes_leg2_estilo(&e1, &e2);
+  TxtFamilia fam1 = ajLegFamiliaResolvida(0, e1.familia);
+  TxtFamilia fam2 = valor[AJ_LEG2_FONTE] == 0 ? fam1 : ajLegFamiliaResolvida(1, valor[AJ_LEG2_FONTE] - 1);
+  if (pendSwap) valor[uxOp] = salvoPend;
+  int secFoco = (op == AJ_LEG_LINGUA2 || ajLegendaSecundaria(op) || op == AJ_LEG2_POS ||
+                 op == AJ_LEG2_TAMANHO || op == AJ_LEG2_COR || op == AJ_LEG2_FUNDO || op == AJ_LEG2_BORDA);
+  int comTiming = (op == AJ_LEG1_ATRASO || op == AJ_LEG2_ATRASO);
+  float a1 = 1.0f, a2 = 1.0f;
+  ajc_video(0, 0, 640, 360, 0, 1);
+  ajc_veu(0, 175, 640, 185, 0, 0.45f);
+  if (comTiming) {
+    int ms = op == AJ_LEG1_ATRASO ? e1.atrasoMs : e2.atrasoMs;
+    float cueN = 0.5f + (float)ms / 10000.0f;
+    if (cueN < 0.08f) cueN = 0.08f;
+    if (cueN > 0.92f) cueN = 0.92f;
+    float cur = C.red ? cueN + 0.08f : ajc_fase(4.0f);
+    float dtC = cur - cueN;
+    if (dtC < 0.0f) dtC += 1.0f;
+    float vis = C.red ? 1.0f : (dtC <= 0.42f ? 1.0f : 0.28f);
+    if (op == AJ_LEG1_ATRASO) a1 = vis;
+    else a2 = vis;
+    ajc_ret(60, 340, 520, 4, 2, 1, 1, 1, 0.18f);
+    ajc_ret(60 + 520 * 0.5f - 1, 334, 2, 16, 1, 1, 1, 1, 0.35f);
+    ajc_acento_ret(60 + 520 * cueN - 4, 333, 8, 18, 4, 0.95f);
+    ajc_bolinha(60 + 520 * cur, 342, 8, 1, 1, 1, 0.9f);
+    { char tb[32]; snprintf(tb, sizeof tb, ms ? "%+d ms" : "0 ms", ms); ajcSelo(tb, 500, 20, 12, 1, 1); }
+  }
+  { float h1 = 22.0f, y1 = 312.0f - (e1.posicao >= 0 && e1.posicao < 8 ? e1.posicao : 0) * 16.0f;
+    float y2;
+    if (comTiming && y1 > 296.0f) y1 = 296.0f;
+    float gap12 = 14.0f + (float)video_leg_espaco(&e1);
+    ajcLegLinha(i18n("Podemos começar agora."), 320.0f, y1, e1.tamanho, e1.cor, e1.fundo,
+                e1.borda, e1.corBorda, e1.opacidade, e1.negrito, fam1,
+                e1.fundo ? (float)video_leg_fundo_opacidade(&e1) / 100.0f : 0.0f,
+                secFoco ? 0.72f * a1 : a1, !secFoco && !comTiming && op != AJ_LEG_ESTILO_LIGADO, NULL, &h1);
+    if (uxEditor == 1 && uxOp == AJ_LEG2_POS) y2 = uxPendente == 1 ? y1 - h1 - gap12 : 66.0f;   // o rascunho: Junto x No topo
+    else if (ajustes_leg2_posicao() >= 0) y2 = 312.0f - (e2.posicao >= 0 && e2.posicao < 8 ? e2.posicao : 0) * 16.0f;
+    else if (ajustes_leg2_junto()) y2 = y1 - h1 - gap12;
+    else y2 = 66.0f;
+    if (fabsf(y2 - y1) < 26.0f) y2 = y1 - h1 - gap12;
+    ajcLegLinha(i18n("Let's start right now."), 320.0f, y2, e2.tamanho, e2.cor, e2.fundo,
+                e2.borda, e2.corBorda, e2.opacidade, e2.negrito, fam2,
+                -1.0f, secFoco ? a2 : 0.85f * a2, secFoco && !comTiming, NULL, NULL);
+    if (op == AJ_LEG1_FONTE || op == AJ_LEG2_FONTE) {
+      const char *fn = ajFonteNome(op, op == AJ_LEG1_FONTE ? e1.familia : valor[AJ_LEG2_FONTE]);
+      if (fn && fn[0]) ajcSelo(fn, 24, 20, 12, 1, 0.95f);
+    }
+  }
+}
+static void ajcCenaLegenda(int op) {
   if (op == AJ_LEG_LINGUA || op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2 || op == AJ_LEG_SYNC_AUTO || op == AJ_LEG_SYNC_AUDIO) {
     static const char *L[3] = { "PT", "EN", "ES" };
     int a = ajc_passo(1.6f, 3);
+    ajc_video(0, 0, 640, 360, 0, 1);
+    ajc_veu(0, 200, 640, 160, 0, 0.4f);
+    ajc_legenda(320, 330, 1.0f, 0.45f, 1, 1, 1, 0, 1);
     ajc_icone(op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2 ? "aj_audio-lines" : "aj_captions", 458, 60, 28, 0.9f);
     ajcTextoVivo(L[a], 28, 1, 482, 46, 1);
+    return;
   }
+  ajcCenaLegendaReal(op);
 }
 // Idioma do app / metadados: o mesmo menu trocando de lingua (barras que
 // mudam de largura) e o chip da lingua.
@@ -1194,9 +1241,8 @@ static void ajcCenaIcone(int op, int sec) {
 
 // --- despacho ------------------------------------------------------------------------
 static void ajcCenaOpcao(int sec, int op) {
-  if (ajLegendaPrincipal(op) || op == AJ_LEG1_RESTAURAR || op == AJ_LEG_ESTILO_LIGADO) {
-    ajcCenaLegenda(op); return;
-  }
+  if (op == AJ_SRV_GUIADO) { ajcCenaServidorGuiado(); return; }
+  if (ajSubStyleOp(op) || ajLegendaPrincipal(op)) { ajcCenaLegendaReal(op); return; }
   if (ajcNovaReproducao(sec, op) || ajcNovaCartazes(sec, op) || ajcNovaServicos(sec, op) ||
       ajcNovaHome(sec, op) || ajcNovaTitulo(sec, op)) return;
   switch (op) {

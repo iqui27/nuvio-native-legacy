@@ -675,12 +675,13 @@ static void desenhaCores(float x, float y, float w, float a) {
   float gap = (w - CC_COR_D * CC_COR_COLS) / (CC_COR_COLS - 1);
   if (focoCor >= n) focoCor = n - 1;
   for (i = 0; i < n; i++) {
-    float cr, cg, cb, tinta = ajustes_rapido_cor(i, &cr, &cg, &cb);
+    float cr, cg, cb;
+    unsigned tinta = ajustes_rapido_cor(i, &cr, &cg, &cb);
     GfxRect r = { x + (float)(i % CC_COR_COLS) * (CC_COR_D + gap),
                   y + (float)(i / CC_COR_COLS) * (CC_COR_D + CC_COR_LIN_GAP), CC_COR_D, CC_COR_D };
     gfx_cor(r, 0.5f, cr, cg, cb, a);
     if (i == atual)
-      gfx_icone((GfxRect){ r.x + 9.0f, r.y + 9.0f, 22.0f, 22.0f }, "aj_check", tinta, tinta, tinta, a);
+      gfx_icone((GfxRect){ r.x + 9.0f, r.y + 9.0f, 22.0f, 22.0f }, "aj_check", GFX_RGB_NORMALIZADO(tinta), a);
     if (i == focoCor) gfx_anel_fora(r, 0.5f, 3.0f, 2.5f, 1, 1, 1, 0.95f * a);
     if (aberta && a > 0.5f && ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, ptFoco, ptOk, i, 2);
   }

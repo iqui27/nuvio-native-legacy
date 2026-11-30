@@ -93,6 +93,17 @@ static int conta(const char *h, const char *agulha) {
   for (; (h = strstr(h, agulha)) != NULL; h += strlen(agulha)) n++;
   return n;
 }
+// One counter of /control/counts ("sections", "resources", "ondeck"...).
+static int contagem(const char *chave) {
+  char agulha[40], *c = controle("counts"), *p;
+  int v;
+  snprintf(agulha, sizeof agulha, "\"%s\": ", chave);
+  p = strstr(c, agulha);
+  v = p ? atoi(p + strlen(agulha)) : -1;
+  free(c);
+  return v;
+}
+static void apagarConta(PxConta *c) { memset(c, 0, sizeof *c); }
 static PxEstado esperarEstado(PxEstado alvo, unsigned prazo) {
   unsigned long long fim = ms() + prazo;
   PxEstado e;
@@ -654,6 +665,105 @@ static void integracao(void) {
     ev = controle("events");
     assert(strstr(ev, "transcode-stop"));
     free(ev); }
+
+  // "Testar conexao" per click (PR #880 r3): a background refresh in flight
+  // answers 200 AFTER the click; the click's own refresh gets 503 and ends
+  // as a failure. Then a 401 takes the one re-resolve, which carries the
+  // click's id to the refresh it queues (OK at the end, never "pending").
+  { int ok = -1;
+    unsigned s0 = plex_bibliotecas_probe(&ok), s1, id, id2;
+    assert(plex_teste_bibliotecas_estado(0, &ok) == 1 && ok == 0);
+    free(controle("sections?slow=1.5"));
+    plex_recarregar_bibliotecas();
+    dormir(400);                                  // the slow 200 is on the server now
+    id = plex_testar_bibliotecas();
+    assert(id != 0);
+    free(controle("sections?fail=503&n=1&slow=1"));   // the click's own request: 503, 1 s later
+    assert(plex_teste_bibliotecas_estado(id, &ok) == 0);
+    fim = ms() + 6000;
+    while ((s1 = plex_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(10);
+    assert(s1 != s0 && ok == 1);                  // the background refresh finished with 200...
+    assert(plex_teste_bibliotecas_estado(id, &ok) == 0);   // ...and did not answer for the click
+    fim = ms() + 6000;
+    while (!plex_teste_bibliotecas_estado(id, &ok) && ms() < fim) dormir(10);
+    ok = -1; assert(plex_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    assert(plex_conectado());
+    free(controle("sections?fail=401&n=1"));
+    id2 = plex_testar_bibliotecas();
+    assert(id2 && id2 != id);
+    fim = ms() + 15000;
+    while (!plex_teste_bibliotecas_estado(id2, &ok) && ms() < fim) dormir(20);
+    ok = -1; assert(plex_teste_bibliotecas_estado(id2, &ok) == 1 && ok == 1);
+    ok = -1; assert(plex_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    assert(plex_conectado());
+    printf("[teste] testar conexao: recarga 200 em voo nao responde pelo clique; 401 re-resolve leva o id\n"); }
+
+  // PR #880 r4 (P1): the automatic re-resolve keeps its mark. A server that keeps
+  // answering 401 gets ONE re-resolve per failure chain, and the click ends as a
+  // failure (it used to loop re-resolve -> 401 -> re-resolve until 401 stopped).
+  { int ok = -1, sec0 = contagem("sections"), res0 = contagem("resources"), s;
+    unsigned id;
+    free(controle("sections?fail=401&n=3"));
+    id = plex_testar_bibliotecas();
+    assert(id);
+    fim = ms() + 15000;
+    while (!plex_teste_bibliotecas_estado(id, &ok) && ms() < fim) dormir(20);
+    ok = -1; assert(plex_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    dormir(300);                                  // nothing else may be queued behind it
+    assert(contagem("resources") == res0 + 1);    // one re-resolve...
+    assert(contagem("sections") == sec0 + 2);     // ...and one retry, then it gives up
+    free(controle("sections?fail=0&n=0"));
+    s = (int)plex_bibliotecas_probe(&ok);
+    plex_recarregar_bibliotecas();
+    fim = ms() + 6000;
+    while ((int)plex_bibliotecas_probe(&ok) == s && ms() < fim) dormir(10);
+    assert(ok == 1 && plex_conectado());
+    printf("[teste] r4: 401 persistente: um re-resolve automatico, sem laco\n"); }
+
+  // PR #880 r4 (P1): a cancel (account re-accepted -> avancarComPlaybackLocked)
+  // ends the probe the worker is RUNNING at once, as a failure, never "pending".
+  { int ok = -1, perfil, sec0 = contagem("sections");
+    unsigned id, g, s;
+    PxConta cx;
+    free(controle("sections?slow=3"));
+    id = plex_testar_bibliotecas();
+    assert(id);
+    fim = ms() + 3000;
+    while (contagem("sections") == sec0 && ms() < fim) dormir(10);   // the slow request is on the server
+    assert(plex_teste_bibliotecas_estado(id, &ok) == 0);
+    s = plex_bibliotecas_probe(&ok);
+    g = px_setup_conta(&cx, &perfil);
+    assert(px_setup_aceitar(&cx, perfil, g));
+    ok = -1; assert(plex_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    apagarConta(&cx);
+    fim = ms() + 8000;
+    while (plex_bibliotecas_probe(&ok) == s && ms() < fim) dormir(10);
+    assert(ok == 1);
+    ok = -1; assert(plex_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);   // the worker's late return changed nothing
+    printf("[teste] r4: cancelar conclui o probe em execucao (falha, nunca pendente)\n"); }
+
+  // PR #880 r4 (P1): the refresh's /library/onDeck runs on the worker's job, so
+  // a cancel does not wait for it (the next refresh starts right away).
+  { int ok = -1, perfil, od0 = contagem("ondeck");
+    unsigned g, s;
+    unsigned long long t0;
+    PxConta cx;
+    free(controle("ondeck?slow=6"));
+    s = plex_bibliotecas_probe(&ok);
+    plex_recarregar_bibliotecas();
+    fim = ms() + 6000;
+    while (contagem("ondeck") == od0 && ms() < fim) dormir(10);       // the slow onDeck is on the server
+    assert(contagem("ondeck") == od0 + 1);
+    g = px_setup_conta(&cx, &perfil);
+    t0 = ms();
+    assert(px_setup_aceitar(&cx, perfil, g));
+    apagarConta(&cx);
+    fim = ms() + 12000;
+    while (plex_bibliotecas_probe(&ok) == s && ms() < fim) dormir(10);
+    assert(plex_bibliotecas_probe(&ok) != s && ok == 1);
+    if (ms() - t0 >= 3000) fprintf(stderr, "onDeck cancel took %llu ms\n", ms() - t0);
+    assert(ms() - t0 < 3000);                    // not the 6 s of the cancelled onDeck
+    printf("[teste] r4: o onDeck da recarga usa o job do worker e cai no cancelamento\n"); }
 
   // ---- profile switch: nothing of profile 1 survives in profile 2, and it comes back
   perfilAtivo = 2;

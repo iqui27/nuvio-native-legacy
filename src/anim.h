@@ -7,6 +7,7 @@
 #ifndef NV_ANIM_H
 #define NV_ANIM_H
 #include <math.h>
+#include "nv_tokens.h"
 
 // POLITICA DE ANIMACOES REDUZIDAS, num lugar so.
 //
@@ -156,7 +157,7 @@ static inline void anim_expande(float *largura, float *rotulo, float alvo,
 // politica reduzida nao ha movimento nenhum: bater nao arma e o passo zera.
 typedef struct { float x, v, alvo; } AnimBorda;
 #define ANIM_BORDA_IDA   32.0f   // rigidez da ida: ~90% em 70 ms
-#define ANIM_BORDA_VOLTA 11.5f   // w da volta, o mesmo NV_MOLA2_SCROLL do deslize
+#define ANIM_BORDA_VOLTA NV_MOTION_GLIDE_W   // w da volta, o mesmo NV_MOLA2_SCROLL do deslize
 static inline void anim_borda_bater(AnimBorda *b, float amplitude) {
   if (anim_politica_reduzida) return;
   b->alvo = amplitude;

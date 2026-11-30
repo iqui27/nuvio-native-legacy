@@ -41,7 +41,7 @@
 #define NV_VARRE_INICIO     1.0f
 #define NV_ENTRA_MS         300.0f
 #define NV_ENTRA_PASSO_MS    38.0f   // atraso entre colunas visiveis
-#define NV_ENTRA_FIL_MS      70.0f   // atraso entre fileiras visiveis
+#define NV_ENTRA_FIL_MS      ((float)NV_MOTION_STAGGER_LG_MS)   // atraso entre fileiras visiveis
 #define NV_ENTRA_MAX_COL        7    // depois disso o atraso para de crescer
 #define NV_ENTRA_DY          22.0f   // quanto o card sobe ate assentar
 

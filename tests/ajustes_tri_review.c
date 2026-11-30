@@ -80,7 +80,7 @@ int main(int argc,char **argv) {
   valor[AJ_AVANCADAS]=1;valor[AJ_QUALIDADE]=2;valor[AJ_AUD_LINGUA]=1;valor[AJ_LEG_LINGUA]=2;
   int difs=0;for(int i=0;i<AJ_N_TELA;i++)if(TELA[i].tipo==IT_OPC && ajOpcaoDisponivel(TELA[i].op) && uxDiferente(TELA[i].op) && triMutavel(TELA[i].op))difs++;
   char difference[128];snprintf(difference,sizeof difference,"· %d",difs);
-  watch("Reprodução","Controle parental","Diferente do padrão",difference);
+  watch("Reprodução","Controle parental","Diferentes do padrão",difference);
   frame(win,output,"indice");
   expect(seen[0]&&!clipped[0],"sections island shows Playback");
   expect(seen[1]&&!clipped[1],"sections island shows the parental route");
@@ -103,26 +103,50 @@ int main(int argc,char **argv) {
   watch("Precisa ligar \"Miniatura do episódio\"","OK liga as duas",NULL,NULL);
   frame(win,output,"episode-dependency");
   expect(seen[0]&&!clipped[0]&&seen[1]&&!clipped[1],"episode dependency and OK action fit completely");
+  // Visible parent switch dependency: Exit player requires On-screen clock.
+  valor[AJ_RELOGIO]=1;valor[AJ_SAIDA_PLAYER]=0;focarOpcao(AJ_SAIDA_PLAYER);
+  watch("Precisa ligar \"Relógio na tela\"","OK liga",NULL,NULL);
+  frame(win,output,"exit-dependency");
+  expect(seen[0]&&!clipped[0]&&seen[1]&&!clipped[1],"exit dependency and OK action fit completely");
+  expect(!lig(AJ_RELOGIO),"rendering leaves prerequisite value unchanged");
+  key(SDLK_RETURN);
+  expect(lig(AJ_RELOGIO),"OK enables prerequisite");
+  // Wave 2: Seekr strip hidden while Seekr is OFF; Search prompt authorizes enabling it.
   valor[AJ_SEEKR_LIGADO]=1;valor[AJ_SEEKR_FITA]=1;
-  snprintf(seekrChave,sizeof seekrChave,"offline-test-key");focarOpcao(AJ_SEEKR_FITA);
-  watch("Precisa ligar \"Miniaturas na barra de tempo\"","OK liga as duas",NULL,NULL);
-  frame(win,output,"strip-dependency");
-  expect(seen[0]&&!clipped[0]&&seen[1]&&!clipped[1],"thumbnail strip prerequisite and OK action fit completely");
+  snprintf(seekrChave,sizeof seekrChave,"offline-test-key");
+  ajustes_abrir_opcao(AJ_SEEKR_FITA);ajustes_iniciar();
+  watch("Ativar para abrir","Ativar e abrir",NULL,NULL);
+  frame(win,output,"strip-auth");
+  expect(seen[0]&&!clipped[0]&&seen[1]&&!clipped[1],"Wave 2 search authorization sheet fits completely");
   expect(!lig(AJ_SEEKR_LIGADO)&&!lig(AJ_SEEKR_FITA),"rendering leaves both dependency values unchanged");
   key(SDLK_RETURN);
-  expect(lig(AJ_SEEKR_LIGADO)&&lig(AJ_SEEKR_FITA),"OK enables thumbnail strip and prerequisite");
+  expect(lig(AJ_SEEKR_LIGADO)&&focoOp==AJ_SEEKR_FITA&&!lig(AJ_SEEKR_FITA),"OK authorizes and focuses thumbnail strip");
+  key(SDLK_RETURN);
+  expect(lig(AJ_SEEKR_LIGADO)&&lig(AJ_SEEKR_FITA),"second OK enables thumbnail strip and prerequisite");
   frame(win,output,"strip-enabled");
-  // The compact editors fit the third island: title, restore pill and the saved mark.
+  // The compact blade choice editor fits unclipped; Wave 3 inline slider shows inline hint;
+  // blade number editor (from Dif route, uxIndice=1) shows "salvo:" unclipped.
   focarOpcao(AJ_AUD_LINGUA);uxAbrirEditor(AJ_AUD_LINGUA);
   watch("Idioma do áudio","Restaurar padrão",NULL,NULL);frame(win,output,"editor");
   expect(seen[0]&&!clipped[0]&&seen[1]&&!clipped[1],"choice editor shows the title and the restore pill unclipped");
-  uxCancelar();focarOpcao(AJ_LEG1_TAMANHO);uxAbrirEditor(AJ_LEG1_TAMANHO);
-  watch("Tamanho","salvo:",NULL,NULL);frame(win,output,"numero");
-  expect(seen[0]&&!clipped[0]&&seen[1]&&!clipped[1],"number editor shows the title and the saved value unclipped");
   uxCancelar();
+  focarOpcao(AJ_LEG1_TAMANHO);key(SDLK_RETURN);
+  watch("Tamanho","← → Ajustar · OK Confirmar · Voltar Cancelar",NULL,NULL);frame(win,output,"numero-inline");
+  expect(seen[0]&&seen[1]&&!clipped[1],"Wave 3 inline slider shows title and inline hint unclipped");
+  uxCancelar();
+  { int salvoInd=uxIndice; uxIndice=1; focarOpcao(AJ_LEG1_TAMANHO); uxIndice=1; uxAbrirEditor(AJ_LEG1_TAMANHO);
+    watch("Tamanho","salvo:",NULL,NULL);frame(win,output,"numero");
+    expect(seen[0]&&!clipped[0]&&seen[1]&&!clipped[1],"blade number editor shows the title and the saved value unclipped");
+    uxCancelar(); uxIndice=salvoInd; focarOpcao(AJ_AUD_LINGUA); }
   // The batch review names what changes before anything is applied.
   assert(ajustes_teste_quadro("tri-revisao"));
   watch("Prévia da mudança","Aplicar mudanças","Manter como está",NULL);frame(win,output,"revisao");
   expect(seen[0]&&seen[1]&&!clipped[1]&&seen[2]&&!clipped[2],"review names both actions unclipped");
+  // Wave 1: Dynamic Parental inspector switches between 4-digit profile PIN and 4-8 digit TV admin PIN.
+  triIniciar();triEntrar(nSecoes);
+  triLinha=TRI_P_PIN;watch("PIN do perfil (4 dígitos)",NULL,NULL,NULL);frame(win,output,"parental-pin");
+  expect(seen[0]&&!clipped[0],"Parental inspector shows 4-digit copy on profile PIN row");
+  triLinha=TRI_P_TRAVAR;watch("4–8 dígitos",NULL,NULL,NULL);frame(win,output,"parental-lock");
+  expect(seen[0]&&!clipped[0],"Parental inspector shows 4-8 digit TV admin copy on Lock Settings row");
   tex_encerrar();txt_encerrar();SDL_DestroyWindow(win);SDL_Quit();return failures?1:0;
 }

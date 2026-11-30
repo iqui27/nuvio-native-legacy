@@ -81,6 +81,7 @@ namespace NuvioTpk
         readonly FnAbrirTextoTipo fAbrirTextoTipo;
 
         TextField campo;
+        readonly OkCampo ok = new OkCampo();   // o OK ainda apertado nao confirma o campo (OkRetido.cs)
         InputMethodContext imf;
         bool aberto, viuPainel;
         bool modoTexto;   // aberto para DIGITAR (teclado do sistema), nao para o microfone
@@ -198,9 +199,11 @@ namespace NuvioTpk
                 {
                     if (!aberto) return false;
                     if (Tecla(e.Key)) return true;   // Esquerda/Direita movem o cursor
+                    // ANTES da confirmacao direta: OK com a tecla ainda apertada nao confirma.
+                    if (ok.Engolir(e.Key.KeyPressedName, e.Key.State == Key.StateType.Down)) return true;
                     if (e.Key.State != Key.StateType.Down) return false;
                     string k = e.Key.KeyPressedName;
-                    if (k == "Return" || k == "KP_Enter" || k == "Select") { Terminar(true); return true; }
+                    if (k == "Return" || k == "KP_Enter" || k == "Select") { ok.Confirmou(k); Terminar(true); return true; }
                     if (k == "XF86Back" || k == "Escape") { Terminar(false); return true; }
                     return false;
                 };

@@ -54,6 +54,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "aiostreamsui.h"
 #include "pluginsui.h"
 #include "login.h"
+#include "okgesto.h"
 #include "sessao.h"
 #include "perfis.h"
 #include "audioext.h"
@@ -5533,6 +5534,14 @@ static int relogioPedidoPagina(void) {
 }
 
 void app_evento(const SDL_Event *e) {
+  // OK segurado no Login e um gesto so ate o KEYUP, em qualquer tela
+  // (okgesto.h). PRIMEIRO de tudo: nenhum atalho ou painel abaixo pode comer
+  // o KEYUP ou o aviso de perda de foco que soltam o gesto.
+  { static OkGesto okLogin;
+    if (okgesto_filtrar(&okLogin, e, tela == TELA_LOGIN ? (int)TELA_LOGIN : -1, (int)tela))
+      return;
+    // MINIMIZED so chega aqui para soltar o gesto (main.c): nada mais o via.
+    if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_MINIMIZED) return; }
   // Quem ja pegou o controle nao quer que o app troque de tela sozinho: a
   // primeira tecla na Home cancela o "Abrir tocando" desta abertura.
   if (e->type == SDL_KEYDOWN && !mnAbriu && mnAppPronto()) mnAbriu = 1;

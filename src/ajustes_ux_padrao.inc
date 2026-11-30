@@ -428,3 +428,4 @@
   1, /* Nuvio Casa, help other TVs: Off */
   VIDEO_LEG_FUNDO_OPAC_PADRAO, /* leg1FundoOpacLocal: player.txt */
   VIDEO_LEG_ESPACO_PADRAO, /* leg1EspacoLocal: player.txt */
+  0, /* Configurar um servidor · Guiado: acao */

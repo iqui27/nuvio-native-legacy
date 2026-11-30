@@ -5591,12 +5591,12 @@ static void desenhaCopiaRetrato(const CatItem *ci, int principal, float cx, floa
     GfxRect rp = { cx - pw * 0.5f, yPil, pw, hBtn };
     if (principal) retAlvoDefinir(RET_PLAY, rp, a > 0.3f && cin < 0.005f);
     rp = retEscala(rp, 1.0f + (NV_DETW2_FOCO_SX - 1.0f) * f);
-    int tb = botao_superficie(rp, 1.0f, a);
-    float t = (float)tb / 255.0f, s = rp.h / NV_DETW2_BTN_H;
+    unsigned tb = botao_superficie_rgb(rp, 1.0f, a);
+    float s = rp.h / NV_DETW2_BTN_H;
     float iw = soAbre ? 0.0f : NV_DETW2_BTN_ICONE_W * s, ih = NV_DETW2_BTN_ICONE_H * s;
     float gi = soAbre ? 0.0f : NV_DETW2_BTN_GAPI * s;
     retEm(fG, eh);
-    TxtLinha lb = txt_linha_corta(TXT_DET_BOTAO, rot, tb, tb, tb, 255,
+    TxtLinha lb = txt_linha_corta(TXT_DET_BOTAO, rot, GFX_RGB_BYTES(tb), 255,
                                   (rp.w - NV_DETW2_BTN_PADX * 2 * s - iw - gi) * kG);
     float lw = (float)lb.w / kG;
     float x = rp.x + (rp.w - (iw + gi + lw)) * 0.5f;
@@ -5604,7 +5604,7 @@ static void desenhaCopiaRetrato(const CatItem *ci, int principal, float cx, floa
     gfx_escala_sair(eh);
     if (!soAbre)
       gfx_rect((GfxRect){ x, rp.y + (rp.h - ih) * 0.5f, iw, ih }, 0, GFX_PLAY,
-               0, 0, 0, 0.0f, t, t, t, a); }
+               0, 0, 0, 0.0f, GFX_RGB_NORMALIZADO(tb), a); }
 
   // Discos do detalhe: biblioteca, fontes, trailer, mais.
   { static const char *const ICONE[RET_N] = { NULL, "mais", "aj_layers", "aj_clapperboard", "aj_ellipsis" };
@@ -6573,8 +6573,8 @@ static void desenhaHero(Uint32 agora, float saida) {
         // Raio = metade da ALTURA: o raio do gfx_cor e fracao da altura do
         // retangulo, entao 0,5 e a pilula exata em qualquer largura.
         if (btnFoco) {
-          int tb = botao_superficie(bt, 1.0f, aBtn);
-          lb = txt_linha(TXT_DET_BOTAO, rot, tb, tb, tb, 255);
+          unsigned tb = botao_superficie_rgb(bt, 1.0f, aBtn);
+          lb = txt_linha(TXT_DET_BOTAO, rot, GFX_RGB_BYTES(tb), 255);
         }
         // Resting actions share the cached frost sheet, including glass off.
         else gfx_vidro_folha(bt, 0.5f, aBtn);
