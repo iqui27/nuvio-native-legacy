@@ -32,11 +32,18 @@ cc "${flags[@]}" -DNV_MAPA_PURO -Werror "${gc[@]}" "$dir/lote.o" \
   src/js.c src/senseacao.c -lm -o "$dir/core"
 "$dir/core"
 falhou=0
-for caso in revisao drama; do
-  for modo in exclusivo inclusivo; do
-    TMPDIR="$dir" "$dir/core" "$modo" "$caso" || falhou=1
+for data in 2026-02-09T23:59:59Z '' 2026-02-08T23:59:59Z; do
+  TMPDIR="$dir" "$dir/core" inedita "$data" || falhou=1
+done
+for modo in exclusivo inclusivo; do
+  for caso in revisao drama; do
+    TMPDIR="$dir" "$dir/core" "$modo" 513 600 0 "$caso" || falhou=1
   done
 done
+TMPDIR="$dir" "$dir/core" inclusivo 513 600 600 revisao || falhou=1
+TMPDIR="$dir" "$dir/core" inclusivo 1 513 0 revisao || falhou=1
+TMPDIR="$dir" "$dir/core" exclusivo 513 1 0 revisao || falhou=1
+TMPDIR="$dir" "$dir/core" janela-local || falhou=1
 test "$falhou" = 0
 
 cc "${flags[@]}" \

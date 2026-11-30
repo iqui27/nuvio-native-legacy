@@ -2003,9 +2003,7 @@ static int loteNotasCursor(const FarolNotaSync *notas, const SimklDataNota *data
 
 static int lerLoteNotas(const char *json, FarolNotaSync **notas, char *cursor,
                         size_t cursorCap, int *completo) {
-  SimklDataNota curAntes;
   int limite = SMK_GOSTO_MAX + 1;
-  snprintf(curAntes, sizeof curAntes, "%s", cursor);
   for (;;) {
     FarolNotaSync *lote = malloc(sizeof *lote * (size_t)limite);
     SimklDataNota *datas = malloc(sizeof *datas * (size_t)limite);
@@ -2016,19 +2014,14 @@ static int lerLoteNotas(const char *json, FarolNotaSync **notas, char *cursor,
       if (*completo && n > 0 && strcmp(datas[n - 1], cursor) > 0)
         snprintf(cursor, cursorCap, "%s", datas[n - 1]);
 
-      // date_from inclusivo pode repetir notas que já saíram do histórico do Farol.
-      int novas = 0;
-      for (int i = 0; i < usados; i++) {
-        if (curAntes[0] && strcmp(datas[i], curAntes) <= 0) continue;
-        lote[novas++] = lote[i];
-      }
+      // O Farol deduplica por obra. O cursor so delimita o proximo lote.
       free(datas);
-      if (!novas) {
+      if (!usados) {
         free(lote);
         lote = NULL;
       }
       *notas = lote;
-      return novas;
+      return usados;
     }
     free(lote);
     free(datas);

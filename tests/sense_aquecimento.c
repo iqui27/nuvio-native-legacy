@@ -104,8 +104,8 @@ static void addDiaryLocal(const char *id) {
   if (D_fn) D_fn(T_perfil, DIARIO_EV_NOVA, &e, D_ctx);
 }
 
-enum { SIMKL_T1 = 513, SIMKL_T2 = 600, SIMKL_TOTAL = SIMKL_T1 + SIMKL_T2 };
-static CatItem C_it[SIMKL_TOTAL];
+enum { SIMKL_T1 = 513, SIMKL_T2 = 600, SIMKL_MAX = SIMKL_T1 + 2 * SIMKL_T2 };
+static CatItem C_it[SIMKL_MAX];
 static int C_n;
 static void catReset(void) { C_n = 0; }
 static void catAdd(const char *imdb, const char *tipo, long tmdb, const char *gen, const char *tit) {
@@ -211,20 +211,46 @@ static void limparPasta(void) {
 int sense_teste_ler_lote_simkl(const char *json, FarolNotaSync **notas,
                               char *cursor, size_t cap, int *completo);
 
-static const char simklT1[] = "2026-02-09T23:59:59Z";
-static const char simklT2[] = "2026-02-10T00:00:00Z";
+static const char *const simklDatas[] = {
+  "2026-02-09T23:59:59Z", "2026-02-10T00:00:00Z", "2026-02-10T00:00:01Z"
+};
 
-static void simklNotasJson(char *json, size_t cap, int ini, int fim) {
-  size_t pos = (size_t)snprintf(json, cap, "{\"movies\":[");
-  for (int i = ini; i < fim; i++) {
-    int n = snprintf(json + pos, cap - pos,
-                     "%s{\"rating\":8,\"rated_at\":\"%s\",\"ids\":{\"imdb\":\"%s\",\"tmdb\":%ld}}",
-                     i == ini ? "" : ",", i < SIMKL_T1 ? simklT1 : simklT2,
-                     C_it[i].imdb, C_it[i].tmdb);
-    OK(n > 0 && (size_t)n < cap - pos, "nota cabe no JSON");
-    pos += (size_t)n;
+static void simklCatalogo(int total, int primeiro, int soDrama) {
+  for (int i = 0; i < total; i++) {
+    char id[24];
+    snprintf(id, sizeof id, "tt%07d", i + 1);
+    int drama = i < primeiro && (soDrama || i == 0 || i == primeiro - 1);
+    catAdd(id, "movie", i + 1000, drama ? "Drama" : "Acao", "Simkl fixture");
   }
-  OK(snprintf(json + pos, cap - pos, "]}") == 2 && cap - pos > 2, "fim do JSON");
+  OK(farolconsent_definir_perfil(1, FAROL_CONSENT_SO_TV), "consent SO_TV");
+}
+
+static int simklImportar(const char *json, const char *esperado, int completo) {
+  char cursor[48];
+  int comp;
+  FarolNotaSync *lote = NULL;
+  OK(farolsinal_importacao_pode(1, FSIN_ORIG_SIMKL, 123, cursor, sizeof cursor, &comp),
+     "carrega cursor de importação");
+  int n = sense_teste_ler_lote_simkl(json, &lote, cursor, sizeof cursor, &comp);
+  OK(n >= 0 && comp == completo && !strcmp(cursor, esperado),
+     "cursor avança somente até a fronteira segura");
+  int importou = farolsinal_importar_notas(1, T_sessao, lote, n);
+  free(lote);
+  OK(importou, "importa lote no Farol");
+  OK(farolsinal_importacao_marcar(1, T_sessao, FSIN_ORIG_SIMKL, 123, cursor, comp),
+     "grava cursor de importação");
+  return n;
+}
+
+static void simklReabrir(const char *esperado, int completo) {
+  char cursor[48];
+  int comp;
+  farolsinal_sair();
+  farolsinal_sair();   // uma segunda saída preserva o arquivo já fechado
+  farolsinal_teste_zera();
+  farolsinal_iniciar();
+  OK(farolsinal_importacao_pode(1, FSIN_ORIG_SIMKL, 123, cursor, sizeof cursor, &comp) &&
+     comp == completo && !strcmp(cursor, esperado), "cursor e completo sobrevivem à carga");
 }
 
 static unsigned sinaisGenero(const FarolGosto *g, const char *nome) {
@@ -234,75 +260,196 @@ static unsigned sinaisGenero(const FarolGosto *g, const char *nome) {
   return 0;
 }
 
-static void testarLotesSimkl(const char *modo, int soDramaEmT1) {
-  int inclusivo = !strcmp(modo, "inclusivo");
-  static char json[128 * SIMKL_TOTAL];
-  unsigned char ids[SIMKL_TOTAL] = {0};
-  char cursor[48] = "";
-  FarolNotaSync *lote = NULL;
-  int completo, unicos = 0, repetidos = 0;
+static void simklModelo(int total, unsigned drama, unsigned acao, int peso) {
   FarolGosto g;
+  OK(farolsinal_modelo(&g), "modelo carregado");
+  printf("Simkl: %u/%d títulos, Drama %u (peso %d), Ação %u\n",
+         (unsigned)g.titulos, total, sinaisGenero(&g, "Drama"), pesoGenero("Drama"),
+         sinaisGenero(&g, "Acao"));
+  OK(g.titulos == (unsigned)total && sinaisGenero(&g, "Drama") == drama &&
+     sinaisGenero(&g, "Acao") == acao && pesoGenero("Drama") == peso,
+     "cada título tem um único crédito no modelo");
+}
 
-  // Na reprodução da revisão, só as duas pontas de T1 eram Drama.
-  for (int i = 0; i < SIMKL_TOTAL; i++) {
-    char id[24];
-    snprintf(id, sizeof id, "tt%07d", i + 1);
-    int drama = i < SIMKL_T1 && (soDramaEmT1 || i == 0 || i == SIMKL_T1 - 1);
-    catAdd(id, "movie", i + 1000, drama ? "Drama" : "Acao", "Simkl fixture");
-  }
-  OK(farolconsent_definir_perfil(1, FAROL_CONSENT_SO_TV), "consent SO_TV");
-  OK(farolsinal_importacao_pode(1, FSIN_ORIG_SIMKL, 123, cursor, sizeof cursor, &completo) &&
-     !completo && !cursor[0], "sem cursor inicial");
-
-  int dramaAntes = 0, segundoN = 0;
-  for (int segundo = 0; segundo < 2; segundo++) {
-    simklNotasJson(json, sizeof json, segundo && !inclusivo ? SIMKL_T1 : 0, SIMKL_TOTAL);
-    int n = sense_teste_ler_lote_simkl(json, &lote, cursor, sizeof cursor, &completo);
-    OK(n >= 0 && completo == segundo && !strcmp(cursor, segundo ? simklT2 : simklT1),
-       "cursor avança até a última nota e respeita o corte do lote");
-    for (int i = 0; i < n; i++) {
-      int id = atoi(lote[i].id + 2) - 1;
-      OK(id >= 0 && id < SIMKL_TOTAL, "ID de nota válido");
-      if (ids[id]) repetidos++;
-      else unicos++;
-      ids[id] = 1;
+static void simklCreditosGravados(int total) {
+  char cam[640], linha[256];
+  unsigned long long ids[SIMKL_MAX];
+  int n = 0, meta = 0;
+  snprintf(cam, sizeof cam, "%s/farol-sinal-p1.txt", T_dir);
+  FILE *f = fopen(cam, "r");
+  OK(f && fgets(linha, sizeof linha, f) && !strncmp(linha, "FS 2 ", 5), "estado FS 2");
+  while (fgets(linha, sizeof linha, f)) {
+    unsigned long long id, eh;
+    unsigned origem;
+    int aplicado, nota;
+    if (sscanf(linha, "c %llu", &id) == 1) {
+      OK(n < total, "não grava créditos extras");
+      for (int i = 0; i < n; i++) OK(ids[i] != id, "ID creditado uma única vez");
+      ids[n++] = id;
     }
-    OK(farolsinal_importar_notas(1, T_sessao, lote, n), "importa lote no Farol");
-    free(lote);
-    lote = NULL;
-    OK(farolsinal_importacao_marcar(1, T_sessao, FSIN_ORIG_SIMKL, 123, cursor, completo),
-       "grava cursor de importação");
-    OK(farolsinal_importacao_pode(1, FSIN_ORIG_SIMKL, 123, cursor, sizeof cursor, &completo) &&
-       completo == segundo && !strcmp(cursor, segundo ? simklT2 : simklT1),
-       "cursor persistido e flag de lote completo");
-    if (!segundo) {
-      OK(n == SIMKL_T1 && unicos == SIMKL_T1, "primeiro lote tem 513 notas únicas");
-      dramaAntes = pesoGenero("Drama");
-      OK(dramaAntes == (soDramaEmT1 ? FAROL_GOSTO_PESOMAX : 967), "peso Drama após T1");
-    } else segundoN = n;
+    if (sscanf(linha, "m 0 %llu %d %u %d", &eh, &aplicado, &origem, &nota) == 4) {
+      OK(origem == FSIN_ORIG_SIMKL && (nota == 8 || nota == 2), "metadados da nota");
+      meta++;
+    }
   }
-  int dramaDepois = pesoGenero("Drama");
-  printf("Simkl %s (%s): Drama %d -> %d, %d/%d IDs únicos, completo=%d\n",
-         modo, soDramaEmT1 ? "T1 só Drama" : "fixture da revisão",
-         dramaAntes, dramaDepois, unicos, SIMKL_TOTAL, completo);
-  fflush(stdout);
-  OK(dramaAntes == dramaDepois, "fronteira do cursor não credita Drama de novo");
-  OK(repetidos == 0 && segundoN == SIMKL_T2 && unicos == SIMKL_TOTAL,
-     "segundo lote entrega apenas as 600 notas novas");
-  OK(farolsinal_modelo(&g) && g.titulos == SIMKL_TOTAL &&
-     sinaisGenero(&g, "Acao") == (soDramaEmT1 ? SIMKL_T2 : SIMKL_TOTAL - 2) &&
-     sinaisGenero(&g, "Drama") == (soDramaEmT1 ? SIMKL_T1 : 2),
-     "modelo creditou as 600 novas notas de Ação sem novos créditos de Drama");
+  fclose(f);
+  printf("Simkl: %d/%d IDs únicos persistidos, %d metadados\n", n, total, meta);
+  OK(n == total && meta == total, "estado persiste todos os créditos e metadados");
+}
 
-  if (!inclusivo) return;
-  // Em outra consulta inclusiva, só T2 volta e o importador recebe zero notas.
-  simklNotasJson(json, sizeof json, SIMKL_T1, SIMKL_TOTAL);
-  int n = sense_teste_ler_lote_simkl(json, &lote, cursor, sizeof cursor, &completo);
-  free(lote);
-  OK(n == 0 && completo == 1 && !strcmp(cursor, simklT2), "lote final só com notas já cobertas");
-  OK(farolsinal_importar_notas(1, T_sessao, NULL, n) &&
-     farolsinal_importacao_marcar(1, T_sessao, FSIN_ORIG_SIMKL, 123, cursor, completo),
-     "lote vazio ainda permite marcar a importação como completa");
+static void simklNotasJson(char *json, size_t cap, int ini, int fim, int primeiro,
+                           int segundo) {
+  size_t pos = (size_t)snprintf(json, cap, "{\"movies\":[");
+  for (int i = ini; i < fim; i++) {
+    const char *data = simklDatas[i < primeiro ? 0 : i < primeiro + segundo ? 1 : 2];
+    int n = snprintf(json + pos, cap - pos,
+                     "%s{\"rating\":8,\"rated_at\":\"%s\",\"ids\":{\"imdb\":\"%s\",\"tmdb\":%ld}}",
+                     i == ini ? "" : ",", data, C_it[i].imdb, C_it[i].tmdb);
+    OK(n > 0 && (size_t)n < cap - pos, "nota cabe no JSON");
+    pos += (size_t)n;
+  }
+  OK(snprintf(json + pos, cap - pos, "]}") == 2 && cap - pos > 2, "fim do JSON");
+}
+
+static void testarLotesSimkl(int inclusivo, int primeiro, int segundo, int terceiro,
+                             int soDrama) {
+  static char json[128 * SIMKL_MAX];
+  int total = primeiro + segundo + terceiro;
+  unsigned drama = soDrama ? (unsigned)primeiro : primeiro == 1 ? 1 : 2;
+  int peso = soDrama ? FAROL_GOSTO_PESOMAX : drama == 1 ? FG_D_GOSTOU : 967;
+  int inicio = 0, fim = primeiro;
+  simklCatalogo(total, primeiro, soDrama);
+  for (int passo = 0; passo < (terceiro ? 3 : 2); passo++) {
+    // T3 chega na atualização seguinte, depois de confirmar T2.
+    int resposta = terceiro && passo < 2 ? primeiro + segundo : total;
+    if (!inclusivo && segundo == 1 && passo == 0) resposta = primeiro;
+    int completo = fim == resposta;
+    simklNotasJson(json, sizeof json, inicio, resposta, primeiro, segundo);
+    int recebidos = simklImportar(json, simklDatas[passo], completo);
+    simklModelo(fim, drama, (unsigned)fim - drama, peso);
+    simklCreditosGravados(fim);
+    simklReabrir(simklDatas[passo], completo);
+    simklModelo(fim, drama, (unsigned)fim - drama, peso);
+    OK(recebidos == fim - inicio, "parser entrega inclusive as notas reapresentadas");
+    if (!inclusivo || passo > 0) inicio = passo == 0 ? primeiro : primeiro + segundo;
+    fim += passo == 0 ? segundo : terceiro;
+  }
+  if (inclusivo) {
+    int ultimo = terceiro ? primeiro + segundo : primeiro;
+    const char *cursor = simklDatas[terceiro ? 2 : 1];
+    simklNotasJson(json, sizeof json, ultimo, total, primeiro, segundo);
+    OK(simklImportar(json, cursor, 1) == total - ultimo, "reapresenta todo o último empate");
+    simklModelo(total, drama, (unsigned)total - drama, peso);
+    simklCreditosGravados(total);
+  }
+  if (terceiro) {
+    // O último ID de T1 já saiu do anel de obras. Uma nota nova substitui seu crédito.
+    const char *cursor = "2026-02-10T00:00:02Z";
+    simklNotasJson(json, sizeof json, primeiro + segundo, total, primeiro, segundo);
+    size_t pos = strlen(json) - 2;  // acrescenta a atualização antes de fechar o lote
+    int n = snprintf(json + pos, sizeof json - pos,
+                     ",{\"rating\":2,\"rated_at\":\"%s\","
+                     "\"ids\":{\"imdb\":\"tt0000513\",\"tmdb\":1512}}]}", cursor);
+    OK(n > 0 && (size_t)n < sizeof json - pos, "atualização cabe no JSON");
+    OK(simklImportar(json, cursor, 1) == terceiro + 1, "atualiza nota de T1 junto de T3");
+    simklModelo(total, drama, (unsigned)total - drama, 57);
+    simklCreditosGravados(total);
+    simklReabrir(cursor, 1);
+    OK(simklImportar(json, cursor, 1) == terceiro + 1, "reapresenta lote com nota atualizada");
+    simklModelo(total, drama, (unsigned)total - drama, 57);
+  }
+}
+
+static void testarNotaInedita(const char *data) {
+  char json[512];
+  simklCatalogo(3, 1, 0);
+  simklNotasJson(json, sizeof json, 0, 1, 1, 1);
+  OK(simklImportar(json, simklDatas[0], 1) == 1, "importa A e salva cursor em T1");
+  simklReabrir(simklDatas[0], 1);
+  int n = snprintf(json, sizeof json,
+                   "{\"movies\":[{\"rating\":8,\"rated_at\":\"%s\",\"ids\":{\"imdb\":\"tt0000001\"}},"
+                   "{\"rating\":8,\"rated_at\":\"%s\",\"ids\":{\"imdb\":\"tt0000002\"}},"
+                   "{\"rating\":8,\"rated_at\":\"%s\",\"ids\":{\"imdb\":\"tt0000003\"}}]}",
+                   simklDatas[0], data, simklDatas[1]);
+  OK(n > 0 && (size_t)n < sizeof json, "JSON com A, B e C");
+  int recebidos = simklImportar(json, simklDatas[1], 1);
+  simklModelo(3, 1, 2, FG_D_GOSTOU);
+  OK(recebidos == 3, "parser devolve B inédita e A reapresentada");
+  simklCreditosGravados(3);
+  simklReabrir(simklDatas[1], 1);
+  simklModelo(3, 1, 2, FG_D_GOSTOU);
+  char antes[2048], depois[2048];
+  lerTextoArq("farol-sinal-p1.txt", antes, sizeof antes);
+  T_now += 60;
+  OK(simklImportar(json, simklDatas[1], 1) == 3, "reapresenta A, B e C mais tarde");
+  lerTextoArq("farol-sinal-p1.txt", depois, sizeof depois);
+  OK(!strcmp(antes, depois), "reapresentação preserva o crédito, mesmo sem data");
+}
+
+static FarolNotaSync notaDoCatalogo(int i, long long quando, int visto, int nota,
+                                   FarolNotaOrigem origem) {
+  FarolNotaSync item = {0};
+  snprintf(item.id, sizeof item.id, "%s", C_it[i].imdb);
+  item.tmdb = C_it[i].tmdb;
+  item.tipo = DIARIO_FILME;
+  item.quando = quando;
+  item.visto = visto;
+  item.nota = nota;
+  item.origem = origem;
+  return item;
+}
+
+static void conferirJanelaLocal(int total, int removido) {
+  char cam[640], linha[256];
+  unsigned char ids[SIMKL_MAX] = {0};
+  int n = 0;
+  snprintf(cam, sizeof cam, "%s/farol-sinal-p1.txt", T_dir);
+  FILE *f = fopen(cam, "r");
+  OK(f != NULL, "estado da janela local existe");
+  while (fgets(linha, sizeof linha, f)) {
+    unsigned long long id, hb, eh;
+    long long quando, chave;
+    if (sscanf(linha, "c %llu %llu %llu %lld %lld", &id, &hb, &eh, &quando, &chave) != 5)
+      continue;
+    int i = (int)(uint32_t)chave - 1000;
+    OK(i >= 0 && i < total && !ids[i], "chave de crédito única");
+    ids[i] = 1;
+    n++;
+  }
+  fclose(f);
+  OK(n == total - 1 && !ids[removido], "a janela descarta somente o crédito local esperado");
+}
+
+static void testarJanelaLocal(void) {
+  enum { LOCAIS = 512, TOTAL = LOCAIS + 3 + SIMKL_T1 };
+  FarolNotaSync itens[SIMKL_T1];
+  simklCatalogo(TOTAL, 1, 0);
+  for (int i = 0; i < LOCAIS; i++) itens[i] = notaDoCatalogo(i, T_now + i, 1, 0, 0);
+  OK(farolsinal_importar_notas(1, T_sessao, itens, LOCAIS), "enche a janela local");
+  itens[0] = notaDoCatalogo(LOCAIS + 1, T_now - 2, 1, 0, FSIN_ORIG_SIMKL);
+  itens[1] = notaDoCatalogo(LOCAIS + 2, T_now - 1, 0, 8, 0);
+  OK(farolsinal_importar_notas(1, T_sessao, itens, 2), "importa visto e nota legada");
+  for (int i = 0; i < SIMKL_T1; i++)
+    itens[i] = notaDoCatalogo(LOCAIS + 3 + i, T_now, 0, 8, FSIN_ORIG_SIMKL);
+  OK(farolsinal_importar_notas(1, T_sessao, itens, SIMKL_T1), "importa além da janela local");
+  conferirJanelaLocal(TOTAL, LOCAIS);  // ainda falta inserir o 513º local
+  simklReabrir("", 0);
+  itens[0] = notaDoCatalogo(LOCAIS, T_now + LOCAIS, 1, 0, 0);
+  OK(farolsinal_importar_notas(1, T_sessao, itens, 1), "gira a janela local após a carga");
+  conferirJanelaLocal(TOTAL, 0);       // saiu o local mais antigo
+  puts("Simkl: créditos importados preservados com 512 créditos locais");
+
+  farolsinal_sair();
+  char cam[640];
+  snprintf(cam, sizeof cam, "%s/farol-sinal-p1.txt", T_dir);
+  FILE *f = fopen(cam, "a");
+  OK(f != NULL, "abre estado para simular gravação cortada");
+  fputs("c 123", f);
+  fclose(f);
+  farolsinal_teste_zera();
+  farolsinal_iniciar();
+  farolsinal_sair();
+  simklCreditosGravados(0);
 }
 
 int main(int argc, char **argv) {
@@ -316,16 +463,23 @@ int main(int argc, char **argv) {
   farolconsent_pasta(T_dir);
   farolsinal_iniciar();
   senseacao_iniciar();
-  drenaTrab();
 
-  if (argc == 3) {
-    testarLotesSimkl(argv[1], !strcmp(argv[2], "drama"));
+  if (argc > 1) {
+    if (argc == 2 && !strcmp(argv[1], "janela-local")) testarJanelaLocal();
+    else if (argc == 3 && !strcmp(argv[1], "inedita")) testarNotaInedita(argv[2]);
+    else {
+      OK(argc == 6, "modo e tamanhos dos lotes");
+      testarLotesSimkl(!strcmp(argv[1], "inclusivo"), atoi(argv[2]), atoi(argv[3]),
+                       atoi(argv[4]), !strcmp(argv[5], "drama"));
+    }
     senseacao_encerrar();
     farolsinal_sair();
     limparPasta();
     rmdir(T_dir);
     return 0;
   }
+
+  drenaTrab();
 
   // 1. Consentimento pendente mantem importacao pendente; SO_TV e SIM admitem local
   OK(farolconsent_definir_perfil(1, FAROL_CONSENT_NAO_PERGUNTADO), "set consent pendente");

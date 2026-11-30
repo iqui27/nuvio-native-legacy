@@ -129,7 +129,9 @@ enum {
 };
 
 #define FSIN_PEND_N   32    // fila de pendencias (secao 2.1: "fila de 32")
-#define FSIN_CRED_N   512   // vezes creditadas recentes (por perfil, em disco)
+#define FSIN_CRED_N   512   // janela de creditos locais (por perfil, em disco)
+#define FSIN_CRED_IMPORT_MAX 65536  // identidades importadas por perfil
+#define FSIN_CRED_MAX (FSIN_CRED_N + FSIN_CRED_IMPORT_MAX)
 #define FSIN_OBRA_N   1024  // chaves de ficha ja contadas em `titulos`
 #define FSIN_PED_N    64    // pedidos de ficha para a fila lenta
 #define FSIN_ALIAS_N  64    // chave pedida -> chave real da ficha
@@ -210,7 +212,7 @@ static struct {
   int    largadaVarrida;            // serie-largada ja conferida nesta carga
   FarolGosto g;
   FarolFichaCache fc;
-  Cred   cred[FSIN_CRED_N];   int nCred;
+  Cred   *cred;              int nCred, capCred, nCredLoc;
   Pend   pend[FSIN_PEND_N];   int nPend;
   int64_t obra[FSIN_OBRA_N];  int nObra, obraProx;
   Ali    ali[FSIN_ALIAS_N];   int nAli;
@@ -525,17 +527,52 @@ static int deltaLivre(uint64_t idh, int delta) {
     }
   return delta;
 }
-static void credPoe(const Cred *c) {
-  int i;
-  if (S.nCred < FSIN_CRED_N) i = S.nCred++;
-  else {  // cheio: sai a mais velha por `quando`
-    int j; i = 0;
-    for (j = 1; j < S.nCred; j++) if (S.cred[j].quando < S.cred[i].quando) i = j;
-  }
-  S.cred[i] = *c;
+static int credLocal(const Cred *c) {
+  return c->kind != K_NOTA && c->orig == 0;
+}
+
+static void credLimpa(void) {
+  free(S.cred);
+  S.cred = NULL;
+  S.nCred = S.capCred = S.nCredLoc = 0;
+}
+
+static int credReserva(void) {
+  if (S.nCred < S.capCred) return 1;
+  if (S.nCred >= FSIN_CRED_MAX) return 0;
+  int cap = S.capCred ? S.capCred * 2 : FSIN_CRED_N;
+  if (cap > FSIN_CRED_MAX) cap = FSIN_CRED_MAX;
+  Cred *c = realloc(S.cred, (size_t)cap * sizeof *c);
+  if (!c) return 0;
+  S.cred = c;
+  S.capCred = cap;
+  return 1;
+}
+
+static int credReservaImportado(void) {
+  return S.nCred - S.nCredLoc < FSIN_CRED_IMPORT_MAX && credReserva();
+}
+
+static int credPoe(const Cred *c) {
+  if (credLocal(c)) {
+    if (S.nCredLoc >= FSIN_CRED_N) {
+      int velho = -1;
+      for (int i = 0; i < S.nCred; i++)
+        if (credLocal(&S.cred[i]) && (velho < 0 || S.cred[i].quando < S.cred[velho].quando))
+          velho = i;
+      S.cred[velho] = *c;
+      return 1;
+    }
+    if (!credReserva()) return 0;
+    S.nCredLoc++;
+  } else if (!credReservaImportado()) return 0;
+  S.cred[S.nCred++] = *c;
+  return 1;
 }
 static void credTira(int i) {
-  if (i >= 0 && i < S.nCred) S.cred[i] = S.cred[--S.nCred];
+  if (i < 0 || i >= S.nCred) return;
+  S.nCredLoc -= credLocal(&S.cred[i]);
+  S.cred[i] = S.cred[--S.nCred];
 }
 // A vez (K_VEZ/K_GESTO) desta hb ja creditou? Sem janela — para conferir
 // "episodio visto" dentro da trava, sem perguntar ao diario.
@@ -692,7 +729,10 @@ static void drenaPends(int64_t real) {
       continue;
     }
     if (!farolficha_obter(&S.fc, real, &f)) continue;
-    p = S.pend[i]; pendTira(i);
+    p = S.pend[i];
+    p.c.chave = real;
+    if (!p.devolve && !credPoe(&p.c)) continue;
+    pendTira(i);
     if (p.devolve) {   // devolucao tardia: estorno, nunca credito novo
       estornaCred(&f, &p.c);
       S.sujo = 1;
@@ -703,8 +743,6 @@ static void drenaPends(int64_t real) {
       if (p.c.kind != K_NOTA || apl != 0)
         aplicar(&f, real, apl, diaDe(p.c.quando), p.c.faixa);
     }
-    p.c.chave = real;
-    credPoe(&p.c);
   }
 }
 // Depois de um credito direto, a pendencia da MESMA entrega nao pode ficar:
@@ -718,24 +756,25 @@ static void pendCancelaEntrega(uint64_t eh, int kind) {
 
 // O credito de uma vez: resolve a ficha (cache -> catalogo) ou pendencia +
 // pedido para a fila lenta. Com a trava tomada.
-static void credita(const char *id, int serie, long tmdb, const Cred *c) {
+static int credita(const char *id, int serie, long tmdb, const Cred *c) {
   int64_t real;
   FarolFicha f;
   Cred cc = *c;
   int apl;
-  if (!cc.chave) return;                 // id vazio: sem ficha nem fila
+  if (!cc.chave) return 1;               // id vazio: sem ficha nem fila
   if (cc.kind != K_NOTA) cc.aplicado = cc.delta;
   real = pegaFicha(aliasPara(cc.chave), id, serie, &f);
-  if (!real) { pendPoe(&cc, id, serie, tmdb, 0); return; }
+  if (!real) { pendPoe(&cc, id, serie, tmdb, 0); return 1; }
   if (real != cc.chave) aliasPoe(cc.chave, real);
+  cc.chave = real;
+  if (!credPoe(&cc)) return 0;
   apl = (cc.kind == K_NOTA) ? cc.aplicado : cc.delta;
   if (cc.kind != K_NOTA || apl != 0)
     aplicar(&f, real, apl, diaDe(cc.quando), cc.faixa);
-  cc.chave = real;
-  credPoe(&cc);
   pendCancelaEntrega(cc.eh, cc.kind);
   drenaPends(real);
   S.sujo = 1;
+  return 1;
 }
 
 // Devolve a contribuicao gravada de um Cred — o caminho unico de "desfazer":
@@ -863,14 +902,14 @@ static void aplicaEstado(char *b, size_t n) {   // com a trava tomada
         p->devolve = (uint8_t)!!dv;
         S.nPend++;
       } else { mal = 1; break; }
-    } else if (s[0] == 'c' && S.nCred < FSIN_CRED_N) {
-      Cred *c = &S.cred[S.nCred];
+    } else if (s[0] == 'c') {
       int d, fx, k, pos = -1; long long ch, q;
       unsigned long long ih, hb, eh;
-      memset(c, 0, sizeof *c);
       if (sscanf(s + 1, "%llu %llu %llu %lld %lld %d %d %d%n",
                  &ih, &hb, &eh, &q, &ch, &d, &fx, &k, &pos) == 8 &&
-          pos > 0 && !s[1 + pos]) {
+          pos > 0 && !s[1 + pos] && credReserva()) {
+        Cred *c = &S.cred[S.nCred];
+        memset(c, 0, sizeof *c);
         c->idh = ih; c->hb = hb; c->eh = eh; c->quando = q; c->chave = ch;
         c->delta = d; c->aplicado = d; c->faixa = (int16_t)fx;
         c->kind = (uint8_t)k;
@@ -928,11 +967,14 @@ static void aplicaEstado(char *b, size_t n) {   // com a trava tomada
     // ignora, como a leitura anterior fazia.
   }
   if (mal) {   // estado parcial nao sobe: recomeça do zero como o cabecalho
-    S.nPend = S.nCred = S.nObra = S.obraProx = S.nAli = 0;
+    credLimpa();
+    S.nPend = S.nObra = S.obraProx = S.nAli = 0;
     S.nOri = S.oriProx = 0;
     S.rec = 1; S.cur = 0; S.curSeq = 0; S.curRest = 0;
     return;
   }
+  // A origem dos creditos so fica conhecida depois dos registros 'm'.
+  for (i = 0; i < S.nCred; i++) S.nCredLoc += credLocal(&S.cred[i]);
   // Pendencia que veio do disco volta a fila de busca: o reinicio nao pode
   // deixar ficha pedida para tras (correcao FAROL38B).
   for (i = 0; i < S.nPend; i++)
@@ -1122,7 +1164,8 @@ static void fioTrocaPerfil(void) {
   if (!fioMorre && S.trocando && S.pendTroca == pNovo &&
       S.perfil == pAnt && S.varGer == ger && S.esqGer == eGer) {
     memset(&S.g, 0, sizeof S.g);
-    S.nCred = S.nPend = S.nObra = S.obraProx = 0;
+    credLimpa();
+    S.nPend = S.nObra = S.obraProx = 0;
     S.nTempChk = S.nOri = S.oriProx = 0;
     if (!soLer) {
       memset(&S.uso, 0, sizeof S.uso);
@@ -1226,7 +1269,7 @@ static int travaPronta(void) {
   for (;;) {
     int troca;
     TRAVA();
-    if (garante_i()) return 1;
+    if (!fioMorre && garante_i()) return 1;
     troca = S.trocando;
     DTRAVA();
     if (!troca || fioMorre) return 0;
@@ -2197,7 +2240,7 @@ int farolsinal_importar_notas(int perfil, uint64_t sessao,
           cv.faixa = (int16_t)faixaAgora(q);
           cv.kind = K_VEZ;
           cv.orig = itens[i].origem;
-          credita(oid, serie, tmdb, &cv);
+          if (!credita(oid, serie, tmdb, &cv)) filaCheia = 1;
         }
       }
     }
@@ -2219,7 +2262,8 @@ int farolsinal_importar_notas(int perfil, uint64_t sessao,
           if (!novoVence) continue;
         } else {
           if (q < oldC.quando) continue;
-          if (q == oldC.quando && oldC.nota == itens[i].nota) continue;
+          if (oldC.nota == itens[i].nota && (itens[i].quando <= 0 || q == oldC.quando))
+            continue;
         }
 
         real = pegaFicha(aliasPara(chaveBase), oid, serie, &fTmp);
@@ -2229,7 +2273,8 @@ int farolsinal_importar_notas(int perfil, uint64_t sessao,
           filaCheia = 1;
           continue;
         }
-        if (deltaAlvo != 0 && !real && S.nPend >= FSIN_PEND_N) {
+        if (deltaAlvo != 0 && ((!real && S.nPend >= FSIN_PEND_N) ||
+                               (ic < 0 && !credReservaImportado()))) {
           filaCheia = 1;
           continue;
         }
@@ -2238,6 +2283,8 @@ int farolsinal_importar_notas(int perfil, uint64_t sessao,
           credTira(ic);
           S.sujo = 1;
           if (oldC.aplicado != 0) {
+            // O credito ainda identifica a obra mesmo depois de sair do anel.
+            obraMarca(real ? real : aliasPara(oldC.chave));
             Cred est = oldC;
             est.delta = oldC.aplicado;
             desfaz(&est, oid, serie, tmdb);
@@ -2266,6 +2313,7 @@ int farolsinal_importar_notas(int perfil, uint64_t sessao,
       } else {
         int jIdh, pIdh;
         if (deltaAlvo == 0) continue;
+        if (!credReservaImportado()) { filaCheia = 1; continue; }
         jIdh = achaIdh(idh);
         pIdh = pendTemIdh(idh);
         if (jIdh >= 0 || pIdh >= 0) {
@@ -2351,7 +2399,7 @@ int farolsinal_calibrar_cinco(int perfil, uint64_t sessao,
   FarolFicha fichas[5];
   char ids[5][64];
   uint8_t series[5];
-  int i, j, eGer = 0;
+  int i, j, eGer = 0, ok = 1;
   long long agora;
 
   if (n != 5 || !itens || perfil < 1 || perfil > CONTA_PERFIL_MAX) return 0;
@@ -2388,7 +2436,6 @@ int farolsinal_calibrar_cinco(int perfil, uint64_t sessao,
     farolficha_guardar(&S.fc, &fichas[i]);
     S.fichaSujo = 1;
     if (baseChave && real != baseChave) aliasPoe(baseChave, real);
-    aplicar(&fichas[i], real, FG_D_GOSTOU, diaDe(agora), (int16_t)faixaAgora(agora));
     memset(&c, 0, sizeof c);
     c.idh = h1(ids[i]); c.hb = hb;
     c.eh = hb ^ mix64((uint64_t)agora ^ (uint64_t)(unsigned)(i + 1));
@@ -2396,7 +2443,8 @@ int farolsinal_calibrar_cinco(int perfil, uint64_t sessao,
     c.delta = FG_D_GOSTOU; c.aplicado = FG_D_GOSTOU;
     c.faixa = (int16_t)faixaAgora(agora);
     c.kind = K_MAIS;
-    credPoe(&c);
+    if (!credPoe(&c)) { ok = 0; break; }
+    aplicar(&fichas[i], real, c.delta, diaDe(agora), c.faixa);
     S.sujo = 1;
   }
   (void)eGer;
@@ -2404,7 +2452,7 @@ int farolsinal_calibrar_cinco(int perfil, uint64_t sessao,
   if (!nv_perfil_sessao_atual(sessao)) return 0;
   if (!descarregarEstadoImportacao(perfil)) return 0;
   if (farol_gosto_atualizado) farol_gosto_atualizado();
-  return 1;
+  return ok;
 }
 
 static unsigned long long contaLegadoSig(void) {
@@ -3061,6 +3109,7 @@ void farolsinal_sair(void) {
   size_t nGm = 0, nGe = 0, nGu = 0, nGf = 0;
   int vivo, tvivo, p;
   TRAVA();
+  if (fioMorre) { DTRAVA(); return; }  // a primeira saida ja tomou a copia do estado
   garante_i();
   // NAO espera busca, troca nem varredura em curso: o fio da UI nao pode
   // pendurar na saida (correcao FAROL38B/C). Os fios veem fioMorre e
@@ -3080,6 +3129,7 @@ void farolsinal_sair(void) {
     if (S.usoSujo) gu = textoMedida(&nGu);
   }
   if (S.fc.sujo || S.fc.n) gf = textoFichas(&nGf);
+  credLimpa();
   S.fc.sujo = 0; S.sujo = 0; S.usoSujo = 0; S.trocando = 0;
   DTRAVA();
   if (p > 0) {
@@ -3137,7 +3187,8 @@ void farolsinal_esquecer(void) {
   if (caminho("farol-fichas.bin", cam, sizeof cam)) remove(cam);
   farolgosto_iniciar(&S.g, (uint16_t)S.perfil);
   farolficha_cache_iniciar(&S.fc);
-  S.nCred = S.nPend = S.nObra = S.obraProx = S.nAli = 0;
+  credLimpa();
+  S.nPend = S.nObra = S.obraProx = S.nAli = 0;
   S.nPed = S.nTempChk = S.nOri = S.oriProx = 0;
   memset(&S.uso, 0, sizeof S.uso);
   memset(&S.usoAlvo, 0, sizeof S.usoAlvo);
@@ -3182,7 +3233,8 @@ void farolsinal_zerar_gosto(void) {
     if (caminho(nome, cam, sizeof cam)) remove(cam);
   }
   farolgosto_iniciar(&S.g, (uint16_t)S.perfil);
-  S.nCred = S.nPend = S.nObra = S.obraProx = S.nAli = 0;
+  credLimpa();
+  S.nPend = S.nObra = S.obraProx = S.nAli = 0;
   S.nPed = S.nTempChk = S.nOri = S.oriProx = 0;
   memset(&S.uso, 0, sizeof S.uso);
   memset(&S.usoAlvo, 0, sizeof S.usoAlvo);
@@ -3218,7 +3270,8 @@ void farolsinal_teste_zera(void) {
   S.curRest = 0; S.varDe = 0; S.varCur = 0; S.varSeq = 0;
   S.varrer = 0; S.varGer++; S.nVarId = 0; S.largadaVarrida = 0;
   S.momentoBom = 1;
-  S.nCred = S.nPend = S.nObra = S.obraProx = S.nAli = 0;
+  credLimpa();
+  S.nPend = S.nObra = S.obraProx = S.nAli = 0;
   S.nPed = S.nTempChk = S.nOri = S.oriProx = 0;
   memset(&S.uso, 0, sizeof S.uso);
   memset(&S.usoAlvo, 0, sizeof S.usoAlvo);
