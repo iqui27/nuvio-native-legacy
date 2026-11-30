@@ -440,7 +440,10 @@ static void cenaPainelAssociarFicha(const CatItem *ci) {
     cenaPainelLimpar();
     return;
   }
-  cenaPainelCiclo = detail_ciclo();
+  // A cena pertence a visita que a armou: reabrir a mesma ficha NAO re-associa
+  // ao ciclo novo — uma cena dispensada na folha de espera nao pode voltar a
+  // travar o episodio na ficha reaberta.
+  if (!cenaPainelCiclo) cenaPainelCiclo = detail_ciclo();
 }
 
 static int cenaPainelParaFicha(const CatItem *ci, int *t, int *e) {
@@ -7858,6 +7861,13 @@ void app_atualizar(float dt, Uint32 agora) {
     int doInicio = detail_pediu_do_inicio();
     int pedidoUsuario = detail_pedido_usuario_pendente();
     int querTocar = detail_pediu_reproduzir() || doInicio;
+    if (pedidoUsuario) {
+      // Pedido da propria ficha (Reproduzir/do inicio): uma folha de espera
+      // dispensada nao deixa resquicio — o episodio gravado em cwTocar* nao
+      // pode reativar a trava por cima do pedido que a pessoa acabou de fazer.
+      cwEspera = 0; cwTocarT = cwTocarE = 0; cwRewatch = -1;
+      cwEsperaDesde = 0; memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
+    }
     if (farolPendExec) {
       unsigned cicloAtual = detail_ciclo();
       if (doInicio || pedidoUsuario) {

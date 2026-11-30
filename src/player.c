@@ -9646,8 +9646,12 @@ static float fileiraFormato(Uint32 agora, float x, float y, float ac, int medir,
     const Stream *fonte = stream_item(stream_atual());
     if (fonte) mf = badges_fonte_hdr_marca(fonte->badges);
 #endif
-    if (mf == FMT_HDR10P && ajustes_hdr10p_strip() && (video_dts_estado() || video_dv_ativo()))
-      mf = FMT_HDR10;
+    // O strip so vale quando o DTS passa pelo conversor local: DTS nativo
+    // nao perde HDR10+. video_dv_ativo idem (DV nao e HDR10+).
+    { int de = video_dts_estado();
+      if (mf == FMT_HDR10P && ajustes_hdr10p_strip() &&
+          (de == VIDEO_DTS_PREPARANDO || de == VIDEO_DTS_CONVERTIDO || video_dv_ativo()))
+        mf = FMT_HDR10; }
     hd = selotoca_hdr(video_hdr(), video_tem_dolby_vision(), mf);
     if (r >= 0) selos[nSelos++] = (FormatoMarca)r;
     if (hd >= 0) selos[nSelos++] = (FormatoMarca)hd; }
