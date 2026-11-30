@@ -826,8 +826,16 @@ static void *worker(void *arg) {
               const char *route = p->op == AIO_OP_FETCH_CATALOGS ? "catalogs"
                 : p->op == AIO_OP_HEALTH_TEST ? "health-checks/test"
                 : p->op == AIO_OP_SYNC_RESOLVE ? "sync/resolve" : "variants/evaluate";
-              snprintf(url, sizeof url, "%s/api/v1/%s", ep, route);
-              built = aiojson_build_user_data_body(&qa, ud, udLen, &reqBody, &reqLen);
+              snprintf(url, sizeof url, "%s/api/v1/%s%s", ep,
+                     (p->op == AIO_OP_HEALTH_TEST || p->op == AIO_OP_VARIANTS_EVAL) ? "user/" : "", route);
+              if (p->op == AIO_OP_SYNC_RESOLVE)
+                built = aiojson_build_sync_resolve_body(&qa, ud, udLen, &reqBody, &reqLen);
+              else if (p->op == AIO_OP_VARIANTS_EVAL)
+                built = aiojson_build_variants_eval_body(&qa, ud, udLen, &reqBody, &reqLen);
+              else if (p->op == AIO_OP_HEALTH_TEST)
+                built = aiojson_build_health_test_body(&qa, ud, udLen, &reqBody, &reqLen);
+              else
+                built = aiojson_build_user_data_body(&qa, ud, udLen, &reqBody, &reqLen);
             }
             if (built && reqBody) {
               pedirJson("POST", url, authUse, scopeUse, reqBody, reqLen, &wOpHttp, &wOpRetry, &body, NULL);

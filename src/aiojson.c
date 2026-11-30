@@ -1124,9 +1124,116 @@ int aiojson_build_user_data_body(AioJsonArena *arena, const char *userDataJson, 
 int aiojson_build_format_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
                               const char *streamJson, size_t streamLen,
                               char **outBody, size_t *outLen) {
-  if (!streamJson || !streamLen) return 0;
-  return buildUserEnvelope(arena, "{\"userData\":", userDataJson, userDataLen,
-                           ",\"stream\":", streamJson, streamLen, outBody, outLen);
+  AioJsonDoc check;
+  size_t need, w = 0;
+  char *body;
+  if (!arena || !streamJson || !streamLen || !outBody) return 0;
+  if (aiojson_parse(arena, userDataJson, userDataLen, &check) != AIOJSON_OK ||
+      !check.root || check.root->type != AIOJSON_OBJECT) return 0;
+  if (aiojson_parse(arena, streamJson, streamLen, &check) != AIOJSON_OK ||
+      !check.root || check.root->type != AIOJSON_OBJECT) return 0;
+  need = streamLen + userDataLen + 64;
+  body = aiojson_arena_alloc(arena, need + 1, 1);
+  if (!body) return 0;
+  w += (size_t)snprintf(body + w, need + 1 - w, "{\"stream\":");
+  memcpy(body + w, streamJson, streamLen); w += streamLen;
+  w += (size_t)snprintf(body + w, need + 1 - w, ",\"context\":{\"userData\":");
+  memcpy(body + w, userDataJson, userDataLen); w += userDataLen;
+  w += (size_t)snprintf(body + w, need + 1 - w, "}}");
+  *outBody = body;
+  if (outLen) *outLen = w;
+  return 1;
+}
+
+static const AioJsonNode *pathNode(AioJsonDoc *doc, const char *path) {
+  return doc && doc->root ? aiojson_path(doc->root, path) : NULL;
+}
+
+static int copyRaw(AioJsonArena *arena, AioJsonDoc *doc, const AioJsonNode *node,
+                   const char **raw, size_t *len) {
+  const char *p = NULL;
+  size_t n = 0;
+  if (!node) return 0;
+  if (!aiojson_node_raw(doc, node, &p, &n)) return 0;
+  *raw = aiojson_arena_strndup(arena, p, n);
+  *len = n;
+  return *raw != NULL;
+}
+
+int aiojson_build_variants_eval_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
+                                     char **outBody, size_t *outLen) {
+  AioJsonDoc doc;
+  const char *vars = NULL, *health = NULL;
+  size_t nv = 0, nh = 0, need, w = 0;
+  char *body;
+  if (!arena || aiojson_parse(arena, userDataJson, userDataLen, &doc) != AIOJSON_OK) return 0;
+  copyRaw(arena, &doc, pathNode(&doc, "variants"), &vars, &nv);
+  copyRaw(arena, &doc, pathNode(&doc, "healthChecks"), &health, &nh);
+  need = 64 + nv + nh;
+  body = aiojson_arena_alloc(arena, need + 1, 1);
+  if (!body) return 0;
+  w += (size_t)snprintf(body + w, need + 1 - w, "{");
+  int first = 1;
+  if (vars) { w += (size_t)snprintf(body + w, need + 1 - w, "\"variants\":"); memcpy(body + w, vars, nv); w += nv; first = 0; }
+  if (health) { w += (size_t)snprintf(body + w, need + 1 - w, "%s\"healthChecks\":", first ? "" : ","); memcpy(body + w, health, nh); w += nh; }
+  body[w++] = '}'; body[w] = 0;
+  *outBody = body; if (outLen) *outLen = w;
+  return 1;
+}
+
+int aiojson_build_health_test_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
+                                   char **outBody, size_t *outLen) {
+  AioJsonDoc doc;
+  const AioJsonNode *checks, *first = NULL;
+  const char *raw = NULL;
+  size_t len = 0;
+  if (!arena || aiojson_parse(arena, userDataJson, userDataLen, &doc) != AIOJSON_OK) return 0;
+  checks = pathNode(&doc, "healthChecks");
+  if (checks && checks->type == AIOJSON_ARRAY && checks->u.arr.first) first = checks->u.arr.first->val;
+  else if (checks && checks->type == AIOJSON_OBJECT) first = checks;
+  if (!copyRaw(arena, &doc, first, &raw, &len)) return 0;
+  *outBody = (char *)raw; if (outLen) *outLen = len;
+  return 1;
+}
+
+static size_t appendUrlArrayItems(AioJsonDoc *doc, const char *path,
+                                  char *body, size_t w, size_t cap, int *count) {
+  const AioJsonNode *arr = pathNode(doc, path);
+  if (!arr || arr->type != AIOJSON_ARRAY) return w;
+  for (const AioJsonElem *e = arr->u.arr.first; e; e = e->next) {
+    const char *raw = NULL;
+    size_t len = 0;
+    if (!aiojson_node_raw(doc, e->val, &raw, &len) || *count >= 10 || w + len + 2 >= cap) continue;
+    if (*count) body[w++] = ',';
+    memcpy(body + w, raw, len); w += len;
+    (*count)++;
+  }
+  return w;
+}
+
+int aiojson_build_sync_resolve_body(AioJsonArena *arena, const char *userDataJson, size_t userDataLen,
+                                    char **outBody, size_t *outLen) {
+  static const char *const rePaths[] = {
+    "syncedIncludedRegexUrls", "syncedExcludedRegexUrls", "syncedPreferredRegexUrls"
+  };
+  static const char *const selPaths[] = {
+    "syncedIncludedStreamExpressionUrls", "syncedExcludedStreamExpressionUrls", "syncedPreferredStreamExpressionUrls"
+  };
+  AioJsonDoc doc;
+  size_t cap = userDataLen * 2 + 128, w = 0;
+  int nr = 0, ns = 0;
+  char *body;
+  if (!arena || aiojson_parse(arena, userDataJson, userDataLen, &doc) != AIOJSON_OK) return 0;
+  body = aiojson_arena_alloc(arena, cap + 1, 1);
+  if (!body) return 0;
+  w += (size_t)snprintf(body + w, cap + 1 - w, "{\"regexUrls\":[");
+  for (size_t i = 0; i < 3; i++) w = appendUrlArrayItems(&doc, rePaths[i], body, w, cap, &nr);
+  w += (size_t)snprintf(body + w, cap + 1 - w, "],\"selUrls\":[");
+  for (size_t i = 0; i < 3; i++) w = appendUrlArrayItems(&doc, selPaths[i], body, w, cap, &ns);
+  w += (size_t)snprintf(body + w, cap + 1 - w, "]}");
+  if (!nr && !ns) return 0;
+  *outBody = body; if (outLen) *outLen = w;
+  return 1;
 }
 
 // Canonical decimal tuple comparison so int64 > 2^53 and decimal representations

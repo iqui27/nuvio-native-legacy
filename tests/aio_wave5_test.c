@@ -210,7 +210,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   } else if (strstr(p->url, "/api/v1/user/session")) {
     if (p->metodo && !strcmp(p->metodo, "DELETE")) { mockServerUserDelete++; mockCookie[0] = 0; r->corpo = strdup("{\"success\":true}"); }
     else { r->cabecalhos = strdup("Set-Cookie: aiostreams.config-session=w5sess; HttpOnly\r\n"); r->corpo = strdup("{\"success\":true}"); }
-  } else if (strstr(p->url, "/api/v1/user")) {
+  } else if (strstr(p->url, "/api/v1/user") && !strstr(p->url, "/api/v1/user/variants/evaluate") && !strstr(p->url, "/api/v1/user/health-checks/test")) {
     if (p->metodo && !strcmp(p->metodo, "PUT")) {
       mockServerUserPut++;
       if (p->corpo && p->n_corpo > 10) {
@@ -234,7 +234,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   } else if (strstr(p->url, "/api/v1/sync/resolve")) {
     reqSyncResolve++;
     r->corpo = strdup("{\"success\":true,\"data\":{\"resolved\":true,\"count\":2,\"items\":[{\"name\":\"4K HDR\",\"pattern\":\"(?i)hdr\"},{\"expression\":\"cached == true\",\"enabled\":true}]}}");
-  } else if (strstr(p->url, "/api/v1/variants/evaluate")) {
+  } else if ((strstr(p->url, "/api/v1/variants/evaluate") || strstr(p->url, "/api/v1/user/variants/evaluate"))) {
     reqVariantsEval++;
     r->corpo = strdup("{\"success\":true,\"data\":{\"matched\":\"Living TV\",\"variants\":[{\"name\":\"Living TV\",\"matched\":true,\"enabled\":true}]}}");
   } else if (strstr(p->url, "/api/v1/community/")) {
@@ -248,7 +248,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
       "\"proxy\":{\"enabled\":true,\"credentials\":\"EVIL_PROXY_SECRET\"},\"services\":[{\"id\":\"bad\",\"credentials\":{\"apiKey\":\"EVIL_SVC_KEY\"}}],"
       "\"parentConfig\":\"EVIL_PARENT\"}},{\"id\":\"comm-ro\",\"name\":\"Metadata Card\",\"version\":\"1.0\",\"category\":\"%s\",\"description\":\"No userData\"}]}}",
       kind, kind, kind);
-  } else if (strstr(p->url, "/api/v1/health-checks/test")) {
+  } else if ((strstr(p->url, "/api/v1/health-checks/test") || strstr(p->url, "/api/v1/user/health-checks/test"))) {
     reqHealth++;
     r->corpo = strdup("{\"success\":true,\"data\":{\"passed\":1,\"failed\":0,\"totalMs\":19,\"results\":[{\"name\":\"Torrentio\",\"status\":\"ok\",\"elapsedMs\":19,\"message\":\"200\"}]}}");
   } else if (strstr(p->url, "/api/v1/catalogs")) {
@@ -299,6 +299,7 @@ static void seedMockInstance(void) {
     "\"groups\":{\"enabled\":false,\"behaviour\":\"parallel\",\"groupings\":[{\"condition\":\"true\",\"addons\":[\"0\"]}]},"
     "\"proxy\":{\"enabled\":false,\"id\":\"mediaflow\",\"url\":\"https://proxy.secret.internal/px\",\"credentials\":\"PX_SECRET_CRED_999\"},"
     "\"healthChecks\":{\"enabled\":false,\"interval\":300,\"threshold\":3,\"autoDisable\":false},"
+    "\"syncedIncludedRegexUrls\":[\"https://re.invalid/rules.json\"],"
     "\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"RD_KEY_DO_NOT_LEAK\"}}],"
     "\"presets\":[{\"type\":\"trakt\",\"instanceId\":\"1\",\"enabled\":true,\"options\":{\"name\":\"Trakt\"}}],"
     "\"clientAgents\":[{\"id\":\"tv\",\"name\":\"NuvioTV\",\"enabled\":true}],"

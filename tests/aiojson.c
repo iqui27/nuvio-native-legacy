@@ -298,7 +298,15 @@ static void testReconcileConflictDiffAndUndo(void) {
   assert(aiojson_build_user_data_body(&arena, w4D, w4DL, &udBody, &udLen));
   assert(!strncmp(udBody, "{\"userData\":", 12) && udBody[udLen - 1] == '}');
   assert(aiojson_build_format_body(&arena, w4D, w4DL, "{\"addon\":\"T\"}", 13, &fmtBody, &fmtLen));
-  assert(strstr(fmtBody, "\"userData\":") && strstr(fmtBody, ",\"stream\":{\"addon\":\"T\"}"));
+  assert(strstr(fmtBody, "{\"stream\":{\"addon\":\"T\"},\"context\":{\"userData\":") && strstr(fmtBody, "\"userData\":"));
+  const char *opUd = "{\"variants\":[{\"name\":\"TV\",\"enabled\":true}],\"healthChecks\":[{\"id\":\"main\",\"url\":\"https://health.invalid\"}],\"syncedIncludedRegexUrls\":[\"https://re.invalid/a.json\"],\"syncedPreferredStreamExpressionUrls\":[\"https://sel.invalid/b.json\"]}";
+  char *varBody = NULL, *healthBody = NULL, *syncBody = NULL; size_t varLen = 0, healthLen = 0, syncLen = 0;
+  assert(aiojson_build_variants_eval_body(&arena, opUd, strlen(opUd), &varBody, &varLen));
+  assert(strstr(varBody, "\"variants\":[") && strstr(varBody, "\"healthChecks\":[") && !strstr(varBody, "\"userData\":"));
+  assert(aiojson_build_health_test_body(&arena, opUd, strlen(opUd), &healthBody, &healthLen));
+  assert(!strcmp(healthBody, "{\"id\":\"main\",\"url\":\"https://health.invalid\"}"));
+  assert(aiojson_build_sync_resolve_body(&arena, opUd, strlen(opUd), &syncBody, &syncLen));
+  assert(strstr(syncBody, "\"regexUrls\":[\"https://re.invalid/a.json\"]") && strstr(syncBody, "\"selUrls\":[\"https://sel.invalid/b.json\"]") && !strstr(syncBody, "\"userData\":"));
 
   aiojson_arena_free(&arena);
 }
