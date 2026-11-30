@@ -1897,7 +1897,7 @@ static void desenhaFolhaDebrid(void) {
     "aj_zap",
     "aj_x"
   };
-  int qr, n, i;
+  int qr, n, i, visN, primeiro = 0;
   float topo, base, y, lh = 76.0f, acoesBase, alvo = 0.0f, qrNeed = 0.0f;
   char kick[160], sub[256];
   const char *kv, *tv, *escopo;
@@ -1922,16 +1922,20 @@ static void desenhaFolhaDebrid(void) {
   base = m.y + m.h - 96.0f;
   n = debFolhaItensN();
   acoesBase = base;
+  visN = n;
   if (qr) qrNeed = celb_embutido_altura(CELB_ADDON, m.w - 72.0f, 10000.0f);
   if (qr && qrNeed > 0.0f && n * lh + qrNeed + 16.0f > base - topo) {
-    float vis, maxAlvo;
-    acoesBase = base - qrNeed - 16.0f;
-    if (acoesBase < topo) acoesBase = topo;
-    vis = acoesBase - topo;
-    alvo = debFolhaFoco * lh - (vis - lh) * 0.5f;
-    maxAlvo = n * lh - vis;
-    if (alvo > maxAlvo) alvo = maxAlvo;
-    if (alvo < 0.0f) alvo = 0.0f;
+    float disponivel = base - topo - qrNeed - 16.0f;
+    visN = (int)floorf(disponivel / lh);
+    if (visN < 1) visN = 1;
+    if (visN > n) visN = n;
+    // O corte acontece so na fronteira entre linhas: uma acao nunca fica
+    // parcialmente coberta pelo cartao do QR.
+    acoesBase = topo + visN * lh;
+    primeiro = debFolhaFoco - visN / 2;
+    if (primeiro > n - visN) primeiro = n - visN;
+    if (primeiro < 0) primeiro = 0;
+    alvo = primeiro * lh;
   }
   y = topo - alvo;
   if (acoesBase < base - 0.5f) gfx_recorte(m.x, topo, m.w, acoesBase - topo);
@@ -1963,7 +1967,12 @@ static void desenhaFolhaDebrid(void) {
     txt_desenhar_alpha(t, tx, ty, f ? 1.0f : 0.86f);
     if (c.w > 0.0f) txt_desenhar_alpha(c, tx, ty + t.h + 3.0f, (i == 3 && debRemoverArmado == debFolhaOp) ? 0.92f : 0.55f);
   }
-  if (acoesBase < base - 0.5f) gfx_sem_recorte();
+  if (acoesBase < base - 0.5f) {
+    float ix = m.x + m.w - 58.0f;
+    gfx_sem_recorte();
+    if (primeiro > 0) ajIcone("aj_chevron-up", ix, topo + 6.0f, 22.0f, 0.72f);
+    if (primeiro + visN < n) ajIcone("aj_chevron-down", ix, acoesBase - 28.0f, 22.0f, 0.72f);
+  }
   if (qr) {
     float qy = (acoesBase < base - 0.5f ? acoesBase : y) + 8.0f;
     float qh = base - qy - 8.0f;
