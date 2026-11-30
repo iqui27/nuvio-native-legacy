@@ -104,7 +104,8 @@ static void addDiaryLocal(const char *id) {
   if (D_fn) D_fn(T_perfil, DIARIO_EV_NOVA, &e, D_ctx);
 }
 
-static CatItem C_it[64];
+enum { SIMKL_T1 = 513, SIMKL_T2 = 600, SIMKL_TOTAL = SIMKL_T1 + SIMKL_T2 };
+static CatItem C_it[SIMKL_TOTAL];
 static int C_n;
 static void catReset(void) { C_n = 0; }
 static void catAdd(const char *imdb, const char *tipo, long tmdb, const char *gen, const char *tit) {
@@ -207,7 +208,104 @@ static void limparPasta(void) {
   closedir(d);
 }
 
-int main(void) {
+int sense_teste_ler_lote_simkl(const char *json, FarolNotaSync **notas,
+                              char *cursor, size_t cap, int *completo);
+
+static const char simklT1[] = "2026-02-09T23:59:59Z";
+static const char simklT2[] = "2026-02-10T00:00:00Z";
+
+static void simklNotasJson(char *json, size_t cap, int ini, int fim) {
+  size_t pos = (size_t)snprintf(json, cap, "{\"movies\":[");
+  for (int i = ini; i < fim; i++) {
+    int n = snprintf(json + pos, cap - pos,
+                     "%s{\"rating\":8,\"rated_at\":\"%s\",\"ids\":{\"imdb\":\"%s\",\"tmdb\":%ld}}",
+                     i == ini ? "" : ",", i < SIMKL_T1 ? simklT1 : simklT2,
+                     C_it[i].imdb, C_it[i].tmdb);
+    OK(n > 0 && (size_t)n < cap - pos, "nota cabe no JSON");
+    pos += (size_t)n;
+  }
+  OK(snprintf(json + pos, cap - pos, "]}") == 2 && cap - pos > 2, "fim do JSON");
+}
+
+static unsigned sinaisGenero(const FarolGosto *g, const char *nome) {
+  int32_t id = (int32_t)mapa_hash_nome(nome);
+  for (int i = 0; i < FG_GENERO_N; i++)
+    if (g->genero[i].id == id) return g->genero[i].n;
+  return 0;
+}
+
+static void testarLotesSimkl(const char *modo, int soDramaEmT1) {
+  int inclusivo = !strcmp(modo, "inclusivo");
+  static char json[128 * SIMKL_TOTAL];
+  unsigned char ids[SIMKL_TOTAL] = {0};
+  char cursor[48] = "";
+  FarolNotaSync *lote = NULL;
+  int completo, unicos = 0, repetidos = 0;
+  FarolGosto g;
+
+  // Na reprodução da revisão, só as duas pontas de T1 eram Drama.
+  for (int i = 0; i < SIMKL_TOTAL; i++) {
+    char id[24];
+    snprintf(id, sizeof id, "tt%07d", i + 1);
+    int drama = i < SIMKL_T1 && (soDramaEmT1 || i == 0 || i == SIMKL_T1 - 1);
+    catAdd(id, "movie", i + 1000, drama ? "Drama" : "Acao", "Simkl fixture");
+  }
+  OK(farolconsent_definir_perfil(1, FAROL_CONSENT_SO_TV), "consent SO_TV");
+  OK(farolsinal_importacao_pode(1, FSIN_ORIG_SIMKL, 123, cursor, sizeof cursor, &completo) &&
+     !completo && !cursor[0], "sem cursor inicial");
+
+  int dramaAntes = 0, segundoN = 0;
+  for (int segundo = 0; segundo < 2; segundo++) {
+    simklNotasJson(json, sizeof json, segundo && !inclusivo ? SIMKL_T1 : 0, SIMKL_TOTAL);
+    int n = sense_teste_ler_lote_simkl(json, &lote, cursor, sizeof cursor, &completo);
+    OK(n >= 0 && completo == segundo && !strcmp(cursor, segundo ? simklT2 : simklT1),
+       "cursor avança até a última nota e respeita o corte do lote");
+    for (int i = 0; i < n; i++) {
+      int id = atoi(lote[i].id + 2) - 1;
+      OK(id >= 0 && id < SIMKL_TOTAL, "ID de nota válido");
+      if (ids[id]) repetidos++;
+      else unicos++;
+      ids[id] = 1;
+    }
+    OK(farolsinal_importar_notas(1, T_sessao, lote, n), "importa lote no Farol");
+    free(lote);
+    lote = NULL;
+    OK(farolsinal_importacao_marcar(1, T_sessao, FSIN_ORIG_SIMKL, 123, cursor, completo),
+       "grava cursor de importação");
+    OK(farolsinal_importacao_pode(1, FSIN_ORIG_SIMKL, 123, cursor, sizeof cursor, &completo) &&
+       completo == segundo && !strcmp(cursor, segundo ? simklT2 : simklT1),
+       "cursor persistido e flag de lote completo");
+    if (!segundo) {
+      OK(n == SIMKL_T1 && unicos == SIMKL_T1, "primeiro lote tem 513 notas únicas");
+      dramaAntes = pesoGenero("Drama");
+      OK(dramaAntes == (soDramaEmT1 ? FAROL_GOSTO_PESOMAX : 967), "peso Drama após T1");
+    } else segundoN = n;
+  }
+  int dramaDepois = pesoGenero("Drama");
+  printf("Simkl %s (%s): Drama %d -> %d, %d/%d IDs únicos, completo=%d\n",
+         modo, soDramaEmT1 ? "T1 só Drama" : "fixture da revisão",
+         dramaAntes, dramaDepois, unicos, SIMKL_TOTAL, completo);
+  fflush(stdout);
+  OK(dramaAntes == dramaDepois, "fronteira do cursor não credita Drama de novo");
+  OK(repetidos == 0 && segundoN == SIMKL_T2 && unicos == SIMKL_TOTAL,
+     "segundo lote entrega apenas as 600 notas novas");
+  OK(farolsinal_modelo(&g) && g.titulos == SIMKL_TOTAL &&
+     sinaisGenero(&g, "Acao") == (soDramaEmT1 ? SIMKL_T2 : SIMKL_TOTAL - 2) &&
+     sinaisGenero(&g, "Drama") == (soDramaEmT1 ? SIMKL_T1 : 2),
+     "modelo creditou as 600 novas notas de Ação sem novos créditos de Drama");
+
+  if (!inclusivo) return;
+  // Em outra consulta inclusiva, só T2 volta e o importador recebe zero notas.
+  simklNotasJson(json, sizeof json, SIMKL_T1, SIMKL_TOTAL);
+  int n = sense_teste_ler_lote_simkl(json, &lote, cursor, sizeof cursor, &completo);
+  free(lote);
+  OK(n == 0 && completo == 1 && !strcmp(cursor, simklT2), "lote final só com notas já cobertas");
+  OK(farolsinal_importar_notas(1, T_sessao, NULL, n) &&
+     farolsinal_importacao_marcar(1, T_sessao, FSIN_ORIG_SIMKL, 123, cursor, completo),
+     "lote vazio ainda permite marcar a importação como completa");
+}
+
+int main(int argc, char **argv) {
   const char *tmpdir = getenv("TMPDIR");
   snprintf(T_dir, sizeof T_dir, "%s/nuvio-sense-aq-XXXXXX", (tmpdir && *tmpdir) ? tmpdir : "/tmp");
   OK(mkdtemp(T_dir) != NULL, "mkdtemp");
@@ -219,6 +317,15 @@ int main(void) {
   farolsinal_iniciar();
   senseacao_iniciar();
   drenaTrab();
+
+  if (argc == 3) {
+    testarLotesSimkl(argv[1], !strcmp(argv[2], "drama"));
+    senseacao_encerrar();
+    farolsinal_sair();
+    limparPasta();
+    rmdir(T_dir);
+    return 0;
+  }
 
   // 1. Consentimento pendente mantem importacao pendente; SO_TV e SIM admitem local
   OK(farolconsent_definir_perfil(1, FAROL_CONSENT_NAO_PERGUNTADO), "set consent pendente");

@@ -2003,27 +2003,32 @@ static int loteNotasCursor(const FarolNotaSync *notas, const SimklDataNota *data
 
 static int lerLoteNotas(const char *json, FarolNotaSync **notas, char *cursor,
                         size_t cursorCap, int *completo) {
+  SimklDataNota curAntes;
   int limite = SMK_GOSTO_MAX + 1;
+  snprintf(curAntes, sizeof curAntes, "%s", cursor);
   for (;;) {
     FarolNotaSync *lote = malloc(sizeof *lote * (size_t)limite);
     SimklDataNota *datas = malloc(sizeof *datas * (size_t)limite);
     int n = lote && datas ? lerNotas(json, lote, limite, datas, NULL, 0) : -1;
-    if (n >= 0 && n < limite) {
-      if (n > 0 && strcmp(datas[n - 1], cursor) > 0)
+    int usados = n == limite ? loteNotasCursor(lote, datas, n - 1, cursor, cursorCap) : n;
+    if (usados > 0 || n == 0) {
+      *completo = n < limite;
+      if (*completo && n > 0 && strcmp(datas[n - 1], cursor) > 0)
         snprintf(cursor, cursorCap, "%s", datas[n - 1]);
-      *completo = 1;
-      *notas = lote;
-      free(datas);
-      return n;
-    }
-    if (n == limite) {
-      int usados = loteNotasCursor(lote, datas, n - 1, cursor, cursorCap);
-      if (usados > 0) {
-        *completo = 0;
-        *notas = lote;
-        free(datas);
-        return usados;
+
+      // date_from inclusivo pode repetir notas que já saíram do histórico do Farol.
+      int novas = 0;
+      for (int i = 0; i < usados; i++) {
+        if (curAntes[0] && strcmp(datas[i], curAntes) <= 0) continue;
+        lote[novas++] = lote[i];
       }
+      free(datas);
+      if (!novas) {
+        free(lote);
+        lote = NULL;
+      }
+      *notas = lote;
+      return novas;
     }
     free(lote);
     free(datas);

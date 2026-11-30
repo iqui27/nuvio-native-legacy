@@ -16,12 +16,28 @@ fi
 dir="$(mktemp -d "$TMPDIR/nuvio-sense-aq.XXXXXX")"
 trap 'rm -rf "$dir"' EXIT
 
-cc "${flags[@]}" -DNV_MAPA_PURO -Werror \
+# O teste usa o parser interno do Simkl sem ligar as operações de rede.
+if [ "$(uname -s)" = Darwin ]; then
+  gc=(-Wl,-dead_strip)
+else
+  gc=(-Wl,--gc-sections)
+fi
+cc "${flags[@]}" -ffunction-sections -fdata-sections \
+  -c tests/sense_aquecimento_lote.c -o "$dir/lote.o"
+
+cc "${flags[@]}" -DNV_MAPA_PURO -Werror "${gc[@]}" "$dir/lote.o" \
   tests/sense_aquecimento.c \
   src/farolsinal.c src/farolgosto.c src/farolficha.c src/farolanel.c \
   src/farolconsent.c src/farolrec.c src/faroltexto.c src/mapa.c \
   src/js.c src/senseacao.c -lm -o "$dir/core"
 "$dir/core"
+falhou=0
+for caso in revisao drama; do
+  for modo in exclusivo inclusivo; do
+    TMPDIR="$dir" "$dir/core" "$modo" "$caso" || falhou=1
+  done
+done
+test "$falhou" = 0
 
 cc "${flags[@]}" \
   tests/sense_aquecimento_simkl.c \
