@@ -120,22 +120,16 @@ static inline int nv_audio_mkv_aplicar_nomes(VideoFaixa *list, int n, const NvAu
     { const char *pNome = ling_do_nome(file[m].nome);
       char nomeLimpo[sizeof file[m].nome];
       nv_rotulo_limpar_nome(file[m].nome, nomeLimpo, sizeof nomeLimpo);
-      /* Ja anexado = o rotulo TERMINA no nome (a proxima passada do
-       * rotulo_hd o corta de volta). strstr solto casava nome dentro do
-       * texto do codec ("AC·3" em "E-AC-3", "DTS-HD MA" em "DTS-HD MA 5.1")
-       * e a faixa nunca recuperava o nome. */
-      { size_t rl0 = strlen(list[i].rotulo), nl = strlen(nomeLimpo);
-      int jaTem = nl > 0 && rl0 >= nl && !strcmp(list[i].rotulo + rl0 - nl, nomeLimpo);
       if (!nv_titulo_e_arquivo(file[m].nome) &&
           !(pNome && !strchr(file[m].nome, ' ')) &&
-          nomeLimpo[0] && !jaTem) {
+          nomeLimpo[0] && !strstr(list[i].rotulo, nomeLimpo)) {
           size_t rl = strlen(list[i].rotulo);
           const char *sep = strstr(list[i].rotulo, "  \xc2\xb7  ") ? " \xc2\xb7 " : "  \xc2\xb7  ";
           if (rl + strlen(sep) + strlen(nomeLimpo) < sizeof list[i].rotulo) {
             snprintf(list[i].rotulo + rl, sizeof list[i].rotulo - rl, "%s%s", sep, nomeLimpo);
             alterou = 1;
           }
-      } } }
+      } }
     mudou += alterou;
   }
   return mudou;
