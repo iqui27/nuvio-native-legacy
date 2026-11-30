@@ -881,27 +881,45 @@ int dados_gravar_leve(const char *nome, const char *conteudo) {
   return ok;
 }
 
-char *dados_ler(const char *nome) {
+char *dados_ler_estado(const char *nome, DadosLerEstado *estado) {
   char caminho[600];
   LoteTrava trava;
   char *buf = NULL;
+  if (estado) *estado = DADOS_LER_ERRO;
   if (loteNomeTrava(nome) || !dados_caminho(caminho, sizeof caminho, nome)) return NULL;
   if (!loteTravarArquivos(&trava)) return NULL;
   if (recuperarLote() == LOTE_BLOQUEADO) goto fim;
   FILE *f = fopen(caminho, "rb");
-  if (!f) goto fim;
+  if (!f) {
+    if (errno == ENOENT && estado) *estado = DADOS_LER_AUSENTE;
+    goto fim;
+  }
 #ifdef NV_ANDROID
   if (nv_android_cache_name(nome)) nv_android_cache_touch(caminho);
 #endif
-  fseek(f, 0, SEEK_END);
-  long n = ftell(f);
-  fseek(f, 0, SEEK_SET);
-  if (n >= 0) buf = malloc((size_t)n + 1);
-  if (buf) buf[fread(buf, 1, (size_t)n, f)] = 0;
+  if (fseek(f, 0, SEEK_END) == 0) {
+    long n = ftell(f);
+    if (n >= 0 && fseek(f, 0, SEEK_SET) == 0) {
+      buf = malloc((size_t)n + 1);
+      if (buf) {
+        if (fread(buf, 1, (size_t)n, f) != (size_t)n || ferror(f)) {
+          free(buf);
+          buf = NULL;
+        } else {
+          buf[n] = 0;
+          if (estado) *estado = DADOS_LER_OK;
+        }
+      }
+    }
+  }
   fclose(f);
 fim:
   loteDestravarArquivos(trava);
   return buf;
+}
+
+char *dados_ler(const char *nome) {
+  return dados_ler_estado(nome, NULL);
 }
 
 int dados_apagar(const char *nome) {

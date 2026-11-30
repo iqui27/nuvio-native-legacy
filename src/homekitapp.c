@@ -36,7 +36,7 @@ static int perfilLido = -1;
 static HkKit kits[2];
 static HkKit *kit = &kits[0];
 
-static void arquivo(char *dst, unsigned n) { snprintf(dst, n, "kit-home-p%d.json", perfis_ativo()); }
+static void arquivo(char *dst, unsigned n, int p) { snprintf(dst, n, "kit-home-p%d.json", p); }
 
 static int addonInstalado(const char *id) {
   for (int i = 0, n = addons_n(); i < n; i++)
@@ -57,14 +57,17 @@ static void esquecer(void) {
 
 static void lerDoPerfil(void) {
   char nome[48], *j;
+  int p = perfis_ativo();
+  DadosLerEstado estadoLeitura;
   esquecer();
   urlAtiva[0] = 0;
   avisoPend[0] = 0;
   resultado = -1;
   ignorados = 0;
-  perfilLido = perfis_ativo();
-  arquivo(nome, sizeof nome);
-  j = dados_ler(nome);
+  perfilLido = -1;
+  arquivo(nome, sizeof nome, p);
+  j = dados_ler_estado(nome, &estadoLeitura);
+  if (estadoLeitura != DADOS_LER_ERRO) perfilLido = p;
   if (!j) return;
   // O arquivo e o que ESTE app ja aceitou: sem filtro de addon instalado (a
   // lista de addons pode nem ter chegado ainda; fonte de addon que sumiu fica
@@ -287,7 +290,7 @@ typedef struct {
 static int gravarKit(void *contexto) {
   const HkImportacao *importacao = contexto;
   char nome[48];
-  arquivo(nome, sizeof nome);
+  arquivo(nome, sizeof nome, perfis_ativo());
   // colTrava -> fileiras -> fixadas -> dados. As pastas so sao publicadas
   // depois de gravar o kit e as duas preferencias.
   DadosGravacao gravacao = { nome, importacao->json };
@@ -296,10 +299,11 @@ static int gravarKit(void *contexto) {
 
 HkResultado homekit_aplicar_json(const char *json) {
   static HkKit novo;
-  HkKit *validado = kit == &kits[0] ? &kits[1] : &kits[0];
-  HkResultado r = hk_ler(json, &novo, addonInstalado);
   if (perfilLido != perfis_ativo()) lerDoPerfil();
+  if (perfilLido != perfis_ativo()) return HK_ERR_SALVAR;
+  HkResultado r = hk_ler(json, &novo, addonInstalado);
   if (r != HK_OK) return r;
+  HkKit *validado = kit == &kits[0] ? &kits[1] : &kits[0];
   char *s = hk_serializar(&novo);
   if (!s || hk_ler(s, validado, NULL) != HK_OK) { free(s); return HK_ERR_JSON; }
   HkImportacao importacao = { validado, s };
@@ -321,7 +325,7 @@ void homekit_remover(void) {
   // So o fio principal usa o perfil do pedido. O download termina e o
   // passo recolhe o fio e libera o corpo, sem aplicar a resposta.
   perfilDoPedido = -1;
-  arquivo(nome, sizeof nome);
+  arquivo(nome, sizeof nome, perfis_ativo());
   dados_apagar(nome);
   esquecer();
   reconciliarFileiras(NULL, NULL);
@@ -336,7 +340,7 @@ void homekit_esquecer_disco(void) {
   char nome[48];
   int maxP = CONTA_PERFIL_MAX > 16 ? CONTA_PERFIL_MAX : 16;
   for (int p = 1; p <= maxP; p++) {
-    snprintf(nome, sizeof nome, "kit-home-p%d.json", p);
+    arquivo(nome, sizeof nome, p);
     dados_apagar(nome);
   }
   esquecer();

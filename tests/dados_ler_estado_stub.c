@@ -1,0 +1,49 @@
+// Adapt the offline fixtures' existing in-memory or disk doubles to the
+// profile readers. Tests of locking and recovery link the real dados.c.
+#include "../src/dados.h"
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+__attribute__((weak)) char *dados_ler(const char *nome) {
+  (void)nome;
+  return NULL;
+}
+
+__attribute__((weak)) char *dados_caminho(char *dst, unsigned tam, const char *nome) {
+  (void)dst;
+  (void)tam;
+  (void)nome;
+  return NULL;
+}
+
+char *dados_ler_estado(const char *nome, DadosLerEstado *estado) {
+  char caminho[600];
+  if (estado) *estado = DADOS_LER_AUSENTE;
+  if (strncmp(nome, "fileirasui", 10) || !dados_caminho(caminho, sizeof caminho, nome)) {
+    char *txt = dados_ler(nome);
+    if (txt && estado) *estado = DADOS_LER_OK;
+    return txt;
+  }
+
+  FILE *f = fopen(caminho, "rb");
+  if (!f) {
+    if (errno != ENOENT && estado) *estado = DADOS_LER_ERRO;
+    return NULL;
+  }
+  char *txt = NULL;
+  if (fseek(f, 0, SEEK_END) == 0) {
+    long n = ftell(f);
+    if (n >= 0 && fseek(f, 0, SEEK_SET) == 0) {
+      txt = malloc((size_t)n + 1);
+      if (txt) {
+        if (fread(txt, 1, (size_t)n, f) == (size_t)n) txt[n] = 0;
+        else { free(txt); txt = NULL; }
+      }
+    }
+  }
+  fclose(f);
+  if (estado) *estado = txt ? DADOS_LER_OK : DADOS_LER_ERRO;
+  return txt;
+}

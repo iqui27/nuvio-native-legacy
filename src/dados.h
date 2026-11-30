@@ -54,6 +54,10 @@ int dados_gravar_leve(const char *nome, const char *conteudo);
 // Le `nome` inteiro para um buffer novo terminado em NUL (free pelo chamador).
 char *dados_ler(const char *nome);
 
+typedef enum { DADOS_LER_OK = 0, DADOS_LER_AUSENTE, DADOS_LER_ERRO } DadosLerEstado;
+// Distingue arquivo ausente de falha ao ler ou recuperar o lote do perfil.
+char *dados_ler_estado(const char *nome, DadosLerEstado *estado);
+
 int dados_apagar(const char *nome);
 
 // Descarrega para o armazenamento persistente o que foi gravado desde a ultima

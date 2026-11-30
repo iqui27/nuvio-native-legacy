@@ -141,6 +141,7 @@ int main(void) {
 
   printf("\n==> profile without pins: no genre rows, no genre requests\n");
   comedyMorta = 0;
+  __atomic_store_n(&fixturePerfil, 2, __ATOMIC_RELEASE);
   cf_definir_perfil(2);
   assert(cf_n() == 0);
   zeroPed();

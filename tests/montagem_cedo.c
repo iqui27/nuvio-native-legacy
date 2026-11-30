@@ -71,7 +71,8 @@ static char dirDados[PATH_MAX];
 static const char *fixtureDono = "dono";
 const char *sessao_usuario(void)  { return __atomic_load_n(&fixtureDono, __ATOMIC_ACQUIRE); }
 #ifndef MONTAGEM_PERFIS_REAIS
-int         perfis_ativo(void)    { return 1; }
+static int fixturePerfil = 1;
+int perfis_ativo(void) { return __atomic_load_n(&fixturePerfil, __ATOMIC_ACQUIRE); }
 #endif
 const char *dados_dir(void)       { return dirDados; }
 char *dados_caminho(char *dst, unsigned size, const char *name) {

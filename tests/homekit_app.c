@@ -503,6 +503,101 @@ static void concorrerEntreProcessos(int ponto) {
   puts("homekit_app: instancia concorrente preserva o lote ativo e a proxima importa normalmente");
 }
 
+static const ColFolder comum = { .id = "comum", .title = "Comum" };
+static const ColFolder outro = { .id = "outro", .title = "Outro" };
+
+static void falhaAoAlternarFixacao(void) {
+  assert(cf_alternar(&comum));
+  char tmp[600];
+  assert(dados_caminho(tmp, sizeof tmp, "colfixada.txt.tmp"));
+  assert(mkdir(tmp, 0700) == 0);
+  unsigned revisao = cf_revisao();
+  assert(!cf_alternar(&outro) && !cf_fixada(outro.id));
+  assert(!cf_alternar(&comum) && cf_fixada(comum.id));
+  assert(cf_revisao() == revisao);
+  assert(rmdir(tmp) == 0);
+  char *txt = dados_ler("colfixada.txt");
+  assert(txt && !strcmp(txt, "comum\tComum\n"));
+  free(txt);
+  puts("homekit_app: falha ao alternar fixacao preserva memoria e disco");
+}
+
+static void verificarPerfilConcorrente(const char *caso) {
+  int alternou = !strcmp(caso, "perfil-lote-fixadas");
+  int reimportou = !strcmp(caso, "perfil-lote-kit");
+  assert(cf_n() == 2 + alternou);
+  assert(cf_fixada(reimportou ? "kit_0_0" : "kit_1_1"));
+  assert(cf_fixada("comum") && cf_fixada("outro") == alternou);
+  char titulo[64];
+  cf_titulo(1, titulo, sizeof titulo);
+  assert(!strcmp(titulo, "Comum"));
+  if (alternou) {
+    cf_titulo(2, titulo, sizeof titulo);
+    assert(!strcmp(titulo, "Outro"));
+  }
+  if (!strcmp(caso, "perfil-lote-fixadas-bloqueadas"))
+    assert(ov_ativa("antes") && !ov_ativa("durante"));
+  assert(fil_oculta(reimportou ? "collection_kit_home_0" : "collection_kit_home_1"));
+  if (!strcmp(caso, "perfil-lote-fileiras")) assert(fil_oculta("last_added"));
+}
+
+static void alterarPerfilConcorrente(const char *caso) {
+  alarm(10);
+  int fixadas = cf_n();
+  int fileiras = fil_n();
+  int recusou = 1;
+  if (!strcmp(caso, "perfil-lote-fixadas-bloqueadas")) {
+    int fixou = cf_alternar(&outro);
+    int ocultou = ov_alternar("durante");
+    recusou = !fixou && !ocultou;
+  }
+  if (!strcmp(caso, "perfil-lote-fileiras")) fil_definir_limite(2);
+  if (!strcmp(caso, "perfil-lote-kit"))
+    recusou = homekit_aplicar_json(kit) == HK_ERR_SALVAR;
+  raise(SIGSTOP);
+  if (!strcmp(caso, "perfil-lote-fixadas")) assert(cf_alternar(&outro));
+  if (!strcmp(caso, "perfil-lote-fileiras")) {
+    assert(fil_limite_gravado() == FIL_LIMITE_PADRAO);
+    fil_registrar("last_added", "Recente", "", "", -1);
+    assert(homefil_ocultar("last_added"));
+  }
+  if (!strcmp(caso, "perfil-lote-kit")) assert(homekit_aplicar_json(kit) == HK_OK);
+  assert(fixadas == 0 && recusou);
+  if (!strcmp(caso, "perfil-lote-fileiras")) assert(fileiras == 0);
+}
+
+static pid_t abrirPerfilConcorrente(const char *teste, const char *caso, const char *papel) {
+  pid_t filho = fork();
+  assert(filho >= 0);
+  if (filho == 0) {
+    execl(teste, teste, caso, papel, (char *)NULL);
+    _exit(127);
+  }
+  return filho;
+}
+
+static void concorrerLeituraPerfil(const char *teste, const char *caso) {
+  prepararGravacao();
+  assert(cf_alternar(&comum));
+  assert(ov_alternar("antes"));
+  pid_t dono = abrirPerfilConcorrente(teste, caso, "importar");
+  int status;
+  assert(waitpid(dono, &status, WUNTRACED) == dono);
+  assert(WIFSTOPPED(status) && WSTOPSIG(status) == SIGSTOP);
+
+  pid_t concorrente = abrirPerfilConcorrente(teste, caso, "alterar");
+  assert(waitpid(concorrente, &status, WUNTRACED) == concorrente);
+  assert(kill(dono, SIGCONT) == 0);
+  esperarInterrupcao(dono, HK_OK);
+  assert(WIFSTOPPED(status) && WSTOPSIG(status) == SIGSTOP);
+  assert(kill(concorrente, SIGCONT) == 0);
+  esperarInterrupcao(concorrente, 0);
+
+  esperarInterrupcao(abrirPerfilConcorrente(teste, caso, "verificar"), 0);
+  verificarLimpeza();
+  printf("homekit_app: %s preservou preferencias entre tres instancias\n", caso);
+}
+
 static void interromperPublicacaoParcial(void) {
   const DadosGravacao lote[] = { { "lote-novo.txt", "novo" }, { "lote-existente.txt", "substituto" } };
   assert(dados_gravar("lote-existente.txt", "original"));
@@ -643,7 +738,15 @@ int main(int argc, char **argv) {
   fil_definir_perfil(1);
   cf_definir_perfil(1);
   homekit_iniciar();
-  if (argc == 2 && !strcmp(argv[1], "preferencias")) preferencias();
+  if (argc >= 2 && !strncmp(argv[1], "perfil-lote-", 12)) {
+    if (argc == 2) concorrerLeituraPerfil(argv[0], argv[1]);
+    else if (!strcmp(argv[2], "importar")) {
+      alarm(10);
+      interromperEm = DIARIO_PUBLICADO;
+      return homekit_aplicar_json(novo);
+    } else if (!strcmp(argv[2], "alterar")) alterarPerfilConcorrente(argv[1]);
+    else verificarPerfilConcorrente(argv[1]);
+  } else if (argc == 2 && !strcmp(argv[1], "preferencias")) preferencias();
   else if (argc == 2 && !strcmp(argv[1], "id-explicito")) idExplicito();
   else if (argc == 2 && !strcmp(argv[1], "homonimas")) colecoesHomonimas();
   else if (argc == 2 && !strcmp(argv[1], "ids-pastas")) colecoesComIdPasta();
@@ -658,6 +761,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "gravar")) falhaAoGravar("kit-home-p1.json.tmp");
   else if (argc == 2 && !strcmp(argv[1], "gravar-fileiras")) falhaAoGravar("fileirasui-p1.txt.tmp");
   else if (argc == 2 && !strcmp(argv[1], "gravar-fixadas")) falhaAoGravar("colfixada.txt.tmp");
+  else if (argc == 2 && !strcmp(argv[1], "alternar-fixacao")) falhaAoAlternarFixacao();
   else if (argc == 2 && !strcmp(argv[1], "reservar-fixadas")) falhaAoGravar("colfixada.txt.kit-bak");
   else if (argc == 2 && !strcmp(argv[1], "interromper-reserva")) interromperGravacao(APOS_RESERVAS);
   else if (argc == 2 && !strcmp(argv[1], "interromper-limpeza")) interromperGravacao(ANTES_DA_LIMPEZA);
