@@ -20,6 +20,7 @@ static const char *editViewSrc(size_t *outLen) {
 }
 
 static void subEditReset(void) {
+  if (entrada == 30) { celb_fechar_dono(CELB_TECLADO); entrada = 0; }
   subModo = SUB_NENHUM;
   subIdx = subGrupo = subBucket = subScopeIdx = subConfirmDel = subRetFoco = subRetListFoco = 0;
   subStackTop = 0;

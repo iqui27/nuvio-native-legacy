@@ -2941,7 +2941,7 @@ typedef struct SecLinha {
 } SecLinha;
 static SecLinha *secItem;
 static int secN, secCap;
-static float secL,secLW,secFX,secFY,secRight;
+static float secL,secLW,secFX,secFY,secFW;
 static void secLiberar(void) {
   free(secItem); secItem = NULL; secN = secCap = 0;
 }
@@ -2960,9 +2960,9 @@ static SecLinha *secAdd(int id,const char *grupo,const char *ic,const char *mono
   return s;
 }
 static void secMoldura(void) {
-  secL=72+88+28+232*anim_clamp(sidebarOpen,0,1); secLW=1848-secL-460; secFX=1408; secFY=276; secRight=1848; secN=0;
+  secL=72+88+28+232*anim_clamp(sidebarOpen,0,1); secLW=1848-secL-460; secFX=1408; secFY=276; secFW=440; secN=0;
   plrui_material((GfxRect){secL,248,secLW,784},28,0,1);
-  superficie((GfxRect){secFX,248,440,784},28,.035f,0);
+  superficie((GfxRect){secFX,248,secFW,784},28,.035f,0);
 }
 static float secTexto(const char *s,float y,int linhas) {
   float a=gfx_opacidade_grupo; gfx_opacidade_grupo=a*.72f;
@@ -3077,7 +3077,7 @@ static void secoes(void) {
     subSecoes();
     if (entrada == 30) {
       float qx = secFX + NV_SP_FLOW00_INSET;
-      float qw = secRight - secFX - 2 * NV_SP_FLOW00_INSET;
+      float qw = secFW - 2 * NV_SP_FLOW00_INSET;
       celb_desenhar_em(CELB_TECLADO, (GfxRect){ qx, secFY + NV_SP_ITEMS, qw, INFINITY }, 1);
     }
     return;

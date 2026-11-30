@@ -394,6 +394,12 @@ int main(void) {
   assert(reqSyncResolve == 1 && editState.syncResult && editState.syncResult->ok);
   capturedText[0] = 0; secoes(); assert(strstr(capturedText, "4K HDR"));
   aioui_evento(&esc); assert(subModo == SUB_NENHUM);
+  mockPhoneAvailable = 1;
+  startSubPhoneInput(27, "requiredStreamExpressions", "Stream Expression", "cached", 384, NULL);
+  assert(entrada == 30 && mockPhoneOpened);
+  subEditReset();
+  assert(entrada == 0 && !mockPhoneOpened); // trocar de secao nao deixa um QR oculto comendo Voltar
+  mockPhoneAvailable = 0;
 
   // 2. Groups & Dynamic Addon Fetching
   foco = 5; acao(); assert(subModo == SUB_AV_GROUPS);
