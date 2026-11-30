@@ -22,10 +22,17 @@
 #include <SDL2/SDL.h>
 #include "gfx.h"
 
-// Ordem FIXA das linhas (a do uso: o trailer e o que mais se procura).
-// TV keeps Play + Save; watched and rating actions live in More.
-enum { DMAIS_VISTO = 0, DMAIS_VISTO_SAI, DMAIS_NOTA,
-       DMAIS_TRAILER, DMAIS_EXPLORAR, DMAIS_ARTE, DMAIS_RECOMENDAR, DMAIS_REWATCH, DMAIS_REWATCH_FIM, DMAIS_SINOPSE, DMAIS_INICIO, DMAIS_LEMBRAR, DMAIS_JUNTOS, DMAIS_TRAVAR, DMAIS_TRILHA, DMAIS_N };
+// Ordem FIXA das linhas = a da prancha YZKiZ (Fluxo 02, Lote 1): Sources for
+// S2:E2, Add to a list, Play from the beginning, Rewatch from the start (ou
+// End rewatch), Mark as watched, Read synopsis, More like this, Recommend to a
+// friend, Change artwork, Page style. As do fim sao as linhas de antes que a
+// prancha nao tem: no hero [spec] o Trailer e o Rate viraram circulares e nao
+// entram aqui; o resto continua onde o hero legado (retrato, servidor) as usa.
+enum { DMAIS_FONTES = 0, DMAIS_LISTA, DMAIS_INICIO, DMAIS_REWATCH, DMAIS_REWATCH_FIM,
+       DMAIS_VISTO, DMAIS_VISTO_SAI, DMAIS_SINOPSE, DMAIS_EXPLORAR, DMAIS_RECOMENDAR,
+       DMAIS_ARTE, DMAIS_ESTILO,
+       DMAIS_TRAILER, DMAIS_NOTA, DMAIS_LEMBRAR, DMAIS_JUNTOS, DMAIS_TRAVAR, DMAIS_TRILHA,
+       DMAIS_N };
 
 // Abre com as acoes que existem neste titulo (`disp[i]` != 0), foco na
 // primeira. Sem nenhuma disponivel, nao abre.
@@ -46,6 +53,18 @@ int  detmais_evento(const SDL_Event *e);
 // Desenha ancorada no circular `ancora` (o retangulo dele na tela): abaixo
 // quando cabe, senao acima. Registra os alvos do ponteiro (uma camada nova).
 void detmais_desenhar(GfxRect ancora, float a);
+// So o desenho, num ponto FIXO da animacao: `p` e a mola da superficie (k22,
+// 0 = o circular, 1 = a ilha assentada) e `pc` a do conteudo (k26, entra
+// depois da superficie). detmais_desenhar avanca as molas e chama esta; o
+// harness do lote (tests/fluxo02_lote1_shot.c) chama direto para F77sU (50%)
+// e YZKiZ (assentado).
+void detmais_pintar(GfxRect ancora, float a, float p, float pc);
+// Rotulo ja traduzido da linha DMAIS_FONTES ("Sources for S2:E2"). Vazio volta
+// a "Fontes". Quem abre a ilha (detail.c) define antes de detmais_abrir.
+void detmais_definir_fontes(const char *rotulo);
+// As molas da ilha: a superficie segue k22 e o conteudo k26 (spec YZKiZ).
+#define DMAIS_MOLA_SUPERFICIE 22.0f
+#define DMAIS_MOLA_CONTEUDO   26.0f
 
 // Nome (chave i18n em portugues) e icone de cada acao.
 const char *detmais_rotulo(int acao);

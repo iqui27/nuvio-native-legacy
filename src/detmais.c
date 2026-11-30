@@ -6,9 +6,10 @@
 #include "anim.h"
 #include "idioma.h"
 #include "layout.h"
-#include "plrui.h"
 #include "ponteiro.h"
 #include "text.h"
+#include "nv_tokens.h"
+#include <stdio.h>
 #include <string.h>
 
 // A ILHA E A DO MENU DO CARTAZ (ctxmenu.c, CTX_*): 420 de largura, linhas de
@@ -21,6 +22,13 @@
 #define DM_RAIO    32.0f
 #define DM_ICONE   24.0f
 #define DM_BORDA   40.0f    // margem minima da tela
+#define DM_ICONE_X     20.0f   // icone a 20 da borda da linha
+#define DM_ICONE_ROTULO 18.0f  // e 18 ate o rotulo
+#define DM_ICONE_MAIS  (26.0f / 64.0f)  // o glifo 26 do circular de 64 (KvIBz)
+#define DM_SOMBRA_DY   24.0f   // $flow00-shadow da ilha (YZKiZ)
+#define DM_SOMBRA_BLUR 60.0f
+// Rotulo das linhas: $txt-body-l (22/500); a cor vem do foco.
+#define DM_TXT txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT)
 
 static int aberto, n, foco, okArmado;
 static int linhas[DMAIS_N];
@@ -48,14 +56,22 @@ int detmais_n(void) { return n; }
 int detmais_acao(int l) { return l >= 0 && l < n ? linhas[l] : -1; }
 int detmais_foco(void) { return foco; }
 
+static char rotFontes[96];
+void detmais_definir_fontes(const char *rotulo) {
+  snprintf(rotFontes, sizeof rotFontes, "%s", rotulo ? rotulo : "");
+}
+
 const char *detmais_rotulo(int acao) {
   switch (acao) {
+    case DMAIS_FONTES:     return rotFontes[0] ? rotFontes : "Fontes";
+    case DMAIS_LISTA:      return "Adicionar a uma lista";
     case DMAIS_VISTO:      return "Marcar como assistido";
     case DMAIS_VISTO_SAI:  return "Desmarcar como assistido";
     case DMAIS_NOTA:       return "Avaliar";
     case DMAIS_TRAILER:    return "Assistir trailer";
-    case DMAIS_EXPLORAR:   return "Explorar a partir daqui";
+    case DMAIS_EXPLORAR:   return "Mais como este";
     case DMAIS_ARTE:       return "Trocar arte";
+    case DMAIS_ESTILO:     return "Estilo da página";
     case DMAIS_RECOMENDAR: return "Recomendar a um amigo";
     case DMAIS_REWATCH: return "Reassistir do início";
     case DMAIS_REWATCH_FIM: return "Encerrar reassistida";
@@ -68,22 +84,26 @@ const char *detmais_rotulo(int acao) {
   }
   return "";
 }
-// Os mesmos glifos que os circulares tinham na linha: quem ja conhecia o
-// trailer pela claquete o acha pela claquete.
+// Os glifos Lucide da prancha YZKiZ (layers, list-plus, rotate-ccw, repeat,
+// check-check, file-text, sparkles, send, image, layout-template). As linhas
+// que a prancha nao tem ficam com os de antes.
 const char *detmais_icone(int acao) {
   switch (acao) {
-    case DMAIS_VISTO:      return "check";
+    case DMAIS_FONTES:     return "aj_layers";
+    case DMAIS_LISTA:      return "aj_list-plus";
+    case DMAIS_VISTO:      return "aj_check-check";
     case DMAIS_VISTO_SAI:  return "aj_x";
     case DMAIS_NOTA:       return "aj_star";
     case DMAIS_TRAILER:    return "aj_clapperboard";
-    case DMAIS_EXPLORAR:   return "aj_compass";
-    case DMAIS_ARTE:       return "arte";
-    case DMAIS_RECOMENDAR: return "recomendar";
-    case DMAIS_REWATCH: return "aj_rotate-ccw-clock";
+    case DMAIS_EXPLORAR:   return "aj_sparkles";
+    case DMAIS_ARTE:       return "aj_image";
+    case DMAIS_ESTILO:     return "aj_layout-template";
+    case DMAIS_RECOMENDAR: return "aj_send";
+    case DMAIS_REWATCH: return "aj_repeat";
     case DMAIS_REWATCH_FIM: return "aj_x";
     case DMAIS_SINOPSE:    return "aj_file-text";
     case DMAIS_TRILHA:     return "aj_list-ordered";
-    case DMAIS_INICIO:     return "aj_rotate-ccw-clock";
+    case DMAIS_INICIO:     return "aj_rotate-ccw";
     case DMAIS_LEMBRAR:    return "aj_bell";
     case DMAIS_JUNTOS:     return "aj_users";
     case DMAIS_TRAVAR:     return "aj_lock";
@@ -133,6 +153,8 @@ GfxRect detmais_caixa(GfxRect anc) {
 static void ptrFocar(int a, int b) { (void)b; if (aberto && a >= 0 && a < n) foco = a; }
 static void ptrFora(int a, int b) { (void)a; (void)b; detmais_fechar(); }
 
+static void pintar(GfxRect anc, float a, float p, float pc, int focoAnimado);
+
 void detmais_desenhar(GfxRect anc, float a) {
 #if defined(NV_DESKTOP_UI) && defined(__APPLE__)
   if(layout_desktop_ativo()) {
@@ -155,15 +177,13 @@ void detmais_desenhar(GfxRect anc, float a) {
 #endif
   Uint32 agora = SDL_GetTicks();
   float dt = tickAnt ? (float)(Uint32)(agora - tickAnt) * 0.001f : 1.0f / 60.0f;
-  float p, pc, raio;
-  GfxRect fim, r;
   int i;
   tickAnt = agora;
   if (aberto && !temOrigem) { origem = anc; temOrigem = 1; }
   if (temOrigem) anc = origem;
   // Fade content only once the spring has settled; reverse that order on Back.
-  content = det_mola(&contentV, content, aberto && vis > .96f ? 1 : 0, dt, 26);
-  vis = det_mola(&visV, vis, aberto || content > .01f ? 1 : 0, dt, 22);
+  content = det_mola(&contentV, content, aberto && vis > .96f ? 1 : 0, dt, DMAIS_MOLA_CONTEUDO);
+  vis = det_mola(&visV, vis, aberto || content > .01f ? 1 : 0, dt, DMAIS_MOLA_SUPERFICIE);
   int finishing = !aberto && vis < .003f && temOrigem;
   if (finishing) { temOrigem = 0; vis = visV = 0; }
   for (i = 0; i < DMAIS_N; i++) {
@@ -172,10 +192,30 @@ void detmais_desenhar(GfxRect anc, float a) {
                   : focoAnim[i] + (alvo - focoAnim[i]) * anim_clamp(dt * 18.0f, 0.0f, 1.0f);
   }
   if ((!aberto && vis < 0.003f && !finishing) || n == 0 || a <= 0.002f) return;
+  pintar(anc, a, anim_clamp(vis, 0.0f, 1.0f), content * a, 1);
+}
+
+// A SUPERFICIE DA PRANCHA: sombra $flow00-shadow (0, DM_SOMBRA_DY, blur
+// DM_SOMBRA_BLUR) e o miolo $glass-modal, com o raio da ilha.
+static void superficie(GfxRect r, float raio, float a) {
+  GfxRect s = { r.x - DM_SOMBRA_BLUR, r.y + DM_SOMBRA_DY - DM_SOMBRA_BLUR,
+                r.w + 2.0f * DM_SOMBRA_BLUR, r.h + 2.0f * DM_SOMBRA_BLUR };
+  if (r.h <= 0.0f || r.w <= 0.0f) return;
+  gfx_rect(s, 0, GFX_SOMBRA, 1.0f, 2.0f * DM_SOMBRA_BLUR, 0, (raio + DM_SOMBRA_BLUR) / s.h,
+           GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW) * a);
+  gfx_cor(r, raio / r.h, GFX_TOK_RGB(NV_C_GLASS_MODAL), GFX_TOK_A(NV_C_GLASS_MODAL) * a);
+}
+
+// Num ponto FIXO da animacao o foco ja esta assentado na linha `foco`.
+void detmais_pintar(GfxRect anc, float a, float p, float pc) { pintar(anc, a, p, pc, 0); }
+
+static void pintar(GfxRect anc, float a, float p, float pc, int focoAnimado) {
+  float raio;
+  GfxRect fim, r;
+  int i;
   // O CIRCULAR VIRA A ILHA: o retangulo sai do "..." (um disco) e cresce ate
   // a caixa final, e o raio vai de meia altura ate o da ilha. O conteudo so
   // entra na segunda metade, quando ja ha lugar para ele.
-  p = anim_clamp(vis, 0.0f, 1.0f);
   fim = detmais_caixa(anc);
   r.x = anc.x + (fim.x - anc.x) * p;
   r.y = anc.y + (fim.y - anc.y) * p;
@@ -184,30 +224,30 @@ void detmais_desenhar(GfxRect anc, float a) {
   raio = anc.h * 0.5f + (DM_RAIO - anc.h * 0.5f) * p;
   ponteiro_camada();
   if (aberto) ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFora, 0, 0);
-  int rim = gfx_vidro_sem_aro;
-  gfx_vidro_sem_aro = 1;
-  plrui_cartao(r, raio, a);
-  gfx_vidro_sem_aro = rim;
-  // The original focused fill and ellipsis dissolve into the same surface.
+  superficie(r, raio, a);
+  // The original circular chip and its ellipsis dissolve into the same surface.
   float pill = 1 - anim_clamp(p * 5, 0, 1);
-  plrui_pilula_foco(r, pill * a);
-  float g = anc.w * .333f, ink = plrui_tinta() / 255.f;
-  gfx_icone((GfxRect){anc.x+(anc.w-g)*.5f,anc.y+(anc.h-g)*.5f,g,g},
-            "aj_ellipsis",ink,ink,ink,pill*a);
-  pc = content * a;
+  if (pill > 0.002f) {
+    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * pill * a);
+    float g = anc.w * DM_ICONE_MAIS;
+    gfx_icone((GfxRect){anc.x+(anc.w-g)*.5f,anc.y+(anc.h-g)*.5f,g,g},
+              "aj_ellipsis", GFX_TOK_RGB(NV_C_GLASS_FG), pill * a);
+  }
   if (pc <= 0.002f) return;
   gfx_recorte(r.x, r.y, r.w, r.h);
   for (i = 0; i < n; i++) {
     GfxRect l = { fim.x + DM_PAD, fim.y + DM_PAD + (float)i * (DM_LINHA + DM_GAP),
                   fim.w - DM_PAD * 2.0f, DM_LINHA };
-    float f = focoAnim[i], lum = .72f + .28f * f;
+    float f = aberto && focoAnimado ? focoAnim[i] : (i == foco ? 1.0f : 0.0f);
+    unsigned cor = f >= 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_66;
     TxtLinha t;
-    if (f > 0.01f) plrui_linha_foco(l, DM_LINHA * 0.5f, f * pc);
-    gfx_icone((GfxRect){ l.x + 20.0f, l.y + (l.h - DM_ICONE) * 0.5f, DM_ICONE, DM_ICONE },
-              detmais_icone(linhas[i]), .953f, .949f, .937f, lum * pc);
-    t = txt_linha_corta(TXT_PG_ROTULO, i18n(detmais_rotulo(linhas[i])), 243, 242, 239, 255,
-                        l.w - 20.0f - DM_ICONE - 18.0f - 20.0f);
-    txt_desenhar_alpha(t, l.x + 20.0f + DM_ICONE + 18.0f, l.y + (l.h - t.h) * 0.5f, lum * pc);
+    if (f > 0.01f) gfx_cor(l, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), GFX_TOK_A(NV_C_GLASS_ROW_FOCUS) * f * pc);
+    gfx_icone((GfxRect){ l.x + DM_ICONE_X, l.y + (l.h - DM_ICONE) * 0.5f, DM_ICONE, DM_ICONE },
+              detmais_icone(linhas[i]), GFX_TOK_RGB(cor), GFX_TOK_A(cor) * pc);
+    t = txt_linha_corta(DM_TXT, i18n(detmais_rotulo(linhas[i])), GFX_TOK_BYTES(cor), 255,
+                        l.w - DM_ICONE_X - DM_ICONE - DM_ICONE_ROTULO - DM_ICONE_X);
+    txt_desenhar_alpha(t, l.x + DM_ICONE_X + DM_ICONE + DM_ICONE_ROTULO, l.y + (l.h - t.h) * 0.5f,
+                       GFX_TOK_A(cor) * pc);
     if (aberto && p > 0.85f) ponteiro_alvo(l.x, l.y, l.w, l.h, ptrFocar, NULL, i, 0);
   }
   gfx_sem_recorte();

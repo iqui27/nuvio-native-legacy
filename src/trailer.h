@@ -15,7 +15,8 @@
 // DOIS USOS:
 //   autoplay   mudo, na area do fundo da pagina de titulo, depois de a
 //              pagina assentar (ajuste "Trailer automático");
-//   tela cheia pelo botao de trailer — OK pausa/continua, Voltar fecha.
+//   tela cheia pelo botao de trailer — OK pausa/continua, ESQ/DIR buscam
+//              10 s (tocando ou pausado), Voltar fecha.
 //              Com som so na LG; na Samsung sempre mudo (trailerfonte.h,
 //              trailerfonte_com_som). Antes o botao abria o navegador da TV.
 //
@@ -118,6 +119,10 @@ int  trailer_pausado(void);
 // O OSD minimo do trailer em tela cheia, por cima do furo: pilula "Trailer ·
 // titulo", barra fina, tempo e Continuar. So desenha com o trailer pausado.
 void trailer_osd_desenhar(const char *titulo, float a);
+// 1 quando a moldura da tela cheia aparece: em pausa e por 3 s depois de cada
+// tecla (busca, pausar/continuar). A moldura do hero [spec] (ZnzeM,
+// dethero_trailer_moldura) e o OSD legado perguntam isto.
+int  trailer_osd_visivel(void);
 #ifdef NV_SHOT_HOOKS
 void trailer_shot_pausado(int sim);
 #endif

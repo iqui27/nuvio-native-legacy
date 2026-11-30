@@ -16,11 +16,14 @@
 #include "trailerapple.h"
 #include "trailerimdb.h"
 #include "salto.h"
-// Trailer seek step: trailers last 1-3 minutes, so left/right moves 5 s here.
-// The player's own step (SALTO_SEG) stays 10 s.
-#define TRAILER_SALTO_SEG 5.0
-#include <math.h>
 #endif
+#include "detrotulo.h"
+#include <math.h>
+// Trailer seek step (Fluxo 02, ZnzeM): left/right move 10 s on every native
+// target, playing or paused, and stop at 0:00 and at the end.
+#define TRAILER_SALTO_SEG 10.0
+// How long the full-screen frame stays after a key (seek, pause/resume).
+#define TRAILER_OSD_MS 3000u
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,11 +46,11 @@ static int    dono;       // TRAILER_DONO_* (trailer.h)
 static int    noCartao;   // trailer_no_cartao: quadro inteiro encaixado no .tpk
 static char   donoImdb[32];
 static int    falso;      // trailer_teste_falso: 0 off, 1 open without image, 2 playing
+static Uint32 osdAte;     // the full-screen frame shows until here (0 = hidden)
 #ifdef NV_TRAILERIO
 enum { TIO_INATIVO, TIO_PRIMARIOS, TIO_CONSULTANDO, TIO_ABRINDO, TIO_TOCANDO };
 static int tioEstado, tioFonte, tioProximoProvedor;
 static char tioId[32], tioTipo[8];
-static Uint32 tioOsdAte;
 static TrailerioLista *tioLista;
 // Full-screen order of the two primaries, as trailerfonte_ordem_cheia: on the
 // .tpk the Trailer button (with sound) tries IMDb before Apple TV, whose
@@ -665,13 +668,13 @@ void trailer_fechar(void) {
     tioLista = NULL;
     tioEstado = TIO_INATIVO;
     tioProximoProvedor = 0;
-    tioOsdAte = 0;
+    osdAte = 0;
   }
 #else
   video_parar();
 #endif
 #endif
-  aberto = 0; cheia = 0;
+  aberto = 0; cheia = 0; osdAte = 0;
   __atomic_store_n(&previewHome, 0, __ATOMIC_RELEASE);
   fonteAtual[0] = 0;
 #ifndef __EMSCRIPTEN__
@@ -783,19 +786,20 @@ int trailer_evento(const SDL_Event *e) {
   k = e->key.keysym.sym;
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || k == SDLK_DELETE ||
       e->key.keysym.scancode == NV_SCANCODE_BACK) { trailer_fechar(); return 1; }
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+#ifndef __EMSCRIPTEN__
 #ifdef NV_TRAILERIO
-  if (tioEstado == TIO_TOCANDO && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
-    const double dur = video_duracao(), pos = video_pos();
-    if (!e->key.repeat && isfinite(dur) && dur > 0.0 && isfinite(pos)) {
-      double alvo = pos + (k == SDLK_RIGHT ? TRAILER_SALTO_SEG : -TRAILER_SALTO_SEG);
-      if (alvo < 0.0) alvo = 0.0;
-      if (alvo > dur) alvo = dur;
-      if (alvo != pos) video_buscar(alvo);
-      tioOsdAte = (SDL_GetTicks() + 3000u) | 1u;
-    }
+    if (tioEstado != TIO_INATIVO && tioEstado != TIO_TOCANDO) return 1;
+#endif
+    { const double dur = video_duracao(), pos = video_pos();
+      if (!e->key.repeat && isfinite(dur) && dur > 0.0 && isfinite(pos)) {
+        const double alvo = det_trailer_busca(pos, dur, k == SDLK_RIGHT ? 1 : -1, TRAILER_SALTO_SEG);
+        if (alvo != pos) video_buscar(alvo);
+        osdAte = (SDL_GetTicks() + TRAILER_OSD_MS) | 1u;
+      } }
+#endif
     return 1;
   }
-#endif
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
 #ifdef __EMSCRIPTEN__
     trailer_js_cmd(trailer_js_pausado() ? "playVideo" : "pauseVideo");
@@ -805,6 +809,7 @@ int trailer_evento(const SDL_Event *e) {
 #endif
     pausado = !pausado;
     video_pausar(pausado);
+    osdAte = (SDL_GetTicks() + TRAILER_OSD_MS) | 1u;
 #endif
     return 1;
   }
@@ -856,7 +861,7 @@ void trailer_atualizar(Uint32 agora) {
     if (tioProximoProvedor && (falhou || (tioEstado == TIO_ABRINDO && terminou))) {
       video_parar();
       video_definir_mp4(0);
-      tioOsdAte = 0;
+      osdAte = 0;
       tioEstado = TIO_PRIMARIOS;
       tioConsultarPrimarios();
       return;
@@ -904,14 +909,18 @@ int trailer_pausado(void) {
 int trailer_medidor_esconde(void) {
   return trailer_aberto() && trailer_tocando() && !trailer_pausado();
 }
+int trailer_osd_visivel(void) {
+  if (osdAte && (Sint32)(SDL_GetTicks() - osdAte) >= 0) osdAte = 0;
+  if (trailer_pausado()) return 1;
+  if (!aberto || !cheia) return 0;
+#ifdef NV_TRAILERIO
+  if (tioEstado != TIO_INATIVO && tioEstado != TIO_TOCANDO) return 0;
+#endif
+  return osdAte != 0;
+}
 void trailer_osd_desenhar(const char *titulo, float a) {
   const int emPausa = trailer_pausado();
-  int mostrar = emPausa;
-#ifdef NV_TRAILERIO
-  if (tioOsdAte && (Sint32)(SDL_GetTicks() - tioOsdAte) >= 0) tioOsdAte = 0;
-  mostrar |= tioEstado == TIO_TOCANDO && tioOsdAte != 0;
-#endif
-  if (!mostrar || a < 0.01f) return;
+  if (!trailer_osd_visivel() || a < 0.01f) return;
   double pos = video_pos(), dur = video_duracao();
 #ifdef NV_WEBOS
   ESCALA_INI();

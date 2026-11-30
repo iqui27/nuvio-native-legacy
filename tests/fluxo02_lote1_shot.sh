@@ -1,0 +1,66 @@
+#!/bin/bash
+# Capturas do Fluxo 02 · Lote 1 (hero [spec] + More + overlays) em PNG
+# 1920x1080, locale en, pelas funcoes de producao. Ver o cabecalho de
+# tests/fluxo02_lote1_shot.c. Fica fora da suite (*_shot.sh): precisa de GL.
+# Linux: o build headless de tests/farol_shot.sh (GLES2 + xvfb-run + FBO); sem
+# SDL no host, roda no Docker nuvio-build:2.1. Depois confere estado/locale e
+# o arquivo de cada uma das 14 entradas do CAPTURE-MAP do pacote do lote.
+#
+#   bash tests/fluxo02_lote1_shot.sh [pasta]
+#   (padrao: /home/ubuntu/nuvio-pencil-lotes/fluxo02-lote-1-hero-more/app)
+set -eu
+cd "$(dirname "$0")/.."
+lote="${FLUXO02_LOTE1_DIR:-/home/ubuntu/nuvio-pencil-lotes/fluxo02-lote-1-hero-more}"
+saida="${1:-$lote/app}"
+mapa="${FLUXO02_LOTE1_MAPA:-$lote/CAPTURE-MAP.json}"
+assets="$lote/assets/componentes2.lib-assets-2"
+[ -f "$mapa" ] || { echo "fluxo02_lote1_shot.sh: sem o CAPTURE-MAP ($mapa)"; exit 1; }
+[ -d "$assets" ] || { echo "fluxo02_lote1_shot.sh: sem os assets do pacote ($assets)"; exit 1; }
+mkdir -p "$saida"
+saida="$(cd "$saida" && pwd)"
+assets="$(cd "$assets" && pwd)"
+# Uma captura velha nunca passa por nova: as 14 saem antes da rodada.
+python3 - "$mapa" <<'PY' | while read -r f; do rm -f "$saida/$f"; done
+import json, sys
+for e in json.load(open(sys.argv[1], encoding="utf-8"))["entries"]: print(e["expectedAppFile"])
+PY
+log="$(mktemp "${TMPDIR:-/tmp}/nuvio-fluxo02-lote1-shot.XXXXXX")"
+trap 'rm -f "$log"' EXIT
+if [ "$(uname -s)" = Darwin ] || pkg-config --exists sdl2 SDL2_image SDL2_ttf glesv2 2>/dev/null \
+   || [ -n "${NUVIO_SEM_DOCKER:-}" ]; then
+  FLUXO02_LOTE1_ASSETS="$assets" FAROL_SHOT_FONTE=tests/fluxo02_lote1_shot.c \
+    bash tests/farol_shot.sh "$saida" | tee "$log"
+else
+  docker run --rm -v "$PWD":/work -v "$saida":/saida -v "$assets":/assets:ro -w /work \
+    --user "$(id -u):$(id -g)" -e NUVIO_SEM_DOCKER=1 -e LIBGL_ALWAYS_SOFTWARE=1 -e HOME=/tmp \
+    -e FLUXO02_LOTE1_ASSETS=/assets nuvio-build:2.1 \
+    bash -c 'FAROL_SHOT_FONTE=tests/fluxo02_lote1_shot.c bash tests/farol_shot.sh /saida' | tee "$log"
+fi
+grep -q '^fluxo02_lote1_shot: ok' "$log" || { echo "fluxo02_lote1_shot.sh: FALHOU"; exit 1; }
+python3 - "$mapa" "$log" "$saida" <<'PY2'
+import json, re, sys, os, struct
+mapa, log, saida = sys.argv[1:4]
+entradas = json.load(open(mapa, encoding="utf-8"))["entries"]
+vistos = {}
+for l in open(log, encoding="utf-8"):
+    m = re.match(r'estado=(\S+) locale=(\S+) foco="(.*)"$', l.strip())
+    if m: vistos[m.group(1)] = (m.group(2), m.group(3))
+erros = okn = 0
+for e in entradas:
+    st, arq = e["state"], os.path.join(saida, e["expectedAppFile"])
+    if st not in vistos or not os.path.exists(arq):
+        print("  FALHA: %-28s sem captura do harness (%s)" % (st, arq)); erros += 1; continue
+    with open(arq, "rb") as f: cab = f.read(24)
+    w, h = struct.unpack(">II", cab[16:24]) if cab[:8] == b"\x89PNG\r\n\x1a\n" else (0, 0)
+    loc, foco = vistos[st]
+    ok = loc == e["locale"] and (w, h) == (1920, 1080)
+    print("  %s %-28s %-6s %dx%d foco=%-20r %s" % ("ok:" if ok else "FALHA:", st, e["specId"], w, h, foco,
+                                                  e["expectedAppFile"]))
+    erros += not ok
+    okn += ok
+extras = sorted(set(vistos) - {e["state"] for e in entradas})
+if extras: print("  FALHA: estados fora do mapa: %s" % extras); erros += 1
+print("mapa: %d/%d conferidos" % (okn, len(entradas)))
+sys.exit(1 if erros else 0)
+PY2
+echo "fluxo02_lote1_shot.sh: ok ($saida)"

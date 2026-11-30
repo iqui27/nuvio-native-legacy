@@ -183,7 +183,7 @@ int main(void) {
   duration = 26.0;
   assert(trailer_evento(&left) && seeks == 1 && position == 0.0);
   assert(trailer_evento(&left) && seeks == 1 && position == 0.0);
-  assert(trailer_evento(&right) && seeks == 2 && position == 5.0 && playing);
+  assert(trailer_evento(&right) && seeks == 2 && position == 10.0 && playing);
   trailer_osd_desenhar("Test", 1.0f);
   assert(bars == 1 && buttons == 0);
 #ifdef NV_WEBOS
@@ -203,7 +203,7 @@ int main(void) {
   trailer_osd_desenhar("Test", 1.0f);
   assert(bars == 3);
 #endif
-  assert(trailer_evento(&right) && seeks == 3 && position == 10.0 && !playing);
+  assert(trailer_evento(&right) && seeks == 3 && position == 20.0 && !playing);
   position = 23.0;
   assert(trailer_evento(&right) && seeks == 4 && position == duration);
   right.key.repeat = 1;

@@ -18,6 +18,9 @@
 #include "ponteiro.h"
 #include "ilha.h"
 #include "ajustes.h"
+#include "dethero.h"
+#include "detrotulo.h"
+#include "nv_tokens.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -173,4 +176,86 @@ int rewatchui_tocar(char *id,size_t tam,int *t,int *e) {
   snprintf(id,tam,"%s",rwTocarId);
   *t=rwAlvoT; *e=rwAlvoE;
   return 1;
+}
+
+// ---- confirmacao "Play from the beginning?" (vcR3S) -----------------------
+#define RWC_X     560.0f
+#define RWC_Y     330.0f
+#define RWC_W     800.0f
+#define RWC_LEAD  1.4f
+#define RWC_BOTAO_H 64.0f
+#define RWC_TEXTO_LINHAS 3
+static int rwcAberta, rwcFoco, rwcArmado, rwcPedido, rwcT, rwcE;
+static char rwcKicker[96], rwcRestante[32];
+
+void rewatchui_confirmar_abrir(const char *kicker, const char *restante, int t, int e) {
+  snprintf(rwcKicker, sizeof rwcKicker, "%s", kicker ? kicker : "");
+  snprintf(rwcRestante, sizeof rwcRestante, "%s", restante ? restante : "");
+  rwcT = t; rwcE = e;
+  rwcAberta = 1; rwcFoco = RWC_BOTAO_RECOMECAR; rwcArmado = 0; rwcPedido = RWC_NADA;
+}
+int rewatchui_confirmar_aberta(void) { return rwcAberta; }
+void rewatchui_confirmar_fechar(void) { rwcAberta = rwcArmado = 0; }
+int rewatchui_confirmar_foco(void) { return rwcFoco; }
+int rewatchui_confirmar_pedido(void) { int p = rwcPedido; rwcPedido = RWC_NADA; return p; }
+static void rwcEscolher(int botao) {
+  rwcPedido = botao == RWC_BOTAO_RECOMECAR ? RWC_RECOMECAR : RWC_RETOMAR;
+  rewatchui_confirmar_fechar();
+}
+void rewatchui_confirmar_evento(const SDL_Event *ev) {
+  SDL_Keycode k;
+  if (!rwcAberta || (ev->type != SDL_KEYDOWN && ev->type != SDL_KEYUP)) return;
+  k = ev->key.keysym.sym;
+  if (ev->type == SDL_KEYUP) {
+    // So o OK descido aqui conta: o KEYUP do OK que abriu a modal nao escolhe.
+    if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && rwcArmado) rwcEscolher(rwcFoco);
+    return;
+  }
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) { if (!ev->key.repeat) rwcArmado = 1; }
+  else if (k == SDLK_LEFT) rwcFoco = det_mover(rwcFoco, RWC_BOTOES, -1);
+  else if (k == SDLK_RIGHT) rwcFoco = det_mover(rwcFoco, RWC_BOTOES, 1);
+  else if (nv_tecla_voltar(ev)) rewatchui_confirmar_fechar();
+}
+static void rwcFocar(int a, int b) { (void)b; if (rwcAberta) rwcFoco = a; }
+static void rwcTocar(int a, int b) { (void)b; if (rwcAberta) rwcEscolher(a); }
+static void rwcFora(int a, int b) { (void)a; (void)b; rewatchui_confirmar_fechar(); }
+
+void rewatchui_confirmar_desenhar(float a) {
+  const float pad = (float)NV_SP_COLUMNS, gap = (float)NV_SP_ITEMS, in = RWC_W - 2.0f * pad;
+  char texto[384], retomar[96];
+  const char *rot[RWC_BOTOES], *ico[RWC_BOTOES] = { "aj_rotate-ccw", "aj_play" };
+  float hTexto, x, y;
+  GfxRect p;
+  int i;
+  if (!rwcAberta || a <= 0.002f) return;
+  snprintf(texto, sizeof texto,
+           i18n("Faltam %s. Recomeçar mantém T%d:E%d em Continuar assistindo até você passar do ponto antigo."),
+           rwcRestante, rwcT, rwcE);
+  snprintf(retomar, sizeof retomar, i18n("Retomar · faltam %s"), rwcRestante);
+  rot[RWC_BOTAO_RECOMECAR] = i18n("Recomeçar");
+  rot[RWC_BOTAO_RETOMAR] = retomar;
+  hTexto = dethero_paragrafo(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT, NV_C_GLASS_FG_88, 0, 0, in,
+                             RWC_LEAD, texto, RWC_TEXTO_LINHAS, 0.0f);
+  p.x = RWC_X; p.y = RWC_Y; p.w = RWC_W;
+  p.h = 2.0f * pad + dethero_kicker(0, 0, rwcKicker, 0.0f) + gap +
+        dethero_linha(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT, NV_C_GLASS_FG, 0, 0, in,
+                      i18n("Assistir do começo?"), 0.0f) + gap + hTexto + gap + RWC_BOTAO_H;
+  ponteiro_camada();
+  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, rwcFora, 0, 0);
+  ponteiro_alvo(p.x, p.y, p.w, p.h, NULL, NULL, 0, 0);
+  dethero_veu_modal(a);
+  dethero_painel(p, a);
+  x = p.x + pad; y = p.y + pad;
+  y += dethero_kicker(x, y, rwcKicker, a) + gap;
+  y += dethero_linha(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT, NV_C_GLASS_FG, x, y, in,
+                     i18n("Assistir do começo?"), a) + gap;
+  dethero_paragrafo(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT, NV_C_GLASS_FG_88, x, y, in, RWC_LEAD,
+                    texto, RWC_TEXTO_LINHAS, a);
+  y += hTexto + gap;
+  for (i = 0; i < RWC_BOTOES; i++) {
+    GfxRect r = { x, y, dethero_pilula((GfxRect){ 0 }, ico[i], rot[i], 0.0f, 0.0f), RWC_BOTAO_H };
+    dethero_pilula(r, ico[i], rot[i], i == rwcFoco ? 1.0f : 0.0f, a);
+    ponteiro_alvo(r.x, r.y, r.w, r.h, rwcFocar, rwcTocar, i, 0);
+    x += r.w + gap;
+  }
 }
