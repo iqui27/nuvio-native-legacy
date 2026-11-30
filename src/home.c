@@ -9054,12 +9054,24 @@ static int m6Montar(int r, int c, float cardY, M6Estilo e, M6Cartao *k, const ch
     k->anoRotulo = k->ano > 0 && k->ano != antes;
   }
   if (e == M6_PROXIMOS && ci) {
-    static char quando[MAX_CARDS][32];
+    static char quando[MAX_CARDS][48];
+    static const char *const DIAS[7] = { "Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb" };
     int qi = c < MAX_CARDS ? c : MAX_CARDS - 1;
     quando[qi][0] = 0;
-    if (cwo_e_futuro(ci->imdb) &&
-        cwo_data_curta(cwo_estreia(ci->imdb), (long long)time(NULL) * 1000LL,
-                       ajustes_idioma(), 0, quando[qi], sizeof quando[qi])) k->quando = quando[qi];
+    if (cwo_e_futuro(ci->imdb)) {
+      // wsNPX: "New · Fri" na semana que vem (dias pelo calendario UTC, como
+      // cwo_data_curta); dali em diante a data curta ("Dec 17").
+      long long est = cwo_estreia(ci->imdb), agora = (long long)time(NULL) * 1000LL;
+      long long dias = est / 86400000LL - agora / 86400000LL;
+      time_t te = (time_t)(est / 1000LL);
+      struct tm dt;
+      if (est != CWO_SEM_DATA && dias >= 0 && dias < 7 && gmtime_r(&te, &dt) &&
+          dt.tm_wday >= 0 && dt.tm_wday < 7) {
+        snprintf(quando[qi], sizeof quando[qi], i18n("Novo · %s"), i18n(DIAS[dt.tm_wday]));
+        k->quando = quando[qi];
+      } else if (cwo_data_curta(est, agora, ajustes_idioma(), 0, quando[qi], sizeof quando[qi]))
+        k->quando = quando[qi];
+    }
   }
   return 1;
 }

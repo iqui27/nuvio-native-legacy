@@ -716,7 +716,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    gl_FragColor=nv_dither(mix(c,uCor.rgb,uFoco),uCor.a); return;\n"
   "  }\n"
 #endif
-  "  // A textura ja chega desfocada pelo gaussiano de duas passadas.\n"
+  // A textura ja chega desfocada pelo gaussiano de duas passadas.
   "  vec3 cb = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y)).rgb;\n"
   // Curva conferida contra uma captura do app da Apple na mesma TV: a base
   // dele fica bem mais escura que a minha estava (L~39 contra L~84 a 5/6 da
@@ -5340,7 +5340,7 @@ void gfx_brilho_desenhar(GfxRect box, float blur, float a) {
   gfxG4p[2] = box.w / q.w;         gfxG4p[3] = box.h / q.h;
   gfxG4c[0][0] = sig / q.h; gfxG4c[0][1] = gfxG4c[0][2] = gfxG4c[0][3] = 0.0f;
   gfx_tex_aspect_atual = 0.0f;
-  gfx_rect(q, briTex[0], GFX_BRILHO, 0, 0.0f, 0.0f, 0.0f, 1, 1, 1, a);
+  gfx_rect(q, briTex[0], GFX_BRILHO, 0, 0.0f, 1.0f, 0.0f, 1, 1, 1, a);
 }
 
 void gfx_logo(GfxRect r, GLuint tex, float a) {

@@ -120,7 +120,7 @@ M6Estilo m6_estilo_de(TipoFileira t, int redonda, int pilha, int pessoas, int pr
 int m6_colunas_antes_de_rolar(M6Estilo e) {
   const M6Medida *m = m6_medida(e);
   int n = (int)((M6_X_DIR - M6_X) / m->passo) - 2;
-  return n < 0 ? 0 : n;
+  return n < 1 ? 1 : n;
 }
 
 // --- fundo -------------------------------------------------------------------
@@ -409,7 +409,9 @@ static void empilhado(const M6Cartao *k) {
   float pw = lerp(150.0f, 159.0f, f), ph = lerp(225.0f, 239.0f, f), py = r.y + lerp(18.0f, 19.0f, f);
   float px[3] = { lerp(18.0f, 19.0f, f), lerp(102.0f, 108.0f, f), lerp(186.0f, 197.0f, f) };
   (void)s;
-  for (int i = 2; i >= 0; i--) {
+  int vagas = k->rankFim >= k->rank ? k->rankFim - k->rank + 1 : 1;
+  if (vagas > 3) vagas = 3;
+  for (int i = vagas - 1; i >= 0; i--) {
     GfxRect p = { r.x + px[i], py, pw, ph };
     gfx_sombra_caixa(p, NV_R_CARD, -6.0f, 0.0f, 18.0f, NV_C_FLOW00_SHADOW);
     if (k->pilha[i]) gfx_arte_cover(p, k->pilha[i], k->pilhaAsp[i], NV_R_CARD, 0, a);
@@ -552,9 +554,10 @@ static void pgp(const M6Cartao *k) {
          0.45f, NV_C_GLASS_TINTA); }
   const CatItem *ci = k->item;
   if (ci) {
-    // saEGY: "Movie · Sci-fi · 2024" — genero e ano, a meta em uma linha.
+    // saEGY: "Movie · Sci-fi · 2024" — genero e ano, a meta em uma linha; a
+    // serie fica so com o genero ("Series · Sci-fi").
     char meta[200];
-    int ano = nv_ano_meta(ci->meta);
+    int ano = strcmp(ci->tipo, "series") ? nv_ano_meta(ci->meta) : 0;
     if (ano > 0) snprintf(meta, sizeof meta, "%s \xc2\xb7 %d", ci->genero, ano);
     else snprintf(meta, sizeof meta, "%s", ci->genero);
     txtEm(txtTokCorta(TXT_M6_LABEL, meta, NV_C_GLASS_FG, tw), x, r.y + lerp(250.0f, 272.0f, f), a);
