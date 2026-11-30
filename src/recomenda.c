@@ -4271,7 +4271,7 @@ const char *rec_frase_texto(int modelo, const char *texto) {
     char tempo[16], detalhe[48];
     marcacena_tempo(m.seg, tempo, sizeof tempo);
     if (m.temporada >= 0 && m.episodio > 0)
-      snprintf(detalhe, sizeof detalhe, "T%dE%d \xc2\xb7 %s", m.temporada, m.episodio, tempo);
+      snprintf(detalhe, sizeof detalhe, i18n("T%dE%d \xc2\xb7 %s"), m.temporada, m.episodio, tempo);
     else
       snprintf(detalhe, sizeof detalhe, "%s", tempo);
     snprintf(cena, sizeof cena, i18n("Cena marcada em %s"), detalhe);
