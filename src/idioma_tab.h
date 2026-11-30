@@ -1668,6 +1668,7 @@
   { "Ação", "Action" },
   { "Ação ao clicar", "Click action" },
   { "Ações ao focar, elenco alinhado e temporadas mais compactas.", "Actions on focus, aligned cast labels and smaller season pills." },
+  { "Ações do add-on", "Add-on actions" },
   { "Ações mais leves", "Lighter actions" },
   { "B (sem seleção de faixa)", "B (no track selection)" },
   { "BEM-VINDO", "WELCOME" },
