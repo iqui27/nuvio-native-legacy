@@ -657,6 +657,10 @@ static int extControles(void) {
   if (audioext_carregando()) return 1;
   return 0;
 }
+int faixas_ch_sincronia(void) {
+  return aberta && !modo && audioext_tocando() && extMenu() && extControles() == 3;
+}
+
 static int extEscolher(int linha) {
   if (!extMenu() || linha < video_n_audio()) return 0;
   int k = linha - video_n_audio(), controles = extControles();
