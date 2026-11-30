@@ -1638,7 +1638,7 @@
   { "Azul: tela cheia · Voltar: fechar", "Blue: full screen · Back: close" },
   { "Ação", "Action" },
   { "Ações ao focar, elenco alinhado e temporadas mais compactas.", "Actions on focus, aligned cast labels and smaller season pills." },
-  { "Ações do add-on", "Add-on actions" },
+  { "Ações do add-on", "Add-on actions" }
   { "Ações mais leves", "Lighter actions" },
   { "B (sem seleção de faixa)", "B (no track selection)" },
   { "BEM-VINDO", "WELCOME" },
