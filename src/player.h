@@ -262,6 +262,8 @@ const char *player_tipo_canal(void);
 // guia, que e quem sabe o que pediu para tocar.
 void player_marcar_canal(const CatItem *item);
 void player_evento(const SDL_Event *e);
+void player_pausar(int pausado);
+void player_bloquear_pausa_quadro(void);
 // Watch Together (juntos.c): o relogio da sala pausa/solta e busca por aqui.
 void player_juntos_pausar(int pausado);
 void player_juntos_buscar(double seg);
