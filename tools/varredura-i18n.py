@@ -360,13 +360,16 @@ IGNORAR_FUNCAO = {
     # cabecalho (`const char *ling_nome(const char *c) {`) — nao e uma
     # CHAMADA, e o regex nao distingue. So existe uma vez neste arquivo.
     "linguas.c",
-    # ajustes.c:167 guarda ling_nome() CRU de proposito: rotulosDeIdioma() roda
+    # ajustes.c:1555 guarda ling_nome() CRU de proposito: rotulosDeIdioma() roda
     # uma vez por abertura da tela, nao por quadro. Quem traduz de verdade e
     # desenhaLinha->txt_linha_corta, a cada quadro, com o idioma CORRENTE —
     # exatamente como os outros rotulos desta tela (V_QUALIDADE etc.), que
     # tambem ficam em portugues no vetor e so viram ingles no desenho. i18n()
     # aqui prenderia a lista no idioma de quando a tela abriu.
-    "ajustes.c:167",
+    "ajustes.c:1555",
+    # ajustes_ux_dados.inc:130 passa o resultado por i18n(texto) na instrução
+    # seguinte antes de devolver; o scanner não acompanha esse fluxo entre linhas.
+    "ajustes_ux_dados.inc:130",
 }
 
 def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome_arq):
@@ -388,7 +391,7 @@ def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome
         ctx = ctx_fn(scan, m.start())
         ctx_original = ctx_fn(sem_comentarios(txt), m.start())
         if (re_desenho.search(ctx) or re_nao_e_tela.search(ctx)
-                or dentro_chamada_busca_ux(ctx)
+                or dentro_chamada_nao_e_tela(ctx)
                 or RE_TAGS_NAO_E_TELA.search(ctx_original)):
             continue
         ln = linha_de(m.start())
@@ -405,7 +408,7 @@ NAO_E_TELA = ("printf", "fprintf", "puts", "fputs", "perror", "marco",
               # registra no log; o aviso de tela é uma chave genérica traduzida.
               "fail(",
               "strcmp", "strncmp", "strcasecmp", "strstr", "strchr", "strrchr",
-              "getenv", "setenv", "fopen", "unlink", "remove(", "rename",
+              "getenv", "setenv", "fopen", "unlink", "remove", "rename",
               # Guide state route IDs, never rendered UI copy.
               "g5ui_open", "go",
               "mkdir", "system", "dlopen", "dlsym", "js_", "jsw_", "rede_",
@@ -433,12 +436,9 @@ NAO_E_TELA = ("printf", "fprintf", "puts", "fputs", "perror", "marco",
               "demoAviso",
               # LEITOR DE JSON de recomenda.c: objeto(r, "agora") e chave da
               # resposta do servidor, nao rotulo.
-              "objeto(")
-
-# Indice e matching de busca em Ajustes (ajustes_ux_dados.inc): nunca texto
-# desenhado. Eles nao entram em NAO_E_TELA porque uma isencao por contexto
-# simples tambem esconderia um rotulo sob `if (uxContem(...))` sem chaves.
-BUSCA_UX_SEM_TELA = {"uxIndiceAcrescentar", "uxContem"}
+              "objeto(",
+              # Indice e matching de busca em Ajustes (ajustes_ux_dados.inc): nunca texto desenhado.
+              "uxIndiceAcrescentar", "uxContem")
 
 RE_DESENHO = re.compile(
     r"(?<![A-Za-z0-9_])(" + "|".join(DESENHO) + r")\s*\(")
@@ -452,17 +452,40 @@ RE_I18N = re.compile(r"(?<![A-Za-z0-9_])i18n\s*\(\s*$")
 # não transforma o literal em formato.
 RE_CAMPO_NOVIDADES = re.compile(r"\.(?:grupo|nome|frase|subtitulo)\s*=\s*$")
 
+def nome_chamada_nao_e_tela(f):
+    """Nome de função/macro isenta, ou None para padrão contextual/literal."""
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", f):
+        return f
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*\(", f):
+        return f[:-1]
+    return None
+
+
+CHAMADAS_NAO_E_TELA = set()
+PREFIXOS_CHAMADA_NAO_E_TELA = []
+NAO_E_TELA_CONTEXTUAL = []
+for entrada in NAO_E_TELA:
+    nome = nome_chamada_nao_e_tela(entrada)
+    if nome is None:
+        NAO_E_TELA_CONTEXTUAL.append(entrada)
+    elif nome.endswith("_"):
+        PREFIXOS_CHAMADA_NAO_E_TELA.append(nome)
+    else:
+        CHAMADAS_NAO_E_TELA.add(nome)
+CHAMADAS_NAO_E_TELA = frozenset(CHAMADAS_NAO_E_TELA)
+PREFIXOS_CHAMADA_NAO_E_TELA = tuple(PREFIXOS_CHAMADA_NAO_E_TELA)
+NAO_E_TELA_CONTEXTUAL = tuple(NAO_E_TELA_CONTEXTUAL)
+
+
 def padrao_nao_e_tela(f):
     """Isenção escapada; literais C podem ter prefixo de codificação."""
     if f.startswith('"'):
         return r"(?:u8|[uUL])?" + re.escape(f)
-    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*\(", f):
-        return re.escape(f[:-1]) + r"\s*\("
     return re.escape(f)
 
 
 RE_NAO_E_TELA = re.compile(
-    r"(?<![A-Za-z0-9_])(" + "|".join(padrao_nao_e_tela(f) for f in NAO_E_TELA) + r")")
+    r"(?<![A-Za-z0-9_])(" + "|".join(padrao_nao_e_tela(f) for f in NAO_E_TELA_CONTEXTUAL) + r")")
 # As isenções que dependem do texto literal precisam valer igual nas duas
 # passagens: a varredura de literais e a de funções de rótulo. Deriva a lista
 # de NAO_E_TELA para não haver um subconjunto paralelo para esquecer.
@@ -590,13 +613,8 @@ def contexto(txt, i, cortes=None):
     return sem_comentarios(base[k:] if k >= 0 else base)
 
 
-def dentro_chamada_busca_ux(ctx):
-    """True quando o literal esta dentro de uxIndiceAcrescentar/uxContem.
-
-    A checagem usa parênteses abertos, não apenas o nome no contexto: em
-    `if (uxContem(...)) txt_linha(..., "rotulo")`, a chamada de busca já está
-    fechada quando o rótulo começa e não pode isentar esse literal.
-    """
+def chamadas_abertas(ctx):
+    """Nomes das chamadas cujos parênteses seguem abertos no fim do contexto."""
     scan = sem_literais(sem_comentarios(ctx))
     pilha = []
     for i, c in enumerate(scan):
@@ -610,7 +628,22 @@ def dentro_chamada_busca_ux(ctx):
             pilha.append(scan[j + 1:fim])
         elif c == ")" and pilha:
             pilha.pop()
-    return any(nome in BUSCA_UX_SEM_TELA for nome in pilha)
+    return pilha
+
+
+def dentro_chamada_nao_e_tela(ctx):
+    """True quando o ponto atual está dentro de uma chamada isenta.
+
+    A checagem usa parênteses abertos, não apenas o nome no contexto: depois
+    de `if (remove(...))`, a chamada isenta já está fechada e não pode cobrir
+    um rótulo de uma instrução sem chaves.
+    """
+    for nome in chamadas_abertas(ctx):
+        if nome in CHAMADAS_NAO_E_TELA:
+            return True
+        if any(nome.startswith(prefixo) for prefixo in PREFIXOS_CHAMADA_NAO_E_TELA):
+            return True
+    return False
 
 # NAO E INTERFACE, conferido um a um. Cada entrada aqui e uma decisao, nao um
 # "nao sei o que e": sem esta lista a ferramenta nao pode virar teste, e sem
@@ -1251,7 +1284,7 @@ def varrer():
             # "snprintf", e foi assim que "A seguir" (posplay.c) — uma das
             # telas da foto do #12 — passou batido nesta propria ferramenta.
             # Todo texto montado com snprintf estava sendo descartado calado.
-            if RE_NAO_E_TELA.search(ctx) or dentro_chamada_busca_ux(ctx):
+            if RE_NAO_E_TELA.search(ctx) or dentro_chamada_nao_e_tela(ctx):
                 continue
             if RE_CABECALHO_HTTP.match(s):
                 continue
