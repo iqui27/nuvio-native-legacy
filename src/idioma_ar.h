@@ -5215,6 +5215,7 @@
   T("Menu lateral", "القائمة الجانبية"),
   T("Menu no topo", "القائمة العلوية"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "قائمة زجاجية، والمصادر والحلقات. الإعدادات › المظهر."),
+  T("Mesclado", "مدمج"),
   T("Mesma opinião em %d de %d títulos", "الرأي نفسه في %d من %d عنوانًا"),
   T("Mesmo arquivo. Sincronia automática.", "الملف نفسه. مزامنة تلقائية."),
   T("Mesmo grupo", "المجموعة نفسها"),

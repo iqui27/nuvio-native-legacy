@@ -5214,6 +5214,7 @@
   { "Menu lateral", "Side menu" },
   { "Menu no topo", "Top menu" },
   { "Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Glass menu, sources and episodes. Settings › Appearance." },
+  { "Mesclado", "Merged" },
   { "Mesma opinião em %d de %d títulos", "Same opinion on %d of %d titles" },
   { "Mesmo arquivo. Sincronia automática.", "Same file. Automatic sync." },
   { "Mesmo grupo", "Same group" },

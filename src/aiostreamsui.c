@@ -16,6 +16,7 @@
 #include "idioma.h"
 #include "js.h"
 #include "layout.h"
+#include "nv_tokens.h"
 #include "nuvem.h"
 #include "tela21.h"
 #include "revela.h"
@@ -44,6 +45,7 @@
 #include <strings.h>
 #include <ctype.h>
 #include <time.h>
+#include <stdatomic.h>
 
 int rede_aio_sessao_definir(const char *escopo, const char *url, const char *valor, int maxAgeSeg);
 int rede_aio_sessao_cabecalho(const char *escopo, const char *url, char *dst, size_t n);
@@ -240,7 +242,8 @@ static int authMode, searchNeedsAuth, pendingSessionUpgrade;
 static char buscaTermo[128];
 static AddonAioRequest histCache[10];
 static int histCount, histSel = -1;
-static int nuvioSyncState, nuvioSyncBusy;
+static int nuvioSyncState;
+static atomic_int nuvioSyncBusy;
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static int ocupado, entregue, entregaInstalar, entregaOp;
@@ -274,6 +277,13 @@ typedef struct {
 static void wipeBuf(void *p, size_t n) {
   volatile unsigned char *v = p;
   while (n--) *v++ = 0;
+}
+static int mesmoApiBase(const char *a, const char *b) {
+  if (!a || !b || !a[0] || !b[0]) return 0;
+  size_t la = strlen(a), lb = strlen(b);
+  while (la > 1 && a[la - 1] == '/') la--;
+  while (lb > 1 && b[lb - 1] == '/') lb--;
+  return la == lb && !strncmp(a, b, la);
 }
 static void buildScope(const char *user, int prof, const char *epUrl, const char *cfgId, char *out, size_t n) {
   char raw[1400];
@@ -398,6 +408,35 @@ static void qrAtual(void) {
   const char *ep = apiBase[0] ? apiBase : host;
   snprintf(configure, sizeof configure, "%s/stremio/configure", ep);
 }
+static int editSchemaSecretPath(const char *path) {
+  if (!path || strncmp(path, "presets.", 8)) return 0;
+  const char *idxP = path + 8;
+  char *end = NULL;
+  long idx = strtol(idxP, &end, 10);
+  if (!end || strncmp(end, ".options.", 9) != 0 || !end[9]) return 0;
+  const char *optId = end + 9;
+  const char *src = editState.draftJson ? editState.draftJson : editState.r0Json;
+  size_t len = editState.draftJson ? editState.draftLen : editState.r0Len;
+  if (!src || !len || !editState.statusCat || !editState.statusCat->loaded) return 0;
+  AioJsonArena a; AioJsonDoc d;
+  if (!aiojson_arena_init(&a, 256 * 1024)) return 0;
+  char type[64] = "";
+  if (aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root) {
+    char pp[64]; snprintf(pp, sizeof pp, "presets.%ld.type", idx);
+    aiojson_node_str(aiojson_path(d.root, pp), type, sizeof type);
+  }
+  aiojson_arena_free(&a);
+  if (!type[0]) return 0;
+  for (int i = 0; i < editState.statusCat->nPresets; i++) {
+    const AioMarketplacePreset *mp = &editState.statusCat->presets[i];
+    if (strcmp(mp->type, type)) continue;
+    for (int j = 0; j < mp->nOptions; j++) {
+      const AioPresetOption *op = &mp->options[j];
+      if (!strcmp(op->id, optId)) return op->secret || !strcmp(op->type, "password");
+    }
+  }
+  return 0;
+}
 static void editRefreshCache(void) {
   editState.cachedPendingCount = 0;
   editState.cachedDiffN = 0;
@@ -430,6 +469,12 @@ static void editRefreshCache(void) {
       for (int i = 0; i < editState.nTouched; i++) ptrs[i] = editState.touchedPaths[i];
       editState.cachedDiffN = aiojson_diff_paths(&editState.arena, &d0, &dD, ptrs, (size_t)editState.nTouched,
                                                  editState.cachedDiffs, AIO_EDIT_MAX_PATHS);
+      for (int i = 0; i < editState.cachedDiffN; i++) {
+        if (editSchemaSecretPath(editState.cachedDiffs[i].path)) {
+          snprintf(editState.cachedDiffs[i].before, sizeof editState.cachedDiffs[i].before, "***");
+          snprintf(editState.cachedDiffs[i].after, sizeof editState.cachedDiffs[i].after, "***");
+        }
+      }
       editState.cachedPendingCount = editState.cachedDiffN;
     }
   }
@@ -719,7 +764,7 @@ static void *worker(void *arg) {
       wipeBuf(p->createPassword, sizeof p->createPassword);
     } else if ((p->op == AIO_OP_APPLY_DRAFT || p->op == AIO_OP_UNDO_SAVE) && p->r0Json && p->payloadJson) {
       const char *reqApi = p->authApiBase[0] ? p->authApiBase : ep;
-      int sameApi = aio_url_mesma_origem(ep, reqApi);
+      int sameApi = mesmoApiBase(ep, reqApi);
       const char *authUse = (p->auth[0] && sameApi && !strncmp(ep, "https://", 8)) ? p->auth : NULL;
       const char *scopeUse = (p->scope[0] && !strncmp(ep, "https://", 8)) ? p->scope : NULL;
       snprintf(url, sizeof url, "%s/api/v1/user?raw=true", ep);
@@ -745,6 +790,7 @@ static void *worker(void *arg) {
             char *putBody = NULL; size_t putLen = 0;
             if (merged && aiojson_build_put_body(&ra, merged, mergedLen, &putBody, &putLen)) {
               char *afterBody = NULL;
+              if (!r1Copy && r1Data) { r1Copy = r1Data; r1Len = r1DataLen; r1Data = NULL; }
               free(body); body = NULL;
               snprintf(url, sizeof url, "%s/api/v1/user", ep);
               pedirJson("PUT", url, authUse, scopeUse, putBody, putLen, &st, &rt, &body, NULL);
@@ -778,7 +824,7 @@ static void *worker(void *arg) {
       int isLoopHttp = !strncmp(ep, "http://127.0.0.1:", 17) || !strncmp(ep, "http://localhost:", 17);
       if ((isHttps || isLoopHttp) && aio_transporte_permite_edicao()) {
         const char *reqApi = p->authApiBase[0] ? p->authApiBase : ep;
-        int sameApi = aio_url_mesma_origem(ep, reqApi);
+        int sameApi = mesmoApiBase(ep, reqApi);
         const char *authUse = (p->auth[0] && sameApi && isHttps) ? p->auth : NULL;
         const char *scopeUse = (p->scope[0] && isHttps) ? p->scope : NULL;
         if (p->op == AIO_OP_COMMUNITY_LIST) {
@@ -809,15 +855,23 @@ static void *worker(void *arg) {
                 "{\"name\":\"4K DV Remux\",\"parsedFile\":{\"resolution\":\"2160p\",\"quality\":\"BluRay REMUX\","
                 "\"encode\":\"HEVC\",\"visualTags\":[\"DV\",\"HDR10+\"],\"audioTags\":[\"Atmos\",\"TrueHD\"],"
                 "\"audioChannels\":[\"7.1\"],\"languages\":[\"Portuguese\",\"English\"],\"releaseGroup\":\"NUVIO\"},"
-                "\"size\":12884901888,\"seeders\":42,\"addon\":\"Torrentio\",\"service\":{\"id\":\"torbox\",\"cached\":true}}";
+                "\"size\":12884901888,\"seeders\":42,\"torrent\":{\"seeders\":42},\"id\":\"sample\",\"type\":\"debrid\",\"addon\":{\"preset\":{\"id\":\"torrentio\",\"type\":\"torrentio\",\"options\":{}},\"manifestUrl\":\"https://example.invalid/manifest.json\",\"enabled\":true,\"name\":\"Torrentio\",\"timeout\":15000},\"service\":{\"id\":\"torbox\",\"cached\":true}}";
               snprintf(url, sizeof url, "%s/api/v1/format", ep);
               built = aiojson_build_format_body(&qa, ud, udLen, sampleFmtStream, sizeof sampleFmtStream - 1, &reqBody, &reqLen);
             } else {
               const char *route = p->op == AIO_OP_FETCH_CATALOGS ? "catalogs"
                 : p->op == AIO_OP_HEALTH_TEST ? "health-checks/test"
                 : p->op == AIO_OP_SYNC_RESOLVE ? "sync/resolve" : "variants/evaluate";
-              snprintf(url, sizeof url, "%s/api/v1/%s", ep, route);
-              built = aiojson_build_user_data_body(&qa, ud, udLen, &reqBody, &reqLen);
+              snprintf(url, sizeof url, "%s/api/v1/%s%s", ep,
+                     (p->op == AIO_OP_HEALTH_TEST || p->op == AIO_OP_VARIANTS_EVAL) ? "user/" : "", route);
+              if (p->op == AIO_OP_SYNC_RESOLVE)
+                built = aiojson_build_sync_resolve_body(&qa, ud, udLen, &reqBody, &reqLen);
+              else if (p->op == AIO_OP_VARIANTS_EVAL)
+                built = aiojson_build_variants_eval_body(&qa, ud, udLen, &reqBody, &reqLen);
+              else if (p->op == AIO_OP_HEALTH_TEST)
+                built = aiojson_build_health_test_body(&qa, ud, udLen, &reqBody, &reqLen);
+              else
+                built = aiojson_build_user_data_body(&qa, ud, udLen, &reqBody, &reqLen);
             }
             if (built && reqBody) {
               pedirJson("POST", url, authUse, scopeUse, reqBody, reqLen, &wOpHttp, &wOpRetry, &body, NULL);
@@ -872,8 +926,10 @@ static void *worker(void *arg) {
       // credenciais de outra subpath na mesma origem nao sao enviadas.
       const char *reqEp = ep;
       char manifestApi[1024] = "";
-      if (authFromManifest && aio_api_base(p->base, manifestApi, sizeof manifestApi) &&
-          aio_url_mesma_origem(ep, manifestApi)) reqEp = manifestApi;
+      if (authFromManifest) {
+        if (aio_api_base(p->base, manifestApi, sizeof manifestApi) && mesmoApiBase(ep, manifestApi)) reqEp = manifestApi;
+        else { authorized = 0; auth[0] = 0; }
+      }
 
       int hasSessionCookie = 0;
       if (s->valida && !strncmp(ep, "https://", 8) && p->scope[0]) {
@@ -1056,7 +1112,7 @@ static void *nuvioSyncThread(void *arg) {
   }
   pthread_mutex_lock(&trava);
   nuvioSyncState = ok ? 1 : 2;
-  nuvioSyncBusy = 0;
+  atomic_fetch_sub_explicit(&nuvioSyncBusy, 1, memory_order_seq_cst);
   pthread_mutex_unlock(&trava);
   free(payload);
   return NULL;
@@ -1094,10 +1150,10 @@ static void guardarInstalacao(void) {
     char *copy = nb ? strdup(nb) : NULL;
     jsw_livre(&nw);
     if (copy) {
-      nuvioSyncBusy = 1;   // a trava ja esta tomada pelo chamador (aioui_atualizar)
+      atomic_fetch_add_explicit(&nuvioSyncBusy, 1, memory_order_seq_cst);
       pthread_t nt;
       if (pthread_create(&nt, NULL, nuvioSyncThread, copy)) {
-        nuvioSyncBusy = 0;
+        atomic_fetch_sub_explicit(&nuvioSyncBusy, 1, memory_order_seq_cst);
         free(copy);
       } else pthread_detach(nt);
     }
@@ -1255,17 +1311,20 @@ static void startMutationPedido(int op, int forceOverwrite) {
     if (aio_url(p->base, mo, sizeof mo) && aio_url_mesma_origem(p->host, mo) &&
         aio_autorizacao(p->base, p->auth, sizeof p->auth)) {
       snprintf(p->authOrigin, sizeof p->authOrigin, "%s", p->host);
-      if (aio_api_base(p->base, ma, sizeof ma) && aio_url_mesma_origem(ep, ma))
+      if (aio_api_base(p->base, ma, sizeof ma) && mesmoApiBase(ep, ma))
         snprintf(p->authApiBase, sizeof p->authApiBase, "%s", ma);
+      else {
+        wipeBuf(p->auth, sizeof p->auth);
+        p->authOrigin[0] = 0;
+        p->authApiBase[0] = 0;
+      }
     }
   }
   if (op == AIO_OP_APPLY_DRAFT && editState.draftJson && editState.r0Json) {
-    const char *baseR0 = (forceOverwrite && editState.r1ConflictJson) ? editState.r1ConflictJson : editState.r0Json;
-    size_t baseR0Len = (forceOverwrite && editState.r1ConflictJson) ? editState.r1ConflictLen : editState.r0Len;
-    p->r0Json = malloc(baseR0Len + 1);
+    p->r0Json = malloc(editState.r0Len + 1);
     p->payloadJson = malloc(editState.draftLen + 1);
     if (p->r0Json && p->payloadJson) {
-      memcpy(p->r0Json, baseR0, baseR0Len); p->r0Json[baseR0Len] = 0; p->r0Len = baseR0Len;
+      memcpy(p->r0Json, editState.r0Json, editState.r0Len); p->r0Json[editState.r0Len] = 0; p->r0Len = editState.r0Len;
       memcpy(p->payloadJson, editState.draftJson, editState.draftLen); p->payloadJson[editState.draftLen] = 0; p->payloadLen = editState.draftLen;
     }
     p->nTouched = editState.nTouched;
@@ -1924,7 +1983,15 @@ void aioui_atualizar(float dt,Uint32 agora) {
       wipeBuf(auth,sizeof auth); wipeBuf(origin,sizeof origin);
     }
   }
-  if(entrada==3 || entrada==30) { char texto[2048]; if(celular_pegar(texto,sizeof texto)) { receber(texto); wipeBuf(texto,sizeof texto); celular_fechar(); } }
+  if(entrada==3 || entrada==30) {
+    char texto[2048];
+    int chegou = entrada == 30 ? celb_pegar(CELB_TECLADO, texto, sizeof texto) : celular_pegar(texto, sizeof texto);
+    if(chegou) {
+      receber(texto);
+      wipeBuf(texto,sizeof texto);
+      if(entrada == 3) celular_fechar();
+    }
+  }
   int syncPendente = 0;
   pthread_mutex_lock(&trava);
   if(entregue) {
@@ -2000,8 +2067,17 @@ void aioui_atualizar(float dt,Uint32 agora) {
           if (entregaOp == AIO_OP_APPLY_DRAFT) {
             if (editState.undoR0Json) { wipeBuf(editState.undoR0Json, editState.undoR0Len); free(editState.undoR0Json); }
             if (editState.undoAppliedJson) { wipeBuf(editState.undoAppliedJson, editState.undoAppliedLen); free(editState.undoAppliedJson); }
-            editState.undoR0Json = editState.r0Json; editState.undoR0Len = editState.r0Len;
-            editState.r0Json = NULL; editState.r0Len = 0;
+            if (entregaR1Json) {
+              // Desfazer parte da revisao do servidor imediatamente anterior ao
+              // PUT — inclusive se ela mudou depois do conflito mostrado na TV.
+              editState.undoR0Json = entregaR1Json; editState.undoR0Len = entregaR1Len; entregaR1Json = NULL;
+              if (editState.r1ConflictJson) { wipeBuf(editState.r1ConflictJson, editState.r1ConflictLen); free(editState.r1ConflictJson); editState.r1ConflictJson = NULL; editState.r1ConflictLen = 0; }
+              wipeBuf(editState.r0Json, editState.r0Len); free(editState.r0Json);
+              editState.r0Json = NULL; editState.r0Len = 0;
+            } else {
+              editState.undoR0Json = editState.r0Json; editState.undoR0Len = editState.r0Len;
+              editState.r0Json = NULL; editState.r0Len = 0;
+            }
             editState.undoAppliedJson = entregaAfterJson; editState.undoAppliedLen = entregaAfterLen; entregaAfterJson = NULL;
             editState.nUndoPaths = entregaNTouched;
             memcpy(editState.undoPaths, entregaTouchedPaths, sizeof editState.undoPaths);
@@ -2060,6 +2136,13 @@ void aioui_atualizar(float dt,Uint32 agora) {
         else if (entregaCreatedAuth[0]) { snprintf(configAuth, sizeof configAuth, "%s", entregaCreatedAuth); }
         wipeBuf(entregaCreatedAuth, sizeof entregaCreatedAuth);
         if (entregaCreatedUuid[0]) {
+          // A nova instalacao comeca vazia: descartar baseline/rascunho/undo da
+          // configuracao anterior antes de instalar o raw recem-criado abaixo.
+          editDiscard();
+          if (editState.r0Json) { wipeBuf(editState.r0Json, editState.r0Len); free(editState.r0Json); editState.r0Json = NULL; editState.r0Len = 0; }
+          if (editState.undoR0Json) { wipeBuf(editState.undoR0Json, editState.undoR0Len); free(editState.undoR0Json); editState.undoR0Json = NULL; editState.undoR0Len = 0; }
+          if (editState.undoAppliedJson) { wipeBuf(editState.undoAppliedJson, editState.undoAppliedLen); free(editState.undoAppliedJson); editState.undoAppliedJson = NULL; editState.undoAppliedLen = 0; }
+          editState.hasUndo = 0; editState.nUndoPaths = 0;
           snprintf(identidade.config_id, sizeof identidade.config_id, "%s", entregaCreatedUuid);
           snprintf(configOrigin, sizeof configOrigin, "%s", host);
           snprintf(configApiBase, sizeof configApiBase, "%s", apiBase[0] ? apiBase : host);
@@ -2916,7 +2999,7 @@ typedef struct SecLinha {
 } SecLinha;
 static SecLinha *secItem;
 static int secN, secCap;
-static float secL,secLW,secFX,secFY;
+static float secL,secLW,secFX,secFY,secFW;
 static void secLiberar(void) {
   free(secItem); secItem = NULL; secN = secCap = 0;
 }
@@ -2935,9 +3018,9 @@ static SecLinha *secAdd(int id,const char *grupo,const char *ic,const char *mono
   return s;
 }
 static void secMoldura(void) {
-  secL=72+88+28+232*anim_clamp(sidebarOpen,0,1); secLW=1848-secL-460; secFX=1408; secFY=276; secN=0;
+  secL=72+88+28+232*anim_clamp(sidebarOpen,0,1); secLW=1848-secL-460; secFX=1408; secFY=276; secFW=440; secN=0;
   plrui_material((GfxRect){secL,248,secLW,784},28,0,1);
-  superficie((GfxRect){secFX,248,440,784},28,.035f,0);
+  superficie((GfxRect){secFX,248,secFW,784},28,.035f,0);
 }
 static float secTexto(const char *s,float y,int linhas) {
   float a=gfx_opacidade_grupo; gfx_opacidade_grupo=a*.72f;
@@ -3048,7 +3131,15 @@ static void secoes(void) {
   secMoldura();
   char tmp[256];
   Uint32 agora = SDL_GetTicks();
-  if (subModo != SUB_NENHUM) { subSecoes(); return; }
+  if (subModo != SUB_NENHUM) {
+    subSecoes();
+    if (entrada == 30) {
+      float qx = secFX + NV_SP_FLOW00_INSET;
+      float qw = secFW - 2 * NV_SP_FLOW00_INSET;
+      celb_desenhar_em(CELB_TECLADO, (GfxRect){ qx, secFY + NV_SP_ITEMS, qw, INFINITY }, 1);
+    }
+    return;
+  }
   if(pagina==CONTA) {
     int inst[64], ni = aioui_instancias(inst, 64);
     int multi = ni > 1 ? (ni > 64 ? 64 : ni) : 0;

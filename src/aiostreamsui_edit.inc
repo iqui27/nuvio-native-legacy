@@ -20,6 +20,7 @@ static const char *editViewSrc(size_t *outLen) {
 }
 
 static void subEditReset(void) {
+  if (entrada == 30) { celb_fechar_dono(CELB_TECLADO); entrada = 0; }
   subModo = SUB_NENHUM;
   subIdx = subGrupo = subBucket = subScopeIdx = subConfirmDel = subRetFoco = subRetListFoco = 0;
   subStackTop = 0;
@@ -326,11 +327,18 @@ static void startSubPhoneInput(int kind, const char *path, const char *titulo, c
     return;
   }
   snprintf(subInputPath, sizeof subInputPath, "%s", path ? path : "");
-  if (celular_disponivel() && !teclado_aberto() && celular_abrir(titulo)) {
-    subInputKind = kind;
-    entrada = 30;
-    snprintf(mensagem, sizeof mensagem, "%s", i18n("Envie pelo celular usando o QR na tela."));
-    return;
+  if (!teclado_aberto() && celb_abrir_embutido(CELB_TECLADO, titulo)) {
+    // O cartao compartilhado normalmente reusa o endereco fixo de digitacao;
+    // aqui o destino muda a cada campo, entao a abertura usa um token novo e
+    // um formulario antigo nao pode escrever no editor seguinte.
+    celular_fechar();
+    if (celular_abrir(titulo) && celular_estado() == CEL_ESPERANDO) {
+      subInputKind = kind;
+      entrada = 30;
+      snprintf(mensagem, sizeof mensagem, "%s", i18n("Envie pelo celular usando o QR na tela."));
+      return;
+    }
+    celb_fechar_dono(CELB_TECLADO);
   }
   startSubTextKbd(kind, path, titulo, dica, maxLen, 0, inicial);
 }
@@ -953,6 +961,22 @@ static int readGroupList(EditGroupInfo *out, int max) {
 }
 
 typedef struct { char name[64], condition[96]; int enabled; } EditVariantInfo;
+static int editVariantIdExists(const char *id) {
+  size_t len = 0; const char *src = editViewSrc(&len);
+  AioJsonArena a; AioJsonDoc d; int found = 0;
+  if (!src || !len || !aiojson_arena_init(&a, 256 * 1024)) return 0;
+  if (aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root) {
+    const AioJsonNode *arr = aiojson_path(d.root, "variants");
+    if (arr && arr->type == AIOJSON_ARRAY)
+      for (const AioJsonElem *el = arr->u.arr.first; el && !found; el = el->next) {
+        char cur[40] = "";
+        if (el->val && el->val->type == AIOJSON_OBJECT) aiojson_node_str(aiojson_obj_get(el->val, "id"), cur, sizeof cur);
+        found = cur[0] && !strcmp(cur, id);
+      }
+  }
+  aiojson_arena_free(&a);
+  return found;
+}
 static int readVariantList(EditVariantInfo *out, int max) {
   size_t len = 0; const char *src = editViewSrc(&len);
   if (!src || !len || !out || max <= 0) return 0;
@@ -967,7 +991,8 @@ static int readVariantList(EditVariantInfo *out, int max) {
         memset(&out[n], 0, sizeof out[n]);
         out[n].enabled = 1;
         aiojson_node_str(aiojson_obj_get(el->val, "name"), out[n].name, sizeof out[n].name);
-        aiojson_node_str(aiojson_obj_get(el->val, "condition"), out[n].condition, sizeof out[n].condition);
+        if (!aiojson_node_str(aiojson_obj_get(el->val, "when"), out[n].condition, sizeof out[n].condition))
+          aiojson_node_str(aiojson_obj_get(el->val, "condition"), out[n].condition, sizeof out[n].condition);
         aiojson_node_bool(aiojson_obj_get(el->val, "enabled"), &out[n].enabled);
         if (!out[n].name[0]) snprintf(out[n].name, sizeof out[n].name, "variant_%d", n + 1);
         n++;
@@ -1008,15 +1033,22 @@ static int readClientAgentList(EditAgentInfo *out, int max) {
   return n;
 }
 
+static int editContainsNoCase(const char *haystack, const char *needle) {
+  size_t n = strlen(needle);
+  if (!n) return 1;
+  for (; haystack && *haystack; haystack++) if (!strncasecmp(haystack, needle, n)) return 1;
+  return 0;
+}
+
 static int countMatchingPresets(const char *needle) {
   if (!needle || !*needle) return 0;
   int found = 0;
   EditPresetInfo prs[64]; int pn = readPresetList(prs, 64);
   for (int i = 0; i < pn; i++) {
-    if (strcasestr(prs[i].type, needle) || strcasestr(prs[i].name, needle)) found++;
+    if (editContainsNoCase(prs[i].type, needle) || editContainsNoCase(prs[i].name, needle)) found++;
   }
   for (int i = 0; i < snap.addons && i < AIO_MAX; i++) {
-    if (strcasestr(snap.addon[i].nome, needle)) found++;
+    if (editContainsNoCase(snap.addon[i].nome, needle)) found++;
   }
   return found;
 }
@@ -1142,7 +1174,7 @@ static int subNConteudo(void) {
 }
 
 static int subVoltar(void) {
-  if (entrada == 30) { celular_fechar(); entrada = 0; }
+  if (entrada == 30) { celb_fechar_dono(CELB_TECLADO); entrada = 0; }
   if (subStackTop > 0) {
     subStackTop--;
     subModo = subStack[subStackTop];
@@ -1605,7 +1637,12 @@ static void subAcaoAvancado(void) {
     else if (foco == 7) { startQueryPedido(AIO_OP_HEALTH_TEST); openSub(SUB_SAUDE_TESTE, 0, foco); }
     else if (foco - 8 < vn) openSub(SUB_AV_VARIANT_DET, foco - 8, foco);
     else if (foco == 8 + vn) {
-      if (editArrInsertRaw("variants", vn, "{\"name\":\"TV\",\"condition\":\"true\",\"enabled\":true}"))
+      char rawVariant[192];
+      int variantNo = vn + 1;
+      char variantId[24];
+      do { snprintf(variantId, sizeof variantId, "tv-%d", variantNo++); } while (editVariantIdExists(variantId));
+      snprintf(rawVariant, sizeof rawVariant, "{\"id\":\"%s\",\"name\":\"TV %d\",\"script\":\"\",\"when\":\"true\",\"enabled\":true}", variantId, variantNo - 1);
+      if (editArrInsertRaw("variants", vn, rawVariant))
         openSub(SUB_AV_VARIANT_DET, vn, foco);
     } else if (foco == 9 + vn) startQueryPedido(AIO_OP_VARIANTS_EVAL);
     else subVoltar();
@@ -1620,10 +1657,10 @@ static void subAcaoAvancado(void) {
       snprintf(p, sizeof p, "variants.%d.name", subIdx);
       startSubTextKbd(22, p, i18n("Nome"), "TV", 64, 0, vs[subIdx].name);
     } else if (foco == 3) {
-      snprintf(p, sizeof p, "variants.%d.condition", subIdx);
+      snprintf(p, sizeof p, "variants.%d.when", subIdx);
       startSubTextKbd(22, p, i18n("Condição"), "true", 256, 0, vs[subIdx].condition);
     } else if (foco == 4) {
-      snprintf(p, sizeof p, "variants.%d.condition", subIdx);
+      snprintf(p, sizeof p, "variants.%d.when", subIdx);
       startSubPhoneInput(22, p, i18n("Condição"), "true", 256, vs[subIdx].condition);
     } else subVoltar();
   } else if (subModo == SUB_AV_COMMUNITY) {
@@ -1919,13 +1956,32 @@ static void subSecoesFontes(void) {
   }
 }
 
+static void readFilterCounts(int counts[NUM_FILTER_CATS][4]) {
+  size_t len = 0;
+  const char *src = editViewSrc(&len);
+  memset(counts, 0, sizeof counts[0][0] * NUM_FILTER_CATS * 4);
+  if (!src || !len) return;
+  AioJsonArena a; AioJsonDoc d;
+  if (!aiojson_arena_init(&a, 256 * 1024)) return;
+  if (aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root) {
+    for (int i = 0; i < NUM_FILTER_CATS; i++) {
+      for (int b = 0; b < 4; b++) {
+        char path[96]; filterBucketPath(i, b, path, sizeof path);
+        const AioJsonNode *node = aiojson_path(d.root, path);
+        if (node && node->type == AIOJSON_ARRAY) counts[i][b] = (int)node->u.arr.count;
+      }
+    }
+  }
+  aiojson_arena_free(&a);
+}
+
 static void subSecoesFiltros(void) {
   char tmp[192], p[64];
   if (subModo == SUB_FILTROS_LISTAS) {
+    int counts[NUM_FILTER_CATS][4];
+    readFilterCounts(counts);
     for (int i = 0; i < NUM_FILTER_CATS; i++) {
-      int counts[4];
-      for (int b = 0; b < 4; b++) { filterBucketPath(i, b, p, sizeof p); counts[b] = editArrCount(p); }
-      snprintf(tmp, sizeof tmp, i18n("Req %d · Inc %d · Exc %d · Pref %d"), counts[0], counts[1], counts[2], counts[3]);
+      snprintf(tmp, sizeof tmp, i18n("Req %d · Inc %d · Exc %d · Pref %d"), counts[i][0], counts[i][1], counts[i][2], counts[i][3]);
       secAdd(i, i18n("Listas de filtro"), "aj_sliders-horizontal", NULL, i18n(kFilterCats[i].label), tmp)->tipo = SV_SETA;
     }
     int ids[] = {NUM_FILTER_CATS}; const char *nomes[] = {i18n("Voltar")};
