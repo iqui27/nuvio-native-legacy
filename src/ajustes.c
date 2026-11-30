@@ -5618,8 +5618,8 @@ static void debDefinir(int op, const char *txt) {
     snprintf(debLocal[i], sizeof debLocal[i], "%s", nova);
     debrid_aplicar_chaves_locais(&conta);
     debTesteResetar(debServicoDeOp(op));
-    uxNotificar(nova[0] ? "Chave local salva nesta TV." : "Chave local removida desta TV.");
-  } else uxNotificar("Não foi possível agora. Tente novamente.");
+    uxNotificar(nova[0] ? i18n("Chave local salva nesta TV.") : i18n("Chave local removida desta TV."));
+  } else uxNotificar(i18n("Não foi possível agora. Tente novamente."));
   memset(&conta, 0, sizeof conta); memset(nova, 0, sizeof nova);
 }
 int ajustes_debrid_celular(const char *servico, const char *chave) {
@@ -12096,7 +12096,7 @@ static int triSheetEvento(SDL_Keycode k) {
       else if (op == AJ_EM_ENTRAR) { emby_esquecer(); desc_repetir_silencioso(); }
       else if (op == AJ_PX_ENTRAR) { plex_esquecer(); desc_repetir_silencioso(); }
       if (triSrvTesteOp == op) { triSrvTesteOp = -1; triSrvTesteRes = 0; }
-      uxNotificar("Servidor desconectado.");
+      uxNotificar(i18n("Servidor desconectado."));
     }
     return 1;
   }
