@@ -17,10 +17,10 @@
 #include "anim.h"
 #include "ajustes.h"
 
-#define MOV_PILULA_W 10.0f
-#define MOV_PILULA_Z 0.72f
-#define MOV_MODAL_W   7.5f
-#define MOV_MODAL_Z  0.80f
+#define MOV_PILULA_W ((float)NV_MOTION_ISLAND_PILL_W)
+#define MOV_PILULA_Z NV_MOTION_ISLAND_PILL_Z
+#define MOV_MODAL_W  NV_MOTION_ISLAND_MODAL_W
+#define MOV_MODAL_Z  NV_MOTION_ISLAND_MODAL_Z
 #define MOV_CORPO_W  10.0f
 #define MOV_CORPO_Z   1.00f
 

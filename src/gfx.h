@@ -836,6 +836,10 @@ void gfx_vidro_pilula_cheia(GfxRect r, float raio, float foco, float a);
 // Tinta do texto sobre a superficie de vidro: escura sobre a pilula branca do
 // foco, clara (235) no resto.
 int  gfx_vidro_tinta(float foco);
+unsigned gfx_vidro_tinta_rgb(float foco);
+#define GFX_CINZA_RGB(tom) ((unsigned)(tom) * 65793u)
+#define GFX_RGB_BYTES(rgb) (int)(((rgb) >> 16) & 255u), (int)(((rgb) >> 8) & 255u), (int)((rgb) & 255u)
+#define GFX_RGB_NORMALIZADO(rgb) (((rgb) >> 16) & 255u) / 255.0f, (((rgb) >> 8) & 255u) / 255.0f, ((rgb) & 255u) / 255.0f
 // Como gfx_vidro_painel, mas com lavagem e aro na COR DO REALCE: a acao
 // principal em repouso (Play) e as marcas de estado mantem o tema visivel.
 void gfx_vidro_painel_acento(GfxRect r, float raio, float fundo, float a);

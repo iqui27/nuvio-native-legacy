@@ -1746,8 +1746,8 @@ void perfilsel_desenhar(Uint32 agora) {
         gfx_cor(r, NV_RAIO_PILL, ar, ag, ab, f * a);
       } else gfx_cor(r, NV_RAIO_PILL, 1.0f, 1.0f, 1.0f,
                      (vivo ? 0.10f : 0.05f) * a);
-      { int tinta = vivo && f > 0.5f ? ajustes_tinta_foco() : vivo ? 224 : 140;
-        TxtLinha t = txt_linha(TXT_ILHA_NOME, ROT[b], tinta, tinta, tinta, 255);
+      { unsigned tinta = vivo && f > 0.5f ? ajustes_tinta_preenchimento(18, 255) : GFX_CINZA_RGB(vivo ? 224 : 140);
+        TxtLinha t = txt_linha(TXT_ILHA_NOME, ROT[b], GFX_RGB_BYTES(tinta), 255);
         txt_desenhar_alpha(t, r.x + (r.w - (float)t.w) * 0.5f,
                            r.y + (r.h - (float)t.h) * 0.5f, a); }
       if (vivo && !preparando && pinDe < 0)

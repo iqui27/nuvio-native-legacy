@@ -4600,6 +4600,10 @@ int gfx_vidro_tinta(float foco) {
   if (layout_desktop_ativo() || foco < 0.5f) return 235;
   return ajustes_acento_tinta(NULL, NULL, NULL) < 0.5f ? 20 : 255;
 }
+unsigned gfx_vidro_tinta_rgb(float foco) {
+  if (layout_desktop_ativo() || foco < 0.5f) return GFX_CINZA_RGB(235);
+  return ajustes_tinta_preenchimento(20, 255);
+}
 // Superficie de um painel/pilula NA COR DO REALCE (acao principal em repouso):
 // o vidro comum com uma lavagem do realce e aro na cor dele. Sem realce
 // (tema branco) fica um degrau mais claro que o vidro, sem cor nenhuma.

@@ -918,6 +918,8 @@ IGNORAR = {
     # menu.c (layout Dinamica): cabecalho de secao em CAIXA ALTA, como no tvOS.
     # A chave traduzivel e "Streaming"; aqui o desenho fixa o rotulo em ASCII.
     "STREAMING",
+    # ajustes_tri_desenho.inc: kicker do layout desktop, nome de marca + plataforma, igual em todo idioma.
+    "Nuvio · Desktop",
     # Log "[cor] fundo frost" e aviso da copia borrada (fundo.c): so printf.
     " (sem quadro pequeno)", "desenho direto (sem quadro pequeno)",
     "sem a copia desfocada da arte ainda (arte nao decodificada?): fundo liso",
@@ -1171,7 +1173,7 @@ def varrer():
             if not eh_frase(s):
                 continue
             if ("gl_FragColor" in s or "uniform " in s or "varying " in s
-                    or "void main()" in s):
+                    or "void main()" in s or "texture2D(" in s):
                 continue                      # codigo de shader (gfx.c)
             ctx = contexto(txt, ini, cortes)
             # DUAS CAMADAS, e a diferenca entre elas ja custou uma regressao
