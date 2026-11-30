@@ -318,6 +318,9 @@ static void testarM6Tamanhos(const CatItem *itens, int n) {
     {FIL_TIPO_TOP10, M6_EMPILHADO}
   };
   const float y = M6_CAB_Y + M6_CARTAO_DY;
+  assert(m6_colunas_antes_de_rolar_escala(M6_PAIS_M, 1.2f) == 0);
+  assert(m6_colunas_antes_de_rolar_escala(M6_PAIS_M, 1.0f) == 1);
+  assert(m6_colunas_antes_de_rolar_escala(M6_Q43_P, 1.0f) == 1);
   cat_definir_tudo(itens, n, &linha, 1);
   sincronizarFileiras();
   for (unsigned i = 0; i < sizeof formas / sizeof formas[0]; i++) {
@@ -364,6 +367,15 @@ static void testarM6Tamanhos(const CatItem *itens, int n) {
         m6_cartao(&k);
         testeGrava = 0;
         assert(nTesteRects > 0 && gfx_opacidade_grupo == 1.0f);
+      }
+      foco.coluna = 1;
+      scrollX[0] = alvoScrollFil(0, 1, 0.0f, 0.0f);
+      if (e == M6_PAIS_M && tam == FIL_TAM_GRANDE)
+        assert(scrollX[0] == passoFil(0));
+      if (fileiras[0].n >= 3) {
+        M6Cartao prox;
+        assert(m6Montar(0, 2, y, e, &prox, NULL));
+        assert(prox.r.x + prox.r.w <= NV_TELA_W);
       }
     }
   }

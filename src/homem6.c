@@ -168,8 +168,10 @@ M6Estilo m6_estilo_de(TipoFileira t, int redonda, int pilha, int pessoas, int pr
 }
 
 int m6_colunas_antes_de_rolar_escala(M6Estilo e, float escala) {
-  int n = (int)((M6_X_DIR - M6_X) / m6_medida_escala(e, escala).passo) - 2;
-  return n < 1 ? 1 : n;
+  const M6Medida m = m6_medida_escala(e, escala);
+  int n = (int)((M6_X_DIR - M6_X) / m.passo) - 2;
+  if (n >= 1) return n;
+  return M6_X + 2.0f * m.passo + m.w <= NV_TELA_W ? 1 : 0;
 }
 int m6_colunas_antes_de_rolar(M6Estilo e) {
   return m6_colunas_antes_de_rolar_escala(e, 1.0f);
