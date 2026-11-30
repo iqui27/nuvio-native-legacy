@@ -110,7 +110,9 @@ static void tocandoEm(double p) {
 int main(void) {
   /* 1. Home tocando: ponto, faixas, pipeline solto, relogio e barra no ponto. */
   tocandoEm(1234.5);
+  OK(!video_webos_retomando(), "idle playback is not resuming");
   OK(video_webos_fundo(-1.0, "window hidden") == 1, "suspends a playing VOD");
+  OK(video_webos_retomando(), "suspended session reports retomando");
   OK(paradas == 1 && !midia[0], "pipeline released on leaving");
   OK(fundoAlvo == 1234.5 && fundoAudio == 2 && fundoLeg == 1, "point and tracks kept");
   OK(video_webos_fundo(-1.0, "app to background") == 1 && paradas == 1, "second hide signal is a no-op");
@@ -119,13 +121,14 @@ int main(void) {
   video_webos_voltou("window shown"); video_webos_voltou("focus gained");
   OK(fundoVoltouPend == 1, "return noted once");
   fundoVoltouPend = 0; fundoComecar();
+  OK(video_webos_retomando(), "reopening session reports retomando");
   OK(video_webos_retomada_evento() == 1 && video_webos_retomada_evento() == 0, "event 1 once");
   OK(cargas == 1 && cargaAud == 2 && cargaLeg == 1 && posAoCarregar == 1234.5 && recarregarPausa == 1, "reload at the point, same tracks, paused");
   midiaChegou(); OK(volume == 0, "muted before play");
-  quadros(3); OK(fundoRet, "still reopening before loadCompleted");
+  quadros(3); OK(fundoRet && video_webos_retomando(), "still reopening before loadCompleted");
   carregou(7200); quadros(2); OK(fundoRet, "waits for seekDone");
   seekDone(); quadros(1);
-  OK(!fundoRet && volume == 100 && !tocando && posSeg == 1234.5, "landed paused at the point with sound back");
+  OK(!fundoRet && !video_webos_retomando() && volume == 100 && !tocando && posSeg == 1234.5, "landed paused at the point with sound back");
   /* 3. Play durante a reabertura: termina tocando. */
   tocandoEm(600); video_webos_fundo(-1.0, "window hidden"); fundoComecar();
   video_pausar(0);

@@ -372,6 +372,18 @@ void plrui_barra_capitulos(float x, float y, float w, int foco, const float *tic
       gfx_cor((GfxRect){ x + w * ticks[i] - 1.0f, yy, 2.0f, h }, 0.0f, 0.06f, 0.06f, 0.07f, 0.85f * a);
 }
 
+void plrui_barra_marcas(float x, float y, float w, int foco, const float *marcas, int n, float a) {
+  float h = foco ? 10.0f : 6.0f, yy = foco ? y - 2.0f : y;
+  int i;
+  if (a <= 0.002f || !marcas || n <= 0) return;
+  for (i = 0; i < n; i++) {
+    if (marcas[i] <= 0.0f || marcas[i] >= 1.0f) continue;
+    float mx = x + w * marcas[i];
+    gfx_cor((GfxRect){ mx - 1.25f, yy - 3.0f, 2.5f, h + 6.0f }, 0.5f, 0.91f, 0.776f, 0.502f, 0.90f * a);
+    gfx_icone((GfxRect){ mx - 6.0f, yy - 16.0f, 12.0f, 12.0f }, "pl_star-f", 0.91f, 0.776f, 0.502f, 0.92f * a);
+  }
+}
+
 void plrui_trilho(GfxRect r, float frac, float cr, float cg, float cb, float a) {
   if (cr < 0.0f) ajustes_acento(&cr, &cg, &cb);
   if (ajustes_vidro()) gfx_vidro_chip(r, 0.5f, 0.55f, a);

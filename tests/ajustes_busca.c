@@ -26,15 +26,16 @@ static int acha(const char *q, int op) {
 
 int main(void) {
   int i, vezes[AJ_N] = { 0 }, ruins = 0, total = 0;
+  int vis[AJ_N] = { 0 }, oldLayout = valor[AJ_HOME_LAYOUT];
   for (i = 0; i < AJ_N_TELA; i++)
-    if (TELA[i].tipo == IT_OPC && TELA[i].op >= 0 && TELA[i].op < AJ_N) vezes[TELA[i].op]++;
+    if (TELA[i].tipo == IT_OPC && TELA[i].op >= 0 && TELA[i].op < AJ_N) {
+      vezes[TELA[i].op]++;
+      if (visivelSemMais(i)) vis[TELA[i].op] = 1;
+    }
   for (i = 0; i < AJ_N; i++) {
     const char *antigo;
     // the same doors ajustes_buscar keeps shut: not on this TV, or not unlocked
-    if (!vezes[i] || !ajOpcaoDisponivel(i) || foraDestaPlataforma(i)) continue;
-    if (i == AJ_ICONE_APP && !apoiador_ativo()) continue;
-    if ((i == AJ_PERFIL_PESQ || i == AJ_PERFIL_EDITAR || i == AJ_AMIGOS_PERFIS) && !recomenda_ativo()) continue;
-    if (i == AJ_BUSCA_CINEMETA && valor[i] == 0 && !cinemetaInstalado()) continue;
+    if (!vezes[i] || !vis[i] || foraDestaPlataforma(i)) continue;
     total++;
     if (rotuloOpcao(i)[0] && !acha(rotuloOpcao(i), i)) { printf("FAIL: label \"%s\" (%s) not found\n", rotuloOpcao(i), CHAVE[i]); ruins++; }
     antigo = uxCaminhoAntigo(i);
@@ -42,6 +43,12 @@ int main(void) {
   }
   for (i = 0; renomes[i].antigo; i++)
     if (!acha(renomes[i].antigo, renomes[i].op)) { printf("FAIL: old name \"%s\" (%s) not found\n", renomes[i].antigo, CHAVE[renomes[i].op]); ruins++; }
+  valor[AJ_HOME_LAYOUT] = HOME_LAYOUT_MODERNA;
+
+  if (acha(rotuloOpcao(AJ_FUNDO_DIN), AJ_FUNDO_DIN)) { printf("FAIL: hidden option AJ_FUNDO_DIN appeared in search\n"); ruins++; }
+  valor[AJ_HOME_LAYOUT] = oldLayout;
+  if (!previaOpenSeek() && acha(rotuloOpcao(AJ_OPENSEEK_SERVIDOR), AJ_OPENSEEK_SERVIDOR)) { printf("FAIL: hidden option AJ_OPENSEEK_SERVIDOR appeared in search\n"); ruins++; }
+  if (!previaLocal() && acha(rotuloOpcao(AJ_MINIATURA_RES), AJ_MINIATURA_RES)) { printf("FAIL: hidden option AJ_MINIATURA_RES appeared in search\n"); ruins++; }
 
   // Wave 2: Search indexes hidden-by-dependency and OPCA advanced items even when
   // Advanced is OFF and parent toggles are OFF.
