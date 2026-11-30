@@ -607,13 +607,28 @@ int stream_filtro_bloqueou(void) {
 // automatico os escolhe, contra 6/14/9% das fontes com resolucao).
 // Por que a fonte sai do automatico (0 = fica), na ordem em que o teste corre.
 enum { MOT_FICA, MOT_EXCLUIDA, MOT_FILTRO, MOT_FORA_CACHE, MOT_INFORMATIVA, MOT_DECODER, MOT_MORTA, MOT_N };
+// OUT OF CACHE FOR AUTO-PLAY. A link-less torrent the ADDON alone called not
+// cached stays in: with a debrid key it goes to the cache-only resolve, which
+// asks the service and never starts a download (LG log 27/11/2026: AIO marked
+// all 198 not cached and auto-play said "no source works"; NuvioTVSmart asks
+// TorBox instead). Only the debrid's own "no" (foraDebrid) keeps it out. A
+// direct link the addon calls not cached stays out: opening it starts the
+// download.
+static int foraCacheNoAuto(const Stream *s) {
+  if (!s->foraCache) return 0;
+  if (s->url[0] || !s->infoHash[0] || s->foraDebrid) return 1;
+  // Real-Debrid has no read-only cache question: its resolve adds the magnet
+  // and leaves a not-ready torrent downloading in the account. With it active
+  // (it is asked first) the add-on's "not cached" keeps the source out.
+  return !debrid_ativo() || debrid_servico_disponivel(DEBRID_RD);
+}
 static int motivoForaDoAuto(int i, const FonteFiltroConfig *filtro) {
   if (automaticaExcluida(i) ||
       (farolacao_fonte_abandonada && farolacao_fonte_abandonada(listaGeracao, i)))
     return MOT_EXCLUIDA;
   if (i < 0 || i >= n) return MOT_FICA;
   if (!canalFolha && (filtro ? !filtroPermiteStream(filtro, &lista[i]) : !stream_filtro_permite(&lista[i]))) return MOT_FILTRO;
-  if (!lista[i].filtro.naoVod && lista[i].foraCache) return MOT_FORA_CACHE;
+  if (!lista[i].filtro.naoVod && foraCacheNoAuto(&lista[i])) return MOT_FORA_CACHE;
   if (ehInformativa(&lista[i])) return MOT_INFORMATIVA;
   if (incompatOculta(&lista[i]) || excedeDecoder(&lista[i])) return MOT_DECODER;
   if (fontesmortas_idade(&lista[i]) >= 0) return MOT_MORTA;
@@ -894,6 +909,13 @@ static void audioextSerie(void) {
 
 static int selosPacoteDa(Stream *s);
 static void selosAgendar(int ini, int qtd);
+// O que o addon disse do torrent (nome do arquivo, trackers) vai para o
+// resolvedor do debrid, que monta o magnet e escolhe o arquivo como o NuvioTV (2.0.9).
+static void dicasDebrid(const Stream *v, int qtd) {
+  for (int i = 0; i < qtd; i++)
+    if (v[i].infoHash[0])
+      debrid_dica_fonte(v[i].infoHash, v[i].fileIdx, v[i].arquivoReal ? v[i].arquivo : "", v[i].fontes);
+}
 void stream_definir_lista_idade(const Stream *l, int qtd, Uint32 idade) {
   int i, k = 0;
   Stream *nova = l && qtd > 0 ? malloc(sizeof(Stream) * (size_t)qtd) : NULL;
@@ -919,6 +941,7 @@ void stream_definir_lista_idade(const Stream *l, int qtd, Uint32 idade) {
     // "ligue o P2P", nunca fingir que o addon nao mandou nada.
     if (!fonteOferecida(&l[i])) contarDescartada(&l[i]);
   for (i = 0; i < k && nova; i++) { nova[i].selosPacoteVer = 0; filtroCompletar(&nova[i]); filtroEscopo(&nova[i]); }   // os selos saem do fio de fundo (selosAgendar)
+  if (nova) dicasDebrid(nova, k);
   pthread_mutex_lock(&verTrava);
   free(lista); lista = nova; n = nova ? k : 0; atual = -1;
   fitN = 0; // raw identities have been replaced; preserve an open snapshot
@@ -981,6 +1004,7 @@ static float *linhaY, focoFixoY;
 // conferencia paralela roda fora do fio da UI.
 static _Atomic int foraCacheFoco = -1;
 static void atualizarProvedores(void);
+static void loteDisparar(void);
 static int aberta, foco, grupo;
 static float rolagem, velRol;
 
@@ -1028,6 +1052,7 @@ void stream_lista_acrescentar(const Stream *l, int qtd, int ordemAddon) {
     return;
   }
   memcpy(lista + n, nova, sizeof(Stream) * (size_t)k);
+  dicasDebrid(nova, k);
   // Ordem -1 (ORIGEM_SERVIDOR) e a chave 0: antes do addon 0, que vira 1.
   if (!chaveParcial && n > 0) {
     // A lista inteira que ja estava vira "addon 0" na nova contagem.
@@ -1050,6 +1075,8 @@ void stream_lista_acrescentar(const Stream *l, int qtd, int ordemAddon) {
   selosAgendar(total - k, k);
   free(nova);
   printf("[fonte] +%d de %s (lista com %d)\n", k, l[0].provedor, n);
+  // The source sheet is open: the new torrents get their cache answer too.
+  if (aberta && !canalFolha) loteDisparar();
   fflush(stdout);
   audioextSerie();
   if (aberta) atualizarProvedores();
@@ -1875,22 +1902,26 @@ int stream_grupo_regra(int i) { return grupoDe(i); }
 // como o oficial faz quando o auto-play nao acha nada.
 static volatile int regraBloqueou;
 int stream_regra_bloqueou(void) { return regraBloqueou; }
+// Only ALLOWED add-ons/plugins hold the pick (owner 26/11): one that only
+// enters as "use others if none" (FR_GRUPO_OUTROS) never makes it wait.
 static int pendenteGrupoCb(const char *nome, int plugin, void *u) {
-  return fonteregra_grupo_pendente((const FonteRegraCfg *)u, nome, plugin);
+  int g = fonteregra_grupo_pendente((const FonteRegraCfg *)u, nome, plugin);
+  return g >= FR_GRUPO_OUTROS ? -1 : g;
 }
 // A posicao, na ordem dos add-ons, do melhor add-on que ainda nao respondeu
 // (FR_ORDEM_SEM = fora da ordem; quem nunca toca por regra nao conta).
 static int pendenteRankCb(const char *nome, int plugin, void *u) {
-  if (fonteregra_grupo_pendente((const FonteRegraCfg *)u, nome, plugin) < 0) return -1;
+  if (pendenteGrupoCb(nome, plugin, u) < 0) return -1;
   return fonteregra_ordem_rank(nome);
 }
 int  stream_cabe_no_teto(const Stream *s) { return s ? cabeNoTeto(s) : 1; }
 // O add-on `nome` pode dar fonte ao automatico ("Fontes do auto-play")? Para
 // app.c so esperar pela fonte lembrada quando ela poderia ser escolhida.
+// Only ALLOWED add-ons count: a "use others" one never holds the pick.
 int  stream_addon_no_escopo(const char *nome) {
   FonteRegraCfg rc = regraCfg();
   if (!nome || !nome[0]) return 0;
-  return fonteregra_grupo_pendente(&rc, nome, 0) >= 0 || fonteregra_grupo_pendente(&rc, nome, 1) >= 0;
+  return pendenteGrupoCb(nome, 0, &rc) >= 0 || pendenteGrupoCb(nome, 1, &rc) >= 0;
 }
 
 // Endereco de aviso e nao de conteudo. Estes dois foram MEDIDOS no aparelho:
@@ -1905,7 +1936,7 @@ static int enderecoDeAviso(const char *u) {
 }
 
 int stream_fonte_disponivel(const Stream *s) {
-  return s && (s->url[0] || s->infoHash[0]) && fonteOferecida(s) && !ehInformativa(s) && !s->foraCache &&
+  return s && (s->url[0] || s->infoHash[0]) && fonteOferecida(s) && !ehInformativa(s) && !foraCacheNoAuto(s) &&
     !enderecoDeAviso(s->url);
 }
 int stream_filme_consultar(const AddonsConsulta *consulta, const char *id,
@@ -2097,6 +2128,7 @@ static int resolverUrl(const char *url, const char *cabecalhos, int segundos,
 }
 
 void (*stream_cdn_lembrar)(const char *orig, const char *final, const char *cabecalhos, uint64_t sessao);
+void (*stream_foco_demorado)(const Stream *s);
 
 static int verificarUma(int i, Conferencia *c) {
   char fim[NV_MEDIA_URL_MAX], url[NV_MEDIA_URL_MAX], cab[512], mime[96], addon[sizeof lista->provedor];
@@ -2114,7 +2146,7 @@ static int verificarUma(int i, Conferencia *c) {
     pthread_mutex_unlock(&verTrava);
     return 0;
   }
-  if ((!canalFolha && !filtroPermiteStream(&c->filtro, &lista[i])) || (!lista[i].filtro.naoVod && lista[i].foraCache) || incompatOculta(&lista[i]) || excedeDecoder(&lista[i]) || fontesmortas_idade(&lista[i]) >= 0) {
+  if ((!canalFolha && !filtroPermiteStream(&c->filtro, &lista[i])) || (!lista[i].filtro.naoVod && foraCacheNoAuto(&lista[i])) || incompatOculta(&lista[i]) || excedeDecoder(&lista[i]) || fontesmortas_idade(&lista[i]) >= 0) {
     pthread_mutex_unlock(&verTrava); return 0;
   }
   snprintf(url, sizeof url, "%s", lista[i].url);
@@ -2145,6 +2177,7 @@ static int verificarUma(int i, Conferencia *c) {
       pthread_mutex_lock(&verTrava);
       if (nv_perfil_sessao_atual(c->sessao) && listaGeracao == c->geracao && i < n && fora) {
         lista[i].foraCache = 1;
+        lista[i].foraDebrid = 1;
         atomic_fetch_add(&folhaRevisao, 1);
         lista[i].cacheNativo = 0;
         // #205: se for a carta em foco na folha, ela muda de lugar no proximo
@@ -2448,6 +2481,7 @@ int stream_resolver_escolhida(int i, unsigned geracao, char *url, unsigned nu,
       lista[i].cacheNativo = 0;
       lista[i].cacheNegado = 1;
       lista[i].foraCache = 1;
+      lista[i].foraDebrid = 1;
       atomic_fetch_add(&folhaRevisao, 1);
       atomic_store(&foraCacheFoco, i);
     }
@@ -2466,7 +2500,8 @@ int stream_resolver_escolhida(int i, unsigned geracao, char *url, unsigned nu,
 static void faixaPontos(const Stream *s, char *dst, size_t tam) {
   static const char *const hdrNome[] = { "SDR", "HDR", "HDR10", "HDR10+", "DV" };
   snprintf(dst, tam, "%dp %s%s%s%s%s", s->altura, hdrNome[nivelHdr(s)], s->mp4 ? " mp4" : "",
-           s->foraCache ? " uncached" : " cache-unconfirmed", ehPlugin(s) ? " plugin" : " addon",
+           cacheConfirmado(s) ? " cached" : s->foraCache ? " uncached" : " cache-unconfirmed",
+           ehPlugin(s) ? " plugin" : " addon",
            !cabeNaAltura(s) ? " over-cap" : foraDaFaixaTamanho(s) == 1 ? " over-size"
            : foraDaFaixaTamanho(s) == 2 ? " under-size" : "");
 }
@@ -3259,6 +3294,125 @@ int stream_play_candidata(void) {
   return candidata;
 }
 
+// DEBRID CACHE OF THE LIST (owner 27/11/2026, LG log: AIO marked all 198
+// link-less torrents not cached). The link-less torrents of the list are asked
+// to TorBox and Premiumize in a batch, like NuvioTVSmart: cached ones turn
+// "In cache" and move up (auto-play starts from them), and a hash every active
+// service said no to is out (foraDebrid). Real-Debrid/AllDebrid cannot be asked
+// in a batch: with one of them active a "no" stays unknown, and the cache-only
+// resolve of auto-play answers for them. Runs before the auto-play pick (job
+// thread) and on a thread of its own while the source sheet is open. Each hash
+// is asked once per list, at most `max` per run. BLOCKS; needs a debrid
+// context on the thread.
+#define LOTE_MAX 200
+static _Atomic int loteRodando, loteDeNovo, loteFoco;
+static void cacheLoteConferir(uint64_t sessao, int max, int soAuto) {
+  int ativos = 0, servs[2], ns = 0, m = 0, sim = 0, nao = 0;
+  unsigned ger, t0 = SDL_GetTicks();
+  char (*hs)[48];
+  int *idx;
+  signed char *res;
+  unsigned char *ok, *naoDe;
+  int foi = 0;   // rows that reached every service; the time budget can stop a call short of m
+  for (int q = 0; q < DEBRID_N; q++) if (debrid_servico_disponivel(q)) ativos |= 1 << q;
+  if (ativos & (1 << DEBRID_TB)) servs[ns++] = DEBRID_TB;
+  if (ativos & (1 << DEBRID_PM)) servs[ns++] = DEBRID_PM;
+  if (!ns) return;
+  if (max > LOTE_MAX) max = LOTE_MAX;
+  hs = malloc(sizeof *hs * LOTE_MAX); idx = malloc(sizeof *idx * LOTE_MAX);
+  res = malloc(LOTE_MAX); ok = calloc(LOTE_MAX, 1); naoDe = calloc(LOTE_MAX, 1);
+  if (!hs || !idx || !res || !ok || !naoDe) goto fim;
+  pthread_mutex_lock(&verTrava);
+  if (!nv_perfil_sessao_atual(sessao)) { pthread_mutex_unlock(&verTrava); goto fim; }
+  ger = listaGeracao;
+  for (int k = 0; k < n && m < max; k++) {
+    int i = ORD(k);
+    Stream *s = &lista[i];
+    // Links (AIO proxying the debrid) and hashes the addon already calls
+    // cached are never asked: no call, no wait, for a setup that works.
+    if (s->url[0] || strlen(s->infoHash) < 32 || s->emCache || s->cacheConsultado || s->cacheNativo ||
+        s->foraDebrid) continue;
+    // For the pick, only what auto-play may play: allowed add-ons (owner
+    // 27/11; "use others" ones still get the cache-only resolve), the
+    // filters, nothing excluded or dead.
+    if (soAuto) {
+      int g = grupoDe(i);
+      if (g < 0 || g >= FR_GRUPO_OUTROS || motivoForaDoAuto(i, NULL) != MOT_FICA) continue;
+    }
+    s->cacheConsultado = 1;
+    snprintf(hs[m], sizeof hs[m], "%s", s->infoHash);
+    idx[m++] = i;
+  }
+  pthread_mutex_unlock(&verTrava);
+  if (!m) goto fim;
+  for (int a = 0; a < ns; a++) {
+    int f = debrid_cache_lote(servs[a], (const char (*)[48])hs, m, res, 2500);
+    if (f <= 0) continue;
+    if (!foi || f < foi) foi = f;   // a row counts only when every service reached it
+    for (int j = 0; j < m; j++) {
+      if (res[j] == 1) ok[j] = 1;
+      else if (res[j] == 0) naoDe[j] |= (unsigned char)(1 << servs[a]);
+    }
+  }
+  pthread_mutex_lock(&verTrava);
+  if (nv_perfil_sessao_atual(sessao) && listaGeracao == ger) {
+    for (int j = 0; j < m; j++) {
+      int i = idx[j];
+      Stream *s;
+      if (i >= n || strcmp(lista[i].infoHash, hs[j])) continue;
+      s = &lista[i];
+      // Cut by the time budget before its request went out: the next pass asks.
+      if (foi > 0 && j >= foi && !ok[j]) { s->cacheConsultado = 0; continue; }
+      if (ok[j]) {
+        cacheConfirmar(s);
+        s->foraCache = 0;
+        sim++;
+      } else if (naoDe[j] && (int)naoDe[j] == ativos) {
+        s->emCache = 0; s->cacheNativo = 0; s->cacheNegado = 1;
+        s->foraCache = 1; s->foraDebrid = 1;
+        nao++;
+      }
+    }
+    atomic_fetch_add(&folhaRevisao, 1);
+    atomic_store(&loteFoco, 1);
+  }
+  pthread_mutex_unlock(&verTrava);
+  printf("[debrid] list cache check (%s%s%s): %d hash(es), %d cached, %d not cached, %d unknown (%u ms)\n",
+         ativos & (1 << DEBRID_TB) ? "TorBox" : "", ns > 1 ? "+" : "",
+         ativos & (1 << DEBRID_PM) ? "Premiumize" : "", m, sim, nao, m - sim - nao,
+         (unsigned)(SDL_GetTicks() - t0));
+  fflush(stdout);
+fim:
+  free(hs); free(idx); free(res); free(ok); free(naoDe);
+}
+typedef struct { DebridContexto d; uint64_t sessao; } LoteFio;
+static void *loteFio(void *u) {
+  LoteFio *f = u;
+  debrid_contexto_entrar(&f->d);
+  do {
+    atomic_store(&loteDeNovo, 0);
+    cacheLoteConferir(f->sessao, LOTE_MAX, 0);
+  } while (atomic_load(&loteDeNovo));
+  debrid_contexto_sair();
+  free(f);
+  atomic_store(&loteRodando, 0);
+  // A kick that arrived after the last pass looked at loteDeNovo only raised
+  // the flag (loteRodando was still set): run it now instead of losing it.
+  if (atomic_exchange(&loteDeNovo, 0)) loteDisparar();
+  return NULL;
+}
+static void loteDisparar(void) {
+  pthread_t t;
+  LoteFio *f;
+  if (atomic_exchange(&loteRodando, 1)) { atomic_store(&loteDeNovo, 1); return; }
+  f = malloc(sizeof *f);
+  if (!f) { atomic_store(&loteRodando, 0); return; }
+  debrid_contexto_capturar(&f->d);
+  f->sessao = nv_perfil_sessao_ler();
+  if (pthread_create(&t, NULL, loteFio, f) == 0) pthread_detach(t);
+  else { free(f); atomic_store(&loteRodando, 0); }
+}
+
 int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   int fila[VER_MAX], nf, q, tocadas = 0, escolhida, total, pref, livres = 0, kk;
   int motivos[MOT_N] = {0};
@@ -3271,6 +3425,10 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   fontefalha_filtro(&c.filtro);
   Uint32 tVerif = 0;
   tentativas = fonteauto_tentativas(modo, tentativas);
+  // Cached torrents first: ask TorBox/Premiumize about the link-less ones.
+  // The first 80 auto-play may play, in list order (two calls): that is what
+  // the pick reaches; the open sheet asks about the rest.
+  cacheLoteConferir(sessao, 80, 1);
   pthread_mutex_lock(&verTrava);
   if (!nv_perfil_sessao_atual(sessao)) { pthread_mutex_unlock(&verTrava); return -1; }
   total = n;
@@ -3454,7 +3612,7 @@ static int boaParaJa(const Stream *s) {
   return s->altura >= (teto ? teto : 2160);
 }
 
-static int pendenteAntesCb(int addon, void *u) { (void)u; return addons_pendente_antes(addon); }
+static int pendenteAntesCb(int addon, void *u) { return addons_pendente_antes_f(addon, pendenteGrupoCb, u); }
 
 int stream_primeira_boa(int tentativas) {
   return stream_primeira_boa_sessao(tentativas, nv_perfil_sessao_ler());
@@ -3484,7 +3642,9 @@ int stream_auto_pode_decidir(int preferida, int prefPendente, int prazoPassou, i
   }
   for (q = 0; q < total; q++) {
     int i = ORD(q);
-    if (i == preferida) posPref = q;
+    // Same scope check as the real pick: an out-of-scope remembered source is
+    // never put first there, so it must not end the wait here either.
+    if (i == preferida && fonteregra_no_escopo(&rc, ehPlugin(&lista[i]))) posPref = q;
     pts[q] = pontos(&lista[i]);
     acima[q] = (unsigned char)acimaDoTetoAuto(&lista[i]);
     excl[q] = (unsigned char)foraDoAuto(i);
@@ -3500,7 +3660,7 @@ int stream_auto_pode_decidir(int preferida, int prefPendente, int prazoPassou, i
   p.prefPendente = !ordemDoAddon() && prefPendente;
   p.prazoPassou = prazoPassou;
   p.pontos = pts; p.acimaTeto = acima; p.excluida = excl; p.boa = boa;
-  p.addon = ad; p.pendenteAntes = pendenteAntesCb;
+  p.addon = ad; p.pendenteAntes = pendenteAntesCb; p.u = &rc;
   p.grupo = grp; p.instantaneo = instantaneo;
   p.pendenteGrupoMin = addons_pendente_grupo_min(pendenteGrupoCb, &rc);
   // SO OS ADD-ONS QUE O AUTOMATICO PODE USAR seguram a decisao (dono, 16/10):
@@ -5857,6 +6017,8 @@ void stream_folha_abrir(void) {
   recarregarFonteContexto = canalFolha ? 0 : player_recarregar_contexto();
   // Segurar OK numa fonte le a lista da conta TorBox: ela ja sai agora.
   if (!canalFolha) partes_aquecer();
+  // In cache / Not cached from the debrid itself for the link-less torrents.
+  if (!canalFolha) loteDisparar();
   folhaGeometria();
   atualizarProvedores();
   if (serversTab > 0) filtro = serversTab;
@@ -6918,7 +7080,26 @@ void stream_folha_evento(const SDL_Event *e) {
     else okNaLinha();
   }
 }
+// A SOURCE FOCUSED 1 s (2.0.9, owner 18/11): the app's hook runs once for that
+// row (the early TorBox lookup, tbabrir.h). The row is followed by its source
+// (URL + file name), not by its index: the list grows and reorders while
+// add-ons answer.
+#define FOCO_DEMORADO_MS 1000u
+static void focoDemorado(Uint32 agora) {
+  static char chave[640];
+  static int feito;
+  static Uint32 desde;
+  char k[640] = "";
+  int i = aberta && grupo == 1 && !detAberto && !ptAberto ? filtrado(foco) : -1;
+  const Stream *s = i >= 0 ? stream_item(i) : NULL;
+  if (s) snprintf(k, sizeof k, "%.511s|%.120s", s->url[0] ? s->url : s->infoHash, s->arquivo);
+  if (strcmp(k, chave)) { snprintf(chave, sizeof chave, "%s", k); desde = agora; feito = 0; return; }
+  if (!s || feito || agora - desde < FOCO_DEMORADO_MS || !stream_foco_demorado) return;
+  feito = 1;
+  stream_foco_demorado(s);
+}
 void stream_folha_atualizar(float dt, Uint32 agora) {
+  focoDemorado(agora);
   if (canaisFolha) { canaisAtualizar(dt);return; }
   int nf;
   if (aberta || anim > 0.001f) { medirCabecalho(); folhaGeometria(); }
@@ -7000,6 +7181,12 @@ void stream_folha_atualizar(float dt, Uint32 agora) {
   // foco pelo indice ANTES do montar, com o Y da linha como ela esta agora —
   // depois do montar o focoFixo e reposto na linha nova (o mesmo padrao de
   // stream_lista_acrescentar).
+  // The list cache check moved rows: the focused card stays where it is.
+  if (atomic_exchange(&loteFoco, 0) && aberta && grupo == 1 && foco >= 0 && foco < nOrdem &&
+      filtrado(foco) >= 0) {
+    focoFixo = filtrado(foco);
+    focoFixoY = linhaTopo(foco);
+  }
   { int fl = atomic_exchange(&foraCacheFoco, -1);
     if (fl >= 0 && aberta && grupo == 1 && filtrado(foco) == fl) {
       focoFixo = fl;

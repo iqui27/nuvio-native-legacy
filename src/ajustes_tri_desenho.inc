@@ -1071,7 +1071,7 @@ static void triPaletaBlade(GfxRect m) {
         if (f < 2) ajToqueEscolhaAlvo(r, v, uxOp, AJ_TOPO, AJ_BASE);
 #endif
         if (f >= 2 && uxOp != AJ_FUNDO_DIN_COR) triBolinhaDin(v, cx, cy, foco, v == sel && !foco);
-        else aj2Bolinha(uxOp == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[v] : v, cx, cy, foco, v == sel && !foco, 1);
+        else aj2Bolinha(uxOp == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[v] : v, cx, cy, foco, v == sel && !foco, uxOp != AJ_FUNDO_DIN_COR, 1);
         lx += d + 8.0f;
       }
       aj2BolinhaK = 1.0f;

@@ -81,6 +81,7 @@ namespace NuvioTpk
         readonly FnAbrirTextoTipo fAbrirTextoTipo;
 
         TextField campo;
+        readonly OkCampo ok = new OkCampo();   // o OK ainda apertado nao confirma o campo (OkRetido.cs)
         InputMethodContext imf;
         bool aberto, viuPainel;
         bool modoTexto;   // aberto para DIGITAR (teclado do sistema), nao para o microfone
@@ -116,8 +117,14 @@ namespace NuvioTpk
             // before the user requests the optional microphone keyboard (#558).
             nv_tpk_voz_registrar(Marshal.GetFunctionPointerForDelegate(fIniciar),
                                  Marshal.GetFunctionPointerForDelegate(fParar), -1);
+            // An older libnuvio.so (e.g. one the in-app update installed) may have
+            // neither text entry point: keep the microphone, skip system typing.
             try { nv_tpk_voz_registrar_texto_tipo(Marshal.GetFunctionPointerForDelegate(fAbrirTextoTipo)); }
-            catch (EntryPointNotFoundException) { nv_tpk_voz_registrar_texto(Marshal.GetFunctionPointerForDelegate(fAbrirTexto)); }
+            catch (EntryPointNotFoundException)
+            {
+                try { nv_tpk_voz_registrar_texto(Marshal.GetFunctionPointerForDelegate(fAbrirTexto)); }
+                catch (EntryPointNotFoundException) { Log("libnuvio.so without system typing: microphone only"); }
+            }
             Log("microphone registered; Samsung IME deferred until requested");
         }
 
@@ -192,9 +199,11 @@ namespace NuvioTpk
                 {
                     if (!aberto) return false;
                     if (Tecla(e.Key)) return true;   // Esquerda/Direita movem o cursor
+                    // ANTES da confirmacao direta: OK com a tecla ainda apertada nao confirma.
+                    if (ok.Engolir(e.Key.KeyPressedName, e.Key.State == Key.StateType.Down)) return true;
                     if (e.Key.State != Key.StateType.Down) return false;
                     string k = e.Key.KeyPressedName;
-                    if (k == "Return" || k == "KP_Enter" || k == "Select") { Terminar(true); return true; }
+                    if (k == "Return" || k == "KP_Enter" || k == "Select") { ok.Confirmou(k); Terminar(true); return true; }
                     if (k == "XF86Back" || k == "Escape") { Terminar(false); return true; }
                     return false;
                 };
@@ -356,7 +365,7 @@ namespace NuvioTpk
                     imf.SetCursorPosition((uint)q);
                     imf.NotifyCursorPosition();
                 }
-                Log("cursor " + p + " -> " + q + " de " + n);
+                Log("cursor " + (q - p));   // no position or length: the field may be a password
                 EnviarCursor();
             }
             catch (Exception e) { Log("cursor: " + e.GetType().Name + ": " + e.Message); }

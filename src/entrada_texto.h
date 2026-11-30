@@ -74,15 +74,15 @@ int  texto_sistema_teclado_pelo_host(void);
 // Tipo do PROXIMO texto_sistema_abrir (consumido nele), os ST_IME_* de
 // sistexto.h: 0 texto, 1 e-mail, 2 senha. So o .tpk o leva ao host.
 void texto_sistema_tipo(int tipo);
-// 1 = um campo de SENHA pode ir ao teclado do sistema daqui. No .tpk so com o
-// host que abre o teclado da Samsung em modo senha (sem previsao); senao a senha
-// fica na grade do app. 1 em toda outra plataforma (nada muda la).
+// O host .tpk consegue abrir o teclado da Samsung em modo senha (sem previsao).
+// Fora da ponte .tpk retorna 0. Android usa a ponte propria em sistexto.c.
 int  texto_sistema_senha_segura(void);
 // Cursor do campo do host, em CARACTERES (nao bytes); -1 = no fim ou desconhecido.
 // So o .tpk informa; em toda outra plataforma e sempre -1.
 int  texto_sistema_cursor(void);
 // Tipo SDL dos avisos (SDL_RegisterEvents, uma vez). user.code = TS_EV_*;
 // em TS_EV_FIM, user.data1 != NULL quando a pessoa confirmou (OK/Concluido).
+// user.data2 != NULL quando o host apenas sinalizou que o teclado fechou.
 Uint32 texto_sistema_evento(void);
 // Valor inteiro do campo, UTF-8, ate 255 bytes. Vale no fio do app.
 const char *texto_sistema_valor(void);

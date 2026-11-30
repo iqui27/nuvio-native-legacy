@@ -15,7 +15,7 @@ else
   SDL_L=($(pkg-config --libs sdl2))
   LIVE_L=(-pthread -ldl -lm)
 fi
-cc tests/aiostreams.c src/aiostreams.c src/js.c src/stream_parse.c src/fontefiltro.c src/linguas.c src/badges.c -Isrc -o "$work/test" -O1 -g \
+cc tests/aiostreams.c src/aiostreams.c src/js.c src/stream_parse.c src/cachemarca.c src/dobra.c src/fontefiltro.c src/linguas.c src/badges.c -Isrc -o "$work/test" -O1 -g \
   "${GC[@]}" "${SDL_C[@]}" -lm
 "$work/test"
 cc tests/aiostreams_ui.c src/aiostreams.c src/aiojson.c src/js.c src/jsw.c src/qr.c src/focus.c -Isrc -o "$work/ui" -O1 -g \

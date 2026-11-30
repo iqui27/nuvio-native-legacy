@@ -149,19 +149,28 @@ int st_cursor_prefixo(int d, const char *texto, char *dst, size_t n) {
   return 1;
 }
 
-static int proximoTipo;
+static int proximoTipo, imeFalhou;
 void st_ime_tipo(int tipo) { proximoTipo = tipo; }
+int st_ime_falhou(void) { return imeFalhou; }
+#ifdef AJUSTES_TESTE
+static int testeSenha = -1;
+void st_teste_ime_senha(int seguro) { testeSenha = seguro; }
+#endif
 int st_ime_senha_ok(void) {
-#ifdef NV_TPK
-  return !pelaPlataforma() || texto_sistema_senha_segura();
-#else
+#ifdef AJUSTES_TESTE
+  if (testeSenha >= 0) return testeSenha;
+#endif
+#ifdef NV_ANDROID
   return 1;
+#else
+  return !pelaPlataforma() || texto_sistema_senha_segura();
 #endif
 }
 
 int st_ime_abrir(int d, const char *inicial, int max) {
   int ok = 0, tipo = proximoTipo;
   proximoTipo = ST_IME_TEXTO;
+  imeFalhou = 0;
   if (!st_ime_disponivel()) return 0;
   descartar();
   micTeclado = 0;
@@ -278,7 +287,7 @@ int st_ler(int d, char *dst, size_t n) {
   return st_ler_valor(d, dst, n, NULL);
 }
 
-int st_ler_valor(int d, char *dst, size_t n, int *valorRecebido) {
+static int ler(int d, char *dst, size_t n, int *valorRecebido, int credencial) {
   char ev[ST_EVENTO_MAX];
   int r = ST_NADA, k;
   if (valorRecebido) *valorRecebido = 0;
@@ -301,11 +310,12 @@ int st_ler_valor(int d, char *dst, size_t n, int *valorRecebido) {
         fflush(stdout);
         estado = ST_PARADO; nivel = 0.0f;
         return ST_FIM;
-      case 'X':
+      case 'H': case 'X':
+        imeFalhou = 0;
         micTeclado = 0;
         if (aviso == AVISO_MIC_CONTROLE) aviso = "";
         estado = ST_PARADO;
-        return ST_CANCELOU;
+        return t == 'H' && credencial ? ST_FECHOU_IME : ST_CANCELOU;
       case 'R': nivel = (float)atoi(v) / 100.0f; break;
       case 'S':
         mudouEstado(v);
@@ -314,6 +324,7 @@ int st_ler_valor(int d, char *dst, size_t n, int *valorRecebido) {
         break;
       case 'I': printf("[texto] android: %s\n", v); fflush(stdout); break;
       case 'E':
+        imeFalhou = !strcmp(v, "keyboard startup failed");
         micTeclado = 0;
         printf("[voice] failed: %s\n", !strcmp(v, "nada") ? "no speech recognized"
                : !strcmp(v, "negada") ? "microphone permission denied"
@@ -330,6 +341,14 @@ int st_ler_valor(int d, char *dst, size_t n, int *valorRecebido) {
   return r;
 }
 
+int st_ler_valor(int d, char *dst, size_t n, int *valorRecebido) {
+  return ler(d, dst, n, valorRecebido, 0);
+}
+
+int st_ler_credencial(int d, char *dst, size_t n, int *valorRecebido) {
+  return ler(d, dst, n, valorRecebido, 1);
+}
+
 int st_evento(const SDL_Event *e) {
   if (e->type == texto_sistema_evento()) {
     char ev[ST_EVENTO_MAX];
@@ -340,7 +359,7 @@ int st_evento(const SDL_Event *e) {
       st_teste_evento("Ekeyboard startup failed");
     } else if (e->user.code == TS_EV_FIM) {
       if (e->user.data1) { snprintf(ev, sizeof ev, "D%s", texto_sistema_valor()); st_teste_evento(ev); }
-      else st_teste_evento("X");
+      else st_teste_evento(e->user.data2 ? "H" : "X");
     }
     return 1;
   }

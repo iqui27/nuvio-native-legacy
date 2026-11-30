@@ -71,6 +71,25 @@ static pthread_mutex_t epochLock;
 static NvPerfilSessao mailbox;
 static int failProgressThread, pullCount=1;
 static atomic_int threadsStarted;
+#ifdef NV_WEBOS
+static int testarSaida;
+static atomic_int soltarPreso;
+static _Thread_local const int *paradaFio;
+static atomic_int perfisIniciados, perfisPararam, pontoIniciado, pontoParou, chamadasAposPerfis;
+void rede_cancelamento_fio(const int *parando) { paradaFio = parando; }
+static void esperarSaida(atomic_int *iniciou, atomic_int *parou) {
+  assert(paradaFio);
+  atomic_store(iniciou, 1);
+  for (int i = 0; i < 3000; i++) {
+    if (__atomic_load_n(paradaFio, __ATOMIC_ACQUIRE)) {
+      atomic_store(parou, 1);
+      return;
+    }
+    usleep(1000);
+  }
+  assert(!"shutdown signal did not reach the worker");
+}
+#endif
 int sync_teste_criar(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *u) {
   int n = atomic_fetch_add(&threadsStarted, 1) + 1;
   if (failProgressThread && n == 2) return EAGAIN;
@@ -100,6 +119,9 @@ char *nuvem_rpc_com(const char *n, const char *b, const char *t, int *s) {
   return r;
 }
 char *nuvem_tabela(const char *n, const char *q, const char *t, int *s) {
+#ifdef NV_WEBOS
+  if (testarSaida) atomic_fetch_add(&chamadasAposPerfis, 1);
+#endif
   assert(!strcmp(t, "fixture-token"));
   if (!strcmp(n, "addons")) {
     *s = 200;
@@ -112,6 +134,18 @@ int addons_definir_lista(const AddonRemoto *l, int n) {
   atomic_fetch_add(&addonsApplied, 1); return 1;
 }
 int perfis_puxar_sessao(uint64_t s, const char *u, const char *t) {
+#ifdef NV_WEBOS
+  if (testarSaida == 2) {   // blocked where the stop flag does not reach (firmware DNS)
+    atomic_store(&perfisIniciados, 1);
+    while (!atomic_load(&soltarPreso)) usleep(1000);
+    atomic_store(&perfisPararam, 1);
+    return 0;
+  }
+  if (testarSaida) {
+    esperarSaida(&perfisIniciados, &perfisPararam);
+    return 0;
+  }
+#endif
   (void)u; (void)t; return perfis_sessao_atual(s) ? perfis_puxar() : 0;
 }
 int syncprog_puxar_sessao(int p, uint64_t s) {
@@ -131,6 +165,18 @@ int syncprog_aplicar(int *c) {
   return n;
 }
 int syncprog_empurrar_sessao(int p, uint64_t s) {
+#ifdef NV_WEBOS
+  if (testarSaida == 2) {   // blocked where the stop flag does not reach (firmware DNS)
+    atomic_store(&pontoIniciado, 1);
+    while (!atomic_load(&soltarPreso)) usleep(1000);
+    atomic_store(&pontoParou, 1);
+    return -1;
+  }
+  if (testarSaida) {
+    esperarSaida(&pontoIniciado, &pontoParou);
+    return -1;
+  }
+#endif
   assert(p == 1 && perfis_sessao_atual(s));
   assert(atomic_load(&progressRelease));
   atomic_fetch_add(&pushes, 1); return 0;
@@ -156,6 +202,52 @@ int main(int argc, char **argv) {
   pthread_mutex_init(&epochLock, &a); pthread_mutexattr_destroy(&a);
   setvbuf(stdout, NULL, _IOLBF, 0);
   escolhido = 1; ativo = 1;
+#ifdef NV_WEBOS
+  if (argc > 1 && !strcmp(argv[1], "stuck")) {
+    struct timespec t0, t1;
+    testarSaida = 2;
+    sync_iniciar();
+    awaitFlag(&perfisIniciados);
+    sync_sujar_progresso();
+    awaitFlag(&pontoIniciado);
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    sync_parar_fundo();
+    sync_encerrar();
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    long ms = (t1.tv_sec - t0.tv_sec) * 1000L + (t1.tv_nsec - t0.tv_nsec) / 1000000L;
+    // one bounded wait for the two workers together, not one per worker or per call
+    assert(sync_saida_abandonou() == 3 && !atomic_load(&perfisPararam) && !atomic_load(&pontoParou) &&
+           ms >= SY_SAIDA_ESPERA_MS - 50 && ms < SY_SAIDA_ESPERA_MS + 400);
+    printf("sync_shutdown: both workers blocked past the stop flag are left behind after %ld ms\n", ms);
+    fflush(NULL);
+    _exit(0);   // as coreguarda_sair: nothing torn down under the live worker
+  }
+  if (argc > 1 && !strcmp(argv[1], "shutdown")) {
+    atomic_store(&progressRelease, 1);
+    sync_iniciar();
+    for (int i = 0; !sync_perfil_pronto() && i < 500; i++) quadros(1);
+    assert(sync_perfil_pronto() && atomic_load(&addonsApplied) == 1);
+    int fiosAntes = atomic_load(&threadsStarted);
+    testarSaida = 1;
+    sync_iniciar();
+    awaitFlag(&perfisIniciados);
+    sync_sujar_progresso();
+    awaitFlag(&pontoIniciado);
+    // the account worker stops first; the progress upload survives the teardown
+    sync_parar_fundo();
+    assert(atomic_load(&perfisPararam) && !atomic_load(&pontoParou));
+    sync_escoar_progresso(40);
+    assert(!atomic_load(&pontoParou));
+    sync_encerrar();
+    assert(atomic_load(&pontoParou));
+    sync_encerrar();
+    sync_iniciar();
+    sync_sujar_progresso();
+    assert(atomic_load(&threadsStarted) == fiosAntes + 2 && !atomic_load(&chamadasAposPerfis));
+    puts("sync_shutdown: normal sync applied, both workers drained and new work blocked");
+    return 0;
+  }
+#endif
   int stale = argc > 1 && !strcmp(argv[1], "stale");
   int empty = argc > 1 && !strcmp(argv[1], "empty");
   int failed = argc > 1 && !strcmp(argv[1], "failed");

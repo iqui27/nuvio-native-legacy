@@ -20,7 +20,7 @@ Uso:
     python3 tools/varredura-i18n.py          # lista o que falta
     python3 tools/varredura-i18n.py --tabela # so as linhas prontas para colar
 """
-import re, sys, pathlib, unicodedata
+import bisect, re, sys, pathlib, unicodedata
 
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 
@@ -117,6 +117,195 @@ PT = re.compile(
     r"coleção|colecao|gênero|genero|nudez|leve|moderado|severo)\b",
     re.IGNORECASE)
 
+PRINTF_FMT_RE = re.compile(
+    r"%(?:\d+\$)?(?P<flags>[-+0# ']*)(?:\d+|\*)?(?:\.(?:\d+|\*)?)?"
+    r"(?:hh|h|ll|l|z|t|j|L)?[diuoxXfFeEgGaAcspn]"
+)
+
+# A flag espaço é ambígua com percentual escrito em prosa ("100% hi-fi",
+# "Tamanho em % da tela"). Fora de uma chamada formatadora ela é texto; dentro
+# dela a conversão é real mesmo quando vem depois de um dígito.
+def pilha_parenteses(ctx):
+    """Parênteses abertos até o literal, com vírgulas de cada nível."""
+    pilha = []
+    colchetes = 0
+    chaves = 0
+    i, n = 0, len(ctx)
+    while i < n:
+        c = ctx[i]
+        if c in "\"'":
+            aspa = c
+            i += 1
+            while i < n:
+                if ctx[i] == "\\":
+                    i += 2
+                elif ctx[i] == aspa:
+                    i += 1
+                    break
+                else:
+                    i += 1
+            continue
+        if c == "/" and i + 1 < n and ctx[i + 1] == "/":
+            fim = ctx.find("\n", i)
+            i = n if fim < 0 else fim + 1
+            continue
+        if c == "/" and i + 1 < n and ctx[i + 1] == "*":
+            fim = ctx.find("*/", i + 2)
+            i = n if fim < 0 else fim + 2
+            continue
+        if c == "(":
+            j = i - 1
+            while j >= 0 and ctx[j].isspace():
+                j -= 1
+            fim_nome = j + 1
+            while j >= 0 and (ctx[j].isalnum() or ctx[j] == "_"):
+                j -= 1
+            nome = ctx[j + 1:fim_nome]
+            # Sem nome antes de '(' é agrupamento; depois de ')' ou ']' pode ser
+            # chamada indireta, então não é seguro atravessá-lo.
+            agrupamento = not nome and not (j >= 0 and ctx[j] in ")]")
+            pilha.append([nome, i, [], agrupamento])
+        elif c == ")":
+            if pilha:
+                pilha.pop()
+        elif c == "[":
+            colchetes += 1
+        elif c == "]" and colchetes:
+            colchetes -= 1
+        elif c == "{":
+            chaves += 1
+        elif c == "}" and chaves:
+            chaves -= 1
+        elif c == "," and pilha and not colchetes and not chaves:
+            pilha[-1][2].append(i)
+        i += 1
+    return pilha
+
+
+def chamada_aberta(ctx):
+    """A chamada que contém o literal, atravessando parênteses de agrupamento."""
+    pilha = pilha_parenteses(ctx)
+    while pilha and pilha[-1][3]:
+        pilha.pop()
+    return pilha[-1][:3] if pilha else None
+
+
+def dentro_de_chamada_formato(ctx):
+    return any(indice_formato(nome) is not None
+               for nome, _abertura, _virgulas, _agrupamento in pilha_parenteses(ctx))
+
+
+def indice_formato(nome):
+    if nome == "linhaEsc" or nome.endswith("snprintf"):
+        return 2
+    if nome.endswith("fprintf") or nome.endswith("sprintf"):
+        return 1
+    if nome in ("printf", "vprintf"):
+        return 0
+    return None
+
+
+def argumento_formato_printf(ctx):
+    """Se a chamada aberta é conhecida, diz se o literal está no argumento de formato.
+
+    Retorna True/False para printf/snprintf/linhaEsc reconhecidos e None quando
+    a chamada não é uma formatadora conhecida.
+    """
+    aberta = chamada_aberta(ctx)
+    if aberta is None:
+        return None
+    nome, _abertura, virgulas = aberta
+    indice_fmt = indice_formato(nome)
+    if indice_fmt is None:
+        return None
+    return len(virgulas) == indice_fmt
+
+def iter_formatos_printf(s):
+    i = 0
+    while i < len(s):
+        if s[i] != "%":
+            i += 1
+            continue
+        if i + 1 < len(s) and s[i + 1] == "%":
+            i += 2
+            continue
+        m = PRINTF_FMT_RE.match(s, i)
+        if m:
+            yield m
+        i += 1
+
+def contem_formato_printf(s):
+    """Detecta a sintaxe de um especificador printf."""
+    return next(iter_formatos_printf(s), None) is not None
+
+def contem_formato_printf_ui(s, ctx):
+    """Detecta formato de UI sem ler percentual em prosa como printf."""
+    formato_direto = argumento_formato_printf(ctx)
+    if formato_direto is not None:
+        # Argumentos depois do formato são dados: printf não reinterpreta `%`
+        # neles, mesmo quando o formato é apenas "%s" e copia o texto inteiro.
+        if not formato_direto:
+            return False
+        return contem_formato_printf(s)
+    em_chamada = dentro_de_chamada_formato(ctx)
+    for m in iter_formatos_printf(s):
+        if em_chamada or " " not in m.group("flags"):
+            return True
+    return False
+
+
+def formato_literal_printf(ctx):
+    """O formato printf quando ele é um literal direto; None nos demais casos."""
+    aberta = chamada_aberta(ctx)
+    if aberta is None:
+        return None
+    nome, abertura, virgulas = aberta
+    indice_fmt = indice_formato(nome)
+    if indice_fmt is None or len(virgulas) <= indice_fmt:
+        return None
+    ini = abertura + 1 if indice_fmt == 0 else virgulas[indice_fmt - 1] + 1
+    fim = virgulas[indice_fmt]
+    trecho = ctx[ini:fim].strip()
+    while trecho.startswith("("):
+        trecho = trecho[1:].lstrip()
+    if not trecho.startswith('"'):
+        return None
+    bruto, fim_literal = literais_colados(trecho, 0)
+    if not re.fullmatch(r"[\s)]*", trecho[fim_literal:]):
+        return None
+    return decodificar(bruto)
+
+
+def formato_composto_insere_texto(fmt):
+    """True quando o formato monta texto de UI em volta de um argumento string."""
+    if fmt in (None, "%s", "%1$s"):
+        return False
+    conversoes = [m for m in iter_formatos_printf(fmt) if m.group(0)[-1] == "s"]
+    if not conversoes:
+        return False
+    resto = PRINTF_FMT_RE.sub("", fmt)
+    # "%s%s%s" monta uma frase por concatenação mesmo sem texto literal no
+    # formato. Separadores compactos de máquina (caminho, hora, id) ficam fora.
+    if len(conversoes) > 1 and not re.search(r"[A-Za-z0-9_:/|\\.-]", resto):
+        return True
+    # Com uma só inserção, a composição de UI tem prosa/pontuação espaçada;
+    # IDs como "seguro:%d:%s" não são frase.
+    return re.search(r"\s", resto) is not None
+
+
+def dado_em_formato_composto(ctx):
+    """O literal é argumento de dados inserido por um formato composto direto."""
+    if argumento_formato_printf(ctx) is not False:
+        return False
+    return formato_composto_insere_texto(formato_literal_printf(ctx))
+
+
+def embrulhado_em_i18n(ctx):
+    """True quando a chamada aberta imediata do literal é i18n(...)."""
+    aberta = chamada_aberta(ctx)
+    return aberta is not None and aberta[0] == "i18n"
+
+
 def eh_frase(s):
     """Tem cara de frase de interface? Descarta formato puro, id, url, chave JSON."""
     if len(s) < 3: return False
@@ -188,15 +377,18 @@ def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome
     achados = []
     if nome_arq in IGNORAR_FUNCAO:
         return achados
-    for m in RE_FUNC_ROTULO.finditer(txt):
+    scan = sem_literais(sem_comentarios(txt))
+    for m in RE_FUNC_ROTULO.finditer(scan):
         j = m.start()
-        while j > 0 and txt[j-1] in " \t\n":
+        while j > 0 and scan[j-1] in " \t\n":
             j -= 1
-        pedaco = txt[max(0, j-6):j]
+        pedaco = scan[max(0, j-6):j]
         if RE_I18N_ANTES.search(pedaco):
             continue
-        ctx = ctx_fn(txt, m.start())
-        if re_desenho.search(ctx) or re_nao_e_tela.search(ctx):
+        ctx = ctx_fn(scan, m.start())
+        ctx_original = ctx_fn(sem_comentarios(txt), m.start())
+        if (re_desenho.search(ctx) or re_nao_e_tela.search(ctx)
+                or RE_TAGS_NAO_E_TELA.search(ctx_original)):
             continue
         ln = linha_de(m.start())
         if f"{nome_arq}:{ln}" in IGNORAR_FUNCAO:
@@ -224,7 +416,7 @@ NAO_E_TELA = ("printf", "fprintf", "puts", "fputs", "perror", "marco",
               # JNI method names (miniatura_android.c "tela"), never UI copy.
               "GetStaticMethodID", "GetMethodID",
               # logrede.c: log filter terms and LAN browser page, never TV UI.
-              '"[fonte", "[voltafonte"', '"[abrir-diag]"', '"[tocar-diag]"',
+              '"[fonte', '"[voltafonte', '"[abrir-diag]"', '"[tocar-diag]"',
               "static const char PAGINA[]",
               "idioma_registrar", "assert", "_Static_assert",
               "EM_ASM", "MAIN_THREAD",
@@ -254,8 +446,22 @@ RE_I18N = re.compile(r"(?<![A-Za-z0-9_])i18n\s*\(\s*$")
 # não transforma o literal em formato.
 RE_CAMPO_NOVIDADES = re.compile(r"\.(?:grupo|nome|frase|subtitulo)\s*=\s*$")
 
+def padrao_nao_e_tela(f):
+    """Isenção escapada; literais C podem ter prefixo de codificação."""
+    corpo = re.escape(f)
+    if f.startswith('"'):
+        return r"(?:u8|[uUL])?" + corpo
+    return corpo
+
+
 RE_NAO_E_TELA = re.compile(
-    r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(f) for f in NAO_E_TELA) + r")")
+    r"(?<![A-Za-z0-9_])(" + "|".join(padrao_nao_e_tela(f) for f in NAO_E_TELA) + r")")
+# As isenções que dependem do texto literal precisam valer igual nas duas
+# passagens: a varredura de literais e a de funções de rótulo. Deriva a lista
+# de NAO_E_TELA para não haver um subconjunto paralelo para esquecer.
+TAGS_NAO_E_TELA = tuple(f for f in NAO_E_TELA if f.startswith('"'))
+RE_TAGS_NAO_E_TELA = re.compile(
+    r"(?<![A-Za-z0-9_])(" + "|".join(padrao_nao_e_tela(f) for f in TAGS_NAO_E_TELA) + r")")
 
 # CABECALHO DE HTTP NAO E TELA, e a forma dele e inconfundivel: "Nome: valor",
 # com o nome em ASCII e hifen. Foi preciso porque a heuristica de portugues casa
@@ -265,22 +471,124 @@ RE_NAO_E_TELA = re.compile(
 # acusa o que nao e defeito ensina a ignorar o teste.
 RE_CABECALHO_HTTP = re.compile(r"^[A-Za-z][A-Za-z0-9-]{1,40}: ")
 
-def contexto(txt, i):
-    """O trecho de codigo que antecede o literal, ate o comeco da instrucao."""
-    j = i
-    while j > 0 and txt[j-1] not in ";{}":
-        j -= 1
+def cortes_instrucao(txt):
+    """Posições depois de ';' e chaves de instrução fora de strings/comentários."""
+    cortes = [0]
+    parenteses = 0
+    i, n = 0, len(txt)
+    while i < n:
+        c = txt[i]
+        if c in "\"'":
+            aspa = c
+            i += 1
+            while i < n:
+                if txt[i] == "\\":
+                    i += 2
+                elif txt[i] == aspa:
+                    i += 1
+                    break
+                else:
+                    i += 1
+            continue
+        if c == "/" and i + 1 < n and txt[i + 1] == "/":
+            fim = txt.find("\n", i)
+            i = n if fim < 0 else fim + 1
+            continue
+        if c == "/" and i + 1 < n and txt[i + 1] == "*":
+            fim = txt.find("*/", i + 2)
+            i = n if fim < 0 else fim + 2
+            continue
+        if c == "(":
+            parenteses += 1
+        elif c == ")" and parenteses:
+            parenteses -= 1
+        elif c == ";" or (c in "{}" and not parenteses):
+            cortes.append(i + 1)
+        i += 1
+    return cortes
+
+
+def sem_comentarios(trecho):
+    """Comentários viram espaços sem mudar offsets nem apagar '//' em strings."""
+    out = list(trecho)
+    i, n = 0, len(trecho)
+    while i < n:
+        c = trecho[i]
+        if c in "\"'":
+            aspa = c
+            i += 1
+            while i < n:
+                if trecho[i] == "\\":
+                    i += 2
+                elif trecho[i] == aspa:
+                    i += 1
+                    break
+                else:
+                    i += 1
+            continue
+        if c == "/" and i + 1 < n and trecho[i + 1] == "/":
+            fim = trecho.find("\n", i)
+            fim = n if fim < 0 else fim
+            for k in range(i, fim):
+                out[k] = " "
+            i = fim
+            continue
+        if c == "/" and i + 1 < n and trecho[i + 1] == "*":
+            fim = trecho.find("*/", i + 2)
+            fim = n if fim < 0 else fim + 2
+            for k in range(i, fim):
+                if trecho[k] != "\n":
+                    out[k] = " "
+            i = fim
+            continue
+        i += 1
+    return "".join(out)
+
+
+def sem_literais(trecho):
+    """Strings e chars viram espaços sem mudar offsets, para varrer só código."""
+    out = list(trecho)
+    i, n = 0, len(trecho)
+    while i < n:
+        if trecho[i] not in "\"'":
+            i += 1
+            continue
+        aspa = trecho[i]
+        inicio = i
+        i += 1
+        while i < n:
+            if trecho[i] == "\\":
+                i += 2
+            elif trecho[i] == aspa:
+                i += 1
+                break
+            else:
+                i += 1
+        for k in range(inicio, min(i, n)):
+            if trecho[k] != "\n":
+                out[k] = " "
+    return "".join(out)
+
+
+def contexto(txt, i, cortes=None):
+    """O trecho de codigo que antecede o literal, sem texto de comentários."""
+    if cortes is None:
+        cortes = cortes_instrucao(txt)
+    j = cortes[bisect.bisect_right(cortes, i) - 1]
     # A clausula do if termina em "{", entao o literal do "return" ficava sem
     # contexto e passava batido (openseekproto.c: os rotulos de fonte
     # compartilhada). O return e parte da mesma instrucao.
-    k = txt.rfind("return", j, i)
-    return txt[k:i] if k >= 0 else txt[j:i]
+    base = txt[j:i]
+    k = sem_literais(sem_comentarios(base)).rfind("return")
+    return sem_comentarios(base[k:] if k >= 0 else base)
 
 # NAO E INTERFACE, conferido um a um. Cada entrada aqui e uma decisao, nao um
 # "nao sei o que e": sem esta lista a ferramenta nao pode virar teste, e sem
 # virar teste ela nao impede a proxima regressao.
 IGNORAR = {
     "real-debrid.com", "alldebrid.com",
+    # rede.c hostLimitaPorUsuario: hosts de debrid que limitam conexoes por usuario (2.0.9).
+    "debrid-link.com", "easydebrid.com", "offcloud.com",
     # perdi.c: instrucao ao modelo (Gemini), em ingles; nunca e desenhada.
     "You are the recap feature of a TV media player. The viewer stepped away and asks what they missed. "
     "You receive the subtitle text of the title from its beginning up to the current playback position, "
@@ -623,6 +931,8 @@ IGNORAR = {
     # menu.c (layout Dinamica): cabecalho de secao em CAIXA ALTA, como no tvOS.
     # A chave traduzivel e "Streaming"; aqui o desenho fixa o rotulo em ASCII.
     "STREAMING",
+    # ajustes_tri_desenho.inc: kicker do layout desktop, nome de marca + plataforma, igual em todo idioma.
+    "Nuvio · Desktop",
     # Log "[cor] fundo frost" e aviso da copia borrada (fundo.c): so printf.
     " (sem quadro pequeno)", "desenho direto (sem quadro pequeno)",
     "sem a copia desfocada da arte ainda (arte nao decodificada?): fundo liso",
@@ -838,6 +1148,7 @@ def varrer():
             txt = sem_inicializadores(txt, ("POLITICA",))
         if rel == "src/pecapagina.inc":
             txt = sem_inicializadores(txt, ("PAGINA_A", "PAGINA_B"))
+        cortes = cortes_instrucao(txt)
         # numero da linha por deslocamento
         quebras = [0]
         for k, c in enumerate(txt):
@@ -851,7 +1162,8 @@ def varrer():
                 else: hi = mid - 1
             return lo + 1
 
-        for nome, ln in achar_rotulo_sem_i18n(txt, linha_de, contexto, RE_DESENHO,
+        ctx_fn = lambda texto, pos: contexto(texto, pos, cortes)
+        for nome, ln in achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, RE_DESENHO,
                                               RE_NAO_E_TELA, arq.name):
             faltando_funcao.setdefault(nome, []).append(f"{rel}:{ln}")
 
@@ -874,9 +1186,9 @@ def varrer():
             if not eh_frase(s):
                 continue
             if ("gl_FragColor" in s or "uniform " in s or "varying " in s
-                    or "void main()" in s):
+                    or "void main()" in s or "texture2D(" in s):
                 continue                      # codigo de shader (gfx.c)
-            ctx = contexto(txt, ini)
+            ctx = contexto(txt, ini, cortes)
             # DUAS CAMADAS, e a diferenca entre elas ja custou uma regressao
             # nesta ferramenta.
             #
@@ -919,8 +1231,9 @@ def varrer():
             # inteiro na tela e basta a chave.
             chave_novidades = (rel.startswith("src/novidades/")
                                and RE_CAMPO_NOVIDADES.search(ctx) is not None)
-            if (not pencil and not chave_novidades and "%" in s
-                    and "i18n" not in ctx.split("(")[0][-40:] and "i18n" not in ctx):
+            if (not pencil and not chave_novidades
+                    and (contem_formato_printf_ui(s, ctx) or dado_em_formato_composto(ctx))
+                    and not embrulhado_em_i18n(ctx)):
                 if s not in IGNORAR:
                     faltando_i18n.setdefault(s, []).append(onde)
             elif s not in chaves and s not in IGNORAR:

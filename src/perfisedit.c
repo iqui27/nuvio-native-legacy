@@ -2,6 +2,7 @@
 #include "perfisedit.h"
 #include "perfis.h"
 #include "teclado.h"
+#include "teclavoltar.h"
 #include "gfx.h"
 #include "text.h"
 #include "anim.h"
@@ -85,7 +86,7 @@ void perfisedit_abrir(int adicionar) {
   for (i = 0; i < 2; i++) animFocoConfirma[i] = 0.0f;
   if (adicionar && podeAdicionar()) {
     tecladoPara = 1;
-    teclado_abrir_com("Nome do perfil", "", 24, NULL, NULL);
+    teclado_abrir_fluxo00(TECLADO_TIPO_TEXTO, "Nome do perfil", "", 24, NULL, NULL);
   }
 }
 int perfisedit_aberto(void) { return aberto; }
@@ -211,11 +212,10 @@ void perfisedit_evento(const SDL_Event *e) {
   SDL_Keycode k;
   int linhas, acoes;
   if (!aberto) return;
+  if (teclado_aberto() || tecladoPara) { teclado_evento(e); return; }
   if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
-
-  // O TECLADO E DONO DO TECLADO enquanto existe (o molde de biblioteca.c).
-  if (teclado_aberto()) { teclado_evento(e); return; }
+  if (e->key.repeat && (nv_tecla_voltar(e) || k == SDLK_RETURN || k == SDLK_KP_ENTER)) return;
 
   // Salvando: nenhuma tecla muda nada — o fio responde sozinho.
   if (est == PEX_SALVANDO) return;
@@ -241,7 +241,7 @@ void perfisedit_evento(const SDL_Event *e) {
           if (podeAdicionar()) {
             alvo = -1;
             tecladoPara = 1;
-            teclado_abrir_com("Nome do perfil", "", 24, NULL, NULL);
+            teclado_abrir_fluxo00(TECLADO_TIPO_TEXTO, "Nome do perfil", "", 24, NULL, NULL);
           }
         } else { alvo = foco; foco = 0; est = PEX_ACAO; }
       }
@@ -255,7 +255,7 @@ void perfisedit_evento(const SDL_Event *e) {
         const ContaPerfil *p = perfis_item(alvo);
         if (foco == 0) {          // Renomear
           tecladoPara = 1;
-          teclado_abrir_com("Nome do perfil", "", 24, NULL, p ? p->nome : NULL);
+          teclado_abrir_fluxo00(TECLADO_TIPO_TEXTO, "Nome do perfil", "", 24, NULL, p ? p->nome : NULL);
         } else if (foco == 1) {   // Cor
           est = PEX_COR; foco = 0;
         } else if (podeRemover()) {

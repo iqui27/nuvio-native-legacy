@@ -74,6 +74,7 @@ void glBindTexture(GLenum t, GLuint x) { (void)t; (void)x; }
 void glPixelStorei(GLenum p, GLint v) { (void)p; (void)v; }
 void glTexParameteri(GLenum t, GLenum p, GLint v) { (void)t; (void)p; (void)v; }
 void gfx_tex_esquecer(GLuint t) { (void)t; }
+unsigned gfx_quadro_n;   // upload budget per frame (miniatura.c subir, 2.0.9)
 SDL_Surface *jpeg_rapido_carregar_mem(const unsigned char *dados, size_t n, int largMax,
                                       int *larguraOriginal, int *alturaOriginal) {
   (void)dados; (void)largMax;
@@ -109,11 +110,15 @@ char *rede_baixar_trecho64_final(const char *url, const char *headers,
 
 // The simulated video backend: the driver state changes independently of what
 // the player publishes — exactly what the webOS load revision does.
+// 2.0.9: the set kept on the TV (dados_dir) and the player's buffer gate.
+const char *dados_dir(void) { return NULL; }   // no data folder: nothing kept between plays
 int video_pronto(void) { registrarChamada(); return __atomic_load_n(&fakePronto, __ATOMIC_ACQUIRE); }
 int video_tocando(void) { registrarChamada(); return __atomic_load_n(&fakeTocando, __ATOMIC_ACQUIRE); }
 unsigned video_bufferando_ms(void) { registrarChamada(); return __atomic_load_n(&fakeBufferando, __ATOMIC_ACQUIRE); }
 double video_pos(void) { registrarChamada(); return fakePos; }
 int video_dts_estado(void) { registrarChamada(); return __atomic_load_n(&fakeDts, __ATOMIC_ACQUIRE); }
+// 2.0.9: the player reconnecting/reopening (playerReabrindo), read on the player thread.
+int video_reconectando(void) { registrarChamada(); return 0; }
 int ajustes_miniatura_largura(void) { registrarChamada(); return __atomic_load_n(&fakeLargura, __ATOMIC_ACQUIRE); }
 const char *video_url_atual(void) { registrarChamada(); return fakeUrl; }
 const char *video_cabecalhos(void) { registrarChamada(); return ""; }
@@ -178,6 +183,7 @@ int mini_motor_quadro(MiniMotor *m, long alvoMs, long tolMs, int threads,
 }
 void mini_motor_soltar_decoder(MiniMotor *m) { (void)m; motorDecAberto = 0; __atomic_fetch_add(&motorSoltadas, 1, __ATOMIC_ACQ_REL); }
 int mini_motor_decoder_aberto(const MiniMotor *m) { (void)m; return motorDecAberto; }
+void mini_motor_decoder_mem(const MiniMotor *m, MiniDecMem *d) { (void)m; memset(d, 0, sizeof *d); d->aberto = motorDecAberto; }
 void mini_motor_config_padrao(MiniConfig *c) { memset(c, 0, sizeof *c); c->lerBlocos = 4; c->tsBlocos = 7; c->prefetch = 1; }
 void mini_motor_config(MiniMotor *m, const MiniConfig *c) { (void)m; (void)c; }
 void mini_motor_proximo(MiniMotor *m, long alvoMs, long tolMs) { (void)m; (void)alvoMs; (void)tolMs; }
@@ -254,7 +260,7 @@ int main(void) {
   batidaPlayer(120.0, 0.0f, 0);
   for (int i = 0; i < 600 && !jGet(j, 0); i++) usleep(5000);
   if (!jGet(j, 0)) __atomic_store_n(&j->parar, 1, __ATOMIC_RELEASE);
-  CHECK(jGet(j, 0) && jGet(j, 2) == 24, "retomada: a grade termina (feitos=%d)", jGet(j, 2));
+  CHECK(jGet(j, 0) && jGet(j, 2) == 12, "retomada: a grade de 10 s (2.0.9) termina (feitos=%d)", jGet(j, 2));
   PROVEDOR.desligar();
   for (int i = 0; i < 600 && jGet(j, 1); i++) usleep(5000);
   pthread_mutex_lock(&mu); soltarJob(j); pthread_mutex_unlock(&mu);

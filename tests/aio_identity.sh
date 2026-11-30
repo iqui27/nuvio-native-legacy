@@ -10,5 +10,5 @@ else
   GC=(-ffunction-sections -fdata-sections -Wl,--gc-sections)
   SDL_C=($(pkg-config --cflags sdl2 2>/dev/null || true))
 fi
-cc -O1 -g -pthread -Isrc "${SDL_C[@]}" "${GC[@]}" tests/aiostream_instances.c src/js.c src/jsw.c src/watchstate.c src/addonstats.c src/aiostreams.c src/fontefalha.c src/stream_parse.c src/linguas.c src/badges.c src/fontefiltro.c src/idcanal.c src/descoberta.c src/addonmodo.c -o "$work/transport" -lm
+cc -O1 -g -pthread -Isrc "${SDL_C[@]}" "${GC[@]}" tests/aiostream_instances.c src/js.c src/jsw.c src/watchstate.c src/addonstats.c src/aiostreams.c src/fontefalha.c src/stream_parse.c src/cachemarca.c src/dobra.c src/linguas.c src/badges.c src/fontefiltro.c src/idcanal.c src/descoberta.c src/addonmodo.c -o "$work/transport" -lm
 "$work/transport"
