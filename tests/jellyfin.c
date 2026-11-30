@@ -82,6 +82,19 @@ static char *controle(const char *rota) {
   rede_resposta_limpar(&r);
   return c;
 }
+// Waits until the fake server holds a library-list request it has not answered
+// yet (a slow one is "in flight"), instead of a fixed sleep (PR #880 r5).
+static void esperarViewsEmVoo(void) {
+  unsigned long long fim = ms() + 5000;
+  for (;;) {
+    char *c = controle("views_inflight"), *n = strstr(c, "\"inflight\":");
+    int em = n ? atoi(n + 11) : 0;
+    free(c);
+    if (em > 0) return;
+    assert(ms() < fim);
+    dormir(5);
+  }
+}
 static int conta(const char *h, const char *agulha) {
   int n = 0;
   for (; (h = strstr(h, agulha)) != NULL; h += strlen(agulha)) n++;
@@ -448,6 +461,79 @@ static void testarIntegracao(void) {
   { SrvEp srvEps[16];
     int ne = jellyfin_episodios("tt0900001", srvEps, 16);
     assert(ne == 6 && srvEps[0].visto && srvEps[1].visto && !srvEps[2].visto); }
+  // "Testar conexao" probe: every finished refresh bumps the sequence, even with
+  // the same rows; a failed one reports not-OK (never a silent success).
+  { int ok = -1; unsigned s0 = jellyfin_bibliotecas_probe(&ok), s1;
+    jellyfin_recarregar_bibliotecas();
+    fim = ms() + 5000;
+    while ((s1 = jellyfin_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(20);
+    assert(s1 != s0 && ok == 1);
+    free(controle("views?down=1"));
+    s0 = s1;
+    jellyfin_recarregar_bibliotecas();
+    fim = ms() + 5000;
+    while ((s1 = jellyfin_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(20);
+    assert(s1 != s0 && ok == 0);
+    assert(jellyfin_estado(NULL, 0) == JF_EST_CONECTADO);   // the old flow read this as "OK"
+    free(controle("views?down=0"));
+    s0 = s1;
+    jellyfin_recarregar_bibliotecas();
+    fim = ms() + 5000;
+    while ((s1 = jellyfin_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(20);
+    assert(s1 != s0 && ok == 1); }
+  // "Testar conexao" per click (PR #880 r3): a background refresh already in
+  // flight answers 200 AFTER the click; the click's own refresh gets 503. The
+  // click stays pending through the 200 and ends as a failure.
+  { int ok = -1, pend200 = 0;
+    unsigned s0 = jellyfin_bibliotecas_probe(&ok), s1, id, id2;
+    assert(jellyfin_teste_bibliotecas_estado(0, &ok) == 1 && ok == 0);
+    free(controle("views?slow=1.5&down=0"));
+    jellyfin_recarregar_bibliotecas();
+    esperarViewsEmVoo();                          // the slow 200 is on the server now
+    id = jellyfin_testar_bibliotecas();
+    assert(id != 0);
+    free(controle("views?down=1&slow=1"));        // the click's own request will get 503, 1 s later
+    assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 0);
+    fim = ms() + 6000;
+    while ((s1 = jellyfin_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(10);
+    assert(s1 != s0 && ok == 1);                  // the background refresh finished with 200...
+    pend200 = jellyfin_teste_bibliotecas_estado(id, &ok) == 0;
+    assert(pend200);                              // ...and did not answer for the click
+    fim = ms() + 6000;
+    while (!jellyfin_teste_bibliotecas_estado(id, &ok) && ms() < fim) dormir(10);
+    ok = -1;
+    assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    assert(jellyfin_estado(NULL, 0) == JF_EST_CONECTADO);
+    // A newer click that succeeds settles; the older id reads as finished, not OK.
+    free(controle("views?down=0"));
+    id2 = jellyfin_testar_bibliotecas();
+    assert(id2 && id2 != id);
+    fim = ms() + 6000;
+    while (!jellyfin_teste_bibliotecas_estado(id2, &ok) && ms() < fim) dormir(10);
+    ok = -1; assert(jellyfin_teste_bibliotecas_estado(id2, &ok) == 1 && ok == 1);
+    ok = -1; assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    printf("[teste] testar conexao: recarga 200 em voo nao responde pelo clique (503 -> falhou)\n"); }
+  // PR #880 r4 (P1): a cancel (account re-accepted -> avancarComPlaybackLocked)
+  // ends the probe the worker is RUNNING at once, as a failure, never "pending";
+  // the worker's late return does not answer for it again.
+  { int ok = -1, perfil;
+    unsigned id, g, s;
+    JfConta cx;
+    free(controle("views?slow=3&down=0"));
+    id = jellyfin_testar_bibliotecas();
+    assert(id);
+    esperarViewsEmVoo();                          // the slow views request is on the server now
+    assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 0);
+    s = jellyfin_bibliotecas_probe(&ok);
+    g = jf_setup_conta(0, &cx, &perfil);
+    assert(jf_setup_aceitar(0, &cx, perfil, g));
+    memset(&cx, 0, sizeof cx);
+    ok = -1; assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    fim = ms() + 8000;
+    while (jellyfin_bibliotecas_probe(&ok) == s && ms() < fim) dormir(10);
+    assert(ok == 1);
+    ok = -1; assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    printf("[teste] r4: cancelar conclui o probe em execucao (falha, nunca pendente)\n"); }
   // INCREMENTAL: a movie added on the server comes with a "since" request only.
   free(controle("add?n=70"));
   jellyfin_recarregar_bibliotecas();

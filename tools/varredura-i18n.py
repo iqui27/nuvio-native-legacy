@@ -388,6 +388,7 @@ def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome
         ctx = ctx_fn(scan, m.start())
         ctx_original = ctx_fn(sem_comentarios(txt), m.start())
         if (re_desenho.search(ctx) or re_nao_e_tela.search(ctx)
+                or dentro_chamada_busca_ux(ctx)
                 or RE_TAGS_NAO_E_TELA.search(ctx_original)):
             continue
         ln = linha_de(m.start())
@@ -433,6 +434,11 @@ NAO_E_TELA = ("printf", "fprintf", "puts", "fputs", "perror", "marco",
               # LEITOR DE JSON de recomenda.c: objeto(r, "agora") e chave da
               # resposta do servidor, nao rotulo.
               "objeto(")
+
+# Indice e matching de busca em Ajustes (ajustes_ux_dados.inc): nunca texto
+# desenhado. Eles nao entram em NAO_E_TELA porque uma isencao por contexto
+# simples tambem esconderia um rotulo sob `if (uxContem(...))` sem chaves.
+BUSCA_UX_SEM_TELA = {"uxIndiceAcrescentar", "uxContem"}
 
 RE_DESENHO = re.compile(
     r"(?<![A-Za-z0-9_])(" + "|".join(DESENHO) + r")\s*\(")
@@ -581,6 +587,29 @@ def contexto(txt, i, cortes=None):
     base = txt[j:i]
     k = sem_literais(sem_comentarios(base)).rfind("return")
     return sem_comentarios(base[k:] if k >= 0 else base)
+
+
+def dentro_chamada_busca_ux(ctx):
+    """True quando o literal esta dentro de uxIndiceAcrescentar/uxContem.
+
+    A checagem usa parênteses abertos, não apenas o nome no contexto: em
+    `if (uxContem(...)) txt_linha(..., "rotulo")`, a chamada de busca já está
+    fechada quando o rótulo começa e não pode isentar esse literal.
+    """
+    scan = sem_literais(sem_comentarios(ctx))
+    pilha = []
+    for i, c in enumerate(scan):
+        if c == "(":
+            j = i - 1
+            while j >= 0 and scan[j].isspace():
+                j -= 1
+            fim = j + 1
+            while j >= 0 and (scan[j].isalnum() or scan[j] == "_"):
+                j -= 1
+            pilha.append(scan[j + 1:fim])
+        elif c == ")" and pilha:
+            pilha.pop()
+    return any(nome in BUSCA_UX_SEM_TELA for nome in pilha)
 
 # NAO E INTERFACE, conferido um a um. Cada entrada aqui e uma decisao, nao um
 # "nao sei o que e": sem esta lista a ferramenta nao pode virar teste, e sem
@@ -1221,7 +1250,7 @@ def varrer():
             # "snprintf", e foi assim que "A seguir" (posplay.c) — uma das
             # telas da foto do #12 — passou batido nesta propria ferramenta.
             # Todo texto montado com snprintf estava sendo descartado calado.
-            if RE_NAO_E_TELA.search(ctx):
+            if RE_NAO_E_TELA.search(ctx) or dentro_chamada_busca_ux(ctx):
                 continue
             if RE_CABECALHO_HTTP.match(s):
                 continue

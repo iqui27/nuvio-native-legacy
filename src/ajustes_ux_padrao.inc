@@ -430,3 +430,4 @@
   0, /* senseByokProvedor (em sense-byok.txt): 0 = Servidor Nuvio */
   0, /* senseByokChave (acao: editor local privado 0600) */
   0, /* senseByokApagar (acao: remover chave local) */
+  0, /* Configurar um servidor · Guiado: acao */
