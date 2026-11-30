@@ -158,6 +158,7 @@ static const char *guiaIcTela(int t) {
 }
 
 static void guiaAbrir(int daNov) {
+  if (pfBloqueado()) return;
   guiaAberto = 1;
   guiaExemplo = 0;
   memset(&gv, 0, sizeof gv);
@@ -1110,7 +1111,12 @@ static void guiaAgir(int b) {
       focarOpcao(op);
     return;
   }
-  if (GUIA_ENT[e].tela == GT_FAROL) { guiaFechar(); focarOpcao(AJ_FAROL); resolver_abrir(); return; }
+  if (GUIA_ENT[e].tela == GT_FAROL) {
+    guiaFechar(); focarOpcao(AJ_FAROL);
+    if (!pfBloqueado()) resolver_abrir();
+    return;
+  }
+  if (pfBloqueado()) { guiaFechar(); return; }
   pediuTela = GUIA_ENT[e].tela;
 }
 static int guiaVoltar(SDL_Keycode k, const SDL_Event *e) {
@@ -1247,6 +1253,7 @@ void ajustes_guia_imagem(int e, float x, float y, float w, float h) {
 // Abre o guia ja na entrada `e` (o OK num resultado do Spotlight).
 void ajustes_guia_ir(int e) {
   if (e < 0 || e >= GUIA_NENT) return;
+  if (pfBloqueado()) { focarOpcao(AJ_GUIA); return; }
   if (!guiaAberto) guiaAbrir(0);
   gv.idx = GI_CAP0 + GUIA_ENT[e].cap;
   gv.col = GC_LISTA;

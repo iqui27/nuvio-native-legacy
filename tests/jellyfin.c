@@ -468,6 +468,38 @@ static void testarIntegracao(void) {
     fim = ms() + 5000;
     while ((s1 = jellyfin_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(20);
     assert(s1 != s0 && ok == 1); }
+  // "Testar conexao" per click (PR #880 r3): a background refresh already in
+  // flight answers 200 AFTER the click; the click's own refresh gets 503. The
+  // click stays pending through the 200 and ends as a failure.
+  { int ok = -1, pend200 = 0;
+    unsigned s0 = jellyfin_bibliotecas_probe(&ok), s1, id, id2;
+    assert(jellyfin_teste_bibliotecas_estado(0, &ok) == 1 && ok == 0);
+    free(controle("views?slow=1.5&down=0"));
+    jellyfin_recarregar_bibliotecas();
+    dormir(400);                                  // the slow 200 is on the server now
+    id = jellyfin_testar_bibliotecas();
+    assert(id != 0);
+    free(controle("views?down=1&slow=1"));        // the click's own request will get 503, 1 s later
+    assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 0);
+    fim = ms() + 6000;
+    while ((s1 = jellyfin_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(10);
+    assert(s1 != s0 && ok == 1);                  // the background refresh finished with 200...
+    pend200 = jellyfin_teste_bibliotecas_estado(id, &ok) == 0;
+    assert(pend200);                              // ...and did not answer for the click
+    fim = ms() + 6000;
+    while (!jellyfin_teste_bibliotecas_estado(id, &ok) && ms() < fim) dormir(10);
+    ok = -1;
+    assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    assert(jellyfin_estado(NULL, 0) == JF_EST_CONECTADO);
+    // A newer click that succeeds settles; the older id reads as finished, not OK.
+    free(controle("views?down=0"));
+    id2 = jellyfin_testar_bibliotecas();
+    assert(id2 && id2 != id);
+    fim = ms() + 6000;
+    while (!jellyfin_teste_bibliotecas_estado(id2, &ok) && ms() < fim) dormir(10);
+    ok = -1; assert(jellyfin_teste_bibliotecas_estado(id2, &ok) == 1 && ok == 1);
+    ok = -1; assert(jellyfin_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    printf("[teste] testar conexao: recarga 200 em voo nao responde pelo clique (503 -> falhou)\n"); }
   // INCREMENTAL: a movie added on the server comes with a "since" request only.
   free(controle("add?n=70"));
   jellyfin_recarregar_bibliotecas();

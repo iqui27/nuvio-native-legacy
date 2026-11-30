@@ -255,6 +255,12 @@ unsigned plex_fileiras_versao(void);
 // Sequence of finished library refreshes ("Testar conexao"); *ultimoOk gets
 // whether the last one succeeded. Compare the value before and after a reload.
 unsigned plex_bibliotecas_probe(int *ultimoOk);
+// "Testar conexao" per click: queues one tagged library refresh and returns its
+// id (0 when not connected). _estado: 0 pending, 1 finished (*ok = succeeded,
+// after the one re-resolve on a stale connection); background refreshes never
+// answer for the click.
+unsigned plex_testar_bibliotecas(void);
+int plex_teste_bibliotecas_estado(unsigned id, int *ok);
 int  plex_fileiras_copiar(CatItem *itens, int maxItens, CatFileira *fils, int maxFils, int *nItens);
 int  plex_chave_fileira(const char *chave);   // "plex_<section>"
 void plex_recarregar_bibliotecas(void);

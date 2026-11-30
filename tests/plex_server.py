@@ -7,6 +7,7 @@ for the test only.
 import json
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -18,7 +19,10 @@ PORT = [0]
 
 lock = threading.Lock()
 state = {"polls": 0, "total_polls": 0, "events": [], "pins": 0, "sections_hits": 0, "probe_hits": 0,
-         "decisions": 0, "refuse": set(), "incr": 0, "leaves": 0}
+         "decisions": 0, "refuse": set(), "incr": 0, "leaves": 0,
+         # /control/sections?slow=S&fail=CODE&n=N: the NEXT section list waits S s; the next N
+         # answer CODE instead (state read on arrival, before the wait).
+         "sections_slow": 0.0, "sections_fail": 0, "sections_fail_n": 0}
 
 MOVIES = [
     {"ratingKey": "101", "type": "movie", "title": "Movie One", "year": 1999, "summary": "Overview one",
@@ -125,6 +129,14 @@ class Handler(BaseHTTPRequestHandler):
                 with lock:
                     state["refuse"] = set(int(x) for x in q.get("media", [""])[0].split(",") if x)
                 return self.reply(200, {})
+            if p == "/control/sections":
+                with lock:
+                    if "slow" in q:
+                        state["sections_slow"] = float(q["slow"][0])
+                    if "fail" in q:
+                        state["sections_fail"] = int(q["fail"][0])
+                        state["sections_fail_n"] = int(q.get("n", ["1"])[0])
+                return self.reply(200, {})
             return self.reply(404)
         cid = self.headers.get("X-Plex-Client-Identifier", "")
         if p.startswith("/api/v2/"):
@@ -177,6 +189,15 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/library/sections":
             with lock:
                 state["sections_hits"] += 1
+                slow = state["sections_slow"]
+                state["sections_slow"] = 0.0
+                fail = state["sections_fail"] if state["sections_fail_n"] > 0 else 0
+                if fail:
+                    state["sections_fail_n"] -= 1
+            if slow:
+                time.sleep(slow)
+            if fail:
+                return self.reply(fail)
             return self.reply(200, {"MediaContainer": {"size": 3, "Directory": [
                 {"key": "1", "type": "movie", "title": "Movies"},
                 {"key": "2", "type": "show", "title": "TV Shows"},

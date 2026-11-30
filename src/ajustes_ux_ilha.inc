@@ -1361,7 +1361,7 @@ static void ajPontDif(int i, int b) {
 // triAtualizar; o dedo manda no celular).
 static void aj2DesenharDiferencas(void) {
   GfxRect fr = aj2ListaR();
-  float topo = AJ_TOPO, base = triUtil == TRI_U_DIF ? triUtilBase() : AJ_BASE + AJ_A3_RODAPE, y, fl0 = -1.0f, fl1 = -1.0f;
+  float topo = AJ_TOPO, base = triUtil == TRI_U_DIF ? triDifBase(triIlha2R()) : AJ_BASE + AJ_A3_RODAPE, y, fl0 = -1.0f, fl1 = -1.0f;
   float rol = triUtilRol, total = uxNDifs * 78.0f + 16.0f;
   int i;
 #ifdef NV_TOUCH_UI

@@ -872,8 +872,6 @@ static void triUtilRolar(float topoLinha, float baseLinha, float topo, float bas
   }
   triUtilRolAlvo = fmaxf(0.0f, fminf(alvo, fmaxf(0.0f, total - (base - topo))));
 }
-// O pe da lista das rotas: acima das pilulas de acao (triPilulas) com folga.
-static float triUtilBase(void) { return TRI_BASE - 30.0f - 56.0f - 16.0f; }
 // No celular a lista da rota rola pelo dedo (regiao vertical); `total` e a
 // altura do conteudo, que o desenho sabe de antemao.
 static float triUtilRolToque(GfxRect fr, float topo, float base, float total) {
@@ -889,18 +887,38 @@ static void triUtilAlvoLinha(GfxRect r, float topo, float base, int i) {
   if (ajPontUtil) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, base, triPontUtilLinha, NULL, i, 0);
 }
 // Duas pilulas de acao no pe da ilha (Aplicar / Manter; Restaurar tudo / Desfazer).
-static float triPilulas(GfxRect ilha, const char *const *rot, const char *const *ic, int n, int foco, float a) {
-  float x0 = ilha.x + 30.0f, x = x0, y = ilha.y + ilha.h - 30.0f - 56.0f, disp = ilha.w - 60.0f, larg[8], lx = 0.0f;
-  int i, linha[8], nl = 0;
-  if (n > 8) n = 8;
-  // Escala de texto grande: as pilulas que nao cabem lado a lado descem para
-  // uma linha propria (a ultima fica no pe; as anteriores sobem).
+// Escala de texto grande: as pilulas que nao cabem lado a lado descem para
+// uma linha propria (a ultima fica no pe; as anteriores sobem). Devolve o
+// numero de linhas extras; larg/linha recebem a medida de cada pilula.
+static int triPilulasQuebra(GfxRect ilha, const char *const *rot, int n, float *larg, int *linha) {
+  float disp = ilha.w - 60.0f, lx = 0.0f;
+  int i, nl = 0;
   for (i = 0; i < n; i++) {
     larg[i] = 22.0f + 22.0f + 12.0f + (float)txt_largura(TXT_V2_SEG, i18n(rot[i])) + 22.0f;
     if (i && lx + 12.0f + larg[i] > disp) { nl++; lx = 0.0f; }
     lx += (lx > 0.0f ? 12.0f : 0.0f) + larg[i];
     linha[i] = nl;
   }
+  return nl;
+}
+// O topo da pilha de pilulas (a primeira linha), o mesmo que triPilulas devolve.
+static float triPilulasTopo(GfxRect ilha, const char *const *rot, int n) {
+  float larg[8];
+  int linha[8];
+  if (n > 8) n = 8;
+  return ilha.y + ilha.h - 30.0f - 56.0f - (float)triPilulasQuebra(ilha, rot, n, larg, linha) * (56.0f + 12.0f);
+}
+// O pe da lista "Diferentes do padrao": acima de Restaurar tudo / Desfazer,
+// contando a segunda linha delas quando o texto grande as quebra.
+static float triDifBase(GfxRect ilha) {
+  static const char *const rot[] = { "Restaurar tudo", "Desfazer" };
+  return triPilulasTopo(ilha, rot, 1 + (rvUndoN > 0)) - 16.0f;
+}
+static float triPilulas(GfxRect ilha, const char *const *rot, const char *const *ic, int n, int foco, float a) {
+  float x0 = ilha.x + 30.0f, x = x0, y = ilha.y + ilha.h - 30.0f - 56.0f, disp = ilha.w - 60.0f, larg[8];
+  int i, linha[8], nl;
+  if (n > 8) n = 8;
+  nl = triPilulasQuebra(ilha, rot, n, larg, linha);
   for (i = 0; i < n; i++) {
     float w = fminf(larg[i], disp);
     GfxRect r;
@@ -1380,6 +1398,7 @@ static void triEstagio(void) {
   char kick[200], ajuda[400];
   const char *tit;
   const char *aj = "";
+  int ajBruto = 0;   // aj ja localizado (resumo montado com i18n)
   if (parental) sec = AJS_CONTAS;   // o parental mora na conta: a cena dela
   if (indice) op = parental ? -1 : -2;
   else {
@@ -1429,15 +1448,16 @@ static void triEstagio(void) {
     if (topico >= 0) {   // o bloco: o titulo e o resumo real do que ha dentro
       tit = i18n(TELA[topico].titulo);
       triTopicoResumo(topico, NULL, 0, ajuda, sizeof ajuda);
-      aj = ajuda;
-    } else if (naMais) { tit = i18n("Mais opções"); maisContar(sec, ajuda, sizeof ajuda); aj = ajuda; }
+      aj = ajuda; ajBruto = 1;
+    } else if (naMais) { tit = i18n("Mais opções"); maisContar(sec, ajuda, sizeof ajuda); aj = ajuda; ajBruto = 1; }
     else { tit = i18n(TELA[secIni[sec]].titulo); aj = SECAO_AJUDA[sec]; }
   }
   ajCapsC(TXT_V2_KICK, kick, 2.52f, x + 2.0f, y + ld, 0.45f * la, w - 4.0f);
   y += 22.0f + 12.0f;
   if (op == AJ_TEMA && uxEditor == 1 && uxOp == op) tit = i18n(V_TEMA[uxPendente]);   // a paleta aberta: o nome da cor
   y += ajBloco(TXT_LOG_N44, tit, x, y + ld, w, 50.0f, la, 2) + 10.0f;
-  if (aj && aj[0]) y += txt_bloco_corta(AJ_TEXTO(TXT_V2_24), aj, 243, 242, 239, x, y + ld, w, 34.0f, 0.70f * la, 3) + 18.0f;
+  // O resumo do topico e o "Mais opcoes" ja vem traduzidos: sem i18n de novo.
+  if (aj && aj[0]) y += (ajBruto ? txt_bloco_corta_bruto : txt_bloco_corta)(AJ_TEXTO(TXT_V2_24), aj, 243, 242, 239, x, y + ld, w, 34.0f, 0.70f * la, 3) + 18.0f;
   if (indice && !parental) {
     // Os chips dos blocos da secao (so os de apresentacao; os tecnicos ficam em "Mais opcoes").
     float cxp = x;
@@ -1517,7 +1537,7 @@ static int triSondaAlvoGeom(GfxRect *outR, GfxRect *outClip, int *outDono) {
     base = g.full[0].y + g.full[0].h - 30.0f - 56.0f - 16.0f;
     if (triUtil == TRI_U_DIF) {
       if (triAcao || !uxNDifs) { triNivelDesenho = nv0; return 0; }
-      topo = AJ_TOPO; base = triUtilBase();
+      topo = AJ_TOPO; base = triDifBase(triIlha2R());
       y = topo + 8.0f - triUtilRol + (float)uxDifFoco * 78.0f; h = 76.0f;
     } else if (triUtil == TRI_U_PRESETS) {
       ajPenSavedLoad();
@@ -1611,7 +1631,7 @@ static void triPalcoDesenhar(int modal, float g0) {
 
   // 1. ESTAGIO
   if (triTemInsp() && !(ajPenParentEditor >= 0 || (uxEditor == 1 && uxOp >= 0 && triEditorLargo(uxOp))) && !triUtil) triEstagio();
-  if (n >= 2 && triPgTipo[n - 1] == TRI_PG_ED) dono = n - 2;
+  if (n >= 2 && t[n - 1] == TRI_PG_ED) dono = n - 2;
 
   // 2. FUNDOS DAS SUPERFICIES + REALCE DISCRETO DO PAI
   triNivelDesenho = -1;

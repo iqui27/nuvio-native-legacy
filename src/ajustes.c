@@ -3403,11 +3403,12 @@ static int previaLocal(void) {
 static int previaCredencial(void) {
   return previaLocal() ? 1 : previaOpenSeek() ? openseek_pareado() : seekrChave[0] != 0;
 }
-// Miniaturas pedidas (Ligado gravado) mas sem a credencial do provedor
-// escolhido: a linha que pede essa credencial continua visivel, para ninguem
-// ficar preso entre "Ligado exige chave" e "a chave so aparece ligado".
+// Sem a credencial do provedor escolhido (ligado ou desligado), a linha que
+// pede essa credencial continua visivel, para ninguem ficar preso entre
+// "Ligado exige chave" e "a chave so aparece ligado". Teste, fita, ajuste e o
+// estado do pareamento seguem ocultos enquanto as miniaturas estao desligadas.
 static int previaCredencialPendente(int op) {
-  if (valor[AJ_SEEKR_LIGADO] != 0 || previaCredencial() || previaLocal()) return 0;
+  if (previaLocal() || previaCredencial()) return 0;
   if (previaOpenSeek()) return op == AJ_OPENSEEK_SERVIDOR || (op == AJ_OPENSEEK_PAREAR && openseek_endereco()[0]);
   return op == AJ_SEEKR_CHAVE;
 }
@@ -3422,6 +3423,8 @@ static void previaAplicar(void) {
   int quer = previaLocal() ? 2 : previaOpenSeek();
   if (quer == aplicado) return;
   aplicado = quer;
+  // Outro provedor: o "liga quando a credencial chegar" era do anterior.
+  ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
   seekr_usar_provedor(quer == 2 ? miniatura_provedor() : quer ? openseek_provedor() : NULL);
 }
 // #311: "Buscar no Cinemeta" so governa a BUSCA (o add-on Cinemeta e a reserva
@@ -8230,7 +8233,13 @@ int ajustes_iniciar(void) {
   // "Abrir o guia" do cartao da 1.8.0: a linha do guia em Sobre e ajuda e o
   // guia aberto por cima dela (Voltar devolve ao cartao).
   guiaFechar();
-  if (abrirNoGuia) { abrirNoGuia = 0; focarOpcao(AJ_GUIA); guiaAbrir(guiaDaNovidades); guiaDaNovidades = 0; }
+  // Perfil infantil travado: so o foco na linha, o guia nao abre sobre PF_BLOQUEIO.
+  if (abrirNoGuia) {
+    int daNov = guiaDaNovidades;
+    abrirNoGuia = 0; guiaDaNovidades = 0;
+    focarOpcao(AJ_GUIA);
+    if (!pfBloqueado()) guiaAbrir(daNov);
+  }
   { int openOp = uxAbrirOp, openSub = uxAbrirSubacao;
     uxAbrirOp = -1; uxAbrirSubacao = 0;
     uxCancelar(); uxAviso[0] = 0; uxRetornarOp = -1;
@@ -11602,7 +11611,10 @@ static int definirValorDireto(int op, int novo) {
   if(op==AJ_AUD_ORIGINAL)aplicarIdioma(AJ_AUD_LINGUA);
   if (op == AJ_LEG_LINGUA || op == AJ_LEG_LINGUA2 || op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2) aplicarIdioma(op);
   if (op == AJ_IDIOMA) { idiomaEscolhido(); desc_repetir(); }
-  if (op == AJ_PREVIA_PROVEDOR) previaAplicar();
+  if (op == AJ_PREVIA_PROVEDOR) {
+    if (antes != novo) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; }
+    previaAplicar();
+  }
   if (op == AJ_BARRAS_PRETAS) barraspretas_invalidar();
   if (op == AJ_ASS_MOTOR) assrender_motor_invalidar();   /* epoca sobe, mesmo pts pede de novo, motor que saiu solta tudo */
   if (op == AJ_TAMANHO_UI) gfx_escala_ui_definir(ajustes_tamanho_ui());
@@ -11709,11 +11721,12 @@ static int triSegElegivel(int op) {
 static void triSrvTestarConexao(int op) {
   triSrvTesteOp = op;
   triSrvTestePerfil = perfis_ativo();
-  triSrvTesteRes = 1;
   triSrvTesteDesde = SDL_GetTicks() ? SDL_GetTicks() : 1;
-  if (op == AJ_JF_ENTRAR) { triSrvTesteVersao = jellyfin_bibliotecas_probe(NULL); jellyfin_recarregar_bibliotecas(); }
-  else if (op == AJ_EM_ENTRAR) { triSrvTesteVersao = emby_bibliotecas_probe(NULL); emby_recarregar_bibliotecas(); }
-  else { triSrvTesteVersao = plex_bibliotecas_probe(NULL); plex_recarregar_bibliotecas(); }
+  // Each click owns one tagged refresh: an older one (background or a previous
+  // click) still in flight never answers for this one. 0: nothing was queued.
+  triSrvTesteVersao = op == AJ_JF_ENTRAR ? jellyfin_testar_bibliotecas()
+                    : op == AJ_EM_ENTRAR ? emby_testar_bibliotecas() : plex_testar_bibliotecas();
+  triSrvTesteRes = triSrvTesteVersao ? 1 : 3;
 }
 static void triAbrirAcaoCurta(int op) {
   int di = debIdx(op);
@@ -12341,15 +12354,16 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       int con = triSrvTesteOp == AJ_JF_ENTRAR ? jellyfin_conectado()
               : triSrvTesteOp == AJ_EM_ENTRAR ? emby_conectado() : plex_conectado();
       int probeOk = 0;
-      unsigned seq = triSrvTesteOp == AJ_JF_ENTRAR ? jellyfin_bibliotecas_probe(&probeOk)
-                   : triSrvTesteOp == AJ_EM_ENTRAR ? emby_bibliotecas_probe(&probeOk) : plex_bibliotecas_probe(&probeOk);
+      int fim = triSrvTesteOp == AJ_JF_ENTRAR ? jellyfin_teste_bibliotecas_estado(triSrvTesteVersao, &probeOk)
+              : triSrvTesteOp == AJ_EM_ENTRAR ? emby_teste_bibliotecas_estado(triSrvTesteVersao, &probeOk)
+              : plex_teste_bibliotecas_estado(triSrvTesteVersao, &probeOk);
       int err = triSrvTesteOp == AJ_JF_ENTRAR ? jellyfin_estado(NULL, 0) == JF_EST_ERRO
               : triSrvTesteOp == AJ_EM_ENTRAR ? emby_estado(NULL, 0) == JF_EST_ERRO
               : plex_estado(NULL, 0) == PX_EST_ERRO;
       // Only a finished refresh says "OK": a slow or silent server times out as
       // a failure, never as a success.
       if (!con || err) triSrvTesteRes = 3;
-      else if (seq != triSrvTesteVersao) triSrvTesteRes = probeOk ? 2 : 3;
+      else if (fim) triSrvTesteRes = probeOk ? 2 : 3;
       else if (SDL_TICKS_PASSED(agora, triSrvTesteDesde + 15000)) triSrvTesteRes = 3;
     }
   }
@@ -12365,10 +12379,14 @@ void ajustes_atualizar(float dt, Uint32 agora) {
   // foi gravado, no mesmo perfil que pediu.
   if (ajSeekrAtivarDepois && ajSeekrAtivarPerfil >= 0) {
     int st = openseek_status(NULL, 0);
-    if (perfis_ativo() != ajSeekrAtivarPerfil) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; }
+    // Outro perfil, outro provedor ou a trava infantil: a espera morre aqui.
+    if (perfis_ativo() != ajSeekrAtivarPerfil || !previaOpenSeek() || pfBloqueado()) {
+      ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
+    }
     else if (st != OSU_PAREANDO && openseek_pareado()) {
       ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
-      if (previaCredencial() && definirValorDireto(AJ_SEEKR_LIGADO, 0)) uxNotificar("Ajuste salvo nesta TV.");
+      if (previaOpenSeek() && !pfBloqueado() && previaCredencial() && definirValorDireto(AJ_SEEKR_LIGADO, 0))
+        uxNotificar("Ajuste salvo nesta TV.");
     } else if (st != OSU_PAREANDO && st != OSU_NAO_CONFIGURADO && st != OSU_VERIFICANDO && !teclado_aberto()) {
       ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
     }
@@ -12432,8 +12450,10 @@ void ajustes_atualizar(float dt, Uint32 agora) {
         seekrDefinir(teclado_texto());
         atomic_store_explicit(&skTeste, 0, memory_order_release);
         if (ajSeekrAtivarDepois) {
-          ajSeekrAtivarDepois = 0;
-          if (previaCredencial() && definirValorDireto(AJ_SEEKR_LIGADO, 0)) uxNotificar("Ajuste salvo nesta TV.");
+          ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
+          if (!previaOpenSeek() && !previaLocal() && !pfBloqueado() && previaCredencial() &&
+              definirValorDireto(AJ_SEEKR_LIGADO, 0))
+            uxNotificar("Ajuste salvo nesta TV.");
         }
       }
       else if (stCampo == AJ_SELOS_PACOTE_ADD) spAdicionar(teclado_texto());
@@ -12441,7 +12461,8 @@ void ajustes_atualizar(float dt, Uint32 agora) {
         urlAdicionar(stCampo == AJ_URL_M3U_ADD ? LTV_URL_M3U : LTV_URL_XMLTV, teclado_texto());
       else if (stCampo == AJ_P2P_URL)         ajustes_definir_p2p_url(teclado_texto());
       else if (stCampo == AJ_OPENSEEK_SERVIDOR) {
-        if (!openseek_definir_endereco(teclado_texto())) { ajSeekrAtivarDepois = 0; uxNotificar("endereço inválido"); }
+        if (!openseek_definir_endereco(teclado_texto())) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; uxNotificar("endereço inválido"); }
+        else if (ajSeekrAtivarDepois && (pfBloqueado() || !previaOpenSeek())) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; }
         else if (ajSeekrAtivarDepois && openseek_endereco()[0] && !openseek_pareado()) {
           stCampo = AJ_OPENSEEK_PAREAR;
           teclado_esquecer();
@@ -12451,6 +12472,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
         }
       } else if (stCampo == AJ_OPENSEEK_PAREAR) {
         if (!openseek_parear(teclado_texto())) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; uxNotificar("código ou convite inválido"); }
+        else if (ajSeekrAtivarDepois && (pfBloqueado() || !previaOpenSeek())) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; }
         else if (ajSeekrAtivarDepois) ajSeekrAtivarPerfil = perfis_ativo();
       }
       else if (stCampo == AJ_KIT_HOME) {

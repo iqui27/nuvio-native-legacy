@@ -46,6 +46,7 @@ state = {
     "catalogs": 0,          # > 0: that many populated catalog views (/control/catalogs)
     "index_parents": 0,     # ParentIds count of the last index request
     "views_down": False,    # /control/views?down=1: the library list answers 503
+    "views_slow": 0.0,      # /control/views?slow=S: the NEXT library list waits S s (state read on arrival)
 }
 
 
@@ -232,6 +233,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(400)
             with lock:
                 down = state["views_down"]
+                slow = state["views_slow"]
+                state["views_slow"] = 0.0
+            if slow:
+                time.sleep(slow)
             if down:
                 return self.reply(503)
             return self.reply(200, {"Items": [
@@ -413,7 +418,10 @@ class Handler(BaseHTTPRequestHandler):
                 state["catalogs"] = int(q.get("n", ["0"])[0])
                 body = b"{}"
             elif p == "/control/views":
-                state["views_down"] = q.get("down", ["0"])[0] == "1"
+                if "down" in q:
+                    state["views_down"] = q["down"][0] == "1"
+                if "slow" in q:
+                    state["views_slow"] = float(q["slow"][0])
                 body = b"{}"
             elif p == "/control/slow":
                 state["slow"] = float(q.get("s", ["4"])[0])

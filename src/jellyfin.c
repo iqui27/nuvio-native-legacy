@@ -1391,6 +1391,8 @@ typedef struct {
   int tipo;
   unsigned geracao;
   unsigned entrada;   // cancelEntrada when queued: a cancel BEFORE the worker starts must still win
+  unsigned probeId;   // T_BIBLIOTECAS from "Testar conexao" (0: a background refresh)
+  int perfil;         // profile loaded when queued (a probe only reports there)
   char a[600 + JF_TOKEN_MAX];   // T_SAIR: base \n token \n device
   char b[288];
 } Tarefa;
@@ -1462,6 +1464,10 @@ typedef struct JfInst {
   // the rows did not change or the request failed); bibOk is its outcome.
   unsigned bibSeq;
   int bibOk;
+  // Per-click "Testar conexao": bibProxId hands out ids; bibTesteId/bibTesteOk
+  // hold the newest finished probe. Background refreshes never touch them.
+  unsigned bibProxId, bibTesteId;
+  int bibTesteOk;
 } JfInst;
 
 static JfInst instJf = { .tipo = JF_TIPO_JELLYFIN, .arqFmt = "jellyfin-p%d.txt", .log = "jellyfin", .idxTipo = "jf",
@@ -1625,6 +1631,7 @@ static void idxConferirLocked(JfInst *I) {
 static void carregarLocked(JfInst *I) {
   char nome[40], *txt;
   int p = perfis_ativo();
+  if (I->perfilLido != p) { I->bibTesteId = 0; I->bibTesteOk = 0; }
   I->perfilLido = p;
   I->bibOk = 0;
   memset(&I->conta, 0, sizeof I->conta);
@@ -1692,7 +1699,19 @@ static void relatoriosDescartarLocked(JfInst *I) {
   if (I->grupoRel) rede_grupo_avancar(I->grupoRel);
 }
 
+// Under I->trava. A probe that ended (done, dropped or cancelled) in the
+// profile that asked for it; an older id never overwrites a newer one.
+static void probeConcluirLocked(JfInst *I, const Tarefa *t, int ok) {
+  if (!t->probeId || t->perfil != I->perfilLido) return;
+  if (I->bibTesteId && (int)(t->probeId - I->bibTesteId) < 0) return;
+  I->bibTesteId = t->probeId;
+  I->bibTesteOk = ok;
+}
+
 static void avancarComPlaybackLocked(JfInst *I, int manterPlayback) {
+  int k;
+  // Queued probes are dropped below: they end as failures, not as "pending".
+  for (k = 0; k < I->nCtl; k++) probeConcluirLocked(I, &I->filaCtl[(I->iniCtl + k) % JF_FILA_CTL], 0);
   I->geracao++;
   if (I->grupo) rede_grupo_avancar(I->grupo);
   if (I->jobCtl) rede_job_cancelar(I->jobCtl);
@@ -1733,6 +1752,7 @@ static int enfileirarLocked(JfInst *I, int tipo, const char *a, const char *b) {
   t->tipo = tipo;
   t->geracao = I->geracao;
   t->entrada = I->cancelEntrada;
+  t->perfil = I->perfilLido;
   copiar(t->a, sizeof t->a, a);
   copiar(t->b, sizeof t->b, b);
   I->nCtl++;
@@ -1955,6 +1975,39 @@ static unsigned jfi_bibliotecas_probe(JfInst *I, int *ultimoOk) {
   if (ultimoOk) *ultimoOk = I->bibOk;
   pthread_mutex_unlock(&I->trava);
   return v;
+}
+
+// "Testar conexao": one library refresh tagged with its own id (0 when not
+// connected or the queue is full).
+static unsigned jfi_testar_bibliotecas(JfInst *I) {
+  unsigned id = 0;
+  garantir(I);
+  pthread_mutex_lock(&I->trava);
+  conferirPerfilLocked(I);
+  if (I->estado == JF_EST_CONECTADO) {
+    unsigned novo = ++I->bibProxId;
+    if (!novo) novo = ++I->bibProxId;
+    if (enfileirarLocked(I, T_BIBLIOTECAS, "", "")) {
+      I->filaCtl[(I->iniCtl + I->nCtl - 1) % JF_FILA_CTL].probeId = novo;
+      id = novo;
+    }
+  }
+  pthread_mutex_unlock(&I->trava);
+  return id;
+}
+
+// 0 while probe `id` is pending; 1 when it ended (*ok: it succeeded). A newer
+// probe that already ended settles an older one as not-OK.
+static int jfi_teste_bibliotecas_estado(JfInst *I, unsigned id, int *ok) {
+  int fim;
+  if (ok) *ok = 0;
+  if (!id) return 1;
+  pthread_mutex_lock(&I->trava);
+  conferirPerfilLocked(I);
+  fim = I->bibTesteId && (int)(I->bibTesteId - id) >= 0;
+  if (fim && ok) *ok = I->bibTesteId == id ? I->bibTesteOk : 0;
+  pthread_mutex_unlock(&I->trava);
+  return fim;
 }
 
 static unsigned jfi_fileiras_versao(JfInst *I) {
@@ -2357,10 +2410,22 @@ static void tarefaBibliotecas(JfInst *I, const Tarefa *t) {
   CatItem *itens;
   CatFileira *fils;                      // libraries + Next Up, heap (see JF_FIL_MAX)
   int nl, nf = 0, ni = 0, e = JF_OK, i, por;
-  if (!j) return;
+  if (!j) {
+    pthread_mutex_lock(&I->trava);
+    probeConcluirLocked(I, t, 0);
+    pthread_mutex_unlock(&I->trava);
+    return;
+  }
   itens = calloc((size_t)JF_ITENS_MAX, sizeof *itens);
   fils = calloc((size_t)JF_FIL_MAX + 1, sizeof *fils);
-  if (!itens || !fils) { free(itens); free(fils); fecharTarefa(I, j); return; }
+  if (!itens || !fils) {
+    free(itens); free(fils);
+    pthread_mutex_lock(&I->trava);
+    probeConcluirLocked(I, t, 0);
+    pthread_mutex_unlock(&I->trava);
+    fecharTarefa(I, j);
+    return;
+  }
   if (c.tipo == JF_TIPO_EMBY && c.connectKey[0] && c.connectUser[0]) {
     EmConnectServidor server = {0};
     copiar(server.id, sizeof server.id, c.servidorId); copiar(server.chave, sizeof server.chave, c.connectKey);
@@ -2425,7 +2490,8 @@ static void tarefaBibliotecas(JfInst *I, const Tarefa *t) {
     }
     I->bibOk = e == JF_OK;
     I->bibSeq++;
-  }
+    probeConcluirLocked(I, t, e == JF_OK);
+  } else probeConcluirLocked(I, t, 0);
   pthread_mutex_unlock(&I->trava);
   free(itens);
   free(fils);
@@ -3092,6 +3158,8 @@ int jf_setup_aceitar(int emby, const JfConta *c, int perfil, unsigned generation
   void P##_recarregar_bibliotecas(void) { jfi_recarregar_bibliotecas(I); }                    \
   unsigned P##_fileiras_versao(void) { return jfi_fileiras_versao(I); }                       \
   unsigned P##_bibliotecas_probe(int *ok) { return jfi_bibliotecas_probe(I, ok); }            \
+  unsigned P##_testar_bibliotecas(void) { return jfi_testar_bibliotecas(I); }                 \
+  int P##_teste_bibliotecas_estado(unsigned id, int *ok) { return jfi_teste_bibliotecas_estado(I, id, ok); } \
   int P##_chave_fileira(const char *k) { return jfi_chave_fileira(I, k); }                    \
   int P##_atividade(const char *m, CatItem *out, int max) { return jfi_atividade(I, m, out, max); } \
   int P##_pagina(const char *k, int ini, int lim, CatItem *out, int max, int *total, int *raw) {        \

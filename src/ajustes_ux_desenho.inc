@@ -246,7 +246,12 @@ static void ajUtf8Aparar(char *s) {
   size_t n = strlen(s), i = n, precisa;
   unsigned char c;
   while (i > 0 && ((unsigned char)s[i - 1] & 0xC0) == 0x80) i--;
-  if (i == n) return;
+  // Nenhum byte de continuacao no fim: o ultimo ainda pode ser um lider
+  // (0xC0..0xFF) sem nenhum dos bytes que ele pede.
+  if (i == n) {
+    if (n > 0 && (unsigned char)s[n - 1] >= 0xC0) s[n - 1] = 0;
+    return;
+  }
   if (i == 0) { s[0] = 0; return; }
   c = (unsigned char)s[i - 1];
   precisa = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;

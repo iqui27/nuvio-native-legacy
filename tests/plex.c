@@ -655,6 +655,38 @@ static void integracao(void) {
     assert(strstr(ev, "transcode-stop"));
     free(ev); }
 
+  // "Testar conexao" per click (PR #880 r3): a background refresh in flight
+  // answers 200 AFTER the click; the click's own refresh gets 503 and ends
+  // as a failure. Then a 401 takes the one re-resolve, which carries the
+  // click's id to the refresh it queues (OK at the end, never "pending").
+  { int ok = -1;
+    unsigned s0 = plex_bibliotecas_probe(&ok), s1, id, id2;
+    assert(plex_teste_bibliotecas_estado(0, &ok) == 1 && ok == 0);
+    free(controle("sections?slow=1.5"));
+    plex_recarregar_bibliotecas();
+    dormir(400);                                  // the slow 200 is on the server now
+    id = plex_testar_bibliotecas();
+    assert(id != 0);
+    free(controle("sections?fail=503&n=1&slow=1"));   // the click's own request: 503, 1 s later
+    assert(plex_teste_bibliotecas_estado(id, &ok) == 0);
+    fim = ms() + 6000;
+    while ((s1 = plex_bibliotecas_probe(&ok)) == s0 && ms() < fim) dormir(10);
+    assert(s1 != s0 && ok == 1);                  // the background refresh finished with 200...
+    assert(plex_teste_bibliotecas_estado(id, &ok) == 0);   // ...and did not answer for the click
+    fim = ms() + 6000;
+    while (!plex_teste_bibliotecas_estado(id, &ok) && ms() < fim) dormir(10);
+    ok = -1; assert(plex_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    assert(plex_conectado());
+    free(controle("sections?fail=401&n=1"));
+    id2 = plex_testar_bibliotecas();
+    assert(id2 && id2 != id);
+    fim = ms() + 15000;
+    while (!plex_teste_bibliotecas_estado(id2, &ok) && ms() < fim) dormir(20);
+    ok = -1; assert(plex_teste_bibliotecas_estado(id2, &ok) == 1 && ok == 1);
+    ok = -1; assert(plex_teste_bibliotecas_estado(id, &ok) == 1 && ok == 0);
+    assert(plex_conectado());
+    printf("[teste] testar conexao: recarga 200 em voo nao responde pelo clique; 401 re-resolve leva o id\n"); }
+
   // ---- profile switch: nothing of profile 1 survives in profile 2, and it comes back
   perfilAtivo = 2;
   plex_perfil_trocou();

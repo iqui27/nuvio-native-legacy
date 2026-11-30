@@ -17,7 +17,7 @@ static void ajMovAtualizar(float dt);        // ajustes_ux_desenho.inc
 static int aj2EditorPainel(void);            // ajustes_ux_ilha.inc
 static int ajSegmentada(int op);             // idem: escolha curta na linha
 static void triUtilRolar(float topoLinha, float baseLinha, float topo, float base, float total);   // ajustes_tri_desenho.inc
-static float triUtilBase(void);             // idem: o pe da lista das rotas (acima das pilulas)
+static float triDifBase(GfxRect ilha);      // idem: o pe de "Diferentes do padrao" (acima das pilulas)
 static int triRota(void);                    // a rota (ilha + rota utilitaria), lida pelos testes
 static void ajCenaTrocaAtualizar(float dt);  // ajustes_ux_secoes.inc
 
@@ -139,7 +139,13 @@ static int triEditorBlade(void) {
 // utilitaria sozinha). Os editores largos ficam no palco, fora da pilha.
 static int triPilha(int *tipo, int *val, int *pend) {
   int n = 0;
-  if (triUtil) { tipo[0] = TRI_PG_UTIL; val[0] = triUtil; pend[0] = 0; return 1; }
+  // Rota utilitaria: a lista dela e, por cima, o editor aberto dali
+  // (Diferentes do padrao abre numero/escolha sem linha visivel).
+  if (triUtil) {
+    tipo[n] = TRI_PG_UTIL; val[n] = triUtil; pend[n++] = 0;
+    if (triEditorBlade() && !triEditorLargo(uxOp)) { tipo[n] = TRI_PG_ED; val[n] = uxOp; pend[n++] = uxPendente; }
+    return n;
+  }
   if (triIlha == TRI_SECOES || triIlha == TRI_CHIPS) return 0;
   tipo[n] = TRI_PG_SEC; val[n] = secAtual; pend[n++] = 0;
   if (triSubmenu >= 0) { tipo[n] = TRI_PG_SUB; val[n] = triSubmenu; pend[n++] = 0; }
