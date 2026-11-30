@@ -235,7 +235,9 @@ static void folhaDesktopDesenhar(Uint32 now) {
   manage->x=panel.w-42.0f-manageW;manage->y=extraRowY;manage->w=manageW;manage->h=38.0f;
   manage->action=200;manage->enabled=ptr;manage->kind=3;snprintf(manage->title,sizeof manage->title,"%s",i18n("Gerenciar add-ons"));
   if(ptr) ponteiro_alvo(panel.x+manage->x,panel.y+manage->y,manage->w,manage->h,NULL,folhaDesktopGerenciar,0,0);
-  unsigned native=desktop_native_sources(controls,count,fmAberto?NULL:folhaDesktopAcao,panel.x,panel.y,panel.w,panel.h,
+  // Menu de audio aberto: esconde os controles nativos — sao NSViews acima do
+  // GL que engoliam o clique antes do alvo de fechar o menu (macOS).
+  unsigned native=desktop_native_sources(controls,fmAberto?0:count,folhaDesktopAcao,panel.x,panel.y,panel.w,panel.h,
                                         gfx_escala(),anim);
   if(native) gfx_rect(panel,native,GFX_TEXTO,0,0,0,0,1,1,1,anim);
   else folhaDesktopDesenharControles(controls,count,panel,anim);
