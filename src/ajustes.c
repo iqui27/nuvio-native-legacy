@@ -5764,6 +5764,7 @@ static const char *adTesteTexto(int servico) {
 static int debFolhaOp;
 static int debFolhaFoco;
 static int debRemoverArmado;
+static int debFolhaQRSomente;
 static NvPerfilSessao debFolhaSessao;
 static const char *debOpNome(int op) {
   switch (op) {
@@ -5841,6 +5842,8 @@ static void debFolhaExecutar(int item) {
 }
 static void debFolhaEvento(SDL_Keycode k) {
   if (!nv_perfil_sessao_atual(debFolhaSessao)) { debFolhaFechar(); return; }
+  if (debFolhaQRSomente && celb_embutido(CELB_ADDON) &&
+      (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) return;
   if (k == SDLK_UP) { debRemoverArmado = 0; if (debFolhaFoco > 0) debFolhaFoco--; return; }
   if (k == SDLK_DOWN) { debRemoverArmado = 0; if (debFolhaFoco + 1 < debFolhaItensN()) debFolhaFoco++; return; }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) { debFolhaExecutar(debFolhaFoco); return; }

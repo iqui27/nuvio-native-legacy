@@ -1939,9 +1939,10 @@ static void desenhaFolhaDebrid(void) {
     if (primeiro < 0) primeiro = 0;
     alvo = primeiro * lh;
   }
+  debFolhaQRSomente = qr && visN == 0;
   y = topo - alvo;
-  if (acoesBase < base - 0.5f) gfx_recorte(m.x, topo, m.w, acoesBase - topo);
-  for (i = 0; i < n; i++, y += lh) {
+  if (visN > 0 && acoesBase < base - 0.5f) gfx_recorte(m.x, topo, m.w, acoesBase - topo);
+  for (i = 0; visN > 0 && i < n; i++, y += lh) {
     GfxRect r = { m.x + 18.0f, y, m.w - 36.0f, 72.0f };
     int f = i == debFolhaFoco;
     float yc = y + r.h * 0.5f, tx = r.x + 22.0f + 44.0f + 16.0f, tw;
@@ -1993,7 +1994,9 @@ static void desenhaFolhaDebrid(void) {
     txt_desenhar_alpha(fechar, botao.x + 20.0f, botao.y + (botao.h - fechar.h) * 0.5f, 0.9f);
     ponteiro_alvo(botao.x, botao.y, botao.w, botao.h, NULL, debPontFechar, 0, 0); }
   { AjDica d[2] = { { "OK", "Selecionar" }, { "Voltar", "Lista" } };
-    ajDicasLinha(d, 2, m.x + 44.0f, m.y + m.h - 66.0f, 1.0f); }
+    AjDica v[1] = { { "Voltar", "Lista" } };
+    if (debFolhaQRSomente) ajDicasLinha(v, 1, m.x + 44.0f, m.y + m.h - 66.0f, 1.0f);
+    else ajDicasLinha(d, 2, m.x + 44.0f, m.y + m.h - 66.0f, 1.0f); }
 }
 static void ajDesenharAddons(int foco) {
   static AjSubLinha L[128];
