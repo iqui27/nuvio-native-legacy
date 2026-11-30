@@ -4182,7 +4182,7 @@ static void gv_edremoto_abrir(void){
     "r1.append(inp,up,dn,hd);d.append(r1);el.append(d);});}"
     "$('mb').onclick=()=>{mb=mb?0:1;$('mb').className=mb?'on':'';};"
     "function resetedits(){ch=base.map(c=>({...c}));mb=0;$('mb').className='';draw();$('msg').textContent='%s';}"
-    "async function sync(){try{const r=await fetch(location.pathname+'/s');if(r.ok){const s=await r.json();if(typeof s.n==='number'&&s.n!==resetSeq){resetSeq=s.n;if(s.s==='reset'){resetedits();return 1}}}}catch(e){}return 0};setInterval(sync,1000);"
+    "async function sync(){try{const r=await fetch(location.pathname+'/s');if(r.ok){const s=await r.json();if(typeof s.n==='number'&&s.n!==resetSeq){resetSeq=s.n;resetedits();return 1}}}catch(e){}return 0};setInterval(sync,1000);"
     "$('send').onclick=async()=>{if(await sync())return;const edits=ch.map((c,idx)=>({id:c.id,nome:c.n,oculto:c.h,ordem:idx}));"
     "const payload={code:$('cod').value,auto_commit:$('ac').checked?1:0,make_beautiful:mb,reset_seq:resetSeq,edits};"
     "try{const r=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({t:JSON.stringify(payload)})});"
