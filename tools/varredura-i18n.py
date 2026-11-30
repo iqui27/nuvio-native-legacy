@@ -366,10 +366,7 @@ IGNORAR_FUNCAO = {
     # exatamente como os outros rotulos desta tela (V_QUALIDADE etc.), que
     # tambem ficam em portugues no vetor e so viram ingles no desenho. i18n()
     # aqui prenderia a lista no idioma de quando a tela abriu.
-    ("ajustes.c", "rotulosDeIdioma", "ling_nome(c)"),
-    # uxValorTexto() passa esse resultado por i18n(texto) na instrução seguinte
-    # antes de devolver; o scanner não acompanha esse fluxo entre linhas.
-    ("ajustes_ux_dados.inc", "uxValorTexto", "ling_nome(cod)"),
+    ("ajustes.c", "rotulosDeIdioma"),
 }
 
 
@@ -394,15 +391,30 @@ def dentro_funcao(scan, pos, nome):
 
 
 def chamada_ignorada_funcao(scan, pos, nome_arq):
-    """Isenção por função e trecho de chamada, sem depender de linha."""
+    """Isenção por função, sem depender de linha ou formatação da chamada."""
     for entrada in IGNORAR_FUNCAO:
         if not isinstance(entrada, tuple):
             continue
-        arq, funcao, trecho = entrada
-        if (arq == nome_arq and scan.startswith(trecho, pos)
-                and dentro_funcao(scan, pos, funcao)):
+        arq, funcao = entrada
+        if arq == nome_arq and dentro_funcao(scan, pos, funcao):
             return True
     return False
+
+
+def rotulo_traduzido_na_sequencia(scan, pos):
+    """True para `var = ... ling_nome(...); var = i18n(var);` imediato."""
+    inicio = max(scan.rfind(";", 0, pos), scan.rfind("{", 0, pos),
+                 scan.rfind("}", 0, pos)) + 1
+    atrib = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*[^;=]+$", scan[inicio:pos])
+    if not atrib:
+        return False
+    var = re.escape(atrib.group(1))
+    fim = scan.find(";", pos)
+    if fim < 0:
+        return False
+    return bool(re.match(
+        r"\s*" + var + r"\s*=\s*i18n\s*\(\s*" + var + r"\s*\)\s*;",
+        scan[fim + 1:]))
 
 
 def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome_arq):
@@ -427,7 +439,8 @@ def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome
                 or dentro_chamada_nao_e_tela(ctx)
                 or RE_TAGS_NAO_E_TELA.search(ctx_original)):
             continue
-        if chamada_ignorada_funcao(scan, m.start(), nome_arq):
+        if (chamada_ignorada_funcao(scan, m.start(), nome_arq)
+                or rotulo_traduzido_na_sequencia(scan, m.start())):
             continue
         ln = linha_de(m.start())
         achados.append((m.group(1), ln))

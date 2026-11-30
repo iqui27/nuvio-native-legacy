@@ -82,6 +82,12 @@ scan_rotulos = varredura.sem_literais(varredura.sem_comentarios('\n\n\n' + fonte
 pos_rotulos = scan_rotulos.index('ling_nome')
 assert varredura.chamada_ignorada_funcao(scan_rotulos, pos_rotulos, 'ajustes.c')
 assert not varredura.chamada_ignorada_funcao(scan_rotulos, pos_rotulos, 'x.c')
+fonte_rotulos_esp = fonte_rotulos.replace('ling_nome(c)', 'ling_nome /* idioma */ ( c )')
+scan_rotulos_esp = varredura.sem_literais(varredura.sem_comentarios(fonte_rotulos_esp))
+assert varredura.chamada_ignorada_funcao(scan_rotulos_esp, scan_rotulos_esp.index('ling_nome'), 'ajustes.c')
+fluxo_i18n = 'static void uxValorTexto(void) { texto = cond ? "x" : ling_nome(cod); texto = i18n(texto); }'
+assert not achados_rotulo(fluxo_i18n)
+assert achados_rotulo(fluxo_i18n.replace('texto = i18n(texto);', ''))
 assert "return" in varredura.contexto("// don't\nif (x) {\nreturn \"abc\"", len("// don't\nif (x) {\nreturn \"abc\""))
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
 print("ok  vírgulas em subscrito/inicializador e comentários não mudam o contexto")
