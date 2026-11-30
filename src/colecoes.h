@@ -97,7 +97,7 @@ int col_extra_definir(const ColFolder *v, int n);
 int col_extra_definir_grupo(const char *groupId, const ColFolder *v, int n);
 /* Troca todos os grupos extras com este prefixo em uma so publicacao. Mantem
    o groupId de v e chama persistir (se houver) com as vagas ja reservadas.
-   A funcao de persistencia nao chama colecoes.c. Falha devolve -1. */
+   A funcao de persistencia roda sob a trava das colecoes. Falha devolve -1. */
 int col_extra_substituir_prefixo(const char *prefixo, const ColFolder *v, int n,
                                 int (*persistir)(void *), void *contexto);
 // Colecoes da CONTA (sync_pull_collections), no shape do collectionsStore.js do
@@ -134,6 +134,9 @@ unsigned col_revisao(void);
 // A complete account snapshot was accepted for this profile, even when empty.
 int col_tem_conta(void);
 const ColFolder *col_folder(int i);
+// A consulta de origens usa a trava ja adquirida pelo lote ou pela troca de extras.
+int col_lote_executar(int (*fn)(void *), void *contexto);
+void col_pastas_fixacao_trancado(const char *id, const ColFolder **conta, const ColFolder **kit);
 // COPIA de uma pasta (por id) sob a trava das colecoes, com as fontes copiadas
 // para `fontes` (COL_SOURCE_MAX posicoes; dst->sources aponta para la). Para
 // quem segura a pasta por segundos fora do laco principal (a rede da montagem,

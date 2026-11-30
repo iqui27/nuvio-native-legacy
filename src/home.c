@@ -32,6 +32,8 @@
 #include "farol.h"       // fileiras do Farol: ponto de luz, motivo (45)
 #include "faroldica.h"   // cartao de dica P2 como coluna 0 da fileira Farol (48)
 #include "farolsinal.h"  // farolsinal_origem: o Play mede a recomendacao
+extern __attribute__((weak)) int cf_precisa_migrar(void);
+extern __attribute__((weak)) int cf_migrar_legado(int temKitDisco);
 extern __attribute__((weak)) void farol_registrar_vista(const char *chaveFil);
 extern __attribute__((weak)) void farol_registrar_aberta(const char *chaveFil, int coluna, const CatItem *ci);
 extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
@@ -3546,6 +3548,7 @@ static void sincronizarFileiras(void) {
   // Reconcile only after the fast guard fails, never on an unchanged frame.
   if (filRev != ultFilRev || colRev != ultColRev || ordemRev != ultOrdemRev)
     colfileiras_sincronizar();
+  if (colRev != ultColRev && cf_precisa_migrar && cf_precisa_migrar()) cf_migrar_legado(-1);
   filRev = fil_revisao(); colRev = col_revisao();
   ultCatRev = catRev; ultFilRev = filRev; ultColRev = colRev; ultFilLim = (unsigned)filLim;
   ultItensRev = itensRev;
@@ -3821,7 +3824,7 @@ static void sincronizarFileiras(void) {
   for(int i=0;i<cf_n() && destino<MAX_FIL;i++) {
     char pinId[CF_ID_MAX];
     if(!cf_id(i,pinId,sizeof pinId))continue;
-    const ColFolder *pf=cf_buscar_pasta(pinId);
+    const ColFolder *pf=cf_buscar_pasta_qualificada(pinId);
     int fi=-1;
     Fileira v={0};
     if(!pf)continue;

@@ -494,7 +494,8 @@ static void loteSair(void) {
 static int arquivoDeLote(const char *nome) {
   return nome && (!strncmp(nome, "kit-home-", sizeof "kit-home-" - 1) ||
                   !strncmp(nome, "fileirasui", sizeof "fileirasui" - 1) ||
-                  !strncmp(nome, "colfixada", sizeof "colfixada" - 1));
+                  !strncmp(nome, "colfixada", sizeof "colfixada" - 1) ||
+                  !strncmp(nome, "ocultavistos", sizeof "ocultavistos" - 1));
 }
 
 int dados_lote_executar(int (*fn)(void *), void *contexto) {

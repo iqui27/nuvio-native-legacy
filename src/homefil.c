@@ -14,12 +14,18 @@
 
 int   perfis_ativo(void);
 
+// A mesma trava protege as fixacoes e as preferencias ligadas a suas chaves.
+static pthread_mutex_t cfTrava = PTHREAD_MUTEX_INITIALIZER;
+
 #define OV_CHAVE 200
+#define OV_TXT_MAX (OV_MAX * OV_CHAVE + 1)
 
+typedef struct {
+  char chaves[OV_MAX][OV_CHAVE];
+  int n, perfil;
+} OvEstado;
 
-static char ovChaves[OV_MAX][OV_CHAVE];
-static int  ovN;
-static int  ovPerfil = -1;     // -1 = ainda nao carregado
+static OvEstado ov = { .perfil = -1 };
 static unsigned ovRev;
 
 static void ovNome(char *dst, size_t tam, int p) {
@@ -27,18 +33,18 @@ static void ovNome(char *dst, size_t tam, int p) {
   else        snprintf(dst, tam, "ocultavistos-p%d.txt", p);
 }
 
-static void ovCarregar(int p) {
+static int ovCarregar(int p, OvEstado *v) {
   char nome[64];
   size_t tam;
   DadosLerEstado estado;
-  ovPerfil = -1;
-  ovN = 0;
   ovNome(nome, sizeof nome, p);
   char *txt = dados_ler_bytes(nome, &tam, &estado);
-  if (estado != DADOS_LER_ERRO) ovPerfil = p;
-  if (!txt) return;
+  if (estado == DADOS_LER_ERRO) return 0;
+  v->perfil = p;
+  v->n = 0;
+  if (!txt) return 1;
   const char *fim = txt + tam;
-  for (const char *s = txt; s < fim && ovN < OV_MAX;) {
+  for (const char *s = txt; s < fim && v->n < OV_MAX;) {
     while (s < fim && (*s == '\0' || *s == '\n' || *s == '\r')) s++;
     if (s == fim) break;
     const char *eol = memchr(s, '\n', (size_t)(fim - s));
@@ -47,95 +53,127 @@ static void ovCarregar(int p) {
     size_t n = (size_t)((nul ? nul : lim) - s);
     while (n && s[n - 1] == '\r') n--;
     if (n >= OV_CHAVE) n = OV_CHAVE - 1;
-    memcpy(ovChaves[ovN], s, n);
-    ovChaves[ovN++][n] = 0;
+    memcpy(v->chaves[v->n], s, n);
+    v->chaves[v->n++][n] = 0;
     s = eol ? eol + 1 : fim;
   }
   free(txt);
+  return 1;
 }
 
-static int ovGarantir(void) {
-  int p = perfis_ativo();
-  if (ovPerfil != p) ovCarregar(p);
-  return ovPerfil == perfis_ativo();
+static int ovGarantir(int p) {
+  if (ov.perfil != p && !ovCarregar(p, &ov)) {
+    ov.perfil = -1;
+    ov.n = 0;
+  }
+  return ov.perfil == p;
+}
+
+static int ovIndice(const OvEstado *v, const char *chave) {
+  if (chave && *chave)
+    for (int i = 0; i < v->n; i++) if (!strcmp(v->chaves[i], chave)) return i;
+  return -1;
 }
 
 int ov_ativa(const char *chave) {
-  int i;
-  ovGarantir();
-  if (!chave || !chave[0]) return 0;
-  for (i = 0; i < ovN; i++) if (!strcmp(ovChaves[i], chave)) return 1;
-  return 0;
+  pthread_mutex_lock(&cfTrava);
+  int ativa = ovGarantir(perfis_ativo()) && ovIndice(&ov, chave) >= 0;
+  pthread_mutex_unlock(&cfTrava);
+  return ativa;
 }
 
-static int ovGravar(void) {
-  char nome[64];
-  char buf[OV_MAX * (OV_CHAVE + 1)] = "";
+static void ovSerializar(const OvEstado *v, char *buf, size_t tam) {
   size_t uso = 0;
-  int i;
-  ovNome(nome, sizeof nome, ovPerfil);
-  for (i = 0; i < ovN; i++)
-    uso += (size_t)snprintf(buf + uso, sizeof buf - uso, "%s\n", ovChaves[i]);
-  return dados_gravar(nome, buf);
+  buf[0] = 0;
+  for (int i = 0; i < v->n; i++)
+    uso += (size_t)snprintf(buf + uso, tam - uso, "%s\n", v->chaves[i]);
+}
+
+typedef struct {
+  const char *chave;
+  int ligar, perfil;
+} OvAlternancia;
+
+static int ovAlternarTrancado(void *contexto) {
+  OvAlternancia *op = contexto;
+  OvEstado *novo = calloc(1, sizeof *novo);
+  if (!novo) return 0;
+  int ok = 0;
+  if (ovCarregar(op->perfil, novo)) {
+    int i = ovIndice(novo, op->chave);
+    op->ligar = i < 0;
+    if (i >= 0) {
+      novo->n--;
+      if (i < novo->n)
+        memmove(novo->chaves[i], novo->chaves[i + 1], (size_t)(novo->n - i) * OV_CHAVE);
+    } else if (novo->n < OV_MAX) {
+      snprintf(novo->chaves[novo->n++], OV_CHAVE, "%s", op->chave);
+    } else goto fim;
+    char nome[64], buf[OV_TXT_MAX];
+    ovNome(nome, sizeof nome, op->perfil);
+    ovSerializar(novo, buf, sizeof buf);
+    if ((ok = dados_gravar(nome, buf))) {
+      ov = *novo;
+      ovRev++;
+    }
+  }
+fim:
+  free(novo);
+  return ok;
 }
 
 int ov_alternar(const char *chave) {
-  int i, ligar = 1;
-  if (!chave || !chave[0] || !ovGarantir()) return 0;
-  char antes[sizeof ovChaves];
-  int totalAntes = ovN;
-  memcpy(antes, ovChaves, sizeof antes);
-  for (i = 0; i < ovN; i++)
-    if (!strcmp(ovChaves[i], chave)) {
-      ovN--;
-      if (i < ovN) memmove(ovChaves[i], ovChaves[i + 1], (size_t)(ovN - i) * OV_CHAVE);
-      ligar = 0;
-      break;
-    }
-  if (ligar) {
-    if (ovN >= OV_MAX) return 0;   // cheia: recusa em vez de despejar
-    snprintf(ovChaves[ovN], OV_CHAVE, "%s", chave);
-    ovN++;
-  }
-  if (!ovGravar()) {
-    memcpy(ovChaves, antes, sizeof antes);
-    ovN = totalAntes;
-    return !ligar;
-  }
-  ovRev++;
-  return ligar;
+  if (!chave || !chave[0]) return 0;
+  pthread_mutex_lock(&cfTrava);
+  OvAlternancia op = { .chave = chave, .perfil = perfis_ativo() };
+  int ativa = ovGarantir(op.perfil) && ovIndice(&ov, chave) >= 0;
+  if (dados_lote_executar(ovAlternarTrancado, &op)) ativa = op.ligar;
+  pthread_mutex_unlock(&cfTrava);
+  return ativa;
 }
 
-unsigned ov_revisao(void) { return ovRev; }
+unsigned ov_revisao(void) {
+  pthread_mutex_lock(&cfTrava);
+  unsigned revisao = ovRev;
+  pthread_mutex_unlock(&cfTrava);
+  return revisao;
+}
 
 void ov_definir_perfil(int p) {
-  if (p == ovPerfil) return;
-  ovCarregar(p);
-  ovRev++;
+  pthread_mutex_lock(&cfTrava);
+  if (p != ov.perfil) {
+    ovGarantir(p);
+    ovRev++;
+  }
+  pthread_mutex_unlock(&cfTrava);
 }
 
 void ov_esquecer(void) {
-  ovN = 0;
-  ovPerfil = perfis_ativo();
+  pthread_mutex_lock(&cfTrava);
+  ov.n = 0;
+  ov.perfil = perfis_ativo();
   ovRev++;
   char nome[64];
   for (int p = 1; p <= 16; p++) {
     ovNome(nome, sizeof nome, p);
     dados_apagar(nome);
   }
+  pthread_mutex_unlock(&cfTrava);
 }
 
 typedef struct {
   char id[CF_ID_MAX];
   char titulo[128];
+  int legado;
 } CfFixa;
 
-// Protege as fixacoes, o perfil carregado e a revisao.
-static pthread_mutex_t cfTrava = PTHREAD_MUTEX_INITIALIZER;
 static CfFixa cfFixas[CF_MAX];
 static int  cfN;
 static int  cfPerfil = -1;
 static unsigned cfRev;
+static int cfVersao = 2;
+
+#define CF_CABECALHO "#cf2"
 
 static void cfNome(char *dst, size_t tam, int p) {
   if (p <= 1) snprintf(dst, tam, "colfixada.txt");
@@ -151,7 +189,9 @@ static int cfCarregar(int p) {
   if (estado == DADOS_LER_ERRO) return 0;
   cfPerfil = p;
   cfN = 0;
+  cfVersao = 2;
   if (!txt) return 1;
+  int primeira = 1;
   const char *fim = txt + tam;
   for (const char *s = txt; s < fim && cfN < CF_MAX;) {
     while (s < fim && (*s == '\0' || *s == '\n' || *s == '\r')) s++;
@@ -162,6 +202,14 @@ static int cfCarregar(int p) {
     if (nul) lim = nul;
     while (lim > s && lim[-1] == '\r') lim--;
     const char *tab = memchr(s, '\t', (size_t)(lim - s));
+    if (primeira) {
+      primeira = 0;
+      if (!tab && !nul && lim - s == sizeof CF_CABECALHO - 1 && !memcmp(s, CF_CABECALHO, sizeof CF_CABECALHO - 1)) {
+        s = eol ? eol + 1 : fim;
+        continue;
+      }
+      cfVersao = 1;
+    }
     size_t nId = (size_t)((tab ? tab : lim) - s);
     size_t nTi = tab ? (size_t)(lim - tab - 1) : 0;
     if (nId >= sizeof cfFixas[0].id) nId = sizeof cfFixas[0].id - 1;
@@ -169,7 +217,7 @@ static int cfCarregar(int p) {
     if (nId) {
       memcpy(cfFixas[cfN].id, s, nId); cfFixas[cfN].id[nId] = 0;
       memcpy(cfFixas[cfN].titulo, tab ? tab + 1 : "", nTi); cfFixas[cfN].titulo[nTi] = 0;
-      cfN++;
+      cfFixas[cfN++].legado = cfVersao == 1;
     }
     s = eol ? eol + 1 : fim;
   }
@@ -182,6 +230,7 @@ static int cfGarantir(void) {
   if (cfPerfil != p && !cfCarregar(p)) {
     cfPerfil = -1;
     cfN = 0;
+    cfVersao = 2;
   }
   return cfPerfil == p;
 }
@@ -193,11 +242,12 @@ static int cfIndice(const char *pastaId) {
   return -1;
 }
 
-#define CF_TXT_MAX (CF_MAX * (sizeof cfFixas[0].id + sizeof cfFixas[0].titulo) + 1)
+#define CF_TXT_MAX (CF_MAX * (sizeof cfFixas[0].id + sizeof cfFixas[0].titulo) + sizeof CF_CABECALHO + 1)
 
 static void cfSerializar(char *buf, size_t tam) {
-  size_t uso = 0;
   buf[0] = 0;
+  if (!cfN) return;
+  size_t uso = (size_t)snprintf(buf, tam, CF_CABECALHO "\n");
   for (int i = 0; i < cfN; i++)
     uso += (size_t)snprintf(buf + uso, tam - uso, "%s\t%s\n",
                             cfFixas[i].id, cfFixas[i].titulo);
@@ -212,19 +262,21 @@ static int cfGravar(void) {
 
 typedef struct {
   CfFixa fixas[CF_MAX];
-  int n, perfil;
+  int n, perfil, versao;
 } CfEstado;
 
 static void cfSalvarEstado(CfEstado *antes) {
   memcpy(antes->fixas, cfFixas, sizeof cfFixas);
   antes->n = cfN;
   antes->perfil = cfPerfil;
+  antes->versao = cfVersao;
 }
 
 static void cfRestaurarEstado(const CfEstado *antes) {
   memcpy(cfFixas, antes->fixas, sizeof cfFixas);
   cfN = antes->n;
   cfPerfil = antes->perfil;
+  cfVersao = antes->versao;
 }
 
 int cf_lote_executar(int (*fn)(void *), void *contexto) {
@@ -237,9 +289,9 @@ int cf_lote_executar(int (*fn)(void *), void *contexto) {
 int cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
                             const char *const *depois, int n, int gravarSempre,
                             DadosPersistir persistir, void *contexto) {
+  if (cfVersao == 1) return 0;
   CfEstado estado;
   cfSalvarEstado(&estado);
-  if (!cfCarregar(perfis_ativo())) return 0;
   size_t plen = strlen(prefixo);
   int mudou = 0, w = 0;
   for (int i = 0; i < cfN; i++) {
@@ -264,8 +316,7 @@ int cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
   }
   int ok = persistir(contexto, mudou || gravarSempre ? &gravacao : NULL);
   if (!ok) cfRestaurarEstado(&estado);
-  else if (mudou || cfN != estado.n || cfPerfil != estado.perfil ||
-           memcmp(cfFixas, estado.fixas, (size_t)cfN * sizeof *cfFixas)) cfRev++;
+  else if (mudou) cfRev++;
   return ok;
 }
 
@@ -273,19 +324,22 @@ int cf_pasta_de_kit(const ColFolder *pasta) {
   return pasta && pasta->extra && !strncmp(pasta->id, "kit_", sizeof "kit_" - 1);
 }
 
-int cf_pin_id_pasta(const ColFolder *pasta, char *dst, size_t tam) {
+static int cfPinId(const char *id, int ehKit, char *dst, size_t tam) {
   if (!dst || !tam) return 0;
   dst[0] = 0;
-  if (!pasta || !pasta->id[0]) return 0;
+  if (!id || !*id) return 0;
   const char *prefixo = "";
-  if (!cf_pasta_de_kit(pasta) &&
-      (!strncmp(pasta->id, "kit_", sizeof "kit_" - 1) ||
-       !strncmp(pasta->id, CF_CONTA_ESC, sizeof CF_CONTA_ESC - 1)))
+  if (!ehKit && (*id == '#' || !strncmp(id, "kit_", sizeof "kit_" - 1) ||
+                 !strncmp(id, CF_CONTA_ESC, sizeof CF_CONTA_ESC - 1)))
     prefixo = CF_CONTA_ESC;
-  int n = snprintf(dst, tam, "%s%s", prefixo, pasta->id);
+  int n = snprintf(dst, tam, "%s%s", prefixo, id);
   if (n >= 0 && (size_t)n < tam) return 1;
   dst[0] = 0;
   return 0;
+}
+
+int cf_pin_id_pasta(const ColFolder *pasta, char *dst, size_t tam) {
+  return cfPinId(pasta ? pasta->id : NULL, cf_pasta_de_kit(pasta), dst, tam);
 }
 
 int cf_chave_pasta(const ColFolder *pasta, char *dst, size_t tam) {
@@ -309,12 +363,236 @@ void cf_decodificar_pin_id(const char *pinId, const char **idOut, int *ehKitOut)
   }
 }
 
-int cf_fixada(const char *pinId) {
+// Fixtures de homefil.c sem o registro real de colecoes/fileiras.
+extern __attribute__((weak)) int col_lote_executar(int (*fn)(void *), void *contexto);
+extern __attribute__((weak)) void col_pastas_fixacao_trancado(const char *id, const ColFolder **conta,
+                                                             const ColFolder **kit);
+extern __attribute__((weak)) int fil_perfil_trancado(int p);
+extern __attribute__((weak)) int fil_lote_executar(int (*fn)(void *), void *contexto);
+extern __attribute__((weak)) int fil_renomear_chaves(const char *const *antes, const char *const *depois,
+                                                      int n, DadosPersistir persistir, void *contexto);
+
+static int cfSobColecoes(int (*fn)(void *), void *contexto) {
+  return col_lote_executar ? col_lote_executar(fn, contexto) : fn(contexto);
+}
+
+static int idSinteticoKit(const char *id) {
+  if (strncmp(id, "kit_", sizeof "kit_" - 1)) return 0;
+  const char *digitos = "0123456789";
+  const char *s = id + sizeof "kit_" - 1;
+  size_t n = strspn(s, digitos);
+  return n && s[n] == '_' && s[n + 1] && !s[n + 1 + strspn(s + n + 1, digitos)];
+}
+
+static void cfProcurarOrigens(const char *id, const ColFolder **conta, const ColFolder **kit) {
+  if (col_pastas_fixacao_trancado) {
+    col_pastas_fixacao_trancado(id, conta, kit);
+    return;
+  }
+  *conta = *kit = NULL;
+  for (int i = 0, n = col_n(); i < n; i++) {
+    const ColFolder *p = col_folder(i);
+    if (!p || strcmp(p->id, id)) continue;
+    if (!p->extra && !*conta) *conta = p;
+    if (p->extra && !*kit) *kit = p;
+  }
+}
+
+static int cfTemKitDisco(int p) {
+  char nome[48];
+  DadosLerEstado estado;
+  snprintf(nome, sizeof nome, "kit-home-p%d.json", p);
+  char *json = dados_ler_bytes(nome, NULL, &estado);
+  free(json);
+  if (estado == DADOS_LER_ERRO) return -1;
+  return estado == DADOS_LER_OK;
+}
+
+static int cfClassificarSintetico(const CfFixa *fixa, const ColFolder *pConta,
+                                  const ColFolder *pKit, int temKitDisco, int *ehKitOut) {
+  // No empate (inclusive sem titulo), preserva a fixacao sincronizada da conta.
+  *ehKitOut = pKit && (!pConta || (fixa->titulo[0] && !strcmp(fixa->titulo, pKit->title) &&
+                                                     strcmp(fixa->titulo, pConta->title)));
+  return pConta || pKit || temKitDisco == 0;
+}
+
+static int cfClassificarLegado(const CfFixa *fixa, int temKitDisco, int *ehKitOut) {
+  *ehKitOut = 0;
+  if (!idSinteticoKit(fixa->id)) return 1;
+  const ColFolder *pConta, *pKit;
+  cfProcurarOrigens(fixa->id, &pConta, &pKit);
+  if (!pConta && !pKit && temKitDisco < 0) temKitDisco = cfTemKitDisco(perfis_ativo());
+  return cfClassificarSintetico(fixa, pConta, pKit, temKitDisco, ehKitOut);
+}
+
+static int cfClassificarNoKitAnterior(const CfFixa *fixa, int temKitDisco,
+                                      const ColFolder *pastas, int n, int *ehKitOut) {
+  *ehKitOut = 0;
+  if (!idSinteticoKit(fixa->id)) return 1;
+  const ColFolder *pConta, *pKit;
+  cfProcurarOrigens(fixa->id, &pConta, &pKit);
+  // As pastas publicadas podem pertencer a um kit anterior ao JSON em disco.
+  pKit = NULL;
+  for (int i = 0; i < n; i++)
+    if (!strcmp(pastas[i].id, fixa->id)) { pKit = &pastas[i]; break; }
+  if (!cfClassificarSintetico(fixa, pConta, pKit, temKitDisco, ehKitOut)) *ehKitOut = temKitDisco;
+  return 1;
+}
+
+int cf_precisa_migrar(void) {
   pthread_mutex_lock(&cfTrava);
-  cfGarantir();
-  int fixada = cfIndice(pinId) >= 0;
+  int precisa = cfPerfil == perfis_ativo() && cfVersao == 1;
+  pthread_mutex_unlock(&cfTrava);
+  return precisa;
+}
+
+typedef struct {
+  OvEstado vistos;
+  char antes[CF_MAX][sizeof CF_PREFIXO - 1 + CF_ID_MAX];
+  char depois[CF_MAX][sizeof CF_PREFIXO - 1 + CF_ID_MAX];
+  int n, vistosMudaram;
+} CfMigracao;
+
+static int cfPersistirMigracao(void *contexto, const DadosGravacao *fileiras) {
+  CfMigracao *m = contexto;
+  char nome[64], buf[CF_TXT_MAX], nomeOv[64], bufOv[OV_TXT_MAX];
+  DadosGravacao gravacoes[3];
+  int n = 0;
+  if (fileiras) gravacoes[n++] = *fileiras;
+  cfNome(nome, sizeof nome, cfPerfil);
+  cfSerializar(buf, sizeof buf);
+  gravacoes[n++] = (DadosGravacao){ nome, buf };
+  if (m->vistosMudaram) {
+    ovNome(nomeOv, sizeof nomeOv, cfPerfil);
+    ovSerializar(&m->vistos, bufOv, sizeof bufOv);
+    gravacoes[n++] = (DadosGravacao){ nomeOv, bufOv };
+  }
+  return dados_gravar_lote(gravacoes, n);
+}
+
+// Colecoes -> fileiras -> fixacoes -> dados. nPastasKit < 0 e leitura
+// passiva; a reconciliacao recebe as pastas do JSON anterior em disco.
+static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit) {
+  if (fil_perfil_trancado && !fil_perfil_trancado(p)) return 0;
+  CfEstado estado;
+  cfSalvarEstado(&estado);
+  if (!cfCarregar(p)) return 0;
+  if (cfVersao == 2) {
+    if (estado.perfil == p && estado.versao == 1 && ov.perfil == p) {
+      ov.perfil = -1;
+      ovRev++;
+    }
+    if (estado.versao != 2 || cfPerfil != estado.perfil || cfN != estado.n ||
+        memcmp(cfFixas, estado.fixas, (size_t)cfN * sizeof *cfFixas)) cfRev++;
+    return 1;
+  }
+
+  int ehKit[CF_MAX], ordem[CF_MAX];
+  for (int i = 0; i < cfN; i++) {
+    int decidiu = nPastasKit < 0 ? cfClassificarLegado(&cfFixas[i], temKitDisco, &ehKit[i]) :
+        cfClassificarNoKitAnterior(&cfFixas[i], temKitDisco, pastasKit, nPastasKit, &ehKit[i]);
+    if (!decidiu) return 1;
+    // IDs escapados podem ser o destino de outro ID legado. Libera primeiro
+    // a chave mais longa, sem alterar a posicao das fixacoes ou fileiras.
+    int j = i;
+    while (j > 0 && strlen(cfFixas[ordem[j - 1]].id) < strlen(cfFixas[i].id)) {
+      ordem[j] = ordem[j - 1];
+      j--;
+    }
+    ordem[j] = i;
+  }
+  CfMigracao *m = calloc(1, sizeof *m);
+  if (!m) {
+    cfRestaurarEstado(&estado);
+    return 0;
+  }
+  const char *antes[CF_MAX], *depois[CF_MAX];
+  int ok = 0;
+  for (int j = 0; j < cfN; j++) {
+    int i = ordem[j];
+    CfFixa *fixa = &cfFixas[i];
+    char pinId[CF_ID_MAX];
+    if (!cfPinId(fixa->id, ehKit[i], pinId, sizeof pinId)) goto fim;
+    if (strcmp(fixa->id, pinId)) {
+      int k = m->n++;
+      snprintf(m->antes[k], sizeof m->antes[k], CF_PREFIXO "%s", fixa->id);
+      snprintf(m->depois[k], sizeof m->depois[k], CF_PREFIXO "%s", pinId);
+      antes[k] = m->antes[k];
+      depois[k] = m->depois[k];
+      snprintf(fixa->id, sizeof fixa->id, "%s", pinId);
+    }
+    fixa->legado = 0;
+  }
+  if (m->n) {
+    if (!ovCarregar(p, &m->vistos)) goto fim;
+    for (int k = 0; k < m->n; k++) {
+      int i = ovIndice(&m->vistos, antes[k]);
+      if (i < 0 || ovIndice(&m->vistos, depois[k]) >= 0) continue;
+      snprintf(m->vistos.chaves[i], OV_CHAVE, "%s", depois[k]);
+      m->vistosMudaram = 1;
+    }
+  }
+  if (fil_renomear_chaves) ok = fil_renomear_chaves(antes, depois, m->n, cfPersistirMigracao, m);
+  else ok = cfPersistirMigracao(m, NULL);
+  if (ok) {
+    cfVersao = 2;
+    cfRev++;
+    if (m->n) {
+      ov = m->vistos;
+      ovRev++;
+    }
+  }
+fim:
+  if (!ok) cfRestaurarEstado(&estado);
+  free(m);
+  return ok;
+}
+
+int cf_migrar_legado_no_lote(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit) {
+  return cfMigrarTrancado(p, temKitDisco, pastasKit, nPastasKit);
+}
+
+static int cfMigrarPassivo(void *contexto) {
+  return cfMigrarTrancado(perfis_ativo(), *(const int *)contexto, NULL, -1);
+}
+
+static int cfMigrarComFileiras(void *contexto) {
+  return cf_lote_executar(cfMigrarPassivo, contexto);
+}
+
+static int cfMigrarComColecoes(void *contexto) {
+  return fil_lote_executar ? fil_lote_executar(cfMigrarComFileiras, contexto) : cfMigrarComFileiras(contexto);
+}
+
+int cf_migrar_legado(int temKitDisco) {
+  return cfSobColecoes(cfMigrarComColecoes, &temKitDisco);
+}
+
+static int cfFixadaLegada(void *contexto) {
+  const char *pinId = contexto;
+  int fixada = 0;
+  pthread_mutex_lock(&cfTrava);
+  if (cfGarantir()) {
+    if (cfVersao == 2) fixada = cfIndice(pinId) >= 0;
+    else for (int i = 0; i < cfN && !fixada; i++) {
+      char pin[CF_ID_MAX];
+      int ehKit;
+      fixada = cfClassificarLegado(&cfFixas[i], -1, &ehKit) &&
+               cfPinId(cfFixas[i].id, ehKit, pin, sizeof pin) && !strcmp(pin, pinId);
+    }
+  }
   pthread_mutex_unlock(&cfTrava);
   return fixada;
+}
+
+int cf_fixada(const char *pinId) {
+  if (!pinId || !*pinId) return 0;
+  pthread_mutex_lock(&cfTrava);
+  cfGarantir();
+  int legado = cfVersao == 1;
+  int fixada = !legado && cfIndice(pinId) >= 0;
+  pthread_mutex_unlock(&cfTrava);
+  return legado ? cfSobColecoes(cfFixadaLegada, (void *)pinId) : fixada;
 }
 
 int cf_fixada_pasta(const ColFolder *pasta) {
@@ -334,7 +612,11 @@ static int cfAlternarTrancado(void *contexto) {
   CfEstado antes;
   cfSalvarEstado(&antes);
   int p = perfis_ativo();
-  if (!cfCarregar(p)) goto falha;
+  if ((fil_perfil_trancado && !fil_perfil_trancado(p)) || !cfCarregar(p)) return 0;
+  if (cfVersao == 1) {
+    if (!cfMigrarTrancado(p, cfTemKitDisco(p), NULL, -1) || cfVersao == 1) return 0;
+    cfSalvarEstado(&antes);
+  }
   if (cf_pasta_de_kit(pasta)) {
     char nome[48];
     size_t tam;
@@ -354,7 +636,7 @@ static int cfAlternarTrancado(void *contexto) {
     if (cfN == CF_MAX) goto falha;
     snprintf(cfFixas[cfN].id, sizeof cfFixas[cfN].id, "%s", op->pinId);
     snprintf(cfFixas[cfN].titulo, sizeof cfFixas[cfN].titulo, "%s", pasta->title);
-    cfN++;
+    cfFixas[cfN++].legado = 0;
   }
   if (!cfGravar()) goto falha;
   cfRev++;
@@ -365,10 +647,19 @@ falha:
   return 0;
 }
 
+static int cfAlternarComFileiras(void *contexto) {
+  return cf_lote_executar(cfAlternarTrancado, contexto);
+}
+
+static int cfAlternarComColecoes(void *contexto) {
+  CfAlternancia *op = contexto;
+  if (!cf_pin_id_pasta(op->pasta, op->pinId, sizeof op->pinId)) return 0;
+  return fil_lote_executar ? fil_lote_executar(cfAlternarComFileiras, contexto) : cfAlternarComFileiras(contexto);
+}
+
 int cf_alternar(const ColFolder *pasta) {
   CfAlternancia op = { .pasta = pasta };
-  if (!cf_pin_id_pasta(pasta, op.pinId, sizeof op.pinId)) return 0;
-  if (!cf_lote_executar(cfAlternarTrancado, &op)) return 0;
+  if (!cfSobColecoes(cfAlternarComColecoes, &op)) return 0;
   int ligar = op.ligar;
   if (ligar) {
     char chave[sizeof CF_PREFIXO - 1 + CF_ID_MAX];
@@ -404,18 +695,37 @@ static CfFixa cfCopiar(int i) {
   return fixa;
 }
 
-int cf_id(int i, char *dst, unsigned tam) {
-  CfFixa fixa = cfCopiar(i);
-  if (!dst || !tam || !fixa.id[0]) {
-    if (dst && tam) dst[0] = 0;
-    return 0;
-  }
-  snprintf(dst, tam, "%s", fixa.id);
-  return 1;
+typedef struct {
+  const CfFixa *fixa;
+  char *dst;
+  unsigned tam;
+} CfResolucao;
+
+static int cfResolverLegado(void *contexto) {
+  const CfResolucao *r = contexto;
+  int ehKit;
+  return cfClassificarLegado(r->fixa, -1, &ehKit) && cfPinId(r->fixa->id, ehKit, r->dst, r->tam);
 }
 
-const ColFolder *cf_buscar_pasta(const char *pinId) {
-  if (!pinId || !pinId[0]) return NULL;
+static int cfResolverId(const CfFixa *fixa, char *dst, unsigned tam) {
+  if (!dst || !tam) return 0;
+  dst[0] = 0;
+  if (!fixa->id[0]) return 0;
+  if (!fixa->legado) {
+    snprintf(dst, tam, "%s", fixa->id);
+    return 1;
+  }
+  CfResolucao r = { fixa, dst, tam };
+  return cfSobColecoes(cfResolverLegado, &r);
+}
+
+int cf_id(int i, char *dst, unsigned tam) {
+  CfFixa fixa = cfCopiar(i);
+  return cfResolverId(&fixa, dst, tam);
+}
+
+const ColFolder *cf_buscar_pasta_qualificada(const char *pinId) {
+  if (!pinId || !*pinId) return NULL;
   const char *id;
   int ehKit;
   cf_decodificar_pin_id(pinId, &id, &ehKit);
@@ -426,14 +736,29 @@ const ColFolder *cf_buscar_pasta(const char *pinId) {
   return NULL;
 }
 
+const ColFolder *cf_buscar_pasta(const char *pinId) {
+  if (!pinId || !*pinId) return NULL;
+  CfFixa fixa = {0};
+  pthread_mutex_lock(&cfTrava);
+  if (cfGarantir() && cfVersao == 1) {
+    int i = cfIndice(pinId);
+    if (i >= 0) fixa = cfFixas[i];
+  }
+  pthread_mutex_unlock(&cfTrava);
+  if (!fixa.id[0]) return cf_buscar_pasta_qualificada(pinId);
+  char canonico[CF_ID_MAX];
+  return cfResolverId(&fixa, canonico, sizeof canonico) ? cf_buscar_pasta_qualificada(canonico) : NULL;
+}
+
 const ColFolder *cf_pasta(int i) {
-  CfFixa fixa = cfCopiar(i);
-  return cf_buscar_pasta(fixa.id);
+  char pinId[CF_ID_MAX];
+  return cf_id(i, pinId, sizeof pinId) ? cf_buscar_pasta_qualificada(pinId) : NULL;
 }
 
 void cf_titulo(int i, char *dst, unsigned tam) {
   CfFixa fixa = cfCopiar(i);
-  const ColFolder *f = cf_buscar_pasta(fixa.id);
+  char pinId[CF_ID_MAX];
+  const ColFolder *f = cfResolverId(&fixa, pinId, sizeof pinId) ? cf_buscar_pasta_qualificada(pinId) : NULL;
   snprintf(dst, tam, "%s", f ? f->title : fixa.titulo);
 }
 
@@ -472,7 +797,7 @@ int cf_itens(const ColFolder *pasta, int *indicesCat, int max) {
 void cf_definir_perfil(int p) {
   pthread_mutex_lock(&cfTrava);
   if (p != cfPerfil) {
-    if (!cfCarregar(p)) { cfPerfil = -1; cfN = 0; }
+    if (!cfCarregar(p)) { cfPerfil = -1; cfN = 0; cfVersao = 2; }
     cfRev++;
   }
   pthread_mutex_unlock(&cfTrava);
@@ -482,6 +807,7 @@ void cf_esquecer(void) {
   pthread_mutex_lock(&cfTrava);
   cfN = 0;
   cfPerfil = perfis_ativo();
+  cfVersao = 2;
   cfRev++;
   char nome[64];
   for (int p = 1; p <= 16; p++) {

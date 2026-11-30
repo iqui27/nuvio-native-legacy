@@ -22,10 +22,18 @@ int cf_pasta_de_kit(const ColFolder *pasta);
 int cf_pin_id_pasta(const ColFolder *pasta, char *dst, size_t tam);
 int cf_chave_pasta(const ColFolder *pasta, char *dst, size_t tam);
 void cf_decodificar_pin_id(const char *pinId, const char **idOut, int *ehKitOut);
+// Na leitura legada, um ID cru presente no arquivo tem precedencia.
 const ColFolder *cf_buscar_pasta(const char *pinId);
+// Chaves produzidas por cf_id() e cf_pin_id_pasta() ja tem origem explicita.
+const ColFolder *cf_buscar_pasta_qualificada(const char *pinId);
 // Executa a reconciliacao sob cfTrava -> trava de dados, apos a de fileiras.
 int cf_lote_executar(int (*fn)(void *), void *contexto);
-// Chamado sob as travas acima. Preserva a memoria se a persistencia falhar.
+int cf_precisa_migrar(void);
+// temKitDisco < 0 consulta o arquivo do perfil sob a trava de dados.
+int cf_migrar_legado(int temKitDisco);
+// Sob as travas de colecoes, fileiras, fixacoes e dados, com o kit anterior do disco.
+int cf_migrar_legado_no_lote(int perfil, int temKitDisco, const ColFolder *pastasKit, int nPastasKit);
+// Chamado apos a migracao sob as mesmas travas. Preserva a memoria se falhar.
 int cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
                             const char *const *depois, int n, int gravarSempre,
                             DadosPersistir persistir, void *contexto);

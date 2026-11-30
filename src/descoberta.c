@@ -1676,6 +1676,8 @@ static int lerCatalogoHome(const char *base, const char *tipo, const char *id,
 // As fixadas moram em homefil.c. Quem liga a descoberta sem homefil.c (os
 // fixtures da montagem) fica com "nenhuma fixada", o comportamento de antes;
 // no app homefil.c entra e estes fracos nao valem (mesma regra de catalogo.c).
+__attribute__((weak)) int cf_precisa_migrar(void) { return 0; }
+__attribute__((weak)) int cf_migrar_legado(int temKitDisco) { (void)temKitDisco; return 0; }
 __attribute__((weak)) int cf_n(void) { return 0; }
 __attribute__((weak)) int cf_id(int i, char *dst, unsigned tam) { (void)i; if (dst && tam) dst[0] = 0; return 0; }
 __attribute__((weak)) int cf_fixada(const char *pastaId) { (void)pastaId; return 0; }
@@ -5735,6 +5737,7 @@ static void *montar(void *u) {
       // A pasta vai COPIADA sob a trava antes da rede; troca
       // de perfil no meio condena a volta (CONDENADA) e nada disto publica.
       // Fileira escondida pela pessoa nao faz pedido nenhum.
+      if (cf_precisa_migrar()) cf_migrar_legado(-1);
       { int ncf = cf_n(), nMortas = 0;
         static ColSource fontesCopia[COL_SOURCE_MAX];
         static CatItem uni[DESC_ITENS_POR_FILEIRA];
@@ -6320,6 +6323,7 @@ int desc_catalogos_fora(void) { return catalogosFora; }
 // da ordem, senao a uniao as jogaria para o fim como chaves desconhecidas.
 void desc_remontar_fileiras(void) {
   if (!nv_perfil_sessao_atual(montagemSessao)) return;
+  if (cf_precisa_migrar()) cf_migrar_legado(-1);
   static CatFileira saidaFil[CAT_FIL_MAX];
   const char *chaves[CAT_FIL_MAX];
   int idxCat[CAT_FIL_MAX], ordem[CAT_FIL_MAX], antes[CAT_FIL_MAX];

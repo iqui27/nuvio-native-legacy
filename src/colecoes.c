@@ -274,6 +274,23 @@ const ColFolder *col_folder(int i) {
   pthread_mutex_unlock(&colTrava);
   return &PASTA(i);
 }
+int col_lote_executar(int (*fn)(void *), void *contexto) {
+  pthread_mutex_lock(&colTrava);
+  int ok = fn(contexto);
+  pthread_mutex_unlock(&colTrava);
+  return ok;
+}
+
+void col_pastas_fixacao_trancado(const char *id, const ColFolder **conta, const ColFolder **kit) {
+  *conta = *kit = NULL;
+  for (int i = 0; i < count && (!*conta || !*kit); i++) {
+    const ColFolder *p = &PASTA(i);
+    if (strcmp(p->id, id)) continue;
+    if (!p->extra && !*conta) *conta = p;
+    if (p->extra && !*kit) *kit = p;
+  }
+}
+
 // deKit < 0 mantem a busca por ID de col_copiar_pasta().
 static int copiarPasta(const char *id, int deKit, ColFolder *dst, ColSource *fontes) {
   int ok = 0;

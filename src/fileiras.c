@@ -326,10 +326,9 @@ static int limita(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v
 // dados_gravar ja e atomica (temporario + rename), ja pega a trava e ja marca a
 // sujeira. Montar o texto e entrega-lo pronto e menos codigo do que estava aqui.
 static char *serializar(void) {
-  // 64 linhas de ate ~310 bytes (chave 192 + titulo 96 + quatro numeros), mais
-  // o cabecalho. Alocado e nao na pilha: sao ~20 KB e esta funcao roda no fio
-  // do desenho.
-  size_t cap = 128 + 64 + (size_t)FIL_MAX * (3 * FIL_CHAVE + FIL_TITULO + 80);
+  // Uma linha principal e ate seis registros opcionais por chave, mais o
+  // cabecalho com a fonte do destaque e o dono da ordem automatica.
+  size_t cap = FIL_CHAVE + 256 + (size_t)nLinhas * (7 * FIL_CHAVE + FIL_TITULO + 128);
   char *txt = malloc(cap);
   size_t k;
   int i;
@@ -1046,14 +1045,37 @@ int fil_lote_executar(int (*fn)(void *), void *contexto) {
   return ok;
 }
 
-int fil_reconciliar_prefixos(const FilRemapeamento *mapas, int n, int preservarKit, int gravarSempre,
-                             DadosPersistir persistir, void *contexto) {
+int fil_perfil_trancado(int p) {
+  return p == perfil || (p == 1 && !perfil);
+}
+
+static int renomearChaves(const FilRemapeamento *mapa) {
+  int mudou = 0;
+  for (int k = 0; k < mapa->n; k++) {
+    const char *antes = mapa->antes[k], *depois = mapa->depois[k];
+    if (!strcmp(antes, depois) || strlen(depois) >= FIL_CHAVE || achar(depois) >= 0) continue;
+    int i = achar(antes);
+    if (i >= 0) {
+      snprintf(linhas[i].chave, sizeof linhas[i].chave, "%s", depois);
+      mudou = 1;
+    }
+    if (!strcmp(heroFonte, antes)) {
+      snprintf(heroFonte, sizeof heroFonte, "%s", depois);
+      mudou = 1;
+    }
+  }
+  return mudou;
+}
+
+static int editarLote(const FilRemapeamento *mapas, int n, int preservarKit, int gravarSempre,
+                      DadosPersistir persistir, void *contexto) {
   FilSnapshot *antes = salvarEstado();
   if (!antes) return 0;
   int ok = 0;
   if (recarregarMesclando(antes, preservarKit)) {
     int mudou = gravarSempre;
-    for (int i = 0; i < n; i++) mudou |= reconciliarPrefixo(&mapas[i]);
+    for (int i = 0; i < n; i++)
+      mudou |= mapas[i].prefixo ? reconciliarPrefixo(&mapas[i]) : renomearChaves(&mapas[i]);
     char *txt = mudou ? serializar() : NULL;
     DadosGravacao gravacao = { arquivoDoPerfil(), txt };
     ok = (!mudou || txt) && persistir(contexto, txt ? &gravacao : NULL);
@@ -1067,6 +1089,17 @@ int fil_reconciliar_prefixos(const FilRemapeamento *mapas, int n, int preservarK
   if (!ok) restaurarEstado(antes);
   free(antes);
   return ok;
+}
+
+int fil_reconciliar_prefixos(const FilRemapeamento *mapas, int n, int preservarKit, int gravarSempre,
+                             DadosPersistir persistir, void *contexto) {
+  return editarLote(mapas, n, preservarKit, gravarSempre, persistir, contexto);
+}
+
+int fil_renomear_chaves(const char *const *antes, const char *const *depois, int n,
+                        DadosPersistir persistir, void *contexto) {
+  const FilRemapeamento mapa = { NULL, antes, depois, n };
+  return editarLote(&mapa, 1, 1, 0, persistir, contexto);
 }
 
 // PODA DE FANTASMAS. Um addon removido da conta deixa os catalogos dele na

@@ -60,3 +60,9 @@ char *dados_ler_estado(const char *nome, DadosLerEstado *estado) {
 int dados_lote_executar(int (*fn)(void *), void *contexto) {
   return fn ? fn(contexto) : 0;
 }
+
+__attribute__((weak)) int dados_gravar_lote(const DadosGravacao *gravacoes, int n) {
+  for (int i = 0; i < n; i++)
+    if (!dados_gravar(gravacoes[i].nome, gravacoes[i].conteudo)) return 0;
+  return 1;
+}

@@ -1087,7 +1087,7 @@ static void aplicar(void) {
       montar(); return;
     }
     if (acao == OP_F_FIXAR) {
-      const ColFolder *pf = cf_buscar_pasta(filPastaId);
+      const ColFolder *pf = cf_buscar_pasta_qualificada(filPastaId);
       if (pf) cf_alternar(pf);
       filAlterou = 1;
       // Tirar da Home some com a fileira fixada; nada mais a fazer aqui.

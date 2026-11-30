@@ -268,11 +268,15 @@ typedef struct {
 
 // A trava de fileiras vem antes da de fixacoes e da de dados.
 int fil_lote_executar(int (*fn)(void *), void *contexto);
+int fil_perfil_trancado(int perfil);
 void fil_kit_carregado(int perfil, const char *json, size_t tam);
 // Comparacao e reconciliacao sob as travas do lote. Registros sem par saem.
 int fil_kit_corresponde(int perfil, const char *json, size_t tam);
 int fil_reconciliar_prefixos(const FilRemapeamento *mapas, int n, int preservarKit, int gravarSempre,
                              DadosPersistir persistir, void *contexto);
+// Renomeia no lugar sob as mesmas travas, preservando a linha de destino se existir.
+int fil_renomear_chaves(const char *const *antes, const char *const *depois, int n,
+                        DadosPersistir persistir, void *contexto);
 // Ligada alem do limite que NAO foi posta na fila pela pessoa vira "fora".
 // Chamar ao abrir a folha. Ver a definicao para a protecao da vaga garantida.
 void fil_normalizar(void);

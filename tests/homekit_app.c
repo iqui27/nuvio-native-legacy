@@ -607,7 +607,7 @@ static void falhaAoAlternarFixacao(void) {
   assert(cf_revisao() == revisao);
   assert(rmdir(tmp) == 0);
   char *txt = dados_ler("colfixada.txt");
-  assert(txt && !strcmp(txt, "comum\tComum\n"));
+  assert(txt && !strcmp(txt, "#cf2\ncomum\tComum\n"));
   free(txt);
   puts("homekit_app: falha ao alternar fixacao preserva memoria e disco");
 }
@@ -639,13 +639,15 @@ static void alterarPerfilConcorrente(const char *caso) {
   if (!strcmp(caso, "perfil-lote-fixadas-bloqueadas")) {
     int fixou = cf_alternar(&outro);
     int ocultou = ov_alternar("durante");
-    recusou = !fixou && ocultou;
+    // Ocultavistos agora participa do mesmo diario que renomeia as chaves.
+    recusou = !fixou && !ocultou;
   }
   if (!strcmp(caso, "perfil-lote-fileiras")) fil_definir_limite(2);
   if (!strcmp(caso, "perfil-lote-kit"))
     recusou = homekit_aplicar_json(kit) == HK_ERR_SALVAR;
   raise(SIGSTOP);
   if (!strcmp(caso, "perfil-lote-fixadas")) assert(cf_alternar(&outro));
+  if (!strcmp(caso, "perfil-lote-fixadas-bloqueadas")) assert(ov_alternar("durante"));
   if (!strcmp(caso, "perfil-lote-fileiras")) {
     assert(fil_limite_gravado() == FIL_LIMITE_PADRAO);
     fil_registrar("last_added", "Recente", "", "", -1);
@@ -809,9 +811,19 @@ static void importarComFalhaAposCommit(int unico) {
   if (!unico) prepararGravacao();
   loteEioEsperado = unico ? 1 : 3;
   interromperEm = FALHA_SYNC_COMMIT;
-  HkResultado resultado = homekit_aplicar_json(novo);
+  homekit_importar(urlPedido);
+  pthread_mutex_lock(&trava);
+  liberarDownload = 1;
+  pthread_cond_signal(&sinal);
+  pthread_mutex_unlock(&trava);
+  for (int i = 0; i < 5000 && homekit_baixando(); i++) {
+    homekit_passo();
+    usleep(1000);
+  }
   interromperEm = falharSync = 0;
-  assert(falhouSync && resultado == HK_OK);
+  char aviso[200];
+  assert(falhouSync && !homekit_baixando() && !homekit_estado_texto());
+  assert(homekit_consumir_aviso(aviso, sizeof aviso) && strstr(aviso, "Kit de Home aplicado:"));
   assert(homekit_tem() && col_n() == 3);
   assert(col_folder(0)->sources[0].traktLista == 2);
   assert(existeNoPerfil(arquivo));
@@ -983,6 +995,157 @@ static void escaparPrefixoConta(void) {
   cf_decodificar_pin_id(pinId, &rawId, &ehKit);
   assert(!ehKit && !strcmp(rawId, "conta:teste"));
   assert(!cf_alternar(cf_pasta(1)) && cf_n() == 1 && cf_fixada("teste"));
+}
+
+static const char fixacoesLegadas[] = "kit_favoritos\tFavoritos\nkit_0_0\tConta Zero\n"
+    "conta:teste\tConta Teste\n#cf2\tMarcador\n";
+static const char fixacoesMigradas[] = "#cf2\nconta:kit_favoritos\tFavoritos\nconta:kit_0_0\tConta Zero\n"
+    "conta:conta:teste\tConta Teste\nconta:#cf2\tMarcador\n";
+static const char fileirasLegadas[] = "limite 9\nordem 1\nhero colpin_kit_0_0\n"
+    "linha colpin_conta:teste\t1\t0\t0\t0\tConta Teste\n"
+    "linha colpin_kit_0_0\t0\t0\t0\t0\tConta Zero\n"
+    "linha colpin_kit_favoritos\t1\t0\t0\t0\tFavoritos\n"
+    "visibilidade colpin_conta:teste\nvisibilidade colpin_kit_0_0\nvisibilidade colpin_kit_favoritos\n"
+    "addvence colpin_kit_0_0\nnova colpin_kit_0_0\nservidor 1 1 colpin_kit_0_0\n"
+    "ordemfileira colpin_kit_0_0 1\npalco colpin_kit_0_0 1\n";
+static const char vistosLegados[] = "colpin_kit_0_0\nlast_added\ncolpin_conta:teste\ncolpin_kit_favoritos\n";
+static const char vistosMigrados[] = "colpin_conta:kit_0_0\nlast_added\ncolpin_conta:conta:teste\ncolpin_conta:kit_favoritos\n";
+
+static void verificarTexto(const char *nome, const char *esperado) {
+  char *txt = dados_ler(nome);
+  assert(txt && !strcmp(txt, esperado));
+  free(txt);
+}
+
+static void prepararFixacoesLegadas(void) {
+  assert(dados_gravar("colfixada.txt", fixacoesLegadas));
+  assert(dados_gravar("fileirasui-p1.txt", fileirasLegadas));
+  assert(dados_gravar("ocultavistos.txt", vistosLegados));
+  assert(col_definir_json("[" GRUPO("conta", "Conta",
+      PASTA("kit_favoritos", "Favoritos", "1") "," PASTA("kit_0_0", "Conta Zero", "2") ","
+      PASTA("conta:teste", "Conta Teste", "3") "," PASTA("teste", "Teste", "4") ","
+      PASTA("#cf2", "Marcador", "5")) "]") == 5);
+}
+
+static void verificarPastasLegadasDaConta(void) {
+  const char *const ids[] = { "kit_favoritos", "kit_0_0", "conta:teste", "#cf2" };
+  const char *const pins[] = { "conta:kit_favoritos", "conta:kit_0_0", "conta:conta:teste", "conta:#cf2" };
+  assert(cf_n() == 4);
+  for (int i = 0; i < 4; i++) {
+    char pin[CF_ID_MAX], titulo[128];
+    const ColFolder *pasta = cf_pasta(i);
+    assert(pasta && !pasta->extra && !strcmp(pasta->id, ids[i]));
+    assert(cf_fixada_pasta(pasta) && cf_buscar_pasta_qualificada(pins[i]) == pasta);
+    assert(cf_id(i, pin, sizeof pin) && !strcmp(pin, pins[i]));
+    cf_titulo(i, titulo, sizeof titulo);
+    assert(!strcmp(titulo, pasta->title));
+  }
+  assert(!cf_fixada_pasta(cf_buscar_pasta("teste")));
+}
+
+static void verificarFileirasMigradas(void) {
+  const char *teste = "colpin_conta:conta:teste", *zero = "colpin_conta:kit_0_0";
+  const char *favoritos = "colpin_conta:kit_favoritos";
+  int i = homefil_indice(teste), j = homefil_indice(zero), k = homefil_indice(favoritos);
+  assert(i >= 0 && i + 1 == j && j + 1 == k);
+  assert(fil_oculta(teste) && !fil_oculta(zero) && fil_oculta(favoritos));
+  assert(homefil_indice("colpin_kit_0_0") < 0 && homefil_indice("colpin_conta:teste") < 0);
+  assert(!strcmp(fil_hero_fonte(), zero));
+  char *txt = dados_ler("fileirasui-p1.txt");
+  assert(txt && strstr(txt, "\nordem 1\n") &&
+      strstr(txt, "\nvisibilidade colpin_conta:kit_favoritos\n") &&
+      strstr(txt, "\nvisibilidade colpin_conta:conta:teste\n") &&
+      strstr(txt, "\nvisibilidade colpin_conta:kit_0_0\n") &&
+      strstr(txt, "\naddvence colpin_conta:kit_0_0\n") && strstr(txt, "\nnova colpin_conta:kit_0_0\n") &&
+      strstr(txt, "\nservidor 1 1 colpin_conta:kit_0_0\n") &&
+      strstr(txt, "\nordemfileira colpin_conta:kit_0_0 1\n") && strstr(txt, "\npalco colpin_conta:kit_0_0 1\n"));
+  free(txt);
+  verificarTexto("ocultavistos.txt", vistosMigrados);
+  assert(ov_ativa(teste) && ov_ativa(zero) && ov_ativa(favoritos) && !ov_ativa("colpin_kit_0_0"));
+}
+
+static void migrarFixacoesLegadas(int instalarPrimeiro) {
+  prepararFixacoesLegadas();
+  if (instalarPrimeiro) {
+    assert(homekit_aplicar_json(kit) == HK_OK);
+  } else {
+    fil_definir_perfil(2);
+    cf_definir_perfil(2);
+    fil_definir_perfil(1);
+    cf_definir_perfil(1);
+    verificarPastasLegadasDaConta();
+    assert(cf_buscar_pasta("conta:teste") == cf_pasta(2));
+    assert(!strcmp(cf_buscar_pasta_qualificada("conta:teste")->id, "teste"));
+    verificarTexto("colfixada.txt", fixacoesLegadas);
+    recarregarPerfil();
+  }
+  verificarTexto("colfixada.txt", fixacoesMigradas);
+  verificarPastasLegadasDaConta();
+  verificarFileirasMigradas();
+  if (!instalarPrimeiro) assert(homekit_aplicar_json(kit) == HK_OK);
+  verificarPastasLegadasDaConta();
+  verificarFileirasMigradas();
+  assert(homekit_aplicar_json(novo) == HK_OK);
+  verificarPastasLegadasDaConta();
+  verificarFileirasMigradas();
+  assert(homekit_remover());
+  recarregarPerfil();
+  verificarPastasLegadasDaConta();
+  verificarFileirasMigradas();
+  assert(!cf_alternar(cf_pasta(2)) && cf_n() == 3 && !cf_fixada("conta:conta:teste"));
+  recarregarPerfil();
+  assert(cf_n() == 3 && !cf_fixada_pasta(cf_buscar_pasta("conta:conta:teste")));
+}
+
+static void migrarColisaoLegada(const char *tituloConta, const char *tituloSalvo, int esperaKit) {
+  char conta[512], legado[128], esperado[128];
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  snprintf(conta, sizeof conta, "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "%s", "2")) "]", tituloConta);
+  assert(col_definir_json(conta) >= 1);
+  snprintf(legado, sizeof legado, "\n\r\nkit_0_0\t%s\n", tituloSalvo);
+  assert(dados_gravar("colfixada.txt", legado));
+  recarregarPerfil();
+  const char *pin = esperaKit ? "kit_0_0" : "conta:kit_0_0";
+  snprintf(esperado, sizeof esperado, "#cf2\n%s\t%s\n", pin, tituloSalvo);
+  verificarTexto("colfixada.txt", esperado);
+  assert(cf_n() == 1 && cf_fixada(pin) && !cf_fixada(esperaKit ? "conta:kit_0_0" : "kit_0_0"));
+  const ColFolder *pasta = cf_pasta(0);
+  assert(pasta && pasta->extra == esperaKit);
+}
+
+static void aguardarOrigemLegada(void) {
+  assert(dados_gravar(arquivo, kit));
+  const char *legado = "kit_77_0\tIndefinida\nkit_favoritos\tFavoritos\n";
+  assert(dados_gravar("colfixada.txt", legado));
+  recarregarPerfil();
+  assert(homekit_tem() && cf_precisa_migrar() && cf_n() == 2);
+  assert(!cf_pasta(0) && !cf_pasta(1));
+  char id[CF_ID_MAX];
+  assert(!cf_id(0, id, sizeof id) && cf_id(1, id, sizeof id) && !strcmp(id, "conta:kit_favoritos"));
+  verificarTexto("colfixada.txt", legado);
+  // Na troca de kit, uma chave sintetica sem pasta da conta e do kit anterior.
+  assert(homekit_aplicar_json(novo) == HK_OK);
+  assert(cf_n() == 1);
+  verificarTexto("colfixada.txt", "#cf2\nconta:kit_favoritos\tFavoritos\n");
+}
+
+static void migrarComFalha(void) {
+  char tmp[600];
+  prepararFixacoesLegadas();
+  assert(ov_ativa("colpin_kit_0_0"));
+  assert(dados_caminho(tmp, sizeof tmp, "ocultavistos.txt.kit-bak"));
+  assert(mkdir(tmp, 0700) == 0);
+  recarregarPerfil();
+  verificarPastasLegadasDaConta();
+  assert(fil_oculta("colpin_kit_favoritos") && !fil_oculta("colpin_conta:kit_favoritos"));
+  assert(ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_conta:kit_0_0"));
+  verificarTexto("colfixada.txt", fixacoesLegadas);
+  verificarTexto("fileirasui-p1.txt", fileirasLegadas);
+  verificarTexto("ocultavistos.txt", vistosLegados);
+  assert(rmdir(tmp) == 0);
+  // O primeiro gesto deve migrar e desafixar a entrada existente.
+  assert(!cf_alternar(cf_pasta(2)) && cf_n() == 3);
+  verificarFileirasMigradas();
 }
 
 static pid_t pausarImportacao(void) {
@@ -1525,6 +1688,13 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "fixar-pasta-da-conta")) fixarPastaDaConta();
   else if (argc == 2 && !strcmp(argv[1], "fixar-pastas-com-mesmo-id")) fixarPastasComMesmoId();
   else if (argc == 2 && !strcmp(argv[1], "escapar-prefixo-conta")) escaparPrefixoConta();
+  else if (argc == 2 && !strcmp(argv[1], "migrar-fixacoes")) migrarFixacoesLegadas(0);
+  else if (argc == 2 && !strcmp(argv[1], "migrar-primeiro-kit")) migrarFixacoesLegadas(1);
+  else if (argc == 2 && !strcmp(argv[1], "migrar-colisao-kit")) migrarColisaoLegada("Conta Zero", "Uma", 1);
+  else if (argc == 2 && !strcmp(argv[1], "migrar-colisao-conta")) migrarColisaoLegada("Conta Zero", "Conta Zero", 0);
+  else if (argc == 2 && !strcmp(argv[1], "migrar-colisao-empate")) migrarColisaoLegada("Uma", "Uma", 0);
+  else if (argc == 2 && !strcmp(argv[1], "migrar-falha")) migrarComFalha();
+  else if (argc == 2 && !strcmp(argv[1], "migrar-origem-pendente")) aguardarOrigemLegada();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-inicio")) limparTemporarioOrfao(1);
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-gravacao")) limparTemporarioOrfao(0);
