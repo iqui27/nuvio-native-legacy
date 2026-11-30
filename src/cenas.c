@@ -123,7 +123,7 @@ void cenas_tecla(void) {
   char tempo[16], aviso[160], texto[MARCACENA_TEXTO_MAX + 1];
   MarcaCena m;
   int t = 0, e = 0;
-  double pos = player_posicao_seg(), dur = 0.0;
+  double pos = player_posicao_filme_seg(), dur = 0.0;
   Uint32 agora = SDL_GetTicks();
   if (!ajustes_marcar_cena() || !ci || !ci->imdb[0] || strlen(ci->imdb) >= sizeof m.id || !(pos >= 0.0)) return;
   memset(&m, 0, sizeof m);

@@ -3466,6 +3466,13 @@ static int barraFilme(double *off, double *tot) {
 }
 static float barraMin(void) { double o, t; return barraFilme(&o, &t) ? (float)-o : 0.0f; }
 static float barraMax(void) { double o, t; return barraFilme(&o, &t) ? (float)(t - o) : duracaoSeg; }
+// Posicao no FILME INTEIRO: numa sessao de partes posSeg e do arquivo que
+// toca; fora dela e a propria posSeg. As marcas de cena de filme vivem nesse
+// eixo — gravar o tempo da parte faz marcas de partes diferentes colidirem.
+double player_posicao_filme_seg(void) {
+  double off, tot;
+  return barraFilme(&off, &tot) ? off + posSeg : posSeg;
+}
 // O alvo do avanco caiu em OUTRA parte: o app troca de arquivo (vigiarPartes,
 // player_pediu_salto_parte) e a parte que toca nao busca. 1 = pedido feito.
 static int pedSaltoK = -1;
@@ -5785,12 +5792,14 @@ static int cenasMarcasBarra(float *out, int max, double off, double tot, int *to
   if (perto) {
     const CatItem *c = item();
     *perto = (!ehCanal() && c && c->imdb[0])
-           ? cenas_tem_perto(c->imdb, epE > 0 ? epT : 0, epE > 0 ? epE : 0, (int)posSeg)
+           ? cenas_tem_perto(c->imdb, epE > 0 ? epT : 0, epE > 0 ? epE : 0, (int)(off + posSeg))
            : 0;
   }
   if (!out || max <= 0 || tot <= 0.5) return 0;
+  // `off` e a origem da barra no eixo da marca: marcas guardam o segundo do
+  // filme inteiro; a barra da parte comeca em bOff e a do filme em 0.
   for (int i = 0; i < n && nm < max; i++) {
-    float f = (float)((off + (double)m[i].seg) / tot);
+    float f = (float)(((double)m[i].seg - off) / tot);
     if (f > 0.0f && f < 1.0f) out[nm++] = f;
   }
   return nm;
@@ -5816,11 +5825,36 @@ static void cenasPular(const MarcaCena *m) {
   char t[16];
   if (!m) return;
   alvo = (double)m->seg;
-  if (duracaoSeg > 1.0f && alvo >= (double)duracaoSeg) alvo = (double)duracaoSeg - 1.0;
-  if (alvo < 0.0) alvo = 0.0;
   cenasAberto = 0;
   pausao_dispensar();
   if (scrubbing) terminarSalto();
+  // Filme em partes: o segundo gravado e do FILME inteiro. Uma marca de outra
+  // parte pede a troca de arquivo do mesmo jeito que o avanco na barra
+  // (vigiarPartes no app consome player_pediu_salto_parte); na parte que toca,
+  // o alvo volta a ser relativo ao arquivo.
+  if (comVideo) {
+    double off, tot;
+    if (barraFilme(&off, &tot)) {
+      int k = -1;
+      double p = 0.0;
+      if (partes_barra_achar(alvo, duracaoSeg, &k, &p)) {
+        if (k != partes_sessao_indice()) {
+          pedSaltoK = k; pedSaltoPos = p;
+          posSeg = posVis = anim_clamp((float)(alvo - off), 0.0f, duracaoSeg);
+          posVisV = 0.0f; posVisSolto = 0;
+          marcacena_tempo(m->seg, t, sizeof t);
+          snprintf(toastTexto, sizeof toastTexto, "%s · %s", i18n("Ir para"), t);
+          snprintf(toastIcone, sizeof toastIcone, "pl_star-f");
+          toastCor = 0;
+          toastAte = SDL_GetTicks() + 2200u;
+          return;
+        }
+        alvo = p;
+      }
+    }
+  }
+  if (duracaoSeg > 1.0f && alvo >= (double)duracaoSeg) alvo = (double)duracaoSeg - 1.0;
+  if (alvo < 0.0) alvo = 0.0;
   recuarAutomatico(de, alvo);
   posSeg = posVis = posVisV = (float)alvo;
   posVisSolto = 0;
@@ -9287,7 +9321,9 @@ void player_desenhar(Uint32 agora) {
     cena.pos = posSeg; cena.dur = ehCanal() ? 0.0f : duracaoSeg;
     corFocoPlayer(&cena.fr, &cena.fg, &cena.fb);
     if (!ehCanal() && ajustes_marcar_cena()) {
-      nMarcas = cenasMarcasBarra(marcas, 16, 0.0, (double)duracaoSeg, &totalCenas, &perto);
+      double pOff = 0.0, pTot = 0.0;
+      int pFilme = barraFilme(&pOff, &pTot);
+      nMarcas = cenasMarcasBarra(marcas, 16, pFilme ? pOff : 0.0, (double)duracaoSeg, &totalCenas, &perto);
     }
     cena.temAviso = (toastAte > agora) || perdiAberto || nesteAberto || cenasAberto;
     cena.temPerdi = !ehCanal() && ajustes_perdi();
@@ -9883,7 +9919,7 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
     plrui_barra(bx, yBarra, bw, frac, bufFrac, barraFoco && !capFoco, caps, nCaps, a);
     { float marcas[16];
       int nMarcas = (!ehCanal() && ajustes_marcar_cena() && duracaoSeg > 0.0f)
-                  ? cenasMarcasBarra(marcas, 16, filme ? bOff : 0.0, filme ? bTot : duracaoSeg, NULL, NULL)
+                  ? cenasMarcasBarra(marcas, 16, 0.0, filme ? bTot : duracaoSeg, NULL, NULL)
                   : 0;
       if (nMarcas > 0) plrui_barra_marcas(bx, yBarra, bw, barraFoco && !capFoco, marcas, nMarcas, a);
 #if defined(NV_WEBOS) || defined(NV_HTTP_BUFFER_DIAG)
