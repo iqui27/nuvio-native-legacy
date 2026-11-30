@@ -2980,7 +2980,7 @@
   T("Digitar", "Escribir"),
   T("Digitar PIN do perfil", "Ingrese el PIN del perfil"),
   T("Digitar endereço", "Introducir dirección"),
-  T("Digitar na TV", "Enter on TV"),
+  T("Digitar na TV", "Introducir en el televisor"),
   T("Digitar no celular", "Type on phone"),
   T("Digitar o PIN abre o perfil de primeira (#551).", "Introducir el PIN abre el perfil al primer intento (#551)."),
   T("Digitar o PIN abre o perfil de primeira.", "Introducir el PIN abre el perfil al primer intento."),
