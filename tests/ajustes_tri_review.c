@@ -62,12 +62,11 @@ int main(int argc,char **argv) {
   assert(mkdtemp(dir));assert(setenv("NUVIO_DADOS",dir,1)==0);dados_iniciar(dir);
   snprintf(dirAjustes,sizeof dirAjustes,"%s",dir);
   assert(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)==0);IMG_Init(IMG_INIT_PNG);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);
-#ifdef __APPLE__
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,1);
+#if defined(__APPLE__) || defined(_WIN32)
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,1);
 #else
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,0);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,0);
 #endif
   SDL_Window *win=SDL_CreateWindow("Settings review",0,0,1920,1080,SDL_WINDOW_OPENGL|SDL_WINDOW_HIDDEN);
   assert(win && SDL_GL_CreateContext(win));glViewport(0,0,1920,1080);gfx_tamanho_alvo(1920,1080);

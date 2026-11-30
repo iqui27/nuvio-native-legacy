@@ -456,6 +456,7 @@ static void sessaoEncerrar(void) {
   s = atual; atual = NULL;
   geracao++;
   soltarVtt(); soltarProntos();
+  compart.valido = 0;
   estado = SEEKR_DESLIGADO; motivo = OSM_NENHUM;
   if (s) {
     s->fim = 1;

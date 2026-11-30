@@ -6,6 +6,7 @@
 #include "nv_tokens.h"
 #include "assperf.h"   // ass_novo_registrar: a chave do motor ASS mora aqui
 #include "assrender.h" // assrender_aplicar_invalidacao na troca do motor
+#include "modonoite.h"
 #include "pecatv.h"
 #ifdef NV_IOS
 #include "ios.h"
@@ -947,6 +948,7 @@ typedef enum {
   // ajudante na rede (ligado de fabrica; so age com o P2P ligado e sem endereco).
   // AJUDAR: este aparelho abre uma porta na rede local (DESLIGADO de fabrica).
   AJ_CASA_USAR, AJ_CASA_AJUDAR,
+  AJ_LEG1_FUNDO_OPAC, AJ_LEG1_ESPACO,
   AJ_SRV_GUIADO,
   AJ_N
 } OpcaoId;
@@ -1279,7 +1281,7 @@ static const char *V_AMPLIACAO_ALGO[] = { "Automático", "SGSR", "SGSR nítido",
 
 static const char *V_LEG_COR[] = { "Branco", "Amarelo", "Verde", "Azul", "Vermelho", "Preto" };
 static const char *V_LEG_COR_BORDA[] = { "Preto", "Branco", "Amarelo", "Verde", "Azul", "Vermelho" };
-static const char *V_LEG_FUNDO[] = { "Nenhum", "Escuro 25%", "Escuro 50%", "Escuro 75%", "Escuro 100%" };
+static const char *V_LEG_FUNDO[] = { "Nenhum", "Preto" };
 static const char *V_LEG_BORDA[] = { "Nenhuma", "Contorno", "Sombra" };
 static const char *V_LEG_OPAC[] = { LEG_OPAC_ROTULOS };
 static const char *V_LEG_POS[] = { "1", "2", "3", "4", "5", "6", "7", "8" };
@@ -2072,7 +2074,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Fonte da legenda", V_FONTE_UI, TXT_FAMILIA_N),
   ESC("Cor", V_LEG_COR, VIDEO_LEG_NCORES),
   ESC("Opacidade", V_LEG_OPAC, LEG_OPAC_N),
-  ESC("Fundo", V_LEG_FUNDO, 5),
+  ESC("Fundo", V_LEG_FUNDO, 2),
   ESC("Posição", V_LEG_POS, 8),
   ESC("Borda", V_LEG_BORDA, 3),
   NUM("Atraso", -LEG_ATRASO_MANUAL_MAX, LEG_ATRASO_MANUAL_MAX, 100, " ms"),
@@ -2245,6 +2247,8 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Sessão pelo celular"),
   ESC("Usar um ajudante Nuvio da rede", V_LIGA, 2),    // local: casaUsarLocal
   ESC("Ajudar outras TVs da rede", V_LIGA, 2),         // local: casaAjudarLocal
+  NUM("Opacidade do fundo", 0, 100, 5, "%"),           // player.txt: leg_fundo_opac
+  NUM("Espaçamento", VIDEO_LEG_ESPACO_MIN, VIDEO_LEG_ESPACO_MAX, 1, " px"), // player.txt: leg_espaco
   ACAO("Configurar um servidor"),
 };
 
@@ -2661,6 +2665,8 @@ static const char *CHAVE[] = {
   "-",
   "casaUsarLocal",
   "casaAjudarLocal",
+  "-legenda1FundoOpacidade",
+  "-legenda1Espaco",
   "-srvGuiado",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
@@ -3014,7 +3020,10 @@ static int ajFalhaDefinir(int op, int novo) {
   return ok;
 }
 // These rows are views of player.txt, not independent Settings values.
-static int ajLegendaPrincipal(int op) { return op >= AJ_LEG1_TAMANHO && op <= AJ_LEG1_COR_BORDA; }
+static int ajLegendaPrincipal(int op) {
+  return (op >= AJ_LEG1_TAMANHO && op <= AJ_LEG1_COR_BORDA) ||
+         op == AJ_LEG1_FUNDO_OPAC || op == AJ_LEG1_ESPACO;
+}
 static int ajLegendaSecundaria(int op) {
   return (op >= AJ_LEG2_POS && op <= AJ_LEG2_BORDA) || (op >= AJ_LEG2_FONTE && op <= AJ_LEG2_RESTAURAR);
 }
@@ -3049,8 +3058,10 @@ static int ajLegendaValor(int op) {
     case AJ_LEG1_FONTE: return ajFonteAtual(op);
     case AJ_LEG1_COR: return e->cor;
     case AJ_LEG1_OPACIDADE: return leg_opacidade_indice(e->opacidade);
-    case AJ_LEG1_FUNDO: return e->fundo;
+    case AJ_LEG1_FUNDO: return e->fundo ? 1 : 0;
+    case AJ_LEG1_FUNDO_OPAC: return video_leg_fundo_opacidade(e);
     case AJ_LEG1_POSICAO: return e->posicao;
+    case AJ_LEG1_ESPACO: return video_leg_espaco(e);
     case AJ_LEG1_BORDA: return e->borda;
     case AJ_LEG1_ATRASO: return e->atrasoMs;
     case AJ_LEG1_NEGRITO: return !e->negrito;
@@ -3059,6 +3070,8 @@ static int ajLegendaValor(int op) {
 }
 static void ajLegendaEspelhar(void) {
   for (int op = AJ_LEG1_TAMANHO; op <= AJ_LEG1_COR_BORDA; op++) valor[op] = ajLegendaValor(op);
+  valor[AJ_LEG1_FUNDO_OPAC] = ajLegendaValor(AJ_LEG1_FUNDO_OPAC);
+  valor[AJ_LEG1_ESPACO] = ajLegendaValor(AJ_LEG1_ESPACO);
 }
 static int ajLegendaDefinir(int op, int v) {
   player_leg_estilo_carregar();
@@ -3069,8 +3082,10 @@ static int ajLegendaDefinir(int op, int v) {
     case AJ_LEG1_FONTE: e.familia = v; break;
     case AJ_LEG1_COR: if (e.cor != v) tocou = PLR_LEG_COR; e.cor = v; break;
     case AJ_LEG1_OPACIDADE: e.opacidade = leg_opacidade_do_indice(v); break;
-    case AJ_LEG1_FUNDO: e.fundo = v; break;
+    case AJ_LEG1_FUNDO: e.fundo = v ? 1 : 0; tocou = PLR_LEG_FUNDO; break;
+    case AJ_LEG1_FUNDO_OPAC: e.fundoOpacidade = v; tocou = PLR_LEG_FUNDO; break;
     case AJ_LEG1_POSICAO: e.posicao = v; break;
+    case AJ_LEG1_ESPACO: e.espacamento = v; break;
     case AJ_LEG1_BORDA: e.borda = v; break;
     case AJ_LEG1_ATRASO: e.atrasoMs = v; break;
     case AJ_LEG1_NEGRITO: e.negrito = !v; break;
@@ -3080,6 +3095,13 @@ static int ajLegendaDefinir(int op, int v) {
   int ok = player_leg_estilo_definir(&e, tocou);
   if (ok) { ajLegendaEspelhar(); sync_proteger_ajustes_locais(); }
   return ok;
+}
+static void formatarAtrasoSeg(int ms, char *buf, size_t tam) {
+  if (!buf || !tam) return;
+  if (!ms) { snprintf(buf, tam, "0 s"); return; }
+  snprintf(buf, tam, "%+.2f s", ms / 1000.0f);
+  if (ajustes_idioma() == IDIOMA_PT || ajustes_idioma() == IDIOMA_PTPT)
+    for (char *p = buf; *p; p++) if (*p == '.') *p = ',';
 }
 
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
@@ -3345,6 +3367,7 @@ static int triRTL(void);
 static int uxTemPadrao(int op);
 static int uxDiferente(int op);
 static int uxDepOculta(int op);
+static int visivelSemMaisDep(int i, int depAlternavel);
 static int uxRequisito(int op);
 static void uxCancelar(void);
 static void triSegCancelar(void);
@@ -3957,6 +3980,9 @@ static int ajOpcaoDisponivel(int op) {
   if (op == AJ_FONTE_PRECARREGAR || op == AJ_TUNNELING || op == AJ_AFR || op == AJ_BARRAS_PRETAS) return 0;
 #endif
 #endif
+#if defined(NV_ANDROID) && !defined(AJUSTES_TESTE)
+  if (op == AJ_AFR && telefoneui_ativo()) return 0;
+#endif
 #ifndef NV_TOUCH_UI
   if (op == AJ_INTERFACE_MODO) return 0;
 #endif
@@ -4137,6 +4163,14 @@ int ajustes_ram_overlay_alternar(void) {
 }
 int ajustes_fonte_idioma_audio(void) { return valor[AJ_FONTE_IDIOMA_AUDIO] == 0; }
 int ajustes_modo_noite(void) { int v = valor[AJ_MODO_NOITE]; return v > 0 && v < 3 ? v : 0; }
+void ajustes_modo_noite_definir(int nivel) {
+  int n = nivel <= 0 ? 0 : modonoite_capacidade() == MN_CAP_ESTEREO ? 1 : nivel > 2 ? 2 : nivel;
+  if (valor[AJ_MODO_NOITE] != n) {
+    valor[AJ_MODO_NOITE] = n;
+    AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+  }
+  modonoite_armar(valor[AJ_MODO_NOITE]);
+}
 int ajustes_cache_seek_mb(void) {
   static const int MB[] = { 0, 256, 512, 1024 };
   int v = valor[AJ_CACHE_SEEK];
@@ -7891,6 +7925,7 @@ int ajustes_migrar_escopo(void) {
 // legenda/audio e o tamanho da UI). Chamado depois de trocar o valor[] inteiro.
 static void reaplicarEfeitosPerfil(void) {
   ajPenFeaturesApply();
+  previaAplicar();
   aplicarIdioma(AJ_LEG_LINGUA);
   aplicarIdioma(AJ_LEG_LINGUA2);
   aplicarIdioma(AJ_AUD_LINGUA);
@@ -8229,7 +8264,7 @@ static int foraDestaPlataforma(int op) {
 #ifndef NV_TECLADO_SIS
   if (op == AJ_TECLADO_ANDROID) return 1;
 #endif
-#if defined(NV_TPK) || defined(NV_ANDROID)
+#if defined(NV_TPK) || defined(NV_ANDROID) || defined(__EMSCRIPTEN__)
   if (op == AJ_DV_MKV) return 1;
   if (op == AJ_DV_AUDIO) return 1;
 #endif
@@ -9134,6 +9169,7 @@ static int inativa(int op) {
     // e nao cria nem apaga pasta no volume).
     case AJ_P2P_DESTINO: return !p2pmotor_disponivel() || p2pEndereco[0] || !p2pmotor_usb_presente();
     case AJ_DTS_AC3:     return !dtsConversaoExiste();
+    case AJ_HDR10P_STRIP: return !dtsConversaoExiste();
     // Som: na Samsung (.wgt) o trailer e sempre mudo (trailerfonte_com_som).
     // #509: UM ajuste para todo trailer; ativo sempre que algum trailer
     // automatico pode tocar (destaque, cartaz em foco ou pagina do titulo).
@@ -9227,6 +9263,19 @@ static int maisContar(int sec, char *resumo, size_t n) {
 // --- NAVEGACAO SOBRE TELA[] ---------------------------------------------------
 // Item desenhado agora? Opcao de grupo fechado nao e — nem desenhada, nem
 // alcancada pelo cima/baixo.
+/* Escondida por ausencia de provedor/recurso, e nao por um interruptor do
+ * caminho: nao ha o que ligar antes, entao nem a busca indexa. O resto de
+ * uxDepOculta (pais desligados) entra na busca marcada com o requisito. */
+static int uxDepOcultaDura(int op) {
+  if (op < 0 || op >= AJ_N) return 0;
+  if (op == AJ_MINIATURA_RES && !previaLocal()) return 1;
+  if ((op == AJ_SEEKR_CHAVE || op == AJ_SEEKR_TESTAR || op == AJ_SEEKR_AJUSTE) &&
+      (previaOpenSeek() || previaLocal()))
+    return 1;
+  if (op >= AJ_OPENSEEK_SERVIDOR && op <= AJ_OPENSEEK_ULT && !previaOpenSeek()) return 1;
+  if (op >= AJ_OPENSEEK_COMPART && op <= AJ_OPENSEEK_ULT && openseek_papel() != OS_PAPEL_CONVIDADO) return 1;
+  return 0;
+}
 static int uxDepOculta(int op) {
   if (op < 0 || op >= AJ_N) return 0;
   if (!lig(AJ_JF_LIGADO) &&
@@ -9298,7 +9347,10 @@ static int uxDepOculta(int op) {
     return 1;
   return 0;
 }
-static int visivel(int i) {
+/* depAlternavel: a busca ainda ve o que so falta um interruptor do caminho
+ * ligar (sai marcada com o requisito); continua sem ver o que depende de
+ * provedor/recurso ausente. */
+static int visivelSemMaisDep(int i, int depAlternavel) {
   if (i >= 0 && i < AJ_N_TELA && TELA[i].tipo == IT_OPC && TELA[i].op == AJ_FALHA_ADDON_LIMITE) return 0;
   if (i >= 0 && i < AJ_N_TELA && TELA[i].tipo == IT_OPC &&
       TELA[i].op == AJ_ICONE_APP && !apoiador_ativo()) return 0;
@@ -9306,7 +9358,7 @@ static int visivel(int i) {
   if (TELA[i].tipo == IT_ROT) {
     int j;
     for (j = i + 1; j < AJ_N_TELA && TELA[j].tipo == IT_OPC; j++)
-      if (visivel(j)) return 1;
+      if (visivelSemMaisDep(j, depAlternavel)) return 1;
     return 0;
   }
   if (TELA[i].tipo == IT_OPC) {
@@ -9318,10 +9370,24 @@ static int visivel(int i) {
     if (op == AJ_BUSCA_CINEMETA && valor[op] == 0 && !cinemetaInstalado()) return 0;
     if (op == AJ_DIARIO_NUVEM && !diarionuvem_disponivel()) return 0;
     if (op == AJ_AMPLIACAO_NITIDEZ && valor[AJ_AMPLIACAO_ALGO] != 2 && valor[AJ_AMPLIACAO_ALGO] != 3) return 0;
-    if (uxAvancada(op) && !lig(AJ_AVANCADAS)) return 0;
-    if (uxDepOculta(op)) return 0;
+    if (uxDepOculta(op) && (!depAlternavel || uxDepOcultaDura(op))) return 0;
   }
   if (TELA[i].tipo == IT_MAIS) return 0;
+  return 1;
+}
+static int visivelSemMais(int i) {
+  return visivelSemMaisDep(i, 0);
+}
+static int visivel(int i) {
+  if (!visivelSemMais(i)) return 0;
+  if (TELA[i].tipo == IT_ROT) {
+    int j;
+    for (j = i + 1; j < AJ_N_TELA && TELA[j].tipo == IT_OPC; j++)
+      if (visivel(j)) return 1;
+    return 0;
+  }
+  if (TELA[i].tipo == IT_OPC && uxAvancada(TELA[i].op) && !lig(AJ_AVANCADAS) && !maisAberto[secDoItem[i]])
+    return 0;
   return 1;
 }
 static int focavel(int i) {
@@ -9390,7 +9456,7 @@ static const char *ajudaOpcaoBase(int op) {
 }
 static const char *ajudaOpcaoTv(int op) {
   if (ajLegendaPrincipal(op) || op == AJ_LEG1_RESTAURAR)
-    return "Tamanho, fonte, cores, fundo e posição das legendas.";
+    return "Tamanho, fonte, cores, fundo, espaçamento e posição das legendas.";
   if (op >= AJ_LEG2_FONTE && op <= AJ_LEG2_RESTAURAR)
     return "Aparência só da segunda legenda. \"Igual à principal\" segue o estilo da principal, definido no player.";
   if (op == AJ_ICONE_APP) return "Escolha uma marca alternativa para o Nuvio nesta TV. Um agradecimento a quem apoia o projeto.";
@@ -9423,7 +9489,12 @@ static const char *ajudaOpcaoTv(int op) {
       if (!ajustes_p2p_ligado()) return "Ative P2P para escolher onde guardar o cache.";
       return "Conecte um pendrive USB com espaço livre na TV para guardar o cache nele. Sem pendrive o cache fica no armazenamento interno.";
     }
-    if (op == AJ_DTS_AC3) return "Não disponível nesta TV. Só a LG converte o DTS dentro do app.";
+    if (op == AJ_DTS_AC3) return "Não disponível nesta TV. A conversão de DTS dentro do app não é suportada neste aparelho.";
+    if (op == AJ_HDR10P_STRIP) return "Disponível só quando a TV usa a conversão de vídeo ou DTS feita pelo app.";
+    if (op > AJ_EXT_AUDIO && op <= AJ_EXT_AUDIO_AUTO) return "Ative Áudio de outra versão para ajustar estas opções.";
+    if (op == AJ_SOURCE_BADGE_POSITION) return "Ative Detalhes adicionais nas fontes para escolher onde os selos aparecem.";
+    if (op == AJ_TIMESHIFT_LOCAL) return "Ative Proxy da TV ao vivo e conecte um pendrive para pausar e voltar canais.";
+    if (op == AJ_PECA_PAREAR) return "Ative Peça como fala para parear o celular.";
     if (op == AJ_CACHE_SEEK) return "Não disponível nesta TV. O player da LG e da Samsung não deixa o app guardar o vídeo em disco.";
     if (op == AJ_DESCOBRIR) return "A tela Descobrir do app web ainda não existe nesta TV. A escolha fica guardada na conta.";
     if ((op >= AJ_CW_OK && op <= AJ_CW_ORDEM) || op == AJ_CW_PROXIMO || op == AJ_CW_CONCLUIDO || op == AJ_CW_MINIMO || op == AJ_CW_RETIDO_TAMBEM)
@@ -9946,11 +10017,10 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_RAM_VERDE: return "O botão verde do controle liga e desliga a memória na tela do player. Desligado, o botão não faz nada no player.";
     case AJ_BUFFER_RAM_REDUZ: return "Quando a TV fica com pouca memória, o tamanho do buffer escolhido é reduzido automaticamente (256 vira 128, depois 64) para o app não ser fechado. Desligado, o app tenta o tamanho escolhido e a proteção mínima da TV continua valendo.";
     case AJ_FONTE_IDIOMA_AUDIO: return "Na escolha automática, fontes com o seu Idioma do áudio ou áudio duplo passam na frente na mesma resolução. Não é filtro: sem elas, a melhor das outras toca.";
-#ifdef NV_ANDROID
-    case AJ_MODO_NOITE: return "Sobe as vozes e segura os sons altos. Não age com som em passthrough. Vale a partir do próximo vídeo.";
-#else
-    case AJ_MODO_NOITE: return "Nesta TV o app não altera o som: só prefere a faixa estéreo do mesmo idioma. Vale a partir do próximo vídeo.";
-#endif
+    case AJ_MODO_NOITE:
+      return modonoite_capacidade() == MN_CAP_PROCESSA
+        ? "Sobe as vozes e segura os sons altos (Leve ou Forte). Não age com som em passthrough."
+        : "Prefere a faixa estéreo do mesmo idioma quando disponível, deixando diálogos mais nítidos sem alterar o som da TV.";
     case AJ_CACHE_SEEK: return "Com retomada rápida, guarda só o último título por até 3 horas. Trocar de perfil ou pouco espaço apagam o trecho.";
     case AJ_ANIM: return "Use Reduzidas para movimentos mais discretos ao navegar pela interface.";
     case AJ_RESOLUCAO: return "Resolução controla a nitidez; efeitos controlam a velocidade. Automática nunca baixa para 720p. Reinicie após mudar a resolução; o vídeo não muda.";
@@ -10051,6 +10121,25 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_GUIA_PREVIA_SOM: return "A prévia do canal no Guia de TV toca sem som. Desligado, o áudio do canal entra junto com a prévia.";
     case AJ_LIVETV_AGRUPAR: return "Mostra um canal por linha e reúne as qualidades e codecs na lista de fontes. Desligue para mostrar cada variante separadamente.";
     case AJ_GUIA_DIAS: return "Quantos dias de programação o Guia de TV carrega e guarda. Um dia é mais leve e abre mais rápido; três ou sete dias deixam ver o que vem nos próximos dias. Em TVs com pouca memória, o Guia pode limitar a grade a 24 horas para não faltar espaço.";
+    case AJ_SHOW_SKIP_INTRO: return "Mostra o botão Pular abertura quando há um trecho marcado. Desligado esconde só o botão, inclusive com os controles abertos; o pulo automático é outra opção.";
+    case AJ_SHOW_SKIP_RECAP: return "Mostra o botão Pular resumo quando há um trecho marcado. Desligado esconde só este botão; o pulo automático do resumo é outra opção.";
+    case AJ_MARCAR_CENA: return "No filme ou episódio, a tecla amarela do controle (ou M no teclado) guarda o instante. Apertar de novo envia a cena a um amigo, que abre o título naquele ponto.";
+    case AJ_SHOW_SKIP_CENA: return "Mostra o botão Pular cena em trechos pós-créditos marcados no arquivo ou nas fontes de capítulos — conteúdo explícito ou cenas longas. Desligado, só abertura, resumo e créditos.";
+    case AJ_SHOW_SKIP_CREDITS: return "Mostra o botão Pular créditos quando há um trecho marcado. Desligado esconde só o botão; o pulo automático e o episódio seguinte são outras opções.";
+    case AJ_EXT_AUDIO: return "Permite pegar o áudio em outro idioma de um segundo arquivo dos add-ons e sincronizar com o vídeo atual no player do Android.";
+    case AJ_EXT_AUDIO_CACHE: return "Quando uma versão já está no cache do provedor Debrid, esconde ou mantém no fim da lista as que ainda não estão prontas.";
+    case AJ_EXT_AUDIO_PASSO: return "Quanto cada clique nos botões + ou - ajusta a sincronia do áudio externo: 10 ms, 50 ms (padrão) ou 100 ms.";
+    case AJ_EXT_AUDIO_GRANDE: return "Pede confirmação antes de baixar arquivos de áudio externo muito grandes.";
+    case AJ_EXT_AUDIO_MODO: return "Escolhe se o app baixa o arquivo inteiro ou só a faixa de áudio quando o servidor permitir.";
+    case AJ_EXT_AUDIO_SERIE: return "Em séries, lembra a fonte de áudio externo escolhida e aplica nos próximos episódios.";
+    case AJ_EXT_AUDIO_SEGUIR: return "Continua acompanhando e baixando o áudio externo até o fim do vídeo.";
+    case AJ_EXT_AUDIO_AVISO: return "Mostra um aviso discreto na tela quando o áudio externo é sincronizado automaticamente.";
+    case AJ_EXT_AUDIO_AUTO: return "Na busca automática, já inicia a sincronização ao abrir um vídeo com áudio externo.";
+    case AJ_AUD_ORIGINAL: return "Prefere a faixa no idioma original do título em vez da dublagem no idioma da interface.";
+    case AJ_FOLHA_CLASSICA: return "Escolhe entre a folha moderna integrada à ilha do relógio ou a lista clássica de fontes em tela cheia.";
+    case AJ_DET_FONTE_ANTECIP: return "Mostra um resumo da melhor fonte disponível já na ficha do título antes de apertar Assistir.";
+    case AJ_P2P_PRAZO_META: return "Quanto tempo o motor P2P espera pelos metadados do arquivo antes de desistir e abrir outra fonte.";
+    case AJ_DIRECT_CACHE_USB: return "Usa o pendrive USB conectado para guardar o cache de links diretos e Debrid quando o cache do P2P já está no USB.";
     default: return "Use as setas laterais para escolher. A preferência é aplicada ao alterar o valor.";
   }
 }
@@ -10223,12 +10312,21 @@ static const char *beneficioProprio(int op) {
     case AJ_FONTE_GRUPO: return "No próximo episódio, tenta primeiro a mesma fonte do anterior.";
     case AJ_LINK_REUSAR: return "Ao abrir de novo o mesmo título, toca direto o link que funcionou.";
     case AJ_PULAR_RESUMO: return "Pula o resumo do episódio anterior quando ele está marcado.";
-    case AJ_SHOW_SKIP_INTRO: return "Mostra o botão Pular abertura quando há trecho marcado.";
-    case AJ_SHOW_SKIP_RECAP: return "Mostra o botão Pular resumo quando há trecho marcado.";
-    case AJ_MARCAR_CENA: return "Guarda um instante do vídeo com a tecla amarela ou M e compartilha.";
-    case AJ_SHOW_SKIP_CENA: return "Mostra o botão Pular cena nos trechos pós-créditos marcados.";
-    case AJ_SHOW_SKIP_CREDITS: return "Mostra o botão Pular créditos quando há trecho marcado.";
-    case AJ_REMEMBER_PROFILE: return "Abre direto no último perfil usado ao iniciar o app.";
+    case AJ_SHOW_SKIP_INTRO: return "Mostra ou esconde o botão Pular abertura quando há trecho marcado.";
+    case AJ_SHOW_SKIP_RECAP: return "Mostra ou esconde o botão Pular resumo quando há trecho marcado.";
+    case AJ_MARCAR_CENA: return "Marca um instante com a tecla amarela ou M e envia a cena a um amigo.";
+    case AJ_SHOW_SKIP_CENA: return "Mostra o botão Pular cena em trechos extras ou sensíveis marcados.";
+    case AJ_SHOW_SKIP_CREDITS: return "Mostra ou esconde o botão Pular créditos no fim do vídeo.";
+    case AJ_EXT_AUDIO: return "Usa a faixa de áudio de outra fonte junto com o vídeo atual.";
+    case AJ_EXT_AUDIO_CACHE: return "Controla versões de áudio externo que ainda não estão em cache.";
+    case AJ_EXT_AUDIO_PASSO: return "Define o passo em milissegundos ao ajustar a sincronia do áudio externo.";
+    case AJ_EXT_AUDIO_GRANDE: return "Avisa antes de baixar um arquivo grande só pelo áudio.";
+    case AJ_EXT_AUDIO_MODO: return "Baixa o arquivo completo ou só o áudio para a segunda faixa.";
+    case AJ_EXT_AUDIO_SERIE: return "Lembra a fonte de áudio externo para os próximos episódios da série.";
+    case AJ_EXT_AUDIO_SEGUIR: return "Mantém o acompanhamento do áudio externo por toda a reprodução.";
+    case AJ_EXT_AUDIO_AVISO: return "Exibe um aviso na tela ao ajustar a sincronia automática.";
+    case AJ_EXT_AUDIO_AUTO: return "Aplica a sincronização automática de áudio externo já ao iniciar.";
+    case AJ_REMEMBER_PROFILE: return "Abre direto no último perfil usado ao ligar o app, se ele ainda existir e não tiver PIN. Desligado, a escolha de perfil aparece a cada sessão. Vale só nesta TV; perfis protegidos continuam pedindo PIN.";
     case AJ_CAPITULOS: return "Mostra os capítulos do arquivo na barra de tempo para pular trechos.";
     case AJ_OPENSEEK_COMPART: return "Usa as miniaturas de outra versão guardadas no servidor do convite.";
     case AJ_AJUSTES_DO_PRINCIPAL: return "Perfis secundários herdam Hero, fileiras e visual do perfil principal.";
@@ -10309,7 +10407,10 @@ static const char *beneficioProprio(int op) {
     case AJ_FONTE_REGEX: return "Sobe ou exige fontes cujo nome casa com um padrão.";
     case AJ_DTS_AC3: return "Para TVs que não tocam DTS: o som é convertido na hora.";
     case AJ_CACHE_SEEK: return "Guarda o que já baixou para voltar no filme sem esperar.";
-    case AJ_MODO_NOITE: return "Diálogo mais claro e explosões mais baixas.";
+    case AJ_MODO_NOITE:
+      return modonoite_capacidade() == MN_CAP_PROCESSA
+        ? "Diálogo mais claro e explosões mais baixas."
+        : "Prefere a faixa estéreo do mesmo idioma.";
     case AJ_MIC_BUSCA: return "Busque falando, pelo microfone do controle.";
     case AJ_ADDONS: return "Lista unificada de add-ons para ativar, configurar ou sincronizar.";
     case AJ_ADDONS_LIGADO: return "Liga ou desliga os add-ons como fonte nesta TV sem mexer na conta.";
@@ -12955,6 +13056,7 @@ static int nValores(int op) {
   // (previaLocalCapaz). Um 2 gravado numa TV que nao passa volta ao padrao
   // pelo conferirPadroes — e o Seekr segue.
   if (op == AJ_PREVIA_PROVEDOR && NV_PREVIA_N > 2 && !previaLocalCapaz()) return 2;
+  if (op == AJ_MODO_NOITE && modonoite_capacidade() != MN_CAP_PROCESSA) return 2;
   return OPCOES[op].n;
 }
 
@@ -12996,6 +13098,12 @@ static const char *textoValor(int op) {
   if (op == AJ_FIL_LIMITE && fil_limite_ilimitado(valor[op])) return i18n("Ilimitado");
   if (op == AJ_AUDIO_OFFSET) {
     legsync_audio_offset_texto(ajustes_audio_offset_ms(), buf, sizeof buf);
+    return buf;
+  }
+  if (op == AJ_MODO_NOITE && modonoite_capacidade() != MN_CAP_PROCESSA)
+    return valor[op] ? "Ligado" : "Desligado";
+  if (op == AJ_LEG1_ATRASO) {
+    formatarAtrasoSeg(valor[op], buf, sizeof buf);
     return buf;
   }
   if (o->tipo == OP_NUMERO) {
@@ -14195,7 +14303,11 @@ const char *ajustes_rapido_valor(int op) {
   if (op == AJ_RAPIDO_COR) return ajustes_rapido_cor_atual_nome();
   return op >= 0 && op < AJ_N ? textoValor(op) : "";
 }
-int ajustes_rapido_ligado(int op) { return op >= 0 && op < AJ_N && ehInterruptor(op) ? lig(op) : -1; }
+int ajustes_rapido_ligado(int op) {
+  if (op == AJ_MODO_NOITE)
+    return modonoite_capacidade() == MN_CAP_PROCESSA ? -1 : (valor[op] > 0 ? 1 : 0);
+  return op >= 0 && op < AJ_N && ehInterruptor(op) ? lig(op) : -1;
+}
 int ajustes_rapido_passo(int op, int dir) {
   if (op == AJ_RAPIDO_COR) {   // sem seletor: o proximo dos dezoito
     int a = ajustes_rapido_cor_atual();

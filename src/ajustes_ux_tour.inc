@@ -7,17 +7,17 @@ static const TourCartao TOUR[] = {
 #else
   { AJ_LEG_SYNC_AUTO, "Legendas que se acertam sozinhas", "Baixa e sincroniza a legenda pelo áudio, sem mexer no atraso.", 0 },
 #endif
-  { AJ_LEG_LINGUA2, "Duas legendas ao mesmo tempo", "Para aprender idioma ou assistir com quem lê outra língua.", 1 },
-  { AJ_SEEKR_LIGADO, "Miniatura ao avançar", "Veja a cena antes de soltar o botão. Precisa de uma chave grátis do Seekr.", 0 },
+  { AJ_LEG_LINGUA2, "Duas legendas ao mesmo tempo", "Para aprender idioma ou assistir com quem lê outra língua.", 0 },
+  { AJ_SEEKR_LIGADO, "Miniatura ao avançar", "Veja a cena antes de soltar o botão. Funciona no próprio aparelho, com OpenSeek ou com Seekr.", 1 },
   { AJ_RELOGIO, "Avisos e Salvos no CH+ ou AZUL", "A pílula do canto guarda o episódio pela metade, estreias e enquetes.", 0 },
   { AJ_FONTE_PRIORIDADE, "Fonte escolhida do seu jeito", "Só os add-ons que você quer e um limite de tamanho para poupar internet.", 0 },
-  { AJ_DTS_AC3, "Dolby Vision e DTS nesta TV", "Na LG: MKV em Dolby Vision e DTS convertido para 5.1. Na Samsung, veja o que dá.", 1 },
+  { AJ_DTS_AC3, "Dolby Vision e DTS nesta TV", "Na LG: MKV em Dolby Vision e DTS convertido para 5.1. Na Samsung, veja o que dá.", 0 },
   { AJ_PERFIL_ATIVO, "Cada pessoa com o seu Nuvio", "Perfis com ajustes próprios, perfil infantil com trava e cópia de ajustes.", 0 },
-  { AJ_XTREAM_SERVIDOR, "TV ao vivo com guia", "Canais do provedor, grade de programação e zapping com CH+ e CH−.", 1 },
+  { AJ_XTREAM_SERVIDOR, "TV ao vivo com guia", "Canais do provedor, grade de programação e zapping com CH+ e CH−.", 0 },
   { AJ_PERFIL_PESQ, "Meu perfil público", "Amigos do Nuvio além do Trakt. Perfil público só se você ligar.", 0 },
   { AJ_TAM_MAX, "Economizar dados", "Fontes maiores que o limite vão para o fim da fila. Bom para quem tem internet com franquia.", 0 },
   { AJ_ESMAECER, "Tela de descanso", "Vitrine do seu catálogo, Relógio com a próxima estreia, ou só escurecer. Nunca entra com algo tocando.", 0 },
-  { -1, "Assistir Juntos", "Escolha um título na Biblioteca. Abra Assistir Juntos na página do título.", 1 },
+  { -1, "Assistir Juntos", "Escolha um título na Biblioteca. Abra Assistir Juntos na página do título.", 0 },
   { AJ_DV_MKV, "Dolby Vision em MKV nas TVs LG (experimental)", "Deixa tocar fontes em Dolby Vision quando a TV aceita.", 0 },
   { AJ_JF_LIGADO, "Seu servidor de mídia", "Veja na Home os filmes e séries do seu Jellyfin, Emby ou Plex. Ainda é experimental.", 0 },
   { AJ_QUALIDADE, "Qualidade de vídeo", "Escolha até que resolução o Nuvio busca. Ele escolhe a melhor fonte dentro desse teto.", 0 },
@@ -25,6 +25,9 @@ static const TourCartao TOUR[] = {
   { AJ_HOME_LAYOUT, "Layout da Home", "Moderna, Padrão ou Dinâmica, no estilo Apple TV. Troque quando quiser, sem perder nada.", 0 },
   { AJ_HERO_TRAILER, "Trailer no destaque", "Com o foco parado no destaque, o trailer toca no lugar da arte. Mexeu o foco, a arte volta.", 0 },
   { AJ_TEMA, "Cor de destaque", "Troque a cor do botão em foco e das marcas de estado. O texto sempre fica legível.", 0 },
+  { AJ_MODO_NOITE, "Modo noite", "Sobe as vozes e segura explosões, ou prefere a faixa estéreo.", 1 },
+  { AJ_LEG_TEMPORARIA, "Legenda ao silenciar ou voltar", "Aparece sozinha ao recuar alguns segundos ou deixar no mudo.", 1 },
+  { AJ_PAUSA_AMBIENTE, "Tela ambiente ao pausar", "Mostra a arte do título em tela cheia por baixo da ficha de pausa.", 1 },
 };
 #define TOUR_N ((int)(sizeof TOUR / sizeof TOUR[0]))
 #define TOUR_COLS 4
@@ -49,7 +52,7 @@ static int tourLigada(int i) {
   if (!tourDisponivel(i)) return 0;
   switch (op) {
     case AJ_LEG_LINGUA2: return ling_legenda2()[0] && strcmp(ling_legenda2(), "none") != 0;
-    case AJ_ESMAECER: case AJ_TAM_MAX: return uxValorAtual(op) > 0;
+    case AJ_ESMAECER: case AJ_TAM_MAX: case AJ_MODO_NOITE: return uxValorAtual(op) > 0;
     case AJ_DTS_AC3:
 #ifdef NV_TPK
       return ajustes_dts_tpk_modo() != DTSTPK_DESLIGADO;
@@ -252,6 +255,25 @@ static void tourPrevia(int op, GfxRect r, int foco, float a) {
         ajc_neutro(155 + j * 45, 190 - h, 24, h, 8, .9f);
       }
       break;
+    case AJ_MODO_NOITE:
+      ajc_icone("aj_moon", 130, 130, 56, .95f);
+      for (int j = 0; j < 7; j++) {
+        float h = 24 + 44 * fabsf(sinf(j + ajc_t() * 2));
+        ajc_neutro(220 + j * 46, 170 - h, 24, h, 8, j >= 2 && j <= 4 ? .95f : .45f);
+      }
+      break;
+    case AJ_LEG_TEMPORARIA:
+      tourLegenda(i18n("Legenda no tempo certo"), 170, 0);
+      ajc_icone("aj_rotate-ccw", 275, 76, 36, .9f);
+      ajcTexto("-10 s", 24, 1, 307, 62, .9f);
+      ajc_progresso(33, 136, 574, .55f - .15f * ajc_onda(3), 1);
+      break;
+    case AJ_PAUSA_AMBIENTE:
+      ajc_cartaz(0, 0, 640, 260, 2, .85f);
+      ajc_vidro(32, 130, 280, 96, 18, .95f);
+      ajc_barra(52, 152, 150, .85f);
+      ajc_barra(52, 178, 210, .45f);
+      break;
     default:
       { AjcHome h = ajcHomePadrao(); ajcHome(&h); }
       break;
@@ -313,7 +335,7 @@ static void tourDesenhar(void) {
   for (int i = 0; i < TOUR_N; i++) novos += tourNovo(i);
   snprintf(q, sizeof q, i18n("%d de %d funções ligadas"), tourLigadas(), TOUR_N);
   { TxtLinha c = ajTxt(TXT_ILHA_CORPO, q); txt_desenhar_alpha(c, h.x + h.w - 30 - c.w, h.y + 22, .9f * a); }
-  snprintf(q, sizeof q, i18n("%d novas na 2.0.2"), novos);
+  snprintf(q, sizeof q, i18n("%d novas na 2.1"), novos);
   { TxtLinha c = ajTxt(TXT_ILHA_TEXTO, q); txt_desenhar_alpha(c, h.x + h.w - 30 - c.w, h.y + 56, .55f * a); }
   gfx_recorte(0, TOUR_Y0 + dy - 2, NV_VTELA_W, 2 * TOUR_CH + TOUR_GAP + 4);
   for (int i = 0; i < TOUR_N; i++) {

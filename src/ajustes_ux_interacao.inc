@@ -70,6 +70,10 @@ static int uxRequisito(int op) {
       (op == AJ_FONTE_AUTO || op == AJ_FONTE_GRUPO || op == AJ_FONTE_GRUPO_SESSOES || op == AJ_LINK_REUSAR || op == AJ_LINK_PRAZO))
     return AJ_FONTE_PRIORIDADE;
   switch (op) {
+    case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE:
+    case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR:
+    case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO:
+      return AJ_EXT_AUDIO;
     case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO: case AJ_PAUSA_AMBIENTE: return AJ_PAUSA_OVERLAY;
     case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC: return AJ_PLR_FORMATO;
     case AJ_MANTER_PRAZO: return AJ_MANTER_VIDEO;
@@ -141,10 +145,6 @@ static int uxRequisito(int op) {
     case AJ_LEG1_FUNDO: case AJ_LEG1_POSICAO: case AJ_LEG1_BORDA: case AJ_LEG1_COR_BORDA:
     case AJ_LEG1_NEGRITO: case AJ_LEG1_ATRASO: case AJ_LEG1_RESTAURAR:
       return AJ_LEG_ESTILO_LIGADO;
-    case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE:
-    case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR:
-    case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO:
-      return AJ_EXT_AUDIO;
     case AJ_TIMESHIFT_LOCAL:
       return AJ_LIVETV_PROXY;
     case AJ_SOURCE_BADGE_POSITION:
