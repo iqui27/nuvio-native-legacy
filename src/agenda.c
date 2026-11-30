@@ -3,6 +3,7 @@
 #include "dados.h"
 #include "perfis.h"
 #include "catalogo.h"
+#include "salvos.h"
 #include "progresso.h"
 #include "descoberta.h"
 #include "idioma.h"
@@ -522,14 +523,26 @@ static AgReg *acharTrancado(const char *imdb) {
 }
 
 // O id que o app usa para um episodio e composto ("tt123:4:9"). O registro da
-// agenda e da SERIE — corta no primeiro ':'.
+// agenda e da SERIE — o sufixo sai pela MESMA regra dos salvos: cortar no
+// primeiro ':' reduziria "kitsu:12" e "kitsu:34" a "kitsu" e fundiria series
+// distintas do mesmo provedor na lista e no cache.
 static void serieDe(char *dst, size_t tam, const char *imdb) {
-  size_t i = 0;
-  if (!tam) return;
-  if (!imdb) { dst[0] = 0; return; }
-  while (imdb[i] && imdb[i] != ':' && i + 1 < tam) { dst[i] = imdb[i]; i++; }
-  dst[i] = 0;
+  salvos_id_titulo(imdb, dst, tam);
 }
+
+// Lembretes gravados ANTES da chave virar "<fonte>:<id>" foram salvos com o
+// corte no primeiro ':' ("kitsu:12" -> "kitsu"). A chave nao diz a serie e
+// nao ha como saber qual era, entao o casamento vale para a familia do
+// provedor — a semantica que o aviso tinha quando foi salvo. A chave so
+// migra para o id completo quando a data salva confirma a serie (agenda_registrar).
+static int lembreteSerieEh(int i, const char *id) {
+  const char *c;
+  if (!strcmp(lembretes[i].imdb, id)) return 1;
+  c = strchr(id, ':');
+  return c && strlen(lembretes[i].imdb) == (size_t)(c - id) &&
+         !strncmp(lembretes[i].imdb, id, (size_t)(c - id));
+}
+
 
 void agenda_registrar(const char *imdb, const char *titulo, const char *poster,
                       const char *statusCru, int temporada, int episodio,
@@ -581,10 +594,18 @@ void agenda_registrar(const char *imdb, const char *titulo, const char *poster,
     // mais e volta a estar por dar.
     int i;
     for (i = 0; i < nLembretes; i++)
-      if (!lembretes[i].filme && !strcmp(lembretes[i].imdb, id) &&
-          strcmp(lembretes[i].data, r->dataProx)) {
-        snprintf(lembretes[i].data, sizeof lembretes[i].data, "%s", r->dataProx);
-        lembretes[i].avisado = 0;
+      if (!lembretes[i].filme && lembreteSerieEh(i, id)) {
+        // Chave legada ("kitsu"): migra para o id completo quando a data
+        // salva confirma que o aviso era DESTA serie. Sem confirmacao o
+        // lembrete segue na familia — e o adiamento abaixo o rearma como
+        // sempre fez, para o episodio novo nao passar sem aviso.
+        if (strcmp(lembretes[i].imdb, id) && lembretes[i].data[0] &&
+            !strcmp(lembretes[i].data, r->dataProx))
+          snprintf(lembretes[i].imdb, sizeof lembretes[i].imdb, "%s", id);
+        if (strcmp(lembretes[i].data, r->dataProx)) {
+          snprintf(lembretes[i].data, sizeof lembretes[i].data, "%s", r->dataProx);
+          lembretes[i].avisado = 0;
+        }
       }
   }
   gravarCache();
@@ -723,7 +744,8 @@ int agenda_lembrete(const char *imdb) {
   if (!id[0]) return 0;
   pthread_mutex_lock(&trava);
   for (i = 0; i < nLembretes; i++)
-    if (!strcmp(lembretes[i].imdb, lembretes[i].filme ? imdb : id)) { tem = 1; break; }
+    if (lembretes[i].filme ? !strcmp(lembretes[i].imdb, imdb)
+                          : lembreteSerieEh(i, id)) { tem = 1; break; }
   pthread_mutex_unlock(&trava);
   return tem;
 }
@@ -870,7 +892,7 @@ int agenda_alternar_lembrete(const char *imdb) {
   snprintf(hoje, sizeof hoje, "%s", agenda_hoje());
   pthread_mutex_lock(&trava);
   for (i = 0; i < nLembretes; i++)
-    if (!strcmp(lembretes[i].imdb, id)) { achou = i; break; }
+    if (lembreteSerieEh(i, id)) { achou = i; break; }
   if (achou >= 0) {
     lembretes[achou] = lembretes[--nLembretes];
     novo = 0;
@@ -893,7 +915,8 @@ void agenda_marcar_avisado(const char *imdb) {
   serieDe(id, sizeof id, imdb);
   pthread_mutex_lock(&trava);
   for (i = 0; i < nLembretes; i++)
-    if (!strcmp(lembretes[i].imdb, lembretes[i].filme ? imdb : id)) {
+    if (lembretes[i].filme ? !strcmp(lembretes[i].imdb, imdb)
+                          : lembreteSerieEh(i, id)) {
       if (lembretes[i].filme) lembretes[i] = lembretes[--nLembretes];
       else lembretes[i].avisado = 1;
       break;
@@ -918,7 +941,7 @@ int agenda_devidos(const AgItem **saida, int max) {
     { int j, avisado = 0;
       pthread_mutex_lock(&trava);
       for (j = 0; j < nLembretes; j++)
-        if (!strcmp(lembretes[j].imdb, lista[i].imdb)) { avisado = lembretes[j].avisado; break; }
+        if (lembreteSerieEh(j, lista[i].imdb)) { avisado = lembretes[j].avisado; break; }
       pthread_mutex_unlock(&trava);
       if (avisado) continue; }
     d = agenda_dias(lista[i].dataProx);
@@ -1015,6 +1038,11 @@ int agenda_montar(void) {
     if (!ci || !ci->naLista || !ehSerieCat(ci) || !ci->imdb[0]) continue;
     poe(ci->imdb, ci->titulo, ci->poster);
   }
+  for (i = 0; i < salvos_n() && nLista < AG_MAX; i++) {
+    const SalvoItem *s = salvos_item(i);
+    if (!s || !s->id[0] || strcmp(s->tipo, "series")) continue;
+    poe(s->id, s->titulo[0] ? s->titulo : NULL, s->poster[0] ? s->poster : NULL);
+  }
 
   // 2. O que o dono esta VENDO: progresso guardado no perfil ativo. Quem esta
   //    no meio da 3a temporada segue a serie sem nunca ter apertado "+".
@@ -1049,7 +1077,12 @@ int agenda_montar(void) {
     int ck = chaveOrdem(&chave), j = i - 1;
     while (j >= 0) {
       int cj = chaveOrdem(&lista[j]);
-      if (cj < ck || (cj == ck && strcmp(lista[j].titulo, chave.titulo) <= 0)) break;
+      int ej = !lista[j].titulo[0], ek = !chave.titulo[0];
+      if (cj < ck) break;
+      if (cj == ck) {
+        if (ej != ek) { if (!ej) break; }
+        else if (strcmp(lista[j].titulo, chave.titulo) <= 0) break;
+      }
       lista[j + 1] = lista[j];
       j--;
     }
@@ -1566,8 +1599,14 @@ static void *fioAgenda(void *arg) {
   // no Cinemeta como antes.
   const char *chave = desc_chave_tmdb_reserva();
   (void)arg;
-  for (i = 0; i < nFila; i++)
+  for (i = 0; i < nFila; i++) {
     buscarSerie(filaImdb[i], filaTit[i], filaPoster[i], filaTmdb[i], chave, filaHoje);
+    if (i == 0 || (i & 1) == 1) {
+      pthread_mutex_lock(&trava);
+      versaoFio++;
+      pthread_mutex_unlock(&trava);
+    }
+  }
   pthread_mutex_lock(&trava);
   fioVivo = 0;
   versaoFio++;
@@ -1738,7 +1777,7 @@ const char *agenda_lembrete_desde(const char *imdb) {
   serieDe(id, sizeof id, imdb);
   pthread_mutex_lock(&trava);
   for (i = 0; i < nLembretes; i++)
-    if (!strcmp(lembretes[i].imdb, id)) {
+    if (lembreteSerieEh(i, id)) {
       snprintf(d, sizeof d, "%s", lembretes[i].desde[0] ? lembretes[i].desde : lembretes[i].data);
       break;
     }

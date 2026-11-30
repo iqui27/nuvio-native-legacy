@@ -222,6 +222,7 @@ void torboxbib_ui_atualizar(void) {
 }
 
 int torboxbib_ui_visivel(void) { return torboxbib_disponivel(); }
+int torboxbib_ui_carregando(void) { return fioVivo; }
 int torboxbib_ui_n(void) { return nItens; }
 int torboxbib_ui_pagina(void) { return pagina; }
 

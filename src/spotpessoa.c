@@ -46,9 +46,12 @@ int spotpessoa_extrair(const char *json, SpotPessoa *out, int max) {
     lim = kf ? kf : fr;
     s.tmdb = (long)js_num(r, lim, "id", 0.0);
     if (s.tmdb <= 0) s.tmdb = (long)js_num(r, fr, "id", 0.0);
+    double pop = js_num(r, lim, "popularity", -1.0);
+    if (pop < 0.0) pop = js_num(r, fr, "popularity", -1.0);
     if (!js_texto_raiz_em(r, fr, "name", s.nome, sizeof s.nome)) s.nome[0] = 0;
     if (js_texto_raiz_em(r, fr, "profile_path", cam, sizeof cam) && cam[0] == '/')
       snprintf(s.foto, sizeof s.foto, "https://image.tmdb.org/t/p/w185%s", cam);
+    if (pop >= 0.0 && (s.foto[0] ? pop < 1.0 : pop < 5.0)) { r = js_prox(fr); continue; }
     { const char *k = kf; size_t z = 0; int nk = 0;
       while (k && nk < 3) {
         const char *fk = js_fim(k);

@@ -539,6 +539,18 @@
     "type": "number",
     "value": 520
   },
+  "island-solid-fill": {
+    "type": "color",
+    "value": "#1F1F1FEB"
+  },
+  "island-solid-fill-modal": {
+    "type": "color",
+    "value": "#141414F2"
+  },
+  "island-solid-stroke": {
+    "type": "color",
+    "value": "#FFFFFF16"
+  },
   "leading-flow00-copy": {
     "type": "number",
     "value": 1.4
