@@ -5172,6 +5172,7 @@
   T("Menu lateral", "サイドメニュー"),
   T("Menu no topo", "上部メニュー"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "メニュー、ソース、エピソードがガラス調に。設定 › 外観"),
+  T("Mesclado", "マージ済み"),
   T("Mesma opinião em %d de %d títulos", "%d作品で同じ意見（全%d作品）"),
   T("Mesmo arquivo. Sincronia automática.", "同じファイルです。自動で同期します。"),
   T("Mesmo grupo", "同じグループ"),

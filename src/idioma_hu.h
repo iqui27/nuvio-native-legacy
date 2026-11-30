@@ -5172,6 +5172,7 @@
   T("Menu lateral", "Oldalsó menü"),
   T("Menu no topo", "Felső menü"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Üveg menü, források és epizódok. Beállítások › Megjelenés."),
+  T("Mesclado", "Egyesítve"),
   T("Mesma opinião em %d de %d títulos", "Azonos vélemény %d címről a %d közül"),
   T("Mesmo arquivo. Sincronia automática.", "Ugyanaz a fájl. Automatikus szinkronizálás."),
   T("Mesmo grupo", "Azonos csoport"),

@@ -5172,6 +5172,7 @@
   T("Menu lateral", "Boční menu"),
   T("Menu no topo", "Horní nabídka"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Skleněná nabídka, zdroje a epizody. Nastavení › Vzhled."),
+  T("Mesclado", "Sloučeno"),
   T("Mesma opinião em %d de %d títulos", "Stejný názor na %d z %d titulů"),
   T("Mesmo arquivo. Sincronia automática.", "Stejný soubor. Automatická synchronizace."),
   T("Mesmo grupo", "Stejná skupina"),

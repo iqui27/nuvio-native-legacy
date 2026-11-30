@@ -5,7 +5,7 @@
 static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile = 1;
 static char lastKeyboardTitle[128], lastKeyboardInitial[256];
 static const char *keyboardText = "";
-static int mockPhoneAvailable, mockPhoneOpened;
+static int mockPhoneAvailable, mockPhoneOpened, mockPhoneServer, mockPhoneServerFail, mockQrDraws;
 static char mockPhoneBuf[512];
 static char capturedText[32768], mockServerRaw[24576], mockCookie[256];
 static int mockServerUserPut, mockServerUserDelete, reqTotal;
@@ -138,8 +138,9 @@ int teclado_resultado(void) { int r = keyboardResult; keyboardResult = 0; return
 const char *teclado_texto(void) { return keyboardText; }
 void teclado_esquecer(void) { keyboardText = ""; }
 int celular_disponivel(void) { return mockPhoneAvailable; }
-int celular_abrir(const char *t) { (void)t; mockPhoneOpened = mockPhoneAvailable; return mockPhoneAvailable; }
-void celular_fechar(void) { mockPhoneOpened = 0; }
+int celular_abrir(const char *t) { (void)t; mockPhoneServer = mockPhoneAvailable && !mockPhoneServerFail; return mockPhoneServer; }
+void celular_fechar(void) { mockPhoneServer = 0; }
+int celular_estado(void) { return mockPhoneServer ? CEL_ESPERANDO : CEL_PARADO; }
 int celular_pegar(char *d, size_t n) {
   if (!mockPhoneBuf[0]) return 0;
   snprintf(d, n, "%s", mockPhoneBuf);
@@ -148,7 +149,12 @@ int celular_pegar(char *d, size_t n) {
 }
 const char *celular_url(void) { return mockPhoneAvailable ? "http://192.168.1.99:47802/SECRETTOKEN" : ""; }
 float celb_qr_lado(void) { return 64; }
-void celb_qr_desenhar(const char *u, float x, float y, float a) { (void)u; (void)x; (void)y; (void)a; }
+void celb_qr_desenhar(const char *u, float x, float y, float a) { (void)x; (void)y; (void)a; if (u && *u) mockQrDraws++; }
+int celb_abrir_embutido(int d, const char *t) { (void)d; mockPhoneOpened = mockPhoneAvailable; mockPhoneServer = mockPhoneAvailable && !mockPhoneServerFail; (void)celular_abrir(t); return mockPhoneAvailable; }
+int celb_embutido(int d) { (void)d; return mockPhoneOpened; }
+void celb_desenhar_em(int d, GfxRect r, float a) { (void)d; (void)r; (void)a; if (mockPhoneOpened) mockQrDraws++; }
+int celb_pegar(int d, char *dst, size_t n) { (void)d; if (!mockPhoneOpened) return 0; int ok = celular_pegar(dst, n); if (ok) { mockPhoneOpened = 0; mockPhoneServer = 0; } return ok; }
+void celb_fechar_dono(int d) { (void)d; mockPhoneOpened = 0; mockPhoneServer = 0; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) { }
 int ajustes_fonte_prioridade(void) { return 0; }
@@ -204,7 +210,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   } else if (strstr(p->url, "/api/v1/user/session")) {
     if (p->metodo && !strcmp(p->metodo, "DELETE")) { mockServerUserDelete++; mockCookie[0] = 0; r->corpo = strdup("{\"success\":true}"); }
     else { r->cabecalhos = strdup("Set-Cookie: aiostreams.config-session=w5sess; HttpOnly\r\n"); r->corpo = strdup("{\"success\":true}"); }
-  } else if (strstr(p->url, "/api/v1/user")) {
+  } else if (strstr(p->url, "/api/v1/user") && !strstr(p->url, "/api/v1/user/variants/evaluate") && !strstr(p->url, "/api/v1/user/health-checks/test")) {
     if (p->metodo && !strcmp(p->metodo, "PUT")) {
       mockServerUserPut++;
       if (p->corpo && p->n_corpo > 10) {
@@ -228,7 +234,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   } else if (strstr(p->url, "/api/v1/sync/resolve")) {
     reqSyncResolve++;
     r->corpo = strdup("{\"success\":true,\"data\":{\"resolved\":true,\"count\":2,\"items\":[{\"name\":\"4K HDR\",\"pattern\":\"(?i)hdr\"},{\"expression\":\"cached == true\",\"enabled\":true}]}}");
-  } else if (strstr(p->url, "/api/v1/variants/evaluate")) {
+  } else if ((strstr(p->url, "/api/v1/variants/evaluate") || strstr(p->url, "/api/v1/user/variants/evaluate"))) {
     reqVariantsEval++;
     r->corpo = strdup("{\"success\":true,\"data\":{\"matched\":\"Living TV\",\"variants\":[{\"name\":\"Living TV\",\"matched\":true,\"enabled\":true}]}}");
   } else if (strstr(p->url, "/api/v1/community/")) {
@@ -242,7 +248,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
       "\"proxy\":{\"enabled\":true,\"credentials\":\"EVIL_PROXY_SECRET\"},\"services\":[{\"id\":\"bad\",\"credentials\":{\"apiKey\":\"EVIL_SVC_KEY\"}}],"
       "\"parentConfig\":\"EVIL_PARENT\"}},{\"id\":\"comm-ro\",\"name\":\"Metadata Card\",\"version\":\"1.0\",\"category\":\"%s\",\"description\":\"No userData\"}]}}",
       kind, kind, kind);
-  } else if (strstr(p->url, "/api/v1/health-checks/test")) {
+  } else if ((strstr(p->url, "/api/v1/health-checks/test") || strstr(p->url, "/api/v1/user/health-checks/test"))) {
     reqHealth++;
     r->corpo = strdup("{\"success\":true,\"data\":{\"passed\":1,\"failed\":0,\"totalMs\":19,\"results\":[{\"name\":\"Torrentio\",\"status\":\"ok\",\"elapsedMs\":19,\"message\":\"200\"}]}}");
   } else if (strstr(p->url, "/api/v1/catalogs")) {
@@ -293,6 +299,7 @@ static void seedMockInstance(void) {
     "\"groups\":{\"enabled\":false,\"behaviour\":\"parallel\",\"groupings\":[{\"condition\":\"true\",\"addons\":[\"0\"]}]},"
     "\"proxy\":{\"enabled\":false,\"id\":\"mediaflow\",\"url\":\"https://proxy.secret.internal/px\",\"credentials\":\"PX_SECRET_CRED_999\"},"
     "\"healthChecks\":{\"enabled\":false,\"interval\":300,\"threshold\":3,\"autoDisable\":false},"
+    "\"syncedIncludedRegexUrls\":[\"https://re.invalid/rules.json\"],"
     "\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"RD_KEY_DO_NOT_LEAK\"}}],"
     "\"presets\":[{\"type\":\"trakt\",\"instanceId\":\"1\",\"enabled\":true,\"options\":{\"name\":\"Trakt\"}}],"
     "\"clientAgents\":[{\"id\":\"tv\",\"name\":\"NuvioTV\",\"enabled\":true}],"
@@ -361,9 +368,20 @@ int main(void) {
   foco = 2; acao(); // No celular (cnt=1 -> Add kbd=1, No celular=2)
   assert(entrada == 30 && mockPhoneOpened);
   assertNoSecretsInText(mensagem);
+  mockQrDraws = 0; secoes();
+  assert(mockQrDraws > 0);
   snprintf(mockPhoneBuf, sizeof mockPhoneBuf, "cached == true");
   aioui_atualizar(0.01f, SDL_GetTicks());
   assert(entrada == 0 && !mockPhoneOpened && editArrCount("requiredStreamExpressions") == 2);
+
+  mockPhoneServerFail = 1;
+  foco = 2; acao();
+  assert(entrada == 27 && !mockPhoneOpened); // sem servidor LAN, cai no teclado da TV
+  keyboardText = "cached == false"; keyboardResult = TECLADO_PRONTO; aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editArrCount("requiredStreamExpressions") == 3);
+  foco = editArrCount("requiredStreamExpressions") - 1; acao(); // remove o item extra
+  assert(editArrCount("requiredStreamExpressions") == 2);
+  mockPhoneServerFail = 0;
   mockPhoneAvailable = 0;
 
   foco = 0; aioui_evento(&pgdn); // reorder index 0 -> 1
@@ -377,6 +395,12 @@ int main(void) {
   assert(reqSyncResolve == 1 && editState.syncResult && editState.syncResult->ok);
   capturedText[0] = 0; secoes(); assert(strstr(capturedText, "4K HDR"));
   aioui_evento(&esc); assert(subModo == SUB_NENHUM);
+  mockPhoneAvailable = 1;
+  startSubPhoneInput(27, "requiredStreamExpressions", "Stream Expression", "cached", 384, NULL);
+  assert(entrada == 30 && mockPhoneOpened);
+  subEditReset();
+  assert(entrada == 0 && !mockPhoneOpened); // trocar de secao nao deixa um QR oculto comendo Voltar
+  mockPhoneAvailable = 0;
 
   // 2. Groups & Dynamic Addon Fetching
   foco = 5; acao(); assert(subModo == SUB_AV_GROUPS);

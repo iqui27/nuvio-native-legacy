@@ -197,6 +197,18 @@ static void testReconcileConflictDiffAndUndo(void) {
                          0, conflict, sizeof conflict, &merged, &mergedLen);
   assert(st == AIOJSON_RECONCILE_CONFLICT && !strcmp(conflict, "excludeUncached"));
 
+  // Forced overwrite resolves the touched field but still starts from R1,
+  // preserving unrelated server-side edits outside the reviewed paths.
+  const char *r1Force =
+    "{\"excludeUncached\":null,\"apiKey\":\"REAL_SECRET_KEY\",\"other\":\"remote_updated\",\"big\":9007199254740993}";
+  st = aiojson_reconcile(&arena, r0, strlen(r0), draft, draftLen,
+                         r1Force, strlen(r1Force), paths, 2,
+                         1, conflict, sizeof conflict, &merged, &mergedLen);
+  assert(st == AIOJSON_RECONCILE_MERGED);
+  assert(strstr(merged, "\"excludeUncached\":true"));
+  assert(strstr(merged, "\"other\":\"remote_updated\""));
+  assert(strstr(merged, "9007199254740993"));
+
   // Surgical Undo after independent remote edit on `laterRemote`.
   const char *postSaveR1 =
     "{\"excludeUncached\":true,\"nested\":{\"flag\":true},\"apiKey\":\"REAL_SECRET_KEY\","
@@ -242,6 +254,33 @@ static void testReconcileConflictDiffAndUndo(void) {
   assert(aiojson_node_bool(aiojson_path(dArr.root, "presets.1.enabled"), &b1) && b1 == 0);
   assert(aiojson_obj_get(dArr.root, "remoteAdd") != NULL);
 
+  // Remote reorder: indexed preset edits are re-anchored by stable instanceId.
+  const char *ord0 = "{\"presets\":[{\"instanceId\":\"a\",\"enabled\":true},{\"instanceId\":\"b\",\"enabled\":true}]}";
+  const char *ordD = "{\"presets\":[{\"instanceId\":\"a\",\"enabled\":false},{\"instanceId\":\"b\",\"enabled\":true}]}";
+  const char *ord1 = "{\"presets\":[{\"instanceId\":\"b\",\"enabled\":true},{\"instanceId\":\"a\",\"enabled\":true}]}";
+  const char *ordPaths[] = {"presets.0.enabled"};
+  char *ordMerged = NULL; size_t ordMergedLen = 0; char ordConflict[128];
+  assert(aiojson_reconcile(&arena, ord0, strlen(ord0), ordD, strlen(ordD), ord1, strlen(ord1),
+                           ordPaths, 1, 0, ordConflict, sizeof ordConflict, &ordMerged, &ordMergedLen) == AIOJSON_RECONCILE_MERGED);
+  AioJsonDoc ordDoc;
+  assert(aiojson_parse(&arena, ordMerged, ordMergedLen, &ordDoc) == AIOJSON_OK);
+  int ordB = 0, ordA = 0;
+  assert(aiojson_node_bool(aiojson_path(ordDoc.root, "presets.0.enabled"), &ordB) && ordB == 1);
+  assert(aiojson_node_bool(aiojson_path(ordDoc.root, "presets.1.enabled"), &ordA) && ordA == 0);
+
+  // Local reorder + rename: parent array already carries the child edit; never write it again at the old index.
+  const char *lr0 = "{\"presets\":[{\"instanceId\":\"a\",\"enabled\":true,\"options\":{\"name\":\"A\"}},{\"instanceId\":\"b\",\"enabled\":true,\"options\":{\"name\":\"B\"}}]}";
+  const char *lrD = "{\"presets\":[{\"instanceId\":\"b\",\"enabled\":true,\"options\":{\"name\":\"B-renamed\"}},{\"instanceId\":\"a\",\"enabled\":true,\"options\":{\"name\":\"A\"}}]}";
+  const char *lrPaths[] = {"presets", "presets.0.options.name"};
+  char *lrMerged = NULL; size_t lrLen = 0;
+  assert(aiojson_reconcile(&arena, lr0, strlen(lr0), lrD, strlen(lrD), lr0, strlen(lr0),
+                           lrPaths, 2, 0, NULL, 0, &lrMerged, &lrLen) == AIOJSON_RECONCILE_CLEAN);
+  AioJsonDoc lrDoc; assert(aiojson_parse(&arena, lrMerged, lrLen, &lrDoc) == AIOJSON_OK);
+  char lrName[32] = "";
+  assert(aiojson_node_str(aiojson_path(lrDoc.root, "presets.0.options.name"), lrName, sizeof lrName) && !strcmp(lrName, "B-renamed"));
+  memset(lrName, 0, sizeof lrName);
+  assert(aiojson_node_str(aiojson_path(lrDoc.root, "presets.1.options.name"), lrName, sizeof lrName) && !strcmp(lrName, "A"));
+
   // Array raw wrappers + nested secret redaction (all Wave 4 secret keys) + userData/format envelopes.
   const char *w4R0 =
     "{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"credentials\":{\"apiKey\":\"TOP_TB_SECRET\",\"auth\":\"AUTH_HDR\"}}],"
@@ -286,7 +325,15 @@ static void testReconcileConflictDiffAndUndo(void) {
   assert(aiojson_build_user_data_body(&arena, w4D, w4DL, &udBody, &udLen));
   assert(!strncmp(udBody, "{\"userData\":", 12) && udBody[udLen - 1] == '}');
   assert(aiojson_build_format_body(&arena, w4D, w4DL, "{\"addon\":\"T\"}", 13, &fmtBody, &fmtLen));
-  assert(strstr(fmtBody, "\"userData\":") && strstr(fmtBody, ",\"stream\":{\"addon\":\"T\"}"));
+  assert(strstr(fmtBody, "{\"stream\":{\"addon\":\"T\"},\"context\":{\"userData\":") && strstr(fmtBody, "\"userData\":"));
+  const char *opUd = "{\"variants\":[{\"name\":\"TV\",\"enabled\":true}],\"healthChecks\":[{\"id\":\"main\",\"url\":\"https://health.invalid\"}],\"syncedIncludedRegexUrls\":[\"https://re.invalid/a.json\"],\"syncedPreferredStreamExpressionUrls\":[\"https://sel.invalid/b.json\"]}";
+  char *varBody = NULL, *healthBody = NULL, *syncBody = NULL; size_t varLen = 0, healthLen = 0, syncLen = 0;
+  assert(aiojson_build_variants_eval_body(&arena, opUd, strlen(opUd), &varBody, &varLen));
+  assert(strstr(varBody, "\"variants\":[") && strstr(varBody, "\"healthChecks\":[") && !strstr(varBody, "\"userData\":"));
+  assert(aiojson_build_health_test_body(&arena, opUd, strlen(opUd), &healthBody, &healthLen));
+  assert(!strcmp(healthBody, "{\"id\":\"main\",\"url\":\"https://health.invalid\"}"));
+  assert(aiojson_build_sync_resolve_body(&arena, opUd, strlen(opUd), &syncBody, &syncLen));
+  assert(strstr(syncBody, "\"regexUrls\":[\"https://re.invalid/a.json\"]") && strstr(syncBody, "\"selUrls\":[\"https://sel.invalid/b.json\"]") && !strstr(syncBody, "\"userData\":"));
 
   aiojson_arena_free(&arena);
 }

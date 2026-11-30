@@ -5172,6 +5172,7 @@
   T("Menu lateral", "Šoninis meniu"),
   T("Menu no topo", "Meniu viršuje"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Stiklinis meniu, šaltiniai ir serijos. Nustatymai › Išvaizda."),
+  T("Mesclado", "Sujungta"),
   T("Mesma opinião em %d de %d títulos", "Ta pati nuomonė apie %d iš %d kūrinių"),
   T("Mesmo arquivo. Sincronia automática.", "Tas pats failas. Automatinis sinchronizavimas."),
   T("Mesmo grupo", "Ta pati grupė"),

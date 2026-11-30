@@ -5172,6 +5172,7 @@
   T("Menu lateral", "側邊選單"),
   T("Menu no topo", "頂部選單"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "選單、片源和劇集改為玻璃質感。設定 › 外觀"),
+  T("Mesclado", "已合併"),
   T("Mesma opinião em %d de %d títulos", "對%d部作品的看法相同（共%d部）"),
   T("Mesmo arquivo. Sincronia automática.", "相同檔案，自動同步。"),
   T("Mesmo grupo", "同一組"),

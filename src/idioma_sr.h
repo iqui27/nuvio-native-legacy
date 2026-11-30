@@ -5172,6 +5172,7 @@
   T("Menu lateral", "Bočni meni"),
   T("Menu no topo", "Meni na vrhu"),
   T("Menu, fontes e episódios em vidro. Ajustes › Aparência.", "Stakleni meni, izvori i epizode. Podešavanja › Izgled."),
+  T("Mesclado", "Spojeno"),
   T("Mesma opinião em %d de %d títulos", "Isto mišljenje o %d od %d naslova"),
   T("Mesmo arquivo. Sincronia automática.", "Ista datoteka. Automatska sinhronizacija."),
   T("Mesmo grupo", "Ista grupa"),
