@@ -136,6 +136,7 @@ void teclado_esquecer(void) { keyboardText=""; }
 int celular_disponivel(void) { return 0; }
 int celular_abrir(const char *t) { (void)t;return 0; }
 void celular_fechar(void) { }
+int celular_estado(void) { return CEL_PARADO; }
 int celular_pegar(char *d,size_t n) { (void)d;(void)n;return 0; }
 const char *celular_url(void) { return ""; }
 float celb_qr_lado(void) { return 64; }

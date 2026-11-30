@@ -327,10 +327,17 @@ static void startSubPhoneInput(int kind, const char *path, const char *titulo, c
   }
   snprintf(subInputPath, sizeof subInputPath, "%s", path ? path : "");
   if (!teclado_aberto() && celb_abrir_embutido(CELB_TECLADO, titulo)) {
-    subInputKind = kind;
-    entrada = 30;
-    snprintf(mensagem, sizeof mensagem, "%s", i18n("Envie pelo celular usando o QR na tela."));
-    return;
+    // O cartao compartilhado normalmente reusa o endereco fixo de digitacao;
+    // aqui o destino muda a cada campo, entao a abertura usa um token novo e
+    // um formulario antigo nao pode escrever no editor seguinte.
+    celular_fechar();
+    if (celular_abrir(titulo) && celular_estado() == CEL_ESPERANDO) {
+      subInputKind = kind;
+      entrada = 30;
+      snprintf(mensagem, sizeof mensagem, "%s", i18n("Envie pelo celular usando o QR na tela."));
+      return;
+    }
+    celb_fechar_dono(CELB_TECLADO);
   }
   startSubTextKbd(kind, path, titulo, dica, maxLen, 0, inicial);
 }

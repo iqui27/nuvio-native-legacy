@@ -5,7 +5,7 @@
 static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile = 1;
 static char lastKeyboardTitle[128], lastKeyboardInitial[256];
 static const char *keyboardText = "";
-static int mockPhoneAvailable, mockPhoneOpened, mockQrDraws;
+static int mockPhoneAvailable, mockPhoneOpened, mockPhoneServer, mockPhoneServerFail, mockQrDraws;
 static char mockPhoneBuf[512];
 static char capturedText[32768], mockServerRaw[24576], mockCookie[256];
 static int mockServerUserPut, mockServerUserDelete, reqTotal;
@@ -138,8 +138,9 @@ int teclado_resultado(void) { int r = keyboardResult; keyboardResult = 0; return
 const char *teclado_texto(void) { return keyboardText; }
 void teclado_esquecer(void) { keyboardText = ""; }
 int celular_disponivel(void) { return mockPhoneAvailable; }
-int celular_abrir(const char *t) { (void)t; mockPhoneOpened = mockPhoneAvailable; return mockPhoneAvailable; }
-void celular_fechar(void) { mockPhoneOpened = 0; }
+int celular_abrir(const char *t) { (void)t; mockPhoneServer = mockPhoneAvailable && !mockPhoneServerFail; return mockPhoneServer; }
+void celular_fechar(void) { mockPhoneServer = 0; }
+int celular_estado(void) { return mockPhoneServer ? CEL_ESPERANDO : CEL_PARADO; }
 int celular_pegar(char *d, size_t n) {
   if (!mockPhoneBuf[0]) return 0;
   snprintf(d, n, "%s", mockPhoneBuf);
@@ -149,11 +150,11 @@ int celular_pegar(char *d, size_t n) {
 const char *celular_url(void) { return mockPhoneAvailable ? "http://192.168.1.99:47802/SECRETTOKEN" : ""; }
 float celb_qr_lado(void) { return 64; }
 void celb_qr_desenhar(const char *u, float x, float y, float a) { (void)x; (void)y; (void)a; if (u && *u) mockQrDraws++; }
-int celb_abrir_embutido(int d, const char *t) { (void)d; (void)t; mockPhoneOpened = mockPhoneAvailable; return mockPhoneAvailable; }
+int celb_abrir_embutido(int d, const char *t) { (void)d; mockPhoneOpened = mockPhoneAvailable; mockPhoneServer = mockPhoneAvailable && !mockPhoneServerFail; (void)celular_abrir(t); return mockPhoneAvailable; }
 int celb_embutido(int d) { (void)d; return mockPhoneOpened; }
 void celb_desenhar_em(int d, GfxRect r, float a) { (void)d; (void)r; (void)a; if (mockPhoneOpened) mockQrDraws++; }
-int celb_pegar(int d, char *dst, size_t n) { (void)d; if (!mockPhoneOpened) return 0; int ok = celular_pegar(dst, n); if (ok) mockPhoneOpened = 0; return ok; }
-void celb_fechar_dono(int d) { (void)d; mockPhoneOpened = 0; }
+int celb_pegar(int d, char *dst, size_t n) { (void)d; if (!mockPhoneOpened) return 0; int ok = celular_pegar(dst, n); if (ok) { mockPhoneOpened = 0; mockPhoneServer = 0; } return ok; }
+void celb_fechar_dono(int d) { (void)d; mockPhoneOpened = 0; mockPhoneServer = 0; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) { }
 int ajustes_fonte_prioridade(void) { return 0; }
@@ -371,6 +372,15 @@ int main(void) {
   snprintf(mockPhoneBuf, sizeof mockPhoneBuf, "cached == true");
   aioui_atualizar(0.01f, SDL_GetTicks());
   assert(entrada == 0 && !mockPhoneOpened && editArrCount("requiredStreamExpressions") == 2);
+
+  mockPhoneServerFail = 1;
+  foco = 2; acao();
+  assert(entrada == 27 && !mockPhoneOpened); // sem servidor LAN, cai no teclado da TV
+  keyboardText = "cached == false"; keyboardResult = TECLADO_PRONTO; aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editArrCount("requiredStreamExpressions") == 3);
+  foco = editArrCount("requiredStreamExpressions") - 1; acao(); // remove o item extra
+  assert(editArrCount("requiredStreamExpressions") == 2);
+  mockPhoneServerFail = 0;
   mockPhoneAvailable = 0;
 
   foco = 0; aioui_evento(&pgdn); // reorder index 0 -> 1
