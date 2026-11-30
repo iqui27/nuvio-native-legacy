@@ -114,6 +114,8 @@ void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float a, float b, float c
   if (m == GFX_HOLOFOTE || m == GFX_PALCO_CHAO) nHolofote++;
   if (m == GFX_COR && d > 0.9f && e > 0.7f && g < 0.2f) stageBadgeWidth = r.w;
   (void)r; (void)t; (void)m; (void)f; (void)a; (void)b; (void)c; (void)d; (void)e; (void)g; (void)h; }
+void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) {
+  (void)r; (void)nome; (void)cr; (void)cg; (void)cb; (void)ca; }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
   gfx_rect(r, 0, GFX_COR, 0, 0, 0, raio, cr, cg, cb, a);
 }
@@ -122,8 +124,16 @@ GLuint tex_obter_logo_larg_qualquer(const char *c, float l) { (void)c; (void)l; 
 void tex_publicar_paleta(const char *c) { (void)c; }
 const char *logotitulo_url(const CatItem *ci, float w) { (void)ci; (void)w; return NULL; }
 int  tex_marca_escura(const char *c) { (void)c; return 0; }
+// Altura medida por estilo (0 = a do duble): o bloco do M6 prova a margem
+// segura com as caixas reais das fontes (Inter 34 e Atkinson 36 no cabecalho,
+// 20 no caminho do aviso de fim).
+static int testeTxtH[TXT_NFONTES];
+// Caixa a mais quando a escala ativa nao e 1: o arredondamento da camada
+// reduzida do texto (text.c, ESC_T), que mede o caminho do aviso com 26 px.
+static int testeTxtDhCamada;
 TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) {
-  (void)e; (void)s; (void)r; (void)g; (void)b; (void)a; (void)w; return (TxtLinha){ 1, 10, 10, 0, 0 }; }
+  (void)s; (void)r; (void)g; (void)b; (void)a; (void)w;
+  return (TxtLinha){ 1, 10, testeTxtH[e] ? testeTxtH[e] : 10, 0, 0 }; }
 float badge_desenhar(float x, float y, const char *t, BadgeEstilo e, float a) { nBadge++; (void)x; (void)y; (void)t; (void)e; (void)a; return 0; }
 // Exercise the real IMDb measurement/drawing code in this scene.
 #define badge_desenhar stage_real_badge_desenhar
@@ -135,8 +145,10 @@ float badge_imdb(float x, float y, int n, int e, float a) {
   nBadge++; return stage_real_badge_imdb(x, y, n, e, a);
 }
 TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
-  (void)e; (void)r; (void)g; (void)b; (void)a;
-  return (TxtLinha){1, (int)strlen(s) * 16, 24, 0, 0};
+  (void)r; (void)g; (void)b; (void)a;
+  int h = testeTxtH[e] ? testeTxtH[e] : 24;
+  if (testeAtiva != 1.0f) h += testeTxtDhCamada;
+  return (TxtLinha){1, (int)strlen(s) * 16, h, 0, 0};
 }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b,
                        float x, float y, float w, float leading, float a, int max) {
@@ -1059,7 +1071,9 @@ int main(void) {
       fileiras[1] = (Fileira){.tipo = tipos[k], .n = 6, .escala = 1.0f};
       const M6Medida *m = m6_medida(m6EstiloFil(1));
       float sobe = m6SobeFim();
-      float fim = M6_CAB_Y + M6_CARTAO_DY + m->h + M6_AVISO_DY + M6_AVISO_H - sobe;
+      char aviso[160];
+      float hAviso = m6_aviso_altura(m6AvisoFimTexto(aviso, sizeof aviso, 1), M6_AVISO_CAMINHO);
+      float fim = M6_CAB_Y + M6_CARTAO_DY + m->h + M6_AVISO_DY + hAviso - sobe;
       assert(sobe >= 0.0f && fim <= M6_SEGURO_Y + 0.01f);
       assert(fabsf(corteFileiras() - (M6_CORTE_Y - sobe)) < 0.01f);
       // A fileira em foco, subida, continua inteira (alfaFileiraHome com o
@@ -1072,10 +1086,67 @@ int main(void) {
       }
     }
     assert(subiu);
+
+    // Margem segura com a ALTURA MEDIDA e sem folga. O caminho do aviso em
+    // Inter Display Medium 16 tem caixa de 20 px: com o Poster na ultima
+    // fileira o aviso comecava em y 977 e terminava em 1033; a pilha sobe 1.
+    testeTxtH[TXT_M6_CAP] = 20; testeTxtH[TXT_M6_CORPO] = 26;
+    {
+      char aviso[160];
+      float hA = m6_aviso_altura(m6AvisoFimTexto(aviso, sizeof aviso, 1), M6_AVISO_CAMINHO);
+      assert(hA == 56.0f);
+      assert(m6_aviso_altura(NULL, NULL) == M6_AVISO_H);   // nada medido: o piso nominal
+      // O passo da rolagem chama com a escala da interface ativa (0,85 na TV):
+      // a medida e a da camada 1:1 em que o aviso se desenha, e a escala de
+      // quem chamou volta intacta.
+      testeTxtDhCamada = 6;
+      gfx_escala_sair(0.85f);
+      assert(m6_aviso_altura(m6AvisoFimTexto(aviso, sizeof aviso, 1), M6_AVISO_CAMINHO) == hA);
+      assert(gfx_escala() == 0.85f);
+      gfx_escala_sair(1.0f);
+      testeTxtDhCamada = 0;
+      fileiras[1] = (Fileira){.tipo = FILEIRA_POSTER, .n = 6, .escala = 1.0f};
+      const M6Medida *m = m6_medida(m6EstiloFil(1));
+      float yAviso = M6_CAB_Y + M6_CARTAO_DY + m->h + M6_AVISO_DY - m6SobeFim();
+      assert(m6SobeFim() > 0.0f && yAviso + hA <= M6_SEGURO_Y);
+      // O desenho: base em 1032 desenha; 1032,2 (antes aceito pela folga) nao.
+      stageTextDraws = 0; m6_aviso_fim(M6_SEGURO_Y - hA, aviso, M6_AVISO_CAMINHO, 1.0f);
+      assert(stageTextDraws == 2);
+      // A mola assenta a 1e-4 px do alvo (976,000122 no p4v0gL): ainda desenha.
+      stageTextDraws = 0; m6_aviso_fim(M6_SEGURO_Y - hA + 0.000122f, aviso, M6_AVISO_CAMINHO, 1.0f);
+      assert(stageTextDraws == 2);
+      stageTextDraws = 0; m6_aviso_fim(M6_SEGURO_Y - hA + 0.2f, aviso, M6_AVISO_CAMINHO, 1.0f);
+      assert(stageTextDraws == 0);
+    }
+    // Cabecalho seguinte em y 1030 (Tetvd, A3hG4P, bjoPF). O titulo fica 1 px
+    // acima do centro da caixa de 34: ty = y + (34 - h)/2 - 1, base = y + 16 +
+    // h/2. Inter Display Bold (34) termina em 1063 e Atkinson Bold (36) em 1064
+    // — os dois desenham; uma caixa de 37 (1064,5) ou 38 (1065) nao, nem y
+    // 1030,2 (a caixa termina em 1064,2). Com e sem contador, cinza e pilula.
+    static const struct { int h; float y; int desenha; } casos[] = {
+      { 34, 1030.0f, 1 }, { 36, 1030.0f, 1 }, { 37, 1030.0f, 0 }, { 38, 1030.0f, 0 },
+      { 38, 1029.0f, 1 }, { 34, 1030.2f, 0 }, { 36, 1030.2f, 0 },
+      { 36, 1030.000122f, 1 },
+    };
+    for (int foc = 0; foc <= 1; foc++)
+      for (int cont = 0; cont <= 1; cont++)
+        for (size_t k = 0; k < sizeof casos / sizeof casos[0]; k++) {
+          testeTxtH[TXT_M6_TITULO] = casos[k].h;
+          stageTextDraws = 0;
+          m6_cabecalho(casos[k].y, "Top Rated", cont ? "20" : NULL, foc, NULL, 1.0f);
+          assert(stageTextDraws == (casos[k].desenha ? 1 + cont : 0));
+        }
+    // O ano da Linha do tempo (extra) tambem entra na base: TXT_M6_TITULO 38
+    // a partir de y - 2 termina em y + 36, fora da margem em y 1030.
+    testeTxtH[TXT_M6_TITULO] = 34;
+    stageTextDraws = 0; m6_cabecalho(1030.0f, "Saga", NULL, 0, "2016", 1.0f);
+    assert(stageTextDraws == 2);
+    memset(testeTxtH, 0, sizeof testeTxtH);
+
     foco.fileira = 0;
     assert(m6SobeFim() == 0.0f && corteFileiras() == M6_CORTE_Y);
     cortadasPeloLimite = 0; testeM6 = 0;
-    puts("home m6: PASS (palco efetivo, grupo 4-6, aviso de fim na margem)");
+    puts("home m6: PASS (palco efetivo, grupo 4-6, aviso de fim e cabecalho na margem medida)");
   }
 
   free(itensTeste);

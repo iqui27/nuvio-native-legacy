@@ -1204,13 +1204,25 @@ static TipoFileira m6TipoEfetivo(TipoFileira t) {
 // 4:3 P ele comecava em y 1060. Com o foco nela, a pilha sobe o que falta, e o
 // recorte das fileiras (corteFileiras) sobe junto para o cabecalho em foco
 // continuar inteiro. O mesmo teste do desenho: so com o aviso na tela.
+// A conta usa a altura MEDIDA do aviso (m6_aviso_altura), com o mesmo texto
+// que o desenho poe na tela (m6AvisoFimTexto).
+#define M6_AVISO_CAMINHO "Ajustes  ·  Fileiras da Home  ·  Limite de fileiras"
+static const char *m6AvisoFimTexto(char *s, size_t n, int fora) {
+  snprintf(s, n, fora == 1 ? i18n("Cabe %d fileira a mais aqui")
+                           : i18n("Cabem %d fileiras a mais aqui"), fora);
+  return s;
+}
 static M6Estilo m6EstiloFil(int r);
 static float m6SobeFim(void) {
   if (!m6_ativo() || focoHero || nFileiras < 1 || homevazio_ativo(nFileiras) ||
-      foco.fileira != nFileiras - 1 || desc_catalogos_fora() + cortadasPeloLimite <= 0)
+      foco.fileira != nFileiras - 1)
     return 0.0f;
+  int fora = desc_catalogos_fora() + cortadasPeloLimite;
+  if (fora <= 0) return 0.0f;
+  char aviso[160];
   const M6Medida *m = m6_medida(m6EstiloFil(nFileiras - 1));
-  float fim = M6_CAB_Y + M6_CARTAO_DY + m->h + M6_AVISO_DY + M6_AVISO_H;
+  float fim = M6_CAB_Y + M6_CARTAO_DY + m->h + M6_AVISO_DY +
+              m6_aviso_altura(m6AvisoFimTexto(aviso, sizeof aviso, fora), M6_AVISO_CAMINHO);
   return fim > M6_SEGURO_Y ? fim - M6_SEGURO_Y : 0.0f;
 }
 
@@ -10049,11 +10061,8 @@ static void home_desenhar_(Uint32 agora) {
       // do estilo ja esta no `y`), centrado, o caminho terminando em y 1032.
       char aviso[160];
       const M6Medida *mu = m6_medida(m6EstiloFil(nFileiras - 1));
-      snprintf(aviso, sizeof aviso,
-               fora == 1 ? i18n("Cabe %d fileira a mais aqui")
-                         : i18n("Cabem %d fileiras a mais aqui"), fora);
-      m6_aviso_fim(y - mu->vaoV + M6_AVISO_DY, aviso, "Ajustes  ·  Fileiras da Home  ·  Limite de fileiras",
-                   1.0f - cinema);
+      m6_aviso_fim(y - mu->vaoV + M6_AVISO_DY, m6AvisoFimTexto(aviso, sizeof aviso, fora),
+                   M6_AVISO_CAMINHO, 1.0f - cinema);
     } else if (fora > 0 && nFileiras > 0 && !fileirasOcultas && !vazioQr) {
       char aviso[160];
       snprintf(aviso, sizeof aviso,

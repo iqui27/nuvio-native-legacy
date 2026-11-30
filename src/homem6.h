@@ -61,6 +61,11 @@ typedef struct {
 #define M6_AVISO_DY     41.0f    // aviso de fim: da base da ultima fileira ao icone
 #define M6_AVISO_H      55.0f    // aviso de fim: do icone a base do caminho
 #define M6_CAB_BORDA    16.0f    // cabecalho: a caixa termina ate 16 px do fim da tela
+// Ruido de float da mola da rolagem: em repouso ela assenta a 1e-4 px do alvo
+// (976,000122 no p4v0gL). As guardas da margem segura comparam com esta
+// tolerancia, mil vezes menor que um pixel, para o resto da conta nao esconder
+// um aviso ou cabecalho que termina exatamente na margem; 0,2 px ja fica fora.
+#define M6_MARGEM_EPS   0.001f
 #define M6_BRILHO_BLUR  90.0f    // effect.blur do IVR3l (sigma 45)
 #define M6_BRILHO_ALFA  0.80f
 #define M6_BRILHO_LX    1.42f
@@ -124,6 +129,9 @@ void m6_cartao(const M6Cartao *k);
 void m6_linha_eixo(float yCartoes, float alfa);
 
 // --- aviso de fim (p4v0gL / A5XOip) ----------------------------------------
+// A altura do aviso como ele se desenha (as linhas medidas), nunca menos que
+// M6_AVISO_H. A margem segura conta com ela (m6SobeFim e o proprio desenho).
+float m6_aviso_altura(const char *linha1, const char *linha2);
 void m6_aviso_fim(float yTopo, const char *linha1, const char *linha2, float alfa);
 
 // --- hero fixo: coluna e pager (y6BHN, z1MXH) ------------------------------

@@ -10,3 +10,12 @@
 // desconhecida" e o estado de um cache que ainda nao viu a url.
 __attribute__((weak)) int tex_falhou(const char *caminho) { (void)caminho; return 0; }
 __attribute__((weak)) int tex_largura_fonte(const char *caminho) { (void)caminho; return 0; }
+
+// m6SobeFim() (home.c) mede o aviso de fim com m6_aviso_altura(), que chama
+// txt_linha no caminho de layout. Sem fonte carregada a linha tem h == 0 e a
+// conta cai no piso nominal M6_AVISO_H, o mesmo valor de antes da medida.
+#include "text.h"
+__attribute__((weak)) TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r, int g, int b, int a) {
+  (void)estilo; (void)s; (void)r; (void)g; (void)b; (void)a;
+  return (TxtLinha){0};
+}

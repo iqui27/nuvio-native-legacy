@@ -53,13 +53,13 @@ static void veu2(GfxRect r, float raioPx, float p0, unsigned c0, float p1, unsig
 
 // --- quando o M6 vale --------------------------------------------------------
 int m6_ativo(void) {
-  int l = ajustes_home_layout();
-  if (l != HOME_LAYOUT_MODERNA && l != HOME_LAYOUT_PADRAO) return 0;
   // Desktop e telefone tem as proprias composicoes; o M6 e da TV (10 pes).
   if (layout_desktop_ativo()) return 0;
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) return 0;
 #endif
+  int l = ajustes_home_layout();
+  if (l != HOME_LAYOUT_MODERNA && l != HOME_LAYOUT_PADRAO) return 0;
   return 1;
 }
 int m6_padrao(void) { return ajustes_home_layout() == HOME_LAYOUT_PADRAO; }
@@ -154,38 +154,46 @@ void m6_veu_fileiras(void) {
 void m6_cabecalho(float y, const char *titulo, const char *contador, int focado,
                   const char *extra, float alfa) {
   if (alfa <= 0.003f) return;
+  float xDir = M6_X_DIR, maxTit = 1100.0f;
+  // Tudo o que o cabecalho desenha e medido ANTES de desenhar qualquer coisa.
+  TxtLinha t = txtTokCorta(TXT_M6_TITULO, titulo, NV_C_GLASS_FG_88, maxTit), c = { 0 }, a = { 0 };
+  const int temCont = contador && contador[0], temExtra = extra && extra[0];
+  if (temCont) c = txtTok(TXT_M6_CAP_FORTE, contador, focado ? NV_C_GLASS_FG : NV_C_GLASS_FG_62);
+  if (temExtra) a = txtTok(TXT_M6_TITULO, extra, NV_C_GLASS_FG);
+  // Um px acima do centro: a linha de base cai onde o Pencil a pos (566..592
+  // no cabecalho em foco, 1006..1032 no seguinte).
+  float ty = y + (M6_CAB_H - (float)t.h) * 0.5f - 1.0f;
   // Margem segura (LOTES.md, LvEx7): o cabecalho da proxima fileira entra no
   // quadro com o TOPO da caixa ate y 1030 — e o que as pranchas mostram
   // (Tetvd, A3hG4P, bjoPF: caixa em 1030..1064, "Top Rated" em 1037..1062).
-  // A caixa inteira (M6_CAB_H) termina no maximo M6_CAB_BORDA px acima do fim
-  // da tela; um cabecalho mais baixo que isso nao se desenha, nem cortado.
-  if (y + M6_CAB_H > NV_TELA_H - M6_CAB_BORDA + 0.5f) return;
-  float xDir = M6_X_DIR, maxTit = 1100.0f;
-  if (contador && contador[0]) {
+  // A BASE DESENHADA (a caixa M6_CAB_H e cada texto com a altura medida)
+  // termina no maximo M6_CAB_BORDA px acima do fim da tela; um cabecalho que
+  // passaria disso nao se desenha, nem cortado. Sem folga: em y 1030 o titulo
+  // termina em y + 16 + h/2 (Inter 34: 1063; Atkinson 36: 1064) e uma caixa de
+  // 37 ou mais fica fora, como y 1030,2. So o ruido da mola (M6_MARGEM_EPS)
+  // e tolerado.
+  float base = fmaxf(y + M6_CAB_H, ty + (float)t.h);
+  if (temCont) base = fmaxf(base, focado ? y + 1.5f + 31.0f : y + (M6_CAB_H - (float)c.h) * 0.5f + (float)c.h);
+  if (temExtra) base = fmaxf(base, y - 2.0f + (float)a.h);
+  if (base > NV_TELA_H - M6_CAB_BORDA + M6_MARGEM_EPS) return;
+  if (temCont) {
     if (focado) {
       // Pilula do contador: 31 de altura, padding 6/16, canto direito na borda.
-      TxtLinha c = txtTok(TXT_M6_CAP_FORTE, contador, NV_C_GLASS_FG);
       float pw = (float)c.w + 32.0f;
       GfxRect p = { xDir - pw, y + 1.5f, pw, 31.0f };
       corTok(p, NV_R_PILL, NV_C_FLOW00_MEDIA_LABEL_SCRIM, alfa);
       txtEm(c, p.x + 16.0f, p.y + (p.h - (float)c.h) * 0.5f, alfa);
       xDir = p.x;
     } else {
-      TxtLinha c = txtTok(TXT_M6_CAP_FORTE, contador, NV_C_GLASS_FG_62);
       txtEm(c, xDir - (float)c.w, y + (M6_CAB_H - (float)c.h) * 0.5f, alfa);
       xDir -= (float)c.w;
     }
   }
-  if (extra && extra[0]) {
+  if (temExtra) {
     // Linha do tempo: o ano do foco no cabecalho (j5dc5: x 1520, 28/700).
-    TxtLinha a = txtTok(TXT_M6_TITULO, extra, NV_C_GLASS_FG);
     txtEm(a, xDir - 146.0f - (float)a.w, y - 2.0f, alfa);
   }
-  // Um px acima do centro: a linha de base cai onde o Pencil a pos (566..592
-  // no cabecalho em foco, 1006..1032 no seguinte), com o descendente dentro
-  // da margem segura.
-  TxtLinha t = txtTokCorta(TXT_M6_TITULO, titulo, NV_C_GLASS_FG_88, maxTit);
-  txtEm(t, M6_X, y + (M6_CAB_H - (float)t.h) * 0.5f - 1.0f, alfa);
+  txtEm(t, M6_X, ty, alfa);
 }
 
 // --- foco ----------------------------------------------------------------------
@@ -627,22 +635,46 @@ void m6_cartao(const M6Cartao *k) {
 }
 
 // --- aviso de fim -------------------------------------------------------------
+// A altura desenhada: o icone (1,5 + 22) ou a linha 1 centrada nos 25 px dele,
+// e o caminho 36 px abaixo com a caixa medida. O piso M6_AVISO_H e a medida
+// nominal do Pencil (Lq3po), para quando nao ha o que medir.
+static float avisoAltura(TxtLinha l, const TxtLinha *c) {
+  float h = fmaxf(1.5f + 22.0f, (25.0f - (float)l.h) * 0.5f + (float)l.h);
+  if (c) h = fmaxf(h, 36.0f + (float)c->h);
+  return fmaxf(h, M6_AVISO_H);
+}
+
+float m6_aviso_altura(const char *linha1, const char *linha2) {
+  if (!linha1) return M6_AVISO_H;
+  // O aviso se desenha com a escala ativa 1 (camada 1:1 do M6), mas quem pede
+  // a altura e o passo da rolagem (m6SobeFim), que roda com a escala da
+  // interface ativa. La a camada reduzida do texto arredonda a caixa de outro
+  // jeito (o caminho 16/500 media 26 em vez de 20) e a pilha subia 7 px em vez
+  // de 1. Mede onde o aviso se desenha e devolve a escala de quem chamou.
+  float esc = gfx_escala();
+  gfx_escala_sair(1.0f);
+  TxtLinha l = txtTok(TXT_M6_CORPO, linha1, NV_C_GLASS_FG_55), c = { 0 };
+  if (linha2) c = txtTok(TXT_M6_CAP, linha2, NV_C_GLASS_FG_55);
+  gfx_escala_sair(esc);
+  return avisoAltura(l, linha2 ? &c : NULL);
+}
+
 void m6_aviso_fim(float yTopo, const char *linha1, const char *linha2, float alfa) {
   // Lq3po/heO2O: icone 22 + 12 + texto 21/400 $glass-fg-55, centrados; o
-  // caminho 16/500 $glass-fg-55 36 px abaixo, terminando em y 1032. Num quadro
-  // de rolagem em que a base dele (yTopo + M6_AVISO_H) passaria da margem
-  // segura, ele nao se desenha.
-  if (!linha1 || alfa <= 0.003f || yTopo + M6_AVISO_H > M6_SEGURO_Y + 0.5f) return;
+  // caminho 16/500 $glass-fg-55 36 px abaixo, terminando em y 1032. As linhas
+  // sao medidas antes de desenhar: num quadro em que a base desenhada passaria
+  // da margem segura (sem folga), ele nao se desenha.
+  if (!linha1 || alfa <= 0.003f) return;
   TxtLinha l = txtTok(TXT_M6_CORPO, linha1, NV_C_GLASS_FG_55);
+  TxtLinha c = { 0 };
+  if (linha2) c = txtTok(TXT_M6_CAP, linha2, NV_C_GLASS_FG_55);
+  if (yTopo + avisoAltura(l, linha2 ? &c : NULL) > M6_SEGURO_Y + M6_MARGEM_EPS) return;
   float w = 22.0f + 12.0f + (float)l.w, x = (NV_TELA_W - w) * 0.5f;
   gfx_icone((GfxRect){ x, yTopo + 1.5f, 22.0f, 22.0f }, "aj_layout-list",
             canal(NV_C_GLASS_FG_55, 24), canal(NV_C_GLASS_FG_55, 16), canal(NV_C_GLASS_FG_55, 8),
             canal(NV_C_GLASS_FG_55, 0) * alfa);
   txtEm(l, x + 34.0f, yTopo + (25.0f - (float)l.h) * 0.5f, alfa);
-  if (linha2) {
-    TxtLinha c = txtTok(TXT_M6_CAP, linha2, NV_C_GLASS_FG_55);
-    txtEm(c, (NV_TELA_W - (float)c.w) * 0.5f, yTopo + 36.0f, alfa);
-  }
+  if (linha2) txtEm(c, (NV_TELA_W - (float)c.w) * 0.5f, yTopo + 36.0f, alfa);
 }
 
 // --- hero fixo ----------------------------------------------------------------
