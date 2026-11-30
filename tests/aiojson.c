@@ -197,6 +197,18 @@ static void testReconcileConflictDiffAndUndo(void) {
                          0, conflict, sizeof conflict, &merged, &mergedLen);
   assert(st == AIOJSON_RECONCILE_CONFLICT && !strcmp(conflict, "excludeUncached"));
 
+  // Forced overwrite resolves the touched field but still starts from R1,
+  // preserving unrelated server-side edits outside the reviewed paths.
+  const char *r1Force =
+    "{\"excludeUncached\":null,\"apiKey\":\"REAL_SECRET_KEY\",\"other\":\"remote_updated\",\"big\":9007199254740993}";
+  st = aiojson_reconcile(&arena, r0, strlen(r0), draft, draftLen,
+                         r1Force, strlen(r1Force), paths, 2,
+                         1, conflict, sizeof conflict, &merged, &mergedLen);
+  assert(st == AIOJSON_RECONCILE_MERGED);
+  assert(strstr(merged, "\"excludeUncached\":true"));
+  assert(strstr(merged, "\"other\":\"remote_updated\""));
+  assert(strstr(merged, "9007199254740993"));
+
   // Surgical Undo after independent remote edit on `laterRemote`.
   const char *postSaveR1 =
     "{\"excludeUncached\":true,\"nested\":{\"flag\":true},\"apiKey\":\"REAL_SECRET_KEY\","
