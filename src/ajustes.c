@@ -3,6 +3,7 @@
 // cancela. A lista mostra valor e chevron, a ficha explica alcance e padrao.
 // IDs, chaves persistidas e indices de valores continuam os legados.
 #include "ajustes.h"
+#include "nv_tokens.h"
 #include "assperf.h"   // ass_novo_registrar: a chave do motor ASS mora aqui
 #include "assrender.h" // assrender_aplicar_invalidacao na troca do motor
 #include "pecatv.h"
@@ -4368,6 +4369,22 @@ int ajustes_jellyfin_ligado(void) { return lig(AJ_JF_LIGADO) && jellyfin_disponi
 void ajustes_definir_servidores(int ligado) { valor[AJ_JF_LIGADO] = ligado ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); }
 void ajustes_definir_p2p_ligado(int ligado) { int a = valor[AJ_P2P_LIGADO]; valor[AJ_P2P_LIGADO] = ligado ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); riscoNotar(AJ_P2P_LIGADO, a); }
 
+// ENTRADA SEM PERFIL (Fluxo 00 [spec]): enquanto a entrada desenha, o
+// destaque que a pessoa NAO escolheu (o dinamico de fabrica, que ali nao tem
+// arte para seguir, ou a reserva) e o $accent do Pencil (NV_C_ACCENT). Um tema
+// fixo escolhido continua valendo.
+static int acentoEntrada;
+int ajustes_acento_entrada(int ligado) {
+  int anterior = acentoEntrada;
+  acentoEntrada = ligado != 0;
+  return anterior;
+}
+static int acentoEntradaPadrao(void) {
+  int i = valor[AJ_TEMA];
+  if (!acentoEntrada) return 0;
+  return temaEmReserva() || i < 0 || i >= AJ_N_TEMAS_OPC || !TEMA_ACENTO[i].fam;
+}
+
 // Cor do ANEL DE FOCO. Ver TEMA_ACENTO: um tema aqui e so isto.
 //
 // Com o tema dinamico, a cor e a que corviva_quadro ja calculou para ESTE
@@ -4375,6 +4392,7 @@ void ajustes_definir_p2p_ligado(int ligado) { int a = valor[AJ_P2P_LIGADO]; valo
 // chamam esta funcao, varias vezes por quadro: nenhuma conta mora aqui.
 void ajustes_acento(float *r, float *g, float *b) {
   int i = valor[AJ_TEMA];
+  if (acentoEntradaPadrao()) { corDeHex(NV_C_ACCENT >> 8, r, g, b); return; }
   if (temaEmReserva()) i = AJ_TEMA_RESERVA;
   else if (temaDinamico()) { corviva_acento(r, g, b); return; }
   if (i < 0 || i >= AJ_N_TEMAS_OPC || !TEMA_ACENTO[i].fam) i = AJ_TEMA_RESERVA;   // arquivo de outra versao
@@ -4397,6 +4415,7 @@ static int temaFixoAtual(void) {
   if (temaDinamico()) return -1;
   return (i < 0 || i >= AJ_N_TEMAS_OPC || !TEMA_ACENTO[i].fam) ? AJ_TEMA_RESERVA : i;
 }
+static int texturaLigada;
 static int texturaAtiva(void) {
   return !SEGURO && (valor[AJ_TEMA] == AJ_TEMA_TEXTURA || valor[AJ_TEMA] == AJ_TEMA_TEXTURA_SUTIL) &&
          nv_textura_viva.ok;
@@ -4427,9 +4446,66 @@ void ajustes_texturas_dir(const char *dirArte) {
 }
 
 #define AJ_TINTA_ESCURA (18.0f / 255.0f)   // #121316
+static unsigned escolherTintaAcento(const float fundo[3]) {
+  const unsigned escura = NV_C_ACCENT_INK >> 8, clara = NV_C_TEXT_PRIMARY >> 8;
+  const float preto[3] = { 0, 0, 0 };
+  float tinta[3];
+  corDeHex(escura, &tinta[0], &tinta[1], &tinta[2]);
+  if (corviva_contraste(fundo, tinta) >= 4.5f) return escura;
+  corDeHex(clara, &tinta[0], &tinta[1], &tinta[2]);
+  if (corviva_contraste(fundo, tinta) >= 4.5f) return clara;
+  const float branco[3] = { 1, 1, 1 };
+  return corviva_contraste(fundo, preto) >= corviva_contraste(fundo, branco) ? 0 : GFX_CINZA_RGB(255);
+}
+
+static unsigned tintaAcentoFixo(int tema) {
+  static struct { unsigned rgb; int pronta; } cache[AJ_N_TEMAS_OPC];
+  if (!cache[tema].pronta) {
+    float fundo[3];
+    corDeHex(TEMA_ACENTO[tema].fill, &fundo[0], &fundo[1], &fundo[2]);
+    cache[tema].rgb = escolherTintaAcento(fundo);
+    cache[tema].pronta = 1;
+  }
+  return cache[tema].rgb;
+}
+
+unsigned ajustes_tinta_sobre_acento(void) {
+  static float ultimo[3] = { -1, -1, -1 };
+  static unsigned tinta;
+  int tema = temaFixoAtual();
+  if (acentoEntradaPadrao()) {
+    static unsigned tintaEntrada;
+    static int pronta;
+    if (!pronta) {
+      float fundo[3];
+      corDeHex(NV_C_ACCENT >> 8, &fundo[0], &fundo[1], &fundo[2]);
+      tintaEntrada = escolherTintaAcento(fundo);
+      pronta = 1;
+    }
+    return tintaEntrada;
+  }
+  if (tema >= 0) return tintaAcentoFixo(tema);
+  float fundo[3];
+  ajustes_acento(&fundo[0], &fundo[1], &fundo[2]);
+  if (memcmp(ultimo, fundo, sizeof fundo)) {
+    tinta = escolherTintaAcento(fundo);
+    memcpy(ultimo, fundo, sizeof fundo);
+  }
+  return tinta;
+}
+
+unsigned ajustes_tinta_preenchimento(int escuraLegada, int claraLegada) {
+  if ((texturaAtiva() && texturaLigada) || (temaFixoAtual() < 0 && nv_grad_ativo)) {
+    int tom = ajustes_acento_tinta(NULL, NULL, NULL) > 0.5f ? claraLegada : escuraLegada;
+    return GFX_CINZA_RGB(tom);
+  }
+  return ajustes_tinta_sobre_acento();
+}
+
 float ajustes_acento_tinta(float *r, float *g, float *b) {
   int i = temaFixoAtual();
   ajustes_acento(r, g, b);
+  if (acentoEntradaPadrao()) return ajustes_tinta_sobre_acento() == (NV_C_ACCENT_INK >> 8) ? AJ_TINTA_ESCURA : 1.0f;
   // TINTA ESCURA NOS CLAROS (dono, 03/10/2026), no lugar da regra de 21/09 ("se
   // nao for branco o accent, a cor de texto tem que ser branca"), que punha
   // branco a 1,4:1 no Dourado. A familia de cada fixo esta na tabela; a de um
@@ -4526,7 +4602,8 @@ void ajustes_textura_quadro(void) {
     } else { tex = logo ? tex_obter_larg_qualquer(url, 640.0f) : tex_obter_hero(url);
              asp = tex_aspecto(url); }
   }
-  if (!tex || asp <= 0.0f) { gfx_textura_definir(0, NULL, 0, 0, 0, 0); return; }
+  if (!tex || asp <= 0.0f) { texturaLigada = 0; gfx_textura_definir(0, NULL, 0, 0, 0, 0); return; }
+  texturaLigada = 1;
   gfx_textura_definir(tex, jan, asp, forca, veu, escuro);
 }
 
@@ -13670,10 +13747,10 @@ int ajustes_idioma_passo(int dir) { return definirValorDireto(AJ_IDIOMA, passoAd
 int ajustes_rapido_cor_n(void) { return 18; }
 static int corTema(int i) { return i < 0 || i >= 18 ? 0 : i < 9 ? REGUA_CLAROS[i] : REGUA_PROFUNDOS[i - 9]; }
 const char *ajustes_rapido_cor_nome(int i) { return V_TEMA[corTema(i)]; }
-float ajustes_rapido_cor(int i, float *r, float *g, float *b) {
+unsigned ajustes_rapido_cor(int i, float *r, float *g, float *b) {
   int t = corTema(i);
   corDeHex(TEMA_ACENTO[t].fill, r, g, b);
-  return TEMA_ACENTO[t].fam == 'c' ? AJ_TINTA_ESCURA : 1.0f;
+  return tintaAcentoFixo(t);
 }
 int ajustes_rapido_cor_atual(void) {
   int i, v = valor[AJ_TEMA];

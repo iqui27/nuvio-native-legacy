@@ -102,6 +102,7 @@ const char *video_url_atual(void) { return urlAtual; }
 static const char *const fonte = "https://example.invalid/teste.mp4";
 int video_iniciar_auto(void) { return 1; }
 double video_creditos(void) { return creditos; }
+double video_creditos_nomeado(void) { return creditos; }
 
 // OS DESTINOS, virados contadores pelo renome do .sh. A marcacao de vistos
 // parte daqui (fecharSessao) para o Trakt (scrobble stop) e para o

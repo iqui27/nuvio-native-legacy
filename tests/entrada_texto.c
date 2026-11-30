@@ -41,7 +41,17 @@ static int falhas;
 #define OK(c, m) do { if (c) printf("ok - %s\n", m); else { printf("FALHOU - %s\n", m); falhas++; } } while (0)
 
 static char valor[300];
-static int nTexto, nFim;
+static int nTexto, nFim, fimAmbiguo, fimConfirmou;
+static SDL_bool oskVisivel;
+
+SDL_Window *SDLCALL SDL_GetKeyboardFocus(void) {
+  return (SDL_Window *)&oskVisivel;
+}
+
+SDL_bool SDLCALL SDL_IsScreenKeyboardShown(SDL_Window *janela) {
+  (void)janela;
+  return oskVisivel;
+}
 
 static void enviar(const SDL_Event *e) {
   // o laco do main.c: observar primeiro, depois o app
@@ -53,7 +63,11 @@ static void quadro(void) {
   while (SDL_PollEvent(&e)) {
     if (e.type == texto_sistema_evento()) {
       if (e.user.code == TS_EV_TEXTO) { nTexto++; snprintf(valor, sizeof valor, "%s", texto_sistema_valor()); }
-      if (e.user.code == TS_EV_FIM) nFim++;
+      if (e.user.code == TS_EV_FIM) {
+        nFim++;
+        fimAmbiguo = e.user.data2 != NULL;
+        fimConfirmou = e.user.data1 != NULL;
+      }
     }
   }
 }
@@ -114,6 +128,15 @@ int main(void) {
   texto_sistema_ponte_fim(1);
   quadro();
   OK(!strcmp(valor, "de fora") && nFim == 2 && !texto_sistema_aberto(), "ponte (host/JS) entrega valor e fim");
+
+  texto_sistema_abrir("ma", 0);
+  oskVisivel = SDL_TRUE;
+  quadro();
+  texto("trix");
+  oskVisivel = SDL_FALSE;
+  quadro();
+  OK(!strcmp(valor, "matrix") && nFim == 3 && fimAmbiguo && !fimConfirmou && !texto_sistema_aberto(),
+     "webOS: sumir apos texto sinaliza fechamento ambiguo, sem confirmar");
 
   // #642: o IME do sistema derruba o processo (webOS 26). Com NUVIO_TEXTO_CRASH=1
   // o StartTextInput de teste faz raise(SIGSEGV): o modulo tem de sobreviver,

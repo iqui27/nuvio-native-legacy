@@ -604,7 +604,7 @@ static int ajTemaNovo(int v) { return v >= 16 && v <= 21; }
 // Bolinha de um acento fixo: 56 (o mockup a 1,15x); a em foco 1,18x com o
 // anel escuro de 3 e o claro de 2 por fora; a gravada leva o visto na tinta.
 static float aj2BolinhaK = 1.0f;   // escala (o blade da paleta do Palco: 9 por fileira em 500)
-static void aj2Bolinha(int v, float cx, float cy, int foco, int gravada, float a) {
+static void aj2Bolinha(int v, float cx, float cy, int foco, int gravada, int eAcento, float a) {
   float r, g, b, d = (foco ? 66.0f : 56.0f) * aj2BolinhaK;
   corDeHex(TEMA_ACENTO[v].fill, &r, &g, &b);
   if (foco) {
@@ -614,8 +614,8 @@ static void aj2Bolinha(int v, float cx, float cy, int foco, int gravada, float a
   }
   gfx_cor((GfxRect){ cx - d * 0.5f, cy - d * 0.5f, d, d }, 0.5f, r, g, b, a);
   if (gravada) {
-    float k = TEMA_ACENTO[v].fam == 'c' ? 18.0f / 255.0f : 1.0f;
-    gfx_icone((GfxRect){ cx - 12, cy - 12, 24, 24 }, "aj_check", k, k, k, a);
+    unsigned tinta = eAcento ? tintaAcentoFixo(v) : GFX_CINZA_RGB(TEMA_ACENTO[v].fam == 'c' ? 18 : 255);
+    gfx_icone((GfxRect){ cx - 12, cy - 12, 24, 24 }, "aj_check", GFX_RGB_NORMALIZADO(tinta), a);
   }
   if (ajTemaNovo(v)) {   // as seis novas: o ponto claro no canto
     float px = cx + d * 0.5f * 0.707f, py = cy - d * 0.5f * 0.707f;
@@ -681,7 +681,7 @@ static void aj2Regua(int op, GfxRect ln, float y, float a) {
 #ifdef NV_TOUCH_UI
         ajToqueEscolhaAlvo((GfxRect){bx + k * 72.0f, cy - 32.0f, 64, 64}, v, op, AJ_TOPO, AJ_BASE);
 #endif
-        aj2Bolinha(op == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[v] : v, bx + 28.0f + k * 72.0f, cy, v == alvo, v == sel && v != alvo, a); continue;
+        aj2Bolinha(op == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[v] : v, bx + 28.0f + k * 72.0f, cy, v == alvo, v == sel && v != alvo, op != AJ_FUNDO_DIN_COR, a); continue;
       }
       // Pilula da dinamica: disco com o DESENHO do que ela faz, tingido na cor
       // que ela tiraria da arte agora, e o nome. Antes eram a mesma miniatura

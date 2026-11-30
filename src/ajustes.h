@@ -287,6 +287,10 @@ void ajustes_log_vazar(void);   // imprime as rajadas de mudanca paradas (a cada
 // ajustes.c para o motivo de nao ser a paleta inteira. Branco e o padrao, que
 // e exatamente o anel que sempre existiu.
 void ajustes_acento(float *r, float *g, float *b);
+// Entrada sem perfil (Fluxo 00): 1 em volta do desenho. O destaque nao
+// escolhido (dinamico de fabrica ou reserva) vira NV_C_ACCENT e a tinta segue
+// o contraste dele; um tema fixo escolhido nao muda. Devolve o estado anterior.
+int ajustes_acento_entrada(int ligado);
 // 0 = tema fixo; CORVIVA_SIMPLES ("Da arte"), _GRADIENTE, _IMERSIVA,
 // _TEXTURA ou _TEXTURA_SUTIL: o destaque segue a arte do titulo em cena
 // (corviva.h). Sao LOCAIS: nao sobem para a conta e a conta nao os desfaz (ver
@@ -323,6 +327,8 @@ const char *ajustes_p2p_url(void);
 // Normaliza e grava; texto vazio esquece. 0 se o texto nao e um endereco (nada
 // muda), 1 se gravou.
 int  ajustes_definir_p2p_url(const char *texto);
+unsigned ajustes_tinta_sobre_acento(void);
+unsigned ajustes_tinta_preenchimento(int escuraLegada, int claraLegada);
 // A MESMA cor mais a TINTA que contrasta com ela (acentos-mockup.html, 03/10):
 // 0.071 (#121316) sobre os CLAROS e 1.0 (branco) sobre os PROFUNDOS — a que
 // le a 4,5:1 ou mais (tests/acentos.sh). Com Textura e um titulo em cena, a
@@ -1016,7 +1022,7 @@ int         ajustes_idioma_passo(int dir);
 // um acento dinamico; `definir` grava como a tela de Ajustes (0 = falhou).
 int         ajustes_rapido_cor_n(void);
 const char *ajustes_rapido_cor_nome(int i);
-float       ajustes_rapido_cor(int i, float *r, float *g, float *b);
+unsigned    ajustes_rapido_cor(int i, float *r, float *g, float *b);
 int         ajustes_rapido_cor_atual(void);
 const char *ajustes_rapido_cor_atual_nome(void);
 int         ajustes_rapido_cor_definir(int i);

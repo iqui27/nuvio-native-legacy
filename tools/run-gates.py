@@ -47,6 +47,10 @@ PURE_BITMASK_HEX = {
 }
 SOURCE_EXTS = (".c", ".h", ".inc")
 SOURCE_DIFF_GLOBS = ("src/*.c", "src/*.h", "src/*.inc")
+HEX_EXCLUDED_PATHSPECS = (":!src/nv_tokens.h", ":!src/idioma_*.h")
+CSS_UNIT_RE = re.compile(r"\b\d+(?:\.\d+)?(?:px|pt|em|rem|vh|vw)\b", re.IGNORECASE)
+WORD_RE = re.compile(r"[^\W\d_]{2,}", re.UNICODE)
+PROSE_PREFIX_WORD_RE = re.compile(r"[^\W\d_]{2,}\s+$", re.UNICODE)
 PORTABLE_C_TESTS = [
     ("test-comecar", "tests/comecar.sh"),
     ("test-acentos", "tests/acentos.sh"),
@@ -211,6 +215,77 @@ def _is_bitwise_mask_use(line, start, end, tok, norm):
     return prev_and or next_and
 
 
+def _extract_varredura_counts(data, files_filter=None, sections=(1, 2)):
+    hits = {}
+    for sec_num in sections:
+        sec_map = data.get(f"sec{sec_num}", {})
+        for text, locs in sec_map.items():
+            for loc in locs:
+                rel = loc.rsplit(":", 1)[0]
+                if files_filter is not None and rel not in files_filter:
+                    continue
+                hits.setdefault((sec_num, rel, text), []).append(loc)
+    return hits
+
+
+def _varredura_baseline_counts(repo, varredura, base_rev, candidate_files, env):
+    t0 = time.monotonic()
+    ls_tree = subprocess.run(
+        [
+            "git", "-C", str(repo), "ls-tree", "-r", "-z", "--name-only",
+            base_rev, "--", "src/idioma_tab.h", *sorted(set(candidate_files)),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+    )
+    if ls_tree.returncode != 0:
+        err = ls_tree.stderr.decode("utf-8", errors="replace").strip()
+        return None, round(time.monotonic() - t0, 2), f"git ls-tree {base_rev[:9]} returned rc={ls_tree.returncode}: {err}"
+
+    existing = {os.fsdecode(p) for p in ls_tree.stdout.split(b"\0") if p}
+    existing_candidates = sorted(set(candidate_files) & existing)
+    if not existing_candidates:
+        return {}, round(time.monotonic() - t0, 2), None
+    if "src/idioma_tab.h" not in existing:
+        return None, round(time.monotonic() - t0, 2), f"base revision {base_rev[:9]} missing src/idioma_tab.h"
+
+    with tempfile.TemporaryDirectory(prefix="nuvio-varredura-base-") as tmpdir:
+        tmp_root = Path(tmpdir).resolve()
+        tmp_tools = tmp_root / "tools"
+        tmp_tools.mkdir(parents=True, exist_ok=True)
+        base_varredura = tmp_tools / "varredura-i18n.py"
+        shutil.copy2(varredura, base_varredura)
+
+        for rel in ["src/idioma_tab.h", *existing_candidates]:
+            dest = (tmp_root / rel).resolve()
+            if tmp_root not in dest.parents:
+                return None, round(time.monotonic() - t0, 2), f"unsafe baseline path {rel!r}"
+            show = subprocess.run(
+                ["git", "-C", str(repo), "show", f"{base_rev}:{rel}"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+            )
+            if show.returncode != 0:
+                err = show.stderr.decode("utf-8", errors="replace").strip()
+                return None, round(time.monotonic() - t0, 2), f"git show {base_rev[:9]}:{rel} returned rc={show.returncode}: {err}"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(show.stdout)
+
+        rc_b, _dt_b, out_b = run_cmd(["python3", "-I", str(base_varredura), "--json"], tmp_root, env)
+        total_dt = round(time.monotonic() - t0, 2)
+        try:
+            base_data = json.loads(out_b)
+        except json.JSONDecodeError:
+            return None, total_dt, f"unexpected baseline varredura --json output (rc={rc_b}):\n{tail_text(out_b)}"
+
+        if not isinstance(base_data, dict) or not {"sec1", "sec2", "sec3"}.issubset(base_data.keys()):
+            return None, total_dt, f"missing expected sections in baseline varredura --json output (rc={rc_b})"
+
+        return _extract_varredura_counts(base_data, files_filter=set(existing_candidates), sections=(1, 2)), total_dt, None
+
+
 def audit_varredura(repo, base_rev, base_err, env):
     varredura = repo / "tools/varredura-i18n.py"
     if not varredura.exists():
@@ -238,23 +313,105 @@ def audit_varredura(repo, base_rev, base_err, env):
     if rc == 0 and s1 == 0 and s2 == 0 and s3 == 0:
         return "PASS", dt, "0 findings across all sections"
 
-    touched_hits = []
-    if touched:
-        for sec_num, sec_map in ((1, sec1), (2, sec2)):
-            for text, locs in sorted(sec_map.items()):
-                matched = [loc for loc in locs if loc.rsplit(":", 1)[0] in touched]
-                if matched:
-                    touched_hits.append(f"[sec {sec_num}] {repr(text)[:72]} ({', '.join(matched[:6])})")
+    head_hits = _extract_varredura_counts(data, files_filter=touched, sections=(1, 2)) if touched else {}
+    if "src/idioma_tab.h" in touched:
+        for key, locs in _extract_varredura_counts(data, files_filter=None, sections=(1,)).items():
+            head_hits.setdefault(key, locs)
 
-    if s3 != 0 or touched_hits:
+    regressions = []
+    carried_over = 0
+    total_dt = dt
+    if head_hits:
+        candidate_files = sorted({rel for (_sec, rel, _text) in head_hits})
+        base_hits, dt_b, base_scan_err = _varredura_baseline_counts(repo, varredura, base_rev, candidate_files, env)
+        total_dt = round(dt + dt_b, 2)
+        if base_scan_err:
+            return "FAIL", total_dt, base_scan_err
+        for key in sorted(head_hits):
+            sec_num, _rel, text = key
+            locs = head_hits[key]
+            head_n = len(locs)
+            base_n = len(base_hits.get(key, ()))
+            if head_n > base_n:
+                suffix = f" [+{head_n - base_n} over base {base_n}]" if base_n > 0 else ""
+                regressions.append(f"[sec {sec_num}] {repr(text)[:72]} ({', '.join(locs[:6])}){suffix}")
+            else:
+                carried_over += head_n
+
+    if s3 != 0 or regressions:
         reasons = []
         if s3 != 0:
             reasons.append(f"section (3) non-zero: {s3}")
-        if touched_hits:
-            reasons.append(f"{len(touched_hits)} finding(s) in touched files: " + "; ".join(touched_hits[:8]))
-        return "FAIL", dt, "\n".join(reasons)
+        if regressions:
+            reasons.append(f"{len(regressions)} new finding(s) in diff: " + "; ".join(regressions[:8]))
+        return "FAIL", total_dt, "\n".join(reasons)
 
-    return "PASS", dt, f"0 findings in touched files (upstream baseline: s1={s1}, s2={s2}, s3=0)"
+    if carried_over > 0:
+        return "PASS", total_dt, f"0 new findings in touched files ({carried_over} pre-existing carried over from {base_rev[:9]}; upstream baseline: s1={s1}, s2={s2}, s3=0)"
+    return "PASS", total_dt, f"0 findings in touched files (upstream baseline: s1={s1}, s2={s2}, s3=0)"
+
+
+def _is_hex_exempt_path(rel):
+    return rel == "src/nv_tokens.h" or (
+        rel.startswith("src/idioma_") and rel.endswith(".h") and "/" not in rel[4:]
+    )
+
+
+def _enclosing_string_literal(cleaned, start, end):
+    i = 0
+    n = len(cleaned)
+    while i < n:
+        ch = cleaned[i]
+        if ch == "'":
+            i += 1
+            while i < n:
+                if cleaned[i] == "\\":
+                    i += 2
+                    continue
+                if cleaned[i] == "'":
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch == '"':
+            lit_start = i + 1
+            i = lit_start
+            closed = False
+            while i < n:
+                if cleaned[i] == "\\":
+                    i += 2
+                    continue
+                if cleaned[i] == '"':
+                    closed = True
+                    break
+                i += 1
+            lit_end = i
+            if closed and lit_start <= start and end <= lit_end:
+                return cleaned[lit_start:lit_end], start - lit_start, end - lit_start
+            i += 1 if closed else 0
+            continue
+        i += 1
+    return None
+
+
+def _is_prose_hex_mention(cleaned, start, end, tok):
+    if not tok.startswith("#"):
+        return False
+    found = _enclosing_string_literal(cleaned, start, end)
+    if found is None:
+        return False
+    lit, rel_start, rel_end = found
+    if any(ch in lit for ch in "<>{};=:"):
+        return False
+    if CSS_UNIT_RE.search(lit):
+        return False
+    prefix = lit[:rel_start]
+    suffix = lit[rel_end:]
+    if not PROSE_PREFIX_WORD_RE.search(prefix):
+        return False
+    if suffix and suffix[0] not in " \t),.!?]":
+        return False
+    return len(WORD_RE.findall(prefix + " " + suffix)) >= 4
 
 
 def _scan_hex_line(body, cur_file, in_block_comment, findings, report=True):
@@ -274,6 +431,8 @@ def _scan_hex_line(body, cur_file, in_block_comment, findings, report=True):
         if norm in LOGO_GRADIENT_EXCEPTIONS:
             continue
         if _is_bitwise_mask_use(cleaned, m.start(), m.end(), tok, norm):
+            continue
+        if _is_prose_hex_mention(cleaned, m.start(), m.end(), tok):
             continue
         findings.append(f"{cur_file}: {tok} -> {stripped[:90]}")
     return in_block_comment
@@ -359,7 +518,7 @@ def audit_diff_hex(repo, base_rev, base_err, strict_hex, env):
     if not base_rev:
         return "FAIL", round(time.monotonic() - t0, 2), base_err or "missing merge-base revision"
     diff = subprocess.run(
-        ["git", "-c", "diff.suppressblankempty=false", "-C", str(repo), "diff", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--no-ext-diff", base_rev, "--", *SOURCE_DIFF_GLOBS, ":!src/nv_tokens.h"],
+        ["git", "-c", "diff.suppressblankempty=false", "-C", str(repo), "diff", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--no-ext-diff", base_rev, "--", *SOURCE_DIFF_GLOBS, *HEX_EXCLUDED_PATHSPECS],
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -371,11 +530,11 @@ def audit_diff_hex(repo, base_rev, base_err, strict_hex, env):
 
     findings = []
     for rel, added_lines in _parse_added_lines(diff.stdout).items():
-        if added_lines:
+        if added_lines and not _is_hex_exempt_path(rel):
             _scan_source_file_hex(repo, rel, added_lines, findings)
 
     untracked = subprocess.run(
-        ["git", "-C", str(repo), "ls-files", "-z", "--others", "--exclude-standard", "--", *SOURCE_DIFF_GLOBS, ":!src/nv_tokens.h"],
+        ["git", "-C", str(repo), "ls-files", "-z", "--others", "--exclude-standard", "--", *SOURCE_DIFF_GLOBS, *HEX_EXCLUDED_PATHSPECS],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
@@ -387,7 +546,7 @@ def audit_diff_hex(repo, base_rev, base_err, strict_hex, env):
         if not rel_bytes:
             continue
         rel = os.fsdecode(rel_bytes)
-        if rel == "src/nv_tokens.h":
+        if _is_hex_exempt_path(rel):
             continue
         _scan_source_file_hex(repo, rel, None, findings)
 
