@@ -1,5 +1,6 @@
 // PROXY DE TS DA LIVE TV. Ver proxyts.h para o porque.
 #include "mediaurl.h"
+#include "idioma.h"
 #include "proxyts.h"
 #include <string.h>
 
@@ -1108,7 +1109,7 @@ static int dvrSinkCb(const char *dados, size_t n, void *u) {
     if (fwrite(dados, 1, n, ctx->fp) != n) {
       pthread_mutex_lock(&dvrCapTrava);
       s->erro = 1;
-      snprintf(s->erroMsg, sizeof s->erroMsg, "Erro ao gravar no arquivo local (%s)", strerror(errno));
+      snprintf(s->erroMsg, sizeof s->erroMsg, i18n("Erro ao gravar no arquivo local (%s)"), strerror(errno));
       pthread_mutex_unlock(&dvrCapTrava);
       return 0;
     }
@@ -1187,7 +1188,7 @@ static void *dvrCapFio(void *u) {
     pthread_mutex_lock(&dvrCapTrava);
     s->erro = 1;
     s->ativo = 0;
-    snprintf(s->erroMsg, sizeof s->erroMsg, "Não foi possível abrir destino DVR: %s", strerror(errno));
+    snprintf(s->erroMsg, sizeof s->erroMsg, i18n("Não foi possível abrir destino DVR: %s"), strerror(errno));
     pthread_mutex_unlock(&dvrCapTrava);
     return NULL;
   }
@@ -1227,7 +1228,7 @@ static void *dvrCapFio(void *u) {
         if (++falhas >= 3) {
           pthread_mutex_lock(&dvrCapTrava);
           s->erro = 1;
-          snprintf(s->erroMsg, sizeof s->erroMsg, "Falha de conexão no fluxo ao vivo DVR");
+          snprintf(s->erroMsg, sizeof s->erroMsg, "%s", i18n("Falha de conexão no fluxo ao vivo DVR"));
           pthread_mutex_unlock(&dvrCapTrava);
           break;
         }
@@ -1241,7 +1242,7 @@ static void *dvrCapFio(void *u) {
           if (++falhas >= 3) {
             pthread_mutex_lock(&dvrCapTrava);
             s->erro = 1;
-            snprintf(s->erroMsg, sizeof s->erroMsg, "Erro HTTP %d ao gravar fluxo", status);
+            snprintf(s->erroMsg, sizeof s->erroMsg, i18n("Erro HTTP %d ao gravar fluxo"), status);
             pthread_mutex_unlock(&dvrCapTrava);
             break;
           }
@@ -1258,7 +1259,7 @@ static void *dvrCapFio(void *u) {
         if (++falhas >= 4) {
           pthread_mutex_lock(&dvrCapTrava);
           s->erro = 1;
-          snprintf(s->erroMsg, sizeof s->erroMsg, "Playlist HLS indisponível para gravação (HTTP %d)", md.status);
+          snprintf(s->erroMsg, sizeof s->erroMsg, i18n("Playlist HLS indisponível para gravação (HTTP %d)"), md.status);
           pthread_mutex_unlock(&dvrCapTrava);
           break;
         }

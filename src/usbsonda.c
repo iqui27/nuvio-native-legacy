@@ -1,4 +1,5 @@
 #include "usbsonda.h"
+#include "idioma.h"
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -60,13 +61,13 @@ int usbsonda_estado_timeshift(const char *mounts, const char *pasta,
   if (livreMb) *livreMb = -1;
   if (!pasta || !pasta[0]) {
     if (motivo && nmot)
-      snprintf(motivo, nmot, "%s", "Nenhuma pasta USB configurada para timeshift");
+      snprintf(motivo, nmot, "%s", i18n("Nenhuma pasta USB configurada para timeshift"));
     return USB_TS_SEM_DISCO;
   }
   m = usbsonda_montagem(mp, pasta, fs, sizeof fs, &ro);
   if (m == 0 && ro) {
     if (motivo && nmot)
-      snprintf(motivo, nmot, "%s", "Pendrive montado somente para leitura");
+      snprintf(motivo, nmot, "%s", i18n("Pendrive montado somente para leitura"));
     return USB_TS_SOMENTE_LEITURA;
   }
 #if !defined(_WIN32)
@@ -74,7 +75,7 @@ int usbsonda_estado_timeshift(const char *mounts, const char *pasta,
     struct stat st;
     if (stat(pasta, &st) != 0 || !S_ISDIR(st.st_mode)) {
       if (motivo && nmot)
-        snprintf(motivo, nmot, "%s", "Armazenamento USB ausente ou desconectado");
+        snprintf(motivo, nmot, "%s", i18n("Armazenamento USB ausente ou desconectado"));
       return USB_TS_SEM_DISCO;
     }
     struct statvfs sv;
@@ -85,27 +86,27 @@ int usbsonda_estado_timeshift(const char *mounts, const char *pasta,
       if (livreMb) *livreMb = mb;
       if ((sv.f_flag & ST_RDONLY) != 0) {
         if (motivo && nmot)
-          snprintf(motivo, nmot, "%s", "Pendrive montado somente para leitura");
+          snprintf(motivo, nmot, "%s", i18n("Pendrive montado somente para leitura"));
         return USB_TS_SOMENTE_LEITURA;
       }
       if (access(pasta, W_OK) != 0) {
         if (errno == EROFS || errno == EACCES) {
           if (motivo && nmot)
-            snprintf(motivo, nmot, "%s", "Pendrive sem permissão de gravação");
+            snprintf(motivo, nmot, "%s", i18n("Pendrive sem permissão de gravação"));
           return USB_TS_SOMENTE_LEITURA;
         }
         if (motivo && nmot)
-          snprintf(motivo, nmot, "%s", "Armazenamento USB inacessível");
+          snprintf(motivo, nmot, "%s", i18n("Armazenamento USB inacessível"));
         return USB_TS_SEM_DISCO;
       }
       if (mb < 256) {
         if (motivo && nmot)
-          snprintf(motivo, nmot, "%s", "Espaço insuficiente no USB para timeshift");
+          snprintf(motivo, nmot, "%s", i18n("Espaço insuficiente no USB para timeshift"));
         return USB_TS_SEM_ESPACO;
       }
     } else if (access(pasta, W_OK) != 0) {
       if (motivo && nmot)
-        snprintf(motivo, nmot, "%s", "Pendrive montado somente para leitura");
+        snprintf(motivo, nmot, "%s", i18n("Pendrive montado somente para leitura"));
       return USB_TS_SOMENTE_LEITURA;
     }
   }
