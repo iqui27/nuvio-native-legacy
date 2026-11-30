@@ -10,6 +10,8 @@ if [[ ${SANITIZE:-1} != 0 ]]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
   export ASAN_OPTIONS="detect_leaks=1${ASAN_OPTIONS:+:$ASAN_OPTIONS}"
   export UBSAN_OPTIONS="halt_on_error=1${UBSAN_OPTIONS:+:$UBSAN_OPTIONS}"
+else
+  flags+=(-DFSIN_TESTE_TEMPO)
 fi
 "${CC:-gcc}" "${flags[@]}" -Wall -Wextra -O1 -g -DNV_MAPA_PURO \
   -ffunction-sections -fdata-sections -Isrc tests/farol_sinal_r7.c \
@@ -25,6 +27,11 @@ teste() {
       truncate -s -1 "$tmp/$1/farol-sinal-p1.txt"
       run estado-truncado "$1"
       ;;
+    estado-truncado-linha)
+      run prepara "$1"
+      sed -i '2,$d' "$tmp/$1/farol-sinal-p1.txt"
+      run estado-truncado-linha "$1"
+      ;;
     estado-enomem)
       run prepara "$1"
       run estado-enomem "$1"
@@ -38,12 +45,14 @@ teste() {
       run sem-data "$1"
       run datada "$1"
       ;;
-    atomica|indice-opcional|volume|volume-sem-data) run "$1" "$1" ;;
+    atomica*|kitsu|sd|rodape|legado|indice-opcional|volume|volume-sem-data) run "$1" "$1" ;;
     *) echo "Cenario desconhecido: $1" >&2; return 2 ;;
   esac
 }
 if (($# == 0)); then
-  set -- estado-truncado estado-enomem tmdb datada atomica indice-opcional volume volume-sem-data
+  set -- estado-truncado estado-truncado-linha estado-enomem tmdb kitsu datada \
+    atomica atomica-clone atomica-modelo atomica-estado atomica-fichas atomica-despejo atomica-grava \
+    indice-opcional sd rodape legado volume volume-sem-data
 fi
 ret=0
 # Cada caso roda em um processo com errexit proprio para registrar todas as falhas.
