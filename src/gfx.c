@@ -49,6 +49,7 @@ typedef struct {
   float subAtual[4];
   GLint din;     // uDin: cor do topo e queda do fundo da Dinamica (GFX_VITRINE_DIN)
   GLint vid[VID_NU];   // os uniforms do GFX_VIDRO (VID_NOMES), postos por gfx_vidro
+  GLint vtex, vdensv, vamostrav;   // os mesmos dados no vertex shader (solve uma vez por rect)
   GLint giro;    // uGiro do VS: rotacao de grupo (gfx_girar)
   float giroAtual[4];
   float ditherAtual;
@@ -248,7 +249,27 @@ static const char *VS =
   // default de um uniform recem-linkado e 0, e por isso gfx_iniciar manda
   // (1, 0, 0, 0) a todo programa: com cos 0 tudo colapsaria no pivo.
   "uniform vec4 uGiro;\n"
+  // O density solve do GFX_VIDRO, uma vez por retangulo em vez de uma vez por
+  // fragmento. As cinco amostras e o resultado sao uniformes no desenho; em
+  // GPUs com vertex texture units isso tira cinco leituras redundantes de cada
+  // pixel de vidro. vDensNeed < 0 pede o caminho do fragmento.
+  "uniform sampler2D uTexV;\n"
+  "uniform vec4 uDensV;\n"
+  "uniform vec4 uAmostraV;\n"
+  "varying highp float vDensNeed;\n"
+  "float vd_lum_v(vec3 c){ return dot(c * c, vec3(0.2126, 0.7152, 0.0722)); }\n"
   "void main(){\n"
+  "  vDensNeed = -1.0;\n"
+  "#ifdef NV_VTEX\n"
+  "  if (uDensV.w > 0.5) {\n"
+  "    float lg = vd_lum_v(texture2D(uTexV, uAmostraV.xy).rgb);\n"
+  "    lg = max(lg, vd_lum_v(texture2D(uTexV, uAmostraV.xy + uAmostraV.zw).rgb));\n"
+  "    lg = max(lg, vd_lum_v(texture2D(uTexV, uAmostraV.xy - uAmostraV.zw).rgb));\n"
+  "    lg = max(lg, vd_lum_v(texture2D(uTexV, uAmostraV.xy + vec2(uAmostraV.z, -uAmostraV.w)).rgb));\n"
+  "    lg = max(lg, vd_lum_v(texture2D(uTexV, uAmostraV.xy - vec2(uAmostraV.z, -uAmostraV.w)).rgb));\n"
+  "    vDensNeed = lg > uDensV.x ? 1.0 - sqrt(uDensV.x / lg) : 0.0;\n"
+  "  }\n"
+  "#endif\n"
   "  vec2 a = mix(uSub.xy, uSub.zw, aPos);\n"
   "  vec2 sg = mix(-step(uSub.xy, vec2(0.0)), step(vec2(1.0), uSub.zw), aPos);\n"
   "  vec2 e = sg * uMargem * step(0.5, min(uRect.z, uRect.w));\n"
@@ -1525,6 +1546,11 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "uniform vec4 uEspec;\n"
   "uniform vec4 uDens;\n"
   "uniform NV_HP vec4 uAmostra;\n"
+  "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
+  "varying highp float vDensNeed;\n"
+  "#else\n"
+  "varying mediump float vDensNeed;\n"
+  "#endif\n"
   "uniform sampler2D uRuido;\n"
   "uniform NV_HP vec2 uRuidoEsc;\n"
   "vec3 vd_dither(vec3 c){ return uDither == 0.0 ? c : clamp(c + (texture2D(uRuido, vAmb * uRuidoEsc).r - 0.5) * (uDither / 255.0), 0.0, 1.0); }\n"
@@ -1550,12 +1576,12 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  float cov = clamp(0.5 - d, 0.0, 1.0);\n"
   "  if (cov <= 0.001) discard;\n"
   "  float rimW = max(uV1.z, 1.0);\n"
-  "  float rimw = uAro.a > 0.001 ? clamp(clamp(0.5 + d + rimW, 0.0, 1.0) * cov * uAro.a, 0.0, 1.0) : 0.0;\n"
   "  float fy = clamp(p.y / max(uV0.y, 1.0) * 0.5 + 0.5, 0.0, 1.0);\n"
   "  vec2 lp = (vUv - vec2(0.22, -0.35)) * vec2(1.0, 1.25);\n"
   "  float glow = clamp(1.0 - dot(lp, lp) * 1.2, 0.0, 1.0);\n"
   "  glow = glow * glow * uLuzBorda.x;\n"
   "  if (uV1.w < 0.5) {\n"
+  "    float rimw = uAro.a > 0.001 ? clamp(clamp(0.5 + d + rimW, 0.0, 1.0) * cov * uAro.a, 0.0, 1.0) : 0.0;\n"
   "    vec4 s = mix(uScrT, uScrB, fy);\n"
   "    vec3 c = vd_acab(s.rgb, glow, 0.0);\n"
   "    float a0 = s.a * cov;\n"
@@ -1564,6 +1590,9 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    gl_FragColor = vec4(vd_dither(c), min(al, cov) * uCor.a);\n"
   "    return;\n"
   "  }\n"
+  "#ifdef NV_VTEX\n"
+  "  float need = vDensNeed;\n"
+  "#else\n"
   "  float need = 0.0;\n"
   "  if (uDens.w > 0.5) {\n"
   "    float lg = vd_lum(texture2D(uTex, uAmostra.xy).rgb);\n"
@@ -1573,8 +1602,38 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy - vec2(uAmostra.z, -uAmostra.w)).rgb));\n"
   "    need = lg > uDens.x ? 1.0 - sqrt(uDens.x / lg) : 0.0;\n"
   "  }\n"
+  "#endif\n"
   "  vec4 sc = vd_scrim(fy, need);\n"
   "  vec3 bg = texture2D(uTex, vAmb).rgb;\n"
+  // Miolo estrito: rimw e exatamente zero e a cobertura exatamente um. Sai o
+  // mesmo pixel do caminho geral abaixo, sem a composicao de aro/especular da
+  // borda; a maioria dos fragmentos do painel usa este early-out barato.
+  "  if (0.5 + d + rimW <= 0.0) {\n"
+  "    if (uLuzBorda.z > 1.001) {\n"
+  "      float bl = dot(bg, vec3(0.2126, 0.7152, 0.0722));\n"
+  "      bg = clamp(mix(vec3(bl), bg, uLuzBorda.z), 0.0, 1.0);\n"
+  "    }\n"
+  "    vec3 fi = mix(bg, sc.rgb, sc.a);\n"
+  "    fi = mix(fi, uLuzDir, uLuzBorda.y);\n"
+  "    fi += vec3(glow);\n"
+  "    float kneeI = uLuzBorda.w;\n"
+  "    if (kneeI > 0.01) {\n"
+  "      float mcI = max(fi.r, max(fi.g, fi.b));\n"
+  "      if (mcI > kneeI * 0.75) {\n"
+  "        float exI = (mcI - kneeI * 0.75) / (kneeI * 0.25);\n"
+  "        float mpI = kneeI * 0.75 + (kneeI * 0.25) * (exI / (1.0 + exI));\n"
+  "        fi *= mpI / max(mcI, 0.0001);\n"
+  "      }\n"
+  "    }\n"
+  "    if (uEspec.y > 0.001) {\n"
+  "      vec4 bsI = mix(uScrT, uScrB, fy);\n"
+  "      vec3 bfI = vd_acab(bsI.rgb, glow, 0.0);\n"
+  "      fi = mix(fi, bfI, clamp(uEspec.y, 0.0, 1.0));\n"
+  "    }\n"
+  "    gl_FragColor = vec4(vd_dither(fi), uCor.a);\n"
+  "    return;\n"
+  "  }\n"
+  "  float rimw = uAro.a > 0.001 ? clamp(clamp(0.5 + d + rimW, 0.0, 1.0) * cov * uAro.a, 0.0, 1.0) : 0.0;\n"
   "  if (uLuzBorda.z > 1.001) {\n"
   "    float bl = dot(bg, vec3(0.2126, 0.7152, 0.0722));\n"
   "    bg = clamp(mix(vec3(bl), bg, uLuzBorda.z), 0.0, 1.0);\n"
@@ -1811,6 +1870,7 @@ static GLuint compila(GLenum tipo, const char *src) {
 // Mali-G52 sem cache o link de todos juntos segurava a tela preta por 12 s e
 // quem desligou o vidro (o padrao) nunca o desenha.
 static GLuint vsProg;
+static int gfxVtex;
 static int linkOcorreu;
 int gfx_link_ocorreu(void) { int r = linkOcorreu; linkOcorreu = 0; return r; }
 static int progMontar(int m) {
@@ -1821,8 +1881,16 @@ static int progMontar(int m) {
            PRECISA[m].sdf ? FS_SDF : "", PRECISA[m].cover ? FS_COVER : "",
            FS_CORPO[m == GFX_CARD_HERO ? GFX_CARD : m]);
   GLuint p = glCreateProgram();
+  GLuint fs;
+  if (gfxVtex) {
+    char comVtex[12000];
+    const char *nl = strchr(fonte, '\n');
+    if (nl) snprintf(comVtex, sizeof comVtex, "%.*s\n#define NV_VTEX 1\n%s", (int)(nl - fonte), fonte, nl + 1);
+    else snprintf(comVtex, sizeof comVtex, "%s", fonte);
+    fs = compila(GL_FRAGMENT_SHADER, comVtex);
+  } else fs = compila(GL_FRAGMENT_SHADER, fonte);
   glAttachShader(p, vs);
-  glAttachShader(p, compila(GL_FRAGMENT_SHADER, fonte));
+  glAttachShader(p, fs);
   glBindAttribLocation(p, 0, "aPos");
   linkOcorreu = 1;
   glLinkProgram(p);
@@ -1873,6 +1941,9 @@ static int progMontar(int m) {
   progs[m].giro   = glGetUniformLocation(p, "uGiro");
   progs[m].din    = glGetUniformLocation(p, "uDin");
   for (int v = 0; v < VID_NU; v++) progs[m].vid[v] = glGetUniformLocation(p, VID_NOMES[v]);
+  progs[m].vtex = glGetUniformLocation(p, "uTexV");
+  progs[m].vdensv = glGetUniformLocation(p, "uDensV");
+  progs[m].vamostrav = glGetUniformLocation(p, "uAmostraV");
   progs[m].altAtual = -1.0f;
   progs[m].telaAtual[0] = NV_TELA_W; progs[m].telaAtual[1] = NV_TELA_H;
   progs[m].margemAtual = 0.0f;   // o default de um uniform recem-linkado e 0
@@ -1891,11 +1962,26 @@ static int progMontar(int m) {
   if (progs[m].amb >= 0) glUniform1i(progs[m].amb, 1);
   if (progs[m].texB >= 0) glUniform1i(progs[m].texB, 2);
   if (progs[m].vid[VID_RUIDO] >= 0) glUniform1i(progs[m].vid[VID_RUIDO], 3);
+  if (progs[m].vtex >= 0) glUniform1i(progs[m].vtex, 0);
   return 1;
 }
 
 int gfx_iniciar(void) {
-  vsProg = compila(GL_VERTEX_SHADER, VS);
+  static char vsFonte[8192];
+  GLint vtUnits = 0;
+#ifdef GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS
+  glGetIntegerv(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS, &vtUnits);
+#endif
+  if (getenv("NUVIO_SEM_VTEX")) vtUnits = 0;   // teste do fallback de GPUs sem textura no VS
+  // O define tem de ficar depois do NV_GLSL_PREFIXO: no GLSL de desktop a
+  // linha #version precisa continuar sendo a primeira.
+  gfxVtex = vtUnits > 0;
+  if (gfxVtex) {
+    const char *nl = strchr(VS, '\n');
+    if (nl) snprintf(vsFonte, sizeof vsFonte, "%.*s\n#define NV_VTEX 1\n%s", (int)(nl - VS), VS, nl + 1);
+    else snprintf(vsFonte, sizeof vsFonte, "%s", VS);
+    vsProg = compila(GL_VERTEX_SHADER, vsFonte);
+  } else vsProg = compila(GL_VERTEX_SHADER, VS);
   // Capturas (tests/*_shot): NUVIO_TAMANHO_UI=1.2 liga o "Tamanho da
   // interface" sem passar por Ajustes. No app quem define e ajustes.c.
   { const char *t = getenv("NUVIO_TAMANHO_UI"); if (t && *t) { gfx_escala_ui_definir((float)atof(t)); escUiFixa = 1; } }
@@ -4079,6 +4165,10 @@ static void vidroAplicar(Programa *P, GfxRect r) {
   glUniform4fv(u[VID_DENS], 1, vidPend.dens);
   glUniform4f(u[VID_AMOSTRA], (r.x + r.w * 0.5f) / NV_TELA_W, 1.0f - (r.y + r.h * 0.5f) / NV_TELA_H,
               r.w * 0.25f / NV_TELA_W, r.h * 0.25f / NV_TELA_H);
+  if (P->vdensv >= 0) glUniform4fv(P->vdensv, 1, vidPend.dens);
+  if (P->vamostrav >= 0) glUniform4f(P->vamostrav, (r.x + r.w * 0.5f) / NV_TELA_W,
+                                     1.0f - (r.y + r.h * 0.5f) / NV_TELA_H,
+                                     r.w * 0.25f / NV_TELA_W, r.h * 0.25f / NV_TELA_H);
   glUniform2f(u[VID_RUIDOESC], (float)telaW / VID_RUIDO_N, (float)telaH / VID_RUIDO_N);
   glActiveTexture(GL_TEXTURE3);
   glBindTexture(GL_TEXTURE_2D, vidRuido);
