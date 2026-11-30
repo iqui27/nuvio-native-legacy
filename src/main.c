@@ -13,6 +13,7 @@
 #include <SDL2/SDL.h>
 #include "tpkteclas.h"
 #include "central.h"
+#include "faixas.h"
 #include "resolver.h"
 #include "sdlcompat.h"
 #include <SDL2/SDL_image.h>
@@ -2275,7 +2276,9 @@ int main(int argc, char **argv) {
 #endif
       // CH+ segurado x tocado (central.h). Com canal na tela (zap) ele segue
       // direto, sem atraso.
-      if (teclaCh(&e) && central_tecla(&e, !app_zap_ativo() && app_central_pode())) continue;
+      // Folha de faixas aberta: o CH+/- e do passo de sincronia (faixas.c), e
+      // segurar CH+ ali nao pode abrir a Central — com ela, so o CH- repetia.
+      if (teclaCh(&e) && central_tecla(&e, !app_zap_ativo() && !faixas_aberta() && app_central_pode())) continue;
       remapCanal(&e);
       // TECLA DESCONHECIDA, UMA LINHA CADA, UMA VEZ SO.
       //
