@@ -333,6 +333,32 @@ def teste_formato_composto_contexto_lexico(tmp):
     print("ok  formato composto: inicializador, parênteses espaçados, id e comentário")
 
 
+def teste_isencao_literal_diagnostico(tmp):
+    repo = novo_repo(tmp)
+    alvo = repo / "src/tags_diagnostico.inc"
+    base_txt = "static void registrar(void (*anotar)(const char *, const char *)) {\n}\n"
+    alvo.write_text(base_txt, encoding="utf-8")
+    base = commit_fixture(repo)
+    isento = base_txt.replace(
+        "{\n}",
+        "{\n"
+        '  anotar("[fonte-cdn]", "Texto em português");\n'
+        '  anotar("[voltafonte-x]", "Outro texto em português");\n'
+        '  anotar("[abrir-diag]", "Terceiro texto em português");\n'
+        '  anotar("[tocar-diag]", "Quarto texto em português");\n'
+        "}")
+    alvo.write_text(isento, encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "PASS", f"tags literais de diagnóstico reprovaram a passagem de literais:\n{detail}"
+    assert "Texto em português" not in detail, detail
+
+    alvo.write_text(isento.replace('"[fonte-cdn]"', '"[outro]"', 1), encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "FAIL", f"tag fora da lista de isenções passou na passagem de literais:\n{detail}"
+    assert "Texto em português" in detail, detail
+    print("ok  isenções literais: mesma lista vale na passagem de literais")
+
+
 def teste_i18n_de_irmao_nao_cobre_argumento_cru(tmp):
     repo = novo_repo(tmp)
     textos = ("Áudio 100% hi-fi", "Erro de rede")
@@ -484,6 +510,7 @@ with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_rotulo_em_formato_composto_exige_i18n(os.path.join(tmp, "composto"))
     teste_concatenacao_compacta_exige_i18n(os.path.join(tmp, "compacta"))
     teste_formato_composto_contexto_lexico(os.path.join(tmp, "composto-lexico"))
+    teste_isencao_literal_diagnostico(os.path.join(tmp, "tag-literal"))
     teste_i18n_de_irmao_nao_cobre_argumento_cru(os.path.join(tmp, "composto-irmaos"))
     teste_copia_anterior_nao_isenta_formato_seguinte(os.path.join(tmp, "copia-seguinte"))
     teste_path_unicode_modificado(os.path.join(tmp, "unicode"))
