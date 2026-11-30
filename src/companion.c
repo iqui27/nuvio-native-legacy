@@ -1039,6 +1039,13 @@ static struct {
 
   int             diarioDefAtivo;
   int             diarioTotalDef;
+  struct {
+    char          imdb[COMP_IMDB_MAX];
+    char          link[COMP_URL_MAX];
+  }               lbCache[32];
+  int             lbCacheN;
+  int             lbCacheProx;
+  int             lbCachePerfil;
 } G;
 
 static const char *nome_tv_padrao(void) {
@@ -1776,11 +1783,37 @@ void companion_definir_grupo(const char *codigo, const char *fase,
   pthread_mutex_unlock(&G.mtx);
 }
 
+static void registrar_lb_cache_locked(const char *imdb, const char *linkLb) {
+  int i, p = perfis_ativo();
+  if (p != G.lbCachePerfil) {
+    G.lbCacheN = 0;
+    G.lbCacheProx = 0;
+    G.lbCachePerfil = p;
+  }
+  if (!imdb || !imdb[0] || !linkLb || !linkLb[0]) return;
+  for (i = 0; i < G.lbCacheN; i++) {
+    if (strcmp(G.lbCache[i].imdb, imdb) == 0) {
+      copiar_str(G.lbCache[i].link, sizeof G.lbCache[i].link, linkLb);
+      return;
+    }
+  }
+  if (G.lbCacheN < (int)(sizeof G.lbCache / sizeof G.lbCache[0])) {
+    i = G.lbCacheN++;
+  } else {
+    i = G.lbCacheProx;
+    G.lbCacheProx = (G.lbCacheProx + 1) % (int)(sizeof G.lbCache / sizeof G.lbCache[0]);
+  }
+  copiar_str(G.lbCache[i].imdb, sizeof G.lbCache[i].imdb, imdb);
+  copiar_str(G.lbCache[i].link, sizeof G.lbCache[i].link, linkLb);
+}
+
 void companion_definir_resenha(const char *imdb, int nota10, int spoiler,
                                const char *linkLb) {
   CompEstadoTela st;
   if (!G.iniciado) return;
   pthread_mutex_lock(&G.mtx);
+  if (imdb && imdb[0] && linkLb && linkLb[0] && !perfil_infantil_ativo())
+    registrar_lb_cache_locked(imdb, linkLb);
   copiar_str(G.resenhaImdbDef, sizeof G.resenhaImdbDef, imdb ? imdb : "");
   G.resenhaNota10Def = clamp_int_num((double)nota10, 0, 10, 0);
   G.resenhaSpoilerDef = spoiler ? 1 : 0;
@@ -1795,6 +1828,39 @@ void companion_definir_resenha(const char *imdb, int nota10, int spoiler,
   copiar_str(st.resenhaLinkLb, sizeof st.resenhaLinkLb, G.resenhaLinkLbDef);
   comp_motor_publicar_estado(&G.motor, &st);
   pthread_mutex_unlock(&G.mtx);
+}
+
+int companion_resenha_link_lb(const char *imdb, char *dst, size_t n) {
+  int i, p, achou = 0;
+  if (dst && n > 0) dst[0] = '\0';
+  if (!G.iniciado || !imdb || !imdb[0] || perfil_infantil_ativo() ||
+      perfis_precisa_escolher() || !companion_disponivel())
+    return 0;
+  pthread_mutex_lock(&G.mtx);
+  p = perfis_ativo();
+  if (p != G.lbCachePerfil) {
+    G.lbCacheN = 0;
+    G.lbCacheProx = 0;
+    G.lbCachePerfil = p;
+  }
+  if (G.resenhaImdbDef[0] && strcmp(G.resenhaImdbDef, imdb) == 0 && G.resenhaLinkLbDef[0]) {
+    if (dst && n > 0) copiar_str(dst, n, G.resenhaLinkLbDef);
+    achou = 1;
+  } else {
+    for (i = 0; i < G.lbCacheN; i++) {
+      if (strcmp(G.lbCache[i].imdb, imdb) == 0 && G.lbCache[i].link[0]) {
+        if (dst && n > 0) copiar_str(dst, n, G.lbCache[i].link);
+        achou = 1;
+        break;
+      }
+    }
+  }
+  pthread_mutex_unlock(&G.mtx);
+  return achou;
+}
+
+int companion_tem_resenha_lb(const char *imdb) {
+  return companion_resenha_link_lb(imdb, NULL, 0);
 }
 
 void companion_definir_diario(int total) {

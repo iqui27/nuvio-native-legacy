@@ -80,7 +80,7 @@ static int folhaIdx, folhaT, folhaE, soEu, nAmigos;
 static char folhaTitulo[160];
 static char amigoId[FOLHA_AMIGOS][96], amigoNome[FOLHA_AMIGOS][64], amigoAv[FOLHA_AMIGOS][512];
 static int marcado[FOLHA_AMIGOS];
-static int pediuReproduzir, pediuFecharPlayer, pediuEscolherFilme, pediuFontes;
+static int pediuReproduzir, pediuFecharPlayer, pediuEscolherFilme, pediuFontes, pediuGrupo;
 // codigo
 static char cod[7] = "000000";
 static int codPos, codigoDeFolha;
@@ -412,7 +412,7 @@ void juntosui_sala_fechou(void) {
   ilha_cartao(ILHA_JUNTOS, NULL);
   camada = camadaVisual = CAMADA_NADA;
   entrada = 0;
-  okSegurando = pediuReproduzir = pediuEscolherFilme = pediuFontes = pediuFecharPlayer = 0;
+  okSegurando = pediuReproduzir = pediuEscolherFilme = pediuFontes = pediuFecharPlayer = pediuGrupo = 0;
   memset(bolha, 0, sizeof bolha);
   lobbyAberto = escolhendoFilme = qrPendente = cinema = 0;
   mostrarQr = conviteSobrePlayer = 0;
@@ -556,6 +556,7 @@ int juntosui_pediu_reproduzir(void) { int p = pediuReproduzir && (!juntos_ativo(
 int juntosui_pediu_escolher_filme(void) { int p = pediuEscolherFilme && juntos_no_player(); pediuEscolherFilme = 0; return p; }
 int juntosui_pediu_fechar_player(void) { int p = pediuFecharPlayer && (!juntos_ativo() || juntos_no_player()); pediuFecharPlayer = 0; return p; }
 int juntosui_pediu_fontes(void) { int p = pediuFontes && juntos_no_player(); pediuFontes = 0; return p; }
+int juntosui_pediu_escolher_grupo(void) { int p = pediuGrupo; pediuGrupo = 0; return p; }
 int juntosui_aberta(void) { return (!juntos_ativo() || juntos_no_player()) && (camada != CAMADA_NADA || okSegurando); }
 int juntosui_cobre_tela(void) {
   if (juntos_ativo() && !juntos_no_player()) return 0;
@@ -763,18 +764,31 @@ int juntosui_evento_sdl(const SDL_Event *e) {
       return 1;
     }
     case CAMADA_CODIGO: {
-      const char *p = strchr(COD_ALFA, cod[codPos]);
-      int i = p ? (int)(p - COD_ALFA) : 0;
       if (ehVoltar(k)) { if (lobbyAberto) juntosui_sala_abriu(); else if (codigoDeFolha) camada = CAMADA_FOLHA; else camada = CAMADA_NADA; }
-      else if (k == SDLK_LEFT && codPos > 0) codPos--;
-      else if (k == SDLK_RIGHT && codPos < 5) codPos++;
-      else if (k == SDLK_UP) cod[codPos] = COD_ALFA[(i + 1) % 32];
-      else if (k == SDLK_DOWN) cod[codPos] = COD_ALFA[(i + 31) % 32];
-      else if (k >= SDLK_0 && k <= SDLK_9) { cod[codPos] = (char)('0' + (k - SDLK_0)); if (codPos < 5) codPos++; }
-      else if (k >= SDLK_a && k <= SDLK_z) {
-        char c = (char)('A' + (k - SDLK_a));
-        if (strchr(COD_ALFA, c)) { cod[codPos] = c; if (codPos < 5) codPos++; }
-      } else if (ehOk(k)) { juntos_entrar_codigo(cod); camada = CAMADA_NADA; }
+      else if (codPos == 6) {
+        if (k == SDLK_LEFT || k == SDLK_UP) codPos = 5;
+        else if ((k == SDLK_RIGHT || k == SDLK_DOWN) && !lobbyAberto) codPos = 7;
+        else if (ehOk(k)) { juntos_entrar_codigo(cod); camada = CAMADA_NADA; }
+      } else if (codPos == 7) {
+        if (lobbyAberto) codPos = 6;
+        else if (k == SDLK_LEFT || k == SDLK_UP) codPos = 6;
+        else if (ehOk(k)) { pediuGrupo = 1; camada = CAMADA_NADA; }
+      } else {
+        const char *p = strchr(COD_ALFA, cod[codPos]);
+        int i = p ? (int)(p - COD_ALFA) : 0;
+        if (k == SDLK_LEFT && codPos > 0) codPos--;
+        else if (k == SDLK_RIGHT) {
+          if (codPos < 5) codPos++;
+          else codPos = 6;
+        }
+        else if (k == SDLK_UP) cod[codPos] = COD_ALFA[(i + 1) % 32];
+        else if (k == SDLK_DOWN) cod[codPos] = COD_ALFA[(i + 31) % 32];
+        else if (k >= SDLK_0 && k <= SDLK_9) { cod[codPos] = (char)('0' + (k - SDLK_0)); if (codPos < 5) codPos++; }
+        else if (k >= SDLK_a && k <= SDLK_z) {
+          char c = (char)('A' + (k - SDLK_a));
+          if (strchr(COD_ALFA, c)) { cod[codPos] = c; if (codPos < 5) codPos++; }
+        } else if (ehOk(k)) { juntos_entrar_codigo(cod); camada = CAMADA_NADA; }
+      }
       return 1;
     }
     case CAMADA_SALA: {
@@ -1007,7 +1021,10 @@ static void pontVoltarCodigo(int a, int b) {
   else if (codigoDeFolha) camada = CAMADA_FOLHA;
   else camada = CAMADA_NADA;
 }
-static void pontFocarCodigo(int a, int b) { (void)b; if (camada == CAMADA_CODIGO && a >= 0 && a < 6) codPos = a; }
+static void pontFocarCodigo(int a, int b) {
+  (void)b;
+  if (camada == CAMADA_CODIGO && a >= 0 && a <= (lobbyAberto ? 6 : 7)) codPos = a;
+}
 static void pontAtivarCodigo(int a, int b) {
   (void)b;
   if (camada != CAMADA_CODIGO || a < 0 || a >= 6) return;
@@ -1021,6 +1038,12 @@ static void pontEntrarCodigo(int a, int b) {
   (void)a; (void)b;
   if (camada != CAMADA_CODIGO) return;
   juntos_entrar_codigo(cod);
+  camada = CAMADA_NADA;
+}
+static void pontEscolherGrupo(int a, int b) {
+  (void)a; (void)b;
+  if (camada != CAMADA_CODIGO || lobbyAberto) return;
+  pediuGrupo = 1;
   camada = CAMADA_NADA;
 }
 static void pontVoltarSair(int a, int b) {
@@ -1222,7 +1245,9 @@ static void desenharFolha(void) {
 }
 
 static void desenharCodigo(void) {
-  GfxRect r = { 610, 290, 700, 470 };
+  float ch = lobbyAberto ? 470.0f : 512.0f;
+  float cy = lobbyAberto ? 290.0f : 269.0f;
+  GfxRect r = { 610, cy, 700, ch };
   int i;
   if (camada == CAMADA_CODIGO) {
     ponteiro_alvo(0, 0, NV_VTELA_W, NV_VTELA_H, NULL, pontVoltarCodigo, 0, 0);
@@ -1242,8 +1267,13 @@ static void desenharCodigo(void) {
     txt_desenhar_alpha(l, c.x + (c.w - l.w) / 2, c.y + (c.h - l.h) / 2, 1);
   }
   GfxRect btn = { r.x + 48, r.y + 360, r.w - 96, BOTAO_H_SECUNDARIO };
-  if (camada == CAMADA_CODIGO) pontAlvo(btn, NULL, pontEntrarCodigo, 0, 0);
-  botao_pilula(btn, i18n("Entrar na sala"), "aj_users", 0, 1, 0, 1);
+  if (camada == CAMADA_CODIGO) pontAlvo(btn, pontFocarCodigo, pontEntrarCodigo, 6, 0);
+  botao_pilula(btn, i18n("Entrar na sala"), "aj_users", focoDe(6), 1, 0, 1);
+  if (!lobbyAberto) {
+    GfxRect btnGrp = { r.x + 48, r.y + 430, r.w - 96, BOTAO_H_SECUNDARIO };
+    if (camada == CAMADA_CODIGO) pontAlvo(btnGrp, pontFocarCodigo, pontEscolherGrupo, 7, 0);
+    botao_pilula(btnGrp, i18n("Escolher em grupo"), "aj_users", focoDe(7), 0, 0, 1);
+  }
 }
 
 // --- lobby: full-bleed screening room ------------------------------------------------------------
@@ -2199,7 +2229,7 @@ static void pedirCorpo(void) {
         float h = corpoAltura(fminf(948, 48 + 40 + 72 + 48 + folhaLinhas() * 76.0f + 12 + 40));
         corpoBase = (GfxRect){560, (1080 - h) / 2, 800, h}; break;
       }
-      case CAMADA_CODIGO: corpoBase = (GfxRect){610, 290, 700, 470}; break;
+      case CAMADA_CODIGO: corpoBase = (GfxRect){610, lobbyAberto ? 290.0f : 269.0f, 700, lobbyAberto ? 470.0f : 512.0f}; break;
       case CAMADA_FONTES: corpoBase = (GfxRect){460, 124, fminf(1380, (NV_LAYOUT_REAL_W - 128) / gfx_escala_ui()), corpoAltura(868)}; break;
       case CAMADA_REACOES: {
         float frases = 0;

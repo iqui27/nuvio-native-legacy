@@ -240,6 +240,8 @@ void companion_definir_grupo(const char *codigo, const char *fase,
 void companion_definir_resenha(const char *imdb, int nota10, int spoiler,
                                const char *linkLb);
 void companion_definir_diario(int total);
+int  companion_tem_resenha_lb(const char *imdb);
+int  companion_resenha_link_lb(const char *imdb, char *dst, size_t n);
 
 /* Pairing & Device Management */
 int  companion_iniciar_pareamento(int escopo);

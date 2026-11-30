@@ -55,5 +55,6 @@ int  juntosui_escolhendo_filme(void);             // Browse without player prese
 int  juntosui_voltar_filme(void);                 // Restore lobby when browsing exits.
 int  juntosui_pediu_escolher_filme(void);          // "Escolher um filme" no cinema: abrir a busca
 int  juntosui_pediu_fontes(void);                 // Local source picker, consumed by app.c.
+int  juntosui_pediu_escolher_grupo(void);         // "Escolher em grupo" from CAMADA_CODIGO.
 
 #endif

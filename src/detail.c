@@ -118,6 +118,8 @@ static int navigationMove(SDL_Keycode);
 #include "amigostitulo.h"
 #include "juntos.h"
 #include "juntosui.h"
+#include "companion.h"
+#include "companionui.h"
 #include "amigostitulo_ui.h"
 #include "temporadas_grafico.h"
 #include "detrotulo.h"
@@ -422,6 +424,30 @@ static int notaMinha(void) {
 }
 static void notaAbrir(void) {
   reacao_detalhe_abrir(cat_item(idx));
+}
+static int detalheTemReviewLb(void) {
+  const CatItem *ci = cat_item(idx);
+  DiarioTitulo dt;
+  if (!ci || !ci->imdb[0]) return 0;
+  if (diario_titulo(0, ci->imdb, &dt) && (dt.flags & DIARIO_F_REVIEW)) return 1;
+  return companion_tem_resenha_lb(ci->imdb);
+}
+static void acionarEscreverNoCelular(void) {
+  const CatItem *ci = cat_item(idx);
+  CompDispositivo disps[COMP_MAX_DISPOSITIVOS];
+  if (ci && ci->imdb[0]) {
+    char lb[COMP_URL_MAX] = {0};
+    companion_resenha_link_lb(ci->imdb, lb, sizeof lb);
+    companion_definir_resenha(ci->imdb, notaMinha(), 0, lb);
+  }
+  if (companion_dispositivos(disps, COMP_MAX_DISPOSITIVOS) > 0 || companion_conectado_n() > 0) {
+    if (companion_chamar_celular("", COMP_MOTIVO_RESENHA)) {
+      ilha_avisar("companion", ILHA_INFO, "aj_smartphone",
+                  i18n("Chamando celular..."), 2500u, 0);
+      return;
+    }
+  }
+  if (companion_disponivel()) companionui_abrir_parear();
 }
 
 
@@ -1539,6 +1565,15 @@ static void desenhaNotasTiles(float x,float y,float a) {
         int minha=notaMinha();
         snprintf(v,sizeof v,minha ? "%d" : "★",minha);
         txt_desenhar_alpha(txt_linha(TXT_G52B,v,ar*255,ag*255,ab*255,255),tx+24,ty+54.4f,a);
+        if (detalheTemReviewLb()) {
+          const char *lbSel = i18n("Review no Letterboxd");
+          float bw = badge_largura(lbSel);
+          if (bw > 0.0f && bw <= w - 48.0f) {
+            float bx = (bw <= w - 160.0f) ? tx + w - 20.0f - bw : tx + 24.0f;
+            float by = (bw <= w - 160.0f) ? ty + 16.0f : ty + 102.0f;
+            badge_desenhar(bx, by, lbSel, BADGE_REALCE, a);
+          }
+        }
         txt_desenhar_alpha(txt_linha(TXT_G18R,i18n(layout_desktop_ativo() ? "Clique para avaliar" : "OK para avaliar"),243,242,239,160),tx+24,ty+132.8f,a);
       } else {
         AmigosTitulo am;
@@ -2998,6 +3033,7 @@ static void maisDisponiveis(int d[DMAIS_N]) {
   d[DMAIS_TRAVAR] = !detalheRetrato() && temTravar();
   { const CqTrilha *ts[1];
     d[DMAIS_TRILHA] = ci && cqd_trilhas_de(ci->imdb, ci->tipo, ts, 1) > 0; }
+  d[DMAIS_RESENHA_CELULAR] = ci && ci->imdb[0] && companion_disponivel();
 }
 static int temMais(void) {
   int d[DMAIS_N], i;
@@ -3254,6 +3290,8 @@ static void executarMais(int dm) {
   } else if (dm == DMAIS_TRILHA) {
     const CatItem *ci = cat_item(idx);
     if (ci) trilhas_abrir_titulo(ci->imdb, ci->tipo);
+  } else if (dm == DMAIS_RESENHA_CELULAR) {
+    acionarEscreverNoCelular();
   } else if (dm == DMAIS_SINOPSE) {
     const CatItem *ci = cat_item(idx);
     sinopse_abrir(ci ? ci->titulo : "", sinopseDe(idx));
