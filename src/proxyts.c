@@ -1066,6 +1066,10 @@ static int dvrDormirPasso(DvrCapSlot *s, int ms) {
   return 1;
 }
 
+static int dvrCapPararCb(void *u) {
+  return ((DvrCapSlot *)u)->parar;
+}
+
 static int dvrSinkCb(const char *dados, size_t n, void *u) {
   DvrSinkCtx *ctx = (DvrSinkCtx *)u;
   DvrCapSlot *s = ctx->s;
@@ -1196,6 +1200,7 @@ static void *dvrCapFio(void *u) {
   snprintf(mediaUrl, sizeof mediaUrl, "%s", s->url);
   if (strstr(mediaUrl, ".m3u8")) modoHls = 1;
   memset(vistos, 0, sizeof vistos);
+  rede_parar_quando(dvrCapPararCb, s);
 
   while (!s->parar && (s->fimEpoch <= 0 || (long long)time(NULL) < s->fimEpoch)) {
     if (!modoHls) {
