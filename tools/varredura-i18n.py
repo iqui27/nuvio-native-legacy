@@ -388,6 +388,7 @@ def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome
         ctx = ctx_fn(scan, m.start())
         ctx_original = ctx_fn(sem_comentarios(txt), m.start())
         if (re_desenho.search(ctx) or re_nao_e_tela.search(ctx)
+                or dentro_chamada_busca_ux(ctx)
                 or RE_TAGS_NAO_E_TELA.search(ctx_original)):
             continue
         ln = linha_de(m.start())
@@ -453,10 +454,11 @@ RE_CAMPO_NOVIDADES = re.compile(r"\.(?:grupo|nome|frase|subtitulo)\s*=\s*$")
 
 def padrao_nao_e_tela(f):
     """Isenção escapada; literais C podem ter prefixo de codificação."""
-    corpo = re.escape(f)
     if f.startswith('"'):
-        return r"(?:u8|[uUL])?" + corpo
-    return corpo
+        return r"(?:u8|[uUL])?" + re.escape(f)
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*\(", f):
+        return re.escape(f[:-1]) + r"\s*\("
+    return re.escape(f)
 
 
 RE_NAO_E_TELA = re.compile(
