@@ -432,7 +432,9 @@ NAO_E_TELA = ("printf", "fprintf", "puts", "fputs", "perror", "marco",
               "demoAviso",
               # LEITOR DE JSON de recomenda.c: objeto(r, "agora") e chave da
               # resposta do servidor, nao rotulo.
-              "objeto(")
+              "objeto(",
+              # Indice e matching de busca em Ajustes (ajustes_ux_dados.inc): nunca texto desenhado.
+              "uxIndiceAcrescentar", "uxContem")
 
 RE_DESENHO = re.compile(
     r"(?<![A-Za-z0-9_])(" + "|".join(DESENHO) + r")\s*\(")
