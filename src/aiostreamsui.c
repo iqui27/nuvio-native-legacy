@@ -855,7 +855,7 @@ static void *worker(void *arg) {
                 "{\"name\":\"4K DV Remux\",\"parsedFile\":{\"resolution\":\"2160p\",\"quality\":\"BluRay REMUX\","
                 "\"encode\":\"HEVC\",\"visualTags\":[\"DV\",\"HDR10+\"],\"audioTags\":[\"Atmos\",\"TrueHD\"],"
                 "\"audioChannels\":[\"7.1\"],\"languages\":[\"Portuguese\",\"English\"],\"releaseGroup\":\"NUVIO\"},"
-                "\"size\":12884901888,\"seeders\":42,\"id\":\"sample\",\"type\":\"debrid\",\"addon\":{\"preset\":{\"id\":\"torrentio\",\"type\":\"torrentio\",\"options\":{}},\"manifestUrl\":\"https://example.invalid/manifest.json\",\"enabled\":true,\"name\":\"Torrentio\",\"timeout\":15000},\"service\":{\"id\":\"torbox\",\"cached\":true}}";
+                "\"size\":12884901888,\"seeders\":42,\"torrent\":{\"seeders\":42},\"id\":\"sample\",\"type\":\"debrid\",\"addon\":{\"preset\":{\"id\":\"torrentio\",\"type\":\"torrentio\",\"options\":{}},\"manifestUrl\":\"https://example.invalid/manifest.json\",\"enabled\":true,\"name\":\"Torrentio\",\"timeout\":15000},\"service\":{\"id\":\"torbox\",\"cached\":true}}";
               snprintf(url, sizeof url, "%s/api/v1/format", ep);
               built = aiojson_build_format_body(&qa, ud, udLen, sampleFmtStream, sizeof sampleFmtStream - 1, &reqBody, &reqLen);
             } else {

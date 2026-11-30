@@ -961,6 +961,22 @@ static int readGroupList(EditGroupInfo *out, int max) {
 }
 
 typedef struct { char name[64], condition[96]; int enabled; } EditVariantInfo;
+static int editVariantIdExists(const char *id) {
+  size_t len = 0; const char *src = editViewSrc(&len);
+  AioJsonArena a; AioJsonDoc d; int found = 0;
+  if (!src || !len || !aiojson_arena_init(&a, 256 * 1024)) return 0;
+  if (aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root) {
+    const AioJsonNode *arr = aiojson_path(d.root, "variants");
+    if (arr && arr->type == AIOJSON_ARRAY)
+      for (const AioJsonElem *el = arr->u.arr.first; el && !found; el = el->next) {
+        char cur[40] = "";
+        if (el->val && el->val->type == AIOJSON_OBJECT) aiojson_node_str(aiojson_obj_get(el->val, "id"), cur, sizeof cur);
+        found = cur[0] && !strcmp(cur, id);
+      }
+  }
+  aiojson_arena_free(&a);
+  return found;
+}
 static int readVariantList(EditVariantInfo *out, int max) {
   size_t len = 0; const char *src = editViewSrc(&len);
   if (!src || !len || !out || max <= 0) return 0;
@@ -1622,7 +1638,10 @@ static void subAcaoAvancado(void) {
     else if (foco - 8 < vn) openSub(SUB_AV_VARIANT_DET, foco - 8, foco);
     else if (foco == 8 + vn) {
       char rawVariant[192];
-      snprintf(rawVariant, sizeof rawVariant, "{\"id\":\"tv-%d\",\"name\":\"TV %d\",\"script\":\"\",\"when\":\"true\",\"enabled\":true}", vn + 1, vn + 1);
+      int variantNo = vn + 1;
+      char variantId[24];
+      do { snprintf(variantId, sizeof variantId, "tv-%d", variantNo++); } while (editVariantIdExists(variantId));
+      snprintf(rawVariant, sizeof rawVariant, "{\"id\":\"%s\",\"name\":\"TV %d\",\"script\":\"\",\"when\":\"true\",\"enabled\":true}", variantId, variantNo - 1);
       if (editArrInsertRaw("variants", vn, rawVariant))
         openSub(SUB_AV_VARIANT_DET, vn, foco);
     } else if (foco == 9 + vn) startQueryPedido(AIO_OP_VARIANTS_EVAL);
