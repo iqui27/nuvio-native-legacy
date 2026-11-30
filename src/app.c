@@ -365,6 +365,12 @@ static int autoParcialPronto(void) {
 // instante ainda nao tem a lista de episodios nem o "proximo" que
 // continuar_desenhar calculou para desenhar o card.
 static int cwTocarT, cwTocarE;
+// Episodio da cena compartilhada aberta pelo painel SEM pedido de Play
+// (spainel): vale so para o Play desta pagina deste titulo — amarrado ao
+// ciclo do detalhe e ao imdb, para nao vazar para o Play de outro titulo.
+static int cenaPainelT, cenaPainelE;
+static unsigned cenaPainelCiclo;
+static char cenaPainelImdb[sizeof(((CatItem *)0)->imdb)];
 static int homeAcaoDet = -1;   // home_pediu_acao_detalhe, esperando a pagina
 static Uint32 homeAcaoDetEm;
 static int cwRewatch = -1;
@@ -1270,7 +1276,9 @@ static void abrirTituloDoPainel(void) {
   if (detail_aberto()) detail_fechar_seco();
   if (k >= 0) {
     if (abrirPorIndice(k) && ct >= 0 && ce > 0) {
-      cwTocarT = ct; cwTocarE = ce; cwEspera = 0; cwRewatch = -1;
+      cenaPainelT = ct; cenaPainelE = ce;
+      cenaPainelCiclo = detail_ciclo();
+      snprintf(cenaPainelImdb, sizeof cenaPainelImdb, "%s", alvo);
     }
   } else desc_pedir_titulo(alvo);
 }
@@ -7874,6 +7882,9 @@ void app_atualizar(float dt, Uint32 agora) {
       idDoAlvo(ci, alvoPreparo, sizeof alvoPreparo);
       if (ci && cwTocarT >= 0 && cwTocarE > 0)
         cat_id_stream(detail_indice(), cwTocarT, cwTocarE, alvoPreparo, sizeof alvoPreparo);
+      else if (ci && cenaPainelE > 0 && cenaPainelCiclo == detail_ciclo() &&
+               !strcmp(ci->imdb, cenaPainelImdb))
+        cat_id_stream(detail_indice(), cenaPainelT, cenaPainelE, alvoPreparo, sizeof alvoPreparo);
       idBaseDoTitulo(basePreparo, sizeof basePreparo);
       int lembradaPreparo = basePreparo[0] ? fontepref_escolher(basePreparo) : -1;
 #ifdef NV_ANDROID
@@ -7899,6 +7910,14 @@ void app_atualizar(float dt, Uint32 agora) {
       if (cwTocarT >= 0 && cwTocarE > 0) {
         player_definir_episodio(cwTocarT, cwTocarE);
         cwTocarT = cwTocarE = 0;
+      }
+      // Cena do painel: so aplica no Play desta mesma pagina deste titulo.
+      if (cenaPainelE > 0) {
+        if (cenaPainelCiclo == detail_ciclo() && ci && !strcmp(ci->imdb, cenaPainelImdb))
+          player_definir_episodio(cenaPainelT, cenaPainelE);
+        cenaPainelT = cenaPainelE = 0;
+        cenaPainelCiclo = 0;
+        cenaPainelImdb[0] = 0;
       }
       if (cwRewatch >= 0) { player_rewatch(cwRewatch); cwRewatch=-1; }
       if (doInicio) { player_do_inicio(); cenas_armar(NULL, 0, 0, 0, 0); }
