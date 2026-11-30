@@ -206,7 +206,7 @@ AioJsonReconcileStatus aiojson_reconcile(AioJsonArena *arena,
                                          const char *r0Json, size_t r0Len,
                                          const char *draftJson, size_t draftLen,
                                          const char *r1Json, size_t r1Len,
-                                         const char *const *paths, size_t nPaths,
+                                         const char *const *paths, size_t nPaths, int force,
                                          char *conflictPath, size_t conflictCap,
                                          char **outMergedJson, size_t *outMergedLen);
 

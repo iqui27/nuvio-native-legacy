@@ -182,7 +182,7 @@ static void testReconcileConflictDiffAndUndo(void) {
   char conflict[128] = "";
   AioJsonReconcileStatus st = aiojson_reconcile(&arena, r0, strlen(r0), draft, draftLen,
                                                 r1Other, strlen(r1Other), paths, 2,
-                                                conflict, sizeof conflict, &merged, &mergedLen);
+                                                0, conflict, sizeof conflict, &merged, &mergedLen);
   assert(st == AIOJSON_RECONCILE_MERGED);
   assert(strstr(merged, "\"other\":\"remote_updated\""));
   assert(strstr(merged, "\"excludeUncached\":true"));
@@ -194,7 +194,7 @@ static void testReconcileConflictDiffAndUndo(void) {
     "{\"excludeUncached\":null,\"apiKey\":\"REAL_SECRET_KEY\",\"other\":\"keep\"}";
   st = aiojson_reconcile(&arena, r0, strlen(r0), draft, draftLen,
                          r1Conflict, strlen(r1Conflict), paths, 2,
-                         conflict, sizeof conflict, &merged, &mergedLen);
+                         0, conflict, sizeof conflict, &merged, &mergedLen);
   assert(st == AIOJSON_RECONCILE_CONFLICT && !strcmp(conflict, "excludeUncached"));
 
   // Surgical Undo after independent remote edit on `laterRemote`.
@@ -204,7 +204,7 @@ static void testReconcileConflictDiffAndUndo(void) {
   char *undone = NULL; size_t undoneLen = 0;
   st = aiojson_reconcile(&arena, draft, draftLen, r0, strlen(r0),
                          postSaveR1, strlen(postSaveR1), paths, 2,
-                         conflict, sizeof conflict, &undone, &undoneLen);
+                         0, conflict, sizeof conflict, &undone, &undoneLen);
   assert(st == AIOJSON_RECONCILE_MERGED);
   AioJsonDoc dUndo;
   assert(aiojson_parse(&arena, undone, undoneLen, &dUndo) == AIOJSON_OK);
@@ -234,7 +234,7 @@ static void testReconcileConflictDiffAndUndo(void) {
   char *arrMerged = NULL; size_t arrMergedLen = 0;
   assert(aiojson_reconcile(&arena, arrR0, strlen(arrR0), arrDraft, arrDraftLen,
                            arrR1, strlen(arrR1), arrPaths, 2,
-                           conflict, sizeof conflict, &arrMerged, &arrMergedLen) == AIOJSON_RECONCILE_MERGED);
+                           0, conflict, sizeof conflict, &arrMerged, &arrMergedLen) == AIOJSON_RECONCILE_MERGED);
   AioJsonDoc dArr;
   assert(aiojson_parse(&arena, arrMerged, arrMergedLen, &dArr) == AIOJSON_OK);
   int b0 = 1, b1 = 1;
