@@ -143,6 +143,7 @@ void srvvisto_remover_idx(SrvVistoEnt *v, int *n, int i);
 int  srvvisto_carregar(int perfil, const char *tipoSrv, const char *tag, SrvVistoEnt *out, int max);
 int  srvvisto_gravar(int perfil, const char *tipoSrv, const char *tag, const SrvVistoEnt *v, int n);
 void srvvisto_apagar(int perfil, const char *tipoSrv);
+void srvvisto_apagar_tag(int perfil, const char *tipoSrv, const char *tag);
 int  srvvisto_pendencia(const SrvVistoEnt *v, int n, const char *item, const char *imdb,
                         int temp, int ep, unsigned char *vistoOut);
 #endif
