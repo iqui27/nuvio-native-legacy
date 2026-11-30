@@ -679,14 +679,25 @@ int main(int argc,char **argv) {
   dts_playback_close(p);
  } else if(!strcmp(argv[1],"seamlessseek") || !strcmp(argv[1],"seamlessaudio") ||
            !strcmp(argv[1],"seamlessaudioat") || !strcmp(argv[1],"seamlessfallback") ||
-           !strcmp(argv[1],"seamlesslatest")) {
+           !strcmp(argv[1],"seamlesslatest") || !strcmp(argv[1],"seamlessaudiofallback")) {
   int audio=!strcmp(argv[1],"seamlessaudio"), at=!strcmp(argv[1],"seamlessaudioat");
   int fallback=!strcmp(argv[1],"seamlessfallback"), latest=!strcmp(argv[1],"seamlesslatest");
+  int audio_fallback=!strcmp(argv[1],"seamlessaudiofallback");
   scenario=SEAMLESS;if(latest)atomic_store(&no_clocks,1);
   dts_playback_next_seamless(1);
   p=start(0,4,NULL,0,0);wait_count(&accepted,4);
   emit("{\"currentTime\":{\"currentTime\":1000}}");
   int before_loads=count(&loads),before_creates=count(&creates),before_opens=count(&opens);
+  if(audio_fallback) {
+   atomic_store(&flush_failure,1);dts_playback_audio_at(p,9,42);
+   wait_count(&loads,before_loads+1);wait_count(&accepted,8);wait_start(p,42,&s);
+   assert(!s.failed && s.info.audio_stream==9 && s.start_position==42);
+   assert(s.load_revision==2 && s.revision==2 && count(&seeks)==0);
+   assert(count(&audio_swaps)>=1 && last_audio_target==42);
+   assert(count(&creates)==before_creates+1 && count(&opens)==before_opens);
+   assert(count(&flushes)==0);
+   dts_playback_close(p);return 0;
+  }
   if(fallback) {
    dts_playback_pause(p,1);wait_count(&pauses,1);
    int before_plays=count(&plays);
