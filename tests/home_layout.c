@@ -110,10 +110,43 @@ static int nSinopse;
 static int nHolofote, stageTitleDraws, stageTextDraws;
 static GfxRect stageTitleRect, stageGenreRect;
 static float stageBadgeWidth;
+// Registro dos retangulos do gfx (so com testeGrava): o teste da dica do
+// Farol no M6 prova que nada do cartao M6 cai na coluna 0.
+static int testeGrava, nTesteRects;
+static GfxRect testeRects[512];
+static void testeRegistra(GfxRect r) { if (testeGrava && nTesteRects < 512) testeRects[nTesteRects++] = r; }
 void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float a, float b, float c, float d, float e, float g, float h) {
   if (m == GFX_HOLOFOTE || m == GFX_PALCO_CHAO) nHolofote++;
+  testeRegistra(r);
   if (m == GFX_COR && d > 0.9f && e > 0.7f && g < 0.2f) stageBadgeWidth = r.w;
   (void)r; (void)t; (void)m; (void)f; (void)a; (void)b; (void)c; (void)d; (void)e; (void)g; (void)h; }
+// O desenho do cartao M6 (homem6.c) sem GL: cada peca registra onde caiu.
+float gfx_opacidade_grupo = 1.0f;
+void gfx_arte_cover(GfxRect r, GLuint t, float asp, float raio, int soTopo, float a) {
+  (void)t; (void)asp; (void)raio; (void)soTopo; (void)a; testeRegistra(r); }
+void gfx_degrade(GfxRect r, float raio, int hor, int n, const float *pos, const unsigned *cor) {
+  (void)raio; (void)hor; (void)n; (void)pos; (void)cor; testeRegistra(r); }
+void gfx_sombra_caixa(GfxRect r, float raio, float dx, float dy, float blur, unsigned cor) {
+  (void)raio; (void)dx; (void)dy; (void)blur; (void)cor; testeRegistra(r); }
+void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) {
+  (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)ca; testeRegistra(r); }
+void gfx_logo(GfxRect r, GLuint t, float a) { (void)t; (void)a; testeRegistra(r); }
+int gfx_brilho_gerar(GLuint t, float asp, float w, float h, float blur) {
+  (void)t; (void)asp; (void)w; (void)h; (void)blur; return 1; }
+void gfx_brilho_desenhar(int vaga, GfxRect r, float blur, float a) {
+  (void)vaga; (void)blur; (void)a; testeRegistra(r); }
+GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
+  (void)x; (void)y; (void)w; (void)h; return (GfxRecorteAnt){ 0 }; }
+void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
+GLuint tex_obter_larg(const char *c, float l) { (void)c; (void)l; return 1; }
+#undef ponteiro_alvo   // home.c o troca por navigationTarget, que chama este
+void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn focar, PonteiroFn ativar, int a, int b) {
+  (void)x; (void)y; (void)w; (void)h; (void)focar; (void)ativar; (void)a; (void)b; }
+int txt_largura(TxtEstilo e, const char *s) { (void)e; return s ? (int)strlen(s) * 16 : 0; }
+float txt_tracking(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float a, float tr) {
+  (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)a; (void)tr; return s ? (float)strlen(s) * 16.0f : 0.0f; }
+float txt_bloco(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float lead, float a, int max) {
+  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; return lead * (float)max; }
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) {
   (void)r; (void)nome; (void)cr; (void)cg; (void)cb; (void)ca; }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
@@ -131,6 +164,22 @@ static int testeTxtH[TXT_NFONTES];
 // Caixa a mais quando a escala ativa nao e 1: o arredondamento da camada
 // reduzida do texto (text.c, ESC_T), que mede o caminho do aviso com 26 px.
 static int testeTxtDhCamada;
+// Grade de rasterizacao do texto (text.c, ESC_T): 1 a 1080p, 1280/1920 a
+// 720p, 2 no Retina. O canto da linha encaixa nela como em txt_desenhar_tom.
+static float testeRaster = 1.0f, testeBaseMax;
+static float testeEncaixa(float v) {
+  return (float)((int)(v * testeRaster + (v < 0.0f ? -0.5f : 0.5f))) / testeRaster;
+}
+float txt_base_desenhada(TxtLinha l, float y) { return testeEncaixa(y) + (float)l.h; }
+// Dica do Farol (issue 48) desenhada pela Home: quantas vezes, onde e com que foco.
+static int nDicaDesenhada;
+static GfxRect dicaRect;
+static float dicaFoco;
+void faroldica_desenhar(const FarolDica *d, GfxRect r, float raio,
+                        float foco, float alpha, int reduzido, int salvo) {
+  (void)d; (void)raio; (void)alpha; (void)reduzido; (void)salvo;
+  nDicaDesenhada++; dicaRect = r; dicaFoco = foco;
+}
 TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) {
   (void)s; (void)r; (void)g; (void)b; (void)a; (void)w;
   return (TxtLinha){ 1, 10, testeTxtH[e] ? testeTxtH[e] : 10, 0, 0 }; }
@@ -169,6 +218,7 @@ int  imdbnota_obter(const char *i, int c, int s) { (void)i; (void)c; (void)s; re
 const char *i18n(const char *s) { return s; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) {
   if (a > 0 && stageTextDraws++ == 0) stageGenreRect = (GfxRect){x, y, l.w, l.h};
+  if (a > 0) testeBaseMax = fmaxf(testeBaseMax, testeEncaixa(y) + (float)l.h);
 }
 float sinopse_bloco(TxtEstilo o, const char *t, int r, int g, int b, float x, float y, float l, float d, float a, int m) {
   (void)o; (void)t; (void)r; (void)g; (void)b; (void)x; (void)y; (void)l; (void)d; (void)a; (void)m; return 90.0f; }
@@ -1117,6 +1167,33 @@ int main(void) {
       assert(stageTextDraws == 2);
       stageTextDraws = 0; m6_aviso_fim(M6_SEGURO_Y - hA + 0.2f, aviso, M6_AVISO_CAMINHO, 1.0f);
       assert(stageTextDraws == 0);
+      // Escala de rasterizacao 720p (1280/1920): o canto do texto encaixa numa
+      // grade de 1,5. Com o aviso em 976 a base de layout e 1032, mas o caminho
+      // em 1012 encaixa em 1012,5 e o texto iria a 1032,5: nao desenha.
+      testeRaster = 1280.0f / 1920.0f;
+      stageTextDraws = 0; m6_aviso_fim(M6_SEGURO_Y - hA, aviso, M6_AVISO_CAMINHO, 1.0f);
+      assert(stageTextDraws == 0);
+      // A pilha sobe ate a base DESENHADA caber, e o aviso desenha em repouso.
+      float sobe720 = m6SobeFim(), yA720 = M6_CAB_Y + M6_CARTAO_DY + m->h + M6_AVISO_DY - sobe720;
+      assert(m6SobeFim() == sobe720 && sobe720 > 1.0f && sobe720 < 3.0f);
+      assert(m6_aviso_base(yA720, aviso, M6_AVISO_CAMINHO) <= M6_SEGURO_Y);
+      stageTextDraws = 0; testeBaseMax = 0.0f;
+      m6_aviso_fim(yA720, aviso, M6_AVISO_CAMINHO, 1.0f);
+      assert(stageTextDraws == 2 && testeBaseMax <= M6_SEGURO_Y);
+      // Em qualquer quadro da rolagem, em 1080p, 720p e Retina: se desenhou,
+      // nenhum texto passa de y 1032.
+      static const float grades[] = { 1.0f, 1280.0f / 1920.0f, 2.0f };
+      for (size_t gi = 0; gi < sizeof grades / sizeof grades[0]; gi++) {
+        testeRaster = grades[gi];
+        int desenhou = 0;
+        for (int i = 0; i <= 1000; i++) {
+          stageTextDraws = 0; testeBaseMax = 0.0f;
+          m6_aviso_fim(970.0f + (float)i * 0.01f, aviso, M6_AVISO_CAMINHO, 1.0f);
+          if (stageTextDraws) { desenhou = 1; assert(testeBaseMax <= M6_SEGURO_Y + M6_MARGEM_EPS); }
+        }
+        assert(desenhou);
+      }
+      testeRaster = 1.0f;
     }
     // Cabecalho seguinte em y 1030 (Tetvd, A3hG4P, bjoPF). O titulo fica 1 px
     // acima do centro da caixa de 34: ty = y + (34 - h)/2 - 1, base = y + 16 +
@@ -1141,7 +1218,90 @@ int main(void) {
     testeTxtH[TXT_M6_TITULO] = 34;
     stageTextDraws = 0; m6_cabecalho(1030.0f, "Saga", NULL, 0, "2016", 1.0f);
     assert(stageTextDraws == 2);
+    // Contador em foco alto (36): o texto centrado na pilula de 31 comeca em
+    // y - 1 e termina em y + 35 = 1065, abaixo da pilula; nao desenha. Com 20
+    // ele fica dentro da pilula e desenha.
+    testeTxtH[TXT_M6_CAP_FORTE] = 36;
+    stageTextDraws = 0; m6_cabecalho(1030.0f, "Top Rated", "3 / 20", 1, NULL, 1.0f);
+    assert(stageTextDraws == 0);
+    testeTxtH[TXT_M6_CAP_FORTE] = 20;
+    stageTextDraws = 0; m6_cabecalho(1030.0f, "Top Rated", "3 / 20", 1, NULL, 1.0f);
+    assert(stageTextDraws == 2);
+    // 720p com Atkinson: «Top Rated» em y 1030 continua (Atkinson 36: o titulo
+    // encaixa em 1027,5 e termina em 1063,5). Uma caixa de 37 em y 1029,5 tem
+    // base de layout 1064, mas encaixa em 1027,5 e desenharia ate 1064,5: nao.
+    testeRaster = 1280.0f / 1920.0f;
+    testeTxtH[TXT_M6_TITULO] = 36;
+    stageTextDraws = 0; testeBaseMax = 0.0f;
+    m6_cabecalho(1030.0f, "Top Rated", "20", 0, NULL, 1.0f);
+    assert(stageTextDraws == 2 && testeBaseMax <= NV_TELA_H - M6_CAB_BORDA);
+    testeTxtH[TXT_M6_TITULO] = 37;
+    stageTextDraws = 0; m6_cabecalho(1029.5f, "Top Rated", NULL, 0, NULL, 1.0f);
+    assert(stageTextDraws == 0);
+    // Varredura: em 1080p, 720p e Retina, titulo Inter/Atkinson, contador
+    // cinza, em pilula e alto, e o ano da Linha do tempo: se o cabecalho
+    // desenhou, nenhum texto passa de NV_TELA_H - M6_CAB_BORDA.
+    {
+      static const float grades[] = { 1.0f, 1280.0f / 1920.0f, 2.0f };
+      static const int alturas[] = { 34, 36, 37 }, contAlt[] = { 20, 36 };
+      int desenhou = 0;
+      for (size_t gi = 0; gi < sizeof grades / sizeof grades[0]; gi++)
+        for (size_t hi = 0; hi < sizeof alturas / sizeof alturas[0]; hi++)
+          for (size_t ci = 0; ci < 2; ci++)
+            for (int modo = 0; modo < 4; modo++)
+              for (int i = 0; i <= 600; i++) {
+                testeRaster = grades[gi];
+                testeTxtH[TXT_M6_TITULO] = alturas[hi];
+                testeTxtH[TXT_M6_CAP_FORTE] = contAlt[ci];
+                stageTextDraws = 0; testeBaseMax = 0.0f;
+                m6_cabecalho(1024.0f + (float)i * 0.01f, "Top Rated",
+                             modo == 1 || modo == 2 ? "3 / 20" : NULL, modo == 2,
+                             modo == 3 ? "2016" : NULL, 1.0f);
+                if (stageTextDraws) {
+                  desenhou = 1;
+                  assert(testeBaseMax <= NV_TELA_H - M6_CAB_BORDA + M6_MARGEM_EPS);
+                }
+              }
+      assert(desenhou);
+    }
+    testeRaster = 1.0f;
     memset(testeTxtH, 0, sizeof testeTxtH);
+
+    // Dica do Farol (issue 48) no M6: a coluna 0 da fileira com temDica e o
+    // cartao da dica (faroldica_desenhar), nunca um cartao M6 vazio — com e
+    // sem o foco nela.
+    {
+      nFileiras = 1; focoHero = 0; cortadasPeloLimite = 0;
+      fileiras[0] = (Fileira){.tipo = FILEIRA_POSTER, .n = 4, .escala = 1.0f,
+                              .temDica = 1, .dicaFocavel = 1};
+      memset(animFoco[0], 0, sizeof animFoco[0]);
+      const M6Estilo e0 = m6EstiloFil(0);
+      for (int fc = 0; fc <= 2; fc += 2) {
+        foco.fileira = 0; foco.coluna = fc;
+        animFoco[0][fc] = 1.0f;
+        M6Cartao k0;
+        assert(m6Montar(0, 0, M6_CAB_Y + M6_CARTAO_DY, e0, &k0, NULL));
+        nDicaDesenhada = 0; nTesteRects = 0; testeGrava = 1;
+        temAncoraFoco = 0; m6TemFoco = 0;
+        m6Fileira(0, M6_CAB_Y, M6_CAB_Y + M6_CARTAO_DY, M6_CORTE_Y, 0);
+        testeGrava = 0;
+        assert(nDicaDesenhada == 1);
+        assert(fabsf(dicaRect.x - k0.r.x) < .01f && fabsf(dicaRect.y - k0.r.y) < .01f &&
+               fabsf(dicaRect.w - k0.r.w) < .01f && fabsf(dicaRect.h - k0.r.h) < .01f);
+        assert(dicaFoco == (fc == 0 ? 1.0f : 0.0f));
+        // Nenhum retangulo do cartao M6 (capa, veu, rotulo) dentro da dica.
+        for (int i = 0; i < nTesteRects; i++) {
+          float cx = testeRects[i].x + testeRects[i].w * 0.5f, cy = testeRects[i].y + testeRects[i].h * 0.5f;
+          assert(!(cx > dicaRect.x && cx < dicaRect.x + dicaRect.w &&
+                   cy > dicaRect.y && cy < dicaRect.y + dicaRect.h));
+        }
+        if (fc == 0) assert(temAncoraFoco && !m6TemFoco);   // o foco na dica nao e um cartao M6
+        else assert(m6TemFoco && m6Foco.item == cat_item_exato(fileiraItemIndice(&fileiras[0], 2)));
+        animFoco[0][fc] = 0.0f;
+      }
+      fileiras[0] = (Fileira){.tipo = FILEIRA_POSTER, .n = 6, .escala = 1.0f};
+      nFileiras = 2; cortadasPeloLimite = 1; foco.fileira = 1; foco.coluna = 0;
+    }
 
     foco.fileira = 0;
     assert(m6SobeFim() == 0.0f && corteFileiras() == M6_CORTE_Y);

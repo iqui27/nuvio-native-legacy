@@ -23,3 +23,7 @@ NAO_CHAMADO(int, ajustes_amigos_estilo)
 NAO_CHAMADO(int, amigosfil_convite)
 __attribute__((weak)) void gfx_escala_sair(float anterior) { (void)anterior; naoChamado("gfx_escala_sair"); }
 __attribute__((weak)) float gfx_escala(void) { naoChamado("gfx_escala"); return 1.0f; }
+#include "text.h"
+__attribute__((weak)) float txt_base_desenhada(TxtLinha l, float y) {
+  (void)l; (void)y; naoChamado("txt_base_desenhada"); return 0.0f;
+}

@@ -132,6 +132,9 @@ void m6_linha_eixo(float yCartoes, float alfa);
 // A altura do aviso como ele se desenha (as linhas medidas), nunca menos que
 // M6_AVISO_H. A margem segura conta com ela (m6SobeFim e o proprio desenho).
 float m6_aviso_altura(const char *linha1, const char *linha2);
+// A base que o aviso DESENHA com o topo em yTopo: a altura de layout e cada
+// linha com o canto encaixado na grade do drawable (txt_base_desenhada).
+float m6_aviso_base(float yTopo, const char *linha1, const char *linha2);
 void m6_aviso_fim(float yTopo, const char *linha1, const char *linha2, float alfa);
 
 // --- hero fixo: coluna e pager (y6BHN, z1MXH) ------------------------------

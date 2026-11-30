@@ -1204,8 +1204,11 @@ static TipoFileira m6TipoEfetivo(TipoFileira t) {
 // 4:3 P ele comecava em y 1060. Com o foco nela, a pilha sobe o que falta, e o
 // recorte das fileiras (corteFileiras) sobe junto para o cabecalho em foco
 // continuar inteiro. O mesmo teste do desenho: so com o aviso na tela.
-// A conta usa a altura MEDIDA do aviso (m6_aviso_altura), com o mesmo texto
-// que o desenho poe na tela (m6AvisoFimTexto).
+// A conta usa a base que o aviso DESENHA (m6_aviso_base: altura medida e o
+// texto encaixado na grade do drawable), com o mesmo texto que o desenho poe
+// na tela (m6AvisoFimTexto). O encaixe depende de onde o aviso cai, entao a
+// subida e refeita na posicao nova ate a base caber (em 720p a grade e de 1,5
+// e bastam 1 ou 2 passos; a 1080p o primeiro ja cabe).
 #define M6_AVISO_CAMINHO "Ajustes  ·  Fileiras da Home  ·  Limite de fileiras"
 static const char *m6AvisoFimTexto(char *s, size_t n, int fora) {
   snprintf(s, n, fora == 1 ? i18n("Cabe %d fileira a mais aqui")
@@ -1220,10 +1223,16 @@ static float m6SobeFim(void) {
   int fora = desc_catalogos_fora() + cortadasPeloLimite;
   if (fora <= 0) return 0.0f;
   char aviso[160];
+  const char *linha1 = m6AvisoFimTexto(aviso, sizeof aviso, fora);
   const M6Medida *m = m6_medida(m6EstiloFil(nFileiras - 1));
-  float fim = M6_CAB_Y + M6_CARTAO_DY + m->h + M6_AVISO_DY +
-              m6_aviso_altura(m6AvisoFimTexto(aviso, sizeof aviso, fora), M6_AVISO_CAMINHO);
-  return fim > M6_SEGURO_Y ? fim - M6_SEGURO_Y : 0.0f;
+  const float yTopo = M6_CAB_Y + M6_CARTAO_DY + m->h + M6_AVISO_DY;
+  float sobe = 0.0f;
+  for (int i = 0; i < 8; i++) {
+    float passa = m6_aviso_base(yTopo - sobe, linha1, M6_AVISO_CAMINHO) - M6_SEGURO_Y;
+    if (passa <= 0.0f) break;
+    sobe += passa;
+  }
+  return sobe;
 }
 
 // FLUXO 01 · M6 (hero fixo): o estilo da familia de cartoes de cada fileira
@@ -9176,6 +9185,22 @@ static int m6Montar(int r, int c, float cardY, M6Estilo e, M6Cartao *k, const ch
   return 1;
 }
 
+// M6: o cartao da dica do Farol no slot da coluna `c` (o mesmo que o caminho
+// classico faz em home_desenhar_): alvo so quando focavel, ancora e item de
+// foco quando o foco esta nela, e o crescimento da mola do slot.
+static void m6Dica(int r, int c, const M6Cartao *k) {
+  const Fileira *F = &fileiras[r];
+  GfxRect q = k->r;
+  if (F->dicaFocavel) alvoCard(q.x, q.y, q.w, q.h, r, c);
+  if (!focoHero && focus_indice(&foco, r, c)) {
+    ancoraFoco = m6Camada(q);
+    temAncoraFoco = 1;
+    if (!pedidoAbrir && !pedidoTocar) temItemFoco = 0;
+  }
+  faroldica_desenhar(&dicaCache, q, raioDe(q.w, q.h), F->dicaFocavel ? k->f : 0.0f,
+                     gfx_opacidade_grupo, ajustes_animacoes_reduzidas(), dicaSalva);
+}
+
 static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
   Fileira *F = &fileiras[r];
   const M6Estilo e = m6EstiloFil(r);
@@ -9190,7 +9215,7 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
     if (foco.coluna >= F->n) snprintf(cont, sizeof cont, "%s", i18n("Ver tudo"));
     else snprintf(cont, sizeof cont, "%d / %d", foco.coluna + 1, nTit);
   } else if (nTit > 0) snprintf(cont, sizeof cont, "%d", nTit);
-  if (e == M6_LINHA && focada && foco.coluna < F->n) {
+  if (e == M6_LINHA && focada && foco.coluna < F->n && !fileiraNoDica(F, foco.coluna)) {
     const CatItem *it = cat_item_exato(fileiraItemIndice(F, foco.coluna));
     int ano = it ? nv_ano_meta(it->meta) : 0;
     if (ano > 0) snprintf(anoFoco, sizeof anoFoco, "%d", ano);
@@ -9223,6 +9248,7 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
   int cf = focada ? foco.coluna : -1;
   { int bc[2] = { -1, -1 }; float bf[2] = { 0.0f, 0.0f };
     for (int c = 0; c < nCol && c < MAX_CARDS; c++) {
+      if (fileiraNoDica(F, c)) continue;   // a dica do Farol nao tem arte nem brilho
       float f = c == cf ? 2.0f : m6BriA[r][c];   // o foco primeiro, sempre
       if (f <= 0.004f) continue;
       if (f > bf[0]) { bc[1] = bc[0]; bf[1] = bf[0]; bc[0] = c; bf[0] = f; }
@@ -9246,14 +9272,24 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
     }
     if (focada && bc[0] >= 0) gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte); }
   M6Cartao kf; const char *arteF = NULL; int temF = 0;
-  if (cf >= 0 && cf < nCol && m6Montar(r, cf, cardY, e, &kf, &arteF)) temF = 1;
+  // A DICA DO FAROL (issue 48) e a coluna 0 da fileira que a recebeu: no slot
+  // do cartao M6 (mesma medida e crescimento) entra o cartao da dica, como no
+  // caminho classico, e nunca um cartao M6 vazio. Com o foco nela ela e
+  // desenhada por ultimo, por cima das vizinhas.
+  const int cfDica = cf >= 0 && fileiraNoDica(F, cf);
+  if (cf >= 0 && cf < nCol && !cfDica && m6Montar(r, cf, cardY, e, &kf, &arteF)) temF = 1;
   for (int c = 0; c < nCol && c < MAX_CARDS; c++) {
-    if (c == cf && temF) continue;
+    if (c == cf && (temF || cfDica)) continue;
     M6Cartao k; const char *arte = NULL;
     if (!m6Montar(r, c, cardY, e, &k, &arte)) continue;
+    if (fileiraNoDica(F, c)) { m6Dica(r, c, &k); continue; }
     k.alfa = 1.0f;
     alvoCard(k.r.x, k.r.y, k.r.w, k.r.h, r, c);
     m6_cartao(&k);
+  }
+  if (cfDica) {
+    M6Cartao kd;
+    if (m6Montar(r, cf, cardY, e, &kd, NULL)) m6Dica(r, cf, &kd);
   }
   if (temF) {
     alvoCard(kf.r.x, kf.r.y, kf.r.w, kf.r.h, r, cf);

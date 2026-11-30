@@ -41,6 +41,10 @@ static TxtLinha txtTokCorta(TxtEstilo e, const char *s, unsigned c, float maxW) 
   return txt_linha_corta(e, s ? s : "", canalI(c, 24), canalI(c, 16), canalI(c, 8), canalI(c, 0), maxW);
 }
 static void txtEm(TxtLinha l, float x, float y, float a) { if (l.tex) txt_desenhar_alpha(l, x, y, a); }
+// Onde a linha desenhada em `y` termina: a caixa de layout e o retangulo que
+// o texto manda de fato ao GL (canto encaixado na grade do drawable, text.c),
+// o que for mais baixo. Em 720p o encaixe desce o texto ate 0,75 unidade.
+static float baseTxt(TxtLinha l, float y) { return fmaxf(y + (float)l.h, txt_base_desenhada(l, y)); }
 static float lerp(float a, float b, float t) { return a + (b - a) * t; }
 static float clamp01(float v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
 
@@ -170,11 +174,16 @@ void m6_cabecalho(float y, const char *titulo, const char *contador, int focado,
   // termina no maximo M6_CAB_BORDA px acima do fim da tela; um cabecalho que
   // passaria disso nao se desenha, nem cortado. Sem folga: em y 1030 o titulo
   // termina em y + 16 + h/2 (Inter 34: 1063; Atkinson 36: 1064) e uma caixa de
-  // 37 ou mais fica fora, como y 1030,2. So o ruido da mola (M6_MARGEM_EPS)
-  // e tolerado.
-  float base = fmaxf(y + M6_CAB_H, ty + (float)t.h);
-  if (temCont) base = fmaxf(base, focado ? y + 1.5f + 31.0f : y + (M6_CAB_H - (float)c.h) * 0.5f + (float)c.h);
-  if (temExtra) base = fmaxf(base, y - 2.0f + (float)a.h);
+  // 37 ou mais fica fora, como y 1030,2. Cada texto conta pela base DESENHADA
+  // (baseTxt: o encaixe na grade do drawable, que em 720p desce a linha ate
+  // 0,75), e a pilula do contador pela base dela e a do texto dentro. So o
+  // ruido da mola (M6_MARGEM_EPS) e tolerado.
+  float base = fmaxf(y + M6_CAB_H, baseTxt(t, ty));
+  if (temCont) {
+    if (focado) base = fmaxf(base, fmaxf(y + 1.5f + 31.0f, baseTxt(c, y + 1.5f + (31.0f - (float)c.h) * 0.5f)));
+    else base = fmaxf(base, baseTxt(c, y + (M6_CAB_H - (float)c.h) * 0.5f));
+  }
+  if (temExtra) base = fmaxf(base, baseTxt(a, y - 2.0f));
   if (base > NV_TELA_H - M6_CAB_BORDA + M6_MARGEM_EPS) return;
   if (temCont) {
     if (focado) {
@@ -635,7 +644,7 @@ void m6_cartao(const M6Cartao *k) {
 }
 
 // --- aviso de fim -------------------------------------------------------------
-// A altura desenhada: o icone (1,5 + 22) ou a linha 1 centrada nos 25 px dele,
+// A altura de layout: o icone (1,5 + 22) ou a linha 1 centrada nos 25 px dele,
 // e o caminho 36 px abaixo com a caixa medida. O piso M6_AVISO_H e a medida
 // nominal do Pencil (Lq3po), para quando nao ha o que medir.
 static float avisoAltura(TxtLinha l, const TxtLinha *c) {
@@ -643,20 +652,36 @@ static float avisoAltura(TxtLinha l, const TxtLinha *c) {
   if (c) h = fmaxf(h, 36.0f + (float)c->h);
   return fmaxf(h, M6_AVISO_H);
 }
+// A base DESENHADA com o aviso em yTopo: a altura de layout e cada linha onde
+// o texto de fato cai (baseTxt). Em 720p o caminho em yTopo + 36 encaixa ate
+// 0,75 abaixo: com a base de layout em 1032, o texto ia a 1032,5.
+static float avisoBase(float yTopo, TxtLinha l, const TxtLinha *c) {
+  float b = fmaxf(yTopo + avisoAltura(l, c), baseTxt(l, yTopo + (25.0f - (float)l.h) * 0.5f));
+  if (c) b = fmaxf(b, baseTxt(*c, yTopo + 36.0f));
+  return b;
+}
 
-float m6_aviso_altura(const char *linha1, const char *linha2) {
-  if (!linha1) return M6_AVISO_H;
-  // O aviso se desenha com a escala ativa 1 (camada 1:1 do M6), mas quem pede
-  // a altura e o passo da rolagem (m6SobeFim), que roda com a escala da
-  // interface ativa. La a camada reduzida do texto arredonda a caixa de outro
-  // jeito (o caminho 16/500 media 26 em vez de 20) e a pilha subia 7 px em vez
-  // de 1. Mede onde o aviso se desenha e devolve a escala de quem chamou.
+// O aviso se desenha com a escala ativa 1 (camada 1:1 do M6), mas quem pede a
+// medida e o passo da rolagem (m6SobeFim), que roda com a escala da interface
+// ativa. La a camada reduzida do texto arredonda a caixa de outro jeito (o
+// caminho 16/500 media 26 em vez de 20) e a pilha subia 7 px em vez de 1.
+// Mede (e encaixa) onde o aviso se desenha e devolve a escala de quem chamou.
+static float avisoMedir(float yTopo, const char *linha1, const char *linha2, int base) {
   float esc = gfx_escala();
   gfx_escala_sair(1.0f);
   TxtLinha l = txtTok(TXT_M6_CORPO, linha1, NV_C_GLASS_FG_55), c = { 0 };
   if (linha2) c = txtTok(TXT_M6_CAP, linha2, NV_C_GLASS_FG_55);
+  float v = base ? avisoBase(yTopo, l, linha2 ? &c : NULL) : avisoAltura(l, linha2 ? &c : NULL);
   gfx_escala_sair(esc);
-  return avisoAltura(l, linha2 ? &c : NULL);
+  return v;
+}
+
+float m6_aviso_altura(const char *linha1, const char *linha2) {
+  return linha1 ? avisoMedir(0.0f, linha1, linha2, 0) : M6_AVISO_H;
+}
+
+float m6_aviso_base(float yTopo, const char *linha1, const char *linha2) {
+  return linha1 ? avisoMedir(yTopo, linha1, linha2, 1) : yTopo + M6_AVISO_H;
 }
 
 void m6_aviso_fim(float yTopo, const char *linha1, const char *linha2, float alfa) {
@@ -668,7 +693,7 @@ void m6_aviso_fim(float yTopo, const char *linha1, const char *linha2, float alf
   TxtLinha l = txtTok(TXT_M6_CORPO, linha1, NV_C_GLASS_FG_55);
   TxtLinha c = { 0 };
   if (linha2) c = txtTok(TXT_M6_CAP, linha2, NV_C_GLASS_FG_55);
-  if (yTopo + avisoAltura(l, linha2 ? &c : NULL) > M6_SEGURO_Y + M6_MARGEM_EPS) return;
+  if (avisoBase(yTopo, l, linha2 ? &c : NULL) > M6_SEGURO_Y + M6_MARGEM_EPS) return;
   float w = 22.0f + 12.0f + (float)l.w, x = (NV_TELA_W - w) * 0.5f;
   gfx_icone((GfxRect){ x, yTopo + 1.5f, 22.0f, 22.0f }, "aj_layout-list",
             canal(NV_C_GLASS_FG_55, 24), canal(NV_C_GLASS_FG_55, 16), canal(NV_C_GLASS_FG_55, 8),

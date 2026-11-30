@@ -2462,6 +2462,12 @@ static float encaixa(float v) {
   return (float)((int)(v * e + (v < 0.0f ? -0.5f : 0.5f))) / e;
 }
 
+float txt_base_desenhada(TxtLinha l, float y) {
+  camadaAtualizar();
+  float h = (camada && l.pw > 0) ? (float)l.ph / ESC_T : (float)l.h;
+  return encaixa(y) + h;
+}
+
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
   txt_desenhar_tom(l, x, y, 1, 1, 1, alpha);
 }

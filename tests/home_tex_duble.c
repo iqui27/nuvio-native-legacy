@@ -19,3 +19,6 @@ __attribute__((weak)) TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r,
   (void)estilo; (void)s; (void)r; (void)g; (void)b; (void)a;
   return (TxtLinha){0};
 }
+// As guardas de margem segura do M6 perguntam onde a linha termina na tela.
+// Sem GL nao ha grade de drawable: o canto fica onde o layout o pos.
+__attribute__((weak)) float txt_base_desenhada(TxtLinha l, float y) { return y + (float)l.h; }

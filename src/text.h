@@ -351,6 +351,11 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g,
 // Desenha no canto superior esquerdo (x,y).
 void txt_desenhar(TxtLinha l, float x, float y);
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha);
+// Onde a linha desenhada em `y` termina DE FATO: o r.y + r.h do retangulo que
+// txt_desenhar_alpha/tom manda ao gfx_rect, com o canto encaixado na grade do
+// drawable (em 720p a grade e de 1,5 unidade e o encaixe desce ate 0,75) e a
+// altura da textura na camada ampliada. Para guardas de margem segura.
+float txt_base_desenhada(TxtLinha l, float y);
 void txt_desenhar_peso(TxtLinha l, float x, float y, float alpha, float peso);
 // Borda da legenda (b = textura na cor da borda): 1 = contorno opaco nas 8
 // direcoes, 2 = sombra deslocada. Desenhar ANTES do texto.
