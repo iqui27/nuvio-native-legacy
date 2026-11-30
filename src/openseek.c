@@ -137,6 +137,7 @@ static struct {
   int valido, aprox, verif;
   char id[33], tipo[24];
   double a, b;
+  double bOrig; char tipoOrig[24];    // mapeamento do lookup: o que "desfazer" restaura
   int ultimo; char ultimoMsg[96];     // resultado da ultima acao (0 nada, 1 ok, 2 falhou)
 } compart;
 int openseek_definir_endereco(const char *dig) {
@@ -779,7 +780,8 @@ static int procurarCompart(Sessao *s) {
       s->exp = p.exp; s->jobEstado = OS_COMPLETO; s->renovar = 0;
       compart.valido = 1; compart.aprox = p.aproximado; compart.verif = p.verificado;
       snprintf(compart.id, sizeof compart.id, "%s", p.id); snprintf(compart.tipo, sizeof compart.tipo, "%s", p.tipo);
-      compart.a = p.a; compart.b = p.b;
+      snprintf(compart.tipoOrig, sizeof compart.tipoOrig, "%s", p.tipo);
+      compart.a = p.a; compart.b = p.b; compart.bOrig = p.b;
       ok = 1; retryUtc = 0;
     } else if (http == 404) {            // nada compativel na biblioteca (ainda): a reproducao segue normal
       compart.valido = 0;
@@ -1521,6 +1523,10 @@ fim:
   pthread_mutex_lock(&trava);
   if (ok && !strcmp(compart.id, o->id)) {
     if (o->op == 1) { compart.b = (double)nb; snprintf(compart.tipo, sizeof compart.tipo, "user_adjusted"); }
+    // Desfeito: o DELETE apaga o deslocamento no servidor e o mapeamento volta
+    // ao do lookup — o cache acompanha, ou o proximo ajuste partiria do offset
+    // que nao existe mais (sessao encerrada nao refaz a procura).
+    if (o->op == 2) { compart.b = compart.bOrig; snprintf(compart.tipo, sizeof compart.tipo, "%s", compart.tipoOrig); }
     if (o->op == 3) compart.valido = 0;
     if (atual && atual->convidado && !strcmp(atual->id, o->id)) {       // a barra passa a usar o VTT novo
       atual->temVtt = 0;
