@@ -51,6 +51,7 @@
 #endif
 #include <unistd.h>   // dup2 (o stderr no mesmo descritor do log)
 #include "gfx.h"
+#include "coreguarda.h"
 #include "fundo.h"
 #include "gpunivel.h"
 #include "fpscena.h"
@@ -1094,6 +1095,9 @@ static EM_BOOL cicloWgt(int tipo, const EmscriptenVisibilityChangeEvent *e, void
 #endif
 
 int main(int argc, char **argv) {
+  // Antes de qualquer fio: nenhum arquivo core.<pid> do tamanho do processo
+  // na pasta do app (LG C1, ~400 MB por queda). Ver coreguarda.h.
+  coreguarda_bloquear();
   // NUMERO COM PONTO, SEMPRE. O host .NET do .tpk poe o processo no locale do
   // idioma da TV, e em alemao/portugues/russo o printf("%.2f") sai "0,50" e o
   // strtod para na virgula. Os registros 9866-9920 (Tizen 9, "FPS=51,2")
@@ -1320,6 +1324,9 @@ int main(int argc, char **argv) {
   // depois — entao o ajuste precisa estar legivel antes. Ela nao depende de
   // SDL: mexe em getenv/fopen/mkdir, e no Emscripten monta o IDBFS. `dirArte`
   // ja esta resolvido desde o topo do main.
+  // Antes da sonda de dados_iniciar: com o disco cheio de core.* a pasta de
+  // dados falhava na escrita e a sessao inteira ia para o ultimo recurso.
+  coreguarda_limpar_cedo();
   NV_ETAPA("dados_iniciar");
   dados_iniciar(dirArte);
 #ifdef NV_ANDROID
@@ -1332,6 +1339,9 @@ int main(int argc, char **argv) {
   printf("[leve] build de diagnostico: pool de fios 12, sem canal de avisos, sem recomendacoes, sem sync periodico, sem GIF de foco\n");
 #endif
   avisos_iniciar();   // le a marca da sessao anterior e grava a desta
+#ifdef NV_WEBOS
+  coreguarda_limpar();   // apaga core.* de sessoes anteriores (LG)
+#endif
   // E OS AJUSTES LOGO ATRAS, pelo mesmo motivo: ajustes_4k() le `valor[]`, que
   // so sai do padrao depois desta chamada. Sem ela a opcao existia na tela,
   // gravava no arquivo e nao fazia efeito nenhum — o pior tipo de ajuste.
@@ -3002,6 +3012,11 @@ int main(int argc, char **argv) {
 #ifdef NV_SINAL_TERMINAR
   if (sinalTerminou) alarm(NV_SAIDA_FOLGA_S);   // saida normal em curso: mais folga que os 4 s do laco
 #endif
+#ifdef NV_WEBOS
+  // O fio de sync da conta para e e esperado aqui, antes da desmontagem. O
+  // envio do progresso segue permitido ate o player fechar (app_encerrar).
+  sync_parar_fundo();
+#endif
   if (perftv_enabled) {
     char line[320];
     if (perftv_flush(&perfTv, line, sizeof line)) { puts(line); fflush(stdout); }
@@ -3009,6 +3024,12 @@ int main(int argc, char **argv) {
   gfx_borrao_encerrar();
   gfx_snap_encerrar();
   app_encerrar();
+#ifdef NV_WEBOS
+  // O player gravou a ultima posicao em app_encerrar: ate 2 s para ela subir
+  // a conta; depois nenhum pedido da libcurl sobrevive ao fim do processo.
+  sync_escoar_progresso(2000);
+  sync_encerrar();
+#endif
   // Motor P2P embutido: cancela e espera o destroy por ate P2PM_SAIDA_MS; o
   // cache so e apagado depois do destroy (ou no proximo inicio). No-op sem motor.
   p2pmotor_saida();
@@ -3051,6 +3072,12 @@ int main(int argc, char **argv) {
   // sessao viva, os avisos vistos) ainda esta so no MEMFS. dados.c descarrega
   // para o IndexedDB e fecha no callback.
   dados_descarregar_e_sair();
+#endif
+#ifdef NV_WEBOS
+  // Tudo ja foi gravado acima. Sem atexit nem destrutores de biblioteca: o
+  // OpenSSL liberava dados que um fio de rede destacado ainda usava (SIGSEGV
+  // em libcrypto depois do return do main, core.* de 350-400 MB na C1).
+  coreguarda_sair();
 #endif
   return 0;
 }

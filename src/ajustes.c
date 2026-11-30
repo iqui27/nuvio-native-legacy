@@ -1012,6 +1012,11 @@ static const char *V_FAROL_AVISOS[] = { "Só quando eu abrir", "Ligado" };
 static const char *V_SOURCE_BADGE_POSITION[] = { "No topo", "Embaixo" };
 static const char *V_GUIA_INICIO[] = { "Ao destacar", "Ao selecionar" };
 static const char *V_GUIA_DIAS[] = { "Um dia", "Três dias", "Sete dias" };
+// Chapters in the player, per kind of title: the value IS the set (bit 1
+// movies, 2 shows, 4 anime; 0 off). The row shows the translated names
+// (textoValor) and OK opens a check sheet (capFolha), owner 25/11.
+static const char *V_CAP_TIPOS[]  = { "Desligado", "Filmes", "Séries", "Filmes e séries", "Anime",
+                                      "Filmes e anime", "Séries e anime", "Todos" };
 static const char *V_LIGA_AUTO[] = { "Ligado", "Desligado", "Automático" };
 // Estilo da fileira de formato do player; o indice e o PLR_FMT_* de ajustes.h
 // e o gravado em "plrFormatoLocal".
@@ -1224,9 +1229,14 @@ static const char *texValorTexto(int i, char *buf, size_t tam) {
 static const char *V_QUALIMG[]   = { "Baixa", "Padrão", "Alta" };
 static const char *V_QUALTRAIL[] = { "Máxima", "1080p", "720p", "480p" };
 static const char *V_ASPTRAIL[]  = { "Zoom cinema", "Zoom leve", "Zoom ultra", "Original" };
-// Fonte do trailer (trailerfonte.h). O indice e o gravado e o TRF_* do
-// modulo: 0 Automatico, 1 Apple, 2 IMDb, 3 YouTube — nao reordenar.
-static const char *V_TRAILFONTE[] = { "Automático", "Apple TV", "IMDb", "YouTube" };
+// Preserve the local order. Slot 3 is platform-specific.
+static const char *V_TRAILFONTE[] = { "Automático", "Apple TV", "IMDb",
+#ifdef NV_TRAILERIO
+  "Trailerio",
+#else
+  "YouTube",
+#endif
+};
 // Nomes NATIVOS, sem i18n: quem trocou para um idioma que nao le precisa achar o seu.
 // A ordem e a de IDIOMA_* (idiomacod.h) e a do valor gravado: so acrescentar no fim.
 // EXCECAO: o primeiro rotulo, "Automático", e o unico que passa por i18n (os
@@ -2162,7 +2172,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Tamanho dos perfis", V_PS_TAMANHO, 3),
   ESC("Agrupar variantes dos canais", V_LIGA, 2),
   ESC("Esportes", V_LIGA, 2),
-  ESC("Capítulos no player", V_LIGA, 2),
+  ESC("Capítulos no player", V_CAP_TIPOS, 8),         // local: chaptersKindsLocal (2.0.9)
   ACAO("ID do Anime-Skip"),
   ESC("Provedor das miniaturas", V_PREVIA_PROV, NV_PREVIA_N),          // local: previaProvedorLocal
   ACAO("Servidor OpenSeek"),
@@ -2584,7 +2594,7 @@ static const char *CHAVE[] = {
   "psTamanhoLocal",
   "liveTvGroupVariantsLocal",
   "menuEsportesLocal",
-  "chaptersLocal",
+  "chaptersKindsLocal",   // was chaptersLocal (on/off); 0 there meant On (2.0.9)
   // "-": o VALOR mora em animeskip.txt (dados); credencial, fora do ajustes.txt.
   "-animeSkipId",
   // LOCAL (sem "-"): o web nao tem. O resto e acao; endereco, pino e token
@@ -3495,7 +3505,7 @@ int ajustes_show_skip_cena(void)      { return lig(AJ_SHOW_SKIP_CENA); }
 int ajustes_marcar_cena(void)         { return lig(AJ_MARCAR_CENA); }
 int ajustes_update_notifications(void) { return lig(AJ_UPDATE_NOTIFICATIONS); }
 int ajustes_lembrar_perfil(void)      { return lig(AJ_REMEMBER_PROFILE); }
-int ajustes_capitulos(void)           { return lig(AJ_CAPITULOS); }
+int ajustes_capitulos(void)           { return valor[AJ_CAPITULOS] & 7; }
 int ajustes_medidor_desempenho(void)  { return valor[AJ_MEDIDOR]; }
 int ajustes_fonte_manual(void)        { return lig(AJ_FONTE_MANUAL); }
 int ajustes_fonte_primeira(void)      { return ajustes_fonte_prioridade() == 3 || valor[AJ_FONTE_AUTO] == 1; }
@@ -4609,7 +4619,13 @@ const char *ajustes_trailer_audio(void) {
   int v = valor[AJ_TRAILER_AUDIO];
   return (v > 0 && v < nTrAud) ? TRAUD_COD[v] : "";
 }
-int   ajustes_trailer_fonte(void)     { int v = valor[AJ_TRAILER_FONTE]; return (v >= 0 && v < nValores(AJ_TRAILER_FONTE)) ? v : 0; }
+int ajustes_trailer_fonte(void) {
+  int v = valor[AJ_TRAILER_FONTE];
+#ifdef NV_TRAILERIO
+  if (v == 3) return TRF_TRAILERIO;
+#endif
+  return (v >= 0 && v < nValores(AJ_TRAILER_FONTE)) ? v : TRF_AUTO;
+}
 int  ajustes_envio_auto(void)         { return lig(AJ_ENVIO_AUTO); }
 int  ajustes_vaitocar(void)           { return lig(AJ_VAITOCAR); }
 int  ajustes_menu_explorar(void)      { return lig(AJ_MENU_EXPLORAR); }
@@ -5562,7 +5578,7 @@ static void adTesteRecolher(void) {
 // O texto vem de debrid_testar_alldebrid como CHAVE de i18n (frases fixas,
 // listadas em idioma_tab.h); a de "premium até %s" leva a data a parte.
 static const char *adTesteTexto(int servico) {
-  static char buf[64];
+  static char buf[128];
   int e = atomic_load_explicit(&adTeste, memory_order_acquire);
   if (e == 2) {
     DebridContexto atual;
@@ -5577,11 +5593,18 @@ static const char *adTesteTexto(int servico) {
   }
   if (e == 0 || servico != adTesteServico) return debrid_origem(debrid_servico_id(servico)) ? i18n("OK testa") : i18n("informe a chave primeiro");
   if (e == 1 || e == 3) return i18n("testando…");
-  if (adTesteOk && adTesteData[0]) {
-    snprintf(buf, sizeof buf, i18n("premium até %s"), adTesteData);
+  {
+    // TorBox: the test also names the plan read from user/me (owner 26/11/2026).
+    static const char *const PLANOS[] = { "Free", "Essential", "Pro", "Standard" };
+    int p = servico == DEBRID_TB ? debrid_tb_plano() : -1;
+    const char *nome = p >= 0 && p < 4 ? PLANOS[p] : NULL;
+    char base[96];   // the longest translated result is 62 bytes (el)
+    if (adTesteOk && adTesteData[0]) snprintf(base, sizeof base, i18n("premium até %s"), adTesteData);
+    else snprintf(base, sizeof base, "%s", i18n(adTesteMsg));
+    if (nome) snprintf(buf, sizeof buf, "%s · %s", nome, base);
+    else snprintf(buf, sizeof buf, "%s", base);
     return buf;
   }
-  return i18n(adTesteMsg);
 }
 
 // "TESTAR CHAVE DO SEEKR": GET /v1/keys/validate, em fio proprio como o do
@@ -5878,6 +5901,7 @@ void ajustes_dir(const char *dir) {
 #endif
     int leg2TamanhoAntigo = -1, viuLeg2Escala = 0;
     int leg2OpacidadeAntiga = -1, viuLeg2Opacidade = 0;
+    int capAntigo = -1, viuCapTipos = 0;
   while (fgets(linha, sizeof linha, f)) {
     char chave[64]; int v, i, inicio = 0;
     if (sscanf(linha, "%63s%n", chave, &inicio) != 1) continue;
@@ -5963,6 +5987,9 @@ void ajustes_dir(const char *dir) {
       if (v >= 0 && v <= 20) leg2TamanhoAntigo = v;
       continue;
     }
+    // The on/off chapters toggle before the kinds sheet (0 = On, 1 = Off).
+    if (!strcmp(chave, "chaptersLocal")) { capAntigo = v; continue; }
+    if (!strcmp(chave, "chaptersKindsLocal")) viuCapTipos = 1;
     // Outline is aesthetic: migrate its removed Automatic value to On.
     if (!strcmp(chave, "vidroContornoLocal") && v == 2) v = 0;
     if (!strcmp(chave, "legenda2OpacidadeLocal")) {
@@ -5998,6 +6025,9 @@ void ajustes_dir(const char *dir) {
     if (sinopseQuatro >= 0) valor[AJ_HERO_SINOPSE_TAM] = sinopseQuatro > 0;
     else if (sinopseAntiga >= 0) valor[AJ_HERO_SINOPSE_TAM] = sinopseAntiga > 0;
   }
+  // Chapters were off by default: On there was a choice, and it meant every
+  // kind. Off cannot be told from the old default and takes the new one.
+  if (!viuCapTipos && capAntigo == 0) valor[AJ_CAPITULOS] = 7;
   if (!viuLeg2Opacidade && leg2OpacidadeAntiga >= 0)
     valor[AJ_LEG2_OPACIDADE] = leg_opacidade_secundaria_migrar(leg2OpacidadeAntiga);
   if (!viuLeg2Escala && leg2TamanhoAntigo >= 0) {
@@ -9277,12 +9307,16 @@ static const char *ajudaOpcaoTv(int op) {
       // .tpk: a Apple toca sem audio (trailerapple.c, varianteMidia), entao o
       // botao Trailer em Automatico prefere o IMDb (trailerfonte_ordem_cheia).
 #if NV_TRAILER_CONTINUA_DETALHE
-      return "De onde vem o trailer da tela do título e do destaque. Automático tenta a Apple TV e, sem ela, o IMDb; no destaque e no botão de trailer o IMDb vem primeiro, porque o da Apple toca sem som nesta TV. Uma fonte escolhida é a única tentada. O YouTube não toca nesta TV.";
+      return "Where the trailer on the title page and in the hero comes from. Automatic tries Apple TV, then IMDb; in the hero and on the Trailer button IMDb comes first, because Apple TV trailers play without sound on this TV, and the Trailer button tries Trailerio last. A chosen source is the only one tried.";
 #else
-      return "De onde vem o trailer da tela do título e do destaque. Automático tenta a Apple TV e, sem ela, o IMDb; no botão de trailer, que toca com som, o IMDb vem primeiro, porque o da Apple toca sem som nesta TV. Uma fonte escolhida é a única tentada. O YouTube não toca nesta TV.";
+      return "Where the trailer on the title page and in the hero comes from. Automatic tries Apple TV, then IMDb; the Trailer button, which plays with sound, tries IMDb first, because Apple TV trailers play without sound on this TV, and Trailerio last. A chosen source is the only one tried.";
 #endif
 #else
+#ifdef NV_TRAILERIO
+      return "Where the trailer on the title page and in the hero comes from. Automatic tries Apple TV, then IMDb, then Trailerio; a chosen source is the only one tried.";
+#else
       return "De onde vem o trailer da tela do título e do destaque. Automático tenta a Apple TV e, sem ela, o IMDb; uma fonte escolhida é a única tentada. O YouTube não toca nesta TV.";
+#endif
 #endif
 
     // --- Posteres e cards
@@ -10783,6 +10817,40 @@ static void ffEvento(SDL_Keycode k) {
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) ffEscolher();
 }
 
+// --- folha "Capitulos no player" (owner 25/11) ------------------------------
+// Desligado no topo, depois Filmes, Series e Anime, cada um com a sua chave.
+// OK liga/desliga e grava na hora; Voltar fecha.
+static int capFolha, capFolhaFoco;
+static const char *const CAP_TIPO_NOME[3] = { "Filmes", "Séries", "Anime" };
+static const char *capTiposTexto(int v) {
+  static char buf[96];
+  int i, n = 0;
+  v &= 7;
+  if (!v) return i18n("Desligado");
+  buf[0] = 0;
+  for (i = 0; i < 3; i++)
+    if (v & (1 << i)) {
+      size_t l = strlen(buf);
+      snprintf(buf + l, sizeof buf - l, "%s%s", n++ ? ", " : "", i18n(CAP_TIPO_NOME[i]));
+    }
+  return buf;
+}
+static void capFolhaAbrir(void) { uxCancelar(); capFolha = 1; capFolhaFoco = 0; }
+static void capFolhaEvento(SDL_Keycode k) {
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE || k == SDLK_LEFT) {
+    capFolha = 0; return;
+  }
+  if (k == SDLK_UP && capFolhaFoco > 0) capFolhaFoco--;
+  if (k == SDLK_DOWN && capFolhaFoco < 3) capFolhaFoco++;
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (capFolhaFoco == 0) valor[AJ_CAPITULOS] = 0;
+    else valor[AJ_CAPITULOS] = (valor[AJ_CAPITULOS] ^ (1 << (capFolhaFoco - 1))) & 7;
+    gravar();
+    protegerLocais();
+    uxNotificar("Ajuste salvo nesta TV.");
+  }
+}
+
 static int frFoco;
 static int frCol;               // folha da ordem: 0 = subir, 1 = descer
 static int frN;
@@ -11446,6 +11514,7 @@ static void eventoTela(const SDL_Event *e) {
   if (pfTela) { pfEvento(k); return; }
   if (riscoFolha) { riscoFolhaEvento(k); return; }
   if (hcAberta) { hcEvento(k); return; }
+  if (capFolha) { capFolhaEvento(k); return; }
   if (frAberta) { frEvento(k); return; }
   // A folha de fileiras e modal, como a do vinculo acima.
   if (filAberta) { eventoFileiras(k); return; }
@@ -12054,7 +12123,7 @@ static int nValores(int op) {
   if (op == AJ_PLAYER_EXTERNO) return 3 + ppN();
   if (op == AJ_PLAYER_ANIME) return 4 + ppN();
   if (op == AJ_URL_LISTA) return 1 + urlN;
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(NV_TRAILERIO)
   // "YouTube" (o 4o valor) so toca no .wgt da Samsung (trailerfonte.c, existe).
   // Aqui ele era escolhivel e deixava a TV sem trailer nenhum: sem trailer no
   // destaque e sem botao Trailer na pagina (#204, log da 1.6.5: "detalhe: sem
@@ -12080,6 +12149,7 @@ static const char *textoValor(int op) {
   if (ajFonte(op)) return ajFonteNome(op, ajFonteAtual(op));
   if (op == AJ_FONTE_AUTO && ajustes_fonte_prioridade() == 3) return i18n("Primeira da lista");
   if(op==AJ_GUIA_CATEGORIAS)return i18n("Abrir");
+  if (op == AJ_CAPITULOS) return capTiposTexto(valor[op]);
   // Fora de 1080p/720p a linha mostra o valor EFETIVO, nao o gravado.
   if (op == AJ_AMPLIAR_UI && valor[op] != 2 && !ampliarUiVale()) return "Pela TV";
   if(ajIptvGerenciador(op))return i18n("Abrir");
@@ -12735,6 +12805,7 @@ static void ajDesenharTudo(Uint32 agora) {
   else if (frAberta >= 4) desenhaFolhaFalha();
   else if (frAberta == 3) desenhaFolhaOrdem();
   else if (frAberta) desenhaFolhaPermitidos();
+  if (capFolha) desenhaFolhaCapitulos();
   if (hcAberta) desenhaFolhaHeroCat();
 
   // Por cima de tudo: enquanto um vinculo esta em andamento, ele e a pergunta
@@ -12776,7 +12847,7 @@ int ajustes_relogio_cabe(void) {
 
 int ajustes_relogio_navegavel(void) {
   DisEstado da = discord_estado();
-  return ajustes_relogio_cabe() && !filAberta && !frAberta && !uxEditor &&
+  return ajustes_relogio_cabe() && !filAberta && !frAberta && !capFolha && !uxEditor &&
          !guiaAberto && !tourAberto && !apoioAberto && !riscoFolha &&
          da != DIS_PEDINDO && da != DIS_AGUARDANDO && da != DIS_ERRO;
 }
@@ -13182,6 +13253,11 @@ void ajustes_teste_fonte_interface(int familia) {
 // #202: abre a folha de permitidos (1 add-ons, 2 plugins) com o foco na
 // linha `foco` (0 = "Todos").
 void ajustes_teste_permitidos(int qual, int foco) { frAberta = qual; frFoco = foco; }
+// Chapters sheet: focus the row, optionally open the sheet and press OK there.
+int ajustes_teste_capitulos(void) { return AJ_CAPITULOS; }
+void ajustes_teste_capitulos_tecla(SDL_Keycode k) { if (k) { if (!capFolha) capFolhaAbrir(); capFolhaEvento(k); } }
+int ajustes_teste_capitulos_valor(void) { return valor[AJ_CAPITULOS]; }
+const char *ajustes_teste_capitulos_texto(void) { return textoValor(AJ_CAPITULOS); }
 void ajustes_teste_herocat(const char *busca, int foco) {
   hcAbrir(); snprintf(hcBusca, sizeof hcBusca, "%s", busca ? busca : ""); hcMontar(); hcFoco = foco;
 }

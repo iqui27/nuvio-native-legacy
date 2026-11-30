@@ -49,6 +49,9 @@ int prog_ler(ProgRegistro *saida, int max) {
 int prog_gravar_local(const char *imdb, int t, int e, double p, double d, int tocou) {
   (void)imdb; (void)t; (void)e; (void)p; (void)d; (void)tocou; return 1;
 }
+int prog_gravar_local_video(const char *imdb, int t, int e, double p, double d, int tocou, const char *videoId) {
+  (void)videoId; return prog_gravar_local(imdb, t, e, p, d, tocou);
+}
 
 static CatItem lote[6];
 static CatFileira fil[2];
