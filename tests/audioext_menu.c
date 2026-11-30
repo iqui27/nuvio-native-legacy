@@ -13,12 +13,14 @@ typedef unsigned int GLuint;
 #include <assert.h>
 // Load host platform/system headers before selecting the mocked webOS branch.
 #undef __APPLE__
+void ajustes_modo_noite_definir(int nivel);
 #include "../src/faixas.c"
 static Stream sources[5];
 static int enabled = 1, off, current, valid = 1, total = 5;
 static unsigned generation = 1;
 static const char *channel = "";
 int ajustes_audio_externo(void) { return enabled; }
+void ajustes_modo_noite_definir(int n) { (void)n; }
 int ajustes_audio_externo_avisar_grande(void) { return 1; }
 void legsync_audio_trocou(void) {}
 int ajustes_audio_externo_ocultar_fora_cache(void) { return 1; }
