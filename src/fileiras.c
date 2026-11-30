@@ -1061,7 +1061,7 @@ static int renomearChaves(const FilRemapeamento *mapa) {
       const Linha *legada = &linhas[i];
       Linha *destino = &linhas[j];
       int manterDestino = temEscolha(destino);
-      if (!destino->visPessoal && !destino->oculta && !destino->fila && !destino->addVenceConta) {
+      if (!destino->visPessoal && destino->oculta != OC_PESSOA && !destino->fila && !destino->addVenceConta) {
         destino->oculta = legada->oculta;
         destino->visPessoal = legada->visPessoal;
         destino->fila = legada->fila;
