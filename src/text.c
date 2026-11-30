@@ -2153,11 +2153,12 @@ static int inclinaExtra(int h) {
   return h > 1 ? (int)ceilf(TXT_INCLINA * (float)(h - 1)) + 1 : 0;
 }
 
-// A face that is italic already (an imported Italic/Oblique file). SDL_ttf
-// does not shear those either; shearing again would slant it twice.
+// A face that is italic already (an imported Italic/Oblique/Slanted file).
+// SDL_ttf does not shear those either; shearing again would slant it twice.
 static int faceInclinada(TTF_Font *f) {
   const char *st = f ? TTF_FontFaceStyleName(f) : NULL;
-  return st && (SDL_strstr(st, "Italic") || SDL_strstr(st, "Oblique"));
+  return st && (SDL_strstr(st, "Italic") || SDL_strstr(st, "Oblique") ||
+                SDL_strstr(st, "Slant"));
 }
 
 // Shears `src` (ABGR8888, one colour, straight alpha) to the right, the top
