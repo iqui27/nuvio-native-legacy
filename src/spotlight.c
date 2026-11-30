@@ -363,9 +363,11 @@ static int pontuar(const char *t, const char *alvo) {
   if (!strcmp(t, alvo)) return 100;
   sq = pularArtigoNorm(alvo);
   st = pularArtigoNorm(t);
-  if (sq == alvo && st != t && !strcmp(st, alvo)) return 100;
+  // Variante com artigo vale menos que o literal: "The Office" fica atras de
+  // "Office" quando o alvo e "Office", mas ainda na frente do prefixo.
+  if (sq == alvo && st != t && !strcmp(st, alvo)) return 90;
   if (!strncmp(t, alvo, n)) return 80;
-  if (sq == alvo && st != t && !strncmp(st, alvo, n)) return 80;
+  if (sq == alvo && st != t && !strncmp(st, alvo, n)) return 70;
   for (p = t; (p = strstr(p, alvo)) != NULL; p++)
     if (p > t && (p[-1] == ' ' || p[-1] == ':' || p[-1] == '-')) return 60;
   return strstr(t, alvo) ? 40 : 0;

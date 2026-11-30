@@ -1083,16 +1083,22 @@ static int consultarAlvo(const AlvoBusca *a, const char *termo,
     // ("Bigg Boss", 20 temporadas) vinha em 14o, atras do corte de `max`. Le a
     // resposta toda e leva os de titulo igual ao termo para a frente (estavel).
     CatItem *it = malloc(sizeof *it);
-    int exatos = 0;
+    int exatos = 0, artExatos = 0;
     while (it && p) {
       const char *f = js_fim(p);
       if (deMeta(p, f, a->tipo, it)) {
-        int exato = exatos < max && tituloCasaExato(it->titulo, termo);
+        // Literal na frente de quem so casa depois de tirar o artigo:
+        // "The Office" nao pode passar de "Office" na busca por "Office".
+        int lit = it->titulo[0] && !strcasecmp(it->titulo, termo);
+        int art = !lit && tituloCasaExato(it->titulo, termo);
+        int pos = lit && exatos < max ? exatos++
+                : art && exatos + artExatos < max ? exatos + artExatos++
+                : -1;
         snprintf(it->origem, sizeof it->origem, "%s", orig);
-        if (exato) {
+        if (pos >= 0) {
           int fim = n < max ? n : max - 1;
-          memmove(&saida[exatos + 1], &saida[exatos], sizeof *saida * (size_t)(fim - exatos));
-          saida[exatos++] = *it;
+          memmove(&saida[pos + 1], &saida[pos], sizeof *saida * (size_t)(fim - pos));
+          saida[pos] = *it;
           if (n < max) n++;
         } else if (n < max) saida[n++] = *it;
       }
