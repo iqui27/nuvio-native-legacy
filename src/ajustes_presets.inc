@@ -34,6 +34,14 @@ static void ajPenSavedLoad(void) {
             ajPenSavedValues[slot][AJ_LEG2_OPACIDADE]=leg_opacidade_secundaria_migrar(value);
           continue;
         }
+        // Fundo da legenda: antes um valor so (0 Nenhum, 1..4 = Escuro 25..100%);
+        // agora liga/desliga mais a opacidade separada. Presets antigos migram.
+        if(!strcmp(key,CHAVE[AJ_LEG1_FUNDO]) && value>=1 && value<=4) {
+          ajPenSavedValues[slot][AJ_LEG1_FUNDO]=1;
+          if(ajPenSavedValues[slot][AJ_LEG1_FUNDO_OPAC]<0)
+            ajPenSavedValues[slot][AJ_LEG1_FUNDO_OPAC]=value*25;
+          continue;
+        }
         for(int op=0;op<AJ_N;op++)if(ajPenPresetStored(op) && !strcmp(key,CHAVE[op]) && (OPCOES[op].tipo==OP_NUMERO?limita(op,value)==value:value>=0 && value<nValores(op))) { ajPenSavedValues[slot][op]=value;break; }
       }
     }
