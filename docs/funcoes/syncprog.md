@@ -9,7 +9,7 @@ Isola o pull/push do progresso de reprodução do ciclo geral de sync. Lê as li
 | Assinatura | O que faz | Fio | Pré-condições | Travas | Efeitos colaterais |
 |---|---|---|---|---|---|
 | `int syncprog_puxar(void)` | Faz `sync_pull_watch_progress` e preenche `caixa[]` com linhas do perfil ativo. | Fio de sync | `sessao_rpc` disponível; `perfis_ativo()` válido. | nenhuma própria; usa `sessao_rpc` (rede) | Preenche `caixa[]`, `nCaixa`; `syncprog.c:74-131`. |
-| `int syncprog_empurrar(void)` | Faz `sync_push_watch_progress` com pendentes do perfil ativo. | Fio de sync | Deve haver pendentes (`prog_pendentes`). | nenhuma própria | Chama `prog_confirmar_empurrados` em caso de 2xx; `syncprog.c:133-186`. |
+| `int syncprog_empurrar(void)` | Faz `sync_push_watch_progress` com pendentes do perfil ativo, preservando o ID publicado do episódio quando disponível. | Fio de sync | Deve haver pendentes (`prog_pendentes`). | nenhuma própria | Chama `prog_confirmar_empurrados` em caso de 2xx; `syncprog.c:133-186`. |
 | `int syncprog_aplicar(int *casaram)` | Fio principal: aplica caixa puxada, decidindo pendente local vence / mais novo vence. | Principal | Chamado em `sync_passo`. | nenhuma | Chama `prog_aplicar_remoto` e `cat_aplicar_progresso`; esvazia `caixa`; `syncprog.c:220-239`. |
 | `int syncprog_puxadas(void)` | Quantas linhas há na caixa (para resumo). | Qualquer | — | nenhuma | — |
 | `int syncprog_remover(const char *chave)` | Faz `sync_delete_watch_progress` pela chave. | Fio de sync | — | nenhuma | `syncprog.c:196-216`. |
@@ -71,7 +71,7 @@ sequenceDiagram
 
 ## IMPACTOS
 
-- **Se mexer no formato da RPC**: o formato de linha é o MESMO do app web (`watchProgressSyncService.js`): `content_id`, `content_type`, `video_id`, `season`, `episode`, `position`, `duration`, `last_watched`, `progress_key` (`syncprog.h:6-10`).
+- **Formato da RPC**: `content_id` e `progress_key` identificam a obra/série; `video_id` usa o ID publicado do episódio sem alterar essa identidade. Quando não há ID salvo, o push consulta o catálogo antes de usar `content_id:S:E` para IMDb ou `content_id:E` para addons. Séries V2 são re-enviadas uma vez para atualizar o ID, sem bloquear um pull cloud mais novo.
 - **Se mexer em `syncprog_puxar`**: `position_ms`/`duration_ms` ganham de `position`/`duration` (`syncprog.c:97-100`); posições são convertidas de ms para segundos (`syncprog.c:101-102`).
 - **Se mexer em `syncprog_aplicar`**: a regra "pendente local vence" vive em `prog_aplicar_remoto`, não aqui. A caixa é filtrada pelo perfil ativo (`syncprog.c:225`).
 - **Se mexer em `syncprog_empurrar`**: linhas com `durSeg < 60` são ignoradas (`syncprog.c:151`). Nunca empurra vazio.

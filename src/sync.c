@@ -1,3 +1,9 @@
+#if defined(NV_WEBOS) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE   // pthread_tryjoin_np (exit wait)
+#endif
+#ifdef NV_WEBOS
+#include <unistd.h>   // usleep: declaracao explicita para o GCC 14.2 do SDK webOS
+#endif
 void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's token
 #include "sync.h"
 #include "idioma.h"
@@ -20,6 +26,9 @@ extern void sensebyok_esquecer_tudo(void);
 #include <time.h>
 #include "sessao.h"
 #include "nuvem.h"
+#ifdef NV_WEBOS
+#include "rede.h"
+#endif
 #include "perfis.h"
 #include "perfisessao.h"
 #include "perfilinfantil.h"
@@ -88,6 +97,13 @@ extern void sensebyok_esquecer_tudo(void);
 
 static pthread_t fio;
 static int fioVivo, fioPronto;
+#ifdef NV_WEBOS
+// Worker handles are owned by the main thread, including their final join.
+// syncParando stops the account worker; pontoParando the progress upload,
+// which may still send the player's last position during app teardown.
+static int syncParando, pontoParando, fioPontoVivo;
+static pthread_t fioPonto;
+#endif
 // A ENTREGA DO FIO DE SYNC PARA O PRINCIPAL (#203). `fioPronto` e
 // `addonsCedo` sao porteiras: o fio enche buffers (catHomeBlob, colBlob,
 // addonsRem...) e SO DEPOIS liga a porteira; o principal ve a porteira e
@@ -287,6 +303,9 @@ static int contaDoCicloAtual(void) {
          copiaGeracaoDoCiclo == contacache_geracao();
 }
 static int perfilDoCicloAtual(void) {
+#ifdef NV_WEBOS
+  if (PRONTO_LER(syncParando)) return 0;
+#endif
   return contaDoCicloAtual() && perfilDoCiclo == perfis_ativo() &&
          nv_perfil_sessao_atual(sessaoDoCiclo);
 }
@@ -1348,6 +1367,9 @@ static int progressoPuxar(int perfil, NvPerfilSessao sessao) {
 }
 static void *fioProgresso(void *u) {
   ProgressoSync *p = u;
+#ifdef NV_WEBOS
+  rede_cancelamento_fio(&syncParando);
+#endif
   p->n = progressoPuxar(p->perfil, p->sessao);
   return NULL;
 }
@@ -1363,7 +1385,11 @@ static void *rodar(void *u) {
   addonsCiclo = 0;
   copiaQuandoCiclo = 0;
   addonsLidosCiclo = 0;
-  perfis_puxar_sessao(sessaoDoCiclo, usuarioDoCiclo, tokenDoCiclo);
+#ifdef NV_WEBOS
+  rede_cancelamento_fio(&syncParando);
+  if (!PRONTO_LER(syncParando))
+#endif
+    perfis_puxar_sessao(sessaoDoCiclo, usuarioDoCiclo, tokenDoCiclo);
   if (!perfilDoCicloAtual()) {
     estado = SYNC_PRONTO;
     PRONTO_PUBLICAR(fioPronto, 1);
@@ -1546,6 +1572,9 @@ static AddonRemoto manualAntes[SY_ADD_MAX];
 static int manualAntesN;
 
 void sync_iniciar(void) {
+#ifdef NV_WEBOS
+  if (PRONTO_LER(syncParando)) return;
+#endif
   plugins_perfil_mudou();   // conta/perfil novos: estado e geracao dos plugins
   colfileiras_contexto();
   cat_historico_contexto(sessao_usuario(), perfis_ativo());
@@ -1584,7 +1613,13 @@ void sync_iniciar(void) {
   __atomic_store_n(&progressoCedo, 0, __ATOMIC_RELAXED);
   __atomic_store_n(&estruturaCedo, 0, __ATOMIC_RELAXED);
   progressoAplicadoCedo = 0;
-  if (pthread_create(&fio, NULL, rodar, NULL) == 0) { pthread_detach(fio); fioVivo = 1; if (manualPedido) manualRodando = 1; }
+  if (pthread_create(&fio, NULL, rodar, NULL) == 0) {
+#ifndef NV_WEBOS
+    pthread_detach(fio);
+#endif
+    fioVivo = 1;
+    if (manualPedido) manualRodando = 1;
+  }
   else { estado = SYNC_FALHOU; resumoFixo("sem fio para sincronizar"); }
 }
 
@@ -1728,6 +1763,9 @@ void sync_passo(unsigned agoraMs) {
   // bytes. Nada e refeito enquanto o catalogo for o mesmo.
   contalib_reconciliar();
   if (!fioVivo || !PRONTO_LER(fioPronto)) return;
+#ifdef NV_WEBOS
+  pthread_join(fio, NULL);
+#endif
   fioVivo = 0;
   __atomic_store_n(&fioPronto, 0, __ATOMIC_RELAXED);
   memset(spMs, 0, sizeof spMs);
@@ -2065,18 +2103,37 @@ static int pontoEmVoo;
 static struct { int perfil; uint64_t sessao; } pontoPedido;
 static void *empurrarPonto(void *arg) {
   (void)arg;
+#ifdef NV_WEBOS
+  rede_cancelamento_fio(&pontoParando);
+#endif
   syncprog_empurrar_sessao(pontoPedido.perfil, pontoPedido.sessao);
   __atomic_store_n(&pontoEmVoo, 0, __ATOMIC_RELEASE);
   return NULL;
 }
 void sync_sujar_progresso(void) {
   sujoProgresso = 1;
+#ifdef NV_WEBOS
+  if (PRONTO_LER(pontoParando)) return;
+#endif
   if (!sessao_logada() || !ajustes_hist_conta() || nuvem_freio_ativo() ||
       __atomic_exchange_n(&pontoEmVoo, 1, __ATOMIC_ACQUIRE)) return;
+#ifdef NV_WEBOS
+  if (fioPontoVivo) {
+    pthread_join(fioPonto, NULL);
+    fioPontoVivo = 0;
+  }
+#else
+  pthread_t fioPonto;
+#endif
   pontoPedido.perfil = perfis_ativo();
   pontoPedido.sessao = nv_perfil_sessao_ler();
-  pthread_t fioPonto;
-  if (pthread_create(&fioPonto, NULL, empurrarPonto, NULL) == 0) pthread_detach(fioPonto);
+  if (pthread_create(&fioPonto, NULL, empurrarPonto, NULL) == 0) {
+#ifdef NV_WEBOS
+    fioPontoVivo = 1;
+#else
+    pthread_detach(fioPonto);
+#endif
+  }
   else __atomic_store_n(&pontoEmVoo, 0, __ATOMIC_RELEASE);
 }
 // Addon flag state, per account (see addonsAplicar for the merge order):
@@ -2551,4 +2608,83 @@ void sync_esquecer_usuario(void) {
   printf("[sync] dados do usuario apagados deste aparelho\n");
 }
 
-void        sync_encerrar(void)    { }
+#ifdef NV_WEBOS
+// The stop flag cuts a transfer, but not a libcurl blocked inside the
+// firmware's DNS resolver (rede_pedido.inc). The exit gives the two workers
+// this long IN TOTAL, counted from the first wait, and then goes on without
+// them: the process ends by _exit (coreguarda_sair), which tears nothing down
+// under a live thread. The wait is on the thread itself, so libcurl's
+// per-thread cleanup (handleSoltar) is inside the limit too.
+#ifndef SY_SAIDA_ESPERA_MS
+#define SY_SAIDA_ESPERA_MS 3000u
+#endif
+static int fioPreso, pontoPreso;
+static struct timespec saidaLimite;   // CLOCK_MONOTONIC: a clock set by the TV must not stretch it
+static int fimDoFio(pthread_t t) {
+  struct timespec ag;
+  clock_gettime(CLOCK_MONOTONIC, &ag);
+  if (!saidaLimite.tv_sec && !saidaLimite.tv_nsec) {
+    saidaLimite = ag;
+    saidaLimite.tv_sec += SY_SAIDA_ESPERA_MS / 1000u;
+    saidaLimite.tv_nsec += (long)(SY_SAIDA_ESPERA_MS % 1000u) * 1000000L;
+    if (saidaLimite.tv_nsec >= 1000000000L) { saidaLimite.tv_sec++; saidaLimite.tv_nsec -= 1000000000L; }
+  }
+  for (;;) {
+    if (pthread_tryjoin_np(t, NULL) == 0) return 1;
+    clock_gettime(CLOCK_MONOTONIC, &ag);
+    if (ag.tv_sec > saidaLimite.tv_sec || (ag.tv_sec == saidaLimite.tv_sec && ag.tv_nsec >= saidaLimite.tv_nsec)) return 0;
+    usleep(20000);
+  }
+}
+static void juntarFio(void) {
+  if (!fioVivo || fioPreso) return;
+  if (!fimDoFio(fio)) {
+    fioPreso = 1;
+    printf("[sync] exit: the account worker did not stop within %u ms; leaving without it\n", SY_SAIDA_ESPERA_MS);
+    fflush(stdout);
+    return;
+  }
+  fioVivo = 0;
+}
+#endif
+int sync_saida_abandonou(void) {
+#ifdef NV_WEBOS
+  return (fioPreso ? 1 : 0) | (pontoPreso ? 2 : 0);
+#else
+  return 0;
+#endif
+}
+
+void sync_parar_fundo(void) {
+#ifdef NV_WEBOS
+  PRONTO_PUBLICAR(syncParando, 1);
+  juntarFio();
+#endif
+}
+
+void sync_escoar_progresso(unsigned ms) {
+#ifdef NV_WEBOS
+  for (unsigned t = 0; t < ms && __atomic_load_n(&pontoEmVoo, __ATOMIC_ACQUIRE); t += 20) usleep(20000);
+#else
+  (void)ms;
+#endif
+}
+
+void sync_encerrar(void) {
+#ifdef NV_WEBOS
+  // Prevent new transfers, interrupt pending ones and wait for libcurl's
+  // per-thread handles to be destroyed before process-wide atexit handlers.
+  PRONTO_PUBLICAR(syncParando, 1);
+  PRONTO_PUBLICAR(pontoParando, 1);
+  juntarFio();
+  if (fioPontoVivo && !pontoPreso) {
+    if (fimDoFio(fioPonto)) {
+      fioPontoVivo = 0;
+    } else {
+      pontoPreso = 1;
+      printf("[sync] exit: the progress upload did not stop within %u ms; leaving without it\n", SY_SAIDA_ESPERA_MS);
+      fflush(stdout);
+    }
+  }
+#endif
+}

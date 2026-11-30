@@ -277,6 +277,9 @@ class ParaleloDataSource(
         return 15000 to 20000
     }
 
+    // The refusal pause (rede.c #385) is for the side readers only, as on the .tpk: the player never waits on it.
+    // A connection the player gets refused still opens it (conectar: MediaHttpBudget.recusou), so the subtitle
+    // prefetch and the thumbnails leave that debrid node to the player.
     private fun conectar1(u: URL, ini: Long, ultimo: Long, orcamentoMs: Int = -1): HttpURLConnection {
         conferirCancelamento()
         if (orcamentoMs >= 0 && orcamentoMs <= 0) throw IOException("debrid timeout total")
@@ -318,9 +321,11 @@ class ParaleloDataSource(
             val t0hop = android.os.SystemClock.elapsedRealtime()
             val c = conectar1(u, ini, ultimo, restante)
             val code = try { c.responseCode } catch (e: IOException) {
+                if (!foiCancelado(e)) MediaHttpBudget.recusou(u, e)
                 desconectar(c)
                 throw e
             }
+            MediaHttpBudget.atendeu(u)
             if (fechado) { desconectar(c); throw cancelado() }
             Estat.primeiroByteMs = (android.os.SystemClock.elapsedRealtime() - t0hop).toInt()
             if (code in 300..399 && code != 304) {

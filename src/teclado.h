@@ -83,6 +83,10 @@ void teclado_permitir_vazio(int permitir);
 // do sistema abre sozinho (Android) ele ja abre aqui.
 enum { TECLADO_TIPO_TEXTO = 0, TECLADO_TIPO_EMAIL, TECLADO_TIPO_SENHA };
 void teclado_tipo(int tipo);
+void teclado_abrir_fluxo00(int tipo, const char *titulo, const char *dica, int max,
+                          const char *alfabeto, const char *inicial);
+int teclado_credencial_ime(void);
+int teclado_fluxo00_ativo(void);
 // Senha: pontos (1) ou texto (0). Quem abre pode comecar mostrando; quem
 // fecha le o que a pessoa escolheu.
 void teclado_mascarar(int liga);
@@ -110,6 +114,10 @@ int  teclado_foco_campo(void);
 // 1 so a proxima letra, 2 travada).
 int  teclado_camada(void);
 int  teclado_caixa(void);
+#ifdef AJUSTES_TESTE
+int  teclado_teste_colunas(void);
+char teclado_teste_glifo(void);
+#endif
 // Para testes: finge o que existe neste aparelho (teclado da TV, voz,
 // celular); -1 devolve cada um ao que o aparelho diz.
 void teclado_teste_modos(int ime, int voz, int cel);

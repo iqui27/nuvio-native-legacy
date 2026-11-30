@@ -56,6 +56,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "aiostreamsui.h"
 #include "pluginsui.h"
 #include "login.h"
+#include "okgesto.h"
 #include "sessao.h"
 #include "perfis.h"
 #include "audioext.h"
@@ -206,6 +207,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "legsync.h"
 #include "badges.h"
 #include "streams.h"
+#include "tbabrir.h"
 #include "streamfitdur.h"
 #include "streamfitpassiva.h"
 #include "vazao.h"
@@ -640,6 +642,10 @@ static void definirFonteVOD(const char *url) {
   vodRenovou = 0;
   bingeDaFonteAtual();
   provaZerar(); player_definir_fonte(url);
+  // The early TorBox lookup at Play (tbabrir.h): the item is known if this
+  // file never shows a picture. Nothing for a source that is not TorBox's.
+  { const Stream *s = stream_atual() >= 0 ? stream_item(stream_atual()) : NULL;
+    if (s && url && !strcmp(s->url, url)) tbabrir_procurar_cedo(s, "Play"); }
 }
 #define CANAL_FONTE_PRAZO_MS 25000
 // PRAZO CURTO para fonte que JA PROVOU estar ruim. A conferencia de playlist
@@ -3316,9 +3322,21 @@ static void parteZerar(void) {
   parteUrl[0] = 0; parteProx = -1; parteProxFase = 0; parteProxUrl[0] = 0;
   partes_link_cancelar();
   partes_arquivo_limpar();
+  player_fim_proprio(0);   // a special's own ending must not outlive its session
 }
 // Entrega o link ao player: sempre sem o ponto do catalogo (ele e o do FILME
 // inteiro, partes_virtual), com o ponto DENTRO do arquivo quando ha.
+// A switch asked early ("Start now", or the credits countdown) whose link did
+// not come: the part still plays, so keep it and try again at the real end.
+// Returns 1 when that is the case (the caller does not fail the session).
+static int parteNoFim(double d, double pos);
+static int parteForcarSegue(double d, double pos) {
+  if (!parteForcar || parteNoFim(d, pos)) return 0;
+  parteForcar = 0;
+  printf("[partes] next part: no link yet, the current part keeps playing\n");
+  fflush(stdout);
+  return 1;
+}
 static void parteTocar(const char *url, double pos) {
   player_do_inicio();
   if (pos > 1.0) player_definir_retomada_fonte(pos);
@@ -3790,13 +3808,14 @@ static void vigiarPartes(void) {
       parteContagemFeita = 0; partescartao_fechar();
     }
     // O LINK DA SEGUINTE sai logo que a parte toca (os botoes e a contagem nao
-    // esperam rede); pronto ha mais de 20 min, sai de novo 60 s antes do fim
-    // (o link do TorBox vence).
+    // esperam rede); pronto ha mais de 20 min, sai de novo (o link do TorBox
+    // vence): the Next part button and the credits countdown use it before
+    // the last minute too.
     if (parteProxFase == 0 && parteFase == PF_TOCANDO && video_pronto() && pos > 3.0) {
       partes_link_pedir(sl->usenet, sl->item, sl->arq[prox].id, 0);
       parteProxFase = 1; parteProxDesde = SDL_GetTicks();
     }
-    if (parteProxFase == 2 && d > 120 && pos > d - 60 && SDL_GetTicks() - parteProxProntoEm > 20u * 60000u) {
+    if (parteProxFase == 2 && SDL_GetTicks() - parteProxProntoEm > 20u * 60000u) {
       partes_link_pedir(sl->usenet, sl->item, sl->arq[prox].id, 0);
       parteProxFase = 1; parteProxDesde = SDL_GetTicks();
     }
@@ -3804,7 +3823,7 @@ static void vigiarPartes(void) {
       r = partes_link_estado(parteProxUrl, sizeof parteProxUrl, NULL);
       if (r == 1) { parteProxFase = 2; parteProxProntoEm = SDL_GetTicks(); }
       else if (r == -1 || r == -2) {
-        if (parteProxFase == 4) { parteFalhou("no link for the next part"); return; }
+        if (parteProxFase == 4 && !parteForcarSegue(d, pos)) { parteFalhou("no link for the next part"); return; }
         parteProxFase = 3;
       }
     }
@@ -3854,7 +3873,7 @@ static void vigiarPartes(void) {
     if (parteProxFase == 1 || parteProxFase == 4) {
       if (SDL_GetTicks() - parteProxDesde > 30000u) {
         parteProxFase = 0;
-        parteFalhou("no link for the next part");
+        if (!parteForcarSegue(d, pos)) parteFalhou("no link for the next part");
       }
       return;
     }
@@ -3867,6 +3886,82 @@ static void vigiarPartes(void) {
       parteTrocarPara(sl, alvo, prox, u, -1); }
   }
 }
+// TORBOX / ALLDEBRID / REAL-DEBRID FILE THAT NEVER SHOWS A PICTURE (tbabrir.h, owner 25/11/2026, from
+// subtitle-rewrite's burn-in start without the transcoding): a player error
+// before the first frame, or the opening deadline, on a TorBox source. Once
+// per file per playback the source is held ("opening source") while
+// tbabrir.c removes the stuck item, adds the hash again and asks for a fresh
+// link; that link reopens at the same point. Anything else (not TorBox, no
+// hash and not in the account, TorBox refusing, 12 s without an answer) goes
+// back to the usual path: the automatic's next source, or the error card of a
+// manual pick.
+#define TB_REC_PRAZO_MS 12000u
+static void guardarPosicaoFonteFalha(void);
+static struct { int fase, manual, servico; Uint32 desde; double pos; } tbRec;
+static char tbTentados[8][700];
+static int tbTentadosN, tbRecForcarMotivo;
+static int tbRecuperarComecar(int manual, const char *porque) {
+  int at = stream_atual();
+  const Stream *s = at >= 0 ? stream_item(at) : NULL;
+  char k[700];
+  if (tbRec.fase || !s || video_fonte_tocou() || (tbRec.servico = tbabrir_servico(s)) < 0) return 0;
+  tbabrir_chave(k, sizeof k, s->url, s->hashTorrent[0] ? s->hashTorrent : s->infoHash, s->arquivo, s->tamanhoBytes);
+  if (!k[0]) return 0;
+  for (int i = 0; i < tbTentadosN; i++) if (!strcmp(tbTentados[i], k)) return 0;
+  snprintf(tbTentados[tbTentadosN % 8], sizeof tbTentados[0], "%s", k);
+  if (tbTentadosN < 8) tbTentadosN++;
+  if (!tbabrir_recuperar(s, video_url_atual())) return 0;
+  printf("[tbabrir] source %d (\"%s\") showed no picture (%s): asking %s to recover the file, the source waits\n",
+         at, s->rotulo, porque, debrid_servico_nome(tbRec.servico));
+  fflush(stdout);
+  guardarPosicaoFonteFalha();
+  tbRec.fase = 1; tbRec.manual = manual; tbRec.desde = SDL_GetTicks();
+  tbRec.pos = fonteFalhaPos > 1.0 ? fonteFalhaPos : -1.0;
+  player_voltar_a_esperar();
+  return 1;
+}
+static void vigiarTbRecuperar(void) {
+  char url[4096], motivo[160] = "";
+  int r, manual;
+  if (!player_aberto()) {
+    if (tbRec.fase) tbabrir_cancelar();
+    tbRec.fase = 0; tbTentadosN = 0; tbRecForcarMotivo = 0;
+    return;
+  }
+  if (!tbRec.fase) return;
+  if (player_quer_sair() || player_id_canal()[0]) { tbabrir_cancelar(); tbRec.fase = 0; return; }
+  r = tbabrir_resultado(url, sizeof url, motivo, sizeof motivo);
+  // 12 s (owner 25/11: the 30 s of burn-in was for TorBox's transcoder; a
+  // direct file needs none). Delete + add + the 3.5 s look + one fresh list
+  // read is ~6-8 s; an early lookup hit skips the first list read.
+  if (r == 0 && SDL_GetTicks() - tbRec.desde < TB_REC_PRAZO_MS) return;
+  if (r == 0 || r == -2) {
+    tbabrir_cancelar();
+    if (r == 0) snprintf(motivo, sizeof motivo, "no answer from %s in 12 s", debrid_servico_nome(tbRec.servico));
+    else snprintf(motivo, sizeof motivo, "the request was lost");
+    r = -1;
+  }
+  manual = tbRec.manual;
+  tbRec.fase = 0;
+  if (r == 1) {
+    printf("[tbabrir] reopening the source on %s's fresh link%s\n", debrid_servico_nome(tbRec.servico),
+           tbRec.pos > 1.0 ? " at the same point" : "");
+    fflush(stdout);
+    if (tbRec.pos > 1.0) player_definir_retomada_fonte(tbRec.pos);
+    video_definir_cabecalhos("");   // the add-on's headers are not the debrid CDN's
+    definirFonteVOD(url);
+    if (manual) fonteManualDesde = SDL_GetTicks() | 1u;
+    else fonteVODDesde = SDL_GetTicks() | 1u;
+    return;
+  }
+  printf("[tbabrir] %s recovery gave up (%s): the usual source failure\n", debrid_servico_nome(tbRec.servico), motivo);
+  fflush(stdout);
+  if (manual) {
+    marcarFonteMorta(stream_atual());
+    player_erro_fonte_motivo(i18n("A fonte não respondeu a tempo."), NULL);
+  } else tbRecForcarMotivo = 1;
+}
+
 // ESCOLHA MANUAL QUE NAO ABRE: prazo ate o primeiro quadro (fontevolta.h).
 // Vence -> o erro de fonte do player, com "A fonte nao respondeu" e as saidas
 // de sempre. O automatico ja tem o proprio prazo (tentarProximaFonteVOD).
@@ -3874,7 +3969,7 @@ static void vigiarAberturaManual(void) {
   FontevoltaSinais g;
   Uint32 desde;
   registrarFonteVODTocando();
-  if (!fonteManualDesde) return;
+  if (!fonteManualDesde || tbRec.fase) return;
   if (!player_aberto() || player_quer_sair() || player_id_canal()[0] ||
       fonteVODAutomatica || aguardandoFonte != 0) {
     fonteManualDesde = 0; return;
@@ -3898,6 +3993,7 @@ static void vigiarAberturaManual(void) {
     fontesonda_recusa(video_url_atual(), video_erro_texto(), 0);
     fflush(stdout);
     sondarAposRecusa();
+    if (tbRecuperarComecar(1, video_erro_texto()[0] ? video_erro_texto() : "player error")) return;
     fonteManualDesde = 0;
     marcarFonteMorta(stream_atual());
     if (!player_fonte_falhou()) player_erro_fonte();   // the cause comes from the player error
@@ -3905,6 +4001,7 @@ static void vigiarAberturaManual(void) {
   }
   if (!fontevolta_abertura_vencida(&g, FONTE_MANUAL_PRAZO_MS) &&
       !(desde > FONTE_MANUAL_PRAZO_MS && !g.pronto)) return;
+  if (tbRecuperarComecar(1, "opening deadline")) return;
   printf("[fonte] escolha manual nao abriu em %u ms: erro de fonte\n", (unsigned)desde);
   fflush(stdout);
   fonteManualDesde = 0;
@@ -4182,7 +4279,7 @@ static void tentarProximaFonteVOD(void) {
   Uint32 desde;
   int atual, motivo = 0;
   if (!fonteVODAutomatica || player_id_canal()[0] || !player_aberto() ||
-      player_quer_sair() || aguardandoFonte != 0 || !fonteVODDesde) return;
+      player_quer_sair() || aguardandoFonte != 0 || !fonteVODDesde || tbRec.fase) return;
   // As partes cuidam do proprio arquivo (prazo, link novo, erro): trocar de
   // fonte aqui desfaria a sessao (log da TV, 23/10).
   if (parteFase != PF_NADA) return;
@@ -4244,6 +4341,8 @@ static void tentarProximaFonteVOD(void) {
                        : fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS &&
                          stream_proxima_vod(stream_atual()) >= 0)) motivo = 4;
 #endif
+  // The TorBox recovery gave up (vigiarTbRecuperar): the failure it held.
+  if (tbRecForcarMotivo) { motivo = tbRecForcarMotivo; tbRecForcarMotivo = 0; }
   if (!motivo) return;
   // Vai tocar (4.2): o registro anonimo desta falha, antes de o pipeline parar.
   { int dec = 0;
@@ -4263,6 +4362,9 @@ static void tentarProximaFonteVOD(void) {
   }
 
   atual = stream_atual();
+  if ((motivo == 1 || motivo == 2) &&
+      tbRecuperarComecar(0, motivo == 2 ? "opening deadline" : video_erro_texto()[0] ? video_erro_texto() : "player error"))
+    return;
   if (fonteFalha) {
 #ifdef NV_ANDROID
     if (atual >= 0 && motivo == 1)
@@ -4851,6 +4953,8 @@ static void perfilAbrirSessao(int antes) {
   perfilSessaoAplicada = sessao;
 }
 
+static void fonteEmFoco(const Stream *s) { tbabrir_procurar_cedo(s, "source focused 1 s"); }
+
 static void onSegurarIlha(void) {
   if (ajustes_segurar_ilha() == 0) senseui_abrir(1);
   else central_abrir();
@@ -4859,6 +4963,7 @@ static void onSegurarIlha(void) {
 int app_iniciar(const char *dirArte) {
   aioui_arte(dirArte);
   esportesui_recursos(dirArte);
+  stream_foco_demorado = fonteEmFoco;   // the early TorBox lookup (tbabrir.h)
   // #415: MemAvailable abaixo do piso -> despeja texturas, mkvass, texto,
   // libass e heap; sem isto o aviso so rodava malloc_trim.
   memlog_quando_aviso(aliviarMemoria);
@@ -5465,6 +5570,14 @@ static int relogioPedidoPagina(void) {
 }
 
 void app_evento(const SDL_Event *e) {
+  // OK segurado no Login e um gesto so ate o KEYUP, em qualquer tela
+  // (okgesto.h). PRIMEIRO de tudo: nenhum atalho ou painel abaixo pode comer
+  // o KEYUP ou o aviso de perda de foco que soltam o gesto.
+  { static OkGesto okLogin;
+    if (okgesto_filtrar(&okLogin, e, tela == TELA_LOGIN ? (int)TELA_LOGIN : -1, (int)tela))
+      return;
+    // MINIMIZED so chega aqui para soltar o gesto (main.c): nada mais o via.
+    if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_MINIMIZED) return; }
   // Quem ja pegou o controle nao quer que o app troque de tela sozinho: a
   // primeira tecla na Home cancela o "Abrir tocando" desta abertura.
   if (e->type == SDL_KEYDOWN && !mnAbriu && mnAppPronto()) mnAbriu = 1;
@@ -8784,6 +8897,7 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
   renovarVodInterrompido();
+  vigiarTbRecuperar();
   tentarProximaFonteVOD();
   senseAvancarConserto(agora);
   lembrarAutomatica();
@@ -9463,6 +9577,7 @@ static void desenharAtrasDoPainel(void *ctx) {
   if (tela == TELA_HOME && !detail_aberto() && !vertudo_aberta() && !ctx_aberto() && !menu_aberto())
     home_holofote_desenhar(agora);
 }
+
 
 static void desenharTelas(Uint32 agora) {
   if (tela == TELA_LOGIN)          { login_desenhar(agora);     return; }

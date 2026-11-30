@@ -63,6 +63,7 @@ listas-p*.txt
 !/INSTALL.md
 !/INSTALAR.md
 !/AVISOS.md
+!/REVIEW.md
 /docs/*.md
 /design/**/*.md
 /tests/*.md

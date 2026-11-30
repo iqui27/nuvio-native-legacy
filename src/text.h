@@ -5,6 +5,7 @@
 #define NV_TEXT_H
 #include <stddef.h>
 #include "gl_compat.h"
+#include "nv_tokens.h"
 
 // Escala do tvOS. Cada estilo carrega tamanho E peso: no aparelho a diferenca
 // entre um titulo e um subtitulo vem tanto do peso quanto do corpo, e usar um
@@ -206,6 +207,14 @@ typedef enum {
   TXT_FILMO_ANO, // History chapter display, 84/700
   TXT_PEN_ROW, // Pencil small-text optical compensation, 22/700.
   TXT_PEN_VALUE, // Pencil values, 19/400.
+  // PAPEIS DO PENCIL (Fluxo 00, Lote 1, opcao A de 29/11/2026): corpo e peso
+  // lidos de NV_TXT_<PAPEL>_* (nv_tokens.h). Quem desenha nao nomeia estes:
+  // pede txt_papel(NV_TXT_<PAPEL>_SIZE, NV_TXT_<PAPEL>_WEIGHT). Os TXT_*
+  // acima nao mudam de valor.
+  TXT_PAPEL_STAT, TXT_PAPEL_DISPLAY, TXT_PAPEL_TITLE, TXT_PAPEL_SECTION,
+  TXT_PAPEL_LABEL, TXT_PAPEL_BODY_L, TXT_PAPEL_BODY_L_STRONG, TXT_PAPEL_BODY,
+  TXT_PAPEL_LABEL_S, TXT_PAPEL_CAPTION, TXT_PAPEL_CAPTION_STRONG, TXT_PAPEL_HERO,
+  TXT_PAPEL_OSK_GLYPH, TXT_PAPEL_OSK_GLYPH_FOCUS, TXT_PAPEL_MIN,
   TXT_NFONTES
 } TxtEstilo;
 
@@ -247,6 +256,9 @@ TxtFamilia txt_fonte_interface(void);
 void txt_aliviar(void);
 // CORPO E PESO de um estilo, para teste e diagnostico (o desenho nao usa).
 void txt_estilo_medidas(TxtEstilo estilo, int *corpo, int *peso);
+// O estilo de um papel do Pencil pelo corpo e peso do token (NV_TXT_*_SIZE,
+// NV_TXT_*_WEIGHT). Par que nao e papel: TXT_PAPEL_BODY.
+TxtEstilo txt_papel(int corpo, int peso);
 // Que fonte desenharia a linha `s` no estilo dado, em texto ("principal",
 // "inter", "reserva:CJK:/caminho"). Para teste e diagnostico; NULL = nenhuma.
 // Linha de legenda ja quebrada -> ordem visual, arabe moldado so se a fonte tem
