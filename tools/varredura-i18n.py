@@ -446,14 +446,22 @@ RE_I18N = re.compile(r"(?<![A-Za-z0-9_])i18n\s*\(\s*$")
 # não transforma o literal em formato.
 RE_CAMPO_NOVIDADES = re.compile(r"\.(?:grupo|nome|frase|subtitulo)\s*=\s*$")
 
+def padrao_nao_e_tela(f):
+    """Isenção escapada; literais C podem ter prefixo de codificação."""
+    corpo = re.escape(f)
+    if f.startswith('"'):
+        return r"(?:u8|[uUL])?" + corpo
+    return corpo
+
+
 RE_NAO_E_TELA = re.compile(
-    r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(f) for f in NAO_E_TELA) + r")")
+    r"(?<![A-Za-z0-9_])(" + "|".join(padrao_nao_e_tela(f) for f in NAO_E_TELA) + r")")
 # As isenções que dependem do texto literal precisam valer igual nas duas
 # passagens: a varredura de literais e a de funções de rótulo. Deriva a lista
 # de NAO_E_TELA para não haver um subconjunto paralelo para esquecer.
 TAGS_NAO_E_TELA = tuple(f for f in NAO_E_TELA if f.startswith('"'))
 RE_TAGS_NAO_E_TELA = re.compile(
-    r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(f) for f in TAGS_NAO_E_TELA) + r")")
+    r"(?<![A-Za-z0-9_])(" + "|".join(padrao_nao_e_tela(f) for f in TAGS_NAO_E_TELA) + r")")
 
 # CABECALHO DE HTTP NAO E TELA, e a forma dele e inconfundivel: "Nome: valor",
 # com o nome em ASCII e hifen. Foi preciso porque a heuristica de portugues casa

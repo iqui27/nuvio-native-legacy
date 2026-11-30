@@ -71,6 +71,7 @@ assert achados_rotulo('snprintf(b, n, "remover %s", ling_nome(c));')
 assert not achados_rotulo('printf("return x %s", ling_nome(c));')
 assert not achados_rotulo('snprintf(b, n, "%s %s", "[fonte-cdn]", ling_nome(c));')
 assert not achados_rotulo('snprintf(b, n, "%s %s", "[voltafonte-x]", ling_nome(c));')
+assert not achados_rotulo('snprintf(b, n, "%s %s", u8"[abrir-diag]", ling_nome(c));')
 assert achados_rotulo('snprintf(b, n, "%s %s", "[outro]", ling_nome(c));')
 assert "return" in varredura.contexto("// don't\nif (x) {\nreturn \"abc\"", len("// don't\nif (x) {\nreturn \"abc\""))
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
@@ -314,6 +315,7 @@ def teste_formato_composto_contexto_lexico(tmp):
         "  // txt_linha(TXT_X, ling_nome(c));\n"
         '  static const char *exemplo = "ling_nome(c)";\n'
         '  snprintf(id, n, "%s %s", "[abrir-diag]", ling_nome(c));\n'
+        '  snprintf(id, n, "%s %s", u8"[tocar-diag]", ling_nome(c));\n'
         '  snprintf(id, n, "%s %s", "[fonte-cdn]", ling_nome(c));\n'
         '  snprintf(id, n, "%s %s", "[voltafonte-x]", ling_nome(c));\n'
         "}\n")
@@ -344,7 +346,7 @@ def teste_isencao_literal_diagnostico(tmp):
         "{\n"
         '  anotar("[fonte-cdn]", "Texto em português");\n'
         '  anotar("[voltafonte-x]", "Outro texto em português");\n'
-        '  anotar("[abrir-diag]", "Terceiro texto em português");\n'
+        '  anotar(u8"[abrir-diag]", "Terceiro texto em português");\n'
         '  anotar("[tocar-diag]", "Quarto texto em português");\n'
         "}")
     alvo.write_text(isento, encoding="utf-8")
