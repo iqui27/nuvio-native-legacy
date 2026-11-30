@@ -2661,7 +2661,7 @@ static int gv_is(const char *s){
 }
 static int gv_sheet(void){
   const char *s=screen;
-  return !strcmp(s,"dvr-lista")||!strcmp(s,"edremoto-tv")||!strcmp(s,"pastas")||!strcmp(s,"canal-opcoes")||!strcmp(s,"epg-saude")||!strcmp(s,"erros")
+  return !strcmp(s,"pastas")||!strcmp(s,"canal-opcoes")||!strcmp(s,"epg-saude")||!strcmp(s,"erros")
     ||!strcmp(s,"ajustes")||!strcmp(s,"epg-verificando")||!strcmp(s,"epg-adicionado")||!strcmp(s,"epg-falha");
 }
 static int gv_sports(void){return !strncmp(screen,"esportes-",9);}

@@ -1202,11 +1202,11 @@ static void *dvrCapFio(void *u) {
       DvrSinkCtx ctx = { s, fp, s->bytes == 0, 0, {0}, 0, 0 };
       int status = 0;
       long long chunk = 0;
-      int segTimeout = 30;
+      int segTimeout = 24 * 3600;
       if (s->fimEpoch > 0) {
         long long falt = s->fimEpoch - (long long)time(NULL);
         if (falt <= 0) break;
-        if (falt < 30) segTimeout = (int)falt + 2;
+        segTimeout = falt + 2 > 24 * 3600 ? 24 * 3600 : (int)falt + 2;
       }
       int ok = rede_baixar_fluxo(mediaUrl, segTimeout, cabs, dvrSinkCb, &ctx, 0, &status, &chunk);
       fflush(fp);

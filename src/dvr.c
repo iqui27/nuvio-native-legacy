@@ -496,7 +496,7 @@ int dvr_suportado(char *motivo, size_t n) {
 #elif defined(NV_TPK)
   sup = 0;
   msg = i18n("DVR agendado e espelhamento SMB não estão disponíveis no Samsung Tizen devido às restrições do sistema para gravação em segundo plano e SMB local.");
-#elif defined(__EMSCRIPTEN__)
+#elif defined(__EMSCRIPTEN__) || defined(_WIN32)
   sup = 0;
   msg = i18n("DVR agendado e espelhamento SMB não estão disponíveis nesta plataforma.");
 #endif
@@ -552,12 +552,18 @@ int dvr_agendar(const char *canalId, const char *canalNome, const char *titulo,
   DVR_TRAVA();
   carregarDados();
   for (int i = 0; i < agTotal; i++) {
-    if (!strcmp(agLista[i].canalId, canalId) && agLista[i].ini == ini &&
-        agLista[i].estado != DVR_AG_CANCELADO) {
+    if (!strcmp(agLista[i].canalId, canalId) && agLista[i].ini == ini) {
       limparTab(agLista[i].canalNome, sizeof agLista[i].canalNome, canalNome);
       limparTab(agLista[i].titulo, sizeof agLista[i].titulo, titulo);
       agLista[i].fim = fim;
       agLista[i].manterN = manterN > 0 ? manterN : 0;
+      if (agLista[i].estado == DVR_AG_CANCELADO || agLista[i].estado == DVR_AG_CONCLUIDO ||
+          agLista[i].estado == DVR_AG_ERRO) {
+        agLista[i].estado = DVR_AG_PENDENTE;
+        agLista[i].slotId = 0;
+        agLista[i].arquivo[0] = 0;
+        agLista[i].erroMsg[0] = 0;
+      }
       salvarAgenda();
       DVR_DESTRAVA();
       return 1;
@@ -1237,7 +1243,8 @@ void dvr_passo(void) {
         bytes = (unsigned long long)sb.st_size;
 #endif
       for (int j = 0; j < agTotal; j++) {
-        if (!strcmp(agLista[j].canalId, copia.canalId) && agLista[j].ini == copia.ini) {
+        if (!strcmp(agLista[j].canalId, copia.canalId) && agLista[j].ini == copia.ini &&
+            agLista[j].estado == DVR_AG_GRAVANDO && agLista[j].slotId == slot) {
           agLista[j].slotId = 0;
           if (tem && st.erro && bytes == 0) {
             agLista[j].estado = DVR_AG_ERRO;
@@ -1275,7 +1282,8 @@ void dvr_passo(void) {
       if (!resolverCanalUrl(canalId, url, sizeof url, cabs, sizeof cabs) || !url[0]) {
         DVR_TRAVA();
         for (int j = 0; j < agTotal; j++) {
-          if (!strcmp(agLista[j].canalId, canalId) && agLista[j].ini == ini) {
+          if (!strcmp(agLista[j].canalId, canalId) && agLista[j].ini == ini &&
+              agLista[j].estado == DVR_AG_PENDENTE) {
             agLista[j].estado = DVR_AG_ERRO;
             snprintf(agLista[j].erroMsg, sizeof agLista[j].erroMsg, "%s",
                      i18n("Canal indisponível para iniciar gravação DVR"));
@@ -1293,7 +1301,8 @@ void dvr_passo(void) {
         int slot = proxyts_dvr_iniciar(url, cabs[0] ? cabs : NULL, arq, wallFim);
       DVR_TRAVA();
       for (int j = 0; j < agTotal; j++) {
-        if (!strcmp(agLista[j].canalId, canalId) && agLista[j].ini == ini) {
+        if (!strcmp(agLista[j].canalId, canalId) && agLista[j].ini == ini &&
+              agLista[j].estado == DVR_AG_PENDENTE) {
           if (slot > 0) {
             agLista[j].estado = DVR_AG_GRAVANDO;
             agLista[j].slotId = slot;
