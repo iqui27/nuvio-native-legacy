@@ -369,6 +369,49 @@ static void testarM6Tamanhos(const CatItem *itens, int n) {
   }
 }
 
+// O teto do Destaque 4:3 G nao deve anular o tamanho Grande da pasta M6.
+static void testarM6TamanhoColecao(void) {
+  const char *json = "{\"collections\":[{\"id\":\"tamanho\",\"title\":\"Tamanho M6\",\"folders\":["
+                     "{\"id\":\"a\",\"title\":\"A\",\"sources\":[{\"addonBaseUrl\":\"https://example.invalid/addon\","
+                     "\"type\":\"movie\",\"catalogId\":\"a\"}]},"
+                     "{\"id\":\"b\",\"title\":\"B\",\"sources\":[{\"addonBaseUrl\":\"https://example.invalid/addon\","
+                     "\"type\":\"movie\",\"catalogId\":\"b\"}]}]}]}";
+  char chave[FIL_CHAVE];
+  assert(col_definir_json(json) == 2);
+  col_chave_pasta(col_folder(0), chave, sizeof chave);
+  sincronizarFileiras();
+  int r = 0;
+  while (r < nFileiras && strcmp(fileiras[r].chave, chave)) r++;
+  assert(r < nFileiras && fileiras[r].n == 2);
+  assert(fil_definir_tipo(chave, FIL_TIPO_DESTAQUE_QUADRADO_G));
+
+  const M6Medida *base = m6_medida(M6_PASTA);
+  const FilTam tamanhos[] = {FIL_TAM_PADRAO, FIL_TAM_GRANDE, FIL_TAM_COMPACTO};
+  for (unsigned i = 0; i < sizeof tamanhos / sizeof tamanhos[0]; i++) {
+    const FilTam tam = tamanhos[i];
+    definirTamanhoM6(chave, tam);
+    sincronizarFileiras();
+    assert(r < nFileiras && !strcmp(fileiras[r].chave, chave));
+    assert(fileiras[r].tipo == FILEIRA_CATALOGOS && m6EstiloFil(r) == M6_PASTA);
+    assert(fileiras[r].fator == 1.5f);
+    if (tam == FIL_TAM_COMPACTO) {
+      assert(m6EscalaFil(r) == 0.85f && larguraFil(r) < base->w);
+    } else if (tam == FIL_TAM_PADRAO) {
+      assert(m6EscalaFil(r) == 1.0f && larguraFil(r) == base->w);
+    } else {
+      assert(m6EscalaFil(r) == 1.2f && larguraFil(r) > base->w && alturaFil(r) > base->h);
+      focoHero = 0; foco.fileira = r; foco.coluna = 0;
+      scrollX[r] = 0.0f; animFoco[r][0] = 1.0f; animFoco[r][1] = 0.0f;
+      const float y = M6_CAB_Y + M6_CARTAO_DY;
+      M6Cartao cartao, vizinho;
+      assert(m6Montar(r, 0, y, M6_PASTA, &cartao, NULL));
+      assert(m6Montar(r, 1, y, M6_PASTA, &vizinho, NULL));
+      assert(cartao.r.y + cartao.r.h <= M6_SEGURO_Y + M6_MARGEM_EPS);
+      assert(vizinho.r.x - (cartao.r.x + cartao.r.w) >= 24.0f);
+    }
+  }
+}
+
 int main(void) {
   // Ficha reserves only a poster at rest. Expansion pushes neighbours and
   // scroll keeps the entire selected card visible, including the last item.
@@ -1641,6 +1684,7 @@ int main(void) {
   testarM6GrupoRepublicado(itensTeste, 48);
   testarM6FuroTrailer();
   testarM6Tamanhos(itensTeste, 48);
+  testarM6TamanhoColecao();
   free(itensTeste);
   puts("home layout: PASS (fallback, colecoes, ordem, ranks, foco, rolagem #103)");
   return 0;

@@ -197,6 +197,7 @@ typedef struct {
   // como 1.0 — e o caso da tabela de reserva abaixo e das fileiras montadas com
   // `Fileira v={0}`.
   float escala;
+  float escalaTam;
   // O fator que a FORMA trouxe para dentro de `escala` (fil_tipo_fator): 1 em
   // tudo, 1,25/1,5 nos Destaques 4:3 maiores. Guardado a parte porque so ele
   // tem teto por layout (limita43) — o Tamanho de sempre nao muda de medida.
@@ -1271,6 +1272,8 @@ static M6Estilo m6EstiloFil(int r) {
 
 static float m6EscalaFil(int r) {
   if (r < 0 || r >= MAX_FIL) return 1.0f;
+  if (fileiras[r].escalaTam > 0.05f)
+    return fabsf(fileiras[r].escalaTam - 1.0f) < 0.001f ? 1.0f : fileiras[r].escalaTam;
   float e = fileiras[r].escala > 0.05f ? fileiras[r].escala : 1.0f;
   const float f = fileiras[r].fator;
   // As medidas M6 ja incluem a forma. Aqui so entra o ajuste de tamanho.
@@ -3854,6 +3857,7 @@ static void sincronizarFileiras(void) {
   for(int i=0;i<destino;i++) {
     int t = fil_tipo(fileiras[i].chave);
     fileiras[i].escala = fil_escala(fileiras[i].chave);
+    fileiras[i].escalaTam = fil_escala_tipo(fileiras[i].chave, FIL_TIPO_AUTO);
     fileiras[i].fator = fil_tipo_fator(t);
     if (fileiraEhCanal(&fileiras[i])) fileiras[i].tipo = FILEIRA_LARGA;
     fileiras[i].tipoAuto = fileiras[i].tipo;
