@@ -438,15 +438,15 @@ int main(void) {
   mockCatN = 6;
   snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9000001");
   snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "movie");
-  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "O Último Guardião: A Noite Eterna");
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "O Último Guardião da Noite Eterna do Reino Perdido Além das Montanhas Sombrias Secretas Antigas");
   snprintf(mockCat[4].genero, sizeof mockCat[4].genero, "Ação");
   mockCat[4].nota = 81;
   snprintf(mockCat[5].imdb, sizeof mockCat[5].imdb, "tt9000002");
   snprintf(mockCat[5].tipo, sizeof mockCat[5].tipo, "movie");
-  snprintf(mockCat[5].titulo, sizeof mockCat[5].titulo, "A Incrível Jornada do Coração Partido");
+  snprintf(mockCat[5].titulo, sizeof mockCat[5].titulo, "A Incrível Jornada do Coração Partido na Cidade Esquecida");
   snprintf(mockCat[5].genero, sizeof mockCat[5].genero, "Drama");
   mockCat[5].nota = 83;
-  senseacao_resolver_local("Comparar O Último Guardião A Noite Eterna e A Incrível Jornada do Coração Partido", &r);
+  senseacao_resolver_local("Comparar O Último Guardião da Noite Eterna do Reino Perdido Além das Montanhas Sombrias Secretas Antigas e A Incrível Jornada do Coração Partido na Cidade Esquecida", &r);
   assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt9000001"));
   assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9000002"));
