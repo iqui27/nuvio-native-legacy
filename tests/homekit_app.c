@@ -1518,6 +1518,30 @@ static void preservarPinKitRenomeadoAposCorrupcao(void) {
   assert(ov_ativa(pinNovo) && !ov_ativa(pinAntigo));
 }
 
+static void pinExatoPrevaleceSobreFallbackDeTitulo(void) {
+  const char *pinExato = "colpin_kit_0_0";
+  const char *substituto = "[" GRUPO("novo", "Novo", PASTA("kit_0_0", "Account Favorites", "5")) "]";
+  col_esquecer_perfil();
+  assert(dados_gravar(arquivo, "[{")); // old kit is unreadable
+  assert(dados_gravar("colfixada.txt", "kit_77_0\tAccount Favorites\n"
+      "kit_0_0\tAccount Favorites\n"));
+  assert(dados_gravar("fileirasui-p1.txt", "hero colpin_kit_0_0\n"
+      "linha colpin_kit_77_0\t0\t2\t1\t0\tAccount Favorites\n"
+      "linha colpin_kit_0_0\t1\t3\t2\t0\tAccount Favorites\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_77_0\ncolpin_kit_0_0\n"));
+  recarregarPerfil();
+  homekit_iniciar();
+  assert(cf_n() == 2 && cf_precisa_migrar());
+  assert(colfileiras_receber("{\"collections\":[]}") == 0);
+
+  assert(homekit_aplicar_json(substituto) == HK_OK);
+  assert(cf_n() == 1 && cf_fixada("kit_0_0") && !cf_fixada("kit_77_0"));
+  assert(fil_tipo(pinExato) == FIL_TIPO_COLECAO);
+  assert(!strcmp(fil_hero_fonte(), pinExato));
+  assert(ov_ativa(pinExato));
+  verificarTexto("colfixada.txt", "\t#cf2\nkit_0_0\tAccount Favorites\n");
+}
+
 static void preservarPinContaAposPodaAddon(void) {
   static const char contaAddon[] =
       "{\"collections\":[{\"id\":\"conta\",\"title\":\"Conta\",\"folders\":["
@@ -2165,6 +2189,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "preservar-id-literal-prefixo-conta")) preservarIdLiteralComPrefixoConta();
   else if (argc == 2 && !strcmp(argv[1], "remover-pin-orfao-sync-fresco")) removerPinOrfaoAposSyncFresco();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pin-kit-renomeado-corrompido")) preservarPinKitRenomeadoAposCorrupcao();
+  else if (argc == 2 && !strcmp(argv[1], "pin-exato-prevalece-fallback-titulo")) pinExatoPrevaleceSobreFallbackDeTitulo();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pin-conta-apos-poda-addon")) preservarPinContaAposPodaAddon();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pins-rollback-sobrepostos")) preservarPinsComChavesDeRollbackSobrepostas();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
