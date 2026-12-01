@@ -89,6 +89,14 @@ void home_holofote_desenhar(Uint32 agora);
 void home_ir_topo(void);
 const char *home_perf_tag(void);
 void home_perf_style_menu(void);
+typedef struct {
+  int effective_layout;
+  int focus_hero;
+  int row_type;
+  int stage_mode;
+} HomeDiagState;
+void home_diag_state(HomeDiagState *state);
+const char *home_diag_row_tag(void);
 // Nova sessao do perfil confirmado: esquece somente estado transitorio da UI.
 // Catalogo, contas e preferencias sao carregados pelos seus proprios donos.
 void home_abrir_sessao(void);

@@ -23,6 +23,15 @@ int main(void) {
       float width = larguraFil(2), height = alturaTotalFil(2);
       homeCom(HOME_LAYOUT_DINAMICA, hero);
       assert(layoutHome() == HOME_LAYOUT_MODERNA);
+      {
+        HomeDiagState diag;
+        home_diag_state(&diag);
+        assert(diag.effective_layout == layoutHome());
+        assert(!diag.focus_hero && diag.row_type == types[t]);
+        assert(diag.stage_mode == palcoFundoDestino());
+        assert(!strcmp(home_diag_row_tag(),
+                       types[t] == FILEIRA_PALCO ? "stage" : "hero-split"));
+      }
       assert(topoFileiras() == top && corteFileiras() == cut && fileiraGap() == gap);
       assert(larguraFil(2) == width && alturaTotalFil(2) == height);
       assert(alfaFileiraHome(1, top - 80, top, cut) == 0);
@@ -32,6 +41,12 @@ int main(void) {
       }
       focoHero = 1;
       assert(layoutHome() == HOME_LAYOUT_DINAMICA && palcoFundoDestino() == 1);
+      {
+        HomeDiagState diag;
+        home_diag_state(&diag);
+        assert(diag.focus_hero && diag.row_type == -1 && diag.stage_mode == -1);
+        assert(!strcmp(home_diag_row_tag(), "hero"));
+      }
       focoHero = 0;
       homeCom(HOME_LAYOUT_PADRAO, hero);
       assert(layoutHome() == HOME_LAYOUT_PADRAO && palcoFundoDestino() == 1);

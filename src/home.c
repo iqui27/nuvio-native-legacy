@@ -9719,6 +9719,28 @@ const char *home_perf_tag(void) {
   }
   return "home";
 }
+void home_diag_state(HomeDiagState *state) {
+  if (!state) return;
+  state->effective_layout = layoutHome();
+  state->focus_hero = focoHero ? 1 : 0;
+  state->row_type = !focoHero && foco.fileira >= 0 && foco.fileira < nFileiras
+                    ? (int)fileiras[foco.fileira].tipo : -1;
+  state->stage_mode = state->row_type == FILEIRA_PALCO ||
+                      state->row_type == FILEIRA_HEROI_DIVIDIDO
+                      ? palcoFundoDestino() : -1;
+}
+const char *home_diag_row_tag(void) {
+  if (focoHero) return "hero";
+  if (foco.fileira < 0 || foco.fileira >= nFileiras) return "none";
+  switch (fileiras[foco.fileira].tipo) {
+    case FILEIRA_PALCO: return "stage";
+    case FILEIRA_HEROI_DIVIDIDO: return "hero-split";
+    case FILEIRA_HEROI: return "hero-row";
+    case FILEIRA_REDONDA: return "round";
+    case FILEIRA_NORMAL: return "normal";
+    default: return "other";
+  }
+}
 void home_perf_style_menu(void) {
   if (!perftv_enabled || focoHero || foco.fileira < 0 || foco.fileira >= nFileiras) return;
   const Fileira *f = &fileiras[foco.fileira];
