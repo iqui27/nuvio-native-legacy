@@ -2370,6 +2370,13 @@ static int valor[] = {
 static int valorPadrao[] = {
 #include "ajustes_ux_padrao.inc"
 };
+// Lume: padroes de legibilidade tambem para quem nao passa pelo carregamento
+// (testes, primeira abertura): texto a 110% e sem vidro.
+static void __attribute__((constructor)) lumePadroes(void) {
+  valorPadrao[AJ_ESCALA_TEXTO] = valor[AJ_ESCALA_TEXTO] = 3;
+  valorPadrao[AJ_VIDRO] = valor[AJ_VIDRO] = 1;
+  valorPadrao[AJ_HERO_TAMANHO] = valor[AJ_HERO_TAMANHO] = 1;   // destaque Grande
+}
 static int performanceAutoVersao, vidroOpacVersao;
 static const int performanceAuto[] = {
   AJ_AMPLIACAO_ALGO, AJ_AMPLIAR_UI, AJ_RESOLUCAO, AJ_GPU_EFEITOS,
@@ -3819,7 +3826,7 @@ int ajustes_dts_tpk_modo(void) {
 int ajustes_dv_mkv(void)              { return lig(AJ_DV_MKV); }
 int ajustes_dv7(void) { return lig(AJ_DV7); }
 int ajustes_hist_conta(void)          { return lig(AJ_HIST_CONTA); }
-int ajustes_social(void)              { return lig(AJ_SOCIAL); }
+int ajustes_social(void)              { return 0; /* Lume: servico social removido */ }
 int ajustes_amigos_estilo(void)       { return valor[AJ_AMIGOS_ESTILO]; }
 // Espaco da Home em fracao do valor medido. Fora da faixa do NUM (arquivo torto)
 // volta para dentro dela; 0 (arquivo sem a chave) nao chega aqui: o padrao e 100.
