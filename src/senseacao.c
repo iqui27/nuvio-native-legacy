@@ -934,8 +934,34 @@ static int tituloSenseRepetido(const SenseTitulo *base, int n, const SenseTitulo
   return mesmos >= ocorrencias;
 }
 
-static int haTokenForaDosTitulos(const char *normConsulta, const SenseTitulo *titulos, int nTitulos) {
+static int tituloTemTokenExato(const SenseTitulo *titulo, const char *token) {
+  char nt[180], nc[180];
+  if (!titulo || !token || !token[0]) return 0;
+  dobrarAscii(titulo->titulo, nt, sizeof nt);
+  canonFraseBusca(nt, nc, sizeof nc);
+  const char *q = nc;
+  while (*q) {
+    while (*q && !isalnum((unsigned char)*q)) q++;
+    size_t z = 0;
+    char wt[32];
+    while (q[z] && isalnum((unsigned char)q[z]) && z + 1 < sizeof wt) { wt[z] = q[z]; z++; }
+    wt[z] = 0;
+    q += z;
+    if (!strcmp(wt, token)) return 1;
+  }
+  return 0;
+}
+
+// Quando dois titulos ja foram reconhecidos, so o restante da frase pode
+// representar um terceiro pedido. Buscar a frase inteira faria conectivos e
+// palavras dos proprios titulos competirem com o titulo abreviado.
+static int montarBuscaComplementar(const char *normConsulta, const SenseTitulo *titulos,
+                                   int nTitulos, char *out, size_t cap) {
   char consultaCan[SENSE_FRASE_MAX];
+  size_t wout = 0;
+  if (!out || !cap) return 0;
+  out[0] = 0;
+  if (!normConsulta) return 0;
   canonFraseBusca(normConsulta, consultaCan, sizeof consultaCan);
   const char *p = consultaCan;
   while (*p) {
@@ -949,24 +975,16 @@ static int haTokenForaDosTitulos(const char *normConsulta, const SenseTitulo *ti
     if (!tokenRelevante(w) || !strcmp(w, "contra") || !strcmp(w, "versus") || !strcmp(w, "vs")) continue;
     int noTitulo = 0;
     for (int i = 0; i < nTitulos; i++) {
-      char nt[180], nc[180];
-      dobrarAscii(titulos[i].titulo, nt, sizeof nt);
-      canonFraseBusca(nt, nc, sizeof nc);
-      const char *q = nc;
-      while (*q && !noTitulo) {
-        while (*q && !isalnum((unsigned char)*q)) q++;
-        size_t z = 0;
-        char wt[32];
-        while (q[z] && isalnum((unsigned char)q[z]) && z + 1 < sizeof wt) { wt[z] = q[z]; z++; }
-        wt[z] = 0;
-        q += z;
-        if (!strcmp(wt, w)) noTitulo = 1;
-      }
-      if (noTitulo) break;
+      if (tituloTemTokenExato(&titulos[i], w)) { noTitulo = 1; break; }
     }
-    if (!noTitulo) return 1;
+    if (noTitulo) continue;
+    size_t nw = strlen(w);
+    if (wout + nw + 2 >= cap) break;
+    if (wout) out[wout++] = ' ';
+    memcpy(out + wout, w, nw + 1);
+    wout += nw;
   }
-  return 0;
+  return wout > 0;
 }
 
 static void registrarContextoTitulos(const SenseResposta *r) {
@@ -2284,8 +2302,19 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     bc->nTitulos = 0;
     for (int i = 0; i < nExatos && bc->nTitulos < 3; i++)
       bc->titulos[bc->nTitulos++] = exatos[i];
-    if (nExatos < 2 || (nExatos < 3 && haTokenForaDosTitulos(norm, exatos, nExatos)))
-      nAchados = buscarNoCatalogo(limpa, 3, soFilme, soSerie, 0, 1, achados);
+    if (nExatos < 3) {
+      char complemento[96];
+      const char *consultaBusca = limpa;
+      int buscarComplemento = 1;
+      int permitirFallback = 1;
+      if (nExatos > 0) {
+        buscarComplemento = montarBuscaComplementar(norm, exatos, nExatos, complemento, sizeof complemento);
+        consultaBusca = complemento;
+        permitirFallback = 0;
+      }
+      if (buscarComplemento)
+        nAchados = buscarNoCatalogo(consultaBusca, 3, soFilme, soSerie, 0, permitirFallback, achados);
+    }
     for (int i = 0; i < nAchados && bc->nTitulos < 3; i++) {
       if (!tituloSenseRepetido(bc->titulos, bc->nTitulos, &achados[i], norm))
         bc->titulos[bc->nTitulos++] = achados[i];
