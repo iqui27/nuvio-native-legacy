@@ -1542,6 +1542,43 @@ static void pinExatoPrevaleceSobreFallbackDeTitulo(void) {
   verificarTexto("colfixada.txt", "\t#cf2\nkit_0_0\tAccount Favorites\n");
 }
 
+static void falhaDeImportacaoNaoMovePinSalvo(void) {
+  const char *pinAntigo = "colpin_kit_77_0";
+  const char *pinNovo = "colpin_kit_0_0";
+  const char *substituto = "[" GRUPO("novo", "Novo", PASTA("renomeada", "Account Favorites", "5")) "]";
+  const char *preferencias = "hero colpin_kit_77_0\n"
+      "linha colpin_kit_77_0\t1\t3\t2\t0\tAccount Favorites\n";
+  col_esquecer_perfil();
+  assert(dados_gravar(arquivo, "[{")); // old kit is unreadable
+  assert(dados_gravar("colfixada.txt", "kit_77_0\tAccount Favorites\n"));
+  assert(dados_gravar("fileirasui-p1.txt", preferencias));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_77_0\n"));
+  recarregarPerfil();
+  homekit_iniciar();
+  assert(cf_n() == 1 && cf_precisa_migrar());
+  assert(colfileiras_receber("{\"collections\":[]}") == 0);
+
+  char temporario[600];
+  assert(dados_caminho(temporario, sizeof temporario, "kit-home-p1.json.tmp"));
+  assert(mkdir(temporario, 0700) == 0);
+  assert(homekit_aplicar_json(substituto) == HK_ERR_SALVAR);
+  assert(rmdir(temporario) == 0);
+
+  // A failed kit commit must leave the saved identity and its preferences
+  // untouched so the same recovery can be retried.
+  assert(cf_n() == 1 && cf_precisa_migrar() && !cf_pasta(0));
+  assert(!homekit_tem());
+  verificarTexto(arquivo, "[{");
+  verificarTexto("colfixada.txt", "kit_77_0\tAccount Favorites\n");
+  verificarTexto("fileirasui-p1.txt", preferencias);
+  verificarTexto("ocultavistos.txt", "colpin_kit_77_0\n");
+
+  assert(homekit_aplicar_json(substituto) == HK_OK);
+  assert(cf_n() == 1 && cf_fixada("kit_0_0") && !cf_fixada("kit_77_0"));
+  assert(!strcmp(fil_hero_fonte(), pinNovo));
+  assert(fil_tipo(pinNovo) == FIL_TIPO_COLECAO && ov_ativa(pinNovo) && !ov_ativa(pinAntigo));
+}
+
 static void preservarPinContaAposPodaAddon(void) {
   static const char contaAddon[] =
       "{\"collections\":[{\"id\":\"conta\",\"title\":\"Conta\",\"folders\":["
@@ -2190,6 +2227,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "remover-pin-orfao-sync-fresco")) removerPinOrfaoAposSyncFresco();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pin-kit-renomeado-corrompido")) preservarPinKitRenomeadoAposCorrupcao();
   else if (argc == 2 && !strcmp(argv[1], "pin-exato-prevalece-fallback-titulo")) pinExatoPrevaleceSobreFallbackDeTitulo();
+  else if (argc == 2 && !strcmp(argv[1], "falha-importacao-nao-move-pin")) falhaDeImportacaoNaoMovePinSalvo();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pin-conta-apos-poda-addon")) preservarPinContaAposPodaAddon();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pins-rollback-sobrepostos")) preservarPinsComChavesDeRollbackSobrepostas();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();

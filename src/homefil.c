@@ -584,13 +584,14 @@ typedef struct {
   OvEstado vistos;
   char antes[CF_MAX][CF_CHAVE_MIGRACAO];
   char depois[CF_MAX][CF_CHAVE_MIGRACAO];
+  const DadosGravacao *adicional;
   int n, vistosMudaram;
 } CfMigracao;
 
 static int cfPersistirMigracao(void *contexto, const DadosGravacao *fileiras) {
   CfMigracao *m = contexto;
   char nome[64], buf[CF_TXT_MAX], nomeOv[64], bufOv[OV_TXT_MAX];
-  DadosGravacao gravacoes[3];
+  DadosGravacao gravacoes[4];
   int n = 0;
   if (fileiras) gravacoes[n++] = *fileiras;
   cfNome(nome, sizeof nome, cfPerfil);
@@ -601,13 +602,15 @@ static int cfPersistirMigracao(void *contexto, const DadosGravacao *fileiras) {
     ovSerializar(&m->vistos, bufOv, sizeof bufOv);
     gravacoes[n++] = (DadosGravacao){ nomeOv, bufOv };
   }
+  if (m->adicional) gravacoes[n++] = *m->adicional;
   return dados_gravar_lote(gravacoes, n);
 }
 
 // Colecoes -> fileiras -> fixacoes -> dados. nPastasKit < 0 e leitura
 // passiva; a reconciliacao recebe as pastas do JSON anterior em disco.
 static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit,
-                            int kitIlegivel, int forcarVersao2, const char *kitDesfixado) {
+                            int kitIlegivel, int forcarVersao2, const char *kitDesfixado,
+                            const DadosGravacao *adicional) {
   if (fil_perfil_trancado && !fil_perfil_trancado(p)) return 0;
   CfEstado estado;
   cfSalvarEstado(&estado);
@@ -663,6 +666,7 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
     cfRestaurarEstado(&estado);
     return 0;
   }
+  m->adicional = adicional;
   const char *antes[CF_MAX], *depois[CF_MAX];
   int ok = 0;
   for (int j = 0; j < nLegadas; j++) {
@@ -772,12 +776,13 @@ fim:
   return ok;
 }
 
-int cf_migrar_legado_no_lote(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit, int kitIlegivel) {
-  return cfMigrarTrancado(p, temKitDisco, pastasKit, nPastasKit, kitIlegivel, 1, NULL);
+int cf_migrar_legado_no_lote(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit,
+                             int kitIlegivel, const DadosGravacao *adicional) {
+  return cfMigrarTrancado(p, temKitDisco, pastasKit, nPastasKit, kitIlegivel, 1, NULL, adicional);
 }
 
 static int cfMigrarPassivo(void *contexto) {
-  return cfMigrarTrancado(perfis_ativo(), *(const int *)contexto, NULL, -1, 0, 0, NULL);
+  return cfMigrarTrancado(perfis_ativo(), *(const int *)contexto, NULL, -1, 0, 0, NULL, NULL);
 }
 
 static int cfMigrarComFileiras(void *contexto) {
@@ -839,7 +844,7 @@ static int cfAlternarTrancado(void *contexto) {
   if ((fil_perfil_trancado && !fil_perfil_trancado(p)) || !cfCarregar(p)) return 0;
   if (cfTemLegado()) {
     if (!cfMigrarTrancado(p, -1, NULL, -1, 0, 1,
-                          cf_pasta_de_kit(pasta) ? pasta->id : NULL)) goto falha;
+                          cf_pasta_de_kit(pasta) ? pasta->id : NULL, NULL)) goto falha;
     cfSalvarEstado(&antes);
   }
   if (cf_pasta_de_kit(pasta)) {

@@ -289,7 +289,8 @@ static int reconciliarLote(void *contexto) {
   int nPastasAnterior = kitLegivel ? kitLeitura.nPastas : (corrompido && novo ? novo->nPastas : 0);
   free(json);
   if (gravacoes->perfil != perfis_ativo() ||
-      !cf_migrar_legado_no_lote(gravacoes->perfil, tinhaKitDisco, pastasAnterior, nPastasAnterior, corrompido)) return 0;
+      !cf_migrar_legado_no_lote(gravacoes->perfil, tinhaKitDisco, pastasAnterior,
+                                nPastasAnterior, corrompido, gravacoes->kit)) return 0;
   const char *grupoAntes[HK_GRUPOS_MAX], *grupoDepois[HK_GRUPOS_MAX];
   const char *pastaAntes[HK_PASTAS_MAX], *pastaDepois[HK_PASTAS_MAX];
   int grupos = 0, pastas = 0;
