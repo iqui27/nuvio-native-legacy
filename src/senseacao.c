@@ -1971,7 +1971,7 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     return;
   }
 
-  soFilme = temSubstr(norm, "filme") || temSubstr(norm, "movie") || temSubstr(norm, "film") || temSubstr(norm, "film");
+  soFilme = temSubstr(norm, "film") || temSubstr(norm, "movie");
   soSerie = temSubstr(norm, "serie") || temSubstr(norm, "temporada") || temSubstr(norm, "episodio") ||
             temSubstr(norm, "serial") || temSubstr(norm, "seriya");
   soCurto = temSubstr(norm, "curto") || temSubstr(norm, "rapido") || temSubstr(norm, "90 min") || temSubstr(norm, "hoje") ||
