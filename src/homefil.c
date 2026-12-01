@@ -328,8 +328,8 @@ int cf_lote_executar(int (*fn)(void *), void *contexto) {
 static int idSinteticoKit(const char *id);
 
 int cf_reconciliar_kit(const char *const *antes, const char *const *depois, int n,
-                       const ColFolder *pastas, int nPastas, int removendo,
-                       DadosPersistir persistir, void *contexto) {
+                       const ColFolder *pastas, int nPastas, CfEstadoKit estadoAnterior,
+                       int removendo, DadosPersistir persistir, void *contexto) {
   static const char prefixo[] = "kit_";
   if (cfVersao == 1) return 0;
   CfEstado estado;
@@ -338,20 +338,25 @@ int cf_reconciliar_kit(const char *const *antes, const char *const *depois, int 
   int mudou = 0, w = 0;
   for (int i = 0; i < cfN; i++) {
     CfFixa *fixa = &cfFixas[i];
-    if (fixa->legado && idSinteticoKit(fixa->id)) {
+    if (fixa->legado && idSinteticoKit(fixa->id) &&
+        (estadoAnterior == CF_KIT_LEGIVEL || fixa->destinoKit[0])) {
       const char *origem = fixa->destinoKit[0] ? fixa->destinoKit : fixa->id;
       const char *par = NULL;
       int achou = 0;
       for (int p = 0; p < nPastas; p++) {
         if (strcmp(origem, pastas[p].id)) continue;
-        if (!fixa->destinoKit[0] && fixa->titulo[0] && strcmp(fixa->titulo, pastas[p].title)) break;
+        if ((!fixa->destinoKit[0] || estadoAnterior != CF_KIT_LEGIVEL) &&
+            fixa->titulo[0] && strcmp(fixa->titulo, pastas[p].title)) break;
+        if (estadoAnterior == CF_KIT_ILEGIVEL && !fixa->titulo[0]) break;
         achou = 1;
         for (int j = 0; j < n; j++) if (!strcmp(origem + plen, antes[j])) { par = depois[j]; break; }
         break;
       }
       char destino[sizeof fixa->destinoKit] = "-";
       if (par) snprintf(destino, sizeof destino, "%s%s", prefixo, par);
-      if ((achou || fixa->destinoKit[0]) && strcmp(fixa->destinoKit, destino)) {
+      // Reimportar a mesma pasta nao muda a resolucao dos pinos sem empate.
+      if ((fixa->destinoKit[0] || (achou && strcmp(origem, destino))) &&
+          strcmp(fixa->destinoKit, destino)) {
         snprintf(fixa->destinoKit, sizeof fixa->destinoKit, "%s", destino);
         mudou = 1;
       }
@@ -552,7 +557,7 @@ static int cfClassificarNoKitAnterior(const CfFixa *fixa, int p, CfEstadoKit est
   if (temDestino && !contaPronta) return 0;
   // As pastas publicadas podem pertencer a um kit anterior ao JSON em disco.
   pKit = NULL;
-  if (temDestino) pKit = estadoKit == CF_KIT_LEGIVEL ? cfKitPorDestino(fixa, pastas, n) : NULL;
+  if (temDestino) pKit = cfKitPorDestino(fixa, pastas, n);
   else for (int i = 0; i < n; i++)
     if (!strcmp(pastas[i].id, fixa->id)) { pKit = &pastas[i]; break; }
   // Um kit novo nao prova o conteudo do arquivo ilegivel. So recupera um

@@ -256,6 +256,7 @@ typedef struct {
   FilRemapeamento pastas;
   const ColFolder *pastasAnterior;
   int nPastasAnterior;
+  CfEstadoKit estadoAnterior;
   const DadosGravacao *kit, *fileiras;
 } HkGravacoes;
 
@@ -273,7 +274,8 @@ static int reconciliarFixadas(void *contexto, const DadosGravacao *fileiras) {
   HkGravacoes *h = contexto;
   h->fileiras = fileiras;
   return cf_reconciliar_kit(h->pastas.antes, h->pastas.depois, h->pastas.n,
-                            h->pastasAnterior, h->nPastasAnterior, !h->novo, gravarLote, h);
+                            h->pastasAnterior, h->nPastasAnterior, h->estadoAnterior,
+                            !h->novo, gravarLote, h);
 }
 
 static int reconciliarLote(void *contexto) {
@@ -285,7 +287,7 @@ static int reconciliarLote(void *contexto) {
   if (estadoLeitura == DADOS_LER_ERRO) return 0;
   int mesmoKit = fil_kit_corresponde(gravacoes->perfil, json, tam);
   int kitLegivel = json && !(mesmoKit && kitCorrompido) && lerKit(json, tam, &kitLeitura);
-  int estadoAnterior = !json ? CF_KIT_AUSENTE : kitLegivel ? CF_KIT_LEGIVEL : CF_KIT_ILEGIVEL;
+  CfEstadoKit estadoAnterior = !json ? CF_KIT_AUSENTE : kitLegivel ? CF_KIT_LEGIVEL : CF_KIT_ILEGIVEL;
   int recuperar = novo && estadoAnterior == CF_KIT_ILEGIVEL;
   const ColFolder *pastasAnterior = kitLegivel ? kitLeitura.pastas : (recuperar ? novo->pastas : NULL);
   int nPastasAnterior = kitLegivel ? kitLeitura.nPastas : (recuperar ? novo->nPastas : 0);
@@ -334,8 +336,9 @@ static int reconciliarLote(void *contexto) {
     { CF_PREFIXO "kit_", pastaAntes, pastaDepois, pastas }
   };
   gravacoes->pastas = mapas[1];
-  gravacoes->pastasAnterior = kitLegivel ? pastasAnterior : NULL;
-  gravacoes->nPastasAnterior = kitLegivel ? nPastasAnterior : 0;
+  gravacoes->pastasAnterior = pastasAnterior;
+  gravacoes->nPastasAnterior = nPastasAnterior;
+  gravacoes->estadoAnterior = estadoAnterior;
   return fil_reconciliar_prefixos(mapas, 2, mesmoKit, !novo, reconciliarFixadas, gravacoes);
 }
 

@@ -1237,9 +1237,11 @@ static void removerKitOfflinePreservaEmpate(void) {
   assert(ov_ativa(conta) && !ov_ativa(pendente));
 }
 
-static void trocarKitOfflineSegueDestino(void) {
+static void trocarKitOfflineSegueDestino(int recuperar) {
   const char *cache = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Uma", "2")) "]";
-  const char *fresca = "[" GRUPO("conta", "Conta", PASTA("c1", "Outra conta", "3")) "]";
+  const char *fresca = recuperar
+      ? "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Outra conta", "3")) "]"
+      : "[" GRUPO("conta", "Conta", PASTA("c1", "Outra conta", "3")) "]";
   const char trocado[] =
       "[{\"title\":\"Beta\",\"folders\":[{\"title\":\"Outra\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":5}]}]},"
       "{\"title\":\"Alfa\",\"folders\":[{\"title\":\"Uma\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]";
@@ -1257,11 +1259,30 @@ static void trocarKitOfflineSegueDestino(void) {
   assert(ov_ativa("colpin_legado:kit_0_0") && !strcmp(fil_hero_fonte(), "colpin_legado:kit_0_0"));
   recarregarPerfil();
   assert(cf_precisa_migrar());
+  if (recuperar) {
+    assert(dados_gravar(arquivo, "[{"));
+    recarregarPerfil();
+    assert(!homekit_tem());
+  }
   assert(colfileiras_receber(fresca) == 1);
+  if (recuperar) {
+    assert(cf_precisa_migrar());
+    assert(homekit_aplicar_json(trocado) == HK_OK);
+  }
   verificarTexto("colfixada.txt", "#cf2\nkit_1_1\tUma\n");
   assert(!cf_precisa_migrar() && cf_fixada("kit_1_1") && !cf_fixada("kit_0_0"));
   assert(!strcmp(fil_hero_fonte(), "colpin_kit_1_1") && ov_ativa("colpin_kit_1_1"));
   assert(!ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_legado:kit_0_0"));
+}
+
+static void reimportarKitMantemFixacaoOffline(void) {
+  assert(dados_gravar(arquivo, kitLegado));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\n"));
+  recarregarPerfil();
+  assert(homekit_tem() && cf_precisa_migrar() && cf_fixada("kit_0_0"));
+  assert(homekit_aplicar_json(kitLegado) == HK_OK);
+  recarregarPerfil();
+  assert(homekit_tem() && cf_fixada("kit_0_0"));
 }
 
 static void refixarKitLegadoPreservaFileira(void) {
@@ -2049,7 +2070,9 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "remover-kit-preserva-fileira-legada")) removerKitPreservaFileiraLegada();
   else if (argc == 2 && !strcmp(argv[1], "refixar-kit-legado-preserva-fileira")) refixarKitLegadoPreservaFileira();
   else if (argc == 2 && !strcmp(argv[1], "remover-kit-offline-preserva-empate")) removerKitOfflinePreservaEmpate();
-  else if (argc == 2 && !strcmp(argv[1], "trocar-kit-offline-segue-destino")) trocarKitOfflineSegueDestino();
+  else if (argc == 2 && !strcmp(argv[1], "trocar-kit-offline-segue-destino")) trocarKitOfflineSegueDestino(0);
+  else if (argc == 2 && !strcmp(argv[1], "recuperar-kit-offline-segue-destino")) trocarKitOfflineSegueDestino(1);
+  else if (argc == 2 && !strcmp(argv[1], "reimportar-kit-mantem-fixacao-offline")) reimportarKitMantemFixacaoOffline();
   else if (argc == 2 && !strcmp(argv[1], "fixar-kit-com-legado-pendente-isola-fileiras")) fixarKitComLegadoPendenteIsolaFileiras();
   else if (argc == 2 && !strcmp(argv[1], "migrar-arranque-conta")) migrarArranqueConta();
   else if (argc == 2 && !strcmp(argv[1], "cache-nao-decide-origem")) cacheColecoesNaoDecideOrigem();
