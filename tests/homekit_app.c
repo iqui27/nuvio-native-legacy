@@ -1237,14 +1237,16 @@ static void removerKitOfflinePreservaEmpate(void) {
   assert(ov_ativa(conta) && !ov_ativa(pendente));
 }
 
-static void trocarKitOfflineSegueDestino(int recuperar) {
+static void trocarKitOfflineSegueDestino(int recuperar, int renomear) {
   const char *cache = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Uma", "2")) "]";
   const char *fresca = recuperar
       ? "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Outra conta", "3")) "]"
       : "[" GRUPO("conta", "Conta", PASTA("c1", "Outra conta", "3")) "]";
-  const char trocado[] =
+  const char *titulo = renomear ? "Renomeada" : "Uma";
+  char trocado[512];
+  snprintf(trocado, sizeof trocado,
       "[{\"title\":\"Beta\",\"folders\":[{\"title\":\"Outra\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":5}]}]},"
-      "{\"title\":\"Alfa\",\"folders\":[{\"title\":\"Uma\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]";
+      "{\"title\":\"Alfa\",\"folders\":[{\"title\":\"%s\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]", titulo);
   assert(dados_gravar(arquivo, kitLegado));
   assert(dados_gravar("colfixada.txt", "kit_0_0\tUma\n"));
   assert(dados_gravar("ocultavistos.txt", "colpin_kit_0_0\n"));
@@ -1254,6 +1256,13 @@ static void trocarKitOfflineSegueDestino(int recuperar) {
   assert(colfileiras_receber_cache(cache) == 1);
   recarregarPerfil();
   assert(homekit_tem() && cf_precisa_migrar());
+  if (renomear) {
+    const char renomeado[] =
+        "[{\"title\":\"Alfa\",\"folders\":[{\"title\":\"Renomeada\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]";
+    assert(homekit_aplicar_json(renomeado) == HK_OK);
+    assert(cf_precisa_migrar());
+    recarregarPerfil();
+  }
   assert(homekit_aplicar_json(trocado) == HK_OK);
   assert(cf_precisa_migrar());
   assert(ov_ativa("colpin_legado:kit_0_0") && !strcmp(fil_hero_fonte(), "colpin_legado:kit_0_0"));
@@ -1269,7 +1278,7 @@ static void trocarKitOfflineSegueDestino(int recuperar) {
     assert(cf_precisa_migrar());
     assert(homekit_aplicar_json(trocado) == HK_OK);
   }
-  verificarTexto("colfixada.txt", "#cf2\nkit_1_1\tUma\n");
+  verificarTexto("colfixada.txt", renomear ? "#cf2\nkit_1_1\tRenomeada\n" : "#cf2\nkit_1_1\tUma\n");
   assert(!cf_precisa_migrar() && cf_fixada("kit_1_1") && !cf_fixada("kit_0_0"));
   assert(!strcmp(fil_hero_fonte(), "colpin_kit_1_1") && ov_ativa("colpin_kit_1_1"));
   assert(!ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_legado:kit_0_0"));
@@ -2070,8 +2079,10 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "remover-kit-preserva-fileira-legada")) removerKitPreservaFileiraLegada();
   else if (argc == 2 && !strcmp(argv[1], "refixar-kit-legado-preserva-fileira")) refixarKitLegadoPreservaFileira();
   else if (argc == 2 && !strcmp(argv[1], "remover-kit-offline-preserva-empate")) removerKitOfflinePreservaEmpate();
-  else if (argc == 2 && !strcmp(argv[1], "trocar-kit-offline-segue-destino")) trocarKitOfflineSegueDestino(0);
-  else if (argc == 2 && !strcmp(argv[1], "recuperar-kit-offline-segue-destino")) trocarKitOfflineSegueDestino(1);
+  else if (argc == 2 && !strcmp(argv[1], "trocar-kit-offline-segue-destino")) trocarKitOfflineSegueDestino(0, 0);
+  else if (argc == 2 && !strcmp(argv[1], "recuperar-kit-offline-segue-destino")) trocarKitOfflineSegueDestino(1, 0);
+  else if (argc == 2 && !strcmp(argv[1], "renomear-e-trocar-kit-offline")) trocarKitOfflineSegueDestino(0, 1);
+  else if (argc == 2 && !strcmp(argv[1], "renomear-e-recuperar-kit-offline")) trocarKitOfflineSegueDestino(1, 1);
   else if (argc == 2 && !strcmp(argv[1], "reimportar-kit-mantem-fixacao-offline")) reimportarKitMantemFixacaoOffline();
   else if (argc == 2 && !strcmp(argv[1], "fixar-kit-com-legado-pendente-isola-fileiras")) fixarKitComLegadoPendenteIsolaFileiras();
   else if (argc == 2 && !strcmp(argv[1], "migrar-arranque-conta")) migrarArranqueConta();

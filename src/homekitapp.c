@@ -254,6 +254,7 @@ typedef struct {
   const HkKit *novo;
   int perfil;
   FilRemapeamento pastas;
+  const char *const *titulosDepois;
   const ColFolder *pastasAnterior;
   int nPastasAnterior;
   CfEstadoKit estadoAnterior;
@@ -273,7 +274,7 @@ static int gravarLote(void *contexto, const DadosGravacao *fixadas) {
 static int reconciliarFixadas(void *contexto, const DadosGravacao *fileiras) {
   HkGravacoes *h = contexto;
   h->fileiras = fileiras;
-  return cf_reconciliar_kit(h->pastas.antes, h->pastas.depois, h->pastas.n,
+  return cf_reconciliar_kit(h->pastas.antes, h->pastas.depois, h->titulosDepois, h->pastas.n,
                             h->pastasAnterior, h->nPastasAnterior, h->estadoAnterior,
                             !h->novo, gravarLote, h);
 }
@@ -295,7 +296,7 @@ static int reconciliarLote(void *contexto) {
   if (gravacoes->perfil != perfis_ativo() ||
       !cf_migrar_legado_no_lote(gravacoes->perfil, estadoAnterior, pastasAnterior, nPastasAnterior)) return 0;
   const char *grupoAntes[HK_GRUPOS_MAX], *grupoDepois[HK_GRUPOS_MAX];
-  const char *pastaAntes[HK_PASTAS_MAX], *pastaDepois[HK_PASTAS_MAX];
+  const char *pastaAntes[HK_PASTAS_MAX], *pastaDepois[HK_PASTAS_MAX], *titulosDepois[HK_PASTAS_MAX];
   int grupos = 0, pastas = 0;
   if (novo && kitLegivel) {
     const HkKit *anterior = &kitLeitura;
@@ -316,6 +317,7 @@ static int reconciliarLote(void *contexto) {
       parearLinhas(pa, a->nPastas, pb, b->nPastas, paresPastas);
       for (int p = 0; p < a->nPastas; p++) if (paresPastas[p] >= 0) {
         pastaAntes[pastas] = pa[p].chave;
+        titulosDepois[pastas] = pb[paresPastas[p]].titulo;
         pastaDepois[pastas++] = pb[paresPastas[p]].chave;
       }
     }
@@ -327,6 +329,7 @@ static int reconciliarLote(void *contexto) {
       grupos++;
     }
     for (int i = 0; i < novo->nPastas; i++) {
+      titulosDepois[pastas] = novo->pastas[i].title;
       pastaAntes[pastas] = pastaDepois[pastas] = novo->pastas[i].id + sizeof "kit_" - 1;
       pastas++;
     }
@@ -336,6 +339,7 @@ static int reconciliarLote(void *contexto) {
     { CF_PREFIXO "kit_", pastaAntes, pastaDepois, pastas }
   };
   gravacoes->pastas = mapas[1];
+  gravacoes->titulosDepois = titulosDepois;
   gravacoes->pastasAnterior = pastasAnterior;
   gravacoes->nPastasAnterior = nPastasAnterior;
   gravacoes->estadoAnterior = estadoAnterior;
