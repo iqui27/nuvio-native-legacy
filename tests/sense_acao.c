@@ -433,6 +433,25 @@ int main(void) {
   assert(!strcmp(r.intencao, "comparar"));
   assert(r.nBlocos == 1 && r.blocos[0].tipo == SENSE_B_COMPARAR && r.blocos[0].nTitulos >= 2);
 
+  // Dois titulos longos e acentuados do catalogo offline nao podem virar
+  // sugestoes genericas de fallback na comparacao.
+  mockCatN = 6;
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9000001");
+  snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "movie");
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "O Último Guardião: A Noite Eterna");
+  snprintf(mockCat[4].genero, sizeof mockCat[4].genero, "Ação");
+  mockCat[4].nota = 81;
+  snprintf(mockCat[5].imdb, sizeof mockCat[5].imdb, "tt9000002");
+  snprintf(mockCat[5].tipo, sizeof mockCat[5].tipo, "movie");
+  snprintf(mockCat[5].titulo, sizeof mockCat[5].titulo, "A Incrível Jornada do Coração Partido");
+  snprintf(mockCat[5].genero, sizeof mockCat[5].genero, "Drama");
+  mockCat[5].nota = 83;
+  senseacao_resolver_local("Comparar O Último Guardião A Noite Eterna e A Incrível Jornada do Coração Partido", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt9000001"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9000002"));
+  popularCatalogo();
+
   senseacao_resolver_local("Meu vídeo está travando", &r);
   assert(!strcmp(r.intencao, "diagnosticar"));
   assert(r.blocos[0].tipo == SENSE_B_ACAO && r.blocos[0].acaoTipo == SENSE_AC_DIAGNOSTICAR);

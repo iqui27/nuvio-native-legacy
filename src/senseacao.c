@@ -800,6 +800,94 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
   return got;
 }
 
+static void canonFraseBusca(const char *in, char *out, size_t cap) {
+  size_t w = 0;
+  int esp = 1;
+  if (!out || !cap) return;
+  if (!in) { out[0] = 0; return; }
+  for (size_t i = 0; in[i] && w + 1 < cap; i++) {
+    unsigned char c = (unsigned char)in[i];
+    if (isalnum(c)) {
+      out[w++] = (char)c;
+      esp = 0;
+    } else if (!esp && w + 1 < cap) {
+      out[w++] = ' ';
+      esp = 1;
+    }
+  }
+  while (w > 0 && out[w - 1] == ' ') w--;
+  out[w] = 0;
+}
+
+static int tituloMencionadoNaFrase(const char *norm, const char *tituloNorm) {
+  size_t n;
+  const char *p;
+  if (!norm || !tituloNorm || !tituloNorm[0]) return 0;
+  n = strlen(tituloNorm);
+  p = strstr(norm, tituloNorm);
+  while (p) {
+    int antesOk = (p == norm) || !isalnum((unsigned char)p[-1]);
+    int depoisOk = !p[n] || !isalnum((unsigned char)p[n]);
+    if (antesOk && depoisOk) return (int)(p - norm) + 1;
+    p = strstr(p + 1, tituloNorm);
+  }
+  return 0;
+}
+
+// Comparacao e o caso em que a frase traz dois titulos completos. A busca por
+// tokens perde o segundo titulo longo (o limite de dez tokens e consumido pelo
+// primeiro) e pode responder com o fallback generico mesmo quando os dois estao
+// no catalogo offline; primeiro procure os titulos como frase exata.
+static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
+                                    int soTipoFilme, int soTipoSerie,
+                                    SenseTitulo *out) {
+  int totalCat, got = 0;
+  long posicoes[SENSE_TITULOS_MAX];
+  int indices[SENSE_TITULOS_MAX];
+  if (!normConsulta || !cat_n || !cat_item || !out || maxTitulos < 1) return 0;
+  if (maxTitulos > SENSE_TITULOS_MAX) maxTitulos = SENSE_TITULOS_MAX;
+  char consultaCan[SENSE_FRASE_MAX];
+  canonFraseBusca(normConsulta, consultaCan, sizeof consultaCan);
+  totalCat = cat_n();
+  for (int i = 0; i < totalCat; i++) {
+    const CatItem *ci = cat_item(i);
+    char nt[180], ntCan[180];
+    int pos, dup = 0;
+    if (!itemSeguroParaPerfil(ci)) continue;
+    if (soTipoFilme && strcmp(ci->tipo, "movie") != 0) continue;
+    if (soTipoSerie && strcmp(ci->tipo, "series") != 0) continue;
+    dobrarAscii(ci->titulo, nt, sizeof nt);
+    canonFraseBusca(nt, ntCan, sizeof ntCan);
+    pos = tituloMencionadoNaFrase(consultaCan, ntCan);
+    if (!pos) continue;
+    for (int k = 0; k < got; k++) {
+      const CatItem *prev = cat_item(indices[k]);
+      if (prev && !strcmp(prev->imdb, ci->imdb)) { dup = 1; break; }
+    }
+    if (dup) continue;
+    int at;
+    if (got < maxTitulos) {
+      at = got++;
+    } else {
+      if (pos >= posicoes[got - 1]) continue;
+      at = got - 1;
+    }
+    while (at > 0 && posicoes[at - 1] > pos) {
+      posicoes[at] = posicoes[at - 1];
+      indices[at] = indices[at - 1];
+      at--;
+    }
+    posicoes[at] = pos;
+    indices[at] = i;
+  }
+  if (got > maxTitulos) got = maxTitulos;
+  for (int i = 0; i < got; i++) {
+    const CatItem *ci = cat_item(indices[i]);
+    preencherSenseTituloDeCat(indices[i], ci, ci->genero, &out[i]);
+  }
+  return got;
+}
+
 static void registrarContextoTitulos(const SenseResposta *r) {
   SenseTitulo buf[SENSE_TITULOS_MAX];
   int nb = 0;
@@ -2109,7 +2197,9 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     SenseBloco *bc = &out->blocos[out->nBlocos++];
     bc->tipo = SENSE_B_COMPARAR;
     copiarTxt(bc->cabecalho, sizeof bc->cabecalho, txtLoc("Comparar opções"));
-    bc->nTitulos = buscarNoCatalogo(limpa, 3, soFilme, soSerie, 0, 1, bc->titulos);
+    bc->nTitulos = buscarTitulosMencionados(norm, 3, soFilme, soSerie, bc->titulos);
+    if (bc->nTitulos < 2)
+      bc->nTitulos = buscarNoCatalogo(limpa, 3, soFilme, soSerie, 0, 1, bc->titulos);
     if (bc->nTitulos < 2 && nLastTitulos >= 2) {
       bc->nTitulos = 0;
       for (int i = 0; i < nLastTitulos && i < 3; i++)
