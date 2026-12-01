@@ -442,6 +442,12 @@ int main(void) {
   assert(r.blocos[0].tipo == SENSE_B_ACAO && r.blocos[0].acaoTipo == SENSE_AC_ABRIR_TELA);
   assert(!strcmp(r.blocos[0].acaoAlvo, "central"));
 
+  // Fallback offline entende pedidos de catalogo em alemao e russo.
+  senseacao_resolver_local("Kurze Science Fiction Filme", &r);
+  assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos >= 2);
+  senseacao_resolver_local("короткий фантастика фильм", &r);
+  assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos >= 2);
+
   puts("  local intents (Q&A, movie, search, compare, diag, open): ok");
 
   // 2. Criar lista com acento preservado + contexto + Undo

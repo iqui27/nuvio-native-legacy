@@ -471,6 +471,28 @@ static void dobrarAsciiMapa(const char *in, char *out, size_t cap, uint16_t *ori
       else if (d == 0x91 || d == 0xB1) ch = 'n';
       if (origOff) origOff[w] = (uint16_t)startI;
       out[w++] = (char)ch;
+    } else if ((c == 0xD0 || c == 0xD1) && s[i]) {
+      // Cirilico -> ASCII para o fallback offline continuar entendendo pedidos
+      // de catalogo em russo sem rede nem modelo. Apos ASCII, os aliases abaixo
+      // cruzam com os generos PT/EN gravados no catalogo.
+      static const char *const RU[64] = {
+        "a","b","v","g","d","e","zh","z","i","i","k","l","m","n","o","p",
+        "r","s","t","u","f","kh","ts","ch","sh","shch","","y","","e","yu","ya",
+        "a","b","v","g","d","e","zh","z","i","i","k","l","m","n","o","p",
+        "r","s","t","u","f","kh","ts","ch","sh","shch","","y","","e","yu","ya"
+      };
+      unsigned char d = s[i++];
+      const char *tr = NULL;
+      if (c == 0xD0 && d == 0x81) tr = "yo";
+      else if (c == 0xD1 && d == 0x91) tr = "yo";
+      else if (c == 0xD0 && d >= 0x90 && d <= 0xBF) tr = RU[d - 0x90];
+      else if (c == 0xD0 && d >= 0x80 && d <= 0x8F) tr = RU[48 + d - 0x80];
+      else if (c == 0xD1 && d >= 0x80 && d <= 0x8F) tr = RU[56 + d - 0x80];
+      if (!tr) tr = " ";
+      for (size_t z = 0; tr[z] && w + 1 < cap; z++) {
+        if (origOff) origOff[w] = (uint16_t)startI;
+        out[w++] = tr[z];
+      }
     } else if ((c & 0xE0) == 0xC0 && s[i]) {
       i++;
       if (origOff) origOff[w] = (uint16_t)startI;
@@ -589,16 +611,25 @@ static int tokenRelevante(const char *tok) {
 }
 
 static const char *mapearGeneroAlias(const char *tok) {
-  if (!strcmp(tok, "ficcao") || !strcmp(tok, "scifi") || !strcmp(tok, "cientifica")) return "ficcao";
-  if (!strcmp(tok, "suspense") || !strcmp(tok, "thriller")) return "thriller";
-  if (!strcmp(tok, "acao") || !strcmp(tok, "action")) return "action";
-  if (!strcmp(tok, "comedia") || !strcmp(tok, "comedy") || !strcmp(tok, "engracado")) return "comedia";
-  if (!strcmp(tok, "terror") || !strcmp(tok, "horror") || !strcmp(tok, "medo")) return "terror";
-  if (!strcmp(tok, "animacao") || !strcmp(tok, "anime") || !strcmp(tok, "desenho")) return "anim";
-  if (!strcmp(tok, "romance") || !strcmp(tok, "romantico")) return "romanc";
-  if (!strcmp(tok, "documentario") || !strcmp(tok, "doc")) return "document";
-  if (!strcmp(tok, "fantasia") || !strcmp(tok, "fantasy")) return "fantas";
-  if (!strcmp(tok, "aventura") || !strcmp(tok, "adventure")) return "avent";
+  if (!strcmp(tok, "ficcao") || !strcmp(tok, "scifi") || !strcmp(tok, "cientifica") ||
+      !strcmp(tok, "science") || !strcmp(tok, "fantastika")) return "ficcao";
+  if (!strcmp(tok, "suspense") || !strcmp(tok, "thriller") || !strcmp(tok, "triller")) return "thriller";
+  if (!strcmp(tok, "acao") || !strcmp(tok, "action") || !strcmp(tok, "actionfilm") ||
+      !strcmp(tok, "boevik")) return "action";
+  if (!strcmp(tok, "comedia") || !strcmp(tok, "comedy") || !strcmp(tok, "engracado") ||
+      !strcmp(tok, "komodie") || !strcmp(tok, "komediya")) return "comedia";
+  if (!strcmp(tok, "terror") || !strcmp(tok, "horror") || !strcmp(tok, "medo") ||
+      !strcmp(tok, "uzhasy")) return "terror";
+  if (!strcmp(tok, "animacao") || !strcmp(tok, "anime") || !strcmp(tok, "desenho") ||
+      !strcmp(tok, "zeichentrick") || !strcmp(tok, "multfilm")) return "anim";
+  if (!strcmp(tok, "romance") || !strcmp(tok, "romantico") || !strcmp(tok, "romantik") ||
+      !strcmp(tok, "melodrama")) return "romanc";
+  if (!strcmp(tok, "documentario") || !strcmp(tok, "doc") || !strcmp(tok, "dokumentarfilm") ||
+      !strcmp(tok, "dokumentalny")) return "document";
+  if (!strcmp(tok, "fantasia") || !strcmp(tok, "fantasy") || !strcmp(tok, "fantasie") ||
+      !strcmp(tok, "fentezi")) return "fantas";
+  if (!strcmp(tok, "aventura") || !strcmp(tok, "adventure") || !strcmp(tok, "abenteuer") ||
+      !strcmp(tok, "priklyuchenie")) return "avent";
   return NULL;
 }
 
@@ -1855,9 +1886,11 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     return;
   }
 
-  soFilme = temSubstr(norm, "filme") || temSubstr(norm, "movie");
-  soSerie = temSubstr(norm, "serie") || temSubstr(norm, "temporada") || temSubstr(norm, "episodio");
-  soCurto = temSubstr(norm, "curto") || temSubstr(norm, "rapido") || temSubstr(norm, "90 min") || temSubstr(norm, "hoje");
+  soFilme = temSubstr(norm, "filme") || temSubstr(norm, "movie") || temSubstr(norm, "film") || temSubstr(norm, "film");
+  soSerie = temSubstr(norm, "serie") || temSubstr(norm, "temporada") || temSubstr(norm, "episodio") ||
+            temSubstr(norm, "serial") || temSubstr(norm, "seriya");
+  soCurto = temSubstr(norm, "curto") || temSubstr(norm, "rapido") || temSubstr(norm, "90 min") || temSubstr(norm, "hoje") ||
+            temSubstr(norm, "kurz") || temSubstr(norm, "korotk");
 
   // 1. Classifica intencao com prioridade clara (mutacoes explicitas primeiro)
   ehLista = (temSubstr(norm, "cri") || temSubstr(norm, "nov") || temSubstr(norm, "faz") || temSubstr(norm, "adicion") || temSubstr(norm, "mont")) &&
