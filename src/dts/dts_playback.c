@@ -658,7 +658,12 @@ static void *run(void *user) {
         printf("[dts-rebuffer] event=end ms=%.0f aheadA=%.2f aheadV=%.2f contiguousKiB=%lld reason=%s\n",
           (wall-refill_since)*1000,fed_audio-refill_target,fed_video-refill_target,
           (long long)(b.contiguous_bytes/1024),tv_ready?"tv-full":full_ready?"native-full":"ready");fflush(stdout);
-        refill = 0; refill_full_since = -1; pause_dirty = 1; resetStall(&stall, presented); native_unhealthy = 0;
+        /* Refill ends on the same timeline. Restart the stall timer while
+         * retaining the presentation progress already made in this load. */
+        double progress_start = stall.progress_start;
+        resetStall(&stall, presented);
+        stall.progress_start = progress_start;
+        refill = 0; refill_full_since = -1; pause_dirty = 1; native_unhealthy = 0;
         refill_retried = 0;
         rate = (DtsRate){.start = wall};
       } else if (!pause && wall - refill_since >= 20 && p->external && !refill_retried) {
@@ -671,7 +676,10 @@ static void *run(void *user) {
         refill_retried = 1;
         dts_engine_reconnect(p->engine);
         pthread_mutex_lock(&p->lock);
-        p->target = refill_target; p->seek_dirty = DTS_SEEK_INTERNAL; p->status.net_retries++;
+        if (!p->seek_dirty && !p->audio_dirty) {
+          p->target = refill_target; p->seek_dirty = DTS_SEEK_INTERNAL;
+        }
+        p->status.net_retries++;
         pthread_mutex_unlock(&p->lock);
       } else if (!pause && wall - refill_since >= 20) {
         fail(p, p->dv ? DTS_PLAYBACK_STARVED : "DTS buffer recovery timed out"); break;
@@ -1298,15 +1306,24 @@ void dts_playback_pause(DtsPlayback *p, int paused) {
   }
   pthread_cond_signal(&p->wake); pthread_mutex_unlock(&p->lock);
 }
-void dts_playback_seek(DtsPlayback *p, double seconds) {
+static void requestSeek(DtsPlayback *p, double seconds, int request) {
   if (!p || !isfinite(seconds) || seconds >= 9e9) return;
   pthread_mutex_lock(&p->lock);
-  p->target = seconds < 0 ? 0 : seconds; p->seek_dirty = DTS_SEEK_USER;
+  if (request == DTS_SEEK_INTERNAL && p->seek_dirty == DTS_SEEK_USER) {
+    pthread_mutex_unlock(&p->lock); return;
+  }
+  p->target = seconds < 0 ? 0 : seconds; p->seek_dirty = request;
 #ifdef NV_DTS_WEBOS_RECOVERY
   interruptRefill(p);
 #endif
   p->status.buffer = (DtsBufferInfo){0};p->status.buffered_until = 0;
   pthread_cond_signal(&p->wake); pthread_mutex_unlock(&p->lock);
+}
+void dts_playback_seek(DtsPlayback *p, double seconds) {
+  requestSeek(p, seconds, DTS_SEEK_USER);
+}
+void dts_playback_seek_internal(DtsPlayback *p, double seconds) {
+  requestSeek(p, seconds, DTS_SEEK_INTERNAL);
 }
 void dts_playback_audio(DtsPlayback *p, int stream) {
   if (!p || stream < 0 || p->external) return;

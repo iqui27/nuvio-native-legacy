@@ -314,7 +314,8 @@ int dts_pipeline_feed(DtsPipeline *p,const DtsFrame *f) {
  }
  if(scenario>=NATIVE_STALL && scenario!=SEAMLESS) {
   p->packets++;
-  if(scenario!=NATIVE_NO_CLOCK && !(scenario==NATIVE_RECOVERY_NO_CLOCK && p->generation>1)) {
+  if(!atomic_load(&no_clocks) && scenario!=NATIVE_NO_CLOCK &&
+     !(scenario==NATIVE_RECOVERY_NO_CLOCK && p->generation>1)) {
    int64_t presented=f->pts_ns;
    if(scenario==NATIVE_STALL && p->generation==1) presented=p->packets==1?INT64_C(298000000000):INT64_C(298381000000);
    char clock[96];snprintf(clock,sizeof clock,"{\"currentTime\":{\"currentTime\":%lld}}",(long long)(presented/1000000));
@@ -897,7 +898,8 @@ int main(int argc,char **argv) {
   assert(last_open_target==298.381);
   pthread_mutex_lock(&fixture);assert(frozen_clock>INT64_C(298381000000));pthread_mutex_unlock(&fixture);
   dts_playback_close(p);
- } else if(!strcmp(argv[1],"stallseekbudget") || !strcmp(argv[1],"stallprogressbudget")) {
+ } else if(!strcmp(argv[1],"stallseekbudget") || !strcmp(argv[1],"stallprogressbudget") ||
+           !strcmp(argv[1],"stallrefillbudget") || !strcmp(argv[1],"stallinternalbudget")) {
   scenario=NATIVE_REPEAT;
   third_load_playback_packets=324; /* allow over 30 s of native clock progress */
   stall_tick_ns=INT64_C(500000000);
@@ -914,6 +916,24 @@ int main(int argc,char **argv) {
    dts_playback_seek(p,42);wait_start(p,42,&s);
    assert(count(&seeks)==1 && count(&flushes)==0);
    expected_loads=6; /* includes the explicit seek load */
+  } else if(!strcmp(argv[1],"stallinternalbudget")) {
+   /* Refreshing subtitle cues repositions the demux without opening a
+    * fresh recovery budget. The next stall goes directly to fallback. */
+   dts_playback_seek_internal(p,101);wait_start(p,101,&s);
+   assert(count(&seeks)==1 && count(&flushes)==0);
+   expected_loads=4;
+  } else if(!strcmp(argv[1],"stallrefillbudget")) {
+   /* Split the third load's 32 seconds of progress around a refill that
+    * pauses and resumes the same pipeline. Neither half reaches 30 s. */
+   wait_count(&accepted,120);
+   atomic_store(&buffer_contiguous,0);
+   wait_count(&pauses,1);
+   atomic_store(&no_clocks,1);
+   wait_count(&accepted,count(&accepted)+24);
+   atomic_store(&buffer_contiguous,20*1048576LL);
+   wait_count(&plays,4);
+   assert(count(&loads)==3);
+   atomic_store(&no_clocks,0);
   }
   /* Each subsequent load stalls after four packets. A recovered budget
    * permits two attempts and still ends a persistent stall. */

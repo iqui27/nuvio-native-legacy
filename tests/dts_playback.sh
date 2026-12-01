@@ -18,6 +18,6 @@ for scenario in latedv ext-swap ext-reject ext-seamless refilldecoderace refillr
  "$tmp/test" "$scenario"
 done
 DV7_OFF=1 "$tmp/test" buffer
-for scenario in stallseekbudget stallprogressbudget; do
+for scenario in stallseekbudget stallprogressbudget stallrefillbudget stallinternalbudget; do
  "$tmp/test" "$scenario"
 done

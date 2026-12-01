@@ -5130,7 +5130,7 @@ void video_escolher_legenda(int i) {
     if (i >= 0 && (!f || f->stream_index < 0)) return;
     legAtual = i < 0 ? -1 : i; legUrlAtual[0] = 0;
     dts_playback_subtitle(dtsSessao, f ? f->stream_index : -1);
-    if (f) dts_playback_seek(dtsSessao, posSeg);
+    if (f) dts_playback_seek_internal(dtsSessao, posSeg);
     return;
   }
   if (!ligado || !midia[0]) return;
