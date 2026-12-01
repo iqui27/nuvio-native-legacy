@@ -4154,6 +4154,11 @@ static void gv_edremoto_abrir(void){
   if(jw+2<=sizeof ch_json){ch_json[jw++]=']';ch_json[jw]=0;}
   if(bw+2<=sizeof base_json){base_json[bw++]=']';base_json[bw]=0;}
   static char ed_html[24576];
+  float acr, acg, acb;
+  char acento_hex[8];
+  ajustes_acento(&acr, &acg, &acb);
+  snprintf(acento_hex, sizeof acento_hex, "#%02x%02x%02x",
+           (int)(acr * 255.0f + 0.5f), (int)(acg * 255.0f + 0.5f), (int)(acb * 255.0f + 0.5f));
   snprintf(ed_html,sizeof ed_html,
     "<!doctype html><html lang='pt-BR'><meta charset='utf-8'>"
     "<meta name='viewport' content='width=device-width,initial-scale=1'><title>%s</title>"
@@ -4164,14 +4169,14 @@ static void gv_edremoto_abrir(void){
     ".row{display:flex;gap:8px;align-items:center;margin-top:8px}.row input[type=text]{flex:1;margin:0}"
     "button{font:inherit;border:0;border-radius:20px;padding:10px 14px;background:#252830;color:#f3f2ef;font-weight:600}"
     "button.pri{background:#e5e9e6;color:#15171b;width:100%%;padding:13px;margin-top:12px}"
-    "button.on{background:#c580ba;color:#15171b}label.ck{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px}"
+    "button.on{background:%s;color:#15171b}label.ck{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px}"
     "</style><main><h1>%s</h1><p>%s</p>"
     "<div class=card><div class=s>%s</div><input id=cod type=text value='%s' maxlength=12>"
     "<label class=ck><input id=ac type=checkbox checked> %s</label>"
     "<div class=row><button type=button id=mb>%s</button><button type=button class=pri id=send style='margin:0;flex:1'>%s</button></div>"
     "<div id=msg class=s style='margin-top:8px'></div></div><div id=lst></div>"
     "<script>const $=id=>document.getElementById(id);"
-    "let ch=%s,base=%s,resetSeq=%u,mb=0;"
+    "let ch=%s,base=%s,resetSeq=%u,mb=0,orig=ch.map(c=>({...c}));"
     "function mv(i,d){const j=i+d;if(j<0||j>=ch.length)return;const t=ch[i];ch[i]=ch[j];ch[j]=t;draw();}"
     "function draw(){const el=$('lst');el.replaceChildren();ch.forEach((c,i)=>{const d=document.createElement('div');d.className='card';"
     "const r1=document.createElement('div');r1.className='row';"
@@ -4181,19 +4186,21 @@ static void gv_edremoto_abrir(void){
     "const dn=document.createElement('button');dn.type='button';dn.textContent='v';dn.onclick=()=>mv(i,1);"
     "r1.append(inp,up,dn,hd);d.append(r1);el.append(d);});}"
     "$('mb').onclick=()=>{mb=mb?0:1;$('mb').className=mb?'on':'';};"
-    "function resetedits(){ch=base.map(c=>({...c}));mb=0;$('mb').className='';draw();$('msg').textContent='%s';}"
+    "function resetedits(){ch=base.map(c=>({...c}));orig=ch.map(c=>({...c}));mb=0;$('mb').className='';draw();$('msg').textContent='%s';}"
     "async function sync(){try{const r=await fetch(location.pathname+'/s');if(r.ok){const s=await r.json();if(typeof s.n==='number'&&s.n!==resetSeq){resetSeq=s.n;resetedits();return 1}}}catch(e){}return 0};setInterval(sync,1000);"
-    "$('send').onclick=async()=>{if(await sync())return;const edits=ch.map((c,idx)=>({id:c.id,nome:c.n,oculto:c.h,ordem:idx}));"
+    "$('send').onclick=async()=>{if(await sync())return;const reorder=ch.some((c,idx)=>!orig[idx]||orig[idx].id!==c.id);"
+    "const edits=ch.map((c,idx)=>{const o=orig.find(x=>x.id===c.id)||{},e={id:c.id};if(c.n!==o.n)e.nome=c.n;if(!!c.h!==!!o.h)e.oculto=c.h;if(reorder)e.ordem=idx;return e;}).filter(e=>Object.keys(e).length>1);"
     "const payload={code:$('cod').value,auto_commit:$('ac').checked?1:0,make_beautiful:mb,reset_seq:resetSeq,edits};"
     "try{const r=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({t:JSON.stringify(payload)})});"
-    "$('msg').textContent=r.ok?'%s':'%s';}catch(e){$('msg').textContent='%s';}};draw();</script></main></html>",
+    "if(r.ok){orig=ch.map(c=>({...c}));$('msg').textContent='%s';}else $('msg').textContent='%s';}catch(e){$('msg').textContent='%s';}};draw();</script></main></html>",
+    acento_hex,
     i18n("Editor no celular"),i18n("Editor de canais"),
     i18n("Renomeie, oculte ou reordene canais desta TV."),
     i18n("Código válido por 48h"),code,
     i18n("Aplicar automaticamente na TV"),
     i18n("Embelezar nomes"),i18n("Enviar para a TV"),
     ch_json,base_json,gv_edremoto_reset_seq,i18n("Oculto"),i18n("Visível"),i18n("Alterações descartadas"),
-    i18n("Enviado para a TV."),i18n("Falha na conexão"),i18n("Falha na conexão"));
+    i18n("Enviado; confirme o resultado na TV."),i18n("Falha na conexão"),i18n("Falha na conexão"));
   celular_fechar();
   celular_sessao_opcoes(48*3600,0);
   celular_abrir_sessao("Editor remoto",ed_html);
