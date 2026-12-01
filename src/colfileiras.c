@@ -47,7 +47,7 @@ void colfileiras_contexto(void) {
   if (fil_conta_dono(sessao_usuario()) && col_tem_conta()) col_esquecer_perfil();
 }
 
-int colfileiras_receber(const char *json) {
+static int receber(const char *json, int cache) {
   colfileiras_contexto();
   unsigned rev = col_revisao();
   int cap = 0, n = 0;
@@ -77,7 +77,7 @@ int colfileiras_receber(const char *json) {
     for (int j = 0; j < f->nSources && n < cap; j++)
       if (chaveFonte(&f->sources[j], antes[n])) n++;
   }
-  int r = col_definir_json(json);
+  int r = cache ? col_definir_json_cache(json) : col_definir_json(json);
   if (col_tem_conta()) geracaoCol = fil_perfil_geracao();
   // Todo reimport (inclusive o mesmo JSON em cache) respeita a desinstalacao.
   if (colDoPerfil() && fil_addon_ausente && col_podar_fontes_addon)
@@ -96,10 +96,13 @@ int colfileiras_receber(const char *json) {
     if (!existe) fil_colecao_catalogo_removido(antes[i]);
   }
   free(antes);
-  if (col_tem_conta() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado && cf_precisa_migrar())
+  if (!cache && col_tem_conta() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado && cf_precisa_migrar())
     cf_migrar_legado(-1);
   return r;
 }
+
+int colfileiras_receber(const char *json) { return receber(json, 0); }
+int colfileiras_receber_cache(const char *json) { return receber(json, 1); }
 
 void colfileiras_sincronizar(void) {
   colfileiras_contexto();

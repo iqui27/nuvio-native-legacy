@@ -117,6 +117,7 @@ static unsigned long long assinatura(void) {
 // continuar vazio — mostrar o pacote ali seria mostrar as colecoes de outro.
 static char dirPacote[600];
 static int semConta;
+static int contaFresca;
 static int contaAplicada;
 static int contaPerfil = -1;
 extern int perfis_ativo(void) __attribute__((weak));
@@ -284,7 +285,7 @@ int col_lote_executar(int (*fn)(void *), void *contexto) {
 }
 
 int col_conta_pronta_trancado(int perfil) {
-  return contaAplicada && contaPerfil == perfil;
+  return contaFresca && contaPerfil == perfil;
 }
 
 int col_tem_kit_trancado(void) {
@@ -1083,7 +1084,7 @@ int col_resposta_valida(const char *json) {
   return ok;
 }
 
-static int definirJson(const char *json) {
+static int definirJson(const char *json, int fresco) {
   char *solto = NULL;
   int fundosXp = 0, arteDaConta = 0;
   const char *arr = NULL;
@@ -1255,6 +1256,7 @@ static int definirJson(const char *json) {
   free(antigas);
   semConta = nConta == 0;
   contaAplicada = 1;
+  contaFresca = fresco;
   contaPerfil = perfis_ativo ? perfis_ativo() : 1;
   { char *copia = strdup(original);
     if (copia) { free(ultimoJson); ultimoJson = copia; } }
@@ -1272,7 +1274,14 @@ static int definirJson(const char *json) {
 }
 int col_definir_json(const char *json) {
   pthread_mutex_lock(&colTrava);
-  int n = definirJson(json);
+  int n = definirJson(json, 1);
+  pthread_mutex_unlock(&colTrava);
+  return n;
+}
+
+int col_definir_json_cache(const char *json) {
+  pthread_mutex_lock(&colTrava);
+  int n = definirJson(json, 0);
   pthread_mutex_unlock(&colTrava);
   return n;
 }
@@ -1314,7 +1323,7 @@ void col_arte_conta(int sim) {
   if (!j) return;
   pthread_mutex_lock(&colTrava);
   carregarPacote(dirPacote);
-  definirJson(j);
+  definirJson(j, contaFresca);
   pthread_mutex_unlock(&colTrava);
   free(j);
 }
@@ -1325,6 +1334,7 @@ void col_esquecer_perfil(void) {
   ultimoJson = NULL;
   ultimoComConta = 0;
   contaAplicada = 0;
+  contaFresca = 0;
   contaPerfil = -1;
   count = 0;
   semConta = 1;

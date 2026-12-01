@@ -173,7 +173,9 @@ static int  cfPerfil = -1;
 static unsigned cfRev;
 static int cfVersao = 2;
 
-#define CF_CABECALHO "#cf2"
+// Leitores antigos pulam linhas com ID vazio, sem consumir uma vaga.
+#define CF_CABECALHO_ANTIGO "#cf2"
+#define CF_CABECALHO "\t" CF_CABECALHO_ANTIGO
 #define CF_LEGADO_ESC "legado:"
 
 static void cfNome(char *dst, size_t tam, int p) {
@@ -205,7 +207,10 @@ static int cfCarregar(int p) {
     const char *tab = memchr(s, '\t', (size_t)(lim - s));
     if (primeira) {
       primeira = 0;
-      if (!tab && !nul && lim - s == sizeof CF_CABECALHO - 1 && !memcmp(s, CF_CABECALHO, sizeof CF_CABECALHO - 1)) {
+      if (!nul &&
+          ((lim - s == sizeof CF_CABECALHO - 1 && !memcmp(s, CF_CABECALHO, sizeof CF_CABECALHO - 1)) ||
+           (lim - s == sizeof CF_CABECALHO_ANTIGO - 1 &&
+            !memcmp(s, CF_CABECALHO_ANTIGO, sizeof CF_CABECALHO_ANTIGO - 1)))) {
         s = eol ? eol + 1 : fim;
         continue;
       }
@@ -465,7 +470,7 @@ static int cfClassificarLegado(const CfFixa *fixa, int p, int *kitEstado, int pr
 }
 
 static int cfClassificarNoKitAnterior(const CfFixa *fixa, int p, int temKitDisco,
-                                      const ColFolder *pastas, int n, int *ehKitOut) {
+                                      const ColFolder *pastas, int n, int kitIlegivel, int *ehKitOut) {
   *ehKitOut = 0;
   if (!idSinteticoKit(fixa->id) || !temKitDisco) return 1;
   const ColFolder *pConta, *pKit;
@@ -476,7 +481,10 @@ static int cfClassificarNoKitAnterior(const CfFixa *fixa, int p, int temKitDisco
   pKit = NULL;
   for (int i = 0; i < n; i++)
     if (!strcmp(pastas[i].id, fixa->id)) { pKit = &pastas[i]; break; }
-  if (!pConta && !contaPronta && (!pKit || !fixa->titulo[0] || strcmp(fixa->titulo, pKit->title))) return 0;
+  // Sem pasta da conta, um kit ilegível (ou sync ainda pendente) exige
+  // coincidência de ID e título antes de atribuir o pino ao kit.
+  if (!pConta && (kitIlegivel || !contaPronta) &&
+      (!pKit || !fixa->titulo[0] || strcmp(fixa->titulo, pKit->title))) return 0;
   *ehKitOut = !pConta && !pKit ? 1 : cfEscolherKit(fixa, pConta, pKit);
   return 1;
 }
@@ -522,7 +530,8 @@ static int cfPersistirMigracao(void *contexto, const DadosGravacao *fileiras) {
 
 // Colecoes -> fileiras -> fixacoes -> dados. nPastasKit < 0 e leitura
 // passiva; a reconciliacao recebe as pastas do JSON anterior em disco.
-static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit, int forcarVersao2) {
+static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit,
+                            int kitIlegivel, int forcarVersao2, const char *kitDesfixado) {
   if (fil_perfil_trancado && !fil_perfil_trancado(p)) return 0;
   CfEstado estado;
   cfSalvarEstado(&estado);
@@ -534,7 +543,12 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   for (int i = 0; i < cfN; i++) {
     if (!cfFixas[i].legado) continue;
     decidiu[i] = nPastasKit < 0 ? cfClassificarLegado(&cfFixas[i], p, &kitEstado, 0, &ehKit[i]) :
-        cfClassificarNoKitAnterior(&cfFixas[i], p, temKitDisco, pastasKit, nPastasKit, &ehKit[i]);
+        cfClassificarNoKitAnterior(&cfFixas[i], p, temKitDisco, pastasKit, nPastasKit, kitIlegivel, &ehKit[i]);
+    // O gesto explícito sobre o kit provisório dá destino às preferências
+    // antes de remover o pino. Refixar a mesma pasta recupera essas escolhas.
+    if (!decidiu[i] && kitDesfixado && !strcmp(kitDesfixado, cfFixas[i].id) &&
+        cfClassificarLegado(&cfFixas[i], p, &kitEstado, 1, &ehKit[i]) && ehKit[i])
+      decidiu[i] = 1;
     nDecididas += decidiu[i];
     // As chaves de origem tem o mesmo prefixo. Libera a mais longa primeiro
     // para que um ID literal "legado:..." saia antes de receber o pino pendente.
@@ -621,12 +635,12 @@ fim:
   return ok;
 }
 
-int cf_migrar_legado_no_lote(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit) {
-  return cfMigrarTrancado(p, temKitDisco, pastasKit, nPastasKit, 1);
+int cf_migrar_legado_no_lote(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit, int kitIlegivel) {
+  return cfMigrarTrancado(p, temKitDisco, pastasKit, nPastasKit, kitIlegivel, 1, NULL);
 }
 
 static int cfMigrarPassivo(void *contexto) {
-  return cfMigrarTrancado(perfis_ativo(), *(const int *)contexto, NULL, -1, 0);
+  return cfMigrarTrancado(perfis_ativo(), *(const int *)contexto, NULL, -1, 0, 0, NULL);
 }
 
 static int cfMigrarComFileiras(void *contexto) {
@@ -687,7 +701,8 @@ static int cfAlternarTrancado(void *contexto) {
   int p = perfis_ativo();
   if ((fil_perfil_trancado && !fil_perfil_trancado(p)) || !cfCarregar(p)) return 0;
   if (cfTemLegado()) {
-    if (!cfMigrarTrancado(p, -1, NULL, -1, 1)) goto falha;
+    if (!cfMigrarTrancado(p, -1, NULL, -1, 0, 1,
+                          cf_pasta_de_kit(pasta) ? pasta->id : NULL)) goto falha;
     cfSalvarEstado(&antes);
   }
   if (cf_pasta_de_kit(pasta)) {
