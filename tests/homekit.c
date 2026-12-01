@@ -127,6 +127,18 @@ static void tetos(void) {
   assert(hk_ler("{\"name\":\"a\\\\b\\n\\\"c\\\"\",\"collections\":[{\"title\":\"T\\t1\",\"folders\":[{\"title\":\"Çá \\\"x\\\"\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]}", &b, NULL) == HK_OK);
   { char *s1 = hk_serializar(&b); assert(s1 && hk_ler(s1, &a, NULL) == HK_OK);
     assert(!strcmp(a.pastas[0].title, b.pastas[0].title) && !strcmp(a.nome, b.nome)); free(s1); }
+  // truncated filters (>=1023 bytes or unclosed) must be cleared, while valid {...} survives round-trip
+  { static char fk[4096], bigPad[1200];
+    memset(bigPad, 'a', 1100); bigPad[1100] = 0;
+    snprintf(fk, sizeof fk, "{\"collections\":[{\"title\":\"C\",\"folders\":[{\"title\":\"F\",\"sources\":["
+             "{\"provider\":\"tmdb\",\"tmdbId\":1,\"filters\":{\"x\":\"%s\"}},"
+             "{\"provider\":\"tmdb\",\"tmdbId\":2,\"filters\":{\"sort\":\"pop\"}}]}]}]}", bigPad);
+    assert(hk_ler(fk, &b, NULL) == HK_OK && b.pastas[0].nSources == 2);
+    assert(b.fontes[0][0].filtros[0] == 0);
+    assert(!strcmp(b.fontes[0][1].filtros, "{\"sort\":\"pop\"}"));
+    { char *s2 = hk_serializar(&b); assert(s2 && hk_ler(s2, &a, NULL) == HK_OK);
+      assert(a.fontes[0][0].filtros[0] == 0);
+      assert(!strcmp(a.fontes[0][1].filtros, "{\"sort\":\"pop\"}")); free(s2); } }
   printf("tetos: ok\n");
 }
 

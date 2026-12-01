@@ -1057,6 +1057,15 @@ void resolver_abrir_sintoma(int s) {
   farolconsentui_fechar();
   if (s >= 0 && s < RES_S_N) cadeia_iniciar(s);
 }
+void resolver_abrir_escolha(void) {
+  if (ehCanal() || !ESCOLHA_LIGADA()) return;
+  abrir();
+  farolconsentui_fechar();
+  acharVoltaFoco = B_ACHAR_ESCOLHA;
+  fase = RESOLVER_FASE_ESCOLHA;
+  farolescolhaui_abrir();
+  if (farolescolhaui_pediu_fechar()) fechar();
+}
 
 static void fechar(void) {
   farolconsentui_fechar();

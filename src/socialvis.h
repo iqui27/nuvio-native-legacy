@@ -244,6 +244,7 @@ void socialvis_quando(long long quando, char *dst, size_t tam);
 void socialvis_ep(const SvEvento *ev, char *dst, size_t tam);
 //   o verbo do evento: "está vendo", "terminou", "gostou de"...
 const char *socialvis_verbo(const SvEvento *ev);
+const char *socialvis_verbo_curto(const SvEvento *ev);
 //   "Trakt", "Simkl", "Letterboxd", "Nuvio"
 const char *socialvis_fonte_nome(int fonte);
 //   grupo de dia do feed: 0 Agora, 1 Hoje, 2 Ontem, 3 data, 4 Recentes (sem

@@ -205,7 +205,7 @@ static const Item TELA[] = {
       OPC(AJ_CURADORIA_URL),
       OPCA(AJ_ROTULOS), OPCA(AJ_NOME_ADDON), OPCA(AJ_SUFIXO_TIPO),
     ROT("Coleções"), OPC(AJ_COLECAO_EXIBICAO),
-      OPC(AJ_KIT_HOME),
+      OPC(AJ_KIT_HOME), OPC(AJ_KIT_HOME_REMOVER),
     ROT("Continuar assistindo"),
       OPC(AJ_CW_LIGADO), OPC(AJ_CW_OK), OPC(AJ_CW_ESTILO), OPC(AJ_CW_THUMB),
       OPC(AJ_CW_BLUR_PROX), OPC(AJ_CW_ORDEM), OPC(AJ_CW_NAO_EXIBIDOS),
@@ -213,7 +213,11 @@ static const Item TELA[] = {
       OPC(AJ_CW_CONCLUIDO), OPC(AJ_CW_MINIMO), OPCA(AJ_CW_FURTHEST),
     ROT("Barra lateral"),
       OPC(AJ_MENU_TOPO), OPC(AJ_RAIL_MODERNA), OPC(AJ_RAIL), OPC(AJ_MENU_EXPLORAR),
-      OPC(AJ_MENU_GUIA), OPC(AJ_MENU_ESPORTES), OPC(AJ_MENU_AGENDA), OPC(AJ_MENU_PERFIL),
+      OPC(AJ_MENU_GUIA),
+#ifdef NV_TOUCH_UI
+      OPC(AJ_MENU_ESPORTES),
+#endif
+      OPC(AJ_MENU_AGENDA), OPC(AJ_MENU_PERFIL),
       OPCA(AJ_RAIL_BLUR),
 #if (defined(NV_TPK) || defined(__EMSCRIPTEN__)) && !defined(NV_TPK40)
       OPCA(AJ_MIC_BUSCA),
@@ -266,7 +270,7 @@ static const Item TELA[] = {
   // Cartazes e arte + Trailers numa categoria so (mockup v3, tela 01).
   SEC("Cartazes e trailers", "Cartaz em foco, de onde vem a arte e trailers", "aj_clapperboard"),
     ROT("Cartaz em foco"),
-      OPC(AJ_EXPANDIR), OPC(AJ_EXPANDIR_ATRASO), OPC(AJ_BORDA_FOCO), OPC(AJ_MENU_CARTAZ),
+      OPC(AJ_EXPANDIR), OPC(AJ_EXPANDIR_ATRASO), OPC(AJ_MENU_CARTAZ),
       OPCA(AJ_GRAD_CLASSICO), OPCA(AJ_MURAL_TITULOS),
     ROT("Forma"),
       OPC(AJ_LARGURA_DP), OPC(AJ_RAIO_DP), OPC(AJ_PROF), OPCA(AJ_PROF_BRILHO),

@@ -1,6 +1,8 @@
 #include "fileiras.h"
 #include "catalogo.h"  // CAT_PREFIXO_FAROL (origem farol_, Farol 45)
 #include "homeassistiu.h"
+#include "homefil.h"
+#include "homekit.h"
 #include "ajustes.h"   // PALCO_* (#659)
 #include "dados.h"
 #include "addons.h"
@@ -53,7 +55,8 @@ typedef struct {
   int  itens;          // titulos que a fileira tem agora; -1 desconhecido
   int  vista;          // registrada nesta sessao (descoberta ou home)
   int  naHome;         // estava na ultima lista que a home montou
-  int  doDisco;        // veio do arquivo: o perfil ja viu esta fileira antes
+  int  doDisco;        // a fileira foi lida por carregar()
+  int  gravada;        // a fileira ja foi persistida neste perfil
   int  ocultaConta;    // current account visibility; not a personal preference
   int  emColecao;      // visible collection owns this source; runtime projection
   int  semAddon;       // runtime only: no ENABLED add-on declares this catalog any more (#319)
@@ -194,6 +197,7 @@ float fil_tipo_fator(int t) {
 int fil_origem_de(const char *chave) {
   if (!chave || !chave[0]) return FIL_ORIGEM_APP;
   if (!strcmp(chave, "continue_watching") ||
+      !strcmp(chave, "library") ||
       !strcmp(chave, HOME_ASSISTIU_CHAVE) ||
       !strcmp(chave, "social_activity") ||
       !strcmp(chave, "last_session") ||
@@ -321,15 +325,14 @@ static int limita(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v
 //
 // dados_gravar ja e atomica (temporario + rename), ja pega a trava e ja marca a
 // sujeira. Montar o texto e entrega-lo pronto e menos codigo do que estava aqui.
-static void gravar(void) {
-  // 64 linhas de ate ~310 bytes (chave 192 + titulo 96 + quatro numeros), mais
-  // o cabecalho. Alocado e nao na pilha: sao ~20 KB e esta funcao roda no fio
-  // do desenho.
-  size_t cap = 128 + 64 + (size_t)FIL_MAX * (3 * FIL_CHAVE + FIL_TITULO + 80);
+static char *serializar(void) {
+  // Uma linha principal e ate seis registros opcionais por chave, mais o
+  // cabecalho com a fonte do destaque e o dono da ordem automatica.
+  size_t cap = FIL_CHAVE + 256 + (size_t)nLinhas * (7 * FIL_CHAVE + FIL_TITULO + 128);
   char *txt = malloc(cap);
   size_t k;
   int i;
-  if (!txt) return;
+  if (!txt) return NULL;
   // O comentario vai NO ARQUIVO: quem o encontrar pela primeira vez vai
   // procurar de onde ele e sincronizado, e a resposta e "de lugar nenhum".
   k = (size_t)snprintf(txt, cap,
@@ -382,16 +385,30 @@ static void gravar(void) {
       k += (size_t)snprintf(txt + k, cap - k, "palco %s %d\n",
                             linhas[i].chave, linhas[i].palco - 1);
 
-  if (k < cap) dados_gravar(arquivoDoPerfil(), txt);
+  if (k < cap) return txt;
   free(txt);
-  revisao++;
+  return NULL;
+}
+
+static int gravar(void) {
+  if (!carregado) return 0;
+  char *txt = serializar();
+  if (!txt) return 0;
+  int ok = dados_gravar(arquivoDoPerfil(), txt);
+  free(txt);
+  if (ok) {
+    for (int i = 0; i < nLinhas; i++) linhas[i].gravada = 1;
+    revisao++;
+  }
+  return ok;
 }
 
 static void carregar(void) {
-  char caminho[600], buf[900];
-  FILE *f;
-  carregado = 1;
+  char buf[900];
+  DadosLerEstado estado;
+  carregado = 0;
   donoAuto[0] = 0;
+  migrado197 = 0;
   // ZERA A FONTE DO DESTAQUE ANTES DE LER, e nao so ao achar a linha.
   //
   // `heroFonte` e estatico e carregar() roda de novo na TROCA DE PERFIL. Sem
@@ -401,8 +418,8 @@ static void carregar(void) {
   // pegou isso usa um arquivo de versao anterior, que e o mesmo caso: linha
   // ausente tem de significar "automatico", nunca "o que estava na memoria".
   heroFonte[0] = 0;
-  if (!dados_caminho(caminho, sizeof caminho, arquivoDoPerfil())) return;
-  f = fopen(caminho, "r");
+  size_t tam;
+  char *txt = dados_ler_bytes(arquivoDoPerfil(), &tam, &estado);
   // Perfil sem arquivo proprio ainda: SO O PERFIL 1 comeca do arquivo antigo
   // do aparelho. A primeira mutacao grava o proprio.
   //
@@ -411,12 +428,22 @@ static void carregar(void) {
   // sempre o perfil 1 (perfis.h). O perfil 2 abria com a ordem, o limite e o
   // destaque do perfil 1: relato do dono na C9, "o perfil 2 mostra as mesmas
   // fileiras do 1". Os outros perfis comecam do padrao (ordem automatica).
-  if (!f && perfil == 1 && dados_caminho(caminho, sizeof caminho, "fileirasui.txt"))
-    f = fopen(caminho, "r");
+  if (estado == DADOS_LER_AUSENTE && perfil == 1)
+    txt = dados_ler_bytes("fileirasui.txt", &tam, &estado);
+  if (estado == DADOS_LER_ERRO) return;
+  carregado = 1;
   // Sem arquivo: nada de antes para limpar.
-  if (!f) { migrado197 = 1; return; }
-  migrado197 = 0;
-  while (fgets(buf, sizeof buf, f)) {
+  if (!txt) { migrado197 = 1; return; }
+  const char *fimTxt = txt + tam;
+  for (const char *linha = txt; linha < fimTxt;) {
+    while (linha < fimTxt && (*linha == '\0' || *linha == '\r' || *linha == '\n')) linha++;
+    if (linha == fimTxt) break;
+    const char *eol = memchr(linha, '\n', (size_t)(fimTxt - linha));
+    size_t n = (size_t)((eol ? eol : fimTxt) - linha);
+    if (n >= sizeof buf) n = sizeof buf - 1;
+    memcpy(buf, linha, n);
+    buf[n] = 0;
+    linha = eol ? eol + 1 : fimTxt;
     char *fim = buf + strlen(buf);
     while (fim > buf && (fim[-1] == '\n' || fim[-1] == '\r')) *--fim = 0;
     if (!buf[0] || buf[0] == '#') continue;
@@ -500,16 +527,20 @@ static void carregar(void) {
       if (!tipoValido(linhas[nLinhas].chave, linhas[nLinhas].tipo))
         linhas[nLinhas].tipo = FIL_TIPO_AUTO;
       linhas[nLinhas].doDisco = 1;
+      linhas[nLinhas].gravada = 1;
       nLinhas++;
     }
   }
-  fclose(f);
+  free(txt);
   printf("[fileiras] escolha local: limite %d, %d fileira(s) conhecida(s)%s\n",
          limite, nLinhas, ordemLocal ? ", ordem propria" : "");
   fflush(stdout);
 }
 
-static void garantir(void) { if (!carregado) carregar(); }
+static int garantir(void) {
+  if (!carregado) carregar();
+  return carregado;
+}
 
 // ------------------------------------------------------------------ limite
 
@@ -581,7 +612,7 @@ const char *fil_hero_fonte(void) {
 
 void fil_definir_hero_fonte(const char *chave) {
   pthread_mutex_lock(&trava);
-  garantir();
+  if (!garantir()) { pthread_mutex_unlock(&trava); return; }
   if (strcmp(heroFonte, chave ? chave : "")) {
     snprintf(heroFonte, sizeof heroFonte, "%s", chave ? chave : "");
     gravar();
@@ -619,7 +650,7 @@ static int limiteOrigem;
 
 void fil_definir_limite(int n) {
   pthread_mutex_lock(&trava);
-  garantir();
+  if (!garantir()) { pthread_mutex_unlock(&trava); return; }
   limiteOrigem = 0;
   n = limita(n, FIL_LIMITE_MIN, FIL_LIMITE_MAX);
   if (n != limite) {
@@ -638,7 +669,7 @@ void fil_definir_limite(int n) {
 // vez, no fim da edicao, comparando o valor final com o de partida.
 void fil_ajustar_limite(int n) {
   pthread_mutex_lock(&trava);
-  garantir();
+  if (!garantir()) { pthread_mutex_unlock(&trava); return; }
   if (!limiteOrigem) limiteOrigem = limite;
   n = limita(n, FIL_LIMITE_MIN, FIL_LIMITE_MAX);
   if (n != limite) { limite = n; gravar(); }
@@ -769,7 +800,7 @@ int fil_adicionar(int i, int *estado) {
 void fil_normalizar(void) {
   int i, p = 0, mudou = 0, w = 0;
   pthread_mutex_lock(&trava);
-  garantir();
+  if (!garantir()) { pthread_mutex_unlock(&trava); return; }
   // #504: a folha abre com a lista DO ARQUIVO, e a limpeza da remocao do addon
   // (#365, em fil_marcar_sem_addon) e mais estreita: ela exige !vista, e uma
   // linha que a descoberta chegou a registrar — ou oculta pelo arquivo antigo
@@ -815,18 +846,290 @@ void fil_normalizar(void) {
   pthread_mutex_unlock(&trava);
 }
 
-// REMOVER DA HOME: desliga. A posicao fica — se a pessoa religar, volta ao
-// fim do bloco por fil_adicionar. Quem estava na fila sobe por consequencia.
-void fil_remover(int i) {
+typedef struct {
+  int n, limite, ordemLocal, carregado, migrado197;
+  char heroFonte[FIL_CHAVE], donoAuto[128];
+  Linha linhas[];
+} FilSnapshot;
+
+static FilSnapshot *salvarEstado(void) {
+  size_t bytes = (size_t)nLinhas * sizeof *linhas;
+  FilSnapshot *antes = malloc(sizeof *antes + bytes);
+  if (!antes) return NULL;
+  antes->n = nLinhas;
+  antes->limite = limite;
+  antes->ordemLocal = ordemLocal;
+  antes->carregado = carregado;
+  antes->migrado197 = migrado197;
+  memcpy(antes->heroFonte, heroFonte, sizeof heroFonte);
+  memcpy(antes->donoAuto, donoAuto, sizeof donoAuto);
+  memcpy(antes->linhas, linhas, bytes);
+  return antes;
+}
+
+static void restaurarEstado(const FilSnapshot *antes) {
+  nLinhas = antes->n;
+  limite = antes->limite;
+  ordemLocal = antes->ordemLocal;
+  carregado = antes->carregado;
+  migrado197 = antes->migrado197;
+  memcpy(heroFonte, antes->heroFonte, sizeof heroFonte);
+  memcpy(donoAuto, antes->donoAuto, sizeof donoAuto);
+  memcpy(linhas, antes->linhas, (size_t)nLinhas * sizeof *linhas);
+}
+
+static int fileiraDeKit(const char *chave) {
+  return !strncmp(chave, "collection_" HK_GRUPO_PREFIXO, sizeof "collection_" HK_GRUPO_PREFIXO - 1) ||
+         !strncmp(chave, CF_PREFIXO "kit_", sizeof CF_PREFIXO "kit_" - 1);
+}
+
+// As chaves do kit sao posicionais. Se o JSON mudou em outro processo,
+// uma fileira que so existia nesta sessao pode ter perdido seu dono.
+static pthread_mutex_t kitVersaoTrava = PTHREAD_MUTEX_INITIALIZER;
+static int kitPerfil = -1;
+static uint64_t kitVersao;
+
+static uint64_t versaoKit(const char *json, size_t tam) {
+  if (!json) return 0;
+  uint64_t hash = UINT64_C(14695981039346656037);
+  for (size_t i = 0; i < tam; i++) hash = (hash ^ (unsigned char)json[i]) * UINT64_C(1099511628211);
+  return hash ? hash : 1;
+}
+
+void fil_kit_carregado(int p, const char *json, size_t tam) {
+  uint64_t versao = versaoKit(json, tam);
+  pthread_mutex_lock(&kitVersaoTrava);
+  kitPerfil = p;
+  kitVersao = versao;
+  pthread_mutex_unlock(&kitVersaoTrava);
+}
+
+int fil_kit_corresponde(int p, const char *json, size_t tam) {
+  uint64_t versao = versaoKit(json, tam);
+  pthread_mutex_lock(&kitVersaoTrava);
+  int corresponde = p == kitPerfil && versao == kitVersao;
+  pthread_mutex_unlock(&kitVersaoTrava);
+  return corresponde;
+}
+
+static int recarregarMesclando(const FilSnapshot *antes, int preservarKit) {
+  nLinhas = 0;
+  ordemLocal = 0;
+  limite = FIL_LIMITE_PADRAO;
+  carregar();
+  if (!carregado) return 0;
+  for (int i = 0; i < antes->n; i++) {
+    const Linha *antiga = &antes->linhas[i];
+    if (!preservarKit && fileiraDeKit(antiga->chave)) continue;
+    int j = achar(antiga->chave);
+    if (j >= 0) {
+      // A linha persistida vence. Conserva somente a projecao da sessao.
+      Linha *nova = &linhas[j];
+      memcpy(nova->addon, antiga->addon, sizeof nova->addon);
+      memcpy(nova->conteudo, antiga->conteudo, sizeof nova->conteudo);
+      nova->itens = antiga->itens;
+      nova->vista = antiga->vista;
+      nova->doDisco = antiga->doDisco;
+      nova->naHome = antiga->naHome;
+      nova->ocultaConta = antiga->ocultaConta;
+      nova->emColecao = antiga->emColecao;
+      nova->semAddon = antiga->semAddon;
+      nova->semDecl = antiga->semDecl;
+    } else if (!antiga->gravada && nLinhas < FIL_MAX) linhas[nLinhas++] = *antiga;
+  }
+  return 1;
+}
+
+typedef struct {
+  char chave[FIL_CHAVE];
+  int indice, mostrar;
+} FilVisibilidade;
+
+static int alterarVisibilidade(void *contexto) {
+  const FilVisibilidade *escolha = contexto;
+  int preservarKit = 1;
+  pthread_mutex_lock(&kitVersaoTrava);
+  int pKit = kitPerfil;
+  uint64_t versao = kitVersao;
+  pthread_mutex_unlock(&kitVersaoTrava);
+  if (pKit >= 0 && (perfil == pKit || (!perfil && pKit == 1))) {
+    char nome[48];
+    size_t tam;
+    DadosLerEstado estado;
+    snprintf(nome, sizeof nome, "kit-home-p%d.json", pKit);
+    char *json = dados_ler_bytes(nome, &tam, &estado);
+    preservarKit = estado != DADOS_LER_ERRO && versaoKit(json, tam) == versao;
+    free(json);
+    if (estado == DADOS_LER_ERRO || (!preservarKit && fileiraDeKit(escolha->chave))) return 0;
+  }
+  FilSnapshot *antes = salvarEstado();
+  if (!antes) return 0;
+  int ok = 0;
+  if (recarregarMesclando(antes, preservarKit)) {
+    int i = escolha->chave[0] ? achar(escolha->chave) : escolha->indice;
+    if (i >= 0 && i < nLinhas) {
+      Linha *linha = &linhas[i];
+      if (!escolha->mostrar || linha->oculta == OC_PESSOA || linha->oculta == OC_COLECAO || linha->ocultaConta) {
+        linha->oculta = escolha->mostrar ? 0 : OC_PESSOA;
+        linha->visPessoal = 1;
+        linha->nova = 0;
+        if (!escolha->mostrar) linha->fila = 0;
+        linha->addVenceConta = escolha->mostrar && linha->ocultaConta;
+        ok = gravar();
+      }
+    }
+  }
+  if (!ok) restaurarEstado(antes);
+  free(antes);
+  return ok;
+}
+
+// A posicao fica. Quem estava na fila sobe quando abre a vaga.
+int fil_remover(int i) {
+  int ok = 0;
   pthread_mutex_lock(&trava);
-  garantir();
-  if (i >= 0 && i < nLinhas && linhas[i].oculta != OC_PESSOA) {
-    linhas[i].oculta = OC_PESSOA; linhas[i].visPessoal = 1; linhas[i].fila = 0;
-    linhas[i].nova = 0;
-    linhas[i].addVenceConta = 0;   // o add que a protegia acabou de ser desfeito
-    gravar();
+  if (i >= 0 && (i < nLinhas || !carregado)) {
+    FilVisibilidade remocao = { .indice = i };
+    if (i < nLinhas) memcpy(remocao.chave, linhas[i].chave, sizeof remocao.chave);
+    ok = dados_lote_executar(alterarVisibilidade, &remocao);
   }
   pthread_mutex_unlock(&trava);
+  return ok;
+}
+
+void fil_mostrar(const char *chave) {
+  if (!chave || !chave[0]) return;
+  FilVisibilidade escolha = { .mostrar = 1 };
+  snprintf(escolha.chave, sizeof escolha.chave, "%s", chave);
+  pthread_mutex_lock(&trava);
+  dados_lote_executar(alterarVisibilidade, &escolha);
+  pthread_mutex_unlock(&trava);
+}
+
+static int reconciliarPrefixo(const FilRemapeamento *mapa) {
+  const char *prefixo = mapa->prefixo;
+  const char *const *antes = mapa->antes, *const *depois = mapa->depois;
+  int n = mapa->n;
+  size_t plen = strlen(prefixo);
+  int mudou = 0, w = 0;
+  for (int i = 0; i < nLinhas; i++) {
+    if (!strncmp(linhas[i].chave, prefixo, plen)) {
+      int j;
+      for (j = 0; j < n; j++) if (!strcmp(linhas[i].chave + plen, antes[j])) break;
+      if (j == n) { mudou = 1; continue; }
+      if (strcmp(antes[j], depois[j])) {
+        snprintf(linhas[i].chave, sizeof linhas[i].chave, "%s%s", prefixo, depois[j]);
+        mudou = 1;
+      }
+    }
+    if (w != i) linhas[w] = linhas[i];
+    w++;
+  }
+  if (!strncmp(heroFonte, prefixo, plen)) {
+    int j;
+    for (j = 0; j < n; j++) if (!strcmp(heroFonte + plen, antes[j])) break;
+    if (j == n) { heroFonte[0] = 0; mudou = 1; }
+    else if (strcmp(antes[j], depois[j])) {
+      snprintf(heroFonte, sizeof heroFonte, "%s%s", prefixo, depois[j]);
+      mudou = 1;
+    }
+  }
+  nLinhas = w;
+  return mudou;
+}
+
+int fil_lote_executar(int (*fn)(void *), void *contexto) {
+  pthread_mutex_lock(&trava);
+  int ok = fn(contexto);
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+
+int fil_perfil_trancado(int p) {
+  return p == perfil || (p == 1 && !perfil);
+}
+
+static int temEscolha(const Linha *l);
+
+static int renomearChaves(const FilRemapeamento *mapa) {
+  int mudou = 0;
+  for (int k = 0; k < mapa->n; k++) {
+    const char *antes = mapa->antes[k], *depois = mapa->depois[k];
+    if (!strcmp(antes, depois) || strlen(depois) >= FIL_CHAVE) continue;
+    int i = achar(antes), j = achar(depois);
+    if (i >= 0 && j >= 0) {
+      const Linha *legada = &linhas[i];
+      Linha *destino = &linhas[j];
+      int manterDestino = temEscolha(destino);
+      if (!destino->visPessoal && destino->oculta != OC_PESSOA && !destino->fila && !destino->addVenceConta) {
+        destino->oculta = legada->oculta;
+        destino->visPessoal = legada->visPessoal;
+        destino->fila = legada->fila;
+        destino->addVenceConta = legada->addVenceConta;
+      }
+      if (destino->tipo == FIL_TIPO_AUTO) destino->tipo = legada->tipo;
+      if (destino->tam == FIL_TAM_PADRAO) destino->tam = legada->tam;
+      if (!destino->ordem) destino->ordem = legada->ordem;
+      if (!destino->palco) destino->palco = legada->palco;
+      destino->nova = legada->nova && destino->nova;
+      destino->vista |= legada->vista;
+      destino->naHome |= legada->naHome;
+      destino->doDisco |= legada->doDisco;
+      destino->gravada |= legada->gravada;
+      if (!destino->titulo[0]) memcpy(destino->titulo, legada->titulo, sizeof destino->titulo);
+      if (!destino->addon[0]) memcpy(destino->addon, legada->addon, sizeof destino->addon);
+      if (!destino->conteudo[0]) memcpy(destino->conteudo, legada->conteudo, sizeof destino->conteudo);
+      if (destino->itens < 0) destino->itens = legada->itens;
+      if (!manterDestino) linhas[i] = *destino;
+      int duplicata = manterDestino ? i : j;
+      nLinhas--;
+      memmove(&linhas[duplicata], &linhas[duplicata + 1], (size_t)(nLinhas - duplicata) * sizeof *linhas);
+      mudou = 1;
+    } else if (i >= 0) {
+      snprintf(linhas[i].chave, sizeof linhas[i].chave, "%s", depois);
+      mudou = 1;
+    }
+    if (!strcmp(heroFonte, antes)) {
+      snprintf(heroFonte, sizeof heroFonte, "%s", depois);
+      mudou = 1;
+    }
+  }
+  return mudou;
+}
+
+static int editarLote(const FilRemapeamento *mapas, int n, int preservarKit, int gravarSempre,
+                      DadosPersistir persistir, void *contexto) {
+  FilSnapshot *antes = salvarEstado();
+  if (!antes) return 0;
+  int ok = 0;
+  if (recarregarMesclando(antes, preservarKit)) {
+    int mudou = gravarSempre;
+    for (int i = 0; i < n; i++)
+      mudou |= mapas[i].prefixo ? reconciliarPrefixo(&mapas[i]) : renomearChaves(&mapas[i]);
+    char *txt = mudou ? serializar() : NULL;
+    DadosGravacao gravacao = { arquivoDoPerfil(), txt };
+    ok = (!mudou || txt) && persistir(contexto, txt ? &gravacao : NULL);
+    free(txt);
+    if (ok && mudou)
+      for (int i = 0; i < nLinhas; i++) linhas[i].gravada = 1;
+    if (ok && (mudou || nLinhas != antes->n || limite != antes->limite ||
+               ordemLocal != antes->ordemLocal || strcmp(heroFonte, antes->heroFonte) ||
+               memcmp(linhas, antes->linhas, (size_t)nLinhas * sizeof *linhas))) revisao++;
+  }
+  if (!ok) restaurarEstado(antes);
+  free(antes);
+  return ok;
+}
+
+int fil_reconciliar_prefixos(const FilRemapeamento *mapas, int n, int preservarKit, int gravarSempre,
+                             DadosPersistir persistir, void *contexto) {
+  return editarLote(mapas, n, preservarKit, gravarSempre, persistir, contexto);
+}
+
+int fil_renomear_chaves(const char *const *antes, const char *const *depois, int n,
+                        DadosPersistir persistir, void *contexto) {
+  const FilRemapeamento mapa = { NULL, antes, depois, n };
+  return editarLote(&mapa, 1, 1, 0, persistir, contexto);
 }
 
 // PODA DE FANTASMAS. Um addon removido da conta deixa os catalogos dele na
@@ -972,7 +1275,7 @@ int fil_marcar_declaradas(const char *const *chaves, int n, int perfilDaLista) {
   int i, k, lixo = 0, fora = 0, w = 0;
   if (n <= 0 || !chaves) return 0;
   pthread_mutex_lock(&trava);
-  garantir();
+  if (!garantir()) { pthread_mutex_unlock(&trava); return 0; }
   if (perfilDaLista <= 0 || perfilDaLista != perfil) { pthread_mutex_unlock(&trava); return 0; }
   for (i = 0; i < nLinhas; i++) {
     int achou = 0;
@@ -1003,7 +1306,7 @@ static int podarCatalogos(const char *const *ids, const char *const *bases, int 
   int i, w = 0, fora = 0, mudouLista, limpouHero = 0, completa = 1;
   if (n < 0 || n > FIL_ADDONS_MAX || (n && (!ids || !bases))) return 0;
   pthread_mutex_lock(&trava);
-  garantir();
+  if (!garantir()) { pthread_mutex_unlock(&trava); return 0; }
   if (perfilDaLista <= 0 || perfilDaLista != perfil) {
     pthread_mutex_unlock(&trava);
     printf("[fileiras] poda adiada: lista de addons %s\n",
@@ -1072,7 +1375,7 @@ int fil_marcar_sem_addon(const char *const *ids, const char *const *bases,
                          const int *ativos, int n, int perfilDaLista) {
   int i, mudou = 0, w = 0, limpeza = 0;
   pthread_mutex_lock(&trava);
-  garantir();
+  if (!garantir()) { pthread_mutex_unlock(&trava); return 0; }
   if (perfilDaLista <= 0 || perfilDaLista != perfil) {
     pthread_mutex_unlock(&trava);
     return 0;
@@ -1220,7 +1523,7 @@ static void registrar(const FilPassada *passada, const char *chave,
   int i, grava = 0;
   if (!chave || !chave[0]) return;
   pthread_mutex_lock(&trava);
-  garantir();
+  if (!garantir()) { pthread_mutex_unlock(&trava); return; }
   // #392: FOTO VELHA NAO MUDA NADA, nem chave que ja existe (promover sugestao,
   // sujar o registro, limpar semAddon).
   if (passada && (passada->geracao != passadaGeracao ||
@@ -1465,7 +1768,7 @@ void fil_colecao_catalogo_removido(const char *chave) {
   pthread_mutex_lock(&trava);
   int i = achar(chave);
   if (i >= 0 && !temEscolha(&linhas[i]) && !linhas[i].naHome &&
-      !(ordemLocal && linhas[i].doDisco && !linhas[i].oculta &&
+      !(ordemLocal && linhas[i].gravada && !linhas[i].oculta &&
         posicaoLigada(i) < limite) && linhas[i].oculta != OC_COLECAO) {
     linhas[i].oculta = OC_COLECAO;
     registroSujo = 1;
@@ -1487,7 +1790,7 @@ void fil_colecao_catalogo_restaurado(const char *chave) {
 int fil_conta_dono(const char *usuario) {
   if (!usuario) usuario = "";
   pthread_mutex_lock(&trava);
-  garantir();
+  if (!garantir()) { pthread_mutex_unlock(&trava); return 0; }
   int mudou = donoAuto[0] && strcmp(donoAuto, usuario);
   if (mudou) esquecerAddonsConta();
   if (mudou) for (int i = 0; i < nLinhas; i++) {
@@ -1516,7 +1819,7 @@ void fil_colecoes_reconciliar(const char *const *chaves,
   int mudou = 0, w = 0;
   if (n < 0 || n > FIL_MAX || (n && !chaves)) return;
   pthread_mutex_lock(&trava);
-  garantir();
+  if (!garantir()) { pthread_mutex_unlock(&trava); return; }
   for (int i = 0; i < nLinhas; i++) {
     int viva = 1;
     if (autoritativo && !strncmp(linhas[i].chave, "collection_", 11)) {
@@ -1574,7 +1877,7 @@ void fil_conta_reconciliar(const char *const *chaves, const int *ocultas,
   char usados[FIL_MAX] = {0};
   if (n < 0 || n > FIL_MAX || (n && !chaves)) return;
   pthread_mutex_lock(&trava);
-  garantir();
+  if (!garantir()) { pthread_mutex_unlock(&trava); return; }
   for (int i = 0; i < nLinhas; i++) {
     int o = 0, c = 0;
     for (int j = 0; j < n; j++)
@@ -1928,7 +2231,7 @@ void fil_espelhar_ordem(const char *const *chaves,
   int i, k = 0;
   if (!chaves || n < 1) return;
   pthread_mutex_lock(&trava);
-  garantir();
+  if (!garantir()) { pthread_mutex_unlock(&trava); return; }
   memset(usado, 0, sizeof usado);
   for (i = 0; i < n; i++) {
     // "last_session" nao entra nem no mapa: e contexto do player, nao fileira
@@ -2298,7 +2601,7 @@ void fil_ordenar_por_addon(void) {
   static Linha novo[FIL_MAX];
   int i, k = 0;
   pthread_mutex_lock(&trava);
-  garantir();
+  if (!garantir()) { pthread_mutex_unlock(&trava); return; }
   // Passo 1: app e colecao primeiro, na ordem em que ja estao.
   for (i = 0; i < nLinhas; i++)
     if (fil_origem_de(linhas[i].chave) != FIL_ORIGEM_CATALOGO)
@@ -2380,7 +2683,7 @@ static int restauravel(int i, const char *const *conta, int n) {
 int fil_migrar_197(const char *const *contaLigadas, int n) {
   int i, ocultas = 0, volta = 0, saem = 0, feito = 0;
   pthread_mutex_lock(&trava);
-  garantir();
+  if (!garantir()) { pthread_mutex_unlock(&trava); return 0; }
   if (migrado197) { pthread_mutex_unlock(&trava); return 0; }
   for (i = 0; i < nLinhas; i++) {
     if (linhas[i].oculta) ocultas++;

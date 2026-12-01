@@ -5,6 +5,7 @@
 #include "farol.h"
 #include "faroldica.h"
 #include "homeassistiu.h"
+#include "openseek.h"
 static float scale = 1.0f;
 __attribute__((weak)) float gfx_escala(void) { return scale; }
 __attribute__((weak)) void gfx_escala_sair(float value) { scale = value; }
@@ -15,6 +16,7 @@ __attribute__((weak)) float gfx_poster_k(void) { return 1.0f; }
 __attribute__((weak)) unsigned addons_versao(void) { return 0; }
 __attribute__((weak)) int contalib_tem_conta(void) { return 0; }
 __attribute__((weak)) int trakt_ativo(void) { return 0; }
+__attribute__((weak)) int openseek_pareado(void) { return 0; }
 __attribute__((weak)) int simkl_ativo(void) { return 0; }
 __attribute__((weak)) int gpun_efeito_ativo(int effect) { (void)effect; return 0; }
 // home.c asks whether the top menu is mid-transition (22e53b627); idle here.
@@ -62,13 +64,11 @@ __attribute__((weak)) int prox_seguinte(const CatItem *ci, const CatEp *eps, int
 // No Linux o --gc-sections nao poupa o que o -dead_strip do Darwin descarta:
 // os Ajustes ainda citam as fontes de reserva e o OpenSeek.
 #include "fontefalha.h"
-#include "openseek.h"
 __attribute__((weak)) int fontefalha_provedores(void) { return 0; }
 __attribute__((weak)) int fontefalha_addons(void) { return 0; }
 __attribute__((weak)) void fontefalha_filtro(FonteFiltroConfig *saida) { if (saida) memset(saida, 0, sizeof *saida); }
 __attribute__((weak)) int fontefalha_provedor_limite(int servico) { (void)servico; return 0; }
 __attribute__((weak)) int fontefalha_addon_limite(const char *chave) { (void)chave; return 0; }
-__attribute__((weak)) int openseek_pareado(void) { return 0; }
 // O aviso de fim do M6 (m6SobeFim) pergunta pela tela vazia e pelos catalogos
 // que a descoberta deixou de fora; o fixture tem catalogo e pediu todos.
 __attribute__((weak)) int homevazio_ativo(int fileiras) { return fileiras <= 0; }

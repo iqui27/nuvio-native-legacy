@@ -24,7 +24,6 @@ int rewatch_blob_ler(const char *blob) { (void)blob; return 0; }
 void rewatch_esquecer(void) {}
 void rewatch_sujar(void) {}
 int rewatch_sujo(void) { return 0; }
-void segfontes_animeskip_id_conta(const char *id) { (void)id; }
 void trava_definir_conta(const char *owner) { (void)owner; }
 void trava_esquecer(void) {}
 
@@ -37,10 +36,11 @@ const CatItem *cat_item(int i) { (void)i; return NULL; }
 const char *addons_base_por_id(const char *id) { (void)id; return ""; }
 int fil_n(void) { return 0; }
 const char *fil_chave(int i) { (void)i; return ""; }
-void fil_remover(int i) { (void)i; }
+int fil_remover(int i) { (void)i; return 1; }
 int fil_mover(int i, int d) { (void)d; return i; }
 int fil_oculta(const char *key) { (void)key; return 0; }
-void fil_alternar(int i) { (void)i; }
+void fil_mostrar(const char *chave) { (void)chave; }
+int fil_kit_corresponde(int p, const char *json, size_t tam) { (void)p; (void)json; (void)tam; return 0; }
 
 int main(void) {
   ColFolder p = {0};

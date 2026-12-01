@@ -63,6 +63,7 @@
 //      ao topo empurra o cabecalho para fora da tela na primeira descida.
 #include "menu.h"
 #include "biblioteca.h"
+#include "buscanorm.h"
 #include "desktop_native.h"
 #include "botoes.h"
 #include "teclavoltar.h"
@@ -97,6 +98,7 @@
 #include "layout.h"
 #include "segurar.h"
 #include "ajustes.h"
+#include "fileiras.h"
 #include "nlanc.h"
 #include "ctxmenu.h"
 #include "tela21.h"
@@ -342,6 +344,7 @@ static int ordem = ORD_ADICIONADOS;
 static int origem = ORIG_TODAS;
 static int focoOrigem, origemSel;
 static int origemRetorno = -1;
+static int incluirAndamentoHome, voltarHomeDireto;
 static Uint32 listasPedirEm;
 static int exibicaoAntesAssistidos = -1;
 static struct { GfxRect rect; PonteiroFn focus; int a,b,id; } navigation[512];
@@ -1193,7 +1196,8 @@ static int daOrigem(int fontes) {
 // Source selection belongs to this screen; Settings controls where + writes.
 static int noModo(int m, const CatItem *ci, int i) {
   switch (m) {
-    case MODO_PARAVER:    return (ci->naLista || (serverFilter >= 0 && i >= 0 && i < CAT_MAX && serverMembership[i])) && !emAndamento(ci);
+    case MODO_PARAVER:    return (ci->naLista || (serverFilter >= 0 && i >= 0 && i < CAT_MAX && serverMembership[i])) &&
+                                 (incluirAndamentoHome || !emAndamento(ci));
     case MODO_ANDAMENTO:  return emAndamento(ci);
     case MODO_ASSISTIDOS: return cat_visto(ci);
     case MODO_COLECOES:   return ci->naColecao || (i >= 0 && i < CAT_MAX && comprado[i]);
@@ -1235,6 +1239,7 @@ static int contarModo(int m) {
 // Refaz a lista visivel de TITULOS (modos Salvos e Coleção).
 static void reconstruirFonte(int novaFonte) {
   fonteSalvos = novaFonte;
+  if (modo != MODO_PARAVER) incluirAndamentoHome = 0;
   int n = cat_n();
   int exclTipo = 0, exclMeta = 0, locaisFora = 0;
   int anoAtual = 0;
@@ -1301,7 +1306,7 @@ static void reconstruirFonte(int novaFonte) {
       bibIdsLimpar();
       for (int i = 0; i < n; i++) {
         const CatItem *ci = cat_item(i);
-        int visivel = !ci ? 0 : modo == MODO_PARAVER ? !emAndamento(ci) : noModo(modo, ci, i);
+        int visivel = !ci ? 0 : modo == MODO_PARAVER ? incluirAndamentoHome || !emAndamento(ci) : noModo(modo, ci, i);
         if (!visivel || !(serverMembership[i] & (1 << p)) || bibIdJaContado(i)) continue;
         contados[nContados++] = i; contaServidor[p]++;
       }
@@ -1381,11 +1386,15 @@ static void reconstruirFonte(int novaFonte) {
   } else if (ordem != ORD_ADICIONADOS) {
     for (int i = 1; i < nFiltro; i++) {
       int v = filtro[i], j = i - 1;
+      char titulo[sizeof ((CatItem *)0)->titulo];
+      if (ordem == ORD_TITULO) busca_normalizar(tituloFiltro(v), titulo, sizeof titulo);
       while (j >= 0) {
         int maior;
-        if (ordem == ORD_TITULO)
-          maior = strcasecmp(tituloFiltro(filtro[j]), tituloFiltro(v)) > 0;
-        else { /* ORD_ANO, decrescente */
+        if (ordem == ORD_TITULO) {
+          char outroTitulo[sizeof titulo];
+          busca_normalizar(tituloFiltro(filtro[j]), outroTitulo, sizeof outroTitulo);
+          maior = strcmp(outroTitulo, titulo) > 0;
+        } else { /* ORD_ANO, decrescente */
           int ya = 0, yb = 0;
           const char *ma = metaFiltro(filtro[j]), *mb = metaFiltro(v);
           for (const char *p = ma; p && *p; p++)
@@ -1456,6 +1465,7 @@ void biblioteca_abrir_sessao(void) {
   pedido = -1; sair = 0; pediuRelogio = 0; temAberta = 0;
   okDesde = 0;
   prefPerfil = -1;
+  incluirAndamentoHome = 0; voltarHomeDireto = 0;
   listasPedirEm = 0;
   exibicaoAntesAssistidos = -1;
 }
@@ -1472,6 +1482,7 @@ int biblioteca_iniciar(void) {
   modo = MODO_PARAVER; tipo = TIPO_TODOS; ordem = ORD_ADICIONADOS; origem = ORIG_TODAS; serverFilter = -1; trilha = 0;
   focoOrigem = focoBotaoOrig = faixaNoBotao = 0; origemSel = 0; esconderVistos = 0; generoSel = 0;
   origemRetorno = -1;
+  incluirAndamentoHome = 0; voltarHomeDireto = 0;
   listasPedirEm = 0;
   exibicaoAntesAssistidos = -1;
   pickSel = 0; temAberta = 0; acaoSel = 0; listaTab = 0; recado[0] = 0; recadoAte = 0.0f;
@@ -1486,6 +1497,27 @@ int biblioteca_iniciar(void) {
   foco.fileira = BIB_FIL_MODO;
   foco.coluna = modo;
   return 1;
+}
+void biblioteca_abrir_da_home(int fonteAjuste, int ordemFil, int ocultarVistos) {
+  modo = MODO_PARAVER;
+  tipo = TIPO_TODOS;
+  serverFilter = -1;
+  origem = fonteAjuste == AJ_SALVOS_TRAKT ? ORIG_TRAKT
+         : fonteAjuste == AJ_SALVOS_SIMKL ? ORIG_SIMKL : ORIG_NUVIO;
+  origemSel = origem;
+  ordem = ordemFil == FIL_ORD_AZ ? ORD_TITULO
+        : ordemFil == FIL_ORD_ANO ? ORD_ANO : ORD_ADICIONADOS;
+  esconderVistos = ocultarVistos ? 1 : 0;
+  incluirAndamentoHome = 1;
+  voltarHomeDireto = 1;
+  reconstruirFonte(fonteAjuste);
+  if (nCelulas > 0) {
+    foco.fileira = gradeIni();
+    foco.coluna = 0;
+  } else {
+    foco.fileira = BIB_FIL_MODO;
+    foco.coluna = modo;
+  }
 }
 
 void biblioteca_retomar(void) {
@@ -1937,7 +1969,7 @@ static void menuNaCelula(int i) {
       float y = gradeY() + r * passoLinha() - scrollY + (BIB_POSTER_H - h) * 0.5f;
       const char *arte = posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster);
       ctx_abrir_cartaz(idx, (GfxRect){ x, y, w, h }, arte);
-    } else ctx_abrir(idx);
+    } else ctx_abrir_cartaz(idx, (GfxRect){ 0, 0, 0, 0 }, NULL);
   }
 }
 
@@ -2143,7 +2175,7 @@ static void biblioteca_evento_(const SDL_Event *e) {
       k == SDLK_DELETE) {
     // Dentro de uma lista, o Back volta PARA A LISTA DE LISTAS antes de fechar
     // a tela — o movimento inverso do que levou ate la.
-    if (!temAberta && origensAbertas && botaoOrigens()) {
+    if (!temAberta && origensAbertas && botaoOrigens() && !voltarHomeDireto) {
       alternarOrigens(); focoOrigem = 0; focoBotaoOrig = 1;
       foco.fileira = BIB_FIL_PICK; foco.coluna = pickSel;
     }
@@ -4858,7 +4890,7 @@ static void biblioteca_desenhar_(Uint32 agora) {
   // Mesmo ajuste, mesma disciplina da home: o rebordo claro do GFX_CARD e
   // ligado aqui e DEVOLVIDO no fim, porque a variavel e global e as outras
   // telas desenham card tambem.
-  gfx_borda_foco_atual = ajustes_borda_foco() ? 1.0f : 0.0f;
+  gfx_borda_foco_atual = 0.0f;
   // A tela ja foi limpa com a cor de fundo por glClearColor/glClear em main.c
   // antes de app_desenhar. Pintar por cima era uma camada de tela cheia jogada
   // fora por quadro — e o custo dominante nesta GPU e fill rate (gfx.c registra

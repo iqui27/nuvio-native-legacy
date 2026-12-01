@@ -44,6 +44,7 @@ RETIRADAS = {
     # in "Ordem dos provedores", size/groups in "Filtros de fontes".
     "AJ_FALHA_RD_LIMITE", "AJ_FALHA_TB_LIMITE", "AJ_FALHA_PM_LIMITE", "AJ_FALHA_AD_LIMITE",
     "AJ_FILTRO_TAM_MAX", "AJ_FILTRO_GRUPOS",
+    "AJ_BORDA_FOCO",  # 2.1: retired in favor of unified scale + elevation focus (#852)
     # 2.1 (Bloco 11 Wave 2 / triForaDeTela): moved to global header chip or
     # contextual service sheets / guided setup. Provider test actions moved
     # into each provider's Debrid sheet.

@@ -148,7 +148,8 @@ static LstLista  lista;
 // o modo lista (doLista=1 junto), que ja exclui titulo/estilo/painel. As
 // opcoes agem pela CHAVE da fileira (homefil.h), nunca por indice.
 static int       doFil, filAlterou, filVistos;
-static char      filPastaId[96];
+static int       filVoltaIdx = -1, filVoltaDisp;
+static char      filPastaId[CF_ID_MAX];  // ID qualificado da fixacao
 static float anim, animV;
 // Abertura da pagina de estilos: exponencial de saida, sem repique (~200 ms).
 static float estPag;
@@ -290,7 +291,7 @@ static int nOps;
 static float focoAnim[CTX_MAX];
 static int holdObservador;
 enum { OP_LISTA = 1, OP_ASSISTIDO, OP_TIRAR_CONTINUAR, OP_RECOMENDAR, OP_DISPENSAR,
-       OP_MAIS_ASSIM, OP_NAO_E_PARA_MIM, OP_COMPARAR_COM,
+       OP_MAIS_ASSIM, OP_NAO_E_PARA_MIM, OP_COMPARAR_COM, OP_COMPARAR_LIMPAR,
        OP_ESTILO, OP_CATEGORIA, OP_DETALHES, OP_L_ABRIR, OP_L_FIXAR, OP_L_HOME,
        OP_F_MENU, OP_F_FIXAR, OP_F_SUBIR, OP_F_DESCER, OP_F_OCULTAR, OP_F_VISTOS, OP_F_ORDEM,
        OP_ADD_LISTA, OP_REWATCH, OP_TRAVA, OP_DESKTOP_PLAY, OP_DESKTOP_TRAILER, OP_DESKTOP_COPY, OP_PICK_LISTA = 50,   // OP_PICK_LISTA + k = a k-esima lista da pessoa
@@ -324,10 +325,15 @@ static int detalhesOk, detalhesPend, deOutraTela;
 // a lista de formas. Um grupo de colecao nao tem titulo por tras — o cartao e
 // uma pasta — e abre direto na pagina 1 (soFileira).
 static char filChave[192], filTitulo[96];
+static int filEhRecomendacao(void) {
+  return !strncmp(filChave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1) ||
+         !strcmp(filChave, "porque_assistiu");
+}
 // "Dispensar" do cartao "Retomar agora": pedido pela home (pend) e valido para
 // o menu aberto (op).
 static int dispensarPend, dispensarOp;
 static int  pagina, soFileira;
+static float opsScroll;
 // PAGINA 3: "ADICIONAR A UMA LISTA" (Trakt). As linhas sao as listas da pessoa
 // (lst_minha), no mesmo ops[]; o rotulo e o titulo, que mora aqui porque ops[].rot
 // so guarda o ponteiro. Sete linhas visiveis; cima/baixo rolam a janela.
@@ -640,9 +646,11 @@ static void montar(void) {
       (!strcmp(ci->tipo, "movie") || !strcmp(ci->tipo, "series"))) {
     if (farolsinal_recomendar && farolsinal_recomendar()) {
       juntar(FT_MAIS_ASSIM, OP_MAIS_ASSIM);
-      juntar(FT_NAO_E_PARA_MIM, OP_NAO_E_PARA_MIM);
+      if (filEhRecomendacao()) juntar(FT_NAO_E_PARA_MIM, OP_NAO_E_PARA_MIM);
     }
     juntar(FT_COMPARAR_COM, OP_COMPARAR_COM);
+    if (nCmpSel > 0 && cmpPerfil == perfis_ativo())
+      juntar("Cancelar comparação", OP_COMPARAR_LIMPAR);
   }
   // SO EXISTE SE O PACOTE TEM O SERVICO. Sem NUVIO_REC_URL compilada,
   // recomenda_ativo() e 0 e esta linha nunca aparece — o dono publica builds
@@ -654,13 +662,11 @@ static void montar(void) {
   // Trava de serie na mesma TV: so serie com IMDb e conta com 2+ perfis.
   if (!doPainel && ci->imdb[0] && !strcmp(ci->tipo, "series") && perfis_n() >= 2)
     juntar("Travar série", OP_TRAVA);
-  // Por ULTIMO: e da fileira, nao do titulo. So quando a home disse qual e a
-  // fileira e ela tem forma para escolher (Continuar assistindo, Top 10 e o
-  // destaque ficam com o visual deles — a home nem passa a chave).
-  if (!doPainel && filChave[0] && fil_estilos(filChave, NULL, NULL, FIL_TIPO_N) > 0)
-    juntar("Estilo da fileira", OP_ESTILO);
-  // Mover/ocultar/"vistos ocultos": fileira que a Home registrou (Ajustes a religa).
-  if (!doPainel && filChave[0] && homefil_indice(filChave) >= 0) juntar("Opções da fileira", OP_F_MENU);
+  // Mover/ocultar/"vistos ocultos"/estilo: fileira que a Home registrou (ou estilo avulso).
+  if (!doPainel && filChave[0]) {
+    if (homefil_indice(filChave) >= 0) juntar("Opções da fileira", OP_F_MENU);
+    else if (fil_estilos(filChave, NULL, NULL, FIL_TIPO_N) > 0) juntar("Estilo da fileira", OP_ESTILO);
+  }
   // Cartao "Retomar agora": soltar o titulo da faixa, sem apagar progresso.
   if (!doPainel && dispensarOp) juntar("Dispensar", OP_DISPENSAR);
   // As acoes da linha social por ULTIMO: sao dela, nao do titulo.
@@ -826,6 +832,7 @@ static void abrirComum(int indice) {
   // KEYUP seguinte seja reaproveitado como uma selecao dentro da modal.
   holdPronto = 0;
   esperandoSoltura = !ponteiro_ok_longo();   // dedo ja entregou o par completo
+  filVoltaIdx = -1; filVoltaDisp = 0;
   idx = indice; foco = 0; aberto = 1;
 #ifdef NV_DESKTOP_UI
   if(layout_desktop_ativo()) { desktopX=ponteiro_x();desktopY=ponteiro_y();esperandoSoltura=0; }
@@ -834,6 +841,7 @@ static void abrirComum(int indice) {
   detalhesOk = detalhesPend; detalhesPend = 0;
   temCartaz = 0; cartazFixo = 0;
   pagina = soFileira ? 1 : 0;
+  opsScroll = 0.0f;
   estPag = 0.0f; estSaindo = 0;
   estFoco = -1;               // montar() poe o foco na forma atual
   ordemLinha = fil_origem_de(filChave) == FIL_ORIGEM_COLECAO;
@@ -1079,9 +1087,7 @@ static void aplicar(void) {
       montar(); return;
     }
     if (acao == OP_F_FIXAR) {
-      const ColFolder *pf = NULL;
-      int k, n = col_n();
-      for (k = 0; k < n; k++) { const ColFolder *f = col_folder(k); if (f && !strcmp(f->id, filPastaId)) pf = f; }
+      const ColFolder *pf = cf_buscar_pasta_qualificada(filPastaId);
       if (pf) cf_alternar(pf);
       filAlterou = 1;
       // Tirar da Home some com a fileira fixada; nada mais a fazer aqui.
@@ -1114,14 +1120,21 @@ static void aplicar(void) {
     return;
   }
   if (acao == OP_F_MENU) {
+    int vIdx = idx, vDisp = dispensarOp;
     char ch[sizeof filChave], ti[sizeof filTitulo];
     snprintf(ch, sizeof ch, "%s", filChave); snprintf(ti, sizeof ti, "%s", filTitulo);
-    ctx_abrir_filmenu(ch, ti, "", 1);
+    const char *pid = !strncmp(ch, "colpin_", 7) ? ch + 7 : "";
+    int orig = fil_origem_de(ch);
+    int comVistos = orig == FIL_ORIGEM_CATALOGO || orig == FIL_ORIGEM_SERVIDOR ||
+                    !strcmp(ch, "library") || !strncmp(ch, "colpin_", 7);
+    ctx_abrir_filmenu(ch, ti, pid, comVistos);
+    filVoltaIdx = vIdx;
+    filVoltaDisp = vDisp;
     return;
   }
   if (!ci) return;
   if (acao == OP_ADD_LISTA) {
-    pagina = 3; foco = 0; pickIni = 0; lst_minhas_pedir();
+    pagina = 3; foco = 0; opsScroll = 0.0f; pickIni = 0; lst_minhas_pedir();
     montar(); return;
   }
   if (acao >= OP_PICK_LISTA && acao < OP_PICK_LISTA + CTX_PICK_MAX) {
@@ -1337,8 +1350,10 @@ static void aplicar(void) {
       break;
     }
     case OP_MAIS_ASSIM: {
-      if (perfil_ajustes_travados && perfil_ajustes_travados(perfis_ativo())) break;
-      if (!(farolsinal_recomendar && farolsinal_recomendar())) break;
+      if ((perfil_ajustes_travados && perfil_ajustes_travados(perfis_ativo())) ||
+          !(farolsinal_recomendar && farolsinal_recomendar())) {
+        aberto = 0; pagina = 0; opsScroll = 0.0f; break;
+      }
       {
         CatItem item = *ci;
         if (farolsinal_mais_assim) farolsinal_mais_assim(&item);
@@ -1346,13 +1361,17 @@ static void aplicar(void) {
       ilha_avisar("farol-gosto", ILHA_OK, "check", i18n(FT_ANOTADO), 4000u, 0);
       aberto = 0;
       pagina = 0;
+      opsScroll = 0.0f;
       break;
     }
     case OP_NAO_E_PARA_MIM: {
       static CatItem recusaUndo;
       IlhaAcao a;
-      if (perfil_ajustes_travados && perfil_ajustes_travados(perfis_ativo())) break;
-      if (!(farolsinal_recomendar && farolsinal_recomendar())) break;
+      if ((perfil_ajustes_travados && perfil_ajustes_travados(perfis_ativo())) ||
+          !(farolsinal_recomendar && farolsinal_recomendar()) ||
+          !filEhRecomendacao()) {
+        aberto = 0; pagina = 0; opsScroll = 0.0f; break;
+      }
       recusaUndo = *ci;
       if (farolsinal_recusar) farolsinal_recusar(&recusaUndo);
       if (farol_recusar_titulo) farol_recusar_titulo(recusaUndo.imdb);
@@ -1369,6 +1388,7 @@ static void aplicar(void) {
       ilhaacao_feita(&a);
       aberto = 0;
       pagina = 0;
+      opsScroll = 0.0f;
       break;
     }
     case OP_COMPARAR_COM: {
@@ -1391,7 +1411,6 @@ static void aplicar(void) {
         int idxs[CTX_CMP_MAX], ni = 0;
         for (i = 0; i < nCmpSel; i++) {
           int ciIdx = cat_indice_por_imdb(cmpSel[i].imdb);
-          if (ciIdx < 0) ciIdx = cmpSel[i].catIdx;
           if (ciIdx >= 0) {
             int dup = 0, j;
             for (j = 0; j < ni; j++) if (idxs[j] == ciIdx) { dup = 1; break; }
@@ -1399,14 +1418,28 @@ static void aplicar(void) {
           }
         }
         if (ni >= 2) farolcompara_abrir_titulos(idxs, ni, NULL, 0);
+        else {
+          char msg[160];
+          snprintf(msg, sizeof msg, i18n("%s (1/2) — escolha outro título"),
+                   ci->titulo[0] ? ci->titulo : i18n(FT_COMPARAR_COM));
+          ilha_avisar("farol-compara", ILHA_INFO, "aj_scale", msg, 4000u, 0);
+        }
       } else {
-        ilha_avisar("farol-compara", ILHA_INFO, "aj_scale",
-                    i18n(FT_COMPARAR_COM), 4000u, 0);
+        char msg[160];
+        snprintf(msg, sizeof msg, i18n("%s (1/2) — escolha outro título"),
+                 ci->titulo[0] ? ci->titulo : i18n(FT_COMPARAR_COM));
+        ilha_avisar("farol-compara", ILHA_INFO, "aj_scale", msg, 4000u, 0);
       }
       aberto = 0;
       pagina = 0;
       break;
     }
+    case OP_COMPARAR_LIMPAR:
+      ctx_comparar_limpar();
+      aberto = 0;
+      pagina = 0;
+      opsScroll = 0.0f;
+      break;
   }
 }
 
@@ -1435,14 +1468,25 @@ void ctx_evento(const SDL_Event *e) {
     if (pagina == 2) { pagina = 0; confExtra = -1; return; }   // Voltar = Cancelar
     // Da escolha de lista, Voltar volta ao menu, com o foco na entrada de onde veio.
     if (pagina == 3) {
-      pagina = 0; montar();
+      pagina = 0; opsScroll = 0.0f; montar();
       for (foco = 0; foco < nOps && ops[foco].acao != OP_ADD_LISTA; foco++) {}
       if (foco >= nOps) foco = 0;
       return;
     }
     if (pagina == 1 && !soFileira) {
-      pagina = 0; montar(); estSaindo = 1;
+      pagina = 0; opsScroll = 0.0f; montar(); estSaindo = 1;
       for (foco = 0; foco < nOps && ops[foco].acao != OP_ESTILO; foco++) {}
+      if (foco >= nOps) foco = 0;
+      return;
+    }
+    if (doFil && filVoltaIdx >= 0) {
+      int vIdx = filVoltaIdx, vDisp = filVoltaDisp;
+      filVoltaIdx = -1; filVoltaDisp = 0;
+      doFil = 0; doLista = 0; filPastaId[0] = 0;
+      idx = vIdx; dispensarOp = vDisp;
+      pagina = 0; opsScroll = 0.0f;
+      montar();
+      for (foco = 0; foco < nOps && ops[foco].acao != OP_F_MENU; foco++) {}
       if (foco >= nOps) foco = 0;
       return;
     }
@@ -2101,6 +2145,7 @@ static void desenhaFil(float a) {
   alt = pad * 2.0f + 12.0f + 22.0f + n.h + 18.0f + (float)nOps * (CTX_LINHA + CTX_GAP);
   x = (NV_TELA_W - larg) * 0.5f;
   y = (NV_TELA_H - alt) * 0.5f;
+  if (y + alt > NV_TELA_H - CTX_BORDA) y = NV_TELA_H - CTX_BORDA - alt;
   if (y < CTX_BORDA) y = CTX_BORDA;
   { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     gfx_cor(tela, 0.0f, 0, 0, 0, 0.55f * a); }
@@ -2166,6 +2211,7 @@ static void desenhaLista(float a) {
       + 18.0f + capaH + 14.0f + (float)nOps * (CTX_LINHA + CTX_GAP);
   x = (NV_TELA_W - CTXL_W) * 0.5f;
   y = (NV_TELA_H - alt) * 0.5f;
+  if (y + alt > NV_TELA_H - CTX_BORDA) y = NV_TELA_H - CTX_BORDA - alt;
   if (y < CTX_BORDA) y = CTX_BORDA;
 
   { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
@@ -2604,7 +2650,9 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   est.visto = historicoDe(ci);
   comLogo = !infoOn && logotitulo_url(ci, CTX_LOGO_W) != NULL;
   cab = infoOn ? CTX_CAB_CURTO : comLogo ? CTX_CAB_LOGO : CTX_CAB;
-  alt = CTX_ILHA_PAD * 2.0f + cab + (float)nOps * (CTX_LINHA + CTX_GAP);
+  { float altCheia = CTX_ILHA_PAD * 2.0f + cab + (float)nOps * (CTX_LINHA + CTX_GAP);
+    float altMax = NV_TELA_H - 2.0f * CTX_BORDA;
+    alt = altCheia > altMax ? altMax : altCheia; }
   // AO LADO DO CARTAZ, alinhada ao topo: tenta a direita, depois a esquerda.
   // Se ambos os lados forem estreitos, ctxXCartaz escolhe o de maior espaco e
   // prende a ilha na viewport para manter todas as opcoes acessiveis.
@@ -2639,7 +2687,8 @@ static void ctx_desenharCorpo_(Uint32 agora) {
     if (infoH < 1.0f || ajustes_animacoes_reduzidas()) infoH = hAlvo;
     else infoH += (hAlvo - infoH) * 0.22f;
     ctxinfo_cartao_geo_w(&cartazRect, wCart, infoH, CTX_W, &cg);
-    x = cg.menuX; y = cg.cartao.y; grupoH = cg.cartao.h;
+    x = cg.menuX; y = cg.cartao.y;
+    grupoH = cg.cartao.h > alt ? cg.cartao.h : alt;
   } else
   if (infoOn) {
     float pedido = doPainel && dicaCx >= 0.0f ? dicaCx : -1.0f;
@@ -2660,6 +2709,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   if (aberto && a > 0.5f && ponteiro_ativo()) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroCtxFora, 0, 0);
     ponteiro_alvo(x, y, CTX_W, alt, NULL, NULL, 0, 0);
+    if (morph) ponteiro_alvo(cg.cartao.x, cg.cartao.y, cg.cartao.w, cg.cartao.h, NULL, NULL, 0, 0);
     // A extensao e parte do menu: clicar nela nao fecha nada.
     if (geo.infoW > 0.0f) ponteiro_alvo(geo.infoX, y, geo.infoW, infoH, NULL, NULL, 0, 0);
   }
@@ -2767,42 +2817,82 @@ static void ctx_desenharCorpo_(Uint32 agora) {
     }
     txt_desenhar_alpha(m, hx, my, (mensagem ? .8f : infoOn ? .62f : .5f) * a); }
 
-  for (i = 0; i < nOps; i++) {
-    float by = y + CTX_ILHA_PAD + cab + CTX_GAP + (float)i * (CTX_LINHA + CTX_GAP);
-    GfxRect r = { x + CTX_ILHA_PAD, by, CTX_W - CTX_ILHA_PAD * 2.0f, CTX_LINHA };
-    float f = focoAnim[i];
-    if (aberto && a > 0.5f)
-      ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
-    // O ICONE DIZ O QUE A OPCAO FAZ antes de a pessoa ler — o traco fino do
-    // Lucide (aj_*, tools/icones-lucide.sh), o mesmo do mockup: info =
-    // detalhes, a estante = salvar/remover dos Salvos, olho (riscado) =
-    // historico, X = tirar da fileira, duas pessoas = recomendar.
-    const char *icone = "aj_info";
-    switch (ops[i].acao) {
-      case OP_LISTA:     icone = "aj_library"; break;
-      case OP_ASSISTIDO: icone = historicoDe(ci) == 1
-                                 ? "aj_eye-off" : "aj_eye"; break;
-      case OP_TIRAR_CONTINUAR: icone = "aj_x"; break;
-      case OP_MAIS_ASSIM:      icone = "aj_thumbs-up"; break;
-      case OP_NAO_E_PARA_MIM:  icone = "aj_x"; break;
-      case OP_COMPARAR_COM:    icone = "aj_scale"; break;
-      case OP_DISPENSAR:  icone = "aj_x"; break;
-      case OP_RECOMENDAR: icone = "aj_users"; break;
-      case OP_REWATCH: icone = "aj_rotate-ccw-clock"; break;
-      case OP_DETALHES:   icone = "aj_info"; break;
-      case OP_TRAVA:      icone = "aj_link"; break;
-      case OP_ESTILO:     icone = "aj_rows-3"; break;
-      case OP_F_MENU:     icone = "aj_rows-3"; break;
-      case OP_CATEGORIA:  icone = "aj_folders"; break;
-      case OP_ADD_LISTA:  icone = "aj_rows-3"; break;
-      default:
-        if (pagina == 3) { icone = ops[i].acao ? "aj_rows-3" : "aj_info"; break; }
-        if (ops[i].acao >= OP_EXTRA && ops[i].acao < OP_EXTRA + nExtras &&
-            extras[ops[i].acao - OP_EXTRA].icone)
-          icone = extras[ops[i].acao - OP_EXTRA].icone;
-        break;
+  { float listaY = y + CTX_ILHA_PAD + cab + CTX_GAP;
+    float listaH = alt - CTX_ILHA_PAD * 2.0f - cab - CTX_GAP;
+    float totalH = nOps > 0 ? (float)nOps * (CTX_LINHA + CTX_GAP) - CTX_GAP : 0.0f;
+    float maxScroll = totalH > listaH ? totalH - listaH : 0.0f;
+    GfxRecorteAnt rec = { 0 };
+    if (maxScroll > 0.0f && foco >= 0 && foco < nOps) {
+      float itemTop = (float)foco * (CTX_LINHA + CTX_GAP);
+      float itemBot = itemTop + CTX_LINHA;
+      float alvo = opsScroll;
+      if (itemTop < alvo) alvo = itemTop;
+      if (itemBot > alvo + listaH) alvo = itemBot - listaH;
+      if (alvo < 0.0f) alvo = 0.0f;
+      if (alvo > maxScroll) alvo = maxScroll;
+      if (ajustes_animacoes_reduzidas()) opsScroll = alvo;
+      else opsScroll += (alvo - opsScroll) * 0.28f;
+    } else {
+      opsScroll = 0.0f;
     }
-    linhaCtx(r, ops[i].rot, icone, f, a);
+    if (opsScroll < 0.0f) opsScroll = 0.0f;
+    if (opsScroll > maxScroll) opsScroll = maxScroll;
+    if (maxScroll > 0.0f && listaH > 0.0f)
+      rec = gfx_recorte_dentro(x, listaY, CTX_W, listaH);
+    for (i = 0; i < nOps; i++) {
+      float by = listaY + (float)i * (CTX_LINHA + CTX_GAP) - opsScroll;
+      GfxRect r = { x + CTX_ILHA_PAD, by, CTX_W - CTX_ILHA_PAD * 2.0f, CTX_LINHA };
+      float f = focoAnim[i];
+      if (maxScroll > 0.0f && (r.y + r.h <= listaY || r.y >= listaY + listaH)) continue;
+      if (aberto && a > 0.5f) {
+        if (maxScroll > 0.0f) {
+          float cy0 = fmaxf(r.y, listaY), cy1 = fminf(r.y + r.h, listaY + listaH);
+          if (cy1 > cy0) ponteiro_alvo(r.x, cy0, r.w, cy1 - cy0, ponteiroCtxOpcao, NULL, i, 0);
+        } else {
+          ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
+        }
+      }
+      // O ICONE DIZ O QUE A OPCAO FAZ antes de a pessoa ler — o traco fino do
+      // Lucide (aj_*, tools/icones-lucide.sh), o mesmo do mockup: info =
+      // detalhes, a estante = salvar/remover dos Salvos, olho (riscado) =
+      // historico, X = tirar da fileira, duas pessoas = recomendar.
+      const char *icone = "aj_info";
+      switch (ops[i].acao) {
+        case OP_LISTA:     icone = "aj_library"; break;
+        case OP_ASSISTIDO: icone = historicoDe(ci) == 1
+                                   ? "aj_eye-off" : "aj_eye"; break;
+        case OP_TIRAR_CONTINUAR: icone = "aj_x"; break;
+        case OP_MAIS_ASSIM:      icone = "aj_thumbs-up"; break;
+        case OP_NAO_E_PARA_MIM:  icone = "aj_x"; break;
+        case OP_COMPARAR_COM:    icone = "aj_scale"; break;
+        case OP_COMPARAR_LIMPAR: icone = "aj_x"; break;
+        case OP_DISPENSAR:  icone = "aj_x"; break;
+        case OP_RECOMENDAR: icone = "aj_send"; break;
+        case OP_REWATCH: icone = "aj_rotate-ccw-clock"; break;
+        case OP_DETALHES:   icone = "aj_info"; break;
+        case OP_TRAVA:      icone = "aj_lock"; break;
+        case OP_ESTILO:     icone = "aj_rows-3"; break;
+        case OP_F_MENU:     icone = "aj_sliders-horizontal"; break;
+        case OP_CATEGORIA:  icone = "aj_folders"; break;
+        case OP_ADD_LISTA:  icone = "aj_list-video"; break;
+        default:
+          if (pagina == 3) { icone = ops[i].acao ? "aj_rows-3" : "aj_info"; break; }
+          if (ops[i].acao >= OP_EXTRA && ops[i].acao < OP_EXTRA + nExtras &&
+              extras[ops[i].acao - OP_EXTRA].icone)
+            icone = extras[ops[i].acao - OP_EXTRA].icone;
+          break;
+      }
+      linhaCtx(r, ops[i].rot, icone, f, a);
+    }
+    if (maxScroll > 0.0f && listaH > 0.0f) gfx_recorte_voltar(rec);
+    if (maxScroll > 0.0f) {
+      if (opsScroll > 1.0f)
+        gfx_icone((GfxRect){ x + CTX_W * 0.5f - 7.0f, listaY - 13.0f, 14.0f, 14.0f },
+                  "aj_chevron-up", 0.95f, 0.95f, 0.94f, 0.72f * a);
+      if (opsScroll < maxScroll - 1.0f)
+        gfx_icone((GfxRect){ x + CTX_W * 0.5f - 6.0f, listaY + listaH + (CTX_ILHA_PAD - 12.0f) * 0.5f, 12.0f, 12.0f },
+                  "aj_chevron-down", 0.95f, 0.95f, 0.94f, 0.72f * a);
+    }
   }
 }
 
@@ -2812,9 +2902,11 @@ void ctx_abrir_sessao(void) {
   aberto = 0;
   idx = -1; foco = 0;
   anim = animV = 0.0f;
-  doPainel = doSocial = doLista = soFileira = cartazFixo = 0;
+  doPainel = doSocial = doLista = doFil = soFileira = cartazFixo = 0;
+  filVoltaIdx = -1; filVoltaDisp = 0;
   inlineOn = inlinePend = 0;
   pagina = confFoco = 0;
+  opsScroll = 0.0f;
   holdAtivo = holdCancelado = holdPronto = esperandoSoltura = 0;
   holdDesde = 0;
   // O observador SDL continua instalado uma vez; so o gesto era do perfil.
