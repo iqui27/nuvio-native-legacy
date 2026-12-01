@@ -134,16 +134,21 @@
 // (o aviso tem um id por codigo e avisos-vistos.txt lembra). O texto ja sai no
 // idioma novo: i18n le ajustes_idioma().
 static PerfTv perfTv;
+static PerfTvDiag c9Diag;
 static char perfScreen[64];
-static void perfTvFrame(Uint32 now, double ms) {
+static void c9DiagReset(void);
+static void c9DiagFrame(double ms, double clr, double prep, double glClear);
+static void perfTvFrame(Uint32 now, double ms, double clr, double prep, double glClear) {
   static Uint32 checked;
   static int ready;
   char line[320];
   if (!perftv_enabled && now - checked < 1000u) return;
-  if (perftv_enabled && ready && perfScreen[0] &&
-      perftv_frame(&perfTv, perfScreen, ms, perftv_uploads, txt_rasterizadas,
-                   perftv_blur, perftv_glass, line, sizeof line)) {
-    puts(line); fflush(stdout);
+  if (perftv_enabled && ready && perfScreen[0]) {
+    if (perftv_frame(&perfTv, perfScreen, ms, perftv_uploads, txt_rasterizadas,
+                     perftv_blur, perftv_glass, line, sizeof line)) {
+      puts(line); fflush(stdout);
+    }
+    c9DiagFrame(ms, clr, prep, glClear);
   }
   if (now - checked >= 1000u) {
     char path[1024];
@@ -155,6 +160,7 @@ static void perfTvFrame(Uint32 now, double ms) {
     if (!enabled && perftv_enabled && perftv_flush(&perfTv, line, sizeof line)) {
       puts(line); fflush(stdout);
     }
+    if (!enabled && perftv_enabled) c9DiagReset();
     perftv_enabled = enabled;
     checked = now;
   }
@@ -172,6 +178,67 @@ static const char *perfTvScreen(void) {
   if (vertudo_aberta()) return vertudo_perf_tag();
   if (!strcmp(screen, "home")) return home_perf_tag();
   return screen;
+}
+
+static void c9DiagReset(void) {
+  perftv_diag_reset(&c9Diag);
+}
+
+static const char *c9DiagScreen(void) {
+  return !strncmp(perfScreen, "home", 4) ? "home" : "other";
+}
+
+static int c9DiagByte(float value) {
+  if (value <= 0.0f) return 0;
+  if (value >= 1.0f) return 255;
+  return (int)(value * 255.0f + 0.5f);
+}
+
+static void c9DiagTex(void) {
+  int items = 0, pending = 0, hot = 0, budget_mb = 0, budget_source = 0, slots = 0;
+  long bytes = 0, hot_bytes = 0, limit = tex_orcamento_bytes();
+  tex_estatisticas(&items, &pending, &bytes, &hot, &hot_bytes);
+  tex_orcamento_info(&budget_mb, NULL, &budget_source, &slots);
+  printf("[c9-tex] items=%d pending=%d used_bytes=%ld hot_items=%d hot_bytes=%ld limit_bytes=%ld budget_mb=%d budget_source=%d slots=%d\n",
+         items, pending, bytes, hot, hot_bytes, limit, budget_mb, budget_source, slots);
+  fflush(stdout);
+}
+
+static void c9DiagFrame(double ms, double clr, double prep, double glClear) {
+  const char *screen = c9DiagScreen();
+  HomeDiagState home = {-1, -1, -1, -1};
+  PerfTvDiagSample sample;
+  float rgb[3] = {0, 0, 0};
+  char context[PERF_TV_DIAG_CONTEXT_MAX], line[1024];
+  int r = 0, g = 0, b = 0;
+  if (!strcmp(screen, "home")) home_diag_state(&home);
+  ajustes_fundo_din_cor(rgb);
+  r = c9DiagByte(rgb[0]); g = c9DiagByte(rgb[1]); b = c9DiagByte(rgb[2]);
+  snprintf(context, sizeof context,
+           "layout=%d,effective=%d,hero=%d,row=%s:%d,palco=%d,bg=%d,rgb=%d-%d-%d,detail_veil=%d,glass=%d,frost=%d,quality=%d,opacity=%d,vivid=%d",
+           ajustes_home_layout(), home.effective_layout, home.focus_hero,
+           !strcmp(screen, "home") ? home_diag_row_tag() : "none",
+           home.row_type, home.stage_mode, ajustes_fundo_din(), r, g, b,
+           (int)(ajustes_detalhe_veu() * 100.0f + 0.5f), ajustes_vidro(),
+           ajustes_vidro_fosco(), ajustes_vidro_qualidade(),
+           (int)(ajustes_vidro_opacidade() * 100.0f + 0.5f), ajustes_cor_viva());
+  sample.frame_ms = ms;
+  sample.clr_ms = clr;
+  sample.prep_ms = prep;
+  sample.gl_ms = glClear;
+  sample.gl_uploads = perftv_uploads;
+  sample.tex_uploads = tex_upl_n;
+  sample.tex_bytes = tex_upl_bytes;
+  sample.captures = gfx_vidro_capturas;
+  sample.blur = perftv_blur;
+  sample.copy_area = gfx_vidro_copia;
+  sample.fill35 = gfx_fill_modo[GFX_FUNDO_DIN];
+  sample.fill44 = gfx_fill_modo[GFX_VITRINE_DIN];
+  sample.veil_fill = gfx_fill_modo[GFX_VEU_CSS];
+  if (perftv_diag_frame(&c9Diag, &sample, screen, context, line, sizeof line)) {
+    puts(line);
+    c9DiagTex();
+  }
 }
 // Guard for the FPS scenes (fpscena.h): screen the measurement must be on.
 static int fpsEstado(const char *c) {
@@ -2342,7 +2409,7 @@ int main(int argc, char **argv) {
     Uint64 cQuadro = SDL_GetPerformanceCounter();
     double dtms = quadroc_quadro(&quadroRel, cQuadro, perFreq, agora);
     if (dtms < 0.0) dtms = 0.0;
-    perfTvFrame(agora, dtms);
+    perfTvFrame(agora, dtms, fClr, fPrep, fGlClr);
     // FPS REGRESSION SCENES (fpscena.h), opt-in: a `fps-cena` file in the data
     // dir runs the scripted scenes once the home has settled and logs
     // [fps-cena]/[fps-gate]. tex_upl_n still holds the previous frame's uploads.
@@ -3025,6 +3092,8 @@ int main(int argc, char **argv) {
   if (perftv_enabled) {
     char line[320];
     if (perftv_flush(&perfTv, line, sizeof line)) { puts(line); fflush(stdout); }
+    { char diag[1024];
+      if (perftv_diag_flush(&c9Diag, diag, sizeof diag)) { puts(diag); c9DiagTex(); } }
   }
   gfx_borrao_encerrar();
   gfx_snap_encerrar();

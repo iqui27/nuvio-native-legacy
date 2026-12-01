@@ -91,6 +91,9 @@ void testarHeranca(void) {
   for (int i = 0; i < AJ_N; i++) valor[i] = valorPadrao[i];
   valor[AJ_VIDRO_OPAC] = 3;
   valor[AJ_HERO_TAMANHO] = 2;
+  valor[AJ_HOME_LAYOUT] = HOME_LAYOUT_DINAMICA;
+  valor[AJ_FUNDO_DIN] = 3;
+  valor[AJ_FUNDO_DIN_COR] = 6;
   ajustes_perfil_guardar(1);
   ajustes_perfil_padrao();
   { static const char *const nomes[2] = { "Principal", "Secundario" };
@@ -102,6 +105,8 @@ void testarHeranca(void) {
       secV[AJ_AJUSTES_DO_PRINCIPAL] = 0; secTem[AJ_AJUSTES_DO_PRINCIPAL] = 1;
       ajustes_complementar_do_principal(2, secV, secTem);
       assert(secV[AJ_VIDRO_OPAC] == 3 && secV[AJ_HERO_TAMANHO] == 2);
+      assert(secV[AJ_HOME_LAYOUT] == HOME_LAYOUT_DINAMICA);
+      assert(secV[AJ_FUNDO_DIN] == 3 && secV[AJ_FUNDO_DIN_COR] == 6);
     }
     ajustes_perfil_padrao();
     ajustes_perfil_guardar(2);
