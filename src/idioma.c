@@ -380,7 +380,7 @@ static const char *i18nBase(const char *s) {
 // tabelas, ordenadas, em silencio). Entao a troca acontece AQUI, na saida de
 // i18n(), que e por onde todo texto de interface passa:
 //   "Nuvio Legacy" e "Nuvio"  ->  "Lume"
-//   EXCETO "conta Nuvio" / "account Nuvio": la e o SERVICO de login, que
+//   EXCETO "conta Nuvio" / "Nuvio account": la e o SERVICO de login, que
 //   continua se chamando assim.
 // "Lume" e mais curto que "Nuvio", entao a saida nunca passa do tamanho da
 // entrada. A cache e por ponteiro E conteudo: i18n tambem recebe titulos de
@@ -390,12 +390,18 @@ static const char *i18nBase(const char *s) {
 #define MARCA_CACHE 256
 static struct { const char *k; char *orig, *val; } marcaCache[MARCA_CACHE];
 
-static int antesEhConta(const char *ini, const char *p) {
+// "conta Nuvio" (pt) vem com o nome DEPOIS; "Nuvio account" (en) com o nome ANTES.
+// So pt e en sao tratados: os outros idiomas trocam sempre (nao ha como cobrir 30
+// gramaticas, e a conta so existe se alguem configurar o login Nuvio).
+static int ehContaNuvio(const char *ini, const char *p) {
   static const char *const pre[] = { "conta ", "Conta ", "account ", "Account " };
+  static const char *const pos[] = { " account", " Account", " conta", " Conta" };
   for (unsigned i = 0; i < sizeof pre / sizeof *pre; i++) {
     size_t n = strlen(pre[i]);
     if ((size_t)(p - ini) >= n && !strncmp(p - n, pre[i], n)) return 1;
   }
+  for (unsigned i = 0; i < sizeof pos / sizeof *pos; i++)
+    if (!strncmp(p + 5, pos[i], strlen(pos[i]))) return 1;
   return 0;
 }
 
@@ -410,7 +416,7 @@ static const char *marcaLume(const char *s) {
   if (!o) return s;
   for (p = s, w = o; *p;) {
     if (!strncmp(p, "Nuvio Legacy", 12)) { memcpy(w, "Lume", 4); w += 4; p += 12; }
-    else if (!strncmp(p, "Nuvio", 5) && !antesEhConta(s, p)) { memcpy(w, "Lume", 4); w += 4; p += 5; }
+    else if (!strncmp(p, "Nuvio", 5) && !ehContaNuvio(s, p)) { memcpy(w, "Lume", 4); w += 4; p += 5; }
     else *w++ = *p++;
   }
   *w = 0;
