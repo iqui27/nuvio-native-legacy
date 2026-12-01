@@ -40,6 +40,8 @@ int cf_reconciliar_kit(const char *const *antes, const char *const *depois,
                        const ColFolder *pastas, int nPastas, CfEstadoKit estadoAnterior,
                        int removendo, DadosPersistir persistir, void *contexto);
 int          cf_fixada(const char *pinId);
+// Estado da acao no menu, inclusive se a fileira ainda aguarda migracao.
+int          cf_fixada_para_alternar(const char *pinId);
 int          cf_fixada_pasta(const ColFolder *pasta);
 int          cf_alternar(const ColFolder *pasta);   // devolve o estado NOVO
 unsigned     cf_revisao(void);

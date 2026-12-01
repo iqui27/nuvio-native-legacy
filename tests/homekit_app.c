@@ -1308,6 +1308,23 @@ static void reimportarKitMantemFixacaoOffline(void) {
   assert(homekit_tem() && cf_fixada("kit_0_0"));
 }
 
+static void desafixarDestinoPendenteOffline(void) {
+  const char *destino = "kit_0_0", *chave = "colpin_kit_0_0";
+  assert(dados_gravar(arquivo, kitLegado));
+  assert(dados_gravar("colfixada.txt", "#cf2\n\t#kit:kit_0_0\tUma\nlegado:kit_1_1\tAntiga\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_legado:kit_1_1\n"));
+  recarregarPerfil();
+  const ColFolder *pasta = cf_buscar_pasta_qualificada(destino);
+  assert(pasta && !cf_fixada(destino)); // Home ainda nao publica a fileira.
+  assert(cf_fixada_para_alternar(destino));
+  assert(!cf_alternar(pasta) && cf_n() == 0);
+  assert(ov_ativa(chave) && !ov_ativa("colpin_legado:kit_1_1"));
+  recarregarPerfil();
+  assert(colfileiras_receber("{\"collections\":[]}") == 0);
+  assert(!cf_precisa_migrar() && !cf_fixada(destino));
+  assert(cf_alternar(cf_buscar_pasta_qualificada(destino)) && ov_ativa(chave));
+}
+
 static void refixarKitLegadoPreservaFileira(void) {
   const char *kitId = "kit_0_0", *chaveKit = "colpin_kit_0_0";
   for (int migrado = 0; migrado <= 1; migrado++) {
@@ -2098,6 +2115,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "renomear-e-trocar-kit-offline")) trocarKitOfflineSegueDestino(0, 1);
   else if (argc == 2 && !strcmp(argv[1], "renomear-e-recuperar-kit-offline")) trocarKitOfflineSegueDestino(1, 1);
   else if (argc == 2 && !strcmp(argv[1], "reinstalar-kit-apos-recuperacao-divergente")) trocarKitOfflineSegueDestino(2, 1);
+  else if (argc == 2 && !strcmp(argv[1], "desafixar-destino-pendente-offline")) desafixarDestinoPendenteOffline();
   else if (argc == 2 && !strcmp(argv[1], "reimportar-kit-mantem-fixacao-offline")) reimportarKitMantemFixacaoOffline();
   else if (argc == 2 && !strcmp(argv[1], "fixar-kit-com-legado-pendente-isola-fileiras")) fixarKitComLegadoPendenteIsolaFileiras();
   else if (argc == 2 && !strcmp(argv[1], "migrar-arranque-conta")) migrarArranqueConta();
