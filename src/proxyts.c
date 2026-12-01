@@ -1180,7 +1180,8 @@ static void dvrParseM3u8(const char *txt, const char *base, DvrHlsLista *out) {
 
 static void *dvrCapFio(void *u) {
   DvrCapSlot *s = (DvrCapSlot *)u;
-  FILE *fp = fopen(s->arquivo, "wb");
+  // Retomar a mesma captura apos reinicio preserva o trecho ja gravado.
+  FILE *fp = fopen(s->arquivo, "ab");
   char cabBuf[512];
   const char *cabVec[17];
   const char *const *cabs;
