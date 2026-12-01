@@ -79,6 +79,11 @@ static int receber(const char *json, int cache) {
   }
   int r = cache ? col_definir_json_cache(json) : col_definir_json(json);
   if (col_tem_conta()) geracaoCol = fil_perfil_geracao();
+  // Resolve legacy pins while a fresh reply still exposes every folder. The
+  // add-on prune below may remove the folder whose source is being uninstalled.
+  if (!cache && col_tem_conta() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado &&
+      cf_precisa_migrar())
+    cf_migrar_legado(-1);
   // Todo reimport (inclusive o mesmo JSON em cache) respeita a desinstalacao.
   if (colDoPerfil() && fil_addon_ausente && col_podar_fontes_addon)
     col_podar_fontes_addon(fil_addon_ausente);
@@ -96,8 +101,6 @@ static int receber(const char *json, int cache) {
     if (!existe) fil_colecao_catalogo_removido(antes[i]);
   }
   free(antes);
-  if (!cache && col_tem_conta() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado && cf_precisa_migrar())
-    cf_migrar_legado(-1);
   return r;
 }
 

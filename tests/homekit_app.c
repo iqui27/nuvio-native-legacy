@@ -1518,6 +1518,32 @@ static void preservarPinKitRenomeadoAposCorrupcao(void) {
   assert(ov_ativa(pinNovo) && !ov_ativa(pinAntigo));
 }
 
+static void preservarPinContaAposPodaAddon(void) {
+  static const char contaAddon[] =
+      "{\"collections\":[{\"id\":\"conta\",\"title\":\"Conta\",\"folders\":["
+      "{\"id\":\"kit_0_0\",\"title\":\"Account Favorites\",\"sources\":["
+      "{\"addonId\":\"addon.removed\",\"addonBaseUrl\":\"https://removed.example\","
+      "\"type\":\"movie\",\"catalogId\":\"favorites\"}]}]}]}";
+  const char *idsAusentes[] = { "addon.present" };
+  const char *basesAusentes[] = { "https://present.example" };
+  const char *idsReinstalados[] = { "addon.removed" };
+  const char *basesReinstalados[] = { "https://removed.example" };
+  col_esquecer_perfil();
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tAccount Favorites\n"));
+  recarregarPerfil();
+  assert(cf_n() == 1 && cf_precisa_migrar());
+  // A complete add-on list proves this source was pruned from the fresh reply.
+  assert(fil_podar_catalogos(idsAusentes, basesAusentes, 1, 1) == 0);
+  assert(colfileiras_receber(contaAddon) == 1 && col_n() == 0);
+  assert(cf_n() == 1 && cf_fixada("conta:kit_0_0") && !cf_precisa_migrar());
+  verificarTexto("colfixada.txt", "\t#cf2\nconta:kit_0_0\tAccount Favorites\n");
+
+  // Reinstalling the add-on restores the folder under the same pinned identity.
+  assert(fil_podar_catalogos(idsReinstalados, basesReinstalados, 1, 1) == 0);
+  assert(colfileiras_receber(contaAddon) == 1 && col_n() == 1);
+  assert(cf_fixada("conta:kit_0_0") && cf_pasta(0) && !cf_pasta(0)->extra);
+}
+
 static void migrarComFalha(void) {
   char tmp[600];
   prepararFixacoesLegadas();
@@ -2099,6 +2125,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "preservar-id-literal-prefixo-conta")) preservarIdLiteralComPrefixoConta();
   else if (argc == 2 && !strcmp(argv[1], "remover-pin-orfao-sync-fresco")) removerPinOrfaoAposSyncFresco();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pin-kit-renomeado-corrompido")) preservarPinKitRenomeadoAposCorrupcao();
+  else if (argc == 2 && !strcmp(argv[1], "preservar-pin-conta-apos-poda-addon")) preservarPinContaAposPodaAddon();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-inicio")) limparTemporarioOrfao(1);
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-gravacao")) limparTemporarioOrfao(0);
