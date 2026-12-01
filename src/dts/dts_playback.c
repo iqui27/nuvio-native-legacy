@@ -843,7 +843,10 @@ static void *run(void *user) {
       have_frame = eof = seek_preroll = seek_audio = seek_video = 0;
       pause_dirty = volume_dirty = 1;
       resetStall(&stall, target);
-      recovery_waiting = native_unhealthy = 0;
+      /* The resume reload itself is a recovery instance: if it never returns
+       * a clock, the normal bounded native-stall path must still run. */
+      recovery_waiting = stall.advanced = 1;
+      native_unhealthy = 0;
       cpu_window = clockSeconds(CLOCK_MONOTONIC); cpu_used = 0;
       paused = 0;
     }
