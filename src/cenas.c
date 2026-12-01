@@ -55,12 +55,75 @@ int cenas_item(int i, MarcaCena *saida) {
   return 1;
 }
 
+static int mesmoAlvo(const MarcaCena *m, const char *imdb, int temporada, int episodio) {
+  if (!m || !imdb || !imdb[0] || strcmp(m->id, imdb)) return 0;
+  if (episodio > 0) return m->tipo == 's' && m->temporada == temporada && m->episodio == episodio;
+  return m->tipo == 'm' || m->episodio == 0;
+}
+
+int cenas_listar_titulo(const char *imdb, int temporada, int episodio, MarcaCena *out, int max) {
+  MarcaCena tmp[MARCACENA_MAX];
+  int total = 0, i, j;
+  carregar();
+  for (i = 0; i < nLista; i++) {
+    if (!mesmoAlvo(&lista[i], imdb, temporada, episodio)) continue;
+    tmp[total++] = lista[i];
+  }
+  for (i = 1; i < total; i++) {
+    MarcaCena x = tmp[i];
+    j = i - 1;
+    while (j >= 0 && tmp[j].seg > x.seg) {
+      tmp[j + 1] = tmp[j];
+      j--;
+    }
+    tmp[j + 1] = x;
+  }
+  if (out && max > 0) {
+    int n = total < max ? total : max;
+    for (i = 0; i < n; i++) out[i] = tmp[i];
+  }
+  return total;
+}
+
+int cenas_tem_perto(const char *imdb, int temporada, int episodio, int seg) {
+  int i;
+  carregar();
+  for (i = 0; i < nLista; i++) {
+    if (!mesmoAlvo(&lista[i], imdb, temporada, episodio)) continue;
+    if (abs(lista[i].seg - seg) <= MARCACENA_JUNTA_SEG) return 1;
+  }
+  return 0;
+}
+
+int cenas_remover(const char *imdb, int temporada, int episodio, int seg) {
+  int i;
+  carregar();
+  for (i = 0; i < nLista; i++) {
+    if (!mesmoAlvo(&lista[i], imdb, temporada, episodio) || lista[i].seg != seg) continue;
+    if (i + 1 < nLista) memmove(&lista[i], &lista[i + 1], (size_t)(nLista - i - 1) * sizeof lista[0]);
+    nLista--;
+    gravar();
+    if (ultimaEm && mesmoAlvo(&ultima, imdb, temporada, episodio) && ultima.seg == seg) ultimaEm = 0;
+    return 1;
+  }
+  return 0;
+}
+
+int cenas_enviar_marca(const MarcaCena *m) {
+  const CatItem *ci = cat_item(player_indice());
+  char texto[MARCACENA_TEXTO_MAX + 1];
+  if (!m || !marcacena_valida(m)) return 0;
+  if (ci && marcacena_texto(m, texto, sizeof texto) && recenviar_abrir_cena(ci, texto)) return 1;
+  player_toast(i18n("Entre na conta e adicione um amigo para enviar cenas"), 3500);
+  return 0;
+}
+
 void cenas_tecla(void) {
   const CatItem *ci = cat_item(player_indice());
   char tempo[16], aviso[160], texto[MARCACENA_TEXTO_MAX + 1];
   MarcaCena m;
   int t = 0, e = 0;
-  double pos = player_posicao_seg(), dur = 0.0;
+  double pos = player_posicao_filme_seg(), dur = 0.0;
   Uint32 agora = SDL_GetTicks();
   if (!ajustes_marcar_cena() || !ci || !ci->imdb[0] || strlen(ci->imdb) >= sizeof m.id || !(pos >= 0.0)) return;
   memset(&m, 0, sizeof m);

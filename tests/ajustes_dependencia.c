@@ -54,6 +54,14 @@ int main(void) {
       valor[i] = salvo;
     }
   }
+  { int s0 = valor[AJ_RELOGIO], s1 = valor[AJ_JF_LIGADO], s2 = valor[AJ_TMDB_LIGADO];
+    valor[AJ_RELOGIO] = 1;
+    assert(inativa(AJ_SAIDA_PLAYER) && strstr(ajudaOpcaoTv(AJ_SAIDA_PLAYER), "Relógio"));
+    valor[AJ_JF_LIGADO] = 1;
+    assert(inativa(AJ_JF_SERVIDOR) && strstr(ajudaOpcaoTv(AJ_JF_SERVIDOR), "Servidores"));
+    valor[AJ_TMDB_LIGADO] = 1;
+    assert(inativa(AJ_ADDON_LOGO) && strstr(ajudaOpcaoTv(AJ_ADDON_LOGO), "logo"));
+    valor[AJ_RELOGIO] = s0; valor[AJ_JF_LIGADO] = s1; valor[AJ_TMDB_LIGADO] = s2; }
   if (ruins) return 1;
   printf("PASS: every greyed-out option says why (%d states).\n", casos);
   return 0;

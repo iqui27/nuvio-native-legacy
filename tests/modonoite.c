@@ -175,7 +175,11 @@ static void estereo(void) {
   { AudioCand r[3] = { { "es-419", "eac3", "Latino 5.1", 6, 0, 1, 0 }, { "es-ES", "aac", "Castellano", 2, 0, 1, 1 },
                        { "es-419", "aac", "Latino", 2, 0, 1, 2 } };
     assert(audioesc_estereo(r, 3, 0, AUDIOESC_PREF1) == 2);      // the same regional dub first
-    r[2].pode = 0; assert(audioesc_estereo(r, 3, 0, AUDIOESC_PREF1) == 1); }   // then the same language
+    r[2].pode = 0; assert(audioesc_estereo(r, 3, 0, AUDIOESC_PREF1) == 0); }   // never downgrades es-419 to es-ES
+  { AudioCand pt[3] = { { "pt-BR", "eac3", "Português 5.1", 6, 0, 1, 0 }, { "pt-PT", "aac", "Português (PT) 2.0", 2, 0, 1, 1 },
+                        { "pt", "aac", "Português 2.0", 2, 0, 1, 2 } };
+    pt[2].pode = 0; assert(audioesc_estereo(pt, 3, 0, AUDIOESC_PREF1) == 0);   // never crosses pt-BR -> pt-PT
+    pt[2].pode = 1; assert(audioesc_estereo(pt, 3, 0, AUDIOESC_PREF1) == 2); } // generic pt still switches
   audioesc_preferir_estereo(0);
   assert(audioesc_escolher_com(c, 5, NULL, "en", "", "", &o) == 0 && o == AUDIOESC_PREF1);
   modonoite_simular_capacidade(MN_CAP_ESTEREO);
