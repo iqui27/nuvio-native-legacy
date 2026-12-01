@@ -9,14 +9,15 @@
 #include <ctype.h>
 
 // 0 = o caminho nao alimenta; 1..3 = alimenta (3 = E-AC-3, melhor).
-static inline int nv_dvaudio_nota_codec(const char *c) {
+// dts = 0: o DTS toca nativo (edidType ou "Original"), o caminho nao o converte.
+static inline int nv_dvaudio_nota_codec(const char *c, int dts) {
   if (!strcmp(c, "A_EAC3")) return 3;
   if (!strcmp(c, "A_AC3")) return 2;
-  if (!strncmp(c, "A_DTS", 5)) return 1;
+  if (dts && !strncmp(c, "A_DTS", 5)) return 1;
   return 0;
 }
 
-static inline int nv_dvaudio_alimentavel(const char *c) { return nv_dvaudio_nota_codec(c) > 0; }
+static inline int nv_dvaudio_alimentavel(const char *c, int dts) { return nv_dvaudio_nota_codec(c, dts) > 0; }
 
 static inline int nv_dvaudio_tem_atmos(const char *nome) {
   size_t n = strlen(nome), i, k;
@@ -39,11 +40,11 @@ static inline int nv_dvaudio_tem_atmos(const char *nome) {
 // no empate final, a primeira do arquivo.
 static inline int nv_dvaudio_escolher(int n, int atual, const char (*codec)[16],
                                       const char (*idioma)[8], const char (*rotulo)[48],
-                                      int (*casa)(const char *, const char *)) {
+                                      int (*casa)(const char *, const char *), int dts) {
   int i, melhor = -1, notaMelhor = 0, atmosMelhor = 0;
   if (atual < 0 || atual >= n) return -1;
   for (i = 0; i < n; i++) {
-    int nota = nv_dvaudio_nota_codec(codec[i]), atmos;
+    int nota = nv_dvaudio_nota_codec(codec[i], dts), atmos;
     if (i == atual || !nota) continue;
     if (!idioma[atual][0] ? idioma[i][0] != 0 : (!idioma[i][0] || !casa(idioma[i], idioma[atual]))) continue;
     atmos = nv_dvaudio_tem_atmos(rotulo[i]);
@@ -93,9 +94,9 @@ static inline int nv_dvaudio_localizar(int nTv, int nMkv, int atualTv, const cha
 // Devolve o indice da faixa NO MKV (ordinal entre as faixas de audio), ou -1.
 static inline int nv_dvaudio_decidir(int nTv, int nMkv, int atual, const char (*codec)[16],
                                      const char (*idioma)[8], const char (*rotulo)[48],
-                                     int (*casa)(const char *, const char *)) {
+                                     int (*casa)(const char *, const char *), int dts) {
   (void)nTv;
-  return nv_dvaudio_escolher(nMkv, atual, codec, idioma, rotulo, casa);
+  return nv_dvaudio_escolher(nMkv, atual, codec, idioma, rotulo, casa, dts);
 }
 
 #endif

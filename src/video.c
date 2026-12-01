@@ -683,7 +683,6 @@ static void pedirEdid(void) {
   static NvHContext ctx = { edidResposta, 0, 0, 0, 1, 0 };
   static int (*chamar)(const char *, const char *, NvHContext *);
   void *h;
-  __atomic_store_n(&edidDts, 0, __ATOMIC_RELEASE);
   if (!chamar && (h = dlopen("libhelpers.so.2", RTLD_NOW))) *(void **)(&chamar) = dlsym(h, "HLunaServiceCall");
   if (chamar && lsPayload)
     chamar("luna://com.webos.service.config/getConfigs", "{\"configNames\":[\"tv.model.edidType\"]}", &ctx);
@@ -2968,7 +2967,8 @@ static void dvVoltarEntrada(void) {
 }
 // The file decides: single-layer profile 5/8, or P7 with the experimental
 // converter built in; and audio the path can feed (E-AC-3 and
-// AC-3 pass through, DTS is converted). Anything else stays with the TV player.
+// AC-3 pass through, DTS is converted unless it plays natively, dtsNativo).
+// Anything else stays with the TV player.
 static int dvPronto(void) {
   if (fonteMp4) { dvHabilitado = 0; dvNao = VIDEO_DV_NAO_SEM_DV; return 0; }
   if (!dvSondado) {
@@ -3010,7 +3010,7 @@ static int dvPronto(void) {
   }
   if (m >= 0) {
     const char *c = dvAudioCodec[m];
-    if (!nv_dvaudio_alimentavel(c)) {
+    if (!nv_dvaudio_alimentavel(c, !dtsNativo())) {
       // TrueHD (e afins) nao entra no caminho, mas o remux costuma trazer um
       // E-AC-3 do mesmo idioma. A escolha sai da lista do PROPRIO MKV (a da TV
       // tem uma faixa so) e vai direto ao motor: iniciarDts a passa como ordinal
@@ -3020,7 +3020,7 @@ static int dvPronto(void) {
       // sessao DV ativa) continua entregando o resto ao player da TV.
       int k = nv_dvaudio_decidir(nAudio, dvAudios, m, (const char (*)[16])dvAudioCodec,
                                  (const char (*)[8])dvAudioIdioma, (const char (*)[48])dvAudioNome,
-                                 ling_casa);
+                                 ling_casa, !dtsNativo());
       if (k >= 0) {
         printf("[dv] audio %s -> faixa %d (%s %s) para manter Dolby Vision\n", c, k + 1,
                dvAudioCodec[k], dvAudioNome[k]);
@@ -3771,7 +3771,8 @@ void video_escolher_audio(int i) {
   const VideoFaixa *f = video_audio(i);
   if (dtsSessao && f) {
     if (f->stream_index < 0) return;
-    if (!strcmp(f->codec, "dts") ||
+    // DTS nativo (dtsNativo) com o DV ativo: o caminho so converteria, vai ao player da TV.
+    if ((!strcmp(f->codec, "dts") && !(dtsModoDv && dtsNativo())) ||
         (dtsModoDv && (!strcmp(f->codec, "eac3") || !strcmp(f->codec, "ac3")))) {
       dts_playback_seek(dtsSessao, posSeg);
       dts_playback_audio(dtsSessao, f->stream_index);
