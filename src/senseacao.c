@@ -475,19 +475,16 @@ static void dobrarAsciiMapa(const char *in, char *out, size_t cap, uint16_t *ori
       // Cirilico -> ASCII para o fallback offline continuar entendendo pedidos
       // de catalogo em russo sem rede nem modelo. Apos ASCII, os aliases abaixo
       // cruzam com os generos PT/EN gravados no catalogo.
-      static const char *const RU[64] = {
-        "a","b","v","g","d","e","zh","z","i","i","k","l","m","n","o","p",
-        "r","s","t","u","f","kh","ts","ch","sh","shch","","y","","e","yu","ya",
+      static const char *const RU[32] = {
         "a","b","v","g","d","e","zh","z","i","i","k","l","m","n","o","p",
         "r","s","t","u","f","kh","ts","ch","sh","shch","","y","","e","yu","ya"
       };
       unsigned char d = s[i++];
+      unsigned cp = ((unsigned)(c & 0x1F) << 6) | (unsigned)(d & 0x3F);
       const char *tr = NULL;
-      if (c == 0xD0 && d == 0x81) tr = "yo";
-      else if (c == 0xD1 && d == 0x91) tr = "yo";
-      else if (c == 0xD0 && d >= 0x90 && d <= 0xBF) tr = RU[d - 0x90];
-      else if (c == 0xD0 && d >= 0x80 && d <= 0x8F) tr = RU[48 + d - 0x80];
-      else if (c == 0xD1 && d >= 0x80 && d <= 0x8F) tr = RU[56 + d - 0x80];
+      if (cp == 0x401 || cp == 0x451) tr = "yo";
+      else if (cp >= 0x410 && cp <= 0x42F) tr = RU[cp - 0x410];
+      else if (cp >= 0x430 && cp <= 0x44F) tr = RU[cp - 0x430];
       if (!tr) tr = " ";
       for (size_t z = 0; tr[z] && w + 1 < cap; z++) {
         if (origOff) origOff[w] = (uint16_t)startI;
