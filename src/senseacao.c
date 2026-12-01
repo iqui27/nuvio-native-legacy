@@ -854,13 +854,28 @@ static int contarTituloNaFrase(const char *norm, const char *tituloNorm) {
   return total;
 }
 
+static int canonTemToken(const char *canon, const char *token) {
+  const char *q = canon;
+  if (!canon || !token || !token[0]) return 0;
+  while (*q) {
+    while (*q && !isalnum((unsigned char)*q)) q++;
+    size_t z = 0;
+    char wt[32];
+    while (q[z] && isalnum((unsigned char)q[z]) && z + 1 < sizeof wt) { wt[z] = q[z]; z++; }
+    wt[z] = 0;
+    q += z;
+    if (!strcmp(wt, token)) return 1;
+  }
+  return 0;
+}
+
 static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
                                     int soTipoFilme, int soTipoSerie,
                                     SenseTitulo *out) {
 #define SENSE_MATCH_EXATO_MAX 32
   int totalCat, got = 0, nMatch = 0;
   long mpos[SENSE_MATCH_EXATO_MAX];
-  int mind[SENSE_MATCH_EXATO_MAX], mlen[SENSE_MATCH_EXATO_MAX], mord[SENSE_MATCH_EXATO_MAX];
+  int mind[SENSE_MATCH_EXATO_MAX], mlen[SENSE_MATCH_EXATO_MAX], mord[SENSE_MATCH_EXATO_MAX], mcross[SENSE_MATCH_EXATO_MAX];
   char mcan[SENSE_MATCH_EXATO_MAX][180];
   int escolhidos[SENSE_MATCH_EXATO_MAX], nEsc = 0;
   if (!normConsulta || !cat_n || !cat_item || !out || maxTitulos < 1) return 0;
@@ -889,6 +904,7 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
         mlen[nMatch] = (int)n;
         mind[nMatch] = i;
         copiarTxt(mcan[nMatch], sizeof mcan[0], ntCan);
+        mcross[nMatch] = canonTemToken(ntCan, "vs") || canonTemToken(ntCan, "versus");
         nMatch++;
       }
       p = strstr(p + 1, ntCan);
@@ -900,8 +916,14 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
   for (int a = 0; a < nMatch; a++) {
     for (int b = a + 1; b < nMatch; b++) {
       int ma = mord[a], mb = mord[b];
-      if (mpos[mb] < mpos[ma] ||
-          (mpos[mb] == mpos[ma] && mlen[mb] > mlen[ma])) {
+      int antes = 0;
+      if (mpos[mb] < mpos[ma]) antes = 1;
+      else if (mpos[mb] == mpos[ma]) {
+        if (mcross[mb] != mcross[ma]) antes = !mcross[mb];
+        else if (mlen[mb] > mlen[ma]) antes = 1;
+        else if (mlen[mb] == mlen[ma] && mb < ma) antes = 1;
+      }
+      if (antes) {
         mord[a] = mb;
         mord[b] = ma;
       }
