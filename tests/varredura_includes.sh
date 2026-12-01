@@ -53,6 +53,9 @@ assert not varredura.dado_em_formato_composto('  snprintf(id, n, "seguro:%d:%s",
 assert not varredura.dado_em_formato_composto('  snprintf(path, n, "%s/%s", ')
 assert not varredura.dado_em_formato_composto('  snprintf(key, n, "%s|%s", ')
 assert varredura.embrulhado_em_i18n('  snprintf(b, n, "%s de %s", i18n(')
+assert varredura.embrulhado_em_i18n('  snprintf(b, n, i18n_quantidade(')
+assert not varredura.embrulhado_em_i18n('  snprintf(b, n, i18n_quantidade("%d", ')
+assert varredura.RE_I18N.search('  const char *s = i18n_quantidade(')
 assert not varredura.embrulhado_em_i18n('  snprintf(b, n, "%s de %s", i18n("x"), ')
 assert varredura.contem_formato_printf_ui(
     "Erro %d", '  snprintf(buffers[slot++, 0], n, ')

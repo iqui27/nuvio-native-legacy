@@ -498,7 +498,7 @@ void homekit_passo(void) {
       if (resultado == HK_OK) {
         if (ignorados > 0)
           snprintf(avisoPend, sizeof avisoPend,
-                   i18n("Kit de Home aplicado: %s (%d itens ignorados)"), nomeKit, ignorados);
+                   i18n_quantidade("Kit de Home aplicado: %s (%d itens ignorados)", ignorados), nomeKit, ignorados);
         else
           snprintf(avisoPend, sizeof avisoPend,
                    i18n("Kit de Home aplicado: %s"), nomeKit);

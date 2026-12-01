@@ -301,9 +301,9 @@ def dado_em_formato_composto(ctx):
 
 
 def embrulhado_em_i18n(ctx):
-    """True quando a chamada aberta imediata do literal é i18n(...)."""
+    """True quando o literal está no argumento da chave de tradução."""
     aberta = chamada_aberta(ctx)
-    return aberta is not None and aberta[0] == "i18n"
+    return aberta is not None and aberta[0] in ("i18n", "i18n_quantidade") and not aberta[2]
 
 
 def eh_frase(s):
@@ -445,7 +445,7 @@ RE_DESENHO = re.compile(
 
 # i18n( logo antes do literal. O autor JA DISSE que aquilo e tela — nao ha o que
 # heuristicar depois disso.
-RE_I18N = re.compile(r"(?<![A-Za-z0-9_])i18n\s*\(\s*$")
+RE_I18N = re.compile(r"(?<![A-Za-z0-9_])i18n(?:_quantidade)?\s*\(\s*$")
 
 # Em src/novidades/<versao>.inc os campos de texto são chaves traduzidas no
 # desenho do cartão, não formatos de snprintf. Um "%" no texto ("85% a 130%")

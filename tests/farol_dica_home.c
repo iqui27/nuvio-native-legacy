@@ -141,6 +141,7 @@ void marco(const char *nome) { (void)nome; }
 
 // Stubs leves de modulos da UI nao exercitados pelo teste de foco/acao
 const char *i18n(const char *s) { return s ? s : ""; }
+const char *i18n_quantidade(const char *s, int quantidade) { (void)quantidade; return i18n(s); }
 int cacavisto_filme(const CatItem *ci) { (void)ci; return 0; }
 int addons_n(void) { return 1; }
 unsigned addons_versao(void) { return 0; }

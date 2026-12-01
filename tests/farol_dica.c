@@ -54,6 +54,7 @@ int farolsinal_modelo(FarolGosto *out) {
   return 1;
 }
 const char *i18n(const char *s) { return s ? s : ""; }
+const char *i18n_quantidade(const char *s, int quantidade) { (void)quantidade; return i18n(s); }
 int cacavisto_filme(const CatItem *ci) { (void)ci; return 0; }
 int ajustes_idioma(void) { return 0; }
 int ajustes_fonte_biblioteca(void) { return 0; }

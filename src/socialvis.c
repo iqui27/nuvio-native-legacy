@@ -1071,9 +1071,9 @@ const char *socialvis_verbo_curto(const SvEvento *ev) {
   }
   if (ev->acao == SV_FIM && ev->eps > 1) {
     static char buf[96];
-    const char *f = ev->reacao == SV_REAC_GOSTOU ? i18n("viu %d episódios e gostou")
-                  : ev->reacao == SV_REAC_NAO    ? i18n("viu %d episódios e não gostou")
-                  : i18n("assistiu %d episódios");
+    const char *f = ev->reacao == SV_REAC_GOSTOU ? i18n_quantidade("viu %d episódios e gostou", ev->eps)
+                  : ev->reacao == SV_REAC_NAO    ? i18n_quantidade("viu %d episódios e não gostou", ev->eps)
+                  : i18n_quantidade("assistiu %d episódios", ev->eps);
     snprintf(buf, sizeof buf, f, ev->eps);
     return buf;
   }

@@ -57,6 +57,7 @@ void addons_catalogo_chave(const char *id, const char *base, const char *tipo,
   (void)base; snprintf(dst, tam, "%s_%s_%s", id, tipo, catalogo);
 }
 const char *i18n(const char *s) { return s; }
+const char *i18n_quantidade(const char *s, int quantidade) { (void)quantidade; return i18n(s); }
 
 char *rede_baixar_medido_controle(const char *url, int t, const char *const *cabecalhos,
                                 const RedeControle *controle, RedeMedida *medida) {

@@ -29,6 +29,12 @@
 // devolvido vive tanto quanto o programa (tabela estatica).
 const char *i18n(const char *s);
 
+// Formato de uma contagem em que o arabe distingue um, dois, 3–10 e 11+.
+// Chamadores passam os argumentos originais a snprintf: formas de um/dois
+// podem omitir o ultimo argumento (%d), pois o substantivo indica o numero.
+// Sem variante especifica, mantem i18n(s) em todos os idiomas.
+const char *i18n_quantidade(const char *s, int quantidade);
+
 // Nome do mes para uma DATA por extenso ("29 de julho de 2026"), mes = 1..12,
 // `nomePt` = o nome portugues que e a chave da tabela. Existe porque russo,
 // ucraniano, polones, tcheco, eslovaco, esloveno, lituano, bosnio, servio e grego

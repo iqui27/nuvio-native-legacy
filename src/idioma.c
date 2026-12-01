@@ -385,3 +385,27 @@ const char *i18n(const char *s) {
   // vezes na varredura estatica, e ela erra igual em "Detalhes" e "Cartazes".
   return s;
 }
+
+const char *i18n_quantidade(const char *s, int quantidade) {
+  static const struct { const char *chave, *um, *dois, *singular; } ar[] = {
+    { "%d dias", "يوم واحد", "يومان", "%d يومًا" },
+    { "%d meses", "شهر واحد", "شهران", "%d شهرًا" },
+    { "%d semanas", "أسبوع واحد", "أسبوعان", "%d أسبوعًا" },
+    { "Kit de Home aplicado: %s (%d itens ignorados)",
+      "تم تطبيق طقم الرئيسية: %s (تم تجاهل عنصر واحد)",
+      "تم تطبيق طقم الرئيسية: %s (تم تجاهل عنصرين)",
+      "تم تطبيق طقم الرئيسية: %s (تم تجاهل %d عنصرًا)" },
+    { "assistiu %d episódios", "شاهد حلقة واحدة", "شاهد حلقتين", "شاهد %d حلقة" },
+    { "viu %d episódios e gostou", "شاهد حلقة واحدة وأعجبته", "شاهد حلقتين وأعجبتاه", "شاهد %d حلقة وأعجبته" },
+    { "viu %d episódios e não gostou", "شاهد حلقة واحدة ولم تعجبه", "شاهد حلقتين ولم تعجباه", "شاهد %d حلقة ولم تعجبه" },
+  };
+  if (!s || ajustes_idioma() != IDIOMA_AR) return i18n(s);
+  int resto = quantidade % 100;
+  if (resto >= 3 && resto <= 10) return i18n(s);
+  for (size_t i = 0; i < sizeof ar / sizeof *ar; i++) {
+    if (strcmp(s, ar[i].chave)) continue;
+    idioma_registrar(s);
+    return quantidade == 1 ? ar[i].um : quantidade == 2 ? ar[i].dois : ar[i].singular;
+  }
+  return i18n(s);
+}
