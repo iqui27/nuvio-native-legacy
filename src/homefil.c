@@ -522,7 +522,8 @@ static int cfPersistirMigracao(void *contexto, const DadosGravacao *fileiras) {
 
 // Colecoes -> fileiras -> fixacoes -> dados. nPastasKit < 0 e leitura
 // passiva; a reconciliacao recebe as pastas do JSON anterior em disco.
-static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit, int forcarVersao2) {
+static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit,
+                           int forcarVersao2, const char *kitAlternado) {
   if (fil_perfil_trancado && !fil_perfil_trancado(p)) return 0;
   CfEstado estado;
   cfSalvarEstado(&estado);
@@ -535,6 +536,11 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
     if (!cfFixas[i].legado) continue;
     decidiu[i] = nPastasKit < 0 ? cfClassificarLegado(&cfFixas[i], p, &kitEstado, 0, &ehKit[i]) :
         cfClassificarNoKitAnterior(&cfFixas[i], p, temKitDisco, pastasKit, nPastasKit, &ehKit[i]);
+    // O gesto no pino provisoriamente visivel confirma sua origem. Antes
+    // de desafixar, devolve as preferencias a mesma chave que sera refixada.
+    if (!decidiu[i] && kitAlternado && !strcmp(cfFixas[i].id, kitAlternado) &&
+        cfClassificarLegado(&cfFixas[i], p, &kitEstado, 1, &ehKit[i]) && ehKit[i])
+      decidiu[i] = 1;
     nDecididas += decidiu[i];
     // As chaves de origem tem o mesmo prefixo. Libera a mais longa primeiro
     // para que um ID literal "legado:..." saia antes de receber o pino pendente.
@@ -622,11 +628,11 @@ fim:
 }
 
 int cf_migrar_legado_no_lote(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit) {
-  return cfMigrarTrancado(p, temKitDisco, pastasKit, nPastasKit, 1);
+  return cfMigrarTrancado(p, temKitDisco, pastasKit, nPastasKit, 1, NULL);
 }
 
 static int cfMigrarPassivo(void *contexto) {
-  return cfMigrarTrancado(perfis_ativo(), *(const int *)contexto, NULL, -1, 0);
+  return cfMigrarTrancado(perfis_ativo(), *(const int *)contexto, NULL, -1, 0, NULL);
 }
 
 static int cfMigrarComFileiras(void *contexto) {
@@ -686,11 +692,8 @@ static int cfAlternarTrancado(void *contexto) {
   cfSalvarEstado(&antes);
   int p = perfis_ativo();
   if ((fil_perfil_trancado && !fil_perfil_trancado(p)) || !cfCarregar(p)) return 0;
-  if (cfTemLegado()) {
-    if (!cfMigrarTrancado(p, -1, NULL, -1, 1)) goto falha;
-    cfSalvarEstado(&antes);
-  }
-  if (cf_pasta_de_kit(pasta)) {
+  int ehKit = cf_pasta_de_kit(pasta);
+  if (ehKit) {
     char nome[48];
     size_t tam;
     DadosLerEstado estado;
@@ -699,6 +702,10 @@ static int cfAlternarTrancado(void *contexto) {
     int corresponde = estado == DADOS_LER_OK && fil_kit_corresponde(p, json, tam);
     free(json);
     if (!corresponde) goto falha;
+  }
+  if (cfTemLegado()) {
+    if (!cfMigrarTrancado(p, -1, NULL, -1, 1, ehKit ? op->pinId : NULL)) goto falha;
+    cfSalvarEstado(&antes);
   }
   int w = 0, kitEstado = CF_KIT_CONSULTAR;
   for (int i = 0; i < cfN; i++) {

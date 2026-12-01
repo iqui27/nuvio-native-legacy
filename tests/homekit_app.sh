@@ -43,7 +43,7 @@ if [ "$#" -eq 0 ]; then
     migrar-fixacoes migrar-primeiro-kit migrar-colisao-kit migrar-colisao-conta migrar-colisao-empate migrar-falha \
     migrar-origem-pendente migrar-arranque-conta alternar-com-orfao-legado \
     migrar-troca-perfil-sem-vazamento trocar-kit-preserva-conta-sem-sync \
-    remover-kit-preserva-fileira-legada fixar-kit-com-legado-pendente-isola-fileiras \
+    remover-kit-preserva-fileira-legada refixar-kit-legado-preserva-fileira fixar-kit-com-legado-pendente-isola-fileiras \
     mesclar-fileira-padrao-migracao reinstalar-kit-corrompido-legado \
     avulsos-thread catalogo-gravado-colecao-removida \
     progresso-concorrente temporario-orfao-inicio temporario-orfao-gravacao \
