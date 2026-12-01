@@ -862,7 +862,11 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
     if (!pos) continue;
     for (int k = 0; k < got; k++) {
       const CatItem *prev = cat_item(indices[k]);
-      if (prev && !strcmp(prev->imdb, ci->imdb)) { dup = 1; break; }
+      char pt[180], ptCan[180];
+      if (!prev) continue;
+      dobrarAscii(prev->titulo, pt, sizeof pt);
+      canonFraseBusca(pt, ptCan, sizeof ptCan);
+      if (!strcmp(prev->imdb, ci->imdb) || !strcmp(ptCan, ntCan)) { dup = 1; break; }
     }
     if (dup) continue;
     int at;
