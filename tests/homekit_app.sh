@@ -47,6 +47,7 @@ if [ "$#" -eq 0 ]; then
     mesclar-fileira-padrao-migracao reinstalar-kit-corrompido-legado refixar-kit-legado-sem-sync cache-vazio-nao-decide-pin cabecalho-nao-ocupa-vaga \
     reparar-conta-dupla-apos-rollback preservar-id-literal-prefixo-conta remover-pin-orfao-sync-fresco \
     preservar-pin-kit-renomeado-corrompido pin-exato-prevalece-fallback-titulo \
+    recuperar-kit-com-pin-conta-mesmo-id \
     falha-importacao-nao-move-pin \
     preservar-pin-conta-apos-poda-addon \
     preservar-pins-rollback-sobrepostos \

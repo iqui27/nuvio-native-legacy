@@ -506,8 +506,9 @@ static int cfClassificarNoKitAnterior(const CfFixa *fixa, int p, int temKitDisco
   return 1;
 }
 
-static int cfKitRenomeadoUnico(const CfFixa *fixa, int indice, int p, const ColFolder *pastas,
-                               int n, int kitIlegivel, char *dst, size_t tam) {
+static int cfKitRenomeadoUnico(const CfFixa *fixa, int indice, int p, int temKitDisco,
+                               const ColFolder *pastas, int n, int kitIlegivel,
+                               char *dst, size_t tam) {
   const ColFolder *candidato = NULL;
   if (!kitIlegivel || !cfContaPronta(p) || !fixa->titulo[0] || n <= 0) return 0;
   for (int i = 0; i < n; i++) {
@@ -517,9 +518,13 @@ static int cfKitRenomeadoUnico(const CfFixa *fixa, int indice, int p, const ColF
   }
   if (!candidato) return 0;
   // Keep a same-title fallback from claiming a replacement that another
-  // pin already identifies exactly.
-  for (int i = 0; i < cfN; i++)
-    if (i != indice && !strcmp(cfFixas[i].id, candidato->id)) return 0;
+  // pin already identifies as a kit. An account pin may share the raw legacy ID.
+  for (int i = 0; i < cfN; i++) {
+    if (i == indice || strcmp(cfFixas[i].id, candidato->id)) continue;
+    int outroEhKit = 0;
+    if (!cfClassificarNoKitAnterior(&cfFixas[i], p, temKitDisco, pastas, n,
+                                    kitIlegivel, &outroEhKit) || outroEhKit) return 0;
+  }
   // A fresh account folder with the same title makes the replacement ambiguous.
   if (col_titulo_conta_existe_trancado && col_titulo_conta_existe_trancado(fixa->titulo)) return 0;
   int nEscrito = snprintf(dst, tam, "%s", candidato->id);
@@ -626,8 +631,9 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
     if (!cfFixas[i].legado) continue;
     decidiu[i] = nPastasKit < 0 ? cfClassificarLegado(&cfFixas[i], p, &kitEstado, 0, &ehKit[i]) :
         cfClassificarNoKitAnterior(&cfFixas[i], p, temKitDisco, pastasKit, nPastasKit, kitIlegivel, &ehKit[i]);
-    if (!decidiu[i] && cfKitRenomeadoUnico(&cfFixas[i], i, p, pastasKit, nPastasKit,
-                                           kitIlegivel, kitCorrigida[i], sizeof kitCorrigida[i])) {
+    if (!decidiu[i] && cfKitRenomeadoUnico(&cfFixas[i], i, p, temKitDisco, pastasKit,
+                                           nPastasKit, kitIlegivel, kitCorrigida[i],
+                                           sizeof kitCorrigida[i])) {
       decidiu[i] = 1;
       ehKit[i] = 1;
     }
