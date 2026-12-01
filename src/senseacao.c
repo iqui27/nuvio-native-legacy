@@ -854,6 +854,34 @@ static int contarTituloNaFrase(const char *norm, const char *tituloNorm) {
   return total;
 }
 
+static int anoDeQuatroDigitos(const char *p) {
+  if (!p) return 0;
+  for (int i = 0; i < 4; i++)
+    if (!isdigit((unsigned char)p[i])) return 0;
+  if (isdigit((unsigned char)p[4])) return 0;
+  return (p[0] - '0') * 1000 + (p[1] - '0') * 100 + (p[2] - '0') * 10 + (p[3] - '0');
+}
+
+static int anoLogoAposTrecho(const char *canon, long pos, int len) {
+  if (!canon || pos < 1 || len < 1) return 0;
+  const char *p = canon + pos - 1 + len;
+  for (int passo = 0; passo < 12 && p[passo]; passo++) {
+    if ((passo == 0 || !isdigit((unsigned char)p[passo - 1])) && isdigit((unsigned char)p[passo])) {
+      int ano = anoDeQuatroDigitos(p + passo);
+      if (ano >= 1900 && ano <= 2100) return ano;
+    }
+  }
+  return 0;
+}
+
+static int anoDoMeta(const char *meta) {
+  return meta ? anoDeQuatroDigitos(meta) : 0;
+}
+
+static int canonEhConectorComparacao(const char *canon) {
+  return canon && (!strcmp(canon, "contra") || !strcmp(canon, "versus") || !strcmp(canon, "vs"));
+}
+
 static int canonTemToken(const char *canon, const char *token) {
   const char *q = canon;
   if (!canon || !token || !token[0]) return 0;
@@ -875,7 +903,7 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
 #define SENSE_MATCH_EXATO_MAX 32
   int totalCat, got = 0, nMatch = 0;
   long mpos[SENSE_MATCH_EXATO_MAX];
-  int mind[SENSE_MATCH_EXATO_MAX], mlen[SENSE_MATCH_EXATO_MAX], mord[SENSE_MATCH_EXATO_MAX], mcross[SENSE_MATCH_EXATO_MAX];
+  int mind[SENSE_MATCH_EXATO_MAX], mlen[SENSE_MATCH_EXATO_MAX], mord[SENSE_MATCH_EXATO_MAX], mcross[SENSE_MATCH_EXATO_MAX], manoOk[SENSE_MATCH_EXATO_MAX];
   char mcan[SENSE_MATCH_EXATO_MAX][180];
   int escolhidos[SENSE_MATCH_EXATO_MAX], nEsc = 0;
   if (!normConsulta || !cat_n || !cat_item || !out || maxTitulos < 1) return 0;
@@ -905,6 +933,8 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
         mind[nMatch] = i;
         copiarTxt(mcan[nMatch], sizeof mcan[0], ntCan);
         mcross[nMatch] = canonTemToken(ntCan, "vs") || canonTemToken(ntCan, "versus");
+        int anoPedido = anoLogoAposTrecho(consultaCan, mpos[nMatch], mlen[nMatch]);
+        manoOk[nMatch] = anoPedido && anoDoMeta(ci->meta) == anoPedido;
         nMatch++;
       }
       p = strstr(p + 1, ntCan);
@@ -921,7 +951,8 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
       else if (mpos[mb] == mpos[ma]) {
         if (mcross[mb] != mcross[ma]) antes = !mcross[mb];
         else if (mlen[mb] > mlen[ma]) antes = 1;
-        else if (mlen[mb] == mlen[ma] && mb < ma) antes = 1;
+        else if (mlen[mb] == mlen[ma] && manoOk[mb] != manoOk[ma]) antes = manoOk[mb];
+        else if (mlen[mb] == mlen[ma] && manoOk[mb] == manoOk[ma] && mb < ma) antes = 1;
       }
       if (antes) {
         mord[a] = mb;
@@ -934,6 +965,15 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
   long cobertoAte = -1;
   for (int om = 0; om < nMatch; om++) {
     int mi = mord[om];
+    if (canonEhConectorComparacao(mcan[mi])) {
+      int temAntes = 0, temDepois = 0;
+      for (int k = 0; k < nMatch; k++) {
+        if (k == mi || canonEhConectorComparacao(mcan[k])) continue;
+        if (mpos[k] < mpos[mi]) temAntes = 1;
+        if (mpos[k] > mpos[mi]) temDepois = 1;
+      }
+      if (temAntes && temDepois) continue;
+    }
     if ((long)mpos[mi] < cobertoAte) continue;
     baseM[nBase++] = mi;
     cobertoAte = mpos[mi] + mlen[mi];
@@ -941,7 +981,7 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
 
   for (int om = 0; om < nMatch && nEsc < maxTitulos; om++) {
     int mi = mord[om];
-    int trechoBase = 0, mencoes = 0, mesmoTitulo = 0, dupImdb = 0;
+    int trechoBase = 0, mencoes = 0, mesmoTitulo = 0, dupImdb = 0, trechoUsado = 0;
     const CatItem *ci = cat_item(mind[mi]);
     if (!ci) continue;
     for (int b = 0; b < nBase; b++) {
@@ -956,8 +996,9 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
       const CatItem *prev = cat_item(mind[escolhidos[k]]);
       if (prev && !strcmp(prev->imdb, ci->imdb)) dupImdb = 1;
       if (!strcmp(mcan[escolhidos[k]], mcan[mi])) mesmoTitulo++;
+      if (mpos[escolhidos[k]] == mpos[mi] && mlen[escolhidos[k]] == mlen[mi]) trechoUsado = 1;
     }
-    if (dupImdb || mesmoTitulo >= mencoes) continue;
+    if (dupImdb || trechoUsado || mesmoTitulo >= mencoes) continue;
     escolhidos[nEsc++] = mi;
   }
 

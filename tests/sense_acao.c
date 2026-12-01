@@ -483,6 +483,22 @@ int main(void) {
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
   assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9000003"));
   popularCatalogo();
+  for (int i = 4; i <= 6; i++) {
+    snprintf(mockCat[i].tipo, sizeof mockCat[i].tipo, "movie");
+    snprintf(mockCat[i].titulo, sizeof mockCat[i].titulo, "Halloween");
+  }
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9002007");
+  snprintf(mockCat[4].meta, sizeof mockCat[4].meta, "2007 · 109 min");
+  snprintf(mockCat[5].imdb, sizeof mockCat[5].imdb, "tt9002018");
+  snprintf(mockCat[5].meta, sizeof mockCat[5].meta, "2018 · 106 min");
+  snprintf(mockCat[6].imdb, sizeof mockCat[6].imdb, "tt9001978");
+  snprintf(mockCat[6].meta, sizeof mockCat[6].meta, "1978 · 91 min");
+  mockCatN = 7;
+  senseacao_resolver_local("Comparar Halloween 1978 e Halloween 2018", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt9001978"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9002018"));
+  popularCatalogo();
   snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9000004");
   snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "movie");
   snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "Matrix Resurrections");
@@ -495,6 +511,11 @@ int main(void) {
   assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt1160419"));
   snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "Duna vs Matrix");
   senseacao_resolver_local("Comparar Duna vs Matrix", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0133093"));
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "Versus");
+  senseacao_resolver_local("Comparar Duna versus Matrix", &r);
   assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
   assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0133093"));
