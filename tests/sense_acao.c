@@ -471,6 +471,26 @@ int main(void) {
   assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0133093"));
   assert(!strcmp(r.blocos[0].titulos[2].imdb, "tt0816692"));
 
+  // Duas versoes com o mesmo nome podem ser comparadas quando a frase repete
+  // o titulo; sem um terceiro pedido, nenhum filme extra entra so por compartilhar
+  // palavras com um titulo exato.
+  popularCatalogo();
+  mockCat[4] = mockCat[0];
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9000003");
+  mockCatN = 5;
+  senseacao_resolver_local("Comparar Duna e Duna", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9000003"));
+  popularCatalogo();
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9000004");
+  snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "movie");
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "Matrix Resurrections");
+  mockCatN = 5;
+  senseacao_resolver_local("Comparar Duna e Matrix", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
+  popularCatalogo();
+
   senseacao_resolver_local("Meu vídeo está travando", &r);
   assert(!strcmp(r.intencao, "diagnosticar"));
   assert(r.blocos[0].tipo == SENSE_B_ACAO && r.blocos[0].acaoTipo == SENSE_AC_DIAGNOSTICAR);

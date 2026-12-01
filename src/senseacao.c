@@ -838,6 +838,22 @@ static int tituloMencionadoNaFrase(const char *norm, const char *tituloNorm) {
 // tokens perde o segundo titulo longo (o limite de dez tokens e consumido pelo
 // primeiro) e pode responder com o fallback generico mesmo quando os dois estao
 // no catalogo offline; primeiro procure os titulos como frase exata.
+static int contarTituloNaFrase(const char *norm, const char *tituloNorm) {
+  size_t n;
+  const char *p;
+  int total = 0;
+  if (!norm || !tituloNorm || !tituloNorm[0]) return 0;
+  n = strlen(tituloNorm);
+  p = strstr(norm, tituloNorm);
+  while (p) {
+    int antesOk = (p == norm) || !isalnum((unsigned char)p[-1]);
+    int depoisOk = !p[n] || !isalnum((unsigned char)p[n]);
+    if (antesOk && depoisOk) total++;
+    p = strstr(p + 1, tituloNorm);
+  }
+  return total;
+}
+
 static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
                                     int soTipoFilme, int soTipoSerie,
                                     SenseTitulo *out) {
@@ -860,14 +876,18 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
     canonFraseBusca(nt, ntCan, sizeof ntCan);
     pos = tituloMencionadoNaFrase(consultaCan, ntCan);
     if (!pos) continue;
+    int mesmosTitulos = 0;
+    int ocorrencias = contarTituloNaFrase(consultaCan, ntCan);
     for (int k = 0; k < got; k++) {
       const CatItem *prev = cat_item(indices[k]);
       char pt[180], ptCan[180];
       if (!prev) continue;
       dobrarAscii(prev->titulo, pt, sizeof pt);
       canonFraseBusca(pt, ptCan, sizeof ptCan);
-      if (!strcmp(prev->imdb, ci->imdb) || !strcmp(ptCan, ntCan)) { dup = 1; break; }
+      if (!strcmp(prev->imdb, ci->imdb)) { dup = 1; break; }
+      if (!strcmp(ptCan, ntCan)) mesmosTitulos++;
     }
+    if (!dup && mesmosTitulos >= ocorrencias) dup = 1;
     if (dup) continue;
     int at;
     if (got < maxTitulos) {
@@ -892,8 +912,10 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
   return got;
 }
 
-static int tituloSenseRepetido(const SenseTitulo *base, int n, const SenseTitulo *cand) {
-  char ca[180], cb[180], ta[180], tb[180];
+static int tituloSenseRepetido(const SenseTitulo *base, int n, const SenseTitulo *cand,
+                               const char *normConsulta) {
+  char ca[180], cb[180], ta[180], tb[180], consultaCan[SENSE_FRASE_MAX];
+  int mesmos = 0, ocorrencias;
   if (!base || !cand) return 0;
   if (cand->imdb[0]) {
     for (int i = 0; i < n; i++)
@@ -904,7 +926,35 @@ static int tituloSenseRepetido(const SenseTitulo *base, int n, const SenseTitulo
   for (int i = 0; i < n; i++) {
     dobrarAscii(base[i].titulo, tb, sizeof tb);
     canonFraseBusca(tb, cb, sizeof cb);
-    if (ca[0] && !strcmp(ca, cb)) return 1;
+    if (ca[0] && !strcmp(ca, cb)) mesmos++;
+  }
+  if (!mesmos) return 0;
+  canonFraseBusca(normConsulta, consultaCan, sizeof consultaCan);
+  ocorrencias = contarTituloNaFrase(consultaCan, ca);
+  return mesmos >= ocorrencias;
+}
+
+static int haTokenForaDosTitulos(const char *normConsulta, const SenseTitulo *titulos, int nTitulos) {
+  char consultaCan[SENSE_FRASE_MAX];
+  canonFraseBusca(normConsulta, consultaCan, sizeof consultaCan);
+  const char *p = consultaCan;
+  while (*p) {
+    while (*p && !isalnum((unsigned char)*p)) p++;
+    if (!*p) break;
+    size_t k = 0;
+    char w[32];
+    while (p[k] && isalnum((unsigned char)p[k]) && k + 1 < sizeof w) { w[k] = p[k]; k++; }
+    w[k] = 0;
+    p += k;
+    if (!tokenRelevante(w)) continue;
+    int noTitulo = 0;
+    for (int i = 0; i < nTitulos; i++) {
+      char nt[180], nc[180];
+      dobrarAscii(titulos[i].titulo, nt, sizeof nt);
+      canonFraseBusca(nt, nc, sizeof nc);
+      if (strstr(nc, w)) { noTitulo = 1; break; }
+    }
+    if (!noTitulo) return 1;
   }
   return 0;
 }
@@ -2224,10 +2274,10 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     bc->nTitulos = 0;
     for (int i = 0; i < nExatos && bc->nTitulos < 3; i++)
       bc->titulos[bc->nTitulos++] = exatos[i];
-    if (nExatos < 3)
+    if (nExatos < 2 || (nExatos < 3 && haTokenForaDosTitulos(norm, exatos, nExatos)))
       nAchados = buscarNoCatalogo(limpa, 3, soFilme, soSerie, 0, 1, achados);
     for (int i = 0; i < nAchados && bc->nTitulos < 3; i++) {
-      if (!tituloSenseRepetido(bc->titulos, bc->nTitulos, &achados[i]))
+      if (!tituloSenseRepetido(bc->titulos, bc->nTitulos, &achados[i], norm))
         bc->titulos[bc->nTitulos++] = achados[i];
     }
     if (bc->nTitulos < 2 && nLastTitulos >= 2) {
