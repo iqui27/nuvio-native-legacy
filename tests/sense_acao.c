@@ -533,6 +533,18 @@ int main(void) {
   assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
   assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9000004"));
   popularCatalogo();
+  mockCat[4] = mockCat[0];
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9001984");
+  snprintf(mockCat[4].meta, sizeof mockCat[4].meta, "1984 · 140 min");
+  snprintf(mockCat[5].imdb, sizeof mockCat[5].imdb, "tt90001984");
+  snprintf(mockCat[5].tipo, sizeof mockCat[5].tipo, "movie");
+  snprintf(mockCat[5].titulo, sizeof mockCat[5].titulo, "1984");
+  mockCatN = 6;
+  senseacao_resolver_local("Comparar Duna e 1984", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt90001984"));
+  popularCatalogo();
 
   senseacao_resolver_local("Meu vídeo está travando", &r);
   assert(!strcmp(r.intencao, "diagnosticar"));

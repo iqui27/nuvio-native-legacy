@@ -865,7 +865,7 @@ static int anoDeQuatroDigitos(const char *p) {
 static int anoLogoAposTrecho(const char *canon, long pos, int len) {
   if (!canon || pos < 1 || len < 1) return 0;
   const char *p = canon + pos - 1 + len;
-  for (int passo = 0; passo < 12 && p[passo]; passo++) {
+  for (int passo = 0; passo < 3 && p[passo]; passo++) {
     if ((passo == 0 || !isdigit((unsigned char)p[passo - 1])) && isdigit((unsigned char)p[passo])) {
       int ano = anoDeQuatroDigitos(p + passo);
       if (ano >= 1900 && ano <= 2100) return ano;
