@@ -128,7 +128,7 @@ static void reacaoHoje(void) {
 
 static void recomecar(void) {
   printf("confirmacao Start over (vcR3S)\n");
-  rewatchui_confirmar_abrir("S2:E2 \xc2\xb7 The Afterhours", "22min", 2, 2);
+  rewatchui_confirmar_abrir("tt9900001", "S2:E2 \xc2\xb7 The Afterhours", "22min", 2, 2);
   CONF(rewatchui_confirmar_aberta() && rewatchui_confirmar_foco() == RWC_BOTAO_RECOMECAR, "foco em Start over");
   conf(SDL_KEYDOWN, SDLK_LEFT);
   CONF(rewatchui_confirmar_foco() == RWC_BOTAO_RECOMECAR, "ESQ em Start over fica (sem wrap)");
@@ -139,10 +139,10 @@ static void recomecar(void) {
   conf(SDL_KEYDOWN, SDLK_RETURN); conf(SDL_KEYUP, SDLK_RETURN);
   CONF(!rewatchui_confirmar_aberta() && rewatchui_confirmar_pedido() == RWC_RETOMAR, "OK em Resume retoma");
   CONF(rewatchui_confirmar_pedido() == RWC_NADA, "a escolha sai uma vez so");
-  rewatchui_confirmar_abrir("S2:E2", "22min", 2, 2);
+  rewatchui_confirmar_abrir("tt9900001", "S2:E2", "22min", 2, 2);
   conf(SDL_KEYDOWN, SDLK_RETURN); conf(SDL_KEYUP, SDLK_RETURN);
   CONF(rewatchui_confirmar_pedido() == RWC_RECOMECAR, "OK em Start over recomeca");
-  rewatchui_confirmar_abrir("S2:E2", "22min", 2, 2);
+  rewatchui_confirmar_abrir("tt9900001", "S2:E2", "22min", 2, 2);
   conf(SDL_KEYDOWN, SDLK_ESCAPE);
   CONF(!rewatchui_confirmar_aberta() && rewatchui_confirmar_pedido() == RWC_NADA, "Voltar cancela");
 }
@@ -185,7 +185,7 @@ static void fonte(void) {
        "hero [spec]: OK longo no primario abre Fontes");
   CONF(strstr(d, "if (det_ok_soltar(0, dur, NV_HOLD_MS) == DET_OK_AGIR) heroSpecAgir(acao);") != NULL,
        "hero [spec]: OK longo nas outras acoes nao age");
-  CONF(strstr(d, "d[DMAIS_FONTES] = cm != NULL;\n    d[DMAIS_LISTA] = cm != NULL;\n    d[DMAIS_TRAILER] = 0;\n"
+  CONF(strstr(d, "d[DMAIS_FONTES] = cm != NULL;\n    d[DMAIS_LISTA] = ctx_listas_disponivel(idx);\n    d[DMAIS_TRAILER] = 0;\n"
                  "    d[DMAIS_NOTA] = 0;\n    d[DMAIS_ESTILO] = 0;") != NULL,
        "More no hero [spec]: Sources e Add to a list entram; Trailer, Rate e Page style saem");
   CONF(strstr(d, "d[DMAIS_REWATCH] = rw && !rewatch_ativa(ci->imdb);") != NULL &&

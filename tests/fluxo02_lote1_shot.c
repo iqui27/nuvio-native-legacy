@@ -251,7 +251,7 @@ static void overlayEstados(void) {
   CONF(dethero_nota_foco() == DETHERO_NOTA_AMEI, "foco em Loved");
   dethero_nota_fechar();
 
-  rewatchui_confirmar_abrir(tKick, tResta, 2, 2);
+  rewatchui_confirmar_abrir("tt0000000", tKick, tResta, 2, 2);
   CONF(rewatchui_confirmar_foco() == RWC_BOTAO_RECOMECAR, "foco em Start over");
   est = estado(-1, CAMADA_CONFIRMA);
   salvar("start-over-confirmacao", "Start over");

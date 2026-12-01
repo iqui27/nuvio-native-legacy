@@ -28,6 +28,10 @@ float episodios_rolagem(void);
 //
 // `temporada` e o NUMERO da temporada, nao o indice de uma aba.
 void episodios_menu_visto(int idxCat, int temporada, int episodio, const char *nome);
+// Marca (visto=1) ou desmarca UM episodio, com o alvo fixado, pelo mesmo
+// caminho da linha "Marcar este episodio" (progresso local, vistoep, Trakt/
+// Simkl/conta). Nao toca o historico do titulo. Devolve quantos mudaram.
+int  episodios_marcar_episodio(int idxCat, int temporada, int episodio, int visto);
 int  episodios_menu_aberto(void);
 void episodios_menu_evento(const SDL_Event *e);
 void episodios_menu_desenhar(void);

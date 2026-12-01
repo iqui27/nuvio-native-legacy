@@ -126,6 +126,11 @@ int ctx_estilo_rect(GfxRect *out);
 // menu nasce ao lado e o poster volta por cima do veu, como na home. Sem arte
 // nem caixa valida, o menu abre no meio, como ctx_abrir quando nao ha cartaz.
 void ctx_abrir_cartaz(int indice, GfxRect r, const char *arte);
+// So o seletor "Adicionar a uma lista" do titulo `indice` (a pagina das
+// listas da pessoa, sem o menu do cartaz atras: Voltar fecha). Mesma condicao
+// da linha do menu: Trakt vinculado, filme ou serie com IMDb.
+int  ctx_listas_disponivel(int indice);
+int  ctx_abrir_listas(int indice);
 // O MENU DE UMA LISTA (Biblioteca > Listas, segurando OK num cartao): o resumo
 // do que ha nela (nome, quantos titulos, a mistura de filmes e series, quem
 // fez, as capas dos primeiros itens e a arte da pasta quando a fonte tem) e as

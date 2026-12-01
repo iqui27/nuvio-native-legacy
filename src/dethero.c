@@ -400,12 +400,16 @@ int dethero_nota_valor(int item) {
   return item == DETHERO_NOTA_AMEI ? DH_NOTA_AMEI : item == DETHERO_NOTA_CURTI ? DH_NOTA_CURTI
        : item == DETHERO_NOTA_NAO ? DH_NOTA_NAO : 0;
 }
+int dethero_nota_item(int nota) {
+  if (nota >= 9 || nota <= 0) return DETHERO_NOTA_AMEI;   // sem nota: Loved (BExHu)
+  return nota >= 6 ? DETHERO_NOTA_CURTI : DETHERO_NOTA_NAO;
+}
 void dethero_nota_abrir(const char *chave, const char *imdb, GfxRect ancora) {
   snprintf(notaChave, sizeof notaChave, "%s", chave ? chave : "");
   snprintf(notaImdb, sizeof notaImdb, "%s", imdb ? imdb : "");
   notaAncora = ancora;
   notaAberta = notaChave[0] != 0;
-  notaFoco = DETHERO_NOTA_AMEI;
+  notaFoco = dethero_nota_item(notaAberta ? reacao_nota(notaChave) : 0);
   notaOkArmado = 0;
 }
 void dethero_nota_fechar(void) { notaAberta = 0; notaOkArmado = 0; }

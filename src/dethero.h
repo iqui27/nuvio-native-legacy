@@ -81,7 +81,8 @@ float dethero_dica(float x, float y, const char *tecla, int setas, const char *t
 float dethero_dica_altura(void);
 
 // ---- "Reacao de hoje" (BExHu) ---------------------------------------------
-// Rate no hero abre este painel, ancorado no circular do Rate. Foco em Loved;
+// Rate no hero abre este painel, ancorado no circular do Rate. Foco na reacao
+// ja gravada no alvo (Loved sem nota);
 // ESQ/DIR andam sem wrap (Loved, Liked, Not for me, sino); OK grava e fecha;
 // Voltar fecha sem gravar. A nota vai para reacao_nota_definir pela chave
 // `chave` ("<imdb>:T:E" no episodio, "<imdb>" no filme).
@@ -101,6 +102,9 @@ int  dethero_nota_evento(const SDL_Event *e);
 void dethero_nota_desenhar(const DetHeroNota *n, float a);
 // A nota de cada reacao (Loved 10, Liked 8, Not for me 3; o sino 0).
 int  dethero_nota_valor(int item);
+// A reacao que a nota ja gravada no alvo representa (>= 9 Loved, >= 6 Liked,
+// 1..5 Not for me); sem nota, Loved. dethero_nota_abrir nasce nela.
+int  dethero_nota_item(int nota);
 
 
 // ---- trailer em tela cheia (ZnzeM) ----------------------------------------

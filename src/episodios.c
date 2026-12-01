@@ -1271,6 +1271,20 @@ static void episodios_desenharCorpo_(void) {
 // A pagina de detalhe usa isto. Ver o comentario de VM_FONTES: la o toque curto
 // no card abre as fontes e a pressao longa passou a abrir este menu, entao ele
 // carrega a porta que tomou.
+// O CIRCULAR "MARK S2:E2 AS WATCHED" DO HERO [spec] (Fluxo 02): o mesmo
+// aplicarVisto(VM_ESTE) da linha "Marcar este episodio", com o alvo fixado
+// pelo chamador e sem abrir o menu. O alvo do menu (vmIdx/vmT/vmE) volta como
+// estava: o menu aberto por outro caminho nao perde o dele.
+int episodios_marcar_episodio(int idxCat, int temporada, int episodio, int visto) {
+  int sIdx = vmIdx, sT = vmT, sE = vmE, n;
+  const CatItem *ci = cat_item(idxCat);
+  if (!ci || !ci->imdb[0] || temporada <= 0 || episodio <= 0) return 0;
+  vmIdx = idxCat; vmT = temporada; vmE = episodio;
+  n = aplicarVisto(VM_ESTE, visto ? 1 : 0);
+  vmIdx = sIdx; vmT = sT; vmE = sE;
+  return n;
+}
+
 void episodios_menu_visto(int idxCat, int temporada, int episodio,
                           const char *nome) {
   menuAbrir(idxCat, temporada, episodio, nome, 1);

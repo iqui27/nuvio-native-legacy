@@ -13,11 +13,15 @@ int rewatchui_tocar(char *id, size_t tam, int *t, int *e);
 // the beginning" do More no hero [spec] pergunta antes de recomecar um ponto
 // salvo. Painel em 560,330 (800 de largura): kicker do episodio, pergunta,
 // texto e duas pilulas, Start over (foco) e Resume · <restante>. ESQ/DIR sem
-// wrap; OK escolhe; Voltar cancela. Quem abriu le a escolha com _pedido.
+// wrap; OK, toque ou clique escolhem; Voltar cancela. Quem abriu le a escolha
+// com _pedido UMA vez por quadro (fora do evento: o toque escolhe sem tecla) e
+// confere o alvo com _alvo antes de agir.
 enum { RWC_NADA = 0, RWC_RECOMECAR, RWC_RETOMAR };
 enum { RWC_BOTAO_RECOMECAR = 0, RWC_BOTAO_RETOMAR, RWC_BOTOES };
-// `kicker` e `restante` ("22m") ja traduzidos; t/e do episodio do ponto salvo.
-void rewatchui_confirmar_abrir(const char *kicker, const char *restante, int t, int e);
+// `alvo` e o id do titulo (imdb) do ponto salvo; `kicker` e `restante`
+// ("22m", vazio com duracao desconhecida) ja traduzidos; t/e do episodio do
+// ponto salvo (0/0 no filme).
+void rewatchui_confirmar_abrir(const char *alvo, const char *kicker, const char *restante, int t, int e);
 int  rewatchui_confirmar_aberta(void);
 void rewatchui_confirmar_fechar(void);
 int  rewatchui_confirmar_foco(void);
@@ -25,4 +29,6 @@ void rewatchui_confirmar_evento(const SDL_Event *ev);
 void rewatchui_confirmar_desenhar(float a);
 // RWC_* da ultima escolha (uma vez; depois volta a RWC_NADA).
 int  rewatchui_confirmar_pedido(void);
+// O alvo que a confirmacao apresentou (id e t/e). 0 sem alvo.
+int  rewatchui_confirmar_alvo(char *alvo, size_t n, int *t, int *e);
 #endif

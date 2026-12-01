@@ -3006,7 +3006,7 @@ static void maisDisponiveis(int d[DMAIS_N]) {
   // espera a rota do Lote 5 (fica indisponivel ate la).
   if (heroSpecAtivo()) {
     d[DMAIS_FONTES] = cm != NULL;
-    d[DMAIS_LISTA] = cm != NULL;
+    d[DMAIS_LISTA] = ctx_listas_disponivel(idx);
     d[DMAIS_TRAILER] = 0;
     d[DMAIS_NOTA] = 0;
     d[DMAIS_ESTILO] = 0;
@@ -3294,6 +3294,25 @@ static void heroSpecEpRotulo(char *dst, size_t n, int t, int e) {
   while (*p == ' ') p++;
   snprintf(dst, n, "%s", p);
 }
+// Ha ponto salvo (retomada em andamento) no titulo aberto.
+static int heroSpecPontoSalvo(void) {
+  const CatItem *ci = cat_item(idx);
+  return ci && ci->imdb[0] && ci->progresso > 0 && ci->progresso < 100;
+}
+// O pedido da confirmacao de Start over (vcR3S), consumido UMA vez por quadro:
+// teclado, toque e clique chegam aqui igual. So age se o alvo que a
+// confirmacao apresentou ainda e o do primario (titulo e episodio).
+static void heroSpecConfirmacao(void) {
+  char alvo[64];
+  int p = rewatchui_confirmar_pedido(), t = 0, e = 0, ct, ce;
+  const CatItem *ci = cat_item(idx);
+  if (p == RWC_NADA) return;
+  if (!ci || !rewatchui_confirmar_alvo(alvo, sizeof alvo, &t, &e) || strcmp(alvo, ci->imdb)) return;
+  if (!heroSpecEpisodio(&ct, &ce)) ct = ce = 0;
+  if (ct != t || ce != e) return;
+  if (p == RWC_RECOMECAR) pedDoInicio = 1;
+  else if (p == RWC_RETOMAR) { pedReproduzir = 1; pedReproduzirExterno = 0; }
+}
 // O que falta do ponto salvo ("22min"); vazio sem ponto salvo.
 static void heroSpecRestante(char *dst, size_t n) {
   const CatItem *ci = cat_item(idx);
@@ -3344,16 +3363,20 @@ static void executarMais(int dm) {
   } else if (dm == DMAIS_FONTES) {
     pedFontes = 1;
   } else if (dm == DMAIS_LISTA) {
-    pedMarcar = 1;
+    // "Add to a list" e o seletor de listas do menu do cartaz, nunca o "+":
+    // com o titulo salvo, o "+" o tiraria da watchlist.
+    ctx_abrir_listas(idx);
   } else if (dm == DMAIS_INICIO) {
-    // HERO [spec] (vcR3S): com ponto salvo, pergunta antes de recomecar.
+    // HERO [spec] (vcR3S): com ponto salvo, pergunta antes de recomecar — o
+    // ponto existe mesmo sem duracao conhecida (a frase muda, a pergunta nao).
     char resta[32], kick[200];
     int t = 0, e = 0;
-    heroSpecRestante(resta, sizeof resta);
-    if (heroSpecAtivo() && resta[0]) {
+    const CatItem *ci = cat_item(idx);
+    if (heroSpecAtivo() && heroSpecPontoSalvo()) {
+      heroSpecRestante(resta, sizeof resta);
       heroSpecEpisodio(&t, &e);
       heroSpecKicker(kick, sizeof kick);
-      rewatchui_confirmar_abrir(kick, resta, t, e);
+      rewatchui_confirmar_abrir(ci->imdb, kick, resta, t, e);
     } else pedDoInicio = 1;
   } else if (dm == DMAIS_LEMBRAR) {
     const CatItem *ci = cat_item(idx);
@@ -3433,11 +3456,26 @@ static void executarMais(int dm) {
 // O OK curto numa acao do hero [spec] que nao e o primario.
 static void heroSpecAgir(int acao) {
   const CatItem *ci = cat_item(idx);
+  int t, e;
   if (acao == ACAO_LISTA) pedMarcar = 1;
-  else if (acao == ACAO_ASSISTIDO) executarMais(ci && cat_visto(ci) ? DMAIS_VISTO_SAI : DMAIS_VISTO);
+  else if (acao == ACAO_ASSISTIDO) {
+    // Serie: o circular diz "Mark S2:E2 as watched" e marca SO esse episodio
+    // (o ponto de retomada dos outros fica). O titulo inteiro continua na
+    // linha "Mark as watched" do More. Filme: o titulo e o proprio alvo.
+    if (ci && heroSpecEpisodio(&t, &e))
+      episodios_marcar_episodio(idx, t, e, vistoep_estado(ci->imdb, t, e) != 1);
+    else executarMais(ci && cat_visto(ci) ? DMAIS_VISTO_SAI : DMAIS_VISTO);
+  }
   else if (acao == ACAO_TRAILER) tocarTrailerCheio(0);
   else if (acao == ACAO_NOTA) {
-    if (ci && ci->imdb[0]) dethero_nota_abrir(ci->imdb, ci->imdb, heroSpecSaida.botao[DET_HERO_NOTA]);
+    // O alvo da nota: o episodio da linha ("imdb:T:E", nota so do episodio,
+    // nunca a da serie) ou o filme ("imdb").
+    char chave[96];
+    if (ci && ci->imdb[0]) {
+      if (heroSpecEpisodio(&t, &e)) snprintf(chave, sizeof chave, "%s:%d:%d", ci->imdb, t, e);
+      else snprintf(chave, sizeof chave, "%s", ci->imdb);
+      dethero_nota_abrir(chave, ci->imdb, heroSpecSaida.botao[DET_HERO_NOTA]);
+    }
   } else if (acao == ACAO_MAIS) heroSpecAbrirMais();
 }
 // Os overlays do hero [spec] fecham ao sair ou trocar de titulo (nada deles
@@ -3463,14 +3501,7 @@ static void detail_evento_(const SDL_Event *e) {
   // HERO [spec]: a reacao de hoje (BExHu) e a confirmacao de Start over
   // (vcR3S) comem o teclado enquanto abertas.
   if (dethero_nota_aberta()) { dethero_nota_evento(e); return; }
-  if (rewatchui_confirmar_aberta()) {
-    int p;
-    rewatchui_confirmar_evento(e);
-    p = rewatchui_confirmar_pedido();
-    if (p == RWC_RECOMECAR) pedDoInicio = 1;
-    else if (p == RWC_RETOMAR) { pedReproduzir = 1; pedReproduzirExterno = 0; }
-    return;
-  }
+  if (rewatchui_confirmar_aberta()) { rewatchui_confirmar_evento(e); return; }
   if (pessoaAberta) { filmo_evento(e); return; }
 #ifdef NV_TOUCH_UI
   toqueDetalheSincronizarModo();
@@ -4489,6 +4520,7 @@ static float blocoAnt[3] = { -1.0f, -1.0f, -1.0f };   // Notas / Numeros / Progr
 
 static void detail_atualizar_(float dt, Uint32 agora) {
   if (musicaui_visivel()) { musicaui_atualizar(agora); return; }
+  heroSpecConfirmacao();
   colListaEntrada=anim_mola(colListaEntrada,colListaAberta ? 1 : 0,dt,NV_MOLA_FOCO);
   lowerEnter=anim_clamp(anim_mola(lowerEnter,lowerList ? 1 : 0,dt,NV_MOLA_FOCO),0,1);
 #ifdef NV_TOUCH_UI
@@ -6000,8 +6032,10 @@ static void heroSpec(float a, float desloc) {
   for (b = 0; b < n; b++) d.tem[heroSpecAcao(acaoEm(b))] = 1;
   d.salvo = ci && ci->naLista;
   d.etiqueta[DET_HERO_SALVAR] = i18n("Salvar na biblioteca");
-  if (heroSpecEpisodio(&t, &e)) snprintf(etqAss, sizeof etqAss, i18n("Marcar T%d:E%d como assistido"), t, e);
-  else snprintf(etqAss, sizeof etqAss, "%s", i18n("Marcar como assistido"));
+  if (heroSpecEpisodio(&t, &e)) {
+    if (ci && vistoep_estado(ci->imdb, t, e) == 1) snprintf(etqAss, sizeof etqAss, "%s", i18n("Desmarcar este episódio"));
+    else snprintf(etqAss, sizeof etqAss, i18n("Marcar T%d:E%d como assistido"), t, e);
+  } else snprintf(etqAss, sizeof etqAss, "%s", i18n("Marcar como assistido"));
   d.etiqueta[DET_HERO_ASSISTIDO] = etqAss;
   snprintf(etqTr, sizeof etqTr, "%s",
            extras_n_trailers() > 0 && extras_trailer_nome(0)[0] ? extras_trailer_nome(0) : i18n("Trailer"));
