@@ -1537,6 +1537,7 @@ static void pinExatoPrevaleceSobreFallbackDeTitulo(void) {
   assert(homekit_aplicar_json(substituto) == HK_OK);
   assert(cf_n() == 1 && cf_fixada("kit_0_0") && !cf_fixada("kit_77_0"));
   assert(fil_tipo(pinExato) == FIL_TIPO_COLECAO);
+  assert(fil_linha_tam(homefil_indice(pinExato)) == FIL_TAM_GRANDE && fil_oculta(pinExato));
   assert(!strcmp(fil_hero_fonte(), pinExato));
   assert(ov_ativa(pinExato));
   verificarTexto("colfixada.txt", "\t#cf2\nkit_0_0\tAccount Favorites\n");
