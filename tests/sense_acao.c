@@ -487,8 +487,16 @@ int main(void) {
   snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "movie");
   snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "Matrix Resurrections");
   mockCatN = 5;
-  senseacao_resolver_local("Comparar Duna e Matrix", &r);
+  senseacao_resolver_local("Comparar Duna contra Matrix", &r);
   assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
+  popularCatalogo();
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9000004");
+  snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "movie");
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "Contra o Tempo");
+  mockCatN = 5;
+  senseacao_resolver_local("Contra", &r);
+  assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos >= 1);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt9000004"));
   popularCatalogo();
 
   senseacao_resolver_local("Meu vídeo está travando", &r);

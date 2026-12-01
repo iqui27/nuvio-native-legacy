@@ -598,7 +598,7 @@ static int tokenRelevante(const char *tok) {
     "que", "quero", "ver", "assistir", "filme", "filmes", "serie", "series", "algo",
     "cria", "criar", "nova", "novo", "lista", "categoria", "fileira", "prateleira",
     "home", "sobre", "fala", "fale", "me", "sobre", "esse", "esses", "essa", "essas",
-    "comparar", "compara", "entre", "contra", "versus", "vs", "curto", "curtos", "bom", "boa", "hoje", "noite",
+    "comparar", "compara", "entre", "curto", "curtos", "bom", "boa", "hoje", "noite",
     "busca", "buscar", "procura", "procurar", "mostra", "mostrar", "lembre", "lembrete"
   };
   if (strlen(tok) < 3) return 0;
@@ -946,7 +946,7 @@ static int haTokenForaDosTitulos(const char *normConsulta, const SenseTitulo *ti
     while (p[k] && isalnum((unsigned char)p[k]) && k + 1 < sizeof w) { w[k] = p[k]; k++; }
     w[k] = 0;
     p += k;
-    if (!tokenRelevante(w)) continue;
+    if (!tokenRelevante(w) || !strcmp(w, "contra") || !strcmp(w, "versus") || !strcmp(w, "vs")) continue;
     int noTitulo = 0;
     for (int i = 0; i < nTitulos; i++) {
       char nt[180], nc[180];
