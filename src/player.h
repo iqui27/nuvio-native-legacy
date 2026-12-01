@@ -220,6 +220,9 @@ float player_fileira(void);
 void  player_limpar_legenda_nativa(char *s);
 int   player_texto_legenda_nativa(char *dst, int tam);
 float player_posicao_seg(void);
+// posSeg no eixo do FILME INTEIRO (partes.h): marcas de cena de filme em
+// partes gravam este, nao o segundo do arquivo que toca.
+double player_posicao_filme_seg(void);
 int   player_pausado(void);
 int   player_pausa_pessoa(void);   // so a pausa pedida pela pessoa (#302)
 // Fator de cor do OSD do player (Ajustes > Brilho da interface no player + degrau
@@ -277,6 +280,8 @@ const char *player_tipo_canal(void);
 // guia, que e quem sabe o que pediu para tocar.
 void player_marcar_canal(const CatItem *item);
 void player_evento(const SDL_Event *e);
+void player_pausar(int pausado);
+void player_bloquear_pausa_quadro(void);
 // Watch Together (juntos.c): o relogio da sala pausa/solta e busca por aqui.
 void player_juntos_pausar(int pausado);
 void player_juntos_buscar(double seg);

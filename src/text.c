@@ -277,7 +277,8 @@ enum { PESO_REGULAR, PESO_MEDIUM, PESO_BOLD,
 #define PESO_UI_400 PESO_REGULAR
 #define PESO_UI_500 PESO_MEDIUM
 #define PESO_UI_700 PESO_BOLD
-// 600 e 800 sobre o escuro: Bold, pela regra optica acima.
+// 600 e 800 sobre o escuro: Bold, pela regra optica acima (a Inter embarcada
+// nao tem SemiBold). Todo 600 do M6 e texto claro sobre arte ou vidro escuro.
 #define PESO_UI_600 PESO_BOLD
 #define PESO_UI_800 PESO_BOLD
 #define PESO_UI(peso) PESO_UI_(peso)
@@ -495,6 +496,13 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { NV_TXT_OSK_GLYPH_SIZE, PESO_UI(NV_TXT_BODY_L_WEIGHT) },
   { NV_TXT_OSK_GLYPH_SIZE, PESO_UI(NV_TXT_LABEL_WEIGHT) },
   { NV_TXT_MIN_SIZE, PESO_UI(NV_TXT_MIN_WEIGHT) },
+  { NV_TXT_TITLE_SIZE, PESO_UI(NV_TXT_TITLE_WEIGHT) },                     // TXT_M6_TITULO
+  { NV_TXT_LABEL_SIZE, PESO_UI(NV_TXT_LABEL_WEIGHT) },                     // TXT_M6_LABEL
+  { NV_TXT_BODY_L_SIZE, PESO_UI(NV_TXT_BODY_L_WEIGHT) },                   // TXT_M6_META
+  { NV_TXT_BODY_SIZE, PESO_UI(NV_TXT_BODY_WEIGHT) },                       // TXT_M6_CORPO
+  { NV_TXT_CAPTION_STRONG_SIZE, PESO_UI(NV_TXT_CAPTION_STRONG_WEIGHT) },   // TXT_M6_CAP_FORTE
+  { NV_TXT_CAPTION_SIZE, PESO_UI(NV_TXT_CAPTION_WEIGHT) },                 // TXT_M6_CAP
+  { NV_TXT_NUM_SIZE, PESO_UI(NV_TXT_NUM_WEIGHT) },                         // TXT_M6_NUM
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
@@ -2495,6 +2503,12 @@ static float encaixa(float v) {
   return (float)((int)(v * e + (v < 0.0f ? -0.5f : 0.5f))) / e;
 }
 
+float txt_base_desenhada(TxtLinha l, float y) {
+  camadaAtualizar();
+  float h = (camada && l.pw > 0) ? (float)l.ph / ESC_T : (float)l.h;
+  return encaixa(y) + h;
+}
+
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
   txt_desenhar_tom(l, x, y, 1, 1, 1, alpha);
 }
@@ -2892,6 +2906,13 @@ float txt_bloco_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
                       int maxLinhas) {
   return txt_bloco_impl(estilo, s, r, g, b, x, y, larg, leading, alpha,
                         maxLinhas, 0, 0);
+}
+
+float txt_bloco_corta_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
+                            float x, float y, float larg, float leading,
+                            float alpha, int maxLinhas) {
+  return txt_bloco_impl(estilo, s, r, g, b, x, y, larg, leading, alpha,
+                        maxLinhas, 1, 0);
 }
 
 // Quebra igual a txt_bloco, mas posiciona cada linha pela BORDA DIREITA. A

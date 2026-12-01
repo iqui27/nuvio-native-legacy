@@ -315,14 +315,23 @@ static void testeAddons(void) {
   CONFERE(n >= 4, "addons: as linhas sao alvos");
   CONFERE(d >= 3, "addons: passar por cima foca linhas diferentes");
   captura("addons-hover-linha.png");
-  // Clique na linha de addon mais baixa (a de baixo dela, "Sincronizar addons",
-  // tem a >= 4): o OK liga/desliga AQUELE addon.
+  // Clique na linha de addon mais baixa abre a Folha de Acoes; clicar no primeiro item
+  // ("Desativar neste aparelho") desliga aquele addon e Voltar fecha a folha.
   n = alvos(&v);
   for (int i = 0; i < n; i++) if (v[i].a < 4 && (k < 0 || v[i].y > v[k].y)) k = i;
   if (k >= 0) {
     clicar(cx(&v[k]), cy(&v[k])); quadros(2);
     antes = addonsui_foco();
-    CONFERE(antes == 3 && !addons_ativo(3), "addons: clique na linha desliga aquele addon");
+    CONFERE(antes == 3 && addonsui_folha_aberta(), "addons: clique na linha abre a folha de acoes daquele addon");
+    n = alvos(&v);
+    int ac = -1;
+    for (int i = 0; i < n; i++) if (v[i].b == 2 && v[i].a == 0) { ac = i; break; }
+    CONFERE(ac >= 0, "addons: folha expoe acao de ativar/desativar");
+    if (ac >= 0) { clicar(cx(&v[ac]), cy(&v[ac])); quadros(2); }
+    CONFERE(!addons_ativo(3), "addons: clique em Desativar desliga aquele addon");
+    SDL_Event esc = {0}; esc.type = SDL_KEYDOWN; esc.key.keysym.sym = SDLK_ESCAPE;
+    addonsui_evento(&esc); quadros(2);
+    CONFERE(!addonsui_folha_aberta() && addonsui_foco() == 3, "addons: Voltar fecha a folha e restaura foco");
   }
   mover(cx(&v[0]), cy(&v[0])); quadros(2);
   confereDpad("addons", lerAddon, SDLK_DOWN);
