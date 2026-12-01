@@ -24,7 +24,9 @@ import { rotaEuNome, rotaAlcance, rotaEvento, rotaFeed, rotaAmigo, limpezaSocial
          limparNome, avatarPerfilOk, resolverNome, rotaRecResposta } from "./social.js";
 import { rotaEnquete } from "./enquete.js";
 import { rotaCaca } from "./conquista.js";
+import { rotaResenha } from "./resenha.js";
 import { rotaSala, limpezaSala } from "./sala.js";
+import { rotaGrupo, rotaGrupoPublica, limpezaGrupo } from "./grupo.js";
 import { rotaDiario, DIARIO_CORPO_MAX, DIARIO_CORPO_MAX_LB } from "./diario.js";
 import { rotaTrava, travaRev } from "./trava.js";
 import { rotaParear, limpezaParear } from "./parear.js";
@@ -34,6 +36,7 @@ import { rotaFarolRegistro, rotaFarolConhecido, rotaFarolPagina, limparFarol, FA
 import { rotaFarolBusca, FAROL_BUSCA_CORPO_MAX } from "./farol-busca.js";
 import { rotaFarolCompor, rotaFarolEscolha, FAROL_COMPOR_CORPO_MAX, FAROL_ESCOLHA_CORPO_MAX } from "./farolgosto.js";
 import { rotaVaiTocar, limparVaiTocar, VAITOCAR_CORPO_MAX } from "./vtreg.js";
+import { rotaCompanionPublica, rotaCompanionTv, limpezaCompanion } from "./companion.js";
 
 const DIA = 86400;
 const RETENCAO = 90 * DIA;
@@ -1062,6 +1065,27 @@ export default {
       if (r) return r;
     }
 
+    // Nuvio Companion (Onda 3 + Onda 5): rotas publicas/do celular antes do Bearer da TV.
+    if (rota.startsWith("/v1/companion/")) {
+      if (rota === "/v1/companion/celular/letterboxd/importar" && req.method === "POST") {
+        const cl = Number(req.headers.get("content-length"));
+        if (Number.isFinite(cl) && cl > DIARIO_CORPO_MAX_LB) return erro("corpo grande", 413);
+      }
+      const r = await rotaCompanionPublica(
+        rota,
+        req,
+        env,
+        { json, erro, agora, corpoLimitado, maxLb: DIARIO_CORPO_MAX_LB },
+        limitar
+      );
+      if (r) return r;
+    }
+
+    // Escolher em Grupo (Onda 5): rota publica para celular / QR antes do Bearer da TV.
+    if (rota === "/v1/grupo/celular/entrar") {
+      return rotaGrupoPublica(rota, req, env, { json, erro, agora, corpoLimitado }, limitar);
+    }
+
     // TRAILER NA SAMSUNG (#136): a pergunta ao IMDb (que exige Referer) e a
     // pagina que embute o YouTube com origem valida. Regras em trailer.js.
     if (rota === "/v1/trailer/imdb" && req.method === "GET") return rotaTrailerImdb(url, fetch, caches.default);
@@ -1146,6 +1170,9 @@ export default {
         if (rota.startsWith("/v1/diario") &&
             cru.length > (rota === "/v1/diario/letterboxd" ? DIARIO_CORPO_MAX_LB : DIARIO_CORPO_MAX))
           return erro("corpo grande", 413);
+        if (rota.startsWith("/v1/companion/") && cru.length > 8192) return erro("corpo grande", 413);
+        if (rota.startsWith("/v1/grupo") && cru.length > 65536) return erro("corpo grande", 413);
+        if (rota === "/v1/resenha" && cru.length > 8192) return erro("corpo grande", 413);
         if (cru) {
           try { corpo = JSON.parse(cru); } catch { return erro("json invalido", 400); }
         }
@@ -1229,6 +1256,9 @@ export default {
     // Watch Together: salas, convites e bilhetes (sala.js; exige migracao-010).
     const sala = await rotaSala(rota, req.method, env, quem, corpo, url, h, limitar);
     if (sala) return sala;
+    // Escolher em Grupo: rodadas e bilhetes (grupo.js; exige migracao-026).
+    const grupo = await rotaGrupo(rota, req.method, env, quem, corpo, url, h, limitar);
+    if (grupo) return grupo;
     // Diario por perfil, cofre e Letterboxd (diario.js; exige migracao-011).
     const dia = await rotaDiario(rota, req.method, env, quem, corpo, url, h);
     if (dia) return dia;
@@ -1236,9 +1266,16 @@ export default {
     // segredo TMDB_KEY para /v1/filmografia).
     const caca = await rotaCaca(rota, req.method, env, quem, corpo, url, h);
     if (caca) return caca;
+    // Resenhas de amigos (resenha.js; exige migracao-025).
+    const resenha = await rotaResenha(rota, req.method, env, quem, corpo, url, h, limitar);
+    if (resenha) return resenha;
     // Trava de serie (trava.js; exige migracao-012).
     const trv = await rotaTrava(rota, req.method, env, quem, corpo, h, req, { limitar, mesmaConta });
     if (trv) return trv;
+
+    // Nuvio Companion (Onda 3; exige migracao-024).
+    const comp = await rotaCompanionTv(rota, req.method, env, quem, corpo, url, h, limitar);
+    if (comp) return comp;
 
     // Perfil publico, busca, pedidos, bloqueio e atividade (amigos.js).
     const amigos = await rotaAmigos(rota, req.method, env, quem, corpo, h);
@@ -1272,7 +1309,9 @@ export default {
     // Separado de proposito: sem a migracao 010 aplicada, a tabela `sala` nao
     // existe e o lote inteiro (90 dias de retencao) falharia junto.
     try { await env.DB.batch(limpezaSala(env, t)); } catch {}
+    try { await env.DB.batch(limpezaGrupo(env, t)); } catch {}
     try { await env.DB.batch(limpezaParear(env, t)); } catch {}
+    try { await env.DB.batch(limpezaCompanion(env, t)); } catch {}
     try { await env.DB.prepare("DELETE FROM ident_hora WHERE hora < ?").bind(t - 30 * 86400).run(); } catch {}
   },
 };

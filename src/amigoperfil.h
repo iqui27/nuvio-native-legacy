@@ -23,6 +23,9 @@ int  amigoperfil_quer_sair(void);
 int  amigoperfil_pediu_relogio(void);
 // 1 uma vez com o IMDb do cartaz em que a pessoa deu OK.
 int  amigoperfil_pediu_titulo(char *imdb, size_t tam);
+// 1 uma vez ao clicar em "Assistir Juntos" / "Travar serie" (ou "Vamos ver juntos!").
+int  amigoperfil_pediu_juntos(char *pessoaId, size_t tam);
+int  amigoperfil_pediu_trava(char *pessoaId, size_t tam);
 // TESTE (#99): a fileira em foco (-1 = nenhuma) e, em *coluna, o cartaz.
 int  amigoperfil_teste_foco(int *coluna);
 #endif

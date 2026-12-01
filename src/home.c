@@ -37,6 +37,8 @@ extern __attribute__((weak)) void farol_registrar_aberta(const char *chaveFil, i
 extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "curadoria.h"
 #include "continuar.h"
+#include "trava.h"
+#include "travaui.h"
 #include "proximo.h"
 #include "vertudo.h"
 #include "ctxmenu.h"
@@ -2805,7 +2807,8 @@ static int posAplicarTabela(const HomePos *t, int n,
     // primeiro item de ontem numa lista que reordena todo dia (Top 100,
     // tendencias) esta hoje na coluna 3 ou 4 — a coluna lembrada ia junto, e
     // descer ate a fileira caia no 3o/4o cartaz depois de reabrir o app.
-    if (p->itemId[0] && p->coluna > 0) {
+    // Social cards can repeat a title across friends; matching itemId alone teleports backward across duplicates.
+    if (fileiras[r].tipo != FILEIRA_SOCIAL && p->itemId[0] && p->coluna > 0) {
       int q;
       for (q = 0; q < fileiras[r].n; q++) {
         int idx = fileiraItemIndice(&fileiras[r], q);
@@ -2828,7 +2831,7 @@ static int posAplicarTabela(const HomePos *t, int n,
     int c = colFoco;
     const HomePos *pf = posAchar(t, n, chFoco);
     // Mesma regra de cima: o foco no primeiro cartaz fica no primeiro cartaz.
-    if (pf && pf->itemId[0] && colFoco > 0) {
+    if (fileiras[achou].tipo != FILEIRA_SOCIAL && pf && pf->itemId[0] && colFoco > 0) {
       int q;
       for (q = 0; q < fileiras[achou].n; q++) {
         int idx = fileiraItemIndice(&fileiras[achou], q);
@@ -3471,6 +3474,17 @@ static int heroiCuradoriaIndice(void) {
   return idx;
 }
 
+static int socialRowCols(const Fileira *s) {
+  int nc = amigosfil_n_colunas();
+  if (amigosfil_convite() && s->ini >= 0) {
+    for (int q = 0; q < cat_n_fileiras(); q++) {
+      const CatFileira *cf = cat_fileira(q);
+      if (cf && !strcmp(cf->chave, "social_activity")) { if (cf->n == 0) nc = 0; break; }
+    }
+  }
+  return nc;
+}
+
 static void sincronizarFileiras(void) {
   desc_ocultar_vistos_atualizar();
   unsigned assistiuRev = home_assistiu_passo(SDL_GetTicks());
@@ -3502,13 +3516,16 @@ static void sincronizarFileiras(void) {
   // direto (cat_revisao); cat_revisao e bumpado em cat_definir_tudo,
   // cat_trocar_continuar E cat_republicar_fileiras, cobrindo todo caminho
   // que troca fils[].
-  static unsigned ultCatRev, ultFilRev, ultColRev, ultFilLim, ultCwoRev, ultOrdemRev, ultRetRev, ultCfRev, ultOvRev, ultItensRev, ultCurRev, ultDicaRev, ultCenaGer = ~0u;
+  static unsigned ultCatRev, ultFilRev, ultColRev, ultFilLim, ultCwoRev, ultOrdemRev, ultRetRev, ultCfRev, ultOvRev, ultItensRev, ultCurRev, ultDicaRev, ultCenaGer = ~0u, ultTravaGer = ~0u, ultTravaIdent = ~0u, ultEpGer = ~0u;
   static int ultDicaDia = -1, ultOculta = -1;
   unsigned catRev = cat_revisao(), filRev = fil_revisao();
   unsigned itensRev = cat_revisao_conteudo();
   unsigned dicaRev = faroldica_geracao();
   int dicaDia = faroldica_dia_atual();
   unsigned cenaGer = farol_cena_geracao();
+  unsigned travaGer = trava_geracao();
+  unsigned travaIdent = trava_identidade_geracao();
+  unsigned epGer = trava_n() > 0 ? cat_geracao_episodios() : 0u;
   int oculta = homeOculta;
   int filLim = fil_limite();
   // A CURADORIA da fileira Herói entra na guarda: a recomendação chega DEPOIS
@@ -3528,11 +3545,14 @@ static void sincronizarFileiras(void) {
       cf_revisao() == ultCfRev && ov_revisao() == ultOvRev &&
       curRev == ultCurRev && assistiuRev == ultAssistiuRev &&
       dicaRev == ultDicaRev && dicaDia == ultDicaDia &&
-      cenaGer == ultCenaGer && oculta == ultOculta &&
+      cenaGer == ultCenaGer && travaGer == ultTravaGer &&
+      travaIdent == ultTravaIdent && epGer == ultEpGer &&
+      oculta == ultOculta &&
       ultCatRev) {   // ultCatRev=0: primeira chamada, cai no hash
     ultFilRev = filRev; ultColRev = colRev; ultFilLim = (unsigned)filLim;
     ultCurRev = curRev; ultAssistiuRev = assistiuRev; ultDicaRev = dicaRev;
     ultDicaDia = dicaDia; ultCenaGer = cenaGer; ultOculta = oculta;
+    ultTravaGer = travaGer; ultTravaIdent = travaIdent; ultEpGer = epGer;
     return;
   }
   // Local group visibility changes also change which source rows are wrapped.
@@ -3550,6 +3570,9 @@ static void sincronizarFileiras(void) {
   ultDicaRev = dicaRev;
   ultDicaDia = dicaDia;
   ultCenaGer = cenaGer;
+  ultTravaGer = travaGer;
+  ultTravaIdent = travaIdent;
+  ultEpGer = epGer;
   ultOculta = oculta;
   ultCfRev = cf_revisao(); ultOvRev = ov_revisao(); ultItensRev = itensRev;
   unsigned revisao = 2166136261u;
@@ -3560,6 +3583,9 @@ static void sincronizarFileiras(void) {
   revisao = (revisao ^ dicaRev) * 16777619u;
   revisao = (revisao ^ (unsigned)dicaDia) * 16777619u;
   revisao = (revisao ^ cenaGer) * 16777619u;
+  revisao = (revisao ^ travaGer) * 16777619u;
+  revisao = (revisao ^ travaIdent) * 16777619u;
+  revisao = (revisao ^ epGer) * 16777619u;
   revisao = (revisao ^ (unsigned)oculta) * 16777619u;
   revisao = (revisao ^ (unsigned)reservaEstado) * 16777619u;
   // A escolha LOCAL de fileiras entra na mesma assinatura do catalogo: ordem,
@@ -3711,6 +3737,32 @@ static void sincronizarFileiras(void) {
         if (nm < teto && nm < MAX_CARDS) cw->itens[nm++] = idx;
       }
       if (nProxHome || tirou) { cw->usaItens = 1; cw->n = nm; }
+    }
+    if (!strcmp(cf->chave, "continue_watching") && fileiras[destino].n > 1) {
+      Fileira *cw = &fileiras[destino];
+      int pesos[MAX_CARDS];
+      int moveu = 0;
+      int lim = cw->n < MAX_CARDS ? cw->n : MAX_CARDS;
+      if (!cw->usaItens) {
+        for (int c = 0; c < lim; c++) cw->itens[c] = cw->ini + c;
+        cw->n = lim;
+      }
+      for (int c = 0; c < cw->n; c++) {
+        int cidx = cw->itens[c];
+        pesos[c] = continuar_trava_peso(cat_item(cidx), cidx);
+      }
+      for (int c = 1; c < cw->n; c++) {
+        int cidx = cw->itens[c], peso = pesos[c], j = c;
+        while (j > 0 && pesos[j - 1] > peso) {
+          cw->itens[j] = cw->itens[j - 1];
+          pesos[j] = pesos[j - 1];
+          j--;
+          moveu = 1;
+        }
+        cw->itens[j] = cidx;
+        pesos[j] = peso;
+      }
+      if (moveu) cw->usaItens = 1;
     }
     if (fil_origem_de(cf->chave) == FIL_ORIGEM_SERVIDOR) {
       Fileira *srv = &fileiras[destino];
@@ -4296,8 +4348,13 @@ static void sincronizarFileiras(void) {
     // A fileira e reencontrada pela CHAVE do catalogo, nao pelo indice: uma
     // fileira nova pode entrar no meio (a ordem vem de art/fileiras.txt), e o
     // indice antigo passaria a apontar para outra coisa.
-    for (k = 0; k < nFileiras; k++)
+    for (k = 0; k < nFileiras; k++) {
+      if (fileiras[k].tipo == FILEIRA_SOCIAL) {
+        fileiras[k].n = socialRowCols(&fileiras[k]);
+        fileiras[k].verTudo = 0;
+      }
       cols[k] = fileiras[k].n + (fileiras[k].verTudo ? 1 : 0);
+    }
     focus_iniciar(&foco, nFileiras, cols);
     posAplicarTabela(posViva, nPosViva, posVivaFoco, posVivaCol);
     // Garante que nenhuma fileira com dica nao focavel (acao: nada) fique com
@@ -4464,16 +4521,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
     int focada = !focoHero && foco.fileira == r;
     int c = focada ? foco.coluna : foco.colunaLembrada[r];
     amigosfil_atualizar(dt, focada, &c);
-    int nc = amigosfil_n_colunas();
-    // A FILEIRA DO CATALOGO QUE RESPONDEU VAZIA (estado 1) continua sem
-    // coluna quando nao ha amigo nenhum: o convite so mora no lugar reservado
-    // (ini < 0), e um cabecalho vazio nao recebe foco (tests/fimfileira).
-    if (amigosfil_convite() && fileiras[r].ini >= 0) {
-      for (int q = 0; q < cat_n_fileiras(); q++) {
-        const CatFileira *cf = cat_fileira(q);
-        if (cf && !strcmp(cf->chave, "social_activity")) { if (cf->n == 0) nc = 0; break; }
-      }
-    }
+    int nc = socialRowCols(&fileiras[r]);
     if (fileiras[r].n != nc || fileiras[r].verTudo) {
       fileiras[r].n = nc; fileiras[r].verTudo = 0;
       if (r < FOCUS_MAX_FILEIRAS) foco.nColunas[r] = nc;

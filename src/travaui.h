@@ -17,7 +17,8 @@
 #include <SDL2/SDL.h>
 #include "catalogo.h"
 
-// 1 quando ha perfis bastantes na conta (dois ou mais) para travar algo.
+// 1 quando ha perfis bastantes na conta (dois ou mais) para travar algo
+// e o perfil ativo nao e infantil.
 int  travaui_disponivel(void);
 // 1 quando o perfil ativo esta numa trava desta serie.
 int  travaui_tem_trava(const char *imdb);
@@ -38,6 +39,8 @@ int  travaui_abrir(const CatItem *ci, int idxCat);
 int  travaui_abrir_gerenciar(const char *id);
 // O episodio alem do limite: a folha de espera.
 int  travaui_abrir_espera(int idxCat, int t, int e);
+// Entrada limpa para episodio explicito (t > 0 && e > 0).
+int  travaui_abrir_espera_ep(int idxCat, int t, int e);
 // app.c, ANTES de tocar o que a pagina do titulo pediu: se o episodio alvo
 // esta segurado, abre a folha de espera e devolve 1 (nao toca).
 int  travaui_segurar_detalhe(void);
@@ -45,11 +48,29 @@ int  travaui_segurar_detalhe(void);
 int  travaui_segurar_detalhe_em(int temporada, int episodio);
 // Authorized episode change requested by the player waiting sheet, consumed once.
 int  travaui_pediu_reproduzir(int *idxCat, int *t, int *e);
+// Authorized episode playback requested from outside the player/detail, consumed once.
+int  travaui_pediu_reproduzir_fora(int *idxCat, int *t, int *e);
+// "Assistir juntos agora" pedido na folha de espera com amigos online, consumido uma vez.
+int  travaui_pediu_juntos(char *imdb, size_t ni, int *t, int *e,
+                          char amigos[][96], int *nAmigos);
+// Chip do Hero para detail.c: 1 quando o perfil ativo participa de trava nesta serie.
+// Monta "Travada · Sem passar na frente" ou "Travada · Assistir Juntos", e
+// opcionalmente preenche `perfis` / `*nPerfis` (amigos vem com token negativo).
+int  travaui_chip_texto(const char *imdb, char *dst, size_t tam,
+                        int *perfis, int *nPerfis);
+// Peso da trava para ordenacao estavel em home.c (-1 todos prontos, 0 normal, +1 esperando).
+int  continuar_trava_peso(const CatItem *ci, int idx);
+// Last episode unlocked via "Assistir mesmo assim", consumed once.
+int  travaui_ultimo_liberado(int *idxCat, int *t, int *e);
+// Optional callback invoked when "Assistir mesmo assim" unlocks outside the player.
+typedef void (*TravaLiberarFn)(int idxCat, int t, int e, void *ctx);
+void travaui_ao_liberar(TravaLiberarFn fn, void *ctx);
 // posplay.c: o proximo episodio esta segurado? Se sim, guarda o aviso "Voce
 // alcancou Jerry" para a volta do player e devolve 1 (o cartao nao oferece).
 int  travaui_proximo_segura(const char *imdb, int idxCat, int t, int e);
 
 int  travaui_aberta(void);
+int  travaui_pin_ativo(void);
 void travaui_evento(const SDL_Event *e);
 void travaui_atualizar(float dt, Uint32 agora);
 void travaui_desenhar(Uint32 agora);
@@ -61,6 +82,8 @@ void travaui_perfil_entrar(void);
 int  travaui_perfil_evento(const SDL_Event *e);
 void travaui_perfil_atualizar(float dt);
 void travaui_perfil_desenhar(float x, float y, float w, float h, float a);
+// Botao "+ Nova trava" em T6, consumido uma vez.
+int  travaui_pediu_nova_trava(void);
 
 #ifdef NV_SHOT_HOOKS
 // Captura: foco direto numa linha/coluna do modal, PIN digitado.

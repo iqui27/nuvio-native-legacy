@@ -165,6 +165,18 @@ void socialvis_cmp_texto(int qual, const SvCmp *c, char *dst, size_t tam, int *o
 const char *socialvis_cmp_rotulo(int qual);
 
 typedef struct {
+  char chave[88], nome[96];
+  int  nivel, vistos, total;
+  long long quando;
+} SvConquista;
+
+typedef struct {
+  char pessoaId[96], pessoaNome[64], pessoaAvatar[256], imdb[24], midia[8], texto[512];
+  int  nota10, tags, spoiler;
+  long long atualizado;
+} SvResenha;
+
+typedef struct {
   SvAmigo a;
   int estado;          // SV_PERFIL_*; refreshing keeps the cached first frame
   int compartilha;     // -1 unknown, 0 private, 1 shared with this viewer
@@ -179,6 +191,11 @@ typedef struct {
   SvEvento gostou[SV_FILA_MAX];
   SvEnviada mandou[SV_FILA_MAX];
   SvCmp cmp[SV_CMP_N];
+  int  nConquistas;
+  SvConquista conquistas[6];
+  int  nResenhas;
+  SvResenha resenhas[6];
+  char generosComum[96];
 } SvPerfil;
 
 // Por quadro. Barato (ver o topo).
@@ -249,6 +266,12 @@ const char *socialvis_fonte_nome(int fonte);
 //   grupo de dia do feed: 0 Agora, 1 Hoje, 2 Ontem, 3 data, 4 Recentes (sem
 //   hora); `rot` recebe o rotulo traduzido.
 int  socialvis_dia(const SvEvento *ev, char *rot, size_t tam);
+// Nome curto seguro para UTF-8: > 15 codepoints trunca em 10 + "..." (\xe2\x80\xa6).
+void socialvis_nome_curto(const char *nome, char *dst, size_t tam);
+// Rotulo traduzido de um bit da mascara de tags de reacao/resenha (0..14).
+const char *socialvis_tag_nome(int bit);
+// Nota 1..10 formatada como "★ 4,5 / 5" respeitando separador decimal do idioma.
+void socialvis_nota_texto(int nota10, char *dst, size_t tam);
 
 // O CAMINHO DO socialsrv: substitui o feed inteiro de uma vez (ver o topo).
 // Hoje so os testes chamam; o socialsrv pode chamar daqui ou de svDoServidor.

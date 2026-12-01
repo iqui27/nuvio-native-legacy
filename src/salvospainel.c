@@ -47,6 +47,7 @@
 #include "botoes.h"
 #include "socialvis.h"
 #include "juntos.h"
+#include "juntosui.h"
 #include "svdesenho.h"
 #include "recresp.h"
 #include "reacao.h"
@@ -308,7 +309,7 @@ enum { SPS_CONSENT_NAO = 0, SPS_CONSENT_SIM, SPS_REC, SPS_SUG,
        // lista. Agora os pedidos abrem a aba, cada um com Aceitar e Recusar.
        SPS_PEDIDO,
        // "Ver mais pessoas": abre as sugestoes cortadas (amigoslista.h).
-       SPS_MAIS, SPS_JUNTOS, SPS_JUNTOS_X };
+       SPS_MAIS, SPS_JUNTOS, SPS_JUNTOS_X, SPS_JUNTOS_CODIGO, SPS_GRUPO_ESCOLHER };
 // A API do alcance e do nome so existe no socialsrv (branch agente/socialsrv).
 // Ate o merge as linhas ficam desligadas; NV_SOCIAL_V2_UI liga so a tela (o
 // teste de captura o usa com a API de mentira).
@@ -318,7 +319,7 @@ enum { SPS_CONSENT_NAO = 0, SPS_CONSENT_SIM, SPS_REC, SPS_SUG,
 #define SP_V2 0
 #endif
 typedef struct { unsigned char tipo; short idx; } SPSocial;
-#define SP_SOCIAL_MAX (REC_MAX + REC_SUGESTOES_MAX + REC_CONTATOS_MAX + REC_PEDIDOS_MAX + 8)
+#define SP_SOCIAL_MAX (REC_MAX + REC_SUGESTOES_MAX + REC_CONTATOS_MAX + REC_PEDIDOS_MAX + 16)
 static SPSocial social[SP_SOCIAL_MAX];
 static int nSocial;
 static RecSugestao sugs[REC_SUGESTOES_MAX];
@@ -396,6 +397,7 @@ static int agIdx[SPAG_MAX];
 static int nAg;
 static int agVer = -1;
 static int temPedidoAgenda;
+static int temPedidoGrupo;
 // Cabecalho de DATA antes da primeira linha de cada dia (como a tela Agenda):
 // altura do cabecalho que precede a linha `i`, 0 quando o dia nao muda.
 static float agAntes(int i);
@@ -583,6 +585,11 @@ int spainel_pediu_perfil(char *id, size_t tam) {
 int spainel_pediu_agenda(void) {
   if (!temPedidoAgenda) return 0;
   temPedidoAgenda = 0;
+  return 1;
+}
+int spainel_pediu_grupo(void) {
+  if (!temPedidoGrupo) return 0;
+  temPedidoGrupo = 0;
   return 1;
 }
 int spainel_visivel(void) { return aberto || entrada > 0.002f; }
@@ -1145,12 +1152,15 @@ static int perguntandoAlcance(void) {
 }
 
 static int bannerVisto;
+static int juntosDispVisto = -1;
 static int spsConta(int t) { return t == SPS_IDENT || t == SPS_SIMKL || t == SPS_LETTERBOXD; }
 static float socialAlt(int i) {
   if (i < 0 || i >= nSocial) return 0.0f;
   switch (social[i].tipo) {
     case SPS_JUNTOS: return 142;
     case SPS_JUNTOS_X: return NV_CTRL_H;
+    case SPS_JUNTOS_CODIGO: return SPS_H_ACAO;
+    case SPS_GRUPO_ESCOLHER: return SPS_H_ACAO;
     case SPS_REC:       return SPI_H;
     case SPS_SUG:       return SPS_H_SUG;
     case SPS_PEDIDO:    return SPS_H_SUG;
@@ -1254,6 +1264,7 @@ static void reconstruirSocial(void) {
   if (!temAbas()) return;
   consentEstado = recomenda_aparecer();
   bannerVisto = juntos_banner();
+  juntosDispVisto = juntos_disponivel();
   if (bannerVisto) {
     social[nSocial++].tipo = SPS_JUNTOS;
     social[nSocial++].tipo = SPS_JUNTOS_X;
@@ -1345,6 +1356,12 @@ static void reconstruirSocial(void) {
   // UM BOTAO SO para gente nova: busca por nome/@apelido e codigo de amigo.
   if (nSocial < SP_SOCIAL_MAX) {
     social[nSocial].tipo = SPS_ENCONTRAR; social[nSocial].idx = 0; nSocial++;
+  }
+  if (juntosDispVisto && nSocial < SP_SOCIAL_MAX) {
+    social[nSocial].tipo = SPS_JUNTOS_CODIGO; social[nSocial].idx = 0; nSocial++;
+  }
+  if (juntosDispVisto && nSocial < SP_SOCIAL_MAX) {
+    social[nSocial].tipo = SPS_GRUPO_ESCOLHER; social[nSocial].idx = 0; nSocial++;
   }
   for (i = 0; i < nRecs && nSocial < SP_SOCIAL_MAX; i++) {
     social[nSocial].tipo = SPS_REC; social[nSocial].idx = (short)i; nSocial++;
@@ -2195,6 +2212,19 @@ static void okSocial(void) {
         // Como a tela de amigos: o painel FICA aberto atras da modal.
         pessoas_abrir();
         return;
+      case SPS_JUNTOS_CODIGO:
+        spainel_fechar();
+        if (juntos_ativo()) {
+          if (juntos_no_player()) juntosui_sala_abriu();
+          else juntos_reentrar();
+        } else {
+          juntosui_abrir_codigo();
+        }
+        return;
+      case SPS_GRUPO_ESCOLHER:
+        spainel_fechar();
+        temPedidoGrupo = 1;
+        return;
       case SPS_AMIGO:
         // O PERFIL DO AMIGO (amigoperfil.h). app.c abre e o painel fecha.
         if (social[foco].idx >= 0 && social[foco].idx < nCtts) {
@@ -2603,7 +2633,9 @@ void spainel_atualizar(float dt, Uint32 agora) {
   // reconstruir, a lista continuaria a do instante da abertura. Ver listaVelha:
   // a pergunta por quadro sao duas revisoes, e nao um retrato do catalogo.
   if (aberto && listaVelha()) reconstruir();
-  if (aberto && aba == SP_ABA_SOCIAL && bannerVisto != juntos_banner()) reconstruirSocial();
+  if (aberto && aba == SP_ABA_SOCIAL &&
+      (bannerVisto != juntos_banner() || juntosDispVisto != juntos_disponivel()))
+    reconstruirSocial();
   // O teclado de nome de categoria e o que ele devolveu.
   if (tecladoPara) { teclado_atualizar(dt, agora); tecladoResultado(); }
   // "Mover para categoria" no menu do cartaz: a escolha abre aqui, por cima
@@ -5337,6 +5369,12 @@ static void desenharPainel(Uint32 agora) {
           case SPS_ADICIONAR:
             desenhaPorta(i, x, y, alt, a);
             break;
+          case SPS_JUNTOS_CODIGO:
+            desenhaBotaoLinha(i, x, y, alt, a, i18n("Entrar com código"), NULL, "aj_users", 0);
+            break;
+          case SPS_GRUPO_ESCOLHER:
+            desenhaBotaoLinha(i, x, y, alt, a, i18n("Escolher em grupo"), NULL, "aj_users", 0);
+            break;
           case SPS_MAIS:
             desenhaBotaoLinha(i, x, y, alt, a, "Ver mais pessoas", NULL, NULL, 0);
             break;
@@ -5451,6 +5489,8 @@ const char *spainel_foco_social(void) {
   switch (social[foco].tipo) {
     case SPS_PEDIDO: return "pedido";
     case SPS_ENCONTRAR: return "encontrar";
+    case SPS_JUNTOS_CODIGO: return "juntos_codigo";
+    case SPS_GRUPO_ESCOLHER: return "grupo_escolher";
     case SPS_ADICIONAR: return "adicionar";
     case SPS_NOME: return "previa";
     case SPS_ALCANCE: return "alcance";

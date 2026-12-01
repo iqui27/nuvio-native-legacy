@@ -214,7 +214,7 @@ int main(void) {
   assert(strstr(linha, "\"Um \"\"Sonho\"\", de Liberdade\",1994,tt0111161,278,2026-"));
   assert(strstr(linha, ",9,true,ending\n"));
 
-  // 12. Cofre: ligar marca tudo; confirmar limpa; editar marca de novo.
+  // 12. Cofre: ligar marca tudo; confirmar limpa e grava em disco; editar marca de novo.
   diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
   assert(diario_nuvem_estado(1) == DIARIO_NUVEM_SIM);
   n = diario_nuvem_pendentes(1);
@@ -222,10 +222,27 @@ int main(void) {
   { DiarioEntrada lote[200]; int k = diario_nuvem_lote(1, lote, 200);
     diario_nuvem_confirmar(1, lote, k); }
   assert(diario_nuvem_pendentes(1) == 0);
+  // Sem editar mais nada: confirmar deve ter sujado a loja para gravar F_NUVEM limpa.
+  diario_esquecer();
+  assert(diario_nuvem_estado(1) == DIARIO_NUVEM_SIM && diario_nuvem_pendentes(1) == 0);
   assert(diario_definir_nota(1, "tt0001", 0, 0, 0, 4));
   assert(diario_nuvem_pendentes(1) == 1);
   diario_esquecer();
   assert(diario_nuvem_estado(1) == DIARIO_NUVEM_SIM && diario_nuvem_pendentes(1) == 1);
+  { DiarioEntrada lote[200]; int k = diario_nuvem_lote(1, lote, 200);
+    assert(k == 1);
+    diario_nuvem_confirmar(1, lote, k); }
+  assert(diario_nuvem_pendentes(1) == 0);
+
+  // Restore da nuvem nao liga F_NUVEM (nem em entradas de rever recalculadas).
+  { DiarioEntrada rest[2];
+    rest[0] = ent("tt8001", 'p', T0 - 50000);
+    rest[1] = ent("tt8001", 'p', T0 - 10000);
+    assert(diario_adicionar_lote_nuvem(1, rest, 2, diario_dono_geracao()) == 2);
+    assert(diario_nuvem_pendentes(1) == 0);
+    assert(diario_por_titulo(1, "tt8001", v, 16) == 2 && (v[1].flags & DIARIO_F_REVER));
+    diario_esquecer();
+    assert(diario_nuvem_pendentes(1) == 0); }
 
   // 13. Teto.
   perfilAtivo = 3;
@@ -269,8 +286,21 @@ int main(void) {
     n1 = diario_n(0); assert(n1 == 1);
     diario_gravar_agora();
     diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    assert(diario_trakt_cursor(1, 123456, diario_dono_geracao()));
+    { char cn[64], *cb;
+      snprintf(cn, sizeof cn, "diario-trakt-%08x-p1.txt", diario_dono_hash());
+      cb = dados_ler(cn);
+      assert(cb && atoll(cb) == 123456);
+      free(cb); }
     diario_dono("conta-b");
     assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO_PERGUNTADO);
+    // Recusa local nao arma consentPendente.
+    diario_nuvem_definir_local(1, DIARIO_NUVEM_NAO);
+    assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO && !diario_nuvem_consent_pendente(1));
+    diario_esquecer();
+    assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO && !diario_nuvem_consent_pendente(1));
+    // Definicao explicita arma consentPendente.
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
     diario_nuvem_definir(1, DIARIO_NUVEM_NAO);
     diario_esquecer();
     assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO);
@@ -278,6 +308,64 @@ int main(void) {
     assert(diario_n(0) == 0);
     diario_dono("conta-a");
     assert(diario_n(0) == n1);
+    diario_dono(""); }
+
+  // 17. Origem Simkl, cursor Simkl, tombstones (diario-del-*), apagar_nuvem e merge por campo.
+  assert(diario_regra_confianca(DIARIO_ORIG_SIMKL) == 4);
+  { DiarioEntrada del[8], lot[4];
+    char dn[64], *db;
+    diario_dono("sync-core");
+    unsigned gen = diario_dono_geracao();
+    assert(diario_simkl_cursor(1, 987654, gen));
+    assert(!diario_simkl_cursor(1, 111111, gen - 1));
+    snprintf(dn, sizeof dn, "diario-simkl-%08x-p1.txt", diario_dono_hash());
+    db = dados_ler(dn);
+    assert(db && atoll(db) == 987654);
+    free(db);
+
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
+    DiarioEntrada e1 = ent("tt5010", 'p', T0 - 2000);
+    e1.nota10 = 8; e1.tags = 3; e1.cor = 0x112233; e1.seg = 120; e1.durSeg = 6000; e1.dormiuSeg = 900; e1.tmdb = 555;
+    assert(diario_adicionar(1, &e1) == 1);
+    DiarioEntrada e2 = ent("tt5011", 's', T0 - 1000);
+    assert(diario_adicionar(1, &e2) == 1);
+    assert(diario_nuvem_lote(1, lot, 4) == 2);
+    diario_nuvem_confirmar(1, lot, 2);
+    assert(diario_nuvem_pendentes(1) == 0);
+
+    // Apagar localmente com cofre ligado cria tombstone persistido em diario-del-* e conta como pendente.
+    assert(diario_apagar(1, "tt5011", 0, 0, T0 - 1000) == 1);
+    assert(diario_nuvem_pendentes(1) == 1);
+    assert(diario_nuvem_apagados(1, del, 8) == 1 && !strcmp(del[0].id, "tt5011"));
+    snprintf(dn, sizeof dn, "diario-del-%08x-p1.txt", diario_dono_hash());
+    diario_esquecer();
+    assert(diario_nuvem_apagados(1, del, 8) == 1 && !strcmp(del[0].id, "tt5011"));
+    diario_nuvem_confirmar_apagados(1, del, 1);
+    assert(diario_nuvem_apagados(1, del, 8) == 0 && diario_nuvem_pendentes(1) == 0);
+    // Verificar arquivo vazio apos confirmar.
+    db = dados_ler(dn); assert(!db || !db[0]); free(db);
+
+    // Re-adicionar anula tombstone pendente; apagar_nuvem remove sem enfileirar tombstone nem aceitar gen velha.
+    assert(diario_adicionar(1, &e2) == 1);
+    assert(diario_nuvem_lote(1, lot, 4) == 1);
+    diario_nuvem_confirmar(1, lot, 1);
+    assert(diario_apagar_nuvem(1, "tt5011", 0, 0, T0 - 1000, gen - 1) == 0);
+    assert(diario_apagar_nuvem(1, "tt5011", 0, 0, T0 - 1000, gen) == 1);
+    assert(diario_nuvem_pendentes(1) == 0 && diario_nuvem_apagados(1, del, 8) == 0);
+
+    // Merge por campo via nuvem: zeros nao apagam campos preenchidos nem marcam F_NUVEM.
+    DiarioEntrada rem = ent("tt5010", 's', T0 - 2000);
+    rem.nota10 = 0; rem.tags = 0; rem.cor = 0; rem.seg = 0; rem.durSeg = 0; rem.dormiuSeg = 0; rem.tmdb = 0;
+    assert(diario_adicionar_lote_nuvem(1, &rem, 1, gen) == 0);
+    assert(diario_por_titulo(1, "tt5010", v, 16) == 1);
+    assert(v[0].nota10 == 8 && v[0].tags == 3 && v[0].cor == 0x112233 && v[0].seg == 120 && v[0].tmdb == 555);
+    assert(diario_nuvem_pendentes(1) == 0);
+    // Campo nao-zero da nuvem atualiza sem marcar F_NUVEM.
+    rem.origem = 'p'; rem.nota10 = 9;
+    assert(diario_adicionar_lote_nuvem(1, &rem, 1, gen) == 0);
+    assert(diario_por_titulo(1, "tt5010", v, 16) == 1 && v[0].nota10 == 9 && v[0].origem == 'p');
+    assert(diario_nuvem_pendentes(1) == 0);
     diario_dono(""); }
 
   // 15. Nomes: compartilhados, sobrevivem ao arquivo, TAB nao quebra a linha.

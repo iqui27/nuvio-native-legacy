@@ -2,6 +2,7 @@
 #include "juntos.h"
 #include "nv_ticks.h"
 #include "atividade.h"
+#include "diario.h"
 #include "discordws.h"
 #include "idioma.h"
 #include "ilha.h"
@@ -33,6 +34,8 @@
 #define PLAT "wgt"
 #elif defined(__APPLE__)
 #define PLAT "mac"
+#elif defined(_WIN32)
+#define PLAT "windows"
 #elif defined(NV_LINUX_DESKTOP)
 #define PLAT "linux"
 #else
@@ -43,7 +46,7 @@
 #define CONVITES_MS      20000u   // fora do player (plano 7.2)
 #define CONVITES_PLR_MS  60000u   // dentro do player
 #define CONVITES_ESPERA  15000u   // o app assenta antes da primeira consulta
-#define FONTE_ESPERA_MS  8000u    // sem a mesma fonte, a mais parecida depois disto
+#define FONTE_ESPERA_MS  JUNTOS_FONTE_ESPERA_MS    // sem a mesma fonte, a mais parecida depois disto
 #define RECONECTA_MAX_MS 30000u
 #define RECONECTA_TETO   60000u   // depois de 60 s fora, a sala ja seguiu: sai
 
@@ -148,7 +151,7 @@ static int pedindoBilhete;
 // anfitriao preparado
 static struct {
   char imdb[24], ep[24], titulo[160], poster[512];
-  int t, e, soAnf, n, enviados;   // enviados: already in the POST /v1/sala body
+  int t, e, soAnf, espera, n, enviados;   // enviados: already in the POST /v1/sala body
   char conv[JUNTOS_CONVIDADOS_MAX][96];
 } prep;
 // abrir o titulo (convidado / proximo episodio)
@@ -157,8 +160,9 @@ static char abrirImdb[24], abrirTitulo[160], abrirPoster[512];
 static int abrirT, abrirE;
 static JsImpressao impSala;
 static JsVeredito veredito;
-static int fonteEscolhida = -1, salaDurConferida, fonteVista = -1;
-static int fonteSolicitada;
+static int fonteEscolhida = -1, salaDurConferida, fonteVista = -1, pediuTrocarFonte;
+static int avisoFontes[32], nAvisoFontes;
+static int fonteSolicitada, semFonte;
 // convites
 static Uint32 iniciouEm, proxConvites;
 static int buscandoConvites;
@@ -194,6 +198,8 @@ int juntos_aguarda_fonte(void) {
 void juntos_fonte_escolhida(void) {
   if (!juntos_no_player()) return;
   fonteSolicitada = 1;
+  semFonte = 0;
+  escolhendo = 0;
   if (temMotor) {
     jsm_estado_app(&motor, "carregando", 0);
     for (int i = 0; i < motor.sala.n; i++) if (!strcmp(motor.sala.m[i].id, motor.eu)) {
@@ -287,8 +293,11 @@ static void zerar(void) {
   salaId[0] = codigo[0] = bilhete[0] = tituloSala[0] = urlCelular[0] = 0;
   pedindoBilhete = 0;
   fonteSolicitada = 0;
+  semFonte = 0;
   foraDoPlayer = 0;
   escolhendo = 0; abrirPedido = 0; fonteEscolhida = -1; salaDurConferida = 0; fonteVista = -1;
+  pediuTrocarFonte = 0; nAvisoFontes = 0;
+  veredito = JSF_NENHUMA;
   memset(&prep, 0, sizeof prep);
   juntosui_sala_fechou();
 }
@@ -390,9 +399,10 @@ void juntos_preparar(const char *imdb, int t, int e, const char *titulo, const c
   else snprintf(prep.ep, sizeof prep.ep, "%s", prep.imdb);
   snprintf(prep.titulo, sizeof prep.titulo, "%s", titulo ? titulo : "");
   snprintf(prep.poster, sizeof prep.poster, "%s", poster ? poster : "");
-  prep.t = t; prep.e = e; prep.soAnf = soAnf;
+  prep.t = t; prep.e = e; prep.soAnf = soAnf; prep.espera = 20;
   for (i = 0; i < n && i < JUNTOS_CONVIDADOS_MAX; i++) snprintf(prep.conv[prep.n++], sizeof prep.conv[0], "%s", conv[i]);
   fonteSolicitada = 0;
+  semFonte = 0;
   fase = JF_PREPARADO;
   snprintf(abrirImdb, sizeof abrirImdb, "%s", prep.imdb);
   snprintf(abrirTitulo, sizeof abrirTitulo, "%s", prep.titulo);
@@ -500,6 +510,16 @@ int juntos_encerrar(void) {
 }
 int juntos_controle_anfitriao(int so) { return temMotor ? jsm_controle(&motor, so) : -1; }
 
+int juntos_definir_espera(int seg) {
+  if (seg != 10 && seg != 20 && seg != 60) return -1;
+  if (!temMotor || !jsm_sou_anfitriao(&motor)) return 0;
+  prep.espera = seg;
+  motor.sala.espera = seg;
+  return (motor.temSala && motor.conectado) ? jsm_espera(&motor, seg) : 0;
+}
+
+int juntos_pedir_pausa(void) { return temMotor ? jsm_pedir_pausa(&motor) : -1; }
+
 void juntos_pedir_celular(void) {
   urlCelular[0] = 0;
   // Perfil infantil: chat livre desligado (o responsavel liga em outro lugar).
@@ -567,8 +587,11 @@ static void pedirAbrir(const char *ep, const char *titulo, const char *poster) {
   snprintf(abrirPoster, sizeof abrirPoster, "%s", poster ? poster : "");
   abrirPedido = 1;
   fonteSolicitada = 0;
+  semFonte = 0;
   escolhendo = 1;
+  veredito = JSF_NENHUMA;
   fonteEscolhida = fonteVista = -1;
+  pediuTrocarFonte = 0; nAvisoFontes = 0;
   salaDurConferida = 0;
 }
 
@@ -672,7 +695,6 @@ static void eventos(void) {
         // A different movie can also have episode 0/0: compare room identity,
         // already checked by the motor, rather than just season/episode.
         pedirAbrir(e.txt, tituloSala, motor.sala.poster);
-        escolhendo = 0;
         break;
       }
       case JSV_ACEITO:
@@ -727,6 +749,11 @@ static void websocket(Uint32 agora) {
   while ((m = dws_receber(ws))) {
     jsm_receber(&motor, m, agoraLocal());
     free(m);
+  }
+  if (motor.temSala && prep.espera && prep.espera != 20 && jsm_sou_anfitriao(&motor) &&
+      motor.sala.espera != prep.espera) {
+    jsm_espera(&motor, prep.espera);
+    prep.espera = 0;
   }
   if (dws_estado(ws) == DWS_CAIU) {
     int cod = dws_codigo_fechamento(ws);
@@ -804,6 +831,8 @@ void juntos_passo(Uint32 agora) {
   if (video_pronto() && stream_atual() != fonteVista) {
     fonteVista = stream_atual();
     fonteEscolhida = fonteVista;
+    semFonte = 0;
+    pediuTrocarFonte = 0;
     salaDurConferida = 0;
   }
   // Duracao conferida depois do load: a fonte do convidado pode ser outra versao.
@@ -811,13 +840,30 @@ void juntos_passo(Uint32 agora) {
     int pal = 0;
     JsVeredito v = jsf_duracao(veredito, impSala.durMs, video_duracao(), &pal);
     salaDurConferida = 1;
-    if (v != veredito) { veredito = v; jsm_fonte(&motor, jsf_nome(v)); juntosui_fonte_diferente(v, pal); }
+    if (v != veredito && v == JSF_NENHUMA && impSala.durMs > 0) {
+      if (nAvisoFontes < (int)(sizeof avisoFontes / sizeof avisoFontes[0]))
+        avisoFontes[nAvisoFontes++] = fonteEscolhida;
+      pediuTrocarFonte = 1;
+      veredito = v;
+      jsm_fonte(&motor, jsf_nome(v));
+      juntosui_fonte_diferente(v, 1);
+    } else if (v != veredito) {
+      veredito = v;
+      jsm_fonte(&motor, jsf_nome(v));
+      juntosui_fonte_diferente(v, pal);
+    }
   }
   if (salaFalhou) {
     jsm_estado_app(&motor, "erro", 0);
     if (!motor.temSala && motor.sala.n) {
       motor.sala.m[0].pct = 0;
       snprintf(motor.sala.m[0].st, sizeof motor.sala.m[0].st, "erro");
+    }
+  } else if (semFonte) {
+    jsm_estado_app(&motor, "semfonte", 0);
+    if (!motor.temSala && motor.sala.n) {
+      motor.sala.m[0].pct = 0;
+      snprintf(motor.sala.m[0].st, sizeof motor.sala.m[0].st, "semfonte");
     }
   } else if (!player_aberto() || juntos_aguarda_fonte()) jsm_estado_app(&motor, "procurando", 0);
   else if (player_aberto()) {
@@ -872,7 +918,14 @@ int juntos_escolher_fonte(const Stream *lista, int n, Uint32 agora, Uint32 desde
   escolhendo = 0;
   veredito = v;
   fonteEscolhida = i;
-  if (i < 0) { jsm_estado_app(&motor, "semfonte", 0); juntosui_fonte_diferente(JSF_NENHUMA, 0); return -1; }
+  if (i < 0) {
+    semFonte = 1;
+    fonteSolicitada = 1;
+    fonteVista = video_pronto() ? stream_atual() : -1;
+    jsm_estado_app(&motor, "semfonte", 0);
+    juntosui_fonte_diferente(JSF_NENHUMA, 0);
+    return -1;
+  }
   jsm_estado_app(&motor, "carregando", 0);
   jsm_fonte(&motor, jsf_nome(v));
   printf("[juntos] fonte da sala: %s (indice %d)\n", jsf_nome(v), i);
@@ -887,10 +940,51 @@ void juntos_preferir_reserva(void) {
   excluded = malloc((size_t)n);
   if (!excluded) return;
   for (int i = 0; i < n; i++) excluded[i] = (unsigned char)stream_automatico_excluida(i);
+  for (int j = 0; j < nAvisoFontes; j++)
+    if (avisoFontes[j] >= 0 && avisoFontes[j] < n) excluded[avisoFontes[j]] = 1;
   jsf_casar(&impSala, base, n, excluded, &best);
   free(excluded);
   stream_preferir(best);
   salaDurConferida = 0;
+}
+
+int juntos_pediu_trocar_fonte(void) {
+  int p = pediuTrocarFonte && juntos_no_player();
+  pediuTrocarFonte = 0;
+  if (p) juntos_preferir_reserva();
+  return p;
+}
+
+void juntos_marcar_sem_fonte(void) {
+  if (!juntos_no_player()) return;
+  semFonte = 1;
+  escolhendo = 0;
+  fonteSolicitada = 1;
+  fonteVista = video_pronto() ? stream_atual() : -1;
+  if (temMotor) {
+    jsm_estado_app(&motor, "semfonte", 0);
+    for (int i = 0; i < motor.sala.n; i++) if (!strcmp(motor.sala.m[i].id, motor.eu)) {
+      snprintf(motor.sala.m[i].st, sizeof motor.sala.m[i].st, "semfonte");
+      motor.sala.m[i].pct = 0;
+    }
+  }
+  juntosui_fonte_diferente(JSF_NENHUMA, 0);
+}
+
+void juntos_cancelar_preparo(void) {
+  if (fase != JF_PREPARADO && !(fase == JF_CRIANDO && !salaId[0])) return;
+  printf("[juntos] preparo cancelado pelo anfitriao\n");
+  zerar();
+}
+
+void juntos_registrar_diario(void) {
+  char imdb[24];
+  int t = 0, e = 0;
+  if (!juntos_ativo() || !temMotor || !motor.temSala || !motor.sala.ep[0]) return;
+  if (maxMembros < 2 && motor.sala.n < 2) return;
+  separarEpJ(motor.sala.ep, imdb, sizeof imdb, &t, &e);
+  if (!imdb[0]) return;
+  diario_definir_flags(0, imdb, t, e, 0, DIARIO_F_JUNTOS, 0);
 }
 
 // ---- player.c -------------------------------------------------------------------------------
@@ -899,7 +993,7 @@ static void travado(void) {
   int i;
   char t[200];
   for (i = 0; i < motor.sala.n; i++) if (motor.sala.m[i].anf) a = &motor.sala.m[i];
-  snprintf(t, sizeof t, i18n("Só %s controla nesta sessão"), a ? a->nome : "");
+  snprintf(t, sizeof t, i18n("Só %s controla nesta sala"), a ? a->nome : "");
   player_toast_ex(t, 3500, "aj_users", 1);
 }
 
@@ -926,6 +1020,8 @@ int juntos_ao_buscar(double seg) {
 
 int juntos_ao_proximo(const char *alvo) {
   if (!juntos_no_player() || !temMotor || !motor.temSala) return 0;
+  if (!alvo || !*alvo) { travado(); return 1; }
+  if (!strcmp(motor.sala.ep, alvo)) return 1;
   if (jsm_cmd(&motor, "proximo", -1, alvo, agoraLocal()) == 0) travado();
   return 1;   // Wait for the authoritative room update, including after send failure.
 }
@@ -945,6 +1041,8 @@ void juntos_escolher_titulo(const char *imdb, int t, int e, const char *titulo, 
 void juntos_retomar_player(int escolherFonte) {
   foraDoPlayer = 0;
   escolhendo = escolherFonte;
+  pediuTrocarFonte = 0;
+  nAvisoFontes = 0;
 }
 
 int juntos_reentrar(void) {
@@ -967,4 +1065,14 @@ int juntos_ao_voltar(void) {
   return 0;
 }
 
-void juntos_acao(const char *chave, int botao) { juntosui_acao(chave, botao); }
+void juntos_acao(const char *chave, int botao) {
+  if (!chave) return;
+  if (!strcmp(chave, "juntos:pedir-pausa")) {
+    if (botao == 1 && juntos_sou_anfitriao() && temMotor && motor.temSala &&
+        motor.sala.rel.estado != JSE_PAUSADO) {
+      jsm_cmd(&motor, "pausa", -1, NULL, agoraLocal());
+    }
+    return;
+  }
+  juntosui_acao(chave, botao);
+}

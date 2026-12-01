@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <unistd.h>
 static void import_free(void *p);
 static unsigned import_owner(void);
 #define free import_free
@@ -14,6 +15,8 @@ static unsigned import_owner(void);
 #undef free
 static int switchAt, requests, cursorWrites;
 static int switchAfterParse, parsed, switchAfterCheck, checks;
+static int traktAtivoMock, failUrlMode, pageMode;
+static char lastCursorFile[64], mockReadOldCursor;
 
 static void import_free(void *p) {
   if (switchAfterParse && ++parsed == switchAfterParse) diario_dono("account-b");
@@ -26,9 +29,19 @@ static unsigned import_owner(void) {
 }
 
 int perfis_ativo(void) { return 1; }
-char *dados_ler(const char *n) { (void)n; return NULL; }
-int dados_gravar(const char *n, const char *c) { (void)c; if (strstr(n, "diario-trakt-")) cursorWrites++; return 1; }
-int trakt_ativo(void) { return 0; }
+char *dados_ler(const char *n) {
+  if (mockReadOldCursor && !strcmp(n, "diario-trakt-p1.txt")) return strdup("1790005555\n");
+  return NULL;
+}
+int dados_gravar(const char *n, const char *c) {
+  (void)c;
+  if (strstr(n, "diario-trakt-")) {
+    cursorWrites++;
+    snprintf(lastCursorFile, sizeof lastCursorFile, "%s", n);
+  }
+  return 1;
+}
+int trakt_ativo(void) { return traktAtivoMock; }
 int trakt_cabecalhos(const char **c, char *a, size_t na, char *k, size_t nk) { (void)c; (void)a; (void)na; (void)k; (void)nk; return 1; }
 char *rede_baixar_com(const char *u, int s, const char *const *c);
 // Dubles do farolsinal (issue 43): por padrao o Farol nao pede notas e o fio
@@ -62,6 +75,34 @@ static const char *SERIES =
 char *rede_baixar_com(const char *u, int s, const char *const *c) {
   (void)s; (void)c;
   if (++requests == switchAt) diario_dono("account-b");
+  if (failUrlMode == 1) return NULL;
+  if (failUrlMode == 2 && strstr(u, "watched/movies")) return NULL;
+  if (failUrlMode == 3 && strstr(u, "page=2")) return NULL;
+  if (pageMode && strstr(u, "sync/history")) {
+    if (strstr(u, "page=1")) {
+      size_t cap = 16384;
+      char *buf = malloc(cap);
+      size_t pos = 0;
+      pos += (size_t)snprintf(buf + pos, cap - pos, "[");
+      for (int i = 0; i < 100; i++) {
+        if (i > 0) pos += (size_t)snprintf(buf + pos, cap - pos, ",");
+        if (i < 5) {
+          pos += (size_t)snprintf(buf + pos, cap - pos,
+            "{\"id\":%d,\"watched_at\":\"2026-10-05T20:%02d:00.000Z\",\"type\":\"movie\",\"movie\":{\"title\":\"NoId%d\",\"ids\":{\"trakt\":%d}}}",
+            i + 1, i % 60, i, i + 1);
+        } else {
+          pos += (size_t)snprintf(buf + pos, cap - pos,
+            "{\"id\":%d,\"watched_at\":\"2026-10-04T20:%02d:00.000Z\",\"type\":\"movie\",\"movie\":{\"title\":\"M%d\",\"ids\":{\"imdb\":\"tt800%04d\"}}}",
+            i + 1, i % 60, i, i);
+        }
+      }
+      snprintf(buf + pos, cap - pos, "]");
+      return buf;
+    }
+    if (strstr(u, "page=2")) {
+      return strdup("[{\"id\":200,\"watched_at\":\"2026-10-01T10:00:00.000Z\",\"type\":\"movie\",\"movie\":{\"title\":\"Page2\",\"ids\":{\"imdb\":\"tt9990001\"}}}]");
+    }
+  }
   return strdup(strstr(u, "ratings") ? NOTAS : strstr(u, "movies") ? FILMES : strstr(u, "shows") ? SERIES : HIST);
 }
 
@@ -148,6 +189,59 @@ int main(void) {
   fio(vt);
   switchAt = farolQuer = 0;
   assert(notasN == 0 && cursorWrites == 0);
+  // Nao grava cursor quando pedidos iniciais falham (c == NULL).
+  for (int fm = 1; fm <= 3; fm++) {
+    diario_dono(fm == 1 ? "fail-1" : fm == 2 ? "fail-2" : "fail-3");
+    requests = cursorWrites = 0;
+    atomic_store(&erroPendente, 0);
+    failUrlMode = fm;
+    pageMode = (fm == 3);
+    vt = calloc(1, sizeof *vt);
+    vt->perfil = 1; vt->dono = diario_dono_geracao();
+    fio(vt);
+    failUrlMode = pageMode = 0;
+    assert(cursorWrites == 0);
+    assert(atomic_load(&erroPendente) == 1);
+  }
+  // Paginacao continua quando pagina 1 tem 100 itens brutos e alguns sem IMDb (n == 95 < 100).
+  diario_dono("paginacao-bruta");
+  requests = cursorWrites = 0;
+  atomic_store(&erroPendente, 0);
+  lastCursorFile[0] = 0;
+  pageMode = 1;
+  vt = calloc(1, sizeof *vt);
+  vt->perfil = 1; vt->dono = diario_dono_geracao();
+  fio(vt);
+  pageMode = 0;
+  assert(diario_episodio(1, "tt9990001", 0, 0, NULL) == 1);
+  assert(cursorWrites == 1);
+  { char expected[64];
+    snprintf(expected, sizeof expected, "diario-trakt-%08x-p1.txt", diario_dono_hash());
+    assert(!strcmp(lastCursorFile, expected)); }
+  // Fallback de leitura do arquivo antigo de cursor.
+  mockReadOldCursor = 1;
+  assert(lerCursor(1, diario_dono_hash()) == 1790005555LL);
+  mockReadOldCursor = 0;
+  // diariotrakt_passo(): backoff de 5 min em erro vs 6h em sucesso, e reset de proxima[] ao trocar dono.
+  diario_dono("passo-a");
+  traktAtivoMock = 1;
+  arranque = (long long)time(NULL) - 100;
+  donoUlt = diario_dono_geracao();
+  memset(proxima, 0, sizeof proxima);
+  atomic_store(&erroPendente, 0);
+  failUrlMode = 1;
+  diariotrakt_passo();
+  for (int w = 0; w < 1000 && atomic_load(&vivo); w++) usleep(1000);
+  assert(proxima[1] > (long long)time(NULL) + 1000);
+  diariotrakt_passo(); // aplica erroPendente -> backoff de 5 min (ERRO_VOLTA_S)
+  assert(proxima[1] <= (long long)time(NULL) + ERRO_VOLTA_S + 2);
+  failUrlMode = 0;
+  // Troca de dono reseta proxima[] para permitir sincronizacao imediata da nova conta.
+  diario_dono("passo-b");
+  diariotrakt_passo();
+  for (int w = 0; w < 1000 && atomic_load(&vivo); w++) usleep(1000);
+  assert(proxima[1] >= (long long)time(NULL) + VOLTA_S - 5);
+  traktAtivoMock = 0;
   printf("diariotrakt: ok\n");
   return 0;
 }

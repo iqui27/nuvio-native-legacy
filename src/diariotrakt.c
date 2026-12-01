@@ -14,6 +14,7 @@
 #include <time.h>
 
 #define VOLTA_S       (6 * 3600)
+#define ERRO_VOLTA_S  (5 * 60)
 #define PAGINAS_MAX   20
 #define LOTE_TRAKT    4096
 
@@ -44,9 +45,9 @@ static void nomeDe(const char *o, const char *fo, const char *imdb) {
     diario_nome_definir(imdb, t, (int)js_num(o, fo, "year", 0), NULL);
 }
 
-int diariotrakt_ler_historico(const char *json, DiarioEntrada *v, int max, long long *maisNovo) {
+static int lerHistorico(const char *json, DiarioEntrada *v, int max, long long *maisNovo, int *brutos) {
   const char *p = json ? js_raiz_array(json) : NULL;
-  int n = 0;
+  int n = 0, raw = 0;
   if (maisNovo) *maisNovo = 0;
   for (; p && *p == '{' && n < max; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p), *o, *fo, *ep, *fe;
@@ -54,6 +55,7 @@ int diariotrakt_ler_historico(const char *json, DiarioEntrada *v, int max, long 
     int tmdb;
     DiarioEntrada *d = &v[n];
     if (!f) break;
+    raw++;
     memset(d, 0, sizeof *d);
     if (!js_texto(p, f, "watched_at", quando, sizeof quando)) continue;
     d->quando = js_ms_iso(quando) / 1000;
@@ -80,7 +82,12 @@ int diariotrakt_ler_historico(const char *json, DiarioEntrada *v, int max, long 
     if (maisNovo && d->quando > *maisNovo) *maisNovo = d->quando;
     n++;
   }
+  if (brutos) *brutos = raw;
   return n;
+}
+
+int diariotrakt_ler_historico(const char *json, DiarioEntrada *v, int max, long long *maisNovo) {
+  return lerHistorico(json, v, max, maisNovo, NULL);
 }
 
 int diariotrakt_ler_vistos(const char *json, int series, DiarioEntrada *v, int max) {
@@ -133,15 +140,24 @@ int diariotrakt_ler_vistos(const char *json, int series, DiarioEntrada *v, int m
 // ------------------------------------------------------------------ fio
 
 static _Atomic int vivo;
+static _Atomic int erroPendente, erroPerfil, forcarPendente;
+static _Atomic unsigned erroDono, forcarDono;
+static pthread_mutex_t passoTrava = PTHREAD_MUTEX_INITIALIZER;
 static long long proxima[CONTA_PERFIL_MAX + 1];
+static long long arranque;
+static unsigned donoUlt;
 
 typedef struct { int perfil; unsigned dono; long long cursor; } Volta;
 
-static long long lerCursor(int p) {
-  char n[40], *b;
+static long long lerCursor(int p, unsigned hash) {
+  char n[48], *b;
   long long c = 0;
-  snprintf(n, sizeof n, "diario-trakt-p%d.txt", p);
+  snprintf(n, sizeof n, "diario-trakt-%08x-p%d.txt", hash, p);
   b = dados_ler(n);
+  if (!b) {
+    snprintf(n, sizeof n, "diario-trakt-p%d.txt", p);
+    b = dados_ler(n);
+  }
   if (b) { c = atoll(b); free(b); }
   return c;
 }
@@ -152,16 +168,19 @@ static void *fio(void *u) {
   char aut[400], chave[160], url[320], inicio[40];
   DiarioEntrada *v = calloc(LOTE_TRAKT, sizeof *v);
   long long novo = vt->cursor;
-  int pag, n, total = 0;
-  if (!v || vt->dono != diario_dono_geracao() || !trakt_cabecalhos(cab, aut, sizeof aut, chave, sizeof chave)) goto fim;
+  int pag, n, total = 0, erroRede = 0, erroNotas = 0;
+  if (vt->dono != diario_dono_geracao()) goto fim;
+  if (!v || !trakt_cabecalhos(cab, aut, sizeof aut, chave, sizeof chave)) { erroRede = 1; goto fim; }
   // 1. Completude: so na primeira volta (sem cursor). Depois o historico basta.
   if (!vt->cursor) {
     char *c = rede_baixar_com("https://api.trakt.tv/sync/watched/movies", 30, cab);
     if (vt->dono != diario_dono_geracao()) { free(c); goto fim; }
-    if (c) { n = diariotrakt_ler_vistos(c, 0, v, LOTE_TRAKT); free(c); if (n > 0) total += diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono); }
+    if (!c) erroRede = 1;
+    else { n = diariotrakt_ler_vistos(c, 0, v, LOTE_TRAKT); free(c); if (n > 0) total += diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono); }
     c = rede_baixar_com("https://api.trakt.tv/sync/watched/shows", 45, cab);
     if (vt->dono != diario_dono_geracao()) { free(c); goto fim; }
-    if (c) { n = diariotrakt_ler_vistos(c, 1, v, LOTE_TRAKT); free(c); if (n > 0) total += diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono); }
+    if (!c) erroRede = 1;
+    else { n = diariotrakt_ler_vistos(c, 1, v, LOTE_TRAKT); free(c); if (n > 0) total += diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono); }
   }
   // 2/3. Historico: do 1 de janeiro (primeira volta) ou do cursor.
   { long long desde = vt->cursor;
@@ -178,16 +197,17 @@ static void *fio(void *u) {
     strftime(inicio, sizeof inicio, "%Y-%m-%dT%H%%3A%M%%3A%SZ", &tmv); }
   for (pag = 1; pag <= PAGINAS_MAX; pag++) {
     long long mais = 0;
+    int brutos = 0;
     char *c;
     snprintf(url, sizeof url, "https://api.trakt.tv/sync/history?start_at=%s&page=%d&limit=100", inicio, pag);
     c = rede_baixar_com(url, 30, cab);
     if (vt->dono != diario_dono_geracao()) { free(c); goto fim; }
-    if (!c) break;
-    n = diariotrakt_ler_historico(c, v, LOTE_TRAKT, &mais);
+    if (!c) { erroRede = 1; break; }
+    n = lerHistorico(c, v, LOTE_TRAKT, &mais, &brutos);
     free(c);
     if (n > 0) total += diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono);
     if (mais > novo) novo = mais;
-    if (n < 100) break;
+    if (brutos < 100) break;
   }
   // 4. Notas antigas: UMA leitura de /sync/ratings por conta, aqui no fio do
   // Trakt — nunca no da UI (issue 43, PLANO-GOSTO 1.3). A marca so grava
@@ -196,14 +216,22 @@ static void *fio(void *u) {
   if (farolsinal_trakt_quer()) {
     char *c = rede_baixar_com("https://api.trakt.tv/sync/ratings", 30, cab);
     if (vt->dono != diario_dono_geracao()) { free(c); goto fim; }
-    if (c) { farolsinal_trakt_notas(vt->perfil, c); free(c); }
+    if (!c) erroNotas = 1;
+    else { farolsinal_trakt_notas(vt->perfil, c); free(c); }
   }
   if (vt->dono != diario_dono_geracao()) goto fim;
-  if (novo > vt->cursor) diario_trakt_cursor(vt->perfil, novo, vt->dono);
-  else if (!vt->cursor) diario_trakt_cursor(vt->perfil, (long long)time(NULL) - 86400, vt->dono);
-  printf("[diariotrakt] perfil %d: %d novas\n", vt->perfil, total);
+  if (!erroRede) {
+    if (novo > vt->cursor) diario_trakt_cursor(vt->perfil, novo, vt->dono);
+    else if (!vt->cursor) diario_trakt_cursor(vt->perfil, (long long)time(NULL) - 86400, vt->dono);
+  }
+  printf("[diariotrakt] perfil %d: %d novas%s\n", vt->perfil, total, erroRede ? " (erro rede)" : "");
   fflush(stdout);
 fim:
+  if ((erroRede || erroNotas) && vt->dono == diario_dono_geracao()) {
+    atomic_store(&erroPerfil, vt->perfil);
+    atomic_store(&erroDono, vt->dono);
+    atomic_store(&erroPendente, 1);
+  }
   free(v);
   free(vt);
   atomic_store(&vivo, 0);
@@ -212,25 +240,67 @@ fim:
 
 void diariotrakt_passo(void) {
   long long agora;
-  int p, z = 0;
+  int p, z = 0, forcar = 0;
+  unsigned d = diario_dono_geracao();
   pthread_t t;
   Volta *vt;
-  static long long arranque;
-  if (!trakt_ativo() || atomic_load(&vivo)) return;
+  pthread_mutex_lock(&passoTrava);
+  if (d != donoUlt) {
+    donoUlt = d;
+    memset(proxima, 0, sizeof proxima);
+    atomic_store(&erroPendente, 0);
+    if (atomic_load(&forcarDono) != d) atomic_store(&forcarPendente, 0);
+  }
+  if (!trakt_ativo()) {
+    atomic_store(&forcarPendente, 0);
+    pthread_mutex_unlock(&passoTrava);
+    return;
+  }
+  if (atomic_load(&vivo)) {
+    pthread_mutex_unlock(&passoTrava);
+    return;
+  }
+  if (atomic_exchange(&erroPendente, 0)) {
+    int ep = atomic_load(&erroPerfil);
+    unsigned ed = atomic_load(&erroDono);
+    if (ed == d && ep >= 1 && ep <= CONTA_PERFIL_MAX)
+      proxima[ep] = (long long)time(NULL) + ERRO_VOLTA_S;
+  }
   p = perfis_ativo();
-  if (p < 1 || p > CONTA_PERFIL_MAX) return;
+  if (p < 1 || p > CONTA_PERFIL_MAX) { pthread_mutex_unlock(&passoTrava); return; }
   agora = (long long)time(NULL);
   // Nao disputa com a Home: a primeira volta so 90 s depois do arranque.
   if (!arranque) arranque = agora;
-  if (agora - arranque < 90) return;
-  if (agora < proxima[p]) return;
-  proxima[p] = agora + VOLTA_S;
+  forcar = atomic_exchange(&forcarPendente, 0);
+  if (!forcar && (agora - arranque < 90 || agora < proxima[p])) {
+    pthread_mutex_unlock(&passoTrava);
+    return;
+  }
   vt = calloc(1, sizeof *vt);
-  if (!vt) return;
+  if (!vt) { pthread_mutex_unlock(&passoTrava); return; }
   vt->perfil = p;
-  vt->dono = diario_dono_geracao();
-  vt->cursor = lerCursor(p);
-  if (!atomic_compare_exchange_strong(&vivo, &z, 1)) { free(vt); return; }
-  if (pthread_create(&t, NULL, fio, vt)) { atomic_store(&vivo, 0); free(vt); return; }
+  vt->dono = d;
+  vt->cursor = lerCursor(p, diario_dono_hash());
+  if (!atomic_compare_exchange_strong(&vivo, &z, 1)) {
+    free(vt);
+    pthread_mutex_unlock(&passoTrava);
+    return;
+  }
+  proxima[p] = agora + VOLTA_S;
+  pthread_mutex_unlock(&passoTrava);
+  if (pthread_create(&t, NULL, fio, vt)) {
+    pthread_mutex_lock(&passoTrava);
+    if (donoUlt == d) proxima[p] = agora + ERRO_VOLTA_S;
+    pthread_mutex_unlock(&passoTrava);
+    atomic_store(&vivo, 0);
+    free(vt);
+    return;
+  }
   pthread_detach(t);
+}
+
+void diariotrakt_forcar(void) {
+  atomic_store(&forcarDono, diario_dono_geracao());
+  atomic_store(&forcarPendente, 1);
+  diariotrakt_passo();
 }

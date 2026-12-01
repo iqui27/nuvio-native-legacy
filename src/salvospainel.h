@@ -71,6 +71,8 @@ const char *spainel_pediu_abrir(void);
 int spainel_pediu_perfil(char *id, size_t tam);
 // 1 uma vez quando a pessoa pediu a tela Agenda completa pela aba Agenda.
 int spainel_pediu_agenda(void);
+// 1 uma vez quando a pessoa pediu "Escolher em grupo" pela aba Amigos.
+int spainel_pediu_grupo(void);
 // Para os testes: abre direto numa aba (0 Salvos, 1 Atividade, 2 Amigos,
 // 3 Avisos), com o foco na primeira linha da lista.
 void spainel_ir_aba(int aba);

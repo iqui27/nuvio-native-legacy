@@ -281,6 +281,12 @@ int main(void) {
   quadro(home);
   CONFERE(!ponteiro_ativo(), "parado 5 s, dorme");
 
+  // --- esconder ao trocar de tela -----------------------------------------
+  mover(120, 120);
+  CONFERE(ponteiro_ativo(), "movimento acorda antes da troca de tela");
+  ponteiro_ocultar();
+  CONFERE(!ponteiro_ativo(), "ponteiro_ocultar esconde o cursor na troca");
+
   // --- conversao janela -> logico -----------------------------------------
   ponteiro_teste_janela(960, 540);
   mover(480, 270);

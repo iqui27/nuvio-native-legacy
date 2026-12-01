@@ -10,6 +10,7 @@
 #include "simkl.h"
 #include "dados.h"
 #include "idioma.h"
+#include "idiomacod.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -430,6 +431,36 @@ static int svPerfilDoServidor(const char *id, SvPerfil *p) {
       }
     }
     if (ra.nRecs > 0) { p->recsVistas = vistas; p->recsTotal = ra.nRecs; } }
+  p->nConquistas = 0;
+  for (i = 0; ra.compartilha && i < ra.nConquistas && i < 6; i++) {
+    SvConquista *c = &p->conquistas[p->nConquistas++];
+    snprintf(c->chave, sizeof c->chave, "%s", ra.conquistas[i].chave);
+    snprintf(c->nome, sizeof c->nome, "%s", ra.conquistas[i].nome);
+    c->nivel = ra.conquistas[i].nivel;
+    c->vistos = ra.conquistas[i].vistos;
+    c->total = ra.conquistas[i].total;
+    c->quando = ra.conquistas[i].quando;
+  }
+  p->nResenhas = 0;
+  for (i = 0; ra.compartilha && i < ra.nResenhas && i < 6; i++) {
+    SvResenha *rv = &p->resenhas[p->nResenhas++];
+    snprintf(rv->pessoaId, sizeof rv->pessoaId, "%s", ra.resenhas[i].pessoaId);
+    snprintf(rv->pessoaNome, sizeof rv->pessoaNome, "%s", ra.resenhas[i].pessoaNome);
+    snprintf(rv->pessoaAvatar, sizeof rv->pessoaAvatar, "%s", ra.resenhas[i].pessoaAvatar);
+    snprintf(rv->imdb, sizeof rv->imdb, "%s", ra.resenhas[i].imdb);
+    snprintf(rv->midia, sizeof rv->midia, "%s", ra.resenhas[i].midia);
+    snprintf(rv->texto, sizeof rv->texto, "%s", ra.resenhas[i].texto);
+    rv->nota10 = ra.resenhas[i].nota10;
+    rv->tags = ra.resenhas[i].tags;
+    rv->spoiler = ra.resenhas[i].spoiler;
+    rv->atualizado = ra.resenhas[i].atualizado;
+  }
+  p->generosComum[0] = 0;
+  if (ra.compartilha && ra.nGeneros == 1)
+    snprintf(p->generosComum, sizeof p->generosComum, "%s", ra.generos[0]);
+  else if (ra.compartilha && ra.nGeneros >= 2)
+    snprintf(p->generosComum, sizeof p->generosComum, "%s \xc2\xb7 %s",
+             ra.generos[0], ra.generos[1]);
   // Guarda o que veio, para a cadeia da linha do amigo (socialvis_ultima_enviada).
   socialvis_definir_perfil_extra(id, p);
   return 1;
@@ -802,6 +833,10 @@ int socialvis_perfil(const char *id, SvPerfil *p) {
   if (p->estado == SV_PERFIL_NEGADO || p->compartilha == 0) {
     p->a.agora = p->a.nTit = 0;
     p->nAssistindo = p->nGostou = 0;
+    p->nConquistas = p->nResenhas = 0;
+    p->generosComum[0] = 0;
+    memset(p->conquistas, 0, sizeof p->conquistas);
+    memset(p->resenhas, 0, sizeof p->resenhas);
     return 1;
   }
   if (p->estado == SV_PERFIL_NAO_ACHOU) {
@@ -1116,6 +1151,92 @@ const char *socialvis_fonte_nome(int fonte) {
     case SV_FONTE_LETTERBOXD: return "Letterboxd";
     default:                  return "Nuvio";
   }
+}
+
+static size_t utf8Passo(const char *p) {
+  unsigned char c = (unsigned char)*p;
+  size_t n = 1, i;
+  if (!c) return 0;
+  if (c < 0x80) return 1;
+  if ((c & 0xe0) == 0xc0) n = 2;
+  else if ((c & 0xf0) == 0xe0) n = 3;
+  else if ((c & 0xf8) == 0xf0) n = 4;
+  else return 1;
+  for (i = 1; i < n; i++)
+    if (((unsigned char)p[i] & 0xc0) != 0x80) return i;
+  return n;
+}
+
+void socialvis_nome_curto(const char *nome, char *dst, size_t tam) {
+  size_t pos = 0, off10 = 0;
+  int cp = 0;
+  if (!dst || !tam) return;
+  dst[0] = 0;
+  if (!nome || !nome[0]) return;
+  while (nome[pos]) {
+    size_t passo = utf8Passo(nome + pos);
+    pos += passo;
+    cp++;
+    if (cp == 10) off10 = pos;
+  }
+  if (cp <= 15) {
+    if (pos < tam) { memcpy(dst, nome, pos + 1); return; }
+    pos = 0;
+    while (nome[pos]) {
+      size_t passo = utf8Passo(nome + pos);
+      if (pos + passo + 4 > tam) break;
+      pos += passo;
+    }
+    if (pos > 0) memcpy(dst, nome, pos);
+    if (pos + 4 <= tam) memcpy(dst + pos, "\xe2\x80\xa6", 4);
+    else dst[pos < tam ? pos : tam - 1] = 0;
+    return;
+  }
+  if (off10 + 4 > tam) {
+    off10 = 0;
+    while (nome[off10]) {
+      size_t passo = utf8Passo(nome + off10);
+      if (off10 + passo + 4 > tam) break;
+      off10 += passo;
+    }
+  }
+  if (off10 > 0) memcpy(dst, nome, off10);
+  if (off10 + 4 <= tam) memcpy(dst + off10, "\xe2\x80\xa6", 4);
+  else dst[off10 < tam ? off10 : tam - 1] = 0;
+}
+
+const char *socialvis_tag_nome(int bit) {
+  switch (bit) {
+    case 0:  return i18n("Visual");
+    case 1:  return i18n("Trilha sonora");
+    case 2:  return i18n("Atuações");
+    case 3:  return i18n("Roteiro");
+    case 4:  return i18n("Final");
+    case 5:  return i18n("Ritmo lento");
+    case 6:  return i18n("Chorei");
+    case 7:  return i18n("Ri muito");
+    case 8:  return i18n("Assustador");
+    case 9:  return i18n("Quero rever");
+    case 10: return i18n("Superestimado");
+    case 11: return i18n("Subestimado");
+    case 12: return i18n("Engraçado");
+    case 13: return i18n("Emocionante");
+    case 14: return i18n("Previsível");
+    default: return "";
+  }
+}
+
+void socialvis_nota_texto(int nota10, char *dst, size_t tam) {
+  int est, meio;
+  if (!dst || !tam) return;
+  dst[0] = 0;
+  if (nota10 <= 0) return;
+  if (nota10 > 10) nota10 = 10;
+  est = nota10 / 2;
+  meio = (nota10 % 2) != 0;
+  if (meio) snprintf(dst, tam, "\xe2\x98\x85 %d.5 / 5", est);
+  else snprintf(dst, tam, "\xe2\x98\x85 %d / 5", est);
+  idioma_decimal_texto(dst, ajustes_idioma());
 }
 
 int socialvis_dia(const SvEvento *ev, char *rot, size_t tam) {
