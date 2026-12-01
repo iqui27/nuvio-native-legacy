@@ -1268,6 +1268,10 @@ static void trocarKitOfflineSegueDestino(int recuperar, int renomear) {
   assert(ov_ativa("colpin_legado:kit_0_0") && !strcmp(fil_hero_fonte(), "colpin_legado:kit_0_0"));
   recarregarPerfil();
   assert(cf_precisa_migrar());
+  if (!recuperar && !renomear) {
+    col_esquecer_perfil();
+    assert(!cf_fixada("kit_1_1") && ov_ativa("colpin_legado:kit_0_0"));
+  }
   if (recuperar) {
     assert(dados_gravar(arquivo, "[{"));
     recarregarPerfil();
@@ -1276,7 +1280,17 @@ static void trocarKitOfflineSegueDestino(int recuperar, int renomear) {
   assert(colfileiras_receber(fresca) == 1);
   if (recuperar) {
     assert(cf_precisa_migrar());
+    if (recuperar == 2) {
+      const char incorreto[] =
+        "[{\"title\":\"Beta\",\"folders\":[{\"title\":\"Outra\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":5}]}]},"
+        "{\"title\":\"Alfa\",\"folders\":[{\"title\":\"Alheia\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":8}]}]}]";
+      assert(homekit_aplicar_json(incorreto) == HK_OK);
+      assert(cf_migrar_legado(-1));
+      assert(cf_precisa_migrar() && !cf_fixada("kit_1_1"));
+      assert(ov_ativa("colpin_legado:kit_0_0"));
+    }
     assert(homekit_aplicar_json(trocado) == HK_OK);
+    assert(cf_migrar_legado(-1));
   }
   verificarTexto("colfixada.txt", renomear ? "#cf2\nkit_1_1\tRenomeada\n" : "#cf2\nkit_1_1\tUma\n");
   assert(!cf_precisa_migrar() && cf_fixada("kit_1_1") && !cf_fixada("kit_0_0"));
@@ -2083,6 +2097,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "recuperar-kit-offline-segue-destino")) trocarKitOfflineSegueDestino(1, 0);
   else if (argc == 2 && !strcmp(argv[1], "renomear-e-trocar-kit-offline")) trocarKitOfflineSegueDestino(0, 1);
   else if (argc == 2 && !strcmp(argv[1], "renomear-e-recuperar-kit-offline")) trocarKitOfflineSegueDestino(1, 1);
+  else if (argc == 2 && !strcmp(argv[1], "reinstalar-kit-apos-recuperacao-divergente")) trocarKitOfflineSegueDestino(2, 1);
   else if (argc == 2 && !strcmp(argv[1], "reimportar-kit-mantem-fixacao-offline")) reimportarKitMantemFixacaoOffline();
   else if (argc == 2 && !strcmp(argv[1], "fixar-kit-com-legado-pendente-isola-fileiras")) fixarKitComLegadoPendenteIsolaFileiras();
   else if (argc == 2 && !strcmp(argv[1], "migrar-arranque-conta")) migrarArranqueConta();

@@ -382,7 +382,9 @@ int cf_reconciliar_kit(const char *const *antes, const char *const *depois,
       // Sem mudanca, nao transforma um pino visivel em pendente.
       int mudouPasta = tituloAnterior && (par < 0 || strcmp(origem, destino) ||
                                         strcmp(tituloAnterior, titulosDepois[par]));
-      if ((fixa->destinoKit[0] || mudouPasta) &&
+      // Um kit diferente instalado durante a recuperacao nao invalida
+      // a ultima identidade confirmada. So remapeia com uma origem verificada.
+      if (tituloAnterior && (fixa->destinoKit[0] || mudouPasta) &&
           (strcmp(fixa->destinoKit, destino) || strcmp(fixa->tituloKit, titulo))) {
         snprintf(fixa->destinoKit, sizeof fixa->destinoKit, "%s", destino);
         snprintf(fixa->tituloKit, sizeof fixa->tituloKit, "%s", titulo);
@@ -555,8 +557,9 @@ static int cfClassificarLegado(const CfFixa *fixa, int p, int *kitEstado, int pr
   int contaPronta = cfContaPronta(p);
   cfProcurarOrigens(p, fixa->id, &pConta, &pKit);
   if (fixa->destinoKit[0]) {
-    // A troca ja identificou a pasta do kit; aguarda confirmacao da conta.
-    if (!contaPronta && !provisorio) return 0;
+    // As preferencias ainda estao na chave legada. So publica a fileira
+    // quando a migracao gravar a chave nova junto com as preferencias.
+    if (!contaPronta || provisorio) return 0;
     const ColFolder *ignorada;
     pKit = NULL;
     if (*kitEstado == CF_KIT_LEGIVEL && fixa->destinoKit[0] != '-')
@@ -569,7 +572,7 @@ static int cfClassificarLegado(const CfFixa *fixa, int p, int *kitEstado, int pr
     pConta = NULL;
   }
   if (!pConta && pKit && !contaPronta &&
-      (!provisorio || (!fixa->destinoKit[0] && fixa->titulo[0] && strcmp(fixa->titulo, pKit->title)))) return 0;
+      (!provisorio || (fixa->titulo[0] && strcmp(fixa->titulo, pKit->title)))) return 0;
   *ehKitOut = cfEscolherKit(fixa, pConta, pKit);
   return pConta || pKit;
 }
