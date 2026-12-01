@@ -433,6 +433,119 @@ int main(void) {
   assert(!strcmp(r.intencao, "comparar"));
   assert(r.nBlocos == 1 && r.blocos[0].tipo == SENSE_B_COMPARAR && r.blocos[0].nTitulos >= 2);
 
+  // Dois titulos longos e acentuados do catalogo offline nao podem virar
+  // sugestoes genericas de fallback na comparacao.
+  mockCatN = 6;
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9000001");
+  snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "movie");
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "O Último Guardião da Noite Eterna do Reino Perdido Além das Montanhas Sombrias Secretas Antigas");
+  snprintf(mockCat[4].genero, sizeof mockCat[4].genero, "Ação");
+  mockCat[4].nota = 81;
+  snprintf(mockCat[5].imdb, sizeof mockCat[5].imdb, "tt9000002");
+  snprintf(mockCat[5].tipo, sizeof mockCat[5].tipo, "movie");
+  snprintf(mockCat[5].titulo, sizeof mockCat[5].titulo, "A Incrível Jornada do Coração Partido na Cidade Esquecida");
+  snprintf(mockCat[5].genero, sizeof mockCat[5].genero, "Drama");
+  mockCat[5].nota = 83;
+  senseacao_resolver_local("Comparar O Último Guardião da Noite Eterna do Reino Perdido Além das Montanhas Sombrias Secretas Antigas e A Incrível Jornada do Coração Partido na Cidade Esquecida", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt9000001"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9000002"));
+  popularCatalogo();
+
+  // Entradas repetidas do mesmo titulo nao podem tomar o lugar do segundo
+  // titulo mencionado na comparacao.
+  mockCat[4] = mockCat[0];
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9000003");
+  mockCatN = 5;
+  senseacao_resolver_local("Comparar Duna e Matrix", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0133093"));
+  popularCatalogo();
+
+  // Com dois titulos exatos, a busca por tokens ainda completa um terceiro
+  // titulo abreviado em vez de parar nos dois primeiros.
+  senseacao_resolver_local("Comparar Duna e Matrix com Inter", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 3);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0133093"));
+  assert(!strcmp(r.blocos[0].titulos[2].imdb, "tt0816692"));
+
+  // Duas versoes com o mesmo nome podem ser comparadas quando a frase repete
+  // o titulo; sem um terceiro pedido, nenhum filme extra entra so por compartilhar
+  // palavras com um titulo exato.
+  popularCatalogo();
+  mockCat[4] = mockCat[0];
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9000003");
+  mockCatN = 5;
+  senseacao_resolver_local("Comparar Duna e Duna", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9000003"));
+  popularCatalogo();
+  for (int i = 4; i <= 6; i++) {
+    snprintf(mockCat[i].tipo, sizeof mockCat[i].tipo, "movie");
+    snprintf(mockCat[i].titulo, sizeof mockCat[i].titulo, "Halloween");
+  }
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9002007");
+  snprintf(mockCat[4].meta, sizeof mockCat[4].meta, "2007 · 109 min");
+  snprintf(mockCat[5].imdb, sizeof mockCat[5].imdb, "tt9002018");
+  snprintf(mockCat[5].meta, sizeof mockCat[5].meta, "2018 · 106 min");
+  snprintf(mockCat[6].imdb, sizeof mockCat[6].imdb, "tt9001978");
+  snprintf(mockCat[6].meta, sizeof mockCat[6].meta, "1978 · 91 min");
+  mockCatN = 7;
+  senseacao_resolver_local("Comparar Halloween 1978 e Halloween 2018", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt9001978"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9002018"));
+  popularCatalogo();
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9000004");
+  snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "movie");
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "Matrix Resurrections");
+  mockCatN = 5;
+  senseacao_resolver_local("Comparar Duna contra Matrix", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
+  senseacao_resolver_local("Comparar Matrix Resurrections e Duna", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt9000004"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt1160419"));
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "Duna vs Matrix");
+  senseacao_resolver_local("Comparar Duna vs Matrix", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0133093"));
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "Versus");
+  senseacao_resolver_local("Comparar Duna versus Matrix", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0133093"));
+  popularCatalogo();
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9000004");
+  snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "movie");
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "Contra o Tempo");
+  mockCatN = 5;
+  senseacao_resolver_local("Contra", &r);
+  assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos >= 1);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt9000004"));
+  senseacao_resolver_local("Comparar Duna contra Matrix com Xyz", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
+  senseacao_resolver_local("Comparar Duna e Contra", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9000004"));
+  popularCatalogo();
+  mockCat[4] = mockCat[0];
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9001984");
+  snprintf(mockCat[4].meta, sizeof mockCat[4].meta, "1984 · 140 min");
+  snprintf(mockCat[5].imdb, sizeof mockCat[5].imdb, "tt90001984");
+  snprintf(mockCat[5].tipo, sizeof mockCat[5].tipo, "movie");
+  snprintf(mockCat[5].titulo, sizeof mockCat[5].titulo, "1984");
+  mockCatN = 6;
+  senseacao_resolver_local("Comparar Duna e 1984", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt90001984"));
+  popularCatalogo();
+
   senseacao_resolver_local("Meu vídeo está travando", &r);
   assert(!strcmp(r.intencao, "diagnosticar"));
   assert(r.blocos[0].tipo == SENSE_B_ACAO && r.blocos[0].acaoTipo == SENSE_AC_DIAGNOSTICAR);
@@ -441,6 +554,12 @@ int main(void) {
   assert(!strcmp(r.intencao, "abrir_central"));
   assert(r.blocos[0].tipo == SENSE_B_ACAO && r.blocos[0].acaoTipo == SENSE_AC_ABRIR_TELA);
   assert(!strcmp(r.blocos[0].acaoAlvo, "central"));
+
+  // Fallback offline entende pedidos de catalogo em alemao e russo.
+  senseacao_resolver_local("Kurze Science Fiction Filme", &r);
+  assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos >= 2);
+  senseacao_resolver_local("короткий фантастика фильм", &r);
+  assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos >= 2);
 
   puts("  local intents (Q&A, movie, search, compare, diag, open): ok");
 
