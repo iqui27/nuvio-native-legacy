@@ -1939,8 +1939,8 @@ int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) {
 }
 void player_erro_fonte_motivo(const char *titulo, const char *dica) {
   char baseDica[sizeof erroDica];
-  if (ehCanal() && avErroFatalConta(titulo, dica)) erroFonteSemFailover();
-  else player_erro_fonte();
+  if (ehCanal() && !avErroFatalConta(titulo, dica) && avFailoverTentar("erro_motivo")) return;
+  erroFonteSemFailover();
   snprintf(baseDica, sizeof baseDica, "%s", erroDica);
   erroFarolAcao = FAROL_A_NENHUMA;
   erroBotao = 0;
