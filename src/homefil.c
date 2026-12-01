@@ -174,7 +174,6 @@ static unsigned cfRev;
 static int cfVersao = 2;
 
 #define CF_CABECALHO "#cf2"
-#define CF_MARCADOR_V2 "\t" CF_CABECALHO
 #define CF_LEGADO_ESC "legado:"
 
 static void cfNome(char *dst, size_t tam, int p) {
@@ -206,11 +205,7 @@ static int cfCarregar(int p) {
     const char *tab = memchr(s, '\t', (size_t)(lim - s));
     if (primeira) {
       primeira = 0;
-      int cabecalho = !nul && ((!tab && lim - s == sizeof CF_CABECALHO - 1 &&
-                               !memcmp(s, CF_CABECALHO, sizeof CF_CABECALHO - 1)) ||
-                               (tab == s && lim - s == sizeof CF_MARCADOR_V2 - 1 &&
-                               !memcmp(s, CF_MARCADOR_V2, sizeof CF_MARCADOR_V2 - 1)));
-      if (cabecalho) {
+      if (!tab && !nul && lim - s == sizeof CF_CABECALHO - 1 && !memcmp(s, CF_CABECALHO, sizeof CF_CABECALHO - 1)) {
         s = eol ? eol + 1 : fim;
         continue;
       }
@@ -261,14 +256,12 @@ static int cfIndice(const char *pastaId) {
 }
 
 #define CF_TXT_MAX (CF_MAX * (sizeof cfFixas[0].id + sizeof cfFixas[0].titulo + sizeof CF_LEGADO_ESC - 1) \
-                    + sizeof CF_MARCADOR_V2 + 1)
+                    + sizeof CF_CABECALHO + 1)
 
 static void cfSerializar(char *buf, size_t tam) {
   buf[0] = 0;
   if (!cfN) return;
-  // O leitor anterior a 2.1 ignora linhas com ID vazio. O marcador
-  // nao pode ocupar uma das 16 vagas de pinos durante um rollback.
-  size_t uso = (size_t)snprintf(buf, tam, CF_MARCADOR_V2 "\n");
+  size_t uso = (size_t)snprintf(buf, tam, CF_CABECALHO "\n");
   for (int i = 0; i < cfN; i++)
     uso += (size_t)snprintf(buf + uso, tam - uso, "%s%s\t%s\n",
                             cfFixas[i].legado ? CF_LEGADO_ESC : "", cfFixas[i].id, cfFixas[i].titulo);

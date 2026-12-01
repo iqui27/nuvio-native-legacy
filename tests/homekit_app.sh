@@ -41,8 +41,7 @@ if [ "$#" -eq 0 ]; then
     remover-eio-commit importar-eio-commit importar-unico-eio-commit remover-unico-eio-commit \
     refixar-kit-removido refixar-kit-trocado fixar-pasta-da-conta fixar-pastas-com-mesmo-id escapar-prefixo-conta \
     migrar-fixacoes migrar-primeiro-kit migrar-colisao-kit migrar-colisao-conta migrar-colisao-empate migrar-falha \
-    migrar-origem-pendente migrar-arranque-conta cache-nao-decide-origem \
-    recuperar-kit-ilegivel-preserva-pino marcador-nao-ocupa-vaga alternar-com-orfao-legado \
+    migrar-origem-pendente migrar-arranque-conta cache-nao-decide-origem recuperar-kit-ilegivel-preserva-pino alternar-com-orfao-legado \
     migrar-troca-perfil-sem-vazamento trocar-kit-preserva-conta-sem-sync \
     remover-kit-preserva-fileira-legada refixar-kit-legado-preserva-fileira fixar-kit-com-legado-pendente-isola-fileiras \
     mesclar-fileira-padrao-migracao reinstalar-kit-corrompido-legado \
