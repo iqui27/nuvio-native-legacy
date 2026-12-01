@@ -1068,7 +1068,7 @@
 #define FT_AJ_FAROL_APRENDEU_DESC   "Mostra os gêneros, pessoas e temas que o Sense identificou como favoritos deste perfil."
 #define FT_AJ_FAROL_ZERAR_DESC      "Apaga o que o Sense aprendeu e as pendências deste perfil nesta TV."
 #define FT_AJ_FAROL_LLM_DESC        "Ligado por padrão: tudo do gosto fica só nesta TV. Desligar permite usar o servidor com consentimento (indisponível no perfil infantil)."
-#define FT_AJ_SENSE_SEGURAR_DESC    "Escolhe o que abre ao segurar CH+ (botão da ilha): Nuvio Sense já ouvindo ou a Central de Controle."
+#define FT_AJ_SENSE_SEGURAR_DESC    "Segurar CH+ abre o Nuvio Sense já ouvindo ou a Central de Controle."
 #define FT_GOSTO_CONSENT_SUB        "Você escolhe se o Nuvio Sense pode montar fileiras e dicas usando o servidor."
 #define FT_GOSTO_CONSENT_NOTA_SO_TV "\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo."
 
