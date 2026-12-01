@@ -260,6 +260,17 @@ static int cfIndice(const char *pastaId) {
   return -1;
 }
 
+// Compare with planned destinations, not keys another pin will vacate.
+static int cfIndiceFuturo(const char *pastaId, int ignorar,
+                          char corrigidas[CF_MAX][CF_ID_MAX]) {
+  for (int i = 0; i < cfN; i++) {
+    if (i == ignorar || cfFixas[i].legado || !cfFixas[i].id[0]) continue;
+    const char *destino = corrigidas[i][0] ? corrigidas[i] : cfFixas[i].id;
+    if (!strcmp(destino, pastaId)) return i;
+  }
+  return -1;
+}
+
 #define CF_TXT_MAX (CF_MAX * (sizeof cfFixas[0].id + sizeof cfFixas[0].titulo + sizeof CF_LEGADO_ESC - 1) \
                     + sizeof CF_CABECALHO + 1)
 
@@ -389,6 +400,7 @@ extern __attribute__((weak)) int col_conta_pronta_trancado(int perfil);
 extern __attribute__((weak)) int col_tem_kit_trancado(void);
 extern __attribute__((weak)) void col_pastas_fixacao_trancado(const char *id, const ColFolder **conta,
                                                              const ColFolder **kit);
+extern __attribute__((weak)) int col_titulo_conta_existe_trancado(const char *titulo);
 extern __attribute__((weak)) int fil_perfil_trancado(int p);
 extern __attribute__((weak)) int fil_lote_executar(int (*fn)(void *), void *contexto);
 extern __attribute__((weak)) int fil_renomear_chaves(const char *const *antes, const char *const *depois,
@@ -505,7 +517,7 @@ static int cfKitRenomeadoUnico(const CfFixa *fixa, int p, const ColFolder *pasta
   }
   if (!candidato) return 0;
   // A fresh account folder with the same title makes the replacement ambiguous.
-  if (col_titulo_conta_existe_trancado(fixa->titulo)) return 0;
+  if (col_titulo_conta_existe_trancado && col_titulo_conta_existe_trancado(fixa->titulo)) return 0;
   int nEscrito = snprintf(dst, tam, "%s", candidato->id);
   return nEscrito >= 0 && (size_t)nEscrito < tam;
 }
@@ -674,7 +686,7 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
       m->n++;
     }
     if (!decidiu[i]) continue;
-    if (cfIndice(pinId) >= 0) fixa->id[0] = 0;
+    if (cfIndiceFuturo(pinId, i, contaCorrigida) >= 0) fixa->id[0] = 0;
     else {
       snprintf(fixa->id, sizeof fixa->id, "%s", pinId);
       fixa->legado = 0;
@@ -692,8 +704,8 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
     antes[k] = m->antes[k];
     depois[k] = m->depois[k];
     m->n++;
-    if (cfIndice(contaCorrigida[i]) >= 0) fixa->id[0] = 0;
-    else snprintf(fixa->id, sizeof fixa->id, "%s", contaCorrigida[i]);
+    if (cfIndiceFuturo(contaCorrigida[i], i, contaCorrigida) >= 0) fixa->id[0] = 0;
+    else memcpy(fixa->id, contaCorrigida[i], sizeof fixa->id);
   }
   int w = 0;
   for (int i = 0; i < cfN; i++)
@@ -701,8 +713,35 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   cfN = w;
   if (m->n) {
     if (!ovCarregar(p, &m->vistos)) goto fim;
+    char temporarias[CF_MAX][OV_CHAVE];
+    unsigned char movidas[CF_MAX] = {0};
+    static unsigned serialTemporario;
     for (int k = 0; k < m->n; k++) {
+      if (!strcmp(antes[k], depois[k])) continue;
       int i = ovIndice(&m->vistos, antes[k]);
+      if (i < 0) continue;
+      int disponivel = 0;
+      for (unsigned tentativa = 0; tentativa < 1000; tentativa++) {
+        int n = snprintf(temporarias[k], sizeof temporarias[k],
+                         "__cf_migracao_%p_%d_%u", (void *)m, k, ++serialTemporario);
+        if (n < 0 || (size_t)n >= sizeof temporarias[k] ||
+            ovIndice(&m->vistos, temporarias[k]) >= 0) continue;
+        int usada = 0;
+        for (int j = 0; j < m->n; j++)
+          if (!strcmp(temporarias[k], antes[j]) || !strcmp(temporarias[k], depois[j])) {
+            usada = 1;
+            break;
+          }
+        if (!usada) { disponivel = 1; break; }
+      }
+      if (!disponivel) goto fim;
+      memcpy(m->vistos.chaves[i], temporarias[k], sizeof temporarias[k]);
+      movidas[k] = 1;
+      m->vistosMudaram = 1;
+    }
+    for (int k = 0; k < m->n; k++) {
+      if (!movidas[k]) continue;
+      int i = ovIndice(&m->vistos, temporarias[k]);
       if (i < 0) continue;
       if (ovIndice(&m->vistos, depois[k]) >= 0) {
         m->vistos.n--;

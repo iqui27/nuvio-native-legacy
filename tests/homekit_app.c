@@ -1544,6 +1544,46 @@ static void preservarPinContaAposPodaAddon(void) {
   assert(cf_fixada("conta:kit_0_0") && cf_pasta(0) && !cf_pasta(0)->extra);
 }
 
+static void preservarPinsComChavesDeRollbackSobrepostas(void) {
+  const char *conta = "[" GRUPO("conta", "Conta",
+      PASTA("kit_0_0", "Account Favorites", "2") ","
+      PASTA("conta:kit_0_0", "Literal account", "3")) "]";
+  const char *pinConta = "conta:kit_0_0";
+  const char *pinLiteral = "conta:conta:kit_0_0";
+  const char *chaveConta = "colpin_conta:kit_0_0";
+  const char *chaveLiteral = "colpin_conta:conta:kit_0_0";
+  dados_iniciar(NULL);
+  fil_definir_perfil(2);
+  cf_definir_perfil(2);
+  assert(dados_gravar("colfixada.txt", "\t#cf2\n"
+      "legado:conta:kit_0_0\tLiteral account\n"
+      "conta:conta:kit_0_0\tAccount Favorites\n"));
+  assert(dados_gravar("fileirasui-p1.txt", "hero colpin_conta:conta:kit_0_0\n"
+      "linha colpin_conta:conta:kit_0_0\t1\t3\t2\t0\tAccount Favorites\n"
+      "linha colpin_legado:conta:kit_0_0\t0\t2\t0\t0\tLiteral account\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_conta:conta:kit_0_0\n"
+      "colpin_legado:conta:kit_0_0\n"));
+  fil_definir_perfil(1);
+  cf_definir_perfil(1);
+  assert(cf_n() == 2);
+  assert(cf_precisa_migrar());
+  assert(colfileiras_receber(conta) == 2);
+
+  // The literal account ID starts with "conta:" and occupies the old key
+  // targeted by the rollback repair for the other folder. Both pins must move
+  // as one mapping, preserving their distinct identities and preferences.
+  assert(cf_n() == 2 && cf_fixada(pinConta) && cf_fixada(pinLiteral));
+  assert(cf_pasta(0) && cf_pasta(1));
+  assert(!strcmp(cf_pasta(0)->title, "Literal account") ||
+         !strcmp(cf_pasta(1)->title, "Literal account"));
+  assert(!strcmp(fil_hero_fonte(), chaveConta));
+  assert(fil_tipo(chaveConta) == FIL_TIPO_COLECAO);
+  assert(fil_tipo(chaveLiteral) == FIL_TIPO_DESTAQUE);
+  assert(ov_ativa(chaveConta) && ov_ativa(chaveLiteral));
+  verificarTexto("colfixada.txt", "\t#cf2\nconta:conta:kit_0_0\tLiteral account\n"
+      "conta:kit_0_0\tAccount Favorites\n");
+}
+
 static void migrarComFalha(void) {
   char tmp[600];
   prepararFixacoesLegadas();
@@ -2126,6 +2166,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "remover-pin-orfao-sync-fresco")) removerPinOrfaoAposSyncFresco();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pin-kit-renomeado-corrompido")) preservarPinKitRenomeadoAposCorrupcao();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pin-conta-apos-poda-addon")) preservarPinContaAposPodaAddon();
+  else if (argc == 2 && !strcmp(argv[1], "preservar-pins-rollback-sobrepostos")) preservarPinsComChavesDeRollbackSobrepostas();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-inicio")) limparTemporarioOrfao(1);
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-gravacao")) limparTemporarioOrfao(0);
