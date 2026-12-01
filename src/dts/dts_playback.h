@@ -53,6 +53,8 @@ int dts_playback_event(DtsPlayback *p, char *json, size_t n);
 void dts_playback_pause(DtsPlayback *p, int paused);
 void dts_playback_volume(DtsPlayback *p, int percent);
 void dts_playback_seek(DtsPlayback *p, double seconds);
+/* Reposition for subtitle cue refresh while retaining stall recovery attempts. */
+void dts_playback_seek_internal(DtsPlayback *p, double seconds);
 void dts_playback_audio(DtsPlayback *p, int stream);
 /* Track change at an explicit target in one command (no separate seek). */
 void dts_playback_audio_at(DtsPlayback *p, int stream, double seconds);
