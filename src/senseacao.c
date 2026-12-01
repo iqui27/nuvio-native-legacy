@@ -2086,12 +2086,15 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
         bc->titulos[bc->nTitulos++] = lastTitulos[i];
     }
     if (bc->nTitulos >= 2) {
-      char t0[160], t1[160];
+      char t0[121], t1[121], corpoMontado[512];
       copiarTxt(t0, sizeof t0, bc->titulos[0].titulo);
       copiarTxt(t1, sizeof t1, bc->titulos[1].titulo);
-      snprintf(bc->corpo, sizeof bc->corpo,
+      // printf conta bytes na precisao de %s. Copie primeiro cada titulo com
+      // o mesmo teto, em limite UTF-8, para nao deixar um caractere pela metade.
+      snprintf(corpoMontado, sizeof corpoMontado,
                txtLoc("%.120s contra %.120s: veja nota, gênero e resumo para decidir."),
                t0, t1);
+      copiarTxt(bc->corpo, sizeof bc->corpo, corpoMontado);
     } else {
       copiarTxt(bc->corpo, sizeof bc->corpo, txtLoc("Busque dois títulos ou informe os nomes para comparar."));
     }
@@ -2477,7 +2480,7 @@ int senseacao_executar_acao(SenseResposta *resp) {
 
   if (ba->acaoTipo == SENSE_AC_CRIAR_LEMBRETE) {
     const char *titulo = ba->acaoAlvo[0] ? ba->acaoAlvo : "Sessao Sense";
-    char hhmm[16];
+    char hhmm[16], tituloCurto[91], horaCurta[13], resumoMontado[512];
     time_t ini = 0, fim = 0;
     if (ba->acaoChave[0] && isdigit((unsigned char)ba->acaoChave[0])) {
       ini = (time_t)strtoll(ba->acaoChave, NULL, 10);
@@ -2514,7 +2517,11 @@ int senseacao_executar_acao(SenseResposta *resp) {
 
     undoAtual.ativa = 1;
     ba->acaoExecutada = 1;
-    snprintf(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc("Lembrete '%.90s' marcado para %.12s."), titulo, hhmm);
+    copiarTxt(tituloCurto, sizeof tituloCurto, titulo);
+    copiarTxt(horaCurta, sizeof horaCurta, hhmm);
+    snprintf(resumoMontado, sizeof resumoMontado,
+             txtLoc("Lembrete '%.90s' marcado para %.12s."), tituloCurto, horaCurta);
+    copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, resumoMontado);
     if (glem_aviso_curto) glem_aviso_curto(ba->acaoResumo);
 
     resp->temUndo = 1;
@@ -2526,6 +2533,7 @@ int senseacao_executar_acao(SenseResposta *resp) {
 
   if (ba->acaoTipo == SENSE_AC_CRIAR_FILEIRA) {
     const char *nome = ba->acaoAlvo[0] ? ba->acaoAlvo : i18n("Seleção do Sense");
+    char nomeCurto[91], resumoMontado[512];
     FarolUsrItem items[FAROL_USR_FIL_ITENS];
     int ni = 0;
     memset(items, 0, sizeof items);
@@ -2564,7 +2572,10 @@ int senseacao_executar_acao(SenseResposta *resp) {
     copiarTxt(undoAtual.fileiraChave, sizeof undoAtual.fileiraChave, chave);
     ba->acaoExecutada = 1;
     copiarTxt(ba->acaoUndoId, sizeof ba->acaoUndoId, chave);
-    snprintf(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc("Fileira '%.90s' fixada na Tela inicial (%d títulos)."), nome, ni);
+    copiarTxt(nomeCurto, sizeof nomeCurto, nome);
+    snprintf(resumoMontado, sizeof resumoMontado,
+             txtLoc("Fileira '%.90s' fixada na Tela inicial (%d títulos)."), nomeCurto, ni);
+    copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, resumoMontado);
     resp->temUndo = 1;
     resp->undoDisponivel = 1;
     resp->undoDesfeito = 0;
