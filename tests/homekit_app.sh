@@ -48,6 +48,7 @@ if [ "$#" -eq 0 ]; then
     reparar-conta-dupla-apos-rollback preservar-id-literal-prefixo-conta remover-pin-orfao-sync-fresco \
     preservar-pin-kit-renomeado-corrompido pin-exato-prevalece-fallback-titulo \
     recuperar-kit-com-pin-conta-mesmo-id \
+    pin-exato-kit-titulo-antigo \
     falha-importacao-nao-move-pin \
     preservar-pin-conta-apos-poda-addon \
     preservar-pins-rollback-sobrepostos \

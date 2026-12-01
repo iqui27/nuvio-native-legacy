@@ -521,6 +521,9 @@ static int cfKitRenomeadoUnico(const CfFixa *fixa, int indice, int p, int temKit
   // pin already identifies as a kit. An account pin may share the raw legacy ID.
   for (int i = 0; i < cfN; i++) {
     if (i == indice || strcmp(cfFixas[i].id, candidato->id)) continue;
+    // A canonical unqualified kit ID is authoritative even when its saved
+    // title predates the current kit; only ambiguous legacy IDs need inference.
+    if (!cfFixas[i].legado) return 0;
     int outroEhKit = 0;
     if (!cfClassificarNoKitAnterior(&cfFixas[i], p, temKitDisco, pastas, n,
                                     kitIlegivel, &outroEhKit) || outroEhKit) return 0;

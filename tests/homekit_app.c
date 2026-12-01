@@ -1573,6 +1573,31 @@ static void recuperarPinKitComColisaoDePinConta(void) {
   free(fixadas);
 }
 
+static void pinExatoKitComTituloAntigoPrevaleceAoFallback(void) {
+  const char *pinKit = "colpin_kit_0_0";
+  const char *substituto = "[" GRUPO("novo", "Novo", PASTA("kit_0_0", "Kit Favorites", "5")) "]";
+  const char *conta = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Old Kit Title", "2")) "]";
+  col_esquecer_perfil();
+  assert(dados_gravar(arquivo, "[{")); // old kit is unreadable
+  assert(dados_gravar("colfixada.txt", "\t#cf2\nlegado:kit_77_0\tKit Favorites\n"
+      "kit_0_0\tOld Kit Title\n"));
+  assert(dados_gravar("fileirasui-p1.txt", "hero colpin_kit_0_0\n"
+      "linha colpin_legado:kit_77_0\t1\t3\t2\t0\tKit Favorites\n"
+      "linha colpin_kit_0_0\t0\t1\t1\t1\tOld Kit Title\n"));
+  recarregarPerfil();
+  homekit_iniciar();
+  assert(cf_n() == 2 && cf_precisa_migrar());
+  assert(colfileiras_receber(conta) == 1);
+
+  assert(homekit_aplicar_json(substituto) == HK_OK);
+  assert(cf_n() == 1 && cf_fixada("kit_0_0") && !cf_fixada("conta:kit_0_0"));
+  assert(!cf_fixada("kit_77_0") && !cf_precisa_migrar());
+  assert(fil_tipo(pinKit) == FIL_TIPO_CARTAZ);
+  assert(fil_linha_tam(homefil_indice(pinKit)) == FIL_TAM_PADRAO);
+  assert(!fil_oculta(pinKit));
+  assert(!strcmp(fil_hero_fonte(), pinKit));
+}
+
 static void falhaDeImportacaoNaoMovePinSalvo(void) {
   const char *pinAntigo = "colpin_kit_77_0";
   const char *pinNovo = "colpin_kit_0_0";
@@ -2259,6 +2284,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "preservar-pin-kit-renomeado-corrompido")) preservarPinKitRenomeadoAposCorrupcao();
   else if (argc == 2 && !strcmp(argv[1], "pin-exato-prevalece-fallback-titulo")) pinExatoPrevaleceSobreFallbackDeTitulo();
   else if (argc == 2 && !strcmp(argv[1], "recuperar-kit-com-pin-conta-mesmo-id")) recuperarPinKitComColisaoDePinConta();
+  else if (argc == 2 && !strcmp(argv[1], "pin-exato-kit-titulo-antigo")) pinExatoKitComTituloAntigoPrevaleceAoFallback();
   else if (argc == 2 && !strcmp(argv[1], "falha-importacao-nao-move-pin")) falhaDeImportacaoNaoMovePinSalvo();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pin-conta-apos-poda-addon")) preservarPinContaAposPodaAddon();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pins-rollback-sobrepostos")) preservarPinsComChavesDeRollbackSobrepostas();
