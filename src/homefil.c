@@ -457,12 +457,17 @@ static int cfClassificarLegado(const CfFixa *fixa, int p, int *kitEstado, int pr
   if (!idSinteticoKit(fixa->id)) return 1;
   if (*kitEstado == CF_KIT_CONSULTAR) *kitEstado = cfKitEstado(p);
   if (*kitEstado < 0 || *kitEstado == 2) return 0;
-  if (*kitEstado == 0) return 1;
 
   const ColFolder *pConta, *pKit;
   int contaPronta = cfContaPronta(p);
   cfProcurarOrigens(fixa->id, &pConta, &pKit);
   if (!contaPronta) pConta = NULL;
+  // A ausencia do kit nao prova que um ID sintetico pertença à conta:
+  // durante a remocao, aguarde a resposta fresca antes de decidir.
+  if (*kitEstado == 0) {
+    if (!contaPronta || !pConta) return 0;
+    return 1;
+  }
   if (!pConta && pKit && !contaPronta &&
       (!provisorio || (fixa->titulo[0] && strcmp(fixa->titulo, pKit->title)))) return 0;
   *ehKitOut = cfEscolherKit(fixa, pConta, pKit);
@@ -489,6 +494,43 @@ static int cfClassificarNoKitAnterior(const CfFixa *fixa, int p, int temKitDisco
   return 1;
 }
 
+static int cfIdContaDuplo(const char *id) {
+  size_t n = sizeof CF_CONTA_ESC - 1;
+  return id && !strncmp(id, CF_CONTA_ESC, n) && !strncmp(id + n, CF_CONTA_ESC, n);
+}
+
+// Recupera uma conta: duplicada por uma versão anterior ao cabeçalho com tab.
+// Só corrige quando o ID e o título da conta fresca confirmam a chave canônica.
+static int cfCorrigirContaDupla(const CfFixa *fixa, int p, char *dst, size_t tam) {
+  size_t prefixo = sizeof CF_CONTA_ESC - 1;
+  char candidato[CF_ID_MAX];
+  if (!cfIdContaDuplo(fixa->id) || !fixa->titulo[0] || !cfContaPronta(p) ||
+      strlen(fixa->id + prefixo) >= sizeof candidato) return 0;
+  snprintf(candidato, sizeof candidato, "%s", fixa->id + prefixo);
+  while (candidato[0]) {
+    const ColFolder *pConta, *pKit;
+    cfProcurarOrigens(candidato, &pConta, &pKit);
+    if (pConta && !strcmp(fixa->titulo, pConta->title)) {
+      char canonico[CF_ID_MAX];
+      if (!cfPinId(pConta->id, 0, canonico, sizeof canonico)) return 0;
+      if (!strcmp(canonico, fixa->id)) return 0;
+      int n = snprintf(dst, tam, "%s", canonico);
+      return n >= 0 && (size_t)n < tam;
+    }
+    if (strncmp(candidato, CF_CONTA_ESC, prefixo)) break;
+    memmove(candidato, candidato + prefixo, strlen(candidato + prefixo) + 1);
+  }
+  return 0;
+}
+
+static int cfLegadoSemOrigemFresca(const CfFixa *fixa, int p, int kitEstado, int nPastasKit) {
+  int kitConhecido = nPastasKit >= 0 || (kitEstado >= 0 && kitEstado != 2);
+  if (!idSinteticoKit(fixa->id) || !cfContaPronta(p) || !kitConhecido) return 0;
+  const ColFolder *pConta, *pKit;
+  cfProcurarOrigens(fixa->id, &pConta, &pKit);
+  return !pConta && !pKit;
+}
+
 static int cfPinLegado(const CfFixa *fixa, int p, int *kitEstado, char *dst, size_t tam) {
   int ehKit;
   return cfClassificarLegado(fixa, p, kitEstado, 1, &ehKit) && cfPinId(fixa->id, ehKit, dst, tam);
@@ -498,6 +540,8 @@ int cf_precisa_migrar(void) {
   pthread_mutex_lock(&cfTrava);
   cfGarantir();
   int precisa = cfPerfil == perfis_ativo() && cfTemLegado();
+  for (int i = 0; !precisa && i < cfN; i++)
+    precisa = !cfFixas[i].legado && cfIdContaDuplo(cfFixas[i].id);
   pthread_mutex_unlock(&cfTrava);
   return precisa;
 }
@@ -538,7 +582,9 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   if (!cfCarregar(p)) return 0;
   int eraVersao1 = cfVersao == 1;
 
-  int ehKit[CF_MAX], decidiu[CF_MAX], ordem[CF_MAX], nLegadas = 0, nDecididas = 0;
+  int ehKit[CF_MAX], decidiu[CF_MAX], descarta[CF_MAX] = {0};
+  int ordem[CF_MAX], nLegadas = 0, nDecididas = 0, nCorrigidos = 0;
+  char contaCorrigida[CF_MAX][CF_ID_MAX] = {{0}};
   int kitEstado = temKitDisco == 2 ? 2 : CF_KIT_CONSULTAR;
   for (int i = 0; i < cfN; i++) {
     if (!cfFixas[i].legado) continue;
@@ -549,7 +595,8 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
     if (!decidiu[i] && kitDesfixado && !strcmp(kitDesfixado, cfFixas[i].id) &&
         cfClassificarLegado(&cfFixas[i], p, &kitEstado, 1, &ehKit[i]) && ehKit[i])
       decidiu[i] = 1;
-    nDecididas += decidiu[i];
+    if (!decidiu[i] && cfLegadoSemOrigemFresca(&cfFixas[i], p, kitEstado, nPastasKit)) descarta[i] = 1;
+    nDecididas += decidiu[i] || descarta[i];
     // As chaves de origem tem o mesmo prefixo. Libera a mais longa primeiro
     // para que um ID literal "legado:..." saia antes de receber o pino pendente.
     int j = nLegadas++;
@@ -559,7 +606,10 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
     }
     ordem[j] = i;
   }
-  if (!nDecididas && (!forcarVersao2 || !eraVersao1)) {
+  for (int i = 0; i < cfN; i++)
+    if (!cfFixas[i].legado && cfCorrigirContaDupla(&cfFixas[i], p, contaCorrigida[i],
+                                                   sizeof contaCorrigida[i])) nCorrigidos++;
+  if (!nDecididas && !nCorrigidos && (!forcarVersao2 || !eraVersao1)) {
     if (estado.versao != cfVersao || cfPerfil != estado.perfil || cfN != estado.n ||
         memcmp(cfFixas, estado.fixas, (size_t)cfN * sizeof *cfFixas)) {
       cfRev++;
@@ -580,6 +630,10 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   for (int j = 0; j < nLegadas; j++) {
     int i = ordem[j];
     CfFixa *fixa = &cfFixas[i];
+    if (descarta[i]) {
+      fixa->id[0] = 0;
+      continue;
+    }
     char pinId[CF_ID_MAX];
     if (decidiu[i] && !cfPinId(fixa->id, ehKit[i], pinId, sizeof pinId)) goto fim;
     int k = m->n;
@@ -600,6 +654,20 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
       snprintf(fixa->id, sizeof fixa->id, "%s", pinId);
       fixa->legado = 0;
     }
+  }
+  for (int i = 0; i < cfN; i++) {
+    if (!contaCorrigida[i][0]) continue;
+    CfFixa *fixa = &cfFixas[i];
+    int k = m->n;
+    int tamAntes = snprintf(m->antes[k], sizeof m->antes[k], CF_PREFIXO "%s", fixa->id);
+    int tamDepois = snprintf(m->depois[k], sizeof m->depois[k], CF_PREFIXO "%s", contaCorrigida[i]);
+    if (tamAntes < 0 || (size_t)tamAntes >= sizeof m->antes[k] ||
+        tamDepois < 0 || (size_t)tamDepois >= sizeof m->depois[k]) goto fim;
+    antes[k] = m->antes[k];
+    depois[k] = m->depois[k];
+    m->n++;
+    if (cfIndice(contaCorrigida[i]) >= 0) fixa->id[0] = 0;
+    else snprintf(fixa->id, sizeof fixa->id, "%s", contaCorrigida[i]);
   }
   int w = 0;
   for (int i = 0; i < cfN; i++)
