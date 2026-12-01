@@ -283,18 +283,18 @@ static int reconciliarLote(void *contexto) {
   if (estadoLeitura == DADOS_LER_ERRO) return 0;
   int mesmoKit = fil_kit_corresponde(gravacoes->perfil, json, tam);
   int kitLegivel = json && !(mesmoKit && kitCorrompido) && lerKit(json, tam, &kitLeitura);
-  int corrompido = novo && json && !kitLegivel;
   int tinhaKitDisco = json != NULL;
-  int temAnterior = json && !corrompido;
-  const ColFolder *pastasAnterior = kitLegivel ? kitLeitura.pastas : (corrompido ? novo->pastas : NULL);
-  int nPastasAnterior = kitLegivel ? kitLeitura.nPastas : (corrompido ? novo->nPastas : 0);
+  int corrompido = tinhaKitDisco && !kitLegivel;
+  const ColFolder *pastasAnterior = kitLegivel ? kitLeitura.pastas : (corrompido && novo ? novo->pastas : NULL);
+  int nPastasAnterior = kitLegivel ? kitLeitura.nPastas : (corrompido && novo ? novo->nPastas : 0);
   free(json);
   if (gravacoes->perfil != perfis_ativo() ||
-      !cf_migrar_legado_no_lote(gravacoes->perfil, tinhaKitDisco, pastasAnterior, nPastasAnterior)) return 0;
+      !cf_migrar_legado_no_lote(gravacoes->perfil, tinhaKitDisco, pastasAnterior,
+                                nPastasAnterior, corrompido, gravacoes->kit)) return 0;
   const char *grupoAntes[HK_GRUPOS_MAX], *grupoDepois[HK_GRUPOS_MAX];
   const char *pastaAntes[HK_PASTAS_MAX], *pastaDepois[HK_PASTAS_MAX];
   int grupos = 0, pastas = 0;
-  if (novo && temAnterior) {
+  if (novo && kitLegivel) {
     const HkKit *anterior = &kitLeitura;
     HkLinha antes[HK_GRUPOS_MAX], depois[HK_GRUPOS_MAX];
     int pares[HK_GRUPOS_MAX];
@@ -316,7 +316,7 @@ static int reconciliarLote(void *contexto) {
         pastaDepois[pastas++] = pb[paresPastas[p]].chave;
       }
     }
-  } else if (corrompido) {
+  } else if (corrompido && novo) {
     HkLinha linhas[HK_GRUPOS_MAX];
     linhasGrupos(novo, linhas);
     for (int i = 0; i < novo->nGrupos; i++) {

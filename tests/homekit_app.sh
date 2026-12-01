@@ -44,7 +44,14 @@ if [ "$#" -eq 0 ]; then
     migrar-origem-pendente migrar-arranque-conta alternar-com-orfao-legado \
     migrar-troca-perfil-sem-vazamento trocar-kit-preserva-conta-sem-sync \
     remover-kit-preserva-fileira-legada fixar-kit-com-legado-pendente-isola-fileiras \
-    mesclar-fileira-padrao-migracao reinstalar-kit-corrompido-legado \
+    mesclar-fileira-padrao-migracao reinstalar-kit-corrompido-legado refixar-kit-legado-sem-sync cache-vazio-nao-decide-pin cabecalho-nao-ocupa-vaga \
+    reparar-conta-dupla-apos-rollback preservar-id-literal-prefixo-conta remover-pin-orfao-sync-fresco \
+    preservar-pin-kit-renomeado-corrompido pin-exato-prevalece-fallback-titulo \
+    recuperar-kit-com-pin-conta-mesmo-id \
+    pin-exato-kit-titulo-antigo \
+    falha-importacao-nao-move-pin \
+    preservar-pin-conta-apos-poda-addon \
+    preservar-pins-rollback-sobrepostos \
     avulsos-thread catalogo-gravado-colecao-removida \
     progresso-concorrente temporario-orfao-inicio temporario-orfao-gravacao \
     temporario-legado-inicio temporario-legado-gravacao trava-eopnotsupp trava-enosys trava-enolck \

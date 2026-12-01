@@ -109,6 +109,8 @@ int col_extra_substituir_prefixo(const char *prefixo, const ColFolder *v, int n,
 // Missing/null/truncated replies retain the current snapshot. Returns folders;
 // callers use col_revisao(), including deletions and unchanged nonempty pulls.
 int col_definir_json(const char *json);
+// O cache serve à exibição; só uma resposta atual decide a origem dos pins antigos.
+int col_definir_json_cache(const char *json);
 // Retira referencias de addon comprovadamente desinstalado; pasta sem fonte
 // sai. Fontes TMDB/Trakt e as demais de uma pasta mista permanecem.
 int col_podar_fontes_addon(int (*ausente)(const char *id, const char *base));
@@ -139,6 +141,7 @@ int col_lote_executar(int (*fn)(void *), void *contexto);
 int col_conta_pronta_trancado(int perfil);
 int col_tem_kit_trancado(void);
 void col_pastas_fixacao_trancado(const char *id, const ColFolder **conta, const ColFolder **kit);
+int col_titulo_conta_existe_trancado(const char *titulo);
 // COPIA de uma pasta (por id) sob a trava das colecoes, com as fontes copiadas
 // para `fontes` (COL_SOURCE_MAX posicoes; dst->sources aponta para la). Para
 // quem segura a pasta por segundos fora do laco principal (a rede da montagem,
