@@ -82,6 +82,16 @@ static time_t (*agoraFn)(void);
 static time_t ultimoSmbRetry;
 static uint32_t idSeq;
 
+typedef struct {
+  DvrSmbCfg cfg;
+  DvrSmbOps ops;
+  int hasOps;
+  char id[96];
+  char local[512];
+} DvrSmbEnvio;
+static int smbEnvioAtivo;
+static char smbEnvioId[96];
+
 static time_t dvrAgora(void) {
   return agoraFn ? agoraFn() : time(NULL);
 }
@@ -1096,6 +1106,48 @@ static int smbApagarArquivo(const DvrSmbCfg *cfg, const DvrSmbOps *ops, int hasO
 #endif
 }
 
+#if !defined(_WIN32)
+// O envio SMB pode demorar minutos; ele nunca pode ocupar o fio da UI.
+static void *smbEnvioFio(void *p) {
+  DvrSmbEnvio *job = (DvrSmbEnvio *)p;
+  char remote[512] = "", err[160] = "";
+  int encontrado = 0;
+  int okUp = smbEnviarArquivo(&job->cfg, &job->ops, job->hasOps, job->local,
+                              remote, sizeof remote, err, sizeof err);
+  DVR_TRAVA();
+  smbEnvioAtivo = 0;
+  smbEnvioId[0] = 0;
+  for (int j = 0; j < gravTotal; j++) {
+    if (!strcmp(gravLista[j].id, job->id)) {
+      encontrado = 1;
+      if (gravLista[j].smbEstado != DVR_SMB_REMOVIDO) {
+        if (okUp) {
+          gravLista[j].smbEstado = DVR_SMB_ENVIADO;
+          snprintf(gravLista[j].caminhoSmb, sizeof gravLista[j].caminhoSmb, "%s", remote);
+          gravLista[j].erroSmb[0] = 0;
+        } else {
+          gravLista[j].smbEstado = DVR_SMB_ERRO;
+          gravLista[j].smbTentativas++;
+          snprintf(gravLista[j].erroSmb, sizeof gravLista[j].erroSmb, "%s", err);
+        }
+      } else if (okUp) {
+        // A remocao foi pedida durante o envio: guarda o destino para a limpeza.
+        snprintf(gravLista[j].caminhoSmb, sizeof gravLista[j].caminhoSmb, "%s", remote);
+      }
+      salvarGravacoes();
+      break;
+    }
+  }
+  DVR_DESTRAVA();
+  if (okUp && !encontrado) {
+    char errDel[160] = "";
+    smbApagarArquivo(&job->cfg, &job->ops, job->hasOps, remote, job->local, errDel, sizeof errDel);
+  }
+  free(job);
+  return NULL;
+}
+#endif
+
 static int apagarGravacaoIndiceTrava(int idx) {
   DvrGravacao g;
   DvrSmbCfg cfg;
@@ -1400,6 +1452,7 @@ void dvr_passo(void) {
     for (int i = 0; i < gravTotal; i++) {
       if (gravLista[i].smbEstado == DVR_SMB_REMOVIDO) {
         char cid[96], csmb[512], aloc[512], err[160] = "";
+        if (smbEnvioAtivo && !strcmp(gravLista[i].id, smbEnvioId)) continue;
         snprintf(cid, sizeof cid, "%s", gravLista[i].id);
         snprintf(csmb, sizeof csmb, "%s", gravLista[i].caminhoSmb);
         snprintf(aloc, sizeof aloc, "%s", gravLista[i].arquivoLocal);
@@ -1419,32 +1472,35 @@ void dvr_passo(void) {
         }
         continue;
       }
-      if (gravLista[i].smbEstado == DVR_SMB_PENDENTE ||
-          (gravLista[i].smbEstado == DVR_SMB_ERRO && gravLista[i].smbTentativas < 3 &&
-           agora - ultimoSmbRetry >= 2)) {
-        char gid[96], aloc[512], remote[512] = "", err[160] = "";
-        snprintf(gid, sizeof gid, "%s", gravLista[i].id);
-        snprintf(aloc, sizeof aloc, "%s", gravLista[i].arquivoLocal);
+      if (!smbEnvioAtivo &&
+          (gravLista[i].smbEstado == DVR_SMB_PENDENTE ||
+           (gravLista[i].smbEstado == DVR_SMB_ERRO && gravLista[i].smbTentativas < 3 &&
+            agora - ultimoSmbRetry >= 2))) {
         ultimoSmbRetry = agora;
-        DVR_DESTRAVA();
-        int okUp = smbEnviarArquivo(&cfg, &ops, hasOps, aloc, remote, sizeof remote, err, sizeof err);
-        DVR_TRAVA();
-        for (int j = 0; j < gravTotal; j++) {
-          if (!strcmp(gravLista[j].id, gid)) {
-            if (okUp) {
-              gravLista[j].smbEstado = DVR_SMB_ENVIADO;
-              snprintf(gravLista[j].caminhoSmb, sizeof gravLista[j].caminhoSmb, "%s", remote);
-              gravLista[j].erroSmb[0] = 0;
-            } else {
-              gravLista[j].smbEstado = DVR_SMB_ERRO;
-              gravLista[j].smbTentativas++;
-              snprintf(gravLista[j].erroSmb, sizeof gravLista[j].erroSmb, "%s", err);
+#if !defined(_WIN32)
+        {
+          DvrSmbEnvio *job = calloc(1, sizeof *job);
+          if (job) {
+            pthread_t t;
+            job->cfg = cfg;
+            job->ops = ops;
+            job->hasOps = hasOps;
+            snprintf(job->id, sizeof job->id, "%s", gravLista[i].id);
+            snprintf(job->local, sizeof job->local, "%s", gravLista[i].arquivoLocal);
+            snprintf(smbEnvioId, sizeof smbEnvioId, "%s", job->id);
+            smbEnvioAtivo = 1;
+            if (pthread_create(&t, NULL, smbEnvioFio, job) == 0) pthread_detach(t);
+            else {
+              smbEnvioAtivo = 0;
+              smbEnvioId[0] = 0;
+              free(job);
             }
-            salvarGravacoes();
-            break;
           }
         }
-        break; // um envio por passo para manter o fio principal leve
+#else
+        // Sem pthreads neste alvo; o backend SMB ja esta indisponivel nele.
+#endif
+        break; // um envio por vez para manter o fio principal leve
       }
     }
   }
