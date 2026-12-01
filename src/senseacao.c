@@ -892,6 +892,23 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
   return got;
 }
 
+static int tituloSenseRepetido(const SenseTitulo *base, int n, const SenseTitulo *cand) {
+  char ca[180], cb[180], ta[180], tb[180];
+  if (!base || !cand) return 0;
+  if (cand->imdb[0]) {
+    for (int i = 0; i < n; i++)
+      if (!strcmp(base[i].imdb, cand->imdb)) return 1;
+  }
+  dobrarAscii(cand->titulo, ta, sizeof ta);
+  canonFraseBusca(ta, ca, sizeof ca);
+  for (int i = 0; i < n; i++) {
+    dobrarAscii(base[i].titulo, tb, sizeof tb);
+    canonFraseBusca(tb, cb, sizeof cb);
+    if (ca[0] && !strcmp(ca, cb)) return 1;
+  }
+  return 0;
+}
+
 static void registrarContextoTitulos(const SenseResposta *r) {
   SenseTitulo buf[SENSE_TITULOS_MAX];
   int nb = 0;
@@ -2201,9 +2218,18 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     SenseBloco *bc = &out->blocos[out->nBlocos++];
     bc->tipo = SENSE_B_COMPARAR;
     copiarTxt(bc->cabecalho, sizeof bc->cabecalho, txtLoc("Comparar opções"));
-    bc->nTitulos = buscarTitulosMencionados(norm, 3, soFilme, soSerie, bc->titulos);
-    if (bc->nTitulos < 2)
-      bc->nTitulos = buscarNoCatalogo(limpa, 3, soFilme, soSerie, 0, 1, bc->titulos);
+    SenseTitulo exatos[3], achados[3];
+    int nExatos = buscarTitulosMencionados(norm, 3, soFilme, soSerie, exatos);
+    int nAchados = 0;
+    bc->nTitulos = 0;
+    for (int i = 0; i < nExatos && bc->nTitulos < 3; i++)
+      bc->titulos[bc->nTitulos++] = exatos[i];
+    if (nExatos < 3)
+      nAchados = buscarNoCatalogo(limpa, 3, soFilme, soSerie, 0, 1, achados);
+    for (int i = 0; i < nAchados && bc->nTitulos < 3; i++) {
+      if (!tituloSenseRepetido(bc->titulos, bc->nTitulos, &achados[i]))
+        bc->titulos[bc->nTitulos++] = achados[i];
+    }
     if (bc->nTitulos < 2 && nLastTitulos >= 2) {
       bc->nTitulos = 0;
       for (int i = 0; i < nLastTitulos && i < 3; i++)

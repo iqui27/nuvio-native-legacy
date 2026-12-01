@@ -452,6 +452,25 @@ int main(void) {
   assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9000002"));
   popularCatalogo();
 
+  // Entradas repetidas do mesmo titulo nao podem tomar o lugar do segundo
+  // titulo mencionado na comparacao.
+  mockCat[4] = mockCat[0];
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9000003");
+  mockCatN = 5;
+  senseacao_resolver_local("Comparar Duna e Matrix", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0133093"));
+  popularCatalogo();
+
+  // Com dois titulos exatos, a busca por tokens ainda completa um terceiro
+  // titulo abreviado em vez de parar nos dois primeiros.
+  senseacao_resolver_local("Comparar Duna e Matrix com Inter", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 3);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0133093"));
+  assert(!strcmp(r.blocos[0].titulos[2].imdb, "tt0816692"));
+
   senseacao_resolver_local("Meu vídeo está travando", &r);
   assert(!strcmp(r.intencao, "diagnosticar"));
   assert(r.blocos[0].tipo == SENSE_B_ACAO && r.blocos[0].acaoTipo == SENSE_AC_DIAGNOSTICAR);
