@@ -1697,6 +1697,8 @@ static void preservarPinsComChavesDeRollbackSobrepostas(void) {
   assert(!strcmp(fil_hero_fonte(), chaveConta));
   assert(fil_tipo(chaveConta) == FIL_TIPO_COLECAO);
   assert(fil_tipo(chaveLiteral) == FIL_TIPO_DESTAQUE);
+  assert(homefil_indice(chaveConta) >= 0 && homefil_indice(chaveLiteral) >= 0);
+  assert(homefil_indice(chaveConta) < homefil_indice(chaveLiteral));
   assert(ov_ativa(chaveConta) && ov_ativa(chaveLiteral));
   verificarTexto("colfixada.txt", "\t#cf2\nconta:conta:kit_0_0\tLiteral account\n"
       "conta:kit_0_0\tAccount Favorites\n");
