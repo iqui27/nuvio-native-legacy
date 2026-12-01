@@ -657,6 +657,7 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   }
   for (int i = 0; i < cfN; i++) {
     if (!contaCorrigida[i][0]) continue;
+    if (m->n >= CF_MAX) goto fim;
     CfFixa *fixa = &cfFixas[i];
     int k = m->n;
     int tamAntes = snprintf(m->antes[k], sizeof m->antes[k], CF_PREFIXO "%s", fixa->id);
