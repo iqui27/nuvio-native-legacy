@@ -4518,6 +4518,32 @@ static int gv_activate(void){
       guia_epg_manual_definir(c->id,"","-");gv_snap_force=1;gv_voltar();
     }
     return 1;}
+  if(!strcmp(screen,"dvr-lista")){
+    if(focus>=2900&&focus<2905){
+      DvrAgendamento ag[8];int nag=dvr_listar_agendados(ag,8),idx=focus-2900;
+      if(idx<nag&&(ag[idx].estado==DVR_AG_PENDENTE||ag[idx].estado==DVR_AG_GRAVANDO)){
+        int ok=dvr_cancelar(ag[idx].canalId,ag[idx].ini);
+        glem_aviso_curto(i18n(ok?"Gravação cancelada":"Não foi possível cancelar"));
+      }
+    }else if(focus>=2910&&focus<2914){
+      DvrGravacao grav[8];int ng=dvr_listar_gravacoes(grav,8),idx=focus-2910;
+      if(idx<ng&&grav[idx].arquivoLocal[0]&&access(grav[idx].arquivoLocal,R_OK)==0){
+        snprintf(dvr_play_id,sizeof dvr_play_id,"%s",grav[idx].id);
+        snprintf(dvr_play_title,sizeof dvr_play_title,"%s",grav[idx].titulo[0]?grav[idx].titulo:grav[idx].canalNome);
+        snprintf(dvr_play_path,sizeof dvr_play_path,"%s",grav[idx].arquivoLocal);
+        dvr_play_pending=1;guia_fechar();g5ui_close();
+      }else glem_aviso_curto(i18n("Arquivo de gravação indisponível"));
+    }else if(focus>=2920&&focus<2924){
+      DvrGravacao grav[8];int ng=dvr_listar_gravacoes(grav,8),idx=focus-2920;
+      if(idx<ng){int ok=dvr_apagar_gravacao(grav[idx].id);glem_aviso_curto(i18n(ok?"Gravação apagada":"Não foi possível apagar"));}
+    }else gv_voltar();
+    return 1;}
+  if(!strcmp(screen,"edremoto-tv")){
+    if(focus==2940){int ok=edremoto_commit();gv_snap_force=1;glem_aviso_curto(i18n(ok?"Alterações aplicadas":"Sem alterações pendentes"));}
+    else if(focus==2941){char st[64];edremoto_descartar();snprintf(st,sizeof st,"{\"s\":\"reset\",\"n\":%u}",++gv_edremoto_reset_seq);celular_status(st);glem_aviso_curto(i18n("Alterações descartadas"));}
+    else if(focus==2942){gv_voltar();gv_edremoto_abrir();}
+    else gv_voltar();
+    return 1;}
   if(gv_sheet()||!strncmp(screen,"epg-",4)){
     if(!strcmp(screen,"ajustes")){
       if(focus==1936){gv_voltar();return 1;}
@@ -4554,32 +4580,6 @@ static int gv_activate(void){
       if(focus==1975)input(4,"URL XMLTV",draft.xmltv,1);
       else if(focus>=1970&&focus<1973){epg_recarregar();gv_voltar();}
     }
-    return 1;}
-  if(!strcmp(screen,"dvr-lista")){
-    if(focus>=2900&&focus<2905){
-      DvrAgendamento ag[8];int nag=dvr_listar_agendados(ag,8),idx=focus-2900;
-      if(idx<nag&&(ag[idx].estado==DVR_AG_PENDENTE||ag[idx].estado==DVR_AG_GRAVANDO)){
-        int ok=dvr_cancelar(ag[idx].canalId,ag[idx].ini);
-        glem_aviso_curto(i18n(ok?"Gravação cancelada":"Não foi possível cancelar"));
-      }
-    }else if(focus>=2910&&focus<2914){
-      DvrGravacao grav[8];int ng=dvr_listar_gravacoes(grav,8),idx=focus-2910;
-      if(idx<ng&&grav[idx].arquivoLocal[0]&&access(grav[idx].arquivoLocal,R_OK)==0){
-        snprintf(dvr_play_id,sizeof dvr_play_id,"%s",grav[idx].id);
-        snprintf(dvr_play_title,sizeof dvr_play_title,"%s",grav[idx].titulo[0]?grav[idx].titulo:grav[idx].canalNome);
-        snprintf(dvr_play_path,sizeof dvr_play_path,"%s",grav[idx].arquivoLocal);
-        dvr_play_pending=1;guia_fechar();g5ui_close();
-      }else glem_aviso_curto(i18n("Arquivo de gravação indisponível"));
-    }else if(focus>=2920&&focus<2924){
-      DvrGravacao grav[8];int ng=dvr_listar_gravacoes(grav,8),idx=focus-2920;
-      if(idx<ng){int ok=dvr_apagar_gravacao(grav[idx].id);glem_aviso_curto(i18n(ok?"Gravação apagada":"Não foi possível apagar"));}
-    }else gv_voltar();
-    return 1;}
-  if(!strcmp(screen,"edremoto-tv")){
-    if(focus==2940){int ok=edremoto_commit();gv_snap_force=1;glem_aviso_curto(i18n(ok?"Alterações aplicadas":"Sem alterações pendentes"));}
-    else if(focus==2941){char st[64];edremoto_descartar();snprintf(st,sizeof st,"{\"s\":\"reset\",\"n\":%u}",++gv_edremoto_reset_seq);celular_status(st);glem_aviso_curto(i18n("Alterações descartadas"));}
-    else if(focus==2942){gv_voltar();gv_edremoto_abrir();}
-    else gv_voltar();
     return 1;}
   if(!strcmp(screen,"fontes-erro")){
     if(focus>=1990&&focus<1993)gv_go("epg-verificando");
