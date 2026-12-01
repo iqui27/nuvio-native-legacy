@@ -598,7 +598,7 @@ static int tokenRelevante(const char *tok) {
     "que", "quero", "ver", "assistir", "filme", "filmes", "serie", "series", "algo",
     "cria", "criar", "nova", "novo", "lista", "categoria", "fileira", "prateleira",
     "home", "sobre", "fala", "fale", "me", "sobre", "esse", "esses", "essa", "essas",
-    "comparar", "compara", "entre", "curto", "curtos", "bom", "boa", "hoje", "noite",
+    "comparar", "compara", "entre", "contra", "versus", "vs", "curto", "curtos", "bom", "boa", "hoje", "noite",
     "busca", "buscar", "procura", "procurar", "mostra", "mostrar", "lembre", "lembrete"
   };
   if (strlen(tok) < 3) return 0;
