@@ -489,6 +489,10 @@ int main(void) {
   mockCatN = 5;
   senseacao_resolver_local("Comparar Duna contra Matrix", &r);
   assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
+  senseacao_resolver_local("Comparar Matrix Resurrections e Duna", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt9000004"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt1160419"));
   popularCatalogo();
   snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt9000004");
   snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "movie");

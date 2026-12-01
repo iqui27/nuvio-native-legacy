@@ -857,59 +857,95 @@ static int contarTituloNaFrase(const char *norm, const char *tituloNorm) {
 static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
                                     int soTipoFilme, int soTipoSerie,
                                     SenseTitulo *out) {
-  int totalCat, got = 0;
-  long posicoes[SENSE_TITULOS_MAX];
-  int indices[SENSE_TITULOS_MAX];
+#define SENSE_MATCH_EXATO_MAX 32
+  int totalCat, got = 0, nMatch = 0;
+  long mpos[SENSE_MATCH_EXATO_MAX];
+  int mind[SENSE_MATCH_EXATO_MAX], mlen[SENSE_MATCH_EXATO_MAX], mord[SENSE_MATCH_EXATO_MAX];
+  char mcan[SENSE_MATCH_EXATO_MAX][180];
+  int escolhidos[SENSE_MATCH_EXATO_MAX], nEsc = 0;
   if (!normConsulta || !cat_n || !cat_item || !out || maxTitulos < 1) return 0;
   if (maxTitulos > SENSE_TITULOS_MAX) maxTitulos = SENSE_TITULOS_MAX;
   char consultaCan[SENSE_FRASE_MAX];
   canonFraseBusca(normConsulta, consultaCan, sizeof consultaCan);
   totalCat = cat_n();
+
   for (int i = 0; i < totalCat; i++) {
     const CatItem *ci = cat_item(i);
     char nt[180], ntCan[180];
-    int pos, dup = 0;
+    const char *p;
     if (!itemSeguroParaPerfil(ci)) continue;
     if (soTipoFilme && strcmp(ci->tipo, "movie") != 0) continue;
     if (soTipoSerie && strcmp(ci->tipo, "series") != 0) continue;
     dobrarAscii(ci->titulo, nt, sizeof nt);
     canonFraseBusca(nt, ntCan, sizeof ntCan);
-    pos = tituloMencionadoNaFrase(consultaCan, ntCan);
-    if (!pos) continue;
-    int mesmosTitulos = 0;
-    int ocorrencias = contarTituloNaFrase(consultaCan, ntCan);
-    for (int k = 0; k < got; k++) {
-      const CatItem *prev = cat_item(indices[k]);
-      char pt[180], ptCan[180];
-      if (!prev) continue;
-      dobrarAscii(prev->titulo, pt, sizeof pt);
-      canonFraseBusca(pt, ptCan, sizeof ptCan);
-      if (!strcmp(prev->imdb, ci->imdb)) { dup = 1; break; }
-      if (!strcmp(ptCan, ntCan)) mesmosTitulos++;
+    if (!ntCan[0]) continue;
+    size_t n = strlen(ntCan);
+    p = strstr(consultaCan, ntCan);
+    while (p && nMatch < SENSE_MATCH_EXATO_MAX) {
+      int antesOk = (p == consultaCan) || !isalnum((unsigned char)p[-1]);
+      int depoisOk = !p[n] || !isalnum((unsigned char)p[n]);
+      if (antesOk && depoisOk) {
+        mpos[nMatch] = (long)(p - consultaCan) + 1;
+        mlen[nMatch] = (int)n;
+        mind[nMatch] = i;
+        copiarTxt(mcan[nMatch], sizeof mcan[0], ntCan);
+        nMatch++;
+      }
+      p = strstr(p + 1, ntCan);
     }
-    if (!dup && mesmosTitulos >= ocorrencias) dup = 1;
-    if (dup) continue;
-    int at;
-    if (got < maxTitulos) {
-      at = got++;
-    } else {
-      if (pos >= posicoes[got - 1]) continue;
-      at = got - 1;
-    }
-    while (at > 0 && posicoes[at - 1] > pos) {
-      posicoes[at] = posicoes[at - 1];
-      indices[at] = indices[at - 1];
-      at--;
-    }
-    posicoes[at] = pos;
-    indices[at] = i;
+    if (nMatch >= SENSE_MATCH_EXATO_MAX) break;
   }
-  if (got > maxTitulos) got = maxTitulos;
-  for (int i = 0; i < got; i++) {
-    const CatItem *ci = cat_item(indices[i]);
-    preencherSenseTituloDeCat(indices[i], ci, ci->genero, &out[i]);
+
+  for (int i = 0; i < nMatch; i++) mord[i] = i;
+  for (int a = 0; a < nMatch; a++) {
+    for (int b = a + 1; b < nMatch; b++) {
+      int ma = mord[a], mb = mord[b];
+      if (mpos[mb] < mpos[ma] ||
+          (mpos[mb] == mpos[ma] && mlen[mb] > mlen[ma])) {
+        mord[a] = mb;
+        mord[b] = ma;
+      }
+    }
+  }
+
+  int baseM[SENSE_MATCH_EXATO_MAX], nBase = 0;
+  long cobertoAte = -1;
+  for (int om = 0; om < nMatch; om++) {
+    int mi = mord[om];
+    if ((long)mpos[mi] < cobertoAte) continue;
+    baseM[nBase++] = mi;
+    cobertoAte = mpos[mi] + mlen[mi];
+  }
+
+  for (int om = 0; om < nMatch && nEsc < maxTitulos; om++) {
+    int mi = mord[om];
+    int trechoBase = 0, mencoes = 0, mesmoTitulo = 0, dupImdb = 0;
+    const CatItem *ci = cat_item(mind[mi]);
+    if (!ci) continue;
+    for (int b = 0; b < nBase; b++) {
+      int bm = baseM[b];
+      if (!strcmp(mcan[bm], mcan[mi])) mencoes++;
+      if (mpos[bm] == mpos[mi] && mlen[bm] == mlen[mi] &&
+          !strcmp(mcan[bm], mcan[mi]))
+        trechoBase = 1;
+    }
+    if (!trechoBase) continue;
+    for (int k = 0; k < nEsc; k++) {
+      const CatItem *prev = cat_item(mind[escolhidos[k]]);
+      if (prev && !strcmp(prev->imdb, ci->imdb)) dupImdb = 1;
+      if (!strcmp(mcan[escolhidos[k]], mcan[mi])) mesmoTitulo++;
+    }
+    if (dupImdb || mesmoTitulo >= mencoes) continue;
+    escolhidos[nEsc++] = mi;
+  }
+
+  for (int i = 0; i < nEsc; i++) {
+    int idx = mind[escolhidos[i]];
+    const CatItem *ci = cat_item(idx);
+    preencherSenseTituloDeCat(idx, ci, ci->genero, &out[got++]);
   }
   return got;
+#undef SENSE_MATCH_EXATO_MAX
 }
 
 static int tituloSenseRepetido(const SenseTitulo *base, int n, const SenseTitulo *cand,
