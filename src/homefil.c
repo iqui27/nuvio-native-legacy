@@ -464,10 +464,10 @@ static int cfClassificarLegado(const CfFixa *fixa, int p, int *kitEstado, int pr
   return pConta || pKit;
 }
 
-static int cfClassificarNoKitAnterior(const CfFixa *fixa, int p, int temKitDisco,
+static int cfClassificarNoKitAnterior(const CfFixa *fixa, int p, CfEstadoKit estadoKit,
                                       const ColFolder *pastas, int n, int *ehKitOut) {
   *ehKitOut = 0;
-  if (!idSinteticoKit(fixa->id) || !temKitDisco) return 1;
+  if (!idSinteticoKit(fixa->id) || estadoKit == CF_KIT_AUSENTE) return 1;
   const ColFolder *pConta, *pKit;
   int contaPronta = cfContaPronta(p);
   cfProcurarOrigens(fixa->id, &pConta, &pKit);
@@ -476,6 +476,12 @@ static int cfClassificarNoKitAnterior(const CfFixa *fixa, int p, int temKitDisco
   pKit = NULL;
   for (int i = 0; i < n; i++)
     if (!strcmp(pastas[i].id, fixa->id)) { pKit = &pastas[i]; break; }
+  // Um kit novo nao prova o conteudo do arquivo ilegivel. So recupera um
+  // pino como kit se coincidirem ID e titulo; sem evidencia, guarda o pino.
+  if (estadoKit == CF_KIT_ILEGIVEL) {
+    if (!pKit || !fixa->titulo[0] || strcmp(fixa->titulo, pKit->title)) pKit = NULL;
+    if (!pConta && !pKit) return 0;
+  }
   if (!pConta && !contaPronta && (!pKit || !fixa->titulo[0] || strcmp(fixa->titulo, pKit->title))) return 0;
   *ehKitOut = !pConta && !pKit ? 1 : cfEscolherKit(fixa, pConta, pKit);
   return 1;
@@ -627,8 +633,8 @@ fim:
   return ok;
 }
 
-int cf_migrar_legado_no_lote(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit) {
-  return cfMigrarTrancado(p, temKitDisco, pastasKit, nPastasKit, 1, NULL);
+int cf_migrar_legado_no_lote(int p, CfEstadoKit estadoKit, const ColFolder *pastasKit, int nPastasKit) {
+  return cfMigrarTrancado(p, estadoKit, pastasKit, nPastasKit, 1, NULL);
 }
 
 static int cfMigrarPassivo(void *contexto) {

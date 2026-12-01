@@ -12,6 +12,7 @@
 #define col_resposta_valida syncordem_col_valida_stub
 #define colfileiras_sincronizar syncordem_colfileiras_stub
 #define colfileiras_receber syncordem_colfileiras_receber_stub
+#define colfileiras_receber_cache syncordem_colfileiras_receber_cache_stub
 #define colfileiras_contexto syncordem_colfileiras_contexto_stub
 #include "syncordem.c"
 #undef main
@@ -24,6 +25,7 @@
 #undef col_resposta_valida
 #undef colfileiras_sincronizar
 #undef colfileiras_receber
+#undef colfileiras_receber_cache
 #undef colfileiras_contexto
 #include "colecoes.h"
 #include "fileiras.h"
@@ -74,6 +76,10 @@ static void folder(const char *id) {
   assert(col_n() == 1 && col_folder(0));
   assert(!strcmp(col_folder(0)->id, id));
 }
+static int contaFresca(void *contexto) {
+  (void)contexto;
+  return col_conta_pronta_trancado(2);
+}
 int main(int argc, char **argv) {
   assert(argc == 2);
   escolher(2);
@@ -82,6 +88,7 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "network")) {
     ciclo();
     folder("remote-folder");
+    assert(col_lote_executar(contaFresca, NULL));
     char *copy = contacache_ler(CC_COLECOES, 2, sessao_usuario(), NULL);
     assert(copy && !strcmp(copy, object)); free(copy);
     assert(!contacache_ler(CC_COLECOES, 1, sessao_usuario(), NULL));
@@ -110,6 +117,7 @@ int main(int argc, char **argv) {
     collectionsStatus = 503; payload = NULL;
     outageBeforeCollections = !strcmp(argv[1], "copy");
     ciclo(); folder("remote-folder");
+    assert(!col_lote_executar(contaFresca, NULL));
     assert(sync_servidor_fora() == 503);
   } else if (!strcmp(argv[1], "isolated")) {
     assert(contacache_gravar(CC_COLECOES, 1, sessao_usuario(), object));

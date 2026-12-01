@@ -1291,6 +1291,46 @@ static void migrarArranqueConta(void) {
   }
 }
 
+static void cacheColecoesNaoDecideOrigem(void) {
+  const char *legado = "kit_0_0\tUma\n";
+  assert(dados_gravar(arquivo, kitLegado));
+  assert(dados_gravar("colfixada.txt", legado));
+  const char *empate = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Uma", "2")) "]";
+  // A ausencia de uma pasta numa copia nao prova que o pino veio do kit.
+  assert(colfileiras_receber_cache("{\"collections\":[]}") == 0);
+  recarregarPerfil();
+  assert(cf_precisa_migrar() && cf_fixada("kit_0_0"));
+  verificarTexto("colfixada.txt", legado);
+  assert(colfileiras_receber_cache(empate) == 1);
+  col_arte_conta(1);
+  assert(cf_migrar_legado(-1) && cf_precisa_migrar());
+  verificarTexto("colfixada.txt", legado);
+  // Mesmo sem mudar o JSON, a resposta da rede confirma o pino da conta.
+  assert(colfileiras_receber(empate) == 1);
+  assert(!cf_precisa_migrar() && cf_fixada("conta:kit_0_0") && !cf_fixada("kit_0_0"));
+}
+
+static void recuperarKitIlegivelPreservaPinoSemPar(void) {
+  const char *pendente = "colpin_legado:kit_9_0", *conta = "colpin_conta:kit_9_0";
+  for (int sincronizou = 0; sincronizou <= 1; sincronizou++) {
+    col_esquecer_perfil();
+    if (sincronizou) assert(colfileiras_receber("{\"collections\":[]}") == 0);
+    assert(dados_gravar(arquivo, "[{"));
+    assert(dados_gravar("colfixada.txt", "kit_9_0\tPasta da conta\n"));
+    assert(dados_gravar("ocultavistos.txt", "colpin_kit_9_0\n"));
+    assert(dados_gravar("fileirasui-p1.txt", "hero colpin_kit_9_0\n"
+        "linha colpin_kit_9_0\t0\t3\t2\t0\tPasta da conta\n"));
+    recarregarPerfil();
+    assert(!homekit_tem() && cf_precisa_migrar());
+    assert(homekit_aplicar_json(kitLegado) == HK_OK);
+    assert(cf_n() == 1 && cf_precisa_migrar() && ov_ativa(pendente));
+    assert(!strcmp(fil_hero_fonte(), pendente));
+    assert(colfileiras_receber("[" GRUPO("conta", "Conta", PASTA("kit_9_0", "Pasta da conta", "2")) "]") == 1);
+    assert(cf_fixada("conta:kit_9_0") && !cf_precisa_migrar());
+    assert(!strcmp(fil_hero_fonte(), conta) && ov_ativa(conta));
+  }
+}
+
 static void alternarComOrfaoLegado(void) {
   const char *orfao = "#cf2\nlegado:kit_77_0\tIndefinida\n";
   assert(dados_gravar(arquivo, kit));
@@ -1961,6 +2001,8 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "refixar-kit-legado-preserva-fileira")) refixarKitLegadoPreservaFileira();
   else if (argc == 2 && !strcmp(argv[1], "fixar-kit-com-legado-pendente-isola-fileiras")) fixarKitComLegadoPendenteIsolaFileiras();
   else if (argc == 2 && !strcmp(argv[1], "migrar-arranque-conta")) migrarArranqueConta();
+  else if (argc == 2 && !strcmp(argv[1], "cache-nao-decide-origem")) cacheColecoesNaoDecideOrigem();
+  else if (argc == 2 && !strcmp(argv[1], "recuperar-kit-ilegivel-preserva-pino")) recuperarKitIlegivelPreservaPinoSemPar();
   else if (argc == 2 && !strcmp(argv[1], "alternar-com-orfao-legado")) alternarComOrfaoLegado();
   else if (argc == 2 && !strcmp(argv[1], "mesclar-fileira-padrao-migracao")) mesclarFileiraPadraoMigracao();
   else if (argc == 2 && !strcmp(argv[1], "reinstalar-kit-corrompido-legado")) reinstalarKitCorrompidoLegado();
