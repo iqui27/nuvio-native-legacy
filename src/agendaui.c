@@ -735,7 +735,7 @@ static int grupoDe(const AgItem *it) {
 static int grupo(int i) { return grupoDe(agenda_lista(i)); }
 
 #define AG_ROW_H   116.0f   // 96 de miniatura + 10 em cima e embaixo
-#define AG_GRP_H    51.0f   // .grp: 18 + texto + 6 + fio + 6
+#define AG_GRP_H    58.0f   // .grp: 18 + texto + 6 + fio + 6
 #define AG_GAP       4.0f
 // A lista da TV mede em pixels reais. No telefone, texto, linhas e botoes
 // acompanham o tamanho da interface, sem alterar a lista do painel Social.
@@ -1310,7 +1310,7 @@ static float altLinha(TxtEstilo e, int c);
 // O ROTULO EM CAIXA ALTA do mockup (.cap2: 15/600, letter-spacing .06em): o
 // TXT_MINI (15 bold) espacado. `x` < 0 so mede.
 static float kicker(const char *s, int r, int g, int b, float x, float y, float a) {
-  return txt_tracking(TXT_MINI, s, r, g, b, x, y, a, 0.9f);
+  return txt_tracking(TXT_ILHA_SECAO, s, r, g, b, x, y, a, 0.9f);
 }
 static void acentoInt(int *r, int *g, int *b) {
   float ar, ag, ab;
@@ -1493,8 +1493,8 @@ static float seloC1(const char *s, float x, float y, int escuro, float a, int de
   int r, g, b;
   if (!s || !s[0]) return 0.0f;
   if (escuro) { r = g = b = 255; } else acentoClaro(0.5f, &r, &g, &b);
-  w = txC1(TXT_AJ_CAPS13, 14, s, r, g, b, -1.0f, 0, 15.0f, P(600), 1.0f) + 2.0f * padX;
-  h = hC1(TXT_AJ_CAPS13, 14, 15.0f, r) + 2.0f * padY;
+  w = txC1(TXT_AJ_CAPS13, 14, s, r, g, b, -1.0f, 0, 21.0f, P(600), 1.0f) + 2.0f * padX;
+  h = hC1(TXT_AJ_CAPS13, 14, 21.0f, r) + 2.0f * padY;
   if (desenhar && a > 0.001f) {
     GfxRect pr = { x, y, w, h };
     if (escuro) gfx_cor(pr, 0.5f, 0, 0, 0, 0.55f * a);
@@ -1503,7 +1503,7 @@ static float seloC1(const char *s, float x, float y, int escuro, float a, int de
       ajustes_acento(&ar, &ag, &ab);
       gfx_cor(pr, 0.5f, ar, ag, ab, 0.16f * a);
     }
-    txC1(TXT_AJ_CAPS13, 14, s, r, g, b, x + padX, y + padY, 15.0f, P(600), a);
+    txC1(TXT_AJ_CAPS13, 14, s, r, g, b, x + padX, y + padY, 21.0f, P(600), a);
   }
   return w;
 }
@@ -1513,8 +1513,8 @@ static float seloC1(const char *s, float x, float y, int escuro, float a, int de
 static float chipC1(const char *s, float x, float y, int on, int sino, float a) {
   float padX = P(22), padY = P(12), ic = sino ? P(23) + P(10) : 0.0f;
   int c = on ? 17 : 244;
-  float tw = txC1(TXT_AJ_SEG, 20, s, c, c, c, -1.0f, 0, 22.0f, P(400), 1.0f);
-  float th = hC1(TXT_AJ_SEG, 20, 22.0f, c);
+  float tw = txC1(TXT_AJ_SEG, 20, s, c, c, c, -1.0f, 0, 27.0f, P(400), 1.0f);
+  float th = hC1(TXT_AJ_SEG, 20, 27.0f, c);
   GfxRect r = { x, y, padX * 2.0f + ic + tw, padY * 2.0f + th };
   if (on) gfx_cor(r, 0.5f, 1, 1, 1, a);
   else if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, 0.07f * a);
@@ -1522,7 +1522,7 @@ static float chipC1(const char *s, float x, float y, int on, int sino, float a) 
   if (sino)
     gfx_icone((GfxRect){ x + padX, y + (r.h - P(23)) * 0.5f, P(23), P(23) }, "aj_bell",
               c / 255.0f, c / 255.0f, c / 255.0f, a);
-  txC1(TXT_AJ_SEG, 20, s, c, c, c, x + padX + ic, y + padY, 22.0f, P(400), a);
+  txC1(TXT_AJ_SEG, 20, s, c, c, c, x + padX + ic, y + padY, 27.0f, P(400), a);
   return r.w;
 }
 
@@ -1611,8 +1611,8 @@ static void desenhaEsquerda(const AgC1 *L, float a) {
     if (ep[0] && apoio[0]) snprintf(buf, sizeof buf, "%s \xc2\xb7 %s", ep, apoio);
     else snprintf(buf, sizeof buf, "%s", ep[0] ? ep : apoio);
     if (buf[0]) {
-      txC1(TXT_V2_24, 24, buf, AG_INK2, L->x0, y, 24.0f, w, a);
-      y += hC1(TXT_V2_24, 24, 24.0f, 179) + P(12);
+      txC1(TXT_V2_24, 24, buf, AG_INK2, L->x0, y, 29.0f, w, a);
+      y += hC1(TXT_V2_24, 24, 29.0f, 179) + P(14);
     } }
 
   // A sinopse (21, ate 3 linhas) e, quando ha, a ultima manchete como citacao
@@ -1623,20 +1623,20 @@ static void desenhaEsquerda(const AgC1 *L, float a) {
     maxSin = temNot ? 2 : 3;
     if (aviso) maxSin--;
     if (it->sinopse[0]) {
-      float lead = sinopse_entrelinha(TXT_AJ_ESTADO, 30);
-      float px = sinopse_entrelinha(TXT_AJ_ESTADO, 21);
-      int max = sinopse_linhas(TXT_AJ_ESTADO, 30, maxSin);
+      float lead = sinopse_entrelinha(TXT_AJ_ESTADO, 38);
+      float px = sinopse_entrelinha(TXT_AJ_ESTADO, 26);
+      int max = sinopse_linhas(TXT_AJ_ESTADO, 38, maxSin);
       int k = blocoC1(TXT_AJ_ESTADO, 18, it->sinopse, L->x0, y, px, w, lead, max, AG_INK2, a);
       y += P(lead) * (float)k + P(6);
     }
     if (temNot) {
       const char *dica = i18n("OK para ler mais");
-      float dw = txC1(TXT_ILHA_APOIO, 16, dica, AG_INK3, -1.0f, 0, 18.0f, w, 1.0f);
+      float dw = txC1(TXT_ILHA_APOIO, 16, dica, AG_INK3, -1.0f, 0, 23.0f, w, 1.0f);
       float qw;
       snprintf(buf, sizeof buf, "\xe2\x80\x9c%s\xe2\x80\x9d", nt->titulo);
-      qw = txC1(TXT_AJ_ESTADO, 18, buf, 205, 208, 214, L->x0, y, 21.0f, w - dw - P(14), a);
-      txC1(TXT_ILHA_APOIO, 16, dica, AG_INK3, L->x0 + qw + P(14), y + P(3), 18.0f, dw + 1.0f, a);
-      y += P(30) + P(6);
+      qw = txC1(TXT_AJ_ESTADO, 18, buf, 205, 208, 214, L->x0, y, 26.0f, w - dw - P(14), a);
+      txC1(TXT_ILHA_APOIO, 16, dica, AG_INK3, L->x0 + qw + P(14), y + P(3), 23.0f, dw + 1.0f, a);
+      y += P(38) + P(6);
     } }
 
   // Os chips: o estado do lembrete e "Ver serie". Sao ESTADO, nao foco — o
@@ -1667,7 +1667,7 @@ static float segC1(float xDir, float yc, int desenhar) {
   const char *rot[2] = { i18n("Lista"), i18n("Mês") };
   int id[2] = { AG_CAB_LISTA, AG_CAB_MES };
   int telefone = agColunaUnica();
-  float corpo = telefone ? agTelefonePx(32) : 21;
+  float corpo = telefone ? agTelefonePx(32) : 26;
   TxtEstilo estilo = telefone ? TXT_G30M : TXT_AJ_SEG;
   float fonte = telefone ? 30 : 20;
   float padX = P(telefone ? agTelefonePx(24) : 16), padY = P(telefone ? agTelefonePx(16) : 6);
@@ -1744,7 +1744,7 @@ static void cabecalhoIlha(const AgC1 *L) {
     return;
   }
   txC1(TXT_AJ_ESTADO, 18, sub, AG_INK2, L->pnX + P(22),
-       yc - hC1(TXT_AJ_ESTADO, 18, 20.0f, 179) * 0.5f, 20.0f,
+       yc - hC1(TXT_AJ_ESTADO, 18, 26.0f, 179) * 0.5f, 26.0f,
        L->pnW - P(44) - segW - P(20), 1.0f);
 }
 
@@ -1875,12 +1875,12 @@ static void linhaC1(const AgC1 *L, const AgItem *it, float y, float f) {
   if (!strcmp(it->tipoEp, "premiere")) snprintf(selo, sizeof selo, "%s", i18n("Estreia"));
   else if (!strcmp(it->tipoEp, "finale")) snprintf(selo, sizeof selo, "%s", i18n("Final"));
   { float sw = selo[0] ? seloC1(selo, 0, 0, 0, 1.0f, 0) : 0.0f;
-    float nh = hC1(TXT_ILHA_NOME, 24, 24.0f, 244), mh = hC1(TXT_ILHA_APOIO, 16, 18.0f, 179);
+    float nh = hC1(TXT_ILHA_NOME, 24, 32.0f, 244), mh = hC1(TXT_ILHA_APOIO, 16, 26.0f, 179);
     float ny = y + (r.h - nh - P(2) - mh) * 0.5f, nw;
     nw = txC1(TXT_ILHA_NOME, 24, it->titulo[0] ? it->titulo : i18n("Série"), AG_INK,
-              tx, ny, 24.0f, sw > 0.0f ? tw - sw - P(10) : tw, apaga);
+              tx, ny, 32.0f, sw > 0.0f ? tw - sw - P(10) : tw, apaga);
     if (sw > 0.0f)
-      seloC1(selo, tx + nw + P(10), ny + (nh - hC1(TXT_AJ_CAPS13, 14, 15.0f, 255) - P(8)) * 0.5f,
+      seloC1(selo, tx + nw + P(12), ny + (nh - hC1(TXT_AJ_CAPS13, 14, 21.0f, 255) - P(8)) * 0.5f,
              0, apaga, 1);
 
     // A meta: "Qui 17 · T2 E4 · HBO"; mais tarde leva "em 7 semanas"; sem
@@ -1906,7 +1906,7 @@ static void linhaC1(const AgC1 *L, const AgItem *it, float y, float f) {
       if (sit && ep[0]) snprintf(meta, sizeof meta, "%s \xc2\xb7 %s", sit, ep);
       else snprintf(meta, sizeof meta, "%s", sit ? sit : ep[0] ? ep : i18n("Sem data"));
     }
-    txC1(TXT_ILHA_APOIO, 16, meta, AG_INK2, tx, ny + nh + P(2), 18.0f, tw, apaga); }
+    txC1(TXT_ILHA_APOIO, 16, meta, AG_INK2, tx, ny + nh + P(4), 26.0f, tw, apaga); }
 }
 
 // A LISTA inteira dentro da ilha, rolada e recortada nela.
