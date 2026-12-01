@@ -141,6 +141,7 @@ int col_lote_executar(int (*fn)(void *), void *contexto);
 int col_conta_pronta_trancado(int perfil);
 int col_tem_kit_trancado(void);
 void col_pastas_fixacao_trancado(const char *id, const ColFolder **conta, const ColFolder **kit);
+int col_titulo_conta_existe_trancado(const char *titulo);
 // COPIA de uma pasta (por id) sob a trava das colecoes, com as fontes copiadas
 // para `fontes` (COL_SOURCE_MAX posicoes; dst->sources aponta para la). Para
 // quem segura a pasta por segundos fora do laco principal (a rede da montagem,

@@ -304,6 +304,15 @@ void col_pastas_fixacao_trancado(const char *id, const ColFolder **conta, const 
   }
 }
 
+int col_titulo_conta_existe_trancado(const char *titulo) {
+  if (!titulo || !titulo[0]) return 0;
+  for (int i = 0; i < count; i++) {
+    const ColFolder *p = &PASTA(i);
+    if (!p->extra && !strcmp(p->title, titulo)) return 1;
+  }
+  return 0;
+}
+
 // deKit < 0 mantem a busca por ID de col_copiar_pasta().
 static int copiarPasta(const char *id, int deKit, ColFolder *dst, ColSource *fontes) {
   int ok = 0;

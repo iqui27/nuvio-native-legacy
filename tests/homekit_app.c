@@ -1492,6 +1492,32 @@ static void removerPinOrfaoAposSyncFresco(void) {
   verificarTexto("colfixada.txt", "");
 }
 
+static void preservarPinKitRenomeadoAposCorrupcao(void) {
+  const char *pinAntigo = "colpin_kit_77_0";
+  const char *pinNovo = "colpin_kit_0_0";
+  const char *substituto = "[" GRUPO("novo", "Novo", PASTA("renomeada", "Account Favorites", "5")) "]";
+  col_esquecer_perfil();
+  assert(dados_gravar(arquivo, "[{"));
+  assert(dados_gravar("colfixada.txt", "kit_77_0\tAccount Favorites\n"));
+  assert(dados_gravar("fileirasui-p1.txt", "hero colpin_kit_77_0\n"
+      "linha colpin_kit_77_0\t1\t3\t2\t0\tAccount Favorites\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_77_0\n"));
+  recarregarPerfil();
+  homekit_iniciar();
+  assert(cf_n() == 1 && cf_precisa_migrar());
+  assert(colfileiras_receber("{\"collections\":[]}")==0);
+
+  // A fresh empty account plus a corrupt old kit must not discard a pin when
+  // the replacement has a unique same-title folder under a new synthetic ID.
+  assert(homekit_aplicar_json(substituto) == HK_OK);
+  assert(cf_n() == 1 && cf_fixada("kit_0_0") && !cf_fixada("kit_77_0"));
+  assert(cf_pasta(0) && cf_pasta(0)->extra && !strcmp(cf_pasta(0)->title, "Account Favorites"));
+  verificarTexto("colfixada.txt", "\t#cf2\nkit_0_0\tAccount Favorites\n");
+  assert(!strcmp(fil_hero_fonte(), pinNovo));
+  assert(fil_tipo(pinNovo) == FIL_TIPO_COLECAO && fil_linha_tam(homefil_indice(pinNovo)) == FIL_TAM_GRANDE);
+  assert(ov_ativa(pinNovo) && !ov_ativa(pinAntigo));
+}
+
 static void migrarComFalha(void) {
   char tmp[600];
   prepararFixacoesLegadas();
@@ -2072,6 +2098,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "reparar-conta-dupla-apos-rollback")) repararContaDuplaAposRollback();
   else if (argc == 2 && !strcmp(argv[1], "preservar-id-literal-prefixo-conta")) preservarIdLiteralComPrefixoConta();
   else if (argc == 2 && !strcmp(argv[1], "remover-pin-orfao-sync-fresco")) removerPinOrfaoAposSyncFresco();
+  else if (argc == 2 && !strcmp(argv[1], "preservar-pin-kit-renomeado-corrompido")) preservarPinKitRenomeadoAposCorrupcao();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-inicio")) limparTemporarioOrfao(1);
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-gravacao")) limparTemporarioOrfao(0);

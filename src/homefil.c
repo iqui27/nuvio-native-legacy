@@ -494,6 +494,22 @@ static int cfClassificarNoKitAnterior(const CfFixa *fixa, int p, int temKitDisco
   return 1;
 }
 
+static int cfKitRenomeadoUnico(const CfFixa *fixa, int p, const ColFolder *pastas,
+                               int n, int kitIlegivel, char *dst, size_t tam) {
+  const ColFolder *candidato = NULL;
+  if (!kitIlegivel || !cfContaPronta(p) || !fixa->titulo[0] || n <= 0) return 0;
+  for (int i = 0; i < n; i++) {
+    if (!idSinteticoKit(pastas[i].id) || strcmp(fixa->titulo, pastas[i].title)) continue;
+    if (candidato) return 0;
+    candidato = &pastas[i];
+  }
+  if (!candidato) return 0;
+  // A fresh account folder with the same title makes the replacement ambiguous.
+  if (col_titulo_conta_existe_trancado(fixa->titulo)) return 0;
+  int nEscrito = snprintf(dst, tam, "%s", candidato->id);
+  return nEscrito >= 0 && (size_t)nEscrito < tam;
+}
+
 static int cfIdContaDuplo(const char *id) {
   size_t n = sizeof CF_CONTA_ESC - 1;
   return id && !strncmp(id, CF_CONTA_ESC, n) && !strncmp(id + n, CF_CONTA_ESC, n);
@@ -585,11 +601,17 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   int ehKit[CF_MAX], decidiu[CF_MAX], descarta[CF_MAX] = {0};
   int ordem[CF_MAX], nLegadas = 0, nDecididas = 0, nCorrigidos = 0;
   char contaCorrigida[CF_MAX][CF_ID_MAX] = {{0}};
+  char kitCorrigida[CF_MAX][CF_ID_MAX] = {{0}};
   int kitEstado = temKitDisco == 2 ? 2 : CF_KIT_CONSULTAR;
   for (int i = 0; i < cfN; i++) {
     if (!cfFixas[i].legado) continue;
     decidiu[i] = nPastasKit < 0 ? cfClassificarLegado(&cfFixas[i], p, &kitEstado, 0, &ehKit[i]) :
         cfClassificarNoKitAnterior(&cfFixas[i], p, temKitDisco, pastasKit, nPastasKit, kitIlegivel, &ehKit[i]);
+    if (!decidiu[i] && cfKitRenomeadoUnico(&cfFixas[i], p, pastasKit, nPastasKit,
+                                           kitIlegivel, kitCorrigida[i], sizeof kitCorrigida[i])) {
+      decidiu[i] = 1;
+      ehKit[i] = 1;
+    }
     // O gesto explícito sobre o kit provisório dá destino às preferências
     // antes de remover o pino. Refixar a mesma pasta recupera essas escolhas.
     if (!decidiu[i] && kitDesfixado && !strcmp(kitDesfixado, cfFixas[i].id) &&
@@ -635,7 +657,10 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
       continue;
     }
     char pinId[CF_ID_MAX];
-    if (decidiu[i] && !cfPinId(fixa->id, ehKit[i], pinId, sizeof pinId)) goto fim;
+    if (decidiu[i]) {
+      if (kitCorrigida[i][0]) snprintf(pinId, sizeof pinId, "%s", kitCorrigida[i]);
+      else if (!cfPinId(fixa->id, ehKit[i], pinId, sizeof pinId)) goto fim;
+    }
     int k = m->n;
     int tamAntes = snprintf(m->antes[k], sizeof m->antes[k], CF_PREFIXO "%s%s",
                             eraVersao1 ? "" : CF_LEGADO_ESC, fixa->id);
