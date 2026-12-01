@@ -53,6 +53,8 @@
 #include "catsnap.h"
 #include "catsnapdisk.h"
 #include "ajustes.h"   /* ajustes_acento: cor do anel de foco */
+extern int ajustes_guia_nomes_limpos(void);
+extern int ajustes_guia_transparente(void);
 #include "ponteiro.h"
 #include "rolagemtoque.h"
 #include "telefoneui.h"
@@ -2920,7 +2922,7 @@ void guia_carregar(void) {
 }
 
 // --- estado de tela -------------------------------------------------------------
-static int   aberta, overlay, querSair;
+static int   aberta, overlay, overlayCheio, overlayTransp, querSair;
 static int   focoLin, focoCol;
 static float rolY, velY;
 // Rolagem horizontal por linha (modo cartoes). Cresce com as linhas: com o teto
@@ -3344,6 +3346,7 @@ void guia_abrir(void) {
   guia_carregar();
   if (!previewLido) previewLer();
   g5ui_close();
+  overlay = 0; overlayCheio = 0; overlayTransp = 0;
   aberta = 1; querSair = 0; entrada = 0.0f;
   focoTopo = 0; painel = 0; opcoesAberto = 0;
   previewPreso = 0; previewId[0] = 0;
@@ -3362,7 +3365,7 @@ void guia_adotar_canal(const char *id) {
   if (!id || !id[0]) return;
   snprintf(previewId, sizeof previewId, "%s", id);
   previewPreso = 1; pedPreview = 0; pedPararPreview = 0;
-  overlay = 0; aberta = 1;
+  overlay = 0; overlayCheio = 0; overlayTransp = 0; aberta = 1;
   guia_focar_id(id);
   previewUltLin = focoLin; previewUltCol = focoCol;
 }
@@ -3389,12 +3392,35 @@ void guia_overlay_abrir(void) {
   toqueLimpar();
 #endif
   guia_carregar();
-  overlay = 1; entrada = 0.0f;
+  overlay = 1; overlayCheio = 0; overlayTransp = 0; entrada = 0.0f;
   overlayDesde = bandaUlt = SDL_GetTicks();
   okDesde = 0; okLongo = 0;
   focoTopo = 0; painel = 0; catAberto = 0; opcoesAberto = 0;
   janelaDesl = 0; focoAnelOk = 0;
   focoValido();
+}
+
+void guia_overlay_completo_abrir(int transparente) {
+#ifdef NV_TOUCH_UI
+  toqueLimpar();
+#endif
+  guia_carregar();
+  if (!previewLido) previewLer();
+  g5ui_close();
+  overlay = 1; overlayCheio = 1; overlayTransp = transparente ? 1 : 0;
+  aberta = 0; querSair = 0; entrada = 1.0f;
+  overlayDesde = bandaUlt = SDL_GetTicks();
+  okDesde = 0; okLongo = 0;
+  focoTopo = 0; painel = 0; catAberto = 0; opcoesAberto = 0;
+  janelaDesl = 0; focoAnelOk = 0;
+  focoValido();
+  g5ui_open("grade");
+}
+
+int guia_overlay_transparente(void) {
+  if (overlay && overlayCheio) return overlayTransp || ajustes_guia_transparente();
+  if (aberta) return ajustes_guia_transparente();
+  return 0;
 }
 
 int guia_aberta(void)         { return aberta; }
@@ -3645,10 +3671,11 @@ static void pedirCanal(GCanal *c) {
   canalParaItem(c, &pedido);
   snprintf(pedidoBase, sizeof pedidoBase, "%s", c->base);
   snprintf(pedidoTipo, sizeof pedidoTipo, "%s", c->tipo);
+  guia_registrar_reproducao(c->id);
   pediuCanal = 1;
   // No overlay o OK TROCA o canal e volta ao video: ficar aberto por cima da
   // troca deixaria a pessoa assistindo atras de uma grade que ela ja usou.
-  overlay = 0;
+  overlay = 0; overlayCheio = 0; overlayTransp = 0;
 }
 
 // A ordem publicada e a do guia (canais agrupados por categoria, na ordem em
@@ -3852,7 +3879,7 @@ int guia_pedir_preview_id(const char *id) {
 }
 void guia_fechar(void) {
   aberta = 1;   // sair() usa o ramo de tela cheia
-  overlay = 0;
+  overlay = 0; overlayCheio = 0; overlayTransp = 0;
   sair();
 }
 int guia_preview_no_ar(void) {
@@ -3861,7 +3888,7 @@ int guia_preview_no_ar(void) {
 }
 const char *guia_preview_id(void) { return previewId; }
 int guia_preview_ligado(void) { if (!previewLido) previewLer(); return previewLigado; }
-void guia_definir_preview(int ligado) { previewLigado = ligado; previewGravar(); }
+void guia_definir_preview(int ligado) { previewLigado = ligado; previewGravar(); if (!ligado) previewParar(); }
 
 // A faixa de programas do canal pela MESMA cascata e o MESMO fuso do guia (M6).
 int guia_programa_faixa(const char *id, time_t de, time_t ate, EpgProg *out, int cap) {
@@ -4347,7 +4374,7 @@ static void sair(void) {
   if (opcoesAberto) { opcoesAberto = 0; return; }
   if (painel) { if (paModo == 1 && fNivel) filtrosVoltar(); else painelFechar(); return; }
   if (catAberto) { catFechar(); return; }
-  if (overlay) overlay = 0;
+  if (overlay) { overlay = 0; overlayCheio = 0; overlayTransp = 0; }
   else { aberta = 0; querSair = 1; previewParar(); }
   catAberto = 0; dirSeg = 0; okDesde = 0; focoTopo = 0;
 }
@@ -4579,7 +4606,7 @@ static void topoAcionar(int item) {
 
 void guia_evento(const SDL_Event *e) {
   if (!guia_visivel()) return;
-  if (!overlay && g5ui_event(e)) return;
+  if ((!overlay || overlayCheio) && g5ui_event(e)) return;
 #ifdef NV_TOUCH_UI
   if (toquerol_navegacao(e)) toqueGuiaRetomar();
 #endif
@@ -5305,7 +5332,7 @@ void guia_atualizar(float dt, Uint32 agora) {
   // PREVIEW: aplica a URL que o fio buscou (no fio de desenho, nunca no de
   // rede) e arranca o preview quando o foco descansa num canal novo.
   // The app may open the band after capturing this frame's timestamp.
-  if (overlay && (Sint32)(agora - bandaUlt) > (Sint32)G_B_OCIOSO_MS) { overlay = 0; okDesde = 0; }
+  if (overlay && !overlayCheio && (Sint32)(agora - bandaUlt) > (Sint32)G_B_OCIOSO_MS) { overlay = 0; okDesde = 0; }
   // O foco mudou de canal: o relogio do descanso recomeca.
   { static int ul = -1, uc = -1;
     if (focoLin != ul || focoCol != uc) { ul = focoLin; uc = focoCol; previewFocoMudou = agora; } }
@@ -5927,18 +5954,20 @@ static void desenharHero(float a, time_t agoraT, time_t tFoco) {
     guia_etiqueta(c->cat >= 0 ? cats[c->cat].nome : "", tx, y,
                   fmaxf(0, x + w - tx), ha);
   }
-  y += 56.0f;
-  if (tem) {
-    TxtLinha n = txt_linha_corta_bruta(TXT_CW_TITULO, c->nome, 196, 198, 206, 255, w);
-    txt_desenhar_alpha(n, x, y, ha);
-    y += n.h + 12.0f;
-  }
+  { char disp[160]; const char *nomeDisp = guia_nome_tela(c->nome, disp, sizeof disp);
+    y += 56.0f;
+    if (tem) {
+      TxtLinha n = txt_linha_corta_bruta(TXT_CW_TITULO, nomeDisp, 196, 198, 206, 255, w);
+      txt_desenhar_alpha(n, x, y, ha);
+      y += n.h + 12.0f;
+    }
 
-  // TITULO: o programa, ou o canal quando nao ha programa. 56 px em ate duas
-  // linhas — o degrau acima do nome do canal (28) e de 2x, e o de baixo, ate
-  // a linha de meta (25), de 2,2x: a ficha le em tres niveis de relance.
-  y += txt_bloco_bruto(TXT_TITULO2, tem ? p.titulo : c->nome, 246, 247, 250,
-                 x, y - 4.0f, w, 66.0f, ha, 1) + 10.0f;
+    // TITULO: o programa, ou o canal quando nao ha programa. 56 px em ate duas
+    // linhas — o degrau acima do nome do canal (28) e de 2x, e o de baixo, ate
+    // a linha de meta (25), de 2,2x: a ficha le em tres niveis de relance.
+    y += txt_bloco_bruto(TXT_TITULO2, tem ? p.titulo : nomeDisp, 246, 247, 250,
+                   x, y - 4.0f, w, 66.0f, ha, 1) + 10.0f;
+  }
 
   // META: selo + faixa de horario + quanto falta, e a barra de progresso.
   { char meta[160], h1[12], h2[12];
@@ -6965,7 +6994,8 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
     { float nx = G_AREA_X + 120.0f;
       float tw = G_L_COL - 120.0f - 16.0f - (c->fav ? 30.0f : 0.0f);
       int ct = focada ? 255 : 222;
-      TxtLinha t = txt_linha_corta_bruta(textoRetrato ? TXT_V2_ROT : TXT_ILHA_NOME, c->nome, ct, ct, ct - 4, 255, tw);
+      char disp[160]; const char *nomeDisp = guia_nome_tela(c->nome, disp, sizeof disp);
+      TxtLinha t = txt_linha_corta_bruta(textoRetrato ? TXT_V2_ROT : TXT_ILHA_NOME, nomeDisp, ct, ct, ct - 4, 255, tw);
       float bloco = (float)t.h + (float)n.h - 2.0f;
       txt_desenhar_alpha(t, nx, y + (h - bloco) * 0.5f, a);
       txt_desenhar_alpha(n, nx, y + (h - bloco) * 0.5f + (float)t.h - 2.0f, a);
@@ -7451,8 +7481,9 @@ static void desenharBanda(float a, Uint32 agora) {
   // ILHA baixa a 40 das bordas sobre o veu leve (era um veu de 94% da
   // metade da tela), com o titulo, as dicas em teclas e a linha focada em
   // superficie — o anel de acento em volta da celula sai.
-  gfx_veu_css((GfxRect){ 0, NV_TELA_H - 300.0f, NV_TELA_W, 300.0f }, 0, 1.0f, 1.0f, 0.60f * a);
-  plrui_material((GfxRect){ 40.0f, topo - 26.0f, NV_TELA_W - 80.0f, NV_TELA_H - 40.0f - (topo - 26.0f) }, 36.0f, 0, a);
+  float transp = ajustes_guia_transparente() ? 0.72f : 1.0f;
+  gfx_veu_css((GfxRect){ 0, NV_TELA_H - 300.0f, NV_TELA_W, 300.0f }, 0, 1.0f, 1.0f, (ajustes_guia_transparente() ? 0.38f : 0.60f) * a);
+  plrui_material((GfxRect){ 40.0f, topo - 26.0f, NV_TELA_W - 80.0f, NV_TELA_H - 40.0f - (topo - 26.0f) }, 36.0f, 0, transp * a);
 
   // Quem entra: sobe ate dois a partir do foco e completa descendo.
   { int l = focoLin, c = focoCol;
@@ -7784,18 +7815,19 @@ static void buscaDesenhar(Uint32 agora) {
     else gfx_cor(r, 14.0f / r.h, 1, 1, 1, 0.04f * ea);
     if (i < buscaNC) {
       const GCanal *c = &canais[buscaCanal[i]];
-      char n[16];
+      char n[16], disp[160];
+      const char *nomeDisp = guia_nome_tela(c->nome, disp, sizeof disp);
       guia_logo_desenhar(logoDe(c), c->nome, (GfxRect){ r.x + 14.0f, r.y + 6.0f, 92.0f, r.h - 12.0f },
                          92.0f, r.h - 16.0f, 0.965f, ea);
       snprintf(n, sizeof n, "%d", buscaCanal[i] + 1);
       txt_desenhar_alpha(txt_linha_bruta(TXT_CAPTION, n, foc ? 30 : 150, foc ? 32 : 153, foc ? 38 : 162, 255),
                          r.x + 124.0f, r.y + 22.0f, ea);
-      txt_desenhar_alpha(txt_linha_corta_bruta(gRetrato() ? TXT_V2_ROT : TXT_BODY, c->nome, foc ? 16 : 236, foc ? 18 : 238, foc ? 22 : 244, 255,
+      txt_desenhar_alpha(txt_linha_corta_bruta(gRetrato() ? TXT_V2_ROT : TXT_BODY, nomeDisp, foc ? 16 : 236, foc ? 18 : 238, foc ? 22 : 244, 255,
                                          G_BUSCA_W - 260.0f), r.x + 190.0f, r.y + 16.0f, ea);
     } else {
       int k = i - buscaNC, vivo = buscaProg[k].ini <= agoraT;
       const GCanal *c = &canais[buscaProg[k].canal];
-      char h1[12], h2[12], quando[64];
+      char h1[12], h2[12], quando[64], disp[160];
       struct tm lt;
       localtime_r(&buscaProg[k].ini, &lt); hora_tela(h1, sizeof h1, &lt);
       localtime_r(&buscaProg[k].fim, &lt); hora_tela(h2, sizeof h2, &lt);
@@ -7807,7 +7839,7 @@ static void buscaDesenhar(Uint32 agora) {
       }
       txt_desenhar_alpha(txt_linha_corta_bruta(gRetrato() ? TXT_V2_ROT : TXT_BODY, buscaProg[k].titulo, foc ? 16 : 236, foc ? 18 : 238,
                                          foc ? 22 : 244, 255, G_BUSCA_W - 360.0f), r.x + 24.0f, r.y + 8.0f, ea);
-      snprintf(b, sizeof b, "%s · %s–%s", c->nome, h1, h2);
+      snprintf(b, sizeof b, "%s · %s–%s", guia_nome_tela(c->nome, disp, sizeof disp), h1, h2);
       txt_desenhar_alpha(txt_linha_corta_bruta(gRetrato() ? TXT_V2_28 : TXT_CAPTION, b, foc ? 40 : 150, foc ? 42 : 154, foc ? 48 : 164, 255,
                                          G_BUSCA_W - 360.0f), r.x + 24.0f, r.y + (gRetrato() ? 58.0f : 40.0f), ea);
       { TxtLinha q = vivo ? txt_linha_bruta(TXT_CAPTION, quando, 200, 30, 40, 255)
@@ -7942,7 +7974,7 @@ void guia_desenhar(Uint32 agora) {
   float a = entrada;
   int l, i, temLinhas;
   if (a < 0.01f || !guia_visivel()) return;
-  if (overlay) { desenharBanda(a, agora); return; }
+  if (overlay && !overlayCheio) { desenharBanda(a, agora); return; }
   if (g5ui_draw()) return;
   gTopoMedir();
   temLinhas = (estado == G_PRONTO || estado == G_BAIXANDO) && nLinhas() > 0;
@@ -8373,7 +8405,7 @@ void guia_abrir_sessao(void) {
   inventarioDisco = NULL; inventarioCortado = 0;
   fInventarioCat[0] = 0;
   focoPend[0] = pedidoBase[0] = previewId[0] = heroId[0] = 0;
-  aberta = overlay = querSair = pediuCanal = 0;
+  aberta = overlay = overlayCheio = overlayTransp = querSair = pediuCanal = 0;
   focoLin = focoCol = focoTopo = topoCol = 0;
   rolY = velY = rolL = velL = entrada = 0.0f;
   free(rolXv); rolXv = NULL; capRolX = 0;
@@ -8403,6 +8435,8 @@ void guia_abrir_sessao(void) {
   categoriasPerfil = -1; categoriasSessao = 0; fonteAtual=-1;
   mapaPerfil = -999;
   glem_abrir_sessao();
+  extern void guia_rec_sessao_zerar_interno_(void);
+  guia_rec_sessao_zerar_interno_();
 }
 
 // Refresh retains the published source caches until replacements arrive.
@@ -8456,4 +8490,385 @@ int guia_canal_logo_url(const char *id, char *dst, size_t n) {
       return 0;
     }
   return 0;
+}
+
+/* --- Guide Wave A: clean names, play counts / smart pin / recent, Hybrid EPG API --- */
+static int limpaDelimPref(const char *t, size_t len, char sep) {
+  static const char *const tags[] = {
+    "BR","EN","UK","PT","US","USA","ES","FR","DE","IT","RO","AR","MX","CL","CO",
+    "CA","AU","JP","KR","NL","PL","TR","RU","IN","VIP","FHD","UHD","HD","SD","4K","8K","SP","RJ","MG"
+  };
+  if (len < 2 || len > 5) return 0;
+  if (sep == '|' || sep == ':' || sep == ']' || sep == ')') {
+    for (size_t i = 0; i < len; i++) {
+      unsigned char c = (unsigned char)t[i];
+      if (!isalnum(c) && c != '-' && c != '+') return 0;
+    }
+    return 1;
+  }
+  if (sep == '-' || sep == 1) { /* 1 = UTF-8 bullet */
+    for (size_t k = 0; k < sizeof tags / sizeof tags[0]; k++)
+      if (strlen(tags[k]) == len && !strncasecmp(t, tags[k], len)) return 1;
+  }
+  return 0;
+}
+
+static int limpaTokenRuido(const char *tok, size_t len) {
+  static const char *const junk[] = {
+    "HD","FHD","FHD+","HD+","UHD","UHD+","4K","8K","SD","HDTV","FULLHD",
+    "HEVC","H265","H.265","H264","H.264","AVC","RAW","50FPS","60FPS","25FPS","30FPS",
+    "1080P","1080I","720P","2160P","BACKUP","ALT","HQ","LQ","VIP"
+  };
+  if (len == 0) return 0;
+  for (size_t i = 0; i < sizeof junk / sizeof junk[0]; i++)
+    if (strlen(junk[i]) == len && !strncasecmp(tok, junk[i], len)) return 1;
+  return 0;
+}
+
+static int limpaGrupoFechadoRuido(const char *s, size_t len) {
+  size_t i = 0;
+  int hasTok = 0;
+  while (i < len) {
+    while (i < len && (s[i] == ' ' || s[i] == '|' || s[i] == '/' || s[i] == ',' || s[i] == '-')) i++;
+    size_t st = i;
+    while (i < len && s[i] != ' ' && s[i] != '|' && s[i] != '/' && s[i] != ',' && s[i] != '-') i++;
+    if (i > st) {
+      hasTok = 1;
+      if (!limpaTokenRuido(s + st, i - st)) return 0;
+    }
+  }
+  return hasTok;
+}
+
+static int limpaEhSobrescritoUtf8(const unsigned char *u, size_t *step) {
+  if (u[0] >= 0xCA && u[0] <= 0xCB && (u[1] & 0xC0) == 0x80) { *step = 2; return 1; }
+  if (u[0] == 0xE1 && u[1] >= 0xB4 && u[1] <= 0xB6 && (u[2] & 0xC0) == 0x80) {
+    unsigned cp = ((unsigned)(u[0] & 0x0F) << 12) | ((unsigned)(u[1] & 0x3F) << 6) | (unsigned)(u[2] & 0x3F);
+    if ((cp >= 0x1D2C && cp <= 0x1D6A) || (cp >= 0x1D9B && cp <= 0x1DBF)) { *step = 3; return 1; }
+  }
+  if (u[0] == 0xE2 && (u[1] == 0x81 || u[1] == 0x82) && (u[2] & 0xC0) == 0x80) {
+    unsigned cp = ((unsigned)(u[0] & 0x0F) << 12) | ((unsigned)(u[1] & 0x3F) << 6) | (unsigned)(u[2] & 0x3F);
+    if (cp >= 0x2070 && cp <= 0x209F) { *step = 3; return 1; }
+  }
+  return 0;
+}
+
+const char *guia_nome_limpo(const char *raw, char *out, size_t cap) {
+  if (!out || !cap) return raw ? raw : "";
+  out[0] = 0;
+  if (!raw || !raw[0]) return out;
+  const char *p = raw;
+  while (*p == ' ' || *p == '\t') p++;
+  for (int pass = 0; pass < 3; pass++) {
+    while (*p == ' ') p++;
+    if ((*p == '[' || *p == '(' || *p == '|') && p[1]) {
+      char closeCh = (*p == '[') ? ']' : (*p == '(') ? ')' : '|';
+      const char *q = strchr(p + 1, closeCh);
+      if (q && (size_t)(q - (p + 1)) >= 1 && (size_t)(q - (p + 1)) <= 8) {
+        const char *after = q + 1;
+        while (*after == ' ' || *after == '|' || *after == ':' || *after == '-') after++;
+        if (*after) { p = after; continue; }
+      }
+    }
+    const char *q = p;
+    while (*q && (isalnum((unsigned char)*q) || *q == '-')) {
+      if ((size_t)(q - p) >= 6) break;
+      q++;
+    }
+    size_t len = (size_t)(q - p);
+    const char *r = q;
+    while (*r == ' ') r++;
+    char sep = 0;
+    size_t adv = 0;
+    if (*r == '|' || *r == ':') { sep = *r; adv = 1; }
+    else if (*r == '-' && q > p && r > q) { sep = '-'; adv = 1; }
+    else if (!strncmp(r, "\xe2\x80\xa2", 3)) { sep = 1; adv = 3; }
+    if (sep && limpaDelimPref(p, len, sep)) {
+      const char *after = r + adv;
+      while (*after == ' ' || *after == '|' || *after == ':' || *after == '-') after++;
+      if (*after) { p = after; continue; }
+    }
+    break;
+  }
+  char mid[256];
+  size_t m = 0;
+  for (const char *s = p; *s && m + 4 < sizeof mid; ) {
+    size_t step = 0;
+    if (limpaEhSobrescritoUtf8((const unsigned char *)s, &step)) {
+      if (m > 0 && mid[m - 1] != ' ') mid[m++] = ' ';
+      s += step;
+      continue;
+    }
+    if (*s == '[' || *s == '(') {
+      char closeCh = (*s == '[') ? ']' : ')';
+      const char *cl = strchr(s + 1, closeCh);
+      if (cl && limpaGrupoFechadoRuido(s + 1, (size_t)(cl - (s + 1)))) {
+        s = cl + 1;
+        if (m > 0 && mid[m - 1] != ' ') mid[m++] = ' ';
+        continue;
+      }
+    }
+    mid[m++] = *s++;
+  }
+  mid[m] = 0;
+  char tokbuf[256];
+  size_t o = 0;
+  size_t i = 0;
+  while (i < m) {
+    while (i < m && (mid[i] == ' ' || mid[i] == '\t')) i++;
+    if (i >= m) break;
+    size_t st = i;
+    while (i < m && mid[i] != ' ' && mid[i] != '\t') i++;
+    size_t tlen = i - st;
+    if (tlen == 1 && (mid[st] == '|' || mid[st] == '/')) continue;
+    if (limpaTokenRuido(mid + st, tlen)) continue;
+    if (o > 0 && o + 1 < sizeof tokbuf) tokbuf[o++] = ' ';
+    for (size_t k = 0; k < tlen && o + 1 < sizeof tokbuf; k++) tokbuf[o++] = mid[st + k];
+  }
+  tokbuf[o] = 0;
+  while (o > 0 && (tokbuf[o - 1] == ' ' || tokbuf[o - 1] == '|' || tokbuf[o - 1] == ':' || tokbuf[o - 1] == '-' || tokbuf[o - 1] == '/'))
+    tokbuf[--o] = 0;
+  if (!tokbuf[0]) {
+    const char *s = raw;
+    while (*s == ' ') s++;
+    snprintf(out, cap, "%s", s);
+    size_t n = strlen(out);
+    while (n > 0 && out[n - 1] == ' ') out[--n] = 0;
+  } else {
+    snprintf(out, cap, "%s", tokbuf);
+  }
+  return out;
+}
+
+const char *guia_nome_tela(const char *raw, char *out, size_t cap) {
+  if (!raw) return "";
+  if (!ajustes_guia_nomes_limpos()) return raw;
+  return guia_nome_limpo(raw, out, cap);
+}
+
+#define G_MAX_HIST 64
+typedef struct { char chave[LTV_CHAVE]; char id[80]; int hits; int disp; } GCanalHist;
+static GCanalHist gHist[G_MAX_HIST];
+static int nHist, histLido, histPerfil = -999;
+
+void guia_rec_sessao_zerar_interno_(void) {
+  nHist = 0; histLido = 0; histPerfil = -999;
+}
+
+static void histLer(void) {
+  int p = perfis_ativo();
+  if (histLido && histPerfil == p) return;
+  nHist = 0; histLido = 1; histPerfil = p;
+  char nome[48];
+  arquivoPerfil("hist", nome, sizeof nome);
+  char *t = dados_ler(nome);
+  if (!t) return;
+  const char *s = t;
+  while (*s && nHist < G_MAX_HIST) {
+    const char *fim = s + strcspn(s, "\n");
+    char linha[220];
+    size_t k = (size_t)(fim - s);
+    if (k < sizeof linha) {
+      memcpy(linha, s, k); linha[k] = 0;
+      char *t1 = strchr(linha, '\t');
+      if (t1) {
+        *t1 = 0;
+        char *t2 = strchr(t1 + 1, '\t');
+        if (t2) {
+          *t2 = 0;
+          char *t3 = strchr(t2 + 1, '\t');
+          int hits = atoi(t2 + 1);
+          int disp = t3 ? atoi(t3 + 1) : 0;
+          if (t1[1] && hits > 0) {
+            snprintf(gHist[nHist].chave, sizeof gHist[nHist].chave, "%s", linha);
+            snprintf(gHist[nHist].id, sizeof gHist[nHist].id, "%s", t1 + 1);
+            gHist[nHist].hits = hits;
+            gHist[nHist].disp = disp ? 1 : 0;
+            nHist++;
+          }
+        }
+      }
+    }
+    s = *fim ? fim + 1 : fim;
+  }
+  free(t);
+}
+
+static void histGravar(void) {
+  char buf[G_MAX_HIST * 140];
+  size_t n = 0;
+  for (int i = 0; i < nHist && n + 140 < sizeof buf; i++)
+    n += (size_t)snprintf(buf + n, sizeof buf - n, "%s\t%s\t%d\t%d\n",
+                          gHist[i].chave, gHist[i].id, gHist[i].hits, gHist[i].disp);
+  buf[n] = 0;
+  char nome[48];
+  arquivoPerfil("hist", nome, sizeof nome);
+  dados_gravar(nome, buf);
+}
+
+static int histAcharIdx(const char *id, const char *chave) {
+  for (int i = 0; i < nHist; i++) {
+    if (!strcmp(gHist[i].id, id) && (!chave || !chave[0] || !gHist[i].chave[0] || !strcmp(gHist[i].chave, chave)))
+      return i;
+  }
+  return -1;
+}
+
+void guia_registrar_reproducao(const char *id) {
+  if (!id || !id[0]) return;
+  histLer();
+  GCanal *c = canalPorId(id);
+  const char *ch = c ? chaveDo(c) : "";
+  const char *effId = c ? canais[varianteRaiz((int)(c - canais))].id : id;
+  int idx = histAcharIdx(effId, ch);
+  if (idx < 0 && strcmp(effId, id)) idx = histAcharIdx(id, ch);
+  GCanalHist item;
+  if (idx >= 0) {
+    item = gHist[idx];
+    item.hits++;
+    if (ch[0] && !item.chave[0]) snprintf(item.chave, sizeof item.chave, "%s", ch);
+    if (idx > 0) memmove(&gHist[1], &gHist[0], (size_t)idx * sizeof gHist[0]);
+    gHist[0] = item;
+  } else {
+    memset(&item, 0, sizeof item);
+    snprintf(item.chave, sizeof item.chave, "%s", ch);
+    snprintf(item.id, sizeof item.id, "%s", effId);
+    item.hits = 1;
+    if (nHist == G_MAX_HIST) nHist--;
+    if (nHist > 0) memmove(&gHist[1], &gHist[0], (size_t)nHist * sizeof gHist[0]);
+    gHist[0] = item;
+    nHist++;
+  }
+  histGravar();
+}
+
+int guia_canal_reproducoes(const char *id) {
+  if (!id || !id[0]) return 0;
+  histLer();
+  GCanal *c = canalPorId(id);
+  const char *ch = c ? chaveDo(c) : "";
+  const char *effId = c ? canais[varianteRaiz((int)(c - canais))].id : id;
+  int idx = histAcharIdx(effId, ch);
+  if (idx < 0 && strcmp(effId, id)) idx = histAcharIdx(id, ch);
+  return idx >= 0 ? gHist[idx].hits : 0;
+}
+
+int guia_sugerir_fixar(const char *id) {
+  if (!id || !id[0]) return 0;
+  histLer();
+  if (!favLido) { favLer(); favAplicar(); }
+  GCanal *c = canalPorId(id);
+  if (c && (c->fav || canais[varianteRaiz((int)(c - canais))].fav)) return 0;
+  if (favIndice(id) >= 0) return 0;
+  const char *ch = c ? chaveDo(c) : "";
+  const char *effId = c ? canais[varianteRaiz((int)(c - canais))].id : id;
+  if (strcmp(effId, id) && favIndice(effId) >= 0) return 0;
+  int idx = histAcharIdx(effId, ch);
+  if (idx < 0 && strcmp(effId, id)) idx = histAcharIdx(id, ch);
+  return idx >= 0 && gHist[idx].hits >= 3 && !gHist[idx].disp;
+}
+
+void guia_sugestao_fixar_dispensar(const char *id) {
+  if (!id || !id[0]) return;
+  histLer();
+  GCanal *c = canalPorId(id);
+  const char *ch = c ? chaveDo(c) : "";
+  const char *effId = c ? canais[varianteRaiz((int)(c - canais))].id : id;
+  int idx = histAcharIdx(effId, ch);
+  if (idx < 0 && strcmp(effId, id)) idx = histAcharIdx(id, ch);
+  if (idx >= 0) { gHist[idx].disp = 1; histGravar(); }
+}
+
+int guia_canais_recentes(int *indices, int max) {
+  if (!indices || max < 1) return 0;
+  histLer();
+  int out = 0;
+  for (int i = 0; i < nHist && out < max; i++) {
+    for (int j = 0; j < nCanais; j++) {
+      if (strcmp(canais[j].id, gHist[i].id)) continue;
+      if (gHist[i].chave[0] && strcmp(chaveDo(&canais[j]), gHist[i].chave)) continue;
+      int r = varianteRaiz(j);
+      if (!fonteAtiva(canais[r].fonte) || categoriaOculta(canais[r].cat) || !gLiberado(&canais[r])) continue;
+      int dup = 0;
+      for (int k = 0; k < out; k++) if (indices[k] == r) { dup = 1; break; }
+      if (!dup) indices[out++] = r;
+      break;
+    }
+  }
+  return out;
+}
+
+int guia_fixar_id(const char *id, int fixar) {
+  if (!id || !id[0]) return 0;
+  if (!favLido) { favLer(); favAplicar(); }
+  GCanal *c = canalPorId(id);
+  if (c) {
+    int r = varianteRaiz((int)(c - canais));
+    int ja = canais[r].fav || favIndiceCanal(c) >= 0;
+    if (ja != (fixar ? 1 : 0)) favAlternar(c);
+    return 1;
+  }
+  int fi = favIndice(id);
+  if (fixar && fi < 0 && nFav < G_MAX_FAV) {
+    fav[nFav].chave[0] = 0;
+    snprintf(fav[nFav].id, sizeof fav[nFav].id, "%s", id);
+    nFav++;
+    favGravar();
+    return 1;
+  }
+  if (!fixar && fi >= 0) {
+    memmove(&fav[fi], &fav[fi + 1], (size_t)(nFav - fi - 1) * sizeof fav[0]);
+    nFav--;
+    favGravar();
+    return 1;
+  }
+  return 0;
+}
+
+int guia_canal_epg_estado(const char *id) {
+  GCanal *c = id && id[0] ? canalPorId(id) : NULL;
+  if (!c) return -2;
+  return gEstadoGrade(c);
+}
+
+int guia_epg_carregando(void) {
+  int est = epg_estado();
+  return (est == EPG_BAIXANDO || (est == EPG_PRONTO && !cobFeita && nCanais > 0)) ? 1 : 0;
+}
+
+int guia_canal_epg_tier(const char *id, char *fonte_nome, size_t n) {
+  if (fonte_nome && n > 0) fonte_nome[0] = 0;
+  GCanal *c = id && id[0] ? canalPorId(id) : NULL;
+  if (!c) return EPG_TIER_NENHUM;
+  int e = epgDo(c);
+  if (e >= 0) {
+    int tier = epg_canal_tier(e, c->epgMetodo);
+    if (fonte_nome && n > 0) {
+      const char *fn = epg_canal_fonte(e);
+      if (tier == EPG_TIER_MANUAL)
+        snprintf(fonte_nome, n, "%s", epg_canal_nome(e)[0] ? epg_canal_nome(e) : (fn && fn[0] ? fn : i18n("Manual")));
+      else if (tier == EPG_TIER_PROVEDOR)
+        snprintf(fonte_nome, n, "%s", (c->fonte >= 0 && c->fonte < nLtvF && ltvF[c->fonte].nome[0]) ? ltvF[c->fonte].nome : (fn ? fn : ""));
+      else
+        snprintf(fonte_nome, n, "%s", i18n("EPG público"));
+    }
+    return tier;
+  }
+  if (xtCurta(c) && xtepg_tem(c->id)) {
+    if (fonte_nome && n > 0) snprintf(fonte_nome, n, "%s", i18n("Provedor (Xtream)"));
+    return EPG_TIER_PROVEDOR;
+  }
+  if (fonte_nome && n > 0) snprintf(fonte_nome, n, "%s", c->epgMetodo == EPG_M_MANUAL ? i18n("Desativada") : i18n("Sem grade"));
+  return EPG_TIER_NENHUM;
+}
+
+void guia_epg_manual_definir(const char *id, const char *gf, const char *gid) {
+  GCanal *c = id && id[0] ? canalPorId(id) : NULL;
+  if (!c) return;
+  int r = varianteRaiz((int)(c - canais));
+  mapaDefinir(c, gf, gid);
+  if (&canais[r] != c) mapaDefinir(&canais[r], gf, gid);
+  for (int i = 0; i < nCanais; i++)
+    if (varianteRaiz(i) == r || !strcmp(canais[i].id, id)) canais[i].epg = -1;
+  epgCoberturaZerar();
 }

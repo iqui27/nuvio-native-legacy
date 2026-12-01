@@ -17,10 +17,13 @@ static int gs_n,gs_indices[ESP_MAX_FILEIRAS],gs_count,gs_article;
 static Uint32 gs_refresh;
 static int gs_started;
 static unsigned gs_revision=~0u;
-static char gs_collection_page[48],gs_collection_query[140];
+static char gs_collection_page[48],gs_collection_query[140],gs_collection_league[80];
 static int gs_collection_sport=-2;
 static time_t gs_collection_minute;
 static SDL_Keycode gs_key;static Uint32 gs_repeat_at;
+static char gs_hub_league[80],gs_hub_league_name[160],gs_picker_query[140];
+static int gs_picker_open,gs_picker_col,gs_picker_sport,gs_picker_league,gs_picker_opener_focus;
+static int gs_watch_sheet_mode;
 static void gs_cards_clear(void);
 static void gs_reset(void){
   gs_choosing=0;
@@ -31,11 +34,14 @@ static void gs_reset(void){
   memset(gs_shelf_offset,0,sizeof gs_shelf_offset);
   memset(gs_shelf_scroll,0,sizeof gs_shelf_scroll);
   memset(gs_shelf_velocity,0,sizeof gs_shelf_velocity);
-  gs_revision=~0u;gs_collection_page[0]=0;gs_key=0;
+  gs_revision=~0u;gs_collection_page[0]=0;gs_collection_league[0]=0;gs_key=0;
+  gs_hub_league[0]=0;gs_hub_league_name[0]=0;gs_picker_query[0]=0;
+  gs_picker_open=gs_picker_col=gs_picker_sport=gs_picker_league=gs_picker_opener_focus=0;
+  gs_watch_sheet_mode=0;
 }
-static const char *gs_sections[]={"Meus times","Ao vivo / Jogos de hoje","Próximos jogos","Resultados","Por liga","Notícias"};
-static const char *gs_icons[]={"aj_star","aj_activity","aj_calendar","aj_trophy","aj_rows-3","aj_scroll-text"};
-static const char *gs_pages[]={"esportes-favoritos","esportes-hoje","esportes-proximos","esportes-resultados","esportes-modalidades","esportes-noticias"};
+static const char *gs_sections[]={"Ao vivo / Jogos de hoje","Meus times","Próximos jogos","Resultados","Por liga","Notícias"};
+static const char *gs_icons[]={"aj_activity","aj_star","aj_calendar","aj_trophy","aj_rows-3","aj_scroll-text"};
+static const char *gs_pages[]={"esportes-hoje","esportes-favoritos","esportes-proximos","esportes-resultados","esportes-modalidades","esportes-noticias"};
 static int gs_team_arrow(SDL_Keycode k);
 static void gs_follow_toggle(const EspEvento *e){
   if(!esportes_seguir_jogo(e,!esportes_segue_jogo(e)))glem_aviso_curto(i18n("Não foi possível salvar"));
@@ -48,23 +54,28 @@ static void gs_start(void){
 }
 static void gs_open(const char *page){
   if(gs_depth<12){GSStep *s=&gs_history[gs_depth++];snprintf(s->page,sizeof s->page,"%s",screen);snprintf(s->query,sizeof s->query,"%s",query);s->focus=focus;s->offset=gs_page;s->sport=gs_sport;s->league=gs_league;}
-  gs_page=0;query[0]=0;gv_go(page);gv_zone=0;
+  gs_page=0;query[0]=0;gs_watch_sheet_mode=0;gv_go(page);gv_zone=0;
   focus=!strcmp(page,"esportes-ajustes")?2030:!strcmp(page,"esportes-onde-assistir")?2040:2020;
 }
+static int gs_evento_voltar(void);
 static void gs_back(void){
+  if(gs_picker_open){gs_picker_open=0;focus=gs_picker_opener_focus?gs_picker_opener_focus:2010;return;}
+  if(gs_evento_voltar())return;
   if(gs_depth){
     GSStep s=gs_history[--gs_depth];
     if(gv_overlay())gv_voltar();
+    gs_watch_sheet_mode=0;
     if(strcmp(screen,s.page)){
       if(gv_overlay_nome(s.page)&&gs_depth)snprintf(gv_pagina,sizeof gv_pagina,"%s",gs_history[gs_depth-1].page);
       gv_go(s.page);
     }
     focus=s.focus;gs_page=s.offset;gs_sport=s.sport;gs_league=s.league;snprintf(query,sizeof query,"%s",s.query);
     if(!strcmp(screen,"esportes-ligas"))gs_choosing=0;
-    esportes_catalogo_iniciar(gs_sport,0);
-  }else{gs_page=0;gs_sport=-1;query[0]=0;gv_go(!strcmp(screen,"esportes-ligas")?"grade":"esportes-ligas");}
+    if(strcmp(screen,"esportes-ligas")||!gs_hub_league[0])esportes_catalogo_iniciar(gs_sport,0);
+  }else{gs_page=0;gs_sport=-1;gs_hub_league[0]=0;gs_hub_league_name[0]=0;query[0]=0;gv_go(!strcmp(screen,"esportes-ligas")?"grade":"esportes-ligas");}
 }
-static int gs_contains(const char *s){char a[1800],b[140];if(!query[0])return 1;busca_normalizar(s,a,sizeof a);busca_normalizar(query,b,sizeof b);return strstr(a,b)!=NULL;}
+static int gs_contains_str(const char *s,const char *q){char a[1800],b[140];if(!q||!q[0])return 1;busca_normalizar(s,a,sizeof a);busca_normalizar(q,b,sizeof b);return strstr(a,b)!=NULL;}
+static int gs_contains(const char *s){return gs_contains_str(s,query);}
 static int gs_visible(int m,const char *id){return esportes_habilitado(m)&&esportes_liga_habilitada(m,id);}
 static int gs_sport_id(const char *id){for(int i=0;i<esportes_modalidades_n();i++)if(!strcmp(esportes_modalidade(i)->id,id))return i;return -1;}
 static int gs_today(time_t t){
@@ -76,6 +87,8 @@ static int gs_accept(const EspEvento *e){
   if(!esportes_habilitado(m)||
      (strcmp(screen,"esportes-favoritos")&&!esportes_liga_habilitada(m,e->ligaId))||
      (!gs_contains(e->nome)&&!gs_contains(e->liga)))return 0;
+  if(!strcmp(screen,"esportes-ligas")&&gs_hub_league[0]&&strcmp(e->ligaId,gs_hub_league))return 0;
+  if(!strcmp(screen,"esportes-ligas")&&gs_sport>=0&&m!=gs_sport)return 0;
   if(!strcmp(screen,"esportes-hoje"))return e->estado==1||gs_today(e->inicio);
   if(!strcmp(screen,"esportes-proximos"))return e->estado==0&&e->inicio>time(NULL);
   if(!strcmp(screen,"esportes-resultados"))return e->estado==2;
@@ -102,10 +115,7 @@ static void gs_add(const EspEvento *e){
 static void gs_collect(void){
   char selected[100]="",sport[32]="",league[80]="";
   if(strcmp(gs_collection_page,screen))gs_n=0;
-  int shelf=!strcmp(screen,"esportes-ligas")&&focus>=3000&&focus<5400?(focus-3000)/400:-1;
-  int at=shelf>=0?(focus-3000)%400:-1;
-  int old=shelf>=0?(shelf<4&&at<gs_shelf_n[shelf]?gs_shelf_ids[shelf][at]:-1):
-    focus>=2200&&focus<2206?gs_page*3+focus-2200:-1;
+  int old=focus>=2200&&focus<2206?gs_page*3+focus-2200:-1;
   if(old>=0&&old<gs_n){
     snprintf(selected,sizeof selected,"%s",gs_games[old].id);
     snprintf(sport,sizeof sport,"%s",gs_games[old].modalidade);
@@ -130,7 +140,10 @@ static void gs_collect(void){
       for(int e=0;e<esportes_catalogo_eventos_n(i);e++)gs_add(esportes_catalogo_evento(i,e));
     }
     for(int i=0;i<esportes_favoritos_n();i++)gs_add(esportes_favoritos_evento(i));
-    if(!strcmp(screen,"esportes-ligas"))for(int i=0;i<esportes_jogos_seguidos_n();i++)gs_add(esportes_jogo_seguido(i));
+    if(!strcmp(screen,"esportes-ligas")){
+      if(gs_hub_league[0])for(int i=0;i<esportes_eventos_n();i++)gs_add(esportes_evento(i));
+      for(int i=0;i<esportes_jogos_seguidos_n();i++)gs_add(esportes_jogo_seguido(i));
+    }
   }
   qsort(gs_games,(size_t)gs_n,sizeof *gs_games,gs_order);
   memset(gs_shelf_n,0,sizeof gs_shelf_n);
@@ -143,36 +156,213 @@ static void gs_collect(void){
   }
   gs_shelf_n[4]=gs_count;gs_shelf_n[5]=esportes_noticias_n();
   if(selected[0])for(int i=0;i<gs_n;i++)if(!strcmp(selected,gs_games[i].id)&&!strcmp(sport,gs_games[i].modalidade)&&!strcmp(league,gs_games[i].ligaId)){
-    if(shelf>=0){
-      for(int j=0;j<gs_shelf_n[shelf];j++)if(gs_shelf_ids[shelf][j]==i){focus=3000+shelf*400+j;break;}
-    }else{
-      if(i<gs_page*3||i>=gs_page*3+6)gs_page=i/3;
-      focus=2200+i-gs_page*3;
-    }
+    if(i<gs_page*3||i>=gs_page*3+6)gs_page=i/3;
+    focus=2200+i-gs_page*3;
     break;
-  }
-  if(shelf>=0){
-    int n=gs_shelf_n[shelf],at=(focus-3000)%400;
-    if(at>=n)at=n?n-1:0;
-    focus=3000+shelf*400+at;
-    if(gs_shelf_offset[shelf]>at)gs_shelf_offset[shelf]=at;
-    if(at>=gs_shelf_offset[shelf]+3)gs_shelf_offset[shelf]=at-2;
   }
   gs_revision=esportes_revisao();gs_collection_sport=gs_sport;gs_collection_minute=time(NULL)/60;
   snprintf(gs_collection_page,sizeof gs_collection_page,"%s",screen);
   snprintf(gs_collection_query,sizeof gs_collection_query,"%s",query);
+  snprintf(gs_collection_league,sizeof gs_collection_league,"%s",gs_hub_league);
 }
 static void gs_prepare(void){
   if(gs_revision!=esportes_revisao()||strcmp(gs_collection_page,screen)||
-     strcmp(gs_collection_query,query)||gs_collection_sport!=gs_sport||gs_collection_minute!=time(NULL)/60)gs_collect();
+     strcmp(gs_collection_query,query)||gs_collection_sport!=gs_sport||
+     strcmp(gs_collection_league,gs_hub_league)||gs_collection_minute!=time(NULL)/60)gs_collect();
 }
 /* Input follows logical cards, never an interpolated focus rectangle. */
 static int gs_live(int nth,const char **id,const char **name,const char **group);
 #include "guiav5_evento.inc"
+
+/* FM6Xg Clock-anchored Sport & League Picker (1230x920 at (642, 28)) */
+static int gs_picker_sports(int out[16]){
+  int n=0;
+  for(int m=0;m<esportes_modalidades_n()&&n<16;m++)if(esportes_habilitado(m))out[n++]=m;
+  return n;
+}
+static int gs_picker_leagues(int sport,int out[64]){
+  int n=0;
+  for(int k=0;k<esportes_catalogo_n()&&n<64;k++){
+    const EspLiga *l=esportes_catalogo_liga(k);
+    int m=esportes_catalogo_modalidade(k);
+    if(!l||m!=sport||!esportes_liga_habilitada(m,l->id))continue;
+    if(gs_contains_str(l->nome,gs_picker_query))out[n++]=k;
+  }
+  return n;
+}
+static void gs_picker_monogram(const char *nome,char out[8]){
+  int n=0;const unsigned char *s=(const unsigned char *)(nome?nome:"");
+  while(*s&&n<3){
+    while(*s&&*s==' ')s++;
+    if(!*s)break;
+    out[n++]=(char)toupper(*s);
+    while(*s&&*s!=' ')s++;
+  }
+  out[n]=0;
+}
+static void gs_picker_draw(void){
+  GfxRect pr={642.0f,28.0f,1230.0f,920.0f};
+  if(gv_reg){num_focus=0;ponteiro_camada();}
+  gfx_cor((GfxRect){0,0,1920,1080},0.0f,0.035f,0.024f,0.063f,0.61f);
+  t21_ilha_folha(pr,32.0f,1.0f);
+
+  float px=pr.x+32.0f;
+  gv_label(TXT_TITULO2,i18n("Ligas e esportes"),px,54.0f,520.0f,0);
+  gv_button(3290,i18n("Todas as competições"),"aj_rows-3",pr.x+pr.w-484.0f,54.0f,296.0f,!gs_hub_league[0]&&gs_sport<0,1);
+  gv_button(3291,i18n("Voltar"),"pl_chevron-left",pr.x+pr.w-176.0f,54.0f,144.0f,0,1);
+
+  int spIds[16],nSp=gs_picker_sports(spIds);
+  int spShow=nSp>8?8:nSp;
+  int foundSp=0;
+  for(int i=0;i<nSp;i++)if(spIds[i]==gs_picker_sport){foundSp=1;break;}
+  if(!foundSp&&nSp>0)gs_picker_sport=spIds[0];
+
+  gv_label(TXT_ILHA_SUB,i18n("Esportes"),px,128.0f,260.0f,1);
+  for(int i=0;i<spShow;i++){
+    int m=spIds[i];const EspModalidade *mod=esportes_modalidade(m);
+    char icon[48];snprintf(icon,sizeof icon,"esp_%s",mod->id);
+    gv_button(3200+i,i18n(mod->nome),icon,px,170.0f+(float)i*74.0f,278.0f,gs_picker_sport==m,0);
+  }
+  gfx_cor((GfxRect){px+296.0f,128.0f,1.0f,724.0f},0.0f,1,1,1,0.12f);
+
+  float lx=px+316.0f,lw=pr.w-64.0f-316.0f;
+  const EspModalidade *selMod=esportes_modalidade(gs_picker_sport);
+  gv_label(TXT_ILHA_NOME,selMod?i18n(selMod->nome):i18n("Ligas"),lx,124.0f,lw-220.0f,0);
+
+  int lgIdx[64],nLg=gs_picker_leagues(gs_picker_sport,lgIdx);
+  char cntLbl[64];
+  snprintf(cntLbl,sizeof cntLbl,"%d %s",nLg,i18n(nLg==1?"competição":"competições"));
+  TxtLinha cl=txt_linha_bruta(TXT_ILHA_SUB,cntLbl,187,182,196,255);
+  txt_desenhar(cl,lx+lw-(float)cl.w,128.0f);
+
+  gv_button(3239,gs_picker_query[0]?gs_picker_query:i18n("Buscar competições"),"aj_search",
+            lx,170.0f,lw,gs_picker_query[0]!=0,1);
+
+  int off=gs_picker_league;
+  if(off<0)off=0;
+  if(off>0&&off>=nLg)off=nLg>6?nLg-6:0;
+  gs_picker_league=off;
+  for(int j=0;j<6&&off+j<nLg;j++){
+    int k=lgIdx[off+j];const EspLiga *l=esportes_catalogo_liga(k);
+    if(!l)continue;
+    int id=3240+j;int foc=gv_btn_foc(id);int sel=!strcmp(gs_hub_league,l->id);
+    GfxRect rr={lx,236.0f+(float)j*98.0f,lw,86.0f};
+    if(foc)plrui_pilula_foco(gv_foco_folha(rr),1.0f);
+    else if(sel)gfx_cor(rr,16.0f/86.0f,0.459f,0.192f,0.392f,0.65f);
+    else gfx_cor(rr,16.0f/86.0f,1,1,1,0.06f);
+    gfx_cor((GfxRect){rr.x+14.0f,rr.y+12.0f,62.0f,62.0f},14.0f/62.0f,0.188f,0.169f,0.224f,1.0f);
+    if(l->logo[0])esportesui_logo(l->logo,gs_picker_sport,(GfxRect){rr.x+20.0f,rr.y+18.0f,50.0f,50.0f});
+    else{char mg[8];gs_picker_monogram(l->nome,mg);TxtLinha mgl=txt_linha_bruta(TXT_ILHA_NOME,mg,245,243,246,255);txt_desenhar(mgl,rr.x+14.0f+(62.0f-mgl.w)*0.5f,rr.y+12.0f+(62.0f-mgl.h)*0.5f);}
+    float cr,cg,cb;gv_tinta(foc,sel,&cr,&cg,&cb);
+    gv_label(TXT_ILHA_NOME,l->nome,rr.x+92.0f,rr.y+26.0f,lw-240.0f,!foc&&!sel);
+    int nEv=esportes_catalogo_eventos_n(k);
+    char evTxt[32];snprintf(evTxt,sizeof evTxt,"%d %s",nEv,i18n(nEv==1?"partida":"partidas"));
+    TxtLinha el=txt_linha_bruta(TXT_ILHA_SUB,evTxt,(int)(cr*200),(int)(cg*200),(int)(cb*200),255);
+    txt_desenhar(el,rr.x+lw-20.0f-(float)el.w,rr.y+30.0f);
+    ponteiro_alvo(rr.x,rr.y,rr.w,rr.h,point_focus,point_activate,id,0);
+    gv_registra(id,rr.x,rr.y,rr.w,rr.h);
+  }
+  if(!nLg){
+    gv_label(TXT_ILHA_CORPO,i18n(esportes_catalogo_carregando()?"Carregando…":"Nenhuma competição encontrada."),
+             lx,260.0f,lw,1);
+  }
+  gfx_cor((GfxRect){px,884.0f,pr.w-64.0f,1.0f},0.0f,1,1,1,0.12f);
+  {
+    char foot[160];
+    snprintf(foot,sizeof foot,"← → · %s · Esc · %s",i18n("Esportes"),i18n("Cancelar"));
+    gv_label(TXT_ILHA_SUB,foot,px,898.0f,pr.w-64.0f,1);
+  }
+}
+static int gs_picker_arrow(SDL_Keycode k){
+  if(!gs_picker_open)return 0;
+  int spIds[16],nSp=gs_picker_sports(spIds),spShow=nSp>8?8:nSp;
+  int lgIdx[64],nLg=gs_picker_leagues(gs_picker_sport,lgIdx);
+  if(focus==3290){
+    if(k==SDLK_RIGHT)focus=3291;
+    else if(k==SDLK_DOWN)focus=spShow>0?3200:3239;
+    return 1;
+  }
+  if(focus==3291){
+    if(k==SDLK_LEFT)focus=3290;
+    else if(k==SDLK_DOWN)focus=3239;
+    return 1;
+  }
+  if(focus==3239){
+    if(k==SDLK_UP)focus=3290;
+    else if(k==SDLK_LEFT)focus=spShow>0?3200:3239;
+    else if(k==SDLK_DOWN&&nLg>0)focus=3240;
+    return 1;
+  }
+  if(focus>=3200&&focus<3216){
+    int at=focus-3200;
+    if(k==SDLK_UP){if(at>0)at--;else{focus=3290;return 1;}}
+    else if(k==SDLK_DOWN){if(at+1<spShow)at++;}
+    else if(k==SDLK_RIGHT){focus=nLg>0?3240:3239;return 1;}
+    if(at<spShow){
+      focus=3200+at;gs_picker_sport=spIds[at];gs_picker_league=0;
+      esportes_catalogo_iniciar(gs_picker_sport,0);
+    }
+    return 1;
+  }
+  if(focus>=3240&&focus<3246){
+    int at=gs_picker_league+(focus-3240);
+    if(k==SDLK_LEFT){
+      int si=0;for(int i=0;i<spShow;i++)if(spIds[i]==gs_picker_sport){si=i;break;}
+      focus=spShow>0?3200+si:3239;return 1;
+    }
+    if(k==SDLK_UP){
+      if(at==0){focus=3239;return 1;}
+      at--;if(at<gs_picker_league)gs_picker_league=at;
+      focus=3240+(at-gs_picker_league);return 1;
+    }
+    if(k==SDLK_DOWN&&at+1<nLg){
+      at++;if(at>=gs_picker_league+6)gs_picker_league=at-5;
+      focus=3240+(at-gs_picker_league);return 1;
+    }
+    return 1;
+  }
+  focus=spShow>0?3200:3290;
+  return 1;
+}
+static int gs_picker_activate(void){
+  if(!gs_picker_open)return 0;
+  int spIds[16],nSp=gs_picker_sports(spIds);
+  int lgIdx[64],nLg=gs_picker_leagues(gs_picker_sport,lgIdx);
+  if(focus==3291){gs_back();return 1;}
+  if(focus==3290){
+    gs_sport=-1;gs_hub_league[0]=0;gs_hub_league_name[0]=0;gs_picker_query[0]=0;
+    gs_picker_open=0;focus=gs_picker_opener_focus?gs_picker_opener_focus:2010;
+    esportes_catalogo_iniciar(-1,0);gs_revision=~0u;return 1;
+  }
+  if(focus==3239){input(5,"Buscar competições",gs_picker_query,0);return 1;}
+  if(focus>=3200&&focus<3216){
+    int at=focus-3200;
+    if(at<nSp){gs_picker_sport=spIds[at];gs_picker_league=0;esportes_catalogo_iniciar(gs_picker_sport,0);focus=nLg>0?3240:3239;}
+    return 1;
+  }
+  if(focus>=3240&&focus<3246){
+    int at=gs_picker_league+(focus-3240);
+    if(at>=0&&at<nLg){
+      int k=lgIdx[at],m=esportes_catalogo_modalidade(k);const EspLiga *l=esportes_catalogo_liga(k);
+      if(l){
+        gs_sport=m;gs_league=k;
+        snprintf(gs_hub_league,sizeof gs_hub_league,"%s",l->id);
+        snprintf(gs_hub_league_name,sizeof gs_hub_league_name,"%s",l->nome);
+        esportes_pedir_eventos(m,l,0);
+        gs_picker_open=0;focus=gs_picker_opener_focus?gs_picker_opener_focus:2010;
+        gs_revision=~0u;
+      }
+    }
+    return 1;
+  }
+  return 1;
+}
+
 static int gs_arrow(SDL_Keycode k,int repeat){
   Uint32 now=SDL_GetTicks();
   if(!repeat||k!=gs_key){gs_key=k;gs_repeat_at=now+(repeat?120:300);}
   else{if((Sint32)(now-gs_repeat_at)<0)return 1;gs_repeat_at=now+120;}
+  if(gs_picker_arrow(k))return 1;
   if(gs_team_arrow(k))return 1;
   if(!strcmp(screen,"esportes-evento")){
     int at=-1,pick=-1;float best=1e9f;
@@ -185,26 +375,59 @@ static int gs_arrow(SDL_Keycode k,int repeat){
         float side=k==SDLK_LEFT||k==SDLK_RIGHT?fabsf(dy):fabsf(dx);
         if(main>1&&main+3*side<best){best=main+3*side;pick=i;}
       }
-      if(pick>=0)focus=next_focus[pick];
+      if(pick>=0){
+        focus=next_focus[pick];
+        if(focus>=2090&&focus<=2093)gs_tab_definir(focus-2090);
+      }
     }
     return 1;
   }
-  if(!strcmp(screen,"esportes-ligas")&&focus>=3000&&focus<5400){
-    int s=(focus-3000)/400,at=(focus-3000)%400,n=gs_shelf_n[s];
-    if(k==SDLK_LEFT){if(at>0)at--;else{gv_side_enter();return 1;}}
-    else if(k==SDLK_RIGHT){if(at+1<n)at++;}
-    else if(k==SDLK_UP){if(s==0){focus=2071;return 1;}s--;at=gs_shelf_offset[s]+at-gs_shelf_offset[s+1];}
-    else if(k==SDLK_DOWN){if(s==5)return 1;s++;at=gs_shelf_offset[s]+at-gs_shelf_offset[s-1];}
-    if(at<0)at=0;if(at>=gs_shelf_n[s])at=gs_shelf_n[s]?gs_shelf_n[s]-1:0;
-    focus=3000+s*400+at;
-    if(at<gs_shelf_offset[s])gs_shelf_offset[s]=at;
-    if(at>=gs_shelf_offset[s]+3)gs_shelf_offset[s]=at-2;
+  if(!strcmp(screen,"esportes-ligas")){
+    if(focus>=1100&&focus<=1107&&k==SDLK_DOWN){
+      gv_zone=0;
+      int pick=-1;float best=1e9f;
+      for(int i=0;i<num_focus;i++)if(next_focus[i]>=2000){
+        float dy=focus_rect[i].y;if(dy<best){best=dy;pick=i;}
+      }
+      focus=pick>=0?next_focus[pick]:2010;
+      return 1;
+    }
+    if((focus==2021||focus==2010||focus==2001||focus==2002||focus==2076)&&k==SDLK_UP){
+      focus=1102;return 1;
+    }
+    if(k==SDLK_LEFT&&(focus==2076||focus==2060||focus==2062||focus==2070)){
+      gv_side_enter();return 1;
+    }
+    if(focus==2061&&k==SDLK_RIGHT){
+      if(num_focus){for(int i=0;i<num_focus;i++)if(next_focus[i]==3000){focus=3000;return 1;}}
+    }
+    if(focus>=3000&&focus<3004){
+      if(k==SDLK_LEFT){focus=2060;return 1;}
+      if(k==SDLK_UP&&focus==3000){focus=2001;return 1;}
+      if(k==SDLK_DOWN&&focus==3003){focus=2072;return 1;}
+    }
+    if(!nav_spatial(k)){
+      if(k==SDLK_LEFT)gv_side_enter();
+      else if(k==SDLK_UP)focus=1102;
+    }
     return 1;
   }
   if(focus>=1100&&focus<=1105&&k==SDLK_DOWN){gv_zone=0;nav_spatial(k);return 1;}
   if(gv_overlay()){
     int first=!strcmp(screen,"esportes-ajustes")?2030:2040;
-    int n=first==2030?6:gs_selected.nParticipantes+1;
+    int n=first==2030?8:0;
+    if(first==2040){
+      for(int i=0;i<num_focus;i++)if(next_focus[i]>=2040&&next_focus[i]<2050)n++;
+      if(!n)n=gs_selected.nParticipantes+1;
+    }
+    if(num_focus){
+      int cur=-1;for(int i=0;i<num_focus;i++)if(next_focus[i]==focus&&focus>=2030&&focus<2050){cur=i;break;}
+      if(cur>=0){
+        if(k==SDLK_UP&&cur>0&&next_focus[cur-1]>=2030&&next_focus[cur-1]<2050){focus=next_focus[cur-1];return 1;}
+        if(k==SDLK_DOWN&&cur+1<num_focus&&next_focus[cur+1]>=2030&&next_focus[cur+1]<2050){focus=next_focus[cur+1];return 1;}
+        return 1;
+      }
+    }
     if(focus>=first&&focus<first+n){
       if(k==SDLK_UP&&focus>first)focus--;
       if(k==SDLK_DOWN&&focus<first+n-1)focus++;
@@ -265,7 +488,7 @@ static void gs_tick(void){
     return;
   }
   gs_start();
-  if(!strcmp(screen,"esportes-evento"))gs_watch_step();
+  if(!strcmp(screen,"esportes-evento")||!strcmp(screen,"esportes-onde-assistir"))gs_watch_step();
   if(player_aberto()&&!player_mini_no_guia_ativo())return;
   esportes_pedir_favoritos(0);
   esportes_passo();esportesui_fontes_passo();
@@ -274,18 +497,20 @@ static void gs_tick(void){
       const EspLiga *l=esportes_catalogo_liga(gs_league);
       if(l)esportes_pedir_eventos(gs_sport,l,1);gs_refresh=SDL_GetTicks();
     }
-  }else if(!strcmp(screen,"esportes-ligas")||!strcmp(screen,"esportes-hoje")||!strcmp(screen,"esportes-proximos")||!strcmp(screen,"esportes-resultados")){
+  }else if(gs_picker_open||!strcmp(screen,"esportes-ligas")||!strcmp(screen,"esportes-hoje")||!strcmp(screen,"esportes-proximos")||!strcmp(screen,"esportes-resultados")){
     /* Same eight payload budget as #619. Browsing remaining leagues is on demand. */
+    int spFilter=gs_picker_open?gs_picker_sport:gs_sport;
     esportes_catalogo_visiveis();int n=0;
     for(int i=0;i<esportes_catalogo_n()&&n<8;i++){
       const EspLiga *l=esportes_catalogo_liga(i);int m=esportes_catalogo_modalidade(i);
-      if(l&&gs_visible(m,l->id)&&(gs_sport<0||gs_sport==m)){esportes_catalogo_pedir(i);n++;}
+      if(l&&gs_visible(m,l->id)&&(spFilter<0||spFilter==m)){esportes_catalogo_pedir(i);n++;}
     }
   }
 
 }
 static void gv_sports_header(const char *title,const char *sub,const char *unused){
   (void)unused;
+  if(!strcmp(screen,"esportes-ligas"))return;
   gv_label(TXT_ILHA_TITULO,title,GV_MX,214,920,0);
   if(sub&&*sub)gv_label(TXT_ILHA_CORPO,sub,GV_MX,272,920,1);
   gv_button(2001,i18n("Meus times"),"aj_star",GV_MX+GV_MW-410,190,210,0,1);
@@ -327,8 +552,10 @@ static void gs_empty_draw(float y,int state,int action){
   GfxRect r={GV_MX,y,GV_MW,230};plrui_cartao(r,28,1);
   gfx_icone((GfxRect){r.x+32,y+40,48,48},failed?"aj_wifi-off":"aj_calendar",.7f,.72f,.76f,1);
   gv_label(TXT_ILHA_NOME,i18n(failed?"Não foi possível atualizar os eventos":"Nenhum resultado"),r.x+108,y+42,r.w-150,0);
-  gv_label(TXT_ILHA_SUB,i18n(failed?"Não foi possível carregar. Use Atualizar para tentar novamente.":"Seu provedor define o conteúdo disponível."),r.x+108,y+90,r.w-150,1);
-  if(failed)gv_button(action,i18n("Atualizar"),"aj_rotate-cw",r.x+108,y+144,210,0,0);
+  if(failed){
+    gv_label(TXT_ILHA_SUB,i18n("Não foi possível carregar. Use Atualizar para tentar novamente."),r.x+108,y+90,r.w-150,1);
+    gv_button(action,i18n("Atualizar"),"aj_rotate-cw",r.x+108,y+144,210,0,0);
+  }
 }
 static void gs_empty(float y){gs_empty_draw(y,gs_empty_state(screen),2034);}
 typedef struct {GfxMini image;char title[300],sub[200],icon[80];float scale,textScale,focus;int glass,focused;unsigned missing;Uint32 retry;} GSCard;
@@ -336,7 +563,7 @@ static GSCard gs_cards[6];static unsigned gs_card_next;
 static void gs_cards_clear(void){for(int i=0;i<6;i++){gfx_mini_liberar(&gs_cards[i].image);gs_cards[i].title[0]=0;}}
 static void gs_card_content(const char *title,const char *sub,const char *icon,float x,float y){
   if(icon&&*icon)gfx_icone((GfxRect){x+24,y+24,48,48},icon,1,1,1,.85f);
-  txt_bloco_bruto(TXT_ILHA_NOME,title,243,242,239,x+24,y+100,GS_CARD_W-48,1.12f,1,2);
+  txt_bloco_bruto(TXT_ILHA_NOME,title,243,242,239,x+24,y+100,GS_CARD_W-48,32.0f,1,2);
   gv_label(TXT_ILHA_SUB,sub,x+24,y+186,GS_CARD_W-48,1);
 }
 static void gs_card(int id,const char *title,const char *sub,const char *icon,float x,float y){
@@ -389,30 +616,81 @@ static int gs_live(int nth,const char **id,const char **name,const char **group)
 #include "guiav5_esportes_hub.inc"
 
 static void gs_hold(int id,int unused){(void)unused;focus=id;int i=gs_page*3+id-2200;if(i>=0&&i<gs_n){gs_selected=gs_games[i];gs_open("esportes-onde-assistir");}}
-static void gv_sports_screen(void){
+static void gv_sports_screen_base(void){
   if(!strcmp(screen,"esportes-evento")){gs_event_draw();return;}
   if(!gv_overlay())gs_prepare();
   int per=(!strcmp(screen,"esportes-liga")||!strcmp(screen,"esportes-favoritos")||!strcmp(screen,"esportes-hoje")||!strcmp(screen,"esportes-proximos")||!strcmp(screen,"esportes-resultados"))?3:6;
   int n=per==3?gs_n:!strcmp(screen,"esportes-noticias")?esportes_noticias_n():gs_count;
   if(per==3&&gs_page*per>=n)gs_page=n?(n-1)/per:0;
   if(!strcmp(screen,"esportes-ajustes")){
-    gv_dim(0,.30f);float x=gv_sheet_base(480,150,1120,880);
-    gv_label(TXT_TITULO2,i18n("Ajustes de esportes"),x,260,900,0);
-    gv_opt(2030,"aj_eye",i18n("Esportes neste perfil"),i18n("Ligar ou desligar"),x,340,1056,80);
-    gv_opt(2031,"aj_rows-3",i18n("Ligas visíveis"),i18n("Ligar ou desligar"),x,432,1056,80);
+    /* L4Vvm clock-anchored Sports Options (635x1000 at (1256, 28)) */
+    gv_dim(0,.42f);
+    if(gv_reg)ponteiro_camada();
+    float x=gv_sheet_base(1256,28,635,1000),rw=571.0f;
+    gv_label(TXT_ILHA_SUB,i18n("Esportes"),x,56,rw,1);
+    gv_label(TXT_TITULO2,i18n("Ajustes de esportes"),x,84,rw,0);
+    gv_opt(2030,"aj_eye",i18n("Esportes neste perfil"),i18n("Ligar ou desligar"),x,148,rw,72);
+    gv_opt(2031,"aj_rows-3",i18n("Ligas visíveis"),i18n("Ligar ou desligar"),x,230,rw,72);
     int q=esportes_fundo_qualidade();
-    gv_opt(2032,"aj_image",i18n("Qualidade da imagem"),i18n(q==1?"Baixa":q==2?"Alta":"Automático"),x,524,1056,80);
-    gv_opt(2033,"aj_star",i18n("Times favoritos"),i18n("Escolher times"),x,616,1056,80);
-    gv_opt(2034,"aj_arrow-up-down",i18n("Atualizar"),NULL,x,708,1056,80);
-    gv_opt(2035,"aj_tv",i18n("Jogo no canal certo"),i18n(espcasar_ligado()?"Ligado":"Desligado"),x,800,1056,80);
-    gv_label(TXT_ILHA_SUB,i18n("Fundos ilustrativos do esporte. ESPN fornece apenas informações; os canais vêm das suas contas IPTV."),x,930,1056,1);return;
+    gv_opt(2032,"aj_image",i18n("Qualidade da imagem"),i18n(q==1?"Baixa":q==2?"Alta":"Automático"),x,312,rw,72);
+    gv_opt(2033,"aj_star",i18n("Times favoritos"),i18n("Escolher times"),x,394,rw,72);
+    gv_opt(2034,"aj_rotate-cw",i18n("Atualizar"),NULL,x,476,rw,72);
+    gv_opt(2035,"aj_tv",i18n("Jogo no canal certo"),i18n(espcasar_ligado()?"Ligado":"Desligado"),x,558,rw,72);
+    gv_opt(2036,"aj_eye",i18n("Sem spoilers"),i18n(gs_sem_spoiler()?"Ligado":"Desligado"),x,640,rw,72);
+    gv_opt(2037,"pl_bell",i18n("Troca automática"),i18n(glem_autosintonia_ativa()?"Ligado":"Desligado"),x,722,rw,72);
+    gv_label(TXT_ILHA_SUB,i18n("Fundos ilustrativos do esporte. ESPN fornece apenas informações; os canais vêm das suas contas IPTV."),x,822,rw,1);
+    return;
   }
   if(!strcmp(screen,"esportes-onde-assistir")){
-    gv_dim(0,.42f);float x=gv_sheet_base(520,180,1080,700);
-    gv_label(TXT_TITULO2,i18n("Favoritos"),x,270,960,0);
-    gv_label(TXT_ILHA_SUB,gs_selected.nome,x,330,960,1);
-    for(int p=0;p<gs_selected.nParticipantes;p++)gv_opt(2040+p,"aj_star",gs_selected.participantes[p].nome,i18n(esportes_favorito(&gs_selected,p)?"Remover dos favoritos":"Adicionar aos favoritos"),x,392+p*100,1016,86);
-    gv_opt(2040+gs_selected.nParticipantes,"pl_bell",gs_selected.nome,i18n(esportes_segue_jogo(&gs_selected)?"Seguindo":"Seguir"),x,392+gs_selected.nParticipantes*100,1016,86);
+    /* G3dV1s centered Where to Watch sheet (880x640 at (520, 220)) */
+    gv_dim(0,.42f);
+    if(gv_reg)ponteiro_camada();
+    float x=gv_sheet_base(520,220,880,640),rw=816.0f;
+    if(gs_watch_sheet_mode){
+      gv_label(TXT_TITULO2,i18n("Onde assistir"),x,256,620,0);
+      gv_label(TXT_ILHA_SUB,gs_selected.nome,x,312,rw,1);
+      char prefNorm[128]="";
+      espcasar_canal_preferido(&gs_selected,prefNorm,sizeof prefNorm,NULL,0,NULL,0);
+      int show=gs_watch_n>4?4:gs_watch_n;
+      for(int j=0;j<show;j++){
+        int bound=prefNorm[0]?esportes_canal_mesmo(gs_watch[j].name,prefNorm):(j==0);
+        char sub[180];
+        snprintf(sub,sizeof sub,"%s · %s%s",
+                 i18n(j==0?"Principal":"Alternativa"),
+                 i18n(gs_watch[j].confirmed?"Confirmado na grade":"Emissora oficial"),
+                 bound?" · ✓":"");
+        gv_opt(2040+j,"aj_tv",gs_watch[j].name,sub,x,360+(float)j*88.0f,rw,78);
+      }
+      if(!show){
+        char broadcasters[300]="";
+        for(int j=0;j<gs_selected.nEmissoras;j++){
+          size_t bn=strlen(broadcasters);
+          snprintf(broadcasters+bn,sizeof broadcasters-bn,"%s%s",j?" · ":"",gs_selected.emissoras[j]);
+        }
+        gv_label(TXT_ILHA_CORPO,broadcasters[0]?broadcasters:i18n("Nenhum canal encontrado para este evento"),x,374,rw,1);
+        for(int p=0;p<gs_selected.nParticipantes&&p<2;p++)
+          gv_opt(2040+p,"aj_star",gs_selected.participantes[p].nome,
+                 i18n(esportes_favorito(&gs_selected,p)?"Remover dos favoritos":"Adicionar aos favoritos"),
+                 x,438+p*86,rw,76);
+        gv_opt(2040+gs_selected.nParticipantes,"pl_bell",gs_selected.nome,
+               i18n(esportes_segue_jogo(&gs_selected)?"Seguindo":"Seguir"),
+               x,438+gs_selected.nParticipantes*86,rw,76);
+      }else{
+        char foot[160];
+        snprintf(foot,sizeof foot,"↑ ↓ · %s · Esc %s",i18n("Selecionar"),i18n("Voltar"));
+        gv_label(TXT_ILHA_SUB,foot,x,790,rw,1);
+      }
+      return;
+    }
+    gv_label(TXT_TITULO2,i18n("Favoritos"),x,258,rw,0);
+    gv_label(TXT_ILHA_SUB,gs_selected.nome,x,316,rw,1);
+    for(int p=0;p<gs_selected.nParticipantes;p++)
+      gv_opt(2040+p,"aj_star",gs_selected.participantes[p].nome,
+             i18n(esportes_favorito(&gs_selected,p)?"Remover dos favoritos":"Adicionar aos favoritos"),
+             x,380+p*96,rw,82);
+    gv_opt(2040+gs_selected.nParticipantes,"pl_bell",gs_selected.nome,
+           i18n(esportes_segue_jogo(&gs_selected)?"Seguindo":"Seguir"),
+           x,380+gs_selected.nParticipantes*96,rw,82);
     return;
   }
   const char *title=i18n("Esportes"),*sub="";
@@ -426,7 +704,6 @@ static void gv_sports_screen(void){
   gv_sports_header(title,sub,NULL);
   int live=(!strcmp(screen,"esportes-ligas")||!strcmp(screen,"esportes-canais"))?gs_live(-1,NULL,NULL,NULL):0;
   if(!strcmp(screen,"esportes-ligas")){
-    if(live)gv_button(2076,i18n("Canais ao vivo"),"aj_activity",GV_MX+780,190,250,0,1);
     gs_hub();return;
   }
   gv_button(2020,i18n("Voltar"),"pl_chevron-left",GV_MX,314,180,0,1);
@@ -447,15 +724,16 @@ static void gv_sports_screen(void){
     if(esportes_favoritos_carregando()||esportes_favoritos_erro()){gs_empty(412);return;}
     float x=gv_sheet_base(GV_MX,412,GV_MW,300);
     gfx_icone((GfxRect){x,450,48,48},"aj_star",.8f,.8f,.8f,1);
-    gv_label(TXT_ILHA_NOME,i18n(esportes_favoritos_times()?"Nenhum jogo ao vivo ou próximo":"Escolha seus times favoritos"),x+76,448,1100,0);
-    gv_label(TXT_ILHA_SUB,i18n("Escolha seus times favoritos"),x+76,500,1200,1);
+    int has_teams=esportes_favoritos_times()>0;
+    gv_label(TXT_ILHA_NOME,i18n(has_teams?"Nenhum jogo ao vivo ou próximo":"Escolha seus times favoritos"),x+76,448,1100,0);
+    if(has_teams)gv_label(TXT_ILHA_SUB,i18n("Escolha seus times favoritos"),x+76,500,1200,1);
     return;
   }
   if(!strcmp(screen,"esportes-artigo")){
     const EspNoticia *a=esportes_noticia(gs_article);if(!a)return;
     gv_label(TXT_ILHA_SUB,a->origem[0]?a->origem:"ESPN",GV_MX,400,GV_MW,1);
-    txt_bloco_bruto(TXT_ILHA_NOME,a->titulo,243,242,239,GV_MX,448,GV_MW,1.3f,1,4);
-    txt_bloco_bruto(TXT_ILHA_CORPO,a->resumo,200,202,204,GV_MX,610,GV_MW,1.4f,1,8);return;
+    txt_bloco_bruto(TXT_ILHA_NOME,a->titulo,243,242,239,GV_MX,448,GV_MW,38.0f,1,4);
+    txt_bloco_bruto(TXT_ILHA_CORPO,a->resumo,200,202,204,GV_MX,610,GV_MW,34.0f,1,8);return;
   }
   if(!strcmp(screen,"esportes-modalidades")||!strcmp(screen,"esportes-modalidades-config")){
     int config=!strcmp(screen,"esportes-modalidades-config"),ids[16],n=0;
@@ -510,21 +788,34 @@ static void gv_sports_screen(void){
   }
   gs_pager(gs_n,3);
 }
+static void gv_sports_screen(void){
+  int regSaved=gv_reg;
+  if(gs_picker_open&&!gv_overlay())gv_reg=0;
+  gv_sports_screen_base();
+  gv_reg=regSaved;
+  if(gs_picker_open&&!gv_overlay())gs_picker_draw();
+}
 static int gs_activate(void){
+  if(gs_picker_activate())return 1;
   if(gs_hub_activate())return 1;
   if(focus==2034&&strcmp(screen,"esportes-ajustes")){
     gs_retry();return 1;
   }
   if(!strcmp(screen,"esportes-evento")){
     if(focus==2020)gs_back();
-    else if(focus>=2080&&focus<2080+gs_watch_n)gv_assistir(gs_watch[focus-2080].id);
+    else if(focus==2094){gs_morph_target=!gs_morph_target;if(gs_morph_target&&gs_tab==0)gs_tab=0;}
+    else if(focus==2095){gs_watch_n=gs_watch_cursor=0;gs_open("esportes-onde-assistir");gs_watch_sheet_mode=1;}
+    else if(focus==2096){gs_dvr_alternar();}
+    else if(focus>=2090&&focus<=2093){gs_tab_definir(focus-2090);}
+    else if(focus>=2097&&focus<=2099){gs_contour_definir(focus-2097);}
+    else if(focus>=2080&&focus<2080+gs_watch_n)guia_pedir_canal_id(gs_watch[focus-2080].id);
     else if(focus==2088)gs_remind();
     else if(focus==2089&&gs_follow_action)gs_follow_action(&gs_selected);
     return 1;
   }
-  if(focus>=2700&&focus<2706){const char *id=NULL;gs_live(gs_page*6+focus-2700,&id,NULL,NULL);if(id)gv_assistir(id);return 1;}
+  if(focus>=2700&&focus<2706){const char *id=NULL;gs_live(gs_page*6+focus-2700,&id,NULL,NULL);if(id)guia_pedir_canal_id(id);return 1;}
   if(focus==2076){gs_open("esportes-canais");return 1;}
-  if(focus==2000){gs_depth=gs_page=0;gs_sport=-1;query[0]=0;esportes_catalogo_iniciar(-1,0);gv_go("esportes-ligas");return 1;}
+  if(focus==2000){gs_depth=gs_page=0;gs_sport=-1;gs_hub_league[0]=0;gs_hub_league_name[0]=0;query[0]=0;esportes_catalogo_iniciar(-1,0);gv_go("esportes-ligas");return 1;}
   if(focus==2001){gs_open("esportes-favoritos");esportes_pedir_favoritos(0);return 1;}
   if(focus==2002){gs_open("esportes-ajustes");return 1;}
   if(focus==2020){gs_back();return 1;}
@@ -535,12 +826,23 @@ static int gs_activate(void){
     if(focus==2030)gs_open("esportes-modalidades-config");
     else if(focus==2031)gs_open("esportes-visibilidade");
     else if(focus==2032&&!esportes_fundo_definir_qualidade((esportes_fundo_qualidade()+1)%3))glem_aviso_curto(i18n("Não foi possível salvar"));
-    else if(focus==2033)gs_open("esportes-favoritos");
+    else if(focus==2033){gs_choosing=1;gs_sport=-1;gs_open("esportes-modalidades");}
     else if(focus==2035&&!espcasar_definir(!espcasar_ligado()))glem_aviso_curto(i18n("Não foi possível salvar"));
+    else if(focus==2036){gs_definir_sem_spoiler(!gs_sem_spoiler());gs_revision=~0u;}
+    else if(focus==2037){glem_definir_autosintonia(!glem_autosintonia_ativa());}
     else if(focus==2034){esportes_catalogo_iniciar(gs_sport,1);esportes_pedir_favoritos(1);esportes_noticias_pedir(1);gs_back();}
     return 1;
   }
   if(!strcmp(screen,"esportes-onde-assistir")){
+    if(gs_watch_sheet_mode&&gs_watch_n>0&&focus>=2040&&focus<2040+(gs_watch_n>4?4:gs_watch_n)){
+      int idx=focus-2040;
+      espcasar_preferir_canal(&gs_selected,-1,gs_watch[idx].id,gs_watch[idx].name);
+      guia_pedir_canal_id(gs_watch[idx].id);
+      gs_watch_revision=0;
+      glem_aviso_curto(i18n("Canal vinculado"));
+      gs_back();
+      return 1;
+    }
     if(focus>=2040&&focus<2040+gs_selected.nParticipantes){
       if(!esportes_alternar_favorito(&gs_selected,focus-2040))glem_aviso_curto(i18n("Não foi possível salvar"));
       gs_revision=~0u;

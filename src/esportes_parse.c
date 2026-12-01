@@ -2,6 +2,7 @@
 #include "esportesnoticias.h"
 #include "js.h"
 #include "buscanorm.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -348,4 +349,149 @@ int esportes_emissora(const EspEvento *e, const char *nome) {
   for (int i = 0; e && i < e->nEmissoras; i++)
     if (frase(norm, e->emissoras[i], 3)) return 1;
   return 0;
+}
+
+static void lerClassifEntries(const char *entries, const char *grupo, EspClassif *out, int *n, int cap) {
+  int posSeq = 0;
+  for (const char *p = entries; p && *n < cap; ) {
+    const char *end = js_fim(p);
+    if (!end || end <= p) break;
+    const char *t = objeto(p, end, "team");
+    if (!t) t = p;
+    const char *tend = js_fim(t);
+    if (!tend || tend > end) tend = end;
+    EspClassif e = {0};
+    posSeq++;
+    texto(t, tend, "id", e.id, sizeof e.id);
+    texto(t, tend, "displayName", e.nome, sizeof e.nome);
+    if (!e.nome[0]) texto(t, tend, "name", e.nome, sizeof e.nome);
+    texto(t, tend, "shortDisplayName", e.curto, sizeof e.curto);
+    if (!e.curto[0]) texto(t, tend, "shortName", e.curto, sizeof e.curto);
+    texto(t, tend, "abbreviation", e.sigla, sizeof e.sigla);
+    texto(t, tend, "color", e.cor, sizeof e.cor);
+    texto(t, tend, "alternateColor", e.corAlternativa, sizeof e.corAlternativa);
+    texto(t, tend, "logoDark", e.logo, sizeof e.logo);
+    if (!e.logo[0]) texto(t, tend, "logo", e.logo, sizeof e.logo);
+    if (!e.logo[0]) imagem(t, tend, e.logo, sizeof e.logo);
+    if (grupo && grupo[0]) snprintf(e.grupo, sizeof e.grupo, "%s", grupo);
+    const char *note = objeto(p, end, "note");
+    if (note) {
+      int rk = (int)llround(js_num(note, js_fim(note), "rank", 0));
+      if (rk > 0) e.pos = rk;
+    }
+    if (!e.pos) {
+      int rk = (int)llround(js_num(p, end, "rank", 0));
+      if (rk > 0) e.pos = rk;
+    }
+    for (const char *st = array(p, end, "stats"); st; ) {
+      const char *se = js_fim(st);
+      if (!se || se <= st) break;
+      char sn[48] = "", sa[24] = "", dv[32] = "";
+      texto(st, se, "name", sn, sizeof sn);
+      texto(st, se, "abbreviation", sa, sizeof sa);
+      texto(st, se, "displayValue", dv, sizeof dv);
+      double val = js_num(st, se, "value", -999999.0);
+      if (val <= -999998.0 && dv[0]) val = strtod(dv, NULL);
+      int iv = (int)llround(val);
+      if (!strcmp(sn, "rank") || !strcmp(sn, "playoffSeed")) {
+        if (iv > 0) e.pos = iv;
+      } else if (!strcmp(sn, "gamesPlayed") || !strcmp(sn, "played") || (!sn[0] && !strcmp(sa, "GP"))) {
+        e.jogos = iv;
+      } else if (!strcmp(sn, "wins") || (!sn[0] && (!strcmp(sa, "W") || !strcmp(sa, "V")))) {
+        e.vitorias = iv;
+      } else if (!strcmp(sn, "ties") || !strcmp(sn, "draws") || (!sn[0] && (!strcmp(sa, "D") || !strcmp(sa, "E")))) {
+        e.empates = iv;
+      } else if (!strcmp(sn, "losses") || (!sn[0] && !strcmp(sa, "L"))) {
+        e.derrotas = iv;
+      } else if (!strcmp(sn, "points") || (!sn[0] && (!strcmp(sa, "PTS") || !strcmp(sa, "P")))) {
+        e.pontos = iv;
+      } else if (!strcmp(sn, "pointDifferential") || !strcmp(sn, "goalDifferential") ||
+                 !strcmp(sn, "differential") || !strcmp(sa, "GD") || !strcmp(sa, "DIFF") || !strcmp(sa, "SG")) {
+        e.saldo = iv;
+      }
+      st = js_prox(se);
+    }
+    if (!e.pos) e.pos = posSeq;
+    if (!e.jogos && (e.vitorias || e.empates || e.derrotas)) e.jogos = e.vitorias + e.empates + e.derrotas;
+    if (e.nome[0]) out[(*n)++] = e;
+    p = js_prox(end);
+  }
+}
+
+static void lerClassifNo(const char *node, const char *fim, const char *grupo,
+                         EspClassif *out, int *n, int cap, int depth) {
+  if (!node || depth > 3 || *n >= cap) return;
+  const char *st = objeto(node, fim, "standings");
+  if (st) {
+    const char *en = array(st, js_fim(st), "entries");
+    if (en) lerClassifEntries(en, grupo, out, n, cap);
+  } else {
+    const char *en = array(node, fim, "entries");
+    if (en) lerClassifEntries(en, grupo, out, n, cap);
+  }
+  for (const char *ch = array(node, fim, "children"); ch && *n < cap; ) {
+    const char *ce = js_fim(ch);
+    if (!ce || ce <= ch) break;
+    char ng[80] = "";
+    texto(ch, ce, "name", ng, sizeof ng);
+    if (!ng[0]) texto(ch, ce, "abbreviation", ng, sizeof ng);
+    lerClassifNo(ch, ce, ng[0] ? ng : grupo, out, n, cap, depth + 1);
+    ch = js_prox(ce);
+  }
+}
+
+int esportes_classificacao_ler(const char *json, EspClassif *out, int cap) {
+  int n = 0;
+  if (!json || !out || cap <= 0) return 0;
+  lerClassifNo(json, NULL, "", out, &n, cap, 0);
+  return n;
+}
+
+static void buscarStatValor(const char *statsArr, const char *nameKey, const char *labelKey,
+                            char *dst, size_t nDst) {
+  dst[0] = 0;
+  for (const char *s = statsArr; s; ) {
+    const char *se = js_fim(s);
+    if (!se || se <= s) break;
+    char nm[64] = "", lb[64] = "";
+    texto(s, se, "name", nm, sizeof nm);
+    texto(s, se, "label", lb, sizeof lb);
+    if (!lb[0]) texto(s, se, "displayName", lb, sizeof lb);
+    if ((nameKey[0] && !strcmp(nm, nameKey)) || (labelKey[0] && !strcmp(lb, labelKey))) {
+      texto(s, se, "displayValue", dst, nDst);
+      return;
+    }
+    s = js_prox(se);
+  }
+}
+
+int esportes_estatisticas_ler(const char *json, EspEstatistica *out, int cap) {
+  int n = 0;
+  if (!json || !out || cap <= 0) return 0;
+  const char *box = objeto(json, NULL, "boxscore");
+  const char *teams = box ? array(box, js_fim(box), "teams") : NULL;
+  if (!teams) return 0;
+  const char *t0 = teams, *e0 = js_fim(t0);
+  const char *t1 = e0 ? js_prox(e0) : NULL, *e1 = t1 ? js_fim(t1) : NULL;
+  if (!t0 || !e0 || !t1 || !e1) return 0;
+  const char *s0 = array(t0, e0, "statistics");
+  const char *s1 = array(t1, e1, "statistics");
+  for (; s0 && n < cap; ) {
+    const char *se = js_fim(s0);
+    if (!se || se <= s0) break;
+    char nm[64] = "", lb[64] = "", v0[24] = "", v1[24] = "";
+    texto(s0, se, "name", nm, sizeof nm);
+    texto(s0, se, "label", lb, sizeof lb);
+    if (!lb[0]) texto(s0, se, "displayName", lb, sizeof lb);
+    texto(s0, se, "displayValue", v0, sizeof v0);
+    if (s1) buscarStatValor(s1, nm, lb, v1, sizeof v1);
+    if ((lb[0] || nm[0]) && v0[0] && v1[0]) {
+      snprintf(out[n].rotulo, sizeof out[n].rotulo, "%s", lb[0] ? lb : nm);
+      snprintf(out[n].casa, sizeof out[n].casa, "%s", v0);
+      snprintf(out[n].fora, sizeof out[n].fora, "%s", v1);
+      n++;
+    }
+    s0 = js_prox(se);
+  }
+  return n;
 }

@@ -1,4 +1,9 @@
 /* Headless regression of the real guide UI, preview requests and player handoff. */
+static int wave_a_nomes_limpos_, wave_a_transparente_ = 1;
+__attribute__((weak)) int ajustes_guia_nomes_limpos(void) { return wave_a_nomes_limpos_; }
+__attribute__((weak)) void ajustes_definir_guia_nomes_limpos(int v) { wave_a_nomes_limpos_ = v ? 1 : 0; }
+__attribute__((weak)) int ajustes_guia_transparente(void) { return wave_a_transparente_; }
+__attribute__((weak)) void ajustes_definir_guia_transparente(int v) { wave_a_transparente_ = v ? 1 : 0; }
 #include "../src/guia.c"
 #include "tela21.h"
 #include "badges.h"
@@ -181,7 +186,7 @@ int main(void) {
   CHECK(gs_live(-1,NULL,NULL,NULL)==0,"Sports search has an explicit empty result");
   query[0]=0;gs_page=0;focus=2700;
   gs_activate();
-  CHECK(guia_pediu_preview(&it),"Sports live card uses guide playback pipeline");
+  CHECK(guia_pediu_canal(&it),"Sports live card uses guide playback pipeline");
   source_loaded=0;draft.type=1;persist();
   CHECK(!source_loaded,"saving source settings does not mark an unfetched catalog loaded");
   snprintf(screen,sizeof screen,"vod-filmes");source_loaded=1;

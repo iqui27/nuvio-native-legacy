@@ -95,8 +95,12 @@ int main(int argc,char **argv){
   gv_snap_force=1;g5ui_open("grade");settle(w);
   key(SDLK_UP);settle(w);gv_zone=5;focus=1105;key(SDLK_RETURN);settle(w);
   printf("CHECK: Options screen=%s focus=%d zone=%d on=%d\n",screen,focus,gv_zone,guia_fonte_ligada(0));
-  check(!strcmp(screen,"fontes-gerenciar"),"Options reachable after last source disabled");
+  check(!strcmp(screen,"ajustes"),"Options bar opens Opções da grade even when last source disabled");
+  focus=1937;key(SDLK_RETURN);settle(w);
+  check(!strcmp(screen,"fontes-gerenciar"),"Options Sources row opens fontes-gerenciar");
   focus=100;key(SDLK_RETURN);settle(w);key(SDLK_ESCAPE);settle(w);
+  check(!strcmp(screen,"ajustes")&&focus==1937,"Sources Back returns to Opções da grade");
+  key(SDLK_ESCAPE);settle(w);
   check(!strcmp(screen,"grade")&&gv_total_n>0,"Sources Turn on restores channels on return to guide");
   /* An enabled source with no channels is unavailable, not unconfigured. */
   int retained=nCanais;nCanais=0;ltvF[0].saude=LTV_SAUDE_FORA;gv_snap_force=1;gv_zone=0;focus=-1;settle(w);
