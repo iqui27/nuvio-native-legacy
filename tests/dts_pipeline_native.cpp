@@ -78,7 +78,10 @@ std::string StarfishMediaAPIs::Feed(const char *j) {
 }
 bool StarfishMediaAPIs::Play() { assert(complete);play_calls++;playing=true; callback(0x1a,0,"",context); return true; }
 bool StarfishMediaAPIs::Pause() { pause_calls++;playing=false;callback(0x1b,0,"",context); return true; }
-bool StarfishMediaAPIs::flush(const char *j) { assert(strstr(j,"\"ptsToDecode\":5000000000")); playing=false;return true; }
+bool StarfishMediaAPIs::flush(const char *j) {
+ assert(!getenv("DTS_FORBID_NATIVE_FLUSH")); // Affected firmware must never be called.
+ assert(strstr(j,"\"ptsToDecode\":5000000000")); playing=false;return true;
+}
 bool StarfishMediaAPIs::pushEOS() { assert(playing);callback(0x1c,0,"",context); return true; }
 bool StarfishMediaAPIs::Unload() { if(retained) assert(retained[0]==3); return true; }
 const char *StarfishMediaAPIs::getMediaID() {

@@ -832,6 +832,21 @@ static void *run(void *user) {
       fail(p, "DTS subtitle decoder unavailable"); break;
     }
     int hold_pause = pause || refill;
+    if (paused && !hold_pause && dts_pipeline_resume_requires_reload()) {
+      /* The C9 logs end after Play is accepted on resume and report a missing
+       * audioFlush node. Recreate BUFFERSTREAM at the presented position
+       * rather than reusing the paused firmware player. */
+      target = presented;
+      if (!prepareMode(p, stream, core, target, 1)) break;
+      position = preroll = presented = fed_audio = fed_video = target;
+      complete = clock_seen = 0;
+      have_frame = eof = seek_preroll = seek_audio = seek_video = 0;
+      pause_dirty = volume_dirty = 1;
+      resetStall(&stall, target);
+      recovery_waiting = native_unhealthy = 0;
+      cpu_window = clockSeconds(CLOCK_MONOTONIC); cpu_used = 0;
+      paused = 0;
+    }
     if ((complete && pause_dirty) || paused != hold_pause) {
       if (!(hold_pause ? dts_pipeline_pause(p->pipeline) : dts_pipeline_play(p->pipeline))) {
         fail(p, "DTS pause/play failed"); break;
