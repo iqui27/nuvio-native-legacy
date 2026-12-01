@@ -3032,10 +3032,16 @@ static int nBotoesTodos(void) {
 static int heroServidor(void) {
   return servidoresDisponiveis && !detalheRetrato() && !carro;
 }
-// O HERO [spec] DO FLUXO 02 (dethero.h): a TV em paisagem, sem o hero do
-// servidor, sem o layout de Mac e fora do carrossel.
+// O HERO [spec] DO FLUXO 02 (dethero.h), por MODO explicito: so a interface de
+// TV (nunca a Mobile, nem em paisagem com NV_TOUCH_UI, nem o layout de Mac),
+// sem o hero do servidor. Aberta pelo cartaz da Home Dinamica (carrossel), a
+// pagina vira o hero [spec] assim que o cartao esticou para a tela cheia
+// (carCheia): o cartao da fileira continua o do carrossel.
 static int heroSpecAtivo(void) {
-  return !detalheRetrato() && !heroServidor() && !layout_desktop_ativo() && !carro;
+#ifdef NV_TOUCH_UI
+  if (layout_modo_mobile()) return 0;
+#endif
+  return !detalheRetrato() && !heroServidor() && !layout_desktop_ativo() && (!carro || carCheia);
 }
 static int acoesAgrupadas(void) {
   return 0;
@@ -3341,11 +3347,16 @@ static void heroSpecKicker(char *dst, size_t n) {
     snprintf(dst, n, "%s · %s", ep, ci->nomeEpisodio);
   else snprintf(dst, n, "%s", ep);
 }
+// O episodio que a linha "Sources for S2:E2" mostrou ao abrir o More.
+static int heroSpecMaisT, heroSpecMaisE;
 static void heroSpecAbrirMais(void) {
   int d[DMAIS_N], t, e;
   char fontes[64];
-  if (heroSpecEpisodio(&t, &e)) snprintf(fontes, sizeof fontes, i18n("Fontes de T%d:E%d"), t, e);
-  else snprintf(fontes, sizeof fontes, "%s", i18n("Fontes"));
+  heroSpecMaisT = heroSpecMaisE = 0;
+  if (heroSpecEpisodio(&t, &e)) {
+    snprintf(fontes, sizeof fontes, i18n("Fontes de T%d:E%d"), t, e);
+    heroSpecMaisT = t; heroSpecMaisE = e;
+  } else snprintf(fontes, sizeof fontes, "%s", i18n("Fontes"));
   detmais_definir_fontes(fontes);
   maisDisponiveis(d);
   detmais_abrir(d);
@@ -3361,7 +3372,10 @@ static void executarMais(int dm) {
   } else if (dm == DMAIS_NOTA) {
     notaAbrir();
   } else if (dm == DMAIS_FONTES) {
+    // "Sources for S2:E2": a folha do episodio que a linha mostrou, travado no
+    // pedido (detail_pediu_fontes_ep), nao o foco que a pagina tiver depois.
     pedFontes = 1;
+    pedFontesT = heroSpecMaisT; pedFontesE = heroSpecMaisE;
   } else if (dm == DMAIS_LISTA) {
     // "Add to a list" e o seletor de listas do menu do cartaz, nunca o "+":
     // com o titulo salvo, o "+" o tiraria da watchlist.
@@ -3453,6 +3467,19 @@ static void executarMais(int dm) {
   }
 }
 
+// A IDENTIDADE DA ACAO EM FOCO, nao o indice: o trailer pode chegar depois da
+// abertura e entra ANTES de Rate e More na linha. Quem estava em Rate continua
+// em Rate (o indice anda junto), e o OK resolve a acao do quadro atual.
+static int heroSpecFocoAcao = -1;
+static void heroSpecManterFoco(void) {
+  int b, n;
+  if (!heroSpecAtivo() || nivel != 0) { heroSpecFocoAcao = -1; return; }
+  n = nBotoes();
+  if (heroSpecFocoAcao >= 0 && (botao >= n || acaoEm(botao) != heroSpecFocoAcao))
+    for (b = 0; b < n; b++) if (acaoEm(b) == heroSpecFocoAcao) { botao = b; break; }
+  if (botao >= n) botao = n > 0 ? n - 1 : 0;
+  heroSpecFocoAcao = n > 0 ? acaoEm(botao) : -1;
+}
 // O OK curto numa acao do hero [spec] que nao e o primario.
 static void heroSpecAgir(int acao) {
   const CatItem *ci = cat_item(idx);
@@ -4521,6 +4548,7 @@ static float blocoAnt[3] = { -1.0f, -1.0f, -1.0f };   // Notas / Numeros / Progr
 static void detail_atualizar_(float dt, Uint32 agora) {
   if (musicaui_visivel()) { musicaui_atualizar(agora); return; }
   heroSpecConfirmacao();
+  heroSpecManterFoco();
   colListaEntrada=anim_mola(colListaEntrada,colListaAberta ? 1 : 0,dt,NV_MOLA_FOCO);
   lowerEnter=anim_clamp(anim_mola(lowerEnter,lowerList ? 1 : 0,dt,NV_MOLA_FOCO),0,1);
 #ifdef NV_TOUCH_UI
@@ -10176,20 +10204,19 @@ static void detail_desenhar_(Uint32 agora) {
     if (trailer_mostra_video()) gfx_furo(tela);
     else gfx_cor(tela, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
     { const CatItem *ct = cat_item(idx);
-#ifndef NV_WEBOS
-      // Hero [spec] (ZnzeM): a moldura nova, com a busca de 10 s nas dicas.
+      // Hero [spec] (ZnzeM): a moldura nova, com a busca de 10 s nas dicas,
+      // em todo alvo nativo (webOS incluso: a moldura mede pela tela ativa).
       if (heroSpecAtivo()) {
         if (trailer_osd_visivel()) {
           DetHeroTrailer tr;
           tr.serie = ct ? ct->titulo : "";
           tr.nome = extras_n_trailers() > 0 && extras_trailer_nome(0)[0] ? extras_trailer_nome(0) : i18n("Trailer");
           tr.k = 1; tr.n = extras_n_trailers();
-          tr.pos = video_pos(); tr.dur = video_duracao();
+          tr.pos = trailer_posicao(); tr.dur = video_duracao();
           tr.pausado = trailer_pausado();
           dethero_trailer_moldura(&tr, 1.0f);
         }
       } else
-#endif
       trailer_osd_desenhar(ct ? ct->titulo : "", 1.0f); }
     return;
   }

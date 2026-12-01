@@ -123,6 +123,9 @@ void trailer_osd_desenhar(const char *titulo, float a);
 // tecla (busca, pausar/continuar). A moldura do hero [spec] (ZnzeM,
 // dethero_trailer_moldura) e o OSD legado perguntam isto.
 int  trailer_osd_visivel(void);
+// Posicao do trailer para a moldura: o alvo de uma busca ainda no ar (.tpk),
+// senao video_pos(). ESQ/DIR seguidos somam a partir desse alvo.
+double trailer_posicao(void);
 #ifdef NV_SHOT_HOOKS
 void trailer_shot_pausado(int sim);
 #endif

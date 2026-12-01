@@ -47,6 +47,10 @@ static int    noCartao;   // trailer_no_cartao: quadro inteiro encaixado no .tpk
 static char   donoImdb[32];
 static int    falso;      // trailer_teste_falso: 0 off, 1 open without image, 2 playing
 static Uint32 osdAte;     // the full-screen frame shows until here (0 = hidden)
+// Seek target not yet confirmed by the host (< 0 = none). On the .tpk the host
+// keeps answering the OLD position until SetPlayPositionAsync lands, so two
+// quick presses must stack on the pending target, not both on the stale pos.
+static double buscaAlvo = -1.0;
 #ifdef NV_TRAILERIO
 enum { TIO_INATIVO, TIO_PRIMARIOS, TIO_CONSULTANDO, TIO_ABRINDO, TIO_TOCANDO };
 static int tioEstado, tioFonte, tioProximoProvedor;
@@ -674,7 +678,7 @@ void trailer_fechar(void) {
   video_parar();
 #endif
 #endif
-  aberto = 0; cheia = 0; osdAte = 0;
+  aberto = 0; cheia = 0; osdAte = 0; buscaAlvo = -1.0;
   __atomic_store_n(&previewHome, 0, __ATOMIC_RELEASE);
   fonteAtual[0] = 0;
 #ifndef __EMSCRIPTEN__
@@ -791,10 +795,14 @@ int trailer_evento(const SDL_Event *e) {
 #ifdef NV_TRAILERIO
     if (tioEstado != TIO_INATIVO && tioEstado != TIO_TOCANDO) return 1;
 #endif
-    { const double dur = video_duracao(), pos = video_pos();
+    { const double dur = video_duracao();
+      double pos = video_pos();
+#ifdef NV_TPK
+      if (buscaAlvo >= 0.0 && video_busca_em_voo()) pos = buscaAlvo;
+#endif
       if (!e->key.repeat && isfinite(dur) && dur > 0.0 && isfinite(pos)) {
         const double alvo = det_trailer_busca(pos, dur, k == SDLK_RIGHT ? 1 : -1, TRAILER_SALTO_SEG);
-        if (alvo != pos) video_buscar(alvo);
+        if (alvo != pos) { video_buscar(alvo); buscaAlvo = alvo; }
         osdAte = (SDL_GetTicks() + TRAILER_OSD_MS) | 1u;
       } }
 #endif
@@ -908,6 +916,14 @@ int trailer_pausado(void) {
 // cinto de seguranca.
 int trailer_medidor_esconde(void) {
   return trailer_aberto() && trailer_tocando() && !trailer_pausado();
+}
+// A posicao que a moldura mostra: o alvo da busca ainda no ar, senao o host.
+double trailer_posicao(void) {
+#ifdef NV_TPK
+  if (buscaAlvo >= 0.0 && video_busca_em_voo()) return buscaAlvo;
+#endif
+  buscaAlvo = -1.0;
+  return video_pos();
 }
 int trailer_osd_visivel(void) {
   if (osdAte && (Sint32)(SDL_GetTicks() - osdAte) >= 0) osdAte = 0;
