@@ -254,6 +254,8 @@ typedef struct {
   const HkKit *novo;
   int perfil;
   FilRemapeamento pastas;
+  const ColFolder *pastasAnterior;
+  int nPastasAnterior;
   const DadosGravacao *kit, *fileiras;
 } HkGravacoes;
 
@@ -270,8 +272,8 @@ static int gravarLote(void *contexto, const DadosGravacao *fixadas) {
 static int reconciliarFixadas(void *contexto, const DadosGravacao *fileiras) {
   HkGravacoes *h = contexto;
   h->fileiras = fileiras;
-  return cf_reconciliar_prefixo("kit_", h->pastas.antes, h->pastas.depois, h->pastas.n,
-                                !h->novo, gravarLote, h);
+  return cf_reconciliar_kit(h->pastas.antes, h->pastas.depois, h->pastas.n,
+                            h->pastasAnterior, h->nPastasAnterior, !h->novo, gravarLote, h);
 }
 
 static int reconciliarLote(void *contexto) {
@@ -332,6 +334,8 @@ static int reconciliarLote(void *contexto) {
     { CF_PREFIXO "kit_", pastaAntes, pastaDepois, pastas }
   };
   gravacoes->pastas = mapas[1];
+  gravacoes->pastasAnterior = kitLegivel ? pastasAnterior : NULL;
+  gravacoes->nPastasAnterior = kitLegivel ? nPastasAnterior : 0;
   return fil_reconciliar_prefixos(mapas, 2, mesmoKit, !novo, reconciliarFixadas, gravacoes);
 }
 

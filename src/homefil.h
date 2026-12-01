@@ -35,9 +35,9 @@ int cf_migrar_legado(int temKitDisco);
 typedef enum { CF_KIT_AUSENTE, CF_KIT_LEGIVEL, CF_KIT_ILEGIVEL } CfEstadoKit;
 int cf_migrar_legado_no_lote(int perfil, CfEstadoKit estadoKit, const ColFolder *pastasKit, int nPastasKit);
 // Chamado apos a migracao sob as mesmas travas. Preserva a memoria se falhar.
-int cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
-                            const char *const *depois, int n, int gravarSempre,
-                            DadosPersistir persistir, void *contexto);
+int cf_reconciliar_kit(const char *const *antes, const char *const *depois, int n,
+                       const ColFolder *pastas, int nPastas, int removendo,
+                       DadosPersistir persistir, void *contexto);
 int          cf_fixada(const char *pinId);
 int          cf_fixada_pasta(const ColFolder *pasta);
 int          cf_alternar(const ColFolder *pasta);   // devolve o estado NOVO

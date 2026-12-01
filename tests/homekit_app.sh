@@ -44,7 +44,7 @@ if [ "$#" -eq 0 ]; then
     migrar-origem-pendente migrar-arranque-conta cache-nao-decide-origem recuperar-kit-ilegivel-preserva-pino alternar-com-orfao-legado \
     migrar-troca-perfil-sem-vazamento trocar-kit-preserva-conta-sem-sync \
     remover-kit-preserva-fileira-legada refixar-kit-legado-preserva-fileira fixar-kit-com-legado-pendente-isola-fileiras \
-    remover-kit-offline-preserva-empate \
+    remover-kit-offline-preserva-empate trocar-kit-offline-segue-destino \
     mesclar-fileira-padrao-migracao reinstalar-kit-corrompido-legado \
     avulsos-thread catalogo-gravado-colecao-removida \
     progresso-concorrente temporario-orfao-inicio temporario-orfao-gravacao \
