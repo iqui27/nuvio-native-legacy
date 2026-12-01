@@ -135,6 +135,12 @@ int celular_pegar(char *d, size_t n) { (void)d; (void)n; return 0; }
 const char *celular_url(void) { return ""; }
 float celb_qr_lado(void) { return 64; }
 void celb_qr_desenhar(const char *u, float x, float y, float a) { (void)u; (void)x; (void)y; (void)a; }
+static int mockPhoneOpen;
+int celb_abrir_embutido(int d, const char *t) { (void)d; (void)t; mockPhoneOpen = 1; return 1; }
+int celb_embutido(int d) { (void)d; return mockPhoneOpen; }
+void celb_desenhar_em(int d, GfxRect r, float a) { (void)d; (void)r; (void)a; }
+int celb_pegar(int d, char *dst, size_t n) { (void)d; (void)dst; (void)n; return 0; }
+void celb_fechar_dono(int d) { (void)d; mockPhoneOpen = 0; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) { }
 int ajustes_fonte_prioridade(void) { return 0; }
@@ -189,12 +195,12 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
       "\"options\":[{\"id\":\"showStats\",\"name\":\"Show Stats\",\"type\":\"boolean\",\"default\":\"false\"},"
       "{\"id\":\"mode\",\"name\":\"Mode\",\"type\":\"select\",\"default\":\"fast\",\"options\":[\"fast\",\"full\"]},"
       "{\"id\":\"maxHits\",\"name\":\"Max Hits\",\"type\":\"number\",\"default\":\"8\"},"
-      "{\"id\":\"apiKey\",\"name\":\"Secret Key\",\"type\":\"password\",\"secret\":true}]},"
+      "{\"id\":\"vault\",\"name\":\"Secret Key\",\"type\":\"password\",\"secret\":true}]},"
       "{\"type\":\"comet\",\"name\":\"Comet\",\"description\":\"Debrid scraper\",\"category\":\"Debrid\",\"builtin\":true,\"options\":[]}]}}");
   } else if (strstr(p->url, "/api/v1/user/session")) {
     if (p->metodo && !strcmp(p->metodo, "DELETE")) { mockServerUserDelete++; mockCookie[0] = 0; r->corpo = strdup("{\"success\":true}"); }
     else { r->cabecalhos = strdup("Set-Cookie: aiostreams.config-session=w4sess; HttpOnly\r\n"); r->corpo = strdup("{\"success\":true}"); }
-  } else if (strstr(p->url, "/api/v1/user")) {
+  } else if (strstr(p->url, "/api/v1/user") && !strstr(p->url, "/api/v1/user/variants/evaluate") && !strstr(p->url, "/api/v1/user/health-checks/test")) {
     if (p->metodo && !strcmp(p->metodo, "PUT")) {
       mockServerUserPut++;
       if (p->corpo && p->n_corpo > 11) {
@@ -219,7 +225,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
     reqFormat++;
     if (p->corpo) snprintf(lastFmtReq, sizeof lastFmtReq, "%.*s", (int)(p->n_corpo < sizeof lastFmtReq - 1 ? p->n_corpo : sizeof lastFmtReq - 1), (const char *)p->corpo);
     r->corpo = strdup("{\"success\":true,\"data\":{\"name\":\"[custom] 2160p\",\"description\":\"Line1\\nTorBox · 12.0 GB\"}}");
-  } else if (strstr(p->url, "/api/v1/health-checks/test")) {
+  } else if ((strstr(p->url, "/api/v1/health-checks/test") || strstr(p->url, "/api/v1/user/health-checks/test"))) {
     reqHealth++;
     if (p->corpo) snprintf(lastHealthReq, sizeof lastHealthReq, "%.*s", (int)(p->n_corpo < sizeof lastHealthReq - 1 ? p->n_corpo : sizeof lastHealthReq - 1), (const char *)p->corpo);
     r->corpo = strdup("{\"success\":true,\"data\":{\"results\":[{\"name\":\"Torrentio\",\"ok\":true,\"status\":\"ok\",\"elapsedMs\":44,\"message\":\"Healthy\"},{\"name\":\"DeadAddon\",\"ok\":false,\"status\":\"error\",\"elapsedMs\":201,\"message\":\"Timeout\"}]}}");

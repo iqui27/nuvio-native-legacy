@@ -44,6 +44,8 @@ int  travaui_abrir_espera_ep(int idxCat, int t, int e);
 // app.c, ANTES de tocar o que a pagina do titulo pediu: se o episodio alvo
 // esta segurado, abre a folha de espera e devolve 1 (nao toca).
 int  travaui_segurar_detalhe(void);
+// Variante para um fluxo que ja tem o episodio T/E alvo (ex.: cena compartilhada).
+int  travaui_segurar_detalhe_em(int temporada, int episodio);
 // Authorized episode change requested by the player waiting sheet, consumed once.
 int  travaui_pediu_reproduzir(int *idxCat, int *t, int *e);
 // Authorized episode playback requested from outside the player/detail, consumed once.

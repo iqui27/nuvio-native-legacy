@@ -5,6 +5,7 @@
 #define _POSIX_C_SOURCE 200809L
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
+#include "../src/marcacena.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -314,6 +315,7 @@ float plrui_botao_video(float x, float y, const char *rot, const char *ic, float
 }
 void plrui_pilula_foco_video(GfxRect r, float a) { (void)r; (void)a; }
 void plrui_botao_repouso_video(GfxRect r, float a) { (void)r; (void)a; }
+void plrui_barra_marcas(float x, float y, float w, int f, const float *m, int n, float a) { (void)x; (void)y; (void)w; (void)f; (void)m; (void)n; (void)a; }
 int plrui_tinta(void) { return 16; }
 
 void ilhaacao_feita(const IlhaAcao *a) { (void)a; }
@@ -341,7 +343,14 @@ void posplay_fechar(void) {}
 int posplay_abrir_relacionados(int i) { (void)i; return 0; }
 int pausao_visivel(void) { return 0; }
 void pausao_fechar(void) {}
+void pausao_dispensar(void) {}
 void pausao_activity(void) {}
+int pausao_consumir_acao(void) { return 0; }
+int cenas_listar_titulo(const char *i, int t, int e, MarcaCena *o, int m) { (void)i; (void)t; (void)e; (void)o; (void)m; return 0; }
+int cenas_tem_perto(const char *i, int t, int e, int s) { (void)i; (void)t; (void)e; (void)s; return 0; }
+int cenas_remover(const char *i, int t, int e, int s) { (void)i; (void)t; (void)e; (void)s; return 0; }
+int cenas_enviar_marca(const MarcaCena *m) { (void)m; return 0; }
+char *marcacena_tempo(int seg, char *dst, size_t tam) { snprintf(dst, tam, "%d:%02d", seg / 60, seg % 60); return dst; }
 int abrecine_tecla(AbreCine *c, SDL_Keycode k) { (void)c; (void)k; return 0; }
 int abrecine_cinema(const AbreCine *c) { (void)c; return 0; }
 int audioext_tocando(void) { return 0; }
@@ -367,6 +376,46 @@ int mkvass_prebuscar(const char *u, MkvassEscolher fn, double p) { (void)u; (voi
 void legenda_abrir(void) {}
 void legenda_desligar(void) {}
 void legenda_pre_descartar(const char *m) { (void)m; }
+unsigned legenda_geracao(void) { return 0; }
+LegendaDocumento *legenda_documento_ativo(unsigned g, const LegendaDocumentoInfo *i) { (void)g; (void)i; return NULL; }
+const LegendaCue *legenda_documento_dados(const LegendaDocumento *d, int *n) { (void)d; if (n) *n = 0; return NULL; }
+void legenda_documento_liberar(LegendaDocumento *d) { (void)d; }
+int video_legenda_atual(void) { return -1; }
+int legsync_offset_ms(int m) { return m; }
+double legsync_posicao(double p) { return p; }
+void perdifio_cancelar(void) {}
+unsigned perdifio_pedir(const char *k, char *c) { (void)k; (void)c; return 0; }
+void perdi_hist_zerar(PerdiHist *h) { (void)h; }
+PerdiModo perdi_modo(int d, int e, int h) { (void)d; (void)e; (void)h; return PERDI_MODO_SEM_LEGENDA; }
+char *perdi_trecho(const LegendaCue *v, int n, double p, int a, size_t m, int *f) {
+  (void)v; (void)n; (void)p; (void)a; (void)m; if (f) *f = 0; return NULL;
+}
+char *perdi_pedido(const char *t, const char *e, double p, const char *i, const char *f) {
+  (void)t; (void)e; (void)p; (void)i; (void)f; return NULL;
+}
+double relogio_ler(Relogio *r, double a) { (void)r; return a; }
+int proxyts_e_url(const char *u) { (void)u; return 0; }
+void proxyts_definir_timeshift(const char *d) { (void)d; }
+void proxyts_timeshift_segurar(int s) { (void)s; }
+void proxyts_timeshift_encerrar(void) {}
+int proxyts_timeshift_janela_s(void) { return 0; }
+int proxyts_timeshift_url(int a, char *s, size_t n) { (void)a; if (s && n) s[0] = 0; return 0; }
+int p2pmotor_usb_volume(char *s, size_t n) { if (s && n) s[0] = 0; return 0; }
+int ajustes_timeshift_local(void) { return 0; }
+int ajustes_legenda_temporaria(void) { return 0; }
+int ajustes_perdi(void) { return 0; }
+const char *ajustes_perdi_chave(void) { return ""; }
+int ajustes_modo_noite(void) { return 0; }
+void modonoite_armar(int n) { (void)n; }
+int ajustes_marcar_cena(void) { return 0; }
+int faixas_legenda_temporaria(int l, const char *i) { (void)l; (void)i; return 0; }
+void legtemp_zerar(LegTemp *t) { (void)t; }
+int legtemp_busca(LegTemp *t, double d, double p) { (void)t; (void)d; (void)p; return LEGTEMP_NADA; }
+double video_creditos_nomeado(void) { return 0.0; }
+double video_creditos_ultimo(double d) { return d; }
+void debrid_dica_fonte(const char *h, int i, const char *a, const char *f) {
+  (void)h; (void)i; (void)a; (void)f;
+}
 void aovivo_erro_desenhar(const char *t, const char *p, const char *et, const char *ed, float e) { (void)t; (void)p; (void)et; (void)ed; (void)e; }
 void aovivo_toque_reiniciar(void) {}
 void aovivo_toque_definir(void (*fn)(int, int, int), int q) { (void)fn; (void)q; }

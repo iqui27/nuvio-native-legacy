@@ -121,6 +121,11 @@ static void uxValorTexto(int op, int v, char *buf, size_t tam) {
     return;
   } else if (op == AJ_FIL_LIMITE && fil_limite_ilimitado(v)) {
     texto = i18n("Ilimitado");
+  } else if (op == AJ_MODO_NOITE && modonoite_capacidade() != MN_CAP_PROCESSA) {
+    texto = i18n(v ? "Ligado" : "Desligado");
+  } else if (op == AJ_LEG1_ATRASO) {
+    formatarAtrasoSeg(v, buf, tam);
+    return;
   } else if (op == AJ_AUDIO_OFFSET) {
     legsync_audio_offset_texto(audsync_offset_ms(v), buf, tam);
     return;
@@ -189,7 +194,7 @@ static void uxNormalizar(const char *src, char *dst, size_t tam) {
 
 static const char *uxSinonimos(int op) {
   if (ajLegendaPrincipal(op) || op == AJ_LEG1_RESTAURAR || ajLegendaSecundaria(op))
-    return "legenda estilo fonte tamanho cor opacidade fundo posicao borda contorno negrito atraso subtitle style font size color opacity position outline bold delay";
+    return "legenda estilo fonte tamanho cor opacidade fundo posicao borda contorno negrito atraso subtitle style font size color opacity position outline bold delay espacamento spacing linha background";
   switch (op) {
     case AJ_IDIOMA: return "idioma interface menus language portugues ingles espanhol";
     case AJ_AUD_LINGUA: return "idioma audio dublado dublagem original voz language";
@@ -259,6 +264,25 @@ static const char *uxSinonimos(int op) {
     case AJ_SHOW_SKIP_INTRO: return "mostrar esconder botao pular abertura intro show hide skip button opening";
     case AJ_SHOW_SKIP_RECAP: return "mostrar esconder botao pular resumo recap anteriormente show hide skip button summary";
     case AJ_SHOW_SKIP_CREDITS: return "mostrar esconder botao pular creditos encerramento fim show hide skip outro credits button ending";
+    case AJ_SHOW_SKIP_CENA: return "mostrar esconder botao pular cena pos creditos sensivel explicita show hide skip scene";
+    case AJ_MARCAR_CENA: return "marcar cena enviar amigo instante spoiler bookmark scene share";
+    case AJ_AFR: return "taxa atualizacao refresco refresh rate hz 24p 50hz 60hz judder trepidacao";
+    case AJ_TUNNELING: return "tunel tunneling hardware sincronizacao audio video android tv";
+    case AJ_BARRAS_PRETAS: return "tarjas pretas borda letterboxing preto hdr black bars";
+    case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE:
+    case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR:
+    case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO:
+      return "audio externo segunda fonte dublado outra versao sincronizar passo cache baixar external audio dub sync";
+    case AJ_BUFFER_NATIVE_CONNECTIONS: case AJ_BUFFER_CONVERSION_CONNECTIONS:
+      return "conexoes http buffer player tv conversao dts dolby vision velocidade rede";
+    case AJ_PAUSA_OVERLAY: case AJ_PAUSA_AMBIENTE: case AJ_PAUSA_COMENTARIOS:
+    case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO:
+      return "pausa pausar painel ficha tela ambiente comentarios trakt notas elenco cast overlay ambient pause";
+    case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC:
+      return "formato selos pills badges hdr dolby vision atmos codec audio posicao player osd";
+    case AJ_AUD_ORIGINAL: return "audio idioma original filme serie lingua preferencia original language";
+    case AJ_LEG_ESTILO_LIGADO: return "legendas estilo ligado aparelho padrao custom subtitle style on off";
+    case AJ_AUDIO_NORMALIZAR: return "normalizar volume som dialogo alto baixo dts pcm gain normalize";
     case AJ_REMEMBER_PROFILE: return "lembrar ultimo perfil abrir direto inicio entrar automatico remember last profile startup auto enter";
     case AJ_UPDATE_NOTIFICATIONS: return "atualizacao aviso avisos notificacao versao nova procurar update notice notification version";
     case AJ_PROXIMO_AUTO: case AJ_PROXIMO_CONTAGEM: return "proximo episodio automatico autoplay creditos contagem netflix sozinho next episode auto play countdown";
@@ -370,9 +394,9 @@ static const char *uxSinonimos(int op) {
  * procura pelo nome que ja conhecia: "contas", "chaves", "escolha da fonte". */
 static const char *uxCaminhoAntigo(int op) {
   switch (op) {
-    case AJ_ADDONS: case AJ_PLUGINS: case AJ_ADDONS_PRINCIPAL:
+    case AJ_ADDONS: case AJ_ADDONS_LIGADO: case AJ_PLUGINS: case AJ_ADDONS_PRINCIPAL:
       return "Contas e serviços";
-    case AJ_PROVEDORES_ESCOPO: case AJ_DEBRID_RD: case AJ_DEBRID_TB: case AJ_DEBRID_PM: case AJ_DEBRID_AD: case AJ_DEBRID_AD_TESTAR:
+    case AJ_DEBRID_LIGADO: case AJ_PROVEDORES_ESCOPO: case AJ_DEBRID_RD: case AJ_DEBRID_TB: case AJ_DEBRID_PM: case AJ_DEBRID_AD: case AJ_DEBRID_AD_TESTAR:
     case AJ_DEBRID_RD_TESTAR: case AJ_DEBRID_TB_TESTAR: case AJ_DEBRID_PM_TESTAR:
     case AJ_MDB_CHAVE: case AJ_FANART_CHAVE:
       return "Chaves";
@@ -380,7 +404,7 @@ static const char *uxCaminhoAntigo(int op) {
     case AJ_JF_LIGADO: case AJ_JF_SERVIDOR: case AJ_JF_ENTRAR: case AJ_JF_SAIR:
     case AJ_EM_SERVIDOR: case AJ_EM_ENTRAR: case AJ_EM_SAIR:
     case AJ_PX_ENTRAR: case AJ_PX_SERVIDOR: case AJ_PX_SAIR:
-    case AJ_PERFIL_ATIVO: case AJ_REMEMBER_PROFILE: case AJ_SYNC: case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_AMIGOS_PERFIS: case AJ_SAIR:
+    case AJ_PERFIL_ATIVO: case AJ_REMEMBER_PROFILE: case AJ_AJUSTES_DO_PRINCIPAL: case AJ_SYNC: case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_AMIGOS_PERFIS: case AJ_SAIR:
     case AJ_TRAKT: case AJ_SIMKL: case AJ_DISCORD: case AJ_SALVOS_DEST: case AJ_CW_FONTE: case AJ_CW_PROXIMO: case AJ_ENQUETES:
     case AJ_HIST_CONTA: case AJ_SOCIAL:
     case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS:
@@ -420,7 +444,7 @@ static const char *uxCaminhoAntigo(int op) {
       return "Durante e depois";
     case AJ_TITULO_FIL: case AJ_PALCO_FUNDO:
       return "Aparência";
-    case AJ_LEG_ESTILO_LIGADO: case AJ_DEBRID_LIGADO:
+    case AJ_LEG_ESTILO_LIGADO:
       return "Addons";
     case AJ_GUIA_FONTE: case AJ_GUIA_RECARREGAR: case AJ_EPG_PAIS: case AJ_EPG_MEMORIA:
     case AJ_GUIA_CATEGORIAS: case AJ_URL_LISTA: case AJ_URL_M3U_ADD: case AJ_URL_XMLTV_ADD:
@@ -519,12 +543,9 @@ int ajustes_buscar(const char *consulta, AjusteBuscaResultado *resultados, int c
     if (item->tipo != IT_OPC) continue;
     op = item->op;
     if (op < 0 || op >= AJ_N || visto[op]) continue;
-    if (!ajOpcaoDisponivel(op)) continue;
+    if (!visivelSemMaisDep(i, 1)) continue;
     if (foraDestaPlataforma(op)) continue;
     visto[op] = 1;
-    if (op == AJ_ICONE_APP && !apoiador_ativo()) continue;
-    if ((op == AJ_PERFIL_PESQ || op == AJ_PERFIL_EDITAR || op == AJ_AMIGOS_PERFIS) && !recomenda_ativo()) continue;
-    if (op == AJ_BUSCA_CINEMETA && valor[op] == 0 && !cinemetaInstalado()) continue;
     uxNormalizar(i18n(rotuloOpcao(op)), titulo, sizeof titulo);
     uxNormalizar(rotuloOpcao(op), tituloPt, sizeof tituloPt);
     uxNormalizar(uxSinonimos(op), aliases, sizeof aliases);

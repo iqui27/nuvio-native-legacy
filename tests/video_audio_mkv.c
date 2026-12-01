@@ -66,6 +66,19 @@ int main(void) {
       assert(nv_audio_mkv_rotular(w, 2, nn, 2) == 1);
       assert(!strcmp(w[0].rotulo, "English  \xc2\xb7  DTS-HD 5.1"));
       assert(!strcmp(w[1].rotulo, "English  \xc2\xb7  DTS 5.1")); } }
+  /* A repeated scan resets the DTS-HD suffix before applying the track name.
+   * The name field stays unchanged, but its label suffix still needs restoring. */
+  { NvAudioMkvTrack tr[1] = { {2, 6, "A_DTS/LOSSLESS", "en", "Director \xc2\xb7 Commentary", 3} };
+    VideoFaixa f = tv(0, "dts", "en", 6);
+    snprintf(f.rotulo, sizeof f.rotulo, "English  \xc2\xb7  DTS 5.1");
+    assert(nv_audio_mkv_rotular(&f, 1, tr, 1) == 1);
+    assert(nv_audio_mkv_aplicar_nomes(&f, 1, tr, 1) == 1);
+    assert(strstr(f.rotulo, "Director - Commentary"));
+    assert(nv_audio_mkv_rotular(&f, 1, tr, 1) == 1);
+    assert(nv_audio_mkv_aplicar_nomes(&f, 1, tr, 1) == 1);
+    char *name = strstr(f.rotulo, "Director - Commentary");
+    assert(name && !strstr(name + strlen("Director - Commentary"), "Director - Commentary"));
+  }
   /* The TV left one DTS row out: which of two identical file tracks it is
    * can't be told, so its label stays plain (never guess). */
   { NvAudioMkvTrack amb[2] = { {2, 6, "A_DTS", "en", "x", 3}, {3, 6, "A_DTS", "en", "x", 1} };

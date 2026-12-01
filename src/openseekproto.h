@@ -147,6 +147,8 @@ typedef struct {
 } OpenSeekCompart;
 // Resposta 200 do POST /v1/lookup: o primeiro candidato. `aproximado` so e 0 quando verified=true E approximate=false.
 int  openseek_ler_procura(const char *json, const char *base, OpenSeekCompart *c);
+// Como acima, mas procura um preview_id especifico entre os candidatos.
+int  openseek_ler_procura_id(const char *json, const char *base, const char *id, OpenSeekCompart *c);
 // Legenda curta, honesta, para a tela (nunca chama de "verificada" o que e so metadado).
 const char *openseek_rotulo_compart(const OpenSeekCompart *c);
 // CONTRIBUINTE (guest com permissao do dono): quando o titulo NAO esta na biblioteca, o aparelho entrega o link do video

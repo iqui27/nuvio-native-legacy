@@ -48,6 +48,8 @@ int addons_legendas_copiar(Legenda *d, int max, unsigned *g, int *p) {
 }
 const char *faixas_legenda_externa_id(void) { return extId; }
 int faixas_legenda_ativa(void) { return ativaEmb; }
+int faixas_legenda_temporaria_ativa(void) { return 0; }
+void faixas_legenda_temporaria_manter(void) {}
 void faixas_escolher_embutida(int i) {
   escolhidaEmb = i; extId[0] = 0; ativaEmb = i;
 }

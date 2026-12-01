@@ -293,7 +293,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_LIVETV_PROXY: return "aj_stethoscope";
     case AJ_TIMESHIFT_LOCAL: return "aj_layers";
     case AJ_LIVETV_SUGERIR: case AJ_LIVETV_AGRUPAR: return "aj_layers";
-    case AJ_REMEMBER_PROFILE: case AJ_PERFIL_ATIVO: return "aj_user-round";
+    case AJ_REMEMBER_PROFILE: case AJ_AJUSTES_DO_PRINCIPAL: case AJ_PERFIL_ATIVO: return "aj_user-round";
     case AJ_SYNC: return "aj_cloud";
     case AJ_ADDONS: return "aj_user-round";
     case AJ_PLUGINS: return "aj_puzzle";
@@ -365,7 +365,6 @@ static const char *ajVisualIcone(int op) {
     case AJ_SHOW_SKIP_CENA: case AJ_MARCAR_CENA: return "aj_circle-play";
     case AJ_P2P_PRAZO_META: return "aj_clock";
     case AJ_DIRECT_CACHE_USB: return "aj_database";
-    case AJ_AJUSTES_DO_PRINCIPAL: return "aj_user-round";
     case AJ_HERO_LISTA: return "aj_layout-dashboard";
     case AJ_NUVIO_BACKEND_URL: return "aj_server";
     default: return "aj_settings-2";

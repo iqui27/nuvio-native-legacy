@@ -39,6 +39,9 @@ int addons_legendas_copiar(Legenda *d, int max, unsigned *g, int *p) {
 }
 const char *faixas_legenda_externa_id(void) { return extId; }
 int faixas_legenda_ativa(void) { return ativaEmb; }
+static int tempAtiva, manteveTemp;
+int faixas_legenda_temporaria_ativa(void) { return tempAtiva; }
+void faixas_legenda_temporaria_manter(void) { manteveTemp++; tempAtiva = 0; }
 void faixas_escolher_embutida(int i) {
   escolhidaEmb = i; extId[0] = 0; ativaEmb = i;
 }
@@ -150,6 +153,8 @@ int main(int argc, char **argv) {
     assert(escolhidasExt == 1 && !strcmp(escolhidaExtUrl, add[2].url));
   } else if (!strcmp(caso, "direita")) {
     // Right goes to the Style tab, never to the actions menu.
+    // Left on row 0 stays in the list (no jump to Style tab).
+    focar(0); assert(tecla(SDLK_LEFT) == LEGUI_TRATADO);
     focar(1); assert(tecla(SDLK_RIGHT) == LEGUI_ESTILO && !menu);
     focar(0); assert(tecla(SDLK_RIGHT) == LEGUI_ESTILO && !menu);
     // Hold OK opens the dropdown instead.
@@ -213,6 +218,24 @@ int main(int argc, char **argv) {
     agoraMs += NV_HOLD_MS - 1; // short release, past the duplicate guard
     ev.type = SDL_KEYUP; legendasui_evento(&ev);
     assert(!strcmp(escolhidaExtUrl, "https://h.invalid/3"));
+
+    // Temporary subtitle row ("Manter ligada"), PGS badge in Recommended view, and addon SDH badge.
+    sec[0] = 0;
+    tempAtiva = 1; manteveTemp = 0; montarLinhas();
+    assert(linhaDe("temp|manter") == 1);
+    focarChave("temp|manter"); tecla(SDLK_RETURN);
+    assert(manteveTemp == 1 && !tempAtiva && linhaDe("temp|manter") < 0);
+
+    faixa(0, 3, "pt", "Português", "S_HDMV/PGS", 0);
+    addon(0, "en", "OpenSubtitles", "Show.S01E01.SDH.srt", "https://h.invalid/sdh");
+    montarLinhas();
+    { char sub[256];
+      int pi = linhaDe("rec|p");
+      assert(pi >= 0);
+      subDe("rec|p", sub, sizeof sub);
+      assert(strstr(sub, "Imagem (PGS)") != NULL);
+      assert(cand[nEmb + 0].tipo == LING_LEG_SDH);
+      assert(!strcmp(legendasui_tipo_rotulo(&cand[nEmb + 0]), "SDH")); }
   }
   printf("legendasui_425: %s OK\n", caso);
   return 0;

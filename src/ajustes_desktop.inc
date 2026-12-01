@@ -15,6 +15,12 @@ static const int AJ_DESKTOP_OCULTAS[] = {
   AJ_BUFFER_NATIVE_CONNECTIONS, AJ_BUFFER_CONVERSION_CONNECTIONS, // webOS HTTP lanes
   AJ_MENU_TOPO, AJ_RAIL, AJ_RAIL_MODERNA, AJ_RAIL_BLUR,  // TV rails: the desktop has the native sidebar
   AJ_ICONE_APP,           // launcher icon swap exists on Android/webOS only
+  AJ_DV_AUDIO,            // LG Dolby Vision audio conversion
+  AJ_HDR10P_STRIP,        // TV FFmpeg bitstream filter
+  AJ_EXT_AUDIO,           // Android external audio directory picker
+  AJ_EXT_AUDIO_CACHE, AJ_EXT_AUDIO_PASSO, AJ_EXT_AUDIO_GRANDE,
+  AJ_EXT_AUDIO_MODO, AJ_EXT_AUDIO_SERIE, AJ_EXT_AUDIO_SEGUIR,
+  AJ_EXT_AUDIO_AVISO, AJ_EXT_AUDIO_AUTO,
 };
 // Source (pt) descriptions that name a TV platform or the remote: hidden on the
 // desktop layout, kept below the breakpoint (TV/mobile text untouched).

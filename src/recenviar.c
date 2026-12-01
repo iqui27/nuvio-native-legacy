@@ -42,6 +42,7 @@
 #include "tex_cache.h"
 #include "logotitulo.h"
 #include "plrui.h"
+#include "player.h"
 #include "ilha.h"
 #include "ilhaacao.h"
 #define NV_ESCALA_TELA_ATIVA   // mede pela tela do fator ativo (escala.h)
@@ -607,6 +608,7 @@ static void resultadoEnvio(Uint32 agora) {
     ac.arte = item.backdrop;
     ac.tipo = ILHA_OK;
     ilhaacao_feita(&ac);
+    if (player_aberto()) player_toast_ex(frase, 3500, "aj_send", 0);
     if (aberto && pagina == RE_PAG_ENVIO) {
       envEstado = RE_ENV_OK;
       fecharEm = agora + 1600;
@@ -615,6 +617,8 @@ static void resultadoEnvio(Uint32 agora) {
     if (aberto && pagina == RE_PAG_ENVIO) {
       envEstado = RE_ENV_FALHA;
       foco = 0;
+    } else if (player_aberto()) {
+      player_toast_ex(i18n("Não foi possível enviar. Tente novamente."), 5000, "aj_triangle-alert", 1);
     } else
       ilha_avisar("recenviar-falha", ILHA_ERRO, NULL,
                   i18n("Não foi possível enviar. Tente novamente."), 5000, 0);

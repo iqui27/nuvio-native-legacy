@@ -158,6 +158,9 @@ int main(void) {
   AioFormatPreview fp;
   assert(aio_parse_format_preview("{\"success\":true,\"data\":{\"name\":\"4K DV\\nTorrentio\",\"description\":\"12 GB\\nhttps://leak.invalid/tok\"}}", &fp));
   assert(fp.ok && strstr(fp.name, "4K DV\nTorrentio") && !strstr(fp.description, "leak.invalid"));
+  AioVariantsEvalResult ve;
+  assert(aio_parse_variants_eval("{\"success\":true,\"data\":{\"variants\":[{\"name\":\"Living Room TV\",\"matched\":true},{\"name\":\"TV\",\"matched\":true},{\"name\":\"TV\",\"matched\":true}]}}", &ve));
+  assert(ve.ok && ve.count == 3 && !strcmp(ve.matchedName, "Living Room TV, TV"));
   AioHealthResult *hr = calloc(1, sizeof *hr); assert(hr);
   assert(aio_parse_health_test("{\"success\":true,\"data\":{\"results\":[{\"name\":\"Torrentio\",\"status\":\"ok\",\"elapsedMs\":38,\"ok\":true},{\"name\":\"Comet\",\"status\":\"error\",\"message\":\"Timeout\",\"ok\":false}]}}", hr));
   assert(hr->ok && hr->count == 2 && hr->passed == 1 && hr->failed == 1 && !hr->items[1].ok);

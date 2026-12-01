@@ -84,6 +84,7 @@ float plrui_seg_txt(const char *const *rotulos, const char *const *contagem, int
 // Riscos finos de capitulo sobre o trilho (feat/mkv-chapter-segments): mais
 // discretos que as marcas de abertura/creditos de plrui_barra.
 void plrui_barra_capitulos(float x, float y, float w, int foco, const float *ticks, int n, float a);
+void plrui_barra_marcas(float x, float y, float w, int foco, const float *marcas, int n, float a);
 void plrui_barra(float x, float y, float w, float frac, float buf, int foco,
                  const float *caps, int nCaps, float a);
 
