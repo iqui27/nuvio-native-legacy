@@ -262,6 +262,11 @@ void rewatchui_confirmar_desenhar(float a) {
   p.h = 2.0f * pad + dethero_kicker(0, 0, rwcKicker, 0.0f) + gap +
         dethero_linha(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT, NV_C_GLASS_FG, 0, 0, in,
                       i18n("Assistir do começo?"), 0.0f) + gap + hTexto + gap + RWC_BOTAO_H;
+  // Numa camada ampliada (escala de texto) a tela encolhe: centrado na
+  // largura (560 em 1920) e sem passar da margem de baixo.
+  p.x = (NV_TELA_W - p.w) * 0.5f;
+  if (p.y + p.h > NV_TELA_H - (float)NV_SP_COLUMNS) p.y = NV_TELA_H - (float)NV_SP_COLUMNS - p.h;
+  if (p.y < (float)NV_SP_COLUMNS) p.y = (float)NV_SP_COLUMNS;
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, rwcFora, 0, 0);
   ponteiro_alvo(p.x, p.y, p.w, p.h, NULL, NULL, 0, 0);

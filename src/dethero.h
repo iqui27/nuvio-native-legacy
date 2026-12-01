@@ -11,7 +11,8 @@
 // 640x122 em y 600 (contain, encostado em cima e a esquerda); meta em y 746;
 // acoes em y 797 (altura 64, vao 12); etiqueta da acao em foco 24 depois do
 // More; progresso em y 885 (trilho 420x4 em y 912); sinopse em y 940 (760 de
-// largura, entrelinha 25, 2 linhas). Nenhum texto passa de y 1032.
+// largura, entrelinha 25, 2 linhas). Nenhum texto passa de y 1032. Os y sao
+// da prancha em 1080; numa camada ampliada a coluna sobe junto com a base.
 #ifndef NV_DETHERO_H
 #define NV_DETHERO_H
 #include <SDL2/SDL.h>
@@ -52,6 +53,10 @@ void dethero_veus(float a);
 void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out);
 // O mesmo calculo de posicao, sem desenhar (ancora do More, alvos de toque).
 void dethero_medir(const DetHeroDados *d, DetHeroSaida *out);
+// A base do ultimo texto da coluna (sinopse), em px da camada ativa. A coluna
+// e ancorada na base da tela ativa: com qualquer escala de texto, piso * escala
+// fica em 990 (abaixo de 1032 nada).
+float dethero_piso(void);
 // Um botao da linha do hero (o primario e pilula; os outros circulares).
 void dethero_botao(GfxRect r, int acao, const char *rotulo, int salvo, float foco, float a);
 

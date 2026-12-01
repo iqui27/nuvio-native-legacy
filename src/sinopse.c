@@ -245,7 +245,7 @@ static float textoCompleto(TxtEstilo estilo, float x, float y, float w, float le
 #define SF_Y          170.0f
 #define SF_W          880.0f
 #define SF_LEAD       1.4f     // entrelinha do texto (corpo * 1,4)
-#define SF_PISO       1032.0f  // nada passa daqui (margem de base da TV)
+#define SF_PISO       1032.0f  // nada passa daqui (margem de base da TV), em 1080
 #define SF_CREDITO_LINHAS 2
 static void fichaDesenhar(void) {
   const float pad = (float)NV_SP_COLUMNS, gap = (float)NV_SP_ITEMS, in = SF_W - 2.0f * pad;
@@ -265,7 +265,9 @@ static void fichaDesenhar(void) {
          gap + (float)NV_BORDER_FLOW00_HAIRLINE + gap +
          (hC1 > 0.0f ? hC1 + gap : 0.0f) + (hC2 > 0.0f ? hC2 + gap : 0.0f) + hDica;
   altura = textoCompleto(estilo, 0, 0, in, lead, 0);
-  vista = SF_PISO - SF_Y - 2.0f * pad - fixo;
+  // A ficha desenha na camada do detalhe (escala de texto): o piso acompanha
+  // a base da tela ativa.
+  vista = SF_PISO + (NV_LAYOUT_REAL_H / gfx_escala() - NV_TELA_BASE_H) - SF_Y - 2.0f * pad - fixo;
   if (vista < lead) vista = lead;
   if (altura < vista) vista = altura;
   leitor.pagina = vista; leitor.passo = lead;
@@ -273,7 +275,7 @@ static void fichaDesenhar(void) {
   leitor.scroll = fmaxf(0, fminf(leitor.max, leitor.scroll));
   painel = (GfxRect){ SF_X, SF_Y, SF_W, 2.0f * pad + fixo + vista };
   ponteiro_camada();
-  ponteiro_alvo(0, 0, NV_TELA_BASE_W, NV_TELA_BASE_H, NULL, fecharPonteiro, 0, 0);
+  ponteiro_alvo(0, 0, NV_LAYOUT_REAL_W / gfx_escala(), NV_LAYOUT_REAL_H / gfx_escala(), NULL, fecharPonteiro, 0, 0);
   ponteiro_alvo(painel.x, painel.y, painel.w, painel.h, NULL, NULL, 0, 0);
   dethero_veu_modal(1.0f);
   dethero_painel(painel, 1.0f);

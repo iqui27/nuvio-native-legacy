@@ -22,6 +22,7 @@
 #include "detrotulo.h"
 #include "detmais.h"
 #include "dethero.h"
+#include "gfx.h"
 #include "rewatchui.h"
 #include "trailer.h"
 #include "reacao.h"
@@ -160,6 +161,39 @@ static void trailerCheio(void) {
   trailer_teste_falso(-1);
 }
 
+// A ESCALA DE TEXTO (Ajustes > Aparencia, 85% a 130%): o detalhe desenha o
+// hero na camada dela. A coluna se ancora na base da tela ativa: em px reais a
+// linha de acoes, a sinopse e os alvos de toque ficam dentro de 1032 e de 1920.
+static void escalas(void) {
+  static const float S[] = { 0.85f, 0.90f, 1.00f, 1.10f, 1.20f, 1.30f };
+  DetHeroDados d;
+  DetHeroSaida o;
+  char msg[160];
+  int i, b, ok;
+  printf("escala de texto (hero [spec] e reacao de hoje)\n");
+  memset(&d, 0, sizeof d);
+  d.primario = "";
+  for (b = 0; b < DET_HERO_N; b++) d.tem[b] = 1;
+  for (i = 0; i < (int)(sizeof S / sizeof *S); i++) {
+    float s = S[i], ant, base = 0, dir = 0;
+    gfx_escala_txt_definir(s);
+    ant = gfx_escala_txt_entrar();
+    dethero_medir(&d, &o);
+    for (b = 0; b < DET_HERO_N; b++) {
+      if (o.botao[b].y + o.botao[b].h > base) base = o.botao[b].y + o.botao[b].h;
+      if (o.botao[b].x + o.botao[b].w > dir) dir = o.botao[b].x + o.botao[b].w;
+    }
+    ok = base * s <= 1032.0f && dir * s <= 1920.0f && dethero_piso() * s <= 1032.0f &&
+         o.botao[DET_HERO_CONTINUAR].y * s >= 540.0f;
+    snprintf(msg, sizeof msg, "%.0f%%: acoes ate y %.0f, sinopse ate y %.0f (px reais, <= 1032)",
+             s * 100.0f, base * s, dethero_piso() * s);
+    CONF(ok, msg);
+    if (s == 1.0f) CONF(o.botao[DET_HERO_CONTINUAR].y == 797.0f, "100%: acoes em y 797 (srj7l)");
+    gfx_escala_sair(ant);
+  }
+  gfx_escala_txt_definir(1.0f);
+}
+
 // Decisoes que so rodam com a pagina aberta: conferidas na fonte de producao.
 static char *ler(const char *caminho) {
   FILE *f = fopen(caminho, "rb");
@@ -207,6 +241,7 @@ int main(void) {
   reacaoHoje();
   recomecar();
   trailerCheio();
+  escalas();
   fonte();
   printf("fluxo02_lote1: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;

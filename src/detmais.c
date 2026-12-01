@@ -9,6 +9,9 @@
 #include "ponteiro.h"
 #include "text.h"
 #include "nv_tokens.h"
+// A ilha nasce na camada de quem chama: a tela e a da escala ATIVA.
+#define NV_ESCALA_TELA_ATIVA
+#include "escala.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -167,7 +170,7 @@ void detmais_desenhar(GfxRect anc, float a) {
     }
     SDL_Window *window=SDL_GL_GetCurrentWindow();int w=1280,h=800;
     if(window) SDL_GetWindowSize(window,&w,&h);
-    int action=desktop_native_menu(items,n,ponteiro_x()*w/NV_TELA_W,ponteiro_y()*h/NV_TELA_H)-1;
+    int action=desktop_native_menu(items,n,ponteiro_x()*w/NV_LAYOUT_REAL_W,ponteiro_y()*h/NV_LAYOUT_REAL_H)-1;
     if(action<0) {detmais_fechar();vis=0;return;}
     for(int i=0;i<n;i++) if(linhas[i]==action) foco=i;
     SDL_Event event={0};event.type=SDL_KEYDOWN;event.key.keysym.sym=SDLK_RETURN;SDL_PushEvent(&event);

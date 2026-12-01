@@ -1,5 +1,9 @@
 // O hero [spec] da pagina do titulo e as pecas dos overlays — ver dethero.h.
 #include "dethero.h"
+// Desenha na camada de quem chama (o detalhe liga a escala de texto): a tela
+// e a da escala ATIVA, e a coluna se ancora na base dela (escala.h).
+#define NV_ESCALA_TELA_ATIVA
+#include "escala.h"
 #include "agenda.h"
 #include "ajustes.h"
 #include "anim.h"
@@ -70,6 +74,15 @@
 #define DH_LEAD_AUTO 1.2109375f
 #define DH_CAIXA(corpo) ((float)(corpo) * DH_LEAD_AUTO)
 #define DH_TXT(P) txt_papel(NV_TXT_##P##_SIZE, NV_TXT_##P##_WEIGHT)
+
+// A COLUNA E ANCORADA NA BASE DA TELA: a prancha e 1080 de altura; numa camada
+// ampliada (escala de texto 130% = tela de 831) a coluna sobe o que a tela
+// encolheu, e a distancia ate a base (o piso de 1032) fica a mesma. Em 100%
+// e 0, o pixel de sempre.
+static float dy(void) { return NV_TELA_H - NV_TELA_BASE_H; }
+float dethero_piso(void) {
+  return DH_SIN_Y + dy() + DH_SIN_LEAD * (float)DH_SIN_LINHAS;
+}
 
 static void corRet(GfxRect r, float raioPx, unsigned cor, float a) {
   if (r.h <= 0.0f || r.w <= 0.0f) return;
@@ -193,7 +206,7 @@ void dethero_medir(const DetHeroDados *d, DetHeroSaida *out) {
     float w;
     if (i != DET_HERO_CONTINUAR && !d->tem[i]) continue;
     w = i == DET_HERO_CONTINUAR ? larguraPrimario(d->primario) : DH_BOTAO;
-    out->botao[i] = (GfxRect){ x, DH_ACOES_Y, w, DH_BOTAO };
+    out->botao[i] = (GfxRect){ x, DH_ACOES_Y + dy(), w, DH_BOTAO };
     x += w + (float)NV_SP_BUTTONS;
   }
 }
@@ -205,7 +218,7 @@ static void logo(const DetHeroDados *d, float a) {
     float w = DH_LOGO_W, h = w / d->logoAspecto;
     if (h > DH_LOGO_H) { h = DH_LOGO_H; w = h * d->logoAspecto; }
     gfx_tex_aspect_atual = 0.0f;
-    gfx_rect((GfxRect){ DH_X, DH_LOGO_Y, w, h }, d->logo, d->logoMarca ? GFX_MARCA : GFX_TEXTO,
+    gfx_rect((GfxRect){ DH_X, DH_LOGO_Y + dy(), w, h }, d->logo, d->logoMarca ? GFX_MARCA : GFX_TEXTO,
              0, 0, 0, 0.0f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
     return;
   }
@@ -214,15 +227,15 @@ static void logo(const DetHeroDados *d, float a) {
     TxtEstilo est = DH_TXT(HERO);
     float caixa = DH_CAIXA(NV_TXT_HERO_SIZE);
     TxtLinha l = txt_linha_corta_bruta(est, d->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, DH_LOGO_W);
-    float y = DH_LOGO_Y + DH_LOGO_H - caixa + (caixa - (float)l.h) * 0.5f;
+    float y = DH_LOGO_Y + dy() + DH_LOGO_H - caixa + (caixa - (float)l.h) * 0.5f;
     txt_tracking(est, d->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), DH_X, y, a,
                  (float)NV_TRACKING_FLOW00_HERO);
   }
 }
 
 static void metaLinha(const DetHeroDados *d, float a) {
-  float caixa = DH_CAIXA(NV_TXT_BODY_L_SIZE), x = DH_X;
-  x += textoEm(DH_TXT(BODY_L), d->meta, NV_C_GLASS_FG_88, x, DH_META_Y, caixa, DH_LOGO_W * 2.0f, a);
+  float caixa = DH_CAIXA(NV_TXT_BODY_L_SIZE), x = DH_X, my = DH_META_Y + dy();
+  x += textoEm(DH_TXT(BODY_L), d->meta, NV_C_GLASS_FG_88, x, my, caixa, DH_LOGO_W * 2.0f, a);
   if (d->imdb && d->imdb[0]) {
     TxtEstilo est = DH_TXT(CAPTION_STRONG);
     float cs = DH_CAIXA(NV_TXT_CAPTION_STRONG_SIZE);
@@ -231,11 +244,11 @@ static void metaLinha(const DetHeroDados *d, float a) {
     selo.w = (float)txt_largura(est, "IMDb") + 2.0f * (float)NV_SP_IN_BADGE;
     selo.h = cs + 2.0f * DH_SELO_PAD_V;
     selo.x = x;
-    selo.y = DH_META_Y + (caixa - selo.h) * 0.5f;
+    selo.y = my + (caixa - selo.h) * 0.5f;
     corRet(selo, (float)NV_R_BADGE, NV_C_STATUS_YELLOW, a);
     textoEm(est, "IMDb", NV_C_GLASS_BG, selo.x + (float)NV_SP_IN_BADGE, selo.y, selo.h, selo.w, a);
     x += selo.w + (float)NV_SP_IN_BADGE;
-    textoEm(est, d->imdb, NV_C_GLASS_FG_88, x, DH_META_Y, caixa, DH_LOGO_W, a);
+    textoEm(est, d->imdb, NV_C_GLASS_FG_88, x, my, caixa, DH_LOGO_W, a);
   }
 }
 
@@ -247,7 +260,7 @@ static void etiqueta(const char *s, float x, float a) {
   p.w = (float)txt_largura(est, s) + 2.0f * (float)NV_SP_FLOW00_HINT;
   p.h = cs + 2.0f * DH_ETIQ_PAD_V;
   p.x = x;
-  p.y = DH_ACOES_Y + DH_ETIQ_DY;
+  p.y = DH_ACOES_Y + dy() + DH_ETIQ_DY;
   corRet(p, p.h * 0.5f, NV_C_GLASS_CHIP, a);
   textoEm(est, s, NV_C_GLASS_FG, p.x + (float)NV_SP_FLOW00_HINT, p.y, p.h, p.w, a);
 }
@@ -273,17 +286,17 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
       s.botao[d->focoEtiqueta].w > 0.0f && !d->maisOculto)
     etiqueta(d->etiqueta[d->focoEtiqueta], fimLinha + DH_ETIQ_GAP, a);
   if (d->progresso && d->progresso[0]) {
-    textoEm(DH_TXT(CAPTION_STRONG), d->progresso, NV_C_GLASS_FG_88, DH_X, DH_PROG_Y,
+    textoEm(DH_TXT(CAPTION_STRONG), d->progresso, NV_C_GLASS_FG_88, DH_X, DH_PROG_Y + dy(),
             DH_CAIXA(NV_TXT_CAPTION_STRONG_SIZE), DH_SIN_W, a);
     if (d->progressoPct >= 0.0f) {
-      GfxRect t = { DH_X, DH_TRILHO_Y, DH_TRILHO_W, DH_TRILHO_H };
+      GfxRect t = { DH_X, DH_TRILHO_Y + dy(), DH_TRILHO_W, DH_TRILHO_H };
       float p = anim_clamp(d->progressoPct, 0.0f, 1.0f);
       corRet(t, DH_TRILHO_H * 0.5f, NV_C_GLASS_FG_32, a);
       if (p > 0.0f) { t.w *= p; corRet(t, DH_TRILHO_H * 0.5f, NV_C_GLASS_FG, a); }
     }
   }
   if (d->sinopse && d->sinopse[0])
-    txt_bloco_corta_bruto(DH_TXT(BODY), d->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88), DH_X, DH_SIN_Y,
+    txt_bloco_corta_bruto(DH_TXT(BODY), d->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88), DH_X, DH_SIN_Y + dy(),
                           DH_SIN_W, DH_SIN_LEAD, a * GFX_TOK_A(NV_C_GLASS_FG_88), DH_SIN_LINHAS);
 }
 
@@ -455,7 +468,8 @@ void dethero_nota_desenhar(const DetHeroNota *n, float a) {
   hNota = dethero_paragrafo(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT, NV_C_GLASS_FG_88, 0, 0, in,
                             DH_LEAD_AUTO, nota, 2, 0.0f);
   p.x = notaAncora.x + notaAncora.w + DH_NOTA_CONECTOR;
-  p.y = DH_NOTA_Y;
+  p.y = notaAncora.y - (DH_ACOES_Y - DH_NOTA_Y);
+  if (p.y < (float)NV_SP_COLUMNS) p.y = (float)NV_SP_COLUMNS;
   p.w = DH_NOTA_W;
   p.h = pad + DH_CAIXA(NV_TXT_LABEL_S_SIZE) + gap + DH_CAIXA(NV_TXT_TITLE_SIZE) + gap + DH_BOTAO +
         gap + hNota + pad;
@@ -517,7 +531,7 @@ void dethero_trailer_moldura(const DetHeroTrailer *t, float a) {
   if (!t || a <= 0.002f) return;
   veuFaixa((GfxRect){ 0, 0, w, DH_TR_VEU_TOPO_H }, 1, NV_C_FLOW00_HERO_SCRIM_90,
            GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_90), 0.0f, a);
-  veuFaixa((GfxRect){ 0, DH_TR_VEU_BASE_Y, w, h - DH_TR_VEU_BASE_Y }, 0, NV_C_FLOW00_HERO_SCRIM_95,
+  veuFaixa((GfxRect){ 0, DH_TR_VEU_BASE_Y + dy(), w, h - DH_TR_VEU_BASE_Y - dy() }, 0, NV_C_FLOW00_HERO_SCRIM_95,
            GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95), 0.0f, a);
   // Kicker: serie · Trailer k of n, em maiusculas, sem tracking.
   conta[0] = 0;
@@ -531,7 +545,7 @@ void dethero_trailer_moldura(const DetHeroTrailer *t, float a) {
   dethero_linha(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT, NV_C_GLASS_FG, x, y, DH_TR_CONTROLES_W,
                 t->nome, a);
   // Progresso: tempo · trilho · duracao numa linha de 1680.
-  y = DH_TR_CONTROLES_Y;
+  y = DH_TR_CONTROLES_Y + dy();
   if (t->dur > 0.0) {
     float p = (float)(t->pos / t->dur), w1, w2;
     GfxRect tr;
