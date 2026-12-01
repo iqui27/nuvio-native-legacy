@@ -952,7 +952,17 @@ static int haTokenForaDosTitulos(const char *normConsulta, const SenseTitulo *ti
       char nt[180], nc[180];
       dobrarAscii(titulos[i].titulo, nt, sizeof nt);
       canonFraseBusca(nt, nc, sizeof nc);
-      if (strstr(nc, w)) { noTitulo = 1; break; }
+      const char *q = nc;
+      while (*q && !noTitulo) {
+        while (*q && !isalnum((unsigned char)*q)) q++;
+        size_t z = 0;
+        char wt[32];
+        while (q[z] && isalnum((unsigned char)q[z]) && z + 1 < sizeof wt) { wt[z] = q[z]; z++; }
+        wt[z] = 0;
+        q += z;
+        if (!strcmp(wt, w)) noTitulo = 1;
+      }
+      if (noTitulo) break;
     }
     if (!noTitulo) return 1;
   }
