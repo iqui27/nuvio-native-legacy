@@ -710,9 +710,16 @@ static void test_dvr_and_edremoto_ui(void) {
 }
 
 int main(void) {
+  static char tmpDir[] = "/tmp/nuvio-guia-onda2-XXXXXX";
+  const char *dir = getenv("NUVIO_DADOS");
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
-  dados_iniciar(getenv("NUVIO_DADOS"));
-  ajustes_dir(getenv("NUVIO_DADOS"));
+  if (!dir || !dir[0]) {
+    assert(mkdtemp(tmpDir) != NULL);
+    dir = tmpDir;
+    setenv("NUVIO_DADOS", dir, 1);
+  }
+  dados_iniciar(dir);
+  ajustes_dir(dir);
   context();
   seed_channels();
   seed_xmltv();
