@@ -499,6 +499,9 @@ int main(void) {
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt9000004"));
   senseacao_resolver_local("Comparar Duna contra Matrix com Xyz", &r);
   assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
+  senseacao_resolver_local("Comparar Duna e Contra", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9000004"));
   popularCatalogo();
 
   senseacao_resolver_local("Meu vídeo está travando", &r);

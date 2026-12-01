@@ -972,7 +972,17 @@ static int montarBuscaComplementar(const char *normConsulta, const SenseTitulo *
     while (p[k] && isalnum((unsigned char)p[k]) && k + 1 < sizeof w) { w[k] = p[k]; k++; }
     w[k] = 0;
     p += k;
-    if (!tokenRelevante(w) || !strcmp(w, "contra") || !strcmp(w, "versus") || !strcmp(w, "vs")) continue;
+    if (!tokenRelevante(w)) continue;
+    if (!strcmp(w, "contra") || !strcmp(w, "versus") || !strcmp(w, "vs")) {
+      int separador = 0;
+      for (int i = 0; i < nTitulos; i++) {
+        char nt[180], nc[180];
+        dobrarAscii(titulos[i].titulo, nt, sizeof nt);
+        canonFraseBusca(nt, nc, sizeof nc);
+        if (tituloMencionadoNaFrase(p, nc)) { separador = 1; break; }
+      }
+      if (separador) continue;
+    }
     int noTitulo = 0;
     for (int i = 0; i < nTitulos; i++) {
       if (tituloTemTokenExato(&titulos[i], w)) { noTitulo = 1; break; }
