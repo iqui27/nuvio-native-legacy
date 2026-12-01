@@ -1174,7 +1174,7 @@
   T("Ajustes › Reprodução › Som e vídeo desta TV", "Einstellungen › Wiedergabe › Ton und Bild dieses Fernsehers"),
   T("Ajustes › Sobre e ajuda › Farol", "Einstellungen › Info und Hilfe › Leuchtturm"),
   T("Ajustes › Sobre e ajuda › Sense", "Einstellungen › Info und Hilfe › Sense"),
-  T("Ajustes › Sobre e ajuda › Sense › Segurar botão da ilha", "Einstellungen › Info und Hilfe › Sense › Insel-Taste gedrückt halten"),
+  T("Ajustes › Sobre e ajuda › Sense › Segurar botão da ilha", "Einstellungen › Info und Hilfe › Sense › Insel-Taste halten"),
   T("Ajustes › Tela inicial › Continuar assistindo › Percentual assistido", "Einstellungen › Startseite › Weiterschauen › Gesehener Anteil"),
   T("Alcance do guia", "Guide range"),
   T("Aleatória", "Zufällig"),

@@ -1174,7 +1174,7 @@
   T("Ajustes › Reprodução › Som e vídeo desta TV", "Настройки › Воспроизведение › Звук и видео этого телевизора"),
   T("Ajustes › Sobre e ajuda › Farol", "Настройки › О приложении и помощь › Маяк"),
   T("Ajustes › Sobre e ajuda › Sense", "Настройки › О приложении и помощь › Sense"),
-  T("Ajustes › Sobre e ajuda › Sense › Segurar botão da ilha", "Настройки › О приложении и помощь › Sense › Удержание кнопки острова"),
+  T("Ajustes › Sobre e ajuda › Sense › Segurar botão da ilha", "Настройки › О приложении и помощь › Sense › Удержание кнопки"),
   T("Ajustes › Tela inicial › Continuar assistindo › Percentual assistido", "Настройки › Главный экран › Продолжить просмотр › Процент просмотра"),
   T("Alcance do guia", "Guide range"),
   T("Aleatória", "Случайная"),
