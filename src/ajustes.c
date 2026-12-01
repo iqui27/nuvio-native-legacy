@@ -2367,7 +2367,7 @@ static int bibliotecaFonteEscolhida;
 static int valor[] = {
 #include "ajustes_ux_padrao.inc"
 };
-static const int valorPadrao[] = {
+static int valorPadrao[] = {
 #include "ajustes_ux_padrao.inc"
 };
 static int performanceAutoVersao, vidroOpacVersao;
@@ -4770,6 +4770,12 @@ void ajustes_dir(const char *dir) {
   int viuLingua[3] = { 0, 0, 0 };
   int escalaVersao = 0;
   performanceAutoVersao = vidroOpacVersao = 0;
+  // Lume: legibilidade na TV. Texto a 110% (indice 3 de V_ESCALA_TEXTO) e sem vidro
+  // (V_LIGA: 1 = desligado) por padrao. Quem ja gravou outra escolha em ajustes.txt
+  // a mantem; isto so vale para o que ainda nao foi escolhido.
+  valorPadrao[AJ_ESCALA_TEXTO] = 3;
+  valorPadrao[AJ_VIDRO] = 1;
+  valor[AJ_VIDRO] = 1;
   for (unsigned i = 0; i < sizeof performanceAuto / sizeof *performanceAuto; i++)
     valor[performanceAuto[i]] = valorPadrao[performanceAuto[i]];
   /* viuLingua: [AJ_LEG_LINGUA, AJ_LEG_LINGUA2, AJ_AUD_LINGUA] vistos no
