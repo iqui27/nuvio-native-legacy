@@ -3771,8 +3771,9 @@ void video_escolher_audio(int i) {
   const VideoFaixa *f = video_audio(i);
   if (dtsSessao && f) {
     if (f->stream_index < 0) return;
-    // DTS nativo (dtsNativo) com o DV ativo: o caminho so converteria, vai ao player da TV.
-    if ((!strcmp(f->codec, "dts") && !(dtsModoDv && dtsNativo())) ||
+    // Com o DV ativo, DTS escolhido aqui fica no caminho (convertido), mesmo com
+    // dtsNativo: a entrega ao player da TV perderia a faixa exata (#780).
+    if (!strcmp(f->codec, "dts") ||
         (dtsModoDv && (!strcmp(f->codec, "eac3") || !strcmp(f->codec, "ac3")))) {
       dts_playback_seek(dtsSessao, posSeg);
       dts_playback_audio(dtsSessao, f->stream_index);
