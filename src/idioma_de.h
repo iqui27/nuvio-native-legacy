@@ -9540,7 +9540,7 @@
   T("Toque curto em CH+", "CH+ kurz drücken"),
   T("Toque e segure para colar", "Zum Einfügen gedrückt halten"),
   T("Toque e segure um cartaz para abrir o menu.", "Halte ein Poster gedrückt, um sein Menü zu öffnen."),
-  T("Toque em CH+ ou no botão azul para abrir a Ilha do relógio na aba Sense. Segure CH+ para abrir o Nuvio Sense já ouvindo e acessar a Central de controle.", "CH+ oder Blau öffnet die Uhrinsel im Tab Sense. CH+ halten öffnet Sense im Hörmodus und das Kontrollzentrum."),
+  T("Toque em CH+ ou no botão azul para abrir a Ilha do relógio na aba Sense. Segure CH+ para abrir o Nuvio Sense já ouvindo e acessar a Central de controle.", "CH+ oder Blau öffnet Sense. CH+ halten startet den Hörmodus und das Kontrollzentrum."),
   T("Toque em Editar nativamente para configurar neste aparelho.", "Wählen Sie „Nativ bearbeiten“, um die Konfiguration auf diesem Gerät durchzuführen."),
   T("Toque na miniatura para voltar à tela cheia — a imagem e o som continuam.", "Tippe auf das Vorschaubild, um zum Vollbild zurückzukehren – Bild und Ton laufen weiter."),
   T("Toque no X da miniatura para fechar. Na home, Voltar também encerra a miniatura.", "Tippe auf das X des Vorschaubilds, um es zu schließen. Auf dem Startbildschirm beendet auch Zurück das Vorschaubild."),

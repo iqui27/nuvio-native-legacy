@@ -9540,7 +9540,7 @@
   T("Toque curto em CH+", "Нажмите на CH+"),
   T("Toque e segure para colar", "Нажмите и удерживайте, чтобы вставить"),
   T("Toque e segure um cartaz para abrir o menu.", "Удерживайте постер, чтобы открыть его меню."),
-  T("Toque em CH+ ou no botão azul para abrir a Ilha do relógio na aba Sense. Segure CH+ para abrir o Nuvio Sense já ouvindo e acessar a Central de controle.", "CH+ или синяя кнопка открывает остров Sense. Удерживайте CH+: Sense слушает и открывает Центр управления."),
+  T("Toque em CH+ ou no botão azul para abrir a Ilha do relógio na aba Sense. Segure CH+ para abrir o Nuvio Sense já ouvindo e acessar a Central de controle.", "CH+ или синяя кнопка открывает Sense. Удерживайте CH+: слушание и Центр управления."),
   T("Toque em Editar nativamente para configurar neste aparelho.", "Выберите «Редактировать изначально», чтобы настроить на этом устройстве."),
   T("Toque na miniatura para voltar à tela cheia — a imagem e o som continuam.", "Коснитесь миниатюры, чтобы вернуться на весь экран — изображение и звук продолжаются."),
   T("Toque no X da miniatura para fechar. Na home, Voltar também encerra a miniatura.", "Коснитесь X на миниатюре, чтобы закрыть её. На главном экране «Назад» тоже закрывает миниатюру."),
