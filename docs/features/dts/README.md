@@ -20,6 +20,10 @@ the native pipeline; stalls allow two recovery rebuilds. Decode/CPU failure may
 retry once using an available DTS core. Stereo conversion is lossy and loses
 DTS:X objects and lossless DTS-HD audio.
 
+A user seek renews the two native stall recovery attempts. Playback also
+renews them after the native presentation clock advances by 30 seconds in the
+same segment. Short advances between rebuilds still count toward the limit.
+
 The path supports unencrypted MKV/MP4 films and episodes on webOS 3+.
 Live TV, DRM and webOS 1/2 are excluded. H.264/HEVC/VP9/AV1 and HDR depend on the
 TV's hardware. Dolby Vision requires single-layer HEVC profile 5 or 8 with base

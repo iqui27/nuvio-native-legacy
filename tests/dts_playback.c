@@ -43,6 +43,8 @@ void dts_engine_buffer_info(DtsEngine *e,DtsBufferInfo *out) {
                      .position=1048576,.total=300*1048576LL,.contiguous_bytes=atomic_load(&buffer_contiguous)};
 }
 static atomic_llong stall_wall_ns, refill_wall_ns;
+static int third_load_playback_packets = 4;
+static int64_t stall_tick_ns = INT64_C(100000000);
 static int64_t frozen_clock, original_stall_clock;
 static int64_t stall_audio_pts, stall_video_pts;
 static int64_t fed_audio_pts, fed_video_pts;
@@ -268,7 +270,7 @@ int dts_pipeline_feed(DtsPipeline *p,const DtsFrame *f) {
  assert(p->loaded);int refused=0;
  if(scenario==SEEK_SEGMENT && p->broken_segment && f->kind==DTS_VIDEO) return 0;
  if(scenario>=NATIVE_STALL &&
-    ((scenario==NATIVE_REPEAT && p->packets>=4) ||
+    ((scenario==NATIVE_REPEAT && p->packets >= (p->generation == 3 ? third_load_playback_packets : 4)) ||
      (scenario==NATIVE_RECOVERY_NO_CLOCK && p->generation>1 && p->packets>=1) ||
      (scenario==NATIVE_RECOVERY_UNLOADED && p->generation>1) ||
      (atomic_load(&jam_native) && p->generation==1))) {
@@ -277,7 +279,7 @@ int dts_pipeline_feed(DtsPipeline *p,const DtsFrame *f) {
    pthread_mutex_lock(&fixture);
    if(!original_stall_clock) { original_stall_clock=frozen_clock;stall_audio_pts=fed_audio_pts;stall_video_pts=fed_video_pts; }
    pthread_mutex_unlock(&fixture);
-   atomic_fetch_add(&stall_wall_ns,INT64_C(100000000));
+   atomic_fetch_add(&stall_wall_ns,stall_tick_ns);
    pthread_mutex_lock(&fixture);feeds++;pthread_mutex_unlock(&fixture);return 0;
   }
  }
@@ -894,6 +896,31 @@ int main(int argc,char **argv) {
   wait_count(&accepted,before+4);assert(atomic_load(&native_full)==0);
   assert(last_open_target==298.381);
   pthread_mutex_lock(&fixture);assert(frozen_clock>INT64_C(298381000000));pthread_mutex_unlock(&fixture);
+  dts_playback_close(p);
+ } else if(!strcmp(argv[1],"stallseekbudget") || !strcmp(argv[1],"stallprogressbudget")) {
+  scenario=NATIVE_REPEAT;
+  third_load_playback_packets=324; /* allow over 30 s of native clock progress */
+  stall_tick_ns=INT64_C(500000000);
+  atomic_store(&stall_wall_ns,INT64_C(100000000000));
+  dts_playback_next_dv(1);
+  p=dts_playback_start("fixture://movie","",9,100,0,"window",0,NULL,0,0);
+  assert(p);
+  wait_count(&loads,3);
+  wait_count(&accepted,12); /* two automatic loads, each after four packets */
+  int expected_loads=5;
+  if(!strcmp(argv[1],"stallseekbudget")) {
+   /* A backward seek must get two recoveries even though the last two
+    * loads stalled and the current pipeline barely advanced. */
+   dts_playback_seek(p,42);wait_start(p,42,&s);
+   assert(count(&seeks)==1 && count(&flushes)==0);
+   expected_loads=6; /* includes the explicit seek load */
+  }
+  /* Each subsequent load stalls after four packets. A recovered budget
+   * permits two attempts and still ends a persistent stall. */
+  s=wait_status(p,1,0);
+  if(count(&loads)!=expected_loads)
+   fprintf(stderr,"expected %d loads, got %d (%s)\n",expected_loads,count(&loads),s.error);
+  assert(count(&loads)==expected_loads && strstr(s.error,"two recovery"));
   dts_playback_close(p);
  } else if(!strcmp(argv[1],"stallrecover") || !strcmp(argv[1],"stallbound") ||
            !strcmp(argv[1],"stallnoclock") || !strcmp(argv[1],"stalltransient") ||
