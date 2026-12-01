@@ -294,12 +294,13 @@ int col_tem_kit_trancado(void) {
   return 0;
 }
 
-void col_pastas_fixacao_trancado(const char *id, const ColFolder **conta, const ColFolder **kit) {
+void col_pastas_fixacao_trancado(int perfil, const char *id, const ColFolder **conta, const ColFolder **kit) {
   *conta = *kit = NULL;
-  for (int i = 0; i < count && (!*conta || !*kit); i++) {
+  int mesmoPerfil = contaAplicada && contaPerfil == perfil;
+  for (int i = 0; i < count && ((mesmoPerfil && !*conta) || !*kit); i++) {
     const ColFolder *p = &PASTA(i);
     if (strcmp(p->id, id)) continue;
-    if (!p->extra && !*conta) *conta = p;
+    if (mesmoPerfil && !p->extra && !*conta) *conta = p;
     if (p->extra && !*kit) *kit = p;
   }
 }

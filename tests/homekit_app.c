@@ -1215,6 +1215,27 @@ static void removerKitPreservaFileiraLegada(void) {
   verificarTexto("ocultavistos.txt", "colpin_conta:kit_0_0\ncolpin_conta:legado:kit_0_0\n");
 }
 
+static void removerKitOfflinePreservaEmpate(void) {
+  const char *contaJson = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Uma", "2")) "]";
+  const char *pendente = "colpin_legado:kit_0_0", *conta = "colpin_conta:kit_0_0";
+  assert(dados_gravar(arquivo, kitLegado));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tUma\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_0_0\n"));
+  assert(dados_gravar("fileirasui-p1.txt", "ordem 1\nhero colpin_kit_0_0\n"
+      "linha colpin_kit_0_0\t1\t3\t2\t0\tUma\nlinha last_added\t0\t0\t0\t0\tRecentes\n"
+      "visibilidade colpin_kit_0_0\n"));
+  assert(colfileiras_receber_cache(contaJson) == 1);
+  recarregarPerfil();
+  assert(homekit_tem() && cf_precisa_migrar());
+  assert(homekit_remover());
+  verificarTexto("colfixada.txt", "#cf2\nlegado:kit_0_0\tUma\n");
+  assert(ov_ativa(pendente) && !strcmp(fil_hero_fonte(), pendente));
+  assert(colfileiras_receber(contaJson) == 1);
+  verificarFixacaoDaConta("conta:kit_0_0", conta, "Uma");
+  assert(fil_tipo(conta) == FIL_TIPO_COLECAO && !strcmp(fil_hero_fonte(), conta));
+  assert(ov_ativa(conta) && !ov_ativa(pendente));
+}
+
 static void refixarKitLegadoPreservaFileira(void) {
   const char *kitId = "kit_0_0", *chaveKit = "colpin_kit_0_0";
   for (int migrado = 0; migrado <= 1; migrado++) {
@@ -1999,6 +2020,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "trocar-kit-preserva-conta-sem-sync")) trocarKitPreservaContaSemSync();
   else if (argc == 2 && !strcmp(argv[1], "remover-kit-preserva-fileira-legada")) removerKitPreservaFileiraLegada();
   else if (argc == 2 && !strcmp(argv[1], "refixar-kit-legado-preserva-fileira")) refixarKitLegadoPreservaFileira();
+  else if (argc == 2 && !strcmp(argv[1], "remover-kit-offline-preserva-empate")) removerKitOfflinePreservaEmpate();
   else if (argc == 2 && !strcmp(argv[1], "fixar-kit-com-legado-pendente-isola-fileiras")) fixarKitComLegadoPendenteIsolaFileiras();
   else if (argc == 2 && !strcmp(argv[1], "migrar-arranque-conta")) migrarArranqueConta();
   else if (argc == 2 && !strcmp(argv[1], "cache-nao-decide-origem")) cacheColecoesNaoDecideOrigem();

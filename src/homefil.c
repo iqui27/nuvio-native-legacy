@@ -382,7 +382,7 @@ void cf_decodificar_pin_id(const char *pinId, const char **idOut, int *ehKitOut)
 extern __attribute__((weak)) int col_lote_executar(int (*fn)(void *), void *contexto);
 extern __attribute__((weak)) int col_conta_pronta_trancado(int perfil);
 extern __attribute__((weak)) int col_tem_kit_trancado(void);
-extern __attribute__((weak)) void col_pastas_fixacao_trancado(const char *id, const ColFolder **conta,
+extern __attribute__((weak)) void col_pastas_fixacao_trancado(int perfil, const char *id, const ColFolder **conta,
                                                              const ColFolder **kit);
 extern __attribute__((weak)) int fil_perfil_trancado(int p);
 extern __attribute__((weak)) int fil_lote_executar(int (*fn)(void *), void *contexto);
@@ -401,9 +401,9 @@ static int idSinteticoKit(const char *id) {
   return n && s[n] == '_' && s[n + 1] && !s[n + 1 + strspn(s + n + 1, digitos)];
 }
 
-static void cfProcurarOrigens(const char *id, const ColFolder **conta, const ColFolder **kit) {
+static void cfProcurarOrigens(int perfil, const char *id, const ColFolder **conta, const ColFolder **kit) {
   if (col_pastas_fixacao_trancado) {
-    col_pastas_fixacao_trancado(id, conta, kit);
+    col_pastas_fixacao_trancado(perfil, id, conta, kit);
     return;
   }
   *conta = *kit = NULL;
@@ -447,6 +447,11 @@ static int cfEscolherKit(const CfFixa *fixa, const ColFolder *pConta, const ColF
                                              strcmp(fixa->titulo, pConta->title)));
 }
 
+// Uma copia pode revelar um empate, mas so a rede pode confirmar a origem.
+static int cfContaPodeSerDona(const CfFixa *fixa, const ColFolder *pConta) {
+  return pConta && (!fixa->titulo[0] || !strcmp(fixa->titulo, pConta->title));
+}
+
 static int cfClassificarLegado(const CfFixa *fixa, int p, int *kitEstado, int provisorio, int *ehKitOut) {
   *ehKitOut = 0;
   if (!idSinteticoKit(fixa->id)) return 1;
@@ -456,8 +461,11 @@ static int cfClassificarLegado(const CfFixa *fixa, int p, int *kitEstado, int pr
 
   const ColFolder *pConta, *pKit;
   int contaPronta = cfContaPronta(p);
-  cfProcurarOrigens(fixa->id, &pConta, &pKit);
-  if (!contaPronta) pConta = NULL;
+  cfProcurarOrigens(p, fixa->id, &pConta, &pKit);
+  if (!contaPronta) {
+    if (cfContaPodeSerDona(fixa, pConta)) return 0;
+    pConta = NULL;
+  }
   if (!pConta && pKit && !contaPronta &&
       (!provisorio || (fixa->titulo[0] && strcmp(fixa->titulo, pKit->title)))) return 0;
   *ehKitOut = cfEscolherKit(fixa, pConta, pKit);
@@ -470,8 +478,11 @@ static int cfClassificarNoKitAnterior(const CfFixa *fixa, int p, CfEstadoKit est
   if (!idSinteticoKit(fixa->id) || estadoKit == CF_KIT_AUSENTE) return 1;
   const ColFolder *pConta, *pKit;
   int contaPronta = cfContaPronta(p);
-  cfProcurarOrigens(fixa->id, &pConta, &pKit);
-  if (!contaPronta) pConta = NULL;
+  cfProcurarOrigens(p, fixa->id, &pConta, &pKit);
+  if (!contaPronta) {
+    if (cfContaPodeSerDona(fixa, pConta)) return 0;
+    pConta = NULL;
+  }
   // As pastas publicadas podem pertencer a um kit anterior ao JSON em disco.
   pKit = NULL;
   for (int i = 0; i < n; i++)
