@@ -8,7 +8,7 @@ Atualizado em 2026-12-02 (madrugada, horário de Brasília). Este arquivo é o p
 - Nenhum merge sem aprovação explícita do Henrique.
 - Antes de entregar uma PR: gate portátil verde e todos os achados do Devin Review tratados, inclusive os de baixa severidade (ver em `app.devin.ai/review/VRF-Tech/nuvio-native-legacy/pull/<n>`).
 - Gate portátil: `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1`
-- Mudança visual exige capturas 1920×1080 e aprovação visual. Mudança que depende de hardware exige teste físico pela fila da VPS/T3 (C9 e TCL), nunca acesso direto à TV.
+- Mudança visual exige capturas 1920×1080 e aprovação visual. Mudança de movimento ou shader de boot exige também evidência de FPS em TV real. Mudança que depende de hardware exige teste físico pela fila da VPS/T3 (C9 e TCL), nunca acesso direto à TV.
 - Não fazer merge direto de PRs grandes contra `master` (#749, #779, #780, #906, #907): portar só o que falta, em PRs novas contra `integracao/2.1`, sem tocar nas branches originais.
 - Preservar o Fluxo 00. WGT está descontinuado: Samsung Tizen é só `.tpk` (`NV_TPK` / `NV_TPK40`).
 - Problemas de tela e texto (cortes, layout, busca do Sense) achados nos testes da 2.1 ficam para a PR do redesign da UI, que o Henrique está fazendo prancha a prancha.
@@ -35,7 +35,7 @@ Atualizado em 2026-12-02 (madrugada, horário de Brasília). Este arquivo é o p
 |---|---|---|---|
 | [#887](https://github.com/VRF-Tech/nuvio-native-legacy/pull/887) | Vidro (Bloco 01) | Queda de FPS da rodada 8 não se repetiu em duas medições A/B na C9 (round9 e round10, esta com artes reais): Home 58–60 FPS, menu de vidro 24 FPS nas duas versões, 0 crashes. Causa da queda antiga desconhecida. Henrique decidiu preparar para merge; a thread T3 original (`mcp:launch:21fe10d6…`, ambiente ibm-ephemeral) está juntando com a 2.1. | Resolver o conflito com a 2.1 e medir na C9 o menu contra a 2.1 sem o vidro, para ver se os 24 FPS são perda; depois volta para merge. |
 | [#946](https://github.com/VRF-Tech/nuvio-native-legacy/pull/946) | Porte do seek da Samsung (#906 + #907) | Gate verde; Review sem bug/security/info/code_quality/reviewer na última rodada, com 4 flags de baixa severidade em triagem; testes TPK no host passaram e o build `.tpk` ARM está sendo gerado na VPS. | Fechar a triagem das flags, concluir o build ARM e entregar com roteiro de teste físico para tester externo com Samsung. |
-| [#947](https://github.com/VRF-Tech/nuvio-native-legacy/pull/947) | Testes de faixas DTS ocultas (cobre a #779) | Gate 8 PASS, Review zero achados, testes host Linux/macOS PASS. Na fila da C9. | Depois da C9, fechar a #779 como suplantada. |
+| [#947](https://github.com/VRF-Tech/nuvio-native-legacy/pull/947) | Testes de faixas DTS ocultas (cobre a #779) | Gate 8 PASS, Review zero achados, testes host Linux/macOS PASS. Na fila da C9. | Primeiro mergear a #947 depois da C9; só então fechar a #779 como suplantada. |
 | [#948](https://github.com/VRF-Tech/nuvio-native-legacy/pull/948) | DV × DTS nativo (o que faltava da #780) | Gate 8 PASS, Review zero achados. Na fila da C9. | Depois da C9, merge e fechar a #780. |
 
 ## Segurado para a UI nova
@@ -64,6 +64,6 @@ Atualizado em 2026-12-02 (madrugada, horário de Brasília). Este arquivo é o p
 ## Como retomar em outra conta
 
 1. Ler este arquivo e `git log -n 20 --oneline origin/integracao/2.1`.
-2. Conferir as PRs abertas (`gh pr list`) contra a tabela acima.
+2. Conferir as PRs abertas (`gh pr list --limit 100`, ou paginar explicitamente se passar de 100) contra a tabela acima.
 3. Ler as últimas linhas de `lotes/REPORTE-POKE.log` na VPS para saber o estado da fila física.
 4. Seguir a ordem da fila de player e infra; não reabrir o que está segurado para a UI.
