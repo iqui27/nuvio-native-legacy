@@ -2,6 +2,7 @@
 #include "adapter.h"
 extern "C" {
 #include "js.h"
+#include "../dts_iec61937.h"
 #include "../dts_picture_diag.h"
 #ifdef NV_DTS_PICTURE_DIAG
 #include "../dts_video_diag.h"
@@ -203,6 +204,7 @@ static const char *video_codec(const char *c) {
 static int load(void *ctx,const DtsMediaInfo *m,double target) {
   auto *p = static_cast<Pipeline *>(ctx); const char *v = video_codec(m->video_codec);
   const bool ac3 = !strcmp(m->audio_codec,"ac3");
+  const bool pcm = !strcmp(m->audio_codec,NV_DTS_CORE_PCM);
   const bool dv = m->dovi_profile != 0;
   const bool valid_dv = (m->dovi_profile == 5 || m->dovi_profile == 8) &&
     !strcmp(v ? v : "", "H265") && m->dovi_bl_present && m->dovi_rpu_present && !m->dovi_el_present;
@@ -216,7 +218,8 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   const bool dts = !strcmp(m->audio_codec,"dts");
   const char *pass = !strcmp(m->audio_codec,"eac3") ? "AC3 PLUS" : ac3 ? "AC3" : dts ? "DTS" : nullptr;
   const bool audio_ok = pass ? (m->channels > 0 && m->channels <= 8 && m->sample_rate > 0)
-    : (!strcmp(m->audio_codec,"aac") && m->channels == 2 && m->sample_rate == 48000);
+    : ((pcm || !strcmp(m->audio_codec,"aac")) && m->channels == 2 && m->sample_rate == 48000);
+  const char *audio = pass ? pass : pcm ? "PCM" : "AAC";
   if (p->loaded || !v || !valid_target(target) || m->width <= 0 || m->height <= 0 || !audio_ok ||
       (dv && !valid_dv) || (m->hdr[0] && strcmp(m->hdr,"SDR") && strcmp(m->hdr,"PQ") &&
       strcmp(m->hdr,"HDR10") && strcmp(m->hdr,"HLG") && !(dv && !strcmp(m->hdr,"DolbyVision")))) {
@@ -226,7 +229,7 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   j << "{\"args\":[{\"mediaTransportType\":\"BUFFERSTREAM\",\"option\":{\"appId\":" << quote(p->app.c_str());
   if (!p->window.empty()) j << ",\"windowId\":" << quote(p->window.c_str());
   j << ",\"queryPosition\":false,\"externalStreamingInfo\":{\"contents\":{\"codec\":{\"video\":" << quote(v)
-    << ",\"audio\":" << quote(pass ? pass : "AAC")
+    << ",\"audio\":" << quote(audio)
     << "}";
   if (dv) j << ",\"DolbyHdrInfo\":{\"encryptionType\":\"clear\",\"profileId\":"
     << m->dovi_profile << ",\"trackType\":\"single\"}";
@@ -238,6 +241,7 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
     << m->sample_rate / 1000.0 << "}";
   else if (pass) j << ",\"ac3PlusInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
     << m->sample_rate / 1000.0 << "}";
+  else if (pcm) j << ",\"pcmInfo\":{\"format\":\"S16LE\",\"channelMode\":\"stereo\",\"layout\":\"interleaved\",\"sampleRate\":48,\"bitsPerSample\":16}";
   else j << ",\"aacInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
     << m->sample_rate / 1000.0 << ",\"profile\":2,\"format\":\"raw\"}";
   j << "},\"bufferingCtrInfo\":{\"srcBufferLevelVideo\":{\"minimum\":0,\"maximum\":8388608},\"srcBufferLevelAudio\":{\"minimum\":0,\"maximum\":2097152}}},\"transmission\":{\"contentsType\":\"LIVE\",\"trickType\":\"client-side\"}}}]}";
@@ -246,7 +250,7 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
    * by webOS; let Load report whether resources can actually be acquired. */
   if (!p->n.foreground(p->sf)) stage(p,"native-foreground-refused","continuing to Load");
   { char d[96]; snprintf(d,sizeof d,"dv=%d profile=%d audio=%s ch=%d",int(dv),m->dovi_profile,
-      pass ? pass : "AAC",m->channels); stage(p,"native-load-requested",d); }
+      audio,m->channels); stage(p,"native-load-requested",d); }
 #ifdef NV_DTS_PICTURE_DIAG
   p->picture_codec=m->video_codec;
 #endif

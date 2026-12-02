@@ -7,6 +7,20 @@ for the selected DTS track, the app converts that track to stereo AAC-LC
 LG's hardware pipeline. TVs that accept DTS keep native playback; there is no
 software video decoding or output-format setting.
 
+## Experimental DTS core to a receiver
+
+For developer testing, launch Nuvio with `NUVIO_DTS_CORE_PASSTHROUGH=1`. This is off by default.
+On webOS 6 with `liblxa`, the DTS fallback can probe the active sound output and send a 48 kHz
+DTS core as IEC 61937 stereo PCM over ARC/eARC or optical instead of converting it. Set the TV's
+Digital Sound Output to Pass Through and use a receiver that decodes DTS. This does not need root
+or an eARC module, and it does not send DTS-HD extensions or TrueHD.
+
+This step wires only the opt-in probe and session plumbing. If the output is not a supported
+receiver output, the normal conversion path remains in use. Receiver refusal, volume changes and
+runtime fallback/reconciliation are intentionally left for the following step. Dolby Vision and
+external audio keep their normal routes. Stop playback before changing the TV's sound output.
+This route has not been verified on a physical TV.
+
 ## Architecture and limits
 
 The implementation lives in `src/dts/`, with firmware adapters in
