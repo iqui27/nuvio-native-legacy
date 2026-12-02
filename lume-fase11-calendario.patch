@@ -1,0 +1,143 @@
+From 24cf78f88ed21d2d631970cc15c4e5842919fe28 Mon Sep 17 00:00:00 2001
+From: Lume <lume@local>
+Date: Wed, 2 Dec 2026 05:59:45 +0000
+Subject: [PATCH] Fase 11: calendario (Mes) com texto maior e capa da estreia
+ em cada dia
+
+---
+ src/agendaui.c | 41 ++++++++++++++++++++++++++++-------------
+ 1 file changed, 28 insertions(+), 13 deletions(-)
+
+diff --git a/src/agendaui.c b/src/agendaui.c
+index e6fd04a..6bbe127 100644
+--- a/src/agendaui.c
++++ b/src/agendaui.c
+@@ -2849,7 +2849,8 @@ static void desenhaBarraCalendario(float x, float xDir) {
+ }
+ 
+ static void desenhaDiaCalendario(GfxRect r, int dia, int mesmoMes,
+-                                 int hoje, int eventos, int selecionado) {
++                                 int hoje, int eventos, int selecionado,
++                                 const AgItem *capa) {
+   float ar, ag, ab;
+   int cor = mesmoMes ? 232 : 116;
+   char num[8], qtd[16];
+@@ -2893,6 +2894,18 @@ static void desenhaDiaCalendario(GfxRect r, int dia, int mesmoMes,
+   txt_desenhar_alpha(t, r.x + 14.0f + (hoje ? 12.0f : 0.0f), r.y + 10.0f, 1.0f);
+   if (hoje)
+     gfx_cor((GfxRect){ r.x + 14.0f, r.y + 20.0f, 7.0f, 7.0f }, 0.5f, ar, ag, ab, 1.0f);
++  // Lume: a capa da primeira estreia do dia no canto de baixo (como o calendario do
++  // Stremio), sem tapar o numero (em cima, a esquerda) nem os pontos (embaixo, a esquerda).
++  if (capa && capa->poster[0] && mesmoMes) {
++    float ph = r.h - 16.0f, pw = ph * 0.667f;
++    GfxRect cp = { r.x + r.w - pw - 8.0f, r.y + 8.0f, pw, ph };
++    GLuint tex = tex_obter_larg(capa->poster, (int)pw + 2);
++    if (tex) {
++      gfx_tex_aspect_atual = cp.w / cp.h;
++      gfx_rect(cp, tex, GFX_CARD, 0, 0, 0, 7.0f / cp.h, 0, 0, 0, 1.0f);
++      gfx_tex_aspect_atual = 0.0f;
++    }
++  }
+   if (eventos > 0) {
+     int i, vis = eventos > 3 ? 3 : eventos;
+     for (i = 0; i < vis; i++)
+@@ -2946,13 +2959,13 @@ static void desenhaEventoCalendario(GfxRect r, const AgItem *it, int foco) {
+          r.w - P(agTelefonePx(132)), 1);
+     return;
+   }
+-  t = txt_linha_corta(TXT_HERO_SEC, it->titulo[0] ? it->titulo : i18n("Série"),
++  t = txt_linha_corta(TXT_G23B, it->titulo[0] ? it->titulo : i18n("Série"),
+                       foco ? 250 : 224, foco ? 250 : 224, foco ? 250 : 224, 255,
+                       r.w - 68.0f);
+   txt_desenhar_alpha(t, r.x + 58.0f, r.y + 9.0f, 1.0f);
+   linhaEpisodio(it, ep, sizeof ep);
+   if (!ep[0]) snprintf(ep, sizeof ep, "%s", i18n("Próximo episódio"));
+-  subt = txt_linha_corta(TXT_CAPTION2, ep, (int)(ar * 220), (int)(ag * 220),
++  subt = txt_linha_corta(TXT_G22M, ep, (int)(ar * 220), (int)(ag * 220),
+                          (int)(ab * 220), 255, r.w - 68.0f);
+   txt_desenhar_alpha(subt, r.x + 58.0f, r.y + 12.0f + t.h, 1.0f);
+ }
+@@ -3032,6 +3045,7 @@ static void desenhaCalendarioMensal(void) {
+   const float u = agColunaUnica() ? P(1) : 1.0f;
+   char datas[42][12], selecionada[12], rot[112], tmp[96];
+   int cont[42] = { 0 }, total[AG_MAX], nTotal, i, c, linha;
++  const AgItem *primeiraDoDia[42] = { 0 };
+   static const int DIAS[] = { 0,1,2,3,4,5,6 };
+   float ar, ag, ab;
+   GfxRect painel = M.painel;
+@@ -3058,7 +3072,7 @@ static void desenhaCalendarioMensal(void) {
+     const AgItem *it = agenda_lista(i);
+     if (!temData(it)) continue;
+     for (c = 0; c < 42; c++)
+-      if (!strcmp(it->dataProx, datas[c])) { ++cont[c]; break; }
++      if (!strcmp(it->dataProx, datas[c])) { ++cont[c]; if (!primeiraDoDia[c]) primeiraDoDia[c] = it; break; }
+   }
+ 
+   // O mes e navegavel por setas no topo; as colunas seguem o calendario local
+@@ -3086,7 +3100,8 @@ static void desenhaCalendarioMensal(void) {
+ #endif
+         ponteiro_alvo(cel.x, cel.y, cel.w, cel.h, ponteiroDia, NULL, c, 0);
+     }
+-    desenhaDiaCalendario(cel, dia, mesmoMes, hoje, cont[c], c == calCelula && !calPainel);
++    desenhaDiaCalendario(cel, dia, mesmoMes, hoje, cont[c], c == calCelula && !calPainel,
++                         primeiraDoDia[c]);
+   }
+ 
+   // A coluna de detalhe transforma os pontos do calendario em algo acionavel:
+@@ -3101,7 +3116,7 @@ static void desenhaCalendarioMensal(void) {
+   if (agColunaUnica())
+     txC1(TXT_TITULO3, 48, rot, 246, 247, 250, painel.x + P(22), painel.y + P(agTelefonePx(18)),
+          agTelefonePx(40), painel.w - P(44), 1);
+-  else { TxtLinha titulo = txt_linha_corta(TXT_HERO_SEC, rot, 246, 247, 250, 255,
++  else { TxtLinha titulo = txt_linha_corta(TXT_G28B, rot, 246, 247, 250, 255,
+                                        painel.w - 44.0f);
+     txt_desenhar_alpha(titulo, painel.x + 22.0f, painel.y + 18.0f, 1.0f); }
+   nTotal = eventosDoDia(total, AG_MAX);
+@@ -3109,9 +3124,9 @@ static void desenhaCalendarioMensal(void) {
+   if (agColunaUnica())
+     txC1(TXT_G28R, 28, tmp, 150, 153, 162, painel.x + P(22), painel.y + P(agTelefonePx(84)),
+          agTelefonePx(28), painel.w - P(44), 1);
+-  else { TxtLinha sub = txt_linha_corta(TXT_CAPTION2, tmp, 150, 153, 162, 255,
++  else { TxtLinha sub = txt_linha_corta(TXT_G22M, tmp, 150, 153, 162, 255,
+                                     painel.w - 44.0f);
+-    txt_desenhar_alpha(sub, painel.x + 22.0f, painel.y + 66.0f, 1.0f); }
++    txt_desenhar_alpha(sub, painel.x + 22.0f, painel.y + 70.0f, 1.0f); }
+   if (nTotal == 0) {
+ #ifdef NV_TOUCH_UI
+     if (agColunaUnica()) gfx_sem_recorte();
+@@ -3120,7 +3135,7 @@ static void desenhaCalendarioMensal(void) {
+   }
+   { GfxRect eventos = agMesEventos(&M);
+     float y = eventos.y;
+-    float passo = 78.0f * u;
++    float passo = 86.0f * u;
+     int maxLinhas = (int)(eventos.h / passo);
+     int inicio = calEvento - maxLinhas / 2;
+     if (maxLinhas < 1) maxLinhas = 1;
+@@ -3136,7 +3151,7 @@ static void desenhaCalendarioMensal(void) {
+     }
+ #endif
+     for (linha = inicio; linha < nTotal && linha < inicio + maxLinhas; linha++, y += passo) {
+-      GfxRect r = { painel.x + 12.0f * u, y, painel.w - 24.0f * u, 70.0f * u };
++      GfxRect r = { painel.x + 12.0f * u, y, painel.w - 24.0f * u, 78.0f * u };
+       if (agColunaUnica()) r.h = P(agTelefonePx(142));
+       int emFoco = calPainel && linha == calEvento;
+ #ifdef NV_TOUCH_UI
+@@ -3187,11 +3202,11 @@ static void desenharNaEscala(Uint32 agora) {
+                                                   : "%d séries com data confirmada · %d acompanhadas"),
+                comData, n);
+     txC1(agColunaUnica() ? TXT_G28R : TXT_AJ_ESTADO, agColunaUnica() ? 28 : 18,
+-         sub, AG_INK2, x, yc, agColunaUnica() ? agTelefonePx(28) : 20.0f, xDir - x, 1.0f);
++         sub, AG_INK2, x, yc, agColunaUnica() ? agTelefonePx(28) : 26.0f, xDir - x, 1.0f);
+     if (aviso)
+       txC1(TXT_ILHA_HORA, 15, aviso, 214, 178, 110, x,
+-           yc + P(agColunaUnica() ? agTelefonePx(40) : 30),
+-           agColunaUnica() ? agTelefonePx(20) : 16.0f, xDir - x, 1.0f);
++           yc + P(agColunaUnica() ? agTelefonePx(40) : 36),
++           agColunaUnica() ? agTelefonePx(20) : 22.0f, xDir - x, 1.0f);
+     desenhaBarraCalendario(x, xDir);
+     if (n > 0) desenhaCalendarioMensal();
+     if (ctxA > 0.01f) desenhaContexto(ctxA);
+-- 
+2.43.0
+
