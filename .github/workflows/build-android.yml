@@ -11,8 +11,12 @@ name: Build APK Android (Lume)
 # Chaves (opcionais, em Settings -> Secrets and variables -> Actions): ver
 # docs/lume/APK-LUME.md. Sem nenhuma, o APK sai, mas sem catalogo (falta TMDB).
 #
-# Primeira execucao: 40 a 90 min (compila curl, libjpeg, libwebp e o FFmpeg para
-# as duas ABIs). As seguintes reaproveitam o cache e levam ~15 a 25 min.
+# O APK leva o motor P2P embutido (nuvio-engine + libtorrent, GPL-3.0; avisos em
+# deploy/app/licencas/p2p-avisos.txt). No app, o P2P vem desligado: liga-se nos
+# Ajustes. O tools/android.sh falha se o motor nao ficar dentro das duas libmain.so.
+#
+# Primeira execucao: 60 a 120 min (compila curl, libjpeg, libwebp, o FFmpeg e o
+# motor P2P para as duas ABIs). As seguintes reaproveitam o cache e levam ~15 a 25 min.
 
 on:
   push:
@@ -35,8 +39,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
-      # Sem o motor P2P (ele vive no disco do autor original, nao no repositorio).
-      NUVIO_P2P_MOTOR: none
+      # Motor P2P (nuvio-engine + libtorrent + OpenSSL): compilado no passo
+      # "Motor P2P" abaixo e lido por tools/android.sh (tools/p2p-motor/pasta.sh
+      # espera <raiz>/android/{lib/<abi>/*.a, include/}).
+      NUVIO_P2P_MOTOR: ${{ github.workspace }}/.cache-p2p
       NUVIO_RUST_MKVCORE: "1"
       NUVIO_ANDROID_CACHE: ${{ github.workspace }}/.cache-android
       # O rust-mkvcore.sh aponta por padrao para um SSD externo do autor.
@@ -115,6 +121,28 @@ jobs:
             else echo "aviso: secret $k nao definido (so o nome, sem valor)"; fi
           done
           # Nunca imprime os valores.
+
+      - name: Cache do motor P2P
+        id: cache-p2p
+        uses: actions/cache@v4
+        with:
+          path: .cache-p2p/android
+          key: p2p-motor-${{ hashFiles('tools/p2p-motor/build-android.sh', 'tools/p2p-motor/pasta.sh', 'tools/p2p-motor/janela-334.patch') }}
+
+      - name: Motor P2P (nuvio-engine + libtorrent + OpenSSL)
+        if: steps.cache-p2p.outputs.cache-hit != 'true'
+        env:
+          NV_JOBS: "4"
+        run: |
+          set -euo pipefail
+          # O motor exige cmake >= 3.24 no PATH (o 3.22.1 do SDK nao serve).
+          cmake --version
+          v=$(cmake --version | head -1 | awk '{print $3}')
+          [ "$(printf '%s\n' 3.24 "$v" | sort -V | head -1)" = 3.24 ] || { echo "cmake $v < 3.24"; exit 1; }
+          bash tools/p2p-motor/build-android.sh
+          # So lib/ e include/ interessam ao APK; o resto (fontes, objetos, openssl) engorda o cache.
+          find .cache-p2p/android -mindepth 1 -maxdepth 1 ! -name lib ! -name include -exec rm -rf {} +
+          du -sh .cache-p2p/android
 
       - name: Bibliotecas nativas (curl, libjpeg, libwebp)
         run: bash tools/android/deps.sh
