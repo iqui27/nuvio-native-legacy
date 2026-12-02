@@ -43,7 +43,6 @@
 #include "debrid.h"
 #include "mkvfix.h"
 #include "firstframe.h"
-#include "assperf.h"
 #include <SDL2/SDL.h>
 #include <math.h>
 #include <pthread.h>
