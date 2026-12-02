@@ -69,7 +69,7 @@
   },
   "accent-ink": {
     "type": "color",
-    "value": "#0B0C0E"
+    "value": "#FFFFFF"
   },
   "addon-cyan": {
     "type": "color",
@@ -839,6 +839,22 @@
     "type": "color",
     "value": "#C0506A"
   },
+  "sense-blue": {
+    "type": "color",
+    "value": "#3D7BFF"
+  },
+  "sense-cyan": {
+    "type": "color",
+    "value": "#12F2FF"
+  },
+  "sense-magenta": {
+    "type": "color",
+    "value": "#E24DFF"
+  },
+  "sense-violet": {
+    "type": "color",
+    "value": "#8A3BFF"
+  },
   "sky": {
     "type": "color",
     "value": "#5AA9F0"
@@ -1094,6 +1110,14 @@
   "txt-label-weight": {
     "type": "string",
     "value": "600"
+  },
+  "txt-metric-size": {
+    "type": "number",
+    "value": 88
+  },
+  "txt-metric-weight": {
+    "type": "string",
+    "value": "700"
   },
   "txt-min-size": {
     "type": "number",
