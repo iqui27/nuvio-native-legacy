@@ -371,6 +371,14 @@ static Uint32 seekEm;
 // come back, and the seekable/trickable flags the uMS reported. Log only.
 static Uint32 seekEnvEm;
 static NvSeekRetry seekRetry;
+// PLAY HELD UNTIL seekDone (webOS): a play sent while a seek waits its turn
+// (SEEK_REPOUSO_MS) plays the OLD place for a third of a second, sound included.
+// 0 = none, else the tick it was asked. Set on the main thread; the LS2 thread
+// clears it (loadCompleted -> video_pausar(1)) and workers read it through
+// video_tocando(), hence atomic.
+static _Atomic Uint32 playPendEm;
+static _Atomic unsigned playPendSessao;
+#define PLAY_PEND_MAX_MS 3000u   // no seekDone: plays anyway
 // Sonda do MKV que falhou: nova tentativa agendada (relogio) para a MESMA
 // fonte. mkvRetrySessao/mkvRetryUrl amarram o agendamento a quem o pediu.
 static NvDvSonda mkvRetry;
@@ -3500,6 +3508,24 @@ void video_bombear(void) {
     seekRetryEm = 0;
     if (!seekEm && pronto) seekAgora(seekAlvo);   // novo seek do dono tem prioridade
   }
+#ifdef NV_WEBOS
+  if (playPendEm) {
+    Sint32 falta = (Sint32)(SDL_GetTicks() - playPendEm);   // signed: the |1 stamp may be 1 ms ahead
+    unsigned ms = falta > 0 ? (unsigned)falta : 0u;
+    if (playPendSessao != sessao || dtsSessao || fundoSusp || fundoRet || falhou || terminou || pausaPedida || !midia[0])
+      playPendEm = 0;   // another pipeline, or the play no longer holds
+    else if ((!seekEm && !seekEnvEm && !seekRetryEm) || ms >= PLAY_PEND_MAX_MS) {
+      char b[128];
+      playPendEm = 0;
+      snprintf(b, sizeof b, "{\"mediaId\":\"%s\"}", midia);
+      chamar("play", b, soLog);
+      tocando = 1;
+      snprintf(b, sizeof b, "play sent %u ms after it was asked (%s)", ms,
+               ms >= PLAY_PEND_MAX_MS ? "no seekDone" : "seek done");
+      marco(b);
+    }
+  }
+#endif
   if (seekEnvEm && !seekEnvAviso && SDL_GetTicks() - seekEnvEm >= 3000) {
     seekEnvAviso = 1;
     printf("[video] seek to %ds: no seekDone after 3000 ms; pipeline at %dms, seekable=%d trickable=%d\n",
@@ -3920,6 +3946,7 @@ static void pararSessao(void) {
   recarregarPausa = -1;
   nv_seek_zerar(&seekRetry); seekRetryEm = 0;
   seekEnvEm = 0;   // seek sem seekDone morre com a sessao (iniciarDts le os tres)
+  playPendEm = 0;
   dvSilenciado = 0;   // o mudo e por mediaId: o pipeline novo nasce com som
   mkvRetryEm = 0;   // sonda reagendada morre com a sessao (o contador zera em video_tocar)
   pausaConfirmada = 0;
@@ -4509,6 +4536,25 @@ void video_pausar(int pausado) {
   }
 
   pausaConfirmada = 0;
+#ifdef NV_WEBOS
+  if (pausado) {
+    // The pipeline never left the pause: no new "paused" event will say so.
+    if (playPendEm && playPendSessao == sessao) pausaConfirmada = 1;
+    playPendEm = 0;
+  } else if ((pausaPedida || playPendEm) && ligado && midia[0] && pronto && !fundoRet &&
+             (seekEm || seekEnvEm || seekRetryEm)) {
+    if (!playPendEm || playPendSessao != sessao) playPendEm = SDL_GetTicks() | 1u;
+    playPendSessao = sessao;
+    pausaPedida = 0;
+    if (recarregarPausa >= 0) recarregarPausa = 0;
+    // `tocando` stays as the TV has it (paused) until the play goes out:
+    // velBombear would send a speed to the paused pipeline, which may resume
+    // it at the old place. video_tocando() already counts the held play.
+    ack_publicar();
+    marco("play held until the seek is done");
+    return;
+  } else playPendEm = 0;
+#endif
   pausaPedida = pausado;
   if (!ligado || !midia[0]) return;
   snprintf(b, sizeof b, "{\"mediaId\":\"%s\"}", midia);
@@ -4864,7 +4910,7 @@ void video_estatisticas(VideoStats *s) {
   if (bufferSeg > 0 && bufferSeg >= posSeg) s->bufferSeg = bufferSeg - posSeg;
   vazao_host_publico(urlAtual, s->host, sizeof s->host);
 }
-int    video_tocando(void)  { return tocando; }
+int    video_tocando(void)  { return tocando || playPendEm; }   // a play held for a seek is not a pause
 int    video_pronto(void)   { return pronto; }
 // O "COMECA PAUSADO" DO DOLBY VISION EM MKV (#203, C9 do dono, 08/10). No
 // caminho proprio o `pronto` sobe no loadCompleted (sincronizarPlanoDts:
