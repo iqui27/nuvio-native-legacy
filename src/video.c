@@ -4023,6 +4023,7 @@ static void dvVoltarEntrada(void) {
 // preserva DV e a faixa exata, entao nao ha vitoria do HDR10.
 static int dvDtsNativoVence(void) {
   int temDts = 0;
+  if (audioext_pedido(urlAtual)) return 0;   // trilha externa: o DTS interno nao toca
   for (int i = 0; i < dvAudios; i++)
     if (!strncmp(dvAudioCodec[i], "A_DTS", 5)) { temDts = 1; break; }
   if (!temDts) return 0;
