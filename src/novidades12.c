@@ -69,7 +69,7 @@ void novidades12_abrir(int pag) {
   entrada = 1.0f;
 }
 
-void novidades12_primeira_vez(void) {
+void novidades12_primeira_vez(void) { return; /* Lume: sem cartoes de novidades */
   char *s;
   if (decidido) return;
   decidido = 1;

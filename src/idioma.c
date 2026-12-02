@@ -339,7 +339,7 @@ static void conferirOrdem(void) {
 #define I18N_CACHE 1024
 static struct { unsigned long long h; unsigned n; int idx; } cache[I18N_CACHE];
 
-const char *i18n(const char *s) {
+static const char *i18nBase(const char *s) {
   int lo = 0, hi = TAB_N - 1;
   unsigned long long h = 1469598103934665603ull;
   unsigned n = 0, slot;
@@ -372,3 +372,59 @@ const char *i18n(const char *s) {
   // vezes na varredura estatica, e ela erra igual em "Detalhes" e "Cartazes".
   return s;
 }
+
+// ------------------------------------------------------------- marca (Lume)
+//
+// O app se chama Lume, mas ~110 textos de ajuda ainda dizem "Nuvio" e as chaves
+// de traducao SAO o proprio portugues (trocar a chave exigiria mexer nas 30
+// tabelas, ordenadas, em silencio). Entao a troca acontece AQUI, na saida de
+// i18n(), que e por onde todo texto de interface passa:
+//   "Nuvio Legacy" e "Nuvio"  ->  "Lume"
+//   EXCETO "conta Nuvio" / "Nuvio account": la e o SERVICO de login, que
+//   continua se chamando assim.
+// "Lume" e mais curto que "Nuvio", entao a saida nunca passa do tamanho da
+// entrada. A cache e por ponteiro E conteudo: i18n tambem recebe titulos de
+// filme em buffers que mudam, e um ponteiro reaproveitado nao pode devolver o
+// texto de outro.
+#include <stdint.h>
+#define MARCA_CACHE 256
+static struct { const char *k; char *orig, *val; } marcaCache[MARCA_CACHE];
+
+// "conta Nuvio" (pt) vem com o nome DEPOIS; "Nuvio account" (en) com o nome ANTES.
+// So pt e en sao tratados: os outros idiomas trocam sempre (nao ha como cobrir 30
+// gramaticas, e a conta so existe se alguem configurar o login Nuvio).
+static int ehContaNuvio(const char *ini, const char *p) {
+  static const char *const pre[] = { "conta ", "Conta ", "account ", "Account " };
+  static const char *const pos[] = { " account", " Account", " conta", " Conta" };
+  for (unsigned i = 0; i < sizeof pre / sizeof *pre; i++) {
+    size_t n = strlen(pre[i]);
+    if ((size_t)(p - ini) >= n && !strncmp(p - n, pre[i], n)) return 1;
+  }
+  for (unsigned i = 0; i < sizeof pos / sizeof *pos; i++)
+    if (!strncmp(p + 5, pos[i], strlen(pos[i]))) return 1;
+  return 0;
+}
+
+static const char *marcaLume(const char *s) {
+  size_t n; char *o; const char *p; char *w; unsigned slot;
+  if (!s || !strstr(s, "Nuvio")) return s;
+  slot = (unsigned)(((uintptr_t)s >> 3) % MARCA_CACHE);
+  if (marcaCache[slot].k == s && marcaCache[slot].orig && !strcmp(marcaCache[slot].orig, s))
+    return marcaCache[slot].val;
+  n = strlen(s);
+  o = (char *)malloc(n + 1);
+  if (!o) return s;
+  for (p = s, w = o; *p;) {
+    if (!strncmp(p, "Nuvio Legacy", 12)) { memcpy(w, "Lume", 4); w += 4; p += 12; }
+    else if (!strncmp(p, "Nuvio", 5) && !ehContaNuvio(s, p)) { memcpy(w, "Lume", 4); w += 4; p += 5; }
+    else *w++ = *p++;
+  }
+  *w = 0;
+  free(marcaCache[slot].orig); free(marcaCache[slot].val);
+  marcaCache[slot].k = s;
+  marcaCache[slot].orig = strdup(s);
+  marcaCache[slot].val = o;
+  return o;
+}
+
+const char *i18n(const char *s) { return marcaLume(i18nBase(s)); }

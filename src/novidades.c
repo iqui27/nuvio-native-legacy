@@ -54,7 +54,7 @@ int novidades_aberto(void) { return aberto; }
 
 static void marcarVisto(void) { dados_gravar(ND_ARQ, "1\n"); }
 
-void novidades_primeira_vez(void) {
+void novidades_primeira_vez(void) { return; /* Lume: sem cartoes de novidades */
   char *s;
   if (decidido) return;
   decidido = 1;

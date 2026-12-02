@@ -39,7 +39,7 @@ int novidades133_aberto(void) { return aberto; }
 static void marcarVisto(void) { dados_gravar(N133_ARQ, "1\n"); }
 void novidades133_abrir(void) { aberto = 1; decidido = 1; entrada = 1.0f; }
 
-void novidades133_primeira_vez(void) {
+void novidades133_primeira_vez(void) { return; /* Lume: sem cartoes de novidades */
   char *s;
   if (decidido) return;
   decidido = 1;

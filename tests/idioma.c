@@ -80,7 +80,10 @@ static void varredura(void) {
       char mk[128], mr[128];
       if (!r) { printf("FALHOU: idioma %d sem traducao de \"%s\"\n", lg, CHAVES[i].pt); falhas++; continue; }
       if (!*r) r = CHAVES[i].en;   // untranslated table rows use English
-      if (lg == IDIOMA_EN && strcmp(r, CHAVES[i].en) != 0) {
+      // Lume: i18n() troca "Nuvio" por "Lume" de proposito (idioma.c, marcaLume); esses
+      // textos nao devem mais ser iguais a tabela. Marcadores e quebras abaixo seguem checados.
+      if (lg == IDIOMA_EN && strcmp(r, CHAVES[i].en) != 0 &&
+          !strstr(CHAVES[i].en, "Nuvio") && !strstr(CHAVES[i].pt, "Nuvio")) {
         printf("FALHOU: en de \"%s\" -> \"%s\"\n", CHAVES[i].pt, r); falhas++; }
       marcadores(CHAVES[i].pt, mk, sizeof mk); marcadores(r, mr, sizeof mr);
       if (strcmp(mk, mr) != 0 || quebras(CHAVES[i].pt) != quebras(r)) {

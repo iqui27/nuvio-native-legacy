@@ -10,7 +10,7 @@
 //   - numero numa pilula cinza e nome em 56 px, disputando com o titulo do
 //     programa -> numero cinza solto + nome em HEADLINE, como a linha do canal
 //     do heroi do guia; o degrau grande fica com o PROGRAMA (TITULO2);
-//   - AO VIVO com ponto, em TXT_MINI, ao lado do nome -> o selo do guia, na
+//   - AO VIVO com ponto, em TXT_G18M, ao lado do nome -> o selo do guia, na
 //     linha do horario do programa (e o programa que esta no ar);
 //   - "HD" num chip de texto -> a MARCA de formato (badges.h), como no resto
 //     do app; categoria como texto solto -> a etiqueta do guia;
@@ -298,12 +298,12 @@ static void caixaLogo(const char *logo, const char *nome, GfxRect r, float a) {
 // Pilula vermelha AO VIVO: 34 de altura, ponto branco, 15/800.
 static float seloAoVivo(float x, float y, float h, float a) {
   const char *av = i18n("AO VIVO");
-  TxtLinha l = txt_linha(TXT_MINI, av, 255, 255, 255, 255);
-  float tw = txt_tracking(TXT_MINI, av, 255, 255, 255, -1.0f, 0.0f, 1.0f, 1.5f);   // medido COM o tracking
+  TxtLinha l = txt_linha(TXT_G18M, av, 255, 255, 255, 255);
+  float tw = txt_tracking(TXT_G18M, av, 255, 255, 255, -1.0f, 0.0f, 1.0f, 1.5f);   // medido COM o tracking
   float w = 14.0f + 8.0f + 8.0f + tw + 14.0f;
   gfx_cor((GfxRect){ x, y, w, h }, 0.5f, 0.898f, 0.282f, 0.302f, a);
   gfx_cor((GfxRect){ x + 14.0f, y + h * 0.5f - 4.0f, 8.0f, 8.0f }, 0.5f, 1, 1, 1, a);
-  txt_tracking(TXT_MINI, av, 255, 255, 255, x + 30.0f, y + (h - (float)l.h) * 0.5f, a, 1.5f);
+  txt_tracking(TXT_G18M, av, 255, 255, 255, x + 30.0f, y + (h - (float)l.h) * 0.5f, a, 1.5f);
   return w;
 }
 
@@ -331,7 +331,7 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
     int fm = marca_resolucao(o->res);
     TxtLinha num = { 0 };
     float lw = 0.0f;
-    if (o->numero > 0) { snprintf(nb, sizeof nb, "%d", o->numero); num = txt_linha(TXT_G18R, nb, 243, 242, 239, 140); }
+    if (o->numero > 0) { snprintf(nb, sizeof nb, "%d", o->numero); num = txt_linha(TXT_G22M, nb, 243, 242, 239, 140); }
     if (fm >= 0) lw = marca_formato_largura((FormatoMarca)fm, 20.0f);
     { float lin = (float)num.w + (num.w ? 12.0f : 0.0f) + lw + (lw > 0 ? 12.0f : 0.0f) + (o->favorito ? 18.0f : 0.0f);
       if (lin > w2) w2 = lin; }
@@ -363,13 +363,13 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
       if (o->pausaS > 0) { char d[24]; relogioDur(d, sizeof d, o->pausaS); snprintf(p1, sizeof p1, i18n("Pausado há %s"), d); }
       if (o->janelaS >= 60) { char d[24]; relogioDur(d, sizeof d, o->janelaS); snprintf(p2, sizeof p2, i18n("Dá para voltar até %s"), d); }
       snprintf(l2, sizeof l2, "%s%s%s", p1, (p1[0] && p2[0]) ? "  \xc2\xb7  " : "", p2);
-      t = txt_linha(TXT_ILHA_SUB, l2, 243, 242, 239, 200);
+      t = txt_linha(TXT_G22M, l2, 243, 242, 239, 200);
       txt_desenhar_alpha(t, NV_TELA_W - NV_ILHA_MARGEM_D - t.w, yr, a);
       yr += t.h + 6.0f;
     }
     if (o->bufferando) {
       // "Carregando o fluxo" e estado de aviso: ambar.
-      TxtLinha lb = txt_linha(TXT_ILHA_SUB, "Carregando o fluxo…", 240, 185, 74, 255);
+      TxtLinha lb = txt_linha(TXT_G22M, "Carregando o fluxo…", 240, 185, 74, 255);
       txt_desenhar_alpha(lb, NV_TELA_W - NV_ILHA_MARGEM_D - lb.w, yr, a);
       yr += lb.h + 6.0f;
     } }
@@ -393,18 +393,18 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
       hhmm(hp, sizeof hp, e->proxIni);
       yb -= 24.0f;
       lx += plrui_kicker("A seguir", lx, yb + 3.0f, 243, 242, 239, a * 0.45f) + 14.0f;
-      { TxtLinha hr = txt_linha(TXT_ILHA_SUB, hp, 243, 242, 239, 153);
+      { TxtLinha hr = txt_linha(TXT_G22M, hp, 243, 242, 239, 153);
         txt_desenhar_alpha(hr, lx, yb, a); lx += (float)hr.w + 14.0f; }
-      { TxtLinha tt = txt_linha_corta(TXT_ILHA_SEG, e->proxTit, 243, 242, 239, 255, AV_X + 1300.0f - lx);
+      { TxtLinha tt = txt_linha_corta(TXT_G23B, e->proxTit, 243, 242, 239, 255, AV_X + 1300.0f - lx);
         txt_desenhar_alpha(tt, lx, yb, a); }
       yb -= 16.0f;
     }
     { char descBuf[600];
       const char *descLivre = guia_desc_livre(o->desc, descBuf, sizeof descBuf);
       if (descLivre[0]) {
-        float h = txt_bloco_corta(TXT_CAPTION2, descLivre, 243, 242, 239, -1.0f, 0.0f, 1100.0f, 31.5f, 0.0f, 2);
+        float h = txt_bloco_corta(TXT_G28R, descLivre, 243, 242, 239, -1.0f, 0.0f, 1100.0f, 40.0f, 0.0f, 2);
         yb -= h;
-        txt_bloco_corta(TXT_CAPTION2, descLivre, 243, 242, 239, AV_X, yb, 1100.0f, 31.5f, a * 0.70f, 2);
+        txt_bloco_corta(TXT_G28R, descLivre, 243, 242, 239, AV_X, yb, 1100.0f, 40.0f, a * 0.70f, 2);
         yb -= 10.0f;
       } }
     if (e->temAgora) {
@@ -421,13 +421,13 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
         TxtLinha t, t2;
         relogioDur(d, sizeof d, o->atrasoS);
         snprintf(ds, sizeof ds, "\xe2\x88\x92%s", d);
-        t = txt_linha(TXT_G16B, ds, 243, 242, 239, 255);
+        t = txt_linha(TXT_G21B, ds, 243, 242, 239, 255);
         { GfxRect r = { mx, yb, (float)t.w + 28.0f, 34.0f };
           gfx_cor(r, 0.5f, 1, 1, 1, 0.14f * a);
           txt_desenhar_alpha(t, r.x + 14.0f, r.y + (34.0f - (float)t.h) * 0.5f, a);
           mx += r.w + 16.0f; }
         snprintf(l1, sizeof l1, i18n("%s atrás do ao vivo"), d);
-        t2 = txt_linha(TXT_G20M, l1, 243, 242, 239, 179);
+        t2 = txt_linha(TXT_G22M, l1, 243, 242, 239, 179);
         txt_desenhar_alpha(t2, mx, yb + (34.0f - (float)t2.h) * 0.5f, a);
         mx += (float)t2.w + 16.0f;
       } else mx += seloAoVivo(mx, yb, 34.0f, a) + 16.0f;
@@ -439,7 +439,7 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
         snprintf(resto, sizeof resto, i18n("%d min restantes"), falta);
         snprintf(meta, sizeof meta, "%s \xe2\x80\x93 %s \xc2\xb7 %s", h1, h2, resto);
       } else snprintf(meta, sizeof meta, "%s", i18n("Sem grade de programação"));
-      { TxtLinha t = txt_linha_corta(TXT_G20M, meta, 243, 242, 239, 168, AV_X + 1300.0f - mx);
+      { TxtLinha t = txt_linha_corta(TXT_G22M, meta, 243, 242, 239, 168, AV_X + 1300.0f - mx);
         txt_desenhar_alpha(t, mx, yb + (34.0f - (float)t.h) * 0.5f, a); } } }
 
   fileiraBotoes(o, AV_BTN_Y, a);
@@ -469,9 +469,9 @@ void aovivo_info_corpo(GfxRect c, float a, void *u) {
     const char *val = strstr(o->info[i], ": ");
     snprintf(rot, sizeof rot, "%.*s", val ? (int)(val - o->info[i]) : (int)strlen(o->info[i]), o->info[i]);
     if (i || o->nMarcas) gfx_cor((GfxRect){ c.x + 30.0f, y, pw - 60.0f, 1.0f }, 0.0f, 1, 1, 1, 0.07f * a);
-    { TxtLinha lr = txt_linha_corta(TXT_G18R, rot, 243, 242, 239, 128, pw * 0.5f);
+    { TxtLinha lr = txt_linha_corta(TXT_G22M, rot, 243, 242, 239, 128, pw * 0.5f);
       txt_desenhar_alpha(lr, c.x + 30.0f, y + 23.0f - (float)lr.h * 0.5f, a); }
-    if (val) { TxtLinha lv = txt_linha_corta(TXT_G18R, val + 2, 243, 242, 239, 255, pw * 0.5f - 40.0f);
+    if (val) { TxtLinha lv = txt_linha_corta(TXT_G22M, val + 2, 243, 242, 239, 255, pw * 0.5f - 40.0f);
                txt_desenhar_alpha(lv, c.x + pw - 30.0f - lv.w, y + 23.0f - (float)lv.h * 0.5f, a); }
     y += 46.0f;
   }
@@ -497,7 +497,7 @@ static void aovivo_banner_desenharCorpo_(const AoVivoBanner *b, float a) {
   tx = x + 18.0f + 132.0f + 22.0f;
   if (b->salto > 1 || b->salto < -1) snprintf(s, sizeof s, i18n("%+d canais"), b->salto);
   else snprintf(s, sizeof s, "%s", i18n("Trocando de canal…"));
-  { TxtLinha st = txt_linha(TXT_G18R, s, 243, 242, 239, 153);
+  { TxtLinha st = txt_linha(TXT_G22M, s, 243, 242, 239, 153);
     float sx = x + w - 30.0f - (float)st.w;
     TxtLinha nome, tn = { 0 };
     float nx = tx;
@@ -506,7 +506,7 @@ static void aovivo_banner_desenharCorpo_(const AoVivoBanner *b, float a) {
     if (b->numero > 0) {
       char nb[24];
       snprintf(nb, sizeof nb, "%d", b->numero);
-      tn = txt_linha(TXT_G20M, nb, 243, 242, 239, 128);
+      tn = txt_linha(TXT_G22M, nb, 243, 242, 239, 128);
       nx += (float)tn.w + 12.0f;
     }
     nome = txt_linha_corta(TXT_G30B, b->nome && b->nome[0] ? b->nome : "Canal", 243, 242, 239, 255, sx - 40.0f - nx);
@@ -514,7 +514,7 @@ static void aovivo_banner_desenharCorpo_(const AoVivoBanner *b, float a) {
       if (tn.w) txt_desenhar_alpha(tn, tx, yl + (float)nome.h - (float)tn.h - 3.0f, a);
       txt_desenhar_alpha(nome, nx, yl, a);
       if (b->agoraTit && b->agoraTit[0]) {
-        TxtLinha ag = txt_linha_corta(TXT_G20M, b->agoraTit, 243, 242, 239, 166, sx - 40.0f - tx);
+        TxtLinha ag = txt_linha_corta(TXT_G22M, b->agoraTit, 243, 242, 239, 166, sx - 40.0f - tx);
         txt_desenhar_alpha(ag, tx, yl + (float)nome.h + 6.0f, a);
       } } }
 }
@@ -538,9 +538,9 @@ static void aovivo_numero_corpo_(const char *dig, const char *nome, const char *
   if (nome) {
     if (fonte && fonte[0]) snprintf(sub, sizeof sub, "%s  \xc2\xb7  %s", nome, fonte);
     else snprintf(sub, sizeof sub, "%s", nome);
-    tn = txt_linha_corta(TXT_G20M, sub, 243, 242, 239, 200, 520.0f);
+    tn = txt_linha_corta(TXT_G22M, sub, 243, 242, 239, 200, 520.0f);
   } else {
-    tn = txt_linha_corta(TXT_G20M, i18n("Nenhum canal com esse número"), 243, 160, 150, 230, 520.0f);
+    tn = txt_linha_corta(TXT_G22M, i18n("Nenhum canal com esse número"), 243, 160, 150, 230, 520.0f);
   }
   w = (float)(td.w > tn.w ? td.w : tn.w) + 2.0f * pad;
   if (w < 220.0f) w = 220.0f;
@@ -596,7 +596,7 @@ static void aovivo_erro_desenharCorpo_(const char *nome, const char *logo, const
     }
     yy = y + pad;
     caixaLogo(logo, nome, (GfxRect){x + pad, yy, 66, 38}, a);
-    TxtLinha nm = txt_linha_corta(TXT_G18R, nome && nome[0] ? nome : "Canal", 243, 242, 239, 150, tw - 80);
+    TxtLinha nm = txt_linha_corta(TXT_G22M, nome && nome[0] ? nome : "Canal", 243, 242, 239, 150, tw - 80);
     txt_desenhar_alpha(nm, x + pad + 80, yy + (38 - nm.h) * .5f, a);
     yy += 46;
     txt_bloco_corta(TXT_ILHA_PERGUNTA, tit, 243, 242, 239, x + pad, yy, tw, lead, a, 2);

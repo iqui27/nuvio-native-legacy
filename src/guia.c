@@ -150,7 +150,7 @@ static float gPreviewLargura(void);
 // Topo da grade (regua do modo lista, primeira fileira do modo cartoes).
 #define G_TOPO     (G_PREVIEW_Y + G_PREVIEW_H + 22.0f)
 #define G_CARD_W   330.0f
-#define G_CARD_H   226.0f
+#define G_CARD_H   240.0f
 #define G_GAP_X     20.0f
 #define G_HEAD_H    48.0f
 #define G_PASSO_Y  (G_HEAD_H + G_CARD_H + 36.0f)
@@ -5196,8 +5196,8 @@ static void desenharCard(GCanal *c, float x, float y, float foco, float a,
       char h1[12], h2[12], faixa[40];
       fmtHora(ag.ini, h1, sizeof h1); fmtHora(ag.fim, h2, sizeof h2);
       snprintf(faixa, sizeof faixa, "%s %s\xe2\x80\x93%s", i18n("AGORA"), h1, h2);
-      { TxtLinha l = escuro ? txt_linha_corta(TXT_MINI, faixa, 30, 50, 90, 255, r.w - 28.0f)
-                            : txt_linha_corta(TXT_MINI, faixa, 148, 200, 255, 255, r.w - 28.0f);
+      { TxtLinha l = escuro ? txt_linha_corta(TXT_G20B, faixa, 30, 50, 90, 255, r.w - 28.0f)
+                            : txt_linha_corta(TXT_G20B, faixa, 148, 200, 255, 255, r.w - 28.0f);
         txt_desenhar_alpha(l, x + 14.0f, ly, a); ly += l.h + 2.0f; }
       { int ct = escuro ? 20 : 236;
         TxtLinha l = txt_linha_corta(TXT_CAPTION, ag.titulo, ct, ct + 1, ct + 6, 255,
@@ -5214,8 +5214,8 @@ static void desenharCard(GCanal *c, float x, float y, float foco, float a,
         else        { gfx_cor(tr, 0.5f, 1, 1, 1, 0.18f * a);
                       gfx_cor(an, 0.5f, 0.36f, 0.64f, 1.0f, a); } }
     } else {
-      TxtLinha l = escuro ? txt_linha(TXT_MINI, i18n("AO VIVO"), 150, 30, 30, 255)
-                          : txt_linha(TXT_MINI, i18n("AO VIVO"), 255, 120, 120, 255);
+      TxtLinha l = escuro ? txt_linha(TXT_G20B, i18n("AO VIVO"), 150, 30, 30, 255)
+                          : txt_linha(TXT_G20B, i18n("AO VIVO"), 255, 120, 120, 255);
       txt_desenhar_alpha(l, x + 14.0f, ly, a);
       ly += l.h + 2.0f;
       { int ct = escuro ? 20 : 236;
@@ -5242,9 +5242,9 @@ static void desenharCard(GCanal *c, float x, float y, float foco, float a,
                           : i18n("Carregando programação…"));
     }
     { int ct = escuro ? 60 : 160;
-      TxtLinha l = txt_linha_corta(TXT_MINI, linha, ct, ct + 2, ct + 10, 255,
+      TxtLinha l = txt_linha_corta(TXT_G18M, linha, ct, ct + 2, ct + 10, 255,
                                  r.w - 28.0f);
-      txt_desenhar_alpha(l, x + 14.0f, y + G_CARD_H - 36.0f, a); } }
+      txt_desenhar_alpha(l, x + 14.0f, y + G_CARD_H - 40.0f, a); } }
 }
 
 // --- heroi "agora" ---------------------------------------------------------------
@@ -6464,7 +6464,7 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
     char num[16];
     TxtLinha n;
     snprintf(num, sizeof num, "%d", c->numero);
-    n = txt_linha(textoRetrato ? TXT_DET_META2 : TXT_ILHA_HORA, num, 115, 114, 113, 255);
+    n = txt_linha(textoRetrato ? TXT_DET_META2 : TXT_CAPTION, num, 135, 134, 133, 255);
     { GfxRect cx = { G_AREA_X + 14.0f, y + (h - 44.0f) * 0.5f, 84.0f, 44.0f };
       logoNaCaixa(c, cx, 76.0f, 36.0f, G_LOGO_CLARO, a); }
     { float nx = G_AREA_X + 120.0f;
@@ -7528,7 +7528,7 @@ void guia_desenhar(Uint32 agora) {
       snprintf(sub, sizeof sub, i18n("%d canais · %d categorias · segure %s para pular seção"),
                nCanais, nCats, "\xe2\x86\x91\xe2\x86\x93");
     { float subX = G_AREA_X;
-      TxtLinha st = txt_linha_corta(gRetrato() ? TXT_DET_META2 : TXT_ILHA_HORA, sub, 150, 153, 162, 255,
+      TxtLinha st = txt_linha_corta(gRetrato() ? TXT_DET_META2 : TXT_CAPTION, sub, 150, 153, 162, 255,
                                     gRetrato() ? G_AREA_W : G_INFO_W);
       float subY = (gRetrato() ? gTopoFim : G_CHIPS_Y + G_TOPO_H) + 12.0f;
       (void)chipsX; (void)sx;

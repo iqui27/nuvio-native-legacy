@@ -49,7 +49,7 @@ static void marcarVisto(void) { dados_gravar(N13_ARQ, "1\n"); }
 
 void novidades13_abrir(void) { aberto = 1; decidido = 1; entrada = 1.0f; }
 
-void novidades13_primeira_vez(void) {
+void novidades13_primeira_vez(void) { return; /* Lume: sem cartoes de novidades */
   char *s;
   if (decidido) return;
   decidido = 1;

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="512" height="512">
+  <defs>
+    <linearGradient id="sol" x1="0" y1="0.12" x2="0" y2="0.88">
+      <stop offset="0" stop-color="#FFD66E"/>
+      <stop offset="0.5" stop-color="#FF8C5A"/>
+      <stop offset="1" stop-color="#FF4678"/>
+    </linearGradient>
+    <mask id="cortes">
+      <rect width="1000" height="1000" fill="#fff"/>
+      <rect y="560" width="1000" height="18" fill="#000"/>
+      <rect y="612" width="1000" height="28" fill="#000"/>
+      <rect y="676" width="1000" height="36" fill="#000"/>
+    </mask>
+  </defs>
+  <circle cx="500" cy="470" r="310" fill="url(#sol)" mask="url(#cortes)"/>
+</svg>

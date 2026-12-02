@@ -1094,7 +1094,7 @@ void novidades20_abrir(int n) {
 #endif
 }
 
-void novidades20_primeira_vez(void) {
+void novidades20_primeira_vez(void) { return; /* Lume: sem cartoes de novidades */
   char *s;
   int f;
   if (decidido) return;

@@ -78,7 +78,7 @@ void novidades1312_abrir(void) {
   fase = 0.0f;
 }
 
-void novidades1312_primeira_vez(void) {
+void novidades1312_primeira_vez(void) { return; /* Lume: sem cartoes de novidades */
   char *s;
   if (decidido) return;
   decidido = 1;

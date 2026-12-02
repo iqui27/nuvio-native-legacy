@@ -2367,9 +2367,16 @@ static int bibliotecaFonteEscolhida;
 static int valor[] = {
 #include "ajustes_ux_padrao.inc"
 };
-static const int valorPadrao[] = {
+static int valorPadrao[] = {
 #include "ajustes_ux_padrao.inc"
 };
+// Lume: padroes de legibilidade tambem para quem nao passa pelo carregamento
+// (testes, primeira abertura): texto a 110% e sem vidro.
+static void __attribute__((constructor)) lumePadroes(void) {
+  valorPadrao[AJ_ESCALA_TEXTO] = valor[AJ_ESCALA_TEXTO] = 3;
+  valorPadrao[AJ_VIDRO] = valor[AJ_VIDRO] = 1;
+  valorPadrao[AJ_HERO_TAMANHO] = valor[AJ_HERO_TAMANHO] = 1;   // destaque Grande
+}
 static int performanceAutoVersao, vidroOpacVersao;
 static const int performanceAuto[] = {
   AJ_AMPLIACAO_ALGO, AJ_AMPLIAR_UI, AJ_RESOLUCAO, AJ_GPU_EFEITOS,
@@ -3148,6 +3155,9 @@ float ajustes_tamanho_ajustes(void) {
 // The phone always uses List. Keep the stored TV preference unchanged.
 static int ajLayoutSelecionavel(void) { return !telefoneui_ativo(); }
 static int ajOpcaoDisponivel(int op) {
+  // Lume: extras removidos nao aparecem no menu (nem na busca nem no resumo).
+  if (op == AJ_DISCORD || op == AJ_SOCIAL || op == AJ_ENQUETES || op == AJ_AMIGOS_ESTILO ||
+      op == AJ_PERFIL_PESQ || op == AJ_PERFIL_EDITAR || op == AJ_NOVIDADES20) return 0;
   // These controls use active-profile stores rather than the edited value array.
   if (edPerfil && (ajFalhaBackend(op) || op == AJ_PROVEDORES_ESCOPO || op == AJ_FILTROS_FONTES ||
                    op == AJ_FALHA_PROVEDOR_ORDEM || op == AJ_FALHA_ADDON_ORDEM ||
@@ -3816,7 +3826,7 @@ int ajustes_dts_tpk_modo(void) {
 int ajustes_dv_mkv(void)              { return lig(AJ_DV_MKV); }
 int ajustes_dv7(void) { return lig(AJ_DV7); }
 int ajustes_hist_conta(void)          { return lig(AJ_HIST_CONTA); }
-int ajustes_social(void)              { return lig(AJ_SOCIAL); }
+int ajustes_social(void)              { return 0; /* Lume: servico social removido */ }
 int ajustes_amigos_estilo(void)       { return valor[AJ_AMIGOS_ESTILO]; }
 // Espaco da Home em fracao do valor medido. Fora da faixa do NUM (arquivo torto)
 // volta para dentro dela; 0 (arquivo sem a chave) nao chega aqui: o padrao e 100.
@@ -4767,6 +4777,12 @@ void ajustes_dir(const char *dir) {
   int viuLingua[3] = { 0, 0, 0 };
   int escalaVersao = 0;
   performanceAutoVersao = vidroOpacVersao = 0;
+  // Lume: legibilidade na TV. Texto a 110% (indice 3 de V_ESCALA_TEXTO) e sem vidro
+  // (V_LIGA: 1 = desligado) por padrao. Quem ja gravou outra escolha em ajustes.txt
+  // a mantem; isto so vale para o que ainda nao foi escolhido.
+  valorPadrao[AJ_ESCALA_TEXTO] = 3;
+  valorPadrao[AJ_VIDRO] = 1;
+  valor[AJ_VIDRO] = 1;
   for (unsigned i = 0; i < sizeof performanceAuto / sizeof *performanceAuto; i++)
     valor[performanceAuto[i]] = valorPadrao[performanceAuto[i]];
   /* viuLingua: [AJ_LEG_LINGUA, AJ_LEG_LINGUA2, AJ_AUD_LINGUA] vistos no

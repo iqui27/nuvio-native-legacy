@@ -590,7 +590,7 @@ static void comecar(int bv, float e) {
 void novidades180_abrir(int bv) { comecar(bv, 1.0f); }
 void novidades180_reabrir(void) { comecar(boasVindas, 0.0f); foco = B_GUIA; }
 
-void novidades180_primeira_vez(void) {
+void novidades180_primeira_vez(void) { return; /* Lume: sem cartoes de novidades */
   int f;
   if (decidido) return;
   decidido = 1;

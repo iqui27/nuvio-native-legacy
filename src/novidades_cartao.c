@@ -408,7 +408,7 @@ static void primeiraVez(void) {
 }
 
 void novcartao_decidir(int homePronta, int playerAberto, int detalheAberto) {
-  if (!homePronta || playerAberto || detalheAberto) return;
+  (void)homePronta; (void)playerAberto; (void)detalheAberto; return; /* Lume: sem cartoes de novidades */
   primeiraVez();
 }
 
