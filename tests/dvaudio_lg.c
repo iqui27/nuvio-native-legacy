@@ -237,6 +237,19 @@ int main(void) {
     assert(!strcmp(partidaFaixa.codec,"dts") && !strcmp(partidaFaixa.language,"eng"));
     dtsSessao=NULL;
     puts("dvaudio_lg: recovered same-language DTS selection passes full-file identity"); }
+  { const Mkv m[] = {{"A_AC3","eng",""},{"A_DTS","pol","Lektor"}};
+    const Tv t[] = {{"en","ac3",6}};
+    montar(m,2,t,1,0); dtsHabilitado=1;
+    __atomic_store_n(&audioMkvPronto,1,__ATOMIC_RELEASE);
+    audioesc_soltar(); ling_local_audio("pl");
+    audioAoCarregar=-1; modoLoad=0; partidas=0;
+    audioMkvOmitidas();
+    assert(nAudio==2 && nv_audio_mkv_recuperado(&faixaAudio[1]));
+    assert(partidas==1 && partidaOrdinal==1 && partidaContagem==2);
+    assert(!strcmp(partidaFaixa.codec,"dts") && !strcmp(partidaFaixa.language,"pol"));
+    assert(audioAtual==1);
+    ling_local_audio(""); audioesc_soltar(); dtsSessao=NULL;
+    puts("dvaudio_lg: MKV recovery reruns the language preference and selects omitted Polish DTS"); }
   for (int native = 0; native < 2; native++)
   for (int start = 0; start < 2; start++) { // Both start codecs, native and converted DTS.
     const Mkv m[] = {{"A_DTS", "eng", ""}, {"A_EAC3", "eng", ""}};
