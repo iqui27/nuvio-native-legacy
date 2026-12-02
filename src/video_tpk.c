@@ -2520,6 +2520,13 @@ static void retPronto(Uint32 agora) {
   if (hEscolher) hEscolher(5, 0);   // devolve o som
   retomando = 0; retCab = 0;
   cv.reabrindo = 0;                 // a capa sai: o quadro pausado e o ponto
+#ifdef NV_TPK40
+  // The foreground return deliberately starts muted for RetomarQuadroMs and
+  // pauses on the picture. Once that paused picture is accepted, the frame
+  // evidence exists even though the clock may no longer advance enough for
+  // nv_firstframe_step; otherwise seeks on the paused picture stayed held.
+  if (!retQuerTocar) firstFrame.arrived = 1;
+#endif
   if (!retQuerTocar) pausaPedida = 1;
   else {
     pausaPedida = 0;
