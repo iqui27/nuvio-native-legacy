@@ -80,9 +80,11 @@ int main(void) {
   make_frame(f, sizeof f, 0, 16, 2041);
   assert(!nv_dts_core_burst(f, 2041, out));
 
-  /* A little-endian odd core needs no physical pad byte in the input. */
+  /* A little-endian odd core without its physical pad byte is rejected rather
+   * than mispacked; with the pad present it copies through in wire order. */
   make_frame(f, sizeof f, 1, 16, 101);
-  assert(nv_dts_core_burst(f, 101, out) == 2048);
+  assert(!nv_dts_core_burst(f, 101, out));
+  assert(nv_dts_core_burst(f, 102, out) == 2048);
 
   puts("dts_iec61937 ok");
   return 0;
