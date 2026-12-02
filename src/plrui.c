@@ -31,11 +31,13 @@ void plrui_material_s(GfxRect r, float raioPx, int modal, float a, int semSombra
   if (ajustes_vidro()) {
     if (!semSombra) gfx_rect((GfxRect){ r.x - 20.0f, r.y - 6.0f, r.w + 40.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
              1.0f, 0, 0, 0.5f, 0, 0, 0, 0.36f * a);
-    gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+    if (layout_tv_ativo()) gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+    else gfx_vidro_material(r, raio, modal ? GFX_VIDRO_DENS_MODAL : GFX_VIDRO_DENS, a);
   } else {
     if (!semSombra) gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
                    0, 0, 0, 0.45f * a, r, raio * r.h, a);
-    gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+    if (layout_tv_ativo()) gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+    else gfx_cor(r, raio, 0.082f, 0.086f, 0.102f, a);
   }
 }
 
@@ -45,7 +47,8 @@ void plrui_cartao(GfxRect r, float raioPx, float a) {
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
   gfx_rect((GfxRect){ r.x - 20.0f, r.y - 6.0f, r.w + 40.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
            1.0f, 0, 0, 0.5f, 0, 0, 0, 0.36f * a);
-  gfx_material_tv(r, raio, GFX_MAT_ILHA, a);
+  if (layout_tv_ativo()) gfx_material_tv(r, raio, GFX_MAT_ILHA, a);
+  else gfx_vidro_material(r, raio, GFX_VIDRO_DENS, a);
 }
 
 void plrui_linha_foco(GfxRect r, float raioPx, float a) {
@@ -74,7 +77,9 @@ static void pilulaFoco(GfxRect r, float a, int video) {
 }
 
 void plrui_botao_repouso(GfxRect r, float a) {
-  gfx_material_tv(r, 0.5f, GFX_MAT_CONTROLE, a);
+  if (layout_tv_ativo()) { gfx_material_tv(r, 0.5f, GFX_MAT_CONTROLE, a); return; }
+  if (ajustes_vidro()) { gfx_vidro_painel(r, 0.5f, 0.55f, a); return; }
+  gfx_cor(r, 0.5f, 0.141f, 0.149f, 0.173f, a);
 }
 
 void plrui_botao_repouso_video(GfxRect r, float a) {
@@ -85,6 +90,13 @@ void plrui_botao_repouso_video(GfxRect r, float a) {
 void plrui_material_video(GfxRect r, float raioPx, float a) {
   float raio = raioDe(r, raioPx);
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
+  if (!layout_tv_ativo()) {
+    if (ajustes_vidro()) { plrui_material(r, raioPx, 0, a); return; }
+    gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
+                   0, 0, 0, 0.45f * a, r, raio * r.h, a);
+    gfx_cor(r, raio, 0.082f, 0.086f, 0.102f, (0.30f + 0.45f * ajustes_vidro_opacidade()) * a);
+    return;
+  }
   if (!ajustes_vidro())
     gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
                    0, 0, 0, 0.45f * a, r, raio * r.h, a);
@@ -95,7 +107,10 @@ void plrui_material_video(GfxRect r, float raioPx, float a) {
 }
 
 void plrui_disco_osd(GfxRect r, float a) {
-  gfx_material_tv(r, 0.5f, GFX_MAT_CONTROLE, a);
+  if (layout_tv_ativo()) { gfx_material_tv(r, 0.5f, GFX_MAT_CONTROLE, a); return; }
+  if (ajustes_vidro()) { gfx_vidro_material(r, 0.5f, 0.52f, a); return; }
+  gfx_cor(r, 0.5f, 0.082f, 0.086f, 0.102f, (0.30f + 0.45f * ajustes_vidro_opacidade()) * a);
+  gfx_anel(r, 0.5f, 1.0f, 1.0f, 1.0f, 1.0f, 0.14f * a);
 }
 
 int plrui_tinta(void) { return ajustes_tinta_foco(); }

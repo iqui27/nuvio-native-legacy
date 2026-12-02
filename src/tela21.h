@@ -81,7 +81,9 @@ static inline void t21_ilha_solida(GfxRect r, float raioPx, float a) {
   float raio = raioPx / r.h;
   gfx_sombra_sob((GfxRect){r.x - 16, r.y - 4, r.w + 32, r.h + 30},
                 1, 0, .5f, 0, 0, 0, .36f * a, r, raioPx, a);
-  gfx_material_tv(r, raio, GFX_MAT_ILHA, a);
+  gfx_cor(r, raio, .071f, .075f, .086f, .98f * a);
+  gfx_luz_canto(r, raio, r.w * .22f, -r.h * .40f, fmaxf(r.w, r.h) * .62f,
+                1, 1, 1, .04f * a);
 }
 
 static inline void t21_ilha(GfxRect r, float raioPx, float a) {

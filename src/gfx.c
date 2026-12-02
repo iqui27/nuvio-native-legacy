@@ -4895,7 +4895,7 @@ int gfx_foco_placa(GfxRect r, float raio, float foco, float a) {
     float pg = 0.075f * (1.0f - mixA) + cg * mixA;
     float pb = 0.086f * (1.0f - mixA) + cb * mixA;
     gfx_cor(r, raio, pr, pg, pb, (ajustes_vidro() ? 0.78f : 1.0f) * f * a);
-    if (ajustes_vidro() && ajustes_vidro_contorno()) gfx_anel(r, raio, 1.0f, cr, cg, cb, 0.85f * f * a);
+    if (ajustes_vidro() && ajustes_vidro_contorno()) gfx_anel(r, raio, 1.0f, cr, cg, cb, f * a);
     return 1;
   }
   if (!ajustes_vidro()) {
