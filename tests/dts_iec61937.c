@@ -18,11 +18,11 @@ static void make_frame(unsigned char *f, size_t size, int le, unsigned blocks, s
   for (int i = 0; i < 6; i++) f[4 + (le ? (i ^ 1) : i)] = h[i];
 }
 
-static void assert_pre(const unsigned char *out, unsigned pc, size_t padded) {
+static void assert_pre(const unsigned char *out, unsigned pc, size_t core) {
   assert(out[0] == 0x72 && out[1] == 0xf8 && out[2] == 0x1f && out[3] == 0x4e);
   assert(out[4] == pc && out[5] == 0);
-  assert(out[6] == (unsigned char)(padded * 8));
-  assert(out[7] == (unsigned char)(padded * 8 >> 8));
+  assert(out[6] == (unsigned char)(core * 8));
+  assert(out[7] == (unsigned char)(core * 8 >> 8));
 }
 
 int main(void) {
@@ -43,14 +43,14 @@ int main(void) {
   make_frame(f, sizeof f, 0, 16, 101);
   n = nv_dts_core_burst(f, 101, out);
   assert(n == 2048);
-  assert_pre(out, 0x0b, 102);
+  assert_pre(out, 0x0b, 101);
 
   /* Little-endian input is copied in wire order, including one real pad byte. */
   make_frame(f, sizeof f, 1, 16, 101);
   f[10] = 0x56; f[11] = 0x78; f[101] = 0;
   n = nv_dts_core_burst(f, 102, out);
   assert(n == 2048);
-  assert_pre(out, 0x0b, 102);
+  assert_pre(out, 0x0b, 101);
   assert(out[8] == 0xfe && out[9] == 0x7f && out[10] == 0x01 && out[11] == 0x80);
   assert(out[18] == 0x56 && out[19] == 0x78);
 
@@ -80,9 +80,9 @@ int main(void) {
   make_frame(f, sizeof f, 0, 16, 2041);
   assert(!nv_dts_core_burst(f, 2041, out));
 
-  /* A little-endian odd core needs the physical pad byte in the input. */
+  /* A little-endian odd core needs no physical pad byte in the input. */
   make_frame(f, sizeof f, 1, 16, 101);
-  assert(!nv_dts_core_burst(f, 101, out));
+  assert(nv_dts_core_burst(f, 101, out) == 2048);
 
   puts("dts_iec61937 ok");
   return 0;
