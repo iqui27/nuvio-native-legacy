@@ -1838,7 +1838,7 @@ int main(int argc, char **argv) {
   NV_ETAPA("GL MakeCurrent");
   if (SDL_GL_GetCurrentContext() != ctx) SDL_GL_MakeCurrent(win, ctx);
 #endif
-  gpun_iniciar(dw, dh);
+  gpun_iniciar_alvo(dw, dh, ajustes_720p(), !ajustes_720p() && ajustes_1080p() && dw > (int)NV_TELA_W);
   { const char *gr = (const char *)glGetString(GL_RENDERER);
     if (ptv_gpu_utgard(gr)) ajustes_trailer_hero_vetar(gr); }
   gputempo_iniciar();   // GPU clock per frame: Android diagnostic, opt-in (gputempo.h)

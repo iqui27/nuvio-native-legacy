@@ -77,7 +77,7 @@ static void aplicarEscada(void) {
 static void reiniciarMedida(void) {
   decidido = bloqueado = 0;
   relatoCena = relatosLentos = relatosRapidos = relatosValidos = 0;
-  degrau = foscoVetado = vidroVetado = vidroArranques = recuperacaoEspera = 0;
+  degrau = foscoVetado = vetoArranques = vidroVetado = vidroArranques = recuperacaoEspera = 0;
   recuperacaoBase = 100;
   relatoTentativa = -1;
   efeitos = semGanho = 0; testePasso = 0;
@@ -95,6 +95,12 @@ static void reiniciarMedida(void) {
 static unsigned long djb2(const char *s, unsigned long h) {
   while (s && *s) h = h * 33u + (unsigned char)*s++;
   return h;
+}
+static int alvoAltura(void) { return forca720 ? 720 : alvo1080 ? (int)NV_TELA_H : telaH; }
+static void atualizarChave(void) {
+  chave = djb2(tizen, djb2(modelo, djb2(versaoGl, djb2(renderer, 5381))));
+  // Native 4K keeps its own key (4x the pixels); 1080p/720p also match alvoH.
+  if (telaW > (int)NV_TELA_W && !forca720 && !alvo1080) chave = djb2("4k", chave);
 }
 
 static const char *glTxt(GLenum e) {
@@ -166,15 +172,15 @@ static void logExtensoes(const char *ext) {
 
 static void gravar(void) {
   char buf[1024];
-  int alvoH = forca720 ? 720 : alvo1080 ? (int)NV_TELA_H : telaH;
+  int alvoH = alvoAltura();
   // Manual effects skip the ladder, but clearing the frost mark must still stick.
   if (!adaptativo && !prefFixa) return;
   snprintf(buf, sizeof buf, "versao=1\nchave=%lx\nnivel=%d\ngpu=%s\ngl=%s\nmodelo=%s\ntizen=%s\n"
            "avaliacao=1\nbloqueado=%d\nfps0=%.3f\nfps1=%.3f\nfps2=%.3f\nfoscoVetado=%d\nvetoArranques=%d\n"
-           "vidroVetado=%d\nvidroArranques=%d\nsemGanho=%u\nalvoH=%d\n",
+           "vidroVetado=%d\nvidroArranques=%d\nalvoH=%d\n",
            chave, nivel, renderer, versaoGl, modelo, tizen,
            bloqueado, fpsNivel[0], fpsNivel[1], fpsNivel[2], foscoVetado, vetoArranques,
-           vidroVetado, vidroArranques, semGanho, alvoH);
+           vidroVetado, vidroArranques, alvoH);
   if (!dados_gravar(GPUN_ARQ, buf)) printf("[gpu-nivel] nao gravou %s\n", GPUN_ARQ);
 }
 
@@ -182,7 +188,6 @@ static void gravar(void) {
 static void ler(void) {
   char *t = dados_ler(GPUN_ARQ);
   unsigned long c = 0;
-  unsigned sg = 0;
   int v = 0, n = -1, veto = 0, arranques = 0, vVeto = 0, vArr = 0, ah = 0;
   const char *p;
   if (!t) { printf("[gpu-nivel] sem %s: comeca do 0\n", GPUN_ARQ); return; }
@@ -193,7 +198,6 @@ static void ler(void) {
   if ((p = strstr(t, "vetoArranques=")) != NULL) arranques = atoi(p + 14);
   if ((p = strstr(t, "vidroVetado=")) != NULL) vVeto = atoi(p + 12) == 1;
   if ((p = strstr(t, "vidroArranques=")) != NULL) vArr = atoi(p + 15);
-  if ((p = strstr(t, "semGanho=")) != NULL) sg = (unsigned)strtoul(p + 9, NULL, 10);
   if ((p = strstr(t, "alvoH=")) != NULL) ah = atoi(p + 6);
   free(t);
   if (v != 1 || n < 0 || n > 3) { printf("[gpu-nivel] %s invalido: comeca do 0\n", GPUN_ARQ); return; }
@@ -203,14 +207,14 @@ static void ler(void) {
     return;
   }
   {
-    int curH = forca720 ? 720 : alvo1080 ? (int)NV_TELA_H : telaH;
-    if (ah > 0 && ah != curH) { veto = arranques = vVeto = vArr = 0; sg = 0; }
+    int curH = alvoAltura();
+    if (ah > 0 && ah != curH) veto = arranques = vVeto = vArr = 0;
   }
-  // Reprobe recoverable effects from full quality on every launch. Only the
-  // frost/glass vetoes are hardware evidence worth retaining across sessions.
+  // Keep failed-trial bits boot-scoped; only hardware vetoes and their expiry
+  // counters persist across sessions.
   foscoVetado = veto; vetoArranques = arranques;
   vidroVetado = vVeto; vidroArranques = vArr;
-  semGanho = sg;
+  semGanho = 0;
   nivel = degrau = 0;
 }
 #endif
@@ -296,7 +300,9 @@ static GLenum alvoCriar(GLuint *fbo, GLuint *tex, int w, int h) {
   return st;
 }
 
-void gpun_iniciar(int w, int h) {
+void gpun_iniciar(int w, int h) { gpun_iniciar_alvo(w, h, 0, 0); }
+
+void gpun_iniciar_alvo(int w, int h, int forcar720, int alvo1080Inicial) {
   const char *ext = "";
   GLint db = 0, sb = 0;
   reiniciarMedida();
@@ -305,9 +311,11 @@ void gpun_iniciar(int w, int h) {
   alvoApagar(&intFbo, &intTex);
   alvoApagar(&rcasFbo, &rcasTex);
   rcasFalhou = 0;
-  intW = intH = intFalhou = intLigado = alvo1080 = forca720 = ampliarApp = 0;
+  intW = intH = intFalhou = intLigado = ampliarApp = 0;
   telaW = w > 0 ? w : 1920;
   telaH = h > 0 ? h : 1080;
+  forca720 = forcar720 ? 1 : 0;
+  alvo1080 = !forca720 && alvo1080Inicial && telaW > (int)NV_TELA_W ? 1 : 0;
 #ifdef NV_ANDROID
   // #266: marca onde a Shield trava dentro de "rede_preparar" (as consultas GL
   // logo apos o primeiro SwapWindow sao a outra suspeita).
@@ -374,11 +382,7 @@ void gpun_iniciar(int w, int h) {
 #ifdef NV_TPK
   ptv_definir_gpu_utgard(ptv_gpu_utgard(renderer));   // #286: mip na CPU e heroi de 960
 #endif
-  chave = djb2(tizen, djb2(modelo, djb2(versaoGl, djb2(renderer, 5381))));
-  // The level learned on a 4K surface says nothing about 1080p (4x the pixels):
-  // a separate key, so a 4K session that dropped effects does not carry them
-  // to the 1080p one. 1080p keeps the old key (no re-measure after updating).
-  if (telaW > (int)NV_TELA_W) chave = djb2("4k", chave);
+  atualizarChave();
 
 #if defined(NV_TPK_NIVEL_FORCADO)
   nivel = NV_TPK_NIVEL_FORCADO;
@@ -399,12 +403,10 @@ void gpun_iniciar(int w, int h) {
   if (foscoVetado || vidroVetado) {
     if (foscoVetado && ++vetoArranques >= GPUN_VETO_ARRANQUES) {
       foscoVetado = vetoArranques = 0;
-      semGanho &= ~2u;
       printf("[gpu-escada] frost veto expired, measuring again\n");
     }
     if (vidroVetado && ++vidroArranques >= GPUN_VETO_ARRANQUES) {
       vidroVetado = vidroArranques = 0;
-      semGanho &= ~8u;
       printf("[gpu-escada] glass veto expired, measuring again\n");
     }
     gravar();
@@ -427,8 +429,19 @@ void gpun_iniciar(int w, int h) {
 // a partir do que esta gravado (ou do 0). Build com NV_TPK_NIVEL_FORCADO
 // ignora: o canario de teste manda.
 void gpun_forcar_720(void) {
+  if (forca720) return;
   forca720 = 1;
+  alvo1080 = 0;
   printf("[gpu-nivel] ajuste: interface 720p, efeitos independentes\n");
+  atualizarChave();
+#if (defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_GPUN_TESTE)) && !defined(NV_TPK_NIVEL_FORCADO)
+  if (!prefFixa) {
+    reiniciarMedida();
+    adaptativo = 1; origem = "adaptativo"; nivel = 0;
+    ler();
+    aplicar(nivel, "adaptive 720p");
+  }
+#endif
 }
 
 void gpun_preferencia(int p) {
@@ -465,7 +478,7 @@ void gpun_alvo_1080(void) {
   // The level measured at 4K was paid for 4x the pixels: measure again at
   // 1080p, from what this GPU saved for 1080p (the old key), unless the person
   // fixed "Efeitos visuais".
-  chave = djb2(tizen, djb2(modelo, djb2(versaoGl, djb2(renderer, 5381))));
+  atualizarChave();
 #if (defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_GPUN_TESTE)) && !defined(NV_TPK_NIVEL_FORCADO)
   if (!prefFixa) {
     reiniciarMedida();
@@ -747,7 +760,6 @@ void gpun_relatar(double fps, double pior, double periodo, int cena, int cheia) 
     if (!ganho) {
       efeitos &= ~(1u << (passo - 1)); semGanho |= 1u << (passo - 1);
       degrau = testeAntes; aplicarEscada();
-      if (adaptativo) gravar();
     } else if (passo == 2) { foscoVetado = 1; vetoArranques = 0; gravar(); }
     else if (passo == 4) { vidroVetado = 1; vidroArranques = 0; gravar(); }
     printf("[gpu-escada] step %d -> %d fps %.1f/%.1f, %s, %s\n",

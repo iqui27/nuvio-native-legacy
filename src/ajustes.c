@@ -3007,6 +3007,7 @@ static int gravar(void);
 static int dePerfil(int i);
 static int perfilGravarVetor(int perfil, const int *v);
 static int perfilLerVetor(int perfil, int *v, char *tem);
+static void perfilMigrarContorno21(int perfil);
 static int limita(int op, int v);
 // 2.1: sessao de edicao dos ajustes de OUTRO perfil (ver ajustes_edicao_iniciar).
 static int edPerfil;
@@ -6845,16 +6846,8 @@ void ajustes_dir(const char *dir) {
         valor[AJ_VIDRO_CONTORNO] = 1;
         printf("[ajustes] contorno do vidro -> Desligado (migracao unica da 2.1)\n");
       }
-      for (int p = 1; p <= CONTA_PERFIL_MAX; p++) {
-        int pv[AJ_N];
-        char ptem[AJ_N];
-        memcpy(pv, valorPadrao, sizeof pv);
-        if (!perfilLerVetor(p, pv, ptem)) continue;
-        if (!ptem[AJ_VIDRO_CONTORNO] || pv[AJ_VIDRO_CONTORNO] != 1) {
-          pv[AJ_VIDRO_CONTORNO] = 1;
-          perfilGravarVetor(p, pv);
-        }
-      }
+      for (int p = 1; p <= CONTA_PERFIL_MAX; p++)
+        perfilMigrarContorno21(p);
       dados_gravar("contorno-21.txt", "1\n");
       if (mudou) gravar();
     } }
@@ -8083,6 +8076,57 @@ static int perfilGravarVetor(int perfil, const int *v) {
   }
   nomePerfil(nome, sizeof nome, perfil);
   return dados_gravar(nome, buf);
+}
+
+// Rewrite only an existing vidroContornoLocal != 1 line in old profile files;
+// leave absent keys unpopulated so TV choices keep taking precedence.
+static void perfilMigrarContorno21(int perfil) {
+  char nome[32], *t;
+  if (perfil <= 0) return;
+  nomePerfil(nome, sizeof nome, perfil);
+  t = dados_ler(nome);
+  if (!t) return;
+  size_t len = strlen(t), cap = len + 64, p = 0;
+  char *out = malloc(cap);
+  if (!out) { free(t); return; }
+  int alterou = 0;
+  for (const char *l = t; l && *l; ) {
+    const char *fim = strchr(l, '\n');
+    size_t nlin = fim ? (size_t)(fim - l) + 1 : strlen(l);
+    char linha[128], chave[64];
+    int x = -1;
+    size_t cp = nlin < sizeof linha - 1 ? nlin : sizeof linha - 1;
+    memcpy(linha, l, cp);
+    linha[cp] = 0;
+    if (sscanf(linha, "%63s %d", chave, &x) == 2 &&
+        !strcmp(chave, CHAVE[AJ_VIDRO_CONTORNO]) && x != 1) {
+      const char *sub = fim ? "vidroContornoLocal 1\n" : "vidroContornoLocal 1";
+      size_t slen = strlen(sub);
+      if (p + slen + 1 > cap) {
+        size_t ncap = p + slen + 64;
+        char *grown = realloc(out, ncap);
+        if (!grown) { free(out); free(t); return; }
+        out = grown; cap = ncap;
+      }
+      memcpy(out + p, sub, slen);
+      p += slen;
+      alterou = 1;
+    } else {
+      if (p + nlin + 1 > cap) {
+        size_t ncap = p + nlin + 64;
+        char *grown = realloc(out, ncap);
+        if (!grown) { free(out); free(t); return; }
+        out = grown; cap = ncap;
+      }
+      memcpy(out + p, l, nlin);
+      p += nlin;
+    }
+    l = fim ? fim + 1 : NULL;
+  }
+  out[p] = 0;
+  if (alterou) dados_gravar(nome, out);
+  free(out);
+  free(t);
 }
 
 // Le a copia do perfil: tem[i] = 1 para cada chave dePerfil presente e v[i] o

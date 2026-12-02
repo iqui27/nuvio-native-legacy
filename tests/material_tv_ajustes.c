@@ -56,7 +56,8 @@ int main(void) {
   {
     FILE *f = fopen(p, "w");
     assert(f);
-    fprintf(f, "idioma 0\nperformanceAutoVersaoLocal 1\nvidroLocal 0\nvidroContornoLocal 0\n");
+    fprintf(f, "idioma 0\nperformanceAutoVersaoLocal 1\nvidroLocal 0\nvidroContornoLocal 0\n"
+               "homeLayoutLocal 2\nheroSectionEnabled 1\n");
     fclose(f);
     f = fopen(p2, "w");
     assert(f);
@@ -66,15 +67,21 @@ int main(void) {
   ajustes_dir(dir);
   assert(ajustes_vidro() == 1);
   assert(valor[AJ_VIDRO_CONTORNO] == 1 && !ajustes_vidro_contorno());
+  assert(valor[AJ_HOME_LAYOUT] == 2 && valor[AJ_HERO] == 1);
   {
     char *m = dados_ler("contorno-21.txt");
     assert(m != NULL);
     free(m);
+    char *raw = dados_ler("ajustes-p2.txt");
+    assert(raw && strstr(raw, "vidroContornoLocal 1") && !strstr(raw, "homeLayoutLocal") && !strstr(raw, "heroSectionEnabled"));
+    free(raw);
     int pv[AJ_N];
     char ptem[AJ_N];
     memcpy(pv, valorPadrao, sizeof pv);
     assert(perfilLerVetor(2, pv, ptem) == 1);
-    assert(pv[AJ_VIDRO_CONTORNO] == 1);
+    assert(!ptem[AJ_HOME_LAYOUT] && !ptem[AJ_HERO]);
+    ajustes_perfil_restaurar(2);
+    assert(valor[AJ_HOME_LAYOUT] == 2 && valor[AJ_HERO] == 1 && valor[AJ_VIDRO_CONTORNO] == 1);
   }
   // Subsequent explicit enable after migration survives restart.
   assert(definirValorDireto(AJ_VIDRO_CONTORNO, 0) && gravar());

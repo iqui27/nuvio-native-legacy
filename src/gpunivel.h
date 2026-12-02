@@ -39,6 +39,9 @@
 // decide o nivel inicial e marca a GPU fraca no perfil (perfiltv.h).
 // `w`,`h` = drawable da janela.
 void gpun_iniciar(int w, int h);
+// Initialize with the startup target resolution already applied so persisted
+// vetoes load and age against the real render height (e.g. 720p on a 2160p panel).
+void gpun_iniciar_alvo(int w, int h, int forcar720, int alvo1080Inicial);
 // Query with the current GL context; Mali-4xx/no fragment highp use bilinear.
 int gpun_upscale_suportado(void);
 // Output choice, independent of drawable size and internal resolution/effects.
