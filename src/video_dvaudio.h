@@ -7,14 +7,21 @@
 
 #include <string.h>
 #include <ctype.h>
+#include <strings.h>
 
+// DTS em qualquer grafia/normalizacao que os probes devolvem: CodecID MKV
+// canonico (A_DTS*), rotulo generico da TV/engine (dts, DTS-HD MA) ou MIME.
+static inline int nv_dvaudio_dts_codec(const char *c) {
+  return c && (!strncasecmp(c, "A_DTS", 5) || !strncasecmp(c, "dts", 3) ||
+               !strncasecmp(c, "audio/vnd.dts", 13));
+}
 // 0 = o caminho nao alimenta; 1..3 = alimenta (3 = E-AC-3, melhor).
 // dtsAlimenta = 0: o DTS nao pode alimentar esta decisao (linha Off, ou DTS nativo
 // vencendo o DV sem o passthrough integral); o caminho nao o converte.
 static inline int nv_dvaudio_nota_codec(const char *c, int dtsAlimenta) {
   if (!strcmp(c, "A_EAC3")) return 3;
   if (!strcmp(c, "A_AC3")) return 2;
-  if (dtsAlimenta && !strncmp(c, "A_DTS", 5)) return 1;
+  if (dtsAlimenta && nv_dvaudio_dts_codec(c)) return 1;
   return 0;
 }
 

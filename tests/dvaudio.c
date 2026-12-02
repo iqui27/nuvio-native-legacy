@@ -47,6 +47,8 @@ int main(void) {
   // DTS nativo vencendo o DV (dts = 0): DTS nem alimenta nem substitui;
   // AC-3/E-AC-3 do mesmo idioma ainda preservam o DV.
   assert(!nv_dvaudio_alimentavel("A_DTS", 0) && nv_dvaudio_alimentavel("A_DTS", 1));
+  assert(nv_dvaudio_alimentavel("dts", 1) && nv_dvaudio_alimentavel("DTS-HD MA", 1) &&
+         !nv_dvaudio_alimentavel("dts", 0));
   assert(nv_dvaudio_alimentavel("A_EAC3", 0));
   { char c[3][16] = {"A_DTS", "A_DTS", "A_AC3"}; char i[3][8] = {"en", "en", "en"};
     char r[3][48] = {"DTS-HD MA", "DTS core", "DD 5.1"};

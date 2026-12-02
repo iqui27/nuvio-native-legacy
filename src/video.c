@@ -4025,7 +4025,7 @@ static int dvDtsNativoVence(void) {
   int temDts = 0;
   if (audioext_pedido(urlAtual)) return 0;   // trilha externa: o DTS interno nao toca
   for (int i = 0; i < dvAudios; i++)
-    if (!strncmp(dvAudioCodec[i], "A_DTS", 5)) { temDts = 1; break; }
+    if (nv_dvaudio_dts_codec(dvAudioCodec[i])) { temDts = 1; break; }
   if (!temDts) return 0;
   return nv_dts_dv_nativo_estado(__atomic_load_n(&edidDts, __ATOMIC_ACQUIRE),
                                  ajustes_dts_original(), SDL_GetTicks(),
