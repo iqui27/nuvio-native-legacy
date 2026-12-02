@@ -117,17 +117,44 @@ static int checkFocusRim(const char *dir) {
     return 1;
   }
   for (size_t i = 0; i < sizeof darkThemes / sizeof *darkThemes; i++) {
-    unsigned char fill[4], rim[4];
-    setGlassStateEx(dir, 1, 1, 1, darkThemes[i], 1);
-    if (!ajustes_vidro() || !ajustes_vidro_contorno() || !ajustes_foco_acento()) {
-      fprintf(stderr, "FAIL focus rim setup theme=%d glass/outline/accent inactive\n", darkThemes[i]);
+    unsigned char offFill[4], offEdge[4], fill[4], rim[4];
+    setGlassStateEx(dir, 1, 1, 1, darkThemes[i], 0);
+    if (!ajustes_vidro() || ajustes_vidro_contorno() || !ajustes_foco_acento()) {
+      fprintf(stderr, "FAIL focus rim setup theme=%d glass/outline-off/accent inactive\n", darkThemes[i]);
       return 1;
     }
     gfx_novo_quadro();
     glClearColor(0.08f, 0.085f, 0.10f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     if (!gfx_foco_placa(focus, 0.5f, 1.0f, 1.0f)) {
-      fprintf(stderr, "FAIL TV focus plate missing for theme=%d\n", darkThemes[i]);
+      fprintf(stderr, "FAIL TV focus plate missing with outline off for theme=%d\n", darkThemes[i]);
+      return 1;
+    }
+    readPixel(430, 345, offFill);
+    readPixel(400, 345, offEdge);
+    int edgeDelta = 0;
+    for (int c = 0; c < 3; c++) {
+      int delta = abs((int)offEdge[c] - (int)offFill[c]);
+      if (delta > edgeDelta) edgeDelta = delta;
+    }
+    printf("TV focus theme=%d outline=off edge=%d,%d,%d fill=%d,%d,%d delta=%d\n",
+           darkThemes[i], offEdge[0], offEdge[1], offEdge[2], offFill[0], offFill[1], offFill[2], edgeDelta);
+    if (edgeDelta > 8) {
+      fprintf(stderr, "FAIL TV focus outline off drew an accent rim theme=%d delta=%d\n",
+              darkThemes[i], edgeDelta);
+      return 1;
+    }
+
+    setGlassStateEx(dir, 1, 1, 1, darkThemes[i], 1);
+    if (!ajustes_vidro() || !ajustes_vidro_contorno() || !ajustes_foco_acento()) {
+      fprintf(stderr, "FAIL focus rim setup theme=%d glass/outline-on/accent inactive\n", darkThemes[i]);
+      return 1;
+    }
+    gfx_novo_quadro();
+    glClearColor(0.08f, 0.085f, 0.10f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (!gfx_foco_placa(focus, 0.5f, 1.0f, 1.0f)) {
+      fprintf(stderr, "FAIL TV focus plate missing with outline on for theme=%d\n", darkThemes[i]);
       return 1;
     }
     readPixel(430, 345, fill);
@@ -140,6 +167,7 @@ static int checkFocusRim(const char *dir) {
       return 1;
     }
   }
+  puts("PASS TV focus contour OFF renders no accent rim on every fixed deep accent theme");
   puts("PASS TV focus rim meets 3:1 on every fixed deep accent theme");
   return 0;
 }
