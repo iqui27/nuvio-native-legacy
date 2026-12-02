@@ -126,6 +126,22 @@ int  farolgostoui_llm_definir(int ligado);
 #pragma weak celular_url
 #pragma weak celular_pegar
 #endif
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern int dvr_smb_info(char *host, size_t nhost, char *share, size_t nshare,
+                        char *user, size_t nuser, int *temPass) __attribute__((weak_import));
+extern int dvr_smb_definir_campo(int campo, const char *val) __attribute__((weak_import));
+extern int dvr_smb_testar(char *msg, size_t n) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+extern int dvr_smb_info(char *host, size_t nhost, char *share, size_t nshare,
+                        char *user, size_t nuser, int *temPass) __attribute__((weak));
+extern int dvr_smb_definir_campo(int campo, const char *val) __attribute__((weak));
+extern int dvr_smb_testar(char *msg, size_t n) __attribute__((weak));
+#else
+int dvr_smb_info(char *host, size_t nhost, char *share, size_t nshare,
+                 char *user, size_t nuser, int *temPass);
+int dvr_smb_definir_campo(int campo, const char *val);
+int dvr_smb_testar(char *msg, size_t n);
+#endif
 #include "diarionuvem.h"
 #include "simkl.h"
 #include "trakt.h"
@@ -971,6 +987,31 @@ typedef enum {
   // ajudante na rede (ligado de fabrica; so age com o P2P ligado e sem endereco).
   // AJUDAR: este aparelho abre uma porta na rede local (DESLIGADO de fabrica).
   AJ_CASA_USAR, AJ_CASA_AJUDAR,
+  // Onda 2 / TV Pro (bloco-07), append-only (sem /* */ no enum para o ajustes_secoes.py).
+  AJ_GUIA_NOMES_LIMPOS,
+  AJ_GUIA_TRANSPARENTE,
+  AJ_TELA_INICIAL,
+  AJ_PERFIL_LIVETV,
+  AJ_ESPORTES_SEM_SPOILER,
+  AJ_ESPORTES_AUTOSINTONIA,
+  AJ_AUDIO_PASSTHROUGH,
+  AJ_BITSTREAM_TRUEHD,
+  AJ_BITSTREAM_DTSHD,
+  AJ_BITSTREAM_EAC3,
+  AJ_COR_PLAYER_VERMELHA,
+  AJ_COR_PLAYER_VERDE,
+  AJ_COR_PLAYER_AMARELA,
+  AJ_COR_PLAYER_AZUL,
+  AJ_COR_GUIA_VERMELHA,
+  AJ_COR_GUIA_VERDE,
+  AJ_COR_GUIA_AMARELA,
+  AJ_COR_GUIA_AZUL,
+  AJ_DVR_SMB_ATIVO,
+  AJ_DVR_SMB_HOST,
+  AJ_DVR_SMB_SHARE,
+  AJ_DVR_SMB_USER,
+  AJ_DVR_SMB_PASS,
+  AJ_DVR_SMB_TESTAR,
   AJ_LEG1_FUNDO_OPAC, AJ_LEG1_ESPACO,
   AJ_SENSE_SEGURAR_ILHA,
   AJ_SENSE_BYOK_PROVEDOR,
@@ -1048,7 +1089,7 @@ static const char *V_SEGURAR_ILHA[] = { FT_AJ_SENSE_SEGURAR_SENSE, FT_AJ_SENSE_S
 static const char *V_BYOK_PROV[] = { FT_SENSE_BYOK_SERVIDOR, FT_SENSE_BYOK_GEMINI, FT_SENSE_BYOK_OPENAI, FT_SENSE_BYOK_CLAUDE, FT_SENSE_BYOK_GROQ };
 static const char *V_SOURCE_BADGE_POSITION[] = { "No topo", "Embaixo" };
 static const char *V_GUIA_INICIO[] = { "Ao destacar", "Ao selecionar" };
-static const char *V_GUIA_DIAS[] = { "Um dia", "Três dias", "Sete dias" };
+static const char *V_GUIA_DIAS[] = { "Um dia", "Três dias", "7 dias" };
 // Chapters in the player, per kind of title: the value IS the set (bit 1
 // movies, 2 shows, 4 anime; 0 off). The row shows the translated names
 // (textoValor) and OK opens a check sheet (capFolha), owner 25/11.
@@ -1195,6 +1236,15 @@ static const char *V_LEG2_BORDA[] = { "Igual à principal", "Nenhuma", "Contorno
 static const char *V_SAIDA_PLAYER[] = { "Voltar para a home (minimizar na ilha)",
                                         "Voltar para a página do título" };
 static const char *V_LIVETV_MODO[] = { "A (padrão)", "B (sem seleção de faixa)", "C (payload de live)" };
+static const char *V_TELA_INICIAL[] = { "Home", "Guia ao vivo" };
+static const char *V_COR_PLAYER[] = {
+  "Desligada", "Estatísticas ao vivo", "Proporção de tela",
+  "Mini guia de canais", "Faixas de áudio e legenda", "Central de controle"
+};
+static const char *V_COR_GUIA[] = {
+  "Desligada", "Favoritar canal", "Aba Esportes",
+  "Multiview", "Recarregar guia", "Diagnóstico da Live TV"
+};
 // Troca do destaque: 0 = a arte nova entra colada na velha, de lado; 1 = o
 // esvanecimento de antes.
 static const char *V_HERO_TRANSICAO[] = { "Deslizar", "Esmaecer" };
@@ -2276,6 +2326,30 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Sessão pelo celular"),
   ESC("Usar um ajudante Nuvio da rede", V_LIGA, 2),    // local: casaUsarLocal
   ESC("Ajudar outras TVs da rede", V_LIGA, 2),         // local: casaAjudarLocal
+  ESC("Limpar prefixos dos canais", V_LIGA, 2),       // local: guiaNomesLimposLocal
+  ESC("Guia transparente sobre o vídeo", V_LIGA, 2),  // local: guiaTransparenteLocal
+  ESC("Tela inicial ao abrir", V_TELA_INICIAL, 2),    // local: telaInicialLocal
+  ESC("TV ao vivo neste perfil", V_LIGA, 2),          // local: perfilLiveTvLocal
+  ESC("Modo sem spoilers nos esportes", V_LIGA, 2),   // local: esportesSemSpoilerLocal
+  ESC("Sintonia automática no jogo", V_LIGA, 2),      // local: esportesAutosintoniaLocal
+  ESC("Passthrough HDMI de áudio", V_LIGA, 2),        // local: audioPassthroughLocal
+  ESC("Bitstream Dolby TrueHD", V_LIGA, 2),           // local: bitstreamTruehdLocal
+  ESC("Bitstream DTS-HD", V_LIGA, 2),                 // local: bitstreamDtshdLocal
+  ESC("Bitstream E-AC-3 (DD+)", V_LIGA, 2),           // local: bitstreamEac3Local
+  ESC("Tecla Vermelha no player", V_COR_PLAYER, 6),   // local: corPlayerVermelhaLocal
+  ESC("Tecla Verde no player", V_COR_PLAYER, 6),      // local: corPlayerVerdeLocal
+  ESC("Tecla Amarela no player", V_COR_PLAYER, 6),    // local: corPlayerAmarelaLocal
+  ESC("Tecla Azul no player", V_COR_PLAYER, 6),       // local: corPlayerAzulLocal
+  ESC("Tecla Vermelha no guia", V_COR_GUIA, 6),       // local: corGuiaVermelhaLocal
+  ESC("Tecla Verde no guia", V_COR_GUIA, 6),          // local: corGuiaVerdeLocal
+  ESC("Tecla Amarela no guia", V_COR_GUIA, 6),        // local: corGuiaAmarelaLocal
+  ESC("Tecla Azul no guia", V_COR_GUIA, 6),           // local: corGuiaAzulLocal
+  ESC("Espelhamento DVR em rede (SMB)", V_LIGA, 2),   // local: dvrSmbAtivoLocal
+  ACAO("Servidor SMB (host/IP)"),                     // local: dvrSmbHostLocal
+  ACAO("Compartilhamento SMB"),                       // local: dvrSmbShareLocal
+  ACAO("Usuário SMB"),                                // local: dvrSmbUserLocal
+  ACAO("Senha SMB"),                                  // local: dvrSmbCredLocal
+  ACAO("Testar conexão SMB"),                         // local: dvrSmbTestarLocal
   NUM("Opacidade do fundo", 0, 100, 5, "%"),           // player.txt: leg_fundo_opac
   NUM("Espaçamento", VIDEO_LEG_ESPACO_MIN, VIDEO_LEG_ESPACO_MAX, 1, " px"), // player.txt: leg_espaco
   ESC(FT_AJ_SENSE_SEGURAR, V_SEGURAR_ILHA, 2),         // local: senseSegurarIlhaLocal
@@ -2698,6 +2772,30 @@ static const char *CHAVE[] = {
   "-",
   "casaUsarLocal",
   "casaAjudarLocal",
+  "guiaNomesLimposLocal",
+  "guiaTransparenteLocal",
+  "telaInicialLocal",
+  "perfilLiveTvLocal",
+  "esportesSemSpoilerLocal",
+  "esportesAutosintoniaLocal",
+  "audioPassthroughLocal",
+  "bitstreamTruehdLocal",
+  "bitstreamDtshdLocal",
+  "bitstreamEac3Local",
+  "corPlayerVermelhaLocal",
+  "corPlayerVerdeLocal",
+  "corPlayerAmarelaLocal",
+  "corPlayerAzulLocal",
+  "corGuiaVermelhaLocal",
+  "corGuiaVerdeLocal",
+  "corGuiaAmarelaLocal",
+  "corGuiaAzulLocal",
+  "dvrSmbAtivoLocal",
+  "dvrSmbHostLocal",
+  "dvrSmbShareLocal",
+  "dvrSmbUserLocal",
+  "dvrSmbCredLocal",
+  "dvrSmbTestarLocal",
   "-legenda1FundoOpacidade",
   "-legenda1Espaco",
   "senseSegurarIlhaLocal",
@@ -2858,6 +2956,88 @@ static void pstDefinir(int op, const char *texto);
 static void pstAtivar(int op);
 static void pstTesteRecolher(void);
 static const char *pstTexto(int op);
+static char dvrSmbTesteMsg[160];
+static int ajDvrSmbInfo(char *host, size_t nhost, char *share, size_t nshare,
+                        char *user, size_t nuser, int *temPass) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+  int (*fn)(char *, size_t, char *, size_t, char *, size_t, int *) = dvr_smb_info;
+  return fn ? fn(host, nhost, share, nshare, user, nuser, temPass) : 0;
+#else
+  return dvr_smb_info(host, nhost, share, nshare, user, nuser, temPass);
+#endif
+}
+static int ajDvrSmbDefinirCampo(int campo, const char *val) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+  int (*fn)(int, const char *) = dvr_smb_definir_campo;
+  return fn ? fn(campo, val) : 0;
+#else
+  return dvr_smb_definir_campo(campo, val);
+#endif
+}
+static int ajDvrSmbTestar(char *msg, size_t n) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+  int (*fn)(char *, size_t) = dvr_smb_testar;
+  return fn ? fn(msg, n) : 0;
+#else
+  return dvr_smb_testar(msg, n);
+#endif
+}
+static int dvrSmbSuportado(void);
+static void uxNotificar(const char *s);
+static const char *dvrSmbTexto(int op) {
+  static char buf[160];
+  char host[160] = "", share[128] = "", user[96] = "";
+  int temPass = 0;
+  if (!dvrSmbSuportado())
+    return i18n(op == AJ_DVR_SMB_TESTAR ? "Indisponível" : "Não configurado");
+  ajDvrSmbInfo(host, sizeof host, share, sizeof share, user, sizeof user, &temPass);
+  if (op == AJ_DVR_SMB_HOST) {
+    snprintf(buf, sizeof buf, "%s", host[0] ? host : i18n("Não configurado"));
+    return buf;
+  }
+  if (op == AJ_DVR_SMB_SHARE) {
+    snprintf(buf, sizeof buf, "%s", share[0] ? share : i18n("Não configurado"));
+    return buf;
+  }
+  if (op == AJ_DVR_SMB_USER) {
+    snprintf(buf, sizeof buf, "%s", user[0] ? user : i18n("Convidado"));
+    return buf;
+  }
+  if (op == AJ_DVR_SMB_PASS)
+    return temPass ? "••••" : i18n("Não configurado");
+  return dvrSmbTesteMsg[0] ? dvrSmbTesteMsg : i18n("Testar");
+}
+static void dvrSmbAtivar(int op) {
+  static const char *DVR_ALFA_SMB =
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:-/_ ";
+  char host[160] = "", share[128] = "", user[96] = "";
+  int temPass = 0;
+  if (inativa(op)) return;
+  ajDvrSmbInfo(host, sizeof host, share, sizeof share, user, sizeof user, &temPass);
+  if (op == AJ_DVR_SMB_HOST) {
+    stCampo = op;
+    teclado_abrir_com("Servidor SMB (host/IP)", "Ex.: 192.168.1.10 ou nas.local", 120,
+                      DVR_ALFA_SMB, host[0] ? host : NULL);
+  } else if (op == AJ_DVR_SMB_SHARE) {
+    stCampo = op;
+    teclado_abrir_com("Compartilhamento SMB", "Ex.: Gravacoes/Nuvio", 120,
+                      DVR_ALFA_SMB, share[0] ? share : NULL);
+  } else if (op == AJ_DVR_SMB_USER) {
+    stCampo = op;
+    teclado_abrir_com("Usuário SMB", "Vazio usa acesso convidado.", 95,
+                      JF_ALFA_SENHA, user[0] ? user : NULL);
+  } else if (op == AJ_DVR_SMB_PASS) {
+    stCampo = op;
+    teclado_abrir_com("Senha SMB", "Vazio remove a senha salva.", 120,
+                      JF_ALFA_SENHA, NULL);
+    teclado_tipo(TECLADO_TIPO_SENHA);
+    teclado_mascarar(1);
+  } else if (op == AJ_DVR_SMB_TESTAR) {
+    if (!ajDvrSmbTestar(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg) && !dvrSmbTesteMsg[0])
+      snprintf(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg, "%s", i18n("Falha ao testar conexão SMB"));
+    uxNotificar(dvrSmbTesteMsg);
+  }
+}
 static void uxNotificar(const char *s);
 static int gravar(void);
 static int dePerfil(int i);
@@ -3014,8 +3194,13 @@ static int ajIptvLinhaVisivel(int op) {
   int tipo=ajIptvCampoTipo(op);
   if(tipo)return iptvForm.tipo==tipo && (!iptvForm.nova || op!=AJ_XTREAM_CONTA);
   if(op==AJ_LIVETV_AGRUPAR || op==AJ_GUIA_CATEGORIAS || op==AJ_EPG_MEMORIA || op==AJ_GUIA_ORDEM || op==AJ_IPTV_ORDEM || op==AJ_GUIA_FONTE || op==AJ_GUIA_RECARREGAR || op==AJ_EPG_PAIS ||
+     op==AJ_ABRIR_TOCANDO || op==AJ_GUIA_PREVIA_GRANDE || op==AJ_GUIA_PREVIA_DESTACAR || op==AJ_GUIA_PREVIA_SOM || op==AJ_GUIA_DIAS ||
+     op==AJ_GUIA_NOMES_LIMPOS || op==AJ_GUIA_TRANSPARENTE || op==AJ_TELA_INICIAL ||
+     op==AJ_ESPORTES_SEM_SPOILER || op==AJ_ESPORTES_AUTOSINTONIA ||
+     (op>=AJ_DVR_SMB_ATIVO && op<=AJ_DVR_SMB_TESTAR) ||
+     op==AJ_COR_GUIA_VERMELHA || op==AJ_COR_GUIA_VERDE || op==AJ_COR_GUIA_AMARELA || op==AJ_COR_GUIA_AZUL ||
      op==AJ_LIVETV_DIAG || op==AJ_LIVETV_RES || op==AJ_LIVETV_ESPERA ||
-     op==AJ_LIVETV_FORMATO || op==AJ_LIVETV_MODO || op==AJ_LIVETV_PROXY)
+     op==AJ_LIVETV_FORMATO || op==AJ_LIVETV_MODO || op==AJ_LIVETV_PROXY || op==AJ_TIMESHIFT_LOCAL)
     return !iptvForm.tipo;
   return 1;
 }
@@ -4022,6 +4207,7 @@ static int ajOpcaoDisponivel(int op) {
   if (op == AJ_TIMESHIFT_LOCAL) return 0;
 #endif
   if (op == AJ_SESSAO_SALA) return !edPerfil;
+  if (op == AJ_MENU_ESPORTES && !layout_modo_mobile() && !layout_desktop_ativo()) return 0;
   if ((op == AJ_PECA || op == AJ_PECA_PAREAR) && !pecatv_disponivel()) return 0;
   if (op == AJ_PECA_PAREAR && valor[AJ_PECA] != 0) return 0;
   if (op == AJ_ARTE_TOM) return valor[AJ_TEMA] == AJ_TEMA_DINAMICA;
@@ -4781,6 +4967,93 @@ int ajustes_guia_previa_destacar(void) { return valor[AJ_GUIA_PREVIA_DESTACAR] =
 void ajustes_definir_guia_previa_destacar(int l) { valor[AJ_GUIA_PREVIA_DESTACAR] = l ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); }
 int ajustes_guia_previa_sem_som(void) { return valor[AJ_GUIA_PREVIA_SOM] == 0; }
 void ajustes_definir_guia_previa_sem_som(int l) { valor[AJ_GUIA_PREVIA_SOM] = l ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); }
+
+static int dvrSmbSuportado(void) {
+#if defined(NV_WEBOS) || defined(NV_TPK) || defined(__EMSCRIPTEN__)
+  return 0;
+#else
+  return 1;
+#endif
+}
+static int bitCodecOp(int codec) {
+  static const int OPS[3] = { AJ_BITSTREAM_TRUEHD, AJ_BITSTREAM_DTSHD, AJ_BITSTREAM_EAC3 };
+  return (codec >= 0 && codec < 3) ? OPS[codec] : -1;
+}
+static int corTeclaOp(int contexto, int cor) {
+  static const int OPS[2][4] = {
+    { AJ_COR_PLAYER_VERMELHA, AJ_COR_PLAYER_VERDE, AJ_COR_PLAYER_AMARELA, AJ_COR_PLAYER_AZUL },
+    { AJ_COR_GUIA_VERMELHA,   AJ_COR_GUIA_VERDE,   AJ_COR_GUIA_AMARELA,   AJ_COR_GUIA_AZUL   }
+  };
+  return (contexto >= 0 && contexto <= 1 && cor >= 0 && cor <= 3) ? OPS[contexto][cor] : -1;
+}
+int ajustes_guia_nomes_limpos(void) { return lig(AJ_GUIA_NOMES_LIMPOS); }
+void ajustes_definir_guia_nomes_limpos(int v) { valor[AJ_GUIA_NOMES_LIMPOS] = v ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); }
+int ajustes_guia_transparente(void) { return lig(AJ_GUIA_TRANSPARENTE); }
+void ajustes_definir_guia_transparente(int v) { valor[AJ_GUIA_TRANSPARENTE] = v ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); }
+int ajustes_tela_inicial(void) { return valor[AJ_TELA_INICIAL] == 1 ? 1 : 0; }
+void ajustes_definir_tela_inicial(int v) { valor[AJ_TELA_INICIAL] = (v == 1) ? 1 : 0; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); }
+int ajustes_perfil_livetv(int perfil) {
+  int v[AJ_N];
+  char tem[AJ_N];
+  if (perfil <= 0 || perfil_infantil(perfil)) return 0;
+  if (perfil == perfis_ativo() && !edPerfil) return lig(AJ_PERFIL_LIVETV);
+  memcpy(v, valorPadrao, sizeof v);
+  memset(tem, 0, sizeof tem);
+  perfilLerVetor(perfil, v, tem);
+  return v[AJ_PERFIL_LIVETV] == 0;
+}
+void ajustes_definir_perfil_livetv(int perfil, int ativo) {
+  int v[AJ_N];
+  char tem[AJ_N];
+  if (perfil <= 0 || perfil_infantil(perfil)) return;
+  if (perfil == perfis_ativo() && !edPerfil) {
+    valor[AJ_PERFIL_LIVETV] = ativo ? 0 : 1;
+    AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+    return;
+  }
+  memcpy(v, valorPadrao, sizeof v);
+  memset(tem, 0, sizeof tem);
+  perfilLerVetor(perfil, v, tem);
+  v[AJ_PERFIL_LIVETV] = ativo ? 0 : 1;
+  perfilGravarVetor(perfil, v);
+}
+int ajustes_esportes_sem_spoiler(void) { return lig(AJ_ESPORTES_SEM_SPOILER); }
+void ajustes_definir_esportes_sem_spoiler(int v) { valor[AJ_ESPORTES_SEM_SPOILER] = v ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); }
+int ajustes_esportes_autosintonia(void) { return lig(AJ_ESPORTES_AUTOSINTONIA); }
+void ajustes_definir_esportes_autosintonia(int v) { valor[AJ_ESPORTES_AUTOSINTONIA] = v ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); }
+int ajustes_audio_passthrough(void) { return lig(AJ_AUDIO_PASSTHROUGH); }
+void ajustes_definir_audio_passthrough(int v) { valor[AJ_AUDIO_PASSTHROUGH] = v ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); }
+int ajustes_bitstream_codec(int codec) {
+  int op = bitCodecOp(codec);
+  if (op < 0 || !lig(AJ_AUDIO_PASSTHROUGH)) return 0;
+  return lig(op);
+}
+void ajustes_definir_bitstream_codec(int codec, int v) {
+  int op = bitCodecOp(codec);
+  if (op < 0) return;
+  valor[op] = v ? 0 : 1;
+  AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+}
+int ajustes_tecla_cor(int contexto, int cor) {
+  int op = corTeclaOp(contexto, cor);
+  if (op < 0) return 0;
+  int v = valor[op], n = nValores(op);
+  return (v >= 0 && v < n) ? v : 0;
+}
+void ajustes_definir_tecla_cor(int contexto, int cor, int acao) {
+  int op = corTeclaOp(contexto, cor);
+  if (op < 0) return;
+  int n = nValores(op);
+  if (acao < 0 || acao >= n) acao = 0;
+  valor[op] = acao;
+  AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+}
+int ajustes_dvr_smb_ativo(void) { return dvrSmbSuportado() && lig(AJ_DVR_SMB_ATIVO); }
+void ajustes_definir_dvr_smb_ativo(int v) {
+  if (v && !dvrSmbSuportado()) return;
+  valor[AJ_DVR_SMB_ATIVO] = v ? 0 : 1;
+  AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+}
 int ajustes_livetv_agrupar(void) { return lig(AJ_LIVETV_AGRUPAR); }
 int ajustes_guia_dias(void) {
   if (valor[AJ_GUIA_DIAS] >= 2) return 7;
@@ -7590,6 +7863,14 @@ static int somenteDesteAparelho(int op) {
     case AJ_LIVETV_DIAG: case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY: /* rede e provedor desta casa: o web nao tem */
     case AJ_LIVETV_SUGERIR: case AJ_LIVETV_AGRUPAR: case AJ_TIMESHIFT_LOCAL:
     case AJ_GUIA_PREVIA_DESTACAR: case AJ_GUIA_PREVIA_SOM: case AJ_GUIA_DIAS:
+    case AJ_GUIA_NOMES_LIMPOS: case AJ_GUIA_TRANSPARENTE: case AJ_TELA_INICIAL: case AJ_PERFIL_LIVETV:
+    case AJ_ESPORTES_SEM_SPOILER: case AJ_ESPORTES_AUTOSINTONIA:
+    case AJ_AUDIO_PASSTHROUGH: case AJ_BITSTREAM_TRUEHD: case AJ_BITSTREAM_DTSHD: case AJ_BITSTREAM_EAC3:
+    case AJ_COR_PLAYER_VERMELHA: case AJ_COR_PLAYER_VERDE: case AJ_COR_PLAYER_AMARELA: case AJ_COR_PLAYER_AZUL:
+    case AJ_COR_GUIA_VERMELHA: case AJ_COR_GUIA_VERDE: case AJ_COR_GUIA_AMARELA: case AJ_COR_GUIA_AZUL:
+    case AJ_DVR_SMB_ATIVO:
+    case AJ_DVR_SMB_HOST: case AJ_DVR_SMB_SHARE: case AJ_DVR_SMB_USER:
+    case AJ_DVR_SMB_PASS: case AJ_DVR_SMB_TESTAR:
     case AJ_GUIA_PREVIA_GRANDE: /* tamanho do preview do guia: so este port tem */
     case AJ_HOME_LAYOUT:    /* a Dinamica nao tem par na conta (selected_layout) */
     case AJ_PERFIL_PESQ:    /* estado em recomenda.c, por conta: nunca no blob */
@@ -7746,6 +8027,10 @@ static int soNaTv(int op) {
     case AJ_CACHE_SEEK: case AJ_TRAILER_ZOOM_TPK: case AJ_LEG_SYNC_AUDIO: case AJ_MODO_NOITE:
     case AJ_LIVETV_RES: case AJ_LIVETV_FORMATO: case AJ_LIVETV_ESPERA:
     case AJ_LIVETV_DIAG: case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY: case AJ_TIMESHIFT_LOCAL:
+    case AJ_AUDIO_PASSTHROUGH: case AJ_BITSTREAM_TRUEHD: case AJ_BITSTREAM_DTSHD: case AJ_BITSTREAM_EAC3:
+    case AJ_DVR_SMB_ATIVO:
+    case AJ_DVR_SMB_HOST: case AJ_DVR_SMB_SHARE: case AJ_DVR_SMB_USER:
+    case AJ_DVR_SMB_PASS: case AJ_DVR_SMB_TESTAR:
     case AJ_P2P_LIGADO: case AJ_JF_LIGADO: case AJ_POSTER_PROV: case AJ_EPG_PAIS:
     case AJ_P2P_LIMITE: case AJ_P2P_DESTINO: case AJ_RELOGIO_12H:
     case AJ_AUDIO_OFFSET: case AJ_DTS_AC3: case AJ_DV_MKV: case AJ_DV7: case AJ_DV7_MAPPING: case AJ_DV_AUDIO: case AJ_MP4_BD_TEST: case AJ_HDR10P_STRIP:
@@ -8126,7 +8411,7 @@ void ajustes_edicao_encerrar(void) {
 // terceiros no titulo, classificacao indicativa no player. V_LIGA: 0 = Ligado.
 void ajustes_padroes_infantis(int perfil) {
   static const struct { int op, v; } P[] = {
-    { AJ_ENQUETES, 1 }, { AJ_SEEKR_LIGADO, 1 }, { AJ_PLR_CLASSIF, 0 },
+    { AJ_ENQUETES, 1 }, { AJ_SEEKR_LIGADO, 1 }, { AJ_PLR_CLASSIF, 0 }, { AJ_PERFIL_LIVETV, 1 },
     { AJ_NT_IMDB, 1 }, { AJ_NT_TOMATES, 1 }, { AJ_NT_AUDIENCIA, 1 }, { AJ_NT_META, 1 }, { AJ_NT_METAUSER, 1 },
   };
   int v[AJ_N], i;
@@ -9052,6 +9337,7 @@ static const char *textoLeitura(int op) {
   }
   if (op == AJ_P2P_TESTAR) return p2pTesteTexto();
   if (op >= AJ_POSTER_INST && op <= AJ_POSTER_TESTAR) return pstTexto(op);
+  if (op >= AJ_DVR_SMB_HOST && op <= AJ_DVR_SMB_TESTAR) return dvrSmbTexto(op);
   if (debIdx(op) >= 0) return debValor(op);
   if (debTesteServico(op) >= 0) return adTesteTexto(debTesteServico(op));
   if (op == AJ_ENVIAR_LOG) {
@@ -9279,6 +9565,14 @@ static int inativa(int op) {
     case AJ_SELOS_PACOTE_REM: return selospacote_ativo() < 0 || !selospacote_da_tv(selospacote_ativo());
     case AJ_URL_REM: return valor[AJ_URL_LISTA] < 1;
     case AJ_TIMESHIFT_LOCAL: return !ajustes_livetv_proxy();
+    case AJ_TELA_INICIAL:    return !ajustes_perfil_livetv(perfis_ativo());
+    case AJ_PERFIL_LIVETV:   return perfil_infantil_ativo() || perfil_ajustes_travados(perfis_ativo());
+    case AJ_BITSTREAM_TRUEHD:
+    case AJ_BITSTREAM_DTSHD:
+    case AJ_BITSTREAM_EAC3:  return !lig(AJ_AUDIO_PASSTHROUGH);
+    case AJ_DVR_SMB_ATIVO:   return !dvrSmbSuportado();
+    case AJ_DVR_SMB_HOST: case AJ_DVR_SMB_SHARE: case AJ_DVR_SMB_USER:
+    case AJ_DVR_SMB_PASS: case AJ_DVR_SMB_TESTAR:   return !dvrSmbSuportado() || !lig(AJ_DVR_SMB_ATIVO);
     case AJ_PECA_PAREAR: return !ajustes_peca();
     // Sem o relogio nao ha ilha para onde minimizar: sai para a pagina, como antes.
     case AJ_SAIDA_PLAYER: return !lig(AJ_RELOGIO);
@@ -9636,6 +9930,28 @@ static const char *ajudaOpcaoTv(int op) {
     if (op == AJ_SOURCE_BADGE_POSITION) return "Ative Detalhes adicionais nas fontes para escolher onde os selos aparecem.";
     if (op == AJ_TIMESHIFT_LOCAL) return "Ative Proxy da TV ao vivo e conecte um pendrive para pausar e voltar canais.";
     if (op == AJ_PECA_PAREAR) return "Ative Peça como fala para parear o celular.";
+    if (op >= AJ_DVR_SMB_ATIVO && op <= AJ_DVR_SMB_TESTAR) {
+      if (!dvrSmbSuportado()) {
+#if defined(NV_WEBOS)
+        return "Indisponível no LG webOS: o sistema bloqueia acesso SMB e gravação em segundo plano.";
+#elif defined(NV_TPK) || defined(__EMSCRIPTEN__)
+        return "Indisponível no Samsung Tizen: o sistema bloqueia acesso SMB e gravação em segundo plano.";
+#else
+        return "Espelhamento de DVR em rede indisponível nesta TV.";
+#endif
+      }
+      return "Ative \"Espelhamento DVR em rede (SMB)\" para configurar o destino SMB.";
+    }
+    if (op == AJ_PERFIL_LIVETV)
+      return perfil_infantil_ativo()
+        ? "Bloqueado no perfil infantil: perfis infantis não têm acesso à TV ao vivo."
+        : "Ajustes travados neste perfil: desbloqueie com o PIN de administrador.";
+    if (op == AJ_TELA_INICIAL)
+      return perfil_infantil_ativo()
+        ? "A TV ao vivo fica bloqueada em perfis infantis; a abertura permanece na Home."
+        : "Ative \"TV ao vivo neste perfil\" para abrir direto no Guia ao vivo.";
+    if (op == AJ_BITSTREAM_TRUEHD || op == AJ_BITSTREAM_DTSHD || op == AJ_BITSTREAM_EAC3)
+      return "Ative \"Passthrough HDMI de áudio\" para configurar o bitstream por codec.";
     if (op == AJ_CACHE_SEEK) return "Não disponível nesta TV. O player da LG e da Samsung não deixa o app guardar o vídeo em disco.";
     if (op == AJ_DESCOBRIR) return "A tela Descobrir do app web ainda não existe nesta TV. A escolha fica guardada na conta.";
     if ((op >= AJ_CW_OK && op <= AJ_CW_ORDEM) || op == AJ_CW_PROXIMO || op == AJ_CW_CONCLUIDO || op == AJ_CW_MINIMO || op == AJ_CW_RETIDO_TAMBEM)
@@ -9843,6 +10159,26 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_LIVETV_ESPERA: return "Quanto tempo o canal tem para mostrar a imagem antes de o app passar para a próxima fonte ou mostrar o erro. Automática espera 15 s no Xtream e 25 s nos addons.";
     case AJ_LIVETV_PROXY: return "Nos canais Xtream que chegam como HLS, o app junta os segmentos num fluxo TS contínuo e entrega à TV, que toca TS contínuo e não toca o HLS desses canais. Canal que já é TS contínuo vai direto. Desligado, a TV recebe o HLS do provedor.";
     case AJ_TIMESHIFT_LOCAL: return "Experimental. Com um pendrive ligado, o canal que passa pelo proxy do app também é gravado nele enquanto você assiste: dá para pausar, voltar 30 segundos e retornar ao vivo. Usa até 4 GB do pendrive e apaga tudo ao trocar de canal.";
+    case AJ_GUIA_NOMES_LIMPOS: return "Remove prefixos de operadora e siglas técnicas (como BR |, FHD, 4K e H265) apenas na exibição do Guia de TV. A busca e o EPG continuam usando o nome original.";
+    case AJ_GUIA_TRANSPARENTE: return "Sobre um canal ao vivo, abre o Guia de TV translúcido mantendo o vídeo tocando por trás. Desligado, o guia usa fundo opaco.";
+    case AJ_TELA_INICIAL: return "Escolhe a tela exibida ao entrar no perfil: a Home tradicional ou direto o Guia ao vivo (quando a TV ao vivo estiver liberada para o perfil).";
+    case AJ_PERFIL_LIVETV: return "Permite que este perfil acesse o Guia de TV, canais ao vivo e Esportes nesta TV. Em perfis infantis a TV ao vivo fica sempre bloqueada.";
+    case AJ_ESPORTES_SEM_SPOILER: return "Oculta placares ao vivo e resultados na central de Esportes até você selecionar a partida.";
+    case AJ_ESPORTES_AUTOSINTONIA: return "Sintonia automática no canal do jogo quando o início da partida ou o lembrete chegar, com contagem curta cancelável.";
+    case AJ_AUDIO_PASSTHROUGH: return "Chave global para enviar áudio codificado sem decodificar (bitstream) pela saída HDMI para barra de som ou receiver. Desligado, força áudio PCM e desativa os toggles por codec.";
+    case AJ_BITSTREAM_TRUEHD: return "Permite enviar faixas Dolby TrueHD e Atmos em bitstream bruto quando o passthrough global estiver ligado.";
+    case AJ_BITSTREAM_DTSHD: return "Permite enviar faixas DTS-HD Master Audio e DTS:X em bitstream bruto quando o passthrough global estiver ligado.";
+    case AJ_BITSTREAM_EAC3: return "Permite enviar faixas Dolby Digital Plus (E-AC-3) em bitstream bruto quando o passthrough global estiver ligado.";
+    case AJ_COR_PLAYER_VERMELHA: case AJ_COR_PLAYER_VERDE: case AJ_COR_PLAYER_AMARELA: case AJ_COR_PLAYER_AZUL:
+      return "Atalho da tecla colorida correspondente (ou F1–F4 no teclado) enquanto um vídeo ou canal ao vivo estiver tocando.";
+    case AJ_COR_GUIA_VERMELHA: case AJ_COR_GUIA_VERDE: case AJ_COR_GUIA_AMARELA: case AJ_COR_GUIA_AZUL:
+      return "Atalho da tecla colorida correspondente (ou F1–F4 no teclado) dentro do Guia de TV e do mini guia.";
+    case AJ_DVR_SMB_ATIVO: return "Espelha gravações agendadas do DVR para uma pasta SMB na rede local. Disponível no Android TV e no Desktop; indisponível no LG webOS e no Samsung Tizen.";
+    case AJ_DVR_SMB_HOST: return "Endereço IP ou nome na rede do servidor SMB (NAS ou PC) que receberá as gravações espelhadas.";
+    case AJ_DVR_SMB_SHARE: return "Nome da pasta compartilhada no servidor SMB onde os arquivos gravados serão salvos.";
+    case AJ_DVR_SMB_USER: return "Usuário de acesso à pasta SMB. Deixe vazio para usar acesso convidado.";
+    case AJ_DVR_SMB_PASS: return "Senha da conta SMB, guardada ofuscada nesta TV. Vazio remove a senha salva.";
+    case AJ_DVR_SMB_TESTAR: return "Abre uma conexão com o servidor SMB configurado para conferir se a TV enxerga o compartilhamento.";
     case AJ_LIVETV_SUGERIR: return "Os canais que a lista não separa em categorias são agrupados por sugestão do Jev, que recebe só o nome do canal. As categorias que a lista já traz não mudam.";
     case AJ_LIVETV_MODO: return "Teste para TVs em que o canal chega mas não aparece. A é o modo de sempre; B não escolhe a faixa de vídeo antes de o canal abrir; C também manda o pedido no formato de transmissão ao vivo. O diagnóstico da Live TV testa os três.";
     case AJ_LIVETV_DIAG: return "Mede a rede até o provedor, lê a conta Xtream e testa vários canais: se tocam, em que formato, com que resolução e em quanto tempo. No fim sugere ajustes da Live TV e pode aplicá-los.";
@@ -10486,6 +10822,26 @@ static const char *beneficioProprio(int op) {
     case AJ_FALHA_ADDONS: return "Se o vídeo não abrir, tenta os outros add-ons, na ordem escolhida.";
     case AJ_XTREAM_SERVIDOR: return "O endereço e a porta que o provedor mandou.";
     case AJ_TIMESHIFT_LOCAL: return "O canal é gravado no pendrive para pausar e voltar.";
+    case AJ_GUIA_NOMES_LIMPOS: return "Limpa prefixos e tags técnicas só na exibição do guia.";
+    case AJ_GUIA_TRANSPARENTE: return "Abre o guia translúcido por cima do canal ao vivo.";
+    case AJ_TELA_INICIAL: return "Define se o perfil abre na Home ou no Guia ao vivo.";
+    case AJ_PERFIL_LIVETV: return "Libera ou bloqueia o acesso à TV ao vivo neste perfil.";
+    case AJ_ESPORTES_SEM_SPOILER: return "Oculta placares ao vivo até abrir a partida.";
+    case AJ_ESPORTES_AUTOSINTONIA: return "Sintonia automática cancelável quando o jogo começa.";
+    case AJ_AUDIO_PASSTHROUGH: return "Chave global do passthrough HDMI para os codecs de bitstream.";
+    case AJ_BITSTREAM_TRUEHD: return "Permite passthrough bitstream para Dolby TrueHD.";
+    case AJ_BITSTREAM_DTSHD: return "Permite passthrough bitstream para DTS-HD.";
+    case AJ_BITSTREAM_EAC3: return "Permite passthrough bitstream para Dolby Digital Plus (E-AC-3).";
+    case AJ_COR_PLAYER_VERMELHA: case AJ_COR_PLAYER_VERDE: case AJ_COR_PLAYER_AMARELA: case AJ_COR_PLAYER_AZUL:
+      return "Ação da tecla colorida (ou F1–F4) durante a reprodução.";
+    case AJ_COR_GUIA_VERMELHA: case AJ_COR_GUIA_VERDE: case AJ_COR_GUIA_AMARELA: case AJ_COR_GUIA_AZUL:
+      return "Ação da tecla colorida (ou F1–F4) dentro do Guia de TV.";
+    case AJ_DVR_SMB_ATIVO: return "Espelha gravações do DVR para pasta SMB em rede.";
+    case AJ_DVR_SMB_HOST: return "Endereço IP ou host do compartilhamento SMB na rede.";
+    case AJ_DVR_SMB_SHARE: return "Pasta compartilhada no servidor SMB para gravar os arquivos.";
+    case AJ_DVR_SMB_USER: return "Usuário SMB (vazio usa acesso convidado).";
+    case AJ_DVR_SMB_PASS: return "Senha de acesso ao compartilhamento SMB.";
+    case AJ_DVR_SMB_TESTAR: return "Testa a conectividade da TV com o servidor SMB.";
     case AJ_LIVETV_SUGERIR: return "Canais sem categoria ganham uma sugestão de grupo pelo nome.";
     case AJ_LIVETV_ESPERA: return "Quanto tempo o canal tem para mostrar imagem antes de tentar outra fonte.";
     case AJ_HERO_CATALOGOS: return "De onde vêm os títulos do destaque no alto da Home.";
@@ -12027,6 +12383,9 @@ static int definirValorDireto(int op, int novo) {
   if (op == AJ_LEG2_POS) valor[AJ_LEG2_POSICAO] = 0;
   if (op == AJ_VIDRO_FOSCO && novo == 2) gpun_fosco_reiniciar();
   if (op == AJ_PERFIL_INFANTIL) return pfMudarInfantil(novo == 0);
+  if (op == AJ_PERFIL_LIVETV && (perfil_infantil_ativo() || perfil_ajustes_travados(perfis_ativo()))) return 0;
+  if (op == AJ_TELA_INICIAL && novo == AJ_TELA_GUIA_AO_VIVO && !ajustes_perfil_livetv(perfis_ativo())) return 0;
+  if (op == AJ_DVR_SMB_ATIVO && !dvrSmbSuportado()) return 0;
   if (op == AJ_DIARIO_NUVEM) {
     diarionuvem_definir(novo == 0);
     valor[op] = diarionuvem_ligado() ? 0 : 1;
@@ -12805,6 +13164,7 @@ static void eventoTela(const SDL_Event *e) {
     if (focoOp == AJ_AMIGOS_PERFIS) { recenviar_abrir_perfis(); return; }
     if (focoOp == AJ_P2P_TESTAR) { p2pTesteIniciar(); return; }
     if (focoOp >= AJ_POSTER_INST && focoOp <= AJ_POSTER_TESTAR) { pstAtivar(focoOp); return; }
+    if (focoOp >= AJ_DVR_SMB_HOST && focoOp <= AJ_DVR_SMB_TESTAR) { dvrSmbAtivar(focoOp); return; }
     if (debIdx(focoOp) >= 0) {
       debFolhaAbrir(focoOp);
       return;
@@ -13166,6 +13526,11 @@ void ajustes_atualizar(float dt, Uint32 agora) {
         memset(jfUsuario, 0, sizeof jfUsuario);
       }
       else if (stCampo >= AJ_POSTER_INST && stCampo <= AJ_POSTER_MODELO) pstDefinir(stCampo, teclado_texto());
+      else if (stCampo >= AJ_DVR_SMB_HOST && stCampo <= AJ_DVR_SMB_PASS) {
+        int ok = ajDvrSmbDefinirCampo(stCampo - AJ_DVR_SMB_HOST, teclado_texto());
+        dvrSmbTesteMsg[0] = 0;
+        uxNotificar(ok ? "Ajuste salvo nesta TV." : "Não foi possível agora. Tente novamente.");
+      }
       else if (debIdx(stCampo) >= 0)          debDefinir(stCampo, teclado_texto());
       else if (stCampo != AJ_JF_ENTRAR && stCampo != AJ_EM_ENTRAR) { stalker_definir_portal(teclado_texto()); if (teclado_texto()[0]) registro_aviso_legal(); }
       if(!rascunho && (stCampo==AJ_STALKER_PORTAL || stCampo==AJ_STALKER_MAC ||
@@ -13317,6 +13682,12 @@ static const char *textoValor(int op) {
   if (op == AJ_TEMA && valor[AJ_TEMA] == AJ_TEMA_SEGURO) return i18n(V_TEMA[AJ_TEMA_SEGURO]);
   if (op >= AJ_FONTE_OCULTAR_DV && op <= AJ_FONTE_OCULTAR_VIDEO)
     return i18n(V_LIGA[!ajustes_fonte_ocultar(op - AJ_FONTE_OCULTAR_DV)]);
+  if (op == AJ_PERFIL_LIVETV && !ajustes_perfil_livetv(perfis_ativo()))
+    return i18n(V_LIGA[1]);
+  if (op == AJ_DVR_SMB_ATIVO && !dvrSmbSuportado())
+    return i18n(V_LIGA[1]);
+  if ((op == AJ_BITSTREAM_TRUEHD || op == AJ_BITSTREAM_DTSHD || op == AJ_BITSTREAM_EAC3) && !lig(AJ_AUDIO_PASSTHROUGH))
+    return i18n(V_LIGA[1]);
   if (op == AJ_MINIATURA_RES) { static const char *labels[] = {"Automático", "180p (320 x 180)", "270p (480 x 270)", "360p (640 x 360)"}; return i18n(labels[valor[op] >= 0 && valor[op] <= 3 ? valor[op] : 0]); }
   if (ajFonte(op)) return ajFonteNome(op, ajFonteAtual(op));
   if (op == AJ_FONTE_AUTO && ajustes_fonte_prioridade() == 3) return i18n("Primeira da lista");

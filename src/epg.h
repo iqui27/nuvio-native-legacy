@@ -196,8 +196,11 @@ int epg_fontes_info(EpgFonteInfo *out, int max);
 // epg_match. O fuzzy NAO casa sozinho: so sugere (epg_sugerir). O manual e do
 // guia (ele guarda a escolha). Devolve o indice ou -1; *metodo = EPG_M_*.
 enum { EPG_M_NENHUM = 0, EPG_M_ID, EPG_M_NOME, EPG_M_ALIAS, EPG_M_MANUAL };
+enum { EPG_TIER_NENHUM = 0, EPG_TIER_PROVEDOR = 1, EPG_TIER_PUBLICO = 2, EPG_TIER_MANUAL = 3 };
 int epg_casar(const char *fonte, const char *epgId, const char *tvgNome,
               const char *nome, int *metodo);
+// 3-tier classification: provider EPG, public XMLTV (epgshare01), or manual override.
+int epg_canal_tier(int epg, int metodo);
 // Canal da grade por fonte + id exato (a escolha manual guardada). -1 = nao ha.
 int epg_achar(const char *fonte, const char *id);
 // Para o painel "Escolher grade deste canal": os canais da grade COM programa

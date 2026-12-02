@@ -40,7 +40,7 @@ static void sources_screen(void){
     button(id+1,i18n("Atualizar"),"aj_rotate-cw",550,y+4,190,56,0);
     button(id+2,i18n("Editar"),"aj_pencil",752,y+4,160,56,0);
     button(id+3,i18n(sources_remove==sources_offset+n?"Confirmar":"Remover"),"aj_trash-2",924,y+4,208,56,0);
-    if(sources_remove==sources_offset+n)label(TXT_ILHA_SUB,i18n("Confirmar remoção"),650,y+76,470,1);
+    if(sources_remove==sources_offset+n)label(TXT_ILHA_SUB,i18n("OK de novo para remover"),650,y+76,470,1);
   }
   if(!n)label(TXT_ILHA_CORPO,i18n("Nenhuma fonte"),104,398,900,1);
   if(sources_offset)button(6,i18n("Anterior"),"aj_chevron-left",80,936,200,56,0);
@@ -48,7 +48,7 @@ static void sources_screen(void){
   gfx_cor((GfxRect){1176,306,1,658},0,1,1,1,.08f);
   plrui_kicker(i18n("Opções da grade"),1212,306,154,156,158,1);
   button(200,i18n("Alcance do guia"),"aj_calendar-days",1212,354,600,64,1);
-  label(TXT_ILHA_SUB,i18n(ajustes_guia_dias()==7?"Sete dias":ajustes_guia_dias()==3?"Três dias":"Um dia"),1534,374,240,1);
+  label(TXT_ILHA_SUB,i18n(ajustes_guia_dias()==7?"7 dias":ajustes_guia_dias()==3?"Três dias":"Um dia"),1534,374,240,1);
   button(201,i18n("URL XMLTV"),"aj_calendar",1212,424,600,56,1);
   button(204,i18n("Opções"),"aj_sliders-horizontal",1280,210,230,56,0);
   sources_switch(202,i18n("Agrupar variantes dos canais"),ajustes_livetv_agrupar(),1212,494,600);

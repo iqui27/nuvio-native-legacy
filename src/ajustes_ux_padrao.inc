@@ -426,6 +426,26 @@
   0, // Sessao pelo celular: acao, sem valor
   0, /* Nuvio Casa, use a helper: On */
   1, /* Nuvio Casa, help other TVs: Off */
+  1, /* Make beautiful (guiaNomesLimposLocal): Off (0) */
+  0, /* Guia transparente sobre o video: On (1) */
+  0, /* Tela inicial: Home (0) */
+  0, /* TV ao vivo neste perfil: On (1) */
+  1, /* Esportes sem spoilers: Off (0) */
+  1, /* Esportes troca automatica: Off (0) */
+  0, /* Passthrough HDMI de audio: On (1) */
+  0, /* Bitstream TrueHD: On (1) */
+  0, /* Bitstream DTS-HD: On (1) */
+  0, /* Bitstream E-AC-3: On (1) */
+  1, /* Tecla Vermelha player: Estatisticas ao vivo */
+  2, /* Tecla Verde player: Proporcao de tela */
+  4, /* Tecla Amarela player: Faixas de audio e legenda */
+  3, /* Tecla Azul player: Mini guia de canais (overlay ou central) */
+  4, /* Tecla Vermelha guia: Recarregar guia */
+  5, /* Tecla Verde guia: Diagnostico da Live TV */
+  2, /* Tecla Amarela guia: Aba Esportes */
+  1, /* Tecla Azul guia: Favoritar canal */
+  1, /* DVR espelhamento SMB: Off (0) */
+  0, 0, 0, 0, 0, /* DVR SMB host, share, user, pass, testar */
   VIDEO_LEG_FUNDO_OPAC_PADRAO, /* leg1FundoOpacLocal: player.txt */
   VIDEO_LEG_ESPACO_PADRAO, /* leg1EspacoLocal: player.txt */
   0, /* senseSegurarIlhaLocal: 0 = Nuvio Sense (falar), 1 = Central de controle */

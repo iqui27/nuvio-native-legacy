@@ -1275,7 +1275,7 @@ static void acionar(int i) {
     snprintf(r.nome, sizeof r.nome, "%s", it->nome);
     spot_fechar();
     if (tvAbrir) tvAbrir(&r);
-    if (r.tipo == SPOT_TV_ESPORTE) tvAbrirEsporte(r.id);
+    else if (r.tipo == SPOT_TV_ESPORTE) tvAbrirEsporte(r.id);
     return;
   }
   memset(&pedido, 0, sizeof pedido);

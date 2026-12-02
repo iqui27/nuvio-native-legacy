@@ -8,9 +8,10 @@
 // Palavras que nao mudam QUAL canal e: qualidade, codec, copia de reserva.
 static int enfeite(const char *p, int *qualidade) {
   static const struct { const char *p; int q; } tab[] = {
-    {"hd",1},{"fhd",2},{"fullhd",2},{"uhd",2},{"4k",2},{"1080p",2},{"1080",2},
-    {"720p",1},{"720",1},{"sd",-1},{"480p",-1},{"h264",0},{"h265",0},{"hevc",0},
-    {"50fps",0},{"60fps",0},{"alt",0},{"backup",0},{"raw",0}
+    {"hd",1},{"fhd",2},{"fullhd",2},{"uhd",2},{"4k",2},{"hdr",2},{"sdr",0},
+    {"1080p",2},{"1080i",2},{"1080",2},{"720p",1},{"720",1},{"sd",-1},{"480p",-1},
+    {"h264",0},{"h265",0},{"hevc",0},{"50fps",0},{"60fps",0},{"alt",0},
+    {"backup",0},{"raw",0},{"10bit",0}
   };
   for (size_t i = 0; i < sizeof tab / sizeof *tab; i++)
     if (!strcmp(p, tab[i].p)) {
@@ -19,9 +20,11 @@ static int enfeite(const char *p, int *qualidade) {
     }
   return 0;
 }
-// Prefixo de pais de lista IPTV ("BR: ESPN", "US | ESPN"): so na frente.
+// Prefixos/sufixos de pais e regiao de lista IPTV ("BR: ESPN", "ESPN 4K [BR]").
 static int pais(const char *p) {
-  static const char *tab[] = {"br","us","usa","uk","pt","ca","mx","ar","es","fr","de","it"};
+  static const char *tab[] = {
+    "br","us","usa","uk","pt","ca","mx","ar","es","fr","de","it","latam","ptbr"
+  };
   for (size_t i = 0; i < sizeof tab / sizeof *tab; i++) if (!strcmp(p, tab[i])) return 1;
   return 0;
 }
@@ -35,23 +38,49 @@ static void partes(const char *nome, char *nucleo, size_t nn, char *frase, size_
   }
   cru[w] = 0;
   busca_normalizar(cru, norm, sizeof norm);
-  size_t a = 0, b = 0; int primeira = 1;
-  nucleo[0] = 0; if (nf > 1) { frase[b++] = ' '; } frase[b] = 0;
+  size_t a = 0, b = 0; int primeira = 1, colchete = 0, aposEnfeite = 0;
+  if (nn) nucleo[0] = 0;
+  if (nf > 1) { frase[b++] = ' '; frase[b] = 0; } else if (nf) frase[0] = 0;
   for (char *p = norm; *p; ) {
-    char palavra[64]; size_t n = 0;
-    while (*p && (unsigned char)*p < 128 && !isalnum((unsigned char)*p)) p++;
+    char palavra[64]; size_t n = 0; int aposSep = 0;
+    while (*p && (unsigned char)*p < 128 && !isalnum((unsigned char)*p)) {
+      if (*p == '[' || *p == '(') colchete++;
+      else if ((*p == ']' || *p == ')') && colchete > 0) colchete--;
+      else if (*p == '-' || *p == '|' || *p == ':' || *p == '/') aposSep = 1;
+      p++;
+    }
     while (*p && ((unsigned char)*p >= 128 || isalnum((unsigned char)*p))) { if (n + 1 < sizeof palavra) palavra[n++] = *p; p++; }
+    int fechouColchete = 0;
+    const char *peek = p;
+    while (*peek && *peek == ' ') peek++;
+    if (colchete > 0 || *peek == ']' || *peek == ')') fechouColchete = 1;
     palavra[n] = 0;
     if (!n) continue;
     int eraPrimeira = primeira; primeira = 0;
-    if (enfeite(palavra, qualidade)) continue;
-    if (eraPrimeira && pais(palavra)) {
-      const char *q = p; while (*q == ' ') q++;
-      if (*q) continue;   // sozinho ("BR") e o nome do canal, nao prefixo
+    if (enfeite(palavra, qualidade)) { aposEnfeite = 1; continue; }
+    if (pais(palavra)) {
+      const char *q = p;
+      while (*q && (unsigned char)*q < 128 && !isalnum((unsigned char)*q)) q++;
+      if ((eraPrimeira && *q) || fechouColchete || aposSep || aposEnfeite || (!eraPrimeira && !*q)) continue;
     }
+    aposEnfeite = 0;
     if (a + n < nn) { memcpy(nucleo + a, palavra, n); a += n; nucleo[a] = 0; }
     if (b + n + 1 < nf) { memcpy(frase + b, palavra, n); b += n; frase[b++] = ' '; frase[b] = 0; }
   }
+}
+
+void esportes_canal_normalizar(const char *nome, char *out, size_t cap) {
+  char frase[400];
+  if (!out || !cap) return;
+  partes(nome, out, cap, frase, sizeof frase, NULL);
+}
+
+int esportes_canal_mesmo(const char *a, const char *b) {
+  char na[200], nb[200];
+  if (!a || !b || !a[0] || !b[0]) return 0;
+  esportes_canal_normalizar(a, na, sizeof na);
+  esportes_canal_normalizar(b, nb, sizeof nb);
+  return na[0] && !strcmp(na, nb);
 }
 
 int esportes_canal_nota(const EspEvento *ev, const char *nome, int epg) {
@@ -67,6 +96,14 @@ int esportes_canal_nota(const EspEvento *ev, const char *nome, int epg) {
   }
   if (!epg && !emissora) return 0;
   return (epg ? 100 : 0) + emissora + qualidade + 1;
+}
+
+int esportes_canal_nota_pref(const EspEvento *ev, const char *nome, int epg,
+                             const char *preferido) {
+  int base = esportes_canal_nota(ev, nome, epg);
+  if (!base) return 0;
+  if (preferido && preferido[0] && esportes_canal_mesmo(nome, preferido)) base += 45;
+  return base;
 }
 
 int esportes_canal_evento_do_titulo(const char *titulo, const char *modalidade,

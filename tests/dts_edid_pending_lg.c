@@ -95,6 +95,7 @@ int dts_playback_event(DtsPlayback *p, char *out, size_t n) {
 }
 void dts_playback_pause(DtsPlayback *p, int paused) { (void)p; (void)paused; }
 void dts_playback_seek(DtsPlayback *p, double t) { (void)p; (void)t; }
+void dts_playback_seek_internal(DtsPlayback *p, double t) { (void)p; (void)t; }
 void dts_playback_audio(DtsPlayback *p, int stream) { (void)p; (void)stream; }
 void dts_playback_subtitle(DtsPlayback *p, int stream) { (void)p; (void)stream; }
 int dts_overlay_draw(DtsPlayback *p, double t, float x, float y, float w, float h,
