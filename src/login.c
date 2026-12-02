@@ -709,7 +709,7 @@ static void cta(GfxRect r, const char *rot, const char *icone, float k, int foca
 static int backdropDesfocado(GfxRect c) {
   GLuint d;
   if (gfx_efeitos_minimos() || !fundoVeus.tex || fundoVeus.w <= 0 || fundoVeus.h <= 0) return 0;
-  d = gfx_desfocado(fundoVeus.tex, fundoVeus.cam);
+  d = gfx_desfocado_tela(fundoVeus.tex, fundoVeus.cam, NV_BLUR_SURFACE);
   if (!d) return 0;
   gfx_tex_aspect_atual = (float)fundoVeus.w / (float)fundoVeus.h;
   gfx_rect(c, d, GFX_TELA_ARTE, 0, (float)NV_TELA_W / (float)NV_TELA_H, 0, (float)NV_R_ISLAND / c.h,
