@@ -7860,7 +7860,11 @@ static void moldura(GfxRect r, float raio, float a) {
   // SUPERFICIE ESCURA TINGIDA, um degrau acima do fundo. O cinza #2D2D2D da
   // primeira versao competia com os graficos e fazia esta aba parecer um modal
   // separado; o navy quase-preto mantem a hierarquia sem virar uma placa.
-  if (ajustes_vidro()) { gfx_vidro_painel(r, raio, 0.5f, a); return; }
+  if (ajustes_vidro()) {
+    if (layout_tv_ativo()) gfx_material_tv(r, raio, GFX_MAT_ILHA, a);
+    else gfx_vidro_painel(r, raio, 0.5f, a);
+    return;
+  }
   gfx_cor(r, raio, 0.082f, 0.094f, 0.118f, 0.92f * a);
   // SEM FIO DE CONTORNO. Havia aqui um anel branco a 14% que existia para
   // "fechar" o cartao sobre a arte de fundo — o dono mandou tirar em 16/09

@@ -4,12 +4,14 @@
 #include "ajustes.h"
 #include "dados.h"
 #include "layout.h"
+#include "tela21.h"
 #include <SDL2/SDL.h>
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 extern void ajustes_teste_vidro_env(void);
 
@@ -36,14 +38,28 @@ static void readCenter(GfxRect r, unsigned char out[4]) {
   glReadPixels(cx, cy, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, out);
 }
 
-static void setGlassState(const char *dir, int glass, int fosco, int focoAcento, int tema) {
+static void readPixel(int x, int y, unsigned char out[4]) {
+  glFinish();
+  glReadPixels(x, 1080 - 1 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, out);
+}
+
+static void setGlassStateEx(const char *dir, int glass, int fosco, int focoAcento, int tema, int contorno) {
+  static int migrationReady;
   char cfg[512];
   FILE *f;
   snprintf(cfg, sizeof cfg, "%s/ajustes.txt", dir);
+  if (!migrationReady) {
+    f = fopen(cfg, "w");
+    assert(f);
+    fputs("vidroContornoLocal 1\n", f);
+    fclose(f);
+    ajustes_dir(dir);
+    migrationReady = 1;
+  }
   f = fopen(cfg, "w");
   assert(f);
-  fprintf(f, "performanceAutoVersaoLocal 1\nvidroLocal %d\nvidroContornoLocal 1\nfocoAcentoLocal %d\nselected_theme %d\n",
-          glass ? 2 : 1, focoAcento ? 0 : 1, tema);
+  fprintf(f, "performanceAutoVersaoLocal 1\nvidroLocal %d\nvidroContornoLocal %d\nfocoAcentoLocal %d\nselected_theme %d\n",
+          glass ? 2 : 1, contorno ? 0 : 1, focoAcento ? 0 : 1, tema);
   fclose(f);
   ajustes_dir(dir);
   if (glass) {
@@ -52,6 +68,108 @@ static void setGlassState(const char *dir, int glass, int fosco, int focoAcento,
   } else {
     unsetenv("NUVIO_SHOT_VIDRO_FOSCO");
   }
+}
+
+static void setGlassState(const char *dir, int glass, int fosco, int focoAcento, int tema) {
+  setGlassStateEx(dir, glass, fosco, focoAcento, tema, 0);
+}
+
+static int checkSolidSeat(const char *dir, GfxRect panel) {
+  unsigned char pixels[2][3][4];
+  const float backgrounds[2] = { 0.0f, 1.0f };
+  int points[3][2] = {
+    { (int)panel.x, (int)(panel.y + panel.h * 0.5f) },
+    { (int)panel.x + 5, (int)(panel.y + panel.h * 0.5f) },
+    { (int)(panel.x + panel.w * 0.5f), (int)(panel.y + panel.h * 0.5f) },
+  };
+  setGlassState(dir, 1, 1, 0, 0);
+  for (int bg = 0; bg < 2; bg++) {
+    gfx_novo_quadro();
+    glClearColor(backgrounds[bg], backgrounds[bg], backgrounds[bg], 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    t21_ilha_solida(panel, 28.0f, 1.0f);
+    for (int i = 0; i < 3; i++) readPixel(points[i][0], points[i][1], pixels[bg][i]);
+  }
+  for (int i = 0; i < 3; i++) for (int c = 0; c < 3; c++) {
+    int delta = abs((int)pixels[0][i][c] - (int)pixels[1][i][c]);
+    if (delta > 8) {
+      fprintf(stderr, "FAIL solid seat opacity point=%d channel=%d background delta=%d\n", i, c, delta);
+      return 1;
+    }
+  }
+  for (int bg = 0; bg < 2; bg++) for (int c = 0; c < 3; c++) {
+    int delta = abs((int)pixels[bg][0][c] - (int)pixels[bg][1][c]);
+    if (delta > 12) {
+      fprintf(stderr, "FAIL solid seat rim bg=%d channel=%d edge/inner delta=%d\n", bg, c, delta);
+      return 1;
+    }
+  }
+  puts("PASS solid seat stays opaque (.98 alpha) and rimless over black/white backdrops");
+  return 0;
+}
+
+static int checkFocusRim(const char *dir) {
+  static const int darkThemes[] = { 1, 19, 6, 5, 4, 20, 2, 21, 3 };
+  GfxRect focus = { 400.0f, 300.0f, 600.0f, 90.0f };
+  layout_modo_definir(0);
+  if (!layout_tv_ativo()) {
+    fprintf(stderr, "FAIL focus rim regression did not enter the TV layout\n");
+    return 1;
+  }
+  for (size_t i = 0; i < sizeof darkThemes / sizeof *darkThemes; i++) {
+    unsigned char offFill[4], offEdge[4], fill[4], rim[4];
+    setGlassStateEx(dir, 1, 1, 1, darkThemes[i], 0);
+    if (!ajustes_vidro() || ajustes_vidro_contorno() || !ajustes_foco_acento()) {
+      fprintf(stderr, "FAIL focus rim setup theme=%d glass/outline-off/accent inactive\n", darkThemes[i]);
+      return 1;
+    }
+    gfx_novo_quadro();
+    glClearColor(0.08f, 0.085f, 0.10f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (!gfx_foco_placa(focus, 0.5f, 1.0f, 1.0f)) {
+      fprintf(stderr, "FAIL TV focus plate missing with outline off for theme=%d\n", darkThemes[i]);
+      return 1;
+    }
+    readPixel(430, 345, offFill);
+    readPixel(400, 345, offEdge);
+    int edgeDelta = 0;
+    for (int c = 0; c < 3; c++) {
+      int delta = abs((int)offEdge[c] - (int)offFill[c]);
+      if (delta > edgeDelta) edgeDelta = delta;
+    }
+    printf("TV focus theme=%d outline=off edge=%d,%d,%d fill=%d,%d,%d delta=%d\n",
+           darkThemes[i], offEdge[0], offEdge[1], offEdge[2], offFill[0], offFill[1], offFill[2], edgeDelta);
+    if (edgeDelta > 8) {
+      fprintf(stderr, "FAIL TV focus outline off drew an accent rim theme=%d delta=%d\n",
+              darkThemes[i], edgeDelta);
+      return 1;
+    }
+
+    setGlassStateEx(dir, 1, 1, 1, darkThemes[i], 1);
+    if (!ajustes_vidro() || !ajustes_vidro_contorno() || !ajustes_foco_acento()) {
+      fprintf(stderr, "FAIL focus rim setup theme=%d glass/outline-on/accent inactive\n", darkThemes[i]);
+      return 1;
+    }
+    gfx_novo_quadro();
+    glClearColor(0.08f, 0.085f, 0.10f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (!gfx_foco_placa(focus, 0.5f, 1.0f, 1.0f)) {
+      fprintf(stderr, "FAIL TV focus plate missing with outline on for theme=%d\n", darkThemes[i]);
+      return 1;
+    }
+    readPixel(430, 345, fill);
+    readPixel(400, 345, rim);
+    double contrast = contrastRatio(relLum(fill), relLum(rim));
+    printf("TV focus theme=%d rim=%d,%d,%d fill=%d,%d,%d contrast=%.2f:1\n",
+           darkThemes[i], rim[0], rim[1], rim[2], fill[0], fill[1], fill[2], contrast);
+    if (contrast < 3.0) {
+      fprintf(stderr, "FAIL TV focus rim contrast theme=%d: %.2f:1 (<3:1)\n", darkThemes[i], contrast);
+      return 1;
+    }
+  }
+  puts("PASS TV focus contour OFF renders no accent rim on every fixed deep accent theme");
+  puts("PASS TV focus rim meets 3:1 on every fixed deep accent theme");
+  return 0;
 }
 
 int main(void) {
@@ -69,6 +187,8 @@ int main(void) {
 #endif
   SDL_Window *win = SDL_CreateWindow("material_tv_contraste", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
   assert(win && SDL_GL_CreateContext(win));
+  layout_modo_definir(0);
+  layout_tela_definir(1920, 1080);
 
   GLuint tex, fbo;
   glGenTextures(1, &tex);
@@ -82,6 +202,16 @@ int main(void) {
   gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar());
   dados_iniciar(dir);
+  const char *only = getenv("NUVIO_MATERIAL_TV_CHECK");
+  if (only) {
+    int failures = !strcmp(only, "solid-seat") ? checkSolidSeat(dir, (GfxRect){200, 200, 600, 300}) :
+                   !strcmp(only, "focus-rim") ? checkFocusRim(dir) : 1;
+    if (failures && strcmp(only, "solid-seat") && strcmp(only, "focus-rim"))
+      fprintf(stderr, "FAIL unknown NUVIO_MATERIAL_TV_CHECK=%s\n", only);
+    glDeleteFramebuffers(1, &fbo);
+    glDeleteTextures(1, &tex);
+    return failures;
+  }
 
   const unsigned char pInk[4] = { 243, 242, 239, 255 }; // #F3F2EF
   const unsigned char sInk[4] = { 196, 200, 208, 255 }; // ~#C4C8D0
@@ -193,6 +323,8 @@ int main(void) {
       assert(vals[i][1] < vals[i + 1][1]);
     }
   }
+
+  if (checkSolidSeat(dir, panel) || checkFocusRim(dir)) return 1;
 
   // 3. Video hole safety: translucent over gfx_furo so video plane shows through.
   for (int tierGlass = 0; tierGlass <= 1; tierGlass++) {
