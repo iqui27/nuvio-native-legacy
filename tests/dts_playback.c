@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "dts/dts_playback.h"
+#include "dts/dts_audio_codec.h"
 #include "dts/dts_engine.h"
 #include "dts/dts_pipeline.h"
 #include "mediaurl.h"
@@ -31,6 +32,7 @@ static atomic_int refill_info_barrier, refill_info_entered, refill_timestamp;
 static atomic_int recovery_barrier, recovery_entered, refill_decode, freeze_fast_clock;
 static atomic_int change_format, reposition_barrier, reposition_entered;
 static int last_dv, late_dv_fixture;
+static atomic_int last_audio_route_off;
 static const char *expected_url="fixture://movie";
 static int last_p7;
 static int ext_swaps, ext_reject;
@@ -52,7 +54,7 @@ static int64_t fed_audio_pts, fed_video_pts;
 static long fake_wall=100, fake_thread_cpu;
 static void (*native_event)(void *,const char *);
 static void *native_user;
-enum { NORMAL, OPEN_FAIL, BACKPRESSURE, BLOCK_READ, EOF_MODE, MAPPING, MAPPING_BAD, SUBTITLES, CORE_RECOVERY, NO_CORE_FAIL, CPU_BUDGET, DELAYED_ID, PACING, SUSTAINED, SEEK_PREROLL, SEEK_SEGMENT, TIMESTAMP_ONCE, TIMESTAMP_REPEAT, TIMESTAMP_PAUSED, TIMESTAMP_CANCEL, NATIVE_STALL, NATIVE_REPEAT, NATIVE_NO_CLOCK, NATIVE_TRANSIENT, NATIVE_RECOVERY_NO_CLOCK, NATIVE_RECOVERY_UNLOADED, SUB_FLOOD, PGS_REAL, SEAMLESS };
+enum { NORMAL, OPEN_FAIL, BACKPRESSURE, BLOCK_READ, EOF_MODE, MAPPING, MAPPING_BAD, SUBTITLES, CORE_RECOVERY, NO_CORE_FAIL, CPU_BUDGET, DELAYED_ID, PACING, SUSTAINED, SEEK_PREROLL, SEEK_SEGMENT, TIMESTAMP_ONCE, TIMESTAMP_REPEAT, TIMESTAMP_PAUSED, TIMESTAMP_CANCEL, NATIVE_STALL, NATIVE_REPEAT, NATIVE_NO_CLOCK, NATIVE_TRANSIENT, NATIVE_RECOVERY_NO_CLOCK, NATIVE_RECOVERY_UNLOADED, SUB_FLOOD, PGS_REAL, SEAMLESS, DV_STARTUP_NO_DTS };
 static atomic_int flush_failure;
 static int timestampScenario(void) { return scenario>=TIMESTAMP_ONCE && scenario<=TIMESTAMP_CANCEL; }
 struct DtsEngine { DtsMediaInfo info; atomic_int cancelled, interrupted; unsigned char packet[98304]; int serial, core, external, follow, automatch; double base; };
@@ -76,7 +78,7 @@ static void emit(const char *json) {
 int dts_engine_available(void) { return 1; }
 void dts_engine_p7_mapping(DtsEngine *e,int on) { (void)e; (void)on; }
 void dts_engine_mp4_test(DtsEngine *e,int on) { (void)e;(void)on; }
-void dts_engine_audio_route(DtsEngine *e,int t,int f,int o) { (void)e;(void)t;(void)f;(void)o; }
+void dts_engine_audio_route(DtsEngine *e,int t,int f,int o) { (void)e;(void)t;(void)f;atomic_store(&last_audio_route_off,o); }
 void dts_engine_allow_p7(DtsEngine *e,int on) { (void)e; (void)on;
  last_p7=on;
 }
@@ -101,6 +103,14 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int stream,
  e->info.tracks[2]=(DtsTrack){.stream_index=4,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"dts");strcpy(e->info.tracks[2].language,"pt");
  e->info.tracks[3]=(DtsTrack){.stream_index=9,.kind=DTS_AUDIO,.channels=2};strcpy(e->info.tracks[3].codec,"dts");strcpy(e->info.tracks[3].language,"ja");
  if(scenario==MAPPING_BAD) { e->info.tracks[4]=e->info.tracks[3];e->info.tracks[4].stream_index=10;e->info.n_tracks=5; }
+ if(scenario==DV_STARTUP_NO_DTS) {
+  e->info.n_tracks=3;
+  e->info.tracks[0]=(DtsTrack){.stream_index=0,.kind=DTS_VIDEO};
+  e->info.tracks[1]=(DtsTrack){.stream_index=1,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[1].codec,"dts");strcpy(e->info.tracks[1].language,"en");
+  e->info.tracks[2]=(DtsTrack){.stream_index=2,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"ac3");strcpy(e->info.tracks[2].language,"en");
+  e->info.audio_stream=stream<0?1:stream;
+  strcpy(e->info.audio_codec,e->info.audio_stream==2?"ac3":"dts");
+ }
  if(scenario==SUBTITLES || scenario==SUB_FLOOD || scenario==PGS_REAL || scenario==SEEK_SEGMENT || timestampScenario()) {
   e->info.tracks[4]=(DtsTrack){.stream_index=20,.kind=DTS_SUBTITLE};strcpy(e->info.tracks[4].codec,"srt");e->info.n_tracks=5;
  }
@@ -1045,6 +1055,29 @@ int main(int argc,char **argv) {
   pthread_mutex_lock(&fixture);assert(fed_audio_pts>INT64_C(32152000000));assert(fed_video_pts>INT64_C(32152000000));pthread_mutex_unlock(&fixture);
   atomic_store(&stall_transport,0);atomic_store(&release_transport,1);wait_count(&accepted,760);
   dts_playback_status(p,&s);assert(!s.failed && count(&plays)==1);dts_playback_close(p);
+ } else if(!strcmp(argv[1],"dv-startup-no-dts")) {
+  scenario=DV_STARTUP_NO_DTS;
+  // 1. NV_DTS_ROUTE_NO_STARTUP blocks automatic DTS startup without blocking manual DV DTS switches.
+  DtsTrack dts_sel={.kind=DTS_AUDIO,.channels=6};strcpy(dts_sel.language,"en");strcpy(dts_sel.codec,"dts");
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,NV_DTS_ROUTE_NO_STARTUP);
+  p=start(0,-1,&dts_sel,0,2);s=wait_status(p,1,0);assert(strstr(s.error,"safely identify"));
+  assert(atomic_load(&last_audio_route_off)==0 && count(&loads)==0);dts_playback_close(p);
+  // 2. Empty selected.codec with ambiguous [en dts, en ac3] fails safely instead of guessing AC-3.
+  DtsTrack amb_sel={.kind=DTS_AUDIO,.channels=6};strcpy(amb_sel.language,"en");
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,NV_DTS_ROUTE_NO_STARTUP);
+  p=start(0,-1,&amb_sel,0,1);s=wait_status(p,1,0);assert(strstr(s.error,"safely identify"));
+  assert(count(&loads)==0);dts_playback_close(p);
+  // 3. Startup on AC-3 succeeds and manual switch to DTS works inside the active DV session.
+  DtsTrack ac3_sel={.kind=DTS_AUDIO,.channels=6};strcpy(ac3_sel.language,"en");strcpy(ac3_sel.codec,"ac3");
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,NV_DTS_ROUTE_NO_STARTUP);
+  p=start(0,-1,&ac3_sel,1,2);s=wait_status(p,0,0);assert(!s.failed && last_stream==2);
+  assert(atomic_load(&last_audio_route_off)==0);
+  dts_playback_audio(p,1);wait_count(&loads,2);s=wait_status(p,0,0);
+  assert(!s.failed && s.info.audio_stream==1 && last_stream==1);dts_playback_close(p);
+  // 4. Original + EDID+: NV_DTS_ROUTE_NATIVE still starts on DTS untouched.
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,NV_DTS_ROUTE_NATIVE);
+  p=start(0,-1,&dts_sel,0,2);s=wait_status(p,0,0);assert(!s.failed && s.info.audio_stream==1);
+  assert(atomic_load(&last_audio_route_off)==NV_DTS_ROUTE_NATIVE);dts_playback_close(p);
  } else assert(0);
  assert(count(&creates)==count(&destroys));printf("DTS playback %s passed\n",argv[1]);return 0;
 }
