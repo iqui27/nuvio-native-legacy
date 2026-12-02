@@ -1280,6 +1280,17 @@ static void mfBombear(void) {
   // achou legenda a esconder. Reabre cedo, uma vez, no ponto atual.
   if (mkvfix_ocultas() > 0 && !mf.ativo && !mf.reabriuLeg && !cv.ativo && ativo && !parado && pronto) {
     mf.reabriuLeg = 1;
+#ifdef NV_TPK40
+    // A resume/user seek can still be waiting for the first decoded frame here.
+    // The mkvfix reopen replaces the session, so carry that target into it
+    // instead of reopening at the not-yet-playing clock and dropping the seek.
+    if (firstSeekPend >= 0.0) {
+      double alvo = firstSeekPend;
+      firstSeekPend = -1.0;
+      mfLigar(alvo, "subtitle tracks hidden from the TV player (it hangs on some ASS drawings)");
+      return;
+    }
+#endif
     mfLigar(posReal(), "subtitle tracks hidden from the TV player (it hangs on some ASS drawings)");
     return;
   }
