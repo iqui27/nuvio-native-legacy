@@ -394,6 +394,51 @@ void ajustes_definir_guia_dias(int dias);
 void  ajustes_livetv_aplicar_proxy(int ligado);   // proxy de TS da Live TV (proxyts.c)
 void  ajustes_livetv_aplicar_modo(int modo);
 
+// Onda 2 / TV Pro (bloco-07): constantes e contratos congelados.
+enum { AJ_TELA_HOME = 0, AJ_TELA_GUIA_AO_VIVO = 1 };
+enum { AJ_BITSTREAM_C_TRUEHD = 0, AJ_BITSTREAM_C_DTSHD = 1, AJ_BITSTREAM_C_EAC3 = 2 };
+enum { AJ_COR_CTX_PLAYER = 0, AJ_COR_CTX_GUIA = 1 };
+enum { AJ_COR_VERMELHA = 0, AJ_COR_VERDE = 1, AJ_COR_AMARELA = 2, AJ_COR_AZUL = 3 };
+enum {
+  AJ_COR_PLR_NADA = 0,
+  AJ_COR_PLR_ESTAT = 1,
+  AJ_COR_PLR_ASPECTO = 2,
+  AJ_COR_PLR_MINI_GUIA = 3,
+  AJ_COR_PLR_FAIXAS = 4,
+  AJ_COR_PLR_CENTRAL = 5,
+  AJ_COR_PLR_N
+};
+enum {
+  AJ_COR_GUIA_NADA = 0,
+  AJ_COR_GUIA_FAVORITO = 1,
+  AJ_COR_GUIA_ESPORTES = 2,
+  AJ_COR_GUIA_MULTIVIEW = 3,
+  AJ_COR_GUIA_RECARREGAR = 4,
+  AJ_COR_GUIA_DIAG = 5,
+  AJ_COR_GUIA_N
+};
+
+int   ajustes_guia_nomes_limpos(void);
+void  ajustes_definir_guia_nomes_limpos(int v);
+int   ajustes_guia_transparente(void);
+void  ajustes_definir_guia_transparente(int v);
+int   ajustes_tela_inicial(void);
+void  ajustes_definir_tela_inicial(int v);
+int   ajustes_perfil_livetv(int perfil);
+void  ajustes_definir_perfil_livetv(int perfil, int ativo);
+int   ajustes_esportes_sem_spoiler(void);
+void  ajustes_definir_esportes_sem_spoiler(int v);
+int   ajustes_esportes_autosintonia(void);
+void  ajustes_definir_esportes_autosintonia(int v);
+int   ajustes_audio_passthrough(void);
+void  ajustes_definir_audio_passthrough(int v);
+int   ajustes_bitstream_codec(int codec);
+void  ajustes_definir_bitstream_codec(int codec, int v);
+int   ajustes_tecla_cor(int contexto, int cor);
+void  ajustes_definir_tecla_cor(int contexto, int cor, int acao);
+int   ajustes_dvr_smb_ativo(void);
+void  ajustes_definir_dvr_smb_ativo(int v);
+
 // --- LAYOUT: estrutura da home ----------------------------------------------
 int   ajustes_rail_recolhida(void);     // collapseSidebar
 // #461: 1 = o menu e uma barra no topo (menu.c), sem rail na esquerda. 0 no
@@ -719,6 +764,7 @@ int ajustes_buffer_ram_reduz(void);
 int ajustes_ram_overlay_alternar(void);
 int   ajustes_buffer_preset(void);           // #338: 0 Automatico, 1 = 64, 2 = 128, 3 = 256 MiB
 int   ajustes_modo_noite(void);              // 2.1: modonoite.h level (0 off, 1 Leve, 2 Forte) for the next video
+void  ajustes_modo_noite_definir(int nivel); // Persist and arm night mode immediately
 int   ajustes_cache_seek_mb(void);           // F07: seek cache limit in MB for the next video (0 = off / not on this TV)
 #ifdef AJUSTES_TESTE
 void  ajustes_teste_escala(int percentual); // fixture only; does not persist

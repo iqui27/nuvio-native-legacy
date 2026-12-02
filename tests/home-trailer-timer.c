@@ -409,7 +409,7 @@ int main(void) {
   rc |= check("IMDb fixo com servico: so IMDb", openedCount == 1 && opened && strstr(lastSource, "imdb"));
   rc |= check("hero da Samsung abre mudo", lastSom == 0);
 
-  // IMDb fixo SEM o servico na build: nada, com prazo finito.
+  // Sem proxy de IMDb, o navegador encerra a espera e o player nativo abre direto.
   resetState("tt0000012b");
   trailerfonte_definir_imdb_tizen(0);
   fonteSetting = TRF_IMDB;
@@ -417,12 +417,12 @@ int main(void) {
   appleReady = 1;
   home_trailer_passo(1, 0.016f, start);
   home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_ESPERA_MS);
-#ifdef NV_TPK
-  rc |= check("native IMDb needs no browser proxy capability",openedCount==1&&opened&&strstr(lastSource,"imdb"));
-#else
-  rc |= check("IMDb fixo sem servico: nada abre", openedCount == 0 && heroTrailerTentado &&
-              !heroTrailerSegurando(start + NV_TRAILER_HERO_ESPERA_MS));
-#endif
+  if (trailerfonte_tizen())
+    rc |= check("IMDb fixo sem servico: nada abre", openedCount == 0 && heroTrailerTentado &&
+                !heroTrailerSegurando(start + NV_TRAILER_HERO_ESPERA_MS));
+  else
+    rc |= check("native IMDb needs no browser proxy capability", openedCount == 1 && opened &&
+                strstr(lastSource, "imdb"));
 
   // Automatico mantem a ordem: com todas prontas, a Apple.
   resetState("tt0000013");

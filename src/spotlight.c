@@ -59,6 +59,8 @@
 #include "telefoneui.h"
 #include "sistexto.h"
 #include "celbotao.h"
+#include "perfilregras.h"
+#include "plrui.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 // ESCALA COM PISO (dono, 03/10): o Spotlight inteiro nasce a 130% e acompanha o
@@ -155,6 +157,7 @@ typedef struct {
   int  tipo;
   int  ref;          // indice de catalogo / pasta / canal / fileira / addon / termo
   int  ref2;         // pessoa: indice do titulo de onde ela veio
+  int  subacao;      // ajuste: 0 abrir/focar, 1 testar chave, 2 desconectar servidor
   long tmdb;
   long tituloTmdb;   // pessoa do TMDB: o titulo pelo qual a filmografia abre
   char tituloTipo[8];
@@ -344,11 +347,28 @@ static void cabecalho(const char *t) {
 
 // Quanto o titulo `t` (normalizado) casa com o alvo: igual > comeca com >
 // uma palavra comeca com > contem. 0 = nao casa.
+static const char *pularArtigoNorm(const char *s) {
+  static const char *const art[] = {
+    "the ", "an ", "los ", "las ", "les ", "os ", "as ", "el ", "la ", "le ", "a ", "o ", NULL
+  };
+  if (!s) return "";
+  for (int i = 0; art[i]; i++) {
+    size_t len = strlen(art[i]);
+    if (!strncmp(s, art[i], len) && s[len]) return s + len;
+  }
+  return s;
+}
 static int pontuar(const char *t, const char *alvo) {
   size_t n = strlen(alvo);
-  const char *p;
+  const char *p, *st, *sq;
   if (!strcmp(t, alvo)) return 100;
+  sq = pularArtigoNorm(alvo);
+  st = pularArtigoNorm(t);
+  // Variante com artigo vale menos que o literal: "The Office" fica atras de
+  // "Office" quando o alvo e "Office", mas ainda na frente do prefixo.
+  if (sq == alvo && st != t && !strcmp(st, alvo)) return 90;
   if (!strncmp(t, alvo, n)) return 80;
+  if (sq == alvo && st != t && !strncmp(st, alvo, n)) return 70;
   for (p = t; (p = strstr(p, alvo)) != NULL; p++)
     if (p > t && (p[-1] == ' ' || p[-1] == ':' || p[-1] == '-')) return 60;
   return strstr(t, alvo) ? 40 : 0;
@@ -385,6 +405,23 @@ static const char *arteDe(const CatItem *ci, int paisagem) {
   return "";
 }
 
+static void limparGeneroDuplicado(const CatItem *ci, char *dst, size_t n) {
+  const char *g = ci->genero;
+  const char *tp = rotuloTipo(ci->tipo);
+  const char *prefs[] = { tp, "Movie", "Filme", "Series", "Série", "TV Show", "Programa de TV", NULL };
+  for (int i = 0; prefs[i]; i++) {
+    size_t len = strlen(prefs[i]);
+    if (len > 0 && !strncasecmp(g, prefs[i], len)) {
+      const char *rest = g + len;
+      if (!*rest) { dst[0] = 0; return; }
+      while (*rest == ' ' || (unsigned char)*rest == 0xC2 || (unsigned char)*rest == 0xB7) rest++;
+      if (!*rest) { dst[0] = 0; return; }
+      if (rest > g + len) { g = rest; break; }
+    }
+  }
+  snprintf(dst, n, "%s", g);
+}
+
 static void linhaTitulo(int tipo, int idx) {
   const CatItem *ci = cat_item(idx);
   Linha *l;
@@ -394,7 +431,7 @@ static void linhaTitulo(int tipo, int idx) {
   metaTitulo(ci, l->t2, sizeof l->t2);
   snprintf(l->arte, sizeof l->arte, "%s", arteDe(ci, tipo == L_TOPO));
   snprintf(l->id, sizeof l->id, "%s", ci->imdb);
-  snprintf(l->genero, sizeof l->genero, "%s", ci->genero);
+  limparGeneroDuplicado(ci, l->genero, sizeof l->genero);
   l->paisagem = ci->backdrop[0] && strcmp(ci->backdrop, ci->poster) &&
                 !strcmp(l->arte, ci->backdrop);
   // Uma linha por montagem, nao por quadro. URLs redigidas, inclusive addon.
@@ -441,14 +478,18 @@ static void montarTitulos(const char *alvo) {
         CatItem it;
         int idx, k, dup = 0;
         // Sem ID, cada montagem reinseriria o resultado e mudaria a revisao.
-        if (!desc_busca_alvo_item(a, i, &it) || !it.imdb[0]) continue;
+        if (!desc_busca_alvo_item(a, i, &it) || !it.imdb[0] ||
+            !perfil_regra_busca(it.classificacao)) continue;
         idx = cat_indice_por_imdb(it.imdb);
         if (idx >= 0) for (k = 0; k < nc; k++) if (c[k].idx == idx) { dup = 1; break; }
         if (dup) continue;
         busca_normalizar(it.titulo, nome, sizeof nome);
         c[nc].pont = pontuar(nome, alvo);
         if (c[nc].pont < 20) c[nc].pont = 20;
-        c[nc].pont += 6 - (a < 6 ? a : 6);   // primeiro addon desempata
+        // Classe de casamento primeiro: com o artigo a busca ficou com 6
+        // classes a 10 pontos, e bonus de 15 pularia uma classe. p*100 deixa
+        // a classe decidir antes da ordem do addon (0..6) e do bonus (<=15).
+        c[nc].pont = c[nc].pont * 100 + 6 - (a < 6 ? a : 6);   // primeiro addon desempata
         c[nc].ordem = ordem++;
         if (idx >= 0) c[nc++].idx = idx;
         else if (nNovos < DESC_BUSCA_POR_ALVO) {
@@ -468,7 +509,7 @@ static void montarTitulos(const char *alvo) {
     } }
   free(novos);
   // Salvos podem estar fora das fileiras. O bonus pessoal (15) vence a
-  // ordem dos addons (0..6), mas nao a classe de casamento do nome (20).
+  // ordem dos addons (0..6), mas nao a classe de casamento do nome (p*100).
   // Nao usamos nota como popularidade: CatItem nao tem esse dado.
   for (r = -1; r < cat_n_fileiras(); r++) {
     const CatFileira *cf = r >= 0 ? cat_fileira(r) : NULL;
@@ -479,15 +520,17 @@ static void montarTitulos(const char *alvo) {
       int idx = cf ? cf->ini + i : i;
       const CatItem *ci = cat_item(idx);
       int p, k, bonus, dup = 0;
-      if (!ci || !strcmp(ci->tipo, "channel")) continue;
+      if (!ci || !strcmp(ci->tipo, "channel") ||
+          !perfil_regra_busca(ci->classificacao)) continue;
       if (!cf && !tituloDoUsuario(ci)) continue;
       bonus = tituloDoUsuario(ci) || (cf && !strcmp(cf->chave, "continue_watching")) ? 15 : 5;
       busca_normalizar(ci->titulo, nome, sizeof nome);
       if (!(p = pontuar(nome, alvo))) continue;
+      p = p * 100 + bonus;
       for (k = 0; k < nc; k++) {
         const CatItem *o = c[k].idx >= 0 ? cat_item(c[k].idx) : NULL;
         if (c[k].idx == idx || (o && ci->imdb[0] && !strcmp(o->imdb, ci->imdb))) {
-          if (p + bonus > c[k].pont) c[k].pont = p + bonus;
+          if (p > c[k].pont) c[k].pont = p;
           dup = 1; break;
         }
       }
@@ -497,9 +540,9 @@ static void montarTitulos(const char *alvo) {
       if (nc == capacidade) {
         k = 0;
         for (int j = 1; j < nc; j++) if (candCmp(&c[j], &c[k]) > 0) k = j;
-        if (p + bonus <= c[k].pont) continue;
+        if (p <= c[k].pont) continue;
       } else nc++;
-      c[k].idx = idx; c[k].pont = p + bonus; c[k].ordem = ordem++;
+      c[k].idx = idx; c[k].pont = p; c[k].ordem = ordem++;
     }
   }
   // tira os -1 (catalogo no teto) antes de ordenar
@@ -769,9 +812,11 @@ static void montarAjustes(const char *consultaLocal) {
       Linha *l = nova(L_AJUSTE);
       if (!l) return;
       l->ref = resultados[i].op;
+      l->subacao = resultados[i].subacao;
       snprintf(l->t1, sizeof l->t1, "%s", resultados[i].titulo);
-      snprintf(l->t2, sizeof l->t2, "%s%s%s", resultados[i].caminho,
-               resultados[i].valor[0] ? "  ·  " : "", resultados[i].valor);
+      snprintf(l->t2, sizeof l->t2, "%s%s%s%s%s", resultados[i].caminho,
+               resultados[i].valor[0] ? "  ·  " : "", resultados[i].valor,
+               resultados[i].acao[0] ? "  ·  " : "", resultados[i].acao);
       snprintf(l->icone, sizeof l->icone, "%s", resultados[i].icone[0] ? resultados[i].icone : "menu_settings");
       snprintf(l->chave, sizeof l->chave, "aj|%d", resultados[i].op);
     }
@@ -791,6 +836,7 @@ static void montarAjustes(const char *consultaLocal) {
     l = nova(L_AJUSTE);
     if (!l) return;
     l->ref = resultados[i].op;
+    l->subacao = resultados[i].subacao;
     if (topo && i == 0) {
       l->ref2 = 1;
       // So a primeira frase: o melhor resultado e um resumo, nao a ajuda.
@@ -802,8 +848,11 @@ static void montarAjustes(const char *consultaLocal) {
     snprintf(l->t1, sizeof l->t1, "%s", resultados[i].titulo);
     snprintf(l->t2, sizeof l->t2, "%s%s%s%s", resultados[i].caminho,
              resultados[i].valor[0] ? "  ·  " : "", resultados[i].valor,
-             resultados[i].bloqueado ? "  ·  " : "");
-    if (resultados[i].bloqueado) {
+             (resultados[i].acao[0] || resultados[i].bloqueado) ? "  ·  " : "");
+    if (resultados[i].acao[0]) {
+      size_t usado = strlen(l->t2);
+      snprintf(l->t2 + usado, sizeof l->t2 - usado, "%s", resultados[i].acao);
+    } else if (resultados[i].bloqueado) {
       size_t usado = strlen(l->t2);
       snprintf(l->t2 + usado, sizeof l->t2 - usado, "%s", i18n("Indisponível"));
     }
@@ -875,6 +924,7 @@ static void montarGuia(const char *q) {
       Linha *l = nova(L_AJUSTE);
       if (!l) return;
       l->ref = r[k].op;
+      l->subacao = r[k].subacao;
       snprintf(l->t1, sizeof l->t1, "%s", r[k].titulo);
       snprintf(l->t2, sizeof l->t2, "%s%s%s", r[k].caminho, r[k].valor[0] ? " · " : "", r[k].valor);
       snprintf(l->icone, sizeof l->icone, "%s", r[k].icone[0] ? r[k].icone : "menu_settings");
@@ -1225,7 +1275,7 @@ static void acionar(int i) {
     snprintf(r.nome, sizeof r.nome, "%s", it->nome);
     spot_fechar();
     if (tvAbrir) tvAbrir(&r);
-    if (r.tipo == SPOT_TV_ESPORTE) tvAbrirEsporte(r.id);
+    else if (r.tipo == SPOT_TV_ESPORTE) tvAbrirEsporte(r.id);
     return;
   }
   memset(&pedido, 0, sizeof pedido);
@@ -1256,7 +1306,7 @@ static void acionar(int i) {
     case L_COLECAO:  pedido.tipo = SPOT_COLECAO;  pedido.indice = l->ref; break;
     case L_CATALOGO: pedido.tipo = SPOT_CATALOGO; pedido.indice = l->ref; break;
     case L_ADDON:    pedido.tipo = SPOT_ADDONS;   pedido.indice = l->ref; break;
-    case L_AJUSTE:   pedido.tipo = SPOT_AJUSTE;   pedido.indice = l->ref; break;
+    case L_AJUSTE:   pedido.tipo = SPOT_AJUSTE;   pedido.indice = l->ref + l->subacao * 10000; break;
     case L_GUIA:     pedido.tipo = SPOT_GUIA;     pedido.indice = l->ref; break;
     case L_CANAL:
       pedido.tipo = SPOT_CANAL;
@@ -1631,14 +1681,12 @@ void spot_veu(void) {
   ESCALA_MIN_FIM();
 }
 static void spot_veuCorpo_(void) {
-  // O veu do mockup: preto a 55 % sobre a tela de tras.
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.0f, 0.0f, 0.01f, 0.55f);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.0f, 0.0f, 0.01f, 0.72f);
 }
 
 // O MATERIAL DA ILHA, o mesmo da folha de Fontes, do menu e da ilha do relogio:
-// sombra curta, miolo de vidro (gfx_vidro_folha) ou solido, luz larga e fraca
-// BRANCA no canto de cima, sem aro. A luz e a mancha na cor do tema que havia
-// atras da barra sairam: o acento agora so marca estado (o cursor, a voz).
+// sombra curta, miolo de vidro (GFX_VIDRO_DENS_MODAL) ou solido, luz larga e
+// fraca BRANCA no canto de cima, sem aro.
 static void ilhaSpot(GfxRect p, float raioPx, float a) {
   const int vid = ajustes_vidro();
   float raio;
@@ -1647,11 +1695,13 @@ static void ilhaSpot(GfxRect p, float raioPx, float a) {
   raio = raioPx / p.h;
   gfx_rect((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f }, 0, GFX_SOMBRA,
            1.0f, 0, 0, 0.5f, 0, 0, 0, .42f * a);
-  // No vidro, a folha sozinha (78 %), como a do mockup (80 %): o miolo escuro
-  // extra que havia por baixo dela (01/10, sobre cartazes) fechava a ilha a
-  // ponto de a arte de tras sumir — o oposto do que o vidro e.
-  if (vid) gfx_vidro_folha(p, raio, a);
-  else gfx_cor(p, raio, .071f, .075f, .086f, .98f * a);
+  if (vid) {
+    int camAntes = gfx_vidro_camada;
+    gfx_vidro_camada = 1;
+    gfx_vidro(p, raio, GFX_VIDRO_ILHA, .06f, GFX_VIDRO_DENS_MODAL * gfx_vidro_opacidade(), a);
+    gfx_vidro_camada = camAntes;
+    gfx_cor(p, raio, .055f, .059f, .071f, .42f * a);
+  } else gfx_cor(p, raio, .071f, .075f, .086f, .98f * a);
   gfx_luz_canto(p, raio, p.w * .22f, -120.0f, p.w * .6f, 1, 1, 1, (vid ? .06f : .04f) * a);
 }
 
@@ -1670,13 +1720,19 @@ static void desenhaSuperficie(GfxRect p, float a) {
 // fica a mesma e quem gradua e o alfa, como o CSS (rgba(243,242,239,.62)).
 #define SP_TINTA 243, 242, 239
 
-// Uma dica "tecla acao" (o mesmo par do rodape) e a largura dela.
+// Uma dica "tecla acao" com keycap arredondado (padrao 2.1) e a largura dela.
 static float dicaPar(float x, float y, const char *tecla, const char *acao, float a) {
-  char t[96];
-  snprintf(t, sizeof t, "%s %s", tecla, acao);
-  { TxtLinha l = txt_linha(TXT_ILHA_APOIO, t, SP_TINTA, 255);
-    if (x >= 0.0f) txt_desenhar_alpha(l, x, y, a);
-    return (float)l.w; }
+  TxtLinha k = txt_linha(TXT_AJ_KBD, tecla, SP_TINTA, 255);
+  TxtLinha l = txt_linha(TXT_ILHA_APOIO, acao, SP_TINTA, 255);
+  float kh = 28.0f, kw = (float)k.w + 16.0f < 32.0f ? 32.0f : (float)k.w + 16.0f;
+  if (x >= 0.0f) {
+    GfxRect pill = { x, y, kw, kh };
+    if (ajustes_vidro()) gfx_cor(pill, 0.5f, 1.0f, 1.0f, 1.0f, 0.12f * a);
+    else gfx_cor(pill, 0.5f, 0.14f, 0.15f, 0.17f, a);
+    txt_desenhar_alpha(k, x + (kw - (float)k.w) * 0.5f, y + (kh - (float)k.h) * 0.5f, 0.92f * a);
+    txt_desenhar_alpha(l, x + kw + 8.0f, y + (kh - (float)l.h) * 0.5f, 0.58f * a);
+  }
+  return kw + 8.0f + (float)l.w;
 }
 
 static void desenhaCampo(float dy, float a, Uint32 agora) {
@@ -1701,8 +1757,7 @@ static void desenhaCampo(float dy, float a, Uint32 agora) {
   // OK" do mockup — aqui o que o OK faz de verdade no campo).
   if (botoesW() <= 0.0f && painel == P_CAMPO && !ouve) {
     float w = dicaPar(-1.0f, 0, "OK", i18n("Digitar"), a);
-    TxtLinha l = txt_linha(TXT_ILHA_APOIO, "OK", SP_TINTA, 255);
-    dicaPar(barra.x + barra.w - 30.0f - w, ty - l.h * 0.5f, "OK", i18n("Digitar"), .45f * a);
+    dicaPar(barra.x + barra.w - 30.0f - w, ty - 14.0f, "OK", i18n("Digitar"), .85f * a);
     xMax -= w + 24.0f;
   }
   // No modo Ajustes a ponta direita diz o escopo, como kicker.
@@ -1748,7 +1803,7 @@ static void desenhaCampo(float dy, float a, Uint32 agora) {
   }
   // Cursor (ajustes_ui_cursor), com o foco no campo ou com o teclado do
   // sistema aberto para ele.
-  if ((painel == P_CAMPO || painel == P_TECLADO || digitandoSis()) && (nConsulta > 0 || digitandoSis()))
+  if (painel == P_CAMPO || painel == P_TECLADO || digitandoSis())
     ajustes_ui_cursor(cursorX, ty, 30.0f, agora, a);
   // MICROFONE: botao focavel a direita, so onde ha voz (nao se promete o que a
   // TV nao faz). Ouvindo, acende na cor do tema e um anel cresce com o som.
@@ -1953,10 +2008,13 @@ static void desenhaGuia(Linha *l, GfxRect r, float f, float a1, float a2, float 
     GfxRect art = { r.x + 18.0f, r.y + 18.0f, 300.0f, 168.0f };
     if (spTelefone()) { art.w = fminf(art.w, r.w * 0.35f); art.h = art.w * 168.0f / 300.0f; }
     float tx = art.x + art.w + 26.0f, dw = 0.0f, tw, ty;
-    TxtLinha t, m, o;
+    TxtLinha t, m;
     ajustes_guia_imagem(l->ref, art.x, art.y, art.w, art.h);
-    o = txt_linha(TXT_ILHA_APOIO, i18n("OK abre"), SP_TINTA, 255);
-    if (f > 0.02f && !spTelefone()) { txt_desenhar_alpha(o, r.x + r.w - 28.0f - o.w, r.y + (r.h - o.h) * 0.5f, .5f * f * a); dw = o.w + 40.0f; }
+    if (f > 0.02f && !spTelefone()) {
+      dw = dicaPar(-1.0f, 0, "OK", i18n("Abrir"), f * a);
+      dicaPar(r.x + r.w - 28.0f - dw, r.y + (r.h - 28.0f) * 0.5f, "OK", i18n("Abrir"), f * a);
+      dw += 40.0f;
+    }
     tw = r.x + r.w - tx - 26.0f - dw;
     t = txt_linha_corta(TXT_AJ_INSP, l->t1, SP_TINTA, 255, tw);
     m = txt_linha_corta(TXT_ILHA_META, l->t2, SP_TINTA, 255, tw);
@@ -2070,9 +2128,8 @@ static void desenhaLinha(int i, float x, float y, float a) {
     tx = art.x + art.w + 24.0f;
     // "OK Abrir" a direita, no meio da altura: so com o foco nela.
     if (f > 0.02f && !spTelefone()) {
-      TxtLinha o = txt_linha(TXT_ILHA_APOIO, "OK", SP_TINTA, 255);
-      dw = dicaPar(-1.0f, 0, "OK", i18n("Abrir"), a);
-      dicaPar(r.x + r.w - 26.0f - dw, r.y + (r.h - o.h) * 0.5f, "OK", i18n("Abrir"), .5f * f * a);
+      dw = dicaPar(-1.0f, 0, "OK", i18n("Abrir"), f * a);
+      dicaPar(r.x + r.w - 26.0f - dw, r.y + (r.h - 28.0f) * 0.5f, "OK", i18n("Abrir"), f * a);
       dw += 40.0f;
     }
     { float tw = r.x + r.w - tx - 26.0f - dw;
@@ -2097,10 +2154,13 @@ static void desenhaLinha(int i, float x, float y, float a) {
     GfxRect art = { r.x + 18.0f, r.y + 18.0f, 280.0f, 158.0f };
     if (spTelefone()) { art.w = fminf(art.w, r.w * 0.35f); art.h = art.w * 158.0f / 280.0f; }
     float tx = art.x + art.w + 26.0f, dw = 0.0f, tw, ty, bloco;
-    TxtLinha t, m, o;
+    TxtLinha t, m;
     desenhaPreviaAjuste(l->ref, art, a);
-    o = txt_linha(TXT_ILHA_APOIO, "OK abre", SP_TINTA, 255);
-    if (f > 0.02f && !spTelefone()) { txt_desenhar_alpha(o, r.x + r.w - 28.0f - o.w, r.y + (r.h - o.h) * 0.5f, .5f * f * a); dw = o.w + 40.0f; }
+    if (f > 0.02f && !spTelefone()) {
+      dw = dicaPar(-1.0f, 0, "OK", i18n("Abrir"), f * a);
+      dicaPar(r.x + r.w - 28.0f - dw, r.y + (r.h - 28.0f) * 0.5f, "OK", i18n("Abrir"), f * a);
+      dw += 40.0f;
+    }
     tw = r.x + r.w - tx - 26.0f - dw;
     t = txt_linha_corta(TXT_AJ_INSP, l->t1, SP_TINTA, 255, tw);
     m = txt_linha_corta(TXT_ILHA_META, l->t2, SP_TINTA, 255, tw);
@@ -2196,12 +2256,6 @@ static void desenhaLista(float dy, float a) {
   gfx_sem_recorte();
 }
 
-// Dicas do controle em pares tecla + acao, numa cor so (branco a 42 %, o
-// rodape do mockup), 24 px entre um par e o outro.
-static float dica(float x, float y, const char *tecla, const char *acao, float a) {
-  return x + dicaPar(x, y, tecla, acao, .42f * a) + 24.0f;
-}
-
 static void desenhaRodape(float dy, float a) {
   float x = SP_LISTA_X0 + 16.0f, y = SP_CORPO_Y + corpoH - SP_RODAPE_H + 14.0f + dy;
   int recente = painel == P_LISTA && focoL >= 0 && focoL < nLin && lin[focoL].tipo == L_RECENTE;
@@ -2213,21 +2267,26 @@ static void desenhaRodape(float dy, float a) {
     txt_desenhar_alpha(l, x, y, .42f * a);
     return;
   }
+  const char *ks[3], *ls[3];
+  int n = 0;
   if (painel == P_TECLADO) {
-    x = dica(x, y, "OK", i18n("Digitar"), a);
-    x = dica(x, y, "\xe2\x86\x92", i18n("Resultados"), a);
-    dica(x, y, i18n("Voltar"), i18n("Campo"), a);
+    ks[n] = "OK"; ls[n++] = "Digitar";
+    ks[n] = "\xe2\x86\x92"; ls[n++] = "Resultados";
+    ks[n] = "Voltar"; ls[n++] = "Campo";
   } else if (painel == P_LISTA) {
-    x = dica(x, y, "OK", i18n(recente ? "Buscar de novo" : "Abrir"), a);
-    if (recente) x = dica(x, y, i18n("Segure OK"), i18n("Remover"), a);
-    dica(x, y, i18n("Voltar"), i18n("Campo"), a);
+    ks[n] = "OK"; ls[n++] = recente ? "Buscar de novo" : "Abrir";
+    if (recente) { ks[n] = "Segure OK"; ls[n++] = "Remover"; }
+    ks[n] = "Voltar"; ls[n++] = "Campo";
   } else {
     // O "OK Digitar" do campo sem botoes ja esta na ponta da barra.
-    if (botoesW() > 0.0f || painel != P_CAMPO)
-      x = dica(x, y, "OK", i18n(painel == P_MIC ? "Falar" : painel == P_CEL ? "Digitar pelo celular" : "Digitar"), a);
-    x = dica(x, y, "\xe2\x86\x93", i18n("Resultados"), a);
-    dica(x, y, i18n("Voltar"), i18n(nConsulta > 0 ? "Limpar" : "Fechar"), a);
+    if (botoesW() > 0.0f || painel != P_CAMPO) {
+      ks[n] = "OK";
+      ls[n++] = painel == P_MIC ? "Falar" : painel == P_CEL ? "Digitar pelo celular" : "Digitar";
+    }
+    ks[n] = "\xe2\x86\x93"; ls[n++] = "Resultados";
+    ks[n] = "Voltar"; ls[n++] = nConsulta > 0 ? "Limpar" : "Fechar";
   }
+  plrui_dicas(ks, ls, n, x, y + 14.0f, 0, a);
 }
 
 static void spot_desenharCorpo_(Uint32 agora, int veuPronto);

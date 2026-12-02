@@ -32,6 +32,8 @@ int rede_pedir(const RedePedido *p,RedeResposta *r){
   step++;memset(r,0,sizeof *r);r->status=200;r->corpo=strdup(body);r->n_corpo=strlen(body);return 1;
 }
 void rede_resposta_limpar(RedeResposta *r){free(r->corpo);free(r->cabecalhos);memset(r,0,sizeof *r);}
+void rede_job_cancelar(RedeJob *j){(void)j;}
+RedeErro rede_job_estado(RedeJob *j){(void)j;return REDE_OK;}
 int main(void){
   RedeResposta r; char token[128],user[64];
   assert(!em_connect_pedir("user/authenticate","{\"rawpw\":\"fixture-password\"}",NULL,NULL,&r));

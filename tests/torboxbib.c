@@ -35,7 +35,7 @@ int main(void) {
   snprintf(ultimoJson, sizeof ultimoJson,
     "{\"success\":true,\"data\":["
     "{\"id\":41,\"name\":\"Filme 41\",\"hash\":\"aa\",\"usenet\":false,"
-      "\"files\":[{\"id\":10,\"name\":\"F41/filme.mkv\",\"size\":500000000}]},"
+      "\"files\":[{\"id\":10,\"name\":\"F41/filme.mkv\",\"size\":500000000,\"cached\":true}]},"
     "{\"id\":7,\"name\":\"Usenet 7\",\"hash\":\"bb\",\"usenet\":true,"
       "\"files\":[{\"id\":3,\"name\":\"u7/leia.txt\",\"size\":40},"
                   "{\"id\":9,\"name\":\"u7/parte1.mkv\",\"size\":900000000},"

@@ -158,6 +158,7 @@ static const char *guiaIcTela(int t) {
 }
 
 static void guiaAbrir(int daNov) {
+  if (pfBloqueado()) return;
   guiaAberto = 1;
   guiaExemplo = 0;
   memset(&gv, 0, sizeof gv);
@@ -1100,9 +1101,29 @@ static void guiaInspetorAjustes(GfxRect ir) {
 static void guiaAgir(int b) {
   int e = gv.ent, bs[3], nb = guiaBotoes(e, bs);
   if (e < 0 || b < 0 || b >= nb) return;
+  // Trava infantil antes de qualquer botao: nem o exemplo abre sobre PF_BLOQUEIO;
+  // "Abrir em Ajustes" e o Farol so levam o foco a linha, sem abrir nada.
+  if (pfBloqueado()) {
+    guiaFechar();
+    if (bs[b] == GB_AJUSTES) focarOpcao(GUIA_ENT[e].alvo);
+    else if (bs[b] == GB_TELA && GUIA_ENT[e].tela == GT_FAROL) focarOpcao(AJ_FAROL);
+    return;
+  }
   if (bs[b] == GB_EXEMPLO) { guiaExemplo = GUIA_ENT[e].exemplo; guiaExT = 0; return; }
-  if (bs[b] == GB_AJUSTES) { int op = GUIA_ENT[e].alvo; guiaFechar(); focarOpcao(op); return; }
-  if (GUIA_ENT[e].tela == GT_FAROL) { guiaFechar(); focarOpcao(AJ_FAROL); resolver_abrir(); return; }
+  if (bs[b] == GB_AJUSTES) {
+    int op = GUIA_ENT[e].alvo;
+    guiaFechar();
+    if (op >= 0 && ((uxAvancada(op) && !lig(AJ_AVANCADAS)) || uxDepOculta(op)))
+      triAbrirBuscaAutorizacao(op, 0);
+    else
+      focarOpcao(op);
+    return;
+  }
+  if (GUIA_ENT[e].tela == GT_FAROL) {
+    guiaFechar(); focarOpcao(AJ_FAROL);
+    resolver_abrir();
+    return;
+  }
   pediuTela = GUIA_ENT[e].tela;
 }
 static int guiaVoltar(SDL_Keycode k, const SDL_Event *e) {
@@ -1239,6 +1260,7 @@ void ajustes_guia_imagem(int e, float x, float y, float w, float h) {
 // Abre o guia ja na entrada `e` (o OK num resultado do Spotlight).
 void ajustes_guia_ir(int e) {
   if (e < 0 || e >= GUIA_NENT) return;
+  if (pfBloqueado()) { focarOpcao(AJ_GUIA); return; }
   if (!guiaAberto) guiaAbrir(0);
   gv.idx = GI_CAP0 + GUIA_ENT[e].cap;
   gv.col = GC_LISTA;

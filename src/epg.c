@@ -1724,9 +1724,34 @@ int epg_proximo(int epg, time_t agora, int k, EpgProg *p) {
   pthread_mutex_lock(&trava);
   topo = P.canais[epg].evIni + P.canais[epg].evN;
   m = pubPrimeiroVivo(epg, agora);
-  if (m >= 0 && (time_t)P.evs[m].ini <= agora) m++;
+  if (m >= 0 && (time_t)P.evs[m].ini <= agora) {
+    const char *curTit = P.arena + P.evs[m].tit;
+    int curFim = P.evs[m].fim;
+    m++;
+    while (m < topo && P.evs[m].ini < curFim) {
+      const char *nt = P.arena + P.evs[m].tit;
+      if ((curTit && nt && !strcmp(nt, curTit)) || P.evs[m].fim <= curFim) {
+        m++;
+        continue;
+      }
+      break;
+    }
+  }
   if (m >= 0) {
-    m += k;
+    while (k > 0 && m < topo) {
+      const char *prevTit = P.arena + P.evs[m].tit;
+      int prevFim = P.evs[m].fim;
+      m++;
+      while (m < topo && P.evs[m].ini < prevFim) {
+        const char *nt = P.arena + P.evs[m].tit;
+        if ((prevTit && nt && !strcmp(nt, prevTit)) || P.evs[m].fim <= prevFim) {
+          m++;
+          continue;
+        }
+        break;
+      }
+      k--;
+    }
     if (m < topo) { pubProg(m, p); ok = 1; }
   }
   pthread_mutex_unlock(&trava);
@@ -1796,6 +1821,13 @@ int epg_faixa_desde(int epg, time_t de, time_t ate, int pular, EpgProg *out, int
 
 int epg_faixa(int epg, time_t de, time_t ate, EpgProg *out, int cap) {
   return epg_faixa_desde(epg, de, ate, 0, out, cap);
+}
+
+int epg_canal_tier(int epg, int metodo) {
+  if (epg < 0) return EPG_TIER_NENHUM;
+  if (metodo == EPG_M_MANUAL) return EPG_TIER_MANUAL;
+  const char *f = epg_canal_fonte(epg);
+  return (f && f[0]) ? EPG_TIER_PROVEDOR : EPG_TIER_PUBLICO;
 }
 
 // --- teste ----------------------------------------------------------------------------

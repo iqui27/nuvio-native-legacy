@@ -154,6 +154,7 @@
 #include "agendaui.h"
 #include "botoes.h"
 #include "plrui.h"
+#include "tela21.h"
 #include "agenda.h"
 #include "gfx.h"
 #include "text.h"
@@ -1428,9 +1429,9 @@ static void linhaEpisodio(const AgItem *it, char *dst, size_t tam) {
   dst[0] = 0;
   if (it->dataProx[0] && it->temporada > 0 && it->episodio > 0) {
     if (it->nomeEp[0])
-      snprintf(dst, tam, "T%d E%d \xc2\xb7 %s", it->temporada, it->episodio, it->nomeEp);
+      snprintf(dst, tam, i18n("T%dE%d · %s"), it->temporada, it->episodio, it->nomeEp);
     else
-      snprintf(dst, tam, "T%d E%d", it->temporada, it->episodio);
+      snprintf(dst, tam, i18n("T%dE%d"), it->temporada, it->episodio);
     return;
   }
   if (it->dataUlt[0]) {
@@ -1654,10 +1655,10 @@ static void desenhaEsquerda(const AgC1 *L, float a) {
 
   if (aviso) {
     // Ambar apagado e nao o acento: e informacao, nao erro. No pe da coluna.
-    float lh = P(23);
+    float lh = P(23), base = (!agColunaUnica() && !layout_desktop_ativo()) ? 86.0f : 44.0f;
     int nl = agendaui_sinopse_linhas(TXT_ILHA_HORA, aviso, w / escDe(16.0f, 15), 2, 214, 178, 110);
     if (nl < 1) nl = 1;
-    blocoC1(TXT_ILHA_HORA, 15, aviso, L->x0, NV_TELA_H - P(44) - lh * (float)nl,
+    blocoC1(TXT_ILHA_HORA, 15, aviso, L->x0, NV_TELA_H - P(base) - lh * (float)nl,
             16.0f, w, 23.0f, 2, 214, 178, 110, a);
   }
 }
@@ -1716,13 +1717,7 @@ static float segC1(float xDir, float yc, int desenhar) {
 // sombra curta, miolo de vidro (gfx_vidro_folha) ou solido e a luz larga e
 // fraca no canto de cima. Sem aro.
 static void ilhaC1(GfxRect p) {
-  const int vid = ajustes_vidro();
-  float raio = P(36) / p.h;
-  gfx_sombra_sob((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f }, 1.0f, 0, 0.5f,
-                 0, 0, 0, .38f, p, raio * p.h, vid ? 0.0f : .98f);
-  if (vid) gfx_vidro_folha(p, raio, 1.0f);
-  else gfx_cor(p, raio, .071f, .075f, .086f, .98f);
-  if (!vid) gfx_luz_canto(p, raio, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f);
+  t21_ilha_folha(p, P(36), 1.0f);
 }
 
 // O cabecalho da ilha: a contagem a esquerda e o seletor a direita.
@@ -1740,6 +1735,10 @@ static void cabecalhoIlha(const AgC1 *L) {
     snprintf(sub, sizeof sub, i18n("%d série com data confirmada · %d acompanhadas"), comData, n);
   else
     snprintf(sub, sizeof sub, i18n("%d séries com data confirmada · %d acompanhadas"), comData, n);
+  if (agenda_atualizando()) {
+    size_t sl = strlen(sub);
+    snprintf(sub + sl, sizeof sub - sl, " \xc2\xb7 %s", i18n("Carregando…"));
+  }
   if (agColunaUnica()) {
     blocoC1(TXT_G28R, 28, sub, L->pnX + P(22), L->pnY + P(agTelefonePx(24)),
             agTelefonePx(28), L->pnW - P(44), agTelefonePx(40), 2, AG_INK2, 1);
@@ -1809,8 +1808,11 @@ static void metaTelefone(const AgItem *it, char *meta, size_t tam) {
     size_t u;
     dataLinha(it, dl, sizeof dl);
     u = (size_t)snprintf(meta, tam, "%s", dl);
-    if (it->temporada > 0 && it->episodio > 0 && u < tam)
-      u += (size_t)snprintf(meta + u, tam - u, " \xc2\xb7 T%d E%d", it->temporada, it->episodio);
+    if (it->temporada > 0 && it->episodio > 0 && u < tam) {
+      char ep[24];
+      snprintf(ep, sizeof ep, i18n("T%dE%d"), it->temporada, it->episodio);
+      u += (size_t)snprintf(meta + u, tam - u, " \xc2\xb7 %s", ep);
+    }
     if (selo[0] && u < tam) u += (size_t)snprintf(meta + u, tam - u, " \xc2\xb7 %s", selo);
     if (it->rede[0] && u < tam) snprintf(meta + u, tam - u, " \xc2\xb7 %s", it->rede);
   } else {
@@ -1896,8 +1898,11 @@ static void linhaC1(const AgC1 *L, const AgItem *it, float y, float f) {
         agenda_falta(it->dataProx, fal, sizeof fal);
         if (fal[0] && u < sizeof meta) u += (size_t)snprintf(meta + u, sizeof meta - u, " \xc2\xb7 %s", fal);
       }
-      if (it->temporada > 0 && it->episodio > 0 && u < sizeof meta)
-        u += (size_t)snprintf(meta + u, sizeof meta - u, " \xc2\xb7 T%d E%d", it->temporada, it->episodio);
+      if (it->temporada > 0 && it->episodio > 0 && u < sizeof meta) {
+        char ep[24];
+        snprintf(ep, sizeof ep, i18n("T%dE%d"), it->temporada, it->episodio);
+        u += (size_t)snprintf(meta + u, sizeof meta - u, " \xc2\xb7 %s", ep);
+      }
       if (it->rede[0] && u < sizeof meta)
         snprintf(meta + u, sizeof meta - u, " \xc2\xb7 %s", it->rede);
     } else {
@@ -1905,7 +1910,7 @@ static void linhaC1(const AgC1 *L, const AgItem *it, float y, float f) {
       const char *sit = situacaoTxt(it);
       linhaEpisodio(it, ep, sizeof ep);
       if (sit && ep[0]) snprintf(meta, sizeof meta, "%s \xc2\xb7 %s", sit, ep);
-      else snprintf(meta, sizeof meta, "%s", sit ? sit : ep[0] ? ep : i18n("Sem data"));
+      else snprintf(meta, sizeof meta, "%s", sit ? sit : ep[0] ? ep : (!it->titulo[0] && agenda_atualizando()) ? i18n("Carregando…") : i18n("Sem data"));
     }
     txC1(TXT_ILHA_APOIO, 16, meta, AG_INK2, tx, ny + nh + P(2), 18.0f, tw, apaga); }
 }
@@ -3190,6 +3195,10 @@ static void desenharNaEscala(Uint32 agora) {
       snprintf(sub, sizeof sub, i18n(comData == 1 ? "%d série com data confirmada · %d acompanhadas"
                                                   : "%d séries com data confirmada · %d acompanhadas"),
                comData, n);
+    if (agenda_atualizando()) {
+      size_t sl = strlen(sub);
+      snprintf(sub + sl, sizeof sub - sl, " \xc2\xb7 %s", i18n("Carregando…"));
+    }
     txC1(agColunaUnica() ? TXT_G28R : TXT_AJ_ESTADO, agColunaUnica() ? 28 : 18,
          sub, AG_INK2, x, yc, agColunaUnica() ? agTelefonePx(28) : 20.0f, xDir - x, 1.0f);
     if (aviso)
@@ -3198,6 +3207,10 @@ static void desenharNaEscala(Uint32 agora) {
            agColunaUnica() ? agTelefonePx(20) : 16.0f, xDir - x, 1.0f);
     desenhaBarraCalendario(x, xDir);
     if (n > 0) desenhaCalendarioMensal();
+    if (!agColunaUnica() && !layout_desktop_ativo() && ctxA <= 0.01f) {
+      const char *k[] = { "OK", "Voltar" }, *r[] = { "Abrir", "Lista" };
+      plrui_dicas(k, r, 2, agX(), NV_TELA_H - P(34), 0, 1.0f);
+    }
     if (ctxA > 0.01f) desenhaContexto(ctxA);
     return;
   }
@@ -3217,11 +3230,20 @@ static void desenharNaEscala(Uint32 agora) {
     blocoC1(TXT_AJ_ESTADO, 18,
             i18n("Salve uma série ou comece a assistir para ela aparecer aqui"),
             L.x0, L.infoY, 21.0f, L.artW, 30.0f, 3, AG_INK2, 1.0f);
+    if (!layout_desktop_ativo() && ctxA <= 0.01f) {
+      const char *k[] = { "OK", "Voltar" }, *r[] = { "Trocar", "Fechar" };
+      plrui_dicas(k, r, 2, L.x0, NV_TELA_H - P(54), 0, 1.0f);
+    }
     return;
   }
 
   if (!agColunaUnica()) desenhaEsquerda(&L, 1.0f);
   desenhaLista(&L);
+  if (!agColunaUnica() && !layout_desktop_ativo() && ctxA <= 0.01f) {
+    const char *k[] = { "OK", "Voltar" };
+    const char *r[] = { focoCabecalho ? "Trocar" : "Opções", "Fechar" };
+    plrui_dicas(k, r, 2, L.x0, NV_TELA_H - P(54), 0, 1.0f);
+  }
   if (ctxA > 0.01f) desenhaContexto(ctxA);
 }
 

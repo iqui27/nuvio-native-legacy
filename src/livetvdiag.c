@@ -486,7 +486,7 @@ static void iniciarPlayer(int f) {
     video_janela((int)quadroPlayer.x, (int)quadroPlayer.y, (int)quadroPlayer.w, (int)quadroPlayer.h);
   if (!L.pfVivo) {
     x->falha = LTD_TEM_PLAYER ? LTD_ERRO_PLAYER : LTD_SEM_TESTE;
-    snprintf(x->erro, sizeof x->erro, "%s", LTD_TEM_PLAYER ? "load recusado" : "");
+    snprintf(x->erro, sizeof x->erro, "%s", LTD_TEM_PLAYER ? i18n("Falha na reprodução") : "");
   }
 }
 

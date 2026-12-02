@@ -4,8 +4,11 @@
 #include "../src/faixas.c"
 #include <assert.h>
 static VideoFaixa emb[1];
-int video_n_legenda(void) { return 0; }
-const VideoFaixa *video_legenda(int i) { return i >= 0 && i < 1 ? &emb[i] : NULL; }
+static int nEmb;
+int video_n_legenda(void) { return nEmb; }
+const VideoFaixa *video_legenda(int i) { return i >= 0 && i < nEmb ? &emb[i] : NULL; }
+int video_legenda_atual(void) { return nEmb > 0 ? 0 : -1; }
+void legendasui_id_addon(const Legenda *l, char out[24]) { (void)l; out[0] = 0; }
 int mkvass_estado(void) { return 0; }
 int video_n_audio(void) { return 1; }
 int mkvass_varredura(void) { return 0; }
@@ -121,12 +124,18 @@ int main(void) {
   tecla(SDLK_RETURN, 0); ponteiroSub(4, 0); assert(ctlSub == 4 && estilo.familia == 0);
   ponteiroEscolher(4, 0); assert(estilo.familia == 4 && ctl == -1);
 
-  // Rows without a control still act on OK; Restaurar resets.
+  // Rows without a control still act on OK; Restaurar resets (and sits last).
+  assert(!strcmp(EST_ROT[EST_FONTE], "Fonte da legenda"));
+  assert(estId(nEst() - 1) == EST_RESTAURAR);
   irPara(8); tecla(SDLK_RETURN, 0); assert(ctl == -1 && estilo.negrito == 1);
-  irPara(9); tecla(SDLK_RETURN, 0); assert(estilo.tamanho == 120 && estilo.familia == TXT_FAMILIA_INTER);
+  irPara(nEst() - 1); tecla(SDLK_RETURN, 0); assert(estilo.tamanho == 120 && estilo.familia == TXT_FAMILIA_INTER);
+
+  // D-pad DOWN from partial top rows (col 3-4 -> row 1 col 3-4 -> last item on ragged last row).
+  irPara(8); tecla(SDLK_DOWN, 0); assert(foco[FX_COL_ESTILO] == nEst() - 1);
+  irPara(9); tecla(SDLK_DOWN, 0); assert(foco[FX_COL_ESTILO] == nEst() - 1);
 
   // Authored ASS values stay preserved until the user explicitly changes a
-  // field. The controls remain editable, as in the upstream player.
+  // field. The controls remain editable, as in the upstream player, except Espacamento.
   ass = 1;
   irPara(1); assert(estiloPreservadoAss(1));
   tecla(SDLK_RETURN, 0); assert(ctl == 1);
@@ -134,7 +143,19 @@ int main(void) {
   irPara(2); assert(estiloPreservadoAss(2));
   tecla(SDLK_RETURN, 0); assert(ctl == 2);
   tecla(SDLK_RIGHT, 0); assert(!estiloPreservadoAss(2));
+  assert(estiloPreservadoAss(EST_ESPACO) == 1);
+  for (int i = 0; i < nEst(); i++) if (estId(i) == EST_ESPACO) { irPara(i); break; }
+  tecla(SDLK_RETURN, 0); assert(ctl == -1);
   irPara(0); tecla(SDLK_RETURN, 0); assert(ctl == 0);                 // size stays a slider
-  puts("estilo controls: sliders, palette and font list open in place ok");
+  ctl = -1; ass = 0;
+
+  // Image subtitles (PGS/VobSub/DVB): style grid only offers Opacity (3) and Delay (7).
+  memset(&emb[0], 0, sizeof emb[0]);
+  snprintf(emb[0].codec, sizeof emb[0].codec, "S_HDMV/PGS");
+  nEmb = 1;
+  assert(faixas_legenda_eh_pgs() == 1);
+  assert(nEst() == 2 && estId(0) == 3 && estId(1) == 7);
+  nEmb = 0;
+  puts("estilo controls: sliders, palette, PGS, ASS spacing and font list ok");
   return 0;
 }

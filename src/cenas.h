@@ -9,6 +9,10 @@
 void cenas_tecla(void);
 int  cenas_n(void);
 int  cenas_item(int i, MarcaCena *saida);   // 0 = a mais antiga
+int  cenas_listar_titulo(const char *imdb, int temporada, int episodio, MarcaCena *out, int max);
+int  cenas_tem_perto(const char *imdb, int temporada, int episodio, int seg);
+int  cenas_remover(const char *imdb, int temporada, int episodio, int seg);
+int  cenas_enviar_marca(const MarcaCena *m);
 
 // Arma a abertura de `imdb` em `seg` (episodio 0 = qualquer). Vale para o
 // proximo Play desse titulo, por CENAS_ARMADA_MS.

@@ -73,6 +73,7 @@ assert not achados_rotulo('snprintf(b, n, "%s %s", "[fonte-cdn]", ling_nome(c));
 assert not achados_rotulo('snprintf(b, n, "%s %s", "[voltafonte-x]", ling_nome(c));')
 assert not achados_rotulo('snprintf(b, n, "%s %s", u8"[abrir-diag]", ling_nome(c));')
 assert achados_rotulo('snprintf(b, n, "%s %s", "[outro]", ling_nome(c));')
+assert not achados_rotulo('if (uxContem(busca, ling_nome(c))) return;')
 assert "return" in varredura.contexto("// don't\nif (x) {\nreturn \"abc\"", len("// don't\nif (x) {\nreturn \"abc\""))
 print("ok  sintaxe printf dinâmica/espaçada/vazia, inclusive depois de dígito")
 print("ok  vírgulas em subscrito/inicializador e comentários não mudam o contexto")
@@ -705,6 +706,35 @@ def teste_diff_hex_prosa_e_tabelas_idioma(tmp):
     print("ok  diff-hex: prosa explicativa e idioma_*.h passam; hex real e idioma.h reprovam")
 
 
+def teste_ux_busca_indice_nao_e_tela(tmp):
+    repo = novo_repo(tmp)
+    alvo = repo / "src/ajustes_ux_dados.inc"
+    alvo.write_text(
+        "static void uxIndexar(char *indice, const char *busca) {\n"
+        "  (void)indice; (void)busca;\n"
+        "}\n",
+        encoding="utf-8")
+    base = commit_fixture(repo)
+
+    com_busca = (
+        "static void uxIndexar(char *indice, const char *busca) {\n"
+        '  uxIndiceAcrescentar(indice, 128, "testar teste chave do da de of test key");\n'
+        '  if (uxContem(busca, "apagar")) return;\n'
+        "}\n")
+    alvo.write_text(com_busca, encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "PASS", f"helpers de busca em ajustes_ux_dados.inc não podem reprovar i18n:\n{detail}"
+
+    alvo.write_text(com_busca + 'static void f(void) { txt_linha(0, "Frase nova sem chave"); }\n', encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "FAIL" and "Frase nova sem chave" in detail, detail
+
+    alvo.write_text(com_busca + 'static void f(const char *busca) { if (uxContem(busca, "apagar")) txt_linha(0, "Frase guardada sem chave"); }\n', encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "FAIL" and "Frase guardada sem chave" in detail, detail
+    print("ok  uxIndiceAcrescentar/uxContem: índice de busca não gera falso positivo")
+
+
 with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_negcache(os.path.join(tmp, "neg"))
     teste_novidades_aninhado(os.path.join(tmp, "nov"))
@@ -729,6 +759,7 @@ with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_diferencial_remocao_chave_idioma_tab_reprova_arquivo_intocado(os.path.join(tmp, "diff-tab"))
     teste_diferencial_preexistente_em_path_unicode(os.path.join(tmp, "diff-unicode"))
     teste_diff_hex_prosa_e_tabelas_idioma(os.path.join(tmp, "diff-hex"))
+    teste_ux_busca_indice_nao_e_tela(os.path.join(tmp, "ux-busca"))
 
 print("varredura_includes: tudo ok")
 PY

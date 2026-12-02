@@ -147,3 +147,59 @@ int parear_rede_falhou(void) {
   SDL_AtomicUnlock(&trava);
   return falhou;
 }
+
+static char edUrlBase[420];
+
+void parear_rede_edremoto_definir_url(const char *urlBase) {
+  SDL_AtomicLock(&trava);
+  snprintf(edUrlBase, sizeof edUrlBase, "%s", urlBase ? urlBase : "");
+  SDL_AtomicUnlock(&trava);
+}
+
+static const char *edBase(char *buf, size_t n) {
+  const char *e = getenv("NUVIO_EDREMOTO_URL");
+  SDL_AtomicLock(&trava);
+  snprintf(buf, n, "%s", (e && e[0]) ? e : edUrlBase[0] ? edUrlBase : base());
+  SDL_AtomicUnlock(&trava);
+  return buf;
+}
+
+int parear_rede_edremoto_registrar(const char *codigo, long expiraEm) {
+  char b[420], destino[480], norm[16], *r;
+  Jsw w;
+  int st = 0;
+  static const char *cab[] = { "Content-Type: application/json", NULL };
+  parear_edremoto_normalizar(codigo, norm, sizeof norm);
+  if (!parear_edremoto_codigo_valido(norm)) return 0;
+  edBase(b, sizeof b);
+  if (!b[0] || !parear_endereco_ok(b)) return 0;
+  snprintf(destino, sizeof destino, "%s/edremoto/parear", b);
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  jsw_cs(&w, "codigo", norm);
+  jsw_ci(&w, "expiraEm", (long long)expiraEm);
+  jsw_obj_fim(&w);
+  r = rede_postar_st(destino, PAREAR_TEMPO_REDE, cab, jsw_texto_final(&w), &st);
+  jsw_livre(&w);
+  free(r);
+  return st >= 200 && st < 300;
+}
+
+int parear_rede_edremoto_buscar(const char *codigo, char *jsonOut, unsigned tamJson) {
+  char b[420], destino[480], norm[16], *r;
+  int st = 0;
+  if (jsonOut && tamJson) jsonOut[0] = 0;
+  parear_edremoto_normalizar(codigo, norm, sizeof norm);
+  if (!parear_edremoto_codigo_valido(norm)) return 0;
+  edBase(b, sizeof b);
+  if (!b[0] || !parear_endereco_ok(b)) return 0;
+  snprintf(destino, sizeof destino, "%s/edremoto/lote?codigo=%s", b, norm);
+  r = rede_baixar_st(destino, PAREAR_TEMPO_REDE, NULL, &st);
+  if (r && st >= 200 && st < 300) {
+    if (jsonOut && tamJson) snprintf(jsonOut, tamJson, "%s", r);
+    free(r);
+    return 1;
+  }
+  free(r);
+  return 0;
+}
