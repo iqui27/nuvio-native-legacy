@@ -38,6 +38,8 @@ static int eng_ntracks;
 static int eng_dv, eng_truehd, eng_dts_off, eng_fixed, eng_ac3_pref;
 static int eng_opens, eng_audio_swaps, eng_last_stream;
 static int eng_fail_once;
+static int pipe_loads, pipe_audio_stream, pipe_channels, pipe_dovi_profile;
+static char pipe_audio_codec[16], pipe_hdr[32];
 
 struct DtsEngine {
   DtsMediaInfo info;
@@ -233,8 +235,18 @@ DtsPipeline *dts_pipeline_create(const char *a, const char *w, int m, void (*cb)
   return p;
 }
 int dts_pipeline_load(DtsPipeline *p, const DtsMediaInfo *m, double t) {
-  (void)m; (void)t;
+  (void)t;
   if (p->loaded) return 0;
+  pthread_mutex_lock(&eng_mu);
+  pipe_loads++;
+  if (m) {
+    pipe_audio_stream = m->audio_stream;
+    pipe_channels = m->channels;
+    pipe_dovi_profile = m->dovi_profile;
+    snprintf(pipe_audio_codec, sizeof pipe_audio_codec, "%s", m->audio_codec);
+    snprintf(pipe_hdr, sizeof pipe_hdr, "%s", m->hdr);
+  }
+  pthread_mutex_unlock(&eng_mu);
   p->loaded = 1;
   return 1;
 }
@@ -359,6 +371,8 @@ static void setup_fixture(int edid, int orig, int ac3_out,
   pthread_mutex_lock(&eng_mu);
   eng_opens = 0; eng_audio_swaps = 0; eng_last_stream = -1;
   eng_dv = 0; eng_truehd = 0; eng_dts_off = 0; eng_fixed = 0;
+  pipe_loads = 0; pipe_audio_stream = -1; pipe_channels = 0; pipe_dovi_profile = 0;
+  pipe_audio_codec[0] = 0; pipe_hdr[0] = 0;
   eng_ntracks = 1 + nm;
   memset(eng_tracks, 0, sizeof eng_tracks);
   eng_tracks[0] = (DtsTrack){.stream_index = 0, .kind = DTS_VIDEO};
@@ -592,8 +606,51 @@ int main(void) {
     puts("dvaudio_dts_dv_lg: case 5 (Original preserved + DTS Native/AC3/AAC output distinction) ok");
   }
 
-  /* 6. Physical C9 ordinal 40 control: TV on AC-3 (both filtered nAudio=1 and equal nAudio=2)
-   * keeps AC-3 passthrough untouched. */
+  /* 6. Real physical C9 ordinal 40 item 1 control: MKV only en/A_DTS, TV en/dts ordinal 0,
+   * EDID TrueHD (no DTS) via edidResposta(), Converter dtsLgLocal=2, active DV ->
+   * converted AC-3 5.1 output (explicitly distinct from original AC-3 passthrough). */
+  {
+    const FixTrack mkv[] = {
+      {"A_DTS", "en", "DTS 5.1", "dts", 6},
+    };
+    const FixTrack tv[] = {{"dts", "en", "DTS 5.1", "dts", 6}};
+    setup_fixture(-1, 0, 1, mkv, 1, tv, 1, 0);
+    assert(ajustes_dts_original() == 0 && ajustes_dts_ac3() == 1 && ajustes_dts_desligado() == 0);
+    edidResposta(NULL, (LSMessage *)"{\"configs\":{\"tv.model.edidType\":\"TrueHD\",\"tv.model.modelname\":\"OLED55C9PSA\"}}", NULL);
+    assert(__atomic_load_n(&edidDts, __ATOMIC_ACQUIRE) == 0);
+    assert(!strcmp(video_tv_modelo(), "OLED55C9PSA"));
+
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL && dvAudioMkvOrd == -1 && dvAudioDe[0] == 0);
+    assert(dtsRotaOff == 0 && eng_dv == 1 && eng_dts_off == 0 && eng_fixed == 0);
+
+    pump_until_ready(10);
+    DtsPlaybackStatus st;
+    dts_playback_status(dtsSessao, &st);
+    pthread_mutex_lock(&eng_mu);
+    int pl = pipe_loads, pas = pipe_audio_stream, pch = pipe_channels, pdv = pipe_dovi_profile;
+    char pcodec[16], phdr[32];
+    snprintf(pcodec, sizeof pcodec, "%s", pipe_audio_codec);
+    snprintf(phdr, sizeof phdr, "%s", pipe_hdr);
+    pthread_mutex_unlock(&eng_mu);
+
+    assert(video_dv_ativo() == 1 && vidDV == 1);
+    assert(!strcmp(st.info.hdr, "DolbyVision") && st.info.dovi_profile == 8);
+    assert(pl == 1 && !strcmp(phdr, "DolbyVision") && pdv == 8);
+    assert(nAudio == 1 && audioAtual == 0);
+    assert(!strcmp(faixaAudio[0].codec, "dts") && faixaAudio[0].stream_index == 10);
+    assert(st.info.audio_stream == 10 && pas == 10);
+    assert(!strcmp(st.info.audio_codec, "ac3") && st.info.channels == 6);
+    assert(!strcmp(pcodec, "ac3") && pch == 6);
+    assert(strcmp(st.info.audio_codec, faixaAudio[audioAtual].codec) != 0);
+    assert(dtsEstado == VIDEO_DTS_CONVERTIDO);
+    assert(!strcmp(video_dts_saida(), "DTS \xe2\x86\x92 AC3 5.1"));
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 6 (C9 ordinal 40 item 1: only en/A_DTS + TrueHD EDID + dtsLgLocal=2 -> converted AC-3 5.1 + DV) ok");
+  }
+
+  /* 7. Distinct control: original AC-3 track passthrough (both filtered nAudio=1 and equal nAudio=2)
+   * keeps input AC-3 untouched without DTS conversion. */
   {
     const FixTrack mkv[] = {
       {"A_DTS/LOSSLESS", "en", "DTS-HD MA 5.1", "dts", 6},
@@ -604,6 +661,17 @@ int main(void) {
     video_bombear();
     assert(dtsModoDv == 1 && dtsSessao != NULL && dvAudioDe[0] == 0 && dvAudioMkvOrd == 1);
     pump_until_ready(11);
+    DtsPlaybackStatus st;
+    dts_playback_status(dtsSessao, &st);
+    pthread_mutex_lock(&eng_mu);
+    int pl = pipe_loads, pas = pipe_audio_stream;
+    char pcodec[16];
+    snprintf(pcodec, sizeof pcodec, "%s", pipe_audio_codec);
+    pthread_mutex_unlock(&eng_mu);
+    assert(video_dv_ativo() == 1);
+    assert(!strcmp(faixaAudio[audioAtual].codec, "ac3") && faixaAudio[audioAtual].stream_index == 11);
+    assert(!strcmp(st.info.audio_codec, "ac3") && !strcmp(st.info.audio_codec, faixaAudio[audioAtual].codec));
+    assert(pl == 1 && pas == 11 && !strcmp(pcodec, "ac3"));
     assert(dtsEstado == 0 && !strcmp(video_dts_saida(), ""));
     dts_playback_close(dtsSessao); dtsSessao = NULL;
 
@@ -615,9 +683,18 @@ int main(void) {
     video_bombear();
     assert(dtsModoDv == 1 && dtsSessao != NULL && dvAudioDe[0] == 0);
     pump_until_ready(11);
+    dts_playback_status(dtsSessao, &st);
+    pthread_mutex_lock(&eng_mu);
+    pl = pipe_loads; pas = pipe_audio_stream;
+    snprintf(pcodec, sizeof pcodec, "%s", pipe_audio_codec);
+    pthread_mutex_unlock(&eng_mu);
+    assert(video_dv_ativo() == 1 && audioAtual == 1);
+    assert(!strcmp(faixaAudio[audioAtual].codec, "ac3") && faixaAudio[audioAtual].stream_index == 11);
+    assert(!strcmp(st.info.audio_codec, "ac3") && !strcmp(st.info.audio_codec, faixaAudio[audioAtual].codec));
+    assert(pl == 1 && pas == 11 && !strcmp(pcodec, "ac3"));
     assert(dtsEstado == 0 && !strcmp(video_dts_saida(), ""));
     dts_playback_close(dtsSessao); dtsSessao = NULL;
-    puts("dvaudio_dts_dv_lg: case 6 (C9 ordinal 40 AC-3 control) ok");
+    puts("dvaudio_dts_dv_lg: case 7 (original AC-3 passthrough control, distinct from C9 ordinal 40 item 1) ok");
   }
 
   puts("dvaudio_dts_dv_lg ok");
