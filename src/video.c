@@ -4016,9 +4016,24 @@ static void dvVoltarEntrada(void) {
   marco(m);
   video_buscar(dvEntradaSeg);
 }
+// DTS nativo x Dolby Vision no arquivo: -1 = EDID ainda pendente (tenta de
+// novo no proximo bombear); 1 = o DTS nativo vence e o DV nao deve converter
+// nem escolher DTS; 0 = o DTS pode alimentar o DV. A excecao de "Original" com
+// EDID positivo fica em nv_dts_dv_nativo_estado: ali o passthrough integral
+// preserva DV e a faixa exata, entao nao ha vitoria do HDR10.
+static int dvDtsNativoVence(void) {
+  int temDts = 0;
+  for (int i = 0; i < dvAudios; i++)
+    if (!strncmp(dvAudioCodec[i], "A_DTS", 5)) { temDts = 1; break; }
+  if (!temDts) return 0;
+  return nv_dts_dv_nativo_estado(__atomic_load_n(&edidDts, __ATOMIC_ACQUIRE),
+                                 ajustes_dts_original(), SDL_GetTicks(),
+                                 edidPedidoMs, edidEsperaMs);
+}
 // The file decides: single-layer profile 5/8, or P7 with the experimental
 // converter built in; and audio the path can feed (E-AC-3 and
-// AC-3 pass through, DTS is converted). Anything else stays with the TV player.
+// AC-3 pass through, DTS is converted unless native DTS wins). Anything else
+// stays with the TV player.
 static int dvPronto(void) {
   if (fonteMp4) { dvHabilitado = 0; dvNao = VIDEO_DV_NAO_SEM_DV; return 0; }
   if (!dvSondado) {
@@ -4045,8 +4060,10 @@ static int dvPronto(void) {
     printf("[dv] audio track %d restored for this source\n", dvMemOrd + 1); fflush(stdout);
     video_escolher_audio(dvMemOrd);
   }
-  nv_dvaudio_sem_dts = ajustes_dts_desligado();
   if (dvAudioMkvOrd >= 0) return 1;   // ja decidido; iniciarDts pode ter adiado (bind ativo)
+  int dtsNativoVence = dvDtsNativoVence();
+  if (dtsNativoVence < 0) return 0;   // EDID pendente: mantem dvHabilitado e tenta no proximo quadro
+  int dtsAlimenta = !ajustes_dts_desligado() && !dtsNativoVence;
   // audioAtual e o indice da lista da TV; dvAudio* sao as faixas do MKV. A TV
   // pode filtrar a lista: localiza a faixa dela no MKV antes de olhar o codec.
   const VideoFaixa *tv = audioAtual >= 0 && audioAtual < nAudio ? &faixaAudio[audioAtual] : NULL;
@@ -4071,7 +4088,7 @@ static int dvPronto(void) {
              m + 1, c); fflush(stdout);
       dvAudioMkvOrd = m; dvTruehd = 1; return 1;
     }
-    if (!nv_dvaudio_alimentavel(c)) {
+    if (!nv_dvaudio_alimentavel(c, dtsAlimenta)) {
       // TrueHD (e afins) nao entra no caminho, mas o remux costuma trazer um
       // E-AC-3 do mesmo idioma. A escolha sai da lista do PROPRIO MKV (a da TV
       // tem uma faixa so) e vai direto ao motor: iniciarDts a passa como ordinal
@@ -4081,7 +4098,7 @@ static int dvPronto(void) {
       // sessao DV ativa) continua entregando o resto ao player da TV.
       int k = nv_dvaudio_decidir(nAudio, dvAudios, m, (const char (*)[16])dvAudioCodec,
                                  (const char (*)[8])dvAudioIdioma, (const char (*)[48])dvAudioNome,
-                                 ling_casa);
+                                 ling_casa, dtsAlimenta);
       if (k >= 0) {
         printf("[dv] audio %s -> faixa %d (%s %s) para manter Dolby Vision\n", c, k + 1,
                dvAudioCodec[k], dvAudioNome[k]);
