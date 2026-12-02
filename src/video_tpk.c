@@ -3532,7 +3532,14 @@ void video_escolher_audio(int i) {
   audioAtual = i;
   // Deferred until the first tick: a write before Start is accepted and ignored.
   // The tick, not the frame - audio was measured working that way.
+#ifdef NV_TPK40
+  // On Tizen 4/5 the pending write can also be waiting for a startup seek.
+  // It has not reached the host yet, so the newest choice supersedes it;
+  // sending this one immediately would let the older pending write win later.
+  if (!audioComecou || audioPend >= 0) { audioPend = i; return; }
+#else
   if (!audioComecou) { audioPend = i; return; }
+#endif
   if (hEscolher) hEscolher(0, faixaAudio[i].numero);
 }
 void video_escolher_legenda(int i) {
