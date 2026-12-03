@@ -898,6 +898,10 @@ static int retomadaAplicada, retomarPct;
 int player_shot_retomada_pct(void) { return retomarPct; }
 #endif
 static double retomarFonteSeg = -1.0;
+#ifdef NV_SHOT_HOOKS
+// Capturas: o ponto (s) do arquivo que a fonte desta abertura vai buscar (-1 = nenhum).
+double player_shot_retomada_fonte(void) { return retomarFonteSeg; }
+#endif
 // BASE DO VISTO (#205): o registro do ponto retomado, lido UMA vez por episodio
 // (baseT/baseE) e nunca no fechamento — reler contaria de novo o que a
 // suspensao (player_suspender) ja gravou. baseDur 0 = retomada so pelo
@@ -2015,27 +2019,46 @@ void player_rewatch_parcial_saida(const char *imdb, int t, int e, int pct, int d
 // Trakt/Simkl) grava uma posicao menor que ela. Passou dela, vale a real. O
 // alvo e o titulo/episodio da sessao: outro episodio (proximo) nao herda.
 // Fora de uma sessao do inicio, nada muda.
+// SO O START OVER CONFIRMADO (player_recomecar) arma o guarda: a API legada
+// player_do_inicio (Minha Noite passiva, cenas, partes, sala do Juntos) so abre
+// sem retomar — a sessao dela grava o ponto novo, mesmo abaixo do antigo.
+static int recomecoPedido;
 static struct { int ativo, t, e; double pos, dur; char imdb[64]; } recomeco;
 static void recomecoArmar(void) {
   const CatItem *c = item();
   ProgRegistro r;
   char chave[48];
   int serie;
+  char id[sizeof recomeco.imdb];
   memset(&recomeco, 0, sizeof recomeco);
   if (!c || !c->imdb[0]) return;
   serie = !strcmp(c->tipo, "series");
-  prog_chave(chave, sizeof chave, c->imdb, serie ? epT : 0, serie ? epE : 0);
-  if (!prog_por_chave(chave, &r) || r.durSeg <= 1.0 || r.posSeg <= 0.0 || r.posSeg >= r.durSeg) return;
+  // A copia do Continuar assistindo carrega o episodio no id ("<id>:T:E"): o
+  // ponto antigo e o do TITULO, entao o sufixo do episodio que toca sai.
+  snprintf(id, sizeof id, "%s", c->imdb);
+  if (serie) {
+    char suf[32];
+    size_t l = strlen(id), k = (size_t)snprintf(suf, sizeof suf, ":%d:%d", epT, epE);
+    if (l > k && !strcmp(id + l - k, suf)) id[l - k] = 0;
+  }
+  prog_chave(chave, sizeof chave, id, serie ? epT : 0, serie ? epE : 0);
+  if (!prog_por_chave(chave, &r) || r.durSeg <= 1.0 || r.posSeg <= 0.0 || r.posSeg >= r.durSeg) {
+    printf("[player] Start over: %s sem ponto antigo (chave %s)\n", c->imdb, chave);
+    fflush(stdout);
+    return;
+  }
+  printf("[player] Start over: ponto antigo de %s guardado (%.0f de %.0f s)\n", chave, r.posSeg, r.durSeg);
+  fflush(stdout);
   recomeco.ativo = 1; recomeco.t = serie ? epT : 0; recomeco.e = serie ? epE : 0;
   recomeco.pos = r.posSeg; recomeco.dur = r.durSeg;
-  snprintf(recomeco.imdb, sizeof recomeco.imdb, "%s", c->imdb);
+  snprintf(recomeco.imdb, sizeof recomeco.imdb, "%s", id);
 }
 // 1 = esta posicao (desta sessao) NAO pode ser persistida: ainda esta antes do
 // ponto antigo do Start over. Passou dele, o guarda se desfaz.
 static int recomecoSegura(double pos, double dur) {
   const CatItem *c = item();
   int serie;
-  if (!recomeco.ativo || sessaoRewatch || !c || strcmp(c->imdb, recomeco.imdb)) return 0;
+  if (!recomeco.ativo || sessaoRewatch || !c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
   serie = !strcmp(c->tipo, "series");
   if ((serie ? epT : 0) != recomeco.t || (serie ? epE : 0) != recomeco.e) return 0;
   // Fracao contra fracao: a duracao do arquivo novo pode diferir da gravada.
@@ -2073,10 +2096,38 @@ void player_shot_tocou(const char *url, double pos, double dur) {
 void player_do_inicio(void) {
   retomarFonteSeg = -1.0;
   semRetomada = 1; retomarPct = 0; baseTocou = 0;
-  recomecoArmar();
 #ifdef NV_ANDROID
   retomarSeg = 0.0;
 #endif
+}
+// START OVER CONFIRMADO: abre do inicio E guarda o ponto antigo (recomeco).
+void player_recomecar(void) {
+  player_do_inicio();
+  recomecoPedido = 1;
+  recomecoArmar();
+}
+static int partesVirt(double *vp, double *vd, int *ultima);
+// A posicao de AGORA conta: passou do ponto antigo, o guarda ja se desfaz aqui
+// (o mesmo recomecoSegura de todos os pontos de persistencia).
+int player_recomeco_ativo(void) {
+  if ((!aberto && !mini) || !recomecoPedido || !recomeco.ativo) return 0;
+  if (comVideo && duracaoReal && isfinite(posSeg) && posSeg >= 1.0f) {
+    double vp = posSeg, vd = duracaoSeg;
+    partesVirt(&vp, &vd, NULL);
+    (void)recomecoSegura(vp, vd);
+  }
+  return recomeco.ativo;
+}
+// A sessao aberta TOCOU de fato (video com duracao real, posicao andou e houve
+// tempo assistido): `pos` e onde ela esta. Antes disso (abrindo, esperando a
+// fonte, erro antes do primeiro quadro), 0.
+int player_tocou_real(double *pos) {
+  if (pos) *pos = 0.0;
+  if ((!aberto && !mini) || ehCanal() || !comVideo || !duracaoReal || !isfinite(posSeg) || posSeg < 1.0f ||
+      assistidoSeg <= 0.0)
+    return 0;
+  if (pos) *pos = (double)posSeg;
+  return 1;
 }
 // Entra no programa onde a grade esta (fracao da duracao), sem retomada e sem
 // registro. So vale em filme/episodio ja aberto; canal ao vivo nao passa aqui.
@@ -2141,8 +2192,8 @@ void player_definir_episodio(int t, int e) {
     scrobbleTvdbCapturado = cat_episodio_tvdb_qualquer(idxAtual(), c->imdb, t, e);
   audioTitulo();
   retomarPct = 0;
-  // Sessao do inicio: o ponto antigo e o do episodio que ela de fato toca.
-  if (semRetomada && !sessaoRewatch) recomecoArmar();
+  // Start over confirmado: o ponto antigo e o do episodio que ela de fato toca.
+  if (recomecoPedido && semRetomada && !sessaoRewatch) recomecoArmar();
   // !canalSessao: canal nao tem retomada, e se o indice ja foi remapeado o
   // "progresso" lido ali seria de outro titulo qualquer.
   if (c && !canalSessao && !semRetomada && c->progresso > 0 && c->progresso < ajustes_cw_concluido() &&
@@ -3025,8 +3076,8 @@ void player_abrir(int indiceCatalogo, const char *url) {
   avLat0 = -1.0; avAtraso = 0.0; avPausaDesde = 0;
   retomadaAplicada=0; semRetomada=0; retomarFonteSeg = -1.0; baseT = baseE = -1;
   // O ponto antigo do Start over so vale para a sessao que o armou (a troca de
-  // fonte o rearma por player_do_inicio, que app.c repete com a intencao).
-  memset(&recomeco, 0, sizeof recomeco);
+  // fonte o rearma por player_recomecar, que app.c repete com a intencao).
+  memset(&recomeco, 0, sizeof recomeco); recomecoPedido = 0;
   sessaoPassiva = sessaoMinhaNoite = 0;
   abertoEm = SDL_GetTicks(); medirAbertura = 1; tocouMedido = 0; loadEm = 0;
 #ifdef NV_ANDROID

@@ -28,7 +28,16 @@ void player_morph_de(GfxRect logo, GfxRect play);
 void player_definir_episodio(int temporada, int episodio);
 int player_reassistindo(void);
 void player_rewatch(int sim); // 0: retomada normal mesmo com reprise ativa
+// Abre sem retomar (API legada: Minha Noite passiva, cenas, partes, Juntos).
+// NAO guarda o ponto antigo: a sessao grava o ponto novo, mesmo abaixo dele.
 void player_do_inicio(void);
+// START OVER CONFIRMADO: player_do_inicio + o guarda do ponto antigo (nenhum
+// ponto de persistencia grava abaixo dele ate a sessao passar dele).
+void player_recomecar(void);
+// 1 = o guarda do Start over desta sessao ainda vale (nao passou do ponto antigo).
+int  player_recomeco_ativo(void);
+// 1 = a sessao aberta tocou de fato; *pos = a posicao (s) do arquivo agora.
+int  player_tocou_real(double *pos);
 #ifdef NV_SHOT_HOOKS
 // Capturas: o ponto antigo guardado pelo Start over (sessao normal) e o guarda.
 int player_shot_recomeco(double *pos, double *dur);
@@ -458,6 +467,7 @@ void player_dir(const char *dir);
 #ifdef NV_SHOT_HOOKS
 // Capturas (Fluxo 02): o ponto de retomada desta abertura (% do episodio).
 int player_shot_retomada_pct(void);
+double player_shot_retomada_fonte(void);   // s do arquivo; -1 = nenhum
 // Capturas (tests/player_glass_shot.c): estado de tela sem pipeline.
 void player_shot_estado(Uint32 agora, float pos, float dur, int tocando, int botao,
                         int barraFoco, int soBarra);

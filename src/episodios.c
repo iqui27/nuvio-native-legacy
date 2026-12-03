@@ -151,7 +151,10 @@ static char vmNome[120], vmSinopse[420];
 // ser de outra serie, e a folha listava os episodios dela ("Attack on Titan
 // trocado por Knights of Guinevere no menu de episodios"). Guardado na
 // abertura e conferido por revalidar() antes de cada uso.
-static char idTitulo[64], vmId[64];
+// O TIPO do titulo do menu, guardado com o id: o filme de MESMO id
+// republicado no slot da serie nao e o titulo do menu (a escrita o recusa,
+// cat_titulo_episodios_copiar confere id E tipo sob a trava).
+static char idTitulo[64], vmId[64], vmTipo[16];
 static void guardarId(char *dst, size_t tam, int idx) {
   const CatItem *ci = cat_item(idx);
   snprintf(dst, tam, "%s", ci ? ci->imdb : "");
@@ -159,7 +162,15 @@ static void guardarId(char *dst, size_t tam, int idx) {
 static void revalidar(void) {
   int i;
   if (idTitulo[0] && (i = cat_indice_vivo(titulo, idTitulo)) >= 0) titulo = i;
-  if (vmId[0] && (i = cat_indice_vivo(vmIdx, vmId)) >= 0) vmIdx = i;
+  if (vmId[0]) {
+    const CatItem *c = cat_item(vmIdx);
+    // So uma DICA de indice: a copia da escrita confere id + tipo sob a trava.
+    if (!c || strcmp(c->imdb, vmId) || strcmp(c->tipo, vmTipo)) {
+      i = vmTipo[0] ? cat_indice_por_imdb_tipo(vmId, vmTipo) : -1;
+      if (i < 0) i = cat_indice_vivo(vmIdx, vmId);
+      if (i >= 0) vmIdx = i;
+    }
+  }
 }
 // A MINIATURA DO EPISODIO, resolvida UMA vez na abertura. O cartao mostra a
 // arte do episodio de que ele fala — sem ela o menu e quatro linhas de texto
@@ -264,6 +275,7 @@ static void menuAbrir(int idx, int t, int e, const char *nome, int so) {
   vmComentEstado = -2; vmTransicao=1; vmTroca=vmMudar=0;
   if (so && e > 0) epcoment_abrir(ci->imdb, t, e);
   guardarId(vmId, sizeof vmId, idx);
+  snprintf(vmTipo, sizeof vmTipo, "%s", ci->tipo);
   snprintf(vmNome, sizeof vmNome, "%s", nome ? nome : "");
   vmTemAncora = 0;
   // O SENTIDO SAI DO ESTADO: quem esta olhando um episodio visto quer
@@ -371,14 +383,14 @@ static int nLinhas(void) {
 // juntos (cat_titulo_episodios_copiar, sob as travas do catalogo), conferidos
 // pelo `id` que o menu guardou. Nenhum slot e lido depois: quem grava recebe
 // `copia` (o mesmo titulo dos T/E). 0 = o slot ja nao e esse titulo.
-static int montarLoteDe(int idx, const char *id, int modo, int t, int e, VistoPar *saida, int max,
-                        CatItem *copia) {
+static int montarLoteDe(int idx, const char *id, const char *tipo, int modo, int t, int e,
+                        VistoPar *saida, int max, CatItem *copia) {
   static VistoPar cat[VM_LOTE];
   static short te[VM_LOTE][2];
   CatItem local;
   int i, nc = 0;
   if (!copia) copia = &local;
-  if (!cat_titulo_episodios_copiar(idx, id, copia, te, VM_LOTE, &nc) || !copia->imdb[0]) return 0;
+  if (!cat_titulo_episodios_copiar(idx, id, tipo, copia, te, VM_LOTE, &nc) || !copia->imdb[0]) return 0;
   if (modo == VM_ESTE) {
     if (saida && max > 0) { saida[0].temporada = (short)t; saida[0].episodio = (short)e; }
     return 1;
@@ -392,10 +404,11 @@ static int montarLoteDe(int idx, const char *id, int modo, int t, int e, VistoPa
 // Contagens dos rotulos (sem gravar): o titulo do slot agora.
 static int montarLote(int idx, int modo, int t, int e, VistoPar *saida, int max) {
   const CatItem *ci = cat_item(idx);
-  char id[64];
+  char id[64], tp[16];
   if (!ci || !ci->imdb[0]) return 0;
   snprintf(id, sizeof id, "%s", ci->imdb);
-  return montarLoteDe(idx, id, modo, t, e, saida, max, NULL);
+  snprintf(tp, sizeof tp, "%s", ci->tipo);
+  return montarLoteDe(idx, id, tp, modo, t, e, saida, max, NULL);
 }
 
 // Aplica o gesto: monta o lote, muda o local na hora, e manda o resto para um
@@ -485,8 +498,9 @@ static int aplicarVisto(int modo, int visto) {
   revalidar();
   // A TEMPORADA DO EPISODIO (vmT), e nao a da aba selecionada. Sao a mesma
   // coisa dentro da folha, e fora dela nao ha aba nenhuma. Titulo e faixa do
-  // MESMO instantaneo, conferido pelo id da abertura (vmId).
-  n = montarLoteDe(vmIdx, vmId, modo, vmT, vmE, lote, VM_LOTE, &copia);
+  // MESMO instantaneo, conferido pelo id E tipo da abertura (vmId, vmTipo):
+  // o mesmo id com outro tipo no slot (filme homonimo) = nada gravado.
+  n = montarLoteDe(vmIdx, vmId, vmTipo, modo, vmT, vmE, lote, VM_LOTE, &copia);
   if (n < 1) return 0;
   return gravarLote(copia.imdb, copia.tipo, vmIdx, lote, n, visto, nomeModo(modo), vmT, vmE);
 }

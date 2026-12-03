@@ -378,24 +378,62 @@ static void cenaPainelLimpar(void);
 // O pedido da confirmacao do hero [spec] segurado pela trava de serie
 // (app_atualizar): alvo, intencao e ciclo da pagina, ate a liberacao.
 static struct { int ativo, t, e, doInicio; unsigned ciclo; char imdb[64]; } confPend;
-// A INTENCAO "DO INICIO" DA SESSAO ABERTA (Start over): titulo, episodio e o
-// ciclo da pagina. A escolha manual de fonte reabre o player (tocarFonteInterno
-// -> reabrirTitulo -> player_abrir zera semRetomada); com o MESMO titulo,
-// episodio e ciclo, a intencao e reaplicada. Outro titulo, outro episodio,
-// outro ciclo ou outro pedido a desfazem.
-static struct { int ativo, t, e; unsigned ciclo; char imdb[64]; } inicioSessao;
+// A INTENCAO "DO INICIO" DA SESSAO ABERTA (Start over): titulo (id + tipo),
+// episodio e o ciclo da pagina. A escolha manual de fonte reabre o player
+// (tocarFonteInterno -> reabrirTitulo -> player_abrir zera semRetomada); a
+// intencao vale para o titulo EFETIVAMENTE reaberto (o indice que
+// reabrirTitulo devolve, nao o de antes: o catalogo pode republicar o titulo
+// em outro slot enquanto o player fecha) com o mesmo id/tipo/T/E/ciclo.
+// Vale para a tentativa inicial do Start over e as trocas/retries ANTES de
+// tocar (do inicio de novo). Depois de tocar de fato, a troca segue da
+// posicao real (`tocou`/`pos`), com o ponto antigo ainda guardado.
+// Outro titulo, episodio, ciclo ou pedido, a sessao fechada/abandonada e a
+// entrada pelas Sources comuns da pagina a desfazem.
+static struct { int ativo, t, e, tocou; unsigned ciclo; double pos; char imdb[64], tipo[16]; } inicioSessao;
 static void inicioSessaoArmar(const CatItem *ci, int t, int e) {
   memset(&inicioSessao, 0, sizeof inicioSessao);
   if (!ci || !ci->imdb[0]) return;
   inicioSessao.ativo = 1; inicioSessao.t = t; inicioSessao.e = e; inicioSessao.ciclo = detail_ciclo();
   snprintf(inicioSessao.imdb, sizeof inicioSessao.imdb, "%s", ci->imdb);
+  snprintf(inicioSessao.tipo, sizeof inicioSessao.tipo, "%s", ci->tipo);
 }
-static int inicioSessaoVale(int titulo, int t, int e) {
-  const CatItem *ci = cat_item(titulo);
-  if (!inicioSessao.ativo || !ci || strcmp(ci->imdb, inicioSessao.imdb)) return 0;
+static void inicioSessaoSoltar(const char *porque) {
+  if (!inicioSessao.ativo) return;
+  printf("[app] Start over: intencao descartada %s (%s T%dE%d)\n", porque, inicioSessao.imdb,
+         inicioSessao.t, inicioSessao.e);
+  fflush(stdout);
+  memset(&inicioSessao, 0, sizeof inicioSessao);
+}
+// O mesmo tipo: o mesmo texto, ou serie dos dois lados ("series" = "show").
+static int inicioMesmoTipo(const char *a, const char *b) {
+  if (!strcmp(a, b)) return 1;
+  return (!strcmp(a, "series") || !strcmp(a, "show")) && (!strcmp(b, "series") || !strcmp(b, "show"));
+}
+// O titulo da intencao e `ci`? O id pela base (a copia do Continuar
+// assistindo escreve "tt..:T:E"), o tipo pela base (filme de mesmo id nao e a
+// serie).
+static int inicioMesmoTitulo(const CatItem *ci) {
+  return inicioSessao.ativo && ci && idbase_mesmo(ci->imdb, inicioSessao.imdb) &&
+         inicioMesmoTipo(ci->tipo, inicioSessao.tipo);
+}
+// `ci` = a COPIA da sessao EFETIVAMENTE reaberta (player_ultimo_titulo: o
+// itemFixo do player, do perfil atual), nunca um slot relido do catalogo — a
+// descoberta pode republicar de novo depois de player_abrir. T/E = os do pedido.
+static int inicioSessaoVale(const CatItem *ci, int t, int e) {
+  if (!inicioMesmoTitulo(ci)) return 0;
   if (t != inicioSessao.t || e != inicioSessao.e) return 0;
   return !inicioSessao.ciclo || inicioSessao.ciclo == detail_ciclo();
 }
+#ifdef NV_SHOT_HOOKS
+// Capturas: roda entre o fechamento do player e a reabertura da troca de fonte
+// (onde o Continuar assistindo republica o catalogo de verdade).
+static void (*shotAoFecharFonte)(void);
+void app_shot_ao_fechar_fonte(void (*f)(void)) { shotAoFecharFonte = f; }
+int app_shot_inicio_tocou(double *pos) {
+  if (pos) *pos = inicioSessao.pos;
+  return inicioSessao.ativo && inicioSessao.tocou;
+}
+#endif
 #ifdef NV_SHOT_HOOKS
 int app_shot_inicio_sessao(char *imdb, size_t n, int *t, int *e) {
   if (imdb && n) snprintf(imdb, n, "%s", inicioSessao.imdb);
@@ -6683,22 +6721,54 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
       int titulo = alvo;
       reabrirGuardar(titulo);
       int retomarSala = juntos_no_player(); // Explicit in-session source switch/retry.
+      // START OVER: so a sessao VIVA leva a intencao adiante. Tocou de fato?
+      // A troca segue da posicao real; o guarda (ponto antigo) e lido antes de
+      // fechar — se ja passou dele, a sessao e comum dali em diante.
+      int sessaoViva = player_aberto() || player_mini_ativo(), inicioGuarda = 0;
+      if (inicioSessao.ativo && !sessaoViva) inicioSessaoSoltar("[sem sessao aberta]");
+      if (inicioSessao.ativo) {
+        // A sessao que vai fechar tem de ser a da intencao (snapshot do player).
+        CatItem antes;
+        if (player_ultimo_titulo(&antes, NULL, NULL) && !inicioMesmoTitulo(&antes))
+          inicioSessaoSoltar("[a sessao aberta e de outro titulo]");
+      }
+      if (inicioSessao.ativo) {
+        double p = 0.0;
+        if (player_tocou_real(&p)) { inicioSessao.tocou = 1; inicioSessao.pos = p; }
+        inicioGuarda = player_recomeco_ativo();
+        if (inicioSessao.tocou && !inicioGuarda) inicioSessaoSoltar("[tocou e passou do ponto antigo]");
+      }
       if (player_aberto()) {
         if (manual || farolReabrir) player_encerrar_fonte();
         else player_encerrar();
       }
       diagnostico_cancelar_vazao();
-      if (reabrirTitulo(titulo) < 0) return;
+#ifdef NV_SHOT_HOOKS
+      if (shotAoFecharFonte) shotAoFecharFonte();
+#endif
+      // A identidade da intencao sai do titulo EFETIVAMENTE reaberto.
+      if ((titulo = reabrirTitulo(titulo)) < 0) return;
       if (retomarSala) juntos_retomar_player(0);
       // START OVER sobrevive a escolha de fonte: a intencao da sessao (mesmo
-      // titulo, episodio e ciclo) e reaplicada ANTES do episodio, para
+      // id/tipo, episodio e ciclo) e reaplicada ANTES do episodio, para
       // player_definir_episodio nao carregar o ponto salvo.
-      if (inicioSessaoVale(titulo, t, e)) {
-        player_do_inicio();
-        printf("[app] escolha de fonte: Start over mantido (%s T%dE%d)\n", inicioSessao.imdb, t, e);
+      double inicioRetomar = -1.0;
+      CatItem reaberto;
+      int temReaberto = player_ultimo_titulo(&reaberto, NULL, NULL);
+      if (temReaberto && inicioSessaoVale(&reaberto, t, e)) {
+        player_recomecar();
+        if (inicioSessao.tocou) inicioRetomar = inicioSessao.pos;
+        printf("[app] escolha de fonte: Start over mantido (%s T%dE%d, %s %.0f s)\n", inicioSessao.imdb, t, e,
+               inicioSessao.tocou ? "segue de" : "do inicio,", inicioSessao.tocou ? inicioSessao.pos : 0.0);
         fflush(stdout);
-      } else memset(&inicioSessao, 0, sizeof inicioSessao);
+      } else if (inicioSessao.ativo) {
+        printf("[app] escolha de fonte: reaberto %d = %s/%s T%dE%d ciclo %u (intencao %s/%s T%dE%d ciclo %u)\n",
+               titulo, temReaberto ? reaberto.imdb : "?", temReaberto ? reaberto.tipo : "?", t, e, detail_ciclo(), inicioSessao.imdb,
+               inicioSessao.tipo, inicioSessao.t, inicioSessao.e, inicioSessao.ciclo);
+        inicioSessaoSoltar("[outra identidade na troca de fonte]");
+      }
       player_definir_episodio(t,e);
+      if (inicioRetomar > 0.0) player_definir_retomada_fonte(inicioRetomar);
       if (farolReabrir && farolPos >= 0.0) player_definir_retomada_fonte(farolPos);
       if (!manual && !farolReabrir && juntos_no_player()) {
         player_do_inicio(); // The room clock restores position after load.
@@ -6859,6 +6929,8 @@ static void recuperarErroFonte(void) {
 // folha de fontes e escritas aqui. E o bloco de app_atualizar, sem mudanca;
 // separado para as capturas do Fluxo 02 chamarem o roteador real.
 static void rotearDetalhe(void) {
+  // Start over: a sessao fechada (ou abandonada antes de tocar) leva a intencao.
+  if (inicioSessao.ativo && !player_aberto() && !player_mini_ativo()) inicioSessaoSoltar("[sessao fechada]");
   // Botoes do detalhe: quem sabe que existe player e biblioteca e o roteador,
   // nao a tela de detalhe.
   if (detail_aberto()) {
@@ -7097,11 +7169,11 @@ static void rotearDetalhe(void) {
       if (cwRewatch >= 0) { player_rewatch(cwRewatch); cwRewatch=-1; }
       if (doInicio) {
         int sT = 0, sE = 0;
-        player_do_inicio(); cenas_armar(NULL, 0, 0, 0, 0);
+        player_recomecar(); cenas_armar(NULL, 0, 0, 0, 0);
         player_episodio_atual(&sT, &sE);
         inicioSessaoArmar(ci, sT, sE);
       } else {
-        memset(&inicioSessao, 0, sizeof inicioSessao);   // outro pedido: outra intencao
+        inicioSessaoSoltar("[outro pedido]");   // outro pedido: outra intencao
         if (!abrindoPassivo) cenas_aplicar_ao_abrir();
       }
       mnAoAbrirPlayer(abrindoPassivo);
@@ -7190,6 +7262,8 @@ static void rotearDetalhe(void) {
       if (c) ilhasalvar_aviso(c, entrar);   // o voo da capa e o "Salvo em ..." na ilha
     }
     if (detail_pediu_fontes()) {
+      // Sources comum da pagina: outra entrada, nao a do Start over.
+      inicioSessaoSoltar("[Sources da pagina]");
       // A lembrada e localizada ANTES de abrir, para a folha ja desenhar a
       // marca no primeiro quadro. E so uma varredura da lista em memoria.
       char base[24];

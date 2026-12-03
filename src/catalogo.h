@@ -346,9 +346,11 @@ int cat_indice_por_imdb(const char *imdb);
 // Para fios que precisam reaproveitar metadados sem guardar cat_item().
 // Prefere a copia com poster; 0 quando o titulo ainda nao esta no catalogo.
 int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida);
-// Um instantaneo coerente do titulo `indice` (se ainda e `id`) e dos T/E da
-// faixa dele, sob as duas travas, sem I/O. 0 = o slot nao e mais esse titulo.
-int cat_titulo_episodios_copiar(int indice, const char *id, CatItem *item, short (*te)[2], int cap, int *nEps);
+// Um instantaneo coerente do titulo `indice` (se ainda e `id` do `tipo`) e dos
+// T/E da faixa dele, sob as duas travas, sem I/O. 0 = o slot nao e mais esse
+// titulo (outro id, ou o mesmo id com outro tipo).
+int cat_titulo_episodios_copiar(int indice, const char *id, const char *tipo, CatItem *item,
+                                short (*te)[2], int cap, int *nEps);
 // Como a busca por IMDb, mas exige um tipo certo (movie/series/show).
 // Nao reutiliza uma copia de filme para um pedido de serie do mesmo id.
 int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo);

@@ -2181,18 +2181,29 @@ static int episodioFaixaValida(int indice, const char *id) {
   return episodioFaixaValidaEx(indice, id, 1);
 }
 
+// O tipo guardado por quem pede contra o do slot: o mesmo texto, ou os dois
+// certos e da mesma base ("show" = "series"). Filme de mesmo id nao e a serie.
+static int mesmoTipo(const char *slot, const char *pedido) {
+  if (!slot || !pedido || !pedido[0]) return 0;
+  if (!strcmp(slot, pedido)) return 1;
+  return tipo_certo(slot) && tipo_certo(pedido) && !strcmp(tipo_base(slot), tipo_base(pedido));
+}
+
 // UM INSTANTANEO COERENTE do titulo e da faixa de episodios dele: sob a trava
 // de publicacao e a dos episodios (pubTrava -> epTrava), a copia do item e,
 // se a faixa e DESTE id (episodioFaixaValidaEx, sem exigir a faixa final), os
-// T/E dela. Sem I/O dentro. `id` = quem pede (o titulo que o menu abriu); outro
-// ocupante no slot = 0. Devolve 1 com o item; *nEps = quantos T/E (0 = sem faixa).
-int cat_titulo_episodios_copiar(int indice, const char *id, CatItem *item, short (*te)[2], int cap, int *nEps) {
+// T/E dela. Sem I/O dentro. `id` + `tipo` = quem pede (o titulo que o menu
+// abriu); outro ocupante no slot — outro id, ou o MESMO id com outro tipo (o
+// filme homonimo republicado no slot da serie) — = 0. Devolve 1 com o item;
+// *nEps = quantos T/E (0 = sem faixa).
+int cat_titulo_episodios_copiar(int indice, const char *id, const char *tipo, CatItem *item,
+                                short (*te)[2], int cap, int *nEps) {
   int ok = 0, k = 0;
   if (nEps) *nEps = 0;
-  if (!id || !id[0] || !item) return 0;
+  if (!id || !id[0] || !tipo || !tipo[0] || !item) return 0;
   catTravar();
   if (itens && indice >= 0 && indice < n && idbase_len(itens[indice].imdb) == idbase_len(id) &&
-      !strncmp(itens[indice].imdb, id, idbase_len(id))) {
+      !strncmp(itens[indice].imdb, id, idbase_len(id)) && mesmoTipo(itens[indice].tipo, tipo)) {
     *item = itens[indice];
     ok = 1;
     pthread_mutex_lock(&epTrava);
