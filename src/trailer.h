@@ -126,6 +126,11 @@ int  trailer_osd_visivel(void);
 // Posicao do trailer para a moldura: o alvo de uma busca ainda no ar (.tpk),
 // senao video_pos(). ESQ/DIR seguidos somam a partir desse alvo.
 double trailer_posicao(void);
+// A fonte que a tela cheia toca DE FATO (TRF_*, -1 = nao se sabe), o nome que a
+// fonte da ao video ("" = nenhum) e o cartao k quando a fonte e o video do
+// cartao (-1 = nao e). trailer_definir_fonte: quem abriu pelo caminho direto.
+int  trailer_fonte_tocando(char *nome, size_t n, int *k);
+void trailer_definir_fonte(int fonte, const char *nome, int k);
 #ifdef NV_SHOT_HOOKS
 void trailer_shot_pausado(int sim);
 #endif

@@ -51,6 +51,22 @@ static Uint32 osdAte;     // the full-screen frame shows until here (0 = hidden)
 // keeps answering the OLD position until SetPlayPositionAsync lands, so two
 // quick presses must stack on the pending target, not both on the stale pos.
 static double buscaAlvo = -1.0;
+// O QUE ESTA TOCANDO DE FATO (a moldura ZnzeM): a fonte efetiva (TRF_*, -1 =
+// nao se sabe), o nome que ELA da ao video e o cartao k quando a fonte e o
+// proprio video do cartao. Publicado onde o video abre: no caminho direto por
+// quem abriu (trailer_definir_fonte), no Automatico nativo (Trailerio) a cada
+// fonte que o fallback tenta.
+static int tocaFonte = -1, tocaK = -1;
+static char tocaNome[96];
+void trailer_definir_fonte(int fonte, const char *nome, int k) {
+  tocaFonte = fonte; tocaK = k;
+  snprintf(tocaNome, sizeof tocaNome, "%s", nome ? nome : "");
+}
+int trailer_fonte_tocando(char *nome, size_t n, int *k) {
+  if (nome && n) snprintf(nome, n, "%s", tocaNome);
+  if (k) *k = tocaK;
+  return tocaFonte;
+}
 #ifdef NV_TRAILERIO
 enum { TIO_INATIVO, TIO_PRIMARIOS, TIO_CONSULTANDO, TIO_ABRINDO, TIO_TOCANDO };
 static int tioEstado, tioFonte, tioProximoProvedor;
@@ -541,6 +557,9 @@ static void tioConsultarPrimarios(void) {
       video_definir_dv(0);
       video_definir_mp4(!apple);
       if (video_tocar(url)) {
+        const char *nm = NULL;
+        if (!apple) (void)trailerimdb_url(tioId, &nm);
+        trailer_definir_fonte(apple ? TRF_APPLE : TRF_IMDB, nm, -1);
         tioFonteAberta();
         return;
       }
@@ -563,6 +582,7 @@ static void trailerioProximaFonte(void) {
     const TrailerioFonte *fonte = &tioLista->fontes[tioFonte++];
     tioEstado = TIO_ABRINDO;
     if (video_tocar_trailerio(fonte->url, fonte->hls)) {
+      trailer_definir_fonte(TRF_TRAILERIO, NULL, -1);
       tioFonteAberta();
       return;
     }
@@ -581,6 +601,7 @@ void trailer_abrir(const char *fonte, GfxRect r, int som, int modoCheia) {
 #ifdef NV_TRAILERIO
   if (tioEstado != TIO_INATIVO) trailer_fechar();
 #endif
+  trailer_definir_fonte(-1, NULL, -1);   // quem abriu diz qual e (detail.c)
   r = naTela(r);
   // SAMSUNG E SEMPRE MUDO, tambem em tela cheia (dono, 22/09/2026: "trailer
   // fica mudo"). A trava fica AQUI, no unico caminho ate o elemento, e nao so
@@ -679,6 +700,7 @@ void trailer_fechar(void) {
 #endif
 #endif
   aberto = 0; cheia = 0; osdAte = 0; buscaAlvo = -1.0;
+  trailer_definir_fonte(-1, NULL, -1);
   __atomic_store_n(&previewHome, 0, __ATOMIC_RELEASE);
   fonteAtual[0] = 0;
 #ifndef __EMSCRIPTEN__

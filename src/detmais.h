@@ -78,6 +78,10 @@ void detmais_shot_mola(float p);
 void detmais_avancar(float dt);
 // 1 com a superficie assentada: so entao ha linha focavel e Cima/Baixo/OK valem.
 int  detmais_pronto(void);
+// A escolha do menu NATIVO do macOS (NV_DESKTOP_UI): a linha fica escolhida e a
+// ilha pronta na hora (nao ha fade de vidro para esperar); o par de OK que o
+// ramo nativo empurra a seguir devolve a acao em detmais_evento.
+void detmais_escolha_nativa(int linha);
 // Retangulo final da ilha para a ancora (teste e desenho usam a mesma conta).
 GfxRect detmais_caixa(GfxRect ancora);
 
