@@ -4124,7 +4124,7 @@ static int dvPronto(void) {
       dvNao = VIDEO_DV_NAO_AUDIO;
       dvHabilitado = 0; dvVoltarEntrada(); return 0;
     }
-    if (nAudio != dvAudios) dvAudioMkvOrd = m;
+    if (nAudio != dvAudios || m != audioAtual) dvAudioMkvOrd = m;
   }
   return 1;
 }

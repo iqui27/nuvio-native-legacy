@@ -875,6 +875,30 @@ int main(void) {
     puts("dvaudio_dts_dv_lg: case 13 (frame-probed DTS-HD MA stored as A_DTS keeps DV through AC-3) ok");
   }
 
+  /* 14. Even when the TV exposes the full list in another order, the MKV
+   * ordinal found by the explicit subtype must reach the worker. Otherwise the
+   * positional mapping would play the plain DTS row at the TV index. */
+  {
+    const FixTrack mkv_reordered[] = {
+      {"A_DTS", "en", "DTS core", "dts", 6, NV_DTS_KIND_CORE},
+      {"A_DTS", "en", "English 5.1", "dts", 6, NV_DTS_KIND_MA},
+      {"A_AC3", "en", "DD 5.1", "ac3", 6},
+    };
+    const FixTrack tv_reordered[] = {
+      {"dts-hd ma", "en", "DTS-HD MA", "dts-hd ma", 6},
+      {"dts", "en", "DTS", "dts", 6},
+      {"ac3", "en", "DD 5.1", "ac3", 6},
+    };
+    setup_fixture(1, 1, 1, mkv_reordered, 3, tv_reordered, 3, 0);
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL && dvAudioMkvOrd == 1);
+    assert(dtsRotaOff == NV_DTS_ROUTE_NATIVE);
+    pump_until_ready(11);
+    assert(eng_last_stream == 11 && eng_audio_swaps == 1);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 14 (reordered complete TV list keeps the explicit MKV ordinal) ok");
+  }
+
   puts("dvaudio_dts_dv_lg ok");
   return 0;
 }
