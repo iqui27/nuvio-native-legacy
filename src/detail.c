@@ -10639,13 +10639,18 @@ int detail_pediu_assistido_alvo(char *imdb, size_t n, char *tipo, size_t nt) {
   const CatItem *ci;
   int v = pedAssistido;
   char id[sizeof pedAssistidoId], tp[sizeof pedAssistidoTipo];
+  // CHAMADO A CADA QUADRO (app.c): sem pedido, ou com a ficha fechada, nada
+  // mais — nem revalidarIdx, que com a ficha fechada poderia reinserir no
+  // catalogo o ultimo titulo aberto (cat_acrescentar da copia).
+  if (!v) return 0;
   pedAssistido = 0;
   snprintf(id, sizeof id, "%s", pedAssistidoId);
   snprintf(tp, sizeof tp, "%s", pedAssistidoTipo);
   pedAssistidoId[0] = pedAssistidoTipo[0] = 0;
+  if (!aberto || saindo) return 0;
   revalidarIdx();
   ci = cat_item(idx);
-  if (!v || !ci || strcmp(ci->imdb, id) || (tp[0] && strcmp(ci->tipo, tp))) return 0;
+  if (!ci || strcmp(ci->imdb, id) || (tp[0] && strcmp(ci->tipo, tp))) return 0;
   if (imdb && n) snprintf(imdb, n, "%s", id);
   if (tipo && nt) snprintf(tipo, nt, "%s", tp[0] ? tp : ci->tipo);
   return 1;

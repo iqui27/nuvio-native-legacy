@@ -367,26 +367,35 @@ static int nLinhas(void) {
 //
 // `saida` NULA = so contar, como em vistoep.h; o rotulo precisa do numero.
 // A regra mora em vistoep_lote (pura, com teste); aqui so se junta o catalogo.
-static int montarLote(int idx, int modo, int t, int e, VistoPar *saida, int max) {
+// O LOTE DE UM INSTANTANEO COERENTE: o titulo e os T/E da faixa dele copiados
+// juntos (cat_titulo_episodios_copiar, sob as travas do catalogo), conferidos
+// pelo `id` que o menu guardou. Nenhum slot e lido depois: quem grava recebe
+// `copia` (o mesmo titulo dos T/E). 0 = o slot ja nao e esse titulo.
+static int montarLoteDe(int idx, const char *id, int modo, int t, int e, VistoPar *saida, int max,
+                        CatItem *copia) {
   static VistoPar cat[VM_LOTE];
-  const CatItem *ci = cat_item(idx);
+  static short te[VM_LOTE][2];
+  CatItem local;
   int i, nc = 0;
-  if (!ci || !ci->imdb[0]) return 0;
+  if (!copia) copia = &local;
+  if (!cat_titulo_episodios_copiar(idx, id, copia, te, VM_LOTE, &nc) || !copia->imdb[0]) return 0;
   if (modo == VM_ESTE) {
     if (saida && max > 0) { saida[0].temporada = (short)t; saida[0].episodio = (short)e; }
     return 1;
   }
-  for (i = 0; i < cat_n_episodios(idx) && nc < VM_LOTE; i++) {
-    const CatEp *ce = cat_episodio(idx, i);
-    if (!ce) continue;
-    cat[nc].temporada = (short)ce->temporada;
-    cat[nc].episodio = (short)ce->episodio;
-    nc++;
-  }
-  return vistoep_lote(ci->imdb, modo == VM_DAQUI ? VE_LOTE_DAQUI :
+  for (i = 0; i < nc; i++) { cat[i].temporada = te[i][0]; cat[i].episodio = te[i][1]; }
+  return vistoep_lote(copia->imdb, modo == VM_DAQUI ? VE_LOTE_DAQUI :
                       modo == VM_ATE ? VE_LOTE_ATE : VE_LOTE_TEMPORADA, t, e, cat, nc,
                       extras_agenda_temporada(), extras_agenda_episodio(),
                       saida, max);
+}
+// Contagens dos rotulos (sem gravar): o titulo do slot agora.
+static int montarLote(int idx, int modo, int t, int e, VistoPar *saida, int max) {
+  const CatItem *ci = cat_item(idx);
+  char id[64];
+  if (!ci || !ci->imdb[0]) return 0;
+  snprintf(id, sizeof id, "%s", ci->imdb);
+  return montarLoteDe(idx, id, modo, t, e, saida, max, NULL);
 }
 
 // Aplica o gesto: monta o lote, muda o local na hora, e manda o resto para um
@@ -471,13 +480,14 @@ static int aplicarVisto(int modo, int visto) {
   CatItem copia;
   VistoPar lote[VM_LOTE];
   int n;
-  // O titulo do menu COPIADO sob a trava (cat_copiar_item) e conferido pelo id
-  // guardado na abertura; dali em diante a escrita so usa a copia.
+  // O titulo do menu e a faixa COPIADOS juntos e conferidos pelo id guardado na
+  // abertura; dali em diante a escrita so usa a copia.
   revalidar();
-  if (!cat_copiar_item(vmIdx, &copia) || !copia.imdb[0] || (vmId[0] && strcmp(copia.imdb, vmId))) return 0;
   // A TEMPORADA DO EPISODIO (vmT), e nao a da aba selecionada. Sao a mesma
-  // coisa dentro da folha, e fora dela nao ha aba nenhuma.
-  n = montarLote(vmIdx, modo, vmT, vmE, lote, VM_LOTE);
+  // coisa dentro da folha, e fora dela nao ha aba nenhuma. Titulo e faixa do
+  // MESMO instantaneo, conferido pelo id da abertura (vmId).
+  n = montarLoteDe(vmIdx, vmId, modo, vmT, vmE, lote, VM_LOTE, &copia);
+  if (n < 1) return 0;
   return gravarLote(copia.imdb, copia.tipo, vmIdx, lote, n, visto, nomeModo(modo), vmT, vmE);
 }
 
