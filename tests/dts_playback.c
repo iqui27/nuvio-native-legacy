@@ -115,13 +115,13 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int stream,
   e->info.tracks[0]=(DtsTrack){.stream_index=0,.kind=DTS_VIDEO};
   if(subtype_title_mode==4) {
    e->info.n_tracks=3;
-   e->info.tracks[1]=(DtsTrack){.stream_index=2,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[1].codec,"dts");strcpy(e->info.tracks[1].language,"en");strcpy(e->info.tracks[1].title,"DTS 5.1");
+   e->info.tracks[1]=(DtsTrack){.stream_index=2,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[1].codec,"dts");strcpy(e->info.tracks[1].language,"en");if(subtype_title_mode==6) strcpy(e->info.tracks[1].title,"DTS-HD MA (DTS core 5.1)"); else if(subtype_title_mode==7) strcpy(e->info.tracks[1].title,"DTS-HD 5.1"); else strcpy(e->info.tracks[1].title,"DTS 5.1");
    e->info.tracks[2]=(DtsTrack){.stream_index=3,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"ac3");strcpy(e->info.tracks[2].language,"en");
    e->info.audio_stream=stream<0?2:stream;
   } else {
    e->info.n_tracks=4;
-   e->info.tracks[1]=(DtsTrack){.stream_index=1,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[1].codec,"dts");strcpy(e->info.tracks[1].language,"en");if(subtype_title_mode==0) strcpy(e->info.tracks[1].title,""); else if(subtype_title_mode==2 || subtype_title_mode==3) strcpy(e->info.tracks[1].title,"English 5.1"); else if(subtype_title_mode==5) strcpy(e->info.tracks[1].title,"DTS 5.1"); else strcpy(e->info.tracks[1].title,"DTS core");
-   e->info.tracks[2]=(DtsTrack){.stream_index=2,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"dts");strcpy(e->info.tracks[2].language,"en");if(subtype_title_mode==0) strcpy(e->info.tracks[2].title,""); else if(subtype_title_mode==2) strcpy(e->info.tracks[2].title,"English 5.1"); else if(subtype_title_mode==5) strcpy(e->info.tracks[2].title,"DTS 5.1"); else strcpy(e->info.tracks[2].title,"DTS-HD MA 5.1");
+   e->info.tracks[1]=(DtsTrack){.stream_index=1,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[1].codec,"dts");strcpy(e->info.tracks[1].language,"en");if(subtype_title_mode==0) strcpy(e->info.tracks[1].title,""); else if(subtype_title_mode==2 || subtype_title_mode==3) strcpy(e->info.tracks[1].title,"English 5.1"); else if(subtype_title_mode==5 || subtype_title_mode==8) strcpy(e->info.tracks[1].title,"DTS 5.1"); else strcpy(e->info.tracks[1].title,"DTS core");
+   e->info.tracks[2]=(DtsTrack){.stream_index=2,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"dts");strcpy(e->info.tracks[2].language,"en");if(subtype_title_mode==0) strcpy(e->info.tracks[2].title,""); else if(subtype_title_mode==2) strcpy(e->info.tracks[2].title,"English 5.1"); else if(subtype_title_mode==5) strcpy(e->info.tracks[2].title,"DTS 5.1"); else if(subtype_title_mode==8) strcpy(e->info.tracks[2].title,"DTS-HD MA (DTS core 5.1)"); else strcpy(e->info.tracks[2].title,"DTS-HD MA 5.1");
    e->info.tracks[3]=(DtsTrack){.stream_index=3,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[3].codec,"ac3");strcpy(e->info.tracks[3].language,"en");
    e->info.audio_stream=stream<0?1:stream;
   }
@@ -1109,7 +1109,7 @@ int main(int argc,char **argv) {
   /* Titles are only corroborating evidence. If they are absent, uninformative,
    * or one row remains indistinct, the exact subtype must not be inferred. */
   strcpy(sel.codec,"A_DTS/LOSSLESS");
-  int ambiguous_title_modes[] = {0, 2, 3, 5};
+  int ambiguous_title_modes[] = {0, 2, 3, 5, 8};
   for(size_t tm=0;tm<sizeof ambiguous_title_modes/sizeof ambiguous_title_modes[0];tm++) {
    subtype_title_mode=ambiguous_title_modes[tm];
    dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
@@ -1117,9 +1117,12 @@ int main(int argc,char **argv) {
   }
   /* A generic title such as "DTS 5.1" does not disprove the explicit subtype:
    * with a single DTS-HD candidate it remains non-discriminating, not a veto. */
-  subtype_title_mode=4;
-  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
-  p=start(0,-1,&sel,0,1);s=wait_status(p,0,0);assert(!s.failed && s.info.audio_stream==2);dts_playback_close(p);
+  int single_title_modes[] = {4, 6, 7};
+  for(size_t tm=0;tm<sizeof single_title_modes/sizeof single_title_modes[0];tm++) {
+   subtype_title_mode=single_title_modes[tm];
+   dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+   p=start(0,-1,&sel,0,1);s=wait_status(p,0,0);assert(!s.failed && s.info.audio_stream==2);dts_playback_close(p);
+  }
   subtype_title_mode=0;
  } else assert(0);
  assert(count(&creates)==count(&destroys));printf("DTS playback %s passed\n",argv[1]);return 0;

@@ -242,9 +242,13 @@ static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t) {
   if (!strcasecmp(selected->codec, "A_DTS")) return 0;   /* plain DTS exact, not a DTS-HD row */
   if (strcmp(sf, "DTS") && !strcmp(cf, "DTS")) {
     const char *tf = audioinfo_codec(t->title);
-    if (titleSaysDtsCore(t->title)) return 0;
-    if (!strncmp(tf, "DTS", 3) && strcmp(tf, "DTS")) return !strcmp(tf, sf);
-    return 1;   /* absent or generic-DTS titles do not discriminate */
+    if (!strncmp(tf, "DTS", 3) && strcmp(tf, "DTS")) {
+      if (!strcmp(tf, sf)) return 1;
+      /* DTS-HD MA is precise enough to contradict plain DTS-HD; the reverse is
+       * under-specified ("DTS-HD 5.1" often omits MA), so it must not veto. */
+      if (!strcmp(tf, "DTS-HD MA") && !strcmp(sf, "DTS-HD")) return 0;
+    } else if (titleSaysDtsCore(t->title)) return 0;
+    return 1;   /* absent, generic or under-specified titles do not discriminate */
   }
   if (!strcmp(sf, "DTS") && strcmp(cf, "DTS")) return 1;
   return 0;
