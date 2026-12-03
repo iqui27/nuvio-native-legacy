@@ -114,6 +114,18 @@ static void ilhaMais(void) {
   for (i = 0; i < 90; i++) detmais_avancar(1.0f / 60.0f);
   CONF(detmais_acao(3) == DMAIS_REWATCH_FIM && detmais_acao(4) == DMAIS_VISTO_SAI,
        "End rewatch e Unmark no lugar dos pares");
+  // MENU NATIVO DO macOS (NV_DESKTOP_UI): nao ha ilha animada; a escolha vale
+  // na hora, sem esperar o fade (detmais_escolha_nativa + o par de OK).
+  detmais_zerar();
+  detmais_abrir(disp);
+  CONF(!detmais_pronto(), "nativo: recem-aberta, a ilha animada nao estaria pronta");
+  detmais_escolha_nativa(5);
+  CONF(detmais_pronto(), "nativo: a escolha nativa deixa a ilha pronta");
+  mais(SDL_KEYDOWN, SDLK_RETURN);
+  CONF(mais(SDL_KEYUP, SDLK_RETURN) == detmais_acao(5) && !detmais_aberto(),
+       "nativo: o par de OK devolve a linha escolhida no menu do macOS");
+  detmais_abrir(disp);
+  for (i = 0; i < 90; i++) detmais_avancar(1.0f / 60.0f);
   mais(SDL_KEYDOWN, SDLK_ESCAPE);
   CONF(!detmais_aberto(), "Voltar fecha");
   detmais_zerar();

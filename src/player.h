@@ -447,6 +447,8 @@ int  player_leg_estilo_tocado(int campo);
 void player_dir(const char *dir);
 
 #ifdef NV_SHOT_HOOKS
+// Capturas (Fluxo 02): o ponto de retomada desta abertura (% do episodio).
+int player_shot_retomada_pct(void);
 // Capturas (tests/player_glass_shot.c): estado de tela sem pipeline.
 void player_shot_estado(Uint32 agora, float pos, float dur, int tocando, int botao,
                         int barraFoco, int soBarra);

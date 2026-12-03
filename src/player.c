@@ -892,6 +892,11 @@ static double duracaoTexto(const char *s) {
 }
 static int credFonteAtual;
 static int retomadaAplicada, retomarPct;
+#ifdef NV_SHOT_HOOKS
+// Capturas (Fluxo 02): o ponto de retomada que esta abertura vai aplicar (%%
+// do episodio; 0 = do inicio). So le.
+int player_shot_retomada_pct(void) { return retomarPct; }
+#endif
 static double retomarFonteSeg = -1.0;
 // BASE DO VISTO (#205): o registro do ponto retomado, lido UMA vez por episodio
 // (baseT/baseE) e nunca no fechamento — reler contaria de novo o que a

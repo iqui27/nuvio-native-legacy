@@ -61,6 +61,8 @@
 #include "player.h"
 #include "streams.h"
 #include "trava.h"
+#include "listas.h"
+#include "listasescrita.h"
 #include "travaui.h"
 #include "trailerimdb.h"
 #include <SDL2/SDL.h>
@@ -80,6 +82,9 @@ time_t time(time_t *t) {
 
 #define ID_COM_LOGO "nvteste-mobland"
 #define ID_SEM_LOGO "nvteste-mobland-semlogo"
+// Um titulo com id do IMDb (o corpo do Trakt so aceita "tt..."), so para a
+// prova do envio de Add to a list.
+#define ID_LISTA "tt9900003"
 #define SINOPSE_CURTA "Harry Da Souza, the fixer London\xe2\x80\x99s crime families can\xe2\x80\x99t do without, " \
   "is pulled between the Harrigans and the Stevensons."
 #define SINOPSE_LONGA SINOPSE_CURTA " When a botched job leaves a Stevenson heir missing, Harry has days " \
@@ -95,7 +100,7 @@ static int falhas;
 static const char *pasta;
 static char dirAssets[1024], arteArq[1200], logoArq[1200];
 static SDL_Surface *arteVideo;   // o "plano de video" do trailer (ZnzeM)
-static CatItem itens[2];
+static CatItem itens[3];
 
 #define CONF(c, o) do { if (c) printf("  ok: %s\n", o); else { printf("  FALHA: %s\n", o); falhas++; } } while (0)
 
@@ -123,7 +128,9 @@ static void item(CatItem *c, const char *id, int comLogo, const char *sinopse) {
 static void catalogoOrdem(const char *sinopse, int trocado) {
   item(&itens[trocado ? 1 : 0], ID_COM_LOGO, 1, sinopse);
   item(&itens[trocado ? 0 : 1], ID_SEM_LOGO, 0, sinopse);
-  cat_definir_tudo(itens, 2, NULL, 0);
+  item(&itens[2], ID_LISTA, 0, sinopse);
+  snprintf(itens[2].titulo, sizeof itens[2].titulo, "Lista Teste");
+  cat_definir_tudo(itens, 3, NULL, 0);
 }
 static void catalogo(const char *sinopse) {
   catalogoOrdem(sinopse, 0);
@@ -177,6 +184,7 @@ static void maisPronto(void) {
   for (i = 0; i < 400 && detmais_aberto() && !detmais_pronto(); i++) quadros(1);
 }
 static void tecla(SDL_Keycode k);
+static void abrir(int indice);
 static int maisAte(int acao);
 static void confFoco(const char *esperado, const char *o);
 // O trailer chega DEPOIS da abertura (P2): com o foco em Rate, o trailer entra
@@ -228,6 +236,26 @@ static void gestoArmado(void) {
   tecla(SDLK_UP);
   quadros(20);
   CONF(irPara("Rate"), "gesto: Cima volta ao hero");
+  // A MESMA tecla OK repetida depois do cancelamento (o .tpk manda o OK
+  // segurado como KEYDOWNs novos, repeat 0): engolida ate o KEYUP dela.
+  evento(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  evento(SDL_KEYDOWN, SDLK_DOWN, SDL_SCANCODE_DOWN);
+  evento(SDL_KEYUP, SDLK_DOWN, SDL_SCANCODE_DOWN);
+  quadros(4);
+  evento(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);   // repetido
+  evento(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(4);
+  evento(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(2);
+  CONF(!dethero_nota_aberta() && !detail_pedido_usuario_pendente() && !detmais_aberto() &&
+       !rewatchui_confirmar_aberta(), "gesto: OK + Baixo + OK repetido + soltar o OK nao rearma nem age");
+  tecla(SDLK_UP);
+  quadros(20);
+  CONF(irPara("Rate"), "gesto: de volta ao Rate");
+  tecla(SDLK_RETURN);
+  CONF(dethero_nota_aberta(), "gesto: o OK seguinte (novo) volta a agir");
+  tecla(SDLK_ESCAPE);
+  quadros(10);
 }
 // O alvo que o pointer registrou para o botao `a` da confirmacao (ultimo
 // quadro fechado): os alvos com focar e ativar, menores que a tela.
@@ -282,57 +310,124 @@ static void inicioTravado(int via) {
   (void)id; (void)ciclo;
   app_shot_rotear_detalhe();   // o roteador REAL abre o player
   player_episodio_atual(&t, &e);
-  snprintf(m, sizeof m, "inicio por %s: o player abre S2:E2 do inicio (T%dE%d, sem retomada %d)", nome[via], t, e,
+  snprintf(m, sizeof m, "inicio por %s: o player abre S2:E2 %s (T%dE%d, sem retomada %d)", nome[via],
+           via == 3 ? "retomando" : "do inicio", t, e,
            player_sem_retomada());
   CONF(player_aberto() && t == 2 && e == 2 && player_sem_retomada() == (via != 3), m);
+  snprintf(m, sizeof m, "inicio por %s: ponto de retomada aplicado %d%% (esperado %d%%)", nome[via],
+           player_shot_retomada_pct(), via == 3 ? 50 : 0);
+  CONF(player_shot_retomada_pct() == (via == 3 ? 50 : 0), m);
   player_encerrar();
   quadros(10);
   CONF(!player_aberto(), "inicio: o player fechou; a pagina segue");
 }
-// A TRAVA DE SERIE segura o Start over: dois perfis, o outro no S1E1. O roteador
-// abre a folha de espera e guarda o alvo e a intencao; "Assistir mesmo assim"
-// (a folha, pelas teclas dela) libera e o player abre S2:E2 do inicio.
-static void inicioPelaTrava(void) {
-  TravaPerfil pf[2];
-  int perfis[2] = { 1, 2 }, it, t = 0, e = 0, ini = 0;
-  char id[64], m[200];
+// A TRAVA DE SERIE (dois perfis, Separados; o outro no S1E1). Rotas pelo
+// roteador real: a espera guarda alvo, intencao e ciclo; Voltar descarta;
+// outra pagina (ciclo) nao toca nada; "Assistir mesmo assim" libera Start over
+// e Resume com o alvo e a intencao certos.
+static int travaIt = -1;
+static TravaPerfil travaPf[2];
+static void travaArmar(void) {
+  int perfis[2] = { 1, 2 };
+  memset(travaPf, 0, sizeof travaPf);
+  travaPf[0].indice = 1; travaPf[0].primario = 1; snprintf(travaPf[0].nome, sizeof travaPf[0].nome, "Teste");
+  travaPf[1].indice = 2; snprintf(travaPf[1].nome, sizeof travaPf[1].nome, "Jerry");
+  trava_definir_perfis(travaPf, 2, 1);
+  travaIt = trava_criar(ID_COM_LOGO, "MobLand", "", TRAVA_SEPARADOS, 0, perfis, 2);   // Juntos nao segura ninguem
+}
+static void travaDesfazer(void) {
+  const Trava *tv = travaIt >= 0 ? trava_i(travaIt) : NULL;
+  if (tv) { char tid[64]; snprintf(tid, sizeof tid, "%s", tv->id); trava_apagar(tid); }
+  travaIt = -1;
+  // De volta a conta do perfil sintetico (um perfil): com dois, a linha "Lock
+  // series" do More existe (travaui_disponivel) e as capturas a teriam.
+  trava_definir_perfis(travaPf, 1, 1);
+}
+static void travaTecla(SDL_Keycode k) {
   SDL_Event ev;
-  memset(pf, 0, sizeof pf);
-  pf[0].indice = 1; pf[0].primario = 1; snprintf(pf[0].nome, sizeof pf[0].nome, "Teste");
-  pf[1].indice = 2; snprintf(pf[1].nome, sizeof pf[1].nome, "Jerry");
-  trava_definir_perfis(pf, 2, 1);
-  it = trava_criar(ID_COM_LOGO, "MobLand", "", TRAVA_SEPARADOS, 0, perfis, 2);   // Juntos nao segura ninguem
-  CONF(it >= 0 && travaui_segura(ID_COM_LOGO, detail_indice(), 2, 2, NULL, NULL),
-       "trava: a serie esta travada em S2:E2 para o perfil ativo");
+  memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = k;
+  travaui_evento(&ev);   // app.c: com a folha de espera aberta, a tecla e dela
+  ev.type = SDL_KEYUP; travaui_evento(&ev);
+  quadros(1);
+}
+// More > Play from the beginning > Start over (via 0) ou Resume (via 1), e o
+// roteador; a trava segura. Devolve 1 com a espera aberta e o pedido pendente.
+static int travaSegura(int via, int t, int e, const char *o) {
+  char id[64], m[200];
+  int pt = 0, pe = 0, ini = -1;
   CONF(irPara("More options"), "trava: foco no More");
   tecla(SDLK_RETURN); quadros(40);
   CONF(maisAte(DMAIS_INICIO), "trava: More > Play from the beginning");
   tecla(SDLK_RETURN); quadros(6);
-  tecla(SDLK_RETURN);   // Start over
+  if (via == 1) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN);
   quadros(1);
   app_shot_rotear_detalhe();
-  CONF(travaui_aberta() && !player_aberto(), "trava: o roteador abre a folha de espera, nao o player");
-  CONF(app_shot_conf_pendente(id, sizeof id, &t, &e, &ini) && !strcmp(id, ID_COM_LOGO) && t == 2 && e == 2 && ini,
-       "trava: o alvo e a intencao (do inicio) ficam pendentes");
-  memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_RETURN;
-  travaui_evento(&ev);   // app.c: com a folha de espera aberta, a tecla e dela
-  ev.type = SDL_KEYUP; travaui_evento(&ev);
-  quadros(1);
-  CONF(!travaui_aberta(), "trava: Assistir mesmo assim fecha a espera");
+  snprintf(m, sizeof m, "trava %s: o roteador abre a espera, nao o player", o);
+  CONF(travaui_aberta() && !player_aberto(), m);
+  snprintf(m, sizeof m, "trava %s: alvo T%dE%d e intencao pendentes", o, t, e);
+  CONF(app_shot_conf_pendente(id, sizeof id, &pt, &pe, &ini) && !strcmp(id, ID_COM_LOGO) && pt == t && pe == e &&
+       ini == (via == 0), m);
+  return travaui_aberta();
+}
+static void inicioPelaTrava(void) {
+  char m[200];
+  int t = 0, e = 0;
+  travaArmar();
+  CONF(travaIt >= 0 && travaui_segura(ID_COM_LOGO, detail_indice(), 2, 2, NULL, NULL),
+       "trava: a serie esta travada em S2:E2 para o perfil ativo");
+  // 1. Voltar na espera: a intencao morre; um pedido comum depois nao a herda.
+  travaSegura(0, 2, 2, "(Voltar)");
+  travaTecla(SDLK_ESCAPE);
+  CONF(!travaui_aberta(), "trava (Voltar): a espera fecha");
+  app_shot_rotear_detalhe();
+  CONF(!app_shot_conf_pendente(NULL, 0, NULL, NULL, NULL), "trava (Voltar): o pedido pendente e descartado");
+  detail_pedir_reproduzir();   // um pedido externo qualquer na mesma pagina
+  app_shot_rotear_detalhe();
+  CONF(!app_shot_conf_pendente(NULL, 0, NULL, NULL, NULL) && !player_aberto(),
+       "trava (Voltar): o pedido seguinte nao herda Start over (a trava o segura de novo, sem intencao)");
+  if (travaui_aberta()) travaTecla(SDLK_ESCAPE);
+  app_shot_rotear_detalhe();
+  // 2. Outra pagina (ciclo novo) com a espera aberta: Assistir mesmo assim
+  //    nao toca nada na pagina de agora.
+  travaSegura(0, 2, 2, "(ciclo)");
+  abrir(1);
+  CONF(travaui_aberta(), "trava (ciclo): outra ficha abriu com a espera por cima");
+  travaTecla(SDLK_RETURN);
+  CONF(!travaui_aberta(), "trava (ciclo): Assistir mesmo assim fecha a espera");
+  app_shot_rotear_detalhe();
+  CONF(!player_aberto() && !detail_pedido_usuario_pendente() && !app_shot_conf_pendente(NULL, 0, NULL, NULL, NULL),
+       "trava (ciclo): a pagina mudou, nada toca");
+  abrir(0);
+  // 3. Start over liberado: S2:E2 do inicio.
+  travaSegura(0, 2, 2, "(Start over)");
+  travaTecla(SDLK_RETURN);
   app_shot_rotear_detalhe();
   player_episodio_atual(&t, &e);
-  snprintf(m, sizeof m, "trava: liberada, o player abre S2:E2 do inicio (T%dE%d, sem retomada %d)", t, e,
-           player_sem_retomada());
-  CONF(player_aberto() && t == 2 && e == 2 && player_sem_retomada(), m);
+  snprintf(m, sizeof m, "trava (Start over): liberada, o player abre S2:E2 do inicio (T%dE%d, retomada %d%%)", t, e,
+           player_shot_retomada_pct());
+  CONF(player_aberto() && t == 2 && e == 2 && player_sem_retomada() && player_shot_retomada_pct() == 0, m);
   player_encerrar();
   quadros(10);
-  { const Trava *tv = trava_i(it);
-    if (tv) { char tid[64]; snprintf(tid, sizeof tid, "%s", tv->id); trava_apagar(tid); } }
-  CONF(!travaui_segura(ID_COM_LOGO, detail_indice(), 2, 2, NULL, NULL), "trava: desfeita ao fim");
-  // De volta a conta do perfil sintetico (um perfil): com dois, a linha "Lock
-  // series" do More existe (travaui_disponivel) e as capturas seguintes a teriam.
-  trava_definir_perfis(pf, 1, 1);
-  CONF(!travaui_disponivel(), "trava: a conta volta a um perfil (sem Lock series no More)");
+  // 4. Resume liberado (S2:E3, ainda nao liberado): retoma do ponto salvo.
+  itens[0].episodio = 3;
+  snprintf(itens[0].nomeEpisodio, sizeof itens[0].nomeEpisodio, "The Long Table");
+  cat_definir_tudo(itens, 3, NULL, 0);
+  quadros(6);
+  travaSegura(1, 2, 3, "(Resume)");
+  travaTecla(SDLK_RETURN);
+  app_shot_rotear_detalhe();
+  player_episodio_atual(&t, &e);
+  snprintf(m, sizeof m, "trava (Resume): liberada, o player abre S2:E3 retomando (T%dE%d, retomada %d%%)", t, e,
+           player_shot_retomada_pct());
+  CONF(player_aberto() && t == 2 && e == 3 && !player_sem_retomada() && player_shot_retomada_pct() == 50, m);
+  player_encerrar();
+  quadros(10);
+  catalogo(SINOPSE_CURTA);
+  quadros(6);
+  travaDesfazer();
+  CONF(!travaui_segura(ID_COM_LOGO, detail_indice(), 2, 2, NULL, NULL) && !travaui_disponivel(),
+       "trava: desfeita; a conta volta a um perfil (sem Lock series no More)");
 }
 // Sources for S2:E2: o roteador recebe a folha de fontes com o episodio travado.
 static void fontesTravadas(void) {
@@ -352,37 +447,60 @@ static void fontesTravadas(void) {
   CONF(!stream_folha_aberta(), "fontes: Voltar fecha a folha");
   confFoco("More options", "fontes: o foco volta ao More");
 }
-// Add to a list: o seletor segue o titulo mesmo com o catalogo republicado em
-// outra ordem (o indice passa a ser de outra obra).
+// Add to a list, ATE O ENVIO: a escrita do Trakt sai pelo transporte de teste
+// (lstesc_teste_envio) e o corpo e conferido. O seletor abre para "Lista Teste"
+// (tt9900003); o catalogo e republicado sem ele (outra obra no indice) antes da
+// escolha da lista; o envio leva o IMDb e o tipo de quando o seletor abriu.
+static char envMetodo[8], envUrl[200], envCorpo[900];
+static int envN;
+static int envioTeste(const char *metodo, const char *url, const char *corpo, char **resp) {
+  snprintf(envMetodo, sizeof envMetodo, "%s", metodo ? metodo : "");
+  snprintf(envUrl, sizeof envUrl, "%s", url ? url : "");
+  snprintf(envCorpo, sizeof envCorpo, "%s", corpo ? corpo : "");
+  envN++;
+  *resp = malloc(3);
+  if (*resp) memcpy(*resp, "{}", 3);
+  return 201;
+}
 static void listaIdentidade(void) {
   const CatItem *c;
   SDL_Event e;
-  CONF(irPara("More options"), "lista: foco no More");
+  int i;
+  char m[300];
+  lstesc_teste_envio(envioTeste);
+  abrir(2);
+  CONF(irPara("More options"), "lista: foco no More (Lista Teste)");
   tecla(SDLK_RETURN); quadros(40);
   CONF(maisAte(DMAIS_LISTA), "lista: More > Add to a list");
   tecla(SDLK_RETURN); quadros(10);
   c = ctx_titulo();
-  CONF(ctx_aberto() && c && !strcmp(c->imdb, ID_COM_LOGO), "lista: o seletor abre para MobLand");
-  catalogoOrdem(SINOPSE_CURTA, 1);
+  CONF(ctx_aberto() && c && !strcmp(c->imdb, ID_LISTA), "lista: o seletor abre para Lista Teste");
+  for (i = 0; i < 300 && lst_minhas_carregando(); i++) quadros(1);   // o pedido real (sem rede) termina
+  lst_minhas_teste("[{\"name\":\"Noites\",\"ids\":{\"trakt\":901,\"slug\":\"noites\"},\"item_count\":3}]");
   quadros(4);
-  c = ctx_titulo();
-  CONF(ctx_aberto() && c && !strcmp(c->imdb, ID_COM_LOGO),
-       "lista: catalogo republicado em outra ordem, o seletor segue MobLand");
-  // Sem MobLand no catalogo (o indice 0 e outra obra): a operacao continua com
-  // a copia tirada na abertura (IMDb e tipo de MobLand), nunca com o indice.
+  // Republica SEM a obra do seletor, com outra no indice dela.
   item(&itens[0], ID_SEM_LOGO, 0, SINOPSE_CURTA);
   snprintf(itens[0].titulo, sizeof itens[0].titulo, "Outra Obra");
-  cat_definir_tudo(itens, 1, NULL, 0);
+  item(&itens[1], ID_COM_LOGO, 1, SINOPSE_CURTA);
+  cat_definir_tudo(itens, 2, NULL, 0);
   quadros(2);
   c = ctx_titulo();
-  CONF(ctx_aberto() && c && !strcmp(c->imdb, ID_COM_LOGO) && !strcmp(c->tipo, "series") &&
-       !strcmp(c->titulo, "MobLand"), "lista: MobLand fora do catalogo, o seletor ainda grava MobLand (copia)");
-  memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE;
-  ctx_evento(&e);   // app.c: com o menu aberto, o evento e dele
+  CONF(ctx_aberto() && c && !strcmp(c->imdb, ID_LISTA) && !strcmp(c->tipo, "series"),
+       "lista: Lista Teste fora do catalogo, o seletor segue a copia");
+  envN = 0;
+  memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN;
+  ctx_evento(&e);   // app.c: com o menu aberto, a tecla e dele (1a lista: Noites)
+  e.type = SDL_KEYUP; ctx_evento(&e);
+  lstesc_teste_esperar();
+  snprintf(m, sizeof m, "lista: o envio leva IMDb e tipo da copia (%s %s %s)", envMetodo, envUrl, envCorpo);
+  CONF(envN == 1 && !strcmp(envMetodo, "POST") && strstr(envUrl, "/users/me/lists/901/items") &&
+       !strcmp(envCorpo, "{\"shows\":[{\"ids\":{\"imdb\":\"tt9900003\"}}]}"), m);
   quadros(10);
-  CONF(!ctx_aberto(), "lista: Voltar fecha o seletor");
+  CONF(!ctx_aberto(), "lista: escolher a lista fecha o seletor");
+  lstesc_teste_envio(NULL);
   catalogoOrdem(SINOPSE_CURTA, 0);
   quadros(4);
+  abrir(0);
 }
 // Uma tecla de verdade: KEYDOWN e KEYUP pela pagina, e o que o roteador de
 // app.c faz com o pedido de foco do relogio (relogioFocoPedir) e o Baixo nele.
