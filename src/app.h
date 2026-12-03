@@ -69,4 +69,12 @@ int app_teste_tocar_guardada(void);
 void app_teste_cw_tocar(int temporada, int episodio);
 void app_teste_gravar_folha(int temporada, int episodio, int tem);
 int app_teste_consumir_folha(int *temporada, int *episodio);
+#ifdef NV_SHOT_HOOKS
+// Capturas do Fluxo 02: o roteador REAL da pagina do titulo (rotearDetalhe),
+// o episodio que ele travou para a folha de fontes e o pedido da confirmacao
+// segurado pela trava de serie (so leem).
+void app_shot_rotear_detalhe(void);
+int  app_shot_folha_ep(int *t, int *e);
+int  app_shot_conf_pendente(char *imdb, size_t n, int *t, int *e, int *doInicio);
+#endif
 #endif

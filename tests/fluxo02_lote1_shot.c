@@ -57,6 +57,11 @@
 #include "tex_cache.h"
 #include "ponteiro.h"
 #include "ctxmenu.h"
+#include "app.h"
+#include "player.h"
+#include "streams.h"
+#include "trava.h"
+#include "travaui.h"
 #include "trailerimdb.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -210,6 +215,19 @@ static void gestoArmado(void) {
   CONF(dethero_nota_aberta() && !trailer_cheia(), "gesto: o KEYUP do Return abre a reacao (acao armada), nao o Trailer");
   tecla(SDLK_ESCAPE);
   confFoco("Rate", "gesto: Voltar devolve o foco ao Rate");
+  // OK descido em Rate, Baixo (vai as fileiras) e a soltura do MESMO OK: o
+  // gesto foi cancelado pela seta; nada age no foco novo.
+  evento(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  evento(SDL_KEYDOWN, SDLK_DOWN, SDL_SCANCODE_DOWN);
+  evento(SDL_KEYUP, SDLK_DOWN, SDL_SCANCODE_DOWN);
+  quadros(4);
+  evento(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(2);
+  CONF(!dethero_nota_aberta() && !detail_pedido_usuario_pendente() && !detmais_aberto(),
+       "gesto: OK + Baixo + soltar o OK nao age (nem reacao, nem reproducao)");
+  tecla(SDLK_UP);
+  quadros(20);
+  CONF(irPara("Rate"), "gesto: Cima volta ao hero");
 }
 // O alvo que o pointer registrou para o botao `a` da confirmacao (ultimo
 // quadro fechado): os alvos com focar e ativar, menores que a tela.
@@ -231,7 +249,7 @@ static void inicioTravado(int via) {
   unsigned ciclo = 0;
   float x = 0, y = 0;
   SDL_Event ev;
-  static const char *const nome[] = { "OK", "clique", "toque" };
+  static const char *const nome[] = { "OK", "clique", "toque", "Resume" };
   CONF(irPara("More options"), "inicio: foco no More");
   tecla(SDLK_RETURN); quadros(40);
   CONF(maisAte(DMAIS_INICIO), "inicio: More > Play from the beginning");
@@ -239,6 +257,7 @@ static void inicioTravado(int via) {
   CONF(rewatchui_confirmar_aberta(), "inicio: confirmacao aberta");
   (void)detail_pediu_do_inicio();
   if (via == 0) tecla(SDLK_RETURN);
+  else if (via == 3) { tecla(SDLK_RIGHT); tecla(SDLK_RETURN); }   // Resume
   else {
     CONF(alvoBotao(0, &x, &y), "inicio: o botao Start over registrou alvo de ponteiro");
     memset(&ev, 0, sizeof ev);
@@ -260,12 +279,60 @@ static void inicioTravado(int via) {
   }
   CONF(!rewatchui_confirmar_aberta(), "inicio: a escolha fecha a confirmacao");
   quadros(1);   // detail_atualizar consome a escolha (teclado, clique e toque iguais)
-  snprintf(m, sizeof m, "inicio por %s: Start over sai com o alvo travado (titulo, S2:E2, ciclo)", nome[via]);
-  CONF(detail_pediu_alvo_travado(id, sizeof id, &t, &e, &ciclo) && !strcmp(id, ID_COM_LOGO) &&
-       t == 2 && e == 2 && ciclo && ciclo == detail_ciclo(), m);
-  snprintf(m, sizeof m, "inicio por %s: o roteador recebe \"do inicio\"", nome[via]);
-  CONF(detail_pediu_do_inicio(), m);
-  quadros(4);
+  (void)id; (void)ciclo;
+  app_shot_rotear_detalhe();   // o roteador REAL abre o player
+  player_episodio_atual(&t, &e);
+  snprintf(m, sizeof m, "inicio por %s: o player abre S2:E2 do inicio (T%dE%d, sem retomada %d)", nome[via], t, e,
+           player_sem_retomada());
+  CONF(player_aberto() && t == 2 && e == 2 && player_sem_retomada() == (via != 3), m);
+  player_encerrar();
+  quadros(10);
+  CONF(!player_aberto(), "inicio: o player fechou; a pagina segue");
+}
+// A TRAVA DE SERIE segura o Start over: dois perfis, o outro no S1E1. O roteador
+// abre a folha de espera e guarda o alvo e a intencao; "Assistir mesmo assim"
+// (a folha, pelas teclas dela) libera e o player abre S2:E2 do inicio.
+static void inicioPelaTrava(void) {
+  TravaPerfil pf[2];
+  int perfis[2] = { 1, 2 }, it, t = 0, e = 0, ini = 0;
+  char id[64], m[200];
+  SDL_Event ev;
+  memset(pf, 0, sizeof pf);
+  pf[0].indice = 1; pf[0].primario = 1; snprintf(pf[0].nome, sizeof pf[0].nome, "Teste");
+  pf[1].indice = 2; snprintf(pf[1].nome, sizeof pf[1].nome, "Jerry");
+  trava_definir_perfis(pf, 2, 1);
+  it = trava_criar(ID_COM_LOGO, "MobLand", "", TRAVA_SEPARADOS, 0, perfis, 2);   // Juntos nao segura ninguem
+  CONF(it >= 0 && travaui_segura(ID_COM_LOGO, detail_indice(), 2, 2, NULL, NULL),
+       "trava: a serie esta travada em S2:E2 para o perfil ativo");
+  CONF(irPara("More options"), "trava: foco no More");
+  tecla(SDLK_RETURN); quadros(40);
+  CONF(maisAte(DMAIS_INICIO), "trava: More > Play from the beginning");
+  tecla(SDLK_RETURN); quadros(6);
+  tecla(SDLK_RETURN);   // Start over
+  quadros(1);
+  app_shot_rotear_detalhe();
+  CONF(travaui_aberta() && !player_aberto(), "trava: o roteador abre a folha de espera, nao o player");
+  CONF(app_shot_conf_pendente(id, sizeof id, &t, &e, &ini) && !strcmp(id, ID_COM_LOGO) && t == 2 && e == 2 && ini,
+       "trava: o alvo e a intencao (do inicio) ficam pendentes");
+  memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_RETURN;
+  travaui_evento(&ev);   // app.c: com a folha de espera aberta, a tecla e dela
+  ev.type = SDL_KEYUP; travaui_evento(&ev);
+  quadros(1);
+  CONF(!travaui_aberta(), "trava: Assistir mesmo assim fecha a espera");
+  app_shot_rotear_detalhe();
+  player_episodio_atual(&t, &e);
+  snprintf(m, sizeof m, "trava: liberada, o player abre S2:E2 do inicio (T%dE%d, sem retomada %d)", t, e,
+           player_sem_retomada());
+  CONF(player_aberto() && t == 2 && e == 2 && player_sem_retomada(), m);
+  player_encerrar();
+  quadros(10);
+  { const Trava *tv = trava_i(it);
+    if (tv) { char tid[64]; snprintf(tid, sizeof tid, "%s", tv->id); trava_apagar(tid); } }
+  CONF(!travaui_segura(ID_COM_LOGO, detail_indice(), 2, 2, NULL, NULL), "trava: desfeita ao fim");
+  // De volta a conta do perfil sintetico (um perfil): com dois, a linha "Lock
+  // series" do More existe (travaui_disponivel) e as capturas seguintes a teriam.
+  trava_definir_perfis(pf, 1, 1);
+  CONF(!travaui_disponivel(), "trava: a conta volta a um perfil (sem Lock series no More)");
 }
 // Sources for S2:E2: o roteador recebe a folha de fontes com o episodio travado.
 static void fontesTravadas(void) {
@@ -273,11 +340,16 @@ static void fontesTravadas(void) {
   CONF(irPara("More options"), "fontes: foco no More");
   tecla(SDLK_RETURN); quadros(40);
   CONF(detmais_acao(detmais_foco()) == DMAIS_FONTES, "fontes: 1a linha Sources");
-  (void)detail_pediu_fontes();
   tecla(SDLK_RETURN);
-  CONF(detail_pediu_fontes() && detail_pediu_fontes_ep(&t, &e) && t == 2 && e == 2,
-       "fontes: o roteador recebe Fontes com S2:E2 travado");
+  app_shot_rotear_detalhe();   // o roteador REAL (app.c: rotearDetalhe)
+  CONF(stream_folha_aberta() && app_shot_folha_ep(&t, &e) && t == 2 && e == 2,
+       "fontes: o roteador abre a folha de fontes com S2:E2 travado");
+  { SDL_Event ev;
+    memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_ESCAPE;
+    stream_folha_evento(&ev);   // app.c: com a folha aberta, a tecla e dela
+    ev.type = SDL_KEYUP; stream_folha_evento(&ev); }
   quadros(20);
+  CONF(!stream_folha_aberta(), "fontes: Voltar fecha a folha");
   confFoco("More options", "fontes: o foco volta ao More");
 }
 // Add to a list: o seletor segue o titulo mesmo com o catalogo republicado em
@@ -296,6 +368,15 @@ static void listaIdentidade(void) {
   c = ctx_titulo();
   CONF(ctx_aberto() && c && !strcmp(c->imdb, ID_COM_LOGO),
        "lista: catalogo republicado em outra ordem, o seletor segue MobLand");
+  // Sem MobLand no catalogo (o indice 0 e outra obra): a operacao continua com
+  // a copia tirada na abertura (IMDb e tipo de MobLand), nunca com o indice.
+  item(&itens[0], ID_SEM_LOGO, 0, SINOPSE_CURTA);
+  snprintf(itens[0].titulo, sizeof itens[0].titulo, "Outra Obra");
+  cat_definir_tudo(itens, 1, NULL, 0);
+  quadros(2);
+  c = ctx_titulo();
+  CONF(ctx_aberto() && c && !strcmp(c->imdb, ID_COM_LOGO) && !strcmp(c->tipo, "series") &&
+       !strcmp(c->titulo, "MobLand"), "lista: MobLand fora do catalogo, o seletor ainda grava MobLand (copia)");
   memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE;
   ctx_evento(&e);   // app.c: com o menu aberto, o evento e dele
   quadros(10);
@@ -435,6 +516,8 @@ static void heroEstados(void) {
   inicioTravado(0);
   inicioTravado(1);
   inicioTravado(2);
+  inicioTravado(3);
+  inicioPelaTrava();
 }
 
 static void overlayEstados(void) {

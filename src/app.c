@@ -401,6 +401,10 @@ static void gravarFolhaTocar(int t, int e, int tem) {
   if (tem && t >= 0 && e > 0) { folhaTocarT = t; folhaTocarE = e; }
   else folhaTocarT = folhaTocarE = 0;
 }
+#ifdef NV_SHOT_HOOKS
+// Capturas: o episodio que o roteador travou para a folha de fontes (so le).
+int app_shot_folha_ep(int *t, int *e) { *t = folhaTocarT; *e = folhaTocarE; return folhaTocarE > 0; }
+#endif
 static int consumirFolhaTocar(int *t, int *e) {
   if (folhaTocarT < 0 || folhaTocarE <= 0) return 0;
   if (t) *t = folhaTocarT; if (e) *e = folhaTocarE;
