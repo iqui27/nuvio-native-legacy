@@ -313,6 +313,31 @@ int main(int argc, char **argv) {
   assert(contapend_visto_oculto("tt0944947", 1, 2, agora - 1) == 1);
   OK("pull de episodio contra desmarca-serie: tipo NULL nao segfaulta");
 
+  // 3c. FILME E SERIE DE MESMO ID SAO DUAS OBRAS NO JORNAL (Fluxo 02, rodada F):
+  //     o Mark da serie inteira nao substitui a entrada de titulo do filme, nem
+  //     o estado de um responde pelo outro; o gesto do filme nao apaga os
+  //     episodios da serie.
+  zerar();
+  fora = 1;
+  { VistoPar ep = {1, 2};
+    assert(contapend_titulo("tt9900003", "movie", 0) == 1);
+    assert(contapend_episodios("tt9900003", "series", &ep, 1, 1) == 1);
+    assert(contapend_gesto("tt9900003", "series", NULL, 0, 1, VISTO_CONTA, NULL, 0));
+    assert(contapend_estado("tt9900003", "series", 0, 0, 0, -1) == 1);
+    assert(contapend_estado("tt9900003", "movie", 0, 0, 0, -1) == 0);
+    assert(contapend_pendentes() == 2);   // filme (-) e serie (+); o episodio saiu com o titulo da serie
+    assert(contapend_gesto("tt9900003", "movie", NULL, 0, 1, VISTO_CONTA, NULL, 0));
+    assert(contapend_estado("tt9900003", "movie", 0, 0, 0, -1) == 1);
+    assert(contapend_estado("tt9900003", "series", 0, 0, 0, -1) == 1);
+    agora += 10000;   // o desmarcar do episodio e DEPOIS do titulo da serie
+    assert(contapend_episodios("tt9900003", "series", &ep, 1, 0) == 1);
+    assert(contapend_gesto("tt9900003", "movie", NULL, 0, 0, VISTO_CONTA, NULL, 0));
+    assert(contapend_estado("tt9900003", "movie", 0, 0, 0, -1) == 0);
+    assert(contapend_estado("tt9900003", "series", 0, 0, 0, -1) == 1);
+    assert(contapend_estado("tt9900003", "series", 1, 2, 0, -1) == 0);   // o episodio da serie ficou
+    assert(contapend_pendentes() == 3); }
+  OK("filme e serie de mesmo id: entradas de titulo separadas; um gesto nao apaga o outro");
+
   // 4. LISTA: pagina que falha nao vira push (e nao apaga nada).
   zerar();
   { int i; char id[24];

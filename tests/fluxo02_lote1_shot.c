@@ -71,6 +71,16 @@ void app_shot_escolher_parte(int fonte, const PartesLista *l, int k);
 int  app_shot_parte_pedidos(void);
 // O roteador do Mark as watched (marcarAssistidoSeSolicitado), sem o resto do quadro.
 void app_shot_marcar_assistido(void);
+// Rodada F: a folha de fontes pelo caminho real (nomeParaFolha: a identidade e
+// a geracao dela), o consumidor real da escolha em "Arquivos desta fonte", a
+// vigia das partes (a entrega do link) e quantos links chegaram ao player.
+void app_shot_abrir_folha(void);
+void app_shot_consumir_parte(void);
+void app_shot_vigiar_partes(void);
+int  app_shot_parte_entregas(void);
+// O gancho de catalogo existente (CAT_TESTE_ANTES_TRAVA, -DNV_CAT_TEST_ANTES_TRAVA
+// no build das capturas): roda entre a gravacao do arquivo e a trava do espelho.
+void nv_cat_teste_antes_trava(void);
 #include "menu.h"
 #include "salvospainel.h"
 #include "rewatch.h"
@@ -80,6 +90,7 @@ void app_shot_marcar_assistido(void);
 #include "travaui.h"
 #include "trailerimdb.h"
 #include "episodios.h"
+#include "contapend.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include <assert.h>
@@ -1525,6 +1536,12 @@ static int progressoDe(const char *id, const char *tipo) {
   }
   return -1;
 }
+// O registro de progresso SEM T/E de `id` (a chave do filme) no arquivo.
+static int registroTitulo(const char *id, ProgRegistro *r) {
+  char chave[48];
+  prog_chave(chave, sizeof chave, id, 0, 0);
+  return prog_por_chave(chave, r);
+}
 // MORE > MARK AS WATCHED com o filme homonimo publicado antes do OK.
 static void maisMarcarHomonimo(void) {
   char id[64], tp[16], m[300];
@@ -1558,9 +1575,14 @@ static void maisMarcarHomonimo(void) {
   for (int i = 0; i < 4 && detmais_aberto(); i++) { tecla(SDLK_ESCAPE); quadros(10); }
   maisPousou();
   cat_historico_definir_id(ID_LISTA, "series", 0);
-  // 3. A serie segue em outro slot: o roteador grava a SERIE (progresso e
-  //    historico pelo id + tipo); o filme fica como estava.
+  // 3. A serie segue em outro slot: o roteador grava a SERIE (historico pelo
+  //    id + tipo, sem registro de progresso de titulo); o filme fica como
+  //    estava NA MEMORIA E NO ARQUIVO (rodada F: o registro sem T/E e o do filme).
   catalogoOrdem(SINOPSE_CURTA, 0); quadros(4);
+  ProgRegistro r0, r1;
+  prog_gravar_local(ID_LISTA, 0, 0, 1800.0, 3600.0, 1);   // o filme a 50% no arquivo
+  CONF(registroTitulo(ID_LISTA, &r0) && !strcmp(r0.tipo, "movie") && r0.posSeg == 1800.0,
+       "re mark roteador: o filme homonimo tem 50% no arquivo (1800 de 3600 s)");
   abrir(2);
   CONF(irPara("More options") && (tecla(SDLK_RETURN), quadros(40), maisAte(DMAIS_VISTO)),
        "re mark roteador: More > Mark as watched");
@@ -1571,10 +1593,15 @@ static void maisMarcarHomonimo(void) {
   quadros(2);
   tecla(SDLK_RETURN); quadros(2);
   app_shot_marcar_assistido();
-  snprintf(m, sizeof m, "re mark roteador: serie %d%% (historico %d), filme %d%% (era 50%%)",
-           progressoDe(ID_LISTA, "series"), cat_historico_estado_id(ID_LISTA, "series"), progressoDe(ID_LISTA, "movie"));
-  CONF(progressoDe(ID_LISTA, "series") == 100 && cat_historico_estado_id(ID_LISTA, "series") == 1 &&
-       progressoDe(ID_LISTA, "movie") == 50, m);
+  { int tem = registroTitulo(ID_LISTA, &r1);
+    snprintf(m, sizeof m, "re mark roteador: serie historico %d (progresso %d%%, sem registro de titulo), filme %d%% "
+             "na memoria e %s %.0f s no arquivo (era movie 1800 s, mesma hora %d)",
+             cat_historico_estado_id(ID_LISTA, "series"), progressoDe(ID_LISTA, "series"), progressoDe(ID_LISTA, "movie"),
+             tem ? r1.tipo : "-", tem ? r1.posSeg : -1.0, tem && r1.lastWatchedMs == r0.lastWatchedMs);
+    CONF(cat_historico_estado_id(ID_LISTA, "series") == 1 && progressoDe(ID_LISTA, "series") == 50 &&
+         progressoDe(ID_LISTA, "movie") == 50 && tem && !strcmp(r1.tipo, "movie") && r1.posSeg == 1800.0 &&
+         r1.lastWatchedMs == r0.lastWatchedMs, m); }
+  cat_historico_definir_id(ID_LISTA, "series", 0);
   for (int i = 0; i < 4 && detmais_aberto(); i++) { tecla(SDLK_ESCAPE); quadros(10); }
   maisPousou();
   catalogoOrdem(SINOPSE_CURTA, 0); quadros(4);
@@ -1685,6 +1712,376 @@ static void inicioPontoCatalogo(void) {
   CONF(pontoS2E2() >= 299.0 && pontoS2E2() <= 301.0, m);
   catalogo(SINOPSE_CURTA); quadros(4);
 }
+// RODADA F (revisao C de 5fd15f1a): identidade, intencao fixa e persistencia
+// de ponta a ponta — Mark da serie sem registro de filme, Mark/Unmark como
+// valor, Arquivos da fonte pela FICHA com a identidade e a geracao da folha ate
+// a entrega, Start over no arquivo manual do mesmo episodio, o progresso do
+// player pela identidade da sessao sob republicacao (CAT_TESTE_ANTES_TRAVA) e
+// Add to a list com a serie confirmada em outro slot.
+static void maisFechar(void) {
+  for (int i = 0; i < 4 && detmais_aberto(); i++) { tecla(SDLK_ESCAPE); quadros(10); }
+  maisPousou();
+}
+// More > `acao` > OK na pagina aberta (a escolha real do More).
+static int maisEscolher(int acao) {
+  if (!irPara("More options")) return 0;
+  tecla(SDLK_RETURN); quadros(40);
+  if (!maisAte(acao)) return 0;
+  tecla(SDLK_RETURN); quadros(2);
+  return 1;
+}
+static int maisTem(int acao) {
+  for (int i = 0; i < detmais_n(); i++) if (detmais_acao(i) == acao) return 1;
+  return 0;
+}
+// UMA SINCRONIZACAO DO HISTORICO DA SERIE (Trakt/conta) chegando agora: o
+// historico e a evidencia remota MAIS NOVA no jornal da conta (a mesma
+// precedencia de cat_visto). Cada uma e mais nova que a anterior.
+static long long rfRemotoMs;
+static void sincronizarSerie(int visto) {
+  long long agoraMs = contapend_agora_ms() + 60000;
+  rfRemotoMs = rfRemotoMs > agoraMs ? rfRemotoMs + 1000 : agoraMs;
+  cat_historico_definir_tempo(ID_LISTA, "series", visto, rfRemotoMs);
+  contapend_estado(ID_LISTA, "series", 0, 0, rfRemotoMs, visto);
+}
+// Quantos registros do arquivo de progresso sao de `id` (titulo ou episodio).
+static int registrosDe(const char *id) {
+  ProgRegistro regs[64];
+  int k = prog_pendentes(regs, 64), q = 0;
+  for (int i = 0; i < k; i++) if (!strcmp(regs[i].contentId, id)) q++;
+  return q;
+}
+// F1. MARK DA SERIE (sem T/E) com o FILME homonimo a 50% no arquivo e na
+// memoria: so o historico da serie muda; o registro do filme (a chave sem T/E)
+// nao e criado nem substituido, nem vai para a conta como "filme concluido".
+static void rfMarkSerieDisco(void) {
+  ProgRegistro r0, r1;
+  char m[360];
+  int hf0, pend0, tem;
+  catalogoOrdem(SINOPSE_CURTA, 0);
+  item(&itens[1], ID_LISTA, 0, SINOPSE_CURTA);
+  snprintf(itens[1].tipo, sizeof itens[1].tipo, "movie");
+  snprintf(itens[1].titulo, sizeof itens[1].titulo, "Lista Teste (filme)");
+  itens[1].temporada = itens[1].episodio = 0;
+  cat_definir_tudo(itens, 3, NULL, 0);
+  quadros(4);
+  prog_gravar_local(ID_LISTA, 0, 0, 1800.0, 3600.0, 1);
+  sincronizarSerie(0);
+  hf0 = cat_historico_estado_id(ID_LISTA, "movie");
+  pend0 = registrosDe(ID_LISTA);
+  CONF(registroTitulo(ID_LISTA, &r0) && !strcmp(r0.tipo, "movie") && r0.posSeg == 1800.0 && pend0 >= 1,
+       "rf mark disco: filme homonimo a 50% no arquivo (movie, 1800 s, pendente)");
+  abrir(2);
+  CONF(maisEscolher(DMAIS_VISTO), "rf mark disco: More > Mark as watched na serie");
+  app_shot_marcar_assistido();
+  tem = registroTitulo(ID_LISTA, &r1);
+  snprintf(m, sizeof m, "rf mark disco: serie historico %d; arquivo do filme %s %.0f s (mesma hora %d), memoria do filme "
+           "%d%%, historico do filme %d (era %d), registros %d (eram %d)", cat_historico_estado_id(ID_LISTA, "series"),
+           tem ? r1.tipo : "-", tem ? r1.posSeg : -1.0, tem && r1.lastWatchedMs == r0.lastWatchedMs,
+           progressoDe(ID_LISTA, "movie"), cat_historico_estado_id(ID_LISTA, "movie"), hf0, registrosDe(ID_LISTA), pend0);
+  CONF(cat_historico_estado_id(ID_LISTA, "series") == 1 && tem && !strcmp(r1.tipo, "movie") && r1.posSeg == 1800.0 &&
+       r1.durSeg == 3600.0 && r1.lastWatchedMs == r0.lastWatchedMs && progressoDe(ID_LISTA, "movie") == 50 &&
+       cat_historico_estado_id(ID_LISTA, "movie") == hf0 && registrosDe(ID_LISTA) == pend0, m);
+  maisFechar();
+  CONF(maisEscolher(DMAIS_VISTO_SAI), "rf mark disco: More > Unmark na serie vista");
+  app_shot_marcar_assistido();
+  tem = registroTitulo(ID_LISTA, &r1);
+  snprintf(m, sizeof m, "rf mark disco: Unmark: serie historico %d; arquivo do filme %.0f s (mesma hora %d), registros %d",
+           cat_historico_estado_id(ID_LISTA, "series"), tem ? r1.posSeg : -1.0, tem && r1.lastWatchedMs == r0.lastWatchedMs,
+           registrosDe(ID_LISTA));
+  CONF(cat_historico_estado_id(ID_LISTA, "series") == 0 && tem && r1.posSeg == 1800.0 &&
+       r1.lastWatchedMs == r0.lastWatchedMs && registrosDe(ID_LISTA) == pend0, m);
+  maisFechar();
+  // O FILME continua com o progresso dele: Mark na pagina do filme grava a
+  // chave legada do filme (100%), pelo id + tipo.
+  abrir(1);
+  CONF(maisEscolher(DMAIS_VISTO), "rf mark disco: More > Mark as watched no filme");
+  app_shot_marcar_assistido();
+  tem = registroTitulo(ID_LISTA, &r1);
+  snprintf(m, sizeof m, "rf mark disco: Mark do filme grava a chave dele (%s %.0f s), historico movie %d, serie %d",
+           tem ? r1.tipo : "-", tem ? r1.posSeg : -1.0, cat_historico_estado_id(ID_LISTA, "movie"),
+           cat_historico_estado_id(ID_LISTA, "series"));
+  CONF(tem && !strcmp(r1.tipo, "movie") && r1.posSeg == 3600.0 && cat_historico_estado_id(ID_LISTA, "movie") == 1 &&
+       cat_historico_estado_id(ID_LISTA, "series") == 0 && progressoDe(ID_LISTA, "movie") == 100, m);
+  maisFechar();
+  catalogoOrdem(SINOPSE_CURTA, 0); quadros(4);
+}
+// F2. A INTENCAO E UM VALOR: o historico sincroniza entre o OK e o roteador.
+static void rfMarkIntencao(void) {
+  catalogoOrdem(SINOPSE_CURTA, 0); quadros(4);
+  sincronizarSerie(0);
+  abrir(2);
+  CONF(maisEscolher(DMAIS_VISTO), "rf intencao: More > Mark (serie nao vista)");
+  sincronizarSerie(1);   // a sincronizacao chega antes do roteador
+  CONF(cat_historico_estado_id(ID_LISTA, "series") == 1, "rf intencao: a sincronizacao deixa a serie vista antes do roteador");
+  app_shot_marcar_assistido();
+  CONF(cat_historico_estado_id(ID_LISTA, "series") == 1,
+       "rf intencao: Mark com o historico ja visto no roteador fica visto (nao vira Unmark)");
+  maisFechar();
+  sincronizarSerie(1);   // o Unmark parte da serie vista, independente do caso de cima
+  CONF(maisEscolher(DMAIS_VISTO_SAI), "rf intencao: More > Unmark (serie vista)");
+  sincronizarSerie(0);
+  CONF(cat_historico_estado_id(ID_LISTA, "series") == 0, "rf intencao: a sincronizacao deixa a serie nao vista antes do roteador");
+  app_shot_marcar_assistido();
+  CONF(cat_historico_estado_id(ID_LISTA, "series") == 0,
+       "rf intencao: Unmark com o historico ja nao visto no roteador fica nao visto (nao vira Mark)");
+  maisFechar();
+  CONF(maisEscolher(DMAIS_VISTO), "rf intencao: More > Mark de novo");
+  app_shot_marcar_assistido();
+  CONF(cat_historico_estado_id(ID_LISTA, "series") == 1, "rf intencao: sem sincronizacao no meio, Mark marca");
+  maisFechar();
+  sincronizarSerie(0);
+  catalogoOrdem(SINOPSE_CURTA, 0); quadros(4);
+  abrir(0);
+}
+// F3. ARQUIVOS DESTA FONTE PELA FICHA: a identidade (id + tipo + T/E) e a
+// geracao da folha vao com a escolha ate o consumidor e a entrega do link.
+static void fontesFixture(Stream *fontes) {
+  memset(fontes, 0, 2 * sizeof *fontes);
+  for (int i = 0; i < 2; i++) {
+    snprintf(fontes[i].rotulo, sizeof fontes[i].rotulo, "Fonte %d", i + 1);
+    snprintf(fontes[i].url, sizeof fontes[i].url, "https://nvteste.invalid/s2e2-%d.mkv", i + 1);
+  }
+  stream_definir_lista(fontes, 2);
+}
+static void folhaFechar(void) {
+  for (int i = 0; i < 4 && stream_folha_aberta(); i++) { tecla(SDLK_ESCAPE); quadros(20); }
+}
+static void rfPartesFicha(void) {
+  Stream fontes[2];
+  PartesLista l;
+  char m[320];
+  int t = -1, e = -1, antes, ent;
+  fontesFixture(fontes);
+  parteLista(&l);
+  if (player_aberto()) { player_encerrar(); quadros(10); }
+  // 1. A folha abre pela ficha da SERIE; o FILME homonimo e publicado no slot
+  //    dela antes da escolha. A escolha de S2:E3 reabre a SERIE.
+  catalogo(SINOPSE_CURTA); quadros(4);
+  abrir(0);
+  app_shot_abrir_folha();
+  republicarFilmeNoSlot0(); quadros(2);
+  antes = app_shot_parte_pedidos();
+  CONF(stream_shot_partes_escolher(0, &l, 2), "rf ficha: arquivo S2:E3 escolhido na folha aberta pela ficha");
+  app_shot_consumir_parte(); quadros(2);
+  { CatItem ab; int tem = player_ultimo_titulo(&ab, &t, &e);
+    snprintf(m, sizeof m, "rf ficha: filme no slot da pagina: reabriu %s/%s no slot %d (T%dE%d), links pedidos %d",
+             tem ? ab.imdb : "-", tem ? ab.tipo : "-", player_indice(), t, e, app_shot_parte_pedidos() - antes);
+    CONF(player_aberto() && tem && !strcmp(ab.imdb, ID_COM_LOGO) && !strcmp(ab.tipo, "series") &&
+         player_indice() == 1 && t == 2 && e == 3 && app_shot_parte_pedidos() == antes + 1, m); }
+  ent = app_shot_parte_entregas();
+  partes_shot_link("https://nvteste.invalid/s2e3-arquivo.mkv");
+  app_shot_vigiar_partes();
+  CONF(app_shot_parte_entregas() == ent + 1, "rf ficha: o link chega com a mesma serie/episodio aberta: entregue");
+  player_encerrar(); quadros(10);
+  // 2. ESCOLHA OBSOLETA: feita numa folha; outra folha abre (nova geracao)
+  //    antes de o roteador consumir: nada fecha, nada reabre, nada e pedido.
+  catalogo(SINOPSE_CURTA); quadros(4);
+  abrir(0);
+  app_shot_abrir_folha();
+  CONF(stream_shot_partes_escolher(0, &l, 1), "rf obsoleta: escolha na primeira folha");
+  app_shot_abrir_folha();   // a folha reaberta: outra geracao
+  antes = app_shot_parte_pedidos();
+  app_shot_consumir_parte(); quadros(2);
+  snprintf(m, sizeof m, "rf obsoleta: escolha de outra geracao cai (player %d, links %d)", player_aberto(),
+           app_shot_parte_pedidos() - antes);
+  CONF(!player_aberto() && app_shot_parte_pedidos() == antes, m);
+  folhaFechar();
+  // 3. ENTREGA OBSOLETA: o link foi pedido para a serie S2:E3; antes de ele
+  //    chegar, outro caminho abre o FILME homonimo no player. O link cai.
+  catalogo(SINOPSE_CURTA); quadros(4);
+  abrir(0);
+  app_shot_abrir_folha();
+  stream_shot_partes_escolher(0, &l, 2);
+  app_shot_consumir_parte(); quadros(2);
+  CONF(player_aberto() && player_indice() == 0, "rf entrega: a serie reabre e o link de S2:E3 e pedido");
+  player_encerrar(); quadros(4);
+  republicarFilmeNoSlot0(); quadros(2);
+  player_abrir(0, NULL);   // o filme homonimo, aberto por outro caminho
+  ent = app_shot_parte_entregas();
+  partes_shot_link("https://nvteste.invalid/s2e3-arquivo.mkv");
+  app_shot_vigiar_partes();
+  { CatItem ab; int tem = player_ultimo_titulo(&ab, NULL, NULL);
+    snprintf(m, sizeof m, "rf entrega: com %s/%s aberto o link de S2:E3 nao e entregue (%d)", tem ? ab.imdb : "-",
+             tem ? ab.tipo : "-", app_shot_parte_entregas() - ent);
+    CONF(tem && !strcmp(ab.tipo, "movie") && app_shot_parte_entregas() == ent, m); }
+  player_encerrar(); quadros(10);
+  partes_lista_limpar(&l);
+  stream_definir_lista(NULL, 0);
+  catalogo(SINOPSE_CURTA); quadros(4);
+  abrir(0);
+}
+// F4. START OVER + ARQUIVO DO MESMO EPISODIO em "Arquivos desta fonte": a
+// protecao da sessao segue (o ponto antigo nao cai na saida abaixo dele).
+static void rfInicioArquivo(void) {
+  Stream fontes[2];
+  PartesLista l;
+  char m[320], id[64];
+  int t = -1, e = -1, ent;
+  double pos = 0;
+  fontesFixture(fontes);
+  parteLista(&l);   // arq[1] = S2:E2, arq[2] = S2:E3
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 1320.0, 2640.0, 1);
+  CONF(sessaoPelaConfirmacao(0, "rf arquivo") && player_sem_retomada() && player_shot_recomeco(&pos, NULL) &&
+       pos == 1320.0, "rf arquivo: Start over de S2:E2 guarda o ponto antigo (1320 s)");
+  stream_definir_atual(0);
+  app_shot_escolher_parte(0, &l, 1);
+  quadros(2);
+  player_episodio_atual(&t, &e);
+  { int g = player_shot_recomeco(&pos, NULL);
+    snprintf(m, sizeof m, "rf arquivo: o arquivo de S2:E2 mantem o Start over (T%dE%d, guarda %d em %.0f s, sem "
+             "retomada %d, intencao %d)", t, e, g, pos, player_sem_retomada(),
+             app_shot_inicio_sessao(id, sizeof id, NULL, NULL));
+    CONF(player_aberto() && t == 2 && e == 2 && g && pos == 1320.0 && player_sem_retomada() &&
+         app_shot_inicio_sessao(id, sizeof id, NULL, NULL) && !strcmp(id, ID_COM_LOGO), m); }
+  ent = app_shot_parte_entregas();
+  partes_shot_link("https://nvteste.invalid/s2e2-arquivo.mkv");
+  app_shot_vigiar_partes();
+  CONF(app_shot_parte_entregas() == ent + 1 && player_shot_recomeco(&pos, NULL) && pos == 1320.0 &&
+       player_sem_retomada(), "rf arquivo: o link entregue (player_do_inicio) nao desarma o guarda");
+  sairEm(600.0);
+  snprintf(m, sizeof m, "rf arquivo: saiu aos 23%% no arquivo manual: o arquivo guarda %.0f s (1320 s)", pontoS2E2());
+  CONF(pontoS2E2() == 1320.0, m);
+  // Passou do ponto antigo (61%): a posicao real vale.
+  CONF(sessaoPelaConfirmacao(0, "rf arquivo passou") && player_sem_retomada(), "rf arquivo passou: Start over de novo");
+  stream_definir_atual(0);
+  app_shot_escolher_parte(0, &l, 1);
+  partes_shot_link("https://nvteste.invalid/s2e2-arquivo.mkv");
+  app_shot_vigiar_partes();
+  sairEm(1600.0);
+  snprintf(m, sizeof m, "rf arquivo passou: saiu aos 61%%: o arquivo passa a %.0f s", pontoS2E2());
+  CONF(pontoS2E2() >= 1599.0 && pontoS2E2() <= 1601.0, m);
+  // Outro episodio (S2:E3) no Start over de S2:E2: a intencao cai, sem guarda.
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 1320.0, 2640.0, 1);
+  CONF(sessaoPelaConfirmacao(0, "rf arquivo outro") && app_shot_inicio_sessao(NULL, 0, NULL, NULL),
+       "rf arquivo outro: Start over de S2:E2");
+  stream_definir_atual(0);
+  app_shot_escolher_parte(0, &l, 2);
+  quadros(2);
+  player_episodio_atual(&t, &e);
+  snprintf(m, sizeof m, "rf arquivo outro: arquivo de S2:E3 (T%dE%d): intencao %d, guarda %d", t, e,
+           app_shot_inicio_sessao(NULL, 0, NULL, NULL), player_shot_recomeco(NULL, NULL));
+  CONF(player_aberto() && t == 2 && e == 3 && !app_shot_inicio_sessao(NULL, 0, NULL, NULL) &&
+       !player_shot_recomeco(NULL, NULL), m);
+  player_encerrar(); quadros(10);
+  partes_lista_limpar(&l);
+  stream_definir_lista(NULL, 0);
+  catalogo(SINOPSE_CURTA); quadros(4);
+}
+// F5. O PROGRESSO DO PLAYER PELA IDENTIDADE DA SESSAO. O gancho existente do
+// catalogo (CAT_TESTE_ANTES_TRAVA) republica o catalogo ENTRE a gravacao do
+// arquivo e a trava do espelho: MobLand sai do slot 0 para o 1 e outra obra
+// (sem progresso) ocupa o 0. O arquivo e o espelho ficam com MobLand; o
+// ocupante novo do slot antigo, nao. Saida e checkpoint de 30 s.
+static void (*ganchoRepublica)(void);
+static double ganchoAcima = -1.0;
+static int ganchoDisparos;
+void nv_cat_teste_antes_trava(void) {
+  void (*f)(void) = ganchoRepublica;
+  // So depois de o arquivo ja ter a posicao nova (dentro da gravacao por id).
+  if (!f || ganchoAcima < 0.0 || pontoS2E2() <= ganchoAcima) return;
+  ganchoRepublica = NULL; ganchoAcima = -1.0;
+  ganchoDisparos++;
+  f();
+}
+static void ocupanteNoSlot0(void) {
+  item(&itens[0], ID_SEM_LOGO, 0, SINOPSE_CURTA);
+  itens[0].progresso = 0; itens[0].restanteMin = 0; itens[0].temporada = itens[0].episodio = 0;
+  item(&itens[1], ID_COM_LOGO, 1, SINOPSE_CURTA);
+  item(&itens[2], ID_LISTA, 0, SINOPSE_CURTA);
+  cat_definir_tudo(itens, 3, NULL, 0);
+}
+static int progressoSlot(int i, const char *id) {
+  const CatItem *c = cat_item(i);
+  return c && !strcmp(c->imdb, id) ? c->progresso : -1;
+}
+static void rfPlayerIdentidade(void) {
+  char m[320];
+  int d0;
+  // Saida real aos 1600 s (61%).
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 1320.0, 2640.0, 1);
+  CONF(sessaoPelaConfirmacao(1, "rf player saida") && player_indice() == 0 && !player_sem_retomada(),
+       "rf player saida: Resume de MobLand S2:E2 no slot 0");
+  d0 = ganchoDisparos;
+  ganchoAcima = 1500.0; ganchoRepublica = ocupanteNoSlot0;
+  sairEm(1600.0);
+  // A saida ainda refaz o Continuar assistindo (os slots mudam de novo): as
+  // obras sao conferidas pela identidade.
+  snprintf(m, sizeof m, "rf player saida: republicado no meio (gancho %d): arquivo %.0f s, MobLand %d%%, "
+           "ocupante novo do slot antigo %d%%", ganchoDisparos - d0, pontoS2E2(), progressoDe(ID_COM_LOGO, "series"),
+           progressoDe(ID_SEM_LOGO, "series"));
+  CONF(ganchoDisparos == d0 + 1 && pontoS2E2() >= 1599.0 && pontoS2E2() <= 1601.0 &&
+       progressoDe(ID_COM_LOGO, "series") == 60 && progressoDe(ID_SEM_LOGO, "series") == 0, m);
+  ganchoRepublica = NULL; ganchoAcima = -1.0;
+  // Checkpoint de 30 s aos 1500 s (56%).
+  catalogo(SINOPSE_CURTA); quadros(4);
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 1320.0, 2640.0, 1);
+  CONF(sessaoPelaConfirmacao(1, "rf player ponto") && player_indice() == 0, "rf player ponto: Resume de novo no slot 0");
+  tocouAte(1500.0);
+  d0 = ganchoDisparos;
+  ganchoAcima = 1400.0; ganchoRepublica = ocupanteNoSlot0;
+  player_shot_checkpoint();
+  snprintf(m, sizeof m, "rf player ponto: republicado no meio (gancho %d): arquivo %.0f s, MobLand (slot 1) %d%%, "
+           "ocupante novo do slot 0 %d%%", ganchoDisparos - d0, pontoS2E2(), progressoSlot(1, ID_COM_LOGO),
+           progressoSlot(0, ID_SEM_LOGO));
+  CONF(ganchoDisparos == d0 + 1 && pontoS2E2() == 1500.0 && progressoSlot(1, ID_COM_LOGO) == 56 &&
+       progressoSlot(0, ID_SEM_LOGO) == 0, m);
+  ganchoRepublica = NULL; ganchoAcima = -1.0;
+  video_simular(NULL);
+  player_encerrar(); quadros(10);
+  catalogo(SINOPSE_CURTA); quadros(4);
+}
+// F6. ADD TO A LIST: a pagina aberta como "anime"; o /meta confirma SERIE e a
+// republicacao a leva a OUTRO slot, com o FILME homonimo no slot da pagina. A
+// linha e a acao usam a mesma copia: a serie confirmada, nunca o filme.
+static void rfListaSerieMudouDeSlot(void) {
+  const CatItem *c;
+  char m[300];
+  catalogoOrdem(SINOPSE_CURTA, 0);
+  snprintf(itens[2].tipo, sizeof itens[2].tipo, "anime");
+  cat_definir_tudo(itens, 3, NULL, 0);
+  abrir(2);
+  item(&itens[1], ID_LISTA, 0, SINOPSE_CURTA);            // a serie confirmada, agora no slot 1
+  item(&itens[2], ID_LISTA, 0, SINOPSE_CURTA);            // o filme homonimo no slot da pagina
+  snprintf(itens[2].tipo, sizeof itens[2].tipo, "movie");
+  snprintf(itens[2].titulo, sizeof itens[2].titulo, "Lista Teste (filme)");
+  cat_definir_tudo(itens, 3, NULL, 0);
+  quadros(2);
+  CONF(irPara("More options"), "rf lista: foco no More (pagina anime, serie confirmada no slot 1, filme no 2)");
+  tecla(SDLK_RETURN); quadros(40);
+  maisPronto();
+  CONF(maisTem(DMAIS_LISTA), "rf lista: a linha Add to a list aparece (pela serie confirmada)");
+  if (maisAte(DMAIS_LISTA)) { tecla(SDLK_RETURN); quadros(10); }
+  c = ctx_titulo();
+  snprintf(m, sizeof m, "rf lista: a linha age: o seletor abre para %s/%s", c ? c->imdb : "-", c ? c->tipo : "-");
+  CONF(ctx_aberto() && c && !strcmp(c->imdb, ID_LISTA) && !strcmp(c->tipo, "series"), m);
+  for (int i = 0; i < 4 && ctx_aberto(); i++) { tecla(SDLK_ESCAPE); quadros(10); }
+  maisFechar();
+  // Sem serie confirmada em lugar nenhum (so o filme no slot da pagina): a
+  // linha nao aparece — nada de linha visivel sem acao.
+  catalogoOrdem(SINOPSE_CURTA, 0);
+  snprintf(itens[2].tipo, sizeof itens[2].tipo, "anime");
+  cat_definir_tudo(itens, 3, NULL, 0);
+  abrir(2);
+  snprintf(itens[2].tipo, sizeof itens[2].tipo, "movie");
+  cat_definir_tudo(itens, 3, NULL, 0);
+  quadros(2);
+  CONF(irPara("More options"), "rf lista sem serie: foco no More");
+  tecla(SDLK_RETURN); quadros(40);
+  maisPronto();
+  CONF(!maisTem(DMAIS_LISTA), "rf lista sem serie: com so o filme no slot, a linha nao aparece");
+  maisFechar();
+  catalogoOrdem(SINOPSE_CURTA, 0); quadros(4);
+  abrir(0);
+}
+static void rodadaF(void) {
+  rfMarkSerieDisco();
+  rfMarkIntencao();
+  rfPartesFicha();
+  rfInicioArquivo();
+  rfPlayerIdentidade();
+  rfListaSerieMudouDeSlot();
+}
 static void rodadaE(void) {
   partesFonte();
   menuNotaSerieTrocada();
@@ -1703,6 +2100,7 @@ static void revisaoC4(void) {
   inicioRodadaC();
   inicioRodadaD();
   rodadaE();
+  rodadaF();
 }
 
 static void trailerCheio(void) {

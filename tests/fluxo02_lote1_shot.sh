@@ -26,17 +26,21 @@ import json, sys
 for e in json.load(open(sys.argv[1], encoding="utf-8"))["entries"]: print(e["expectedAppFile"])
 PY
 log="$(mktemp "${TMPDIR:-/tmp}/nuvio-fluxo02-lote1-shot.XXXXXX")"
+# Os ganchos de captura e o gancho de catalogo existente (CAT_TESTE_ANTES_TRAVA,
+# o mesmo de tests/catcorrida.sh): a prova do progresso do player pela
+# identidade da sessao com a republicacao entre o arquivo e a trava.
+defs="-DNV_SHOT_HOOKS -DNV_CAT_TEST_ANTES_TRAVA=nv_cat_teste_antes_trava"
 trap 'rm -f "$log"' EXIT
 if [ "$(uname -s)" = Darwin ] || pkg-config --exists sdl2 SDL2_image SDL2_ttf glesv2 2>/dev/null \
    || [ -n "${NUVIO_SEM_DOCKER:-}" ]; then
-  FLUXO02_LOTE1_ASSETS="$assets" FAROL_SHOT_FONTE=tests/fluxo02_lote1_shot.c FAROL_SHOT_DEFS=-DNV_SHOT_HOOKS \
+  FLUXO02_LOTE1_ASSETS="$assets" FAROL_SHOT_FONTE=tests/fluxo02_lote1_shot.c FAROL_SHOT_DEFS="$defs" \
     bash tests/farol_shot.sh "$saida" | tee "$log"
 else
   # --network none: a fixture nunca fala com a rede (credencial falsa do Trakt).
   docker run --rm --network none -v "$PWD":/work -v "$saida":/saida -v "$assets":/assets:ro -w /work \
     --user "$(id -u):$(id -g)" -e NUVIO_SEM_DOCKER=1 -e LIBGL_ALWAYS_SOFTWARE=1 -e HOME=/tmp \
-    -e FLUXO02_LOTE1_ASSETS=/assets nuvio-build:2.1 \
-    bash -c 'FAROL_SHOT_FONTE=tests/fluxo02_lote1_shot.c FAROL_SHOT_DEFS=-DNV_SHOT_HOOKS bash tests/farol_shot.sh /saida' | tee "$log"
+    -e FLUXO02_LOTE1_ASSETS=/assets -e FAROL_SHOT_DEFS="$defs" nuvio-build:2.1 \
+    bash -c 'FAROL_SHOT_FONTE=tests/fluxo02_lote1_shot.c bash tests/farol_shot.sh /saida' | tee "$log"
 fi
 grep -q '^fluxo02_lote1_shot: ok' "$log" || { echo "fluxo02_lote1_shot.sh: FALHOU"; exit 1; }
 python3 - "$mapa" "$log" "$saida" <<'PY2'

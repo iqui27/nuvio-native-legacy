@@ -331,7 +331,10 @@ static void fonte(void) {
        "hero [spec]: OK longo no primario abre Fontes");
   CONF(strstr(d, "if (det_ok_soltar(0, dur, NV_HOLD_MS) == DET_OK_AGIR) heroSpecAgir(acao, &okAlvo);") != NULL,
        "hero [spec]: OK longo nas outras acoes nao age");
-  CONF(strstr(d, "d[DMAIS_FONTES] = cm != NULL;\n    d[DMAIS_LISTA] = ctx_listas_disponivel(idx);\n    d[DMAIS_TRAILER] = 0;\n"
+  // Add to a list: a disponibilidade sai da MESMA copia que a acao usa
+  // (paginaObra, rodada F), nao do slot relido.
+  CONF(strstr(d, "d[DMAIS_FONTES] = cm != NULL;\n") != NULL &&
+       strstr(d, "d[DMAIS_LISTA] = paginaObra(&ob) && ctx_listas_disponivel_item(&ob); }\n    d[DMAIS_TRAILER] = 0;\n"
                  "    d[DMAIS_NOTA] = 0;\n    d[DMAIS_ESTILO] = 0;") != NULL,
        "More no hero [spec]: Sources e Add to a list entram; Trailer, Rate e Page style saem");
   CONF(strstr(d, "d[DMAIS_REWATCH] = rw && !rewatch_ativa(ci->imdb);") != NULL &&
