@@ -125,6 +125,9 @@ enum { CTX_PENDENTE = 1, CTX_CONFIRMADA = 2, CTX_FALHA = 3 };
 // catalogo (watchlist do Trakt) e o Plan to Watch do Simkl.
 static int doPainel, doSocial;
 static int soListas;   // ctx_abrir_listas: so o seletor de listas, sem o menu atras
+// A IDENTIDADE do titulo do seletor, fixada na abertura: o catalogo pode ser
+// republicado com as listas ainda chegando, e o indice passar a outra obra.
+static char soListasImdb[64], soListasTipo[8];
 static int tituloSalvo(const CatItem *ci) {
   if (!ci) return 0;
   // Owner 21/10: a title opened from the Saved panel IS saved, so its card
@@ -423,6 +426,8 @@ static int indiceAtual(void) {
   // No modo painel o indice e so "o catalogo tem este titulo?" — pode nao ter,
   // e ai quem responde e a copia (itemAtual).
   if (doPainel) return copiaPainel.imdb[0] ? cat_indice_por_imdb(copiaPainel.imdb) : -1;
+  // O seletor de listas sozinho segue o TITULO (imdb + tipo), nunca o indice.
+  if (soListas) return cat_indice_por_imdb_tipo(soListasImdb, soListasTipo);
   if (n < 1 || idx < 0 || idx >= n) return -1;
   if (operacaoImdb[0]) {
     achado = cat_indice_por_imdb(operacaoImdb);
@@ -772,6 +777,9 @@ int ctx_abrir_listas(int indice) {
   abrirComum(indice);
   esperandoSoltura = 0;   // aberto pelo OK ja solto no More
   pagina = 3; foco = 0; pickIni = 0; soListas = 1;
+  { const CatItem *ci = cat_item(indice);
+    snprintf(soListasImdb, sizeof soListasImdb, "%s", ci ? ci->imdb : "");
+    snprintf(soListasTipo, sizeof soListasTipo, "%s", ci ? ci->tipo : ""); }
   lst_minhas_pedir();
   montar();
   return aberto;
