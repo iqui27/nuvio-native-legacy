@@ -130,7 +130,9 @@ void ctx_abrir_cartaz(int indice, GfxRect r, const char *arte);
 // listas da pessoa, sem o menu do cartaz atras: Voltar fecha). Mesma condicao
 // da linha do menu: Trakt vinculado, filme ou serie com IMDb.
 int  ctx_listas_disponivel(int indice);
-int  ctx_abrir_listas(int indice);
+int  ctx_listas_disponivel_item(const CatItem *titulo);
+// Abre com a COPIA do titulo que quem chama ja fez (nada por indice).
+int  ctx_abrir_listas_item(const CatItem *titulo);
 // O MENU DE UMA LISTA (Biblioteca > Listas, segurando OK num cartao): o resumo
 // do que ha nela (nome, quantos titulos, a mistura de filmes e series, quem
 // fez, as capas dos primeiros itens e a arte da pasta quando a fonte tem) e as

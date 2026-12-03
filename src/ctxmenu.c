@@ -131,6 +131,7 @@ static int soListas;   // ctx_abrir_listas: so o seletor de listas, sem o menu a
 // operacao (lstesc_adicionar_titulo) recebe esta copia, com o IMDb e o tipo de
 // quando a pessoa abriu — nada do seletor passa por indice.
 static CatItem soListasCopia;
+static int soListasProx;   // ctx_abrir_listas_item -> abrirComum
 static int tituloSalvo(const CatItem *ci) {
   if (!ci) return 0;
   // Owner 21/10: a title opened from the Saved panel IS saved, so its card
@@ -768,22 +769,23 @@ void ctx_abrir(int indice) {
 // O SELETOR "ADICIONAR A UMA LISTA" SOZINHO (a linha do More no hero [spec]
 // do Fluxo 02): a pagina 3 deste menu, com a mesma condicao da linha
 // OP_ADD_LISTA. Voltar fecha (nao ha menu por tras). 0 quando nao abre.
-int ctx_listas_disponivel(int indice) {
-  const CatItem *ci = cat_item(indice);
+int ctx_listas_disponivel_item(const CatItem *ci) {
   return ci && ci->imdb[0] && trakt_ativo() && (!strcmp(ci->tipo, "movie") || !strcmp(ci->tipo, "series"));
 }
-int ctx_abrir_listas(int indice) {
-  if (!ctx_listas_disponivel(indice)) return 0;
+int ctx_listas_disponivel(int indice) { return ctx_listas_disponivel_item(cat_item(indice)); }
+// `titulo` e a copia que QUEM ABRE ja fez do titulo dele (a pagina do titulo
+// pela propria identidade): o seletor nunca resolve indice, nem na abertura.
+int ctx_abrir_listas_item(const CatItem *titulo) {
+  if (!ctx_listas_disponivel_item(titulo)) return 0;
+  soListasCopia = *titulo;
+  soListasProx = 1;
   holdCancelado = 0;
   filChave[0] = 0;
   doPainel = doSocial = soFileira = doLista = 0;
   dispensarPend = 0; detalhesPend = 0;
-  abrirComum(indice);
+  abrirComum(-1);
   esperandoSoltura = 0;   // aberto pelo OK ja solto no More
-  pagina = 3; foco = 0; pickIni = 0; soListas = 1;
-  { const CatItem *ci = cat_item(indice);
-    if (ci) soListasCopia = *ci;
-    else memset(&soListasCopia, 0, sizeof soListasCopia); }
+  pagina = 3; foco = 0; pickIni = 0;
   lst_minhas_pedir();
   montar();
   return aberto;
@@ -860,7 +862,7 @@ static void abrirComum(int indice) {
   // KEYUP seguinte seja reaproveitado como uma selecao dentro da modal.
   holdPronto = 0;
   esperandoSoltura = !ponteiro_ok_longo();   // dedo ja entregou o par completo
-  idx = indice; foco = 0; aberto = 1; soListas = 0;
+  idx = indice; foco = 0; aberto = 1; soListas = soListasProx; soListasProx = 0;
 #ifdef NV_DESKTOP_UI
   if(layout_desktop_ativo()) { desktopX=ponteiro_x();desktopY=ponteiro_y();esperandoSoltura=0; }
 #endif

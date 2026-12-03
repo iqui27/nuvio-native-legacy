@@ -407,6 +407,10 @@ static Uint32 okDesceEm = 0;
 // KEYUP da MESMA tecla conclui; no hero [spec] vale a acao armada no KEYDOWN,
 // nao o indice no KEYUP (o trailer pode entrar na linha no meio do gesto).
 static int okTecla = 0, okAcaoArmada = -1;
+// A tecla fisica de um gesto CANCELADO (outra tecla no meio): os KEYDOWNs dela
+// que ainda chegarem (o host do .tpk repete o OK segurado como KEYDOWNs novos,
+// com repeat 0) sao engolidos ate o KEYUP DELA — o OK nao rearma no foco novo.
+static int okCancelada = 0;
 static void okLimpar(void) { okDesceEm = 0u; okTecla = 0; okAcaoArmada = -1; }
 static float pg = 0.0f;              // 0..1: hero -> pagina rolada
 static float alvoPg = 0.0f;         // destino do pg (detail_transicao)
@@ -3125,28 +3129,19 @@ static int acaoEm(int n) {
 // (trailer_evento) e a pagina continua com o mesmo foco.
 // O trailer da sessao em tela cheia (indice em extras): a moldura ZnzeM diz
 // qual e ("Trailer k of n" e o nome), nao sempre o primeiro.
-// O QUE A TELA CHEIA TOCA DE FATO (a moldura ZnzeM diz isto): a fonte efetiva
-// e o nome que ELA da ao video. So quando a fonte e o proprio video do cartao
-// k (o YouTube do cartao, no .wgt) o "Trailer k of n" vale; IMDb e Apple
-// resolvem o trailer pelo TITULO, seja qual for o cartao — ai a moldura leva
-// o nome da resposta (IMDb) ou "Trailer", sem contagem.
-static int trailerCheioK = -1;
+// O QUE A TELA CHEIA TOCA DE FATO (a moldura ZnzeM): publicado em trailer.c
+// (trailer_definir_fonte). So quando a fonte e o proprio video do cartao k (o
+// YouTube do cartao, no .wgt) o "Trailer k of n" vale; IMDb e Apple resolvem o
+// trailer pelo TITULO, seja qual for o cartao.
 static char trailerCheioNome[96];
 static void trailerCheioFonte(int fonte, int k) {
   const CatItem *ci = cat_item(idx);
   const char *nome = NULL;
-  trailerCheioK = -1;
-  trailerCheioNome[0] = 0;
-  if (fonte == TRF_YOUTUBE && k >= 0 && k < extras_n_trailers()) {
-    trailerCheioK = k;
-    nome = extras_trailer_nome(k);
-  } else if (fonte == TRF_IMDB && ci && ci->imdb[0]) {
-    (void)trailerimdb_url(ci->imdb, &nome);
-  }
-  snprintf(trailerCheioNome, sizeof trailerCheioNome, "%s", nome && nome[0] ? nome : i18n("Trailer"));
+  if (fonte == TRF_YOUTUBE && k >= 0 && k < extras_n_trailers()) nome = extras_trailer_nome(k);
+  else if (fonte == TRF_IMDB && ci && ci->imdb[0]) (void)trailerimdb_url(ci->imdb, &nome);
+  trailer_definir_fonte(fonte, nome, fonte == TRF_YOUTUBE ? k : -1);
 }
 static void tocarTrailerCheio(int k) {
-  trailerCheioFonte(-1, -1);
 #ifdef NV_TRAILERIO
   const int ajuste = trailerfonte_ajuste();
   if (ajuste == TRF_AUTO || ajuste == TRF_TRAILERIO) {
@@ -3154,8 +3149,7 @@ static void tocarTrailerCheio(int k) {
     if (ci && trailerio_id(ci->imdb, ci->tipo)) {
       GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
       if (trailer_abrir_trailerio(ci->imdb, ci->tipo, tela, ajustes_trailer_som(), ajuste == TRF_AUTO)) {
-        trailerCheioFonte(TRF_TRAILERIO, k);
-        trailerTentado = 1;
+        trailerTentado = 1;   // a fonte efetiva sai de trailer.c quando o video abrir
         trailerCartaoPend = ajuste == TRF_AUTO ? k : -1;   // "Trailerio" alone never falls to YouTube
         (void)trailer_sem_fonte();
         return;
@@ -3167,8 +3161,8 @@ static void tocarTrailerCheio(int k) {
   const char *u = trailer_suportado() ? trailerFonte(k, &qual, 1) : NULL;
   if (u) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-    trailerCheioFonte(qual, k);
     trailer_abrir(u, tela, ajustes_trailer_som(), 1);
+    trailerCheioFonte(qual, k);
 #ifdef __EMSCRIPTEN__
     trailerEtapa = qual;
     trailerDublado = qual == TRF_YOUTUBE;
@@ -3186,8 +3180,8 @@ static void tocarTrailerCheio(int k) {
            extras_trailer_yt(k)[0]) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     trailerEtapa = 0; trailerPrazo = 0;
-    trailerCheioFonte(TRF_YOUTUBE, k);
     trailer_abrir(extras_trailer_yt(k), tela, ajustes_trailer_som(), 1);
+    trailerCheioFonte(TRF_YOUTUBE, k);
   }
 #else
   else extras_trailer_abrir(k);
@@ -3445,7 +3439,14 @@ static void executarMais(int dm) {
   } else if (dm == DMAIS_LISTA) {
     // "Add to a list" e o seletor de listas do menu do cartaz, nunca o "+":
     // com o titulo salvo, o "+" o tiraria da watchlist.
-    ctx_abrir_listas(idx);
+    // A COPIA DESTA PAGINA, feita uma vez e conferida pela identidade dela
+    // (idxImdb), antes de qualquer outro acesso: o seletor grava esta obra.
+    { const CatItem *ci = cat_item(idx);
+      CatItem copia;
+      int ok = 0;
+      if (ci) { copia = *ci; ok = idxImdb[0] && !strcmp(copia.imdb, idxImdb); }
+      if (!ok && idxTemCopia && idxCopia.imdb[0]) { copia = idxCopia; ok = 1; }
+      if (ok) ctx_abrir_listas_item(&copia); }
   } else if (dm == DMAIS_INICIO) {
     // HERO [spec] (vcR3S): com ponto salvo, pergunta antes de recomecar — o
     // ponto existe mesmo sem duracao conhecida (a frase muda, a pergunta nao).
@@ -3635,9 +3636,15 @@ static void detail_evento_(const SDL_Event *e) {
   // OUTRA TECLA COM O OK DESCIDO CANCELA O GESTO: a seta muda o foco (ou o
   // nivel: Baixo do hero vai as fileiras) e a soltura do OK nao pode agir no
   // alvo novo. O OK seguinte arma de novo. Perda de foco da janela tambem.
-  if (okDesceEm && ((e->type == SDL_KEYDOWN && !okgesto_tecla_ok(e->key.keysym.sym)) ||
-                    okgesto_perdeu_foco(e)))
+  if (okgesto_perdeu_foco(e)) { okLimpar(); okCancelada = 0; }
+  else if (okDesceEm && e->type == SDL_KEYDOWN && !okgesto_tecla_ok(e->key.keysym.sym)) {
+    okCancelada = okTecla;   // a soltura (e a repeticao) desta tecla nao agem
     okLimpar();
+  }
+  if (okCancelada && (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) && okgesto_id(e) == okCancelada) {
+    if (e->type == SDL_KEYUP) okCancelada = 0;
+    return;
+  }
   if (musicaui_visivel()) { if (musicaui_aberta()) musicaui_evento(e); return; }
   pediuRelogio = 0;
   if (sinopse_aberta()) { sinopse_evento(e); return; }
@@ -10362,9 +10369,12 @@ static void detail_desenhar_(Uint32 agora) {
         if (trailer_osd_visivel()) {
           DetHeroTrailer tr;
           tr.serie = ct ? ct->titulo : "";
-          tr.nome = trailerCheioNome[0] ? trailerCheioNome : i18n("Trailer");
-          tr.k = trailerCheioK >= 0 ? trailerCheioK + 1 : 0;
-          tr.n = trailerCheioK >= 0 ? extras_n_trailers() : 0;
+          { char nm[96];
+            int kk = -1, f = trailer_fonte_tocando(nm, sizeof nm, &kk);
+            snprintf(trailerCheioNome, sizeof trailerCheioNome, "%s", nm[0] ? nm : i18n("Trailer"));
+            tr.nome = trailerCheioNome;
+            tr.k = f == TRF_YOUTUBE && kk >= 0 ? kk + 1 : 0;
+            tr.n = f == TRF_YOUTUBE && kk >= 0 ? extras_n_trailers() : 0; }
           tr.pos = trailer_posicao(); tr.dur = video_duracao();
           tr.pausado = trailer_pausado();
           dethero_trailer_moldura(&tr, 1.0f);
