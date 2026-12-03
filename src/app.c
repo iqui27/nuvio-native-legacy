@@ -106,6 +106,8 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "ctxmenu.h"
 #include "rewatch.h"
 #include "rewatchui.h"
+#include "dethero.h"
+#include "detmais.h"
 #include "farolcompara.h"
 #include "farolgostoui.h"
 #include "ctxlista.h"
@@ -5744,8 +5746,14 @@ static int okCanceladas[OKGESTO_TECLAS];
 static int okCanceladoFiltrar(const SDL_Event *e) {
   int i, id;
   if (okgesto_perdeu_foco(e)) {
+    // ANTES de qualquer camada ver o aviso: o gesto da pagina e o OK descido
+    // nos modais dela (a reacao de hoje, a confirmacao de Start over, o More)
+    // deixam de valer; o KEYUP que chegar depois e orfao em todos.
     memset(okCanceladas, 0, sizeof okCanceladas);
     if (detail_aberto()) detail_ok_cancelar();
+    dethero_nota_soltar_ok();
+    rewatchui_confirmar_soltar_ok();
+    detmais_soltar_ok();
     return 0;
   }
   if (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) return 0;
@@ -6410,12 +6418,17 @@ void app_evento(const SDL_Event *e) {
 // Trakt, e a tela de detalhe nao precisa conhecer nenhum dos dois.
 extern void cat_historico_definir_id(const char *imdb, const char *tipo, int visto);
 static void marcarAssistidoSeSolicitado(void) {
-  const CatItem *c;
+  CatItem copia;
+  const CatItem *c = &copia;
+  char id[64], tipo[8];
   int i;
-  if (!detail_pediu_assistido()) return;
-  i = detail_indice();
-  c = cat_item(i);
-  if (!c) return;
+  // O TITULO DO PEDIDO (id + tipo), COPIADO sob a trava dos publicadores: o
+  // catalogo pode ser republicado pelo fio da descoberta no meio desta funcao.
+  // Historico, visto e conta usam a copia; o slot so serve ao espelho em
+  // memoria (cat_salvar_progresso), conferido pelo id logo antes.
+  if (!detail_pediu_assistido_alvo(id, sizeof id, tipo, sizeof tipo)) return;
+  if (!cat_copiar_por_id(id, tipo, &copia) || strcmp(copia.imdb, id)) return;
+  i = cat_indice_por_imdb_tipo(id, tipo);
   // ALTERNA, e manda para o HISTORICO do Trakt.
   //
   // Estava chamando trakt_marcar (que e /scrobble/pause) com duracao 1.0 — e
@@ -6438,7 +6451,9 @@ static void marcarAssistidoSeSolicitado(void) {
       printf("[visto] marcado por detalhe-manual pos=3600 dur=3600 assistido=0s id=%s\n", c->imdb);
       fflush(stdout);
     }
-    cat_salvar_progresso(i, visto ? 0.0 : dur, dur);
+    // O espelho (memoria + arquivo, com a regra dos servidores pessoais) e por
+    // slot no catalogo: so com o slot ainda sendo ESTE titulo.
+    if (i >= 0 && cat_indice_vivo(i, id) == i) cat_salvar_progresso(i, visto ? 0.0 : dur, dur);
     if (c->imdb[0]) {
       // SIMKL E CONTA NUVIO tambem (visto.c), cada um se vinculado. O Trakt
       // segue pela linha acima, que nao mudou; sem ele a unica marca era o

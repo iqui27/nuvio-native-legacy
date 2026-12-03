@@ -406,24 +406,28 @@ static const char *nomeModo(int modo) {
   return modo == VM_ESTE ? "este" : modo == VM_ATE ? "ate aqui" :
          modo == VM_DAQUI ? "daqui em diante" : "temporada";
 }
-static int aplicarVisto(int modo, int visto) {
-  const CatItem *ci = cat_item(vmIdx);
-  VistoPar lote[VM_LOTE], envio[VM_LOTE];
-  int n, mudou, ja = 0;
-  if (!ci || !ci->imdb[0]) return 0;
-  // A TEMPORADA DO EPISODIO (vmT), e nao a da aba selecionada. Sao a mesma
-  // coisa dentro da folha, e fora dela nao ha aba nenhuma.
-  n = montarLote(vmIdx, modo, vmT, vmE, lote, VM_LOTE);
+// A ESCRITA DE UM LOTE, so pela IDENTIDADE (id + tipo copiados por quem pede):
+// vistoep, o fechamento da retomada (prog), a reassistida e o envio aos
+// destinos. Nenhum slot do catalogo e lido aqui: o catalogo pode ser
+// republicado pelo fio da descoberta a qualquer momento. `dica` (indice, -1 =
+// nenhum) so serve ao envio do Trakt, que confere o par (indice, id) SOB a
+// trava do catalogo (cat_episodio_tvdb): ocupante trocado = sem tvdb, nunca
+// outro titulo. O video_id do episodio vem por id (cat_id_stream_por_id).
+static int gravarLote(const char *imdb, const char *tipo, int dica, VistoPar *lote, int n, int visto,
+                      const char *modo, int t, int e) {
+  VistoPar envio[VM_LOTE];
+  int mudou, ja = 0;
+  if (!imdb || !imdb[0] || n < 1) return 0;
   // Faixa grande: so o que falta mudar, para o proximo gesto poder avancar.
   if (n > VISTONAO_MAX) {
     int k = 0;
     for (int i = 0; i < n && k < VISTONAO_MAX; i++)
-      if (vistoep_estado(ci->imdb, lote[i].temporada, lote[i].episodio) != visto)
+      if (vistoep_estado(imdb, lote[i].temporada, lote[i].episodio) != visto)
         lote[k++] = lote[i];
     n = k;
   }
   if (n < 1) return 0;
-  mudou = vistoep_aplicar(ci->imdb, lote, n, visto, envio, &ja);
+  mudou = vistoep_aplicar(imdb, lote, n, visto, envio, &ja);
   // #698: marked watched ends the resume, even if the map already said watched.
   // Complete the row like the player does: deleting it lets an old cloud row return.
   if (visto) {
@@ -432,10 +436,10 @@ static int aplicarVisto(int modo, int visto) {
       ProgRegistro pr;
       char chave[192];
       char videoId[64] = "";
-      prog_chave(chave, sizeof chave, ci->imdb, lote[i].temporada, lote[i].episodio);
+      prog_chave(chave, sizeof chave, imdb, lote[i].temporada, lote[i].episodio);
       if (prog_por_chave(chave, &pr) && pr.posSeg < pr.durSeg) {
-        cat_id_stream(vmIdx, lote[i].temporada, lote[i].episodio, videoId, sizeof videoId);
-        if (prog_gravar_local_video(ci->imdb,
+        cat_id_stream_por_id(imdb, lote[i].temporada, lote[i].episodio, videoId, sizeof videoId);
+        if (prog_gravar_local_video(imdb,
                                     lote[i].temporada, lote[i].episodio,
                                     pr.durSeg, pr.durSeg, pr.tocou,
                                     videoId[0] ? videoId : NULL)) fechou = 1;
@@ -443,25 +447,38 @@ static int aplicarVisto(int modo, int visto) {
     }
     if (fechou) { sync_sujar_progresso(); desc_refazer_continuar(); }
   }
-  if (visto && rewatch_ativa(ci->imdb)) {
+  if (visto && rewatch_ativa(imdb)) {
     memcpy(envio,lote,sizeof lote[0]*(size_t)n);
     mudou=n;
-    for (int i=0;i<n;i++) rewatch_registrar(ci->imdb,lote[i].temporada,lote[i].episodio);
+    for (int i=0;i<n;i++) rewatch_registrar(imdb,lote[i].temporada,lote[i].episodio);
     sync_sujar_progresso();
     desc_refazer_continuar();
   }
   printf("[visto] menu: %s %s %s S%dE%d: %d enviados, %d ja estavam\n",
-         nomeModo(modo), visto ? "marcar" : "desmarcar", ci->imdb, vmT, vmE, mudou, ja);
+         modo, visto ? "marcar" : "desmarcar", imdb, t, e, mudou, ja);
   fflush(stdout);
   if (!mudou) return 0;
-  if (visto) { printf("[visto] marcado por episodios-manual pos=0 dur=0 assistido=0s id=%s n=%d\n", ci->imdb, mudou); fflush(stdout); }
+  if (visto) { printf("[visto] marcado por episodios-manual pos=0 dur=0 assistido=0s id=%s n=%d\n", imdb, mudou); fflush(stdout); }
   for (int i = 0; i < mudou; i += SMK_LOTE_MAX) {
     int qtd = mudou - i;
     if (qtd > SMK_LOTE_MAX) qtd = SMK_LOTE_MAX;
-    visto_episodios_item(vmIdx, ci->imdb, ci->tipo[0] ? ci->tipo : "series",
+    visto_episodios_item(dica, imdb, tipo && tipo[0] ? tipo : "series",
                          envio + i, qtd, visto, visto_destinos());
   }
   return mudou;
+}
+static int aplicarVisto(int modo, int visto) {
+  CatItem copia;
+  VistoPar lote[VM_LOTE];
+  int n;
+  // O titulo do menu COPIADO sob a trava (cat_copiar_item) e conferido pelo id
+  // guardado na abertura; dali em diante a escrita so usa a copia.
+  revalidar();
+  if (!cat_copiar_item(vmIdx, &copia) || !copia.imdb[0] || (vmId[0] && strcmp(copia.imdb, vmId))) return 0;
+  // A TEMPORADA DO EPISODIO (vmT), e nao a da aba selecionada. Sao a mesma
+  // coisa dentro da folha, e fora dela nao ha aba nenhuma.
+  n = montarLote(vmIdx, modo, vmT, vmE, lote, VM_LOTE);
+  return gravarLote(copia.imdb, copia.tipo, vmIdx, lote, n, visto, nomeModo(modo), vmT, vmE);
 }
 
 // Abre o menu da TEMPORADA `t` (numero, nao indice de aba). O foco nasce em
@@ -1276,22 +1293,25 @@ static void episodios_desenharCorpo_(void) {
 // pelo chamador e sem abrir o menu. O alvo do menu (vmIdx/vmT/vmE) volta como
 // estava: o menu aberto por outro caminho nao perde o dele.
 int episodios_marcar_episodio(int idxCat, int temporada, int episodio, int visto) {
-  int sIdx = vmIdx, sT = vmT, sE = vmE, n;
-  const CatItem *ci = cat_item(idxCat);
-  if (!ci || !ci->imdb[0] || temporada < 0 || episodio <= 0) return 0;   // T0 = especiais
-  vmIdx = idxCat; vmT = temporada; vmE = episodio;
-  n = aplicarVisto(VM_ESTE, visto ? 1 : 0);
-  vmIdx = sIdx; vmT = sT; vmE = sE;
-  return n;
+  CatItem copia;
+  VistoPar par;
+  if (!cat_copiar_item(idxCat, &copia) || !copia.imdb[0] || temporada < 0 || episodio <= 0) return 0;   // T0 = especiais
+  par.temporada = (short)temporada; par.episodio = (short)episodio;
+  return gravarLote(copia.imdb, copia.tipo, idxCat, &par, 1, visto ? 1 : 0, "este", temporada, episodio);
 }
 
 // O mesmo, pela IDENTIDADE (id + tipo) que quem pediu mostrava: o indice e
 // resolvido aqui, na hora da escrita, e conferido; titulo fora do catalogo, nada.
+// Nenhum slot: o id, o tipo e o T/E sao os do gesto ate a escrita (gravarLote).
+// O indice resolvido aqui e so a dica do Trakt, conferida sob a trava.
 int episodios_marcar_episodio_id(const char *imdb, const char *tipo, int temporada, int episodio, int visto) {
-  int i = imdb && imdb[0] ? cat_indice_por_imdb_tipo(imdb, tipo) : -1;
-  const CatItem *ci = cat_item(i);
-  if (!ci || cat_indice_vivo(i, ci->imdb) != i) return 0;
-  return episodios_marcar_episodio(i, temporada, episodio, visto);
+  VistoPar par;
+  char id[64], tp[8];
+  if (!imdb || !imdb[0] || temporada < 0 || episodio <= 0) return 0;   // T0 = especiais
+  snprintf(id, sizeof id, "%s", imdb);
+  snprintf(tp, sizeof tp, "%s", tipo ? tipo : "");
+  par.temporada = (short)temporada; par.episodio = (short)episodio;
+  return gravarLote(id, tp, cat_indice_por_imdb_tipo(id, tp), &par, 1, visto ? 1 : 0, "este", temporada, episodio);
 }
 
 void episodios_menu_visto(int idxCat, int temporada, int episodio,

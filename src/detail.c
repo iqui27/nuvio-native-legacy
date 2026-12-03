@@ -401,6 +401,7 @@ static int  pedReproduzir = 0, pedReproduzirExterno = 0, pedMarcar = 0, pedFonte
 // Marcar como ASSISTIDO. Separado de pedMarcar, que e "adicionar a lista".
 static int  pedAssistido = 0;
 static char pedAssistidoId[24];
+static char pedAssistidoTipo[8];   // o tipo do titulo do pedido (com o id)
 static int  pedDoInicio = 0;         // botao "Reproduzir desde o inicio"
 static Uint32 okDesceEm = 0;
 // O GESTO DE OK E DE UMA TECLA FISICA E DE UMA ACAO (okgesto.h): o .tpk manda
@@ -3368,7 +3369,9 @@ static int heroSpecRetomadaPct(int *t, int *e) {
   if (e) *e = ee;
   if (rewatch_ativa(ci->imdb)) {
     int rt = 0, re = 0, rp = 0;
-    return rewatch_parcial_de(ci->imdb, &rt, &re, &rp) && rt == tt && re == ee && rp > 0 && rp < conc ? rp : 0;
+    // O criterio de ENTRADA do player (player.c: rewatch_parcial_de no mesmo
+    // episodio, sem teto): o hero oferece o mesmo ponto que o player retoma.
+    return rewatch_parcial_de(ci->imdb, &rt, &re, &rp) && rt == tt && re == ee && rp > 0 ? rp : 0;
   }
   return ci->progresso > 0 && ci->progresso < conc && ci->temporada == tt && ci->episodio == ee ? ci->progresso : 0;
 }
@@ -3451,6 +3454,7 @@ static void executarMais(int dm) {
     const CatItem *ci = cat_item(idx);
     pedAssistido = 1;
     snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", ci ? ci->imdb : "");
+    snprintf(pedAssistidoTipo, sizeof pedAssistidoTipo, "%s", ci ? ci->tipo : "");
   } else if (dm == DMAIS_NOTA) {
     notaAbrir();
   } else if (dm == DMAIS_FONTES) {
@@ -3605,9 +3609,10 @@ static void heroSpecAgir(int acao, const HeroAlvo *alvoGesto) {
     if (!a->tem) return;
     if (serie && a->temEp)
       episodios_marcar_episodio_id(a->imdb, a->tipo, a->t, a->e, vistoep_estado(a->imdb, a->t, a->e) != 1);
-    else if (!serie && ci && !strcmp(ci->imdb, a->imdb)) {
+    else if (!serie && ci && !strcmp(ci->imdb, a->imdb) && !strcmp(ci->tipo, a->tipo)) {
       pedAssistido = 1;
       snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", a->imdb);
+      snprintf(pedAssistidoTipo, sizeof pedAssistidoTipo, "%s", a->tipo);
     }
   }
   else if (acao == ACAO_TRAILER) tocarTrailerCheio(0);
@@ -3616,7 +3621,7 @@ static void heroSpecAgir(int acao, const HeroAlvo *alvoGesto) {
     // nunca a da serie) ou o filme ("imdb"). O painel so abre se a pagina
     // ainda mostra ESSE titulo; texto e gravacao usam o mesmo alvo.
     char chave[96];
-    if (!a->tem || !ci || strcmp(ci->imdb, a->imdb)) return;
+    if (!a->tem || !ci || strcmp(ci->imdb, a->imdb) || strcmp(ci->tipo, a->tipo)) return;
     if (serie && !a->temEp) return;   // a nota da serie nao e deste botao
     heroSpecNotaTemEp = serie && a->temEp;
     heroSpecNotaT = a->t; heroSpecNotaE = a->e;
@@ -4040,6 +4045,7 @@ static void detail_evento_(const SDL_Event *e) {
         const CatItem *ci = cat_item(idx);
         pedAssistido = 1;
         snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", ci ? ci->imdb : "");
+    snprintf(pedAssistidoTipo, sizeof pedAssistidoTipo, "%s", ci ? ci->tipo : "");
       } else if (acao == ACAO_TRAVAR) {
         trailer_fechar();
         travaui_abrir(cat_item(idx), idx);
@@ -10627,6 +10633,23 @@ void detail_volta_notar(int novo) {
   if (trilha) trilhaVolta = nVolta;
 }
 // Consume only on the same title that received the request.
+// O pedido com a identidade: id e tipo do titulo em que ele foi feito, se a
+// pagina ainda e esse titulo (a mesma regra de detail_pediu_assistido).
+int detail_pediu_assistido_alvo(char *imdb, size_t n, char *tipo, size_t nt) {
+  const CatItem *ci;
+  int v = pedAssistido;
+  char id[sizeof pedAssistidoId], tp[sizeof pedAssistidoTipo];
+  pedAssistido = 0;
+  snprintf(id, sizeof id, "%s", pedAssistidoId);
+  snprintf(tp, sizeof tp, "%s", pedAssistidoTipo);
+  pedAssistidoId[0] = pedAssistidoTipo[0] = 0;
+  revalidarIdx();
+  ci = cat_item(idx);
+  if (!v || !ci || strcmp(ci->imdb, id) || (tp[0] && strcmp(ci->tipo, tp))) return 0;
+  if (imdb && n) snprintf(imdb, n, "%s", id);
+  if (tipo && nt) snprintf(tipo, nt, "%s", tp[0] ? tp : ci->tipo);
+  return 1;
+}
 int detail_pediu_assistido(void) {
   const CatItem *ci;
   int v = pedAssistido;
