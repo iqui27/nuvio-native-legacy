@@ -373,6 +373,18 @@ static int cenaPainelT, cenaPainelE;
 static unsigned cenaPainelCiclo;
 static char cenaPainelImdb[sizeof(((CatItem *)0)->imdb)];
 static void cenaPainelLimpar(void);
+// O pedido da confirmacao do hero [spec] segurado pela trava de serie
+// (app_atualizar): alvo, intencao e ciclo da pagina, ate a liberacao.
+static struct { int ativo, t, e, doInicio; unsigned ciclo; char imdb[64]; } confPend;
+#ifdef NV_SHOT_HOOKS
+int app_shot_conf_pendente(char *imdb, size_t n, int *t, int *e, int *doInicio) {
+  if (imdb && n) snprintf(imdb, n, "%s", confPend.imdb);
+  if (t) *t = confPend.t;
+  if (e) *e = confPend.e;
+  if (doInicio) *doInicio = confPend.doInicio;
+  return confPend.ativo;
+}
+#endif
 static void cenaPainelArmar(const char *imdb, int t, int e);
 static void cenaPainelAssociarFicha(const CatItem *ci);
 static int cenaPainelParaFicha(const CatItem *ci, int *t, int *e);
@@ -8070,19 +8082,38 @@ void app_atualizar(float dt, Uint32 agora) {
     // episodio que a pessoa viu na pergunta vale sobre o slot do Continuar
     // assistindo e a cena do painel; se a pagina trocou de ciclo ou de titulo
     // entre o pedido e aqui, o pedido cai (nada toca o titulo errado).
+    // A TRAVA DE SERIE pode segurar esse pedido (abaixo): o alvo e a intencao
+    // (recomecar ou retomar) ficam em `confPend` ate "Assistir mesmo assim",
+    // que volta como um pedido comum (detail_pedir_reproduzir) — sem eles a
+    // liberacao retomaria do ponto salvo e recalcularia o episodio.
+    int confAplicado = 0;
     { char aImdb[64];
       int aT = 0, aE = 0;
       unsigned aCiclo = 0;
+      const CatItem *ciA = cat_item(detail_indice());
+      if (confPend.ativo && (!ciA || strcmp(ciA->imdb, confPend.imdb) || confPend.ciclo != detail_ciclo() ||
+                             pedidoUsuario))
+        confPend.ativo = 0;   // outra pagina, outro titulo ou outro pedido da pessoa
       if (detail_pediu_alvo_travado(aImdb, sizeof aImdb, &aT, &aE, &aCiclo) && querTocar) {
-        const CatItem *ciA = cat_item(detail_indice());
         if (!ciA || strcmp(ciA->imdb, aImdb) || !aCiclo || aCiclo != detail_ciclo()) {
           printf("[detail] pedido da confirmacao descartado: a pagina mudou (%s)\n", aImdb);
           fflush(stdout);
           querTocar = 0; doInicio = 0;
-        } else if (aE > 0) {
-          cwTocarT = aT; cwTocarE = aE; cwRewatch = -1;
-          cenaPainelLimpar();
+        } else {
+          confAplicado = 1;
+          snprintf(confPend.imdb, sizeof confPend.imdb, "%s", aImdb);
+          confPend.t = aT; confPend.e = aE; confPend.ciclo = aCiclo; confPend.doInicio = doInicio;
+          if (aE > 0) { cwTocarT = aT; cwTocarE = aE; cwRewatch = -1; cenaPainelLimpar(); }
         }
+      } else if (confPend.ativo && querTocar) {
+        // A liberacao da trava: o pedido externo herda o alvo e a intencao.
+        confAplicado = 1;
+        doInicio = confPend.doInicio;
+        if (confPend.e > 0) { cwTocarT = confPend.t; cwTocarE = confPend.e; cwRewatch = -1; cenaPainelLimpar(); }
+        printf("[detail] confirmacao liberada pela trava: %s T%dE%d %s\n", confPend.imdb, confPend.t,
+               confPend.e, doInicio ? "do inicio" : "retomar");
+        fflush(stdout);
+        confPend.ativo = 0;
       }
     }
     const JsMotor *salaJ = juntos_motor();
@@ -8106,7 +8137,10 @@ void app_atualizar(float dt, Uint32 agora) {
         travaT = cwTocarT; travaE = cwTocarE;
       } else cenaPainelParaFicha(ciTrava, &travaT, &travaE);
       if ((travaE > 0 ? travaui_segurar_detalhe_em(travaT, travaE)
-                      : travaui_segurar_detalhe())) { querTocar = 0; travaSegurouAlvo = travaE > 0; }
+                      : travaui_segurar_detalhe())) {
+        querTocar = 0; travaSegurouAlvo = travaE > 0;
+        if (confAplicado) confPend.ativo = 1;   // a confirmacao espera a liberacao
+      }
     }
     // PERFIL INFANTIL (perfilinfantil.h): so classificacao livre ou ate 10 anos.
     if (querTocar && !perfilPermiteReproduzir(detail_indice())) querTocar = 0;
