@@ -33,6 +33,10 @@
 #include "dados.h"
 #include "idioma.h"
 #include <SDL2/SDL.h>
+#include "rewatch.h"
+#include "episodios.h"
+#include "vistoep.h"
+#include "player.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -337,6 +341,74 @@ static void fonte(void) {
   free(d); free(t);
 }
 
+// REVISAO C5 ------------------------------------------------------------------
+// O ramo AppKit do More (NV_DESKTOP_UI/__APPLE__) entrega a resposta de
+// desktop_native_menu a detmais_resposta_nativa. Com Rate a ilha FECHA (o ramo
+// so chama o menu nativo com a ilha aberta: fechada, ele nao reabre) e a acao
+// sai uma vez, antes da reacao, para quem abriu.
+static void nativoRate(void) {
+  int disp[DMAIS_N], i;
+  printf("More nativo do macOS (Rate)\n");
+  memset(disp, 0, sizeof disp);
+  for (i = 0; i <= DMAIS_ESTILO; i++) disp[i] = 1;
+  disp[DMAIS_REWATCH_FIM] = disp[DMAIS_VISTO_SAI] = 0;
+  disp[DMAIS_NOTA] = 1;
+  detmais_abrir(disp);
+  detmais_resposta_nativa(DMAIS_NOTA);
+  CONF(!detmais_aberto(), "nativo Rate: a ilha fecha (o ramo AppKit nao reabre o menu no quadro seguinte)");
+  CONF(detmais_pediu_nativa() == DMAIS_NOTA, "nativo Rate: a acao Rate sai para quem abriu");
+  CONF(detmais_pediu_nativa() == -1, "nativo Rate: uma vez so");
+  detmais_abrir(disp);
+  detmais_resposta_nativa(-1);
+  CONF(!detmais_aberto() && detmais_pediu_nativa() == -1, "nativo: cancelar no AppKit fecha sem acao");
+  detmais_zerar();
+}
+// O PARCIAL DA REASSISTIDA NA SAIDA (player_rewatch_parcial_saida, a regra que o
+// player usa ao fechar): Start over guarda o parcial anterior ate passar dele.
+static void rewatchSaida(void) {
+  const char *id = "tt9900004";
+  int t = 0, e = 0, p = 0;
+  printf("parcial da reassistida na saida\n");
+  rewatch_iniciar(id, RW_ORIGEM_TITULO);
+  rewatch_parcial(id, 2, 2, 40);
+  player_rewatch_parcial_saida(id, 2, 2, 15, 1);
+  CONF(rewatch_parcial_de(id, &t, &e, &p) && t == 2 && e == 2 && p == 40,
+       "Start over e saiu ANTES (15%): o parcial de 40% fica");
+  player_rewatch_parcial_saida(id, 2, 2, 55, 1);
+  CONF(rewatch_parcial_de(id, &t, &e, &p) && t == 2 && e == 2 && p == 55,
+       "Start over e saiu DEPOIS (55%): o parcial passa a 55%");
+  player_rewatch_parcial_saida(id, 2, 2, 30, 0);
+  CONF(rewatch_parcial_de(id, &t, &e, &p) && p == 30, "sessao retomada (sem Start over): grava a posicao real (30%)");
+  player_rewatch_parcial_saida(id, 2, 3, 10, 1);
+  CONF(rewatch_parcial_de(id, &t, &e, &p) && t == 2 && e == 3 && p == 10,
+       "Start over em OUTRO episodio: nao ha parcial dele para guardar");
+  rewatch_encerrar(id);
+}
+// ESTRUTURA DA ESCRITA DO MARK: o lote e gravado so pela identidade copiada
+// (gravarLote) — nenhum slot do catalogo e lido entre a resolucao e a escrita.
+static void markEstrutura(void) {
+  char *s = NULL;
+  FILE *f = fopen("src/episodios.c", "rb");
+  long n;
+  printf("estrutura da escrita do Mark\n");
+  if (f) { fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET); s = malloc((size_t)n + 1);
+           if (s && fread(s, 1, (size_t)n, f) == (size_t)n) s[n] = 0; else { free(s); s = NULL; } fclose(f); }
+  CONF(s != NULL, "episodios.c lido");
+  if (!s) return;
+  { char *a = strstr(s, "static int gravarLote("), *b = a ? strstr(a, "static int aplicarVisto(") : NULL;
+    char *c = strstr(s, "int episodios_marcar_episodio_id("), *d = c ? strstr(c, "\n}\n") : NULL;
+    int limpo = a && b;
+    if (limpo) { char k = *b; *b = 0; limpo = !strstr(a, "cat_item(") && !strstr(a, "vmIdx") && !strstr(a, "cat_copiar"); *b = k; }
+    CONF(limpo, "gravarLote nao le slot (sem cat_item/vmIdx): so o id/tipo/T/E recebidos");
+    limpo = c && d;
+    if (limpo) { char k = *d; *d = 0; limpo = !strstr(c, "cat_item(") && strstr(c, "gravarLote(id, tp,"); *d = k; }
+    CONF(limpo, "episodios_marcar_episodio_id: copia o id/tipo do gesto e grava por eles"); }
+  free(s);
+  // Dinamico: um titulo que NAO esta no catalogo (nenhum slot) e marcado pelo id.
+  CONF(episodios_marcar_episodio_id("tt9900005", "series", 1, 3, 1) == 1 && vistoep_estado("tt9900005", 1, 3) == 1,
+       "Mark pelo id sem slot nenhum no catalogo: grava no titulo pedido");
+}
+
 int main(void) {
   const char *dir = getenv("NUVIO_DADOS");
   if (!dir || !dir[0]) return 2;
@@ -349,6 +421,9 @@ int main(void) {
   trailerCheio();
   escalas();
   gestoTpk();
+  nativoRate();
+  rewatchSaida();
+  markEstrutura();
   fonte();
   printf("fluxo02_lote1: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;

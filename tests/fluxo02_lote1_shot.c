@@ -804,13 +804,27 @@ static void alvoDoGesto(void) {
            reacao_nota(ID_LISTA ":2:2"));
   CONF(reacao_nota(ID_LISTA ":2:2") == dethero_nota_valor(DETHERO_NOTA_AMEI) &&
        reacao_nota(ID_LISTA) == 0, m);
-  // Mark por ultimo: S2:E2 visto tira Mark e Rate da linha (sem episodio valido).
-  CONF(irPara("Mark as watched"), "c4 mark: foco no Mark (tt9900003)");
+  // C5: o MESMO id com outro TIPO no lugar (um filme tt9900003): a reacao do
+  // episodio da serie nao abre para ele.
+  catalogo(SINOPSE_CURTA); quadros(4); abrir(2);
+  CONF(irPara("Rate"), "c5 rate tipo: foco no Rate (serie tt9900003)");
   teclaSol(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
   item(&itens[0], ID_SEM_LOGO, 0, SINOPSE_CURTA);
   item(&itens[1], ID_COM_LOGO, 1, SINOPSE_CURTA);
-  item(&itens[2], ID_LISTA, 0, SINOPSE_CURTA); snprintf(itens[2].titulo, sizeof itens[2].titulo, "Lista Teste");
-  cat_definir_tudo(itens, 3, NULL, 0);   // o indice 2 da pagina agora e outra obra
+  item(&itens[2], ID_LISTA, 0, SINOPSE_CURTA); snprintf(itens[2].tipo, sizeof itens[2].tipo, "movie");
+  cat_definir_tudo(itens, 3, NULL, 0);
+  teclaSol(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(4);
+  CONF(!dethero_nota_aberta(), "c5 rate tipo: o mesmo id como FILME no lugar nao abre a reacao da serie");
+  if (dethero_nota_aberta()) tecla(SDLK_ESCAPE);
+  catalogo(SINOPSE_CURTA); quadros(4); abrir(2);
+  // Mark por ultimo: S2:E2 visto tira Mark e Rate da linha (sem episodio valido).
+  CONF(irPara("Mark as watched"), "c4 mark: foco no Mark (tt9900003)");
+  teclaSol(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  // C5: o catalogo republicado SEM o titulo do gesto (o indice 0 e outra obra).
+  item(&itens[0], ID_SEM_LOGO, 0, SINOPSE_CURTA);
+  item(&itens[1], ID_COM_LOGO, 1, SINOPSE_CURTA);
+  cat_definir_tudo(itens, 2, NULL, 0);
   teclaSol(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_RETURN);
   quadros(4);
   snprintf(m, sizeof m, "c4 mark: S2:E2 marcado no titulo do gesto (tt9900003=%d, outra obra=%d)",
@@ -922,9 +936,66 @@ static void inicioEspeciaisERewatch(void) {
            player_shot_retomada_pct());
   CONF(player_aberto() && t == 2 && e == 2 && player_shot_retomada_pct() == 40, m);
   player_encerrar(); quadros(10);
+  // C5: Start over na reassistida, saindo ANTES e DEPOIS do parcial (40%). A
+  // saida usa a regra do player com o estado REAL da sessao (player_sem_retomada).
+  { int vez, pp = 0, rt = 0, re = 0;
+    static const int sai[2] = { 15, 55 };
+    rewatch_parcial(ID_LISTA, 2, 2, 40);
+    for (vez = 0; vez < 2; vez++) {
+      quadros(6);
+      CONF(irPara("More options"), "c5 rewatch: foco no More");
+      tecla(SDLK_RETURN); quadros(40);
+      CONF(maisAte(DMAIS_INICIO), "c5 rewatch: More > Play from the beginning");
+      tecla(SDLK_RETURN); quadros(6);
+      tecla(SDLK_RETURN);   // Start over
+      quadros(1);
+      app_shot_rotear_detalhe();
+      CONF(player_aberto() && player_sem_retomada(), "c5 rewatch: Start over abre a sessao do inicio");
+      player_rewatch_parcial_saida(ID_LISTA, 2, 2, sai[vez], player_sem_retomada());   // a saida do player
+      player_encerrar(); quadros(10);
+      rewatch_parcial_de(ID_LISTA, &rt, &re, &pp);
+      snprintf(m, sizeof m, "c5 rewatch: saiu aos %d%%: o parcial fica %d%% (T%dE%d)", sai[vez], pp, rt, re);
+      CONF(rt == 2 && re == 2 && pp == (vez == 0 ? 40 : 55), m);
+    } }
   rewatch_encerrar(ID_LISTA);
   catalogo(SINOPSE_CURTA);
   quadros(4);
+}
+// C5: o OK descido DENTRO dos modais (reacao, confirmacao, More) e a perda de
+// foco da janela: o KEYUP que chega depois e orfao em todos (despacho comum).
+static void modaisPerdaDeFoco(void) {
+  abrir(0);
+  CONF(irPara("Rate"), "c5 foco: foco no Rate");
+  tecla(SDLK_RETURN);
+  CONF(dethero_nota_aberta(), "c5 foco: a reacao abriu");
+  teclaSol(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);   // OK armado em Loved
+  janelaPerdeuFoco();
+  teclaSol(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(4);
+  CONF(dethero_nota_aberta(), "c5 foco: reacao: o KEYUP depois da perda de foco nao grava nem fecha");
+  tecla(SDLK_ESCAPE); quadros(10);
+  CONF(irPara("More options"), "c5 foco: foco no More");
+  tecla(SDLK_RETURN); quadros(40);
+  CONF(maisAte(DMAIS_INICIO), "c5 foco: More > Play from the beginning");
+  tecla(SDLK_RETURN); quadros(6);
+  CONF(rewatchui_confirmar_aberta(), "c5 foco: a confirmacao abriu");
+  teclaSol(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);   // OK armado em Start over
+  janelaPerdeuFoco();
+  teclaSol(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(4);
+  CONF(rewatchui_confirmar_aberta() && !detail_pedido_usuario_pendente() && !detail_pediu_do_inicio(),
+       "c5 foco: confirmacao: o KEYUP depois da perda de foco nao confirma");
+  tecla(SDLK_ESCAPE); quadros(20);
+  CONF(irPara("More options"), "c5 foco: foco no More (2)");
+  tecla(SDLK_RETURN); quadros(40);
+  maisPronto();
+  teclaSol(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);   // OK armado em Sources
+  janelaPerdeuFoco();
+  teclaSol(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(4);
+  CONF(detmais_aberto() && !detail_pediu_fontes(), "c5 foco: More: o KEYUP depois da perda de foco nao escolhe");
+  tecla(SDLK_ESCAPE);
+  maisPousou();
 }
 static void revisaoC4(void) {
   okCanceladoCamadas();
@@ -932,6 +1003,7 @@ static void revisaoC4(void) {
   escolhaNativa();
   cliqueNaAbertura();
   inicioEspeciaisERewatch();
+  modaisPerdaDeFoco();
 }
 
 static void trailerCheio(void) {
