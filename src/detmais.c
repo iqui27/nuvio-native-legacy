@@ -225,7 +225,10 @@ void detmais_avancar(float dt) {
                   : focoAnim[i] + (alvo - focoAnim[i]) * anim_clamp(dt * 18.0f, 0.0f, 1.0f);
   }
 }
-int detmais_pronto(void) { return aberto && vis > .96f; }
+// PRONTA = as linhas ja estao na tela: o conteudo (k26) so comeca com a
+// superficie assentada, e a linha so vale com ele pelo menos a meio caminho.
+// Antes disso Cima/Baixo/OK nao andam (o foco observado tambem e vazio).
+int detmais_pronto(void) { return aberto && vis > .96f && content >= .5f; }
 
 // A SUPERFICIE DA PRANCHA: sombra $flow00-shadow (0, DM_SOMBRA_DY, blur
 // DM_SOMBRA_BLUR), o backdrop desfocado ($blur-surface: o vidro do app, que

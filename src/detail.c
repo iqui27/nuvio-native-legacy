@@ -3125,9 +3125,28 @@ static int acaoEm(int n) {
 // (trailer_evento) e a pagina continua com o mesmo foco.
 // O trailer da sessao em tela cheia (indice em extras): a moldura ZnzeM diz
 // qual e ("Trailer k of n" e o nome), nao sempre o primeiro.
-static int trailerCheioK;
+// O QUE A TELA CHEIA TOCA DE FATO (a moldura ZnzeM diz isto): a fonte efetiva
+// e o nome que ELA da ao video. So quando a fonte e o proprio video do cartao
+// k (o YouTube do cartao, no .wgt) o "Trailer k of n" vale; IMDb e Apple
+// resolvem o trailer pelo TITULO, seja qual for o cartao — ai a moldura leva
+// o nome da resposta (IMDb) ou "Trailer", sem contagem.
+static int trailerCheioK = -1;
+static char trailerCheioNome[96];
+static void trailerCheioFonte(int fonte, int k) {
+  const CatItem *ci = cat_item(idx);
+  const char *nome = NULL;
+  trailerCheioK = -1;
+  trailerCheioNome[0] = 0;
+  if (fonte == TRF_YOUTUBE && k >= 0 && k < extras_n_trailers()) {
+    trailerCheioK = k;
+    nome = extras_trailer_nome(k);
+  } else if (fonte == TRF_IMDB && ci && ci->imdb[0]) {
+    (void)trailerimdb_url(ci->imdb, &nome);
+  }
+  snprintf(trailerCheioNome, sizeof trailerCheioNome, "%s", nome && nome[0] ? nome : i18n("Trailer"));
+}
 static void tocarTrailerCheio(int k) {
-  trailerCheioK = k >= 0 ? k : 0;
+  trailerCheioFonte(-1, -1);
 #ifdef NV_TRAILERIO
   const int ajuste = trailerfonte_ajuste();
   if (ajuste == TRF_AUTO || ajuste == TRF_TRAILERIO) {
@@ -3135,6 +3154,7 @@ static void tocarTrailerCheio(int k) {
     if (ci && trailerio_id(ci->imdb, ci->tipo)) {
       GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
       if (trailer_abrir_trailerio(ci->imdb, ci->tipo, tela, ajustes_trailer_som(), ajuste == TRF_AUTO)) {
+        trailerCheioFonte(TRF_TRAILERIO, k);
         trailerTentado = 1;
         trailerCartaoPend = ajuste == TRF_AUTO ? k : -1;   // "Trailerio" alone never falls to YouTube
         (void)trailer_sem_fonte();
@@ -3147,6 +3167,7 @@ static void tocarTrailerCheio(int k) {
   const char *u = trailer_suportado() ? trailerFonte(k, &qual, 1) : NULL;
   if (u) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+    trailerCheioFonte(qual, k);
     trailer_abrir(u, tela, ajustes_trailer_som(), 1);
 #ifdef __EMSCRIPTEN__
     trailerEtapa = qual;
@@ -3165,6 +3186,7 @@ static void tocarTrailerCheio(int k) {
            extras_trailer_yt(k)[0]) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     trailerEtapa = 0; trailerPrazo = 0;
+    trailerCheioFonte(TRF_YOUTUBE, k);
     trailer_abrir(extras_trailer_yt(k), tela, ajustes_trailer_som(), 1);
   }
 #else
@@ -3610,6 +3632,12 @@ void detail_acao_barra(int acao) {
 }
 
 static void detail_evento_(const SDL_Event *e) {
+  // OUTRA TECLA COM O OK DESCIDO CANCELA O GESTO: a seta muda o foco (ou o
+  // nivel: Baixo do hero vai as fileiras) e a soltura do OK nao pode agir no
+  // alvo novo. O OK seguinte arma de novo. Perda de foco da janela tambem.
+  if (okDesceEm && ((e->type == SDL_KEYDOWN && !okgesto_tecla_ok(e->key.keysym.sym)) ||
+                    okgesto_perdeu_foco(e)))
+    okLimpar();
   if (musicaui_visivel()) { if (musicaui_aberta()) musicaui_evento(e); return; }
   pediuRelogio = 0;
   if (sinopse_aberta()) { sinopse_evento(e); return; }
@@ -10334,9 +10362,9 @@ static void detail_desenhar_(Uint32 agora) {
         if (trailer_osd_visivel()) {
           DetHeroTrailer tr;
           tr.serie = ct ? ct->titulo : "";
-          { int k = trailerCheioK < extras_n_trailers() ? trailerCheioK : 0;
-            tr.nome = extras_n_trailers() > 0 && extras_trailer_nome(k)[0] ? extras_trailer_nome(k) : i18n("Trailer");
-            tr.k = k + 1; tr.n = extras_n_trailers(); }
+          tr.nome = trailerCheioNome[0] ? trailerCheioNome : i18n("Trailer");
+          tr.k = trailerCheioK >= 0 ? trailerCheioK + 1 : 0;
+          tr.n = trailerCheioK >= 0 ? extras_n_trailers() : 0;
           tr.pos = trailer_posicao(); tr.dur = video_duracao();
           tr.pausado = trailer_pausado();
           dethero_trailer_moldura(&tr, 1.0f);
