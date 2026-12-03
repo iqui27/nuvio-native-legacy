@@ -193,8 +193,10 @@ void dts_engine_buffer_info(DtsEngine *e, DtsBufferInfo *out) {
                          .position = 0, .total = 64 * 1048576LL, .contiguous_bytes = 4 * 1048576LL};
 }
 const void *dts_engine_subtitle_parameters(DtsEngine *e, int stream) { (void)e; (void)stream; return NULL; }
+static char extUrlSeen[512];
 void dts_engine_external_audio(DtsEngine *e, const char *u, const char *h, const char *l, int o) {
-  (void)e; (void)u; (void)h; (void)l; (void)o;
+  (void)e; (void)h; (void)l; (void)o;
+  snprintf(extUrlSeen, sizeof extUrlSeen, "%s", u ? u : "");
 }
 void dts_engine_external_audio_only(DtsEngine *e, int on) { (void)e; (void)on; }
 void dts_engine_external_automatch(DtsEngine *e, int on) { (void)e; (void)on; }
@@ -373,6 +375,7 @@ static void setup_fixture(int edid, int orig, int ac3_out,
   eng_dv = 0; eng_truehd = 0; eng_dts_off = 0; eng_fixed = 0;
   pipe_loads = 0; pipe_audio_stream = -1; pipe_channels = 0; pipe_dovi_profile = 0;
   pipe_audio_codec[0] = 0; pipe_hdr[0] = 0;
+  extUrlSeen[0] = 0;
   eng_ntracks = 1 + nm;
   memset(eng_tracks, 0, sizeof eng_tracks);
   eng_tracks[0] = (DtsTrack){.stream_index = 0, .kind = DTS_VIDEO};
@@ -740,6 +743,41 @@ int main(void) {
     assert(dtsSessao == NULL && dvNao == VIDEO_DV_NAO_FALHOU);
     assert(pausaPedida == 0 && recarregarPausa == -1);
     puts("dvaudio_dts_dv_lg: case 8 (DTS Off + external audio keeps DV and pause) ok");
+  }
+
+  /* 8a. DTS Off must not block Dolby Vision when an external AC-3 donor
+   * replaces a uniquely identified DTS-HD track. This is not ambiguity: the
+   * TV's explicit subtype and the single MKV track identify the same row. */
+  {
+    const FixTrack mkv_one_dtshd[] = {
+      {"A_DTS/LOSSLESS", "en", "DTS-HD MA", "dts-hd ma", 6},
+    };
+    const FixTrack tv_dtshd[] = {{"dts-hd ma", "en", "DTS-HD MA", "dts-hd ma", 6}};
+    setup_fixture(1, 0, 1, mkv_one_dtshd, 1, tv_dtshd, 1, 0);
+    test_dts_off = 1;
+    audioext_alternar("http://fixture/external-dtshd.ac3", "", "external-dtshd");
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL && dvNao != VIDEO_DV_NAO_AUDIO);
+    assert(!strcmp(extUrlSeen, "http://fixture/external-dtshd.ac3"));
+    puts("dvaudio_dts_dv_lg: case 8a (DTS Off + identified DTS-HD keeps DV with external AC-3) ok");
+  }
+
+  /* 8b. With the same external donor, still prepare the compatible internal
+   * AC-3 fallback for a later return to the file's own audio. */
+  {
+    const FixTrack mkv_dtshd_ac3[] = {
+      {"A_DTS/LOSSLESS", "en", "DTS-HD MA", "dts-hd ma", 6},
+      {"A_AC3", "en", "DD 5.1", "ac3", 6},
+    };
+    const FixTrack tv_dtshd[] = {{"dts-hd ma", "en", "DTS-HD MA", "dts-hd ma", 6}};
+    setup_fixture(1, 0, 1, mkv_dtshd_ac3, 2, tv_dtshd, 1, 0);
+    test_dts_off = 1;
+    audioext_alternar("http://fixture/external-dtshd-fallback.ac3", "", "external-fallback");
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL && dvNao != VIDEO_DV_NAO_AUDIO);
+    assert(!strcmp(extUrlSeen, "http://fixture/external-dtshd-fallback.ac3"));
+    assert(dvAudioMkvOrd == 1);
+    puts("dvaudio_dts_dv_lg: case 8b (external audio preserves internal AC-3 fallback choice) ok");
   }
 
   puts("dvaudio_dts_dv_lg ok");

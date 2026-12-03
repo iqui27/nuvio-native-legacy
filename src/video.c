@@ -4086,7 +4086,8 @@ static int dvPronto(void) {
   }
   if (m >= 0) {
     const char *c = dvAudioCodec[m];
-    if (ajustes_dts_desligado() && (nv_dts_truehd_codec(c) || nv_dvaudio_dts_codec(c))) {
+    int extDoador = audioext_pedido(urlAtual);
+    if (!extDoador && ajustes_dts_desligado() && (nv_dts_truehd_codec(c) || nv_dvaudio_dts_codec(c))) {
       dvNao = VIDEO_DV_NAO_AUDIO; dvHabilitado = 0; dvVoltarEntrada(); return 0;
     }
     // Keep the selected TrueHD track; the opt-in DV path converts its audio.
@@ -4114,6 +4115,7 @@ static int dvPronto(void) {
         snprintf(dvAudioDe, sizeof dvAudioDe, "%s", c);
         return 1;
       }
+      if (extDoador) return 1;   // doador externo toca; nao ha fallback interno seguro
       printf("[dv] audio %s cannot be fed: stays on the TV player\n", c); fflush(stdout);
       dvNao = VIDEO_DV_NAO_AUDIO;
       dvHabilitado = 0; dvVoltarEntrada(); return 0;
