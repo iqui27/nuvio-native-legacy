@@ -119,11 +119,11 @@ static void ilhaMais(void) {
   detmais_zerar();
   detmais_abrir(disp);
   CONF(!detmais_pronto(), "nativo: recem-aberta, a ilha animada nao estaria pronta");
-  detmais_escolha_nativa(5);
-  CONF(detmais_pronto(), "nativo: a escolha nativa deixa a ilha pronta");
-  mais(SDL_KEYDOWN, SDLK_RETURN);
-  CONF(mais(SDL_KEYUP, SDLK_RETURN) == detmais_acao(5) && !detmais_aberto(),
-       "nativo: o par de OK devolve a linha escolhida no menu do macOS");
+  { int esperada = detmais_acao(5);
+    detmais_escolha_nativa(5);
+    CONF(!detmais_aberto() && detmais_pediu_nativa() == esperada,
+         "nativo: a escolha do macOS sai direto como acao (sem fade, sem Return sintetico)");
+    CONF(detmais_pediu_nativa() == -1, "nativo: a acao sai uma vez so"); }
   detmais_abrir(disp);
   for (i = 0; i < 90; i++) detmais_avancar(1.0f / 60.0f);
   mais(SDL_KEYDOWN, SDLK_ESCAPE);
@@ -174,6 +174,16 @@ static void recomecar(void) {
   CONF(rewatchui_confirmar_pedido() == RWC_RECOMECAR, "OK em Start over recomeca");
   rewatchui_confirmar_abrir("tt9900001", "S2:E2", 22, 2, 2);
   conf(SDL_KEYDOWN, SDLK_ESCAPE);
+  { char tx[384], rt[96];
+    // T0 (especiais) e serie: a frase do EPISODIO, nunca a do filme.
+    rewatchui_confirmar_abrir("tt9900001", "S0:E2", 22, 0, 2);
+    CONF(rewatchui_confirmar_texto(tx, sizeof tx, rt, sizeof rt) && strstr(tx, "S0:E2") && !strstr(tx, "movie"),
+         "T0 (especiais): a confirmacao fala do episodio S0:E2, nao de filme");
+    rewatchui_confirmar_fechar();
+    rewatchui_confirmar_abrir("tt9900001", "Filme", 22, 0, 0);
+    CONF(rewatchui_confirmar_texto(tx, sizeof tx, rt, sizeof rt) && strstr(tx, "this movie"),
+         "filme (sem episodio): a frase do filme");
+    rewatchui_confirmar_fechar(); }
   CONF(!rewatchui_confirmar_aberta() && rewatchui_confirmar_pedido() == RWC_NADA, "Voltar cancela");
 }
 
@@ -313,7 +323,7 @@ static void fonte(void) {
        "hero [spec]: Cima foca a ilha do relogio; DIR sem wrap");
   CONF(strstr(d, "det_ok_soltar(1, dur, NV_HOLD_MS) == DET_OK_FONTES : dur >= NV_HOLD_MS)\n          pedFontes = 1;") != NULL,
        "hero [spec]: OK longo no primario abre Fontes");
-  CONF(strstr(d, "if (det_ok_soltar(0, dur, NV_HOLD_MS) == DET_OK_AGIR) heroSpecAgir(acao);") != NULL,
+  CONF(strstr(d, "if (det_ok_soltar(0, dur, NV_HOLD_MS) == DET_OK_AGIR) heroSpecAgir(acao, &okAlvo);") != NULL,
        "hero [spec]: OK longo nas outras acoes nao age");
   CONF(strstr(d, "d[DMAIS_FONTES] = cm != NULL;\n    d[DMAIS_LISTA] = ctx_listas_disponivel(idx);\n    d[DMAIS_TRAILER] = 0;\n"
                  "    d[DMAIS_NOTA] = 0;\n    d[DMAIS_ESTILO] = 0;") != NULL,

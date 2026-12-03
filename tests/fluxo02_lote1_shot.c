@@ -62,6 +62,11 @@
 #include "streams.h"
 #include "trava.h"
 #include "listas.h"
+#include "menu.h"
+#include "salvospainel.h"
+#include "rewatch.h"
+#include "vistoep.h"
+#include "reacao.h"
 #include "listasescrita.h"
 #include "travaui.h"
 #include "trailerimdb.h"
@@ -167,11 +172,18 @@ static void quadro(void) {
 static void quadros(int n) { while (n-- > 0) { quadro(); SDL_Delay(8); } }
 
 static int irPara(const char *rot);
-static void entregarTecla(const SDL_Event *e);
-// O despacho de app.c: o ponteiro ve a tecla antes da pagina (setas escondem
-// o cursor, OK duplicado de um clique e engolido); o que ele nao consome vai
-// para a pagina.
-static void despachar(SDL_Event *e) { if (!ponteiro_evento(e, entregarTecla)) detail_evento(e); }
+// O DESPACHO DE main.c: o ponteiro ve o evento primeiro (setas escondem o
+// cursor, OK duplicado de um clique e engolido) e entrega a app_evento, o
+// despacho comum REAL (o filtro do OK, a ilha do relogio, a barra lateral, a
+// folha de espera, os menus e por fim a pagina do titulo).
+static void despachar(SDL_Event *e) { if (!ponteiro_evento(e, app_evento)) app_evento(e); }
+// Perda de foco da janela: main.c a entrega direto a app_evento.
+static void janelaPerdeuFoco(void) {
+  SDL_Event e;
+  memset(&e, 0, sizeof e);
+  e.type = SDL_WINDOWEVENT; e.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+  app_evento(&e);
+}
 // A ilha More que fechou ainda volta para o «…» (a pagina segura as teclas ate
 // ela pousar, detail.c): espera a producao terminar antes da proxima tecla.
 static void maisPousou(void) {
@@ -268,7 +280,6 @@ static int alvoBotao(int a, float *cx, float *cy) {
     }
   return 0;
 }
-static void entregarTecla(const SDL_Event *e) { detail_evento(e); }
 // Start over pela confirmacao: o pedido sai com o alvo travado (id, S2:E2 e o
 // ciclo da pagina), por OK, por clique (Magic Remote) e por toque.
 static void inicioTravado(int via) {
@@ -291,17 +302,17 @@ static void inicioTravado(int via) {
     memset(&ev, 0, sizeof ev);
     if (via == 1) {
       ev.type = SDL_MOUSEMOTION; ev.motion.x = (int)x; ev.motion.y = (int)y;
-      ponteiro_evento(&ev, entregarTecla); quadros(2);
+      ponteiro_evento(&ev, app_evento); quadros(2);
       ev.type = SDL_MOUSEBUTTONDOWN; ev.button.button = SDL_BUTTON_LEFT; ev.button.x = (int)x; ev.button.y = (int)y;
-      ponteiro_evento(&ev, entregarTecla);
-      ev.type = SDL_MOUSEBUTTONUP; ponteiro_evento(&ev, entregarTecla);
+      ponteiro_evento(&ev, app_evento);
+      ev.type = SDL_MOUSEBUTTONUP; ponteiro_evento(&ev, app_evento);
     } else {
       ev.type = SDL_FINGERDOWN; ev.tfinger.touchId = 1; ev.tfinger.fingerId = 1;
       ev.tfinger.x = x / 1920.0f; ev.tfinger.y = y / 1080.0f; ev.tfinger.timestamp = agora();
-      ponteiro_evento(&ev, entregarTecla);
+      ponteiro_evento(&ev, app_evento);
       quadros(1);
       ev.type = SDL_FINGERUP; ev.tfinger.timestamp = agora();
-      ponteiro_evento(&ev, entregarTecla);
+      ponteiro_evento(&ev, app_evento);
     }
     quadros(2);
   }
@@ -346,8 +357,8 @@ static void travaDesfazer(void) {
 static void travaTecla(SDL_Keycode k) {
   SDL_Event ev;
   memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = k;
-  travaui_evento(&ev);   // app.c: com a folha de espera aberta, a tecla e dela
-  ev.type = SDL_KEYUP; travaui_evento(&ev);
+  despachar(&ev);   // app.c: com a folha de espera aberta, a tecla e dela
+  ev.type = SDL_KEYUP; despachar(&ev);
   quadros(1);
 }
 // More > Play from the beginning > Start over (via 0) ou Resume (via 1), e o
@@ -441,8 +452,8 @@ static void fontesTravadas(void) {
        "fontes: o roteador abre a folha de fontes com S2:E2 travado");
   { SDL_Event ev;
     memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_ESCAPE;
-    stream_folha_evento(&ev);   // app.c: com a folha aberta, a tecla e dela
-    ev.type = SDL_KEYUP; stream_folha_evento(&ev); }
+    despachar(&ev);   // app.c: com a folha aberta, a tecla e dela
+    ev.type = SDL_KEYUP; despachar(&ev); }
   quadros(20);
   CONF(!stream_folha_aberta(), "fontes: Voltar fecha a folha");
   confFoco("More options", "fontes: o foco volta ao More");
@@ -489,8 +500,8 @@ static void listaIdentidade(void) {
        "lista: Lista Teste fora do catalogo, o seletor segue a copia");
   envN = 0;
   memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN;
-  ctx_evento(&e);   // app.c: com o menu aberto, a tecla e dele (1a lista: Noites)
-  e.type = SDL_KEYUP; ctx_evento(&e);
+  despachar(&e);   // app.c: com o menu aberto, a tecla e dele (1a lista: Noites)
+  e.type = SDL_KEYUP; despachar(&e);
   lstesc_teste_esperar();
   snprintf(m, sizeof m, "lista: o envio leva IMDb e tipo da copia (%s %s %s)", envMetodo, envUrl, envCorpo);
   CONF(envN == 1 && !strcmp(envMetodo, "POST") && strstr(envUrl, "/users/me/lists/901/items") &&
@@ -502,15 +513,13 @@ static void listaIdentidade(void) {
   quadros(4);
   abrir(0);
 }
-// Uma tecla de verdade: KEYDOWN e KEYUP pela pagina, e o que o roteador de
-// app.c faz com o pedido de foco do relogio (relogioFocoPedir) e o Baixo nele.
+// Uma tecla de verdade, KEYDOWN e KEYUP, pelo despacho comum (o foco da ilha
+// do relogio e o Baixo nela sao os do roteador real de app.c).
 static void tecla(SDL_Keycode k) {
   SDL_Event e;
   memset(&e, 0, sizeof e);
-  if (ilha_relogio_focado() && k == SDLK_DOWN) { ilha_relogio_focar(0); quadros(2); return; }
   e.type = SDL_KEYDOWN; e.key.keysym.sym = k; e.key.timestamp = agora();
   despachar(&e);
-  if (detail_pediu_relogio()) ilha_relogio_focar(1);
   quadros(1);
   e.type = SDL_KEYUP; e.key.timestamp = agora();
   despachar(&e);
@@ -618,9 +627,13 @@ static void heroEstados(void) {
   confFoco("More options", "DIR no More fica (sem wrap)");
   CONF(irPara("Continue S2:E2"), "ESQ volta ao primario");
   tecla(SDLK_LEFT);
+  quadros(10);
+  CONF(menu_aberto(), "ESQ no primario nao anda na linha: abre a barra lateral (roteador real)");
+  { int i; for (i = 0; i < 4 && menu_aberto(); i++) { tecla(SDLK_ESCAPE); quadros(20); } }
+  CONF(!menu_aberto(), "Voltar fecha a barra lateral");
+  quadros(10);
   foco(f, sizeof f);
-  CONF(!strcmp(f, "Continue S2:E2") || !f[0], "ESQ no primario nao anda na linha (pede o menu lateral)");
-  (void)detail_pediu_menu();
+  CONF(!strcmp(f, "Continue S2:E2"), "de volta da barra, o foco e o primario");
   // YIcTw: Cima no hero foca a ilha do relogio.
   tecla(SDLK_UP);
   confFoco("#ilha-relogio", "Cima foca a ilha do relogio");
@@ -702,6 +715,223 @@ static void semLogo(void) {
   abrir(1);
   confFoco("Continue S2:E2", "sem logo: abre no primario");
   salvar("hero-fallback-sem-logo", 0);
+}
+
+// ---- REVISAO C4 (24bdee7d), depois das 14 capturas --------------------------
+static int teclaSol(int tipo, SDL_Keycode k, SDL_Scancode sc) { evento(tipo, k, sc); return 0; }
+// P1: o OK cancelado e engolido no DESPACHO COMUM, antes de toda camada.
+static void okCanceladoCamadas(void) {
+  int i;
+  abrir(0);
+  // a) Esquerda no primario abre a barra lateral com o OK descido: o OK retido
+  //    (repetido, repeat 0) e o KEYUP dele nao escolhem nada nela.
+  CONF(irPara("Continue S2:E2"), "c4 barra: foco no primario");
+  teclaSol(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  teclaSol(SDL_KEYDOWN, SDLK_LEFT, SDL_SCANCODE_LEFT);
+  teclaSol(SDL_KEYUP, SDLK_LEFT, SDL_SCANCODE_LEFT);
+  quadros(10);
+  CONF(menu_aberto(), "c4 barra: Esquerda no primario abriu a barra lateral (roteador real)");
+  (void)menu_escolheu(); (void)menu_pediu_trocar();
+  teclaSol(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  teclaSol(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(4);
+  teclaSol(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(4);
+  CONF(menu_aberto() && !menu_escolheu() && !menu_pediu_trocar() && !player_aberto(),
+       "c4 barra: o OK retido nao escolhe nada na barra (KEYDOWNs e KEYUP engolidos)");
+  for (i = 0; i < 4 && menu_aberto(); i++) { tecla(SDLK_ESCAPE); quadros(20); }
+  CONF(!menu_aberto(), "c4 barra: Voltar fecha a barra");
+  quadros(20);
+  CONF(irPara("Rate"), "c4 barra: de volta a pagina, foco no Rate");
+  tecla(SDLK_RETURN);
+  CONF(dethero_nota_aberta(), "c4 barra: o primeiro OK novo depois da barra age (nao foi descartado)");
+  tecla(SDLK_ESCAPE); quadros(10);
+  // b) Cima com o OK descido foca a ilha do relogio (roteador real): o OK retido
+  //    nao aciona a ilha; Baixo volta a pagina.
+  CONF(irPara("Continue S2:E2"), "c4 relogio: foco no primario");
+  teclaSol(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  teclaSol(SDL_KEYDOWN, SDLK_UP, SDL_SCANCODE_UP);
+  teclaSol(SDL_KEYUP, SDLK_UP, SDL_SCANCODE_UP);
+  quadros(4);
+  CONF(ilha_relogio_focado(), "c4 relogio: Cima foca a ilha (relogioFocoPedir real)");
+  teclaSol(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(2);
+  teclaSol(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(4);
+  CONF(ilha_relogio_focado() && !spainel_aberto() && !spainel_visivel(),
+       "c4 relogio: o OK retido nao aciona a ilha (nem Salvos)");
+  tecla(SDLK_DOWN);
+  quadros(6);
+  confFoco("Continue S2:E2", "c4 relogio: Baixo devolve o foco ao primario");
+  // c) Perda de foco da janela com uma tecla cancelada: solta tudo; o OK
+  //    seguinte (a mesma tecla fisica) arma e age normalmente.
+  CONF(irPara("Rate"), "c4 foco: foco no Rate");
+  teclaSol(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  teclaSol(SDL_KEYDOWN, SDLK_DOWN, SDL_SCANCODE_DOWN);
+  teclaSol(SDL_KEYUP, SDLK_DOWN, SDL_SCANCODE_DOWN);
+  quadros(4);
+  janelaPerdeuFoco();
+  quadros(2);
+  tecla(SDLK_UP); quadros(20);
+  CONF(irPara("Rate"), "c4 foco: de volta ao Rate");
+  tecla(SDLK_RETURN);
+  CONF(dethero_nota_aberta(), "c4 foco: depois da perda de foco o OK (mesma tecla) volta a agir");
+  tecla(SDLK_ESCAPE); quadros(10);
+  // d) OK descido em Rate e perda de foco: o KEYUP que chega depois e orfao.
+  teclaSol(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  janelaPerdeuFoco();
+  teclaSol(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(4);
+  CONF(!dethero_nota_aberta(), "c4 foco: o KEYUP depois da perda de foco nao age");
+}
+// P1: Mark e Rate escrevem no titulo do GESTO, com o catalogo republicado
+// entre o KEYDOWN e o KEYUP (o indice da pagina passa a ser de outra obra).
+static void alvoDoGesto(void) {
+  char m[200];
+  abrir(2);   // Lista Teste (tt9900003), S2:E2 em andamento
+  CONF(irPara("Rate"), "c4 rate: foco no Rate (tt9900003)");
+  teclaSol(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  item(&itens[0], ID_LISTA, 0, SINOPSE_CURTA); snprintf(itens[0].titulo, sizeof itens[0].titulo, "Lista Teste");
+  item(&itens[1], ID_COM_LOGO, 1, SINOPSE_CURTA);
+  item(&itens[2], ID_SEM_LOGO, 0, SINOPSE_CURTA);
+  cat_definir_tudo(itens, 3, NULL, 0);
+  teclaSol(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(4);
+  CONF(dethero_nota_aberta(), "c4 rate: a reacao abre para o titulo do gesto");
+  tecla(SDLK_RETURN);   // Loved
+  quadros(4);
+  snprintf(m, sizeof m, "c4 rate: a nota vai para tt9900003:2:2 (%d), nenhuma para as outras",
+           reacao_nota(ID_LISTA ":2:2"));
+  CONF(reacao_nota(ID_LISTA ":2:2") == dethero_nota_valor(DETHERO_NOTA_AMEI) &&
+       reacao_nota(ID_LISTA) == 0, m);
+  // Mark por ultimo: S2:E2 visto tira Mark e Rate da linha (sem episodio valido).
+  CONF(irPara("Mark as watched"), "c4 mark: foco no Mark (tt9900003)");
+  teclaSol(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  item(&itens[0], ID_SEM_LOGO, 0, SINOPSE_CURTA);
+  item(&itens[1], ID_COM_LOGO, 1, SINOPSE_CURTA);
+  item(&itens[2], ID_LISTA, 0, SINOPSE_CURTA); snprintf(itens[2].titulo, sizeof itens[2].titulo, "Lista Teste");
+  cat_definir_tudo(itens, 3, NULL, 0);   // o indice 2 da pagina agora e outra obra
+  teclaSol(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(4);
+  snprintf(m, sizeof m, "c4 mark: S2:E2 marcado no titulo do gesto (tt9900003=%d, outra obra=%d)",
+           vistoep_estado(ID_LISTA, 2, 2), vistoep_estado(ID_SEM_LOGO, 2, 2));
+  CONF(vistoep_estado(ID_LISTA, 2, 2) == 1 && vistoep_estado(ID_SEM_LOGO, 2, 2) != 1 &&
+       vistoep_estado(ID_COM_LOGO, 2, 2) != 1, m);
+  catalogo(SINOPSE_CURTA);
+  quadros(4);
+}
+// P2: o menu nativo do macOS entrega a ACAO direto (sem fade e sem Return
+// sintetico): escolhido durante a abertura, Sources chega ao roteador real.
+static void escolhaNativa(void) {
+  int t = 0, e = 0;
+  abrir(0);
+  CONF(irPara("More options"), "c4 nativo: foco no More");
+  tecla(SDLK_RETURN);
+  quadros(1);
+  CONF(detmais_aberto() && !detmais_pronto(), "c4 nativo: o More ainda nasce (fade do vidro)");
+  detmais_escolha_nativa(0);   // o que o ramo nativo faz com a resposta do AppKit
+  quadros(1);
+  app_shot_rotear_detalhe();
+  CONF(stream_folha_aberta() && app_shot_folha_ep(&t, &e) && t == 2 && e == 2,
+       "c4 nativo: Sources escolhido no menu nativo abre a folha (S2:E2) sem esperar o fade");
+  tecla(SDLK_ESCAPE);
+  quadros(20);
+  CONF(!stream_folha_aberta(), "c4 nativo: Voltar fecha a folha");
+}
+// P2: um clique DENTRO do More enquanto ele nasce nao fecha a ilha (anteparo).
+static void cliqueNaAbertura(void) {
+  const PonteiroAlvo *v;
+  int i, n;
+  float x = 0, y = 0;
+  SDL_Event ev;
+  char f[160];
+  abrir(0);
+  CONF(irPara("More options"), "c4 clique: foco no More");
+  tecla(SDLK_RETURN);
+  detmais_shot_mola(0.5f);
+  quadros(4);
+  n = ponteiro_teste_lista(&v);
+  for (i = n - 1; i >= 0; i--)
+    if (!v[i].focar && !v[i].ativar && v[i].w < 1900.0f) { x = v[i].x + v[i].w * 0.5f; y = v[i].y + v[i].h * 0.5f; break; }
+  CONF(i >= 0, "c4 clique: a superficie do More registrou anteparo");
+  memset(&ev, 0, sizeof ev);
+  ev.type = SDL_MOUSEMOTION; ev.motion.x = (int)x; ev.motion.y = (int)y;
+  despachar(&ev); quadros(2);
+  ev.type = SDL_MOUSEBUTTONDOWN; ev.button.button = SDL_BUTTON_LEFT; ev.button.x = (int)x; ev.button.y = (int)y;
+  despachar(&ev);
+  ev.type = SDL_MOUSEBUTTONUP; despachar(&ev);
+  quadros(2);
+  foco(f, sizeof f);
+  CONF(detmais_aberto() && !f[0], "c4 clique: clique dentro do More nascendo nao fecha e nao foca linha (O-02)");
+  detmais_shot_mola(-1.0f);
+  maisPronto();
+  quadros(4);
+  CONF(detmais_aberto() && detmais_acao(detmais_foco()) == DMAIS_FONTES,
+       "c4 clique: assentado, o foco e a 1a linha, Sources (O-01)");
+  tecla(SDLK_ESCAPE);
+  maisPousou();
+  tecla(SDLK_LEFT);   // a seta devolve o cursor ao sono (como a TV)
+}
+// P2: Start over por especiais (T0) e pela reassistida, pelo roteador real.
+static void inicioEspeciaisERewatch(void) {
+  char tx[384], rt[96], m[300];
+  int t = -1, e = -1;
+  CatEp eps[3];
+  // T0 (especiais): S0:E2 em andamento.
+  catalogo(SINOPSE_CURTA);
+  itens[2].temporada = 0; itens[2].episodio = 2;
+  snprintf(itens[2].nomeEpisodio, sizeof itens[2].nomeEpisodio, "Christmas Special");
+  cat_definir_tudo(itens, 3, NULL, 0);
+  abrir(2);
+  CONF(irPara("More options"), "c4 T0: foco no More");
+  tecla(SDLK_RETURN); quadros(40);
+  CONF(maisAte(DMAIS_INICIO), "c4 T0: More > Play from the beginning");
+  tecla(SDLK_RETURN); quadros(6);
+  CONF(rewatchui_confirmar_aberta() && rewatchui_confirmar_texto(tx, sizeof tx, rt, sizeof rt) &&
+       strstr(tx, "S0:E2") && !strstr(tx, "movie"), "c4 T0: a confirmacao fala do episodio S0:E2 (nao de filme)");
+  tecla(SDLK_RETURN);   // Start over
+  quadros(1);
+  app_shot_rotear_detalhe();
+  player_episodio_atual(&t, &e);
+  snprintf(m, sizeof m, "c4 T0: o player abre S0:E2 do inicio (T%dE%d, retomada %d%%)", t, e, player_shot_retomada_pct());
+  CONF(player_aberto() && t == 0 && e == 2 && player_sem_retomada() && player_shot_retomada_pct() == 0, m);
+  player_encerrar(); quadros(10);
+  // Reassistida: o catalogo sem ponto (progresso 0), o parcial da reassistida
+  // em S2:E2 a 40%: a linha e a confirmacao usam o MESMO ponto do player.
+  catalogo(SINOPSE_CURTA);
+  itens[2].progresso = 0; itens[2].restanteMin = 0;
+  cat_definir_tudo(itens, 3, NULL, 0);
+  memset(eps, 0, sizeof eps);
+  for (int i = 0; i < 3; i++) { eps[i].temporada = 2; eps[i].episodio = i + 1; snprintf(eps[i].nome, sizeof eps[i].nome, "E%d", i + 1); }
+  abrir(2);
+  cat_definir_episodios(detail_indice(), eps, 3);
+  rewatch_iniciar(ID_LISTA, RW_ORIGEM_TITULO);
+  rewatch_parcial(ID_LISTA, 2, 2, 40);
+  quadros(6);
+  CONF(irPara("More options"), "c4 rewatch: foco no More");
+  tecla(SDLK_RETURN); quadros(40);
+  CONF(maisAte(DMAIS_INICIO), "c4 rewatch: More > Play from the beginning (ponto da reassistida)");
+  tecla(SDLK_RETURN); quadros(6);
+  CONF(rewatchui_confirmar_aberta() && rewatchui_confirmar_alvo(NULL, 0, &t, &e) && t == 2 && e == 2,
+       "c4 rewatch: a confirmacao abre (nao reinicia direto) para S2:E2");
+  tecla(SDLK_RIGHT); tecla(SDLK_RETURN);   // Resume
+  quadros(1);
+  app_shot_rotear_detalhe();
+  player_episodio_atual(&t, &e);
+  snprintf(m, sizeof m, "c4 rewatch: Resume abre S2:E2 no ponto da reassistida (T%dE%d, retomada %d%%)", t, e,
+           player_shot_retomada_pct());
+  CONF(player_aberto() && t == 2 && e == 2 && player_shot_retomada_pct() == 40, m);
+  player_encerrar(); quadros(10);
+  rewatch_encerrar(ID_LISTA);
+  catalogo(SINOPSE_CURTA);
+  quadros(4);
+}
+static void revisaoC4(void) {
+  okCanceladoCamadas();
+  alvoDoGesto();
+  escolhaNativa();
+  cliqueNaAbertura();
+  inicioEspeciaisERewatch();
 }
 
 static void trailerCheio(void) {
@@ -812,6 +1042,7 @@ int main(int argc, char **argv) {
     arteVideo = SDL_ConvertSurfaceFormat(a, SDL_PIXELFORMAT_RGBA32, 0);
     SDL_FreeSurface(a);
     assert(arteVideo && arteVideo->w == 1920 && arteVideo->h == 1080); }
+  app_shot_sessao_pronta();   // pre-condicao: logado, perfil escolhido, Home pronta (ilha real)
   ponteiro_teste_janela(1920, 1080);   // a janela escondida e 64x64: o ponteiro mede em 1080p
   ponteiro_teste_toque(1);
   SDL_Delay(2);   // OK com timestamp 0 conta como "nao descido"
@@ -821,6 +1052,7 @@ int main(int argc, char **argv) {
   overlayEstados();
   semLogo();
   trailerCheio();
+  revisaoC4();
   printf("fluxo02_lote1_shot: %s\n", falhas ? "FALHOU" : "ok");
   detail_fechar_seco();
   SDL_GL_DeleteContext(gl);
