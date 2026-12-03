@@ -74,6 +74,10 @@ const char *detmais_icone(int acao);
 // Capturas: para a mola da superficie em `p` (0..1) enquanto aberta; < 0 solta.
 void detmais_shot_mola(float p);
 #endif
+// As molas um passo de `dt` segundos (detmais_desenhar chama a cada quadro).
+void detmais_avancar(float dt);
+// 1 com a superficie assentada: so entao ha linha focavel e Cima/Baixo/OK valem.
+int  detmais_pronto(void);
 // Retangulo final da ilha para a ancora (teste e desenho usam a mesma conta).
 GfxRect detmais_caixa(GfxRect ancora);
 

@@ -9,6 +9,7 @@
 #include "ponteiro.h"
 #include "text.h"
 #include "nv_tokens.h"
+#include "okgesto.h"
 // A ilha nasce na camada de quem chama: a tela e a da escala ATIVA.
 #define NV_ESCALA_TELA_ATIVA
 #include "escala.h"
@@ -33,7 +34,9 @@
 // Rotulo das linhas: $txt-body-l (22/500); a cor vem do foco.
 #define DM_TXT txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT)
 
-static int aberto, n, foco, okArmado;
+// okArmado: a tecla fisica (okgesto_id) do OK descido na ilha; okLinha a
+// linha focada nesse KEYDOWN.
+static int aberto, n, foco, okArmado, okLinha;
 static int linhas[DMAIS_N];
 static float vis, visV, content, contentV, focoAnim[DMAIS_N];
 static GfxRect origem;
@@ -125,8 +128,9 @@ int detmais_evento(const SDL_Event *e) {
   k = e->type == SDL_KEYDOWN || e->type == SDL_KEYUP ? e->key.keysym.sym : 0;
   if (e->type == SDL_KEYUP && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) {
     // So o OK descido AQUI conta: o KEYUP do OK que abriu a ilha nao escolhe.
-    if (!okArmado) return -1;
+    if (!okArmado || okgesto_id(e) != okArmado) return -1;
     okArmado = 0;
+    foco = okLinha;
     // Rate opens a child island; retain this menu and its focused row.
 #if defined(NV_DESKTOP_UI) && defined(__APPLE__)
     if (layout_desktop_ativo()) aberto=0;
@@ -136,7 +140,16 @@ int detmais_evento(const SDL_Event *e) {
     return detmais_acao(foco);
   }
   if (e->type != SDL_KEYDOWN) return -1;
-  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) { okArmado = 1; return -1; }
+  // ENQUANTO A ILHA NASCE (F77sU) nao ha linha visivel: Cima, Baixo e OK
+  // esperam a superficie assentar (a mesma condicao do foco observado); Voltar
+  // e Esquerda fecham a qualquer momento.
+  if (!detmais_pronto() && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_UP || k == SDLK_DOWN))
+    return -1;
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (!okArmado && !e->key.repeat) { okArmado = okgesto_id(e); okLinha = foco; }
+    return -1;
+  }
+  if (okArmado && (k == SDLK_UP || k == SDLK_DOWN)) return -1;   // o OK descido segura a linha
   if (k == SDLK_UP && foco > 0) foco--;
   else if (k == SDLK_DOWN && foco + 1 < n) foco++;
   else if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
@@ -185,10 +198,20 @@ void detmais_desenhar(GfxRect anc, float a) {
 #endif
   Uint32 agora = SDL_GetTicks();
   float dt = tickAnt ? (float)(Uint32)(agora - tickAnt) * 0.001f : 1.0f / 60.0f;
-  int i;
   tickAnt = agora;
   if (aberto && !temOrigem) { origem = anc; temOrigem = 1; }
   if (temOrigem) anc = origem;
+  detmais_avancar(dt);
+  int finishing = !aberto && vis < .003f && temOrigem;
+  if (finishing) { temOrigem = 0; vis = visV = 0; }
+  if ((!aberto && vis < 0.003f && !finishing) || n == 0 || a <= 0.002f) return;
+  pintar(anc, a, anim_clamp(vis, 0.0f, 1.0f), content * a, 1);
+}
+
+// AS MOLAS (k22 a superficie, k26 o conteudo, que so entra com ela assentada)
+// e o foco das linhas. detmais_desenhar chama a cada quadro; o teste, direto.
+void detmais_avancar(float dt) {
+  int i;
   // Fade content only once the spring has settled; reverse that order on Back.
   content = det_mola(&contentV, content, aberto && vis > .96f ? 1 : 0, dt, DMAIS_MOLA_CONTEUDO);
   vis = det_mola(&visV, vis, aberto || content > .01f ? 1 : 0, dt, DMAIS_MOLA_SUPERFICIE);
@@ -196,16 +219,13 @@ void detmais_desenhar(GfxRect anc, float a) {
   // O conteudo so entra com a superficie assentada (> .96): parada antes, nada.
   if (shotMola >= 0.0f) { vis = shotMola; visV = 0; if (vis <= .96f) content = contentV = 0; }
 #endif
-  int finishing = !aberto && vis < .003f && temOrigem;
-  if (finishing) { temOrigem = 0; vis = visV = 0; }
   for (i = 0; i < DMAIS_N; i++) {
     float alvo = aberto && i == foco ? 1.0f : 0.0f;
     focoAnim[i] = ajustes_animacoes_reduzidas() ? alvo
                   : focoAnim[i] + (alvo - focoAnim[i]) * anim_clamp(dt * 18.0f, 0.0f, 1.0f);
   }
-  if ((!aberto && vis < 0.003f && !finishing) || n == 0 || a <= 0.002f) return;
-  pintar(anc, a, anim_clamp(vis, 0.0f, 1.0f), content * a, 1);
 }
+int detmais_pronto(void) { return aberto && vis > .96f; }
 
 // A SUPERFICIE DA PRANCHA: sombra $flow00-shadow (0, DM_SOMBRA_DY, blur
 // DM_SOMBRA_BLUR), o backdrop desfocado ($blur-surface: o vidro do app, que

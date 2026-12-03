@@ -1278,7 +1278,7 @@ static void episodios_desenharCorpo_(void) {
 int episodios_marcar_episodio(int idxCat, int temporada, int episodio, int visto) {
   int sIdx = vmIdx, sT = vmT, sE = vmE, n;
   const CatItem *ci = cat_item(idxCat);
-  if (!ci || !ci->imdb[0] || temporada <= 0 || episodio <= 0) return 0;
+  if (!ci || !ci->imdb[0] || temporada < 0 || episodio <= 0) return 0;   // T0 = especiais
   vmIdx = idxCat; vmT = temporada; vmE = episodio;
   n = aplicarVisto(VM_ESTE, visto ? 1 : 0);
   vmIdx = sIdx; vmT = sT; vmE = sE;

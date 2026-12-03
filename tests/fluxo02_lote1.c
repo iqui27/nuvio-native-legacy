@@ -26,6 +26,8 @@
 #include "rewatchui.h"
 #include "trailer.h"
 #include "reacao.h"
+#include "tpkteclas.h"
+#include "okgesto.h"
 #include "layout.h"
 #include "ajustes.h"
 #include "dados.h"
@@ -82,6 +84,15 @@ static void ilhaMais(void) {
   disp[DMAIS_REWATCH_FIM] = disp[DMAIS_VISTO_SAI] = 0;
   detmais_abrir(disp);
   CONF(detmais_aberto() && detmais_n() == 10, "10 linhas (Rewatch e Mark as watched, sem os pares)");
+  // F77sU: nascendo, nenhuma linha visivel aceita Baixo nem OK.
+  for (i = 0; i < 3; i++) detmais_avancar(1.0f / 60.0f);
+  CONF(!detmais_pronto(), "nascendo: a ilha ainda nao esta pronta");
+  mais(SDL_KEYDOWN, SDLK_DOWN);
+  CONF(detmais_foco() == 0, "nascendo: Baixo nao anda");
+  CONF(mais(SDL_KEYDOWN, SDLK_RETURN) == -1 && mais(SDL_KEYUP, SDLK_RETURN) == -1 && detmais_aberto(),
+       "nascendo: OK nao escolhe linha invisivel");
+  for (i = 0; i < 90; i++) detmais_avancar(1.0f / 60.0f);
+  CONF(detmais_pronto(), "assentada: pronta");
   CONF(detmais_acao(detmais_foco()) == DMAIS_FONTES, "foco na 1a linha: Sources");
   mais(SDL_KEYDOWN, SDLK_UP);
   CONF(detmais_foco() == 0, "Cima na 1a linha fica (sem wrap)");
@@ -95,6 +106,7 @@ static void ilhaMais(void) {
   disp[DMAIS_REWATCH] = 0; disp[DMAIS_REWATCH_FIM] = 1;
   disp[DMAIS_VISTO] = 0; disp[DMAIS_VISTO_SAI] = 1;
   detmais_abrir(disp);
+  for (i = 0; i < 90; i++) detmais_avancar(1.0f / 60.0f);
   CONF(detmais_acao(3) == DMAIS_REWATCH_FIM && detmais_acao(4) == DMAIS_VISTO_SAI,
        "End rewatch e Unmark no lugar dos pares");
   mais(SDL_KEYDOWN, SDLK_ESCAPE);
@@ -194,6 +206,73 @@ static void escalas(void) {
   gfx_escala_txt_definir(1.0f);
 }
 
+// O GESTO DE OK POR TECLA FISICA (TPK/TPK40): o .tpk entrega Return, KP_Enter
+// e Select como SDLK_RETURN, com o scancode da tecla (tpkteclas.c). Nos tres
+// modais do lote so o KEYUP da MESMA tecla conclui, e vale o item armado no
+// KEYDOWN. Os eventos saem do mapeador de producao do .tpk.
+static SDL_Event tpk(const char *nome, int apertou) {
+  SDL_Event e;
+  memset(&e, 0, sizeof e);
+  if (!tpkteclas_evento(nome, apertou, &e)) printf("  FALHA: tpkteclas nao mapeou %s\n", nome);
+  return e;
+}
+static void gestoTpk(void) {
+  const char *chave = "tt9900002:2:2";
+  GfxRect anc = { 627, 797, 64, 64 };
+  SDL_Event e;
+  int disp[DMAIS_N], i;
+  printf("gesto de OK por tecla fisica (TPK/TPK40)\n");
+  e = tpk("Return", 1); SDL_Event kp = tpk("KP_Enter", 0), sel = tpk("Select", 1);
+  CONF(e.key.keysym.sym == SDLK_RETURN && kp.key.keysym.sym == SDLK_RETURN && sel.key.keysym.sym == SDLK_RETURN,
+       "tpk: Return, KP_Enter e Select sao a acao SDLK_RETURN");
+  CONF(okgesto_id(&e) && okgesto_id(&e) != okgesto_id(&kp) && okgesto_id(&e) != okgesto_id(&sel) &&
+       okgesto_id(&kp) != okgesto_id(&sel), "tpk: tres teclas fisicas, tres identidades");
+  // Reacao de hoje.
+  reacao_nota_definir(chave, 0);
+  dethero_nota_abrir(chave, "tt9900002", anc);
+  e = tpk("Return", 1); dethero_nota_evento(&e);
+  e = tpk("Right", 1); dethero_nota_evento(&e);
+  CONF(dethero_nota_foco() == DETHERO_NOTA_AMEI, "nota: com o OK descido, DIR nao move o item armado");
+  e = tpk("KP_Enter", 0);
+  CONF(dethero_nota_evento(&e) == 0 && dethero_nota_aberta() && reacao_nota(chave) == 0,
+       "nota: soltar KP_Enter nao conclui o OK do Return");
+  e = tpk("Return", 0);
+  CONF(dethero_nota_evento(&e) == 1 && reacao_nota(chave) == dethero_nota_valor(DETHERO_NOTA_AMEI),
+       "nota: soltar o Return grava o item armado (Loved)");
+  reacao_nota_definir(chave, 0);
+  dethero_nota_abrir(chave, "tt9900002", anc);
+  e = tpk("Return", 1); dethero_nota_evento(&e);
+  dethero_nota_abrir(chave, "tt9900002", anc);   // trocou de camada com o OK descido
+  e = tpk("Return", 0);
+  CONF(dethero_nota_evento(&e) == 0 && dethero_nota_aberta() && reacao_nota(chave) == 0,
+       "nota: o OK descido antes de (re)abrir nao conclui nada");
+  dethero_nota_fechar();
+  // Confirmacao de Start over.
+  rewatchui_confirmar_abrir("tt9900002", "S2:E2", 22, 2, 2);
+  e = tpk("Select", 1); rewatchui_confirmar_evento(&e);
+  e = tpk("Right", 1); rewatchui_confirmar_evento(&e);
+  e = tpk("Return", 0); rewatchui_confirmar_evento(&e);
+  CONF(rewatchui_confirmar_aberta() && rewatchui_confirmar_pedido() == RWC_NADA,
+       "confirmacao: soltar o Return nao conclui o OK do Select");
+  e = tpk("Select", 0); rewatchui_confirmar_evento(&e);
+  CONF(!rewatchui_confirmar_aberta() && rewatchui_confirmar_pedido() == RWC_RECOMECAR,
+       "confirmacao: soltar o Select escolhe o botao armado (Start over), nao o de DIR");
+  // More.
+  memset(disp, 0, sizeof disp);
+  for (i = 0; i <= DMAIS_ESTILO; i++) disp[i] = 1;
+  disp[DMAIS_REWATCH_FIM] = disp[DMAIS_VISTO_SAI] = 0;
+  detmais_abrir(disp);
+  for (i = 0; i < 90; i++) detmais_avancar(1.0f / 60.0f);
+  e = tpk("KP_Enter", 1); detmais_evento(&e);
+  e = tpk("Down", 1); detmais_evento(&e);
+  CONF(detmais_foco() == 0, "More: com o OK descido, Baixo nao move a linha armada");
+  e = tpk("Return", 0);
+  CONF(detmais_evento(&e) == -1 && detmais_aberto(), "More: soltar o Return nao conclui o OK do KP_Enter");
+  e = tpk("KP_Enter", 0);
+  CONF(detmais_evento(&e) == DMAIS_FONTES, "More: soltar o KP_Enter escolhe a linha armada (Sources)");
+  detmais_zerar();
+}
+
 // Decisoes que so rodam com a pagina aberta: conferidas na fonte de producao.
 static char *ler(const char *caminho) {
   FILE *f = fopen(caminho, "rb");
@@ -242,6 +321,7 @@ int main(void) {
   recomecar();
   trailerCheio();
   escalas();
+  gestoTpk();
   fonte();
   printf("fluxo02_lote1: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;

@@ -1,5 +1,6 @@
 // O hero [spec] da pagina do titulo e as pecas dos overlays — ver dethero.h.
 #include "dethero.h"
+#include "okgesto.h"
 // Desenha na camada de quem chama (o detalhe liga a escala de texto): a tela
 // e a da escala ATIVA, e a coluna se ancora na base dela (escala.h).
 #define NV_ESCALA_TELA_ATIVA
@@ -412,7 +413,9 @@ float dethero_dica(float x, float y, const char *tecla, int setas, const char *t
 
 // ---------------------------------------------------------------- reacao de hoje
 
-static int notaAberta, notaFoco, notaOkArmado;
+// notaOkArmado: a tecla fisica (okgesto_id) do OK descido AQUI; notaOkItem o
+// item focado nesse KEYDOWN (e o que o KEYUP grava).
+static int notaAberta, notaFoco, notaOkArmado, notaOkItem;
 static char notaChave[48], notaImdb[32];
 static GfxRect notaAncora;
 
@@ -442,8 +445,9 @@ int dethero_nota_evento(const SDL_Event *e) {
   k = e->type == SDL_KEYDOWN || e->type == SDL_KEYUP ? e->key.keysym.sym : 0;
   if (e->type == SDL_KEYUP && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) {
     // So o OK descido AQUI conta: o KEYUP do OK que abriu o painel nao grava.
-    if (!notaOkArmado) return 0;
+    if (!notaOkArmado || okgesto_id(e) != notaOkArmado) return 0;
     notaOkArmado = 0;
+    notaFoco = notaOkItem;
     if (notaFoco == DETHERO_NOTA_SINO) {
       if (notaImdb[0]) agenda_alternar_lembrete(notaImdb);
       return 0;
@@ -453,7 +457,9 @@ int dethero_nota_evento(const SDL_Event *e) {
     return 1;
   }
   if (e->type != SDL_KEYDOWN) return 0;
-  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) notaOkArmado = 1;
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (!notaOkArmado && !e->key.repeat) { notaOkArmado = okgesto_id(e); notaOkItem = notaFoco; }
+  } else if (notaOkArmado && (k == SDLK_LEFT || k == SDLK_RIGHT)) return 0;   // o OK descido segura o item
   else if (k == SDLK_LEFT) notaFoco = det_mover(notaFoco, DETHERO_NOTA_N, -1);
   else if (k == SDLK_RIGHT) notaFoco = det_mover(notaFoco, DETHERO_NOTA_N, 1);
   else if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE ||

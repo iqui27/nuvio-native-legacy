@@ -124,6 +124,7 @@ static int navigationMove(SDL_Keycode);
 #include "temporadas_grafico.h"
 #include "detrotulo.h"
 #include "dethero.h"
+#include "okgesto.h"
 #include "video.h"
 #include "faroldetalhe.h"
 static void ponteiroDetalhe(int r, int c);   // ponteiro do Magic Remote (#99)
@@ -401,6 +402,12 @@ static int  pedAssistido = 0;
 static char pedAssistidoId[24];
 static int  pedDoInicio = 0;         // botao "Reproduzir desde o inicio"
 static Uint32 okDesceEm = 0;
+// O GESTO DE OK E DE UMA TECLA FISICA E DE UMA ACAO (okgesto.h): o .tpk manda
+// Return, KP_Enter e Select como SDLK_RETURN com o scancode da tecla. So o
+// KEYUP da MESMA tecla conclui; no hero [spec] vale a acao armada no KEYDOWN,
+// nao o indice no KEYUP (o trailer pode entrar na linha no meio do gesto).
+static int okTecla = 0, okAcaoArmada = -1;
+static void okLimpar(void) { okDesceEm = 0u; okTecla = 0; okAcaoArmada = -1; }
 static float pg = 0.0f;              // 0..1: hero -> pagina rolada
 static float alvoPg = 0.0f;         // destino do pg (detail_transicao)
 static Foco foco;
@@ -3024,9 +3031,10 @@ static int temMais(void) {
   for (i = 0; i < DMAIS_N; i++) if (d[i]) return 1;
   return 0;
 }
+static int heroSpecLinha(int *v);
 static int nBotoesTodos(void) {
   // HERO [spec]: Continue · Save · Mark as watched · Trailer · Rate · More.
-  if (heroSpecAtivo()) return 4 + temTrailer() + (temMais() ? 1 : 0);
+  if (heroSpecAtivo()) { int v[8]; return heroSpecLinha(v); }
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo()) return 2 + temTrailer() + (temMais() ? 1 : 0);
 #endif
@@ -3070,11 +3078,8 @@ enum { ACAO_PRIMARIO = 0, ACAO_LISTA = 1, ACAO_ASSISTIDO = 2, ACAO_FONTES = 3,
 static int acaoEm(int n) {
   if (n == 0) return ACAO_PRIMARIO;
   if (heroSpecAtivo()) {
-    if (n == 1) return ACAO_LISTA;
-    if (n == 2) return ACAO_ASSISTIDO;
-    if (temTrailer() && n == 3) return ACAO_TRAILER;
-    n -= temTrailer();
-    return n == 3 ? ACAO_NOTA : ACAO_MAIS;
+    int v[8], k = heroSpecLinha(v);
+    return n >= 0 && n < k ? v[n] : ACAO_MAIS;
   }
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo()) {
@@ -3295,8 +3300,22 @@ static int heroSpecAcao(int acao) {
 static int heroSpecEpisodio(int *t, int *e) {
   int de = 0;
   *t = *e = 0;
-  if (!ehSerie() || !episodioAlvo(t, e, &de) || *t <= 0 || *e <= 0) { *t = *e = 0; return 0; }
+  // T0 e a temporada de especiais: vale como qualquer outra (episodios.c).
+  if (!ehSerie() || !episodioAlvo(t, e, &de) || *t < 0 || *e <= 0) { *t = *e = 0; return 0; }
   return 1;
+}
+// A LINHA DO HERO [spec], na ordem da prancha. Mark e Rate de SERIE so existem
+// com um episodio valido: sem ele (episodios ainda chegando) gravariam no
+// titulo e na nota da serie. Filme: sempre (o alvo e o titulo).
+static int heroSpecLinha(int *v) {
+  int n = 0, t, e, alvo = !ehSerie() || heroSpecEpisodio(&t, &e);
+  v[n++] = ACAO_PRIMARIO;
+  v[n++] = ACAO_LISTA;
+  if (alvo) v[n++] = ACAO_ASSISTIDO;
+  if (temTrailer()) v[n++] = ACAO_TRAILER;
+  if (alvo) v[n++] = ACAO_NOTA;
+  if (temMais()) v[n++] = ACAO_MAIS;
+  return n;
 }
 // "S2:E2" no idioma da UI (a chave "%s T%d:E%d" com o prefixo vazio).
 static void heroSpecEpRotulo(char *dst, size_t n, int t, int e) {
@@ -3340,18 +3359,24 @@ static int heroSpecRestanteMin(void) {
 }
 // "S2:E2 · The Afterhours" na serie (o nome so quando e o episodio do ponto
 // salvo); o titulo no filme.
-static void heroSpecKicker(char *dst, size_t n) {
+static void heroSpecKickerDe(char *dst, size_t n, int temEp, int t, int e) {
   const CatItem *ci = cat_item(idx);
   char ep[48];
-  int t, e;
   dst[0] = 0;
   if (!ci) return;
-  if (!heroSpecEpisodio(&t, &e)) { snprintf(dst, n, "%s", tituloDe(idx)); return; }
+  if (!temEp) { snprintf(dst, n, "%s", tituloDe(idx) ? tituloDe(idx) : ""); return; }
   heroSpecEpRotulo(ep, sizeof ep, t, e);
   if (ci->nomeEpisodio[0] && ci->temporada == t && ci->episodio == e)
     snprintf(dst, n, "%s · %s", ep, ci->nomeEpisodio);
   else snprintf(dst, n, "%s", ep);
 }
+static void heroSpecKicker(char *dst, size_t n) {
+  int t, e, tem = heroSpecEpisodio(&t, &e);
+  heroSpecKickerDe(dst, n, tem, t, e);
+}
+// O alvo da reacao de hoje, CONGELADO ao abrir: o texto do painel e a gravacao
+// usam o mesmo episodio, mesmo que os extras mudem o primario no meio.
+static int heroSpecNotaTemEp, heroSpecNotaT, heroSpecNotaE;
 // O episodio que a linha "Sources for S2:E2" mostrou ao abrir o More.
 static int heroSpecMaisT, heroSpecMaisE;
 static void heroSpecAbrirMais(void) {
@@ -3497,9 +3522,10 @@ static void heroSpecAgir(int acao) {
     // Serie: o circular diz "Mark S2:E2 as watched" e marca SO esse episodio
     // (o ponto de retomada dos outros fica). O titulo inteiro continua na
     // linha "Mark as watched" do More. Filme: o titulo e o proprio alvo.
+    // Serie sem episodio valido: nada (o historico do titulo e da linha do More).
     if (ci && heroSpecEpisodio(&t, &e))
       episodios_marcar_episodio(idx, t, e, vistoep_estado(ci->imdb, t, e) != 1);
-    else executarMais(ci && cat_visto(ci) ? DMAIS_VISTO_SAI : DMAIS_VISTO);
+    else if (!ehSerie()) executarMais(ci && cat_visto(ci) ? DMAIS_VISTO_SAI : DMAIS_VISTO);
   }
   else if (acao == ACAO_TRAILER) tocarTrailerCheio(0);
   else if (acao == ACAO_NOTA) {
@@ -3507,7 +3533,11 @@ static void heroSpecAgir(int acao) {
     // nunca a da serie) ou o filme ("imdb").
     char chave[96];
     if (ci && ci->imdb[0]) {
-      if (heroSpecEpisodio(&t, &e)) snprintf(chave, sizeof chave, "%s:%d:%d", ci->imdb, t, e);
+      heroSpecNotaTemEp = heroSpecEpisodio(&t, &e);
+      // Serie sem episodio valido: nada (a nota da serie nao e deste botao).
+      if (ehSerie() && !heroSpecNotaTemEp) return;
+      heroSpecNotaT = t; heroSpecNotaE = e;
+      if (heroSpecNotaTemEp) snprintf(chave, sizeof chave, "%s:%d:%d", ci->imdb, t, e);
       else snprintf(chave, sizeof chave, "%s", ci->imdb);
       dethero_nota_abrir(chave, ci->imdb, heroSpecSaida.botao[DET_HERO_NOTA]);
     }
@@ -3516,6 +3546,7 @@ static void heroSpecAgir(int acao) {
 // Os overlays do hero [spec] fecham ao sair ou trocar de titulo (nada deles
 // sobrevive a outra pagina).
 static void heroSpecFecharOverlays(void) {
+  okLimpar();
   dethero_nota_fechar();
   rewatchui_confirmar_fechar();
   (void)rewatchui_confirmar_pedido();
@@ -3533,7 +3564,7 @@ void detail_shot_foco(char *dst, size_t n) {
   }
   if (detmais_aberto()) {
     // So com a ilha assentada ha linha focavel; durante a mola, nada.
-    if (detmais_visivel() > .96f) snprintf(dst, n, "%s", i18n(detmais_rotulo(detmais_acao(detmais_foco()))));
+    if (detmais_pronto()) snprintf(dst, n, "%s", i18n(detmais_rotulo(detmais_acao(detmais_foco()))));
     return;
   }
   // A ilha nao tem rotulo na pagina: um identificador, nao texto de interface.
@@ -3696,7 +3727,7 @@ static void detail_evento_(const SDL_Event *e) {
   // okDesceEm); aqui so se mede o limiar, que detail_atualizar dispara.
   { int r = ctxhold_evento(&holdLista, e, listaAceitaMenu());
     if (r == CTXH_LONGO) {
-      if (menuNaLista()) { okDesceEm = 0; return; }
+      if (menuNaLista()) { okLimpar(); return; }
       r = CTXH_TOQUE;
     }
     if (colListaAberta || pessoaAberta) {
@@ -3793,7 +3824,12 @@ static void detail_evento_(const SDL_Event *e) {
 
   if (e->type == SDL_KEYDOWN && (e->key.keysym.sym == SDLK_RETURN ||
                                  e->key.keysym.sym == SDLK_KP_ENTER)) {
-    if (!okDesceEm) okDesceEm = SDL_GetTicks();
+    if (!okDesceEm) {
+      okDesceEm = SDL_GetTicks();
+      okTecla = okgesto_id(e);
+      okAcaoArmada = nivel == 0 && heroSpecAtivo() && !focoVersao && focoServidor < 0 && !focoAmigos &&
+                     !faroldetalhe_focado() ? acaoEm(botao) : -1;
+    }
     return;
   }
   if (e->type == SDL_KEYUP && (e->key.keysym.sym == SDLK_RETURN ||
@@ -3809,8 +3845,12 @@ static void detail_evento_(const SDL_Event *e) {
     // caia em nenhum caso. Passar os botoes para o nivel 0 (que e onde o web os
     // poe) descobriu o defeito que ja existia.
     if (!okDesceEm) return;
+    // A soltura de OUTRA tecla fisica de OK nao conclui este gesto.
+    if (okTecla && okgesto_id(e) != okTecla) return;
     dur = ponteiro_ok_longo() ? NV_HOLD_MS : SDL_GetTicks() - okDesceEm;
-    okDesceEm = 0;
+    { int armada = okAcaoArmada;
+      okLimpar();
+      okAcaoArmada = armada; }
     if (nivel == 0 && focoVersao) {
       if (topoFonteDisponivel()) pedFontes = 1;
       else focoVersao=0;
@@ -3849,6 +3889,15 @@ static void detail_evento_(const SDL_Event *e) {
       // O botao do olho caia no `else` e abria a folha de FONTES — ele nunca
       // marcou nada, apesar do icone. Agora tem pedido proprio.
       int acao = acaoEm(botao);
+      if (heroSpecAtivo() && okAcaoArmada >= 0) {
+        // A acao armada no KEYDOWN; se ela saiu da linha no meio, nada.
+        int b, existe = 0;
+        for (b = 0; b < nBotoes(); b++) if (acaoEm(b) == okAcaoArmada) existe = 1;
+        acao = okAcaoArmada;
+        okAcaoArmada = -1;
+        if (!existe) return;
+      }
+      okAcaoArmada = -1;
       if (heroSpecAtivo() && acao != ACAO_PRIMARIO) {
         // Hero [spec]: segurar uma acao que nao e o primario nao faz nada.
         if (det_ok_soltar(0, dur, NV_HOLD_MS) == DET_OK_AGIR) heroSpecAgir(acao);
@@ -4563,7 +4612,7 @@ static int toqueDetalheRolar(const PonteiroRolagem *e) {
     toqueDetalhe.livre = 1; velY = 0;
     if (toqueSecAtiva >= 0) velSec[toqueSecAtiva] = 0;
     if (e->eixoY) { nivel = 1; carCheia = 1; }
-    ctxhold_cancelar(&holdLista); okDesceEm = 0;
+    ctxhold_cancelar(&holdLista); okLimpar();
   }
   return r;
 }
@@ -4571,14 +4620,14 @@ static int toqueColecaoRolar(const PonteiroRolagem *e) {
   int r;
   if (!colListaAberta) return 0;
   r = toquerol_evento(&toqueColecao, e);
-  if (r) { colListaVel = 0; ctxhold_cancelar(&holdLista); okDesceEm = 0; }
+  if (r) { colListaVel = 0; ctxhold_cancelar(&holdLista); okLimpar(); }
   return r;
 }
 static int toquePessoaRolar(const PonteiroRolagem *e) {
   int r;
   if (!pessoaAberta) return 0;
   r = toquerol_evento(&toquePessoa, e);
-  if (r) { ctxhold_cancelar(&holdLista); okDesceEm = 0; }
+  if (r) { ctxhold_cancelar(&holdLista); okLimpar(); }
   return r;
 }
 static void toqueColecaoFocar(int i, int b) { (void)b; colListaFoco = i; }
@@ -5053,7 +5102,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // botao. okDesceEm zera: o KEYUP vai ao menu, nao a pagina.
   if (!ctx_aberto() && ctxhold_passo(&holdLista, agora, 1) && menuNaLista()) {
     ctxhold_cancelar(&holdLista);
-    okDesceEm = 0;
+    okLimpar();
   }
 
   if (!detalheRetrato()) {
@@ -6153,7 +6202,7 @@ static void heroSpecOverlays(void) {
     DetHeroNota n;
     char kick[200];
     const CatItem *ci = cat_item(idx);
-    heroSpecKicker(kick, sizeof kick);
+    heroSpecKickerDe(kick, sizeof kick, heroSpecNotaTemEp, heroSpecNotaT, heroSpecNotaE);
     n.kicker = kick;
     n.pergunta = i18n(ehSerie() ? "Como foi o episódio de hoje?" : "Avaliar");
     n.sinoLigado = ci && ci->imdb[0] && agenda_lembrete(ci->imdb);

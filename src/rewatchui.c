@@ -19,6 +19,7 @@
 #include "ilha.h"
 #include "ajustes.h"
 #include "dethero.h"
+#include "okgesto.h"
 #include "detrotulo.h"
 #include "nv_tokens.h"
 #include <pthread.h>
@@ -185,7 +186,9 @@ int rewatchui_tocar(char *id,size_t tam,int *t,int *e) {
 #define RWC_LEAD  1.4f
 #define RWC_BOTAO_H 64.0f
 #define RWC_TEXTO_LINHAS 3
-static int rwcAberta, rwcFoco, rwcArmado, rwcPedido, rwcT, rwcE, rwcMin;
+// rwcArmado: a tecla fisica (okgesto_id) do OK descido aqui; rwcItem o botao
+// focado nesse KEYDOWN.
+static int rwcAberta, rwcFoco, rwcArmado, rwcItem, rwcPedido, rwcT, rwcE, rwcMin;
 static char rwcKicker[96], rwcRestante[32], rwcAlvo[64];
 
 void rewatchui_confirmar_abrir(const char *alvo, const char *kicker, int restMin, int t, int e) {
@@ -219,10 +222,13 @@ void rewatchui_confirmar_evento(const SDL_Event *ev) {
   k = ev->key.keysym.sym;
   if (ev->type == SDL_KEYUP) {
     // So o OK descido aqui conta: o KEYUP do OK que abriu a modal nao escolhe.
-    if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && rwcArmado) rwcEscolher(rwcFoco);
+    if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && rwcArmado && okgesto_id(ev) == rwcArmado)
+      rwcEscolher(rwcItem);
     return;
   }
-  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) { if (!ev->key.repeat) rwcArmado = 1; }
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (!ev->key.repeat && !rwcArmado) { rwcArmado = okgesto_id(ev); rwcItem = rwcFoco; }
+  } else if (rwcArmado && (k == SDLK_LEFT || k == SDLK_RIGHT)) return;   // o OK descido segura o botao
   else if (k == SDLK_LEFT) rwcFoco = det_mover(rwcFoco, RWC_BOTOES, -1);
   else if (k == SDLK_RIGHT) rwcFoco = det_mover(rwcFoco, RWC_BOTOES, 1);
   else if (nv_tecla_voltar(ev)) rewatchui_confirmar_fechar();
