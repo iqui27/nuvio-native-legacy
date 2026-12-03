@@ -63,8 +63,14 @@
 #include "trava.h"
 #include "listas.h"
 #include "progresso.h"
+#include "partes.h"
 // A escolha manual de fonte pelo caminho real (app.c, ja usado por tests/fonte_troca.c).
 void app_shot_escolher_fonte(int fonte);
+// "Arquivos desta fonte" pelo caminho real (abrirParte) e os links pedidos ao TorBox.
+void app_shot_escolher_parte(int fonte, const PartesLista *l, int k);
+int  app_shot_parte_pedidos(void);
+// O roteador do Mark as watched (marcarAssistidoSeSolicitado), sem o resto do quadro.
+void app_shot_marcar_assistido(void);
 #include "menu.h"
 #include "salvospainel.h"
 #include "rewatch.h"
@@ -1429,6 +1435,263 @@ static void inicioRodadaD(void) {
   // 5. MENU DE EPISODIOS: outra serie publicada na abertura.
   menuSerieTrocadaNaAbertura();
 }
+// RODADA E (revisao C de 394232ee): a identidade do gesto nos caminhos que
+// ainda reliam o slot — Arquivos da fonte, a nota do menu de episodios, o Mark
+// as watched do More, o Add to a list com o /meta confirmando serie — e o
+// Start over com o ponto so no catalogo.
+// Tres arquivos de S2 num item do TorBox (o pacote da temporada).
+static void parteLista(PartesLista *l) {
+  memset(l, 0, sizeof *l);
+  l->estado = PARTES_PRONTO; l->item = 4242; l->n = 3; l->atual = 1;
+  l->arq = calloc(3, sizeof *l->arq);
+  assert(l->arq);
+  for (int i = 0; i < 3; i++) {
+    l->arq[i].id = 100 + i; l->arq[i].tipo = PARTE_EP; l->arq[i].temporada = 2; l->arq[i].episodio = i + 1;
+    snprintf(l->arq[i].nome, sizeof l->arq[i].nome, "MobLand.S02E0%d.mkv", i + 1);
+  }
+}
+static void partesFonte(void) {
+  Stream fontes[2];
+  PartesLista l;
+  char m[300];
+  int t = -1, e = -1, antes;
+  memset(fontes, 0, sizeof fontes);
+  for (int i = 0; i < 2; i++) {
+    snprintf(fontes[i].rotulo, sizeof fontes[i].rotulo, "Fonte %d", i + 1);
+    snprintf(fontes[i].url, sizeof fontes[i].url, "https://nvteste.invalid/s2e2-%d.mkv", i + 1);
+  }
+  stream_definir_lista(fontes, 2);
+  parteLista(&l);
+  // 1. A serie toca (Resume em S2:E2) e o catalogo republica o FILME de mesmo
+  //    id no slot dela (a serie vai a outro slot). A escolha de S2:E3 na folha
+  //    reabre a SERIE (a identidade da sessao), com o T/E do arquivo.
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 1320.0, 2640.0, 1);
+  CONF(sessaoPelaConfirmacao(1, "re partes") && player_indice() == 0, "re partes: MobLand (serie) toca no slot 0");
+  stream_definir_atual(0);
+  republicarFilmeNoSlot0();
+  antes = app_shot_parte_pedidos();
+  app_shot_escolher_parte(0, &l, 2);
+  quadros(2);
+  { CatItem ab; int tem = player_ultimo_titulo(&ab, &t, &e);
+    snprintf(m, sizeof m, "re partes: filme no slot antigo: reabriu %s/%s no slot %d (T%dE%d), links pedidos %d",
+             tem ? ab.imdb : "-", tem ? ab.tipo : "-", player_indice(), t, e, app_shot_parte_pedidos() - antes);
+    CONF(player_aberto() && tem && !strcmp(ab.imdb, ID_COM_LOGO) && !strcmp(ab.tipo, "series") &&
+         player_indice() == 1 && t == 2 && e == 3 && app_shot_parte_pedidos() == antes + 1, m); }
+  player_encerrar(); quadros(10);
+  catalogo(SINOPSE_CURTA); quadros(4);
+  // 2. O slot da reabertura vira o FILME entre a resolucao e o player_abrir (a
+  //    serie sai): a escolha cai ANTES de pedir o link — nada vai ao TorBox.
+  CONF(sessaoPelaConfirmacao(1, "re partes invalida"), "re partes invalida: MobLand (serie) toca");
+  stream_definir_atual(0);
+  antes = app_shot_parte_pedidos();
+  app_shot_ao_reabrir_indice(slotViraFilme);
+  app_shot_escolher_parte(0, &l, 1);
+  app_shot_ao_reabrir_indice(NULL);
+  quadros(2);
+  snprintf(m, sizeof m, "re partes invalida: filme aberto no lugar da serie: escolha cai (aberto %d, links %d, fonte %d)",
+           player_aberto(), app_shot_parte_pedidos() - antes, stream_atual());
+  CONF(!player_aberto() && app_shot_parte_pedidos() == antes && stream_atual() == 0, m);
+  partes_lista_limpar(&l);
+  stream_definir_lista(NULL, 0);
+  catalogo(SINOPSE_CURTA); quadros(4);
+}
+// O MENU DE EPISODIOS ABERTO PARA A; B ocupa o slot depois da abertura. "Sua
+// nota" grava a nota em A (a copia da abertura com T/E), nunca em B.
+static void menuNotaSerieTrocada(void) {
+  SDL_Event ev;
+  char m[260];
+  int i, na, nb;
+  serieNoSlot(ID_SERIE_A);
+  episodios_menu_visto(0, 1, 2, "S1:E2");
+  CONF(episodios_menu_aberto_qualquer(), "re nota: o menu abre para a serie A");
+  publicarSerieB();
+  memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_DOWN;
+  for (i = 0; i < 3; i++) episodios_menu_evento(&ev);   // Este, Ate aqui, Temporada, Sua nota
+  memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_RETURN;
+  episodios_menu_evento(&ev);
+  CONF(!episodios_menu_aberto_qualquer() && reacao_aberta(), "re nota: Sua nota abre o cartao da nota");
+  reacao_evento(&ev, 0);   // OK salva a nota proposta (8)
+  na = reacao_nota(ID_SERIE_A ":1:2"); nb = reacao_nota(ID_SERIE_B ":1:2");
+  snprintf(m, sizeof m, "re nota: a nota vai para A S1:E2 (%d), nao para B (%d)", na, nb);
+  CONF(na == 8 && nb == 0, m);
+  reacao_fechar();
+  catalogo(SINOPSE_CURTA); quadros(4);
+}
+// O progresso do catalogo da obra `id` do tipo `tipo` (-1 sem ela).
+static int progressoDe(const char *id, const char *tipo) {
+  for (int i = 0; i < cat_n(); i++) {
+    const CatItem *c = cat_item(i);
+    if (c && !strcmp(c->imdb, id) && !strcmp(c->tipo, tipo)) return c->progresso;
+  }
+  return -1;
+}
+// MORE > MARK AS WATCHED com o filme homonimo publicado antes do OK.
+static void maisMarcarHomonimo(void) {
+  char id[64], tp[16], m[300];
+  int ok;
+  // 1. A serie sai: o pedido e da SERIE do instantaneo (nunca o filme).
+  abrir(2);
+  CONF(irPara("More options"), "re mark: foco no More (Lista Teste, serie)");
+  tecla(SDLK_RETURN); quadros(40);
+  CONF(maisAte(DMAIS_VISTO), "re mark: More > Mark as watched");
+  item(&itens[2], ID_LISTA, 0, SINOPSE_CURTA);
+  snprintf(itens[2].tipo, sizeof itens[2].tipo, "movie");
+  snprintf(itens[2].titulo, sizeof itens[2].titulo, "Lista Teste (filme)");
+  cat_definir_tudo(itens, 3, NULL, 0);
+  quadros(2);
+  tecla(SDLK_RETURN); quadros(2);
+  ok = detail_pediu_assistido_alvo(id, sizeof id, tp, sizeof tp);
+  snprintf(m, sizeof m, "re mark: o pedido leva a serie do instantaneo (%d %s/%s)", ok, ok ? id : "-", ok ? tp : "-");
+  CONF(ok && !strcmp(id, ID_LISTA) && !strcmp(tp, "series"), m);
+  for (int i = 0; i < 4 && detmais_aberto(); i++) { tecla(SDLK_ESCAPE); quadros(10); }
+  maisPousou();
+  // 2. A MODALIDADE: o More mostrou "Mark" (serie nao vista); antes do OK ela
+  //    passa a vista: o OK nao alterna para "nao visto".
+  catalogoOrdem(SINOPSE_CURTA, 0); quadros(4);
+  abrir(2);
+  CONF(irPara("More options") && (tecla(SDLK_RETURN), quadros(40), maisAte(DMAIS_VISTO)),
+       "re mark modalidade: More > Mark as watched (serie nao vista)");
+  cat_historico_definir_id(ID_LISTA, "series", 1);
+  tecla(SDLK_RETURN); quadros(2);
+  CONF(!detail_pediu_assistido_alvo(id, sizeof id, tp, sizeof tp) && cat_historico_estado_id(ID_LISTA, "series") == 1,
+       "re mark modalidade: Mark com a serie ja vista nao vira Desmarcar");
+  for (int i = 0; i < 4 && detmais_aberto(); i++) { tecla(SDLK_ESCAPE); quadros(10); }
+  maisPousou();
+  cat_historico_definir_id(ID_LISTA, "series", 0);
+  // 3. A serie segue em outro slot: o roteador grava a SERIE (progresso e
+  //    historico pelo id + tipo); o filme fica como estava.
+  catalogoOrdem(SINOPSE_CURTA, 0); quadros(4);
+  abrir(2);
+  CONF(irPara("More options") && (tecla(SDLK_RETURN), quadros(40), maisAte(DMAIS_VISTO)),
+       "re mark roteador: More > Mark as watched");
+  item(&itens[1], ID_LISTA, 0, SINOPSE_CURTA);
+  item(&itens[2], ID_LISTA, 0, SINOPSE_CURTA);
+  snprintf(itens[2].tipo, sizeof itens[2].tipo, "movie");
+  cat_definir_tudo(itens, 3, NULL, 0);
+  quadros(2);
+  tecla(SDLK_RETURN); quadros(2);
+  app_shot_marcar_assistido();
+  snprintf(m, sizeof m, "re mark roteador: serie %d%% (historico %d), filme %d%% (era 50%%)",
+           progressoDe(ID_LISTA, "series"), cat_historico_estado_id(ID_LISTA, "series"), progressoDe(ID_LISTA, "movie"));
+  CONF(progressoDe(ID_LISTA, "series") == 100 && cat_historico_estado_id(ID_LISTA, "series") == 1 &&
+       progressoDe(ID_LISTA, "movie") == 50, m);
+  for (int i = 0; i < 4 && detmais_aberto(); i++) { tecla(SDLK_ESCAPE); quadros(10); }
+  maisPousou();
+  catalogoOrdem(SINOPSE_CURTA, 0); quadros(4);
+  abrir(0);
+}
+// ADD TO A LIST com a pagina aberta como "anime" e o /meta publicando "series".
+static void listaAnimeConfirmada(void) {
+  const CatItem *c;
+  SDL_Event e;
+  char id[64], tp[16], m[300];
+  int i;
+  lstesc_teste_envio(envioTeste);
+  snprintf(itens[2].tipo, sizeof itens[2].tipo, "anime");
+  cat_definir_tudo(itens, 3, NULL, 0);
+  abrir(2);
+  snprintf(itens[2].tipo, sizeof itens[2].tipo, "series");   // o /meta confirma
+  cat_definir_tudo(itens, 3, NULL, 0);
+  quadros(2);
+  CONF(irPara("More options"), "re anime: foco no More (pagina aberta como anime)");
+  tecla(SDLK_RETURN); quadros(40);
+  CONF(maisAte(DMAIS_LISTA), "re anime: More > Add to a list (o slot ja e series)");
+  CONF(detail_shot_mais_snap(id, sizeof id, tp, sizeof tp, NULL, NULL) && !strcmp(id, ID_LISTA) &&
+       !strcmp(tp, "series"), "re anime: o instantaneo adota a confirmacao series da mesma obra");
+  tecla(SDLK_RETURN); quadros(10);
+  c = ctx_titulo();
+  snprintf(m, sizeof m, "re anime: o seletor abre para %s/%s", c ? c->imdb : "-", c ? c->tipo : "-");
+  CONF(ctx_aberto() && c && !strcmp(c->imdb, ID_LISTA) && !strcmp(c->tipo, "series"), m);
+  for (i = 0; i < 300 && lst_minhas_carregando(); i++) quadros(1);
+  lst_minhas_teste("[{\"name\":\"Noites\",\"ids\":{\"trakt\":901,\"slug\":\"noites\"},\"item_count\":3}]");
+  quadros(4);
+  envN = 0;
+  memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN;
+  despachar(&e);
+  e.type = SDL_KEYUP; despachar(&e);
+  lstesc_teste_esperar();
+  snprintf(m, sizeof m, "re anime: o envio leva a serie (%s)", envCorpo);
+  CONF(envN == 1 && !strcmp(envCorpo, "{\"shows\":[{\"ids\":{\"imdb\":\"tt9900003\"}}]}"), m);
+  quadros(10);
+  for (i = 0; i < 4 && ctx_aberto(); i++) { tecla(SDLK_ESCAPE); quadros(10); }
+  // A pagina anime com o FILME de mesmo id no slot: o More nao adota o filme.
+  catalogoOrdem(SINOPSE_CURTA, 0);
+  snprintf(itens[2].tipo, sizeof itens[2].tipo, "anime");
+  cat_definir_tudo(itens, 3, NULL, 0);
+  abrir(2);
+  snprintf(itens[2].tipo, sizeof itens[2].tipo, "movie");
+  cat_definir_tudo(itens, 3, NULL, 0);
+  quadros(2);
+  CONF(irPara("More options"), "re anime filme: foco no More");
+  tecla(SDLK_RETURN); quadros(40);
+  if (maisAte(DMAIS_LISTA)) { tecla(SDLK_RETURN); quadros(10); }
+  c = ctx_titulo();
+  snprintf(m, sizeof m, "re anime filme: o filme do slot nao entra (instantaneo %s, seletor %d %s)",
+           detail_shot_mais_snap(id, sizeof id, tp, sizeof tp, NULL, NULL) ? tp : "-", ctx_aberto(),
+           c ? c->tipo : "-");
+  CONF(detail_shot_mais_snap(id, sizeof id, tp, sizeof tp, NULL, NULL) && strcmp(tp, "movie") &&
+       !(ctx_aberto() && c && !strcmp(c->tipo, "movie")), m);
+  for (i = 0; i < 4 && ctx_aberto(); i++) { tecla(SDLK_ESCAPE); quadros(10); }
+  for (i = 0; i < 4 && detmais_aberto(); i++) { tecla(SDLK_ESCAPE); quadros(10); }
+  maisPousou();
+  lstesc_teste_envio(NULL);
+  catalogoOrdem(SINOPSE_CURTA, 0);
+  quadros(4);
+  abrir(0);
+}
+// START OVER com o ponto SO no catalogo (S2:E2 a 50%, sem registro local): o
+// guarda e o mesmo ponto que o Resume ofereceria. Saida abaixo nao grava;
+// acima, grava a real; a sessao normal grava como sempre.
+static void inicioPontoCatalogo(void) {
+  char chave[48], m[300];
+  const CatItem *c;
+  prog_chave(chave, sizeof chave, ID_COM_LOGO, 2, 2);
+  // 0. O que o Resume oferece com o ponto so no catalogo.
+  prog_remover(chave);
+  CONF(sessaoPelaConfirmacao(1, "re catalogo resume"), "re catalogo: Resume abre");
+  snprintf(m, sizeof m, "re catalogo: sem registro local, o Resume oferece %d%% (o catalogo)", player_shot_retomada_pct());
+  CONF(player_shot_retomada_pct() == 50 && pontoS2E2() < 0.0, m);
+  player_encerrar(); quadros(10);
+  prog_remover(chave);
+  // 1. Start over e saida aos 300 s (11%): nada grava; o ponto do catalogo fica.
+  CONF(sessaoPelaConfirmacao(0, "re catalogo") && player_sem_retomada(), "re catalogo: Start over abre do inicio");
+  { double pos = -1, dur = -1;
+    int g = player_shot_recomeco(&pos, &dur);
+    snprintf(m, sizeof m, "re catalogo: o guarda e o ponto do catalogo (%.2f), sem segundos estimados (%.0f/%.0f s)",
+             player_shot_recomeco_frac(), pos, dur);
+    CONF(g && player_shot_recomeco_frac() == 0.5 && pos == 0.0 && dur == 0.0 && player_recomeco_ativo(), m); }
+  // Sem duracao REAL (o video ainda nao abriu), nem 61% solta o guarda.
+  CONF(player_shot_recomeco_segura(1600.0, 2640.0) && player_shot_recomeco_frac() == 0.5,
+       "re catalogo: sem duracao real o guarda nao compara (segue armado)");
+  sairEm(300.0);
+  c = cat_item(0);
+  snprintf(m, sizeof m, "re catalogo: saida aos 300 s de 2640 s nao grava (registro %.0f s, catalogo %d%%)",
+           pontoS2E2(), c ? c->progresso : -1);
+  CONF(pontoS2E2() < 0.0 && c && c->progresso == 50, m);
+  // 2. Start over e saida aos 1600 s (61%, acima de 50%): grava a real.
+  prog_remover(chave);
+  CONF(sessaoPelaConfirmacao(0, "re catalogo acima") && player_shot_recomeco_frac() == 0.5,
+       "re catalogo acima: Start over com o guarda do catalogo");
+  sairEm(1600.0);
+  snprintf(m, sizeof m, "re catalogo acima: saida aos 61%% grava a posicao real (%.0f s)", pontoS2E2());
+  CONF(pontoS2E2() >= 1599.0 && pontoS2E2() <= 1601.0, m);
+  // 3. Sessao NORMAL (Resume) com o ponto so no catalogo: sem guarda; a saida
+  //    aos 300 s grava 300 s (inalterada).
+  prog_remover(chave);
+  CONF(sessaoPelaConfirmacao(1, "re catalogo normal") && !player_sem_retomada() && player_shot_recomeco_frac() < 0.0 &&
+       !player_shot_recomeco_segura(300.0, 2640.0), "re catalogo normal: Resume sem guarda");
+  sairEm(300.0);
+  snprintf(m, sizeof m, "re catalogo normal: saida aos 300 s grava %.0f s (inalterada)", pontoS2E2());
+  CONF(pontoS2E2() >= 299.0 && pontoS2E2() <= 301.0, m);
+  catalogo(SINOPSE_CURTA); quadros(4);
+}
+static void rodadaE(void) {
+  partesFonte();
+  menuNotaSerieTrocada();
+  maisMarcarHomonimo();
+  listaAnimeConfirmada();
+  inicioPontoCatalogo();
+}
 static void revisaoC4(void) {
   okCanceladoCamadas();
   alvoDoGesto();
@@ -1439,6 +1702,7 @@ static void revisaoC4(void) {
   inicioFonteManual();
   inicioRodadaC();
   inicioRodadaD();
+  rodadaE();
 }
 
 static void trailerCheio(void) {
