@@ -1556,6 +1556,45 @@ static int mesmaCopiaEm(const CatItem *v, int a, int b) {
 }
 static int mesmaCopia(int a, int b) { return mesmaCopiaEm(itens, a, b); }
 
+// O ESPELHO EM MEMORIA por identidade (id + tipo), numa so trava de publicacao:
+// todas as copias do mesmo titulo (mesmoTitulo + tipo) recebem a posicao.
+// Nenhum indice de quem chama. 1 = havia ao menos uma copia.
+static int aplicarPorIdTravado(const char *imdb, const char *tipo, double posSeg, double durSeg,
+                               int temporada, int episodio) {
+  int j, primeiro = -1;
+  for (j = 0; itens && j < n; j++) {
+    if (!itens[j].imdb[0] || !mesmoTitulo(itens[j].imdb, imdb)) continue;
+    if (tipo && tipo[0] && itens[j].tipo[0] && strcmp(tipo_base(itens[j].tipo), tipo_base(tipo))) continue;
+    aplicarUm(j, posSeg, durSeg, temporada, episodio);
+    if (primeiro < 0) primeiro = j;
+    else itens[j].retomadoMs = itens[primeiro].retomadoMs;
+  }
+  if (primeiro >= 0) mudou();
+  return primeiro >= 0;
+}
+// O PROGRESSO DE UM TITULO PELA IDENTIDADE, nunca por slot: a regra dos
+// servidores pessoais (jfid: so a memoria, nunca a conta) e decidida pelo id;
+// o arquivo (progresso.c) e gravado pelo id FORA da trava do catalogo; e o
+// espelho em memoria cobre, sob UMA trava, todas as copias do titulo. Uma
+// republicacao no meio (CAT_TESTE_ANTES_TRAVA) so muda quais slots sao copias.
+int cat_salvar_progresso_id(const char *imdb, const char *tipo, double posSeg, double durSeg,
+                            int temporada, int episodio, int tocou) {
+  char id[sizeof(((CatItem *)0)->imdb)], videoId[64] = "";
+  int ok;
+  if (!imdb || !imdb[0] || durSeg <= 1.0) return 0;
+  snprintf(id, sizeof id, "%s", imdb);
+  if (!jfid_e(id)) {
+    if (episodio > 0) cat_id_stream_por_id(id, temporada, episodio, videoId, sizeof videoId);
+    if (!prog_gravar_local_video(id, temporada, episodio, posSeg, durSeg, tocou,
+                                 videoId[0] ? videoId : NULL)) return 0;
+  }
+  CAT_TESTE_ANTES_TRAVA();
+  catTravar();
+  ok = aplicarPorIdTravado(id, tipo, posSeg, durSeg, temporada, episodio);
+  pthread_mutex_unlock(&pubTrava);
+  return ok || !jfid_e(id);
+}
+
 void cat_aplicar_progresso(int indice, double posSeg, double durSeg, int temporada, int episodio) {
   int j;
   if (durSeg <= 1.0) return;
@@ -2140,6 +2179,33 @@ static int episodioFaixaValidaEx(int indice, const char *id, int exigirFinal) {
 
 static int episodioFaixaValida(int indice, const char *id) {
   return episodioFaixaValidaEx(indice, id, 1);
+}
+
+// UM INSTANTANEO COERENTE do titulo e da faixa de episodios dele: sob a trava
+// de publicacao e a dos episodios (pubTrava -> epTrava), a copia do item e,
+// se a faixa e DESTE id (episodioFaixaValidaEx, sem exigir a faixa final), os
+// T/E dela. Sem I/O dentro. `id` = quem pede (o titulo que o menu abriu); outro
+// ocupante no slot = 0. Devolve 1 com o item; *nEps = quantos T/E (0 = sem faixa).
+int cat_titulo_episodios_copiar(int indice, const char *id, CatItem *item, short (*te)[2], int cap, int *nEps) {
+  int ok = 0, k = 0;
+  if (nEps) *nEps = 0;
+  if (!id || !id[0] || !item) return 0;
+  catTravar();
+  if (itens && indice >= 0 && indice < n && idbase_len(itens[indice].imdb) == idbase_len(id) &&
+      !strncmp(itens[indice].imdb, id, idbase_len(id))) {
+    *item = itens[indice];
+    ok = 1;
+    pthread_mutex_lock(&epTrava);
+    if (te && cap > 0 && episodioFaixaValidaEx(indice, id, 0)) {
+      const CatEp *v = eps + epIni[indice];
+      int q = epQtd[indice];
+      for (int i = 0; i < q && k < cap; i++) { te[k][0] = (short)v[i].temporada; te[k][1] = (short)v[i].episodio; k++; }
+    }
+    pthread_mutex_unlock(&epTrava);
+  }
+  pthread_mutex_unlock(&pubTrava);
+  if (nEps) *nEps = k;
+  return ok;
 }
 
 int cat_episodios_finais(int indice, const char *id) {

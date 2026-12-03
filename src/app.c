@@ -378,6 +378,32 @@ static void cenaPainelLimpar(void);
 // O pedido da confirmacao do hero [spec] segurado pela trava de serie
 // (app_atualizar): alvo, intencao e ciclo da pagina, ate a liberacao.
 static struct { int ativo, t, e, doInicio; unsigned ciclo; char imdb[64]; } confPend;
+// A INTENCAO "DO INICIO" DA SESSAO ABERTA (Start over): titulo, episodio e o
+// ciclo da pagina. A escolha manual de fonte reabre o player (tocarFonteInterno
+// -> reabrirTitulo -> player_abrir zera semRetomada); com o MESMO titulo,
+// episodio e ciclo, a intencao e reaplicada. Outro titulo, outro episodio,
+// outro ciclo ou outro pedido a desfazem.
+static struct { int ativo, t, e; unsigned ciclo; char imdb[64]; } inicioSessao;
+static void inicioSessaoArmar(const CatItem *ci, int t, int e) {
+  memset(&inicioSessao, 0, sizeof inicioSessao);
+  if (!ci || !ci->imdb[0]) return;
+  inicioSessao.ativo = 1; inicioSessao.t = t; inicioSessao.e = e; inicioSessao.ciclo = detail_ciclo();
+  snprintf(inicioSessao.imdb, sizeof inicioSessao.imdb, "%s", ci->imdb);
+}
+static int inicioSessaoVale(int titulo, int t, int e) {
+  const CatItem *ci = cat_item(titulo);
+  if (!inicioSessao.ativo || !ci || strcmp(ci->imdb, inicioSessao.imdb)) return 0;
+  if (t != inicioSessao.t || e != inicioSessao.e) return 0;
+  return !inicioSessao.ciclo || inicioSessao.ciclo == detail_ciclo();
+}
+#ifdef NV_SHOT_HOOKS
+int app_shot_inicio_sessao(char *imdb, size_t n, int *t, int *e) {
+  if (imdb && n) snprintf(imdb, n, "%s", inicioSessao.imdb);
+  if (t) *t = inicioSessao.t;
+  if (e) *e = inicioSessao.e;
+  return inicioSessao.ativo;
+}
+#endif
 #ifdef NV_SHOT_HOOKS
 int app_shot_conf_pendente(char *imdb, size_t n, int *t, int *e, int *doInicio) {
   if (imdb && n) snprintf(imdb, n, "%s", confPend.imdb);
@@ -6421,14 +6447,12 @@ static void marcarAssistidoSeSolicitado(void) {
   CatItem copia;
   const CatItem *c = &copia;
   char id[64], tipo[8];
-  int i;
   // O TITULO DO PEDIDO (id + tipo), COPIADO sob a trava dos publicadores: o
   // catalogo pode ser republicado pelo fio da descoberta no meio desta funcao.
   // Historico, visto e conta usam a copia; o slot so serve ao espelho em
   // memoria (cat_salvar_progresso), conferido pelo id logo antes.
   if (!detail_pediu_assistido_alvo(id, sizeof id, tipo, sizeof tipo)) return;
-  if (!cat_copiar_por_id(id, tipo, &copia) || strcmp(copia.imdb, id)) return;
-  i = cat_indice_por_imdb_tipo(id, tipo);
+  if (!cat_copiar_por_id(id, tipo, &copia) || !copia.imdb[0]) return;
   // ALTERNA, e manda para o HISTORICO do Trakt.
   //
   // Estava chamando trakt_marcar (que e /scrobble/pause) com duracao 1.0 — e
@@ -6451,9 +6475,9 @@ static void marcarAssistidoSeSolicitado(void) {
       printf("[visto] marcado por detalhe-manual pos=3600 dur=3600 assistido=0s id=%s\n", c->imdb);
       fflush(stdout);
     }
-    // O espelho (memoria + arquivo, com a regra dos servidores pessoais) e por
-    // slot no catalogo: so com o slot ainda sendo ESTE titulo.
-    if (i >= 0 && cat_indice_vivo(i, id) == i) cat_salvar_progresso(i, visto ? 0.0 : dur, dur);
+    // Arquivo e espelho pela IDENTIDADE do pedido (id + tipo), nunca por slot:
+    // uma republicacao no meio nao leva o 0%/100% para outra obra.
+    cat_salvar_progresso_id(id, tipo, visto ? 0.0 : dur, dur, 0, 0, -1);
     if (c->imdb[0]) {
       // SIMKL E CONTA NUVIO tambem (visto.c), cada um se vinculado. O Trakt
       // segue pela linha acima, que nao mudou; sem ele a unica marca era o
@@ -6666,6 +6690,14 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
       diagnostico_cancelar_vazao();
       if (reabrirTitulo(titulo) < 0) return;
       if (retomarSala) juntos_retomar_player(0);
+      // START OVER sobrevive a escolha de fonte: a intencao da sessao (mesmo
+      // titulo, episodio e ciclo) e reaplicada ANTES do episodio, para
+      // player_definir_episodio nao carregar o ponto salvo.
+      if (inicioSessaoVale(titulo, t, e)) {
+        player_do_inicio();
+        printf("[app] escolha de fonte: Start over mantido (%s T%dE%d)\n", inicioSessao.imdb, t, e);
+        fflush(stdout);
+      } else memset(&inicioSessao, 0, sizeof inicioSessao);
       player_definir_episodio(t,e);
       if (farolReabrir && farolPos >= 0.0) player_definir_retomada_fonte(farolPos);
       if (!manual && !farolReabrir && juntos_no_player()) {
@@ -7063,8 +7095,15 @@ static void rotearDetalhe(void) {
         cenaPainelLimpar();
       }
       if (cwRewatch >= 0) { player_rewatch(cwRewatch); cwRewatch=-1; }
-      if (doInicio) { player_do_inicio(); cenas_armar(NULL, 0, 0, 0, 0); }
-      else if (!abrindoPassivo) cenas_aplicar_ao_abrir();
+      if (doInicio) {
+        int sT = 0, sE = 0;
+        player_do_inicio(); cenas_armar(NULL, 0, 0, 0, 0);
+        player_episodio_atual(&sT, &sE);
+        inicioSessaoArmar(ci, sT, sE);
+      } else {
+        memset(&inicioSessao, 0, sizeof inicioSessao);   // outro pedido: outra intencao
+        if (!abrindoPassivo) cenas_aplicar_ao_abrir();
+      }
       mnAoAbrirPlayer(abrindoPassivo);
       // O episodio so fica definitivo DEPOIS de abrir o player. Refaça sempre
       // o pedido de legenda nesse ponto; a busca de prefetch pode ter comecado
