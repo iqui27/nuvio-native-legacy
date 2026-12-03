@@ -708,7 +708,7 @@ int main(void) {
     const FixTrack tv_dts[] = {{"dts", "en", "DTS", "dts", 6}};
     setup_fixture(1, 0, 1, mkv_multi_dts, 3, tv_dts, 1, 0);
     test_dts_off = 1;
-    audioext_escolher("http://fixture/external.ac3", "", "external", "en");
+    audioext_alternar("http://fixture/external.ac3", "", "external");
     assert(audioext_pedido(urlAtual));
     video_bombear();
     assert(dtsModoDv == 1 && dtsSessao != NULL && dvNao != VIDEO_DV_NAO_AUDIO);
