@@ -153,6 +153,7 @@ static int detalheRetratoFone(void) {
 }
 static int heroServidor(void);
 static int heroSpecAtivo(void);
+static void revalidarIdx(void);
 static void heroSpecFecharOverlays(void);
 static int minutosDe(const char *s);
 static float larguraTextoHero(void) {
@@ -407,11 +408,14 @@ static Uint32 okDesceEm = 0;
 // KEYUP da MESMA tecla conclui; no hero [spec] vale a acao armada no KEYDOWN,
 // nao o indice no KEYUP (o trailer pode entrar na linha no meio do gesto).
 static int okTecla = 0, okAcaoArmada = -1;
-// A tecla fisica de um gesto CANCELADO (outra tecla no meio): os KEYDOWNs dela
-// que ainda chegarem (o host do .tpk repete o OK segurado como KEYDOWNs novos,
-// com repeat 0) sao engolidos ate o KEYUP DELA — o OK nao rearma no foco novo.
-static int okCancelada = 0;
-static void okLimpar(void) { okDesceEm = 0u; okTecla = 0; okAcaoArmada = -1; }
+// O TITULO DO GESTO, tirado no KEYDOWN junto com a acao armada: o que o hero
+// mostrava (id, tipo, T/E). Mark e Rate escrevem NESTE alvo, nunca no que o
+// indice da pagina apontar no KEYUP (o catalogo pode ser republicado no meio).
+// A tecla cancelada (outra tecla com o OK descido) e engolida no despacho
+// comum, app_evento, antes de qualquer camada (detail_ok_tecla_armada).
+typedef struct { int tem, temEp, t, e; char imdb[64], tipo[8]; } HeroAlvo;
+static HeroAlvo okAlvo;
+static void okLimpar(void) { okDesceEm = 0u; okTecla = 0; okAcaoArmada = -1; okAlvo.tem = 0; }
 static float pg = 0.0f;              // 0..1: hero -> pagina rolada
 static float alvoPg = 0.0f;         // destino do pg (detail_transicao)
 static Foco foco;
@@ -3221,6 +3225,7 @@ static void trailerEscada(Uint32 agora, int topo) {
       if (seg) {
         GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
         trailer_abrir(seg, tela, ajustes_trailer_som(), trailerEtapaCheia);
+        trailerCheioFonte(prox, 0);
         trailerEtapa = prox;
         trailerPrazo = agora + NV_TRAILER_PREPARA_MS;
       } else { trailerEtapa = -1; trailerPrazo = 0; }
@@ -3346,12 +3351,28 @@ static void heroSpecEpRotulo(char *dst, size_t n, int t, int e) {
   snprintf(dst, n, "%s", p);
 }
 // Ha ponto salvo (retomada em andamento) no titulo aberto.
-static int heroSpecPontoSalvo(void) {
+// O PONTO QUE O PLAYER RETOMARIA (player.c, retomarPct), no episodio que o
+// primario toca: filme, o progresso abaixo do Percentual assistido
+// (ajustes_cw_concluido); serie, o do catalogo SO para o mesmo episodio, ou o
+// parcial da reassistida (rewatch_parcial_de) quando ela esta ativa. % (0 =
+// do inicio); t/e = o episodio (0/0 no filme).
+static int heroSpecRetomadaPct(int *t, int *e) {
   const CatItem *ci = cat_item(idx);
-  // A MESMA regra de retomada do player (player.c: retomarPct): abaixo do
-  // Percentual assistido (ajustes_cw_concluido, 90 de fabrica).
-  return ci && ci->imdb[0] && ci->progresso > 0 && ci->progresso < ajustes_cw_concluido();
+  int tt = 0, ee = 0, de = 0, conc = ajustes_cw_concluido();
+  if (t) *t = 0;
+  if (e) *e = 0;
+  if (!ci || !ci->imdb[0]) return 0;
+  if (!ehSerie()) return ci->progresso > 0 && ci->progresso < conc ? ci->progresso : 0;
+  if (!episodioAlvo(&tt, &ee, &de) || tt < 0 || ee <= 0) return 0;
+  if (t) *t = tt;
+  if (e) *e = ee;
+  if (rewatch_ativa(ci->imdb)) {
+    int rt = 0, re = 0, rp = 0;
+    return rewatch_parcial_de(ci->imdb, &rt, &re, &rp) && rt == tt && re == ee && rp > 0 && rp < conc ? rp : 0;
+  }
+  return ci->progresso > 0 && ci->progresso < conc && ci->temporada == tt && ci->episodio == ee ? ci->progresso : 0;
 }
+static int heroSpecPontoSalvo(void) { return heroSpecRetomadaPct(NULL, NULL) > 0; }
 // O pedido da confirmacao de Start over (vcR3S), consumido UMA vez por quadro:
 // teclado, toque e clique chegam aqui igual. So age se o alvo que a
 // confirmacao apresentou ainda e o do primario (titulo e episodio).
@@ -3377,13 +3398,14 @@ static void heroSpecConfirmacao(void) {
 // Os minutos que faltam do ponto salvo; 0 sem ponto salvo ou sem duracao.
 static int heroSpecRestanteMin(void) {
   const CatItem *ci = cat_item(idx);
-  int min = 0;
-  if (!ci || ci->progresso <= 0 || ci->progresso >= ajustes_cw_concluido()) return 0;
-  min = ci->restanteMin;
+  int pct = heroSpecRetomadaPct(NULL, NULL), min = 0;
+  if (!ci || pct <= 0) return 0;
+  // restanteMin e do ponto do catalogo; na reassistida o ponto e outro.
+  if (!rewatch_ativa(ci->imdb)) min = ci->restanteMin;
   if (min <= 0) {
     char ano[32], dur[64];
     partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
-    min = (minutosDe(dur) * (100 - ci->progresso) + 99) / 100;
+    min = (minutosDe(dur) * (100 - pct) + 99) / 100;
   }
   return min > 0 ? min : 0;
 }
@@ -3551,33 +3573,56 @@ static void heroSpecManterFoco(void) {
   heroSpecFocoAcao = n > 0 ? acaoEm(botao) : -1;
 }
 // O OK curto numa acao do hero [spec] que nao e o primario.
-static void heroSpecAgir(int acao) {
-  const CatItem *ci = cat_item(idx);
-  int t, e;
+// O alvo que o hero mostra AGORA (a pagina conferida pela propria identidade):
+// id, tipo e o episodio do primario.
+static void heroSpecAlvo(HeroAlvo *a) {
+  const CatItem *ci;
+  memset(a, 0, sizeof *a);
+  revalidarIdx();
+  ci = cat_item(idx);
+  if (!ci || !ci->imdb[0] || (idxImdb[0] && strcmp(ci->imdb, idxImdb))) return;
+  snprintf(a->imdb, sizeof a->imdb, "%s", ci->imdb);
+  snprintf(a->tipo, sizeof a->tipo, "%s", ci->tipo);
+  a->temEp = heroSpecEpisodio(&a->t, &a->e);
+  a->tem = 1;
+}
+// O OK curto numa acao do hero [spec] que nao e o primario. `alvo` = o titulo
+// do gesto (heroSpecAlvo no KEYDOWN); NULL ou vazio = o que a pagina mostra agora.
+static void heroSpecAgir(int acao, const HeroAlvo *alvoGesto) {
+  const CatItem *ci;
+  HeroAlvo agora;
+  revalidarIdx();   // a pagina segue a propria identidade antes de comparar
+  ci = cat_item(idx);
+  const HeroAlvo *a = alvoGesto && alvoGesto->tem ? alvoGesto : (heroSpecAlvo(&agora), &agora);
+  int serie = a->tem && !strcmp(a->tipo, "series");
   if (acao == ACAO_LISTA) pedMarcar = 1;
   else if (acao == ACAO_ASSISTIDO) {
     // Serie: o circular diz "Mark S2:E2 as watched" e marca SO esse episodio
-    // (o ponto de retomada dos outros fica). O titulo inteiro continua na
-    // linha "Mark as watched" do More. Filme: o titulo e o proprio alvo.
-    // Serie sem episodio valido: nada (o historico do titulo e da linha do More).
-    if (ci && heroSpecEpisodio(&t, &e))
-      episodios_marcar_episodio(idx, t, e, vistoep_estado(ci->imdb, t, e) != 1);
-    else if (!ehSerie()) executarMais(ci && cat_visto(ci) ? DMAIS_VISTO_SAI : DMAIS_VISTO);
+    // (o ponto de retomada dos outros fica), pela IDENTIDADE do gesto. O titulo
+    // inteiro continua na linha "Mark as watched" do More. Filme: o titulo e o
+    // alvo (o pedido leva o id do gesto; o roteador confere). Serie sem
+    // episodio valido: nada (o historico do titulo e da linha do More).
+    if (!a->tem) return;
+    if (serie && a->temEp)
+      episodios_marcar_episodio_id(a->imdb, a->tipo, a->t, a->e, vistoep_estado(a->imdb, a->t, a->e) != 1);
+    else if (!serie && ci && !strcmp(ci->imdb, a->imdb)) {
+      pedAssistido = 1;
+      snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", a->imdb);
+    }
   }
   else if (acao == ACAO_TRAILER) tocarTrailerCheio(0);
   else if (acao == ACAO_NOTA) {
-    // O alvo da nota: o episodio da linha ("imdb:T:E", nota so do episodio,
-    // nunca a da serie) ou o filme ("imdb").
+    // O alvo da nota: o episodio do gesto ("imdb:T:E", nota so do episodio,
+    // nunca a da serie) ou o filme ("imdb"). O painel so abre se a pagina
+    // ainda mostra ESSE titulo; texto e gravacao usam o mesmo alvo.
     char chave[96];
-    if (ci && ci->imdb[0]) {
-      heroSpecNotaTemEp = heroSpecEpisodio(&t, &e);
-      // Serie sem episodio valido: nada (a nota da serie nao e deste botao).
-      if (ehSerie() && !heroSpecNotaTemEp) return;
-      heroSpecNotaT = t; heroSpecNotaE = e;
-      if (heroSpecNotaTemEp) snprintf(chave, sizeof chave, "%s:%d:%d", ci->imdb, t, e);
-      else snprintf(chave, sizeof chave, "%s", ci->imdb);
-      dethero_nota_abrir(chave, ci->imdb, heroSpecSaida.botao[DET_HERO_NOTA]);
-    }
+    if (!a->tem || !ci || strcmp(ci->imdb, a->imdb)) return;
+    if (serie && !a->temEp) return;   // a nota da serie nao e deste botao
+    heroSpecNotaTemEp = serie && a->temEp;
+    heroSpecNotaT = a->t; heroSpecNotaE = a->e;
+    if (heroSpecNotaTemEp) snprintf(chave, sizeof chave, "%s:%d:%d", a->imdb, a->t, a->e);
+    else snprintf(chave, sizeof chave, "%s", a->imdb);
+    dethero_nota_abrir(chave, a->imdb, heroSpecSaida.botao[DET_HERO_NOTA]);
   } else if (acao == ACAO_MAIS) heroSpecAbrirMais();
 }
 // Os overlays do hero [spec] fecham ao sair ou trocar de titulo (nada deles
@@ -3589,6 +3634,13 @@ static void heroSpecFecharOverlays(void) {
   rewatchui_confirmar_fechar();
   (void)rewatchui_confirmar_pedido();
 }
+
+// O DESPACHO COMUM (app_evento) e quem cancela um gesto de OK do hero: outra
+// tecla com o OK descido. Ele pergunta a tecla fisica armada aqui e manda
+// cancelar; a partir dai ele engole essa tecla ate o KEYUP dela, em qualquer
+// camada (barra lateral, ilha do relogio, overlays).
+int detail_ok_tecla_armada(void) { return aberto && okDesceEm ? (okTecla ? okTecla : -1) : 0; }
+void detail_ok_cancelar(void) { okLimpar(); }
 
 #ifdef NV_SHOT_HOOKS
 void detail_shot_foco(char *dst, size_t n) {
@@ -3636,15 +3688,11 @@ static void detail_evento_(const SDL_Event *e) {
   // OUTRA TECLA COM O OK DESCIDO CANCELA O GESTO: a seta muda o foco (ou o
   // nivel: Baixo do hero vai as fileiras) e a soltura do OK nao pode agir no
   // alvo novo. O OK seguinte arma de novo. Perda de foco da janela tambem.
-  if (okgesto_perdeu_foco(e)) { okLimpar(); okCancelada = 0; }
-  else if (okDesceEm && e->type == SDL_KEYDOWN && !okgesto_tecla_ok(e->key.keysym.sym)) {
-    okCancelada = okTecla;   // a soltura (e a repeticao) desta tecla nao agem
+  // (O despacho comum ja cancelou e engole a tecla: aqui so por quem chama a
+  // pagina direto, sem app_evento.)
+  if (okgesto_perdeu_foco(e) ||
+      (okDesceEm && e->type == SDL_KEYDOWN && !okgesto_tecla_ok(e->key.keysym.sym)))
     okLimpar();
-  }
-  if (okCancelada && (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) && okgesto_id(e) == okCancelada) {
-    if (e->type == SDL_KEYUP) okCancelada = 0;
-    return;
-  }
   if (musicaui_visivel()) { if (musicaui_aberta()) musicaui_evento(e); return; }
   pediuRelogio = 0;
   if (sinopse_aberta()) { sinopse_evento(e); return; }
@@ -3879,6 +3927,7 @@ static void detail_evento_(const SDL_Event *e) {
       okTecla = okgesto_id(e);
       okAcaoArmada = nivel == 0 && heroSpecAtivo() && !focoVersao && focoServidor < 0 && !focoAmigos &&
                      !faroldetalhe_focado() ? acaoEm(botao) : -1;
+      if (okAcaoArmada >= 0) heroSpecAlvo(&okAlvo);
     }
     return;
   }
@@ -3899,8 +3948,9 @@ static void detail_evento_(const SDL_Event *e) {
     if (okTecla && okgesto_id(e) != okTecla) return;
     dur = ponteiro_ok_longo() ? NV_HOLD_MS : SDL_GetTicks() - okDesceEm;
     { int armada = okAcaoArmada;
+      HeroAlvo alvo = okAlvo;
       okLimpar();
-      okAcaoArmada = armada; }
+      okAcaoArmada = armada; okAlvo = alvo; }
     if (nivel == 0 && focoVersao) {
       if (topoFonteDisponivel()) pedFontes = 1;
       else focoVersao=0;
@@ -3950,7 +4000,8 @@ static void detail_evento_(const SDL_Event *e) {
       okAcaoArmada = -1;
       if (heroSpecAtivo() && acao != ACAO_PRIMARIO) {
         // Hero [spec]: segurar uma acao que nao e o primario nao faz nada.
-        if (det_ok_soltar(0, dur, NV_HOLD_MS) == DET_OK_AGIR) heroSpecAgir(acao);
+        if (det_ok_soltar(0, dur, NV_HOLD_MS) == DET_OK_AGIR) heroSpecAgir(acao, &okAlvo);
+        okAlvo.tem = 0;
       } else if (acao == ACAO_PRIMARIO) {
         const CatItem *ci = cat_item(idx);
         int total = 0, vistos = 0;
@@ -4690,6 +4741,8 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   if (musicaui_visivel()) { musicaui_atualizar(agora); return; }
   heroSpecConfirmacao();
   heroSpecManterFoco();
+  // A escolha do menu nativo do macOS chega aqui direto (detmais.h).
+  { int dm = detmais_pediu_nativa(); if (dm >= 0) executarMais(dm); }
   colListaEntrada=anim_mola(colListaEntrada,colListaAberta ? 1 : 0,dt,NV_MOLA_FOCO);
   lowerEnter=anim_clamp(anim_mola(lowerEnter,lowerList ? 1 : 0,dt,NV_MOLA_FOCO),0,1);
 #ifdef NV_TOUCH_UI
@@ -4829,6 +4882,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
         GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
         trailerTentado = 1;
         trailer_abrir(u, tela, ajustes_trailer_som(), 0);
+        trailerCheioFonte(qual, 0);   // o autoplay tambem diz o que toca (promovido, a moldura le)
 #ifdef __EMSCRIPTEN__
         // A etapa e a FONTE aberta (TRF_*), para o prazo saber qual e a
         // proxima na ordem do ajuste (trailerfonte_depois).
@@ -6222,7 +6276,7 @@ static void heroSpec(float a, float desloc) {
     heroSpecKicker(kick, sizeof kick);
     snprintf(falta, sizeof falta, "%s", resta);
     snprintf(prog, sizeof prog, "%s%s%s", kick, kick[0] ? " · " : "", falta);
-    d.progressoPct = (float)ci->progresso / 100.0f;
+    d.progressoPct = (float)heroSpecRetomadaPct(NULL, NULL) / 100.0f;
   }
   d.progresso = prog;
   d.sinopse = sinopseDe(idx);

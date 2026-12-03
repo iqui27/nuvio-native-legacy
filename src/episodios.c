@@ -1285,6 +1285,15 @@ int episodios_marcar_episodio(int idxCat, int temporada, int episodio, int visto
   return n;
 }
 
+// O mesmo, pela IDENTIDADE (id + tipo) que quem pediu mostrava: o indice e
+// resolvido aqui, na hora da escrita, e conferido; titulo fora do catalogo, nada.
+int episodios_marcar_episodio_id(const char *imdb, const char *tipo, int temporada, int episodio, int visto) {
+  int i = imdb && imdb[0] ? cat_indice_por_imdb_tipo(imdb, tipo) : -1;
+  const CatItem *ci = cat_item(i);
+  if (!ci || cat_indice_vivo(i, ci->imdb) != i) return 0;
+  return episodios_marcar_episodio(i, temporada, episodio, visto);
+}
+
 void episodios_menu_visto(int idxCat, int temporada, int episodio,
                           const char *nome) {
   menuAbrir(idxCat, temporada, episodio, nome, 1);

@@ -29,6 +29,11 @@ void detail_fechar_seco(void);
 int  detail_relogio_oculto(void);  // 1 no carrossel de titulos (cartao com vizinhos), ainda sem esticar: a ilha do relogio some
 // 1 com um modal do hero [spec] aberto: a ilha do relogio fica sob o veu.
 int  detail_cobre_ilha(void);
+// O gesto de OK do hero [spec] armado: a tecla fisica (okgesto_id; 0 = nenhum).
+// O despacho comum (app_evento) cancela com detail_ok_cancelar quando outra
+// tecla chega com o OK descido, e engole essa tecla ate o KEYUP dela.
+int  detail_ok_tecla_armada(void);
+void detail_ok_cancelar(void);
 int  detail_pediu_social(void);   // sempre 0 desde #407 (CIMA no topo nao abre Salvos/Avisos; AZUL/CH+ abre)
 int  detail_pediu_menu(void);   // 1 uma vez: ESQUERDA na borda pediu o menu lateral (a pagina NAO fecha; Voltar e quem sai)
 int  detail_pediu_relogio(void);      // CIMA no hero pediu a ilha do relogio, uma vez

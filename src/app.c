@@ -5597,9 +5597,18 @@ static int relogioFocoMobile(void) {
   return 0;
 #endif
 }
+#ifdef NV_SHOT_HOOKS
+// Capturas (Fluxo 02): PRE-CONDICAO de sessao — usuario logado, perfil escolhido
+// e Home pronta — para o roteador real da ilha do relogio. So isto muda.
+static int shotSessaoPronta;
+void app_shot_sessao_pronta(void) { shotSessaoPronta = 1; homePronta = 1; }
+#endif
 static int relogioFocoPermitido(void) {
-  if (!ajustes_relogio_ligado() || !relogioCabe() ||
-      !login_concluido() || !perfilsel_concluido() ||
+  int sessaoPronta = login_concluido() && perfilsel_concluido();
+#ifdef NV_SHOT_HOOKS
+  sessaoPronta = sessaoPronta || shotSessaoPronta;
+#endif
+  if (!ajustes_relogio_ligado() || !relogioCabe() || !sessaoPronta ||
       tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
       player_aberto() || player_mini_ativo() || menu_aberto() ||
       spainel_aberto() || central_aberta() || ilha_modal_aberto() ||
@@ -5726,6 +5735,37 @@ static int relogioPedidoPagina(void) {
   }
 }
 
+// O OK CANCELADO DA PAGINA DO TITULO (Fluxo 02): outra tecla com o OK do hero
+// descido cancela o gesto (a seta muda o foco, a camada: barra lateral, ilha do
+// relogio). A tecla fisica dele fica engolida AQUI, antes de toda camada, ate
+// o KEYUP dela: o .tpk repete o OK segurado como KEYDOWNs novos (repeat 0), e
+// nenhum deles pode escolher nada na camada nova. Perda de foco solta tudo.
+static int okCanceladas[OKGESTO_TECLAS];
+static int okCanceladoFiltrar(const SDL_Event *e) {
+  int i, id;
+  if (okgesto_perdeu_foco(e)) {
+    memset(okCanceladas, 0, sizeof okCanceladas);
+    if (detail_aberto()) detail_ok_cancelar();
+    return 0;
+  }
+  if (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) return 0;
+  id = okgesto_id(e);
+  if (id) {
+    for (i = 0; i < OKGESTO_TECLAS; i++)
+      if (okCanceladas[i] == id) { if (e->type == SDL_KEYUP) okCanceladas[i] = 0; return 1; }
+    return 0;
+  }
+  if (e->type == SDL_KEYDOWN && detail_aberto()) {
+    int t = detail_ok_tecla_armada();
+    if (t) {
+      detail_ok_cancelar();
+      for (i = 0; i < OKGESTO_TECLAS && okCanceladas[i] && okCanceladas[i] != t; i++) {}
+      if (i < OKGESTO_TECLAS && t > 0) okCanceladas[i] = t;
+    }
+  }
+  return 0;
+}
+
 void app_evento(const SDL_Event *e) {
   // OK segurado no Login e um gesto so ate o KEYUP, em qualquer tela
   // (okgesto.h). PRIMEIRO de tudo: nenhum atalho ou painel abaixo pode comer
@@ -5733,6 +5773,7 @@ void app_evento(const SDL_Event *e) {
   { static OkGesto okLogin;
     if (okgesto_filtrar(&okLogin, e, tela == TELA_LOGIN ? (int)TELA_LOGIN : -1, (int)tela))
       return;
+    if (okCanceladoFiltrar(e)) return;
     // MINIMIZED so chega aqui para soltar o gesto (main.c): nada mais o via.
     if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_MINIMIZED) return; }
   // Quem ja pegou o controle nao quer que o app troque de tela sozinho: a

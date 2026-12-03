@@ -32,6 +32,8 @@ void episodios_menu_visto(int idxCat, int temporada, int episodio, const char *n
 // caminho da linha "Marcar este episodio" (progresso local, vistoep, Trakt/
 // Simkl/conta). Nao toca o historico do titulo. Devolve quantos mudaram.
 int  episodios_marcar_episodio(int idxCat, int temporada, int episodio, int visto);
+// O mesmo, pela identidade do titulo (id + tipo), sem indice de quem chama.
+int  episodios_marcar_episodio_id(const char *imdb, const char *tipo, int temporada, int episodio, int visto);
 int  episodios_menu_aberto(void);
 void episodios_menu_evento(const SDL_Event *e);
 void episodios_menu_desenhar(void);
