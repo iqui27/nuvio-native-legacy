@@ -256,7 +256,7 @@ static int titleSaysDtsHra(const char *title) {
 static int titleSaysDtsX(const char *title) {
   return titleHasWord(title, "dtsx") || titleHasAdjacentWords(title, "dts", "x");
 }
-static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t, int useTitle) {
+static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t) {
   if (!selected->codec[0]) return 1;
   const char *sf = audioinfo_codec(selected->codec);
   const char *cf = audioinfo_codec(t->codec);
@@ -266,7 +266,6 @@ static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t, int
   if (!sDts || !cDts) return 0;
   if (!strcasecmp(selected->codec, "A_DTS")) return 0;   /* plain DTS exact, not a DTS-HD row */
   if (strcmp(sf, "DTS") && !strcmp(cf, "DTS")) {
-    if (!useTitle) return 1;
     const char *tf = audioinfo_codec(t->title);
     if (titleSaysDtsX(t->title)) return !strcmp(sf, "DTS-HD MA");
     if (!strncmp(tf, "DTS", 3) && strcmp(tf, "DTS")) {
@@ -283,13 +282,7 @@ static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t, int
 }
 static int trackMatches(DtsPlayback *p, const DtsTrack *t) {
   return t->kind == DTS_AUDIO && codecFeeds(p, t->codec) &&
-      selectedCodecMatches(&p->selected, t, 1) &&
-      (!p->selected.language[0] || ling_casa(t->language, p->selected.language)) &&
-      (!p->selected.channels || t->channels == p->selected.channels);
-}
-static int trackMatchesOrdinal(DtsPlayback *p, const DtsTrack *t) {
-  return t->kind == DTS_AUDIO && codecFeeds(p, t->codec) &&
-      selectedCodecMatches(&p->selected, t, 0) &&
+      selectedCodecMatches(&p->selected, t) &&
       (!p->selected.language[0] || ling_casa(t->language, p->selected.language)) &&
       (!p->selected.channels || t->channels == p->selected.channels);
 }
@@ -359,7 +352,7 @@ static int prepareMode(DtsPlayback *p, int stream, int core, double target,int r
     if (!p->source_count) desired = first_audio;
     int ordinal_matches = !p->selected_known;
     for (i = 0; i < info->n_tracks; i++)
-      if (info->tracks[i].stream_index == desired && trackMatchesOrdinal(p, &info->tracks[i]))
+      if (info->tracks[i].stream_index == desired && trackMatches(p, &info->tracks[i]))
         ordinal_matches = 1;
     if ((p->source_count && count != p->source_count) || !ordinal_matches) {
       /* A reordered or filtered native list needs a unique metadata match. */
