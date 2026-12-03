@@ -12,6 +12,7 @@
 #include "../linguas.h"
 #include "../audioinfo.h"
 #include "../mediaurl.h"
+#include <ctype.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -219,6 +220,17 @@ static int codecFeeds(const DtsPlayback *p, const char *codec) {
  * label cannot disprove the exact MKV codec carried in selected.codec, but a
  * different explicit subtype in codec/title does contradict it. Generic "dts"
  * stays non-discriminating: multiple possible DTS variants remain ambiguous. */
+static int titleSaysDtsCore(const char *title) {
+  const char key[] = "core";
+  if (!title) return 0;
+  for (const char *p = title; p[0]; p++) {
+    int j = 0;
+    while (key[j] && tolower((unsigned char)p[j]) == key[j]) j++;
+    if (!key[j] && (p == title || !isalnum((unsigned char)p[-1])) &&
+        (!p[j] || !isalnum((unsigned char)p[j]))) return 1;
+  }
+  return 0;
+}
 static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t) {
   if (!selected->codec[0]) return 1;
   const char *sf = audioinfo_codec(selected->codec);
@@ -230,8 +242,9 @@ static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t) {
   if (!strcasecmp(selected->codec, "A_DTS")) return 0;   /* plain DTS exact, not a DTS-HD row */
   if (strcmp(sf, "DTS") && !strcmp(cf, "DTS")) {
     const char *tf = audioinfo_codec(t->title);
-    if (!strncmp(tf, "DTS", 3)) return !strcmp(tf, sf);
-    return 1;
+    if (titleSaysDtsCore(t->title)) return 0;
+    if (!strncmp(tf, "DTS", 3) && strcmp(tf, "DTS")) return !strcmp(tf, sf);
+    return 1;   /* absent or generic-DTS titles do not discriminate */
   }
   if (!strcmp(sf, "DTS") && strcmp(cf, "DTS")) return 1;
   return 0;
