@@ -107,11 +107,11 @@ int main(void) {
     // Two rows of the explicit subtype are still real ambiguity.
     strcpy(c[0], "A_DTS/LOSSLESS");
     assert(nv_dvaudio_localizar(2, 2, 0, "en", "dts-hd ma", 6, c, i, ch, kd, casa, familia) == -1);
-    // Umbrella DTS-HD: the valid ordinal is stronger than the label. Metadata
-    // alone cannot choose between a frame-proven lossy HD row and MA.
+    // Umbrella DTS-HD: equal counts do not prove the order of a reordered TV
+    // list, so a lossy HD row and MA remain ambiguous without a unique match.
     strcpy(c[0], "A_DTS"); strcpy(c[1], "A_DTS/LOSSLESS");
     kd[0] = NV_DTS_KIND_HD; kd[1] = NV_DTS_KIND_MA;
-    assert(nv_dvaudio_localizar(2, 2, 1, "en", "dts-hd", 6, c, i, ch, kd, casa, familia) == 1);
+    assert(nv_dvaudio_localizar(2, 2, 1, "en", "dts-hd", 6, c, i, ch, kd, casa, familia) == -1);
     assert(nv_dvaudio_localizar(1, 2, 0, "en", "dts-hd", 6, c, i, ch, kd, casa, familia) == -1);
     kd[0] = NV_DTS_KIND_CORE; kd[1] = NV_DTS_KIND_MA;
     assert(nv_dvaudio_localizar(1, 2, 0, "en", "dts-hd", 6, c, i, ch, kd, casa, familia) == 1);

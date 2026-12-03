@@ -118,13 +118,11 @@ static inline int nv_dvaudio_localizar(int nTv, int nMkv, int atualTv, const cha
   if (nTv <= 0) return atualTv < nMkv ? atualTv : -1;
   if (!strcmp(ftOriginal, "DTS-HD")) {
     /* DTS-HD is an umbrella label: it excludes the plain core but does not
-     * distinguish Master Audio from lossy DTS-HD. A valid ordinal is stronger
-     * than the label; metadata must keep every proven HD/MA candidate and fail
-     * closed while an unclassified DTS row can still be one of them. */
+     * distinguish Master Audio from lossy DTS-HD. Equal counts do not prove
+     * that a reordered TV list still has the file order, so metadata must keep
+     * every proven HD/MA candidate and fail closed while an unclassified DTS
+     * row can still be one of them. */
     int incerto = 0;
-    if (nTv == nMkv && atualTv < nMkv && NV_DVAUDIO_IDIOMA_CANAIS(atualTv) &&
-        nv_dvaudio_dts_hd_amplo(codec[atualTv], dtsKind ? dtsKind[atualTv] : 0, familia))
-      return atualTv;
     for (i = 0; i < nMkv; i++) if (NV_DVAUDIO_IDIOMA_CANAIS(i)) {
       int kind = dtsKind ? dtsKind[i] : 0;
       if (nv_dvaudio_dts_hd_amplo(codec[i], kind, familia)) { achou = i; n++; }
