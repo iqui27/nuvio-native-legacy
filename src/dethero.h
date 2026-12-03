@@ -100,6 +100,9 @@ typedef struct {
 } DetHeroNota;
 void dethero_nota_abrir(const char *chave, const char *imdb, GfxRect ancora);
 void dethero_nota_fechar(void);
+// Perda de foco da janela: o OK descido no painel deixa de valer (o KEYUP que
+// chegar depois e orfao). O painel continua aberto.
+void dethero_nota_soltar_ok(void);
 int  dethero_nota_aberta(void);
 int  dethero_nota_foco(void);
 // Come o teclado enquanto aberta. Devolve 1 quando gravou (OK numa reacao).

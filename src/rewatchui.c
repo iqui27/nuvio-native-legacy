@@ -204,6 +204,7 @@ void rewatchui_confirmar_abrir(const char *alvo, const char *kicker, int restMin
 }
 int rewatchui_confirmar_aberta(void) { return rwcAberta; }
 void rewatchui_confirmar_fechar(void) { rwcAberta = rwcArmado = 0; }
+void rewatchui_confirmar_soltar_ok(void) { rwcArmado = 0; }
 int rewatchui_confirmar_foco(void) { return rwcFoco; }
 int rewatchui_confirmar_pedido(void) { int p = rwcPedido; rwcPedido = RWC_NADA; return p; }
 int rewatchui_confirmar_alvo(char *alvo, size_t n, int *t, int *e) {

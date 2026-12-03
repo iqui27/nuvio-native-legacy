@@ -436,6 +436,7 @@ void dethero_nota_abrir(const char *chave, const char *imdb, GfxRect ancora) {
   notaOkArmado = 0;
 }
 void dethero_nota_fechar(void) { notaAberta = 0; notaOkArmado = 0; }
+void dethero_nota_soltar_ok(void) { notaOkArmado = 0; }
 int dethero_nota_aberta(void) { return notaAberta; }
 int dethero_nota_foco(void) { return notaFoco; }
 

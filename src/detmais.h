@@ -38,6 +38,8 @@ enum { DMAIS_FONTES = 0, DMAIS_LISTA, DMAIS_INICIO, DMAIS_REWATCH, DMAIS_REWATCH
 // primeira. Sem nenhuma disponivel, nao abre.
 void detmais_abrir(const int disp[DMAIS_N]);
 void detmais_fechar(void);
+// Perda de foco: o OK descido na ilha deixa de valer; ela fica aberta.
+void detmais_soltar_ok(void);
 // Fecha sem animar (a pagina abriu outro titulo).
 void detmais_zerar(void);
 int  detmais_aberto(void);      // tem o teclado
@@ -84,6 +86,8 @@ int  detmais_pronto(void);
 void detmais_escolha_nativa(int linha);
 // A acao DMAIS_* escolhida no menu nativo, uma vez; -1 = nenhuma.
 int  detmais_pediu_nativa(void);
+// O que o ramo AppKit faz com a resposta de desktop_native_menu (DMAIS_* ou < 0).
+void detmais_resposta_nativa(int acao);
 // Retangulo final da ilha para a ancora (teste e desenho usam a mesma conta).
 GfxRect detmais_caixa(GfxRect ancora);
 

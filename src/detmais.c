@@ -61,6 +61,7 @@ void detmais_abrir(const int disp[DMAIS_N]) {
   for (i = 0; i < DMAIS_N; i++) focoAnim[i] = 0.0f;
 }
 void detmais_fechar(void) { aberto = 0; okArmado = 0; }
+void detmais_soltar_ok(void) { okArmado = 0; }
 void detmais_zerar(void) {
   detmais_fechar(); vis = visV = content = contentV = 0.0f;
   temOrigem = 0; tickAnt = 0;
@@ -192,10 +193,7 @@ void detmais_desenhar(GfxRect anc, float a) {
     }
     SDL_Window *window=SDL_GL_GetCurrentWindow();int w=1280,h=800;
     if(window) SDL_GetWindowSize(window,&w,&h);
-    int action=desktop_native_menu(items,n,ponteiro_x()*w/NV_LAYOUT_REAL_W,ponteiro_y()*h/NV_LAYOUT_REAL_H)-1;
-    if(action<0) {detmais_fechar();vis=0;return;}
-    for(int i=0;i<n;i++) if(linhas[i]==action) detmais_escolha_nativa(i);
-    vis=0;
+    detmais_resposta_nativa(desktop_native_menu(items,n,ponteiro_x()*w/NV_LAYOUT_REAL_W,ponteiro_y()*h/NV_LAYOUT_REAL_H)-1);
     return;
   }
 #endif
@@ -236,9 +234,20 @@ void detmais_escolha_nativa(int linha) {
   if (!aberto || linha < 0 || linha >= n) return;
   foco = linha;
   nativaPend = linhas[linha];
-  // Como o OK do teclado: Rate abre uma ilha filha e mantem esta; o resto fecha.
-  if (nativaPend != DMAIS_NOTA) aberto = 0;
+  // O MENU NATIVO e modal e ja sumiu: a ilha fecha para TODA acao, Rate
+  // inclusive (como o OK do teclado no layout do Mac). Aberta, o proximo
+  // desenho chamaria desktop_native_menu de novo antes da reacao.
+  aberto = 0;
   okArmado = 0;
+}
+// A RESPOSTA DO AppKit (DMAIS_* escolhido, < 0 = cancelou): o ramo nativo de
+// detmais_desenhar entrega aqui. A acao sai uma vez por detmais_pediu_nativa.
+void detmais_resposta_nativa(int acao) {
+  int i;
+  if (acao < 0) { detmais_fechar(); vis = 0; return; }
+  for (i = 0; i < n; i++) if (linhas[i] == acao) { detmais_escolha_nativa(i); break; }
+  if (i == n) detmais_fechar();
+  vis = 0;
 }
 int detmais_pediu_nativa(void) { int a = nativaPend; nativaPend = -1; return a; }
 

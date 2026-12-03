@@ -24,6 +24,8 @@ enum { RWC_BOTAO_RECOMECAR = 0, RWC_BOTAO_RETOMAR, RWC_BOTOES };
 void rewatchui_confirmar_abrir(const char *alvo, const char *kicker, int restMin, int t, int e);
 int  rewatchui_confirmar_aberta(void);
 void rewatchui_confirmar_fechar(void);
+// Perda de foco: o OK descido na confirmacao deixa de valer; ela fica aberta.
+void rewatchui_confirmar_soltar_ok(void);
 int  rewatchui_confirmar_foco(void);
 void rewatchui_confirmar_evento(const SDL_Event *ev);
 void rewatchui_confirmar_desenhar(float a);
