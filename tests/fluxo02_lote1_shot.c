@@ -155,6 +155,11 @@ static void quadro(void) {
 static void quadros(int n) { while (n-- > 0) { quadro(); SDL_Delay(8); } }
 
 static int irPara(const char *rot);
+static void entregarTecla(const SDL_Event *e);
+// O despacho de app.c: o ponteiro ve a tecla antes da pagina (setas escondem
+// o cursor, OK duplicado de um clique e engolido); o que ele nao consome vai
+// para a pagina.
+static void despachar(SDL_Event *e) { if (!ponteiro_evento(e, entregarTecla)) detail_evento(e); }
 // A ilha More que fechou ainda volta para o «…» (a pagina segura as teclas ate
 // ela pousar, detail.c): espera a producao terminar antes da proxima tecla.
 static void maisPousou(void) {
@@ -186,7 +191,7 @@ static void evento(int tipo, SDL_Keycode k, SDL_Scancode sc) {
   SDL_Event e;
   memset(&e, 0, sizeof e);
   e.type = tipo; e.key.keysym.sym = k; e.key.keysym.scancode = sc; e.key.timestamp = agora();
-  detail_evento(&e);
+  despachar(&e);
 }
 // P1 (gesto): o OK e armado em Rate; o trailer entra antes de Rate ENTRE o
 // KEYDOWN e o KEYUP, sem quadro no meio; o KEYUP de outra tecla fisica nao
@@ -305,11 +310,11 @@ static void tecla(SDL_Keycode k) {
   memset(&e, 0, sizeof e);
   if (ilha_relogio_focado() && k == SDLK_DOWN) { ilha_relogio_focar(0); quadros(2); return; }
   e.type = SDL_KEYDOWN; e.key.keysym.sym = k; e.key.timestamp = agora();
-  detail_evento(&e);
+  despachar(&e);
   if (detail_pediu_relogio()) ilha_relogio_focar(1);
   quadros(1);
   e.type = SDL_KEYUP; e.key.timestamp = agora();
-  detail_evento(&e);
+  despachar(&e);
   quadros(6);
 }
 static void foco(char *dst, size_t n) { detail_shot_foco(dst, n); }
@@ -359,6 +364,11 @@ static void salvar(const char *estado, int videoAtras) {
   foco(f, sizeof f);
   printf("estado=%s locale=%s foco=\"%s\"\n", estado, ajustes_idioma() == 1 ? "en" : "?", f);
   CONF(ajustes_idioma() == 1 && !strcmp(i18n("Sair"), "Exit"), "locale en");
+  // O cursor so e desenhado com ele visivel: com o toque fora da conta,
+  // ponteiro_ativo() e exatamente "cursor na tela".
+  ponteiro_teste_toque(0);
+  CONF(!ponteiro_ativo(), "sem cursor do ponteiro na captura (a navegacao e de teclado)");
+  ponteiro_teste_toque(1);
   glReadPixels(0, 0, 1920, 1080, GL_RGBA, GL_UNSIGNED_BYTE, pix);
   s = SDL_CreateRGBSurfaceWithFormat(0, 1920, 1080, 32, SDL_PIXELFORMAT_RGBA32);
   assert(s);
