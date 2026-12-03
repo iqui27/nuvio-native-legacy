@@ -239,12 +239,12 @@ static void gestoTpk(void) {
   e = tpk("Return", 0);
   CONF(dethero_nota_evento(&e) == 1 && reacao_nota(chave) == dethero_nota_valor(DETHERO_NOTA_AMEI),
        "nota: soltar o Return grava o item armado (Loved)");
-  reacao_nota_definir(chave, 0);
-  dethero_nota_abrir(chave, "tt9900002", anc);
+  // (reacao_nota_definir ignora nota < 1: o caso seguinte usa outro alvo.)
+  dethero_nota_abrir("tt9900002:2:3", "tt9900002", anc);
   e = tpk("Return", 1); dethero_nota_evento(&e);
-  dethero_nota_abrir(chave, "tt9900002", anc);   // trocou de camada com o OK descido
+  dethero_nota_abrir("tt9900002:2:3", "tt9900002", anc);   // trocou de camada com o OK descido
   e = tpk("Return", 0);
-  CONF(dethero_nota_evento(&e) == 0 && dethero_nota_aberta() && reacao_nota(chave) == 0,
+  CONF(dethero_nota_evento(&e) == 0 && dethero_nota_aberta() && reacao_nota("tt9900002:2:3") == 0,
        "nota: o OK descido antes de (re)abrir nao conclui nada");
   dethero_nota_fechar();
   // Confirmacao de Start over.
