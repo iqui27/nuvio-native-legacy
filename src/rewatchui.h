@@ -31,4 +31,6 @@ void rewatchui_confirmar_desenhar(float a);
 int  rewatchui_confirmar_pedido(void);
 // O alvo que a confirmacao apresentou (id e t/e). 0 sem alvo.
 int  rewatchui_confirmar_alvo(char *alvo, size_t n, int *t, int *e);
+// As frases que a confirmacao aberta mostra (texto e o botao Resume). 0 fechada.
+int  rewatchui_confirmar_texto(char *texto, size_t nt, char *retomar, size_t nr);
 #endif

@@ -37,9 +37,10 @@
 // okArmado: a tecla fisica (okgesto_id) do OK descido na ilha; okLinha a
 // linha focada nesse KEYDOWN.
 static int aberto, n, foco, okArmado, okLinha;
-// 1 = a escolha veio do menu NATIVO do macOS (detmais_escolha_nativa): nao ha
-// ilha animada para esperar, e o OK que a devolve vale na hora.
-static int nativo;
+// A ACAO escolhida no menu NATIVO do macOS (detmais_escolha_nativa), entregue
+// direto a quem abriu (detmais_pediu_nativa): sem par de Return sintetico, que
+// o filtro de teclado/ponteiro poderia descartar. -1 = nenhuma.
+static int nativaPend = -1;
 static int linhas[DMAIS_N];
 static float vis, visV, content, contentV, focoAnim[DMAIS_N];
 static GfxRect origem;
@@ -56,7 +57,7 @@ void detmais_abrir(const int disp[DMAIS_N]) {
   n = 0;
   for (i = 0; i < DMAIS_N; i++) if (disp && disp[i]) linhas[n++] = i;
   if (!n) return;
-  aberto = 1; foco = 0; okArmado = 0; nativo = 0;
+  aberto = 1; foco = 0; okArmado = 0; nativaPend = -1;
   for (i = 0; i < DMAIS_N; i++) focoAnim[i] = 0.0f;
 }
 void detmais_fechar(void) { aberto = 0; okArmado = 0; }
@@ -194,8 +195,7 @@ void detmais_desenhar(GfxRect anc, float a) {
     int action=desktop_native_menu(items,n,ponteiro_x()*w/NV_LAYOUT_REAL_W,ponteiro_y()*h/NV_LAYOUT_REAL_H)-1;
     if(action<0) {detmais_fechar();vis=0;return;}
     for(int i=0;i<n;i++) if(linhas[i]==action) detmais_escolha_nativa(i);
-    SDL_Event event={0};event.type=SDL_KEYDOWN;event.key.keysym.sym=SDLK_RETURN;SDL_PushEvent(&event);
-    event.type=SDL_KEYUP;SDL_PushEvent(&event);
+    vis=0;
     return;
   }
 #endif
@@ -231,12 +231,16 @@ void detmais_avancar(float dt) {
 // PRONTA = as linhas ja estao na tela: o conteudo (k26) so comeca com a
 // superficie assentada, e a linha so vale com ele pelo menos a meio caminho.
 // Antes disso Cima/Baixo/OK nao andam (o foco observado tambem e vazio).
-int detmais_pronto(void) { return aberto && (nativo || (vis > .96f && content >= .5f)); }
+int detmais_pronto(void) { return aberto && vis > .96f && content >= .5f; }
 void detmais_escolha_nativa(int linha) {
   if (!aberto || linha < 0 || linha >= n) return;
   foco = linha;
-  nativo = 1;
+  nativaPend = linhas[linha];
+  // Como o OK do teclado: Rate abre uma ilha filha e mantem esta; o resto fecha.
+  if (nativaPend != DMAIS_NOTA) aberto = 0;
+  okArmado = 0;
 }
+int detmais_pediu_nativa(void) { int a = nativaPend; nativaPend = -1; return a; }
 
 // A SUPERFICIE DA PRANCHA: sombra $flow00-shadow (0, DM_SOMBRA_DY, blur
 // DM_SOMBRA_BLUR), o backdrop desfocado ($blur-surface: o vidro do app, que
@@ -269,7 +273,12 @@ static void pintar(GfxRect anc, float a, float p, float pc, int focoAnimado) {
   r.h = anc.h + (fim.h - anc.h) * p;
   raio = anc.h * 0.5f + (DM_RAIO - anc.h * 0.5f) * p;
   ponteiro_camada();
-  if (aberto) ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFora, 0, 0);
+  if (aberto) {
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFora, 0, 0);
+    // A SUPERFICIE e anteparo: um clique dentro dela (inclusive enquanto ela
+    // nasce, sem linhas prontas) nao cai no "fora" e nao fecha a ilha.
+    ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, NULL, 0, 0);
+  }
   superficie(r, raio, a);
   // The original circular chip and its ellipsis dissolve into the same surface.
   float pill = 1 - anim_clamp(p * 5, 0, 1);

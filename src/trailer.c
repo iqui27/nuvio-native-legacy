@@ -509,6 +509,14 @@ int trailer_abrir_trailerio(const char *id, const char *tipo, GfxRect r, int som
     int mesmo = tioEstado != TIO_INATIVO ? !strcmp(tioId, id)
               : fonteAtual[0] && ((a && !strcmp(fonteAtual, a)) || (m && !strcmp(fonteAtual, m)));
     if (mesmo) {
+      // PROMOVIDO o video que ja toca (autoplay): a moldura precisa saber qual
+      // e. Pelo Trailerio a fonte ja foi publicada quando abriu; pelo caminho
+      // direto (autoplay de detail.c) publica-se aqui pela URL que toca.
+      if (tioEstado == TIO_INATIVO) {
+        const char *nm = NULL;
+        if (m && !strcmp(fonteAtual, m)) { (void)trailerimdb_url(id, &nm); trailer_definir_fonte(TRF_IMDB, nm, -1); }
+        else if (a && !strcmp(fonteAtual, a)) trailer_definir_fonte(TRF_APPLE, NULL, -1);
+      }
       if (comSom != som) volumePendente = 1;
       rect = naTela(r); cheia = 1; comSom = som;
       video_janela((int)rect.x, (int)rect.y, (int)rect.w, (int)rect.h);
