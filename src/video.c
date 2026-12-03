@@ -4078,7 +4078,7 @@ static int dvPronto(void) {
            tv ? tv->idioma : "-", tv ? tv->codec : "-", dvAudios);
     fflush(stdout);
   }
-  if (m < 0 && !dtsAlimenta && tv && nv_dvaudio_dts_codec(tv->codec)) {
+  if (m < 0 && !dtsAlimenta && !audioext_pedido(urlAtual) && tv && nv_dvaudio_dts_codec(tv->codec)) {
     printf("[dv] audio %s cannot be fed (no safe match): stays on the TV player\n", tv->codec);
     fflush(stdout);
     dvNao = VIDEO_DV_NAO_AUDIO;

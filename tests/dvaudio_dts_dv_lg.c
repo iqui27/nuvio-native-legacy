@@ -697,6 +697,27 @@ int main(void) {
     puts("dvaudio_dts_dv_lg: case 7 (original AC-3 passthrough control, distinct from C9 ordinal 40 item 1) ok");
   }
 
+  /* 8. DTS Off does not block Dolby Vision when an external audio donor replaces
+   * the file's own ambiguous/unmatched DTS track. */
+  {
+    const FixTrack mkv_multi_dts[] = {
+      {"A_DTS/LOSSLESS", "en", "DTS-HD MA", "dts", 6},
+      {"A_DTS", "eng", "DTS Commentary", "dts", 6},
+      {"A_AC3", "eng", "DD 5.1", "ac3", 6},
+    };
+    const FixTrack tv_dts[] = {{"dts", "en", "DTS", "dts", 6}};
+    setup_fixture(1, 0, 1, mkv_multi_dts, 3, tv_dts, 1, 0);
+    test_dts_off = 1;
+    audioext_escolher("http://fixture/external.ac3", "", "external", "en");
+    assert(audioext_pedido(urlAtual));
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL && dvNao != VIDEO_DV_NAO_AUDIO);
+    pump_until_ready(10);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    audioext_original();
+    puts("dvaudio_dts_dv_lg: case 8 (DTS Off + external audio keeps DV) ok");
+  }
+
   puts("dvaudio_dts_dv_lg ok");
   return 0;
 }
