@@ -42,6 +42,8 @@ int  player_tocou_real(double *pos);
 // Capturas: o ponto antigo guardado pelo Start over (sessao normal) e o guarda.
 int player_shot_recomeco(double *pos, double *dur);
 int player_shot_recomeco_segura(double pos, double dur);
+// A fracao do ponto antigo (registro local ou, sem ele, o % do catalogo); -1 sem guarda.
+double player_shot_recomeco_frac(void);
 void player_shot_tocou(const char *url, double pos, double dur);
 #endif
 // O parcial da reassistida gravado na saida: `doInicio` (sessao do Start over)

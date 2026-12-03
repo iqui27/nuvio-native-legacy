@@ -3518,11 +3518,19 @@ static void parteTocar(const char *url, double pos) {
   }
 }
 static int perfilPermiteReproduzir(int indice);
+#ifdef NV_SHOT_HOOKS
+// Capturas: quantos links de arquivo a escolha em "Arquivos desta fonte" pediu
+// ao TorBox (o pedido sai so depois da identidade reaberta conferida).
+static int shotPartePedidos;
+int app_shot_parte_pedidos(void) { return shotPartePedidos; }
+void app_shot_escolher_parte(int fonte, const PartesLista *l, int k);
+#endif
 static void abrirParte(int fonte, const PartesLista *l, int k) {
   int titulo = player_aberto() ? player_indice() : detail_indice();
   if (!perfilPermiteReproduzir(titulo)) { aguardandoFonte = 0; folhaParaTocar = 0; return; }
   const Stream *s = stream_item(fonte);
   Stream escolhida;
+  CatItem pedido;
   char alvo[64];
   int t = 0, e = 0, serie;
   PartesPonto pt;
@@ -3534,12 +3542,31 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
   s = &escolhida;
   aguardandoFonte = 0;
   limparFonteVOD();
-  { const CatItem *ci = cat_item(titulo); serie = ci && !strcmp(ci->tipo, "series"); }
+  // A IDENTIDADE DO GESTO, ANTES DE FECHAR: com o player aberto, a da sessao
+  // (o snapshot de player_abrir: id + tipo + T/E), nunca o slot relido — o
+  // catalogo pode ter republicado o indice com o filme homonimo. Sem player,
+  // a copia do slot da pagina na hora do gesto. Serie ou nao sai DELA.
   reabrirGuardar(titulo);
+  if (player_aberto()) {
+    CatItem daSessao;
+    int st = 0, se = 0;
+    if (player_ultimo_titulo(&daSessao, &st, &se)) reabrirCopia = daSessao;
+    else memset(&reabrirCopia, 0, sizeof reabrirCopia);
+    player_episodio_atual(&t, &e);
+  } else detail_ep_foco(&t, &e);
+  pedido = reabrirCopia;
+  if (!pedido.imdb[0]) {
+    // Sem identidade, a reabertura cairia no ocupante do slot: nada abre.
+    printf("[partes] file pick: no title identity for slot %d; nothing opens\n", titulo);
+    fflush(stdout);
+    memset(&reabrirCopia, 0, sizeof reabrirCopia);
+    consumirFolhaTocar(NULL, NULL);
+    return;
+  }
+  serie = !strcmp(pedido.tipo, "series");
   // Save the old file's resume point without completing a manual source switch.
   int retomarSala = juntos_no_player();
-  if (player_aberto()) { player_episodio_atual(&t, &e); player_encerrar_fonte(); }
-  else detail_ep_foco(&t, &e);
+  if (player_aberto()) player_encerrar_fonte();
   parteZerar();
   consumirFolhaTocar(&t, &e);
   if (serie) {
@@ -3550,7 +3577,19 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
     } else if (k != l->atual || a->tipo != PARTE_EP) t = e = -1;
   }
   diagnostico_cancelar_vazao();
-  if (reabrirTitulo(titulo) < 0) return;
+  if ((titulo = reabrirTitulo(titulo)) < 0) return;
+  // O TITULO REALMENTE REABERTO, ANTES DE QUALQUER ENTREGA: outro id, ou o
+  // mesmo id com outro tipo (o filme no lugar da serie), e a escolha cai — o
+  // arquivo do episodio do gesto nunca e pedido para outra identidade.
+  { CatItem aberto;
+    int temAberto = player_ultimo_titulo(&aberto, NULL, NULL);
+    if (!temAberto || !reabertoCompativel(&aberto, &pedido, t, e)) {
+      printf("[partes] file pick: reopened %s/%s is not %s/%s T%dE%d; pick dropped\n",
+             temAberto ? aberto.imdb : "?", temAberto ? aberto.tipo : "?", pedido.imdb, pedido.tipo, t, e);
+      fflush(stdout);
+      player_encerrar();
+      return;
+    } }
   if (retomarSala) juntos_retomar_player(0);
   player_definir_episodio(t, e);
   stream_definir_atual(fonte);
@@ -3581,6 +3620,9 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
   // e o link chegando 1 s depois).
   parteDesde = SDL_GetTicks();
   parteFase = PF_LINK;
+#ifdef NV_SHOT_HOOKS
+  shotPartePedidos++;
+#endif
   partes_link_pedir(l->usenet, l->item, l->arq[k].id, 0);
   marco("abrir: arquivo da fonte (partes)");
   printf("[partes] playing file %d of %d from source #%d (%s, %s)%s\n", k + 1, l->n, fonte,
@@ -6941,6 +6983,9 @@ static void juntosAbrirEFonte(Uint32 agora) {
 
 #ifdef NV_SHOT_HOOKS
 void app_shot_escolher_fonte(int fonte) { tocarFonteEscolhida(fonte, 1); }
+void app_shot_escolher_parte(int fonte, const PartesLista *l, int k) { abrirParte(fonte, l, k); }
+void app_shot_marcar_assistido(void);
+void app_shot_marcar_assistido(void) { marcarAssistidoSeSolicitado(); }
 void app_shot_juntos_abrir(Uint32 agora) { juntosAbrirEFonte(agora); }
 #endif
 

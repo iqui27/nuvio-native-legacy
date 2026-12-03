@@ -3443,15 +3443,28 @@ static int maisMesmoTipo(const char *a, const char *b) {
   if (!strcmp(a, b)) return 1;
   return (!strcmp(a, "series") || !strcmp(a, "show")) && (!strcmp(b, "series") || !strcmp(b, "show"));
 }
+static int maisEhSerie(const char *t) { return !strcmp(t, "series") || !strcmp(t, "show"); }
+// A MESMA OBRA, com o tipo da `base` (o da abertura) ou a confirmacao dele: o
+// mesmo tipo, serie dos dois lados, ou o /meta confirmando como SERIE o que o
+// catalogo dizia incerto ("anime", vazio) — a mesma pagina. Filme nunca entra
+// no lugar de um tipo incerto nem de uma serie.
+static int maisTipoDaObra(const char *agora, const char *base) {
+  if (maisMesmoTipo(agora, base)) return 1;
+  return strcmp(base, "movie") && !maisEhSerie(base) && maisEhSerie(agora);
+}
+static int maisMesmaObra(const CatItem *agora, const char *baseId, const char *baseTipo) {
+  if (!agora || !baseId[0] || strcmp(agora->imdb, baseId)) return 0;
+  return maisTipoDaObra(agora->tipo, baseTipo);
+}
 // A copia do slot so vale se e a obra da pagina (idxImdb + o tipo da copia
-// da abertura); senao, a propria copia da abertura da pagina.
+// da abertura, ou a confirmacao dele); senao, a propria copia da abertura.
 static void maisInstantaneo(int t, int e) {
   CatItem agora;
   memset(&maisSnap, 0, sizeof maisSnap);
   maisSnap.t = t; maisSnap.e = e;
   if (!idxImdb[0]) return;
   if (cat_copiar_item(idx, &agora) && !strcmp(agora.imdb, idxImdb) &&
-      (!idxTemCopia || maisMesmoTipo(agora.tipo, idxCopia.tipo))) {
+      (!idxTemCopia || maisMesmaObra(&agora, idxImdb, idxCopia.tipo))) {
     maisSnap.copia = agora; maisSnap.tem = 1;
   } else if (idxTemCopia && idxCopia.imdb[0]) {
     maisSnap.copia = idxCopia; maisSnap.tem = 1;
@@ -3466,6 +3479,17 @@ int detail_shot_mais_snap(char *id, size_t n, char *tipo, size_t nt, int *t, int
   return maisSnap.tem;
 }
 #endif
+// A OBRA DO INSTANTANEO NA ESCOLHA: a copia da abertura do More, ou o slot de
+// agora se e a mesma obra (mesmo id e tipo, ou o tipo incerto confirmado
+// serie). 0 sem instantaneo: a escolha nao age.
+static int maisCopiaAtual(CatItem *saida) {
+  CatItem agora;
+  if (!maisSnap.tem) return 0;
+  *saida = maisSnap.copia;
+  if (cat_copiar_item(idx, &agora) && maisMesmaObra(&agora, maisSnap.copia.imdb, maisSnap.copia.tipo))
+    *saida = agora;
+  return 1;
+}
 static void heroSpecAbrirMais(void) {
   int d[DMAIS_N], t, e;
   char fontes[64];
@@ -3482,8 +3506,27 @@ static void heroSpecAbrirMais(void) {
 
 // O QUE A ILHA "MAIS OPCOES" ESCOLHEU (detmais.h). Eram os ramos dos quatro
 // circulares que sairam da linha; o comportamento de cada um e o mesmo.
-static void executarMais(int dm) {
-  if (dm == DMAIS_VISTO || dm == DMAIS_VISTO_SAI) {
+// `doMais` = a escolha veio da ilha do More (teclado ou menu nativo): age sobre
+// o INSTANTANEO da abertura dele. 0 = a barra (detail_acao_barra), a pagina.
+static void executarMais(int dm, int doMais) {
+  if ((dm == DMAIS_VISTO || dm == DMAIS_VISTO_SAI) && doMais) {
+    // MARK AS WATCHED DO MORE: a obra (id + tipo) do instantaneo, nunca o slot
+    // relido (o filme homonimo republicado no meio). A MODALIDADE e a da linha
+    // escolhida para ESSA obra: o roteador alterna pelo estado dela, entao
+    // "Marcar" com ela ja vista (ou "Desmarcar" sem ela vista) nao age.
+    CatItem copia;
+    int visto;
+    if (!maisCopiaAtual(&copia) || !copia.imdb[0]) return;
+    visto = cat_visto(&copia);
+    if ((dm == DMAIS_VISTO) == (visto != 0)) {
+      printf("[detail] More: %s ja esta %s; nada a alternar\n", copia.imdb, visto ? "visto" : "nao visto");
+      fflush(stdout);
+      return;
+    }
+    pedAssistido = 1;
+    snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", copia.imdb);
+    snprintf(pedAssistidoTipo, sizeof pedAssistidoTipo, "%s", copia.tipo);
+  } else if (dm == DMAIS_VISTO || dm == DMAIS_VISTO_SAI) {
     const CatItem *ci = cat_item(idx);
     pedAssistido = 1;
     snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", ci ? ci->imdb : "");
@@ -3499,17 +3542,10 @@ static void executarMais(int dm) {
     // "Add to a list" e o seletor de listas do menu do cartaz, nunca o "+":
     // com o titulo salvo, o "+" o tiraria da watchlist.
     // A OBRA DO INSTANTANEO DO MORE (id + tipo da abertura): o slot de agora
-    // so entra se e a MESMA identidade (id e tipo); o filme homonimo, ou
-    // outra obra, fica de fora e vale a copia da abertura.
-    { CatItem copia, agora;
-      int ok = 0;
-      if (maisSnap.tem) {
-        copia = maisSnap.copia; ok = 1;
-        if (cat_copiar_item(idx, &agora) && !strcmp(agora.imdb, maisSnap.copia.imdb) &&
-            !strcmp(agora.tipo, maisSnap.copia.tipo))
-          copia = agora;
-      }
-      if (ok) ctx_abrir_listas_item(&copia); }
+    // so entra se e a MESMA obra (o mesmo tipo, ou o /meta confirmando serie);
+    // o filme homonimo, ou outra obra, fica de fora e vale a copia da abertura.
+    { CatItem copia;
+      if (maisCopiaAtual(&copia)) ctx_abrir_listas_item(&copia); }
   } else if (dm == DMAIS_INICIO) {
     // HERO [spec] (vcR3S): com ponto salvo, pergunta antes de recomecar — o
     // ponto existe mesmo sem duracao conhecida (a frase muda, a pergunta nao).
@@ -3721,8 +3757,8 @@ void detail_shot_foco(char *dst, size_t n) {
 void detail_acao_barra(int acao) {
   if (!detail_aberto()) return;
   if (acao == DETAIL_BARRA_FONTES) pedFontes = 1;
-  else if (acao == DETAIL_BARRA_TRAILER) executarMais(DMAIS_TRAILER);
-  else if (acao == DETAIL_BARRA_VISTO) executarMais(DMAIS_VISTO);
+  else if (acao == DETAIL_BARRA_TRAILER) executarMais(DMAIS_TRAILER, 0);
+  else if (acao == DETAIL_BARRA_VISTO) executarMais(DMAIS_VISTO, 0);
   else if (acao == DETAIL_BARRA_LISTA) pedMarcar = 1;
 }
 
@@ -3823,7 +3859,7 @@ static void detail_evento_(const SDL_Event *e) {
   // "MAIS OPCOES" aberta come o teclado; o OK nela devolve a acao.
   if (detmais_aberto()) {
     int dm = detmais_evento(e);
-    if (dm >= 0) executarMais(dm);
+    if (dm >= 0) executarMais(dm, 1);
     return;
   }
   // Keep focus on More until its closing surface reaches the source pill.
@@ -4786,7 +4822,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   heroSpecConfirmacao();
   heroSpecManterFoco();
   // A escolha do menu nativo do macOS chega aqui direto (detmais.h).
-  { int dm = detmais_pediu_nativa(); if (dm >= 0) executarMais(dm); }
+  { int dm = detmais_pediu_nativa(); if (dm >= 0) executarMais(dm, 1); }
   colListaEntrada=anim_mola(colListaEntrada,colListaAberta ? 1 : 0,dt,NV_MOLA_FOCO);
   lowerEnter=anim_clamp(anim_mola(lowerEnter,lowerList ? 1 : 0,dt,NV_MOLA_FOCO),0,1);
 #ifdef NV_TOUCH_UI
@@ -10688,9 +10724,14 @@ int detail_pediu_assistido_alvo(char *imdb, size_t n, char *tipo, size_t nt) {
   if (!aberto || saindo) return 0;
   revalidarIdx();
   ci = cat_item(idx);
-  if (!ci || strcmp(ci->imdb, id) || (tp[0] && strcmp(ci->tipo, tp))) return 0;
+  // A OBRA DA PAGINA (id + tipo da abertura, ou o tipo incerto confirmado
+  // serie), nao o slot relido: o filme homonimo republicado no indice nao e
+  // esta pagina, e a serie dela segue valendo pelo pedido.
+  if (idxImdb[0] && idxTemCopia) {
+    if (strcmp(idxImdb, id) || (tp[0] && !maisTipoDaObra(tp, idxCopia.tipo))) return 0;
+  } else if (!ci || strcmp(ci->imdb, id) || (tp[0] && strcmp(ci->tipo, tp))) return 0;
   if (imdb && n) snprintf(imdb, n, "%s", id);
-  if (tipo && nt) snprintf(tipo, nt, "%s", tp[0] ? tp : ci->tipo);
+  if (tipo && nt) snprintf(tipo, nt, "%s", tp[0] ? tp : idxTemCopia ? idxCopia.tipo : ci ? ci->tipo : "");
   return 1;
 }
 int detail_pediu_assistido(void) {

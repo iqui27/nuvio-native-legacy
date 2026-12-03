@@ -156,6 +156,10 @@ static char vmNome[120], vmSinopse[420];
 // republicado no slot da serie nao e o titulo do menu (a escrita o recusa,
 // cat_titulo_episodios_copiar confere id E tipo sob a trava).
 static char idTitulo[64], vmId[64], vmTipo[16];
+// A COPIA INTEIRA da abertura (o mesmo instantaneo de vmId/vmTipo). Efeito
+// persistente que precisa do titulo (a nota do episodio) usa ESTA copia com
+// vmT/vmE, nunca cat_item(vmIdx): o slot pode ser de outra serie agora.
+static CatItem vmCopia;
 static void guardarId(char *dst, size_t tam, int idx) {
   const CatItem *ci = cat_item(idx);
   snprintf(dst, tam, "%s", ci ? ci->imdb : "");
@@ -310,6 +314,7 @@ static void menuAbrir(int idx, const char *idEsp, const char *tipoEsp, int t, in
   if (so && e > 0) epcoment_abrir(cp.imdb, t, e);
   snprintf(vmId, sizeof vmId, "%s", cp.imdb);
   snprintf(vmTipo, sizeof vmTipo, "%s", cp.tipo);
+  vmCopia = cp;
   snprintf(vmNome, sizeof vmNome, "%s", nome ? nome : "");
   vmTemAncora = 0;
   // O SENTIDO SAI DO ESTADO: quem esta olhando um episodio visto quer
@@ -796,7 +801,7 @@ static void menuDesenhar(GfxRect area, float a0) {
   if (vmSo) { ESCALA_INI(); ctx_menu_veu(a); ESCALA_FIM(); }
   else gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.55f * a);
   if (vmFeito) meta = vmMsg;
-  else if (vmModoTemp) { const CatItem *ci = cat_item(vmIdx); meta = ci ? ci->titulo : ""; }
+  else if (vmModoTemp) meta = vmCopia.titulo;
   else if (vmFoco<0) meta = "← / →";
   else if (vmAcoes[vmFoco] == VM_COMENT) meta = extras_comentarios_ep_tmdb() ? "TMDB · reviews da série" : "Comentários do Trakt";
   else if (vmAcoes[vmFoco] == VM_SINOPSE) meta = "Ler sinopse";
@@ -878,7 +883,16 @@ static void menuEvento(const SDL_Event *ev) {
     int modo = vmAcoes[vmFoco], v = modo == VM_DAQUI ? 0 : vmVisto;
     if (modo == VM_COMENT) { epcoment_entrar(); return; }
     if (modo == VM_NOTA) {
-      reacao_episodio_abrir(cat_item(vmIdx), vmT, vmE); vmAberto = 0; return;
+      // A obra e o episodio da ABERTURA (copia vinculada a vmId/vmTipo/vmT/vmE);
+      // copia que nao e mais a do menu = nada (cancela), nunca o slot relido.
+      if (!strcmp(vmCopia.imdb, vmId) && !strcmp(vmCopia.tipo, vmTipo) && vmT >= 0 && vmE > 0)
+        reacao_episodio_abrir(&vmCopia, vmT, vmE);
+      else {
+        printf("[episodios] nota: copia %s/%s nao e a do menu %s/%s T%dE%d; cancelada\n",
+               vmCopia.imdb, vmCopia.tipo, vmId, vmTipo, vmT, vmE);
+        fflush(stdout);
+      }
+      vmAberto = 0; return;
     }
     if (modo == VM_FONTES) { vmFontesPed = 1; vmAberto = 0; return; }
     if (modo == VM_SINOPSE) { sinopse_abrir(vmNome, vmSinopse); vmAberto = 0; return; }

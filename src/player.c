@@ -2023,12 +2023,25 @@ void player_rewatch_parcial_saida(const char *imdb, int t, int e, int pct, int d
 // player_do_inicio (Minha Noite passiva, cenas, partes, sala do Juntos) so abre
 // sem retomar — a sessao dela grava o ponto novo, mesmo abaixo do antigo.
 static int recomecoPedido;
-static struct { int ativo, t, e; double pos, dur; char imdb[64]; } recomeco;
+// `frac` = o ponto antigo como fracao (o que se compara); `pos`/`dur` = os
+// segundos do registro local, quando o ponto vem dele (0 no ponto so do
+// catalogo: o percentual dele nao vira segundos por duracao estimada).
+static struct { int ativo, t, e; double pos, dur, frac; char imdb[64]; } recomeco;
+// O PONTO QUE O RESUME OFERECERIA PELO CATALOGO (o mesmo criterio de
+// player_definir_episodio): o progresso do item, so do episodio dele (ou o
+// do TVDB igual), abaixo do concluido. 0 = nenhum.
+static int retomadaCatalogoPct(const CatItem *c, int t, int e) {
+  if (!c || canalSessao || c->progresso <= 0 || c->progresso >= ajustes_cw_concluido()) return 0;
+  if (strcmp(c->tipo, "series") || (t == c->temporada && e == c->episodio) ||
+      (c->tvdbEp > 0 && cat_episodio_tvdb && cat_episodio_tvdb(idxAtual(), c->imdb, t, e) == c->tvdbEp))
+    return c->progresso;
+  return 0;
+}
 static void recomecoArmar(void) {
   const CatItem *c = item();
   ProgRegistro r;
   char chave[48];
-  int serie;
+  int serie, pct;
   char id[sizeof recomeco.imdb];
   memset(&recomeco, 0, sizeof recomeco);
   if (!c || !c->imdb[0]) return;
@@ -2042,15 +2055,21 @@ static void recomecoArmar(void) {
     if (l > k && !strcmp(id + l - k, suf)) id[l - k] = 0;
   }
   prog_chave(chave, sizeof chave, id, serie ? epT : 0, serie ? epE : 0);
-  if (!prog_por_chave(chave, &r) || r.durSeg <= 1.0 || r.posSeg <= 0.0 || r.posSeg >= r.durSeg) {
+  if (prog_por_chave(chave, &r) && r.durSeg > 1.0 && r.posSeg > 0.0 && r.posSeg < r.durSeg) {
+    printf("[player] Start over: ponto antigo de %s guardado (%.0f de %.0f s)\n", chave, r.posSeg, r.durSeg);
+    recomeco.pos = r.posSeg; recomeco.dur = r.durSeg; recomeco.frac = r.posSeg / r.durSeg;
+  } else if ((pct = retomadaCatalogoPct(c, epT, epE)) > 0) {
+    // SO NO CATALOGO (conta/Trakt, sem registro local): o ponto e o percentual
+    // que o Resume ofereceria; a comparacao usa so a duracao real do video.
+    printf("[player] Start over: ponto antigo de %s pelo catalogo guardado (%d%%)\n", chave, pct);
+    recomeco.frac = pct / 100.0;
+  } else {
     printf("[player] Start over: %s sem ponto antigo (chave %s)\n", c->imdb, chave);
     fflush(stdout);
     return;
   }
-  printf("[player] Start over: ponto antigo de %s guardado (%.0f de %.0f s)\n", chave, r.posSeg, r.durSeg);
   fflush(stdout);
   recomeco.ativo = 1; recomeco.t = serie ? epT : 0; recomeco.e = serie ? epE : 0;
-  recomeco.pos = r.posSeg; recomeco.dur = r.durSeg;
   snprintf(recomeco.imdb, sizeof recomeco.imdb, "%s", id);
 }
 // 1 = esta posicao (desta sessao) NAO pode ser persistida: ainda esta antes do
@@ -2062,8 +2081,9 @@ static int recomecoSegura(double pos, double dur) {
   serie = !strcmp(c->tipo, "series");
   if ((serie ? epT : 0) != recomeco.t || (serie ? epE : 0) != recomeco.e) return 0;
   // Fracao contra fracao: a duracao do arquivo novo pode diferir da gravada.
-  if (dur > 1.0 && recomeco.dur > 1.0 && pos / dur > recomeco.pos / recomeco.dur) {
-    printf("[player] do inicio: passou do ponto antigo (%.0f%%), a posicao real vale\n", 100.0 * recomeco.pos / recomeco.dur);
+  // O ponto so do catalogo (sem segundos) so compara com a duracao REAL.
+  if (dur > 1.0 && (recomeco.dur > 1.0 || duracaoReal) && recomeco.frac > 0.0 && pos / dur > recomeco.frac) {
+    printf("[player] do inicio: passou do ponto antigo (%.0f%%), a posicao real vale\n", 100.0 * recomeco.frac);
     fflush(stdout);
     recomeco.ativo = 0;
     return 0;
@@ -2077,6 +2097,7 @@ int player_shot_recomeco(double *pos, double *dur) {
   return recomeco.ativo;
 }
 int player_shot_recomeco_segura(double pos, double dur) { return recomecoSegura(pos, dur); }
+double player_shot_recomeco_frac(void) { return recomeco.ativo ? recomeco.frac : -1.0; }
 // Capturas: a sessao aberta passa a ter TOCADO a fonte `url` ate `pos` de
 // `dur` (o que a reproducao real deixaria), para a SAIDA REAL
 // (player_encerrar -> fecharSessao) decidir o que grava.
@@ -2218,10 +2239,7 @@ void player_definir_episodio(int t, int e) {
   if (recomecoPedido && semRetomada && !sessaoRewatch) recomecoArmar();
   // !canalSessao: canal nao tem retomada, e se o indice ja foi remapeado o
   // "progresso" lido ali seria de outro titulo qualquer.
-  if (c && !canalSessao && !semRetomada && c->progresso > 0 && c->progresso < ajustes_cw_concluido() &&
-      (strcmp(c->tipo,"series") || (t==c->temporada && e==c->episodio) ||
-       (c->tvdbEp > 0 && cat_episodio_tvdb &&
-        cat_episodio_tvdb(idxAtual(), c->imdb, t, e) == c->tvdbEp))) retomarPct=c->progresso;
+  if (!semRetomada && retomadaCatalogoPct(c, t, e) > 0) retomarPct = c->progresso;
   if (sessaoRewatch && c && !semRetomada) {
     int rt=0,re=0,rp=0;
     retomarPct = rewatch_parcial_de(c->imdb,&rt,&re,&rp) && rt==t && re==e ? rp : 0;
@@ -4161,7 +4179,8 @@ static void fecharSessao(int manter, int trocaFonte) {
     // START OVER: antes do ponto antigo, nada sobrescreve o ponto (recomecoSegura).
     int segura = !assistiu && recomecoSegura(pos, durG);
     if (segura) {
-      printf("[player] do inicio: saiu em %.0f s, o ponto antigo (%.0f s) fica\n", (double)pos, recomeco.pos);
+      printf("[player] do inicio: saiu em %.0f s, o ponto antigo (%.0f s, %.0f%%) fica\n", (double)pos, recomeco.pos,
+             100.0 * recomeco.frac);
       fflush(stdout);
     }
     // Pelo indice CORRENTE do titulo, nao pelo guardado: depois de uma
