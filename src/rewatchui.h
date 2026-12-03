@@ -18,10 +18,10 @@ int rewatchui_tocar(char *id, size_t tam, int *t, int *e);
 // confere o alvo com _alvo antes de agir.
 enum { RWC_NADA = 0, RWC_RECOMECAR, RWC_RETOMAR };
 enum { RWC_BOTAO_RECOMECAR = 0, RWC_BOTAO_RETOMAR, RWC_BOTOES };
-// `alvo` e o id do titulo (imdb) do ponto salvo; `kicker` e `restante`
-// ("22m", vazio com duracao desconhecida) ja traduzidos; t/e do episodio do
-// ponto salvo (0/0 no filme).
-void rewatchui_confirmar_abrir(const char *alvo, const char *kicker, const char *restante, int t, int e);
+// `alvo` e o id do titulo (imdb) do ponto salvo; `kicker` ja traduzido;
+// `restMin` os minutos que faltam (0 = duracao desconhecida); t/e do episodio
+// do ponto salvo (0/0 no filme).
+void rewatchui_confirmar_abrir(const char *alvo, const char *kicker, int restMin, int t, int e);
 int  rewatchui_confirmar_aberta(void);
 void rewatchui_confirmar_fechar(void);
 int  rewatchui_confirmar_foco(void);

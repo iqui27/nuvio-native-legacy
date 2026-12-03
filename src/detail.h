@@ -27,6 +27,8 @@ void detail_fechar(void);
 // Fecha sem a mola de saida (o player saiu para a home: ilha_minimizar).
 void detail_fechar_seco(void);
 int  detail_relogio_oculto(void);  // 1 no carrossel de titulos (cartao com vizinhos), ainda sem esticar: a ilha do relogio some
+// 1 com um modal do hero [spec] aberto: a ilha do relogio fica sob o veu.
+int  detail_cobre_ilha(void);
 int  detail_pediu_social(void);   // sempre 0 desde #407 (CIMA no topo nao abre Salvos/Avisos; AZUL/CH+ abre)
 int  detail_pediu_menu(void);   // 1 uma vez: ESQUERDA na borda pediu o menu lateral (a pagina NAO fecha; Voltar e quem sai)
 int  detail_pediu_relogio(void);      // CIMA no hero pediu a ilha do relogio, uma vez
@@ -80,6 +82,12 @@ int  detail_pediu_marcar(void);       // botao "+"
 // the same requests the on-screen buttons and the "More" island make.
 enum { DETAIL_BARRA_FONTES, DETAIL_BARRA_TRAILER, DETAIL_BARRA_VISTO, DETAIL_BARRA_LISTA };
 void detail_acao_barra(int acao);
+#ifdef NV_SHOT_HOOKS
+// Capturas: o que tem o foco AGORA na pagina, como a pessoa o ve (rotulo ja
+// traduzido; "" quando nada e focavel: leitor, trailer em tela cheia, transicao).
+// Le o estado de producao; nao muda nada.
+void detail_shot_foco(char *dst, size_t n);
+#endif
 int  detail_fonte_servidor(void); // consumes requested provider; -1 ordinary Sources
 int  detail_pediu_fontes_ep(int *temporada, int *episodio);
 int  detail_pediu_fontes(void);       // OK segurado, ou o botao "..."

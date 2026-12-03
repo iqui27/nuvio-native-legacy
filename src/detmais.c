@@ -39,6 +39,11 @@ static float vis, visV, content, contentV, focoAnim[DMAIS_N];
 static GfxRect origem;
 static int temOrigem;
 static Uint32 tickAnt;
+#ifdef NV_SHOT_HOOKS
+// Capturas: a mola da superficie parada num ponto (F77sU, 50%); < 0 solta.
+static float shotMola = -1.0f;
+void detmais_shot_mola(float p) { shotMola = p; }
+#endif
 
 void detmais_abrir(const int disp[DMAIS_N]) {
   int i;
@@ -187,6 +192,10 @@ void detmais_desenhar(GfxRect anc, float a) {
   // Fade content only once the spring has settled; reverse that order on Back.
   content = det_mola(&contentV, content, aberto && vis > .96f ? 1 : 0, dt, DMAIS_MOLA_CONTEUDO);
   vis = det_mola(&visV, vis, aberto || content > .01f ? 1 : 0, dt, DMAIS_MOLA_SUPERFICIE);
+#ifdef NV_SHOT_HOOKS
+  // O conteudo so entra com a superficie assentada (> .96): parada antes, nada.
+  if (shotMola >= 0.0f) { vis = shotMola; visV = 0; if (vis <= .96f) content = contentV = 0; }
+#endif
   int finishing = !aberto && vis < .003f && temOrigem;
   if (finishing) { temOrigem = 0; vis = visV = 0; }
   for (i = 0; i < DMAIS_N; i++) {
@@ -199,13 +208,16 @@ void detmais_desenhar(GfxRect anc, float a) {
 }
 
 // A SUPERFICIE DA PRANCHA: sombra $flow00-shadow (0, DM_SOMBRA_DY, blur
-// DM_SOMBRA_BLUR) e o miolo $glass-modal, com o raio da ilha.
+// DM_SOMBRA_BLUR), o backdrop desfocado ($blur-surface: o vidro do app, que
+// le o quadro de tras desfocado; com "Vidro fosco" desligado ele sai chapado)
+// e o miolo $glass-modal por cima, com o raio da ilha.
 static void superficie(GfxRect r, float raio, float a) {
-  GfxRect s = { r.x - DM_SOMBRA_BLUR, r.y + DM_SOMBRA_DY - DM_SOMBRA_BLUR,
-                r.w + 2.0f * DM_SOMBRA_BLUR, r.h + 2.0f * DM_SOMBRA_BLUR };
   if (r.h <= 0.0f || r.w <= 0.0f) return;
-  gfx_rect(s, 0, GFX_SOMBRA, 1.0f, 2.0f * DM_SOMBRA_BLUR, 0, (raio + DM_SOMBRA_BLUR) / s.h,
-           GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW) * a);
+  gfx_sombra_caixa(r, raio, 0.0f, DM_SOMBRA_DY, DM_SOMBRA_BLUR, NV_C_FLOW00_SHADOW);
+  { int rim = gfx_vidro_sem_aro;
+    gfx_vidro_sem_aro = 1;
+    if (ajustes_vidro()) gfx_vidro_material(r, raio / r.h, 0.0f, a);
+    gfx_vidro_sem_aro = rim; }
   gfx_cor(r, raio / r.h, GFX_TOK_RGB(NV_C_GLASS_MODAL), GFX_TOK_A(NV_C_GLASS_MODAL) * a);
 }
 

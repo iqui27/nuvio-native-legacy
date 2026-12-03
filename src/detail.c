@@ -2230,6 +2230,12 @@ static int carDesenhaFundo(void) {
 
 int detail_aberto(void) { return aberto; }
 unsigned detail_ciclo(void) { return (aberto && !saindo) ? ciclo : 0u; }
+// Os modais do hero [spec] (reacao de hoje, confirmacao, ficha) poem o veu
+// sobre a pagina inteira: a ilha do relogio fica por baixo (ilha_coberta).
+int detail_cobre_ilha(void) {
+  return aberto && heroSpecAtivo() && (dethero_nota_aberta() || rewatchui_confirmar_aberta() ||
+                                       sinopse_ficha_aberta());
+}
 int detail_relogio_oculto(void) { return musicaui_visivel() || (aberto && carro && !carCheia && nivel == 0); }
 // [quadro] do main: a pagina rolando para o heroi (sobe) ou para as fileiras.
 const char *detail_transicao(void) {
@@ -3319,19 +3325,18 @@ static void heroSpecConfirmacao(void) {
   if (p == RWC_RECOMECAR) pedDoInicio = 1;
   else if (p == RWC_RETOMAR) { pedReproduzir = 1; pedReproduzirExterno = 0; }
 }
-// O que falta do ponto salvo ("22min"); vazio sem ponto salvo.
-static void heroSpecRestante(char *dst, size_t n) {
+// Os minutos que faltam do ponto salvo; 0 sem ponto salvo ou sem duracao.
+static int heroSpecRestanteMin(void) {
   const CatItem *ci = cat_item(idx);
   int min = 0;
-  dst[0] = 0;
-  if (!ci || ci->progresso <= 0 || ci->progresso >= 100) return;
+  if (!ci || ci->progresso <= 0 || ci->progresso >= 100) return 0;
   min = ci->restanteMin;
   if (min <= 0) {
     char ano[32], dur[64];
     partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
     min = (minutosDe(dur) * (100 - ci->progresso) + 99) / 100;
   }
-  if (min > 0) desc_duracao_min_curta(min, dst, n);
+  return min > 0 ? min : 0;
 }
 // "S2:E2 · The Afterhours" na serie (o nome so quando e o episodio do ponto
 // salvo); o titulo no filme.
@@ -3383,14 +3388,13 @@ static void executarMais(int dm) {
   } else if (dm == DMAIS_INICIO) {
     // HERO [spec] (vcR3S): com ponto salvo, pergunta antes de recomecar — o
     // ponto existe mesmo sem duracao conhecida (a frase muda, a pergunta nao).
-    char resta[32], kick[200];
+    char kick[200];
     int t = 0, e = 0;
     const CatItem *ci = cat_item(idx);
     if (heroSpecAtivo() && heroSpecPontoSalvo()) {
-      heroSpecRestante(resta, sizeof resta);
       heroSpecEpisodio(&t, &e);
       heroSpecKicker(kick, sizeof kick);
-      rewatchui_confirmar_abrir(ci->imdb, kick, resta, t, e);
+      rewatchui_confirmar_abrir(ci->imdb, kick, heroSpecRestanteMin(), t, e);
     } else pedDoInicio = 1;
   } else if (dm == DMAIS_LEMBRAR) {
     const CatItem *ci = cat_item(idx);
@@ -3470,14 +3474,18 @@ static void executarMais(int dm) {
 // A IDENTIDADE DA ACAO EM FOCO, nao o indice: o trailer pode chegar depois da
 // abertura e entra ANTES de Rate e More na linha. Quem estava em Rate continua
 // em Rate (o indice anda junto), e o OK resolve a acao do quadro atual.
-static int heroSpecFocoAcao = -1;
+// So corrige quando a LINHA mudou debaixo do mesmo indice (o quadro anterior
+// deixou `botao` ali com outra acao); o indice que a pessoa moveu vale como esta.
+static int heroSpecFocoAcao = -1, heroSpecFocoBotao = -1;
 static void heroSpecManterFoco(void) {
   int b, n;
-  if (!heroSpecAtivo() || nivel != 0) { heroSpecFocoAcao = -1; return; }
+  if (!heroSpecAtivo() || nivel != 0) { heroSpecFocoAcao = heroSpecFocoBotao = -1; return; }
   n = nBotoes();
-  if (heroSpecFocoAcao >= 0 && (botao >= n || acaoEm(botao) != heroSpecFocoAcao))
+  if (heroSpecFocoAcao >= 0 && botao == heroSpecFocoBotao &&
+      (botao >= n || acaoEm(botao) != heroSpecFocoAcao))
     for (b = 0; b < n; b++) if (acaoEm(b) == heroSpecFocoAcao) { botao = b; break; }
   if (botao >= n) botao = n > 0 ? n - 1 : 0;
+  heroSpecFocoBotao = botao;
   heroSpecFocoAcao = n > 0 ? acaoEm(botao) : -1;
 }
 // O OK curto numa acao do hero [spec] que nao e o primario.
@@ -3512,6 +3520,39 @@ static void heroSpecFecharOverlays(void) {
   rewatchui_confirmar_fechar();
   (void)rewatchui_confirmar_pedido();
 }
+
+#ifdef NV_SHOT_HOOKS
+void detail_shot_foco(char *dst, size_t n) {
+  static const char *const reacao[] = { "Amei", "Curti", "Não é para mim", "Lembrete" };
+  dst[0] = 0;
+  if (!aberto || trailer_cheia() || sinopse_aberta()) return;
+  if (dethero_nota_aberta()) { snprintf(dst, n, "%s", i18n(reacao[dethero_nota_foco()])); return; }
+  if (rewatchui_confirmar_aberta()) {
+    snprintf(dst, n, "%s", i18n(rewatchui_confirmar_foco() == RWC_BOTAO_RECOMECAR ? "Recomeçar" : "Retomar"));
+    return;
+  }
+  if (detmais_aberto()) {
+    // So com a ilha assentada ha linha focavel; durante a mola, nada.
+    if (detmais_visivel() > .96f) snprintf(dst, n, "%s", i18n(detmais_rotulo(detmais_acao(detmais_foco()))));
+    return;
+  }
+  if (ilha_relogio_focado()) { snprintf(dst, n, "ilha do relógio"); return; }
+  if (nivel != 0 || !heroSpecAtivo()) return;
+  switch (acaoEm(botao)) {
+    case ACAO_PRIMARIO: {
+      int t, e, de = 0;
+      if (heroSpecEpisodio(&t, &e)) { episodioAlvo(&t, &e, &de);
+        snprintf(dst, n, i18n("%s T%d:E%d"), i18n(de == 2 ? "Continuar" : "Assistir"), t, e); }
+      else snprintf(dst, n, "%s", i18n("Assistir"));
+      break; }
+    case ACAO_LISTA:     snprintf(dst, n, "%s", i18n("Salvar")); break;
+    case ACAO_ASSISTIDO: snprintf(dst, n, "%s", i18n("Marcar como assistido")); break;
+    case ACAO_TRAILER:   snprintf(dst, n, "%s", i18n("Trailer")); break;
+    case ACAO_NOTA:      snprintf(dst, n, "%s", i18n("Avaliar")); break;
+    case ACAO_MAIS:      snprintf(dst, n, "%s", i18n("Mais opções")); break;
+  }
+}
+#endif
 
 void detail_acao_barra(int acao) {
   if (!detail_aberto()) return;
@@ -6070,13 +6111,16 @@ static void heroSpec(float a, float desloc) {
   d.etiqueta[DET_HERO_TRAILER] = etqTr;
   d.etiqueta[DET_HERO_NOTA] = i18n(ehSerie() ? "Avaliar o episódio de hoje" : "Avaliar");
   d.etiqueta[DET_HERO_MAIS] = i18n("Mais opções");
-  // Progresso: "S2:E2 · The Afterhours · 22min left" e o trilho.
-  heroSpecRestante(resta, sizeof resta);
+  // Progresso: "S2:E2 · The Afterhours · 22m left" e o trilho.
+  { int rm = heroSpecRestanteMin();
+    resta[0] = 0;
+    if (rm > 0 && rm < 60) snprintf(resta, sizeof resta, i18n("faltam %dmin"), rm);
+    else if (rm >= 60) snprintf(resta, sizeof resta, i18n("faltam %dh%02d"), rm / 60, rm % 60); }
   prog[0] = 0;
   d.progressoPct = -1.0f;
   if (resta[0] && ci) {
     heroSpecKicker(kick, sizeof kick);
-    snprintf(falta, sizeof falta, i18n("faltam %s"), resta);
+    snprintf(falta, sizeof falta, "%s", resta);
     snprintf(prog, sizeof prog, "%s%s%s", kick, kick[0] ? " · " : "", falta);
     d.progressoPct = (float)ci->progresso / 100.0f;
   }

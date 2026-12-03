@@ -3,7 +3,7 @@
 # cabecalho de tests/fluxo02_lote1.c. Sem rede e sem conta; usa o build do app
 # inteiro de tests/farol_shot.sh (sem SDL no host, no Docker nuvio-build:2.1).
 #   bash tests/fluxo02_lote1.sh
-set -eu
+set -eu -o pipefail
 cd "$(dirname "$0")/.."
 log="$(mktemp "${TMPDIR:-/tmp}/nuvio-fluxo02-lote1.XXXXXX")"
 trap 'rm -f "$log"' EXIT

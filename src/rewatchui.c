@@ -185,13 +185,17 @@ int rewatchui_tocar(char *id,size_t tam,int *t,int *e) {
 #define RWC_LEAD  1.4f
 #define RWC_BOTAO_H 64.0f
 #define RWC_TEXTO_LINHAS 3
-static int rwcAberta, rwcFoco, rwcArmado, rwcPedido, rwcT, rwcE;
+static int rwcAberta, rwcFoco, rwcArmado, rwcPedido, rwcT, rwcE, rwcMin;
 static char rwcKicker[96], rwcRestante[32], rwcAlvo[64];
 
-void rewatchui_confirmar_abrir(const char *alvo, const char *kicker, const char *restante, int t, int e) {
+void rewatchui_confirmar_abrir(const char *alvo, const char *kicker, int restMin, int t, int e) {
   snprintf(rwcAlvo, sizeof rwcAlvo, "%s", alvo ? alvo : "");
   snprintf(rwcKicker, sizeof rwcKicker, "%s", kicker ? kicker : "");
-  snprintf(rwcRestante, sizeof rwcRestante, "%s", restante ? restante : "");
+  // Menos de uma hora: as frases com %dmin (en "22m"); uma hora ou mais: a
+  // duracao curta de sempre ("1h05") nas frases com %s.
+  rwcMin = restMin > 0 ? restMin : 0;
+  rwcRestante[0] = 0;
+  if (rwcMin >= 60) desc_duracao_min_curta(rwcMin, rwcRestante, sizeof rwcRestante);
   rwcT = t; rwcE = e;
   rwcAberta = 1; rwcFoco = RWC_BOTAO_RECOMECAR; rwcArmado = 0; rwcPedido = RWC_NADA;
 }
@@ -238,21 +242,30 @@ void rewatchui_confirmar_desenhar(float a) {
   // Serie ou filme (sem T:E), com ou sem o tempo que falta (duracao
   // desconhecida): cada caso tem a sua frase, nada de "S0:E0".
   if (rwcT > 0 && rwcE > 0) {
-    if (rwcRestante[0])
+    if (rwcMin > 0 && rwcMin < 60)
+      snprintf(texto, sizeof texto,
+               i18n("Faltam %dmin. Recomeçar mantém T%d:E%d em Continuar assistindo até você passar do ponto antigo."),
+               rwcMin, rwcT, rwcE);
+    else if (rwcRestante[0])
       snprintf(texto, sizeof texto,
                i18n("Faltam %s. Recomeçar mantém T%d:E%d em Continuar assistindo até você passar do ponto antigo."),
                rwcRestante, rwcT, rwcE);
     else
       snprintf(texto, sizeof texto,
                i18n("Recomeçar mantém T%d:E%d em Continuar assistindo até você passar do ponto antigo."), rwcT, rwcE);
-  } else if (rwcRestante[0])
+  } else if (rwcMin > 0 && rwcMin < 60)
+    snprintf(texto, sizeof texto,
+             i18n("Faltam %dmin. Recomeçar mantém este filme em Continuar assistindo até você passar do ponto antigo."),
+             rwcMin);
+  else if (rwcRestante[0])
     snprintf(texto, sizeof texto,
              i18n("Faltam %s. Recomeçar mantém este filme em Continuar assistindo até você passar do ponto antigo."),
              rwcRestante);
   else
     snprintf(texto, sizeof texto, "%s",
              i18n("Recomeçar mantém este filme em Continuar assistindo até você passar do ponto antigo."));
-  if (rwcRestante[0]) snprintf(retomar, sizeof retomar, i18n("Retomar · faltam %s"), rwcRestante);
+  if (rwcMin > 0 && rwcMin < 60) snprintf(retomar, sizeof retomar, i18n("Retomar · faltam %dmin"), rwcMin);
+  else if (rwcRestante[0]) snprintf(retomar, sizeof retomar, i18n("Retomar · faltam %s"), rwcRestante);
   else snprintf(retomar, sizeof retomar, "%s", i18n("Retomar"));
   rot[RWC_BOTAO_RECOMECAR] = i18n("Recomeçar");
   rot[RWC_BOTAO_RETOMAR] = retomar;

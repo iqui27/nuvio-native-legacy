@@ -129,7 +129,7 @@ static void reacaoHoje(void) {
 
 static void recomecar(void) {
   printf("confirmacao Start over (vcR3S)\n");
-  rewatchui_confirmar_abrir("tt9900001", "S2:E2 \xc2\xb7 The Afterhours", "22min", 2, 2);
+  rewatchui_confirmar_abrir("tt9900001", "S2:E2 \xc2\xb7 The Afterhours", 22, 2, 2);
   CONF(rewatchui_confirmar_aberta() && rewatchui_confirmar_foco() == RWC_BOTAO_RECOMECAR, "foco em Start over");
   conf(SDL_KEYDOWN, SDLK_LEFT);
   CONF(rewatchui_confirmar_foco() == RWC_BOTAO_RECOMECAR, "ESQ em Start over fica (sem wrap)");
@@ -140,10 +140,10 @@ static void recomecar(void) {
   conf(SDL_KEYDOWN, SDLK_RETURN); conf(SDL_KEYUP, SDLK_RETURN);
   CONF(!rewatchui_confirmar_aberta() && rewatchui_confirmar_pedido() == RWC_RETOMAR, "OK em Resume retoma");
   CONF(rewatchui_confirmar_pedido() == RWC_NADA, "a escolha sai uma vez so");
-  rewatchui_confirmar_abrir("tt9900001", "S2:E2", "22min", 2, 2);
+  rewatchui_confirmar_abrir("tt9900001", "S2:E2", 22, 2, 2);
   conf(SDL_KEYDOWN, SDLK_RETURN); conf(SDL_KEYUP, SDLK_RETURN);
   CONF(rewatchui_confirmar_pedido() == RWC_RECOMECAR, "OK em Start over recomeca");
-  rewatchui_confirmar_abrir("tt9900001", "S2:E2", "22min", 2, 2);
+  rewatchui_confirmar_abrir("tt9900001", "S2:E2", 22, 2, 2);
   conf(SDL_KEYDOWN, SDLK_ESCAPE);
   CONF(!rewatchui_confirmar_aberta() && rewatchui_confirmar_pedido() == RWC_NADA, "Voltar cancela");
 }

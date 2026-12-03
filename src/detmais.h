@@ -70,6 +70,10 @@ void detmais_definir_fontes(const char *rotulo);
 const char *detmais_rotulo(int acao);
 const char *detmais_icone(int acao);
 
+#ifdef NV_SHOT_HOOKS
+// Capturas: para a mola da superficie em `p` (0..1) enquanto aberta; < 0 solta.
+void detmais_shot_mola(float p);
+#endif
 // Retangulo final da ilha para a ancora (teste e desenho usam a mesma conta).
 GfxRect detmais_caixa(GfxRect ancora);
 

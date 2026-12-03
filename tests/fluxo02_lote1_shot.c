@@ -1,24 +1,51 @@
-// CAPTURAS DO FLUXO 02 · LOTE 1 (hero [spec] + More + overlays), no padrao de
-// tests/fluxo00_lote1_shot.c: o app inteiro (src/*.c menos main.c) com
-// AJUSTES_TESTE, e cada estado desenhado pelas FUNCOES DE PRODUCAO
-// (dethero_*, detmais_pintar, sinopse_desenhar, rewatchui_confirmar_desenhar,
-// dethero_trailer_moldura, ilha_desenhar), em ingles e 1920x1080, num FBO.
+// CAPTURAS DO FLUXO 02 · LOTE 1 (hero [spec] + More + overlays) PELA PAGINA DE
+// PRODUCAO. O app inteiro (src/*.c menos main.c, build de tests/farol_shot.sh
+// com -DNV_SHOT_HOOKS) desenha cada estado: a pagina do titulo abre por
+// detail_abrir, anda por detail_evento (teclas KEYDOWN/KEYUP de verdade) e
+// desenha por detail_atualizar/detail_desenhar, em ingles e 1920x1080, num FBO.
+// Este arquivo faz so o papel do roteador de app.c (a ilha do relogio por
+// cima da pagina, o pedido de foco do relogio) e o da fixture.
 //
-// FIXTURE DETERMINISTICA: a arte e o wordmark do pacote do lote
-// (FLUXO02_LOTE1_ASSETS), o relogio parado em 21:33 UTC (time() interposto
-// abaixo) e os textos do titulo de exemplo (MobLand S2:E2). Os rotulos da
-// interface passam por i18n() com as MESMAS chaves que detail.c usa ao montar
-// o DetHeroDados; so o que vem do provedor (sinopse, nomes) entra literal.
-// Nunca le a referencia: a saida e so o que a producao desenhou.
+// FIXTURE DETERMINISTICA (sem rede: o shell roda o Docker com --network none):
+//   - catalogo: MobLand S2:E2 em andamento (50%, 22 min, "The Afterhours"),
+//     arte e wordmark do pacote do lote como arquivos locais; um segundo item
+//     igual sem logo (H-08). Id fora do IMDb ("nvteste-..."), para nenhum fio
+//     de extras sair;
+//   - extras: 2 temporadas, 17 episodios exibidos e 7 trailers publicados por
+//     extras_shot_titulo (o que o fio publicaria);
+//   - perfil sintetico: Trakt vinculado com credencial falsa (a linha "Add to a
+//     list" pede Trakt) e servidor social configurado ("Recommend to a friend");
+//   - escala de texto 100% (a da prancha; a de fabrica e 85%);
+//   - relogio parado em 21:33 UTC (time() interposto); o destaque e o de
+//     fabrica, o $accent da prancha (ajustes_acento_entrada): a pessoa nao
+//     escolheu outro.
+// PRE-CONDICOES EXPLICITAS (o que ainda nao sai so de entrada de producao):
+//   - F77sU (50%): a mola da superficie do More parada em 0,5
+//     (detmais_shot_mola) depois de o OK de producao abrir a ilha;
+//   - ZnzeM: o trailer abre por trailer_abrir com fonte falsa (sem rede nao ha
+//     fonte de trailer) e o video simulado em 0:48 de 2:24; OK/OK de producao
+//     mostram a moldura. O plano de video fica ATRAS do GL: a captura compoe a
+//     arte por baixo do furo (alfa), como a TV;
+//   - a ficha (NjJ50) mostra a sinopse longa do provedor; o hero mostra a
+//     curta: o item do catalogo troca a sinopse entre os dois grupos.
+// O FOCO MEDIDO: detail_shot_foco le o estado de producao depois de cada
+// passo; o shell compara com o expectedFocus do CAPTURE-MAP. Os retornos
+// (Voltar de cada overlay devolve o foco a acao de origem) entram como
+// conferencias aqui.
 //
 //   bash tests/fluxo02_lote1_shot.sh [pasta]
-#include "dethero.h"
+#include "detail.h"
 #include "detmais.h"
-#include "detrotulo.h"
-#include "sinopse.h"
+#include "dethero.h"
 #include "rewatchui.h"
+#include "sinopse.h"
+#include "trailer.h"
+#include "video.h"
+#include "catalogo.h"
+#include "extras.h"
+#include "home.h"
 #include "ilha.h"
-#include "descoberta.h"
+#include "trakt.h"
 #include "logoapp.h"
 #include "ajustes.h"
 #include "idioma.h"
@@ -43,140 +70,165 @@ time_t time(time_t *t) {
   return RELOGIO_FIXO;
 }
 
+#define ID_COM_LOGO "nvteste-mobland"
+#define ID_SEM_LOGO "nvteste-mobland-semlogo"
 #define SINOPSE_CURTA "Harry Da Souza, the fixer London\xe2\x80\x99s crime families can\xe2\x80\x99t do without, " \
   "is pulled between the Harrigans and the Stevensons."
 #define SINOPSE_LONGA SINOPSE_CURTA " When a botched job leaves a Stevenson heir missing, Harry has days " \
   "to bury the fallout before the two families go to war. Season 2 follows the truce Conrad Harrigan " \
   "forced at the end of season 1, and the people who want it broken."
-#define ELENCO "Tom Hardy, Pierce Brosnan, Paddy Considine, Lara Pulver, Anson Boon"
+static const char *const ELENCO[] = { "Tom Hardy", "Pierce Brosnan", "Paddy Considine", "Lara Pulver", "Anson Boon" };
+static const char *const TRAILERS[] = { "Official Series Trailer", "Teaser", "Season 2 Trailer", "Clip",
+                                        "Featurette", "Behind the Scenes", "Recap" };
+static const int TEMPS[] = { 1, 2 };
 
-static GLuint fbo, fboTex, arteTex, logoTex;
-static float arteAsp = 16.0f / 9.0f, logoAsp = 1.0f;
-static Uint32 relogio = 1000;
+static GLuint fbo, fboTex;
 static int falhas;
 static const char *pasta;
+static char dirAssets[1024], arteArq[1200], logoArq[1200];
+static SDL_Surface *arteVideo;   // o "plano de video" do trailer (ZnzeM)
+static CatItem itens[2];
 
 #define CONF(c, o) do { if (c) printf("  ok: %s\n", o); else { printf("  FALHA: %s\n", o); falhas++; } } while (0)
 
-// Os textos da fixture, montados com as chaves de detail.c (heroSpec).
-static char tMeta[256], tPrim[96], tEtqAss[96], tProg[256], tKick[128], tResta[32], tFontes[64];
-
-static void montarTextos(void) {
-  char ep[48], q[48], falta[64];
-  const char *p;
-  snprintf(q, sizeof q, i18n("%d temporadas"), 2);
-  snprintf(tMeta, sizeof tMeta, "Crime \xc2\xb7 Drama \xc2\xb7 2025\xe2\x80\x93" "2026 \xc2\xb7 %s", q);
-  snprintf(tPrim, sizeof tPrim, i18n("%s T%d:E%d"), i18n("Continuar"), 2, 2);
-  snprintf(tEtqAss, sizeof tEtqAss, i18n("Marcar T%d:E%d como assistido"), 2, 2);
-  // heroSpecEpRotulo: "%s T%d:E%d" com o prefixo vazio.
-  snprintf(q, sizeof q, i18n("%s T%d:E%d"), "", 2, 2);
-  for (p = q; *p == ' '; p++) {}
-  snprintf(ep, sizeof ep, "%s", p);
-  snprintf(tKick, sizeof tKick, "%s \xc2\xb7 %s", ep, "The Afterhours");
-  desc_duracao_min_curta(22, tResta, sizeof tResta);
-  snprintf(falta, sizeof falta, i18n("faltam %s"), tResta);
-  snprintf(tProg, sizeof tProg, "%s \xc2\xb7 %s", tKick, falta);
-  snprintf(tFontes, sizeof tFontes, i18n("Fontes de T%d:E%d"), 2, 2);
-}
-
-// O hero da fixture. `foco` = DET_HERO_* em foco (-1 = nenhum: relogio ou overlay).
-static DetHeroDados hero(int foco, int comLogo) {
-  DetHeroDados d;
+static void item(CatItem *c, const char *id, int comLogo, const char *sinopse) {
   int i;
-  memset(&d, 0, sizeof d);
-  if (comLogo) { d.logo = logoTex; d.logoAspecto = logoAsp; d.logoMarca = 0; }
-  d.titulo = "MobLand";
-  d.meta = tMeta;
-  d.imdb = "8.3";
-  d.primario = tPrim;
-  for (i = 0; i < DET_HERO_N; i++) d.tem[i] = 1;
-  d.etiqueta[DET_HERO_SALVAR] = i18n("Salvar na biblioteca");
-  d.etiqueta[DET_HERO_ASSISTIDO] = tEtqAss;
-  d.etiqueta[DET_HERO_TRAILER] = "Official Series Trailer";
-  d.etiqueta[DET_HERO_NOTA] = i18n("Avaliar o episódio de hoje");
-  d.etiqueta[DET_HERO_MAIS] = i18n("Mais opções");
-  d.progresso = tProg;
-  d.progressoPct = 0.5f;
-  d.sinopse = SINOPSE_CURTA;
-  if (foco >= 0) d.foco[foco] = 1.0f;
-  d.focoEtiqueta = foco;
-  return d;
+  memset(c, 0, sizeof *c);
+  snprintf(c->imdb, sizeof c->imdb, "%s", id);
+  snprintf(c->tipo, sizeof c->tipo, "series");
+  snprintf(c->titulo, sizeof c->titulo, "MobLand");
+  snprintf(c->genero, sizeof c->genero, "S\xc3\xa9rie \xc2\xb7 Crime \xc2\xb7 Drama");
+  snprintf(c->meta, sizeof c->meta, "2025\xe2\x80\x93" "2026");
+  snprintf(c->sinopse, sizeof c->sinopse, "%s", sinopse);
+  snprintf(c->direcao, sizeof c->direcao, "Ronan Bennett");
+  for (i = 0; i < 5; i++) snprintf(c->elenco[i].nome, sizeof c->elenco[i].nome, "%s", ELENCO[i]);
+  c->nElenco = 5;
+  c->nota = 83;
+  c->progresso = 50; c->temporada = 2; c->episodio = 2; c->restanteMin = 22;
+  snprintf(c->nomeEpisodio, sizeof c->nomeEpisodio, "The Afterhours");
+  c->temporadas[0] = 1; c->temporadas[1] = 2; c->nTemporadas = 2;
+  snprintf(c->backdrop, sizeof c->backdrop, "%s", arteArq);
+  snprintf(c->backdropCatalogo, sizeof c->backdropCatalogo, "%s", arteArq);
+  snprintf(c->poster, sizeof c->poster, "%s", arteArq);
+  if (comLogo) snprintf(c->logo, sizeof c->logo, "%s", logoArq);
+}
+static void catalogo(const char *sinopse) {
+  item(&itens[0], ID_COM_LOGO, 1, sinopse);
+  item(&itens[1], ID_SEM_LOGO, 0, sinopse);
+  cat_definir_tudo(itens, 2, NULL, 0);
+}
+static void extras(void) {
+  const CatItem *c = cat_item(detail_indice());
+  extras_shot_titulo(c ? c->imdb : "", TEMPS, 2, TRAILERS, 7, 6, 17);
 }
 
-enum { CAMADA_NADA = 0, CAMADA_MAIS, CAMADA_MAIS_50, CAMADA_FICHA, CAMADA_NOTA, CAMADA_CONFIRMA,
-       CAMADA_TRAILER };
-typedef struct {
-  int foco, comLogo, relogioFoco, camada;
-} Estado;
-static Estado est;
-
-static void desenharEstado(void) {
-  DetHeroDados d = hero(est.foco, est.comLogo);
-  DetHeroSaida s;
-  if (est.camada == CAMADA_TRAILER) {
-    DetHeroTrailer t;
-    memset(&t, 0, sizeof t);
-    t.serie = "MobLand"; t.nome = "Official Series Trailer";
-    t.k = 1; t.n = 7; t.pos = 48.0; t.dur = 144.0;
-    dethero_fundo(arteTex, arteAsp, 1.0f);
-    dethero_trailer_moldura(&t, 1.0f);
-    return;
-  }
-  d.maisOculto = est.camada == CAMADA_MAIS || est.camada == CAMADA_MAIS_50;
-  dethero_fundo(arteTex, arteAsp, 1.0f);
-  dethero_veus(1.0f);
-  ilha_relogio_focar(est.relogioFoco);
-  ilha_relogio_visivel(1);
-  ilha_posicionar(1);
-  ilha_desenhar(relogio);
-  dethero_desenhar(&d, 1.0f, &s);
-  switch (est.camada) {
-    case CAMADA_MAIS:    detmais_pintar(s.botao[DET_HERO_MAIS], 1.0f, 1.0f, 1.0f); break;
-    case CAMADA_MAIS_50: detmais_pintar(s.botao[DET_HERO_MAIS], 1.0f, 0.5f, 0.0f); break;
-    case CAMADA_FICHA:   sinopse_desenhar(); break;
-    case CAMADA_NOTA: {
-      DetHeroNota n;
-      if (!dethero_nota_aberta()) dethero_nota_abrir("tt0000000:2:2", "tt0000000", s.botao[DET_HERO_NOTA]);
-      n.kicker = tKick;
-      n.pergunta = i18n("Como foi o episódio de hoje?");
-      n.sinoLigado = 0;
-      dethero_nota_desenhar(&n, 1.0f);
-      break;
-    }
-    case CAMADA_CONFIRMA: rewatchui_confirmar_desenhar(1.0f); break;
-  }
-}
-
+// ---- o laco de quadro (a ordem de main.c/app.c) -----------------------------
+static Uint32 agora(void) { return SDL_GetTicks(); }
 static void quadro(void) {
-  relogio += 16;
+  Uint32 t = agora();
   SDL_PumpEvents();
+  tex_bombear(12);
+  detail_atualizar(1.0f / 60.0f, t);
   txt_novo_quadro();
   tex_novo_quadro();
-  tex_bombear(12);
   gfx_novo_quadro();
-  ponteiro_quadro(relogio);
+  ponteiro_quadro(t);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
   glViewport(0, 0, 1920, 1080);
-  glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+  glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
   glClear(GL_COLOR_BUFFER_BIT);
-  desenharEstado();
+  detail_desenhar(t);
+  // app.c: a ilha por cima da pagina (relogioCabe + ilha_coberta).
+  ilha_relogio_visivel(!detail_relogio_oculto() && !trailer_cheia());
+  ilha_posicionar(detail_tem_servidores() ? 2 : 1);
+  ilha_coberta(detail_cobre_ilha());
+  ilha_desenhar(t);
 }
-static void quadros(int n) { while (n-- > 0) { quadro(); SDL_Delay(4); } }
+static void quadros(int n) { while (n-- > 0) { quadro(); SDL_Delay(8); } }
 
-static void salvar(const char *estado, const char *foco) {
+static int irPara(const char *rot);
+static void confFoco(const char *esperado, const char *o);
+// O trailer chega DEPOIS da abertura (P2): com o foco em Rate, o trailer entra
+// na linha antes dele e o foco medido tem de continuar em Rate.
+static void trailerAtrasado(void) {
+  static const char *const nenhum[1] = { "" };
+  CONF(irPara("Rate"), "foco no Rate antes do trailer chegar");
+  extras_shot_titulo(cat_item(detail_indice())->imdb, TEMPS, 2, nenhum, 0, 6, 17);
+  quadros(6);
+  confFoco("Rate", "sem trailer na linha, o foco segue em Rate");
+  extras();
+  quadros(6);
+  confFoco("Rate", "o trailer chegou e entrou antes de Rate: o foco segue em Rate");
+}
+// Uma tecla de verdade: KEYDOWN e KEYUP pela pagina, e o que o roteador de
+// app.c faz com o pedido de foco do relogio (relogioFocoPedir) e o Baixo nele.
+static void tecla(SDL_Keycode k) {
+  SDL_Event e;
+  memset(&e, 0, sizeof e);
+  if (ilha_relogio_focado() && k == SDLK_DOWN) { ilha_relogio_focar(0); quadros(2); return; }
+  e.type = SDL_KEYDOWN; e.key.keysym.sym = k; e.key.timestamp = agora();
+  detail_evento(&e);
+  if (detail_pediu_relogio()) ilha_relogio_focar(1);
+  quadros(1);
+  e.type = SDL_KEYUP; e.key.timestamp = agora();
+  detail_evento(&e);
+  quadros(6);
+}
+static void foco(char *dst, size_t n) { detail_shot_foco(dst, n); }
+static void confFoco(const char *esperado, const char *o) {
+  char f[160], m[320];
+  foco(f, sizeof f);
+  snprintf(m, sizeof m, "%s (foco medido \"%s\")", o, f);
+  CONF(!strcmp(f, esperado), m);
+}
+// Leva o foco da linha do hero ate a acao cujo rotulo medido e `rot`.
+static int irPara(const char *rot) {
+  char f[160];
+  int i;
+  for (i = 0; i < 8; i++) { foco(f, sizeof f); if (!strcmp(f, rot)) return 1; tecla(SDLK_LEFT); }
+  for (i = 0; i < 8; i++) { foco(f, sizeof f); if (!strcmp(f, rot)) return 1; tecla(SDLK_RIGHT); }
+  return 0;
+}
+// No More aberto, desce ate a linha DMAIS_* `acao`.
+static int maisAte(int acao) {
+  int i;
+  for (i = 0; i < DMAIS_N && detmais_aberto(); i++) {
+    if (detmais_acao(detmais_foco()) == acao) return 1;
+    tecla(SDLK_DOWN);
+  }
+  return detmais_aberto() && detmais_acao(detmais_foco()) == acao;
+}
+
+// ---- captura ------------------------------------------------------------------
+static void salvar(const char *estado, int videoAtras) {
   unsigned char *pix = malloc(1920 * 1080 * 4);
-  char nome[900];
+  char nome[1200], f[160];
   SDL_Surface *s;
-  int y;
+  int x, y;
   assert(pix);
-  quadros(45);
-  printf("estado=%s locale=%s foco=\"%s\"\n", estado, ajustes_idioma() == 1 ? "en" : "?", foco);
+  // 7 publicados, a producao guarda ate EX_TRAILER_MAX (6): o kicker diz "1 of 6".
+  if (extras_n_trailers() != EX_TRAILER_MAX) { printf("  aviso: extras republicados; fixture de novo\n"); extras(); quadros(4); }
+  quadros(50);
+  foco(f, sizeof f);
+  printf("estado=%s locale=%s foco=\"%s\"\n", estado, ajustes_idioma() == 1 ? "en" : "?", f);
   CONF(ajustes_idioma() == 1 && !strcmp(i18n("Sair"), "Exit"), "locale en");
   glReadPixels(0, 0, 1920, 1080, GL_RGBA, GL_UNSIGNED_BYTE, pix);
   s = SDL_CreateRGBSurfaceWithFormat(0, 1920, 1080, 32, SDL_PIXELFORMAT_RGBA32);
   assert(s);
-  for (y = 0; y < 1080; y++)
-    memcpy((char *)s->pixels + y * s->pitch, pix + (1079 - y) * 1920 * 4, 1920 * 4);
+  for (y = 0; y < 1080; y++) {
+    unsigned char *d = (unsigned char *)s->pixels + y * s->pitch, *o = pix + (1079 - y) * 1920 * 4;
+    const unsigned char *v = videoAtras ? (const unsigned char *)arteVideo->pixels + y * arteVideo->pitch : NULL;
+    for (x = 0; x < 1920; x++, d += 4, o += 4) {
+      // O GL sai pre-multiplicado sobre o claro (0,0,0,0): o video atras entra
+      // pelo que falta de alfa. Sem video, o fundo e preto.
+      int k;
+      for (k = 0; k < 3; k++) {
+        int c = o[k] + (v ? (v[x * 4 + k] * (255 - o[3]) + 127) / 255 : 0);
+        d[k] = (unsigned char)(c > 255 ? 255 : c);
+      }
+      d[3] = 255;
+    }
+  }
   snprintf(nome, sizeof nome, "%s/after-%s.png", pasta, estado);
   assert(IMG_SavePNG(s, nome) == 0);
   SDL_FreeSurface(s);
@@ -184,111 +236,128 @@ static void salvar(const char *estado, const char *foco) {
   printf("captura: %s\n", nome);
 }
 
-static Estado estado(int foco, int camada) {
-  Estado e;
-  e.foco = foco; e.comLogo = 1; e.relogioFoco = 0; e.camada = camada;
-  return e;
+static void abrir(int indice) {
+  HomeItem hi;
+  int i;
+  memset(&hi, 0, sizeof hi);
+  hi.indice = indice;
+  detail_abrir(&hi);
+  extras();
+  for (i = 0; i < 400 && !detail_assentado(); i++) quadros(1);
+  quadros(30);
+  CONF(detail_assentado(), "pagina aberta e assentada");
 }
 
 static void heroEstados(void) {
-  est = estado(DET_HERO_CONTINUAR, CAMADA_NADA);
-  salvar("hero-repouso", "Continue S2:E2");
-  CONF(!strcmp(tPrim, "Continue S2:E2"), "primario Continue S2:E2");
-  est = estado(DET_HERO_SALVAR, CAMADA_NADA);
-  salvar("hero-foco-save", "Save");
-  est = estado(DET_HERO_ASSISTIDO, CAMADA_NADA);
-  salvar("hero-foco-mark-watched", "Mark as watched");
-  CONF(!strcmp(tEtqAss, "Mark S2:E2 as watched"), "etiqueta Mark S2:E2 as watched");
-  est = estado(DET_HERO_TRAILER, CAMADA_NADA);
-  salvar("hero-foco-trailer", "Trailer");
-  est = estado(DET_HERO_NOTA, CAMADA_NADA);
-  salvar("hero-foco-rate", "Rate");
-  est = estado(DET_HERO_MAIS, CAMADA_NADA);
-  salvar("hero-foco-more", "More");
-  // YIcTw: Cima no hero leva o foco a ilha; a linha fica em repouso.
-  est = estado(-1, CAMADA_NADA); est.relogioFoco = 1;
-  salvar("hero-cima-ilha-ready", "ilha do relogio");
-  CONF(ilha_relogio_focado(), "ilha do relogio focada");
-  est = estado(DET_HERO_CONTINUAR, CAMADA_NADA); est.comLogo = 0;
-  salvar("hero-fallback-sem-logo", "Continue S2:E2");
-  ilha_relogio_focar(0);
+  char f[160];
+  abrir(0);
+  confFoco("Continue S2:E2", "abre no primario");
+  salvar("hero-repouso", 0);
+  tecla(SDLK_RIGHT); salvar("hero-foco-save", 0);
+  tecla(SDLK_RIGHT); salvar("hero-foco-mark-watched", 0);
+  tecla(SDLK_RIGHT); salvar("hero-foco-trailer", 0);
+  tecla(SDLK_RIGHT); salvar("hero-foco-rate", 0);
+  tecla(SDLK_RIGHT); salvar("hero-foco-more", 0);
+  tecla(SDLK_RIGHT);
+  confFoco("More options", "DIR no More fica (sem wrap)");
+  CONF(irPara("Continue S2:E2"), "ESQ volta ao primario");
+  tecla(SDLK_LEFT);
+  foco(f, sizeof f);
+  CONF(!strcmp(f, "Continue S2:E2") || !f[0], "ESQ no primario nao anda na linha (pede o menu lateral)");
+  (void)detail_pediu_menu();
+  // YIcTw: Cima no hero foca a ilha do relogio.
+  tecla(SDLK_UP);
+  confFoco("ilha do rel\xc3\xb3gio", "Cima foca a ilha do relogio");
+  salvar("hero-cima-ilha-ready", 0);
+  tecla(SDLK_DOWN);
+  confFoco("Continue S2:E2", "Baixo na ilha volta ao primario");
+  trailerAtrasado();
 }
 
 static void overlayEstados(void) {
-  int disp[DMAIS_N];
-  char c1[320], a[128], b[128];
-  memset(disp, 0, sizeof disp);
-  disp[DMAIS_FONTES] = disp[DMAIS_LISTA] = disp[DMAIS_INICIO] = disp[DMAIS_REWATCH] = 1;
-  disp[DMAIS_VISTO] = disp[DMAIS_SINOPSE] = disp[DMAIS_EXPLORAR] = disp[DMAIS_RECOMENDAR] = 1;
-  disp[DMAIS_ARTE] = disp[DMAIS_ESTILO] = 1;
-  detmais_definir_fontes(tFontes);
-  detmais_abrir(disp);
-  CONF(detmais_n() == 10, "More com 10 linhas");
-  CONF(detmais_acao(detmais_foco()) == DMAIS_FONTES, "foco na 1a linha (Sources)");
-  CONF(!strcmp(tFontes, "Sources for S2:E2"), "rotulo Sources for S2:E2");
-  est = estado(-1, CAMADA_MAIS);
-  salvar("more-assentado", "Sources for S2:E2");
-  est = estado(-1, CAMADA_MAIS_50);
-  salvar("more-50pct", "");
-  detmais_zerar();
+  int i, n;
+  // O-02 / O-01: o More nasce do «…» pelo OK de producao.
+  CONF(irPara("More options"), "foco no More");
+  tecla(SDLK_RETURN);
+  CONF(detmais_aberto(), "OK no More abre a ilha");
+  n = detmais_n();
+  printf("  More: %d linhas:", n);
+  for (i = 0; i < n; i++) printf(" [%s]", i18n(detmais_rotulo(detmais_acao(i))));
+  printf("\n");
+  CONF(detmais_acao(0) == DMAIS_FONTES, "1a linha: Sources");
+  detmais_shot_mola(0.5f);
+  salvar("more-50pct", 0);
+  detmais_shot_mola(-1.0f);
+  quadros(40);
+  salvar("more-assentado", 0);
+  tecla(SDLK_ESCAPE);
+  quadros(40);
+  CONF(!detmais_aberto(), "Voltar fecha o More");
+  confFoco("More options", "Voltar devolve o foco ao More");
 
-  snprintf(a, sizeof a, i18n("Criado por %s"), "Ronan Bennett");
-  snprintf(b, sizeof b, i18n("Dirigido por %s"), "Guy Ritchie");
-  snprintf(c1, sizeof c1, "%s \xc2\xb7 %s", a, b);
-  { char meta[320], q[48], ep[200];
-    snprintf(q, sizeof q, i18n("%d temporadas"), 2);
-    snprintf(ep, sizeof ep, i18n("%d episódios"), 17);
-    snprintf(meta, sizeof meta, "Crime \xc2\xb7 Drama \xc2\xb7 2025\xe2\x80\x93" "2026 \xc2\xb7 %s \xc2\xb7 %s", q, ep);
-    snprintf(ep, sizeof ep, i18n("Estrelando %s"), ELENCO);
-    sinopse_abrir_ficha(i18n("Sobre a série"), "MobLand", meta, SINOPSE_LONGA, c1, ep); }
-  CONF(sinopse_ficha_aberta(), "ficha aberta");
-  est = estado(-1, CAMADA_FICHA);
-  salvar("sinopse-completa", "");
-  sinopse_fechar();
+  // O-04: Rate abre a reacao de hoje.
+  CONF(irPara("Rate"), "foco no Rate");
+  tecla(SDLK_RETURN);
+  CONF(dethero_nota_aberta(), "OK no Rate abre a reacao de hoje");
+  salvar("rate-loved", 0);
+  tecla(SDLK_ESCAPE);
+  CONF(!dethero_nota_aberta(), "Voltar fecha sem gravar");
+  confFoco("Rate", "Voltar devolve o foco ao Rate");
 
-  est = estado(-1, CAMADA_NOTA);
-  salvar("rate-loved", "Loved");
-  CONF(dethero_nota_foco() == DETHERO_NOTA_AMEI, "foco em Loved");
-  dethero_nota_fechar();
+  // O-05: More > Play from the beginning, com ponto salvo, confirma.
+  CONF(irPara("More options"), "foco no More (2)");
+  tecla(SDLK_RETURN); quadros(40);
+  CONF(maisAte(DMAIS_INICIO), "More: Play from the beginning");
+  tecla(SDLK_RETURN);
+  quadros(20);
+  CONF(rewatchui_confirmar_aberta(), "a linha abre a confirmacao");
+  salvar("start-over-confirmacao", 0);
+  tecla(SDLK_ESCAPE);
+  quadros(20);
+  CONF(!rewatchui_confirmar_aberta(), "Voltar cancela a confirmacao");
+  confFoco("More options", "Voltar da confirmacao devolve o foco ao More");
 
-  rewatchui_confirmar_abrir("tt0000000", tKick, tResta, 2, 2);
-  CONF(rewatchui_confirmar_foco() == RWC_BOTAO_RECOMECAR, "foco em Start over");
-  est = estado(-1, CAMADA_CONFIRMA);
-  salvar("start-over-confirmacao", "Start over");
-  rewatchui_confirmar_fechar();
-
-  est = estado(-1, CAMADA_TRAILER);
-  salvar("trailer-tela-cheia", "");
+  // O-03: More > Read synopsis abre a ficha (sinopse longa do provedor).
+  catalogo(SINOPSE_LONGA);
+  quadros(4);
+  tecla(SDLK_RETURN); quadros(40);
+  CONF(maisAte(DMAIS_SINOPSE), "More: Read synopsis");
+  tecla(SDLK_RETURN);
+  quadros(20);
+  CONF(sinopse_ficha_aberta(), "a linha abre a ficha");
+  salvar("sinopse-completa", 0);
+  tecla(SDLK_ESCAPE);
+  quadros(20);
+  CONF(!sinopse_aberta(), "Voltar fecha a ficha");
+  confFoco("More options", "Voltar da ficha devolve o foco ao More");
+  catalogo(SINOPSE_CURTA);
+  quadros(4);
 }
 
-// Arte do pacote -> textura RGBA (`lw` > 0 reduz por media de area, como o decode).
-static GLuint carregar(const char *dir, const char *arq, int lw, float *asp) {
-  char caminho[1024];
-  SDL_Surface *s, *t;
-  GLuint tex;
-  snprintf(caminho, sizeof caminho, "%s/%s", dir, arq);
-  s = IMG_Load(caminho);
-  if (!s) { printf("  FALHA: nao abriu %s\n", caminho); falhas++; return 0; }
-  *asp = (float)s->w / (float)s->h;
-  t = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ABGR8888, 0);
-  SDL_FreeSurface(s);
-  assert(t);
-  if (lw > 0 && t->w > lw) {
-    SDL_Surface *r = tex_reduzir(t, lw, (int)((float)lw / *asp + 0.5f));
-    assert(r);
-    SDL_FreeSurface(t);
-    t = r;
-  }
-  assert(t->pitch == t->w * 4);
-  glGenTextures(1, &tex);
-  glBindTexture(GL_TEXTURE_2D, tex);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, t->w, t->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, t->pixels);
-  SDL_FreeSurface(t);
-  return tex;
+static void semLogo(void) {
+  abrir(1);
+  confFoco("Continue S2:E2", "sem logo: abre no primario");
+  salvar("hero-fallback-sem-logo", 0);
+}
+
+static void trailerCheio(void) {
+  VideoSimulacao v;
+  memset(&v, 0, sizeof v);
+  v.pronto = 1; v.aceita = 1; v.tocando = 1; v.pos = 48.0; v.duracao = 144.0; v.bufferFim = 144.0;
+  video_simular(&v);
+  trailer_teste_falso(1);
+  trailer_abrir("fixture:trailer", (GfxRect){ 0, 0, 1920, 1080 }, 1, 1);
+  quadros(4);
+  CONF(trailer_cheia(), "trailer em tela cheia");
+  tecla(SDLK_RETURN);
+  CONF(trailer_pausado() && trailer_osd_visivel(), "OK pausa e mostra a moldura");
+  tecla(SDLK_RETURN);
+  CONF(!trailer_pausado() && trailer_osd_visivel(), "OK continua; a moldura fica 3 s");
+  salvar("trailer-tela-cheia", 1);
+  tecla(SDLK_ESCAPE);
+  CONF(!trailer_cheia(), "Voltar fecha o trailer");
+  trailer_teste_falso(-1);
+  video_simular(NULL);
 }
 
 int main(int argc, char **argv) {
@@ -298,6 +367,9 @@ int main(int argc, char **argv) {
   SDL_GLContext gl;
   pasta = argc > 1 ? argv[1] : ".";
   if (!dir || !dir[0] || !assets || !assets[0]) return 2;
+  snprintf(dirAssets, sizeof dirAssets, "%s", assets);
+  snprintf(arteArq, sizeof arteArq, "%s/MOBLD_US_S02_THM_16x9_1920x1080_NoLogo_NB.jpg", dirAssets);
+  snprintf(logoArq, sizeof logoArq, "%s/MobLand_wordmark.png", dirAssets);
   setenv("TZ", "UTC", 1);
   tzset();
   dados_iniciar(dir);
@@ -306,9 +378,22 @@ int main(int argc, char **argv) {
     snprintf(caminho, sizeof caminho, "%s/ajustes.txt", dir);
     f = fopen(caminho, "w");
     assert(f);
-    fprintf(f, "idioma 1\n");   // en, o locale do CAPTURE-MAP
+    // en (o locale do CAPTURE-MAP); trailer do destaque e automatico desligados
+    // (V_LIGA: 1 = Desligado), para nada tocar sozinho por cima do hero; escala
+    // de texto 100% (indice 2): a prancha mede em 1080 a 100%, e o de fabrica
+    // e 85% (tests/fluxo02_lote1.c cobre a coluna de 85% a 130%). A versao 1
+    // marca a escolha como explicita (sem ela, ajustes.c migra 2 para 85%).
+    fprintf(f, "idioma 1\ntrailerHero 1\ntrailerAuto 1\nescalaTextoLocal 2\nescalaTextoVersaoLocal 1\n");
+    fclose(f);
+    snprintf(caminho, sizeof caminho, "%s/nuvio-backend.txt", dir);
+    f = fopen(caminho, "w");
+    assert(f);
+    fprintf(f, "https://nvteste.invalid\n");
     fclose(f); }
   ajustes_dir(dir);
+  CONF(ajustes_escala_texto() == 1.0f, "escala de texto 100% (perfil sintetico)");
+  ajustes_acento_entrada(1);
+  trakt_definir("nvteste-token", "nvteste-cliente");
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
@@ -336,18 +421,27 @@ int main(int argc, char **argv) {
   assert(gfx_iniciar());
   assert(txt_iniciar("deploy/app", 1));
   tex_iniciar(96);
-  gfx_tex_esquecer(0);
+  { char cache[800];
+    snprintf(cache, sizeof cache, "%s/cache", dir);
+    tex_cache_dir(cache); }
   { char ic[4096];
     const char *arte = realpath("deploy/app/art", ic) ? ic : "deploy/app/art";
     gfx_icones_dir(arte);
     logoapp_iniciar(arte); }
-  arteTex = carregar(assets, "MOBLD_US_S02_THM_16x9_1920x1080_NoLogo_NB.jpg", 0, &arteAsp);
-  logoTex = carregar(assets, "MobLand_wordmark.png", 640, &logoAsp);
-  montarTextos();
+  { SDL_Surface *a = IMG_Load(arteArq);
+    if (!a) { printf("  FALHA: nao abriu %s\n", arteArq); return 1; }
+    arteVideo = SDL_ConvertSurfaceFormat(a, SDL_PIXELFORMAT_RGBA32, 0);
+    SDL_FreeSurface(a);
+    assert(arteVideo && arteVideo->w == 1920 && arteVideo->h == 1080); }
+  SDL_Delay(2);   // OK com timestamp 0 conta como "nao descido"
+  catalogo(SINOPSE_CURTA);
 
   heroEstados();
   overlayEstados();
+  semLogo();
+  trailerCheio();
   printf("fluxo02_lote1_shot: %s\n", falhas ? "FALHOU" : "ok");
+  detail_fechar_seco();
   SDL_GL_DeleteContext(gl);
   SDL_DestroyWindow(w);
   return falhas ? 1 : 0;

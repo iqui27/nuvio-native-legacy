@@ -165,11 +165,18 @@ static float larguraPrimario(const char *rot) {
 }
 
 // O brilho do acento atras de uma peca em foco ($accent-glow, y+12, blur 40).
+// A box-shadow do Pencil (0, 12, blur 40) em forma fechada (gfx_sombra_caixa,
+// sigma = blur/2): a mesma conta da prancha. A cor e o acento ativo com o alfa
+// de $accent-glow.
 static void brilho(GfxRect r, float k, float a) {
-  float ar, ag, ab;
+  float ar, ag, ab, al;
+  unsigned cor;
   if (k <= 0.01f) return;
   ajustes_acento(&ar, &ag, &ab);
-  sombra(r, r.h * 0.5f, DH_GLOW_DY, DH_GLOW_BLUR, ar, ag, ab, GFX_TOK_A(NV_C_ACCENT_GLOW) * k * a);
+  al = GFX_TOK_A(NV_C_ACCENT_GLOW) * k * a;
+  cor = ((unsigned)(ar * 255.0f + 0.5f) << 24) | ((unsigned)(ag * 255.0f + 0.5f) << 16) |
+        ((unsigned)(ab * 255.0f + 0.5f) << 8) | (unsigned)(al * 255.0f + 0.5f);
+  gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, DH_GLOW_DY, DH_GLOW_BLUR, cor);
 }
 static void fundoFoco(GfxRect r, float raioPx, float k, float a) {
   float ar, ag, ab;
