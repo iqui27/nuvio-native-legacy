@@ -404,6 +404,7 @@ static void setup_fixture(int edid, int orig, int ac3_out,
   dvAudioMkvOrd = -1; dvTruehd = 0; dvAudioDe[0] = 0;
   dvMemOrd = -1; dvSegurar = 0; dvNao = 0;
   ligado = pronto = tocando = 1; modoLoad = 0; falhou = 0;
+  pausaPedida = 0; pausaConfirmada = 0; recarregarPausa = -1;
   posSeg = 12.0; dvEntradaSeg = 12.0; posAoCarregar = 0.0; seekEm = seekEnvEm = seekRetryEm = 0;
   snprintf(midia, sizeof midia, "fixture-hdr10");
   snprintf(urlAtual, sizeof urlAtual, "http://fixture/movie.dv.mkv");
@@ -724,7 +725,20 @@ int main(void) {
     for (int i = 0; i < 160; i++) { video_bombear(); nap_ms(5); }
     assert(dtsSessao == NULL && dvNao == VIDEO_DV_NAO_FALHOU);
     assert(pausaPedida == 1 && recarregarPausa == 1);
+
+    /* Playing control: the fallback reload must not arm the reload/pause path,
+     * which would disable an automatically chosen embedded subtitle. */
+    setup_fixture(1, 0, 1, mkv_multi_dts, 3, tv_dts, 1, 0);
+    test_dts_off = 1;
+    audioext_alternar("http://fixture/external.ac3", "", "external");
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL);
+    pump_until_ready(10);
+    assert(pausaPedida == 0);
     audioext_original();
+    for (int i = 0; i < 160; i++) { video_bombear(); nap_ms(5); }
+    assert(dtsSessao == NULL && dvNao == VIDEO_DV_NAO_FALHOU);
+    assert(pausaPedida == 0 && recarregarPausa == -1);
     puts("dvaudio_dts_dv_lg: case 8 (DTS Off + external audio keeps DV and pause) ok");
   }
 

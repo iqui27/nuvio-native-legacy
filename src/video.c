@@ -4134,7 +4134,10 @@ static void dtsVoltarNativo(const char *motivo) {
   fflush(stdout);
   snprintf(lu, sizeof lu, "%s", legUrlAtual);
   if (!recarregarMesmaFonte(posSeg, -1, -1, lu)) falhou = 1;
-  else { pausaPedida = pausado; recarregarPausa = pausado; }
+  else {
+    pausaPedida = pausado;
+    if (pausado) recarregarPausa = 1;
+  }
   ack_publicar();
 }
 // O caminho do DV nem chegou a abrir (plano MSE, conversor ausente): a mesma
