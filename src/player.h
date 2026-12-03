@@ -29,6 +29,9 @@ void player_definir_episodio(int temporada, int episodio);
 int player_reassistindo(void);
 void player_rewatch(int sim); // 0: retomada normal mesmo com reprise ativa
 void player_do_inicio(void);
+// O parcial da reassistida gravado na saida: `doInicio` (sessao do Start over)
+// guarda o parcial anterior do mesmo episodio ate `pct` passar dele.
+void player_rewatch_parcial_saida(const char *imdb, int t, int e, int pct, int doInicio);
 // 1 depois de player_do_inicio nesta abertura ("Do inicio"): sem ponto salvo.
 int  player_sem_retomada(void);
 // Minha noite (minhanoite.h): sessao aberta pelo canal pessoal. Passiva = nao

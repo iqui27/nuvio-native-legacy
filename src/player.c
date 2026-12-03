@@ -1993,6 +1993,22 @@ double player_regra_retomada_inicial(double posSalva, double durSalva,
   // arredondamento e dado velho/novo: espera a duracao do pipeline.
   return fabs(pct - percentual) < 1.0 ? posSalva : 0.0;
 }
+// O PARCIAL DA REASSISTIDA NA SAIDA. Numa sessao comecada do inicio (Start
+// over), o parcial ANTERIOR do mesmo episodio fica ate ser ultrapassado: sair
+// aos 15% depois de recomecar um parcial de 40% nao o reduz (a confirmacao
+// promete isso). O parcial anterior e o que o player retomaria (o mesmo criterio
+// de entrada: rewatch_parcial_de, mesmo T/E, qualquer % > 0). Sessao retomada
+// normal grava a posicao real, como sempre.
+void player_rewatch_parcial_saida(const char *imdb, int t, int e, int pct, int doInicio) {
+  int rt = 0, re = 0, rp = 0;
+  if (!imdb || !imdb[0]) return;
+  if (doInicio && rewatch_parcial_de(imdb, &rt, &re, &rp) && rt == t && re == e && rp > 0 && pct < rp) {
+    printf("[rewatch] do inicio: parcial %d%% de T%dE%d guardado (saiu em %d%%)\n", rp, t, e, pct);
+    fflush(stdout);
+    return;
+  }
+  rewatch_parcial(imdb, t, e, pct);
+}
 void player_do_inicio(void) {
   retomarFonteSeg = -1.0;
   semRetomada = 1; retomarPct = 0; baseTocou = 0;
@@ -4089,7 +4105,7 @@ static void fecharSessao(int manter, int trocaFonte) {
       if (reassistindo && epT >= 0 && epE > 0) {
         if (assistiu) rewatch_registrar(ci->imdb, epT, epE);
         else if (durG > 0.0f)
-          rewatch_parcial(ci->imdb, epT, epE, (int)(posSeg * 100.0f / durG));
+          player_rewatch_parcial_saida(ci->imdb, epT, epE, (int)(posSeg * 100.0f / durG), semRetomada);
         sync_sujar_progresso();
       }
       // E para a CONTA. Trakt e conta sao dois destinos diferentes: nem todo
