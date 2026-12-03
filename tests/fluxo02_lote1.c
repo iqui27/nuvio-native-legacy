@@ -431,14 +431,60 @@ static void loteInstantaneo(void) {
   memset(eps, 0, sizeof eps);
   for (i = 0; i < 3; i++) { eps[i].temporada = 1; eps[i].episodio = i + 1; }
   cat_definir_episodios(0, eps, 3);
-  CONF(cat_titulo_episodios_copiar(0, "tt9900010", &copia, te, 8, &n) && !strcmp(copia.imdb, "tt9900010") &&
+  CONF(cat_titulo_episodios_copiar(0, "tt9900010", "series", &copia, te, 8, &n) && !strcmp(copia.imdb, "tt9900010") &&
        n == 3 && te[2][0] == 1 && te[2][1] == 3, "o titulo e os 3 T/E dele saem juntos");
+  n = -1;
+  CONF(!cat_titulo_episodios_copiar(0, "tt9900010", "movie", &copia, te, 8, &n) && n == 0,
+       "o mesmo id pedido como FILME nao copia a serie do slot (id + tipo)");
   // Republicado: o slot 0 agora e OUTRO titulo (sem faixa).
   { CatItem t = v[0]; v[0] = v[1]; v[1] = t; }
   cat_definir_tudo(v, 2, NULL, 0);
   n = -1;
-  CONF(!cat_titulo_episodios_copiar(0, "tt9900010", &copia, te, 8, &n) && n == 0,
+  CONF(!cat_titulo_episodios_copiar(0, "tt9900010", "series", &copia, te, 8, &n) && n == 0,
        "o slot com outro titulo nao devolve nada (nem os episodios dele)");
+  // MESMO ID, TIPO TROCADO: o slot da serie republicado com o FILME homonimo.
+  memset(v, 0, sizeof v);
+  snprintf(v[0].imdb, sizeof v[0].imdb, "tt9900010"); snprintf(v[0].tipo, sizeof v[0].tipo, "movie");
+  cat_definir_tudo(v, 1, NULL, 0);
+  n = -1;
+  CONF(!cat_titulo_episodios_copiar(0, "tt9900010", "series", &copia, te, 8, &n) && n == 0,
+       "mesmo id com tipo trocado (filme no slot da serie): nada copiado");
+  cat_definir_tudo(NULL, 0, NULL, 0);
+}
+// A OPERACAO do menu de episodios (abre na serie, o OK grava): entre a abertura
+// e o OK o slot passa a ser o FILME de mesmo id. Nada e gravado, nem no id.
+// Controle: sem a troca, o mesmo OK grava S1:E2.
+static void menuTipoTrocado(void) {
+  CatItem v[1];
+  CatEp eps[3];
+  int i, vez;
+  printf("menu de episodios: mesmo id, tipo trocado na operacao\n");
+  for (vez = 0; vez < 2; vez++) {
+    const char *id = vez ? "tt9900031" : "tt9900030";
+    SDL_Event ev;
+    memset(v, 0, sizeof v);
+    snprintf(v[0].imdb, sizeof v[0].imdb, "%s", id); snprintf(v[0].tipo, sizeof v[0].tipo, "series");
+    snprintf(v[0].titulo, sizeof v[0].titulo, "Serie");
+    cat_definir_tudo(v, 1, NULL, 0);
+    memset(eps, 0, sizeof eps);
+    for (i = 0; i < 3; i++) { eps[i].temporada = 1; eps[i].episodio = i + 1; }
+    cat_definir_episodios(0, eps, 3);
+    episodios_menu_visto(0, 1, 2, "S1:E2");
+    CONF(episodios_menu_aberto_qualquer(), vez ? "tipo trocado: o menu abriu na serie" : "controle: o menu abriu na serie");
+    if (vez) {   // republicado ANTES do OK: o mesmo id, agora filme
+      memset(v, 0, sizeof v);
+      snprintf(v[0].imdb, sizeof v[0].imdb, "%s", id); snprintf(v[0].tipo, sizeof v[0].tipo, "movie");
+      snprintf(v[0].titulo, sizeof v[0].titulo, "Filme");
+      cat_definir_tudo(v, 1, NULL, 0);
+    }
+    memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_RETURN;
+    episodios_menu_evento(&ev);   // foco em "Marcar este episodio" (VM_ESTE)
+    if (vez) CONF(vistoep_estado(id, 1, 2) != 1, "tipo trocado: o OK nao grava S1:E2 (nem no filme de mesmo id)");
+    else CONF(vistoep_estado(id, 1, 2) == 1, "controle: o mesmo OK sem troca grava S1:E2");
+    memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_ESCAPE;
+    episodios_menu_evento(&ev);
+    episodios_menu_evento(&ev);
+  }
   cat_definir_tudo(NULL, 0, NULL, 0);
 }
 // O CONSUMIDOR DO MARK DE FILME (app.c, a cada quadro) com a ficha FECHADA:
@@ -472,6 +518,7 @@ int main(void) {
   rewatchSaida();
   markEstrutura();
   loteInstantaneo();
+  menuTipoTrocado();
   markFichaFechada();
   fonte();
   printf("fluxo02_lote1: %s\n", falhas ? "FALHOU" : "ok");

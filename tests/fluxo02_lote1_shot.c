@@ -1092,6 +1092,131 @@ static void inicioFonteManual(void) {
   stream_definir_lista(NULL, 0);
   catalogo(SINOPSE_CURTA); quadros(4);
 }
+// RODADA C (revisao de fabfcf12): a intencao do Start over pela identidade do
+// titulo EFETIVAMENTE reaberto, limitada a tentativa inicial (e retries antes
+// de tocar); depois de tocar, a troca segue da posicao real; fechar/abandonar
+// e as Sources comuns a descartam. E a Minha Noite (API legada
+// player_do_inicio) sem o guarda do Start over.
+static void republicarTrocado(void) { catalogoOrdem(SINOPSE_CURTA, 1); }
+// A sessao aberta TOCOU a fonte ate `pos` de 2640 s (video simulado ligado).
+static void tocouAte(double pos) {
+  static VideoSimulacao v;
+  memset(&v, 0, sizeof v); v.pronto = 1; v.aceita = 1; v.tocando = 1; v.pos = pos; v.duracao = 2640.0;
+  video_simular(&v);
+  player_shot_tocou("https://nvteste.invalid/s2e2-2.mkv", pos, 2640.0);
+}
+static void inicioRodadaC(void) {
+  Stream fontes[2];
+  char id[64], m[260];
+  int t = -1, e = -1;
+  double pos = 0, dur = 0, p = 0;
+  memset(fontes, 0, sizeof fontes);
+  for (int i = 0; i < 2; i++) {
+    snprintf(fontes[i].rotulo, sizeof fontes[i].rotulo, "Fonte %d", i + 1);
+    snprintf(fontes[i].url, sizeof fontes[i].url, "https://nvteste.invalid/s2e2-%d.mkv", i + 1);
+  }
+  stream_definir_lista(fontes, 2);
+  // 1. REPUBLICACAO REAL entre o fechamento e a reabertura da escolha manual:
+  //    o titulo vai do slot 0 ao 1 (outro titulo no 0). A intencao segue o
+  //    titulo reaberto (id/tipo/T/E/ciclo), nao o indice de antes.
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 1320.0, 2640.0, 1);
+  CONF(sessaoPelaConfirmacao(0, "rc republica") && player_indice() == 0 && player_sem_retomada(),
+       "rc republica: Start over de MobLand no slot 0");
+  app_shot_ao_fechar_fonte(republicarTrocado);
+  app_shot_escolher_fonte(1);
+  app_shot_ao_fechar_fonte(NULL);
+  quadros(2);
+  { const CatItem *c = cat_item(player_indice()), *c0 = cat_item(0);
+    player_episodio_atual(&t, &e);
+    snprintf(m, sizeof m, "rc republica: republicado no slot %d (o 0 e %s) e a escolha manual segue do inicio "
+             "(T%dE%d, sem retomada %d, %d%%)", player_indice(), c0 ? c0->imdb : "?", t, e,
+             player_sem_retomada(), player_shot_retomada_pct());
+    CONF(player_aberto() && player_indice() == 1 && c && !strcmp(c->imdb, ID_COM_LOGO) && c0 &&
+         !strcmp(c0->imdb, ID_SEM_LOGO) && t == 2 && e == 2 && player_sem_retomada() &&
+         player_shot_retomada_pct() == 0, m); }
+  CONF(app_shot_inicio_sessao(id, sizeof id, &t, &e) && !strcmp(id, ID_COM_LOGO) &&
+       player_shot_recomeco(&pos, &dur) && pos == 1320.0,
+       "rc republica: a intencao e o ponto antigo (1320 s) seguem com o titulo reaberto");
+  // 2. RETRY ANTES DE TOCAR: outra escolha sem a primeira ter tocado = do inicio.
+  app_shot_escolher_fonte(0);
+  quadros(2);
+  snprintf(m, sizeof m, "rc retry: outra tentativa antes de tocar segue do inicio (sem retomada %d, %d%%, fonte %.0f s)",
+           player_sem_retomada(), player_shot_retomada_pct(), player_shot_retomada_fonte());
+  CONF(player_aberto() && player_sem_retomada() && player_shot_retomada_pct() == 0 &&
+       player_shot_retomada_fonte() < 0.0 && app_shot_inicio_sessao(NULL, 0, NULL, NULL) &&
+       !app_shot_inicio_tocou(NULL), m);
+  // 3. TOCOU DE FATO ate 300 s e trocou: segue de 300 s (nao do inicio, nem do
+  //    ponto antigo); o ponto antigo segue guardado e a troca nao o reduz.
+  tocouAte(300.0);
+  app_shot_escolher_fonte(1);
+  video_simular(NULL);
+  quadros(2);
+  snprintf(m, sizeof m, "rc tocou: a troca depois de tocar segue da posicao real (fonte %.0f s, %d%%)",
+           player_shot_retomada_fonte(), player_shot_retomada_pct());
+  CONF(player_aberto() && player_sem_retomada() && player_shot_retomada_pct() == 0 &&
+       player_shot_retomada_fonte() == 300.0 && app_shot_inicio_tocou(&p) && p == 300.0, m);
+  { int g = player_shot_recomeco(&pos, &dur);
+    snprintf(m, sizeof m, "rc tocou: o ponto antigo (%.0f s, guarda %d) segue guardado e o arquivo nao caiu (%.0f s)",
+             pos, g, pontoS2E2());
+    CONF(g && pos == 1320.0 && pontoS2E2() == 1320.0, m); }
+  app_shot_escolher_fonte(0);   // de novo, antes de a fonte nova tocar
+  quadros(2);
+  CONF(player_sem_retomada() && player_shot_retomada_fonte() == 300.0,
+       "rc tocou: outra troca antes de a fonte nova tocar segue de 300 s");
+  sairEm(600.0);
+  snprintf(m, sizeof m, "rc tocou: saiu aos 23%% depois das trocas: o arquivo guarda %.0f s (1320 s)", pontoS2E2());
+  CONF(pontoS2E2() == 1320.0, m);
+  // 4. TOCOU ALEM do ponto antigo (61%) e trocou: sessao comum dali em diante.
+  CONF(sessaoPelaConfirmacao(0, "rc passou") && player_sem_retomada(), "rc passou: Start over de novo");
+  tocouAte(1600.0);
+  app_shot_escolher_fonte(1);
+  video_simular(NULL);
+  quadros(2);
+  snprintf(m, sizeof m, "rc passou: tocou ate 61%% e trocou: sessao comum, retoma (%d%%), arquivo %.0f s",
+           player_shot_retomada_pct(), pontoS2E2());
+  CONF(player_aberto() && !app_shot_inicio_sessao(NULL, 0, NULL, NULL) && !player_sem_retomada() &&
+       !player_shot_recomeco(NULL, NULL) && player_shot_retomada_pct() > 0 &&
+       pontoS2E2() >= 1599.0 && pontoS2E2() <= 1601.0, m);
+  player_encerrar(); quadros(10);
+  // 5. ABANDONO: Start over e fechar antes de tocar descarta a intencao.
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 1320.0, 2640.0, 1);
+  CONF(sessaoPelaConfirmacao(0, "rc abandono") && app_shot_inicio_sessao(NULL, 0, NULL, NULL),
+       "rc abandono: Start over arma a intencao");
+  player_encerrar(); quadros(4);
+  app_shot_rotear_detalhe();
+  CONF(!app_shot_inicio_sessao(NULL, 0, NULL, NULL) && pontoS2E2() == 1320.0,
+       "rc abandono: fechar a sessao descarta a intencao (o ponto fica 1320 s)");
+  // 6. SOURCES COMUNS da pagina: outra entrada, a intencao cai; a escolha retoma.
+  CONF(sessaoPelaConfirmacao(0, "rc sources") && app_shot_inicio_sessao(NULL, 0, NULL, NULL),
+       "rc sources: Start over arma a intencao");
+  detail_acao_barra(DETAIL_BARRA_FONTES);
+  app_shot_rotear_detalhe();
+  CONF(!app_shot_inicio_sessao(NULL, 0, NULL, NULL), "rc sources: entrar pelas Sources da pagina descarta a intencao");
+  app_shot_escolher_fonte(1);
+  quadros(2);
+  snprintf(m, sizeof m, "rc sources: a escolha pelas Sources comuns retoma o ponto salvo, sem guarda (%d%%)",
+           player_shot_retomada_pct());
+  CONF(player_aberto() && !player_sem_retomada() && player_shot_retomada_pct() > 0 && !player_shot_recomeco(NULL, NULL), m);
+  player_encerrar(); quadros(10);
+  // A folha das Sources abriu pela pagina: o Voltar a fecha (despacho comum).
+  for (int i = 0; i < 4 && stream_folha_aberta(); i++) { tecla(SDLK_ESCAPE); quadros(20); }
+  CONF(!stream_folha_aberta(), "rc sources: a folha fecha com Voltar");
+  // 7. MINHA NOITE (player_do_inicio legado): a sessao passiva assumida com
+  //    doInicio=0 grava o ponto novo, mesmo ABAIXO do antigo.
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 1320.0, 2640.0, 1);
+  CONF(sessaoPelaConfirmacao(1, "rc minha noite"), "rc minha noite: sessao aberta");
+  player_passivo_abrir(0.10);
+  CONF(player_passivo() && player_sem_retomada() && !player_shot_recomeco(NULL, NULL),
+       "rc minha noite: a sessao passiva (player_do_inicio) nao arma o guarda do Start over");
+  player_passivo_assumir(0);
+  CONF(!player_passivo() && !player_shot_recomeco_segura(600.0, 2640.0),
+       "rc minha noite: assumida com doInicio=0, nenhum guarda");
+  sairEm(600.0);
+  snprintf(m, sizeof m, "rc minha noite: saida aos 23%% grava %.0f s, abaixo do ponto antigo (1320 s)", pontoS2E2());
+  CONF(pontoS2E2() >= 599.0 && pontoS2E2() <= 601.0, m);
+  stream_definir_lista(NULL, 0);
+  catalogo(SINOPSE_CURTA); quadros(4);
+}
 static void revisaoC4(void) {
   okCanceladoCamadas();
   alvoDoGesto();
@@ -1100,6 +1225,7 @@ static void revisaoC4(void) {
   inicioEspeciaisERewatch();
   modaisPerdaDeFoco();
   inicioFonteManual();
+  inicioRodadaC();
 }
 
 static void trailerCheio(void) {
