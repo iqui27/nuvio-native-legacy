@@ -25,6 +25,8 @@ typedef struct {
   EspEvento *eventos;
   EspNoticia *noticias;
   EspParticipante *times;
+  EspClassif *classif;
+  EspEstatistica *stats;
   char url[500], arquivo[160], time[100], idioma[8];
 } EspJob;
 static EspLiga *ligas;
@@ -34,6 +36,19 @@ static EspNoticia noticias[ESP_MAX_NOTICIAS];
 static int nNoticias, noticiasEstado, noticiasPedido;
 static time_t noticiasDesde;
 static EspJob *noticiasJob(void);
+static EspClassif classif[ESP_MAX_CLASSIF];
+static int nClassif, classifEstado, classifPedido, classifModalidade = -1, classifIdioma = -1;
+static char classifLiga[80];
+static time_t classifDesde;
+static unsigned classifGeracao;
+static EspJob *classifJob(void);
+static EspEstatistica stats[ESP_MAX_STATS];
+static int nStats, statsPedido, statsModalidade = -1, statsIdioma = -1;
+static char statsLiga[80], statsEventoId[100];
+static time_t statsDesde;
+static unsigned statsGeracao;
+static EspJob *statsJob(void);
+static int ocupadoTipo;
 static unsigned geracao, revisao, desligados;
 static char favoritos[128][200];
 static int nFavoritos, fundoQualidade;
@@ -78,13 +93,15 @@ static unsigned hash(const char *s) {
 }
 static void soltar(EspJob *j) {
   if (!j) return;
-  free(j->ligas); free(j->eventos); free(j->noticias); free(j->times); free(j);
+  free(j->ligas); free(j->eventos); free(j->noticias); free(j->times);
+  free(j->classif); free(j->stats); free(j);
 }
 void esportes_cancelar(void) {
   geracao++;soltar(fila);fila=NULL;
   if(ocupadoFav||filaFav||favoritoAtivo)favoritosCompleto=0;
   geracaoFav++;soltar(filaFav);filaFav=NULL;favoritoAtivo=0;
   catalogoAtivo=0;catalogoGeracao++;noticiasPedido=0;
+  classifPedido=0;classifGeracao++;statsPedido=0;statsGeracao++;
 }
 /* Encode text fields, preserving provider punctuation and line breaks. */
 static int jogoCampos(EspEvento *e,char **fields,size_t *caps) {
@@ -107,7 +124,10 @@ void esportes_abrir_sessao(void) {
   free(ligas); ligas = NULL; free(eventos); eventos = NULL;
   free(times);times=NULL;nTimes=nJogosSeguidos=0;
   free(eventosFav);eventosFav=NULL;nEventosFav=erroFav=0;favoritosDesde=0;
-  nLigas = nEventos = erro = nNoticias = noticiasEstado = 0;noticiasDesde=0; eventosModalidade=eventosIdioma=-1;eventosLiga[0]=0;revisao++;
+  nLigas = nEventos = erro = nNoticias = noticiasEstado = 0;noticiasDesde=0; eventosModalidade=eventosIdioma=-1;eventosLiga[0]=0;
+  nClassif = classifEstado = classifPedido = 0; classifModalidade = classifIdioma = -1; classifLiga[0] = 0; classifDesde = 0;
+  nStats = statsPedido = 0; statsModalidade = statsIdioma = -1; statsLiga[0] = statsEventoId[0] = 0; statsDesde = 0;
+  revisao++;
   snprintf(arquivo, sizeof arquivo, "esportes-%08x-p%d.txt", hash(sessao_usuario()), perfis_ativo());
   char *buf = dados_ler(arquivo), *salvar = NULL;
   if (!buf) return;
@@ -248,7 +268,7 @@ static void *buscar(void *arg) {
     long long t = strtoll(cache, NULL, 10), idade = (long long)time(NULL) - t;
     unsigned chave = 0; char *espaco = strchr(cache, ' ');
     if (espaco) chave = (unsigned)strtoul(espaco + 1, NULL, 16);
-    if (nl && chave == hash(j->url) && idade >= 0 && idade < ((j->tipo == 1 || j->tipo == 5) ? 86400 : 60)) corpo = nl + 1;
+    if (nl && chave == hash(j->url) && idade >= 0 && idade < ((j->tipo == 1 || j->tipo == 5) ? 86400 : (j->tipo == 10 ? 300 : 60))) corpo = nl + 1;
   }
   struct timespec fetched={0};
   if(corpo){
@@ -267,7 +287,15 @@ static void *buscar(void *arg) {
     printf("[esportes] fetch tipo=%d modalidade=%d liga=%s HTTP=%d corpo=%s\n",j->tipo,j->modalidade,j->liga.id,medida.status,baixado?"ok":"ausente");
   }
   if (corpo) {
-    if(j->tipo==8) {
+    if(j->tipo==11) {
+      j->stats=calloc(ESP_MAX_STATS,sizeof *j->stats);
+      if(j->stats)j->n=esportes_estatisticas_ler(corpo,j->stats,ESP_MAX_STATS);
+      j->erro=!j->stats;
+    } else if(j->tipo==10) {
+      j->classif=calloc(ESP_MAX_CLASSIF,sizeof *j->classif);
+      if(j->classif)j->n=esportes_classificacao_ler(corpo,j->classif,ESP_MAX_CLASSIF);
+      j->erro=!j->classif || (!j->n && !strstr(corpo,"\"entries\""));
+    } else if(j->tipo==8) {
       j->times=calloc(ESP_MAX_TIMES,sizeof *j->times);
       if(j->times)j->n=esportes_times_ler(corpo,j->times,ESP_MAX_TIMES);
       j->erro=!j->times || !strstr(corpo,"\"teams\"");
@@ -361,8 +389,19 @@ void esportes_pedir_eventos(int m, const EspLiga *l, int atualizar) {
 void esportes_passo(void) {
   if (atomic_load_explicit(&pronto, memory_order_acquire)) {
     pthread_mutex_lock(&trava); EspJob *j = resultado; resultado = NULL; pthread_mutex_unlock(&trava);
-    atomic_store_explicit(&pronto, 0, memory_order_release); ocupado = 0;
-    if(j && j->tipo==8) {
+    atomic_store_explicit(&pronto, 0, memory_order_release); ocupado = 0; ocupadoTipo = 0;
+    if(j && j->tipo==11) {
+      if(j->geracao==statsGeracao && j->perfil==perfil && nv_perfil_sessao_atual(perfil)) {
+        if(!j->erro){nStats=j->n;if(nStats>0)memcpy(stats,j->stats,(size_t)nStats*sizeof *stats);statsDesde=time(NULL);}
+        revisao++;
+      }
+    } else if(j && j->tipo==10) {
+      if(j->geracao==classifGeracao && j->perfil==perfil && nv_perfil_sessao_atual(perfil)) {
+        classifEstado=j->erro?-1:1;
+        if(!j->erro){nClassif=j->n;if(nClassif>0)memcpy(classif,j->classif,(size_t)nClassif*sizeof *classif);classifDesde=time(NULL);}
+        revisao++;
+      }
+    } else if(j && j->tipo==8) {
       if(j->geracao==geracao && j->perfil==perfil && nv_perfil_sessao_atual(perfil)) {
         erro=j->erro;
         if(!erro){free(times);times=j->times;j->times=NULL;nTimes=j->n;}
@@ -411,10 +450,10 @@ void esportes_passo(void) {
     }
     soltar(j);
   }
-  if(!ocupado && !fila)fila=noticiasPedido?noticiasJob():catalogoJob();
+  if(!ocupado && !fila)fila=noticiasPedido?noticiasJob():classifPedido?classifJob():statsPedido?statsJob():catalogoJob();
   if (!ocupado && fila) {
-    EspJob *j = fila; fila = NULL; pthread_t fio; ocupado = 1;
-    if (pthread_create(&fio, NULL, buscar, j)) { ocupado = 0; erro = 1; soltar(j); }
+    EspJob *j = fila; fila = NULL; pthread_t fio; ocupado = 1; ocupadoTipo = j->tipo;
+    if (pthread_create(&fio, NULL, buscar, j)) { ocupado = 0; ocupadoTipo = 0; erro = 1; soltar(j); }
     else pthread_detach(fio);
   }
   favoritosPasso();
@@ -433,6 +472,75 @@ static EspJob *noticiasJob(void) {
 int esportes_noticias_n(void){return nNoticias;}
 const EspNoticia *esportes_noticia(int i){return i>=0 && i<nNoticias?&noticias[i]:NULL;}
 int esportes_noticias_estado(void){return noticiasEstado;}
+
+static EspJob *classifJob(void) {
+  EspJob *j = calloc(1, sizeof *j);
+  const EspModalidade *mod = esportes_modalidade(classifModalidade);
+  if (!j || !mod || !classifLiga[0]) { free(j); classifPedido = 0; classifEstado = -1; return NULL; }
+  j->tipo = 10; j->geracao = classifGeracao; j->perfil = perfil;
+  j->modalidade = classifModalidade;
+  snprintf(j->liga.id, sizeof j->liga.id, "%s", classifLiga);
+  snprintf(j->url, sizeof j->url, "https://site.api.espn.com/apis/v2/sports/%s/%s/standings?lang=%s",
+           mod->id, classifLiga, idioma_iso(classifIdioma));
+  snprintf(j->arquivo, sizeof j->arquivo, "esportes-classif-cache.json");
+  classifPedido = 0;
+  return j;
+}
+
+void esportes_pedir_classificacao(int modalidade, const EspLiga *liga) {
+  int idioma = ajustes_idioma();
+  if (modalidade < 0 || modalidade >= esportes_modalidades_n() || !liga || !liga->id[0]) return;
+  if (modalidade == classifModalidade && idioma == classifIdioma && !strcmp(liga->id, classifLiga) &&
+      classifDesde && time(NULL) - classifDesde < 300 && classifEstado == 1) return;
+  if (modalidade != classifModalidade || idioma != classifIdioma || strcmp(liga->id, classifLiga)) {
+    nClassif = 0; classifDesde = 0; classifGeracao++;
+  }
+  classifModalidade = modalidade; classifIdioma = idioma;
+  snprintf(classifLiga, sizeof classifLiga, "%s", liga->id);
+  classifEstado = 0; classifPedido = 1;
+}
+
+int esportes_classificacao_carregando(void) { return classifPedido || (ocupado && ocupadoTipo == 10); }
+int esportes_classificacao_erro(void) { return classifEstado < 0; }
+int esportes_classificacao_n(void) { return nClassif; }
+const EspClassif *esportes_classificacao_item(int i) { return i >= 0 && i < nClassif ? &classif[i] : NULL; }
+
+static EspJob *statsJob(void) {
+  EspJob *j = calloc(1, sizeof *j);
+  const EspModalidade *mod = esportes_modalidade(statsModalidade);
+  if (!j || !mod || !statsLiga[0] || !statsEventoId[0]) { free(j); statsPedido = 0; return NULL; }
+  j->tipo = 11; j->geracao = statsGeracao; j->perfil = perfil;
+  j->modalidade = statsModalidade;
+  snprintf(j->liga.id, sizeof j->liga.id, "%s", statsLiga);
+  snprintf(j->time, sizeof j->time, "%s", statsEventoId);
+  snprintf(j->url, sizeof j->url, "https://site.api.espn.com/apis/site/v2/sports/%s/%s/summary?event=%s&lang=%s",
+           mod->id, statsLiga, statsEventoId, idioma_iso(statsIdioma));
+  snprintf(j->arquivo, sizeof j->arquivo, "esportes-resumo-cache.json");
+  statsPedido = 0;
+  return j;
+}
+
+void esportes_pedir_estatisticas(int modalidade, const EspLiga *liga, const char *eventoId) {
+  int idioma = ajustes_idioma();
+  char evClean[100] = "";
+  if (modalidade < 0 || modalidade >= esportes_modalidades_n() || !liga || !liga->id[0] || !eventoId || !eventoId[0]) return;
+  snprintf(evClean, sizeof evClean, "%s", eventoId);
+  char *sep = strchr(evClean, ':');
+  if (sep && sep > evClean) *sep = 0;
+  if (modalidade == statsModalidade && idioma == statsIdioma && !strcmp(liga->id, statsLiga) &&
+      !strcmp(evClean, statsEventoId) && statsDesde && time(NULL) - statsDesde < 60) return;
+  if (modalidade != statsModalidade || idioma != statsIdioma || strcmp(liga->id, statsLiga) || strcmp(evClean, statsEventoId)) {
+    nStats = 0; statsDesde = 0; statsGeracao++;
+  }
+  statsModalidade = modalidade; statsIdioma = idioma;
+  snprintf(statsLiga, sizeof statsLiga, "%s", liga->id);
+  snprintf(statsEventoId, sizeof statsEventoId, "%s", evClean);
+  statsPedido = 1;
+}
+
+int esportes_estatisticas_carregando(void) { return statsPedido || (ocupado && ocupadoTipo == 11); }
+int esportes_estatisticas_n(void) { return nStats; }
+const EspEstatistica *esportes_estatistica_item(int i) { return i >= 0 && i < nStats ? &stats[i] : NULL; }
 int esportes_erro(void) { return erro; }
 unsigned esportes_revisao(void) { return revisao; }
 int esportes_ligas_n(void) { return nLigas; }

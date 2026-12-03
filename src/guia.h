@@ -95,6 +95,7 @@ void guia_fechar(void);
 int  guia_preview_no_ar(void);
 int  guia_preview_ligado(void);
 void guia_definir_preview(int ligado);
+void guia_definir_res_preferida(int opcao);
 // The id of the channel playing in the guide preview, or "".
 const char *guia_preview_id(void);
 
@@ -220,5 +221,22 @@ int guia_busca_elegivel(int indice);
 int guia_busca_carregando(void);
 const char *guia_busca_conta(int indice);
 int guia_busca_programas(int indice, time_t de, time_t ate, int pular, EpgProg *out, int cap);
+
+/* Guide Wave A (Onda 2): clean display names, play telemetry / smart pin / recent channels,
+ * 3-tier Hybrid EPG + manual override, progressive state & translucent full-guide overlay. */
+const char *guia_nome_limpo(const char *raw, char *out, size_t cap);
+const char *guia_nome_tela(const char *raw, char *out, size_t cap);
+void guia_registrar_reproducao(const char *id);
+int  guia_canal_reproducoes(const char *id);
+int  guia_sugerir_fixar(const char *id);
+void guia_sugestao_fixar_dispensar(const char *id);
+int  guia_canais_recentes(int *indices, int max);
+int  guia_fixar_id(const char *id, int fixar);
+int  guia_canal_epg_estado(const char *id);
+int  guia_epg_carregando(void);
+int  guia_canal_epg_tier(const char *id, char *fonte_nome, size_t n);
+void guia_epg_manual_definir(const char *id, const char *gf, const char *gid);
+void guia_overlay_completo_abrir(int transparente);
+int  guia_overlay_transparente(void);
 
 #endif

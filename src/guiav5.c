@@ -90,7 +90,8 @@ int g5_parse_episodes(const char *json,int season,G5Item *out,int cap){
     js_texto(p,e,"movie_image",it.poster,sizeof it.poster);if(!g5_http_url(it.poster))it.poster[0]=0;
     js_texto(p,e,"plot",it.plot,sizeof it.plot);
     for(const char *c=it.ext;*c;c++)if(!isalnum((unsigned char)*c)){it.ext[0]=0;break;}
-    if(it.id[0]&&it.name[0])out[n++]=it;p=js_prox(e);
+    if(it.id[0]&&it.name[0])out[n++]=it;
+    p=js_prox(e);
   }return n;
 }
 static void attr(const char *line,const char *name,char *out,size_t cap) {
@@ -118,9 +119,11 @@ static int playlist_line(G5Playlist *p){
     return 1;
   }
   if(*s=='#')return 1;
-  if(!p->pending.name[0] || !g5_http_url(s) || strlen(s)>=sizeof p->pending.url)return 0;
+  size_t ulen=strlen(s);
+  if(!p->pending.name[0] || !g5_http_url(s) || ulen>=sizeof p->pending.url)return 0;
   G5Item *it=&p->pending;
-  snprintf(it->source,sizeof it->source,"m3u");snprintf(it->url,sizeof it->url,"%s",s);
+  snprintf(it->source,sizeof it->source,"m3u");
+  memcpy(it->url,s,ulen+1);
   uint64_t hash=UINT64_C(1469598103934665603);for(const char *c=s;*c;c++){hash^=(unsigned char)*c;hash*=UINT64_C(1099511628211);}
   snprintf(it->id,sizeof it->id,"%016llx",(unsigned long long)hash);
   it->kind=ltv_kind(NULL,s,it->name,it->group,it->epg,it->kind==G5_MOVIE?1:0);
@@ -164,7 +167,8 @@ int g5_live_slots(int requested,int decoders,int provider_max,int used){
 
 /* --- multiview ------------------------------------------------------------ */
 int g5_mv_layout(int mode,float x,float y,float w,float h,float gap,G5MvRect out[4]){
-  if(mode<2)mode=2;if(mode>4)mode=4;
+  if(mode<2)mode=2;
+  if(mode>4)mode=4;
   const float A=16.0f/9.0f;
   if(mode==2){
     float sw=(w-gap)/2.0f,sh=sw/A;

@@ -644,7 +644,8 @@ static const char *triTopicoIcone(int item) {
     { "Fontes e programação", "aj_calendar-days" }, { "Exibição do guia", "aj_layout-list" },
     { "Cores e vidro", "aj_palette" }, { "Fileiras", "aj_rows-3" }, { "Logo e abertura", "aj_sparkle" },
     { "Texto e tamanho", "aj_type" }, { "Movimento e relógio", "aj_clock" }, { "Tela de descanso", "aj_moon" },
-    { "Farol", "aj_farol" } };
+    { "Farol", "aj_farol" }, { "Esportes", "aj_tv" }, { "Teclas coloridas no player", "aj_sliders-horizontal" },
+    { "Teclas coloridas no guia", "aj_sliders-horizontal" }, { "Gravação e DVR", "aj_database" } };
   size_t i;
   for (i = 0; i < sizeof M / sizeof *M; i++) if (!strcmp(TELA[item].titulo, M[i][0])) return M[i][1];
   return "aj_sliders-horizontal";
@@ -1497,6 +1498,11 @@ static void triEstagio(void) {
     static const char *const ROT[3] = { "Agora", "Padrão", "Vale para" };
     char v[3][96];
     int vi = uxEditor == 1 && uxOp == op ? uxPendente : uxValorAtual(op), c, fk = op * 256 + (vi & 255);
+    if (inativa(op) && (op == AJ_PERFIL_LIVETV || op == AJ_DVR_SMB_ATIVO ||
+        (op >= AJ_BITSTREAM_TRUEHD && op <= AJ_BITSTREAM_EAC3))) {
+      vi = 1;
+      fk = op * 256 + (vi & 255);
+    }
     float fx = x;
     if (fk != triFatoChave) {
       if (ajustes_animacoes_reduzidas()) triFatoF = 1.0f;

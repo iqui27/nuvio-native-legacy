@@ -709,7 +709,7 @@ static void cta(GfxRect r, const char *rot, const char *icone, float k, int foca
 static int backdropDesfocado(GfxRect c) {
   GLuint d;
   if (gfx_efeitos_minimos() || !fundoVeus.tex || fundoVeus.w <= 0 || fundoVeus.h <= 0) return 0;
-  d = gfx_desfocado(fundoVeus.tex, fundoVeus.cam);
+  d = gfx_desfocado_tela(fundoVeus.tex, fundoVeus.cam, NV_BLUR_SURFACE);
   if (!d) return 0;
   gfx_tex_aspect_atual = (float)fundoVeus.w / (float)fundoVeus.h;
   gfx_rect(c, d, GFX_TELA_ARTE, 0, (float)NV_TELA_W / (float)NV_TELA_H, 0, (float)NV_R_ISLAND / c.h,
@@ -717,16 +717,17 @@ static int backdropDesfocado(GfxRect c) {
   gfx_tex_aspect_atual = 0.0f;
   return 1;
 }
-static void cartao(GfxRect c) {
+static int cartao(GfxRect c) {
   GfxRect s = { c.x - LG_SOMBRA_BLUR, c.y + LG_SOMBRA_DY - LG_SOMBRA_BLUR,
                 c.w + 2.0f * LG_SOMBRA_BLUR, c.h + 2.0f * LG_SOMBRA_BLUR };
   int vidro;
   gfx_rect(s, 0, GFX_SOMBRA, 1.0f, 2.0f * LG_SOMBRA_BLUR, 0, ((float)NV_R_ISLAND + LG_SOMBRA_BLUR) / s.h,
            GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW));
-  vidro = backdropDesfocado(c);
+  vidro = ajustes_vidro() && backdropDesfocado(c);
   desenharVeus();
   corRet(c, (float)NV_R_ISLAND, vidro ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, 1.0f);
   aro(c, (float)NV_R_ISLAND, NV_C_GLASS_DIVIDER, 1.0f);
+  return vidro;
 }
 
 // Cabecalho: kicker (opcional), titulo e subtitulo (opcional). Devolve a altura.
@@ -774,7 +775,7 @@ static void circulo(float cx, float y, float lado, const char *icone, int erro, 
 // mensagem; nos estados do QR o circulo (icone + $sp-blocks) fica a $sp-items.
 static float blocoEstado(float x, float y, float larg, const char *icone, int erro,
                          const char *msg, const char *extra1, const char *extra2,
-                         float giro, int desenhar) {
+                         float giro, int desenhar, int vidro) {
   float lado = extra1 ? LG_ICONE_ESTADO + 2.0f * (float)NV_SP_FLOW00_ROW : LG_CIRCULO;
   float topo = extra1 ? LG_PAD + (float)NV_SP_IN_BADGE : LG_PAD;
   float gap = extra1 ? (float)NV_SP_BLOCKS : (float)NV_SP_ITEMS;
@@ -789,7 +790,7 @@ static float blocoEstado(float x, float y, float larg, const char *icone, int er
   h += hMsg + (extra1 ? (float)NV_SP_IN_BADGE + h1 : 0.0f) + (extra2 ? (float)NV_SP_IN_BADGE + h2 : 0.0f) + LG_PAD;
   if (!desenhar) return h;
   { GfxRect b = { x, y, larg, h };
-    corRet(b, (float)NV_R_CONTAINER, NV_C_GLASS_INFO, 1.0f);
+    corRet(b, (float)NV_R_CONTAINER, vidro ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, 1.0f);
     aro(b, (float)NV_R_CONTAINER, NV_C_GLASS_DIVIDER, 1.0f); }
   circulo(x + larg * 0.5f, y + topo, lado, icone, erro, giro);
   yy = y + topo + lado + gap;
@@ -840,17 +841,17 @@ static void desenharSemServidor(void) {
   float hCab = cabecalho(0, 0, in, "BEM-VINDO", NULL, 0);
   float hBloco = blocoEstado(0, 0, in, "aj_server-off", 1, "O login não está disponível",
                              "Este pacote foi montado sem servidor.",
-                             "Quem gerou o pacote precisa informar a URL e a chave do projeto.", 0.0f, 0);
+                             "Quem gerou o pacote precisa informar a URL e a chave do projeto.", 0.0f, 0, 0);
   float hDica = dicaTecla(0, 0, in, "", "", 0);
   float h = LG_PAD + hCab + LG_GAP + hBloco + LG_GAP + LG_CTA_H + LG_GAP + hDica + LG_PAD, x, y;
   GfxRect c = cartaoCentrado(LG_CARTAO_W, h);
   in = c.w - 2.0f * LG_PAD;
-  cartao(c);
+  int vidro = cartao(c);
   x = c.x + LG_PAD; y = c.y + LG_PAD;
   y += cabecalho(x, y, in, "BEM-VINDO", NULL, 1) + LG_GAP;
   y += blocoEstado(x, y, in, "aj_server-off", 1, "O login não está disponível",
                    "Este pacote foi montado sem servidor.",
-                   "Quem gerou o pacote precisa informar a URL e a chave do projeto.", 0.0f, 1) + LG_GAP;
+                   "Quem gerou o pacote precisa informar a URL e a chave do projeto.", 0.0f, 1, vidro) + LG_GAP;
   cta((GfxRect){ x, y, in, LG_CTA_H }, "Sair", "aj_log-out", animFocoQr[QF_SAIR],
       focoQr == QF_SAIR, 1.0f, ptFocoQr, QF_SAIR);
   y += LG_CTA_H + LG_GAP;
@@ -873,15 +874,15 @@ static void desenharEstadoQr(LgVista v) {
     case LV_EXPIRADO: icone = "aj_timer-off"; msg = "o código expirou"; erro = 1; n = 2; break;
     default: icone = "aj_wifi-off"; msg = "Não consegui falar com o servidor."; erro = 1; n = 2; break;
   }
-  hb = blocoEstado(0, 0, in, icone, erro, msg, NULL, NULL, 0.0f, 0);
+  hb = blocoEstado(0, 0, in, icone, erro, msg, NULL, NULL, 0.0f, 0, 0);
   h = LG_PAD + cabecalho(0, 0, in, NULL, NULL, 0) + LG_GAP + hb +
       (n ? LG_GAP + n * LG_CTA_H + (n - 1) * (float)NV_SP_BUTTONS : 0.0f) + LG_PAD;
   c = cartaoCentrado(LG_CARTAO_W, h);
   in = c.w - 2.0f * LG_PAD;
-  cartao(c);
+  int vidro = cartao(c);
   x = c.x + LG_PAD; y = c.y + LG_PAD;
   y += cabecalho(x, y, in, NULL, NULL, 1) + LG_GAP;
-  y += blocoEstado(x, y, in, icone, erro, msg, NULL, NULL, giro, 1);
+  y += blocoEstado(x, y, in, icone, erro, msg, NULL, NULL, giro, 1, vidro);
   if (!n) return;
   y += LG_GAP;
   for (i = 0; i < n; i++) {
@@ -904,7 +905,7 @@ static float colunaQrAltura(void) {
 }
 // O QR, o endereco em texto, o sinal de vida e a pilula do e-mail. `larg` e a
 // largura da coluna (520 ao lado da coluna remota, o cartao inteiro sem ela).
-static void colunaQr(float x, float y, float larg) {
+static void colunaQr(float x, float y, float larg, int vidro) {
   const char *url = lgUrl();
   float cx = x + larg * 0.5f;
   GfxRect papel = { cx - LG_QR_MOLDURA * 0.5f, y, LG_QR_MOLDURA, LG_QR_MOLDURA };
@@ -923,7 +924,7 @@ static void colunaQr(float x, float y, float larg) {
     // invisivel: a pilula do e-mail continua sendo o unico.
     float hTxt = LG_CAIXA(TITLE, NV_LEADING_FLOW00_TIGHT);
     float yy = y + (LG_QR_MOLDURA - LG_CIRCULO - (float)NV_SP_BLOCKS - hTxt) * 0.5f;
-    corRet(papel, (float)NV_R_CONTAINER, NV_C_GLASS_INFO, 1.0f);
+    corRet(papel, (float)NV_R_CONTAINER, vidro ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, 1.0f);
     circulo(cx, yy, LG_CIRCULO, "aj_qr-code", 1, 0.0f);
     yy += LG_CIRCULO + (float)NV_SP_BLOCKS;
     linha(LG_TXT(TITLE), hTxt, "não consegui desenhar o código", NV_C_STATUS_RED,
@@ -1019,10 +1020,10 @@ static void desenharAguardando(void) {
   c = cartaoCentrado(w, LG_PAD + hCab + LG_GAP + hCorpo + LG_PAD);
   in = c.w - 2.0f * LG_PAD;
   if (!largo) colW = in;
-  cartao(c);
+  int vidro = cartao(c);
   x = c.x + LG_PAD; y = c.y + LG_PAD;
   y += cabecalho(x, y, in, NULL, sub, 1) + LG_GAP;
-  colunaQr(x, y + (hCorpo - hCol) * 0.5f, colW);
+  colunaQr(x, y + (hCorpo - hCol) * 0.5f, colW, vidro);
   if (largo) {
     float xd = x + LG_COL_QR_W + (float)NV_SP_FLOW00_QR_COLUMNS;
     corRet((GfxRect){ xd, y + LG_PAD, (float)NV_BORDER_FLOW00_HAIRLINE, hCorpo - 2.0f * LG_PAD }, 0.0f,

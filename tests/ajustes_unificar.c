@@ -1,10 +1,7 @@
-// Settings: one block per name in each category (no "Cores e vidro" twice),
-// at most one "Mais opcoes" row per category (MAIS(), as tests/ajustes_secoes.py
-// already enforces; Reproducao has one again since 2992878ec), and
-// AJ_AVANCADAS toggles all advanced rows at once. The MAIS() row coexists with
-// the global Avancado chip (a65ed83dd): visible with Avancadas Off when the
-// category has advanced rows to reveal, hidden with Avancadas On.
+// Settings: one block per name in each category, one local "Mais opções"
+// shortcut in Playback (Wave 3), and a global Avançado chip for all sections.
 #include "../src/ajustes.c"
+#include "ajustes_mais_reproducao.h"
 #include "nvtmp.h"
 #include <assert.h>
 #include <unistd.h>
@@ -148,7 +145,7 @@ int main(void) {
   assert(mkdtemp(dir)); assert(setenv("NUVIO_DADOS", dir, 1) == 0);
   dados_iniciar(dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", dir);
   SDL_Init(SDL_INIT_TIMER); ajustes_iniciar(); assert(gravar());
-  // 1. No category repeats a block name, and at most one IT_MAIS per category.
+  // 1. No category repeats a block name; only Playback has a local shortcut.
   for (s = 0; s < nSecoes; s++)
     for (i = secIni[s] + 1; i < secFim(s); i++) if (TELA[i].tipo == IT_ROT)
       for (j = i + 1; j < secFim(s); j++)
@@ -157,12 +154,7 @@ int main(void) {
           n++;
         }
   assert(n == 0);
-  for (s = 0; s < nSecoes; s++) {
-    int k = 0;
-    for (i = secIni[s] + 1; i < secFim(s); i++) if (TELA[i].tipo == IT_MAIS) k++;
-    assert(k <= 1);
-    assert(k == 0 ? maisItem[s] < 0 : TELA[maisItem[s]].tipo == IT_MAIS && secDoItem[maisItem[s]] == s);
-  }
+  int mais = conferirMaisReproducao();
   for (i = 0; i < AJ_N_TELA; i++) {
     if (TELA[i].tipo == IT_OPC && TELA[i].op >= 0 && TELA[i].op < AJ_N)
       assert(uxAvancada(TELA[i].op) == !!TELA[i].avancada);
@@ -174,39 +166,34 @@ int main(void) {
     assert(uxAvancada(op));
     assert(!strcmp(uxBloco(op), AVANCADAS[i].bloco));
   }
-  // 3. Global TRI_C_AV chip toggles AJ_AVANCADAS and flips visibility of all OPCA rows.
+  // 3. Playback's local shortcut is reachable and doesn't enable the global chip.
+  int noite = naTela(AJ_MODO_NOITE), memoria = naTela(AJ_TEX_MB);
+  assert(noite > mais && secDoItem[noite] == secDoItem[mais]);
+  assert(memoria >= 0 && secDoItem[memoria] != secDoItem[mais]);
   valor[AJ_AVANCADAS] = 1;   // 1 = Off
+  triIniciar();
+  triEntrar(secDoItem[mais]);
+  for (i = 0; i < AJ_N_TELA && focoItem != mais; i++) key(SDLK_DOWN);
+  assert(focoItem == mais && focavel(mais) && !visivel(noite) && !visivel(memoria));
+  key(SDLK_RETURN);
+  assert(visivel(noite) && !lig(AJ_AVANCADAS) && !visivel(memoria));
+  key(SDLK_RETURN);
+  assert(!visivel(noite) && !visivel(memoria));
+
+  // 4. The global chip toggles advanced rows across categories.
   for (i = 0; i < N_AV; i++) {
     int op = AVANCADAS[i].op, it = naTela(op);
     if (it < 0 || !ajOpcaoDisponivel(op) || !ajIptvLinhaVisivel(op)) continue;
     assert(!visivel(it));
   }
-  // 3a. Avancadas Off: each MAIS() row is the category's door (a65ed83dd) —
-  // visible exactly when it has advanced rows to reveal; opening it reveals them.
-  n = 0;
-  for (s = 0; s < nSecoes; s++) {
-    int m = maisItem[s];
-    if (m < 0) continue;
-    assert(visivelSemMais(m) == (maisContar(s, NULL, 0) > 0));
-    n += visivel(m);
-    for (i = m + 1; i < secFim(s); i++) {
-      if (TELA[i].tipo != IT_OPC || !ajOpcaoDisponivel(TELA[i].op) || !visivelSemMais(i)) continue;
-      assert(uxAvancada(TELA[i].op));
-      assert(!visivel(i));
-      maisAberto[s] = 1; assert(visivel(i)); maisAberto[s] = 0;
-    }
-  }
-  assert(n > 0);   // Reproducao's MAIS() (2992878ec) is reachable with Avancadas Off
   triIniciar(); triIlha = TRI_CHIPS; triChip = TRI_C_AV; key(SDLK_RETURN);
   assert(lig(AJ_AVANCADAS));
-  // 3b. Avancadas On: everything is already in view, so no MAIS() row shows.
-  for (s = 0; s < nSecoes; s++) if (maisItem[s] >= 0) assert(!visivel(maisItem[s]));
-  assert(visivel(naTela(AJ_TEX_MB)));
+  assert(!visivel(mais) && visivel(noite) && visivel(memoria));
   focarOpcao(AJ_TEX_MB);
-  assert(focoOp == AJ_TEX_MB && focoItem == naTela(AJ_TEX_MB));
+  assert(focoOp == AJ_TEX_MB && focoItem == memoria);
   triIlha = TRI_CHIPS; triChip = TRI_C_AV; key(SDLK_RETURN);
   assert(!lig(AJ_AVANCADAS));
-  assert(!visivel(naTela(AJ_TEX_MB)));
+  assert(visivel(mais) && !visivel(noite) && !visivel(memoria));
   puts("ajustes_unificar: OK");
   return 0;
 }

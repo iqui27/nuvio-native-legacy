@@ -4,7 +4,12 @@ static LtvArena varianteArena;
 static int variantesAtivas;
 static int *canalIndice;
 static unsigned canalIndiceCap;
-static int varianteAlturaScore(int h) { return h==1080?4:h==720?3:h==2160?2:h>0?1:0; }
+static int varianteResAlvo;
+void guia_definir_res_preferida(int opcao) { varianteResAlvo = nv_res_opcao_altura(opcao); }
+static int varianteAlturaScore(int h) {
+  if (varianteResAlvo > 0 && h == varianteResAlvo) return 10;
+  return h==1080?4:h==720?3:h==2160?2:h>0?1:0;
+}
 static int varianteScore(const GCanal *c) { return varianteAlturaScore(nv_res_do_texto(c->nome)); }
 static void variantesMontar(void) {
   ltv_arena_soltar(&varianteArena);variantesAtivas=0;

@@ -355,6 +355,11 @@ TxtLinha txt_linha_corta_familia(TxtEstilo estilo, const char *s, int r, int g,
 TxtLinha txt_linha_corta_enfase(TxtEstilo estilo, const char *s, int r, int g,
                                 int b, int a, float maxW, TxtFamilia familia,
                                 int enfase);
+#ifdef NV_TXT_ITALICO_TEST
+// Forces the app-sheared italic used with SDL_ttf < 2.0.18 (LG firmware), so
+// tests/text_largura.c can check it against any SDL_ttf.
+void txt_teste_italico_proprio(int ligado);
+#endif
 // Clip provider content verbatim, without treating it as a translation key.
 TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g,
                                int b, int a, float maxW);
