@@ -22,9 +22,10 @@
 // PRE-CONDICOES EXPLICITAS (o que ainda nao sai so de entrada de producao):
 //   - F77sU (50%): a mola da superficie do More parada em 0,5
 //     (detmais_shot_mola) depois de o OK de producao abrir a ilha;
-//   - ZnzeM: o trailer abre por trailer_abrir com fonte falsa (sem rede nao ha
-//     fonte de trailer) e o video simulado em 0:48 de 2:24; OK/OK de producao
-//     mostram a moldura. O plano de video fica ATRAS do GL: a captura compoe a
+//   - ZnzeM: a fonte do trailer e uma resposta do IMDb sem rede
+//     (trailerimdb_shot_definir) e o player e o trailer falso do teste, com o
+//     video simulado em 0:48 de 2:24; o OK no Trailer do hero abre, DIR/ESQ
+//     buscam +-10 s (a posicao e conferida) e OK/OK mostram a moldura. O plano de video fica ATRAS do GL: a captura compoe a
 //     arte por baixo do furo (alfa), como a TV;
 //   - a ficha (NjJ50) mostra a sinopse longa do provedor; o hero mostra a
 //     curta: o item do catalogo troca a sinopse entre os dois grupos.
@@ -55,6 +56,8 @@
 #include "text.h"
 #include "tex_cache.h"
 #include "ponteiro.h"
+#include "ctxmenu.h"
+#include "trailerimdb.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include <assert.h>
@@ -112,10 +115,13 @@ static void item(CatItem *c, const char *id, int comLogo, const char *sinopse) {
   snprintf(c->poster, sizeof c->poster, "%s", arteArq);
   if (comLogo) snprintf(c->logo, sizeof c->logo, "%s", logoArq);
 }
-static void catalogo(const char *sinopse) {
-  item(&itens[0], ID_COM_LOGO, 1, sinopse);
-  item(&itens[1], ID_SEM_LOGO, 0, sinopse);
+static void catalogoOrdem(const char *sinopse, int trocado) {
+  item(&itens[trocado ? 1 : 0], ID_COM_LOGO, 1, sinopse);
+  item(&itens[trocado ? 0 : 1], ID_SEM_LOGO, 0, sinopse);
   cat_definir_tudo(itens, 2, NULL, 0);
+}
+static void catalogo(const char *sinopse) {
+  catalogoOrdem(sinopse, 0);
 }
 static void extras(void) {
   const CatItem *c = cat_item(detail_indice());
@@ -143,10 +149,25 @@ static void quadro(void) {
   ilha_posicionar(detail_tem_servidores() ? 2 : 1);
   ilha_coberta(detail_cobre_ilha());
   ilha_desenhar(t);
+  if (ctx_aberto()) ctx_atualizar(1.0f / 60.0f, t);   // app.c: o menu do cartaz por cima
+  ponteiro_desenhar();   // fecha a lista de alvos do quadro (o hit-test le esta)
 }
 static void quadros(int n) { while (n-- > 0) { quadro(); SDL_Delay(8); } }
 
 static int irPara(const char *rot);
+// A ilha More que fechou ainda volta para o «…» (a pagina segura as teclas ate
+// ela pousar, detail.c): espera a producao terminar antes da proxima tecla.
+static void maisPousou(void) {
+  int i;
+  for (i = 0; i < 400 && detmais_visivel() >= .003f; i++) quadros(1);
+}
+// Com a ilha aberta, espera a superficie assentar (detmais_pronto).
+static void maisPronto(void) {
+  int i;
+  for (i = 0; i < 400 && detmais_aberto() && !detmais_pronto(); i++) quadros(1);
+}
+static void tecla(SDL_Keycode k);
+static int maisAte(int acao);
 static void confFoco(const char *esperado, const char *o);
 // O trailer chega DEPOIS da abertura (P2): com o foco em Rate, o trailer entra
 // na linha antes dele e o foco medido tem de continuar em Rate.
@@ -159,6 +180,123 @@ static void trailerAtrasado(void) {
   extras();
   quadros(6);
   confFoco("Rate", "o trailer chegou e entrou antes de Rate: o foco segue em Rate");
+}
+// Um evento solto pela pagina (sem quadro entre eles).
+static void evento(int tipo, SDL_Keycode k, SDL_Scancode sc) {
+  SDL_Event e;
+  memset(&e, 0, sizeof e);
+  e.type = tipo; e.key.keysym.sym = k; e.key.keysym.scancode = sc; e.key.timestamp = agora();
+  detail_evento(&e);
+}
+// P1 (gesto): o OK e armado em Rate; o trailer entra antes de Rate ENTRE o
+// KEYDOWN e o KEYUP, sem quadro no meio; o KEYUP de outra tecla fisica nao
+// conclui; o do Return abre a reacao (a acao armada), nunca o Trailer.
+static void gestoArmado(void) {
+  static const char *const nenhum[1] = { "" };
+  CONF(irPara("Rate"), "gesto: foco no Rate");
+  extras_shot_titulo(cat_item(detail_indice())->imdb, TEMPS, 2, nenhum, 0, 6, 17);
+  quadros(4);
+  confFoco("Rate", "gesto: sem trailer, Rate");
+  evento(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  extras();                                  // o trailer chegou com o OK descido
+  evento(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_KP_ENTER);
+  CONF(!dethero_nota_aberta() && !trailer_cheia(), "gesto: soltar outra tecla fisica nao conclui");
+  evento(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  CONF(dethero_nota_aberta() && !trailer_cheia(), "gesto: o KEYUP do Return abre a reacao (acao armada), nao o Trailer");
+  tecla(SDLK_ESCAPE);
+  confFoco("Rate", "gesto: Voltar devolve o foco ao Rate");
+}
+// O alvo que o pointer registrou para o botao `a` da confirmacao (ultimo
+// quadro fechado): os alvos com focar e ativar, menores que a tela.
+static int alvoBotao(int a, float *cx, float *cy) {
+  const PonteiroAlvo *v;
+  int i, n = ponteiro_teste_lista(&v);
+  for (i = n - 1; i >= 0; i--)
+    if (v[i].focar && v[i].ativar && v[i].a == a && v[i].w < 900.0f) {
+      *cx = v[i].x + v[i].w * 0.5f; *cy = v[i].y + v[i].h * 0.5f; return 1;
+    }
+  return 0;
+}
+static void entregarTecla(const SDL_Event *e) { detail_evento(e); }
+// Start over pela confirmacao: o pedido sai com o alvo travado (id, S2:E2 e o
+// ciclo da pagina), por OK, por clique (Magic Remote) e por toque.
+static void inicioTravado(int via) {
+  char id[64], m[200];
+  int t = -1, e = -1;
+  unsigned ciclo = 0;
+  float x = 0, y = 0;
+  SDL_Event ev;
+  static const char *const nome[] = { "OK", "clique", "toque" };
+  CONF(irPara("More options"), "inicio: foco no More");
+  tecla(SDLK_RETURN); quadros(40);
+  CONF(maisAte(DMAIS_INICIO), "inicio: More > Play from the beginning");
+  tecla(SDLK_RETURN); quadros(6);
+  CONF(rewatchui_confirmar_aberta(), "inicio: confirmacao aberta");
+  (void)detail_pediu_do_inicio();
+  if (via == 0) tecla(SDLK_RETURN);
+  else {
+    CONF(alvoBotao(0, &x, &y), "inicio: o botao Start over registrou alvo de ponteiro");
+    memset(&ev, 0, sizeof ev);
+    if (via == 1) {
+      ev.type = SDL_MOUSEMOTION; ev.motion.x = (int)x; ev.motion.y = (int)y;
+      ponteiro_evento(&ev, entregarTecla); quadros(2);
+      ev.type = SDL_MOUSEBUTTONDOWN; ev.button.button = SDL_BUTTON_LEFT; ev.button.x = (int)x; ev.button.y = (int)y;
+      ponteiro_evento(&ev, entregarTecla);
+      ev.type = SDL_MOUSEBUTTONUP; ponteiro_evento(&ev, entregarTecla);
+    } else {
+      ev.type = SDL_FINGERDOWN; ev.tfinger.touchId = 1; ev.tfinger.fingerId = 1;
+      ev.tfinger.x = x / 1920.0f; ev.tfinger.y = y / 1080.0f; ev.tfinger.timestamp = agora();
+      ponteiro_evento(&ev, entregarTecla);
+      quadros(1);
+      ev.type = SDL_FINGERUP; ev.tfinger.timestamp = agora();
+      ponteiro_evento(&ev, entregarTecla);
+    }
+    quadros(2);
+  }
+  CONF(!rewatchui_confirmar_aberta(), "inicio: a escolha fecha a confirmacao");
+  quadros(1);   // detail_atualizar consome a escolha (teclado, clique e toque iguais)
+  snprintf(m, sizeof m, "inicio por %s: Start over sai com o alvo travado (titulo, S2:E2, ciclo)", nome[via]);
+  CONF(detail_pediu_alvo_travado(id, sizeof id, &t, &e, &ciclo) && !strcmp(id, ID_COM_LOGO) &&
+       t == 2 && e == 2 && ciclo && ciclo == detail_ciclo(), m);
+  snprintf(m, sizeof m, "inicio por %s: o roteador recebe \"do inicio\"", nome[via]);
+  CONF(detail_pediu_do_inicio(), m);
+  quadros(4);
+}
+// Sources for S2:E2: o roteador recebe a folha de fontes com o episodio travado.
+static void fontesTravadas(void) {
+  int t = -1, e = -1;
+  CONF(irPara("More options"), "fontes: foco no More");
+  tecla(SDLK_RETURN); quadros(40);
+  CONF(detmais_acao(detmais_foco()) == DMAIS_FONTES, "fontes: 1a linha Sources");
+  (void)detail_pediu_fontes();
+  tecla(SDLK_RETURN);
+  CONF(detail_pediu_fontes() && detail_pediu_fontes_ep(&t, &e) && t == 2 && e == 2,
+       "fontes: o roteador recebe Fontes com S2:E2 travado");
+  quadros(20);
+  confFoco("More options", "fontes: o foco volta ao More");
+}
+// Add to a list: o seletor segue o titulo mesmo com o catalogo republicado em
+// outra ordem (o indice passa a ser de outra obra).
+static void listaIdentidade(void) {
+  const CatItem *c;
+  SDL_Event e;
+  CONF(irPara("More options"), "lista: foco no More");
+  tecla(SDLK_RETURN); quadros(40);
+  CONF(maisAte(DMAIS_LISTA), "lista: More > Add to a list");
+  tecla(SDLK_RETURN); quadros(10);
+  c = ctx_titulo();
+  CONF(ctx_aberto() && c && !strcmp(c->imdb, ID_COM_LOGO), "lista: o seletor abre para MobLand");
+  catalogoOrdem(SINOPSE_CURTA, 1);
+  quadros(4);
+  c = ctx_titulo();
+  CONF(ctx_aberto() && c && !strcmp(c->imdb, ID_COM_LOGO),
+       "lista: catalogo republicado em outra ordem, o seletor segue MobLand");
+  memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE;
+  ctx_evento(&e);   // app.c: com o menu aberto, o evento e dele
+  quadros(10);
+  CONF(!ctx_aberto(), "lista: Voltar fecha o seletor");
+  catalogoOrdem(SINOPSE_CURTA, 0);
+  quadros(4);
 }
 // Uma tecla de verdade: KEYDOWN e KEYUP pela pagina, e o que o roteador de
 // app.c faz com o pedido de foco do relogio (relogioFocoPedir) e o Baixo nele.
@@ -185,6 +323,7 @@ static void confFoco(const char *esperado, const char *o) {
 static int irPara(const char *rot) {
   char f[160];
   int i;
+  maisPousou();
   for (i = 0; i < 8; i++) { foco(f, sizeof f); if (!strcmp(f, rot)) return 1; tecla(SDLK_LEFT); }
   for (i = 0; i < 8; i++) { foco(f, sizeof f); if (!strcmp(f, rot)) return 1; tecla(SDLK_RIGHT); }
   return 0;
@@ -192,9 +331,17 @@ static int irPara(const char *rot) {
 // No More aberto, desce ate a linha DMAIS_* `acao`.
 static int maisAte(int acao) {
   int i;
+  maisPronto();
   for (i = 0; i < DMAIS_N && detmais_aberto(); i++) {
     if (detmais_acao(detmais_foco()) == acao) return 1;
     tecla(SDLK_DOWN);
+  }
+  if (!(detmais_aberto() && detmais_acao(detmais_foco()) == acao)) {
+    char f[160];
+    foco(f, sizeof f);
+    printf("  diag: vis=%.4f maisAte(%d) aberto=%d pronto=%d linha=%d foco=\"%s\" nota=%d conf=%d ctx=%d trailer=%d\n", detmais_visivel(), acao,
+           detmais_aberto(), detmais_pronto(), detmais_acao(detmais_foco()), f, dethero_nota_aberta(),
+           rewatchui_confirmar_aberta(), ctx_aberto(), trailer_cheia());
   }
   return detmais_aberto() && detmais_acao(detmais_foco()) == acao;
 }
@@ -272,6 +419,12 @@ static void heroEstados(void) {
   tecla(SDLK_DOWN);
   confFoco("Continue S2:E2", "Baixo na ilha volta ao primario");
   trailerAtrasado();
+  gestoArmado();
+  fontesTravadas();
+  listaIdentidade();
+  inicioTravado(0);
+  inicioTravado(1);
+  inicioTravado(2);
 }
 
 static void overlayEstados(void) {
@@ -342,20 +495,35 @@ static void semLogo(void) {
 
 static void trailerCheio(void) {
   VideoSimulacao v;
+  char m[160];
+  abrir(0);
   memset(&v, 0, sizeof v);
   v.pronto = 1; v.aceita = 1; v.tocando = 1; v.pos = 48.0; v.duracao = 144.0; v.bufferFim = 144.0;
+  v.buscaMove = 1;   // video_buscar move a posicao simulada
   video_simular(&v);
+  // A fonte: a resposta do IMDb (sem rede) e o trailer falso do teste no lugar
+  // do player de video; quem escolhe a fonte e abre e a pagina (Trailer no hero).
+  trailerimdb_shot_definir(ID_COM_LOGO, "Official Series Trailer", "https://nvteste.invalid/trailer.mp4", 1080);
   trailer_teste_falso(1);
-  trailer_abrir("fixture:trailer", (GfxRect){ 0, 0, 1920, 1080 }, 1, 1);
+  CONF(irPara("Trailer"), "trailer: foco no Trailer do hero");
+  tecla(SDLK_RETURN);
   quadros(4);
-  CONF(trailer_cheia(), "trailer em tela cheia");
+  CONF(trailer_cheia(), "trailer: OK no Trailer do hero abre em tela cheia");
+  tecla(SDLK_RIGHT);
+  snprintf(m, sizeof m, "trailer: DIR busca +10 s (0:48 -> %.0f s)", trailer_posicao());
+  CONF(trailer_posicao() == 58.0, m);
+  tecla(SDLK_LEFT);
+  snprintf(m, sizeof m, "trailer: ESQ busca -10 s (-> %.0f s)", trailer_posicao());
+  CONF(trailer_posicao() == 48.0, m);
   tecla(SDLK_RETURN);
-  CONF(trailer_pausado() && trailer_osd_visivel(), "OK pausa e mostra a moldura");
+  CONF(trailer_pausado() && trailer_osd_visivel(), "trailer: OK pausa e mostra a moldura");
   tecla(SDLK_RETURN);
-  CONF(!trailer_pausado() && trailer_osd_visivel(), "OK continua; a moldura fica 3 s");
+  CONF(!trailer_pausado() && trailer_osd_visivel(), "trailer: OK continua; a moldura fica 3 s");
   salvar("trailer-tela-cheia", 1);
   tecla(SDLK_ESCAPE);
-  CONF(!trailer_cheia(), "Voltar fecha o trailer");
+  CONF(!trailer_cheia(), "trailer: Voltar fecha o trailer");
+  quadros(10);
+  confFoco("Trailer", "trailer: Voltar devolve o foco ao Trailer");
   trailer_teste_falso(-1);
   video_simular(NULL);
 }
@@ -433,6 +601,8 @@ int main(int argc, char **argv) {
     arteVideo = SDL_ConvertSurfaceFormat(a, SDL_PIXELFORMAT_RGBA32, 0);
     SDL_FreeSurface(a);
     assert(arteVideo && arteVideo->w == 1920 && arteVideo->h == 1080); }
+  ponteiro_teste_janela(1920, 1080);   // a janela escondida e 64x64: o ponteiro mede em 1080p
+  ponteiro_teste_toque(1);
   SDL_Delay(2);   // OK com timestamp 0 conta como "nao descido"
   catalogo(SINOPSE_CURTA);
 

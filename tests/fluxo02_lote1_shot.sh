@@ -68,6 +68,29 @@ for e in entradas:
                                                   foco, esp, e["expectedAppFile"]))
     erros += not ok
     okn += ok
+# O FUNDO DO HERO contra a prancha (arte limpa + veus da prancha): o centro da
+# arte e um ponto do lado direito, nos estados com o hero por cima. O-01 tem a
+# ilha do More no centro: so o lado direito. Tolerancia por canal.
+TOL = 8
+lote = os.path.dirname(os.path.abspath(mapa))
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+if Image is None:
+    print("  FALHA: sem PIL para conferir o fundo"); erros += 1
+else:
+    for e in entradas:
+        if not (e["code"].startswith("H-") or e["code"] in ("O-01", "O-02")): continue
+        r = Image.open(os.path.join(lote, e["refFile"])).convert("RGB")
+        a = Image.open(os.path.join(saida, e["expectedAppFile"])).convert("RGB")
+        pts = [(1380, 400)] if e["code"] == "O-01" else [(960, 540), (1380, 400)]
+        for p in pts:
+            pr, pa = r.getpixel(p), a.getpixel(p)
+            d = max(abs(x - y) for x, y in zip(pr, pa))
+            ok = d <= TOL
+            print("  %s fundo %-5s %-11s ref=%-15s app=%-15s d=%d" % ("ok:" if ok else "FALHA:", e["code"], p, pr, pa, d))
+            erros += not ok
 extras = sorted(set(vistos) - {e["state"] for e in entradas})
 if extras: print("  FALHA: estados fora do mapa: %s" % extras); erros += 1
 print("mapa: %d/%d conferidos" % (okn, len(entradas)))
