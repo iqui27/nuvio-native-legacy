@@ -113,15 +113,15 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int stream,
  }
  if(scenario==DV_SUBTYPE) {
   e->info.tracks[0]=(DtsTrack){.stream_index=0,.kind=DTS_VIDEO};
-  if(subtype_title_mode==4) {
+  if(subtype_title_mode==4 || subtype_title_mode==6 || subtype_title_mode==7) {
    e->info.n_tracks=3;
    e->info.tracks[1]=(DtsTrack){.stream_index=2,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[1].codec,"dts");strcpy(e->info.tracks[1].language,"en");if(subtype_title_mode==6) strcpy(e->info.tracks[1].title,"DTS-HD MA (DTS core 5.1)"); else if(subtype_title_mode==7) strcpy(e->info.tracks[1].title,"DTS-HD 5.1"); else strcpy(e->info.tracks[1].title,"DTS 5.1");
    e->info.tracks[2]=(DtsTrack){.stream_index=3,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"ac3");strcpy(e->info.tracks[2].language,"en");
    e->info.audio_stream=stream<0?2:stream;
   } else {
    e->info.n_tracks=4;
-   e->info.tracks[1]=(DtsTrack){.stream_index=1,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[1].codec,"dts");strcpy(e->info.tracks[1].language,"en");if(subtype_title_mode==0) strcpy(e->info.tracks[1].title,""); else if(subtype_title_mode==2 || subtype_title_mode==3) strcpy(e->info.tracks[1].title,"English 5.1"); else if(subtype_title_mode==5 || subtype_title_mode==8) strcpy(e->info.tracks[1].title,"DTS 5.1"); else strcpy(e->info.tracks[1].title,"DTS core");
-   e->info.tracks[2]=(DtsTrack){.stream_index=2,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"dts");strcpy(e->info.tracks[2].language,"en");if(subtype_title_mode==0) strcpy(e->info.tracks[2].title,""); else if(subtype_title_mode==2) strcpy(e->info.tracks[2].title,"English 5.1"); else if(subtype_title_mode==5) strcpy(e->info.tracks[2].title,"DTS 5.1"); else if(subtype_title_mode==8) strcpy(e->info.tracks[2].title,"DTS-HD MA (DTS core 5.1)"); else strcpy(e->info.tracks[2].title,"DTS-HD MA 5.1");
+   e->info.tracks[1]=(DtsTrack){.stream_index=1,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[1].codec,"dts");strcpy(e->info.tracks[1].language,"en");if(subtype_title_mode==0) strcpy(e->info.tracks[1].title,""); else if(subtype_title_mode==2 || subtype_title_mode==3) strcpy(e->info.tracks[1].title,"English 5.1"); else if(subtype_title_mode==5 || subtype_title_mode==8) strcpy(e->info.tracks[1].title,"DTS 5.1"); else if(subtype_title_mode==9) strcpy(e->info.tracks[1].title,"DTS-HD HRA 5.1"); else strcpy(e->info.tracks[1].title,"DTS core");
+   e->info.tracks[2]=(DtsTrack){.stream_index=2,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"dts");strcpy(e->info.tracks[2].language,"en");if(subtype_title_mode==0) strcpy(e->info.tracks[2].title,""); else if(subtype_title_mode==2) strcpy(e->info.tracks[2].title,"English 5.1"); else if(subtype_title_mode==5) strcpy(e->info.tracks[2].title,"DTS 5.1"); else if(subtype_title_mode==8) strcpy(e->info.tracks[2].title,"DTS-HD MA (DTS core 5.1)"); else if(subtype_title_mode==9) strcpy(e->info.tracks[2].title,"DTS 5.1"); else strcpy(e->info.tracks[2].title,"DTS-HD MA 5.1");
    e->info.tracks[3]=(DtsTrack){.stream_index=3,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[3].codec,"ac3");strcpy(e->info.tracks[3].language,"en");
    e->info.audio_stream=stream<0?1:stream;
   }
@@ -1123,6 +1123,11 @@ int main(int argc,char **argv) {
    dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
    p=start(0,-1,&sel,0,1);s=wait_status(p,0,0);assert(!s.failed && s.info.audio_stream==2);dts_playback_close(p);
   }
+  /* HRA is a precise different subtype, not a broad DTS-HD label: it must not
+   * compete with the remaining Master Audio candidate. */
+  subtype_title_mode=9;
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+  p=start(0,-1,&sel,0,1);s=wait_status(p,0,0);assert(!s.failed && s.info.audio_stream==2);dts_playback_close(p);
   subtype_title_mode=0;
  } else assert(0);
  assert(count(&creates)==count(&destroys));printf("DTS playback %s passed\n",argv[1]);return 0;

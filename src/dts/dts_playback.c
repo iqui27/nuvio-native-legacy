@@ -220,8 +220,7 @@ static int codecFeeds(const DtsPlayback *p, const char *codec) {
  * label cannot disprove the exact MKV codec carried in selected.codec, but a
  * different explicit subtype in codec/title does contradict it. Generic "dts"
  * stays non-discriminating: multiple possible DTS variants remain ambiguous. */
-static int titleSaysDtsCore(const char *title) {
-  const char key[] = "core";
+static int titleHasWord(const char *title, const char *key) {
   if (!title) return 0;
   for (const char *p = title; p[0]; p++) {
     int j = 0;
@@ -230,6 +229,13 @@ static int titleSaysDtsCore(const char *title) {
         (!p[j] || !isalnum((unsigned char)p[j]))) return 1;
   }
   return 0;
+}
+static int titleSaysDtsCore(const char *title) {
+  return titleHasWord(title, "core");
+}
+static int titleSaysDtsHra(const char *title) {
+  return titleHasWord(title, "hra") ||
+         (titleHasWord(title, "high") && titleHasWord(title, "resolution"));
 }
 static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t) {
   if (!selected->codec[0]) return 1;
@@ -247,6 +253,7 @@ static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t) {
       /* DTS-HD MA is precise enough to contradict plain DTS-HD; the reverse is
        * under-specified ("DTS-HD 5.1" often omits MA), so it must not veto. */
       if (!strcmp(tf, "DTS-HD MA") && !strcmp(sf, "DTS-HD")) return 0;
+      if (titleSaysDtsHra(t->title)) return !strcmp(sf, "DTS-HD");
     } else if (titleSaysDtsCore(t->title)) return 0;
     return 1;   /* absent, generic or under-specified titles do not discriminate */
   }
