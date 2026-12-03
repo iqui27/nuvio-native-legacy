@@ -4078,9 +4078,15 @@ static int dvPronto(void) {
            tv ? tv->idioma : "-", tv ? tv->codec : "-", dvAudios);
     fflush(stdout);
   }
+  if (m < 0 && !dtsAlimenta && !audioext_pedido(urlAtual) && tv && nv_dvaudio_dts_codec(tv->codec)) {
+    printf("[dv] audio %s cannot be fed (no safe match): stays on the TV player\n", tv->codec);
+    fflush(stdout);
+    dvNao = VIDEO_DV_NAO_AUDIO;
+    dvHabilitado = 0; dvVoltarEntrada(); return 0;
+  }
   if (m >= 0) {
     const char *c = dvAudioCodec[m];
-    if (ajustes_dts_desligado() && (nv_dts_truehd_codec(c) || !strncmp(c, "A_DTS", 5))) {
+    if (ajustes_dts_desligado() && (nv_dts_truehd_codec(c) || nv_dvaudio_dts_codec(c))) {
       dvNao = VIDEO_DV_NAO_AUDIO; dvHabilitado = 0; dvVoltarEntrada(); return 0;
     }
     // Keep the selected TrueHD track; the opt-in DV path converts its audio.
@@ -4112,6 +4118,7 @@ static int dvPronto(void) {
       dvNao = VIDEO_DV_NAO_AUDIO;
       dvHabilitado = 0; dvVoltarEntrada(); return 0;
     }
+    if (nAudio != dvAudios) dvAudioMkvOrd = m;
   }
   return 1;
 }
@@ -4121,11 +4128,16 @@ static int dvPronto(void) {
 // Antes o player fechava (log da C9: "playback failed" e logo "saida").
 static void dtsVoltarNativo(const char *motivo) {
   char lu[sizeof legUrlAtual];
+  int pausado = pausaPedida;
   dtsEstado = VIDEO_DTS_FALHOU;
   printf("[dts] conversao falhou (%s): volta ao player nativo em %.1fs\n", motivo, posSeg);
   fflush(stdout);
   snprintf(lu, sizeof lu, "%s", legUrlAtual);
   if (!recarregarMesmaFonte(posSeg, -1, -1, lu)) falhou = 1;
+  else {
+    pausaPedida = pausado;
+    if (pausado) recarregarPausa = 1;
+  }
   ack_publicar();
 }
 // O caminho do DV nem chegou a abrir (plano MSE, conversor ausente): a mesma
@@ -4187,7 +4199,7 @@ static int iniciarDts(int stream) {
     snprintf(selected.language, sizeof selected.language, "%s", dvAudioIdioma[dvAudioMkvOrd]);
     const char *mc = dvAudioCodec[dvAudioMkvOrd];
     snprintf(selected.codec, sizeof selected.codec, "%s", !strcmp(mc, "A_EAC3") ? "eac3"
-             : nv_dts_truehd_codec(mc) ? "truehd" : !strncmp(mc, "A_DTS", 5) ? "dts" : "ac3");
+             : nv_dts_truehd_codec(mc) ? "truehd" : nv_dvaudio_dts_codec(mc) ? "dts" : "ac3");
     ordinal = dvAudioMkvOrd; count = dvAudios; trocada = 1;
   }
   dtsLegAntes = legAtual; dtsLegCount = nLeg;
@@ -4229,7 +4241,10 @@ static int iniciarDts(int stream) {
   dtsRotaOff = ajustes_dts_desligado() ? 1
              : dtsModoDv && ajustes_dts_original() && __atomic_load_n(&edidDts, __ATOMIC_ACQUIRE) > 0
              ? NV_DTS_ROUTE_NATIVE : 0;
-  dts_playback_next_audio_route(dtsRotaTruehd, dtsModoDv ? ajustes_dv_audio() : 0, dtsRotaOff);
+  int dtsRotaOffArg = dtsRotaOff;
+  if (dtsModoDv && !dtsRotaOff && dvDtsNativoVence() > 0)
+    dtsRotaOffArg |= NV_DTS_ROUTE_NO_STARTUP;
+  dts_playback_next_audio_route(dtsRotaTruehd, dtsModoDv ? ajustes_dv_audio() : 0, dtsRotaOffArg);
   dts_playback_next_seamless(1);
   extAtivo = audioext_pedido(urlAtual);
   if (extAtivo) {

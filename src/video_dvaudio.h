@@ -74,6 +74,13 @@ static inline int nv_dvaudio_escolher(int n, int atual, const char (*codec)[16],
 // lados nao contradiz. Lista da TV ainda vazia (sourceInfo nao chegou): a TV
 // toca a faixa padrao, e vale o indice como sempre. Devolve o ordinal no MKV, ou
 // -1 sem correspondencia segura (quem chama nao troca).
+static inline const char *nv_dvaudio_familia(const char *codec,
+                                             const char *(*familia)(const char *)) {
+  const char *f = familia(codec ? codec : "");
+  if (nv_dvaudio_dts_codec(f)) return "DTS";
+  return f;
+}
+
 static inline int nv_dvaudio_localizar(int nTv, int nMkv, int atualTv, const char *tvIdioma,
                                        const char *tvCodec, int tvCanais,
                                        const char (*codec)[16], const char (*idioma)[8],
@@ -81,10 +88,10 @@ static inline int nv_dvaudio_localizar(int nTv, int nMkv, int atualTv, const cha
                                        int (*casa)(const char *, const char *),
                                        const char *(*familia)(const char *)) {
   int i, achou = -1, n = 0;
-  const char *ft = familia(tvCodec ? tvCodec : "");
+  const char *ft = nv_dvaudio_familia(tvCodec, familia);
 #define NV_DVAUDIO_CASA(i) \
-  ((!tvIdioma || !tvIdioma[0] || !idioma[i][0] || !strcmp(idioma[i], "und") || casa(idioma[i], tvIdioma)) && \
-   (!ft[0] || !familia(codec[i])[0] || !strcmp(ft, familia(codec[i]))) && \
+  ((!tvIdioma || !tvIdioma[0] || !strcmp(tvIdioma, "und") || !idioma[i][0] || !strcmp(idioma[i], "und") || casa(idioma[i], tvIdioma)) && \
+   (!ft[0] || !nv_dvaudio_familia(codec[i], familia)[0] || !strcmp(ft, nv_dvaudio_familia(codec[i], familia))) && \
    (tvCanais <= 0 || !canais || canais[i] <= 0 || canais[i] == tvCanais))
   if (atualTv < 0) return -1;
   if (nTv <= 0) return atualTv < nMkv ? atualTv : -1;
@@ -115,9 +122,8 @@ typedef struct {
 static inline int nv_dvaudio_par(const NvDvAudioTrack *a, const NvDvAudioTrack *b,
                                 int (*casa)(const char *, const char *),
                                 const char *(*familia)(const char *)) {
-  const char *ac = familia(a->codec), *bc = familia(b->codec);
-  if (!strncmp(ac, "DTS", 3)) ac = "DTS";
-  if (!strncmp(bc, "DTS", 3)) bc = "DTS";
+  const char *ac = nv_dvaudio_familia(a->codec, familia);
+  const char *bc = nv_dvaudio_familia(b->codec, familia);
   return (!a->idioma[0] || !b->idioma[0] || !strcmp(a->idioma, "und") ||
           !strcmp(b->idioma, "und") || casa(a->idioma, b->idioma)) &&
          (!ac[0] || !bc[0] || !strcmp(ac, bc)) &&
