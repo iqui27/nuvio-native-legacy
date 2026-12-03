@@ -233,21 +233,25 @@ static int titleHasWord(const char *title, const char *key) {
 static int titleSaysDtsCore(const char *title) {
   return titleHasWord(title, "core");
 }
-static int titleHasPhrase(const char *title, const char *key) {
+static int titleHasAdjacentWords(const char *title, const char *first, const char *second) {
+  size_t nf = strlen(first), ns = strlen(second);
   if (!title) return 0;
-  size_t n = strlen(key);
   for (const char *p = title; p[0]; p++) {
     size_t j = 0;
-    while (j < n && tolower((unsigned char)p[j]) == key[j]) j++;
-    if (j == n && (p == title || !isalnum((unsigned char)p[-1])) &&
-        (!p[j] || !isalnum((unsigned char)p[j]))) return 1;
+    const char *q;
+    if (p != title && isalnum((unsigned char)p[-1])) continue;
+    while (j < nf && tolower((unsigned char)p[j]) == first[j]) j++;
+    if (j != nf || isalnum((unsigned char)p[j])) continue;
+    q = p + nf;
+    while (*q && !isalnum((unsigned char)*q)) q++;
+    for (j = 0; j < ns && tolower((unsigned char)q[j]) == second[j]; j++);
+    if (j == ns && !isalnum((unsigned char)q[j])) return 1;
   }
   return 0;
 }
 static int titleSaysDtsHra(const char *title) {
   return titleHasWord(title, "hra") ||
-         titleHasPhrase(title, "high resolution") ||
-         titleHasPhrase(title, "high-resolution");
+         titleHasAdjacentWords(title, "high", "resolution");
 }
 static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t) {
   if (!selected->codec[0]) return 1;
