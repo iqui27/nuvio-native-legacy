@@ -8066,6 +8066,25 @@ void app_atualizar(float dt, Uint32 agora) {
         farolPendLimpar();
       }
     }
+    // ALVO TRAVADO DA CONFIRMACAO (Start over / Resume do hero [spec]): o
+    // episodio que a pessoa viu na pergunta vale sobre o slot do Continuar
+    // assistindo e a cena do painel; se a pagina trocou de ciclo ou de titulo
+    // entre o pedido e aqui, o pedido cai (nada toca o titulo errado).
+    { char aImdb[64];
+      int aT = 0, aE = 0;
+      unsigned aCiclo = 0;
+      if (detail_pediu_alvo_travado(aImdb, sizeof aImdb, &aT, &aE, &aCiclo) && querTocar) {
+        const CatItem *ciA = cat_item(detail_indice());
+        if (!ciA || strcmp(ciA->imdb, aImdb) || !aCiclo || aCiclo != detail_ciclo()) {
+          printf("[detail] pedido da confirmacao descartado: a pagina mudou (%s)\n", aImdb);
+          fflush(stdout);
+          querTocar = 0; doInicio = 0;
+        } else if (aE > 0) {
+          cwTocarT = aT; cwTocarE = aE; cwRewatch = -1;
+          cenaPainelLimpar();
+        }
+      }
+    }
     const JsMotor *salaJ = juntos_motor();
     const CatItem *tituloJ = cat_item(detail_indice());
     if (querTocar && juntos_no_player() && tituloJ) {

@@ -3333,6 +3333,12 @@ static int heroSpecPontoSalvo(void) {
 // O pedido da confirmacao de Start over (vcR3S), consumido UMA vez por quadro:
 // teclado, toque e clique chegam aqui igual. So age se o alvo que a
 // confirmacao apresentou ainda e o do primario (titulo e episodio).
+// O ALVO TRAVADO do pedido de reproducao da confirmacao (Start over/Resume):
+// titulo, episodio e ciclo da pagina, ate a abertura do player (app.c), como o
+// episodio travado da rota de Sources (pedFontesT/E).
+static char pedAlvoImdb[64];
+static int pedAlvoT, pedAlvoE, pedAlvoTem;
+static unsigned pedAlvoCiclo;
 static void heroSpecConfirmacao(void) {
   char alvo[64];
   int p = rewatchui_confirmar_pedido(), t = 0, e = 0, ct, ce;
@@ -3341,6 +3347,8 @@ static void heroSpecConfirmacao(void) {
   if (!ci || !rewatchui_confirmar_alvo(alvo, sizeof alvo, &t, &e) || strcmp(alvo, ci->imdb)) return;
   if (!heroSpecEpisodio(&ct, &ce)) ct = ce = 0;
   if (ct != t || ce != e) return;
+  snprintf(pedAlvoImdb, sizeof pedAlvoImdb, "%s", ci->imdb);
+  pedAlvoT = t; pedAlvoE = e; pedAlvoCiclo = detail_ciclo(); pedAlvoTem = 1;
   if (p == RWC_RECOMECAR) pedDoInicio = 1;
   else if (p == RWC_RETOMAR) { pedReproduzir = 1; pedReproduzirExterno = 0; }
 }
@@ -3547,6 +3555,7 @@ static void heroSpecAgir(int acao) {
 // sobrevive a outra pagina).
 static void heroSpecFecharOverlays(void) {
   okLimpar();
+  pedAlvoTem = 0;
   dethero_nota_fechar();
   rewatchui_confirmar_fechar();
   (void)rewatchui_confirmar_pedido();
@@ -10230,6 +10239,21 @@ static void detalheFundo(float s) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, pg);
   }
+  // HERO [spec] (srj7l): no topo a arte e LIMPA (cover, sem a vinheta legada) e
+  // o unico veu e o da prancha (dethero_veus, por cima). O modo do Fundo
+  // (Frost/Arte borrada) so entra conforme a pagina rola (pg), sob a arte que
+  // sai; fora do hero [spec] nada muda.
+  if (heroSpecAtivo() && !comTrailer && tex && !artePoster) {
+    if (modo != FUNDO_ARTE && pg > 0.005f) {
+      GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+      fundo_borrada_veu(DET_VEU_BORRADA);
+      fundo_desenhar_modo(modo, tela, 0.0f, arte, aEntrada * pg);
+      fundo_borrada_veu(-1.0f);
+    }
+    fundoEsperaArte(alvo, aEntrada * (1.0f - arteAlpha));
+    desenhaArteDetalhe(alvo, tex, arte, 0, arteAlpha * aEntrada * (1.0f - 0.85f * pg), pg);
+    return;
+  }
   // Frost independe da textura; a arte e apenas a camada opcional do topo.
   if (modo == FUNDO_ARTE || comTrailer ||
       (modo != FUNDO_FROST && (artePoster || !tex))) {
@@ -10562,6 +10586,16 @@ int detail_pediu_explorar_selo(int *tipo, char *fio, size_t capFio) {
 // "Reproduzir desde o inicio" ainda cai no mesmo caminho do primario: o
 // roteador so sabe abrir o player no ponto salvo. Consumir o pedido aqui evita
 // que ele fique pendurado.
+int detail_pediu_alvo_travado(char *imdb, size_t n, int *t, int *e, unsigned *ciclo) {
+  int v = pedAlvoTem;
+  pedAlvoTem = 0;
+  if (!v) return 0;
+  if (imdb && n) snprintf(imdb, n, "%s", pedAlvoImdb);
+  if (t) *t = pedAlvoT;
+  if (e) *e = pedAlvoE;
+  if (ciclo) *ciclo = pedAlvoCiclo;
+  return 1;
+}
 int detail_pediu_do_inicio(void)  { int v = pedDoInicio;   pedDoInicio = 0;   return v && aberto && !saindo; }
 
 // Uma vez por pedido: a pagina saiu por ESQUERDA e quer a barra lateral no

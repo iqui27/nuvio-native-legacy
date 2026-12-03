@@ -91,6 +91,10 @@ void detail_shot_foco(char *dst, size_t n);
 #endif
 int  detail_fonte_servidor(void); // consumes requested provider; -1 ordinary Sources
 int  detail_pediu_fontes_ep(int *temporada, int *episodio);
+// O alvo travado do ultimo pedido de reproducao da confirmacao do hero [spec]
+// (Start over / Resume): id do titulo, T/E (0/0 no filme) e o ciclo da pagina
+// (detail_ciclo) em que foi pedido. 1 uma vez; 0 sem alvo (pedido sem trava).
+int  detail_pediu_alvo_travado(char *imdb, size_t n, int *t, int *e, unsigned *ciclo);
 int  detail_pediu_fontes(void);       // OK segurado, ou o botao "..."
 // O episodio travado junto com o pedido de fontes (toque no card com
 // "Escolher a fonte ao reproduzir", ou "Fontes deste episodio" no menu).
