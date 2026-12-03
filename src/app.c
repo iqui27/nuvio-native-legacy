@@ -437,6 +437,27 @@ static int inicioSessaoVale(const CatItem *ci, int t, int e) {
   if (t != inicioSessao.t || e != inicioSessao.e) return 0;
   return !inicioSessao.ciclo || inicioSessao.ciclo == detail_ciclo();
 }
+// START OVER ANTES DE FECHAR A SESSAO PARA UMA TROCA (fonte da folha, arquivo
+// de "Arquivos desta fonte"): so a sessao VIVA da intencao a leva adiante.
+// Tocou de fato? A troca segue da posicao real; o guarda (ponto antigo) e lido
+// antes de fechar — se ja passou dele, a sessao e comum dali em diante.
+static void inicioAntesDaTroca(void) {
+  int sessaoViva = player_aberto() || player_mini_ativo();
+  if (inicioSessao.ativo && !sessaoViva) inicioSessaoSoltar("[sem sessao aberta]");
+  if (inicioSessao.ativo) {
+    // A sessao que vai fechar tem de ser a da intencao (snapshot do player).
+    CatItem antes;
+    if (player_ultimo_titulo(&antes, NULL, NULL) && !inicioMesmoTitulo(&antes))
+      inicioSessaoSoltar("[a sessao aberta e de outro titulo]");
+  }
+  if (inicioSessao.ativo) {
+    double p = 0.0;
+    int guarda;
+    if (player_tocou_real(&p)) { inicioSessao.tocou = 1; inicioSessao.pos = p; }
+    guarda = player_recomeco_ativo();
+    if (inicioSessao.tocou && !guarda) inicioSessaoSoltar("[tocou e passou do ponto antigo]");
+  }
+}
 #ifdef NV_SHOT_HOOKS
 // Capturas: roda entre o fechamento do player e a reabertura da troca de fonte
 // (onde o Continuar assistindo republica o catalogo de verdade).
@@ -2046,7 +2067,37 @@ static void idBaseDoTitulo(char *dst, size_t tam) {
 // O nome que a folha de Fontes poe no titulo de cada linha: o do item que
 // idBaseDoTitulo usa (o player aberto, senao o detalhe). Canal fica sem nome
 // e a folha cai no addon.
+// A IDENTIDADE DA FOLHA DE FONTES, fixada quando ela abre: a obra (id + tipo)
+// e o T/E para quem ela foi aberta — a sessao do player (o snapshot de
+// player_abrir), ou a obra da pagina (detail_copia_obra), nunca o slot relido.
+// `marca` e a geracao da folha: vai com a folha (stream_folha_marca), volta
+// com a escolha em "Arquivos desta fonte" e e conferida antes da entrega.
+// Escolha de uma folha anterior (outra marca) e obsoleta e cai.
+typedef struct { int tem; CatItem c; int t, e; unsigned marca; } FolhaIdent;
+static FolhaIdent folhaIdent;
+static unsigned folhaMarcas;
+static void folhaIdentAgora(FolhaIdent *f) {
+  int doPlayer = player_aberto() && !juntosui_escolhendo_filme();
+  memset(f, 0, sizeof *f);
+  if (player_id_canal()[0]) return;
+  if (doPlayer) {
+    f->tem = player_ultimo_titulo(&f->c, NULL, NULL);
+    player_episodio_atual(&f->t, &f->e);
+  } else {
+    f->tem = detail_copia_obra(&f->c);
+    if (folhaTocarE > 0) { f->t = folhaTocarT; f->e = folhaTocarE; }
+    else detail_ep_foco(&f->t, &f->e);
+  }
+  if (!f->c.imdb[0]) f->tem = 0;
+}
+static void folhaIdentFixar(void) {
+  folhaIdentAgora(&folhaIdent);
+  folhaIdent.marca = ++folhaMarcas;
+  if (!folhaIdent.marca) folhaIdent.marca = ++folhaMarcas;
+  stream_folha_marca(folhaIdent.marca);
+}
 static void nomeParaFolha(void) {
+  folhaIdentFixar();
   const CatItem *c = player_id_canal()[0] ? NULL
                    : cat_item(player_aberto() && !juntosui_escolhendo_filme() ? player_indice() : detail_indice());
   stream_folha_nome(c ? c->titulo : "");
@@ -3431,6 +3482,10 @@ static char parteUrl[NV_MEDIA_URL_MAX];
 static int parteMp4, parteRenovou;   // .mp4; links novos pedidos depois de tocar
 static PartesLista parteArqLista;    // o item do arquivo tocando (sessao ou nao)
 static int parteArqK = -1;
+// A IDENTIDADE (id + tipo + T/E) a que o pedido de link do TorBox esta
+// vinculado: a do titulo reaberto na escolha, ou a da sessao no Retomar da
+// parte guardada. A entrega confere a sessao aberta contra ela; outra = cai.
+static struct { int tem; CatItem c; int t, e; } parteIdent;
 // A FONTE QUE TOCA E UMA PARTE? Arquivo bem mais curto que o titulo (o aviso
 // de duracao, player_parece_parte): pergunta ao TorBox pelos outros arquivos
 // do item, uma vez por link. Com 2 partes ou mais, a sessao liga sem reabrir
@@ -3465,6 +3520,7 @@ static int nomeMp4(const char *nome) {
 }
 static void parteZerar(void) {
   parteFase = PF_NADA; parteRetomada = 0; partePos = -1; parteRenovou = 0; parteArqK = -1;
+  memset(&parteIdent, 0, sizeof parteIdent);
   parteSalto = -1; parteForcar = 0; parteContagemFeita = 0; parteFimArqFeito = 0; parteFimPos = -1;
   parteSaltoDepois = -1;
   // A deteccao automatica e "uma vez por link" DENTRO de uma reproducao:
@@ -3491,7 +3547,13 @@ static int parteForcarSegue(double d, double pos) {
   fflush(stdout);
   return 1;
 }
+#ifdef NV_SHOT_HOOKS
+static int shotParteEntregas;
+#endif
 static void parteTocar(const char *url, double pos) {
+#ifdef NV_SHOT_HOOKS
+  shotParteEntregas++;
+#endif
   player_do_inicio();
   if (pos > 1.0) player_definir_retomada_fonte(pos);
   snprintf(parteUrl, sizeof parteUrl, "%s", url);
@@ -3523,16 +3585,18 @@ static int perfilPermiteReproduzir(int indice);
 // ao TorBox (o pedido sai so depois da identidade reaberta conferida).
 static int shotPartePedidos;
 int app_shot_parte_pedidos(void) { return shotPartePedidos; }
+// Capturas: quantos links de arquivo chegaram ao player (parteTocar).
+int app_shot_parte_entregas(void) { return shotParteEntregas; }
 void app_shot_escolher_parte(int fonte, const PartesLista *l, int k);
 #endif
-static void abrirParte(int fonte, const PartesLista *l, int k) {
+static void abrirParte(int fonte, const PartesLista *l, int k, const FolhaIdent *ident) {
   int titulo = player_aberto() ? player_indice() : detail_indice();
   if (!perfilPermiteReproduzir(titulo)) { aguardandoFonte = 0; folhaParaTocar = 0; return; }
   const Stream *s = stream_item(fonte);
   Stream escolhida;
   CatItem pedido;
   char alvo[64];
-  int t = 0, e = 0, serie;
+  int t = 0, e = 0, serie, manterInicio = 0;
   PartesPonto pt;
   if (!l || k < 0 || k >= l->n) return;
   // Sem a fonte do addon (o Retomar abriu a parte guardada direto): o arquivo
@@ -3542,33 +3606,31 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
   s = &escolhida;
   aguardandoFonte = 0;
   limparFonteVOD();
-  // A IDENTIDADE DO GESTO, ANTES DE FECHAR: com o player aberto, a da sessao
-  // (o snapshot de player_abrir: id + tipo + T/E), nunca o slot relido — o
-  // catalogo pode ter republicado o indice com o filme homonimo. Sem player,
-  // a copia do slot da pagina na hora do gesto. Serie ou nao sai DELA.
+  // A IDENTIDADE DO GESTO veio com a escolha (a da folha, fixada quando ela
+  // abriu: a sessao do player ou a obra da pagina, com o T/E dela), nunca o
+  // slot relido agora — o catalogo pode ter republicado o indice com o filme
+  // homonimo. Serie ou nao sai DELA.
   reabrirGuardar(titulo);
-  if (player_aberto()) {
-    CatItem daSessao;
-    int st = 0, se = 0;
-    if (player_ultimo_titulo(&daSessao, &st, &se)) reabrirCopia = daSessao;
-    else memset(&reabrirCopia, 0, sizeof reabrirCopia);
-    player_episodio_atual(&t, &e);
-  } else detail_ep_foco(&t, &e);
+  consumirFolhaTocar(NULL, NULL);
+  if (ident && ident->tem && ident->c.imdb[0]) {
+    reabrirCopia = ident->c;
+    t = ident->t; e = ident->e;
+  } else memset(&reabrirCopia, 0, sizeof reabrirCopia);
   pedido = reabrirCopia;
   if (!pedido.imdb[0]) {
     // Sem identidade, a reabertura cairia no ocupante do slot: nada abre.
     printf("[partes] file pick: no title identity for slot %d; nothing opens\n", titulo);
     fflush(stdout);
-    memset(&reabrirCopia, 0, sizeof reabrirCopia);
-    consumirFolhaTocar(NULL, NULL);
     return;
   }
-  serie = !strcmp(pedido.tipo, "series");
+  serie = !strcmp(pedido.tipo, "series") || !strcmp(pedido.tipo, "show");
+  // START OVER da sessao viva segue para o arquivo do MESMO episodio (o guarda
+  // do ponto antigo), lido ANTES de fechar, como na troca de fonte.
+  inicioAntesDaTroca();
   // Save the old file's resume point without completing a manual source switch.
   int retomarSala = juntos_no_player();
   if (player_aberto()) player_encerrar_fonte();
   parteZerar();
-  consumirFolhaTocar(&t, &e);
   if (serie) {
     const ParteArq *a = &l->arq[k];
     if (a->episodio > 0 && a->tipo != PARTE_EXTRA) {
@@ -3577,7 +3639,7 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
     } else if (k != l->atual || a->tipo != PARTE_EP) t = e = -1;
   }
   diagnostico_cancelar_vazao();
-  if ((titulo = reabrirTitulo(titulo)) < 0) return;
+  if ((titulo = reabrirTitulo(titulo)) < 0) { inicioSessaoSoltar("[arquivo: titulo nao reabriu]"); return; }
   // O TITULO REALMENTE REABERTO, ANTES DE QUALQUER ENTREGA: outro id, ou o
   // mesmo id com outro tipo (o filme no lugar da serie), e a escolha cai — o
   // arquivo do episodio do gesto nunca e pedido para outra identidade.
@@ -3587,9 +3649,24 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
       printf("[partes] file pick: reopened %s/%s is not %s/%s T%dE%d; pick dropped\n",
              temAberto ? aberto.imdb : "?", temAberto ? aberto.tipo : "?", pedido.imdb, pedido.tipo, t, e);
       fflush(stdout);
+      inicioSessaoSoltar("[arquivo: identidade incompativel]");
       player_encerrar();
       return;
-    } }
+    }
+    // START OVER: o arquivo do MESMO titulo/episodio/ciclo rearma o guarda
+    // (player_abrir o zerou) ANTES do episodio; outro episodio ou outra obra
+    // desfaz a intencao. A comparacao do guarda na saida e nos checkpoints e
+    // a de sempre (posicao/duracao reais do arquivo, ou virtuais da sessao de
+    // partes do filme).
+    if (inicioSessaoVale(&aberto, t, e)) {
+      player_recomecar();
+      manterInicio = 1;
+      printf("[partes] file pick: Start over kept (%s T%dE%d, %s %.0f s)\n", inicioSessao.imdb, t, e,
+             inicioSessao.tocou ? "from" : "from the start,", inicioSessao.tocou ? inicioSessao.pos : 0.0);
+      fflush(stdout);
+    } else if (inicioSessao.ativo) inicioSessaoSoltar("[arquivo de outra identidade ou episodio]");
+    // A IDENTIDADE A QUE O LINK FICA VINCULADO, conferida na entrega.
+    parteIdent.tem = 1; parteIdent.c = aberto; parteIdent.t = t; parteIdent.e = e; }
   if (retomarSala) juntos_retomar_player(0);
   player_definir_episodio(t, e);
   stream_definir_atual(fonte);
@@ -3601,7 +3678,10 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
   video_definir_dv(s->dolbyVision);
   alvoPlayer(alvo, sizeof alvo);
   // O MESMO ARQUIVO do ponto guardado continua de onde parou; outro comeca.
-  if (partes_ponto_pegar(alvo, sessao_usuario(), perfis_ativo(), &pt) &&
+  // START OVER mantido: nunca o ponto guardado (a pessoa recomecou); o arquivo
+  // do episodio sozinho segue da posicao real se a sessao ja tinha tocado.
+  if (manterInicio) partePos = serie && inicioSessao.tocou ? inicioSessao.pos : -1;
+  else if (partes_ponto_pegar(alvo, sessao_usuario(), perfis_ativo(), &pt) &&
       pt.item == l->item && pt.usenet == l->usenet && pt.arquivo == l->arq[k].id)
     partePos = pt.pos;
   // SERIE: o pacote da temporada tem os episodios como "partes", mas episodio
@@ -3609,8 +3689,9 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
   // especial) toca sozinho, sem sessao de partes.
   if (serie) partes_sessao_parar("series episode: the file plays alone");
   else partes_sessao_iniciar(alvo, l, k);
-  // Outro arquivo que o do ponto guardado: o ponto antigo nao vale mais.
-  if (partePos < 0) partes_ponto_esquecer(alvo, sessao_usuario(), perfis_ativo());
+  // Outro arquivo que o do ponto guardado: o ponto antigo nao vale mais. Com
+  // o Start over mantido, o ponto fica (o guarda protege o que existia).
+  if (partePos < 0 && !manterInicio) partes_ponto_esquecer(alvo, sessao_usuario(), perfis_ativo());
   if (!partes_lista_copiar(&parteArqLista, l)) { parteZerar(); return; }
   parteArqK = k;
   parteMp4 = nomeMp4(l->arq[k].nome);
@@ -3630,6 +3711,24 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
          partePos > 1 ? ", from the saved point" : "");
   fflush(stdout);
 }
+// A ESCOLHA EM "ARQUIVOS DESTA FONTE" (streams.c): ela volta com a geracao da
+// folha em que foi feita. So a folha cuja identidade foi fixada na abertura
+// (folhaIdent, mesma marca) entrega; escolha de uma folha anterior, ou de uma
+// folha sem identidade, e obsoleta e cai sem fechar nem pedir nada.
+static void consumirEscolhaParte(void) {
+  int pf, pk;
+  unsigned marca;
+  static PartesLista pl;
+  if (!stream_partes_escolheu_marca(&pf, &pl, &pk, &marca)) return;
+  if (!marca || marca != folhaIdent.marca || !folhaIdent.tem) {
+    printf("[partes] file pick from sheet %u, open sheet is %u (%s): stale, dropped\n", marca, folhaIdent.marca,
+           folhaIdent.tem ? folhaIdent.c.imdb : "no identity");
+    fflush(stdout);
+    consumirFolhaTocar(NULL, NULL);
+    return;
+  }
+  abrirParte(pf, &pl, pk, &folhaIdent);
+}
 // RETOMAR NA PARTE GUARDADA. 1 = assumiu a abertura (o link vem num fio).
 static int tocarParteGuardada(void) {
   PartesPonto p;
@@ -3647,6 +3746,9 @@ static int tocarParteGuardada(void) {
   parteZerar();
   limparFonteVOD();
   stream_definir_atual(-1);
+  // O link fica vinculado a sessao que pediu (id + tipo + T/E).
+  if ((parteIdent.tem = player_ultimo_titulo(&parteIdent.c, NULL, NULL)))
+    player_episodio_atual(&parteIdent.t, &parteIdent.e);
   parteFase = PF_RETOMAR; parteRetomada = 1; partePos = p.pos; parteDesde = SDL_GetTicks();
   partes_link_pedir(p.usenet, p.item, p.arquivo, 1);
   marco("abrir: parte guardada, sem busca");
@@ -3794,9 +3896,11 @@ static int parteSaltoVigiar(const PartesLista *sl, const char *alvo) {
 static void abrirArquivoDaLista(int k) {
   static PartesLista copia;
   if (!partes_lista_copiar(&copia, &parteArqLista) || k < 0 || k >= copia.n) return;
+  FolhaIdent agora;
   printf("[partes] file %d of %d picked in the end-of-file bar\n", k + 1, copia.n);
   fflush(stdout);
-  abrirParte(stream_atual(), &copia, k);
+  folhaIdentAgora(&agora);   // a sessao que toca (player aberto)
+  abrirParte(stream_atual(), &copia, k, &agora);
 }
 // FIM DE UM ESPECIAL / OVA / EXTRA aberto pela lista (sem sessao de partes):
 // nos creditos (ou 30 s antes do fim), a fileira dos outros arquivos da fonte.
@@ -3907,6 +4011,22 @@ static void vigiarPartes(void) {
       if (parteFase == PF_RETOMAR) parteRecuar("TorBox gave no link");
       else parteFalhou("TorBox gave no link");
       return;
+    }
+    // A ENTREGA CONFERE A IDENTIDADE DO PEDIDO: a sessao aberta agora tem de
+    // ser a obra (id + tipo) e o episodio a que o link foi vinculado. Outra
+    // (o player reaberto por outro caminho no meio) = o link e obsoleto.
+    if (parteIdent.tem) {
+      CatItem ab;
+      int pt = 0, pe = 0, tem = player_ultimo_titulo(&ab, &pt, &pe);
+      if (!tem || !reabertoCompativel(&ab, &parteIdent.c, parteIdent.t, parteIdent.e) ||
+          (parteIdent.e > 0 && (pt != parteIdent.t || pe != parteIdent.e))) {
+        printf("[partes] link for %s/%s T%dE%d arrived with %s/%s T%dE%d open; dropped\n", parteIdent.c.imdb,
+               parteIdent.c.tipo, parteIdent.t, parteIdent.e, tem ? ab.imdb : "?", tem ? ab.tipo : "?", pt, pe);
+        fflush(stdout);
+        partes_sessao_parar("stale file link");
+        parteZerar();
+        return;
+      }
     }
     if (parteFase == PF_RETOMAR) {
       int rt = 0, re = 0;
@@ -6547,53 +6667,55 @@ static void marcarAssistidoSeSolicitado(void) {
   CatItem copia;
   const CatItem *c = &copia;
   char id[64], tipo[8];
-  // O TITULO DO PEDIDO (id + tipo), COPIADO sob a trava dos publicadores: o
-  // catalogo pode ser republicado pelo fio da descoberta no meio desta funcao.
-  // Historico, visto e conta usam a copia; o slot so serve ao espelho em
-  // memoria (cat_salvar_progresso), conferido pelo id logo antes.
-  if (!detail_pediu_assistido_alvo(id, sizeof id, tipo, sizeof tipo)) return;
+  int marcar, visto, serie;
+  // O TITULO DO PEDIDO (id + tipo) E A INTENCAO DO GESTO (marcar/desmarcar),
+  // COPIADOS: o catalogo pode ser republicado pelo fio da descoberta no meio
+  // desta funcao, e o historico pode sincronizar entre o OK e aqui.
+  if (!detail_pediu_assistido_intencao(id, sizeof id, tipo, sizeof tipo, &marcar)) return;
+  serie = !strcmp(tipo, "series") || !strcmp(tipo, "show");
   if (!cat_copiar_por_id(id, tipo, &copia) || !copia.imdb[0]) return;
-  // ALTERNA, e manda para o HISTORICO do Trakt.
+  // Serie pedida e o que achou nao e serie (o filme homonimo): nada.
+  if (serie && strcmp(copia.tipo, "series") && strcmp(copia.tipo, "show")) return;
+  // Tipo incerto pedido ("anime", vazio): o filme certo de mesmo id nao e ele.
+  if (!serie && tipo[0] && strcmp(tipo, "movie") && !strcmp(copia.tipo, "movie")) return;
+  // Vai para o HISTORICO do Trakt (/sync/history, o endpoint de "assisti");
+  // trakt_marcar (/scrobble/pause) devolvia em `durSeg <= 1.0` e o Trakt nunca
+  // era informado.
   //
-  // Estava chamando trakt_marcar (que e /scrobble/pause) com duracao 1.0 — e
-  // aquela funcao comeca com `durSeg <= 1.0 -> return`. O botao mudava so o
-  // espelho local e o Trakt NUNCA era informado: parecia funcionar e nao
-  // funcionava. Agora vai por /sync/history, que e o endpoint de "assisti".
-  //
-  // E alterna em vez de so marcar: o icone ja mostra os dois estados, entao um
-  // botao que so soma nao teria como desfazer um toque errado.
-  // Antes: cat_salvar_progresso(i, ..., 1.0). A guarda `durSeg <= 1.0` daquela
-  // funcao devolvia antes de gravar — o espelho local nunca mudava, so o Trakt.
-  // Sem duracao conhecida do item, usa-se uma hora inteira como sentinela: o
-  // que importa e a porcentagem (100% ou 0%), e e isso que sync e fileira leem.
-  // O ESTADO DE PARTIDA e o mesmo que o olho desenha (cat_visto, #212). Era
-  // `progresso >= 90`: filme visto no Trakt mas sem progresso local mostrava o
-  // olho aberto e o toque "marcava" de novo em vez de desmarcar.
-  { int visto = cat_visto(c);
-    const double dur = 3600.0;
-    if (!visto) {
+  // A INTENCAO VEM DO GESTO e e aplicada como valor (idempotente): Mark marca,
+  // Unmark desmarca. Antes o roteador relia cat_visto e ALTERNAVA — uma
+  // sincronizacao do historico entre o OK e este quadro fazia um Mark virar
+  // Unmark. Ja no estado pedido, nada sai (nem um segundo play no Trakt).
+  // Sem intencao (chamador legado): alterna pelo estado de agora, como antes.
+  visto = cat_visto(c);
+  if (marcar < 0) marcar = !visto;
+  if ((visto != 0) == (marcar != 0)) {
+    printf("[app] assistido: %s/%s ja esta %s; nada a fazer\n", id, tipo, visto ? "visto" : "nao visto");
+    fflush(stdout);
+    return;
+  }
+  { const double dur = 3600.0;
+    if (marcar) {
       printf("[visto] marcado por detalhe-manual pos=3600 dur=3600 assistido=0s id=%s\n", c->imdb);
       fflush(stdout);
     }
-    // Arquivo e espelho pela IDENTIDADE do pedido (id + tipo), nunca por slot:
-    // uma republicacao no meio nao leva o 0%/100% para outra obra.
-    cat_salvar_progresso_id(id, tipo, visto ? 0.0 : dur, dur, 0, 0, -1);
-    if (c->imdb[0]) {
-      // SIMKL E CONTA NUVIO tambem (visto.c), cada um se vinculado. O Trakt
-      // segue pela linha acima, que nao mudou; sem ele a unica marca era o
-      // progresso de 100% (que a conta ja entende como concluido), e o
-      // historico do titulo — o que o menu do cartaz le para dizer "Desmarcar"
-      // — nunca era escrito. Com Trakt quem escreve o historico e o 2xx dele.
-      visto_titulo(c->imdb, c->tipo, c->temporadas, c->nTemporadas, !visto,
-                   visto_destinos());
-      // NA HORA, com ou sem Trakt (#212): o olho e o selo leem o historico, e
-      // esperar o 2xx deixava o olho no estado velho por um ou dois segundos
-      // — ou para sempre, se o historico conhecido dizia o contrario do
-      // progresso. O 2xx do Trakt (trakt.c) reescreve o mesmo valor.
-      cat_historico_definir_id(c->imdb, c->tipo, !visto);
-    }
-    printf("[app] assistido %s: %s\n", visto ? "desmarcado" : "marcado",
-           c->titulo); fflush(stdout); }
+    // FILME: o progresso (100%/0%) no arquivo e no espelho pela IDENTIDADE do
+    // pedido (id + tipo), nunca por slot — a chave legada do filme segue
+    // sendo a dele. SERIE sem T/E: NENHUM registro de progresso. O registro
+    // de titulo sem episodio e o do FILME (progresso.c grava tipo "movie"):
+    // gravar a serie ali criava ou substituia o progresso do filme homonimo,
+    // e a conta o recebia como "filme concluido". O estado da serie inteira e
+    // do historico por id + tipo (cat_visto le ele), as chaves de episodio
+    // ficam como estao.
+    if (!serie) cat_salvar_progresso_id(id, tipo, marcar ? dur : 0.0, dur, 0, 0, -1);
+    // SIMKL E CONTA NUVIO tambem (visto.c), cada um se vinculado, pelo id +
+    // tipo da copia do pedido. O historico do titulo — o que o menu do
+    // cartaz le para dizer "Desmarcar" — e escrito NA HORA, com ou sem Trakt
+    // (#212): o olho e o selo leem o historico; o 2xx do Trakt (trakt.c)
+    // reescreve o mesmo valor.
+    visto_titulo(c->imdb, c->tipo, c->temporadas, c->nTemporadas, marcar, visto_destinos());
+    cat_historico_definir_id(c->imdb, c->tipo, marcar);
+    printf("[app] assistido %s: %s\n", marcar ? "marcado" : "desmarcado", c->titulo); fflush(stdout); }
 }
 
 static void trocaDeTituloSeSolicitada(void) {
@@ -6790,23 +6912,8 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
         if (doPlayer && player_ultimo_titulo(&daSessao, NULL, NULL)) reabrirCopia = daSessao; }
       CatItem pedido = reabrirCopia;
       int retomarSala = juntos_no_player(); // Explicit in-session source switch/retry.
-      // START OVER: so a sessao VIVA leva a intencao adiante. Tocou de fato?
-      // A troca segue da posicao real; o guarda (ponto antigo) e lido antes de
-      // fechar — se ja passou dele, a sessao e comum dali em diante.
-      int sessaoViva = player_aberto() || player_mini_ativo(), inicioGuarda = 0;
-      if (inicioSessao.ativo && !sessaoViva) inicioSessaoSoltar("[sem sessao aberta]");
-      if (inicioSessao.ativo) {
-        // A sessao que vai fechar tem de ser a da intencao (snapshot do player).
-        CatItem antes;
-        if (player_ultimo_titulo(&antes, NULL, NULL) && !inicioMesmoTitulo(&antes))
-          inicioSessaoSoltar("[a sessao aberta e de outro titulo]");
-      }
-      if (inicioSessao.ativo) {
-        double p = 0.0;
-        if (player_tocou_real(&p)) { inicioSessao.tocou = 1; inicioSessao.pos = p; }
-        inicioGuarda = player_recomeco_ativo();
-        if (inicioSessao.tocou && !inicioGuarda) inicioSessaoSoltar("[tocou e passou do ponto antigo]");
-      }
+      // START OVER: so a sessao VIVA leva a intencao adiante (inicioAntesDaTroca).
+      inicioAntesDaTroca();
       if (player_aberto()) {
         if (manual || farolReabrir) player_encerrar_fonte();
         else player_encerrar();
@@ -6983,7 +7090,14 @@ static void juntosAbrirEFonte(Uint32 agora) {
 
 #ifdef NV_SHOT_HOOKS
 void app_shot_escolher_fonte(int fonte) { tocarFonteEscolhida(fonte, 1); }
-void app_shot_escolher_parte(int fonte, const PartesLista *l, int k) { abrirParte(fonte, l, k); }
+void app_shot_escolher_parte(int fonte, const PartesLista *l, int k) {
+  FolhaIdent agora;
+  folhaIdentAgora(&agora);
+  abrirParte(fonte, l, k, &agora);
+}
+void app_shot_consumir_parte(void) { consumirEscolhaParte(); }
+void app_shot_vigiar_partes(void) { vigiarPartes(); }
+void app_shot_abrir_folha(void) { nomeParaFolha(); stream_folha_abrir(); }
 void app_shot_marcar_assistido(void);
 void app_shot_marcar_assistido(void) { marcarAssistidoSeSolicitado(); }
 void app_shot_juntos_abrir(Uint32 agora) { juntosAbrirEFonte(agora); }
@@ -9255,8 +9369,7 @@ void app_atualizar(float dt, Uint32 agora) {
   processarTorrentJob();
 
   // UM ARQUIVO escolhido em "Arquivos desta fonte" (segurar OK na folha).
-  { int pf, pk; static PartesLista pl;
-    if (aguardandoFonte != 2 && stream_partes_escolheu(&pf, &pl, &pk)) abrirParte(pf, &pl, pk); }
+  if (aguardandoFonte != 2) consumirEscolhaParte();
   int fonte;
   if (aguardandoFonte != 2 && stream_folha_escolheu(&fonte)) tocarFonteEscolhida(fonte, 1);
   // Troca pedida pelo Farol (acoes de fonte): abre como escolha manual, mas sem

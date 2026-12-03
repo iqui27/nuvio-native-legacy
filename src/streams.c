@@ -5250,6 +5250,8 @@ void stream_folha_item(int indice) {
     stream_filtro_atualizar();
   }
 }
+static unsigned marcaFolha;
+void stream_folha_marca(unsigned marca) { marcaFolha = marca; }
 void stream_folha_nome(const char *nome) {
   snprintf(nomeFolha, sizeof nomeFolha, "%s", nome ? nome : "");
 }
@@ -6467,7 +6469,7 @@ static float ptAnim, ptRol, ptRolAlvo;
 static PartesLista ptL;
 static char  ptProv[96];
 static int   ptEscolhaFonte = -1, ptEscolhaK = -1;
-static unsigned ptEscolhaGeracao;
+static unsigned ptEscolhaGeracao, ptEscolhaMarca;
 static PartesLista ptEscolhaL;
 #define PT_LINHA_H 84.0f
 #define PT_JAN_H   440.0f
@@ -6654,7 +6656,7 @@ static int partesEvento(const SDL_Event *e) {
       int f = ln->idx;
       if (!partes_lista_copiar(&ptEscolhaL, &ptL)) return 1;
       ptEscolhaFonte = ptFonte; ptEscolhaK = f;
-      ptEscolhaGeracao = listaGeracao;
+      ptEscolhaGeracao = listaGeracao; ptEscolhaMarca = marcaFolha;
       printf("[partes] file %d of %d picked in the files list (%s)\n", f + 1, ptL.n,
              ptL.arq[f].tipo == PARTE_EP ? "part" : ptL.arq[f].tipo == PARTE_ESPECIAL ? "special" : "extra");
       fflush(stdout);
@@ -6672,6 +6674,19 @@ static void ponteiroPartesFora(int a, int b) {
   ptAberto = 0; ptAirOcupado = 0; ptAirItem = 0; ptAirUsenet = 0; ptAirMsg[0] = 0;
 }
 int stream_partes_escolheu(int *fonte, PartesLista *l, int *k) {
+  return stream_partes_escolheu_marca(fonte, l, k, NULL);
+}
+#ifdef NV_SHOT_HOOKS
+int stream_shot_partes_escolher(int fonte, const PartesLista *l, int k) {
+  if (!l || fonte < 0 || fonte >= n || k < 0 || k >= l->n || !partes_lista_copiar(&ptEscolhaL, l)) return 0;
+  ptEscolhaFonte = fonte; ptEscolhaK = k;
+  ptEscolhaGeracao = listaGeracao; ptEscolhaMarca = marcaFolha;
+  ptAberto = 0; aberta = 0;   // a escolha fecha a modal e a folha (PR_ARQ)
+  return 1;
+}
+#endif
+int stream_partes_escolheu_marca(int *fonte, PartesLista *l, int *k, unsigned *marca) {
+  if (marca) *marca = 0;
   if (ptEscolhaFonte < 0) return 0;
   if (ptEscolhaGeracao != listaGeracao || ptEscolhaFonte >= n) {
     ptEscolhaFonte = -1;
@@ -6682,6 +6697,7 @@ int stream_partes_escolheu(int *fonte, PartesLista *l, int *k) {
   if (fonte) *fonte = ptEscolhaFonte;
   if (l && !partes_lista_copiar(l, &ptEscolhaL)) { ptEscolhaFonte = -1; return 0; }
   if (k) *k = ptEscolhaK;
+  if (marca) *marca = ptEscolhaMarca;
   ptEscolhaFonte = -1;
   return 1;
 }

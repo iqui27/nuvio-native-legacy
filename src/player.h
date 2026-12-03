@@ -45,6 +45,8 @@ int player_shot_recomeco_segura(double pos, double dur);
 // A fracao do ponto antigo (registro local ou, sem ele, o % do catalogo); -1 sem guarda.
 double player_shot_recomeco_frac(void);
 void player_shot_tocou(const char *url, double pos, double dur);
+// O checkpoint local de 30 s (gravarProgressoParcial), com as guardas de sempre.
+void player_shot_checkpoint(void);
 #endif
 // O parcial da reassistida gravado na saida: `doInicio` (sessao do Start over)
 // guarda o parcial anterior do mesmo episodio ate `pct` passar dele.

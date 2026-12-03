@@ -29,6 +29,7 @@ __attribute__((weak)) int servidores_visto(const char *id, const char *tipo) { (
 #include <dirent.h>
 
 static int mesmoTitulo(const char *a, const char *b);
+static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigned tam);
 static ProgRegistro *lerProgresso(int *k);
 static int aplicarProgressoEm(CatItem *v, int m, const ProgRegistro *regs, int k);
 static int removidoVence(const CatItem *c, const void *u);
@@ -1617,7 +1618,18 @@ int cat_salvar_progresso_id(const char *imdb, const char *tipo, double posSeg, d
   if (!imdb || !imdb[0] || durSeg <= 1.0) return 0;
   snprintf(id, sizeof id, "%s", imdb);
   if (!jfid_e(id)) {
-    if (episodio > 0) cat_id_stream_por_id(id, temporada, episodio, videoId, sizeof videoId);
+    // O id do video do episodio pela copia do MESMO tipo (o filme homonimo
+    // nao e fonte), sob a trava so pelo tempo de copiar o texto: o arquivo
+    // abaixo e gravado FORA da trava do catalogo.
+    if (episodio > 0) {
+      int j, k = -1;
+      catTravar();
+      for (j = 0; itens && j < n && k < 0; j++)
+        if (itens[j].imdb[0] && mesmoTitulo(itens[j].imdb, id) &&
+            (!tipo || !tipo[0] || !itens[j].tipo[0] || !strcmp(tipo_base(itens[j].tipo), tipo_base(tipo)))) k = j;
+      if (k >= 0) cat_id_stream_locked(k, temporada, episodio, videoId, sizeof videoId);
+      pthread_mutex_unlock(&pubTrava);
+    }
     if (!prog_gravar_local_video(id, temporada, episodio, posSeg, durSeg, tocou,
                                  videoId[0] ? videoId : NULL)) return 0;
   }

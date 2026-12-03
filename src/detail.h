@@ -83,6 +83,12 @@ void detail_trilha_notar(void);
 int  detail_pediu_assistido(void);
 // O mesmo pedido com a identidade do titulo (id, tipo); 0 sem pedido valido.
 int  detail_pediu_assistido_alvo(char *imdb, size_t n, char *tipo, size_t nt);
+// O mesmo, com a INTENCAO fixada no gesto: *marcar = 1 marcar, 0 desmarcar
+// (-1 = sem intencao, chamador legado). O roteador aplica esse valor.
+int  detail_pediu_assistido_intencao(char *imdb, size_t n, char *tipo, size_t nt, int *marcar);
+// A OBRA da pagina aberta (id + tipo da abertura, a confirmacao serie dela, ou
+// a serie de mesmo id que mudou de slot; nunca o filme homonimo). 0 sem pagina.
+int  detail_copia_obra(CatItem *saida);
 int  detail_pediu_amigos(char *imdb, size_t tam); // OK na ilha de amigos: o imdb do titulo, uma vez
 int  detail_pediu_marcar(void);       // botao "+"
 // The Detail actions the iOS vertical bar carries (the bar morphs per screen):

@@ -2097,6 +2097,9 @@ int player_shot_recomeco(double *pos, double *dur) {
   return recomeco.ativo;
 }
 int player_shot_recomeco_segura(double pos, double dur) { return recomecoSegura(pos, dur); }
+// Capturas: o checkpoint local (o de 30 s tocando), com as guardas de sempre.
+static void gravarProgressoParcial(int conta, const char *porque);
+void player_shot_checkpoint(void) { gravarProgressoParcial(0, "shot"); }
 double player_shot_recomeco_frac(void) { return recomeco.ativo ? recomeco.frac : -1.0; }
 // Capturas: a sessao aberta passa a ter TOCADO a fonte `url` ate `pos` de
 // `dur` (o que a reproducao real deixaria), para a SAIDA REAL
@@ -4206,7 +4209,11 @@ static void fecharSessao(int manter, int trocaFonte) {
     if (assistiu && ci && epE == 0 && strcmp(ci->tipo, "series"))
       cqd_concluir_local(ci->imdb);
     // A reprise tem seu proprio parcial: nao pisa na retomada normal.
-    if (ia >= 0 && !sessaoRewatch && !segura) cat_salvar_progresso_ep(ia, pos, durG, epT, epE, chegou);
+    // ARQUIVO E ESPELHO PELA IDENTIDADE DA SESSAO (o itemFixo: id + tipo),
+    // nunca pelo indice `ia`: entre esta resolucao e a trava do catalogo uma
+    // republicacao poe outra obra no slot, e o indice levava o espelho para
+    // ela enquanto o arquivo ia para o titulo certo. `ia` so diz que ha copia.
+    if (ia >= 0 && !sessaoRewatch && !segura) cat_salvar_progresso_id(ci->imdb, ci->tipo, pos, durG, epT, epE, chegou);
     // E tambem para o Trakt, que e de onde o "continue assistindo" vem: gravar
     // so aqui deixaria este app discordando dos outros aparelhos do dono.
     // Personal-server items stay private: no Trakt, friends feed or social
@@ -4437,7 +4444,9 @@ static void gravarProgressoParcial(int conta, const char *porque) {
   if (cred > 1.0 && cred - duracaoSeg > intro_creditos_janela(duracaoSeg)) chegou = 0;
   { double vp = posSeg, vd = duracaoSeg;
     if (partesVirt(&vp, &vd, NULL)) chegou = 0;   // o visto e so da saida da ultima parte
-    if (!cat_salvar_progresso_ep(ia, vp, vd, epT, epE, chegou)) return; }
+    // Pela identidade da sessao, como a saida (cat_salvar_progresso_id): o
+    // indice resolvido acima nao e relido depois da resolucao.
+    if (!cat_salvar_progresso_id(ci->imdb, ci->tipo, vp, vd, epT, epE, chegou)) return; }
   dados_sincronizar_logo();
   if (conta) {
     sync_sujar_progresso();

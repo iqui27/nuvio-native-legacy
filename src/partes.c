@@ -1542,6 +1542,19 @@ void partes_link_cancelar(void) {
   linkUrl[0] = 0;
   pthread_mutex_unlock(&trava);
 }
+#ifdef NV_SHOT_HOOKS
+// Capturas (sem rede): o link pedido chega agora (`url`, ou falha se vazio),
+// como o fio entregaria; o fio em voo, se houver, fica obsoleto.
+void partes_shot_link(const char *url) {
+  pthread_mutex_lock(&trava);
+  geracaoLink++;
+  linkConta = debrid_tb_geracao();
+  linkEstado = url && url[0] ? 1 : -1;
+  snprintf(linkUrl, sizeof linkUrl, "%s", url ? url : "");
+  partes_lista_limpar(&linkLista);
+  pthread_mutex_unlock(&trava);
+}
+#endif
 
 // ---------------------------------------------------------------- Airlock
 //

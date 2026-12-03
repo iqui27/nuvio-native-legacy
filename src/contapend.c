@@ -224,11 +224,33 @@ static int garantir(void) {
   return 1;
 }
 
-static int achar(char sup, int perfil, const char *id, int t, int e) {
+// O TIPO FAZ PARTE DA IDENTIDADE DE UM VISTO DE TITULO (ep 0): o filme e a
+// serie de mesmo IMDb sao duas obras. Sem ele, o Mark da serie inteira
+// substituia a entrada do filme homonimo (e o estado dela respondia pelos
+// dois). Episodio e sempre serie. NULL/vazio = qualquer tipo (quem nao sabe).
+static const char *tipoVisto(const char *tipo) {
+  return tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "show") || !strcmp(tipo, "tv")) ? "series" : "movie";
+}
+static int tipoCasa(const Ent *p, const char *tipo) {
+  return p->sup != 'V' || p->ep > 0 || !tipo || !tipo[0] || !strcmp(p->tipo, tipoVisto(tipo));
+}
+static int acharTipo(char sup, int perfil, const char *id, int t, int e, const char *tipo) {
   int i;
   for (i = 0; i < nEnt; i++)
     if (ents[i].sup == sup && ents[i].perfil == perfil && ents[i].temp == t &&
-        ents[i].ep == e && !strcmp(ents[i].id, id)) return i;
+        ents[i].ep == e && !strcmp(ents[i].id, id) && tipoCasa(&ents[i], tipo)) return i;
+  return -1;
+}
+static int achar(char sup, int perfil, const char *id, int t, int e) {
+  return acharTipo(sup, perfil, id, t, e, NULL);
+}
+// A entrada DESTE gesto (o instante e unico por perfil): filme e serie de
+// mesmo id podem ter as duas uma entrada de titulo.
+static int acharMs(char sup, int perfil, const char *id, int t, int e, long long ms) {
+  int i;
+  for (i = 0; i < nEnt; i++)
+    if (ents[i].sup == sup && ents[i].perfil == perfil && ents[i].temp == t &&
+        ents[i].ep == e && ents[i].ms == ms && !strcmp(ents[i].id, id)) return i;
   return -1;
 }
 
@@ -241,7 +263,7 @@ static void tirar(int i) {
 static int registrar(char sup, int perfil, const char *id, const char *tipo,
                      int t, int e, char op, const char *nome,
                      const char *poster, long long ms) {
-  int i = achar(sup, perfil, id, t, e);
+  int i = acharTipo(sup, perfil, id, t, e, sup == 'V' ? tipoVisto(tipo && tipo[0] ? tipo : (e > 0 ? "series" : "movie")) : NULL);
   Ent *x;
   if (i >= 0) {
     // A MESMA INTENCAO AINDA PENDENTE nao muda nada. Confirmada, o gesto novo
@@ -362,15 +384,18 @@ long long contapend_gesto_alvos(const char *imdb, const char *tipo,
   garantir();
   for (i = 0; i < nEnt; i++)
     if (ents[i].perfil == perfil && ents[i].ms >= ms) ms = ents[i].ms + 1;
-  // A title gesture replaces older episode overrides, including unsent ones.
+  // A title gesture replaces older episode overrides, including unsent ones —
+  // DA MESMA OBRA: o gesto da serie tira a entrada de titulo da serie e os
+  // episodios; o do filme so a do filme. Um nunca apaga o outro.
   if (!n)
     for (i = nEnt - 1; i >= 0; i--)
-      if (ents[i].sup == 'V' && ents[i].perfil == perfil && !strcmp(ents[i].id, id)) tirar(i);
+      if (ents[i].sup == 'V' && ents[i].perfil == perfil && !strcmp(ents[i].id, id) &&
+          (ents[i].ep > 0 ? !strcmp(tipoVisto(tipo), "series") : !strcmp(ents[i].tipo, tipoVisto(tipo)))) tirar(i);
   for (i = 0; i < (n ? n : 1); i++) {
     int t = n ? pares[i].temporada : 0, e = n ? pares[i].episodio : 0;
     if (t < 0 || (n && e < 1)) continue;
     k += registrar('V', perfil, id, tipo, t, e, visto ? '+' : '-', temps, "", ms);
-    int p = achar('V', perfil, id, t, e);
+    int p = acharMs('V', perfil, id, t, e, ms);
     if (p >= 0) {
       ents[p].destinos = destinos & (VISTO_TRAKT | VISTO_SIMKL | VISTO_CONTA);
       ents[p].conf = !ents[p].destinos;
@@ -397,7 +422,7 @@ int contapend_estado(const char *imdb, const char *tipo, int t, int e, long long
   garantir();
   for (i = 0; i < nEnt; i++) {
     Ent *p = &ents[i];
-    if (p->sup != 'V' || p->perfil != perfil || strcmp(p->id, id) ||
+    if (p->sup != 'V' || p->perfil != perfil || strcmp(p->id, id) || (e == 0 && !tipoCasa(p, tipo)) ||
         !((p->temp == t && p->ep == e) || (p->ep == 0 && e == 0) ||
           (!p->ep && e > 0 && !strcmp(p->tipo, "series") && (!tipo || !strcmp(tipo, p->tipo))))) continue;
     if (melhor < 0 || p->ms >= ents[melhor].ms) melhor = i;
@@ -444,7 +469,7 @@ static void confirmar(const char *usu, const Ent *env, int n, int destino) {
   pthread_mutex_lock(&trava);
   if (carregado && !strcmp(usuario, usu)) {
     for (i = 0; i < n; i++) {
-      k = achar(env[i].sup, env[i].perfil, env[i].id, env[i].temp, env[i].ep);
+      k = acharMs(env[i].sup, env[i].perfil, env[i].id, env[i].temp, env[i].ep, env[i].ms);
       if (k >= 0 && ents[k].op == env[i].op && ents[k].ms == env[i].ms && !ents[k].conf) {
         repetirOverrides(&ents[k], destino);
         ents[k].destinos &= ~destino;
@@ -463,7 +488,7 @@ int contapend_gesto_atual(const char *imdb, int t, int e, long long ms) {
   idVisto(imdb, id, sizeof id);
   pthread_mutex_lock(&trava);
   if (garantir()) {
-    int k = achar('V', perfil, id, t, e);
+    int k = acharMs('V', perfil, id, t, e, ms);
     atual = k >= 0 && ents[k].ms == ms;
   }
   pthread_mutex_unlock(&trava);
@@ -478,7 +503,7 @@ void contapend_confirmar_gesto(const char *imdb, const VistoPar *pares, int n,
   pthread_mutex_lock(&trava);
   garantir();
   for (i = 0; i < (n ? n : 1); i++) {
-    int k = achar('V', perfil, id, n ? pares[i].temporada : 0, n ? pares[i].episodio : 0);
+    int k = acharMs('V', perfil, id, n ? pares[i].temporada : 0, n ? pares[i].episodio : 0, ms);
     if (k >= 0 && ents[k].ms == ms) {
       repetirOverrides(&ents[k], destinos);
       ents[k].destinos &= ~destinos;
@@ -494,7 +519,7 @@ static void superar(const char *usu, const Ent *env) {
   int k;
   pthread_mutex_lock(&trava);
   if (carregado && !strcmp(usuario, usu)) {
-    k = achar(env->sup, env->perfil, env->id, env->temp, env->ep);
+    k = acharMs(env->sup, env->perfil, env->id, env->temp, env->ep, env->ms);
     if (k >= 0 && ents[k].op == env->op && ents[k].ms == env->ms) { tirar(k); gravar(); }
   }
   pthread_mutex_unlock(&trava);
@@ -918,7 +943,7 @@ static int reenviar(const char *id, long long ms) {
     // Revalidate after the write gate: a newer gesture may already be confirmed.
     pthread_mutex_lock(&trava);
     int k = carregado && !strcmp(usuario, usu)
-          ? achar('V', snap[i].perfil, snap[i].id, snap[i].temp, snap[i].ep) : -1;
+          ? acharMs('V', snap[i].perfil, snap[i].id, snap[i].temp, snap[i].ep, snap[i].ms) : -1;
     if (k < 0 || ents[k].ms != snap[i].ms || ents[k].op != snap[i].op) bits = 0;
     else bits = ents[k].destinos & (VISTO_TRAKT | VISTO_SIMKL);
     pthread_mutex_unlock(&trava);

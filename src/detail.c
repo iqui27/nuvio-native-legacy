@@ -402,6 +402,10 @@ static int  pedReproduzir = 0, pedReproduzirExterno = 0, pedMarcar = 0, pedFonte
 static int  pedAssistido = 0;
 static char pedAssistidoId[24];
 static char pedAssistidoTipo[8];   // o tipo do titulo do pedido (com o id)
+// A INTENCAO do pedido, fixada no gesto: 1 marcar, 0 desmarcar. O roteador
+// aplica ESTE valor (idempotente), nunca o inverso do estado que ele relê:
+// uma sincronizacao do historico entre o OK e o roteador nao vira Mark em Unmark.
+static int  pedAssistidoIntencao = -1;
 static int  pedDoInicio = 0;         // botao "Reproduzir desde o inicio"
 static Uint32 okDesceEm = 0;
 // O GESTO DE OK E DE UMA TECLA FISICA E DE UMA ACAO (okgesto.h): o .tpk manda
@@ -3000,12 +3004,17 @@ static int temJuntos(void) {
 // trailer, o Explorar, o Trocar arte e o Recomendar sairam da linha e moram
 // na ilha do circular "..." (detmais.h), o ULTIMO da linha. Ele so existe
 // quando ha ao menos uma delas — senao seria um botao que abre nada.
+static int paginaObra(CatItem *saida);
 static void maisDisponiveis(int d[DMAIS_N]) {
   const CatItem *cm = cat_item(idx);
   int tv = !detalheRetrato();
+  // Mark/Unmark: o estado da OBRA da pagina (a mesma copia que a escolha usa),
+  // nao o do slot relido — o filme homonimo nao decide a linha da serie.
+  CatItem obra;
+  const CatItem *cv = paginaObra(&obra) ? &obra : cm;
   memset(d, 0, sizeof(int) * DMAIS_N);
-  d[DMAIS_VISTO] = tv && cm && !cat_visto(cm);
-  d[DMAIS_VISTO_SAI] = tv && cm && cat_visto(cm);
+  d[DMAIS_VISTO] = tv && cv && !cat_visto(cv);
+  d[DMAIS_VISTO_SAI] = tv && cv && cat_visto(cv);
   d[DMAIS_NOTA] = tv && cm;
   d[DMAIS_TRAILER] = temTrailer();
   d[DMAIS_EXPLORAR] = temExplorar();
@@ -3028,7 +3037,10 @@ static void maisDisponiveis(int d[DMAIS_N]) {
   // espera a rota do Lote 5 (fica indisponivel ate la).
   if (heroSpecAtivo()) {
     d[DMAIS_FONTES] = cm != NULL;
-    d[DMAIS_LISTA] = ctx_listas_disponivel(idx);
+    // A MESMA copia que a acao usa (paginaObra/obraAgora): a serie confirmada
+    // que mudou de slot conta; o filme homonimo no slot antigo, nao.
+    { CatItem ob;
+      d[DMAIS_LISTA] = paginaObra(&ob) && ctx_listas_disponivel_item(&ob); }
     d[DMAIS_TRAILER] = 0;
     d[DMAIS_NOTA] = 0;
     d[DMAIS_ESTILO] = 0;
@@ -3482,13 +3494,45 @@ int detail_shot_mais_snap(char *id, size_t n, char *tipo, size_t nt, int *t, int
 // A OBRA DO INSTANTANEO NA ESCOLHA: a copia da abertura do More, ou o slot de
 // agora se e a mesma obra (mesmo id e tipo, ou o tipo incerto confirmado
 // serie). 0 sem instantaneo: a escolha nao age.
-static int maisCopiaAtual(CatItem *saida) {
+// A MESMA OBRA, AGORA: o slot da pagina se ainda e ela; senao a SERIE de mesmo
+// id confirmada em OUTRO slot (a republicacao a levou dali), nunca o filme
+// homonimo; sem nenhuma, a propria `base`. Disponibilidade e acao das linhas
+// do More passam por aqui: a linha que aparece e a que age sobre a mesma copia.
+static void obraAgora(const CatItem *base, CatItem *saida) {
   CatItem agora;
-  if (!maisSnap.tem) return 0;
-  *saida = maisSnap.copia;
-  if (cat_copiar_item(idx, &agora) && maisMesmaObra(&agora, maisSnap.copia.imdb, maisSnap.copia.tipo))
+  *saida = *base;
+  if (cat_copiar_item(idx, &agora) && maisMesmaObra(&agora, base->imdb, base->tipo)) { *saida = agora; return; }
+  if (strcmp(base->tipo, "movie") && cat_copiar_por_id(base->imdb, "series", &agora) &&
+      !strcmp(agora.imdb, base->imdb) && maisEhSerie(agora.tipo) && maisMesmaObra(&agora, base->imdb, base->tipo))
     *saida = agora;
+}
+static int maisCopiaAtual(CatItem *saida) {
+  if (!maisSnap.tem) return 0;
+  obraAgora(&maisSnap.copia, saida);
   return 1;
+}
+// A obra da pagina sem instantaneo do More (a disponibilidade fora da
+// abertura dele, e a folha de fontes aberta pela ficha): a mesma regra de
+// maisInstantaneo, sem gravar nada. 0 sem pagina com identidade.
+static int paginaObra(CatItem *saida) {
+  CatItem agora;
+  if (!idxImdb[0]) return 0;
+  if (cat_copiar_item(idx, &agora) && !strcmp(agora.imdb, idxImdb) &&
+      (!idxTemCopia || maisMesmaObra(&agora, idxImdb, idxCopia.tipo))) { *saida = agora; return 1; }
+  if (!idxTemCopia || !idxCopia.imdb[0]) return 0;
+  obraAgora(&idxCopia, saida);
+  return 1;
+}
+int detail_copia_obra(CatItem *saida) {
+  if (!saida || !aberto || saindo) return 0;
+  return paginaObra(saida);
+}
+// O pedido do olho com a intencao fixada AGORA (1 marcar, 0 desmarcar).
+static void pedirAssistido(const char *id, const char *tipo, int marcar) {
+  pedAssistido = 1;
+  pedAssistidoIntencao = marcar ? 1 : 0;
+  snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", id ? id : "");
+  snprintf(pedAssistidoTipo, sizeof pedAssistidoTipo, "%s", tipo ? tipo : "");
 }
 static void heroSpecAbrirMais(void) {
   int d[DMAIS_N], t, e;
@@ -3523,14 +3567,13 @@ static void executarMais(int dm, int doMais) {
       fflush(stdout);
       return;
     }
-    pedAssistido = 1;
-    snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", copia.imdb);
-    snprintf(pedAssistidoTipo, sizeof pedAssistidoTipo, "%s", copia.tipo);
+    // A linha escolhida E a intencao: Mark = marcar, Unmark = desmarcar.
+    pedirAssistido(copia.imdb, copia.tipo, dm == DMAIS_VISTO);
   } else if (dm == DMAIS_VISTO || dm == DMAIS_VISTO_SAI) {
+    // A barra (o olho que alterna): a intencao e o contrario do que o olho
+    // mostra NESTE toque, fixada aqui.
     const CatItem *ci = cat_item(idx);
-    pedAssistido = 1;
-    snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", ci ? ci->imdb : "");
-    snprintf(pedAssistidoTipo, sizeof pedAssistidoTipo, "%s", ci ? ci->tipo : "");
+    pedirAssistido(ci ? ci->imdb : "", ci ? ci->tipo : "", !(ci && cat_visto(ci)));
   } else if (dm == DMAIS_NOTA) {
     notaAbrir();
   } else if (dm == DMAIS_FONTES) {
@@ -3682,11 +3725,8 @@ static void heroSpecAgir(int acao, const HeroAlvo *alvoGesto) {
     if (!a->tem) return;
     if (serie && a->temEp)
       episodios_marcar_episodio_id(a->imdb, a->tipo, a->t, a->e, vistoep_estado(a->imdb, a->t, a->e) != 1);
-    else if (!serie && ci && !strcmp(ci->imdb, a->imdb) && !strcmp(ci->tipo, a->tipo)) {
-      pedAssistido = 1;
-      snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", a->imdb);
-      snprintf(pedAssistidoTipo, sizeof pedAssistidoTipo, "%s", a->tipo);
-    }
+    else if (!serie && ci && !strcmp(ci->imdb, a->imdb) && !strcmp(ci->tipo, a->tipo))
+      pedirAssistido(a->imdb, a->tipo, !cat_visto(ci));
   }
   else if (acao == ACAO_TRAILER) tocarTrailerCheio(0);
   else if (acao == ACAO_NOTA) {
@@ -4116,9 +4156,7 @@ static void detail_evento_(const SDL_Event *e) {
         notaAbrir();
       } else if (acao == ACAO_ASSISTIDO) {
         const CatItem *ci = cat_item(idx);
-        pedAssistido = 1;
-        snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", ci ? ci->imdb : "");
-    snprintf(pedAssistidoTipo, sizeof pedAssistidoTipo, "%s", ci ? ci->tipo : "");
+        pedirAssistido(ci ? ci->imdb : "", ci ? ci->tipo : "", !(ci && cat_visto(ci)));
       } else if (acao == ACAO_TRAVAR) {
         trailer_fechar();
         travaui_abrir(cat_item(idx), idx);
@@ -10710,14 +10748,18 @@ void detail_volta_notar(int novo) {
 // O pedido com a identidade: id e tipo do titulo em que ele foi feito, se a
 // pagina ainda e esse titulo (a mesma regra de detail_pediu_assistido).
 int detail_pediu_assistido_alvo(char *imdb, size_t n, char *tipo, size_t nt) {
+  return detail_pediu_assistido_intencao(imdb, n, tipo, nt, NULL);
+}
+int detail_pediu_assistido_intencao(char *imdb, size_t n, char *tipo, size_t nt, int *marcar) {
   const CatItem *ci;
-  int v = pedAssistido;
+  int v = pedAssistido, intencao = pedAssistidoIntencao;
   char id[sizeof pedAssistidoId], tp[sizeof pedAssistidoTipo];
+  if (marcar) *marcar = -1;
   // CHAMADO A CADA QUADRO (app.c): sem pedido, ou com a ficha fechada, nada
   // mais — nem revalidarIdx, que com a ficha fechada poderia reinserir no
   // catalogo o ultimo titulo aberto (cat_acrescentar da copia).
   if (!v) return 0;
-  pedAssistido = 0;
+  pedAssistido = 0; pedAssistidoIntencao = -1;
   snprintf(id, sizeof id, "%s", pedAssistidoId);
   snprintf(tp, sizeof tp, "%s", pedAssistidoTipo);
   pedAssistidoId[0] = pedAssistidoTipo[0] = 0;
@@ -10732,13 +10774,14 @@ int detail_pediu_assistido_alvo(char *imdb, size_t n, char *tipo, size_t nt) {
   } else if (!ci || strcmp(ci->imdb, id) || (tp[0] && strcmp(ci->tipo, tp))) return 0;
   if (imdb && n) snprintf(imdb, n, "%s", id);
   if (tipo && nt) snprintf(tipo, nt, "%s", tp[0] ? tp : idxTemCopia ? idxCopia.tipo : ci ? ci->tipo : "");
+  if (marcar) *marcar = intencao;
   return 1;
 }
 int detail_pediu_assistido(void) {
   const CatItem *ci;
   int v = pedAssistido;
   char id[sizeof pedAssistidoId];
-  pedAssistido = 0;
+  pedAssistido = 0; pedAssistidoIntencao = -1;
   snprintf(id, sizeof id, "%s", pedAssistidoId);
   pedAssistidoId[0] = 0;
   ci = cat_item(idx);

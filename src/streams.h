@@ -193,6 +193,10 @@ void stream_folha_nome(const char *nome);
 // Indice no catalogo do conteudo da folha (-1: canal ou nenhum), para a logo
 // do titulo no lugar do nome (Ajustes > Texto das fontes > Logo do titulo).
 void stream_folha_item(int indice);
+// A GERACAO DA FOLHA que quem abre fixou com a identidade dela (app.c: id,
+// tipo, T/E). A escolha em "Arquivos desta fonte" a leva de volta
+// (stream_partes_escolheu_marca) para ser conferida antes da entrega.
+void stream_folha_marca(unsigned marca);
 // Folha de um CANAL ao vivo: a resolucao e o codec saem do nome (UHD/FHD/HD/SD,
 // H.265...) e entram no agrupamento e nos selos. Define tambem o contexto da
 // busca ANTES da selecao: canais ignoram filtros e regras de filme/episodio.
