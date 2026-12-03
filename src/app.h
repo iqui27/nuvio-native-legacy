@@ -79,6 +79,7 @@ void app_shot_sessao_pronta(void);
 // A intencao "do inicio" da sessao aberta (titulo e episodio); 0 sem intencao.
 int  app_shot_inicio_sessao(char *imdb, size_t n, int *t, int *e);
 void app_shot_ao_fechar_fonte(void (*f)(void));
+void app_shot_ao_reabrir_indice(void (*f)(int indice));
 int  app_shot_inicio_tocou(double *pos);
 int  app_shot_folha_ep(int *t, int *e);
 int  app_shot_conf_pendente(char *imdb, size_t n, int *t, int *e, int *doInicio);

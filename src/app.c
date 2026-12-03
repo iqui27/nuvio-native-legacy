@@ -416,6 +416,19 @@ static int inicioMesmoTitulo(const CatItem *ci) {
   return inicioSessao.ativo && ci && idbase_mesmo(ci->imdb, inicioSessao.imdb) &&
          inicioMesmoTipo(ci->tipo, inicioSessao.tipo);
 }
+// A SESSAO REABERTA E O TITULO PEDIDO? Id base e tipo: o mesmo texto, os dois
+// do mesmo tipo certo, ou um lado incerto ("anime", vazio — o /meta ainda
+// confirma; o player promove o seu). Filme e serie certos nunca; e um pedido
+// de episodio nunca e um filme certo.
+static int reabertoCompativel(const CatItem *aberto, const CatItem *pedido, int t, int e) {
+  int certoA, certoP;
+  if (!aberto || !pedido || !pedido->imdb[0] || !idbase_mesmo(aberto->imdb, pedido->imdb)) return 0;
+  if (t >= 0 && e > 0 && !strcmp(aberto->tipo, "movie")) return 0;
+  if (!strcmp(aberto->tipo, pedido->tipo)) return 1;
+  certoA = !strcmp(aberto->tipo, "movie") || !strcmp(aberto->tipo, "series") || !strcmp(aberto->tipo, "show");
+  certoP = !strcmp(pedido->tipo, "movie") || !strcmp(pedido->tipo, "series") || !strcmp(pedido->tipo, "show");
+  return !(certoA && certoP) || inicioMesmoTipo(aberto->tipo, pedido->tipo);
+}
 // `ci` = a COPIA da sessao EFETIVAMENTE reaberta (player_ultimo_titulo: o
 // itemFixo do player, do perfil atual), nunca um slot relido do catalogo — a
 // descoberta pode republicar de novo depois de player_abrir. T/E = os do pedido.
@@ -429,6 +442,10 @@ static int inicioSessaoVale(const CatItem *ci, int t, int e) {
 // (onde o Continuar assistindo republica o catalogo de verdade).
 static void (*shotAoFecharFonte)(void);
 void app_shot_ao_fechar_fonte(void (*f)(void)) { shotAoFecharFonte = f; }
+// Capturas: roda entre o indice resolvido por reabrirTitulo e o player_abrir
+// (a janela em que outro fio pode republicar o slot ja escolhido).
+static void (*shotAoReabrirIndice)(int indice);
+void app_shot_ao_reabrir_indice(void (*f)(int indice)) { shotAoReabrirIndice = f; }
 int app_shot_inicio_tocou(double *pos) {
   if (pos) *pos = inicioSessao.pos;
   return inicioSessao.ativo && inicioSessao.tocou;
@@ -3074,6 +3091,9 @@ static int reabrirTitulo(int titulo) {
   // Reabrir a mesma sessao nao e um gesto; a marca vale para UMA reabertura.
   reabrirMn = reabrirPassiva = 0;
   if (i >= 0) {
+#ifdef NV_SHOT_HOOKS
+    if (shotAoReabrirIndice) shotAoReabrirIndice(i);
+#endif
     if (mn && passiva) player_passivo_armar();
     player_abrir(i, NULL);
     if (mn) player_passivo_repor(mn, passiva);
@@ -6662,9 +6682,10 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
   // farolReabrir: o titulo alvo e SEMPRE o da reproducao — player_indice()
   // devolve o ultimo titulo mesmo com o player fechado (detail pode estar
   // apontando para outro, ex.: vindo dos Ajustes).
-  int alvo = (farolReabrir || (player_aberto() && !navegando)) ? player_indice() : detail_indice(), t = 0, e = 0;
+  int doPlayer = farolReabrir || (player_aberto() && !navegando);
+  int alvo = doPlayer ? player_indice() : detail_indice(), t = 0, e = 0;
   if (!perfilPermiteReproduzir(alvo)) { aguardandoFonte = 0; folhaParaTocar = 0; return; }
-  if (farolReabrir || (player_aberto() && !navegando)) player_episodio_atual(&t, &e);
+  if (doPlayer) player_episodio_atual(&t, &e);
   else detail_ep_foco(&t, &e);
   if (manual) consumirFolhaTocar(&t, &e);
   if (navegando) {
@@ -6720,6 +6741,12 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
       limparFonteVOD();
       int titulo = alvo;
       reabrirGuardar(titulo);
+      // A IDENTIDADE A REABRIR (id base + tipo): a da sessao do player quando
+      // o alvo e ela (o snapshot de player_abrir), nunca o slot relido — o
+      // catalogo pode ter republicado o indice com o filme homonimo.
+      { CatItem daSessao;
+        if (doPlayer && player_ultimo_titulo(&daSessao, NULL, NULL)) reabrirCopia = daSessao; }
+      CatItem pedido = reabrirCopia;
       int retomarSala = juntos_no_player(); // Explicit in-session source switch/retry.
       // START OVER: so a sessao VIVA leva a intencao adiante. Tocou de fato?
       // A troca segue da posicao real; o guarda (ponto antigo) e lido antes de
@@ -6748,6 +6775,21 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
 #endif
       // A identidade da intencao sai do titulo EFETIVAMENTE reaberto.
       if ((titulo = reabrirTitulo(titulo)) < 0) return;
+      // O ALVO REALMENTE ABERTO, ANTES DE ENTREGAR A FONTE: outro id, ou o
+      // mesmo id com outro tipo (filme no lugar da serie), invalida a troca —
+      // a URL do episodio nunca vai para outra identidade.
+      { CatItem aberto;
+        int temAberto = player_ultimo_titulo(&aberto, NULL, NULL);
+        // Canal ao vivo nao tem titulo de sessao (player_ultimo_titulo = 0): fica de fora.
+        if (pedido.imdb[0] && !nv_tipo_canal(pedido.tipo) &&
+            (!temAberto || !reabertoCompativel(&aberto, &pedido, t, e))) {
+          printf("[app] escolha de fonte: aberto %s/%s nao e o pedido %s/%s T%dE%d; troca invalidada\n",
+                 temAberto ? aberto.imdb : "?", temAberto ? aberto.tipo : "?", pedido.imdb, pedido.tipo, t, e);
+          fflush(stdout);
+          inicioSessaoSoltar("[identidade incompativel na troca de fonte]");
+          player_encerrar();
+          return;
+        } }
       if (retomarSala) juntos_retomar_player(0);
       // START OVER sobrevive a escolha de fonte: a intencao da sessao (mesmo
       // id/tipo, episodio e ciclo) e reaplicada ANTES do episodio, para

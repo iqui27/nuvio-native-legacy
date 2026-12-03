@@ -1495,8 +1495,41 @@ int cat_indice_vivo(int indice, const char *imdb) {
   return cat_indice_titulo(imdb, indice);
 }
 
+// A IDENTIDADE DA REABERTURA e id base + TIPO. O filme de mesmo id
+// republicado no slot da serie (ou em qualquer outro) nao e o titulo da
+// sessao: reabrir nele entregava a URL do episodio a um filme. Estrito = o
+// mesmo texto, ou os dois certos e da mesma base ("show" = "series"). Lasso =
+// um dos lados incerto ("anime", vazio: o /meta ainda confirma), nunca dois
+// tipos certos diferentes.
+static int reabrirCompat(const CatItem *c, const CatItem *copia, int estrito) {
+  if (!c || !c->imdb[0] || !mesmoTitulo(c->imdb, copia->imdb)) return 0;
+  if (!strcmp(c->tipo, copia->tipo)) return 1;
+  if (tipo_certo(c->tipo) && tipo_certo(copia->tipo)) return !strcmp(tipo_base(c->tipo), tipo_base(copia->tipo));
+  return !estrito;
+}
+// A ordem de cat_indice_vivo/cat_indice_titulo (#151, #697), so entre as
+// copias compativeis: o slot do chamador com o id exato; senao a que tem
+// episodios (o do chamador primeiro); senao o do chamador; senao a primeira.
+static int reabrirAchar(int indice, const CatItem *copia, int estrito) {
+  int i, m = cat_n(), primeiro = -1, prefOk = 0;
+  const CatItem *c;
+  if (indice >= 0 && indice < m && (c = cat_item(indice)) && reabrirCompat(c, copia, estrito)) {
+    if (!strcmp(c->imdb, copia->imdb) || cat_n_episodios(indice) > 0) return indice;
+    prefOk = 1;
+  }
+  for (i = 0; i < m; i++) {
+    if (!reabrirCompat(cat_item(i), copia, estrito)) continue;
+    if (cat_n_episodios(i) > 0) return i;
+    if (primeiro < 0) primeiro = i;
+  }
+  return prefOk ? indice : primeiro;
+}
 int cat_indice_reabrir(int indice, const CatItem *copia) {
-  int i = cat_indice_vivo(indice, copia ? copia->imdb : NULL);
+  int i;
+  if (!copia || !copia->imdb[0]) return cat_indice_vivo(indice, NULL);
+  // Correspondencia ESTRITA primeiro (a serie, nao o slot homonimo); so
+  // depois a de tipo incerto; sem nenhuma, a copia volta ao catalogo.
+  if ((i = reabrirAchar(indice, copia, 1)) < 0) i = reabrirAchar(indice, copia, 0);
   return i < 0 ? cat_acrescentar(copia) : i;
 }
 

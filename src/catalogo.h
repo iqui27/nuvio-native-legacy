@@ -368,6 +368,8 @@ int cat_indice_vivo(int indice, const char *imdb);
 // Same, for a title the caller is reopening from a copy taken before closing
 // the player: if it left the catalog meanwhile the copy goes back in. -1 only
 // when that fails; never pass -1 to player_abrir, it wraps to another title.
+// Identity is id base + TYPE: a same-id movie never stands in for the series
+// (strict match first, then an uncertain type; two certain types never mix).
 int cat_indice_reabrir(int indice, const CatItem *copia);
 
 // Acrescenta um titulo ao FIM e devolve o indice, ou -1. Para o titulo que veio

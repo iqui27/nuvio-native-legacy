@@ -3434,6 +3434,38 @@ static void heroSpecKicker(char *dst, size_t n) {
 static int heroSpecNotaTemEp, heroSpecNotaT, heroSpecNotaE;
 // O episodio que a linha "Sources for S2:E2" mostrou ao abrir o More.
 static int heroSpecMaisT, heroSpecMaisE;
+// O INSTANTANEO DO MORE: a copia da obra desta pagina (id + tipo juntos, da
+// mesma leitura sob a trava) e o T/E apresentado, feitos na ABERTURA do More.
+// "Add to a list" grava esta obra: o filme de mesmo id republicado no slot
+// da serie (ou outra obra qualquer) nunca e adotado na escolha.
+static struct { int tem, t, e; CatItem copia; } maisSnap;
+static int maisMesmoTipo(const char *a, const char *b) {
+  if (!strcmp(a, b)) return 1;
+  return (!strcmp(a, "series") || !strcmp(a, "show")) && (!strcmp(b, "series") || !strcmp(b, "show"));
+}
+// A copia do slot so vale se e a obra da pagina (idxImdb + o tipo da copia
+// da abertura); senao, a propria copia da abertura da pagina.
+static void maisInstantaneo(int t, int e) {
+  CatItem agora;
+  memset(&maisSnap, 0, sizeof maisSnap);
+  maisSnap.t = t; maisSnap.e = e;
+  if (!idxImdb[0]) return;
+  if (cat_copiar_item(idx, &agora) && !strcmp(agora.imdb, idxImdb) &&
+      (!idxTemCopia || maisMesmoTipo(agora.tipo, idxCopia.tipo))) {
+    maisSnap.copia = agora; maisSnap.tem = 1;
+  } else if (idxTemCopia && idxCopia.imdb[0]) {
+    maisSnap.copia = idxCopia; maisSnap.tem = 1;
+  }
+}
+#ifdef NV_SHOT_HOOKS
+int detail_shot_mais_snap(char *id, size_t n, char *tipo, size_t nt, int *t, int *e) {
+  if (id && n) snprintf(id, n, "%s", maisSnap.tem ? maisSnap.copia.imdb : "");
+  if (tipo && nt) snprintf(tipo, nt, "%s", maisSnap.tem ? maisSnap.copia.tipo : "");
+  if (t) *t = maisSnap.t;
+  if (e) *e = maisSnap.e;
+  return maisSnap.tem;
+}
+#endif
 static void heroSpecAbrirMais(void) {
   int d[DMAIS_N], t, e;
   char fontes[64];
@@ -3442,6 +3474,7 @@ static void heroSpecAbrirMais(void) {
     snprintf(fontes, sizeof fontes, i18n("Fontes de T%d:E%d"), t, e);
     heroSpecMaisT = t; heroSpecMaisE = e;
   } else snprintf(fontes, sizeof fontes, "%s", i18n("Fontes"));
+  maisInstantaneo(heroSpecMaisT, heroSpecMaisE);
   detmais_definir_fontes(fontes);
   maisDisponiveis(d);
   detmais_abrir(d);
@@ -3465,13 +3498,17 @@ static void executarMais(int dm) {
   } else if (dm == DMAIS_LISTA) {
     // "Add to a list" e o seletor de listas do menu do cartaz, nunca o "+":
     // com o titulo salvo, o "+" o tiraria da watchlist.
-    // A COPIA DESTA PAGINA, feita uma vez e conferida pela identidade dela
-    // (idxImdb), antes de qualquer outro acesso: o seletor grava esta obra.
-    { const CatItem *ci = cat_item(idx);
-      CatItem copia;
+    // A OBRA DO INSTANTANEO DO MORE (id + tipo da abertura): o slot de agora
+    // so entra se e a MESMA identidade (id e tipo); o filme homonimo, ou
+    // outra obra, fica de fora e vale a copia da abertura.
+    { CatItem copia, agora;
       int ok = 0;
-      if (ci) { copia = *ci; ok = idxImdb[0] && !strcmp(copia.imdb, idxImdb); }
-      if (!ok && idxTemCopia && idxCopia.imdb[0]) { copia = idxCopia; ok = 1; }
+      if (maisSnap.tem) {
+        copia = maisSnap.copia; ok = 1;
+        if (cat_copiar_item(idx, &agora) && !strcmp(agora.imdb, maisSnap.copia.imdb) &&
+            !strcmp(agora.tipo, maisSnap.copia.tipo))
+          copia = agora;
+      }
       if (ok) ctx_abrir_listas_item(&copia); }
   } else if (dm == DMAIS_INICIO) {
     // HERO [spec] (vcR3S): com ponto salvo, pergunta antes de recomecar — o
@@ -4057,6 +4094,7 @@ static void detail_evento_(const SDL_Event *e) {
         juntosui_abrir_folha(idx, t0, e0);
       } else if (acao == ACAO_MAIS) {
         int d[DMAIS_N];
+        maisInstantaneo(0, 0);
         maisDisponiveis(d);
         detmais_abrir(d);
       } else {

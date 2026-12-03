@@ -86,6 +86,9 @@ int  episodios_menu_aberto_qualquer(void);
 #ifdef NV_SHOT_HOOKS
 void episodios_shot_menu(void);
 void episodios_shot_foco(int linha);
+// O gancho logo depois da copia da abertura do menu; o id e o tipo guardados.
+void episodios_shot_ao_abrir_menu(void (*f)(void));
+void episodios_shot_menu_id(char *id, size_t n, char *tipo, size_t nt);
 #endif
 
 #endif

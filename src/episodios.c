@@ -3,6 +3,7 @@
 #include "ajustes.h"   /* ajustes_acento: a cor do check da confirmacao */
 #include "idioma.h"
 #include "catalogo.h"
+#include "idbase.h"
 #include "descoberta.h"
 #include "extras.h"
 #include "gfx.h"
@@ -266,21 +267,54 @@ static void montarRotulos(void) {
   vmTituloLarg=0;
 }
 
+#ifdef NV_SHOT_HOOKS
+// Capturas: roda logo depois da copia da abertura (onde uma publicacao de
+// outro fio cairia antes de qualquer releitura do slot).
+static void (*shotAoAbrirMenu)(void);
+void episodios_shot_ao_abrir_menu(void (*f)(void)) { shotAoAbrirMenu = f; }
+void episodios_shot_menu_id(char *id, size_t n, char *tipo, size_t nt) {
+  if (id && n) snprintf(id, n, "%s", vmAberto ? vmId : "");
+  if (tipo && nt) snprintf(tipo, nt, "%s", vmAberto ? vmTipo : "");
+}
+#endif
+static int montarLoteDe(int idx, const char *id, const char *tipo, int modo, int t, int e,
+                        VistoPar *saida, int max, CatItem *copia);
+// O mesmo tipo pedido: o mesmo texto, ou serie dos dois lados ("show").
+static int menuMesmoTipo(const char *a, const char *b) {
+  if (!strcmp(a, b)) return 1;
+  return (!strcmp(a, "series") || !strcmp(a, "show")) && (!strcmp(b, "series") || !strcmp(b, "show"));
+}
 // Abre o menu para um episodio qualquer. `t` e o NUMERO da temporada, nao o
 // indice da aba: quem chama de fora nao tem abas.
-static void menuAbrir(int idx, int t, int e, const char *nome, int so) {
-  const CatItem *ci = cat_item(idx);
-  if (!ci || !ci->imdb[0]) return;
+// A IDENTIDADE DO MENU SAI DE UMA COPIA SO: id e tipo do MESMO instantaneo
+// (cat_copiar_item, sob a trava) que o resto da abertura le. Reler o slot
+// para o id e usar o tipo da primeira leitura juntava duas series diferentes
+// quando uma publicacao caia no meio. `idEsp`/`tipoEsp` = o titulo do gesto
+// (a folha: idTitulo; a troca de episodio do proprio menu: vmId/vmTipo);
+// outro titulo no slot = o menu nao abre.
+static void menuAbrir(int idx, const char *idEsp, const char *tipoEsp, int t, int e, const char *nome, int so) {
+  CatItem cp;
+  if (!cat_copiar_item(idx, &cp) || !cp.imdb[0]) return;
+#ifdef NV_SHOT_HOOKS
+  if (shotAoAbrirMenu) shotAoAbrirMenu();
+#endif
+  if ((idEsp && idEsp[0] && !idbase_mesmo(cp.imdb, idEsp)) ||
+      (tipoEsp && tipoEsp[0] && !menuMesmoTipo(cp.tipo, tipoEsp))) {
+    printf("[episodios] menu: o slot %d e %s/%s, nao %s/%s; nao abre\n", idx, cp.imdb, cp.tipo,
+           idEsp ? idEsp : "", tipoEsp ? tipoEsp : "");
+    fflush(stdout);
+    return;
+  }
   vmIdx = idx; vmT = t; vmE = e; vmSo = so; vmModoTemp = 0;
   vmComentEstado = -2; vmTransicao=1; vmTroca=vmMudar=0;
-  if (so && e > 0) epcoment_abrir(ci->imdb, t, e);
-  guardarId(vmId, sizeof vmId, idx);
-  snprintf(vmTipo, sizeof vmTipo, "%s", ci->tipo);
+  if (so && e > 0) epcoment_abrir(cp.imdb, t, e);
+  snprintf(vmId, sizeof vmId, "%s", cp.imdb);
+  snprintf(vmTipo, sizeof vmTipo, "%s", cp.tipo);
   snprintf(vmNome, sizeof vmNome, "%s", nome ? nome : "");
   vmTemAncora = 0;
   // O SENTIDO SAI DO ESTADO: quem esta olhando um episodio visto quer
   // desmarcar. Desconhecido (-1) conta como nao visto.
-  vmVisto = rewatch_ativa(ci->imdb) ? 1 : vistoep_estado(ci->imdb, t, e) == 1 ? 0 : 1;
+  vmVisto = rewatch_ativa(cp.imdb) ? 1 : vistoep_estado(cp.imdb, t, e) == 1 ? 0 : 1;
   // vmConsumir FICA EM ZERO. O menu abre no KEYUP da pressao longa — o OK que
   // o abriu ja foi SOLTO quando se chega aqui — e com 1 o proximo KEYDOWN, que
   // e a escolha de verdade, era engolido como se fosse esse soltar. Era o
@@ -290,18 +324,18 @@ static void menuAbrir(int idx, int t, int e, const char *nome, int so) {
   vmAberto = 1; vmFoco = 0; vmConsumir = 0; vmFontesPed = 0;
   vmFeito = 0;
   vmQuantos[VM_ESTE] = 1;
-  vmQuantos[VM_ATE]  = montarLote(idx, VM_ATE, t, e, NULL, 0);
-  vmQuantos[VM_TEMP] = montarLote(idx, VM_TEMP, t, e, NULL, 0);
+  vmQuantos[VM_ATE]  = montarLoteDe(idx, vmId, vmTipo, VM_ATE, t, e, NULL, 0, NULL);
+  vmQuantos[VM_TEMP] = montarLoteDe(idx, vmId, vmTipo, VM_TEMP, t, e, NULL, 0, NULL);
   vmQuantos[VM_FONTES] = 0;
   vmN = 0;
   vmAcoes[vmN++] = VM_ESTE;
   vmAcoes[vmN++] = VM_ATE;
   // Pode haver posteriores vistos mesmo quando o episodio em foco nao esta.
   { VistoPar lote[VM_LOTE];
-    int n = montarLote(idx, VM_DAQUI, t, e, lote, VM_LOTE), i;
+    int n = montarLoteDe(idx, vmId, vmTipo, VM_DAQUI, t, e, lote, VM_LOTE, NULL), i;
     vmQuantos[VM_DAQUI] = n;
     for (i = 0; i < n; i++)
-      if (vistoep_estado(ci->imdb, lote[i].temporada, lote[i].episodio) == 1) {
+      if (vistoep_estado(cp.imdb, lote[i].temporada, lote[i].episodio) == 1) {
         vmAcoes[vmN++] = VM_DAQUI;
         break;
       }
@@ -508,17 +542,18 @@ static int aplicarVisto(int modo, int visto) {
 // Abre o menu da TEMPORADA `t` (numero, nao indice de aba). O foco nasce em
 // "Desmarcar" so quando a temporada inteira ja esta vista: e o unico caso em
 // que marcar nao mudaria nada.
-static void menuAbrirTemporada(int idx, int t, int so) {
-  const CatItem *ci = cat_item(idx);
+static void menuAbrirTemporada(int idx, const char *idEsp, int t, int so) {
+  CatItem cp;
   VistoPar lote[VM_LOTE];
   int n, i, vistos = 0;
-  if (!ci || !ci->imdb[0] || t < 0) return;
-  menuAbrir(idx, t, 0, ci->titulo, so);
+  if (!cat_copiar_item(idx, &cp) || !cp.imdb[0] || t < 0) return;
+  vmAberto = 0;
+  menuAbrir(idx, idEsp, NULL, t, 0, cp.titulo, so);
   if (!vmAberto) return;
   vmModoTemp = 1;
-  n = montarLote(idx, VM_TEMP, t, 0, lote, VM_LOTE);
+  n = montarLoteDe(idx, vmId, vmTipo, VM_TEMP, t, 0, lote, VM_LOTE, NULL);
   for (i = 0; i < n; i++)
-    if (vistoep_estado(ci->imdb, lote[i].temporada, lote[i].episodio) == 1) vistos++;
+    if (vistoep_estado(vmId, lote[i].temporada, lote[i].episodio) == 1) vistos++;
   vmFoco = (n > 0 && vistos == n) ? VT_DESMARCAR : VT_MARCAR;
   montarRotulos();
 }
@@ -586,7 +621,13 @@ static void menuAtualizar(float dt) {
     CatEp next=vmPendente; GfxRect anchor=vmAncora; int has=vmTemAncora;
     float phase=vmTransicao, width=vmLarg, opening=vmAnim;
     extras_comentarios_ep_cancelar();
-    menuAbrir(vmIdx,next.temporada,next.episodio,next.nome,1);
+    // O episodio vizinho e do MESMO titulo do menu (id + tipo guardados);
+    // o slot com outro titulo fecha o menu em vez de trocar de serie.
+    { char id[sizeof vmId], tp[sizeof vmTipo];
+      snprintf(id, sizeof id, "%s", vmId); snprintf(tp, sizeof tp, "%s", vmTipo);
+      revalidar();
+      vmAberto = 0; vmMudar = 0;
+      menuAbrir(vmIdx, id, tp, next.temporada, next.episodio, next.nome, 1); }
     vmLarg=width; vmAnim=opening; vmFoco=-1; vmTemAncora=has; vmAncora=anchor;
     vmTroca=1; vmTransicao=phase;
   }
@@ -875,7 +916,7 @@ void episodios_evento(const SDL_Event *ev) {
         Uint32 dur = ponteiro_ok_longo() ? NV_HOLD_MS : (foiAqui ? SDL_GetTicks() - vmDesde : 0);
         vmSegurando = 0;
         if (!foiAqui) return;
-        if (dur >= NV_HOLD_MS) { menuAbrirTemporada(titulo, numTemporada(temporada), 0); return; }
+        if (dur >= NV_HOLD_MS) { menuAbrirTemporada(titulo, idTitulo, numTemporada(temporada), 0); return; }
         grupo = 1;
         if (!nLinhas()) desc_episodios(titulo, numTemporada(temporada));
         return;
@@ -902,7 +943,7 @@ void episodios_evento(const SDL_Event *ev) {
         if (!foiAqui) return;
         if (dur >= NV_HOLD_MS) {
           const CatEp *e2 = epLinha(foco);
-          if (e2) menuAbrir(titulo, e2->temporada, e2->episodio, e2->nome, 0);
+          if (e2) menuAbrir(titulo, idTitulo, NULL, e2->temporada, e2->episodio, e2->nome, 0);
           return;
         }
         // TOQUE CURTO ABRE O EPISODIO, e a acao acontece AQUI e nao no ramo
@@ -1340,10 +1381,10 @@ int episodios_marcar_episodio_id(const char *imdb, const char *tipo, int tempora
 
 void episodios_menu_visto(int idxCat, int temporada, int episodio,
                           const char *nome) {
-  menuAbrir(idxCat, temporada, episodio, nome, 1);
+  menuAbrir(idxCat, NULL, NULL, temporada, episodio, nome, 1);
 }
 void episodios_menu_temporada(int idxCat, int temporada) {
-  menuAbrirTemporada(idxCat, temporada, 1);
+  menuAbrirTemporada(idxCat, NULL, temporada, 1);
 }
 int  episodios_lote(int idxCat, int temporada, VistoPar *saida, int max) {
   return montarLote(idxCat, VM_TEMP, temporada, 0, saida, max);
@@ -1420,7 +1461,7 @@ int  episodios_menu_fontes(int *temporada, int *episodio) {
 // Capturas: o menu de visto do episodio em foco, como a pressao longa abre.
 void episodios_shot_menu(void) {
   const CatEp *e = epLinha(foco);
-  if (e) menuAbrir(titulo, e->temporada, e->episodio, e->nome, 0);
+  if (e) menuAbrir(titulo, idTitulo, NULL, e->temporada, e->episodio, e->nome, 0);
 }
 // Capturas: o foco numa linha da lista.
 void episodios_shot_foco(int linha) { grupo = 1; foco = linha; }

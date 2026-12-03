@@ -2093,29 +2093,51 @@ void player_shot_tocou(const char *url, double pos, double dur) {
   esperandoFonte = 0; erroFonte = 0;
 }
 #endif
-void player_do_inicio(void) {
+// Abrir sem retomar: o comum da API legada e do Start over.
+static void semRetomar(void) {
   retomarFonteSeg = -1.0;
   semRetomada = 1; retomarPct = 0; baseTocou = 0;
 #ifdef NV_ANDROID
   retomarSeg = 0.0;
 #endif
 }
-// START OVER CONFIRMADO: abre do inicio E guarda o ponto antigo (recomeco).
+// API LEGADA (Minha Noite, cenas, partes, Juntos): so abre sem retomar. Nao
+// arma guarda nenhum — nem o do progresso normal, nem o do parcial da
+// reassistida (a saida grava o ponto novo, mesmo abaixo do antigo).
+void player_do_inicio(void) { semRetomar(); }
+// START OVER CONFIRMADO: abre do inicio E guarda o ponto antigo. Sessao normal:
+// o ponto do progresso (recomeco). Reassistida: o parcial anterior dela, que a
+// saida (player_rewatch_parcial_saida) so troca depois de ultrapassado.
 void player_recomecar(void) {
-  player_do_inicio();
+  semRetomar();
   recomecoPedido = 1;
-  recomecoArmar();
+  if (!sessaoRewatch) recomecoArmar();
+  else memset(&recomeco, 0, sizeof recomeco);
 }
 static int partesVirt(double *vp, double *vd, int *ultima);
+// O PARCIAL ANTERIOR DA REASSISTIDA (o que o player retomaria: mesmo T/E,
+// qualquer % > 0) e o guarda dele: so o Start over confirmado o arma.
+static int recomecoRewatchPct(void) {
+  const CatItem *c = item();
+  int rt = 0, re = 0, rp = 0;
+  if (!recomecoPedido || !sessaoRewatch || !c || !c->imdb[0]) return 0;
+  return rewatch_parcial_de(c->imdb, &rt, &re, &rp) && rt == epT && re == epE && rp > 0 ? rp : 0;
+}
 // A posicao de AGORA conta: passou do ponto antigo, o guarda ja se desfaz aqui
-// (o mesmo recomecoSegura de todos os pontos de persistencia).
+// (o mesmo recomecoSegura de todos os pontos de persistencia). Na reassistida,
+// o guarda e o do parcial anterior (em %, como a saida o compara).
 int player_recomeco_ativo(void) {
-  if ((!aberto && !mini) || !recomecoPedido || !recomeco.ativo) return 0;
-  if (comVideo && duracaoReal && isfinite(posSeg) && posSeg >= 1.0f) {
-    double vp = posSeg, vd = duracaoSeg;
-    partesVirt(&vp, &vd, NULL);
-    (void)recomecoSegura(vp, vd);
+  int temPos;
+  double vp = posSeg, vd = duracaoSeg;
+  if ((!aberto && !mini) || !recomecoPedido) return 0;
+  temPos = comVideo && duracaoReal && isfinite(posSeg) && posSeg >= 1.0f && duracaoSeg > 1.0f;
+  if (temPos) partesVirt(&vp, &vd, NULL);
+  if (sessaoRewatch) {
+    int rp = recomecoRewatchPct();
+    return rp > 0 && (!temPos || (int)(vp * 100.0 / vd) < rp);
   }
+  if (!recomeco.ativo) return 0;
+  if (temPos) (void)recomecoSegura(vp, vd);
   return recomeco.ativo;
 }
 // A sessao aberta TOCOU de fato (video com duracao real, posicao andou e houve
@@ -4229,7 +4251,10 @@ static void fecharSessao(int manter, int trocaFonte) {
       if (reassistindo && epT >= 0 && epE > 0) {
         if (assistiu) rewatch_registrar(ci->imdb, epT, epE);
         else if (durG > 0.0f)
-          player_rewatch_parcial_saida(ci->imdb, epT, epE, (int)(posSeg * 100.0f / durG), semRetomada);
+          // So o Start over confirmado guarda o parcial anterior; a API
+          // legada (player_do_inicio: Minha Noite, cenas, partes, Juntos)
+          // abre sem retomar e grava o ponto novo.
+          player_rewatch_parcial_saida(ci->imdb, epT, epE, (int)(posSeg * 100.0f / durG), recomecoPedido);
         sync_sujar_progresso();
       }
       // E para a CONTA. Trakt e conta sao dois destinos diferentes: nem todo
