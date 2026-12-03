@@ -6762,6 +6762,364 @@ static void recuperarErroFonte(void) {
   }
 }
 
+// O ROTEADOR DA PAGINA DO TITULO: os pedidos que detail.c deixa (reproduzir,
+// do inicio com alvo travado, fontes, marcar, assistido...) viram player,
+// folha de fontes e escritas aqui. E o bloco de app_atualizar, sem mudanca;
+// separado para as capturas do Fluxo 02 chamarem o roteador real.
+static void rotearDetalhe(void) {
+  // Botoes do detalhe: quem sabe que existe player e biblioteca e o roteador,
+  // nao a tela de detalhe.
+  if (detail_aberto()) {
+    // Reproduzir sem escolher = modo automatico: a regra do stream_automatico
+    // (MP4 4K Dolby Vision primeiro, senao o primeiro da lista) decide sozinha.
+    // Sem lista, o player abre sem video em vez de nao abrir — a tela dizendo
+    // que nao ha fonte e melhor que um botao que parece nao responder.
+    // Ao abrir um titulo, perguntar as fontes JA — a busca leva segundos e
+    // esperar o usuario apertar Reproduzir para so entao comecar faria a
+    // primeira reproducao parecer travada.
+    // O gatilho e o ID, nao o indice do titulo. Com o indice, mudar de EPISODIO
+    // nao repetia a busca e a lista continuava a do episodio anterior — meia
+    // correcao seria pior que nenhuma, porque a tela mostraria fontes de um
+    // episodio com o nome de outro.
+    // E DE NOVO QUANDO A LISTA DE ADDONS MUDA. Medido na C9 (20/09/2026): o
+    // titulo aberto 3 s depois do arranque consultava os 4 addons do pacote
+    // ("total 0"), a lista da conta chegava aos 5 s com 12, e ninguem repetia
+    // a consulta — a folha de fontes ficava vazia ate trocar de titulo.
+    { static char ultimoAlvo[64] = "";
+      static unsigned ultimaVersao = 0;
+      int i = detail_indice();
+      const CatItem *ci = cat_item(i);
+      char alvo[64];
+      int esperaFoco = 0;
+      idDoAlvo(ci, alvo, sizeof alvo);
+      // ANDAR PELOS EPISODIOS NAO E PEDIR FONTES (PR #567): trocar so o
+      // episodio do mesmo titulo espera o foco parar 1,2 s nele; titulo novo,
+      // folha de Fontes aberta ou lista de addons mudada buscam na hora.
+      { static char pendAlvo[64];
+        static Uint32 pendDesde;
+        char b1[24], b2[24];
+        fontepref_id_base(alvo, b1, sizeof b1);
+        fontepref_id_base(ultimoAlvo, b2, sizeof b2);
+        if (ultimoAlvo[0] && strcmp(alvo, ultimoAlvo) && !strcmp(b1, b2) && !stream_folha_aberta()) {
+          if (strcmp(pendAlvo, alvo)) { snprintf(pendAlvo, sizeof pendAlvo, "%s", alvo); pendDesde = SDL_GetTicks(); }
+          esperaFoco = SDL_GetTicks() - pendDesde < 1200u;
+        } }
+      if (
+#ifdef NV_DESKTOP_UI
+          !uiPreview &&
+#endif
+          detail_ciclo() && !cwEspera && !player_visivel() && aguardandoFonte != 2 && ci && ci->imdb[0] && !esperaFoco &&
+          (strcmp(alvo, ultimoAlvo) || (detail_aberto() && ultimaVersao != addons_versao()))) {
+        if (!strcmp(alvo, ultimoAlvo)) printf("[addons] lista mudou: refazendo a busca de fontes de %s\n", alvo);
+        snprintf(ultimoAlvo, sizeof ultimoAlvo, "%s", alvo);
+        ultimaVersao = addons_versao();
+        // A FICHA (meta) SAI ANTES DAS FONTES (R2): a pagina espera a ficha, nao
+        // a lista de streams; o pedido de fontes segue logo depois, em paralelo.
+        // Episodios do titulo aberto, na temporada onde o dono parou. Sai da
+        // rede na hora: guardar a lista de episodios de 40 titulos no pacote
+        // envelhecia a cada temporada nova.
+        // No FILME o mesmo fio busca o /meta/movie quando o catalogo ainda nao
+        // tem elenco: e de la que saem atores, direcao e generos da pagina.
+        // Tipo incerto ("anime" do AIOMetadata) tambem: e o /meta que diz se
+        // e serie, mesmo quando o catalogo ja trouxe elenco.
+        if (!strcmp(ci->tipo, "series") || strcmp(ci->tipo, "movie") ||
+            ci->nElenco == 0 || desc_elenco_precisa_pessoas(ci)) desc_episodios(i, 0);
+        { stream_definir_alvo(alvo); servidores_dica(alvo, ci->titulo, srvidx_ano_de(ci->meta)); origemFontes(ci); addons_buscar(alvo, ci->tipo); }
+        aquecerAoAbrirTitulo();
+        // Legendas do OpenSubtitles junto: sao dezenas por titulo e a busca
+        // leva segundos. Pedir so quando o dono abre a folha de faixas faria
+        // ele esperar de olho numa lista vazia.
+        addons_buscar_legendas(alvo, ci->tipo);
+      } }
+    aquecerQuandoChegarem();
+    prepararAoAbrir();
+    // "Assistir do comeco" (issue #46) segue o MESMO caminho do primario; a
+    // unica diferenca e a trava de retomada, armada depois de o episodio ficar
+    // definitivo — player_do_inicio sobrevive as re-chamadas tardias de
+    // player_definir_episodio.
+    int doInicio = detail_pediu_do_inicio();
+    int pedidoUsuario = detail_pedido_usuario_pendente();
+    int querTocar = detail_pediu_reproduzir() || doInicio;
+    if (pedidoUsuario) {
+      // Pedido da propria ficha (Reproduzir/do inicio): uma folha de espera
+      // dispensada nao deixa resquicio — o episodio gravado em cwTocar* (ou o
+      // da cena ja segurada) nao pode reativar a trava por cima do episodio
+      // que a pessoa acabou de escolher. "Assistir mesmo assim" volta por
+      // detail_pedir_reproduzir (externo) e mantem o alvo da folha.
+      cwEspera = 0; cwTocarT = cwTocarE = 0; cwRewatch = -1;
+      cwEsperaDesde = 0; memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
+      if (travaSegurouAlvo) cenaPainelLimpar();
+      travaSegurouAlvo = 0;
+    }
+    if (farolPendExec) {
+      unsigned cicloAtual = detail_ciclo();
+      if (doInicio || pedidoUsuario) {
+        cwEspera = 0; cwTocarT = cwTocarE = 0; cwRewatch = -1;
+        cwEsperaDesde = 0; memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
+        farolPendLimpar();
+      } else if (!cicloAtual || cicloAtual != farolPendCiclo) {
+        farolPendCancelar();
+      } else if (querTocar) {
+        if (!farolPendPediu) {
+          farolPendCancelar();
+        } else if (!farolPendValido()) {
+          querTocar = 0;
+          cwTocarT = cwTocarE = 0;
+          cwRewatch = -1;
+          farolPendLimpar();
+        } else if (farolPendE > 0) {
+          cwTocarT = farolPendT;
+          cwTocarE = farolPendE;
+        }
+      } else if (!cwEspera) {
+        cwTocarT = cwTocarE = 0;
+        cwRewatch = -1;
+        farolPendLimpar();
+      }
+    }
+    // ALVO TRAVADO DA CONFIRMACAO (Start over / Resume do hero [spec]): o
+    // episodio que a pessoa viu na pergunta vale sobre o slot do Continuar
+    // assistindo e a cena do painel; se a pagina trocou de ciclo ou de titulo
+    // entre o pedido e aqui, o pedido cai (nada toca o titulo errado).
+    // A TRAVA DE SERIE pode segurar esse pedido (abaixo): o alvo e a intencao
+    // (recomecar ou retomar) ficam em `confPend` ate "Assistir mesmo assim",
+    // que volta como um pedido comum (detail_pedir_reproduzir) — sem eles a
+    // liberacao retomaria do ponto salvo e recalcularia o episodio.
+    int confAplicado = 0;
+    { char aImdb[64];
+      int aT = 0, aE = 0;
+      unsigned aCiclo = 0;
+      const CatItem *ciA = cat_item(detail_indice());
+      if (confPend.ativo && (!ciA || strcmp(ciA->imdb, confPend.imdb) || confPend.ciclo != detail_ciclo() ||
+                             pedidoUsuario))
+        confPend.ativo = 0;   // outra pagina, outro titulo ou outro pedido da pessoa
+      if (detail_pediu_alvo_travado(aImdb, sizeof aImdb, &aT, &aE, &aCiclo) && querTocar) {
+        if (!ciA || strcmp(ciA->imdb, aImdb) || !aCiclo || aCiclo != detail_ciclo()) {
+          printf("[detail] pedido da confirmacao descartado: a pagina mudou (%s)\n", aImdb);
+          fflush(stdout);
+          querTocar = 0; doInicio = 0;
+        } else {
+          confAplicado = 1;
+          snprintf(confPend.imdb, sizeof confPend.imdb, "%s", aImdb);
+          confPend.t = aT; confPend.e = aE; confPend.ciclo = aCiclo; confPend.doInicio = doInicio;
+          if (aE > 0) { cwTocarT = aT; cwTocarE = aE; cwRewatch = -1; cenaPainelLimpar(); }
+        }
+      } else if (confPend.ativo && querTocar) {
+        // A liberacao da trava: o pedido externo herda o alvo e a intencao.
+        confAplicado = 1;
+        doInicio = confPend.doInicio;
+        if (confPend.e > 0) { cwTocarT = confPend.t; cwTocarE = confPend.e; cwRewatch = -1; cenaPainelLimpar(); }
+        printf("[detail] confirmacao liberada pela trava: %s T%dE%d %s\n", confPend.imdb, confPend.t,
+               confPend.e, doInicio ? "do inicio" : "retomar");
+        fflush(stdout);
+        confPend.ativo = 0;
+      }
+    }
+    const JsMotor *salaJ = juntos_motor();
+    const CatItem *tituloJ = cat_item(detail_indice());
+    if (querTocar && juntos_no_player() && tituloJ) {
+      char alvoJ[64];
+      int tJ = 0, eJ = 0;
+      detail_ep_foco(&tJ, &eJ);
+      idDoAlvo(tituloJ, alvoJ, sizeof alvoJ);
+      if (salaJ && salaJ->temSala && strcmp(salaJ->sala.ep, alvoJ))
+        juntos_escolher_titulo(tituloJ->imdb, tJ, eJ, tituloJ->titulo, tituloJ->poster);
+      juntosui_sala_abriu();
+      querTocar = 0;
+    }
+    // TRAVA DE SERIE: o episodio alvo alem do limite (quem esta a frente
+    // espera) nao toca: abre a folha de espera, que tem "Assistir mesmo assim".
+    if (querTocar && aguardandoFonte != 2) {
+      int travaT = 0, travaE = 0;
+      const CatItem *ciTrava = cat_item(detail_indice());
+      if (cwTocarT > 0 && cwTocarE > 0) {
+        travaT = cwTocarT; travaE = cwTocarE;
+      } else cenaPainelParaFicha(ciTrava, &travaT, &travaE);
+      if ((travaE > 0 ? travaui_segurar_detalhe_em(travaT, travaE)
+                      : travaui_segurar_detalhe())) {
+        querTocar = 0; travaSegurouAlvo = travaE > 0;
+        if (confAplicado) confPend.ativo = 1;   // a confirmacao espera a liberacao
+      }
+    }
+    // PERFIL INFANTIL (perfilinfantil.h): so classificacao livre ou ate 10 anos.
+    if (querTocar && !perfilPermiteReproduzir(detail_indice())) querTocar = 0;
+    if (querTocar && aguardandoFonte != 2) {
+      if (farolPendExec && !doInicio) { cwEspera = 0; farolPendLimpar(); }
+      marco("abrir: reproduzir pedido");
+      // A tela abre JA, no estado "abrindo fonte", e a escolha acontece depois.
+      // Escolher antes deixaria o botao sem resposta por segundos, e escolher
+      // sem verificar entregava o video de aviso do debrid — que toca normal e
+      // por isso passa por sucesso.
+      const CatItem *ci = cat_item(detail_indice());
+      limparFonteVOD();
+      char alvoPreparo[64], basePreparo[24];
+      int idxPreparado = -1;
+      idDoAlvo(ci, alvoPreparo, sizeof alvoPreparo);
+      if (ci && cwTocarT >= 0 && cwTocarE > 0)
+        cat_id_stream(detail_indice(), cwTocarT, cwTocarE, alvoPreparo, sizeof alvoPreparo);
+      else if (ci) {
+        int cenaT = 0, cenaE = 0;
+        if (cenaPainelParaFicha(ci, &cenaT, &cenaE))
+          cat_id_stream(detail_indice(), cenaT, cenaE, alvoPreparo, sizeof alvoPreparo);
+      }
+      idBaseDoTitulo(basePreparo, sizeof basePreparo);
+      int lembradaPreparo = basePreparo[0] ? fontepref_escolher(basePreparo) : -1;
+#ifdef NV_ANDROID
+      if (doInicio && preparo.token) {
+        player_precarregar_cancelar(preparo.token); preparo.token = 0;
+      }
+#endif
+      int usouPreparo = !ajustes_fonte_manual() &&
+                       preparoUsar(alvoPreparo, lembradaPreparo, &idxPreparado);
+      // Armado antes da abertura: o proximo quadro nao cancela o worker
+      // quando a pagina do titulo cede lugar ao player.
+      if (!usouPreparo && preparoEmCurso(alvoPreparo, lembradaPreparo)) {
+        preparoEspera = 1; preparoLembradaPlay = lembradaPreparo;
+      }
+      diagnostico_cancelar_vazao();
+      int abrindoPassivo = mnArmado && SDL_GetTicks() - mnArmadoEm <= 5000;
+      if (abrindoPassivo) player_passivo_armar();
+      player_abrir(detail_indice(), NULL);
+      episodioDoDetalhe();
+      // CW direto (issue #93): o episodio que o card anunciava vale sobre o
+      // que episodioAlvo resolveu — ele e a unica copia fiel do "T/E do card"
+      // quando a lista de episodios ainda esta a caminho.
+      if (cwTocarT >= 0 && cwTocarE > 0) {
+        player_definir_episodio(cwTocarT, cwTocarE);
+        cwTocarT = cwTocarE = 0;
+      }
+      // Cena do painel: so aplica no Play desta mesma pagina deste titulo.
+      if (cenaPainelE > 0) {
+        int cenaT = 0, cenaE = 0;
+        if (cenaPainelParaFicha(ci, &cenaT, &cenaE))
+          player_definir_episodio(cenaT, cenaE);
+        cenaPainelLimpar();
+      }
+      if (cwRewatch >= 0) { player_rewatch(cwRewatch); cwRewatch=-1; }
+      if (doInicio) { player_do_inicio(); cenas_armar(NULL, 0, 0, 0, 0); }
+      else if (!abrindoPassivo) cenas_aplicar_ao_abrir();
+      mnAoAbrirPlayer(abrindoPassivo);
+      // O episodio so fica definitivo DEPOIS de abrir o player. Refaça sempre
+      // o pedido de legenda nesse ponto; a busca de prefetch pode ter comecado
+      // no episodio anteriormente focado e o worker agora troca para o pedido
+      // mais recente sem publicar resultados velhos.
+      if (ci && ci->imdb[0]) {
+        char alvoLeg[64]; alvoPlayer(alvoLeg, sizeof alvoLeg);
+        addons_buscar_legendas(alvoLeg, ci->tipo);
+      }
+      // A busca de fontes sai SEMPRE (renovarListaDoPlayer): com a fonte
+      // guardada ela corre em segundo plano e so serve a folha e ao recuo.
+      char alvoDefinitivo[64]; alvoPlayer(alvoDefinitivo, sizeof alvoDefinitivo);
+      // O ARQUIVO GUARDADO VENCE O PREPARO: um especial/OVA (ou uma parte)
+      // aberto pela lista volta no MESMO arquivo, nao na fonte que a pagina
+      // preparou para o titulo (log da TV, 23/10: o Play do especial abriu a
+      // fonte lembrada do episodio, um arquivo de 4 min).
+      { PartesPonto ptG;
+        if (!doInicio && partes_disponivel() && debrid_tb_disponivel() > 0 &&
+            partes_ponto_pegar(alvoDefinitivo, sessao_usuario(), perfis_ativo(), &ptG)) {
+          if (usouPreparo) { limparFonteVOD(); usouPreparo = 0; }
+          if (preparoEspera) {
+            printf("[partes] Play: the saved file wins over the prepared source\n");
+            fflush(stdout);
+          }
+          preparoEspera = 0;
+        } }
+      if (usouPreparo && !strcmp(alvoDefinitivo, alvoPreparo)) {
+        fontePedidoGeracao = novaGeracaoFonte();
+        limparFontePendente();
+        fonteEscolhida = idxPreparado; aguardandoFonte = 2;
+        if (idxPreparado == -2 && fonteFalha &&
+            pedirFonteJob(FJOB_FALHA, fontePedidoGeracao, NULL, 0) < 0) fonteEscolhida = -1;
+      } else {
+        if (usouPreparo) limparFonteVOD();
+        renovarListaDoPlayer();
+        if (tocarParteGuardada() || tocarFonteGuardada()) { preparoEspera = 0; }
+        else aguardandoFonte = 1;
+      }
+    } else if (farolPendExec && !doInicio && (querTocar || !cwEspera)) {
+      cwTocarT = cwTocarE = 0;
+      cwRewatch = -1;
+      farolPendLimpar();
+    }
+    if (detail_pediu_marcar()) {
+      // Alterna no Trakt E no espelho local. O estado de partida vem de
+      // ci->naLista, que a descoberta preencheu com a watchlist de verdade;
+      // sem ele o botao adicionava de novo um titulo que ja estava la.
+      int i = detail_indice();
+      const CatItem *c = cat_item(i);
+      // A INTENCAO E CAPTURADA ANTES DE QUALQUER ESCRITA, e as tres escritas
+      // usam o MESMO valor. Antes cada linha relia `c->naLista`, e a segunda
+      // ja lia o campo que a primeira tinha mudado — o "+" mandava ao Trakt o
+      // oposto do que gravava no espelho local sempre que a ordem mudasse. E a
+      // mesma disciplina que ctxmenu.c ja aplica (e que o teste de contrato
+      // cobra la).
+      int entrar = c ? !biblioteca_na_lista(i) : 0;
+      // Primeira vez: a ilha pergunta onde o + salva e grava DEPOIS (ilhasalvar.c).
+      if (c && ilhasalvar_perguntar(c, entrar)) c = NULL;
+      // LOCAL SEMPRE, e primeiro. E o unico destino que sobrevive ao
+      // fechamento do app sem depender de conta nenhuma; ver salvos.h. Sem
+      // isto, quem nao tem Trakt vinculado apertava "+" e nao guardava nada.
+      if (c) salvos_definir(c, entrar);
+      if (c) atividade_salvo(c, entrar);   // ev=salvo para o Social (atividade.h)
+      // O TRAKT SO SE A PESSOA PEDIU. A escolha vem do explicador de primeira
+      // vez e continua em Ajustes › Interface e conta ("Onde o + salva"). O
+      // padrao e ligado, entao para quem ja usava o app nada muda.
+      if (c && c->imdb[0] && ajustes_salvos_no_trakt())
+        trakt_watchlist(c->imdb, entrar);
+      // O SIMKL, pelo mesmo criterio (issue #110). Sem vinculo nao sai nada e o
+      // log diz — a Biblioteca e o painel de Salvos dizem "Vincule o Simkl em
+      // Ajustes" (simkl.h), e o titulo ficou na lista desta TV de qualquer jeito.
+      if (c && c->imdb[0] && ajustes_salvos_no_simkl()) {
+        if (!simkl_ativo()) printf("[simkl] + sem vinculo: so na lista desta TV\n");
+        else simkl_lista_tipo(c->imdb, c->tipo, entrar);
+      }
+      if (c) cat_definir_na_lista(i, entrar);
+      // Marca de Origem do servico que recebeu o pedido, para o filtro da
+      // Biblioteca ja mostrar o titulo sem esperar o proximo ciclo.
+      if (c && entrar && c->imdb[0]) {
+        if (ajustes_salvos_no_trakt() && trakt_ativo()) cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_TRAKT);
+        if (ajustes_salvos_no_simkl() && simkl_ativo()) cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_SIMKL);
+      }
+      biblioteca_alternar_lista(i);
+      if (c) ilhasalvar_aviso(c, entrar);   // o voo da capa e o "Salvo em ..." na ilha
+    }
+    if (detail_pediu_fontes()) {
+      // A lembrada e localizada ANTES de abrir, para a folha ja desenhar a
+      // marca no primeiro quadro. E so uma varredura da lista em memoria.
+      char base[24];
+      int epT, epE;
+      // O pedido pode trazer um episodio travado (toque no card com
+      // "Escolher a fonte ao reproduzir", ou "Fontes deste episodio" no
+      // menu, #513): a folha rouba o foco e detail_ep_foco passa a responder
+      // pelo episodio EM ANDAMENTO. O episodio travado vai por folhaTocarT/E,
+      // NAO por cwTocar: esse e o slot do Continuar assistindo e os ramos de
+      // cima (card, ilha, agenda) o reescrevem no quadro seguinte, com a
+      // folha ainda aberta (#513). Sem trava (folha do titulo) zera, senao
+      // um "Assistir T2E5" da agenda colaria no pedido.
+      int temEp = detail_pediu_fontes_ep(&epT, &epE);
+      gravarFolhaTocar(epT, epE, temEp);
+      // Do not expose the previous episode's list during the focus debounce.
+      if (temEp) {
+        const CatItem *ci = cat_item(detail_indice());
+        char alvo[64];
+        cat_id_stream(detail_indice(), epT, epE, alvo, sizeof alvo);
+        if (ci && alvo[0] && !stream_lista_do_alvo(alvo)) {
+          stream_invalidar("episode selected for sources");
+          stream_definir_alvo(alvo);
+          addons_buscar(alvo, ci->tipo);
+        }
+      }
+      idBaseDoTitulo(base, sizeof base);
+      stream_preferir(base[0] ? fontepref_escolher_manual(base) : -1);
+      nomeParaFolha(); stream_folha_abrir();
+      stream_folha_servidor(detail_fonte_servidor());
+    }
+  }
+}
+#ifdef NV_SHOT_HOOKS
+void app_shot_rotear_detalhe(void) { rotearDetalhe(); }
+#endif
+
 void app_atualizar(float dt, Uint32 agora) {
   static int tbPlayU, tbPlayItem, tbPlayArq;
   static const char *tbPlayTit;
@@ -7968,354 +8326,8 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
 
-  // Botoes do detalhe: quem sabe que existe player e biblioteca e o roteador,
-  // nao a tela de detalhe.
-  if (detail_aberto()) {
-    // Reproduzir sem escolher = modo automatico: a regra do stream_automatico
-    // (MP4 4K Dolby Vision primeiro, senao o primeiro da lista) decide sozinha.
-    // Sem lista, o player abre sem video em vez de nao abrir — a tela dizendo
-    // que nao ha fonte e melhor que um botao que parece nao responder.
-    // Ao abrir um titulo, perguntar as fontes JA — a busca leva segundos e
-    // esperar o usuario apertar Reproduzir para so entao comecar faria a
-    // primeira reproducao parecer travada.
-    // O gatilho e o ID, nao o indice do titulo. Com o indice, mudar de EPISODIO
-    // nao repetia a busca e a lista continuava a do episodio anterior — meia
-    // correcao seria pior que nenhuma, porque a tela mostraria fontes de um
-    // episodio com o nome de outro.
-    // E DE NOVO QUANDO A LISTA DE ADDONS MUDA. Medido na C9 (20/09/2026): o
-    // titulo aberto 3 s depois do arranque consultava os 4 addons do pacote
-    // ("total 0"), a lista da conta chegava aos 5 s com 12, e ninguem repetia
-    // a consulta — a folha de fontes ficava vazia ate trocar de titulo.
-    { static char ultimoAlvo[64] = "";
-      static unsigned ultimaVersao = 0;
-      int i = detail_indice();
-      const CatItem *ci = cat_item(i);
-      char alvo[64];
-      int esperaFoco = 0;
-      idDoAlvo(ci, alvo, sizeof alvo);
-      // ANDAR PELOS EPISODIOS NAO E PEDIR FONTES (PR #567): trocar so o
-      // episodio do mesmo titulo espera o foco parar 1,2 s nele; titulo novo,
-      // folha de Fontes aberta ou lista de addons mudada buscam na hora.
-      { static char pendAlvo[64];
-        static Uint32 pendDesde;
-        char b1[24], b2[24];
-        fontepref_id_base(alvo, b1, sizeof b1);
-        fontepref_id_base(ultimoAlvo, b2, sizeof b2);
-        if (ultimoAlvo[0] && strcmp(alvo, ultimoAlvo) && !strcmp(b1, b2) && !stream_folha_aberta()) {
-          if (strcmp(pendAlvo, alvo)) { snprintf(pendAlvo, sizeof pendAlvo, "%s", alvo); pendDesde = SDL_GetTicks(); }
-          esperaFoco = SDL_GetTicks() - pendDesde < 1200u;
-        } }
-      if (
-#ifdef NV_DESKTOP_UI
-          !uiPreview &&
-#endif
-          detail_ciclo() && !cwEspera && !player_visivel() && aguardandoFonte != 2 && ci && ci->imdb[0] && !esperaFoco &&
-          (strcmp(alvo, ultimoAlvo) || (detail_aberto() && ultimaVersao != addons_versao()))) {
-        if (!strcmp(alvo, ultimoAlvo)) printf("[addons] lista mudou: refazendo a busca de fontes de %s\n", alvo);
-        snprintf(ultimoAlvo, sizeof ultimoAlvo, "%s", alvo);
-        ultimaVersao = addons_versao();
-        // A FICHA (meta) SAI ANTES DAS FONTES (R2): a pagina espera a ficha, nao
-        // a lista de streams; o pedido de fontes segue logo depois, em paralelo.
-        // Episodios do titulo aberto, na temporada onde o dono parou. Sai da
-        // rede na hora: guardar a lista de episodios de 40 titulos no pacote
-        // envelhecia a cada temporada nova.
-        // No FILME o mesmo fio busca o /meta/movie quando o catalogo ainda nao
-        // tem elenco: e de la que saem atores, direcao e generos da pagina.
-        // Tipo incerto ("anime" do AIOMetadata) tambem: e o /meta que diz se
-        // e serie, mesmo quando o catalogo ja trouxe elenco.
-        if (!strcmp(ci->tipo, "series") || strcmp(ci->tipo, "movie") ||
-            ci->nElenco == 0 || desc_elenco_precisa_pessoas(ci)) desc_episodios(i, 0);
-        { stream_definir_alvo(alvo); servidores_dica(alvo, ci->titulo, srvidx_ano_de(ci->meta)); origemFontes(ci); addons_buscar(alvo, ci->tipo); }
-        aquecerAoAbrirTitulo();
-        // Legendas do OpenSubtitles junto: sao dezenas por titulo e a busca
-        // leva segundos. Pedir so quando o dono abre a folha de faixas faria
-        // ele esperar de olho numa lista vazia.
-        addons_buscar_legendas(alvo, ci->tipo);
-      } }
-    aquecerQuandoChegarem();
-    prepararAoAbrir();
-    // "Assistir do comeco" (issue #46) segue o MESMO caminho do primario; a
-    // unica diferenca e a trava de retomada, armada depois de o episodio ficar
-    // definitivo — player_do_inicio sobrevive as re-chamadas tardias de
-    // player_definir_episodio.
-    int doInicio = detail_pediu_do_inicio();
-    int pedidoUsuario = detail_pedido_usuario_pendente();
-    int querTocar = detail_pediu_reproduzir() || doInicio;
-    if (pedidoUsuario) {
-      // Pedido da propria ficha (Reproduzir/do inicio): uma folha de espera
-      // dispensada nao deixa resquicio — o episodio gravado em cwTocar* (ou o
-      // da cena ja segurada) nao pode reativar a trava por cima do episodio
-      // que a pessoa acabou de escolher. "Assistir mesmo assim" volta por
-      // detail_pedir_reproduzir (externo) e mantem o alvo da folha.
-      cwEspera = 0; cwTocarT = cwTocarE = 0; cwRewatch = -1;
-      cwEsperaDesde = 0; memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
-      if (travaSegurouAlvo) cenaPainelLimpar();
-      travaSegurouAlvo = 0;
-    }
-    if (farolPendExec) {
-      unsigned cicloAtual = detail_ciclo();
-      if (doInicio || pedidoUsuario) {
-        cwEspera = 0; cwTocarT = cwTocarE = 0; cwRewatch = -1;
-        cwEsperaDesde = 0; memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
-        farolPendLimpar();
-      } else if (!cicloAtual || cicloAtual != farolPendCiclo) {
-        farolPendCancelar();
-      } else if (querTocar) {
-        if (!farolPendPediu) {
-          farolPendCancelar();
-        } else if (!farolPendValido()) {
-          querTocar = 0;
-          cwTocarT = cwTocarE = 0;
-          cwRewatch = -1;
-          farolPendLimpar();
-        } else if (farolPendE > 0) {
-          cwTocarT = farolPendT;
-          cwTocarE = farolPendE;
-        }
-      } else if (!cwEspera) {
-        cwTocarT = cwTocarE = 0;
-        cwRewatch = -1;
-        farolPendLimpar();
-      }
-    }
-    // ALVO TRAVADO DA CONFIRMACAO (Start over / Resume do hero [spec]): o
-    // episodio que a pessoa viu na pergunta vale sobre o slot do Continuar
-    // assistindo e a cena do painel; se a pagina trocou de ciclo ou de titulo
-    // entre o pedido e aqui, o pedido cai (nada toca o titulo errado).
-    // A TRAVA DE SERIE pode segurar esse pedido (abaixo): o alvo e a intencao
-    // (recomecar ou retomar) ficam em `confPend` ate "Assistir mesmo assim",
-    // que volta como um pedido comum (detail_pedir_reproduzir) — sem eles a
-    // liberacao retomaria do ponto salvo e recalcularia o episodio.
-    int confAplicado = 0;
-    { char aImdb[64];
-      int aT = 0, aE = 0;
-      unsigned aCiclo = 0;
-      const CatItem *ciA = cat_item(detail_indice());
-      if (confPend.ativo && (!ciA || strcmp(ciA->imdb, confPend.imdb) || confPend.ciclo != detail_ciclo() ||
-                             pedidoUsuario))
-        confPend.ativo = 0;   // outra pagina, outro titulo ou outro pedido da pessoa
-      if (detail_pediu_alvo_travado(aImdb, sizeof aImdb, &aT, &aE, &aCiclo) && querTocar) {
-        if (!ciA || strcmp(ciA->imdb, aImdb) || !aCiclo || aCiclo != detail_ciclo()) {
-          printf("[detail] pedido da confirmacao descartado: a pagina mudou (%s)\n", aImdb);
-          fflush(stdout);
-          querTocar = 0; doInicio = 0;
-        } else {
-          confAplicado = 1;
-          snprintf(confPend.imdb, sizeof confPend.imdb, "%s", aImdb);
-          confPend.t = aT; confPend.e = aE; confPend.ciclo = aCiclo; confPend.doInicio = doInicio;
-          if (aE > 0) { cwTocarT = aT; cwTocarE = aE; cwRewatch = -1; cenaPainelLimpar(); }
-        }
-      } else if (confPend.ativo && querTocar) {
-        // A liberacao da trava: o pedido externo herda o alvo e a intencao.
-        confAplicado = 1;
-        doInicio = confPend.doInicio;
-        if (confPend.e > 0) { cwTocarT = confPend.t; cwTocarE = confPend.e; cwRewatch = -1; cenaPainelLimpar(); }
-        printf("[detail] confirmacao liberada pela trava: %s T%dE%d %s\n", confPend.imdb, confPend.t,
-               confPend.e, doInicio ? "do inicio" : "retomar");
-        fflush(stdout);
-        confPend.ativo = 0;
-      }
-    }
-    const JsMotor *salaJ = juntos_motor();
-    const CatItem *tituloJ = cat_item(detail_indice());
-    if (querTocar && juntos_no_player() && tituloJ) {
-      char alvoJ[64];
-      int tJ = 0, eJ = 0;
-      detail_ep_foco(&tJ, &eJ);
-      idDoAlvo(tituloJ, alvoJ, sizeof alvoJ);
-      if (salaJ && salaJ->temSala && strcmp(salaJ->sala.ep, alvoJ))
-        juntos_escolher_titulo(tituloJ->imdb, tJ, eJ, tituloJ->titulo, tituloJ->poster);
-      juntosui_sala_abriu();
-      querTocar = 0;
-    }
-    // TRAVA DE SERIE: o episodio alvo alem do limite (quem esta a frente
-    // espera) nao toca: abre a folha de espera, que tem "Assistir mesmo assim".
-    if (querTocar && aguardandoFonte != 2) {
-      int travaT = 0, travaE = 0;
-      const CatItem *ciTrava = cat_item(detail_indice());
-      if (cwTocarT > 0 && cwTocarE > 0) {
-        travaT = cwTocarT; travaE = cwTocarE;
-      } else cenaPainelParaFicha(ciTrava, &travaT, &travaE);
-      if ((travaE > 0 ? travaui_segurar_detalhe_em(travaT, travaE)
-                      : travaui_segurar_detalhe())) {
-        querTocar = 0; travaSegurouAlvo = travaE > 0;
-        if (confAplicado) confPend.ativo = 1;   // a confirmacao espera a liberacao
-      }
-    }
-    // PERFIL INFANTIL (perfilinfantil.h): so classificacao livre ou ate 10 anos.
-    if (querTocar && !perfilPermiteReproduzir(detail_indice())) querTocar = 0;
-    if (querTocar && aguardandoFonte != 2) {
-      if (farolPendExec && !doInicio) { cwEspera = 0; farolPendLimpar(); }
-      marco("abrir: reproduzir pedido");
-      // A tela abre JA, no estado "abrindo fonte", e a escolha acontece depois.
-      // Escolher antes deixaria o botao sem resposta por segundos, e escolher
-      // sem verificar entregava o video de aviso do debrid — que toca normal e
-      // por isso passa por sucesso.
-      const CatItem *ci = cat_item(detail_indice());
-      limparFonteVOD();
-      char alvoPreparo[64], basePreparo[24];
-      int idxPreparado = -1;
-      idDoAlvo(ci, alvoPreparo, sizeof alvoPreparo);
-      if (ci && cwTocarT >= 0 && cwTocarE > 0)
-        cat_id_stream(detail_indice(), cwTocarT, cwTocarE, alvoPreparo, sizeof alvoPreparo);
-      else if (ci) {
-        int cenaT = 0, cenaE = 0;
-        if (cenaPainelParaFicha(ci, &cenaT, &cenaE))
-          cat_id_stream(detail_indice(), cenaT, cenaE, alvoPreparo, sizeof alvoPreparo);
-      }
-      idBaseDoTitulo(basePreparo, sizeof basePreparo);
-      int lembradaPreparo = basePreparo[0] ? fontepref_escolher(basePreparo) : -1;
-#ifdef NV_ANDROID
-      if (doInicio && preparo.token) {
-        player_precarregar_cancelar(preparo.token); preparo.token = 0;
-      }
-#endif
-      int usouPreparo = !ajustes_fonte_manual() &&
-                       preparoUsar(alvoPreparo, lembradaPreparo, &idxPreparado);
-      // Armado antes da abertura: o proximo quadro nao cancela o worker
-      // quando a pagina do titulo cede lugar ao player.
-      if (!usouPreparo && preparoEmCurso(alvoPreparo, lembradaPreparo)) {
-        preparoEspera = 1; preparoLembradaPlay = lembradaPreparo;
-      }
-      diagnostico_cancelar_vazao();
-      int abrindoPassivo = mnArmado && SDL_GetTicks() - mnArmadoEm <= 5000;
-      if (abrindoPassivo) player_passivo_armar();
-      player_abrir(detail_indice(), NULL);
-      episodioDoDetalhe();
-      // CW direto (issue #93): o episodio que o card anunciava vale sobre o
-      // que episodioAlvo resolveu — ele e a unica copia fiel do "T/E do card"
-      // quando a lista de episodios ainda esta a caminho.
-      if (cwTocarT >= 0 && cwTocarE > 0) {
-        player_definir_episodio(cwTocarT, cwTocarE);
-        cwTocarT = cwTocarE = 0;
-      }
-      // Cena do painel: so aplica no Play desta mesma pagina deste titulo.
-      if (cenaPainelE > 0) {
-        int cenaT = 0, cenaE = 0;
-        if (cenaPainelParaFicha(ci, &cenaT, &cenaE))
-          player_definir_episodio(cenaT, cenaE);
-        cenaPainelLimpar();
-      }
-      if (cwRewatch >= 0) { player_rewatch(cwRewatch); cwRewatch=-1; }
-      if (doInicio) { player_do_inicio(); cenas_armar(NULL, 0, 0, 0, 0); }
-      else if (!abrindoPassivo) cenas_aplicar_ao_abrir();
-      mnAoAbrirPlayer(abrindoPassivo);
-      // O episodio so fica definitivo DEPOIS de abrir o player. Refaça sempre
-      // o pedido de legenda nesse ponto; a busca de prefetch pode ter comecado
-      // no episodio anteriormente focado e o worker agora troca para o pedido
-      // mais recente sem publicar resultados velhos.
-      if (ci && ci->imdb[0]) {
-        char alvoLeg[64]; alvoPlayer(alvoLeg, sizeof alvoLeg);
-        addons_buscar_legendas(alvoLeg, ci->tipo);
-      }
-      // A busca de fontes sai SEMPRE (renovarListaDoPlayer): com a fonte
-      // guardada ela corre em segundo plano e so serve a folha e ao recuo.
-      char alvoDefinitivo[64]; alvoPlayer(alvoDefinitivo, sizeof alvoDefinitivo);
-      // O ARQUIVO GUARDADO VENCE O PREPARO: um especial/OVA (ou uma parte)
-      // aberto pela lista volta no MESMO arquivo, nao na fonte que a pagina
-      // preparou para o titulo (log da TV, 23/10: o Play do especial abriu a
-      // fonte lembrada do episodio, um arquivo de 4 min).
-      { PartesPonto ptG;
-        if (!doInicio && partes_disponivel() && debrid_tb_disponivel() > 0 &&
-            partes_ponto_pegar(alvoDefinitivo, sessao_usuario(), perfis_ativo(), &ptG)) {
-          if (usouPreparo) { limparFonteVOD(); usouPreparo = 0; }
-          if (preparoEspera) {
-            printf("[partes] Play: the saved file wins over the prepared source\n");
-            fflush(stdout);
-          }
-          preparoEspera = 0;
-        } }
-      if (usouPreparo && !strcmp(alvoDefinitivo, alvoPreparo)) {
-        fontePedidoGeracao = novaGeracaoFonte();
-        limparFontePendente();
-        fonteEscolhida = idxPreparado; aguardandoFonte = 2;
-        if (idxPreparado == -2 && fonteFalha &&
-            pedirFonteJob(FJOB_FALHA, fontePedidoGeracao, NULL, 0) < 0) fonteEscolhida = -1;
-      } else {
-        if (usouPreparo) limparFonteVOD();
-        renovarListaDoPlayer();
-        if (tocarParteGuardada() || tocarFonteGuardada()) { preparoEspera = 0; }
-        else aguardandoFonte = 1;
-      }
-    } else if (farolPendExec && !doInicio && (querTocar || !cwEspera)) {
-      cwTocarT = cwTocarE = 0;
-      cwRewatch = -1;
-      farolPendLimpar();
-    }
-    if (detail_pediu_marcar()) {
-      // Alterna no Trakt E no espelho local. O estado de partida vem de
-      // ci->naLista, que a descoberta preencheu com a watchlist de verdade;
-      // sem ele o botao adicionava de novo um titulo que ja estava la.
-      int i = detail_indice();
-      const CatItem *c = cat_item(i);
-      // A INTENCAO E CAPTURADA ANTES DE QUALQUER ESCRITA, e as tres escritas
-      // usam o MESMO valor. Antes cada linha relia `c->naLista`, e a segunda
-      // ja lia o campo que a primeira tinha mudado — o "+" mandava ao Trakt o
-      // oposto do que gravava no espelho local sempre que a ordem mudasse. E a
-      // mesma disciplina que ctxmenu.c ja aplica (e que o teste de contrato
-      // cobra la).
-      int entrar = c ? !biblioteca_na_lista(i) : 0;
-      // Primeira vez: a ilha pergunta onde o + salva e grava DEPOIS (ilhasalvar.c).
-      if (c && ilhasalvar_perguntar(c, entrar)) c = NULL;
-      // LOCAL SEMPRE, e primeiro. E o unico destino que sobrevive ao
-      // fechamento do app sem depender de conta nenhuma; ver salvos.h. Sem
-      // isto, quem nao tem Trakt vinculado apertava "+" e nao guardava nada.
-      if (c) salvos_definir(c, entrar);
-      if (c) atividade_salvo(c, entrar);   // ev=salvo para o Social (atividade.h)
-      // O TRAKT SO SE A PESSOA PEDIU. A escolha vem do explicador de primeira
-      // vez e continua em Ajustes › Interface e conta ("Onde o + salva"). O
-      // padrao e ligado, entao para quem ja usava o app nada muda.
-      if (c && c->imdb[0] && ajustes_salvos_no_trakt())
-        trakt_watchlist(c->imdb, entrar);
-      // O SIMKL, pelo mesmo criterio (issue #110). Sem vinculo nao sai nada e o
-      // log diz — a Biblioteca e o painel de Salvos dizem "Vincule o Simkl em
-      // Ajustes" (simkl.h), e o titulo ficou na lista desta TV de qualquer jeito.
-      if (c && c->imdb[0] && ajustes_salvos_no_simkl()) {
-        if (!simkl_ativo()) printf("[simkl] + sem vinculo: so na lista desta TV\n");
-        else simkl_lista_tipo(c->imdb, c->tipo, entrar);
-      }
-      if (c) cat_definir_na_lista(i, entrar);
-      // Marca de Origem do servico que recebeu o pedido, para o filtro da
-      // Biblioteca ja mostrar o titulo sem esperar o proximo ciclo.
-      if (c && entrar && c->imdb[0]) {
-        if (ajustes_salvos_no_trakt() && trakt_ativo()) cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_TRAKT);
-        if (ajustes_salvos_no_simkl() && simkl_ativo()) cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_SIMKL);
-      }
-      biblioteca_alternar_lista(i);
-      if (c) ilhasalvar_aviso(c, entrar);   // o voo da capa e o "Salvo em ..." na ilha
-    }
-    if (detail_pediu_fontes()) {
-      // A lembrada e localizada ANTES de abrir, para a folha ja desenhar a
-      // marca no primeiro quadro. E so uma varredura da lista em memoria.
-      char base[24];
-      int epT, epE;
-      // O pedido pode trazer um episodio travado (toque no card com
-      // "Escolher a fonte ao reproduzir", ou "Fontes deste episodio" no
-      // menu, #513): a folha rouba o foco e detail_ep_foco passa a responder
-      // pelo episodio EM ANDAMENTO. O episodio travado vai por folhaTocarT/E,
-      // NAO por cwTocar: esse e o slot do Continuar assistindo e os ramos de
-      // cima (card, ilha, agenda) o reescrevem no quadro seguinte, com a
-      // folha ainda aberta (#513). Sem trava (folha do titulo) zera, senao
-      // um "Assistir T2E5" da agenda colaria no pedido.
-      int temEp = detail_pediu_fontes_ep(&epT, &epE);
-      gravarFolhaTocar(epT, epE, temEp);
-      // Do not expose the previous episode's list during the focus debounce.
-      if (temEp) {
-        const CatItem *ci = cat_item(detail_indice());
-        char alvo[64];
-        cat_id_stream(detail_indice(), epT, epE, alvo, sizeof alvo);
-        if (ci && alvo[0] && !stream_lista_do_alvo(alvo)) {
-          stream_invalidar("episode selected for sources");
-          stream_definir_alvo(alvo);
-          addons_buscar(alvo, ci->tipo);
-        }
-      }
-      idBaseDoTitulo(base, sizeof base);
-      stream_preferir(base[0] ? fontepref_escolher_manual(base) : -1);
-      nomeParaFolha(); stream_folha_abrir();
-      stream_folha_servidor(detail_fonte_servidor());
-    }
-  }
+  // Botoes do detalhe: o roteador (rotearDetalhe, acima).
+  rotearDetalhe();
   if (!detail_aberto() && !cwEspera && farolPendExec) {
     cwTocarT = cwTocarE = 0;
     cwRewatch = -1;
