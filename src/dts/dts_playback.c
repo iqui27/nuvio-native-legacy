@@ -233,9 +233,21 @@ static int titleHasWord(const char *title, const char *key) {
 static int titleSaysDtsCore(const char *title) {
   return titleHasWord(title, "core");
 }
+static int titleHasPhrase(const char *title, const char *key) {
+  if (!title) return 0;
+  size_t n = strlen(key);
+  for (const char *p = title; p[0]; p++) {
+    size_t j = 0;
+    while (j < n && tolower((unsigned char)p[j]) == key[j]) j++;
+    if (j == n && (p == title || !isalnum((unsigned char)p[-1])) &&
+        (!p[j] || !isalnum((unsigned char)p[j]))) return 1;
+  }
+  return 0;
+}
 static int titleSaysDtsHra(const char *title) {
   return titleHasWord(title, "hra") ||
-         (titleHasWord(title, "high") && titleHasWord(title, "resolution"));
+         titleHasPhrase(title, "high resolution") ||
+         titleHasPhrase(title, "high-resolution");
 }
 static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t) {
   if (!selected->codec[0]) return 1;
