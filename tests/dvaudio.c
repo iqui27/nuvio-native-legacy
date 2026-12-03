@@ -91,7 +91,10 @@ int main(void) {
     assert(nv_dvaudio_localizar(1, 3, 0, "en", "dts", 6, c, i, ch, NULL, casa, familia) == -1);
     // An explicit subtype is different: it identifies only the matching row.
     assert(nv_dvaudio_localizar(1, 3, 0, "en", "dts-hd ma", 6, c, i, ch, kd, casa, familia) == 0);
+    assert(nv_dvaudio_localizar(1, 3, 0, "en", "dts-hd", 6, c, i, ch, kd, casa, familia) == 0);
+    kd[1] = NV_DTS_KIND_HD;
     assert(nv_dvaudio_localizar(1, 3, 0, "en", "dts-hd", 6, c, i, ch, kd, casa, familia) == -1);
+    kd[1] = NV_DTS_KIND_CORE;
     // Even with equal-length lists, an explicit subtype may select outside the TV index.
     strcpy(c[0], "A_DTS"); strcpy(c[1], "A_DTS/LOSSLESS"); strcpy(i[0], "en"); strcpy(i[1], "en");
     kd[0] = NV_DTS_KIND_CORE; kd[1] = 0;
@@ -104,6 +107,17 @@ int main(void) {
     // Two rows of the explicit subtype are still real ambiguity.
     strcpy(c[0], "A_DTS/LOSSLESS");
     assert(nv_dvaudio_localizar(2, 2, 0, "en", "dts-hd ma", 6, c, i, ch, kd, casa, familia) == -1);
+    // Umbrella DTS-HD: the valid ordinal is stronger than the label. Metadata
+    // alone cannot choose between a frame-proven lossy HD row and MA.
+    strcpy(c[0], "A_DTS"); strcpy(c[1], "A_DTS/LOSSLESS");
+    kd[0] = NV_DTS_KIND_HD; kd[1] = NV_DTS_KIND_MA;
+    assert(nv_dvaudio_localizar(2, 2, 1, "en", "dts-hd", 6, c, i, ch, kd, casa, familia) == 1);
+    assert(nv_dvaudio_localizar(1, 2, 0, "en", "dts-hd", 6, c, i, ch, kd, casa, familia) == -1);
+    kd[0] = NV_DTS_KIND_CORE; kd[1] = NV_DTS_KIND_MA;
+    assert(nv_dvaudio_localizar(1, 2, 0, "en", "dts-hd", 6, c, i, ch, kd, casa, familia) == 1);
+    strcpy(c[1], "A_DTS"); kd[1] = NV_DTS_KIND_UNKNOWN;
+    assert(nv_dvaudio_localizar(1, 2, 0, "en", "dts-hd", 6, c, i, ch, kd, casa, familia) == -1);
+    kd[0] = NV_DTS_KIND_CORE; kd[1] = 0;
   }
   // DTS-HD is often stored as plain A_DTS: only frame/CodecID-probed kind may
   // satisfy an explicit subtype. Unknown kind remains fail-closed.

@@ -96,6 +96,12 @@ static inline int nv_dvaudio_dts_incerto(const char *codec, int dtsKind,
          dtsKind != NV_DTS_KIND_HD && dtsKind != NV_DTS_KIND_MA;
 }
 
+static inline int nv_dvaudio_dts_hd_amplo(const char *codec, int dtsKind,
+                                          const char *(*familia)(const char *)) {
+  const char *sub = nv_dvaudio_subtipo(codec, dtsKind, familia);
+  return !strcmp(sub, "DTS-HD MA") || !strcmp(sub, "DTS-HD") || !strcmp(sub, "DTS:X");
+}
+
 static inline int nv_dvaudio_localizar(int nTv, int nMkv, int atualTv, const char *tvIdioma,
                                        const char *tvCodec, int tvCanais,
                                        const char (*codec)[16], const char (*idioma)[8],
@@ -110,8 +116,24 @@ static inline int nv_dvaudio_localizar(int nTv, int nMkv, int atualTv, const cha
    (tvCanais <= 0 || !canais || canais[i] <= 0 || canais[i] == tvCanais))
   if (atualTv < 0) return -1;
   if (nTv <= 0) return atualTv < nMkv ? atualTv : -1;
+  if (!strcmp(ftOriginal, "DTS-HD")) {
+    /* DTS-HD is an umbrella label: it excludes the plain core but does not
+     * distinguish Master Audio from lossy DTS-HD. A valid ordinal is stronger
+     * than the label; metadata must keep every proven HD/MA candidate and fail
+     * closed while an unclassified DTS row can still be one of them. */
+    int incerto = 0;
+    if (nTv == nMkv && atualTv < nMkv && NV_DVAUDIO_IDIOMA_CANAIS(atualTv) &&
+        nv_dvaudio_dts_hd_amplo(codec[atualTv], dtsKind ? dtsKind[atualTv] : 0, familia))
+      return atualTv;
+    for (i = 0; i < nMkv; i++) if (NV_DVAUDIO_IDIOMA_CANAIS(i)) {
+      int kind = dtsKind ? dtsKind[i] : 0;
+      if (nv_dvaudio_dts_hd_amplo(codec[i], kind, familia)) { achou = i; n++; }
+      else if (nv_dvaudio_dts_incerto(codec[i], kind, familia)) incerto++;
+    }
+    return n == 1 && !incerto ? achou : -1;
+  }
   if (nv_dvaudio_dts_codec(ftOriginal) && strcmp(ftOriginal, "DTS")) {
-    /* Rotulo explicito (DTS-HD MA/DTS-HD/DTS:X): ele identifica o subtipo e
+    /* Rotulo explicito de subtipo (DTS-HD MA/DTS:X): ele identifica a variante e
      * nao pode ser diluido na familia DTS. Uma variante DTS de subtipo ainda
      * desconhecido continua possivel; sem exclusao dela, falha fechado. */
     int incerto = 0;

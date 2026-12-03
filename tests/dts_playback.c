@@ -120,8 +120,8 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int stream,
    e->info.audio_stream=stream<0?2:stream;
   } else {
    e->info.n_tracks=4;
-   e->info.tracks[1]=(DtsTrack){.stream_index=1,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[1].codec,"dts");strcpy(e->info.tracks[1].language,"en");if(subtype_title_mode==0) strcpy(e->info.tracks[1].title,""); else if(subtype_title_mode==2 || subtype_title_mode==3) strcpy(e->info.tracks[1].title,"English 5.1"); else if(subtype_title_mode==5 || subtype_title_mode==8) strcpy(e->info.tracks[1].title,"DTS 5.1"); else if(subtype_title_mode==9) strcpy(e->info.tracks[1].title,"DTS-HD HRA 5.1"); else if(subtype_title_mode==11) strcpy(e->info.tracks[1].title,"DTS-HD High  Resolution 5.1"); else strcpy(e->info.tracks[1].title,"DTS core");
-   e->info.tracks[2]=(DtsTrack){.stream_index=2,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"dts");strcpy(e->info.tracks[2].language,"en");if(subtype_title_mode==0) strcpy(e->info.tracks[2].title,""); else if(subtype_title_mode==2) strcpy(e->info.tracks[2].title,"English 5.1"); else if(subtype_title_mode==5) strcpy(e->info.tracks[2].title,"DTS 5.1"); else if(subtype_title_mode==8) strcpy(e->info.tracks[2].title,"DTS-HD MA (DTS core 5.1)"); else if(subtype_title_mode==9 || subtype_title_mode==11) strcpy(e->info.tracks[2].title,"DTS 5.1"); else strcpy(e->info.tracks[2].title,"DTS-HD MA 5.1");
+   e->info.tracks[1]=(DtsTrack){.stream_index=1,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[1].codec,"dts");strcpy(e->info.tracks[1].language,"en");if(subtype_title_mode==0) strcpy(e->info.tracks[1].title,""); else if(subtype_title_mode==2 || subtype_title_mode==3) strcpy(e->info.tracks[1].title,"English 5.1"); else if(subtype_title_mode==5 || subtype_title_mode==8) strcpy(e->info.tracks[1].title,"DTS 5.1"); else if(subtype_title_mode==9) strcpy(e->info.tracks[1].title,"DTS-HD HRA 5.1"); else if(subtype_title_mode==11) strcpy(e->info.tracks[1].title,"DTS-HD High  Resolution 5.1"); else if(subtype_title_mode==12) strcpy(e->info.tracks[1].title,"DTS 5.1"); else strcpy(e->info.tracks[1].title,"DTS core");
+   e->info.tracks[2]=(DtsTrack){.stream_index=2,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"dts");strcpy(e->info.tracks[2].language,"en");if(subtype_title_mode==0) strcpy(e->info.tracks[2].title,""); else if(subtype_title_mode==2) strcpy(e->info.tracks[2].title,"English 5.1"); else if(subtype_title_mode==5) strcpy(e->info.tracks[2].title,"DTS 5.1"); else if(subtype_title_mode==8) strcpy(e->info.tracks[2].title,"DTS-HD MA (DTS core 5.1)"); else if(subtype_title_mode==9 || subtype_title_mode==11) strcpy(e->info.tracks[2].title,"DTS 5.1"); else if(subtype_title_mode==12 || subtype_title_mode==13) strcpy(e->info.tracks[2].title,"DTS:X 7.1 (DTS core)"); else if(subtype_title_mode==14) strcpy(e->info.tracks[2].title,"DTS-HD HRA 5.1"); else strcpy(e->info.tracks[2].title,"DTS-HD MA 5.1");
    e->info.tracks[3]=(DtsTrack){.stream_index=3,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[3].codec,"ac3");strcpy(e->info.tracks[3].language,"en");
    e->info.audio_stream=stream<0?1:stream;
   }
@@ -1131,6 +1131,20 @@ int main(int argc,char **argv) {
    dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
    p=start(0,-1,&sel,0,1);s=wait_status(p,0,0);assert(!s.failed && s.info.audio_stream==2);dts_playback_close(p);
   }
+  /* DTS:X is Master Audio evidence inside the title itself; a parenthetical
+   * core note must not veto it. A generic concurrent DTS row remains real
+   * ambiguity, while a core-titled row can be excluded without guessing. */
+  subtype_title_mode=12;
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+  p=start(0,-1,&sel,0,1);s=wait_status(p,1,0);assert(strstr(s.error,"safely identify"));dts_playback_close(p);
+  subtype_title_mode=13;
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+  p=start(0,-1,&sel,0,1);s=wait_status(p,0,0);assert(!s.failed && s.info.audio_stream==2);dts_playback_close(p);
+  /* Direct ordinal/count evidence is stronger than a misleading track title:
+   * the proven MA row survives even when its title says HRA. */
+  subtype_title_mode=14;
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+  p=start(0,-1,&sel,1,3);s=wait_status(p,0,0);assert(!s.failed && s.info.audio_stream==2);dts_playback_close(p);
   subtype_title_mode=0;
  } else assert(0);
  assert(count(&creates)==count(&destroys));printf("DTS playback %s passed\n",argv[1]);return 0;
