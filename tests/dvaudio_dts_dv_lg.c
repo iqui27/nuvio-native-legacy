@@ -780,6 +780,81 @@ int main(void) {
     puts("dvaudio_dts_dv_lg: case 8b (external audio preserves internal AC-3 fallback choice) ok");
   }
 
+  /* 9. An explicit DTS-HD MA label is not family ambiguity: it selects the
+   * unique lossless MKV row and the worker starts that exact stream. FFmpeg
+   * still reports both source rows as generic "dts" here, as in production. */
+  {
+    audioext_limpar();
+    const FixTrack mkv_dts_variants[] = {
+      {"A_DTS", "en", "DTS core", "dts", 6},
+      {"A_DTS/LOSSLESS", "en", "DTS-HD MA", "dts", 6},
+      {"A_AC3", "en", "DD 5.1", "ac3", 6},
+    };
+    const FixTrack tv_dtshd[] = {{"dts-hd ma", "en", "DTS-HD MA", "dts-hd ma", 6}};
+    setup_fixture(1, 1, 1, mkv_dts_variants, 3, tv_dtshd, 1, 0);
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL && dvAudioMkvOrd == 1);
+    assert(dtsRotaOff == NV_DTS_ROUTE_NATIVE);
+    pump_until_ready(11);
+    assert(eng_last_stream == 11 && eng_audio_swaps == 1);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 9 (explicit DTS-HD MA selects the unique lossless row end-to-end) ok");
+  }
+
+  /* 10. Same file, but a generic TV DTS label: two possible DTS rows are real
+   * ambiguity. Neither controller nor worker may guess one of them. */
+  {
+    const FixTrack mkv_dts_variants[] = {
+      {"A_DTS", "en", "DTS core", "dts", 6},
+      {"A_DTS/LOSSLESS", "en", "DTS-HD MA", "dts", 6},
+      {"A_AC3", "en", "DD 5.1", "ac3", 6},
+    };
+    const FixTrack tv_generic[] = {{"dts", "en", "DTS", "dts", 6}};
+    setup_fixture(1, 1, 1, mkv_dts_variants, 3, tv_generic, 1, 0);
+    video_bombear();
+    assert(dtsSessao != NULL && dvAudioMkvOrd == -1);
+    pump_until_failed();
+    assert(eng_audio_swaps == 0);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 10 (generic DTS stays fail-closed with multiple DTS variants) ok");
+  }
+
+  /* 11. The motivating explicit-subtype case: Converter with DTS-positive
+   * EDID, plain DTS + DTS-HD MA + AC-3 in the same language/channels. The
+   * explicit DTS-HD MA label identifies the lossless row, so the AC-3 row can
+   * preserve DV instead of falling back to HDR10. */
+  {
+    const FixTrack mkv_dts_ac3_same_lang[] = {
+      {"A_DTS", "en", "DTS core", "dts", 6},
+      {"A_DTS/LOSSLESS", "en", "DTS-HD MA", "dts", 6},
+      {"A_AC3", "en", "DD 5.1", "ac3", 6},
+    };
+    const FixTrack tv_dtshd[] = {{"dts-hd ma", "en", "DTS-HD MA", "dts-hd ma", 6}};
+    setup_fixture(1, 0, 1, mkv_dts_ac3_same_lang, 3, tv_dtshd, 1, 0);
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL && dvAudioMkvOrd == 2);
+    pump_until_ready(12);
+    assert(eng_last_stream == 12 && eng_audio_swaps == 1);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 11 (Converter + EDID DTS uses AC-3 after explicit DTS-HD MA match) ok");
+  }
+
+  /* 12. Generic control for case 11: the same filtered file with TV label
+   * "dts" remains genuinely ambiguous and must not guess or reach AC-3. */
+  {
+    const FixTrack mkv_dts_ac3_same_lang[] = {
+      {"A_DTS", "en", "DTS core", "dts", 6},
+      {"A_DTS/LOSSLESS", "en", "DTS-HD MA", "dts", 6},
+      {"A_AC3", "en", "DD 5.1", "ac3", 6},
+    };
+    const FixTrack tv_generic[] = {{"dts", "en", "DTS", "dts", 6}};
+    setup_fixture(1, 0, 1, mkv_dts_ac3_same_lang, 3, tv_generic, 1, 0);
+    video_bombear();
+    assert(dtsSessao == NULL && dvHabilitado == 0 && dvNao == VIDEO_DV_NAO_AUDIO);
+    assert(dvAudioMkvOrd == -1 && eng_opens == 0);
+    puts("dvaudio_dts_dv_lg: case 12 (generic DTS control does not guess AC-3) ok");
+  }
+
   puts("dvaudio_dts_dv_lg ok");
   return 0;
 }

@@ -10,6 +10,7 @@
 #endif
 #include "../js.h"
 #include "../linguas.h"
+#include "../audioinfo.h"
 #include "../mediaurl.h"
 #include <math.h>
 #include <pthread.h>
@@ -214,8 +215,30 @@ static void rest(DtsPlayback *p) {
 static int codecFeeds(const DtsPlayback *p, const char *codec) {
   return nv_dts_audio_feeds(codec, p->dv, p->truehd, p->dts_off);
 }
+/* The engine usually collapses every DTS variant to "dts". A generic engine
+ * label cannot disprove the exact MKV codec carried in selected.codec, but a
+ * different explicit subtype in codec/title does contradict it. Generic "dts"
+ * stays non-discriminating: multiple possible DTS variants remain ambiguous. */
+static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t) {
+  if (!selected->codec[0]) return 1;
+  const char *sf = audioinfo_codec(selected->codec);
+  const char *cf = audioinfo_codec(t->codec);
+  if (!sf[0] || !cf[0]) return 1;
+  if (!strcmp(sf, cf)) return 1;
+  int sDts = !strncmp(sf, "DTS", 3), cDts = !strncmp(cf, "DTS", 3);
+  if (!sDts || !cDts) return 0;
+  if (!strcasecmp(selected->codec, "A_DTS")) return 0;   /* plain DTS exact, not a DTS-HD row */
+  if (strcmp(sf, "DTS") && !strcmp(cf, "DTS")) {
+    const char *tf = audioinfo_codec(t->title);
+    if (!strncmp(tf, "DTS", 3)) return !strcmp(tf, sf);
+    return 1;
+  }
+  if (!strcmp(sf, "DTS") && strcmp(cf, "DTS")) return 1;
+  return 0;
+}
 static int trackMatches(DtsPlayback *p, const DtsTrack *t) {
   return t->kind == DTS_AUDIO && codecFeeds(p, t->codec) &&
+      selectedCodecMatches(&p->selected, t) &&
       (!p->selected.language[0] || ling_casa(t->language, p->selected.language)) &&
       (!p->selected.channels || t->channels == p->selected.channels);
 }

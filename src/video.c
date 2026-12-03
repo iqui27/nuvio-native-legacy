@@ -4200,8 +4200,9 @@ static int iniciarDts(int stream) {
     memset(&selected, 0, sizeof selected);
     snprintf(selected.language, sizeof selected.language, "%s", dvAudioIdioma[dvAudioMkvOrd]);
     const char *mc = dvAudioCodec[dvAudioMkvOrd];
-    snprintf(selected.codec, sizeof selected.codec, "%s", !strcmp(mc, "A_EAC3") ? "eac3"
-             : nv_dts_truehd_codec(mc) ? "truehd" : nv_dvaudio_dts_codec(mc) ? "dts" : "ac3");
+    /* Preserve the MKV codec id here: DTS-HD MA/DTS-HD are the only exact
+     * subtype evidence available after the engine collapses DTS variants. */
+    snprintf(selected.codec, sizeof selected.codec, "%s", mc);
     ordinal = dvAudioMkvOrd; count = dvAudios; trocada = 1;
   }
   dtsLegAntes = legAtual; dtsLegCount = nLeg;
