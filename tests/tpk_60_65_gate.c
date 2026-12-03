@@ -18,6 +18,7 @@
 #include <SDL2/SDL.h>
 #include "video.h"
 #include "audioescolha.h"
+#include "dts/dts_hls_tpk.h"
 
 int video_taxa_efetiva(void) { return 100; }
 const char *i18n(const char *s) { return s; }
@@ -45,6 +46,11 @@ void nv_tpk_video_evento(int tipo, int a, int b);
 void nv_tpk_video_suspenso(int ms);
 void nv_tpk_video_voltou(void);
 int video_tpk_fundo(double alvoPlayer);
+void dts_tpk_stub_ligar(int on);
+void dts_tpk_stub_estado(int estado);
+void dts_tpk_stub_reset(void);
+int dts_tpk_stub_aberturas(void);
+double dts_tpk_stub_inicio(void);
 
 enum { EV_PRONTO = 1, EV_TOCANDO = 2, EV_PAUSADO = 3, EV_ERRO = 5, EV_BUSCOU = 11, EV_RETOMADA = 14 };
 
@@ -163,6 +169,37 @@ static void assertGateActive(const char *verLabel) {
 }
 
 #ifndef NV_TPK40
+static void assertConversionUsesHeldSeek(void) {
+  printf("== conversion takes the held pre-first-frame seek target (6.0)\n");
+  resetHost();
+  dts_tpk_stub_reset();
+  dts_tpk_stub_ligar(1);
+  dts_tpk_stub_estado(DTSTPK_PRONTO);
+  video_tpk_tizen_definir("6.0");
+  video_definir_reconexao(1);
+  video_definir_mp4(1);
+  video_tocar("http://x/resume-convert.mp4");
+  nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
+  nv_tpk_video_faixas_fim(-1, -1);
+  fakePosMs = 2730000;
+  nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+
+  video_buscar(2800.0);
+  video_bombear();
+  ok(nBuscas == 0, "conversion setup: user seek is still held before the first frame");
+
+  nv_tpk_video_evento(EV_ERRO, (int)0xFE6C002Eu, 0);
+  video_bombear();   // error handling opens the audio-rescue window
+  video_bombear();   // the ready converter takes over
+  ok(dts_tpk_stub_aberturas() == 1, "conversion opened once for the unsupported audio");
+  ok(fabs(dts_tpk_stub_inicio() - 2800.0) < 0.001,
+     "conversion starts at the held 2800s target, not the pre-seek 2730s clock");
+
+  video_parar();
+  dts_tpk_stub_ligar(0);
+  dts_tpk_stub_reset();
+}
+
 static void assertGateInactive(const char *verLabel) {
   printf("== expect INACTIVE first-frame gate (%s)\n", verLabel ? verLabel : "NULL");
   resetHost();
@@ -194,6 +231,7 @@ int main(void) {
   printf("--- build mode: shared NV_TPK (no NV_TPK40) ---\n");
   assertGateActive("6.0");
   assertGateActive("6.5");
+  assertConversionUsesHeldSeek();
   assertGateInactive("7.0");
   assertGateInactive("8.0");
   assertGateInactive(NULL);

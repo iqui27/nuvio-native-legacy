@@ -1712,6 +1712,15 @@ static int convAbrirSessao(int ordinal, int modo, double pos, char *url, size_t 
 
 static int modoProg(int modo) { return modo == DTSTPK_PROG_TS; }
 
+// Before the first decoded frame the host clock can still sit at zero while
+// the resume/user seek is held. That held target is the position the converted
+// stream has to start from; using video_pos() here would reopen at the old
+// clock and abrirSessao would then discard the only copy of the target.
+static double posParaConverter(double pos) {
+  if (firstFrameGateAtivo() && firstSeekPend >= 0.0) return firstSeekPend;
+  return pos;
+}
+
 // Outro player no meio de uma fonte que ja tocou: o app ve um seek ate o
 // convertido mostrar quadro de novo (convBombear solta).
 static void convReabrir(double alvo, const char *porque) {
@@ -1756,6 +1765,7 @@ static int convIniciar(int track, double pos, const char *motivo) {
   // Parado (Voltar, cartao de erro): a lista de faixas do arquivo que parou
   // nao reabre nada; so video_tocar comeca outra fonte.
   if (parado) return 0;
+  pos = posParaConverter(pos);
   if (!convAbrirSessao(ordinalAudio(track), modo, pos, url, sizeof url)) return 0;
   printf("[dts-tpk] convertendo a faixa %d do MKV (audio %d; %s %d canais%s%s) a partir de %.1f s, modo %s, saida %s; motivo: %s\n",
          track, ordinalAudio(track), m ? m->codec : "?", m ? m->canais : 0, m && m->idioma[0] ? ", " : "", m ? m->idioma : "", pos,
@@ -1817,7 +1827,7 @@ static int faixasDaTv(void) {
 }
 static void convSondar(int modo, const char *motivo) {
   if (parado || cv.ativo || cv.sondando || !convPossivel() || strstr(urlAtual, ".m3u8")) return;
-  if (!convAbrirSessao(-1, modo, video_pos(), cv.url, sizeof cv.url)) return;
+  if (!convAbrirSessao(-1, modo, posParaConverter(video_pos()), cv.url, sizeof cv.url)) return;
   cv.sondando = 1; cv.modo = modo;
   printf("[dts-tpk] %s, %s: o conversor procura DTS/TrueHD na fonte (modo %s); o original segue tocando\n",
          semCabecalho() ? "MP4" : "MKV", motivo, nomeModo(modo));
@@ -2173,7 +2183,7 @@ static void convBombear(void) {
     } else if (e == DTSTPK_PRONTO && ((pronto && faixasLidas && (int)(agora - faixasEm) >= 2500) || (cv.naoSup && resgateAte))) {
       // 2,5 s depois da lista: a releitura do audio do host (#165) ja veio.
       char url[256];
-      double pos = video_pos();
+      double pos = posParaConverter(video_pos());
       snprintf(url, sizeof url, "%s", cv.url);
       if (modoProg(cv.modo)) dts_tpk_url_em(pos, url, sizeof url);
       printf("[dts-tpk] convertendo o audio da fonte sem cabecalho MKV (%s) a partir de %.1f s, modo %s, saida %s; motivo: %s\n",
