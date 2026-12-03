@@ -6894,9 +6894,15 @@ static void rotearDetalhe(void) {
       int aT = 0, aE = 0;
       unsigned aCiclo = 0;
       const CatItem *ciA = cat_item(detail_indice());
+      char lImdb[64];
+      int lT = 0, lE = 0;
+      unsigned lCiclo = 0;
+      int lib = travaui_pediu_liberacao(lImdb, sizeof lImdb, &lT, &lE, &lCiclo);
       if (confPend.ativo && (!ciA || strcmp(ciA->imdb, confPend.imdb) || confPend.ciclo != detail_ciclo() ||
                              pedidoUsuario))
         confPend.ativo = 0;   // outra pagina, outro titulo ou outro pedido da pessoa
+      // A espera fechou SEM liberar (Voltar): a intencao morre com ela.
+      if (confPend.ativo && !lib && !travaui_aberta()) confPend.ativo = 0;
       if (detail_pediu_alvo_travado(aImdb, sizeof aImdb, &aT, &aE, &aCiclo) && querTocar) {
         if (!ciA || strcmp(ciA->imdb, aImdb) || !aCiclo || aCiclo != detail_ciclo()) {
           printf("[detail] pedido da confirmacao descartado: a pagina mudou (%s)\n", aImdb);
@@ -6908,8 +6914,9 @@ static void rotearDetalhe(void) {
           confPend.t = aT; confPend.e = aE; confPend.ciclo = aCiclo; confPend.doInicio = doInicio;
           if (aE > 0) { cwTocarT = aT; cwTocarE = aE; cwRewatch = -1; cenaPainelLimpar(); }
         }
-      } else if (confPend.ativo && querTocar) {
-        // A liberacao da trava: o pedido externo herda o alvo e a intencao.
+      } else if (confPend.ativo && querTocar && lib && !strcmp(lImdb, confPend.imdb) && lT == confPend.t &&
+                 lE == confPend.e && lCiclo == confPend.ciclo) {
+        // A liberacao DESTA espera: o pedido externo herda o alvo e a intencao.
         confAplicado = 1;
         doInicio = confPend.doInicio;
         if (confPend.e > 0) { cwTocarT = confPend.t; cwTocarE = confPend.e; cwRewatch = -1; cenaPainelLimpar(); }
