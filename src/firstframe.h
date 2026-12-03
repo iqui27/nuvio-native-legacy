@@ -1,6 +1,6 @@
 // HAS THE FIRST FRAME ARRIVED YET?
 //
-// The Tizen 4/5 demuxer is not ready when the host says `Start`: EV_TOCANDO means
+// The Tizen 4-6.5 demuxer is not ready when the host says `Start`: EV_TOCANDO means
 // the host accepted the command, and `pronto` only means the prepare returned. A
 // seek, an audio write or a subtitle write issued before a frame decodes either
 // gets refused or lands and is thrown away, which is the defect this gate exists
@@ -70,6 +70,14 @@ static inline int nv_firstframe_step(NvFirstFrame *f, int ready, double pos_s) {
     return 1;
   }
   return 0;
+}
+
+// Runtime gate for the shared libnuvio.so (non-NV_TPK40): strictly Tizen 6.0
+// and 6.5. Tizen 7.0+ (including the shared NuvioTpk65 host on 7.0) and
+// unknown versions (0.0) stay on upstream behavior. Tizen 4/5 uses the
+// dedicated NV_TPK40 build and keeps the gate unconditionally on.
+static inline int nv_firstframe_tizen_ativo(int tizen_maior, int tizen_menor) {
+  return tizen_maior == 6 && (tizen_menor == 0 || tizen_menor == 5);
 }
 
 #endif

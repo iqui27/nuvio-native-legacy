@@ -299,7 +299,7 @@ namespace NuvioTpk
             {
                 video = new Video(DisplayDoVideo,
                                   a => { if (principal != null) principal.Post(_ => a(), null); else a(); },
-                                  dados, W, H);
+                                  dados, W, H, VersaoTizen());
             }
             catch (Exception e)
             {
@@ -398,10 +398,16 @@ namespace NuvioTpk
         // true = so a janela principal (GLView); nunca true fora da API11.
         static bool JanelaUnica { get { return API11_GLVIEW; } }
 
+        static string VersaoTizen()
+        {
+            string versao = null;
+            try { Tizen.System.Information.TryGetValue<string>("http://tizen.org/feature/platform.version", out versao); } catch { }
+            return versao;
+        }
+
         static string Tv()
         {
-            string versao = null, modelo = null;
-            try { Tizen.System.Information.TryGetValue<string>("http://tizen.org/feature/platform.version", out versao); } catch { }
+            string versao = VersaoTizen(), modelo = null;
             try { Tizen.System.Information.TryGetValue<string>("http://tizen.org/system/model_name", out modelo); } catch { }
             return (modelo ?? "?") + " tizen=" + (versao ?? "?");
         }
