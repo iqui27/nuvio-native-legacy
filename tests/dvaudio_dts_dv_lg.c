@@ -713,9 +713,19 @@ int main(void) {
     video_bombear();
     assert(dtsModoDv == 1 && dtsSessao != NULL && dvNao != VIDEO_DV_NAO_AUDIO);
     pump_until_ready(10);
-    dts_playback_close(dtsSessao); dtsSessao = NULL;
+
+    /* Product decision: returning to the file's own audio keeps the pause even
+     * when DTS Off makes the fallback converter session fail. The native reload
+     * does not complete in this harness, so recarregarPausa proves what the
+     * loadCompleted path will apply. */
+    video_pausar(1);
+    assert(pausaPedida == 1);
     audioext_original();
-    puts("dvaudio_dts_dv_lg: case 8 (DTS Off + external audio keeps DV) ok");
+    for (int i = 0; i < 160; i++) { video_bombear(); nap_ms(5); }
+    assert(dtsSessao == NULL && dvNao == VIDEO_DV_NAO_FALHOU);
+    assert(pausaPedida == 1 && recarregarPausa == 1);
+    audioext_original();
+    puts("dvaudio_dts_dv_lg: case 8 (DTS Off + external audio keeps DV and pause) ok");
   }
 
   puts("dvaudio_dts_dv_lg ok");
