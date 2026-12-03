@@ -73,6 +73,7 @@ void app_shot_escolher_fonte(int fonte);
 #include "listasescrita.h"
 #include "travaui.h"
 #include "trailerimdb.h"
+#include "episodios.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include <assert.h>
@@ -516,6 +517,50 @@ static void listaIdentidade(void) {
   quadros(4);
   abrir(0);
 }
+// RODADA D: More aberto na SERIE com o foco em Add to a list; o slot e
+// republicado com o FILME de mesmo id antes do OK. O seletor fica com a obra do
+// instantaneo do More (id + tipo), e o envio vai como serie.
+static void listaFilmeHomonimo(void) {
+  const CatItem *c;
+  SDL_Event e;
+  char id[64], tp[16], m[300];
+  int i, t = -1, ep = -1;
+  lstesc_teste_envio(envioTeste);
+  abrir(2);
+  CONF(irPara("More options"), "lista homonimo: foco no More (Lista Teste, serie)");
+  tecla(SDLK_RETURN); quadros(40);
+  CONF(maisAte(DMAIS_LISTA), "lista homonimo: More > Add to a list");
+  snprintf(m, sizeof m, "lista homonimo: o More guardou id + tipo juntos na abertura");
+  CONF(detail_shot_mais_snap(id, sizeof id, tp, sizeof tp, &t, &ep) && !strcmp(id, ID_LISTA) &&
+       !strcmp(tp, "series"), m);
+  // O MESMO slot passa a ser o FILME de mesmo id (a serie sai do catalogo).
+  item(&itens[2], ID_LISTA, 0, SINOPSE_CURTA);
+  snprintf(itens[2].tipo, sizeof itens[2].tipo, "movie");
+  snprintf(itens[2].titulo, sizeof itens[2].titulo, "Lista Teste (filme)");
+  cat_definir_tudo(itens, 3, NULL, 0);
+  quadros(2);
+  tecla(SDLK_RETURN); quadros(10);
+  c = ctx_titulo();
+  snprintf(m, sizeof m, "lista homonimo: o seletor abre para a SERIE do More, nao o filme do slot (%s/%s)",
+           c ? c->imdb : "-", c ? c->tipo : "-");
+  CONF(ctx_aberto() && c && !strcmp(c->imdb, ID_LISTA) && !strcmp(c->tipo, "series"), m);
+  for (i = 0; i < 300 && lst_minhas_carregando(); i++) quadros(1);
+  lst_minhas_teste("[{\"name\":\"Noites\",\"ids\":{\"trakt\":901,\"slug\":\"noites\"},\"item_count\":3}]");
+  quadros(4);
+  envN = 0;
+  memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN;
+  despachar(&e);
+  e.type = SDL_KEYUP; despachar(&e);
+  lstesc_teste_esperar();
+  snprintf(m, sizeof m, "lista homonimo: o envio leva a serie (%s %s %s)", envMetodo, envUrl, envCorpo);
+  CONF(envN == 1 && !strcmp(envCorpo, "{\"shows\":[{\"ids\":{\"imdb\":\"tt9900003\"}}]}"), m);
+  quadros(10);
+  for (i = 0; i < 4 && ctx_aberto(); i++) { tecla(SDLK_ESCAPE); quadros(10); }
+  lstesc_teste_envio(NULL);
+  catalogoOrdem(SINOPSE_CURTA, 0);
+  quadros(4);
+  abrir(0);
+}
 // Uma tecla de verdade, KEYDOWN e KEYUP, pelo despacho comum (o foco da ilha
 // do relogio e o Baixo nela sao os do roteador real de app.c).
 static void tecla(SDL_Keycode k) {
@@ -647,6 +692,7 @@ static void heroEstados(void) {
   gestoArmado();
   fontesTravadas();
   listaIdentidade();
+  listaFilmeHomonimo();
   inicioTravado(0);
   inicioTravado(1);
   inicioTravado(2);
@@ -1013,10 +1059,21 @@ static double pontoS2E2(void) {
 // Uma sessao pela pagina de MobLand: More > Play from the beginning >
 // Start over (via 0) ou Resume (via 1), pelo roteador real. A pagina e o
 // catalogo sao refeitos antes (o Continuar assistindo republica o catalogo).
-static int sessaoPelaConfirmacao(int via, const char *o) {
+// `reassistida`: a fixture da reassistida de c4 (catalogo sem ponto, a faixa
+// de S2 publicada na pagina): o ponto e o parcial da reassistida.
+static int sessaoPela(int via, int reassistida, const char *o) {
   char m[200];
-  catalogo(SINOPSE_CURTA); quadros(4);
+  catalogo(SINOPSE_CURTA);
+  if (reassistida) { itens[0].progresso = 0; itens[0].restanteMin = 0; cat_definir_tudo(itens, 3, NULL, 0); }
+  quadros(4);
   abrir(0);
+  if (reassistida) {
+    CatEp eps[3];
+    memset(eps, 0, sizeof eps);
+    for (int i = 0; i < 3; i++) { eps[i].temporada = 2; eps[i].episodio = i + 1; snprintf(eps[i].nome, sizeof eps[i].nome, "E%d", i + 1); }
+    cat_definir_episodios(detail_indice(), eps, 3);
+    quadros(6);
+  }
   snprintf(m, sizeof m, "%s: foco no More", o);
   CONF(irPara("More options"), m);
   tecla(SDLK_RETURN); quadros(40);
@@ -1029,6 +1086,7 @@ static int sessaoPelaConfirmacao(int via, const char *o) {
   app_shot_rotear_detalhe();
   return player_aberto();
 }
+static int sessaoPelaConfirmacao(int via, const char *o) { return sessaoPela(via, 0, o); }
 // A saida REAL do player depois de tocar ate `pos` de 2640 s.
 static void sairEm(double pos) {
   VideoSimulacao v;
@@ -1217,6 +1275,160 @@ static void inicioRodadaC(void) {
   stream_definir_lista(NULL, 0);
   catalogo(SINOPSE_CURTA); quadros(4);
 }
+// RODADA D (revisao de 53c7df26): a cadeia de identidade da troca de fonte
+// (id base + tipo), o menu de episodios de UMA copia, e a reassistida com o
+// guarda do parcial separado do progresso normal e da API legada.
+// O catalogo republicado com o FILME de mesmo id no slot da serie, e a serie
+// ainda presente em outro slot.
+static void republicarFilmeNoSlot0(void) {
+  item(&itens[0], ID_COM_LOGO, 1, SINOPSE_CURTA);
+  snprintf(itens[0].tipo, sizeof itens[0].tipo, "movie");
+  snprintf(itens[0].titulo, sizeof itens[0].titulo, "MobLand (filme)");
+  item(&itens[1], ID_COM_LOGO, 1, SINOPSE_CURTA);
+  item(&itens[2], ID_LISTA, 0, SINOPSE_CURTA);
+  cat_definir_tudo(itens, 3, NULL, 0);
+}
+// Entre o indice resolvido e o player_abrir, o slot vira o filme homonimo e a
+// serie sai do catalogo: o player abre o filme, e a troca tem de cair.
+static void slotViraFilme(int i) {
+  int k;
+  item(&itens[0], ID_SEM_LOGO, 0, SINOPSE_CURTA);
+  item(&itens[1], ID_SEM_LOGO, 0, SINOPSE_CURTA);
+  item(&itens[2], ID_LISTA, 0, SINOPSE_CURTA);
+  k = i >= 0 && i < 3 ? i : 0;
+  item(&itens[k], ID_COM_LOGO, 1, SINOPSE_CURTA);
+  snprintf(itens[k].tipo, sizeof itens[k].tipo, "movie");
+  cat_definir_tudo(itens, 3, NULL, 0);
+}
+// O menu de episodios: logo depois da copia da abertura, o slot passa a ser
+// OUTRA serie (com faixa propria).
+#define ID_SERIE_A "tt9900040"
+#define ID_SERIE_B "tt9900041"
+static void serieNoSlot(const char *id) {
+  CatItem v[1];
+  CatEp eps[3];
+  memset(v, 0, sizeof v);
+  snprintf(v[0].imdb, sizeof v[0].imdb, "%s", id); snprintf(v[0].tipo, sizeof v[0].tipo, "series");
+  snprintf(v[0].titulo, sizeof v[0].titulo, "Serie %s", id);
+  cat_definir_tudo(v, 1, NULL, 0);
+  memset(eps, 0, sizeof eps);
+  for (int i = 0; i < 3; i++) { eps[i].temporada = 1; eps[i].episodio = i + 1; }
+  cat_definir_episodios(0, eps, 3);
+}
+static void publicarSerieB(void) { serieNoSlot(ID_SERIE_B); }
+static void menuSerieTrocadaNaAbertura(void) {
+  SDL_Event ev;
+  char id[64], tp[16], m[260];
+  serieNoSlot(ID_SERIE_A);
+  episodios_shot_ao_abrir_menu(publicarSerieB);
+  episodios_menu_visto(0, 1, 2, "S1:E2");   // o gesto foi sobre a serie A
+  episodios_shot_ao_abrir_menu(NULL);
+  episodios_shot_menu_id(id, sizeof id, tp, sizeof tp);
+  snprintf(m, sizeof m, "rd menu: id e tipo do MESMO instantaneo da abertura (%s/%s), nao o id relido (B)", id, tp);
+  CONF(episodios_menu_aberto_qualquer() && !strcmp(id, ID_SERIE_A) && !strcmp(tp, "series"), m);
+  memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_RETURN;
+  episodios_menu_evento(&ev);   // "Marcar este episodio"
+  CONF(vistoep_estado(ID_SERIE_B, 1, 2) != 1 && vistoep_estado(ID_SERIE_A, 1, 2) != 1,
+       "rd menu: o OK nao grava S1:E2 na serie B (nem na A, que saiu do catalogo)");
+  memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_ESCAPE;
+  for (int i = 0; i < 3 && episodios_menu_aberto_qualquer(); i++) episodios_menu_evento(&ev);
+  CONF(!episodios_menu_aberto_qualquer(), "rd menu: o menu fecha");
+  catalogo(SINOPSE_CURTA); quadros(4);
+}
+static int parcialRewatch(void) {
+  int rt = 0, re = 0, rp = 0;
+  return rewatch_parcial_de(ID_COM_LOGO, &rt, &re, &rp) && rt == 2 && re == 2 ? rp : -1;
+}
+static void inicioRodadaD(void) {
+  Stream fontes[2];
+  char id[64], m[300];
+  int t = -1, e = -1;
+  double p = 0;
+  memset(fontes, 0, sizeof fontes);
+  for (int i = 0; i < 2; i++) {
+    snprintf(fontes[i].rotulo, sizeof fontes[i].rotulo, "Fonte %d", i + 1);
+    snprintf(fontes[i].url, sizeof fontes[i].url, "https://nvteste.invalid/s2e2-%d.mkv", i + 1);
+  }
+  stream_definir_lista(fontes, 2);
+  // 1. FILME DE MESMO ID publicado no slot antigo antes da reabertura (a serie
+  //    segue em outro slot): reabre a SERIE, pela correspondencia estrita.
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 1320.0, 2640.0, 1);
+  CONF(sessaoPelaConfirmacao(0, "rd filme homonimo") && player_indice() == 0 && player_sem_retomada(),
+       "rd filme homonimo: Start over de MobLand (serie) no slot 0");
+  stream_definir_atual(0);
+  app_shot_ao_fechar_fonte(republicarFilmeNoSlot0);
+  app_shot_escolher_fonte(1);
+  app_shot_ao_fechar_fonte(NULL);
+  quadros(2);
+  { CatItem ab; int tem = player_ultimo_titulo(&ab, &t, &e);
+    snprintf(m, sizeof m, "rd filme homonimo: reabriu %s/%s no slot %d (T%dE%d), fonte %d, Start over %d",
+             tem ? ab.imdb : "-", tem ? ab.tipo : "-", player_indice(), t, e, stream_atual(), player_sem_retomada());
+    CONF(player_aberto() && tem && !strcmp(ab.imdb, ID_COM_LOGO) && !strcmp(ab.tipo, "series") &&
+         player_indice() == 1 && t == 2 && e == 2 && stream_atual() == 1 && player_sem_retomada() &&
+         app_shot_inicio_sessao(id, sizeof id, NULL, NULL) && !strcmp(id, ID_COM_LOGO), m); }
+  player_encerrar(); quadros(10);
+  // 2. O SLOT ESCOLHIDO VIRA O FILME entre a resolucao e o player_abrir (e a
+  //    serie sai): o player abre o filme; a troca e invalidada ANTES da fonte.
+  CONF(sessaoPelaConfirmacao(0, "rd invalida") && player_sem_retomada(), "rd invalida: Start over de MobLand");
+  stream_definir_atual(0);
+  app_shot_ao_reabrir_indice(slotViraFilme);
+  app_shot_escolher_fonte(1);
+  app_shot_ao_reabrir_indice(NULL);
+  quadros(2);
+  snprintf(m, sizeof m, "rd invalida: filme aberto no lugar da serie: troca invalidada (aberto %d, fonte %d, intencao %d)",
+           player_aberto(), stream_atual(), app_shot_inicio_sessao(NULL, 0, NULL, NULL));
+  CONF(!player_aberto() && stream_atual() == 0 && !app_shot_inicio_sessao(NULL, 0, NULL, NULL), m);
+  catalogo(SINOPSE_CURTA); quadros(4);
+  // 3. REASSISTIDA: Start over em S2:E2 com o parcial a 40% e o progresso
+  //    normal VAZIO; tocou 300 s e trocou: segue de 300 s, parcial 40% guardado.
+  { char chave[48];
+    prog_chave(chave, sizeof chave, ID_COM_LOGO, 2, 2);
+    prog_remover(chave); }
+  rewatch_iniciar(ID_COM_LOGO, RW_ORIGEM_TITULO);
+  rewatch_parcial(ID_COM_LOGO, 2, 2, 40);
+  CONF(sessaoPela(0, 1, "rd rewatch") && player_reassistindo() && player_sem_retomada() &&
+       !player_shot_recomeco(NULL, NULL) && player_recomeco_ativo(),
+       "rd rewatch: Start over na reassistida guarda o parcial (40%), nao o progresso normal");
+  tocouAte(300.0);
+  app_shot_escolher_fonte(1);
+  video_simular(NULL);
+  quadros(2);
+  snprintf(m, sizeof m, "rd rewatch: trocou aos 300 s: segue de %.0f s (%d%%, sem retomada %d), parcial %d%%",
+           player_shot_retomada_fonte(), player_shot_retomada_pct(), player_sem_retomada(), parcialRewatch());
+  CONF(player_aberto() && player_reassistindo() && player_sem_retomada() && player_shot_retomada_pct() == 0 &&
+       player_shot_retomada_fonte() == 300.0 && app_shot_inicio_tocou(&p) && p == 300.0 &&
+       parcialRewatch() == 40 && player_recomeco_ativo(), m);
+  sairEm(600.0);
+  snprintf(m, sizeof m, "rd rewatch: saiu aos 22%% depois da troca: o parcial fica %d%% (40%%)", parcialRewatch());
+  CONF(parcialRewatch() == 40, m);
+  // 3b. Passou do parcial (55%) e trocou: sessao comum, o parcial passa a 55%.
+  CONF(sessaoPela(0, 1, "rd rewatch passou") && player_sem_retomada(), "rd rewatch passou: Start over de novo");
+  tocouAte(1452.0);
+  app_shot_escolher_fonte(1);
+  video_simular(NULL);
+  quadros(2);
+  snprintf(m, sizeof m, "rd rewatch passou: tocou ate 55%% e trocou: retoma %d%% (parcial %d%%)",
+           player_shot_retomada_pct(), parcialRewatch());
+  CONF(player_aberto() && !app_shot_inicio_sessao(NULL, 0, NULL, NULL) && !player_sem_retomada() &&
+       parcialRewatch() == 55 && player_shot_retomada_pct() == 55, m);
+  player_encerrar(); quadros(10);
+  // 4. SAIDA LEGADA DA REASSISTIDA: Resume + Minha Noite (player_do_inicio) e
+  //    saida aos 22%, abaixo do parcial de 40%: grava o ponto novo.
+  rewatch_parcial(ID_COM_LOGO, 2, 2, 40);
+  CONF(sessaoPela(1, 1, "rd rewatch legado") && player_reassistindo(), "rd rewatch legado: Resume");
+  player_passivo_abrir(0.10);
+  player_passivo_assumir(0);
+  CONF(player_sem_retomada() && !player_recomeco_ativo(),
+       "rd rewatch legado: player_do_inicio nao arma o guarda do parcial");
+  sairEm(600.0);
+  snprintf(m, sizeof m, "rd rewatch legado: saida aos 22%% grava o parcial %d%% (abaixo dos 40%%)", parcialRewatch());
+  CONF(parcialRewatch() == 22, m);
+  rewatch_encerrar(ID_COM_LOGO);
+  stream_definir_lista(NULL, 0);
+  catalogo(SINOPSE_CURTA); quadros(4);
+  // 5. MENU DE EPISODIOS: outra serie publicada na abertura.
+  menuSerieTrocadaNaAbertura();
+}
 static void revisaoC4(void) {
   okCanceladoCamadas();
   alvoDoGesto();
@@ -1226,6 +1438,7 @@ static void revisaoC4(void) {
   modaisPerdaDeFoco();
   inicioFonteManual();
   inicioRodadaC();
+  inicioRodadaD();
 }
 
 static void trailerCheio(void) {
