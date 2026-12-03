@@ -787,7 +787,7 @@ int main(void) {
   {
     audioext_limpar();
     const FixTrack mkv_dts_variants[] = {
-      {"A_DTS", "en", "DTS core", "dts", 6},
+      {"A_DTS", "en", "DTS core", "dts", 6, NV_DTS_KIND_CORE},
       {"A_DTS/LOSSLESS", "en", "DTS-HD MA", "dts", 6},
       {"A_AC3", "en", "DD 5.1", "ac3", 6},
     };
@@ -806,7 +806,7 @@ int main(void) {
    * ambiguity. Neither controller nor worker may guess one of them. */
   {
     const FixTrack mkv_dts_variants[] = {
-      {"A_DTS", "en", "DTS core", "dts", 6},
+      {"A_DTS", "en", "DTS core", "dts", 6, NV_DTS_KIND_CORE},
       {"A_DTS/LOSSLESS", "en", "DTS-HD MA", "dts", 6},
       {"A_AC3", "en", "DD 5.1", "ac3", 6},
     };
@@ -826,7 +826,7 @@ int main(void) {
    * preserve DV instead of falling back to HDR10. */
   {
     const FixTrack mkv_dts_ac3_same_lang[] = {
-      {"A_DTS", "en", "DTS core", "dts", 6},
+      {"A_DTS", "en", "DTS core", "dts", 6, NV_DTS_KIND_CORE},
       {"A_DTS/LOSSLESS", "en", "DTS-HD MA", "dts", 6},
       {"A_AC3", "en", "DD 5.1", "ac3", 6},
     };
@@ -844,7 +844,7 @@ int main(void) {
    * "dts" remains genuinely ambiguous and must not guess or reach AC-3. */
   {
     const FixTrack mkv_dts_ac3_same_lang[] = {
-      {"A_DTS", "en", "DTS core", "dts", 6},
+      {"A_DTS", "en", "DTS core", "dts", 6, NV_DTS_KIND_CORE},
       {"A_DTS/LOSSLESS", "en", "DTS-HD MA", "dts", 6},
       {"A_AC3", "en", "DD 5.1", "ac3", 6},
     };
