@@ -3123,7 +3123,11 @@ static int acaoEm(int n) {
 // Toca o trailer `k` em TELA CHEIA (o OK numa miniatura da fileira e o botao
 // "Assistir trailer" da linha de acoes passam por aqui). Voltar fecha o trailer
 // (trailer_evento) e a pagina continua com o mesmo foco.
+// O trailer da sessao em tela cheia (indice em extras): a moldura ZnzeM diz
+// qual e ("Trailer k of n" e o nome), nao sempre o primeiro.
+static int trailerCheioK;
 static void tocarTrailerCheio(int k) {
+  trailerCheioK = k >= 0 ? k : 0;
 #ifdef NV_TRAILERIO
   const int ajuste = trailerfonte_ajuste();
   if (ajuste == TRF_AUTO || ajuste == TRF_TRAILERIO) {
@@ -3328,7 +3332,9 @@ static void heroSpecEpRotulo(char *dst, size_t n, int t, int e) {
 // Ha ponto salvo (retomada em andamento) no titulo aberto.
 static int heroSpecPontoSalvo(void) {
   const CatItem *ci = cat_item(idx);
-  return ci && ci->imdb[0] && ci->progresso > 0 && ci->progresso < 100;
+  // A MESMA regra de retomada do player (player.c: retomarPct): abaixo do
+  // Percentual assistido (ajustes_cw_concluido, 90 de fabrica).
+  return ci && ci->imdb[0] && ci->progresso > 0 && ci->progresso < ajustes_cw_concluido();
 }
 // O pedido da confirmacao de Start over (vcR3S), consumido UMA vez por quadro:
 // teclado, toque e clique chegam aqui igual. So age se o alvo que a
@@ -3356,7 +3362,7 @@ static void heroSpecConfirmacao(void) {
 static int heroSpecRestanteMin(void) {
   const CatItem *ci = cat_item(idx);
   int min = 0;
-  if (!ci || ci->progresso <= 0 || ci->progresso >= 100) return 0;
+  if (!ci || ci->progresso <= 0 || ci->progresso >= ajustes_cw_concluido()) return 0;
   min = ci->restanteMin;
   if (min <= 0) {
     char ano[32], dur[64];
@@ -6147,7 +6153,7 @@ static void heroSpec(float a, float desloc) {
     int de = 0;
     episodioAlvo(&t, &e, &de);
     snprintf(prim, sizeof prim, i18n("%s T%d:E%d"), i18n(de == 2 ? "Continuar" : "Assistir"), t, e);
-  } else snprintf(prim, sizeof prim, "%s", i18n(ci && ci->progresso > 0 && ci->progresso < 100 ? "Continuar" : "Assistir"));
+  } else snprintf(prim, sizeof prim, "%s", i18n(heroSpecPontoSalvo() ? "Continuar" : "Assistir"));
   if (ci && ehSerie() && rewatch_ativa(ci->imdb)) {
     int rt = 0, re = 0;
     if (episodioAlvo(&rt, &re, NULL)) snprintf(prim, sizeof prim, i18n("Reassistindo T%dE%d"), rt, re);
@@ -10328,8 +10334,9 @@ static void detail_desenhar_(Uint32 agora) {
         if (trailer_osd_visivel()) {
           DetHeroTrailer tr;
           tr.serie = ct ? ct->titulo : "";
-          tr.nome = extras_n_trailers() > 0 && extras_trailer_nome(0)[0] ? extras_trailer_nome(0) : i18n("Trailer");
-          tr.k = 1; tr.n = extras_n_trailers();
+          { int k = trailerCheioK < extras_n_trailers() ? trailerCheioK : 0;
+            tr.nome = extras_n_trailers() > 0 && extras_trailer_nome(k)[0] ? extras_trailer_nome(k) : i18n("Trailer");
+            tr.k = k + 1; tr.n = extras_n_trailers(); }
           tr.pos = trailer_posicao(); tr.dur = video_duracao();
           tr.pausado = trailer_pausado();
           dethero_trailer_moldura(&tr, 1.0f);
