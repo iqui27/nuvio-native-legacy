@@ -3536,7 +3536,8 @@ void detail_shot_foco(char *dst, size_t n) {
     if (detmais_visivel() > .96f) snprintf(dst, n, "%s", i18n(detmais_rotulo(detmais_acao(detmais_foco()))));
     return;
   }
-  if (ilha_relogio_focado()) { snprintf(dst, n, "ilha do relógio"); return; }
+  // A ilha nao tem rotulo na pagina: um identificador, nao texto de interface.
+  if (ilha_relogio_focado()) { snprintf(dst, n, "#ilha-relogio"); return; }
   if (nivel != 0 || !heroSpecAtivo()) return;
   switch (acaoEm(botao)) {
     case ACAO_PRIMARIO: {

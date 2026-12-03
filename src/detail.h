@@ -84,7 +84,8 @@ enum { DETAIL_BARRA_FONTES, DETAIL_BARRA_TRAILER, DETAIL_BARRA_VISTO, DETAIL_BAR
 void detail_acao_barra(int acao);
 #ifdef NV_SHOT_HOOKS
 // Capturas: o que tem o foco AGORA na pagina, como a pessoa o ve (rotulo ja
-// traduzido; "" quando nada e focavel: leitor, trailer em tela cheia, transicao).
+// traduzido; "" quando nada e focavel: leitor, trailer em tela cheia, transicao;
+// "#ilha-relogio" com o foco na ilha do relogio, que nao e da pagina).
 // Le o estado de producao; nao muda nada.
 void detail_shot_foco(char *dst, size_t n);
 #endif

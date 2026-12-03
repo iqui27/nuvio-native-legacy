@@ -60,6 +60,8 @@ for e in entradas:
     # vale o rotulo antes do parentese, e "nenhum"/"sem foco" = nada focado.
     esp = re.sub(r"\s*[\(«].*$", "", e["expectedFocus"]).strip()
     if esp.lower().startswith(("nenhum", "sem foco")): esp = ""
+    # Identificadores do observador para o que nao tem rotulo na pagina.
+    foco = {"#ilha-relogio": "ilha do relógio"}.get(foco, foco)
     focoOk = (foco == esp) if not esp else foco.startswith(esp)
     ok = loc == e["locale"] and (w, h) == (1920, 1080) and focoOk
     print("  %s %-28s %-6s %dx%d foco=%-22r esperado=%-20r %s" % ("ok:" if ok else "FALHA:", st, e["specId"], w, h,

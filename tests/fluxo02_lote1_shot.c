@@ -267,7 +267,7 @@ static void heroEstados(void) {
   (void)detail_pediu_menu();
   // YIcTw: Cima no hero foca a ilha do relogio.
   tecla(SDLK_UP);
-  confFoco("ilha do rel\xc3\xb3gio", "Cima foca a ilha do relogio");
+  confFoco("#ilha-relogio", "Cima foca a ilha do relogio");
   salvar("hero-cima-ilha-ready", 0);
   tecla(SDLK_DOWN);
   confFoco("Continue S2:E2", "Baixo na ilha volta ao primario");
