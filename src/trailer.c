@@ -51,6 +51,16 @@ static Uint32 osdAte;     // the full-screen frame shows until here (0 = hidden)
 // keeps answering the OLD position until SetPlayPositionAsync lands, so two
 // quick presses must stack on the pending target, not both on the stale pos.
 static double buscaAlvo = -1.0;
+// O alvo pendente SO enquanto ha busca no ar: sem voo, a busca que o deixou ja
+// foi confirmada e ele morre aqui (senao um voo que nao e nosso — a reabertura
+// do .tpk — herdaria um alvo velho). -1 = nenhum.
+static double buscaPendente(void) {
+#ifdef NV_TPK
+  if (buscaAlvo >= 0.0 && video_busca_em_voo()) return buscaAlvo;
+#endif
+  buscaAlvo = -1.0;
+  return -1.0;
+}
 // O QUE ESTA TOCANDO DE FATO (a moldura ZnzeM): a fonte efetiva (TRF_*, -1 =
 // nao se sabe), o nome que ELA da ao video e o cartao k quando a fonte e o
 // proprio video do cartao. Publicado onde o video abre: no caminho direto por
@@ -828,7 +838,7 @@ int trailer_evento(const SDL_Event *e) {
     { const double dur = video_duracao();
       double pos = video_pos();
 #ifdef NV_TPK
-      if (buscaAlvo >= 0.0 && video_busca_em_voo()) pos = buscaAlvo;
+      if (buscaPendente() >= 0.0) pos = buscaAlvo;
 #endif
       if (!e->key.repeat && isfinite(dur) && dur > 0.0 && isfinite(pos)) {
         const double alvo = det_trailer_busca(pos, dur, k == SDLK_RIGHT ? 1 : -1, TRAILER_SALTO_SEG);
@@ -855,6 +865,7 @@ int trailer_evento(const SDL_Event *e) {
 }
 
 void trailer_atualizar(Uint32 agora) {
+  (void)buscaPendente();   // o voo terminou: o alvo dele morre
   (void)agora;
 #ifdef __EMSCRIPTEN__
   // TRANSICAO DO ESTADO como o C a ve (-1 criado, 1 tocando, 3 buffering,
@@ -949,11 +960,8 @@ int trailer_medidor_esconde(void) {
 }
 // A posicao que a moldura mostra: o alvo da busca ainda no ar, senao o host.
 double trailer_posicao(void) {
-#ifdef NV_TPK
-  if (buscaAlvo >= 0.0 && video_busca_em_voo()) return buscaAlvo;
-#endif
-  buscaAlvo = -1.0;
-  return video_pos();
+  double p = buscaPendente();
+  return p >= 0.0 ? p : video_pos();
 }
 int trailer_osd_visivel(void) {
   if (osdAte && (Sint32)(SDL_GetTicks() - osdAte) >= 0) osdAte = 0;
