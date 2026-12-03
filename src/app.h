@@ -76,6 +76,8 @@ int app_teste_consumir_folha(int *temporada, int *episodio);
 void app_shot_rotear_detalhe(void);
 // Pre-condicao de sessao (logado, perfil escolhido, Home pronta) para a ilha do relogio.
 void app_shot_sessao_pronta(void);
+// A intencao "do inicio" da sessao aberta (titulo e episodio); 0 sem intencao.
+int  app_shot_inicio_sessao(char *imdb, size_t n, int *t, int *e);
 int  app_shot_folha_ep(int *t, int *e);
 int  app_shot_conf_pendente(char *imdb, size_t n, int *t, int *e, int *doInicio);
 #endif

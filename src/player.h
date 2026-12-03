@@ -29,6 +29,12 @@ void player_definir_episodio(int temporada, int episodio);
 int player_reassistindo(void);
 void player_rewatch(int sim); // 0: retomada normal mesmo com reprise ativa
 void player_do_inicio(void);
+#ifdef NV_SHOT_HOOKS
+// Capturas: o ponto antigo guardado pelo Start over (sessao normal) e o guarda.
+int player_shot_recomeco(double *pos, double *dur);
+int player_shot_recomeco_segura(double pos, double dur);
+void player_shot_tocou(const char *url, double pos, double dur);
+#endif
 // O parcial da reassistida gravado na saida: `doInicio` (sessao do Start over)
 // guarda o parcial anterior do mesmo episodio ate `pct` passar dele.
 void player_rewatch_parcial_saida(const char *imdb, int t, int e, int pct, int doInicio);
