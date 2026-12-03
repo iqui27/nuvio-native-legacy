@@ -8,6 +8,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <strings.h>
+#include "mkv_dts.h"
 
 // DTS em qualquer grafia/normalizacao que os probes devolvem: CodecID MKV
 // canonico (A_DTS*), rotulo generico da TV/engine (dts, DTS-HD MA) ou MIME.
@@ -81,23 +82,53 @@ static inline const char *nv_dvaudio_familia(const char *codec,
   return f;
 }
 
+static inline const char *nv_dvaudio_subtipo(const char *codec, int dtsKind,
+                                             const char *(*familia)(const char *)) {
+  if (nv_dvaudio_dts_codec(codec) && dtsKind == NV_DTS_KIND_MA) return "DTS-HD MA";
+  if (nv_dvaudio_dts_codec(codec) && dtsKind == NV_DTS_KIND_HD) return "DTS-HD";
+  return familia(codec ? codec : "");
+}
+
+static inline int nv_dvaudio_dts_incerto(const char *codec, int dtsKind,
+                                         const char *(*familia)(const char *)) {
+  const char *f = familia(codec ? codec : "");
+  return !strcmp(f, "DTS") && dtsKind != NV_DTS_KIND_CORE &&
+         dtsKind != NV_DTS_KIND_HD && dtsKind != NV_DTS_KIND_MA;
+}
+
 static inline int nv_dvaudio_localizar(int nTv, int nMkv, int atualTv, const char *tvIdioma,
                                        const char *tvCodec, int tvCanais,
                                        const char (*codec)[16], const char (*idioma)[8],
-                                       const int *canais,
+                                       const int *canais, const int *dtsKind,
                                        int (*casa)(const char *, const char *),
                                        const char *(*familia)(const char *)) {
   int i, achou = -1, n = 0;
+  const char *ftOriginal = familia(tvCodec ? tvCodec : "");
   const char *ft = nv_dvaudio_familia(tvCodec, familia);
-#define NV_DVAUDIO_CASA(i) \
+#define NV_DVAUDIO_IDIOMA_CANAIS(i) \
   ((!tvIdioma || !tvIdioma[0] || !strcmp(tvIdioma, "und") || !idioma[i][0] || !strcmp(idioma[i], "und") || casa(idioma[i], tvIdioma)) && \
-   (!ft[0] || !nv_dvaudio_familia(codec[i], familia)[0] || !strcmp(ft, nv_dvaudio_familia(codec[i], familia))) && \
    (tvCanais <= 0 || !canais || canais[i] <= 0 || canais[i] == tvCanais))
   if (atualTv < 0) return -1;
   if (nTv <= 0) return atualTv < nMkv ? atualTv : -1;
+  if (nv_dvaudio_dts_codec(ftOriginal) && strcmp(ftOriginal, "DTS")) {
+    /* Rotulo explicito (DTS-HD MA/DTS-HD/DTS:X): ele identifica o subtipo e
+     * nao pode ser diluido na familia DTS. Uma variante DTS de subtipo ainda
+     * desconhecido continua possivel; sem exclusao dela, falha fechado. */
+    int incerto = 0;
+    for (i = 0; i < nMkv; i++) if (NV_DVAUDIO_IDIOMA_CANAIS(i)) {
+      int kind = dtsKind ? dtsKind[i] : 0;
+      if (!strcmp(ftOriginal, nv_dvaudio_subtipo(codec[i], kind, familia))) { achou = i; n++; }
+      else if (nv_dvaudio_dts_incerto(codec[i], kind, familia)) incerto++;
+    }
+    return n == 1 && !incerto ? achou : -1;
+  }
+#define NV_DVAUDIO_CASA(i) \
+  (NV_DVAUDIO_IDIOMA_CANAIS(i) && \
+   (!ft[0] || !nv_dvaudio_familia(codec[i], familia)[0] || !strcmp(ft, nv_dvaudio_familia(codec[i], familia))))
   if (nTv == nMkv && atualTv < nMkv && NV_DVAUDIO_CASA(atualTv)) return atualTv;
   for (i = 0; i < nMkv; i++) if (NV_DVAUDIO_CASA(i)) { achou = i; n++; }
 #undef NV_DVAUDIO_CASA
+#undef NV_DVAUDIO_IDIOMA_CANAIS
   return n == 1 ? achou : -1;
 }
 

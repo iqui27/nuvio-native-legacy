@@ -22,6 +22,7 @@
 #include <SDL2/SDL.h>
 #include "marco.h"
 #include "mkv.h"
+#include "mkv_dts.h"
 #include "capmkv.h"
 #include "mkvass.h"
 #include "faixasmkv.h"
@@ -551,6 +552,7 @@ typedef struct LSMessage LSMessage;
 typedef int (*Filtro)(LSHandle *, LSMessage *, void *);
 
 static int  dvAudioDtsKind[16];      // mkv_dts.h NV_DTS_KIND_* de cada faixa DO MKV (0 = comum/desconhecido)
+static int  dvAudioDtsKindExato[16];  // subtipo so por CodecID/quadros; nunca pelo nome da faixa
 // P8.1 kept off our path only because the probe saw no frame with RPU.
 static int dvRpuIncerto;
 
@@ -2672,6 +2674,7 @@ static void *lerMkv(void *arg) {
         snprintf(dvAudioNome[na], sizeof dvAudioNome[0], "%s", fx[j].nome);
         dvAudioCanais[na] = fx[j].canais;
         dvAudioDtsKind[na] = nv_audio_mkv_dts(fx[j].codec) ? mkv_dts_kind(fx[j].numero) : 0;
+        dvAudioDtsKindExato[na] = nv_audio_mkv_dts(fx[j].codec) ? mkv_dts_kind_estrito(fx[j].numero) : 0;
         snprintf(dvAudioCodec[na++], sizeof dvAudioCodec[0], "%s", fx[j].codec);
       }
     }
@@ -4070,7 +4073,8 @@ static int dvPronto(void) {
   const VideoFaixa *tv = audioAtual >= 0 && audioAtual < nAudio ? &faixaAudio[audioAtual] : NULL;
   int m = nv_dvaudio_localizar(nAudio, dvAudios, audioAtual, tv ? tv->idioma : "", tv ? tv->codec : "",
                                tv ? tv->canais : 0, (const char (*)[16])dvAudioCodec,
-                               (const char (*)[8])dvAudioIdioma, dvAudioCanais, ling_casa, audioinfo_codec);
+                               (const char (*)[8])dvAudioIdioma, dvAudioCanais, dvAudioDtsKindExato,
+                               ling_casa, audioinfo_codec);
   if (m < 0 && audioAtual >= 0 && dvAudios > 0) {
     // Sem par seguro: nao troca. O motor confere idioma e codec por conta
     // propria (dts_playback.c) e, sem faixa que alimente, volta ao HDR10.
@@ -4120,7 +4124,7 @@ static int dvPronto(void) {
       dvNao = VIDEO_DV_NAO_AUDIO;
       dvHabilitado = 0; dvVoltarEntrada(); return 0;
     }
-    if (nAudio != dvAudios) dvAudioMkvOrd = m;
+    if (nAudio != dvAudios || m != audioAtual) dvAudioMkvOrd = m;
   }
   return 1;
 }
@@ -4149,6 +4153,14 @@ static void dvCaminhoNaoAbriu(void) {
   dvRecuoAviso = 2; dvNao = VIDEO_DV_NAO_FALHOU;
   dtsModoDv = 0; dvHabilitado = 0;
 }
+static const char *dvAudioCodecExato(int ord) {
+  if (ord >= 0 && ord < 16) {
+    if (dvAudioDtsKindExato[ord] == NV_DTS_KIND_MA) return "dts-hd ma";
+    if (dvAudioDtsKindExato[ord] == NV_DTS_KIND_HD) return "dts-hd";
+  }
+  return ord >= 0 && ord < 16 ? dvAudioCodec[ord] : "";
+}
+
 static int iniciarDts(int stream) {
   const VideoFaixa *chosen = video_audio(audioAtual);
   /* DTS Off refuses this file's own DTS/TrueHD. An explicitly marked donor
@@ -4199,9 +4211,9 @@ static int iniciarDts(int stream) {
   if (dtsModoDv && dvAudioMkvOrd >= 0 && dvAudioMkvOrd < dvAudios) {
     memset(&selected, 0, sizeof selected);
     snprintf(selected.language, sizeof selected.language, "%s", dvAudioIdioma[dvAudioMkvOrd]);
-    const char *mc = dvAudioCodec[dvAudioMkvOrd];
-    snprintf(selected.codec, sizeof selected.codec, "%s", !strcmp(mc, "A_EAC3") ? "eac3"
-             : nv_dts_truehd_codec(mc) ? "truehd" : nv_dvaudio_dts_codec(mc) ? "dts" : "ac3");
+    /* Preserve exact subtype evidence here: the engine normally collapses
+     * every DTS variant to "dts". */
+    snprintf(selected.codec, sizeof selected.codec, "%s", dvAudioCodecExato(dvAudioMkvOrd));
     ordinal = dvAudioMkvOrd; count = dvAudios; trocada = 1;
   }
   dtsLegAntes = legAtual; dtsLegCount = nLeg;

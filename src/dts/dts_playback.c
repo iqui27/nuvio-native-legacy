@@ -10,7 +10,9 @@
 #endif
 #include "../js.h"
 #include "../linguas.h"
+#include "../audioinfo.h"
 #include "../mediaurl.h"
+#include <ctype.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -214,8 +216,69 @@ static void rest(DtsPlayback *p) {
 static int codecFeeds(const DtsPlayback *p, const char *codec) {
   return nv_dts_audio_feeds(codec, p->dv, p->truehd, p->dts_off);
 }
+/* The engine usually collapses every DTS variant to "dts". A generic engine
+ * label cannot disprove the exact MKV codec carried in selected.codec, but a
+ * different explicit subtype in codec/title does contradict it. Generic "dts"
+ * stays non-discriminating: multiple possible DTS variants remain ambiguous. */
+static int titleHasWord(const char *title, const char *key) {
+  if (!title) return 0;
+  for (const char *p = title; p[0]; p++) {
+    int j = 0;
+    while (key[j] && tolower((unsigned char)p[j]) == key[j]) j++;
+    if (!key[j] && (p == title || !isalnum((unsigned char)p[-1])) &&
+        (!p[j] || !isalnum((unsigned char)p[j]))) return 1;
+  }
+  return 0;
+}
+static int titleSaysDtsCore(const char *title) {
+  return titleHasWord(title, "core");
+}
+static int titleHasAdjacentWords(const char *title, const char *first, const char *second) {
+  size_t nf = strlen(first), ns = strlen(second);
+  if (!title) return 0;
+  for (const char *p = title; p[0]; p++) {
+    size_t j = 0;
+    const char *q;
+    if (p != title && isalnum((unsigned char)p[-1])) continue;
+    while (j < nf && tolower((unsigned char)p[j]) == first[j]) j++;
+    if (j != nf || isalnum((unsigned char)p[j])) continue;
+    q = p + nf;
+    while (*q && !isalnum((unsigned char)*q)) q++;
+    for (j = 0; j < ns && tolower((unsigned char)q[j]) == second[j]; j++);
+    if (j == ns && !isalnum((unsigned char)q[j])) return 1;
+  }
+  return 0;
+}
+static int titleSaysDtsHra(const char *title) {
+  return titleHasWord(title, "hra") ||
+         titleHasAdjacentWords(title, "high", "resolution");
+}
+static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t) {
+  if (!selected->codec[0]) return 1;
+  const char *sf = audioinfo_codec(selected->codec);
+  const char *cf = audioinfo_codec(t->codec);
+  if (!sf[0] || !cf[0]) return 1;
+  if (!strcmp(sf, cf)) return 1;
+  int sDts = !strncmp(sf, "DTS", 3), cDts = !strncmp(cf, "DTS", 3);
+  if (!sDts || !cDts) return 0;
+  if (!strcasecmp(selected->codec, "A_DTS")) return 0;   /* plain DTS exact, not a DTS-HD row */
+  if (strcmp(sf, "DTS") && !strcmp(cf, "DTS")) {
+    const char *tf = audioinfo_codec(t->title);
+    if (!strncmp(tf, "DTS", 3) && strcmp(tf, "DTS")) {
+      if (!strcmp(tf, sf)) return 1;
+      /* DTS-HD MA is precise enough to contradict plain DTS-HD; the reverse is
+       * under-specified ("DTS-HD 5.1" often omits MA), so it must not veto. */
+      if (!strcmp(tf, "DTS-HD MA") && !strcmp(sf, "DTS-HD")) return 0;
+      if (titleSaysDtsHra(t->title)) return !strcmp(sf, "DTS-HD");
+    } else if (titleSaysDtsCore(t->title)) return 0;
+    return 1;   /* absent, generic or under-specified titles do not discriminate */
+  }
+  if (!strcmp(sf, "DTS") && strcmp(cf, "DTS")) return 1;
+  return 0;
+}
 static int trackMatches(DtsPlayback *p, const DtsTrack *t) {
   return t->kind == DTS_AUDIO && codecFeeds(p, t->codec) &&
+      selectedCodecMatches(&p->selected, t) &&
       (!p->selected.language[0] || ling_casa(t->language, p->selected.language)) &&
       (!p->selected.channels || t->channels == p->selected.channels);
 }
