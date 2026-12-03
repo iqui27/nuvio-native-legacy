@@ -34,6 +34,8 @@
 #include "idioma.h"
 #include <SDL2/SDL.h>
 #include "rewatch.h"
+#include "catalogo.h"
+#include "detail.h"
 #include "episodios.h"
 #include "vistoep.h"
 #include "player.h"
@@ -402,11 +404,56 @@ static void markEstrutura(void) {
     CONF(limpo, "gravarLote nao le slot (sem cat_item/vmIdx): so o id/tipo/T/E recebidos");
     limpo = c && d;
     if (limpo) { char k = *d; *d = 0; limpo = !strstr(c, "cat_item(") && strstr(c, "gravarLote(id, tp,"); *d = k; }
-    CONF(limpo, "episodios_marcar_episodio_id: copia o id/tipo do gesto e grava por eles"); }
+    CONF(limpo, "episodios_marcar_episodio_id: copia o id/tipo do gesto e grava por eles");
+    { char *f = strstr(s, "static int aplicarVisto("), *g = f ? strstr(f, "\n}\n") : NULL;
+      limpo = f && g;
+      if (limpo) { char k = *g; *g = 0; limpo = strstr(f, "montarLoteDe(vmIdx, vmId,") && !strstr(f, "cat_item(") &&
+                                                !strstr(f, "cat_copiar_item("); *g = k; }
+      CONF(limpo, "aplicarVisto: titulo e faixa do MESMO instantaneo (montarLoteDe), sem validar slot a parte"); } }
   free(s);
   // Dinamico: um titulo que NAO esta no catalogo (nenhum slot) e marcado pelo id.
   CONF(episodios_marcar_episodio_id("tt9900005", "series", 1, 3, 1) == 1 && vistoep_estado("tt9900005", 1, 3) == 1,
        "Mark pelo id sem slot nenhum no catalogo: grava no titulo pedido");
+}
+
+// O INSTANTANEO DO LOTE (menu de episodios): titulo e faixa copiados juntos,
+// conferidos pelo id. O slot com outro titulo nao devolve nada.
+static void loteInstantaneo(void) {
+  CatItem v[2], copia;
+  CatEp eps[3];
+  short te[8][2];
+  int n = -1, i;
+  printf("instantaneo do lote de episodios\n");
+  memset(v, 0, sizeof v);
+  snprintf(v[0].imdb, sizeof v[0].imdb, "tt9900010"); snprintf(v[0].tipo, sizeof v[0].tipo, "series");
+  snprintf(v[1].imdb, sizeof v[1].imdb, "tt9900011"); snprintf(v[1].tipo, sizeof v[1].tipo, "series");
+  cat_definir_tudo(v, 2, NULL, 0);
+  memset(eps, 0, sizeof eps);
+  for (i = 0; i < 3; i++) { eps[i].temporada = 1; eps[i].episodio = i + 1; }
+  cat_definir_episodios(0, eps, 3);
+  CONF(cat_titulo_episodios_copiar(0, "tt9900010", &copia, te, 8, &n) && !strcmp(copia.imdb, "tt9900010") &&
+       n == 3 && te[2][0] == 1 && te[2][1] == 3, "o titulo e os 3 T/E dele saem juntos");
+  // Republicado: o slot 0 agora e OUTRO titulo (sem faixa).
+  { CatItem t = v[0]; v[0] = v[1]; v[1] = t; }
+  cat_definir_tudo(v, 2, NULL, 0);
+  n = -1;
+  CONF(!cat_titulo_episodios_copiar(0, "tt9900010", &copia, te, 8, &n) && n == 0,
+       "o slot com outro titulo nao devolve nada (nem os episodios dele)");
+  cat_definir_tudo(NULL, 0, NULL, 0);
+}
+// O CONSUMIDOR DO MARK DE FILME (app.c, a cada quadro) com a ficha FECHADA:
+// sem pedido, nada; nem com pedido velho a ficha fechada revalida/reinsere.
+static void markFichaFechada(void) {
+  CatItem v[1];
+  char id[64], tp[8];
+  printf("Mark de filme com a ficha fechada\n");
+  memset(v, 0, sizeof v);
+  snprintf(v[0].imdb, sizeof v[0].imdb, "tt9900020"); snprintf(v[0].tipo, sizeof v[0].tipo, "movie");
+  cat_definir_tudo(v, 1, NULL, 0);
+  CONF(!detail_aberto() && !detail_pediu_assistido_alvo(id, sizeof id, tp, sizeof tp),
+       "ficha fechada, sem pedido: nada (e nada reinserido)");
+  CONF(cat_n() == 1 && !strcmp(cat_item(0)->imdb, "tt9900020"), "o catalogo continua o mesmo");
+  cat_definir_tudo(NULL, 0, NULL, 0);
 }
 
 int main(void) {
@@ -424,6 +471,8 @@ int main(void) {
   nativoRate();
   rewatchSaida();
   markEstrutura();
+  loteInstantaneo();
+  markFichaFechada();
   fonte();
   printf("fluxo02_lote1: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;

@@ -62,6 +62,9 @@
 #include "streams.h"
 #include "trava.h"
 #include "listas.h"
+#include "progresso.h"
+// A escolha manual de fonte pelo caminho real (app.c, ja usado por tests/fonte_troca.c).
+void app_shot_escolher_fonte(int fonte);
 #include "menu.h"
 #include "salvospainel.h"
 #include "rewatch.h"
@@ -997,6 +1000,98 @@ static void modaisPerdaDeFoco(void) {
   tecla(SDLK_ESCAPE);
   maisPousou();
 }
+// C6: Start over + ESCOLHA MANUAL DE FONTE (o caminho real da folha) mantem a
+// intencao; o ponto antigo da sessao normal fica guardado ate ser ultrapassado
+// (o mesmo guarda que todos os pontos de persistencia do player usam).
+// O ponto do arquivo de progresso de S2:E2 de MobLand (a chave do player).
+static double pontoS2E2(void) {
+  ProgRegistro r;
+  char chave[48];
+  prog_chave(chave, sizeof chave, ID_COM_LOGO, 2, 2);
+  return prog_por_chave(chave, &r) ? r.posSeg : -1.0;
+}
+// Uma sessao pela pagina de MobLand: More > Play from the beginning >
+// Start over (via 0) ou Resume (via 1), pelo roteador real. A pagina e o
+// catalogo sao refeitos antes (o Continuar assistindo republica o catalogo).
+static int sessaoPelaConfirmacao(int via, const char *o) {
+  char m[200];
+  catalogo(SINOPSE_CURTA); quadros(4);
+  abrir(0);
+  snprintf(m, sizeof m, "%s: foco no More", o);
+  CONF(irPara("More options"), m);
+  tecla(SDLK_RETURN); quadros(40);
+  snprintf(m, sizeof m, "%s: More > Play from the beginning", o);
+  CONF(maisAte(DMAIS_INICIO), m);
+  tecla(SDLK_RETURN); quadros(6);
+  if (via == 1) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN);
+  quadros(1);
+  app_shot_rotear_detalhe();
+  return player_aberto();
+}
+// A saida REAL do player depois de tocar ate `pos` de 2640 s.
+static void sairEm(double pos) {
+  VideoSimulacao v;
+  memset(&v, 0, sizeof v); v.pronto = 1; v.aceita = 1; v.tocando = 1; v.pos = pos; v.duracao = 2640.0;
+  video_simular(&v);
+  player_shot_tocou("https://nvteste.invalid/s2e2-2.mkv", pos, 2640.0);
+  player_encerrar(); quadros(10);
+  video_simular(NULL);
+}
+// C6: Start over + ESCOLHA MANUAL DE FONTE (o caminho real da folha) mantem a
+// intencao; o ponto antigo da sessao normal fica guardado ate ser ultrapassado
+// (o mesmo guarda de todos os pontos de persistencia do player) e a saida real
+// confere o arquivo. Uma sessao normal (Resume) nao tem guarda.
+static void inicioFonteManual(void) {
+  Stream fontes[2];
+  char id[64], m[220];
+  int t = -1, e = -1;
+  double pos = 0, dur = 0;
+  memset(fontes, 0, sizeof fontes);
+  for (int i = 0; i < 2; i++) {
+    snprintf(fontes[i].rotulo, sizeof fontes[i].rotulo, "Fonte %d", i + 1);
+    snprintf(fontes[i].url, sizeof fontes[i].url, "https://nvteste.invalid/s2e2-%d.mkv", i + 1);
+  }
+  // 1. Start over + escolha manual + saida ANTES do ponto antigo (23%).
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 1320.0, 2640.0, 1);   // 50%, como o player gravaria
+  stream_definir_lista(fontes, 2);
+  CONF(sessaoPelaConfirmacao(0, "c6 fonte") && player_sem_retomada() &&
+       app_shot_inicio_sessao(id, sizeof id, &t, &e) && !strcmp(id, ID_COM_LOGO) && t == 2 && e == 2,
+       "c6 fonte: Start over abre do inicio e guarda a intencao (titulo, S2:E2)");
+  CONF(player_shot_recomeco(&pos, &dur) && pos == 1320.0 && dur == 2640.0,
+       "c6 fonte: o ponto antigo (50%) fica guardado pela sessao do inicio");
+  app_shot_escolher_fonte(1);   // a pessoa escolhe outra fonte na folha (manual)
+  quadros(2);
+  player_episodio_atual(&t, &e);
+  snprintf(m, sizeof m, "c6 fonte: depois da escolha manual o player segue do inicio (T%dE%d, sem retomada %d, %d%%)",
+           t, e, player_sem_retomada(), player_shot_retomada_pct());
+  CONF(player_aberto() && t == 2 && e == 2 && player_sem_retomada() && player_shot_retomada_pct() == 0, m);
+  CONF(player_shot_recomeco(&pos, &dur) && pos == 1320.0, "c6 fonte: o ponto antigo segue guardado na sessao nova");
+  sairEm(600.0);
+  snprintf(m, sizeof m, "c6 saida: saiu aos 23%% depois do Start over: o arquivo guarda %.0f s (o ponto antigo, 1320 s)",
+           pontoS2E2());
+  CONF(pontoS2E2() == 1320.0, m);
+  // 2. Start over + saida DEPOIS do ponto antigo (61%): vale a posicao real.
+  CONF(sessaoPelaConfirmacao(0, "c6 saida") && player_sem_retomada(), "c6 saida: Start over de novo");
+  sairEm(1600.0);
+  snprintf(m, sizeof m, "c6 saida: saiu aos 61%%: o arquivo passa a %.0f s (a posicao real)", pontoS2E2());
+  CONF(pontoS2E2() >= 1599.0 && pontoS2E2() <= 1601.0, m);
+  // 3. Sessao NORMAL (Resume): sem guarda; a escolha manual segue retomando e a
+  //    saida antes do ponto salvo grava a posicao real.
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 1320.0, 2640.0, 1);
+  CONF(sessaoPelaConfirmacao(1, "c6 normal") && !player_sem_retomada() && !player_shot_recomeco(NULL, NULL) &&
+       !player_shot_recomeco_segura(600.0, 2640.0) && !app_shot_inicio_sessao(NULL, 0, NULL, NULL),
+       "c6 normal: Resume nao arma guarda nem intencao (sessao normal intacta)");
+  app_shot_escolher_fonte(1);
+  quadros(2);
+  CONF(player_aberto() && !player_sem_retomada() && player_shot_retomada_pct() > 0,
+       "c6 normal: a escolha manual numa sessao normal continua retomando (ponto salvo)");
+  sairEm(300.0);
+  snprintf(m, sizeof m, "c6 normal: saida real aos 11%% numa sessao normal grava %.0f s (inalterada)", pontoS2E2());
+  CONF(pontoS2E2() >= 299.0 && pontoS2E2() <= 301.0, m);
+  stream_definir_lista(NULL, 0);
+  catalogo(SINOPSE_CURTA); quadros(4);
+}
 static void revisaoC4(void) {
   okCanceladoCamadas();
   alvoDoGesto();
@@ -1004,6 +1099,7 @@ static void revisaoC4(void) {
   cliqueNaAbertura();
   inicioEspeciaisERewatch();
   modaisPerdaDeFoco();
+  inicioFonteManual();
 }
 
 static void trailerCheio(void) {
