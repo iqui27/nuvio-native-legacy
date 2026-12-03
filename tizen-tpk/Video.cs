@@ -1046,6 +1046,34 @@ namespace NuvioTpk
             catch (Exception e) { Log("pausar: " + e.Message); }
         }
 
+        // A seek that outlived PrazoBuscarMs still finishes inside the native
+        // player. Close its window when that completion arrives: live channels
+        // are not reopened by the core, so leaving `buscando` set forever would
+        // also keep the 6.0/6.5 clock protection suppressing every poll.
+        async void EncerrarBuscaExpirada(Player p, int minha, int ms, uint ger, Task busca)
+        {
+            bool ok = false;
+            try { await busca; ok = true; }
+            catch (Exception e) { Log("buscar depois do prazo: " + e.Message); }
+            bool atual = false;
+            lock (trocaTrava) {
+                if (minha == sessao && player == p) {
+                    atual = true;
+                    if (ok) { posMs = ms; posParadoMs = -1; }
+                    buscaEmVoo = false;
+                    Interlocked.Increment(ref posGer);
+                    NvVid.Evento(ok ? EV_BUSCOU : EV_BUSCA_FALHOU, ms, (int)ger);
+                }
+            }
+            if (!atual) return;
+#if NV_TPK40 || NV_API8 || NV_API9
+            if (protegeRelogio) Volatile.Write(ref pollFailures, 0);
+#endif
+            buscando = false;
+            if (buscaPend >= 0) { int alvo = buscaPend; uint gerP = buscaPendGer; buscaPend = -1; Buscar(alvo, gerP); }
+            else if (pausaPend >= 0) { bool pausa = pausaPend != 0; pausaPend = -1; Pausar(pausa); }
+        }
+
         // exata (#resume, so a volta do fundo): SetPlayPosition accurate. Uma
         // recusa ou falha do exato refaz o mesmo seek no modo rapido de sempre.
         async void Buscar(int ms, uint ger = 0, bool exata = false)
@@ -1077,9 +1105,10 @@ namespace NuvioTpk
                 }
                 _ = busca.ContinueWith(t => { var _e = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
                 if (await Task.WhenAny(busca, Task.Delay(PrazoBuscarMs)) != busca) {
-                    expirou = true; // Nao aceitar comandos neste player ate a troca.
+                    expirou = true; // Nao aceitar comandos neste player enquanto a busca nativa nao termina.
                     Log("buscar: prazo vencido");
                     Preso(minha, buscaPend >= 0 ? buscaPend : ms);
+                    EncerrarBuscaExpirada(p, minha, ms, ger, busca);
                     return;
                 }
                 try { await busca; }

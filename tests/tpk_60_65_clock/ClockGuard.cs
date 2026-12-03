@@ -14,7 +14,7 @@ class ClockGuard
 {
     static readonly Queue<Action> Queue = new Queue<Action>();
     static Video video;
-    static int failures, presos, alvoPreso, lentas;
+    static int failures, presos, alvoPreso, lentas, buscou, buscaFalhou;
 
     static void Check(bool ok, string what)
     {
@@ -60,6 +60,8 @@ class ClockGuard
         presos = 0;
         alvoPreso = -999;
         lentas = 0;
+        buscou = 0;
+        buscaFalhou = 0;
         video = new Video(() => new Display(), a => { lock (Queue) Queue.Enqueue(a); },
                           Path.GetTempPath(), 1920, 1080, tizenVersao);
         VideoField("PrazoPararMs")?.SetValue(video, 150);
@@ -186,6 +188,27 @@ class ClockGuard
         Pump();
         Check(presos == 0, "seek completion reset pollFailures (next single fail does not fire EV_PRESO)");
 
+        // If SetPlayPositionAsync outlives the timeout but finishes later, the
+        // seek window closes and the protected clock polls again (live channels
+        // are not reopened by the core, so this must not wait for a replacement).
+        VideoField("PrazoBuscarMs")?.SetValue(video, 30);
+        presos = 0; buscou = 0; buscaFalhou = 0;
+        p.SeekPending = new TaskCompletionSource<bool>();
+        Entry("fBuscar", 180000);
+        Wait(() => p.SeekCalls == 3, "timed-out seek entered");
+        Wait(() => presos == 1, "seek timeout reported EV_PRESO");
+        p.SeekPending.SetResult(true);
+        Wait(() => !(bool)VideoField("buscando").GetValue(video), "late seek completion closed the seek window");
+        Check(buscou == 1 && buscaFalhou == 0, "late successful seek emitted EV_BUSCOU");
+
+        p.ResetCounters();
+        int stopLate = 0;
+        video.IniciaRelogio(() => Volatile.Read(ref stopLate) != 0);
+        Thread.Sleep(180);
+        Volatile.Write(ref stopLate, 1);
+        Thread.Sleep(60);
+        Check(p.PositionCalls >= 1, "after late seek completion: protected clock polls again");
+
         CloseSession();
     }
 
@@ -247,6 +270,8 @@ class ClockGuard
         {
             if (t == 9) { alvoPreso = a; Interlocked.Increment(ref presos); }
             if (t == 10) Interlocked.Increment(ref lentas);
+            if (t == 11) Interlocked.Increment(ref buscou);
+            if (t == 12) Interlocked.Increment(ref buscaFalhou);
         };
         NvVid.LogNativo = _ => { };
         NvVid.Faixa = (a, b, c) => { };
