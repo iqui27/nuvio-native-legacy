@@ -71,32 +71,42 @@ int main(void) {
     char i[3][8] = {"en", "eng", ""};
     char r[3][48] = {"DTS-HD MA", "AC-3 5.1", ""};
     int ch[3] = {6, 6, 0};
-    assert(nv_dvaudio_localizar(1, 2, 0, "en", "dts", 6, c, i, ch, casa, familia) == 0);
+    assert(nv_dvaudio_localizar(1, 2, 0, "en", "dts", 6, c, i, ch, NULL, casa, familia) == 0);
     assert(nv_dvaudio_decidir(1, 2, 0, c, i, r, casa, 0) == 1);
     strcpy(c[0], "A_DTS");
-    assert(nv_dvaudio_localizar(1, 2, 0, "en", "dts", 6, c, i, ch, casa, familia) == 0);
+    assert(nv_dvaudio_localizar(1, 2, 0, "en", "dts", 6, c, i, ch, NULL, casa, familia) == 0);
     assert(nv_dvaudio_decidir(1, 2, 0, c, i, r, casa, 0) == 1);
     strcpy(c[0], "A_DTS/EXPRESS");
-    assert(nv_dvaudio_localizar(1, 2, 0, "en", "dts", 6, c, i, ch, casa, familia) == 0);
+    assert(nv_dvaudio_localizar(1, 2, 0, "en", "dts", 6, c, i, ch, NULL, casa, familia) == 0);
     // Equal-length list still uses the same DTS family check.
-    assert(nv_dvaudio_localizar(2, 2, 0, "en", "dts", 6, c, i, ch, casa, familia) == 0);
+    assert(nv_dvaudio_localizar(2, 2, 0, "en", "dts", 6, c, i, ch, NULL, casa, familia) == 0);
     // Without compatible AC-3 (none or different language): localizar hits 0, decidir refuses.
     strcpy(i[1], "por");
-    assert(nv_dvaudio_localizar(1, 2, 0, "en", "dts", 6, c, i, ch, casa, familia) == 0);
+    assert(nv_dvaudio_localizar(1, 2, 0, "en", "dts", 6, c, i, ch, NULL, casa, familia) == 0);
     assert(nv_dvaudio_decidir(1, 2, 0, c, i, r, casa, 0) == -1);
     // Ambiguous multiple DTS tracks of the same language: never guesses.
     strcpy(c[0], "A_DTS/LOSSLESS"); strcpy(c[1], "A_DTS"); strcpy(i[1], "eng");
     strcpy(c[2], "A_AC3"); strcpy(i[2], "eng"); ch[2] = 6;
-    assert(nv_dvaudio_localizar(1, 3, 0, "en", "dts", 6, c, i, ch, casa, familia) == -1);
+    assert(nv_dvaudio_localizar(1, 3, 0, "en", "dts", 6, c, i, ch, NULL, casa, familia) == -1);
     // An explicit subtype is different: it identifies only the matching row.
-    assert(nv_dvaudio_localizar(1, 3, 0, "en", "dts-hd ma", 6, c, i, ch, casa, familia) == 0);
-    assert(nv_dvaudio_localizar(1, 3, 0, "en", "dts-hd", 6, c, i, ch, casa, familia) == -1);
+    assert(nv_dvaudio_localizar(1, 3, 0, "en", "dts-hd ma", 6, c, i, ch, NULL, casa, familia) == 0);
+    assert(nv_dvaudio_localizar(1, 3, 0, "en", "dts-hd", 6, c, i, ch, NULL, casa, familia) == -1);
     // Even with equal-length lists, an explicit subtype may select outside the TV index.
     strcpy(c[0], "A_DTS"); strcpy(c[1], "A_DTS/LOSSLESS"); strcpy(i[0], "en"); strcpy(i[1], "en");
-    assert(nv_dvaudio_localizar(2, 2, 0, "en", "dts-hd ma", 6, c, i, ch, casa, familia) == 1);
+    assert(nv_dvaudio_localizar(2, 2, 0, "en", "dts-hd ma", 6, c, i, ch, NULL, casa, familia) == 1);
     // Two rows of the explicit subtype are still real ambiguity.
     strcpy(c[0], "A_DTS/LOSSLESS");
-    assert(nv_dvaudio_localizar(2, 2, 0, "en", "dts-hd ma", 6, c, i, ch, casa, familia) == -1);
+    assert(nv_dvaudio_localizar(2, 2, 0, "en", "dts-hd ma", 6, c, i, ch, NULL, casa, familia) == -1);
+  }
+  // DTS-HD is often stored as plain A_DTS: only frame/CodecID-probed kind may
+  // satisfy an explicit subtype. Unknown kind remains fail-closed.
+  { char c[3][16] = {"A_DTS", "A_DTS", "A_AC3"};
+    char i[3][8] = {"en", "en", "en"};
+    int ch[3] = {6, 6, 6};
+    int kd[3] = {NV_DTS_KIND_CORE, NV_DTS_KIND_MA, 0};
+    assert(nv_dvaudio_localizar(1, 3, 0, "en", "dts-hd ma", 6, c, i, ch, kd, casa, familia) == 1);
+    kd[1] = NV_DTS_KIND_UNKNOWN;
+    assert(nv_dvaudio_localizar(1, 3, 0, "en", "dts-hd ma", 6, c, i, ch, kd, casa, familia) == -1);
   }
   { NvDvAudioTrack tv = {"dts", "en", 6};
     NvDvAudioTrack mkv = {"A_DTS/LOSSLESS", "en", 6};

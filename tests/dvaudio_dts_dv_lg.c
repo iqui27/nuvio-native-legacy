@@ -364,7 +364,7 @@ static int fake_call(LSHandle *h, const char *uri, const char *payload, Filtro c
 }
 static const char *fake_payload(LSMessage *m) { return (const char *)m; }
 
-typedef struct { const char *codec, *idioma, *nome; const char *eng_codec; int ch; } FixTrack;
+typedef struct { const char *codec, *idioma, *nome; const char *eng_codec; int ch; int dts_kind; } FixTrack;
 
 static void setup_fixture(int edid, int orig, int ac3_out,
                           const FixTrack *mkv, int nm,
@@ -419,6 +419,7 @@ static void setup_fixture(int edid, int orig, int ac3_out,
     snprintf(dvAudioIdioma[i], sizeof dvAudioIdioma[0], "%s", mkv[i].idioma);
     snprintf(dvAudioNome[i], sizeof dvAudioNome[0], "%s", mkv[i].nome);
     dvAudioCanais[i] = mkv[i].ch;
+    dvAudioDtsKind[i] = dvAudioDtsKindExato[i] = mkv[i].dts_kind;
   }
   dvAudios = nm;
 
@@ -853,6 +854,25 @@ int main(void) {
     assert(dtsSessao == NULL && dvHabilitado == 0 && dvNao == VIDEO_DV_NAO_AUDIO);
     assert(dvAudioMkvOrd == -1 && eng_opens == 0);
     puts("dvaudio_dts_dv_lg: case 12 (generic DTS control does not guess AC-3) ok");
+  }
+
+  /* 13. DTS-HD MA is often stored as plain A_DTS. When the frame probe proves
+   * the subtype, the explicit TV label still identifies that row; in Converter
+   * the compatible AC-3 preserves DV. Without the probe this remains closed. */
+  {
+    const FixTrack mkv_frame_probed_ma[] = {
+      {"A_DTS", "en", "DTS core", "dts", 6, NV_DTS_KIND_CORE},
+      {"A_DTS", "en", "English 5.1", "dts", 6, NV_DTS_KIND_MA},
+      {"A_AC3", "en", "DD 5.1", "ac3", 6},
+    };
+    const FixTrack tv_dtshd[] = {{"dts-hd ma", "en", "DTS-HD MA", "dts-hd ma", 6}};
+    setup_fixture(1, 0, 1, mkv_frame_probed_ma, 3, tv_dtshd, 1, 0);
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL && dvAudioMkvOrd == 2);
+    pump_until_ready(12);
+    assert(eng_last_stream == 12 && eng_audio_swaps == 1);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 13 (frame-probed DTS-HD MA stored as A_DTS keeps DV through AC-3) ok");
   }
 
   puts("dvaudio_dts_dv_lg ok");

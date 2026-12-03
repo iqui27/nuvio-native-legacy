@@ -8,6 +8,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <strings.h>
+#include "mkv_dts.h"
 
 // DTS em qualquer grafia/normalizacao que os probes devolvem: CodecID MKV
 // canonico (A_DTS*), rotulo generico da TV/engine (dts, DTS-HD MA) ou MIME.
@@ -81,10 +82,17 @@ static inline const char *nv_dvaudio_familia(const char *codec,
   return f;
 }
 
+static inline const char *nv_dvaudio_subtipo(const char *codec, int dtsKind,
+                                             const char *(*familia)(const char *)) {
+  if (nv_dvaudio_dts_codec(codec) && dtsKind == NV_DTS_KIND_MA) return "DTS-HD MA";
+  if (nv_dvaudio_dts_codec(codec) && dtsKind == NV_DTS_KIND_HD) return "DTS-HD";
+  return familia(codec ? codec : "");
+}
+
 static inline int nv_dvaudio_localizar(int nTv, int nMkv, int atualTv, const char *tvIdioma,
                                        const char *tvCodec, int tvCanais,
                                        const char (*codec)[16], const char (*idioma)[8],
-                                       const int *canais,
+                                       const int *canais, const int *dtsKind,
                                        int (*casa)(const char *, const char *),
                                        const char *(*familia)(const char *)) {
   int i, achou = -1, n = 0;
@@ -99,7 +107,8 @@ static inline int nv_dvaudio_localizar(int nTv, int nMkv, int atualTv, const cha
     /* Rotulo explicito (DTS-HD MA/DTS-HD/DTS:X): ele identifica o subtipo e
      * nao pode ser diluido na familia DTS. Sem subtipo unico, falha fechado. */
     for (i = 0; i < nMkv; i++)
-      if (NV_DVAUDIO_IDIOMA_CANAIS(i) && !strcmp(ftOriginal, familia(codec[i]))) { achou = i; n++; }
+      if (NV_DVAUDIO_IDIOMA_CANAIS(i) &&
+          !strcmp(ftOriginal, nv_dvaudio_subtipo(codec[i], dtsKind ? dtsKind[i] : 0, familia))) { achou = i; n++; }
     return n == 1 ? achou : -1;
   }
 #define NV_DVAUDIO_CASA(i) \
