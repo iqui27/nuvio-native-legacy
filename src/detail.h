@@ -103,6 +103,8 @@ void detail_acao_barra(int acao);
 void detail_shot_foco(char *dst, size_t n);
 // O instantaneo do More (id + tipo da obra e o T/E apresentado); 0 sem ele.
 int  detail_shot_mais_snap(char *id, size_t n, char *tipo, size_t nt, int *t, int *e);
+// A etiqueta que o circular de assistido do hero mostra AGORA (ja traduzida).
+void detail_shot_etiqueta_assistido(char *dst, size_t n);
 #endif
 int  detail_fonte_servidor(void); // consumes requested provider; -1 ordinary Sources
 int  detail_pediu_fontes_ep(int *temporada, int *episodio);

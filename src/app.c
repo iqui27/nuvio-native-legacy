@@ -6932,7 +6932,15 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
     if (manual) {
       if (partes_sessao_lista() || parteFase != PF_NADA) {
         char alvoP[64];
-        if (player_aberto()) { alvoPlayer(alvoP, sizeof alvoP); partes_ponto_esquecer(alvoP, sessao_usuario(), perfis_ativo()); }
+        // START OVER CONFIRMADO ainda antes do ponto antigo (o guarda vale): o
+        // ponto do arquivo FICA — o mesmo contrato do checkpoint, da troca de
+        // parte e da saida; sair cedo, o Retomar reabre o arquivo de antes. Passou
+        // do ponto antigo, o guarda cai e a troca o esquece como sempre (e a saida
+        // da outra fonte o solta: arquivoAntigoSoltar).
+        if (player_aberto() && !player_recomeco_ativo()) {
+          alvoPlayer(alvoP, sizeof alvoP);
+          partes_ponto_esquecer(alvoP, sessao_usuario(), perfis_ativo());
+        }
         partes_sessao_parar("another source picked"); parteZerar();
       }
       novaGeracaoFonte(); limparFontePendente(); preparoEspera = 0;

@@ -3889,9 +3889,13 @@ static void heroSpecAgir(int acao, const HeroAlvo *alvoGesto) {
     // inteiro continua na linha "Mark as watched" do More. Filme: o titulo e o
     // alvo (o pedido leva o id do gesto; o roteador confere). Serie sem
     // episodio valido: nada (o historico do titulo e da linha do More).
+    // REASSISTIDA ativa: o circular REGISTRA a revista do episodio (sempre
+    // "marcar"; gravarLote leva ao rewatch_registrar), como a linha "Mark as
+    // rewatched" do menu de episodios — nunca o Unmark do historico original.
     if (!a->tem) return;
     if (serie && a->temEp)
-      episodios_marcar_episodio_id(a->imdb, a->tipo, a->t, a->e, vistoep_estado(a->imdb, a->t, a->e) != 1);
+      episodios_marcar_episodio_id(a->imdb, a->tipo, a->t, a->e,
+                                   rewatch_ativa(a->imdb) || vistoep_estado(a->imdb, a->t, a->e) != 1);
     else if (!serie && ci && !strcmp(ci->imdb, a->imdb) && !strcmp(ci->tipo, a->tipo))
       pedirAssistido(a->imdb, a->tipo, !cat_visto(ci));
   }
@@ -6492,6 +6496,21 @@ static void heroFone(float a, float desloc) {
     gfx_escala_sair(eh); }
 }
 
+// A ETIQUETA DO CIRCULAR DE ASSISTIDO (o que heroSpecAgir faz no OK): na
+// reassistida, "Mark as rewatched" (registra a revista, como o menu de
+// episodios); fora dela, Unmark do episodio visto ou Mark do episodio.
+static void heroSpecEtiquetaAssistido(char *dst, size_t n) {
+  const CatItem *ci = cat_item(idx);
+  int t = 0, e = 0;
+  if (heroSpecEpisodio(&t, &e)) {
+    if (ci && rewatch_ativa(ci->imdb)) snprintf(dst, n, "%s", i18n("Marcar como revisto"));
+    else if (ci && vistoep_estado(ci->imdb, t, e) == 1) snprintf(dst, n, "%s", i18n("Desmarcar este episódio"));
+    else snprintf(dst, n, i18n("Marcar T%d:E%d como assistido"), t, e);
+  } else snprintf(dst, n, "%s", i18n("Marcar como assistido"));
+}
+#ifdef NV_SHOT_HOOKS
+void detail_shot_etiqueta_assistido(char *dst, size_t n) { heroSpecEtiquetaAssistido(dst, n); }
+#endif
 // O HERO [spec] (srj7l..rMVS2): monta o DetHeroDados do titulo aberto e
 // desenha pela mesma funcao que o harness das pranchas usa.
 static void heroSpec(float a, float desloc) {
@@ -6541,10 +6560,7 @@ static void heroSpec(float a, float desloc) {
   for (b = 0; b < n; b++) d.tem[heroSpecAcao(acaoEm(b))] = 1;
   d.salvo = ci && ci->naLista;
   d.etiqueta[DET_HERO_SALVAR] = i18n("Salvar na biblioteca");
-  if (heroSpecEpisodio(&t, &e)) {
-    if (ci && vistoep_estado(ci->imdb, t, e) == 1) snprintf(etqAss, sizeof etqAss, "%s", i18n("Desmarcar este episódio"));
-    else snprintf(etqAss, sizeof etqAss, i18n("Marcar T%d:E%d como assistido"), t, e);
-  } else snprintf(etqAss, sizeof etqAss, "%s", i18n("Marcar como assistido"));
+  heroSpecEtiquetaAssistido(etqAss, sizeof etqAss);
   d.etiqueta[DET_HERO_ASSISTIDO] = etqAss;
   snprintf(etqTr, sizeof etqTr, "%s",
            extras_n_trailers() > 0 && extras_trailer_nome(0)[0] ? extras_trailer_nome(0) : i18n("Trailer"));

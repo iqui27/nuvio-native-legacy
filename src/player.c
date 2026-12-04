@@ -2055,12 +2055,22 @@ static void recomecoArmar(void) {
     if (l > k && !strcmp(id + l - k, suf)) id[l - k] = 0;
   }
   prog_chave(chave, sizeof chave, id, serie ? epT : 0, serie ? epE : 0);
-  if (prog_por_chave(chave, &r) && r.durSeg > 1.0 && r.posSeg > 0.0 && r.posSeg < r.durSeg) {
+  // O PONTO ANTIGO E O QUE O RETOMAR ESCOLHERIA (player_definir_episodio e a
+  // preparacao): o percentual do catalogo (que ja preferiu o remoto mais novo
+  // ao registro local velho) e os segundos locais SO quando batem com ele
+  // (player_regra_retomada_inicial, o criterio de Android e da TV). Local 20%
+  // com o remoto mais novo em 60%: o guarda e 60%, nunca os 20% locais.
+  pct = retomadaCatalogoPct(c, epT, epE);
+  if (prog_por_chave(chave, &r) && r.durSeg > 1.0 && r.posSeg > 0.0 && r.posSeg < r.durSeg &&
+      (pct <= 0 || player_regra_retomada_inicial(r.posSeg, r.durSeg, pct, ajustes_cw_concluido()) > 0.0)) {
+    // Catalogo sem ponto deste episodio: o registro local e o unico ponto (o
+    // comportamento de antes, que so protege mais).
     printf("[player] Start over: ponto antigo de %s guardado (%.0f de %.0f s)\n", chave, r.posSeg, r.durSeg);
     recomeco.pos = r.posSeg; recomeco.dur = r.durSeg; recomeco.frac = r.posSeg / r.durSeg;
-  } else if ((pct = retomadaCatalogoPct(c, epT, epE)) > 0) {
-    // SO NO CATALOGO (conta/Trakt, sem registro local): o ponto e o percentual
-    // que o Resume ofereceria; a comparacao usa so a duracao real do video.
+  } else if (pct > 0) {
+    // PELO CATALOGO (conta/Trakt sem registro local, ou o registro local nao e
+    // o ponto vigente): o percentual que o Resume ofereceria; a comparacao usa
+    // so a duracao real do video.
     printf("[player] Start over: ponto antigo de %s pelo catalogo guardado (%d%%)\n", chave, pct);
     recomeco.frac = pct / 100.0;
   } else {
