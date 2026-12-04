@@ -4651,10 +4651,13 @@ void ajustes_texturas_dir(const char *dirArte) {
 }
 
 #define AJ_TINTA_ESCURA (18.0f / 255.0f)   // #121316
-static unsigned escolherTintaAcento(const float fundo[3]) {
-  const unsigned escura = NV_C_ACCENT_INK >> 8, clara = NV_C_TEXT_PRIMARY >> 8;
+static unsigned escolherTintaAcento(const float fundo[3], int permitirExcecaoPencil) {
+  const unsigned escura = NV_C_GLASS_BG >> 8, clara = NV_C_TEXT_PRIMARY >> 8;
   const float preto[3] = { 0, 0, 0 };
   float tinta[3];
+  // A exceção de contraste é só para o rosa exato do Pencil.
+  corDeHex(NV_C_ACCENT >> 8, &tinta[0], &tinta[1], &tinta[2]);
+  if (permitirExcecaoPencil && !memcmp(fundo, tinta, sizeof tinta)) return NV_C_ACCENT_INK >> 8;
   corDeHex(escura, &tinta[0], &tinta[1], &tinta[2]);
   if (corviva_contraste(fundo, tinta) >= 4.5f) return escura;
   corDeHex(clara, &tinta[0], &tinta[1], &tinta[2]);
@@ -4668,7 +4671,7 @@ static unsigned tintaAcentoFixo(int tema) {
   if (!cache[tema].pronta) {
     float fundo[3];
     corDeHex(TEMA_ACENTO[tema].fill, &fundo[0], &fundo[1], &fundo[2]);
-    cache[tema].rgb = escolherTintaAcento(fundo);
+    cache[tema].rgb = escolherTintaAcento(fundo, 1);
     cache[tema].pronta = 1;
   }
   return cache[tema].rgb;
@@ -4678,22 +4681,12 @@ unsigned ajustes_tinta_sobre_acento(void) {
   static float ultimo[3] = { -1, -1, -1 };
   static unsigned tinta;
   int tema = temaFixoAtual();
-  if (acentoEntradaPadrao()) {
-    static unsigned tintaEntrada;
-    static int pronta;
-    if (!pronta) {
-      float fundo[3];
-      corDeHex(NV_C_ACCENT >> 8, &fundo[0], &fundo[1], &fundo[2]);
-      tintaEntrada = escolherTintaAcento(fundo);
-      pronta = 1;
-    }
-    return tintaEntrada;
-  }
+  if (acentoEntradaPadrao()) return NV_C_ACCENT_INK >> 8;
   if (tema >= 0) return tintaAcentoFixo(tema);
   float fundo[3];
   ajustes_acento(&fundo[0], &fundo[1], &fundo[2]);
   if (memcmp(ultimo, fundo, sizeof fundo)) {
-    tinta = escolherTintaAcento(fundo);
+    tinta = escolherTintaAcento(fundo, 1);
     memcpy(ultimo, fundo, sizeof fundo);
   }
   return tinta;
@@ -4710,7 +4703,7 @@ unsigned ajustes_tinta_preenchimento(int escuraLegada, int claraLegada) {
 float ajustes_acento_tinta(float *r, float *g, float *b) {
   int i = temaFixoAtual();
   ajustes_acento(r, g, b);
-  if (acentoEntradaPadrao()) return ajustes_tinta_sobre_acento() == (NV_C_ACCENT_INK >> 8) ? AJ_TINTA_ESCURA : 1.0f;
+  if (acentoEntradaPadrao()) return 1.0f;  // $accent-ink branco sobre o rosa do Pencil.
   // TINTA ESCURA NOS CLAROS (dono, 03/10/2026), no lugar da regra de 21/09 ("se
   // nao for branco o accent, a cor de texto tem que ser branca"), que punha
   // branco a 1,4:1 no Dourado. A familia de cada fixo esta na tabela; a de um

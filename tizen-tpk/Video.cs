@@ -212,13 +212,33 @@ namespace NuvioTpk
         Task<bool> liberacao = Task.FromResult(true);
         internal int PrazoPararMs = 5000;
         internal int PrazoBuscarMs = 15000;
+#if NV_TPK40
+        readonly bool protegeRelogio = true;
+#elif NV_API8 || NV_API9
+        readonly bool protegeRelogio;
+#endif
 
-        public Video(Func<Display> fazDisplay, Action<Action> principal, string dados, int telaW, int telaH)
+        // Runtime clock protection for shared hosts: only Tizen 6.0 and 6.5.
+        // Tizen 7.0+ (including shared NuvioTpk65 on 7.0) and unknown versions stay untouched.
+        internal static bool RelogioProtegidoTizen(string versao)
+        {
+            if (string.IsNullOrWhiteSpace(versao)) return false;
+            string[] p = versao.Trim().Split('.');
+            int maior, menor = 0;
+            if (p.Length < 1 || !int.TryParse(p[0], NumberStyles.None, CultureInfo.InvariantCulture, out maior)) return false;
+            if (p.Length >= 2 && !int.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out menor)) return false;
+            return maior == 6 && (menor == 0 || menor == 5);
+        }
+
+        public Video(Func<Display> fazDisplay, Action<Action> principal, string dados, int telaW, int telaH, string tizenVersao = null)
         {
             this.fazDisplay = fazDisplay;
             this.principal = principal;
             this.telaW = telaW;
             this.telaH = telaH;
+#if (NV_API8 || NV_API9) && !NV_TPK40
+            protegeRelogio = RelogioProtegidoTizen(tizenVersao);
+#endif
             logArq = Path.Combine(dados, "tpk-host.log");
             fAbrir = (u, c, ger) => { string url = Marshal.PtrToStringAnsi(u), cab = Marshal.PtrToStringAnsi(c);
                 lock (trocaTrava) { sessaoAtiva = 1; sistemaParou = 0; }
@@ -492,8 +512,8 @@ namespace NuvioTpk
                     Volatile.Write(ref relogioVivo, Stopwatch.GetTimestamp());
                     try {
                         var f = Volatile.Read(ref fio);
-#if NV_TPK40
-                        if (!opening && !buscando && f != null && Interlocked.Exchange(ref f.consulta, 1) == 0)
+#if NV_TPK40 || NV_API8 || NV_API9
+                        if ((!protegeRelogio || (!opening && !buscando)) && f != null && Interlocked.Exchange(ref f.consulta, 1) == 0)
 #else
                         if (f != null && Interlocked.Exchange(ref f.consulta, 1) == 0)
 #endif
@@ -506,14 +526,14 @@ namespace NuvioTpk
 
         void LerTique(FioVideo f, int minha, int ger)
         {
-#if NV_TPK40
-            // Tizen 4/5 can block State/GetPlayPosition for seconds while Prepare
+#if NV_TPK40 || NV_API8 || NV_API9
+            // Tizen 4-6.5 can block State/GetPlayPosition for seconds while Prepare
             // or a seek is in progress. Do not start another poll in that window.
-            if (opening || buscando) { Volatile.Write(ref f.consulta, 0); return; }
+            if (protegeRelogio && (opening || buscando)) { Volatile.Write(ref f.consulta, 0); return; }
 #endif
             var p = Volatile.Read(ref player);
             long inicio = Stopwatch.GetTimestamp();
-#if NV_TPK40
+#if NV_TPK40 || NV_API8 || NV_API9
             bool failed = false;
 #endif
             try {
@@ -526,8 +546,9 @@ namespace NuvioTpk
                 }
             } catch (InvalidOperationException e) {
                 Log("posicao: " + e.Message);
-#if NV_TPK40
-                failed = true;
+#if NV_TPK40 || NV_API8 || NV_API9
+                if (protegeRelogio) failed = true;
+                else Preso(minha, -1);
 #else
                 Preso(minha, -1);
 #endif
@@ -535,18 +556,22 @@ namespace NuvioTpk
             finally {
                 long ms = (Stopwatch.GetTimestamp() - inicio) * 1000 / Stopwatch.Frequency;
                 if (ms >= 50) Log("[video] tpk consulta posicao levou " + ms + " ms (fio video)");
-#if NV_TPK40
-                // A slow/failed call that merely overlapped a seek/open is evidence of
-                // the firmware being busy, not of a stuck player. Two consecutive
-                // failures outside that window are needed before EV_PRESO.
-                bool duringSeek = opening || buscando || ger != Volatile.Read(ref posGer);
-                if (!duringSeek && minha == Volatile.Read(ref sessao)) {
-                    if (failed || ms >= 4000) {
-                        if (ms >= 4000) NvVid.Evento(EV_CONSULTA_LENTA, 0, 0);
-                        if (Interlocked.Increment(ref pollFailures) >= 2) Preso(minha, -1);
-                    } else {
-                        Volatile.Write(ref pollFailures, 0);
+#if NV_TPK40 || NV_API8 || NV_API9
+                if (protegeRelogio) {
+                    // A slow/failed call that merely overlapped a seek/open is evidence of
+                    // the firmware being busy, not of a stuck player. Two consecutive
+                    // failures outside that window are needed before EV_PRESO.
+                    bool duringSeek = opening || buscando || ger != Volatile.Read(ref posGer);
+                    if (!duringSeek && minha == Volatile.Read(ref sessao)) {
+                        if (failed || ms >= 4000) {
+                            if (ms >= 4000) NvVid.Evento(EV_CONSULTA_LENTA, 0, 0);
+                            if (Interlocked.Increment(ref pollFailures) >= 2) Preso(minha, -1);
+                        } else {
+                            Volatile.Write(ref pollFailures, 0);
+                        }
                     }
+                } else {
+                    if (ms >= 5000 && minha == Volatile.Read(ref sessao)) NvVid.Evento(EV_CONSULTA_LENTA, 0, 0);
                 }
 #else
                 if (ms >= 5000 && minha == Volatile.Read(ref sessao)) NvVid.Evento(EV_CONSULTA_LENTA, 0, 0);
@@ -639,9 +664,11 @@ namespace NuvioTpk
             {
                 minha = Interlocked.Increment(ref sessao);
                 if (abrir != null) { volAlvo = 1f; volPedido = false; }
-#if NV_TPK40
-                Volatile.Write(ref pollFailures, 0);
-                opening = false;
+#if NV_TPK40 || NV_API8 || NV_API9
+                if (protegeRelogio) {
+                    Volatile.Write(ref pollFailures, 0);
+                    opening = false;
+                }
 #endif
                 fio?.Fechar();
                 var velho = player; player = null;
@@ -689,8 +716,8 @@ namespace NuvioTpk
             Volatile.Write(ref posAmostraTs, 0); posParadoMs = -1;
             buscando = false; buscaPend = pausaPend = -1; preparoPausado = false;
             aspectoRecusado = false;
-#if NV_TPK40
-            opening = true;
+#if NV_TPK40 || NV_API8 || NV_API9
+            if (protegeRelogio) opening = true;
 #endif
             try
             {
@@ -808,8 +835,8 @@ namespace NuvioTpk
                 // o "nascer pausado" dela pausa logo abaixo.
                 if (!preparoPausado || retAtivo) {
                     p.Start();
-#if NV_TPK40
-                    if (minha == Volatile.Read(ref sessao)) opening = false;
+#if NV_TPK40 || NV_API8 || NV_API9
+                    if (protegeRelogio && minha == Volatile.Read(ref sessao)) opening = false;
 #endif
                     windowMetrics.Invalidate();
                     AplicaVolume(p, "start");
@@ -863,10 +890,10 @@ namespace NuvioTpk
                 Log("abrir: " + e);
                 NvVid.ErroGeracao(geracao, -1, 0);
             }
-#if NV_TPK40
+#if NV_TPK40 || NV_API8 || NV_API9
             finally
             {
-                if (minha == Volatile.Read(ref sessao)) opening = false;
+                if (protegeRelogio && minha == Volatile.Read(ref sessao)) opening = false;
             }
 #endif
         }
@@ -970,7 +997,7 @@ namespace NuvioTpk
 
         bool Liberar(ref Player p) { if (!Liberar(p)) return false; Volatile.Write(ref p, null); return true; }
 
-#if NV_TPK40
+#if NV_TPK40 || NV_API8 || NV_API9
         volatile bool buscando;
         volatile bool opening;
         int pollFailures;
@@ -1019,6 +1046,34 @@ namespace NuvioTpk
             catch (Exception e) { Log("pausar: " + e.Message); }
         }
 
+        // A seek that outlived PrazoBuscarMs still finishes inside the native
+        // player. Close its window when that completion arrives: live channels
+        // are not reopened by the core, so leaving `buscando` set forever would
+        // also keep the 6.0/6.5 clock protection suppressing every poll.
+        async void EncerrarBuscaExpirada(Player p, int minha, int ms, uint ger, Task busca)
+        {
+            bool ok = false;
+            try { await busca; ok = true; }
+            catch (Exception e) { Log("buscar depois do prazo: " + e.Message); }
+            bool atual = false;
+            lock (trocaTrava) {
+                if (minha == sessao && player == p) {
+                    atual = true;
+                    if (ok) { posMs = ms; posParadoMs = -1; }
+                    buscaEmVoo = false;
+                    Interlocked.Increment(ref posGer);
+                    NvVid.Evento(ok ? EV_BUSCOU : EV_BUSCA_FALHOU, ms, (int)ger);
+                }
+            }
+            if (!atual) return;
+#if NV_TPK40 || NV_API8 || NV_API9
+            if (protegeRelogio) Volatile.Write(ref pollFailures, 0);
+#endif
+            buscando = false;
+            if (buscaPend >= 0) { int alvo = buscaPend; uint gerP = buscaPendGer; buscaPend = -1; Buscar(alvo, gerP); }
+            else if (pausaPend >= 0) { bool pausa = pausaPend != 0; pausaPend = -1; Pausar(pausa); }
+        }
+
         // exata (#resume, so a volta do fundo): SetPlayPosition accurate. Uma
         // recusa ou falha do exato refaz o mesmo seek no modo rapido de sempre.
         async void Buscar(int ms, uint ger = 0, bool exata = false)
@@ -1050,9 +1105,10 @@ namespace NuvioTpk
                 }
                 _ = busca.ContinueWith(t => { var _e = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
                 if (await Task.WhenAny(busca, Task.Delay(PrazoBuscarMs)) != busca) {
-                    expirou = true; // Nao aceitar comandos neste player ate a troca.
+                    expirou = true; // Nao aceitar comandos neste player enquanto a busca nativa nao termina.
                     Log("buscar: prazo vencido");
                     Preso(minha, buscaPend >= 0 ? buscaPend : ms);
+                    EncerrarBuscaExpirada(p, minha, ms, ger, busca);
                     return;
                 }
                 try { await busca; }
@@ -1120,8 +1176,8 @@ namespace NuvioTpk
                 // novo entrava antes dele: A,C,B).
             }
             finally { if (!expirou && minha == Volatile.Read(ref sessao)) {
-#if NV_TPK40
-                Volatile.Write(ref pollFailures, 0);
+#if NV_TPK40 || NV_API8 || NV_API9
+                if (protegeRelogio) Volatile.Write(ref pollFailures, 0);
 #endif
                 buscando = false;
             } }

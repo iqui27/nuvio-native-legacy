@@ -72,6 +72,22 @@ int main(void) {
   ok(nv_firstframe_step(&f, 1, 0.0) == 0, "first real sample (0.0) -> sampled, closed");
   ok(nv_firstframe_step(&f, 1, 0.2) == 1, "advances -> opens");
 
+  // Runtime Tizen version gate for shared libnuvio.so: strictly 6.0 and 6.5.
+  ok(nv_firstframe_tizen_ativo(6, 0) == 1, "tizen 6.0 -> active");
+  ok(nv_firstframe_tizen_ativo(6, 5) == 1, "tizen 6.5 -> active");
+  ok(nv_firstframe_tizen_ativo(7, 0) == 0, "tizen 7.0 (shared NuvioTpk65) -> inactive");
+  ok(nv_firstframe_tizen_ativo(7, 5) == 0, "tizen 7.5 -> inactive");
+  ok(nv_firstframe_tizen_ativo(8, 0) == 0, "tizen 8.0 -> inactive");
+  ok(nv_firstframe_tizen_ativo(9, 0) == 0, "tizen 9.0 -> inactive");
+  ok(nv_firstframe_tizen_ativo(10, 0) == 0, "tizen 10.0 -> inactive");
+  ok(nv_firstframe_tizen_ativo(0, 0) == 0, "tizen unknown (0.0) -> inactive");
+  ok(nv_firstframe_tizen_ativo(-1, 0) == 0, "tizen negative (-1.0) -> inactive");
+  ok(nv_firstframe_tizen_ativo(4, 0) == 0, "tizen 4.0 non-TPK40 runtime -> inactive");
+  ok(nv_firstframe_tizen_ativo(5, 0) == 0, "tizen 5.0 non-TPK40 runtime -> inactive");
+  ok(nv_firstframe_tizen_ativo(5, 5) == 0, "tizen 5.5 non-TPK40 runtime -> inactive");
+  ok(nv_firstframe_tizen_ativo(6, 1) == 0, "tizen 6.1 -> inactive");
+  ok(nv_firstframe_tizen_ativo(6, 6) == 0, "tizen 6.6 -> inactive");
+
   printf("firstframe: ok\n");
   return 0;
 }
