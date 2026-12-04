@@ -4124,7 +4124,14 @@ static int dvPronto(void) {
       dvNao = VIDEO_DV_NAO_AUDIO;
       dvHabilitado = 0; dvVoltarEntrada(); return 0;
     }
-    if (nAudio != dvAudios || m != audioAtual) dvAudioMkvOrd = m;
+    /* Mesmo com ordinal/contagem iguais, uma variante DTS precisa levar sua
+     * evidencia estrita ao worker; o rotulo da TV pode ser so o umbrella
+     * "dts-hd". Isso nao valida lista reordenada: m ja veio do casamento
+     * seguro acima. */
+    if (nAudio != dvAudios || m != audioAtual ||
+        (nv_dvaudio_dts_codec(c) &&
+         strcmp(nv_dvaudio_subtipo(c, dvAudioDtsKindExato[m], audioinfo_codec), "DTS")))
+      dvAudioMkvOrd = m;
   }
   return 1;
 }
@@ -4210,7 +4217,8 @@ static int iniciarDts(int stream) {
   // idioma e por codec que o caminho alimenta). Canais ficam 0 = nao conferir.
   if (dtsModoDv && dvAudioMkvOrd >= 0 && dvAudioMkvOrd < dvAudios) {
     memset(&selected, 0, sizeof selected);
-    snprintf(selected.language, sizeof selected.language, "%s", dvAudioIdioma[dvAudioMkvOrd]);
+    if (strcmp(dvAudioIdioma[dvAudioMkvOrd], "und"))
+      snprintf(selected.language, sizeof selected.language, "%s", dvAudioIdioma[dvAudioMkvOrd]);
     /* Preserve exact subtype evidence here: the engine normally collapses
      * every DTS variant to "dts". */
     snprintf(selected.codec, sizeof selected.codec, "%s", dvAudioCodecExato(dvAudioMkvOrd));

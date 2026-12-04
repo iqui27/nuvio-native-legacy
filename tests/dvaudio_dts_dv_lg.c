@@ -899,6 +899,67 @@ int main(void) {
     puts("dvaudio_dts_dv_lg: case 14 (reordered complete TV list keeps the explicit MKV ordinal) ok");
   }
 
+
+  /* 15. A sole DTS:X track is still Master Audio evidence even when the TV
+   * exposes only the umbrella label "dts-hd". The exact MKV subtype must reach
+   * the worker; otherwise the DTS:X title is rejected as not plain DTS-HD. */
+  {
+    const FixTrack mkv_dtsx_only[] = {
+      {"A_DTS", "en", "DTS:X 7.1", "dts", 6, NV_DTS_KIND_MA},
+    };
+    const FixTrack tv_umbrella[] = {{"dts-hd", "en", "DTS-HD", "dts-hd", 6}};
+    setup_fixture(1, 1, 1, mkv_dtsx_only, 1, tv_umbrella, 1, 0);
+    pthread_mutex_lock(&eng_mu);
+    snprintf(eng_tracks[1].title, sizeof eng_tracks[1].title, "DTS:X 7.1");
+    pthread_mutex_unlock(&eng_mu);
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL);
+    pump_until_ready(10);
+    assert(eng_last_stream == 10 && eng_audio_swaps == 0);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 15 (single DTS:X survives umbrella DTS-HD label) ok");
+  }
+
+  /* 16. Matroska's explicit/default "und" is the absence of a language, not a
+   * discriminating one. FFmpeg exposes that row without a language tag, so the
+   * worker must not reject the exact DTS-HD evidence as a language mismatch. */
+  {
+    const FixTrack mkv_und_ma[] = {
+      {"A_DTS", "und", "DTS-HD MA 7.1", "dts", 6, NV_DTS_KIND_MA},
+    };
+    const FixTrack tv_no_lang[] = {{"dts-hd", "", "DTS-HD", "dts-hd", 6}};
+    setup_fixture(1, 1, 1, mkv_und_ma, 1, tv_no_lang, 1, 0);
+    pthread_mutex_lock(&eng_mu);
+    eng_tracks[1].language[0] = 0;
+    pthread_mutex_unlock(&eng_mu);
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL);
+    pump_until_ready(10);
+    assert(eng_last_stream == 10 && eng_audio_swaps == 0);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 16 (und language does not reject exact DTS-HD evidence) ok");
+  }
+
+  /* 17. A weak title note about the DTS core must not contradict stronger
+   * frame/CodecID evidence that the selected row is Master Audio, even when
+   * the TV exposes only the generic DTS label. */
+  {
+    const FixTrack mkv_core_note_ma[] = {
+      {"A_DTS", "en", "English 5.1", "dts", 6, NV_DTS_KIND_MA},
+    };
+    const FixTrack tv_generic[] = {{"dts", "en", "DTS", "dts", 6}};
+    setup_fixture(1, 1, 1, mkv_core_note_ma, 1, tv_generic, 1, 0);
+    pthread_mutex_lock(&eng_mu);
+    snprintf(eng_tracks[1].title, sizeof eng_tracks[1].title, "English 5.1 (DTS core)");
+    pthread_mutex_unlock(&eng_mu);
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL);
+    pump_until_ready(10);
+    assert(eng_last_stream == 10 && eng_audio_swaps == 0);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 17 (core title note does not veto proven Master Audio) ok");
+  }
+
   puts("dvaudio_dts_dv_lg ok");
   return 0;
 }
