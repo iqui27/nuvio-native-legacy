@@ -603,6 +603,7 @@ static void concorrerEntreProcessos(int ponto) {
 
 static const ColFolder comum = { .id = "comum", .title = "Comum" };
 static const ColFolder outro = { .id = "outro", .title = "Outro" };
+static void matrizPrepararKit(int misto, int snapshotConhecido);
 
 static void falhaAoAlternarFixacao(void) {
   assert(cf_alternar(&comum));
@@ -1108,6 +1109,60 @@ static void verificarTexto(const char *nome, const char *esperado) {
   free(txt);
 }
 
+static int indicePinNoLeitorAnterior(const char *txt, const char *id) {
+  const char *fim = txt + strlen(txt);
+  size_t tamanhoId = strlen(id);
+  int n = 0;
+  for (const char *s = txt; s < fim && n < CF_MAX;) {
+    while (s < fim && (*s == '\0' || *s == '\n' || *s == '\r')) s++;
+    if (s == fim) break;
+    const char *eol = memchr(s, '\n', (size_t)(fim - s));
+    const char *lim = eol ? eol : fim;
+    const char *nul = memchr(s, '\0', (size_t)(lim - s));
+    if (nul) lim = nul;
+    while (lim > s && lim[-1] == '\r') lim--;
+    const char *tab = memchr(s, '\t', (size_t)(lim - s));
+    size_t nId = (size_t)((tab ? tab : lim) - s);
+    if (nId >= CF_ID_MAX) nId = CF_ID_MAX - 1;
+    if (nId) {
+      if (nId == tamanhoId && !memcmp(s, id, nId)) return n;
+      n++;
+    }
+    s = eol ? eol + 1 : fim;
+  }
+  return -1;
+}
+
+static void cabecalhoCompatibilidadeLeitorAnterior(void) {
+  matrizPrepararKit(0, 1);
+  for (int i = 0; i < CF_MAX; i++) {
+    ColFolder fixa = {0};
+    snprintf(fixa.id, sizeof fixa.id, "kit_0_%d", i);
+    snprintf(fixa.title, sizeof fixa.title, "Local %02d", i);
+    fixa.extra = 1;
+    assert(cf_alternar(&fixa));
+  }
+  assert(cf_n() == CF_MAX);
+
+  ColFolder ultima = {0};
+  snprintf(ultima.id, sizeof ultima.id, "kit_0_%d", CF_MAX - 1);
+  snprintf(ultima.title, sizeof ultima.title, "Local %02d", CF_MAX - 1);
+  ultima.extra = 1;
+  assert(!cf_alternar(&ultima) && cf_n() == CF_MAX - 1);
+  assert(cf_alternar(&ultima) && cf_n() == CF_MAX);
+
+  char *gravado = dados_ler("colfixada.txt");
+  assert(gravado);
+  int slot = indicePinNoLeitorAnterior(gravado, ultima.id);
+  printf("pre-#cf2 reader: %s slot=%d capacity=%d\n", ultima.id, slot, CF_MAX);
+  assert(slot == CF_MAX - 1);
+  free(gravado);
+
+  recarregarPerfil();
+  assert(cf_n() == CF_MAX && cf_fixada(ultima.id));
+  puts("homekit_app: the pre-#cf2 reader retains the 16th pin");
+}
+
 static void prepararFixacoesLegadas(void) {
   assert(dados_gravar("colfixada.txt", fixacoesLegadas));
   assert(dados_gravar("fileirasui-p1.txt", fileirasLegadas));
@@ -1197,7 +1252,8 @@ static void migrarColisaoLegada(const char *tituloConta, const char *tituloSalvo
   assert(dados_gravar("colfixada.txt", legado));
   recarregarPerfil();
   const char *pin = esperaKit ? "kit_0_0" : "conta:kit_0_0";
-  snprintf(esperado, sizeof esperado, "#cf2\n%s\t%s\n", pin, tituloSalvo);
+  snprintf(esperado, sizeof esperado, "%s%s\t%s\n",
+      esperaKit ? "\t#cf2\n" : "#cf2\n", pin, tituloSalvo);
   verificarTexto("colfixada.txt", esperado);
   assert(cf_n() == 1 && cf_fixada(pin) && !cf_fixada(esperaKit ? "conta:kit_0_0" : "kit_0_0"));
   const ColFolder *pasta = cf_pasta(0);
@@ -1376,7 +1432,9 @@ static void trocarKitOfflineSegueDestino(int recuperar, int renomear) {
     assert(homekit_aplicar_json(trocado) == HK_OK);
     assert(cf_migrar_legado(-1));
   }
-  verificarTexto("colfixada.txt", renomear ? "#cf2\nkit_1_1\tRenomeada\n" : "#cf2\nkit_1_1\tUma\n");
+  verificarTexto("colfixada.txt", recuperar == 1
+      ? (renomear ? "#cf2\nkit_1_1\tRenomeada\n" : "#cf2\nkit_1_1\tUma\n")
+      : (renomear ? "\t#cf2\nkit_1_1\tRenomeada\n" : "\t#cf2\nkit_1_1\tUma\n"));
   assert(!cf_precisa_migrar() && cf_fixada("kit_1_1") && !cf_fixada("kit_0_0"));
   assert(!strcmp(fil_hero_fonte(), "colpin_kit_1_1") && ov_ativa("colpin_kit_1_1"));
   assert(!ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_legado:kit_0_0"));
@@ -1477,7 +1535,8 @@ static void migrarArranqueConta(void) {
     assert(i == 0 ? !pasta : pasta && pasta->extra);
     assert(colfileiras_receber(contas[i]) == (i != 2));
     const char *pin = i == 2 ? "kit_0_0" : "conta:kit_0_0";
-    snprintf(esperado, sizeof esperado, "#cf2\n%s\t%s\n", pin, titulos[i]);
+    snprintf(esperado, sizeof esperado, "%s%s\t%s\n",
+        i == 2 ? "\t#cf2\n" : "#cf2\n", pin, titulos[i]);
     verificarTexto("colfixada.txt", esperado);
     assert(!cf_precisa_migrar() && cf_fixada(pin));
     pasta = cf_pasta(0);
@@ -2326,11 +2385,337 @@ static void desafixarOfflinePreservaPinSobreposto(void) {
   verificarTexto("colfixada.txt", "#cf2\nconta:kit_0_0\tAccount Favorites\n");
 }
 
+static void matrizPrepararKit(int misto, int snapshotConhecido) {
+  char json[8192];
+  size_t uso = (size_t)snprintf(json, sizeof json,
+      "[{\"id\":\"matrix\",\"title\":\"Matrix\",\"folders\":[");
+  for (int i = 0; i < 16; i++) {
+    char pasta[256];
+    int n = snprintf(pasta, sizeof pasta,
+        "{\"id\":\"p%02d\",\"title\":\"Local %02d\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":%d}]}",
+        i, i, i + 101);
+    assert(n > 0 && (size_t)n < sizeof pasta);
+    if (i) {
+      assert(uso + 1 < sizeof json);
+      json[uso++] = ',';
+      json[uso] = 0;
+    }
+    assert(uso + (size_t)n + 4 < sizeof json);
+    memcpy(json + uso, pasta, (size_t)n + 1);
+    uso += (size_t)n;
+  }
+  assert(uso + 4 < sizeof json);
+  memcpy(json + uso, "]}]", 4);
+  assert(homekit_aplicar_json(json) == HK_OK);
+  if (misto) {
+    const char *conta = "[{\"id\":\"conta\",\"title\":\"Conta\",\"folders\":[{\"id\":\"kit_1_0\",\"title\":\"Account Favorites\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":999}]}]}]";
+    assert(col_definir_json(conta) >= 1);
+  } else if (snapshotConhecido) assert(col_definir_json("{\"collections\":[]}")== 0);
+}
+
+static void compat16Matriz(void) {
+  const char *header = getenv("TEST_HEADER");
+  const char *kind = getenv("TEST_KIND");
+  assert(header && (!strcmp(header, "tab") || !strcmp(header, "plain")));
+  assert(kind && (!strcmp(kind, "local") || !strcmp(kind, "mixed")));
+  int misto = !strcmp(kind, "mixed");
+  matrizPrepararKit(misto, 1);
+  char fixadas[4096];
+  size_t uso = (size_t)snprintf(fixadas, sizeof fixadas, "%s\n",
+      !strcmp(header, "tab") ? "\t#cf2" : "#cf2");
+  for (int i = 0; i < 16; i++) {
+    char id[64], titulo[64], linha[160];
+    if (misto && i == 7) {
+      snprintf(id, sizeof id, "conta:kit_1_0");
+      snprintf(titulo, sizeof titulo, "Account Favorites");
+    } else {
+      int local = i - (misto && i > 7 ? 1 : 0);
+      snprintf(id, sizeof id, "kit_0_%d", local);
+      snprintf(titulo, sizeof titulo, "Local %02d", local);
+    }
+    int n = snprintf(linha, sizeof linha, "%s\t%s\n", id, titulo);
+    assert(n > 0 && (size_t)n < sizeof linha);
+    assert(uso + (size_t)n < sizeof fixadas);
+    memcpy(fixadas + uso, linha, (size_t)n + 1);
+    uso += (size_t)n;
+  }
+  assert(dados_gravar("colfixada.txt", fixadas));
+  recarregarPerfil();
+  printf("reader fixture=%s header=%s count=%d\n", kind, header, cf_n());
+  for (int i = 0; i < cf_n(); i++) {
+    char id[CF_ID_MAX];
+    const ColFolder *pasta = cf_pasta(i);
+    assert(cf_id(i, id, sizeof id));
+    printf("slot=%02d id=%s folder=%s\n", i, id,
+        pasta ? pasta->title : "(unresolved)");
+  }
+}
+
+static int matrizVerificarEstado(int misto) {
+  if (cf_n() != 16) return 0;
+  for (int i = 0; i < 16; i++) {
+    char esperado[64], atual[CF_ID_MAX];
+    const ColFolder *pasta = cf_pasta(i);
+    if (misto && i == 7) snprintf(esperado, sizeof esperado, "conta:kit_1_0");
+    else {
+      int local = i - (misto && i > 7 ? 1 : 0);
+      snprintf(esperado, sizeof esperado, "kit_0_%d", local);
+    }
+    if (!cf_id(i, atual, sizeof atual) || strcmp(atual, esperado) || !pasta) return 0;
+    if (misto && i == 7) {
+      if (pasta->extra || strcmp(pasta->id, "kit_1_0")) return 0;
+    } else if (!cf_pasta_de_kit(pasta)) return 0;
+  }
+  return 1;
+}
+
+static const char *matrizHeaderAtual(void) {
+  char *conteudo = dados_ler("colfixada.txt");
+  assert(conteudo);
+  const char *header = conteudo[0] == '\t' ? "tab" : "plain";
+  static char resultado[8];
+  snprintf(resultado, sizeof resultado, "%s", header);
+  free(conteudo);
+  return resultado;
+}
+
+static void compat16ReimportaKitReordenado(int renomeado, int misto) {
+  matrizPrepararKit(misto, 1);
+  const ColFolder *locais[16] = {0}, *conta = NULL;
+  int nLocais = 0;
+  for (int i = 0; i < col_n(); i++) {
+    const ColFolder *pasta = col_folder(i);
+    if (!pasta) continue;
+    if (cf_pasta_de_kit(pasta) && nLocais < 16) locais[nLocais++] = pasta;
+    else if (!pasta->extra && !conta) conta = pasta;
+  }
+  assert(nLocais == 16);
+  if (misto) assert(conta && !strcmp(conta->id, "kit_1_0"));
+  int local = 0;
+  for (int i = 0; i < 16; i++) {
+    const ColFolder *pasta = misto && i == 7 ? conta : locais[local++];
+    assert(cf_alternar(pasta));
+  }
+  assert(cf_n() == 16);
+
+  char json[8192];
+  size_t uso = (size_t)snprintf(json, sizeof json,
+      "[{\"id\":\"matrix\",\"title\":\"Matrix\",\"folders\":[");
+  for (int i = 15; i >= 0; i--) {
+    char pasta[256];
+    int n = snprintf(pasta, sizeof pasta,
+        "{\"id\":\"p%02d\",\"title\":\"%s %02d\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":%d}]}",
+        i, renomeado ? "Renamed" : "Local", i, i + 101);
+    assert(n > 0 && (size_t)n < sizeof pasta);
+    if (i != 15) {
+      assert(uso + 1 < sizeof json);
+      json[uso++] = ',';
+      json[uso] = 0;
+    }
+    assert(uso + (size_t)n + 4 < sizeof json);
+    memcpy(json + uso, pasta, (size_t)n + 1);
+    uso += (size_t)n;
+  }
+  assert(uso + 4 < sizeof json);
+  memcpy(json + uso, "]}]", 4);
+  assert(homekit_aplicar_json(json) == HK_OK);
+  assert(cf_n() == 16);
+  for (int i = 0; i < 16; i++) {
+    char id[CF_ID_MAX], esperado[64];
+    const ColFolder *pasta = cf_pasta(i);
+    char titulo[64];
+    cf_titulo(i, titulo, sizeof titulo);
+    if (misto && i == 7) {
+      snprintf(esperado, sizeof esperado, "conta:kit_1_0");
+      assert(cf_id(i, id, sizeof id) && !strcmp(id, esperado));
+      assert(pasta && !pasta->extra && !strcmp(pasta->id, "kit_1_0"));
+      assert(!strcmp(titulo, "Account Favorites") && !strcmp(pasta->title, titulo));
+      continue;
+    }
+    int indiceLocal = i - (misto && i > 7 ? 1 : 0);
+    snprintf(esperado, sizeof esperado, "kit_0_%d", 15 - indiceLocal);
+    assert(cf_id(i, id, sizeof id) && !strcmp(id, esperado));
+    assert(pasta && cf_pasta_de_kit(pasta) && !strcmp(pasta->id, esperado));
+    snprintf(esperado, sizeof esperado, "%s %02d", renomeado ? "Renamed" : "Local", indiceLocal);
+    assert(!strcmp(titulo, esperado) && !strcmp(pasta->title, esperado));
+  }
+
+  char *gravado = dados_ler("colfixada.txt");
+  assert(gravado);
+  const char *ultimo = misto ? "kit_0_1" : "kit_0_0";
+  int slot = indicePinNoLeitorAnterior(gravado, ultimo);
+  printf("reimport reordered%s%s: header=%s last-local-pin=%s old-reader-slot=%d count=%d\n",
+      renomeado ? "+renamed" : "", misto ? "+mixed" : "",
+      matrizHeaderAtual(), ultimo, slot, cf_n());
+  assert(!strcmp(matrizHeaderAtual(), misto ? "plain" : "tab"));
+  if (!misto) assert(slot == 15);
+  free(gravado);
+
+  recarregarPerfil();
+  assert(cf_n() == 16 && !strcmp(matrizHeaderAtual(), misto ? "plain" : "tab"));
+  for (int i = 0; i < 16; i++) {
+    char id[CF_ID_MAX], esperado[64], titulo[64];
+    const ColFolder *pasta = cf_pasta(i);
+    if (misto && i == 7) {
+      snprintf(esperado, sizeof esperado, "conta:kit_1_0");
+      assert(cf_id(i, id, sizeof id) && !strcmp(id, esperado));
+      assert(pasta && !pasta->extra && !strcmp(pasta->id, "kit_1_0"));
+      cf_titulo(i, titulo, sizeof titulo);
+      assert(!strcmp(titulo, "Account Favorites"));
+      continue;
+    }
+    int indiceLocal = i - (misto && i > 7 ? 1 : 0);
+    snprintf(esperado, sizeof esperado, "kit_0_%d", 15 - indiceLocal);
+    assert(cf_id(i, id, sizeof id) && !strcmp(id, esperado));
+    assert(pasta && cf_pasta_de_kit(pasta) && !strcmp(pasta->id, esperado));
+    snprintf(esperado, sizeof esperado, "%s %02d", renomeado ? "Renamed" : "Local", indiceLocal);
+    cf_titulo(i, titulo, sizeof titulo);
+    assert(!strcmp(titulo, esperado) && !strcmp(pasta->title, esperado));
+  }
+  gravado = dados_ler("colfixada.txt");
+  assert(gravado);
+  if (!misto) assert(indicePinNoLeitorAnterior(gravado, ultimo) == 15);
+  free(gravado);
+  puts("homekit_app: reordered kit preserves current-reader pins and profile header policy");
+}
+
+static void compat16RecuperaKitIlegivelSemTrocarTitulo(void) {
+  matrizPrepararKit(0, 1);
+  for (int i = 0; i < col_n(); i++) {
+    const ColFolder *pasta = col_folder(i);
+    if (cf_pasta_de_kit(pasta)) assert(cf_alternar(pasta));
+  }
+  assert(cf_n() == 16);
+  char *fixadas = dados_ler("colfixada.txt");
+  assert(fixadas && fixadas[0] == '\t' && !strncmp(fixadas + 1, "#cf2\n", 5));
+  assert(dados_gravar("colfixada.txt", fixadas + 1));
+  free(fixadas);
+  recarregarPerfil();
+  assert(!strcmp(matrizHeaderAtual(), "plain"));
+  assert(dados_gravar(arquivo, "[{"));
+  recarregarPerfil();
+  assert(!homekit_tem() && cf_n() == 16);
+
+  char json[8192];
+  size_t uso = (size_t)snprintf(json, sizeof json,
+      "[{\"id\":\"replacement\",\"title\":\"Replacement\",\"folders\":[");
+  for (int i = 0; i < 16; i++) {
+    char pasta[256];
+    int n = snprintf(pasta, sizeof pasta,
+        "{\"id\":\"r%02d\",\"title\":\"Replacement %02d\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":%d}]}",
+        i, i, i + 901);
+    assert(n > 0 && (size_t)n < sizeof pasta);
+    if (i) {
+      assert(uso + 1 < sizeof json);
+      json[uso++] = ',';
+      json[uso] = 0;
+    }
+    assert(uso + (size_t)n + 4 < sizeof json);
+    memcpy(json + uso, pasta, (size_t)n + 1);
+    uso += (size_t)n;
+  }
+  assert(uso + 4 < sizeof json);
+  memcpy(json + uso, "]}]", 4);
+  assert(homekit_aplicar_json(json) == HK_OK);
+  assert(cf_n() == 16);
+  char *gravado = dados_ler("colfixada.txt");
+  assert(gravado);
+  char *primeiroPin = strchr(gravado, '\n');
+  assert(primeiroPin);
+  primeiroPin++;
+  char *fimPin = strchr(primeiroPin, '\n');
+  assert(fimPin);
+  *fimPin = 0;
+  printf("unreadable kit recovery: header=%s first-pin=%s\n", matrizHeaderAtual(), primeiroPin);
+  assert(!strcmp(matrizHeaderAtual(), "plain"));
+  assert(!strcmp(primeiroPin, "kit_0_0\tLocal 00"));
+  free(gravado);
+  for (int i = 0; i < 16; i++) {
+    char id[CF_ID_MAX], esperado[64];
+    assert(cf_id(i, id, sizeof id));
+    snprintf(esperado, sizeof esperado, "kit_0_%d", i);
+    assert(!strcmp(id, esperado));
+  }
+  recarregarPerfil();
+  assert(cf_n() == 16 && !strcmp(matrizHeaderAtual(), "plain"));
+  gravado = dados_ler("colfixada.txt");
+  assert(gravado && strstr(gravado, "kit_0_0\tLocal 00\n"));
+  free(gravado);
+  puts("homekit_app: unreadable kit recovery keeps unverified pin identity conservative");
+}
+
+static void compat16WriterRoundtrip(int misto, int snapshotConhecido) {
+  matrizPrepararKit(misto, snapshotConhecido);
+  const ColFolder *locais[16] = {0}, *conta = NULL;
+  int nLocais = 0;
+  for (int i = 0; i < col_n(); i++) {
+    const ColFolder *pasta = col_folder(i);
+    if (!pasta) continue;
+    if (cf_pasta_de_kit(pasta) && nLocais < 16) locais[nLocais++] = pasta;
+    else if (!pasta->extra && !conta) conta = pasta;
+  }
+  assert(nLocais == 16);
+  if (misto) assert(conta && !strcmp(conta->id, "kit_1_0"));
+  int local = 0;
+  for (int i = 0; i < 16; i++) {
+    const ColFolder *pasta = misto && i == 7 ? conta : locais[local++];
+    assert(cf_alternar(pasta));
+  }
+  const char *esperado = getenv("EXPECT_HEADER");
+  assert(esperado && (!strcmp(esperado, "tab") || !strcmp(esperado, "plain")));
+  assert(!strcmp(matrizHeaderAtual(), esperado));
+  assert(matrizVerificarEstado(misto));
+  printf("writer kind=%s first-save-header=%s count=%d\n",
+      misto ? "mixed" : "local", matrizHeaderAtual(), cf_n());
+  recarregarPerfil();
+  assert(matrizVerificarEstado(misto));
+  const ColFolder *ultimo = cf_pasta(15);
+  assert(ultimo && !cf_alternar(ultimo) && cf_alternar(ultimo));
+  assert(!strcmp(matrizHeaderAtual(), esperado));
+  recarregarPerfil();
+  assert(matrizVerificarEstado(misto));
+  printf("writer kind=%s save-again-header=%s count=%d\n",
+      misto ? "mixed" : "local", matrizHeaderAtual(), cf_n());
+}
+
+
 int main(int argc, char **argv) {
   dados_iniciar(NULL);
   fil_definir_perfil(1);
   cf_definir_perfil(1);
   homekit_iniciar();
+  if (argc == 2 && !strcmp(argv[1], "compat16-matrix")) {
+    compat16Matriz();
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "compat16-writer-local")) {
+    compat16WriterRoundtrip(0, 1);
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "compat16-writer-mixed")) {
+    compat16WriterRoundtrip(1, 1);
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "compat16-writer-ambiguous")) {
+    compat16WriterRoundtrip(0, 0);
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "compat16-reimport-reordered-kit")) {
+    compat16ReimportaKitReordenado(0, 0);
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "compat16-reimport-reordered-renamed-kit")) {
+    compat16ReimportaKitReordenado(1, 0);
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "compat16-reimport-reordered-renamed-mixed")) {
+    compat16ReimportaKitReordenado(1, 1);
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "compat16-recover-unreadable-kit")) {
+    compat16RecuperaKitIlegivelSemTrocarTitulo();
+    return 0;
+  }
   if (argc >= 2 && !strncmp(argv[1], "perfil-lote-", 12)) {
     if (argc == 2) concorrerLeituraPerfil(argv[0], argv[1]);
     else if (!strcmp(argv[2], "importar")) {
@@ -2373,6 +2758,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "refixar-kit-removido")) refixarKitAntigo(0);
   else if (argc == 2 && !strcmp(argv[1], "refixar-kit-trocado")) refixarKitAntigo(1);
   else if (argc == 2 && !strcmp(argv[1], "fixar-pasta-da-conta")) fixarPastaDaConta();
+  else if (argc == 2 && !strcmp(argv[1], "cabecalho-leitor-anterior")) cabecalhoCompatibilidadeLeitorAnterior();
   else if (argc == 2 && !strcmp(argv[1], "rollback-mescla-pin-duplicado")) rollbackMesclaPinDuplicado();
   else if (argc == 2 && !strcmp(argv[1], "rename-pin-atual-import-kit")) renamePinAtualImportKitPreservaOrigem();
   else if (argc == 2 && !strcmp(argv[1], "offline-mostra-pin-conta-cache")) offlineMostraPinContaEmCache();
