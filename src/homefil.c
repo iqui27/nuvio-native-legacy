@@ -564,6 +564,28 @@ static const char *cfIdDeOrigem(const CfFixa *fixa, int ehKit) {
   return ehKit && fixa->destinoKit[0] && fixa->destinoKit[0] != '-' ? fixa->destinoKit : fixa->id;
 }
 
+static int cfLegadoContaOfflineCorresponde(const CfFixa *fixa, int p, const char *pinId) {
+  if (!fixa->legado || idSinteticoKit(fixa->id) || cfContaPronta(p) ||
+      strncmp(fixa->id, CF_CONTA_ESC, sizeof CF_CONTA_ESC - 1)) return 0;
+  const ColFolder *pConta, *pKit;
+  cfProcurarOrigens(p, fixa->id, &pConta, &pKit);
+  if (!pConta || strcmp(fixa->titulo, pConta->title)) return 0;
+  char candidato[CF_ID_MAX];
+  return cfPinId(cfIdDeOrigem(fixa, 0), 0, candidato, sizeof candidato) && !strcmp(candidato, pinId);
+}
+
+static int cfPinConflitoOffline(const CfFixa *fixa, int p, const char *pinId) {
+  if (cfContaPronta(p)) return 0;
+  for (int i = 0; i < cfN; i++) {
+    const CfFixa *outra = &cfFixas[i];
+    int corresponde = fixa->legado ?
+        (outra->legado ? cfLegadoContaOfflineCorresponde(outra, p, pinId) : !strcmp(outra->id, pinId)) :
+        (outra->legado && cfLegadoContaOfflineCorresponde(outra, p, pinId));
+    if (corresponde && strcmp(outra->titulo, fixa->titulo)) return 1;
+  }
+  return 0;
+}
+
 // Depois de uma troca, o ID legado pode ter sido reutilizado por outra pasta.
 static const ColFolder *cfKitPorDestino(const CfFixa *fixa, const ColFolder *pastas, int n) {
   if (fixa->destinoKit[0] == '-') return NULL;
@@ -581,7 +603,10 @@ static int cfClassificarLegado(const CfFixa *fixa, int p, int *kitEstado, CfUsoL
       if (uso == CF_MIGRAR) return 0;
       const ColFolder *pConta, *pKit;
       cfProcurarOrigens(p, fixa->id, &pConta, &pKit);
-      return pConta && !strcmp(fixa->titulo, pConta->title);
+      char pinId[CF_ID_MAX];
+      return pConta && !strcmp(fixa->titulo, pConta->title) &&
+          cfPinId(cfIdDeOrigem(fixa, 0), 0, pinId, sizeof pinId) &&
+          !cfPinConflitoOffline(fixa, p, pinId);
     }
     return 1;
   }
@@ -1054,10 +1079,23 @@ typedef struct {
   unsigned tam;
 } CfResolucao;
 
+static int cfResolverCorrente(void *contexto) {
+  const CfResolucao *r = contexto;
+  pthread_mutex_lock(&cfTrava);
+  int conflito = cfPinConflitoOffline(r->fixa, perfis_ativo(), r->fixa->id);
+  pthread_mutex_unlock(&cfTrava);
+  if (conflito) return 0;
+  snprintf(r->dst, r->tam, "%s", r->fixa->id);
+  return 1;
+}
+
 static int cfResolverLegado(void *contexto) {
   const CfResolucao *r = contexto;
   int kitEstado = CF_KIT_CONSULTAR;
-  return cfPinLegado(r->fixa, perfis_ativo(), &kitEstado, CF_EXIBIR, r->dst, r->tam);
+  pthread_mutex_lock(&cfTrava);
+  int resolvido = cfPinLegado(r->fixa, perfis_ativo(), &kitEstado, CF_EXIBIR, r->dst, r->tam);
+  pthread_mutex_unlock(&cfTrava);
+  return resolvido;
 }
 
 static int cfResolverId(const CfFixa *fixa, char *dst, unsigned tam) {
@@ -1065,8 +1103,8 @@ static int cfResolverId(const CfFixa *fixa, char *dst, unsigned tam) {
   dst[0] = 0;
   if (!fixa->id[0]) return 0;
   if (!fixa->legado) {
-    snprintf(dst, tam, "%s", fixa->id);
-    return 1;
+    CfResolucao r = { fixa, dst, tam };
+    return cfSobColecoes(cfResolverCorrente, &r);
   }
   CfResolucao r = { fixa, dst, tam };
   return cfSobColecoes(cfResolverLegado, &r);
