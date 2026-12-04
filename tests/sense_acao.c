@@ -300,6 +300,62 @@ static void esperarPronto(SenseResposta *out) {
   assert(0 && "timeout esperando senseacao_estado");
 }
 
+static void testar_sequencia_offline(void) {
+  SenseResposta r;
+  int chamadasAntes = mockHttpChamadas;
+  int consentAntes = mockConsent;
+  mockOffline = 1;
+  mockConsent = FAROL_CONSENT_SIM;
+  mockCat[4] = mockCat[3];
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt0234215");
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "The Matrix Reloaded");
+  snprintf(mockCat[4].meta, sizeof mockCat[4].meta, "2003 · 138 min");
+  mockCatN = 5;
+
+  assert(senseacao_pedir("Comparar Matrix e Matrix 2"));
+  esperarPronto(&r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0234215"));
+
+  CatItem original = mockCat[3];
+  mockCat[3] = mockCat[4];
+  mockCat[4] = original;
+  assert(senseacao_pedir("Buscar Matrix"));
+  esperarPronto(&r);
+  assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos >= 1);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
+  assert(senseacao_pedir("Buscar Matrix 2"));
+  esperarPronto(&r);
+  assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos == 1);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0234215"));
+  assert(!r.usouServidor && mockHttpChamadas == chamadasAntes);
+  mockConsent = consentAntes;
+  mockOffline = 0;
+  senseacao_iniciar();
+
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "The Matrix");
+  senseacao_resolver_local("Comparar Matrix 2 e The Matrix", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0234215"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0133093"));
+
+  mockCat[5] = mockCat[3];
+  snprintf(mockCat[5].imdb, sizeof mockCat[5].imdb, "tt9002003");
+  snprintf(mockCat[5].titulo, sizeof mockCat[5].titulo, "Matrix Revolutions");
+  mockCatN = 6;
+  senseacao_resolver_local("Comparar Matrix e Matrix 2", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 1);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
+
+  snprintf(mockCat[5].titulo, sizeof mockCat[5].titulo, "Matrix 2: Parte Dois");
+  senseacao_resolver_local("Comparar Matrix e Matrix 2", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9002003"));
+  popularCatalogo();
+}
+
 static int utf8_valido(const char *texto) {
   const unsigned char *p = (const unsigned char *)texto;
   if (!p) return 0;
@@ -396,6 +452,7 @@ int main(void) {
   popularCatalogo();
   senseacao_teste_relogio(relogioTeste);
   senseacao_iniciar();
+  testar_sequencia_offline();
   testar_montagens_utf8();
 
   mockIdioma = IDIOMA_EN;

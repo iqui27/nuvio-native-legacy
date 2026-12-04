@@ -630,6 +630,18 @@ static const char *mapearGeneroAlias(const char *tok) {
   return NULL;
 }
 
+static const char *consultaSemComandoBusca(const char *consulta) {
+  static const char *const comandos[] = {
+    "buscar ", "busca ", "procurar ", "procura ", "mostrar ", "mostra ",
+    "quero ver ", "quero assistir "
+  };
+  for (size_t i = 0; i < sizeof comandos / sizeof *comandos; i++) {
+    size_t n = strlen(comandos[i]);
+    if (!strncmp(consulta, comandos[i], n)) return consulta + n;
+  }
+  return consulta;
+}
+
 static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilme,
                             int soTipoSerie, int soCurto, int permitirFallback, SenseTitulo *out) {
   char normQ[256], tokens[10][32];
@@ -654,6 +666,7 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
     temSofaExp = sensesofa_explicacao(sofaExp, sizeof sofaExp) && sofaExp[0];
 
   dobrarAscii(consulta, normQ, sizeof normQ);
+  const char *tituloPedido = consultaSemComandoBusca(normQ);
   {
     const char *p = normQ;
     while (*p && nTok < 10) {
@@ -705,7 +718,10 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
           score += 20;
         if (strstr(nd, tokens[t])) score += 15;
       }
-      if (score > 0 && ci->nota >= 70) score += 3;
+      if (score > 0) {
+        if (!strcmp(nt, tituloPedido)) score += 32;
+        if (ci->nota >= 70) score += 3;
+      }
     }
 
     if (score > 0 && temPol && pSnap.pol.familia && sensepolitica_bonus)
@@ -878,6 +894,105 @@ static int anoDoMeta(const char *meta) {
   return meta ? anoDeQuatroDigitos(meta) : 0;
 }
 
+static const char *semArtigoInicial(const char *titulo) {
+  if (!strncmp(titulo, "the ", 4)) return titulo + 4;
+  if (!strncmp(titulo, "os ", 3) || !strncmp(titulo, "as ", 3)) return titulo + 3;
+  if (!strncmp(titulo, "o ", 2) || !strncmp(titulo, "a ", 2)) return titulo + 2;
+  return titulo;
+}
+
+// O sufixo numerado ocupa um ou dois digitos inteiros, nunca o ano da edicao.
+static int lerNumeroSequencia(const char *p, int *largura) {
+  if (*p != ' ' || p[1] < '1' || p[1] > '9') return 0;
+  int num = p[1] - '0', n = 2;
+  if (isdigit((unsigned char)p[n])) num = num * 10 + (p[n++] - '0');
+  if (p[n] && p[n] != ' ') return 0;
+  *largura = n;
+  return num;
+}
+
+// Sem uma colecao no cache, so inferimos por ano para filmes que compartilham
+// o titulo-base inteiro. Um titulo numerado literal sempre tem prioridade.
+static int resolverSequenciaCatalogo(const char *base, size_t n, int numero) {
+  enum { ANO_MIN = 1900, ANO_MAX = 2100 };
+  int porAno[ANO_MAX - ANO_MIN + 1] = {0};
+  int anoBase = 0, indeterminado = 0;
+  int idxLiteral = -1, nivelLiteral = 0;
+  if (!cat_n || !cat_item || !n || numero < 1) return -1;
+  const char *semArtigo = semArtigoInicial(base);
+  size_t artigo = (size_t)(semArtigo - base);
+  if (artigo >= n) return -1;
+  base = semArtigo;
+  n -= artigo;
+  int total = cat_n();
+  for (int i = 0; i < total; i++) {
+    const CatItem *ci = cat_item(i);
+    char norm[180], canon[180];
+    if (!ci || !ci->imdb[0] || strcmp(ci->tipo, "movie")) continue;
+    dobrarAscii(ci->titulo, norm, sizeof norm);
+    canonFraseBusca(norm, canon, sizeof canon);
+    const char *t = semArtigoInicial(canon);
+    if (strncmp(t, base, n) || (t[n] && t[n] != ' ')) continue;
+    int largura;
+    int literal = lerNumeroSequencia(t + n, &largura);
+    if (literal == numero) {
+      int nivel = t[n + largura] ? 1 : 2;
+      if (nivel > nivelLiteral) {
+        nivelLiteral = nivel;
+        idxLiteral = i;
+      } else if (nivel == nivelLiteral && idxLiteral >= 0) {
+        const CatItem *prev = cat_item(idxLiteral);
+        if (!prev || strcmp(prev->imdb, ci->imdb)) idxLiteral = -1;
+      }
+      continue;
+    }
+    int ano = anoDoMeta(ci->meta);
+    if (literal || ano < ANO_MIN || ano > ANO_MAX) {
+      indeterminado = 1;
+      continue;
+    }
+    if (!t[n]) {
+      if (anoBase && anoBase != ano) indeterminado = 1;
+      anoBase = ano;
+    }
+    int *slot = &porAno[ano - ANO_MIN];
+    if (!*slot) *slot = i + 1;
+    else if (*slot > 0) {
+      const CatItem *prev = cat_item(*slot - 1);
+      if (!prev || strcmp(prev->imdb, ci->imdb)) *slot = -1;
+    }
+  }
+  if (nivelLiteral) {
+    const CatItem *ci = idxLiteral >= 0 ? cat_item(idxLiteral) : NULL;
+    return itemSeguroParaPerfil(ci) ? idxLiteral : -1;
+  }
+  if (!anoBase || indeterminado) return -1;
+  for (int ano = anoBase; ano <= ANO_MAX; ano++) {
+    int slot = porAno[ano - ANO_MIN];
+    if (!slot) continue;
+    if (slot < 0) return -1;
+    if (--numero == 0) return itemSeguroParaPerfil(cat_item(slot - 1)) ? slot - 1 : -1;
+  }
+  return -1;
+}
+
+static int buscarSequenciaDireta(const char *normConsulta, SenseTitulo *out) {
+  char canon[SENSE_FRASE_MAX];
+  canonFraseBusca(normConsulta, canon, sizeof canon);
+  const char *titulo = consultaSemComandoBusca(canon);
+  const char *sufixo = strrchr(titulo, ' ');
+  int largura;
+  if (!sufixo) return 0;
+  int numero = lerNumeroSequencia(sufixo, &largura);
+  if (!numero) return 0;
+  int idx = resolverSequenciaCatalogo(titulo, (size_t)(sufixo - titulo), numero);
+  if (idx < 0) return 0;
+  const CatItem *ci = cat_item(idx);
+  if (!ci) return 0;
+  preencherSenseTituloDeCat(idx, ci, ci->genero, out);
+  return 1;
+}
+
 static int canonEhConectorComparacao(const char *canon) {
   return canon && (!strcmp(canon, "contra") || !strcmp(canon, "versus") || !strcmp(canon, "vs"));
 }
@@ -904,6 +1019,7 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
   int totalCat, got = 0, nMatch = 0;
   long mpos[SENSE_MATCH_EXATO_MAX];
   int mind[SENSE_MATCH_EXATO_MAX], mlen[SENSE_MATCH_EXATO_MAX], mord[SENSE_MATCH_EXATO_MAX], mcross[SENSE_MATCH_EXATO_MAX], manoOk[SENSE_MATCH_EXATO_MAX];
+  int mliteral[SENSE_MATCH_EXATO_MAX];
   char mcan[SENSE_MATCH_EXATO_MAX][180];
   int escolhidos[SENSE_MATCH_EXATO_MAX], nEsc = 0;
   if (!normConsulta || !cat_n || !cat_item || !out || maxTitulos < 1) return 0;
@@ -921,23 +1037,40 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
     if (soTipoSerie && strcmp(ci->tipo, "series") != 0) continue;
     dobrarAscii(ci->titulo, nt, sizeof nt);
     canonFraseBusca(nt, ntCan, sizeof ntCan);
-    if (!ntCan[0]) continue;
-    size_t n = strlen(ntCan);
-    p = strstr(consultaCan, ntCan);
+    int filme = !strcmp(ci->tipo, "movie");
+    const char *titulo = filme ? semArtigoInicial(ntCan) : ntCan;
+    if (!titulo[0]) continue;
+    size_t n = strlen(titulo);
+    size_t artigo = (size_t)(titulo - ntCan);
+    p = strstr(consultaCan, titulo);
     while (p && nMatch < SENSE_MATCH_EXATO_MAX) {
       int antesOk = (p == consultaCan) || !isalnum((unsigned char)p[-1]);
       int depoisOk = !p[n] || !isalnum((unsigned char)p[n]);
       if (antesOk && depoisOk) {
-        mpos[nMatch] = (long)(p - consultaCan) + 1;
-        mlen[nMatch] = (int)n;
-        mind[nMatch] = i;
+        const char *inicio = p;
+        if (artigo && (size_t)(p - consultaCan) >= artigo &&
+            !strncmp(p - artigo, ntCan, artigo) &&
+            (p - artigo == consultaCan || (p - artigo)[-1] == ' '))
+          inicio -= artigo;
+        size_t nTrecho = n + (size_t)(p - inicio);
+        int largura = 0, idx = i;
+        if (filme) {
+          int numero = lerNumeroSequencia(p + n, &largura);
+          if (numero) idx = resolverSequenciaCatalogo(inicio, nTrecho, numero);
+        }
+        if (idx < 0) { idx = i; largura = 0; }
+        mpos[nMatch] = (long)(inicio - consultaCan) + 1;
+        mlen[nMatch] = (int)nTrecho + largura;
+        mind[nMatch] = idx;
+        mliteral[nMatch] = !largura && (size_t)(p - inicio) == artigo;
         copiarTxt(mcan[nMatch], sizeof mcan[0], ntCan);
         mcross[nMatch] = canonTemToken(ntCan, "vs") || canonTemToken(ntCan, "versus");
         int anoPedido = anoLogoAposTrecho(consultaCan, mpos[nMatch], mlen[nMatch]);
-        manoOk[nMatch] = anoPedido && anoDoMeta(ci->meta) == anoPedido;
+        const CatItem *citado = idx == i ? ci : cat_item(idx);
+        manoOk[nMatch] = anoPedido && citado && anoDoMeta(citado->meta) == anoPedido;
         nMatch++;
       }
-      p = strstr(p + 1, ntCan);
+      p = strstr(p + 1, titulo);
     }
     if (nMatch >= SENSE_MATCH_EXATO_MAX) break;
   }
@@ -950,9 +1083,10 @@ static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
       if (mpos[mb] < mpos[ma]) antes = 1;
       else if (mpos[mb] == mpos[ma]) {
         if (mcross[mb] != mcross[ma]) antes = !mcross[mb];
-        else if (mlen[mb] > mlen[ma]) antes = 1;
-        else if (mlen[mb] == mlen[ma] && manoOk[mb] != manoOk[ma]) antes = manoOk[mb];
-        else if (mlen[mb] == mlen[ma] && manoOk[mb] == manoOk[ma] && mb < ma) antes = 1;
+        else if (mlen[mb] != mlen[ma]) antes = mlen[mb] > mlen[ma];
+        else if (mliteral[mb] != mliteral[ma]) antes = mliteral[mb];
+        else if (manoOk[mb] != manoOk[ma]) antes = manoOk[mb];
+        else antes = mb < ma;
       }
       if (antes) {
         mord[a] = mb;
@@ -2527,7 +2661,9 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   SenseBloco *bt = &out->blocos[out->nBlocos++];
   bt->tipo = SENSE_B_TITULOS;
   copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc("Sugestões no seu catálogo"));
-  bt->nTitulos = buscarNoCatalogo(limpa, SENSE_TITULOS_MAX, soFilme, soSerie, soCurto, 1, bt->titulos);
+  if (!soSerie && !soCurto) bt->nTitulos = buscarSequenciaDireta(norm, bt->titulos);
+  if (!bt->nTitulos)
+    bt->nTitulos = buscarNoCatalogo(limpa, SENSE_TITULOS_MAX, soFilme, soSerie, soCurto, 1, bt->titulos);
   if (bt->nTitulos > 0) {
     snprintf(out->fala, sizeof out->fala, txtLoc("%d opções encontradas para \"%s\"."), bt->nTitulos, limpa);
     adicionarSugestao(out, "Criar lista com esses");
