@@ -125,6 +125,39 @@ static int navigationMove(SDL_Keycode);
 #include "detrotulo.h"
 #include "faroldetalhe.h"
 #include "proximo.h"
+#include "faroltexto.h"
+#ifdef NV_ILHAACAO_H
+typedef IlhaAcao DetIlhaAcao;
+#else
+typedef struct {
+  const char *icone, *frase, *titulo, *onde, *thumb, *arte;
+  int tipo, voar;
+  void (*desfazer)(const void *);
+  const void *ctx;
+  size_t ctxN;
+} DetIlhaAcao;
+extern void ilhaacao_feita(const DetIlhaAcao *a) __attribute__((weak));
+#endif
+extern int  perfis_ativo(void) __attribute__((weak));
+extern int  perfil_ajustes_travados(int idx) __attribute__((weak));
+extern int  farolsinal_recomendar(void) __attribute__((weak));
+extern void farolsinal_mais_assim(const CatItem *ci) __attribute__((weak));
+extern void farolsinal_recusar(const CatItem *ci) __attribute__((weak));
+extern void farolsinal_desfazer_recusa(const CatItem *ci) __attribute__((weak));
+extern int  farol_recusar_titulo(const char *imdb) __attribute__((weak));
+extern int  farol_restaurar_titulo(const char *imdb) __attribute__((weak));
+extern int  farolcompara_abrir_titulos(const int *catIndices, int n,
+                                       const int32_t *pontos, int tempoMin) __attribute__((weak));
+static struct { char imdb[24]; int catIdx; } detCmpSel[3];
+static int detCmpN, detCmpPerfil = -1;
+static void detDesfazerNaoEParaMim(const void *p) {
+  const CatItem *item = p;
+  int ativo = perfis_ativo ? perfis_ativo() : 0;
+  if (!item || !item->imdb[0]) return;
+  if (perfil_ajustes_travados && perfil_ajustes_travados(ativo)) return;
+  if (farolsinal_desfazer_recusa) farolsinal_desfazer_recusa(item);
+  if (farol_restaurar_titulo) farol_restaurar_titulo(item->imdb);
+}
 static void ponteiroDetalhe(int r, int c);   // ponteiro do Magic Remote (#99)
 static int moverFileira(int dy);
 static void heroReiniciar(void);
@@ -264,6 +297,7 @@ static GfxRect colecaoListaRect(void) {
 
 static HomeItem item;
 static int  aberto = 0, saindo = 0;
+static int  detEpAlvoT = 0, detEpAlvoE = 0;
 static unsigned ciclo = 0;
 static int  idx = 0;                 // titulo atual dentro do acervo
 // A IDENTIDADE do titulo aberto, e uma copia dele. Ver revalidarIdx.
@@ -1844,6 +1878,7 @@ static void abrirInterno(const HomeItem *it) {
   audAberta = 0; audTempAberta = -1; audTempVista = -1; frasesAberta = 0;
   item = *it;
   aberto = 1; saindo = 0; nivel = 0; botao = 0; focoAmigos = 0; focoServidor = -1; fonteServidorPedida = -1; servidoresDisponiveis = 0; srvAvailabilityIndex = -1;
+  detEpAlvoT = 0; detEpAlvoE = 0;
   if (!++ciclo) ciclo = 1;
   pedReproduzir = 0; pedDoInicio = 0; pedReproduzirExterno = 0;
   amtui_fechar();
@@ -2010,6 +2045,8 @@ void detail_fechar(void) {
   musicaui_fechar();
   pessoaBuscaCancelar();
   pediuRelogio = 0;
+  detEpAlvoT = 0;
+  detEpAlvoE = 0;
   sinopse_fechar();
   if (!aberto || saindo) return;
   faroldetalhe_fechar();
@@ -2025,6 +2062,8 @@ void detail_fechar_seco(void) {
   musicaui_fechar();
   pessoaBuscaCancelar();
   pediuRelogio = 0;
+  detEpAlvoT = 0;
+  detEpAlvoE = 0;
   sinopse_fechar();
   if (!aberto) return;
   faroldetalhe_fechar();
@@ -2332,10 +2371,33 @@ static int proximoDosVistos(const CatItem *ci, int *temp, int *epis) {
 // dono relatou.
 //
 // `origem` (opcional) devolve 1 = foco, 2 = retomar, 3 = proximo, 0 = primeiro.
+void detail_selecionar_episodio(int temporada, int episodio) {
+  if (episodio > 0 && temporada >= 0) {
+    detEpAlvoT = temporada;
+    detEpAlvoE = episodio;
+  } else {
+    detEpAlvoT = 0;
+    detEpAlvoE = 0;
+  }
+}
+
 static int episodioPadrao(int *temp, int *epis, int *origem) {
   const CatItem *ci = cat_item(idx);
   const CatEp *ep;
+  int ft = 0, fe = 0;
   if (origem) *origem = 0;
+  if (detEpAlvoE > 0 && detEpAlvoT >= 0) {
+    if (temp) *temp = detEpAlvoT;
+    if (epis) *epis = detEpAlvoE;
+    if (origem) *origem = 1;
+    return 1;
+  }
+  if (cat_episodio_fixado_item(idx, &ft, &fe, NULL, 0) && fe > 0 && ft >= 0) {
+    if (temp) *temp = ft;
+    if (epis) *epis = fe;
+    if (origem) *origem = 1;
+    return 1;
+  }
   if (ci && rewatch_ativa(ci->imdb)) {
     int pct = 0;
     if (!rewatch_alvo(ci->imdb, cat_episodio(idx, 0), cat_n_episodios(idx), temp, epis, &pct)) return 0;
@@ -3084,6 +3146,13 @@ static void maisDisponiveis(int d[DMAIS_N]) {
   d[DMAIS_TRAVAR] = !detalheRetrato() && temTravar();
   { const CqTrilha *ts[1];
     d[DMAIS_TRILHA] = ci && cqd_trilhas_de(ci->imdb, ci->tipo, ts, 1) > 0; }
+  { int ativo = perfis_ativo ? perfis_ativo() : 0;
+    int podeGosto = ci && ci->imdb[0] &&
+      (farolsinal_recomendar && farolsinal_recomendar()) &&
+      !(perfil_ajustes_travados && perfil_ajustes_travados(ativo));
+    d[DMAIS_COMPARAR] = (ci && ci->imdb[0] && farolcompara_abrir_titulos != NULL) ? 1 : 0;
+    d[DMAIS_MAIS_ASSIM] = podeGosto ? 1 : 0;
+    d[DMAIS_NAO_PARA_MIM] = podeGosto ? 1 : 0; }
 }
 static int temMais(void) {
   int d[DMAIS_N], i;
@@ -3374,6 +3443,72 @@ static void executarMais(int dm) {
     // recebe o D-pad ate fechar.
     const CatItem *ci = cat_item(idx);
     if (ci) recenviar_abrir(ci);
+  } else if (dm == DMAIS_MAIS_ASSIM) {
+    const CatItem *ci = cat_item(idx);
+    int ativo = perfis_ativo ? perfis_ativo() : 0;
+    if (ci && (!perfil_ajustes_travados || !perfil_ajustes_travados(ativo)) &&
+        farolsinal_recomendar && farolsinal_recomendar()) {
+      CatItem item = *ci;
+      if (farolsinal_mais_assim) farolsinal_mais_assim(&item);
+      ilha_avisar("farol-gosto", ILHA_OK, "check", i18n(FT_ANOTADO), 4000u, 0);
+    }
+  } else if (dm == DMAIS_NAO_PARA_MIM) {
+    static CatItem recusaUndo;
+    const CatItem *ci = cat_item(idx);
+    int ativo = perfis_ativo ? perfis_ativo() : 0;
+    if (ci && (!perfil_ajustes_travados || !perfil_ajustes_travados(ativo)) &&
+        farolsinal_recomendar && farolsinal_recomendar()) {
+      DetIlhaAcao a;
+      recusaUndo = *ci;
+      if (farolsinal_recusar) farolsinal_recusar(&recusaUndo);
+      if (farol_recusar_titulo) farol_recusar_titulo(recusaUndo.imdb);
+      memset(&a, 0, sizeof a);
+      a.icone = "aj_x";
+      a.frase = i18n(FT_NAO_MOSTRO_MAIS);
+      a.titulo = recusaUndo.titulo;
+      a.thumb = recusaUndo.poster;
+      a.arte = recusaUndo.backdrop;
+      a.tipo = ILHA_INFO;
+      a.desfazer = detDesfazerNaoEParaMim;
+      a.ctx = &recusaUndo;
+      a.ctxN = sizeof recusaUndo;
+      if (ilhaacao_feita) ilhaacao_feita(&a);
+    }
+  } else if (dm == DMAIS_COMPARAR) {
+    const CatItem *ci = cat_item(idx);
+    int pAt = perfis_ativo ? perfis_ativo() : 0, ja = 0, i;
+    if (ci && ci->imdb[0]) {
+      if (detCmpPerfil != pAt) { detCmpN = 0; memset(detCmpSel, 0, sizeof detCmpSel); detCmpPerfil = pAt; }
+      for (i = 0; i < detCmpN; i++) {
+        if (!strcmp(detCmpSel[i].imdb, ci->imdb)) {
+          detCmpSel[i].catIdx = idx;
+          ja = 1;
+          break;
+        }
+      }
+      if (!ja) {
+        if (detCmpN >= 3) { detCmpN = 0; memset(detCmpSel, 0, sizeof detCmpSel); }
+        detCmpSel[detCmpN].catIdx = idx;
+        snprintf(detCmpSel[detCmpN].imdb, sizeof detCmpSel[detCmpN].imdb, "%s", ci->imdb);
+        detCmpN++;
+      }
+      if (detCmpN >= 2 && farolcompara_abrir_titulos) {
+        int idxs[3], ni = 0;
+        for (i = 0; i < detCmpN; i++) {
+          int ciIdx = cat_indice_por_imdb(detCmpSel[i].imdb);
+          if (ciIdx < 0) ciIdx = detCmpSel[i].catIdx;
+          if (ciIdx >= 0) {
+            int dup = 0, j;
+            for (j = 0; j < ni; j++) if (idxs[j] == ciIdx) { dup = 1; break; }
+            if (!dup) idxs[ni++] = ciIdx;
+          }
+        }
+        if (ni >= 2) farolcompara_abrir_titulos(idxs, ni, NULL, 0);
+      } else {
+        ilha_avisar("farol-compara", ILHA_INFO, "aj_scale",
+                    i18n(FT_COMPARAR_COM), 4000u, 0);
+      }
+    }
   }
 }
 
@@ -4457,8 +4592,15 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     colListaScroll = anim_mola2(&colListaVel, colListaScroll, alvo, dt, NV_MOLA2_SCROLL);
   }
   revalidarIdx();
-  { int ft = 0, fe = 0;
+  { int ft = 0, fe = 0, ocultarQuali = 0;
     if (ehSerie() && !episodioAlvo(&ft, &fe, NULL)) ft = fe = 0;
+    { VaiTocar vtLoc;
+      const CatItem *ciVt = cat_item(idx);
+      if (ciVt && ciVt->imdb[0]) vt_montar(&vtLoc, ciVt->imdb, ft, fe);
+      else memset(&vtLoc, 0, sizeof vtLoc);
+      ocultarQuali = (vtLoc.tem && (vtLoc.res[0] || vtLoc.hdr[0] || vtLoc.audio[0]) &&
+                      (heroServidor() || topoVersao())); }
+    faroldetalhe_ocultar_qualidade(ocultarQuali);
     faroldetalhe_atualizar(idx, ft, fe, dt, agora);
     faroldetalhe_retomada(idx);
     if (faroldetalhe_focado() && faroldetalhe_n_selos() <= 0) faroldetalhe_focar(0); }

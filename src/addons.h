@@ -13,6 +13,7 @@
 #define NV_ADDONS_H
 #include <stddef.h>
 #include "watchstate.h"
+#include "addonstats.h"
 #include "addonurl.h"
 #include "fontefalha.h"
 #include <stdint.h>
@@ -22,6 +23,15 @@
 typedef struct { char id[96], base[NV_ADDON_URL_MAX]; int ativo; } AddonIdentidade;
 // Copia sob a trava; -1 se a lista mudou, e de outro perfil ou nao cabe inteira.
 int addons_copiar_identidades(AddonIdentidade *saida, int max, unsigned versao, int perfil);
+
+typedef struct {
+  char nome[64];
+  char chave[ADDONSTATS_CHAVE_N];
+  int  ativo;
+  int  temFontes;
+} AddonSaudeRef;
+// Copia referencias de saude saneadas (sem base/credenciais). -1 em divergencia/erro.
+int addons_saude_copiar(AddonSaudeRef *out, int max, unsigned versao, int perfil);
 // Publicar a limpeza so enquanto a MESMA lista da conta continua protegida.
 // Ordem das travas: sessao de perfil, lista de addons, fileiras/colecoes.
 int addons_travar_lista(unsigned versao, int perfil);

@@ -436,7 +436,13 @@ int mkv_faixas_e_caps(const char *url, MkvFaixa *saida, int max,
 }
 double mkv_creditos_nomeados(const MkvCap *caps, int n) { (void)caps; (void)n; return 0.0; }
 double mkv_creditos_ultimo(const MkvCap *caps, int n) { (void)caps; (void)n; return 0.0; }
-void capmkv_aplicar(const MkvCap *caps, int n) { (void)caps; (void)n; }
+static unsigned capGeracao;
+void capmkv_zerar(void) { capGeracao++; }
+unsigned capmkv_geracao(void) { return capGeracao; }
+int capmkv_aplicar_ger(const MkvCap *caps, int n, unsigned g) {
+  (void)caps; (void)n;
+  return g == capGeracao;
+}
 // A arvore de integracao liga o painel de informacoes (js.c/vazao.c): o teste
 // nao abre o painel, os simbolos so precisam existir.
 int js_texto(const char *ini, const char *fim, const char *chave,

@@ -161,6 +161,29 @@ int cat_blocos_aposentados(void) {
 static CatItem *itens;
 static int n;
 static CatFileira fils[CAT_FIL_MAX];
+// Janelas do Sense continuam pertencendo à conta quando a Home oculta a fileira.
+// Os marcadores seguem os índices de itens e são escritos sob pubTrava.
+enum { ITEM_SENSE = 1, ITEM_OUTRA_FILEIRA = 2 };
+static unsigned char itensSense[CAT_MAX];
+
+static int fileiraSense(const char *chave) {
+  return !strncmp(chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1);
+}
+
+static int fileiraDinamica(const char *chave) {
+  return fileiraSense(chave) || !strncmp(chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1);
+}
+
+static void marcarJanela(unsigned char *marcas, int qtd, const CatFileira *f,
+                         unsigned char marca) {
+  if (f->ini < 0 || f->ini >= qtd || f->n <= 0) return;
+  int fim = f->ini + (f->n < qtd - f->ini ? f->n : qtd - f->ini);
+  for (int i = f->ini; i < fim; i++) marcas[i] |= marca;
+}
+
+static int vagaExtra(const CatItem *it) {
+  return !it->imdb[0] && !it->titulo[0] && !it->tipo[0];
+}
 static int nFils;
 static int nAlocado;
 // 1 enquanto o catalogo na tela veio do cache em disco, e nao da rede desta
@@ -233,6 +256,18 @@ static int  *epIni, *epQtd, nEps;
 // vaga e reescrita na volta le texto misturado por um quadro. Nao e heap
 // liberado e nao cresce; copiar para fora mudaria as 35 chamadas.
 static pthread_mutex_t epTrava = PTHREAD_MUTEX_INITIALIZER;
+
+typedef struct {
+  int  ativo;
+  char chaveFil[64];
+  char imdb[64];
+  int  temporada;
+  int  episodio;
+  char epVid[64];
+} CatEpFixo;
+
+#define CAT_EP_FIXO_MAX 128
+static CatEpFixo epFixos[CAT_EP_FIXO_MAX];
 // SOBE A CADA TROCA DO CATALOGO INTEIRO. Quem guarda um indice (a pagina de
 // detalhe guarda) precisa saber que ele deixou de valer — e, no caso dos
 // episodios, que a faixa dele foi ZERADA junto e ninguem vai repedir sozinho.
@@ -561,6 +596,7 @@ int cat_carregar(const char *dirArte) {
   if (!f) { printf("catalogo: %s ausente, seguindo sem ele\n", caminho); return 0; }
 
   char linha[2048];
+  memset(itensSense, 0, sizeof itensSense);
   n = 0;
   while (n < CAT_MAX && garantirEspaco(n + 1) && fgets(linha, sizeof linha, f)) {
     if (linha[0] == '\n' || linha[0] == '#') continue;
@@ -832,7 +868,9 @@ static const char *cacheMetadataLanguage(void) {
 // Version 9 records metadata language: cached poster URLs are localized too.
 // Version 10 adds exact remote episode identity, even if padding keeps sizeof stable.
 // Version 11 records when the rows last came whole from the network (frescoEm).
-#define CACHE_VERSAO 11
+// Version 12 omits exclusive Sense items even when the Home hides their row.
+// Version 11 has no provenance for items whose Sense row was already hidden.
+#define CACHE_VERSAO 12
 // Mesmo cabecalho, itens CODIFICADOS (zeros em corrida). Um CatItem tem ~16 KB
 // e quase tudo e zero (buffers de URL dimensionados para o pior caso): 1600
 // titulos eram 25,6 MB gravados na MEMFS dentro da trava do sistema de arquivos
@@ -1125,7 +1163,12 @@ int cat_gravar_cache_se_sessao(const char *dirArte, const char *donoEsperado,
     free(copia); free(copiaFils); return 0;
   }
   if (qtd > 0) memcpy(copia, itens, sizeof(CatItem) * (size_t)qtd);
-  if (qf > 0) memcpy(copiaFils, fils, sizeof(CatFileira) * (size_t)qf);
+  int qfCache = 0;
+  for (int r = 0; r < qf; r++)
+    if (!fileiraSense(fils[r].chave)) copiaFils[qfCache++] = fils[r];
+  qf = qfCache;
+  for (int i = 0; i < qtd; i++)
+    if (itensSense[i] == ITEM_SENSE) memset(&copia[i], 0, sizeof copia[i]);
   pthread_mutex_unlock(&pubTrava);
   nv_perfil_sessao_destravar();
   c.nItens = qtd; c.nFileiras = qf;
@@ -1292,11 +1335,18 @@ int cat_ler_cache(const char *dirArte) {
   fclose(f);
   // Fileiras do Farol so aparecem quando o compositor as reentrega na volta;
   // a copia do disco nunca e desenhada antes disso.
-  { int r, w = 0;
-    for (r = 0; r < nLidas; r++)
-      if (strncmp(lidas[r].chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1))
-        lidas[w++] = lidas[r];
-    nLidas = w; }
+  unsigned char marcas[CAT_MAX] = {0};
+  int manter = 0;
+  for (int r = 0; r < nLidas; r++) {
+    int dinamica = fileiraDinamica(lidas[r].chave);
+    marcarJanela(marcas, c.nItens, &lidas[r], dinamica ? 1 : 2);
+    if (!dinamica) lidas[manter++] = lidas[r];
+  }
+  nLidas = manter;
+  for (int i = 0; i < c.nItens; i++)
+    if (marcas[i] == 1) memset(&novo[i], 0, sizeof novo[i]);
+  while (c.nItens > 0 && marcas[c.nItens - 1] < 2 && vagaExtra(&novo[c.nItens - 1]))
+    c.nItens--;
   // Reaproveita o caminho de troca de bloco, que ja e o seguro para o fio de
   // desenho — e o que corta as janelas de fileira pelo tamanho real.
   cat_definir_tudo(novo, c.nItens, lidas, nLidas);
@@ -1311,21 +1361,168 @@ int cat_ler_cache(const char *dirArte) {
 
 int cat_do_cache(void) { return veioDoCache; }
 
-int cat_remover_fileiras_prefixo(const char *dirArte, const char *prefixo) {
-  static CatFileira manter[CAT_FIL_MAX];
-  size_t tam;
-  int r, m = 0, tiradas = 0;
-  if (!prefixo || !(tam = strlen(prefixo))) return 0;
-  catTravar();
-  for (r = 0; r < nFils && r < CAT_FIL_MAX; r++) {
-    if (!strncmp(fils[r].chave, prefixo, tam)) tiradas++;
-    else manter[m++] = fils[r];
+static int janelaExtraExclusiva(int r) {
+  const CatFileira *f = &fils[r];
+  if (f->n <= 0 || f->ini < 0 || f->ini > n - f->n) return 0;
+  for (int i = 0; i < nFils; i++) {
+    if (i != r && fils[i].n > 0 && fils[i].ini < f->ini + f->n &&
+        f->ini < fils[i].ini + fils[i].n) return 0;
   }
-  pthread_mutex_unlock(&pubTrava);
-  if (!tiradas) return 0;
-  cat_republicar_fileiras(manter, m);
-  cat_gravar_cache(dirArte);
+  return 1;
+}
+
+// As vagas são reutilizáveis sem deslocar índices persistidos pelo player e
+// sem mexer nas janelas de fileiras temporariamente ocultas pela Home.
+static void publicarItensExtra(CatItem *novo, int qtd) {
+  int novoN = qtd;
+  while (novoN > 0 && vagaExtra(&novo[novoN - 1])) novoN--;
+  if (novoN > nFaixas) garantirFaixas(novoN);
+  if (nFaixas > novoN) nFaixas = novoN;
+  epVersaoSobe();
+  if (novoN < n) __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
+  aposentar(itens);
+  __atomic_store_n(&itens, novo, __ATOMIC_RELEASE);
+  nAlocado = qtd;
+  __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
+}
+
+static int removerFileirasLocked(const char *chave, size_t prefixo) {
+  static CatFileira manter[CAT_FIL_MAX];
+  CatItem *novo = NULL;
+  int m = 0, tiradas = 0;
+  unsigned char marcas[CAT_MAX] = {0};
+  int limparOrfas = prefixo == sizeof CAT_PREFIXO_SENSE_USR - 1 && fileiraSense(chave);
+  unsigned char mascara = ITEM_OUTRA_FILEIRA | (limparOrfas ? ITEM_SENSE : 0);
+  for (int i = 0; i < n; i++) marcas[i] = itensSense[i] & mascara;
+  for (int r = 0; r < nFils; r++) {
+    CatFileira *f = &fils[r];
+    int corresponde = prefixo ? !strncmp(f->chave, chave, prefixo) : !strcmp(f->chave, chave);
+    if (!corresponde) {
+      manter[m++] = *f;
+      marcarJanela(marcas, n, f, ITEM_OUTRA_FILEIRA);
+    } else {
+      tiradas++;
+      if (fileiraSense(f->chave)) marcarJanela(marcas, n, f, ITEM_SENSE);
+    }
+  }
+  int limparItens = 0;
+  for (int i = 0; i < n && !limparItens; i++) limparItens = marcas[i] == ITEM_SENSE;
+  if (limparItens) {
+    novo = malloc(sizeof *novo * (size_t)n);
+    if (novo) memcpy(novo, itens, sizeof *novo * (size_t)n);
+  }
+  pthread_mutex_lock(&epTrava);
+  for (int i = 0; i < CAT_EP_FIXO_MAX; i++) {
+    CatEpFixo *ep = &epFixos[i];
+    if (ep->ativo && (prefixo ? !strncmp(ep->chaveFil, chave, prefixo) : !strcmp(ep->chaveFil, chave)))
+      memset(ep, 0, sizeof *ep);
+  }
+  if (limparItens) {
+    // Sob pressão de memória, a limpeza de conta ainda precisa acontecer.
+    CatItem *destino = novo ? novo : itens;
+    nFils = 0;
+    for (int i = 0; i < n; i++) {
+      if (marcas[i] != ITEM_SENSE) continue;
+      memset(&destino[i], 0, sizeof *destino);
+      itensSense[i] = 0;
+      if (i < nFaixas) epQtd[i] = epIni[i] = 0;
+    }
+    if (novo) publicarItensExtra(novo, n);
+    else {
+      int novoN = n;
+      while (novoN > 0 && vagaExtra(&itens[novoN - 1])) novoN--;
+      epVersaoSobe();
+      __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
+    }
+  }
+  pthread_mutex_unlock(&epTrava);
+  if (tiradas || limparItens) {
+    nFils = 0;
+    memcpy(fils, manter, sizeof *manter * (size_t)m);
+    nFils = m;
+    revisaoSobe(); mudou();
+  }
   return tiradas;
+}
+
+int cat_remover_fileiras_prefixo(const char *dirArte, const char *prefixo) {
+  if (!prefixo || !prefixo[0]) return 0;
+  catTravar();
+  int tiradas = removerFileirasLocked(prefixo, strlen(prefixo));
+  pthread_mutex_unlock(&pubTrava);
+  if (tiradas) cat_gravar_cache(dirArte);
+  return tiradas;
+}
+
+void cat_descartar_fileiras_sense(void) {
+  catTravar();
+  (void)removerFileirasLocked(CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1);
+  pthread_mutex_unlock(&pubTrava);
+}
+
+int cat_remover_fileira_chave(const char *chave) {
+  if (!chave || !chave[0]) return 0;
+  catTravar();
+  int tiradas = removerFileirasLocked(chave, 0);
+  pthread_mutex_unlock(&pubTrava);
+  return tiradas != 0;
+}
+
+int cat_publicar_fileira_extra(const CatFileira *meta, const CatItem *novos, int nNovos) {
+  if (!meta || !meta->chave[0] || !novos || nNovos < 1 || nNovos > CAT_MAX) return 0;
+  catTravar();
+  int pos = 0;
+  while (pos < nFils && strcmp(fils[pos].chave, meta->chave)) pos++;
+  int novaFileira = pos == nFils;
+  if (novaFileira && nFils == CAT_FIL_MAX) { pthread_mutex_unlock(&pubTrava); return 0; }
+
+  int iniAntiga = 0, fimAntiga = 0;
+  if (!novaFileira && janelaExtraExclusiva(pos)) {
+    iniAntiga = fils[pos].ini;
+    fimAntiga = iniAntiga + fils[pos].n;
+  }
+  int ini = n, livres = 0;
+  for (int i = 0; i < n; i++) {
+    if ((i >= iniAntiga && i < fimAntiga) || vagaExtra(&itens[i])) livres++;
+    else livres = 0;
+    if (livres == nNovos) { ini = i + 1; break; }
+  }
+  ini -= livres;
+  int qtd = ini + nNovos > n ? ini + nNovos : n;
+  if (qtd > CAT_MAX) { pthread_mutex_unlock(&pubTrava); return 0; }
+  CatItem *novo = malloc(sizeof *novo * (size_t)qtd);
+  if (!novo) { pthread_mutex_unlock(&pubTrava); return 0; }
+  if (n > 0) memcpy(novo, itens, sizeof *novo * (size_t)n);
+  memset(novo + iniAntiga, 0, sizeof *novo * (size_t)(fimAntiga - iniAntiga));
+  memcpy(novo + ini, novos, sizeof *novo * (size_t)nNovos);
+  for (int r = 0; r < nNovos; r++) {
+    if (novos[r].poster[0]) arte_reserva_registrar(novos[r].poster, novos[r].imdb, 1);
+    if (novos[r].backdrop[0]) arte_reserva_registrar(novos[r].backdrop, novos[r].imdb, 0);
+  }
+
+  int v = nFils;
+  nFils = 0;
+  pthread_mutex_lock(&epTrava);
+  for (int i = iniAntiga; i < fimAntiga && i < nFaixas; i++) epQtd[i] = epIni[i] = 0;
+  for (int i = ini; i < ini + nNovos && i < nFaixas; i++) epQtd[i] = epIni[i] = 0;
+  memset(itensSense + iniAntiga, 0, (size_t)(fimAntiga - iniAntiga));
+  memset(itensSense + ini, fileiraSense(meta->chave) ? ITEM_SENSE : ITEM_OUTRA_FILEIRA,
+         (size_t)nNovos);
+  publicarItensExtra(novo, qtd);
+  pthread_mutex_unlock(&epTrava);
+  if (novaFileira) {
+    pos = v > 0 && !strcmp(fils[0].chave, "continue_watching");
+    memmove(fils + pos + 1, fils + pos, sizeof *fils * (size_t)(v - pos));
+    v++;
+  }
+  fils[pos] = *meta;
+  fils[pos].base[0] = 0;
+  fils[pos].ini = ini;
+  fils[pos].n = nNovos;
+  nFils = v;
+  revisaoSobe(); mudou();
+  pthread_mutex_unlock(&pubTrava);
+  return 1;
 }
 
 void cat_home_fresca(long long quando) {
@@ -1743,6 +1940,7 @@ static void tirarDaJanela(int r, int indice) {
   orfao = f->ini + f->n;
   if (quantos > 0) {
     memmove(&itens[indice], &itens[indice + 1], sizeof(CatItem) * (size_t)quantos);
+    memmove(itensSense + indice, itensSense + indice + 1, (size_t)quantos);
   }
   pthread_mutex_lock(&epTrava);
   if (quantos > 0 && epIni && epQtd && orfao < nFaixas) {
@@ -2079,6 +2277,10 @@ int cat_episodios_copiar_token(int item, CatEp *out, int n, CatEpToken token) {
   return ok;
 }
 
+// O chamador já segura pubTrava. A consulta só adquire epTrava.
+static int episodioFixadoLocked(int indice, int *temporada, int *episodio,
+                                char *vidOut, size_t vidCap);
+
 static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigned tam) {
   const CatItem *c = cat_item(indiceItem);
   char base[96];
@@ -2088,7 +2290,15 @@ static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigne
   if (!c || !c->imdb[0]) return 0;
   idbase_copiar(c->imdb, base, sizeof base);
   if (t < 0 || e <= 0) { snprintf(dst, tam, "%s", c->imdb); return 1; }
-  { // CW copies may have no episodes; reuse the loaded copy's published IDs.
+  {
+    int ft = 0, fe = 0;
+    char fvid[64];
+    if (episodioFixadoLocked(indiceItem, &ft, &fe, fvid, sizeof fvid) &&
+        ft == t && fe == e && fvid[0]) {
+      snprintf(dst, tam, "%s", fvid);
+      return 1;
+    }
+    // CW copies may have no episodes; reuse the loaded copy's published IDs.
     indiceItem = cat_indice_titulo(c->imdb, indiceItem);
     n = cat_n_episodios(indiceItem);
     for (i = 0; i < n; i++) {
@@ -2525,7 +2735,7 @@ int cat_copiar_item(int i, CatItem *saida) {
   int ok = 0;
   if (!saida) return 0;
   catTravar();
-  if (itens && i >= 0 && i < n) { *saida = itens[i]; ok = 1; }
+  if (itens && i >= 0 && i < n && !vagaExtra(&itens[i])) { *saida = itens[i]; ok = 1; }
   pthread_mutex_unlock(&pubTrava);
   return ok;
 }
@@ -2805,6 +3015,8 @@ void cat_republicar_fileiras(const CatFileira *novasFils, int nNovas) {
     CatFileira f = novasFils[k];
     if (f.ini < 0 || f.ini > n || (f.n < 1 && !f.estado)) continue;
     if (f.ini + f.n > n) f.n = n - f.ini;
+    marcarJanela(itensSense, n, &f,
+                 fileiraSense(f.chave) ? ITEM_SENSE : ITEM_OUTRA_FILEIRA);
     fils[v++] = f;
   }
   nFils = v;
@@ -2884,6 +3096,7 @@ void cat_definir_tudo(const CatItem *lista, int qtd,
     pthread_mutex_lock(&epTrava);
     zerarFaixas(nAlocado);
     pthread_mutex_unlock(&epTrava);
+    memset(itensSense, 0, sizeof itensSense);
     __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
     if (novasFils && nNovas > 0) {
       int k, q = nNovas > CAT_FIL_MAX ? CAT_FIL_MAX : nNovas;
@@ -2894,7 +3107,9 @@ void cat_definir_tudo(const CatItem *lista, int qtd,
         // menos itens do que o esperado deixaria a fileira apontando para o
         // vizinho.
         if (f.ini < 0 || f.ini > n || (f.n < 1 && !f.estado)) continue;
-        if (f.ini + f.n > n) f.n = n - f.ini;
+        if (f.n > n - f.ini) f.n = n - f.ini;
+        marcarJanela(itensSense, n, &f,
+                     fileiraSense(f.chave) ? ITEM_SENSE : ITEM_OUTRA_FILEIRA);
         fils[v++] = f;
       }
       nFils = v;
@@ -2993,6 +3208,10 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
   zerarFaixas(nAlocado);
   pthread_mutex_unlock(&epTrava);
   __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
+  memmove(itensSense + cwIni + qtd, itensSense + cwIni + cwN,
+          (size_t)(novoN - cwIni - qtd));
+  memset(itensSense + cwIni, 0, (size_t)qtd);
+  memset(itensSense + novoN, 0, (size_t)(CAT_MAX - novoN));
   memcpy(fils, novas, sizeof *novas * (size_t)nv);
   nFils = nv;
   // A REFACAO NAO TRAZ DE VOLTA O QUE FOI TIRADO. montarContinuar ja filtra,
@@ -3134,4 +3353,91 @@ int cat_similares(int indice, int *saida, int max) {
           t = saida[a]; saida[a] = saida[b]; saida[b] = t;
         } }
   return k;
+}
+
+void cat_fixar_episodio_fileira(const char *chaveFil, const char *imdb,
+                                int temporada, int episodio, const char *epVid) {
+  int i, livre = -1;
+  if (!chaveFil || !chaveFil[0] || !imdb || !imdb[0] || episodio <= 0 || temporada < 0)
+    return;
+  pthread_mutex_lock(&epTrava);
+  for (i = 0; i < CAT_EP_FIXO_MAX; i++) {
+    if (epFixos[i].ativo) {
+      if (!strcmp(epFixos[i].chaveFil, chaveFil) && !strcmp(epFixos[i].imdb, imdb)) {
+        livre = i;
+        break;
+      }
+    } else if (livre < 0) {
+      livre = i;
+    }
+  }
+  if (livre < 0) {
+    memmove(&epFixos[0], &epFixos[1], sizeof epFixos[0] * (CAT_EP_FIXO_MAX - 1));
+    livre = CAT_EP_FIXO_MAX - 1;
+  }
+  memset(&epFixos[livre], 0, sizeof epFixos[livre]);
+  epFixos[livre].ativo = 1;
+  snprintf(epFixos[livre].chaveFil, sizeof epFixos[livre].chaveFil, "%s", chaveFil);
+  snprintf(epFixos[livre].imdb, sizeof epFixos[livre].imdb, "%s", imdb);
+  epFixos[livre].temporada = temporada;
+  epFixos[livre].episodio = episodio;
+  if (epVid && epVid[0])
+    snprintf(epFixos[livre].epVid, sizeof epFixos[livre].epVid, "%s", epVid);
+  pthread_mutex_unlock(&epTrava);
+}
+
+void cat_desfixar_episodio_fileira(const char *chaveFil) {
+  int i;
+  if (!chaveFil || !chaveFil[0]) return;
+  pthread_mutex_lock(&epTrava);
+  for (i = 0; i < CAT_EP_FIXO_MAX; i++) {
+    if (epFixos[i].ativo && !strcmp(epFixos[i].chaveFil, chaveFil))
+      memset(&epFixos[i], 0, sizeof epFixos[i]);
+  }
+  pthread_mutex_unlock(&epTrava);
+}
+
+static int episodioFixadoLocked(int indice, int *temporada, int *episodio,
+                                char *vidOut, size_t vidCap) {
+  int r, i, achou = 0;
+  if (temporada) *temporada = 0;
+  if (episodio) *episodio = 0;
+  if (vidOut && vidCap) vidOut[0] = 0;
+  if (indice >= 0 && indice < n && itens && itens[indice].imdb[0]) {
+    const char *imdb = itens[indice].imdb;
+    const char *chaveFil = NULL;
+    for (r = 0; r < nFils && r < CAT_FIL_MAX; r++) {
+      if (indice >= fils[r].ini && indice < fils[r].ini + fils[r].n) {
+        chaveFil = fils[r].chave;
+        break;
+      }
+    }
+    if (chaveFil && chaveFil[0]) {
+      pthread_mutex_lock(&epTrava);
+      for (i = 0; i < CAT_EP_FIXO_MAX; i++) {
+        if (epFixos[i].ativo &&
+            !strcmp(epFixos[i].chaveFil, chaveFil) &&
+            !strcmp(epFixos[i].imdb, imdb) &&
+            epFixos[i].episodio > 0) {
+          if (temporada) *temporada = epFixos[i].temporada;
+          if (episodio) *episodio = epFixos[i].episodio;
+          if (vidOut && vidCap && epFixos[i].epVid[0])
+            snprintf(vidOut, vidCap, "%s", epFixos[i].epVid);
+          achou = 1;
+          break;
+        }
+      }
+      pthread_mutex_unlock(&epTrava);
+    }
+  }
+  return achou;
+}
+
+int cat_episodio_fixado_item(int indice, int *temporada, int *episodio,
+                            char *vidOut, size_t vidCap) {
+  int achou;
+  catTravar();
+  achou = episodioFixadoLocked(indice, temporada, episodio, vidOut, vidCap);
+  pthread_mutex_unlock(&pubTrava);
+  return achou;
 }

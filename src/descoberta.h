@@ -118,6 +118,8 @@ int desc_catalogos_fora(void);
 // ordem, de colecao ou de limite — ver a nota longa em descoberta.c. Chamar do
 // fio principal.
 void desc_remontar_fileiras(void);
+void desc_recompor_farol(void);
+void desc_recompor_farol_agendar(void);
 // #366: observa o ajuste no fio principal. Ligar pede UMA montagem silenciosa
 // para preencher fileiras curtas; desligar so devolve os indices ja recebidos.
 // Mudancas de progresso/historico se refletem nos indices, sem refazer a rede.

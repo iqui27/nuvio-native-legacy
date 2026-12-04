@@ -146,6 +146,67 @@ int main(void) {
     cat_definir_tudo(estadoItens, 4, &vazio, 1);   // restaura o que os proximos casos usam
   }
 
+  // Ao carregar o cache, as fileiras dinâmicas e seus itens exclusivos somem.
+  {
+    CatItem privado = *cat_item(0), copia;
+    snprintf(privado.imdb, sizeof privado.imdb, "tt999001");
+    CatFileira sense = { .chave = CAT_PREFIXO_SENSE_USR "cache" };
+    CatFileira farol = { .chave = CAT_PREFIXO_FAROL "cache" };
+    confere("publicou fileiras dinâmicas", cat_publicar_fileira_extra(&sense, &privado, 1) &&
+            cat_publicar_fileira_extra(&farol, &privado, 1));
+    confere("gravou cache com fileiras dinâmicas", cat_gravar_cache(dirPacote));
+    confere("reabre sem itens exclusivos das fileiras removidas", cat_ler_cache(dirPacote) &&
+            cat_n() == 4 && !cat_copiar_item(4, &copia));
+    semearCatalogo("alice");
+  }
+
+  // Cache v11 da r2: quatro itens públicos e o item exclusivo de uma fileira
+  // Sense ocultada antes da gravação. O payload não guarda a janela dessa
+  // fileira, nem informa de onde veio o quinto item.
+  {
+    CatItem lote[5], copia;
+    CatFileira visivel = *cat_fileira(0);
+    char caminho[700];
+    unsigned versaoR2 = 11;
+    for (int i = 0; i < 4; i++) lote[i] = *cat_item(i);
+    lote[4] = (CatItem){ .imdb = "tt9000001", .titulo = "Privado", .tipo = "movie" };
+    cat_definir_tudo(lote, 5, &visivel, 1);
+    confere("gravou payload compatível com cache da r2", cat_gravar_cache(dirPacote));
+    snprintf(caminho, sizeof caminho, "%s/catalogo-rede.bin", dirDados);
+    FILE *cache = fopen(caminho, "r+b");
+    assert(cache && fseek(cache, sizeof versaoR2, SEEK_SET) == 0);
+    assert(fwrite(&versaoR2, sizeof versaoR2, 1, cache) == 1 && fclose(cache) == 0);
+    cat_definir_tudo(NULL, 0, NULL, 0);
+    (void)cat_ler_cache(dirPacote);
+    confere("cache da r2 não expõe item Sense sem origem", !cat_copiar_item(4, &copia));
+    snprintf(usuarioAtual, sizeof usuarioAtual, "uuid-do-bob");
+    cat_descartar_fileiras_sense();
+    confere("troca de conta não recupera item Sense da r2", !cat_copiar_item(4, &copia));
+    snprintf(usuarioAtual, sizeof usuarioAtual, "uuid-da-alice");
+
+    // O cache atual pode guardar itens públicos de fileiras ocultas.
+    visivel.n = 3;
+    CatFileira fileiras[] = {visivel, {.chave = "addon_oculto", .ini = 3, .n = 1},
+                             {.chave = CAT_PREFIXO_SENSE_USR "oculta", .ini = 4, .n = 1}};
+    cat_definir_tudo(lote, 5, fileiras, 3);
+    cat_republicar_fileiras(fileiras, 1);
+    confere("gravou o cache com as duas fileiras ocultas", cat_gravar_cache(dirPacote));
+    cat_definir_tudo(NULL, 0, NULL, 0);
+    confere("cache atual mantém item público oculto e descarta item Sense oculto",
+            cat_ler_cache(dirPacote) && cat_copiar_item(3, &copia) &&
+            !strcmp(copia.imdb, lote[3].imdb) && !cat_copiar_item(4, &copia));
+    // Uma janela também pode ter referência simultânea de outra fileira.
+    CatFileira compartilhadas[] = {fileiras[0], fileiras[1],
+        {.chave = CAT_PREFIXO_SENSE_USR "mista", .ini = 3, .n = 2}};
+    cat_definir_tudo(lote, 5, compartilhadas, 3);
+    cat_republicar_fileiras(compartilhadas, 1);
+    cat_descartar_fileiras_sense();
+    confere("descarte ao vivo também mantém a janela pública oculta",
+            cat_copiar_item(3, &copia) && !strcmp(copia.imdb, lote[3].imdb) &&
+            !cat_copiar_item(4, &copia));
+    semearCatalogo("alice");
+  }
+
   // #634: metadata language changes independently of the interface language.
   {
     CatItem item = *cat_item(0);

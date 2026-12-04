@@ -1121,7 +1121,7 @@ static void guiaAgir(int b) {
   }
   if (GUIA_ENT[e].tela == GT_FAROL) {
     guiaFechar(); focarOpcao(AJ_FAROL);
-    resolver_abrir();
+    resolver_abrir_diagnostico();
     return;
   }
   pediuTela = GUIA_ENT[e].tela;

@@ -1503,7 +1503,8 @@ static void aj2InspetorDiferencas(void) {
 // --- A TELA ---------------------------------------------------------------------
 static int ajModalAberto(void) {
   return (uxEditor && (uxRestaurar || uxAvisoRisco || uxEditor == 2)) || riscoFolha || frAberta || capFolha || debFolhaOp || hcAberta || ajVinculoAtivo() ||
-         pfTela || teclado_aberto() || registro_envio_aberto() || apoioAberto || addonsui_folha_aberta() || triSheetModo > 0 || triBuscaAuthOp >= 0;
+         pfTela || teclado_aberto() || registro_envio_aberto() || apoioAberto || byokEditorAberto ||
+         addonsui_folha_aberta() || triSheetModo > 0 || triBuscaAuthOp >= 0;
 }
 #ifdef NV_TOUCH_UI
 // Inline pointer editing (Confirm/Cancel footer, Mobile hit targets) is Mobile only.

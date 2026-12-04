@@ -92,6 +92,10 @@ const char *celular_motivo(void);
 // 1 UMA VEZ, quando o texto chegou (ja sem espacos nas pontas). `dst` recebe
 // ate n-1 bytes.
 int  celular_pegar(char *dst, size_t n);
+// Canal local cifrado (TLS/HTTPS efemero) para entrega unica de chave BYOK.
+int  celular_segredo_disponivel(void);
+int  celular_abrir_segredo(const char *titulo);
+void celular_teste_validade_s(int segundos);
 
 // --- testes ---
 int  celular_porta(void);
