@@ -11,6 +11,11 @@
 static int fullGuideHintTranslated;
 static float guideHints(const char *const *keys, const char *const *labels, int n,
                         float x, float y, int right, float alpha);
+static int wave_a_nomes_limpos_, wave_a_transparente_ = 1;
+__attribute__((weak)) int ajustes_guia_nomes_limpos(void) { return wave_a_nomes_limpos_; }
+__attribute__((weak)) void ajustes_definir_guia_nomes_limpos(int v) { wave_a_nomes_limpos_ = v ? 1 : 0; }
+__attribute__((weak)) int ajustes_guia_transparente(void) { return wave_a_transparente_; }
+__attribute__((weak)) void ajustes_definir_guia_transparente(int v) { wave_a_transparente_ = v ? 1 : 0; }
 #define plrui_dicas guideHints
 #include "../src/guia.c"
 #undef plrui_dicas

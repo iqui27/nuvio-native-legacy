@@ -937,7 +937,7 @@ int main(void) {
       }
     }
     assert(cntPainel == 11 && cntCaps == 12 && cntAb == 11);
-    assert(cntFnt == 9 && cntExib == 8 && cntFarol == 6);
+    assert(cntFnt == 9 && cntExib == 11 && cntFarol == 6);
     assert(!strcmp(uxBloco(AJ_CW_FONTE), "Continuar assistindo") && uxSecaoDe(AJ_CW_FONTE) == AJS_HOME);
     assert(!strcmp(uxBloco(AJ_CW_PROXIMO), "Continuar assistindo") && uxSecaoDe(AJ_CW_PROXIMO) == AJS_HOME);
     assert(!strcmp(uxBloco(AJ_OCULTAR_NLANC), "Fileiras") && uxSecaoDe(AJ_OCULTAR_NLANC) == AJS_HOME);

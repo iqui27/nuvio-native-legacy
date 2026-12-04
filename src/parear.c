@@ -1,7 +1,14 @@
 #include "parear.h"
 #include "js.h"
+#include <ctype.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 #define PAREAR_URL_MAX 400
 
@@ -128,4 +135,60 @@ void parear_ctl_resposta(ParearCtl *c, unsigned g, int ok, const char *codigo,
     c->codigo[0] = 0;
     c->proxima = espera < 0 ? -1 : agora + espera;
   }
+}
+
+void parear_edremoto_normalizar(const char *src, char *dst, size_t tam) {
+  char raw[9];
+  int k = 0;
+  if (!dst || !tam) return;
+  dst[0] = 0;
+  if (!src) return;
+  for (; *src; src++) {
+    unsigned char ch = (unsigned char)*src;
+    if (ch == '-' || ch == ' ') continue;
+    if (!isalnum(ch) || k >= PAREAR_ED_DIGITOS) return;
+    raw[k++] = (char)toupper(ch);
+  }
+  if (k != PAREAR_ED_DIGITOS || tam < 10) return;
+  snprintf(dst, tam, "%.4s-%.4s", raw, raw + 4);
+}
+
+int parear_edremoto_codigo_valido(const char *s) {
+  char norm[16];
+  parear_edremoto_normalizar(s, norm, sizeof norm);
+  return strlen(norm) == 9 && norm[4] == '-';
+}
+
+int parear_edremoto_gerar(char *codigo, size_t tam, long agora, long *expiraEm) {
+  static const char alf[] = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+  static uint64_t seq;
+  uint8_t rb[8];
+  char raw[9];
+  long baseAgora = agora > 0 ? agora : (long)time(NULL);
+  if (!codigo || tam < 10) return 0;
+#if !defined(_WIN32)
+  int fd = open("/dev/urandom", O_RDONLY);
+  ssize_t got = fd >= 0 ? read(fd, rb, sizeof rb) : 0;
+  if (fd >= 0) close(fd);
+  if (got != (ssize_t)sizeof rb) {
+#endif
+    uint64_t x = ((uint64_t)baseAgora << 17) ^ ((uint64_t)(uintptr_t)&codigo) ^ (++seq * 0x9E3779B97F4A7C15ULL);
+    for (int i = 0; i < 8; i++) {
+      x ^= x >> 12; x ^= x << 25; x ^= x >> 27;
+      rb[i] = (uint8_t)((x * 0x2545F4914F6CDD1DULL) >> 56);
+    }
+#if !defined(_WIN32)
+  }
+#endif
+  for (int i = 0; i < 8; i++) raw[i] = alf[rb[i] % (sizeof alf - 1)];
+  raw[8] = 0;
+  snprintf(codigo, tam, "%.4s-%.4s", raw, raw + 4);
+  if (expiraEm) *expiraEm = baseAgora + PAREAR_ED_TTL_SEG;
+  return 1;
+}
+
+int parear_edremoto_expirou(long agora, long expiraEm, int usado) {
+  long t = agora > 0 ? agora : (long)time(NULL);
+  if (usado) return 1;
+  return expiraEm <= 0 || t >= expiraEm;
 }

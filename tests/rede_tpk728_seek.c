@@ -125,8 +125,17 @@ void nv_tpk_video_evento(int tipo, int a, int b);
 static char ultUrl[256];
 static int nAbriu, nBuscas, posMs;
 static char ultCab[512];
+#ifdef NV_TPK40
+// The first-frame gate needs the fake host clock to move after Start, as the
+// real Tizen clock does. Position advancement is playback-only: pause stops it.
+static int hostTocando, hostQuadroMs;
+#endif
 static void hAbrir(const char *u, const char *c) { nAbriu++; snprintf(ultUrl, sizeof ultUrl, "%s", u); snprintf(ultCab, sizeof ultCab, "%s", c ? c : ""); }
-static void hSem(void) {}
+static void hSem(void) {
+#ifdef NV_TPK40
+  hostTocando = 0;
+#endif
+}
 static void hInt(int v) { (void)v; }
 static int ultBusca = -1;
 static void hBuscarP(int ms) { nBuscas++; ultBusca = ms; }
@@ -155,6 +164,9 @@ static int pausas, retomadas, pausaRecusada;
 // Like Video.cs: a pause that takes reports EV_PAUSADO, a play EV_TOCANDO; a
 // pause during a seek is refused ("Failed to pause") and reports nothing.
 static void hPausar(int p) {
+#ifdef NV_TPK40
+  hostTocando = !p;
+#endif
   if (p) { pausas++; if (!pausaRecusada) nv_tpk_video_evento(3, 0, 0); }
   else { retomadas++; nv_tpk_video_evento(2, 0, 0); }
 }
@@ -164,9 +176,18 @@ static void hEscolher(int tipo, int idx) { (void)tipo; (void)idx; }
 
 static int falhas;
 static void ok(int c, const char *o) { printf("%s %s\n", c ? "ok  " : "FAIL", o); if (!c) falhas++; }
-static void bombear(int vezes) { while (vezes--) { video_bombear(); SDL_Delay(5); } }
+static void bombear(int vezes) { while (vezes--) {
+  video_bombear();
+#ifdef NV_TPK40
+  if (hostTocando && hostQuadroMs > 0) { posMs += 60; hostQuadroMs -= 60; }   // first-frame evidence
+#endif
+  SDL_Delay(5);
+} }
 static const char *tvLang = "eng";   // the language the TV gives its one playable track
 static void playerPronto(void) {
+#ifdef NV_TPK40
+  hostTocando = 1; hostQuadroMs = 180;
+#endif
   nv_tpk_video_evento(1, 0, 0);
   nv_tpk_video_faixa(0, 0, tvLang);
   nv_tpk_video_faixas_fim(0, -1);

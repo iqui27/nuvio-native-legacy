@@ -7,6 +7,11 @@
  * sem addon no ar. Os canais e programas sao inventados; nenhum dado de conta
  * passa por aqui. Nao entra na suite (tools/testa-tudo.sh pula *_shot.sh).
  */
+static int wave_a_nomes_limpos_, wave_a_transparente_ = 1;
+__attribute__((weak)) int ajustes_guia_nomes_limpos(void) { return wave_a_nomes_limpos_; }
+__attribute__((weak)) void ajustes_definir_guia_nomes_limpos(int v) { wave_a_nomes_limpos_ = v ? 1 : 0; }
+__attribute__((weak)) int ajustes_guia_transparente(void) { return wave_a_transparente_; }
+__attribute__((weak)) void ajustes_definir_guia_transparente(int v) { wave_a_transparente_ = v ? 1 : 0; }
 #ifndef GUIA_UNDER_TEST
 #define GUIA_UNDER_TEST "../src/guia.c"
 #endif

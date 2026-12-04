@@ -4,6 +4,7 @@
 // sheet that really opens the sub-editor. Removals are listed with the reason;
 // the shell proves nothing outside Settings reads them.
 #include "../src/ajustes.c"
+#include "ajustes_mais_reproducao.h"
 #include "nvtmp.h"
 #include "cat21.h"
 #include <assert.h>
@@ -155,12 +156,12 @@ int main(void) {
   }
   assert(filhos == N(COMPOSTO));
 
-  // Wave 2: zero MAIS() rows in TELA[]; advanced options toggle globally via
-  // TRI_C_AV; Debrid test and server actions live inside contextual mini-sheets
+  // Playback alone has a local shortcut; TRI_C_AV still toggles advanced options
+  // globally. Debrid test and server actions live in contextual mini-sheets
   // and Spotlight aliases.
   for (int op = AJ_MDB_TRAKT; op <= AJ_MDB_MAL; op++)
     assert(linha(op) >= 0 && uxAvancada(op) && visto[op]);
-  for (int i = 0; i < AJ_N_TELA; i++) assert(TELA[i].tipo != IT_MAIS);
+  conferirMaisReproducao();
   valor[AJ_AVANCADAS] = 1;
   assert(!visivel(linha(AJ_MDB_MAL)));
   triIniciar(); triIlha = TRI_CHIPS; triChip = TRI_C_AV; key(SDLK_RETURN);

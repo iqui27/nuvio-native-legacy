@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "dts/dts_pipeline.h"
+#include "webosver.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,7 +29,8 @@ static void event(void *ctx,const char *j) {
  if(strstr(j,"\"type\":18,")) assert(strstr(j,"\"errorText\":\"\""));
 }
 int main(int argc,char **argv) {
- assert(argc==3);
+ assert(argc==5);
+ nv_webos_testar(argv[3],NULL);
  setenv("NUVIO_DTS_ADAPTER_DIR","/no-such-dts-directory",1);
  assert(!dts_pipeline_available(0)); assert(!dts_pipeline_available(2));
  assert(!dts_pipeline_create("app","",0,event,&loads));
@@ -46,7 +48,7 @@ int main(int argc,char **argv) {
  DtsPipeline *p=dts_pipeline_create("app","\"window",0,event,&loads); assert(p);
  assert(!strcmp(dts_pipeline_media_id(p),getenv("DTS_MEDIA_ID_PHASE") ? "" : "fake-media"));
  DtsMediaInfo m={0}; strcpy(m.video_codec,"hevc"); strcpy(m.audio_codec,"aac"); m.channels=2;m.sample_rate=48000;m.width=1920;m.height=1080;
- strcpy(m.audio_codec,"ac3");m.channels=4;assert(!dts_pipeline_load(p,&m,2.5));m.channels=2;
+ strcpy(m.audio_codec,"ac3");m.channels=9;assert(!dts_pipeline_load(p,&m,2.5));
  strcpy(m.audio_codec,"eac3");assert(!dts_pipeline_load(p,&m,2.5));strcpy(m.audio_codec,"aac");
  m.channels=6;assert(!dts_pipeline_load(p,&m,2.5));m.channels=2;
  m.sample_rate=44100;assert(!dts_pipeline_load(p,&m,2.5));m.sample_rate=48000;
@@ -151,6 +153,18 @@ int main(int argc,char **argv) {
  m.dovi_profile=7;m.dovi_bl_present=1;m.dovi_rpu_present=1;assert(!dts_pipeline_load(p,&m,2.5));
  m.dovi_profile=8;m.dovi_el_present=1;assert(!dts_pipeline_load(p,&m,2.5));
  m.dovi_el_present=0;assert(dts_pipeline_load(p,&m,2.5));dts_pipeline_destroy(p);
+ // The adapter ABI is selected automatically in production. It must not
+ // decide whether the firmware is safe to flush.
+ assert(!setenv("DTS_FORBID_NATIVE_FLUSH","1",1));
+ for(int i=0;i<2;i++) {
+  nv_webos_testar(i ? NULL : argv[4],NULL);
+  p=dts_pipeline_create("app","\"window",0,event,&loads);assert(p);
+  assert(dts_pipeline_load(p,&m,2.5));
+  complete_load();
+  assert(dts_pipeline_pause(p));
+  assert(!dts_pipeline_flush(p,5));
+  dts_pipeline_destroy(p);
+ }
  dlclose(native);
  puts("DTS adapter ABI, native control counts, asynchronous preroll, timestamps and retained pointer tests passed");
 }

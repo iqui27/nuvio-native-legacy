@@ -19,11 +19,12 @@ Path(sys.argv[1]).write_text(r'''
 #include <stdio.h>
 #include <string.h>
 static int dtsSessao, ligado = 1, legAtual, posSeg, selects, enables;
+static int dts_stream, dts_refreshes;
 static char midia[] = "test", legUrlAtual[8];
 static VideoFaixa track = {.numero = -2, .stream_index = -1};
 const VideoFaixa *video_legenda(int i) { return i == 0 ? &track : NULL; }
-static void dts_playback_subtitle(int s, int i) { (void)s; (void)i; }
-static void dts_playback_seek(int s, int p) { (void)s; (void)p; }
+static void dts_playback_subtitle(int s, int i) { assert(s); dts_stream = i; }
+static void dts_playback_seek_internal(int s, int p) { assert(s && p == posSeg); dts_refreshes++; }
 static void soLog(void) {}
 static void aplicarEstilo(void) {}
 static void chamar(const char *method, const char *body, void (*cb)(void)) {
@@ -39,6 +40,11 @@ int main(void) {
   track.numero = 3;
   video_escolher_legenda(0);
   assert(selects == 1 && enables && legAtual == 0);
+  dtsSessao = 1; posSeg = 42; track.stream_index = 4;
+  video_escolher_legenda(0);
+  assert(dts_stream == 4 && dts_refreshes == 1);
+  video_escolher_legenda(-1);
+  assert(dts_stream == -1 && dts_refreshes == 1);
   puts("LG native subtitle selection: PASS");
 }
 ''')

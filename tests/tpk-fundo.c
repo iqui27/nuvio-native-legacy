@@ -114,7 +114,15 @@ static void tocarFilme(const char *url, int posMs) {
   nv_tpk_video_faixas_fim(0, 1);
   nv_tpk_video_evento(EV_TOCANDO, 0, 0);
   fakePosMs = posMs;
+#ifdef NV_TPK40
+  // The first-frame gate needs the host clock to move after Start. Advance it
+  // only in these first pumps; afterwards each scenario controls the clock.
+  bombearPor(20); fakePosMs += 60;
+  bombearPor(20); fakePosMs += 60;
+  bombearPor(60);
+#else
   bombearPor(100);
+#endif
   video_escolher_audio(1);
   video_escolher_legenda(0);
   bombearPor(1300);   // the subtitle write waits out the settle window

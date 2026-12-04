@@ -26,6 +26,8 @@
 #define NV_TXT_LABEL_S_WEIGHT            700  // $txt-label-s-weight
 #define NV_TXT_LABEL_SIZE                22  // $txt-label-size
 #define NV_TXT_LABEL_WEIGHT              600  // $txt-label-weight
+#define NV_TXT_METRIC_SIZE               88  // $txt-metric-size
+#define NV_TXT_METRIC_WEIGHT             700  // $txt-metric-weight
 #define NV_TXT_MIN_SIZE                  14  // $txt-min-size
 #define NV_TXT_MIN_WEIGHT                700  // $txt-min-weight
 #define NV_TXT_NUM_SIZE                  26  // $txt-num-size
@@ -158,7 +160,7 @@
 #define NV_C_ACCENT                     0xD93FB5FFu  // $accent
 #define NV_C_ACCENT_BLOOM               0xD93FB52Eu  // $accent-bloom
 #define NV_C_ACCENT_GLOW                0xD93FB559u  // $accent-glow
-#define NV_C_ACCENT_INK                 0x0B0C0EFFu  // $accent-ink
+#define NV_C_ACCENT_INK                 0xFFFFFFFFu  // $accent-ink
 #define NV_C_ADDON_CYAN                 0x1B8FB8FFu  // $addon-cyan
 #define NV_C_ADDON_GREEN                0x4C9A4CFFu  // $addon-green
 #define NV_C_ADDON_INDIGO               0x5B6BD6FFu  // $addon-indigo
@@ -284,6 +286,10 @@
 #define NV_C_QR_INK                     0x0B0B0CFFu  // $qr-ink
 #define NV_C_QR_PAPER                   0xFFFFFFFFu  // $qr-paper
 #define NV_C_ROSE                       0xC0506AFFu  // $rose
+#define NV_C_SENSE_BLUE                 0x3D7BFFFFu  // $sense-blue
+#define NV_C_SENSE_CYAN                 0x12F2FFFFu  // $sense-cyan
+#define NV_C_SENSE_MAGENTA              0xE24DFFFFu  // $sense-magenta
+#define NV_C_SENSE_VIOLET               0x8A3BFFFFu  // $sense-violet
 #define NV_C_SKY                        0x5AA9F0FFu  // $sky
 #define NV_C_SOLID_CHIP                 0x24262CFFu  // $solid-chip
 #define NV_C_SOLID_INFO                 0x1B1C21FFu  // $solid-info

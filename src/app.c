@@ -103,6 +103,8 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "plrui.h"
 #include "livetvdiag.h"
 #include "proxyts.h"
+#include "dvr.h"
+#include "edremoto.h"
 #include "webosver.h"
 #include "livetv_regras.h"
 #include "livestall.h"
@@ -1451,21 +1453,33 @@ static int cacaDoPerfil;
 
 static struct { Tela page; int menu, profile; } routeHistory[32];
 static int routeCount, routeOpening;
+static int appLiveTvPermitida(void) {
+  return !perfil_infantil_ativo() && ajustes_perfil_livetv(perfis_ativo());
+}
+
+static const char *appLiveTvMotivo(void) {
+  return perfil_infantil_ativo()
+    ? i18n("Perfil infantil: sem TV ao vivo")
+    : i18n("TV ao vivo desativada neste perfil.");
+}
+
+static void appAbrirTelaInicialPerfil(void);
+static int  appTratarTeclaCor(const SDL_Event *e, int contexto);
 static void abrirTelaFilha(Tela nova);
 static void trocarTela(Tela nova) {
   tituloDoPainel = 0;
   if (nova == tela) return;
 #ifdef NV_DESKTOP_UI
   // Every desktop Guide entry retains its parent through the existing Back stack.
-  if(nova==TELA_GUIA && !routeOpening && !perfil_infantil_ativo()){abrirTelaFilha(nova);return;}
+  if(nova==TELA_GUIA && !routeOpening && appLiveTvPermitida()){abrirTelaFilha(nova);return;}
   // Child overlays keep the current parent; page destinations select themselves.
   if(nova==TELA_ESPORTES) menu_definir_destino(MENU_ESPORTES);
   else if(nova==TELA_GUIA) menu_definir_destino(MENU_GUIA);
   else if(nova==TELA_BUSCA) menu_definir_destino(MENU_BUSCAR);
   else if(nova==TELA_BIBLIOTECA && menu_destino()!=MENU_LISTAS && menu_destino()!=MENU_SERVIDORES) menu_definir_destino(MENU_BIBLIOTECA);
 #endif
-  if (nova == TELA_GUIA && perfil_infantil_ativo()) {   // perfilinfantil.h: sem TV ao vivo
-    glem_aviso_curto(i18n("Perfil infantil: sem TV ao vivo"));
+  if ((nova == TELA_GUIA || nova == TELA_ESPORTES) && !appLiveTvPermitida()) {
+    glem_aviso_curto(appLiveTvMotivo());
     return;
   }
   ponteiro_ocultar();
@@ -1474,6 +1488,10 @@ static void trocarTela(Tela nova) {
   if (nova != TELA_CACA) cacaDoPerfil = 0;
   if (tela == TELA_AJUSTES) { if(routeOpening)ajustes_suspender();else ajustes_encerrar(); }
   if (tela == TELA_LIVETV_DIAG) livetvdiag_encerrar();
+  if (tela == TELA_GUIA && nova != TELA_GUIA) {
+    if (player_mini_no_guia_ativo()) player_fechar_mini();
+    g5ui_close();
+  }
   // Stop Profile updates while away; child routes retain focus for Back.
   if (tela == TELA_PERFIL) { if(routeOpening)perfil_suspender();else perfil_fechar(); }
   if (tela == TELA_ESPORTES) esportesui_fechar();
@@ -1568,7 +1586,7 @@ void app_desktop_preview(const char *screen) {
 #endif
 static void abrirTelaFilha(Tela nova) {
   if(nova==tela)return;
-  if(nova==TELA_GUIA && perfil_infantil_ativo()){trocarTela(nova);return;}
+  if((nova==TELA_GUIA || nova==TELA_ESPORTES) && !appLiveTvPermitida()){trocarTela(nova);return;}
   int parentMenu=menu_destino();
 #ifdef NV_DESKTOP_UI
   if(nova==TELA_GUIA && parentMenu==MENU_GUIA)parentMenu=menu_destino_anterior();
@@ -2131,7 +2149,8 @@ static int resolverCanalXtream(void) {
       s[n].altura = ord[j].altura;
       s[n].fileIdx = -1;
       n++;
-      if (n - inicio == 2 && salvoProxy < 0 && lembrado == 0) {
+      if (n - inicio == 2 && salvoProxy < 0 && lembrado == 0 &&
+          !(ajustes_timeshift_local() && ajustes_livetv_proxy())) {
         Stream tmp = s[inicio]; s[inicio] = s[inicio + 1]; s[inicio + 1] = tmp;
       }
     }
@@ -4585,8 +4604,8 @@ static char ultCanalId[80], ultCanalNome[140], ultCanalBase[600];
 static char atualCanalBase[600];
 static void tocarCanal(const CatItem *it) {
   int ni;
-  if (perfil_infantil_ativo()) {
-    glem_aviso_curto(i18n("Perfil infantil: sem TV ao vivo"));
+  if (!appLiveTvPermitida()) {
+    glem_aviso_curto(appLiveTvMotivo());
     return;
   }
   if (!it || !it->imdb[0] || !g5ui_check_channel(it)) return;
@@ -4746,6 +4765,8 @@ static int tocarMinhaNoite(const char *de) {
   k = cat_indice_por_imdb_tipo(e->id, e->tipo);
   if (k < 0 || !perfilPermiteReproduzir(k)) return 0;
   zapMarcar(de, MN_ID);
+  video_mv_parar_todos();
+  if (g5ui_active()) g5ui_close();
   if (player_aberto() || player_retido() || player_mini_ativo()) player_encerrar();
   if (detail_aberto()) detail_fechar();
   abrirPorIndice(k);
@@ -4800,8 +4821,8 @@ static int mnEvento(const SDL_Event *e) {
   ok = k == SDLK_RETURN || k == SDLK_KP_ENTER;
   voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || sc == NV_SCANCODE_BACK;
   if (!mnOferta) {
-    // O OK oferece; nao decide nada sozinho.
-    if (ok && !e->key.repeat) { mnOferta = 1; mnOfertaFoco = 0; return 1; }
+    // O OK oferece; nao decide nada sozinho, nem sequestra overlays do player.
+    if (ok && !e->key.repeat && !player_overlay_ativo()) { mnOferta = 1; mnOfertaFoco = 0; return 1; }
     return 0;
   }
   if (k == SDLK_LEFT || k == SDLK_RIGHT) { mnOfertaFoco = k == SDLK_RIGHT; return 1; }
@@ -4944,6 +4965,10 @@ static void cwRetidoSincronizar(void) {
 static void guiaComCanalNoAr(void) {
   char id[80];
   float x, y, w, h;
+  if (!appLiveTvPermitida()) {
+    glem_aviso_curto(appLiveTvMotivo());
+    return;
+  }
   snprintf(id, sizeof id, "%s", player_id_canal());
   guia_preview_rect(&x, &y, &w, &h);
   // Moving the current stream opens no connection, even on limited accounts.
@@ -4956,6 +4981,108 @@ static void guiaComCanalNoAr(void) {
   guia_adotar_canal(id);
   printf("[guia] canal no ar foi para o preview, sem recarregar\n");
   fflush(stdout);
+}
+
+static void appAbrirTelaInicialPerfil(void) {
+  tela = TELA_HOME;
+  menu_definir_destino(MENU_INICIO);
+  if (ajustes_tela_inicial() == AJ_TELA_GUIA_AO_VIVO && appLiveTvPermitida() &&
+      !ajustes_abrir_tocando()) {
+    trocarTela(TELA_GUIA);
+    if (tela == TELA_GUIA) menu_definir_destino(MENU_GUIA);
+  }
+}
+
+static int appTeclaCorIndice(const SDL_Event *e, int *viaRemoto) {
+  SDL_Keycode k;
+  int sc;
+  if (!e || e->type != SDL_KEYDOWN || e->key.repeat) return -1;
+  k = e->key.keysym.sym;
+  sc = (int)e->key.keysym.scancode;
+  if (viaRemoto) *viaRemoto = 0;
+  if (k == SDLK_F1) return AJ_COR_VERMELHA;
+  if (k == SDLK_F2) return AJ_COR_VERDE;
+  if (k == SDLK_F3) return AJ_COR_AMARELA;
+  if (k == SDLK_F4) return AJ_COR_AZUL;
+  if (viaRemoto) *viaRemoto = 1;
+  if (sc == 486 /* NV_SCANCODE_RED */) return AJ_COR_VERMELHA;
+  if (sc == NV_SCANCODE_GREEN)         return AJ_COR_VERDE;
+  if (sc == NV_SCANCODE_YELLOW)        return AJ_COR_AMARELA;
+  if (sc == NV_SCANCODE_BLUE)          return AJ_COR_AZUL;
+  return -1;
+}
+
+static int appTratarTeclaCor(const SDL_Event *e, int contexto) {
+  int viaRemoto = 0, cor = appTeclaCorIndice(e, &viaRemoto), acao;
+  if (cor < 0) return 0;
+  if (contexto == AJ_COR_CTX_PLAYER) {
+    if (cor == AJ_COR_VERDE && ajustes_ram_verde()) return 0;
+    acao = ajustes_tecla_cor(AJ_COR_CTX_PLAYER, cor);
+    switch (acao) {
+      case AJ_COR_PLR_NADA: return 0;
+      case AJ_COR_PLR_ESTAT:
+        if (estatvivo_aberto()) estatvivo_fechar();
+        else estatvivo_abrir();
+        return 1;
+      case AJ_COR_PLR_ASPECTO:
+        player_aspecto_ciclar();
+        return 1;
+      case AJ_COR_PLR_MINI_GUIA:
+        if (!appLiveTvPermitida()) { glem_aviso_curto(appLiveTvMotivo()); return 1; }
+        if (player_eh_canal()) {
+          const char *id = player_id_canal();
+          guia_overlay_abrir();
+          if (id[0]) guia_focar_id(id);
+        } else {
+          player_encerrar();
+          trocarTela(TELA_GUIA);
+          if (tela == TELA_GUIA) menu_definir_destino(MENU_GUIA);
+        }
+        return 1;
+      case AJ_COR_PLR_FAIXAS:
+        faixas_abrir();
+        return 1;
+      case AJ_COR_PLR_CENTRAL:
+        central_abrir();
+        return 1;
+      default: return 0;
+    }
+  }
+  if (contexto == AJ_COR_CTX_GUIA) {
+    (void)viaRemoto;
+    acao = ajustes_tecla_cor(AJ_COR_CTX_GUIA, cor);
+    switch (acao) {
+      case AJ_COR_GUIA_NADA: return 0;
+      case AJ_COR_GUIA_FAVORITO: {
+        const char *id = guia_id_focado();
+        if (!appLiveTvPermitida()) { glem_aviso_curto(appLiveTvMotivo()); return 1; }
+        if (id && id[0]) guia_alternar_favorito(id);
+        return 1;
+      }
+      case AJ_COR_GUIA_ESPORTES:
+      case AJ_COR_GUIA_MULTIVIEW: {
+        const char *sub = acao == AJ_COR_GUIA_MULTIVIEW ? "multiview-2" : "esportes-ligas";
+        if (!appLiveTvPermitida()) { glem_aviso_curto(appLiveTvMotivo()); return 1; }
+        if (guia_overlay_aberta() && player_aberto() && player_id_canal()[0]) guiaComCanalNoAr();
+        else if (tela != TELA_GUIA) {
+          if (player_aberto()) player_encerrar();
+          trocarTela(TELA_GUIA);
+        }
+        if (tela == TELA_GUIA) g5ui_open(sub);
+        return 1;
+      }
+      case AJ_COR_GUIA_RECARREGAR:
+        guia_recarregar(0);
+        return 1;
+      case AJ_COR_GUIA_DIAG:
+        if (guia_overlay_aberta() && player_aberto()) player_encerrar();
+        ltdDoGuia = 1;
+        trocarTela(TELA_LIVETV_DIAG);
+        return 1;
+      default: return 0;
+    }
+  }
+  return 0;
 }
 
 // A home carregou? Sem arte no pacote ela nao carrega, e ate agora isso
@@ -5249,6 +5376,7 @@ int app_iniciar(const char *dirArte) {
       // profile, the chooser opens via perfilsel_iniciar, which resets this.
       arranque_etapa("app_iniciar/perfilsel_continuar_ativo");
       perfilsel_continuar_ativo();
+      appAbrirTelaInicialPerfil();
     }
   } else {
     tela = TELA_LOGIN;
@@ -5980,6 +6108,10 @@ void app_evento(const SDL_Event *e) {
   if (e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_F10 &&
       login_concluido() && perfilsel_concluido() && !player_aberto()) {
     menu_fechar();
+    if (!appLiveTvPermitida()) {
+      glem_aviso_curto(appLiveTvMotivo());
+      return;
+    }
     trocarTela(TELA_GUIA);
     menu_definir_destino(MENU_GUIA);
     return;
@@ -6168,7 +6300,11 @@ void app_evento(const SDL_Event *e) {
   // O OVERLAY DO GUIA fica acima do player: aberto, ele e quem recebe o D-pad
   // (e o KEYUP do OK longo que marca favorito — por isso esta guarda vem antes
   // do player e nao dentro do switch de telas).
-  if (guia_overlay_aberta()) { guia_evento(e); return; }
+  if (guia_overlay_aberta()) {
+    if (appTratarTeclaCor(e, AJ_COR_CTX_GUIA)) return;
+    guia_evento(e);
+    return;
+  }
   // MINI-PLAYER (PiP): o canal segue no canto POR TODA A HOME. Voltar numa
   // tela qualquer so a faz recuar um nivel e a miniatura segue no ar — so na
   // home, sem nada por cima, Voltar nao tem mais para onde ir e ai ele e do
@@ -6218,6 +6354,7 @@ void app_evento(const SDL_Event *e) {
   }
   if (spotAtalho(e) && spotPode()) { spotAbrir(e->key.keysym.sym == SPOT_TECLA_VOZ); return; }
   if (player_visivel() && mnEvento(e)) return;
+  if (player_visivel() && appTratarTeclaCor(e, AJ_COR_CTX_PLAYER)) return;
   if (player_visivel()) { player_evento(e); return; }
   if (srvsetup_aberto()) { srvsetup_evento(e); return; }
   // A BARRA LATERAL POR CIMA DA PAGINA DO TITULO (dono, 03/10: "pode abrir por
@@ -6289,7 +6426,9 @@ void app_evento(const SDL_Event *e) {
 
   switch (tela) {
     case TELA_EXPLORAR:   explorar_evento(e);   break;
-    case TELA_GUIA:       guia_evento(e);       break;
+    case TELA_GUIA:
+      if (!appTratarTeclaCor(e, AJ_COR_CTX_GUIA)) guia_evento(e);
+      break;
     case TELA_BUSCA:      busca_evento(e);      break;
     case TELA_BIBLIOTECA: biblioteca_evento(e); break;
     case TELA_AGENDA:     agendaui_evento(e);   break;
@@ -7715,8 +7854,7 @@ void app_atualizar(float dt, Uint32 agora) {
         // A tela de escolha pode ter parado o primeiro ciclo enquanto ainda
         // aguardava uma resposta. Idempotente quando ele ja esta rodando.
         sync_iniciar();
-        tela = TELA_HOME;
-        menu_definir_destino(MENU_INICIO);
+        appAbrirTelaInicialPerfil();
       }
       return;
     }
@@ -7738,7 +7876,7 @@ void app_atualizar(float dt, Uint32 agora) {
         fflush(stdout);
         perfilsel_preparar(0, agora);
         home_ir_topo();
-        tela = TELA_HOME;
+        appAbrirTelaInicialPerfil();
       }
       return;
     }
@@ -7747,7 +7885,7 @@ void app_atualizar(float dt, Uint32 agora) {
     // otherwise discovery refuses every round of the unopened session.
     if (perfilsel_concluido() && perfis_sessao_geracao() == perfilSessaoAplicada) {
       sync_iniciar();
-      tela = TELA_HOME;
+      appAbrirTelaInicialPerfil();
     }
     return;
   }
@@ -8389,9 +8527,15 @@ void app_atualizar(float dt, Uint32 agora) {
   // GUIA — o canal nao tem grade de cartazes para mostrar; tem programacao.
   { char gid[80] = "";
     if (tela == TELA_HOME && home_pediu_guia(gid, sizeof gid)) {
-      trocarTela(TELA_GUIA);
-      menu_definir_destino(MENU_GUIA);
-      if (gid[0]) guia_focar_id(gid);
+      if (!appLiveTvPermitida()) {
+        glem_aviso_curto(appLiveTvMotivo());
+      } else {
+        trocarTela(TELA_GUIA);
+        if (tela == TELA_GUIA) {
+          menu_definir_destino(MENU_GUIA);
+          if (gid[0]) guia_focar_id(gid);
+        }
+      }
     } }
   // "Ver tudo" da fileira da Biblioteca (#672) abre a Biblioteca inteira.
   if (tela == TELA_HOME && home_pediu_biblioteca()) {
@@ -8456,13 +8600,22 @@ void app_atualizar(float dt, Uint32 agora) {
   // do resultado sai da tela, e diagDaHome = 0 devolve a Ajustes.
   // DIAGNOSTICO DA LIVE TV: de Ajustes (Conteudo > Live TV) ou do VERDE no
   // guia. O Voltar devolve a quem abriu.
+  { static int ultProxyAjuste = -1, ultResAjuste = -1;
+    int px = ajustes_livetv_proxy(), rs = ajustes_livetv_resolucao();
+    if (ultProxyAjuste >= 0 && px != ultProxyAjuste) rotahost_limpar();
+    ultProxyAjuste = px;
+    if (rs != ultResAjuste) { ultResAjuste = rs; guia_definir_res_preferida(rs); }
+  }
   if (tela == TELA_AJUSTES && ajustes_pediu_livetv_diag()) {
     ltdDoGuia = 0;
     trocarTela(TELA_LIVETV_DIAG);
   }
-  if (tela == TELA_GUIA && guia_pediu_livetv_diag()) {
-    ltdDoGuia = 1;
-    trocarTela(TELA_LIVETV_DIAG);
+  { char diagCanal[128] = "";
+    if (tela == TELA_GUIA && (guia_pediu_livetv_diag() || g5ui_livetv_diag_requested(diagCanal, sizeof diagCanal))) {
+      if (diagCanal[0]) guia_focar_id(diagCanal);
+      ltdDoGuia = 1;
+      trocarTela(TELA_LIVETV_DIAG);
+    }
   }
   if (tela == TELA_LIVETV_DIAG && livetvdiag_quer_sair()) {
     trocarTela(ltdDoGuia ? TELA_GUIA : TELA_AJUSTES);
@@ -8578,6 +8731,11 @@ void app_atualizar(float dt, Uint32 agora) {
   if (menu_mudou_destino()) {
     switch (menu_destino()) {
       case MENU_GUIA:
+        if (!appLiveTvPermitida()) {
+          glem_aviso_curto(appLiveTvMotivo());
+          menu_definir_destino(MENU_INICIO);
+          break;
+        }
         // PiP ativo: overlay sobre o mini (recomendacao backlog C) em vez da
         // tela cheia opaca — zap/Azul/Voltar do PiP continuam coerentes.
         // PiP no ar: o guia COMPLETO abre com o canal deslizando do canto
@@ -8591,10 +8749,15 @@ void app_atualizar(float dt, Uint32 agora) {
       case MENU_SERVIDORES: trocarTela(TELA_BIBLIOTECA); srvsetup_abrir(-2); break;
       case MENU_AGENDA:     trocarTela(TELA_AGENDA);     break;
       case MENU_ESPORTES:
+        if (!appLiveTvPermitida()) {
+          glem_aviso_curto(appLiveTvMotivo());
+          menu_definir_destino(MENU_INICIO);
+          break;
+        }
 #ifdef NV_DESKTOP_UI
         trocarTela(TELA_ESPORTES);
 #else
-        trocarTela(TELA_GUIA); g5ui_open("esportes-ligas");
+        trocarTela(TELA_GUIA); if (tela == TELA_GUIA) g5ui_open("esportes-ligas");
 #endif
         break;
       // DIRETO PARA A TELA, e nao mais para o painel lateral. O item do menu
@@ -9965,7 +10128,9 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
   {CatItem it;if(aguardandoFonte!=2&&g5ui_multiview_channel(&it)){
-    float x,y,w,h;g5ui_multiview_rect(&x,&y,&w,&h);player_mini_no_guia(x,y,w,h);player_manter_mini();tocarCanal(&it);video_volume(100);
+    float x,y,w,h;
+    if(player_mini_no_guia_ativo())player_fechar_mini();
+    g5ui_multiview_rect(&x,&y,&w,&h);player_mini_no_guia(x,y,w,h);player_manter_mini();tocarCanal(&it);video_volume(100);
   }}
   { char idEsporte[128];
     if (aguardandoFonte != 2 && esportesui_pediu_canal(idEsporte, sizeof idEsporte)) {
@@ -10068,9 +10233,13 @@ void app_atualizar(float dt, Uint32 agora) {
   // esta tocando. player_id_canal e o id congelado na abertura — o indice no
   // catalogo pode ja ter sido remapeado por uma republicacao da descoberta.
   if (player_pediu_guia() && player_aberto()) {
-    const char *id = player_id_canal();
-    guia_overlay_abrir();
-    if (id[0]) guia_focar_id(id);
+    if (!appLiveTvPermitida()) {
+      glem_aviso_curto(appLiveTvMotivo());
+    } else {
+      const char *id = player_id_canal();
+      guia_overlay_abrir();
+      if (id[0]) guia_focar_id(id);
+    }
   }
   if (aguardandoFonte != 2 && stream_folha_recarregar()) {
     if (player_aberto()) buscarParaPlayerModo(1);
@@ -10170,6 +10339,7 @@ void app_atualizar(float dt, Uint32 agora) {
     snprintf(fundoVoo, sizeof fundoVoo, "%s", ci ? ci->backdrop : "");
     snprintf(imdbSaiu, sizeof imdbSaiu, "%s", ci ? ci->imdb : "");
     { unsigned vivoAntes = ilhacart_vivo_seq();
+      int eraPassivo = player_passivo();
       if (!ajustes_saida_player_home() || !player_suspender()) player_encerrar();
       // Titulo visto: arma o aviso das Conquistas (so se ligado em Ajustes).
       if (player_saiu_visto()) conquistas_aviso_armar();
@@ -10180,7 +10350,7 @@ void app_atualizar(float dt, Uint32 agora) {
       // titulo terminado), o de sempre: na frente, local.
       cwRetidoSincronizar();
       // O indice CORRENTE do titulo (o player grava por ele, idxAtual).
-      if (imdbSaiu[0] && !cw_retido_exclui(imdbSaiu))
+      if (!eraPassivo && imdbSaiu[0] && !cw_retido_exclui(imdbSaiu))
         desc_continuar_otimista(cat_indice_vivo(idx, imdbSaiu));
       // MINIMIZAR NA ILHA (pedido do dono, 02/10): saiu no MEIO (esta saida
       // virou a atividade ao vivo, o criterio de home_retorno_vale) com o
@@ -10376,6 +10546,7 @@ void app_atualizar(float dt, Uint32 agora) {
     glem_canal_do_jogo(espcasar_canal);
     espcasar_passo(time(NULL));
     glem_passo(dt, agora);
+    dvr_passo();
     // "Assistir" no cartao: o canal em tela cheia, de onde a pessoa estiver.
     if (aguardandoFonte != 2 && glem_pediu_assistir(lid, sizeof lid, lnome, sizeof lnome,
                                                      lbase, sizeof lbase) &&
@@ -11125,6 +11296,8 @@ void app_encerrar(void) {
   aguardandoFonte = 0;
   limparFonteVOD();
   player_encerrar();
+  edremoto_encerrar();
+  proxyts_timeshift_encerrar();
   perdifio_encerrar();   // "O que eu perdi?": cancela o POST ao Gemini e junta o fio
   simkl_scrobble_drenar(3000);   // stop sem resposta fica em disco para retry
   legsync_destruir();   // F05: join dos fios do AutoSync, depois do player

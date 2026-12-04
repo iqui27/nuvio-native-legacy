@@ -162,7 +162,7 @@ int main(int argc,char **argv){
   g5ui_open("grade");gv_zone=0;gv_lin=0;key(SDLK_UP);CHECK(gv_zone==5,"Up from first content row reaches tabs");
   key(SDLK_DOWN);key(SDLK_DOWN);CHECK(gv_zone==2,"preview remains reachable without buttons");
   g5ui_open("cartoes");gv_card=gv_lin=0;
-  key(SDLK_DOWN);key(SDLK_DOWN);CHECK(gv_card==10,"Cards reaches channels beyond first ten");
+  key(SDLK_PAGEDOWN);CHECK(gv_card==10,"Cards reaches channels beyond first ten");
   key(SDLK_LEFT);CHECK(gv_side_open,"Cards later first column reaches sidebar");
   key(SDLK_RIGHT);CHECK(gv_card==10,"Cards restores later item");
   gv_card=gv_lin=0;capture(w,out,"cards-large-logos");
