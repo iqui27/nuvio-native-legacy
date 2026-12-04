@@ -300,6 +300,39 @@ static void esperarPronto(SenseResposta *out) {
   assert(0 && "timeout esperando senseacao_estado");
 }
 
+static void testar_quantidade_na_comparacao(void) {
+  SenseResposta r;
+  int chamadasAntes = mockHttpChamadas;
+  static const char *const pedidos[] = {
+    "Comparar Duna e O Cavaleiro das Trevas",
+    "Comparar Duna e O Cavaleiro das Trevas, os 2",
+    "Comparar Duna e O Cavaleiro das Trevas, as 2?"
+  };
+  mockOffline = 1;
+  mockCatN = 2;
+  snprintf(mockCat[1].imdb, sizeof mockCat[1].imdb, "tt1345836");
+  snprintf(mockCat[1].titulo, sizeof mockCat[1].titulo, "Batman: O Cavaleiro das Trevas Ressurge");
+  for (size_t i = 0; i < sizeof pedidos / sizeof *pedidos; i++) {
+    assert(senseacao_pedir(pedidos[i]));
+    esperarPronto(&r);
+    assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
+    assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
+    assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt1345836"));
+    assert(!strstr(r.fala, "confirmar a sequência"));
+    assert(!r.usouServidor && mockHttpChamadas == chamadasAntes);
+  }
+
+  snprintf(mockCat[1].imdb, sizeof mockCat[1].imdb, "tt9000000");
+  snprintf(mockCat[1].titulo, sizeof mockCat[1].titulo, "Os 2");
+  senseacao_resolver_local("Comparar Duna e Os 2, os 2", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9000000"));
+  assert(!strstr(r.fala, "confirmar a sequência"));
+  mockOffline = 0;
+  popularCatalogo();
+  senseacao_iniciar();
+}
+
 static void testar_sequencia_offline(void) {
   SenseResposta r;
   int chamadasAntes = mockHttpChamadas;
@@ -318,6 +351,13 @@ static void testar_sequencia_offline(void) {
   assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
   assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0234215"));
+
+  assert(senseacao_pedir("Comparar Matrix e Matrix 2, os 2"));
+  esperarPronto(&r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0234215"));
+  assert(!strstr(r.fala, "confirmar a sequência"));
 
   CatItem original = mockCat[0];
   mockCat[0] = mockCat[1];
@@ -338,11 +378,13 @@ static void testar_sequencia_offline(void) {
       snprintf(mockCat[0].meta, sizeof mockCat[0].meta, "2003 · 129 min");
       snprintf(mockCat[1].meta, sizeof mockCat[1].meta, "1999 · 136 min");
     }
-    assert(senseacao_pedir("Comparar Matrix e Matrix 2"));
-    esperarPronto(&r);
-    assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 1);
-    assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
-    assert(strstr(r.fala, "confirmar a sequência"));
+    for (int comQuantidade = 0; comQuantidade <= 1; comQuantidade++) {
+      assert(senseacao_pedir(comQuantidade ? "Comparar Matrix e Matrix 2, os 2" : "Comparar Matrix e Matrix 2"));
+      esperarPronto(&r);
+      assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 1);
+      assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
+      assert(strstr(r.fala, "confirmar a sequência"));
+    }
 
     assert(senseacao_pedir("Buscar Matrix 2"));
     esperarPronto(&r);
@@ -504,6 +546,7 @@ int main(void) {
   popularCatalogo();
   senseacao_teste_relogio(relogioTeste);
   senseacao_iniciar();
+  testar_quantidade_na_comparacao();
   testar_sequencia_offline();
   testar_montagens_utf8();
 

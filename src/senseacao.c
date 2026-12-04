@@ -1008,6 +1008,20 @@ static int limiteTituloComparado(const char *resto) {
          (n == 6 && !strncmp(resto + 1, "versus", n));
 }
 
+// A contagem em aposto não faz parte dos títulos mencionados.
+static const char *inicioQuantidadeComparada(const char *norm) {
+  const char *virgula = strrchr(norm, ',');
+  if (!virgula) return NULL;
+  const char *p = virgula + 1;
+  while (*p == ' ') p++;
+  if ((strncmp(p, "os", 2) && strncmp(p, "as", 2)) || p[2] != ' ') return NULL;
+  p += 3;
+  size_t digitos = strspn(p, "0123456789");
+  if (!digitos || p[0] == '0') return NULL;
+  p += digitos;
+  return p[strspn(p, " .?!")] ? NULL : virgula;
+}
+
 static int canonTemToken(const char *canon, const char *token) {
   const char *q = canon;
   if (!canon || !token || !token[0]) return 0;
@@ -2565,6 +2579,11 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   }
 
   if (ehComparar) {
+    const char *quantidade = inicioQuantidadeComparada(norm);
+    if (quantidade) {
+      size_t corte = (size_t)(quantidade - norm);
+      limpa[origOff[corte]] = norm[corte] = 0;
+    }
     copiarTxt(out->intencao, sizeof out->intencao, "comparar");
     copiarTxt(out->fala, sizeof out->fala, txtLoc("Comparação lado a lado pelo seu catálogo."));
     SenseBloco *bc = &out->blocos[out->nBlocos++];
