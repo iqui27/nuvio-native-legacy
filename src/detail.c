@@ -5424,7 +5424,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // cheia ela descarta o aviso, e o perfil nunca mais veria a dica.
   if (comDicaPend && ilha_mostrou(COM_DICA_CHAVE)) { avisodisp_por(COM_DICA_CHAVE); comDicaPend = 0; }
   if (nivel >= 1 && foco.fileira == SEC_COMENTARIOS && ehSerie() && foco.coluna == 1 &&
-      !avisodisp_tem(COM_DICA_CHAVE)) {
+      nPilulasCom() > 1 && !avisodisp_tem(COM_DICA_CHAVE)) {
     if (!comDicaPend) {
       ilha_avisar(COM_DICA_CHAVE, ILHA_INFO, NULL,
                   i18n("Segure OK em Episódio para escolher a temporada e o episódio"), 6000u, 0);
@@ -5523,7 +5523,9 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // Release distant image rows after scrolling; text and the fifty-cell grid
   // stay allocation-free. Never evict images while an overlay uses them.
   static Uint32 trimAt;
-  if (!detalheRetrato() && !pessoaAberta && !colListaAberta && agora-trimAt>=500) {
+  // Na rolagem [spec], Ratings e Quotes reaproveitam stills e retratos das
+  // fileiras distantes. O orçamento LRU do tex_cache administra essas artes.
+  if (!heroSpecAtivo() && !detalheRetrato() && !pessoaAberta && !colListaAberta && agora-trimAt>=500) {
     trimAt=agora;
     const CatItem *ci=cat_item(idx);
     const int rows[]={SEC_ELENCO,SEC_EPISODIOS,SEC_TRAILERS,SEC_COLECAO,SEC_RELACIONADOS};
@@ -9956,6 +9958,7 @@ static void ponteiroDetalhe(int r, int c) {
     return;
   }
   if (lowerList || studioBrowse || r >= N_SECOES || c < 0 || c >= secaoColunas(r)) return;
+  if (r != SEC_ABAS_INFO) rolagemAba = -1;
   nivel = 1;
   foco.fileira = r; foco.coluna = c; foco.colunaLembrada[r] = c;
 }

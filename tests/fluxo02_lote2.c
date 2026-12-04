@@ -185,6 +185,22 @@ static void abrir(int vazio) {
   detail_abrir(&origem);
   publicarExtras(id,vazio);
   if (!vazio) album();
+  if (!vazio) {
+    // As imagens do pacote chegam pelo cache de texturas de produção. Espere
+    // a decodificação antes de registrar os quadros de duração fixa.
+    const char *artes[]={"tcl-ep1.jpg","tcl-ep2.jpg","tcl-ep3.jpg","tcl-ep4.jpg",
+      "generated-4-3.png","generated-5-2.png","generated-11.png","generated-3-2.png","generated-2-2-2.png"};
+    char urls[9][256];
+    for (int i=0;i<9;i++) caminho(urls[i],sizeof urls[i],artes[i]);
+    int prontas=0;
+    for (int tentativa=0;tentativa<600 && prontas<9;tentativa++) {
+      prontas=0;
+      tex_novo_quadro();
+      for (int i=0;i<9;i++) prontas+=tex_obter(urls[i])!=0;
+      tex_bombear(12); SDL_Delay(6);
+    }
+    CONF(prontas==9,"arte do pacote carregada no cache de produção");
+  }
   for (int i=0;i<180 && !detail_assentado();i++) quadros(1);
   assentar();
   CONF(detail_assentado(),"detalhe aberto pelo fluxo de produção");
@@ -225,9 +241,10 @@ static void cheios(void) {
   abrir(0);
   medir("Continue S2:E2","o Continue escolhe o episódio com retomada");
   tecla(SDLK_DOWN);
-  for (int i=0;i<160 && detail_shot_rolagem()<.65f;i++) quadro(.004f);
+  for (int i=0;i<600 && detail_shot_rolagem()<.65f;i++) detail_atualizar(.001f,SDL_GetTicks());
+  quadro(0);
   float p=detail_shot_rolagem();
-  CONF(fabsf(p-.65f)<.02f,"a mola real cruza 65% na entrada");
+  CONF(fabsf(p-.65f)<.004f,"a mola real cruza 65% na entrada");
   gravar("rolagem-transicao-65","");
   tecla(SDLK_RETURN);
   CONF(!detail_pediu_reproduzir(),"OK durante a transição não toca o episódio");
@@ -236,8 +253,12 @@ static void cheios(void) {
   ajustes(1);
   CONF(ajustes_detalhe_progresso_trilha(),"preferência de Trilha lida do perfil de teste");
   assentar(); gravar("progress-trilha","S2 E2");
+  tecla(SDLK_RETURN);
+  int temp=0, ep=0;
+  CONF(detail_pediu_reproduzir() && detail_ep_foco(&temp,&ep) && temp==2 && ep==2,
+       "OK na Trilha pede a reprodução real do ponto S2 E2");
   ajustes(0);
-  mover(SDLK_DOWN,1); gravar("ratings","S2 E2");
+  mover(SDLK_DOWN,2); gravar("ratings","S2 E2");
   tecla(SDLK_RETURN); assentar();
   medir("Loved","OK na nota do episódio abre a reação herdada");
   mover(SDLK_ESCAPE,1);
@@ -247,6 +268,13 @@ static void cheios(void) {
   mover(SDLK_RIGHT,2); gravar("cast-orbita","Tom Hardy");
   mover(SDLK_DOWN,1);
   mover(SDLK_RIGHT,1); gravar("trailers-orbita","Official Series Trailer");
+  trailerimdb_shot_definir(ID_DADOS,"Official Series Trailer","https://nvteste.invalid/trailer.mp4",1080);
+  trailer_teste_falso(1);
+  mover(SDLK_RETURN,1);
+  CONF(trailer_cheia(),"OK no cartão de trailer abre o player cheio do Lote 1");
+  mover(SDLK_ESCAPE,1);
+  medir("Official Series Trailer","Back do trailer restaura o cartão de origem");
+  trailer_teste_falso(-1);
   mover(SDLK_DOWN,1);
   mover(SDLK_RIGHT,2);
   VideoSimulacao simulacao={.aceita=1,.ativaAoTocar=1,.pronto=1,.pos=12,.duracao=30};
@@ -309,6 +337,23 @@ static void vazios(void) {
   medir("Watch","Back após toque retorna ao hero");
 }
 
+static void ordemFilme(void) {
+  const char *id="tt9900014";
+  const char *const trailers[]={"Official Trailer"};
+  CatItem ci={0};
+  strcpy(ci.imdb,id); strcpy(ci.tipo,"movie"); strcpy(ci.titulo,"Title with extras");
+  ci.nota=83;
+  caminho(ci.backdrop,sizeof ci.backdrop,ARTE);
+  cat_definir_tudo(&ci,1,NULL,0);
+  frases(id,1);
+  const HomeItem origem={0};
+  detail_abrir(&origem);
+  extras_shot_titulo(id,NULL,0,trailers,1,0,0);
+  assentar();
+  mover(SDLK_DOWN,1); medir("Rating","filme entra em Ratings, sem Episodes nem Progress");
+  mover(SDLK_DOWN,1); medir("Official Trailer","filme mantém Trailers após Ratings");
+}
+
 int main(int argc,char **argv) {
   dir=getenv("NUVIO_DADOS"); assets=getenv("FLUXO02_LOTE2_ASSETS"); saida=argc>1 ? argv[1] : "-";
   assert(dir && assets);
@@ -341,7 +386,7 @@ int main(int argc,char **argv) {
     char arq[256]; caminho(arq,sizeof arq,imagens[i]);
     for (int j=0;j<90 && !tex_obter(arq);j++) { tex_bombear(12); SDL_Delay(4); }
   }
-  cheios(); vazios();
+  cheios(); vazios(); ordemFilme();
   detail_fechar_seco();
   SDL_GL_DeleteContext(gl); SDL_DestroyWindow(janela);
   printf("fluxo02_lote2: %s\n",falhas ? "FALHOU" : "ok");

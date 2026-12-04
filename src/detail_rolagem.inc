@@ -137,10 +137,29 @@ static void rolagemLogo(float a) {
 }
 
 static void rolagemAbas(float y, float a) {
-  float x = ROL_X;
-  for (int c=0; c<N_ABAS_ROLAGEM-!ehSerie(); c++) {
-    const char *s = rolagemRotulo(rolagemSecaoDaAba(c));
-    x += rolagemPilula(s, x, y, 56, 0, nivel && focus_indice(&foco,SEC_ABAS_INFO,c), SEC_ABAS_INFO,c,a);
+  const int n=N_ABAS_ROLAGEM-!ehSerie();
+  float largura[N_ABAS_ROLAGEM], total=12+(n-1)*NV_SP_ICON_LABEL;
+  for (int c=0; c<n; c++) {
+    largura[c]=txt_largura(ROL_TXT(LABEL),rolagemRotulo(rolagemSecaoDaAba(c)))+2*NV_SP_BLOCKS;
+    total+=largura[c];
+  }
+  float escala=fminf(1,ROL_W/total);
+  rolagemCor((GfxRect){ROL_X,y,total*escala,68},NV_R_PILL,NV_C_GLASS_SEG,a);
+  float x=ROL_X+6;
+  for (int c=0;c<n;c++) {
+    int f=nivel && !rolagemTransitando() && focus_indice(&foco,SEC_ABAS_INFO,c);
+    GfxRect chip={x,y+6,largura[c]*escala,56};
+    if (f) {
+      float cr,cg,cb; ajustes_acento(&cr,&cg,&cb);
+      gfx_sombra_caixa(chip,chip.h/2,0,12,NV_BLUR_SURFACE,NV_C_ACCENT_GLOW);
+      gfx_cor(chip,.5f,cr,cg,cb,a);
+    }
+    TxtEstilo estilo=f ? txt_papel(NV_TXT_LABEL_SIZE,NV_TXT_LABEL_S_WEIGHT) : ROL_TXT(LABEL);
+    const char *s=rolagemRotulo(rolagemSecaoDaAba(c));
+    TxtLinha l=txt_linha_corta_bruta(estilo,s,GFX_TOK_BYTES(NV_C_GLASS_FG),255,chip.w-12);
+    txt_desenhar_alpha(l,chip.x+(chip.w-l.w)/2,chip.y+(chip.h-l.h)/2,a*(f ? 1 : GFX_TOK_A(NV_C_GLASS_FG_62)));
+    if (!rolagemTransitando()) ponteiro_alvo(chip.x,chip.y,chip.w,chip.h,ponteiroDetalhe,NULL,SEC_ABAS_INFO,c);
+    x+=chip.w+NV_SP_ICON_LABEL;
   }
 }
 
@@ -148,35 +167,36 @@ static void rolagemVazio(int r, const CatItem *ci, float y, float a) {
   const char *titulo, *texto, *icone;
   switch (r) {
     case SEC_EPISODIOS:
-      titulo = "Nenhum episódio listado para %s";
-      texto = "Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista."; icone = "aj_tv"; break;
+      titulo = i18n("Nenhum episódio listado para %s");
+      texto = i18n("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista."); icone = "aj_tv"; break;
     case SEC_NOTAS:
-      titulo = "Ainda não há notas para %s";
-      texto = "As notas aparecem quando IMDb, TMDB ou Trakt as publicam. Você pode avaliar o episódio de hoje pelo topo."; icone = "aj_star"; break;
+      titulo = i18n("Ainda não há notas para %s");
+      texto = i18n("As notas aparecem quando IMDb, TMDB ou Trakt as publicam. Você pode avaliar o episódio de hoje pelo topo."); icone = "aj_star"; break;
     case SEC_ELENCO:
-      titulo = "Nenhum elenco listado para %s";
-      texto = "O elenco aparece quando o TMDB ou um dos seus add-ons o lista."; icone = "aj_users"; break;
+      titulo = i18n("Nenhum elenco listado para %s");
+      texto = i18n("O elenco aparece quando o TMDB ou um dos seus add-ons o lista."); icone = "aj_users"; break;
     case SEC_TRAILERS:
-      titulo = "Ainda não há trailers para %s";
-      texto = "Os trailers aparecem quando o TMDB ou o YouTube lista um para este título."; icone = "aj_clapperboard"; break;
+      titulo = i18n("Ainda não há trailers para %s");
+      texto = i18n("Os trailers aparecem quando o TMDB ou o YouTube lista um para este título."); icone = "aj_clapperboard"; break;
     case SEC_COMENTARIOS:
-      titulo = "Ainda não há comentários sobre %s";
-      texto = "As avaliações do Trakt e de amigos aparecem aqui. Seja o primeiro a avaliar um episódio pelo topo."; icone = "aj_message-square"; break;
+      titulo = i18n("Ainda não há comentários sobre %s");
+      texto = i18n("As avaliações do Trakt e de amigos aparecem aqui. Seja o primeiro a avaliar um episódio pelo topo."); icone = "aj_message-square"; break;
     case SEC_FRASES:
-      titulo = "Ainda não há frases de %s";
-      texto = "As frases aparecem quando a comunidade salva uma fala de um episódio."; icone = "aj_quote"; break;
+      titulo = i18n("Ainda não há frases de %s");
+      texto = i18n("As frases aparecem quando a comunidade salva uma fala de um episódio."); icone = "aj_quote"; break;
     default:
-      titulo = "Ainda não há músicas para %s"; texto = ""; icone = "aj_music"; break;
+      titulo = i18n("Ainda não há músicas para %s"); texto = ""; icone = "aj_music"; break;
   }
   float cx = NV_TELA_W*.5f;
   GfxRect selo = {cx-42,y+600,84,84};
   rolagemCor(selo,NV_R_PILL,NV_C_GLASS_CHIP,a);
   gfx_icone((GfxRect){cx-20,y+622,40,40},icone,GFX_TOK_RGB(NV_C_GLASS_FG_66),a);
   char s[300];
-  if (rolagemCarregando(r)) snprintf(s,sizeof s,"%s",i18n("Carregando…"));
-  else snprintf(s,sizeof s,i18n(titulo),ci->titulo);
+  int carregando=rolagemCarregando(r);
+  if (carregando) snprintf(s,sizeof s,"%s",i18n("Carregando…"));
+  else snprintf(s,sizeof s,titulo,ci->titulo);
   rolagemTexto(ROL_TXT(TITLE),s,NV_C_GLASS_FG,cx-440,y+696,880,1,a);
-  if (!rolagemCarregando(r)) rolagemTexto(ROL_TXT(BODY),i18n(texto),NV_C_GLASS_FG_66,cx-560,y+742,1120,1,a);
+  if (!carregando) rolagemTexto(ROL_TXT(BODY),texto,NV_C_GLASS_FG_66,cx-560,y+742,1120,1,a);
 }
 
 static void rolagemSobre(const CatItem *ci, float y, float a) {
@@ -553,8 +573,24 @@ static int desenhaRolagem(int r, float a) {
   if (!secaoPresente(r)) return 1;
   char s[240], caps[240];
   if (r==SEC_ABAS_INFO) snprintf(s,sizeof s,i18n("Sobre %s"),ci->titulo);
-  else if (r==SEC_NOTAS) snprintf(s,sizeof s,"%s",i18n("Avaliações"));
-  else if (n>1) snprintf(s,sizeof s,"%s · %d",rolagemRotulo(r),n);
+  else if (r==SEC_NOTAS && rolagemTemNotasEp()) {
+    int soma=0, notas=0;
+    for (int i=0;i<n;i++) {
+      int nota=rolagemNota(i);
+      if (nota>0) { soma+=nota; notas++; }
+    }
+    char temp[64]; snprintf(temp,sizeof temp,i18n("Temporada %d"),temporadaEm(temporada));
+    if (notas) snprintf(s,sizeof s,"%s · %s · %.1f",i18n("Avaliações"),temp,soma/(10.f*notas));
+    else snprintf(s,sizeof s,"%s · %s",i18n("Avaliações"),temp);
+  } else if (r==SEC_NOTAS) snprintf(s,sizeof s,"%s",i18n("Avaliações"));
+  else if (r==SEC_PROGTEMP) {
+    const TgDados *d=tgraf_dados(idx);
+    if (ajustes_detalhe_progresso_trilha()) {
+      char temp[64]; snprintf(temp,sizeof temp,i18n("Temporada %d"),temporadaEm(temporada));
+      snprintf(s,sizeof s,"%s · %s · %s",rolagemRotulo(r),temp,i18n("Trilha"));
+    } else if (d->sabe) snprintf(s,sizeof s,"%s · %d/%d",rolagemRotulo(r),d->vistos,d->total);
+    else snprintf(s,sizeof s,"%s",rolagemRotulo(r));
+  } else if (n>1) snprintf(s,sizeof s,"%s · %d",rolagemRotulo(r),n);
   else snprintf(s,sizeof s,"%s",rolagemRotulo(r));
   idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,s);
   rolagemTexto(ROL_TXT(CAPTION_STRONG),caps,NV_C_GLASS_FG_66,ROL_X,y+150,ROL_W,0,a);
