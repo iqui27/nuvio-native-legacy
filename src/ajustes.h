@@ -328,9 +328,6 @@ const char *ajustes_p2p_url(void);
 // muda), 1 se gravou.
 int  ajustes_definir_p2p_url(const char *texto);
 unsigned ajustes_tinta_sobre_acento(void);
-// Tinta para controles secundários: não estende a exceção branca do CTA
-// ao rosa exato do Pencil.
-unsigned ajustes_tinta_sobre_acento_secundaria(void);
 unsigned ajustes_tinta_preenchimento(int escuraLegada, int claraLegada);
 // A MESMA cor mais a TINTA que contrasta com ela (acentos-mockup.html, 03/10):
 // 0.071 (#121316) sobre os CLAROS e 1.0 (branco) sobre os PROFUNDOS — a que

@@ -4618,16 +4618,6 @@ unsigned ajustes_tinta_sobre_acento(void) {
   return tinta;
 }
 
-unsigned ajustes_tinta_sobre_acento_secundaria(void) {
-  unsigned tinta = ajustes_tinta_sobre_acento();
-  float fundo[3], rosa[3];
-  if (tinta != (NV_C_ACCENT_INK >> 8)) return tinta;
-  ajustes_acento(&fundo[0], &fundo[1], &fundo[2]);
-  corDeHex(NV_C_ACCENT >> 8, &rosa[0], &rosa[1], &rosa[2]);
-  if (memcmp(fundo, rosa, sizeof fundo)) return tinta;
-  return escolherTintaAcento(fundo, 0);
-}
-
 unsigned ajustes_tinta_preenchimento(int escuraLegada, int claraLegada) {
   if ((texturaAtiva() && texturaLigada) || (temaFixoAtual() < 0 && nv_grad_ativo)) {
     int tom = ajustes_acento_tinta(NULL, NULL, NULL) > 0.5f ? claraLegada : escuraLegada;

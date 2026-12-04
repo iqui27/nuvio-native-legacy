@@ -1,6 +1,7 @@
 #define corviva_contraste medirContraste
 #include "../src/ajustes.c"
 #undef corviva_contraste
+#include "../src/login.c"
 #include <assert.h>
 
 float corviva_contraste(const float a[3], const float b[3]);
@@ -14,7 +15,6 @@ float medirContraste(const float a[3], const float b[3]) {
 static void conferirTinta(const char *nome, unsigned fundo, unsigned esperada) {
   float rgb[3], tinta[3], fill[3];
   unsigned escolhida = ajustes_tinta_sobre_acento();
-  unsigned secundaria = ajustes_tinta_sobre_acento_secundaria();
   ajustes_acento(&rgb[0], &rgb[1], &rgb[2]);
   corDeHex(fundo, &fill[0], &fill[1], &fill[2]);
   corDeHex(escolhida, &tinta[0], &tinta[1], &tinta[2]);
@@ -22,24 +22,28 @@ static void conferirTinta(const char *nome, unsigned fundo, unsigned esperada) {
   printf("%s  #%06X → #%06X  %.3f:1\n", nome, fundo, escolhida, contraste);
   assert(!memcmp(rgb, fill, sizeof rgb));
   assert(escolhida == esperada);
-  if (fundo != (NV_C_ACCENT >> 8)) assert(secundaria == esperada);
+  {
+    float principal[3], secundaria[3], esperado[3];
+    loginAcentoFocado(rgb[0], rgb[1], rgb[2], 1, &principal[0], &principal[1], &principal[2]);
+    loginAcentoFocado(rgb[0], rgb[1], rgb[2], 0, &secundaria[0], &secundaria[1], &secundaria[2]);
+    corDeHex(fundo, &esperado[0], &esperado[1], &esperado[2]);
+    assert(!memcmp(principal, esperado, sizeof esperado));
+    if (fundo == (NV_C_ACCENT >> 8)) {
+      float contrasteSecundario;
+      corDeHex(LG_ACCENT_SECUNDARIO >> 8, &esperado[0], &esperado[1], &esperado[2]);
+      corDeHex(tintaFocoLogin(), &tinta[0], &tinta[1], &tinta[2]);
+      assert(tintaFocoLogin() == GFX_CINZA_RGB(255));
+      contrasteSecundario = corviva_contraste(secundaria, tinta);
+      printf("Login secundário branco  #%06X → #%06X  %.3f:1\n",
+             LG_ACCENT_SECUNDARIO >> 8, tintaFocoLogin(), contrasteSecundario);
+      assert(contrasteSecundario >= 4.5f);
+    }
+    assert(!memcmp(secundaria, esperado, sizeof esperado));
+  }
   if (fundo == (NV_C_ACCENT >> 8)) {
     assert(escolhida == GFX_CINZA_RGB(255));
     assert(contraste >= 3.0f && contraste < 4.5f);
   } else assert(contraste >= 4.5f);
-}
-
-static void conferirTintaSecundaria(const char *nome, unsigned fundo, unsigned esperada) {
-  float rgb[3], tinta[3], fill[3];
-  unsigned escolhida = ajustes_tinta_sobre_acento_secundaria();
-  ajustes_acento(&rgb[0], &rgb[1], &rgb[2]);
-  corDeHex(fundo, &fill[0], &fill[1], &fill[2]);
-  corDeHex(escolhida, &tinta[0], &tinta[1], &tinta[2]);
-  float contraste = corviva_contraste(rgb, tinta);
-  printf("%s  #%06X → #%06X  %.3f:1\n", nome, fundo, escolhida, contraste);
-  assert(!memcmp(rgb, fill, sizeof rgb));
-  assert(escolhida == esperada);
-  assert(contraste >= 4.5f);
 }
 
 static void mudarDinamico(unsigned fundo) {
@@ -114,11 +118,9 @@ int main(void) {
   valor[AJ_TEMA] = AJ_TEMA_DINAMICA;
   mudarDinamico(rosa);
   conferirTinta("Da arte, rosa exato do Pencil", rosa, clara);
-  conferirTintaSecundaria("Show/Hide focado, rosa do Pencil", rosa, escura);
   mudarDinamico(claro);
   assert(ajustes_acento_entrada(1) == 0);
   conferirTinta("Entrada sem perfil, rosa do Pencil", rosa, clara);
-  conferirTintaSecundaria("Show/Hide focado, entrada", rosa, escura);
   assert(ajustes_tinta_foco() == 255);
   assert(ajustes_tinta_preenchimento(18, 255) == clara);
   valor[AJ_TEMA] = 0;
