@@ -48,7 +48,14 @@ if [ "$#" -eq 0 ]; then
     recuperar-kit-offline-segue-destino reimportar-kit-mantem-fixacao-offline \
     renomear-e-trocar-kit-offline renomear-e-recuperar-kit-offline reinstalar-kit-apos-recuperacao-divergente \
     desafixar-destino-pendente-offline \
-    mesclar-fileira-padrao-migracao remap-preferencias-ciclo reinstalar-kit-corrompido-legado \
+    mesclar-fileira-padrao-migracao remap-preferencias-ciclo rollback-chaves-sobrepostas \
+    rollback-chaves-duplicadas rollback-chaves-arranque rollback-chaves-encadeadas \
+    rollback-mescla-pin-duplicado \
+    rename-pin-atual-import-kit \
+    offline-colisao-pin \
+    desafixar-offline-preserva-pin \
+    offline-mostra-pin-conta-cache \
+    reinstalar-kit-corrompido-legado \
     avulsos-thread catalogo-gravado-colecao-removida \
     progresso-concorrente temporario-orfao-inicio temporario-orfao-gravacao \
     temporario-legado-inicio temporario-legado-gravacao trava-eopnotsupp trava-enosys trava-enolck \

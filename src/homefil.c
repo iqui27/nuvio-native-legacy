@@ -179,6 +179,8 @@ static int cfVersao = 2;
 #define CF_LEGADO_ESC "legado:"
 // Linha sem ID: o leitor da #877 pula esta extensão sem gastar uma vaga.
 #define CF_DESTINO_KIT "\t#kit:"
+// Mantem o desfixar offline ligado ao ID legado ate a sincronizacao confirmar a pasta.
+#define CF_DESFIXAR_SYNC "!"
 
 static void cfNome(char *dst, size_t tam, int p) {
   if (p <= 1) snprintf(dst, tam, "colfixada.txt");
@@ -210,7 +212,10 @@ static int cfCarregar(int p) {
     const char *tab = memchr(s, '\t', (size_t)(lim - s));
     if (primeira) {
       primeira = 0;
-      if (!tab && !nul && lim - s == sizeof CF_CABECALHO - 1 && !memcmp(s, CF_CABECALHO, sizeof CF_CABECALHO - 1)) {
+      if (!nul && ((!tab && lim - s == sizeof CF_CABECALHO - 1 &&
+                    !memcmp(s, CF_CABECALHO, sizeof CF_CABECALHO - 1)) ||
+                   (tab == s && (size_t)(lim - tab - 1) == sizeof CF_CABECALHO - 1 &&
+                    !memcmp(tab + 1, CF_CABECALHO, sizeof CF_CABECALHO - 1)))) {
         s = eol ? eol + 1 : fim;
         continue;
       }
@@ -224,7 +229,7 @@ static int cfCarregar(int p) {
       const char *sep = memchr(id, '\t', (size_t)(lim - id));
       size_t n = (size_t)((sep ? sep : lim) - id);
       destinoKit[0] = tituloKit[0] = 0;
-      if (n < sizeof destinoKit && ((n == 1 && *id == '-') ||
+      if (n < sizeof destinoKit && ((n == 1 && (*id == '-' || *id == CF_DESFIXAR_SYNC[0])) ||
           (n > 4 && !memcmp(id, "kit_", 4)))) {
         memcpy(destinoKit, id, n);
         destinoKit[n] = 0;
@@ -502,6 +507,29 @@ static int cfContaPronta(int p) {
   return !col_conta_pronta_trancado || col_conta_pronta_trancado(p);
 }
 
+static int cfPinContaNormalizado(const CfFixa *fixa, int p, char *dst, size_t tam) {
+  if (fixa->legado || !cfContaPronta(p)) return 0;
+  size_t plen = sizeof CF_CONTA_ESC - 1;
+  const char *id = fixa->id;
+  char candidato[CF_ID_MAX] = "";
+  int encontrados = 0;
+  while (!strncmp(id, CF_CONTA_ESC, plen)) {
+    id += plen;
+    const ColFolder *conta, *kit;
+    cfProcurarOrigens(p, id, &conta, &kit);
+    if (!conta || strcmp(fixa->titulo, conta->title)) continue;
+    char pinId[CF_ID_MAX];
+    if (!cfPinId(conta->id, 0, pinId, sizeof pinId)) return -1;
+    if (!strcmp(pinId, fixa->id)) return 0;
+    if (encontrados && strcmp(candidato, pinId)) return 0;
+    snprintf(candidato, sizeof candidato, "%s", pinId);
+    encontrados++;
+  }
+  if (encontrados != 1) return 0;
+  snprintf(dst, tam, "%s", candidato);
+  return 1;
+}
+
 static int cfTemKit(void) {
   if (col_tem_kit_trancado) return col_tem_kit_trancado();
   for (int i = 0, n = col_n(); i < n; i++)
@@ -538,6 +566,47 @@ static const char *cfIdDeOrigem(const CfFixa *fixa, int ehKit) {
   return ehKit && fixa->destinoKit[0] && fixa->destinoKit[0] != '-' ? fixa->destinoKit : fixa->id;
 }
 
+static int cfLegadoContaOfflineCorresponde(const CfFixa *fixa, int p, const char *pinId) {
+  if (!fixa->legado || idSinteticoKit(fixa->id) || cfContaPronta(p) ||
+      strncmp(fixa->id, CF_CONTA_ESC, sizeof CF_CONTA_ESC - 1)) return 0;
+  const ColFolder *pConta, *pKit;
+  cfProcurarOrigens(p, fixa->id, &pConta, &pKit);
+  if (!pConta || strcmp(fixa->titulo, pConta->title)) return 0;
+  char candidato[CF_ID_MAX];
+  return cfPinId(cfIdDeOrigem(fixa, 0), 0, candidato, sizeof candidato) && !strcmp(candidato, pinId);
+}
+
+static int cfLegadoContaDesfixacaoConfirmada(const CfFixa *fixa, int p) {
+  if (!fixa->legado || !cfContaPronta(p) || idSinteticoKit(fixa->id) ||
+      strncmp(fixa->id, CF_CONTA_ESC, sizeof CF_CONTA_ESC - 1)) return 0;
+  const ColFolder *pConta, *pKit;
+  cfProcurarOrigens(p, fixa->id, &pConta, &pKit);
+  return pConta != NULL;
+}
+
+static int cfPinConflitoOffline(const CfFixa *fixa, int p, const char *pinId) {
+  if (cfContaPronta(p)) return 0;
+  for (int i = 0; i < cfN; i++) {
+    const CfFixa *outra = &cfFixas[i];
+    int corresponde = fixa->legado ?
+        (outra->legado ? cfLegadoContaOfflineCorresponde(outra, p, pinId) : !strcmp(outra->id, pinId)) :
+        (outra->legado && cfLegadoContaOfflineCorresponde(outra, p, pinId));
+    if (corresponde && strcmp(outra->titulo, fixa->titulo)) return 1;
+  }
+  return 0;
+}
+
+static int cfPinOfflineConflitante(int p, const char *pinId) {
+  if (cfContaPronta(p)) return 0;
+  for (int i = 0; i < cfN; i++) {
+    const CfFixa *fixa = &cfFixas[i];
+    int corresponde = fixa->legado ? cfLegadoContaOfflineCorresponde(fixa, p, pinId) :
+        !strcmp(fixa->id, pinId);
+    if (corresponde && cfPinConflitoOffline(fixa, p, pinId)) return 1;
+  }
+  return 0;
+}
+
 // Depois de uma troca, o ID legado pode ter sido reutilizado por outra pasta.
 static const ColFolder *cfKitPorDestino(const CfFixa *fixa, const ColFolder *pastas, int n) {
   if (fixa->destinoKit[0] == '-') return NULL;
@@ -550,7 +619,18 @@ typedef enum { CF_MIGRAR, CF_EXIBIR, CF_ALTERNAR } CfUsoLegado;
 
 static int cfClassificarLegado(const CfFixa *fixa, int p, int *kitEstado, CfUsoLegado uso, int *ehKitOut) {
   *ehKitOut = 0;
-  if (!idSinteticoKit(fixa->id)) return 1;
+  if (!idSinteticoKit(fixa->id)) {
+    if (!cfContaPronta(p) && !strncmp(fixa->id, CF_CONTA_ESC, sizeof CF_CONTA_ESC - 1)) {
+      if (uso == CF_MIGRAR) return 0;
+      const ColFolder *pConta, *pKit;
+      cfProcurarOrigens(p, fixa->id, &pConta, &pKit);
+      char pinId[CF_ID_MAX];
+      return pConta && !strcmp(fixa->titulo, pConta->title) &&
+          cfPinId(cfIdDeOrigem(fixa, 0), 0, pinId, sizeof pinId) &&
+          !cfPinConflitoOffline(fixa, p, pinId);
+    }
+    return 1;
+  }
   if (*kitEstado == CF_KIT_CONSULTAR) *kitEstado = cfKitEstado(p);
   if (*kitEstado < 0 || *kitEstado == 2) return 0;
   if (*kitEstado == 0 && !fixa->destinoKit[0]) return 1;
@@ -612,6 +692,7 @@ static int cfClassificarNoKitAnterior(const CfFixa *fixa, int p, CfEstadoKit est
 
 static int cfPinLegado(const CfFixa *fixa, int p, int *kitEstado, CfUsoLegado uso, char *dst, size_t tam) {
   int ehKit;
+  if (fixa->legado && !strcmp(fixa->destinoKit, CF_DESFIXAR_SYNC)) return 0;
   return cfClassificarLegado(fixa, p, kitEstado, uso, &ehKit) &&
       cfPinId(cfIdDeOrigem(fixa, ehKit), ehKit, dst, tam);
 }
@@ -650,6 +731,82 @@ static int cfPersistirMigracao(void *contexto, const DadosGravacao *fileiras) {
   return dados_gravar_lote(gravacoes, n);
 }
 
+static int cfTemLegadoRelacionado(const CfFixa *fixa, int n) {
+  size_t plen = sizeof CF_CONTA_ESC - 1;
+  const char *id = fixa->id;
+  while (!strncmp(id, CF_CONTA_ESC, plen)) {
+    id += plen;
+    for (int i = 0; i < n; i++)
+      if (cfFixas[i].legado && !strcmp(cfFixas[i].id, id)) return 1;
+  }
+  return 0;
+}
+
+static void cfFiltrarNormalizacoes(int *normalizar, int *descartar, int *fundir,
+                                   const char ids[][CF_ID_MAX], int n) {
+  for (int i = 0; i < n; i++) {
+    if (!normalizar[i]) continue;
+    for (int j = 0; j < i; j++) {
+      if (normalizar[j] && !cfFixas[i].legado && !cfFixas[j].legado &&
+          !strcmp(cfFixas[i].id, cfFixas[j].id) &&
+          !strcmp(cfFixas[i].titulo, cfFixas[j].titulo) && !strcmp(ids[i], ids[j])) {
+        descartar[i] = 1;
+        normalizar[i] = 0;
+        break;
+      }
+    }
+  }
+  int mudou;
+  do {
+    mudou = 0;
+    for (int i = 0; i < n; i++) {
+      if (!normalizar[i]) continue;
+      for (int j = 0; j < n; j++) {
+        if (i == j || descartar[j] || cfFixas[j].legado) continue;
+        const char *idFinal = normalizar[j] ? ids[j] : cfFixas[j].id;
+        if (!strcmp(ids[i], idFinal)) {
+          if (!strcmp(cfFixas[i].titulo, cfFixas[j].titulo)) continue;
+          normalizar[i] = 0;
+          mudou = 1;
+          break;
+        }
+      }
+    }
+  } while (mudou);
+  int corroborada[CF_MAX] = {0};
+  for (int i = 0; i < n; i++) {
+    if (!normalizar[i]) continue;
+    for (int j = i + 1; j < n; j++) {
+      if (!normalizar[j] || cfFixas[i].legado || cfFixas[j].legado) continue;
+      if (!strcmp(ids[i], cfFixas[j].id) || !strcmp(ids[j], cfFixas[i].id))
+        corroborada[i] = corroborada[j] = 1;
+    }
+  }
+  for (int i = 0; i < n; i++) {
+    if (!normalizar[i] || corroborada[i] || cfTemLegadoRelacionado(&cfFixas[i], n)) continue;
+    for (int j = 0; j < n; j++) {
+      if (i == j || normalizar[j] || descartar[j] || cfFixas[j].legado ||
+          strcmp(cfFixas[i].titulo, cfFixas[j].titulo) || strcmp(ids[i], cfFixas[j].id)) continue;
+      corroborada[i] = 1;
+      break;
+    }
+    if (!corroborada[i]) normalizar[i] = 0;
+  }
+  for (int i = 0; i < n; i++) {
+    if (!normalizar[i]) continue;
+    for (int j = 0; j < n; j++) {
+      if (i == j || descartar[j] || cfFixas[j].legado ||
+          strcmp(cfFixas[i].titulo, cfFixas[j].titulo)) continue;
+      const char *idFinal = normalizar[j] ? ids[j] : cfFixas[j].id;
+      if (strcmp(ids[i], idFinal)) continue;
+      if (!normalizar[j] || j < i) {
+        fundir[i] = 1;
+        break;
+      }
+    }
+  }
+}
+
 // Colecoes -> fileiras -> fixacoes -> dados. nPastasKit < 0 e leitura
 // passiva; a reconciliacao recebe as pastas do JSON anterior em disco.
 static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit,
@@ -659,16 +816,36 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   cfSalvarEstado(&estado);
   if (!cfCarregar(p)) return 0;
   int eraVersao1 = cfVersao == 1;
+  int normalizar[CF_MAX] = {0};
+  int descartar[CF_MAX] = {0};
+  int fundir[CF_MAX] = {0};
+  char idsNormalizados[CF_MAX][CF_ID_MAX] = {{0}};
+  int nNormalizados = 0;
+  for (int i = 0; i < cfN; i++) {
+    int r = cfPinContaNormalizado(&cfFixas[i], p, idsNormalizados[i], sizeof idsNormalizados[i]);
+    if (r < 0) { cfRestaurarEstado(&estado); return 0; }
+    normalizar[i] = r;
+  }
+  cfFiltrarNormalizacoes(normalizar, descartar, fundir, idsNormalizados, cfN);
+  for (int i = 0; i < cfN; i++) nNormalizados += normalizar[i];
 
-  int ehKit[CF_MAX], decidiu[CF_MAX], ordem[CF_MAX], nLegadas = 0, nDecididas = 0;
+  int ehKit[CF_MAX], decidiu[CF_MAX], removerAposSync[CF_MAX] = {0};
+  int ordem[CF_MAX], nLegadas = 0, nDecididas = 0;
   int kitEstado = temKitDisco == 2 ? 2 : CF_KIT_CONSULTAR;
   for (int i = 0; i < cfN; i++) {
     if (!cfFixas[i].legado) continue;
-    decidiu[i] = nPastasKit < 0 ? cfClassificarLegado(&cfFixas[i], p, &kitEstado, CF_MIGRAR, &ehKit[i]) :
-        cfClassificarNoKitAnterior(&cfFixas[i], p, temKitDisco, pastasKit, nPastasKit, &ehKit[i]);
+    int desfixar = !strcmp(cfFixas[i].destinoKit, CF_DESFIXAR_SYNC);
+    if (desfixar) {
+      decidiu[i] = cfLegadoContaDesfixacaoConfirmada(&cfFixas[i], p);
+      ehKit[i] = 0;
+      removerAposSync[i] = decidiu[i];
+    } else {
+      decidiu[i] = nPastasKit < 0 ? cfClassificarLegado(&cfFixas[i], p, &kitEstado, CF_MIGRAR, &ehKit[i]) :
+          cfClassificarNoKitAnterior(&cfFixas[i], p, temKitDisco, pastasKit, nPastasKit, &ehKit[i]);
+    }
     // O gesto sobre a pasta do kit confirma sua origem se nao houver empate. Antes
     // de desafixar, devolve as preferencias a mesma chave que sera refixada.
-    if (!decidiu[i] && kitAlternado && !strcmp(cfIdDeOrigem(&cfFixas[i], 1), kitAlternado) &&
+    if (!desfixar && !decidiu[i] && kitAlternado && !strcmp(cfIdDeOrigem(&cfFixas[i], 1), kitAlternado) &&
         cfClassificarLegado(&cfFixas[i], p, &kitEstado, CF_ALTERNAR, &ehKit[i]) && ehKit[i])
       decidiu[i] = 1;
     nDecididas += decidiu[i];
@@ -681,7 +858,7 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
     }
     ordem[j] = i;
   }
-  if (!nDecididas && (!forcarVersao2 || !eraVersao1)) {
+  if (!nDecididas && !nNormalizados && (!forcarVersao2 || !eraVersao1)) {
     if (estado.versao != cfVersao || cfPerfil != estado.perfil || cfN != estado.n ||
         memcmp(cfFixas, estado.fixas, (size_t)cfN * sizeof *cfFixas)) {
       cfRev++;
@@ -699,6 +876,26 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   }
   const char *antes[CF_MAX], *depois[CF_MAX];
   int ok = 0;
+  for (int i = 0; i < cfN; i++) {
+    if (descartar[i]) {
+      cfFixas[i].id[0] = 0;
+      continue;
+    }
+    if (!normalizar[i]) continue;
+    CfFixa *fixa = &cfFixas[i];
+    char idAnterior[CF_ID_MAX];
+    snprintf(idAnterior, sizeof idAnterior, "%s", fixa->id);
+    int k = m->n;
+    int tamAntes = snprintf(m->antes[k], sizeof m->antes[k], CF_PREFIXO "%s", idAnterior);
+    int tamDepois = snprintf(m->depois[k], sizeof m->depois[k], CF_PREFIXO "%s", idsNormalizados[i]);
+    if (tamAntes < 0 || (size_t)tamAntes >= sizeof m->antes[k] ||
+        tamDepois < 0 || (size_t)tamDepois >= sizeof m->depois[k]) goto fim;
+    antes[k] = m->antes[k];
+    depois[k] = m->depois[k];
+    m->n++;
+    if (fundir[i]) fixa->id[0] = 0;
+    else snprintf(fixa->id, sizeof fixa->id, "%s", idsNormalizados[i]);
+  }
   for (int j = 0; j < nLegadas; j++) {
     int i = ordem[j];
     CfFixa *fixa = &cfFixas[i];
@@ -717,6 +914,10 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
       m->n++;
     }
     if (!decidiu[i]) continue;
+    if (removerAposSync[i]) {
+      fixa->id[0] = 0;
+      continue;
+    }
     if (cfIndice(pinId) >= 0) fixa->id[0] = 0;
     else {
       snprintf(fixa->id, sizeof fixa->id, "%s", pinId);
@@ -732,16 +933,22 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   cfN = w;
   if (m->n) {
     if (!ovCarregar(p, &m->vistos)) goto fim;
-    for (int k = 0; k < m->n; k++) {
-      int i = ovIndice(&m->vistos, antes[k]);
-      if (i < 0) continue;
-      if (ovIndice(&m->vistos, depois[k]) >= 0) {
-        m->vistos.n--;
-        memmove(m->vistos.chaves + i, m->vistos.chaves + i + 1, (size_t)(m->vistos.n - i) * OV_CHAVE);
-      } else {
-        snprintf(m->vistos.chaves[i], OV_CHAVE, "%s", depois[k]);
+    OvEstado originais = m->vistos;
+    m->vistos.n = 0;
+    for (int i = 0; i < originais.n; i++) {
+      const char *destino = originais.chaves[i];
+      for (int k = 0; k < m->n; k++) {
+        if (!strcmp(originais.chaves[i], antes[k])) {
+          destino = depois[k];
+          break;
+        }
       }
-      m->vistosMudaram = 1;
+      if (ovIndice(&m->vistos, destino) >= 0) {
+        m->vistosMudaram = 1;
+        continue;
+      }
+      snprintf(m->vistos.chaves[m->vistos.n++], OV_CHAVE, "%s", destino);
+      if (strcmp(originais.chaves[i], destino)) m->vistosMudaram = 1;
     }
   }
   if (fil_renomear_chaves) ok = fil_renomear_chaves(antes, depois, m->n, cfPersistirMigracao, m);
@@ -808,8 +1015,15 @@ static int cfFixada(const char *pinId, CfUsoLegado uso) {
   pthread_mutex_lock(&cfTrava);
   cfGarantir();
   int legado = cfTemLegado();
-  int fixada = cfIndice(pinId) >= 0;
+  int fixada = cfIndice(pinId) >= 0, pendente = 0;
+  for (int i = 0; i < cfN && !pendente; i++) {
+    const CfFixa *fixa = &cfFixas[i];
+    char destino[CF_ID_MAX];
+    pendente = fixa->legado && !strcmp(fixa->destinoKit, CF_DESFIXAR_SYNC) &&
+        cfPinId(fixa->id, 0, destino, sizeof destino) && !strcmp(destino, pinId);
+  }
   pthread_mutex_unlock(&cfTrava);
+  if (pendente) return 0;
   CfConsulta consulta = { pinId, uso };
   return !fixada && legado ? cfSobColecoes(cfFixadaLegada, &consulta) : fixada;
 }
@@ -830,7 +1044,7 @@ int cf_fixada_pasta(const ColFolder *pasta) {
 typedef struct {
   const ColFolder *pasta;
   char pinId[CF_ID_MAX];
-  int ligar;
+  int ligar, bloqueado;
 } CfAlternancia;
 
 static int cfAlternarTrancado(void *contexto) {
@@ -855,18 +1069,58 @@ static int cfAlternarTrancado(void *contexto) {
     if (!cfMigrarTrancado(p, -1, NULL, -1, 1, ehKit ? op->pinId : NULL)) goto falha;
     cfSalvarEstado(&antes);
   }
-  int w = 0, kitEstado = CF_KIT_CONSULTAR;
+  int conflitoOffline = cfPinOfflineConflitante(p, op->pinId);
+  int alvoLegado = 0;
+  if (conflitoOffline) {
+    int alvoIdentificado = 0;
+    for (int i = 0; i < cfN; i++) {
+      const CfFixa *fixa = &cfFixas[i];
+      int corresponde = fixa->legado ? cfLegadoContaOfflineCorresponde(fixa, p, op->pinId) :
+          !strcmp(fixa->id, op->pinId);
+      if (corresponde && !strcmp(fixa->titulo, pasta->title)) {
+        alvoIdentificado = 1;
+        if (fixa->legado) alvoLegado = 1;
+      }
+    }
+    if (!alvoIdentificado) {
+      op->bloqueado = 1;
+      return 1;
+    }
+  }
+  int w = 0, kitEstado = CF_KIT_CONSULTAR, desfixacaoPendente = 0, cancelouDesfixacao = 0;
   for (int i = 0; i < cfN; i++) {
-    const CfFixa *fixa = &cfFixas[i];
+    CfFixa *fixa = &cfFixas[i];
     char pin[CF_ID_MAX];
-    if (fixa->legado) {
+    if (conflitoOffline) {
+      int corresponde = fixa->legado ? cfLegadoContaOfflineCorresponde(fixa, p, op->pinId) :
+          !strcmp(fixa->id, op->pinId);
+      if (corresponde && !strcmp(fixa->titulo, pasta->title)) {
+        if (fixa->legado) {
+          if (!strcmp(fixa->destinoKit, CF_DESFIXAR_SYNC)) {
+            fixa->destinoKit[0] = fixa->tituloKit[0] = 0;
+            cancelouDesfixacao = 1;
+          } else {
+            snprintf(fixa->destinoKit, sizeof fixa->destinoKit, "%s", CF_DESFIXAR_SYNC);
+            fixa->tituloKit[0] = 0;
+            desfixacaoPendente = 1;
+          }
+          cfFixas[w++] = *fixa;
+          continue;
+        }
+        continue;
+      }
+    } else if (fixa->legado) {
       if (cfPinLegado(fixa, p, &kitEstado, CF_ALTERNAR, pin, sizeof pin) && !strcmp(pin, op->pinId)) continue;
     } else if (!strcmp(fixa->id, op->pinId)) continue;
     cfFixas[w++] = *fixa;
   }
-  op->ligar = w == cfN;
+  op->ligar = desfixacaoPendente ? 0 : cancelouDesfixacao ? 1 : w == cfN;
+  if (alvoLegado && !desfixacaoPendente && !cancelouDesfixacao && w == cfN) {
+    op->bloqueado = 1;
+    return 1;
+  }
   cfN = w;
-  if (op->ligar) {
+  if (op->ligar && !cancelouDesfixacao) {
     if (cfN == CF_MAX) goto falha;
     snprintf(cfFixas[cfN].id, sizeof cfFixas[cfN].id, "%s", op->pinId);
     snprintf(cfFixas[cfN].titulo, sizeof cfFixas[cfN].titulo, "%s", pasta->title);
@@ -895,6 +1149,11 @@ static int cfAlternarComColecoes(void *contexto) {
 int cf_alternar(const ColFolder *pasta) {
   CfAlternancia op = { .pasta = pasta };
   if (!cfSobColecoes(cfAlternarComColecoes, &op)) return 0;
+  if (op.bloqueado) {
+    printf("[colfixada] conflito offline, sem alteracao %s\n", op.pinId);
+    fflush(stdout);
+    return 0;
+  }
   int ligar = op.ligar;
   if (ligar) {
     char chave[sizeof CF_PREFIXO - 1 + CF_ID_MAX];
@@ -936,10 +1195,23 @@ typedef struct {
   unsigned tam;
 } CfResolucao;
 
+static int cfResolverCorrente(void *contexto) {
+  const CfResolucao *r = contexto;
+  pthread_mutex_lock(&cfTrava);
+  int conflito = cfPinConflitoOffline(r->fixa, perfis_ativo(), r->fixa->id);
+  pthread_mutex_unlock(&cfTrava);
+  if (conflito) return 0;
+  snprintf(r->dst, r->tam, "%s", r->fixa->id);
+  return 1;
+}
+
 static int cfResolverLegado(void *contexto) {
   const CfResolucao *r = contexto;
   int kitEstado = CF_KIT_CONSULTAR;
-  return cfPinLegado(r->fixa, perfis_ativo(), &kitEstado, CF_EXIBIR, r->dst, r->tam);
+  pthread_mutex_lock(&cfTrava);
+  int resolvido = cfPinLegado(r->fixa, perfis_ativo(), &kitEstado, CF_EXIBIR, r->dst, r->tam);
+  pthread_mutex_unlock(&cfTrava);
+  return resolvido;
 }
 
 static int cfResolverId(const CfFixa *fixa, char *dst, unsigned tam) {
@@ -947,8 +1219,8 @@ static int cfResolverId(const CfFixa *fixa, char *dst, unsigned tam) {
   dst[0] = 0;
   if (!fixa->id[0]) return 0;
   if (!fixa->legado) {
-    snprintf(dst, tam, "%s", fixa->id);
-    return 1;
+    CfResolucao r = { fixa, dst, tam };
+    return cfSobColecoes(cfResolverCorrente, &r);
   }
   CfResolucao r = { fixa, dst, tam };
   return cfSobColecoes(cfResolverLegado, &r);
