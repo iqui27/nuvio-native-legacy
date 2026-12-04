@@ -1110,7 +1110,7 @@ static float mostrarLargura(void) {
 static void mostrar(float xCampo, float yCampo, float larg, int ime) {
   float k = ime ? 0.0f : animFoco[LE_MOSTRAR], ar, ag, ab, bw = mostrarLargura();
   float alpha = ime ? GFX_TOK_A(NV_C_GLASS_FG_38) : 1.0f;
-  unsigned tinta = ajustes_tinta_sobre_acento();
+  unsigned tinta = ajustes_tinta_sobre_acento_secundaria();
   GfxRect cx = { xCampo, yCampo + LG_CAIXA_ROTULO + (float)NV_SP_IN_BADGE, larg, LG_CAMPO_H };
   GfxRect b = { cx.x + cx.w - (float)NV_SP_BUTTONS - bw, cx.y + (LG_CAMPO_H - LG_MOSTRAR_H) * 0.5f,
                 bw, LG_MOSTRAR_H };

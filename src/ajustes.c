@@ -4577,13 +4577,13 @@ void ajustes_texturas_dir(const char *dirArte) {
 }
 
 #define AJ_TINTA_ESCURA (18.0f / 255.0f)   // #121316
-static unsigned escolherTintaAcento(const float fundo[3]) {
+static unsigned escolherTintaAcento(const float fundo[3], int permitirExcecaoPencil) {
   const unsigned escura = NV_C_GLASS_BG >> 8, clara = NV_C_TEXT_PRIMARY >> 8;
   const float preto[3] = { 0, 0, 0 };
   float tinta[3];
   // A exceção de contraste é só para o rosa exato do Pencil.
   corDeHex(NV_C_ACCENT >> 8, &tinta[0], &tinta[1], &tinta[2]);
-  if (!memcmp(fundo, tinta, sizeof tinta)) return NV_C_ACCENT_INK >> 8;
+  if (permitirExcecaoPencil && !memcmp(fundo, tinta, sizeof tinta)) return NV_C_ACCENT_INK >> 8;
   corDeHex(escura, &tinta[0], &tinta[1], &tinta[2]);
   if (corviva_contraste(fundo, tinta) >= 4.5f) return escura;
   corDeHex(clara, &tinta[0], &tinta[1], &tinta[2]);
@@ -4597,7 +4597,7 @@ static unsigned tintaAcentoFixo(int tema) {
   if (!cache[tema].pronta) {
     float fundo[3];
     corDeHex(TEMA_ACENTO[tema].fill, &fundo[0], &fundo[1], &fundo[2]);
-    cache[tema].rgb = escolherTintaAcento(fundo);
+    cache[tema].rgb = escolherTintaAcento(fundo, 1);
     cache[tema].pronta = 1;
   }
   return cache[tema].rgb;
@@ -4612,10 +4612,20 @@ unsigned ajustes_tinta_sobre_acento(void) {
   float fundo[3];
   ajustes_acento(&fundo[0], &fundo[1], &fundo[2]);
   if (memcmp(ultimo, fundo, sizeof fundo)) {
-    tinta = escolherTintaAcento(fundo);
+    tinta = escolherTintaAcento(fundo, 1);
     memcpy(ultimo, fundo, sizeof fundo);
   }
   return tinta;
+}
+
+unsigned ajustes_tinta_sobre_acento_secundaria(void) {
+  unsigned tinta = ajustes_tinta_sobre_acento();
+  float fundo[3], rosa[3];
+  if (tinta != (NV_C_ACCENT_INK >> 8)) return tinta;
+  ajustes_acento(&fundo[0], &fundo[1], &fundo[2]);
+  corDeHex(NV_C_ACCENT >> 8, &rosa[0], &rosa[1], &rosa[2]);
+  if (memcmp(fundo, rosa, sizeof fundo)) return tinta;
+  return escolherTintaAcento(fundo, 0);
 }
 
 unsigned ajustes_tinta_preenchimento(int escuraLegada, int claraLegada) {
