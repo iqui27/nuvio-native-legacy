@@ -17,7 +17,7 @@ void ajustes_modo_noite_definir(int nivel);
 #include "../src/faixas.c"
 static Stream sources[5];
 static int enabled = 1, off, current, valid = 1, total = 5;
-static unsigned generation = 1;
+static unsigned generation = 1, revision = 1;
 static const char *channel = "";
 int ajustes_audio_externo(void) { return enabled; }
 void ajustes_modo_noite_definir(int n) { (void)n; }
@@ -42,6 +42,7 @@ int stream_n(void) { return total; }
 int stream_atual(void) { return current; }
 int stream_lista_do_alvo_atual(void) { return valid; }
 unsigned stream_lista_geracao(void) { return generation; }
+unsigned stream_lista_revisao(void) { return revision; }
 const Stream *stream_item(int i) { return i >= 0 && i < total ? &sources[i] : NULL; }
 void stream_audioext_entrada(const Stream *s, AudioExtEntrada *e) {
   memset(e,0,sizeof *e);if(!s)return;
@@ -81,6 +82,14 @@ int main(void) {
   // An add-on refresh cannot choose a different source at a stale row index.
   g=audioext_pedido_geracao();generation++;
   assert(extEscolher(5) && audioext_pedido_geracao()==g);
+  // Cache resolution can make a previously hidden source available at the
+  // same generation, size and playing index.
+  source(1,"","en",AEXT_DDP);revision++;
+  extMontar(0);
+  assert(extN==2 && extCand[0].indice==2);
+  source(1,"fixture:english","en",AEXT_DDP);revision++;
+  assert(extEscolher(5) && audioext_pedido_geracao()==g);
+  assert(extN==3 && extCand[0].indice==1);
   assert(extEscolher(3) && audioext_dopasuj_pedido_consumir());
   assert(extEscolher(4) && !audioext_tem_marca()); // this file's own audio
   extMontar(1);

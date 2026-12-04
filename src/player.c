@@ -386,7 +386,7 @@ static void fonteAcaoInvalidar(void) { if (!++fonteAcaoGeracao) ++fonteAcaoGerac
 static int   tocando = 1;
 static int   pausaPessoa;   // pausa pedida pela pessoa (player_pausa_pessoa, #302)
 static int retomandoSalto; // seek requested playback; buffering is not user pause
-#ifdef NV_ANDROID
+#if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
 #include "seekpreview.h"
 static SeekPreview seekPreviewAudit;
 #endif
@@ -5910,7 +5910,7 @@ static void vooPasso(Uint32 agora) {
 #endif
 
 static void iniciarSalto(int toque) {
-#ifdef NV_ANDROID
+#if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   memset(&seekPreviewAudit, 0, sizeof seekPreviewAudit);
 #endif
   scrubInicio = comVideo ? video_pos() : posSeg;
@@ -5986,6 +5986,16 @@ static void terminarSalto(void) {
          seekPreviewAudit.shown ? SDL_GetTicks() - seekPreviewAudit.when : 0,
          seekPreviewAudit.stale, seekPreviewAudit.generation == fonteAcaoGeracao);
   fflush(stdout);
+#elif defined(NV_WEBOS) || defined(NV_TPK)
+  if (comVideo && !scrubToque && !capFoco && !juntos_ativo() && video_pronto() &&
+      ajustes_seekr_habilitado() && seekr_provedor_e(miniatura_provedor()) && miniatura_direto()) {
+    double alvo = seekpreview_confirmar_tv(&seekPreviewAudit, posSeg, scrubInicio, duracaoSeg,
+                                          fonteAcaoGeracao, SDL_GetTicks());
+    if (isfinite(alvo) && alvo != posSeg) {
+      posSeg = posVis = (float)alvo; posVisV = 0.0f; posVisSolto = 0;
+      recuarAutomatico(scrubInicio, posSeg);
+    }
+  }
 #endif
   scrubbing = 0;
   // No toque, o gesto inteiro decide a direcao. Ajustar um destino adiantado
@@ -7812,7 +7822,7 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
   double bOff = 0.0, bTot = 0.0;
   int filme;
   (void)bw;
-#ifdef NV_ANDROID
+#if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   Uint32 agora = SDL_GetTicks();
   if (scrubbing) seekPreviewAudit.shown = 0;
 #endif
@@ -7835,14 +7845,18 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
   if (scrubbing && seekr_provedor_e(miniatura_provedor()) && miniatura_direto()) pv = posSeg;
 #endif
   if (est == SEEKR_PRONTO) seekr_quadros(pv, n, t, cue);
-#ifdef NV_ANDROID
+#if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   { int centre = n == 1 ? 0 : 1;
-    if (scrubbing && t[centre] && cue[centre] >= 0.0) {
+    int mostrou = scrubbing && t[centre] && cue[centre] >= 0.0;
+#ifndef NV_ANDROID
+    mostrou = mostrou && !capFoco && capAnim <= 0.01f;
+#endif
+    if (mostrou) {
       seekPreviewAudit.cursor = pv; seekPreviewAudit.pts = cue[centre];
       seekPreviewAudit.when = agora; seekPreviewAudit.generation = fonteAcaoGeracao;
       seekPreviewAudit.stale = seekr_quadro_velho(); seekPreviewAudit.shown = 1;
       seekPreviewAudit.direct = seekr_provedor_e(miniatura_provedor()) && miniatura_direto();
-    } else if (scrubbing) seekPreviewAudit.shown = 0;
+    }
   }
 #endif
   // A sincronia ja entra no tempo do quadro; sem cue ainda (a folha chegando),
