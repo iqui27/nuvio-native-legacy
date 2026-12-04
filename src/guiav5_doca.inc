@@ -77,8 +77,12 @@ static void gd_icone(const char *nome,float x,float y,float lado,unsigned cor){
 /* Superficie de vidro (densidade da ilha ou do modal) ou solida, mesma forma. */
 static void gd_material(GfxRect r,float raioPx,float dens,float a){
   if(r.w<=0||r.h<=0||a<=.002f)return;
-  if(ajustes_vidro())gfx_vidro_material(r,raioPx/r.h,dens,a);
-  else gd_cor(r,raioPx,NV_C_GLASS_SOLID,a);
+  if(ajustes_vidro()){
+    /* Vidro primeiro (desfoca o fundo real) e o corpo da prancha por cima:
+     * $glass-island na dock, $glass-modal nas folhas. */
+    gfx_vidro_material(r,raioPx/r.h,dens,a);
+    gd_cor(r,raioPx,dens>=GFX_VIDRO_DENS_MODAL?NV_C_GLASS_MODAL:NV_C_GLASS_ISLAND,a);
+  }else gd_cor(r,raioPx,NV_C_GLASS_SOLID,a);
 }
 static void gd_sombra(GfxRect r,float raioPx,float a){
   gfx_sombra_sob((GfxRect){r.x-16,r.y-4,r.w+32,r.h+30},1,0,.5f,0,0,0,GFX_TOK_A(NV_C_FLOW00_SHADOW)*a,r,raioPx,a);
@@ -165,7 +169,7 @@ static void gd_video(void){
   player_mini_guia_preencher(1);
   if(player_mini_no_guia_ativo())player_mini_no_guia(tela.x,tela.y,tela.w,tela.h);
   if(vivo)gfx_furo_raio(tela,0);
-  else if(gd_video_fixture)gfx_arte_cover(tela,gd_video_fixture,gd_video_fixture_asp,0,0,1);
+  else if(gd_video_fixture&&gv_total_n)gfx_arte_cover(tela,gd_video_fixture,gd_video_fixture_asp,0,0,1);
   else gd_cor(tela,0,NV_C_GLASS_BG,1);
   if(!gv_total_n)return;
   /* $flow00-hero-scrim: escuro embaixo e a esquerda, o video livre no alto direito. */
@@ -423,7 +427,7 @@ static void gd_regua(GfxRect d,float ry){
     float x=gd_px(d,t);char h[16];gd_hora(t,h,sizeof h);
     float w=gd_larg(GD_BODYL,h);
     if(nv&&x+w>nx-8&&x<nx+nw+8)continue;
-    if(x>=gx-1)gd_tx(GD_BODYL,h,NV_C_EO_TEXT_MUTED,x,ry+2,w+4);
+    if(x>=gx-1&&x+w<=ge)gd_tx(GD_BODYL,h,NV_C_EO_TEXT_MUTED,x,ry+2,w+4);
   }
   if(nv)gd_tx(GD_BODYL,agora,NV_C_GLASS_FG,nx,ry,nw+4);
   gfx_recorte_voltar(ant);
@@ -513,6 +517,7 @@ static void gd_grade(GfxRect d){
     GVCh *c=&gv_ch[i-gv_off];
     int foc=i==gv_lin;
     float h=gv_mux_state(c->id,foc&&(gv_zone==0||gv_side_open||gv_overlay()),NULL,NULL,NULL);
+    if(cur+h>bottom+2&&fabsf(gv_rol-(float)gv_top)<.02f)break;
     EpgProg *pf=foc?gv_prog(c):NULL;
     if(foc&&pf&&foco_grade){
       GfxRect fr=gd_cel_rect(d,pf,cur,h);
@@ -715,7 +720,7 @@ static void gd_opcoes_folha(void){
   float H=864;
   gd_folha_corpo(H,i18n("Opções do Guia"));
   float x=GD_FOLHA_X+GD_PAD,w=GD_FOLHA_W-2*GD_PAD;
-  GfxRecorteAnt clip=gfx_recorte_dentro(GD_FOLHA_X,98,GD_FOLHA_W,H-67);
+  GfxRecorteAnt clip=gfx_recorte_dentro(GD_FOLHA_X,98,GD_FOLHA_W,H-67-24);
   /* Rola para manter o foco no corpo (a ultima linha fica abaixo da dobra). */
   float alvo=focus==5134?76.0f:0.0f;
   gd_aj_rolar=gv_reduzir_movimento()?alvo:anim_mola2(&gd_aj_rolar_v,gd_aj_rolar,alvo,gv_dt,T21_SCROLL);
@@ -875,7 +880,7 @@ static void gd_buscar(void){
     char n[160];busca_normalizar(nome,n,sizeof n);
     if(!strstr(n,q))continue;
     GdAchado *a=&gd_achados[gd_nachados++];memset(a,0,sizeof *a);a->tipo=SPOT_TV_CANAL;a->num=gv_num_de(i);
-    snprintf(a->id,sizeof a->id,"%s",id);guia_nome_tela(nome,a->nome,sizeof a->nome);
+    {char nn[140];snprintf(a->id,sizeof a->id,"%s",id);snprintf(a->nome,sizeof a->nome,"%s",guia_nome_tela(nome,nn,sizeof nn));}
     EpgProg pa;char nq[48];GVCh m;memset(&m,0,sizeof m);snprintf(m.nome,sizeof m.nome,"%s",nome);m.num=a->num;
     const char *qq=gv_quali(nome);
     snprintf(nq,sizeof nq,qq[0]?"%s":"%s",qq);
@@ -893,7 +898,7 @@ static void gd_buscar(void){
       if(!strstr(t,q))continue;
       GdAchado *a=&gd_achados[gd_nachados++];memset(a,0,sizeof *a);a->tipo=SPOT_TV_PROGRAMA;a->ini=ps[k].ini;
       snprintf(a->id,sizeof a->id,"%s",id);snprintf(a->nome,sizeof a->nome,"%s",ps[k].titulo);
-      char nn[140],hi[16],hf[16];guia_nome_tela(nome,nn,sizeof nn);gd_hora(ps[k].ini,hi,sizeof hi);gd_hora(ps[k].fim,hf,sizeof hf);
+      char nb[140],nn[140],hi[16],hf[16];snprintf(nn,sizeof nn,"%s",guia_nome_tela(nome,nb,sizeof nb));gd_hora(ps[k].ini,hi,sizeof hi);gd_hora(ps[k].fim,hf,sizeof hf);
       if(ps[k].ini<=now)snprintf(a->sub,sizeof a->sub,i18n("%s · %s – %s · ao vivo"),nn,hi,hf);
       else snprintf(a->sub,sizeof a->sub,"%s · %s – %s",nn,hi,hf);
     }
@@ -949,7 +954,7 @@ static void gd_ircanal(void){
       gd_tx(GD_BODYL,ini,NV_C_GLASS_TINTA,x+(48-gd_larg(GD_BODYL,ini))*.5f,50,40);}}
   x+=62;
   float dw=gd_tx(GD_DISPLAY,gv_numero[0]?gv_numero:"",NV_C_GLASS_FG,x,40,160);
-  if(alvoi>=0&&nome){char nn[140];guia_nome_tela(nome,nn,sizeof nn);
+  if(alvoi>=0&&nome){char nb[140];const char *nn=guia_nome_tela(nome,nb,sizeof nb);
     gd_cor((GfxRect){x+dw+12,62,4,4},2,NV_C_GLASS_FG_45,1);
     gd_tx(GD_BODYL,nn,NV_C_GLASS_FG_88,x+dw+28,51,1670-14-(x+dw+28));}
   gd_cor((GfxRect){1670,50,1,28},0,NV_C_GLASS_DIVIDER,1);
