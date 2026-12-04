@@ -870,7 +870,19 @@ int main(int argc,char **argv) {
   s=wait_status(p,scenario==MAPPING_BAD,0);
   if(scenario==MAPPING_BAD)assert(strstr(s.error,"safely identify"));else assert(last_stream==9);
   dts_playback_close(p);
- } else if(!strcmp(argv[1],"audio")) {
+ } else if(!strcmp(argv[1],"nometadata")) {
+  /* Without language and codec, channels alone are not identity: the AAC row
+   * is not feedable, but that must not make the only feedable same-channel
+   * DTS row (another language) win by elimination. */
+  DtsTrack selected={.kind=DTS_AUDIO,.channels=2};
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+  p=startp(0,-1,&selected,0,3,0);s=wait_status(p,1,0);
+  assert(strstr(s.error,"safely identify"));dts_playback_close(p);
+  strcpy(selected.codec,"unknown");
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+  p=startp(0,-1,&selected,0,3,0);s=wait_status(p,1,0);
+  assert(strstr(s.error,"safely identify"));dts_playback_close(p);
+} else if(!strcmp(argv[1],"audio")) {
   p=start(0,4,NULL,0,0);wait_status(p,0,0);dts_playback_audio(p,9);wait_count(&loads,2);s=wait_status(p,0,0);assert(!s.failed);assert(last_stream==9);assert(count(&creates)==2);dts_playback_close(p);
  } else if(!strcmp(argv[1],"audioerror") || !strcmp(argv[1],"eoferror")) {
   scenario=!strcmp(argv[1],"eoferror")?EOF_MODE:NORMAL;
