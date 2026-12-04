@@ -51,6 +51,9 @@ const char *sessao_usuario(void) { return ""; }
 int addons_n(void) { return 0; }
 const char *addons_base(int i) { (void)i; return ""; }
 const char *addons_id_manifesto(int i) { (void)i; return ""; }
+int addons_travar_lista(unsigned versao, int perfil) { (void)versao; (void)perfil; return 0; }
+void addons_destravar_lista(void) {}
+unsigned addons_versao(void) { return 0; }
 const char *addons_base_por_id(const char *id) { (void)id; return ""; }
 void addons_catalogo_chave(const char *id, const char *base, const char *tipo,
                            const char *catalogo, char *dst, unsigned tam) {
@@ -1512,6 +1515,47 @@ static void mesclarFileiraPadraoMigracao(void) {
   assert(!strcmp(fil_hero_fonte(), destino));
 }
 
+static int persistirRemapeamento(void *contexto, const DadosGravacao *gravacao) {
+  (void)contexto;
+  return !gravacao || dados_gravar_lote(gravacao, 1);
+}
+
+static void remapPreferenciasEmCiclo(void) {
+  const char *antes[] = {"colpin_kit_0_0", "colpin_kit_1_1"};
+  const char *depois[] = {"colpin_kit_1_1", "colpin_kit_0_0"};
+  const char *alfaAntes = antes[0], *betaAntes = antes[1];
+  const char *alfaDepois = depois[0], *betaDepois = depois[1];
+  fil_registrar(alfaAntes, "Uma", "", "", -1);
+  fil_registrar(betaAntes, "Duas", "", "", -1);
+  assert(homefil_indice(alfaAntes) >= 0 && homefil_indice(betaAntes) >= 0);
+  assert(homefil_ocultar(alfaAntes));
+  assert(fil_definir_tipo(alfaAntes, FIL_TIPO_COLECAO));
+  assert(fil_definir_ordem(alfaAntes, FIL_ORD_ANO));
+  assert(fil_definir_palco(alfaAntes, PALCO_ARTE));
+  fil_ciclar_tam(homefil_indice(alfaAntes));
+  assert(fil_linha_tam(homefil_indice(alfaAntes)) == FIL_TAM_GRANDE);
+  fil_definir_hero_fonte(alfaAntes);
+  assert(fil_definir_tipo(betaAntes, FIL_TIPO_CARTAZ));
+  assert(fil_definir_ordem(betaAntes, FIL_ORD_AZ));
+  assert(fil_definir_palco(betaAntes, PALCO_ATUAL));
+  fprintf(stderr, "before: %s hidden/large/ano/arte/hero; %s visible/default/az/atual\n",
+      alfaAntes, betaAntes);
+
+  assert(fil_renomear_chaves(antes, depois, 2, persistirRemapeamento, NULL));
+  recarregarPerfil();
+  assert(homefil_indice(alfaDepois) >= 0 && homefil_indice(betaDepois) >= 0);
+  assert(fil_oculta(alfaDepois) && !fil_oculta(betaDepois));
+  assert(fil_linha_tipo(homefil_indice(alfaDepois)) == FIL_TIPO_COLECAO);
+  assert(fil_linha_tam(homefil_indice(alfaDepois)) == FIL_TAM_GRANDE);
+  assert(fil_ordem(alfaDepois) == FIL_ORD_ANO && fil_palco(alfaDepois) == PALCO_ARTE);
+  assert(fil_linha_tipo(homefil_indice(betaDepois)) == FIL_TIPO_CARTAZ);
+  assert(fil_linha_tam(homefil_indice(betaDepois)) == FIL_TAM_PADRAO);
+  assert(fil_ordem(betaDepois) == FIL_ORD_AZ && fil_palco(betaDepois) == PALCO_ATUAL);
+  assert(!strcmp(fil_hero_fonte(), alfaDepois));
+  fprintf(stderr, "after:  %s keeps Uma's settings; %s keeps Duas's settings\n",
+      alfaDepois, betaDepois);
+}
+
 static void reinstalarKitCorrompidoLegado(void) {
   for (int colisao = 0; colisao <= 1; colisao++) {
     const char *legado = colisao ? "kit_0_0\tAccount Favorites\n" : "kit_0_0\tUma\n";
@@ -2123,6 +2167,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "recuperar-kit-ilegivel-preserva-pino")) recuperarKitIlegivelPreservaPinoSemPar();
   else if (argc == 2 && !strcmp(argv[1], "alternar-com-orfao-legado")) alternarComOrfaoLegado();
   else if (argc == 2 && !strcmp(argv[1], "mesclar-fileira-padrao-migracao")) mesclarFileiraPadraoMigracao();
+  else if (argc == 2 && !strcmp(argv[1], "remap-preferencias-ciclo")) remapPreferenciasEmCiclo();
   else if (argc == 2 && !strcmp(argv[1], "reinstalar-kit-corrompido-legado")) reinstalarKitCorrompidoLegado();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-inicio")) limparTemporarioOrfao(1);
