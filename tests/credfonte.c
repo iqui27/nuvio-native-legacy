@@ -26,6 +26,39 @@ int main(void) {
     assert(!strcmp(cred_fonte_nome(CRED_FONTE_INTRODB), "introdb")); }
   e.capitulo = 1380; s = cred_escolher(&e, &f);
   assert(f == CRED_FONTE_CAPITULO && s == 1380);
+  // "Credits" chapter that starts after the file ends (Task S1E2: 7131.5 s of
+  // 3569 s). Bad chapter only when something confirms the duration.
+  { CredEntrada p; memset(&p, 0, sizeof p); p.dur = 3569; p.capitulo = 7131.5;
+    // Nothing confirms it: the chapter stays (the duration may be the wrong one).
+    s = cred_escolher(&p, &f);
+    assert(f == CRED_FONTE_CAPITULO && s == 7131.5 && !cred_capitulo_alem_do_fim(&p));
+    // TheIntroDB inside the file confirms it: TheIntroDB decides.
+    p.introdb = 3441; s = cred_escolher(&p, &f);
+    assert(f == CRED_FONTE_INTRODB && s == 3441 && cred_capitulo_alem_do_fim(&p));
+    // A TheIntroDB value past the end confirms nothing.
+    p.introdb = 7000; s = cred_escolher(&p, &f);
+    assert(f == CRED_FONTE_CAPITULO && s == 7131.5);
+    // AniSkip inside the file confirms it too.
+    p.introdb = 0; p.aniskip = 3440; s = cred_escolher(&p, &f);
+    assert(f == CRED_FONTE_ANISKIP && s == 3440);
+    // Catalogue runtime the file matches (>= 80%): the next source decides...
+    p.aniskip = 0; p.catDur = 3540; s = cred_escolher(&p, &f);
+    assert(f == CRED_FONTE_NENHUMA && s == 0.0 && cred_capitulo_alem_do_fim(&p));
+    p.aprendidoResto = 46; s = cred_escolher(&p, &f);
+    assert(f == CRED_FONTE_APRENDIDO && s == 3523);
+    // ...just over 80% still matches (3569 of 4461 s); under it, it does not.
+    p.aprendidoResto = 0; p.catDur = 4461; assert(cred_capitulo_alem_do_fim(&p));
+    p.catDur = 4470; s = cred_escolher(&p, &f);
+    assert(f == CRED_FONTE_CAPITULO && s == 7131.5);
+    // 76955e36f: 536 s reported, credits at 1335 s, ~24 min episode. The chapter
+    // stays, so the reported duration cannot finish the episode.
+    memset(&p, 0, sizeof p); p.dur = 536; p.capitulo = 1335; p.catDur = 1440;
+    s = cred_escolher(&p, &f);
+    assert(f == CRED_FONTE_CAPITULO && s == 1335);
+    // A chapter inside the file is untouched by any of this.
+    memset(&p, 0, sizeof p); p.dur = 3569; p.capitulo = 3450; p.introdb = 3441; p.catDur = 3540;
+    s = cred_escolher(&p, &f);
+    assert(f == CRED_FONTE_CAPITULO && s == 3450 && !cred_capitulo_alem_do_fim(&p)); }
   // "Ultimo capitulo" (capitulos sem nome) fica ABAIXO das fontes: log da C9 de
   // 04/11, o ED casado em 1320 perdia para o toco em 1420 (cartao com 1 s).
   { CredEntrada u; memset(&u, 0, sizeof u); u.dur = 1421; u.introdb = 1320; u.capituloUltimo = 1400;

@@ -820,6 +820,60 @@ int main(int argc,char **argv) {
         assert(achar(t, nt2, INTRO_ABERTURA)->inicio == 45 && achar(t, nt2, INTRO_ABERTURA)->fim == 135); }
       intro_definir_capitulos_marcas(NULL, 0); intro_desligar();
       puts("ok  casar com capitulo: OP/ED/previa da fonte viram o capitulo de mesma duracao; resumo fica"); }
+    // TASK S1E2 (LG, 04/12): the file's only chapter, "Credits", starts at
+    // 7131.5 s of a 3569 s file. It replaced TheIntroDB's credits (3441-3562 s)
+    // and was then refused as past the end: no credits marker at all.
+    { IntroTrecho rd[1] = {{3441, 3562, INTRO_CREDITOS, 0, 0}};
+      IntroTrecho fora = {7131.5, 0, INTRO_CREDITOS, 0, 1}, dentro = {3450, 0, INTRO_CREDITOS, 0, 1};
+      IntroTrecho t[8]; int nt2, k, deRede;
+      intro_desligar(); intro_definir_capitulos_palpite(NULL, 0); intro_definir_capitulos_marcas(NULL, 0);
+      // Chapters first, duration later (the order seen on the TV).
+      intro_definir_duracao(0.0, 0);
+      intro_shot_rede(rd, 1, NULL, 0);
+      intro_definir_capitulos(&fora, 1);
+      nt2 = intro_trechos(t, 8);
+      for (k = deRede = 0; k < nt2; k++) if (t[k].tipo == INTRO_CREDITOS && t[k].inicio == 3441) deRede = 1;
+      assert(!deRede);                              // unknown duration: as before
+      intro_definir_duracao(3569.0, 0);             // the duration arrives: merged again
+      nt2 = intro_trechos(t, 8);
+      for (k = deRede = 0; k < nt2; k++) if (t[k].tipo == INTRO_CREDITOS && t[k].inicio == 3441) deRede = 1;
+      assert(deRede && intro_creditos_seg() == 3441);
+      intro_definir_duracao(3569.0, 0);             // nothing changed: same result
+      assert(intro_creditos_seg() == 3441);
+      // Duration known first: same result.
+      intro_desligar(); intro_definir_duracao(3569.0, 0);
+      intro_shot_rede(rd, 1, NULL, 0); intro_definir_capitulos(&fora, 1);
+      assert(intro_creditos_seg() == 3441);
+      // A credits chapter INSIDE the file still replaces the source's.
+      intro_definir_capitulos(&dentro, 1);
+      assert(intro_creditos_seg() == 3450);
+      nt2 = intro_trechos(t, 8);
+      for (k = deRede = 0; k < nt2; k++) if (t[k].tipo == INTRO_CREDITOS && t[k].inicio == 3441) deRede = 1;
+      assert(!deRede);
+      intro_definir_capitulos(NULL, 0); intro_desligar();
+      puts("ok  capitulo de creditos depois do fim do arquivo nao substitui o TheIntroDB (Task T1E2)"); }
+    // TASK S1E3 (LG, 04/12): "Credits" 3605.7 s, then "Chapter 2" at 3724.8 s
+    // in a 3688 s file, so the credits chapter ends 37 s after the file. It
+    // replaced TheIntroDB's 3559-3681 s and was then refused ("fim alem da
+    // duracao"): no "Skip credits" button.
+    { IntroTrecho rd[1] = {{3559, 3681, INTRO_CREDITOS, 0, 0}};
+      IntroTrecho longo = {3605.7, 3724.8, INTRO_CREDITOS, 0, 1}, folga = {3605.7, 3697.0, INTRO_CREDITOS, 0, 1};
+      IntroTrecho t[8]; int nt2, k, deRede;
+      intro_desligar(); intro_definir_capitulos_palpite(NULL, 0); intro_definir_capitulos_marcas(NULL, 0);
+      intro_definir_duracao(0.0, 0);
+      intro_shot_rede(rd, 1, NULL, 0);
+      intro_definir_capitulos(&longo, 1);
+      assert(intro_creditos_seg() == 0.0);          // unknown duration: as before
+      intro_definir_duracao(3688.0, 0);             // the duration arrives: merged again
+      nt2 = intro_trechos(t, 8);
+      for (k = deRede = 0; k < nt2; k++) if (t[k].tipo == INTRO_CREDITOS && t[k].inicio == 3559) deRede = 1;
+      assert(deRede && intro_creditos_seg() == 3559);
+      // Within valido()'s 10 s slack (ends at 3697 s of 3688 s): the chapter
+      // fits and still replaces TheIntroDB.
+      intro_definir_capitulos(&folga, 1);
+      assert(intro_creditos_seg() == 3605.7);
+      intro_definir_capitulos(NULL, 0); intro_desligar();
+      puts("ok  capitulo de creditos que acaba depois do fim do arquivo nao substitui o TheIntroDB (Task T1E3)"); }
     // LOG DA C9 (tt1655610 S01E02): Intro 0, OP 30.9, Part A, Part B, ED 1204,
     // Part C 1294, Next Time 1416, fim 1436. O ED sobra 232 s (> janela de 215 s)
     // e era recusado: sem botao, e o cartao caia na estimativa (1386 s).

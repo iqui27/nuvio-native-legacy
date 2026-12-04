@@ -3,12 +3,23 @@
 #include <stdio.h>
 #include <string.h>
 
+// The reported duration is backed by something other than the player: a
+// marker that fits inside the file, or the catalogue runtime (credfonte.h).
+static int duracaoConfirmada(const CredEntrada *e) {
+  return (e->introdb > 1.0 && e->introdb < e->dur) || (e->aniskip > 1.0 && e->aniskip < e->dur) ||
+         (e->catDur > 1.0 && e->dur >= e->catDur * CRED_CAT_CONFIRMA);
+}
+
+int cred_capitulo_alem_do_fim(const CredEntrada *e) {
+  return e && e->dur > 1.0 && e->capitulo > 1.0 && e->capitulo >= e->dur && duracaoConfirmada(e);
+}
+
 double cred_escolher(const CredEntrada *e, int *fonte) {
   double s;
   int f = CRED_FONTE_NENHUMA;
   if (fonte) *fonte = f;
   if (!e || e->dur <= 1.0) return 0.0;
-  if (e->capitulo > 1.0) { s = e->capitulo; f = CRED_FONTE_CAPITULO; goto fim; }
+  if (e->capitulo > 1.0 && !cred_capitulo_alem_do_fim(e)) { s = e->capitulo; f = CRED_FONTE_CAPITULO; goto fim; }
   if (e->introdb > 1.0)  { s = e->introdb;  f = CRED_FONTE_INTRODB;  goto fim; }
   if (e->aniskip > 1.0)  { s = e->aniskip;  f = CRED_FONTE_ANISKIP;  goto fim; }
   // "Ultimo capitulo" (2.0.3) e um palpite sobre capitulos SEM nome: abaixo do

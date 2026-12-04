@@ -868,16 +868,35 @@ static void casarComLog(IntroTrecho *t,unsigned long long *usado){
     fflush(stdout);
   }
 }
+// A CHAPTER THAT DOES NOT FIT THE FILE (Task S1E2, LG 04/12: "Credits" at
+// 7131 s of 3569 s; S1E3: "Credits" 3605.7-3724.8 s of 3688 s, the next chapter
+// starting after the end) used to replace the source's credits and then be
+// refused by valido() ("inicio alem da duracao" / "fim alem da duracao"): no
+// credits marker at all. It no longer replaces anything; with the duration
+// unknown, as before. Same 10 s slack as valido()'s end check.
+// The chapters usually arrive before the duration, so intro_definir_duracao
+// merges again when this changes (once per playback, not per frame).
+static int capForaDoArquivo(const IntroTrecho *c){
+  return durMidia>0.0&&(c->inicio>=durMidia||c->fim>durMidia+10.0);
+}
+static unsigned capForaMascara(void){
+  unsigned m=0;
+  for(int k=0;k<nCapTr;k++)if(capForaDoArquivo(&capTr[k]))m|=1u<<k;
+  return m;
+}
+static unsigned capForaFundido;   // capForaMascara() of the last merge
 static void fundirCapitulos(void){
   int i,k,j=0,filme=temUltimo?ultimo.e<=0:ehFilme;
   unsigned long long usado=0;
+  capForaFundido=capForaMascara();
   if(filme&&nRede>0){
     memcpy(trechos,rede,(size_t)nRede*sizeof *rede);nTrechos=nRede;
     for(i=0;i<nTrechos;i++)casarComLog(&trechos[i],&usado);
   }else{
     for(i=0;i<nRede;i++){
       int sub=0;
-      for(k=0;k<nCapTr;k++)if(tipoDeCap(capTr[k].tipo)==tipoDeCap(rede[i].tipo))sub=1;
+      for(k=0;k<nCapTr;k++)
+        if(!capForaDoArquivo(&capTr[k])&&tipoDeCap(capTr[k].tipo)==tipoDeCap(rede[i].tipo))sub=1;
       if(!sub){trechos[j]=rede[i];casarComLog(&trechos[j],&usado);j++;}
     }
     nTrechos=j;
@@ -929,6 +948,7 @@ void intro_desligar(void){pthread_mutex_lock(&trava);geracao++;nTrechos=nRede=nC
 void intro_definir_duracao(double dur,int filme){
   Pedido b;int refaz=0;double d=0.0;long agora=(long)time(NULL);
   pthread_mutex_lock(&trava);durMidia=dur>1.0?dur:0.0;ehFilme=filme;
+  if(nCapTr>0&&capForaMascara()!=capForaFundido)fundirCapitulos();
   if(temUltimo){
     if(durMidia>0.0&&refeitos<INTRO_REFAZ_MAX&&
        (enviadoDur<=0.0||durMidia-enviadoDur>INTRO_REFAZ_DUR_S||enviadoDur-durMidia>INTRO_REFAZ_DUR_S)){

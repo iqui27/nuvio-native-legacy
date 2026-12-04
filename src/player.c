@@ -3787,8 +3787,20 @@ static double credEfetivo(void) {
     cred_viz_ler(c->imdb, epT, &e.vizInicio, &e.vizDur);
     e.aprendidoResto = cred_aprendido_resto(c->imdb);
   }
+  // Only a chapter past the end needs the catalogue (credfonte.h); the lookup
+  // walks the episode list, so not on every frame of every title.
+  if (e.capitulo > 1.0 && e.capitulo >= e.dur) e.catDur = duracaoCatalogo();
   s = cred_escolher(&e, &f);
   credFonteAtual = f;
+  { static long ignoradoEm = -1;
+    if (cred_capitulo_alem_do_fim(&e) && video_pronto() && duracaoReal && (long)e.capitulo != ignoradoEm) {
+      ignoradoEm = (long)e.capitulo;
+      printf("[credits] mkv-chapter at %.0fs starts after the end (%.0fs): ignored, duration confirmed by %s\n",
+             e.capitulo, (double)duracaoSeg,
+             e.introdb > 1.0 && e.introdb < e.dur ? "introdb" : e.aniskip > 1.0 && e.aniskip < e.dur ? "aniskip"
+                                                                                                    : "catalogue runtime");
+      fflush(stdout);
+    } }
   if (f != CRED_FONTE_NENHUMA && video_pronto() && duracaoSeg >= 120.0f &&
       (f != ultimaFonte || (long)s != ultimoInicio)) {
     ultimaFonte = f; ultimoInicio = (long)s;
