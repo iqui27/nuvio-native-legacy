@@ -3109,8 +3109,9 @@ static void abrirProximoEpisodio(int t, int e, int apontar) {
   } else {
     nv_perfil_sessao_destravar();
     marco("proximo episodio: buscando fontes");
-    snprintf(buscaNextAlvo, sizeof buscaNextAlvo, "%s", alvo);
     buscarParaPlayer();
+    // A busca limpa o alvo anterior junto com o estado da fonte.
+    snprintf(buscaNextAlvo, sizeof buscaNextAlvo, "%s", alvo);
     if (!tocarParteGuardada() && !(ajustes_link_reusar() && tocarFonteGuardada())) aguardandoFonte = 1;
   }
 }
