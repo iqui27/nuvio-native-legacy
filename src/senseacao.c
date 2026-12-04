@@ -911,13 +911,21 @@ static int lerNumeroSequencia(const char *p, int *largura) {
   return num;
 }
 
-// Sem uma colecao no cache, so inferimos por ano para filmes que compartilham
-// o titulo-base inteiro. Um titulo numerado literal sempre tem prioridade.
+static int acumularImdbUnico(int atual, int indice, const char *imdb) {
+  if (atual == -2) return atual;
+  if (atual == -1) return indice;
+  const CatItem *prev = cat_item(atual);
+  return prev && !strcmp(prev->imdb, imdb) ? atual : -2;
+}
+
+// Sem uma colecao no cache, exigimos o titulo-base inteiro. Um unico
+// complemento basta sem datas; com varios, o ano precisa determinar a ordem.
 static int resolverSequenciaCatalogo(const char *base, size_t n, int numero) {
   enum { ANO_MIN = 1900, ANO_MAX = 2100 };
   int porAno[ANO_MAX - ANO_MIN + 1] = {0};
   int anoBase = 0, indeterminado = 0;
-  int idxLiteral = -1, nivelLiteral = 0;
+  int idxLiteral = -1, nivelLiteral = 0, outraNumerada = 0;
+  int idxBase = -1, idxComplemento = -1;
   if (!cat_n || !cat_item || !n || numero < 1) return -1;
   const char *semArtigo = semArtigoInicial(base);
   size_t artigo = (size_t)(semArtigo - base);
@@ -940,12 +948,13 @@ static int resolverSequenciaCatalogo(const char *base, size_t n, int numero) {
       if (nivel > nivelLiteral) {
         nivelLiteral = nivel;
         idxLiteral = i;
-      } else if (nivel == nivelLiteral && idxLiteral >= 0) {
-        const CatItem *prev = cat_item(idxLiteral);
-        if (!prev || strcmp(prev->imdb, ci->imdb)) idxLiteral = -1;
-      }
+      } else if (nivel == nivelLiteral)
+        idxLiteral = acumularImdbUnico(idxLiteral, i, ci->imdb);
       continue;
     }
+    if (literal) outraNumerada = 1;
+    else if (!t[n]) idxBase = acumularImdbUnico(idxBase, i, ci->imdb);
+    else idxComplemento = acumularImdbUnico(idxComplemento, i, ci->imdb);
     int ano = anoDoMeta(ci->meta);
     if (literal || ano < ANO_MIN || ano > ANO_MAX) {
       indeterminado = 1;
@@ -965,6 +974,10 @@ static int resolverSequenciaCatalogo(const char *base, size_t n, int numero) {
   if (nivelLiteral) {
     const CatItem *ci = idxLiteral >= 0 ? cat_item(idxLiteral) : NULL;
     return itemSeguroParaPerfil(ci) ? idxLiteral : -1;
+  }
+  if (indeterminado && !outraNumerada && idxBase >= 0 && idxComplemento >= 0 && numero <= 2) {
+    int idx = numero == 1 ? idxBase : idxComplemento;
+    return itemSeguroParaPerfil(cat_item(idx)) ? idx : -1;
   }
   if (!anoBase || indeterminado) return -1;
   for (int ano = anoBase; ano <= ANO_MAX; ano++) {

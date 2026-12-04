@@ -306,11 +306,12 @@ static void testar_sequencia_offline(void) {
   int consentAntes = mockConsent;
   mockOffline = 1;
   mockConsent = FAROL_CONSENT_SIM;
-  mockCat[4] = mockCat[3];
-  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt0234215");
-  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "The Matrix Reloaded");
-  snprintf(mockCat[4].meta, sizeof mockCat[4].meta, "2003 · 138 min");
-  mockCatN = 5;
+  mockCat[0] = mockCat[3];
+  mockCat[0].meta[0] = 0;
+  mockCat[1] = mockCat[0];
+  snprintf(mockCat[1].imdb, sizeof mockCat[1].imdb, "tt0234215");
+  snprintf(mockCat[1].titulo, sizeof mockCat[1].titulo, "Matrix Reloaded");
+  mockCatN = 2;
 
   assert(senseacao_pedir("Comparar Matrix e Matrix 2"));
   esperarPronto(&r);
@@ -318,14 +319,14 @@ static void testar_sequencia_offline(void) {
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
   assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0234215"));
 
-  CatItem original = mockCat[3];
-  mockCat[3] = mockCat[4];
-  mockCat[4] = original;
-  assert(senseacao_pedir("Buscar Matrix"));
+  CatItem original = mockCat[0];
+  mockCat[0] = mockCat[1];
+  mockCat[1] = original;
+  assert(senseacao_pedir("Matrix"));
   esperarPronto(&r);
   assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos >= 1);
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
-  assert(senseacao_pedir("Buscar Matrix 2"));
+  assert(senseacao_pedir("Matrix 2"));
   esperarPronto(&r);
   assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos == 1);
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0234215"));
@@ -334,21 +335,30 @@ static void testar_sequencia_offline(void) {
   mockOffline = 0;
   senseacao_iniciar();
 
-  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "The Matrix");
+  snprintf(mockCat[1].titulo, sizeof mockCat[1].titulo, "The Matrix");
   senseacao_resolver_local("Comparar Matrix 2 e The Matrix", &r);
   assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0234215"));
   assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0133093"));
 
-  mockCat[5] = mockCat[3];
-  snprintf(mockCat[5].imdb, sizeof mockCat[5].imdb, "tt9002003");
-  snprintf(mockCat[5].titulo, sizeof mockCat[5].titulo, "Matrix Revolutions");
-  mockCatN = 6;
+  snprintf(mockCat[1].meta, sizeof mockCat[1].meta, "1999 · 95 min");
+  snprintf(mockCat[0].meta, sizeof mockCat[0].meta, "2003 · 138 min");
+  mockCat[2] = mockCat[0];
+  snprintf(mockCat[2].imdb, sizeof mockCat[2].imdb, "tt9002003");
+  snprintf(mockCat[2].titulo, sizeof mockCat[2].titulo, "Matrix Revolutions");
+  mockCatN = 3;
+  snprintf(mockCat[2].meta, sizeof mockCat[2].meta, "2004 · 129 min");
+  senseacao_resolver_local("Comparar Matrix 3 e Matrix 2", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt9002003"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0234215"));
+
+  snprintf(mockCat[2].meta, sizeof mockCat[2].meta, "2003 · 129 min");
   senseacao_resolver_local("Comparar Matrix e Matrix 2", &r);
   assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 1);
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
 
-  snprintf(mockCat[5].titulo, sizeof mockCat[5].titulo, "Matrix 2: Parte Dois");
+  snprintf(mockCat[2].titulo, sizeof mockCat[2].titulo, "Matrix 2: Parte Dois");
   senseacao_resolver_local("Comparar Matrix e Matrix 2", &r);
   assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
