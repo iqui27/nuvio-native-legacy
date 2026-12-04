@@ -980,6 +980,77 @@ int main(void) {
     puts("dvaudio_dts_dv_lg: case 18 (core title note does not veto proven DTS-HD) ok");
   }
 
+  /* 19. Rows rebuilt by the converter are already in file order. On return
+   * from the Home screen that ordinal must remain confirmed MKV provenance;
+   * two otherwise equivalent DTS rows must not become ambiguous. */
+  {
+    const FixTrack mkv_two_dts[] = {
+      {"A_DTS", "en", "DTS 5.1", "dts", 6},
+      {"A_DTS", "en", "DTS 5.1", "dts", 6},
+    };
+    const FixTrack tv_one[] = {{"dts", "en", "DTS 5.1", "dts", 6}};
+    setup_fixture(1, 0, 1, mkv_two_dts, 2, tv_one, 1, 0);
+    dvHabilitado = 0; dtsModoDv = 0; extSoAudio = 0;
+    faixaAudio[0].numero = -1;
+    faixaAudio[0].stream_index = -1;
+    faixaAudio[0].ordinalMkv = 1;
+    audioAtual = 0;
+    assert(iniciarDts(-1));
+    pump_until_ready(11);
+    assert(nAudio == 2 && audioAtual == 1);
+    assert(faixaAudio[1].ordinalMkv == 1 && faixaAudio[1].ordinalMkvConfirmado);
+
+    reconPermitida = 1;
+    assert(video_webos_fundo(posSeg, "test") == 1);
+    assert(dtsSessao == NULL);
+    video_webos_voltou("test");
+    pump_until_ready(11);
+    assert(eng_last_stream == 11);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 19 (resume keeps converter file ordinal) ok");
+  }
+
+  /* 20. An absent TV language is an unconstrained field, not a veto. With
+   * exactly one feedable AC-3 candidate, codec and channels identify it. */
+  {
+    const FixTrack mkv_dts_ac3[] = {
+      {"A_DTS", "en", "DTS 5.1", "dts", 6},
+      {"A_AC3", "en", "DD 5.1", "ac3", 6},
+    };
+    const FixTrack tv_full[] = {
+      {"dts", "en", "DTS 5.1", "dts", 6},
+      {"ac3", "", "DD 5.1", "ac3", 6},
+    };
+    setup_fixture(1, 0, 1, mkv_dts_ac3, 2, tv_full, 2, 1);
+    video_bombear();
+    assert(dtsSessao != NULL && dvAudioMkvOrd == -1);
+    pump_until_ready(11);
+    assert(eng_last_stream == 11);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 20 (unique AC-3 without language) ok");
+  }
+
+  /* 21. The same absent language must not become positional trust: two
+   * equivalent AC-3 rows remain ambiguous and the worker fails closed. */
+  {
+    const FixTrack mkv_dts_two_ac3[] = {
+      {"A_DTS", "en", "DTS 5.1", "dts", 6},
+      {"A_AC3", "en", "DD 5.1", "ac3", 6},
+      {"A_AC3", "en", "DD 5.1 commentary", "ac3", 6},
+    };
+    const FixTrack tv_full[] = {
+      {"dts", "en", "DTS 5.1", "dts", 6},
+      {"ac3", "", "DD 5.1", "ac3", 6},
+      {"ac3", "", "DD 5.1 commentary", "ac3", 6},
+    };
+    setup_fixture(1, 0, 1, mkv_dts_two_ac3, 3, tv_full, 3, 1);
+    video_bombear();
+    assert(dtsSessao != NULL && dvAudioMkvOrd == -1);
+    pump_until_failed();
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 21 (ambiguous AC-3 without language fails closed) ok");
+  }
+
   puts("dvaudio_dts_dv_lg ok");
   return 0;
 }

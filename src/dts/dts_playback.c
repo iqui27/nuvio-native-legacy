@@ -283,6 +283,13 @@ static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t,
   if (!strcmp(sf, "DTS") && strcmp(cf, "DTS")) return 1;
   return 0;
 }
+static int selectedHasIdentity(const DtsTrack *selected) {
+  /* Channels alone are not identity: rows the converter cannot feed must not
+   * make the only feedable same-channel row win by elimination. An unknown
+   * codec label is likewise non-discriminating. */
+  return selected->language[0] ||
+         (selected->codec[0] && audioinfo_codec(selected->codec)[0]);
+}
 static int trackMatches(DtsPlayback *p, const DtsTrack *t, int ordinalConfirmed) {
   return t->kind == DTS_AUDIO && codecFeeds(p, t->codec) &&
       selectedCodecMatches(&p->selected, t, ordinalConfirmed) &&
@@ -370,7 +377,7 @@ static int prepareMode(DtsPlayback *p, int stream, int core, double target,int r
       desired = -1;
       for (i = 0; i < info->n_tracks; i++) {
         const DtsTrack *t = &info->tracks[i];
-        if (p->selected_known && p->selected.language[0] && trackMatches(p, t, 0)) {
+        if (p->selected_known && selectedHasIdentity(&p->selected) && trackMatches(p, t, 0)) {
           desired = t->stream_index; matches++;
         }
       }
