@@ -33,6 +33,8 @@
 #define ALFA GRUPO("a", "Alfa", PASTA("p1", "Uma", "1"))
 #define BETA GRUPO("b", "Beta", PASTA("p2", "Duas", "2"))
 #define GAMA GRUPO("c", "Gama", PASTA("p3", "Tres", "3"))
+
+static void verificarTexto(const char *nome, const char *esperado);
 static const char kit[] = "[" ALFA "," BETA "," GAMA "]";
 static const char novo[] = "[" BETA "," ALFA ","
     GRUPO("d", "Gama", PASTA("p4", "Quatro", "4")) "]";
@@ -931,6 +933,37 @@ static void fixarPastaDaConta(void) {
   assert(cf_n() == 1);
   verificarFixacaoDaConta(pinId, chave, "Favoritos");
   assert(!strcmp(pinId, "conta:kit_favoritos"));
+}
+
+static void rollbackMesclaPinDuplicado(void) {
+  const char *canonical = "conta:kit_0_0";
+  const char *stale = "conta:conta:kit_0_0";
+  const char *chaveCanonical = "colpin_conta:kit_0_0";
+  const char *chaveStale = "colpin_conta:conta:kit_0_0";
+  const char *conta = "[" GRUPO("conta", "Conta",
+      PASTA("kit_0_0", "Account Favorites", "2") ","
+      PASTA("conta:kit_0_0", "Literal account", "3")) "]";
+  const char *fixacoes = "#cf2\nconta:conta:kit_0_0\tAccount Favorites\n"
+      "conta:kit_0_0\tAccount Favorites\n";
+  dados_iniciar(NULL);
+  perfilAtivo = 1;
+  assert(col_definir_json(conta) == 2);
+  assert(dados_gravar("colfixada.txt", fixacoes));
+  assert(dados_gravar("fileirasui-p1.txt", "hero colpin_conta:conta:kit_0_0\n"
+      "linha colpin_conta:conta:kit_0_0\t1\t3\t2\t0\tAccount Favorites\n"
+      "visibilidade colpin_conta:conta:kit_0_0\n"));
+  fil_definir_perfil(2);
+  cf_definir_perfil(2);
+  fil_definir_perfil(1);
+  cf_definir_perfil(1);
+  assert(cf_n() == 2 && cf_fixada(canonical) && cf_fixada(stale));
+  assert(cf_migrar_legado(-1));
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  assert(cf_n() == 1 && cf_fixada(canonical) && !cf_fixada(stale));
+  assert(homefil_indice(chaveCanonical) >= 0 && homefil_indice(chaveStale) < 0);
+  assert(fil_tipo(chaveCanonical) == FIL_TIPO_COLECAO && fil_oculta(chaveCanonical));
+  assert(!strcmp(fil_hero_fonte(), chaveCanonical));
+  verificarTexto("colfixada.txt", "#cf2\nconta:kit_0_0\tAccount Favorites\n");
 }
 
 static void fixarPastasComMesmoId(void) {
@@ -2226,6 +2259,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "refixar-kit-removido")) refixarKitAntigo(0);
   else if (argc == 2 && !strcmp(argv[1], "refixar-kit-trocado")) refixarKitAntigo(1);
   else if (argc == 2 && !strcmp(argv[1], "fixar-pasta-da-conta")) fixarPastaDaConta();
+  else if (argc == 2 && !strcmp(argv[1], "rollback-mescla-pin-duplicado")) rollbackMesclaPinDuplicado();
   else if (argc == 2 && !strcmp(argv[1], "fixar-pastas-com-mesmo-id")) fixarPastasComMesmoId();
   else if (argc == 2 && !strcmp(argv[1], "escapar-prefixo-conta")) escaparPrefixoConta();
   else if (argc == 2 && !strcmp(argv[1], "migrar-fixacoes")) migrarFixacoesLegadas(0);

@@ -679,7 +679,8 @@ static int cfPersistirMigracao(void *contexto, const DadosGravacao *fileiras) {
   return dados_gravar_lote(gravacoes, n);
 }
 
-static void cfFiltrarNormalizacoes(int *normalizar, int *descartar, const char ids[][CF_ID_MAX], int n) {
+static void cfFiltrarNormalizacoes(int *normalizar, int *descartar, int *fundir,
+                                   const char ids[][CF_ID_MAX], int n) {
   for (int i = 0; i < n; i++) {
     if (!normalizar[i]) continue;
     for (int j = 0; j < i; j++) {
@@ -701,6 +702,7 @@ static void cfFiltrarNormalizacoes(int *normalizar, int *descartar, const char i
         if (i == j || descartar[j] || cfFixas[j].legado) continue;
         const char *idFinal = normalizar[j] ? ids[j] : cfFixas[j].id;
         if (!strcmp(ids[i], idFinal)) {
+          if (!strcmp(cfFixas[i].titulo, cfFixas[j].titulo)) continue;
           normalizar[i] = 0;
           mudou = 1;
           break;
@@ -708,6 +710,19 @@ static void cfFiltrarNormalizacoes(int *normalizar, int *descartar, const char i
       }
     }
   } while (mudou);
+  for (int i = 0; i < n; i++) {
+    if (!normalizar[i]) continue;
+    for (int j = 0; j < n; j++) {
+      if (i == j || descartar[j] || cfFixas[j].legado ||
+          strcmp(cfFixas[i].titulo, cfFixas[j].titulo)) continue;
+      const char *idFinal = normalizar[j] ? ids[j] : cfFixas[j].id;
+      if (strcmp(ids[i], idFinal)) continue;
+      if (!normalizar[j] || j < i) {
+        fundir[i] = 1;
+        break;
+      }
+    }
+  }
 }
 
 // Colecoes -> fileiras -> fixacoes -> dados. nPastasKit < 0 e leitura
@@ -721,6 +736,7 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   int eraVersao1 = cfVersao == 1;
   int normalizar[CF_MAX] = {0};
   int descartar[CF_MAX] = {0};
+  int fundir[CF_MAX] = {0};
   char idsNormalizados[CF_MAX][CF_ID_MAX] = {{0}};
   int nNormalizados = 0;
   for (int i = 0; i < cfN; i++) {
@@ -728,7 +744,7 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
     if (r < 0) { cfRestaurarEstado(&estado); return 0; }
     normalizar[i] = r;
   }
-  cfFiltrarNormalizacoes(normalizar, descartar, idsNormalizados, cfN);
+  cfFiltrarNormalizacoes(normalizar, descartar, fundir, idsNormalizados, cfN);
   for (int i = 0; i < cfN; i++) nNormalizados += normalizar[i];
 
   int ehKit[CF_MAX], decidiu[CF_MAX], ordem[CF_MAX], nLegadas = 0, nDecididas = 0;
@@ -787,7 +803,8 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
     antes[k] = m->antes[k];
     depois[k] = m->depois[k];
     m->n++;
-    snprintf(fixa->id, sizeof fixa->id, "%s", idsNormalizados[i]);
+    if (fundir[i]) fixa->id[0] = 0;
+    else snprintf(fixa->id, sizeof fixa->id, "%s", idsNormalizados[i]);
   }
   for (int j = 0; j < nLegadas; j++) {
     int i = ordem[j];
