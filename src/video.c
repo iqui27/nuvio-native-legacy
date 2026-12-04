@@ -4209,8 +4209,12 @@ static int iniciarDts(int stream) {
     snprintf(selected.language, sizeof selected.language, "%s", a->idioma);
     snprintf(selected.codec, sizeof selected.codec, "%s", a->codec);
     selected.channels = a->canais;
-    /* Recovered row: its ordinal among the file's audio tracks. */
+    /* Recovered row, or one rebuilt by the converter itself in file order:
+     * its ordinal among the file's audio tracks is confirmed provenance. */
     if (nv_audio_mkv_recuperado(a)) { ordinal = a->ordinalMkv; count = dvAudios; trocada = 1; }
+    else if (a->ordinalMkvConfirmado && a->ordinalMkv >= 0) {
+      ordinal = a->ordinalMkv; count = nAudio; trocada = 1;
+    }
   }
   // DV com a faixa trocada pelo dvPronto: ordinal, contagem e idioma sao os do
   // MKV (dts_playback.c prepare(): o k-esimo audio do arquivo, conferido por
@@ -4453,7 +4457,14 @@ static void bombearDts(void) {
       if (t->kind == DTS_AUDIO && nAudio < NV_FAIXA_MAX) {
         f = &faixaAudio[nAudio];
         if (t->stream_index == st.info.audio_stream) { audioAtual = nAudio; sourceAudio = t; }
-        memset(f, 0, sizeof *f); f->numero = nAudio++;
+        memset(f, 0, sizeof *f); f->numero = nAudio;
+        /* The converter enumerates the container tracks in file order. This
+         * index is therefore MKV provenance, unlike a position copied from the
+         * TV player's possibly filtered or reordered list. */
+        if (t->stream_index < DTS_ENGINE_EXTERNAL_STREAM) {
+          f->ordinalMkv = nAudio; f->ordinalMkvConfirmado = 1;
+        }
+        nAudio++;
       } else if (t->kind == DTS_SUBTITLE && nLeg < NV_FAIXA_MAX) {
         f = &faixaLeg[nLeg];
         memset(f, 0, sizeof *f); f->numero = nLeg; f->ordinalMkv = nLeg++;

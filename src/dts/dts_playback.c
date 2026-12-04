@@ -370,7 +370,7 @@ static int prepareMode(DtsPlayback *p, int stream, int core, double target,int r
       desired = -1;
       for (i = 0; i < info->n_tracks; i++) {
         const DtsTrack *t = &info->tracks[i];
-        if (p->selected_known && p->selected.language[0] && trackMatches(p, t, 0)) {
+        if (p->selected_known && trackMatches(p, t, 0)) {
           desired = t->stream_index; matches++;
         }
       }
