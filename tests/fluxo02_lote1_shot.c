@@ -634,6 +634,9 @@ static int maisAte(int acao) {
 }
 
 // ---- captura ------------------------------------------------------------------
+// Rodada I: a PNG de EVIDENCIA (fora do CAPTURE-MAP) sai como evid-<nome>.png
+// e sem a linha "estado=" que o shell confere contra o mapa.
+static int salvarEvidencia;
 static void salvar(const char *estado, int videoAtras) {
   unsigned char *pix = malloc(1920 * 1080 * 4);
   char nome[1200], f[160];
@@ -644,7 +647,8 @@ static void salvar(const char *estado, int videoAtras) {
   if (extras_n_trailers() != EX_TRAILER_MAX) { printf("  aviso: extras republicados; fixture de novo\n"); extras(); quadros(4); }
   quadros(50);
   foco(f, sizeof f);
-  printf("estado=%s locale=%s foco=\"%s\"\n", estado, ajustes_idioma() == 1 ? "en" : "?", f);
+  if (!salvarEvidencia) printf("estado=%s locale=%s foco=\"%s\"\n", estado, ajustes_idioma() == 1 ? "en" : "?", f);
+  else printf("evidencia=%s locale=%s foco=\"%s\"\n", estado, ajustes_idioma() == 1 ? "en" : "?", f);
   CONF(ajustes_idioma() == 1 && !strcmp(i18n("Sair"), "Exit"), "locale en");
   // O cursor so e desenhado com ele visivel: com o toque fora da conta,
   // ponteiro_ativo() e exatamente "cursor na tela".
@@ -668,7 +672,7 @@ static void salvar(const char *estado, int videoAtras) {
       d[3] = 255;
     }
   }
-  snprintf(nome, sizeof nome, "%s/after-%s.png", pasta, estado);
+  snprintf(nome, sizeof nome, salvarEvidencia ? "%s/evid-%s.png" : "%s/after-%s.png", pasta, estado);
   assert(IMG_SavePNG(s, nome) == 0);
   SDL_FreeSurface(s);
   free(pix);
@@ -2878,6 +2882,274 @@ static void rodadaH(void) {
   rhListaCanonica(1);
   rhListaCanonica(2);
 }
+// RODADA I (Devin em 24ee0da4): tres rotas do Start over e da reassistida.
+// I1. O GUARDA DO START OVER E O PONTO EFETIVO DO RETOMAR: registro local de
+//     20% (528 s), o remoto MAIS NOVO em 60% (o catalogo ja o preferiu). O
+//     Retomar oferece 60% (os segundos locais nao batem: o criterio de Android e
+//     da preparacao da TV); o Start over guarda 60% e o checkpoint/saida aos 35%
+//     nao gravam nada; o Retomar do MESMO episodio segue em 60%. Passou de 60%,
+//     vale a real. Local que bate com o catalogo: o guarda usa os segundos dele.
+static long long riRemotoMs;
+static int riSessao(int via, const char *o) {
+  char m[200];
+  catalogo(SINOPSE_CURTA);
+  itens[0].progresso = 60; itens[0].restanteMin = 18; itens[0].retomadoMs = riRemotoMs;
+  cat_definir_tudo(itens, 3, NULL, 0);
+  quadros(4);
+  abrir(0);
+  snprintf(m, sizeof m, "%s: foco no More", o);
+  CONF(irPara("More options"), m);
+  tecla(SDLK_RETURN); quadros(40);
+  snprintf(m, sizeof m, "%s: More > Play from the beginning", o);
+  CONF(maisAte(DMAIS_INICIO), m);
+  tecla(SDLK_RETURN); quadros(6);
+  if (via == 1) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN);
+  quadros(1);
+  app_shot_rotear_detalhe();
+  return player_aberto();
+}
+// O progresso do TITULO (id + tipo), nao do slot: a saida republica o
+// Continuar assistindo e a copia "<id>:2:2" pode tomar o slot 0.
+static int riProgresso(void) { return progressoDe(ID_COM_LOGO, "series"); }
+static void riRemotoMaisNovo(void) {
+  char chave[48], m[320];
+  double pos = -1, dur = -1;
+  int t = -1, e = -1, g;
+  int cw = ajustes_cw_concluido();
+  if (player_aberto()) { player_encerrar(); quadros(10); }
+  prog_chave(chave, sizeof chave, ID_COM_LOGO, 2, 2);
+  prog_remover(chave);
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 528.0, 2640.0, 1);   // 20% neste aparelho, antes
+  riRemotoMs = prog_agora_ms() + 3600000LL;                 // 60% em outro aparelho, depois
+  // 0. O Retomar efetivo.
+  CONF(riSessao(1, "ri remoto resume") && !player_sem_retomada(), "ri remoto resume: Resume abre");
+  snprintf(m, sizeof m, "ri remoto resume: catalogo %d%% (60, o remoto mais novo), Retomar %d%% (60), registro local %.0f s (528)",
+           riProgresso(), player_shot_retomada_pct(), pontoS2E2());
+  CONF(riProgresso() == 60 && player_shot_retomada_pct() == 60 && pontoS2E2() == 528.0, m);
+  snprintf(m, sizeof m, "ri remoto criterio: segundos locais 528 s contra 60%% -> %.0f (0); 1584 s -> %.0f (1584)",
+           player_regra_retomada_inicial(528.0, 2640.0, 60, cw), player_regra_retomada_inicial(1584.0, 2640.0, 60, cw));
+  CONF(player_regra_retomada_inicial(528.0, 2640.0, 60, cw) == 0.0 &&
+       player_regra_retomada_inicial(1584.0, 2640.0, 60, cw) == 1584.0, m);
+  player_encerrar(); quadros(10);
+  // 1. Start over: o guarda e 60% (catalogo), nao os 20% locais.
+  CONF(riSessao(0, "ri remoto start over") && player_sem_retomada(), "ri remoto start over: abre do inicio");
+  g = player_shot_recomeco(&pos, &dur);
+  snprintf(m, sizeof m, "ri remoto start over: guarda %.2f (0.60, o ponto do Retomar), segundos %.0f/%.0f (0/0: nao os 528 s locais)",
+           player_shot_recomeco_frac(), pos, dur);
+  CONF(g && player_shot_recomeco_frac() == 0.6 && pos == 0.0 && dur == 0.0 && player_recomeco_ativo(), m);
+  tocouAte(924.0);   // 35%
+  player_shot_checkpoint();
+  snprintf(m, sizeof m, "ri remoto checkpoint: aos 924 s (35%%) nada grava: registro %.0f s (528), catalogo %d%% (60), guarda %d",
+           pontoS2E2(), riProgresso(), player_recomeco_ativo());
+  CONF(pontoS2E2() == 528.0 && riProgresso() == 60 && player_recomeco_ativo(), m);
+  sairEm(924.0);
+  snprintf(m, sizeof m, "ri remoto saida: saiu aos 924 s (35%%): registro %.0f s (528), catalogo %d%% (60)", pontoS2E2(), riProgresso());
+  CONF(pontoS2E2() == 528.0 && riProgresso() == 60, m);
+  // 2. O Retomar do MESMO episodio segue nos 60%.
+  CONF(riSessao(1, "ri remoto retomar") && !player_sem_retomada(), "ri remoto retomar: Resume abre");
+  player_episodio_atual(&t, &e);
+  snprintf(m, sizeof m, "ri remoto retomar: S2:E2 (T%dE%d) retoma em %d%% (60), nunca 35%%", t, e, player_shot_retomada_pct());
+  CONF(t == 2 && e == 2 && player_shot_retomada_pct() == 60, m);
+  player_encerrar(); quadros(10);
+  // 3. Continuidade: Start over e saida aos 1700 s (64%, acima de 60%): a real vale.
+  CONF(riSessao(0, "ri remoto passou") && player_shot_recomeco_frac() == 0.6, "ri remoto passou: Start over com o guarda de 60%");
+  sairEm(1700.0);
+  snprintf(m, sizeof m, "ri remoto passou: saida aos 1700 s (64%%) grava a real (%.0f s)", pontoS2E2());
+  CONF(pontoS2E2() >= 1699.0 && pontoS2E2() <= 1701.0, m);
+  // 4. Registro local que BATE com o catalogo (1584 s = 60%): os segundos dele.
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 1584.0, 2640.0, 1);
+  CONF(riSessao(0, "ri remoto bate") && player_shot_recomeco(&pos, &dur) && pos == 1584.0 && dur == 2640.0,
+       "ri remoto bate: local 1584 s = 60% do catalogo: o guarda usa os segundos locais (como o Retomar)");
+  player_encerrar(); quadros(10);
+  prog_remover(chave);
+  catalogo(SINOPSE_CURTA); quadros(4);
+}
+// I2. ARQUIVO TORBOX -> TROCAR FONTE -> SAIR CEDO -> RETOMAR NO ARQUIVO: com o
+//     Start over antes do ponto antigo, a troca manual de fonte nao esquece o
+//     ponto do arquivo. Passou do ponto antigo (na outra fonte ou no proprio
+//     arquivo), a limpeza de sempre: o ponto velho sai.
+//     PELO TITULO DE ID DO IMDb da fixture (tt9900003, slot 2): a troca fecha e
+//     reabre o player e o Continuar assistindo republica a copia "<id>:2:2" no
+//     meio. Com o id do IMDb ela tem a MESMA chave de progresso e o MESMO alvo
+//     de arquivo do titulo (como em producao); o id "nvteste-..." da fixture,
+//     sem IMDb, seria lido como namespace ("nvteste-mobland:2", idbase.h) e a
+//     copia cairia em outra chave — artefato da fixture, nao do app.
+#define RI_IDX 2
+static double riPonto(void) {
+  ProgRegistro r;
+  char chave[48];
+  prog_chave(chave, sizeof chave, ID_LISTA, 2, 2);
+  return prog_por_chave(chave, &r) ? r.posSeg : -1.0;
+}
+static int riConfirmar(int via, const char *o) {
+  char m[200];
+  catalogo(SINOPSE_CURTA);
+  quadros(4);
+  abrir(RI_IDX);
+  snprintf(m, sizeof m, "%s: foco no More", o);
+  CONF(irPara("More options"), m);
+  tecla(SDLK_RETURN); quadros(40);
+  snprintf(m, sizeof m, "%s: More > Play from the beginning", o);
+  CONF(maisAte(DMAIS_INICIO), m);
+  tecla(SDLK_RETURN); quadros(6);
+  if (via == 1) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN);
+  quadros(1);
+  app_shot_rotear_detalhe();
+  return player_aberto();
+}
+static void riArquivoAberto(PartesLista *l, const char *o) {
+  char m[200];
+  stream_definir_atual(0);
+  app_shot_escolher_parte(0, l, 1);
+  quadros(2);
+  partes_shot_link("https://nvteste.invalid/s2e2-arquivo.mkv");
+  app_shot_vigiar_partes();
+  snprintf(m, sizeof m, "%s: o arquivo TorBox de S2:E2 abre sob o guarda (fase %d)", o, app_shot_parte_fase(NULL));
+  CONF(player_aberto() && player_sem_retomada() && player_recomeco_ativo() && app_shot_parte_fase(NULL) != 0, m);
+}
+static void riTrocaFonteArquivo(void) {
+  Stream fontes[2];
+  PartesLista l;
+  char m[360], chave[48];
+  double pos;
+  int fase;
+  if (player_aberto()) { player_encerrar(); quadros(10); }
+  fontesFixture(fontes);
+  parteLista(&l);
+  catalogo(SINOPSE_CURTA); quadros(4);
+  prog_chave(chave, sizeof chave, ID_LISTA, 2, 2);
+  if (!cat_id_stream(RI_IDX, 2, 2, rgAlvo, sizeof rgAlvo)) rgAlvo[0] = 0;
+  snprintf(m, sizeof m, "ri troca: o alvo do arquivo de S2:E2 (%s)", rgAlvo);
+  CONF(!strcmp(rgAlvo, ID_LISTA ":2:2"), m);
+  { char a[48], b[48];
+    prog_chave(a, sizeof a, ID_LISTA ":2:2", 2, 2); prog_chave(b, sizeof b, ID_LISTA, 2, 2);
+    snprintf(m, sizeof m, "ri troca: a copia do Continuar assistindo tem a chave do titulo (%s = %s)", a, b);
+    CONF(!strcmp(a, b), m); }
+  // ESTADO DE RODADAS ANTERIORES: o Mark de c4 (alvoDoGesto) deixou S2:E2 de
+  // tt9900003 visto, e episodio visto nao tem "Play from the beginning" no
+  // More. A rodada comeca dele em andamento (so o estado local, sem envio).
+  vistoep_definir(ID_LISTA, 2, 2, 0);
+  CONF(vistoep_estado(ID_LISTA, 2, 2) != 1, "ri troca: S2:E2 de tt9900003 em andamento (nao visto)");
+  partes_shot_sem_rede(1);
+  debrid_definir_chave_local("torbox", "nvteste-torbox");
+  app_shot_vigiar_partes();
+  // 1. Progresso e arquivo em 1320 s; Start over; o arquivo escolhido a mao.
+  prog_gravar_local(ID_LISTA, 2, 2, 1320.0, 2640.0, 1);
+  rhSemearArquivo(&l, 1320.0);
+  CONF(riConfirmar(0, "ri troca") && player_sem_retomada() && player_recomeco_ativo(),
+       "ri troca: Start over de S2:E2 (guarda armado)");
+  riArquivoAberto(&l, "ri troca");
+  rgTocarArquivo("https://nvteste.invalid/s2e2-arquivo.mkv", 300.0);
+  snprintf(m, sizeof m, "ri troca: arquivo tocando aos 300 s: ponto do arquivo %.0f (1320)", rgPontoArquivo());
+  CONF(rhArquivoE(&l) && rgPontoArquivo() == 1320.0, m);
+  // A TROCA DE FONTE pela folha (manual).
+  app_shot_escolher_fonte(1);
+  quadros(2);
+  snprintf(m, sizeof m, "ri troca: trocou de fonte: player %d, do inicio %d, guarda %d, ponto do arquivo %.0f (1320)",
+           player_aberto(), player_sem_retomada(), player_recomeco_ativo(), rgPontoArquivo());
+  CONF(player_aberto() && player_sem_retomada() && player_recomeco_ativo() && rhArquivoE(&l) && rgPontoArquivo() == 1320.0, m);
+  rhOutraFonte(600.0);
+  rhFechar();
+  snprintf(m, sizeof m, "ri troca: saiu cedo (600 s) na outra fonte: progresso %.0f (1320), arquivo %.0f (1320)", riPonto(),
+           rgPontoArquivo());
+  CONF(riPonto() == 1320.0 && rhArquivoE(&l) && rgPontoArquivo() == 1320.0, m);
+  CONF(riConfirmar(1, "ri troca retomar") && !player_sem_retomada(), "ri troca retomar: Resume abre");
+  fase = app_shot_parte_fase(&pos);
+  snprintf(m, sizeof m, "ri troca retomar: o Retomar reabre o arquivo ORIGINAL (fase %d) em %.0f s (1320)", fase, pos);
+  CONF(fase == 2 && pos == 1320.0 && rhArquivoE(&l), m);
+  rhFechar();
+  // 2. LIMPEZA pela outra fonte: arquivo, troca, a outra fonte passa do ponto
+  //    antigo (1600 s, 61%) e sai: o ponto velho do arquivo sai.
+  CONF(riConfirmar(0, "ri troca passou") && player_recomeco_ativo() && rgPontoArquivo() == 1320.0,
+       "ri troca passou: Start over de novo (arquivo em 1320)");
+  riArquivoAberto(&l, "ri troca passou");
+  rgTocarArquivo("https://nvteste.invalid/s2e2-arquivo.mkv", 300.0);
+  app_shot_escolher_fonte(1);
+  quadros(2);
+  CONF(player_aberto() && rgPontoArquivo() == 1320.0, "ri troca passou: depois da troca o ponto do arquivo ainda fica (guarda)");
+  rhOutraFonte(1600.0);
+  rhFechar();
+  snprintf(m, sizeof m, "ri troca passou: saiu aos 1600 s na outra fonte: progresso %.0f, ponto do arquivo %.0f (sai)",
+           riPonto(), rgPontoArquivo());
+  CONF(riPonto() >= 1599.0 && riPonto() <= 1601.0 && rgPontoArquivo() < 0.0, m);
+  CONF(riConfirmar(1, "ri troca passou retomar"), "ri troca passou retomar: Resume abre");
+  fase = app_shot_parte_fase(&pos);
+  snprintf(m, sizeof m, "ri troca passou retomar: sem arquivo velho (fase %d); retomada %d%% (60-61)", fase,
+           player_shot_retomada_pct());
+  CONF(fase != 2 && player_shot_retomada_pct() >= 60 && player_shot_retomada_pct() <= 61, m);
+  rhFechar();
+  // 3. LIMPEZA pelo proprio arquivo: passou do ponto antigo NO ARQUIVO (1600 s)
+  //    e trocou: sem guarda, a troca esquece o ponto como sempre.
+  prog_gravar_local(ID_LISTA, 2, 2, 1320.0, 2640.0, 1);
+  rhSemearArquivo(&l, 1320.0);
+  CONF(riConfirmar(0, "ri troca no arquivo") && player_recomeco_ativo(), "ri troca no arquivo: Start over (arquivo em 1320)");
+  riArquivoAberto(&l, "ri troca no arquivo");
+  rgTocarArquivo("https://nvteste.invalid/s2e2-arquivo.mkv", 1600.0);
+  app_shot_escolher_fonte(1);
+  quadros(2);
+  snprintf(m, sizeof m, "ri troca no arquivo: passou no arquivo (1600 s) e trocou: guarda %d (0), ponto do arquivo %.0f (sai)",
+           player_recomeco_ativo(), rgPontoArquivo());
+  CONF(!player_recomeco_ativo() && rgPontoArquivo() < 0.0, m);
+  rhFechar();
+  partes_ponto_esquecer(rgAlvo, sessao_usuario(), perfis_ativo());
+  debrid_definir_chave_local("torbox", "");
+  partes_shot_sem_rede(0);
+  partes_lista_limpar(&l);
+  stream_definir_lista(NULL, 0);
+  prog_remover(chave);
+  catalogo(SINOPSE_CURTA); quadros(4);
+}
+// I3. O CIRCULAR DE ASSISTIDO NA REASSISTIDA (despacho real de teclas): S2:E2
+//     ja visto, reassistida ativa nele. A etiqueta diz "Mark as rewatched" e o
+//     OK registra a revista (rewatch_vezes +1) sem desmarcar o historico
+//     original — o mesmo que a linha do menu de episodios faz.
+static void riReassistidaCircular(void) {
+  char et[128], m[320];
+  int antes, depois, t = -1, e = -1;
+  CatEp eps[3];
+  if (player_aberto()) { player_encerrar(); quadros(10); }
+  catalogo(SINOPSE_CURTA);
+  itens[2].progresso = 0; itens[2].restanteMin = 0;
+  cat_definir_tudo(itens, 3, NULL, 0);
+  memset(eps, 0, sizeof eps);
+  for (int i = 0; i < 3; i++) { eps[i].temporada = 2; eps[i].episodio = i + 1; snprintf(eps[i].nome, sizeof eps[i].nome, "E%d", i + 1); }
+  abrir(2);
+  cat_definir_episodios(detail_indice(), eps, 3);
+  if (vistoep_estado(ID_LISTA, 2, 2) != 1) episodios_marcar_episodio_id(ID_LISTA, "series", 2, 2, 1);
+  rewatch_iniciar(ID_LISTA, RW_ORIGEM_TITULO);
+  rewatch_parcial(ID_LISTA, 2, 2, 40);
+  quadros(6);
+  antes = rewatch_vezes(ID_LISTA, 2, 2);
+  CONF(vistoep_estado(ID_LISTA, 2, 2) == 1 && rewatch_ativa(ID_LISTA), "ri reassistida: S2:E2 visto e a reassistida ativa");
+  CONF(irPara("Mark as watched"), "ri reassistida: foco no circular de assistido");
+  detail_shot_etiqueta_assistido(et, sizeof et);
+  snprintf(m, sizeof m, "ri reassistida: a etiqueta do circular e \"%s\" (\"%s\", nao \"%s\")", et, i18n("Marcar como revisto"),
+           i18n("Desmarcar este epis\xc3\xb3" "dio"));
+  CONF(!strcmp(et, i18n("Marcar como revisto")), m);
+  salvarEvidencia = 1; salvar("ri-reassistida-circular", 0); salvarEvidencia = 0;
+  confFoco("Mark as watched", "ri reassistida: a captura nao moveu o foco");
+  tecla(SDLK_RETURN); quadros(6);
+  depois = rewatch_vezes(ID_LISTA, 2, 2);
+  // rewatch_vezes = 1 (a vez original) + revistas; 0 = nenhuma revista ainda.
+  snprintf(m, sizeof m, "ri reassistida: OK registra UMA revista (vezes %d -> %d) e S2:E2 segue visto (%d)", antes, depois,
+           vistoep_estado(ID_LISTA, 2, 2));
+  CONF(depois == (antes > 0 ? antes + 1 : 2) && vistoep_estado(ID_LISTA, 2, 2) == 1, m);
+  player_episodio_atual(&t, &e);
+  CONF(!player_aberto(), "ri reassistida: o circular nao abre o player");
+  rewatch_encerrar(ID_LISTA);
+  quadros(6);
+  detail_shot_etiqueta_assistido(et, sizeof et);
+  snprintf(m, sizeof m, "ri reassistida: fora da reassistida a etiqueta volta (\"%s\")", et);
+  CONF(strcmp(et, i18n("Marcar como revisto")) != 0, m);
+  catalogo(SINOPSE_CURTA); quadros(4);
+}
+static void rodadaI(void) {
+  riRemotoMaisNovo();
+  riTrocaFonteArquivo();
+  riReassistidaCircular();
+}
 static void revisaoC4(void) {
   okCanceladoCamadas();
   alvoDoGesto();
@@ -2892,6 +3164,7 @@ static void revisaoC4(void) {
   rodadaF();
   rodadaG();
   rodadaH();
+  rodadaI();
 }
 
 static void trailerCheio(void) {
