@@ -87,12 +87,14 @@ static unsigned gd_tinta_foco(void){unsigned t=(unsigned)ajustes_tinta_foco()&25
 
 /* Pilula de acao (Buscar, Opcoes, chips das folhas): repouso $glass-key,
  * foco no acento com a tinta de contraste (DESIGN.md, Material e foco). */
+/* Padding lateral: 24 nas folhas, 16 na dock (prancha G-01). */
+static float gd_pad_pilula=24.0f;
 static float gd_pilula_w(const char *icone,const char *txt,float h){
-  float pad=h>=56?24.0f:16.0f;
+  float pad=h>=56?gd_pad_pilula:16.0f;
   return (icone?pad+20+8:pad)+gd_larg(GD_BODYL,txt)+pad;
 }
 static float gd_pilula(int id,const char *icone,const char *txt,float x,float y,float h,int sel){
-  float w=gd_pilula_w(icone,txt,h),pad=h>=56?24.0f:16.0f;
+  float w=gd_pilula_w(icone,txt,h),pad=h>=56?gd_pad_pilula:16.0f;
   GfxRect r={x,y,w,h};
   int f=id&&gv_btn_foc(id);
   if(f)plrui_pilula_foco(gv_foco_folha(r),1);
@@ -135,7 +137,8 @@ static void gd_relogio(float xHora,float yHora,float a,int divAntes){
   gfx_opacidade_grupo=og;
 }
 /* Retangulo da capsula de repouso: com «Prévia ao vivo» quando o video toca. */
-static int gd_status_vivo(void){return gv_total_n>0&&guia_preview_no_ar();}
+static int gd_vivo_fixture;
+static int gd_status_vivo(void){return gv_total_n>0&&(guia_preview_no_ar()||gd_vivo_fixture);}
 static GfxRect gd_capsula(void){
   float w=gd_status_vivo()?334.0f:179.0f;
   return (GfxRect){GD_CAPS_R-w,GD_CAPS_Y,w,GD_CAPS_H};
@@ -154,12 +157,15 @@ static void gd_capsula_desenhar(void){
 }
 
 /* --- fundo: o video em tela cheia e o veu que da leitura ao herói ----------- */
+/* Harness: a arte declarada no lugar do plano de video (o host nao decodifica). */
+static GLuint gd_video_fixture;static float gd_video_fixture_asp=16.0f/9.0f;
 static void gd_video(void){
   GfxRect tela={0,0,NV_TELA_W,NV_TELA_H};
   int vivo=guia_preview_no_ar();
   player_mini_guia_preencher(1);
   if(player_mini_no_guia_ativo())player_mini_no_guia(tela.x,tela.y,tela.w,tela.h);
   if(vivo)gfx_furo_raio(tela,0);
+  else if(gd_video_fixture)gfx_arte_cover(tela,gd_video_fixture,gd_video_fixture_asp,0,0,1);
   else gd_cor(tela,0,NV_C_GLASS_BG,1);
   if(!gv_total_n)return;
   /* $flow00-hero-scrim: escuro embaixo e a esquerda, o video livre no alto direito. */
@@ -213,12 +219,16 @@ static void gd_doca_passo(float dt){
 /* Faixa dentro da dock: 2 = erro de fonte (grade salva), 1 = Smart Pin. */
 static int gv_fonte_falha(GuiaFonteSaude *f);
 static GVCh *gd_canal_heroi(void);
+/* Smart Pin: o primeiro canal da janela que voce abre sempre e nao fixou. */
+static GVCh *gd_sugerido(void){
+  for(int i=0;i<gv_n;i++)if(guia_sugerir_fixar(gv_ch[i].id))return &gv_ch[i];
+  return NULL;
+}
 static int gd_faixa(void){
   GuiaFonteSaude f;
   if(gv_cartoes()||gv_sports())return 0;
   if(gv_fonte_falha(&f))return 2;
-  GVCh *c=gd_canal_heroi();
-  return c&&guia_sugerir_fixar(c->id)?1:0;
+  return gd_sugerido()?1:0;
 }
 static int gd_vazio(void){return !gv_total_n&&!gv_sports();}
 static float gd_vazio_topo(void){return GD_FUNDO-289.0f;}
@@ -298,7 +308,7 @@ static void gd_heroi(float a){
       gd_tx(GD_BODYL,buf,NV_C_GLASS_FG_88,56,397,850);}
   }
   /* Som da previa: o disco so aparece com o video tocando. */
-  if(guia_preview_no_ar()){
+  if(guia_preview_no_ar()||gd_vivo_fixture){
     GfxRect m={1802,353,54,54};
     gfx_cor(m,.5f,0,0,0,.4f);
     gd_icone(ajustes_guia_previa_sem_som()?"aj_volume-x":"aj_volume-2",1819,370,20,NV_C_EO_TEXT);
@@ -318,10 +328,12 @@ static void gd_controles(GfxRect d){
   struct{int id;const char *t,*i;}b[]={{1107,"Minha noite","aj_tv-minimal-play"},{1106,"Multiview","aj_layout-dashboard"},
     {1105,"Opções","aj_sliders-horizontal"},{1104,"Buscar","aj_search"}};
   int n=gd_vazio()?2:4;
+  gd_pad_pilula=16.0f;
   for(int k=4-n;k<4;k++){
     float w=gd_pilula_w(b[k].i,i18n(b[k].t),56);
     x-=w;gd_pilula(b[k].id,b[k].i,i18n(b[k].t),x,y,56,0);x-=20;
   }
+  gd_pad_pilula=24.0f;
 }
 /* Favoritos: discos brancos com a logo; o focado mostra o nome (muXrC). */
 static void gd_favoritos(GfxRect d){
@@ -330,7 +342,7 @@ static void gd_favoritos(GfxRect d){
   gd_tx(GD_BODYL,i18n("Favoritos"),NV_C_EO_TEXT,d.x+GD_PAD+36,d.y+88,160);
   float cx=d.x+GD_PAD+147;
   char todos[48];snprintf(todos,sizeof todos,i18n("Todos %d"),gv_total_n);
-  float tw=20+18+8+gd_larg(GD_BODYL,todos)+12;
+  float tw=38+gd_larg(GD_BODYL,todos)+12;
   float lim=d.x+d.w-GD_PAD-tw-16;
   for(int i=0;i<gv_npins;i++){
     GVCh *c=&gv_pins[i];
@@ -374,7 +386,7 @@ static void gd_faixa_desenhar(GfxRect d){
     else snprintf(s,sizeof s,"%s",i18n("Mostrando a grade salva"));
     b1=i18n("Tentar de novo");i1="aj_rotate-ccw";id1=1710;b2=i18n("Diagnóstico");i2="aj_activity";id2=1711;
   }else{
-    GVCh *c=gd_canal_heroi();
+    GVCh *c=gd_sugerido();
     char disp[160];
     gd_cor(r,NV_R_TILE,NV_C_GLASS_INFO,1);
     icone="aj_pin";
@@ -392,8 +404,10 @@ static void gd_faixa_desenhar(GfxRect d){
 }
 
 /* --- grade: regua, canais e programas --------------------------------------- */
+/* Regua de 3 h a partir da hora cheia (G-01: 21:00 em x386, 486 px/h). */
+static time_t gd_t_base(void){time_t b=gv_tbase();return b-b%3600;}
 static float gd_px(GfxRect d,time_t t){
-  float t0=(float)gv_tbase()+gv_tmin*60.0f;
+  float t0=(float)gd_t_base()+gv_tmin*60.0f;
   return gd_grade_x(d)+((float)t-t0)/60.0f*((gd_grade_fim(d)-gd_grade_x(d))/(float)GD_JANELA);
 }
 static void gd_regua(GfxRect d,float ry){
@@ -404,7 +418,7 @@ static void gd_regua(GfxRect d,float ry){
   float nx=gd_px(d,now),nw=gd_larg(GD_BODYL,agora);
   int nv=!gv_past()&&nx>=gx-1&&nx<ge-nw;
   GfxRecorteAnt ant=gfx_recorte_dentro(gx,ry,ge-gx,30);
-  time_t t0=gv_tbase()+(time_t)floorf(gv_tmin)*60;t0-=t0%3600;
+  time_t t0=gd_t_base()+(time_t)floorf(gv_tmin)*60;t0-=t0%3600;
   for(time_t t=t0;gd_px(d,t)<ge;t+=3600){
     float x=gd_px(d,t);char h[16];gd_hora(t,h,sizeof h);
     float w=gd_larg(GD_BODYL,h);
@@ -723,7 +737,7 @@ static void gd_opcoes_folha(void){
   y+=167;
   gd_grupo(i18n("Grade"),x,y);
   gd_linha(5110,"aj_layers",i18n("Altura da dock"),i18n("Baixa mostra o programa; alta, mais canais"),i18n(gd_doca_alta?"Alta":"Baixa"),x,y+31,w);
-  gd_linha(5111,"aj_calendar-days",i18n("Alcance"),i18n("Programação mostrada"),i18n(ajustes_guia_dias()==7?"7 dias":ajustes_guia_dias()==3?"3 dias":"1 dia"),x,y+107,w);
+  gd_linha(5111,"aj_calendar-days",i18n("Alcance"),i18n("Programação mostrada"),i18n(ajustes_guia_dias()==7?"7 dias":ajustes_guia_dias()==3?"Três dias":"Um dia"),x,y+107,w);
   y+=183;
   gd_grupo(i18n("Fontes"),x,y);y+=31;
   GuiaFonteSaude f;
