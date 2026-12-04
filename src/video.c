@@ -4124,7 +4124,14 @@ static int dvPronto(void) {
       dvNao = VIDEO_DV_NAO_AUDIO;
       dvHabilitado = 0; dvVoltarEntrada(); return 0;
     }
-    if (nAudio != dvAudios || m != audioAtual) dvAudioMkvOrd = m;
+    /* Mesmo com ordinal/contagem iguais, uma variante DTS precisa levar sua
+     * evidencia estrita ao worker; o rotulo da TV pode ser so o umbrella
+     * "dts-hd". Isso nao valida lista reordenada: m ja veio do casamento
+     * seguro acima. */
+    if (nAudio != dvAudios || m != audioAtual ||
+        (nv_dvaudio_dts_codec(c) &&
+         strcmp(nv_dvaudio_subtipo(c, dvAudioDtsKindExato[m], audioinfo_codec), "DTS")))
+      dvAudioMkvOrd = m;
   }
   return 1;
 }

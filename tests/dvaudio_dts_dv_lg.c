@@ -899,6 +899,27 @@ int main(void) {
     puts("dvaudio_dts_dv_lg: case 14 (reordered complete TV list keeps the explicit MKV ordinal) ok");
   }
 
+
+  /* 15. A sole DTS:X track is still Master Audio evidence even when the TV
+   * exposes only the umbrella label "dts-hd". The exact MKV subtype must reach
+   * the worker; otherwise the DTS:X title is rejected as not plain DTS-HD. */
+  {
+    const FixTrack mkv_dtsx_only[] = {
+      {"A_DTS", "en", "DTS:X 7.1", "dts", 6, NV_DTS_KIND_MA},
+    };
+    const FixTrack tv_umbrella[] = {{"dts-hd", "en", "DTS-HD", "dts-hd", 6}};
+    setup_fixture(1, 1, 1, mkv_dtsx_only, 1, tv_umbrella, 1, 0);
+    pthread_mutex_lock(&eng_mu);
+    snprintf(eng_tracks[1].title, sizeof eng_tracks[1].title, "DTS:X 7.1");
+    pthread_mutex_unlock(&eng_mu);
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL);
+    pump_until_ready(10);
+    assert(eng_last_stream == 10 && eng_audio_swaps == 0);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 15 (single DTS:X survives umbrella DTS-HD label) ok");
+  }
+
   puts("dvaudio_dts_dv_lg ok");
   return 0;
 }
