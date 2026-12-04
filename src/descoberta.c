@@ -6287,7 +6287,7 @@ int desc_sessao_aberta(void) {
   return aberta;
 }
 
-static int farolRecomporPend;
+static int farolRecomporPend;   // só via __atomic_*; clang recusa _Atomic nesses builtins.
 
 void desc_recompor_farol_agendar(void) {
   __atomic_store_n(&farolRecomporPend, 1, __ATOMIC_RELEASE);

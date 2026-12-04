@@ -4,6 +4,9 @@
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE   // O_NOFOLLOW fica oculto sob _POSIX_C_SOURCE no macOS.
+#endif
 // NUVIO SENSE — BYOK local: arquivo privado 0600, canal IPC e adaptadores HTTPS (Onda 3 F1).
 // Sem armazenamento local por fio; zero logs de chave, URL privada ou segredo.
 #include "sensebyok.h"
