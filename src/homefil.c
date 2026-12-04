@@ -210,7 +210,10 @@ static int cfCarregar(int p) {
     const char *tab = memchr(s, '\t', (size_t)(lim - s));
     if (primeira) {
       primeira = 0;
-      if (!tab && !nul && lim - s == sizeof CF_CABECALHO - 1 && !memcmp(s, CF_CABECALHO, sizeof CF_CABECALHO - 1)) {
+      if (!nul && ((!tab && lim - s == sizeof CF_CABECALHO - 1 &&
+                    !memcmp(s, CF_CABECALHO, sizeof CF_CABECALHO - 1)) ||
+                   (tab == s && (size_t)(lim - tab - 1) == sizeof CF_CABECALHO - 1 &&
+                    !memcmp(tab + 1, CF_CABECALHO, sizeof CF_CABECALHO - 1)))) {
         s = eol ? eol + 1 : fim;
         continue;
       }
@@ -502,6 +505,29 @@ static int cfContaPronta(int p) {
   return !col_conta_pronta_trancado || col_conta_pronta_trancado(p);
 }
 
+static int cfPinContaNormalizado(const CfFixa *fixa, int p, char *dst, size_t tam) {
+  if (fixa->legado || !cfContaPronta(p)) return 0;
+  size_t plen = sizeof CF_CONTA_ESC - 1;
+  const char *id = fixa->id;
+  char candidato[CF_ID_MAX] = "";
+  int encontrados = 0;
+  while (!strncmp(id, CF_CONTA_ESC, plen)) {
+    id += plen;
+    const ColFolder *conta, *kit;
+    cfProcurarOrigens(p, id, &conta, &kit);
+    if (!conta || strcmp(fixa->titulo, conta->title)) continue;
+    char pinId[CF_ID_MAX];
+    if (!cfPinId(conta->id, 0, pinId, sizeof pinId)) return -1;
+    if (!strcmp(pinId, fixa->id)) return 0;
+    if (encontrados && strcmp(candidato, pinId)) return 0;
+    snprintf(candidato, sizeof candidato, "%s", pinId);
+    encontrados++;
+  }
+  if (encontrados != 1) return 0;
+  snprintf(dst, tam, "%s", candidato);
+  return 1;
+}
+
 static int cfTemKit(void) {
   if (col_tem_kit_trancado) return col_tem_kit_trancado();
   for (int i = 0, n = col_n(); i < n; i++)
@@ -659,6 +685,15 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   cfSalvarEstado(&estado);
   if (!cfCarregar(p)) return 0;
   int eraVersao1 = cfVersao == 1;
+  int normalizar[CF_MAX] = {0};
+  char idsNormalizados[CF_MAX][CF_ID_MAX] = {{0}};
+  int nNormalizados = 0;
+  for (int i = 0; i < cfN; i++) {
+    int r = cfPinContaNormalizado(&cfFixas[i], p, idsNormalizados[i], sizeof idsNormalizados[i]);
+    if (r < 0) { cfRestaurarEstado(&estado); return 0; }
+    normalizar[i] = r;
+    nNormalizados += r;
+  }
 
   int ehKit[CF_MAX], decidiu[CF_MAX], ordem[CF_MAX], nLegadas = 0, nDecididas = 0;
   int kitEstado = temKitDisco == 2 ? 2 : CF_KIT_CONSULTAR;
@@ -681,7 +716,7 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
     }
     ordem[j] = i;
   }
-  if (!nDecididas && (!forcarVersao2 || !eraVersao1)) {
+  if (!nDecididas && !nNormalizados && (!forcarVersao2 || !eraVersao1)) {
     if (estado.versao != cfVersao || cfPerfil != estado.perfil || cfN != estado.n ||
         memcmp(cfFixas, estado.fixas, (size_t)cfN * sizeof *cfFixas)) {
       cfRev++;
@@ -699,6 +734,23 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   }
   const char *antes[CF_MAX], *depois[CF_MAX];
   int ok = 0;
+  for (int i = 0; i < cfN; i++) {
+    if (!normalizar[i]) continue;
+    CfFixa *fixa = &cfFixas[i];
+    char idAnterior[CF_ID_MAX];
+    snprintf(idAnterior, sizeof idAnterior, "%s", fixa->id);
+    int k = m->n;
+    int tamAntes = snprintf(m->antes[k], sizeof m->antes[k], CF_PREFIXO "%s", idAnterior);
+    int tamDepois = snprintf(m->depois[k], sizeof m->depois[k], CF_PREFIXO "%s", idsNormalizados[i]);
+    if (tamAntes < 0 || (size_t)tamAntes >= sizeof m->antes[k] ||
+        tamDepois < 0 || (size_t)tamDepois >= sizeof m->depois[k]) goto fim;
+    antes[k] = m->antes[k];
+    depois[k] = m->depois[k];
+    m->n++;
+    int duplicada = cfIndice(idsNormalizados[i]);
+    if (duplicada >= 0 && duplicada != i) fixa->id[0] = 0;
+    else snprintf(fixa->id, sizeof fixa->id, "%s", idsNormalizados[i]);
+  }
   for (int j = 0; j < nLegadas; j++) {
     int i = ordem[j];
     CfFixa *fixa = &cfFixas[i];

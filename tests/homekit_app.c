@@ -2093,6 +2093,49 @@ static void downloadSobContencao(void) {
   assert(homekit_consumir_aviso(aviso, sizeof aviso) && !strcmp(aviso, erro));
 }
 
+static void rollbackChavesSobrepostas(int duplicadas) {
+  const char *conta = "[" GRUPO("conta", "Conta",
+      PASTA("kit_0_0", "Account Favorites", "2") ","
+      PASTA("conta:kit_0_0", "Literal account", "3")) "]";
+  const char *pinConta = "conta:kit_0_0";
+  const char *pinLiteral = "conta:conta:kit_0_0";
+  const char *chaveConta = "colpin_conta:kit_0_0";
+  const char *chaveLiteral = "colpin_conta:conta:kit_0_0";
+  const char *fixacoes = duplicadas ?
+      "\t#cf2\nlegado:conta:kit_0_0\tLiteral account\n"
+      "legado:conta:kit_0_0\tLiteral account\n"
+      "conta:conta:kit_0_0\tAccount Favorites\n"
+      "conta:conta:kit_0_0\tAccount Favorites\n" :
+      "\t#cf2\nlegado:conta:kit_0_0\tLiteral account\n"
+      "conta:conta:kit_0_0\tAccount Favorites\n";
+  dados_iniciar(NULL);
+  fil_definir_perfil(2);
+  cf_definir_perfil(2);
+  assert(dados_gravar("colfixada.txt", fixacoes));
+  assert(dados_gravar("fileirasui-p1.txt", "hero colpin_conta:conta:kit_0_0\n"
+      "linha colpin_conta:conta:kit_0_0\t1\t3\t2\t0\tAccount Favorites\n"
+      "linha colpin_legado:conta:kit_0_0\t0\t2\t0\t0\tLiteral account\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_conta:conta:kit_0_0\n"
+      "colpin_legado:conta:kit_0_0\n"));
+  fil_definir_perfil(1);
+  cf_definir_perfil(1);
+  assert(cf_n() == (duplicadas ? 4 : 2) && cf_precisa_migrar());
+  assert(colfileiras_receber(conta) == 2);
+  assert(cf_n() == 2 && cf_fixada(pinConta) && cf_fixada(pinLiteral));
+  const ColFolder *pasta0 = cf_pasta(0), *pasta1 = cf_pasta(1);
+  assert(pasta0 && pasta1);
+  assert((!strcmp(pasta0->id, "kit_0_0") && !strcmp(pasta1->id, "conta:kit_0_0")) ||
+      (!strcmp(pasta1->id, "kit_0_0") && !strcmp(pasta0->id, "conta:kit_0_0")));
+  assert(!strcmp(fil_hero_fonte(), chaveConta));
+  assert(fil_tipo(chaveConta) == FIL_TIPO_COLECAO);
+  assert(fil_tipo(chaveLiteral) == FIL_TIPO_DESTAQUE);
+  assert(homefil_indice(chaveConta) >= 0 && homefil_indice(chaveLiteral) >= 0);
+  assert(homefil_indice(chaveConta) < homefil_indice(chaveLiteral));
+  assert(ov_ativa(chaveConta) && ov_ativa(chaveLiteral));
+  verificarTexto("colfixada.txt", "#cf2\nconta:conta:kit_0_0\tLiteral account\n"
+      "conta:kit_0_0\tAccount Favorites\n");
+}
+
 int main(int argc, char **argv) {
   dados_iniciar(NULL);
   fil_definir_perfil(1);
@@ -2168,6 +2211,8 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "alternar-com-orfao-legado")) alternarComOrfaoLegado();
   else if (argc == 2 && !strcmp(argv[1], "mesclar-fileira-padrao-migracao")) mesclarFileiraPadraoMigracao();
   else if (argc == 2 && !strcmp(argv[1], "remap-preferencias-ciclo")) remapPreferenciasEmCiclo();
+  else if (argc == 2 && !strcmp(argv[1], "rollback-chaves-sobrepostas")) rollbackChavesSobrepostas(0);
+  else if (argc == 2 && !strcmp(argv[1], "rollback-chaves-duplicadas")) rollbackChavesSobrepostas(1);
   else if (argc == 2 && !strcmp(argv[1], "reinstalar-kit-corrompido-legado")) reinstalarKitCorrompidoLegado();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-inicio")) limparTemporarioOrfao(1);
