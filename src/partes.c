@@ -1502,9 +1502,24 @@ static void *fioLink(void *u) {
   return NULL;
 }
 
+#ifdef NV_SHOT_HOOKS
+// Capturas: o pedido fica registrado (estado 0, "esperando") sem fio de rede;
+// o link chega por partes_shot_link. Para cenarios com uma chave falsa do TorBox.
+static int shotSemRede;
+void partes_shot_sem_rede(int sim) { shotSemRede = sim; }
+#endif
 void partes_link_pedir(int usenet, int item, int arquivo, int comLista) {
-  PedidoLink *pd = calloc(1, sizeof *pd);
+  PedidoLink *pd;
   pthread_t t;
+#ifdef NV_SHOT_HOOKS
+  if (shotSemRede) {
+    pthread_mutex_lock(&trava);
+    geracaoLink++; linkEstado = 0; linkConta = debrid_tb_geracao(); linkUrl[0] = 0;
+    pthread_mutex_unlock(&trava);
+    return;
+  }
+#endif
+  pd = calloc(1, sizeof *pd);
   pthread_mutex_lock(&trava);
   geracaoLink++;
   linkEstado = 0;

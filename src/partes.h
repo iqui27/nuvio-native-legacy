@@ -271,6 +271,7 @@ int  stream_partes_escolheu_marca(int *fonte, PartesLista *l, int *k, unsigned *
 #ifdef NV_SHOT_HOOKS
 // Capturas (sem rede): o link do arquivo pedido chega agora (vazio = falhou).
 void partes_shot_link(const char *url);
+void partes_shot_sem_rede(int sim);
 // Capturas: a escolha do arquivo `k` de `l` na linha `fonte`, como o OK na
 // modal faria (a lista e a geracao da folha aberta agora).
 int  stream_shot_partes_escolher(int fonte, const PartesLista *l, int k);

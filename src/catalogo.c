@@ -1438,6 +1438,20 @@ int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo) {
   return achou;
 }
 
+// Os TIPOS das copias de um id (contalib.h): bit 1 = alguma "movie"; bit 2 =
+// alguma serie ou de tipo incerto ("anime", vazio). 0 = o id nao esta aqui.
+int cat_tipos_do_id(const char *id) {
+  int r = 0;
+  if (!id || !id[0]) return 0;
+  catTravar();
+  for (int i = 0; itens && i < n; i++) {
+    if (!itens[i].imdb[0] || !mesmoTitulo(itens[i].imdb, id)) continue;
+    r |= !strcmp(itens[i].tipo, "movie") ? 1 : 2;
+  }
+  pthread_mutex_unlock(&pubTrava);
+  return r;
+}
+
 int cat_tipo_confirmado_por_id(const char *id, char *tipo, unsigned tam) {
   const char *certo = NULL;
   int ok = 0;
@@ -1590,15 +1604,24 @@ static int mesmaCopiaEm(const CatItem *v, int a, int b) {
 }
 static int mesmaCopia(int a, int b) { return mesmaCopiaEm(itens, a, b); }
 
+// A COPIA E DA MESMA OBRA DA SESSAO? O mesmo texto de tipo, ou os dois certos
+// e da mesma base ("show" = "series"). NUNCA pela base de um tipo incerto:
+// tipo_base("anime") e tipo_base("") dao "movie", e era assim que gravar 50% do
+// filme espelhava 50% no card anime (ou sem tipo) de mesmo id.
+static int espelhoMesmoTipo(const char *copia, const char *sessao) {
+  if (!strcmp(copia, sessao)) return 1;
+  return tipo_certo(copia) && tipo_certo(sessao) && !strcmp(tipo_base(copia), tipo_base(sessao));
+}
 // O ESPELHO EM MEMORIA por identidade (id + tipo), numa so trava de publicacao:
-// todas as copias do mesmo titulo (mesmoTitulo + tipo) recebem a posicao.
-// Nenhum indice de quem chama. 1 = havia ao menos uma copia.
+// todas as copias do mesmo titulo (mesmoTitulo + espelhoMesmoTipo) recebem a
+// posicao. Nenhum indice de quem chama. 1 = havia ao menos uma copia.
 static int aplicarPorIdTravado(const char *imdb, const char *tipo, double posSeg, double durSeg,
                                int temporada, int episodio) {
   int j, primeiro = -1;
+  if (!tipo) tipo = "";
   for (j = 0; itens && j < n; j++) {
     if (!itens[j].imdb[0] || !mesmoTitulo(itens[j].imdb, imdb)) continue;
-    if (tipo && tipo[0] && itens[j].tipo[0] && strcmp(tipo_base(itens[j].tipo), tipo_base(tipo))) continue;
+    if (!espelhoMesmoTipo(itens[j].tipo, tipo)) continue;
     aplicarUm(j, posSeg, durSeg, temporada, episodio);
     if (primeiro < 0) primeiro = j;
     else itens[j].retomadoMs = itens[primeiro].retomadoMs;
@@ -1625,8 +1648,7 @@ int cat_salvar_progresso_id(const char *imdb, const char *tipo, double posSeg, d
       int j, k = -1;
       catTravar();
       for (j = 0; itens && j < n && k < 0; j++)
-        if (itens[j].imdb[0] && mesmoTitulo(itens[j].imdb, id) &&
-            (!tipo || !tipo[0] || !itens[j].tipo[0] || !strcmp(tipo_base(itens[j].tipo), tipo_base(tipo)))) k = j;
+        if (itens[j].imdb[0] && mesmoTitulo(itens[j].imdb, id) && espelhoMesmoTipo(itens[j].tipo, tipo ? tipo : "")) k = j;
       if (k >= 0) cat_id_stream_locked(k, temporada, episodio, videoId, sizeof videoId);
       pthread_mutex_unlock(&pubTrava);
     }
@@ -1763,6 +1785,11 @@ static int aplicarProgressoEm(CatItem *v, int m, const ProgRegistro *regs, int k
           v[j].retomadoMs > 0 && v[j].retomadoMs > regs[i].lastWatchedMs) maisNova = 1;
     for (j = 0; j < m; j++) {
       if (tocado[j] || !v[j].imdb[0] || !mesmoTitulo(v[j].imdb, regs[i].contentId)) continue;
+      // O REGISTRO DO FILME (sem T/E) so vai a card de filme: o card "anime"
+      // (ou serie) de mesmo id nunca e normalizado para filme. Card sem tipo
+      // segue como copia de qualquer uma (mesmaCopiaEm, #208).
+      if (regs[i].episodio <= 0 && !strcmp(regs[i].tipo, "movie") && v[j].tipo[0] && strcmp(v[j].tipo, "movie"))
+        continue;
       if (maisNova || aSeguirAdiante(&v[j], regs[i].temporada, regs[i].episodio,
                                    regs[i].lastWatchedMs)) { tocado[j] = 1; continue; }
       // O ITEM QUE JA E MAIS NOVO QUE O DISCO NAO VOLTA NO TEMPO. O item do

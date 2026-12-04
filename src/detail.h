@@ -110,6 +110,13 @@ int  detail_pediu_fontes_ep(int *temporada, int *episodio);
 // (Start over / Resume): id do titulo, T/E (0/0 no filme) e o ciclo da pagina
 // (detail_ciclo) em que foi pedido. 1 uma vez; 0 sem alvo (pedido sem trava).
 int  detail_pediu_alvo_travado(char *imdb, size_t n, int *t, int *e, unsigned *ciclo);
+// O mesmo, com o TIPO da obra do pedido (o da copia que a confirmacao mostrou).
+int  detail_pediu_alvo_travado_obra(char *imdb, size_t n, char *tipo, size_t nt, int *t, int *e,
+                                    unsigned *ciclo);
+// A obra (id + tipo) do pedido na pagina AGORA: o slot da pagina se ainda e
+// ela; senao a mesma obra realocada (a pagina passa a apontar para la); -1 se
+// ela nao esta mais no catalogo (o pedido cai; nunca o homonimo de outro tipo).
+int  detail_ancorar_obra(const char *imdb, const char *tipo);
 int  detail_pediu_fontes(void);       // OK segurado, ou o botao "..."
 // O episodio travado junto com o pedido de fontes (toque no card com
 // "Escolher a fonte ao reproduzir", ou "Fontes deste episodio" no menu).

@@ -231,8 +231,10 @@ static int garantir(void) {
 static const char *tipoVisto(const char *tipo) {
   return tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "show") || !strcmp(tipo, "tv")) ? "series" : "movie";
 }
+// Entrada LEGADA sem tipo (jornal antigo, coluna vazia) casa com qualquer
+// pedido: nao ha como provar de qual obra ela era, e e o comportamento de antes.
 static int tipoCasa(const Ent *p, const char *tipo) {
-  return p->sup != 'V' || p->ep > 0 || !tipo || !tipo[0] || !strcmp(p->tipo, tipoVisto(tipo));
+  return p->sup != 'V' || p->ep > 0 || !tipo || !tipo[0] || !p->tipo[0] || !strcmp(p->tipo, tipoVisto(tipo));
 }
 static int acharTipo(char sup, int perfil, const char *id, int t, int e, const char *tipo) {
   int i;
@@ -245,13 +247,18 @@ static int achar(char sup, int perfil, const char *id, int t, int e) {
   return acharTipo(sup, perfil, id, t, e, NULL);
 }
 // A entrada DESTE gesto (o instante e unico por perfil): filme e serie de
-// mesmo id podem ter as duas uma entrada de titulo.
-static int acharMs(char sup, int perfil, const char *id, int t, int e, long long ms) {
+// mesmo id podem ter as duas uma entrada de titulo. `tipo` (o da copia
+// enviada, NULL = qualquer) separa as duas quando o instante coincide (a
+// evidencia remota reescreve `ms` com o watched_at da linha).
+static int acharMsTipo(char sup, int perfil, const char *id, int t, int e, long long ms, const char *tipo) {
   int i;
   for (i = 0; i < nEnt; i++)
     if (ents[i].sup == sup && ents[i].perfil == perfil && ents[i].temp == t &&
-        ents[i].ep == e && ents[i].ms == ms && !strcmp(ents[i].id, id)) return i;
+        ents[i].ep == e && ents[i].ms == ms && !strcmp(ents[i].id, id) && tipoCasa(&ents[i], tipo)) return i;
   return -1;
+}
+static int acharMs(char sup, int perfil, const char *id, int t, int e, long long ms) {
+  return acharMsTipo(sup, perfil, id, t, e, ms, NULL);
 }
 
 static void tirar(int i) {
@@ -469,7 +476,7 @@ static void confirmar(const char *usu, const Ent *env, int n, int destino) {
   pthread_mutex_lock(&trava);
   if (carregado && !strcmp(usuario, usu)) {
     for (i = 0; i < n; i++) {
-      k = acharMs(env[i].sup, env[i].perfil, env[i].id, env[i].temp, env[i].ep, env[i].ms);
+      k = acharMsTipo(env[i].sup, env[i].perfil, env[i].id, env[i].temp, env[i].ep, env[i].ms, env[i].tipo);
       if (k >= 0 && ents[k].op == env[i].op && ents[k].ms == env[i].ms && !ents[k].conf) {
         repetirOverrides(&ents[k], destino);
         ents[k].destinos &= ~destino;
@@ -519,7 +526,7 @@ static void superar(const char *usu, const Ent *env) {
   int k;
   pthread_mutex_lock(&trava);
   if (carregado && !strcmp(usuario, usu)) {
-    k = acharMs(env->sup, env->perfil, env->id, env->temp, env->ep, env->ms);
+    k = acharMsTipo(env->sup, env->perfil, env->id, env->temp, env->ep, env->ms, env->tipo);
     if (k >= 0 && ents[k].op == env->op && ents[k].ms == env->ms) { tirar(k); gravar(); }
   }
   pthread_mutex_unlock(&trava);
@@ -1031,11 +1038,22 @@ static int oculto(char sup, const char *id, int t, int e, long long remotoMs) {
 
 int contapend_visto_oculto(const char *imdb, int temporada, int episodio,
                            long long remotoMs) {
+  return contapend_visto_oculto_tipo(imdb, NULL, temporada, episodio, remotoMs);
+}
+
+// A LINHA DA CONTA COM O TIPO DELA (content_type): o titulo do filme so e
+// julgado pela entrada de titulo do filme, o da serie so pela da serie. Sem
+// isto o Unmark da serie escondia a linha antiga do filme homonimo, e a linha
+// nova do filme reescrevia a entrada da serie para '+' e a confirmava. Episodio
+// e sempre serie. Tipo vazio/NULL = quem nao sabe (o filtro antigo, qualquer).
+int contapend_visto_oculto_tipo(const char *imdb, const char *tipo, int temporada,
+                                int episodio, long long remotoMs) {
   char id[24];
   idVisto(imdb, id, sizeof id);
   if (!id[0]) return 0;
   if (episodio <= 0) temporada = episodio = 0;
-  return contapend_estado(id, NULL, temporada, episodio, remotoMs, 1) == 0;
+  else tipo = "series";
+  return contapend_estado(id, tipo && tipo[0] ? tipo : NULL, temporada, episodio, remotoMs, 1) == 0;
 }
 
 int contapend_lista_pendente(const char *imdb) {

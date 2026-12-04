@@ -3394,7 +3394,9 @@ static int heroSpecPontoSalvo(void) { return heroSpecRetomadaPct(NULL, NULL) > 0
 // O ALVO TRAVADO do pedido de reproducao da confirmacao (Start over/Resume):
 // titulo, episodio e ciclo da pagina, ate a abertura do player (app.c), como o
 // episodio travado da rota de Sources (pedFontesT/E).
-static char pedAlvoImdb[64];
+// O TIPO vai junto do IMDb: o filme homonimo republicado no slot entre o OK e
+// o roteador nao e a obra do pedido (detail_ancorar_obra resolve ou descarta).
+static char pedAlvoImdb[64], pedAlvoTipo[16];
 static int pedAlvoT, pedAlvoE, pedAlvoTem;
 static unsigned pedAlvoCiclo;
 static void heroSpecConfirmacao(void) {
@@ -3406,6 +3408,7 @@ static void heroSpecConfirmacao(void) {
   if (!heroSpecEpisodio(&ct, &ce)) ct = ce = 0;
   if (ct != t || ce != e) return;
   snprintf(pedAlvoImdb, sizeof pedAlvoImdb, "%s", ci->imdb);
+  snprintf(pedAlvoTipo, sizeof pedAlvoTipo, "%s", ci->tipo);
   pedAlvoT = t; pedAlvoE = e; pedAlvoCiclo = detail_ciclo(); pedAlvoTem = 1;
   if (p == RWC_RECOMECAR) pedDoInicio = 1;
   else if (p == RWC_RETOMAR) { pedReproduzir = 1; pedReproduzirExterno = 0; }
@@ -3498,10 +3501,16 @@ int detail_shot_mais_snap(char *id, size_t n, char *tipo, size_t nt, int *t, int
 // id confirmada em OUTRO slot (a republicacao a levou dali), nunca o filme
 // homonimo; sem nenhuma, a propria `base`. Disponibilidade e acao das linhas
 // do More passam por aqui: a linha que aparece e a que age sobre a mesma copia.
+// Uma copia de tipo INCERTO ("anime", vazio) no slot nao encerra a busca: a
+// serie confirmada de mesmo id em outro slot vem antes dela (o slot de origem
+// pode conservar o "anime" enquanto o /meta confirmou a serie em outro lugar).
 static void obraAgora(const CatItem *base, CatItem *saida) {
   CatItem agora;
   *saida = *base;
-  if (cat_copiar_item(idx, &agora) && maisMesmaObra(&agora, base->imdb, base->tipo)) { *saida = agora; return; }
+  if (cat_copiar_item(idx, &agora) && maisMesmaObra(&agora, base->imdb, base->tipo)) {
+    *saida = agora;
+    if (!strcmp(agora.tipo, "movie") || maisEhSerie(agora.tipo)) return;   // tipo certo: e ela
+  }
   if (strcmp(base->tipo, "movie") && cat_copiar_por_id(base->imdb, "series", &agora) &&
       !strcmp(agora.imdb, base->imdb) && maisEhSerie(agora.tipo) && maisMesmaObra(&agora, base->imdb, base->tipo))
     *saida = agora;
@@ -3517,11 +3526,41 @@ static int maisCopiaAtual(CatItem *saida) {
 static int paginaObra(CatItem *saida) {
   CatItem agora;
   if (!idxImdb[0]) return 0;
+  // A MESMA resolucao da acao (obraAgora): o slot, se e a obra, so como base
+  // — de tipo incerto, a serie confirmada em outro slot vence.
   if (cat_copiar_item(idx, &agora) && !strcmp(agora.imdb, idxImdb) &&
-      (!idxTemCopia || maisMesmaObra(&agora, idxImdb, idxCopia.tipo))) { *saida = agora; return 1; }
+      (!idxTemCopia || maisMesmaObra(&agora, idxImdb, idxCopia.tipo))) { obraAgora(&agora, saida); return 1; }
   if (!idxTemCopia || !idxCopia.imdb[0]) return 0;
   obraAgora(&idxCopia, saida);
   return 1;
+}
+// A OBRA DE UM PEDIDO (id + tipo) NA PAGINA AGORA, para o roteador (app.c):
+// o slot da pagina se ainda e ela; senao a mesma obra realocada noutro slot
+// (a pagina passa a apontar para la); senao -1 — o pedido nao pode ser
+// provado e cai. Nunca o filme homonimo no lugar da serie, nem o contrario.
+int detail_ancorar_obra(const char *imdb, const char *tipo) {
+  const CatItem *c;
+  int i, m, achou = -1;
+  if (!aberto || saindo || !imdb || !imdb[0] || !tipo || strcmp(imdb, idxImdb)) return -1;
+  c = cat_item(idx);
+  if (c && !strcmp(c->imdb, imdb) && maisMesmaObra(c, imdb, tipo)) return idx;
+  m = cat_n();
+  for (i = 0; i < m; i++) {
+    c = cat_item(i);
+    if (!c || strcmp(c->imdb, imdb) || !maisMesmaObra(c, imdb, tipo)) continue;
+    if (achou < 0 || (maisEhSerie(c->tipo) && cat_n_episodios(i) > 0 && cat_n_episodios(achou) <= 0)) achou = i;
+  }
+  if (achou < 0) {
+    c = cat_item(idx);
+    printf("[detail] pedido para %s/%s: a obra nao esta no catalogo (slot %d e %s/%s)\n", imdb, tipo, idx,
+           c ? c->imdb : "-", c ? c->tipo : "-");
+    fflush(stdout);
+    return -1;
+  }
+  printf("[detail] pedido para %s/%s: a obra saiu do slot %d para %d\n", imdb, tipo, idx, achou);
+  fflush(stdout);
+  idx = achou;
+  return idx;
 }
 int detail_copia_obra(CatItem *saida) {
   if (!saida || !aberto || saindo) return 0;
@@ -10836,9 +10875,13 @@ int detail_pediu_explorar_selo(int *tipo, char *fio, size_t capFio) {
 // roteador so sabe abrir o player no ponto salvo. Consumir o pedido aqui evita
 // que ele fique pendurado.
 int detail_pediu_alvo_travado(char *imdb, size_t n, int *t, int *e, unsigned *ciclo) {
+  return detail_pediu_alvo_travado_obra(imdb, n, NULL, 0, t, e, ciclo);
+}
+int detail_pediu_alvo_travado_obra(char *imdb, size_t n, char *tipo, size_t nt, int *t, int *e, unsigned *ciclo) {
   int v = pedAlvoTem;
   pedAlvoTem = 0;
   if (!v) return 0;
+  if (tipo && nt) snprintf(tipo, nt, "%s", pedAlvoTipo);
   if (imdb && n) snprintf(imdb, n, "%s", pedAlvoImdb);
   if (t) *t = pedAlvoT;
   if (e) *e = pedAlvoE;

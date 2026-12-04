@@ -377,7 +377,7 @@ static char cenaPainelImdb[sizeof(((CatItem *)0)->imdb)];
 static void cenaPainelLimpar(void);
 // O pedido da confirmacao do hero [spec] segurado pela trava de serie
 // (app_atualizar): alvo, intencao e ciclo da pagina, ate a liberacao.
-static struct { int ativo, t, e, doInicio; unsigned ciclo; char imdb[64]; } confPend;
+static struct { int ativo, t, e, doInicio; unsigned ciclo; char imdb[64], tipo[16]; } confPend;
 // A INTENCAO "DO INICIO" DA SESSAO ABERTA (Start over): titulo (id + tipo),
 // episodio e o ciclo da pagina. A escolha manual de fonte reabre o player
 // (tocarFonteInterno -> reabrirTitulo -> player_abrir zera semRetomada); a
@@ -3485,7 +3485,11 @@ static int parteArqK = -1;
 // A IDENTIDADE (id + tipo + T/E) a que o pedido de link do TorBox esta
 // vinculado: a do titulo reaberto na escolha, ou a da sessao no Retomar da
 // parte guardada. A entrega confere a sessao aberta contra ela; outra = cai.
-static struct { int tem; CatItem c; int t, e; } parteIdent;
+// `ger` e a GERACAO DE FOLHA (folhaMarcas) em que o pedido saiu: uma folha de
+// Fontes aberta depois (mesmo da mesma obra e do mesmo T/E) invalida o pedido
+// — o link antigo nao e entregue no lugar da escolha nova. Fechar/trocar/
+// cancelar zeram o pedido inteiro (parteZerar).
+static struct { int tem; CatItem c; int t, e; unsigned ger; } parteIdent;
 // A FONTE QUE TOCA E UMA PARTE? Arquivo bem mais curto que o titulo (o aviso
 // de duracao, player_parece_parte): pergunta ao TorBox pelos outros arquivos
 // do item, uma vez por link. Com 2 partes ou mais, a sessao liga sem reabrir
@@ -3587,6 +3591,9 @@ static int shotPartePedidos;
 int app_shot_parte_pedidos(void) { return shotPartePedidos; }
 // Capturas: quantos links de arquivo chegaram ao player (parteTocar).
 int app_shot_parte_entregas(void) { return shotParteEntregas; }
+// Capturas: a fase do pedido de arquivo (PF_*; 0 = nada) e o ponto dentro do
+// arquivo com que ele abriria (partePos; -1 = do inicio).
+int app_shot_parte_fase(double *pos) { if (pos) *pos = partePos; return parteFase; }
 void app_shot_escolher_parte(int fonte, const PartesLista *l, int k);
 #endif
 static void abrirParte(int fonte, const PartesLista *l, int k, const FolhaIdent *ident) {
@@ -3665,8 +3672,10 @@ static void abrirParte(int fonte, const PartesLista *l, int k, const FolhaIdent 
              inicioSessao.tocou ? "from" : "from the start,", inicioSessao.tocou ? inicioSessao.pos : 0.0);
       fflush(stdout);
     } else if (inicioSessao.ativo) inicioSessaoSoltar("[arquivo de outra identidade ou episodio]");
-    // A IDENTIDADE A QUE O LINK FICA VINCULADO, conferida na entrega.
-    parteIdent.tem = 1; parteIdent.c = aberto; parteIdent.t = t; parteIdent.e = e; }
+    // A IDENTIDADE A QUE O LINK FICA VINCULADO, conferida na entrega, com a
+    // geracao da folha da escolha (a de agora: a marca ja foi conferida).
+    parteIdent.tem = 1; parteIdent.c = aberto; parteIdent.t = t; parteIdent.e = e;
+    parteIdent.ger = folhaMarcas; }
   if (retomarSala) juntos_retomar_player(0);
   player_definir_episodio(t, e);
   stream_definir_atual(fonte);
@@ -3749,6 +3758,7 @@ static int tocarParteGuardada(void) {
   // O link fica vinculado a sessao que pediu (id + tipo + T/E).
   if ((parteIdent.tem = player_ultimo_titulo(&parteIdent.c, NULL, NULL)))
     player_episodio_atual(&parteIdent.t, &parteIdent.e);
+  parteIdent.ger = folhaMarcas;
   parteFase = PF_RETOMAR; parteRetomada = 1; partePos = p.pos; parteDesde = SDL_GetTicks();
   partes_link_pedir(p.usenet, p.item, p.arquivo, 1);
   marco("abrir: parte guardada, sem busca");
@@ -3833,8 +3843,10 @@ static void parteTrocarPara(const PartesLista *sl, const char *alvo, int k, cons
   char u[NV_MEDIA_URL_MAX];
   PartesPonto pt = { sl->usenet, sl->item, sl->arq[k].id, pos > 1.0 ? pos : 0 };
   snprintf(u, sizeof u, "%s", url);
+  // Com o Start over ainda antes do ponto antigo, o ponto do Retomar fica.
+  int guarda = player_recomeco_ativo();
   partes_sessao_ir(k);
-  partes_ponto_guardar(alvo, sessao_usuario(), perfis_ativo(), &pt);
+  if (!guarda) partes_ponto_guardar(alvo, sessao_usuario(), perfis_ativo(), &pt);
   parteRetomada = 0; parteRenovou = 0;
   parteArqK = k; parteMp4 = nomeMp4(sl->arq[k].nome);
   parteFimPos = -1; parteForcar = 0; parteContagemFeita = 0;
@@ -4018,6 +4030,16 @@ static void vigiarPartes(void) {
     if (parteIdent.tem) {
       CatItem ab;
       int pt = 0, pe = 0, tem = player_ultimo_titulo(&ab, &pt, &pe);
+      // OUTRA FOLHA ABRIU depois do pedido (a mesma obra e o mesmo T/E nao
+      // bastam): o link e da escolha anterior e cai.
+      if (parteIdent.ger != folhaMarcas) {
+        printf("[partes] link for %s/%s T%dE%d asked under sheet %u, sheet %u opened since; dropped\n",
+               parteIdent.c.imdb, parteIdent.c.tipo, parteIdent.t, parteIdent.e, parteIdent.ger, folhaMarcas);
+        fflush(stdout);
+        partes_sessao_parar("stale file link (newer sheet)");
+        parteZerar();
+        return;
+      }
       if (!tem || !reabertoCompativel(&ab, &parteIdent.c, parteIdent.t, parteIdent.e) ||
           (parteIdent.e > 0 && (pt != parteIdent.t || pe != parteIdent.e))) {
         printf("[partes] link for %s/%s T%dE%d arrived with %s/%s T%dE%d open; dropped\n", parteIdent.c.imdb,
@@ -4080,6 +4102,7 @@ static void vigiarPartes(void) {
       player_voltar_a_esperar();
       parteFase = PF_LINK; parteDesde = SDL_GetTicks();
       partePos = pos; parteRenovou = ren;
+      parteIdent.ger = folhaMarcas;   // o link novo do MESMO arquivo, pedido agora
       partes_link_pedir(parteArqLista.usenet, parteArqLista.item, parteArqLista.arq[parteArqK].id, 0); }
     return;
   }
@@ -4093,10 +4116,14 @@ static void vigiarPartes(void) {
   alvoPlayer(alvo, sizeof alvo);
   // O ponto para o Retomar, a cada 60 s tocando, de QUALQUER arquivo aberto
   // pela lista (episodio solto tambem); a saida grava o ultimo.
+  // START OVER: o MESMO guarda do progresso geral (player_recomeco_ativo, o
+  // recomecoSegura da sessao, na posicao virtual do filme em partes). Antes do
+  // ponto antigo o ponto do arquivo nao desce — senao o Retomar abriria o
+  // arquivo no ponto baixo, por cima do progresso que o guarda protegeu.
   { PartesPonto pt;
     double pos = video_pos();
     if (video_pronto() && pos > 1 && SDL_GetTicks() - parteGuardouEm > 60000u &&
-        partes_arquivo_de(alvo, &pt)) {
+        partes_arquivo_de(alvo, &pt) && !player_recomeco_ativo()) {
       pt.pos = pos;
       partes_ponto_guardar(alvo, sessao_usuario(), perfis_ativo(), &pt);
       parteGuardouEm = SDL_GetTicks();
@@ -5374,6 +5401,16 @@ static void perfilAbrirSessao(int antes) {
   perfilSessaoAplicada = sessao;
 }
 
+// OS FILTROS DO JORNAL NO PULL DA CONTA (contalib.h): a linha de visto vai com
+// o TIPO dela (contapend_visto_oculto_tipo) — o titulo do filme e o da serie
+// de mesmo id sao julgados cada um pela entrada da sua obra.
+static void ligarFiltrosConta(void) {
+  contalib_filtros(contapend_lista_oculta, contapend_visto_oculto_tipo);
+}
+#ifdef NV_SHOT_HOOKS
+void app_shot_ligar_filtros_conta(void) { ligarFiltrosConta(); }
+#endif
+
 static void fonteEmFoco(const Stream *s) { tbabrir_procurar_cedo(s, "source focused 1 s"); }
 int app_iniciar(const char *dirArte) {
   aioui_arte(dirArte);
@@ -5438,7 +5475,7 @@ int app_iniciar(const char *dirArte) {
   // O JORNAL DA CONTA (contapend.h): todo "+"/tirar vira entrada por perfil, e
   // o pull da biblioteca e dos vistos respeita o que a pessoa mudou aqui.
   salvos_ao_definir(salvoParaConta);
-  contalib_filtros(contapend_lista_oculta, contapend_visto_oculto);
+  ligarFiltrosConta();
   // DESMARCAR GANHA (vistonao.h): o que a pessoa desmarcou nesta TV fica
   // guardado por perfil e barra o "visto" de qualquer fonte (Trakt, conta,
   // jornal) que nao seja mais novo que o gesto. Antes da primeira leitura.
@@ -7251,7 +7288,7 @@ static void rotearDetalhe(void) {
     // que volta como um pedido comum (detail_pedir_reproduzir) — sem eles a
     // liberacao retomaria do ponto salvo e recalcularia o episodio.
     int confAplicado = 0;
-    { char aImdb[64];
+    { char aImdb[64], aTipo[16] = "";
       int aT = 0, aE = 0;
       unsigned aCiclo = 0;
       const CatItem *ciA = cat_item(detail_indice());
@@ -7264,17 +7301,28 @@ static void rotearDetalhe(void) {
         confPend.ativo = 0;   // outra pagina, outro titulo ou outro pedido da pessoa
       // A espera fechou SEM liberar (Voltar): a intencao morre com ela.
       if (confPend.ativo && !lib && !travaui_aberta()) confPend.ativo = 0;
-      if (detail_pediu_alvo_travado(aImdb, sizeof aImdb, &aT, &aE, &aCiclo) && querTocar) {
-        if (!ciA || strcmp(ciA->imdb, aImdb) || !aCiclo || aCiclo != detail_ciclo()) {
-          printf("[detail] pedido da confirmacao descartado: a pagina mudou (%s)\n", aImdb);
+      if (detail_pediu_alvo_travado_obra(aImdb, sizeof aImdb, aTipo, sizeof aTipo, &aT, &aE, &aCiclo) && querTocar) {
+        // A OBRA DO PEDIDO (id + TIPO + ciclo + T/E) ATE A ACAO: republicado o
+        // catalogo entre o OK e aqui, o slot da pagina pode ter o filme
+        // homonimo. A pagina e ancorada na obra realocada; sem ela, cai.
+        if (!aCiclo || aCiclo != detail_ciclo() || detail_ancorar_obra(aImdb, aTipo) < 0) {
+          printf("[detail] pedido da confirmacao descartado: a pagina mudou ou a obra %s/%s nao esta mais aqui\n",
+                 aImdb, aTipo);
           fflush(stdout);
           querTocar = 0; doInicio = 0;
         } else {
           confAplicado = 1;
           snprintf(confPend.imdb, sizeof confPend.imdb, "%s", aImdb);
+          snprintf(confPend.tipo, sizeof confPend.tipo, "%s", aTipo);
           confPend.t = aT; confPend.e = aE; confPend.ciclo = aCiclo; confPend.doInicio = doInicio;
           if (aE > 0) { cwTocarT = aT; cwTocarE = aE; cwRewatch = -1; cenaPainelLimpar(); }
         }
+      } else if (confPend.ativo && querTocar && lib && !strcmp(lImdb, confPend.imdb) && lT == confPend.t &&
+                 lE == confPend.e && lCiclo == confPend.ciclo && detail_ancorar_obra(confPend.imdb, confPend.tipo) < 0) {
+        printf("[detail] liberacao da confirmacao descartada: a obra %s/%s nao esta mais aqui\n", confPend.imdb,
+               confPend.tipo);
+        fflush(stdout);
+        querTocar = 0; doInicio = 0; confPend.ativo = 0;
       } else if (confPend.ativo && querTocar && lib && !strcmp(lImdb, confPend.imdb) && lT == confPend.t &&
                  lE == confPend.e && lCiclo == confPend.ciclo) {
         // A liberacao DESTA espera: o pedido externo herda o alvo e a intencao.

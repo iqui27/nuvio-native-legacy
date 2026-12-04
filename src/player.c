@@ -4141,7 +4141,14 @@ static void fecharSessao(int manter, int trocaFonte) {
       const PartesLista *sl = partes_sessao_de(alvoA) ? partes_sessao_lista() : NULL;
       int k = partes_sessao_indice(), nx = sl ? partes_seguinte(sl, k) : -1;
       if (assistiu) partes_ponto_esquecer(alvoA, sessao_usuario(), perfis_ativo());
-      else if (nx >= 0 && sl && pt.arquivo == sl->arq[k].id && duracaoSeg > 1.0f &&
+      // START OVER, O MESMO CONTRATO DO PROGRESSO GERAL (recomecoSegura com a
+      // posicao do titulo: a virtual no filme em partes): antes do ponto
+      // antigo, o ponto do ARQUIVO tambem fica — senao o Retomar priorizaria o
+      // arquivo no ponto baixo. Passou do ponto, o guarda cai e a saida grava.
+      else if (recomecoSegura(posG, durG)) {
+        printf("[partes] do inicio: saiu em %.0f s, o ponto do arquivo fica\n", (double)posG);
+        fflush(stdout);
+      } else if (nx >= 0 && sl && pt.arquivo == sl->arq[k].id && duracaoSeg > 1.0f &&
                posSeg >= duracaoSeg - 3.0f) {
         // Saiu no fim de uma parte do meio: o Retomar abre a SEGUINTE do inicio.
         pt.arquivo = sl->arq[nx].id; pt.pos = 0;
