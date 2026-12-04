@@ -4290,7 +4290,7 @@ static int iniciarDts(int stream) {
     fflush(stdout);
   } else dts_playback_next_external_audio(NULL, NULL, NULL, 0);
   dtsSessao = dts_playback_start(urlAtual, cabsHttp, stream, alvo,
-                               paused, expWin, 0, (a || trocada) ? &selected : NULL, ordinal, count);
+                               paused, expWin, 0, (a || trocada) ? &selected : NULL, ordinal, count, trocada);
   if (!dtsSessao) {
     if (extAtivo) { extAtivo = 0; audioext_falhou("converter unavailable"); audioext_carregando_definir(0); }
     dtsMarcarAbertas(0);
