@@ -2497,6 +2497,387 @@ static void rodadaG(void) {
   rgEspelho();
   rgListaAnimeConservado();
 }
+// RODADA H (revisao cruzada de e34fde9c): H1 Start over AUTOMATICO pelo hero
+// com o ponto do ARQUIVO TorBox guardado em 1320 s e sem fonte aberta (o
+// roteador nao apaga o ponto; sair cedo e o Retomar reabre o mesmo arquivo;
+// passou do ponto em outra fonte, o ponto velho sai) e o mesmo contrato na
+// reassistida (checkpoint e saida); H2 o callback OBSOLETO de Arquivos (falha
+// e prazo de A depois da folha B da mesma obra/T/E) nao age, na escolha manual
+// e no Retomar do arquivo; H3 a obra da confirmacao de Start over fixada na
+// ABERTURA (o "show" homonimo republicado ANTES do quadro do KEYUP); H4 o
+// registro do FILME em disco nunca chega ao anime pela copia sem tipo; H5 Add
+// to a list pela serie de identidade canonica (a copia "tt..:2:2" do
+// Continuar assistindo nao tapa a serie, e sozinha serve com o id do titulo).
+#define ID_H4 "tt9900080"
+#define ID_H5 "tt9900081"
+void app_shot_parte_envelhecer(Uint32 ms);
+int  app_shot_aguardando_fonte(void);
+// O ponto guardado do ARQUIVO de S2:E2 (rgAlvo): a fixture que G3 nao tinha.
+static void rhSemearArquivo(const PartesLista *l, double pos) {
+  PartesPonto pt;
+  pt.usenet = l->usenet; pt.item = l->item; pt.arquivo = l->arq[1].id; pt.pos = pos;
+  partes_ponto_guardar(rgAlvo, sessao_usuario(), perfis_ativo(), &pt);
+}
+static int rhArquivoE(const PartesLista *l) {
+  PartesPonto p;
+  return rgAlvo[0] && partes_ponto_pegar(rgAlvo, sessao_usuario(), perfis_ativo(), &p) && p.item == l->item &&
+         p.arquivo == l->arq[1].id;
+}
+// Uma OUTRA fonte (o link do addon, nao o arquivo) tocando ate `pos`.
+static void rhOutraFonte(double pos) {
+  static VideoSimulacao v;
+  memset(&v, 0, sizeof v); v.pronto = 1; v.aceita = 1; v.tocando = 1; v.pos = pos; v.duracao = 2640.0;
+  video_simular(&v);
+  player_shot_tocou("https://nvteste.invalid/s2e2-1.mkv", pos, 2640.0);
+}
+static void rhFechar(void) {
+  player_encerrar(); quadros(10);
+  video_simular(NULL);
+  app_shot_vigiar_partes();   // o quadro seguinte: player fechado, o pedido de arquivo zera
+}
+static void rhStartOverArquivo(void) {
+  Stream fontes[2];
+  PartesLista l;
+  char m[360];
+  double pos;
+  int fase;
+  if (player_aberto()) { player_encerrar(); quadros(10); }
+  fontesFixture(fontes);
+  parteLista(&l);
+  catalogo(SINOPSE_CURTA); quadros(4);
+  if (!cat_id_stream(0, 2, 2, rgAlvo, sizeof rgAlvo)) rgAlvo[0] = 0;
+  CONF(rgAlvo[0] != 0, "rh arquivo: o alvo do arquivo de S2:E2");
+  partes_shot_sem_rede(1);
+  debrid_definir_chave_local("torbox", "nvteste-torbox");
+  app_shot_vigiar_partes();
+  // 1. Progresso 1320 s E o arquivo guardado em 1320 s; Start over pelo hero,
+  //    sem fonte aberta: o roteador (tocarParteGuardada) mantem o ponto.
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 1320.0, 2640.0, 1);
+  rhSemearArquivo(&l, 1320.0);
+  CONF(sessaoPelaConfirmacao(0, "rh auto") && player_sem_retomada() && player_recomeco_ativo(),
+       "rh auto: Start over automatico de S2:E2 (guarda armado)");
+  fase = app_shot_parte_fase(&pos);
+  snprintf(m, sizeof m, "rh auto: o roteador nao abre o arquivo (fase %d) e o ponto do arquivo fica em %.0f s (1320)",
+           fase, rgPontoArquivo());
+  CONF(player_aberto() && fase != 2 && rhArquivoE(&l) && rgPontoArquivo() == 1320.0, m);
+  // A escolha normal toca OUTRA fonte; checkpoint e saida cedo (600 s).
+  rhOutraFonte(600.0);
+  player_shot_checkpoint();
+  snprintf(m, sizeof m, "rh auto: checkpoint aos 600 s em outra fonte: progresso %.0f (1320), arquivo %.0f (1320)",
+           pontoS2E2(), rgPontoArquivo());
+  CONF(pontoS2E2() == 1320.0 && rgPontoArquivo() == 1320.0, m);
+  rhFechar();
+  snprintf(m, sizeof m, "rh auto: saiu cedo (600 s): progresso %.0f (1320), arquivo %.0f (1320)", pontoS2E2(),
+           rgPontoArquivo());
+  CONF(pontoS2E2() == 1320.0 && rhArquivoE(&l) && rgPontoArquivo() == 1320.0, m);
+  // O RETOMAR reabre o MESMO arquivo no ponto de antes.
+  CONF(sessaoPelaConfirmacao(1, "rh auto retomar") && !player_sem_retomada(), "rh auto retomar: Resume abre");
+  fase = app_shot_parte_fase(&pos);
+  snprintf(m, sizeof m, "rh auto retomar: o Retomar reabre o arquivo guardado (fase %d) em %.0f s (1320)", fase, pos);
+  CONF(fase == 2 && pos == 1320.0 && rhArquivoE(&l), m);
+  rhFechar();
+  // 2. CONTINUIDADE pela SAIDA: Start over automatico, outra fonte ate 1600 s
+  //    (passou do ponto antigo) e sai: o progresso vale 1600 e o ponto velho
+  //    do arquivo sai — o Retomar nao volta para 1320 no arquivo.
+  CONF(sessaoPelaConfirmacao(0, "rh auto passou") && player_sem_retomada() && rgPontoArquivo() == 1320.0,
+       "rh auto passou: Start over automatico de novo (arquivo ainda em 1320)");
+  rhOutraFonte(1600.0);
+  rhFechar();
+  snprintf(m, sizeof m, "rh auto passou: saiu aos 1600 s em outra fonte: progresso %.0f, ponto do arquivo %.0f (sai)",
+           pontoS2E2(), rgPontoArquivo());
+  CONF(pontoS2E2() >= 1599.0 && pontoS2E2() <= 1601.0 && rgPontoArquivo() < 0.0, m);
+  CONF(sessaoPelaConfirmacao(1, "rh auto passou retomar"), "rh auto passou retomar: Resume abre");
+  fase = app_shot_parte_fase(&pos);
+  snprintf(m, sizeof m, "rh auto passou retomar: sem arquivo velho (fase %d em %.0f s); retomada %d%% (60)", fase, pos,
+           player_shot_retomada_pct());
+  CONF(fase != 2 && player_shot_retomada_pct() >= 60 && player_shot_retomada_pct() <= 61, m);
+  rhFechar();
+  // 3. CONTINUIDADE pelo CHECKPOINT: o mesmo, o checkpoint aos 1600 s ja solta
+  //    o ponto velho (a sessao que cair depois nao deixa o arquivo em 1320).
+  prog_gravar_local(ID_COM_LOGO, 2, 2, 1320.0, 2640.0, 1);
+  rhSemearArquivo(&l, 1320.0);
+  CONF(sessaoPelaConfirmacao(0, "rh auto checkpoint") && player_sem_retomada() && rgPontoArquivo() == 1320.0,
+       "rh auto checkpoint: Start over automatico (arquivo em 1320)");
+  rhOutraFonte(1600.0);
+  player_shot_checkpoint();
+  snprintf(m, sizeof m, "rh auto checkpoint: checkpoint aos 1600 s: progresso %.0f, ponto do arquivo %.0f (sai)",
+           pontoS2E2(), rgPontoArquivo());
+  CONF(pontoS2E2() >= 1599.0 && pontoS2E2() <= 1601.0 && rgPontoArquivo() < 0.0, m);
+  rhFechar();
+  // 4. REASSISTIDA: o guarda e o parcial dela (50%). Start over, o ARQUIVO
+  //    escolhido a mao: checkpoint e saida aos 600 s (22%) nao descem o ponto
+  //    do arquivo; passou (1600 s, 60%), o ponto real vale.
+  { char chave[48];
+    prog_chave(chave, sizeof chave, ID_COM_LOGO, 2, 2);
+    prog_remover(chave); }
+  rewatch_iniciar(ID_COM_LOGO, RW_ORIGEM_TITULO);
+  rewatch_parcial(ID_COM_LOGO, 2, 2, 50);
+  rhSemearArquivo(&l, 1320.0);
+  CONF(sessaoPela(0, 1, "rh rewatch") && player_reassistindo() && player_sem_retomada() && player_recomeco_ativo(),
+       "rh rewatch: Start over na reassistida (guarda do parcial 50%)");
+  stream_definir_atual(0);
+  app_shot_escolher_parte(0, &l, 1);
+  quadros(2);
+  partes_shot_link("https://nvteste.invalid/s2e2-arquivo.mkv");
+  app_shot_vigiar_partes();
+  CONF(player_aberto() && player_reassistindo() && player_recomeco_ativo(),
+       "rh rewatch: o arquivo de S2:E2 abre com o guarda do parcial");
+  rgTocarArquivo("https://nvteste.invalid/s2e2-arquivo.mkv", 600.0);
+  snprintf(m, sizeof m, "rh rewatch: checkpoint do arquivo aos 600 s (22%%): ponto do arquivo %.0f (1320)",
+           rgPontoArquivo());
+  CONF(rgPontoArquivo() == 1320.0, m);
+  rhFechar();
+  snprintf(m, sizeof m, "rh rewatch: saida aos 600 s (22%%): ponto do arquivo %.0f (1320), parcial %d%% (50)",
+           rgPontoArquivo(), parcialRewatch());
+  CONF(rgPontoArquivo() == 1320.0 && parcialRewatch() == 50, m);
+  CONF(sessaoPela(0, 1, "rh rewatch passou") && player_recomeco_ativo(), "rh rewatch passou: Start over de novo");
+  stream_definir_atual(0);
+  app_shot_escolher_parte(0, &l, 1);
+  quadros(2);
+  partes_shot_link("https://nvteste.invalid/s2e2-arquivo.mkv");
+  app_shot_vigiar_partes();
+  rgTocarArquivo("https://nvteste.invalid/s2e2-arquivo.mkv", 1600.0);
+  snprintf(m, sizeof m, "rh rewatch passou: checkpoint aos 1600 s (60%%): ponto do arquivo %.0f", rgPontoArquivo());
+  CONF(rgPontoArquivo() >= 1599.0 && rgPontoArquivo() <= 1601.0, m);
+  rhFechar();
+  snprintf(m, sizeof m, "rh rewatch passou: saida aos 1600 s: ponto do arquivo %.0f, parcial %d%% (60)",
+           rgPontoArquivo(), parcialRewatch());
+  CONF(rgPontoArquivo() >= 1599.0 && rgPontoArquivo() <= 1601.0 && parcialRewatch() == 60, m);
+  rewatch_encerrar(ID_COM_LOGO);
+  partes_ponto_esquecer(rgAlvo, sessao_usuario(), perfis_ativo());
+  debrid_definir_chave_local("torbox", "");
+  partes_shot_sem_rede(0);
+  partes_lista_limpar(&l);
+  stream_definir_lista(NULL, 0);
+  catalogo(SINOPSE_CURTA); quadros(4);
+}
+// H2. O CALLBACK ATRASADO DE A (falha ou prazo) depois da folha B da MESMA
+// obra e do MESMO T/E: nenhum efeito (erro, foco, ponto, recuo).
+// `retorno` 0 = escolha manual em "Arquivos desta fonte" (S2:E3); 1 = o
+// Retomar do arquivo guardado de S2:E2. `prazo` 1 = os 30 s vencem; 0 = falha.
+static void rhCallbackObsoleto(int retorno, int prazo, int comFolhaB) {
+  Stream fontes[2];
+  PartesLista l;
+  char m[400], o[64];
+  int fase, ag;
+  double pos;
+  snprintf(o, sizeof o, "rh obsoleto %s %s%s", retorno ? "retorno" : "manual", prazo ? "prazo" : "falha",
+           comFolhaB ? "" : " (controle sem folha B)");
+  if (player_aberto()) { player_encerrar(); quadros(10); }
+  fontesFixture(fontes);
+  parteLista(&l);
+  catalogo(SINOPSE_CURTA); quadros(4);
+  if (!cat_id_stream(0, 2, 2, rgAlvo, sizeof rgAlvo)) rgAlvo[0] = 0;
+  partes_shot_sem_rede(1);
+  debrid_definir_chave_local("torbox", "nvteste-torbox");
+  app_shot_vigiar_partes();
+  if (retorno) {
+    prog_gravar_local(ID_COM_LOGO, 2, 2, 1320.0, 2640.0, 1);
+    rhSemearArquivo(&l, 1320.0);
+    sessaoPelaConfirmacao(1, o);
+    fase = app_shot_parte_fase(&pos);
+    snprintf(m, sizeof m, "%s: o Retomar pede o arquivo guardado (fase %d em %.0f s)", o, fase, pos);
+    CONF(player_aberto() && fase == 2 && pos == 1320.0, m);
+  } else {
+    abrir(0);
+    app_shot_abrir_folha();                                    // folha A
+    CONF(stream_shot_partes_escolher(0, &l, 2), "rh obsoleto: S2:E3 escolhido na folha A");
+    app_shot_consumir_parte(); quadros(2);
+    fase = app_shot_parte_fase(NULL);
+    snprintf(m, sizeof m, "%s: a escolha da folha A pede o link (fase %d)", o, fase);
+    CONF(player_aberto() && fase == 1, m);
+  }
+  ag = app_shot_aguardando_fonte();
+  if (comFolhaB) app_shot_abrir_folha();                     // folha B: a mesma obra, o mesmo T/E
+  if (prazo) app_shot_parte_envelhecer(31000u);
+  else partes_shot_link("");                                 // A falha agora
+  app_shot_vigiar_partes();
+  quadros(2);
+  if (comFolhaB) {
+    snprintf(m, sizeof m, "%s: depois da folha B: erro %d, folha B aberta %d, fase %d, esperando fonte %d->%d, "
+             "ponto do arquivo %.0f", o, player_fonte_falhou(), stream_folha_aberta(), app_shot_parte_fase(NULL), ag,
+             app_shot_aguardando_fonte(), rgPontoArquivo());
+    CONF(player_aberto() && !player_fonte_falhou() && stream_folha_aberta() && app_shot_parte_fase(NULL) == 0 &&
+         app_shot_aguardando_fonte() == ag && (!retorno || rgPontoArquivo() == 1320.0), m);
+    // A folha B segue valendo: a escolha nela e o link dela entram.
+    { int ent = app_shot_parte_entregas();
+      CONF(stream_shot_partes_escolher(0, &l, retorno ? 1 : 2), "rh obsoleto: escolha na folha B");
+      app_shot_consumir_parte(); quadros(2);
+      partes_shot_link("https://nvteste.invalid/s2e3-B.mkv");
+      app_shot_vigiar_partes();
+      snprintf(m, sizeof m, "%s: o link da escolha da folha B e entregue (%d)", o, app_shot_parte_entregas() - ent);
+      CONF(app_shot_parte_entregas() == ent + 1, m); }
+  } else if (retorno) {
+    snprintf(m, sizeof m, "%s: sem folha B o Retomar recua para a escolha normal (esperando %d, ponto %.0f)", o,
+             app_shot_aguardando_fonte(), rgPontoArquivo());
+    CONF(player_aberto() && app_shot_aguardando_fonte() == 1 && rgPontoArquivo() < 0.0, m);
+  } else {
+    snprintf(m, sizeof m, "%s: sem folha B a escolha que nao abriu mostra o erro (%d)", o, player_fonte_falhou());
+    CONF(player_aberto() && player_fonte_falhou(), m);
+  }
+  folhaFechar();
+  player_encerrar(); quadros(10);
+  app_shot_vigiar_partes();
+  partes_ponto_esquecer(rgAlvo, sessao_usuario(), perfis_ativo());
+  debrid_definir_chave_local("torbox", "");
+  partes_shot_sem_rede(0);
+  partes_lista_limpar(&l);
+  stream_definir_lista(NULL, 0);
+  catalogo(SINOPSE_CURTA); quadros(4);
+}
+static void rhObsoletos(void) {
+  rhCallbackObsoleto(0, 0, 1);
+  rhCallbackObsoleto(0, 1, 1);
+  rhCallbackObsoleto(1, 0, 1);
+  rhCallbackObsoleto(1, 1, 1);
+  rhCallbackObsoleto(0, 0, 0);
+  rhCallbackObsoleto(1, 0, 0);
+}
+// H3. A obra da confirmacao fixada NA ABERTURA dela. Pagina do FILME (50%);
+// OK em Start over; ENTRE o KEYUP e o quadro (detail_atualizar) o catalogo
+// republica: o "show" de mesmo IMDb no slot do filme e o filme realocado.
+static void rhShowNoSlotDoFilme(void) {
+  item(&itens[0], ID_COM_LOGO, 1, SINOPSE_CURTA);                // o show homonimo no slot do filme
+  snprintf(itens[0].tipo, sizeof itens[0].tipo, "show");
+  itens[0].temporada = itens[0].episodio = 0;
+  item(&itens[1], ID_COM_LOGO, 1, SINOPSE_CURTA);                // o filme, agora no slot 1
+  snprintf(itens[1].tipo, sizeof itens[1].tipo, "movie");
+  itens[1].temporada = itens[1].episodio = 0;
+  item(&itens[2], ID_LISTA, 0, SINOPSE_CURTA);
+  cat_definir_tudo(itens, 3, NULL, 0);
+}
+static void rhSoShow(void) {
+  item(&itens[0], ID_COM_LOGO, 1, SINOPSE_CURTA);
+  snprintf(itens[0].tipo, sizeof itens[0].tipo, "show");
+  itens[0].temporada = itens[0].episodio = 0;
+  item(&itens[1], ID_SEM_LOGO, 0, SINOPSE_CURTA);
+  item(&itens[2], ID_LISTA, 0, SINOPSE_CURTA);
+  cat_definir_tudo(itens, 3, NULL, 0);
+}
+static int rhConfirmarAntesDoQuadro(void (*republicar)(void), const char *o) {
+  char m[200];
+  if (player_aberto()) { player_encerrar(); quadros(10); }
+  catalogo(SINOPSE_CURTA);
+  snprintf(itens[0].tipo, sizeof itens[0].tipo, "movie");
+  itens[0].temporada = itens[0].episodio = 0;
+  cat_definir_tudo(itens, 3, NULL, 0);
+  quadros(4);
+  abrir(0);
+  snprintf(m, sizeof m, "%s: More > Play from the beginning", o);
+  CONF(irPara("More options") && (tecla(SDLK_RETURN), quadros(40), maisAte(DMAIS_INICIO)), m);
+  tecla(SDLK_RETURN); quadros(6);
+  snprintf(m, sizeof m, "%s: a confirmacao abriu (foco em Start over)", o);
+  CONF(rewatchui_confirmar_aberta() && rewatchui_confirmar_foco() == RWC_BOTAO_RECOMECAR, m);
+  evento(SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN);
+  quadros(1);
+  evento(SDL_KEYUP, SDLK_RETURN, SDL_SCANCODE_RETURN);   // o pedido fica para o quadro
+  republicar();                                          // ANTES de detail_atualizar
+  quadros(1);
+  app_shot_rotear_detalhe();
+  return player_aberto();
+}
+static void rhStartOverAntesDoQuadro(void) {
+  CatItem ab;
+  char m[320];
+  int t = -1, e = -1, tem;
+  rhConfirmarAntesDoQuadro(rhShowNoSlotDoFilme, "rh start over antes");
+  tem = player_ultimo_titulo(&ab, &t, &e);
+  snprintf(m, sizeof m, "rh start over antes: show no slot do filme antes do quadro: abriu %s/%s no slot %d T%dE%d, "
+           "do inicio %d", tem ? ab.imdb : "-", tem ? ab.tipo : "-", player_indice(), t, e, player_sem_retomada());
+  CONF(player_aberto() && tem && !strcmp(ab.imdb, ID_COM_LOGO) && !strcmp(ab.tipo, "movie") &&
+       player_indice() == 1 && t <= 0 && e <= 0 && player_sem_retomada(), m);
+  if (player_aberto()) { player_encerrar(); quadros(10); }
+  rhConfirmarAntesDoQuadro(rhSoShow, "rh start over antes sem filme");
+  tem = player_ultimo_titulo(&ab, &t, &e);
+  snprintf(m, sizeof m, "rh start over antes sem filme: so o show homonimo: player %d (%s/%s)", player_aberto(),
+           tem ? ab.imdb : "-", tem ? ab.tipo : "-");
+  CONF(!player_aberto(), m);
+  if (player_aberto()) { player_encerrar(); quadros(10); }
+  catalogo(SINOPSE_CURTA); quadros(4);
+  abrir(0);
+}
+// H4. O registro do FILME em disco (50%) com o mesmo IMDb em "movie" (dois
+// cards), "" e "anime": os cards do filme e o sem tipo recebem; o anime nao,
+// nem pela ponte do card sem tipo, nem na reaplicacao.
+static void rhEspelhoSemTipo(void) {
+  CatItem v[4];
+  char m[360];
+  int nf = 0, nv = 0, na = 0, pf, pv, pa;
+  if (player_aberto()) { player_encerrar(); quadros(10); }
+  for (int i = 0; i < 4; i++) {
+    item(&v[i], ID_H4, 0, SINOPSE_CURTA);
+    v[i].progresso = 0; v[i].restanteMin = 0; v[i].temporada = v[i].episodio = 0;
+  }
+  snprintf(v[0].tipo, sizeof v[0].tipo, "movie");
+  v[1].tipo[0] = 0;                                  // o card sem tipo (a copia legada, #208)
+  snprintf(v[2].tipo, sizeof v[2].tipo, "anime");
+  snprintf(v[3].tipo, sizeof v[3].tipo, "movie");   // o duplicado do filme
+  prog_gravar_local(ID_H4, 0, 0, 1320.0, 2640.0, 1);
+  cat_definir_tudo(v, 4, NULL, 0);
+  pf = rgProg(ID_H4, "movie", &nf); pv = rgProg(ID_H4, "", &nv); pa = rgProg(ID_H4, "anime", &na);
+  snprintf(m, sizeof m, "rh espelho: disco do filme 50%%: filme %d%% (%d cards), sem tipo %d%% (%d), anime %d%% (%d)",
+           pf, nf, pv, nv, pa, na);
+  CONF(nf == 2 && pf == 50 && nv == 1 && pv == 50 && na == 1 && pa == 0, m);
+  // REAPLICACAO: o catalogo republicado com o estado de agora (o card sem
+  // tipo ja com 50%): o anime segue fora.
+  { CatItem w[4];
+    int k = 0;
+    for (int i = 0; i < cat_n() && k < 4; i++) { const CatItem *c = cat_item(i); if (c && !strcmp(c->imdb, ID_H4)) w[k++] = *c; }
+    cat_definir_tudo(w, k, NULL, 0); }
+  pf = rgProg(ID_H4, "movie", &nf); pv = rgProg(ID_H4, "", &nv); pa = rgProg(ID_H4, "anime", &na);
+  snprintf(m, sizeof m, "rh espelho reaplicado: filme %d%% (%d), sem tipo %d%% (%d), anime %d%% (%d)", pf, nf, pv, nv,
+           pa, na);
+  CONF(nf == 2 && pf == 50 && nv == 1 && pv == 50 && na == 1 && pa == 0, m);
+  // A SAIDA REAL do filme (o Continuar assistindo republica e reaplica o disco).
+  cat_definir_tudo(v, 4, NULL, 0);
+  player_abrir(0, NULL);
+  sairEm(1500.0);
+  pf = rgProg(ID_H4, "movie", &nf); pv = rgProg(ID_H4, "", &nv); pa = rgProg(ID_H4, "anime", &na);
+  snprintf(m, sizeof m, "rh espelho saida: filme 56%%: filme %d%% (%d), sem tipo %d%% (%d), anime %d%% (%d)", pf, nf,
+           pv, nv, pa, na);
+  CONF(nf >= 2 && pf == 56 && na >= 1 && pa == 0, m);
+  catalogo(SINOPSE_CURTA); quadros(4);
+}
+// H5. ADD TO A LIST: pagina anime no slot 0; a copia do Continuar assistindo
+// "tt..:2:2" (series, com poster) e a serie canonica (sem poster) noutro slot.
+static void rhListaCanonica(int caso) {
+  CatItem v[4];
+  const CatItem *c;
+  char m[320], o[64];
+  int k = 0;
+  snprintf(o, sizeof o, "rh lista %s", caso == 0 ? "canonica" : caso == 1 ? "sem canonica" : "duplicadas");
+  if (player_aberto()) { player_encerrar(); quadros(10); }
+  item(&v[k], ID_H5, 0, SINOPSE_CURTA); snprintf(v[k].tipo, sizeof v[k].tipo, "anime"); k++;
+  item(&v[k], ID_H5 ":2:2", 0, SINOPSE_CURTA); k++;                 // o CW, com o episodio no id e poster
+  if (caso != 1) { item(&v[k], ID_H5, 0, SINOPSE_CURTA); v[k].poster[0] = 0; k++; }   // a canonica, sem poster
+  if (caso == 2) { item(&v[k], ID_H5, 0, SINOPSE_CURTA); k++; }    // a canonica duplicada (com poster)
+  cat_definir_tudo(v, k, NULL, 0);
+  quadros(4);
+  abrir(0);
+  snprintf(m, sizeof m, "%s: foco no More (pagina anime)", o);
+  CONF(irPara("More options"), m);
+  tecla(SDLK_RETURN); quadros(40);
+  maisPronto();
+  snprintf(m, sizeof m, "%s: a linha Add to a list aparece", o);
+  CONF(maisTem(DMAIS_LISTA), m);
+  if (maisAte(DMAIS_LISTA)) { tecla(SDLK_RETURN); quadros(10); }
+  c = ctx_titulo();
+  snprintf(m, sizeof m, "%s: a linha age sobre %s/%s (o id do titulo, serie)", o, c ? c->imdb : "-", c ? c->tipo : "-");
+  CONF(ctx_aberto() && c && !strcmp(c->imdb, ID_H5) && !strcmp(c->tipo, "series"), m);
+  for (int i = 0; i < 4 && ctx_aberto(); i++) { tecla(SDLK_ESCAPE); quadros(10); }
+  maisFechar();
+  catalogoOrdem(SINOPSE_CURTA, 0); quadros(4);
+  abrir(0);
+}
+static void rodadaH(void) {
+  rhStartOverArquivo();
+  rhObsoletos();
+  rhStartOverAntesDoQuadro();
+  rhEspelhoSemTipo();
+  rhListaCanonica(0);
+  rhListaCanonica(1);
+  rhListaCanonica(2);
+}
 static void revisaoC4(void) {
   okCanceladoCamadas();
   alvoDoGesto();
@@ -2510,6 +2891,7 @@ static void revisaoC4(void) {
   rodadaE();
   rodadaF();
   rodadaG();
+  rodadaH();
 }
 
 static void trailerCheio(void) {
