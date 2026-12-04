@@ -163,7 +163,8 @@ static int quer(const char *spec){const char *s=getenv("NUVIO_SHOT_SO");return !
 int main(int argc,char **argv){
   const char *dir=argc>1?argv[1]:"/tmp/fluxo05-lote1";
   mkdir(dir,0755);
-  { struct tm t={0};t.tm_year=2026-1900;t.tm_mon=11;t.tm_mday=2;t.tm_hour=21;t.tm_min=33;setenv("TZ","UTC",1);tzset();shot_agora=timegm(&t); }
+  /* 21:33 UTC de hoje: o EPG poda pelo relogio real, entao a data acompanha o dia. */
+  { time_t r=time(NULL);struct tm t;setenv("TZ","UTC",1);tzset();gmtime_r(&r,&t);t.tm_hour=21;t.tm_min=33;t.tm_sec=0;shot_agora=timegm(&t); }
   fundo=getenv("NUVIO_SHOT_FUNDO");if(fundo&&!*fundo)fundo=NULL;
   assert(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)==0);IMG_Init(IMG_INIT_PNG|IMG_INIT_JPG);
 #ifdef __linux__
@@ -201,7 +202,7 @@ int main(int argc,char **argv){
   if(quer("q6vwLw")){base("grade");abre("busca-tv",5150);snprintf(query,sizeof query,"sport");gd_achou_q[0]=1;captura(w,dir,"q6vwLw");}
   if(quer("JCjLM")){
     ltvF[0].deCache=1;ltvF[0].saude=LTV_SAUDE_FORA;
-    { struct tm t={0};t.tm_year=2026-1900;t.tm_mon=11;t.tm_mday=2;t.tm_hour=20;t.tm_min=10;ltvF[0].atualizada=(long long)timegm(&t); }
+    ltvF[0].atualizada=(long long)(shot_agora-83*60);   /* grade salva as 20:10 */
     base("grade");gv_zone=7;focus=1710;captura(w,dir,"JCjLM");
     ltvF[0].deCache=0;ltvF[0].saude=LTV_SAUDE_OK;ltvF[0].atualizada=(long long)(shot_agora-240);
   }
