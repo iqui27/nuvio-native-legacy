@@ -71,6 +71,7 @@ struct DtsPlayback {
   int audio_stream, major, native_audio_error, load_complete, suppress_events, clock_seen;
   DtsTrack selected;
   int source_ordinal, source_count, selected_known, source_ordinal_confirmed;
+  int selected_subtype_exact;
   /* External audio (test): the session plays the audio of another file.
    * Fixed at start; a new offset waits for the seek that applies it. */
   int external, ext_offset_ms, ext_offset_dirty;
@@ -257,7 +258,7 @@ static int titleSaysDtsX(const char *title) {
   return titleHasWord(title, "dtsx") || titleHasAdjacentWords(title, "dts", "x");
 }
 static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t,
-                                int ordinalConfirmed) {
+                                int ordinalConfirmed, int subtypeExact) {
   if (!selected->codec[0]) return 1;
   const char *sf = audioinfo_codec(selected->codec);
   const char *cf = audioinfo_codec(t->codec);
@@ -268,12 +269,13 @@ static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t,
   if (!strcasecmp(selected->codec, "A_DTS")) return 0;   /* plain DTS exact, not a DTS-HD row */
   if (strcmp(sf, "DTS") && !strcmp(cf, "DTS")) {
     const char *tf = audioinfo_codec(t->title);
-    if (titleSaysDtsX(t->title)) return !strcmp(sf, "DTS-HD MA");
+    if (titleSaysDtsX(t->title)) return !strcmp(sf, "DTS-HD MA") || (!strcmp(sf, "DTS-HD") && !subtypeExact);
     if (!strncmp(tf, "DTS", 3) && strcmp(tf, "DTS")) {
       if (!strcmp(tf, sf)) return 1;
-      /* DTS-HD MA is precise enough to contradict plain DTS-HD; the reverse is
-       * under-specified ("DTS-HD 5.1" often omits MA), so it must not veto. */
-      if (!strcmp(tf, "DTS-HD MA") && !strcmp(sf, "DTS-HD")) return 0;
+      /* DTS-HD MA contradicts non-MA DTS-HD only when that non-MA subtype is
+       * exact scanned/CodecID evidence. A TV's plain "dts-hd" is the umbrella
+       * label and also covers Master Audio. */
+      if (!strcmp(tf, "DTS-HD MA") && !strcmp(sf, "DTS-HD")) return !subtypeExact;
       if (titleSaysDtsHra(t->title)) return !strcmp(sf, "DTS-HD");
     } else if (titleSaysDtsCore(t->title) &&
                !(ordinalConfirmed && (!strcmp(sf, "DTS-HD MA") || !strcmp(sf, "DTS-HD")))) return 0;
@@ -292,7 +294,7 @@ static int selectedHasIdentity(const DtsTrack *selected) {
 }
 static int trackMatches(DtsPlayback *p, const DtsTrack *t, int ordinalConfirmed) {
   return t->kind == DTS_AUDIO && codecFeeds(p, t->codec) &&
-      selectedCodecMatches(&p->selected, t, ordinalConfirmed) &&
+      selectedCodecMatches(&p->selected, t, ordinalConfirmed, p->selected_subtype_exact) &&
       (!p->selected.language[0] || ling_casa(t->language, p->selected.language)) &&
       (!p->selected.channels || t->channels == p->selected.channels);
 }
@@ -1309,7 +1311,8 @@ void dts_playback_next_seamless(int enabled) { seamlessNext = !!enabled; }
 DtsPlayback *dts_playback_start(const char *url, const char *headers,
                                int audio_stream, double position,
                                int paused, const char *window, int major,
-                               const DtsTrack *selected, int ordinal, int count, int ordinal_confirmed) {
+                               const DtsTrack *selected, int ordinal, int count, int ordinal_confirmed,
+                               int subtype_exact) {
   DtsPlayback *p;
   if (!url || !*url || strlen(url) >= NV_MEDIA_URL_MAX || (headers && strlen(headers) >= 2048) ||
       (window && strlen(window) >= 64) || !isfinite(position) || position >= 9e9 || !dts_engine_available()) return NULL;
@@ -1362,6 +1365,7 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   if (selected) { p->selected = *selected; p->selected_known = 1; }
   p->source_ordinal = ordinal; p->source_count = count;
   p->source_ordinal_confirmed = !!ordinal_confirmed;
+  p->selected_subtype_exact = !!subtype_exact;
   p->pause = !!paused; p->pause_dirty = 1;
   if (pthread_create(&p->thread, NULL, run, p)) {
     dts_engine_destroy(p->engine);
