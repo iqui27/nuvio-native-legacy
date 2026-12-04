@@ -293,10 +293,14 @@ static int cfIndice(const char *pastaId) {
                     + sizeof CF_DESTINO_KIT - 1 + sizeof cfFixas[0].destinoKit + sizeof cfFixas[0].tituloKit) \
                     + sizeof CF_CABECALHO + 1)
 
+static int cfCabecalhoTabuladoSeguro(void);
+
 static void cfSerializar(char *buf, size_t tam) {
   buf[0] = 0;
   if (!cfN) return;
-  size_t uso = (size_t)snprintf(buf, tam, "\t" CF_CABECALHO "\n");
+  const char *cabecalho = cfCabecalhoTabuladoSeguro() ?
+      "\t" CF_CABECALHO "\n" : CF_CABECALHO "\n";
+  size_t uso = (size_t)snprintf(buf, tam, "%s", cabecalho);
   for (int i = 0; i < cfN; i++) {
     if (cfFixas[i].legado && cfFixas[i].destinoKit[0])
       uso += (size_t)snprintf(buf + uso, tam - uso, CF_DESTINO_KIT "%s%s%s\n",
@@ -505,6 +509,20 @@ enum { CF_KIT_CONSULTAR = -2 };
 
 static int cfContaPronta(int p) {
   return !col_conta_pronta_trancado || col_conta_pronta_trancado(p);
+}
+
+static int cfCabecalhoTabuladoSeguro(void) {
+  if (!cfN || !col_conta_pronta_trancado || !cfContaPronta(cfPerfil)) return 0;
+  for (int i = 0; i < cfN; i++) {
+    const CfFixa *fixa = &cfFixas[i];
+    if (fixa->legado || fixa->destinoKit[0] || !idSinteticoKit(fixa->id)) return 0;
+    const ColFolder *conta, *kit;
+    cfProcurarOrigens(cfPerfil, fixa->id, &conta, &kit);
+    if (!kit || (fixa->titulo[0] && strcmp(fixa->titulo, kit->title))) return 0;
+    if (conta && (!fixa->titulo[0] || strcmp(fixa->titulo, kit->title) ||
+                  !strcmp(fixa->titulo, conta->title))) return 0;
+  }
+  return 1;
 }
 
 static int cfPinContaNormalizado(const CfFixa *fixa, int p, char *dst, size_t tam) {
