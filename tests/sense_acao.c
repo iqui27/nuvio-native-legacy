@@ -300,11 +300,103 @@ static void esperarPronto(SenseResposta *out) {
   assert(0 && "timeout esperando senseacao_estado");
 }
 
+static int utf8_valido(const char *texto) {
+  const unsigned char *p = (const unsigned char *)texto;
+  if (!p) return 0;
+  while (*p) {
+    if (*p < 0x80) { p++; continue; }
+    if (*p >= 0xC2 && *p <= 0xDF) {
+      if (!p[1] || (p[1] & 0xC0) != 0x80) return 0;
+      p += 2;
+      continue;
+    }
+    if (*p >= 0xE0 && *p <= 0xEF) {
+      if (!p[1] || (p[1] & 0xC0) != 0x80 || !p[2] || (p[2] & 0xC0) != 0x80) return 0;
+      if ((*p == 0xE0 && p[1] < 0xA0) || (*p == 0xED && p[1] >= 0xA0)) return 0;
+      p += 3;
+      continue;
+    }
+    if (*p >= 0xF0 && *p <= 0xF4) {
+      if (!p[1] || (p[1] & 0xC0) != 0x80 || !p[2] || (p[2] & 0xC0) != 0x80 ||
+          !p[3] || (p[3] & 0xC0) != 0x80) return 0;
+      if ((*p == 0xF0 && p[1] < 0x90) || (*p == 0xF4 && p[1] >= 0x90)) return 0;
+      p += 4;
+      continue;
+    }
+    return 0;
+  }
+  return 1;
+}
+
+static void preencher_utf8_no_limite(char *dst, size_t cap, size_t limite,
+                                     const char *prefixo) {
+  size_t n = strlen(prefixo);
+  assert(cap > limite + 3 && n <= limite);
+  memcpy(dst, prefixo, n);
+  while (n + 2 <= limite) {
+    dst[n++] = (char)0xC3;
+    dst[n++] = (char)0xA9;
+  }
+  while (n < limite) dst[n++] = 'x';
+  dst[n++] = (char)0xE7;
+  dst[n++] = (char)0x95;
+  dst[n++] = (char)0x8C;
+  dst[n] = 0;
+  assert(utf8_valido(dst));
+}
+
+static void testar_montagens_utf8(void) {
+  char tituloDuna[160], tituloMatrix[160], nomeLongo[128];
+  preencher_utf8_no_limite(tituloDuna, sizeof tituloDuna, 119, "Duna ");
+  preencher_utf8_no_limite(tituloMatrix, sizeof tituloMatrix, 119, "Matrix");
+  preencher_utf8_no_limite(nomeLongo, sizeof nomeLongo, 89, "");
+
+  for (int idioma = 0; idioma < IDIOMA_N; idioma++) {
+    SenseResposta comparar = {0};
+    mockIdioma = idioma;
+    popularCatalogo();
+    snprintf(mockCat[0].titulo, sizeof mockCat[0].titulo, "%s", tituloDuna);
+    snprintf(mockCat[3].titulo, sizeof mockCat[3].titulo, "%s", tituloMatrix);
+    senseacao_resolver_local("Comparar Duna e Matrix", &comparar);
+    assert(!strcmp(comparar.intencao, "comparar") && comparar.nBlocos == 1);
+    assert(utf8_valido(comparar.blocos[0].corpo));
+
+    SenseResposta lembrete = {0};
+    lembrete.nBlocos = 1;
+    lembrete.blocos[0].tipo = SENSE_B_ACAO;
+    lembrete.blocos[0].acaoTipo = SENSE_AC_CRIAR_LEMBRETE;
+    snprintf(lembrete.blocos[0].acaoAlvo, sizeof lembrete.blocos[0].acaoAlvo, "%s", nomeLongo);
+    snprintf(lembrete.blocos[0].acaoChave, sizeof lembrete.blocos[0].acaoChave, "1700000000");
+    snprintf(lembrete.blocos[0].acaoValor, sizeof lembrete.blocos[0].acaoValor, "21:00");
+    assert(senseacao_executar_acao(&lembrete));
+    assert(utf8_valido(lembrete.blocos[0].acaoResumo));
+    assert(utf8_valido(lembrete.undoResumo) && utf8_valido(mockAvisoCurto));
+    assert(senseacao_desfazer() == 1);
+
+    SenseResposta fileira = {0};
+    fileira.nBlocos = 1;
+    fileira.blocos[0].tipo = SENSE_B_ACAO;
+    fileira.blocos[0].acaoTipo = SENSE_AC_CRIAR_FILEIRA;
+    snprintf(fileira.blocos[0].acaoAlvo, sizeof fileira.blocos[0].acaoAlvo, "%s", nomeLongo);
+    fileira.blocos[0].nTitulos = 1;
+    snprintf(fileira.blocos[0].titulos[0].imdb, sizeof fileira.blocos[0].titulos[0].imdb, "tt1160419");
+    snprintf(fileira.blocos[0].titulos[0].tipo, sizeof fileira.blocos[0].titulos[0].tipo, "movie");
+    snprintf(fileira.blocos[0].titulos[0].titulo, sizeof fileira.blocos[0].titulos[0].titulo, "Duna");
+    assert(senseacao_executar_acao(&fileira));
+    assert(utf8_valido(fileira.blocos[0].acaoResumo) && utf8_valido(fileira.undoResumo));
+    assert(senseacao_desfazer() == 1);
+  }
+
+  mockIdioma = IDIOMA_PT;
+  popularCatalogo();
+}
+
 int main(void) {
   SenseResposta r;
   popularCatalogo();
   senseacao_teste_relogio(relogioTeste);
   senseacao_iniciar();
+  testar_montagens_utf8();
 
   mockIdioma = IDIOMA_EN;
   senseacao_resolver_local("Como configurar legendas?", &r);
