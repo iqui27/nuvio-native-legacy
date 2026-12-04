@@ -920,6 +920,27 @@ int main(void) {
     puts("dvaudio_dts_dv_lg: case 15 (single DTS:X survives umbrella DTS-HD label) ok");
   }
 
+  /* 16. Matroska's explicit/default "und" is the absence of a language, not a
+   * discriminating one. FFmpeg exposes that row without a language tag, so the
+   * worker must not reject the exact DTS-HD evidence as a language mismatch. */
+  {
+    const FixTrack mkv_und_ma[] = {
+      {"A_DTS", "und", "DTS-HD MA 7.1", "dts", 6, NV_DTS_KIND_MA},
+    };
+    const FixTrack tv_no_lang[] = {{"dts-hd", "", "DTS-HD", "dts-hd", 6}};
+    setup_fixture(1, 1, 1, mkv_und_ma, 1, tv_no_lang, 1, 0);
+    pthread_mutex_lock(&eng_mu);
+    eng_tracks[1].language[0] = 0;
+    pthread_mutex_unlock(&eng_mu);
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL);
+    pump_until_ready(10);
+    assert(eng_last_stream == 10 && eng_audio_swaps == 0);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 16 (und language does not reject exact DTS-HD evidence) ok");
+  }
+
+
   puts("dvaudio_dts_dv_lg ok");
   return 0;
 }

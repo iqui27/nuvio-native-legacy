@@ -4217,7 +4217,8 @@ static int iniciarDts(int stream) {
   // idioma e por codec que o caminho alimenta). Canais ficam 0 = nao conferir.
   if (dtsModoDv && dvAudioMkvOrd >= 0 && dvAudioMkvOrd < dvAudios) {
     memset(&selected, 0, sizeof selected);
-    snprintf(selected.language, sizeof selected.language, "%s", dvAudioIdioma[dvAudioMkvOrd]);
+    if (strcmp(dvAudioIdioma[dvAudioMkvOrd], "und"))
+      snprintf(selected.language, sizeof selected.language, "%s", dvAudioIdioma[dvAudioMkvOrd]);
     /* Preserve exact subtype evidence here: the engine normally collapses
      * every DTS variant to "dts". */
     snprintf(selected.codec, sizeof selected.codec, "%s", dvAudioCodecExato(dvAudioMkvOrd));
