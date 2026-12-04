@@ -51,9 +51,40 @@ static void removerKitPublicado(void) {
   puts("colfileiras_home: remocao do kit retira a fileira publicada");
 }
 
+static void recuperarKitPublicado(void) {
+  static const char outro[] = "[{\"title\":\"Kit\",\"folders\":[{\"title\":\"Outra\","
+      "\"sources\":[{\"provider\":\"trakt\",\"traktListId\":2}]}]}]";
+  static const char kit[] = "[{\"title\":\"Kit\",\"folders\":[{\"title\":\"Lista\","
+      "\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]";
+  const char *chave = "colpin_kit_0_0";
+  assert(dados_gravar("kit-home-p1.json", "[{"));
+  assert(dados_gravar("colfixada.txt", "#cf2\n\t#kit:kit_0_0\tLista\nlegado:kit_1_1\tAntiga\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_legado:kit_1_1\n"));
+  cf_definir_perfil(2);
+  cf_definir_perfil(1);
+  ov_definir_perfil(2);
+  ov_definir_perfil(1);
+  homekit_iniciar();
+  assert(!homekit_tem() && colfileiras_receber(duas) == 2);
+  sincronizarFileiras();
+  assert(!naHome(chave));
+  assert(homekit_aplicar_json(outro) == HK_OK);
+  sincronizarFileiras();
+  assert(!naHome(chave) && cf_precisa_migrar() && ov_ativa("colpin_legado:kit_1_1"));
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  assert(cf_precisa_migrar());
+  sincronizarFileiras();
+  assert(naHome(chave) && !cf_precisa_migrar() && ov_ativa(chave));
+  assert(homekit_remover());
+  ov_esquecer();
+  sincronizarFileiras();
+  fil_esquecer();
+}
+
 int main(void) {
   dados_iniciar(NULL);
   removerKitPublicado();
+  recuperarKitPublicado();
   fil_definir_limite(3);
   assert(ajustes_shot_valor("continueWatchingEnabled", 0));
   assert(colfileiras_receber(duas) == 2);

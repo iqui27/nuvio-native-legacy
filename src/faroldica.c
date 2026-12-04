@@ -666,13 +666,13 @@ static void fmtDuracao(int min, char *dst, size_t cap) {
 static void fmtTempoDias(long dd, char *dst, size_t cap) {
   if (dd < 14) {
     int v = dd > 0 ? (int)dd : 1;
-    snprintf(dst, cap, v == 1 ? i18n("1 dia") : i18n("%d dias"), v);
+    snprintf(dst, cap, v == 1 ? i18n("1 dia") : i18n_quantidade("%d dias", v), v);
   } else if (dd < 63) {
     int v = (int)(dd / 7);
-    snprintf(dst, cap, v == 1 ? i18n("1 semana") : i18n("%d semanas"), v);
+    snprintf(dst, cap, v == 1 ? i18n("1 semana") : i18n_quantidade("%d semanas", v), v);
   } else if (dd < 730) {
     int v = (int)(dd / 30);
-    snprintf(dst, cap, v == 1 ? i18n("1 mês") : i18n("%d meses"), v);
+    snprintf(dst, cap, v == 1 ? i18n("1 mês") : i18n_quantidade("%d meses", v), v);
   } else {
     int v = (int)(dd / 365);
     snprintf(dst, cap, v == 1 ? i18n("1 ano") : i18n("%d anos"), v);

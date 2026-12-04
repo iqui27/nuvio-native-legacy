@@ -492,7 +492,7 @@ static void montar(void) {
   nOps = 0;
   if (doLista && doFil) {
     if (filPastaId[0])
-      juntar(cf_fixada(filPastaId) ? "Tirar da Home" : "Fixar na Home", OP_F_FIXAR);
+      juntar(cf_fixada_para_alternar(filPastaId) ? "Tirar da Home" : "Fixar na Home", OP_F_FIXAR);
     juntar("Mover para cima", OP_F_SUBIR);
     juntar("Mover para baixo", OP_F_DESCER);
     if (filVistos) juntar(ov_ativa(filChave) ? "Mostrar vistos" : "Ocultar vistos", OP_F_VISTOS);
@@ -1091,7 +1091,7 @@ static void aplicar(void) {
       if (pf) cf_alternar(pf);
       filAlterou = 1;
       // Tirar da Home some com a fileira fixada; nada mais a fazer aqui.
-      if (!cf_fixada(filPastaId)) { aberto = 0; return; }
+      if (!cf_fixada_para_alternar(filPastaId)) { aberto = 0; return; }
       montar();
     } else if (acao == OP_F_SUBIR || acao == OP_F_DESCER) {
       if (homefil_mover(filChave, acao == OP_F_SUBIR ? -1 : 1)) filAlterou = 1;

@@ -32,12 +32,16 @@ int cf_precisa_migrar(void);
 // temKitDisco: 0 ausente, 1 presente, 2 ilegivel. < 0 consulta o arquivo sob a trava de dados.
 int cf_migrar_legado(int temKitDisco);
 // Sob as travas de colecoes, fileiras, fixacoes e dados, com o kit anterior do disco.
-int cf_migrar_legado_no_lote(int perfil, int temKitDisco, const ColFolder *pastasKit, int nPastasKit);
+typedef enum { CF_KIT_AUSENTE, CF_KIT_LEGIVEL, CF_KIT_ILEGIVEL } CfEstadoKit;
+int cf_migrar_legado_no_lote(int perfil, CfEstadoKit estadoKit, const ColFolder *pastasKit, int nPastasKit);
 // Chamado apos a migracao sob as mesmas travas. Preserva a memoria se falhar.
-int cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
-                            const char *const *depois, int n, int gravarSempre,
-                            DadosPersistir persistir, void *contexto);
+int cf_reconciliar_kit(const char *const *antes, const char *const *depois,
+                       const char *const *titulosDepois, int n,
+                       const ColFolder *pastas, int nPastas, CfEstadoKit estadoAnterior,
+                       int removendo, DadosPersistir persistir, void *contexto);
 int          cf_fixada(const char *pinId);
+// Estado da acao no menu, inclusive se a fileira ainda aguarda migracao.
+int          cf_fixada_para_alternar(const char *pinId);
 int          cf_fixada_pasta(const ColFolder *pasta);
 int          cf_alternar(const ColFolder *pasta);   // devolve o estado NOVO
 unsigned     cf_revisao(void);

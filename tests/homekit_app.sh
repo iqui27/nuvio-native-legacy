@@ -41,10 +41,14 @@ if [ "$#" -eq 0 ]; then
     remover-eio-commit importar-eio-commit importar-unico-eio-commit remover-unico-eio-commit \
     refixar-kit-removido refixar-kit-trocado fixar-pasta-da-conta fixar-pastas-com-mesmo-id escapar-prefixo-conta \
     migrar-fixacoes migrar-primeiro-kit migrar-colisao-kit migrar-colisao-conta migrar-colisao-empate migrar-falha \
-    migrar-origem-pendente migrar-arranque-conta alternar-com-orfao-legado \
+    migrar-origem-pendente migrar-arranque-conta cache-nao-decide-origem recuperar-kit-ilegivel-preserva-pino alternar-com-orfao-legado \
     migrar-troca-perfil-sem-vazamento trocar-kit-preserva-conta-sem-sync \
-    remover-kit-preserva-fileira-legada fixar-kit-com-legado-pendente-isola-fileiras \
-    mesclar-fileira-padrao-migracao reinstalar-kit-corrompido-legado \
+    remover-kit-preserva-fileira-legada refixar-kit-legado-preserva-fileira fixar-kit-com-legado-pendente-isola-fileiras \
+    remover-kit-offline-preserva-empate trocar-kit-offline-segue-destino \
+    recuperar-kit-offline-segue-destino reimportar-kit-mantem-fixacao-offline \
+    renomear-e-trocar-kit-offline renomear-e-recuperar-kit-offline reinstalar-kit-apos-recuperacao-divergente \
+    desafixar-destino-pendente-offline \
+    mesclar-fileira-padrao-migracao remap-preferencias-ciclo reinstalar-kit-corrompido-legado \
     avulsos-thread catalogo-gravado-colecao-removida \
     progresso-concorrente temporario-orfao-inicio temporario-orfao-gravacao \
     temporario-legado-inicio temporario-legado-gravacao trava-eopnotsupp trava-enosys trava-enolck \

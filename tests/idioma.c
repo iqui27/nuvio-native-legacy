@@ -70,6 +70,49 @@ static void marcadores(const char *s, char *out, size_t cap) {
 }
 static int quebras(const char *s) { int n = 0; for (; *s; s++) if (*s == '\n') n++; return n; }
 
+static void contagensArabes(void) {
+  static const struct { const char *chave, *dois, *onze; } casos[] = {
+    { "%d dias", "يومان", "11 يومًا" },
+    { "%d meses", "شهران", "11 شهرًا" },
+    { "%d semanas", "أسبوعان", "11 أسبوعًا" },
+    { "assistiu %d episódios", "شاهد حلقتين", "شاهد 11 حلقة" },
+    { "viu %d episódios e gostou", "شاهد حلقتين وأعجبتاه", "شاهد 11 حلقة وأعجبته" },
+    { "viu %d episódios e não gostou", "شاهد حلقتين ولم تعجباه", "شاهد 11 حلقة ولم تعجبه" },
+  };
+  const char *kit = "Kit de Home aplicado: %s (%d itens ignorados)";
+  const char *const esperado[] = {
+    "تم تطبيق طقم الرئيسية: Cinema (تم تجاهل عنصر واحد)",
+    "تم تطبيق طقم الرئيسية: Cinema (تم تجاهل عنصرين)",
+    "تم تطبيق طقم الرئيسية: Cinema (تم تجاهل 3 عناصر)",
+    "تم تطبيق طقم الرئيسية: Cinema (تم تجاهل 11 عنصرًا)",
+  };
+  const int quantidades[] = { 1, 2, 3, 11 };
+  char texto[200];
+  int anterior = lg;
+  lg = IDIOMA_AR;
+  for (size_t i = 0; i < sizeof casos / sizeof *casos; i++) {
+    snprintf(texto, sizeof texto, i18n_quantidade(casos[i].chave, 2), 2);
+    if (strcmp(texto, casos[i].dois)) { printf("FALHOU: dual: %s\n", texto); falhas++; }
+    snprintf(texto, sizeof texto, i18n_quantidade(casos[i].chave, 11), 11);
+    if (strcmp(texto, casos[i].onze)) { printf("FALHOU: 11: %s\n", texto); falhas++; }
+  }
+  for (size_t i = 0; i < sizeof quantidades / sizeof *quantidades; i++) {
+    int n = quantidades[i];
+    snprintf(texto, sizeof texto, i18n_quantidade(kit, n), "Cinema", n);
+    if (strcmp(texto, esperado[i])) { printf("FALHOU: kit com %d: %s\n", n, texto); falhas++; }
+  }
+  for (lg = 0; lg < IDIOMA_N; lg++) {
+    if (lg == IDIOMA_AR) continue;
+    if (strcmp(i18n_quantidade(kit, 2), i18n(kit))) { printf("FALHOU: kit em idioma %d\n", lg); falhas++; }
+    for (size_t i = 0; i < sizeof casos / sizeof *casos; i++)
+      if (strcmp(i18n_quantidade(casos[i].chave, 2), i18n(casos[i].chave))) {
+        printf("FALHOU: quantidade em idioma %d: %s\n", lg, casos[i].chave);
+        falhas++;
+      }
+  }
+  lg = anterior;
+}
+
 static void varredura(void) {
   size_t i, k, n = sizeof CHAVES / sizeof *CHAVES;
   // Todos menos o portugues (que devolve a propria chave): o ingles e os 28 de tabela.
@@ -91,6 +134,7 @@ static void varredura(void) {
 }
 
 int main(void) {
+  contagensArabes();
   for (size_t i = 1; i < sizeof CHAVES / sizeof *CHAVES; i++) {
     if (strcmp(CHAVES[i - 1].pt, CHAVES[i].pt) >= 0) {
       printf("FAIL: keys out of order or duplicated: \"%s\" before \"%s\"\n",

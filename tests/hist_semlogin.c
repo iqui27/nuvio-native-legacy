@@ -207,6 +207,7 @@ unsigned col_revisao(void) { return 0; }
 int  col_resposta_valida(const char *j) { return j && *j; }
 void colfileiras_sincronizar(void) {}
 int  colfileiras_receber(const char *j) { return col_definir_json(j); }
+int  colfileiras_receber_cache(const char *j) { return colfileiras_receber(j); }
 void colfileiras_contexto(void) {}
 int  contalib_aplicar_catalogo(void) { return 0; }
 int  contalib_aplicar_vistos(void) { return 0; }

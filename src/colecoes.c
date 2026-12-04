@@ -119,6 +119,7 @@ static char dirPacote[600];
 static int semConta;
 static int contaAplicada;
 static int contaPerfil = -1;
+static int contaFresca;
 extern int perfis_ativo(void) __attribute__((weak));
 static void localiza(char *value,size_t cap,const char *dir) {
   if(!value[0]||strstr(value,"://")||value[0]=='/')return;
@@ -284,7 +285,7 @@ int col_lote_executar(int (*fn)(void *), void *contexto) {
 }
 
 int col_conta_pronta_trancado(int perfil) {
-  return contaAplicada && contaPerfil == perfil;
+  return contaFresca && contaPerfil == perfil;
 }
 
 int col_tem_kit_trancado(void) {
@@ -293,12 +294,13 @@ int col_tem_kit_trancado(void) {
   return 0;
 }
 
-void col_pastas_fixacao_trancado(const char *id, const ColFolder **conta, const ColFolder **kit) {
+void col_pastas_fixacao_trancado(int perfil, const char *id, const ColFolder **conta, const ColFolder **kit) {
   *conta = *kit = NULL;
-  for (int i = 0; i < count && (!*conta || !*kit); i++) {
+  int mesmoPerfil = contaAplicada && contaPerfil == perfil;
+  for (int i = 0; i < count && ((mesmoPerfil && !*conta) || !*kit); i++) {
     const ColFolder *p = &PASTA(i);
     if (strcmp(p->id, id)) continue;
-    if (!p->extra && !*conta) *conta = p;
+    if (mesmoPerfil && !p->extra && !*conta) *conta = p;
     if (p->extra && !*kit) *kit = p;
   }
 }
@@ -1083,7 +1085,7 @@ int col_resposta_valida(const char *json) {
   return ok;
 }
 
-static int definirJson(const char *json) {
+static int definirJson(const char *json, int fresco) {
   char *solto = NULL;
   int fundosXp = 0, arteDaConta = 0;
   const char *arr = NULL;
@@ -1256,6 +1258,7 @@ static int definirJson(const char *json) {
   semConta = nConta == 0;
   contaAplicada = 1;
   contaPerfil = perfis_ativo ? perfis_ativo() : 1;
+  contaFresca = fresco;
   { char *copia = strdup(original);
     if (copia) { free(ultimoJson); ultimoJson = copia; } }
   ultimoComConta = nConta > 0;
@@ -1270,11 +1273,19 @@ static int definirJson(const char *json) {
   free(solto);
   return nConta;
 }
-int col_definir_json(const char *json) {
+static int definirSobTrava(const char *json, int fresco) {
   pthread_mutex_lock(&colTrava);
-  int n = definirJson(json);
+  int n = definirJson(json, fresco);
   pthread_mutex_unlock(&colTrava);
   return n;
+}
+
+int col_definir_json(const char *json) {
+  return definirSobTrava(json, 1);
+}
+
+int col_definir_json_cache(const char *json) {
+  return definirSobTrava(json, 0);
 }
 
 int col_podar_fontes_addon(int (*ausente)(const char *id, const char *base)) {
@@ -1314,7 +1325,7 @@ void col_arte_conta(int sim) {
   if (!j) return;
   pthread_mutex_lock(&colTrava);
   carregarPacote(dirPacote);
-  definirJson(j);
+  definirJson(j, contaFresca);
   pthread_mutex_unlock(&colTrava);
   free(j);
 }
@@ -1326,6 +1337,7 @@ void col_esquecer_perfil(void) {
   ultimoComConta = 0;
   contaAplicada = 0;
   contaPerfil = -1;
+  contaFresca = 0;
   count = 0;
   semConta = 1;
   aplicarExtras();
