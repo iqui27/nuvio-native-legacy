@@ -52,6 +52,7 @@ if [ "$#" -eq 0 ]; then
     rollback-chaves-duplicadas rollback-chaves-arranque rollback-chaves-encadeadas \
     rollback-mescla-pin-duplicado \
     offline-colisao-pin \
+    desafixar-offline-preserva-pin \
     offline-mostra-pin-conta-cache \
     reinstalar-kit-corrompido-legado \
     avulsos-thread catalogo-gravado-colecao-removida \

@@ -2263,6 +2263,41 @@ static void offlineColisaoDePinNaoTransfereOcultacao(void) {
       (!strcmp(pasta1->id, "kit_0_0") && !strcmp(pasta0->id, "conta:kit_0_0")));
 }
 
+static void desafixarOfflinePreservaPinSobreposto(void) {
+  const char *conta = "[" GRUPO("conta", "Conta",
+      PASTA("kit_0_0", "Account Favorites", "2") ","
+      PASTA("conta:kit_0_0", "Literal account", "3")) "]";
+  const char *fixacoes = "\t#cf2\nlegado:conta:kit_0_0\tLiteral account\n"
+      "conta:conta:kit_0_0\tAccount Favorites\n";
+  const char *pinConta = "conta:kit_0_0";
+  const char *pinLiteral = "conta:conta:kit_0_0";
+  const char *keyBefore = "colpin_conta:conta:kit_0_0";
+  const char *keyExpected = "colpin_conta:kit_0_0";
+  dados_iniciar(NULL);
+  perfilAtivo = 1;
+  assert(colfileiras_receber_cache(conta) == 2);
+  assert(dados_gravar("colfixada.txt", fixacoes));
+  assert(dados_gravar("fileirasui-p1.txt", "hero colpin_conta:conta:kit_0_0\n"
+      "linha colpin_conta:conta:kit_0_0\t1\t3\t2\t0\tAccount Favorites\n"
+      "visibilidade colpin_conta:conta:kit_0_0\n"
+      "linha colpin_legado:conta:kit_0_0\t0\t2\t0\t0\tLiteral account\n"));
+  fil_definir_perfil(2);
+  cf_definir_perfil(2);
+  fil_definir_perfil(1);
+  cf_definir_perfil(1);
+  const ColFolder *selecionada = cf_buscar_pasta_qualificada(pinLiteral);
+  assert(selecionada && !strcmp(selecionada->title, "Literal account"));
+  assert(cf_fixada_para_alternar(pinLiteral));
+  assert(!cf_alternar(selecionada));
+  assert(!cf_fixada_para_alternar(pinLiteral));
+  verificarTexto("colfixada.txt", "#cf2\n\t#kit:!\nlegado:conta:kit_0_0\tLiteral account\n"
+      "conta:conta:kit_0_0\tAccount Favorites\n");
+  assert(colfileiras_receber(conta) == 2);
+  assert(!cf_fixada(pinLiteral) && cf_fixada(pinConta));
+  assert(fil_oculta(keyExpected) && !fil_oculta(keyBefore));
+  verificarTexto("colfixada.txt", "#cf2\nconta:kit_0_0\tAccount Favorites\n");
+}
+
 int main(int argc, char **argv) {
   dados_iniciar(NULL);
   fil_definir_perfil(1);
@@ -2345,6 +2380,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "rollback-chaves-arranque")) rollbackChavesSobrepostas(0, 1);
   else if (argc == 2 && !strcmp(argv[1], "rollback-chaves-encadeadas")) rollbackChavesEncadeadas();
   else if (argc == 2 && !strcmp(argv[1], "offline-colisao-pin")) offlineColisaoDePinNaoTransfereOcultacao();
+  else if (argc == 2 && !strcmp(argv[1], "desafixar-offline-preserva-pin")) desafixarOfflinePreservaPinSobreposto();
   else if (argc == 2 && !strcmp(argv[1], "reinstalar-kit-corrompido-legado")) reinstalarKitCorrompidoLegado();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-inicio")) limparTemporarioOrfao(1);
