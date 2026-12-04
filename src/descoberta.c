@@ -6287,7 +6287,7 @@ int desc_sessao_aberta(void) {
   return aberta;
 }
 
-static _Atomic int farolRecomporPend;
+static int farolRecomporPend;
 
 void desc_recompor_farol_agendar(void) {
   __atomic_store_n(&farolRecomporPend, 1, __ATOMIC_RELEASE);
