@@ -20,7 +20,7 @@ static struct {
   MusAlbum a;
   MusPrevia p;
   char imdb[16], titulo[128], qrUrl[512];
-  int aberta, temp, ano, foco, guardado, suporta, pendente, som, erro, volumePronto;
+  int aberta, embutida, temp, ano, foco, guardado, suporta, pendente, som, erro, volumePronto;
   Uint32 entrada, mudou, toast, agora;
   unsigned previaPedido;
   int atualizada, retentou, indisponivel[MUS_FAIXAS_MAX];
@@ -52,7 +52,7 @@ static void parar(void) {
   if (ui.foco == 4) ui.foco = ui.suporta ? 1 : 3;
 }
 void musicaui_fechar(void) {
-  parar(); ui.aberta = 0; abertura=aberturaVel=0; trailer_bloquear_musica(0);
+  parar(); ui.aberta = ui.embutida = 0; abertura=aberturaVel=0; trailer_bloquear_musica(0);
   if (ui.qr) { gfx_tex_esquecer(ui.qr); glDeleteTextures(1, &ui.qr); ui.qr = 0; }
 }
 int musicaui_aberta(void) { return ui.aberta; }
@@ -83,6 +83,29 @@ static void tocar(int faixa, int shuffle) {
   int k = mus_previa_iniciar(&ui.p, &ui.a, faixa, shuffle, SDL_GetTicks(), SDL_GetTicks(), 0);
   if (k >= 0) { ui.atualizada = ui.retentou = 0; ui.indisponivel[k] = 0; ui.pendente = 1; ui.mudou = SDL_GetTicks(); ui.foco = 5 + k; }
 }
+int musicaui_previa_faixa(const MusAlbum *a, const char *imdb, int temp, int faixa) {
+  if (faixa<0 || faixa>=a->n || !a->faixa[faixa].previa[0]) return 0;
+  if (ui.embutida && ui.temp == temp && !strcmp(ui.imdb,imdb) && ui.p.faixa == faixa) {
+    musicaui_fechar();
+    return 1;
+  }
+  if (!suporta()) return 0;
+  musicaui_fechar(); memset(&ui,0,sizeof ui);
+  ui.a=*a; ui.temp=temp; ui.suporta=1; ui.som=1;
+  snprintf(ui.imdb,sizeof ui.imdb,"%s",imdb);
+  tocar(faixa,0);
+  ui.embutida=ui.p.ativa;
+  if (ui.embutida) trailer_bloquear_musica(1);
+  return ui.embutida;
+}
+
+void musicaui_previa_sair(void) { if (ui.embutida) musicaui_fechar(); }
+
+int musicaui_previa_em_curso(const char *imdb, int temp, int faixa) {
+  return ui.embutida && ui.p.ativa && !ui.pendente && ui.temp==temp && ui.p.faixa==faixa &&
+         !strcmp(ui.imdb,imdb) && video_tocando();
+}
+
 void musicaui_evento(const SDL_Event *e) {
   if (!ui.aberta || e->type != SDL_KEYDOWN) return;
   SDL_Keycode k = e->key.keysym.sym;
@@ -121,11 +144,13 @@ static int pagina(void) {
          ui.p.ativa ? ui.p.faixa / MUS_POR_PAGINA : 0;
 }
 void musicaui_atualizar(Uint32 agora) {
-  if (!musicaui_visivel()) return;
-  float dt=aberturaTick ? (agora-aberturaTick)*.001f : 0;
-  aberturaTick=agora;
-  abertura=anim_mola2_reduzida(&aberturaVel,abertura,ui.aberta ? 1 : 0,dt,18,ajustes_animacoes_reduzidas());
-  if (!ui.aberta && abertura<.001f) { musicaui_fechar(); return; }
+  if (!ui.embutida) {
+    if (!musicaui_visivel()) return;
+    float dt=aberturaTick ? (agora-aberturaTick)*.001f : 0;
+    aberturaTick=agora;
+    abertura=anim_mola2_reduzida(&aberturaVel,abertura,ui.aberta ? 1 : 0,dt,18,ajustes_animacoes_reduzidas());
+    if (!ui.aberta && abertura<.001f) { musicaui_fechar(); return; }
+  }
   ui.agora = agora;
   if (ui.p.ativa) {
     if (ocupado() || trailer_aberto()) { parar(); return; }
@@ -176,6 +201,10 @@ void musicaui_atualizar(Uint32 agora) {
         else if (ui.foco == 4) ui.foco = ui.suporta ? 1 : 3;
       }
     }
+  }
+  if (ui.embutida) {
+    if (!ui.p.ativa) musicaui_fechar();
+    return;
   }
   for (int i = 0; i < MUS_POR_PAGINA; i++) {
     float alvo = ui.foco == 5 + pagina() * MUS_POR_PAGINA + i ? 1 : 0;

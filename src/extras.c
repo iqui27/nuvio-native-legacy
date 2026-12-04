@@ -197,6 +197,21 @@ static int comentarioLer(ComentAchado *a, const char *p, const char *f) {
   return 1;
 }
 
+static int comentariosLer(const char *corpo, ComentAchado *achado) {
+  int n=0;
+  const char *p=strchr(corpo,'[');
+  p=p ? p+1 : NULL;
+  while (p && *p && (unsigned char)*p<=' ') p++;
+  while (p && *p=='{' && n<EX_COMENT_MAX) {
+    const char *f=js_fim(p);
+    if (!f) break;
+    if (comentarioLer(&achado[n],p,f)) n++;
+    p=js_prox(f);
+  }
+  coment_ordenar(achado,n,idioma_iso(ajustes_idioma()));
+  return n;
+}
+
 // COMENTARIOS DO EPISODIO, o outro lado do seletor "Série | Episódio" que a
 // referencia poe acima dos cartoes. Sao uma consulta DIFERENTE
 // (/shows/<id>/seasons/<t>/episodes/<e>/comments/likes), nao um filtro da lista
@@ -1091,20 +1106,8 @@ static void *buscar(void *arg) {
   corpo = rede_baixar_com(url, 12, temTrakt ? cab : cabPub);
   if (corpo) {
     ComentAchado achado[EX_COMENT_MAX];
-    int n = 0;
-    const char *p = strchr(corpo, '[');
-    p = p ? p + 1 : NULL;
-    // js_fim expects an object, not array whitespace or the closing bracket.
-    while (p && *p && (unsigned char)*p <= ' ') p++;
-    while (p && *p == '{' && n < EX_COMENT_MAX) {
-      const char *f = js_fim(p);
-      if (comentarioLer(&achado[n], p, f)) n++;
-      p = js_prox(f);
-    }
+    int n = comentariosLer(corpo,achado);
     free(corpo);
-    // Os que estao no idioma da interface primeiro (comentordem.h). Sem pedido
-    // novo: e so a ordem das oito linhas que ja chegaram.
-    coment_ordenar(achado, n, idioma_iso(ajustes_idioma()));
     pthread_mutex_lock(&trava);
     if (!strcmp(id, idPedido) && sessaoDoFioAtual()) {
       int k;
@@ -2683,6 +2686,20 @@ void extras_shot_titulo(const char *id, const int *numTemps, int nTemp, const ch
     snprintf(trailer[i].nome, sizeof trailer[i].nome, "%s", trailers[i]);
   }
   pthread_mutex_unlock(&trava);
+}
+void extras_shot_conteudo(const char *id, const char *comentarios, const char *const *miniaturas) {
+  ComentAchado achado[EX_COMENT_MAX];
+  int n = comentariosLer(comentarios,achado);
+  pthread_mutex_lock(&trava);
+  if (!strcmp(id,idPedido)) {
+    comentariosLimpar(coment);
+    for (int i=0;i<n;i++) comentarioPublicar(&coment[i],&achado[i]);
+    nComent=n;
+    for (int i=0;miniaturas && i<nTrailer;i++)
+      snprintf(trailer[i].mini,sizeof trailer[i].mini,"%s",miniaturas[i]);
+  }
+  pthread_mutex_unlock(&trava);
+  for (int i=0;i<n;i++) free(achado[i].t);
 }
 // Capturas: relacionados fixos (titulo, ano, imdb e poster por item).
 void extras_shot_relacionados(const char *const *titulo, const char *const *ano,

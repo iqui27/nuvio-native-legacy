@@ -426,9 +426,13 @@ int video_luna(const char *uri, const char *carga, void (*cb)(const char *, void
 int video_luna_app(const char *uri, const char *carga, void (*cb)(const char *, void *), void *ctx) {
   (void)uri; (void)carga; (void)cb; (void)ctx; return 0;
 }
-int  video_tocar(const char *u) { snprintf(urlAtual, sizeof urlAtual, "%s", u ? u : ""); return SIM.aceita; }
+int video_tocar(const char *u) {
+  snprintf(urlAtual,sizeof urlAtual,"%s",u ? u : "");
+  if (SIM.ativaAoTocar) SIM.tocando=SIM.aceita;
+  return SIM.aceita;
+}
 void video_bombear(void) {}
-void video_parar(void) {}
+void video_parar(void) { if (SIM.ativaAoTocar) SIM.tocando=0; }
 void video_pausar(int p) { (void)p; }
 int  video_pausa_confirmada(void) { return 0; }
 void video_volume(int pct) { (void)pct; }
@@ -492,7 +496,7 @@ void video_dv_recusar(void) { simDvRecusas++; SIM.dvFase.recusa = VIDEO_DV_NAO_P
 void video_dv_segurar(int segurar) { (void)segurar; }
 int  video_simulado_dv_tela(void) { return simDvTela; }
 int  video_simulado_dv_recusas(void) { return simDvRecusas; }
-int  video_ativo(void) { return SIM.aceita; }
+int  video_ativo(void) { return SIM.ativaAoTocar ? SIM.tocando : SIM.aceita; }
 int  video_falhou(void) { return 0; }
 const char *video_erro_texto(void) { return ""; }
 // Sem configd fora da webOS: o modelo vem de outra fonte por plataforma.
