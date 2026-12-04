@@ -2664,6 +2664,26 @@ int extras_proximo_episodio(int *t, int *e) {
 }
 
 #ifdef NV_SHOT_HOOKS
+// Capturas (tests/fluxo02_lote1_shot.c): o que a pagina do titulo le dos extras
+// sem rede — temporadas e trailers publicados, como o fio publicaria.
+void extras_shot_titulo(const char *id, const int *numTemps, int nTemp, const char *const *trailers,
+                        int nTr, int nVistos, int exibidos) {
+  int i;
+  pthread_mutex_lock(&trava);
+  snprintf(idPedido, sizeof idPedido, "%s", id ? id : "");
+  progressoPronto = exibidos > 0; epsExibidos = exibidos; epsVistos = nVistos;
+  epsBase = vistoep_contar(idPedido); epsRev = vistoep_revisao();
+  proximoT = proximoE = 0;
+  memset(vistos, 0, sizeof vistos);
+  nTemps = nTemp < EX_TEMP_MAX ? nTemp : EX_TEMP_MAX;
+  for (i = 0; i < nTemps; i++) { temps[i].numero = numTemps[i]; temps[i].nEps = 0; }
+  nTrailer = nTr < EX_TRAILER_MAX ? nTr : EX_TRAILER_MAX;
+  for (i = 0; i < nTrailer; i++) {
+    memset(&trailer[i], 0, sizeof trailer[i]);
+    snprintf(trailer[i].nome, sizeof trailer[i].nome, "%s", trailers[i]);
+  }
+  pthread_mutex_unlock(&trava);
+}
 // Capturas: relacionados fixos (titulo, ano, imdb e poster por item).
 void extras_shot_relacionados(const char *const *titulo, const char *const *ano,
                               const char *const *poster, int n) {

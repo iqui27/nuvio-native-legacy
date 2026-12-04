@@ -45,6 +45,10 @@ int  travaui_segurar_detalhe(void);
 int  travaui_segurar_detalhe_em(int temporada, int episodio);
 // Authorized episode change requested by the player waiting sheet, consumed once.
 int  travaui_pediu_reproduzir(int *idxCat, int *t, int *e);
+// "Assistir mesmo assim" na espera aberta pela pagina do titulo: o id, T/E e o
+// ciclo da pagina da espera liberada. 1 uma vez (o roteador casa com o pedido
+// que a trava segurou); 0 sem liberacao.
+int  travaui_pediu_liberacao(char *imdb, size_t n, int *t, int *e, unsigned *ciclo);
 // posplay.c: o proximo episodio esta segurado? Se sim, guarda o aviso "Voce
 // alcancou Jerry" para a volta do player e devolve 1 (o cartao nao oferece).
 int  travaui_proximo_segura(const char *imdb, int idxCat, int t, int e);

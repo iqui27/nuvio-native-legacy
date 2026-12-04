@@ -346,6 +346,14 @@ int cat_indice_por_imdb(const char *imdb);
 // Para fios que precisam reaproveitar metadados sem guardar cat_item().
 // Prefere a copia com poster; 0 quando o titulo ainda nao esta no catalogo.
 int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida);
+// A serie confirmada da obra `id` com o id canonico do titulo (a copia de id
+// exato antes da copia do Continuar assistindo "tt..:T:E", que sai reduzida).
+int cat_copiar_serie_canonica(const char *id, CatItem *saida);
+// Um instantaneo coerente do titulo `indice` (se ainda e `id` do `tipo`) e dos
+// T/E da faixa dele, sob as duas travas, sem I/O. 0 = o slot nao e mais esse
+// titulo (outro id, ou o mesmo id com outro tipo).
+int cat_titulo_episodios_copiar(int indice, const char *id, const char *tipo, CatItem *item,
+                                short (*te)[2], int cap, int *nEps);
 // Como a busca por IMDb, mas exige um tipo certo (movie/series/show).
 // Nao reutiliza uma copia de filme para um pedido de serie do mesmo id.
 int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo);
@@ -363,6 +371,8 @@ int cat_indice_vivo(int indice, const char *imdb);
 // Same, for a title the caller is reopening from a copy taken before closing
 // the player: if it left the catalog meanwhile the copy goes back in. -1 only
 // when that fails; never pass -1 to player_abrir, it wraps to another title.
+// Identity is id base + TYPE: a same-id movie never stands in for the series
+// (strict match first, then an uncertain type; two certain types never mix).
 int cat_indice_reabrir(int indice, const CatItem *copia);
 
 // Acrescenta um titulo ao FIM e devolve o indice, ou -1. Para o titulo que veio
@@ -445,6 +455,11 @@ int cat_historico_definir_se_geracao(const char *imdb, const char *tipo,
                                      int visto, unsigned long long geracao);
 
 void cat_salvar_progresso(int indice, double posSeg, double durSeg);
+// O mesmo pela IDENTIDADE (id + tipo), sem slot: o arquivo pelo id (fora da
+// trava; servidor pessoal so na memoria) e o espelho em todas as copias do
+// titulo sob uma so trava de publicacao. 1 = gravou.
+int cat_salvar_progresso_id(const char *imdb, const char *tipo, double posSeg, double durSeg,
+                            int temporada, int episodio, int tocou);
 // `tocou`: ver ProgRegistro (progresso.h).
 int cat_salvar_progresso_ep(int indice, double posSeg, double durSeg, int temporada, int episodio,
                              int tocou);

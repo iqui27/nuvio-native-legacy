@@ -313,6 +313,61 @@ int main(int argc, char **argv) {
   assert(contapend_visto_oculto("tt0944947", 1, 2, agora - 1) == 1);
   OK("pull de episodio contra desmarca-serie: tipo NULL nao segfaulta");
 
+  // 3c. FILME E SERIE DE MESMO ID SAO DUAS OBRAS NO JORNAL (Fluxo 02, rodada F):
+  //     o Mark da serie inteira nao substitui a entrada de titulo do filme, nem
+  //     o estado de um responde pelo outro; o gesto do filme nao apaga os
+  //     episodios da serie.
+  zerar();
+  fora = 1;
+  { VistoPar ep = {1, 2};
+    assert(contapend_titulo("tt9900003", "movie", 0) == 1);
+    assert(contapend_episodios("tt9900003", "series", &ep, 1, 1) == 1);
+    assert(contapend_gesto("tt9900003", "series", NULL, 0, 1, VISTO_CONTA, NULL, 0));
+    assert(contapend_estado("tt9900003", "series", 0, 0, 0, -1) == 1);
+    assert(contapend_estado("tt9900003", "movie", 0, 0, 0, -1) == 0);
+    assert(contapend_pendentes() == 2);   // filme (-) e serie (+); o episodio saiu com o titulo da serie
+    assert(contapend_gesto("tt9900003", "movie", NULL, 0, 1, VISTO_CONTA, NULL, 0));
+    assert(contapend_estado("tt9900003", "movie", 0, 0, 0, -1) == 1);
+    assert(contapend_estado("tt9900003", "series", 0, 0, 0, -1) == 1);
+    agora += 10000;   // o desmarcar do episodio e DEPOIS do titulo da serie
+    assert(contapend_episodios("tt9900003", "series", &ep, 1, 0) == 1);
+    assert(contapend_gesto("tt9900003", "movie", NULL, 0, 0, VISTO_CONTA, NULL, 0));
+    assert(contapend_estado("tt9900003", "movie", 0, 0, 0, -1) == 0);
+    assert(contapend_estado("tt9900003", "series", 0, 0, 0, -1) == 1);
+    assert(contapend_estado("tt9900003", "series", 1, 2, 0, -1) == 0);   // o episodio da serie ficou
+    assert(contapend_pendentes() == 3); }
+  OK("filme e serie de mesmo id: entradas de titulo separadas; um gesto nao apaga o outro");
+
+  // 3d. O PULL TIPADO (Fluxo 02, rodada G): a linha da conta leva o tipo; o
+  //     titulo do filme so e julgado (e so reescreve) a entrada do filme, o da
+  //     serie so a da serie; o ack acha a entrada pelo tipo quando o instante
+  //     coincide; a entrada legada sem tipo casa com qualquer um (como antes).
+  zerar();
+  fora = 1;
+  assert(contapend_titulo("tt9900033", "series", 0) == 1);   // mesmo instante (relogio fixo)
+  assert(contapend_titulo("tt9900033", "movie", 1) == 1);
+  assert(contapend_visto_oculto_tipo("tt9900033", "series", 0, 0, agora - 5000) == 1);
+  assert(contapend_visto_oculto_tipo("tt9900033", "movie", 0, 0, agora - 5000) == 0);
+  assert(contapend_visto_oculto_tipo("tt9900033", "movie", 0, 0, agora + 5000) == 0);
+  assert(contapend_estado("tt9900033", "series", 0, 0, 0, -1) == 0);   // a linha nova do filme nao tocou a serie
+  assert(contapend_pendentes() == 1);                                    // so a do filme foi superada
+  zerar();
+  fora = 1;
+  assert(contapend_titulo("tt9900034", "series", 0) == 1);
+  assert(contapend_titulo("tt9900034", "movie", 1) == 1);
+  assert(contapend_pendentes() == 2);
+  fora = 0;
+  assert(contapend_enviar() == 2);
+  assert(contapend_pendentes() == 0);   // o ack do filme ('+') nao cai na entrada da serie ('-')
+  zerar();
+  { char linha[160];
+    snprintf(linha, sizeof linha, "V\t-\t0\t1\ttt9900035\t\t0\t0\t%lld\t0\t\t\t4\t0\n", agora);
+    dados_gravar("conta-pend-u-123.txt", linha);
+    reabrir();
+    assert(contapend_visto_oculto_tipo("tt9900035", "movie", 0, 0, agora - 1) == 1);
+    assert(contapend_visto_oculto_tipo("tt9900035", "series", 0, 0, agora - 1) == 1); }
+  OK("pull tipado: filme e serie julgados pela entrada da propria obra; ack pelo tipo; legado sem tipo casa com qualquer");
+
   // 4. LISTA: pagina que falha nao vira push (e nao apaga nada).
   zerar();
   { int i; char id[24];
