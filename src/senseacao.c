@@ -471,6 +471,25 @@ static void dobrarAsciiMapa(const char *in, char *out, size_t cap, uint16_t *ori
       else if (d == 0x91 || d == 0xB1) ch = 'n';
       if (origOff) origOff[w] = (uint16_t)startI;
       out[w++] = (char)ch;
+    } else if ((c == 0xD0 || c == 0xD1) && s[i]) {
+      // Cirilico -> ASCII para o fallback offline continuar entendendo pedidos
+      // de catalogo em russo sem rede nem modelo. Apos ASCII, os aliases abaixo
+      // cruzam com os generos PT/EN gravados no catalogo.
+      static const char *const RU[32] = {
+        "a","b","v","g","d","e","zh","z","i","i","k","l","m","n","o","p",
+        "r","s","t","u","f","kh","ts","ch","sh","shch","","y","","e","yu","ya"
+      };
+      unsigned char d = s[i++];
+      unsigned cp = ((unsigned)(c & 0x1F) << 6) | (unsigned)(d & 0x3F);
+      const char *tr = NULL;
+      if (cp == 0x401 || cp == 0x451) tr = "yo";
+      else if (cp >= 0x410 && cp <= 0x42F) tr = RU[cp - 0x410];
+      else if (cp >= 0x430 && cp <= 0x44F) tr = RU[cp - 0x430];
+      if (!tr) tr = " ";
+      for (size_t z = 0; tr[z] && w + 1 < cap; z++) {
+        if (origOff) origOff[w] = (uint16_t)startI;
+        out[w++] = tr[z];
+      }
     } else if ((c & 0xE0) == 0xC0 && s[i]) {
       i++;
       if (origOff) origOff[w] = (uint16_t)startI;
@@ -589,16 +608,25 @@ static int tokenRelevante(const char *tok) {
 }
 
 static const char *mapearGeneroAlias(const char *tok) {
-  if (!strcmp(tok, "ficcao") || !strcmp(tok, "scifi") || !strcmp(tok, "cientifica")) return "ficcao";
-  if (!strcmp(tok, "suspense") || !strcmp(tok, "thriller")) return "thriller";
-  if (!strcmp(tok, "acao") || !strcmp(tok, "action")) return "action";
-  if (!strcmp(tok, "comedia") || !strcmp(tok, "comedy") || !strcmp(tok, "engracado")) return "comedia";
-  if (!strcmp(tok, "terror") || !strcmp(tok, "horror") || !strcmp(tok, "medo")) return "terror";
-  if (!strcmp(tok, "animacao") || !strcmp(tok, "anime") || !strcmp(tok, "desenho")) return "anim";
-  if (!strcmp(tok, "romance") || !strcmp(tok, "romantico")) return "romanc";
-  if (!strcmp(tok, "documentario") || !strcmp(tok, "doc")) return "document";
-  if (!strcmp(tok, "fantasia") || !strcmp(tok, "fantasy")) return "fantas";
-  if (!strcmp(tok, "aventura") || !strcmp(tok, "adventure")) return "avent";
+  if (!strcmp(tok, "ficcao") || !strcmp(tok, "scifi") || !strcmp(tok, "cientifica") ||
+      !strcmp(tok, "science") || !strcmp(tok, "fantastika")) return "ficcao";
+  if (!strcmp(tok, "suspense") || !strcmp(tok, "thriller") || !strcmp(tok, "triller")) return "thriller";
+  if (!strcmp(tok, "acao") || !strcmp(tok, "action") || !strcmp(tok, "actionfilm") ||
+      !strcmp(tok, "boevik")) return "action";
+  if (!strcmp(tok, "comedia") || !strcmp(tok, "comedy") || !strcmp(tok, "engracado") ||
+      !strcmp(tok, "komodie") || !strcmp(tok, "komediya")) return "comedia";
+  if (!strcmp(tok, "terror") || !strcmp(tok, "horror") || !strcmp(tok, "medo") ||
+      !strcmp(tok, "uzhasy")) return "terror";
+  if (!strcmp(tok, "animacao") || !strcmp(tok, "anime") || !strcmp(tok, "desenho") ||
+      !strcmp(tok, "zeichentrick") || !strcmp(tok, "multfilm")) return "anim";
+  if (!strcmp(tok, "romance") || !strcmp(tok, "romantico") || !strcmp(tok, "romantik") ||
+      !strcmp(tok, "melodrama")) return "romanc";
+  if (!strcmp(tok, "documentario") || !strcmp(tok, "doc") || !strcmp(tok, "dokumentarfilm") ||
+      !strcmp(tok, "dokumentalny")) return "document";
+  if (!strcmp(tok, "fantasia") || !strcmp(tok, "fantasy") || !strcmp(tok, "fantasie") ||
+      !strcmp(tok, "fentezi")) return "fantas";
+  if (!strcmp(tok, "aventura") || !strcmp(tok, "adventure") || !strcmp(tok, "abenteuer") ||
+      !strcmp(tok, "priklyuchenie")) return "avent";
   return NULL;
 }
 
@@ -770,6 +798,302 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
     preencherSenseTituloDeCat(bestIdx[k], ci, mot, &out[got++]);
   }
   return got;
+}
+
+static void canonFraseBusca(const char *in, char *out, size_t cap) {
+  size_t w = 0;
+  int esp = 1;
+  if (!out || !cap) return;
+  if (!in) { out[0] = 0; return; }
+  for (size_t i = 0; in[i] && w + 1 < cap; i++) {
+    unsigned char c = (unsigned char)in[i];
+    if (isalnum(c)) {
+      out[w++] = (char)c;
+      esp = 0;
+    } else if (!esp && w + 1 < cap) {
+      out[w++] = ' ';
+      esp = 1;
+    }
+  }
+  while (w > 0 && out[w - 1] == ' ') w--;
+  out[w] = 0;
+}
+
+static int tituloMencionadoNaFrase(const char *norm, const char *tituloNorm) {
+  size_t n;
+  const char *p;
+  if (!norm || !tituloNorm || !tituloNorm[0]) return 0;
+  n = strlen(tituloNorm);
+  p = strstr(norm, tituloNorm);
+  while (p) {
+    int antesOk = (p == norm) || !isalnum((unsigned char)p[-1]);
+    int depoisOk = !p[n] || !isalnum((unsigned char)p[n]);
+    if (antesOk && depoisOk) return (int)(p - norm) + 1;
+    p = strstr(p + 1, tituloNorm);
+  }
+  return 0;
+}
+
+// Comparacao e o caso em que a frase traz dois titulos completos. A busca por
+// tokens perde o segundo titulo longo (o limite de dez tokens e consumido pelo
+// primeiro) e pode responder com o fallback generico mesmo quando os dois estao
+// no catalogo offline; primeiro procure os titulos como frase exata.
+static int contarTituloNaFrase(const char *norm, const char *tituloNorm) {
+  size_t n;
+  const char *p;
+  int total = 0;
+  if (!norm || !tituloNorm || !tituloNorm[0]) return 0;
+  n = strlen(tituloNorm);
+  p = strstr(norm, tituloNorm);
+  while (p) {
+    int antesOk = (p == norm) || !isalnum((unsigned char)p[-1]);
+    int depoisOk = !p[n] || !isalnum((unsigned char)p[n]);
+    if (antesOk && depoisOk) total++;
+    p = strstr(p + 1, tituloNorm);
+  }
+  return total;
+}
+
+static int anoDeQuatroDigitos(const char *p) {
+  if (!p) return 0;
+  for (int i = 0; i < 4; i++)
+    if (!isdigit((unsigned char)p[i])) return 0;
+  if (isdigit((unsigned char)p[4])) return 0;
+  return (p[0] - '0') * 1000 + (p[1] - '0') * 100 + (p[2] - '0') * 10 + (p[3] - '0');
+}
+
+static int anoLogoAposTrecho(const char *canon, long pos, int len) {
+  if (!canon || pos < 1 || len < 1) return 0;
+  const char *p = canon + pos - 1 + len;
+  for (int passo = 0; passo < 3 && p[passo]; passo++) {
+    if ((passo == 0 || !isdigit((unsigned char)p[passo - 1])) && isdigit((unsigned char)p[passo])) {
+      int ano = anoDeQuatroDigitos(p + passo);
+      if (ano >= 1900 && ano <= 2100) return ano;
+    }
+  }
+  return 0;
+}
+
+static int anoDoMeta(const char *meta) {
+  return meta ? anoDeQuatroDigitos(meta) : 0;
+}
+
+static int canonEhConectorComparacao(const char *canon) {
+  return canon && (!strcmp(canon, "contra") || !strcmp(canon, "versus") || !strcmp(canon, "vs"));
+}
+
+static int canonTemToken(const char *canon, const char *token) {
+  const char *q = canon;
+  if (!canon || !token || !token[0]) return 0;
+  while (*q) {
+    while (*q && !isalnum((unsigned char)*q)) q++;
+    size_t z = 0;
+    char wt[32];
+    while (q[z] && isalnum((unsigned char)q[z]) && z + 1 < sizeof wt) { wt[z] = q[z]; z++; }
+    wt[z] = 0;
+    q += z;
+    if (!strcmp(wt, token)) return 1;
+  }
+  return 0;
+}
+
+static int buscarTitulosMencionados(const char *normConsulta, int maxTitulos,
+                                    int soTipoFilme, int soTipoSerie,
+                                    SenseTitulo *out) {
+#define SENSE_MATCH_EXATO_MAX 32
+  int totalCat, got = 0, nMatch = 0;
+  long mpos[SENSE_MATCH_EXATO_MAX];
+  int mind[SENSE_MATCH_EXATO_MAX], mlen[SENSE_MATCH_EXATO_MAX], mord[SENSE_MATCH_EXATO_MAX], mcross[SENSE_MATCH_EXATO_MAX], manoOk[SENSE_MATCH_EXATO_MAX];
+  char mcan[SENSE_MATCH_EXATO_MAX][180];
+  int escolhidos[SENSE_MATCH_EXATO_MAX], nEsc = 0;
+  if (!normConsulta || !cat_n || !cat_item || !out || maxTitulos < 1) return 0;
+  if (maxTitulos > SENSE_TITULOS_MAX) maxTitulos = SENSE_TITULOS_MAX;
+  char consultaCan[SENSE_FRASE_MAX];
+  canonFraseBusca(normConsulta, consultaCan, sizeof consultaCan);
+  totalCat = cat_n();
+
+  for (int i = 0; i < totalCat; i++) {
+    const CatItem *ci = cat_item(i);
+    char nt[180], ntCan[180];
+    const char *p;
+    if (!itemSeguroParaPerfil(ci)) continue;
+    if (soTipoFilme && strcmp(ci->tipo, "movie") != 0) continue;
+    if (soTipoSerie && strcmp(ci->tipo, "series") != 0) continue;
+    dobrarAscii(ci->titulo, nt, sizeof nt);
+    canonFraseBusca(nt, ntCan, sizeof ntCan);
+    if (!ntCan[0]) continue;
+    size_t n = strlen(ntCan);
+    p = strstr(consultaCan, ntCan);
+    while (p && nMatch < SENSE_MATCH_EXATO_MAX) {
+      int antesOk = (p == consultaCan) || !isalnum((unsigned char)p[-1]);
+      int depoisOk = !p[n] || !isalnum((unsigned char)p[n]);
+      if (antesOk && depoisOk) {
+        mpos[nMatch] = (long)(p - consultaCan) + 1;
+        mlen[nMatch] = (int)n;
+        mind[nMatch] = i;
+        copiarTxt(mcan[nMatch], sizeof mcan[0], ntCan);
+        mcross[nMatch] = canonTemToken(ntCan, "vs") || canonTemToken(ntCan, "versus");
+        int anoPedido = anoLogoAposTrecho(consultaCan, mpos[nMatch], mlen[nMatch]);
+        manoOk[nMatch] = anoPedido && anoDoMeta(ci->meta) == anoPedido;
+        nMatch++;
+      }
+      p = strstr(p + 1, ntCan);
+    }
+    if (nMatch >= SENSE_MATCH_EXATO_MAX) break;
+  }
+
+  for (int i = 0; i < nMatch; i++) mord[i] = i;
+  for (int a = 0; a < nMatch; a++) {
+    for (int b = a + 1; b < nMatch; b++) {
+      int ma = mord[a], mb = mord[b];
+      int antes = 0;
+      if (mpos[mb] < mpos[ma]) antes = 1;
+      else if (mpos[mb] == mpos[ma]) {
+        if (mcross[mb] != mcross[ma]) antes = !mcross[mb];
+        else if (mlen[mb] > mlen[ma]) antes = 1;
+        else if (mlen[mb] == mlen[ma] && manoOk[mb] != manoOk[ma]) antes = manoOk[mb];
+        else if (mlen[mb] == mlen[ma] && manoOk[mb] == manoOk[ma] && mb < ma) antes = 1;
+      }
+      if (antes) {
+        mord[a] = mb;
+        mord[b] = ma;
+      }
+    }
+  }
+
+  int baseM[SENSE_MATCH_EXATO_MAX], nBase = 0;
+  long cobertoAte = -1;
+  for (int om = 0; om < nMatch; om++) {
+    int mi = mord[om];
+    if (canonEhConectorComparacao(mcan[mi])) {
+      int temAntes = 0, temDepois = 0;
+      for (int k = 0; k < nMatch; k++) {
+        if (k == mi || canonEhConectorComparacao(mcan[k])) continue;
+        if (mpos[k] < mpos[mi]) temAntes = 1;
+        if (mpos[k] > mpos[mi]) temDepois = 1;
+      }
+      if (temAntes && temDepois) continue;
+    }
+    if ((long)mpos[mi] < cobertoAte) continue;
+    baseM[nBase++] = mi;
+    cobertoAte = mpos[mi] + mlen[mi];
+  }
+
+  for (int om = 0; om < nMatch && nEsc < maxTitulos; om++) {
+    int mi = mord[om];
+    int trechoBase = 0, mencoes = 0, mesmoTitulo = 0, dupImdb = 0, trechoUsado = 0;
+    const CatItem *ci = cat_item(mind[mi]);
+    if (!ci) continue;
+    for (int b = 0; b < nBase; b++) {
+      int bm = baseM[b];
+      if (!strcmp(mcan[bm], mcan[mi])) mencoes++;
+      if (mpos[bm] == mpos[mi] && mlen[bm] == mlen[mi] &&
+          !strcmp(mcan[bm], mcan[mi]))
+        trechoBase = 1;
+    }
+    if (!trechoBase) continue;
+    for (int k = 0; k < nEsc; k++) {
+      const CatItem *prev = cat_item(mind[escolhidos[k]]);
+      if (prev && !strcmp(prev->imdb, ci->imdb)) dupImdb = 1;
+      if (!strcmp(mcan[escolhidos[k]], mcan[mi])) mesmoTitulo++;
+      if (mpos[escolhidos[k]] == mpos[mi] && mlen[escolhidos[k]] == mlen[mi]) trechoUsado = 1;
+    }
+    if (dupImdb || trechoUsado || mesmoTitulo >= mencoes) continue;
+    escolhidos[nEsc++] = mi;
+  }
+
+  for (int i = 0; i < nEsc; i++) {
+    int idx = mind[escolhidos[i]];
+    const CatItem *ci = cat_item(idx);
+    preencherSenseTituloDeCat(idx, ci, ci->genero, &out[got++]);
+  }
+  return got;
+#undef SENSE_MATCH_EXATO_MAX
+}
+
+static int tituloSenseRepetido(const SenseTitulo *base, int n, const SenseTitulo *cand,
+                               const char *normConsulta) {
+  char ca[180], cb[180], ta[180], tb[180], consultaCan[SENSE_FRASE_MAX];
+  int mesmos = 0, ocorrencias;
+  if (!base || !cand) return 0;
+  if (cand->imdb[0]) {
+    for (int i = 0; i < n; i++)
+      if (!strcmp(base[i].imdb, cand->imdb)) return 1;
+  }
+  dobrarAscii(cand->titulo, ta, sizeof ta);
+  canonFraseBusca(ta, ca, sizeof ca);
+  for (int i = 0; i < n; i++) {
+    dobrarAscii(base[i].titulo, tb, sizeof tb);
+    canonFraseBusca(tb, cb, sizeof cb);
+    if (ca[0] && !strcmp(ca, cb)) mesmos++;
+  }
+  if (!mesmos) return 0;
+  canonFraseBusca(normConsulta, consultaCan, sizeof consultaCan);
+  ocorrencias = contarTituloNaFrase(consultaCan, ca);
+  return mesmos >= ocorrencias;
+}
+
+static int tituloTemTokenExato(const SenseTitulo *titulo, const char *token) {
+  char nt[180], nc[180];
+  if (!titulo || !token || !token[0]) return 0;
+  dobrarAscii(titulo->titulo, nt, sizeof nt);
+  canonFraseBusca(nt, nc, sizeof nc);
+  const char *q = nc;
+  while (*q) {
+    while (*q && !isalnum((unsigned char)*q)) q++;
+    size_t z = 0;
+    char wt[32];
+    while (q[z] && isalnum((unsigned char)q[z]) && z + 1 < sizeof wt) { wt[z] = q[z]; z++; }
+    wt[z] = 0;
+    q += z;
+    if (!strcmp(wt, token)) return 1;
+  }
+  return 0;
+}
+
+// Quando dois titulos ja foram reconhecidos, so o restante da frase pode
+// representar um terceiro pedido. Buscar a frase inteira faria conectivos e
+// palavras dos proprios titulos competirem com o titulo abreviado.
+static int montarBuscaComplementar(const char *normConsulta, const SenseTitulo *titulos,
+                                   int nTitulos, char *out, size_t cap) {
+  char consultaCan[SENSE_FRASE_MAX];
+  size_t wout = 0;
+  if (!out || !cap) return 0;
+  out[0] = 0;
+  if (!normConsulta) return 0;
+  canonFraseBusca(normConsulta, consultaCan, sizeof consultaCan);
+  const char *p = consultaCan;
+  while (*p) {
+    while (*p && !isalnum((unsigned char)*p)) p++;
+    if (!*p) break;
+    size_t k = 0;
+    char w[32];
+    while (p[k] && isalnum((unsigned char)p[k]) && k + 1 < sizeof w) { w[k] = p[k]; k++; }
+    w[k] = 0;
+    p += k;
+    if (!tokenRelevante(w)) continue;
+    if (!strcmp(w, "contra") || !strcmp(w, "versus") || !strcmp(w, "vs")) {
+      int separador = 0;
+      for (int i = 0; i < nTitulos; i++) {
+        char nt[180], nc[180];
+        dobrarAscii(titulos[i].titulo, nt, sizeof nt);
+        canonFraseBusca(nt, nc, sizeof nc);
+        if (tituloMencionadoNaFrase(p, nc)) { separador = 1; break; }
+      }
+      if (separador) continue;
+    }
+    int noTitulo = 0;
+    for (int i = 0; i < nTitulos; i++) {
+      if (tituloTemTokenExato(&titulos[i], w)) { noTitulo = 1; break; }
+    }
+    if (noTitulo) continue;
+    size_t nw = strlen(w);
+    if (wout + nw + 2 >= cap) break;
+    if (wout) out[wout++] = ' ';
+    memcpy(out + wout, w, nw + 1);
+    wout += nw;
+  }
+  return wout > 0;
 }
 
 static void registrarContextoTitulos(const SenseResposta *r) {
@@ -1855,9 +2179,11 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     return;
   }
 
-  soFilme = temSubstr(norm, "filme") || temSubstr(norm, "movie");
-  soSerie = temSubstr(norm, "serie") || temSubstr(norm, "temporada") || temSubstr(norm, "episodio");
-  soCurto = temSubstr(norm, "curto") || temSubstr(norm, "rapido") || temSubstr(norm, "90 min") || temSubstr(norm, "hoje");
+  soFilme = temSubstr(norm, "film") || temSubstr(norm, "movie");
+  soSerie = temSubstr(norm, "serie") || temSubstr(norm, "temporada") || temSubstr(norm, "episodio") ||
+            temSubstr(norm, "serial") || temSubstr(norm, "seriya");
+  soCurto = temSubstr(norm, "curto") || temSubstr(norm, "rapido") || temSubstr(norm, "90 min") || temSubstr(norm, "hoje") ||
+            temSubstr(norm, "kurz") || temSubstr(norm, "korotk");
 
   // 1. Classifica intencao com prioridade clara (mutacoes explicitas primeiro)
   ehLista = (temSubstr(norm, "cri") || temSubstr(norm, "nov") || temSubstr(norm, "faz") || temSubstr(norm, "adicion") || temSubstr(norm, "mont")) &&
@@ -2079,7 +2405,29 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     SenseBloco *bc = &out->blocos[out->nBlocos++];
     bc->tipo = SENSE_B_COMPARAR;
     copiarTxt(bc->cabecalho, sizeof bc->cabecalho, txtLoc("Comparar opções"));
-    bc->nTitulos = buscarNoCatalogo(limpa, 3, soFilme, soSerie, 0, 1, bc->titulos);
+    SenseTitulo exatos[3], achados[3];
+    int nExatos = buscarTitulosMencionados(norm, 3, soFilme, soSerie, exatos);
+    int nAchados = 0;
+    bc->nTitulos = 0;
+    for (int i = 0; i < nExatos && bc->nTitulos < 3; i++)
+      bc->titulos[bc->nTitulos++] = exatos[i];
+    if (nExatos < 3) {
+      char complemento[96];
+      const char *consultaBusca = limpa;
+      int buscarComplemento = 1;
+      int permitirFallback = 1;
+      if (nExatos > 0) {
+        buscarComplemento = montarBuscaComplementar(norm, exatos, nExatos, complemento, sizeof complemento);
+        consultaBusca = complemento;
+        permitirFallback = 0;
+      }
+      if (buscarComplemento)
+        nAchados = buscarNoCatalogo(consultaBusca, 3, soFilme, soSerie, 0, permitirFallback, achados);
+    }
+    for (int i = 0; i < nAchados && bc->nTitulos < 3; i++) {
+      if (!tituloSenseRepetido(bc->titulos, bc->nTitulos, &achados[i], norm))
+        bc->titulos[bc->nTitulos++] = achados[i];
+    }
     if (bc->nTitulos < 2 && nLastTitulos >= 2) {
       bc->nTitulos = 0;
       for (int i = 0; i < nLastTitulos && i < 3; i++)
