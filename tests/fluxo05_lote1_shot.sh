@@ -21,10 +21,18 @@ if [ "$(uname)" = Darwin ]; then
 else
   cc "${sources[@]}" tests/fluxo05_lote1_shot.c -Isrc -o "$work/shot" -O1 -g \
     $(pkg-config --cflags --libs sdl2 SDL2_image SDL2_ttf) -lGL -lz -lm -lpthread -ldl -Wno-deprecated-declarations
-  run=(xvfb-run -a -s "-screen 0 1920x1080x24")
+  # O mesmo arranque do cap.py: Xvfb com GLX e Mesa por software.
+  if [ -z "${DISPLAY:-}" ]; then
+    Xvfb :99 -screen 0 1920x1080x24 -ac +extension GLX +render -noreset >"$work/xvfb.log" 2>&1 &
+    xvfb=$!; trap 'kill $xvfb 2>/dev/null; rm -rf "$work"' EXIT
+    for _ in $(seq 50); do [ -S /tmp/.X11-unix/X99 ] && break; sleep .1; done
+    export DISPLAY=:99
+  fi
+  export LIBGL_ALWAYS_SOFTWARE=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/tmp}
+  run=()
 fi
 for mat in vidro solido; do
   d="$work/dados-$mat"; mkdir -p "$d"
   NUVIO_DADOS="$d" NUVIO_SHOT_VIDRO=$([ $mat = vidro ] && echo 1 || echo 0) NUVIO_SHOT_FUNDO="$fundo" \
-    "${run[@]}" "$work/shot" "$out/$mat"
+    ${run[@]+"${run[@]}"} "$work/shot" "$out/$mat"
 done
