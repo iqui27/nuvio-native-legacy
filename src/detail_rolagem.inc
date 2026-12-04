@@ -572,48 +572,118 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
   }
 }
 
+static void rolagemTrilhaLegenda(float x, float y, const char *rotulo, const char *valor,
+                                unsigned cor, float a) {
+  float w = anim_clamp(txt_largura(ROL_TXT(BODY_L_STRONG),valor)+28,216,380);
+  x = anim_clamp(x,ROL_X,ROL_X+ROL_W-w);
+  GfxRect caixa = {x,y,w,68};
+  rolagemCor(caixa,NV_R_CARD,NV_C_EO_CARD,a);
+  gfx_anel(caixa,NV_R_CARD/caixa.h,1,GFX_TOK_RGB(NV_C_EO_GLASS_STROKE),
+           GFX_TOK_A(NV_C_EO_GLASS_STROKE)*a);
+  rolagemTexto(ROL_TXT(CAPTION_STRONG),rotulo,cor,x+14,y+10,w-28,0,a);
+  rolagemTexto(ROL_TXT(BODY_L_STRONG),valor,NV_C_EO_TEXT,x+14,y+33,w-28,0,a);
+}
+
 static void rolagemTrilha(float y, float a, const CatItem *ci) {
   int n = secaoN(SEC_PROGTEMP);
+  if (n<=0) return;
   int c = foco.fileira==SEC_PROGTEMP ? foco.coluna : foco.colunaLembrada[SEC_PROGTEMP];
   c = (int)anim_clamp(c,0,n-1);
   int inicio = c >= 10 ? c-8 : 0, fim = n < inicio+10 ? n : inicio+10;
-  float passo = ROL_W/fmaxf(1,fim-inicio-1), antX=0, antY=0;
-  int antNota=0, minima=101, maxima=0;
-  for (int i=inicio; i<fim; i++) {
-    int nota=rolagemNota(i);
-    if (nota>0 && nota<minima) minima=nota;
-    if (nota>maxima) maxima=nota;
+  const float topo = y+372, base = y+920, relevo = 396;
+  const float passo = (ROL_W-160)/fmaxf(1,fim-inicio-1);
+  int notas[N_ITENS]={0}, vale=-1, pico=-1;
+  int temporadaNumero=temporadaEm(temporada), total=cat_n_episodios(idx);
+  for (int j=0, i=0; j<total && i<n; j++) {
+    const CatEp *ep=cat_episodio(idx,j);
+    if (!ep || (ci->nTemporadas>0 && ep->temporada!=temporadaNumero)) continue;
+    int nota=ep->notaImdb>0 ? ep->notaImdb : ep->nota;
+    if (nota<=0) {
+      int fonte=notasExtraTemp(ep->temporada);
+      for (int k=0; fonte>=0 && k<extras_n_eps(fonte); k++) {
+        if (extras_ep_numero(fonte,k)!=ep->episodio) continue;
+        nota=extras_ep_nota(fonte,k);
+        break;
+      }
+    }
+    notas[i]=nota;
+    if (nota>0) {
+      if (vale<0 || nota<notas[vale]) vale=i;
+      if (pico<0 || nota>notas[pico]) pico=i;
+    }
+    i++;
   }
+  int amplitude = pico>=0 ? notas[pico]-notas[vale] : 0;
+  float altura[10];
+  for (int i=inicio; i<fim; i++)
+    altura[i-inicio] = topo+relevo-(amplitude && notas[i]>0 ? relevo*(notas[i]-notas[vale])/amplitude : 0);
+
   char s[200];
   snprintf(s,sizeof s,i18n("Você está no ponto %d de %d."),c+1,n);
   rolagemTexto(ROL_TXT(DISPLAY),s,NV_C_GLASS_FG,ROL_X,y+196,ROL_W,0,a);
   snprintf(s,sizeof s,i18n("%d episódios à frente"),n-c-1);
   rolagemTexto(ROL_TXT(BODY),s,NV_C_GLASS_FG_66,ROL_X,y+252,ROL_W,0,a);
+
+  for (int i=inicio+1; i<fim; i++) {
+    if (notas[i]<=0 || notas[i-1]<=0) continue;
+    float x=ROL_X+80+(i-inicio-1)*passo;
+    float esq=altura[i-inicio-1], dir=altura[i-inicio];
+    float h=base-topo;
+    unsigned cor=i<=c ? NV_C_ACCENT_BLOOM : NV_C_EO_GLASS;
+    gfx_rect((GfxRect){x,topo,passo,h},0,GFX_AREA_GRAFICO,0,(esq-topo)/h,(dir-topo)/h,0,
+             GFX_TOK_RGB(cor),GFX_TOK_A(cor)*a);
+    h=fmaxf(1,fabsf(dir-esq));
+    cor=i<=c ? NV_C_EO_ACCENT : NV_C_EO_TRAIL_AHEAD;
+    gfx_rect((GfxRect){x,fminf(dir,esq),passo,h},0,GFX_LINHA,(i<=c ? 3 : 2)/h,dir<esq,0,0,
+             GFX_TOK_RGB(cor),GFX_TOK_A(cor)*a);
+  }
   for (int i=inicio; i<fim; i++) {
     const CatEp *ep=rolagemEp(i);
     if (!ep) continue;
-    int nota=rolagemNota(i), f=i==c && secaoAlvo(SEC_PROGTEMP);
-    float x=ROL_X+78+(i-inicio)*(passo-156/fmaxf(1,fim-inicio-1));
-    float z=y+740-(nota && maxima>minima ? 370.f*(nota-minima)/(maxima-minima) : 0);
-    if (i>inicio && nota && antNota) {
-      float h=fmaxf(1,fabsf(z-antY));
-      unsigned cor = i<=c ? NV_C_ACCENT : NV_C_GLASS_FG_32;
-      gfx_rect((GfxRect){antX,fminf(z,antY),x-antX,h},0,GFX_LINHA,2/h,z<antY,0,0,
-               GFX_TOK_RGB(cor),GFX_TOK_A(cor)*a);
-    }
-    if (f) rolagemCor((GfxRect){x-32,z-32,64,64},NV_R_PILL,NV_C_ACCENT_GLOW,a);
-    rolagemCor((GfxRect){x-7,z-7,14,14},NV_R_PILL,f ? NV_C_GLASS_FG : NV_C_ACCENT,a);
-    snprintf(s,sizeof s,"E%d",ep->episodio);
-    rolagemTexto(ROL_TXT(CAPTION_STRONG),s,NV_C_GLASS_FG_66,x-45,y+940,90,1,a);
+    int f=i==c && secaoAlvo(SEC_PROGTEMP);
+    float x=ROL_X+80+(i-inicio)*passo, z=altura[i-inicio];
     if (f) {
-      rolagemTexto(ROL_TXT(LABEL),rolagemEpNome(ep),NV_C_GLASS_FG,x+42,z-15,320,0,a);
-      if (rolagemEpAtual(ci,ep) && ci->restanteMin>0) {
-        snprintf(s,sizeof s,i18n("Faltam %d min"),ci->restanteMin);
-        rolagemTexto(ROL_TXT(CAPTION),s,NV_C_GLASS_FG_66,x+42,z+18,320,0,a);
+      GfxRect halo={x-34,z-34,68,68};
+      rolagemCor(halo,NV_R_PILL,NV_C_EO_ACCENT_GLOW,a);
+      gfx_anel(halo,.5f,2,GFX_TOK_RGB(NV_C_EO_ACCENT),a);
+      rolagemCor((GfxRect){x-16,z-16,32,32},NV_R_PILL,NV_C_EO_ACCENT,a);
+    }
+    float raio=f ? 11 : 6;
+    rolagemCor((GfxRect){x-raio,z-raio,2*raio,2*raio},NV_R_PILL,
+               f ? NV_C_EO_TEXT : notas[i]>0 ? NV_C_EO_ACCENT : NV_C_EO_TEXT_DIM,a);
+    snprintf(s,sizeof s,"E%d",ep->episodio);
+    rolagemTexto(ROL_TXT(CAPTION_STRONG),s,i<=c ? NV_C_EO_TEXT : NV_C_EO_TEXT_66,x-45,y+940,90,1,a);
+    if (!rolagemTransitando()) ponteiro_alvo(x-32,z-32,64,64,ponteiroDetalhe,NULL,SEC_PROGTEMP,i);
+  }
+  if (amplitude>0) {
+    const int extremos[]={pico,vale};
+    for (int e=0; e<2; e++) {
+      int i=extremos[e];
+      const CatEp *ep=i>=inicio && i<fim ? rolagemEp(i) : NULL;
+      if (!ep) continue;
+      float x=ROL_X+80+(i-inicio)*passo, z=altura[i-inicio];
+      char nota[24];
+      snprintf(s,sizeof s,"%s · E%d",i18n(e ? "Baixa" : "Pico"),ep->episodio);
+      snprintf(nota,sizeof nota,"%.1f",notas[i]/10.f);
+      rolagemTrilhaLegenda(x-(e ? 110 : 230),z+(e ? 24 : -90),s,nota,
+                           e ? NV_C_EO_TEXT_66 : NV_C_EO_ACCENT,a);
+    }
+  }
+  const CatEp *ep=rolagemEp(c);
+  if (ep && secaoAlvo(SEC_PROGTEMP)) {
+    float x=ROL_X+80+(c-inicio)*passo, z=altura[c-inicio];
+    char valor[200];
+    snprintf(s,sizeof s,"E%d",ep->episodio);
+    snprintf(valor,sizeof valor,"%s",rolagemEpNome(ep));
+    if (rolagemEpAtual(ci,ep)) {
+      snprintf(s,sizeof s,"%s · E%d · %d%%",i18n("Você"),ep->episodio,ci->progresso);
+      if (ci->restanteMin>0) {
+        char tempo[32];
+        snprintf(tempo,sizeof tempo,i18n("Faltam %d min"),ci->restanteMin);
+        snprintf(valor,sizeof valor,i18n("%s · %s"),tempo,rolagemEpNome(ep));
       }
     }
-    if (!rolagemTransitando()) ponteiro_alvo(x-32,z-32,64,64,ponteiroDetalhe,NULL,SEC_PROGTEMP,i);
-    antX=x; antY=z; antNota=nota;
+    rolagemTrilhaLegenda(x<ROL_X+ROL_W-410 ? x+44 : x-424,z-34,s,valor,NV_C_EO_ACCENT,a);
   }
 }
 
