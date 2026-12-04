@@ -23,5 +23,5 @@ else
     -e FAROL_SHOT_FONTE -e FAROL_SHOT_DEFS -e FAROL_SHOT_JOBS nuvio-build:2.1 \
     bash tests/farol_shot.sh "$saida" | tee "$log"
 fi
-rg -q '^fluxo02_lote2: ok$' "$log"
-echo "fluxo02_lote2.sh: $(rg -c '^  ok:' "$log") verificações"
+grep -q '^fluxo02_lote2: ok$' "$log"
+echo "fluxo02_lote2.sh: $(grep -c '^  ok:' "$log") verificações"
