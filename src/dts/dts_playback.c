@@ -256,7 +256,8 @@ static int titleSaysDtsHra(const char *title) {
 static int titleSaysDtsX(const char *title) {
   return titleHasWord(title, "dtsx") || titleHasAdjacentWords(title, "dts", "x");
 }
-static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t) {
+static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t,
+                                int ordinalConfirmed) {
   if (!selected->codec[0]) return 1;
   const char *sf = audioinfo_codec(selected->codec);
   const char *cf = audioinfo_codec(t->codec);
@@ -274,15 +275,17 @@ static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t) {
        * under-specified ("DTS-HD 5.1" often omits MA), so it must not veto. */
       if (!strcmp(tf, "DTS-HD MA") && !strcmp(sf, "DTS-HD")) return 0;
       if (titleSaysDtsHra(t->title)) return !strcmp(sf, "DTS-HD");
-    } else if (titleSaysDtsCore(t->title)) return 0;
-    return 1;   /* absent, generic or under-specified titles do not discriminate */
+    } else if (titleSaysDtsCore(t->title) &&
+               !(ordinalConfirmed && !strcmp(sf, "DTS-HD MA"))) return 0;
+    return 1;   /* absent, generic or under-specified titles do not discriminate; on a
+                 * confirmed ordinal, a core note is weaker than Master Audio evidence */
   }
   if (!strcmp(sf, "DTS") && strcmp(cf, "DTS")) return 1;
   return 0;
 }
-static int trackMatches(DtsPlayback *p, const DtsTrack *t) {
+static int trackMatches(DtsPlayback *p, const DtsTrack *t, int ordinalConfirmed) {
   return t->kind == DTS_AUDIO && codecFeeds(p, t->codec) &&
-      selectedCodecMatches(&p->selected, t) &&
+      selectedCodecMatches(&p->selected, t, ordinalConfirmed) &&
       (!p->selected.language[0] || ling_casa(t->language, p->selected.language)) &&
       (!p->selected.channels || t->channels == p->selected.channels);
 }
@@ -352,14 +355,14 @@ static int prepareMode(DtsPlayback *p, int stream, int core, double target,int r
     if (!p->source_count) desired = first_audio;
     int ordinal_matches = !p->selected_known;
     for (i = 0; i < info->n_tracks; i++)
-      if (info->tracks[i].stream_index == desired && trackMatches(p, &info->tracks[i]))
+      if (info->tracks[i].stream_index == desired && trackMatches(p, &info->tracks[i], 1))
         ordinal_matches = 1;
     if ((p->source_count && count != p->source_count) || !ordinal_matches) {
       /* A reordered or filtered native list needs a unique metadata match. */
       desired = -1;
       for (i = 0; i < info->n_tracks; i++) {
         const DtsTrack *t = &info->tracks[i];
-        if (p->selected_known && p->selected.language[0] && trackMatches(p, t)) {
+        if (p->selected_known && p->selected.language[0] && trackMatches(p, t, 0)) {
           desired = t->stream_index; matches++;
         }
       }

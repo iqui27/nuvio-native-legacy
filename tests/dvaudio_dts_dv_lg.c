@@ -940,6 +940,25 @@ int main(void) {
     puts("dvaudio_dts_dv_lg: case 16 (und language does not reject exact DTS-HD evidence) ok");
   }
 
+  /* 17. A weak title note about the DTS core must not contradict stronger
+   * frame/CodecID evidence that the selected row is Master Audio, even when
+   * the TV exposes only the generic DTS label. */
+  {
+    const FixTrack mkv_core_note_ma[] = {
+      {"A_DTS", "en", "English 5.1", "dts", 6, NV_DTS_KIND_MA},
+    };
+    const FixTrack tv_generic[] = {{"dts", "en", "DTS", "dts", 6}};
+    setup_fixture(1, 1, 1, mkv_core_note_ma, 1, tv_generic, 1, 0);
+    pthread_mutex_lock(&eng_mu);
+    snprintf(eng_tracks[1].title, sizeof eng_tracks[1].title, "English 5.1 (DTS core)");
+    pthread_mutex_unlock(&eng_mu);
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL);
+    pump_until_ready(10);
+    assert(eng_last_stream == 10 && eng_audio_swaps == 0);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 17 (core title note does not veto proven Master Audio) ok");
+  }
 
   puts("dvaudio_dts_dv_lg ok");
   return 0;
