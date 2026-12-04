@@ -870,13 +870,17 @@ static int popularFilDeCena(const FarolCena *cp, const FarolComporCand *sc, int 
 // contrato: nunca reaproveitar).
 static int comporSofaHome(const SensePolitica *pol, int nCand, FarolHomeFil filOut[2]) {
   const CatItem *ptrs[128];
-  CatItem tmpCat[128];
   int idxs[128], candMap[128], bonus[128];
+  int cap = nCand < 128 ? nCand : 128;
   int nSel = 0, i, j;
+  CatItem *tmpCat;
   FarolHomeFil *nf;
   char exp[128];
 
-  for (i = 0; i < nCand && nSel < 128; i++) {
+  if (cap < 6) return 0;
+  tmpCat = malloc((size_t)cap * sizeof *tmpCat);
+  if (!tmpCat) return 0;
+  for (i = 0; i < nCand && nSel < cap; i++) {
     if (refC[i].catIdx < 0 || !cat_copiar_item(refC[i].catIdx, &tmpCat[nSel]))
       continue;
     if (strcmp(tmpCat[nSel].imdb, refC[i].imdb) != 0) continue;
@@ -888,7 +892,10 @@ static int comporSofaHome(const SensePolitica *pol, int nCand, FarolHomeFil filO
                     : 0;
     nSel++;
   }
-  if (nSel < 6) return 0;
+  if (nSel < 6) {
+    free(tmpCat);
+    return 0;
+  }
 
   if (!pol->infantil && pol->nPerfis >= 2 && sensepolitica_ordenar_sofa) {
     sensepolitica_ordenar_sofa(pol, ptrs, idxs, nSel);
@@ -904,6 +911,7 @@ static int comporSofaHome(const SensePolitica *pol, int nCand, FarolHomeFil filO
       idxs[j + 1] = k;
     }
   }
+  free(tmpCat);
 
   nf = &filOut[0];
   memset(nf, 0, sizeof *nf);
