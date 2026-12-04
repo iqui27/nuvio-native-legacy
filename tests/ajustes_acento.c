@@ -1,6 +1,7 @@
 #define corviva_contraste medirContraste
 #include "../src/ajustes.c"
 #undef corviva_contraste
+#include "../src/login.c"
 #include <assert.h>
 
 float corviva_contraste(const float a[3], const float b[3]);
@@ -21,7 +22,28 @@ static void conferirTinta(const char *nome, unsigned fundo, unsigned esperada) {
   printf("%s  #%06X → #%06X  %.3f:1\n", nome, fundo, escolhida, contraste);
   assert(!memcmp(rgb, fill, sizeof rgb));
   assert(escolhida == esperada);
-  assert(contraste >= 4.5f);
+  {
+    float principal[3], secundaria[3], esperado[3];
+    loginAcentoFocado(rgb[0], rgb[1], rgb[2], 1, &principal[0], &principal[1], &principal[2]);
+    loginAcentoFocado(rgb[0], rgb[1], rgb[2], 0, &secundaria[0], &secundaria[1], &secundaria[2]);
+    corDeHex(fundo, &esperado[0], &esperado[1], &esperado[2]);
+    assert(!memcmp(principal, esperado, sizeof esperado));
+    if (fundo == (NV_C_ACCENT >> 8)) {
+      float contrasteSecundario;
+      corDeHex(LG_ACCENT_SECUNDARIO >> 8, &esperado[0], &esperado[1], &esperado[2]);
+      corDeHex(tintaFocoLogin(), &tinta[0], &tinta[1], &tinta[2]);
+      assert(tintaFocoLogin() == GFX_CINZA_RGB(255));
+      contrasteSecundario = corviva_contraste(secundaria, tinta);
+      printf("Login secundário branco  #%06X → #%06X  %.3f:1\n",
+             LG_ACCENT_SECUNDARIO >> 8, tintaFocoLogin(), contrasteSecundario);
+      assert(contrasteSecundario >= 4.5f);
+    }
+    assert(!memcmp(secundaria, esperado, sizeof esperado));
+  }
+  if (fundo == (NV_C_ACCENT >> 8)) {
+    assert(escolhida == GFX_CINZA_RGB(255));
+    assert(contraste >= 3.0f && contraste < 4.5f);
+  } else assert(contraste >= 4.5f);
 }
 
 static void mudarDinamico(unsigned fundo) {
@@ -29,7 +51,8 @@ static void mudarDinamico(unsigned fundo) {
 }
 
 int main(void) {
-  const unsigned escura = NV_C_ACCENT_INK >> 8, clara = NV_C_TEXT_PRIMARY >> 8;
+  const unsigned escura = NV_C_GLASS_BG >> 8, clara = GFX_CINZA_RGB(255);
+  const unsigned claro = TEMA_ACENTO[0].fill, rosa = NV_C_ACCENT >> 8;
   float fundo[3], tintaEscura[3], tintaClara[3], neutra[3] = { 0, 0, 0 };
   int fixos = 0;
   corDeHex(escura, &tintaEscura[0], &tintaEscura[1], &tintaEscura[2]);
@@ -51,21 +74,21 @@ int main(void) {
   assert(medicoes == antes);
 
   valor[AJ_TEMA] = AJ_TEMA_DINAMICA;
-  mudarDinamico(NV_C_ACCENT >> 8);
-  conferirTinta("Da arte, acento padrão do Pencil", NV_C_ACCENT >> 8, escura);
+  mudarDinamico(claro);
+  conferirTinta("Da arte, acento claro", claro, escura);
   assert(medicoes > antes);
   antes = medicoes;
-  conferirTinta("Da arte, mesmo RGB", NV_C_ACCENT >> 8, escura);
+  conferirTinta("Da arte, mesmo RGB", claro, escura);
   valor[AJ_TEMA] = AJ_TEMA_IMERSIVA;
-  conferirTinta("Imersiva, mesmo RGB", NV_C_ACCENT >> 8, escura);
+  conferirTinta("Imersiva, mesmo RGB", claro, escura);
   assert(medicoes == antes);
 
   mudarDinamico(TEMA_ACENTO[2].fill);
   conferirTinta("Imersiva, novo RGB", TEMA_ACENTO[2].fill, clara);
   assert(medicoes > antes);
   antes = medicoes;
-  mudarDinamico(NV_C_ACCENT >> 8);
-  conferirTinta("Imersiva, retorno ao RGB inicial", NV_C_ACCENT >> 8, escura);
+  mudarDinamico(claro);
+  conferirTinta("Imersiva, retorno ao RGB inicial", claro, escura);
   assert(medicoes > antes);
 
   mudarDinamico(0x777777u);
@@ -78,7 +101,7 @@ int main(void) {
   conferirTinta("Reserva do perfil seguro", TEMA_ACENTO[AJ_TEMA_RESERVA].fill, clara);
 
   valor[AJ_TEMA] = AJ_TEMA_TEXTURA;
-  mudarDinamico(NV_C_ACCENT >> 8);
+  mudarDinamico(claro);
   nv_textura_viva.ok = 1;
   nv_textura_viva.tintaBranca = 1;
   texturaLigada = 0;
@@ -91,6 +114,19 @@ int main(void) {
   nv_textura_viva.ok = 0;
   assert(ajustes_tinta_preenchimento(20, 255) == escura);
   puts("Textura: tinta do recorte preservada e acento liso cobre a ausência de recorte");
-  puts("ajustes_acento: 18 fixos, padrão do Pencil, cache dinâmico e fallback OK");
+
+  valor[AJ_TEMA] = AJ_TEMA_DINAMICA;
+  mudarDinamico(rosa);
+  conferirTinta("Da arte, rosa exato do Pencil", rosa, clara);
+  mudarDinamico(claro);
+  assert(ajustes_acento_entrada(1) == 0);
+  conferirTinta("Entrada sem perfil, rosa do Pencil", rosa, clara);
+  assert(ajustes_tinta_foco() == 255);
+  assert(ajustes_tinta_preenchimento(18, 255) == clara);
+  valor[AJ_TEMA] = 0;
+  conferirTinta("Entrada com tema Branco", claro, escura);
+  assert(ajustes_tinta_foco() == 18);
+  assert(ajustes_acento_entrada(0) == 1);
+  puts("ajustes_acento: 18 fixos, exceção do rosa, cache dinâmico e fallback OK");
   return 0;
 }
