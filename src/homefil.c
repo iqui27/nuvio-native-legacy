@@ -296,7 +296,7 @@ static int cfIndice(const char *pastaId) {
 static void cfSerializar(char *buf, size_t tam) {
   buf[0] = 0;
   if (!cfN) return;
-  size_t uso = (size_t)snprintf(buf, tam, CF_CABECALHO "\n");
+  size_t uso = (size_t)snprintf(buf, tam, "\t" CF_CABECALHO "\n");
   for (int i = 0; i < cfN; i++) {
     if (cfFixas[i].legado && cfFixas[i].destinoKit[0])
       uso += (size_t)snprintf(buf + uso, tam - uso, CF_DESTINO_KIT "%s%s%s\n",
