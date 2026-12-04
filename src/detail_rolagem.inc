@@ -576,11 +576,13 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
   }
 }
 
-static void rolagemTrilhaLegenda(float x, float y, const char *rotulo, const char *valor,
-                                unsigned cor, float a) {
+static GfxRect rolagemTrilhaCaixa(float x, float y, const char *valor) {
   float w = anim_clamp(txt_largura(ROL_TXT(BODY_L_STRONG),valor)+28,216,380);
-  x = anim_clamp(x,ROL_X,ROL_X+ROL_W-w);
-  GfxRect caixa = {x,y,w,68};
+  return (GfxRect){anim_clamp(x,ROL_X,ROL_X+ROL_W-w),y,w,68};
+}
+static void rolagemTrilhaLegenda(GfxRect caixa, const char *rotulo, const char *valor,
+                                unsigned cor, float a) {
+  float x=caixa.x, y=caixa.y, w=caixa.w;
   rolagemCor(caixa,NV_R_CARD,NV_C_EO_CARD,a);
   gfx_anel(caixa,NV_R_CARD/caixa.h,1,GFX_TOK_RGB(NV_C_EO_GLASS_STROKE),
            GFX_TOK_A(NV_C_EO_GLASS_STROKE)*a);
@@ -659,20 +661,7 @@ static void rolagemTrilha(float y, float a, const CatItem *ci) {
     rolagemTexto(ROL_TXT(CAPTION_STRONG),s,i<=c ? NV_C_EO_TEXT : NV_C_EO_TEXT_66,x-45,y+940,90,1,a);
     if (!rolagemTransitando()) ponteiro_alvo(x-32,z-32,64,64,ponteiroDetalhe,NULL,SEC_PROGTEMP,i);
   }
-  if (amplitude>0) {
-    const int extremos[]={pico,vale};
-    for (int e=0; e<2; e++) {
-      int i=extremos[e];
-      const CatEp *ep=i>=inicio && i<fim ? rolagemEp(i) : NULL;
-      if (!ep || (i == c && secaoAlvo(SEC_PROGTEMP))) continue;
-      float x=ROL_X+80+(i-inicio)*passo, z=altura[i-inicio];
-      char nota[24];
-      snprintf(s,sizeof s,"%s · E%d",i18n(e ? "Baixa" : "Pico"),ep->episodio);
-      snprintf(nota,sizeof nota,"%.1f",notas[i]/10.f);
-      rolagemTrilhaLegenda(x-(e ? 110 : 230),z+(e ? 24 : -90),s,nota,
-                           e ? NV_C_EO_TEXT_66 : NV_C_EO_ACCENT,a);
-    }
-  }
+  GfxRect destaque={0};
   const CatEp *ep=rolagemEp(c);
   if (ep && secaoAlvo(SEC_PROGTEMP)) {
     float x=ROL_X+80+(c-inicio)*passo, z=altura[c-inicio];
@@ -687,7 +676,24 @@ static void rolagemTrilha(float y, float a, const CatItem *ci) {
         snprintf(valor,sizeof valor,i18n("%s · %s"),tempo,rolagemEpNome(ep));
       }
     }
-    rolagemTrilhaLegenda(x<ROL_X+ROL_W-410 ? x+44 : x-424,z-34,s,valor,NV_C_EO_ACCENT,a);
+    destaque=rolagemTrilhaCaixa(x<ROL_X+ROL_W-410 ? x+44 : x-424,z-34,valor);
+    rolagemTrilhaLegenda(destaque,s,valor,NV_C_EO_ACCENT,a);
+  }
+  if (amplitude>0) {
+    const int extremos[]={pico,vale};
+    for (int e=0; e<2; e++) {
+      int i=extremos[e];
+      const CatEp *ep=i>=inicio && i<fim ? rolagemEp(i) : NULL;
+      if (!ep || (i == c && secaoAlvo(SEC_PROGTEMP))) continue;
+      float x=ROL_X+80+(i-inicio)*passo, z=altura[i-inicio];
+      char nota[24];
+      snprintf(s,sizeof s,"%s · E%d",i18n(e ? "Baixa" : "Pico"),ep->episodio);
+      snprintf(nota,sizeof nota,"%.1f",notas[i]/10.f);
+      GfxRect caixa=rolagemTrilhaCaixa(x-(e ? 110 : 230),z+(e ? 24 : -90),nota);
+      if (destaque.w>0 && caixa.x<destaque.x+destaque.w && destaque.x<caixa.x+caixa.w &&
+          caixa.y<destaque.y+destaque.h && destaque.y<caixa.y+caixa.h) continue;
+      rolagemTrilhaLegenda(caixa,s,nota,e ? NV_C_EO_TEXT_66 : NV_C_EO_ACCENT,a);
+    }
   }
 }
 
