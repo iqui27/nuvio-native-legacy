@@ -966,6 +966,34 @@ static void rollbackMesclaPinDuplicado(void) {
   verificarTexto("colfixada.txt", "#cf2\nconta:kit_0_0\tAccount Favorites\n");
 }
 
+static void renamePinAtualImportKitPreservaOrigem(void) {
+  const char *origem = "conta:conta:kit_0_0";
+  const char *chaveOrigem = "colpin_conta:conta:kit_0_0";
+  const char *chaveDestino = "colpin_conta:kit_0_0";
+  const char *conta = "[" GRUPO("conta", "Conta",
+      PASTA("conta:kit_0_0", "Renomeada", "2") ","
+      PASTA("kit_0_0", "Nome antigo", "3")) "]";
+  const char *fixacoes = "#cf2\nconta:conta:kit_0_0\tNome antigo\n";
+  dados_iniciar(NULL);
+  perfilAtivo = 1;
+  assert(col_definir_json(conta) == 2);
+  assert(dados_gravar("colfixada.txt", fixacoes));
+  assert(dados_gravar("fileirasui-p1.txt", "hero colpin_conta:conta:kit_0_0\n"
+      "linha colpin_conta:conta:kit_0_0\t1\t3\t2\t0\tNome antigo\n"
+      "visibilidade colpin_conta:conta:kit_0_0\n"));
+  fil_definir_perfil(2);
+  cf_definir_perfil(2);
+  fil_definir_perfil(1);
+  cf_definir_perfil(1);
+  assert(cf_fixada(origem));
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  assert(cf_fixada(origem) && !cf_fixada("conta:kit_0_0"));
+  assert(homefil_indice(chaveOrigem) >= 0 && homefil_indice(chaveDestino) < 0);
+  assert(fil_tipo(chaveOrigem) == FIL_TIPO_COLECAO && fil_oculta(chaveOrigem));
+  assert(!strcmp(fil_hero_fonte(), chaveOrigem));
+  verificarTexto("colfixada.txt", fixacoes);
+}
+
 static void offlineMostraPinContaEmCache(void) {
   const char *cache = "[" GRUPO("conta", "Conta",
       PASTA("conta:kit_0_0", "Account Favorites", "2")) "]";
@@ -2346,6 +2374,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "refixar-kit-trocado")) refixarKitAntigo(1);
   else if (argc == 2 && !strcmp(argv[1], "fixar-pasta-da-conta")) fixarPastaDaConta();
   else if (argc == 2 && !strcmp(argv[1], "rollback-mescla-pin-duplicado")) rollbackMesclaPinDuplicado();
+  else if (argc == 2 && !strcmp(argv[1], "rename-pin-atual-import-kit")) renamePinAtualImportKitPreservaOrigem();
   else if (argc == 2 && !strcmp(argv[1], "offline-mostra-pin-conta-cache")) offlineMostraPinContaEmCache();
   else if (argc == 2 && !strcmp(argv[1], "fixar-pastas-com-mesmo-id")) fixarPastasComMesmoId();
   else if (argc == 2 && !strcmp(argv[1], "escapar-prefixo-conta")) escaparPrefixoConta();

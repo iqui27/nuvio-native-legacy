@@ -51,6 +51,7 @@ if [ "$#" -eq 0 ]; then
     mesclar-fileira-padrao-migracao remap-preferencias-ciclo rollback-chaves-sobrepostas \
     rollback-chaves-duplicadas rollback-chaves-arranque rollback-chaves-encadeadas \
     rollback-mescla-pin-duplicado \
+    rename-pin-atual-import-kit \
     offline-colisao-pin \
     desafixar-offline-preserva-pin \
     offline-mostra-pin-conta-cache \

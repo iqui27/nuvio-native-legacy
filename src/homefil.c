@@ -731,6 +731,17 @@ static int cfPersistirMigracao(void *contexto, const DadosGravacao *fileiras) {
   return dados_gravar_lote(gravacoes, n);
 }
 
+static int cfTemLegadoRelacionado(const CfFixa *fixa, int n) {
+  size_t plen = sizeof CF_CONTA_ESC - 1;
+  const char *id = fixa->id;
+  while (!strncmp(id, CF_CONTA_ESC, plen)) {
+    id += plen;
+    for (int i = 0; i < n; i++)
+      if (cfFixas[i].legado && !strcmp(cfFixas[i].id, id)) return 1;
+  }
+  return 0;
+}
+
 static void cfFiltrarNormalizacoes(int *normalizar, int *descartar, int *fundir,
                                    const char ids[][CF_ID_MAX], int n) {
   for (int i = 0; i < n; i++) {
@@ -762,6 +773,25 @@ static void cfFiltrarNormalizacoes(int *normalizar, int *descartar, int *fundir,
       }
     }
   } while (mudou);
+  int corroborada[CF_MAX] = {0};
+  for (int i = 0; i < n; i++) {
+    if (!normalizar[i]) continue;
+    for (int j = i + 1; j < n; j++) {
+      if (!normalizar[j] || cfFixas[i].legado || cfFixas[j].legado) continue;
+      if (!strcmp(ids[i], cfFixas[j].id) || !strcmp(ids[j], cfFixas[i].id))
+        corroborada[i] = corroborada[j] = 1;
+    }
+  }
+  for (int i = 0; i < n; i++) {
+    if (!normalizar[i] || corroborada[i] || cfTemLegadoRelacionado(&cfFixas[i], n)) continue;
+    for (int j = 0; j < n; j++) {
+      if (i == j || normalizar[j] || descartar[j] || cfFixas[j].legado ||
+          strcmp(cfFixas[i].titulo, cfFixas[j].titulo) || strcmp(ids[i], cfFixas[j].id)) continue;
+      corroborada[i] = 1;
+      break;
+    }
+    if (!corroborada[i]) normalizar[i] = 0;
+  }
   for (int i = 0; i < n; i++) {
     if (!normalizar[i]) continue;
     for (int j = 0; j < n; j++) {
