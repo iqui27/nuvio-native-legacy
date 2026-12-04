@@ -966,6 +966,26 @@ static void rollbackMesclaPinDuplicado(void) {
   verificarTexto("colfixada.txt", "#cf2\nconta:kit_0_0\tAccount Favorites\n");
 }
 
+static void offlineMostraPinContaEmCache(void) {
+  const char *cache = "[" GRUPO("conta", "Conta",
+      PASTA("conta:kit_0_0", "Account Favorites", "2")) "]";
+  const char *legacy = "conta:kit_0_0\tAccount Favorites\n";
+  dados_iniciar(NULL);
+  assert(colfileiras_receber_cache(cache) == 1);
+  fil_definir_perfil(2);
+  cf_definir_perfil(2);
+  assert(dados_gravar("colfixada.txt", legacy));
+  assert(dados_gravar("fileirasui-p1.txt", "hero colpin_conta:conta:kit_0_0\n"
+      "linha colpin_conta:conta:kit_0_0\t1\t3\t2\t0\tAccount Favorites\n"
+      "visibilidade colpin_conta:conta:kit_0_0\n"));
+  fil_definir_perfil(1);
+  cf_definir_perfil(1);
+  assert(cf_fixada("conta:conta:kit_0_0"));
+  assert(homefil_indice("colpin_conta:conta:kit_0_0") >= 0 && cf_precisa_migrar());
+  assert(cf_migrar_legado(-1) && cf_precisa_migrar());
+  verificarTexto("colfixada.txt", legacy);
+}
+
 static void fixarPastasComMesmoId(void) {
   const char *pinConta = "conta:kit_0_0", *pinKit = "kit_0_0", *pinKitNovo = "kit_1_1";
   const char *chaveConta = "colpin_conta:kit_0_0", *chaveKit = "colpin_kit_0_0";
@@ -2260,6 +2280,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "refixar-kit-trocado")) refixarKitAntigo(1);
   else if (argc == 2 && !strcmp(argv[1], "fixar-pasta-da-conta")) fixarPastaDaConta();
   else if (argc == 2 && !strcmp(argv[1], "rollback-mescla-pin-duplicado")) rollbackMesclaPinDuplicado();
+  else if (argc == 2 && !strcmp(argv[1], "offline-mostra-pin-conta-cache")) offlineMostraPinContaEmCache();
   else if (argc == 2 && !strcmp(argv[1], "fixar-pastas-com-mesmo-id")) fixarPastasComMesmoId();
   else if (argc == 2 && !strcmp(argv[1], "escapar-prefixo-conta")) escaparPrefixoConta();
   else if (argc == 2 && !strcmp(argv[1], "migrar-fixacoes")) migrarFixacoesLegadas(0);
