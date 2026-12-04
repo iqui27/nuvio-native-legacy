@@ -449,6 +449,13 @@ RE_I18N = re.compile(r"(?<![A-Za-z0-9_])i18n\s*\(\s*$")
 # senseacao.c usa txtLoc para traduzir também nos builds com i18n opcional.
 RE_SENSE_LOC = re.compile(r"(?<![A-Za-z0-9_])txtLoc\s*\(\s*$")
 
+# Só a tabela interna do parser, não as mesmas frases usadas na interface.
+RE_COMANDOS_BUSCA_SENSE = re.compile(
+    r"^static const char \*consultaSemComandoBusca\([^)]*\)\s*\{\s*"
+    r"static const char \*const comandos\[\]\s*=\s*\{([^{}]*)\}\s*;",
+    re.MULTILINE,
+)
+
 # Em src/novidades/<versao>.inc os campos de texto são chaves traduzidas no
 # desenho do cartão, não formatos de snprintf. Um "%" no texto ("85% a 130%")
 # não transforma o literal em formato.
@@ -1227,6 +1234,7 @@ def varrer():
             txt = sem_inicializadores(txt, ("POLITICA",))
         if rel == "src/pecapagina.inc":
             txt = sem_inicializadores(txt, ("PAGINA_A", "PAGINA_B"))
+        comandos_sense = RE_COMANDOS_BUSCA_SENSE.search(txt) if rel == "src/senseacao.c" else None
         cortes = cortes_instrucao(txt)
         # numero da linha por deslocamento
         quebras = [0]
@@ -1295,6 +1303,10 @@ def varrer():
             sense_loc = rel == "src/senseacao.c" and RE_SENSE_LOC.search(ctx) is not None
             direto = (pencil or RE_DESENHO.search(ctx) is not None
                       or RE_I18N.search(ctx) is not None or sense_loc)
+            if (not direto and comandos_sense
+                    and comandos_sense.start(1) <= ini < comandos_sense.end(1)
+                    and s in ("buscar ", "quero ver ", "quero assistir ")):
+                continue
             if not direto and s in IGNORAR_POR_ARQUIVO.get(rel, ()):
                 continue
             if not direto and not PT.search(s):
