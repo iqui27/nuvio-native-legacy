@@ -576,7 +576,10 @@ typedef enum { CF_MIGRAR, CF_EXIBIR, CF_ALTERNAR } CfUsoLegado;
 
 static int cfClassificarLegado(const CfFixa *fixa, int p, int *kitEstado, CfUsoLegado uso, int *ehKitOut) {
   *ehKitOut = 0;
-  if (!idSinteticoKit(fixa->id)) return 1;
+  if (!idSinteticoKit(fixa->id)) {
+    if (!cfContaPronta(p) && !strncmp(fixa->id, CF_CONTA_ESC, sizeof CF_CONTA_ESC - 1)) return 0;
+    return 1;
+  }
   if (*kitEstado == CF_KIT_CONSULTAR) *kitEstado = cfKitEstado(p);
   if (*kitEstado < 0 || *kitEstado == 2) return 0;
   if (*kitEstado == 0 && !fixa->destinoKit[0]) return 1;

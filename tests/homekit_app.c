@@ -2093,7 +2093,7 @@ static void downloadSobContencao(void) {
   assert(homekit_consumir_aviso(aviso, sizeof aviso) && !strcmp(aviso, erro));
 }
 
-static void rollbackChavesSobrepostas(int duplicadas) {
+static void rollbackChavesSobrepostas(int duplicadas, int antesDoSync) {
   const char *conta = "[" GRUPO("conta", "Conta",
       PASTA("kit_0_0", "Account Favorites", "2") ","
       PASTA("conta:kit_0_0", "Literal account", "3")) "]";
@@ -2120,6 +2120,11 @@ static void rollbackChavesSobrepostas(int duplicadas) {
   fil_definir_perfil(1);
   cf_definir_perfil(1);
   assert(cf_n() == (duplicadas ? 4 : 2) && cf_precisa_migrar());
+  if (antesDoSync) {
+    assert(cf_migrar_legado(-1));
+    assert(cf_n() == 2 && cf_precisa_migrar());
+    verificarTexto("colfixada.txt", fixacoes);
+  }
   assert(colfileiras_receber(conta) == 2);
   assert(cf_n() == 2 && cf_fixada(pinConta) && cf_fixada(pinLiteral));
   const ColFolder *pasta0 = cf_pasta(0), *pasta1 = cf_pasta(1);
@@ -2211,8 +2216,9 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "alternar-com-orfao-legado")) alternarComOrfaoLegado();
   else if (argc == 2 && !strcmp(argv[1], "mesclar-fileira-padrao-migracao")) mesclarFileiraPadraoMigracao();
   else if (argc == 2 && !strcmp(argv[1], "remap-preferencias-ciclo")) remapPreferenciasEmCiclo();
-  else if (argc == 2 && !strcmp(argv[1], "rollback-chaves-sobrepostas")) rollbackChavesSobrepostas(0);
-  else if (argc == 2 && !strcmp(argv[1], "rollback-chaves-duplicadas")) rollbackChavesSobrepostas(1);
+  else if (argc == 2 && !strcmp(argv[1], "rollback-chaves-sobrepostas")) rollbackChavesSobrepostas(0, 0);
+  else if (argc == 2 && !strcmp(argv[1], "rollback-chaves-duplicadas")) rollbackChavesSobrepostas(1, 0);
+  else if (argc == 2 && !strcmp(argv[1], "rollback-chaves-arranque")) rollbackChavesSobrepostas(0, 1);
   else if (argc == 2 && !strcmp(argv[1], "reinstalar-kit-corrompido-legado")) reinstalarKitCorrompidoLegado();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-inicio")) limparTemporarioOrfao(1);
