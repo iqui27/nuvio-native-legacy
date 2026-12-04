@@ -169,11 +169,18 @@ typedef struct {
   int legado;
 } CfFixa;
 
+typedef struct {
+  const char *const *sufixos;
+  const char *const *titulos;
+  int n;
+} CfKitCabecalhoAlvo;
+
 static CfFixa cfFixas[CF_MAX];
 static int  cfN;
 static int  cfPerfil = -1;
 static unsigned cfRev;
 static int cfVersao = 2;
+static const CfKitCabecalhoAlvo *cfKitCabecalhoAlvo;
 
 #define CF_CABECALHO "#cf2"
 #define CF_LEGADO_ESC "legado:"
@@ -415,8 +422,12 @@ int cf_reconciliar_kit(const char *const *antes, const char *const *depois,
   char nome[64], buf[CF_TXT_MAX];
   DadosGravacao gravacao = { nome, buf };
   if (mudou || removendo) {
+    CfKitCabecalhoAlvo alvo = { depois, titulosDepois, n };
+    const CfKitCabecalhoAlvo *alvoAnterior = cfKitCabecalhoAlvo;
+    cfKitCabecalhoAlvo = !removendo && n > 0 ? &alvo : NULL;
     cfNome(nome, sizeof nome, cfPerfil);
     cfSerializar(buf, sizeof buf);
+    cfKitCabecalhoAlvo = alvoAnterior;
   }
   int ok = persistir(contexto, mudou || removendo ? &gravacao : NULL);
   if (!ok) cfRestaurarEstado(&estado);
@@ -511,6 +522,14 @@ static int cfContaPronta(int p) {
   return !col_conta_pronta_trancado || col_conta_pronta_trancado(p);
 }
 
+static const char *cfTituloKitAlvo(const CfFixa *fixa) {
+  if (!cfKitCabecalhoAlvo || strncmp(fixa->id, "kit_", sizeof "kit_" - 1)) return NULL;
+  const char *sufixo = fixa->id + sizeof "kit_" - 1;
+  for (int i = 0; i < cfKitCabecalhoAlvo->n; i++)
+    if (!strcmp(sufixo, cfKitCabecalhoAlvo->sufixos[i])) return cfKitCabecalhoAlvo->titulos[i];
+  return NULL;
+}
+
 static int cfCabecalhoTabuladoSeguro(void) {
   if (!cfN || !col_conta_pronta_trancado || !cfContaPronta(cfPerfil)) return 0;
   for (int i = 0; i < cfN; i++) {
@@ -518,8 +537,10 @@ static int cfCabecalhoTabuladoSeguro(void) {
     if (fixa->legado || fixa->destinoKit[0] || !idSinteticoKit(fixa->id)) return 0;
     const ColFolder *conta, *kit;
     cfProcurarOrigens(cfPerfil, fixa->id, &conta, &kit);
-    if (!kit || (fixa->titulo[0] && strcmp(fixa->titulo, kit->title))) return 0;
-    if (conta && (!fixa->titulo[0] || strcmp(fixa->titulo, kit->title) ||
+    const char *tituloKit = cfKitCabecalhoAlvo ? cfTituloKitAlvo(fixa) : kit ? kit->title : NULL;
+    if (!tituloKit || (fixa->titulo[0] && strcmp(fixa->titulo, tituloKit)) ||
+        (!cfKitCabecalhoAlvo && !kit)) return 0;
+    if (conta && (!fixa->titulo[0] || strcmp(fixa->titulo, tituloKit) ||
                   !strcmp(fixa->titulo, conta->title))) return 0;
   }
   return 1;

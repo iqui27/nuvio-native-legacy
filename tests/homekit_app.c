@@ -2479,6 +2479,69 @@ static const char *matrizHeaderAtual(void) {
   return resultado;
 }
 
+static void compat16ReimportaKitReordenado(void) {
+  matrizPrepararKit(0, 1);
+  int nLocais = 0;
+  for (int i = 0; i < col_n(); i++) {
+    const ColFolder *pasta = col_folder(i);
+    if (!cf_pasta_de_kit(pasta)) continue;
+    assert(cf_alternar(pasta));
+    nLocais++;
+  }
+  assert(nLocais == 16 && cf_n() == 16);
+
+  char json[8192];
+  size_t uso = (size_t)snprintf(json, sizeof json,
+      "[{\"id\":\"matrix\",\"title\":\"Matrix\",\"folders\":[");
+  for (int i = 15; i >= 0; i--) {
+    char pasta[256];
+    int n = snprintf(pasta, sizeof pasta,
+        "{\"id\":\"p%02d\",\"title\":\"Local %02d\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":%d}]}",
+        i, i, i + 101);
+    assert(n > 0 && (size_t)n < sizeof pasta);
+    if (i != 15) {
+      assert(uso + 1 < sizeof json);
+      json[uso++] = ',';
+      json[uso] = 0;
+    }
+    assert(uso + (size_t)n + 4 < sizeof json);
+    memcpy(json + uso, pasta, (size_t)n + 1);
+    uso += (size_t)n;
+  }
+  assert(uso + 4 < sizeof json);
+  memcpy(json + uso, "]}]", 4);
+  assert(homekit_aplicar_json(json) == HK_OK);
+  assert(cf_n() == 16);
+  for (int i = 0; i < 16; i++) {
+    char id[CF_ID_MAX];
+    char esperado[32];
+    snprintf(esperado, sizeof esperado, "kit_0_%d", 15 - i);
+    assert(cf_id(i, id, sizeof id) && !strcmp(id, esperado));
+    const ColFolder *pasta = cf_pasta(i);
+    assert(pasta && !strcmp(pasta->id, esperado));
+    char titulo[64];
+    cf_titulo(i, titulo, sizeof titulo);
+    snprintf(esperado, sizeof esperado, "Local %02d", i);
+    assert(!strcmp(titulo, esperado) && !strcmp(pasta->title, esperado));
+  }
+
+  char *gravado = dados_ler("colfixada.txt");
+  assert(gravado);
+  const char *ultimo = "kit_0_0";
+  int slot = indicePinNoLeitorAnterior(gravado, ultimo);
+  printf("reimport reordered: header=%s last-pin=%s old-reader-slot=%d count=%d\n",
+      matrizHeaderAtual(), ultimo, slot, cf_n());
+  assert(!strcmp(matrizHeaderAtual(), "tab") && slot == 15);
+  free(gravado);
+
+  recarregarPerfil();
+  assert(cf_n() == 16 && !strcmp(matrizHeaderAtual(), "tab"));
+  gravado = dados_ler("colfixada.txt");
+  assert(gravado && indicePinNoLeitorAnterior(gravado, ultimo) == 15);
+  free(gravado);
+  puts("homekit_app: reordered kit keeps all 16 local pins in the pre-#cf2 reader");
+}
+
 static void compat16WriterRoundtrip(int misto, int snapshotConhecido) {
   matrizPrepararKit(misto, snapshotConhecido);
   const ColFolder *locais[16] = {0}, *conta = NULL;
@@ -2533,6 +2596,10 @@ int main(int argc, char **argv) {
   }
   if (argc == 2 && !strcmp(argv[1], "compat16-writer-ambiguous")) {
     compat16WriterRoundtrip(0, 0);
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "compat16-reimport-reordered-kit")) {
+    compat16ReimportaKitReordenado();
     return 0;
   }
   if (argc >= 2 && !strncmp(argv[1], "perfil-lote-", 12)) {
