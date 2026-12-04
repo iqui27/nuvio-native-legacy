@@ -960,6 +960,26 @@ int main(void) {
     puts("dvaudio_dts_dv_lg: case 17 (core title note does not veto proven Master Audio) ok");
   }
 
+  /* 18. The same evidence precedence applies to frame-proven non-MA DTS-HD:
+   * a weak parenthetical core note must not turn the confirmed file ordinal
+   * into a startup refusal. */
+  {
+    const FixTrack mkv_core_note_hd[] = {
+      {"A_DTS", "en", "English 5.1", "dts", 6, NV_DTS_KIND_HD},
+    };
+    const FixTrack tv_generic[] = {{"dts", "en", "DTS", "dts", 6}};
+    setup_fixture(1, 1, 1, mkv_core_note_hd, 1, tv_generic, 1, 0);
+    pthread_mutex_lock(&eng_mu);
+    snprintf(eng_tracks[1].title, sizeof eng_tracks[1].title, "English 5.1 (DTS core)");
+    pthread_mutex_unlock(&eng_mu);
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL);
+    pump_until_ready(10);
+    assert(eng_last_stream == 10 && eng_audio_swaps == 0);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 18 (core title note does not veto proven DTS-HD) ok");
+  }
+
   puts("dvaudio_dts_dv_lg ok");
   return 0;
 }

@@ -70,7 +70,7 @@ struct DtsPlayback {
   int stop, pause, pause_dirty, seek_dirty, audio_dirty, volume, volume_dirty;
   int audio_stream, major, native_audio_error, load_complete, suppress_events, clock_seen;
   DtsTrack selected;
-  int source_ordinal, source_count, selected_known;
+  int source_ordinal, source_count, selected_known, source_ordinal_confirmed;
   /* External audio (test): the session plays the audio of another file.
    * Fixed at start; a new offset waits for the seek that applies it. */
   int external, ext_offset_ms, ext_offset_dirty;
@@ -276,7 +276,7 @@ static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t,
       if (!strcmp(tf, "DTS-HD MA") && !strcmp(sf, "DTS-HD")) return 0;
       if (titleSaysDtsHra(t->title)) return !strcmp(sf, "DTS-HD");
     } else if (titleSaysDtsCore(t->title) &&
-               !(ordinalConfirmed && !strcmp(sf, "DTS-HD MA"))) return 0;
+               !(ordinalConfirmed && (!strcmp(sf, "DTS-HD MA") || !strcmp(sf, "DTS-HD")))) return 0;
     return 1;   /* absent, generic or under-specified titles do not discriminate; on a
                  * confirmed ordinal, a core note is weaker than Master Audio evidence */
   }
@@ -353,12 +353,20 @@ static int prepareMode(DtsPlayback *p, int stream, int core, double target,int r
       if (count++ == p->source_ordinal) desired = t->stream_index;
     }
     if (!p->source_count) desired = first_audio;
-    int ordinal_matches = !p->selected_known;
-    for (i = 0; i < info->n_tracks; i++)
-      if (info->tracks[i].stream_index == desired && trackMatches(p, &info->tracks[i], 1))
-        ordinal_matches = 1;
+    /* A TV position is only a hint: it does not become file provenance because
+     * the counts happen to match. Confirmed MKV ordinals (and the trivial
+     * single-audio case) may use exact positional validation; otherwise the
+     * worker must reidentify the row uniquely by metadata across the file. */
+    int ordinal_usable = p->source_ordinal_confirmed || count == 1;
+    int ordinal_matches = !p->source_count || (!p->selected_known && ordinal_usable);
+    if (p->source_count && ordinal_usable) {
+      for (i = 0; i < info->n_tracks; i++)
+        if (info->tracks[i].stream_index == desired && trackMatches(p, &info->tracks[i], 1))
+          ordinal_matches = 1;
+    }
     if ((p->source_count && count != p->source_count) || !ordinal_matches) {
-      /* A reordered or filtered native list needs a unique metadata match. */
+      /* A reordered, filtered or merely TV-positional list needs a unique
+       * metadata match. */
       desired = -1;
       for (i = 0; i < info->n_tracks; i++) {
         const DtsTrack *t = &info->tracks[i];
@@ -1294,7 +1302,7 @@ void dts_playback_next_seamless(int enabled) { seamlessNext = !!enabled; }
 DtsPlayback *dts_playback_start(const char *url, const char *headers,
                                int audio_stream, double position,
                                int paused, const char *window, int major,
-                               const DtsTrack *selected, int ordinal, int count) {
+                               const DtsTrack *selected, int ordinal, int count, int ordinal_confirmed) {
   DtsPlayback *p;
   if (!url || !*url || strlen(url) >= NV_MEDIA_URL_MAX || (headers && strlen(headers) >= 2048) ||
       (window && strlen(window) >= 64) || !isfinite(position) || position >= 9e9 || !dts_engine_available()) return NULL;
@@ -1346,6 +1354,7 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   p->presented = p->preroll_target = p->target;
   if (selected) { p->selected = *selected; p->selected_known = 1; }
   p->source_ordinal = ordinal; p->source_count = count;
+  p->source_ordinal_confirmed = !!ordinal_confirmed;
   p->pause = !!paused; p->pause_dirty = 1;
   if (pthread_create(&p->thread, NULL, run, p)) {
     dts_engine_destroy(p->engine);
