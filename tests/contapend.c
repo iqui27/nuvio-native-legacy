@@ -338,6 +338,36 @@ int main(int argc, char **argv) {
     assert(contapend_pendentes() == 3); }
   OK("filme e serie de mesmo id: entradas de titulo separadas; um gesto nao apaga o outro");
 
+  // 3d. O PULL TIPADO (Fluxo 02, rodada G): a linha da conta leva o tipo; o
+  //     titulo do filme so e julgado (e so reescreve) a entrada do filme, o da
+  //     serie so a da serie; o ack acha a entrada pelo tipo quando o instante
+  //     coincide; a entrada legada sem tipo casa com qualquer um (como antes).
+  zerar();
+  fora = 1;
+  assert(contapend_titulo("tt9900033", "series", 0) == 1);   // mesmo instante (relogio fixo)
+  assert(contapend_titulo("tt9900033", "movie", 1) == 1);
+  assert(contapend_visto_oculto_tipo("tt9900033", "series", 0, 0, agora - 5000) == 1);
+  assert(contapend_visto_oculto_tipo("tt9900033", "movie", 0, 0, agora - 5000) == 0);
+  assert(contapend_visto_oculto_tipo("tt9900033", "movie", 0, 0, agora + 5000) == 0);
+  assert(contapend_estado("tt9900033", "series", 0, 0, 0, -1) == 0);   // a linha nova do filme nao tocou a serie
+  assert(contapend_pendentes() == 1);                                    // so a do filme foi superada
+  zerar();
+  fora = 1;
+  assert(contapend_titulo("tt9900034", "series", 0) == 1);
+  assert(contapend_titulo("tt9900034", "movie", 1) == 1);
+  assert(contapend_pendentes() == 2);
+  fora = 0;
+  assert(contapend_enviar() == 2);
+  assert(contapend_pendentes() == 0);   // o ack do filme ('+') nao cai na entrada da serie ('-')
+  zerar();
+  { char linha[160];
+    snprintf(linha, sizeof linha, "V\t-\t0\t1\ttt9900035\t\t0\t0\t%lld\t0\t\t\t4\t0\n", agora);
+    dados_gravar("conta-pend-u-123.txt", linha);
+    reabrir();
+    assert(contapend_visto_oculto_tipo("tt9900035", "movie", 0, 0, agora - 1) == 1);
+    assert(contapend_visto_oculto_tipo("tt9900035", "series", 0, 0, agora - 1) == 1); }
+  OK("pull tipado: filme e serie julgados pela entrada da propria obra; ack pelo tipo; legado sem tipo casa com qualquer");
+
   // 4. LISTA: pagina que falha nao vira push (e nao apaga nada).
   zerar();
   { int i; char id[24];
