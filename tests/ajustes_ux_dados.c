@@ -597,7 +597,38 @@ static void conexoesBufferDisco(const char *dir) {
   memcpy(valor, antes, sizeof valor);
 }
 
-int main(void) {
+static void progressoTemporadaContrato(void) {
+  // O assistente conserva o ID anterior. Novas preferências entram depois dele.
+  assert(AJ_SRV_GUIADO == AJ_LEG1_ESPACO + 1 && !strcmp(CHAVE[AJ_SRV_GUIADO], "-srvGuiado"));
+  assert(OPCOES[AJ_SRV_GUIADO].tipo == OP_ACAO);
+  assert(AJ_DET_PROG_TRILHA == AJ_SRV_GUIADO + 1 && AJ_N > AJ_DET_PROG_TRILHA);
+  assert(!strcmp(CHAVE[AJ_DET_PROG_TRILHA], "detalheProgressoTrilhaLocal"));
+  assert(OPCOES[AJ_DET_PROG_TRILHA].n == 2 && valorPadrao[AJ_DET_PROG_TRILHA] == 0);
+  assert(!strcmp(OPCOES[AJ_DET_PROG_TRILHA].valores[0], "Barras"));
+  assert(!strcmp(OPCOES[AJ_DET_PROG_TRILHA].valores[1], "Trilha"));
+  assert(!ajustes_detalhe_progresso_trilha() && somenteDesteAparelho(AJ_DET_PROG_TRILHA));
+  valor[AJ_DET_PROG_TRILHA] = 1;
+  assert(ajustes_detalhe_progresso_trilha());
+  valor[AJ_DET_PROG_TRILHA] = valorPadrao[AJ_DET_PROG_TRILHA];
+}
+
+int main(int argc, char **argv) {
+  progressoTemporadaContrato();
+  if (argc == 2 && !strcmp(argv[1], "--progresso-temporada")) {
+    valor[AJ_JF_LIGADO] = 0;
+    montarTela();
+    focarOpcao(AJ_SRV_GUIADO);
+    SDL_Event ok = {0};
+    ok.key.keysym.sym = SDLK_RETURN;
+    ok.type = SDL_KEYDOWN;
+    ajustes_evento(&ok);
+    ok.type = SDL_KEYUP;
+    ajustes_evento(&ok);
+    assert(srvsetup_aberto());
+    srvsetup_fechar();
+    puts("ajustes_ux_dados: IDs, abertura do assistente e preferência local Barras/Trilha ok");
+    return 0;
+  }
   char dir[NVT_MAX]; nvt_set(dir, sizeof dir, "/nuvio-aj-ux-dados-XXXXXX");
   assert(AJ_DISCORD == AJ_ICONE_APP + 1 && AJ_TAMANHO_AJUSTES == AJ_DISCORD + 1 && AJ_LOGO_TRAILER == AJ_TAMANHO_AJUSTES + 1 && AJ_LEG_LINGUA2 == AJ_LOGO_TRAILER + 1 && AJ_LEG_SYNC_AUDIO == AJ_LEG_LINGUA2 + 1 && AJ_CACHE_SEEK == AJ_LEG_SYNC_AUDIO + 1 && AJ_TRAILER_ZOOM_TPK == AJ_CACHE_SEEK + 1 && AJ_PLUGINS == AJ_TRAILER_ZOOM_TPK + 1 && AJ_JF_LIGADO == AJ_PLUGINS + 1 && AJ_JF_SAIR == AJ_PLUGINS + 4 && AJ_AVANCADAS == AJ_JF_SAIR + 1 && AJ_LEG2_POS == AJ_AVANCADAS + 1 && AJ_EM_SERVIDOR == AJ_LEG2_BORDA + 1 && AJ_PX_SAIR == AJ_EM_SERVIDOR + 5 && AJ_FONTE_PRIORIDADE == AJ_PX_SAIR + 1 && AJ_FONTE_HDR == AJ_ABERTURA - 2 && AJ_LOGO_APP == AJ_FONTE_HDR + 1 && AJ_ENQUETES == AJ_ABERTURA + 1 && AJ_ENQUETES == AJ_FONTE_ESCOPO - 14);
   assert(!strcmp(CHAVE[AJ_LOGO_APP], "logoAppLocal") && !strcmp(CHAVE[AJ_ABERTURA], "aberturaAppLocal") && OPCOES[AJ_LOGO_APP].n == 2 && OPCOES[AJ_ABERTURA].n == 3 && valorPadrao[AJ_LOGO_APP] == 0 && valorPadrao[AJ_ABERTURA] == 0 && somenteDesteAparelho(AJ_LOGO_APP) && somenteDesteAparelho(AJ_ABERTURA));
@@ -741,7 +772,6 @@ int main(void) {
   assert(indiceResultado(AJ_LAYOUT_AJUSTES, ajustes_buscar("lista", resultados, AJ_N)) >= 0);
   // #334: limite de espaco do P2P, local, Automatico por padrao.
   assert(AJ_P2P_LIMITE == AJ_LAYOUT_AJUSTES + 1 && AJ_P2P_DESTINO == AJ_P2P_LIMITE + 1 && AJ_FONTE_ORDEM_ADDON == AJ_DIRECT_CACHE_USB + 1);
-  assert(AJ_SRV_GUIADO == AJ_N - 1 && !strcmp(CHAVE[AJ_SRV_GUIADO], "-srvGuiado"));
   assert(!strcmp(CHAVE[AJ_P2P_LIMITE], "p2pLimiteLocal") && OPCOES[AJ_P2P_LIMITE].n == 5);
   assert(valorPadrao[AJ_P2P_LIMITE] == 0 && ajustes_p2p_limite_mb() == 0);
   assert(somenteDesteAparelho(AJ_P2P_LIMITE) && (dePerfil(AJ_P2P_LIMITE) == (escopoDe(AJ_P2P_LIMITE) == ESC_PERFIL_CONTA || escopoDe(AJ_P2P_LIMITE) == ESC_PERFIL_LOCAL)));

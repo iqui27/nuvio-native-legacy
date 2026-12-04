@@ -2687,6 +2687,18 @@ void extras_shot_titulo(const char *id, const int *numTemps, int nTemp, const ch
   }
   pthread_mutex_unlock(&trava);
 }
+void extras_shot_notas_temporada(int temporada, const int *notas, int n) {
+  pthread_mutex_lock(&trava);
+  for (int t=0; t<nTemps; t++) if (temps[t].numero == temporada) {
+    temps[t].nEps = n < EX_EP_MAX ? n : EX_EP_MAX;
+    for (int e=0; e<temps[t].nEps; e++) {
+      temps[t].eps[e].ep = e+1;
+      temps[t].eps[e].nota = notas[e];
+    }
+    break;
+  }
+  pthread_mutex_unlock(&trava);
+}
 void extras_shot_conteudo(const char *id, const char *comentarios, const char *const *miniaturas) {
   ComentAchado achado[EX_COMENT_MAX];
   int n = comentariosLer(comentarios,achado);

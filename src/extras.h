@@ -291,6 +291,7 @@ const char *extras_relacionado_poster(int i);
 // contagem de episodios (vistos/exibidos), sem marcar episodio nenhum visto.
 void extras_shot_titulo(const char *id, const int *numTemps, int nTemp, const char *const *trailers,
                         int nTr, int nVistos, int exibidos);
+void extras_shot_notas_temporada(int temporada, const int *notas, int n);
 void extras_shot_conteudo(const char *id, const char *comentarios, const char *const *miniaturas);
 void extras_shot_relacionados(const char *const *titulo, const char *const *ano,
                               const char *const *poster, int n);

@@ -424,7 +424,8 @@ static int okTecla = 0, okAcaoArmada = -1;
 // comum, app_evento, antes de qualquer camada (detail_ok_tecla_armada).
 typedef struct { int tem, temEp, t, e; char imdb[64], tipo[8]; } HeroAlvo;
 static HeroAlvo okAlvo;
-static void okLimpar(void) { okDesceEm = 0u; okTecla = 0; okAcaoArmada = -1; okAlvo.tem = 0; }
+static int okBloqueadoEntrada;
+static void okLimpar(void) { okDesceEm = 0u; okTecla = 0; okAcaoArmada = -1; okAlvo.tem = 0; okBloqueadoEntrada = 0; }
 static float pg = 0.0f;              // 0..1: hero -> pagina rolada
 static float alvoPg = 0.0f;         // destino do pg (detail_transicao)
 static float rolagemEntrada, rolagemDestino;
@@ -948,6 +949,7 @@ static void abrirAudiencia(void) {
   if (ci && ci->imdb[0] && t >= 0) {
     int numeros[EX_EP_MAX], notas[EX_EP_MAX];
     int i, n = extras_n_eps(t);
+    if (n <= 0) return;
     if (n > EX_EP_MAX) n = EX_EP_MAX;
     for (i = 0; i < n; i++) {
       numeros[i] = extras_ep_numero(t, i);
@@ -1264,7 +1266,7 @@ static int rolagemTemOrbit(int r) {
 }
 
 static int secaoPresente(int r) {
-  if (heroSpecAtivo()) return secaoN(r) > 0; // O vazio do atalho usa o espaço de About.
+  if (heroSpecAtivo()) return r != SEC_NUMEROS && secaoN(r) > 0; // Números vive em Ratings; o vazio usa About.
   return secaoN(r) > 0 || (r == SEC_ELENCO && elencoCarregando()) ||
          (r == SEC_RELACIONADOS && relacionadosCarregando());
 }
@@ -2882,6 +2884,14 @@ static int rolagemTemNotasEp(void) {
   return 0;
 }
 
+static int rolagemNotasBase(void) {
+  if (ehSerie() && rolagemTemNotasEp() && secaoN(SEC_EPISODIOS)) return secaoN(SEC_EPISODIOS);
+  return notaMedia()->n ? nNotasTiles() : 0;
+}
+
+// Depois das notas, as colunas de Ratings percorrem os episódios em Números.
+static int rolagemColunaNumeros(int c) { return c - rolagemNotasBase(); }
+
 static int secaoN(int r) {
   const CatItem *ci = cat_item(idx);
   if (heroSpecAtivo()) {
@@ -2889,9 +2899,7 @@ static int secaoN(int r) {
       case SEC_TEMPORADAS: return ehSerie() && epVisiveis() ? nTemporadasReais() + colTemp(0) : 0;
       case SEC_EPISODIOS: case SEC_PROGTEMP: return ehSerie() ? (int)fminf(epVisiveis(), N_ITENS) : 0;
       case SEC_ABAS_INFO: return N_ABAS_ROLAGEM - !ehSerie();
-      case SEC_NOTAS:
-        if (ehSerie() && rolagemTemNotasEp()) return secaoN(SEC_EPISODIOS);
-        return notaMedia()->n ? nNotasTiles() : 0;
+      case SEC_NOTAS: return rolagemNotasBase() + secaoN(SEC_NUMEROS);
       case SEC_ELENCO: return ci ? ci->nElenco : 0;
       case SEC_MUSICAS: return mus_faixas(ci ? ci->imdb : "", musTemp());
       default: break;
@@ -4308,6 +4316,7 @@ static void detail_evento_(const SDL_Event *e) {
     if (!okDesceEm) {
       okDesceEm = SDL_GetTicks();
       okTecla = okgesto_id(e);
+      okBloqueadoEntrada = heroSpecAtivo() && rolagemTransitando();
       okAcaoArmada = nivel == 0 && heroSpecAtivo() && !focoVersao && focoServidor < 0 && !focoAmigos &&
                      !faroldetalhe_focado() ? acaoEm(botao) : -1;
       if (okAcaoArmada >= 0) heroSpecAlvo(&okAlvo);
@@ -4329,6 +4338,7 @@ static void detail_evento_(const SDL_Event *e) {
     if (!okDesceEm) return;
     // A soltura de OUTRA tecla fisica de OK nao conclui este gesto.
     if (okTecla && okgesto_id(e) != okTecla) return;
+    if (okBloqueadoEntrada) { okLimpar(); return; }
     dur = ponteiro_ok_longo() ? NV_HOLD_MS : SDL_GetTicks() - okDesceEm;
     { int armada = okAcaoArmada;
       HeroAlvo alvo = okAlvo;
@@ -4443,7 +4453,9 @@ static void detail_evento_(const SDL_Event *e) {
       return;
     } else if (heroSpecAtivo() && foco.fileira == SEC_ABAS_INFO) {
       if (dur < NV_HOLD_MS) rolagemAbrirAba();
-    } else if (heroSpecAtivo() && foco.fileira == SEC_NOTAS && rolagemTemNotasEp()) {
+    } else if (heroSpecAtivo() && foco.fileira == SEC_NOTAS && rolagemColunaNumeros(foco.coluna) >= 0) {
+      return;
+    } else if (heroSpecAtivo() && foco.fileira == SEC_NOTAS && rolagemTemNotasEp() && secaoN(SEC_EPISODIOS)) {
       const CatEp *ep = cat_episodio(idx, epAbsoluto(foco.coluna));
       const CatItem *ci = cat_item(idx);
       if (ci && ep && dur < NV_HOLD_MS) {
@@ -4819,14 +4831,21 @@ static void detail_evento_(const SDL_Event *e) {
     return;
   }
   if (heroSpecAtivo()) {
-    if (rolagemTransitando()) return;
     if (k == SDLK_LEFT || k == SDLK_RIGHT) {
       if (foco.fileira != SEC_TEMPORADAS || k == SDLK_RIGHT || foco.coluna > colTemp(0))
         focus_mover(&foco, k == SDLK_RIGHT ? 1 : -1, 0);
     } else if (k == SDLK_DOWN && rolagemAba >= 0) {
       if (secaoPresente(rolagemSecaoDaAba(foco.coluna))) rolagemAbrirAba();
     } else if (k == SDLK_DOWN) moverFileira(1);
-    else if (k == SDLK_UP && rolagemAba < 0 && !moverFileira(-1)) nivel = botao = 0;
+    else if (k == SDLK_UP) {
+      if (rolagemAba >= 0) rolagemAba = -1;
+      // Antes de assentar em Episodes, Cima desfaz a entrada do hero.
+      // A pílula só é o passo anterior depois que Episodes assentou.
+      else if ((rolagemTransitando() && foco.fileira == SEC_EPISODIOS) || !moverFileira(-1)) {
+        foco.colunaLembrada[foco.fileira] = foco.coluna;
+        nivel = botao = rolagemDoHero = 0;
+      }
+    }
     return;
   }
   // Ratings grid: UP/DOWN step a row of cards before leaving the section.
@@ -5019,6 +5038,7 @@ static float xItem(int r, int c) {
 // Pular a fileira nao esconde nada: ao descer do Elenco para os Detalhes a
 // rolagem passa por cima dos trailers e eles ficam visiveis no caminho.
 static int secaoColunas(int r) {
+  if (r == SEC_NUMEROS && heroSpecAtivo()) return 0;
   // TRAILERS SAO FOCAVEIS. Eles ficaram fora do foco por um tempo, pelo
   // argumento de que este port nao toca YouTube e um controle que promete o
   // que nao cumpre e pior que a ausencia dele — a mesma regra que tirou o botao
@@ -5460,12 +5480,12 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // estao no mesmo titulo (e na mesma temporada, no caso da audiencia) —, entao
   // chamar por quadro enquanto o foco esta aqui e a forma mais simples de nao
   // precisar de uma borda de "entrou agora" que erra quando o catalogo remonta.
-  if (nivel >= 1 && foco.fileira == SEC_NUMEROS) {
+  if (nivel >= 1 && (foco.fileira == SEC_NUMEROS ||
+      (heroSpecAtivo() && foco.fileira == SEC_NOTAS && rolagemColunaNumeros(foco.coluna) >= 0))) {
     // AS NOTAS JA ESTAO NA MAO. Vem do mesmo `seasons?extended=episodes,full`
     // que desenha as pastilhas da aba "Avaliações"; so a retencao custa pedido.
     abrirAudiencia();
-    // O episodio em foco nos tres cartoes e a COLUNA focada.
-    serieaud_selecionar(foco.coluna);
+    serieaud_selecionar(foco.fileira == SEC_NUMEROS ? foco.coluna : rolagemColunaNumeros(foco.coluna));
   }
   // TROCAR DE TEMPORADA LA EM CIMA MEXE EM DUAS COISAS AQUI EMBAIXO.
   //
@@ -5624,7 +5644,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // gesto estava contando. A barra mora na ilha do relogio (ilha_atividade):
   // a pagina nao tem um retangulo de foco unico, e a ilha e o lugar do 2.0
   // para estado em andamento. Os primeiros 150 ms nao contam: e um toque.
-  if (okDesceEm && !ctx_aberto()) {
+  if (okDesceEm && !okBloqueadoEntrada && !ctx_aberto()) {
     Uint32 dur = agora - okDesceEm;
     int alvoHold = (nivel >= 1 && (foco.fileira == SEC_EPISODIOS || foco.fileira == SEC_TEMPORADAS)) ||
                    (nivel >= 1 && foco.fileira == SEC_COMENTARIOS && ehSerie() && foco.coluna == 1) ||
@@ -5662,12 +5682,14 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     serverChipFocus[i] = anim_mola(serverChipFocus[i], chip, dt,
         chip > serverChipFocus[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   }
-  for (int r = 0; r < N_SECOES; r++)
-    for (int c = 0; c < secaoN(r) && c < N_ITENS; c++) {
+  for (int r = 0; r < N_SECOES; r++) {
+    int n = secaoN(r);
+    for (int c = 0; c < n && c < N_ITENS; c++) {
       float alvo = (nivel >= 1 && !rolagemTransitando() && focus_indice(&foco, r, c)) ? 1.0f : 0.0f;
       animFoco[r][c]=anim_politica_reduzida ? alvo : anim_mola(animFoco[r][c],alvo,dt,
         heroSpecAtivo() ? NV_MOTION_FOCUS_K : alvo ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
     }
+  }
   for (int r = 0; r < N_SECOES; r++) {
     float alvo = secaoAlvo(r);
     secA[r] = anim_politica_reduzida ? alvo : anim_mola(secA[r], alvo, dt, NV_MOLA_FOCO);
@@ -9889,7 +9911,7 @@ static float desenhaChamada(float x, float y, const char *titulo,
 
 // NUMEROS DA TEMPORADA (so serie): os tres cartoes de serieaud_bloco, com o
 // episodio em foco = a coluna focada (ou a ultima lembrada, com o foco fora).
-static void desenhaNumeros(float x, float y, float a) {
+static SaBloco dadosNumeros(int sel) {
   SaBloco b;
   int t = audTemp();
   int numero = t < 0 ? temporadaEm(temporada) : extras_temporada_numero(t);
@@ -9897,12 +9919,17 @@ static void desenhaNumeros(float x, float y, float a) {
   b.temporada = numero;
   b.tempIdx = 0;
   while (b.tempIdx < notasDados()->nTemp && notasDados()->tempNum(b.tempIdx) != numero) b.tempIdx++;
-  b.sel = (nivel >= 1 && foco.fileira == SEC_NUMEROS) ? foco.coluna
-                                                      : foco.colunaLembrada[SEC_NUMEROS];
+  b.sel = sel;
   if (b.sel < 0 || b.sel >= secaoN(SEC_NUMEROS)) b.sel = 0;
   b.selEp = notasDados()->epNum(b.tempIdx, b.sel);
-  b.aberto = audTemp() >= 0 && audAberta && audTempAberta == b.temporada;
+  b.aberto = t >= 0 && audAberta && audTempAberta == b.temporada;
+  if (heroSpecAtivo() && (t < 0 || !extras_n_eps(t))) b.aberto = -1;
   b.notas = notasDados();
+  return b;
+}
+
+static void desenhaNumeros(float x, float y, float a, int sel) {
+  SaBloco b = dadosNumeros(sel);
   serieaud_bloco(x, y, &b, a);
 }
 
@@ -10135,9 +10162,11 @@ static void quoteCredit(int i,char *out,size_t cap) {
 static void desenhaRodape(int r,float a) {
   float y=conteudoSec[r]-scrollY;
   if (y>NV_TELA_H || y+alturaSecao(r)<0) return;
-  const char *title=r==SEC_FRASES ? "Frases" : "Ficha técnica";
-  char caps[100]; idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,i18n(title));
-  txt_tracking(TXT_G20M,caps,243,242,239,96,y-48,a*.6f,3.6f);
+  if (!heroSpecAtivo()) {
+    const char *title=r==SEC_FRASES ? "Frases" : "Ficha técnica";
+    char caps[100]; idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,i18n(title));
+    txt_tracking(TXT_G20M,caps,243,242,239,96,y-48,a*.6f,3.6f);
+  }
   if (r==SEC_FRASES) {
     for (int i=0;i<secaoN(r);i++) {
       GfxRect card={xItem(r,i)-scrollSec[r],y,760,300};
@@ -10325,7 +10354,8 @@ static void desenhaSecao(int r, float a, Uint32 agora) {
   // que a fileira e, e o rotulo acima dela repetia a palavra duas vezes em
   // linhas seguidas. No FILME cada secao continua carregando o proprio nome,
   // porque la nao existe a barra de abas para dizer o que e o que.
-  { const char *cab = cabecalhoDe(r);   // na serie: Trailers e Estudios
+  {
+    const char *cab = heroSpecAtivo() ? NULL : cabecalhoDe(r);
     if (cab) {
       char caps[160]; idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,i18n(cab));
       txt_tracking(TXT_G20M,caps,243,242,239,NV_DETP_X,y-48,a*.6f,3.6f);
@@ -10417,7 +10447,8 @@ static void desenhaSecao(int r, float a, Uint32 agora) {
       // destaque), como os cartazes de "Mais como este" no filme. A altura
       // medida volta para o empilhamento do proximo quadro.
       case SEC_AUD_ARCO:
-        if (c == 0) desenhaNumeros(NV_DETP_X, y, a);
+        if (c == 0) desenhaNumeros(NV_DETP_X, y, a,
+                                   nivel && foco.fileira == r ? foco.coluna : foco.colunaLembrada[r]);
         break;
       case SEC_FRASES:
         if (c == 0) frasesAlt = desenhaFrases(NV_DETP_X, y, a);

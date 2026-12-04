@@ -3,6 +3,7 @@
 #define ROL_X 120.0f
 #define ROL_W 1680.0f
 #define ROL_PASSO 460.0f
+#define ROL_LOGO_W 300.0f
 
 static const char *rolagemRotulo(int r) {
   switch (r) {
@@ -135,12 +136,15 @@ static void rolagemVeus(float s) {
 
 static void rolagemLogo(float a) {
   const char *url = logoDe(idx);
-  GLuint tex = url ? tex_obter_logo_larg(url,300) : 0;
+  GLuint tex = url ? tex_obter_logo_larg(url,ROL_LOGO_W) : 0;
   if (tex) {
     float asp = tex_aspecto(url);
-    float w = fminf(300,96*asp);
+    float w = fminf(ROL_LOGO_W,96*asp);
     if (asp > 0) gfx_logo((GfxRect){ROL_X,48,w,w/asp},tex,a);
-  } else rolagemTexto(ROL_TXT(DISPLAY),tituloDe(idx),NV_C_GLASS_FG,ROL_X,48,720,0,a);
+  } else {
+    int numeros = nivel && foco.fileira==SEC_NOTAS && secaoN(SEC_NUMEROS)>0 && rolagemColunaNumeros(foco.coluna)>=0;
+    rolagemTexto(ROL_TXT(DISPLAY),tituloDe(idx),NV_C_GLASS_FG,ROL_X,48,numeros ? ROL_LOGO_W : 720,0,a);
+  }
 }
 
 static void rolagemAbas(float y, float a) {
@@ -353,7 +357,7 @@ static int rolagemRetratoDaFrase(const CatItem *ci,int i,GfxRect r,float a) {
 
 static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
   static MusAlbum mus;
-  const int n = secaoN(r);
+  const int n = r == SEC_NOTAS ? rolagemNotasBase() : secaoN(r);
   int c = nivel && foco.fileira == r ? foco.coluna : foco.colunaLembrada[r];
   c = (int)anim_clamp(c,0,n-1);
   float centro = anim_clamp(scrollSec[r]/ROL_PASSO,0,n-1);
@@ -747,12 +751,41 @@ static void rolagemProgresso(float y, float a, const CatItem *ci) {
   dethero_dica(x,y+820,i18n("Voltar"),DETHERO_TECLA_TEXTO,i18n("Voltar ao topo"),a);
 }
 
+#ifdef NV_SHOT_HOOKS
+static float numerosFim;
+float detail_shot_numeros_fim(void) { return numerosFim; }
+#endif
+
+static float rolagemAcessoNotas(const char *chave, float y, int c, float a) {
+  const char *s = i18n(chave);
+  float w = txt_largura(ROL_TXT(BODY_L_STRONG),s) + NV_SP_BLOCKS;
+  float x = ROL_X+ROL_W-w;
+  rolagemPilula(s,x,y,56,0,0,-1,0,a);
+  if (!rolagemTransitando())
+    ponteiro_alvo(x,y,w,56,ponteiroDetalhe,ponteiroDetalhe,SEC_NOTAS,c);
+  return w;
+}
+
+static void rolagemNumeros(float y, int sel, int notas, float a) {
+  float topo = y + NV_SP_TV_SAFE + NV_SP_BLOCKS;
+  GfxRecorteAnt recorte = gfx_recorte_dentro(ROL_X,NV_SP_TV_SAFE,ROL_W,NV_TELA_H-2*NV_SP_TV_SAFE);
+  float retorno = notas > 0 ? rolagemAcessoNotas("Avaliações",topo,notas-1,a) : 0;
+  SaBloco b = dadosNumeros(sel);
+  b.cabX = ROL_X + ROL_LOGO_W + NV_SP_BLOCKS;
+  b.cabW = ROL_X + ROL_W - b.cabX - retorno - NV_SP_BLOCKS;
+  serieaud_bloco(ROL_X,topo,&b,a);
+  gfx_recorte_voltar(recorte);
+#ifdef NV_SHOT_HOOKS
+  numerosFim = topo + serieaud_bloco_altura();
+#endif
+}
+
 static int desenhaRolagem(int r, float a) {
   const CatItem *ci = cat_item(idx);
   if (!ci || r==SEC_TEMPORADAS) return 1;
   float y=topoSec[r]-scrollY;
   if (anim_politica_reduzida) a*=pg;
-  int n=secaoN(r);
+  int n = r == SEC_NOTAS ? rolagemNotasBase() : secaoN(r);
   if (r==SEC_ABAS_INFO && rolagemAba>=0) {
     int destino=rolagemSecaoDaAba(foco.coluna);
     rolagemAbas(y+140,a);
@@ -762,8 +795,25 @@ static int desenhaRolagem(int r, float a) {
   }
   if (!secaoPresente(r)) return 1;
   char s[240], caps[240];
+  const int *ordem=ordemSecoes();
+  for (int o=0, passou=0; o<N_ORDEM; o++) {
+    if (ordem[o]==r) { passou=1; continue; }
+    if (passou && secaoPresente(ordem[o]) && y+1015<=NV_TELA_H-NV_SP_TV_SAFE) {
+      snprintf(s,sizeof s,i18n("↓ A seguir · %s"),rolagemRotulo(ordem[o]));
+      rolagemTexto(ROL_TXT(CAPTION_STRONG),s,NV_C_GLASS_FG_62,ROL_X,y+992,ROL_W,0,a);
+      break;
+    }
+  }
+  if (r==SEC_NOTAS && secaoN(SEC_NUMEROS) > 0) {
+    int col=nivel && foco.fileira==r ? foco.coluna : foco.colunaLembrada[r];
+    if (col>=n) {
+      rolagemNumeros(y,col-n,n,a);
+      return 1;
+    }
+    rolagemAcessoNotas("Números da temporada",y+128,n,a);
+  }
   if (r==SEC_ABAS_INFO) snprintf(s,sizeof s,i18n("Sobre %s"),ci->titulo);
-  else if (r==SEC_NOTAS && rolagemTemNotasEp()) {
+  else if (r==SEC_NOTAS && rolagemTemNotasEp() && secaoN(SEC_EPISODIOS)) {
     int soma=0, notas=0;
     for (int i=0;i<n;i++) {
       int nota=rolagemNota(i);
@@ -784,15 +834,6 @@ static int desenhaRolagem(int r, float a) {
   else snprintf(s,sizeof s,"%s",rolagemRotulo(r));
   idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,s);
   rolagemTexto(ROL_TXT(CAPTION_STRONG),caps,NV_C_GLASS_FG_66,ROL_X,y+150,ROL_W,0,a);
-  const int *ordem=ordemSecoes();
-  for (int o=0, passou=0; o<N_ORDEM; o++) {
-    if (ordem[o]==r) { passou=1; continue; }
-    if (passou && secaoPresente(ordem[o]) && y+1015<=NV_TELA_H-NV_SP_TV_SAFE) {
-      snprintf(s,sizeof s,i18n("↓ A seguir · %s"),rolagemRotulo(ordem[o]));
-      rolagemTexto(ROL_TXT(CAPTION_STRONG),s,NV_C_GLASS_FG_62,ROL_X,y+992,ROL_W,0,a);
-      break;
-    }
-  }
 #ifdef NV_TOUCH_UI
   if (n>1 && r!=SEC_ABAS_INFO && r!=SEC_PROGTEMP) {
     float top=fmaxf(0,y+246), bottom=fminf(NV_TELA_H,y+720);
@@ -805,7 +846,7 @@ static int desenhaRolagem(int r, float a) {
     case SEC_EPISODIOS: rolagemTemporadas(y+224,a); break;
     case SEC_PROGTEMP: rolagemProgresso(y,a,ci); return 1;
     case SEC_NOTAS:
-      if (!rolagemTemNotasEp()) {
+      if (!rolagemTemNotasEp() || !secaoN(SEC_EPISODIOS)) {
         desenhaNotasTiles(NV_DETP_X,y+236,a);
         for (int i=0;i<n;i++) ponteiro_alvo(NV_DETP_X+notaX(i),y+236+notaY(i),notaLargura(i),notaAlturaCel(i),ponteiroDetalhe,NULL,r,i);
         return 1;
@@ -832,7 +873,11 @@ static void rolagemMedirFoco(char *dst, size_t n) {
   int r=foco.fileira, c=foco.coluna;
   const CatItem *ci=cat_item(idx);
   if (r==SEC_ABAS_INFO) snprintf(dst,n,"%s",rolagemRotulo(rolagemSecaoDaAba(c)));
-  else if (r==SEC_EPISODIOS || r==SEC_PROGTEMP || (r==SEC_NOTAS && rolagemTemNotasEp())) {
+  else if (r==SEC_NOTAS && rolagemColunaNumeros(c)>=0) {
+    SaBloco b=dadosNumeros(rolagemColunaNumeros(c));
+    char ep[32]; snprintf(ep,sizeof ep,i18n("T%d E%d"),b.temporada,b.selEp);
+    snprintf(dst,n,"%s · %s",rolagemRotulo(SEC_NUMEROS),ep);
+  } else if (r==SEC_EPISODIOS || r==SEC_PROGTEMP || (r==SEC_NOTAS && rolagemTemNotasEp())) {
     const CatEp *ep=rolagemEp(c);
     if (ep) rolagemIdEp(dst,n,ep);
   } else if (r==SEC_ELENCO && ci && c<ci->nElenco) snprintf(dst,n,"%s",ci->elenco[c].nome);

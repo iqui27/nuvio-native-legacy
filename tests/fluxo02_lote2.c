@@ -9,6 +9,7 @@
 #include "gfx.h"
 #include "gl_compat.h"
 #include "home.h"
+#include "idioma.h"
 #include "idiomacod.h"
 #include "ilha.h"
 #include "logoapp.h"
@@ -16,6 +17,7 @@
 #include "musica.h"
 #include "musicaui.h"
 #include "ponteiro.h"
+#include "serieaud.h"
 #include "seriefrases.h"
 #include "tex_cache.h"
 #include "text.h"
@@ -65,11 +67,15 @@ static void despachar(SDL_Event *e) {
   if (!ponteiro_evento(e,app_evento)) app_evento(e);
 }
 
-static void tecla(SDL_Keycode k) {
+static void eventoTecla(SDL_Keycode k, Uint32 tipo) {
   SDL_Event e={0};
   e.key.keysym.sym=k; e.key.keysym.scancode=SDL_GetScancodeFromKey(k);
-  e.type=SDL_KEYDOWN; despachar(&e);
-  e.type=SDL_KEYUP; despachar(&e);
+  e.type=tipo; despachar(&e);
+}
+
+static void tecla(SDL_Keycode k) {
+  eventoTecla(k,SDL_KEYDOWN);
+  eventoTecla(k,SDL_KEYUP);
 }
 
 static void quadro(float dt) {
@@ -102,13 +108,16 @@ static void caminho(char *out,size_t n,const char *arquivo) {
   snprintf(out,n,"%s/%s",assets,arquivo);
 }
 
-static void ajustes(int trilha) {
+static void ajustesLocale(int trilha, int locale) {
   char s[220];
-  snprintf(s,sizeof s,"idioma 1\ntrailerHero 1\ntrailerAuto 1\nescalaTextoLocal 2\nescalaTextoVersaoLocal 1\ndetalheProgressoTrilhaLocal %d\n",trilha);
+  int n=snprintf(s,sizeof s,"idioma %d\ntrailerHero 1\ntrailerAuto 1\nescalaTextoLocal 2\nescalaTextoVersaoLocal 1\n",locale);
+  if (trilha>=0) snprintf(s+n,sizeof s-n,"detalheProgressoTrilhaLocal %d\n",trilha);
   assert(dados_gravar_leve("ajustes.txt",s));
   ajustes_dir(dir);
   ajustes_acento_entrada(1);
 }
+
+static void ajustes(int trilha) { ajustesLocale(trilha, IDIOMA_EN); }
 
 static void frases(const char *id,int vazia) {
   char caminho[100], texto[720];
@@ -234,11 +243,8 @@ static void medir(const char *esperado,const char *verificacao) {
   CONF(!strcmp(f,esperado),verificacao);
 }
 
-static void gravar(const char *estado,const char *foco) {
-  char nome[1024], f[256];
-  detail_shot_foco(f,sizeof f);
-  printf("estado=%s locale=%s foco=\"%s\"\n",estado,idioma_iso(ajustes_idioma()),f);
-  medir(foco,estado);
+static void gravarPng(const char *prefixo, const char *estado) {
+  char nome[1024];
   if (!strcmp(saida,"-")) return;
   unsigned char *pix=malloc(1920*1080*4);
   SDL_Surface *s=SDL_CreateRGBSurfaceWithFormat(0,1920,1080,32,SDL_PIXELFORMAT_RGBA32);
@@ -249,9 +255,16 @@ static void gravar(const char *estado,const char *foco) {
     memcpy(linha,pix+(1079-y)*1920*4,1920*4);
     for (int x=0;x<1920;x++) linha[x*4+3]=255;
   }
-  snprintf(nome,sizeof nome,"%s/after-%s.png",saida,estado);
+  snprintf(nome,sizeof nome,"%s/%s-%s.png",saida,prefixo,estado);
   assert(IMG_SavePNG(s,nome)==0);
   SDL_FreeSurface(s); free(pix);
+}
+
+static void gravar(const char *estado,const char *foco) {
+  char f[256]; detail_shot_foco(f,sizeof f);
+  printf("estado=%s locale=%s foco=\"%s\"\n",estado,idioma_iso(ajustes_idioma()),f);
+  medir(foco,estado);
+  gravarPng("after",estado);
 }
 
 static void mover(SDL_Keycode k,int n) {
@@ -261,9 +274,32 @@ static void mover(SDL_Keycode k,int n) {
 
 static int tocarAlvo(int c,float y,float h);
 
+static void setasDuranteEntrada(void) {
+  tecla(SDLK_DOWN);
+  tecla(SDLK_UP);
+  assentar();
+  medir("Continue S2:E2","Baixo e Cima rápidos devolvem o foco ao hero");
+
+  tecla(SDLK_DOWN);
+  tecla(SDLK_DOWN);
+  assentar();
+  medir("S2 E2","Baixo e Baixo rápidos preservam o episódio lembrado no Progresso");
+  mover(SDLK_DOWN,1); mover(SDLK_DOWN,1);
+  medir("Cast","dois Baixo após Progresso atravessam Ratings e chegam a About");
+  mover(SDLK_ESCAPE,1);
+
+  assentar();
+  tecla(SDLK_DOWN);
+  CONF(detail_shot_rolagem()<.65f,"nova entrada começou antes do Back rápido");
+  tecla(SDLK_ESCAPE);
+  assentar();
+  medir("Continue S2:E2","Back durante a entrada retorna ao hero e encerra a mola");
+}
+
 static void cheios(void) {
   abrir(0);
   medir("Continue S2:E2","o Continue escolhe o episódio com retomada");
+  setasDuranteEntrada();
   tecla(SDLK_DOWN);
   for (int i=0;i<600 && detail_shot_rolagem()<.65f;i++) detail_atualizar(.001f,SDL_GetTicks());
   quadro(0);
@@ -272,7 +308,13 @@ static void cheios(void) {
   gravar("rolagem-transicao-65","");
   tecla(SDLK_RETURN);
   CONF(!detail_pediu_reproduzir(),"OK durante a transição não toca o episódio");
-  assentar(); gravar("episodes-assentado","S2 E2");
+  eventoTecla(SDLK_RETURN,SDL_KEYDOWN);
+  assentar();
+  eventoTecla(SDLK_RETURN,SDL_KEYDOWN); // TPK repete KEYDOWN sem a flag repeat.
+  eventoTecla(SDLK_RETURN,SDL_KEYUP);
+  CONF(!detail_pediu_reproduzir(),"OK pressionado durante a mola continua bloqueado ao soltar depois");
+  gravar("episodes-assentado","S2 E2");
+  CONF(!ajustes_detalhe_progresso_trilha(),"perfil antigo sem a chave usa Barras por padrão");
   mover(SDLK_DOWN,1); gravar("progress-padrao","S2 E2");
   ajustes(1);
   CONF(ajustes_detalhe_progresso_trilha(),"preferência de Trilha lida do perfil de teste");
@@ -289,8 +331,39 @@ static void cheios(void) {
   CONF(tocarAlvo(DETHERO_NOTA_CURTI,814,62),"Ratings registrou o alvo tátil de Curti");
   CONF(reacao_nota(ID_DADOS ":2:2")==dethero_nota_valor(DETHERO_NOTA_CURTI) && reacao_nota(ID_DADOS)==0,
        "toque grava Curti no episódio selecionado");
-  // O C mantém Números da temporada entre Ratings e About quando há dados.
-  mover(SDLK_DOWN,2); gravar("about-chips","Cast");
+  mover(SDLK_RIGHT,6);
+  medir("Season by the numbers · S2 E1","a última nota dá acesso a Números dentro de Ratings");
+  CONF(!serieaud_pronto(),"Números fica acessível pelas notas do catálogo sem estatísticas do provedor");
+  gravarPng("prova","ratings-numeros-sem-audiencia");
+  const int notas[]={81,84,79,86,88,82,91};
+  assert(dados_gravar_leve("serieaud-" ID_DADOS "-t2.txt",
+     "# nuvio serieaud v1\n" ID_DADOS "\t2\t1796074380\t2150\t1700\n"
+     "1\t470\t490\t10\t70\n2\t450\t475\t22\t83\n3\t405\t425\t8\t76\n4\t405\t432\t12\t70\n"
+     "5\t385\t395\t17\t62\n6\t350\t373\t5\t64\n7\t345\t372\t16\t80\n"));
+  extras_shot_notas_temporada(2,notas,7);
+  mover(SDLK_RIGHT,1);
+  medir("Season by the numbers · S2 E2","direita navega pelas estatísticas de episódio");
+  Uint32 inicio=SDL_GetTicks();
+  while (serieaud_carregando() && SDL_GetTicks()-inicio<5000) quadros(1);
+  quadros(5);
+  CONF(serieaud_pronto() && serieaud_retencao(1)==957,
+       "Números lê o cache do provedor e calcula a retenção de S2 E2");
+  float fim = detail_shot_numeros_fim();
+  printf("  geometria: limite inferior dos cartões de Números y=%.2f\n",fim);
+  CONF(fim>900 && fim<=1032,"os três cartões de Números cabem na faixa segura de TV");
+  gravarPng("prova","ratings-numeros");
+  mover(SDLK_DOWN,1); medir("Cast","Baixo de Números chega a About no mesmo passo");
+  mover(SDLK_UP,1);
+  medir("Season by the numbers · S2 E2","About restaura o foco de Ratings inclusive em Números");
+  mover(SDLK_LEFT,7); medir("S2 E2","esquerda retorna da estatística às notas de episódio");
+  CONF(tocarAlvo(7,128,56),"o atalho de Números recebe toque na área dos Ratings");
+  medir("Season by the numbers · S2 E1","o toque troca o conteúdo dentro de Ratings");
+  CONF(tocarAlvo(6,72,56),"o atalho de Ratings recebe toque na área de Números");
+  medir("S2 E7","tocar Ratings volta à nota sem abrir a reação");
+  mover(SDLK_LEFT,5);
+  mover(SDLK_DOWN,1); gravar("about-chips","Cast");
+  mover(SDLK_UP,1); medir("S2 E2","About restaura a nota selecionada");
+  mover(SDLK_DOWN,1);
   mover(SDLK_RETURN,1);
   mover(SDLK_RIGHT,2); gravar("cast-orbita","Tom Hardy");
   mover(SDLK_DOWN,1);
@@ -315,6 +388,9 @@ static void cheios(void) {
   mover(SDLK_RIGHT,1); gravar("comments","toastedzen");
   mover(SDLK_DOWN,1); mover(SDLK_RIGHT,1); gravar("quotes-fim","Harry Da Souza");
   mover(SDLK_LEFT,2); medir("Eddie Harrigan","Quotes no início não faz wrap");
+  mover(SDLK_DOWN,1); medir("Details","Details condicional permanece abaixo de Quotes");
+  gravarPng("prova","details");
+  mover(SDLK_UP,1); medir("Eddie Harrigan","Details devolve o foco a Quotes");
   mover(SDLK_UP,1); medir("toastedzen","Comments lembra a coluna ao voltar de Quotes");
   mover(SDLK_ESCAPE,1); medir("Continue S2:E2","Back das seções retorna ao primário");
 }
@@ -359,6 +435,11 @@ static void vazios(void) {
     gravar(estados[i],nomes[i]);
     mover(SDLK_DOWN,1);
     medir(nomes[i],"Baixo mantém o foco na aba vazia");
+    mover(SDLK_UP,1);
+    CONF(detail_shot_aba_vazia()==0,"Cima fecha a aba e restaura os chips de About");
+    medir(nomes[i],"Cima preserva o chip que abriu a aba vazia");
+    mover(SDLK_RETURN,1);
+    CONF(detail_shot_aba_vazia()==1,"OK reabre a aba vazia a partir do mesmo chip");
     mover(SDLK_ESCAPE,1);
     medir("Watch","Back do vazio devolve o foco ao hero");
     // About lembra a coluna. Reponha Cast antes de voltar ao topo para a rodada seguinte.
@@ -374,7 +455,7 @@ static void vazios(void) {
 
 static void ordemFilme(void) {
   const char *id="tt9900014";
-  const char *const trailers[]={"Official Trailer"};
+  const char *const trailers[]={"Comentários"};
   CatItem ci={0};
   strcpy(ci.imdb,id); strcpy(ci.tipo,"movie"); strcpy(ci.titulo,"Title with extras");
   ci.nota=83;
@@ -384,16 +465,30 @@ static void ordemFilme(void) {
   const HomeItem origem={0};
   detail_abrir(&origem);
   extras_shot_titulo(id,NULL,0,trailers,1,0,0);
+  const char *const relacionados[]={"tt9900020","tt9900021"};
+  const char *const titulos[]={"Related one","Related two"};
+  char poster[256]; caminho(poster,sizeof poster,"tcl-ep1.jpg");
+  const char *const anos[]={"2024","2023"};
+  const char *const posters[]={poster,poster};
+  extras_shot_relacionados_ids(titulos,anos,posters,relacionados,2);
   assentar();
   mover(SDLK_DOWN,1); medir("Rating","filme entra em Ratings, sem Episodes nem Progress");
-  mover(SDLK_DOWN,1); medir("Official Trailer","filme mantém Trailers após Ratings");
+  mover(SDLK_DOWN,1); medir("Comentários","filme mantém Trailers após Ratings com o nome do provedor");
+  mover(SDLK_DOWN,1); medir("Cast","filme passa pelo About e pula Elenco vazio");
+  mover(SDLK_DOWN,1); medir("More like this","relacionados continua acessível na ordem de filme");
+  gravarPng("prova","more-like-this");
+  ajustesLocale(0,IDIOMA_FR);
+  CONF(!strcmp(i18n("Progresso da temporada"),"Progression de la saison") && !strcmp(i18n("Barras"),"Barres"),
+       "perfil em francês recebe os rótulos de Ajustes localizados");
+  CONF(strcmp(i18n("Comentários"),"Comentários")!=0,"francês traduz o rótulo da interface");
+  mover(SDLK_UP,2); medir("Comentários","a tradução da interface não substitui o nome do trailer do provedor");
 }
 
 int main(int argc,char **argv) {
   dir=getenv("NUVIO_DADOS"); assets=getenv("FLUXO02_LOTE2_ASSETS"); saida=argc>1 ? argv[1] : "-";
   assert(dir && assets);
   setenv("TZ","UTC",1); tzset();
-  dados_iniciar(dir); ajustes(0);
+  dados_iniciar(dir); ajustes(-1);
   assert(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)==0);
   metaPedida=SDL_CreateSemaphore(0); metaLiberada=SDL_CreateSemaphore(0);
   assert(metaPedida && metaLiberada);

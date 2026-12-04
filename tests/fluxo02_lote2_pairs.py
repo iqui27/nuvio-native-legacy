@@ -3,6 +3,7 @@
 
 import hashlib
 import json
+from os.path import relpath
 import re
 import sys
 from pathlib import Path
@@ -25,7 +26,7 @@ def expected_focus(description):
 
 def sha_record(path, root):
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    return f"{digest}  {path.relative_to(root)}\n"
+    return f"{digest}  {relpath(path, root)}\n"
 
 
 def main(lot, app, log):
@@ -42,9 +43,19 @@ def main(lot, app, log):
     proof = app.parent
     side = proof / "lado"
     side.mkdir(exist_ok=True)
+    diagnostics = proof / "diagnostico"
+    diagnostics.mkdir(exist_ok=True)
+    sums = []
+    for state in ("ratings-numeros", "ratings-numeros-sem-audiencia", "more-like-this", "details"):
+        source = app / f"prova-{state}.png"
+        with Image.open(source) as image:
+            if image.size != (1920, 1080):
+                raise SystemExit(f"Dimensões inválidas em {source}")
+        result = diagnostics / f"{state}.png"
+        source.replace(result)
+        sums.append(sha_record(result, proof))
     grid = Image.new("RGB", (960, len(entries) * 296), "#111215")
     labels = ImageDraw.Draw(grid)
-    sums = []
     report = []
     for i, (e, (state, locale, focus)) in enumerate(zip(entries, observed)):
         want = expected_focus(e["expectedFocus"])
@@ -57,20 +68,22 @@ def main(lot, app, log):
         pair = Image.new("RGB", (3840, 1080))
         pair.paste(pencil, (0, 0))
         pair.paste(rendered, (1920, 0))
-        pair.save(side / f'{e["code"]}-{state}.png')
+        pair_file = side / f'{e["code"]}-{state}.png'
+        pair.save(pair_file)
         y = i * 296
         labels.text((10, y + 6), f'{e["code"]}  {state}  |  Pencil', fill="white")
         labels.text((490, y + 6), f'App  |  {locale}  |  {focus or "sem foco"}', fill="white")
         grid.paste(pencil.resize((480, 270), Image.Resampling.LANCZOS), (0, y + 25))
         grid.paste(rendered.resize((480, 270), Image.Resampling.LANCZOS), (480, y + 25))
-        sums += [sha_record(ref, lot), sha_record(actual, proof)]
+        sums += [sha_record(p, proof) for p in (ref, actual, pair_file)]
         delta = sum(ImageStat.Stat(ImageChops.difference(pencil, rendered)).mean) / 3
         report.append(f'{e["code"]} {state} 1920x1080 locale={locale} foco="{focus}" diferença média RGB={delta:.2f}/255')
         print(f"  ok: {report[-1]}")
     grid.save(proof / "grade.png")
     sums.append(sha_record(proof / "grade.png", proof))
-    (proof / "SHA256SUMS.txt").write_text("".join(sums))
     (proof / "pares.txt").write_text("\n".join(report) + "\n")
+    sums.append(sha_record(proof / "pares.txt", proof))
+    (proof / "SHA256SUMS.txt").write_text("".join(sums))
     print("mapa: 17/17 pares na ordem, locale, foco e dimensões esperados")
 
 
