@@ -166,6 +166,11 @@ int simkl_ativo(void) { return gSimklAtivo; }
 int simkl_aguardando(void) { return gSimklAg; }
 int simkl_avaliar(const char *imdb, const char *tipo, int nota) { (void)imdb; (void)tipo; (void)nota; return 1; }
 
+// diarioui.c importa reacao_nota_sincronizar como opcional (weak_import no
+// Mach-O). O ld do macOS ainda exige o simbolo ao ligar este executavel de
+// teste, que nao liga reacao.c; o stub cobre os dois sistemas.
+void reacao_nota_sincronizar(const char *imdb, int nota) { (void)imdb; (void)nota; }
+
 const char *i18n(const char *s) { return s ? s : ""; }
 
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
