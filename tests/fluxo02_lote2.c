@@ -2,6 +2,8 @@
 #include "app.h"
 #include "catalogo.h"
 #include "dados.h"
+#include "dethero.h"
+#include "reacao.h"
 #include "detail.h"
 #include "extras.h"
 #include "gfx.h"
@@ -97,9 +99,9 @@ static void frases(const char *id,int vazia) {
   snprintf(caminho,sizeof caminho,"frases-%s.txt",id);
   snprintf(texto,sizeof texto,"# nuvio seriefrases v1\n%lld\t%s\t0\n%s",(long long)time(NULL),vazia ? "" : "MobLand",
            vazia ? "" :
+           "Q\tEddie Harrigan\tLoyalty is the only thing in this house that doesn’t come cheap.\n"
            "Q\tHarry Da Souza\tI get six weeks in solitary and I come out with a plan.\n"
            "Q\tConrad Harrigan\tNobody gets out of this family clean. Not even me.\n"
-           "Q\tEddie Harrigan\tLoyalty is the only thing in this house that doesn’t come cheap.\n"
            "F\tEmissora\tParamount+\n");
   assert(dados_gravar_leve(caminho,texto));
 }
@@ -110,9 +112,13 @@ static void album(void) {
   char capa[256], json[8000];
   caminho(capa,sizeof capa,"tcl-ep4.jpg");
   size_t off=(size_t)snprintf(json,sizeof json,"{\"album\":{\"titulo\":\"MobLand\",\"artista\":\"Matt Bellamy & Ilan Eshkeri\",\"capa\":\"%s\"},\"faixas\":[",capa);
-  for (int i=0;i<18;i++)
-    off+=(size_t)snprintf(json+off,sizeof json-off,"%s{\"n\":%d,\"titulo\":\"%s\",\"artista\":\"Matt Bellamy & Ilan Eshkeri\",\"dur\":255,\"previa\":\"%s\"}",
-                          i ? "," : "",i+1,nomes[i],i==2 ? PREVIA : "");
+  const char *const artes[]={ARTE,"tcl-ep1.jpg","tcl-ep4.jpg","tcl-ep2.jpg","tcl-ep3.jpg"};
+  for (int i=0;i<18;i++) {
+    char arte[256]="";
+    if (i<5) caminho(arte,sizeof arte,artes[i]);
+    off+=(size_t)snprintf(json+off,sizeof json-off,"%s{\"n\":%d,\"titulo\":\"%s\",\"artista\":\"Matt Bellamy & Ilan Eshkeri\",\"dur\":255,\"previa\":\"%s\",\"arte\":\"%s\"}",
+                          i ? "," : "",i+1,nomes[i],i==2 ? PREVIA : "",arte);
+  }
   snprintf(json+off,sizeof json-off,"]}");
   assert(mus_shot_publicar(ID_DADOS,2,json));
 }
@@ -124,9 +130,9 @@ static void publicarExtras(const char *id,int vazio) {
   char arte[7][256]; const char *miniaturas[7];
   for (int i=0;i<7;i++) { caminho(arte[i],sizeof arte[i],arquivos[i]); miniaturas[i]=arte[i]; }
   const char *comentarios="["
-    "{\"username\":\"papaboogy\",\"language\":\"en\",\"comment\":\"Episode seven has a surprising ending.\",\"likes\":212,\"user_rating\":10,\"spoiler\":true},"
-    "{\"username\":\"toastedzen\",\"language\":\"en\",\"comment\":\"Not many things on TV I enjoy more than Tom Hardy in full London fixer mode with Guy Ritchie pacing.\",\"likes\":124,\"user_rating\":8},"
-    "{\"username\":\"TrUSP33D\",\"language\":\"en\",\"comment\":\"The opening episode grabs you by the collar in five minutes and never lets go.\",\"likes\":86,\"user_rating\":8}]";
+    "{\"username\":\"papaboogy\",\"language\":\"en\",\"created_at\":\"2026-11-23T21:33:00Z\",\"comment\":\"Episode seven has a surprising ending.\",\"likes\":212,\"user_rating\":10,\"spoiler\":true},"
+    "{\"username\":\"toastedzen\",\"language\":\"en\",\"created_at\":\"2026-11-27T21:33:00Z\",\"comment\":\"Not many things on TV I enjoy more than Tom Hardy in full London fixer mode with Guy Ritchie pacing.\",\"likes\":124,\"user_rating\":8},"
+    "{\"username\":\"TrUSP33D\",\"language\":\"en\",\"created_at\":\"2026-11-25T21:33:00Z\",\"comment\":\"The opening episode grabs you by the collar in five minutes and never lets go.\",\"likes\":86,\"user_rating\":8}]";
   extras_shot_titulo(id,temporadas,vazio ? 0 : 2,trailers,vazio ? 0 : 7,vazio ? 0 : 11,vazio ? 0 : 17);
   extras_shot_conteudo(id,vazio ? "[]" : comentarios,miniaturas);
 }
@@ -172,7 +178,7 @@ static void abrir(int vazio) {
       CatEp *ep=&eps[i+10];
       ep->temporada=2; ep->episodio=i+1; ep->nota=ep->notaImdb=notas[i];
       snprintf(ep->nome,sizeof ep->nome,"%s",titulos[i]);
-      snprintf(ep->data,sizeof ep->data,"%s",datas[i]);
+      snprintf(ep->dataIso,sizeof ep->dataIso,"%s",datas[i]);
       snprintf(ep->duracao,sizeof ep->duracao,"%dm",duracao[i]);
       if (i<4) caminho(ep->thumb,sizeof ep->thumb,imagens[i]);
     }
@@ -237,6 +243,8 @@ static void mover(SDL_Keycode k,int n) {
   assentar();
 }
 
+static int tocarAlvo(int c,float y,float h);
+
 static void cheios(void) {
   abrir(0);
   medir("Continue S2:E2","o Continue escolhe o episódio com retomada");
@@ -262,6 +270,9 @@ static void cheios(void) {
   tecla(SDLK_RETURN); assentar();
   medir("Loved","OK na nota do episódio abre a reação herdada");
   mover(SDLK_ESCAPE,1);
+  CONF(tocarAlvo(DETHERO_NOTA_CURTI,814,62),"Ratings registrou o alvo tátil de Curti");
+  CONF(reacao_nota(ID_DADOS ":2:2")==dethero_nota_valor(DETHERO_NOTA_CURTI) && reacao_nota(ID_DADOS)==0,
+       "toque grava Curti no episódio selecionado");
   // O C mantém Números da temporada entre Ratings e About quando há dados.
   mover(SDLK_DOWN,2); gravar("about-chips","Cast");
   mover(SDLK_RETURN,1);
@@ -286,18 +297,18 @@ static void cheios(void) {
   CONF(!musicaui_previa_em_curso(ID_DADOS,2,2),"sair de Music encerra a prévia");
   video_simular(NULL);
   mover(SDLK_RIGHT,1); gravar("comments","toastedzen");
-  mover(SDLK_DOWN,1); gravar("quotes-fim","Harry Da Souza");
-  mover(SDLK_LEFT,1); medir("Harry Da Souza","Quotes no início não faz wrap");
+  mover(SDLK_DOWN,1); mover(SDLK_RIGHT,1); gravar("quotes-fim","Harry Da Souza");
+  mover(SDLK_LEFT,2); medir("Eddie Harrigan","Quotes no início não faz wrap");
   mover(SDLK_UP,1); medir("toastedzen","Comments lembra a coluna ao voltar de Quotes");
   mover(SDLK_ESCAPE,1); medir("Continue S2:E2","Back das seções retorna ao primário");
 }
 
-static int tocarChip(int c) {
+static int tocarAlvo(int c,float y,float h) {
   const PonteiroAlvo *alvos;
   int n=ponteiro_teste_lista(&alvos);
   for (int i=n-1;i>=0;i--) {
     const PonteiroAlvo *a=&alvos[i];
-    if (!a->focar || a->b!=c || fabsf(a->y-224)>20 || a->h!=56) continue;
+    if (!a->focar || a->b!=c || fabsf(a->y-y)>20 || a->h!=h) continue;
     SDL_Event e={0};
     e.type=SDL_FINGERDOWN; e.tfinger.touchId=1; e.tfinger.fingerId=1;
     e.tfinger.x=(a->x+a->w*.5f)/1920; e.tfinger.y=(a->y+a->h*.5f)/1080;
@@ -330,7 +341,7 @@ static void vazios(void) {
     mover(SDLK_DOWN,1); mover(SDLK_LEFT,8); mover(SDLK_RIGHT,2); mover(SDLK_ESCAPE,1);
   }
   mover(SDLK_DOWN,1);
-  CONF(tocarChip(2),"About registrou a área de toque de Cast");
+  CONF(tocarAlvo(2,224,56),"About registrou a área de toque de Cast");
   medir("Cast","toque no chip entra com foco em Cast");
   CONF(detail_shot_aba_vazia()==1,"toque usa a mesma aba vazia que OK");
   mover(SDLK_ESCAPE,1);

@@ -15,6 +15,8 @@ static const char *rolagemRotulo(int r) {
     case SEC_MUSICAS: return i18n("Músicas");
     case SEC_COMENTARIOS: return i18n("Comentários");
     case SEC_FRASES: return i18n("Frases");
+    case SEC_DETALHES: return i18n("Detalhes");
+    case SEC_AUD_ARCO: return i18n("Números da temporada");
     default: { const char *s = cabecalhoDe(r); return s ? i18n(s) : ""; }
   }
 }
@@ -91,6 +93,11 @@ static int rolagemEpAtual(const CatItem *ci, const CatEp *ep) {
 }
 static void rolagemIdEp(char *dst, size_t n, const CatEp *ep) {
   snprintf(dst, n, i18n("T%d E%d"), ep->temporada, ep->episodio);
+}
+
+static void rolagemDataEp(const CatEp *ep,char *data,size_t n) {
+  if (ep->dataIso[0]) desc_data_extenso(ep->dataIso,data,n);
+  else snprintf(data,n,"%s",ep->data);
 }
 
 static void rolagemTemporadas(float y, float a) {
@@ -196,7 +203,8 @@ static void rolagemVazio(int r, const CatItem *ci, float y, float a) {
   if (carregando) snprintf(s,sizeof s,"%s",i18n("Carregando…"));
   else snprintf(s,sizeof s,titulo,ci->titulo);
   rolagemTexto(ROL_TXT(TITLE),s,NV_C_GLASS_FG,cx-440,y+696,880,1,a);
-  if (!carregando) rolagemTexto(ROL_TXT(BODY),texto,NV_C_GLASS_FG_66,cx-560,y+742,1120,1,a);
+  if (!carregando) txt_bloco_centro_bruto(ROL_TXT(BODY),texto,GFX_TOK_BYTES(NV_C_GLASS_FG_66),
+                                          cx-400,y+752,800,27,a*GFX_TOK_A(NV_C_GLASS_FG_66),2);
 }
 
 static void rolagemSobre(const CatItem *ci, float y, float a) {
@@ -278,6 +286,71 @@ static void rolagemAlbum(int secao,int coluna) {
   musAbrir();
 }
 
+static void rolagemControleMusica(int faixa,int d) {
+  const CatItem *ci=cat_item(idx);
+  static MusAlbum album;
+  if (!ci || musEstadoAtual(&album)!=MUS_PRONTO) return;
+  int c=faixa+d;
+  if (c<0 || c>=album.n) return;
+  ponteiroDetalhe(SEC_MUSICAS,c);
+  (void)musicaui_previa_faixa(&album,ci->imdb,musTemp(),c);
+}
+
+static void rolagemReacaoFocar(int c,int acao) {
+  (void)acao;
+  ponteiroDetalhe(SEC_NOTAS,c);
+}
+
+static void rolagemReacaoAtivar(int c,int acao) {
+  if (!aberto || saindo || !nivel || foco.fileira!=SEC_NOTAS || foco.coluna!=c) return;
+  const CatItem *ci=cat_item(idx);
+  const CatEp *ep=rolagemEp(c);
+  if (!ci || !ci->imdb[0] || !ep) return;
+  if (acao==DETHERO_NOTA_SINO) agenda_alternar_lembrete(ci->imdb);
+  else if (acao>=0 && acao<DETHERO_NOTA_SINO) {
+    char chave[96];
+    snprintf(chave,sizeof chave,"%s:%d:%d",ci->imdb,ep->temporada,ep->episodio);
+    reacao_nota_definir(chave,dethero_nota_valor(acao));
+  }
+}
+
+static void rolagemReacoes(const CatItem *ci,const CatEp *ep,int c,float y,float a) {
+  static const char *const nomes[]={"Amei","Curti","Não é para mim"};
+  static const char *const icones[]={"aj_heart","aj_thumbs-up","aj_thumbs-down","aj_bell"};
+  float w[DETHERO_NOTA_N], total=0;
+  char chave[96];
+  snprintf(chave,sizeof chave,"%s:%d:%d",ci->imdb,ep->temporada,ep->episodio);
+  const int nota=reacao_nota(chave);
+  for (int i=0;i<DETHERO_NOTA_N;i++) {
+    const char *s=i==DETHERO_NOTA_SINO ? "" : i18n(nomes[i]);
+    w[i]=i==DETHERO_NOTA_SINO ? 62 : dethero_pilula((GfxRect){0},icones[i],s,0,0);
+    total+=w[i]+NV_SP_ICON_LABEL;
+  }
+  float x=(NV_TELA_W-total+NV_SP_ICON_LABEL)*.5f;
+  for (int i=0;i<DETHERO_NOTA_N;i++) {
+    const char *s=i==DETHERO_NOTA_SINO ? "" : i18n(nomes[i]);
+    int marcado=i==DETHERO_NOTA_SINO ? agenda_lembrete(ci->imdb) : nota>0 && dethero_nota_item(nota)==i;
+    GfxRect alvo={x,y,w[i],62};
+    if (i==DETHERO_NOTA_SINO) {
+      rolagemCor(alvo,NV_R_PILL,NV_C_GLASS_CHIP,a);
+      gfx_icone((GfxRect){x+19,y+19,24,24},icones[i],GFX_TOK_RGB(NV_C_GLASS_FG),a*(marcado ? 1 : .65f));
+    } else dethero_pilula(alvo,icones[i],s,marcado ? 1 : 0,a);
+    ponteiro_alvo(x,y,w[i],alvo.h,rolagemReacaoFocar,rolagemReacaoAtivar,c,i);
+    x+=w[i]+NV_SP_ICON_LABEL;
+  }
+}
+
+static int rolagemRetratoDaFrase(const CatItem *ci,int i,GfxRect r,float a) {
+  const char *quem=seriefrases_quem(i);
+  for (int ator=0;quem[0] && ator<ci->nElenco;ator++) if (!strcmp(quem,ci->elenco[ator].papel)) {
+    const char *foto=ci->elenco[ator].foto;
+    GLuint retrato=foto[0] ? tex_obter(foto) : 0;
+    if (retrato) gfx_arte_cover(r,retrato,tex_aspecto(foto),r.h*.5f,0,a);
+    return retrato!=0;
+  }
+  return 0;
+}
+
 static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
   static MusAlbum mus;
   const int n = secaoN(r);
@@ -301,7 +374,8 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
     } else if (r == SEC_TRAILERS) {
       url = extras_trailer_miniatura(i); nome = extras_trailer_nome(i);
     } else if (r == SEC_MUSICAS && i < mus.n) {
-      url = mus.capa; nome = mus.faixa[i].titulo; sub = mus.faixa[i].artista;
+      url = mus.faixa[i].arte[0] ? mus.faixa[i].arte : mus.capa;
+      nome = mus.faixa[i].titulo; sub = mus.faixa[i].artista;
     }
     if (r != SEC_FRASES) rolagemCartao(box,url,f,alpha);
     if (!rolagemTransitando() && box.x >= 0 && box.x+box.w <= NV_TELA_W)
@@ -316,30 +390,45 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
         rolagemTexto(ROL_TXT(TITLE),i18n("Ver todos"),NV_C_GLASS_FG,box.x,box.y+85,box.w,1,alpha);
         continue;
       }
-      rolagemTexto(ROL_TXT(LABEL),extras_comentario_usuario(i),NV_C_GLASS_FG,box.x+44,box.y+32,box.w-88,0,alpha);
+      const char *usuario=extras_comentario_usuario(i);
+      char inicial[12]; elencoMonograma(usuario,inicial,sizeof inicial);
+      GfxRect avatar={box.x+38,box.y+31,44,44};
+      rolagemCor(avatar,NV_R_PILL,NV_C_GLASS_SEG_ON,alpha);
+      rolagemTexto(ROL_TXT(CAPTION_STRONG),inicial,NV_C_GLASS_FG,avatar.x,avatar.y+11,avatar.w,1,alpha);
+      rolagemTexto(ROL_TXT(LABEL),usuario,NV_C_GLASS_FG,box.x+94,box.y+32,box.w-195,0,alpha);
+      char data[64]; desc_data_extenso(extras_comentario_data(0,i),data,sizeof data);
+      rolagemTexto(ROL_TXT(CAPTION),data,NV_C_GLASS_FG_66,box.x+94,box.y+58,box.w-195,0,alpha);
       int nota = extras_comentario_nota(i);
       if (nota>0) {
         snprintf(meta,sizeof meta,"%d/10",nota);
         rolagemTexto(ROL_TXT(CAPTION_STRONG),meta,NV_C_GLASS_FG_88,box.x+box.w-105,box.y+35,73,1,alpha);
       }
-      const char *texto = comOculto(i) ? i18n("Contém spoiler · OK para ler") : extras_comentario_texto(i);
-      rolagemBloco(i == c ? ROL_TXT(TITLE) : ROL_TXT(BODY_L),texto,NV_C_GLASS_FG,
-                   (GfxRect){box.x+44,box.y+108,box.w-88,0},36,i == c ? 4 : 3,alpha);
+      if (comOculto(i)) {
+        GfxRect protegido={box.x+38,box.y+101,box.w-76,102};
+        rolagemCor(protegido,NV_R_CARD,NV_C_GLASS_CHIP,alpha);
+        gfx_icone((GfxRect){protegido.x+14,protegido.y+15,22,22},"aj_lock",GFX_TOK_RGB(NV_C_GLASS_FG_88),alpha);
+        rolagemTexto(ROL_TXT(CAPTION_STRONG),i18n("Contém spoiler"),NV_C_GLASS_FG,protegido.x+46,protegido.y+16,protegido.w-58,0,alpha);
+        rolagemTexto(ROL_TXT(CAPTION),i18n("OK para ler"),NV_C_GLASS_FG_66,protegido.x+14,protegido.y+54,protegido.w-28,0,alpha);
+      } else rolagemBloco(i == c ? ROL_TXT(TITLE) : ROL_TXT(BODY_L),extras_comentario_texto(i),NV_C_GLASS_FG,
+                          (GfxRect){box.x+44,box.y+108,box.w-88,0},36,i == c ? 4 : 3,alpha);
       snprintf(meta,sizeof meta,i18n("%d curtidas"),extras_comentario_curtidas(i));
       rolagemTexto(ROL_TXT(CAPTION),meta,NV_C_GLASS_FG_62,box.x+44,box.y+box.h-47,box.w-88,0,alpha);
     } else if (r == SEC_FRASES) {
       snprintf(titulo,sizeof titulo,"“%s”",seriefrases_texto(i));
-      const char *quem = seriefrases_quem(i);
-      for (int ator=0;i==c && quem[0] && ator<ci->nElenco;ator++) if (!strcmp(quem,ci->elenco[ator].papel)) {
-        const char *foto=ci->elenco[ator].foto;
-        GLuint retrato=foto[0] ? tex_obter(foto) : 0;
-        if (retrato) gfx_arte_cover((GfxRect){box.x+box.w*.5f-48,box.y,96,96},retrato,tex_aspecto(foto),48,0,alpha);
-        break;
-      }
-      rolagemBloco(i == c ? ROL_TXT(DISPLAY) : ROL_TXT(BODY_L),titulo,NV_C_GLASS_FG,
-                   (GfxRect){box.x+20,box.y+130,box.w-40,0},i==c ? 50 : 28,3,alpha);
+      float ladoFoto=i==c ? 96 : 48;
+      float x=i==c ? box.x+(box.w-ladoFoto)*.5f : box.x+20;
+      int retrato=rolagemRetratoDaFrase(ci,i,(GfxRect){x,box.y,ladoFoto,ladoFoto},alpha);
       quoteCredit(i,meta,sizeof meta);
-      rolagemTexto(ROL_TXT(BODY),meta,NV_C_GLASS_FG_66,box.x,box.y+288,box.w,1,alpha);
+      if (i==c) {
+        txt_bloco_centro_bruto(ROL_TXT(DISPLAY),titulo,GFX_TOK_BYTES(NV_C_GLASS_FG),
+                              box.x+20,box.y+130,box.w-40,50,alpha,3);
+        rolagemTexto(ROL_TXT(BODY),meta,NV_C_GLASS_FG_66,box.x,box.y+282,box.w,1,alpha);
+      } else {
+        float in=20+(retrato ? 60 : 0);
+        rolagemTexto(ROL_TXT(CAPTION_STRONG),meta,NV_C_GLASS_FG_66,box.x+in,box.y+8,box.w-in-10,0,alpha);
+        rolagemBloco(ROL_TXT(BODY_L),titulo,NV_C_GLASS_FG,
+                     (GfxRect){box.x+20,box.y+56,box.w-40,0},29,3,alpha);
+      }
     } else if (r == SEC_ELENCO || r == SEC_MUSICAS) {
       if (i == c) {
         if (tocando) rolagemPilula(i18n("Tocando"),box.x+15,box.y+14,36,0,1,-1,0,a);
@@ -403,23 +492,20 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
         size_t len=strlen(id);
         snprintf(id+len,sizeof id-len," · %s",i18n("Em andamento"));
       }
-      char resto[48]="";
-      if (rolagemEpAtual(ci,ep)) snprintf(resto,sizeof resto,i18n("Faltam %d min"),ci->restanteMin);
-      epMeta(meta,sizeof meta,ep->duracao,ep->data,resto);
+      char resto[48]="", data[64];
+      if (rolagemEpAtual(ci,ep) && ci->restanteMin>0) snprintf(resto,sizeof resto,i18n("Faltam %d min"),ci->restanteMin);
+      rolagemDataEp(ep,data,sizeof data);
+      epMeta(meta,sizeof meta,ep->duracao,data,resto);
+      if (ep->notaImdb>0) {
+        char nota[32]; badge_nota_texto(nota,sizeof nota,ep->notaImdb);
+        size_t len=strlen(meta);
+        snprintf(meta+len,sizeof meta-len,"%sIMDb %s",len ? " · " : "",nota);
+      }
       sub=meta;
     } else {
       nome = i18n("Como foi o episódio de hoje?");
       sub = "";
-      const char *const opinioes[] = {"Amei","Curti","Não é para mim"};
-      char chave[96];
-      snprintf(chave,sizeof chave,"%s:%d:%d",ci->imdb,ep->temporada,ep->episodio);
-      int nota = reacao_nota(chave);
-      float x = NV_TELA_W*.5f-292;
-      for (int i=0;i<3;i++) {
-        float w = rolagemPilula(i18n(opinioes[i]),x,y+814,56,nota>0 && dethero_nota_item(nota)==i,0,-1,0,a);
-        ponteiro_alvo(x,y+814,w-NV_SP_ICON_LABEL,56,ponteiroDetalhe,NULL,SEC_NOTAS,c);
-        x += w;
-      }
+      rolagemReacoes(ci,ep,c,y+814,a);
     }
     rolagemTexto(ROL_TXT(LABEL_S),id,NV_C_ACCENT,cx,ficha,960,1,a);
     ficha += 34;
@@ -438,19 +524,52 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
     GfxRect barra={cx+120,y+792,720,4};
     rolagemCor(barra,NV_R_PILL,NV_C_GLASS_FG_32,a);
     if (p>0) { barra.w *= p; rolagemCor(barra,NV_R_PILL,NV_C_ACCENT,a); }
+    if (tocando) {
+      int tempo=(int)fmax(0,video_pos());
+      char mmss[32]; snprintf(mmss,sizeof mmss,"%d:%02d",tempo/60,tempo%60);
+      rolagemTexto(ROL_TXT(CAPTION),mmss,NV_C_GLASS_FG_88,cx+48,y+784,65,1,a);
+      rolagemTexto(ROL_TXT(CAPTION),"0:30",NV_C_GLASS_FG_66,cx+847,y+784,65,1,a);
+    }
     const char *album=i18n("Abrir álbum");
     float aw=txt_largura(ROL_TXT(BODY_L_STRONG),album)+NV_SP_BLOCKS;
-    float ax=NV_TELA_W*.5f-aw*.5f;
+    float ax=NV_TELA_W*.5f-(aw+3*64)*.5f;
+    const char *const ico[]={"aj_chevron-left",tocando ? "aj_pause" : "aj_play","aj_skip-forward"};
+    for (int i=0;i<3;i++) {
+      GfxRect botao={ax,y+821,55,55};
+      int ativo=i==0 ? c>0 : i==2 ? c+1<n : mus.faixa[c].previa[0]!=0;
+      rolagemCor(botao,NV_R_PILL,NV_C_GLASS_CHIP,a);
+      gfx_icone((GfxRect){ax+15,y+836,25,25},ico[i],GFX_TOK_RGB(NV_C_GLASS_FG),a*(ativo ? 1 : .33f));
+      if (ativo) ponteiro_alvo(ax,y+821,55,55,NULL,rolagemControleMusica,c,i-1);
+      ax+=64;
+    }
     rolagemPilula(album,ax,y+821,55,0,0,-1,0,a);
     ponteiro_alvo(ax,y+821,aw,55,NULL,rolagemAlbum,0,0);
   } else if (r == SEC_COMENTARIOS) {
     nome=i18n("Mais úteis primeiro");
-    sub=i18n("OK abre o comentário");
+    const char *ler=i18n("Ler comentário"), *todos=i18n("Ver todos");
+    float w=txt_largura(ROL_TXT(BODY_L_STRONG),ler)+NV_SP_BLOCKS+NV_SP_ICON_LABEL;
+    float total=w+txt_largura(ROL_TXT(BODY_L_STRONG),todos)+NV_SP_BLOCKS;
+    float x=(NV_TELA_W-total)*.5f;
+    rolagemPilula(ler,x,y+828,54,0,0,SEC_COMENTARIOS,c,a);
+    rolagemPilula(todos,x+w,y+828,54,0,0,SEC_COMENTARIOS,n-1,a);
+  } else if (r == SEC_FRASES) {
+    const char *ler=i18n("Ler frase");
+    float w=txt_largura(ROL_TXT(BODY_L_STRONG),ler)+NV_SP_BLOCKS;
+    rolagemPilula(ler,(NV_TELA_W-w)*.5f,y+720,60,0,0,SEC_FRASES,c,a);
   }
   rolagemTexto(ROL_TXT(DISPLAY),nome,NV_C_GLASS_FG,cx,ficha,960,1,a);
   rolagemTexto(ROL_TXT(BODY_L),sub,NV_C_GLASS_FG_88,cx,ficha+53,960,1,a);
-  if (corpo[0]) rolagemBloco(ROL_TXT(BODY),corpo,NV_C_GLASS_FG_66,(GfxRect){cx+115,ficha+87,730,0},27,2,a);
-  if (y+998<NV_TELA_H-NV_SP_TV_SAFE) rolagemPosicao(c,n,y+(r == SEC_EPISODIOS ? 900 : 990),a);
+  if (corpo[0]) txt_bloco_centro_bruto(ROL_TXT(BODY),corpo,GFX_TOK_BYTES(NV_C_GLASS_FG_66),
+                                      cx+115,ficha+87,730,27,a*GFX_TOK_A(NV_C_GLASS_FG_66),2);
+  if (y+998<NV_TELA_H-NV_SP_TV_SAFE) {
+    if (r==SEC_COMENTARIOS || r==SEC_FRASES) {
+      int total=r==SEC_COMENTARIOS ? nCartoesCom() : n;
+      if (c<total) {
+        snprintf(meta,sizeof meta,i18n("%d de %d"),c+1,total);
+        rolagemTexto(ROL_TXT(CAPTION),meta,NV_C_GLASS_FG_62,cx,y+990,960,1,a);
+      }
+    } else rolagemPosicao(c,n,y+(r == SEC_EPISODIOS ? 900 : 990),a);
+  }
 }
 
 static void rolagemTrilha(float y, float a, const CatItem *ci) {
@@ -543,7 +662,8 @@ static void rolagemProgresso(float y, float a, const CatItem *ci) {
     if (!ep) continue;
     snprintf(s,sizeof s,i18n("E%d · %s"),ep->episodio,rolagemEpNome(ep));
     rolagemTexto(ROL_TXT(LABEL),s,NV_C_GLASS_FG,cx+125+i*354,y+593,320,0,a);
-    epMeta(s,sizeof s,ep->data,ep->duracao,NULL);
+    char data[64]; rolagemDataEp(ep,data,sizeof data);
+    epMeta(s,sizeof s,data,ep->duracao,NULL);
     rolagemTexto(ROL_TXT(CAPTION),s,NV_C_GLASS_FG_66,cx+125+i*354,y+625,320,0,a);
   }
   if (atual) {

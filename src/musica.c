@@ -79,6 +79,12 @@ int mus_interpretar(const char *json, MusAlbum *out) {
     out->faixa[k].n = (int)js_num(p, f, "n", k + 1);
     js_texto(p, f, "titulo", out->faixa[k].titulo, sizeof out->faixa[k].titulo);
     js_texto(p, f, "artista", out->faixa[k].artista, sizeof out->faixa[k].artista);
+    js_texto(p, f, "arte", out->faixa[k].arte, sizeof out->faixa[k].arte);
+    if (strncmp(out->faixa[k].arte,"https://",8)
+#ifdef NV_SHOT_HOOKS
+        && out->faixa[k].arte[0]!='/'
+#endif
+       ) out->faixa[k].arte[0]=0;
     out->faixa[k].dur = (int)js_num(p, f, "dur", 0);
     js_texto(p, f, "previa", out->faixa[k].previa, sizeof out->faixa[k].previa);
     if (strncmp(out->faixa[k].previa, "https://", 8)) out->faixa[k].previa[0] = 0;

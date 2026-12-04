@@ -424,6 +424,10 @@ float txt_bloco_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
 float txt_bloco_corta(TxtEstilo estilo, const char *s, int r, int g, int b,
                       float x, float y, float larg, float leading,
                       float alpha, int maxLinhas);
+// Bloco bruto com linhas centralizadas e reticências no limite de linhas.
+float txt_bloco_centro_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
+                             float x, float y, float larg, float leading,
+                             float alpha, int maxLinhas);
 // txt_bloco_corta sem traducao: para texto ja localizado (montado com i18n).
 float txt_bloco_corta_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
                             float x, float y, float larg, float leading,

@@ -17,7 +17,7 @@ typedef enum { MUS_NADA = 0, MUS_CARREGANDO, MUS_PRONTO, MUS_VAZIO, MUS_ERRO } M
 typedef struct {
   char titulo[128], artista[96], capa[256], apple[256], deezer[256];
   int  n, ano;
-  struct { int n; char titulo[96], artista[64], previa[768]; int dur; } faixa[MUS_FAIXAS_MAX];
+  struct { int n; char titulo[96], artista[64], previa[768], arte[256]; int dur; } faixa[MUS_FAIXAS_MAX];
 } MusAlbum;
 
 // Bounded playlist and preview state, independent of platform decoding.

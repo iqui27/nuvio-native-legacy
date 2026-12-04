@@ -2777,11 +2777,11 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g,
 
 static void desenhaBlocoLinha(TxtEstilo estilo, const char *s, int r, int g, int b,
                               float x, float y, float larg, float alpha,
-                              int reticencias) {
+                              int reticencias, int centro) {
   if (alpha <= 0.0f) return; // medida de bloco sem rasterizar
   if (!reticencias) {
-    TxtLinha l = txt_linha(estilo, s, r, g, b, 255);
-    txt_desenhar_alpha(l, x, y, alpha);
+    TxtLinha l = centro ? txt_linha_bruta(estilo, s, r, g, b, 255) : txt_linha(estilo, s, r, g, b, 255);
+    txt_desenhar_alpha(l, x + (centro ? (larg-l.w)*.5f : 0), y, alpha);
     return;
   }
   {
@@ -2796,7 +2796,8 @@ static void desenhaBlocoLinha(TxtEstilo estilo, const char *s, int r, int g, int
       char teste[512];
       snprintf(teste, sizeof teste, "%s\xe2\x80\xa6", fim);
       if (txt_largura(estilo, teste) <= larg) {
-        txt_desenhar_alpha(txt_linha(estilo, teste, r, g, b, 255), x, y, alpha);
+        TxtLinha l = centro ? txt_linha_bruta(estilo, teste, r, g, b, 255) : txt_linha(estilo, teste, r, g, b, 255);
+        txt_desenhar_alpha(l, x + (centro ? (larg-l.w)*.5f : 0), y, alpha);
         return;
       }
       // Remove palavras completas primeiro; uma unica palavra longa cai para
@@ -2813,7 +2814,7 @@ static void desenhaBlocoLinha(TxtEstilo estilo, const char *s, int r, int g, int
       if (!n) break;
     }
     { TxtLinha l = txt_linha(estilo, "\xe2\x80\xa6", r, g, b, 255);
-      txt_desenhar_alpha(l, x, y, alpha); }
+      txt_desenhar_alpha(l, x + (centro ? (larg-l.w)*.5f : 0), y, alpha); }
   }
 }
 
@@ -2873,7 +2874,7 @@ size_t txt_token_tam(const char *s) {
 
 static float txt_bloco_impl(TxtEstilo estilo, const char *s, int r, int g, int b,
                             float x, float y, float larg, float leading,
-                            float alpha, int maxLinhas, int reticencias, int traduz) {
+                            float alpha, int maxLinhas, int reticencias, int traduz, int centro) {
   // Mesma razao do corte: a quebra de linha e feita no texto final.
   if (traduz) s = i18n(s);
   if (!s || !*s) return 0.0f;
@@ -2906,7 +2907,7 @@ static float txt_bloco_impl(TxtEstilo estilo, const char *s, int r, int g, int b
     if (nl + np + 2 >= sizeof tentativa) {
       if (reticencias) {
         desenhaBlocoLinha(estilo, linha[0] ? linha : ini, r, g, b,
-                          x, y + usado, larg, alpha, 1);
+                          x, y + usado, larg, alpha, 1, centro);
         return usado + leading;
       }
       break;
@@ -2920,13 +2921,13 @@ static float txt_bloco_impl(TxtEstilo estilo, const char *s, int r, int g, int b
     if (mw > larg && linha[0]) {
       if (reticencias && maxLinhas > 0 && nLinhas + 1 >= maxLinhas) {
         desenhaBlocoLinha(estilo, linha, r, g, b, x, y + usado, larg,
-                          alpha, 1);
+                          alpha, 1, centro);
         return usado + leading;
       }
       // nao coube: fecha a linha atual e recomeca com a palavra
       if (alpha > 0.0f) {
         TxtLinha l = txt_linha_bruta(estilo, linha, r, g, b, 255);
-        txt_desenhar_alpha(l, x, y + usado, alpha);
+        txt_desenhar_alpha(l, x + (centro ? (larg-l.w)*.5f : 0), y + usado, alpha);
       }
       usado += leading; nLinhas++;
       if (maxLinhas > 0 && nLinhas >= maxLinhas) return usado;
@@ -2937,14 +2938,14 @@ static float txt_bloco_impl(TxtEstilo estilo, const char *s, int r, int g, int b
         linha[0] = 0;
       if (reticencias && larguraLinha(estilo, linha, fonteInterface, 0) > larg) {
         desenhaBlocoLinha(estilo, linha, r, g, b, x, y + usado, larg,
-                          alpha, 1);
+                          alpha, 1, centro);
         return usado + leading;
       }
     } else if (mw > larg && reticencias) {
       // Uma palavra sem espacos pode ser maior que a coluna. O caminho normal
       // de txt_bloco preserva o comportamento antigo; esta variante sinaliza
       // o corte e limita o glifo por largura, inclusive em texto UTF-8 longo.
-      desenhaBlocoLinha(estilo, ini, r, g, b, x, y + usado, larg, alpha, 1);
+      desenhaBlocoLinha(estilo, ini, r, g, b, x, y + usado, larg, alpha, 1, centro);
       return usado + leading;
     } else {
       memcpy(linha, tentativa, nl + np + 1);
@@ -2955,12 +2956,12 @@ static float txt_bloco_impl(TxtEstilo estilo, const char *s, int r, int g, int b
     if (quebra && (maxLinhas <= 0 || nLinhas < maxLinhas)) {
       if (reticencias && maxLinhas > 0 && nLinhas + 1 >= maxLinhas && *p) {
         desenhaBlocoLinha(estilo, linha, r, g, b, x, y + usado, larg,
-                          alpha, 1);
+                          alpha, 1, centro);
         return usado + leading;
       }
       if (linha[0] && alpha > 0.0f) {
         TxtLinha l = txt_linha_bruta(estilo, linha, r, g, b, 255);
-        txt_desenhar_alpha(l, x, y + usado, alpha);
+        txt_desenhar_alpha(l, x + (centro ? (larg-l.w)*.5f : 0), y + usado, alpha);
       }
       usado += leading; nLinhas++;
       linha[0] = 0;
@@ -2970,11 +2971,11 @@ static float txt_bloco_impl(TxtEstilo estilo, const char *s, int r, int g, int b
   if (linha[0] && (maxLinhas <= 0 || nLinhas < maxLinhas)) {
     if (reticencias && maxLinhas > 0 && *p)
       desenhaBlocoLinha(estilo, linha, r, g, b, x, y + usado, larg,
-                        alpha, 1);
+                        alpha, 1, centro);
     else {
       if (alpha > 0.0f) {
         TxtLinha l = txt_linha_bruta(estilo, linha, r, g, b, 255);
-        txt_desenhar_alpha(l, x, y + usado, alpha);
+        txt_desenhar_alpha(l, x + (centro ? (larg-l.w)*.5f : 0), y + usado, alpha);
       }
     }
     usado += leading;
@@ -2986,28 +2987,34 @@ float txt_bloco(TxtEstilo estilo, const char *s, int r, int g, int b,
                 float x, float y, float larg, float leading, float alpha,
                 int maxLinhas) {
   return txt_bloco_impl(estilo, s, r, g, b, x, y, larg, leading, alpha,
-                        maxLinhas, 0, 1);
+                        maxLinhas, 0, 1, 0);
 }
 
 float txt_bloco_corta(TxtEstilo estilo, const char *s, int r, int g, int b,
                       float x, float y, float larg, float leading,
                       float alpha, int maxLinhas) {
   return txt_bloco_impl(estilo, s, r, g, b, x, y, larg, leading, alpha,
-                        maxLinhas, 1, 1);
+                        maxLinhas, 1, 1, 0);
 }
 
 float txt_bloco_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
                       float x, float y, float larg, float leading, float alpha,
                       int maxLinhas) {
   return txt_bloco_impl(estilo, s, r, g, b, x, y, larg, leading, alpha,
-                        maxLinhas, 0, 0);
+                        maxLinhas, 0, 0, 0);
 }
 
 float txt_bloco_corta_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
                             float x, float y, float larg, float leading,
                             float alpha, int maxLinhas) {
   return txt_bloco_impl(estilo, s, r, g, b, x, y, larg, leading, alpha,
-                        maxLinhas, 1, 0);
+                        maxLinhas, 1, 0, 0);
+}
+
+float txt_bloco_centro_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
+                             float x, float y, float larg, float leading,
+                             float alpha, int maxLinhas) {
+  return txt_bloco_impl(estilo,s,r,g,b,x,y,larg,leading,alpha,maxLinhas,1,0,1);
 }
 
 // Quebra igual a txt_bloco, mas posiciona cada linha pela BORDA DIREITA. A
