@@ -19,8 +19,8 @@ if [ "$(uname)" = Darwin ]; then
     -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL -Wno-deprecated-declarations
   run=()
 else
-  cc "${sources[@]}" tests/fluxo05_lote1_shot.c -Isrc -o "$work/shot" -O1 -g \
-    $(pkg-config --cflags --libs sdl2 SDL2_image SDL2_ttf) -lGL -lz -lm -lpthread -ldl -Wno-deprecated-declarations
+  cc -DNV_LINUX_DESKTOP "${sources[@]}" tests/fluxo05_lote1_shot.c -Isrc -o "$work/shot" -O1 -g \
+    $(pkg-config --cflags --libs sdl2 SDL2_image SDL2_ttf) -lGLESv2 -lz -lm -pthread -ldl -Wno-deprecated-declarations
   # O mesmo arranque do cap.py: Xvfb com GLX e Mesa por software.
   if [ -z "${DISPLAY:-}" ]; then
     Xvfb :99 -screen 0 1920x1080x24 -ac +extension GLX +render -noreset >"$work/xvfb.log" 2>&1 &
