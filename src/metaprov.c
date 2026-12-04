@@ -39,7 +39,15 @@ void metaprov_zerar_pausa(void) {
 // declara (idDoNuvio): id desconhecido "tt..." volta 200 com {"meta":{}}
 // (medido), e um "kitsu:"/"mal:" de anime nem sai daqui — um 404 dele
 // pausaria o provedor por um minuto para todo mundo.
+#ifdef NV_SHOT_HOOKS
+static MetaprovGet shotGet;
+void metaprov_shot_get(MetaprovGet get) { shotGet = get; }
+#endif
+
 char *metaprov_get_rede(const char *url, int seg, int *st, void *ctx) {
+#ifdef NV_SHOT_HOOKS
+  if (shotGet) return shotGet(url, seg, st, ctx);
+#endif
   Uint32 desde = SDL_GetTicks();
   char msg[240];
   const char *host = strstr(url, "://");

@@ -12,6 +12,7 @@
 #include "idiomacod.h"
 #include "ilha.h"
 #include "logoapp.h"
+#include "metaprov.h"
 #include "musica.h"
 #include "musicaui.h"
 #include "ponteiro.h"
@@ -38,6 +39,21 @@
 static GLuint fbo, textura;
 static int falhas;
 static const char *saida, *assets, *dir;
+static SDL_sem *metaPedida, *metaLiberada;
+
+static char *metaFixture(const char *url, int seg, int *status, void *ctx) {
+  (void)seg; (void)ctx;
+  if (!strstr(url,"/meta/series/" ID_VAZIO ".json")) {
+    if (status) *status=404;
+    return NULL;
+  }
+  assert(SDL_SemPost(metaPedida)==0);
+  assert(SDL_SemWaitTimeout(metaLiberada,10000)==0);
+  // A resposta permanece disponível se o catálogo pedir o mesmo título de novo.
+  assert(SDL_SemPost(metaLiberada)==0);
+  if (status) *status=200;
+  return strdup("{\"meta\":{\"name\":\"MobLand\",\"videos\":[]}}");
+}
 
 // Fixture de relógio da ilha. Os gestos e as molas continuam no SDL_GetTicks.
 time_t time(time_t *dst) {
@@ -325,12 +341,20 @@ static void vazios(void) {
   const char *const nomes[]={"Episodes","Rating","Cast","Trailers","Comments","Quotes"};
   const char *const estados[]={"vazio-episodes","vazio-rating","vazio-cast","vazio-trailers","vazio-comments","vazio-quotes"};
   abrir(1);
+  assert(SDL_SemWaitTimeout(metaPedida,10000)==0);
   for (int i=0;i<6;i++) {
     mover(SDLK_DOWN,1);
     medir("Cast","rolagem pula as seções vazias e entra em About");
     mover(SDLK_LEFT,8);
     if (i) mover(SDLK_RIGHT,i);
     mover(SDLK_RETURN,1);
+    if (i == 0) {
+      CONF(detail_shot_aba_vazia()==-1,"Episodes mostra carregando enquanto a resposta está retida");
+      assert(SDL_SemPost(metaLiberada)==0);
+      Uint32 inicio=SDL_GetTicks();
+      while (detail_shot_aba_vazia()==-1 && SDL_GetTicks()-inicio<5000) quadros(1);
+      quadro(0);
+    }
     CONF(detail_shot_aba_vazia()==1,"atalho na aba com resposta vazia, através de About");
     gravar(estados[i],nomes[i]);
     mover(SDLK_DOWN,1);
@@ -371,6 +395,9 @@ int main(int argc,char **argv) {
   setenv("TZ","UTC",1); tzset();
   dados_iniciar(dir); ajustes(0);
   assert(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)==0);
+  metaPedida=SDL_CreateSemaphore(0); metaLiberada=SDL_CreateSemaphore(0);
+  assert(metaPedida && metaLiberada);
+  metaprov_shot_get(metaFixture);
   IMG_Init(IMG_INIT_PNG|IMG_INIT_JPG);
 #ifndef __APPLE__
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_ES);

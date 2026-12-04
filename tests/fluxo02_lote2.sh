@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 lote="${FLUXO02_LOTE2_DIR:-/home/ubuntu/nuvio-pencil-lotes/fluxo02-lote-2-rolagem-unica}"
-export FLUXO02_LOTE2_ASSETS="$lote/assets/componentes2.lib-assets-2"
+export FLUXO02_LOTE2_ASSETS="${FLUXO02_LOTE2_ASSETS:-$lote/assets/componentes2.lib-assets-2}"
 export FAROL_SHOT_FONTE=tests/fluxo02_lote2.c FAROL_SHOT_DEFS='-DNV_SHOT_HOOKS -DNV_TOUCH_UI -DNV_MUSICA_SHOT'
 export FAROL_SHOT_JOBS="${FAROL_SHOT_JOBS:-16}"
 saida="${1:--}"
