@@ -4203,7 +4203,7 @@ static int iniciarDts(int stream) {
   double alvo = dtsModoDv && dvSilencio ? dvEntradaSeg
               : (seekEm || seekEnvEm || seekRetryEm) ? seekAlvo
               : (posAoCarregar > 1.0 || (fundoRet && recarregarPausa >= 0)) ? posAoCarregar : posSeg;
-  int paused = pausaPedida, ordinal = audioAtual, count = nativasAudio(), trocada = 0;
+  int paused = pausaPedida, ordinal = audioAtual, count = nativasAudio(), trocada = 0, subtipoExato = 0;
   memset(&selected, 0, sizeof selected);
   if (a) {
     snprintf(selected.language, sizeof selected.language, "%s", a->idioma);
@@ -4226,6 +4226,8 @@ static int iniciarDts(int stream) {
     /* Preserve exact subtype evidence here: the engine normally collapses
      * every DTS variant to "dts". */
     snprintf(selected.codec, sizeof selected.codec, "%s", dvAudioCodecExato(dvAudioMkvOrd));
+    subtipoExato = dvAudioDtsKindExato[dvAudioMkvOrd] == NV_DTS_KIND_HD ||
+                   dvAudioDtsKindExato[dvAudioMkvOrd] == NV_DTS_KIND_MA;
     ordinal = dvAudioMkvOrd; count = dvAudios; trocada = 1;
   }
   dtsLegAntes = legAtual; dtsLegCount = nLeg;
@@ -4294,7 +4296,7 @@ static int iniciarDts(int stream) {
     fflush(stdout);
   } else dts_playback_next_external_audio(NULL, NULL, NULL, 0);
   dtsSessao = dts_playback_start(urlAtual, cabsHttp, stream, alvo,
-                               paused, expWin, 0, (a || trocada) ? &selected : NULL, ordinal, count, trocada);
+                               paused, expWin, 0, (a || trocada) ? &selected : NULL, ordinal, count, trocada, subtipoExato);
   if (!dtsSessao) {
     if (extAtivo) { extAtivo = 0; audioext_falhou("converter unavailable"); audioext_carregando_definir(0); }
     dtsMarcarAbertas(0);

@@ -1051,6 +1051,35 @@ int main(void) {
     puts("dvaudio_dts_dv_lg: case 21 (ambiguous AC-3 without language fails closed) ok");
   }
 
+  /* 22. Exact non-MA DTS-HD evidence must survive the trip into the worker
+   * even when the engine's count differs and positional validation cannot be
+   * used. The umbrella reading would accept both HRA and MA and fail closed;
+   * the exact bit keeps HRA strict without trusting a TV position. */
+  {
+    const FixTrack mkv_hd_ma[] = {
+      {"A_DTS", "en", "DTS-HD HRA 5.1", "dts", 6, NV_DTS_KIND_HD},
+      {"A_DTS", "en", "DTS-HD MA 7.1", "dts", 8, NV_DTS_KIND_MA},
+    };
+    const FixTrack tv_hd_ma[] = {
+      {"dts-hd", "en", "DTS-HD", "dts-hd", 6},
+      {"dts-hd ma", "en", "DTS-HD MA", "dts-hd ma", 8},
+    };
+    setup_fixture(1, 1, 1, mkv_hd_ma, 2, tv_hd_ma, 2, 0);
+    pthread_mutex_lock(&eng_mu);
+    snprintf(eng_tracks[1].title, sizeof eng_tracks[1].title, "DTS-HD HRA 5.1");
+    snprintf(eng_tracks[2].title, sizeof eng_tracks[2].title, "DTS-HD MA 7.1");
+    eng_tracks[3] = (DtsTrack){.stream_index = 12, .kind = DTS_AUDIO, .channels = 2};
+    snprintf(eng_tracks[3].codec, sizeof eng_tracks[3].codec, "aac");
+    snprintf(eng_tracks[3].language, sizeof eng_tracks[3].language, "en");
+    eng_ntracks = 4;
+    pthread_mutex_unlock(&eng_mu);
+    video_bombear();
+    assert(dtsModoDv == 1 && dtsSessao != NULL && dvAudioMkvOrd == 0);
+    pump_until_ready(10);
+    dts_playback_close(dtsSessao); dtsSessao = NULL;
+    puts("dvaudio_dts_dv_lg: case 22 (exact non-MA DTS-HD survives count mismatch) ok");
+  }
+
   puts("dvaudio_dts_dv_lg ok");
   return 0;
 }
