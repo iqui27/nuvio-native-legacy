@@ -6222,6 +6222,7 @@
   { "Não começados", "Not started" },
   { "Não compartilhe este código.", "Do not share this code." },
   { "Não configurado", "Not set up" },
+  { "Não consegui confirmar a sequência pelo catálogo.", "Could not confirm the sequel from the catalog." },
   { "Não consegui entregar o registro agora.", "I couldn't deliver the report now." },
   { "Não consegui falar com o servidor.", "Could not reach the server." },
   { "Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Couldn't get a new code. New code tries again; the QR on the left still works." },

@@ -6223,6 +6223,7 @@
   T("Não começados", "Niet gestart"),
   T("Não compartilhe este código.", "Deel deze code niet."),
   T("Não configurado", "Niet ingesteld"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "Het vervolg kon niet worden bevestigd aan de hand van de catalogus."),
   T("Não consegui entregar o registro agora.", "Ik kon het logboek nu niet afleveren."),
   T("Não consegui falar com o servidor.", "Kon de server niet bereiken."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Kon geen nieuwe code krijgen. Nieuwe code probeert het opnieuw; de QR links blijft geldig."),

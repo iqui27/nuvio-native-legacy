@@ -6223,6 +6223,7 @@
   T("Não começados", "Nezačato"),
   T("Não compartilhe este código.", "Tento kód nesdílejte."),
   T("Não configurado", "Nenastaveno"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "Pokračování se v katalogu nepodařilo ověřit."),
   T("Não consegui entregar o registro agora.", "Nepodařilo se mi teď doručit hlášení."),
   T("Não consegui falar com o servidor.", "Nepodařilo se spojit se serverem."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Nový kód se nepodařilo získat. Nový kód to zkusí znovu; QR vlevo stále platí."),

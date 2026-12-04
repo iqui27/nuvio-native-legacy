@@ -6222,6 +6222,7 @@
   T("Não começados", "Non commencés"),
   T("Não compartilhe este código.", "Ne partagez pas ce code."),
   T("Não configurado", "Non configuré"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "Je n’ai pas pu confirmer la suite à partir du catalogue."),
   T("Não consegui entregar o registro agora.", "Je n'ai pas pu livrer le journal maintenant."),
   T("Não consegui falar com o servidor.", "Impossible de joindre le serveur."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Impossible d'obtenir un nouveau code. Nouveau code réessaie ; le QR de gauche reste valable."),

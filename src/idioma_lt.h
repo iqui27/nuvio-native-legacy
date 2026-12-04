@@ -6223,6 +6223,7 @@
   T("Não começados", "Nepradėta"),
   T("Não compartilhe este código.", "Nedalinkite šio kodo."),
   T("Não configurado", "Nenustatyta"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "Pagal katalogą nepavyko patvirtinti tęsinio."),
   T("Não consegui entregar o registro agora.", "Dabar nepavyko pristatyti ataskaitos."),
   T("Não consegui falar com o servidor.", "Nepavyko pasiekti serverio."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Nepavyko gauti naujo kodo. Naujas kodas bandys dar kartą; kairėje esantis QR vis dar galioja."),

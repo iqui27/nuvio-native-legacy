@@ -6223,6 +6223,7 @@
   T("Não começados", "Δεν έχει ξεκινήσει"),
   T("Não compartilhe este código.", "Μοιραστείτε αυτόν τον κωδικό."),
   T("Não configurado", "Δεν έχει ρυθμιστεί"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "Δεν μπόρεσα να επιβεβαιώσω τη συνέχεια από τον κατάλογο."),
   T("Não consegui entregar o registro agora.", "Δεν κατάφερα να παραδώσω την αναφορά τώρα."),
   T("Não consegui falar com o servidor.", "Δεν ήταν δυνατή η επικοινωνία με τον διακομιστή."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Δεν ήταν δυνατή η λήψη νέου κωδικού. Το «Νέος κωδικός» δοκιμάζει ξανά. Ο QR αριστερά ισχύει ακόμη."),

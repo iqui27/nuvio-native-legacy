@@ -6222,6 +6222,7 @@
   T("Não começados", "Sin empezar"),
   T("Não compartilhe este código.", "No compartas este código."),
   T("Não configurado", "Sin configurar"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "No pude confirmar la secuela con el catálogo."),
   T("Não consegui entregar o registro agora.", "No pude entregar el registro ahora."),
   T("Não consegui falar com o servidor.", "No se pudo conectar con el servidor."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "No pude obtener un código nuevo. Nuevo código lo intenta otra vez; el QR de la izquierda sigue valiendo."),

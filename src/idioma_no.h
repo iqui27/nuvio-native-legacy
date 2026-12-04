@@ -6223,6 +6223,7 @@
   T("Não começados", "Ikke påbegynt"),
   T("Não compartilhe este código.", "Ikke del denne koden."),
   T("Não configurado", "Ikke konfigurert"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "Jeg kunne ikke bekrefte oppfølgeren ut fra katalogen."),
   T("Não consegui entregar o registro agora.", "Jeg klarte ikke å levere rapporten nå."),
   T("Não consegui falar com o servidor.", "Kunne ikke nå serveren."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Fikk ikke en ny kode. Ny kode prøver igjen; QR-koden til venstre gjelder fortsatt."),

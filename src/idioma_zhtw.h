@@ -6223,6 +6223,7 @@
   T("Não começados", "未開始"),
   T("Não compartilhe este código.", "請勿分享此代碼。"),
   T("Não configurado", "未設定"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "無法根據目錄確認所要求的續集。"),
   T("Não consegui entregar o registro agora.", "現在沒法把報告送出去。"),
   T("Não consegui falar com o servidor.", "無法連線到伺服器。"),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "無法取得新代碼。「新代碼」會重試；左側的 QR 碼仍然有效。"),

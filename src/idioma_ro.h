@@ -6222,6 +6222,7 @@
   T("Não começados", "Neîncepute"),
   T("Não compartilhe este código.", "Nu partaja acest cod."),
   T("Não configurado", "Neconfigurat"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "Nu am putut confirma continuarea pe baza catalogului."),
   T("Não consegui entregar o registro agora.", "N-am putut livra raportul acum."),
   T("Não consegui falar com o servidor.", "Nu am putut contacta serverul."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Nu am putut obține un cod nou. Cod nou încearcă din nou; codul QR din stânga rămâne valabil."),

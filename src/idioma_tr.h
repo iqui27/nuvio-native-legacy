@@ -6223,6 +6223,7 @@
   T("Não começados", "Başlanmadı"),
   T("Não compartilhe este código.", "Bu kodu paylaşma."),
   T("Não configurado", "Ayarlanmadı"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "Devam filmini katalogdan doğrulayamadım."),
   T("Não consegui entregar o registro agora.", "Raporu şu an teslim edemedim."),
   T("Não consegui falar com o servidor.", "Sunucuya ulaşılamadı."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Yeni kod alınamadı. Yeni kod tekrar dener; soldaki QR geçerli olmaya devam eder."),

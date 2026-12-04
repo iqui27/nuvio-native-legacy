@@ -6223,6 +6223,7 @@
   T("Não começados", "Belum dimulai"),
   T("Não compartilhe este código.", "Jangan bagikan kode ini."),
   T("Não configurado", "Belum diatur"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "Sekuelnya tidak dapat dipastikan dari katalog."),
   T("Não consegui entregar o registro agora.", "Saya tidak bisa mengirim laporan sekarang."),
   T("Não consegui falar com o servidor.", "Tidak dapat menghubungi server."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Tidak bisa mendapatkan kode baru. Kode baru mencoba lagi; QR di kiri tetap berlaku."),

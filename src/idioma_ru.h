@@ -6222,6 +6222,7 @@
   T("Não começados", "Не начатые"),
   T("Não compartilhe este código.", "Не делитесь этим кодом."),
   T("Não configurado", "Не настроено"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "Не удалось определить нужное продолжение по каталогу."),
   T("Não consegui entregar o registro agora.", "Не смог доставить отчёт сейчас."),
   T("Não consegui falar com o servidor.", "Не удалось связаться с сервером."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Не удалось получить новый код. «Новый код» попробует ещё раз; QR-код слева по-прежнему действует."),

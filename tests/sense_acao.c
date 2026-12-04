@@ -330,7 +330,34 @@ static void testar_sequencia_offline(void) {
   esperarPronto(&r);
   assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos == 1);
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0234215"));
+
+  snprintf(mockCat[0].imdb, sizeof mockCat[0].imdb, "tt0242653");
+  snprintf(mockCat[0].titulo, sizeof mockCat[0].titulo, "Matrix Revolutions");
+  for (int comAno = 0; comAno <= 1; comAno++) {
+    if (comAno) {
+      snprintf(mockCat[0].meta, sizeof mockCat[0].meta, "2003 · 129 min");
+      snprintf(mockCat[1].meta, sizeof mockCat[1].meta, "1999 · 136 min");
+    }
+    assert(senseacao_pedir("Comparar Matrix e Matrix 2"));
+    esperarPronto(&r);
+    assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 1);
+    assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
+    assert(strstr(r.fala, "confirmar a sequência"));
+
+    assert(senseacao_pedir("Buscar Matrix 2"));
+    esperarPronto(&r);
+    assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos == 0);
+    assert(strstr(r.fala, "confirmar a sequência"));
+  }
+  mockCatN = 1;
+  senseacao_resolver_local("Comparar Matrix 2 e Matrix Revolutions", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 1);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0242653"));
+  assert(strstr(r.fala, "confirmar a sequência"));
   assert(!r.usouServidor && mockHttpChamadas == chamadasAntes);
+  snprintf(mockCat[0].imdb, sizeof mockCat[0].imdb, "tt0234215");
+  snprintf(mockCat[0].titulo, sizeof mockCat[0].titulo, "Matrix Reloaded");
+  mockCatN = 2;
   mockConsent = consentAntes;
   mockOffline = 0;
   senseacao_iniciar();
@@ -344,25 +371,40 @@ static void testar_sequencia_offline(void) {
   snprintf(mockCat[1].meta, sizeof mockCat[1].meta, "1999 · 95 min");
   snprintf(mockCat[0].meta, sizeof mockCat[0].meta, "2003 · 138 min");
   mockCat[2] = mockCat[0];
-  snprintf(mockCat[2].imdb, sizeof mockCat[2].imdb, "tt9002003");
+  snprintf(mockCat[2].imdb, sizeof mockCat[2].imdb, "tt0242653");
   snprintf(mockCat[2].titulo, sizeof mockCat[2].titulo, "Matrix Revolutions");
   mockCatN = 3;
   snprintf(mockCat[2].meta, sizeof mockCat[2].meta, "2004 · 129 min");
   senseacao_resolver_local("Comparar Matrix 3 e Matrix 2", &r);
   assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
-  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt9002003"));
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0242653"));
   assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0234215"));
 
   snprintf(mockCat[2].meta, sizeof mockCat[2].meta, "2003 · 129 min");
   senseacao_resolver_local("Comparar Matrix e Matrix 2", &r);
-  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 1);
-  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
-
-  snprintf(mockCat[2].titulo, sizeof mockCat[2].titulo, "Matrix 2: Parte Dois");
-  senseacao_resolver_local("Comparar Matrix e Matrix 2", &r);
   assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
-  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt9002003"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0234215"));
+
+  snprintf(mockCat[1].titulo, sizeof mockCat[1].titulo, "Noite");
+  snprintf(mockCat[2].titulo, sizeof mockCat[2].titulo, "Noite 2: Parte Dois");
+  senseacao_resolver_local("Comparar Noite e Noite 2", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 2);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
+  assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0242653"));
+  snprintf(mockCat[2].titulo, sizeof mockCat[2].titulo, "Noite de Estrelas");
+  senseacao_resolver_local("Comparar Noite e Noite 2", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 1);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
+  assert(strstr(r.fala, "confirmar a sequência"));
+  snprintf(mockCat[1].titulo, sizeof mockCat[1].titulo, "Outro Filme");
+  senseacao_resolver_local("Comparar Noite 2 e Outro Filme", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos == 1);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt0133093"));
+  assert(strstr(r.fala, "confirmar a sequência"));
+  senseacao_resolver_local("Buscar Noite 2", &r);
+  assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos == 0);
+  assert(strstr(r.fala, "confirmar a sequência"));
   popularCatalogo();
 }
 

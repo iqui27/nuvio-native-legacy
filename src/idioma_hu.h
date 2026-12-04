@@ -6223,6 +6223,7 @@
   T("Não começados", "Nincs elkezdve"),
   T("Não compartilhe este código.", "Ne oszd meg ezt a kódot."),
   T("Não configurado", "Nincs beállítva"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "A katalógus alapján nem sikerült megerősíteni a folytatást."),
   T("Não consegui entregar o registro agora.", "Most nem sikerült kézbesíteni a jelentést."),
   T("Não consegui falar com o servidor.", "Nem sikerült elérni a szervert."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Nem sikerült új kódot kérni. Az Új kód újra próbálkozik; a bal oldali QR továbbra is érvényes."),

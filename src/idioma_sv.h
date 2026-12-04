@@ -6223,6 +6223,7 @@
   T("Não começados", "Ej påbörjade"),
   T("Não compartilhe este código.", "Dela inte den här koden."),
   T("Não configurado", "Inte konfigurerat"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "Det gick inte att bekräfta uppföljaren utifrån katalogen."),
   T("Não consegui entregar o registro agora.", "Jag kunde inte leverera rapporten nu."),
   T("Não consegui falar com o servidor.", "Det gick inte att nå servern."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Kunde inte hämta en ny kod. Ny kod försöker igen; QR-koden till vänster gäller fortfarande."),

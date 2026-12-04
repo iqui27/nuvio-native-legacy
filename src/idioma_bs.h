@@ -6223,6 +6223,7 @@
   T("Não começados", "Nije započeto"),
   T("Não compartilhe este código.", "Ne dijelite ovaj kod."),
   T("Não configurado", "Nije podešeno"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "Nisam uspio potvrditi nastavak prema katalogu."),
   T("Não consegui entregar o registro agora.", "Nisam uspio isporučiti izvještaj sada."),
   T("Não consegui falar com o servidor.", "Nije moguće doći do servera."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Nisam uspio dobiti novi kod. Novi kod pokušava ponovo; QR lijevo i dalje važi."),

@@ -6223,6 +6223,7 @@
   T("Não começados", "未開始"),
   T("Não compartilhe este código.", "このコードは共有しないでください。"),
   T("Não configurado", "未設定"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "カタログでは、該当する続編を確認できませんでした。"),
   T("Não consegui entregar o registro agora.", "今はレポートを届けられませんでした。"),
   T("Não consegui falar com o servidor.", "サーバーに接続できませんでした。"),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "新しいコードを取得できませんでした。「新しいコード」で再試行できます。左のQRコードは引き続き使えます。"),

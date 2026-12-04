@@ -6223,6 +6223,7 @@
   T("Não começados", "Non iniziato"),
   T("Não compartilhe este código.", "Non condividere questo codice."),
   T("Não configurado", "Non configurato"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "Non sono riuscito a confermare il seguito dal catalogo."),
   T("Não consegui entregar o registro agora.", "Non sono riuscito a consegnare il rapporto ora."),
   T("Não consegui falar com o servidor.", "Impossibile raggiungere il server."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Non sono riuscito a ottenere un nuovo codice. Nuovo codice riprova; il QR a sinistra resta valido."),

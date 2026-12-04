@@ -6223,6 +6223,7 @@
   T("Não começados", "لم يبدأ"),
   T("Não compartilhe este código.", "لا تشارك هذا الرمز."),
   T("Não configurado", "غير مُعَد"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "تعذّر التحقق من الجزء المطلوب في الكتالوج."),
   T("Não consegui entregar o registro agora.", "لم أستطع تسليم التقرير الآن."),
   T("Não consegui falar com o servidor.", "تعذّر الوصول إلى الخادم."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "تعذّر الحصول على رمز جديد. «رمز جديد» يحاول مرة أخرى؛ رمز QR على اليسار لا يزال صالحًا."),

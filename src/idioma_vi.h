@@ -6223,6 +6223,7 @@
   T("Não começados", "Chưa bắt đầu"),
   T("Não compartilhe este código.", "Đừng chia sẻ mã này."),
   T("Não configurado", "Chưa thiết lập"),
+  T("Não consegui confirmar a sequência pelo catálogo.", "Không thể xác nhận phần tiếp theo dựa vào danh mục."),
   T("Não consegui entregar o registro agora.", "Tôi không gửi được báo cáo lúc này."),
   T("Não consegui falar com o servidor.", "Không thể kết nối tới máy chủ."),
   T("Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.", "Không lấy được mã mới. Mã mới sẽ thử lại; mã QR bên trái vẫn còn hiệu lực."),
