@@ -5971,6 +5971,7 @@ static void terminarSalto(void) {
                                           fonteAcaoGeracao, SDL_GetTicks());
     if (isfinite(alvo) && alvo != posSeg) {
       posSeg = posVis = (float)alvo; posVisV = 0.0f; posVisSolto = 0;
+      recuarAutomatico(scrubInicio, posSeg);
     }
   }
 #endif
