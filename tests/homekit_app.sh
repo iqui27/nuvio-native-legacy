@@ -42,6 +42,7 @@ if [ "$#" -eq 0 ]; then
     refixar-kit-removido refixar-kit-trocado fixar-pasta-da-conta fixar-pastas-com-mesmo-id escapar-prefixo-conta \
     cabecalho-leitor-anterior compat16-reimport-reordered-kit \
     compat16-reimport-reordered-renamed-kit compat16-reimport-reordered-renamed-mixed \
+    compat16-recover-unreadable-kit \
     migrar-fixacoes migrar-primeiro-kit migrar-colisao-kit migrar-colisao-conta migrar-colisao-empate migrar-falha \
     migrar-origem-pendente migrar-arranque-conta cache-nao-decide-origem recuperar-kit-ilegivel-preserva-pino alternar-com-orfao-legado \
     migrar-troca-perfil-sem-vazamento trocar-kit-preserva-conta-sem-sync \

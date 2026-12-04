@@ -2579,6 +2579,71 @@ static void compat16ReimportaKitReordenado(int renomeado, int misto) {
   puts("homekit_app: reordered kit preserves current-reader pins and profile header policy");
 }
 
+static void compat16RecuperaKitIlegivelSemTrocarTitulo(void) {
+  matrizPrepararKit(0, 1);
+  for (int i = 0; i < col_n(); i++) {
+    const ColFolder *pasta = col_folder(i);
+    if (cf_pasta_de_kit(pasta)) assert(cf_alternar(pasta));
+  }
+  assert(cf_n() == 16);
+  char *fixadas = dados_ler("colfixada.txt");
+  assert(fixadas && fixadas[0] == '\t' && !strncmp(fixadas + 1, "#cf2\n", 5));
+  assert(dados_gravar("colfixada.txt", fixadas + 1));
+  free(fixadas);
+  recarregarPerfil();
+  assert(!strcmp(matrizHeaderAtual(), "plain"));
+  assert(dados_gravar(arquivo, "[{"));
+  recarregarPerfil();
+  assert(!homekit_tem() && cf_n() == 16);
+
+  char json[8192];
+  size_t uso = (size_t)snprintf(json, sizeof json,
+      "[{\"id\":\"replacement\",\"title\":\"Replacement\",\"folders\":[");
+  for (int i = 0; i < 16; i++) {
+    char pasta[256];
+    int n = snprintf(pasta, sizeof pasta,
+        "{\"id\":\"r%02d\",\"title\":\"Replacement %02d\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":%d}]}",
+        i, i, i + 901);
+    assert(n > 0 && (size_t)n < sizeof pasta);
+    if (i) {
+      assert(uso + 1 < sizeof json);
+      json[uso++] = ',';
+      json[uso] = 0;
+    }
+    assert(uso + (size_t)n + 4 < sizeof json);
+    memcpy(json + uso, pasta, (size_t)n + 1);
+    uso += (size_t)n;
+  }
+  assert(uso + 4 < sizeof json);
+  memcpy(json + uso, "]}]", 4);
+  assert(homekit_aplicar_json(json) == HK_OK);
+  assert(cf_n() == 16);
+  char *gravado = dados_ler("colfixada.txt");
+  assert(gravado);
+  char *primeiroPin = strchr(gravado, '\n');
+  assert(primeiroPin);
+  primeiroPin++;
+  char *fimPin = strchr(primeiroPin, '\n');
+  assert(fimPin);
+  *fimPin = 0;
+  printf("unreadable kit recovery: header=%s first-pin=%s\n", matrizHeaderAtual(), primeiroPin);
+  assert(!strcmp(matrizHeaderAtual(), "plain"));
+  assert(!strcmp(primeiroPin, "kit_0_0\tLocal 00"));
+  free(gravado);
+  for (int i = 0; i < 16; i++) {
+    char id[CF_ID_MAX], esperado[64];
+    assert(cf_id(i, id, sizeof id));
+    snprintf(esperado, sizeof esperado, "kit_0_%d", i);
+    assert(!strcmp(id, esperado));
+  }
+  recarregarPerfil();
+  assert(cf_n() == 16 && !strcmp(matrizHeaderAtual(), "plain"));
+  gravado = dados_ler("colfixada.txt");
+  assert(gravado && strstr(gravado, "kit_0_0\tLocal 00\n"));
+  free(gravado);
+  puts("homekit_app: unreadable kit recovery keeps unverified pin identity conservative");
+}
+
 static void compat16WriterRoundtrip(int misto, int snapshotConhecido) {
   matrizPrepararKit(misto, snapshotConhecido);
   const ColFolder *locais[16] = {0}, *conta = NULL;
@@ -2645,6 +2710,10 @@ int main(int argc, char **argv) {
   }
   if (argc == 2 && !strcmp(argv[1], "compat16-reimport-reordered-renamed-mixed")) {
     compat16ReimportaKitReordenado(1, 1);
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "compat16-recover-unreadable-kit")) {
+    compat16RecuperaKitIlegivelSemTrocarTitulo();
     return 0;
   }
   if (argc >= 2 && !strncmp(argv[1], "perfil-lote-", 12)) {

@@ -414,7 +414,7 @@ int cf_reconciliar_kit(const char *const *antes, const char *const *depois,
         snprintf(cfFixas[i].id, sizeof cfFixas[i].id, "%s%s", prefixo, depois[j]);
         mudou = 1;
       }
-      if (titulosDepois && titulosDepois[j]) {
+      if (estadoAnterior == CF_KIT_LEGIVEL && titulosDepois && titulosDepois[j]) {
         char titulo[sizeof fixa->titulo];
         cfCopiarTituloKit(titulo, sizeof titulo, titulosDepois[j]);
         if (strcmp(fixa->titulo, titulo)) {
