@@ -14,6 +14,7 @@ static VideoFaixa emb[8];
 static int nEmb;
 static Legenda add[LEG_MAX];
 static int nAdd;
+static uint64_t addVersao;
 static char extId[24];
 static int ativaEmb = -1;
 static int escolhidaEmb = -99, escolhidasExt;
@@ -30,6 +31,7 @@ int faixas_estilo_topo(void) { return 0; }
 int video_n_legenda(void) { return nEmb; }
 const VideoFaixa *video_legenda(int i) { return i >= 0 && i < nEmb ? &emb[i] : NULL; }
 const char *player_id_canal(void) { return ""; }
+uint64_t addons_legendas_versao(void) { return addVersao; }
 int addons_legendas_copiar(Legenda *d, int max, unsigned *g, int *p) {
   int i, n = nAdd < max ? nAdd : max;
   for (i = 0; i < n; i++) d[i] = add[i];
@@ -79,6 +81,7 @@ static void faixa(int i, int numero, const char *idioma, const char *rot, const 
   snprintf(emb[i].codec, sizeof emb[i].codec, "%s", codec);
 }
 static void addon(int i, const char *idioma, const char *prov, const char *arquivo, const char *url) {
+  addVersao++;
   memset(&add[i], 0, sizeof add[i]);
   snprintf(add[i].idioma, sizeof add[i].idioma, "%s", idioma);
   snprintf(add[i].provedor, sizeof add[i].provedor, "%s", prov);
@@ -215,6 +218,7 @@ int main(int argc, char **argv) {
     focarChave("rec|s"); SDL_Event ev = {0};
     ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_RETURN; legendasui_evento(&ev);
     snprintf(add[2].url, sizeof add[2].url, "https://h.invalid/new");
+    addVersao++;
     agoraMs += NV_HOLD_MS - 1; // short release, past the duplicate guard
     ev.type = SDL_KEYUP; legendasui_evento(&ev);
     assert(!strcmp(escolhidaExtUrl, "https://h.invalid/3"));
