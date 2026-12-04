@@ -2141,6 +2141,44 @@ static void rollbackChavesSobrepostas(int duplicadas, int antesDoSync) {
       "conta:kit_0_0\tAccount Favorites\n");
 }
 
+static void rollbackChavesEncadeadas(void) {
+  const char *conta = "[" GRUPO("conta", "Conta",
+      PASTA("conta:conta:kit_0_0", "Terceira", "4") ","
+      PASTA("conta:kit_0_0", "Segunda", "3") ","
+      PASTA("kit_0_0", "Primeira", "2")) "]";
+  const char *fixacoes = "#cf2\nconta:conta:conta:kit_0_0\tSegunda\n"
+      "conta:conta:kit_0_0\tPrimeira\n";
+  const char *chaveSegunda = "colpin_conta:conta:kit_0_0";
+  const char *chavePrimeira = "colpin_conta:kit_0_0";
+  dados_iniciar(NULL);
+  fil_definir_perfil(2);
+  cf_definir_perfil(2);
+  assert(dados_gravar("colfixada.txt", fixacoes));
+  assert(dados_gravar("fileirasui-p1.txt", "hero colpin_conta:conta:conta:kit_0_0\n"
+      "linha colpin_conta:conta:conta:kit_0_0\t1\t3\t2\t0\tSegunda\n"
+      "linha colpin_conta:conta:kit_0_0\t0\t2\t0\t0\tPrimeira\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_conta:conta:conta:kit_0_0\n"
+      "colpin_conta:conta:kit_0_0\n"));
+  fil_definir_perfil(1);
+  cf_definir_perfil(1);
+  assert(cf_n() == 2);
+  assert(colfileiras_receber(conta) == 3);
+  assert(cf_migrar_legado(-1));
+  assert(cf_n() == 2 && cf_fixada("conta:conta:kit_0_0") && cf_fixada("conta:kit_0_0"));
+  const ColFolder *pasta0 = cf_pasta(0), *pasta1 = cf_pasta(1);
+  assert(pasta0 && pasta1);
+  assert((!strcmp(pasta0->id, "conta:kit_0_0") && !strcmp(pasta1->id, "kit_0_0")) ||
+      (!strcmp(pasta1->id, "conta:kit_0_0") && !strcmp(pasta0->id, "kit_0_0")));
+  assert(fil_tipo(chaveSegunda) == FIL_TIPO_COLECAO);
+  assert(fil_tipo(chavePrimeira) == FIL_TIPO_DESTAQUE);
+  assert(homefil_indice(chaveSegunda) >= 0 && homefil_indice(chavePrimeira) >= 0);
+  assert(homefil_indice(chaveSegunda) < homefil_indice(chavePrimeira));
+  assert(!strcmp(fil_hero_fonte(), chaveSegunda));
+  assert(ov_ativa(chaveSegunda) && ov_ativa(chavePrimeira));
+  verificarTexto("colfixada.txt", "#cf2\nconta:conta:kit_0_0\tSegunda\n"
+      "conta:kit_0_0\tPrimeira\n");
+}
+
 int main(int argc, char **argv) {
   dados_iniciar(NULL);
   fil_definir_perfil(1);
@@ -2219,6 +2257,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "rollback-chaves-sobrepostas")) rollbackChavesSobrepostas(0, 0);
   else if (argc == 2 && !strcmp(argv[1], "rollback-chaves-duplicadas")) rollbackChavesSobrepostas(1, 0);
   else if (argc == 2 && !strcmp(argv[1], "rollback-chaves-arranque")) rollbackChavesSobrepostas(0, 1);
+  else if (argc == 2 && !strcmp(argv[1], "rollback-chaves-encadeadas")) rollbackChavesEncadeadas();
   else if (argc == 2 && !strcmp(argv[1], "reinstalar-kit-corrompido-legado")) reinstalarKitCorrompidoLegado();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
   else if (argc == 2 && !strcmp(argv[1], "temporario-orfao-inicio")) limparTemporarioOrfao(1);

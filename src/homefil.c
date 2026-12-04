@@ -679,6 +679,37 @@ static int cfPersistirMigracao(void *contexto, const DadosGravacao *fileiras) {
   return dados_gravar_lote(gravacoes, n);
 }
 
+static void cfFiltrarNormalizacoes(int *normalizar, int *descartar, const char ids[][CF_ID_MAX], int n) {
+  for (int i = 0; i < n; i++) {
+    if (!normalizar[i]) continue;
+    for (int j = 0; j < i; j++) {
+      if (normalizar[j] && !cfFixas[i].legado && !cfFixas[j].legado &&
+          !strcmp(cfFixas[i].id, cfFixas[j].id) &&
+          !strcmp(cfFixas[i].titulo, cfFixas[j].titulo) && !strcmp(ids[i], ids[j])) {
+        descartar[i] = 1;
+        normalizar[i] = 0;
+        break;
+      }
+    }
+  }
+  int mudou;
+  do {
+    mudou = 0;
+    for (int i = 0; i < n; i++) {
+      if (!normalizar[i]) continue;
+      for (int j = 0; j < n; j++) {
+        if (i == j || descartar[j] || cfFixas[j].legado) continue;
+        const char *idFinal = normalizar[j] ? ids[j] : cfFixas[j].id;
+        if (!strcmp(ids[i], idFinal)) {
+          normalizar[i] = 0;
+          mudou = 1;
+          break;
+        }
+      }
+    }
+  } while (mudou);
+}
+
 // Colecoes -> fileiras -> fixacoes -> dados. nPastasKit < 0 e leitura
 // passiva; a reconciliacao recebe as pastas do JSON anterior em disco.
 static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit,
@@ -689,14 +720,16 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   if (!cfCarregar(p)) return 0;
   int eraVersao1 = cfVersao == 1;
   int normalizar[CF_MAX] = {0};
+  int descartar[CF_MAX] = {0};
   char idsNormalizados[CF_MAX][CF_ID_MAX] = {{0}};
   int nNormalizados = 0;
   for (int i = 0; i < cfN; i++) {
     int r = cfPinContaNormalizado(&cfFixas[i], p, idsNormalizados[i], sizeof idsNormalizados[i]);
     if (r < 0) { cfRestaurarEstado(&estado); return 0; }
     normalizar[i] = r;
-    nNormalizados += r;
   }
+  cfFiltrarNormalizacoes(normalizar, descartar, idsNormalizados, cfN);
+  for (int i = 0; i < cfN; i++) nNormalizados += normalizar[i];
 
   int ehKit[CF_MAX], decidiu[CF_MAX], ordem[CF_MAX], nLegadas = 0, nDecididas = 0;
   int kitEstado = temKitDisco == 2 ? 2 : CF_KIT_CONSULTAR;
@@ -738,6 +771,10 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   const char *antes[CF_MAX], *depois[CF_MAX];
   int ok = 0;
   for (int i = 0; i < cfN; i++) {
+    if (descartar[i]) {
+      cfFixas[i].id[0] = 0;
+      continue;
+    }
     if (!normalizar[i]) continue;
     CfFixa *fixa = &cfFixas[i];
     char idAnterior[CF_ID_MAX];
@@ -750,9 +787,7 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
     antes[k] = m->antes[k];
     depois[k] = m->depois[k];
     m->n++;
-    int duplicada = cfIndice(idsNormalizados[i]);
-    if (duplicada >= 0 && duplicada != i) fixa->id[0] = 0;
-    else snprintf(fixa->id, sizeof fixa->id, "%s", idsNormalizados[i]);
+    snprintf(fixa->id, sizeof fixa->id, "%s", idsNormalizados[i]);
   }
   for (int j = 0; j < nLegadas; j++) {
     int i = ordem[j];
@@ -787,16 +822,22 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   cfN = w;
   if (m->n) {
     if (!ovCarregar(p, &m->vistos)) goto fim;
-    for (int k = 0; k < m->n; k++) {
-      int i = ovIndice(&m->vistos, antes[k]);
-      if (i < 0) continue;
-      if (ovIndice(&m->vistos, depois[k]) >= 0) {
-        m->vistos.n--;
-        memmove(m->vistos.chaves + i, m->vistos.chaves + i + 1, (size_t)(m->vistos.n - i) * OV_CHAVE);
-      } else {
-        snprintf(m->vistos.chaves[i], OV_CHAVE, "%s", depois[k]);
+    OvEstado originais = m->vistos;
+    m->vistos.n = 0;
+    for (int i = 0; i < originais.n; i++) {
+      const char *destino = originais.chaves[i];
+      for (int k = 0; k < m->n; k++) {
+        if (!strcmp(originais.chaves[i], antes[k])) {
+          destino = depois[k];
+          break;
+        }
       }
-      m->vistosMudaram = 1;
+      if (ovIndice(&m->vistos, destino) >= 0) {
+        m->vistosMudaram = 1;
+        continue;
+      }
+      snprintf(m->vistos.chaves[m->vistos.n++], OV_CHAVE, "%s", destino);
+      if (strcmp(originais.chaves[i], destino)) m->vistosMudaram = 1;
     }
   }
   if (fil_renomear_chaves) ok = fil_renomear_chaves(antes, depois, m->n, cfPersistirMigracao, m);
