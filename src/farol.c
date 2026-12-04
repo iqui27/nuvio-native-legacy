@@ -870,7 +870,9 @@ static int popularFilDeCena(const FarolCena *cp, const FarolComporCand *sc, int 
 // contrato: nunca reaproveitar).
 static int comporSofaHome(const SensePolitica *pol, int nCand, FarolHomeFil filOut[2]) {
   const CatItem *ptrs[128];
-  CatItem tmpCat[128];
+  // ~2,2 MB: fora da pilha (o fio da descoberta tem 512 KB no macOS). Só roda
+  // via compor() dentro de home_fileiras_, sob travaCompor.
+  static CatItem tmpCat[128];
   int idxs[128], candMap[128], bonus[128];
   int nSel = 0, i, j;
   FarolHomeFil *nf;
