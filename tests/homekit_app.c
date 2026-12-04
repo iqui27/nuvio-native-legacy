@@ -2479,16 +2479,24 @@ static const char *matrizHeaderAtual(void) {
   return resultado;
 }
 
-static void compat16ReimportaKitReordenado(void) {
-  matrizPrepararKit(0, 1);
+static void compat16ReimportaKitReordenado(int renomeado, int misto) {
+  matrizPrepararKit(misto, 1);
+  const ColFolder *locais[16] = {0}, *conta = NULL;
   int nLocais = 0;
   for (int i = 0; i < col_n(); i++) {
     const ColFolder *pasta = col_folder(i);
-    if (!cf_pasta_de_kit(pasta)) continue;
-    assert(cf_alternar(pasta));
-    nLocais++;
+    if (!pasta) continue;
+    if (cf_pasta_de_kit(pasta) && nLocais < 16) locais[nLocais++] = pasta;
+    else if (!pasta->extra && !conta) conta = pasta;
   }
-  assert(nLocais == 16 && cf_n() == 16);
+  assert(nLocais == 16);
+  if (misto) assert(conta && !strcmp(conta->id, "kit_1_0"));
+  int local = 0;
+  for (int i = 0; i < 16; i++) {
+    const ColFolder *pasta = misto && i == 7 ? conta : locais[local++];
+    assert(cf_alternar(pasta));
+  }
+  assert(cf_n() == 16);
 
   char json[8192];
   size_t uso = (size_t)snprintf(json, sizeof json,
@@ -2496,8 +2504,8 @@ static void compat16ReimportaKitReordenado(void) {
   for (int i = 15; i >= 0; i--) {
     char pasta[256];
     int n = snprintf(pasta, sizeof pasta,
-        "{\"id\":\"p%02d\",\"title\":\"Local %02d\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":%d}]}",
-        i, i, i + 101);
+        "{\"id\":\"p%02d\",\"title\":\"%s %02d\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":%d}]}",
+        i, renomeado ? "Renamed" : "Local", i, i + 101);
     assert(n > 0 && (size_t)n < sizeof pasta);
     if (i != 15) {
       assert(uso + 1 < sizeof json);
@@ -2513,33 +2521,62 @@ static void compat16ReimportaKitReordenado(void) {
   assert(homekit_aplicar_json(json) == HK_OK);
   assert(cf_n() == 16);
   for (int i = 0; i < 16; i++) {
-    char id[CF_ID_MAX];
-    char esperado[32];
-    snprintf(esperado, sizeof esperado, "kit_0_%d", 15 - i);
-    assert(cf_id(i, id, sizeof id) && !strcmp(id, esperado));
+    char id[CF_ID_MAX], esperado[64];
     const ColFolder *pasta = cf_pasta(i);
-    assert(pasta && !strcmp(pasta->id, esperado));
     char titulo[64];
     cf_titulo(i, titulo, sizeof titulo);
-    snprintf(esperado, sizeof esperado, "Local %02d", i);
+    if (misto && i == 7) {
+      snprintf(esperado, sizeof esperado, "conta:kit_1_0");
+      assert(cf_id(i, id, sizeof id) && !strcmp(id, esperado));
+      assert(pasta && !pasta->extra && !strcmp(pasta->id, "kit_1_0"));
+      assert(!strcmp(titulo, "Account Favorites") && !strcmp(pasta->title, titulo));
+      continue;
+    }
+    int indiceLocal = i - (misto && i > 7 ? 1 : 0);
+    snprintf(esperado, sizeof esperado, "kit_0_%d", 15 - indiceLocal);
+    assert(cf_id(i, id, sizeof id) && !strcmp(id, esperado));
+    assert(pasta && cf_pasta_de_kit(pasta) && !strcmp(pasta->id, esperado));
+    snprintf(esperado, sizeof esperado, "%s %02d", renomeado ? "Renamed" : "Local", indiceLocal);
     assert(!strcmp(titulo, esperado) && !strcmp(pasta->title, esperado));
   }
 
   char *gravado = dados_ler("colfixada.txt");
   assert(gravado);
-  const char *ultimo = "kit_0_0";
+  const char *ultimo = misto ? "kit_0_1" : "kit_0_0";
   int slot = indicePinNoLeitorAnterior(gravado, ultimo);
-  printf("reimport reordered: header=%s last-pin=%s old-reader-slot=%d count=%d\n",
+  printf("reimport reordered%s%s: header=%s last-local-pin=%s old-reader-slot=%d count=%d\n",
+      renomeado ? "+renamed" : "", misto ? "+mixed" : "",
       matrizHeaderAtual(), ultimo, slot, cf_n());
-  assert(!strcmp(matrizHeaderAtual(), "tab") && slot == 15);
+  assert(!strcmp(matrizHeaderAtual(), misto ? "plain" : "tab"));
+  if (!misto) assert(slot == 15);
   free(gravado);
 
   recarregarPerfil();
-  assert(cf_n() == 16 && !strcmp(matrizHeaderAtual(), "tab"));
+  assert(cf_n() == 16 && !strcmp(matrizHeaderAtual(), misto ? "plain" : "tab"));
+  for (int i = 0; i < 16; i++) {
+    char id[CF_ID_MAX], esperado[64], titulo[64];
+    const ColFolder *pasta = cf_pasta(i);
+    if (misto && i == 7) {
+      snprintf(esperado, sizeof esperado, "conta:kit_1_0");
+      assert(cf_id(i, id, sizeof id) && !strcmp(id, esperado));
+      assert(pasta && !pasta->extra && !strcmp(pasta->id, "kit_1_0"));
+      cf_titulo(i, titulo, sizeof titulo);
+      assert(!strcmp(titulo, "Account Favorites"));
+      continue;
+    }
+    int indiceLocal = i - (misto && i > 7 ? 1 : 0);
+    snprintf(esperado, sizeof esperado, "kit_0_%d", 15 - indiceLocal);
+    assert(cf_id(i, id, sizeof id) && !strcmp(id, esperado));
+    assert(pasta && cf_pasta_de_kit(pasta) && !strcmp(pasta->id, esperado));
+    snprintf(esperado, sizeof esperado, "%s %02d", renomeado ? "Renamed" : "Local", indiceLocal);
+    cf_titulo(i, titulo, sizeof titulo);
+    assert(!strcmp(titulo, esperado) && !strcmp(pasta->title, esperado));
+  }
   gravado = dados_ler("colfixada.txt");
-  assert(gravado && indicePinNoLeitorAnterior(gravado, ultimo) == 15);
+  assert(gravado);
+  if (!misto) assert(indicePinNoLeitorAnterior(gravado, ultimo) == 15);
   free(gravado);
-  puts("homekit_app: reordered kit keeps all 16 local pins in the pre-#cf2 reader");
+  puts("homekit_app: reordered kit preserves current-reader pins and profile header policy");
 }
 
 static void compat16WriterRoundtrip(int misto, int snapshotConhecido) {
@@ -2599,7 +2636,15 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (argc == 2 && !strcmp(argv[1], "compat16-reimport-reordered-kit")) {
-    compat16ReimportaKitReordenado();
+    compat16ReimportaKitReordenado(0, 0);
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "compat16-reimport-reordered-renamed-kit")) {
+    compat16ReimportaKitReordenado(1, 0);
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "compat16-reimport-reordered-renamed-mixed")) {
+    compat16ReimportaKitReordenado(1, 1);
     return 0;
   }
   if (argc >= 2 && !strncmp(argv[1], "perfil-lote-", 12)) {
