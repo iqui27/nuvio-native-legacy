@@ -41,6 +41,7 @@ static const char *sofaTr(const char *s) {
   return (i18n && s) ? i18n(s) : s;
 }
 
+// Ordem: trava da sessão de perfil -> sofaMx. O logout invalida nessa ordem.
 static pthread_mutex_t sofaMx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t       sofaTh;
 static int             sofaThAtivo;
@@ -226,9 +227,12 @@ static void rodarJob(SofaJob *j) {
     est[idx - 1] = pe;
   }
 
+  if (!perfis_sessao_travar(j->sessao)) {
+    memset(proj, 0, sizeof proj);
+    return;
+  }
   pthread_mutex_lock(&sofaMx);
-  if (S.gen == j->gen && S.ativo &&
-      perfis_sessao_atual(j->sessao) &&
+  if (S.gen == j->gen && S.ativo && S.sessao == j->sessao &&
       identidadeIgual(j->dono, j->usuario) &&
       !perfil_infantil_ativo()) {
     int nOut = 0;
@@ -250,10 +254,11 @@ static void rodarJob(SofaJob *j) {
     S.combinacao = (nOut >= 2);
     S.carregando = 0;
     publicado = 1;
-  } else if (S.gen == j->gen) {
+  } else if (S.gen == j->gen && S.sessao == j->sessao) {
     S.carregando = 0;
   }
   pthread_mutex_unlock(&sofaMx);
+  perfis_sessao_destravar();
 
   memset(proj, 0, sizeof proj);
   if (publicado && !j->sincrono && farol_gosto_atualizado_fundo)
@@ -333,8 +338,10 @@ int sensesofa_definir(uint64_t sessao, unsigned participantes, int familia) {
   }
 
   pthread_mutex_lock(&sofaMx);
+  if (!perfis_sessao_atual(sessao)) goto sessaoObsoleta;
   S.gen++;
   joinWorkerLocked();
+  if (!perfis_sessao_atual(sessao)) goto sessaoObsoleta;
   S.ativo = 1;
   S.sessao = sessao;
   S.participantes = partEfetivos;
@@ -392,6 +399,11 @@ int sensesofa_definir(uint64_t sessao, unsigned participantes, int familia) {
   if (!lancouFio && farol_gosto_atualizado) farol_gosto_atualizado();
   (void)i;
   return 1;
+
+sessaoObsoleta:
+  pthread_mutex_unlock(&sofaMx);
+  memset(&activeProj, 0, sizeof activeProj);
+  return 0;
 }
 
 int sensesofa_ativo(void) {
@@ -516,17 +528,15 @@ void sensesofa_politica_copiar(SensePoliticaSnap *snap) {
 
 void sensesofa_reavaliar(void) {
   int mud = 0, i, idx;
+  while (!perfis_sessao_travar(perfis_sessao_geracao())) {}
   pthread_mutex_lock(&sofaMx);
-  if (!S.ativo) {
-    pthread_mutex_unlock(&sofaMx);
-    return;
-  }
+  if (!S.ativo) goto fim;
   if (!perfis_sessao_atual(S.sessao) || !identidadeIgual(S.dono, S.usuario)) {
+    uint64_t gen = S.gen + 1;
     memset(&S, 0, sizeof S);
-    S.gen++;
-    pthread_mutex_unlock(&sofaMx);
-    if (farol_gosto_atualizado_fundo) farol_gosto_atualizado_fundo();
-    return;
+    S.gen = gen;
+    mud = 1;
+    goto fim;
   }
   if (perfil_infantil_ativo()) {
     if (!S.infantil || S.nProj > 0 || S.carregando) {
@@ -556,7 +566,9 @@ void sensesofa_reavaliar(void) {
     S.combinacao = (!S.infantil && nOut >= 2);
     if (mud && !S.carregando) S.gen++;
   }
+fim:
   pthread_mutex_unlock(&sofaMx);
+  perfis_sessao_destravar();
   if (mud && farol_gosto_atualizado_fundo) farol_gosto_atualizado_fundo();
 }
 
