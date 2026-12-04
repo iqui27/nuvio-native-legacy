@@ -253,6 +253,9 @@ static int titleSaysDtsHra(const char *title) {
   return titleHasWord(title, "hra") ||
          titleHasAdjacentWords(title, "high", "resolution");
 }
+static int titleSaysDtsX(const char *title) {
+  return titleHasWord(title, "dtsx") || titleHasAdjacentWords(title, "dts", "x");
+}
 static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t) {
   if (!selected->codec[0]) return 1;
   const char *sf = audioinfo_codec(selected->codec);
@@ -264,6 +267,7 @@ static int selectedCodecMatches(const DtsTrack *selected, const DtsTrack *t) {
   if (!strcasecmp(selected->codec, "A_DTS")) return 0;   /* plain DTS exact, not a DTS-HD row */
   if (strcmp(sf, "DTS") && !strcmp(cf, "DTS")) {
     const char *tf = audioinfo_codec(t->title);
+    if (titleSaysDtsX(t->title)) return !strcmp(sf, "DTS-HD MA");
     if (!strncmp(tf, "DTS", 3) && strcmp(tf, "DTS")) {
       if (!strcmp(tf, sf)) return 1;
       /* DTS-HD MA is precise enough to contradict plain DTS-HD; the reverse is
