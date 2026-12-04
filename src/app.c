@@ -3594,6 +3594,11 @@ int app_shot_parte_entregas(void) { return shotParteEntregas; }
 // Capturas: a fase do pedido de arquivo (PF_*; 0 = nada) e o ponto dentro do
 // arquivo com que ele abriria (partePos; -1 = do inicio).
 int app_shot_parte_fase(double *pos) { if (pos) *pos = partePos; return parteFase; }
+// Capturas: o pedido de link fica `ms` mais velho (o prazo de 30 s vence no
+// proximo vigiarPartes, sem esperar o relogio).
+void app_shot_parte_envelhecer(Uint32 ms) { parteDesde -= ms; }
+// Capturas: o player esperando a escolha normal de fonte (o recuo do Retomar).
+int app_shot_aguardando_fonte(void) { return aguardandoFonte; }
 void app_shot_escolher_parte(int fonte, const PartesLista *l, int k);
 #endif
 static void abrirParte(int fonte, const PartesLista *l, int k, const FolhaIdent *ident) {
@@ -3747,7 +3752,17 @@ static int tocarParteGuardada(void) {
   if (!alvo[0] || !partes_ponto_pegar(alvo, sessao_usuario(), perfis_ativo(), &p)) return 0;
   // "Do inicio" (ou o ponto do catalogo ja zerado): o filme comeca na parte 1
   // pela escolha normal, e o ponto da parte nao vale mais.
+  // START OVER CONFIRMADO (o guarda do ponto antigo armado, player_recomecar):
+  // o MESMO contrato do checkpoint, da troca de parte e da saida — o ponto do
+  // arquivo FICA enquanto o guarda vale (sair cedo, o Retomar reabre o mesmo
+  // arquivo no ponto de antes). Passou do ponto antigo em outra fonte, a
+  // saida/checkpoint do player o soltam (arquivoAntigoSoltar).
   if (player_sem_retomada()) {
+    if (player_recomeco_ativo()) {
+      printf("[partes] Start over: the saved file point (%.0f s) stays under the guard\n", p.pos);
+      fflush(stdout);
+      return 0;
+    }
     partes_ponto_esquecer(alvo, sessao_usuario(), perfis_ativo());
     return 0;
   }
@@ -4011,6 +4026,36 @@ static void vigiarPartes(void) {
     return;
   }
   if (parteFase == PF_LINK || parteFase == PF_RETOMAR) {
+    // A GERACAO E A IDENTIDADE DO PEDIDO VEM ANTES DE QUALQUER EFEITO: a
+    // entrega, mas tambem a falha e o prazo de 30 s. Um pedido obsoleto (outra
+    // folha aberta depois dele, mesmo da mesma obra e do mesmo T/E; ou a
+    // sessao aberta agora e outra obra/episodio) cai calado: sem cartao de
+    // erro, sem mudar o foco, sem apagar o ponto guardado e sem o recuo para
+    // a escolha normal — o callback atrasado de A nao age sobre B.
+    if (parteIdent.tem) {
+      CatItem ab;
+      int pt = 0, pe = 0, tem;
+      // OUTRA FOLHA ABRIU depois do pedido (a mesma obra e o mesmo T/E nao
+      // bastam): o link e da escolha anterior e cai.
+      if (parteIdent.ger != folhaMarcas) {
+        printf("[partes] link for %s/%s T%dE%d asked under sheet %u, sheet %u opened since; dropped\n",
+               parteIdent.c.imdb, parteIdent.c.tipo, parteIdent.t, parteIdent.e, parteIdent.ger, folhaMarcas);
+        fflush(stdout);
+        partes_sessao_parar("stale file link (newer sheet)");
+        parteZerar();
+        return;
+      }
+      tem = player_ultimo_titulo(&ab, &pt, &pe);
+      if (!tem || !reabertoCompativel(&ab, &parteIdent.c, parteIdent.t, parteIdent.e) ||
+          (parteIdent.e > 0 && (pt != parteIdent.t || pe != parteIdent.e))) {
+        printf("[partes] link for %s/%s T%dE%d with %s/%s T%dE%d open; dropped\n", parteIdent.c.imdb,
+               parteIdent.c.tipo, parteIdent.t, parteIdent.e, tem ? ab.imdb : "?", tem ? ab.tipo : "?", pt, pe);
+        fflush(stdout);
+        partes_sessao_parar("stale file link");
+        parteZerar();
+        return;
+      }
+    }
     r = partes_link_estado(url, sizeof url, &l);
     if (r == 0) {
       if (SDL_GetTicks() - parteDesde > 30000u) {
@@ -4023,32 +4068,6 @@ static void vigiarPartes(void) {
       if (parteFase == PF_RETOMAR) parteRecuar("TorBox gave no link");
       else parteFalhou("TorBox gave no link");
       return;
-    }
-    // A ENTREGA CONFERE A IDENTIDADE DO PEDIDO: a sessao aberta agora tem de
-    // ser a obra (id + tipo) e o episodio a que o link foi vinculado. Outra
-    // (o player reaberto por outro caminho no meio) = o link e obsoleto.
-    if (parteIdent.tem) {
-      CatItem ab;
-      int pt = 0, pe = 0, tem = player_ultimo_titulo(&ab, &pt, &pe);
-      // OUTRA FOLHA ABRIU depois do pedido (a mesma obra e o mesmo T/E nao
-      // bastam): o link e da escolha anterior e cai.
-      if (parteIdent.ger != folhaMarcas) {
-        printf("[partes] link for %s/%s T%dE%d asked under sheet %u, sheet %u opened since; dropped\n",
-               parteIdent.c.imdb, parteIdent.c.tipo, parteIdent.t, parteIdent.e, parteIdent.ger, folhaMarcas);
-        fflush(stdout);
-        partes_sessao_parar("stale file link (newer sheet)");
-        parteZerar();
-        return;
-      }
-      if (!tem || !reabertoCompativel(&ab, &parteIdent.c, parteIdent.t, parteIdent.e) ||
-          (parteIdent.e > 0 && (pt != parteIdent.t || pe != parteIdent.e))) {
-        printf("[partes] link for %s/%s T%dE%d arrived with %s/%s T%dE%d open; dropped\n", parteIdent.c.imdb,
-               parteIdent.c.tipo, parteIdent.t, parteIdent.e, tem ? ab.imdb : "?", tem ? ab.tipo : "?", pt, pe);
-        fflush(stdout);
-        partes_sessao_parar("stale file link");
-        parteZerar();
-        return;
-      }
     }
     if (parteFase == PF_RETOMAR) {
       int rt = 0, re = 0;

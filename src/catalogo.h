@@ -346,6 +346,9 @@ int cat_indice_por_imdb(const char *imdb);
 // Para fios que precisam reaproveitar metadados sem guardar cat_item().
 // Prefere a copia com poster; 0 quando o titulo ainda nao esta no catalogo.
 int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida);
+// A serie confirmada da obra `id` com o id canonico do titulo (a copia de id
+// exato antes da copia do Continuar assistindo "tt..:T:E", que sai reduzida).
+int cat_copiar_serie_canonica(const char *id, CatItem *saida);
 // Um instantaneo coerente do titulo `indice` (se ainda e `id` do `tipo`) e dos
 // T/E da faixa dele, sob as duas travas, sem I/O. 0 = o slot nao e mais esse
 // titulo (outro id, ou o mesmo id com outro tipo).

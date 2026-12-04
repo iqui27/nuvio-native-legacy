@@ -2150,19 +2150,53 @@ static int recomecoRewatchPct(void) {
 // A posicao de AGORA conta: passou do ponto antigo, o guarda ja se desfaz aqui
 // (o mesmo recomecoSegura de todos os pontos de persistencia). Na reassistida,
 // o guarda e o do parcial anterior (em %, como a saida o compara).
+// O GUARDA DO PONTO DO ARQUIVO (partes.h): UM contrato so para o checkpoint de
+// 60 s (app.c), a troca de parte (app.c) e a saida (fecharSessao). Sessao
+// normal: recomecoSegura (a mesma obra e o mesmo T/E do ponto antigo; passou
+// dele, cai). Reassistida: o parcial anterior dela, em %, como a saida da
+// reassistida o compara. `temPos` 0 = ainda sem posicao real (o guarda vale
+// se e desta sessao).
+static int recomecoGuardaArquivo(double vp, double vd, int temPos) {
+  const CatItem *c;
+  int serie;
+  if (!recomecoPedido) return 0;
+  if (sessaoRewatch) {
+    int rp = recomecoRewatchPct();
+    return rp > 0 && (!temPos || !(vd > 1.0) || (int)(vp * 100.0 / vd) < rp);
+  }
+  if (!recomeco.ativo) return 0;
+  if (temPos) return recomecoSegura(vp, vd);
+  c = item();
+  if (!c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
+  serie = !strcmp(c->tipo, "series");
+  return (serie ? epT : 0) == recomeco.t && (serie ? epE : 0) == recomeco.e;
+}
 int player_recomeco_ativo(void) {
   int temPos;
   double vp = posSeg, vd = duracaoSeg;
   if ((!aberto && !mini) || !recomecoPedido) return 0;
   temPos = comVideo && duracaoReal && isfinite(posSeg) && posSeg >= 1.0f && duracaoSeg > 1.0f;
   if (temPos) partesVirt(&vp, &vd, NULL);
-  if (sessaoRewatch) {
-    int rp = recomecoRewatchPct();
-    return rp > 0 && (!temPos || (int)(vp * 100.0 / vd) < rp);
-  }
-  if (!recomeco.ativo) return 0;
-  if (temPos) (void)recomecoSegura(vp, vd);
-  return recomeco.ativo;
+  return recomecoGuardaArquivo(vp, vd, temPos);
+}
+// START OVER QUE MANTEVE O PONTO DO ARQUIVO (app.c, tocarParteGuardada: o
+// guarda armado, a escolha normal abriu OUTRA fonte) : enquanto o guarda vale,
+// o ponto do arquivo fica para o Retomar. Passou do ponto antigo (ou concluiu),
+// o progresso geral anda alem dele e o ponto do arquivo, velho, sai — senao o
+// Retomar reabriria o arquivo ABAIXO do progresso real. A sessao que toca o
+// proprio arquivo (partes_arquivo_de) grava o ponto dele e nao passa aqui.
+static void alvoStream(char *dst, unsigned tam);
+static void arquivoAntigoSoltar(double vp, double vd, int concluiu) {
+  PartesPonto pt;
+  char a[64];
+  if (!recomecoPedido) return;
+  alvoStream(a, sizeof a);
+  if (!a[0] || partes_arquivo_de(a, NULL) || !partes_ponto_pegar(a, sessao_usuario(), perfis_ativo(), &pt)) return;
+  if (!concluiu && (!video_pronto() || !(posSeg > 1.0f) || recomecoGuardaArquivo(vp, vd, 1))) return;
+  partes_ponto_esquecer(a, sessao_usuario(), perfis_ativo());
+  printf("[partes] do inicio: passou do ponto antigo em outra fonte (%.0f s): o ponto do arquivo (%.0f s) sai\n",
+         vp, pt.pos);
+  fflush(stdout);
 }
 // A sessao aberta TOCOU de fato (video com duracao real, posicao andou e houve
 // tempo assistido): `pos` e onde ela esta. Antes disso (abrindo, esperando a
@@ -4141,11 +4175,12 @@ static void fecharSessao(int manter, int trocaFonte) {
       const PartesLista *sl = partes_sessao_de(alvoA) ? partes_sessao_lista() : NULL;
       int k = partes_sessao_indice(), nx = sl ? partes_seguinte(sl, k) : -1;
       if (assistiu) partes_ponto_esquecer(alvoA, sessao_usuario(), perfis_ativo());
-      // START OVER, O MESMO CONTRATO DO PROGRESSO GERAL (recomecoSegura com a
-      // posicao do titulo: a virtual no filme em partes): antes do ponto
+      // START OVER, O MESMO CONTRATO DO CHECKPOINT E DA TROCA DE PARTE
+      // (recomecoGuardaArquivo, com a posicao do titulo: a virtual no filme em
+      // partes; na reassistida, o parcial anterior dela): antes do ponto
       // antigo, o ponto do ARQUIVO tambem fica — senao o Retomar priorizaria o
       // arquivo no ponto baixo. Passou do ponto, o guarda cai e a saida grava.
-      else if (recomecoSegura(posG, durG)) {
+      else if (recomecoGuardaArquivo(posG, durG, video_pronto() && posSeg > 1.0f && durG > 1.0)) {
         printf("[partes] do inicio: saiu em %.0f s, o ponto do arquivo fica\n", (double)posG);
         fflush(stdout);
       } else if (nx >= 0 && sl && pt.arquivo == sl->arq[k].id && duracaoSeg > 1.0f &&
@@ -4160,7 +4195,7 @@ static void fecharSessao(int manter, int trocaFonte) {
         pt.pos = posSeg;
         partes_ponto_guardar(alvoA, sessao_usuario(), perfis_ativo(), &pt);
       }
-    } }
+    } else if (!jaRetido && comVideo && !sessaoPassiva && !ehCanal()) arquivoAntigoSoltar(posG, durG, assistiu); }
   // Concluido e concluido: o registro leva o "alcancado tocando" que o selo
   // de visto do catalogo (cat_visto) le, como o markAsCompleted do oficial.
   if (assistiu) chegou = 1;
@@ -4437,7 +4472,8 @@ static void gravarProgressoParcial(int conta, const char *porque) {
   // ponto antigo — nem local, nem conta, nem Trakt/Simkl.
   { double vp = posSeg, vd = duracaoSeg;
     partesVirt(&vp, &vd, NULL);
-    if (recomecoSegura(vp, vd)) return; }
+    if (recomecoSegura(vp, vd)) return;
+    arquivoAntigoSoltar(vp, vd, 0); }
   ia = cat_indice_por_imdb_tipo(ci->imdb, ci->tipo);
   if (ia < 0) {
     printf("[player] progresso parcial ignorado: sem copia do tipo %s para %s\n", ci->tipo, ci->imdb);

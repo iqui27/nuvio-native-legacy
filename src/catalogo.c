@@ -1728,7 +1728,19 @@ static int aSeguirAdiante(const CatItem *item, int t, int e, long long ms) {
          item->retomadoMs > 0 && item->retomadoMs >= ms && e > 0 &&
          (item->temporada > t || (item->temporada == t && item->episodio > e));
 }
-static void espalharEm(CatItem *v, int m) {
+// A ORIGEM DO PROGRESSO de cada card no vetor (`origem`, m bytes; NULL = todos
+// nativos): ORIGEM_FILME = o registro de FILME do disco o pos ali (o card
+// "movie", ou o card sem tipo como copia legada dele, #208). O card sem tipo
+// e uma ponte (mesmaCopiaEm o casa com qualquer tipo), entao o progresso que
+// ele so tem POR SER copia do filme nao segue para o card "anime" (ou de outro
+// tipo) de mesmo id: filme -> sem tipo -> anime seria o filme gravado no anime.
+// O que o card sem tipo tem de seu (ORIGEM_NATIVA) espalha como sempre.
+enum { ORIGEM_NATIVA = 0, ORIGEM_FILME = 1 };
+static int origemCabe(const CatItem *v, const unsigned char *origem, int fonte, int alvo) {
+  if (!origem || origem[fonte] != ORIGEM_FILME) return 1;
+  return !v[alvo].tipo[0] || !strcmp(v[alvo].tipo, "movie");
+}
+static void espalharEm(CatItem *v, int m, const unsigned char *origem) {
   int i, j, k, nf = 0, *fontes;
   for (i = 0; i < m; i++) if (v[i].progresso > 0 && v[i].imdb[0]) nf++;
   if (!nf || !(fontes = malloc(sizeof(int) * (size_t)nf))) return;
@@ -1740,7 +1752,7 @@ static void espalharEm(CatItem *v, int m) {
     if (!v[j].imdb[0]) continue;
     for (k = 0; k < nf; k++) {
       i = fontes[k];
-      if (!mesmaCopiaEm(v, i, j)) continue;
+      if (!mesmaCopiaEm(v, i, j) || !origemCabe(v, origem, i, j)) continue;
       if (aSeguirAdiante(&v[j], v[i].temporada, v[i].episodio, v[i].retomadoMs)) continue;
       if (v[j].progresso > 0 && v[i].retomadoMs <= v[j].retomadoMs) continue;
       if (melhor < 0 || v[i].retomadoMs > v[melhor].retomadoMs) melhor = i;
@@ -1770,11 +1782,14 @@ static ProgRegistro *lerProgresso(int *k) {
 // fileira e o "Retomar" querem mostrar.
 static int aplicarProgressoEm(CatItem *v, int m, const ProgRegistro *regs, int k) {
   char *tocado;
+  unsigned char *origem;
   int i, aplicados = 0;
   if (!v || m < 1) return 0;
-  if (k < 1 || !regs) { espalharEm(v, m); return 0; }
+  if (k < 1 || !regs) { espalharEm(v, m, NULL); return 0; }
   tocado = calloc((size_t)m, 1);
   if (!tocado) return 0;
+  origem = calloc((size_t)m, 1);
+  if (!origem) { free(tocado); return 0; }
   for (i = 0; i < k; i++) {
     int j, maisNova = 0;
     // O instante decide pela OBRA, nao por copia: se alguma copia (o card do
@@ -1804,11 +1819,15 @@ static int aplicarProgressoEm(CatItem *v, int m, const ProgRegistro *regs, int k
         aplicarUmEm(v, j, regs[i].posSeg, regs[i].durSeg, regs[i].temporada, regs[i].episodio);
         aplicados++;
       }
+      // O estado deste card e o do registro do FILME (aplicado agora, ou ja
+      // igual a ele numa reaplicacao): ele nao e ponte para outro tipo.
+      if (regs[i].episodio <= 0 && !strcmp(regs[i].tipo, "movie")) origem[j] = ORIGEM_FILME;
       tocado[j] = 1;
     }
   }
   free(tocado);
-  espalharEm(v, m);
+  espalharEm(v, m, origem);
+  free(origem);
   return aplicados;
 }
 
@@ -2399,6 +2418,35 @@ int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida) {
   if (melhor >= 0) *saida = itens[melhor];
   pthread_mutex_unlock(&pubTrava);
   return melhor >= 0;
+}
+
+// A SERIE CONFIRMADA ("series"/"show") da obra `id`, com a IDENTIDADE CANONICA:
+// o id do titulo, nunca o da copia do Continuar assistindo com o episodio
+// grudado ("tt123:2:2"). A copia de id canonico vem antes (duplicadas: a com
+// poster, senao a primeira); sem nenhuma, a copia com sufixo do mesmo titulo
+// serve, com o id dela reduzido ao do titulo. 0 sem serie confirmada.
+int cat_copiar_serie_canonica(const char *id, CatItem *saida) {
+  char base[sizeof(((CatItem *)0)->imdb)];
+  int i, canon = -1, sufixo = -1;
+  if (!id || !*id || !saida) return 0;
+  idbase_copiar(id, base, sizeof base);
+  if (!base[0]) return 0;
+  catTravar();
+  for (i = 0; itens && i < n; i++) {
+    const CatItem *c = &itens[i];
+    int *m;
+    if (!c->imdb[0] || !mesmoTitulo(c->imdb, base) || !tipo_certo(c->tipo) || strcmp(tipo_base(c->tipo), "series"))
+      continue;
+    m = !strcmp(c->imdb, base) ? &canon : &sufixo;
+    if (*m < 0 || (!itens[*m].poster[0] && c->poster[0])) *m = i;
+  }
+  i = canon >= 0 ? canon : sufixo;
+  if (i >= 0) {
+    *saida = itens[i];
+    snprintf(saida->imdb, sizeof saida->imdb, "%s", base);
+  }
+  pthread_mutex_unlock(&pubTrava);
+  return i >= 0;
 }
 
 int cat_n_fileiras(void) { return nFils; }

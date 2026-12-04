@@ -90,6 +90,7 @@ static TituloTempo detalheTempo;
 #include "telefoneui.h"
 #include "detmais.h"
 #include "catalogo.h"
+#include "idbase.h"
 #include "artehero.h"
 #include "recomenda.h"
 #include "reacao.h"
@@ -3491,17 +3492,47 @@ static int heroSpecPontoSalvo(void) { return heroSpecRetomadaPct(NULL, NULL) > 0
 static char pedAlvoImdb[64], pedAlvoTipo[16];
 static int pedAlvoT, pedAlvoE, pedAlvoTem;
 static unsigned pedAlvoCiclo;
+// A OBRA DA CONFIRMACAO, fixada NA ABERTURA dela (o gesto em "Play from the
+// beginning"): id, tipo normalizado (a obra da pagina, paginaObra), T/E e o
+// ciclo da pagina. O pedido leva ESTA identidade ate a entrega: o slot relido
+// no quadro do KEYUP pode ja ser outra copia de mesmo id (o "show" homonimo no
+// lugar do filme realocado), e o tipo dele nao vale.
+static struct { int tem, t, e; unsigned ciclo; char imdb[64], tipo[16]; } confObra;
+static int maisMesmaObra(const CatItem *agora, const char *baseId, const char *baseTipo);
+static int paginaObra(CatItem *saida);
+static void confObraFixar(const CatItem *ci, int t, int e) {
+  CatItem ob;
+  memset(&confObra, 0, sizeof confObra);
+  if (!ci || !ci->imdb[0]) return;
+  snprintf(confObra.imdb, sizeof confObra.imdb, "%s", ci->imdb);
+  snprintf(confObra.tipo, sizeof confObra.tipo, "%s", ci->tipo);
+  if (paginaObra(&ob) && idbase_mesmo(ob.imdb, ci->imdb) && ob.tipo[0])
+    snprintf(confObra.tipo, sizeof confObra.tipo, "%s", ob.tipo);
+  confObra.t = t; confObra.e = e; confObra.ciclo = detail_ciclo(); confObra.tem = 1;
+}
 static void heroSpecConfirmacao(void) {
   char alvo[64];
-  int p = rewatchui_confirmar_pedido(), t = 0, e = 0, ct, ce;
+  int p = rewatchui_confirmar_pedido(), t = 0, e = 0, ct, ce, tem = confObra.tem;
   const CatItem *ci = cat_item(idx);
   if (p == RWC_NADA) return;
-  if (!ci || !rewatchui_confirmar_alvo(alvo, sizeof alvo, &t, &e) || strcmp(alvo, ci->imdb)) return;
-  if (!heroSpecEpisodio(&ct, &ce)) ct = ce = 0;
-  if (ct != t || ce != e) return;
-  snprintf(pedAlvoImdb, sizeof pedAlvoImdb, "%s", ci->imdb);
-  snprintf(pedAlvoTipo, sizeof pedAlvoTipo, "%s", ci->tipo);
-  pedAlvoT = t; pedAlvoE = e; pedAlvoCiclo = detail_ciclo(); pedAlvoTem = 1;
+  confObra.tem = 0;
+  if (!tem || !rewatchui_confirmar_alvo(alvo, sizeof alvo, &t, &e) || strcmp(alvo, confObra.imdb) ||
+      t != confObra.t || e != confObra.e || !confObra.ciclo || confObra.ciclo != detail_ciclo()) {
+    printf("[detail] confirmacao sem a obra da abertura (%s): pedido descartado\n", tem ? confObra.imdb : "-");
+    fflush(stdout);
+    return;
+  }
+  // O slot ainda e a obra da abertura: o alvo apresentado tem de ser o do
+  // primario agora (titulo e episodio). O slot virou OUTRA copia (o homonimo
+  // republicado entre o KEYUP e este quadro): o pedido segue com a obra da
+  // abertura e o roteador a ancora (detail_ancorar_obra) ou o descarta.
+  if (ci && maisMesmaObra(ci, confObra.imdb, confObra.tipo)) {
+    if (!heroSpecEpisodio(&ct, &ce)) ct = ce = 0;
+    if (ct != t || ce != e) return;
+  }
+  snprintf(pedAlvoImdb, sizeof pedAlvoImdb, "%s", confObra.imdb);
+  snprintf(pedAlvoTipo, sizeof pedAlvoTipo, "%s", confObra.tipo);
+  pedAlvoT = t; pedAlvoE = e; pedAlvoCiclo = confObra.ciclo; pedAlvoTem = 1;
   if (p == RWC_RECOMECAR) pedDoInicio = 1;
   else if (p == RWC_RETOMAR) { pedReproduzir = 1; pedReproduzirExterno = 0; }
 }
@@ -3603,8 +3634,12 @@ static void obraAgora(const CatItem *base, CatItem *saida) {
     *saida = agora;
     if (!strcmp(agora.tipo, "movie") || maisEhSerie(agora.tipo)) return;   // tipo certo: e ela
   }
-  if (strcmp(base->tipo, "movie") && cat_copiar_por_id(base->imdb, "series", &agora) &&
-      !strcmp(agora.imdb, base->imdb) && maisEhSerie(agora.tipo) && maisMesmaObra(&agora, base->imdb, base->tipo))
+  // A serie pela IDENTIDADE CANONICA (cat_copiar_serie_canonica): a copia do
+  // Continuar assistindo com o episodio no id ("tt..:2:2", a com poster) nao
+  // tapa a serie de id exato noutro slot, e sem esta a copia com sufixo serve
+  // com o id do titulo. A mesma busca na disponibilidade e na acao.
+  if (strcmp(base->tipo, "movie") && cat_copiar_serie_canonica(base->imdb, &agora) &&
+      idbase_mesmo(agora.imdb, base->imdb) && maisEhSerie(agora.tipo) && maisMesmaObra(&agora, agora.imdb, base->tipo))
     *saida = agora;
 }
 static int maisCopiaAtual(CatItem *saida) {
@@ -3729,6 +3764,7 @@ static void executarMais(int dm, int doMais) {
     if (heroSpecAtivo() && heroSpecPontoSalvo()) {
       heroSpecEpisodio(&t, &e);
       heroSpecKicker(kick, sizeof kick);
+      confObraFixar(ci, t, e);
       rewatchui_confirmar_abrir(ci->imdb, kick, heroSpecRestanteMin(), t, e);
     } else pedDoInicio = 1;
   } else if (dm == DMAIS_LEMBRAR) {
@@ -3879,6 +3915,7 @@ static void heroSpecAgir(int acao, const HeroAlvo *alvoGesto) {
 static void heroSpecFecharOverlays(void) {
   okLimpar();
   pedAlvoTem = 0;
+  confObra.tem = 0;
   dethero_nota_fechar();
   rewatchui_confirmar_fechar();
   (void)rewatchui_confirmar_pedido();
