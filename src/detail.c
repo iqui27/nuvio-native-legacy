@@ -949,7 +949,7 @@ static void abrirAudiencia(void) {
   if (ci && ci->imdb[0] && t >= 0) {
     int numeros[EX_EP_MAX], notas[EX_EP_MAX];
     int i, n = extras_n_eps(t);
-    if (n <= 0) return;
+    if (n <= 0 && heroSpecAtivo()) return;
     if (n > EX_EP_MAX) n = EX_EP_MAX;
     for (i = 0; i < n; i++) {
       numeros[i] = extras_ep_numero(t, i);

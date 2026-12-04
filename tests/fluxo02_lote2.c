@@ -16,6 +16,7 @@
 #include "metaprov.h"
 #include "musica.h"
 #include "musicaui.h"
+#include "nv_tokens.h"
 #include "ponteiro.h"
 #include "serieaud.h"
 #include "seriefrases.h"
@@ -319,6 +320,13 @@ static void cheios(void) {
   ajustes(1);
   CONF(ajustes_detalhe_progresso_trilha(),"preferência de Trilha lida do perfil de teste");
   assentar(); gravar("progress-trilha","S2 E2");
+  mover(SDLK_RIGHT,1);
+  medir("S2 E3","a Trilha focaliza o vale");
+  gravarPng("prova","trilha-baixa-focada");
+  mover(SDLK_RIGHT,4);
+  medir("S2 E7","a Trilha focaliza o pico");
+  gravarPng("prova","trilha-pico-focado");
+  mover(SDLK_LEFT,5);
   tecla(SDLK_RETURN);
   int temp=0, ep=0;
   CONF(detail_pediu_reproduzir() && detail_ep_foco(&temp,&ep) && temp==2 && ep==2,
@@ -358,7 +366,8 @@ static void cheios(void) {
   mover(SDLK_LEFT,7); medir("S2 E2","esquerda retorna da estatística às notas de episódio");
   CONF(tocarAlvo(7,128,56),"o atalho de Números recebe toque na área dos Ratings");
   medir("Season by the numbers · S2 E1","o toque troca o conteúdo dentro de Ratings");
-  CONF(tocarAlvo(6,72,56),"o atalho de Ratings recebe toque na área de Números");
+  CONF(tocarAlvo(6,NV_SP_TV_SAFE+2*NV_SP_BLOCKS,56),
+       "o atalho de Ratings recebe toque abaixo da ilha do relógio");
   medir("S2 E7","tocar Ratings volta à nota sem abrir a reação");
   mover(SDLK_LEFT,5);
   mover(SDLK_DOWN,1); gravar("about-chips","Cast");

@@ -664,7 +664,7 @@ static void rolagemTrilha(float y, float a, const CatItem *ci) {
     for (int e=0; e<2; e++) {
       int i=extremos[e];
       const CatEp *ep=i>=inicio && i<fim ? rolagemEp(i) : NULL;
-      if (!ep) continue;
+      if (!ep || (i == c && secaoAlvo(SEC_PROGTEMP))) continue;
       float x=ROL_X+80+(i-inicio)*passo, z=altura[i-inicio];
       char nota[24];
       snprintf(s,sizeof s,"%s · E%d",i18n(e ? "Baixa" : "Pico"),ep->episodio);
@@ -769,7 +769,7 @@ static float rolagemAcessoNotas(const char *chave, float y, int c, float a) {
 static void rolagemNumeros(float y, int sel, int notas, float a) {
   float topo = y + NV_SP_TV_SAFE + NV_SP_BLOCKS;
   GfxRecorteAnt recorte = gfx_recorte_dentro(ROL_X,NV_SP_TV_SAFE,ROL_W,NV_TELA_H-2*NV_SP_TV_SAFE);
-  float retorno = notas > 0 ? rolagemAcessoNotas("Avaliações",topo,notas-1,a) : 0;
+  float retorno = notas > 0 ? rolagemAcessoNotas("Avaliações",topo + NV_SP_BLOCKS,notas-1,a) : 0;
   SaBloco b = dadosNumeros(sel);
   b.cabX = ROL_X + ROL_LOGO_W + NV_SP_BLOCKS;
   b.cabW = ROL_X + ROL_W - b.cabX - retorno - NV_SP_BLOCKS;
