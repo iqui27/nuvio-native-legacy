@@ -441,9 +441,11 @@ static void parse_preset_option(const char *o, const char *oEnd, AioPresetOption
   js_texto_raiz_em(o, oEnd, "name", opt->name, sizeof opt->name); safe(opt->name);
   js_texto_raiz_em(o, oEnd, "description", opt->description, sizeof opt->description); safe(opt->description);
   js_texto_raiz_em(o, oEnd, "type", opt->type, sizeof opt->type); safe(opt->type);
-  opt->secret = boolean(o, "secret", 0) == 1 || !strcasecmp(opt->type, "password");
+  opt->secret = boolean(o, "secret", 0) == 1 || private_field(opt->id) ||
+                !strcasecmp(opt->type, "password") || !strcasecmp(opt->type, "url") ||
+                !strcasecmp(opt->type, "apiKey");
   opt->required = boolean(o, "required", 0) == 1;
-  if (!opt->secret && !strstr(opt->id, "Key") && !strstr(opt->id, "Token") && !strstr(opt->id, "url")) {
+  if (!opt->secret && !strstr(opt->id, "Key")) {
     read_scalar_str(member(o, "default"), opt->defaultVal, sizeof opt->defaultVal);
   }
   const char *con = member(o, "constraints");
@@ -453,7 +455,7 @@ static void parse_preset_option(const char *o, const char *oEnd, AioPresetOption
   const char *ch = member(o, "options");
   if (ch && ch < oEnd && *ch == '[') {
     const char *cp = ch + 1;
-    while (opt->nChoices < 10) {
+    while (opt->nChoices < AIO_PRESET_CHOICES_MAX) {
       while (isspace((unsigned char)*cp) || *cp == ',') cp++;
       if (!*cp || *cp == ']') break;
       const char *ce = value_end(cp); if (!ce || ce <= cp) break;
@@ -514,7 +516,7 @@ int aio_status_catalog(const char *json, AioStatusCatalog *out) {
     const char *ss = member(pp, "supportedServices");
     if (ss && ss < pe && *ss == '[') {
       const char *sp = ss + 1;
-      while (mp->nServices < 8) {
+      while (mp->nServices < AIO_PRESET_SERVICES_MAX) {
         while (isspace((unsigned char)*sp) || *sp == ',') sp++;
         if (*sp != '"') break;
         const char *se = value_end(sp); if (!se || se <= sp) break;
@@ -526,7 +528,7 @@ int aio_status_catalog(const char *json, AioStatusCatalog *out) {
     const char *sr = member(pp, "supportedResources");
     if (sr && sr < pe && *sr == '[') {
       const char *rp = sr + 1;
-      while (mp->nResources < 6) {
+      while (mp->nResources < AIO_PRESET_RESOURCES_MAX) {
         while (isspace((unsigned char)*rp) || *rp == ',') rp++;
         if (*rp != '"') break;
         const char *re = value_end(rp); if (!re || re <= rp) break;
@@ -552,7 +554,7 @@ int aio_status_catalog(const char *json, AioStatusCatalog *out) {
   }
   const char *svcs = member(u, "services");
   const char *svp = svcs && svcs < uEnd && *svcs == '[' ? svcs + 1 : NULL;
-  while (svp && out->nServices < 24) {
+  while (svp && out->nServices < AIO_STATUS_SERVICES_MAX) {
     while (isspace((unsigned char)*svp) || *svp == ',') svp++;
     if (*svp != '{') break;
     const char *sve = js_fim(svp); if (!sve || sve <= svp) break;
@@ -563,7 +565,7 @@ int aio_status_catalog(const char *json, AioStatusCatalog *out) {
     const char *creds = member(svp, "credentials");
     if (creds && creds < sve && *creds == '[') {
       const char *cp = creds + 1;
-      while (sv->credCount < 4) {
+      while (sv->credCount < AIO_SERVICE_CREDENTIALS_MAX) {
         while (isspace((unsigned char)*cp) || *cp == ',') cp++;
         if (*cp != '{') break;
         const char *ce = js_fim(cp); if (!ce || ce <= cp) break;

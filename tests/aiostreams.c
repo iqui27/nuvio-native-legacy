@@ -6,7 +6,8 @@
 #include <stdio.h>
 #include <string.h>
 int main(void) {
-  AioSnapshot s = {0}; char out[4096], auth[4096];
+  static AioSnapshot s;
+  char out[4096], auth[4096];
   assert(aio_url("https://host.test/stremio/uuid/token/manifest.json?secret=yes", out, sizeof out));
   assert(!strcmp(out, "https://host.test"));
   assert(!aio_url("https://user:password@host.test/manifest.json", out, sizeof out));
@@ -151,6 +152,50 @@ int main(void) {
   assert(sc->presets[0].options[2].nChoices == 2 && !strcmp(sc->presets[0].options[2].choices[0], "quality"));
   assert(sc->maxAddons == 15 && sc->proxyForced == 1 && !strcmp(sc->forcedProxyId, "mediaflow"));
   free(sc);
+  // The status contract keeps large catalogs on the heap while honoring every
+  // parser ceiling used by production.
+  const size_t statusCap = 65536;
+  char *largeStatus = calloc(1, statusCap); assert(largeStatus);
+  size_t at = 0;
+  at += (size_t)snprintf(largeStatus + at, statusCap - at, "{\"data\":{\"presets\":[");
+  for (int i = 0; i < 140; i++) {
+    if (i) {
+      at += (size_t)snprintf(largeStatus + at, statusCap - at, ",{\"type\":\"preset-%d\"}", i);
+      continue;
+    }
+    at += (size_t)snprintf(largeStatus + at, statusCap - at,
+      "{\"type\":\"preset-0\",\"supportedServices\":[\"s0\",\"s1\",\"s2\",\"s3\",\"s4\",\"s5\",\"s6\",\"s7\",\"s8\",\"s9\",\"s10\",\"s11\",\"s12\",\"s13\",\"s14\",\"s15\",\"s16\",\"s17\",\"s18\",\"s19\",\"s20\",\"s21\",\"s22\",\"s23\"],"
+      "\"supportedResources\":[\"stream\",\"catalog\",\"meta\",\"subtitles\",\"addon_catalog\",\"r5\",\"r6\",\"r7\"],\"options\":[");
+    for (int j = 0; j < 28; j++) {
+      if (j) largeStatus[at++] = ',';
+      at += (size_t)snprintf(largeStatus + at, statusCap - at,
+        "{\"id\":\"o%d\",\"type\":\"select\",\"options\":[\"c0\",\"c1\",\"c2\",\"c3\",\"c4\",\"c5\",\"c6\",\"c7\",\"c8\",\"c9\",\"c10\",\"c11\",\"c12\",\"c13\",\"c14\",\"c15\",\"c16\",\"c17\",\"c18\",\"c19\",\"c20\",\"c21\",\"c22\",\"c23\",\"c24\",\"c25\",\"c26\",\"c27\",\"c28\",\"c29\",\"c30\",\"c31\",\"c32\"]}",
+        j);
+    }
+    at += (size_t)snprintf(largeStatus + at, statusCap - at, "]}");
+  }
+  at += (size_t)snprintf(largeStatus + at, statusCap - at, "],\"services\":[");
+  for (int i = 0; i < 52; i++) {
+    if (i) largeStatus[at++] = ',';
+    at += (size_t)snprintf(largeStatus + at, statusCap - at, "{\"id\":\"svc%d\",\"credentials\":[", i);
+    for (int j = 0; j < 10; j++) {
+      if (j) largeStatus[at++] = ',';
+      at += (size_t)snprintf(largeStatus + at, statusCap - at, "{\"id\":\"key%d\",\"name\":\"Key %d\",\"secret\":true}", j, j);
+    }
+    at += (size_t)snprintf(largeStatus + at, statusCap - at, "]}");
+  }
+  snprintf(largeStatus + at, statusCap - at, "]}}");
+  AioStatusCatalog *large = calloc(1, sizeof *large); assert(large);
+  assert(aio_status_catalog(largeStatus, large) && large->loaded);
+  assert(large->nPresets == 128 && large->presetsOmitted == 12 && !strcmp(large->presets[127].type, "preset-127"));
+  assert(large->presets[0].nServices == 24 && large->presets[0].nResources == 8);
+  assert(large->presets[0].nOptions == 24 && !strcmp(large->presets[0].options[23].id, "o23"));
+  assert(large->presets[0].options[0].nChoices == 32 && !strcmp(large->presets[0].options[0].choices[31], "c31"));
+  assert(large->nServices == 48 && large->services[0].credCount == 8);
+  assert(!strcmp(large->services[47].id, "svc47") && !strcmp(large->services[0].credKeys[7], "key7") &&
+         !strcmp(large->services[0].credLabels[7], "Key 7") && large->services[0].credSecret[7]);
+  free(large);
+  free(largeStatus);
   AioRemoteCatalogList *rc = calloc(1, sizeof *rc); assert(rc);
   assert(aio_parse_catalogs("{\"success\":true,\"data\":[{\"id\":\"top.movies\",\"type\":\"movie\",\"name\":\"Top Movies\",\"addonName\":\"Cinemeta\",\"enabled\":true,\"hideable\":true}]}", rc));
   assert(rc->ok && rc->count == 1 && !strcmp(rc->items[0].id, "top.movies") && !strcmp(rc->items[0].addonName, "Cinemeta"));

@@ -55,8 +55,13 @@ typedef struct {
   int configEmbedded;
 } AioSnapshot;
 
-#define AIO_MARKETPLACE_MAX 48
-#define AIO_PRESET_OPT_MAX 10
+#define AIO_MARKETPLACE_MAX 128
+#define AIO_PRESET_OPT_MAX 24
+#define AIO_PRESET_CHOICES_MAX 32
+#define AIO_PRESET_SERVICES_MAX 24
+#define AIO_PRESET_RESOURCES_MAX 8
+#define AIO_STATUS_SERVICES_MAX 48
+#define AIO_SERVICE_CREDENTIALS_MAX 8
 #define AIO_REMOTE_CAT_MAX 128
 #define AIO_HEALTH_MAX 48
 
@@ -65,14 +70,14 @@ typedef struct {
   int secret, required, hasMin, hasMax;
   double minVal, maxVal;
   int nChoices;
-  char choices[10][40];
+  char choices[AIO_PRESET_CHOICES_MAX][40];
 } AioPresetOption;
 
 typedef struct {
   char type[48], name[64], description[192], category[32];
-  char supportedServices[8][32];
+  char supportedServices[AIO_PRESET_SERVICES_MAX][32];
   int nServices;
-  char supportedResources[6][24];
+  char supportedResources[AIO_PRESET_RESOURCES_MAX][24];
   int nResources;
   AioPresetOption options[AIO_PRESET_OPT_MAX];
   int nOptions;
@@ -82,10 +87,11 @@ typedef struct {
 typedef struct {
   char id[32], name[48];
   int credCount;
-  char credKeys[4][32], credLabels[4][48];
-  int credSecret[4];
+  char credKeys[AIO_SERVICE_CREDENTIALS_MAX][32], credLabels[AIO_SERVICE_CREDENTIALS_MAX][48];
+  int credSecret[AIO_SERVICE_CREDENTIALS_MAX];
 } AioStatusService;
 
+// Allocate on the heap. Presets are accessed in place through pointers.
 typedef struct {
   int loaded;
   char version[40], channel[24];
@@ -94,7 +100,7 @@ typedef struct {
   int maxAddons, maxSizeBytes, maxFilters, maxCatalogs, maxMergedCatalogs;
   AioMarketplacePreset presets[AIO_MARKETPLACE_MAX];
   int nPresets, presetsOmitted;
-  AioStatusService services[24];
+  AioStatusService services[AIO_STATUS_SERVICES_MAX];
   int nServices;
 } AioStatusCatalog;
 

@@ -334,7 +334,7 @@ int main(void) {
   AioCommunityItem fakeIt = {.id = "c1", .name = "Safe", .hasConfig = 1};
   snprintf(fakeIt.configJson, sizeof fakeIt.configJson, "%s", "{\"preferredLanguages\":[\"Portuguese\"]}");
   assert(editSafeImportCommunityItem(&fakeIt) == 0);
-  startSubPhoneInput(27, "preferredStreamExpressions", "SEL", "cached", 128, NULL);
+  startSubPhoneInput(27, "preferredStreamExpressions", "SEL", "cached", 128, 0, NULL);
   assert(entrada == 0 && !mockPhoneOpened);
   assert(!ocupado && reqTotal == reqBefore && editPendingCount() == 0 && !editState.draftJson);
   assert(strstr(mensagem, ".wgt"));
@@ -396,7 +396,7 @@ int main(void) {
   capturedText[0] = 0; secoes(); assert(strstr(capturedText, "4K HDR"));
   aioui_evento(&esc); assert(subModo == SUB_NENHUM);
   mockPhoneAvailable = 1;
-  startSubPhoneInput(27, "requiredStreamExpressions", "Stream Expression", "cached", 384, NULL);
+  startSubPhoneInput(27, "requiredStreamExpressions", "Stream Expression", "cached", 384, 0, NULL);
   assert(entrada == 30 && mockPhoneOpened);
   subEditReset();
   assert(entrada == 0 && !mockPhoneOpened); // trocar de secao nao deixa um QR oculto comendo Voltar
