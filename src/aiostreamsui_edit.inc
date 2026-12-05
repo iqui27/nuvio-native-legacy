@@ -1013,12 +1013,29 @@ static int countContaExportRows(void) {
   return cnt;
 }
 
-static int isProxyForced(void) {
-  return editState.statusCat && editState.statusCat->loaded && editState.statusCat->proxyForced == 1;
+static unsigned int proxyFieldMask(const char *path) {
+  if (!path) return 0;
+  if (!strcmp(path, "proxy.enabled")) return AIO_PROXY_FIELD_ENABLED;
+  if (!strcmp(path, "proxy.id")) return AIO_PROXY_FIELD_ID;
+  if (!strcmp(path, "proxy.url")) return AIO_PROXY_FIELD_URL;
+  if (!strcmp(path, "proxy.publicUrl")) return AIO_PROXY_FIELD_PUBLIC_URL;
+  if (!strcmp(path, "proxy.credentials")) return AIO_PROXY_FIELD_CREDENTIALS;
+  if (!strcmp(path, "proxy.publicIp")) return AIO_PROXY_FIELD_PUBLIC_IP;
+  if (!strcmp(path, "proxy.proxiedServices")) return AIO_PROXY_FIELD_PROXIED_SERVICES;
+  if (!strcmp(path, "proxy.proxiedAddons")) return AIO_PROXY_FIELD_PROXIED_ADDONS;
+  return 0;
 }
 
-static int guardProxyWritable(void) {
-  if (isProxyForced()) {
+static int isProxyFieldForced(const char *path) {
+  const AioStatusCatalog *sc = editState.statusCat;
+  if (!sc || !sc->loaded) return 0;
+  unsigned int bit = proxyFieldMask(path);
+  if (sc->proxyForcedFields) return bit && (sc->proxyForcedFields & bit) != 0;
+  return sc->proxyForced == 1;
+}
+
+static int guardProxyWritable(const char *path) {
+  if (isProxyFieldForced(path)) {
     snprintf(mensagem, sizeof mensagem, "%s", i18n("Bloqueado pela instância (proxy.forced)."));
     return 0;
   }
@@ -1361,7 +1378,7 @@ static int subEvento(SDL_Keycode k) {
     }
     if (subModo == SUB_AV_SYNC_LIST) {
       const char *ap = syncListPath(subGrupo);
-      if (subGrupo >= 100 && !guardProxyWritable()) return 1;
+      if (subGrupo >= 100 && !guardProxyWritable(ap)) return 1;
       int cnt = editArrCount(ap);
       if (foco >= 0 && foco < cnt && foco + delta >= 0 && foco + delta < cnt && editArrMoveIdx(ap, foco, foco + delta)) foco += delta;
       return 1;
@@ -1584,7 +1601,9 @@ static void subAcaoFiltros(void) {
   } else if (subModo == SUB_FILTROS_PROXY) {
     static const char *const pIds[] = {"mediaflow", "stremthru", "builtin", "custom"};
     if (foco == 4) { subVoltar(); return; }
-    if (!guardProxyWritable()) return;
+    const char *path = foco == 0 ? "proxy.enabled" : foco == 1 ? "proxy.id" :
+                       foco == 2 ? "proxy.url" : foco == 3 ? "proxy.credentials" : NULL;
+    if (path && !guardProxyWritable(path)) return;
     if (foco == 0) editToggleBool("proxy.enabled");
     else if (foco == 1) editCycleStr("proxy.id", pIds, 4, "mediaflow");
     else if (foco == 2) startSubPhoneInput(21, "proxy.url", "Proxy URL", i18n("Credenciais ocultas"), 256, 1, NULL);
@@ -1721,9 +1740,9 @@ static void subAcaoAvancado(void) {
     int sk = syncListKind(subGrupo);
     int kk = sk == 1 ? 27 : sk == 2 ? 28 : sk == 3 ? 32 : sk == 4 ? 33 : 23;
     if (foco < cnt) {
-      if (!isPx || guardProxyWritable()) editArrRemoveIdx(ap, foco);
+      if (!isPx || guardProxyWritable(ap)) editArrRemoveIdx(ap, foco);
     } else if (foco == cnt) {
-      if (!isPx || guardProxyWritable())
+      if (!isPx || guardProxyWritable(ap))
         startSubTextKbd(kk, ap, syncListLabel(subGrupo), syncListHint(subGrupo), 384, 0, NULL);
     } else if (!isPx && foco == cnt + 1) {
       startSubPhoneInput(kk, ap, syncListLabel(subGrupo), syncListHint(subGrupo), 512, 0, NULL);
@@ -1759,9 +1778,18 @@ static void subAcaoAvancado(void) {
   } else if (subModo == SUB_AV_PROXY) {
     static const char *const pIds[] = {"mediaflow", "stremthru", "builtin", "custom"};
     if (foco == 8) { subVoltar(); return; }
-    if (foco == 6) { subGrupo = 100; openSub(SUB_AV_SYNC_LIST, 0, foco); return; }
-    if (foco == 7) { subGrupo = 101; openSub(SUB_AV_SYNC_LIST, 0, foco); return; }
-    if (!guardProxyWritable()) return;
+    if (foco == 6) {
+      if (!guardProxyWritable("proxy.proxiedServices")) return;
+      subGrupo = 100; openSub(SUB_AV_SYNC_LIST, 0, foco); return;
+    }
+    if (foco == 7) {
+      if (!guardProxyWritable("proxy.proxiedAddons")) return;
+      subGrupo = 101; openSub(SUB_AV_SYNC_LIST, 0, foco); return;
+    }
+    const char *path = foco == 0 ? "proxy.enabled" : foco == 1 ? "proxy.id" :
+                       foco == 2 ? "proxy.url" : foco == 3 ? "proxy.publicUrl" :
+                       foco == 4 ? "proxy.credentials" : foco == 5 ? "proxy.publicIp" : NULL;
+    if (path && !guardProxyWritable(path)) return;
     if (foco == 0) editToggleBool("proxy.enabled");
     else if (foco == 1) editCycleStr("proxy.id", pIds, 4, "mediaflow");
     else if (foco == 2) startSubPhoneInput(21, "proxy.url", "Proxy URL", i18n("Credenciais ocultas"), 256, 1, NULL);
@@ -1896,7 +1924,12 @@ static void subReceber(const char *texto) {
   int kind = entrada;
   if (kind == 30) kind = subInputKind;
   if (!texto || !*texto) { wipeBuf(subInputStrVal, sizeof subInputStrVal); return; }
-  if (!strncmp(subInputPath, "proxy.", 6) && !guardProxyWritable()) {
+  if (kind == 20 && isNntpServersPath(subInputPath)) {
+    snprintf(mensagem, sizeof mensagem, "%s", i18n("Configure servidores NNTP no editor web do AIOStreams."));
+    wipeBuf(subInputStrVal, sizeof subInputStrVal);
+    return;
+  }
+  if (!strncmp(subInputPath, "proxy.", 6) && !guardProxyWritable(subInputPath)) {
     wipeBuf(subInputStrVal, sizeof subInputStrVal);
     return;
   }
@@ -2271,14 +2304,18 @@ static void subSecoesFiltros(void) {
     secLista(secBotoes(ids, nomes, 1));
     secTopo(i18n("Adicionar critério"), kSortScopes[subScopeIdx], NULL, 0, i18n("Rascunho"));
   } else if (subModo == SUB_FILTROS_PROXY) {
-    int forced = isProxyForced();
+    int forced = isProxyFieldForced("proxy.enabled");
     int pEn = editReadBool("proxy.enabled", 0); char pId[48]; editReadStr("proxy.id", pId, sizeof pId, "mediaflow");
     SecLinha *e0 = secAdd(0, "Proxy", forced ? "aj_lock" : "aj_power", NULL, "proxy.enabled",
                           forced ? i18n("Bloqueado pela instância (proxy.forced)") : i18n("Rascunho"));
     e0->tipo = SV_SELO; e0->on = pEn; snprintf(e0->val, sizeof e0->val, "%s", i18n(pEn ? "Ativado" : "Desligado"));
-    secAdd(1, "Proxy", forced ? "aj_lock" : "aj_network", NULL, "proxy.id", pId)->tipo = SV_SETA;
-    secAdd(2, "Proxy", "aj_lock", NULL, "proxy.url", editHasNonEmptyPath("proxy.url") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
-    secAdd(3, "Proxy", "aj_lock", NULL, "proxy.credentials", editHasNonEmptyPath("proxy.credentials") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(1, "Proxy", isProxyFieldForced("proxy.id") ? "aj_lock" : "aj_network", NULL, "proxy.id", pId)->tipo = SV_SETA;
+    secAdd(2, "Proxy", "aj_lock", NULL, "proxy.url",
+           isProxyFieldForced("proxy.url") ? i18n("Bloqueado pela instância (proxy.forced)") :
+           editHasNonEmptyPath("proxy.url") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(3, "Proxy", "aj_lock", NULL, "proxy.credentials",
+           isProxyFieldForced("proxy.credentials") ? i18n("Bloqueado pela instância (proxy.forced)") :
+           editHasNonEmptyPath("proxy.credentials") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
     int ids[] = {4}; const char *nomes[] = {i18n("Voltar")};
     secLista(secBotoes(ids, nomes, 1));
     secTopo("Proxy", forced ? i18n("Obrigatório") : pId, forced ? aioWarn : pEn ? aioOk : NULL, 0,
@@ -2427,7 +2464,7 @@ static void subSecoesAvancado(void) {
     }
   } else if (subModo == SUB_AV_SYNC_LIST) {
     const char *ap = syncListPath(subGrupo);
-    int isPx = subGrupo >= 100, forced = isPx && isProxyForced();
+    int isPx = subGrupo >= 100, forced = isPx && isProxyFieldForced(ap);
     char items[64][96]; int cnt = readStrArrItems(ap, items, 64);
     for (int i = 0; i < cnt; i++) {
       secAdd(i, syncListLabel(subGrupo), forced ? "aj_lock" : "aj_trash-2", NULL, items[i],
@@ -2477,7 +2514,14 @@ static void subSecoesAvancado(void) {
       secTopo(gNome, NULL, NULL, 0, gs[subIdx].condition);
     } else secLista(1008);
   } else if (subModo == SUB_AV_PROXY) {
-    int forced = isProxyForced();
+    int forced = isProxyFieldForced("proxy.enabled");
+    int idForced = isProxyFieldForced("proxy.id");
+    int urlForced = isProxyFieldForced("proxy.url");
+    int publicUrlForced = isProxyFieldForced("proxy.publicUrl");
+    int credentialsForced = isProxyFieldForced("proxy.credentials");
+    int publicIpForced = isProxyFieldForced("proxy.publicIp");
+    int servicesForced = isProxyFieldForced("proxy.proxiedServices");
+    int addonsForced = isProxyFieldForced("proxy.proxiedAddons");
     int pEn = editReadBool("proxy.enabled", 0);
     char pId[48], pIp[64];
     editReadStr("proxy.id", pId, sizeof pId, "mediaflow");
@@ -2485,16 +2529,22 @@ static void subSecoesAvancado(void) {
     SecLinha *e0 = secAdd(0, "Proxy", forced ? "aj_lock" : "aj_power", NULL, "proxy.enabled",
                           forced ? i18n("Bloqueado pela instância (proxy.forced)") : i18n("Rascunho"));
     e0->tipo = SV_SELO; e0->on = pEn; snprintf(e0->val, sizeof e0->val, "%s", i18n(pEn ? "Ativado" : "Desligado"));
-    secAdd(1, "Proxy", forced ? "aj_lock" : "aj_network", NULL, "proxy.id", pId)->tipo = SV_SETA;
-    secAdd(2, "Proxy", "aj_lock", NULL, "proxy.url", editHasNonEmptyPath("proxy.url") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
-    secAdd(3, "Proxy", "aj_lock", NULL, "proxy.publicUrl", editHasNonEmptyPath("proxy.publicUrl") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
-    secAdd(4, "Proxy", "aj_lock", NULL, "proxy.credentials", editHasNonEmptyPath("proxy.credentials") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
-    secAdd(5, "Proxy", forced ? "aj_lock" : "aj_server", NULL, "proxy.publicIp", pIp[0] ? pIp : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(1, "Proxy", idForced ? "aj_lock" : "aj_network", NULL, "proxy.id", pId)->tipo = SV_SETA;
+    secAdd(2, "Proxy", "aj_lock", NULL, "proxy.url",
+           urlForced ? i18n("Bloqueado pela instância (proxy.forced)") :
+           editHasNonEmptyPath("proxy.url") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(3, "Proxy", "aj_lock", NULL, "proxy.publicUrl",
+           publicUrlForced ? i18n("Bloqueado pela instância (proxy.forced)") :
+           editHasNonEmptyPath("proxy.publicUrl") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(4, "Proxy", "aj_lock", NULL, "proxy.credentials",
+           credentialsForced ? i18n("Bloqueado pela instância (proxy.forced)") :
+           editHasNonEmptyPath("proxy.credentials") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(5, "Proxy", publicIpForced ? "aj_lock" : "aj_server", NULL, "proxy.publicIp", pIp[0] ? pIp : i18n("Não informado"))->tipo = SV_SETA;
     char sN[32], aN[32];
     snprintf(sN, sizeof sN, "%d %s", editArrCount("proxy.proxiedServices"), i18n("itens"));
     snprintf(aN, sizeof aN, "%d %s", editArrCount("proxy.proxiedAddons"), i18n("itens"));
-    secAdd(6, "Proxy", "aj_database", NULL, "proxy.proxiedServices", sN)->tipo = SV_SETA;
-    secAdd(7, "Proxy", "aj_puzzle", NULL, "proxy.proxiedAddons", aN)->tipo = SV_SETA;
+    secAdd(6, "Proxy", servicesForced ? "aj_lock" : "aj_database", NULL, "proxy.proxiedServices", sN)->tipo = SV_SETA;
+    secAdd(7, "Proxy", addonsForced ? "aj_lock" : "aj_puzzle", NULL, "proxy.proxiedAddons", aN)->tipo = SV_SETA;
     int ids[] = {8}; const char *nomes[] = {i18n("Voltar")};
     secLista(secBotoes(ids, nomes, 1));
     secTopo("Proxy", forced ? i18n("Obrigatório") : pId, forced ? aioWarn : pEn ? aioOk : NULL, 0,

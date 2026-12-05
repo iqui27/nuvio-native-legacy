@@ -81,11 +81,13 @@ static int count_object(const char *obj) {
   return count;
 }
 static void read_status_proxy(const char *settings, const char *data, int *enabled, int *forced,
-                              int *defaultEnabled, char *forcedId, size_t forcedIdCap,
+                              int *defaultEnabled, unsigned int *forcedFields,
+                              char *forcedId, size_t forcedIdCap,
                               char *defaultId, size_t defaultIdCap) {
   if (enabled) *enabled = -1;
   if (forced) *forced = -1;
   if (defaultEnabled) *defaultEnabled = -1;
+  if (forcedFields) *forcedFields = 0;
   if (forcedId && forcedIdCap) forcedId[0] = 0;
   if (defaultId && defaultIdCap) defaultId[0] = 0;
   const char *forcedProxy = member(member(settings, "forced"), "proxy");
@@ -93,9 +95,19 @@ static void read_status_proxy(const char *settings, const char *data, int *enabl
   if (forcedProxy || defaultProxy) {
     int forcedState = boolean(forcedProxy, "enabled", -1);
     int defaultState = boolean(defaultProxy, "enabled", -1);
-    if (enabled) *enabled = forcedState == 1 ? 1 : defaultState >= 0 ? defaultState : forcedState;
+    if (enabled) *enabled = forcedState >= 0 ? forcedState : defaultState;
     if (forced) *forced = forcedState;
     if (defaultEnabled) *defaultEnabled = defaultState;
+    if (forcedFields && forcedProxy) {
+      if (member(forcedProxy, "enabled")) *forcedFields |= AIO_PROXY_FIELD_ENABLED;
+      if (member(forcedProxy, "id")) *forcedFields |= AIO_PROXY_FIELD_ID;
+      if (member(forcedProxy, "url")) *forcedFields |= AIO_PROXY_FIELD_URL;
+      if (member(forcedProxy, "publicUrl")) *forcedFields |= AIO_PROXY_FIELD_PUBLIC_URL;
+      if (member(forcedProxy, "credentials")) *forcedFields |= AIO_PROXY_FIELD_CREDENTIALS;
+      if (member(forcedProxy, "publicIp")) *forcedFields |= AIO_PROXY_FIELD_PUBLIC_IP;
+      if (member(forcedProxy, "proxiedServices")) *forcedFields |= AIO_PROXY_FIELD_PROXIED_SERVICES;
+      if (member(forcedProxy, "proxiedAddons")) *forcedFields |= AIO_PROXY_FIELD_PROXIED_ADDONS;
+    }
     if (forcedProxy && forcedId && forcedIdCap) {
       js_texto_raiz_em(forcedProxy, js_fim(forcedProxy), "id", forcedId, forcedIdCap); safe_id(forcedId);
     }
@@ -107,7 +119,9 @@ static void read_status_proxy(const char *settings, const char *data, int *enabl
   const char *proxy = member(settings, "proxy");
   if (!proxy) proxy = member(data, "proxy");
   if (enabled) *enabled = boolean(proxy, "enabled", -1);
-  if (forced) *forced = boolean(proxy, "forced", -1);
+  int legacyForced = boolean(proxy, "forced", -1);
+  if (forced) *forced = legacyForced;
+  if (forcedFields && legacyForced == 1) *forcedFields = AIO_PROXY_FIELDS_ALL;
   if (proxy && forcedId && forcedIdCap) {
     js_texto_raiz_em(proxy, js_fim(proxy), "id", forcedId, forcedIdCap); safe_id(forcedId);
   }
@@ -580,6 +594,7 @@ int aio_status_catalog(const char *json, AioStatusCatalog *out) {
   out->searchApiDisabled = boolean(settings, "searchApiDisabled", -1);
   out->allowP2P = boolean(settings, "allowP2P", -1);
   read_status_proxy(settings, u, &out->proxyEnabled, &out->proxyForced, &out->defaultProxyEnabled,
+                    &out->proxyForcedFields,
                     out->forcedProxyId, sizeof out->forcedProxyId, out->defaultProxyId, sizeof out->defaultProxyId);
   const char *lim = member(settings, "limits"); if (!lim) lim = member(u, "limits");
   if (!lim) lim = settings;

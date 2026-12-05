@@ -86,6 +86,18 @@ typedef struct {
   int builtin, disabled;
 } AioMarketplacePreset;
 
+enum {
+  AIO_PROXY_FIELD_ENABLED = 1u << 0,
+  AIO_PROXY_FIELD_ID = 1u << 1,
+  AIO_PROXY_FIELD_URL = 1u << 2,
+  AIO_PROXY_FIELD_PUBLIC_URL = 1u << 3,
+  AIO_PROXY_FIELD_CREDENTIALS = 1u << 4,
+  AIO_PROXY_FIELD_PUBLIC_IP = 1u << 5,
+  AIO_PROXY_FIELD_PROXIED_SERVICES = 1u << 6,
+  AIO_PROXY_FIELD_PROXIED_ADDONS = 1u << 7
+};
+#define AIO_PROXY_FIELDS_ALL ((1u << 8) - 1u)
+
 typedef struct {
   char id[32], name[48];
   int credCount;
@@ -98,6 +110,7 @@ typedef struct {
   int loaded;
   char version[40], channel[24];
   int searchApiDisabled, allowP2P, proxyEnabled, proxyForced, defaultProxyEnabled;
+  unsigned int proxyForcedFields;
   char forcedProxyId[48], defaultProxyId[48], limitsText[192];
   int maxAddons, maxSizeBytes, maxFilters, maxCatalogs, maxMergedCatalogs, maxMergedCatalogSources;
   AioMarketplacePreset presets[AIO_MARKETPLACE_MAX];
