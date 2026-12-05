@@ -81,7 +81,7 @@ typedef struct {
   int nResources;
   AioPresetOption options[AIO_PRESET_OPT_MAX];
   int nOptions;
-  int builtin;
+  int builtin, disabled;
 } AioMarketplacePreset;
 
 typedef struct {
@@ -95,9 +95,9 @@ typedef struct {
 typedef struct {
   int loaded;
   char version[40], channel[24];
-  int searchApiDisabled, allowP2P, proxyEnabled, proxyForced;
-  char forcedProxyId[48], limitsText[192];
-  int maxAddons, maxSizeBytes, maxFilters, maxCatalogs, maxMergedCatalogs;
+  int searchApiDisabled, allowP2P, proxyEnabled, proxyForced, defaultProxyEnabled;
+  char forcedProxyId[48], defaultProxyId[48], limitsText[192];
+  int maxAddons, maxSizeBytes, maxFilters, maxCatalogs, maxMergedCatalogs, maxMergedCatalogSources;
   AioMarketplacePreset presets[AIO_MARKETPLACE_MAX];
   int nPresets, presetsOmitted;
   AioStatusService services[AIO_STATUS_SERVICES_MAX];

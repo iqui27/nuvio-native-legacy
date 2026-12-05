@@ -484,7 +484,7 @@ static int readServiceList(EditServiceInfo *out, int max) {
           static const char *const webdav[] = {"url", "publicUrl", "apiKey", "username", "password", "aiostreamsAuth"};
           if (!strcasecmp(s->id, "nzbdav") || !strcasecmp(s->id, "altmount")) {
             for (size_t k = 0; k < sizeof webdav / sizeof *webdav; k++) addServiceCredential(s, creds, webdav[k]);
-          } else if (!strcasecmp(s->id, "nntp")) {
+          } else if (!strcasecmp(s->id, "stremio_nntp") || !strcasecmp(s->id, "nntp")) {
             addServiceCredential(s, creds, "servers");
           } else if (!strcasecmp(s->id, "stremthru_newz")) {
             addServiceCredential(s, creds, "url");
@@ -701,7 +701,7 @@ static void cyclePresetMediaTypes(int idx, const char *cur) {
 
 static const char *const kFallbackSvcIds[] = {
   "realdebrid", "alldebrid", "torbox", "premiumize", "debridlink", "easynews", "pikpak", "offcloud",
-  "easydebrid", "putio", "seedr", "debrider", "nzbdav", "altmount", "stremthru_newz", "nntp"
+  "easydebrid", "putio", "seedr", "debrider", "nzbdav", "altmount", "stremthru_newz", "stremio_nntp"
 };
 
 static int serviceAddCount(void) {
@@ -1455,6 +1455,7 @@ static void subAcaoFontes(void) {
     }
     else if (foco < n) {
       const AioMarketplacePreset *mp = &editState.statusCat->presets[foco];
+      if (mp->disabled) { snprintf(mensagem, sizeof mensagem, "%s", i18n("Add-on desativado pela instância")); return; }
       if (!strcasecmp(mp->type, "custom")) { startCustomAddonInput(); return; }
       char elem[1024];
       if (buildPresetAddJson(mp, mp->type, mp->name, NULL, elem, sizeof elem)) {
@@ -1910,6 +1911,28 @@ static void subReceber(const char *texto) {
   wipeBuf(subInputStrVal, sizeof subInputStrVal);
 }
 
+static void aioStatusAppendLimit(char *dst, size_t cap, const char *label, int value) {
+  if (!dst || !cap || value < 0) return;
+  size_t used = strlen(dst);
+  if (used >= cap) return;
+  snprintf(dst + used, cap - used, "%s%s:%d", used ? " · " : "", label, value);
+}
+
+static void aioStatusLimitsText(const AioStatusCatalog *sc, char *dst, size_t cap) {
+  if (!dst || !cap) return;
+  dst[0] = 0;
+  if (!sc) return;
+  if (sc->maxMergedCatalogSources < 0 && sc->maxAddons >= 0 && sc->maxCatalogs >= 0 && sc->maxFilters >= 0) {
+    snprintf(dst, cap, i18n("add-ons:%d · catálogos:%d · filtros:%d"),
+             sc->maxAddons, sc->maxCatalogs, sc->maxFilters);
+    return;
+  }
+  aioStatusAppendLimit(dst, cap, i18n("Add-ons"), sc->maxAddons);
+  aioStatusAppendLimit(dst, cap, i18n("Fontes mescladas"), sc->maxMergedCatalogSources);
+  aioStatusAppendLimit(dst, cap, i18n("Catálogos"), sc->maxCatalogs);
+  aioStatusAppendLimit(dst, cap, i18n("Filtros"), sc->maxFilters);
+}
+
 static void subSecoesConta(void) {
   char tmp[256];
   if (subModo == SUB_CONTA_STATUS) {
@@ -1919,27 +1942,25 @@ static void subSecoesConta(void) {
       rows = 7;
       secAdd(0, i18n("Instância"), "aj_server", NULL, i18n("Versão"), sc->version[0] ? sc->version : "—");
       secAdd(1, i18n("Instância"), "aj_info", NULL, i18n("Canal"), sc->channel[0] ? sc->channel : "—");
-      secAdd(2, i18n("Capacidades"), "aj_search", NULL, "/api/v1/search", i18n(sc->searchApiDisabled ? "Desativado pela instância" : "Disponível"));
-      secAdd(3, i18n("Capacidades"), "aj_layers", NULL, "P2P", i18n(sc->allowP2P ? "Permitido" : "Desativado"));
-      snprintf(tmp, sizeof tmp, "%s%s%s", sc->proxyForced ? i18n("Obrigatório") : i18n(sc->proxyEnabled ? "Ativado" : "Desativado"),
+      secAdd(2, i18n("Capacidades"), "aj_search", NULL, "/api/v1/search", i18n(sc->searchApiDisabled == 1 ? "Desativado pela instância" : sc->searchApiDisabled == 0 ? "Disponível" : "Não informado"));
+      secAdd(3, i18n("Capacidades"), "aj_layers", NULL, "P2P", i18n(sc->allowP2P < 0 ? "Não informado" : sc->allowP2P ? "Permitido" : "Desativado"));
+      const char *proxyState = sc->proxyForced == 1 ? i18n("Obrigatório") : sc->proxyEnabled == 1 ? i18n("Ativado") : sc->proxyEnabled == 0 ? i18n("Desativado") : i18n("Não informado");
+      snprintf(tmp, sizeof tmp, "%s%s%s", proxyState,
                sc->forcedProxyId[0] ? " · " : "", sc->forcedProxyId);
       secAdd(4, i18n("Capacidades"), "aj_network", NULL, "Proxy", tmp);
       snprintf(tmp, sizeof tmp, "%d %s · %d %s", sc->nPresets, i18n("Add-ons"), sc->nServices, i18n("Serviços"));
       secAdd(5, i18n("Capacidades"), "aj_puzzle", NULL, "Marketplace", tmp);
       { char limTxt[192] = "";
-        if (sc->maxAddons >= 0 || sc->maxCatalogs >= 0 || sc->maxFilters >= 0)
-          snprintf(limTxt, sizeof limTxt, i18n("add-ons:%d · catálogos:%d · filtros:%d"),
-                   sc->maxAddons >= 0 ? sc->maxAddons : 0, sc->maxCatalogs >= 0 ? sc->maxCatalogs : 0, sc->maxFilters >= 0 ? sc->maxFilters : 0);
+        aioStatusLimitsText(sc, limTxt, sizeof limTxt);
         secAdd(6, i18n("Limites"), "aj_sliders-horizontal", NULL, i18n("Cotas e limites"), limTxt[0] ? limTxt : i18n("Não informado")); }
     } else secAdd(0, i18n("Instância"), "aj_info", NULL, i18n("Não informado"), i18n("Atualize para carregar /api/v1/status."));
     int ids[] = {rows, rows + 1}; const char *nomes[] = {i18n("Atualizar"), i18n("Voltar")};
     secLista(secBotoes(ids, nomes, 2));
     secTopo(i18n("Status e capacidades"), sc && sc->loaded ? sc->version : NULL, NULL, 0, host);
     secFato(i18n("Sessão"), authMode == AIO_AUTH_SESSION ? i18n("Cookie em RAM") : authMode == AIO_AUTH_BASIC ? i18n("Basic em RAM") : i18n("Somente leitura"), NULL);
-    if (sc && sc->loaded && (sc->maxAddons >= 0 || sc->maxCatalogs >= 0 || sc->maxFilters >= 0)) {
+    if (sc && sc->loaded && (sc->maxAddons >= 0 || sc->maxMergedCatalogSources >= 0 || sc->maxCatalogs >= 0 || sc->maxFilters >= 0)) {
       char limTxt[192];
-      snprintf(limTxt, sizeof limTxt, i18n("add-ons:%d · catálogos:%d · filtros:%d"),
-               sc->maxAddons >= 0 ? sc->maxAddons : 0, sc->maxCatalogs >= 0 ? sc->maxCatalogs : 0, sc->maxFilters >= 0 ? sc->maxFilters : 0);
+      aioStatusLimitsText(sc, limTxt, sizeof limTxt);
       secFato(i18n("Limites"), limTxt, NULL);
     }
     return;

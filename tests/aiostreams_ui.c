@@ -306,9 +306,30 @@ static void submitPhoneText(int kind, const char *text) {
 }
 
 static void testHubStatusAndPhoneEditors(void) {
+  {
+    AioStatusCatalog *legacyLimits = calloc(1, sizeof *legacyLimits);
+    AioStatusCatalog *settingsLimits = calloc(1, sizeof *settingsLimits);
+    char limitText[192] = "";
+    assert(legacyLimits && settingsLimits);
+    legacyLimits->maxAddons = 25;
+    legacyLimits->maxCatalogs = 40;
+    legacyLimits->maxFilters = 120;
+    legacyLimits->maxMergedCatalogSources = -1;
+    aioStatusLimitsText(legacyLimits, limitText, sizeof limitText);
+    assert(strstr(limitText, "add-ons:25"));
+
+    settingsLimits->maxAddons = 25;
+    settingsLimits->maxMergedCatalogSources = 7;
+    settingsLimits->maxCatalogs = settingsLimits->maxFilters = -1;
+    limitText[0] = 0;
+    aioStatusLimitsText(settingsLimits, limitText, sizeof limitText);
+    assert(strstr(limitText, "Add-ons:25") && strstr(limitText, "Fontes mescladas:7"));
+    free(legacyLimits);
+    free(settingsLimits);
+  }
   static const char *const ids[] = {
     "realdebrid", "alldebrid", "torbox", "premiumize", "debridlink", "easynews", "pikpak", "offcloud",
-    "easydebrid", "putio", "seedr", "debrider", "nzbdav", "altmount", "stremthru_newz", "nntp"
+    "easydebrid", "putio", "seedr", "debrider", "nzbdav", "altmount", "stremthru_newz", "stremio_nntp"
   };
   static const char *const firstCred[] = {
     "apiKey", "apiKey", "apiKey", "apiKey", "apiKey", "username", "email", "apiKey",

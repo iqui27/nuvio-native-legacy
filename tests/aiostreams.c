@@ -152,6 +152,72 @@ int main(void) {
   assert(sc->presets[0].options[2].nChoices == 2 && !strcmp(sc->presets[0].options[2].choices[0], "quality"));
   assert(sc->maxAddons == 15 && sc->proxyForced == 1 && !strcmp(sc->forcedProxyId, "mediaflow"));
   free(sc);
+  const char *nntpStatus =
+    "{\"success\":true,\"data\":{\"services\":{\"stremio_nntp\":{\"id\":\"stremio_nntp\",\"name\":\"Stremio NNTP\","
+    "\"credentials\":[{\"id\":\"note\",\"name\":\"\",\"type\":\"alert\"},"
+    "{\"id\":\"servers\",\"name\":\"NNTP Servers\",\"type\":\"custom-nntp-servers\",\"required\":true}]}}}}";
+  AioStatusCatalog *nntpCatalog = calloc(1, sizeof *nntpCatalog); assert(nntpCatalog);
+  assert(aio_status_catalog(nntpStatus, nntpCatalog) && nntpCatalog->loaded);
+  assert(nntpCatalog->nServices == 1 && !strcmp(nntpCatalog->services[0].id, "stremio_nntp"));
+  assert(nntpCatalog->services[0].credCount == 2 && !strcmp(nntpCatalog->services[0].credKeys[1], "servers"));
+  free(nntpCatalog);
+  const char *keyOnlyStatus = "{\"success\":true,\"data\":{\"services\":{\"stremio_nntp\":{}}}}";
+  AioStatusCatalog *keyOnlyCatalog = calloc(1, sizeof *keyOnlyCatalog); assert(keyOnlyCatalog);
+  assert(aio_status_catalog(keyOnlyStatus, keyOnlyCatalog) && keyOnlyCatalog->nServices == 1);
+  assert(!strcmp(keyOnlyCatalog->services[0].id, "stremio_nntp"));
+  free(keyOnlyCatalog);
+  const char *truncatedIdsStatus =
+    "{\"success\":true,\"data\":{\"services\":{"
+    "\"stremio_nntp_catalog_key_that_is_too_long\":{},"
+    "\"torbox\":{\"id\":\"torbox_identifier_that_is_too_long_for_service_id\"}}}}";
+  AioStatusCatalog *truncatedIdsCatalog = calloc(1, sizeof *truncatedIdsCatalog); assert(truncatedIdsCatalog);
+  assert(aio_status_catalog(truncatedIdsStatus, truncatedIdsCatalog) && truncatedIdsCatalog->nServices == 0);
+  free(truncatedIdsCatalog);
+  // v2.38.1 puts the catalog under data.settings; the root services list is an inert account-data decoy.
+  const char *statusV2381 =
+    "{\"success\":true,\"data\":{\"version\":\"2.38.1\",\"tag\":\"v2.38.1\",\"channel\":\"stable\","
+    "\"commit\":\"synthetic\",\"buildTime\":\"2026-12-05T00:00:00Z\",\"commitTime\":\"2026-12-04T00:00:00Z\",\"users\":null,"
+    "\"services\":[{\"id\":\"account-only\",\"enabled\":true,\"credentials\":{\"apiKey\":\"INERT_ACCOUNT_CREDENTIAL\"}}],"
+    "\"settings\":{\"addonName\":\"Synthetic\",\"alternateDesign\":false,\"protected\":false,"
+    "\"community\":{\"formatters\":\"off\",\"templates\":\"off\",\"minAccountAge\":0},"
+    "\"oidc\":{\"enabled\":false,\"buttonLabel\":\"Synthetic\",\"autoRedirect\":false,\"localLoginEnabled\":true},"
+    "\"regexAccess\":{\"level\":\"none\",\"patterns\":[],\"urls\":[]},\"selSyncAccess\":{\"level\":\"all\",\"trustedUrls\":[]},"
+    "\"variants\":{\"access\":\"none\",\"max\":0,\"maxWork\":0},"
+    "\"healthChecks\":{\"access\":\"none\",\"max\":0,\"minTtl\":0,\"maxTimeout\":0,\"maxBytes\":0},"
+    "\"loggingSensitiveInfo\":false,\"searchApiDisabled\":false,\"nabApiDisabled\":false,\"seanimeExtensionVersion\":null,"
+    "\"metadata\":{\"tmdb\":{\"accessToken\":false,\"apiKey\":false},\"tvdb\":{\"apiKey\":false}},"
+    "\"remuxdb\":{\"enabled\":false},\"analyticsEnabled\":false,\"userAnalyticsEnabled\":false,\"configSessionsEnabled\":false,"
+    "\"forced\":{\"proxy\":{\"enabled\":true,\"id\":\"inert-forced\",\"url\":\"INERT_ENCRYPTED_URL\",\"publicUrl\":null,\"publicIp\":null,"
+    "\"credentials\":\"INERT_ENCRYPTED_CREDENTIALS\",\"disableProxiedAddons\":false,\"proxiedServices\":[\"stremio_nntp\"]}},"
+    "\"defaults\":{\"proxy\":{\"enabled\":false,\"id\":\"inert-default\",\"url\":null,\"publicUrl\":null,\"publicIp\":null,\"credentials\":null,\"proxiedServices\":null},\"timeout\":null},"
+    "\"presets\":[{\"ID\":\"preset-inert\",\"NAME\":\"Synthetic preset\",\"DESCRIPTION\":\"Inert preset metadata\","
+    "\"DISABLED\":{\"reason\":\"Inert fixture\",\"disabled\":true,\"removed\":false},"
+    "\"SUPPORTED_RESOURCES\":[\"stream\"],\"SUPPORTED_STREAM_TYPES\":[],\"SUPPORTED_SERVICES\":[\"stremio_nntp\"],"
+    "\"OPTIONS\":[{\"id\":\"example\",\"name\":\"Example\",\"description\":\"Inert option\",\"type\":\"string\",\"default\":\"inert-default\"}],"
+    "\"BUILTIN\":true,\"CATEGORY\":\"streams\"}],"
+    "\"services\":{\"stremio_nntp\":{\"id\":\"stremio_nntp\",\"name\":\"Stremio NNTP\",\"shortName\":\"SN\",\"knownNames\":[],\"signUpText\":\"\","
+    "\"credentials\":[{\"id\":\"note\",\"name\":\"Note\",\"description\":\"Inert note\",\"type\":\"alert\"},"
+    "{\"id\":\"servers\",\"name\":\"NNTP Servers\",\"description\":\"Inert server schema\",\"type\":\"custom-nntp-servers\",\"required\":true}]}},"
+    "\"limits\":{\"maxMergedCatalogSources\":7,\"maxStreamExpressions\":8,\"maxStreamExpressionsTotalCharacters\":1024,"
+    "\"maxAddons\":12,\"maxFailoverAttempts\":2,\"maxParallelAttempts\":3,\"maxBackgroundPings\":4,\"maxLinkedAccounts\":5}}}}";
+  memset(&s, 0, sizeof s);
+  aio_status(&s, statusV2381);
+  assert(s.statusPresetCount == 1 && s.statusServiceCount == 1 && s.proxyEnabled == 1 && s.proxyForced == 1);
+  AioStatusCatalog *baseline = calloc(1, sizeof *baseline); assert(baseline);
+  assert(aio_status_catalog(statusV2381, baseline) && baseline->loaded);
+  assert(!strcmp(baseline->version, "2.38.1") && !strcmp(baseline->channel, "stable"));
+  assert(baseline->nPresets == 1 && baseline->nServices == 1 && !strcmp(baseline->services[0].id, "stremio_nntp"));
+  assert(!strcmp(baseline->presets[0].type, "preset-inert") && !strcmp(baseline->presets[0].name, "Synthetic preset"));
+  assert(!strcmp(baseline->presets[0].category, "streams") && baseline->presets[0].builtin && baseline->presets[0].disabled);
+  assert(baseline->presets[0].nServices == 1 && !strcmp(baseline->presets[0].supportedServices[0], "stremio_nntp"));
+  assert(baseline->presets[0].nResources == 1 && !strcmp(baseline->presets[0].supportedResources[0], "stream"));
+  assert(baseline->presets[0].nOptions == 1 && !strcmp(baseline->presets[0].options[0].id, "example"));
+  assert(!strcmp(baseline->presets[0].options[0].defaultVal, "inert-default"));
+  assert(baseline->maxAddons == 12 && baseline->maxMergedCatalogSources == 7);
+  assert(baseline->proxyForced == 1 && baseline->proxyEnabled == 1 && baseline->defaultProxyEnabled == 0);
+  assert(!strcmp(baseline->forcedProxyId, "inert-forced") && !strcmp(baseline->defaultProxyId, "inert-default"));
+  assert(!strcmp(baseline->services[0].credKeys[1], "servers"));
+  free(baseline);
   // The status contract keeps large catalogs on the heap while honoring every
   // parser ceiling used by production.
   const size_t statusCap = 65536;
