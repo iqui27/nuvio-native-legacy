@@ -343,7 +343,19 @@ static void startSubPhoneInput(int kind, const char *path, const char *titulo, c
   startSubTextKbd(kind, path, titulo, dica, maxLen, secret, inicial);
 }
 
+static int customPresetDisabled(void) {
+  const AioStatusCatalog *sc = editState.statusCat;
+  if (!sc || !sc->loaded) return 0;
+  for (int i = 0; i < sc->nPresets; i++)
+    if (!strcasecmp(sc->presets[i].type, "custom")) return sc->presets[i].disabled;
+  return 0;
+}
+
 static void startCustomAddonInput(void) {
+  if (customPresetDisabled()) {
+    snprintf(mensagem, sizeof mensagem, "%s", i18n("Desativado pela instância"));
+    return;
+  }
   startSubPhoneInput(25, "presets", i18n("Add-on personalizado (URL)"),
                     i18n("Cole pelo celular. O link pessoal permanece oculto."), 512, 1, NULL);
 }
@@ -601,6 +613,8 @@ static int readPresetList(EditPresetInfo *out, int max) {
 
 static int buildPresetAddJson(const AioMarketplacePreset *mp, const char *type, const char *name,
                               const char *customUrl, char *out, size_t n) {
+  if (out && n) out[0] = 0;
+  if (!type || !*type || !out || !n || (mp && mp->disabled)) return 0;
   Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w);
   jsw_cs(&w, "type", type);
   char iid[40];
@@ -1947,6 +1961,11 @@ static void subReceber(const char *texto) {
       else editSetIntPath(subInputPath, (int64_t)v);
     } else snprintf(mensagem, sizeof mensagem, "%s", i18n("Valor numérico inválido."));
   } else if (kind == 25) {
+    if (customPresetDisabled()) {
+      snprintf(mensagem, sizeof mensagem, "%s", i18n("Desativado pela instância"));
+      wipeBuf(subInputStrVal, sizeof subInputStrVal);
+      return;
+    }
     char elem[2 * 2048 + 512];
     int mpi = findStatusPreset("custom");
     const AioMarketplacePreset *mp = mpi >= 0 ? &editState.statusCat->presets[mpi] : NULL;
