@@ -845,6 +845,7 @@ void gfx_cartao_foco_vidro(GfxRect r, float raio, float foco, float alfa,
 // Returns the previous source; restore it after drawing the owning screen.
 GLuint gfx_vidro_fonte_fixa(GLuint tex);
 void gfx_vidro_folha(GfxRect r, float raio, float a);
+void gfx_vidro_folha_com_sombra(GfxRect r, float raioPx, float a);
 // Borda de vidro (Liquid Glass): fio claro de 1 px e a luz que escorre do alto,
 // por cima do miolo. Nada em efeitos minimos (TVs fracas: so translucido liso).
 void gfx_vidro_borda(GfxRect r, float raio, float a);

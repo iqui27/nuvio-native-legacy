@@ -8,6 +8,7 @@
 //   bash tests/vidro_orcamento.sh
 #include "gfx.h"
 #include "ajustes.h"
+#include "corviva.h"
 #include "ctxmenu.h"
 #include "dados.h"
 #include "ilha.h"
@@ -49,27 +50,46 @@ static void quadro(float rola, Uint32 agora) {
   gfx_vidro_painel((GfxRect){ 1240, 300, 560, 600 }, 36.0f / 600.0f, 0.80f, 1.0f);
 }
 
-static void quadroCtx(float deslocamento, float fade) {
+static void quadroCtx(float deslocamento, float altura, GLuint arte, float fade, float veu) {
   gfx_novo_quadro();
   perftv_blur = perftv_glass = 0;
   glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, .25f, .36f, .55f, 1.0f);
   // Foreground closes the clean backdrop; the context veil needs the live one.
+  gfx_rect((GfxRect){ 200, 395, 1000, 640 }, arte, GFX_TEXTURA,
+           0, 0, 0, 0, 1, 1, 1, 1);
   gfx_cor((GfxRect){ 220, 470, 950, 240 }, 0, .8f, .22f, .12f, fade);
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, .5f);
-  ctx_menu_ilha((GfxRect){ 250.25f + deslocamento, 405.25f, 470, 410 }, 30, 1);
+  gfx_rect((GfxRect){ 280, 410, 260, 120 }, 0, GFX_COR_GRAD,
+           0, 0, 0, 0, .3f, .5f, .7f, 1.0f);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, veu);
+  ctx_menu_ilha((GfxRect){ 250.25f + deslocamento, 405.25f, 470, altura }, 30, 1);
   ctx_menu_ilha((GfxRect){ 748.25f, 405.25f, 420, 380 }, 30, 1);
+}
+
+static int ctxUmaCaptura(void) {
+  return gfx_vidro_capturas == 1 && perftv_blur == PASSADAS_POR_CAPTURA &&
+         perftv_glass == 2 && gfx_vidro_com_fonte == 2;
 }
 
 static void orcamentoCtx(void) {
   static unsigned char cache[960 * 480 * 4], fresco[sizeof cache];
+  static const unsigned char cores[2][4] = {{64, 92, 140, 255}, {140, 64, 92, 255}};
+  GLuint arte[2];
   unsigned char inicio[4], fim[4];
   int passes = 0, glasses = 0, sources = 0;
+  float altura = 410.0f;
+  glGenTextures(2, arte);
+  for (int i = 0; i < 2; i++) {
+    glBindTexture(GL_TEXTURE_2D, arte[i]);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, cores[i]);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  }
+  gfx_tex_esquecer(0);
   perftv_enabled = 1;
-  for (int i = 0; i < 3; i++) quadroCtx(0, 1.0f);
+  for (int i = 0; i < 3; i++) quadroCtx(0, altura, arte[0], 1.0f, .5f);
   for (int i = 1; i <= 8; i++) {
     // Motion below the precision of the draw hash still grows the raw read box.
-    quadroCtx(i / 8192.0f, 1.0f);
+    quadroCtx(i / 8192.0f, altura, arte[0], 1.0f, .5f);
     passes += perftv_blur;
     glasses += perftv_glass;
     sources += gfx_vidro_com_fonte;
@@ -79,27 +99,54 @@ static void orcamentoCtx(void) {
   confere(!passes && glasses == 16 && sources == 16,
           "settled context menu reuses both blurred sources with subpixel drift");
   glReadPixels(230, 250, 960, 480, GL_RGBA, GL_UNSIGNED_BYTE, cache);
-  gfx_vidro_sujar(); quadroCtx(8 / 8192.0f, 1.0f);
+  gfx_vidro_sujar(); quadroCtx(8 / 8192.0f, altura, arte[0], 1.0f, .5f);
   glReadPixels(230, 250, 960, 480, GL_RGBA, GL_UNSIGNED_BYTE, fresco);
   confere(!memcmp(cache, fresco, sizeof cache), "cached context menu matches a fresh blur");
 
   glReadPixels(500, 540, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, inicio);
   int atualizou = 1;
   for (int i = 1; i <= 4; i++) {
-    quadroCtx(0, 1.0f - i / 8.0f);
-    atualizou &= gfx_vidro_capturas == 2 && perftv_blur == 2 * PASSADAS_POR_CAPTURA &&
-                perftv_glass == 2 && gfx_vidro_com_fonte == 2;
+    quadroCtx(0, altura, arte[0], 1.0f - i / 8.0f, .5f);
+    atualizou &= ctxUmaCaptura();
   }
   glReadPixels(500, 540, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, fim);
   confere(atualizou && memcmp(inicio, fim, sizeof inicio) != 0,
-          "context menu refreshes both sources and follows the backdrop crossfade");
-  quadroCtx(2.0f, .5f);
-  confere(perftv_blur == 2 * PASSADAS_POR_CAPTURA,
-          "context menu refreshes when its read region grows past the captured pixels");
+          "one capture refreshes both panels on each backdrop crossfade step");
+  quadroCtx(0, altura, arte[1], .5f, .5f);
+  confere(ctxUmaCaptura(), "changing backdrop art refreshes the shared source immediately");
+  quadroCtx(0, altura, arte[1], .5f, .6f);
+  printf("context veil: blur_pf=%d.00\n", perftv_blur);
+  confere(ctxUmaCaptura(), "changing the modal veil refreshes both panels in one capture");
+
+  passes = 0; sources = 0;
+  for (int i = 21; i <= 50; i++) {
+    altura += (458.0f - altura) * .22f;
+    quadroCtx(0, altura, arte[1], .5f, .6f);
+    passes += perftv_blur;
+    sources += gfx_vidro_com_fonte;
+  }
+  printf("context panel growing: blur_pf=%.2f\n", passes / 30.0);
+  confere(!passes && sources == 60, "growing inside the capture margin reuses both sources");
+  altura = 560.0f;
+  quadroCtx(0, altura, arte[1], .5f, .6f);
+  confere(ctxUmaCaptura(), "growing past the capture margin refreshes the shared source");
+  quadroCtx(0, altura, arte[1], .5f, .6f);
+
+  passes = 0; sources = 0;
+  for (int i = 1; i <= 60; i++) {
+    nv_tempo_viva = i * .05f;
+    quadroCtx(0, altura, arte[1], .5f, .6f);
+    passes += perftv_blur;
+    sources += gfx_vidro_com_fonte;
+  }
+  printf("context shader at 20 FPS: blur_pf=%.2f\n", passes / 60.0);
+  confere(passes == 3 * PASSADAS_POR_CAPTURA && sources == 120,
+          "only three shared captures for three seconds of shader animation");
   ajustes_definir_vidro(0);
-  quadroCtx(0, .5f);
+  quadroCtx(0, altura, arte[1], .5f, .6f);
   confere(!perftv_blur && !perftv_glass, "solid context menu draws without glass or blur");
   confere(glGetError() == GL_NO_ERROR, "context menu leaves GL state valid");
+  glDeleteTextures(2, arte);
   perftv_enabled = 0;
 }
 
