@@ -1666,16 +1666,17 @@ static void ponteiroPalcoAtivar(int i, int b) {
 // vidro (gfx_vidro_folha) ou solido, uma luz larga e fraca BRANCA no canto de
 // cima (era a luz na cor do realce: o acento agora so marca estado) e sem aro.
 static void ilhaCtx(GfxRect p, float raioPx, float a) {
+  const int vid = ajustes_vidro();
   float raio = raioPx / p.h;
   // Frost uses the backdrop under the sheet, with its own shadow drawn above it.
-  if (ajustes_vidro()) {
+  if (vid) {
     gfx_vidro_folha_com_sombra(p, raioPx, a);
     return;
   }
   gfx_sombra_sob((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f }, 1.0f, 0, 0.5f,
                  0, 0, 0, .42f * a, p, raioPx, .98f * a);
   gfx_cor(p, raio, .071f, .075f, .086f, .98f * a);
-  gfx_luz_canto(p, raio, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f * a);
+  if (!vid) gfx_luz_canto(p, raio, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f * a);
 }
 
 // KICKER das ilhas: 15/700 em caixa alta (a do idioma), espacado .14em,
