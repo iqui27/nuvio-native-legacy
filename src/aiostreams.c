@@ -485,7 +485,7 @@ void aio_status(AioSnapshot *s, const char *json) {
   s->searchAtiva = disabled == 0;
   if (disabled == 1) s->searchAccess = AIO_DISABLED;
   s->p2pInstancia = boolean(settings, "allowP2P", -1);
-  read_status_proxy(settings, u, &s->proxyEnabled, &s->proxyForced, NULL, NULL, 0, NULL, 0);
+  read_status_proxy(settings, u, &s->proxyEnabled, &s->proxyForced, NULL, NULL, NULL, 0, NULL, 0);
   const char *pr = member(settings, "presets"); if (!pr) pr = member(u, "presets");
   s->statusPresetCount = pr && *pr == '[' ? count_array(pr) : 0;
   const char *sv = member(settings, "services"); if (!sv) sv = member(u, "services");
