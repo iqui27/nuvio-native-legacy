@@ -6,6 +6,11 @@ int teste_clock_gettime(clockid_t c, struct timespec *t);
 #include "../src/addons.c"
 #undef clock_gettime
 #include <assert.h>
+char *rede_baixar_bin(const char *url, int segundos, long *n) {
+  (void)url; (void)segundos;
+  if (n) *n = 0;
+  return NULL;
+}
 static unsigned long long agoraTeste;
 static int prazoCenario, tentativasCauda;
 static unsigned atrasoInicio;
@@ -360,13 +365,21 @@ int main(void) {
     assert(requests == before + 1 && trechos == ranges && nLegs == 2);
     assert(strstr(ultimaUrl[0], "/subtitles/series/tt7654321:2:3.json"));
     assert(!strstr(ultimaUrl[0], "filename=") && !strcmp(legs[0].provedor, "Emby"));
+    uint64_t versao = addons_legendas_versao();
     run(0, "em:12345678.1001", "series"); assert(nLegs == 1);
+    assert(addons_legendas_versao() != versao);
+    versao = addons_legendas_versao();
+    run(0, "em:12345678.1001", "series"); assert(nLegs == 1);
+    assert(addons_legendas_versao() == versao);
     addons_legendas_servidor(NULL);
     run(1, "em:12345678.2002", "movie"); assert(nLegs == 1 || nLegs == 0);
     // Public entry clears an old title even when no addon is installed.
-    fioLegVivo = 1; nAddon = 0;
+    fioLegVivo = 1; nAddon = 0; nLegs = 1;
+    versao = addons_legendas_versao();
     addons_buscar_legendas("em:12345678.2003", "movie");
     assert(nLegs == 0 && !strcmp(legId, "em:12345678.2003")); fioLegVivo = 0;
+    assert(addons_legendas_versao() != versao);
   }
   puts("addon subtitles: provider fairness, real origin, ordered languages, empty/missing/HTTP and episode checks ok");
+  return 0;
 }

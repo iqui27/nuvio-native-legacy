@@ -621,7 +621,7 @@ static AudioExtCand extCand[FX_EXT_MAX];
 static AudioExtEntrada extEnt[FX_EXT_MAX];
 static char extVersao[FX_EXT_MAX][40];
 static int extN, extListaN = -1, extAtual = -1, extOff = -1, extCache = -1;
-static unsigned extGeracao;
+static unsigned extGeracao, extRevisao;
 #if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__) && !defined(__APPLE__) && !defined(NV_LINUX_DESKTOP)
 static int extMenu(void) { return ajustes_audio_externo() && !player_id_canal()[0]; }
 #else
@@ -631,8 +631,11 @@ static void extMontar(int forcar) {
   int n = stream_n(), atual = stream_atual();
   if (!extMenu() || !stream_lista_do_alvo_atual()) { extN = 0; extListaN = -1; return; }
   int off = ajustes_dts_desligado(), cache = ajustes_audio_externo_ocultar_fora_cache();
-  if (!forcar && extGeracao == stream_lista_geracao() && extListaN == n && extAtual == atual && extOff == off && extCache == cache) return;
-  extGeracao = stream_lista_geracao(); extListaN = n; extAtual = atual; extOff = off; extCache = cache; extN = 0;
+  unsigned geracao = stream_lista_geracao(), revisao = stream_lista_revisao();
+  if (!forcar && extGeracao == geracao && extRevisao == revisao && extListaN == n &&
+      extAtual == atual && extOff == off && extCache == cache) return;
+  extGeracao = geracao; extRevisao = revisao;
+  extListaN = n; extAtual = atual; extOff = off; extCache = cache; extN = 0;
   if (n <= 0) return;
   AudioExtEntrada *ent = calloc((size_t)n, sizeof *ent);
   if (!ent) return;
@@ -685,7 +688,7 @@ static int extEscolher(int linha) {
   }
   k -= controles;
   // A changed source list must be shown before any row of it can be chosen.
-  if (!stream_lista_do_alvo_atual() || extGeracao != stream_lista_geracao() ||
+  if (!stream_lista_do_alvo_atual() || extGeracao != stream_lista_geracao() || extRevisao != stream_lista_revisao() ||
       extListaN != stream_n() || extAtual != stream_atual()) { extMontar(1); return 1; }
   if (k < 0 || k >= extN) return 1;
   const Stream *s = stream_item(extCand[k].indice);
