@@ -350,16 +350,25 @@ static void testHubStatusAndPhoneEditors(void) {
     snprintf(path, sizeof path, "services.%d.id", i);
     assertDraftString(path, ids[i]);
     foco = 4; acao();
-    assert(entrada == 20 && keyboardMasked && keyboardType == TECLADO_TIPO_SENHA);
-    keyboardText = "synthetic-tv-value"; keyboardResult = TECLADO_PRONTO;
-    aioui_atualizar(0, SDL_GetTicks());
     snprintf(path, sizeof path, "services.%d.credentials.%s", i, firstCred[i]);
-    assertDraftString(path, "synthetic-tv-value");
+    if (i == 15) {
+      assert(!entrada && mensagem[0]);
+      assert(!editPathExists(path));
+    } else {
+      assert(entrada == 20 && keyboardMasked && keyboardType == TECLADO_TIPO_SENHA);
+      keyboardText = "synthetic-tv-value"; keyboardResult = TECLADO_PRONTO;
+      aioui_atualizar(0, SDL_GetTicks());
+      assertDraftString(path, "synthetic-tv-value");
+    }
   }
   phoneAvailable = 1;
   foco = 4; acao();
-  submitPhoneText(20, "synthetic-nntp-value");
-  assertDraftString("services.15.credentials.servers", "synthetic-nntp-value");
+  assert(!entrada && mensagem[0]);
+  snprintf(subInputPath, sizeof subInputPath, "services.15.credentials.servers");
+  entrada = 30; subInputKind = 20;
+  subReceber("synthetic-nntp-value");
+  assert(!editPathExists("services.15.credentials.servers"));
+  subEditReset();
 
   subEditReset();
   openSub(SUB_FONTES_POSTERS, 0, 0);
@@ -414,9 +423,26 @@ static void testHubStatusAndPhoneEditors(void) {
     "\"c20\",\"c21\",\"c22\",\"c23\",\"c24\",\"c25\",\"c26\",\"c27\",\"c28\",\"c29\",\"c30\",\"c31\"]},"
     "{\"id\":\"resources\",\"type\":\"multi-select\",\"options\":[\"catalog\",\"meta\",\"subtitles\",\"addon_catalog\"]},"
     "{\"id\":\"mediaTypes\",\"type\":\"multi-select\",\"options\":[\"movie\",\"series\",\"anime\"]},"
-    "{\"id\":\"tags\",\"type\":\"multi-select\",\"options\":[\"alpha\",\"beta\"]}]},"
+    "{\"id\":\"tags\",\"type\":\"multi-select\",\"options\":[\"alpha\",\"beta\"]},"
+    "{\"id\":\"catalogs\",\"name\":\"Streaming Catalogs\",\"type\":\"multi-select\","
+    "\"default\":[\"movie\",\"series\"],\"options\":[\"movie\",\"series\"]}]},"
     "{\"type\":\"custom\",\"supportedResources\":[\"subtitles\"]}]}",
     editState.statusCat));
+  int catalogsOption = -1;
+  for (int i = 0; i < editState.statusCat->presets[0].nOptions; i++)
+    if (!strcmp(editState.statusCat->presets[0].options[i].id, "catalogs")) catalogsOption = i;
+  assert(catalogsOption >= 0 && editState.statusCat->presets[0].options[catalogsOption].hasDefault);
+  assert(!strcmp(editState.statusCat->presets[0].options[catalogsOption].defaultJson, "[\"movie\",\"series\"]"));
+  char presetDefaults[2048];
+  assert(buildPresetAddJson(&editState.statusCat->presets[0], "aiometadata", "AIOMetadata", NULL,
+                            presetDefaults, sizeof presetDefaults));
+  assert(strstr(presetDefaults, "\"catalogs\":[\"movie\",\"series\"]"));
+  editState.statusCat->proxyForcedFields = AIO_PROXY_FIELD_ENABLED;
+  editState.statusCat->proxyForced = 0;
+  assert(!guardProxyWritable("proxy.enabled") && guardProxyWritable("proxy.url"));
+  editState.statusCat->proxyForcedFields = AIO_PROXY_FIELD_URL;
+  assert(guardProxyWritable("proxy.enabled") && !guardProxyWritable("proxy.url"));
+  editState.statusCat->proxyForcedFields = 0;
   openSub(SUB_FONTES_MARKETPLACE, 0, 0);
   assert(nConteudo() == 4);
   foco = 1; acao(); submitPhoneText(25, "https://listed.invalid/manifest.json");
@@ -470,6 +496,22 @@ static void testHubStatusAndPhoneEditors(void) {
   celb_fechar_dono(CELB_TECLADO);
   aioui_atualizar(0, SDL_GetTicks());
   assert(!entrada && !subInputKind && subModo == SUB_FONTES_PRESET_DET);
+  int customIndex = findStatusPreset("custom");
+  assert(customIndex >= 0);
+  editState.statusCat->presets[customIndex].disabled = 1;
+  assert(!buildPresetAddJson(&editState.statusCat->presets[customIndex], "custom", "Custom",
+                             "https://disabled.invalid/manifest.json", presetDefaults, sizeof presetDefaults));
+  int presetCountBeforeDisabled = editArrCount("presets");
+  subEditReset(); openSub(SUB_FONTES_MARKETPLACE, 0, 0);
+  foco = customIndex; acao();
+  assert(!entrada && mensagem[0]);
+  foco = editState.statusCat->nPresets; acao();
+  assert(!entrada && mensagem[0]);
+  snprintf(subInputPath, sizeof subInputPath, "presets");
+  entrada = 30; subInputKind = 25;
+  subReceber("https://disabled.invalid/manifest.json");
+  assert(editArrCount("presets") == presetCountBeforeDisabled);
+  subEditReset();
   phoneAvailable = 0;
   encerrar();
   puts("aiostreams UI: fallback services, Marketplace resources and phone input kinds 20/21/25/26 passed");

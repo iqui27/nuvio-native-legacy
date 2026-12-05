@@ -218,6 +218,23 @@ int main(void) {
   assert(!strcmp(baseline->forcedProxyId, "inert-forced") && !strcmp(baseline->defaultProxyId, "inert-default"));
   assert(!strcmp(baseline->services[0].credKeys[1], "servers"));
   free(baseline);
+  const char *proxyOverrides =
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"enabled\":false,\"url\":\"INERT_FORCED_URL\"}},"
+    "\"defaults\":{\"proxy\":{\"enabled\":true,\"id\":\"inert-default\"}}}}}";
+  AioStatusCatalog *proxyCatalog = calloc(1, sizeof *proxyCatalog); assert(proxyCatalog);
+  assert(aio_status_catalog(proxyOverrides, proxyCatalog) && proxyCatalog->loaded);
+  assert(proxyCatalog->proxyEnabled == 0 && proxyCatalog->proxyForced == 0 && proxyCatalog->defaultProxyEnabled == 1);
+  assert(proxyCatalog->proxyForcedFields == (AIO_PROXY_FIELD_ENABLED | AIO_PROXY_FIELD_URL));
+  assert(!proxyCatalog->forcedProxyId[0] && !strcmp(proxyCatalog->defaultProxyId, "inert-default"));
+  free(proxyCatalog);
+  const char *proxyUrlOnly =
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"url\":\"INERT_FORCED_URL\"}},"
+    "\"defaults\":{\"proxy\":{\"enabled\":true}}}}}";
+  proxyCatalog = calloc(1, sizeof *proxyCatalog); assert(proxyCatalog);
+  assert(aio_status_catalog(proxyUrlOnly, proxyCatalog) && proxyCatalog->loaded);
+  assert(proxyCatalog->proxyEnabled == 1 && proxyCatalog->proxyForcedFields == AIO_PROXY_FIELD_URL);
+  assert(!proxyCatalog->forcedProxyId[0] && !proxyCatalog->defaultProxyId[0]);
+  free(proxyCatalog);
   // The status contract keeps large catalogs on the heap while honoring every
   // parser ceiling used by production.
   const size_t statusCap = 65536;
