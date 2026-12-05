@@ -750,9 +750,11 @@ static void comAbrir(int i) {
 static void comAbrirLeitor(int ep, int i) {
   int n=ep ? extras_n_comentarios_ep() : extras_n_comentarios();
   if (i<0 || i>=n) return;
+  char data[64];
+  desc_data_extenso(extras_comentario_data(ep,i),data,sizeof data);
   sinopse_comentario(ep ? extras_comentario_ep_usuario(i) : extras_comentario_usuario(i),
     ep ? extras_comentario_ep_texto(i) : extras_comentario_texto(i),
-    extras_comentario_data(ep,i),
+    data,
     ep ? extras_comentario_ep_nota(i) : extras_comentario_nota(i),
     ep ? extras_comentario_ep_curtidas(i) : extras_comentario_curtidas(i),
     extras_comentario_respostas(ep,i),extras_comentario_spoiler(ep,i),i+1,n);
