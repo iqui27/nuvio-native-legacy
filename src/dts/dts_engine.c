@@ -2,6 +2,7 @@
 #include "../audionorm.h"
 #include "dv7.h"
 #include "dts_audio_codec.h"
+#include "dts_iec61937.h"
 #include "hevc_annexb.h"
 #include "dv7_mp4.h"
 #include "dts_picture_diag.h"
@@ -67,6 +68,9 @@ void dts_engine_allow_p7(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
 void dts_engine_mp4_test(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
 void dts_engine_p7_mapping(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
 void dts_engine_audio_route(DtsEngine *e,int t,int f,int o) { (void)e;(void)t;(void)f;(void)o; }
+int dts_engine_receiver_core(DtsEngine *e, int (*probe)(void), int core, double target) {
+  (void)e; (void)probe; (void)core; (void)target; return 0;
+}
 void dts_engine_metrics(DtsEngine *e,DtsEngineMetrics *out) { (void)e; if(out) memset(out,0,sizeof(*out)); }
 int dts_engine_open(DtsEngine *e,const char *u,const char *h,int a,int c,double s) {
   (void)e;(void)u;(void)h;(void)a;(void)c;(void)s; return -1;
@@ -185,6 +189,7 @@ struct DtsEngine {
   int64_t range_next;
   long range_bytes;
   int dv, passthrough, range_slots, final_cross, opening;
+  int receiver_core;
   int source_stream; /* Native HTTP cache, one sequential request. */
   int source_range;  /* Native HTTP cache over 2-4 range lanes. */
   int conv_stream;   /* Conversion Standard (1): one continuous request. */
@@ -2044,7 +2049,8 @@ static int configure_audio(DtsEngine *e,int core) {
   /* Matis94 0550df28f: the TV decodes DTS, so the DV path hands it the whole
    * DTS stream as in the file (DTS-HD MA/DTS:X), never a core cut. */
   int dts_native=ap->codec_id==AV_CODEC_ID_DTS && e->dv && e->dts_off==NV_DTS_ROUTE_NATIVE && !fixed;
-  e->passthrough=(ap->codec_id!=AV_CODEC_ID_DTS || dts_native) && ap->codec_id!=AV_CODEC_ID_TRUEHD && !fixed;
+  int receiver_core=e->receiver_core && !e->dv && ap->codec_id==AV_CODEC_ID_DTS && ap->sample_rate==48000;
+  e->passthrough=receiver_core || ((ap->codec_id!=AV_CODEC_ID_DTS || dts_native) && ap->codec_id!=AV_CODEC_ID_TRUEHD && !fixed);
   if(e->passthrough) {
     e->in=av_packet_alloc(); e->out=av_packet_alloc();
     if(!e->in || !e->out) return fail(e,"Audio queue allocation",0);
@@ -2055,7 +2061,8 @@ static int configure_audio(DtsEngine *e,int core) {
       fflush(stdout);
     }
     e->info.sample_rate=ap->sample_rate>0?ap->sample_rate:48000;
-    snprintf(e->info.audio_codec,sizeof(e->info.audio_codec),"%s",avcodec_get_name(ap->codec_id));
+    if(receiver_core) e->info.channels=2;
+    snprintf(e->info.audio_codec,sizeof(e->info.audio_codec),"%s",receiver_core?NV_DTS_CORE_PCM:avcodec_get_name(ap->codec_id));
     e->info.duration_ns=e->fmt->duration==AV_NOPTS_VALUE?0:av_rescale_q(e->fmt->duration,AV_TIME_BASE_Q,NS);
     e->info.start_ns=e->fmt->start_time==AV_NOPTS_VALUE?0:av_rescale_q(e->fmt->start_time,AV_TIME_BASE_Q,NS);
     return 0;
@@ -2328,6 +2335,18 @@ int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
   int r=configure_audio(e,core);
   if(r<0) return -1;
   return dts_engine_seek(e,target);
+}
+int dts_engine_receiver_core(DtsEngine *e, int (*probe)(void), int core, double target) {
+  if(!e || !e->fmt || e->ext || e->remux || cancelled(e)) return 0;
+  int stream=e->info.audio_stream;
+  int was=!strcmp(e->info.audio_codec,NV_DTS_CORE_PCM);
+  e->receiver_core=0;
+  if(probe && !e->dv && stream>=0 && (unsigned)stream<e->fmt->nb_streams) {
+    const AVCodecParameters *ap=e->fmt->streams[stream]->codecpar;
+    e->receiver_core=ap->codec_id==AV_CODEC_ID_DTS && ap->sample_rate==48000 && probe();
+  }
+  if(was==e->receiver_core) return 0;
+  return dts_engine_audio(e,stream,core,target);
 }
 /* Samsung remux (src/dts/dts_remux.c): only the container over the ranged
  * reader. No stream info probe (MKV and MP4 headers carry what the remux needs,
@@ -3778,6 +3797,16 @@ static int next_frame_passthrough(DtsEngine *e,DtsFrame *f) {
     }
     if(e->in->stream_index==e->info.audio_stream) {
       if(e->in->pts==AV_NOPTS_VALUE || ns(e->in->pts+e->in->duration,tb)<=e->target_ns) { av_packet_unref(e->in); continue; }
+      if(!strcmp(e->info.audio_codec,NV_DTS_CORE_PCM)) {
+        unsigned char burst[NV_DTS_CORE_BURST_MAX];
+        size_t n=nv_dts_core_burst(e->in->data,e->in->size,burst);
+        if(!n) { av_packet_unref(e->in); return fail(e,NV_DTS_CORE_BURST_ERROR,0); }
+        if(av_new_packet(e->out,(int)n)<0) { av_packet_unref(e->in); return fail(e,"DTS burst allocation",0); }
+        memcpy(e->out->data,burst,n);
+        e->out->pts=e->in->pts; e->out->dts=e->in->dts; e->out->duration=e->in->duration;
+        av_packet_unref(e->in);
+        return frame_out(e,f,DTS_AUDIO,tb);
+      }
       av_packet_move_ref(e->out,e->in);
       return frame_out(e,f,DTS_AUDIO,tb);
     }

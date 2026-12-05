@@ -2,6 +2,7 @@
 #include "dts/dts_playback.h"
 #include "dts/dts_engine.h"
 #include "dts/dts_pipeline.h"
+#include "dts/dts_iec61937.h"
 #include "mediaurl.h"
 #include <assert.h>
 #include <stdatomic.h>
@@ -31,6 +32,8 @@ static atomic_int refill_info_barrier, refill_info_entered, refill_timestamp;
 static atomic_int recovery_barrier, recovery_entered, refill_decode, freeze_fast_clock;
 static atomic_int change_format, reposition_barrier, reposition_entered;
 static int last_dv, late_dv_fixture;
+static atomic_int receiver_active;
+static int receiver_probe(void) { return atomic_load(&receiver_active); }
 static const char *expected_url="fixture://movie";
 static int last_p7;
 static int ext_swaps, ext_reject;
@@ -77,6 +80,11 @@ int dts_engine_available(void) { return 1; }
 void dts_engine_p7_mapping(DtsEngine *e,int on) { (void)e; (void)on; }
 void dts_engine_mp4_test(DtsEngine *e,int on) { (void)e;(void)on; }
 void dts_engine_audio_route(DtsEngine *e,int t,int f,int o) { (void)e;(void)t;(void)f;(void)o; }
+int dts_engine_receiver_core(DtsEngine *e, int (*probe)(void), int core, double target) {
+  (void)core; (void)target;
+  if (probe) strcpy(e->info.audio_codec,probe()?NV_DTS_CORE_PCM:"aac");
+  return 0;
+}
 void dts_engine_allow_p7(DtsEngine *e,int on) { (void)e; (void)on;
  last_p7=on;
 }
@@ -385,6 +393,18 @@ static DtsPlayback *start(int paused,int stream,const DtsTrack *selected,int ord
 }
 int main(int argc,char **argv) {
  assert(argc==2);assert(!dts_playback_enabled());DtsPlayback *p;DtsPlaybackStatus s;
+ if(!strcmp(argv[1],"receiver-optin")) {
+  atomic_store(&receiver_active,1);
+  dts_playback_next_receiver_core(receiver_probe);
+  p=start(1,4,NULL,0,0);s=wait_status(p,0,0);
+  assert(!strcmp(s.info.audio_codec,NV_DTS_CORE_PCM));
+  dts_playback_close(p);
+  /* The probe is one-shot: the next session without it keeps conversion. */
+  p=start(1,4,NULL,0,0);s=wait_status(p,0,0);
+  assert(!strcmp(s.info.audio_codec,"aac"));
+  dts_playback_close(p);
+  puts("PASS receiver-core probe opt-in is one-shot");return 0;
+ }
  if(!strcmp(argv[1],"ext-swap") || !strcmp(argv[1],"ext-reject")) {
   ext_reject=!strcmp(argv[1],"ext-reject");
   dts_playback_next_external_audio("fixture:donor-a","","en",-2300);

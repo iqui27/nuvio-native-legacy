@@ -1917,6 +1917,44 @@ int video_luna(const char *uri, const char *carga, void (*cb)(const char *, void
   return ok;
 }
 
+enum { CORE_IDLE, CORE_WAIT, CORE_NO, CORE_YES, CORE_TIMED_OUT };
+static int coreOutput;
+
+static void coreOutputReply(const char *json, void *ctx) {
+  (void)ctx;
+  const char *ok = json ? js_valor_raiz_em(json, NULL, "returnValue") : NULL;
+  char output[64];
+  int accepted = ok && !strncmp(ok, "true", 4) && ok[4] && strchr(" ,}\r\n\t", ok[4]) &&
+    js_texto_raiz(json, "soundOutput", output, sizeof output) &&
+    (!strcmp(output, "external_arc") || !strcmp(output, "external_arc_sound_alive") ||
+     !strcmp(output, "external_optical"));
+  int expected = CORE_WAIT;
+  if (!__atomic_compare_exchange_n(&coreOutput, &expected, accepted ? CORE_YES : CORE_NO,
+                                    0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+    __atomic_store_n(&coreOutput, CORE_IDLE, __ATOMIC_RELEASE);
+}
+
+static int coreReceiverActive(void) {
+  int expected = CORE_IDLE;
+  if (!bus || !__atomic_compare_exchange_n(&coreOutput, &expected, CORE_WAIT,
+                                            0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 0;
+  if (!video_luna("luna://com.webos.service.audio/getSoundOutput", "{}", coreOutputReply, NULL)) {
+    __atomic_store_n(&coreOutput, CORE_IDLE, __ATOMIC_RELEASE);
+    return 0;
+  }
+  unsigned start = SDL_GetTicks();
+  while (__atomic_load_n(&coreOutput, __ATOMIC_ACQUIRE) == CORE_WAIT)
+    if (SDL_GetTicks() - start < 500) SDL_Delay(5);
+    else {
+      /* A late reply must not authorize a different Load. */
+      expected = CORE_WAIT;
+      if (__atomic_compare_exchange_n(&coreOutput, &expected, CORE_TIMED_OUT,
+                                       0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 0;
+      break;
+    }
+  return __atomic_exchange_n(&coreOutput, CORE_IDLE, __ATOMIC_ACQ_REL) == CORE_YES;
+}
+
 static void chamar(const char *metodo, const char *carga, Filtro cb) {
   char uri[128];
   snprintf(uri, sizeof uri, "luna://com.webos.media/%s", metodo);
@@ -4239,6 +4277,9 @@ static int iniciarDts(int stream) {
              : dtsModoDv && ajustes_dts_original() && __atomic_load_n(&edidDts, __ATOMIC_ACQUIRE) > 0
              ? NV_DTS_ROUTE_NATIVE : 0;
   dts_playback_next_audio_route(dtsRotaTruehd, dtsModoDv ? ajustes_dv_audio() : 0, dtsRotaOff);
+  const char *core = getenv("NUVIO_DTS_CORE_PASSTHROUGH");
+  dts_playback_next_receiver_core(core && !strcmp(core, "1") && webosMaior() == 6 &&
+    access("/usr/lib/liblxa.so.2", R_OK) == 0 ? coreReceiverActive : NULL);
   dts_playback_next_seamless(1);
   extAtivo = audioext_pedido(urlAtual);
   if (extAtivo) {
