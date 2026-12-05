@@ -67,7 +67,9 @@ typedef struct {
 
 typedef struct {
   char id[64], name[64], description[144], type[20], defaultVal[64];
+  char defaultJson[256];
   int secret, required, hasMin, hasMax;
+  int hasDefault;
   double minVal, maxVal;
   int nChoices;
   char choices[AIO_PRESET_CHOICES_MAX][40];

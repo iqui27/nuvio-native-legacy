@@ -609,17 +609,33 @@ static int buildPresetAddJson(const AioMarketplacePreset *mp, const char *type, 
   jsw_cb(&w, "enabled", 1);
   jsw_chave(&w, "options"); jsw_obj_ini(&w);
   jsw_cs(&w, "name", name && *name ? name : type);
-  jsw_ci(&w, "timeout", 15000);
+  const AioPresetOption *timeoutDefault = NULL;
+  if (mp) for (int i = 0; i < mp->nOptions; i++) {
+    const AioPresetOption *o = &mp->options[i];
+    if (!o->secret && o->hasDefault && !strcmp(o->id, "timeout")) { timeoutDefault = o; break; }
+  }
+  if (timeoutDefault && timeoutDefault->defaultJson[0]) {
+    jsw_chave(&w, "timeout"); jsw_bruto(&w, timeoutDefault->defaultJson);
+  } else jsw_ci(&w, "timeout", 15000);
   if (customUrl && *customUrl) {
     // Keep the native URL field and the upstream custom preset's manifest field.
     jsw_cs(&w, "url", customUrl);
     jsw_cs(&w, "manifestUrl", customUrl);
   }
-  if (mp && mp->nResources > 0) {
+  int resourcesDefault = 0;
+  if (mp) for (int i = 0; i < mp->nOptions; i++) {
+    const AioPresetOption *o = &mp->options[i];
+    if (!o->hasDefault || !o->defaultJson[0] || o->secret || !o->id[0] ||
+        !strcmp(o->id, "name") || !strcmp(o->id, "timeout")) continue;
+    if (customUrl && *customUrl && (!strcmp(o->id, "url") || !strcmp(o->id, "manifestUrl"))) continue;
+    if (!strcmp(o->id, "resources")) resourcesDefault = 1;
+    jsw_chave(&w, o->id); jsw_bruto(&w, o->defaultJson);
+  }
+  if (!resourcesDefault && mp && mp->nResources > 0) {
     jsw_chave(&w, "resources"); jsw_arr_ini(&w);
     for (int i = 0; i < mp->nResources; i++) jsw_str(&w, mp->supportedResources[i]);
     jsw_arr_fim(&w);
-  } else if (strcasecmp(type, "custom")) {
+  } else if (!resourcesDefault && strcasecmp(type, "custom")) {
     jsw_chave(&w, "resources"); jsw_arr_ini(&w);
     jsw_str(&w, "stream");
     jsw_arr_fim(&w);

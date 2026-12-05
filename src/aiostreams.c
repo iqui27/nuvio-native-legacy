@@ -505,7 +505,17 @@ static void parse_preset_option(const char *o, const char *oEnd, AioPresetOption
                 !strcasecmp(opt->type, "apiKey");
   opt->required = boolean(o, "required", 0) == 1;
   if (!opt->secret && !strstr(opt->id, "Key")) {
-    read_scalar_str(member(o, "default"), opt->defaultVal, sizeof opt->defaultVal);
+    const char *def = member(o, "default");
+    read_scalar_str(def, opt->defaultVal, sizeof opt->defaultVal);
+    if (def && def < oEnd && strncmp(def, "null", 4) && *def) {
+      const char *defEnd = value_end(def);
+      size_t defLen = defEnd && defEnd > def ? (size_t)(defEnd - def) : 0;
+      if (defLen && defLen < sizeof opt->defaultJson) {
+        memcpy(opt->defaultJson, def, defLen);
+        opt->defaultJson[defLen] = 0;
+        opt->hasDefault = 1;
+      }
+    }
   }
   const char *con = member(o, "constraints");
   const char *cEnd = con ? js_fim(con) : oEnd;
