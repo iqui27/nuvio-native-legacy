@@ -21,6 +21,7 @@ static int stVazao = 0;
 
 static VideoDvFase stDvFase;
 static const char *stDtsSaida = "";
+static const char *stHdrWebos;
 static int stAtmos = 0;
 static int stDvStream = 0;
 static int stVelBloq = 0;
@@ -87,6 +88,7 @@ void stream_farol_fatos(int *a, int *b, int *c, int *d, int *e, int *f,
 
 void video_dv_fase(VideoDvFase *f) { if (f) *f = stDvFase; }
 const char *video_dts_saida(void) { return stDtsSaida; }
+const char *video_webos_hdr_observado(void) { return stHdrWebos; }
 int video_tem_atmos(void) { return stAtmos; }
 int video_tem_dolby_vision(void) { return stDvStream; }
 int video_velocidade_bloqueada(void) { return stVelBloq; }
@@ -211,6 +213,7 @@ static void resetarAmbiente(void) {
   stVazao = 0;
   memset(&stDvFase, 0, sizeof stDvFase);
   stDtsSaida = "";
+  stHdrWebos = NULL;
   stAtmos = 0;
   stDvStream = 0;
   stVelBloq = 0;
@@ -266,7 +269,11 @@ static void testarRegrasMatriz(void) {
   assert(ln->evidencia == SENSE_TV_EVID_BACKEND);
 
   ln = acharLinha(&m, SENSE_TV_CAT_DTS_ATMOS);
+#ifdef NV_WEBOS
+  assert(ln && ln->estado == SENSE_TV_NAO_MEDIDO);
+#else
   assert(ln && ln->estado == SENSE_TV_INDISPONIVEL);
+#endif
   assert(strstr(ln->valor, "Atmos") == NULL);
 
   ln = acharLinha(&m, SENSE_TV_CAT_RAM_GPU);
@@ -288,10 +295,24 @@ static void testarRegrasMatriz(void) {
   assert(ln && ln->estado == SENSE_TV_NAO_MEDIDO);
   assert(m.pacote.n == 0);
 
-  // 3. Atmos confirmado quando rota esta em passthrough; DTS conversao distinta.
+  // 3. O webOS nao informa a saida interna; os sinais legados nao a provam.
   stVelBloq = 1;
   assert(sensetv_avaliar(&m) == SENSE_TV_LINHAS_MAX);
   ln = acharLinha(&m, SENSE_TV_CAT_DTS_ATMOS);
+#ifdef NV_WEBOS
+  assert(ln && ln->estado == SENSE_TV_NAO_MEDIDO);
+  stDtsSaida = "DTS: preparing audio";
+  stHdrWebos = "HDR10";
+  assert(sensetv_avaliar(&m) == SENSE_TV_LINHAS_MAX);
+  ln = acharLinha(&m, SENSE_TV_CAT_HDR_DV);
+  assert(ln && ln->estado == SENSE_TV_CONFIRMADO && ln->evidencia == SENSE_TV_EVID_REPRODUCAO);
+  assert(!strcmp(ln->valor, "HDR10") && !strcmp(ln->resultado, "Formato no player"));
+  assert(m.pacote.n == 0);
+  ln = acharLinha(&m, SENSE_TV_CAT_DTS_ATMOS);
+  assert(ln && ln->estado == SENSE_TV_NAO_MEDIDO && !ln->valor[0]);
+  ln = acharLinha(&m, SENSE_TV_CAT_AUDIO);
+  assert(ln && ln->estado == SENSE_TV_NAO_MEDIDO);
+#else
   assert(ln && ln->estado == SENSE_TV_CONFIRMADO && ln->evidencia == SENSE_TV_EVID_REPRODUCAO);
 
   stVelBloq = 0; stAtmos = 0; stDtsSaida = "AC3 5.1";
@@ -299,6 +320,7 @@ static void testarRegrasMatriz(void) {
   ln = acharLinha(&m, SENSE_TV_CAT_DTS_ATMOS);
   assert(ln && ln->estado == SENSE_TV_CONFIRMADO && ln->evidencia == SENSE_TV_EVID_CONVERSAO);
   assert(strcmp(ln->valor, "AC3 5.1") == 0);
+#endif
 
   // 4. Guarda passiva de sonda/rede: sem vazamento de hostnames, ignora quando player aberto.
   resetarAmbiente();

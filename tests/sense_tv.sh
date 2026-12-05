@@ -3,7 +3,7 @@ export TMPDIR="${TMPDIR:-/tmp}"
 TMPDIR="${TMPDIR%/}"
 # Testes do Lote E (Avaliar TV, capacidade de audio, aplicar e desfazer tudo).
 #   bash tests/sense_tv.sh
-#   SANITIZE=1 bash tests/sense_tv.sh
+#   SANITIZE=1 bash tests/sense_tv.sh [--unit]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -29,9 +29,18 @@ work="$(mktemp -d "$TMPDIR/nuvio-sense-tv.XXXXXX")"
 mkdir -p "$work/objs"
 trap 'rm -rf "$work"' EXIT
 
-# Binario 1: matriz passiva + motor conversacional/paginacao (estrito -Wall -Wextra -Werror)
-cc "${strict_flags[@]}" tests/sense_tv.c src/sensetv.c src/senseacao.c src/js.c -lm -o "$work/bin1"
+# Matriz passiva + motor conversacional: regras genericas e politica webOS.
+unit_flags=()
+if [ "$(uname -s)" = Darwin ]; then
+  unit_flags+=(-I/opt/homebrew/include -Wl,-undefined,dynamic_lookup)
+else
+  read -r -a unit_flags <<< "$(pkg-config --cflags sdl2)"
+fi
+cc "${strict_flags[@]}" "${unit_flags[@]}" tests/sense_tv.c src/sensetv.c src/senseacao.c src/js.c -lm -o "$work/bin1"
 "$work/bin1"
+cc "${strict_flags[@]}" "${unit_flags[@]}" -DNV_WEBOS tests/sense_tv.c src/sensetv.c src/senseacao.c src/js.c -lm -o "$work/bin1-webos"
+"$work/bin1-webos"
+if [ "${1:-}" = "--unit" ]; then exit 0; fi
 
 # Binario 2: streams.c + sensetv.c + ajustes.c real com persistencia atomica em ajustes.txt
 sensetv_flags=("${strict_flags[@]}")

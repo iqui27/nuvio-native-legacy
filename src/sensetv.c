@@ -24,10 +24,8 @@
 #pragma weak rede_saude_offline
 #pragma weak rede_hosts_ler
 #pragma weak sensesaude_listar
-#pragma weak video_dv_fase
 #pragma weak video_dts_saida
 #pragma weak video_tem_atmos
-#pragma weak video_tem_dolby_vision
 #pragma weak video_velocidade_bloqueada
 #pragma weak ajustes_fonte_hdr
 #pragma weak ajustes_fonte_prioridade
@@ -36,6 +34,9 @@
 
 extern NV_WEAK_ATTR void stream_capacidades(int *hdr, int *dv, int *hevc, int *av1);
 extern NV_WEAK_ATTR void stream_audio_capacidades(int *truehd, int *dts, int *dtshd, int *eac3, int *ac3);
+#ifdef NV_WEBOS
+extern NV_WEAK_ATTR const char *video_webos_hdr_observado(void);
+#endif
 extern NV_WEAK_ATTR void stream_farol_fatos(int *fonteDv, int *fonteHdr, int *fonteGBx10, int *fonteMbps,
                                             int *fonteDebrid, int *temOutraFonte, int *temFonteMenor,
                                             int *temFonteSemDv, int *temFonteSemDts, int *tvHdr,
@@ -109,16 +110,21 @@ static void avaliarVideo(SenseTvLinha *ln, int hevc, int av1) {
 }
 
 static void avaliarHdrDv(SenseTvLinha *ln, int hdr, int dv) {
-  VideoDvFase dvFase;
-  memset(&dvFase, 0, sizeof dvFase);
-  if (video_dv_fase) video_dv_fase(&dvFase);
-  if (video_tem_dolby_vision) (void)video_tem_dolby_vision();
-  (void)dvFase;
-
-  // Apenas stream_capacidades(&hdr, &dv, ...) confirma o painel da TV;
-  // metadados de arquivo (video_dv_fase.perfil / fonte) nao contam aqui.
   ln->cat = SENSE_TV_CAT_HDR_DV;
   copiarTxt(ln->nome, sizeof ln->nome, txtLoc(FT_SENSE_TV_HDR_DV));
+#ifdef NV_WEBOS
+  if (hdr < 0 && dv < 0 && video_webos_hdr_observado) {
+    const char *formato = video_webos_hdr_observado();
+    if (formato) {
+      ln->estado = SENSE_TV_CONFIRMADO;
+      ln->evidencia = SENSE_TV_EVID_REPRODUCAO;
+      copiarTxt(ln->valor, sizeof ln->valor, formato);
+      copiarTxt(ln->resultado, sizeof ln->resultado, txtLoc("Formato no player"));
+      copiarTxt(ln->justificativa, sizeof ln->justificativa, txtLoc(FT_SENSE_TV_EVID_REPRODUCAO));
+      return;
+    }
+  }
+#endif
   if (hdr > 0 || dv > 0) {
     ln->estado = SENSE_TV_CONFIRMADO;
     ln->evidencia = SENSE_TV_EVID_BACKEND;
@@ -162,12 +168,12 @@ static void avaliarAudio(SenseTvLinha *ln, int truehd, int dts, int dtshd, int e
 }
 
 static void avaliarDtsAtmos(SenseTvLinha *ln, int truehd, int dts, int dtshd) {
+  ln->cat = SENSE_TV_CAT_DTS_ATMOS;
+  copiarTxt(ln->nome, sizeof ln->nome, txtLoc(FT_SENSE_TV_DTS_ATMOS));
+#ifndef NV_WEBOS
   const char *dtsConv = video_dts_saida ? video_dts_saida() : NULL;
   int atmos = video_tem_atmos ? video_tem_atmos() : 0;
   int passthrough = video_velocidade_bloqueada ? video_velocidade_bloqueada() : 0;
-
-  ln->cat = SENSE_TV_CAT_DTS_ATMOS;
-  copiarTxt(ln->nome, sizeof ln->nome, txtLoc(FT_SENSE_TV_DTS_ATMOS));
   if (dtsConv && dtsConv[0]) {
     ln->estado = SENSE_TV_CONFIRMADO;
     ln->evidencia = SENSE_TV_EVID_CONVERSAO;
@@ -178,7 +184,9 @@ static void avaliarDtsAtmos(SenseTvLinha *ln, int truehd, int dts, int dtshd) {
     ln->evidencia = SENSE_TV_EVID_REPRODUCAO;
     copiarTxt(ln->valor, sizeof ln->valor, "Dolby Atmos (passthrough)");
     copiarTxt(ln->justificativa, sizeof ln->justificativa, txtLoc(FT_SENSE_TV_EVID_REPRODUCAO));
-  } else if (dts > 0 || dtshd > 0 || truehd > 0) {
+  } else
+#endif
+  if (dts > 0 || dtshd > 0 || truehd > 0) {
     ln->estado = SENSE_TV_CONFIRMADO;
     ln->evidencia = SENSE_TV_EVID_BACKEND;
     if (dtshd > 0) anexarItem(ln->valor, sizeof ln->valor, "DTS-HD");
@@ -347,7 +355,10 @@ int sensetv_avaliar(SenseTvMatriz *out) {
   memset(out, 0, sizeof *out);
 
   if (stream_capacidades) stream_capacidades(&hdr, &dv, &hevc, &av1);
+  // No webOS, pistas da fonte e regras de selecao/conversao nao medem a saida interna.
+#ifndef NV_WEBOS
   if (stream_audio_capacidades) stream_audio_capacidades(&truehd, &dts, &dtshd, &eac3, &ac3);
+#endif
   offline = (rede_saude_offline && rede_saude_offline()) ? 1 : 0;
   out->offline = offline;
 
