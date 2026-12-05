@@ -220,7 +220,15 @@ RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario) {
 void rede_parar_quando(int (*parar)(void *),void *usuario){
   redeParar=parar;redePararUsuario=usuario;
 }
+#ifdef NV_WEBOS
+static _Thread_local const int *paradaFio;
+#endif
 int rede_deve_parar(void) {
+#ifdef NV_WEBOS
+  // A sync worker told to stop at exit also leaves waits outside libcurl
+  // (the token refresh of another worker, sessao.c).
+  if (paradaFio && __atomic_load_n(paradaFio, __ATOMIC_ACQUIRE)) return 1;
+#endif
 #if defined(NV_TPK40) || defined(NV_UM_FIO)
   RedeFio *f = redeFio();
   if (f == &fioReserva) return 0;
@@ -229,7 +237,29 @@ int rede_deve_parar(void) {
   return redeParar && redeParar(redePararUsuario) ? 1 : 0;
 #endif
 }
-static int redeParou(void){return (redeCancelLocal&&*redeCancelLocal)||(redeParar&&redeParar(redePararUsuario));}
+// webOS: os fios de sync da conta (sync.c) ligam aqui uma bandeira de parada.
+// Na saida do app ela corta o pedido em curso e impede novos, para que o fio
+// termine (e solte os handles da libcurl) ANTES da limpeza de saida do
+// processo — sem isso o OpenSSL era desmontado sob um fio ainda ativo
+// (SIGSEGV em libcrypto, arquivos core.* enchendo o armazenamento da LG).
+#ifdef NV_WEBOS
+void rede_cancelamento_fio(const int *parando) { paradaFio = parando; }
+
+static int pararFio(void) {
+  if (!paradaFio || !__atomic_load_n(paradaFio, __ATOMIC_ACQUIRE)) return 0;
+  redeCancelouLocal = 1;
+  return 1;
+}
+
+static int vigiarParadaFio(void *u, long long dlTotal, long long dlAgora,
+                           long long ulTotal, long long ulAgora) {
+  (void)u; (void)dlTotal; (void)dlAgora; (void)ulTotal; (void)ulAgora;
+  return pararFio();
+}
+#else
+#define pararFio() 0
+#endif
+static int redeParou(void){return (redeCancelLocal&&*redeCancelLocal)||(redeParar&&redeParar(redePararUsuario))||pararFio();}
 static unsigned long redeAgoraMs(void);
 
 static long redeLimiteAtual(void) {
@@ -664,7 +694,18 @@ static char *juntarCabs(const char *const *cab, const char *extra);
 int rede_pedir(const RedePedido *p, RedeResposta *r) {
   if (!r) return 0;
   memset(r, 0, sizeof *r);
-  // Os demais pedidos continuam indisponiveis: o XHR nao cumpre o contrato.
+  /*
+   * GATE DO TRANSPORTE .WGT (__EMSCRIPTEN__ / navegador Tizen WebApp):
+   * Em .wgt todo HTTP passa por fetch()/XHR do browser:
+   *  - Cabecalhos de sessao/credencial (Authorization, Cookie) disparam
+   *    preflight CORS ou sao cabecalhos proibidos pelo spec Fetch (Cookie e
+   *    descartado/ocultado pelo navegador e Set-Cookie HttpOnly nao e exposto ao JS);
+   *  - Metodos de mutacao (POST/PUT/DELETE) e bloqueio de redirects (!p->seguir)
+   *    nao tem garantia de isolamento cross-origin no XHR do WGT.
+   * Portanto rede_pedir() aceita apenas GET streaming publico HTTPS (ou sonda
+   * sem corpo) e recusa com REDE_INDISPONIVEL pedidos autenticados/mutacoes.
+   * A UI do AIOStreams nao deve prometer sessao/edicao PUT neste transporte.
+   */
   if (p && p->receber_corpo && p->url && !strncmp(p->url,"https://",8) &&
       (!p->metodo || !strcmp(p->metodo,"GET")) && !p->seguir && !p->cabecalhos &&
       !p->corpo && !p->n_corpo && !p->job && !p->parar && !p->intervalo &&
@@ -738,6 +779,19 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   r->erro = REDE_INDISPONIVEL;
   return 0; /* nenhum XHR: nao prometer teto, timeout ou cancel inexistentes */
 }
+
+/* No transporte .wgt, gestao de cookie aiostreams.config-session por RAM nao existe
+ * devido ao sandbox Fetch/XHR do browser (cookies HttpOnly/Cookie header indisponiveis). */
+int rede_aio_sessao_definir(const char *escopo, const char *url, const char *valor, int maxAgeSeg) {
+  (void)escopo; (void)url; (void)valor; (void)maxAgeSeg;
+  return 0;
+}
+int rede_aio_sessao_cabecalho(const char *escopo, const char *url, char *dst, size_t n) {
+  (void)escopo; (void)url;
+  if (dst && n) dst[0] = 0;
+  return 0;
+}
+void rede_aio_sessao_limpar(const char *escopo) { (void)escopo; }
 
 // Junta o vetor de cabecalhos numa string com uma linha por cabecalho.
 static char *juntarCabs(const char *const *cab, const char *extra) {
@@ -2426,6 +2480,12 @@ static void opcoesComuns(void *c, unsigned long prazoMs) {
 #endif
   curl_setopt(c, OPT_TIMEOUT_MS, (long)prazoMs);
   curl_setopt(c, OPT_CONNECTTIMEOUT_MS, (long)conexaoMs(prazoMs));
+#ifdef NV_WEBOS
+  if (paradaFio) {
+    curl_setopt(c, OPT_XFERINFOFUNCTION, vigiarParadaFio);
+    curl_setopt(c, OPT_NOPROGRESS, (long)0);
+  }
+#endif
   // O app roda com fios; sem NOSIGNAL a libcurl usa alarmes para o timeout de
   // DNS e pode derrubar o processo inteiro a partir de um fio secundario.
   curl_setopt(c, OPT_NOSIGNAL, (long)1);
@@ -3320,6 +3380,142 @@ static int abrir(void) { return abrirReal(); }
 void rede_preparar(void) { abrir(); }
 #endif
 
+/* Cofre volatil exclusivamente em RAM para cookie `aiostreams.config-session`.
+ * Nunca persiste em disco, nunca loga valores, isola por escopo (conta/perfil/
+ * instancia) + origem HTTPS + prefixo de subpath, e nunca reencaminha cross-origin. */
+#define AIO_JAR_SLOTS 16
+#define AIO_JAR_TTL_PADRAO_S 43200u
+typedef struct {
+  int ativo;
+  char escopo[96];
+  char origem[256];
+  char caminho[512];
+  char valor[512];
+  uint64_t expiraMs;
+} AioJarSlot;
+static pthread_mutex_t aioJarTrava = PTHREAD_MUTEX_INITIALIZER;
+static AioJarSlot aioJar[AIO_JAR_SLOTS];
+
+static uint64_t aioJarAgoraMs(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+static int aioJarLimparSlot(AioJarSlot *s) {
+  volatile char *v = (volatile char *)s->valor;
+  for (size_t i = 0; i < sizeof s->valor; i++) v[i] = 0;
+  memset(s, 0, sizeof *s);
+  return 0;
+}
+static int aioJarUrlPartes(const char *url, char *origem, size_t no, char *caminho, size_t nc) {
+  const char *p, *fim, *q, *hostFim;
+  size_t i;
+  if (!url || strncasecmp(url, "https://", 8)) return 0;
+  p = url + 8;
+  fim = p + strcspn(p, "/?#");
+  if (p == fim || memchr(p, '@', (size_t)(fim - p)) || memchr(p, '%', (size_t)(fim - p))) return 0;
+  for (const unsigned char *c = (const unsigned char *)url; *c; c++)
+    if (*c <= 32 || *c == 127 || *c == '\\') return 0;
+  hostFim = fim;
+  (void)hostFim;
+  if ((size_t)(fim - url) >= no) return 0;
+  memcpy(origem, "https://", 8);
+  for (i = 8; i < (size_t)(fim - url); i++) origem[i] = (char)tolower((unsigned char)url[i]);
+  origem[i] = 0;
+  if (*fim == '/') {
+    q = fim + strcspn(fim, "?#");
+    const char *api = strstr(fim, "/api/v1/");
+    size_t plen = api && api < q ? (size_t)(api - fim) : (size_t)(q - fim);
+    while (plen > 0 && fim[plen - 1] == '/') plen--;
+    if (plen >= nc) return 0;
+    if (plen) memcpy(caminho, fim, plen);
+    caminho[plen] = 0;
+  } else {
+    caminho[0] = 0;
+  }
+  return 1;
+}
+static int aioJarValorSeguro(const char *v) {
+  if (!v || !*v || strlen(v) >= 512) return 0;
+  for (const unsigned char *p = (const unsigned char *)v; *p; p++)
+    if (*p <= 32 || *p == 127 || *p == ';') return 0;
+  return 1;
+}
+int rede_aio_sessao_definir(const char *escopo, const char *url, const char *valor, int maxAgeSeg) {
+  char origem[256], caminho[512];
+  if (!escopo || !*escopo || strlen(escopo) >= 96 || !aioJarUrlPartes(url, origem, sizeof origem, caminho, sizeof caminho))
+    return 0;
+  if (!valor || !*valor || maxAgeSeg == 0) {
+    pthread_mutex_lock(&aioJarTrava);
+    for (int i = 0; i < AIO_JAR_SLOTS; i++) {
+      if (aioJar[i].ativo && !strcmp(aioJar[i].escopo, escopo) && !strcmp(aioJar[i].origem, origem))
+        aioJarLimparSlot(&aioJar[i]);
+    }
+    pthread_mutex_unlock(&aioJarTrava);
+    return 1;
+  }
+  if (!aioJarValorSeguro(valor)) return 0;
+  uint64_t ttl = maxAgeSeg > 0 ? (uint64_t)(maxAgeSeg > 43200 ? 43200 : maxAgeSeg) : AIO_JAR_TTL_PADRAO_S;
+  uint64_t expira = aioJarAgoraMs() + ttl * 1000u;
+  pthread_mutex_lock(&aioJarTrava);
+  int slot = -1;
+  for (int i = 0; i < AIO_JAR_SLOTS; i++) {
+    if (aioJar[i].ativo && !strcmp(aioJar[i].escopo, escopo) &&
+        !strcmp(aioJar[i].origem, origem) && !strcmp(aioJar[i].caminho, caminho)) {
+      slot = i; break;
+    }
+    if (slot < 0 && !aioJar[i].ativo) slot = i;
+  }
+  if (slot < 0) slot = 0;
+  aioJarLimparSlot(&aioJar[slot]);
+  aioJar[slot].ativo = 1;
+  snprintf(aioJar[slot].escopo, sizeof aioJar[slot].escopo, "%s", escopo);
+  snprintf(aioJar[slot].origem, sizeof aioJar[slot].origem, "%s", origem);
+  snprintf(aioJar[slot].caminho, sizeof aioJar[slot].caminho, "%s", caminho);
+  snprintf(aioJar[slot].valor, sizeof aioJar[slot].valor, "%s", valor);
+  aioJar[slot].expiraMs = expira;
+  pthread_mutex_unlock(&aioJarTrava);
+  return 1;
+}
+static int aioJarCaminhoCasa(const char *reqPath, const char *prefixo) {
+  size_t np = strlen(prefixo);
+  if (!np) return 1;
+  if (strncmp(reqPath, prefixo, np)) return 0;
+  return reqPath[np] == 0 || reqPath[np] == '/';
+}
+int rede_aio_sessao_cabecalho(const char *escopo, const char *url, char *dst, size_t n) {
+  char origem[256], caminho[512];
+  uint64_t agora;
+  int ok = 0;
+  if (dst && n) dst[0] = 0;
+  if (!escopo || !*escopo || !dst || n < 64 || !aioJarUrlPartes(url, origem, sizeof origem, caminho, sizeof caminho))
+    return 0;
+  agora = aioJarAgoraMs();
+  pthread_mutex_lock(&aioJarTrava);
+  for (int i = 0; i < AIO_JAR_SLOTS; i++) {
+    if (!aioJar[i].ativo) continue;
+    if (agora >= aioJar[i].expiraMs) { aioJarLimparSlot(&aioJar[i]); continue; }
+    if (!strcmp(aioJar[i].escopo, escopo) && !strcmp(aioJar[i].origem, origem) &&
+        aioJarCaminhoCasa(caminho, aioJar[i].caminho)) {
+      int w = snprintf(dst, n, "Cookie: aiostreams.config-session=%s", aioJar[i].valor);
+      ok = w > 0 && (size_t)w < n;
+      if (!ok) dst[0] = 0;
+      break;
+    }
+  }
+  pthread_mutex_unlock(&aioJarTrava);
+  return ok;
+}
+void rede_aio_sessao_limpar(const char *escopo) {
+  pthread_mutex_lock(&aioJarTrava);
+  for (int i = 0; i < AIO_JAR_SLOTS; i++) {
+    if (!aioJar[i].ativo) continue;
+    if (!escopo || !*escopo || !strcmp(aioJar[i].escopo, escopo))
+      aioJarLimparSlot(&aioJar[i]);
+  }
+  pthread_mutex_unlock(&aioJarTrava);
+}
+
 /* Request novo isolado do handle/controles por fio dos wrappers. */
 // Trusted Mozilla bundle configured once at startup. Android's libcurl has
 // no system CA fallback; strict per-request TLS also needs this bundle.
@@ -3473,6 +3669,7 @@ static char *rede_baixar_interno3(const char *url, int segundos, long *tam,
   // Marca do pedido CANCELADO anterior deste fio: e do pedido que parou, nao
   // deste — sem limpar aqui o corpo deste e descartado na saida (#775).
   redeCancelouLocal = 0;
+  if (pararFio()) return NULL;
   // Endereco de API de metadados que ja respondeu "nao existe" (ou host em
   // recuo por timeout): nao pede de novo — ver negcache.h.
   if (!status && negcache_barra(url, (long)time(NULL))) return NULL;
@@ -4002,6 +4199,7 @@ static char *postarNativo(const char *url, int segundos, const char *const *cab,
   redeCurlLocal = 0;
   redeCancelouLocal = 0;
   anotarErro(0);
+  if (pararFio()) return NULL;
   if (!url || !*url) { anotarErro(3); return NULL; }
   if (!abrir()) { anotarErro(2); return NULL; }
   c = seguro ? curl_init() : pegarHandle(url);
@@ -4750,12 +4948,104 @@ static void rangeDiagLog(const RangeDiag *d, const char *kind, void *c,
 /* `final` (8192 bytes, optional) receives the address that answered 206 when
  * at least one redirect was followed, "" otherwise; `cross` says whether that
  * address is on another origin (credential headers were NOT sent to it). */
-static char *range64(const char *url, const char *headers,
+/* DEBRID CONNECTION GATE (27/11/2026, Shield, TorBox nexus-272). ANDROID ONLY,
+ * SIDE READS ONLY (rede_lateral). With the player's 4 connections, the 3 mkvass
+ * pool threads and the thumbnail thread each kept their own socket to the same
+ * TorBox server: 7 open at once, and the server stopped answering this IP. On
+ * Android the player keeps 3 for these hosts (MediaHttpBudget.kt) and the side
+ * readers share 1 here: one Range at a time, socket closed after. Never on
+ * Samsung or LG (their converter reads the whole file with 4 workers and the
+ * TV's player is outside this budget) and never for a reader that is not
+ * lateral (the DTS converter feeds the player). A waiter sees its cancel token
+ * every 50 ms and gives up at its own deadline: Stop and seek never wait on it.
+ * An add-on host learned to redirect to a debrid CDN counts as that CDN, so a
+ * side read through the add-on link is in the gate too. */
+#ifdef NV_ANDROID
+static int hostLimitaPorUsuario(const char *url) {
+  static const char *const fim[] = { "tb-cdn.st", "torbox.app", "real-debrid.com", "rdeb.io",
+    "alldebrid.com", "debrid.it", "premiumize.me", "debrid-link.com", "debrid-link.fr",
+    "offcloud.com", "easydebrid.com" };
+  char h[96];
+  size_t i, nh;
+  if (!url) return 0;
+  hostDaUrl(url, h, sizeof h);
+  nh = strlen(h);
+  for (i = 0; i < sizeof fim / sizeof *fim; i++) {
+    size_t nf = strlen(fim[i]);
+    if (nh >= nf && !strcasecmp(h + nh - nf, fim[i]) && (nh == nf || h[nh - nf - 1] == '.')) return 1;
+  }
+  return 0;
+}
+#define DEBRID_VIA_N 8
+static char debridVia[DEBRID_VIA_N][96];
+static int debridViaProx;
+static pthread_mutex_t debridViaTrava = PTHREAD_MUTEX_INITIALIZER;
+static int viaDebrid(const char *url) {
+  char h[96];
+  int i, achou = 0;
+  if (!url) return 0;
+  hostDaUrl(url, h, sizeof h);
+  if (!h[0]) return 0;
+  pthread_mutex_lock(&debridViaTrava);
+  for (i = 0; i < DEBRID_VIA_N && !achou; i++) achou = debridVia[i][0] && !strcasecmp(debridVia[i], h);
+  pthread_mutex_unlock(&debridViaTrava);
+  return achou;
+}
+// `pedido` answered from `final`: an add-on host that sends to a debrid CDN is remembered as one.
+static void aprenderVia(const char *pedido, const char *final) {
+  char h[96];
+  int i;
+  if (!pedido || !final || !final[0] || !hostLimitaPorUsuario(final) || hostLimitaPorUsuario(pedido)) return;
+  hostDaUrl(pedido, h, sizeof h);
+  if (!h[0]) return;
+  pthread_mutex_lock(&debridViaTrava);
+  for (i = 0; i < DEBRID_VIA_N; i++) if (debridVia[i][0] && !strcasecmp(debridVia[i], h)) break;
+  if (i == DEBRID_VIA_N) {
+    snprintf(debridVia[debridViaProx], sizeof debridVia[0], "%s", h);
+    debridViaProx = (debridViaProx + 1) % DEBRID_VIA_N;
+  }
+  pthread_mutex_unlock(&debridViaTrava);
+}
+static pthread_mutex_t debridTrava = PTHREAD_MUTEX_INITIALIZER;
+static unsigned long redeAgoraMs(void);
+// 1 = holds the gate, 0 = not needed, -1 = cancelled while waiting, -2 = `prazoMs` passed while waiting.
+static int debridEntrar(const char *url, volatile int *cancel, unsigned long prazoMs) {
+  unsigned long t0;
+  if (!redeLateral || !url || (!hostLimitaPorUsuario(url) && !viaDebrid(url))) return 0;
+  t0 = redeAgoraMs();
+  while (pthread_mutex_trylock(&debridTrava)) {
+    struct timespec d = { 0, 50L * 1000000L };
+    if ((cancel && __atomic_load_n(cancel, __ATOMIC_RELAXED)) || (redeCancelLocal && *redeCancelLocal)) return -1;
+    if (redeAgoraMs() - t0 >= prazoMs) return -2;
+    nanosleep(&d, NULL);
+  }
+  return 1;
+}
+static void debridSair(int dentro) {
+  if (dentro != 1) return;
+  pthread_mutex_unlock(&debridTrava);
+}
+#else
+static void aprenderVia(const char *pedido, const char *final) { (void)pedido; (void)final; }
+static int debridEntrar(const char *url, volatile int *cancel, unsigned long prazoMs) {
+  (void)url; (void)cancel; (void)prazoMs; return 0;
+}
+static void debridSair(int dentro) { (void)dentro; }
+#endif
+
+static unsigned long calmaFalta(const char *url, int *erro, int *avisar);
+static unsigned long calmaAbrir(const char *url, int erro);
+static void calmaSoltar(const char *url);
+static int conexaoRecusada(int e);
+static void corteHostDe(const char *u, char *h, size_t n);
+
+static char *range64Bruto(const char *url, const char *headers,
                               int64_t start, int64_t end, long *size,
                               int64_t *total, int *status,
                               volatile int *cancelled, char *final, int *cross,
                               volatile int *urgent,unsigned idle_ms,int *stalled,
-                              void (*retry)(void *,int),void *retry_arg, int strict_tls) {
+                              void (*retry)(void *,int),void *retry_arg, int strict_tls,
+                              int *dentro) {
   char current[8192], range[64], origin[128];
   int hop, public_only = 0, downgraded = 0;
   if(stalled) *stalled=0;
@@ -4781,10 +5071,25 @@ static char *range64(const char *url, const char *headers,
     long http = 0;
     char redirected[8192] = "", *next = NULL;
     if (cancelled && __atomic_load_n(cancelled, __ATOMIC_RELAXED)) return NULL;
+    // Android side read: the debrid gate for this hop's host (the add-on's, when it is known to send to a debrid
+    // CDN, or the CDN's after the redirect). Held until the call returns.
+    if (!*dentro) { int d = debridEntrar(current, cancelled, 20000UL); if (d < 0) return NULL; *dentro = d; }
     memset(&r, 0, sizeof r);
     r.requested = start; r.limit = end - start + 1; r.total = -1; r.cancel = cancelled;
     r.urgent=urgent; r.idle_ms=idle_ms; r.stalled=stalled; r.progress_ms=pedidoAgoraMs();
     r.retry=retry; r.retry_arg=retry_arg;
+    // #385 on this path too (27/11/2026): thumbnails (miniatura.c) and the other side readers come through here,
+    // and never checked the pause of a host that refused a connection. Side reads skip a paused host.
+    if (redeLateral) {
+      int e0 = 0, avisar = 0;
+      unsigned long falta = calmaFalta(current, &e0, &avisar);
+      if (falta) {
+        if (avisar) { char h[96]; corteHostDe(current, h, sizeof h);
+          printf("[rede] %s em pausa (recusou conexao, curl %d): Range lateral sem conexao por mais %lu ms\n", h, e0, falta);
+          fflush(stdout); }
+        return NULL;
+      }
+    }
     c = pegarHandle(current);
     if (!c) return NULL;
     opcoesComuns(c, 15000);
@@ -4832,6 +5137,13 @@ static char *range64(const char *url, const char *headers,
 #endif
     if (list && slist_free) slist_free(list);
     soltarHandleR(c, result, current);
+    if (redeLateral && conexaoRecusada(result)) {
+      char h[96]; unsigned long pa = calmaAbrir(current, result);
+      if (strcmp(current, url)) calmaAbrir(url, result);
+      corteHostDe(current, h, sizeof h);
+      printf("[rede] %s recusou conexao (curl %d, Range lateral): sem conexao nova a este host por %lu ms\n", h, result, pa);
+      fflush(stdout);
+    } else if (redeLateral && !result && http >= 200 && http < 300) calmaSoltar(current);
     if (!result && http >= 300 && http < 400 && redirected[0]) {
       char host[128];
       free(r.body.p);
@@ -4852,6 +5164,7 @@ static char *range64(const char *url, const char *headers,
           fflush(stdout);
         }
       }
+      aprenderVia(current, redirected);
       snprintf(current, sizeof current, "%s", redirected);
       continue;
     }
@@ -4877,6 +5190,18 @@ static char *range64(const char *url, const char *headers,
     return NULL;
   }
   return NULL;
+}
+static char *range64(const char *url, const char *headers,
+                              int64_t start, int64_t end, long *size,
+                              int64_t *total, int *status,
+                              volatile int *cancelled, char *final, int *cross,
+                              volatile int *urgent,unsigned idle_ms,int *stalled,
+                              void (*retry)(void *,int),void *retry_arg, int strict_tls) {
+  int dentro = 0;
+  char *b = range64Bruto(url,headers,start,end,size,total,status,cancelled,final,cross,
+                         urgent,idle_ms,stalled,retry,retry_arg,strict_tls,&dentro);
+  debridSair(dentro);
+  return b;
 }
 char *rede_baixar_trecho64_vigiado_retry(const char *url,const char *headers,
     int64_t start,int64_t end,long *size,int64_t *total,int *status,
@@ -5289,6 +5614,22 @@ static void calmaSoltar(const char *url) {
   pthread_mutex_unlock(&calmaTrava);
 }
 
+// ONE PAUSE FOR EVERY SIDE READER (27/11/2026). The Android player (Kotlin) reports the connections it gets
+// refused, but never waits on the pause (the .tpk rule: side readers yield, the player does not); the hardware
+// thumbnails check it before opening. One table: a TorBox node that refused the player is left alone by the
+// thumbnails and the subtitle prefetch too.
+unsigned long rede_calma_falta(const char *url) { int e = 0, a = 0; return url ? calmaFalta(url, &e, &a) : 0; }
+unsigned long rede_calma_recusou(const char *url, int erro) {
+  char h[96]; unsigned long p;
+  if (!url) return 0;
+  p = calmaAbrir(url, erro);
+  corteHostDe(url, h, sizeof h);
+  printf("[rede] %s recusou conexao do player (curl %d): pausa de %lu ms para todos os leitores\n", h, erro, p);
+  fflush(stdout);
+  return p;
+}
+void rede_calma_atendeu(const char *url) { if (url) calmaSoltar(url); }
+
 long rede_corte_host(const char *url) {
   char h[96];
   long t = 0;
@@ -5326,9 +5667,32 @@ static void corteAprender(const char *url, long veio) {
   }
 }
 
+static char *trechoStBruto(const char *url, int segundos, long long ini, long long fim,
+                            long *tam, int *status, int *erro,
+                            char *final, unsigned tamFinal, int *dentro);
 char *rede_baixar_trecho_st(const char *url, int segundos, long long ini, long long fim,
                             long *tam, int *status, int *erro,
                             char *final, unsigned tamFinal) {
+  int dentro = 0;
+  char *b = trechoStBruto(url, segundos, ini, fim, tam, status, erro, final, tamFinal, &dentro);
+  debridSair(dentro);
+  return b;
+}
+// The Android debrid gate (top of the Range readers) for `u` within what is left of `prazo`: 0 = go on,
+// else the curl code to fail with (42 cancelled while waiting, 28 the deadline passed while waiting).
+static int stPortao(const char *u, unsigned long t0, unsigned long prazo, int *dentro) {
+  unsigned long gasto = redeAgoraMs() - t0;
+  int d;
+  if (*dentro) return 0;
+  d = debridEntrar(u, NULL, gasto < prazo ? prazo - gasto : 0);
+  if (d == -1) return 42;
+  if (d == -2) return 28;
+  *dentro = d;
+  return 0;
+}
+static char *trechoStBruto(const char *url, int segundos, long long ini, long long fim,
+                            long *tam, int *status, int *erro,
+                            char *final, unsigned tamFinal, int *dentro) {
   unsigned long t0 = redeAgoraMs(),
                 prazo = (unsigned long)(segundos > 0 ? segundos : 30) * 1000UL;
   long pedido = (long)(fim - ini + 1), veio = 0;
@@ -5359,6 +5723,7 @@ char *rede_baixar_trecho_st(const char *url, int segundos, long long ini, long l
       return NULL;
     }
   }
+  if (url && (e = stPortao(url, t0, prazo, dentro)) != 0) { if (erro) *erro = e; return NULL; }
   if (!url || pedido <= 0) return trechoUmaVez(url, segundos, ini, fim, tam, status, erro, final, tamFinal);
   snprintf(atual, sizeof atual, "%s", url);
   for (;;) {
@@ -5372,8 +5737,10 @@ char *rede_baixar_trecho_st(const char *url, int segundos, long long ini, long l
       if (gasto + 1000UL > prazo) { e = e ? e : 28; goto falhou; }
       seg = (int)((prazo - gasto + 999UL) / 1000UL);
     }
+    if ((e = stPortao(atual, t0, prazo, dentro)) != 0) goto falhou;
     r = trechoUmaVez(atual, seg, a, b, &n, &st, &e, fin, sizeof fin);
     pedacos++;
+    aprenderVia(atual, fin);
     if (pedacos == 1 && final && tamFinal) snprintf(final, tamFinal, "%s", fin);
     // Pedaco seguinte que falhou sem trazer NADA, depressa (nao e o prazo): o
     // servidor recusou o resto. A diferenca para "rede lenta" e o que decide o

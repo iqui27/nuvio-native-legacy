@@ -25,6 +25,18 @@ typedef struct {
   char emissoras[ESP_MAX_EMISSORAS][80];
 } EspEvento;
 
+#define ESP_MAX_CLASSIF 64
+typedef struct {
+  char id[80], nome[120], curto[100], sigla[20], logo[512];
+  char cor[8], corAlternativa[8], grupo[80];
+  int pos, jogos, vitorias, empates, derrotas, pontos, saldo;
+} EspClassif;
+
+#define ESP_MAX_STATS 12
+typedef struct {
+  char rotulo[64], casa[24], fora[24];
+} EspEstatistica;
+
 int esportes_modalidades_n(void);
 const EspModalidade *esportes_modalidade(int i);
 /* Parsing/matching are pure: no requests and no access to the player. */
@@ -96,4 +108,16 @@ int esportes_ligas_n(void);
 const EspLiga *esportes_liga(int i);
 int esportes_eventos_n(void);
 const EspEvento *esportes_evento(int i);
+/* League standings and optional match boxscore stats (pure JSON parsers + cached fetchers). */
+int esportes_classificacao_ler(const char *json, EspClassif *out, int cap);
+int esportes_estatisticas_ler(const char *json, EspEstatistica *out, int cap);
+void esportes_pedir_classificacao(int modalidade, const EspLiga *liga);
+int esportes_classificacao_carregando(void);
+int esportes_classificacao_erro(void);
+int esportes_classificacao_n(void);
+const EspClassif *esportes_classificacao_item(int i);
+void esportes_pedir_estatisticas(int modalidade, const EspLiga *liga, const char *eventoId);
+int esportes_estatisticas_carregando(void);
+int esportes_estatisticas_n(void);
+const EspEstatistica *esportes_estatistica_item(int i);
 #endif

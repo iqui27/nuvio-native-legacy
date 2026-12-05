@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "audioescolha.h"
 #include "audioinfo.h"
 #include "linguas.h"
 #include "video_audio_mkv.h"
@@ -66,6 +67,19 @@ int main(void) {
       assert(nv_audio_mkv_rotular(w, 2, nn, 2) == 1);
       assert(!strcmp(w[0].rotulo, "English  \xc2\xb7  DTS-HD 5.1"));
       assert(!strcmp(w[1].rotulo, "English  \xc2\xb7  DTS 5.1")); } }
+  /* A repeated scan resets the DTS-HD suffix before applying the track name.
+   * The name field stays unchanged, but its label suffix still needs restoring. */
+  { NvAudioMkvTrack tr[1] = { {2, 6, "A_DTS/LOSSLESS", "en", "Director \xc2\xb7 Commentary", 3} };
+    VideoFaixa f = tv(0, "dts", "en", 6);
+    snprintf(f.rotulo, sizeof f.rotulo, "English  \xc2\xb7  DTS 5.1");
+    assert(nv_audio_mkv_rotular(&f, 1, tr, 1) == 1);
+    assert(nv_audio_mkv_aplicar_nomes(&f, 1, tr, 1) == 1);
+    assert(strstr(f.rotulo, "Director - Commentary"));
+    assert(nv_audio_mkv_rotular(&f, 1, tr, 1) == 1);
+    assert(nv_audio_mkv_aplicar_nomes(&f, 1, tr, 1) == 1);
+    char *name = strstr(f.rotulo, "Director - Commentary");
+    assert(name && !strstr(name + strlen("Director - Commentary"), "Director - Commentary"));
+  }
   /* The TV left one DTS row out: which of two identical file tracks it is
    * can't be told, so its label stays plain (never guess). */
   { NvAudioMkvTrack amb[2] = { {2, 6, "A_DTS", "en", "x", 3}, {3, 6, "A_DTS", "en", "x", 1} };
@@ -84,6 +98,32 @@ int main(void) {
     snprintf(l[1].rotulo, sizeof l[1].rotulo, "English  \xc2\xb7  DTS 5.1");
     assert(nv_audio_mkv_rotular(l, 2, hd, 1) == 0);
     assert(!strcmp(l[1].rotulo, "English  \xc2\xb7  DTS 5.1")); }
-  puts("PASS video_audio_mkv: omitted DTS (same language too) recovered once, ambiguous rows left alone, DTS-HD/MA labels");
+  /* The recovered rows are real candidates for the playback audio order.
+   * Polish exists only as an omitted DTS track: after recovery the Polish
+   * preference leaves the TV's default AC-3 and chooses that DTS row. */
+  { VideoFaixa r[NV_FAIXA_MAX];
+    r[0] = tv(0, "ac3", "en", 6);
+    int nr = nv_audio_mkv_omitidas(r, 1, NV_FAIXA_MAX, 5, codec, idioma, canais, nome, ling_casa, audioinfo_codec);
+    assert(nr == 4 && nv_audio_mkv_recuperado(&r[1]) && r[3].ordinalMkv == 3);
+    AudioCand c[NV_FAIXA_MAX];
+    for (int i = 0; i < nr; i++) {
+      snprintf(r[i].rotulo, sizeof r[i].rotulo, "%s track %d", r[i].idioma, i);
+      c[i] = (AudioCand){ r[i].idioma, r[i].codec, r[i].rotulo, r[i].canais,
+                          audioesc_dts_truehd(r[i].codec, r[i].rotulo), 1, r[i].numero };
+    }
+    int origem = 0;
+    assert(audioesc_escolher_com(c, nr, NULL, "pl", "", "", &origem) == 3 && origem == AUDIOESC_PREF1);
+    assert(audioesc_escolher_com(c, nr, NULL, "en", "", "", &origem) == 0 && origem == AUDIOESC_PREF1);
+    /* A hand-picked hidden DTS row wins over the automatic language order
+     * after the same MKV recovery (remembered by metadata, not by a native
+     * selectTrack index, because the row has no native index). */
+    AudioLembrada mem; memset(&mem, 0, sizeof mem);
+    snprintf(mem.idioma, sizeof mem.idioma, "pol");
+    snprintf(mem.codec, sizeof mem.codec, "dts");
+    snprintf(mem.rotulo, sizeof mem.rotulo, "%s", c[3].rotulo);
+    mem.canais = 6; mem.numero = -1;
+    assert(audioesc_escolher_com(c, nr, &mem, "en", "", "", &origem) == 3 && origem == AUDIOESC_LEMBRADA);
+  }
+  puts("PASS video_audio_mkv: omitted DTS recovered once, manual/preference order sees them, DTS-HD/MA labels");
   return 0;
 }

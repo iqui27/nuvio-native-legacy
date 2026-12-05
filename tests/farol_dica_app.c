@@ -67,6 +67,8 @@ static char espAddonsAlvo[64];
 static char espStreamAlvo[64];
 static char espStreamListaAlvo[64];
 static int espLimparFonteVod;
+static int espTravaChamadas, espTravaT, espTravaE, stubTravaT, stubTravaE;
+static int stubDescPronto = -1;
 
 static long long relogioFake(void) { return stubAgoraS; }
 int perfis_ativo(void) { return stubPerfil; }
@@ -319,7 +321,11 @@ int detail_ep_foco(int *t, int *e) {
   return espDetailFocoE > 0;
 }
 static int ctxlista_tomar(int n) { (void)n; return 0; }
-int desc_titulo_pronto(void) { return -1; }
+int desc_titulo_pronto(void) {
+  int pronto = stubDescPronto;
+  stubDescPronto = -1;
+  return pronto;
+}
 int ajustes_retomada_morna(void) { return 0; }
 int cacheboost_backend_quadro(int n) { (void)n; return 0; }
 static int player_retomar_retido(const char *id, int t, int e) {
@@ -393,6 +399,14 @@ static void diagnostico_cancelar_vazao(void) {}
 static void aquecerAoAbrirTitulo(void) {}
 static void aquecerQuandoChegarem(void) {}
 static void prepararAoAbrir(void) {}
+static int mnArmado;
+static Uint32 mnArmadoEm;
+static void player_passivo_armar(void) {}
+static void mnAoAbrirPlayer(int passivo) { (void)passivo; }
+static void cenas_armar(const char *imdb, int t, int e, int seg, int dur) {
+  (void)imdb; (void)t; (void)e; (void)seg; (void)dur;
+}
+static int cenas_aplicar_ao_abrir(void) { return 0; }
 static int aguardandoFonte = 0;
 static int autoEsperaN = 0, stalkerRenovando = 0;
 static int preparoEspera = 0, preparoLembradaPlay = -1, fonteEscolhida = -2, fonteFalha = 0;
@@ -435,6 +449,11 @@ void juntos_escolher_titulo(const char *a, int b, int c, const char *d, const ch
 }
 static void juntosui_sala_abriu(void) {}
 static int travaui_segurar_detalhe(void) { return 0; }
+static int travaui_segurar_detalhe_em(int t, int e) {
+  espTravaChamadas++;
+  espTravaT = t; espTravaE = e;
+  return t == stubTravaT && e == stubTravaE && t > 0 && e > 0;
+}
 static int perfilPermiteReproduzir(int indice) { (void)indice; return 1; }
 int partes_disponivel(void) { return 0; }
 static int debrid_tb_disponivel(void) { return 0; }
@@ -474,6 +493,9 @@ static Uint32 homeAcaoDetEm = 0;
 static int cwRewatch, cwTocarT, cwTocarE, cwEspera;
 static CatItem cwEsperaItem;
 static Uint32 cwEsperaDesde;
+static int cenaPainelT, cenaPainelE;
+static unsigned cenaPainelCiclo;
+static char cenaPainelImdb[24];
 
 /* APP_FAROL_PEND */
 
@@ -591,7 +613,10 @@ static void zerarEspias(void) {
   espStreamAlvo[0] = 0;
   espStreamListaAlvo[0] = 0;
   espLimparFonteVod = 0;
+  espTravaChamadas = espTravaT = espTravaE = stubTravaT = stubTravaE = 0;
+  stubDescPronto = -1;
   cwRewatch = cwTocarT = cwTocarE = cwEspera = 0;
+  cenaPainelT = cenaPainelE = 0; cenaPainelCiclo = 0; cenaPainelImdb[0] = 0;
   memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
   cwEsperaDesde = 0;
   farolPendLimpar();
@@ -2098,6 +2123,54 @@ int main(void) {
   passoConsumoApp();
   assert(espPlayerAbrir == 1 && espPlayerIdx == 0 && espPlayerT == 1 && espPlayerE == 3);
   assert(!strcmp(espAddonsAlvo, "tt7723120:publicado:1:3"));
+
+  // 22) Cena compartilhada: uma ficha descoberta fora do catálogo recebe o
+  //     episódio quando chega; abrir outro título descarta a cena pendente.
+  stubAgoraS += 86400LL;
+  zerarEspias();
+  {
+    CatItem it[2];
+    memset(it, 0, sizeof it);
+    strcpy(it[0].imdb, "tt9000001"); strcpy(it[0].tipo, "series");
+    strcpy(it[0].titulo, "Serie da cena"); strcpy(it[0].poster, "poster-a");
+    strcpy(it[1].imdb, "tt9000002"); strcpy(it[1].tipo, "series");
+    strcpy(it[1].titulo, "Outra serie"); strcpy(it[1].poster, "poster-b");
+    cat_definir(it, 2);
+    cenaPainelArmar("tt9000001", 3, 7);
+    stubDescPronto = 0;
+    trocaDeTituloSeSolicitada();
+    { int t = 0, e = 0;
+      assert(detail_aberto() && !strcmp(cat_item(detail_indice())->imdb, "tt9000001"));
+      assert(cenaPainelParaFicha(cat_item(detail_indice()), &t, &e) && t == 3 && e == 7);
+    }
+    cenaPainelArmar("tt9000001", 3, 7);
+    stubDescPronto = 1;
+    trocaDeTituloSeSolicitada();
+    { int t = 0, e = 0;
+      assert(detail_aberto() && !strcmp(cat_item(detail_indice())->imdb, "tt9000002"));
+      assert(!cenaPainelParaFicha(cat_item(detail_indice()), &t, &e));
+    }
+  }
+
+  // 23) The PIN gate checks the shared-scene episode, not the allowed episode
+  //     currently focused in the detail page.
+  zerarEspias();
+  {
+    CatItem it;
+    memset(&it, 0, sizeof it);
+    strcpy(it.imdb, "tt9000001"); strcpy(it.tipo, "series");
+    strcpy(it.titulo, "Serie da cena"); strcpy(it.poster, "poster-a");
+    cat_definir(&it, 1);
+    assert(abrirPorIndice(0));
+    espDetailFocoT = 1; espDetailFocoE = 1;
+    cenaPainelArmar("tt9000001", 3, 7);
+    cenaPainelAssociarFicha(cat_item(detail_indice()));
+    stubTravaT = 3; stubTravaE = 7;
+    espDetailPedReproduzir = 1;
+    passoConsumoApp();
+    assert(espTravaChamadas == 1 && espTravaT == 3 && espTravaE == 7);
+    assert(espPlayerAbrir == 0);
+  }
 
   limparDir(dir);
   puts("farol_dica (app): ok");

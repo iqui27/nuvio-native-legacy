@@ -20,10 +20,15 @@ static void reminder(const EspEvento *e,int update){
   for(const unsigned char *p=(const unsigned char *)key;*p;p++){h^=*p;h*=UINT64_C(1099511628211);}
   snprintf(id,sizeof id,"sports-%016llx",(unsigned long long)h);
   snprintf(base,sizeof base,"sports|%s|%s|%s|%s|%s",e->modalidade,e->ligaId,e->id,e->nParticipantes>0?e->participantes[0].id:"-",e->nParticipantes>1?e->participantes[1].id:"-");
-  /* Match by stable event ID even if the provider reschedules or renames it. */
-  for(int i=0;i<lembrete_n();i++)if(!strcmp(lembrete_item(i)->canal,id)){
-    if(update)lembrete_ajustar(i,e->inicio,e->fim>e->inicio?e->fim:e->inicio+3*3600);
-    return;
+  /* Match by stable event ID (auto-follow or manual reminder) even if rescheduled/renamed. */
+  char manualId[120];
+  snprintf(manualId,sizeof manualId,"sport:%.16s:%.24s:%.40s",e->modalidade,e->ligaId,e->id);
+  for(int i=0;i<lembrete_n();i++){
+    const Lembrete *l=lembrete_item(i);
+    if(!strcmp(l->canal,id)||!strcmp(l->canal,manualId)){
+      if(update)lembrete_ajustar(i,e->inicio,e->fim>e->inicio?e->fim:e->inicio+3*3600);
+      return;
+    }
   }
   lembrete_alternar(id,e->liga[0]?e->liga:"Esportes",e->nome,base,e->inicio,e->fim>e->inicio?e->fim:e->inicio+3*3600);
 }

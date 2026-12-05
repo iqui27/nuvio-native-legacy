@@ -528,10 +528,10 @@ static void conteudoEvento(const EspEvento *e,GfxRect r) {
       logo(p->logo,m,(GfxRect){x+2,y+2,64,64});
       int dim=e->estado==2&&numeric&&score[i]<score[1-i];
       float scoreWidth=e->estado==1||e->estado==2?70:0;
-      txt_bloco(TXT_ILHA_NOME,p->nome,dim?172:243,dim?174:242,dim?178:239,x+80,y+8,w-88-scoreWidth,1.08f,1,2);
+      txt_bloco(TXT_ILHA_NOME,p->nome,dim?172:243,dim?174:242,dim?178:239,x+80,y+8,w-88-scoreWidth,32.0f,1,2);
       if(scoreWidth)txt(strlen(p->pontos)>3?TXT_ILHA_NOME:TXT_ILHA_TITULO,p->pontos,r.x+r.w-86,y+8,64,dim?172:245);
     }
-  }else txt_bloco(TXT_ILHA_NOME,e->nome,243,242,239,x,r.y+82,w,1.2f,1,3);
+  }else txt_bloco(TXT_ILHA_NOME,e->nome,243,242,239,x,r.y+82,w,34.0f,1,3);
   char date[48];horario(e->inicio,date,sizeof date);
   txt(TXT_ILHA_SUB,e->estado==1?e->detalhe:e->estado==3?e->detalhe:date,x+(e->estado==1?18:0),r.y+r.h-65,w-18,230);
   txt(TXT_ILHA_APOIO,e->local,x,r.y+r.h-32,w,154);

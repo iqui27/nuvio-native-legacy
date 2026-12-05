@@ -59,7 +59,7 @@ typedef struct {
   uint64_t sessao, viaSessao;
   int perfil;
   unsigned vezNome;
-  char nomes[8][96], perfilCab[40], viaVista[80];
+  char nomes[8][96], perfilCab[40], viaVista[80], cena[96];
 } RecFioContexto;
 static pthread_key_t recFioChave;
 static pthread_once_t recFioUmaVez = PTHREAD_ONCE_INIT;
@@ -4262,14 +4262,31 @@ void rec_sugestao_origem(char *dst, size_t tam, const RecSugestao *s) {
 
 // Frase da recomendacao: o modelo traduzido, ou o texto livre como veio.
 const char *rec_frase_texto(int modelo, const char *texto) {
+#ifdef NV_TPK40
+  // O carregador ELF manual do Tizen 4/5 nao inicializa TLS do compilador.
+  // O contexto por fio ja existe neste arquivo e tem o mesmo tempo de vida;
+  // ele so e pedido no ramo que usa o rascunho.
+  char *cena = NULL;
+#else
   static __thread char cena[96];
+#endif
   MarcaCena m;
   if (modelo >= 0 && modelo < REC_MODELOS) return i18n(MODELOS[modelo]);
   if (!texto) return "";
   // MARCAR CENA: o texto livre "cena 1h02m03s" vira a frase traduzida.
   if (marcacena_ler_texto(texto, &m)) {
-    char tempo[16];
-    snprintf(cena, sizeof cena, i18n("Cena marcada em %s"), marcacena_tempo(m.seg, tempo, sizeof tempo));
+    char tempo[16], detalhe[48];
+#ifdef NV_TPK40
+    RecFioContexto *ctx = recFioContexto();
+    if (!ctx) return texto;
+    cena = ctx->cena;
+#endif
+    marcacena_tempo(m.seg, tempo, sizeof tempo);
+    if (m.temporada >= 0 && m.episodio > 0)
+      snprintf(detalhe, sizeof detalhe, i18n("T%dE%d \xc2\xb7 %s"), m.temporada, m.episodio, tempo);
+    else
+      snprintf(detalhe, sizeof detalhe, "%s", tempo);
+    snprintf(cena, 96, i18n("Cena marcada em %s"), detalhe);
     return cena;
   }
   return texto;

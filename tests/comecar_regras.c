@@ -640,8 +640,21 @@ static void regras_ajustes(void) {
     assert(!strcmp(v, ajustes_rapido_valor(op))); }
   assert(comecar_passo() == 2);
   contem("estado=nenhum", 1);
+  ajustes_com("idioma 0\ncontinueWatchingEnabled 1\n");
+  assert(ajustes_rapido_op("cwFonteLocal") < 0);
+  const float escalas[] = { 1.0f, 1.3f };
+  for (int e = 0; e < 2; e++) {
+    int itens[32];
+    gfx_escala_txt_definir(escalas[e]);
+    int n = comecar_teste_itens(itens, 32);
+    for (int i = 0; i < n; i++)
+      if (itens[i] == I_CH_CW) FALHA("chip de Continuar inativo aparece a %.0f%%", escalas[e] * 100.0f);
+    comecar_teste_ir(2, I_TRAKT);
+    ir_para(I_CH_HIST);
+  }
+  ajustes_com("idioma 0\ntecladoAndroidLocal 0\n");
   apagar(); quadros(40);
-  puts("regras: chips mudam ajustes reais");
+  puts("regras: chips mudam ajustes reais; inativos somem nos dois layouts");
 }
 
 // AIOManager: OK abre o celb real; o Back pelo despacho fecha o cartao,

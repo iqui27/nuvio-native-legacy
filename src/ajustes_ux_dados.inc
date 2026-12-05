@@ -121,6 +121,14 @@ static void uxValorTexto(int op, int v, char *buf, size_t tam) {
     return;
   } else if (op == AJ_FIL_LIMITE && fil_limite_ilimitado(v)) {
     texto = i18n("Ilimitado");
+  } else if (op == AJ_MODO_NOITE && modonoite_capacidade() != MN_CAP_PROCESSA) {
+    texto = i18n(v ? "Ligado" : "Desligado");
+  } else if (op == AJ_LEG1_ATRASO) {
+    formatarAtrasoSeg(v, buf, tam);
+    return;
+  } else if (op == AJ_AUDIO_OFFSET) {
+    legsync_audio_offset_texto(audsync_offset_ms(v), buf, tam);
+    return;
   } else if (o->tipo == OP_NUMERO) {
     snprintf(buf, tam, "%d%s", v, o->sufixo ? o->sufixo : "");
     return;
@@ -186,12 +194,12 @@ static void uxNormalizar(const char *src, char *dst, size_t tam) {
 
 static const char *uxSinonimos(int op) {
   if (ajLegendaPrincipal(op) || op == AJ_LEG1_RESTAURAR || ajLegendaSecundaria(op))
-    return "legenda estilo fonte tamanho cor opacidade fundo posicao borda contorno negrito atraso subtitle style font size color opacity position outline bold delay";
+    return "legenda estilo fonte tamanho cor opacidade fundo posicao borda contorno negrito atraso subtitle style font size color opacity position outline bold delay espacamento spacing linha background";
   switch (op) {
     case AJ_IDIOMA: return "idioma interface menus language portugues ingles espanhol";
     case AJ_AUD_LINGUA: return "idioma audio dublado dublagem original voz language";
     case AJ_AUD_LINGUA2: return "idioma audio segundo secundario dublado dublagem voz language second secondary";
-    case AJ_LEG_LINGUA: return "idioma legenda legendado subtitle subtitles cc closed captions";
+    case AJ_LEG_LINGUA: return "cc subtitle subtitles idioma legenda legendado closed captions";
     case AJ_LEG2_POS: case AJ_LEG2_TAMANHO: case AJ_LEG2_COR: case AJ_LEG2_FUNDO: case AJ_LEG2_BORDA:
       return "legenda secundaria segunda dupla dual posicao topo junto empilhada tamanho cor fundo borda contorno estilo second subtitle position size color";
     case AJ_FONTE_IDIOMA_AUDIO: return "fonte automatica idioma audio dublado dublagem dual multi anime ingles japones preferir dub language";
@@ -255,6 +263,25 @@ static const char *uxSinonimos(int op) {
     case AJ_SHOW_SKIP_INTRO: return "mostrar esconder botao pular abertura intro show hide skip button opening";
     case AJ_SHOW_SKIP_RECAP: return "mostrar esconder botao pular resumo recap anteriormente show hide skip button summary";
     case AJ_SHOW_SKIP_CREDITS: return "mostrar esconder botao pular creditos encerramento fim show hide skip outro credits button ending";
+    case AJ_SHOW_SKIP_CENA: return "mostrar esconder botao pular cena pos creditos sensivel explicita show hide skip scene";
+    case AJ_MARCAR_CENA: return "marcar cena enviar amigo instante spoiler bookmark scene share";
+    case AJ_AFR: return "taxa atualizacao refresco refresh rate hz 24p 50hz 60hz judder trepidacao";
+    case AJ_TUNNELING: return "tunel tunneling hardware sincronizacao audio video android tv";
+    case AJ_BARRAS_PRETAS: return "tarjas pretas borda letterboxing preto hdr black bars";
+    case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE:
+    case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR:
+    case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO:
+      return "audio externo segunda fonte dublado outra versao sincronizar passo cache baixar external audio dub sync";
+    case AJ_BUFFER_NATIVE_CONNECTIONS: case AJ_BUFFER_CONVERSION_CONNECTIONS:
+      return "conexoes http buffer player tv conversao dts dolby vision velocidade rede";
+    case AJ_PAUSA_OVERLAY: case AJ_PAUSA_AMBIENTE: case AJ_PAUSA_COMENTARIOS:
+    case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO:
+      return "pausa pausar painel ficha tela ambiente comentarios trakt notas elenco cast overlay ambient pause";
+    case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC:
+      return "formato selos pills badges hdr dolby vision atmos codec audio posicao player osd";
+    case AJ_AUD_ORIGINAL: return "audio idioma original filme serie lingua preferencia original language";
+    case AJ_LEG_ESTILO_LIGADO: return "legendas estilo ligado aparelho padrao custom subtitle style on off";
+    case AJ_AUDIO_NORMALIZAR: return "normalizar volume som dialogo alto baixo dts pcm gain normalize";
     case AJ_REMEMBER_PROFILE: return "lembrar ultimo perfil abrir direto inicio entrar automatico remember last profile startup auto enter";
     case AJ_UPDATE_NOTIFICATIONS: return "atualizacao aviso avisos notificacao versao nova procurar update notice notification version";
     case AJ_PROXIMO_AUTO: case AJ_PROXIMO_CONTAGEM: return "proximo episodio automatico autoplay creditos contagem netflix sozinho next episode auto play countdown";
@@ -338,6 +365,20 @@ static const char *uxSinonimos(int op) {
       return "seekr miniatura barra tempo previa avanco retrocesso";
     case AJ_GUIA_PREVIA_GRANDE:
       return "guia tv previa preview grande pequena tamanho hero destaque video canto";
+    case AJ_GUIA_PREVIA_DESTACAR:
+      return "guia tv previa preview iniciar destacar selecionar";
+    case AJ_GUIA_PREVIA_SOM:
+      return "guia tv previa preview som mudo audio volume";
+    case AJ_GUIA_DIAS:
+      return "guia tv alcance dias epg programacao memoria ram";
+    case AJ_LIVETV_AGRUPAR:
+      return "guia tv agrupar variantes fontes canais fhd hd sd";
+    case AJ_GUIA_ORDEM:
+      return "guia tv ordem canais categorias contas";
+    case AJ_EPG_MEMORIA:
+      return "guia tv epg programacao memoria ram automatica baixa";
+    case AJ_TIMESHIFT_LOCAL:
+      return "live tv timeshift pausar voltar pendrive usb gravar proxy ao vivo";
     case AJ_MINIATURA_RES: case AJ_PREVIA_PROVEDOR: case AJ_OPENSEEK_SERVIDOR: case AJ_OPENSEEK_PAREAR: case AJ_OPENSEEK_ESTADO:
     case AJ_OPENSEEK_COMPART: case AJ_OPENSEEK_AJ_M30: case AJ_OPENSEEK_AJ_M5: case AJ_OPENSEEK_AJ_M1: case AJ_OPENSEEK_AJ_P1: case AJ_OPENSEEK_AJ_P5: case AJ_OPENSEEK_AJ_P30: case AJ_OPENSEEK_DESFAZER: case AJ_OPENSEEK_REJEITAR:
       return "openseek convite biblioteca compartilhada convidado ajuste seekr servidor proprio miniatura barra tempo previa parear pareamento nas";
@@ -357,6 +398,37 @@ static const char *uxSinonimos(int op) {
       return "farol gosto zerar apagar limpar resetar";
     case AJ_FAROL_LLM_SO_ESTA_TV:
       return "farol gosto llm ia privacidade tv consentimento infantil";
+    case AJ_GUIA_NOMES_LIMPOS:
+      return "guia tv nomes limpos make beautiful limpar prefixos br uk hd 4k h265";
+    case AJ_GUIA_TRANSPARENTE:
+      return "guia tv transparente translucido overlay video ao vivo sobreposicao";
+    case AJ_TELA_INICIAL:
+      return "tela inicial abrir startup home guia ao vivo inicio";
+    case AJ_PERFIL_LIVETV:
+      return "perfil live tv ao vivo acesso bloquear infantil habilitar";
+    case AJ_ESPORTES_SEM_SPOILER:
+      return "esportes sem spoiler spoilers esconder placar resultado jogos";
+    case AJ_ESPORTES_AUTOSINTONIA:
+      return "esportes autosintonia troca automatica sintonia inicio jogo lembrete";
+    case AJ_AUDIO_PASSTHROUGH:
+      return "audio passthrough global hdmi bitstream receiver som barra";
+    case AJ_BITSTREAM_TRUEHD:
+      return "audio bitstream passthrough truehd dolby atmos lossless";
+    case AJ_BITSTREAM_DTSHD:
+      return "audio bitstream passthrough dtshd dts-hd ma dts:x";
+    case AJ_BITSTREAM_EAC3:
+      return "audio bitstream passthrough eac3 e-ac-3 dd+ dolby digital plus";
+    case AJ_COR_PLAYER_VERMELHA: case AJ_COR_PLAYER_VERDE:
+    case AJ_COR_PLAYER_AMARELA: case AJ_COR_PLAYER_AZUL:
+      return "tecla cor colorida controle remoto player f1 f2 f3 f4 vermelha verde amarela azul atalho";
+    case AJ_COR_GUIA_VERMELHA: case AJ_COR_GUIA_VERDE:
+    case AJ_COR_GUIA_AMARELA: case AJ_COR_GUIA_AZUL:
+      return "tecla cor colorida controle remoto guia f1 f2 f3 f4 vermelha verde amarela azul atalho";
+    case AJ_DVR_SMB_ATIVO:
+      return "dvr gravacao smb espelhamento rede nas lan android desktop webos tizen";
+    case AJ_DVR_SMB_HOST: case AJ_DVR_SMB_SHARE: case AJ_DVR_SMB_USER:
+    case AJ_DVR_SMB_PASS: case AJ_DVR_SMB_TESTAR:
+      return "dvr gravacao smb servidor nas ip compartilhamento pasta usuario senha testar lan";
     default: return "";
   }
 }
@@ -366,9 +438,9 @@ static const char *uxSinonimos(int op) {
  * procura pelo nome que ja conhecia: "contas", "chaves", "escolha da fonte". */
 static const char *uxCaminhoAntigo(int op) {
   switch (op) {
-    case AJ_ADDONS: case AJ_PLUGINS: case AJ_ADDONS_PRINCIPAL:
+    case AJ_ADDONS: case AJ_ADDONS_LIGADO: case AJ_PLUGINS: case AJ_ADDONS_PRINCIPAL:
       return "Contas e serviços";
-    case AJ_PROVEDORES_ESCOPO: case AJ_DEBRID_RD: case AJ_DEBRID_TB: case AJ_DEBRID_PM: case AJ_DEBRID_AD: case AJ_DEBRID_AD_TESTAR:
+    case AJ_DEBRID_LIGADO: case AJ_PROVEDORES_ESCOPO: case AJ_DEBRID_RD: case AJ_DEBRID_TB: case AJ_DEBRID_PM: case AJ_DEBRID_AD: case AJ_DEBRID_AD_TESTAR:
     case AJ_DEBRID_RD_TESTAR: case AJ_DEBRID_TB_TESTAR: case AJ_DEBRID_PM_TESTAR:
     case AJ_MDB_CHAVE: case AJ_FANART_CHAVE:
       return "Chaves";
@@ -376,7 +448,7 @@ static const char *uxCaminhoAntigo(int op) {
     case AJ_JF_LIGADO: case AJ_JF_SERVIDOR: case AJ_JF_ENTRAR: case AJ_JF_SAIR:
     case AJ_EM_SERVIDOR: case AJ_EM_ENTRAR: case AJ_EM_SAIR:
     case AJ_PX_ENTRAR: case AJ_PX_SERVIDOR: case AJ_PX_SAIR:
-    case AJ_PERFIL_ATIVO: case AJ_REMEMBER_PROFILE: case AJ_SYNC: case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_AMIGOS_PERFIS: case AJ_SAIR:
+    case AJ_PERFIL_ATIVO: case AJ_REMEMBER_PROFILE: case AJ_AJUSTES_DO_PRINCIPAL: case AJ_SYNC: case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_PERFIL_LIVETV: case AJ_AMIGOS_PERFIS: case AJ_SAIR:
     case AJ_TRAKT: case AJ_SIMKL: case AJ_DISCORD: case AJ_SALVOS_DEST: case AJ_CW_FONTE: case AJ_CW_PROXIMO: case AJ_ENQUETES:
     case AJ_HIST_CONTA: case AJ_SOCIAL:
     case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS:
@@ -412,6 +484,29 @@ static const char *uxCaminhoAntigo(int op) {
     case AJ_RESOLUCAO: case AJ_QUALIDADE_IMG: case AJ_GPU_EFEITOS: case AJ_NAV_RAPIDA: case AJ_MEDIDOR:
     case AJ_DIAGNOSTICO: case AJ_VELOCIDADE: case AJ_ESPACO: case AJ_TEX_MB:
       return "Desempenho desta TV";
+    case AJ_CW_CONCLUIDO: case AJ_CW_MINIMO:
+      return "Durante e depois";
+    case AJ_TITULO_FIL: case AJ_PALCO_FUNDO:
+      return "Aparência";
+    case AJ_LEG_ESTILO_LIGADO:
+      return "Addons";
+    case AJ_GUIA_FONTE: case AJ_GUIA_RECARREGAR: case AJ_EPG_PAIS: case AJ_EPG_MEMORIA:
+    case AJ_GUIA_CATEGORIAS: case AJ_URL_LISTA: case AJ_URL_M3U_ADD: case AJ_URL_XMLTV_ADD:
+    case AJ_URL_REM: case AJ_GUIA_ORDEM: case AJ_LIVETV_SUGERIR: case AJ_LIVETV_AGRUPAR:
+    case AJ_GUIA_PREVIA_GRANDE: case AJ_GUIA_PREVIA_DESTACAR: case AJ_GUIA_PREVIA_SOM:
+    case AJ_GUIA_DIAS: case AJ_ABRIR_TOCANDO:
+      return "Guia de TV";
+    case AJ_PAUSA_OVERLAY: case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS:
+    case AJ_PAUSA_ELENCO: case AJ_PAUSA_AMBIENTE: case AJ_ESTAT_TAMANHO: case AJ_ESTAT_LADO:
+    case AJ_PLR_CLASSIF: case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC:
+    case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PULAR_CREDITOS:
+    case AJ_SHOW_SKIP_INTRO: case AJ_SHOW_SKIP_RECAP: case AJ_SHOW_SKIP_CREDITS:
+    case AJ_SHOW_SKIP_CENA: case AJ_MARCAR_CENA: case AJ_ANIMESKIP_ID: case AJ_PERDI:
+    case AJ_PERDI_CHAVE: case AJ_CAPITULOS: case AJ_TELA_ABERTURA: case AJ_ABERTURA_ADDON:
+    case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: case AJ_PROXIMO_AUTO:
+    case AJ_PROXIMO_CONTAGEM: case AJ_REACAO_CREDITOS: case AJ_SAIDA_PLAYER:
+    case AJ_PROPORCAO_PADRAO: case AJ_BRILHO_PLAYER: case AJ_HDR_UI:
+      return "Durante e depois";
     default: return "";
   }
 }
@@ -438,6 +533,20 @@ static int uxContem(const char *texto, const char *termo) {
   return 0;
 }
 
+/* Subacao pelo comando no idioma da interface ("Tester la cle", "Abmelden").
+ * A frase inteira casa; uma palavra dela tambem, se tiver 4+ letras e nao
+ * estiver em `comum` (o substantivo de "Editar chave": so o verbo decide). */
+static int uxSubacaoLocal(const char *busca, const char *frase, const char *comum) {
+  char f[256], c[256], *p, *ctx = NULL;
+  uxNormalizar(frase, f, sizeof f);
+  if (!f[0]) return 0;
+  if (uxContem(busca, f)) return 1;
+  uxNormalizar(comum ? comum : "", c, sizeof c);
+  for (p = strtok_r(f, " ", &ctx); p; p = strtok_r(NULL, " ", &ctx))
+    if (strlen(p) >= 4 && !(c[0] && uxContem(c, p)) && uxContem(busca, p)) return 1;
+  return 0;
+}
+
 /* Desempate dentro da mesma faixa: quem traz o termo mais cedo vem antes
  * ("idioma" acha "Idioma do app" antes de "Preferir o idioma do audio"). */
 static int uxPosicao(const char *texto, const char *termo) {
@@ -461,7 +570,7 @@ static int uxTodasPalavras(const char *texto, const char *consulta) {
 }
 
 int ajustes_buscar(const char *consulta, AjusteBuscaResultado *resultados, int capacidade) {
-  struct UxBuscaItem { int op, pontos; const char *secao, *grupo; } encontrados[AJ_N];
+  struct UxBuscaItem { int op, pontos, subacao; const char *secao, *grupo; } encontrados[AJ_N];
   unsigned char visto[AJ_N] = {0};
   const char *secao = "", *grupo = "";
   char busca[256];
@@ -472,23 +581,34 @@ int ajustes_buscar(const char *consulta, AjusteBuscaResultado *resultados, int c
   for (i = 0; i < AJ_N_TELA; i++) {
     const Item *item = &TELA[i];
     char indice[4096] = "", titulo[320], tituloPt[320], aliases[768];
-    int op, pontos, j;
+    int op, pontos, j, subacao = 0;
     if (item->tipo == IT_SEC) { secao = item->titulo; grupo = ""; continue; }
     if (item->tipo == IT_GRP || item->tipo == IT_ROT) { grupo = item->titulo; continue; }
     if (item->tipo != IT_OPC) continue;
     op = item->op;
     if (op < 0 || op >= AJ_N || visto[op]) continue;
-    if (!ajOpcaoDisponivel(op)) continue;
+    if (!visivelSemMaisDep(i, 1)) continue;
+    if (foraDestaPlataforma(op)) continue;
     visto[op] = 1;
-    if (op == AJ_ICONE_APP && !apoiador_ativo()) continue;
-    if ((op == AJ_PERFIL_PESQ || op == AJ_PERFIL_EDITAR || op == AJ_AMIGOS_PERFIS) && !recomenda_ativo()) continue;
-    if (op == AJ_BUSCA_CINEMETA && valor[op] == 0 && !cinemetaInstalado()) continue;
     uxNormalizar(i18n(rotuloOpcao(op)), titulo, sizeof titulo);
     uxNormalizar(rotuloOpcao(op), tituloPt, sizeof tituloPt);
     uxNormalizar(uxSinonimos(op), aliases, sizeof aliases);
     uxIndiceAcrescentar(indice, sizeof indice, titulo);
     uxIndiceAcrescentar(indice, sizeof indice, tituloPt);
     uxIndiceAcrescentar(indice, sizeof indice, aliases);
+    if (op == AJ_DEBRID_RD || op == AJ_DEBRID_TB || op == AJ_DEBRID_PM || op == AJ_DEBRID_AD) {
+      uxIndiceAcrescentar(indice, sizeof indice, "testar teste chave do da de of test key");
+      uxIndiceAcrescentar(indice, sizeof indice, i18n("Testar chave"));
+      if (uxContem(busca, "test") || uxSubacaoLocal(busca, i18n("Testar chave"), i18n("Editar chave"))) subacao = 1;
+    } else if (op == AJ_JF_ENTRAR || op == AJ_EM_ENTRAR || op == AJ_PX_ENTRAR) {
+      uxIndiceAcrescentar(indice, sizeof indice, "sair do da de of desconectar logout sign out disconnect remover servidor");
+      uxIndiceAcrescentar(indice, sizeof indice, i18n("Desconectar"));
+      uxIndiceAcrescentar(indice, sizeof indice, i18n("Sair"));
+      if (uxContem(busca, "sair") || uxContem(busca, "desconect") || uxContem(busca, "logout") ||
+          uxContem(busca, "sign out") || uxContem(busca, "disconnect") || uxContem(busca, "remover") ||
+          uxSubacaoLocal(busca, i18n("Desconectar"), NULL) || uxSubacaoLocal(busca, i18n("Sair"), NULL))
+        subacao = 2;
+    }
     // 2.0.3: o nome de antes da linha (ROTULO NOVO), em portugues e traduzido.
     if (rotuloTecnico(op)) {
       uxIndiceAcrescentar(indice, sizeof indice, rotuloTecnico(op));
@@ -524,7 +644,7 @@ int ajustes_buscar(const char *consulta, AjusteBuscaResultado *resultados, int c
     while (j > 0 && encontrados[j - 1].pontos < pontos) {
       encontrados[j] = encontrados[j - 1]; j--;
     }
-    encontrados[j] = (struct UxBuscaItem){op, pontos, secao, grupo};
+    encontrados[j] = (struct UxBuscaItem){op, pontos, subacao, secao, grupo};
     total++;
   }
   if (total > capacidade) total = capacidade;
@@ -534,6 +654,7 @@ int ajustes_buscar(const char *consulta, AjusteBuscaResultado *resultados, int c
     char caminho[512];
     memset(r, 0, sizeof *r);
     r->op = item->op;
+    r->subacao = item->subacao;
     uxTextoCopiar(r->titulo, sizeof r->titulo, i18n(rotuloOpcao(r->op)));
     if (item->grupo[0]) snprintf(caminho, sizeof caminho, "%s › %s", i18n(item->secao), i18n(item->grupo));
     else snprintf(caminho, sizeof caminho, "%s", i18n(item->secao));
@@ -541,6 +662,23 @@ int ajustes_buscar(const char *consulta, AjusteBuscaResultado *resultados, int c
     uxValorTexto(r->op, uxValorAtual(r->op), r->valor, sizeof r->valor);
     r->avancado = uxAvancada(r->op);
     r->bloqueado = inativa(r->op);
+    {
+      int adv = uxAvancada(r->op) && !lig(AJ_AVANCADAS);
+      int dep = uxDepOculta(r->op);
+      if (adv || dep) {
+        int req = -1, rr = r->op, k;
+        for (k = 0; k < 4 && rr >= 0; k++) {
+          int p = uxRequisito(rr);
+          if (p < 0 || p == rr) break;
+          if ((ehInterruptor(p) || OPCOES[p].valores == V_LIGA_AUTO) && !lig(p)) req = p;
+          rr = p;
+        }
+        if (adv && req >= 0) snprintf(r->acao, sizeof r->acao, i18n("Ativar Avançado e %s"), i18n(rotuloOpcao(req)));
+        else if (adv) snprintf(r->acao, sizeof r->acao, "%s", i18n("Ativar Avançado e mostrar"));
+        else if (req >= 0) snprintf(r->acao, sizeof r->acao, i18n("Ativar %s e mostrar %s"), i18n(rotuloOpcao(req)), i18n(rotuloOpcao(r->op)));
+        else snprintf(r->acao, sizeof r->acao, "%s", i18n("Ativar dependência e mostrar"));
+      }
+    }
     { int k;
       for (k = 0; k < AJ_N_TELA; k++)
         if (TELA[k].tipo == IT_OPC && TELA[k].op == r->op) {

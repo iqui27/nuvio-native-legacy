@@ -59,6 +59,9 @@ int esportes_favoritos_n(void) { return 0; }
 const EspEvento *esportes_favoritos_evento(int i) { (void)i; return NULL; }
 int esportes_eventos_n(void) { return nAgenda; }
 const EspEvento *esportes_evento(int i) { return &agenda[i]; }
+int esportes_catalogo_n(void) { return 0; }
+int esportes_catalogo_eventos_n(int i) { (void)i; return 0; }
+const EspEvento *esportes_catalogo_evento(int i, int j) { (void)i; (void)j; return NULL; }
 
 static void varrer(time_t agora) { for (int i = 0; i < 20; i++) espcasar_passo(agora); }
 static int achou(const Lembrete *l, const char *esperado) {

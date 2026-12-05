@@ -60,6 +60,9 @@ static TituloTempo detalheTempo;
 #include "trailerimdb.h"
 #include "trailerapple.h"
 #include "trailerfonte.h"
+#ifdef NV_TRAILERIO
+#include "trailerio.h"
+#endif
 #include "player.h"
 #include "agenda.h"
 #include "agendaui.h"
@@ -121,6 +124,7 @@ static int navigationMove(SDL_Keycode);
 #include "temporadas_grafico.h"
 #include "detrotulo.h"
 #include "faroldetalhe.h"
+#include "proximo.h"
 static void ponteiroDetalhe(int r, int c);   // ponteiro do Magic Remote (#99)
 static int moverFileira(int dy);
 static void heroReiniciar(void);
@@ -488,6 +492,7 @@ static RevelaArte revEp[DET_REV_EP], revRel[EX_REL_MAX];
 // a arte volta e fica); `trailerFade` e a mistura arte -> video.
 static Uint32 trailerDesde = 0;
 static int    trailerTentado = 0;
+static int    trailerCartaoPend = -1;   // card whose native search is running; its YouTube opens if that finds nothing
 // ESCADA COM PRAZO do autoplay na Samsung: a fonte aberta (TRF_APPLE,
 // TRF_YOUTUBE de trailerfonte.h), 0 = nada aberto, -1 = acabou a escada. Antes a pagina abria a Apple e esperava para
 // sempre — o log 1646 mostra o HLS pedido e nenhuma linha depois. Agora, sem
@@ -1860,7 +1865,7 @@ static void abrirInterno(const HomeItem *it) {
 #endif
   relFoco = 0; colListaAberta = 0; colListaFoco = 0;
   colListaScroll = colListaVel = 0.0f; pedAbrir = -1; ratTemp = 0; ratSinc = 0;
-  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f;
+  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f; trailerCartaoPend = -1;
   trailerEtapa = 0; trailerPrazo = 0;
   trailerSemFonteLogado = 0;
   trailercinema_zerar(&trailerCinema);
@@ -2188,7 +2193,7 @@ static void carPasso(int d) {
   // filme. O titulo novo espera o seu tempo de novo (abrirInterno zera a
   // tentativa quando a tira chega).
   if (trailer_aberto() && !trailer_cheia()) trailer_fechar();
-  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f;
+  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f; trailerCartaoPend = -1;
 }
 
 // A janela do cartao em cena NESTE quadro: cartao <-> tela cheia (cartao) e
@@ -2237,6 +2242,76 @@ int detail_pediu_social(void) { return 0; }
 // por baixo da folha ate ser coberta.
 float detail_progresso(void) { return aberto && !carro ? suave(t) : 0.0f; }
 
+// The episode after the last one watched, in watch order. The list is not
+// kept in that order, so both are searched for. Episodes not aired yet are
+// left out: caught up on a show still airing, Play would open one with no
+// sources. One without a date counts as aired.
+//
+// It also runs on the early list (epsParciais), before the add-on's final
+// list arrives. On a show whose add-on list renumbers the seasons (anime:
+// Bleach's Thousand-Year Blood War is S2 in the early list and S17 in the
+// final one), marks numbered for one list can point at other episodes in
+// the other, and Play may show a wrong episode until the final list
+// replaces the early one.
+static int proximoDosVistosContar(const CatItem *ci, long long agora, int *temp, int *epis) {
+  const CatEp *ultimo = NULL, *prox = NULL;
+  int n = vistoep_conhecido(ci->imdb) ? cat_n_episodios(idx) : 0, i;
+  for (i = 0; i < n; i++) {
+    const CatEp *x = cat_episodio(idx, i);
+    if (!x || x->temporada <= 0 || x->episodio <= 0 ||
+        vistoep_estado(ci->imdb, x->temporada, x->episodio) != 1) continue;
+    if (!ultimo || x->temporada > ultimo->temporada ||
+        (x->temporada == ultimo->temporada && x->episodio > ultimo->episodio))
+      ultimo = x;
+  }
+  for (i = 0; ultimo && i < n; i++) {
+    const CatEp *x = cat_episodio(idx, i);
+    if (!x || x->temporada <= 0 || x->episodio <= 0 ||
+        x->temporada < ultimo->temporada ||
+        (x->temporada == ultimo->temporada && x->episodio <= ultimo->episodio)) continue;
+    { long long estreia = prox_episodio_data_ms(x);
+      if (estreia != PROX_SEM_DATA && estreia > agora) continue; }
+    if (!prox || x->temporada < prox->temporada ||
+        (x->temporada == prox->temporada && x->episodio < prox->episodio))
+      prox = x;
+  }
+  if (!prox) return 0;
+  if (temp) *temp = prox->temporada;
+  if (epis) *epis = prox->episodio;
+  return 1;
+}
+
+// The hero asks for Play's episode several times a frame, and the count above
+// looks up every episode's mark (a scan of all marks each): about 2 ms per
+// call with One Piece and a big history on a PC. The answer is kept until a
+// mark, the episode list or the minute changes (the minute: an episode that
+// airs becomes playable), the same way the season graph keeps its own.
+static int proximoDosVistos(const CatItem *ci, int *temp, int *epis) {
+  static struct {
+    int valido, idx, n, achou, t, e;
+    unsigned verEps, revVistos;
+    long long minuto;
+    char imdb[sizeof ((CatItem *)0)->imdb];
+  } c;
+  long long agora = (long long)time(NULL) * 1000LL;
+  // Read before counting: a change made while counting leaves the saved
+  // numbers behind, and the next call counts again.
+  unsigned verEps = cat_versao_episodios(), revVistos = vistoep_revisao();
+  int n = cat_n_episodios(idx);
+  if (!c.valido || c.idx != idx || c.n != n || c.verEps != verEps ||
+      c.revVistos != revVistos || c.minuto != agora / 60000 || strcmp(c.imdb, ci->imdb)) {
+    c.achou = proximoDosVistosContar(ci, agora, &c.t, &c.e);
+    c.idx = idx; c.n = n; c.verEps = verEps; c.revVistos = revVistos;
+    c.minuto = agora / 60000;
+    snprintf(c.imdb, sizeof c.imdb, "%s", ci->imdb);
+    c.valido = 1;
+  }
+  if (!c.achou) return 0;
+  if (temp) *temp = c.t;
+  if (epis) *epis = c.e;
+  return 1;
+}
+
 // Temporada e episodio EM FOCO, para quem for pedir fonte.
 //
 // Sem isto o addons_buscar recebia so o imdb da serie e cravava ":1:1" — e por
@@ -2283,9 +2358,23 @@ static int episodioPadrao(int *temp, int *epis, int *origem) {
     return 1;
   }
   // Local history works before the asynchronous progress response arrives.
+  // An episode marked "not watched" past where the person is (an old stray
+  // mark, unmarked again) does not jump Play ahead: the episode after the
+  // last watched one wins when it comes first. Kaiju No. 8: S2E1..6 watched,
+  // S2E11 unmarked, Play is S2E7. An unmarked S1E3 inside S1E1..10 watched
+  // still gives S1E3.
   { int t, e;
-    if ((ci && vistoep_primeiro_nao_visto(ci->imdb, &t, &e)) ||
-        extras_proximo_episodio(&t, &e)) {
+    if (ci && vistoep_primeiro_nao_visto(ci->imdb, &t, &e)) {
+      int pt, pe;
+      if (proximoDosVistos(ci, &pt, &pe) && (pt < t || (pt == t && pe < e))) {
+        t = pt; e = pe;
+      }
+      if (temp) *temp = t;
+      if (epis) *epis = e;
+      if (origem) *origem = 3;
+      return 1;
+    }
+    if (extras_proximo_episodio(&t, &e)) {
       if (temp) *temp = t;
       if (epis) *epis = e;
       if (origem) *origem = 3;
@@ -2305,6 +2394,13 @@ static int episodioPadrao(int *temp, int *epis, int *origem) {
         }
       }
     } }
+  // Only watched marks, no progress from Trakt: episodes finished on this
+  // device or marked by hand, or Simkl's history. Without this, finishing
+  // S1E1..4 left Play on S1E1.
+  if (ci && proximoDosVistos(ci, temp, epis)) {
+    if (origem) *origem = 3;
+    return 1;
+  }
   // No history or everything watched: start from the first regular episode.
   ep = primeiroEpRegular();
   if (!ep) return 0;
@@ -2935,6 +3031,11 @@ static int temArte(void) {
 static int temTrailer(void) {
   const CatItem *ci = cat_item(idx);
   if (!ci || (strcmp(ci->tipo, "movie") && strcmp(ci->tipo, "series"))) return 0;
+#ifdef NV_TRAILERIO
+  const int ajuste = trailerfonte_ajuste();
+  if ((ajuste == TRF_AUTO || ajuste == TRF_TRAILERIO) &&
+      trailerio_id(ci->imdb, ci->tipo)) return 1;
+#endif
   if (trailer_suportado() && trailerFonte(0, NULL, 1)) return 1;
   return extras_n_trailers() > 0;
 }
@@ -3065,6 +3166,21 @@ static int acaoEm(int n) {
 // "Assistir trailer" da linha de acoes passam por aqui). Voltar fecha o trailer
 // (trailer_evento) e a pagina continua com o mesmo foco.
 static void tocarTrailerCheio(int k) {
+#ifdef NV_TRAILERIO
+  const int ajuste = trailerfonte_ajuste();
+  if (ajuste == TRF_AUTO || ajuste == TRF_TRAILERIO) {
+    const CatItem *ci = cat_item(idx);
+    if (ci && trailerio_id(ci->imdb, ci->tipo)) {
+      GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+      if (trailer_abrir_trailerio(ci->imdb, ci->tipo, tela, ajustes_trailer_som(), ajuste == TRF_AUTO)) {
+        trailerTentado = 1;
+        trailerCartaoPend = ajuste == TRF_AUTO ? k : -1;   // "Trailerio" alone never falls to YouTube
+        (void)trailer_sem_fonte();
+        return;
+      }
+    }
+  }
+#endif
   int qual = 0;
   const char *u = trailer_suportado() ? trailerFonte(k, &qual, 1) : NULL;
   if (u) {
@@ -4361,6 +4477,15 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // topo com o heroi a mostra: rolar, abrir uma ficha, um menu ou sair fecha
   // o video e a arte volta. Em tela cheia (botao) a regra e outra: so o
   // teclado fecha.
+#if defined(NV_TRAILERIO) && !defined(__EMSCRIPTEN__)
+  // The native search (Apple TV, IMDb, Trailerio) found nothing: the card's
+  // YouTube trailer opens, as it did before that search existed.
+  if (trailerCartaoPend >= 0 && !trailer_aberto()) {
+    int k = trailerCartaoPend;
+    trailerCartaoPend = -1;
+    if (trailer_sem_fonte() && !saindo) extras_trailer_abrir(k);
+  }
+#endif
   if (trailer_suportado()) {
     int topo = !saindo && nivel == 0 && !pessoaAberta && !episodios_menu_aberto() &&
                !trocaarte_aberto() &&

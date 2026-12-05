@@ -29,6 +29,9 @@
 #define TS_ANTES_MS 300L             // MPEG-TS: aim this far before the target (read forward to a keyframe)
 #define TS_MAX_LER (24 << 20)        // MPEG-TS: bytes read looking for one keyframe before giving up
 #define TS_MAPA 1024                 // MPEG-TS: keyframe positions remembered (16 KB)
+#define BAR_AMOSTRAS 64              // black bars: samples read per line
+#define BAR_LIMITE 35                // black bars: % of the height / width one bar may take
+#define BAR_VOTOS 8                  // black bars: different bar sizes remembered per axis for the title
 
 typedef struct { int64_t bloco; int n; unsigned uso; unsigned char *dados; } Bloco;
 
@@ -50,6 +53,16 @@ struct MiniMotor {
   int64_t jpts;
   int buffersNoPacote;              // get_buffer2 calls since the packet was sent
   AVFrame *cinza;                   // the ONE buffer every placeholder reference shares
+  // What the open decoder holds (owner 26/11: find out, do not guess): every
+  // distinct picture buffer get_buffer2 hands it is counted once (its pools
+  // keep them between frames, so a warm decoder asks for no new memory).
+  const uint8_t *decVistos[16]; int nDecVistos;
+  size_t decQuadros;                // bytes of those picture buffers
+  int decFalsas;                    // most placeholder references one keyframe made
+  int decFeitos;                    // frames decoded since the decoder opened
+  int decCresceu;                   // the last frame (not the first) needed a new buffer
+  size_t decUltimo;                 // what the decoder held when it was last closed
+  int ultimoPacote;                 // size of the last keyframe packet
   int semIndice;                    // MPEG-TS / M2TS: no keyframe index, seek by byte position
   // MPEG-TS: (byte position, time) of every keyframe found so far, sorted by
   // position. Byte guesses interpolate between the two nearest, so the map gets
@@ -71,6 +84,11 @@ struct MiniMotor {
   int doviRequired;
   int doviLogged;
   int hdrDica;                      // packet mode: PQ when the bitstream does not say
+  // Black bars (MiniConfig.corte): the sizes frames that showed them clearly agreed on, per axis (0 top/bottom,
+  // 1 left/right), in thousandths of the picture. Only a dark frame that cannot tell by itself uses them.
+  struct { short a, b; int n; } barVotos[2][BAR_VOTOS];
+  int nBarVotos[2];
+  int outW, outH;                   // output picture: MiniConfig.larguraSaida (0 = MINI_W x MINI_H); 0 = not set yet
 };
 
 void mini_motor_config_padrao(MiniConfig *c) {
@@ -81,6 +99,7 @@ void mini_motor_config(MiniMotor *m, const MiniConfig *c) {
   if (!m || !c) return;
   m->cfg = *c;
   if (m->cfg.larguraSaida != 320 && m->cfg.larguraSaida != 480 && m->cfg.larguraSaida != 640) m->cfg.larguraSaida = 0;
+  m->outW = m->cfg.larguraSaida ? m->cfg.larguraSaida : MINI_W; m->outH = m->outW * 9 / 16;
   if (m->cfg.lerBlocos < 1) m->cfg.lerBlocos = 1;
   if (m->cfg.lerBlocos > BLOCOS - 1) m->cfg.lerBlocos = BLOCOS - 1;
   if (m->cfg.tsBlocos < 1) m->cfg.tsBlocos = 1;
@@ -382,6 +401,15 @@ MiniMotor *mini_motor_abrir(MiniLer ler, void *usuario, int64_t tamanho, char *e
   m->info.largura = par->width; m->info.altura = par->height;
 pronto:
   m->info.hdr = par->color_trc == AVCOL_TRC_SMPTE2084 || par->color_trc == AVCOL_TRC_ARIB_STD_B67;
+  { const AVPacketSideData *sd = av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_DOVI_CONF);
+    if (sd && sd->size >= sizeof(AVDOVIDecoderConfigurationRecord)) {
+      const AVDOVIDecoderConfigurationRecord *dv = (const AVDOVIDecoderConfigurationRecord *)sd->data;
+      if (dv->dv_profile == 5 && dv->dv_bl_signal_compatibility_id == 0) {
+        m->info.hdr = 2;
+        m->hdrDica = 1;
+        m->doviRequired = 1;
+      }
+    } }
   const AVPixFmtDescriptor *d = av_pix_fmt_desc_get((enum AVPixelFormat)par->format);
   m->info.bits = d && d->comp[0].depth > 8 ? d->comp[0].depth : 8;
   // Without probing, an HEVC stream's pixel format can be unknown: plan for 10-bit.
@@ -453,15 +481,46 @@ long mini_motor_chave(MiniMotor *m, long alvoMs, long tolMs) {
   return msDe(m, ts);
 }
 
+static size_t bytesQuadro(const MiniMotor *m) {
+  size_t px = (size_t)m->info.largura * (size_t)m->info.altura;
+  return px * 3 / 2 * (m->info.bits > 8 ? 2 : 1);
+}
+// Tables FFmpeg keeps beside the pictures (not handed out through get_buffer2,
+// so estimated): ~0.75 byte per pixel for each picture alive (HEVC motion
+// fields, pooled like the pictures) and ~0.5 byte per pixel decoder-wide.
+static size_t tabelasDe(const MiniMotor *m, int vivos) {
+  size_t px = (size_t)m->info.largura * (size_t)m->info.altura;
+  return (size_t)vivos * px * 3 / 4 + px / 2;
+}
+static size_t decTotal(const MiniMotor *m) {
+  return m->nDecVistos ? m->decQuadros + tabelasDe(m, 1 + m->decFalsas) : 0;
+}
+
+void mini_motor_decoder_mem(const MiniMotor *m, MiniDecMem *d) {
+  if (!d) return;
+  memset(d, 0, sizeof *d);
+  if (!m) return;
+  d->aberto = m->cc != NULL;
+  if (!d->aberto || !m->nDecVistos) return;
+  d->quadros = m->decQuadros;
+  d->tabelas = tabelasDe(m, 1 + m->decFalsas);
+  d->falsas = m->decFalsas;
+}
+
 size_t mini_motor_memoria(const MiniMotor *m, int threads) {
   if (!m) return 0;
-  size_t px = (size_t)m->info.largura * (size_t)m->info.altura;
-  size_t quadro = px * 3 / 2 * (m->info.bits > 8 ? 2 : 1);
-  // One frame being decoded, the frame handed out, decoder tables and per-thread
-  // buffers, the packet, the read cache.
-  // Current picture + the shared placeholder + the picture handed out (pool) +
-  // per-picture tables + per-thread buffers + packet + read cache.
-  return quadro * 3 + px / 2 + (size_t)threads * (2u << 20) + MAX_PACOTE / 2 + BLOCOS * BLOCO;
+  // The packet read next, the shrunk picture and the JPEG encoder.
+  size_t margem = (2u << 20) + (size_t)(m->ultimoPacote > 0 ? m->ultimoPacote : (1 << 20));
+  // Warm decoder: its pools already hold what a frame needs. One more picture
+  // only while the last frame still needed a new one.
+  if (m->cc && m->nDecVistos)
+    return margem + (m->decCresceu ? bytesQuadro(m) + tabelasDe(m, 1) - tabelasDe(m, 0) : 0);
+  // Closed: opening costs what it held last time in this title.
+  if (m->decUltimo) return m->decUltimo + margem;
+  // Never opened yet: the picture, one shared placeholder and the tables of
+  // up to 5 placeholder references (an open-GOP HEVC keyframe; host test
+  // 26/11, 4K 10-bit: 4 placeholders, 80 MB counted, RSS +83..90 MB).
+  return 2 * bytesQuadro(m) + tabelasDe(m, 6) + (size_t)threads * (2u << 20) + margem;
 }
 
 // ------------------------------------------------------------------ decoder
@@ -473,9 +532,31 @@ size_t mini_motor_memoria(const MiniMotor *m, int threads) {
 // sent), so every placeholder gets the SAME buffer. The first buffer asked for
 // after a packet is the real picture (hevc_frame_start: set_new_ref before
 // frame_rps), and gets its own.
+static void anotarBuffer(MiniMotor *m, const AVFrame *f) {
+  if (!f->buf[0]) return;
+  const uint8_t *p = f->buf[0]->data;
+  for (int i = 0; i < m->nDecVistos; i++) if (m->decVistos[i] == p) return;
+  size_t b = 0;
+  for (int i = 0; i < AV_NUM_DATA_POINTERS && f->buf[i]; i++) b += f->buf[i]->size;
+  // Past 16 distinct buffers they are still added, just not recognised again
+  // (counts high, never low).
+  if (m->nDecVistos < (int)(sizeof m->decVistos / sizeof m->decVistos[0])) m->decVistos[m->nDecVistos++] = p;
+  m->decQuadros += b;
+}
+static void decZerar(MiniMotor *m) {
+  size_t t = decTotal(m);
+  if (t > m->decUltimo) m->decUltimo = t;
+  m->nDecVistos = 0; m->decQuadros = 0; m->decFalsas = 0; m->decFeitos = 0; m->decCresceu = 0;
+}
+
 static int obterBuffer(AVCodecContext *c, AVFrame *f, int flags) {
   MiniMotor *m = c->opaque;
-  if (!m || m->buffersNoPacote++ == 0) return avcodec_default_get_buffer2(c, f, flags);
+  if (!m) return avcodec_default_get_buffer2(c, f, flags);
+  if (m->buffersNoPacote++ == 0) {
+    int r = avcodec_default_get_buffer2(c, f, flags);
+    if (r >= 0) anotarBuffer(m, f);
+    return r;
+  }
   if (m->cinza && (m->cinza->width != f->width || m->cinza->height != f->height ||
                    m->cinza->format != f->format))
     av_frame_free(&m->cinza);
@@ -486,6 +567,7 @@ static int obterBuffer(AVCodecContext *c, AVFrame *f, int flags) {
     int r = avcodec_default_get_buffer2(c, t, flags);
     if (r < 0) { av_frame_free(&t); return r; }
     m->cinza = t;
+    anotarBuffer(m, t);
   }
   for (int i = 0; i < AV_NUM_DATA_POINTERS; i++) {
     f->data[i] = m->cinza->data[i];
@@ -501,6 +583,7 @@ static int obterBuffer(AVCodecContext *c, AVFrame *f, int flags) {
 
 static int abrirDecoder(MiniMotor *m, int threads) {
   if (m->cc && m->ccThreads == threads) return 0;
+  decZerar(m);
   avcodec_free_context(&m->cc);
   m->cc = avcodec_alloc_context3(m->codec);
   if (!m->cc) return -1;
@@ -520,6 +603,7 @@ static int abrirDecoder(MiniMotor *m, int threads) {
 
 void mini_motor_soltar_decoder(MiniMotor *m) {
   if (!m) return;
+  decZerar(m);
   avcodec_free_context(&m->cc);
   m->ccThreads = 0;
   av_frame_free(&m->cinza);
@@ -600,7 +684,8 @@ static float media(const AVFrame *f, int p, int prof, int x0, int x1, int y0, in
 #ifdef __ANDROID__
 extern int mini_dovi_gpu_convert(int,int,const float *,const float *,unsigned char *);
 extern void mini_dovi_gpu_close(void);
-static int reduzirDolbyGpu(MiniMotor *m,const MiniDovi *dv,int sw,int sh,int ox,int oy,int depth) {
+static int reduzirDolbyGpu(MiniMotor *m,const MiniDovi *dv,int sw,int sh,int ox,int oy,int depth,
+                           int rx,int ry,int rw,int rh) {
   if(m->gpuFailed)return 0;
   if(m->gpuW!=sw || m->gpuH!=sh) {
     free(m->gpuSamples);free(m->gpuRgba);
@@ -611,8 +696,8 @@ static int reduzirDolbyGpu(MiniMotor *m,const MiniDovi *dv,int sw,int sh,int ox,
   AVFrame *f=m->quadro,*o=m->saida;float max=(1<<depth)-1;
   unsigned long long start=colourClock();
   for(int y=0;y<sh;y++)for(int x=0;x<sw;x++) {
-    int x0=(int)((long)x*f->width/sw),x1=(int)((long)(x+1)*f->width/sw);
-    int y0=(int)((long)y*f->height/sh),y1=(int)((long)(y+1)*f->height/sh);
+    int x0=rx+(int)((long)x*rw/sw),x1=rx+(int)((long)(x+1)*rw/sw);
+    int y0=ry+(int)((long)y*rh/sh),y1=ry+(int)((long)(y+1)*rh/sh);
     if(x1<=x0)x1=x0+1;if(y1<=y0)y1=y0+1;
     int cx1=(x1+1)/2,cy1=(y1+1)/2;
     if(cx1>(f->width+1)/2)cx1=(f->width+1)/2;
@@ -653,9 +738,117 @@ static int reduzirDolbyGpu(MiniMotor *m,const MiniDovi *dv,int sw,int sh,int ox,
 }
 #endif
 
-// Shrinks the decoded frame into m->saida (yuvj420p 320x180, letter/pillarboxed).
-static int reduzir(MiniMotor *m) {
-  int outputW = m->cfg.larguraSaida ? m->cfg.larguraSaida : MINI_W, outputH = outputW * 9 / 16;
+// ------------------------------------------------------------------ black bars
+// (owner 27/11) Every tile looks for black bars painted into the picture (a 2.39:1 film in a 1920x1080 file, a 4:3
+// show in a 16:9 one) and they are cut, then the rest FILLS the 16:9 tile, trimmed and centred: no black in a tile.
+// Each tile decides for itself, because many films widen or drop their bars for a few scenes: a frame that fills
+// the picture is never cut for bars other scenes had. Cost: ~64 samples per line, only lines from each edge until
+// the first one that is not black (a frame with no bars stops at once); no memory.
+
+// 1 when one line is bar: near black on average and nowhere bright (8-bit scale: mean <= black + 6, every sample
+// <= black + 24). p = its first sample, n samples, `passo` samples apart. *media = its average when asked.
+static int barLinha(const uint8_t *p, int alto, int n, ptrdiff_t passo, int preto, int esc, long *media) {
+  int st = n / BAR_AMOSTRAS, c = 0, mx = 0;
+  long acc = 0;
+  if (st < 1) st = 1;
+  for (int i = 0; i < n; i += st, c++) {
+    int v = alto ? ((const uint16_t *)p)[(ptrdiff_t)i * passo] : p[(ptrdiff_t)i * passo];
+    acc += v;
+    if (v > mx) mx = v;
+  }
+  if (media) *media = c ? acc / c : 0;
+  return c && acc <= (long)(preto + 6 * esc) * c && mx <= preto + 24 * esc;
+}
+static const uint8_t *barPonteiro(const AVFrame *f, int lado, int i, int bps) {
+  if (lado == 0) return f->data[0] + (ptrdiff_t)i * f->linesize[0];
+  if (lado == 1) return f->data[0] + (ptrdiff_t)(f->height - 1 - i) * f->linesize[0];
+  if (lado == 2) return f->data[0] + (ptrdiff_t)i * bps;
+  return f->data[0] + (ptrdiff_t)(f->width - 1 - i) * bps;
+}
+// Bar lines from one edge inwards (lado 0 top, 1 bottom, 2 left, 3 right). *firme = 1 when the run ends on a
+// clearly lit line (a real edge: average >= black + 16 within 3 lines), 0 when it fades into dim picture or reaches
+// the limit. No bar (0) is always firm.
+static int barLado(const AVFrame *f, int alto, int lado, int preto, int esc, int *firme) {
+  int bps = alto ? 2 : 1, ext = lado < 2 ? f->height : f->width, n = lado < 2 ? f->width : f->height;
+  int lim = ext * BAR_LIMITE / 100, k = 0;
+  ptrdiff_t passo = lado < 2 ? 1 : f->linesize[0] / bps;
+  while (k < lim && barLinha(barPonteiro(f, lado, k, bps), alto, n, passo, preto, esc, NULL)) k++;
+  *firme = k == 0;
+  if (k == 0 || k >= lim) return k;
+  for (int d = 0; d < 3 && k + d < ext; d++) {
+    long med;
+    barLinha(barPonteiro(f, lado, k + d, bps), alto, n, passo, preto, esc, &med);
+    if (med >= preto + 16 * esc) { *firme = 1; break; }
+  }
+  return k;
+}
+// Both bars of one axis from the two runs (a, b; fa, fb firm). 1 = known: *A, *B set (*desigual = 1 when they were
+// uneven); 0 = this frame cannot tell.
+static int barPar(int a, int fa, int b, int fb, int ext, int *A, int *B, int *desigual) {
+  int tol = ext / 50 > 4 ? ext / 50 : 4;
+  *desigual = 0;
+  // Picture right at one edge: no letterbox on this axis, whatever the other side holds (a dark floor).
+  if ((fa && a == 0) || (fb && b == 0)) { *A = *B = 0; return 1; }
+  if (fa && fb) {
+    if (abs(a - b) <= tol) { *A = a; *B = b; return 1; }
+    // Both end on lit picture but uneven: subtitles burned into one bar end that run early. The larger on both sides.
+    *A = *B = a > b ? a : b; *desigual = 1; return 1;
+  }
+  // One side ends on lit picture, the other fades into dim picture at least as far in: the bars mirror the firm side.
+  if (fa && b >= a - tol) { *A = *B = a; return 1; }
+  if (fb && a >= b - tol) { *A = *B = b; return 1; }
+  return 0;
+}
+static void barVotar(MiniMotor *m, int eixo, int A, int B, int ext) {
+  short a = (short)(A * 1000L / ext), b = (short)(B * 1000L / ext);
+  int i, menor = 0;
+  for (i = 0; i < m->nBarVotos[eixo]; i++)
+    if (abs(m->barVotos[eixo][i].a - a) <= 10 && abs(m->barVotos[eixo][i].b - b) <= 10) { m->barVotos[eixo][i].n++; return; }
+  if (m->nBarVotos[eixo] < BAR_VOTOS) i = m->nBarVotos[eixo]++;
+  else {                                         // full: the least agreed size makes room
+    for (i = 1; i < BAR_VOTOS; i++) if (m->barVotos[eixo][i].n < m->barVotos[eixo][menor].n) menor = i;
+    i = menor;
+  }
+  m->barVotos[eixo][i].a = a; m->barVotos[eixo][i].b = b; m->barVotos[eixo][i].n = 1;
+}
+// The title's usual bars on one axis (in pixels of this frame): the size most clear frames agreed on, two at least.
+static int barMemoria(const MiniMotor *m, int eixo, int ext, int *A, int *B) {
+  int melhor = -1;
+  for (int i = 0; i < m->nBarVotos[eixo]; i++)
+    if (m->barVotos[eixo][i].n >= 2 && (melhor < 0 || m->barVotos[eixo][i].n > m->barVotos[eixo][melhor].n)) melhor = i;
+  if (melhor < 0) return 0;
+  *A = (int)((long)m->barVotos[eixo][melhor].a * ext / 1000);
+  *B = (int)((long)m->barVotos[eixo][melhor].b * ext / 1000);
+  return 1;
+}
+// One axis: the bars to cut (margin included) and how they were known (MiniQuadro.corteFonte).
+static int barEixo(MiniMotor *m, const AVFrame *f, int alto, int eixo, int preto, int esc, int *A, int *B) {
+  int ext = eixo ? f->width : f->height, fa, fb, desigual, fonte;
+  int a = barLado(f, alto, eixo * 2, preto, esc, &fa), b = barLado(f, alto, eixo * 2 + 1, preto, esc, &fb);
+  int tol = ext / 50 > 4 ? ext / 50 : 4;
+  if (barPar(a, fa, b, fb, ext, A, B, &desigual)) {
+    barVotar(m, eixo, *A, *B, ext);
+    fonte = desigual ? 2 : 1;
+  } else {
+    // A dark frame: the title's usual bars, only where this frame's own lines are black that far in too (a dark
+    // full-frame scene of a mixed-ratio film is not cut for the bars of its other scenes).
+    int am, bm;
+    if (barMemoria(m, eixo, ext, &am, &bm) && a >= am - tol && b >= bm - tol) { *A = am; *B = bm; fonte = 3; }
+    else { *A = *B = 0; fonte = 4; }
+  }
+  // A small margin inside a cut edge: no grey line left from the encoder's soft edge.
+  int marg = ext / 200 > 2 ? ext / 200 : 2;
+  if (*A > 0) *A += marg;
+  if (*B > 0) *B += marg;
+  if (*A + *B > ext * 70 / 100) *A = *B = 0;
+  return fonte;
+}
+
+// Shrinks the decoded frame into m->saida (yuvj420p, 320x180 by default or MiniConfig.larguraSaida): letter/pillarboxed, or
+// with MiniConfig.corte the bars cut and the tile filled.
+static int reduzir(MiniMotor *m, MiniQuadro *q) {
+  int outputW = m->outW > 0 ? m->outW : m->cfg.larguraSaida ? m->cfg.larguraSaida : MINI_W;
+  int outputH = m->outH > 0 ? m->outH : outputW * 9 / 16;
   AVFrame *f = m->quadro, *o = m->saida;
   const AVPixFmtDescriptor *d = av_pix_fmt_desc_get((enum AVPixelFormat)f->format);
   if (!d || (d->flags & AV_PIX_FMT_FLAG_RGB) || d->nb_components < 3 || d->log2_chroma_w != 1 || d->log2_chroma_h != 1)
@@ -692,12 +885,37 @@ static int reduzir(MiniMotor *m) {
   if (pq || hlg) prepararLuts(m, pq);
   // Display aspect: sample aspect ratio from the frame, else the stream.
   AVRational sar = f->sample_aspect_ratio.num ? f->sample_aspect_ratio : m->st ? m->st->sample_aspect_ratio : (AVRational){1, 1};
-  double dw = f->width * (sar.num > 0 && sar.den > 0 ? (double)sar.num / sar.den : 1.0);
-  double s = fmin(outputW / dw, (double)outputH / f->height);
-  int sw = (int)lround(dw * s), sh = (int)lround(f->height * s);
-  sw = sw < 2 ? 2 : sw > outputW ? outputW : sw & ~1;
-  sh = sh < 2 ? 2 : sh > outputH ? outputH : sh & ~1;
-  int ox = ((outputW - sw) / 2) & ~1, oy = ((outputH - sh) / 2) & ~1;
+  double sv = sar.num > 0 && sar.den > 0 ? (double)sar.num / sar.den : 1.0;
+  const int OW = outputW, OH = outputH;
+  int rx = 0, ry = 0, rw = f->width, rh = f->height;   // the part of the source shown
+  int sw, sh, ox, oy;
+  q->srcW = f->width; q->srcH = f->height;
+  if (m->cfg.corte) {
+    int esc = 1 << (prof - 8), preto = cheio ? 0 : 16 * esc, t, b, l, r;
+    int fv = barEixo(m, f, prof > 8, 0, preto, esc, &t, &b);
+    int fh = barEixo(m, f, prof > 8, 1, preto, esc, &l, &r);
+    q->barras[0] = t; q->barras[1] = b; q->barras[2] = l; q->barras[3] = r;
+    q->corteFonte = fv > fh ? fv : fh;
+    rx = l; ry = t; rw = f->width - l - r; rh = f->height - t - b;
+    // Fill: what is left trimmed to the tile's shape (display aspect, sample aspect included), centred.
+    double dw = rw * sv;
+    if (dw * OH > (double)rh * OW) { int nw = (int)lround((double)rh * OW / OH / sv); rx += (rw - nw) / 2; rw = nw; }
+    else { int nh = (int)lround(dw * OH / OW); ry += (rh - nh) / 2; rh = nh; }
+    if (rw < 2) rw = 2;
+    if (rh < 2) rh = 2;
+    if (rx < 0) rx = 0;
+    if (ry < 0) ry = 0;
+    if (rx + rw > f->width) rw = f->width - rx;
+    if (ry + rh > f->height) rh = f->height - ry;
+    sw = OW; sh = OH; ox = oy = 0;
+  } else {
+    double dw = f->width * sv;
+    double s = fmin(OW / dw, (double)OH / f->height);
+    sw = (int)lround(dw * s); sh = (int)lround(f->height * s);
+    sw = sw < 2 ? 2 : sw > OW ? OW : sw & ~1;
+    sh = sh < 2 ? 2 : sh > OH ? OH : sh & ~1;
+    ox = ((OW - sw) / 2) & ~1; oy = ((OH - sh) / 2) & ~1;
+  }
 
   av_frame_unref(o);
   o->format = AV_PIX_FMT_YUVJ420P; o->width = outputW; o->height = outputH;
@@ -709,7 +927,7 @@ static int reduzir(MiniMotor *m) {
     memset(o->data[2] + (size_t)y * (size_t)o->linesize[2], 128, outputW / 2);
   }
 #ifdef __ANDROID__
-  if(useDv && reduzirDolbyGpu(m,&dv,sw,sh,ox,oy,prof)) return 0;
+  if(useDv && reduzirDolbyGpu(m,&dv,sw,sh,ox,oy,prof,rx,ry,rw,rh)) return 0;
 #endif
   // Per 2x2 output block: four luma samples, one chroma pair.
   float sampled[2][640][3]; // two output rows only: bounded 15 KiB scratch
@@ -718,8 +936,8 @@ static int reduzir(MiniMotor *m) {
     if(useDv) {
       for(int dy=0;dy<2;dy++) for(int x=0;x<sw;x++) {
         int y=by+dy;
-        int x0=(int)((long)x*f->width/sw),x1=(int)((long)(x+1)*f->width/sw);
-        int y0=(int)((long)y*f->height/sh),y1=(int)((long)(y+1)*f->height/sh);
+        int x0=rx+(int)((long)x*rw/sw),x1=rx+(int)((long)(x+1)*rw/sw);
+        int y0=ry+(int)((long)y*rh/sh),y1=ry+(int)((long)(y+1)*rh/sh);
         if(x1<=x0) x1=x0+1;
         if(y1<=y0) y1=y0+1;
         int cx1=(x1+1)/2,cy1=(y1+1)/2;
@@ -735,8 +953,8 @@ static int reduzir(MiniMotor *m) {
       float cbAcc = 0, crAcc = 0;
       for (int dy = 0; dy < 2; dy++) for (int dx = 0; dx < 2; dx++) {
         int x = bx + dx, y = by + dy;
-        int x0 = (int)((long)x * f->width / sw), x1 = (int)((long)(x + 1) * f->width / sw);
-        int y0 = (int)((long)y * f->height / sh), y1 = (int)((long)(y + 1) * f->height / sh);
+        int x0 = rx + (int)((long)x * rw / sw), x1 = rx + (int)((long)(x + 1) * rw / sw);
+        int y0 = ry + (int)((long)y * rh / sh), y1 = ry + (int)((long)(y + 1) * rh / sh);
         if (x1 <= x0) x1 = x0 + 1;
         if (y1 <= y0) y1 = y0 + 1;
         float Y,U,V;
@@ -832,8 +1050,10 @@ int mini_motor_quadro(MiniMotor *m, long alvoMs, long tolMs, int threads, volati
     }
     if (m->pkt->size > MAX_PACOTE) { av_packet_unref(m->pkt); erroDe(erro, nerro, "keyframe too big"); goto fim; }
     q->bytesPacote = m->pkt->size;
+    m->ultimoPacote = m->pkt->size;
     unsigned d0 = agoraMs();
     m->buffersNoPacote = 0;
+    int vistos0 = m->nDecVistos; size_t bytes0 = m->decQuadros;
     preIniciar(m);                              // the next keyframe downloads while this one decodes
     int s1 = avcodec_send_packet(m->cc, m->pkt);
     av_packet_unref(m->pkt);
@@ -841,6 +1061,9 @@ int mini_motor_quadro(MiniMotor *m, long alvoMs, long tolMs, int threads, volati
     avcodec_send_packet(m->cc, NULL);           // drain: the keyframe comes out now
     int rf = avcodec_receive_frame(m->cc, m->quadro);
     td = agoraMs() - d0;
+    if (m->buffersNoPacote - 1 > m->decFalsas) m->decFalsas = m->buffersNoPacote - 1;
+    m->decCresceu = m->decFeitos > 0 && (m->nDecVistos != vistos0 || m->decQuadros != bytes0);
+    m->decFeitos++;
     if (rf < 0) { erroDe(erro, nerro, "keyframe did not decode"); goto fim; }
     if (m->quadro->width > 4096 || m->quadro->height > 2304) { erroDe(erro, nerro, "picture size not supported (above 4K)"); goto fim; }
     if (m->semIndice) { m->info.largura = m->quadro->width; m->info.altura = m->quadro->height; }  // TS: now known
@@ -849,7 +1072,7 @@ int mini_motor_quadro(MiniMotor *m, long alvoMs, long tolMs, int threads, volati
   if (pacotes >= MAX_PACOTES) { erroDe(erro, nerro, "no keyframe found near the target"); goto fim; }
   q->ptsMs = msDe(m, m->quadro->best_effort_timestamp != AV_NOPTS_VALUE ? m->quadro->best_effort_timestamp : m->quadro->pts);
   if (q->ptsMs < 0) q->ptsMs = msDe(m, ts);
-  if (reduzir(m) < 0) { erroDe(erro, nerro, "pixel format not supported"); goto fim; }
+  if (reduzir(m, q) < 0) { erroDe(erro, nerro, "pixel format not supported"); goto fim; }
   av_frame_unref(m->quadro);                     // the big frame goes away before the JPEG work
   if (codificar(m, jpg, njpg) < 0) { erroDe(erro, nerro, "jpeg encode failed"); goto fim; }
   r = 0;
@@ -923,7 +1146,7 @@ int mini_motor_pacote(MiniMotor *m, const unsigned char *dados, int n, int threa
   if (avcodec_receive_frame(m->cc, m->quadro) < 0) { td = agoraMs() - d0; erroDe(erro, nerro, "keyframe did not decode"); goto fim; }
   td = agoraMs() - d0;
   if (m->quadro->width > 4096 || m->quadro->height > 2304) { erroDe(erro, nerro, "picture size not supported (above 4K)"); goto fim; }
-  if (reduzir(m) < 0) { erroDe(erro, nerro, "pixel format not supported"); goto fim; }
+  if (reduzir(m, q) < 0) { erroDe(erro, nerro, "pixel format not supported"); goto fim; }
   q->resizeMs=(unsigned)(m->resizeNs/1000000); q->colourMs=(unsigned)(m->colourNs/1000000);
   av_frame_unref(m->quadro);
   unsigned jpegStart=agoraMs();

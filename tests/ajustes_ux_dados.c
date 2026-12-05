@@ -350,18 +350,25 @@ static void artePorSubmenu(void) {
   int visto[40] = { 0 }, s, g, i;
   montarTela();
   assert(nSecoes == AJS_N && nSecoes == 11);
+  // 2.1: all 11 section covers stay globally distinct across sections; split topics and
+  // promoted advanced blocks intentionally share their section/family artwork.
+  for (s = 0; s < AJS_N; s++) {
+    int n = AJ_ARTE_SEC[s][0];
+    assert(n >= 0 && n < 40 && !visto[n]);
+    visto[n] = 1;
+  }
   for (s = 0; s < AJS_N; s++) {
     int blocos = 0, ultimo = -1, basicos = 0;
     assert(AJ_ARTE_SEC[s][0] >= 0);
-    // 2.0.3: so os blocos basicos (antes do MAIS) tem arte unica; os de
-    // "Mais opcoes" repetem a do bloco basico de mesmo nome.
     for (i = secIni[s] + 1; i < secFim(s) && TELA[i].tipo != IT_MAIS; i++) if (TELA[i].tipo == IT_ROT) basicos++;
-    for (g = 0; g < AJ_ARTE_BLOCOS && g < (basicos ? basicos : 1); g++) {
+    for (g = 1; g < AJ_ARTE_BLOCOS && g < (basicos ? basicos : 1); g++) {
       int n = AJ_ARTE_SEC[s][g];
       if (n < 0) continue;
       assert(n < 40);
-      // Achievements share the existing artwork with source failover.
-      assert(!visto[n] || (s == AJS_CONTAS && n == 28));
+      int sharedOk = (s == AJS_REPRODUCAO && (n == 22 || n == 18 || n == 19)) ||
+                     (s == AJS_TVAOVIVO && n == 19) ||
+                     (s == AJS_CONTAS && (n == 28 || n == 23));
+      assert(!visto[n] || sharedOk);
       visto[n] = 1;
     }
     for (i = secIni[s] + 1; i < secFim(s); i++) {
@@ -733,7 +740,8 @@ int main(void) {
   { int vz = 0, k; for (k = 0; k < AJ_N_TELA; k++) if (TELA[k].tipo == IT_OPC && TELA[k].op == AJ_LAYOUT_AJUSTES) vz++; assert(vz == 1); }
   assert(indiceResultado(AJ_LAYOUT_AJUSTES, ajustes_buscar("lista", resultados, AJ_N)) >= 0);
   // #334: limite de espaco do P2P, local, Automatico por padrao.
-  assert(AJ_P2P_LIMITE == AJ_LAYOUT_AJUSTES + 1 && AJ_P2P_DESTINO == AJ_P2P_LIMITE + 1 && AJ_FONTE_ORDEM_ADDON == AJ_P2P_DESTINO + 1);
+  assert(AJ_P2P_LIMITE == AJ_LAYOUT_AJUSTES + 1 && AJ_P2P_DESTINO == AJ_P2P_LIMITE + 1 && AJ_FONTE_ORDEM_ADDON == AJ_DIRECT_CACHE_USB + 1);
+  assert(AJ_SRV_GUIADO == AJ_N - 1 && !strcmp(CHAVE[AJ_SRV_GUIADO], "-srvGuiado"));
   assert(!strcmp(CHAVE[AJ_P2P_LIMITE], "p2pLimiteLocal") && OPCOES[AJ_P2P_LIMITE].n == 5);
   assert(valorPadrao[AJ_P2P_LIMITE] == 0 && ajustes_p2p_limite_mb() == 0);
   assert(somenteDesteAparelho(AJ_P2P_LIMITE) && (dePerfil(AJ_P2P_LIMITE) == (escopoDe(AJ_P2P_LIMITE) == ESC_PERFIL_CONTA || escopoDe(AJ_P2P_LIMITE) == ESC_PERFIL_LOCAL)));
@@ -826,7 +834,7 @@ int main(void) {
   assert(indiceResultado(AJ_PS_CONTINUAR, ajustes_buscar("continuar escolha", resultados, AJ_N)) >= 0);
   // DTS convertido em: local, last, default Estereo (AAC) = today, once on screen, findable.
   assert(AJ_DTS_AC3 == AJ_PS_CONTINUAR + 1 && AJ_DTS_AC3 == AJ_FONTE_ESCOPO + 12);
-  assert(!strcmp(CHAVE[AJ_DTS_AC3], "dtsLgLocal") && OPCOES[AJ_DTS_AC3].n == 3 && valorPadrao[AJ_DTS_AC3] == 1 && !ajustes_dts_ac3() && !ajustes_dts_original());
+  assert(!strcmp(CHAVE[AJ_DTS_AC3], "dtsLgLocal") && OPCOES[AJ_DTS_AC3].n == 4 && valorPadrao[AJ_DTS_AC3] == 1 && !ajustes_dts_ac3() && !ajustes_dts_original());
   assert(somenteDesteAparelho(AJ_DTS_AC3) && (dePerfil(AJ_DTS_AC3) == (escopoDe(AJ_DTS_AC3) == ESC_PERFIL_CONTA || escopoDe(AJ_DTS_AC3) == ESC_PERFIL_LOCAL)));
   { int antes = valor[AJ_DTS_AC3]; char *device, *out = NULL;
     assert(!ajustePortavel(AJ_DTS_AC3) && ajusteAparelho(AJ_DTS_AC3));
@@ -907,6 +915,45 @@ int main(void) {
   conexoesBufferDisco(dir);
   buscaECaminhos();
   bloqueadosESegredos();
+
+  // Wave 1: topic splits, single owners, normalized "Padrão" & add-on labels, and unified diff counter.
+  {
+    int cntPainel = 0, cntCaps = 0, cntAb = 0, cntFnt = 0, cntExib = 0, cntFarol = 0;
+    const char *rot = "";
+    int sec = -1;
+    for (int i = 0; i < AJ_N_TELA; i++) {
+      if (TELA[i].tipo == IT_SEC) { sec = secDoItem[i]; rot = ""; continue; }
+      if (TELA[i].tipo == IT_ROT) { rot = TELA[i].titulo; continue; }
+      if (TELA[i].tipo != IT_OPC) continue;
+      if (sec == AJS_REPRODUCAO) {
+        if (!strcmp(rot, "Painel e informações")) cntPainel++;
+        else if (!strcmp(rot, "Capítulos e pulos")) cntCaps++;
+        else if (!strcmp(rot, "Abertura e fim da reprodução")) cntAb++;
+      } else if (sec == AJS_TVAOVIVO) {
+        if (!strcmp(rot, "Fontes e programação")) cntFnt++;
+        else if (!strcmp(rot, "Exibição do guia")) cntExib++;
+      } else if (sec == AJS_SOBRE) {
+        if (!strcmp(rot, "Farol")) cntFarol++;
+      }
+    }
+    assert(cntPainel == 11 && cntCaps == 12 && cntAb == 11);
+    assert(cntFnt == 9 && cntExib == 11 && cntFarol == 6);
+    assert(!strcmp(uxBloco(AJ_CW_FONTE), "Continuar assistindo") && uxSecaoDe(AJ_CW_FONTE) == AJS_HOME);
+    assert(!strcmp(uxBloco(AJ_CW_PROXIMO), "Continuar assistindo") && uxSecaoDe(AJ_CW_PROXIMO) == AJS_HOME);
+    assert(!strcmp(uxBloco(AJ_OCULTAR_NLANC), "Fileiras") && uxSecaoDe(AJ_OCULTAR_NLANC) == AJS_HOME);
+    assert(!strcmp(uxBloco(AJ_DEBRID_RD), "Debrid") && uxSecaoDe(AJ_DEBRID_RD) == AJS_FONTES);
+    assert(!strcmp(rotuloOpcao(AJ_ADDONS_LIGADO), "Ativar add-ons"));
+    assert(!strcmp(rotuloOpcao(AJ_ADDONS), "Gerenciar add-ons"));
+    // Unified difference counter matches uxListarDiferencas().
+    int q0 = valor[AJ_QUALIDADE], a0 = valor[AJ_ANIM];
+    valor[AJ_QUALIDADE] = 2; valor[AJ_ANIM] = 1;
+    uxListarDiferencas();
+    assert(uxContarDiferencas() == uxNDifs && uxNDifs >= 2);
+    valor[AJ_QUALIDADE] = q0; valor[AJ_ANIM] = a0;
+    uxListarDiferencas();
+    assert(uxContarDiferencas() == uxNDifs);
+  }
+
   puts("ajustes_ux_dados: busca, padroes, escopo, dependencias e segredos ok");
   return 0;
 }

@@ -28,6 +28,7 @@
 #define DTS_STALL_SECONDS 8.0
 #define DTS_STALL_SEEK_SECONDS 2.0
 #define DTS_STALL_RETRIES 2
+#define DTS_STALL_PROGRESS_SECONDS 30.0
 #define DTS_REFILL_TV_FULL_SECONDS 4.0   /* external audio: TV full this long ends the wait */
 #define DTS_REFILL_FULL_SECONDS 0.10
 #define DTS_REFILL_MIN_SECONDS 0.25
@@ -36,6 +37,7 @@
 #define DTS_TIMESTAMP_PROGRESS_SECONDS 30.0
 typedef struct { DtsSubtitle cue; unsigned revision; } DtsQueuedSubtitle;
 #define DTS_DV_STARVED_WINDOWS 4
+enum { DTS_SEEK_INTERNAL = 1, DTS_SEEK_USER };
 struct DtsPlayback {
   int seamless, seamless_disabled, clock_guard;
   double clock_target, clock_anchor;
@@ -457,11 +459,12 @@ typedef struct {
   unsigned audio, video, full, paced;
 } DtsRate;
 typedef struct {
-  double position, changed_at, full_since;
+  double progress_start, position, changed_at, full_since;
   int advanced;
 } DtsStall;
 static void resetStall(DtsStall *stall, double position) {
-  *stall = (DtsStall){.position = position, .changed_at = clockSeconds(CLOCK_MONOTONIC), .full_since = -1};
+  *stall = (DtsStall){.progress_start = -1, .position = position,
+                      .changed_at = clockSeconds(CLOCK_MONOTONIC), .full_since = -1};
 }
 static int stalled(const DtsStall *s, double now, double limit) {
   return s->advanced && s->full_since >= 0 && now >= 0 &&
@@ -539,7 +542,8 @@ static void *run(void *user) {
     pthread_mutex_lock(&p->lock);
     stop = p->stop || p->status.failed;
     pause = p->pause; pause_dirty = p->pause_dirty; p->pause_dirty = 0;
-    seek = p->seek_dirty; p->seek_dirty = 0;
+    int seek_request = p->seek_dirty;
+    seek = seek_request != 0; p->seek_dirty = 0;
     int ext_offset = 0, ext_dirty = seek && p->ext_offset_dirty;
     int ext_live = !seek && p->ext_offset_dirty && p->ext_offset_live;
     if (ext_dirty || ext_live) { ext_offset = p->ext_offset_ms; p->ext_offset_dirty = 0; p->ext_offset_live = 0; }
@@ -568,6 +572,9 @@ static void *run(void *user) {
 #endif
     pthread_mutex_unlock(&p->lock);
     if (stop) break;
+    /* A user seek starts a new recovery episode. Internal buffer retries
+     * continue on the same budget. */
+    if (seek_request == DTS_SEEK_USER) stall_retries = 0;
     { double pf; pthread_mutex_lock(&p->lock); pf = p->prefetch_req; p->prefetch_req = 0; pthread_mutex_unlock(&p->lock);
       if (pf > 0) dts_engine_prefetch(p->engine, pf);
       dts_engine_prefetch_tidy(p->engine); }
@@ -651,7 +658,12 @@ static void *run(void *user) {
         printf("[dts-rebuffer] event=end ms=%.0f aheadA=%.2f aheadV=%.2f contiguousKiB=%lld reason=%s\n",
           (wall-refill_since)*1000,fed_audio-refill_target,fed_video-refill_target,
           (long long)(b.contiguous_bytes/1024),tv_ready?"tv-full":full_ready?"native-full":"ready");fflush(stdout);
-        refill = 0; refill_full_since = -1; pause_dirty = 1; resetStall(&stall, presented); native_unhealthy = 0;
+        /* Refill ends on the same timeline. Restart the stall timer while
+         * retaining the presentation progress already made in this load. */
+        double progress_start = stall.progress_start;
+        resetStall(&stall, presented);
+        stall.progress_start = progress_start;
+        refill = 0; refill_full_since = -1; pause_dirty = 1; native_unhealthy = 0;
         refill_retried = 0;
         rate = (DtsRate){.start = wall};
       } else if (!pause && wall - refill_since >= 20 && p->external && !refill_retried) {
@@ -664,7 +676,10 @@ static void *run(void *user) {
         refill_retried = 1;
         dts_engine_reconnect(p->engine);
         pthread_mutex_lock(&p->lock);
-        p->target = refill_target; p->seek_dirty = 1; p->status.net_retries++;
+        if (!p->seek_dirty && !p->audio_dirty) {
+          p->target = refill_target; p->seek_dirty = DTS_SEEK_INTERNAL;
+        }
+        p->status.net_retries++;
         pthread_mutex_unlock(&p->lock);
       } else if (!pause && wall - refill_since >= 20) {
         fail(p, p->dv ? DTS_PLAYBACK_STARVED : "DTS buffer recovery timed out"); break;
@@ -679,6 +694,12 @@ static void *run(void *user) {
       stall.advanced = 1; stall.position = presented; stall.changed_at = wall;
       native_unhealthy = 0;
       recovery_waiting = 0;
+      if (stall_retries && !pause && !refill) {
+        /* Use two native clock positions so a late first clock after a
+         * rebuild does not by itself look like sustained recovery. */
+        if (stall.progress_start < 0) stall.progress_start = presented;
+        if (presented >= stall.progress_start + DTS_STALL_PROGRESS_SECONDS) stall_retries = 0;
+      }
     }
     if (!refill && (recovery_waiting || (complete && clock_seen)) && stalled(&stall, wall, DTS_STALL_SEEK_SECONDS)) native_unhealthy = 1;
     if (pause || refill || (!recovery_waiting && (!complete || !clock_seen || seek_preroll)) || eof) stall.full_since = -1;
@@ -811,6 +832,24 @@ static void *run(void *user) {
       fail(p, "DTS subtitle decoder unavailable"); break;
     }
     int hold_pause = pause || refill;
+    if (paused && !hold_pause && dts_pipeline_resume_requires_reload()) {
+      /* The C9 logs end after Play is accepted on resume and report a missing
+       * audioFlush node. Recreate BUFFERSTREAM at the presented position
+       * rather than reusing the paused firmware player. */
+      target = presented;
+      if (!prepareMode(p, stream, core, target, 1)) break;
+      position = preroll = presented = fed_audio = fed_video = target;
+      complete = clock_seen = 0;
+      have_frame = eof = seek_preroll = seek_audio = seek_video = 0;
+      pause_dirty = volume_dirty = 1;
+      resetStall(&stall, target);
+      /* The resume reload itself is a recovery instance: if it never returns
+       * a clock, the normal bounded native-stall path must still run. */
+      recovery_waiting = stall.advanced = 1;
+      native_unhealthy = 0;
+      cpu_window = clockSeconds(CLOCK_MONOTONIC); cpu_used = 0;
+      paused = 0;
+    }
     if ((complete && pause_dirty) || paused != hold_pause) {
       if (!(hold_pause ? dts_pipeline_pause(p->pipeline) : dts_pipeline_play(p->pipeline))) {
         fail(p, "DTS pause/play failed"); break;
@@ -1278,21 +1317,31 @@ void dts_playback_pause(DtsPlayback *p, int paused) {
     p->pause = !!paused; p->pause_dirty = 1;
 #ifdef NV_DTS_WEBOS_RECOVERY
     if (paused && p->refill_active) {
-      if (!p->seek_dirty && !p->audio_dirty) { p->target = p->presented; p->seek_dirty = 1; }
+      if (!p->seek_dirty && !p->audio_dirty) { p->target = p->presented; p->seek_dirty = DTS_SEEK_INTERNAL; }
       interruptRefill(p);
     }
 #endif
   }
   pthread_cond_signal(&p->wake); pthread_mutex_unlock(&p->lock);
 }
-void dts_playback_seek(DtsPlayback *p, double seconds) {
+static void requestSeek(DtsPlayback *p, double seconds, int request) {
   if (!p || !isfinite(seconds) || seconds >= 9e9) return;
-  pthread_mutex_lock(&p->lock); p->target = seconds < 0 ? 0 : seconds; p->seek_dirty = 1;
+  pthread_mutex_lock(&p->lock);
+  if (request == DTS_SEEK_INTERNAL && p->seek_dirty == DTS_SEEK_USER) {
+    pthread_mutex_unlock(&p->lock); return;
+  }
+  p->target = seconds < 0 ? 0 : seconds; p->seek_dirty = request;
 #ifdef NV_DTS_WEBOS_RECOVERY
   interruptRefill(p);
 #endif
   p->status.buffer = (DtsBufferInfo){0};p->status.buffered_until = 0;
   pthread_cond_signal(&p->wake); pthread_mutex_unlock(&p->lock);
+}
+void dts_playback_seek(DtsPlayback *p, double seconds) {
+  requestSeek(p, seconds, DTS_SEEK_USER);
+}
+void dts_playback_seek_internal(DtsPlayback *p, double seconds) {
+  requestSeek(p, seconds, DTS_SEEK_INTERNAL);
 }
 void dts_playback_audio(DtsPlayback *p, int stream) {
   if (!p || stream < 0 || p->external) return;

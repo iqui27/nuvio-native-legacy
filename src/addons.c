@@ -1122,6 +1122,19 @@ int addons_pendente_antes(int idx) {
   return r;
 }
 
+int addons_pendente_antes_f(int idx, int (*f)(const char *nome, int plugin, void *u), void *u) {
+  int i, r = 0;
+  if (!f) return addons_pendente_antes(idx);
+  if (!addons_busca_parcial()) return 0;
+  pthread_mutex_lock(&progTrava);
+  for (i = 0; i < idx && i < nAddon && i < ADD_MAX; i++)
+    if (progEstado[i] == 1 && !naoSegura(chaveEstatisticaAddon(i)) && f(addon[i].nome, 0, u) >= 0) { r = 1; break; }
+  for (i = 0; !r && i < idx - ADD_MAX && i < ADD_EXTRA_MAX; i++)
+    if (progEstadoEx[i] == 1 && !naoSegura(chaveEstatisticaPlugin(progNomeEx[i])) && f(progNomeEx[i], 1, u) >= 0) r = 1;
+  pthread_mutex_unlock(&progTrava);
+  return r;
+}
+
 int addons_pendente_nome(const char *nome) {
   int i, r = 0;
   if (!nome || !*nome || !addons_busca_parcial()) return 0;
@@ -1243,6 +1256,7 @@ static pthread_t fioLeg;
 static int fioLegVivo, fioLegCriado, legParar;
 static char legId[64], legTipo[16];
 static unsigned legGeracao;
+static uint64_t legVersao;
 static uint64_t legSessao;
 // Extras do Stremio do arquivo que toca (#201). Valem so para `id`: o titulo
 // seguinte nao herda o nome nem o hash do anterior.
@@ -1299,6 +1313,21 @@ const Legenda *addons_legenda(int i) {
   return r;
 }
 
+uint64_t addons_legendas_versao(void) {
+  uint64_t v;
+  pthread_mutex_lock(&legTrava); v = legVersao; pthread_mutex_unlock(&legTrava);
+  return v;
+}
+
+// Call under legTrava. A NULL list with count zero clears the snapshot.
+static void legSubstituirLista(const Legenda *v, int n) {
+  size_t bytes = (size_t)n * sizeof *v;
+  if (n == nLegs && (!bytes || !memcmp(legs, v, bytes))) return;
+  if (bytes) memcpy(legs, v, bytes);
+  nLegs = n;
+  legVersao++;
+}
+
 int addons_legendas_copiar(Legenda *dst, int max, unsigned *geracao, int *prontas) {
   int n, i;
   pthread_mutex_lock(&legTrava);
@@ -1317,8 +1346,7 @@ void addons_shot_legendas(const Legenda *v, int n) {
   pthread_mutex_lock(&legTrava);
   if (n > LEG_MAX) n = LEG_MAX;
   if (n < 0) n = 0;
-  memcpy(legs, v, (size_t)n * sizeof *v);
-  nLegs = n;
+  legSubstituirLista(v, n);
   legGeracao++;
   pthread_mutex_unlock(&legTrava);
 }
@@ -1514,14 +1542,12 @@ static void publicarLegendas(LegBusca *B, int final) {
   pthread_mutex_lock(&legTrava);
   if (atual && !legParar && B->geracao == legGeracao) {
     if (B->manter) {
-      int i;
+      int i, antes = nLegs;
       // Mantem ordem e indices atuais: a escolha ativa continua na mesma entrada.
       for (i = 0; i < n && nLegs < LEG_MAX; i++)
         if (!legendaRepetida(legs, nLegs, &achadas[i])) legs[nLegs++] = achadas[i];
-    } else {
-      memcpy(legs, achadas, sizeof legs);
-      nLegs = n;
-    }
+      if (nLegs != antes) legVersao++;
+    } else legSubstituirLista(achadas, n);
   }
   pthread_mutex_unlock(&legTrava);
   if (atual) nv_perfil_sessao_destravar();
@@ -1822,9 +1848,7 @@ static void *buscarLegendas(void *u) {
       episodioPedido(B.id, &B.temporada, &B.episodio);
       int current = nv_perfil_sessao_travar(B.sessao);
       pthread_mutex_lock(&legTrava);
-      if (current && B.geracao == legGeracao && !legParar) {
-        memcpy(legs, server, (size_t)ns * sizeof *server); nLegs = ns;
-      }
+      if (current && B.geracao == legGeracao && !legParar) legSubstituirLista(server, ns);
       pthread_mutex_unlock(&legTrava);
       if (current) nv_perfil_sessao_destravar();
       B.manter = 1;
@@ -2517,7 +2541,7 @@ void addons_legendas_reiniciar(void) {
   // Zerar o alvo e o que desarma a guarda de "mesmo pedido" logo abaixo; a
   // geracao nova faz o fio vivo, se houver, descartar o que ja tinha juntado.
   legId[0] = 0; legTipo[0] = 0;
-  nLegs = 0;
+  legSubstituirLista(NULL, 0);
   legGeracao++;
   pthread_mutex_unlock(&legTrava);
   if (id[0]) addons_buscar_legendas(id, tp[0] ? tp : "movie");
@@ -2546,7 +2570,7 @@ void addons_buscar_legendas(const char *imdb, const char *tipo) {
   snprintf(legTipo, sizeof legTipo, "%s", tp);
   legGeracao++; legSessao = nv_perfil_sessao_ler();
   legManter = 0;
-  nLegs = 0;
+  legSubstituirLista(NULL, 0);
   if (fioLegVivo) { pthread_mutex_unlock(&legTrava); return; }
   juntar = fioLegCriado;
   pthread_mutex_unlock(&legTrava);
@@ -2591,7 +2615,7 @@ void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arqui
   snprintf(legTipo, sizeof legTipo, "%s", tp);
   legGeracao++; legSessao = nv_perfil_sessao_ler();
   legManter = manter;
-  if (!manter) nLegs = 0;
+  if (!manter) legSubstituirLista(NULL, 0);
   printf("[legendas] fonte conhecida: refazendo a busca com extras%s\n",
          manter ? " (soma a lista atual)" : "");
   fflush(stdout);
@@ -3367,7 +3391,7 @@ typedef struct {
 typedef struct {
   PedidoExtra *pai;
   OrigemExtra f;
-  Stream *l; int n, indice;
+  Stream *l; int n, indice; _Atomic int avisos;
   // Callbacks de scrapers distintos escrevem linhas distintas; a leitura
   // final acontece so depois de a origem terminar e juntar seus workers.
   char chaves[ADD_EXTRA_MAX][FONTEFALHA_CHAVE];
@@ -3381,6 +3405,7 @@ static void avisoExtra(void *u, int k, const char *nome, const char *id,
   UmaOrigem *o = u;
   PedidoExtra *p = o->pai;
   if (cancelaExtra(p)) return;
+  atomic_fetch_add(&o->avisos, 1);
   if (fontes && n > 0 && k >= 0 && k < ADD_EXTRA_MAX) {
     const Stream *s = fontes;
     if (s->addonChave[0]) snprintf(o->chaves[k], sizeof o->chaves[k], "%s", s->addonChave);
@@ -3416,9 +3441,9 @@ static void *fioUmaOrigem(void *u) {
         if (!strcmp(o->l[i].addonChave, o->chaves[k])) { ordem = k; break; }
     o->l[i].addonOrdem = ADD_MAX + ordem;
   }
-  // ponytail: zero tambem pode ser falha sem callbacks (Plex/TMDB).
-  // Nao cachear ate as origens distinguirem falha de resposta vazia.
-  if (o->n <= 0) atomic_store(&o->pai->incompleta, 1);
+  // 0 com aviso completo (2) significa resposta valida sem fontes (ex.: sem copia no servidor).
+  // Retorno < 0, lista ausente ou retorno 0 sem nenhum callback (falha silenciosa) tornam incompleta.
+  if (o->n < 0 || (o->n > 0 && !o->l) || (!o->l && atomic_load(&o->avisos) == 0)) atomic_store(&o->pai->incompleta, 1);
   return NULL;
 }
 static void *fioExtra(void *u) {
@@ -3906,7 +3931,7 @@ typedef struct {
   ConsultaCapturada *pai;
   const OrigemCapturada *origem;
   Stream *fontes;
-  int n;
+  int n; _Atomic int avisos;
   _Atomic int pendentes, incompleta;
   char chaves[ADD_EXTRA_MAX][FONTEFALHA_CHAVE];
 } ResultadoExtraCapturado;
@@ -3919,6 +3944,7 @@ static void avisoExtraCapturado(void *u, int k, const char *nome, const char *id
                                 int estado, const void *fontes, int n) {
   ResultadoExtraCapturado *o = u;
   (void)nome; (void)id;
+  atomic_fetch_add(&o->avisos, 1);
   if (fontes && n > 0 && k >= 0 && k < ADD_EXTRA_MAX) {
     const Stream *s = fontes;
     if (s->addonChave[0]) snprintf(o->chaves[k], sizeof o->chaves[k], "%s", s->addonChave);
@@ -3936,8 +3962,11 @@ static void *fioExtraCapturado(void *u) {
                                 cancelaConsultaCapturada, o->pai,
                                 avisoExtraCapturado, o, &o->fontes);
   debrid_contexto_sair();
-  if (o->n < 0 || (o->n > 0 && !o->fontes) || atomic_load(&o->pendentes) ||
-      cancelaConsultaCapturada(o->pai)) atomic_store(&o->incompleta, 1);
+  // Uma consulta extra que volta vazia e sem avisos e legimita (o provedor nao
+  // tem fontes extras para o titulo); nao marca incompleta, senao derruba a
+  // busca VOD inteira na guarda de extraIncompleta.
+  if (o->n < 0 || (o->n > 0 && !o->fontes) ||
+      atomic_load(&o->pendentes) || cancelaConsultaCapturada(o->pai)) atomic_store(&o->incompleta, 1);
   for (int i = 0; o->fontes && i < o->n; i++) {
     int ordem = o->origem->ordem;
     fonteExtraCarimbar(&o->fontes[i], 1, ordem);
@@ -4314,7 +4343,7 @@ void addons_encerrar(void) {
   pthread_mutex_unlock(&legTrava);
   if (juntarLeg) pthread_join(fioLeg, NULL);
   pthread_mutex_lock(&legTrava);
-  fioLegCriado = fioLegVivo = 0; nLegs = 0;
+  fioLegCriado = fioLegVivo = 0; legSubstituirLista(NULL, 0);
   pthread_mutex_unlock(&legTrava);
   free(resultado); resultado = NULL; nResultado = 0;
   estado = ADD_PARADO;
@@ -4431,7 +4460,7 @@ void addons_abrir_sessao(void) {
   }
   stream_invalidar("profile opened");
   pthread_mutex_lock(&legTrava);
-  legId[0] = legTipo[0] = 0; nLegs = legManter = 0;
+  legId[0] = legTipo[0] = 0; legManter = 0; legSubstituirLista(NULL, 0);
   memset(legs, 0, sizeof legs); memset(&legExt, 0, sizeof legExt);
   hashDeUrl[0] = hashMedido[0] = 0; hashTam = 0;
   legGeracao++; legSessao = sessao;

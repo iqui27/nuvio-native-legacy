@@ -811,18 +811,15 @@ static int jsBooleano(const char *ini, const char *fim, const char *chave) {   /
   while (*p == ' ') p++;
   return !strncmp(p, "true", 4);
 }
-int openseek_ler_procura(const char *json, const char *base, OpenSeekCompart *c) {
-  const char *el, *fim;
+static int openseek_ler_candidato(const char *el, const char *base, int n,
+                                  OpenSeekCompart *c) {
+  const char *fim;
   char sub[200];
-  int n = 0;
   double v;
-  if (!json || !base || !c) return 0;
-  memset(c, 0, sizeof *c);
-  el = js_array(json, NULL, "candidates");
-  if (!el || *el != '{') return 0;
+  if (!el || *el != '{' || !base || !c) return 0;
   fim = js_fim(el);
   if (!fim) return 0;
-  for (const char *q = el; q; q = js_prox(js_fim(q))) { if (*q != '{') break; n++; if (n > 8) break; }
+  memset(c, 0, sizeof *c);
   c->nCandidatos = n;
   if (!js_texto(el, fim, "preview_id", c->id, sizeof c->id) || !soHex(c->id, 32)) { memset(c, 0, sizeof *c); return 0; }
   if (!js_texto(el, fim, "vtt_url", c->vtt, sizeof c->vtt) || !openseek_na_origem(c->vtt, base)) {
@@ -843,6 +840,41 @@ int openseek_ler_procura(const char *json, const char *base, OpenSeekCompart *c)
     v = js_num(sub, NULL, "n_tiles", 0);     c->nTiles = v > 0 && v < 1e7 ? (long)v : 0;
   }
   return 1;
+}
+static int openseek_ler_procura_alvo(const char *json, const char *base, const char *id,
+                                     OpenSeekCompart *c) {
+  const char *el, *selecionado = NULL;
+  int n = 0;
+  if (!json || !base || !c) return 0;
+  memset(c, 0, sizeof *c);
+  el = js_array(json, NULL, "candidates");
+  if (!el || *el != '{') return 0;
+  // Sem id basta o 1o candidato (8 chega); com id a varredura precisa passar
+  // dele — compartFio pede a previa N, que o doador gerou de qualquer ponto.
+  const int lim = id ? 64 : 8;
+  for (const char *q = el; q && n < lim; q = js_prox(js_fim(q))) {
+    const char *fim;
+    char candidato[33];
+    if (*q != '{') break;
+    n++;
+    if (id && !selecionado) {
+      fim = js_fim(q);
+      if (fim && js_texto(q, fim, "preview_id", candidato, sizeof candidato) &&
+          !strcmp(candidato, id))
+        selecionado = q;
+    }
+  }
+  if (!n) return 0;
+  if (id && !selecionado) return 0;
+  return openseek_ler_candidato(selecionado ? selecionado : el, base, n, c);
+}
+int openseek_ler_procura(const char *json, const char *base, OpenSeekCompart *c) {
+  return openseek_ler_procura_alvo(json, base, NULL, c);
+}
+int openseek_ler_procura_id(const char *json, const char *base, const char *id,
+                            OpenSeekCompart *c) {
+  if (!id || !id[0]) return 0;
+  return openseek_ler_procura_alvo(json, base, id, c);
 }
 
 const char *openseek_rotulo_compart(const OpenSeekCompart *c) {

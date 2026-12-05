@@ -31,12 +31,15 @@
 #include "streams.h"
 #include "juntos.h"
 #include "video.h"
+#include "trailer.h"
+#include "player.h"
 #include "mediaurl.h"
 #include "ajustes.h"
 #include "barraspretas.h"
 #include "xtream.h"
 #include "capmkv.h"
 #include "audioinfo.h"
+#include "video_faixa_rotulo.h"
 #include "video_reconexao.h"
 #include "farolprodutor.h"
 #include "idioma.h"
@@ -602,15 +605,27 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFaixa(JNIEnv
       snprintf(f->rotulo + k, sizeof f->rotulo - k, "  \xc2\xb7  %s", i18n(r));
     }
   } else {
-    // #293: codec (mime do Format) e canais; a linha de baixo da folha de Audio
-    // vira "E-AC-3 5.1 Atmos". Mime desconhecido: rotulo como estava.
+    // #293: codec (mime do Format), canais e nome da faixa (Format.label);
+    // a linha de baixo da folha de Audio vira "E-AC-3 5.1 Atmos · <nome>".
+    deJString(env, nome, f->nome, sizeof f->nome);
     deJString(env, mime, mm, sizeof mm);
     snprintf(f->codec, sizeof f->codec, "%s", mm);
     f->canais = canais;
-    if (audioinfo_texto(mm, canais, 0, ai, sizeof ai))
-    { char base[sizeof f->rotulo];
-      snprintf(base, sizeof base, "%s", f->rotulo);
-      snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s", base, ai); }
+    { int temAi = audioinfo_texto(mm, canais, 0, ai, sizeof ai);
+      char nomeLimpo[sizeof f->nome] = "";
+      const char *pNome = ling_do_nome(f->nome);
+      int util = f->nome[0] && !nv_titulo_e_arquivo(f->nome) &&
+                 !(pNome && !strchr(f->nome, ' ')) &&
+                 strcasecmp(f->nome, l) != 0 && strcasecmp(f->nome, f->rotulo) != 0 &&
+                 (!temAi || strcasecmp(f->nome, ai) != 0);
+      if (util) { nv_rotulo_limpar_nome(f->nome, nomeLimpo, sizeof nomeLimpo); util = nomeLimpo[0] != 0; }
+      if (temAi || util) {
+        char base[sizeof f->rotulo];
+        snprintf(base, sizeof base, "%s", f->rotulo);
+        if (temAi && util) snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s \xc2\xb7 %s", base, ai, nomeLimpo);
+        else if (temAi) snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s", base, ai);
+        else snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s", base, nomeLimpo);
+      } }
   }
 }
 
@@ -730,7 +745,7 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeStats(JNIEnv
   statsValido = 1;
   sinal = redeFit.sinal;
   redeMinMs = minMs; redeMaxMs = alvoMs; redeMaxMb = alvoMb;
-  if (redefit_segundo(&redeFit, bytes, carregando, redeKbps, &mbps)) {
+  if (redefit_segundo(&redeFit, bytes, carregando, redeKbps, (int)bufferMs, &mbps)) {
     redeMbps = mbps;
     /* English, numbers only: never URL, host or token. */
     printf("[rede] mbps=%.1f loading_s=%d/%d buffer_ms=%d declared_kbps=%d min_ms=%d max_ms=%d max_mb=%d sample_allocated_bytes=%d sample_peak_bytes=%d rebuffers=%d short=%d\n",
@@ -849,8 +864,8 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeHdr(JNIEnv *
   (void)cls;
   deJString(env, hdr, h, sizeof h);
   // So literais: video_hdr() devolve o ponteiro cru ao fio do app.
-  hdrAtual = !strcmp(h, "HDR10") ? "HDR10" : !strcmp(h, "HLG") ? "HLG" :
-             !strcmp(h, "DolbyVision") ? "DolbyVision" : "none";
+  hdrAtual = !strcmp(h, "HDR10+") ? "HDR10+" : !strcmp(h, "HDR10") ? "HDR10" :
+             !strcmp(h, "HLG") ? "HLG" : !strcmp(h, "DolbyVision") ? "DolbyVision" : "none";
   dvAtual = dv != 0;
   atmosAtual = atmos != 0;
   printf("[video] android hdr=%s dv=%d atmos=%d\n", (const char *)hdrAtual, dvAtual, atmosAtual);
@@ -882,8 +897,11 @@ JNIEXPORT jboolean JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeBarrasPr
 }
 
 // #641: 1 = match the panel refresh rate to the video frame rate.
+// Never for a trailer (2.0.9, owner 27/11/2026): the display switch (a black screen of 1-2 s on many TVs) is for a
+// movie or an episode. A trailer is open and this player session has not opened a video of its own (player_tem_video).
 JNIEXPORT jint JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAfr(JNIEnv *env, jclass cls) {
   (void)env; (void)cls;
+  if (trailer_aberto() && !player_tem_video()) return 0;
   return ajustes_afr();
 }
 
@@ -1189,6 +1207,14 @@ void cacheboost_backend_ganho(int pct) {
   kInt(mGanho, pct);
 }
 int video_tocar(const char *u) { return video_tocar_posicao(u, 0.0); }
+// Trailerio: MP4 or HLS. NvPlayer.itemMidia picks HLS from the ".m3u8" that
+// trailerio.c requires at the end of an HLS path; MP4 goes progressive.
+int video_tocar_trailerio(const char *url, int hls) {
+  video_definir_cabecalhos(NULL);
+  video_definir_dv(0);
+  video_definir_mp4(!hls);
+  return video_tocar(url);
+}
 
 void video_definir_reconexao(int sim) { reconProxima = sim ? 1 : 0; }
 int video_recarregar(void) {
@@ -1567,6 +1593,10 @@ int  video_legenda_ordinal_mkv(int i) { return (i >= 0 && i < nLeg) ? faixaLeg[i
 // "Nao ha sonda": sem libass (NV_ASS_LIBASS) a sonda de MKV nao serve a nada.
 // TODO quando o libass entrar: sonda real, como video.c.
 int  video_mkv_sondado(void) { return 2; }
+JNIEXPORT jfloat JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFpsContentor(JNIEnv *env, jclass cls, jboolean pedirJa) {
+  (void)env; (void)cls; (void)pedirJa;
+  return -1.0f;
+}
 void video_sondar_mkv_agora(void) {}
 int  video_audio_atual(void) { return audioAtual; }
 int  video_legenda_atual(void) { return legAtual; }

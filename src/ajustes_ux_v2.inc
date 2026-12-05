@@ -564,11 +564,12 @@ static float aj2PreviaCategoria(int sec, float x, float y, float w, float h);
 static float aj2PreviaCategoria(int sec, float x, float y, float w, float h) {
   float cheia = w * 9.0f / 16.0f;
   if (h >= cheia - 0.5f) return ajVisualCena(sec, -1, x, y, w);
-  // Sem altura para o 16:9 (Ajustes grandes): o quadro encolhe por cima e por
-  // baixo, a cena fica no meio.
-  gfx_recorte(x, y, w, h);
-  ajVisualCena(sec, -1, x, y - (cheia - h) * 0.5f, w);
-  gfx_sem_recorte();
+  // Sem altura para o 16:9 (Ajustes grandes): encaixa pela altura mantendo 16:9.
+  { float sw = h * 16.0f / 9.0f, r = 22.0f * (h / 360.0f) / h;
+    gfx_cor((GfxRect){ x, y, w, h }, r, 0.075f, 0.082f, 0.102f, 1.0f);
+    gfx_recorte(x, y, w, h);
+    ajVisualCena(sec, -1, x + (w - sw) * 0.5f, y, sw);
+    gfx_sem_recorte(); }
   return h;
 }
 // Os cartoes da linha Fundo: a tela de cada modo, gerada (2.0.2, sem foto).
@@ -791,11 +792,11 @@ static GfxRect aj2GradeSuperficie(GfxRect r, float raio, float k, float cresce, 
   return r;
 }
 // Texto que troca para a tinta do acento conforme o foco.
-static void aj2GradeTexto(TxtEstilo e, const char *s, float x, float yc, float maxW, float alNormal, float k) {
+static void aj2GradeTexto(TxtEstilo e, const char *s, float x, float yc, float maxW, float alNormal, float alFoco, float k) {
   unsigned tinta = ajustes_tinta_preenchimento(18, 255);
   TxtLinha a = ajTxtC(e, s, maxW), b = txt_linha_corta(e, s, GFX_RGB_BYTES(tinta), 255, maxW);
   if (k < 0.99f) txt_desenhar_alpha(a, x, yc - a.h * 0.5f, alNormal * (1.0f - k));
-  if (k > 0.01f) txt_desenhar_alpha(b, x, yc - b.h * 0.5f, (alNormal > 0.9f ? 1.0f : 0.80f) * k);
+  if (k > 0.01f) txt_desenhar_alpha(b, x, yc - b.h * 0.5f, alFoco * k);
 }
 static void aj2GradeIcone(const char *ic, float x, float y, float lado, float k) {
   if (k < 0.99f) ajIcone(ic, x, y, lado, 0.9f * (1.0f - k));
@@ -846,8 +847,8 @@ static void aj2GradePilula(int t) {
   { TxtEstilo e = t == AJ2_T_BUSCA ? TXT_V3_CHIP_R : TXT_V3_CHIP;
     float wb = (float)txt_largura(e, b);
     if (wb > livre) wb = livre;
-    aj2GradeTexto(e, b, x, yc, livre, t == AJ2_T_BUSCA ? 0.62f : 1.0f, k);
-    if (d[0] && livre - wb > 40) aj2GradeTexto(TXT_V3_CHIP_R, d, x + wb + 8, yc, livre - wb - 8, 0.55f, k); }
+    aj2GradeTexto(e, b, x, yc, livre, t == AJ2_T_BUSCA ? 0.62f : 1.0f, 1.0f, k);
+    if (d[0] && livre - wb > 40) aj2GradeTexto(TXT_V3_CHIP_R, d, x + wb + 8, yc, livre - wb - 8, 0.55f, 0.80f, k); }
 }
 // "O que o Nuvio faz?" e "Resolver um problema": ladrilho, titulo (com o selo
 // vermelho de novidades no do guia) e a frase.
@@ -863,7 +864,7 @@ static void aj2GradeDescoberta(int t) {
   tw = r.x + r.w - 28 - x;
   { TxtLinha l = ajTxtC(TXT_V3_DESC, tit, tw);
     float yc = r.y + r.h * 0.5f - 19.0f;
-    aj2GradeTexto(TXT_V3_DESC, tit, x, yc, tw, 1.0f, k);
+    aj2GradeTexto(TXT_V3_DESC, tit, x, yc, tw, 1.0f, 1.0f, k);
     if (t == AJ2_T_TOUR && guiaNovos() > 0) {
       char nb[48], up[64];
       float bw;
@@ -876,7 +877,7 @@ static void aj2GradeDescoberta(int t) {
         txt_tracking(TXT_V2_KICK, up, 255, 255, 255, br.x + 11, br.y + (32 - 23) * 0.5f, 1, 2.0f);
       }
     } }
-  aj2GradeTexto(TXT_V3_SUB, sub, x, r.y + r.h * 0.5f + 21.0f, tw, 0.62f, k);
+  aj2GradeTexto(TXT_V3_SUB, sub, x, r.y + r.h * 0.5f + 21.0f, tw, 0.62f, 0.80f, k);
 }
 // O valor vivo de cada categoria (aj2MenuValor) com a tinta do foco.
 static void aj2GradeCartaoDesenhar(int s, float f) {
@@ -1038,10 +1039,10 @@ static void aj2LLinha(int sec, float f, float a) {
       float livre = xv - (x + wNome + 48.0f);
       if (livre > 120.0f) {
         TxtLinha l = ajTxtC(TXT_V3_VALOR, vb, livre);
-        aj2GradeTexto(TXT_V3_VALOR, vb, xv - l.w, yc, livre, 0.62f, k);
+        aj2GradeTexto(TXT_V3_VALOR, vb, xv - l.w, yc, livre, 0.62f, 0.80f, k);
       }
     }
-    aj2GradeTexto(TXT_V3_DESC, aj2MenuTitulo(j), x, yc, xv - x - 20.0f, 1.0f, k); }
+    aj2GradeTexto(TXT_V3_DESC, aj2MenuTitulo(j), x, yc, xv - x - 20.0f, 1.0f, 1.0f, k); }
   // a frase da categoria, aberta embaixo do nome
   if (k > 0.01f) {
     unsigned tinta = ajustes_tinta_preenchimento(18, 255);

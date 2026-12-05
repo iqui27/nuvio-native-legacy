@@ -10,6 +10,8 @@ static VideoFaixa emb[8];
 static int nEmb;
 static Legenda add[LEG_MAX];
 static int nAdd;
+static int copiasAdd, canalAoVivo;
+static uint64_t addVersao;
 static char extId[24];
 static int ativaEmb = -1;
 static int escolhidaEmb = -99, escolhidasExt;
@@ -38,9 +40,11 @@ void ajustes_leg_contorno_rgb(int *r, int *g, int *b) { *r = *g = *b = 0; }
 
 int video_n_legenda(void) { return nEmb; }
 const VideoFaixa *video_legenda(int i) { return i >= 0 && i < nEmb ? &emb[i] : NULL; }
-const char *player_id_canal(void) { return ""; }
+const char *player_id_canal(void) { return canalAoVivo ? "teste" : ""; }
+uint64_t addons_legendas_versao(void) { return addVersao; }
 int addons_legendas_copiar(Legenda *d, int max, unsigned *g, int *p) {
   int i, n = nAdd < max ? nAdd : max;
+  copiasAdd++;
   for (i = 0; i < n; i++) d[i] = add[i];
   if (g) *g = 1;
   if (p) *p = 1;
@@ -48,6 +52,8 @@ int addons_legendas_copiar(Legenda *d, int max, unsigned *g, int *p) {
 }
 const char *faixas_legenda_externa_id(void) { return extId; }
 int faixas_legenda_ativa(void) { return ativaEmb; }
+int faixas_legenda_temporaria_ativa(void) { return 0; }
+void faixas_legenda_temporaria_manter(void) {}
 void faixas_escolher_embutida(int i) {
   escolhidaEmb = i; extId[0] = 0; ativaEmb = i;
 }
@@ -85,6 +91,7 @@ static void faixa(int i, int numero, const char *idioma, const char *rot, const 
   snprintf(emb[i].codec, sizeof emb[i].codec, "%s", codec);
 }
 static void addon(int i, const char *idioma, const char *prov, const char *arquivo, const char *url) {
+  addVersao++;
   memset(&add[i], 0, sizeof add[i]);
   snprintf(add[i].idioma, sizeof add[i].idioma, "%s", idioma);
   snprintf(add[i].provedor, sizeof add[i].provedor, "%s", prov);
@@ -224,8 +231,8 @@ int main(void) {
   tecla(SDLK_RETURN); assert(escolhidaEmb == 3);
   assert(aberto);
   snprintf(missing, sizeof missing, "m|%s", cand[nCand-1].id);
-  focarChave(missing); n0 = foco; nAdd = 0; montarLinhas();
-  assert(foco == (n0 < nLinhasV ? n0 : nLinhasV - 1)); nAdd = 6;
+  focarChave(missing); n0 = foco; nAdd = 0; addVersao++; montarLinhas();
+  assert(foco == (n0 < nLinhasV ? n0 : nLinhasV - 1)); nAdd = 6; addVersao++;
   montarLinhas();
 
   // Second slot refuses embedded/ASS and unsupported platforms.
@@ -344,11 +351,11 @@ int main(void) {
     legendasui_titulo(c, 7, 6, t, sizeof t);
     assert(strlen(t) <= 43 && !strncmp(t, "An extremely", 12) && strstr(t, "\xe2\x80\xa6"));
     // On screen: name first, language below it.
-    nEmb = 6; nAdd = 0; mais = 1; montarLinhas();
+    nEmb = 6; nAdd = 0; addVersao++; mais = 1; montarLinhas();
     snprintf(t, sizeof t, "m|%s", cand[1].id);
     { char nome[96]; textoLinha(&linhas[linhaDe(t)], nome, sizeof nome, su, sizeof su, &id, &ic, &at, &ap);
       assert(!strcmp(nome, "Full w/ honorifics") && strstr(su, nomeIdioma("en"))); }
-    mais = 0; nEmb = sv; nAdd = sa; memcpy(emb, sal, sizeof sal); }
+    mais = 0; nEmb = sv; nAdd = sa; addVersao++; memcpy(emb, sal, sizeof sal); }
 
   // #518 / #511: preserve integration titles in recommended, full and version rows.
   { char title[96], detail[256]; const char *language, *icon; int active, dim;
@@ -357,7 +364,7 @@ int main(void) {
     snprintf(unnamed[1], sizeof unnamed[1], "%s (2)", nomeIdioma("en"));
     const char *expected[] = { "Full (1)", "Full (2)", unnamed[0], unnamed[1],
       "Legacy name", "Full w/ honorifics", nomeIdioma("es") };
-    nEmb = 7; nAdd = 0;
+    nEmb = 7; nAdd = 0; addVersao++;
     for (int k = 0; k < nEmb; k++) faixa(k, k + 1, "en", "English", "S_TEXT/UTF8", 0);
     snprintf(emb[0].nome, sizeof emb[0].nome, "Full");
     snprintf(emb[1].nome, sizeof emb[1].nome, "Full");
@@ -412,7 +419,7 @@ int main(void) {
   { MkvFaixa fx[] = {{.tipo = 17, .codec = "S_HDMV/PGS", .idioma = "eng"},
                      {.tipo = 17, .codec = "S_HDMV/PGS", .idioma = "por"},
                      {.tipo = 17, .codec = "S_HDMV/PGS", .idioma = "spa"}};
-    nAdd = 0; ativaEmb = -1; alvo = 0; mais = 1; escolhidaEmb = -99;
+    nAdd = 0; addVersao++; ativaEmb = -1; alvo = 0; mais = 1; escolhidaEmb = -99;
     nEmb = faixasmkv_acrescentar_imagem(emb, 0, 8, fx, 3); assert(nEmb == 3);
     montarLinhas();
     for (i = 0; i < nEmb; i++) {
@@ -422,6 +429,34 @@ int main(void) {
     }
     mais = 0; }
 
-  puts("legendasui: identities, formats, kinds, full list, late arrivals, second-slot refusals, offsets, AutoSync, settings, active-outside-recommendations, track titles OK");
+  // Same-count replacements, late MKV track numbers, and live-channel transitions.
+  {
+    char id[24];
+    nEmb = nAdd = 1;
+    faixa(0, 22, "pt", "Português", "S_TEXT/UTF8", 0);
+    addon(0, "en", "OpenSubtitles", "first.srt", "https://h.invalid/first.srt");
+    capturar();
+    assert(nCand == 2);
+    uint64_t antes = recAssinatura();
+    int copias = copiasAdd;
+    for (int k = 0; k < 60; k++) capturar();
+    assert(copiasAdd == copias && recAssinatura() == antes);
+    emb[0].numero = 33;
+    legendasui_id_embutida(&emb[0], id);
+    capturar();
+    assert(!strcmp(cand[0].id, id) && recAssinatura() != antes);
+    addon(0, "en", "OpenSubtitles", "new.srt", "https://h.invalid/new.srt");
+    capturar();
+    assert(nCand == 2 && !strcmp(cand[1].arquivo, "new.srt"));
+    copias = copiasAdd;
+    canalAoVivo = 1; capturar();
+    assert(nCand == 1 && copiasAdd == copias);
+    canalAoVivo = 0; capturar();
+    assert(nCand == 2 && copiasAdd == copias + 1);
+    nAdd = 0; addVersao++; capturar();
+    assert(nCand == 1);
+  }
+
+  puts("legendasui: identities, formats, kinds, full list, late arrivals, second-slot refusals, offsets, AutoSync, settings, active-outside-recommendations, track titles and candidate cache OK");
   return 0;
 }

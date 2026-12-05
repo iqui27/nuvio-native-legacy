@@ -54,9 +54,13 @@
 // O que `pausao_evento` devolve. O modulo nao mexe na reproducao: quem pausa e
 // retoma continua sendo o player, senao passariam a existir dois donos do
 // estado `tocando`.
-enum { PAUSAO_LIVRE = 0,     // nao consumiu: trate a tecla normalmente
-       PAUSAO_CONSUMIU = 1,  // o painel caiu e a tecla morre aqui
-       PAUSAO_RETOMAR = 2 }; // o painel caiu e o player deve voltar a tocar
+enum { PAUSAO_LIVRE = 0,       // nao consumiu: trate a tecla normalmente
+       PAUSAO_CONSUMIU = 1,    // o painel caiu e a tecla morre aqui
+       PAUSAO_RETOMAR = 2,     // o painel caiu e o player deve voltar a tocar
+       PAUSAO_PERDI = 3,       // abre "O que eu perdi?" na ilha mantendo a pausa
+       PAUSAO_MARCAR_CENA = 4, // marca cena atual ou envia no segundo toque
+       PAUSAO_CENAS = 5,       // abre lista de cenas marcadas na ilha
+       PAUSAO_INTERNO = 6 };   // tratado dentro do painel (mantem o painel de pe)
 
 // Uma vez por quadro, ANTES do desenho. `podeSubir` e a traducao de
 // canShowPauseOverlay (:7299) e quem a monta e o player, que e o unico que sabe
@@ -81,14 +85,27 @@ int  pausao_visivel(void);
 //
 // Call on EVERY key, not only the ones the panel consumes.
 void pausao_activity(void);
+void pausao_dispensar(void);
 
 // So chame com o painel de pe. Ver o enum acima.
 int  pausao_evento(const SDL_Event *e);
+// Acao disparada por ponteiro/toque nas pilulas do painel (retorna 0 ou PAUSAO_*).
+int  pausao_consumir_acao(void);
 
 // O que o player sabe e o painel nao: onde o filme parou e a cor de destaque
 // do player (ja com o contraste tratado por corFocoPlayer). `dur` <= 0 tira a
 // barra e o "termina as".
-typedef struct { float pos, dur; float fr, fg, fb; } PausaoCena;
+typedef struct {
+  float pos, dur;
+  float fr, fg, fb;
+  int temAviso;
+  int temPerdi;
+  int temMarcar;
+  int cenaMarcada;
+  int nCenas;
+  const float *marcas;
+  int nMarcas;
+} PausaoCena;
 
 // O painel e uma CAMADA DE TELA CHEIA (1920x1080 em unidades de layout, seja
 // qual for o drawable): veu de ponta a ponta, selo "Pausado" e relogio no alto,

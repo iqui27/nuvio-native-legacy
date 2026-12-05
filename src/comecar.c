@@ -357,6 +357,11 @@ static const char *botao_icone(int id) {
 static int op_chip(int id) {
   return ajustes_rapido_op(id == I_CH_CW ? "cwFonteLocal" : "salvosDestino");
 }
+// A Central esconde o atalho da opcao inativa ("Continuar assistindo vem de"
+// sem CW ligado): o chip some junto em vez de renderizar sem valor e inerte.
+static int chip_ativo(int id) {
+  return id == I_CH_HIST || op_chip(id) >= 0;
+}
 
 static const char *const SUB[PASSOS] = {
   "Cada perfil tem o próprio Continuar, as próprias listas e os próprios Ajustes. Dá para criar outros depois.",
@@ -438,6 +443,7 @@ static int montar(Item *it) {
     for (i = 0; i < 3; i++) poe(it, &n, i, CM_X + (float)i * 568.0f, 400.0f, 544.0f, 300.0f);
     float y = 786.0f;
     for (i = I_CH_CW; i <= I_CH_HIST; i++) {   // traducao longa (ru, el): quebra, nao corta
+      if (!chip_ativo(i)) continue;
       float w = fminf(chip_w(i), CM_FIM - CM_X);
       if (x > CM_X && x + w > CM_FIM) { x = CM_X; y += 56.0f + (float)NV_SP_BUTTONS; }
       poe(it, &n, i, x, y, w, 56.0f);
@@ -1227,7 +1233,7 @@ void comecar_desenhar(Uint32 agora) {
     if (esperaTeclado && teclado_aberto()) teclado_desenhar(agora);
     return;
   }
-  acentoAnterior = ajustes_acento_entrada(1);
+  acentoAnterior = ajustes_acento_entrada(AJ_ACENTO_ENTRADA_COMECAR);
   login_fundo_spec_desenhar(a);
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), CM_SHADE * a);
   if (aberto) {   // a tela inteira e a camada: nada de tras recebe toque

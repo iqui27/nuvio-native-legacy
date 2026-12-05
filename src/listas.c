@@ -46,6 +46,7 @@ typedef struct {
 } LstFonteTab;
 static LstFonteTab tabs[LST_TAB_N + 1]; // +1: LST_TAB_SERVIDOR
 static int fonteAtual = LST_TAB_TRAKT;
+static int trilhasN = -1;
 
 // O QUE ESTE FIO FOI PEDIR. Copiado sob trava antes de sair, para o fio nunca
 // ler um pedido que a pessoa ja trocou.
@@ -354,7 +355,8 @@ void lst_esquecer(void) {
   pthread_mutex_lock(&trava);
   memset(tabs, 0, sizeof tabs);
   fonteAtual = LST_TAB_TRAKT;
-  for (int i = 0; i < LST_TAB_N; i++) tabs[i].geracao++;
+  trilhasN = -1;
+  for (int i = 0; i <= LST_TAB_N; i++) tabs[i].geracao++;
   pthread_mutex_unlock(&trava);
   nFixas = 0; fixasLidas = 0; perfilLido = -1;
   lst_previa_limpar();
@@ -588,6 +590,78 @@ void lst_descricao_atualizar(long id, const char *descricao) {
     if (minhas[i].traktId == id)
       snprintf(minhas[i].descricao, sizeof minhas[i].descricao, "%s", descricao);
   pthread_mutex_unlock(&trava);
+}
+
+void lst_nome_atualizar(long id, const char *titulo) {
+  char sid[32];
+  int mudouFixa = 0;
+  if (id <= 0 || !titulo || !titulo[0]) return;
+  snprintf(sid, sizeof sid, "%ld", id);
+  pthread_mutex_lock(&trava);
+  for (int p = 0; p < LST_TAB_N; p++)
+    for (int i = 0; i < tabs[p].n; i++)
+      if (tabs[p].v[i].fonte == LST_TRAKT && tabs[p].v[i].traktId == id)
+        snprintf(tabs[p].v[i].titulo, sizeof tabs[p].v[i].titulo, "%s", titulo);
+  for (int i = 0; i < nMinhas; i++)
+    if (minhas[i].traktId == id)
+      snprintf(minhas[i].titulo, sizeof minhas[i].titulo, "%s", titulo);
+  pthread_mutex_unlock(&trava);
+  lerFixas();
+  for (int i = 0; i < nFixas; i++)
+    if (fixas[i].fonte == LST_TRAKT && !strcmp(fixas[i].id, sid)) {
+      limpo(fixas[i].titulo, sizeof fixas[i].titulo, titulo);
+      mudouFixa = 1;
+    }
+  if (mudouFixa) { gravarFixas(); aplicarHome(); }
+}
+
+void lst_privacidade_atualizar(long id, int privada) {
+  int pv = privada ? 1 : 0;
+  if (id <= 0) return;
+  pthread_mutex_lock(&trava);
+  for (int p = 0; p < LST_TAB_N; p++)
+    for (int i = 0; i < tabs[p].n; i++)
+      if (tabs[p].v[i].fonte == LST_TRAKT && tabs[p].v[i].traktId == id)
+        tabs[p].v[i].privada = pv;
+  for (int i = 0; i < nMinhas; i++)
+    if (minhas[i].traktId == id)
+      minhas[i].privada = pv;
+  pthread_mutex_unlock(&trava);
+}
+
+void lst_remover_local(long id) {
+  char sid[32];
+  int mudouFixa = 0;
+  if (id <= 0) return;
+  snprintf(sid, sizeof sid, "%ld", id);
+  pthread_mutex_lock(&trava);
+  for (int p = 0; p < LST_TAB_N; p++)
+    for (int i = 0; i < tabs[p].n; ) {
+      if (tabs[p].v[i].fonte == LST_TRAKT && tabs[p].v[i].traktId == id) {
+        memmove(&tabs[p].v[i], &tabs[p].v[i + 1],
+                sizeof tabs[p].v[0] * (size_t)(tabs[p].n - i - 1));
+        tabs[p].n--;
+      } else i++;
+    }
+  for (int i = 0; i < nMinhas; ) {
+    if (minhas[i].traktId == id) {
+      memmove(&minhas[i], &minhas[i + 1],
+              sizeof minhas[0] * (size_t)(nMinhas - i - 1));
+      nMinhas--;
+    } else i++;
+  }
+  tabs[LST_TAB_TRAKT].n = 0;
+  pthread_mutex_unlock(&trava);
+  lerFixas();
+  for (int i = 0; i < nFixas; ) {
+    if (fixas[i].fonte == LST_TRAKT && !strcmp(fixas[i].id, sid)) {
+      memmove(&fixas[i], &fixas[i + 1],
+              sizeof fixas[0] * (size_t)(nFixas - i - 1));
+      nFixas--;
+      mudouFixa = 1;
+    } else i++;
+  }
+  if (mudouFixa) { gravarFixas(); aplicarHome(); }
 }
 
 void lst_minhas_teste(const char *json) {
@@ -1102,6 +1176,12 @@ void lst_pedir(int fonte) {
   disparar(PED_TRAKT_MINHAS);
 }
 
+void lst_invalidar_trakt(void) {
+  pthread_mutex_lock(&trava);
+  tabs[LST_TAB_TRAKT].n = 0;
+  pthread_mutex_unlock(&trava);
+}
+
 void lst_buscar(const char *termo) {
   pthread_mutex_lock(&trava);
   fonteAtual = LST_TAB_PUBLICAS;
@@ -1153,6 +1233,11 @@ void lst_pedir_trilhas(void) {
   pthread_mutex_lock(&trava);
   fonteAtual = LST_TAB_TRILHAS;
   LstFonteTab *tab = &tabs[fonteAtual];
+  if (trilhasN == n && tab->fioVivo == !n) {
+    pthread_mutex_unlock(&trava);
+    return;
+  }
+  trilhasN = n;
   tab->n = 0; tab->fioVivo = !n; tab->aviso[0] = 0;
   for (int i = 0; i < n && tab->n < LST_MAX; i++) {
     CacaTrilha t;
@@ -1218,7 +1303,8 @@ const char *lst_aviso(void) {
 static struct { int fonte; long id; char chave[96]; LstPrevia arte; } previas[24];
 static unsigned previaVez;
 static const char *previaChave(const LstLista *l) {
-  return l->fonte == LST_NUVIO || l->fonte == LST_SERVIDOR ? l->colId : l->estado;
+  return (l->fonte == LST_NUVIO || l->fonte == LST_SERVIDOR || l->fonte == LST_MDB)
+         ? l->colId : l->estado;
 }
 void lst_previa_limpar(void) { memset(previas, 0, sizeof previas); previaVez = 0; }
 int lst_previa(const LstLista *l, LstPrevia *out) {
@@ -1629,7 +1715,7 @@ void lst_itens_mais(void) {
 void lst_abrir_sessao(void) {
   lst_esquecer();
   pthread_mutex_lock(&trava);
-  termoBusca[0] = 0; for (int i = 0; i < LST_TAB_N; i++) tabs[i].fioVivo = 0;
+  termoBusca[0] = 0; for (int i = 0; i <= LST_TAB_N; i++) tabs[i].fioVivo = 0;
   pthread_mutex_unlock(&trava);
   pthread_mutex_lock(&itTrava);
   free(itens); itens = NULL;

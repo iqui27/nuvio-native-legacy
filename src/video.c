@@ -18,6 +18,7 @@
 #include "linguas.h"
 #include "audioescolha.h"
 #include "audioext.h"
+#include "modonoite.h"
 #include <SDL2/SDL.h>
 #include "marco.h"
 #include "mkv.h"
@@ -190,16 +191,18 @@ static int dtsEstado;
 #ifdef NV_TPK
 int video_tpk_dts_estado(void);   // video_tpk.c: enquanto o .tpk converte o DTS
 #endif
-/* Converter-session audio row. Matis94 47dec158d/b68f3de15: language on top,
- * readable codec below ("DTS 5.1"); only FLAC keeps the file's track name
- * (commentaries), unless that name is the release name. */
+/* Converter-session audio row: readable codec/Atmos below, track title on top
+ * when useful (commentaries/dubs), falling back to the language name. */
 static void dtsRotuloAudio(VideoFaixa *f, const DtsTrack *t) {
   const char *lang = t->language[0] ? i18n(ling_nome(t->language)) : i18n("Faixa");
   char sub[40];
-  if (!audioinfo_texto(t->codec, t->channels, 0, sub, sizeof sub)) snprintf(sub, sizeof sub, "%.12s", t->codec);
+  int atmos = audioinfo_codec_atmos(t->codec) ||
+              (t->title[0] && (strstr(t->title, "Atmos") || strstr(t->title, "ATMOS") || strstr(t->title, "atmos")));
+  const char *pNome = t->title[0] ? ling_do_nome(t->title) : NULL;
+  const char *titulo = (t->title[0] && !(pNome && !strchr(t->title, ' '))) ? t->title : lang;
+  if (!audioinfo_texto(t->codec, t->channels, atmos, sub, sizeof sub)) snprintf(sub, sizeof sub, "%.12s", t->codec);
   snprintf(f->nome, sizeof f->nome, "%s", t->title);
-  nv_rotulo_faixa(f->rotulo, sizeof f->rotulo,
-                  strcmp(audioinfo_codec(t->codec), "FLAC") ? lang : t->title, lang, sub);
+  nv_rotulo_faixa(f->rotulo, sizeof f->rotulo, titulo, lang, sub);
 }
 int video_dts_estado(void) {
   if (dtsEstado) return dtsEstado;
@@ -368,6 +371,14 @@ static Uint32 seekEm;
 // come back, and the seekable/trickable flags the uMS reported. Log only.
 static Uint32 seekEnvEm;
 static NvSeekRetry seekRetry;
+// PLAY HELD UNTIL seekDone (webOS): a play sent while a seek waits its turn
+// (SEEK_REPOUSO_MS) plays the OLD place for a third of a second, sound included.
+// 0 = none, else the tick it was asked. Set on the main thread; the LS2 thread
+// clears it (loadCompleted -> video_pausar(1)) and workers read it through
+// video_tocando(), hence atomic.
+static _Atomic Uint32 playPendEm;
+static _Atomic unsigned playPendSessao;
+#define PLAY_PEND_MAX_MS 3000u   // no seekDone: plays anyway
 // Sonda do MKV que falhou: nova tentativa agendada (relogio) para a MESMA
 // fonte. mkvRetrySessao/mkvRetryUrl amarram o agendamento a quem o pediu.
 static NvDvSonda mkvRetry;
@@ -775,6 +786,7 @@ static int dtsHabilitado, dtsTentou, dtsRevisao, dtsCargaRevisao, dtsFalhaLogada
 static int mp4TestEnabled, mp4TestPending;
 #endif
 static int modoLoad;   // video_modo_live_consumir do load em curso
+enum { VIDEO_TRAILERIO_HLS = 3, VIDEO_TRAILERIO_MP4 = 4 };
 static int dtsLegAntes = -1, dtsLegCount;
 static VideoFaixa dtsLegFaixa;
 static int dtsNativePending;
@@ -2042,7 +2054,7 @@ static void ack_publicar(void) {
   if (pausaPedida) e |= ACK_PAUSA;
   if (terminou) e |= ACK_FIM;
   if (falhou) e |= ACK_ERRO;
-  if (video_segura_screensaver(ackMidia, tocando, pausaPedida, falhou, terminou, 0))
+  if (video_segura_screensaver(ackMidia, tocando, pausaPedida, falhou, terminou, trailer_preview_home()))
     e |= ACK_SEGURAR;
   else if (esmaecer_segura_protetor_tv()) e |= ACK_DESCANSO;
   __atomic_store_n(&ackEstado, e, __ATOMIC_RELEASE);
@@ -3099,6 +3111,8 @@ static int fundoVigiar(Uint32 agora) {
   return 1;
 }
 
+int video_webos_retomando(void) { return fundoSusp || fundoRet; }
+
 void video_definir_reconexao(int sim) { reconProxima = sim ? 1 : 0; }
 int video_recarregar(void) {
   double alvo = posNativa;
@@ -3122,7 +3136,7 @@ int  video_reconectando(void) {
   return nv_recon_ativa(&recon) && (recon.pendente || !pronto) ? recon.tentativa : 0;
 }
 
-int video_tocar(const char *url) {
+static int tocarFonte(const char *url, int modoTrailer) {
   fundoZerar();
   dvRecuado = 0;
   dtsTentou = 0; dtsRevisao = dtsCargaRevisao = 0; dtsSaida[0] = 0; dtsNativePending = 0; dtsEstado = 0;
@@ -3143,6 +3157,7 @@ int video_tocar(const char *url) {
   fflush(stdout);
   // O modo vale para esta fonte e para os recarregar dela (tocarInterno).
   modoLoad = video_modo_live_consumir();
+  if (modoTrailer) modoLoad = modoTrailer;
   nv_recon_zerar(&recon);
   reconPermitida = reconProxima; reconProxima = 0;
   reconIniciou = 0; reconErroPend = 0; fonteTocou = 0;
@@ -3168,6 +3183,18 @@ int video_tocar(const char *url) {
   pedirEdid();
   return r;
 }
+
+int video_tocar(const char *url) { return tocarFonte(url, 0); }
+
+#ifdef NV_WEBOS
+int video_tocar_trailerio(const char *url, int hls) {
+  video_definir_cabecalhos(NULL);
+  video_definir_dv(0);
+  video_definir_mp4(!hls);
+  // Explicit seekable VOD transport without the movie read-ahead buffer.
+  return tocarFonte(url, hls ? VIDEO_TRAILERIO_HLS : VIDEO_TRAILERIO_MP4);
+}
+#endif
 
 // Chamado uma vez por quadro. So existe para o prazo acima: sem ele o recuo
 // dependeria de o usuario perceber que nao ha imagem e sair da tela.
@@ -3278,11 +3305,16 @@ static void aplicarOrdemAudioMkv(void) {
   }
 }
 
+static int audioMkvRotulosMudaram(const char (*antes)[sizeof faixaAudio[0].rotulo], int n) {
+  for (int i = 0; i < n && i < NV_FAIXA_MAX; i++)
+    if (strcmp(antes[i], faixaAudio[i].rotulo)) return 1;
+  return 0;
+}
 static void audioMkvOmitidas(void) {
   static int antes = -1;
   static unsigned sessaoVista;
   static int rotulou;
-  if (!dtsHabilitado || !__atomic_load_n(&audioMkvPronto, __ATOMIC_ACQUIRE)) return;
+  if (!__atomic_load_n(&audioMkvPronto, __ATOMIC_ACQUIRE)) return;
   if (dvSessaoN != sessaoVista) { sessaoVista = dvSessaoN; antes = -1; rotulou = 0; }
   NvAudioMkvTrack fx[16];
   for (int i = 0; i < dvAudios; i++) {
@@ -3291,15 +3323,22 @@ static void audioMkvOmitidas(void) {
     snprintf(fx[i].nome, sizeof fx[i].nome, "%s", dvAudioNome[i]);
     fx[i].numero = -1; fx[i].canais = dvAudioCanais[i]; fx[i].dts_kind = dvAudioDtsKind[i];
   }
-  /* DTS "Off": the recovered DTS rows could not be played; keep the TV's list,
-   * but the rows paired with a DTS-HD track of the file still say so
-   * (tester 16/11: both "DTS 5.1" with DTS off). Labels only. */
-  if (ajustes_dts_desligado()) {
+  /* DTS "Off" or converter disabled: apply readable DTS-HD/MKV track names
+   * on the TV's rows, and keep only the TV's selectable rows. */
+  /* rotular reescreve o codec e aplicar_nomes devolve o nome a cada passada:
+   * "mudou" so conta quando o rotulo final difere do que ja estava na tela,
+   * senao o Modo noite reordenava o audio a cada quadro. */
+  static char rotAntes[NV_FAIXA_MAX][sizeof faixaAudio[0].rotulo];
+  for (int i = 0; i < NV_FAIXA_MAX; i++) snprintf(rotAntes[i], sizeof rotAntes[i], "%s", faixaAudio[i].rotulo);
+  if (!dtsHabilitado || ajustes_dts_desligado()) {
     int k = nv_audio_mkv_rotular(faixaAudio, nAudio, fx, dvAudios);
+    int kn = nv_audio_mkv_aplicar_nomes(faixaAudio, nAudio, fx, dvAudios) &&
+             audioMkvRotulosMudaram(rotAntes, nAudio);
     if (k != rotulou) {
       rotulou = k;
       if (k) { printf("[audio-mkv] DTS off: %d DTS-HD label(s) on the TV's rows\n", k); fflush(stdout); }
     }
+    if (kn && modonoite_nivel() > 0) aplicarOrdemAudioMkv();
     return;
   }
   int n = nv_audio_mkv_omitidas(faixaAudio, nAudio, NV_FAIXA_MAX, dvAudios,
@@ -3307,13 +3346,15 @@ static void audioMkvOmitidas(void) {
                                 dvAudioCanais, (const char (*)[48])dvAudioNome, ling_casa, audioinfo_codec);
   /* A DTS track the TV plays itself: its line too says DTS-HD / Master Audio. */
   nv_audio_mkv_rotular(faixaAudio, n, fx, dvAudios);
+  int kn = nv_audio_mkv_aplicar_nomes(faixaAudio, n, fx, dvAudios) &&
+           audioMkvRotulosMudaram(rotAntes, n);
   for (int i = 0; i < n; i++) {
     VideoFaixa *f = &faixaAudio[i];
     if (!nv_audio_mkv_recuperado(f)) continue;
     const char *lang = f->idioma[0] ? i18n(ling_nome(f->idioma)) : i18n("Faixa");
     char sub[40];
     if (!audioinfo_texto(nv_audio_mkv_rotulo_codec(&fx[f->ordinalMkv]), f->canais, 0, sub, sizeof sub)) snprintf(sub, sizeof sub, "DTS");
-    nv_rotulo_faixa(f->rotulo, sizeof f->rotulo, lang, lang, sub);
+    nv_rotulo_faixa(f->rotulo, sizeof f->rotulo, f->nome[0] ? f->nome : lang, lang, sub);
   }
   { int mudou = n != antes;
     if (mudou) {
@@ -3322,7 +3363,7 @@ static void audioMkvOmitidas(void) {
       antes = n;
     }
     nAudio = n;
-    if (mudou) aplicarOrdemAudioMkv();
+    if (mudou || (kn && modonoite_nivel() > 0)) aplicarOrdemAudioMkv();
   }
 }
 void video_bombear(void) {
@@ -3467,6 +3508,24 @@ void video_bombear(void) {
     seekRetryEm = 0;
     if (!seekEm && pronto) seekAgora(seekAlvo);   // novo seek do dono tem prioridade
   }
+#ifdef NV_WEBOS
+  if (playPendEm) {
+    Sint32 falta = (Sint32)(SDL_GetTicks() - playPendEm);   // signed: the |1 stamp may be 1 ms ahead
+    unsigned ms = falta > 0 ? (unsigned)falta : 0u;
+    if (playPendSessao != sessao || dtsSessao || fundoSusp || fundoRet || falhou || terminou || pausaPedida || !midia[0])
+      playPendEm = 0;   // another pipeline, or the play no longer holds
+    else if ((!seekEm && !seekEnvEm && !seekRetryEm) || ms >= PLAY_PEND_MAX_MS) {
+      char b[128];
+      playPendEm = 0;
+      snprintf(b, sizeof b, "{\"mediaId\":\"%s\"}", midia);
+      chamar("play", b, soLog);
+      tocando = 1;
+      snprintf(b, sizeof b, "play sent %u ms after it was asked (%s)", ms,
+               ms >= PLAY_PEND_MAX_MS ? "no seekDone" : "seek done");
+      marco(b);
+    }
+  }
+#endif
   if (seekEnvEm && !seekEnvAviso && SDL_GetTicks() - seekEnvEm >= 3000) {
     seekEnvAviso = 1;
     printf("[video] seek to %ds: no seekDone after 3000 ms; pipeline at %dms, seekable=%d trickable=%d\n",
@@ -3647,15 +3706,16 @@ static void montarCarga(char *dst, size_t tam, const char *url, int modo,
              "\"bufferMinLevel\":%u,\"bufferMaxLevel\":%u},",
              bytes / 8, bytes / 4, bytes);
   }
-  if (modo == 2) {
+  if (modo == 2 || modo == VIDEO_TRAILERIO_HLS || modo == VIDEO_TRAILERIO_MP4) {
     snprintf(dst, tam,
         "{\"payload\":{\"option\":{"
         "\"appId\":\"" NV_APP_ID "\","
-        "%s%s"
+        "%s%s%s"
         "\"mediaTransportType\":\"%s\","
         "\"windowId\":\"%s\"}},"
         "\"uri\":\"%s\",\"type\":\"media\"}",
-        dolby, hh, strstr(url, ".m3u8") ? "HLS" : "URI", janela, url);
+        dolby, hh, modo != 2 ? "\"useSeekableRanges\":true," : "",
+        modo != VIDEO_TRAILERIO_MP4 && strstr(url, ".m3u8") ? "HLS" : "URI", janela, url);
   } else {
     snprintf(dst, tam,
         "{\"payload\":{\"option\":{\"useSeekableRanges\":true,"
@@ -3886,6 +3946,7 @@ static void pararSessao(void) {
   recarregarPausa = -1;
   nv_seek_zerar(&seekRetry); seekRetryEm = 0;
   seekEnvEm = 0;   // seek sem seekDone morre com a sessao (iniciarDts le os tres)
+  playPendEm = 0;
   dvSilenciado = 0;   // o mudo e por mediaId: o pipeline novo nasce com som
   mkvRetryEm = 0;   // sonda reagendada morre com a sessao (o contador zera em video_tocar)
   pausaConfirmada = 0;
@@ -4380,9 +4441,14 @@ static void bombearDts(void) {
       if (t->kind == DTS_AUDIO && t->stream_index >= DTS_ENGINE_EXTERNAL_STREAM && t->title[0]) {
         /* The other version's tracks keep their names ("Dubbing", "Lektor"):
          * two tracks of one language are told apart only by them. */
+        char sub[40];
+        int atmos = audioinfo_codec_atmos(t->codec) ||
+                    (strstr(t->title, "Atmos") || strstr(t->title, "ATMOS") || strstr(t->title, "atmos"));
+        if (!audioinfo_texto(t->codec, t->channels, atmos, sub, sizeof sub))
+          snprintf(sub, sizeof sub, "%.12s", t->codec);
         snprintf(f->nome, sizeof f->nome, "%s", t->title);
-        snprintf(f->rotulo, sizeof f->rotulo, "%.26s · %.24s · %.12s", t->language[0] ?
-                 i18n(ling_nome(t->language)) : i18n("Faixa"), t->title, t->codec);
+        snprintf(f->rotulo, sizeof f->rotulo, "%.26s · %.24s · %s", t->language[0] ?
+                 i18n(ling_nome(t->language)) : i18n("Faixa"), t->title, sub);
       } else if (t->kind == DTS_AUDIO) dtsRotuloAudio(f, t);
       else
         snprintf(f->rotulo, sizeof f->rotulo, "%.26s · %.12s", t->language[0] ?
@@ -4414,7 +4480,7 @@ static void bombearDts(void) {
     } else {
       for (i = 0; i < nLeg; i++) if (faixaLeg[i].stream_index == selectedSub) legAtual = i;
     }
-    if (dtsModoDv && audioAtual >= 0 && audioAtual < nAudio) {
+    if (dtsModoDv && !extAtivo && audioAtual >= 0 && audioAtual < nAudio) {
       snprintf(dvMemUrl, sizeof dvMemUrl, "%s", urlAtual);
       snprintf(dvMemIdioma, sizeof dvMemIdioma, "%s", faixaAudio[audioAtual].idioma);
       dvMemOrd = audioAtual;
@@ -4422,8 +4488,9 @@ static void bombearDts(void) {
     /* Each worker revision names both the selected source and actual output.
      * Session-start metadata is stale after an audio switch or safe remap. */
     const char *codec = sourceAudio ? sourceAudio->codec : "";
+    int ehDts = !strcmp(codec, "dca") || !strncmp(codec, "dts", 3) || !strncmp(codec, "A_DTS", 5);
     const char *src = nv_dts_truehd_codec(codec) ? "TrueHD" : !strcmp(codec, "eac3") ? "E-AC-3"
-                    : !strcmp(codec, "ac3") ? "AC3" : "DTS";
+                    : !strcmp(codec, "ac3") ? "AC3" : ehDts ? "DTS" : audioinfo_codec(codec);
     int convertido = sourceAudio && (!dtsModoDv || strcmp(st.info.audio_codec, codec));
     /* Audio from another version: the donor's own label wins. */
     if (extAtivo) {
@@ -4434,13 +4501,14 @@ static void bombearDts(void) {
       dtsEstado = 0;
       if (!audioext_tocando()) audioext_diferenca(st.ext_cut_s, st.ext_speed);
       audioext_tocando_definir(1);
-    } else if (dtsModoDv && !strcmp(codec, "dts") && !strcmp(st.info.audio_codec, "dts")) {
+    } else if (dtsModoDv && ehDts && !strcmp(st.info.audio_codec, "dts")) {
       snprintf(dtsSaida, sizeof dtsSaida, "DTS · Dolby Vision");
       dtsEstado = VIDEO_DTS_NATIVO;
     } else if (convertido) {
-      snprintf(dtsSaida, sizeof dtsSaida, "%s → %s", src, !strcmp(st.info.audio_codec, "ac3") ? "AC3 5.1" : "AAC Stereo");
+      const char *lab = (src && src[0]) ? src : codec;
+      snprintf(dtsSaida, sizeof dtsSaida, "%s → %s", lab, !strcmp(st.info.audio_codec, "ac3") ? "AC3 5.1" : "AAC Stereo");
       /* The island notice speaks of DTS only; TrueHD/fixed keep the label. */
-      dtsEstado = !strcmp(src, "DTS") ? VIDEO_DTS_CONVERTIDO : 0;
+      dtsEstado = ehDts ? VIDEO_DTS_CONVERTIDO : 0;
     } else { dtsSaida[0] = 0; dtsEstado = 0; }
     if (expWin[0]) expJanelaAplicar();
     protegerScreensaver();
@@ -4468,6 +4536,25 @@ void video_pausar(int pausado) {
   }
 
   pausaConfirmada = 0;
+#ifdef NV_WEBOS
+  if (pausado) {
+    // The pipeline never left the pause: no new "paused" event will say so.
+    if (playPendEm && playPendSessao == sessao) pausaConfirmada = 1;
+    playPendEm = 0;
+  } else if ((pausaPedida || playPendEm) && ligado && midia[0] && pronto && !fundoRet &&
+             (seekEm || seekEnvEm || seekRetryEm)) {
+    if (!playPendEm || playPendSessao != sessao) playPendEm = SDL_GetTicks() | 1u;
+    playPendSessao = sessao;
+    pausaPedida = 0;
+    if (recarregarPausa >= 0) recarregarPausa = 0;
+    // `tocando` stays as the TV has it (paused) until the play goes out:
+    // velBombear would send a speed to the paused pipeline, which may resume
+    // it at the old place. video_tocando() already counts the held play.
+    ack_publicar();
+    marco("play held until the seek is done");
+    return;
+  } else playPendEm = 0;
+#endif
   pausaPedida = pausado;
   if (!ligado || !midia[0]) return;
   snprintf(b, sizeof b, "{\"mediaId\":\"%s\"}", midia);
@@ -4823,7 +4910,7 @@ void video_estatisticas(VideoStats *s) {
   if (bufferSeg > 0 && bufferSeg >= posSeg) s->bufferSeg = bufferSeg - posSeg;
   vazao_host_publico(urlAtual, s->host, sizeof s->host);
 }
-int    video_tocando(void)  { return tocando; }
+int    video_tocando(void)  { return tocando || playPendEm; }   // a play held for a seek is not a pause
 int    video_pronto(void)   { return pronto; }
 // O "COMECA PAUSADO" DO DOLBY VISION EM MKV (#203, C9 do dono, 08/10). No
 // caminho proprio o `pronto` sobe no loadCompleted (sincronizarPlanoDts:
@@ -5089,7 +5176,7 @@ void video_escolher_legenda(int i) {
     if (i >= 0 && (!f || f->stream_index < 0)) return;
     legAtual = i < 0 ? -1 : i; legUrlAtual[0] = 0;
     dts_playback_subtitle(dtsSessao, f ? f->stream_index : -1);
-    if (f) dts_playback_seek(dtsSessao, posSeg);
+    if (f) dts_playback_seek_internal(dtsSessao, posSeg);
     return;
   }
   if (!ligado || !midia[0]) return;

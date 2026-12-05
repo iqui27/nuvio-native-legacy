@@ -81,6 +81,7 @@ static int lg_linhas_chips(void) {
   float x = 0;
   int l = 1;
   for (int i = I_CH_CW; i <= I_CH_HIST; i++) {
+    if (!chip_ativo(i)) continue;
     float cw = fminf(lg_largura, lg_chip_largura(i, b, sizeof b));
     if (x > 0 && x + cw > lg_largura) { l++; x = 0; }
     x += cw + 14.0f;
@@ -144,6 +145,7 @@ static int lg_montar(Item *it) {
     char b[160];
     for (i = 0; i < 3; i++) lg_poe(it, &n, i, MARGEM + (float)i * (w + 28.0f), lg_corpo_y(), w, th);
     for (i = I_CH_CW; i <= I_CH_HIST; i++) {
+      if (!chip_ativo(i)) continue;
       float cw = fminf(lg_largura, lg_chip_largura(i, b, sizeof b));
       if (x > MARGEM && x + cw > MARGEM + lg_largura) { x = MARGEM; cy += BOTAO_H_SECUNDARIO + 14.0f; }   // wrap at large text
       lg_poe(it, &n, i, x, cy, cw, BOTAO_H_SECUNDARIO);

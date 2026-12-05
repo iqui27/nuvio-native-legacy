@@ -22,4 +22,9 @@ void parear_rede_esquecer(void);
 // 0 = sem endereco em uso ou cedo demais (PAREAR_RENOVAR_INTERVALO).
 int parear_rede_renovar(void);
 
+// Sincronizacao opcional com servico web do Editor Remoto (XXXX-XXXX, 48h).
+void parear_rede_edremoto_definir_url(const char *urlBase);
+int  parear_rede_edremoto_registrar(const char *codigo, long expiraEm);
+int  parear_rede_edremoto_buscar(const char *codigo, char *jsonOut, unsigned tamJson);
+
 #endif

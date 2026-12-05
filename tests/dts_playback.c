@@ -20,6 +20,7 @@ static atomic_int pgs_ready;
 static pthread_mutex_t fixture = PTHREAD_MUTEX_INITIALIZER;
 static int scenario, opens, loads, creates, destroys, nexts, accepted, feeds, plays, pauses, seeks, flushes, eoses, audio_swaps;
 static int last_stream, backpressure_left, pending_serial, bad_retry, last_audio_stream;
+static int resume_requires_reload;
 static double last_seek, last_open_target, last_audio_target;
 static int core_opens, volumes, last_volume, sub_decoded, sub_created, sub_destroyed, seek_rendered;
 static int64_t last_sub_pts;
@@ -43,6 +44,8 @@ void dts_engine_buffer_info(DtsEngine *e,DtsBufferInfo *out) {
                      .position=1048576,.total=300*1048576LL,.contiguous_bytes=atomic_load(&buffer_contiguous)};
 }
 static atomic_llong stall_wall_ns, refill_wall_ns;
+static int third_load_playback_packets = 4;
+static int64_t stall_tick_ns = INT64_C(100000000);
 static int64_t frozen_clock, original_stall_clock;
 static int64_t stall_audio_pts, stall_video_pts;
 static int64_t fed_audio_pts, fed_video_pts;
@@ -256,6 +259,7 @@ const char *dts_engine_error(DtsEngine *e) {
 return scenario==CORE_RECOVERY || scenario==NO_CORE_FAIL || atomic_load(&refill_decode) ? "DTS decode fixture failure" : "fixture engine failure";
 }
 int dts_pipeline_available(int major) { (void)major;return 1; }
+int dts_pipeline_resume_requires_reload(void) { return resume_requires_reload; }
 DtsPipeline *dts_pipeline_create(const char *a,const char *w,int m,void (*cb)(void *,const char *),void *u) {
  (void)a;(void)w;(void)m;DtsPipeline *p=calloc(1,sizeof *p);p->event=cb;p->user=u;
  pthread_mutex_lock(&fixture);creates++;p->generation=creates;p->flushed=creates>1;native_event=cb;native_user=u;pthread_mutex_unlock(&fixture);return p;
@@ -268,7 +272,7 @@ int dts_pipeline_feed(DtsPipeline *p,const DtsFrame *f) {
  assert(p->loaded);int refused=0;
  if(scenario==SEEK_SEGMENT && p->broken_segment && f->kind==DTS_VIDEO) return 0;
  if(scenario>=NATIVE_STALL &&
-    ((scenario==NATIVE_REPEAT && p->packets>=4) ||
+    ((scenario==NATIVE_REPEAT && p->packets >= (p->generation == 3 ? third_load_playback_packets : 4)) ||
      (scenario==NATIVE_RECOVERY_NO_CLOCK && p->generation>1 && p->packets>=1) ||
      (scenario==NATIVE_RECOVERY_UNLOADED && p->generation>1) ||
      (atomic_load(&jam_native) && p->generation==1))) {
@@ -277,7 +281,7 @@ int dts_pipeline_feed(DtsPipeline *p,const DtsFrame *f) {
    pthread_mutex_lock(&fixture);
    if(!original_stall_clock) { original_stall_clock=frozen_clock;stall_audio_pts=fed_audio_pts;stall_video_pts=fed_video_pts; }
    pthread_mutex_unlock(&fixture);
-   atomic_fetch_add(&stall_wall_ns,INT64_C(100000000));
+   atomic_fetch_add(&stall_wall_ns,stall_tick_ns);
    pthread_mutex_lock(&fixture);feeds++;pthread_mutex_unlock(&fixture);return 0;
   }
  }
@@ -312,7 +316,8 @@ int dts_pipeline_feed(DtsPipeline *p,const DtsFrame *f) {
  }
  if(scenario>=NATIVE_STALL && scenario!=SEAMLESS) {
   p->packets++;
-  if(scenario!=NATIVE_NO_CLOCK && !(scenario==NATIVE_RECOVERY_NO_CLOCK && p->generation>1)) {
+  if(!atomic_load(&no_clocks) && scenario!=NATIVE_NO_CLOCK &&
+     !(scenario==NATIVE_RECOVERY_NO_CLOCK && p->generation>1)) {
    int64_t presented=f->pts_ns;
    if(scenario==NATIVE_STALL && p->generation==1) presented=p->packets==1?INT64_C(298000000000):INT64_C(298381000000);
    char clock[96];snprintf(clock,sizeof clock,"{\"currentTime\":{\"currentTime\":%lld}}",(long long)(presented/1000000));
@@ -677,21 +682,41 @@ int main(int argc,char **argv) {
   dts_playback_close(p);
  } else if(!strcmp(argv[1],"seamlessseek") || !strcmp(argv[1],"seamlessaudio") ||
            !strcmp(argv[1],"seamlessaudioat") || !strcmp(argv[1],"seamlessfallback") ||
-           !strcmp(argv[1],"seamlesslatest")) {
+           !strcmp(argv[1],"seamlesslatest") || !strcmp(argv[1],"seamlessaudiofallback")) {
   int audio=!strcmp(argv[1],"seamlessaudio"), at=!strcmp(argv[1],"seamlessaudioat");
   int fallback=!strcmp(argv[1],"seamlessfallback"), latest=!strcmp(argv[1],"seamlesslatest");
+  int audio_fallback=!strcmp(argv[1],"seamlessaudiofallback");
   scenario=SEAMLESS;if(latest)atomic_store(&no_clocks,1);
   dts_playback_next_seamless(1);
   p=start(0,4,NULL,0,0);wait_count(&accepted,4);
   emit("{\"currentTime\":{\"currentTime\":1000}}");
   int before_loads=count(&loads),before_creates=count(&creates),before_opens=count(&opens);
+  if(audio_fallback) {
+   wait_count(&plays,1);int before_plays=count(&plays);
+   atomic_store(&flush_failure,1);dts_playback_audio_at(p,9,42);
+   wait_count(&loads,before_loads+1);wait_count(&plays,before_plays+1);
+   wait_count(&accepted,8);wait_start(p,42,&s);
+   assert(!s.failed && s.info.audio_stream==9 && s.start_position==42);
+   assert(s.load_revision==2 && s.revision==2 && count(&seeks)==0);
+   assert(count(&audio_swaps)>=1 && last_audio_target==42);
+   assert(count(&creates)==before_creates+1 && count(&opens)==before_opens);
+   assert(count(&flushes)==0);
+   dts_playback_close(p);return 0;
+  }
   if(fallback) {
-   atomic_store(&flush_failure,1);dts_playback_seek(p,42);wait_count(&loads,2);
-   dts_playback_status(p,&s);
-   /* Refused flush: reuse the already repositioned container for a fresh
-    * Load, without seeking or opening the source twice. */
+   dts_playback_pause(p,1);wait_count(&pauses,1);
+   int before_plays=count(&plays);
+   atomic_store(&flush_failure,1);dts_playback_seek(p,42);wait_start(p,42,&s);
+   /* Unavailable flush: fresh Load at the requested position, still paused
+    * and without seeking or opening the source twice. */
    assert(!s.failed && count(&seeks)==1 && last_seek==42);
    assert(count(&audio_swaps)==0 && count(&opens)==before_opens && s.load_revision==2);
+   wait_count(&pauses,2);assert(count(&flushes)==0 && count(&plays)==before_plays);
+   dts_playback_audio_at(p,9,45);wait_start(p,45,&s);
+   assert(!s.failed && s.info.audio_stream==9 && s.load_revision==3);
+   assert(count(&audio_swaps)==1 && count(&opens)==before_opens);
+   wait_count(&pauses,3);assert(count(&flushes)==0 && count(&plays)==before_plays);
+   dts_playback_pause(p,0);wait_count(&plays,before_plays+1);
    dts_playback_close(p);return 0;
   }
   if(audio||at) {
@@ -732,6 +757,19 @@ int main(int argc,char **argv) {
   p=start(1,4,NULL,0,0);wait_status(p,0,0);wait_count(&accepted,1);wait_count(&pauses,1);
   int before=count(&accepted);for(int i=0;i<25;i++)nap();assert(count(&accepted)<=before+1);
   dts_playback_pause(p,0);wait_count(&plays,1);wait_count(&accepted,before+2);dts_playback_pause(p,1);wait_count(&pauses,2);dts_playback_close(p);
+ } else if(!strcmp(argv[1],"resumeload")) {
+  resume_requires_reload=1;
+  p=start(1,4,NULL,0,0);wait_status(p,0,0);wait_count(&accepted,1);wait_count(&pauses,1);
+  emit("{\"currentTime\":{\"currentTime\":1000}}");
+  int before=count(&accepted),before_plays=count(&plays);
+  for(int i=0;i<25;i++) nap();
+  assert(count(&accepted)<=before+1);
+  dts_playback_pause(p,0);wait_count(&loads,2);wait_count(&plays,before_plays+1);
+  wait_count(&accepted,before+2);
+  dts_playback_status(p,&s);
+  assert(count(&creates)==2 && count(&opens)==1 && count(&seeks)==1 && last_seek==1.0);
+  assert(count(&flushes)==0 && !s.failed);
+  dts_playback_close(p);
  } else if(!strcmp(argv[1],"backpressure")) {
   scenario=BACKPRESSURE;backpressure_left=3;p=start(0,4,NULL,0,0);wait_count(&accepted,1);assert(count(&feeds)>=4);assert(!count(&bad_retry));dts_playback_close(p);
  } else if(!strcmp(argv[1],"delayedid")) {
@@ -894,6 +932,50 @@ int main(int argc,char **argv) {
   wait_count(&accepted,before+4);assert(atomic_load(&native_full)==0);
   assert(last_open_target==298.381);
   pthread_mutex_lock(&fixture);assert(frozen_clock>INT64_C(298381000000));pthread_mutex_unlock(&fixture);
+  dts_playback_close(p);
+ } else if(!strcmp(argv[1],"stallseekbudget") || !strcmp(argv[1],"stallprogressbudget") ||
+           !strcmp(argv[1],"stallrefillbudget") || !strcmp(argv[1],"stallinternalbudget")) {
+  scenario=NATIVE_REPEAT;
+  third_load_playback_packets=324; /* allow over 30 s of native clock progress */
+  stall_tick_ns=INT64_C(500000000);
+  atomic_store(&stall_wall_ns,INT64_C(100000000000));
+  dts_playback_next_dv(1);
+  p=dts_playback_start("fixture://movie","",9,100,0,"window",0,NULL,0,0);
+  assert(p);
+  wait_count(&loads,3);
+  wait_count(&accepted,12); /* two automatic loads, each after four packets */
+  int expected_loads=5;
+  if(!strcmp(argv[1],"stallseekbudget")) {
+   /* A backward seek must get two recoveries even though the last two
+    * loads stalled and the current pipeline barely advanced. */
+   dts_playback_seek(p,42);wait_start(p,42,&s);
+   assert(count(&seeks)==1 && count(&flushes)==0);
+   expected_loads=6; /* includes the explicit seek load */
+  } else if(!strcmp(argv[1],"stallinternalbudget")) {
+   /* Refreshing subtitle cues repositions the demux without opening a
+    * fresh recovery budget. The next stall goes directly to fallback. */
+   dts_playback_seek_internal(p,101);wait_start(p,101,&s);
+   assert(count(&seeks)==1 && count(&flushes)==0);
+   expected_loads=4;
+  } else if(!strcmp(argv[1],"stallrefillbudget")) {
+   /* Split the third load's 32 seconds of progress around a refill that
+    * pauses and resumes the same pipeline. Neither half reaches 30 s. */
+   wait_count(&accepted,120);
+   atomic_store(&buffer_contiguous,0);
+   wait_count(&pauses,1);
+   atomic_store(&no_clocks,1);
+   wait_count(&accepted,count(&accepted)+24);
+   atomic_store(&buffer_contiguous,20*1048576LL);
+   wait_count(&plays,4);
+   assert(count(&loads)==3);
+   atomic_store(&no_clocks,0);
+  }
+  /* Each subsequent load stalls after four packets. A recovered budget
+   * permits two attempts and still ends a persistent stall. */
+  s=wait_status(p,1,0);
+  if(count(&loads)!=expected_loads)
+   fprintf(stderr,"expected %d loads, got %d (%s)\n",expected_loads,count(&loads),s.error);
+  assert(count(&loads)==expected_loads && strstr(s.error,"two recovery"));
   dts_playback_close(p);
  } else if(!strcmp(argv[1],"stallrecover") || !strcmp(argv[1],"stallbound") ||
            !strcmp(argv[1],"stallnoclock") || !strcmp(argv[1],"stalltransient") ||

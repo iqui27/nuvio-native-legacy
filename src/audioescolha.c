@@ -9,6 +9,17 @@
 #include <string.h>
 #include <strings.h>
 
+// Implemented by ajustes-pro; weak on ELF/Apple so standalone audio tests link cleanly.
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern int ajustes_bitstream_codec(int codec) __attribute__((weak_import));
+#elif (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+extern int ajustes_bitstream_codec(int codec) __attribute__((weak));
+#else
+extern int ajustes_bitstream_codec(int codec);
+#endif
+
+static int bsOverride[3] = { -1, -1, -1 };
+
 static char chaveAtual[96];
 static AudioLembrada lembrada;
 static int temLembrada;
@@ -204,7 +215,8 @@ void audioesc_preferir_estereo(int ligado) { preferirEstereo = ligado ? 1 : 0; }
 
 // Comentario do diretor e audiodescricao tambem sao estereo: nao servem.
 static int extra(const char *rotulo) {
-  static const char *const P[] = { "comment", "coment", "descri", "director", "diretor" };
+  static const char *const P[] = { "comment", "coment", "descri", "director", "diretor",
+                                   "audiodescri", "audio desc", "narra", "visually impaired" };
   char b[96];
   size_t i;
   if (!rotulo) return 0;
@@ -221,11 +233,15 @@ int audioesc_estereo(const AudioCand *c, int n, int escolhida, int origem) {
   if (c[escolhida].canais >= 1 && c[escolhida].canais <= 2) return escolhida;
   id = c[escolhida].idioma;
   if (!id || !id[0]) return escolhida;
-  // The same tag first (es-419 stays es-419), then the same language.
+  // Exact tag first; a regional dub never falls back to another region for
+  // the tags ling_prefere_regional knows (pt-*, es-*): en-US still goes en-GB.
   for (exata = 1; exata >= 0; exata--) for (i = 0; i < n; i++) {
     if (i == escolhida || !c[i].pode || c[i].dts || c[i].canais < 1 || c[i].canais > 2) continue;
     if (!c[i].idioma || !c[i].idioma[0] || !ling_casa(c[i].idioma, id) || !ling_casa(id, c[i].idioma)) continue;
     if (exata && strcasecmp(c[i].idioma, id)) continue;
+    if (!exata && ling_prefere_regional(id) && ling_prefere_regional(c[i].idioma) &&
+        strcasecmp(c[i].idioma, id) != 0)
+      continue;
     if (extra(c[i].rotulo)) continue;
     return i;
   }
@@ -243,4 +259,28 @@ int audioesc_escolher(const AudioCand *c, int n, int *origem) {
   }
   if (origem) *origem = o;
   return k;
+}
+
+void audioesc_bitstream_definir(int bsCodec, int permitido) {
+  if (bsCodec < 0 || bsCodec >= 3) return;
+  bsOverride[bsCodec] = permitido < 0 ? -1 : (permitido ? 1 : 0);
+}
+
+int audioesc_bitstream_permitido(const char *codec, const char *rotulo) {
+  int bs = audioinfo_bitstream_codec(codec, rotulo);
+  if (bs < 0 || bs >= 3) return 1;
+  if (bsOverride[bs] >= 0) return bsOverride[bs];
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+  { int (*fn)(int) = ajustes_bitstream_codec;
+    if (fn) return fn(bs) ? 1 : 0; }
+  return 1;
+#else
+  return ajustes_bitstream_codec(bs) ? 1 : 0;
+#endif
+}
+
+int audioesc_negociar_superficie(int passthrough, const char *codec, const char *rotulo,
+                                 int canais, int atmos, int matCapaz) {
+  int permit = audioesc_bitstream_permitido(codec, rotulo);
+  return audioinfo_superficie(passthrough, codec, rotulo, canais, atmos, matCapaz, permit);
 }

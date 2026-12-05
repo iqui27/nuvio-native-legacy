@@ -1122,7 +1122,19 @@ void sessao_login_email_cancelar(void) {
 // Solta o fio com o pedido dele (a posse passa para o fio). Sem fio, o
 // pedido e apagado aqui.
 static void soltar(void *(*rotina)(void *), LoginPedido *p) {
-  if (fioVivo || !p) { soltarPedido(p); return; }
+  if (fioVivo) { soltarPedido(p); return; }
+  if (!p) {
+    if (rotina == fioPedir) {
+      pthread_mutex_lock(&loginTrava);
+      if (estado == SES_PEDINDO) {
+        snprintf(erro, sizeof erro, "sem fio para falar com o servidor");
+        qrMotivo = SES_QR_REDE;
+        estado = SES_ERRO;
+      }
+      pthread_mutex_unlock(&loginTrava);
+    }
+    return;
+  }
   pthread_mutex_lock(&loginTrava);
   passoPronto = 0;
   pthread_mutex_unlock(&loginTrava);

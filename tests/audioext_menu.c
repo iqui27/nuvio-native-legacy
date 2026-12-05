@@ -13,12 +13,14 @@ typedef unsigned int GLuint;
 #include <assert.h>
 // Load host platform/system headers before selecting the mocked webOS branch.
 #undef __APPLE__
+void ajustes_modo_noite_definir(int nivel);
 #include "../src/faixas.c"
 static Stream sources[5];
 static int enabled = 1, off, current, valid = 1, total = 5;
-static unsigned generation = 1;
+static unsigned generation = 1, revision = 1;
 static const char *channel = "";
 int ajustes_audio_externo(void) { return enabled; }
+void ajustes_modo_noite_definir(int n) { (void)n; }
 int ajustes_audio_externo_avisar_grande(void) { return 1; }
 void legsync_audio_trocou(void) {}
 int ajustes_audio_externo_ocultar_fora_cache(void) { return 1; }
@@ -32,12 +34,15 @@ const char *video_url_atual(void) { return "fixture:video"; }
 int video_audio_atual(void) { return 0; }
 const VideoFaixa *video_audio(int i) { (void)i;static VideoFaixa f={.idioma="rus"};return &f; }
 int video_n_legenda(void) { return 0; }
+int video_legenda_atual(void) { return -1; }
+void legendasui_id_addon(const Legenda *l, char out[24]) { (void)l; out[0] = 0; }
 int addons_n_legendas(void) { return 0; }
 int video_n_audio(void) { return 2; } // real active donor tracks are supplied by video.c
 int stream_n(void) { return total; }
 int stream_atual(void) { return current; }
 int stream_lista_do_alvo_atual(void) { return valid; }
 unsigned stream_lista_geracao(void) { return generation; }
+unsigned stream_lista_revisao(void) { return revision; }
 const Stream *stream_item(int i) { return i >= 0 && i < total ? &sources[i] : NULL; }
 void stream_audioext_entrada(const Stream *s, AudioExtEntrada *e) {
   memset(e,0,sizeof *e);if(!s)return;
@@ -77,8 +82,22 @@ int main(void) {
   // An add-on refresh cannot choose a different source at a stale row index.
   g=audioext_pedido_geracao();generation++;
   assert(extEscolher(5) && audioext_pedido_geracao()==g);
+  // Cache resolution can make a previously hidden source available at the
+  // same generation, size and playing index.
+  source(1,"","en",AEXT_DDP);revision++;
+  extMontar(0);
+  assert(extN==2 && extCand[0].indice==2);
+  source(1,"fixture:english","en",AEXT_DDP);revision++;
+  assert(extEscolher(5) && audioext_pedido_geracao()==g);
+  assert(extN==3 && extCand[0].indice==1);
   assert(extEscolher(3) && audioext_dopasuj_pedido_consumir());
   assert(extEscolher(4) && !audioext_tem_marca()); // this file's own audio
+  extMontar(1);
+  assert(extEscolher(2) && audioext_tem_marca());
+  audioext_tocando_definir(0);
+  audioext_carregando_definir(1);
+  assert(extControles() == 1 && nLinhas(0) == 6);
+  assert(extEscolher(2) && !audioext_carregando() && !audioext_tem_marca() && nLinhas(0) == 5);
   off=1;extMontar(1);assert(extN==2 && nLinhas(0)==4);
   for(int i=0;i<extN;i++) assert(extEnt[i].codec!=AEXT_DTS);
   valid=0;extMontar(1);assert(extN==0 && nLinhas(0)==2);

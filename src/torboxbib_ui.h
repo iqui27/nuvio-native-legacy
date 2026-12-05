@@ -5,6 +5,7 @@
 void torboxbib_ui_entrar(void);
 void torboxbib_ui_atualizar(void);
 int torboxbib_ui_visivel(void);
+int torboxbib_ui_carregando(void);
 int torboxbib_ui_n(void);
 int torboxbib_ui_pagina(void);
 void torboxbib_ui_pagina_set(int p);
