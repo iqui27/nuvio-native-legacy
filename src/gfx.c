@@ -4229,6 +4229,13 @@ static GLuint vidroFonte(GfxRect r) {
   if (!vidH2 || vidW != telaW || vidH != telaH) { if (!vidPreparar()) return 0; }
   else if (vidroSlot >= 0 && vidroContem(vidroSlotReg[vidroSlot], lido) && !vidroCruza(vidroDesde, lido))
     return vidSlot[vidroSlot];
+  // Stabilize the live modal slot's coverage in whole layout pixels. The
+  // copy already rounds to framebuffer pixels, but testing the raw float box
+  // forced recapture at the tail of the panel's easing even with the same hash.
+  if (fundoDepois) {
+    lido[0] = floorf(lido[0]); lido[1] = floorf(lido[1]);
+    lido[2] = ceilf(lido[2]); lido[3] = ceilf(lido[3]);
+  }
   sl = vidroSlot + 1 < VID_NSLOTS ? vidroSlot + 1 : VID_NSLOTS - 1;
   tex = &vidSlot[sl]; fbo = &vidSlotFbo[sl];
   if (!*tex) {
