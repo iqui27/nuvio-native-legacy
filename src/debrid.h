@@ -242,4 +242,22 @@ int      debrid_conta_link(int servico, const char *id, const char *arquivo, uin
 int      debrid_ad_enviar(const char *hash, char *id, unsigned n);
 int      debrid_ad_apagar(const char *id);
 
+#define DEBRID_SAUDE_JANELA 8
+typedef struct {
+  int      servico;
+  int      configurado;
+  int      amostras;
+  int      respostas;
+  int      falhasSeguidas;
+  int      contaRecusada;
+  int      semPlano;
+  unsigned medianaMs;
+  unsigned janelaMs[DEBRID_SAUDE_JANELA];
+  uint8_t  janelaOk[DEBRID_SAUDE_JANELA];
+} DebridSaude;
+
+int  debrid_saude_copiar(int servico, DebridSaude *out);
+int  debrid_saude_lento(const DebridSaude *s, unsigned limiteMs);
+void debrid_saude_registrar_teste(int servico, unsigned ms, int ok, int contaRecusada, int semPlano);
+
 #endif

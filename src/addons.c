@@ -756,6 +756,34 @@ int addons_copiar_identidades(AddonIdentidade *saida, int max, unsigned versao, 
   return n;
 }
 
+int addons_saude_copiar(AddonSaudeRef *out, int max, unsigned versao, int perfil) {
+  int n = -1;
+  if (!out || max < 0 || perfil < 0) return -1;
+  pthread_mutex_lock(&addonTrava);
+  if (versao == versaoLista && perfil == addons_perfil_da_lista() && nAddon <= max) {
+    n = nAddon;
+    for (int i = 0; i < n; i++) {
+      const char *nm = addon[i].nome[0] ? addon[i].nome : addon[i].id;
+      size_t j = 0;
+      memset(&out[i], 0, sizeof out[i]);
+      if (nm) {
+        while (nm[j] && j + 1 < sizeof out[i].nome) {
+          unsigned char c = (unsigned char)nm[j];
+          out[i].nome[j] = (c < 0x20 || c == 0x7F) ? ' ' : (char)c;
+          j++;
+        }
+        out[i].nome[j] = 0;
+      }
+      chaveEstatistica(addon[i].base, 0, out[i].chave);
+      out[i].ativo = addon[i].ativo;
+      out[i].temFontes = addon[i].fonte && !addon[i].soVivo;
+    }
+    if (perfil != addons_perfil_da_lista()) n = -1;
+  }
+  pthread_mutex_unlock(&addonTrava);
+  return n;
+}
+
 int addons_n(void) { return nAddon; }
 // Sobe a cada mudanca na LISTA (conta, liga/desliga, adicao, esquecer). Quem
 // ja consultou fontes com a lista antiga refaz a consulta ao ver mudar.

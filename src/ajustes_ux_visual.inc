@@ -350,9 +350,10 @@ static const char *ajVisualIcone(int op) {
     case AJ_ESPACO: return "aj_database";
     case AJ_TEX_MB: return "aj_memory-stick";
     case AJ_GUIA: return "aj_book-open";
-    case AJ_FAROL: case AJ_FAROL_AVISOS: case AJ_FAROL_APRENDEU: return "aj_farol";
+    case AJ_FAROL: case AJ_FAROL_AVISOS: case AJ_FAROL_APRENDEU: case AJ_SENSE_SEGURAR_ILHA:
+    case AJ_SENSE_BYOK_PROVEDOR: case AJ_SENSE_BYOK_CHAVE: return "aj_farol";
     case AJ_FAROL_RECOMENDAR: return "aj_sliders-horizontal";
-    case AJ_FAROL_ZERAR: return "aj_rotate-cw";
+    case AJ_FAROL_ZERAR: case AJ_SENSE_BYOK_APAGAR: return "aj_rotate-cw";
     case AJ_FAROL_LLM_SO_ESTA_TV: return "aj_shield";
     case AJ_DICASCONTROLE: return "aj_circle-dot";
     case AJ_NOVIDADES20: return "aj_sparkles";
@@ -419,7 +420,7 @@ static const signed char AJ_ARTE_SEC[AJS_N + 1][AJ_ARTE_BLOCOS] = {
   { 13, 35, 27, 15, 16, -1, -1, -1, -1, -1 },   // Cartazes e trailers: Cartaz em foco, Forma, Arte, Trailers, Som e imagem
   { 23, 33,  8, 28, 28, 23, -1, -1, -1, -1 },   // Conta e servicos: Perfil, Trakt e Simkl, Servidor Nuvio, Notificacoes, Conquistas, Sessao
   { 26, -1, -1, -1, -1, -1, -1, -1, -1, -1 },   // Esta TV (Memoria)
-  { 30, 36, 25, -1, -1, -1, -1, -1, -1, -1 },   // Sobre e ajuda: Farol, App, Registro
+  { 30, 30, 36, 25, -1, -1, -1, -1, -1, -1 },   // Sobre e ajuda: Farol e Sense compartilham a arte; App; Registro
   { 15, 16, -1, -1, -1, -1, -1, -1, -1, -1 },   // (cena) Trailers: Onde toca, Som e imagem
 };
 static int ajCenaArteN(int sec) {

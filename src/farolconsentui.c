@@ -1,5 +1,5 @@
 // FAROLCONSENTUI — tela "Vai junto / Nunca vai" do gosto (issue 53).
-// Zero _Thread_local; zero log com URL/token/titulo/perfil.
+// Zero armazenamento por thread; zero log com URL/token/titulo/perfil.
 #include "farolconsentui.h"
 #include "farolconsent.h"
 #include "farolcompor.h"
@@ -248,6 +248,7 @@ void farolconsentui_desenhar(float ox, float oy, float a) {
   char kick[160];
   float x = ox + FCUI_MARGEM;
   float ar, ag, ab, effA;
+  GfxRect card = { ox + 80.0f, oy + 64.0f, 1760.0f, 952.0f };
   int n, i;
 
   if (!aberto && entrada < 0.002f) return;
@@ -255,10 +256,28 @@ void farolconsentui_desenhar(float ox, float oy, float a) {
   if (effA <= 0.001f) return;
 
   ajustes_acento(&ar, &ag, &ab);
+  // Glass UI 2.1 veil + frosted card + prismatic Sense accent bar.
+  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0.025f, 0.030f, 0.048f, 0.94f * effA);
+  if (ajustes_vidro()) {
+    gfx_vidro_painel(card, 32.0f / card.h, 0.85f, effA);
+    gfx_cor(card, 32.0f / card.h, 0.055f, 0.062f, 0.088f, 0.62f * effA);
+  } else {
+    gfx_cor(card, 32.0f / card.h, 0.075f, 0.082f, 0.110f, 0.97f * effA);
+    gfx_anel(card, 32.0f / card.h, 1.0f, 1.0f, 1.0f, 1.0f, 0.09f * effA);
+  }
+  {
+    float bx = card.x + 36.0f, bw = (card.w - 72.0f) * 0.25f;
+    gfx_cor((GfxRect){ bx,            card.y + 1.0f, bw, 3.0f }, 0.0f, 0.07f, 0.95f, 1.00f, 0.85f * effA);
+    gfx_cor((GfxRect){ bx + bw,       card.y + 1.0f, bw, 3.0f }, 0.0f, 0.24f, 0.55f, 1.00f, 0.85f * effA);
+    gfx_cor((GfxRect){ bx + bw * 2.0f,card.y + 1.0f, bw, 3.0f }, 0.0f, 0.61f, 0.36f, 1.00f, 0.85f * effA);
+    gfx_cor((GfxRect){ bx + bw * 3.0f,card.y + 1.0f, bw, 3.0f }, 0.0f, 0.89f, 0.30f, 1.00f, 0.85f * effA);
+  }
   snprintf(kick, sizeof kick, "%s › %s", i18n(FT_NOME), i18n(FT_GOSTO_CONSENT_KICKER));
-  txt_em(TXT_CAPTION, kick, x, oy + 96.0f, 1500.0f, 150, 156, 168, effA);
-  // Ponto de luz de 10 px no acento antes do titulo.
-  gfx_cor((GfxRect){ x, oy + 150.0f, 10.0f, 10.0f }, 0.5f, ar, ag, ab, effA);
+  gfx_cor((GfxRect){ x, oy + 101.0f, 8.0f, 8.0f }, 0.5f, 0.07f, 0.95f, 1.00f, 0.90f * effA);
+  txt_em(TXT_CAPTION, kick, x + 16.0f, oy + 96.0f, 1484.0f, 150, 156, 168, effA);
+  // Ponto de luz de 10 px prismaticamente acentuado antes do titulo.
+  gfx_cor((GfxRect){ x, oy + 150.0f, 10.0f, 10.0f }, 0.5f, ar, ag, ab, 0.95f * effA);
+  gfx_cor((GfxRect){ x + 2.0f, oy + 152.0f, 6.0f, 6.0f }, 0.5f, 0.07f, 0.95f, 1.00f, 0.70f * effA);
   txt_em(TXT_NOV_TITULO, i18n(FT_GOSTO_CONSENT_TITULO), x + 24.0f, oy + 128.0f, 1656.0f, 248, 249, 252, effA);
   txt_bloco(TXT_V2_26, i18n(FT_GOSTO_CONSENT_SUB), 186, 192, 204, x, oy + 206.0f, 1500.0f, 34.0f, 0.9f * effA, 2);
 

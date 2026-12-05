@@ -25,6 +25,8 @@ extern int rede_deve_parar(void) __attribute__((weak));
 #else
 #include "perfis.h"
 #endif
+extern void farol_fileiras_usuario_esquecer(void) NV_PERFIL_OPCIONAL;
+
 static void invalidarPerfil(void) {
   if (perfis_invalidar_sessao) perfis_invalidar_sessao();
 }
@@ -187,6 +189,7 @@ static void lerJwt(const char *token) {
     identidadePerfilTravar();
     invalidarPerfil();
     snprintf(sub, sizeof sub, "%s", s);
+    if (farol_fileiras_usuario_esquecer) farol_fileiras_usuario_esquecer();
     nv_perfil_sessao_destravar();
   }
   expiraEm = exp;
@@ -363,7 +366,10 @@ static void limpar(void) {
   acesso[0] = renovar[0] = sub[0] = 0;
   anonima = 0;
   expiraEm = 0;
-  if (mudou) nv_perfil_sessao_destravar();
+  if (mudou) {
+    if (farol_fileiras_usuario_esquecer) farol_fileiras_usuario_esquecer();
+    nv_perfil_sessao_destravar();
+  }
 }
 
 // ---------------------------------------------------------------- respostas

@@ -24,29 +24,52 @@
 #include "js.h"
 #include "mapa.h"
 #include "perfis.h"
+#include "perfisessao.h"
 #include "progresso.h"
 #include "salvos.h"
 #include "sessao.h"
 #include "visto.h"
+#include <ctype.h>
 #include <dirent.h>
+#include <errno.h>
 #include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 #ifdef NV_UM_FIO
 #include "fio1.h"
 #endif
 
 extern __attribute__((weak)) int perfil_ajustes_travados(int idx);
 extern __attribute__((weak)) int perfil_infantil_ativo(void);
+extern __attribute__((weak)) int perfil_infantil(int idx);
+extern __attribute__((weak)) int seguro_perfil_ativo(void);
+extern __attribute__((weak)) int farolconsent_estado_perfil(int perfil);
+extern __attribute__((weak)) void farol_gosto_atualizado(void);
+extern __attribute__((weak)) void farol_gosto_atualizado_fundo(void);
 static int gostoTravado(void) {
   return perfil_ajustes_travados && perfil_ajustes_travados(perfis_ativo());
 }
 static int infantilAtivo(void) {
   return perfil_infantil_ativo && perfil_infantil_ativo();
+}
+static int seguroAtivo(void) {
+  return seguro_perfil_ativo && seguro_perfil_ativo();
+}
+static int consentimentoPermite(int perfil) {
+  if (infantilAtivo() || gostoTravado() || seguroAtivo()) return 0;
+  if (perfil_infantil && perfil_infantil(perfil)) return 0;
+  if (farolconsent_estado_perfil) {
+    int st = farolconsent_estado_perfil(perfil);
+    return st == 1 || st == 2;   // SO_TV ou SIM; NAO_PERGUNTADO mantem pendente
+  }
+  return 1;
 }
 static uint32_t satInc(uint32_t v) { return v < UINT32_MAX ? v + 1u : UINT32_MAX; }
 static uint32_t satDec(uint32_t v) { return v > 0u ? v - 1u : 0u; }
@@ -109,7 +132,9 @@ enum {
 };
 
 #define FSIN_PEND_N   32    // fila de pendencias (secao 2.1: "fila de 32")
-#define FSIN_CRED_N   512   // vezes creditadas recentes (por perfil, em disco)
+#define FSIN_CRED_N   512   // janela de creditos locais (por perfil, em disco)
+#define FSIN_CRED_IMPORT_MAX 65536  // identidades importadas por perfil
+#define FSIN_CRED_MAX (FSIN_CRED_N + FSIN_CRED_IMPORT_MAX)
 #define FSIN_OBRA_N   1024  // chaves de ficha ja contadas em `titulos`
 #define FSIN_PED_N    64    // pedidos de ficha para a fila lenta
 #define FSIN_ALIAS_N  64    // chave pedida -> chave real da ficha
@@ -138,9 +163,13 @@ typedef struct {
   uint64_t idh, hb, eh;   // obra / vez / entrega (hashes do topo)
   long long quando;       // epoch s da vez (decai junto; tambem da o dia)
   int64_t  chave;         // chave da ficha usada no credito (ja real, se veio)
-  int32_t  delta;         // o que esta valendo no modelo AGORA (Q8.8)
+  int32_t  delta;         // cap do credito / teto para deltaLivre (Q8.8)
+  int32_t  aplicado;      // contribuicao real somada ao modelo por este Cred
   int16_t  faixa;         // faixaHora usada (para desfazer na mesma celula)
   uint8_t  kind;          // K_*
+  uint8_t  orig;          // FarolNotaOrigem (0 = local/legado)
+  int8_t   nota;          // 1..10 para K_NOTA
+  uint8_t  semData;       // quando veio sem data do provedor
 } Cred;
 
 typedef struct {
@@ -158,6 +187,7 @@ typedef struct {
   char     id[DIARIO_ID_MAX];
   long     tmdb;
   int      ger;           // esqGer na hora do pedido — esquecer invalida
+  int      perfil;        // perfil da pendencia, independente do cache global
   uint8_t  serie;
 } Ped;
 
@@ -187,7 +217,7 @@ static struct {
   int    largadaVarrida;            // serie-largada ja conferida nesta carga
   FarolGosto g;
   FarolFichaCache fc;
-  Cred   cred[FSIN_CRED_N];   int nCred;
+  Cred   *cred;              int nCred, capCred, nCredLoc;
   Pend   pend[FSIN_PEND_N];   int nPend;
   int64_t obra[FSIN_OBRA_N];  int nObra, obraProx;
   Ali    ali[FSIN_ALIAS_N];   int nAli;
@@ -201,6 +231,7 @@ static struct {
   struct { uint32_t h; uint32_t abertaMs; uint8_t fc, st; } usoAlvo; // st: 0=vazio, 1=aberta, 2=tocada
   int    usoSujo;
   int    sujo;                      // modelo/estado com gravacao pendente
+  int    estadoFalhou;              // carga incompleta: preserva o par no disco
   int    fichaSujo;
   long long ultGrav;
   int    trocando;                  // init/troca de perfil em andamento
@@ -208,6 +239,8 @@ static struct {
   int    diaFrio;                   // varredura esperando a carga do diario
   int    recarrega;                 // troca marcada pela restore: so le o disco
   int    esqGer;                    // subiu no esquecer/zera: invalida gravacao
+  uint64_t mutGer;                   // revisao do estado para a calibracao
+  uint64_t gravGer;                  // publicacao invalida flushes mais antigos
   int    fcLido;                    // arquivo de fichas ja entrou nesta carga
   char   dir[768];
 } S;
@@ -275,9 +308,12 @@ static int faixaAgora(long long quando) {
 }
 
 // ----------------------------------------------------------------- caminho --
-static int caminho(const char *nome, char *dst, size_t cap) {
-  int n = snprintf(dst, cap, "%s/%s", S.dir, nome);
+static int caminhoNaPasta(const char *dir, const char *nome, char *dst, size_t cap) {
+  int n = snprintf(dst, cap, "%s/%s", dir, nome);
   return n > 0 && (size_t)n < cap;
+}
+static int caminho(const char *nome, char *dst, size_t cap) {
+  return caminhoNaPasta(S.dir, nome, dst, cap);
 }
 static void nomeNotas(char *dst, size_t cap) {
   // A marca e da CONTA (uma leitura so por conta, secao 1.3): duas contas na
@@ -294,6 +330,9 @@ static void nomeEstado(int perfil, char *dst, size_t cap) {
 static void nomeMedida(int perfil, char *dst, size_t cap) {
   snprintf(dst, cap, "farol-medida-p%d.txt", perfil);
 }
+static void nomeImportacao(int perfil, char *dst, size_t cap) {
+  snprintf(dst, cap, "sense-importacao-p%d.txt", perfil);
+}
 static void nomeGosto(int perfil, char *dst, size_t cap) {
   farolgosto_nome((uint16_t)perfil, dst, cap);
 }
@@ -305,6 +344,7 @@ static void nomeGosto(int perfil, char *dst, size_t cap) {
 // na troca de perfil; e a leitura chega em buffer, o parse e que entra na
 // trava. tmp por chamada (seq): escritores concorrentes nao se atropelam.
 static char *textoModelo(size_t *np) {        // com a trava tomada; malloc
+  if (S.estadoFalhou) return NULL;
   char *b = malloc(FAROL_GOSTO_TXT_MAX + 1);
   size_t n;
   if (!b) return NULL;
@@ -323,42 +363,67 @@ static unsigned char *textoFichas(size_t *np) {  // com a trava tomada; malloc
   return b;
 }
 // Arquivo inteiro para memoria — chamado FORA da trava.
-static unsigned char *lerArq(const char *cam, size_t *np) {
-  FILE *f = fopen(cam, "rb");
+static unsigned char *lerArqEx(const char *cam, size_t *np, int *erroOut) {
+  const long teto = 24 * 1024 * 1024;
+  struct stat st;
+  FILE *f;
   unsigned char *b;
   long n;
-  if (!f) return NULL;
-  if (fseek(f, 0, SEEK_END) || (n = ftell(f)) < 0 || fseek(f, 0, SEEK_SET))
-    { fclose(f); return NULL; }
-  b = malloc((size_t)n ? (size_t)n : 1);
-  if (b && fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); b = NULL; }
-  fclose(f);
-  if (b) *np = (size_t)n;
+  if (erroOut) *erroOut = 1;
+  if (stat(cam, &st) != 0) {
+    if (erroOut && errno == ENOENT) *erroOut = 0;
+    return NULL;
+  }
+  if (!S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > teto) return NULL;
+  f = fopen(cam, "rb");
+  if (!f) {
+    if (erroOut && errno == ENOENT) *erroOut = 0;
+    return NULL;
+  }
+  if (fseek(f, 0, SEEK_END) || (n = ftell(f)) <= 0 || n > teto ||
+      fseek(f, 0, SEEK_SET)) {
+    fclose(f);
+    return NULL;
+  }
+  b = malloc((size_t)n);
+  int ok = b && fread(b, 1, (size_t)n, f) == (size_t)n && !ferror(f);
+  if (fclose(f)) ok = 0;
+  if (!ok) { free(b); return NULL; }
+  *np = (size_t)n;
+  if (erroOut) *erroOut = 0;
   return b;
+}
+static unsigned char *lerArq(const char *cam, size_t *np) {
+  return lerArqEx(cam, np, NULL);
 }
 // buf -> disco atomico (.tmp + rename), sem a trava na E/S. O rename final
 // entra na trava so para a fronteira de encerramento: depois do sair ou se
 // o esquecer/zera andou (geracao `ger` mudou), so o escritor `final`
 // instala — um flush atrasado nao pisa na saida nem ressuscita arquivo
 // apagado. 1 = ok.
-static int gravaBuf(const char *cam, const void *buf, size_t n, int final,
-                    int ger) {
-  static _Atomic int seq;
-  char tmp[1200];
-  FILE *f;
-  int ok;
-  snprintf(tmp, sizeof tmp, "%s.tmp.%d", cam,
-           atomic_fetch_add(&seq, 1) & 0xffff);
-  f = fopen(tmp, "w");
+static _Atomic unsigned seqDisco;
+
+static int gravaTemporario(const char *tmp, const void *buf, size_t n) {
+  FILE *f = fopen(tmp, "wbx");
   if (!f) return 0;
-  ok = fwrite(buf, 1, n, f) == n;
+  int ok = fwrite(buf, 1, n, f) == n;
   if (fclose(f)) ok = 0;
-  if (!ok) { remove(tmp); return 0; }
+  if (!ok) remove(tmp);
+  return ok;
+}
+
+static int gravaBuf(const char *cam, const void *buf, size_t n, int final,
+                    int ger, const uint64_t *gravGer) {
+  char tmp[1200];
+  snprintf(tmp, sizeof tmp, "%s.tmp.%ld.%u", cam, (long)getpid(),
+           atomic_fetch_add(&seqDisco, 1));
+  if (!gravaTemporario(tmp, buf, n)) return 0;
   TRAVA();
-  if (final || (!fioMorre && S.esqGer == ger)) rename(tmp, cam);
-  else remove(tmp);
+  int ok = final || (!fioMorre && S.esqGer == ger && (!gravGer || S.gravGer == *gravGer));
+  if (ok) ok = rename(tmp, cam) == 0;
   DTRAVA();
-  return 1;
+  if (!ok) remove(tmp);
+  return ok;
 }
 
 // Ida e volta do modelo pela copia em memoria + o caminho de escrita real —
@@ -394,6 +459,10 @@ __attribute__((unused)) static void leModelo(void) {   // com a trava tomada
 
 
 // ------------------------------------------------------------- conjuntos ----
+static void marcaSujo(void) { S.sujo = 1; S.mutGer++; }
+static void marcaFichaSuja(void) { S.fichaSujo = 1; S.mutGer++; }
+static void marcaUsoSujo(void) { S.usoSujo = 1; S.mutGer++; }
+
 static int64_t aliasPara(int64_t c) {
   int i;
   for (i = 0; i < S.nAli; i++) if (S.ali[i].de == c) return S.ali[i].para;
@@ -421,7 +490,7 @@ static void aliasPoe(int64_t de, int64_t para) {
       else S.obra[i] = para;
       break;
     }
-  S.sujo = 1;
+  marcaSujo();
 }
 static int obraVista(int64_t chave) {
   int i;
@@ -433,7 +502,7 @@ static void obraMarca(int64_t chave) {
   if (obraVista(chave)) return;
   if (S.nObra < FSIN_OBRA_N) i = S.nObra++;
   else { i = S.obraProx; S.obraProx = (S.obraProx + 1) % FSIN_OBRA_N; }
-  S.obra[i] = chave; S.sujo = 1;
+  S.obra[i] = chave; marcaSujo();
 }
 static int achaEh(uint64_t eh) {  // vaga de cred pela entrega exata; -1 sem
   int i;
@@ -492,17 +561,68 @@ static int deltaLivre(uint64_t idh, int delta) {
     }
   return delta;
 }
-static void credPoe(const Cred *c) {
-  int i;
-  if (S.nCred < FSIN_CRED_N) i = S.nCred++;
-  else {  // cheio: sai a mais velha por `quando`
-    int j; i = 0;
-    for (j = 1; j < S.nCred; j++) if (S.cred[j].quando < S.cred[i].quando) i = j;
-  }
-  S.cred[i] = *c;
+static int credLocal(const Cred *c) {
+  return c->kind != K_NOTA && c->orig == 0;
+}
+
+static void credLimpa(void) {
+  free(S.cred);
+  S.cred = NULL;
+  S.nCred = S.capCred = S.nCredLoc = 0;
+  S.mutGer++;
+}
+
+static int credReservaMais(int extra) {
+  if (extra > FSIN_CRED_MAX - S.nCred) return 0;
+  int precisa = S.nCred + extra;
+  if (precisa <= S.capCred) return 1;
+  int cap = S.capCred ? S.capCred : FSIN_CRED_N;
+  while (cap < precisa) cap *= 2;
+  if (cap > FSIN_CRED_MAX) cap = FSIN_CRED_MAX;
+  Cred *c = realloc(S.cred, (size_t)cap * sizeof *c);
+  if (!c) return 0;
+  S.cred = c;
+  S.capCred = cap;
+  return 1;
+}
+
+static int credReserva(void) {
+  return credReservaMais(1);
+}
+
+static int credReservaImportado(void) {
+  return S.nCred - S.nCredLoc < FSIN_CRED_IMPORT_MAX && credReserva();
+}
+
+static int credLocalMaisAntigo(void) {
+  int velho = -1;
+  for (int i = 0; i < S.nCred; i++)
+    if (credLocal(&S.cred[i]) && (velho < 0 || S.cred[i].quando < S.cred[velho].quando))
+      velho = i;
+  return velho;
+}
+
+static int credPoe(const Cred *c) {
+  if (credLocal(c)) {
+    if (S.nCredLoc >= FSIN_CRED_N) {
+      int velho = credLocalMaisAntigo();
+      if (velho < 0) return 0;
+      S.cred[velho] = *c;
+      S.mutGer++;
+      return 1;
+    }
+    if (!credReserva()) return 0;
+    S.nCredLoc++;
+  } else if (!credReservaImportado()) return 0;
+  S.cred[S.nCred++] = *c;
+  S.mutGer++;
+  return 1;
 }
 static void credTira(int i) {
-  if (i >= 0 && i < S.nCred) S.cred[i] = S.cred[--S.nCred];
+  if (i < 0 || i >= S.nCred) return;
+  S.nCredLoc -= credLocal(&S.cred[i]);
+  S.cred[i] = S.cred[--S.nCred];
+  S.mutGer++;
 }
 // A vez (K_VEZ/K_GESTO) desta hb ja creditou? Sem janela — para conferir
 // "episodio visto" dentro da trava, sem perguntar ao diario.
@@ -513,7 +633,10 @@ static int vezCredida(uint64_t hb) {
   return 0;
 }
 static void pendTira(int i) {
-  if (i >= 0 && i < S.nPend) S.pend[i] = S.pend[--S.nPend];
+  if (i >= 0 && i < S.nPend) {
+    S.pend[i] = S.pend[--S.nPend];
+    S.mutGer++;
+  }
 }
 
 // ------------------------------------------------------------------ ficha --
@@ -528,29 +651,36 @@ static int64_t chaveObra(const char *id, int serie, long tmdb) {
   if (!id || !id[0]) return 0;
   return -((ff << 32) | (int64_t)(0x40000000u | (mapa_hash_titulo(id) & 0x3fffffffu)));
 }
+// Uma leitura bem-sucedida tambem pode promover a ficha na LRU.
+static int obtemFicha(int64_t chave, FarolFicha *f) {
+  int mudou = !S.fc.sujo || (S.fc.n > 0 && farolficha_chave(&S.fc.f[0]) != chave);
+  int ok = farolficha_obter(&S.fc, chave, f);
+  if (ok && mudou) S.mutGer++;
+  return ok;
+}
+
 // Tenta a ficha pela chave (ja traduzida por alias), depois pelo catalogo.
 // Devolve a CHAVE REAL (a positiva do TMDB ou a reserva da ficha montada), ou
-// 0 quando nao ha ficha ainda. Com a trava tomada — cache e arquivo so andam
-// aqui dentro (ressalva: nada de leitura e escrita concorrentes).
+// 0 quando nao ha ficha ainda. Com a trava tomada.
 static int64_t pegaFicha(int64_t chave, const char *id, int serie,
                          FarolFicha *f) {
   int idx;
   const CatItem *ci;
   int64_t real;
   (void)serie;   // a ficha do CatItem ja sabe o tipo dela
-  if (farolficha_obter(&S.fc, chave, f))
+  if (obtemFicha(chave, f))
     return farolficha_chave(f);
   if (id && id[0] && (idx = cat_indice_por_imdb(id)) >= 0 &&
       (ci = cat_item(idx)) != NULL && farolficha_ler_item(ci, f)) {
     real = farolficha_chave(f);
     // Cache ja tem ficha nesta chave (a detalhada do TMDB): NAO sobrescreve
     // com a reconstrucao pobre do catalogo (correcao FAROL38B).
-    if (farolficha_obter(&S.fc, real, f)) {
+    if (obtemFicha(real, f)) {
       if (real != chave) aliasPoe(chave, real);
       return real;
     }
     farolficha_guardar(&S.fc, f);
-    S.fichaSujo = 1;
+    marcaFichaSuja();
     if (real != chave) aliasPoe(chave, real);
     return real;
   }
@@ -558,8 +688,8 @@ static int64_t pegaFicha(int64_t chave, const char *id, int serie,
 }
 
 static void pedeFicha(int64_t chave, const char *id, int serie, long tmdb);
-static void fichaOk(int64_t chavePed, const FarolFicha *f, int ger);
-static void fichaFalhou(int64_t chavePed, int ger);
+static void fichaOk(int64_t chavePed, const FarolFicha *f, int ger, int perfil);
+static void fichaFalhou(int64_t chavePed, int ger, int perfil);
 
 // Credito esperando ficha; com `devolve` e a devolucao tardia (estorno que
 // faltou ficha) — dominio separado: uma intencao e uma divida do mesmo eh
@@ -570,7 +700,7 @@ static void pendPoe(const Cred *c, const char *id, int serie, long tmdb,
   for (i = 0; i < S.nPend; i++)      // a mesma entrega nao entra duas vezes
     if (S.pend[i].c.eh == c->eh && S.pend[i].c.kind == c->kind &&
         S.pend[i].devolve == !!devolve) {
-      S.pend[i].c.delta = c->delta; S.sujo = 1; return;
+      S.pend[i].c.delta = c->delta; marcaSujo(); return;
     }
   if (S.nPend >= FSIN_PEND_N) {  // teto 32: sai a mais velha (secao 2.1)
     int j; i = 0;
@@ -584,7 +714,7 @@ static void pendPoe(const Cred *c, const char *id, int serie, long tmdb,
   snprintf(S.pend[i].id, sizeof S.pend[i].id, "%s", id ? id : "");
   S.pend[i].tmdb = tmdb; S.pend[i].serie = (uint8_t)!!serie;
   S.pend[i].devolve = (uint8_t)!!devolve;
-  S.sujo = 1;
+  marcaSujo();
   pedeFicha(c->chave, id, serie, tmdb);
 }
 
@@ -612,6 +742,7 @@ static void aplicar(const FarolFicha *f, int64_t real, int delta,
   nova = !obraVista(real);
   if (nova) obraMarca(real);
   farolgosto_aplicar(&S.g, &g, delta, (uint16_t)dia, faixa, nova);
+  S.mutGer++;
 }
 
 // Devolve EXATAMENTE o que esta vez somou (correcao FAROL38B): por celula,
@@ -633,7 +764,7 @@ static void estornaCred(const FarolFicha *f, const Cred *c) {
     int64_t ro;
     if (o->quando <= c->quando) continue;
     ro = aliasPara(o->chave);
-    if (!ro || !farolficha_obter(&S.fc, ro, &fo)) continue;
+    if (!ro || !obtemFicha(ro, &fo)) continue;
     montaGf(&fo, &go);
     m = farolgosto_celulas(&go, dm, ii, FG_CEL_N);
     for (a = 0; a < m; a++)
@@ -642,6 +773,7 @@ static void estornaCred(const FarolFicha *f, const Cred *c) {
   }
   farolgosto_estornar(&S.g, &g, c->delta, depois,
                       (uint16_t)diaDe(c->quando), c->faixa);
+  S.mutGer++;
 }
 
 // Solta as pendencias cuja chave (traduzida) e a ficha que acabou de entrar.
@@ -655,19 +787,24 @@ static void drenaPends(int64_t real) {
     // a DIVIDA de estorno espera a coleta voltar, porque ela e correcao,
     // nao coleta (correcao FAROL38B).
     if (!S.rec) {
-      if (!S.pend[i].devolve) { pendTira(i); S.sujo = 1; }
+      if (!S.pend[i].devolve) { pendTira(i); marcaSujo(); }
       continue;
     }
-    if (!farolficha_obter(&S.fc, real, &f)) continue;
-    p = S.pend[i]; pendTira(i);
+    if (!obtemFicha(real, &f)) continue;
+    p = S.pend[i];
+    p.c.chave = real;
+    if (!p.devolve && !credPoe(&p.c)) continue;
+    pendTira(i);
     if (p.devolve) {   // devolucao tardia: estorno, nunca credito novo
       estornaCred(&f, &p.c);
-      S.sujo = 1;
+      marcaSujo();
       continue;          // a devolucao nao vira Cred: a vez ja saiu do anel
     }
-    aplicar(&f, real, p.c.delta, diaDe(p.c.quando), p.c.faixa);
-    p.c.chave = real;
-    credPoe(&p.c);
+    {
+      int apl = (p.c.kind == K_NOTA) ? p.c.aplicado : p.c.delta;
+      if (p.c.kind != K_NOTA || apl != 0)
+        aplicar(&f, real, apl, diaDe(p.c.quando), p.c.faixa);
+    }
   }
 }
 // Depois de um credito direto, a pendencia da MESMA entrega nao pode ficar:
@@ -676,25 +813,30 @@ static void pendCancelaEntrega(uint64_t eh, int kind) {
   int i;
   for (i = S.nPend - 1; i >= 0; i--)
     if (S.pend[i].c.eh == eh && S.pend[i].c.kind == kind)
-      { pendTira(i); S.sujo = 1; }
+      { pendTira(i); marcaSujo(); }
 }
 
 // O credito de uma vez: resolve a ficha (cache -> catalogo) ou pendencia +
 // pedido para a fila lenta. Com a trava tomada.
-static void credita(const char *id, int serie, long tmdb, const Cred *c) {
+static int credita(const char *id, int serie, long tmdb, const Cred *c) {
   int64_t real;
   FarolFicha f;
   Cred cc = *c;
-  if (!cc.chave) return;                 // id vazio: sem ficha nem fila
+  int apl;
+  if (!cc.chave) return 1;               // id vazio: sem ficha nem fila
+  if (cc.kind != K_NOTA) cc.aplicado = cc.delta;
   real = pegaFicha(aliasPara(cc.chave), id, serie, &f);
-  if (!real) { pendPoe(&cc, id, serie, tmdb, 0); return; }
+  if (!real) { pendPoe(&cc, id, serie, tmdb, 0); return 1; }
   if (real != cc.chave) aliasPoe(cc.chave, real);
-  aplicar(&f, real, cc.delta, diaDe(cc.quando), cc.faixa);
   cc.chave = real;
-  credPoe(&cc);
+  if (!credPoe(&cc)) return 0;
+  apl = (cc.kind == K_NOTA) ? cc.aplicado : cc.delta;
+  if (cc.kind != K_NOTA || apl != 0)
+    aplicar(&f, real, apl, diaDe(cc.quando), cc.faixa);
   pendCancelaEntrega(cc.eh, cc.kind);
   drenaPends(real);
-  S.sujo = 1;
+  marcaSujo();
+  return 1;
 }
 
 // Devolve a contribuicao gravada de um Cred — o caminho unico de "desfazer":
@@ -707,7 +849,7 @@ static void desfaz(Cred *c, const char *id, int serie, long tmdb) {
   int64_t real;
   FarolFicha f;
   real = pegaFicha(aliasPara(c->chave), id, serie, &f);
-  if (real) { estornaCred(&f, c); S.sujo = 1; }
+  if (real) { estornaCred(&f, c); marcaSujo(); }
   else pendPoe(c, id, serie, tmdb, 1);
 }
 
@@ -715,14 +857,15 @@ static void desfaz(Cred *c, const char *id, int serie, long tmdb) {
 // Serializa o estado inteiro para um buffer — mesmo texto do antigo
 // gravaEstado, so muda o destino (correcao FAROL38D: o flush sai da trava).
 static char *textoEstado(size_t *np) {   // com a trava tomada; malloc
-  size_t cap = 64 + (size_t)S.nPend * 240 + (size_t)S.nCred * 160 +
+  if (S.estadoFalhou) return NULL;
+  size_t cap = 128 + (size_t)S.nPend * 320 + (size_t)S.nCred * 240 +
                (size_t)S.nObra * 24 + (size_t)S.nAli * 48 +
                (size_t)S.nOri * 24;
   char *b = malloc(cap), *w = b, *fim;
-  int i;
+  int i, nMeta = 0;
   if (!b) return NULL;
   fim = b + cap;
-  w += snprintf(w, (size_t)(fim - w), "FS 2 %d %d %lld %d\n",
+  w += snprintf(w, (size_t)(fim - w), "FS 3 %d %d %lld %d\n",
                 S.perfil, S.rec, S.cur, S.curSeq);
   for (i = 0; i < S.nPend; i++) {
     const Pend *p = &S.pend[i];
@@ -741,6 +884,24 @@ static char *textoEstado(size_t *np) {   // com a trava tomada; malloc
                   (unsigned long long)c->eh, c->quando, (long long)c->chave,
                   (int)c->delta, (int)c->faixa, (unsigned)c->kind);
   }
+  for (i = 0; i < S.nPend; i++) {
+    const Cred *c = &S.pend[i].c;
+    if (c->kind == K_NOTA || c->orig || c->nota || c->semData || c->aplicado != c->delta) {
+      nMeta++;
+      w += snprintf(w, (size_t)(fim - w), "m 1 %llu %d %u %d%s\n",
+                    (unsigned long long)c->eh, (int)c->aplicado,
+                    (unsigned)c->orig, (int)c->nota, c->semData ? " 1" : "");
+    }
+  }
+  for (i = 0; i < S.nCred; i++) {
+    const Cred *c = &S.cred[i];
+    if (c->kind == K_NOTA || c->orig || c->nota || c->semData || c->aplicado != c->delta) {
+      nMeta++;
+      w += snprintf(w, (size_t)(fim - w), "m 0 %llu %d %u %d%s\n",
+                    (unsigned long long)c->eh, (int)c->aplicado,
+                    (unsigned)c->orig, (int)c->nota, c->semData ? " 1" : "");
+    }
+  }
   for (i = 0; i < S.nObra; i++)
     w += snprintf(w, (size_t)(fim - w), "o %lld\n", (long long)S.obra[i]);
   for (i = 0; i < S.nAli; i++)
@@ -756,37 +917,75 @@ static char *textoEstado(size_t *np) {   // com a trava tomada; malloc
   // novo do diario de fora para sempre).
   if (S.curRest > 0)
     w += snprintf(w, (size_t)(fim - w), "r %lld\n", S.curRest);
+  w += snprintf(w, (size_t)(fim - w), "z %d %d %d %d %d %d\n",
+                S.nPend, S.nCred, nMeta, S.nObra, S.nAli, S.nOri);
   *np = (size_t)(w - b);
   return b;
 }
+static void aplicaMeta(Cred *c, int apl, unsigned orig, int nota, int semData) {
+  c->aplicado = apl;
+  c->orig = (uint8_t)orig;
+  c->nota = (int8_t)nota;
+  c->semData = (uint8_t)semData;
+}
+
+typedef struct {
+  unsigned long long eh;
+  unsigned orig;
+  int pend, aplicado, nota, semData;
+} EstadoMeta;
+
+static int lerMeta(const char *s, EstadoMeta *m) {
+  int pos = -1;
+  if (sscanf(s + 1, "%d %llu %d %u %d%n",
+             &m->pend, &m->eh, &m->aplicado, &m->orig, &m->nota, &pos) != 5 ||
+      pos < 0 || (m->pend != 0 && m->pend != 1)) return 0;
+  const char *sd = s + 1 + pos;
+  m->semData = 0;
+  if (!*sd) return 1;
+  if (sd[0] != ' ' || (sd[1] != '0' && sd[1] != '1') || sd[2]) return 0;
+  m->semData = sd[1] - '0';
+  return 1;
+}
+
 // Aplica o estado lido em buffer — o texto de gravaEstado, exigindo o
 // terminador de cada linha: registro cortado no fim (sem '\n') rejeita o
 // arquivo INTEIRO, igual a qualquer outro malformado (correcao FAROL38D —
 // ressalva da r3: um id mordido pelo %31s ainda entrava).
-static void aplicaEstado(char *b, size_t n) {   // com a trava tomada
+static int aplicaEstado(char *b, size_t n) {    // com a trava tomada
   char *s = b, *fim = b + n, *nl;
-  int i, mal = 0;
+  int i, mal = 0, versao = 1, fechado = 0;
+  int nPendLidos = 0, nCredLidos = 0, nMeta = 0;
+  int nObraLidos = 0, nAliLidos = 0, nOriLidos = 0;
+  Ali aliLidos[FSIN_ALIAS_N];
   // A primeira linha TEM de ser o cabecalho "FS <ver> <perfil> <rec> <cur>
   // [<curSeq>]": versao desconhecida, perfil de outro ou arquivo
   // truncado/corrompido — recusa o arquivo INTEIRO (correcao FAROL38B). FS 1
   // nao guardava a posicao dentro do grupo de mesmo `quando`: o cursor
   // exclusivo dele vale como "o grupo de S.cur ja entrou inteiro".
   nl = memchr(s, '\n', (size_t)(fim - s));
-  if (!nl) return;
+  if (!nl || memchr(s, 0, (size_t)(nl - s))) return 0;
   *nl = 0;
   {
     int p = 0, r = 0, sq = 0; long long c = 0; char resto[8] = "";
-    if (sscanf(s, "FS 2 %d %d %lld %d %7s", &p, &r, &c, &sq, resto) == 4 &&
+    if (sscanf(s, "FS 3 %d %d %lld %d %7s", &p, &r, &c, &sq, resto) == 4 &&
         p == S.perfil && sq >= 0) {
+      versao = 3;
+      S.rec = !!r; S.cur = c; S.curSeq = sq;
+    } else if (sscanf(s, "FS 2 %d %d %lld %d %7s", &p, &r, &c, &sq, resto) == 4 &&
+               p == S.perfil && sq >= 0) {
+      versao = 2;
       S.rec = !!r; S.cur = c; S.curSeq = sq;
     } else if (sscanf(s, "FS 1 %d %d %lld %7s", &p, &r, &c, resto) == 3 &&
                p == S.perfil) {
       S.rec = !!r; S.cur = c; S.curSeq = FSIN_SEQ_TODA;
-    } else return;
+    } else return 0;
+    S.mutGer++;
   }
-  for (s = nl + 1; s < fim; s = nl + 1) {
+  char *registros = nl + 1;
+  for (s = registros; s < fim; s = nl + 1) {
     nl = memchr(s, '\n', (size_t)(fim - s));
-    if (!nl) { mal = 1; break; }            // ultimo registro sem LF: cortado
+    if (!nl || memchr(s, 0, (size_t)(nl - s))) { mal = 1; break; }
     *nl = 0;
     if (s[0] == 'p' && S.nPend < FSIN_PEND_N) {
       Pend *p = &S.pend[S.nPend];
@@ -802,39 +1001,53 @@ static void aplicaEstado(char *b, size_t n) {   // com a trava tomada
                  p->id, &pos) == 13 && k >= 0 && k <= K_NOTA &&
           pos > 0 && !s[1 + pos]) {
         p->c.chave = ch; p->c.idh = ih; p->c.hb = hb; p->c.eh = eh;
-        p->c.quando = q; p->c.delta = d; p->c.faixa = (int16_t)fx;
+        p->c.quando = q; p->c.delta = d; p->c.aplicado = d;
+        p->c.faixa = (int16_t)fx;
         p->c.kind = (uint8_t)k; p->tent = (uint8_t)te; p->serie = (uint8_t)sr;
         p->devolve = (uint8_t)!!dv;
         S.nPend++;
+        nPendLidos++;
       } else { mal = 1; break; }
-    } else if (s[0] == 'c' && S.nCred < FSIN_CRED_N) {
-      Cred *c = &S.cred[S.nCred];
+    } else if (s[0] == 'c') {
       int d, fx, k, pos = -1; long long ch, q;
       unsigned long long ih, hb, eh;
       if (sscanf(s + 1, "%llu %llu %llu %lld %lld %d %d %d%n",
                  &ih, &hb, &eh, &q, &ch, &d, &fx, &k, &pos) == 8 &&
-          pos > 0 && !s[1 + pos]) {
+          k >= 0 && k <= K_NOTA && pos > 0 && !s[1 + pos] && credReserva()) {
+        Cred *c = &S.cred[S.nCred];
+        memset(c, 0, sizeof *c);
         c->idh = ih; c->hb = hb; c->eh = eh; c->quando = q; c->chave = ch;
-        c->delta = d; c->faixa = (int16_t)fx; c->kind = (uint8_t)k;
+        c->delta = d; c->aplicado = d; c->faixa = (int16_t)fx;
+        c->kind = (uint8_t)k;
         S.nCred++;
+        nCredLidos++;
       } else { mal = 1; break; }
+    } else if (s[0] == 'm') {
+      EstadoMeta m;
+      if (!lerMeta(s, &m)) { mal = 1; break; }
+      nMeta++;
     } else if (s[0] == 'o' && S.nObra < FSIN_OBRA_N) {
       long long ch; int pos = -1;
-      if (sscanf(s + 1, "%lld%n", &ch, &pos) == 1 && pos > 0 && !s[1 + pos])
+      if (sscanf(s + 1, "%lld%n", &ch, &pos) == 1 && pos > 0 && !s[1 + pos]) {
         S.obra[S.nObra++] = ch;
-      else { mal = 1; break; }
+        nObraLidos++;
+      } else { mal = 1; break; }
     } else if (s[0] == 'a') {
       long long de, para; int pos = -1;
-      if (sscanf(s + 1, "%lld %lld%n", &de, &para, &pos) == 2 &&
-          pos > 0 && !s[1 + pos])
-        aliasPoe(de, para);
-      else { mal = 1; break; }
+      if (sscanf(s + 1, "%lld %lld%n", &de, &para, &pos) != 2 ||
+          pos <= 0 || s[1 + pos] || nAliLidos >= FSIN_ALIAS_N ||
+          !de || !para || de == para) { mal = 1; break; }
+      for (i = 0; i < nAliLidos; i++)
+        if (aliLidos[i].de == de) { mal = 1; break; }
+      if (mal) break;
+      aliLidos[nAliLidos++] = (Ali){de, para};
     } else if (s[0] == 'i' && S.nOri < FSIN_ORI_N) {
       unsigned h, o, d; int pos = -1;
       if (sscanf(s + 1, "%u %u %u%n", &h, &o, &d, &pos) == 3 &&
           pos > 0 && !s[1 + pos]) {
         S.ori[S.nOri].h = h; S.ori[S.nOri].o = (uint8_t)o;
         S.ori[S.nOri].dia = (uint8_t)d; S.nOri++;
+        nOriLidos++;
       } else { mal = 1; break; }
     } else if (s[0] == 'r') {
       long long m; int pos = -1;
@@ -842,34 +1055,103 @@ static void aplicaEstado(char *b, size_t n) {   // com a trava tomada
           m > S.curRest)
         S.curRest = m;
       else { mal = 1; break; }
+    } else if (versao >= 2 && s[0] == 'z') {
+      char esperado[64];
+      snprintf(esperado, sizeof esperado, "z %d %d %d %d %d %d",
+               nPendLidos, nCredLidos, nMeta, nObraLidos, nAliLidos, nOriLidos);
+      fechado = nl + 1 == fim && !strcmp(s, esperado);
+      if (!fechado) { mal = 1; break; }
+    } else if (versao >= 2) {
+      mal = 1;
+      break;
     }
-    // Linha de tipo desconhecido, ou alem do teto da fila, nao e corte:
-    // ignora, como a leitura anterior fazia.
   }
-  if (mal) {   // estado parcial nao sobe: recomeça do zero como o cabecalho
-    S.nPend = S.nCred = S.nObra = S.obraProx = S.nAli = 0;
+  // FS 2 legado acaba no ultimo registro. FS 3 sempre fecha com as contagens.
+  if (versao == 3 && !fechado) mal = 1;
+
+  // Todos os creditos ja existem, inclusive os precedidos pelo seu 'm'.
+  if (!mal && nMeta) {
+    int *head = NULL, *next = NULL;
+    size_t mask = 0;
+    if (S.nCred > 32) {
+      size_t nb = 1;
+      while (nb < 2 * (size_t)S.nCred) nb *= 2;
+      head = malloc((nb + (size_t)S.nCred) * sizeof *head);
+      if (head) {
+        next = head + nb;
+        mask = nb - 1;
+        for (size_t j = 0; j < nb; j++) head[j] = -1;
+        for (i = 0; i < S.nCred; i++) {
+          size_t k = mix64(S.cred[i].eh) & mask;
+          next[i] = head[k];
+          head[k] = i;
+        }
+      }
+    }
+    for (s = registros; s < fim; s += strlen(s) + 1) {
+      EstadoMeta m;
+      if (s[0] != 'm' || !lerMeta(s, &m)) continue;
+      if (m.pend) {
+        for (i = 0; i < S.nPend; i++)
+          if (S.pend[i].c.eh == m.eh)
+            aplicaMeta(&S.pend[i].c, m.aplicado, m.orig, m.nota, m.semData);
+      } else if (head) {
+        for (i = head[mix64(m.eh) & mask]; i >= 0; i = next[i])
+          if (S.cred[i].eh == m.eh)
+            aplicaMeta(&S.cred[i], m.aplicado, m.orig, m.nota, m.semData);
+      } else {
+        for (i = 0; i < S.nCred; i++)
+          if (S.cred[i].eh == m.eh)
+            aplicaMeta(&S.cred[i], m.aplicado, m.orig, m.nota, m.semData);
+      }
+    }
+    free(head);
+  }
+  // A origem dos creditos so fica conhecida depois dos registros 'm'.
+  for (i = 0; !mal && i < S.nCred; i++) S.nCredLoc += credLocal(&S.cred[i]);
+  if (mal || S.nCredLoc > FSIN_CRED_N || S.nCred - S.nCredLoc > FSIN_CRED_IMPORT_MAX) {
+    // Estado parcial nao sobe: recomeca do zero como o cabecalho.
+    credLimpa();
+    S.nPend = S.nObra = S.obraProx = S.nAli = 0;
     S.nOri = S.oriProx = 0;
     S.rec = 1; S.cur = 0; S.curSeq = 0; S.curRest = 0;
-    return;
+    return 0;
   }
+  // O rodape conta linhas; normalizar aliases pode reduzir o anel de obras.
+  for (i = 0; i < nAliLidos; i++) aliasPoe(aliLidos[i].de, aliLidos[i].para);
   // Pendencia que veio do disco volta a fila de busca: o reinicio nao pode
   // deixar ficha pedida para tras (correcao FAROL38B).
   for (i = 0; i < S.nPend; i++)
     if (S.pend[i].tent < 2)
       pedeFicha(S.pend[i].c.chave, S.pend[i].id, S.pend[i].serie,
                 S.pend[i].tmdb);
+  return 1;
+}
+
+static int normalizarObraId(const char *src, char *dst, size_t cap) {
+  size_t n = 0, tok = 0;
+  int separadores = 0;
+  if (!src || !dst || cap < 2) return 0;
+  while (*src && (unsigned char)*src <= ' ') src++;
+  while (tok < cap && (unsigned char)src[tok] > ' ') tok++;
+  if (!tok || tok >= cap) return 0;
+  int imdb = !strncasecmp(src, "tt", 2);
+  // IMDb tem o episodio no primeiro ':'; os demais IDs guardam prefixo:id.
+  while (n < tok && src[n] != '/') {
+    if (src[n] == ':' && ++separadores == (imdb ? 1 : 2)) break;
+    n++;
+  }
+  if (!n || src[0] == ':' || src[n - 1] == ':') return 0;
+  memcpy(dst, src, n);
+  dst[n] = 0;
+  if (imdb) memcpy(dst, "tt", 2);
+  else if (!strncasecmp(dst, "tmdb:", 5)) memcpy(dst, "tmdb:", 5);
+  return 1;
 }
 
 static uint32_t baseImdbHash(const char *id) {
   char base[64];
-  size_t n = 0;
-  if (!id || !id[0]) return 0;
-  while (id[n] && id[n] != ':' && n + 1 < sizeof base) {
-    base[n] = id[n];
-    n++;
-  }
-  base[n] = 0;
-  return mapa_hash_titulo(base);
+  return normalizarObraId(id, base, sizeof base) ? mapa_hash_titulo(base) : 0;
 }
 
 static char *textoMedida(size_t *np) {   // com a trava tomada; malloc
@@ -946,11 +1228,12 @@ static void armaVarredura(void) {   // com a trava tomada
     // diario frio, nao medido — nao ha fronteira segura: espera.
     if (!S.curRest) return;
     S.varDe = S.curRest; S.varCur = 0; S.varSeq = 0; S.nVarId = 0;
-    S.varrer = 1; S.varGer++;
+    S.varrer = 1; S.varGer++; S.mutGer++;
     return;
   }
   S.cur = 0; S.curSeq = 0; S.varDe = 0; S.varCur = 0; S.varSeq = 0;
   S.varrer = 1; S.varGer++; S.nVarId = 0;
+  S.mutGer++;
 }
 
 // Varredura vazia que so dispara a carga do diario neste fio (de impossivel
@@ -991,11 +1274,12 @@ static void fioTrocaPerfil(void) {
   char *gm = NULL, *ge = NULL, *gu = NULL, *bG = NULL, *bE = NULL, *bU = NULL;
   unsigned char *gf = NULL, *bF = NULL;
   size_t nGm = 0, nGe = 0, nGu = 0, nGf = 0, nBG = 0, nBE = 0, nBU = 0, nBF = 0;
-  int pAnt, pNovo, ger, eGer, leF, soLer;
+  int pAnt, pNovo, ger, eGer, leF, soLer, errG = 0, errE = 0;
+  uint64_t gGer;
 
   TRAVA();
   pAnt = S.perfil; pNovo = S.pendTroca;
-  ger = S.varGer; eGer = S.esqGer; leF = !S.fcLido;
+  ger = S.varGer; eGer = S.esqGer; gGer = S.gravGer; leF = !S.fcLido;
   // Recarrega do backup (issue 43): troca para o MESMO perfil so para ler o
   // que a restauracao gravou — o modelo em RAM nao volta ao disco primeiro,
   // senao a versao velha em memoria pisava no arquivo recem-restaurado.
@@ -1011,21 +1295,23 @@ static void fioTrocaPerfil(void) {
 
   if (pAnt > 0) {
     if (gm) { nomeGosto(pAnt, nome, sizeof nome);
-      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, gm, nGm, 0, eGer); }
+      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, gm, nGm, 0, eGer, &gGer); }
     if (ge) { nomeEstado(pAnt, nome, sizeof nome);
-      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, ge, nGe, 0, eGer); }
+      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, ge, nGe, 0, eGer, &gGer); }
     if (gu) { nomeMedida(pAnt, nome, sizeof nome);
-      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, gu, nGu, 0, eGer); }
+      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, gu, nGu, 0, eGer, NULL); }
   }
   if (gf && caminho("farol-fichas.bin", cam, sizeof cam))
-    gravaBuf(cam, gf, nGf, 0, eGer);
+    gravaBuf(cam, gf, nGf, 0, eGer, &gGer);
   free(gm); free(ge); free(gu); free(gf);
 
   if (!fioMorre && pNovo > 0) {
     nomeGosto(pNovo, nome, sizeof nome);
-    if (caminho(nome, cam, sizeof cam)) bG = (char *)lerArq(cam, &nBG);
+    if (caminho(nome, cam, sizeof cam)) bG = (char *)lerArqEx(cam, &nBG, &errG);
+    else errG = 1;
     nomeEstado(pNovo, nome, sizeof nome);
-    if (caminho(nome, cam, sizeof cam)) bE = (char *)lerArq(cam, &nBE);
+    if (caminho(nome, cam, sizeof cam)) bE = (char *)lerArqEx(cam, &nBE, &errE);
+    else errE = 1;
     if (!soLer) {
       nomeMedida(pNovo, nome, sizeof nome);
       if (caminho(nome, cam, sizeof cam)) bU = (char *)lerArq(cam, &nBU);
@@ -1041,8 +1327,9 @@ static void fioTrocaPerfil(void) {
   if (!fioMorre && S.trocando && S.pendTroca == pNovo &&
       S.perfil == pAnt && S.varGer == ger && S.esqGer == eGer) {
     memset(&S.g, 0, sizeof S.g);
-    S.nCred = S.nPend = S.nObra = S.obraProx = 0;
-    S.nTempChk = S.nOri = S.oriProx = 0;
+    credLimpa();
+    S.nPend = S.nObra = S.obraProx = S.nAli = 0;
+    S.nPed = S.nTempChk = S.nOri = S.oriProx = 0;
     if (!soLer) {
       memset(&S.uso, 0, sizeof S.uso);
       memset(&S.usoAlvo, 0, sizeof S.usoAlvo);
@@ -1051,12 +1338,15 @@ static void fioTrocaPerfil(void) {
     S.cur = 0; S.curSeq = 0; S.curRest = 0; S.varDe = 0;
     S.varCur = 0; S.varSeq = 0;
     S.varrer = 1; S.varGer++; S.nVarId = 0;
-    S.largadaVarrida = 0;
-    S.rec = 1; S.sujo = 0; S.perfil = pNovo;
+    S.largadaVarrida = 0; S.diaFrio = 0;
+    S.rec = 1; S.sujo = 0; S.estadoFalhou = 0; S.perfil = pNovo;
     if (pNovo > 0) {
       farolgosto_iniciar(&S.g, (uint16_t)pNovo);
-      if (bG) farolgosto_ler(&S.g, bG, nBG);
-      if (bE) aplicaEstado(bE, nBE);
+      if (bG && farolgosto_ler(&S.g, bG, nBG) != 0) errG = 1;
+      if (errG || errE || (bE && !aplicaEstado(bE, nBE))) {
+        S.estadoFalhou = 1;
+        S.esqGer++;   // invalida tambem buffers de gravacao ainda em voo
+      }
       if (!soLer && bU) aplicaMedida(bU, nBU);
       // Modelo quente sem anel de creds (o backup so carrega o modelo —
       // secao 2.3): a dupla cursor-no-fundo + grupo-consumido persiste
@@ -1065,7 +1355,9 @@ static void fioTrocaPerfil(void) {
       // quando a marca `curRest` do diario existir (gravada ou medida no
       // aquecimento), o resgate por lotes corre o que for mais novo que
       // ela — o lote de hoje volta a pesar (ressalva R1 da r1).
-      if (!bE && S.g.titulos > 0) { S.cur = LLONG_MIN; S.curSeq = FSIN_SEQ_TODA; }
+      if ((!bE || S.estadoFalhou) && S.g.titulos > 0) {
+        S.cur = LLONG_MIN; S.curSeq = FSIN_SEQ_TODA;
+      }
       // a carga fria do diario e unidade separada do fio de tras — a troca
       // nao toma a trava do diario e pode ser roubada por quem a pede
       // (correcao FAROL38D; a r3 viu a leitura fria no passo).
@@ -1074,6 +1366,7 @@ static void fioTrocaPerfil(void) {
     if (bF) { farolficha_ler_mem(&S.fc, bF, nBF); S.fc.sujo = 0; }
     S.fcLido = 1;
     S.trocando = 0;
+    S.mutGer++;
   }
   pthread_cond_broadcast(&condTroca);
   DTRAVA();
@@ -1130,6 +1423,7 @@ static int garante_i(void) {
   if (S.trocando ? S.pendTroca != p : S.perfil != p) {
     S.trocando = 1;
     S.pendTroca = p;
+    S.mutGer++;
   }
   return !S.trocando && S.perfil > 0;
 }
@@ -1145,7 +1439,7 @@ static int travaPronta(void) {
   for (;;) {
     int troca;
     TRAVA();
-    if (garante_i()) return 1;
+    if (!fioMorre && garante_i()) return 1;
     troca = S.trocando;
     DTRAVA();
     if (!troca || fioMorre) return 0;
@@ -1213,10 +1507,11 @@ static void vezNova(const DiarioEntrada *e) {   // com a trava tomada
         pendPoe(&cc, e->id, serie, e->tmdb, 0);
       }
       S.cred[i].delta += diff;
-      S.sujo = 1;
+      marcaSujo();
     }
     if (S.cred[i].kind == K_GESTO) {  // a entrada e a verdade do gesto
       S.cred[i].eh = eh; S.cred[i].quando = e->quando; S.cred[i].kind = K_VEZ;
+      marcaSujo();
     }
     return;
   }
@@ -1294,7 +1589,7 @@ static void vezApagada(const DiarioEntrada *e) {  // com a trava tomada
         (S.pend[i].c.eh == eh ||
          (S.pend[i].c.quando > e->quando - DIARIO_JANELA_S &&
           S.pend[i].c.quando < e->quando + DIARIO_JANELA_S)))
-      { pendTira(i); S.sujo = 1; }
+      { pendTira(i); marcaSujo(); }
 }
 
 // ALTERADA (nota, flags, data ou fusao que enriqueceu): so a diferenca anda.
@@ -1312,7 +1607,7 @@ static void vezAlterada(const DiarioEntrada *e) {   // com a trava tomada
       int fx = e->hora >= 0 ? faixaDeHora(e->hora) : S.cred[i].faixa;
       if ((real = pegaFicha(aliasPara(S.cred[i].chave), e->id, serie, &f))) {
         aplicar(&f, real, diff, diaDe(e->quando), fx);
-        S.sujo = 1;
+        marcaSujo();
       } else {
         Cred cc = S.cred[i]; cc.delta = diff;   // ajusta quando a ficha voltar
         pendPoe(&cc, e->id, serie, e->tmdb, 0);
@@ -1320,7 +1615,7 @@ static void vezAlterada(const DiarioEntrada *e) {   // com a trava tomada
       S.cred[i].delta += diff;
     }
     S.cred[i].eh = eh; S.cred[i].quando = e->quando;
-    S.sujo = 1;
+    marcaSujo();
     return;
   }
   for (i = S.nPend - 1; i >= 0; i--)
@@ -1328,7 +1623,7 @@ static void vezAlterada(const DiarioEntrada *e) {   // com a trava tomada
         !S.pend[i].devolve)
       { S.pend[i].c.delta = deltaLivre(S.pend[i].c.idh, delta);
         S.pend[i].c.eh = eh;
-        S.pend[i].c.quando = e->quando; S.sujo = 1; return; }
+        S.pend[i].c.quando = e->quando; marcaSujo(); return; }
   vezNova(e);   // registro desconhecido: e como se fosse nova
 }
 
@@ -1421,7 +1716,7 @@ static void cbVisto(const char *imdb, const char *tipo, const VistoPar *pares,
       else for (k = 0; k < n; k++)
         if (S.pend[i].c.hb == h3(imdb, pares[k].temporada, pares[k].episodio))
           alvo = 1;
-      if (alvo) { pendTira(i); S.sujo = 1; }
+      if (alvo) { pendTira(i); marcaSujo(); }
     }
     // episodio desmarcado pode ter deixado a temporada incompleta
     if (serie && n >= 1)
@@ -1460,7 +1755,7 @@ static void cbSalvos(const CatItem *ci, int salvo) {
       // (correcao FAROL38B). Pendencia DEVOLVE (estorno) fica: e divida.
       for (i = S.nPend - 1; i >= 0; i--)
         if (S.pend[i].c.hb == hb && S.pend[i].c.kind == K_SALVO &&
-            !S.pend[i].devolve) { pendTira(i); S.sujo = 1; }
+            !S.pend[i].devolve) { pendTira(i); marcaSujo(); }
     }
   }
   DTRAVA();
@@ -1541,7 +1836,7 @@ void farolsinal_saida(const char *id, char tipo, int temporada, int episodio,
         if (S.rec && S.usoAlvo.h == h && S.usoAlvo.st == 2) {
           if (atingiuTerm) {
             S.uso.terminadas = satInc(S.uso.terminadas);
-            S.usoSujo = 1;
+            marcaUsoSujo();
           }
           memset(&S.usoAlvo, 0, sizeof S.usoAlvo);
         }
@@ -1599,10 +1894,10 @@ void farolsinal_recusar(const CatItem *ci) {
   if (!travaPronta()) return;
   if (S.rec && avulso(ci, K_RECUSA, 0, FG_D_REPROVOU)) {
     farolgosto_recusar(&S.g, mapa_hash_titulo(ci->imdb));
-    S.sujo = 1;
+    marcaSujo();
     if (!infantilAtivo()) {
       S.uso.recusas = satInc(S.uso.recusas);
-      S.usoSujo = 1;
+      marcaUsoSujo();
     }
   }
   DTRAVA();
@@ -1614,10 +1909,10 @@ void farolsinal_desfazer_recusa(const CatItem *ci) {
   // (correcao FAROL38B: "desfazer" deixava o hash para sempre).
   if (desfazAvulso(ci, K_RECUSA, 0)) {
     farolgosto_desrecusar(&S.g, mapa_hash_titulo(ci->imdb));
-    S.sujo = 1;
+    marcaSujo();
     if (!infantilAtivo() && S.rec) {
       S.uso.recusas = satDec(S.uso.recusas);
-      S.usoSujo = 1;
+      marcaUsoSujo();
     }
   }
   DTRAVA();
@@ -1628,7 +1923,7 @@ void farolsinal_mostrado(const CatItem *ci) {
   if (S.rec) {
     farolgosto_mostrado(&S.g, mapa_hash_titulo(ci->imdb),
                         (uint8_t)(diaDe(agoraS()) & 0xff));
-    S.sujo = 1;
+    marcaSujo();
   }
   DTRAVA();
 }
@@ -1636,13 +1931,14 @@ void farolsinal_origem(const CatItem *ci, int origem) {
   int i;
   if (!ci || !ci->imdb[0] ||
       origem <= FS_ORIGEM_NENHUMA || origem >= FS_ORIGEM_N) return;
-  if (!travaPronta()) return;
+  uint32_t h = baseImdbHash(ci->imdb);
+  if (!h || !travaPronta()) return;
   if (S.nOri < FSIN_ORI_N) i = S.nOri++;
   else { i = S.oriProx; S.oriProx = (S.oriProx + 1) % FSIN_ORI_N; }
-  S.ori[i].h = mapa_hash_titulo(ci->imdb);
+  S.ori[i].h = h;
   S.ori[i].o = (uint8_t)origem;
   S.ori[i].dia = (uint8_t)(diaDe(agoraS()) & 0xff);
-  S.sujo = 1;
+  marcaSujo();
   DTRAVA();
 }
 
@@ -1664,7 +1960,7 @@ void farolsinal_uso_vista(int comExploracao, int fileiraPrincipal) {
     S.uso.vistas = satInc(S.uso.vistas);
     if (fileiraPrincipal) S.uso.expSeq = satInc(S.uso.expSeq);
     if (comExploracao) S.uso.expVistas = satInc(S.uso.expVistas);
-    S.usoSujo = 1;
+    marcaUsoSujo();
   }
   DTRAVA();
 }
@@ -1675,7 +1971,7 @@ void farolsinal_uso_cena(int doServidor) {
   if (S.rec) {
     if (doServidor) S.uso.cenasServidor = satInc(S.uso.cenasServidor);
     else S.uso.cenasTv = satInc(S.uso.cenasTv);
-    S.usoSujo = 1;
+    marcaUsoSujo();
   }
   DTRAVA();
 }
@@ -1694,7 +1990,7 @@ void farolsinal_uso_aberta(const CatItem *ci, int foraCurva) {
     S.usoAlvo.abertaMs = agora;
     S.usoAlvo.fc = (uint8_t)!!foraCurva;
     S.usoAlvo.st = 1;
-    S.usoSujo = 1;
+    marcaUsoSujo();
   }
   DTRAVA();
 }
@@ -1711,7 +2007,7 @@ void farolsinal_uso_tocada(const CatItem *ci) {
       S.uso.tocadas = satInc(S.uso.tocadas);
       if (S.usoAlvo.fc) S.uso.expTocadas = satInc(S.uso.expTocadas);
       else S.uso.normTocadas = satInc(S.uso.normTocadas);
-      S.usoSujo = 1;
+      marcaUsoSujo();
     } else {
       memset(&S.usoAlvo, 0, sizeof S.usoAlvo);
     }
@@ -1740,7 +2036,7 @@ static void pedeFicha(int64_t chave, const char *id, int serie, long tmdb) {
   if (S.nPed >= FSIN_PED_N) return;
   i = S.nPed++;
   S.ped[i].chave = chave; S.ped[i].tmdb = tmdb; S.ped[i].serie = (uint8_t)!!serie;
-  S.ped[i].ger = S.esqGer;
+  S.ped[i].ger = S.esqGer; S.ped[i].perfil = S.perfil;
   snprintf(S.ped[i].id, sizeof S.ped[i].id, "%s", id ? id : "");
   pthread_cond_signal(&condPed);
 }
@@ -1782,11 +2078,11 @@ static void *fioLenta(void *u) {
         TRAVA();
         regDetalheNomes(&tmp);
         DTRAVA();
-        fichaOk(p.chave, &f, p.ger);
+        fichaOk(p.chave, &f, p.ger, p.perfil);
         continue;
       }
     }
-    fichaFalhou(p.chave, p.ger);
+    fichaFalhou(p.chave, p.ger, p.perfil);
   }
   free(corpo);
   return NULL;
@@ -1796,36 +2092,37 @@ static void *fioLenta(void *u) {
 // 0: veio do fio de tras com a geracao do pedido — se houve esquecer no
 // meio do transporte, a ficha tardia nao ressuscita o cache (correcao
 // FAROL38D).
-static void fichaOk(int64_t chavePed, const FarolFicha *f, int ger) {
+static void fichaOk(int64_t chavePed, const FarolFicha *f, int ger, int perfil) {
   int64_t real;
   if (!f) return;
   real = farolficha_chave(f);
   if (!travaPronta()) return;
   if (real && (ger < 0 || S.esqGer == ger)) {
     farolficha_guardar(&S.fc, f);
-    S.fichaSujo = 1;
-    if (real != chavePed) aliasPoe(chavePed, real);
+    marcaFichaSuja();
+    if (real != chavePed && (ger < 0 || S.perfil == perfil)) aliasPoe(chavePed, real);
     drenaPends(real);
   }
   DTRAVA();
 }
 void farolsinal_ficha_ok(int64_t chavePed, const FarolFicha *f) {
-  fichaOk(chavePed, f, -1);
+  fichaOk(chavePed, f, -1, 0);
 }
-static void fichaFalhou(int64_t chavePed, int ger) {
+static void fichaFalhou(int64_t chavePed, int ger, int perfil) {
   int i;
   if (!travaPronta()) return;
-  if (ger >= 0 && S.esqGer != ger) { DTRAVA(); return; }
+  if (ger >= 0 && (S.esqGer != ger || S.perfil != perfil)) { DTRAVA(); return; }
   for (i = S.nPend - 1; i >= 0; i--)
     if (S.pend[i].c.chave == chavePed) {
+      marcaSujo();
       if (++S.pend[i].tent < 2)
         pedeFicha(chavePed, S.pend[i].id, S.pend[i].serie, S.pend[i].tmdb);
-      else { pendTira(i); S.sujo = 1; }   // solta: nao fica pendente pra sempre
+      else pendTira(i);   // solta: nao fica pendente pra sempre
     }
   DTRAVA();
 }
 void farolsinal_ficha_falhou(int64_t chavePed) {
-  fichaFalhou(chavePed, -1);
+  fichaFalhou(chavePed, -1, 0);
 }
 void farolsinal_busca(FarolSinalBusca fn) {
   TRAVA(); busca = fn; pthread_cond_signal(&condPed); DTRAVA();
@@ -1847,6 +2144,735 @@ int  farolsinal_pendencias(void) {
 
 // Bloco "<nome>":{...} dentro de [p, f). NULL se nao ha. (O mesmo
 // decodificador de diariotrakt.c — os dois leem respostas do Trakt.)
+// ----------------------------------------------------- normalizacao / imp. --
+static void sanitizarCursor(const char *src, char *dst, size_t cap) {
+  size_t w = 0;
+  if (!dst || cap < 2) return;
+  if (src && src[0] && strcmp(src, "-")) {
+    for (size_t i = 0; src[i] && w + 1 < cap; i++) {
+      unsigned char ch = (unsigned char)src[i];
+      if ((ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') ||
+          (ch >= 'a' && ch <= 'z') || ch == ':' || ch == '.' ||
+          ch == '-' || ch == '_' || ch == '+') {
+        dst[w++] = (char)ch;
+      }
+    }
+  }
+  dst[w] = 0;
+}
+
+typedef struct {
+  unsigned long long sig[2];
+  int                comp[2];
+  char               cur[2][48];
+} ImportEstado;
+
+static int lerImportacao(const char *cam, ImportEstado *st) {
+  size_t n = 0;
+  unsigned char *raw = lerArq(cam, &n);
+  char *b, *s, *fim, *nl;
+  memset(st, 0, sizeof *st);
+  if (!raw || n < 5) { free(raw); return 0; }
+  b = malloc(n + 1);
+  if (!b) { free(raw); return 0; }
+  memcpy(b, raw, n);
+  b[n] = 0;
+  free(raw);
+  s = b;
+  fim = b + n;
+  nl = memchr(s, '\n', (size_t)(fim - s));
+  if (!nl) { free(b); return 0; }
+  *nl = 0;
+  if (strcmp(s, "SI 1")) { free(b); return 0; }
+  for (s = nl + 1; s < fim; s = nl + 1) {
+    int orig = 0, comp = 0, pos = -1;
+    unsigned long long sig = 0;
+    char cur[48] = "";
+    nl = memchr(s, '\n', (size_t)(fim - s));
+    if (!nl) { memset(st, 0, sizeof *st); free(b); return 0; }
+    *nl = 0;
+    if (!s[0]) continue;
+    if (s[0] == 'o' &&
+        sscanf(s + 1, "%d %llx %d %47s%n", &orig, &sig, &comp, cur, &pos) == 4 &&
+        pos > 0 && !s[1 + pos] && (orig == 1 || orig == 2)) {
+      int k = orig - 1;
+      st->sig[k] = sig;
+      st->comp[k] = comp ? 1 : 0;
+      sanitizarCursor(cur, st->cur[k], sizeof st->cur[k]);
+    } else {
+      memset(st, 0, sizeof *st);
+      free(b);
+      return 0;
+    }
+  }
+  free(b);
+  return 1;
+}
+
+static int gravarImportacao(const char *cam, const ImportEstado *st, int eGer) {
+  char buf[320];
+  const char *c0 = st->cur[0][0] ? st->cur[0] : "-";
+  const char *c1 = st->cur[1][0] ? st->cur[1] : "-";
+  int n = snprintf(buf, sizeof buf,
+                   "SI 1\no 1 %016llx %d %s\no 2 %016llx %d %s\n",
+                   st->sig[0], st->comp[0] ? 1 : 0, c0,
+                   st->sig[1], st->comp[1] ? 1 : 0, c1);
+  if (n <= 0 || (size_t)n >= sizeof buf) return 0;
+  return gravaBuf(cam, buf, (size_t)n, 0, eGer, NULL);
+}
+
+typedef struct {
+  struct {
+    char cam[1100], tmp[1200], bak[1200];
+    int tinhaDestino, temTmp, temBak;
+    dev_t dev;
+    ino_t ino;
+    off_t tam;
+    long long mtimSec;
+    long mtimNsec;
+  } arq[3];
+  int n;
+} LoteDisco;
+
+static void limpaLoteDisco(LoteDisco *lote) {
+  for (int i = 0; i < lote->n; i++) {
+    if (lote->arq[i].temTmp) { remove(lote->arq[i].tmp); lote->arq[i].temTmp = 0; }
+    if (lote->arq[i].temBak) { remove(lote->arq[i].bak); lote->arq[i].temBak = 0; }
+  }
+}
+
+static int destinoRegular(const char *cam, int *existe, struct stat *st) {
+  *existe = stat(cam, st) == 0;
+  return *existe ? S_ISREG(st->st_mode) : errno == ENOENT;
+}
+
+static struct timespec destinoMtime(const struct stat *st) {
+#ifdef __APPLE__
+  return st->st_mtimespec;
+#else
+  return st->st_mtim;
+#endif
+}
+
+static int copiaBackup(const char *cam, const char *bak, struct stat *st) {
+  unsigned char buf[8192];
+  FILE *in = fopen(cam, "rb");
+  if (!in) return 0;
+  if (fstat(fileno(in), st) || !S_ISREG(st->st_mode)) {
+    fclose(in);
+    return 0;
+  }
+  FILE *out = fopen(bak, "wbx");
+  int ok = out != NULL;
+  if (out) {
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0 && fwrite(buf, 1, n, out) == n) {}
+    ok = !n && !ferror(in);
+    if (fclose(out)) ok = 0;
+    if (!ok) remove(bak);
+  }
+  fclose(in);
+  return ok;
+}
+
+// Resolve e valida todos os destinos antes de escrever o primeiro temporario.
+static int preparaLoteDisco(LoteDisco *lote, const char *dir, int perfil,
+                             const char *gm, size_t nGm, const char *ge, size_t nGe,
+                             const unsigned char *gf, size_t nGf) {
+  char gosto[64], estado[64];
+  const char *nomes[] = {gosto, estado, "farol-fichas.bin"};
+  const void *bufs[] = {gm, ge, gf};
+  const size_t tamanhos[] = {nGm, nGe, nGf};
+  unsigned seq = atomic_fetch_add(&seqDisco, 1);
+  long pid = (long)getpid();
+  nomeGosto(perfil, gosto, sizeof gosto);
+  nomeEstado(perfil, estado, sizeof estado);
+  for (int k = 0; k < 3; k++) {
+    if (!bufs[k]) continue;
+    int i = lote->n++;
+    char cam[sizeof lote->arq[i].cam];
+    struct stat st;
+    if (!caminhoNaPasta(dir, nomes[k], cam, sizeof cam) ||
+        !destinoRegular(cam, &lote->arq[i].tinhaDestino, &st)) return 0;
+    strcpy(lote->arq[i].cam, cam);
+    snprintf(lote->arq[i].tmp, sizeof lote->arq[i].tmp, "%s.tmp.%ld.%u", cam, pid, seq);
+    snprintf(lote->arq[i].bak, sizeof lote->arq[i].bak, "%s.bak.%ld.%u", cam, pid, seq);
+  }
+  for (int k = 0, i = 0; k < 3; k++) {
+    if (!bufs[k]) continue;
+    if (!gravaTemporario(lote->arq[i].tmp, bufs[k], tamanhos[k])) goto falha;
+    lote->arq[i++].temTmp = 1;
+  }
+  for (int i = 0; i < lote->n; i++) {
+    if (!lote->arq[i].tinhaDestino) continue;
+    const char *cam = lote->arq[i].cam, *bak = lote->arq[i].bak;
+    struct stat st;
+    if (link(cam, bak) == 0) {
+      lote->arq[i].temBak = 1;
+      if (stat(bak, &st) || !S_ISREG(st.st_mode)) goto falha;
+    } else {
+      if (!copiaBackup(cam, bak, &st)) goto falha;
+      lote->arq[i].temBak = 1;
+    }
+    struct timespec mtim = destinoMtime(&st);
+    lote->arq[i].dev = st.st_dev;
+    lote->arq[i].ino = st.st_ino;
+    lote->arq[i].tam = st.st_size;
+    lote->arq[i].mtimSec = mtim.tv_sec;
+    lote->arq[i].mtimNsec = mtim.tv_nsec;
+  }
+  return 1;
+falha:
+  limpaLoteDisco(lote);
+  return 0;
+}
+
+// Sob TRAVA(): nenhum flush externo ao lote pode intercalar seus renames.
+// -1 pede outro preparo com a identidade atual dos destinos.
+static int publicaLoteDiscoTrancado(LoteDisco *lote, int eGer) {
+  int i, publicados = 0, mudou = 0;
+  if (fioMorre || S.esqGer != eGer) return 0;
+  for (i = 0; i < lote->n; i++) {
+    struct stat st;
+    int existe;
+    if (!destinoRegular(lote->arq[i].cam, &existe, &st)) return 0;
+    if (existe != lote->arq[i].tinhaDestino) mudou = 1;
+    else if (existe) {
+      struct timespec mtim = destinoMtime(&st);
+      if (st.st_dev != lote->arq[i].dev || st.st_ino != lote->arq[i].ino ||
+          st.st_size != lote->arq[i].tam || mtim.tv_sec != lote->arq[i].mtimSec ||
+          mtim.tv_nsec != lote->arq[i].mtimNsec) mudou = 1;
+    }
+  }
+  if (mudou) return -1;
+  for (i = 0; i < lote->n; i++) {
+    if (rename(lote->arq[i].tmp, lote->arq[i].cam)) goto desfaz;
+    lote->arq[i].temTmp = 0;
+    publicados++;
+  }
+  if (lote->n) S.gravGer++;
+  return 1;
+
+desfaz:
+  for (i = publicados - 1; i >= 0; i--) {
+    const char *cam = lote->arq[i].cam;
+    if (lote->arq[i].tinhaDestino) {
+      // Se o proprio filesystem impedir a restauracao, conserva o backup.
+      lote->arq[i].temBak = 0;
+      while (rename(lote->arq[i].bak, cam) && errno == EINTR) {}
+    } else {
+      while (unlink(cam) && errno == EINTR) {}
+    }
+  }
+  return 0;
+}
+
+// Um flush concorrente pode adiantar a importacao, ou alterar o instantaneo.
+// Neste ultimo caso o chamador serializa novamente antes de marcar o cursor.
+static int gravaEstadoImportacao(int perfil, int eGer, uint64_t mutGer,
+                                 const char *dir, const char *gm, size_t nGm,
+                                 const char *ge, size_t nGe,
+                                 const unsigned char *gf, size_t nGf) {
+  LoteDisco lote = {0};
+  if (!preparaLoteDisco(&lote, dir, perfil, gm, nGm, ge, nGe, gf, nGf)) return 0;
+  TRAVA();
+  int ok = 0;
+  if (!fioMorre && S.perfil == perfil && S.esqGer == eGer &&
+      !S.trocando && !S.recarrega && !S.estadoFalhou) {
+    if (S.mutGer != mutGer) ok = -1;
+    else ok = publicaLoteDiscoTrancado(&lote, eGer);
+    if (ok == 1) {
+      if (gm) S.sujo = 0;
+      if (gf) S.fichaSujo = 0;
+      if (lote.n) { S.ultGrav = agoraS(); S.mutGer++; }
+    }
+  }
+  DTRAVA();
+  limpaLoteDisco(&lote);
+  return ok;
+}
+
+static int descarregarEstadoImportacao(int perfilEsp) {
+  for (int tentativa = 0; tentativa < 8; tentativa++) {
+    char dir[sizeof S.dir];
+    char *gm = NULL, *ge = NULL;
+    unsigned char *gf = NULL;
+    size_t nGm = 0, nGe = 0, nGf = 0;
+    if (!travaPronta()) return 0;
+    int p = S.perfil, eGer = S.esqGer;
+    uint64_t mutGer = S.mutGer;
+    if (p != perfilEsp || p <= 0 || S.recarrega || S.estadoFalhou) {
+      DTRAVA();
+      return 0;
+    }
+    memcpy(dir, S.dir, sizeof dir);
+    if (S.sujo) { gm = textoModelo(&nGm); ge = textoEstado(&nGe); }
+    if (S.fichaSujo) gf = textoFichas(&nGf);
+    int ok = (!S.sujo || (gm && ge)) && (!S.fichaSujo || gf);
+    DTRAVA();
+    if (ok) ok = gravaEstadoImportacao(p, eGer, mutGer, dir, gm, nGm, ge, nGe, gf, nGf);
+    free(gm); free(ge); free(gf);
+    if (ok >= 0) return ok;
+  }
+  return 0;
+}
+
+static int temVezPorIdh(uint64_t idh) {
+  int i;
+  for (i = 0; i < S.nCred; i++)
+    if (S.cred[i].idh == idh && S.cred[i].kind <= K_GESTO) return 1;
+  for (i = 0; i < S.nPend; i++)
+    if (S.pend[i].c.idh == idh && !S.pend[i].devolve &&
+        S.pend[i].c.kind <= K_GESTO) return 1;
+  return 0;
+}
+
+static int maxPosVezPorIdh(uint64_t idh) {
+  int i, m = 0;
+  for (i = 0; i < S.nCred; i++)
+    if (S.cred[i].idh == idh && S.cred[i].kind <= K_GESTO &&
+        S.cred[i].delta > m) m = S.cred[i].delta;
+  for (i = 0; i < S.nPend; i++)
+    if (S.pend[i].c.idh == idh && !S.pend[i].devolve &&
+        S.pend[i].c.kind <= K_GESTO && S.pend[i].c.delta > m)
+      m = S.pend[i].c.delta;
+  return m;
+}
+
+static int achaCredNotaHb(uint64_t hb) {
+  int i;
+  for (i = 0; i < S.nCred; i++)
+    if (S.cred[i].hb == hb && S.cred[i].kind == K_NOTA) return i;
+  return -1;
+}
+
+static int achaPendNotaHb(uint64_t hb) {
+  int i;
+  for (i = 0; i < S.nPend; i++)
+    if (S.pend[i].c.hb == hb && !S.pend[i].devolve &&
+        S.pend[i].c.kind == K_NOTA) return i;
+  return -1;
+}
+
+int farolsinal_importacao_pode(int perfil, FarolNotaOrigem origem,
+                               unsigned long long contaSig,
+                               char *cursorOut, size_t cursorCap,
+                               int *completoOut) {
+  char nome[64], cam[1100];
+  int ok = 0, k = (int)origem - 1;
+  ImportEstado st;
+  if (cursorOut && cursorCap) cursorOut[0] = 0;
+  if (completoOut) *completoOut = 0;
+  if (perfil < 1 || perfil > CONTA_PERFIL_MAX || !contaSig ||
+      (origem != FSIN_ORIG_TRAKT && origem != FSIN_ORIG_SIMKL))
+    return 0;
+  if (!consentimentoPermite(perfil)) return 0;
+  if (!travaPronta()) return 0;
+  ok = (S.perfil == perfil && S.rec && !S.estadoFalhou && consentimentoPermite(perfil));
+  nomeImportacao(perfil, nome, sizeof nome);
+  if (ok) ok = caminho(nome, cam, sizeof cam);
+  DTRAVA();
+  if (!ok) return 0;
+  if (lerImportacao(cam, &st) && st.sig[k] == contaSig) {
+    if (completoOut) *completoOut = st.comp[k] ? 1 : 0;
+    if (cursorOut && cursorCap)
+      snprintf(cursorOut, cursorCap, "%s", st.cur[k]);
+  }
+  return 1;
+}
+
+int farolsinal_importar_notas(int perfil, uint64_t sessao,
+                              const FarolNotaSync *itens, int n) {
+  int i, eGer = 0, filaCheia = 0, sessOk = 1;
+  if (perfil < 1 || perfil > CONTA_PERFIL_MAX || n < 0 || (n > 0 && !itens))
+    return 0;
+  if (!nv_perfil_sessao_atual(sessao) || !consentimentoPermite(perfil))
+    return 0;
+  if (!travaPronta()) return 0;
+  if (S.perfil != perfil || !S.rec || S.estadoFalhou || !nv_perfil_sessao_atual(sessao) ||
+      !consentimentoPermite(perfil)) {
+    DTRAVA();
+    return 0;
+  }
+  eGer = S.esqGer;
+  for (i = 0; i < n; i++) {
+    char oid[64];
+    int serie, novoSemData;
+    long tmdb;
+    long long q;
+    uint64_t idh, hbN;
+    int64_t chaveBase, real;
+    FarolFicha fTmp;
+
+    if (!nv_perfil_sessao_atual(sessao) || fioMorre || S.esqGer != eGer) {
+      sessOk = 0;
+      break;
+    }
+    if (!normalizarObraId(itens[i].id, oid, sizeof oid)) continue;
+    serie = (itens[i].tipo == DIARIO_SERIE);
+    tmdb = itens[i].tmdb;
+    novoSemData = itens[i].quando <= 0;
+    q = novoSemData ? agoraS() : itens[i].quando;
+    idh = h1(oid);
+    hbN = hDom(oid, K_NOTA, 0);
+    chaveBase = chaveObra(oid, serie, tmdb);
+
+    // 1. Obra concluida/vista pelo provedor (ex.: Simkl): nunca duplica o diario.
+    if (itens[i].visto && !temVezPorIdh(idh)) {
+      int dVez = deltaLivre(idh, FG_D_TERMINOU);
+      if (dVez > 0) {
+        real = pegaFicha(aliasPara(chaveBase), oid, serie, &fTmp);
+        if (!real && S.nPend >= FSIN_PEND_N) {
+          filaCheia = 1;
+        } else {
+          Cred cv;
+          memset(&cv, 0, sizeof cv);
+          cv.idh = idh;
+          cv.hb = h3(oid, 0, 0);
+          cv.eh = cv.hb ^ mix64((uint64_t)q);
+          cv.quando = q;
+          cv.chave = chaveBase;
+          cv.delta = dVez;
+          cv.aplicado = dVez;
+          cv.faixa = (int16_t)faixaAgora(q);
+          cv.kind = K_VEZ;
+          cv.orig = itens[i].origem;
+          cv.semData = (uint8_t)novoSemData;
+          if (!credita(oid, serie, tmdb, &cv)) filaCheia = 1;
+        }
+      }
+    }
+
+    // 2. Nota pessoal (1..10) ou remocao explicita (nota == 0 && !visto).
+    if ((itens[i].nota >= 1 && itens[i].nota <= 10) ||
+        (itens[i].nota == 0 && !itens[i].visto)) {
+      int deltaAlvo = (itens[i].nota >= 1 && itens[i].nota <= 3) ? FG_D_REPROVOU :
+                      (itens[i].nota >= 7 && itens[i].nota <= 10) ? FG_D_GOSTOU : 0;
+      int ic = achaCredNotaHb(hbN);
+      int ip = ic < 0 ? achaPendNotaHb(hbN) : -1;
+
+      if (ic >= 0 || ip >= 0) {
+        Cred oldC = ic >= 0 ? S.cred[ic] : S.pend[ip].c;
+        if (oldC.semData != novoSemData) {
+          if (novoSemData) continue;
+        } else if (oldC.orig != 0 && itens[i].origem != 0 &&
+                   oldC.orig != itens[i].origem) {
+          int novoVence = novoSemData
+            ? itens[i].origem == FSIN_ORIG_TRAKT && oldC.nota != itens[i].nota
+            : q > oldC.quando || (q == oldC.quando && itens[i].origem == FSIN_ORIG_TRAKT);
+          if (!novoVence) continue;
+        } else if (novoSemData) {
+          if (oldC.nota == itens[i].nota) continue;
+        } else if (q < oldC.quando || (oldC.nota == itens[i].nota && q == oldC.quando)) {
+          continue;
+        }
+
+        real = pegaFicha(aliasPara(chaveBase), oid, serie, &fTmp);
+        // Se precisaremos enfileirar estorno ou credito novo e a fila esta cheia,
+        // nao perde estado nem marca completo.
+        if (ic >= 0 && oldC.aplicado != 0 && !real && S.nPend >= FSIN_PEND_N) {
+          filaCheia = 1;
+          continue;
+        }
+        if (deltaAlvo != 0 && ((!real && S.nPend >= FSIN_PEND_N) ||
+                               (ic < 0 && !credReservaImportado()))) {
+          filaCheia = 1;
+          continue;
+        }
+
+        if (ic >= 0) {
+          credTira(ic);
+          marcaSujo();
+          if (oldC.aplicado != 0) {
+            // O credito ainda identifica a obra mesmo depois de sair do anel.
+            obraMarca(real ? real : aliasPara(oldC.chave));
+            Cred est = oldC;
+            est.delta = oldC.aplicado;
+            desfaz(&est, oid, serie, tmdb);
+          }
+        } else {
+          pendTira(ip);
+          marcaSujo();
+        }
+
+        if (deltaAlvo != 0) {
+          int maxPos = maxPosVezPorIdh(idh);
+          int apl = deltaAlvo;
+          Cred cn;
+          if (deltaAlvo > 0 && maxPos > 0)
+            apl = (deltaAlvo > maxPos) ? (deltaAlvo - maxPos) : 0;
+          memset(&cn, 0, sizeof cn);
+          cn.idh = idh; cn.hb = hbN;
+          cn.eh = hbN ^ mix64((uint64_t)q) ^ ((uint64_t)(unsigned)itens[i].nota << 40);
+          cn.quando = q; cn.chave = chaveBase;
+          cn.delta = deltaAlvo; cn.aplicado = apl;
+          cn.faixa = (int16_t)faixaAgora(q);
+          cn.kind = K_NOTA; cn.orig = itens[i].origem; cn.nota = itens[i].nota;
+          cn.semData = (uint8_t)novoSemData;
+          if (apl == 0 && !real) { credPoe(&cn); marcaSujo(); }
+          else credita(oid, serie, tmdb, &cn);
+        }
+      } else {
+        int jIdh, pIdh;
+        if (deltaAlvo == 0) continue;
+        if (!credReservaImportado()) { filaCheia = 1; continue; }
+        jIdh = achaIdh(idh);
+        pIdh = pendTemIdh(idh);
+        if (jIdh >= 0 || pIdh >= 0) {
+          int maxPos = maxPosVezPorIdh(idh);
+          int apl = 0;
+          Cred cn;
+          if (deltaAlvo > 0)
+            apl = (deltaAlvo > maxPos) ? (deltaAlvo - maxPos) : 0;
+          memset(&cn, 0, sizeof cn);
+          cn.idh = idh; cn.hb = hbN;
+          cn.eh = hbN ^ mix64((uint64_t)q) ^ ((uint64_t)(unsigned)itens[i].nota << 40);
+          cn.quando = q; cn.chave = chaveBase;
+          cn.delta = deltaAlvo; cn.aplicado = apl;
+          cn.faixa = (int16_t)faixaAgora(q);
+          cn.kind = K_NOTA; cn.orig = itens[i].origem; cn.nota = itens[i].nota;
+          cn.semData = (uint8_t)novoSemData;
+          if (apl > 0) {
+            real = pegaFicha(aliasPara(chaveBase), oid, serie, &fTmp);
+            if (!real && S.nPend >= FSIN_PEND_N) {
+              filaCheia = 1;
+              continue;
+            }
+            credita(oid, serie, tmdb, &cn);
+          } else {
+            credPoe(&cn);
+            marcaSujo();
+          }
+        } else {
+          Cred cn;
+          real = pegaFicha(aliasPara(chaveBase), oid, serie, &fTmp);
+          if (!real && S.nPend >= FSIN_PEND_N) {
+            filaCheia = 1;
+            continue;
+          }
+          memset(&cn, 0, sizeof cn);
+          cn.idh = idh; cn.hb = hbN;
+          cn.eh = hbN ^ mix64((uint64_t)q) ^ ((uint64_t)(unsigned)itens[i].nota << 40);
+          cn.quando = q; cn.chave = chaveBase;
+          cn.delta = deltaAlvo; cn.aplicado = deltaAlvo;
+          cn.faixa = (int16_t)faixaAgora(q);
+          cn.kind = K_NOTA; cn.orig = itens[i].origem; cn.nota = itens[i].nota;
+          cn.semData = (uint8_t)novoSemData;
+          credita(oid, serie, tmdb, &cn);
+        }
+      }
+    }
+  }
+  DTRAVA();
+  if (!sessOk || !nv_perfil_sessao_atual(sessao)) return 0;
+  if (!descarregarEstadoImportacao(perfil)) return 0;
+  return !filaCheia;
+}
+
+int farolsinal_importacao_marcar(int perfil, uint64_t sessao,
+                                 FarolNotaOrigem origem,
+                                 unsigned long long contaSig,
+                                 const char *cursor, int completo) {
+  char nome[64], cam[1100];
+  int eGer = 0, ok = 0, k = (int)origem - 1;
+  ImportEstado st;
+  if (perfil < 1 || perfil > CONTA_PERFIL_MAX || !contaSig ||
+      (origem != FSIN_ORIG_TRAKT && origem != FSIN_ORIG_SIMKL))
+    return 0;
+  if (!nv_perfil_sessao_atual(sessao) || !consentimentoPermite(perfil))
+    return 0;
+  if (!travaPronta()) return 0;
+  eGer = S.esqGer;
+  ok = (S.perfil == perfil && S.rec && !S.estadoFalhou && nv_perfil_sessao_atual(sessao) &&
+        consentimentoPermite(perfil));
+  nomeImportacao(perfil, nome, sizeof nome);
+  if (ok) ok = caminho(nome, cam, sizeof cam);
+  DTRAVA();
+  if (!ok) return 0;
+  (void)lerImportacao(cam, &st);
+  if (st.sig[k] != contaSig) st.cur[k][0] = 0;
+  st.sig[k] = contaSig;
+  st.comp[k] = completo ? 1 : 0;
+  if (cursor && cursor[0]) sanitizarCursor(cursor, st.cur[k], sizeof st.cur[k]);
+  if (!nv_perfil_sessao_atual(sessao)) return 0;
+  return gravarImportacao(cam, &st, eGer);
+}
+
+typedef struct {
+  FarolGosto g;
+  FarolFichaCache *fc;
+  int64_t obra[FSIN_OBRA_N];
+  Ali ali[FSIN_ALIAS_N];
+  struct { int i; Cred cred; } despejados[5];
+  int nDespejados, nCred, nCredLoc, nObra, obraProx, nAli, sujo, fichaSujo;
+  uint64_t mutGer;
+} CalibracaoAnterior;
+
+static void restauraCalibracao(const CalibracaoAnterior *ant) {
+  for (int i = ant->nDespejados - 1; i >= 0; i--)
+    S.cred[ant->despejados[i].i] = ant->despejados[i].cred;
+  S.nCred = ant->nCred;
+  S.nCredLoc = ant->nCredLoc;
+  S.g = ant->g;
+  S.fc = *ant->fc;
+  memcpy(S.obra, ant->obra, sizeof S.obra);
+  memcpy(S.ali, ant->ali, sizeof S.ali);
+  S.nObra = ant->nObra;
+  S.obraProx = ant->obraProx;
+  S.nAli = ant->nAli;
+  S.sujo = ant->sujo;
+  S.fichaSujo = ant->fichaSujo;
+  S.mutGer = ant->mutGer;
+}
+
+// Capacidade reservada antes da simulacao; a reaplicacao nao aloca.
+static void aplicaCalibracaoCinco(const CatItem *itens, char ids[5][64],
+                                   const uint8_t *series, const FarolFicha *fichas,
+                                   long long agora, CalibracaoAnterior *ant) {
+  for (int i = 0; i < 5; i++) {
+    uint64_t hb = hDom(ids[i], K_MAIS, 1);
+    int64_t baseChave = chaveObra(ids[i], series[i], itens[i].tmdb);
+    int64_t fichaChave = farolficha_chave(&fichas[i]);
+    int64_t baseRes = baseChave ? aliasPara(baseChave) : 0;
+    int64_t fichaRes = fichaChave ? aliasPara(fichaChave) : 0;
+    // A ficha local pode ser provisoria mesmo quando o alias ja aponta para o TMDB.
+    int64_t real = (baseRes > 0 || !fichaRes) ? baseRes : fichaRes;
+    Cred c;
+    if (achaHb(hb) >= 0) continue;
+    farolficha_guardar(&S.fc, &fichas[i]);
+    marcaFichaSuja();
+    if (baseChave && real && real != baseChave && real != baseRes)
+      aliasPoe(baseChave, real);
+    memset(&c, 0, sizeof c);
+    c.idh = h1(ids[i]); c.hb = hb;
+    c.eh = hb ^ mix64((uint64_t)agora ^ (uint64_t)(unsigned)(i + 1));
+    c.quando = agora; c.chave = real;
+    c.delta = FG_D_GOSTOU; c.aplicado = FG_D_GOSTOU;
+    c.faixa = (int16_t)faixaAgora(agora);
+    c.kind = K_MAIS;
+    if (S.nCredLoc >= FSIN_CRED_N) {
+      int velho = credLocalMaisAntigo();
+      if (ant) {
+        ant->despejados[ant->nDespejados].i = velho;
+        ant->despejados[ant->nDespejados++].cred = S.cred[velho];
+      }
+      S.cred[velho] = c;
+    } else {
+      S.cred[S.nCred++] = c;
+      S.nCredLoc++;
+    }
+    aplicar(&fichas[i], real, c.delta, diaDe(agora), c.faixa);
+    marcaSujo();
+  }
+}
+
+static int calibracaoPermitida(int perfil, uint64_t sessao) {
+  return !fioMorre && S.perfil == perfil && perfis_ativo() == perfil && S.rec &&
+         !S.trocando && !S.estadoFalhou && !S.recarrega &&
+         nv_perfil_sessao_atual(sessao) && consentimentoPermite(perfil);
+}
+
+int farolsinal_calibrar_cinco(int perfil, uint64_t sessao,
+                              const CatItem *itens, int n) {
+  FarolFicha fichas[5];
+  char ids[5][64];
+  uint8_t series[5];
+  int i, j;
+
+  if (n != 5 || !itens || perfil < 1 || perfil > CONTA_PERFIL_MAX) return 0;
+  if (!nv_perfil_sessao_atual(sessao) || !consentimentoPermite(perfil))
+    return 0;
+
+  for (i = 0; i < 5; i++) {
+    if (!normalizarObraId(itens[i].imdb, ids[i], sizeof ids[i])) return 0;
+    series[i] = !strcmp(itens[i].tipo, "series") ? 1 : 0;
+    for (j = 0; j < i; j++) {
+      if (series[j] == series[i] && !strcmp(ids[j], ids[i])) return 0;
+    }
+    CatItem norm = itens[i];
+    strcpy(norm.imdb, ids[i]);
+    if (!farolficha_ler_item(&norm, &fichas[i])) return 0;
+    if (fichas[i].nGenero == 0 && fichas[i].nTema == 0 && fichas[i].nPessoa == 0)
+      return 0;
+  }
+
+  for (int tentativa = 0; tentativa < 8; tentativa++) {
+    CalibracaoAnterior ant;
+    LoteDisco lote = {0};
+    char dir[sizeof S.dir], *gm = NULL, *ge = NULL;
+    unsigned char *gf = NULL;
+    size_t nGm = 0, nGe = 0, nGf = 0;
+    if (!travaPronta()) return 0;
+    if (!calibracaoPermitida(perfil, sessao)) { DTRAVA(); return 0; }
+
+    long long agora = agoraS();
+    int novos = 0;
+    for (i = 0; i < 5; i++)
+      if (achaHb(hDom(ids[i], K_MAIS, 1)) < 0) novos++;
+    int vagasLocais = FSIN_CRED_N - S.nCredLoc;
+    int extra = novos < vagasLocais ? novos : vagasLocais;
+    ant.fc = malloc(sizeof *ant.fc);
+    if (!ant.fc || !credReservaMais(extra)) {
+      free(ant.fc);
+      DTRAVA();
+      return 0;
+    }
+    ant.g = S.g;
+    *ant.fc = S.fc;
+    memcpy(ant.obra, S.obra, sizeof S.obra);
+    memcpy(ant.ali, S.ali, sizeof S.ali);
+    ant.nDespejados = 0;
+    ant.nCred = S.nCred; ant.nCredLoc = S.nCredLoc;
+    ant.nObra = S.nObra; ant.obraProx = S.obraProx; ant.nAli = S.nAli;
+    ant.sujo = S.sujo; ant.fichaSujo = S.fichaSujo; ant.mutGer = S.mutGer;
+    aplicaCalibracaoCinco(itens, ids, series, fichas, agora, &ant);
+    if (S.sujo) { gm = textoModelo(&nGm); ge = textoEstado(&nGe); }
+    if (S.fichaSujo) gf = textoFichas(&nGf);
+    int ok = (!S.sujo || (gm && ge)) && (!S.fichaSujo || gf);
+    restauraCalibracao(&ant);
+    int eGer = S.esqGer;
+    uint64_t mutGer0 = S.mutGer;
+    memcpy(dir, S.dir, sizeof dir);
+    DTRAVA();
+    free(ant.fc);
+
+    if (ok && (gm || gf))
+      ok = preparaLoteDisco(&lote, dir, perfil, gm, nGm, ge, nGe, gf, nGf);
+    free(gm); free(ge); free(gf);
+    if (!ok) return 0;
+
+    TRAVA();
+    if (S.esqGer != eGer || !calibracaoPermitida(perfil, sessao)) {
+      DTRAVA();
+      limpaLoteDisco(&lote);
+      return 0;
+    }
+    if (S.mutGer != mutGer0) {
+      DTRAVA();
+      limpaLoteDisco(&lote);
+      continue;
+    }
+    ok = publicaLoteDiscoTrancado(&lote, eGer);
+    if (ok == 1) {
+      aplicaCalibracaoCinco(itens, ids, series, fichas, agora, NULL);
+      S.sujo = S.fichaSujo = 0;
+      if (lote.n) S.ultGrav = agora;
+      S.mutGer++;
+    }
+    DTRAVA();
+    limpaLoteDisco(&lote);
+    if (ok < 0) continue;
+    if (ok && farol_gosto_atualizado) farol_gosto_atualizado();
+    return ok;
+  }
+  return 0;
+}
+
+static unsigned long long contaLegadoSig(void) {
+  unsigned long long h = fnv(sessao_usuario());
+  return h ? h : 1ULL;
+}
+
 static const char *bloco(const char *p, const char *f, const char *nome,
                          const char **fim) {
   char k[24];
@@ -1860,131 +2886,102 @@ static const char *bloco(const char *p, const char *f, const char *nome,
   return *fim ? a : NULL;
 }
 
-typedef struct {
-  char id[DIARIO_ID_MAX];
-  long tmdb;
-  int serie, nota;
-  long long quando;
-} NotaTrakt;
-
 // Um item de /sync/ratings: {"rated_at":...,"rating":8,"type":"movie",
 // "movie":{"ids":{"imdb":"tt0133093","tmdb":603}}} (e "show" para serie).
 // Episodio/temporada avaliados nao entram — o modelo e por titulo (2.1).
-static int lerNotaItem(const char *p, const char *f, NotaTrakt *r) {
-  char tipo[16], quando[48], imdb[DIARIO_ID_MAX];
+static int lerNotaItem(const char *p, const char *f, FarolNotaSync *r,
+                       char *isoOut, size_t isoCap, long long padraoS) {
+  char tipo[16], quando[48], imdb[64];
   const char *ob = NULL, *of = NULL, *ib, *ifim;
+  int nota;
   memset(r, 0, sizeof *r);
+  if (isoOut && isoCap) isoOut[0] = 0;
   if (!js_texto(p, f, "type", tipo, sizeof tipo)) return 0;
-  if (!strcmp(tipo, "movie")) ob = bloco(p, f, "movie", &of);
-  else if (!strcmp(tipo, "show")) { r->serie = 1; ob = bloco(p, f, "show", &of); }
+  if (!strcmp(tipo, "movie")) { r->tipo = DIARIO_FILME; ob = bloco(p, f, "movie", &of); }
+  else if (!strcmp(tipo, "show")) { r->tipo = DIARIO_SERIE; ob = bloco(p, f, "show", &of); }
   else return 0;
-  r->nota = (int)js_num(p, f, "rating", 0);
-  if (r->nota < 1 || r->nota > 10 || !ob || !of) return 0;
+  nota = (int)js_num(p, f, "rating", 0);
+  if (nota < 1 || nota > 10 || !ob || !of) return 0;
+  r->nota = (int8_t)nota;
   ib = bloco(ob, of, "ids", &ifim);
   if (!ib) return 0;
   imdb[0] = 0;
   js_texto(ib, ifim, "imdb", imdb, sizeof imdb);
   r->tmdb = (long)js_num(ib, ifim, "tmdb", 0);
   if (!imdb[0]) {
-    if (r->tmdb <= 0) return 0;        // o app inteiro fala imdb (ou tmdb:N)
+    if (r->tmdb <= 0) return 0;
     snprintf(imdb, sizeof imdb, "tmdb:%ld", r->tmdb);
   }
   snprintf(r->id, sizeof r->id, "%s", imdb);
-  r->quando = agoraS();
+  r->quando = padraoS;
+  r->origem = FSIN_ORIG_TRAKT;
   if (js_texto(p, f, "rated_at", quando, sizeof quando)) {
     long long ms = js_ms_iso(quando);
-    if (ms > 0) r->quando = ms / 1000;
+    if (ms > 0) {
+      r->quando = ms / 1000;
+      if (isoOut && isoCap) snprintf(isoOut, isoCap, "%s", quando);
+    }
   }
   return 1;
 }
 
 int farolsinal_trakt_quer(void) {
-  char cam[1100], nome[64];
-  int tem;
-  FILE *f;
-  TRAVA();
-  if (!S.dir[0]) snprintf(S.dir, sizeof S.dir, "%s", dados_dir());
-  nomeNotas(nome, sizeof nome);
-  tem = caminho(nome, cam, sizeof cam);
-  DTRAVA();
-  if (!tem) return 0;
-  f = fopen(cam, "r");
-  if (f) { fclose(f); return 0; }
-  return 1;
+  int comp = 0;
+  int p = perfis_ativo();
+  if (p < 1 || p > CONTA_PERFIL_MAX) return 0;
+  if (!farolsinal_importacao_pode(p, FSIN_ORIG_TRAKT, contaLegadoSig(),
+                                  NULL, 0, &comp))
+    return 0;
+  return !comp;
 }
 
 void farolsinal_trakt_notas(int perfil, const char *json) {
-  NotaTrakt itens[FSIN_NOTAS_MAX];
-  const char *p;
-  char cam[1100], nome[64], marca[48];
-  int n = 0, gravaMarca = 0, eGer = 0, nMarca = 0;
-  if (!json || perfil < 1) return;
-  for (p = js_raiz_array(json); p && n < FSIN_NOTAS_MAX;
-       p = js_prox(js_fim(p))) {
+  const char *q = json, *arrEnd, *p;
+  FarolNotaSync *itens = NULL;
+  int cap = 0, n = 0, ok = 0;
+  char maxIso[48] = "";
+  uint64_t sess = nv_perfil_sessao_ler();
+
+  if (!json || perfil < 1 || perfil > CONTA_PERFIL_MAX) return;
+  while (*q && (unsigned char)*q <= ' ') q++;
+  if (*q != '[') return;
+  arrEnd = js_fim(q);
+  if (!arrEnd || arrEnd[-1] != ']') return;
+  {
+    const char *tail = arrEnd;
+    while (*tail && (unsigned char)*tail <= ' ') tail++;
+    if (*tail) return;
+  }
+
+  for (p = js_raiz_array(q); p && p < arrEnd; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
-    if (!f) break;
-    if (lerNotaItem(p, f, &itens[n])) n++;
-  }
-  if (!travaPronta()) return;
-  if (S.perfil == perfil) {
-    int i;
-    eGer = S.esqGer;
-    if (S.rec) for (i = 0; i < n; i++) {
-      Cred c;
-      uint64_t hb = hDom(itens[i].id, K_NOTA, 0);
-      int delta = itens[i].nota <= 3 ? FG_D_REPROVOU :
-                  itens[i].nota >= 7 ? FG_D_GOSTOU : 0;
-      if (!delta || achaHb(hb) >= 0) continue;
-      memset(&c, 0, sizeof c);
-      c.idh = h1(itens[i].id);
-      {
-        int j = achaIdh(c.idh);
-        if (j >= 0 || pendTemIdh(c.idh) >= 0) {
-          // O aparelho ja conhece o titulo — a nota nao aquece. MAS uma vez
-          // do diario e o MESMO "gostou" da nota: se a vez somou menos que
-          // ela, a nota so completa ate o maior sinal — nunca a soma dos
-          // dois (ressalva R2 da r1: "terminou" + nota 8 dava +3,0).
-          if (j >= 0 && delta > 0) {
-            int k;
-            for (k = 0; k < S.nCred; k++)
-              if (S.cred[k].idh == c.idh && S.cred[k].kind <= K_GESTO &&
-                  S.cred[k].delta > 0 && S.cred[k].delta < delta) {
-                int64_t real; FarolFicha f;
-                if ((real = pegaFicha(aliasPara(S.cred[k].chave),
-                                      itens[i].id, itens[i].serie, &f))) {
-                  aplicar(&f, real, delta - S.cred[k].delta,
-                          diaDe(itens[i].quando),
-                          (int16_t)faixaAgora(itens[i].quando));
-                  S.sujo = 1;
-                }
-                break;
-              }
-          }
-          // A nota fica registrada mesmo sem aplicar: ela limita as vezes
-          // futuras do titulo via deltaLivre e deduba reentregas pela hb.
-          c.hb = hb; c.eh = hb ^ mix64((uint64_t)itens[i].quando);
-          c.quando = itens[i].quando;
-          c.chave = chaveObra(itens[i].id, itens[i].serie, itens[i].tmdb);
-          c.delta = delta; c.faixa = (int16_t)faixaAgora(itens[i].quando);
-          c.kind = K_NOTA;
-          credPoe(&c); S.sujo = 1;
-          continue;
-        }
+    FarolNotaSync it;
+    char iso[48];
+    if (!f || f > arrEnd) { free(itens); return; }
+    if (lerNotaItem(p, f, &it, iso, sizeof iso, 0)) {
+      if (n == cap) {
+        int nCap = cap ? cap * 2 : 64;
+        FarolNotaSync *nv = realloc(itens, sizeof *nv * (size_t)nCap);
+        if (!nv) { free(itens); return; }
+        itens = nv; cap = nCap;
       }
-      c.hb = hb; c.eh = hb ^ mix64((uint64_t)itens[i].quando);
-      c.quando = itens[i].quando;
-      c.chave = chaveObra(itens[i].id, itens[i].serie, itens[i].tmdb);
-      c.delta = delta; c.faixa = (int16_t)faixaAgora(itens[i].quando);
-      c.kind = K_NOTA;
-      credita(itens[i].id, itens[i].serie, itens[i].tmdb, &c);
+      itens[n++] = it;
+      if (iso[0] && strcmp(iso, maxIso) > 0) snprintf(maxIso, sizeof maxIso, "%s", iso);
     }
-    nomeNotas(nome, sizeof nome);
-    gravaMarca = caminho(nome, cam, sizeof cam);
   }
-  DTRAVA();
-  if (gravaMarca) {
-    nMarca = snprintf(marca, sizeof marca, "1 %lld\n", agoraS());
-    gravaBuf(cam, marca, (size_t)nMarca, 0, eGer);
+
+  ok = farolsinal_importar_notas(perfil, sess, itens, n);
+  free(itens);
+  if (ok) {
+    if (farolsinal_importacao_marcar(perfil, sess, FSIN_ORIG_TRAKT,
+                                     contaLegadoSig(), maxIso, 1)) {
+      char nome[64], cam[1100];
+      TRAVA();
+      nomeNotas(nome, sizeof nome);
+      if (caminho(nome, cam, sizeof cam)) remove(cam);
+      DTRAVA();
+      if (farol_gosto_atualizado_fundo) farol_gosto_atualizado_fundo();
+    }
   }
 }
 
@@ -2008,7 +3005,7 @@ int  farolsinal_recomendar(void) {
 void farolsinal_definir_recomendar(int ligado) {
   if (gostoTravado()) return;
   if (travaPronta()) {
-    if (S.rec != !!ligado) { S.rec = !!ligado; S.sujo = 1; }
+    if (S.rec != !!ligado) { S.rec = !!ligado; marcaSujo(); }
     DTRAVA();
   }
 }
@@ -2035,8 +3032,8 @@ int farolsinal_ficha_do_item(const CatItem *ci, FarolFicha *dst) {
   c = chaveObra(ci->imdb, serie, ci->tmdb);
   if (c) {
     real = aliasPara(c);
-    if (farolficha_obter(&S.fc, real, dst) ||
-        (real != c && farolficha_obter(&S.fc, c, dst)))
+    if (obtemFicha(real, dst) ||
+        (real != c && obtemFicha(c, dst)))
       ok = 1;
   }
   DTRAVA();
@@ -2067,6 +3064,7 @@ void farolsinal_recarregar(void) {
     S.recarrega = 1;
     S.trocando = 1;
     S.pendTroca = S.perfil;
+    S.mutGer++;
     acordaTrab();
   }
   DTRAVA();
@@ -2080,7 +3078,7 @@ void farolsinal_recarregar(void) {
 void farolsinal_restaura_marcar(void) {
   TRAVA();
   garante_i();
-  if (S.perfil > 0) S.recarrega = 1;
+  if (S.perfil > 0 && !S.recarrega) { S.recarrega = 1; S.mutGer++; }
   DTRAVA();
 }
 
@@ -2088,36 +3086,49 @@ void farolsinal_restaura_marcar(void) {
 // instantaneo do backup por aparelho (issue 43) le os arquivos do disco e
 // precisa do estado de agora. Mesma estrada do fio de tras: serializa sob a
 // trava, grava fora dela. Chamavel de qualquer fio.
-void farolsinal_gravar(void) {
-  char cam[1100], nome[64];
+// Recebe a trava e a libera antes da E/S. Mantem as marcas sujas durante o
+// flush para que uma publicacao em lote possa incluir os mesmos arquivos.
+static void descarregaPendenciasTrancado(long long agora) {
+  char dir[sizeof S.dir], cam[1100], nome[64];
   char *gm = NULL, *ge = NULL, *gu = NULL;
   unsigned char *gf = NULL;
   size_t nGm = 0, nGe = 0, nGu = 0, nGf = 0;
-  int p, eGer;
-  if (!travaPronta()) return;
-  p = S.perfil; eGer = S.esqGer;
-  // `recarrega` alto = uma restauracao trocando o arquivo embaixo da RAM:
-  // descarregar agora pisaria nele — modelo/estado ficam para a troca que
-  // so le (ressalva R5 da r1). O cache de fichas nao entra no backup e
-  // desce normal. Contadores locais (`farol-medida`) descem sempre.
+  int p = S.perfil, eGer = S.esqGer;
+  uint64_t gGer = S.gravGer, mGer = S.mutGer;
+  memcpy(dir, S.dir, sizeof dir);
   if (p > 0 && S.sujo && !S.recarrega) {
-    gm = textoModelo(&nGm); ge = textoEstado(&nGe); S.sujo = 0;
+    gm = textoModelo(&nGm); ge = textoEstado(&nGe);
   }
   if (p > 0 && S.usoSujo) { gu = textoMedida(&nGu); S.usoSujo = 0; }
-  if (S.fichaSujo) { gf = textoFichas(&nGf); S.fichaSujo = 0; }
-  S.ultGrav = agoraS();
+  if (S.fichaSujo) gf = textoFichas(&nGf);
+  S.ultGrav = agora;
   DTRAVA();
-  if (p > 0) {
-    if (gm) { nomeGosto(p, nome, sizeof nome);
-      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, gm, nGm, 0, eGer); }
-    if (ge) { nomeEstado(p, nome, sizeof nome);
-      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, ge, nGe, 0, eGer); }
-    if (gu) { nomeMedida(p, nome, sizeof nome);
-      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, gu, nGu, 0, eGer); }
+
+  int okG = 0, okE = 0, okF = 0;
+  if (gm && ge) {
+    nomeGosto(p, nome, sizeof nome);
+    okG = caminhoNaPasta(dir, nome, cam, sizeof cam) && gravaBuf(cam, gm, nGm, 0, eGer, &gGer);
+    nomeEstado(p, nome, sizeof nome);
+    okE = okG && caminhoNaPasta(dir, nome, cam, sizeof cam) && gravaBuf(cam, ge, nGe, 0, eGer, &gGer);
   }
-  if (gf && caminho("farol-fichas.bin", cam, sizeof cam))
-    gravaBuf(cam, gf, nGf, 0, eGer);
+  if (gu) {
+    nomeMedida(p, nome, sizeof nome);
+    if (caminhoNaPasta(dir, nome, cam, sizeof cam)) gravaBuf(cam, gu, nGu, 0, eGer, NULL);
+  }
+  if (gf && caminhoNaPasta(dir, "farol-fichas.bin", cam, sizeof cam))
+    okF = gravaBuf(cam, gf, nGf, 0, eGer, &gGer);
   free(gm); free(ge); free(gu); free(gf);
+
+  TRAVA();
+  if (S.perfil == p && S.esqGer == eGer && S.gravGer == gGer && S.mutGer == mGer) {
+    if (okG && okE) S.sujo = 0;
+    if (okF) S.fichaSujo = 0;
+  }
+  DTRAVA();
+}
+
+void farolsinal_gravar(void) {
+  if (travaPronta()) descarregaPendenciasTrancado(agoraS());
 }
 
 void farolsinal_iniciar(void) {
@@ -2227,7 +3238,7 @@ static void fatiaVarre(int perfil) {
       S.cur = c.qUlt;
       S.curSeq = c.nUlt + (c.qUlt == q0 && seq0 < FSIN_SEQ_TODA ? seq0 : 0);
     } else S.varrer = 0;
-    S.sujo = 1;
+    marcaSujo();
   }
   DTRAVA();
 }
@@ -2405,22 +3416,22 @@ static void trabFatia(void) {
   // diario descarregado depois da troca (evicao)? a carga fria volta aqui,
   // neste fio — nunca no passo (correcao FAROL38D).
   if (S.diaFrio) {
-    p = S.perfil;
+    p = S.perfil; ger = S.esqGer;
+    int restaurado = !S.estadoFalhou && !S.curRest &&
+                     S.cur == LLONG_MIN && S.curSeq == FSIN_SEQ_TODA;
     S.diaFrio = 0;
     DTRAVA();
     if (!fioMorre) aqueceDiario(p);
-    // Diario quente: o modelo restaurado (cursor sentinela) ganha a marca
-    // `curRest` — a entrada mais nova que ja era dele. Sem arquivo de
-    // estado e sem marca gravada, a medida e do diario como esta; o lote
-    // que chegar depois dela volta a pesar (ressalva R1 da r1). A medida
-    // vai SEM a trava: diario_percorrer segura a trava do diario e cbVar,
-    // la dentro, pega m — medir sob m inverteria a ordem das travas.
-    {
-      long long marca = !fioMorre ? marcaDiario(p) : 0;
+    // So um backup sem estado precisa da fronteira entre o diario que ja
+    // entrou no modelo e o proximo lote. Mede fora da trava do Farol.
+    if (restaurado && !fioMorre) {
+      long long marca = marcaDiario(p);
       TRAVA();
-      if (!fioMorre && p == S.perfil && !S.curRest &&
-          S.cur == LLONG_MIN && S.curSeq == FSIN_SEQ_TODA)
+      if (!fioMorre && p == S.perfil && ger == S.esqGer && !S.curRest &&
+          S.cur == LLONG_MIN && S.curSeq == FSIN_SEQ_TODA) {
         S.curRest = marca;
+        S.mutGer++;
+      }
       DTRAVA();
     }
     return;
@@ -2429,30 +3440,7 @@ static void trabFatia(void) {
   // a E/S vai sem ela (correcao FAROL38D: nem este fio segura a trava no
   // disco; a fronteira do esquecer/sair e conferida no rename).
   if ((S.sujo || S.fichaSujo || S.usoSujo) && agora - S.ultGrav >= FSIN_GRAVA_S) {
-    char cam[1100], nome[64];
-    char *gm = NULL, *ge = NULL, *gu = NULL; unsigned char *gf = NULL;
-    size_t nGm = 0, nGe = 0, nGu = 0, nGf = 0;
-    int pGrav = S.perfil, eGer = S.esqGer;
-    S.ultGrav = agora;
-    // `recarrega` alto = restauracao pisando o arquivo: a gravacao da RAM
-    // velha espera a troca que so le o disco (ressalva R5 da r1).
-    if (S.sujo && !S.recarrega) {
-      gm = textoModelo(&nGm); ge = textoEstado(&nGe); S.sujo = 0;
-    }
-    if (S.usoSujo) { gu = textoMedida(&nGu); S.usoSujo = 0; }
-    if (S.fichaSujo) { gf = textoFichas(&nGf); S.fichaSujo = 0; }
-    DTRAVA();
-    if (pGrav > 0) {
-      if (gm) { nomeGosto(pGrav, nome, sizeof nome);
-        if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, gm, nGm, 0, eGer); }
-      if (ge) { nomeEstado(pGrav, nome, sizeof nome);
-        if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, ge, nGe, 0, eGer); }
-      if (gu) { nomeMedida(pGrav, nome, sizeof nome);
-        if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, gu, nGu, 0, eGer); }
-    }
-    if (gf && caminho("farol-fichas.bin", cam, sizeof cam))
-      gravaBuf(cam, gf, nGf, 0, eGer);
-    free(gm); free(ge); free(gu); free(gf);
+    descarregaPendenciasTrancado(agora);
     return;
   }
   DTRAVA();
@@ -2492,7 +3480,7 @@ void farolsinal_passo(int momentoBom) {
     // pendencias velhas demais morrem: a ficha nao veio em 30 dias
     for (i = S.nPend - 1; i >= 0; i--)
       if (S.pend[i].c.quando < agora - (long long)FSIN_PEND_DIAS * 86400)
-        { pendTira(i); S.sujo = 1; }
+        { pendTira(i); marcaSujo(); }
     varre = S.varrer;
   } else varre = 0;
   // conferidas, trocas de perfil, cargas e gravacoes vao para o fio de
@@ -2524,6 +3512,7 @@ void farolsinal_sair(void) {
   size_t nGm = 0, nGe = 0, nGu = 0, nGf = 0;
   int vivo, tvivo, p;
   TRAVA();
+  if (fioMorre) { DTRAVA(); return; }  // a primeira saida ja tomou a copia do estado
   garante_i();
   // NAO espera busca, troca nem varredura em curso: o fio da UI nao pode
   // pendurar na saida (correcao FAROL38B/C). Os fios veem fioMorre e
@@ -2543,18 +3532,19 @@ void farolsinal_sair(void) {
     if (S.usoSujo) gu = textoMedida(&nGu);
   }
   if (S.fc.sujo || S.fc.n) gf = textoFichas(&nGf);
+  credLimpa();
   S.fc.sujo = 0; S.sujo = 0; S.usoSujo = 0; S.trocando = 0;
   DTRAVA();
   if (p > 0) {
     if (gm) { nomeGosto(p, nome, sizeof nome);
-      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, gm, nGm, 1, 0); }
+      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, gm, nGm, 1, 0, NULL); }
     if (ge) { nomeEstado(p, nome, sizeof nome);
-      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, ge, nGe, 1, 0); }
+      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, ge, nGe, 1, 0, NULL); }
     if (gu) { nomeMedida(p, nome, sizeof nome);
-      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, gu, nGu, 1, 0); }
+      if (caminho(nome, cam, sizeof cam)) gravaBuf(cam, gu, nGu, 1, 0, NULL); }
   }
   if (gf && caminho("farol-fichas.bin", cam, sizeof cam))
-    gravaBuf(cam, gf, nGf, 1, 0);
+    gravaBuf(cam, gf, nGf, 1, 0, NULL);
   free(gm); free(ge); free(gu); free(gf);
   if (vivo) pthread_detach(fioId);
   if (tvivo) pthread_detach(fioTrabId);
@@ -2582,6 +3572,8 @@ void farolsinal_esquecer(void) {
     if (caminho(nome, cam, sizeof cam)) remove(cam);
     nomeMedida(p, nome, sizeof nome);
     if (caminho(nome, cam, sizeof cam)) remove(cam);
+    nomeImportacao(p, nome, sizeof nome);
+    if (caminho(nome, cam, sizeof cam)) remove(cam);
   }
   // A marca das notas e por CONTA (hash do usuario) — e o logout de verdade
   // limpa a sessao ANTES do esquecer (ajustes.c), entao o nome nao pode
@@ -2598,20 +3590,22 @@ void farolsinal_esquecer(void) {
   if (caminho("farol-fichas.bin", cam, sizeof cam)) remove(cam);
   farolgosto_iniciar(&S.g, (uint16_t)S.perfil);
   farolficha_cache_iniciar(&S.fc);
-  S.nCred = S.nPend = S.nObra = S.obraProx = S.nAli = 0;
+  credLimpa();
+  S.nPend = S.nObra = S.obraProx = S.nAli = 0;
   S.nPed = S.nTempChk = S.nOri = S.oriProx = 0;
   memset(&S.uso, 0, sizeof S.uso);
   memset(&S.usoAlvo, 0, sizeof S.usoAlvo);
   S.usoSujo = 0;
   S.cur = 0; S.curSeq = 0; S.curRest = 0; S.varDe = 0; S.varCur = 0;
   S.varSeq = 0; S.varrer = 1; S.varGer++; S.nVarId = 0;
-  S.largadaVarrida = 0; S.rec = 1;
+  S.largadaVarrida = 0; S.rec = 1; S.estadoFalhou = 0;
   S.sujo = 0;
   S.fichaSujo = 0;
   S.esqGer++;                 // invalida gravacao/varredura/conferida em voo
   S.diaFrio = 0;
   S.recarrega = 0;
   if (S.trocando) { S.trocando = 0; S.pendTroca = 0; }
+  S.mutGer++;
   DTRAVA();
 }
 
@@ -2635,21 +3629,29 @@ void farolsinal_zerar_gosto(void) {
     if (caminho(nome, cam, sizeof cam)) remove(cam);
     nomeMedida(S.perfil, nome, sizeof nome);
     if (caminho(nome, cam, sizeof cam)) remove(cam);
+    nomeImportacao(S.perfil, nome, sizeof nome);
+    if (caminho(nome, cam, sizeof cam)) remove(cam);
+  }
+  {
+    nomeNotas(nome, sizeof nome);
+    if (caminho(nome, cam, sizeof cam)) remove(cam);
   }
   farolgosto_iniciar(&S.g, (uint16_t)S.perfil);
-  S.nCred = S.nPend = S.nObra = S.obraProx = S.nAli = 0;
+  credLimpa();
+  S.nPend = S.nObra = S.obraProx = S.nAli = 0;
   S.nPed = S.nTempChk = S.nOri = S.oriProx = 0;
   memset(&S.uso, 0, sizeof S.uso);
   memset(&S.usoAlvo, 0, sizeof S.usoAlvo);
   S.usoSujo = 0;
   S.cur = 0; S.curSeq = 0; S.curRest = 0; S.varDe = 0; S.varCur = 0;
   S.varSeq = 0; S.varrer = 1; S.varGer++; S.nVarId = 0;
-  S.largadaVarrida = 0; S.rec = 1;
+  S.largadaVarrida = 0; S.rec = 1; S.estadoFalhou = 0;
   S.sujo = 0;                  // nada do modelo velho para gravar de volta
   S.esqGer++;                  // invalida gravacao/varredura/conferida em voo
   S.diaFrio = 0;
   S.recarrega = 0;
   if (S.trocando) { S.trocando = 0; S.pendTroca = 0; }
+  S.mutGer++;
   DTRAVA();
 }
 
@@ -2673,12 +3675,13 @@ void farolsinal_teste_zera(void) {
   S.curRest = 0; S.varDe = 0; S.varCur = 0; S.varSeq = 0;
   S.varrer = 0; S.varGer++; S.nVarId = 0; S.largadaVarrida = 0;
   S.momentoBom = 1;
-  S.nCred = S.nPend = S.nObra = S.obraProx = S.nAli = 0;
+  credLimpa();
+  S.nPend = S.nObra = S.obraProx = S.nAli = 0;
   S.nPed = S.nTempChk = S.nOri = S.oriProx = 0;
   memset(&S.uso, 0, sizeof S.uso);
   memset(&S.usoAlvo, 0, sizeof S.usoAlvo);
   S.usoSujo = 0;
-  S.sujo = S.fichaSujo = 0; S.ultGrav = 0;
+  S.sujo = S.fichaSujo = S.estadoFalhou = 0; S.ultGrav = 0;
   S.trocando = S.pendTroca = S.diaFrio = S.recarrega = 0; S.esqGer++;
   fioMorre = 0;                          // "reboot" tambem do fio lento
   DTRAVA();

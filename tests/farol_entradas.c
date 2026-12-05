@@ -108,13 +108,21 @@ static void testarEntradaDpad(int lista, int avisos) {
   // Entra em Sobre e ajuda e navega por D-pad ate a entrada Farol.
   tecla(SDLK_RETURN);
   assert(triIlha == TRI_LISTA && !focoIndice && secAtual == AJS_SOBRE);
+  if (triBladeLayout()) {
+    steps = 0;
+    while (!(triTopico(focoItem) && !strcmp(TELA[focoItem].titulo, "Farol")) &&
+           steps++ < AJ_N_TELA) tecla(SDLK_DOWN);
+    assert(triTopico(focoItem) && !strcmp(TELA[focoItem].titulo, "Farol"));
+    tecla(SDLK_RETURN);
+    assert(triSubmenu >= 0);
+  }
   steps = 0;
   while (focoOp != AJ_FAROL && steps++ < 20) tecla(SDLK_DOWN);
   assert(focoOp == AJ_FAROL);
   assert(strcmp(rotuloOpcao(AJ_FAROL), FT_NOME) == 0);
   assert(strcmp(ajVisualIcone(AJ_FAROL), "aj_farol") == 0);
 
-  // OK abre o Farol (resolver_abrir()) mesmo com Avisos do Farol desligado.
+  // OK abre o diagnóstico do Farol mesmo com Avisos do Farol desligado.
   tecla(SDLK_RETURN);
   assert(resolver_aberto() == 1);
   assert(resolver_fase() == RESOLVER_FASE_SINTOMA);
@@ -173,17 +181,17 @@ int main(int argc, char **argv) {
       assert(strstr(res[idx].caminho, "Sobre e ajuda") != NULL);
       assert(strcmp(res[idx].icone, "aj_info") == 0);
     }
-    // Em ingles tambem traduz para "Beacon" sem editar idioma_*.h.
+    // Em ingles tambem traduz para "Sense" sem editar idioma_*.h.
     valor[AJ_IDIOMA] = IDIOMA_EN + 1;
     {
-      int idx = buscarFarol("beacon", res, AJ_N);
+      int idx = buscarFarol("sense", res, AJ_N);
       assert(idx >= 0);
-      assert(strcmp(res[idx].titulo, "Beacon") == 0);
+      assert(strcmp(res[idx].titulo, "Sense") == 0);
     }
     valor[AJ_IDIOMA] = IDIOMA_PT + 1;
   }
 
-  // Selecionar resultado da busca (ajustes_abrir_opcao) + OK abre resolver_abrir().
+  // Selecionar resultado da busca (ajustes_abrir_opcao) + OK abre o diagnóstico.
   resolver_teste_esquecer();
   ajustes_abrir_opcao(AJ_FAROL);
   ajustes_iniciar();

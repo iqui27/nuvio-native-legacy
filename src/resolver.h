@@ -29,6 +29,8 @@
 
 // Abre a tela de qualquer lugar (Ajustes › Ajuda).
 void resolver_abrir(void);
+// Abre somente o diagnostico de reproducao (Glass UI, sem a coluna direita).
+void resolver_abrir_diagnostico(void);
 // Abre ja testando `sintoma` (RES_S_*): a tela cai no veredito, sem a pessoa
 // escolher o sintoma (o aviso do Farol na ilha, issue 20). Fora da faixa = abrir.
 void resolver_abrir_sintoma(int sintoma);
@@ -51,6 +53,9 @@ int  resolver_pedido(void);
 // nas outras e sempre 0. Os dois sao consumidos junto com resolver_pedido().
 int  resolver_pedido_acao(void);
 int  resolver_pedido_persistir(void);
+typedef int (*ResolverExtraFn)(int acao, int persistir);
+void resolver_ao_executar_extra(ResolverExtraFn fn);
+int  resolver_executar_extra(int acao, int persistir);
 // OK num cartaz de "Achar o que ver" (#25): devolve 1 UMA vez com a identidade
 // completa do cartaz selecionado (`FarolAchaPedido`) para validacao no
 // catalogo vivo em `app.c` antes de abrir o detalhe e fechar o Farol.

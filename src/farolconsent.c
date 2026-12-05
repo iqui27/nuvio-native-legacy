@@ -1,5 +1,5 @@
 // FAROLCONSENT — consentimento explicito por perfil para o compositor LLM
-// (issue 53). Sem SDL, sem rede, sem _Thread_local, sem log de titulo/perfil.
+// (issue 53). Sem SDL, sem rede, sem armazenamento por thread, sem log de titulo/perfil.
 #include "farolconsent.h"
 #include <ctype.h>
 #include <pthread.h>

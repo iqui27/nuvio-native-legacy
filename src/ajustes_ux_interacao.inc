@@ -563,7 +563,7 @@ static int uxEvento(SDL_Keycode k) {
         if (t == AJ2_T_DIF) { uxListarDiferencas(); uxDifFoco = 0; uxIndice = 1; focoIndice = 0; return 1; }
         if (t == AJ2_T_LAYOUT) return uxAlternarLayout();   // o foco fica na pilula
         if (t == AJ2_T_TOUR) { tourAbrir(); return 1; }
-        if (t == AJ2_T_RESOLVER) { resolver_abrir(); return 1; }
+        if (t == AJ2_T_RESOLVER) { resolver_abrir_diagnostico(); return 1; }
         guiaAbrir(0); guiaDoIndice = 1;
         return 1;
       }

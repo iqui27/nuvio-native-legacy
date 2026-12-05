@@ -57,6 +57,11 @@ srcs=(
   src/addonmodo.c
   src/extplayer.c
   src/badges.c
+  src/relogio.c
+  src/legtemp.c
+  src/perdi.c
+  src/js.c
+  src/jsw.c
 )
 
 "$ccbin" "${flags[@]}" tests/farol_cartao.c "${srcs[@]}" "$linker" -lm -lpthread -o "$work/cartao"

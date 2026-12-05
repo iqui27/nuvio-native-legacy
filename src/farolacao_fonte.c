@@ -39,7 +39,8 @@ static uint64_t dvAcrescentado;
 
 int farolacao_fonte_acao_valida(int acao) {
   return acao == FAROL_A_PROXIMA_FONTE || acao == FAROL_A_FONTE_SEM_DV ||
-         acao == FAROL_A_FONTE_SEM_DTS || acao == FAROL_A_FONTE_MENOR;
+         acao == FAROL_A_FONTE_SEM_DTS || acao == FAROL_A_FONTE_MENOR ||
+         acao == FAROL_A_FONTE_OUTRO_FORMATO;
 }
 
 // --- tentadas / abandonadas pelo Farol --------------------------------------
@@ -136,9 +137,39 @@ void farolacao_fonte_elegibilidade(const FarolFonteLinha *l, int n,
     if (menorQue(&l[i], a)) out->menor = 1;
   }
 }
+static int mesmoFormatoBasico(const FarolFonteLinha *c, const FarolFonteLinha *a) {
+  return c->dv == a->dv && c->hdr == a->hdr && c->av1 == a->av1 &&
+         c->hevc == a->hevc && c->mkv == a->mkv;
+}
+
+static int evitaFormatoPesado(const FarolFonteLinha *c, const FarolFonteLinha *a) {
+  if (a->dv && c->dv) return 0;
+  if (a->av1 && c->av1) return 0;
+  if (a->hdr && c->hdr) return 0;
+  if (a->hevc && c->hevc) return 0;
+  if (a->mkv && c->mkv) return 0;
+  return !mesmoFormatoBasico(c, a);
+}
+
 int farolacao_fonte_escolher(int acao, const FarolFonteLinha *l, int n, unsigned geracao) {
   if (!l || n <= 0 || !farolacao_fonte_acao_valida(acao)) return -1;
   const FarolFonteLinha *a = linhaAtual(l, n);
+  if (acao == FAROL_A_FONTE_OUTRO_FORMATO) {
+    if (a) {
+      for (int i = 0; i < n; i++) {
+        if (!candidata(&l[i], geracao)) continue;
+        if (evitaFormatoPesado(&l[i], a)) return l[i].indice;
+      }
+      for (int i = 0; i < n; i++) {
+        if (!candidata(&l[i], geracao)) continue;
+        if (!mesmoFormatoBasico(&l[i], a)) return l[i].indice;
+      }
+    }
+    for (int i = 0; i < n; i++) {
+      if (candidata(&l[i], geracao)) return l[i].indice;
+    }
+    return -1;
+  }
   for (int i = 0; i < n; i++) {
     if (!candidata(&l[i], geracao)) continue;
     switch (acao) {
