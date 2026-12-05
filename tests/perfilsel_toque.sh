@@ -9,5 +9,5 @@ libs=()
 if [ "$(uname -s)" = Darwin ]; then flags+=(-Wl,-dead_strip);
 else flags+=(-Wl,--gc-sections); libs+=(-lm); fi
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
-cc "${flags[@]}" tests/perfilsel_toque.c -o "$dir/teste" "${libs[@]}"
+cc "${flags[@]}" tests/perfilsel_toque.c -o "$dir/teste" ${libs[@]+"${libs[@]}"}
 "$dir/teste"
