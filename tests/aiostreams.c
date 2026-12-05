@@ -229,6 +229,13 @@ int main(void) {
   assert(aio_status_catalog(proxyAllNull, proxyCatalog) && proxyCatalog->loaded);
   assert(proxyCatalog->proxyEnabled == -1 && proxyCatalog->proxyForced == -1 && proxyCatalog->proxyForcedFields == 0);
   free(proxyCatalog);
+  const char *proxyEmptyServices =
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"enabled\":null,\"id\":null,\"url\":null,"
+    "\"publicUrl\":null,\"publicIp\":null,\"credentials\":null,\"disableProxiedAddons\":false,\"proxiedServices\":[]}}}}}";
+  proxyCatalog = calloc(1, sizeof *proxyCatalog); assert(proxyCatalog);
+  assert(aio_status_catalog(proxyEmptyServices, proxyCatalog) && proxyCatalog->loaded);
+  assert(proxyCatalog->proxyForcedFields == AIO_PROXY_FIELD_PROXIED_SERVICES);
+  free(proxyCatalog);
   const char *proxyOverrides =
     "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"enabled\":false,\"url\":\"INERT_FORCED_URL\","
     "\"id\":null,\"publicUrl\":null,\"publicIp\":null,\"credentials\":null,\"disableProxiedAddons\":false,\"proxiedServices\":null}},"
