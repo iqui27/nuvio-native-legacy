@@ -44,10 +44,17 @@ void dts_playback_next_audio_route(int truehd, int fixed, int dts_off);
  * (pipeline flush plus engine seek/audio reuse) instead of a fresh Load for
  * each command. The bounded no-progress reload stays authoritative. */
 void dts_playback_next_seamless(int enabled);
+/* ordinal_confirmed is nonzero only when ordinal/count describe the file
+ * order itself (for example a controller-resolved MKV ordinal), not merely a
+ * position copied from the TV list. */
+/* subtype_exact: selected.codec's DTS-HD subtype came from exact MKV
+ * CodecID/frame evidence. Without it, a plain "dts-hd" label is the TV's
+ * umbrella label and covers both non-MA DTS-HD and Master Audio. */
 DtsPlayback *dts_playback_start(const char *url, const char *headers,
                                int audio_stream, double position,
                                int paused, const char *window, int webos_major,
-                               const DtsTrack *selected, int ordinal, int count);
+                               const DtsTrack *selected, int ordinal, int count, int ordinal_confirmed,
+                               int subtype_exact);
 void dts_playback_status(DtsPlayback *p, DtsPlaybackStatus *out);
 int dts_playback_event(DtsPlayback *p, char *json, size_t n);
 void dts_playback_pause(DtsPlayback *p, int paused);

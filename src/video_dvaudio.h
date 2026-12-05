@@ -7,18 +7,26 @@
 
 #include <string.h>
 #include <ctype.h>
+#include <strings.h>
+#include "mkv_dts.h"
 
-// 1 = DTS row Off (Matis94 cba4365a0): DTS never feeds the DV path.
-static int nv_dvaudio_sem_dts;
+// DTS em qualquer grafia/normalizacao que os probes devolvem: CodecID MKV
+// canonico (A_DTS*), rotulo generico da TV/engine (dts, DTS-HD MA) ou MIME.
+static inline int nv_dvaudio_dts_codec(const char *c) {
+  return c && (!strncasecmp(c, "A_DTS", 5) || !strncasecmp(c, "dts", 3) ||
+               !strncasecmp(c, "audio/vnd.dts", 13));
+}
 // 0 = o caminho nao alimenta; 1..3 = alimenta (3 = E-AC-3, melhor).
-static inline int nv_dvaudio_nota_codec(const char *c) {
+// dtsAlimenta = 0: o DTS nao pode alimentar esta decisao (linha Off, ou DTS nativo
+// vencendo o DV sem o passthrough integral); o caminho nao o converte.
+static inline int nv_dvaudio_nota_codec(const char *c, int dtsAlimenta) {
   if (!strcmp(c, "A_EAC3")) return 3;
   if (!strcmp(c, "A_AC3")) return 2;
-  if (!strncmp(c, "A_DTS", 5)) return !nv_dvaudio_sem_dts;
+  if (dtsAlimenta && nv_dvaudio_dts_codec(c)) return 1;
   return 0;
 }
 
-static inline int nv_dvaudio_alimentavel(const char *c) { return nv_dvaudio_nota_codec(c) > 0; }
+static inline int nv_dvaudio_alimentavel(const char *c, int dtsAlimenta) { return nv_dvaudio_nota_codec(c, dtsAlimenta) > 0; }
 
 static inline int nv_dvaudio_tem_atmos(const char *nome) {
   size_t n = strlen(nome), i, k;
@@ -41,11 +49,11 @@ static inline int nv_dvaudio_tem_atmos(const char *nome) {
 // no empate final, a primeira do arquivo.
 static inline int nv_dvaudio_escolher(int n, int atual, const char (*codec)[16],
                                       const char (*idioma)[8], const char (*rotulo)[48],
-                                      int (*casa)(const char *, const char *)) {
+                                      int (*casa)(const char *, const char *), int dtsAlimenta) {
   int i, melhor = -1, notaMelhor = 0, atmosMelhor = 0;
   if (atual < 0 || atual >= n) return -1;
   for (i = 0; i < n; i++) {
-    int nota = nv_dvaudio_nota_codec(codec[i]), atmos;
+    int nota = nv_dvaudio_nota_codec(codec[i], dtsAlimenta), atmos;
     if (i == atual || !nota) continue;
     if (!idioma[atual][0] ? idioma[i][0] != 0 : (!idioma[i][0] || !casa(idioma[i], idioma[atual]))) continue;
     atmos = nv_dvaudio_tem_atmos(rotulo[i]);
@@ -67,23 +75,80 @@ static inline int nv_dvaudio_escolher(int n, int atual, const char (*codec)[16],
 // lados nao contradiz. Lista da TV ainda vazia (sourceInfo nao chegou): a TV
 // toca a faixa padrao, e vale o indice como sempre. Devolve o ordinal no MKV, ou
 // -1 sem correspondencia segura (quem chama nao troca).
+static inline const char *nv_dvaudio_familia(const char *codec,
+                                             const char *(*familia)(const char *)) {
+  const char *f = familia(codec ? codec : "");
+  if (nv_dvaudio_dts_codec(f)) return "DTS";
+  return f;
+}
+
+static inline const char *nv_dvaudio_subtipo(const char *codec, int dtsKind,
+                                             const char *(*familia)(const char *)) {
+  if (nv_dvaudio_dts_codec(codec) && dtsKind == NV_DTS_KIND_MA) return "DTS-HD MA";
+  if (nv_dvaudio_dts_codec(codec) && dtsKind == NV_DTS_KIND_HD) return "DTS-HD";
+  return familia(codec ? codec : "");
+}
+
+static inline int nv_dvaudio_dts_incerto(const char *codec, int dtsKind,
+                                         const char *(*familia)(const char *)) {
+  const char *f = familia(codec ? codec : "");
+  return !strcmp(f, "DTS") && dtsKind != NV_DTS_KIND_CORE &&
+         dtsKind != NV_DTS_KIND_HD && dtsKind != NV_DTS_KIND_MA;
+}
+
+static inline int nv_dvaudio_dts_hd_amplo(const char *codec, int dtsKind,
+                                          const char *(*familia)(const char *)) {
+  const char *sub = nv_dvaudio_subtipo(codec, dtsKind, familia);
+  return !strcmp(sub, "DTS-HD MA") || !strcmp(sub, "DTS-HD") || !strcmp(sub, "DTS:X");
+}
+
 static inline int nv_dvaudio_localizar(int nTv, int nMkv, int atualTv, const char *tvIdioma,
                                        const char *tvCodec, int tvCanais,
                                        const char (*codec)[16], const char (*idioma)[8],
-                                       const int *canais,
+                                       const int *canais, const int *dtsKind,
                                        int (*casa)(const char *, const char *),
                                        const char *(*familia)(const char *)) {
   int i, achou = -1, n = 0;
-  const char *ft = familia(tvCodec ? tvCodec : "");
-#define NV_DVAUDIO_CASA(i) \
-  ((!tvIdioma || !tvIdioma[0] || !idioma[i][0] || !strcmp(idioma[i], "und") || casa(idioma[i], tvIdioma)) && \
-   (!ft[0] || !familia(codec[i])[0] || !strcmp(ft, familia(codec[i]))) && \
+  const char *ftOriginal = familia(tvCodec ? tvCodec : "");
+  const char *ft = nv_dvaudio_familia(tvCodec, familia);
+#define NV_DVAUDIO_IDIOMA_CANAIS(i) \
+  ((!tvIdioma || !tvIdioma[0] || !strcmp(tvIdioma, "und") || !idioma[i][0] || !strcmp(idioma[i], "und") || casa(idioma[i], tvIdioma)) && \
    (tvCanais <= 0 || !canais || canais[i] <= 0 || canais[i] == tvCanais))
   if (atualTv < 0) return -1;
   if (nTv <= 0) return atualTv < nMkv ? atualTv : -1;
+  if (!strcmp(ftOriginal, "DTS-HD")) {
+    /* DTS-HD is an umbrella label: it excludes the plain core but does not
+     * distinguish Master Audio from lossy DTS-HD. Equal counts do not prove
+     * that a reordered TV list still has the file order, so metadata must keep
+     * every proven HD/MA candidate and fail closed while an unclassified DTS
+     * row can still be one of them. */
+    int incerto = 0;
+    for (i = 0; i < nMkv; i++) if (NV_DVAUDIO_IDIOMA_CANAIS(i)) {
+      int kind = dtsKind ? dtsKind[i] : 0;
+      if (nv_dvaudio_dts_hd_amplo(codec[i], kind, familia)) { achou = i; n++; }
+      else if (nv_dvaudio_dts_incerto(codec[i], kind, familia)) incerto++;
+    }
+    return n == 1 && !incerto ? achou : -1;
+  }
+  if (nv_dvaudio_dts_codec(ftOriginal) && strcmp(ftOriginal, "DTS")) {
+    /* Rotulo explicito de subtipo (DTS-HD MA/DTS:X): ele identifica a variante e
+     * nao pode ser diluido na familia DTS. Uma variante DTS de subtipo ainda
+     * desconhecido continua possivel; sem exclusao dela, falha fechado. */
+    int incerto = 0;
+    for (i = 0; i < nMkv; i++) if (NV_DVAUDIO_IDIOMA_CANAIS(i)) {
+      int kind = dtsKind ? dtsKind[i] : 0;
+      if (!strcmp(ftOriginal, nv_dvaudio_subtipo(codec[i], kind, familia))) { achou = i; n++; }
+      else if (nv_dvaudio_dts_incerto(codec[i], kind, familia)) incerto++;
+    }
+    return n == 1 && !incerto ? achou : -1;
+  }
+#define NV_DVAUDIO_CASA(i) \
+  (NV_DVAUDIO_IDIOMA_CANAIS(i) && \
+   (!ft[0] || !nv_dvaudio_familia(codec[i], familia)[0] || !strcmp(ft, nv_dvaudio_familia(codec[i], familia))))
   if (nTv == nMkv && atualTv < nMkv && NV_DVAUDIO_CASA(atualTv)) return atualTv;
   for (i = 0; i < nMkv; i++) if (NV_DVAUDIO_CASA(i)) { achou = i; n++; }
 #undef NV_DVAUDIO_CASA
+#undef NV_DVAUDIO_IDIOMA_CANAIS
   return n == 1 ? achou : -1;
 }
 
@@ -95,9 +160,9 @@ static inline int nv_dvaudio_localizar(int nTv, int nMkv, int atualTv, const cha
 // Devolve o indice da faixa NO MKV (ordinal entre as faixas de audio), ou -1.
 static inline int nv_dvaudio_decidir(int nTv, int nMkv, int atual, const char (*codec)[16],
                                      const char (*idioma)[8], const char (*rotulo)[48],
-                                     int (*casa)(const char *, const char *)) {
+                                     int (*casa)(const char *, const char *), int dtsAlimenta) {
   (void)nTv;
-  return nv_dvaudio_escolher(nMkv, atual, codec, idioma, rotulo, casa);
+  return nv_dvaudio_escolher(nMkv, atual, codec, idioma, rotulo, casa, dtsAlimenta);
 }
 
 typedef struct {
@@ -108,9 +173,8 @@ typedef struct {
 static inline int nv_dvaudio_par(const NvDvAudioTrack *a, const NvDvAudioTrack *b,
                                 int (*casa)(const char *, const char *),
                                 const char *(*familia)(const char *)) {
-  const char *ac = familia(a->codec), *bc = familia(b->codec);
-  if (!strncmp(ac, "DTS", 3)) ac = "DTS";
-  if (!strncmp(bc, "DTS", 3)) bc = "DTS";
+  const char *ac = nv_dvaudio_familia(a->codec, familia);
+  const char *bc = nv_dvaudio_familia(b->codec, familia);
   return (!a->idioma[0] || !b->idioma[0] || !strcmp(a->idioma, "und") ||
           !strcmp(b->idioma, "und") || casa(a->idioma, b->idioma)) &&
          (!ac[0] || !bc[0] || !strcmp(ac, bc)) &&
