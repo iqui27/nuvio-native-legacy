@@ -364,7 +364,7 @@ static void testHubStatusAndPhoneEditors(void) {
   assertDraftString("presets.0.type", "custom");
   assertDraftString("presets.0.options.url", "https://custom.invalid/manifest.json?token=synthetic");
   assertDraftString("presets.0.options.manifestUrl", "https://custom.invalid/manifest.json?token=synthetic");
-  assertDraftString("presets.0.options.resources.0", "stream");
+  assert(!editPathExists("presets.0.options.resources"));
 
   subEditReset();
   foco = 6; acao();
@@ -372,6 +372,15 @@ static void testHubStatusAndPhoneEditors(void) {
   phoneDraws = 0; secoes(); assert(phoneDraws == 1);
   submitPhoneText(25, "https://shortcut.invalid/manifest.json");
   assertDraftString("presets.1.options.url", "https://shortcut.invalid/manifest.json");
+  assert(!editPathExists("presets.1.options.resources"));
+  {
+    AioMarketplacePreset emptyCustom = {0};
+    snprintf(emptyCustom.type, sizeof emptyCustom.type, "custom");
+    char customJson[512];
+    assert(buildPresetAddJson(&emptyCustom, "custom", "Custom", "https://empty.invalid/manifest.json", customJson, sizeof customJson));
+    assert(strstr(customJson, "\"manifestUrl\":\"https://empty.invalid/manifest.json\""));
+    assert(!strstr(customJson, "\"resources\""));
+  }
 
   editState.statusCat = calloc(1, sizeof *editState.statusCat);
   assert(editState.statusCat);
@@ -381,7 +390,10 @@ static void testHubStatusAndPhoneEditors(void) {
     "{\"id\":\"pin\",\"type\":\"password\"},{\"id\":\"private\",\"type\":\"string\",\"secret\":true},"
     "{\"id\":\"mode\",\"type\":\"select\",\"options\":[\"c0\",\"c1\",\"c2\",\"c3\",\"c4\",\"c5\",\"c6\",\"c7\","
     "\"c8\",\"c9\",\"c10\",\"c11\",\"c12\",\"c13\",\"c14\",\"c15\",\"c16\",\"c17\",\"c18\",\"c19\","
-    "\"c20\",\"c21\",\"c22\",\"c23\",\"c24\",\"c25\",\"c26\",\"c27\",\"c28\",\"c29\",\"c30\",\"c31\"]}]},"
+    "\"c20\",\"c21\",\"c22\",\"c23\",\"c24\",\"c25\",\"c26\",\"c27\",\"c28\",\"c29\",\"c30\",\"c31\"]},"
+    "{\"id\":\"resources\",\"type\":\"multi-select\",\"options\":[\"catalog\",\"meta\",\"subtitles\",\"addon_catalog\"]},"
+    "{\"id\":\"mediaTypes\",\"type\":\"multi-select\",\"options\":[\"movie\",\"series\",\"anime\"]},"
+    "{\"id\":\"tags\",\"type\":\"multi-select\",\"options\":[\"alpha\",\"beta\"]}]},"
     "{\"type\":\"custom\",\"supportedResources\":[\"subtitles\"]}]}",
     editState.statusCat));
   openSub(SUB_FONTES_MARKETPLACE, 0, 0);
@@ -415,8 +427,24 @@ static void testHubStatusAndPhoneEditors(void) {
   assert(editSetStrPath("presets.3.options.mode", "c30"));
   foco = 12; acao();
   assertDraftString("presets.3.options.mode", "c31");
+  foco = 13; acao();
+  assertDraftString("presets.3.options.resources.0", "subtitles");
+  assertDraftString("presets.3.options.resources.1", "future,resource-with-a-name-over-thirty-two-characters");
+  assert(editReadBool("presets.3.options.resources.2.future", 0));
+  foco = 14; acao();
+  assertDraftString("presets.3.options.mediaTypes.0", "movie");
+  assert(editSetRawPath("presets.3.options.tags", "[\"alpha\",\"futureTag\"]"));
+  mensagem[0] = 0;
+  foco = 15; acao();
+  assert(mensagem[0] != 0);
+  assertDraftString("presets.3.options.tags.0", "alpha");
+  assertDraftString("presets.3.options.tags.1", "futureTag");
   capturedText[0] = 0; secoes();
   assert(!strstr(capturedText, "synthetic"));
+  scrollFoco = foco;
+  capturedText[0] = 0; secoes();
+  assert(!strstr(capturedText, "synthetic"));
+  assert(strstr(capturedText, "alpha,futureTag"));
   foco = 11; acao();
   celb_fechar_dono(CELB_TECLADO);
   aioui_atualizar(0, SDL_GetTicks());

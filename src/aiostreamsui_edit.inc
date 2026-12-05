@@ -536,6 +536,19 @@ static void joinArrStr(const AioJsonNode *arr, char *dst, size_t n) {
   }
 }
 
+static void editReadArrJoin(const char *path, char *dst, size_t n) {
+  if (!dst || !n) return;
+  dst[0] = 0;
+  size_t len = 0;
+  const char *src = editViewSrc(&len);
+  if (!src || !len) return;
+  AioJsonArena a; AioJsonDoc d;
+  if (!aiojson_arena_init(&a, 256 * 1024)) return;
+  if (aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root)
+    joinArrStr(aiojson_path(d.root, path), dst, n);
+  aiojson_arena_free(&a);
+}
+
 static int readPresetList(EditPresetInfo *out, int max) {
   size_t len = 0;
   const char *src = editViewSrc(&len);
@@ -587,13 +600,15 @@ static int buildPresetAddJson(const AioMarketplacePreset *mp, const char *type, 
     jsw_cs(&w, "url", customUrl);
     jsw_cs(&w, "manifestUrl", customUrl);
   }
-  jsw_chave(&w, "resources"); jsw_arr_ini(&w);
   if (mp && mp->nResources > 0) {
+    jsw_chave(&w, "resources"); jsw_arr_ini(&w);
     for (int i = 0; i < mp->nResources; i++) jsw_str(&w, mp->supportedResources[i]);
-  } else {
+    jsw_arr_fim(&w);
+  } else if (strcasecmp(type, "custom")) {
+    jsw_chave(&w, "resources"); jsw_arr_ini(&w);
     jsw_str(&w, "stream");
+    jsw_arr_fim(&w);
   }
-  jsw_arr_fim(&w);
   jsw_obj_fim(&w);
   jsw_obj_fim(&w);
   const char *txt = jsw_texto_final(&w);
@@ -674,6 +689,14 @@ static void togglePresetResources(const char *path, const AioMarketplacePreset *
   if (raw) editSetRawPath(path, raw);
   jsw_livre(&w);
   aiojson_arena_free(&arena);
+}
+
+static void cyclePresetMediaTypes(int idx, const char *cur) {
+  static const char *const kMediaSets[] = {"[]", "[\"movie\"]", "[\"series\"]", "[\"anime\"]", "[\"movie\",\"series\"]"};
+  int next = (!cur || !cur[0]) ? 1 : !strcmp(cur, "movie") ? 2 : !strcmp(cur, "series") ? 3 : !strcmp(cur, "anime") ? 4 : 0;
+  char p[160];
+  snprintf(p, sizeof p, "presets.%d.options.mediaTypes", idx);
+  editSetRawPath(p, kMediaSets[next]);
 }
 
 static const char *const kFallbackSvcIds[] = {
@@ -1393,10 +1416,7 @@ static void subAcaoFontes(void) {
       snprintf(p, sizeof p, "presets.%d.options.resources", subIdx);
       togglePresetResources(p, mp);
     } else if (foco == 7) {
-      static const char *const kMediaSets[] = {"[]", "[\"movie\"]", "[\"series\"]", "[\"anime\"]", "[\"movie\",\"series\"]"};
-      int next = !pr->mediaTypes[0] ? 1 : !strcmp(pr->mediaTypes, "movie") ? 2 : !strcmp(pr->mediaTypes, "series") ? 3 : !strcmp(pr->mediaTypes, "anime") ? 4 : 0;
-      snprintf(p, sizeof p, "presets.%d.options.mediaTypes", subIdx);
-      editSetRawPath(p, kMediaSets[next]);
+      cyclePresetMediaTypes(subIdx, pr->mediaTypes);
     } else if (mp && foco - 8 < opts) {
       const AioPresetOption *o = &mp->options[foco - 8];
       snprintf(p, sizeof p, "presets.%d.options.%s", subIdx, o->id);
@@ -1405,6 +1425,10 @@ static void subAcaoFontes(void) {
       else if (secret) {
         snprintf(subInputStrVal, sizeof subInputStrVal, "string");
         startSubPhoneInput(26, p, o->name[0] ? o->name : o->id, i18n("Credenciais ocultas"), 256, 1, NULL);
+      } else if (!strcasecmp(o->type, "multi-select") || !strcasecmp(o->type, "multiselect")) {
+        if (!strcmp(o->id, "resources")) togglePresetResources(p, mp);
+        else if (!strcmp(o->id, "mediaTypes")) cyclePresetMediaTypes(subIdx, pr->mediaTypes);
+        else snprintf(mensagem, sizeof mensagem, "%s", i18n("Edite pelo celular"));
       } else if (o->nChoices > 0) {
         const char *cPtrs[AIO_PRESET_CHOICES_MAX];
         for (int c = 0; c < o->nChoices; c++) cPtrs[c] = o->choices[c];
@@ -2003,7 +2027,8 @@ static void subSecoesFontes(void) {
   } else if (subModo == SUB_FONTES_PRESETS) {
     EditPresetInfo prs[AIO_MARKETPLACE_MAX]; int pn = readPresetList(prs, AIO_MARKETPLACE_MAX);
     for (int i = 0; i < pn; i++) {
-      snprintf(tmp, sizeof tmp, "%s · %lld ms · %s", prs[i].type, (long long)prs[i].timeout, prs[i].resources[0] ? prs[i].resources : "stream");
+      snprintf(tmp, sizeof tmp, "%.48s · %lld ms · %.96s", prs[i].type, (long long)prs[i].timeout,
+               prs[i].resources[0] ? prs[i].resources : (!strcasecmp(prs[i].type, "custom") ? i18n("Todos") : "stream"));
       SecLinha *e = secAdd(i, i18n("Add-ons"), "aj_puzzle", NULL, prs[i].name, tmp);
       e->tipo = SV_SELO; e->on = prs[i].enabled; snprintf(e->val, sizeof e->val, "%s", i18n(prs[i].enabled ? "Ativado" : "Desligado"));
     }
@@ -2022,7 +2047,8 @@ static void subSecoesFontes(void) {
       secAdd(4, i18n("Opções"), "aj_type", NULL, i18n("Nome"), pr->name)->tipo = SV_SETA;
       snprintf(tmp, sizeof tmp, "%lld ms", (long long)pr->timeout);
       secAdd(5, i18n("Opções"), "aj_clock", NULL, "Timeout (ms)", tmp)->tipo = SV_SETA;
-      secAdd(6, i18n("Opções"), "aj_layers", NULL, i18n("Recursos"), pr->resources[0] ? pr->resources : "stream")->tipo = SV_SETA;
+      secAdd(6, i18n("Opções"), "aj_layers", NULL, i18n("Recursos"),
+             pr->resources[0] ? pr->resources : (!strcasecmp(pr->type, "custom") ? i18n("Todos") : "stream"))->tipo = SV_SETA;
       secAdd(7, i18n("Opções"), "aj_film", NULL, i18n("Tipos de mídia"), pr->mediaTypes[0] ? pr->mediaTypes : i18n("Todos"))->tipo = SV_SETA;
       int mpi = findStatusPreset(pr->type);
       const AioMarketplacePreset *mp = mpi >= 0 ? &editState.statusCat->presets[mpi] : NULL;
@@ -2041,6 +2067,8 @@ static void subSecoesFontes(void) {
           if (!strcmp(op->type, "number")) {
             int64_t iv = 0; editReadInt64(pPath, &iv, op->defaultVal[0] ? strtoll(op->defaultVal, NULL, 10) : 0);
             snprintf(valStr, sizeof valStr, "%lld", (long long)iv);
+          } else if (!strcasecmp(op->type, "multi-select") || !strcasecmp(op->type, "multiselect")) {
+            editReadArrJoin(pPath, valStr, sizeof valStr);
           } else editReadStr(pPath, valStr, sizeof valStr, op->defaultVal);
           secAdd(8 + o, i18n("Marketplace"), "aj_settings-2", NULL, op->name[0] ? op->name : op->id, valStr[0] ? valStr : op->description)->tipo = SV_SETA;
         }
