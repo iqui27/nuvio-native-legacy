@@ -99,7 +99,38 @@ int main(void) {
     assert(!strcmp(w[2].id, "kitsu:1_sX") && w[2].temporada == 0 && w[2].nota10 == 0);   // nota invalida zera
     assert(diario_nome("tt0900", t, sizeof t, &ano, NULL, 0) && !strcmp(t, "Ruptura") && ano == 2022); }
   assert(diarionuvem_ler_itens("{\"erro\":\"cofre\"}", w, 4, &mais, &ate) == -1);
+  { const char *vazio = "{\"itens\":[],\"apagados\":[],\"mais\":0,\"ate\":0,\"rev\":0}";
+    assert(diarionuvem_ler_itens(vazio, w, 4, &mais, &ate) == 0 && mais == 0 && ate == 0);
+    assert(diarionuvem_ler_itens("{\"itens\":[1]}", w, 4, &mais, &ate) == -1);
+    assert(diarionuvem_ler_itens("{\"itens\":[", w, 4, &mais, &ate) == -1);
+    assert(diarionuvem_ler_itens("{\"itens\":null}", w, 4, &mais, &ate) == -1);
+    assert(diarionuvem_ler_itens("{\"apagados\":[]}", w, 4, &mais, &ate) == -1); }
   assert(!diarionuvem_disponivel());     // sem sessao: nada sai
+  // An empty valid pull must not clear a pending local upload; malformed data stays an error.
+  {
+    Job j = {0};
+    DiarioEntrada local = {0};
+    DiarioNuvemStatus st;
+    diario_dono("empty-pull-pending");
+    active = 1; logged = 1;
+    snprintf(local.id, sizeof local.id, "tt8000");
+    local.origem = 'p'; local.quando = 1790003000; local.nota10 = 8;
+    assert(diario_adicionar(1, &local) == 1);
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
+    assert(diario_nuvem_pendentes(1) == 1);
+    j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_RESTAURAR; j.status = 200;
+    j.resp = strdup("{\"itens\":[],\"apagados\":[],\"mais\":0,\"ate\":0,\"rev\":0}");
+    tratar(&j);
+    assert(diario_n(1) == 1 && diario_nuvem_pendentes(1) == 1);
+    free(j.resp);
+    j.resp = strdup("{\"erro\":\"missing itens\"}");
+    tratar(&j);
+    diarionuvem_status(&st);
+    assert(st.erro == 1 && diario_n(1) == 1 && diario_nuvem_pendentes(1) == 1);
+    free(j.resp);
+    logged = 0;
+  }
   // Stale restore must never enter the new account's store or names cache.
   {
     Job j = {0};
