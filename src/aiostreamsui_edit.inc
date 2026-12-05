@@ -516,6 +516,21 @@ static int readServiceList(EditServiceInfo *out, int max) {
   return n;
 }
 
+static int isNntpServersCredential(const EditServiceInfo *svc, const char *key) {
+  return svc && key && !strcmp(key, "servers") &&
+         (!strcmp(svc->id, "stremio_nntp") || !strcmp(svc->id, "nntp"));
+}
+
+static int isNntpServersPath(const char *path) {
+  if (!path || strncmp(path, "services.", 9)) return 0;
+  char *end = NULL;
+  long idx = strtol(path + 9, &end, 10);
+  if (end == path + 9 || idx < 0 || strcmp(end, ".credentials.servers")) return 0;
+  EditServiceInfo svcs[AIO_STATUS_SERVICES_MAX];
+  int count = readServiceList(svcs, AIO_STATUS_SERVICES_MAX);
+  return idx < count && isNntpServersCredential(&svcs[idx], "servers");
+}
+
 typedef struct {
   char type[48], name[64];
   int enabled;
@@ -1377,8 +1392,13 @@ static void subAcaoFontes(void) {
       if (!subConfirmDel) { subConfirmDel = 1; snprintf(mensagem, sizeof mensagem, "%s", i18n("Toque novamente para confirmar remoção")); }
       else if (editArrRemoveIdx("services", subIdx)) { subConfirmDel = 0; subVoltar(); }
     } else if (foco - 4 < s->credCount) {
-      snprintf(p, sizeof p, "services.%d.credentials.%s", subIdx, s->credKeys[foco - 4]);
-      startSubPhoneInput(20, p, s->credKeys[foco - 4], i18n("Credenciais ocultas"), 512, 1, NULL);
+      const char *key = s->credKeys[foco - 4];
+      if (isNntpServersCredential(s, key)) {
+        snprintf(mensagem, sizeof mensagem, "%s", i18n("Configure servidores NNTP no editor web do AIOStreams."));
+        return;
+      }
+      snprintf(p, sizeof p, "services.%d.credentials.%s", subIdx, key);
+      startSubPhoneInput(20, p, key, i18n("Credenciais ocultas"), 512, 1, NULL);
     } else subVoltar();
   } else if (subModo == SUB_FONTES_POSTERS) {
     static const char *const kPosterSvcs[] = {"none", "rpdb", "top-poster"};
@@ -2025,8 +2045,12 @@ static void subSecoesFontes(void) {
       secAdd(1, s->id, "aj_chevron-up", NULL, i18n("Mover para cima"), NULL)->tipo = SV_SETA;
       secAdd(2, s->id, "aj_chevron-down", NULL, i18n("Mover para baixo"), NULL)->tipo = SV_SETA;
       secAdd(3, s->id, "aj_trash-2", NULL, i18n("Remover serviço"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
-      for (int k = 0; k < s->credCount; k++)
-        secAdd(4 + k, i18n("Credenciais ocultas"), "aj_lock", NULL, s->credKeys[k], s->credHasVal[k] ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+      for (int k = 0; k < s->credCount; k++) {
+        const char *hint = isNntpServersCredential(s, s->credKeys[k]) ?
+          i18n("Configure servidores NNTP no editor web do AIOStreams.") :
+          s->credHasVal[k] ? "***" : i18n("Não informado");
+        secAdd(4 + k, i18n("Credenciais ocultas"), "aj_lock", NULL, s->credKeys[k], hint)->tipo = SV_SETA;
+      }
       int ids[] = {4 + s->credCount}; const char *nomes[] = {i18n("Voltar")};
       secLista(secBotoes(ids, nomes, 1));
       secTopo(s->id, i18n(s->enabled ? "Ativado" : "Desligado"), s->enabled ? aioOk : NULL, 0, i18n("Credenciais ocultas"));
