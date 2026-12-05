@@ -78,6 +78,12 @@ static float rolagemPilula(const char *s, float x, float y, float h, int escolhi
   return w + NV_SP_ICON_LABEL;
 }
 
+static float rolagemDicas(float x, float y, const char *setas, const char *ok, float a) {
+  x += dethero_dica(x,y,NULL,DETHERO_SETAS_LADO,setas,a) + NV_SP_BLOCKS;
+  x += dethero_dica(x,y,"OK",DETHERO_TECLA_TEXTO,ok,a) + NV_SP_BLOCKS;
+  return x + dethero_dica(x,y,i18n("Voltar"),DETHERO_TECLA_TEXTO,i18n("Voltar ao topo"),a);
+}
+
 static void rolagemPosicao(int c, int n, float y, float a) {
   int inicio = c > 16 ? c - 16 : 0, fim = n < inicio + 18 ? n : inicio + 18;
   float x = NV_TELA_W*.5f - ((fim-inicio)*17 + 20)*.5f;
@@ -212,13 +218,28 @@ static void rolagemVazio(int r, const CatItem *ci, float y, float a) {
 }
 
 static void rolagemSobre(const CatItem *ci, float y, float a) {
-  GfxRect caixa = {ROL_X,y+340,1100,310};
+  GfxRect caixa = {ROL_X,y+340,1100,330};
   rolagemCor(caixa,NV_R_CONTAINER,NV_C_GLASS_TINTA,a);
+  gfx_anel(caixa,NV_R_CONTAINER/caixa.h,1,GFX_TOK_RGB(NV_C_GLASS_FG_32),.4f*a);
   rolagemTexto(ROL_TXT(TITLE),ci->titulo,NV_C_GLASS_FG,caixa.x+40,caixa.y+36,1020,0,a);
-  char meta[320], elenco[540] = "";
-  if (ehSerie()) snprintf(meta,sizeof meta,i18n("%s · %d temporadas · %d episódios"),
-                           ci->genero,ci->nTemporadas,cat_n_episodios(idx));
-  else snprintf(meta,sizeof meta,"%s · %s",ci->genero,ci->meta);
+  char meta[320], elenco[540] = "", periodo[24], criador[192];
+  extras_ficha_creditos(ci->imdb,criador,sizeof criador,periodo,sizeof periodo);
+  if (!periodo[0] && strlen(ci->meta)>=4 && strspn(ci->meta,"0123456789")==4) {
+    size_t faixa = ci->meta[4]=='-' && strspn(ci->meta+5,"0123456789")==4 ? 9 :
+                   !strncmp(ci->meta+4,"–",3) && strspn(ci->meta+7,"0123456789")==4 ? 11 : 4;
+    snprintf(periodo,sizeof periodo,"%.*s",(int)faixa,ci->meta);
+  }
+  epMeta(meta,sizeof meta,ci->genero,ehSerie() ? periodo : ci->meta,NULL);
+  if (ehSerie() && ci->nTemporadas>0) {
+    char contagem[128], temporadas[72];
+    int episodios=cat_n_episodios(idx);
+    snprintf(temporadas,sizeof temporadas,ci->nTemporadas==1 ? i18n("Temporada %d") : i18n("%d temporadas"),ci->nTemporadas);
+    if (episodios>0 && !ci->epsParciais)
+      snprintf(contagem,sizeof contagem,i18n("%d temporadas · %d episódios"),ci->nTemporadas,episodios);
+    else snprintf(contagem,sizeof contagem,"%s",temporadas);
+    size_t usado=strlen(meta);
+    snprintf(meta+usado,sizeof meta-usado,"%s%s",usado ? " · " : "",contagem);
+  }
   rolagemTexto(ROL_TXT(BODY),meta,NV_C_GLASS_FG_88,caixa.x+40,caixa.y+82,1020,0,a);
   size_t usado = 0;
   for (int i=0; i<ci->nElenco && usado<sizeof elenco-1; i++) {
@@ -226,18 +247,19 @@ static void rolagemSobre(const CatItem *ci, float y, float a) {
     usado = strlen(elenco);
   }
   static MusAlbum mus;
-  const char *rotulos[] = { "Direção", "Elenco", "Música de" };
-  const char *valores[] = { ci->direcao, elenco, musEstadoAtual(&mus) == MUS_PRONTO ? mus.artista : "" };
+  const char *rotulos[] = { "Criado por", "Direção", "Elenco principal", "Música de" };
+  const char *valores[] = { criador, ci->direcao, elenco, musEstadoAtual(&mus) == MUS_PRONTO ? mus.artista : "" };
   float linha = caixa.y+134;
-  for (int i=0; i<3; i++) if (valores[i][0]) {
+  for (int i=0; i<4; i++) if (valores[i][0]) {
     rolagemTexto(ROL_TXT(BODY),i18n(rotulos[i]),NV_C_GLASS_FG_66,caixa.x+40,linha,186,0,a);
     rolagemTexto(ROL_TXT(BODY),valores[i],NV_C_GLASS_FG,caixa.x+230,linha,840,0,a);
     linha += 42;
   }
-  float x = ROL_X;
-  x += dethero_dica(x,y+700,"",DETHERO_SETAS_LADO,i18n("Navegar"),a);
-  x += dethero_dica(x,y+700,"OK",DETHERO_TECLA_TEXTO,i18n("Abrir"),a);
-  dethero_dica(x,y+700,i18n("Voltar"),DETHERO_TECLA_TEXTO,i18n("Voltar ao topo"),a);
+  char abrir[100];
+  snprintf(abrir,sizeof abrir,i18n("Abrir %s"),rolagemRotulo(rolagemSecaoDaAba(foco.colunaLembrada[SEC_ABAS_INFO])));
+  if (nivel && foco.fileira==SEC_ABAS_INFO)
+    snprintf(abrir,sizeof abrir,i18n("Abrir %s"),rolagemRotulo(rolagemSecaoDaAba(foco.coluna)));
+  rolagemDicas(ROL_X,y+700,i18n("Trocar de página"),abrir,a);
 }
 
 static void rolagemCartao(GfxRect r, const char *url, float f, float a) {
@@ -259,7 +281,8 @@ static GfxRect rolagemRect(int r, float docY, float distancia, float f) {
   switch (r) {
     case SEC_EPISODIOS: y+= d < 1 ? d*47 : 47+(d-1)*70; break;
     case SEC_TRAILERS: case SEC_NOTAS:
-      passo=555; w=419+221*fmaxf(0,1-d); h=w*9/16;
+      passo=572; w=419+221*fmaxf(0,1-d); h=w*9/16;
+      if (d<1) h-=18*(1-d);
       y=330+(d<1 ? 50*d : 50+70*(d-1)); break;
     case SEC_ELENCO:
       passo=336; w=330-90*fminf(d,1)-60*fminf(fmaxf(0,d-1),1); h=w*4/3;
@@ -295,14 +318,41 @@ static void rolagemControleMusica(int faixa,int d) {
   static MusAlbum album;
   if (!ci || musEstadoAtual(&album)!=MUS_PRONTO) return;
   int c=faixa+d;
+  if (d==2) {
+    MusPrevia ordem={0};
+    Uint32 agora=SDL_GetTicks();
+    c=mus_previa_iniciar(&ordem,&album,-1,1,agora,agora,0);
+    if (ordem.n<2) return;
+    if (c==faixa) c=ordem.ordem[1];
+  }
   if (c<0 || c>=album.n) return;
   ponteiroDetalhe(SEC_MUSICAS,c);
-  (void)musicaui_previa_faixa(&album,ci->imdb,musTemp(),c);
+  if (album.faixa[c].previa[0]) (void)musicaui_previa_faixa(&album,ci->imdb,musTemp(),c);
+  else if (c!=faixa) musicaui_previa_sair();
+}
+
+static void rolagemTempo(char *s, size_t n, int segundos) {
+  snprintf(s,n,"%d:%02d",segundos/60,segundos%60);
+}
+
+static void rolagemDisco(float x,float y,float a) {
+  GfxRect disco={x,y,24,24};
+  gfx_anel(disco,.5f,2,GFX_TOK_RGB(NV_C_GLASS_FG),a);
+  rolagemCor((GfxRect){x+9,y+9,6,6},NV_R_PILL,NV_C_GLASS_FG,a);
+}
+
+static const char *rolagemReacaoRotulo(int acao) {
+  switch (acao) {
+    case DETHERO_NOTA_AMEI: return i18n("Amei o episódio");
+    case DETHERO_NOTA_CURTI: return i18n("Curti o episódio");
+    case DETHERO_NOTA_NAO: return i18n("Não é para mim");
+    default: return i18n("Lembrete");
+  }
 }
 
 static void rolagemReacaoFocar(int c,int acao) {
-  (void)acao;
   ponteiroDetalhe(SEC_NOTAS,c);
+  if (nivel && foco.fileira==SEC_NOTAS && foco.coluna==c) rolagemReacao=acao;
 }
 
 static void rolagemReacaoAtivar(int c,int acao) {
@@ -319,29 +369,77 @@ static void rolagemReacaoAtivar(int c,int acao) {
 }
 
 static void rolagemReacoes(const CatItem *ci,const CatEp *ep,int c,float y,float a) {
-  static const char *const nomes[]={"Amei","Curti","Não é para mim"};
   static const char *const icones[]={"aj_heart","aj_thumbs-up","aj_thumbs-down","aj_bell"};
   float w[DETHERO_NOTA_N], total=0;
   char chave[96];
   snprintf(chave,sizeof chave,"%s:%d:%d",ci->imdb,ep->temporada,ep->episodio);
   const int nota=reacao_nota(chave);
+  const int acaoAtiva=nivel && foco.fileira==SEC_NOTAS && foco.coluna==c && rolagemReacao>=0 ?
+                      rolagemReacao : dethero_nota_item(nota);
+  const float gap=NV_SP_BLOCKS*.5f;
   for (int i=0;i<DETHERO_NOTA_N;i++) {
-    const char *s=i==DETHERO_NOTA_SINO ? "" : i18n(nomes[i]);
+    const char *s=i==DETHERO_NOTA_SINO ? "" : rolagemReacaoRotulo(i);
     w[i]=i==DETHERO_NOTA_SINO ? 62 : dethero_pilula((GfxRect){0},icones[i],s,0,0);
-    total+=w[i]+NV_SP_ICON_LABEL;
+    total+=w[i]+gap;
   }
-  float x=(NV_TELA_W-total+NV_SP_ICON_LABEL)*.5f;
+  float x=(NV_TELA_W-total+gap)*.5f;
   for (int i=0;i<DETHERO_NOTA_N;i++) {
-    const char *s=i==DETHERO_NOTA_SINO ? "" : i18n(nomes[i]);
-    int marcado=i==DETHERO_NOTA_SINO ? agenda_lembrete(ci->imdb) : nota>0 && dethero_nota_item(nota)==i;
+    const char *s=i==DETHERO_NOTA_SINO ? "" : rolagemReacaoRotulo(i);
+    int marcado=i==acaoAtiva || (i==DETHERO_NOTA_SINO && agenda_lembrete(ci->imdb));
     GfxRect alvo={x,y,w[i],62};
     if (i==DETHERO_NOTA_SINO) {
-      rolagemCor(alvo,NV_R_PILL,NV_C_GLASS_CHIP,a);
+      rolagemCor(alvo,NV_R_PILL,i==acaoAtiva ? NV_C_ACCENT : NV_C_GLASS_CHIP,a);
       gfx_icone((GfxRect){x+19,y+19,24,24},icones[i],GFX_TOK_RGB(NV_C_GLASS_FG),a*(marcado ? 1 : .65f));
     } else dethero_pilula(alvo,icones[i],s,marcado ? 1 : 0,a);
     ponteiro_alvo(x,y,w[i],alvo.h,rolagemReacaoFocar,rolagemReacaoAtivar,c,i);
-    x+=w[i]+NV_SP_ICON_LABEL;
+    x+=w[i]+gap;
   }
+}
+
+static int rolagemMediaNotas(int n, int *pico) {
+  int soma=0, total=0, maior=0;
+  *pico=-1;
+  for (int i=0;i<n;i++) {
+    int nota=rolagemNota(i);
+    if (nota<=0) continue;
+    soma+=nota;
+    total++;
+    if (nota>maior) { maior=nota; *pico=i; }
+  }
+  return total ? (soma+total/2)/total : 0;
+}
+
+static void rolagemResumoNotas(float y, float a, int n) {
+  int pico, media=rolagemMediaNotas(n,&pico);
+  const CatEp *melhor=pico>=0 ? rolagemEp(pico) : NULL;
+  if (!melhor) return;
+  char s[192], nota[32], notaPico[32];
+  badge_nota_texto(nota,sizeof nota,media);
+  badge_nota_texto(notaPico,sizeof notaPico,rolagemNota(pico));
+  snprintf(s,sizeof s,i18n("Média da temporada %s · E%d tem a maior nota (%s)"),nota,melhor->episodio,notaPico);
+  rolagemTexto(ROL_TXT(BODY),s,NV_C_GLASS_FG_66,ROL_X,y,ROL_W,1,a);
+}
+
+static void rolagemNotaPrincipal(GfxRect box, const CatItem *ci, const CatEp *ep, int nota, float a) {
+  char s[128], chave[96], valor[24];
+  snprintf(chave,sizeof chave,"%s:%d:%d",ci->imdb,ep->temporada,ep->episodio);
+  int pessoal=reacao_nota(chave);
+  if (ci->imdb[0]) {
+    epMeta(s,sizeof s,i18n("Você"),pessoal ? rolagemReacaoRotulo(dethero_nota_item(pessoal)) : i18n("Sem nota pessoal"),NULL);
+    float w=fminf(box.w*.72f,txt_largura(ROL_TXT(CAPTION_STRONG),s)+58);
+    float x=box.x+box.w-w-22, y=box.y+20;
+    rolagemCor((GfxRect){x,y,w,34},NV_R_BADGE,NV_C_FLOW00_MEDIA_LABEL_SCRIM,a);
+    gfx_icone((GfxRect){x+10,y+8,18,18},"aj_star",GFX_TOK_RGB(NV_C_GLASS_FG),a);
+    rolagemTexto(ROL_TXT(CAPTION_STRONG),s,NV_C_GLASS_FG,x+35,y+7,w-44,0,a);
+  }
+  if (nota<=0) return;
+  badge_nota_texto(valor,sizeof valor,nota);
+  float x=box.x+31, y=box.y+box.h-126;
+  rolagemCor((GfxRect){box.x,box.y+box.h-136,box.w,136},NV_R_CARD,NV_C_FLOW00_MEDIA_LABEL_SCRIM,a);
+  rolagemTexto(ROL_TXT(HERO),valor,NV_C_GLASS_FG,x,y,155,0,a);
+  float w=txt_largura(ROL_TXT(HERO),valor);
+  rolagemTexto(ROL_TXT(LABEL_S),"/ 10",NV_C_GLASS_FG_66,x+w+12,y+32,70,0,a);
+  if (ep->notaImdb>0) badge_imdb(x,box.y+box.h-56,ep->notaImdb,0,a);
 }
 
 static int rolagemRetratoDaFrase(const CatItem *ci,int i,GfxRect r,float a) {
@@ -402,21 +500,26 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
       rolagemTexto(ROL_TXT(LABEL),usuario,NV_C_GLASS_FG,box.x+94,box.y+32,box.w-195,0,alpha);
       char data[64]; desc_data_extenso(extras_comentario_data(0,i),data,sizeof data);
       rolagemTexto(ROL_TXT(CAPTION),data,NV_C_GLASS_FG_66,box.x+94,box.y+58,box.w-195,0,alpha);
+      const int protegido=comOculto(i);
       int nota = extras_comentario_nota(i);
-      if (nota>0) {
+      if (nota>0 && !protegido) {
         snprintf(meta,sizeof meta,"%d/10",nota);
-        rolagemTexto(ROL_TXT(CAPTION_STRONG),meta,NV_C_GLASS_FG_88,box.x+box.w-105,box.y+35,73,1,alpha);
+        gfx_icone((GfxRect){box.x+box.w-115,box.y+34,22,22},"aj_star",GFX_TOK_RGB(NV_C_ACCENT),alpha);
+        rolagemTexto(ROL_TXT(CAPTION_STRONG),meta,NV_C_GLASS_FG_88,box.x+box.w-91,box.y+35,67,1,alpha);
       }
-      if (comOculto(i)) {
+      if (protegido) {
         GfxRect protegido={box.x+38,box.y+101,box.w-76,102};
         rolagemCor(protegido,NV_R_CARD,NV_C_GLASS_CHIP,alpha);
         gfx_icone((GfxRect){protegido.x+14,protegido.y+15,22,22},"aj_lock",GFX_TOK_RGB(NV_C_GLASS_FG_88),alpha);
         rolagemTexto(ROL_TXT(CAPTION_STRONG),i18n("Contém spoiler"),NV_C_GLASS_FG,protegido.x+46,protegido.y+16,protegido.w-58,0,alpha);
-        rolagemTexto(ROL_TXT(CAPTION),i18n("OK para ler"),NV_C_GLASS_FG_66,protegido.x+14,protegido.y+54,protegido.w-28,0,alpha);
-      } else rolagemBloco(i == c ? ROL_TXT(TITLE) : ROL_TXT(BODY_L),extras_comentario_texto(i),NV_C_GLASS_FG,
-                          (GfxRect){box.x+44,box.y+108,box.w-88,0},36,i == c ? 4 : 3,alpha);
-      snprintf(meta,sizeof meta,i18n("%d curtidas"),extras_comentario_curtidas(i));
-      rolagemTexto(ROL_TXT(CAPTION),meta,NV_C_GLASS_FG_62,box.x+44,box.y+box.h-47,box.w-88,0,alpha);
+        rolagemTexto(ROL_TXT(CAPTION),i18n("O texto contém detalhes da história."),NV_C_GLASS_FG_66,protegido.x+14,protegido.y+54,protegido.w-28,0,alpha);
+      } else {
+        rolagemBloco(i == c ? ROL_TXT(TITLE) : ROL_TXT(BODY_L),extras_comentario_texto(i),NV_C_GLASS_FG,
+                     (GfxRect){box.x+44,box.y+108,box.w-88,0},36,i == c ? 4 : 3,alpha);
+        snprintf(meta,sizeof meta,i18n("%d curtidas"),extras_comentario_curtidas(i));
+        gfx_icone((GfxRect){box.x+42,box.y+box.h-47,18,18},"aj_thumbs-up",GFX_TOK_RGB(NV_C_GLASS_FG_62),alpha);
+        rolagemTexto(ROL_TXT(CAPTION),meta,NV_C_GLASS_FG_62,box.x+68,box.y+box.h-47,box.w-110,0,alpha);
+      }
     } else if (r == SEC_FRASES) {
       snprintf(titulo,sizeof titulo,"“%s”",seriefrases_texto(i));
       float ladoFoto=i==c ? 96 : 48;
@@ -438,23 +541,28 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
         if (tocando) rolagemPilula(i18n("Tocando"),box.x+15,box.y+14,36,0,1,-1,0,a);
         continue;
       }
+      if (r==SEC_MUSICAS) {
+        char tempo[20]="";
+        if (mus.faixa[i].dur>0) rolagemTempo(tempo,sizeof tempo,mus.faixa[i].dur);
+        snprintf(titulo,sizeof titulo,"%d · %s",mus.faixa[i].n>0 ? mus.faixa[i].n : i+1,nome);
+        epMeta(meta,sizeof meta,sub,tempo,NULL);
+        nome=titulo; sub=meta;
+      }
       rolagemTexto(ROL_TXT(CAPTION_STRONG),nome,NV_C_GLASS_FG,box.x,box.y+box.h+8,box.w,1,alpha);
       rolagemTexto(ROL_TXT(CAPTION),sub,NV_C_GLASS_FG_66,box.x,box.y+box.h+32,box.w,1,alpha);
     } else {
-      GfxRect rodape = {box.x,box.y+box.h-58,box.w,58};
-      rolagemCor(rodape,NV_R_CARD,NV_C_FLOW00_MEDIA_LABEL_SCRIM,alpha);
-      if (r==SEC_NOTAS && i==c && ep && rolagemNota(i)) {
-        int nota=rolagemNota(i);
-        snprintf(meta,sizeof meta,"%.1f / 10",nota/10.f);
-        rolagemTexto(ROL_TXT(HERO),meta,NV_C_GLASS_FG,box.x+32,box.y+box.h-116,box.w-64,0,alpha);
-        if (ep->notaImdb) rolagemTexto(ROL_TXT(CAPTION_STRONG),"IMDb",NV_C_STATUS_YELLOW,box.x+38,box.y+box.h-47,150,0,alpha);
+      if (r==SEC_NOTAS && i==c && ep) {
+        rolagemNotaPrincipal(box,ci,ep,rolagemNota(i),alpha);
         continue;
       }
       if (r==SEC_TRAILERS && i==c) {
         float cx=box.x+box.w*.5f, cy=box.y+box.h*.5f;
-        rolagemCor((GfxRect){cx-32,cy-32,64,64},NV_R_PILL,NV_C_GLASS_ISLAND,alpha);
+        rolagemCor((GfxRect){cx-27,cy-27,54,54},NV_R_PILL,NV_C_GLASS_ISLAND,alpha);
         gfx_rect((GfxRect){cx-14,cy-14,28,28},0,GFX_PLAY,0,0,0,0,GFX_TOK_RGB(NV_C_GLASS_FG),alpha);
+        continue;
       }
+      GfxRect rodape = {box.x,box.y+box.h-58,box.w,58};
+      rolagemCor(rodape,NV_R_CARD,NV_C_FLOW00_MEDIA_LABEL_SCRIM,alpha);
       if (ep) snprintf(titulo,sizeof titulo,i18n("E%d · %s"),ep->episodio,nome);
       else snprintf(titulo,sizeof titulo,"%s",nome);
       rolagemTexto(ROL_TXT(BODY_L_STRONG),titulo,NV_C_GLASS_FG,rodape.x+16,rodape.y+18,rodape.w-32,0,alpha);
@@ -507,59 +615,136 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
       }
       sub=meta;
     } else {
-      nome = i18n("Como foi o episódio de hoje?");
-      sub = "";
-      rolagemReacoes(ci,ep,c,y+814,a);
+      char atual[114], caps[220], parte[56]="";
+      if (rolagemEpAtual(ci,ep) && ci->restanteMin>0) snprintf(parte,sizeof parte,i18n("Faltam %d min"),ci->restanteMin);
+      epMeta(atual,sizeof atual,id,rolagemEpAtual(ci,ep) ? i18n("Você está aqui") : NULL,parte);
+      idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,atual);
+      rolagemTexto(ROL_TXT(LABEL_S),caps,NV_C_ACCENT,cx,y+720,960,1,a);
+      rolagemTexto(ROL_TXT(DISPLAY),i18n("Como foi o episódio de hoje?"),NV_C_GLASS_FG,cx,y+752,960,1,a);
+      rolagemReacoes(ci,ep,c,y+810,a);
+      rolagemResumoNotas(y+881,a,n);
+      if (y+998<NV_TELA_H-NV_SP_TV_SAFE) rolagemPosicao(c,n,y+990,a);
+      return;
     }
     rolagemTexto(ROL_TXT(LABEL_S),id,NV_C_ACCENT,cx,ficha,960,1,a);
     ficha += 34;
   } else if (r == SEC_ELENCO && c < ci->nElenco) {
-    nome = ci->elenco[c].nome; sub=ci->elenco[c].papel;
-    corpo=i18n("OK para abrir a filmografia");
+    ficha=y+770;
+    nome = ci->elenco[c].nome;
+    if (ci->elenco[c].papel[0]) snprintf(meta,sizeof meta,i18n("No papel de %s"),ci->elenco[c].papel);
+    sub=meta;
+    rolagemTexto(ROL_TXT(CAPTION_STRONG),i18n("CRÉDITO DE ELENCO"),NV_C_ACCENT,cx,y+734,960,1,a);
+    char *bio = ci->elenco[c].tmdb>0 && pessoa_pronta() && pessoa_id()==ci->elenco[c].tmdb ? pessoa_bio() : NULL;
+    if (bio && bio[0]) txt_bloco_centro_bruto(ROL_TXT(BODY),bio,GFX_TOK_BYTES(NV_C_GLASS_FG_66),
+                                             cx+110,y+860,740,25,a*GFX_TOK_A(NV_C_GLASS_FG_66),2);
+    float dica=dethero_dica(0,0,"OK",DETHERO_TECLA_TEXTO,i18n("Filmografia completa"),0);
+    dethero_dica((NV_TELA_W-dica)*.5f,y+923,"OK",DETHERO_TECLA_TEXTO,i18n("Filmografia completa"),a);
+    free(bio);
   } else if (r == SEC_TRAILERS) {
-    nome=extras_trailer_nome(c); sub=i18n("OK abre no player, com som");
+    int oficial, temporadaVideo;
+    int tipo=extras_trailer_metadados(c,&oficial,&temporadaVideo);
+    const char *classe=tipo==EX_VIDEO_TEASER ? i18n("Teaser") :
+                       oficial ? i18n("Trailer oficial") : i18n("Trailer");
+    char caps[96], temp[72]="";
+    idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,classe);
+    rolagemTexto(ROL_TXT(LABEL_S),caps,NV_C_ACCENT,cx,y+728,960,1,a);
+    if (temporadaVideo>0) snprintf(temp,sizeof temp,i18n("Temporada %d"),temporadaVideo);
+    const char *rede="";
+    for (int i=0;i<extras_n_estudios();i++) if (extras_estudio_rede(i)) { rede=extras_estudio_nome(i); break; }
+    epMeta(meta,sizeof meta,temp,rede,NULL);
+    ficha=y+764;
+    nome=extras_trailer_nome(c); sub=meta;
+    float dica=dethero_dica(0,0,"OK",DETHERO_TECLA_TEXTO,i18n("Abrir com som"),0);
+    dethero_dica((NV_TELA_W-dica)*.5f,y+884,"OK",DETHERO_TECLA_TEXTO,i18n("Abrir com som"),a);
   } else if (r == SEC_MUSICAS && c < mus.n) {
     ficha = y+650;
-    snprintf(meta,sizeof meta,i18n("%s · faixa %d de %d"),i18n(tocando ? "Tocando" : "Músicas"),c+1,n);
-    rolagemTexto(ROL_TXT(LABEL_S),meta,NV_C_ACCENT,cx,ficha,960,1,a);
+    char faixa[120], caps[160], duracao[32]="";
+    snprintf(faixa,sizeof faixa,i18n("%s · faixa %d de %d"),i18n(tocando ? "Tocando" : "Músicas"),c+1,n);
+    idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,faixa);
+    rolagemTexto(ROL_TXT(LABEL_S),caps,NV_C_ACCENT,cx,ficha,960,1,a);
     ficha += 36;
-    nome=mus.faixa[c].titulo; sub=mus.faixa[c].artista;
-    float p = tocando ? anim_clamp((float)(video_pos()/30),0,1) : 0;
-    GfxRect barra={cx+120,y+792,720,4};
-    rolagemCor(barra,NV_R_PILL,NV_C_GLASS_FG_32,a);
-    if (p>0) { barra.w *= p; rolagemCor(barra,NV_R_PILL,NV_C_ACCENT,a); }
+    nome=mus.faixa[c].titulo;
+    if (mus.faixa[c].dur>0) rolagemTempo(duracao,sizeof duracao,mus.faixa[c].dur);
+    epMeta(meta,sizeof meta,mus.faixa[c].artista,duracao,NULL);
+    sub=meta;
     if (tocando) {
-      int tempo=(int)fmax(0,video_pos());
-      char mmss[32]; snprintf(mmss,sizeof mmss,"%d:%02d",tempo/60,tempo%60);
-      rolagemTexto(ROL_TXT(CAPTION),mmss,NV_C_GLASS_FG_88,cx+48,y+784,65,1,a);
-      rolagemTexto(ROL_TXT(CAPTION),"0:30",NV_C_GLASS_FG_66,cx+847,y+784,65,1,a);
+      double real=video_duracao();
+      double janela=real>0 ? fmin(30,real) : 30;
+      double pos=anim_clamp((float)video_pos(),0,(float)janela);
+      GfxRect barra={cx+164,y+780,632,4};
+      rolagemCor(barra,NV_R_PILL,NV_C_GLASS_FG_32,a);
+      if (pos>0) { barra.w *= (float)(pos/janela); rolagemCor(barra,NV_R_PILL,NV_C_ACCENT,a); }
+      char mmss[24], limite[24], previa[100];
+      rolagemTempo(mmss,sizeof mmss,(int)pos);
+      rolagemTempo(limite,sizeof limite,(int)janela);
+      snprintf(previa,sizeof previa,"%s · %s",i18n("Prévia"),limite);
+      rolagemTexto(ROL_TXT(CAPTION),mmss,NV_C_GLASS_FG_88,cx+86,y+771,68,1,a);
+      rolagemTexto(ROL_TXT(CAPTION),previa,NV_C_GLASS_FG_66,cx+807,y+771,190,0,a);
     }
     const char *album=i18n("Abrir álbum");
-    float aw=txt_largura(ROL_TXT(BODY_L_STRONG),album)+NV_SP_BLOCKS;
-    float ax=NV_TELA_W*.5f-(aw+3*64)*.5f;
-    const char *const ico[]={"aj_chevron-left",tocando ? "aj_pause" : "aj_play","aj_skip-forward"};
+    float aw=txt_largura(ROL_TXT(BODY_L_STRONG),album)+3*NV_SP_BLOCKS;
+    int possiveis=0;
+    for (int i=0;i<mus.n;i++) possiveis+=mus.faixa[i].previa[0]!=0;
+    int shuffle=possiveis>1 && musicaui_previa_disponivel();
+    float ax=NV_TELA_W*.5f-(aw+(shuffle ? 4 : 3)*67)*.5f;
+    const char *const ico[]={"pl_chevron-left",tocando ? "aj_pause" : "aj_play","aj_skip-forward"};
     for (int i=0;i<3;i++) {
-      GfxRect botao={ax,y+821,55,55};
-      int ativo=i==0 ? c>0 : i==2 ? c+1<n : mus.faixa[c].previa[0]!=0;
+      GfxRect botao={ax,y+814,55,55};
+      int ativo=i==0 ? c>0 : i==2 ? c+1<n : mus.faixa[c].previa[0] && musicaui_previa_disponivel();
+      float ia=a*(ativo ? 1 : .33f);
       rolagemCor(botao,NV_R_PILL,NV_C_GLASS_CHIP,a);
-      gfx_icone((GfxRect){ax+15,y+836,25,25},ico[i],GFX_TOK_RGB(NV_C_GLASS_FG),a*(ativo ? 1 : .33f));
-      if (ativo) ponteiro_alvo(ax,y+821,55,55,NULL,rolagemControleMusica,c,i-1);
-      ax+=64;
+      gfx_icone((GfxRect){ax+(i==0 ? 20 : 15),y+829,25,25},ico[i],GFX_TOK_RGB(NV_C_GLASS_FG),ia);
+      if (i==0) rolagemCor((GfxRect){ax+17,y+832,3,19},NV_R_PILL,NV_C_GLASS_FG,ia);
+      if (ativo && !rolagemTransitando()) ponteiro_alvo(ax,y+814,55,55,NULL,rolagemControleMusica,c,i-1);
+      ax+=67;
     }
-    rolagemPilula(album,ax,y+821,55,0,0,-1,0,a);
-    ponteiro_alvo(ax,y+821,aw,55,NULL,rolagemAlbum,0,0);
+    rolagemCor((GfxRect){ax,y+814,aw,55},NV_R_PILL,NV_C_GLASS_CHIP,a);
+    rolagemDisco(ax+20,y+830,a);
+    rolagemTexto(ROL_TXT(BODY_L_STRONG),album,NV_C_GLASS_FG,ax+56,y+829,aw-67,0,a);
+    if (!rolagemTransitando()) ponteiro_alvo(ax,y+814,aw,55,NULL,rolagemAlbum,0,0);
+    if (shuffle) {
+      ax+=aw+12;
+      rolagemCor((GfxRect){ax,y+814,55,55},NV_R_PILL,NV_C_GLASS_CHIP,a);
+      gfx_icone((GfxRect){ax+15,y+829,25,25},"aj_shuffle",GFX_TOK_RGB(NV_C_GLASS_FG),a);
+      if (!rolagemTransitando()) ponteiro_alvo(ax,y+814,55,55,NULL,rolagemControleMusica,c,2);
+    }
   } else if (r == SEC_COMENTARIOS) {
+    const int total=nCartoesCom();
+    int sum=0, rated=0;
+    for (int i=0;i<total;i++) {
+      const int nota=extras_comentario_nota(i);
+      if (nota>0) { sum+=nota; rated++; }
+    }
+    char comunidade[180], contagem[80], media[72]="", caps[200];
+    snprintf(contagem,sizeof contagem,i18n("%d comentários"),total);
+    if (rated) {
+      char pontos[28]; badge_nota_texto(pontos,sizeof pontos,(sum*10+rated/2)/rated);
+      snprintf(media,sizeof media,i18n("Média %s"),pontos);
+    }
+    epMeta(comunidade,sizeof comunidade,i18n("Comunidade"),contagem,media);
+    idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,comunidade);
+    rolagemTexto(ROL_TXT(LABEL_S),caps,NV_C_ACCENT,cx,y+722,960,1,a);
+    ficha=y+755;
     nome=i18n("Mais úteis primeiro");
     const char *ler=i18n("Ler comentário"), *todos=i18n("Ver todos");
-    float w=txt_largura(ROL_TXT(BODY_L_STRONG),ler)+NV_SP_BLOCKS+NV_SP_ICON_LABEL;
-    float total=w+txt_largura(ROL_TXT(BODY_L_STRONG),todos)+NV_SP_BLOCKS;
-    float x=(NV_TELA_W-total)*.5f;
-    rolagemPilula(ler,x,y+828,54,0,0,SEC_COMENTARIOS,c,a);
-    rolagemPilula(todos,x+w,y+828,54,0,0,SEC_COMENTARIOS,n-1,a);
+    int leitura=c<total && !comOculto(c);
+    float w=leitura ? dethero_pilula((GfxRect){0},"aj_message-square",ler,0,0) : 0;
+    float wt=dethero_pilula((GfxRect){0},"aj_list",todos,0,0);
+    float gap=w ? NV_SP_BLOCKS*.5f : 0, x=(NV_TELA_W-w-wt-gap)*.5f;
+    if (w>0) {
+      dethero_pilula((GfxRect){x,y+826,w,58},"aj_message-square",ler,0,a);
+      ponteiro_alvo(x,y+826,w,58,ponteiroDetalhe,NULL,SEC_COMENTARIOS,c);
+    }
+    x+=w+gap;
+    dethero_pilula((GfxRect){x,y+826,wt,58},"aj_list",todos,0,a);
+    ponteiro_alvo(x,y+826,wt,58,ponteiroDetalhe,NULL,SEC_COMENTARIOS,n-1);
   } else if (r == SEC_FRASES) {
     const char *ler=i18n("Ler frase");
-    float w=txt_largura(ROL_TXT(BODY_L_STRONG),ler)+NV_SP_BLOCKS;
-    rolagemPilula(ler,(NV_TELA_W-w)*.5f,y+720,60,0,0,SEC_FRASES,c,a);
+    float w=dethero_pilula((GfxRect){0},"aj_quote",ler,0,0);
+    GfxRect botao={(NV_TELA_W-w)*.5f,y+720,w,60};
+    dethero_pilula(botao,"aj_quote",ler,0,a);
+    ponteiro_alvo(botao.x,botao.y,botao.w,botao.h,ponteiroDetalhe,NULL,SEC_FRASES,c);
+    rolagemTexto(ROL_TXT(CAPTION),i18n("Wikiquote"),NV_C_GLASS_FG_62,cx,y+795,960,1,a);
   }
   rolagemTexto(ROL_TXT(DISPLAY),nome,NV_C_GLASS_FG,cx,ficha,960,1,a);
   rolagemTexto(ROL_TXT(BODY_L),sub,NV_C_GLASS_FG_88,cx,ficha+53,960,1,a);
@@ -577,7 +762,7 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
 }
 
 static GfxRect rolagemTrilhaCaixa(float x, float y, const char *valor) {
-  float w = anim_clamp(txt_largura(ROL_TXT(BODY_L_STRONG),valor)+28,216,380);
+  float w = anim_clamp(txt_largura(ROL_TXT(BODY_L_STRONG),valor)+28,216,440);
   return (GfxRect){anim_clamp(x,ROL_X,ROL_X+ROL_W-w),y,w,68};
 }
 static void rolagemTrilhaLegenda(GfxRect caixa, const char *rotulo, const char *valor,
@@ -624,11 +809,22 @@ static void rolagemTrilha(float y, float a, const CatItem *ci) {
   for (int i=inicio; i<fim; i++)
     altura[i-inicio] = topo+relevo-(amplitude && notas[i]>0 ? relevo*(notas[i]-notas[vale])/amplitude : 0);
 
-  char s[200];
+  char s[220], subtitulo[192], dicaNavegar[96], dicaTocar[96];
   snprintf(s,sizeof s,i18n("Você está no ponto %d de %d."),c+1,n);
-  rolagemTexto(ROL_TXT(DISPLAY),s,NV_C_GLASS_FG,ROL_X,y+196,ROL_W,0,a);
-  snprintf(s,sizeof s,i18n("%d episódios à frente"),n-c-1);
-  rolagemTexto(ROL_TXT(BODY),s,NV_C_GLASS_FG_66,ROL_X,y+252,ROL_W,0,a);
+  rolagemTexto(ROL_TXT(DISPLAY),s,NV_C_GLASS_FG,ROL_X,y+196,ROL_W*.5f,0,a);
+  snprintf(subtitulo,sizeof subtitulo,i18n("Faltam %d pontos na trilha"),n-c-1);
+  const CatEp *cume=pico>=0 ? rolagemEp(pico) : NULL;
+  if (amplitude && cume) {
+    char melhor[64];
+    snprintf(melhor,sizeof melhor,i18n("Pico em E%d · %.1f"),cume->episodio,notas[pico]/10.f);
+    epMeta(s,sizeof s,subtitulo,melhor,NULL);
+    snprintf(subtitulo,sizeof subtitulo,"%s",s);
+  }
+  rolagemTexto(ROL_TXT(BODY),subtitulo,NV_C_GLASS_FG_66,ROL_X,y+252,ROL_W,0,a);
+  snprintf(dicaNavegar,sizeof dicaNavegar,"%s",i18n("Percorrer a trilha"));
+  snprintf(dicaTocar,sizeof dicaTocar,"%s",i18n("Reproduzir episódio"));
+  float dx=rolagemDicas(0,0,dicaNavegar,dicaTocar,0);
+  rolagemDicas(fmaxf(ROL_X,ROL_X+ROL_W-dx),y+222,dicaNavegar,dicaTocar,a);
 
   for (int i=inicio+1; i<fim; i++) {
     if (notas[i]<=0 || notas[i-1]<=0) continue;
@@ -686,13 +882,23 @@ static void rolagemTrilha(float y, float a, const CatItem *ci) {
       const CatEp *ep=i>=inicio && i<fim ? rolagemEp(i) : NULL;
       if (!ep || (i == c && secaoAlvo(SEC_PROGTEMP))) continue;
       float x=ROL_X+80+(i-inicio)*passo, z=altura[i-inicio];
-      char nota[24];
-      snprintf(s,sizeof s,"%s · E%d",i18n(e ? "Baixa" : "Pico"),ep->episodio);
-      snprintf(nota,sizeof nota,"%.1f",notas[i]/10.f);
-      GfxRect caixa=rolagemTrilhaCaixa(x-(e ? 110 : 230),z+(e ? 24 : -90),nota);
+      char valor[160], rotulo[80];
+      const CatEp *seguinte=i+1<n ? rolagemEp(i+1) : NULL;
+      const CatEp *depois=i+2<n ? rolagemEp(i+2) : NULL;
+      if (e) {
+        snprintf(rotulo,sizeof rotulo,"%s · E%d · %.1f",i18n("Vale"),ep->episodio,notas[i]/10.f);
+        if (seguinte && depois && notas[i+1]>notas[i] && notas[i+2]>notas[i+1])
+          snprintf(valor,sizeof valor,i18n("A temporada volta a subir em E%d e E%d"),seguinte->episodio,depois->episodio);
+        else snprintf(valor,sizeof valor,"%s",i18n("Menor nota da temporada"));
+      } else {
+        snprintf(rotulo,sizeof rotulo,"%s · E%d",i18n("Cume"),ep->episodio);
+        snprintf(valor,sizeof valor,"%.1f · %s",notas[i]/10.f,i18n("Maior nota da temporada"));
+      }
+      idioma_maiusc_em(ajustes_idioma(),s,sizeof s,rotulo);
+      GfxRect caixa=rolagemTrilhaCaixa(x-(e ? 110 : 230),z+(e ? 24 : -90),valor);
       if (destaque.w>0 && caixa.x<destaque.x+destaque.w && destaque.x<caixa.x+caixa.w &&
           caixa.y<destaque.y+destaque.h && destaque.y<caixa.y+caixa.h) continue;
-      rolagemTrilhaLegenda(caixa,s,nota,e ? NV_C_EO_TEXT_66 : NV_C_EO_ACCENT,a);
+      rolagemTrilhaLegenda(caixa,s,valor,e ? NV_C_EO_TEXT_66 : NV_C_EO_ACCENT,a);
     }
   }
 }
@@ -701,7 +907,9 @@ static void rolagemProgresso(float y, float a, const CatItem *ci) {
   if (ajustes_detalhe_progresso_trilha()) { rolagemTrilha(y,a,ci); return; }
   const TgDados *d=tgraf_dados(idx);
   float cx=ROL_X+40, w=ROL_W-80;
-  rolagemCor((GfxRect){ROL_X,y+236,ROL_W,288},NV_R_CONTAINER,NV_C_GLASS_TINTA,a);
+  GfxRect painel={ROL_X,y+236,ROL_W,298};
+  rolagemCor(painel,NV_R_CONTAINER,NV_C_GLASS_TINTA,a);
+  gfx_anel(painel,NV_R_CONTAINER/painel.h,1,GFX_TOK_RGB(NV_C_GLASS_FG_32),.4f*a);
   rolagemTexto(ROL_TXT(TITLE),i18n("Seu progresso"),NV_C_GLASS_FG,cx,y+273,w,0,a);
   char s[240];
   if (d->sabe && d->total) {
@@ -711,7 +919,14 @@ static void rolagemProgresso(float y, float a, const CatItem *ci) {
   int t=temporadaEm(temporada), csel=foco.fileira==SEC_PROGTEMP ? foco.coluna : foco.colunaLembrada[SEC_PROGTEMP];
   int ativos=secaoN(SEC_PROGTEMP);
   int mostrado = csel >= 10 ? csel-8 : 0;
-  const CatEp *atual=rolagemEp(csel);
+  const CatEp *selecionado=rolagemEp(csel), *atual=NULL;
+  int emAndamento=d->sabe && ci->progresso>0 && ci->progresso<ajustes_cw_concluido() &&
+                    vistoep_estado(ci->imdb,ci->temporada,ci->episodio)!=1;
+  if (emAndamento) {
+    int i=epCatalogoTempEp(ci->temporada,ci->episodio);
+    atual=i>=0 ? cat_episodio(idx,i) : NULL;
+    if (!atual) emAndamento=0;
+  }
   for (int l=0; l<2; l++) {
     int k=tgraf_coluna(d,t)+l-1;
     if (l==0 && k<0) continue;
@@ -734,6 +949,10 @@ static void rolagemProgresso(float y, float a, const CatItem *ci) {
       if (l && !rolagemTransitando()) ponteiro_alvo(cel.x,cel.y,cel.w,cel.h,ponteiroDetalhe,NULL,SEC_PROGTEMP,i);
       x+=cw;
     }
+    if (temp && d->sabe) {
+      snprintf(s,sizeof s,"%d/%d",temp->vistos,temp->total);
+      rolagemTexto(ROL_TXT(LABEL_S),s,NV_C_GLASS_FG_88,cx+w-71,ty+17,71,1,a);
+    }
   }
   rolagemCor((GfxRect){ROL_X,y+560,ROL_W,120},NV_R_CONTAINER,NV_C_GLASS_TINTA,a);
   rolagemTexto(ROL_TXT(CAPTION_STRONG),i18n("A seguir"),NV_C_GLASS_FG_62,cx,y+599,130,0,a);
@@ -746,15 +965,28 @@ static void rolagemProgresso(float y, float a, const CatItem *ci) {
     epMeta(s,sizeof s,data,ep->duracao,NULL);
     rolagemTexto(ROL_TXT(CAPTION),s,NV_C_GLASS_FG_66,cx+125+i*354,y+625,320,0,a);
   }
-  if (atual) {
-    char id[32]; rolagemIdEp(id,sizeof id,atual);
-    snprintf(s,sizeof s,"%s · %s",id,rolagemEpNome(atual));
-    rolagemTexto(ROL_TXT(CAPTION),s,NV_C_ACCENT,cx,y+482,w,0,a);
+  if (d->sabe) {
+    float lx=cx;
+    char vistos[75], agora[138]="", restantes[80];
+    snprintf(vistos,sizeof vistos,"%s %d",i18n("Assistidos"),d->vistos);
+    if (atual) {
+      char id[32]; rolagemIdEp(id,sizeof id,atual);
+      epMeta(agora,sizeof agora,i18n("Agora"),id,rolagemEpNome(atual));
+    }
+    snprintf(restantes,sizeof restantes,"%s %d",i18n("Restantes"),d->total>d->vistos+emAndamento ? d->total-d->vistos-emAndamento : 0);
+    const char *legenda[]={vistos,agora,restantes};
+    const unsigned cores[]={NV_C_GLASS_FG_32,NV_C_ACCENT,NV_C_GLASS_CHIP};
+    for (int i=0;i<3;i++) if (legenda[i][0]) {
+      float lw=fminf(520,txt_largura(ROL_TXT(CAPTION),legenda[i]));
+      rolagemCor((GfxRect){lx,y+483,14,14},NV_R_PILL,cores[i],a);
+      rolagemTexto(ROL_TXT(CAPTION),legenda[i],NV_C_GLASS_FG_88,lx+22,y+478,lw+1,0,a);
+      lx+=lw+22+NV_SP_BLOCKS;
+    }
   }
-  float x=ROL_X;
-  x+=dethero_dica(x,y+820,"",DETHERO_SETAS_LADO,i18n("Navegar"),a);
-  x+=dethero_dica(x,y+820,"OK",DETHERO_TECLA_TEXTO,i18n("Reproduzir"),a);
-  dethero_dica(x,y+820,i18n("Voltar"),DETHERO_TECLA_TEXTO,i18n("Voltar ao topo"),a);
+  char alvo[48]="", tocar[128];
+  if (selecionado) rolagemIdEp(alvo,sizeof alvo,selecionado);
+  snprintf(tocar,sizeof tocar,i18n("Reproduzir %s"),alvo);
+  rolagemDicas(ROL_X,y+820,i18n("Percorrer episódios"),tocar,a);
 }
 
 #ifdef NV_SHOT_HOOKS
@@ -805,8 +1037,11 @@ static int desenhaRolagem(int r, float a) {
   for (int o=0, passou=0; o<N_ORDEM; o++) {
     if (ordem[o]==r) { passou=1; continue; }
     if (passou && secaoPresente(ordem[o]) && y+1015<=NV_TELA_H-NV_SP_TV_SAFE) {
-      snprintf(s,sizeof s,i18n("↓ A seguir · %s"),rolagemRotulo(ordem[o]));
-      rolagemTexto(ROL_TXT(CAPTION_STRONG),s,NV_C_GLASS_FG_62,ROL_X,y+992,ROL_W,0,a);
+      if (r!=SEC_PROGTEMP || !ajustes_detalhe_progresso_trilha()) {
+        const char *prox=r==SEC_PROGTEMP && ordem[o]==SEC_NOTAS ? i18n("Avaliações") : rolagemRotulo(ordem[o]);
+        snprintf(s,sizeof s,i18n("↓ A seguir · %s"),prox);
+        rolagemTexto(ROL_TXT(CAPTION_STRONG),s,NV_C_GLASS_FG_62,ROL_X,y+992,ROL_W,0,a);
+      }
       break;
     }
   }
@@ -816,26 +1051,42 @@ static int desenhaRolagem(int r, float a) {
       rolagemNumeros(y,col-n,n,a);
       return 1;
     }
-    rolagemAcessoNotas("Números da temporada",y+128,n,a);
+    const char *numeros=i18n("Números da temporada");
+    float tw=fminf(600,txt_largura(ROL_TXT(CAPTION_STRONG),numeros)+2);
+    if (y+1015<=NV_TELA_H-NV_SP_TV_SAFE && y+978>=NV_SP_TV_SAFE) {
+      float x=ROL_X+ROL_W-tw;
+      rolagemTexto(ROL_TXT(CAPTION_STRONG),numeros,NV_C_GLASS_FG_66,x,y+992,tw,0,a);
+      if (!rolagemTransitando())
+        ponteiro_alvo(x-NV_SP_BLOCKS,y+978,tw+NV_SP_BLOCKS,48,ponteiroDetalhe,ponteiroDetalhe,SEC_NOTAS,n);
+    }
   }
   if (r==SEC_ABAS_INFO) snprintf(s,sizeof s,i18n("Sobre %s"),ci->titulo);
   else if (r==SEC_NOTAS && rolagemTemNotasEp() && secaoN(SEC_EPISODIOS)) {
-    int soma=0, notas=0;
-    for (int i=0;i<n;i++) {
-      int nota=rolagemNota(i);
-      if (nota>0) { soma+=nota; notas++; }
-    }
+    int pico, media=rolagemMediaNotas(n,&pico);
     char temp[64]; snprintf(temp,sizeof temp,i18n("Temporada %d"),temporadaEm(temporada));
-    if (notas) snprintf(s,sizeof s,"%s · %s · %.1f",i18n("Avaliações"),temp,soma/(10.f*notas));
-    else snprintf(s,sizeof s,"%s · %s",i18n("Avaliações"),temp);
+    if (media) {
+      char nota[32], resumo[100];
+      badge_nota_texto(nota,sizeof nota,media);
+      snprintf(resumo,sizeof resumo,i18n("%s · média %s"),temp,nota);
+      epMeta(s,sizeof s,i18n("Avaliações"),resumo,NULL);
+    } else epMeta(s,sizeof s,i18n("Avaliações"),temp,NULL);
   } else if (r==SEC_NOTAS) snprintf(s,sizeof s,"%s",i18n("Avaliações"));
   else if (r==SEC_PROGTEMP) {
     const TgDados *d=tgraf_dados(idx);
     if (ajustes_detalhe_progresso_trilha()) {
       char temp[64]; snprintf(temp,sizeof temp,i18n("Temporada %d"),temporadaEm(temporada));
       snprintf(s,sizeof s,"%s · %s · %s",rolagemRotulo(r),temp,i18n("Trilha"));
-    } else if (d->sabe) snprintf(s,sizeof s,"%s · %d/%d",rolagemRotulo(r),d->vistos,d->total);
+    } else if (d->sabe) {
+      char vistos[100]; snprintf(vistos,sizeof vistos,i18n("%d de %d assistidos"),d->vistos,d->total);
+      epMeta(s,sizeof s,rolagemRotulo(r),vistos,NULL);
+    }
     else snprintf(s,sizeof s,"%s",rolagemRotulo(r));
+  } else if (r==SEC_COMENTARIOS) {
+    char total[92]; snprintf(total,sizeof total,i18n("%d comentários"),nCartoesCom());
+    epMeta(s,sizeof s,rolagemRotulo(r),total,NULL);
+  } else if (r==SEC_MUSICAS) {
+    char total[92]; snprintf(total,sizeof total,i18n("%d faixas"),n);
+    epMeta(s,sizeof s,rolagemRotulo(r),total,NULL);
   } else if (n>1) snprintf(s,sizeof s,"%s · %d",rolagemRotulo(r),n);
   else snprintf(s,sizeof s,"%s",rolagemRotulo(r));
   idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,s);
@@ -879,6 +1130,7 @@ static void rolagemMedirFoco(char *dst, size_t n) {
   int r=foco.fileira, c=foco.coluna;
   const CatItem *ci=cat_item(idx);
   if (r==SEC_ABAS_INFO) snprintf(dst,n,"%s",rolagemRotulo(rolagemSecaoDaAba(c)));
+  else if (r==SEC_NOTAS && rolagemReacao>=0) snprintf(dst,n,"%s",rolagemReacaoRotulo(rolagemReacao));
   else if (r==SEC_NOTAS && rolagemColunaNumeros(c)>=0) {
     SaBloco b=dadosNumeros(rolagemColunaNumeros(c));
     char ep[32]; snprintf(ep,sizeof ep,i18n("T%d E%d"),b.temporada,b.selEp);

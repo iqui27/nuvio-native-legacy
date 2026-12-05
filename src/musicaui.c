@@ -83,6 +83,8 @@ static void tocar(int faixa, int shuffle) {
   int k = mus_previa_iniciar(&ui.p, &ui.a, faixa, shuffle, SDL_GetTicks(), SDL_GetTicks(), 0);
   if (k >= 0) { ui.atualizada = ui.retentou = 0; ui.indisponivel[k] = 0; ui.pendente = 1; ui.mudou = SDL_GetTicks(); ui.foco = 5 + k; }
 }
+int musicaui_previa_disponivel(void) { return suporta(); }
+
 int musicaui_previa_faixa(const MusAlbum *a, const char *imdb, int temp, int faixa) {
   if (faixa<0 || faixa>=a->n || !a->faixa[faixa].previa[0]) return 0;
   if (ui.embutida && ui.temp == temp && !strcmp(ui.imdb,imdb) && ui.p.faixa == faixa) {

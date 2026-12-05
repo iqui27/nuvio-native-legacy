@@ -157,6 +157,7 @@ static int heroServidor(void);
 static int heroSpecAtivo(void);
 static int rolagemTransitando(void);
 static void rolagemAbrirAba(void);
+static void rolagemReacaoAtivar(int c, int acao);
 static void revalidarIdx(void);
 static void heroSpecFecharOverlays(void);
 static int minutosDe(const char *s);
@@ -431,6 +432,7 @@ static float alvoPg = 0.0f;         // destino do pg (detail_transicao)
 static float rolagemEntrada, rolagemDestino;
 static int rolagemDoHero;
 static int rolagemAba = -1;          // aba aberta pelos chips de About
+static int rolagemReacao = -1;       // -1: cartão de nota; demais: ação da fileira
 static Foco foco;
 static float animFoco[N_SECOES][N_ITENS];
 // Lower-section readers share the row focus/scroll springs.
@@ -737,8 +739,9 @@ static void comAbrir(int i) {
   int ep=ehSerie() && comentEp;
   int n=ep ? extras_n_comentarios_ep() : extras_n_comentarios();
   if (i<0 || i>=n || i>=EX_COMENT_MAX) return;
-  if (comOculto(i)) comRevelados[ep][i]=1;
-  else comInteiro=i;
+  if (comOculto(i)) {
+    if (!heroSpecAtivo()) comRevelados[ep][i]=1;
+  } else comInteiro=i;
 }
 // O EPISODIO DOS COMENTARIOS: o ultimo que o foco pisou na fileira de
 // episodios (temporada/numero), 0 enquanto o foco nao passou por la. O dono
@@ -1927,7 +1930,7 @@ static void abrirInterno(const HomeItem *it) {
   lowerEnter=lowerScroll=lowerScrollVel=lowerTarget=0;
   memset(lowerFocus,0,sizeof lowerFocus);
   t = 0.0f; pg = 0.0f; scrollY = 0.0f; velY = 0.0f; abaInfo = 0; pessoaAberta = 0;
-  rolagemAba = -1; rolagemDoHero = 0; rolagemEntrada = rolagemDestino = 0;
+  rolagemAba = rolagemReacao = -1; rolagemDoHero = 0; rolagemEntrada = rolagemDestino = 0;
   musicaui_previa_sair();
   extras_comentarios_ep_cancelar();
   for (int r = 0; r < N_SECOES; r++) secA[r] = 1.0f, secVisto[r] = 0;
@@ -4456,6 +4459,10 @@ static void detail_evento_(const SDL_Event *e) {
     } else if (heroSpecAtivo() && foco.fileira == SEC_NOTAS && rolagemColunaNumeros(foco.coluna) >= 0) {
       return;
     } else if (heroSpecAtivo() && foco.fileira == SEC_NOTAS && rolagemTemNotasEp() && secaoN(SEC_EPISODIOS)) {
+      if (rolagemReacao >= 0) {
+        if (dur < NV_HOLD_MS) rolagemReacaoAtivar(foco.coluna,rolagemReacao);
+        return;
+      }
       const CatEp *ep = cat_episodio(idx, epAbsoluto(foco.coluna));
       const CatItem *ci = cat_item(idx);
       if (ci && ep && dur < NV_HOLD_MS) {
@@ -4667,7 +4674,7 @@ static void detail_evento_(const SDL_Event *e) {
     else if (nivel && heroSpecAtivo()) {
       foco.colunaLembrada[foco.fileira] = foco.coluna;
       nivel = botao = rolagemDoHero = 0;
-      rolagemAba = -1;
+      rolagemAba = rolagemReacao = -1;
     }
     else if (carro && carCheia) carCheia = 0;   // tela cheia no topo -> cartao
     else if (trilhaVolta == nVolta) {
@@ -4831,6 +4838,25 @@ static void detail_evento_(const SDL_Event *e) {
     return;
   }
   if (heroSpecAtivo()) {
+    int episodioNota = foco.fileira == SEC_NOTAS && rolagemColunaNumeros(foco.coluna) < 0 &&
+                       rolagemTemNotasEp() && secaoN(SEC_EPISODIOS);
+    if (!episodioNota) rolagemReacao = -1;
+    if (rolagemReacao >= 0 && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+      rolagemReacao = det_mover(rolagemReacao,DETHERO_NOTA_N,k==SDLK_RIGHT ? 1 : -1);
+      return;
+    }
+    if (rolagemReacao >= 0 && k == SDLK_UP) { rolagemReacao = -1; return; }
+    if (episodioNota && k == SDLK_DOWN && rolagemReacao < 0 && !rolagemTransitando()) {
+      const CatItem *ci = cat_item(idx);
+      const CatEp *ep = cat_episodio(idx,epAbsoluto(foco.coluna));
+      if (ci && ci->imdb[0] && ep) {
+        char chave[96];
+        snprintf(chave,sizeof chave,"%s:%d:%d",ci->imdb,ep->temporada,ep->episodio);
+        rolagemReacao = dethero_nota_item(reacao_nota(chave));
+        return;
+      }
+    }
+    if (k == SDLK_DOWN) rolagemReacao = -1;
     if (k == SDLK_LEFT || k == SDLK_RIGHT) {
       if (foco.fileira != SEC_TEMPORADAS || k == SDLK_RIGHT || foco.coluna > colTemp(0))
         focus_mover(&foco, k == SDLK_RIGHT ? 1 : -1, 0);
@@ -9978,6 +10004,7 @@ static void ponteiroDetalhe(int r, int c) {
   if (r == -2) { ponteiroServidor(c,0); return; }
   if (r < 0 && c == DET_PTR_AMIGOS) { nivel = 0; focoAmigos = 1; return; }
   if (r < 0) {
+    rolagemReacao = -1;
     focoAmigos = 0; focoServidor = -1;
     if (c < 0 || c >= nBotoes()) return;
     nivel = 0; botao = c;
@@ -9986,6 +10013,7 @@ static void ponteiroDetalhe(int r, int c) {
   }
   if (lowerList || studioBrowse || r >= N_SECOES || c < 0 || c >= secaoColunas(r)) return;
   if (r != SEC_ABAS_INFO) rolagemAba = -1;
+  rolagemReacao = -1;
   nivel = 1;
   foco.fileira = r; foco.coluna = c; foco.colunaLembrada[r] = c;
 }

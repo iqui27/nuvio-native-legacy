@@ -8,6 +8,7 @@
 // resolve "tt1234567" direto, e o TMDB nao.
 #ifndef NV_EXTRAS_H
 #define NV_EXTRAS_H
+#include <stddef.h>
 // Clear published detail/trailer data and invalidate its in-flight requests.
 void extras_abrir_sessao(void);
 
@@ -222,6 +223,7 @@ const char *extras_ficha_paises(void);          // "United States of America, Ca
 const char *extras_ficha_classificacao(void);   // "R", "PG-13", "14"
 const char *extras_ficha_digital(void);         // earliest announced digital release, ISO or empty
 const char *extras_ficha_lancamento(void);      // "2026-01-15"
+void extras_ficha_creditos(const char *id, char *criador, size_t nc, char *periodo, size_t np);
 
 // TRAILERS. O id do YouTube, nome e miniatura saem do /movie/<id> ou /tv/<id>
 // do TMDB (append_to_response=videos, include_video_language=<ui>,en,null);
@@ -235,6 +237,8 @@ void extras_trailer_audio_iso(char *dst);  // ISO de 2 letras do audio pedido ao
 void extras_trailer_audio_idioma(char *dst, unsigned cap); // resolved preference, or "~" for this title's original
 int extras_trailer_idioma_preferido(int i);  // 1 in the chosen non-English audio, -1 TMDB pending
 const char *extras_trailer_nome(int i);      // "Official Trailer"
+enum { EX_VIDEO_SEM_TIPO, EX_VIDEO_TRAILER, EX_VIDEO_TEASER };
+int extras_trailer_metadados(int i, int *oficial, int *temporada);
 // URL da miniatura. Previsivel a partir do id, sem chamada de API — e o mesmo
 // caminho que o web usa (metaDetailsScreen.js:5728). Passe direto a tex_obter:
 // o cache de texturas baixa e guarda qualquer URL sozinho.
@@ -292,6 +296,7 @@ const char *extras_relacionado_poster(int i);
 void extras_shot_titulo(const char *id, const int *numTemps, int nTemp, const char *const *trailers,
                         int nTr, int nVistos, int exibidos);
 void extras_shot_notas_temporada(int temporada, const int *notas, int n);
+void extras_shot_ficha(const char *id, const char *ficha);
 void extras_shot_conteudo(const char *id, const char *comentarios, const char *const *miniaturas);
 void extras_shot_relacionados(const char *const *titulo, const char *const *ano,
                               const char *const *poster, int n);

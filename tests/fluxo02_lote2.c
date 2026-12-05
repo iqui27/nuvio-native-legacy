@@ -18,6 +18,7 @@
 #include "musicaui.h"
 #include "nv_tokens.h"
 #include "ponteiro.h"
+#include "pessoa.h"
 #include "serieaud.h"
 #include "seriefrases.h"
 #include "tex_cache.h"
@@ -38,6 +39,7 @@
 #define ID_VAZIO "tt9900013"
 #define ARTE "MOBLD_US_S02_THM_16x9_1920x1080_NoLogo_NB.jpg"
 #define PREVIA "https://nvteste.invalid/harrigans-war.mp3"
+#define PREVIA_ANTERIOR "https://nvteste.invalid/stick-or-twist.mp3"
 #define CONF(cond, msg) do { if (cond) printf("  ok: %s\n", msg); else { printf("  FALHA: %s\n", msg); falhas++; } } while (0)
 static GLuint fbo, textura;
 static int falhas;
@@ -143,7 +145,7 @@ static void album(void) {
     char arte[256]="";
     if (i<5) caminho(arte,sizeof arte,artes[i]);
     off+=(size_t)snprintf(json+off,sizeof json-off,"%s{\"n\":%d,\"titulo\":\"%s\",\"artista\":\"Matt Bellamy & Ilan Eshkeri\",\"dur\":255,\"previa\":\"%s\",\"arte\":\"%s\"}",
-                          i ? "," : "",i+1,nomes[i],i==2 ? PREVIA : "",arte);
+                          i ? "," : "",i+1,nomes[i],i==2 ? PREVIA : i==1 ? PREVIA_ANTERIOR : "",arte);
   }
   snprintf(json+off,sizeof json-off,"]}");
   assert(mus_shot_publicar(ID_DADOS,2,json));
@@ -161,6 +163,10 @@ static void publicarExtras(const char *id,int vazio) {
     "{\"username\":\"TrUSP33D\",\"language\":\"en\",\"created_at\":\"2026-11-25T21:33:00Z\",\"comment\":\"The opening episode grabs you by the collar in five minutes and never lets go.\",\"likes\":86,\"user_rating\":8}]";
   extras_shot_titulo(id,temporadas,vazio ? 0 : 2,trailers,vazio ? 0 : 7,vazio ? 0 : 11,vazio ? 0 : 17);
   extras_shot_conteudo(id,vazio ? "[]" : comentarios,miniaturas);
+  if (!vazio) extras_shot_ficha(id,
+    "{\"first_air_date\":\"2025-03-30\",\"last_air_date\":\"2026-04-23\",\"created_by\":[{\"name\":\"Ronan Bennett\"}],"
+    "\"videos\":{\"results\":[{\"site\":\"YouTube\",\"type\":\"Teaser\",\"key\":\"00000000001\",\"name\":\"Season 2 Teaser\"},"
+    "{\"site\":\"YouTube\",\"type\":\"Trailer\",\"key\":\"00000000002\",\"name\":\"Official Series Trailer\",\"official\":true}]}}");
 }
 
 static void abrir(int vazio) {
@@ -183,6 +189,7 @@ static void abrir(int vazio) {
       snprintf(ci.elenco[i].nome,sizeof ci.elenco[i].nome,"%s",nomes[i]);
       snprintf(ci.elenco[i].papel,sizeof ci.elenco[i].papel,"%s",papeis[i]);
       caminho(ci.elenco[i].foto,sizeof ci.elenco[i].foto,fotos[i]);
+      if (i==2) ci.elenco[i].tmdb=7306;
     }
     ci.nTemporadas=2; ci.temporadas[0]=1; ci.temporadas[1]=2;
     ci.nota=83; ci.temporada=2; ci.episodio=2; ci.progresso=50; ci.restanteMin=22;
@@ -285,8 +292,8 @@ static void setasDuranteEntrada(void) {
   tecla(SDLK_DOWN);
   assentar();
   medir("S2 E2","Baixo e Baixo rápidos preservam o episódio lembrado no Progresso");
-  mover(SDLK_DOWN,1); mover(SDLK_DOWN,1);
-  medir("Cast","dois Baixo após Progresso atravessam Ratings e chegam a About");
+  mover(SDLK_DOWN,1); mover(SDLK_DOWN,2);
+  medir("Cast","de Progress, Ratings inclui a linha de reações antes de About");
   mover(SDLK_ESCAPE,1);
 
   assentar();
@@ -333,12 +340,17 @@ static void cheios(void) {
        "OK na Trilha pede a reprodução real do ponto S2 E2");
   ajustes(0);
   mover(SDLK_DOWN,2); gravar("ratings","S2 E2");
+  mover(SDLK_DOWN,1); medir("Loved it","Baixo entra nas reações sem roubar o foco inicial da nota");
+  gravarPng("prova","ratings-reacoes-focadas");
+  mover(SDLK_RIGHT,1); medir("Liked it","Direita move o destaque entre as reações");
+  mover(SDLK_UP,1); medir("S2 E2","Cima devolve o foco à nota do episódio");
   tecla(SDLK_RETURN); assentar();
   medir("Loved","OK na nota do episódio abre a reação herdada");
   mover(SDLK_ESCAPE,1);
-  CONF(tocarAlvo(DETHERO_NOTA_CURTI,814,62),"Ratings registrou o alvo tátil de Curti");
+  CONF(tocarAlvo(DETHERO_NOTA_CURTI,810,62),"Ratings registrou o alvo tátil de Curti");
   CONF(reacao_nota(ID_DADOS ":2:2")==dethero_nota_valor(DETHERO_NOTA_CURTI) && reacao_nota(ID_DADOS)==0,
        "toque grava Curti no episódio selecionado");
+  mover(SDLK_UP,1);
   mover(SDLK_RIGHT,6);
   medir("Season by the numbers · S2 E1","a última nota dá acesso a Números dentro de Ratings");
   CONF(!serieaud_pronto(),"Números fica acessível pelas notas do catálogo sem estatísticas do provedor");
@@ -364,19 +376,30 @@ static void cheios(void) {
   mover(SDLK_UP,1);
   medir("Season by the numbers · S2 E2","About restaura o foco de Ratings inclusive em Números");
   mover(SDLK_LEFT,7); medir("S2 E2","esquerda retorna da estatística às notas de episódio");
-  CONF(tocarAlvo(7,128,56),"o atalho de Números recebe toque na área dos Ratings");
+  CONF(tocarAlvo(7,978,48),"o rodapé de Ratings preserva o acesso tátil a Números");
   medir("Season by the numbers · S2 E1","o toque troca o conteúdo dentro de Ratings");
   CONF(tocarAlvo(6,NV_SP_TV_SAFE+2*NV_SP_BLOCKS,56),
        "o atalho de Ratings recebe toque abaixo da ilha do relógio");
   medir("S2 E7","tocar Ratings volta à nota sem abrir a reação");
   mover(SDLK_LEFT,5);
-  mover(SDLK_DOWN,1); gravar("about-chips","Cast");
+  mover(SDLK_DOWN,2); gravar("about-chips","Cast");
   mover(SDLK_UP,1); medir("S2 E2","About restaura a nota selecionada");
-  mover(SDLK_DOWN,1);
+  mover(SDLK_DOWN,2);
+  char criador[192], periodo[24];
+  extras_ficha_creditos(ID_DADOS,criador,sizeof criador,periodo,sizeof periodo);
+  CONF(!strcmp(criador,"Ronan Bennett") && !strcmp(periodo,"2025–2026"),"About recebe criador e período da ficha do TMDB");
+  extras_ficha_creditos(ID_VAZIO,criador,sizeof criador,periodo,sizeof periodo);
+  CONF(!criador[0] && !periodo[0],"a ficha do TMDB não empresta créditos a outro título");
   mover(SDLK_RETURN,1);
-  mover(SDLK_RIGHT,2); gravar("cast-orbita","Tom Hardy");
+  mover(SDLK_RIGHT,2);
+  assert(pessoa_ler(7306,"{\"name\":\"Tom Hardy\",\"biography\":\"Tom Hardy plays Harry Da Souza, the fixer caught between two London crime families.\"}","2026-12-01"));
+  assentar(); gravar("cast-orbita","Tom Hardy");
   mover(SDLK_DOWN,1);
-  mover(SDLK_RIGHT,1); gravar("trailers-orbita","Official Series Trailer");
+  mover(SDLK_RIGHT,1);
+  int oficial, tempVideo;
+  CONF(extras_trailer_metadados(1,&oficial,&tempVideo)==EX_VIDEO_TRAILER && oficial && !tempVideo,
+       "o card usa o campo oficial de TMDB sem atribuir temporada ao trailer do título");
+  gravar("trailers-orbita","Official Series Trailer");
   trailerimdb_shot_definir(ID_DADOS,"Official Series Trailer","https://nvteste.invalid/trailer.mp4",1080);
   trailer_teste_falso(1);
   mover(SDLK_RETURN,1);
@@ -395,6 +418,11 @@ static void cheios(void) {
   CONF(!musicaui_previa_em_curso(ID_DADOS,2,2),"sair de Music encerra a prévia");
   video_simular(NULL);
   mover(SDLK_RIGHT,1); gravar("comments","toastedzen");
+  mover(SDLK_LEFT,1); medir("papaboogy","cartão com spoiler tem foco sem revelar a história");
+  mover(SDLK_RETURN,1);
+  gravarPng("prova","comments-spoiler-protegido");
+  medir("papaboogy","OK mantém a proteção na órbita de Comments");
+  mover(SDLK_RIGHT,1);
   mover(SDLK_DOWN,1); mover(SDLK_RIGHT,1); gravar("quotes-fim","Harry Da Souza");
   mover(SDLK_LEFT,2); medir("Eddie Harrigan","Quotes no início não faz wrap");
   mover(SDLK_DOWN,1); medir("Details","Details condicional permanece abaixo de Quotes");
