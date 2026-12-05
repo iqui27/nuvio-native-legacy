@@ -216,24 +216,49 @@ int main(void) {
   assert(baseline->maxAddons == 12 && baseline->maxMergedCatalogSources == 7);
   assert(baseline->proxyForced == 1 && baseline->proxyEnabled == 1 && baseline->defaultProxyEnabled == 0);
   assert(!strcmp(baseline->forcedProxyId, "inert-forced") && !strcmp(baseline->defaultProxyId, "inert-default"));
+  assert(baseline->proxyForcedFields == (AIO_PROXY_FIELD_ENABLED | AIO_PROXY_FIELD_ID | AIO_PROXY_FIELD_URL |
+    AIO_PROXY_FIELD_CREDENTIALS | AIO_PROXY_FIELD_PROXIED_SERVICES));
   assert(!strcmp(baseline->services[0].credKeys[1], "servers"));
   free(baseline);
-  const char *proxyOverrides =
-    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"enabled\":false,\"url\":\"INERT_FORCED_URL\"}},"
-    "\"defaults\":{\"proxy\":{\"enabled\":true,\"id\":\"inert-default\"}}}}}";
+  const char *proxyAllNull =
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"enabled\":null,\"id\":null,\"url\":null,"
+    "\"publicUrl\":null,\"publicIp\":null,\"credentials\":null,\"disableProxiedAddons\":false,\"proxiedServices\":null}},"
+    "\"defaults\":{\"proxy\":{\"enabled\":null,\"id\":null,\"url\":null,\"publicUrl\":null,"
+    "\"publicIp\":null,\"credentials\":null,\"proxiedServices\":null}}}}}";
   AioStatusCatalog *proxyCatalog = calloc(1, sizeof *proxyCatalog); assert(proxyCatalog);
+  assert(aio_status_catalog(proxyAllNull, proxyCatalog) && proxyCatalog->loaded);
+  assert(proxyCatalog->proxyEnabled == -1 && proxyCatalog->proxyForced == -1 && proxyCatalog->proxyForcedFields == 0);
+  free(proxyCatalog);
+  const char *proxyOverrides =
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"enabled\":false,\"url\":\"INERT_FORCED_URL\","
+    "\"id\":null,\"publicUrl\":null,\"publicIp\":null,\"credentials\":null,\"disableProxiedAddons\":false,\"proxiedServices\":null}},"
+    "\"defaults\":{\"proxy\":{\"enabled\":true,\"id\":\"inert-default\"}}}}}";
+  proxyCatalog = calloc(1, sizeof *proxyCatalog); assert(proxyCatalog);
   assert(aio_status_catalog(proxyOverrides, proxyCatalog) && proxyCatalog->loaded);
   assert(proxyCatalog->proxyEnabled == 0 && proxyCatalog->proxyForced == 0 && proxyCatalog->defaultProxyEnabled == 1);
   assert(proxyCatalog->proxyForcedFields == (AIO_PROXY_FIELD_ENABLED | AIO_PROXY_FIELD_URL));
   assert(!proxyCatalog->forcedProxyId[0] && !strcmp(proxyCatalog->defaultProxyId, "inert-default"));
   free(proxyCatalog);
   const char *proxyUrlOnly =
-    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"url\":\"INERT_FORCED_URL\"}},"
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"enabled\":null,\"id\":null,\"url\":\"INERT_FORCED_URL\","
+    "\"publicUrl\":null,\"publicIp\":null,\"credentials\":null,\"disableProxiedAddons\":false,\"proxiedServices\":null}},"
     "\"defaults\":{\"proxy\":{\"enabled\":true}}}}}";
   proxyCatalog = calloc(1, sizeof *proxyCatalog); assert(proxyCatalog);
   assert(aio_status_catalog(proxyUrlOnly, proxyCatalog) && proxyCatalog->loaded);
   assert(proxyCatalog->proxyEnabled == 1 && proxyCatalog->proxyForcedFields == AIO_PROXY_FIELD_URL);
   assert(!proxyCatalog->forcedProxyId[0] && !proxyCatalog->defaultProxyId[0]);
+  free(proxyCatalog);
+  const char *proxyAddonsDisabled =
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"disableProxiedAddons\":true}}}}}";
+  proxyCatalog = calloc(1, sizeof *proxyCatalog); assert(proxyCatalog);
+  assert(aio_status_catalog(proxyAddonsDisabled, proxyCatalog) && proxyCatalog->loaded);
+  assert(proxyCatalog->proxyForcedFields == AIO_PROXY_FIELD_PROXIED_ADDONS);
+  free(proxyCatalog);
+  const char *proxyAddonsAllowed =
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"disableProxiedAddons\":false}}}}}";
+  proxyCatalog = calloc(1, sizeof *proxyCatalog); assert(proxyCatalog);
+  assert(aio_status_catalog(proxyAddonsAllowed, proxyCatalog) && proxyCatalog->loaded);
+  assert(proxyCatalog->proxyForcedFields == 0);
   free(proxyCatalog);
   // The status contract keeps large catalogs on the heap while honoring every
   // parser ceiling used by production.

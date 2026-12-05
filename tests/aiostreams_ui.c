@@ -414,7 +414,7 @@ static void testHubStatusAndPhoneEditors(void) {
 
   editState.statusCat = calloc(1, sizeof *editState.statusCat);
   assert(editState.statusCat);
-  assert(aio_status_catalog(
+  const char *presetCatalogStatus =
     "{\"presets\":[{\"type\":\"aiometadata\",\"supportedResources\":[\"catalog\",\"meta\",\"subtitles\",\"addon_catalog\"],"
     "\"options\":[{\"id\":\"server\",\"type\":\"url\"},{\"id\":\"apiKey\",\"type\":\"string\"},"
     "{\"id\":\"pin\",\"type\":\"password\"},{\"id\":\"private\",\"type\":\"string\",\"secret\":true},"
@@ -426,8 +426,8 @@ static void testHubStatusAndPhoneEditors(void) {
     "{\"id\":\"tags\",\"type\":\"multi-select\",\"options\":[\"alpha\",\"beta\"]},"
     "{\"id\":\"catalogs\",\"name\":\"Streaming Catalogs\",\"type\":\"multi-select\","
     "\"default\":[\"movie\",\"series\"],\"options\":[\"movie\",\"series\"]}]},"
-    "{\"type\":\"custom\",\"supportedResources\":[\"subtitles\"]}]}",
-    editState.statusCat));
+    "{\"type\":\"custom\",\"supportedResources\":[\"subtitles\"]}]}";
+  assert(aio_status_catalog(presetCatalogStatus, editState.statusCat));
   int catalogsOption = -1;
   for (int i = 0; i < editState.statusCat->presets[0].nOptions; i++)
     if (!strcmp(editState.statusCat->presets[0].options[i].id, "catalogs")) catalogsOption = i;
@@ -443,6 +443,32 @@ static void testHubStatusAndPhoneEditors(void) {
   editState.statusCat->proxyForcedFields = AIO_PROXY_FIELD_URL;
   assert(guardProxyWritable("proxy.enabled") && !guardProxyWritable("proxy.url"));
   editState.statusCat->proxyForcedFields = 0;
+  assert(aio_status_catalog(
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"enabled\":null,\"id\":null,\"url\":null,"
+    "\"publicUrl\":null,\"publicIp\":null,\"credentials\":null,\"disableProxiedAddons\":false,\"proxiedServices\":null}}}}}",
+    editState.statusCat));
+  assert(editState.statusCat->proxyForcedFields == 0 && guardProxyWritable("proxy.enabled") && guardProxyWritable("proxy.url"));
+  openSub(SUB_AV_PROXY, 0, 0);
+  foco = 2; acao(); submitPhoneText(21, "https://null-status-proxy.invalid");
+  assertDraftString("proxy.url", "https://null-status-proxy.invalid");
+  subEditReset();
+  assert(aio_status_catalog(
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"disableProxiedAddons\":true}}}}}",
+    editState.statusCat));
+  assert(editState.statusCat->proxyForcedFields == AIO_PROXY_FIELD_PROXIED_ADDONS);
+  openSub(SUB_AV_PROXY, 0, 0);
+  foco = 7; acao();
+  assert(subModo == SUB_AV_PROXY);
+  subEditReset();
+  assert(aio_status_catalog(
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"disableProxiedAddons\":false}}}}}",
+    editState.statusCat));
+  assert(editState.statusCat->proxyForcedFields == 0);
+  openSub(SUB_AV_PROXY, 0, 0);
+  foco = 7; acao();
+  assert(subModo == SUB_AV_SYNC_LIST && subGrupo == 101);
+  subEditReset();
+  assert(aio_status_catalog(presetCatalogStatus, editState.statusCat));
   openSub(SUB_FONTES_MARKETPLACE, 0, 0);
   assert(nConteudo() == 4);
   foco = 1; acao(); submitPhoneText(25, "https://listed.invalid/manifest.json");

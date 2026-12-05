@@ -44,6 +44,10 @@ static int boolean(const char *p, const char *key, int fallback) {
   const char *v = member(p, key);
   return !v ? fallback : !strncmp(v, "true", 4) ? 1 : !strncmp(v, "false", 5) ? 0 : fallback;
 }
+static int has_json_type(const char *obj, const char *key, char type) {
+  const char *value = member(obj, key);
+  return value && *value == type;
+}
 static void safe_id(char *s) {
   if (strstr(s, "://") || strstr(s, "Bearer ") || strstr(s, "www.")) s[0] = 0;
   for (char *p = s; *p; p++) if ((unsigned char)*p < 32) *p = '_';
@@ -99,14 +103,14 @@ static void read_status_proxy(const char *settings, const char *data, int *enabl
     if (forced) *forced = forcedState;
     if (defaultEnabled) *defaultEnabled = defaultState;
     if (forcedFields && forcedProxy) {
-      if (member(forcedProxy, "enabled")) *forcedFields |= AIO_PROXY_FIELD_ENABLED;
-      if (member(forcedProxy, "id")) *forcedFields |= AIO_PROXY_FIELD_ID;
-      if (member(forcedProxy, "url")) *forcedFields |= AIO_PROXY_FIELD_URL;
-      if (member(forcedProxy, "publicUrl")) *forcedFields |= AIO_PROXY_FIELD_PUBLIC_URL;
-      if (member(forcedProxy, "credentials")) *forcedFields |= AIO_PROXY_FIELD_CREDENTIALS;
-      if (member(forcedProxy, "publicIp")) *forcedFields |= AIO_PROXY_FIELD_PUBLIC_IP;
-      if (member(forcedProxy, "proxiedServices")) *forcedFields |= AIO_PROXY_FIELD_PROXIED_SERVICES;
-      if (member(forcedProxy, "proxiedAddons")) *forcedFields |= AIO_PROXY_FIELD_PROXIED_ADDONS;
+      if (boolean(forcedProxy, "enabled", -1) >= 0) *forcedFields |= AIO_PROXY_FIELD_ENABLED;
+      if (has_json_type(forcedProxy, "id", '"')) *forcedFields |= AIO_PROXY_FIELD_ID;
+      if (has_json_type(forcedProxy, "url", '"')) *forcedFields |= AIO_PROXY_FIELD_URL;
+      if (has_json_type(forcedProxy, "publicUrl", '"')) *forcedFields |= AIO_PROXY_FIELD_PUBLIC_URL;
+      if (has_json_type(forcedProxy, "credentials", '"')) *forcedFields |= AIO_PROXY_FIELD_CREDENTIALS;
+      if (has_json_type(forcedProxy, "publicIp", '"')) *forcedFields |= AIO_PROXY_FIELD_PUBLIC_IP;
+      if (has_json_type(forcedProxy, "proxiedServices", '[')) *forcedFields |= AIO_PROXY_FIELD_PROXIED_SERVICES;
+      if (boolean(forcedProxy, "disableProxiedAddons", 0) == 1) *forcedFields |= AIO_PROXY_FIELD_PROXIED_ADDONS;
     }
     if (forcedProxy && forcedId && forcedIdCap) {
       js_texto_raiz_em(forcedProxy, js_fim(forcedProxy), "id", forcedId, forcedIdCap); safe_id(forcedId);
