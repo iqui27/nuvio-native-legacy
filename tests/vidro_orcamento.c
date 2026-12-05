@@ -71,6 +71,61 @@ static int ctxUmaCaptura(void) {
          perftv_glass == 2 && gfx_vidro_com_fonte == 2;
 }
 
+static void quadroImersivo(float tempo, int modal) {
+  gfx_novo_quadro();
+  perftv_blur = perftv_glass = 0;
+  nv_tempo_viva = tempo;
+  gfx_ambiente_preparar();
+  glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+  gfx_ambiente(1.0f);
+  gfx_cor((GfxRect){ 220, 470, 950, 240 }, 0, .8f, .22f, .12f, .75f);
+  if (modal) gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, .6f);
+  ctx_menu_ilha((GfxRect){ 250, 405, 470, 410 }, 30, 1);
+  ctx_menu_ilha((GfxRect){ 748, 405, 420, 380 }, 30, 1);
+}
+
+static void orcamentoImersivo(void) {
+  int passes = 0, pico = 0, fontes = 0;
+  float forcaAnt = nv_ambiente_forca, tempoAnt = nv_tempo_viva;
+  float luzAnt = nv_ambiente_viva[0][0];
+  nv_ambiente_forca = 1.0f;
+  perftv_enabled = 1;
+  for (int i = 0; i < 3; i++) quadroImersivo(0.0f, 1);
+  int soModal = !perftv_blur && gfx_vidro_copia == 0.0;
+  for (int i = 1; i <= 60; i++) {
+    quadroImersivo(i / 20.0f, 1);
+    passes += perftv_blur;
+    if (perftv_blur > pico) pico = perftv_blur;
+    fontes += gfx_vidro_com_fonte;
+    soModal &= gfx_vidro_copia < 1.0;
+  }
+  printf("immersive context at 20 FPS: blur_pf=%.2f peak=%d\n", passes / 60.0, pico);
+  confere(passes == 3 * PASSADAS_POR_CAPTURA && pico <= PASSADAS_POR_CAPTURA && fontes == 120,
+          "immersive context shares three captures in 60 frames (blur_pf <= 0.25)");
+  confere(soModal, "immersive context skips the full-screen clean backdrop copy");
+
+  nv_ambiente_viva[0][0] = luzAnt < .5f ? .9f : .1f;
+  quadroImersivo(3.0f, 1);
+  confere(ctxUmaCaptura(), "changing immersive light refreshes the modal source immediately");
+  quadroImersivo(3.0f, 1);
+  confere(!perftv_blur && gfx_vidro_com_fonte == 2, "unchanged immersive light reuses the modal source");
+
+  for (int i = 0; i < 3; i++) quadroImersivo(0.0f, 0);
+  static const int capturas[] = {0, 1, 0, 1, 1, 0, 1, 0};
+  int ritmo = 1;
+  for (int i = 1; i <= 8; i++) {
+    quadroImersivo(i / 20.0f, 0);
+    ritmo &= gfx_vidro_capturas == capturas[i - 1] &&
+             perftv_blur == capturas[i - 1] * PASSADAS_POR_CAPTURA && gfx_vidro_com_fonte == 2;
+  }
+  confere(ritmo, "non-modal immersive glass refreshes only on 12 Hz ticks");
+  confere(glGetError() == GL_NO_ERROR, "immersive glass leaves GL state valid");
+  nv_ambiente_viva[0][0] = luzAnt;
+  nv_ambiente_forca = forcaAnt;
+  nv_tempo_viva = tempoAnt;
+  perftv_enabled = 0;
+}
+
 static void orcamentoCtx(void) {
   static unsigned char cache[960 * 480 * 4], fresco[sizeof cache];
   static const unsigned char cores[2][4] = {{64, 92, 140, 255}, {140, 64, 92, 255}};
@@ -229,6 +284,7 @@ int main(void) {
   printf("parada: %d capturas, %d passadas em 5 quadros\n", cap, pas);
   confere(cap == 0 && pas == 0, "pagina parada: zero passadas de desfoque");
 
+  orcamentoImersivo();
   orcamentoCtx();
 
   unlink(cam);

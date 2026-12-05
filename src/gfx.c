@@ -2307,6 +2307,7 @@ static int ambPendente, ambIntacta;
 // uAmb dos modos de arte. A luz imersiva (ambTex) ou um fundo de tela cheia
 // adiado por gfx_luz_canal_adiar (o Frost assado). 0 = nenhuma.
 static GLuint ambFonte;
+static int assandoAmb;
 // O que gfx_ambiente_descarregar pinta: a textura e se passa pelo nv_dither.
 static GLuint ambPendTex;
 static int ambPendPont;
@@ -2373,6 +2374,8 @@ static float vidroLeAnt[4], vidroLeCur[4];   // union of what the glasses read, 
 #define VID_NREG 4
 static float vidroRegAnt[VID_NREG][4], vidroRegCur[VID_NREG][4];
 static int vidroNRegAnt, vidroNRegCur;
+static float vidroModalRegAnt[VID_NREG][4], vidroModalRegCur[VID_NREG][4];
+static int vidroNModalRegAnt, vidroNModalRegCur;
 static float vidroDesde[4];   // caixa do que foi pintado na tela desde a ultima captura
 static float vidroVidros[VID_N][4], vidroFuros[VID_NFUROS][4];
 static unsigned char vidroIlhas[VID_N];
@@ -2485,7 +2488,8 @@ static void vidroEsquecerFonte(GLuint tex) {
 // Todo desenho do quadro, ja em layout de tela (r depois de GFX_TR_RECT e da
 // escala): entra no hash, e o que cai na tela entra na caixa vidroDesde.
 static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float parx, float pary,
-                         float raio, float cr, float cg, float cb, float ca) {
+                         float raio, float cr, float cg, float cb, float ca, int comAmbLigado) {
+  if (assandoAmb || assandoCanal) return;
   const Programa *P = &progs[modo];
   float v[24] = { r.x, r.y, r.w, r.h, foco, parx, pary, raio, cr, cg, cb, ca, gfx_opacidade_grupo,
                   subAtual[0], subAtual[1], subAtual[2], subAtual[3], gfx_tex_aspect_atual,
@@ -2524,9 +2528,16 @@ static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float 
     for (i = 0; i < 24; i++) v[i] = floorf(v[i] * 256.0f + 0.5f);
   }
   if (conta) {
-    if (P->tex >= 0) vidroDepAnotar(tex);
+    int texEhAmb = ambTex && P->tex >= 0 && tex == ambTex;
+    int usaAmb = texEhAmb || (comAmbLigado && ambTex && ambFonte == ambTex);
+    // O assado alterna texturas. A chave do vidro segue a luz que elas carregam.
+    if (texEhAmb) e[1] = -1;
+    else if (P->tex >= 0) vidroDepAnotar(tex);
     if (P->texB >= 0) vidroDepAnotar(camTexB);
-    if (P->ambOn >= 0) vidroDepAnotar(ambFonte);
+    if (comAmbLigado && ambFonte && ambFonte != ambTex) {
+      vidroDepAnotar(ambFonte);
+      vidroSoma(&ambFonte, sizeof ambFonte);
+    }
     vidroSoma(v, sizeof v);
     vidroSoma(e, sizeof e);
     if (recorteAtivo) vidroSoma(recorteBox, sizeof recorteBox);
@@ -2534,13 +2545,17 @@ static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float 
     if (P->jan >= 0) vidroSoma(modo == GFX_TEXTURA ? txUv : gfx_janela_atual, sizeof txUv);
     if (P->veu >= 0) vidroSoma(gfx_veu_card_atual, sizeof gfx_veu_card_atual);
     if (P->heroiVeu >= 0) vidroSoma(gfx_card_heroi_veu_atual, sizeof gfx_card_heroi_veu_atual);
-    if (P->tempo >= 0) {
+    if (P->tempo >= 0 || usaAmb) {
       // Frost follows the shader at 12 Hz. Behind a modal veil its blur
       // samples this uniform once a second; all other draw inputs keep their keys.
       float tq = floorf(nv_tempo_viva * 12.0f), tqModal = floorf(nv_tempo_viva);
       vidroSomaPar(&tq, &tqModal, sizeof tq);
     }
-    if (P->reg0 >= 0) vidroSoma(nv_ambiente_viva, sizeof nv_ambiente_viva);
+    if (usaAmb) {
+      float luz[] = { nv_ambiente_forca, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B };
+      vidroSoma(luz, sizeof luz);
+    }
+    if (P->reg0 >= 0 || usaAmb) vidroSoma(nv_ambiente_viva, sizeof nv_ambiente_viva);
     if (P->grad0 >= 0) vidroSoma(nv_grad_viva, sizeof nv_grad_viva);
     if (P->din >= 0) vidroSoma(dinPend, sizeof dinPend);
     if (P->texB >= 0) { vidroSoma(&camTexB, sizeof camTexB); vidroSoma(&camAlfaB, sizeof camAlfaB); }
@@ -2600,6 +2615,8 @@ void gfx_novo_quadro(void) {
   memset(vidroDep, 0, sizeof vidroDep);
   memcpy(vidroLeAnt, vidroLeCur, sizeof vidroLeAnt); memset(vidroLeCur, 0, sizeof vidroLeCur);
   memcpy(vidroRegAnt, vidroRegCur, sizeof vidroRegAnt); vidroNRegAnt = vidroNRegCur; vidroNRegCur = 0;
+  memcpy(vidroModalRegAnt, vidroModalRegCur, sizeof vidroModalRegAnt);
+  vidroNModalRegAnt = vidroNModalRegCur; vidroNModalRegCur = 0;
   vidroSlot = -1; vidroRecapturou = 0;
   fundoFim = fundoDepois = 0; fundoPasso = -1; retidoQuadro = 0;
   ultimoFundoCanalTex = 0; canalFonteQuadro = 0;
@@ -2962,7 +2979,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
 #endif
   gfx_n_rect++;
   if(modo==GFX_TEXTO)gfx_n_text++;
-  vidroDesenho(r, tex, modo, foco, parx, pary, raio, cr, cg, cb, ca);
+  vidroDesenho(r, tex, modo, foco, parx, pary, raio, cr, cg, cb, ca, comAmb || veuAmb);
   { float area = (r.w * r.h) / (NV_TELA_W * NV_TELA_H) *
                  (subAtual[2] - subAtual[0]) * (subAtual[3] - subAtual[1]);
     if (gfx_rastro_grandes && (area >= 0.12f || (modo == GFX_COR && area >= 0.01f)))
@@ -3333,7 +3350,10 @@ static void ambAssarEm(GLuint fbo, void (*pintar)(void *), void *ctx) {
   dinAnt = dinPendente; dinPendente = 0;
   gfx_opacidade_grupo = 1.0f; gfx_desliza_atual = 0.0f;
   { ESC_REAL_INI();
+    int assandoAnt = assandoAmb;
+    assandoAmb = 1;
     pintar(ctx);
+    assandoAmb = assandoAnt;
     ESC_REAL_FIM(); }
   gfx_opacidade_grupo = g; gfx_desliza_atual = desl;
   ambPendente = pend; ambIntacta = intacta; dinPendente = dinAnt;
@@ -4163,7 +4183,9 @@ static void vidroFundoFechar(void) {
   // No glass last frame (frost just resumed or appeared): its regions are
   // unknown, so blur the whole screen once, before foreground, instead of one
   // capture per glass. Not for smoked glass or over a video hole: no backdrop read.
-  if (!n && !vidroNFuros && ativo) { reg[0][0] = reg[0][1] = 0; reg[0][2] = NV_TELA_W; reg[0][3] = NV_TELA_H; n = 1; }
+  if (!n && !vidroNModalRegAnt && !vidroNFuros && ativo) {
+    reg[0][0] = reg[0][1] = 0; reg[0][2] = NV_TELA_W; reg[0][3] = NV_TELA_H; n = 1;
+  }
   // A copia le a TELA: o fundo da Dinamica adiado tem de sair nela antes
   // (dinAdiado), senao a copia fica com o framebuffer transparente do
   // clear e o vidro le preto/lixo ate a proxima mudanca de hash — a faixa
@@ -4171,6 +4193,10 @@ static void vidroFundoFechar(void) {
   // (furo, mini, alvo) ja resolvem o fundo; aqui faltava.
   dinDescarregar();
   if (fundoPasso < 0) fundoPassoCap = -1;   // a later crossfade starts with a fresh capture
+  if (!n && vidroNModalRegAnt) {
+    fundoNReg = 0; fundoValido = 0; fundoFim = 1;
+    return;
+  }
   for (i = 0; i < vidroNRegAnt; i++) fora |= !vidroRegContem(fundoReg, fundoNReg, vidroRegAnt[i]);
   canalFonteQuadro = (ultimoFundoCanalTex && !fundoDepois && !dinPendente && !dinAdiado) ? ultimoFundoCanalTex : 0;
   retidoQuadro = !canalFonteQuadro && retidoValido && retidoHash == vidroHash;
@@ -4235,7 +4261,8 @@ static GLuint vidroFonte(GfxRect r) {
   GLuint *tex, *fbo;
   if (gfx_quadro_n < 3) return 0;
   vidroUne(vidroLeCur, lido[0], lido[1], lido[2], lido[3]);
-  vidroRegUne(vidroRegCur, &vidroNRegCur, lido);
+  if (fundoDepois) vidroRegUne(vidroModalRegCur, &vidroNModalRegCur, lido);
+  else vidroRegUne(vidroRegCur, &vidroNRegCur, lido);
   // Backdrop-only source; the old path below only for a glass over a
   // full-screen draw after the backdrop (modal veil) or without a copy.
   if (gfx_vidro_so_fundo) {
@@ -4271,9 +4298,9 @@ static GLuint vidroFonte(GfxRect r) {
       // The first modal glass can capture the previous frame's neighboring
       // panels too. A draw that reaches the next glass still forces its own slot.
       if (vidroSlot < 0) {
-        for (int i = 0; i < vidroNRegAnt; i++) {
+        for (int i = 0; i < vidroNModalRegAnt; i++) {
           float ant[4];
-          vidroRegModal(ant, vidroRegAnt[i], VID_FOLGA);
+          vidroRegModal(ant, vidroModalRegAnt[i], VID_FOLGA);
           vidroRegUne(reg, &n, ant);
         }
       }
@@ -5086,7 +5113,7 @@ void gfx_furo(GfxRect r) {
   if (ambPendente) { if (cheia) ambPendente = 0; else gfx_ambiente_descarregar(); }
   ambIntacta = 0;
   gfx_n_rect++;
-  vidroDesenho(r, 0, GFX_COR, 0, 0, 0, -1.0f, 0, 0, 0, 0);
+  vidroDesenho(r, 0, GFX_COR, 0, 0, 0, -1.0f, 0, 0, 0, 0, 0);
   vidroFuro(r);
   { float area = (r.w * r.h) / (NV_TELA_W * NV_TELA_H) *
                  (subAtual[2] - subAtual[0]) * (subAtual[3] - subAtual[1]);
