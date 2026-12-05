@@ -83,6 +83,6 @@ static void psDesktopDesenhar(Uint32 agora, float a, float subida) {
   }
   if (preparando) desktop_native_profile_text(i18n("Preparando o perfil…"),
     NV_TELA_W*.5f,680*ky,18*k,0,.85f,a);
-  if (animPin > .004f) desenhaPin();
+  if (animPin > .004f) desenhaPin(agora);
   if (perfisedit_aberto()) perfisedit_desenhar(agora);
 }

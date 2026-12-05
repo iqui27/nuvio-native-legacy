@@ -201,6 +201,14 @@ int  perfis_push_lista(const PerfisPush *l, int n);
 
 // Apaga o perfil da conta (BLOQUEIA — fio). 1 aceito, -1 sem rede.
 int  perfis_remover(int indice);
+#ifndef __cplusplus
+#include <pthread.h>
+#include <stdatomic.h>
+// A edição usa a identidade capturada ao enviar e só publica enquanto o modal estiver ativo.
+int perfis_editar_sessao(uint64_t sessao, const char *usuario, const char *jwt,
+                         const PerfisPush *l, int n, int apagar, const atomic_uint *geracao,
+                         unsigned esperada, pthread_mutex_t *trava);
+#endif
 
 // Esquece os perfis, o dono e a escolha gravada. Chamado ao SAIR: manter a
 // escolha faria a conta seguinte comecar sincronizando o `p_profile_id` da
