@@ -225,7 +225,7 @@ int diarionuvem_ler_itens(const char *json, DiarioEntrada *v, int max, int *mais
   if (mais) *mais = (int)js_num(json, fimC, "mais", 0);
   if (ate) *ate = (long long)js_num(json, fimC, "ate", 0);
   a = js_array(json, fimC, "itens");
-  if (!a) return -1;
+  if (!a) return js_array_presente(json, fimC, "itens") ? 0 : -1;
   for (p = a; p && *p && n < max; ) {
     const char *f;
     char orig[4], titulo[160], id[DIARIO_ID_MAX];
