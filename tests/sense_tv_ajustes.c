@@ -1,5 +1,6 @@
 // Testes integrados de persistencia atomica em ajustes.c + streams.c + sensetv.c (Lote E).
 #include "../src/ajustes.c"
+#include "../src/senseacao.h"
 #include "../src/sensetv.h"
 #include "../src/streams.h"
 #include "nvtmp.h"
@@ -42,6 +43,30 @@ static int valorNoArquivo(const char *caminho, const char *chave, int *out) {
   return achou;
 }
 
+static void testarDesfazerCor(const char *caminho, int tema, int indiceRapido) {
+  SenseResposta *r = calloc(1, sizeof *r);
+  int persistido;
+  assert(r);
+  r->nBlocos = 1;
+  r->blocos[0].tipo = SENSE_B_ACAO;
+  r->blocos[0].acaoTipo = SENSE_AC_MUDAR_AJUSTE;
+  strcpy(r->blocos[0].acaoChave, "corDestaque");
+  strcpy(r->blocos[0].acaoAlvo, "Branco");
+
+  valor[AJ_TEMA] = tema;
+  assert(gravar());
+  assert(ajustes_rapido_cor_atual() == indiceRapido);
+  assert(ajustes_rapido_cor_retrato() == tema);
+  assert(senseacao_executar_acao(r) == 1 && r->undoDisponivel);
+  assert(valorNoArquivo(caminho, "selected_theme", &persistido) && persistido == 0);
+  assert(senseacao_desfazer() == 1);
+  assert(ajustes_rapido_cor_retrato() == tema && ajustes_rapido_cor_atual() == indiceRapido);
+  assert(valorNoArquivo(caminho, "selected_theme", &persistido) && persistido == tema);
+  assert(temaEmReserva() == (tema == AJ_TEMA_SEGURO));
+  assert(senseacao_desfazer() == 0);
+  free(r);
+}
+
 int main(void) {
   char dir[NVT_MAX], txtPath[1060], tmpPath[1060];
   int thd = -1, dts = -1, dtshd = -1, eac3 = -1, ac3 = -1;
@@ -58,12 +83,10 @@ int main(void) {
   snprintf(txtPath, sizeof txtPath, "%s/ajustes.txt", dir);
   snprintf(tmpPath, sizeof tmpPath, "%s/ajustes.tmp", dir);
 
-  // Undo preserva o tema persistido exato, inclusive o dinamico.
-  valor[AJ_TEMA] = 12;
-  assert(ajustes_rapido_cor_retrato() == 12);
-  assert(ajustes_rapido_cor_atual() == -1);
-  assert(ajustes_rapido_cor_definir(0) == 1 && valor[AJ_TEMA] == 0);
-  assert(ajustes_rapido_cor_restaurar(12) == 1 && valor[AJ_TEMA] == 12);
+  assert(!ajustes_rapido_cor_definir(AJ_TEMA_SEGURO));
+  testarDesfazerCor(txtPath, 16, 1);
+  testarDesfazerCor(txtPath, AJ_TEMA_DINAMICA, -1);
+  testarDesfazerCor(txtPath, AJ_TEMA_SEGURO, -1);
 
   // 1. Round-trip de stream_definir_audio_capacidades -> stream_audio_capacidades + sensetv_avaliar real
   stream_definir_tela(0, 0);

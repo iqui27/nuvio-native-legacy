@@ -12337,7 +12337,8 @@ static int definirValorDireto(int op, int novo) {
   int antes, memoriaAntes = memoriaEscolhida, bibliotecaAntes = bibliotecaFonteEscolhida;
   if (op < 0 || op >= AJ_N || !ajOpcaoDisponivel(op) ||
       (OPCOES[op].tipo != OP_ESCOLHA && OPCOES[op].tipo != OP_NUMERO)) return 0;
-  novo = limita(op, novo);
+  // O Desfazer pode repor a reserva persistida, que nao e uma cor selecionavel.
+  if (op != AJ_TEMA || novo != AJ_TEMA_SEGURO) novo = limita(op, novo);
   if (ajFonte(op)) return ajFonteAplicar(op, novo);
   if (op == AJ_SALVOS_DEST && !ajustes_fonte_oferecida(novo, trakt_ativo(), simkl_ativo())) return 0;
   if(op==AJ_GUIA_ORDEM) {
