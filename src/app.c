@@ -7867,6 +7867,12 @@ void app_atualizar(float dt, Uint32 agora) {
       reabrirTitulo(titulo);
       player_abrir(titulo, NULL);
       trocarTela(TELA_PLAYER);
+    } else if (tela == TELA_BIBLIOTECA && biblioteca_pediu_trakt()) {
+      // Colecoes sem Trakt (Fluxo 06, B1-05): "Connect Trakt" leva a conta do Trakt em Ajustes.
+      menu_fechar();
+      ajustes_abrir_no_trakt();
+      trocarTela(TELA_AJUSTES);
+      menu_definir_destino(MENU_AJUSTES);
     } else if (tela == TELA_BIBLIOTECA && biblioteca_pediu_abrir(&idx)) {
       abrirPorIndice(idx);
     } else if (tela == TELA_PERFIL) {
