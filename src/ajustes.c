@@ -4606,24 +4606,18 @@ static unsigned tintaAcentoFixo(int tema) {
 unsigned ajustes_tinta_sobre_acento(void) {
   static float ultimo[3] = { -1, -1, -1 };
   static unsigned tinta;
-  int tema = temaFixoAtual();
-  if (acentoEntradaPadrao()) {
-    if (acentoEntrada != AJ_ACENTO_ENTRADA_COMECAR) return NV_C_ACCENT_INK >> 8;
-    static unsigned tintaEntrada;
-    static int pronta;
-    if (!pronta) {
-      float fundo[3];
-      corDeHex(NV_C_ACCENT >> 8, &fundo[0], &fundo[1], &fundo[2]);
-      tintaEntrada = escolherTintaAcento(fundo, 0);
-      pronta = 1;
-    }
-    return tintaEntrada;
+  static int excecaoAnterior = -1;
+  int excecao = acentoEntrada != AJ_ACENTO_ENTRADA_CONTRASTE;
+  if (excecao) {
+    if (acentoEntradaPadrao()) return NV_C_ACCENT_INK >> 8;
+    int tema = temaFixoAtual();
+    if (tema >= 0) return tintaAcentoFixo(tema);
   }
-  if (tema >= 0) return tintaAcentoFixo(tema);
   float fundo[3];
   ajustes_acento(&fundo[0], &fundo[1], &fundo[2]);
-  if (memcmp(ultimo, fundo, sizeof fundo)) {
-    tinta = escolherTintaAcento(fundo, 1);
+  if (excecaoAnterior != excecao || memcmp(ultimo, fundo, sizeof fundo)) {
+    tinta = escolherTintaAcento(fundo, excecao);
+    excecaoAnterior = excecao;
     memcpy(ultimo, fundo, sizeof fundo);
   }
   return tinta;

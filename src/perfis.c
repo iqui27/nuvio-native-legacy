@@ -107,17 +107,21 @@ typedef struct {
   uint64_t sessao;
   char usuario[80], jwt[3000];
   int legado;
+  const atomic_uint *edicao;
+  unsigned geracaoEdicao;
+  pthread_mutex_t *travaEdicao;
 } PedidoPerfis;
 static int pedidoPerfisAtual(const PedidoPerfis *p) {
-  return perfis_sessao_atual(p->sessao) && !strcmp(p->usuario, sessao_usuario());
+  return perfis_sessao_atual(p->sessao) && !strcmp(p->usuario, sessao_usuario()) &&
+         (!p->edicao || p->geracaoEdicao == atomic_load(p->edicao));
 }
-static char *rpcPerfis(PedidoPerfis *p, const char *funcao, int *st) {
+static char *rpcPerfisCorpo(PedidoPerfis *p, const char *funcao, const char *corpo, int *st) {
   char *r;
   int status = 0;
   if (st) *st = 0;
   if (!pedidoPerfisAtual(p) || (!p->legado && !p->jwt[0])) return NULL;
-  r = p->legado ? sessao_rpc(funcao, "{}", &status)
-                : nuvem_rpc_com(funcao, "{}", p->jwt, &status);
+  r = p->legado ? sessao_rpc(funcao, corpo, &status)
+                : nuvem_rpc_com(funcao, corpo, p->jwt, &status);
   if (!p->legado && status == 401 && pedidoPerfisAtual(p) &&
       sessao_identidade_local_copiar && sessao_token_recusado) {
     char usuario[80], jwt[3000];
@@ -125,13 +129,16 @@ static char *rpcPerfis(PedidoPerfis *p, const char *funcao, int *st) {
     if (sessao_identidade_local_copiar(usuario, sizeof usuario, jwt, sizeof jwt) &&
         !strcmp(usuario, p->usuario) && pedidoPerfisAtual(p)) {
       snprintf(p->jwt, sizeof p->jwt, "%s", jwt);
-      free(r); r = nuvem_rpc_com(funcao, "{}", p->jwt, &status);
+      free(r); r = nuvem_rpc_com(funcao, corpo, p->jwt, &status);
     }
     memset(jwt, 0, sizeof jwt);
   }
   if (!pedidoPerfisAtual(p)) { free(r); return NULL; }
   if (st) *st = status;
   return r;
+}
+static char *rpcPerfis(PedidoPerfis *p, const char *funcao, int *st) {
+  return rpcPerfisCorpo(p, funcao, "{}", st);
 }
 static void lerDono(PedidoPerfis *pedido, char destino[64]) {
   char *r;
@@ -404,13 +411,19 @@ static int puxarPerfis(PedidoPerfis *pedido) {
   publicarCache = 1;
 publicar:
   if (!perfis_sessao_travar(pedido->sessao)) return 0;
-  if (!pedidoPerfisAtual(pedido)) { perfis_sessao_destravar(); return 0; }
+  if (pedido->travaEdicao) pthread_mutex_lock(pedido->travaEdicao);
+  if (!pedidoPerfisAtual(pedido)) {
+    if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
+    perfis_sessao_destravar();
+    return 0;
+  }
   if(dono[0] && strcmp(dono,novoDono))admin_pin_esquecer();
   memcpy(lista, tmp, sizeof lista); n = novos;
   snprintf(dono, sizeof dono, "%s", novoDono);
   if (publicarCache) gravarCache();
   printf("[perfis] %d perfil(is), dono=%s, ativo=%d\n", n, dono, ativo);
   int quantidade = n;
+  if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
   perfis_sessao_destravar();
   return quantidade;
 }
@@ -722,6 +735,26 @@ int perfis_remover(int indice) {
   ok = r && st >= 200 && st < 300;
   free(r);
   return ok ? 1 : -1;
+}
+
+int perfis_editar_sessao(uint64_t sessao, const char *usuario, const char *jwt,
+                         const PerfisPush *l, int n, int apagar, const atomic_uint *geracao,
+                         unsigned esperada, pthread_mutex_t *trava) {
+  PedidoPerfis pedido = { .sessao = sessao, .edicao = geracao,
+                         .geracaoEdicao = esperada, .travaEdicao = trava };
+  char corpo[8192];
+  const char *rpc = apagar ? "sync_delete_profile_data" : "sync_push_profiles";
+  if (apagar) snprintf(corpo, sizeof corpo, "{\"p_profile_id\":%d}", apagar);
+  else if (!perfis_push_corpo(l, n, corpo, sizeof corpo)) return 0;
+  snprintf(pedido.usuario, sizeof pedido.usuario, "%s", usuario);
+  snprintf(pedido.jwt, sizeof pedido.jwt, "%s", jwt);
+  int st;
+  char *r = rpcPerfisCorpo(&pedido, rpc, corpo, &st);
+  int ok = r && st >= 200 && st < 300;
+  free(r);
+  if (ok) puxarPerfis(&pedido);
+  memset(pedido.jwt, 0, sizeof pedido.jwt);
+  return ok;
 }
 
 void perfis_esquecer(void) {

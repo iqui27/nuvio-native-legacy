@@ -7,6 +7,8 @@ static ContaPerfil ps[2] = {{.indice = 1}, {.indice = 2, .temPin = 1}};
 static int selecionado = 1, total = 2;
 const ContaPerfil *perfis_item(int i) { return i >= 0 && i < total ? &ps[i] : NULL; }
 int perfis_n(void) { return total; }
+uint64_t perfis_sessao_geracao(void) { return 1; }
+int perfis_sessao_atual(uint64_t g) { return g == 1; }
 int perfis_indice_livre(void) { return total < CONTA_PERFIL_MAX ? total + 1 : 0; }
 static int editorOpened, editorAdd;
 void perfisedit_abrir(int add) { editorOpened++; editorAdd = add; }
@@ -41,7 +43,17 @@ int main(void) {
   assert(atomic_load(&verificacoes) == 1 && !strcmp(pinVisto, "1230"));
   assert(atomic_load(&resultadoPin) == -1);   // stub says wrong
   eventoPin(SDLK_5); assert(strlen(pin) <= PS_PIN_LEN);  // ignored while checking
-  verificando = 0; atomic_store(&resultadoPin, 0); pin[0] = 0;
+  unsigned geracaoAntes = atomic_load(&pinGeracao);
+  eventoPin(SDLK_ESCAPE);
+  assert(!verificando && !pin[0] && pinDe == 1);
+  assert(atomic_load(&pinGeracao) != geracaoAntes && !atomic_load(&resultadoPin));
+  PinTarefa *tardia = calloc(1, sizeof *tardia);
+  assert(tardia);
+  tardia->geracao = geracaoAntes;
+  tardia->sessao = 1;
+  tardia->indice = 2;
+  fioVerificar(tardia);
+  assert(atomic_load(&verificacoes) == 1 && !atomic_load(&resultadoPin));
   // The blank cell is never focusable: down from "7" lands on "0", left from
   // "0" stays, and touch on it does nothing.
   pinFoco = 6; eventoPin(SDLK_DOWN); assert(pinFoco == PS_PIN_ZERO);

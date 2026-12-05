@@ -215,7 +215,8 @@ int main(int argc, char **argv) {
     "[{\"profile_index\":1,\"name\":\"Locked\"}]");
   assert(perfis_puxar() == 1);
   assert(perfis_item(0)->temPin);
-  aberto = fioVivo = 1;
+  aberto = 1;
+  est = PEX_SALVANDO;
   atomic_store(&pexResultado, 1);
   perfisedit_atualizar(0.016f, 0);
   assert(!perfis_pode_dispensar());
@@ -228,7 +229,7 @@ int main(int argc, char **argv) {
   snprintf(pushResposta, sizeof pushResposta,
     "[{\"profile_index\":3,\"name\":\"Open\"}]");
   assert(perfis_puxar() == 1);
-  fioVivo = 1;
+  est = PEX_SALVANDO;
   atomic_store(&pexResultado, 1);
   perfisedit_atualizar(0.016f, 0);
   assert(perfis_ativo() == 3 && perfis_pode_dispensar());
