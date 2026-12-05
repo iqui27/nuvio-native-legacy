@@ -4500,6 +4500,11 @@ static void desenhaOrigensPilula(void) {
   GfxRect panel = { right - w, top, w, cab + (float)(n - start < vis ? n - start : vis) * passo + 12.0f };
   gfx_opacidade_grupo *= p;
   // Material da ilha em modo modal (miolo denso, sem aro): a grade nao vaza.
+  // Base $glass-solid sob o vidro: sem fundo capturado sob a grade o vidro
+  // sozinho deixa os cartazes vazarem (prancha DWVTd: painel opaco).
+  gfx_cor(panel, NV_R_PANEL / panel.h,
+          (float)((NV_C_GLASS_SOLID >> 24) & 0xFFu) / 255.0f, (float)((NV_C_GLASS_SOLID >> 16) & 0xFFu) / 255.0f,
+          (float)((NV_C_GLASS_SOLID >> 8) & 0xFFu) / 255.0f, 1.0f);
   plrui_material(panel, NV_R_PANEL, 1, 1.0f);
   txt_desenhar_alpha(txt_linha(TXT_PAPEL_CAPTION, "Origem", BIB_FG, 255), panel.x + 28.0f, panel.y + 22.0f, BIB_FG66);
   for (int i = start; i < n && i < start + vis; i++) {
