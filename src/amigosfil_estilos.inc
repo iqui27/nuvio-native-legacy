@@ -1,5 +1,5 @@
 // Alternative friends row layouts. Classic rendering stays in amigosfil.c.
-#define AF_FEED_MAX (SV_AMIGOS_MAX * 2)
+#define AF_FEED_MAX (SV_AMIGOS_MAX * 2 + 1)
 static struct { int amigo, titulo; } afItens[AF_FEED_MAX];
 static int afN, afEstilo = -1;
 static unsigned afRev = ~0u;
@@ -11,8 +11,11 @@ static GfxRect afUlt[AF_FEED_MAX];   // card rects of the last frame
 static int afExemplos, afConviteEntrou;
 static char afId[96], afImdb[24];
 
+static int afEhAdicionar(int i) {
+  return i >= 0 && i < afN && afItens[i].amigo < 0;
+}
 static const SvAmigo *afAmigo(int i) {
-  return i >= 0 && i < afN ? socialvis_amigo(afItens[i].amigo) : NULL;
+  return (i >= 0 && i < afN && afItens[i].amigo >= 0) ? socialvis_amigo(afItens[i].amigo) : NULL;
 }
 static const SvEvento *afEvento(int i) {
   const SvAmigo *a = afAmigo(i);
@@ -30,14 +33,15 @@ static void afMontar(void) {
     dentro = -1; colAnt = -1; afId[0] = afImdb[0] = 0;
   }
   int usados[SV_AMIGOS_MAX] = {0};
+  int limFeed = AF_FEED_MAX - 1;
   for (int pass = 0; pass < 2; pass++) {
     for (int i = 0; i < socialvis_n_amigos(); i++) {
       const SvAmigo *a = socialvis_amigo(i);
       int max = estilo == 2 || estilo == 3 ? 1 : 2;
-      if (!a->nTit && pass == 1 && afN < AF_FEED_MAX) {
+      if (!a->nTit && pass == 1 && afN < limFeed) {
         afItens[afN].amigo = i; afItens[afN++].titulo = -1;
       }
-      for (int j = 0; j < a->nTit && usados[i] < max && afN < AF_FEED_MAX; j++) {
+      for (int j = 0; j < a->nTit && usados[i] < max && afN < limFeed; j++) {
         const SvEvento *e = &a->tit[j];
         if ((e->acao == SV_AGORA) != (pass == 0)) continue;
         if (estilo == 4) {
@@ -66,8 +70,18 @@ static void afMontar(void) {
   if (estilo == 1) {
     int live = 0;
     while (live < afN && afEvento(live) && afEvento(live)->acao == SV_AGORA) live++;
+#ifndef NV_AMIGOS_POLISH
+    if (afN > live + 2) afN = live + 2;
+#else
     if (afN > live + 3) afN = live + 3;
+#endif
   }
+#ifndef NV_AMIGOS_POLISH
+  if (socialvis_n_amigos() > 0 && afN < AF_FEED_MAX) {
+    afItens[afN].amigo = -1;
+    afItens[afN++].titulo = -1;
+  }
+#endif
 }
 static int afNum(void) { afMontar(); return afN; }
 static int afVivos(void) {
@@ -118,18 +132,41 @@ static void afFocar(GfxRect *r, float raio, float f, int foco) {
     if (foco) afFoco = *r;
   }
 }
+static void afVerboCartao(const SvEvento *e, char *dst, size_t tam) {
+  if (!e || !dst || !tam) { if (dst && tam) dst[0] = 0; return; }
+  if (!e->sobreMinhaRec && e->acao == SV_FIM && e->eps > 1) {
+    const char *f = e->reacao == SV_REAC_GOSTOU ? i18n("viu %d episódios e gostou")
+                  : e->reacao == SV_REAC_NAO    ? i18n("viu %d episódios e não gostou")
+                  : i18n("assistiu %d episódios");
+    snprintf(dst, tam, f, e->eps);
+    return;
+  }
+  if (!e->sobreMinhaRec && e->acao == SV_REACAO) {
+    const char *v = e->reacao == SV_REAC_GOSTOU ? i18n("gostou")
+                  : e->reacao == SV_REAC_NAO    ? i18n("não gostou")
+                  : i18n("achou mais ou menos");
+    snprintf(dst, tam, "%s", v);
+    return;
+  }
+  snprintf(dst, tam, "%s", socialvis_verbo(e));
+}
 static void afLegenda(int i, GfxRect r, float alpha) {
   const SvAmigo *a = afAmigo(i);
   const SvEvento *e = afEvento(i);
-  char linha[256], status[160];
-  snprintf(linha, sizeof linha, "%s%s%s", a->nome, e ? " " : "", e ? socialvis_verbo(e) : "");
+  char linha[256], status[160], curto[64], verbo[96];
+  if (!a) return;
+  socialvis_nome_curto(a->nome, curto, sizeof curto);
+  afVerboCartao(e, verbo, sizeof verbo);
+  snprintf(linha, sizeof linha, "%s%s%s", curto, e ? " " : "", verbo);
   if (ajustes_amigos_estilo() == 4 && e) {
     linha[0] = 0;
     for (int k = 0; k < socialvis_n_amigos(); k++) {
       const SvAmigo *other = socialvis_amigo(k);
       for (int j = 0; j < other->nTit; j++) if (e->imdb[0] && !strcmp(other->tit[j].imdb, e->imdb)) {
+        char co[64];
         size_t n = strlen(linha);
-        snprintf(linha + n, sizeof linha - n, "%s%s", n ? ", " : "", other->nome);
+        socialvis_nome_curto(other->nome, co, sizeof co);
+        snprintf(linha + n, sizeof linha - n, "%s%s", n ? ", " : "", co);
         break;
       }
     }
@@ -156,6 +193,26 @@ static const char *afArteDeitada(const SvEvento *e) {
   const char *u = it ? artehero_url_card_fonte(it, ajustes_hero_fonte(), ajustes_hero_arte_diferente()) : NULL;
   return u && u[0] ? u : (e->arte[0] ? e->arte : e->poster);
 }
+static void afCartaoTipografico(GfxRect r, float raio, const SvEvento *e, int vertical) {
+  static const float PAL[][3] = {
+    {0.16f, 0.12f, 0.14f}, {0.11f, 0.15f, 0.21f}, {0.14f, 0.16f, 0.13f},
+    {0.18f, 0.13f, 0.19f}, {0.12f, 0.14f, 0.18f}, {0.19f, 0.15f, 0.11f}
+  };
+  unsigned h = 2166136261u;
+  const char *k = (e && e->imdb[0]) ? e->imdb : (e ? e->titulo : "nv");
+  int idx;
+  for (; *k; k++) { h ^= (unsigned char)*k; h *= 16777619u; }
+  idx = (int)(h % 6u);
+  gfx_cor(r, raio, PAL[idx][0], PAL[idx][1], PAL[idx][2], 1.0f);
+  gfx_luz_canto(r, raio, r.w * 0.85f, r.h * 0.18f, r.w * 0.80f, 1.0f, 0.92f, 0.84f, 0.10f);
+  gfx_anel(r, raio, 1.0f, 1.0f, 1.0f, 0.09f, 1.0f);
+  if (e && e->titulo[0]) {
+    float py = vertical ? r.y + r.h * 0.36f : r.y + r.h * 0.40f;
+    txt_bloco_bruto(vertical ? TXT_CAPTION : TXT_CALLOUT, e->titulo,
+                    245, 241, 234, r.x + 16.0f, py, r.w - 32.0f, 30.0f, 1.0f, 3);
+  }
+}
+
 static void afCartao(int i, GfxRect r, int foco, Uint32 agora) {
   int s = ajustes_amigos_estilo();
   const SvAmigo *a = afAmigo(i);
@@ -168,22 +225,51 @@ static void afCartao(int i, GfxRect r, int foco, Uint32 agora) {
   float raio = afRaio(r);
   float f = afFocus[i];
   afFocar(&r, raio, f, foco);
+  if (afEhAdicionar(i)) {
+    if (s == 3) {
+      svd_superficie(r, raio, 0, 1);
+      if (f > .01f) gfx_foco_placa(r, raio, f, 1);
+      gfx_icone((GfxRect){r.x + (r.w - 32) * .5f, r.y + 10, 32, 32}, "aj_user-plus", .94f, .94f, .96f, 1);
+      TxtLinha t = txt_linha_corta(TXT_CAPTION2, i18n("+ Adicionar"), 240, 240, 245, 255, base.w - 12);
+      txt_desenhar(t, base.x + (base.w - t.w) * .5f, base.y + base.h - t.h - 4);
+      return;
+    }
+    if (s == 1) {
+      svd_superficie(r, raio, 0, 1);
+      if (f > .01f) gfx_foco_placa(r, raio, f, 1);
+      gfx_icone((GfxRect){r.x + 22, r.y + (r.h - 28) * .5f, 28, 28}, "aj_user-plus", .94f, .94f, .96f, 1);
+      afTexto(i18n("+ Adicionar"), base.x + 70, base.y + (base.h - 24) * .5f, base.w - 86, TXT_CAPTION, 1);
+      return;
+    }
+    gfx_cor(r, raio, 0.098f, 0.102f, 0.118f, 0.96f);
+    gfx_luz_canto(r, raio, r.w * 0.20f, r.h * 0.15f, r.w * 0.85f, 0.36f, 0.38f, 0.48f, 0.24f);
+    gfx_anel(r, raio, 1.0f, 1.0f, 1.0f, 0.12f, 1.0f);
+    gfx_icone((GfxRect){r.x + (r.w - 34) * .5f, r.y + r.h * .5f - 30, 34, 34}, "aj_user-plus", .94f, .94f, .96f, 1);
+    { TxtLinha t = txt_linha_corta(TXT_ILHA_SEG, i18n("+ Adicionar"), 243, 242, 239, 255, r.w - 24);
+      txt_desenhar(t, r.x + (r.w - t.w) * .5f, r.y + r.h * .5f + 12); }
+    return;
+  }
+  if (!a) return;
   if (s == 3) {
+    char curto[64];
+    socialvis_nome_curto(a->nome, curto, sizeof curto);
     svd_superficie(r, raio, 0, 1);
     if (f > .01f) gfx_foco_placa(r, raio, f, 1);
     svd_rosto((GfxRect){r.x + (r.w - 40) * .5f, r.y + 6, 40, 40}, a, 0, 1, agora);
-    TxtLinha t = txt_linha_corta(TXT_CAPTION2, a->nome, 240, 240, 245, 255, base.w - 16);
+    TxtLinha t = txt_linha_corta_bruta(TXT_CAPTION2, curto, 240, 240, 245, 255, base.w - 16);
     txt_desenhar(t, base.x + (base.w - t.w) * .5f, base.y + base.h - t.h - 4);
     return;
   }
   if (s == 1 && (!e || e->acao != SV_AGORA)) {
-    char linha[256], ep[32];
+    char linha[256], ep[32], curto[64], verbo[96];
+    socialvis_nome_curto(a->nome, curto, sizeof curto);
     if (f > .01f) {
       svd_superficie(r, raio, 0, 1);
       gfx_foco_placa(r, raio, f, 1);
     }
     svd_rosto((GfxRect){r.x + 16, r.y + (r.h - 48) * .5f, 48, 48}, a, 0, 1, agora);
-    snprintf(linha, sizeof linha, "%s%s%s", a->nome, e ? " " : "", e ? socialvis_verbo(e) : "");
+    afVerboCartao(e, verbo, sizeof verbo);
+    snprintf(linha, sizeof linha, "%s%s%s", curto, e ? " " : "", verbo);
     afTexto(linha, base.x + 82, base.y + 6, base.w - 96, TXT_CAPTION, 1);
     if (e) {
       socialvis_ep(e, ep, sizeof ep);
@@ -201,11 +287,12 @@ static void afCartao(int i, GfxRect r, int foco, Uint32 agora) {
     gfx_tex_aspect_atual = tex_aspecto(arte);
     gfx_rect(r, texture, GFX_CARD, f, 0, 0, raio, 0, 0, 0, 1);
     gfx_tex_aspect_atual = 0;
-  } else gfx_esqueleto(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, 1);
+  } else if (e) afCartaoTipografico(r, raio, e, vertical);
+  else gfx_esqueleto(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, 1);
   gfx_card_forcar_cover_atual = 0.0f;
   if (comArte && !vertical) gfx_veu_base(r, raio, .70f, .90f);   // the caption veil; vertical cards carry no caption
   if (e) {
-    if (!vertical) afTexto(e->titulo, base.x + 16, base.y + base.h - 42, base.w - 32, TXT_CALLOUT, 1);
+    if (comArte && !vertical) afTexto(e->titulo, base.x + 16, base.y + base.h - 42, base.w - 32, TXT_CALLOUT, 1);
     if (e->pct >= 0 && (e->acao == SV_AGORA || e->acao == SV_INICIO))
       svd_barra((GfxRect){r.x + 16, r.y + r.h - 10, r.w - 32, 4}, e->pct, 1);
     if (e->acao == SV_AGORA) {
@@ -288,7 +375,7 @@ static void afAtualizar(float dt, int focada, int *colunaP) {
   int c = colunaP ? *colunaP : 0;
   if (changed && afId[0] && colunaP) for (int i = 0; i < afN; i++) {
     const SvAmigo *a = afAmigo(i); const SvEvento *e = afEvento(i);
-    if (!strcmp(a->id, afId) && !strcmp(e ? e->imdb : "", afImdb)) { c = i; break; }
+    if (a && !strcmp(a->id, afId) && !strcmp(e ? e->imdb : "", afImdb)) { c = i; break; }
   }
   int max = afN > 0 ? afN - 1 : 0;
   if (c < 0) c = 0;
@@ -297,7 +384,7 @@ static void afAtualizar(float dt, int focada, int *colunaP) {
   dentro = -1;
   if (focada && c < afN) {
     const SvAmigo *a = afAmigo(c); const SvEvento *e = afEvento(c);
-    snprintf(afId, sizeof afId, "%s", a->id);
+    snprintf(afId, sizeof afId, "%s", a ? a->id : "");
     snprintf(afImdb, sizeof afImdb, "%s", e ? e->imdb : "");
   } else if (focada) afId[0] = afImdb[0] = 0;
   for (int i = 0; i < (afN > 0 ? afN : 1); i++) {
@@ -378,7 +465,9 @@ static void afDesenhar(float x0, float y, float corte, int focada, int coluna, U
     const SvEvento *e = afEvento(c);
     if (e) {
       GfxRect art = {afDetalheX(x0), y + 20, 128, 72};
-      svd_poster(art, e->arte[0] ? e->arte : e->poster, afRaio(art), 1);
+      const char *img = e->arte[0] ? e->arte : e->poster;
+      if (img[0] && tex_obter_larg(img, 128)) svd_poster(art, img, afRaio(art), 1);
+      else afCartaoTipografico(art, afRaio(art), e, 0);
       float tw = amigosfilDireita() - art.x - 148 - 16;
       afTexto(e->titulo, art.x + 148, y + 24, tw, TXT_CAPTION, 1);
       char status[160]; socialvis_status(e, status, sizeof status);

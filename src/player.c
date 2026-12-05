@@ -40,6 +40,11 @@
 #include "dvtela.h"
 #include "abrecine.h"
 #include "travaui.h"
+#include "trava.h"
+#include "travarede.h"
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+__attribute__((weak)) void juntosui_abrir_convidar_player(void) {}
+#endif
 #include "diario.h"
 #include "teclado.h"
 #include <pthread.h>
@@ -323,7 +328,7 @@ static int modoCanal(const char *url) {
 // IDs estaveis: a ordem visual e de navegacao vem de transporteAcoes.
 // Na serie, Anterior/Proximo ficam ao lado do Play; o restante conserva a ordem.
 enum { PLR_PLAY, PLR_CC, PLR_AUDIO, PLR_ASPECTO,
-       PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_NESTE, PLR_OPTIONS,
+       PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_NESTE, PLR_JUNTOS, PLR_OPTIONS,
        PLR_PARTE_ANT, PLR_PARTE_PROX, PLR_PERDI, PLR_MARCAR, PLR_NBTNS };
 
 // Avanco em curso: enquanto vale, posSeg e do DONO e nao do pipeline.
@@ -1126,7 +1131,7 @@ static void pEpgAtualizar(void) {
 // por player_definir_episodio: um `static int` dentro da funcao registraria a
 // PRIMEIRA reproducao da sessao e ficaria mudo em todas as outras — que e
 // justamente quando o relato acontece.
-static int credAvisado, credFimAvisado, semProxAvisado;
+static int credAvisado, credFimAvisado, semProxAvisado, juntosDiarioFeito;
 static double credAvisadoEm, credAvisadoDur;
 // 2.0.1, "o Proximo apareceu no meio do episodio". Zerados a cada ABERTURA, e
 // nao a cada episodio: a mesma copia reaberta por outra fonte e outra duracao.
@@ -2114,7 +2119,7 @@ void player_definir_episodio(int t, int e) {
       introIdx = idx; introT = introE = 0;
       introTmdb = tmdbDoTocando(&tt, &te);
       intro_pedir_ids(c->imdb, introTmdb, 0, 0, 0.0, 0.0);
-      credAvisado = credFimAvisado = semProxAvisado = 0; credAvisadoEm = credAvisadoDur = 0;
+      credAvisado = credFimAvisado = semProxAvisado = juntosDiarioFeito = 0; credAvisadoEm = credAvisadoDur = 0;
     }
     return;
   }
@@ -2178,7 +2183,7 @@ void player_definir_episodio(int t, int e) {
       { int tt, te; introTmdb = tmdbDoTocando(&tt, &te);
         if (introTmdb > 0) intro_pedir_ids_mapeados(c->imdb, introTmdb, tt, te, epT, epE, dA, dP);
         else intro_pedir_ids(c->imdb, 0, epT, epE, dA, dP); } }
-    credAvisado=credFimAvisado=semProxAvisado=0;credAvisadoEm=credAvisadoDur=0;
+    credAvisado=credFimAvisado=semProxAvisado=juntosDiarioFeito=0;credAvisadoEm=credAvisadoDur=0;
   }
 }
 
@@ -3824,6 +3829,24 @@ static void lembrarFonte(void) {
   fontevolta_guardar(alvo, sessao_usuario(), perfis_ativo(), s, stream_idade_ms(), SDL_GetTicks());
 }
 
+static void registrarDiarioJuntos(const CatItem *ci, int t, int e) {
+  const JsMotor *jm = juntos_motor();
+  char base[DIARIO_ID_MAX], ep[64];
+  if (!jm || !jm->temSala || !ci || !ci->imdb[0]) return;
+  diario_separar_id(ci->imdb, base, sizeof base, NULL, NULL);
+  if (!base[0]) return;
+  if (e > 0) snprintf(ep, sizeof ep, "%s:%d:%d", base, t, e);
+  else snprintf(ep, sizeof ep, "%s", base);
+  if (!strcmp(jm->sala.ep, ep) || (!t && e > 0 && !strcmp(jm->sala.ep, base))) {
+    juntos_registrar_diario();
+    if (t > 0 && e > 0 && !strcmp(ci->tipo, "series")) {
+      VistoPar par = { (short)t, (short)e };
+      travarede_visto(base, &par, 1, 1);
+      trava_passo(base, trava_perfil_ativo(), t, e, 0);
+    }
+  }
+}
+
 static void fecharSessao(int manter, int trocaFonte) {
 #ifdef NV_TPK
   // The crash after Back (27-28/10) came with no report: before the teardown,
@@ -3835,6 +3858,7 @@ static void fecharSessao(int manter, int trocaFonte) {
   directcache_encerrar();
   perdiResetarSessao();   // fecha o cartao, cancela o POST ao Gemini e solta o historico
   juntos_ao_voltar();
+  juntosDiarioFeito = 0;
   saiuVisto = 0;
   imgsub_gl_limpar();
   atualizarIdentidade();
@@ -4043,6 +4067,8 @@ static void fecharSessao(int manter, int trocaFonte) {
       // A PARADA para o Social: fim, abandono (< 20%) ou progresso.
       atividade_player_saiu(pos, durG, assistiu);
       diariofontes_player_saiu(pos, durG, assistiu);
+      if (assistiu && !trocaFonte && !duracaoContradita)
+        registrarDiarioJuntos(ci, epT, epE);
       // O CHECK NA LISTA, LOCALMENTE E AGORA — a outra metade do #100.
       //
       // O relato e preciso: "mostra a barra de progresso mas nao fica com o
@@ -4952,6 +4978,7 @@ static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
   if (serie) a[n++] = (PlrAcao){PLR_NESTE, 1};
   if (!ehCanal() && ajustes_marcar_cena()) a[n++] = (PlrAcao){PLR_MARCAR, !erroFonte && !player_carregando()};
   if (!ehCanal() && ajustes_perdi()) a[n++] = (PlrAcao){PLR_PERDI, 1};
+  if (!ehCanal() && juntos_no_player()) a[n++] = (PlrAcao){PLR_JUNTOS, 1};
   a[n++] = (PlrAcao){PLR_OPTIONS, 1};
   return n;
 }
@@ -6045,14 +6072,14 @@ static int ativarBotao(int i, int repetiu) {
       recuarAutomatico(de, 0.0);
       scrubbing = scrubToque = scrubTocava = 0; scrubInicio = 0.0;
       legTempZerar();
-      if (retomar) retomandoSalto = 1;
+      if (retomar && !juntos_no_player()) retomandoSalto = 1;
       pausao_fechar(); seekr_ocioso();
       posSeg = posVis = posVisV = 0.0f; posVisSolto = 0;
       retomarPct = 0; retomarFonteSeg = -1.0; retomadaAplicada = 1;
       relogio_zerar(&relLeg); velmed_zerar(&velMed);
       assistidoAmostra = 0; eofDesde = -1.0;
       buscarUsuario(0.0);
-      if (retomar) { video_pausar(0); tocando = 1; }
+      if (retomar && !juntos_no_player()) { video_pausar(0); tocando = 1; }
       confirmacaoTransporteRetida = 1;
       return 1;
     }
@@ -6061,6 +6088,7 @@ static int ativarBotao(int i, int repetiu) {
     case PLR_CC: pedFaixas = 2; break;
     case PLR_AUDIO: pedFaixas = 1; break;
     case PLR_OPTIONS: central_abrir(); break;
+    case PLR_JUNTOS: juntosui_abrir_convidar_player(); break;
     case PLR_FONTES: pedFontes = 1; break;
     case PLR_NESTE: if (!ehCanal() && epT >= 0 && epE > 0) { nesteAberto = 1; nesteT = epT; nesteE = epE; } break;
     case PLR_MARCAR: if (!repetiu) pedMarcarCena = 1; break;
@@ -6522,6 +6550,14 @@ void player_evento(const SDL_Event *e) {
       char rot[96];
       audioext_formatar_offset(audioext_offset_somar(d), rot, sizeof rot, "%c%u.%03u s", "%c%u min %u.%03u s");
       player_toast(rot, 2200);
+      return;
+    }
+  }
+  if (!ehCanal() && !erroFonte && !player_carregando() && !audioext_tocando() &&
+      juntos_no_player() && !e->key.repeat) {
+    SDL_Scancode sc = e->key.keysym.scancode;
+    if (sc == NV_SCANCODE_CH_UP || k == SDLK_PAGEUP || sc == NV_SCANCODE_BLUE) {
+      juntosui_abrir_convidar_player();
       return;
     }
   }
@@ -7288,10 +7324,18 @@ void player_atualizar(float dt, Uint32 agora) {
       // permitido, atividade.c so acompanha o trecho e nada sai.
       if (ci && ci->imdb[0] && video_pronto() && duracaoSeg >= 120.0f) {
         double cr = credEfetivo();
+        int concluiu = concluiuAgora(cr);
         atividade_player_passo(ci, epT, epE, posSeg, duracaoSeg, tocando && !scrubbing,
-                               concluiuAgora(cr), dt);
+                               concluiu, dt);
         diariofontes_player_passo(ci, epT, epE, posSeg, duracaoSeg, tocando && !scrubbing,
-                                  concluiuAgora(cr), dt);
+                                  concluiu, dt);
+        if (concluiu && !juntosDiarioFeito && juntos_no_player()) {
+          const JsMotor *jm = juntos_motor();
+          if (jm && jm->temSala) {
+            registrarDiarioJuntos(ci, epT, epE);
+            juntosDiarioFeito = 1;
+          }
+        }
       }
     }
     // #202: confere que o pipeline anda na velocidade pedida antes de usa-la.
@@ -8011,6 +8055,7 @@ static const char *iconeBotao(int i) {
     case PLR_PARTE_PROX: return "pl_skip-forward";
     case PLR_REINICIAR: return "pl_rotate-ccw";
     case PLR_NESTE:     return "pl_users";
+    case PLR_JUNTOS:    return "aj_user-plus";
     case PLR_MARCAR: {
       const CatItem *ci = item();
       return (!ehCanal() && ci && ci->imdb[0] &&
@@ -8034,6 +8079,7 @@ static const char *rotuloBotao(int i) {
     case PLR_PARTE_PROX: return "Próxima parte";
     case PLR_REINICIAR: return "Assistir do começo";
     case PLR_NESTE:     return "Neste episódio";
+    case PLR_JUNTOS:    return "Chamar alguém";
     case PLR_MARCAR:    return "Marcar cena";
     case PLR_PERDI:     return "O que eu perdi?";
     case PLR_OPTIONS:   return "Opções";

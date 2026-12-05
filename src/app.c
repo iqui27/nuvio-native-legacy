@@ -22,8 +22,14 @@
 #include "teclado.h"
 #include "ponteiro.h"
 #include "app.h"
+#include "trava.h"
 #include "travarede.h"
 #include "travaui.h"
+#include "companion.h"
+#include "companionui.h"
+#include "grupo.h"
+#include "grupoui.h"
+#include "reacao.h"
 #include "teclavoltar.h"
 #include "cenas.h"
 #include "deeplink.h"
@@ -34,8 +40,11 @@
 #include "diariofontes.h"
 #include "diarioperfil.h"
 #include "diarionuvem.h"
+#include "diariosimkl.h"
 #include "diariotrakt.h"
+#include "diarioui.h"
 #include "dormiu.h"
+#include "progresso.h"
 #include "farolsinal.h"
 #include "farolpeca.h"
 #include "farol.h"
@@ -155,6 +164,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "novidades142.h"
 #include "comecar.h"
 #include "conquistas.h"
+#include "conquistasdados.h"
 #include "trilhas.h"
 #include "novidades148.h"
 #include "novidades170.h"
@@ -185,6 +195,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "atualizacao.h"
 #include "pipintro.h"
 #include "social.h"
+#include "socialvis.h"
 #include "amigoperfil.h"
 #include "amigosfil.h"
 #include "ajustes.h"
@@ -717,20 +728,29 @@ static void *carregarPerfil(void *u) {
   PerfilDados novo={0};
   int sucesso=0;
   unsigned long long skCredencial=0;
-  // A pagina pertence a pessoa, nao ao Trakt. Preferimos o Trakt quando os
-  // dois estao ligados para preservar o snapshot antigo; num perfil so com
-  // Simkl, identidade e historico mensal vem do proprio Simkl.
-  if (trakt_ativo()) sucesso=trakt_perfil(&novo);
-  if (!sucesso && simkl_ativo()) {
-    skCredencial=simklauth_credencial_copiar(NULL,0);
-    sucesso=simkl_perfil(&novo);
-  }
-  // SEM TRAKT, O DIARIO: "Perfil e Stats so funciona com Trakt" acabou. O
-  // snapshot vem do que esta TV e a conta ja sabem (diarioperfil.h).
-  if(!sucesso && diario_perfil_dados(pedido->perfil,&novo,(long long)time(NULL))){
+  // Fonte unificada do perfil: o Diario agrega Trakt, Simkl, cofre e
+  // atividade desta TV, preservando nome e avatar do perfil ativo.
+  if(diario_perfil_dados(pedido->perfil,&novo,(long long)time(NULL))){
     const ContaPerfil *cp=perfis_item_ativo();
-    if(cp){snprintf(novo.nome,sizeof novo.nome,"%s",cp->nome);snprintf(novo.avatar,sizeof novo.avatar,"%s",cp->avatarUrl);}
+    if(cp){
+      if(cp->nome[0]) snprintf(novo.nome,sizeof novo.nome,"%s",cp->nome);
+      if(cp->avatarUrl[0]) snprintf(novo.avatar,sizeof novo.avatar,"%s",cp->avatarUrl);
+    }
     sucesso=1;
+  } else {
+    // Fallback para Trakt/Simkl quando o Diario ainda nao tem entradas locais.
+    if (trakt_ativo()) sucesso=trakt_perfil(&novo);
+    if (!sucesso && simkl_ativo()) {
+      skCredencial=simklauth_credencial_copiar(NULL,0);
+      sucesso=simkl_perfil(&novo);
+    }
+    if(sucesso){
+      const ContaPerfil *cp=perfis_item_ativo();
+      if(cp){
+        if(!novo.nome[0] && cp->nome[0]) snprintf(novo.nome,sizeof novo.nome,"%s",cp->nome);
+        if(!novo.avatar[0] && cp->avatarUrl[0]) snprintf(novo.avatar,sizeof novo.avatar,"%s",cp->avatarUrl);
+      }
+    }
   }
   pthread_mutex_lock(&perfilTrava);
   // A troca de conta/perfil invalida a resposta — entrar ou sair da conta
@@ -745,7 +765,7 @@ static void *carregarPerfil(void *u) {
      perfis_ativo()==pedido->perfil && !strcmp(sessao_usuario(),pedido->conta)){
     perfilSucesso=sucesso;
     perfilSimklCredencial=skCredencial;
-    perfilPendente=novo;
+    if(sucesso) perfilPendente=novo;
     atomic_store_explicit(&perfilCarga,2,memory_order_release);
   }
   pthread_mutex_unlock(&perfilTrava);
@@ -1112,7 +1132,8 @@ static int sair = 0;
 const char *app_tela_nome(void) {
   static const char *const NOMES[] = {
     "login", "escolha-perfil", "home", "explorar", "guia", "busca", "biblioteca", "perfil",
-    "ajustes", "diagnostico", "player", "social", "addons", "agenda", "livetv-diag", "plugins", "caca", "esportes"
+    "ajustes", "diagnostico", "player", "social", "addons", "agenda", "livetv-diag", "plugins", "caca", "esportes",
+    "diario"
   };
   if (stream_folha_aberta()) return "fontes";
   if (episodios_aberto()) return "episodios";
@@ -1155,6 +1176,7 @@ SIDEBAR_TOQUE_TELA(sidebarToqueAgenda, TELA_AGENDA)
 SIDEBAR_TOQUE_TELA(sidebarToqueEsportes, TELA_ESPORTES)
 SIDEBAR_TOQUE_TELA(sidebarToqueLiveTVDiag, TELA_LIVETV_DIAG)
 SIDEBAR_TOQUE_TELA(sidebarToquePlugins, TELA_PLUGINS)
+SIDEBAR_TOQUE_TELA(sidebarToqueDiario, TELA_DIARIO)
 #undef SIDEBAR_TOQUE_TELA
 static void sidebarToqueDetalhe(void) {
   if (!sidebarToquePode() || !detail_aberto()) return;
@@ -1186,6 +1208,7 @@ static void sidebarToqueRegistrar(int contexto) {
       case TELA_ESPORTES: fn = sidebarToqueEsportes; break;
       case TELA_LIVETV_DIAG: fn = sidebarToqueLiveTVDiag; break;
       case TELA_PLUGINS: fn = sidebarToquePlugins; break;
+      case TELA_DIARIO: fn = sidebarToqueDiario; break;
       default: break;
     }
   }
@@ -1326,6 +1349,77 @@ static void abrirTituloDoPainel(void) {
   } else desc_pedir_titulo(alvo);
 }
 
+typedef struct {
+  const char *imdb, *tipo, *titulo, *poster;
+  int t, e;
+} AmigoTitCand;
+
+static int coletarCandsAmigo(const SvPerfil *sv, AmigoTitCand *out, int max) {
+  int i, n = 0;
+  for (i = 0; i < sv->nMandou && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->mandou[i].imdb, "", sv->mandou[i].titulo, sv->mandou[i].poster, 0, 0 };
+  for (i = 0; i < sv->nGostou && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->gostou[i].imdb, sv->gostou[i].tipo, sv->gostou[i].titulo, sv->gostou[i].poster,
+                               sv->gostou[i].temporada, sv->gostou[i].episodio };
+  for (i = 0; i < sv->nAssistindo && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->assistindo[i].imdb, sv->assistindo[i].tipo, sv->assistindo[i].titulo, sv->assistindo[i].poster,
+                               sv->assistindo[i].temporada, sv->assistindo[i].episodio };
+  for (i = 0; i < sv->nResenhas && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->resenhas[i].imdb, sv->resenhas[i].midia, "", "", 0, 0 };
+  for (i = 0; i < sv->a.nTit && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->a.tit[i].imdb, sv->a.tit[i].tipo, sv->a.tit[i].titulo, sv->a.tit[i].poster,
+                               sv->a.tit[i].temporada, sv->a.tit[i].episodio };
+  return n;
+}
+
+static int acharTituloAmigo(const char *pid, int soSerie, int *jtOut, int *jeOut) {
+  SvPerfil sv;
+  AmigoTitCand cands[40];
+  int i, n;
+  if (jtOut) *jtOut = 0;
+  if (jeOut) *jeOut = 0;
+  if (!pid || !pid[0] || !socialvis_perfil(pid, &sv)) return -1;
+  n = coletarCandsAmigo(&sv, cands, 40);
+  for (i = 0; i < n; i++) {
+    int idx;
+    const CatItem *ci;
+    if (!cands[i].imdb || !cands[i].imdb[0]) continue;
+    idx = cat_indice_por_imdb(cands[i].imdb);
+    if (idx < 0) continue;
+    ci = cat_item(idx);
+    if (!ci) continue;
+    if (soSerie && strcmp(ci->tipo, "series")) continue;
+    if (!strcmp(ci->tipo, "series")) {
+      if (jtOut) *jtOut = cands[i].t > 0 ? cands[i].t : 1;
+      if (jeOut) *jeOut = cands[i].e > 0 ? cands[i].e : 1;
+    }
+    return idx;
+  }
+  for (i = 0; i < n; i++) {
+    CatItem seed = {0};
+    int idx;
+    const char *tp = (cands[i].tipo && cands[i].tipo[0]) ? cands[i].tipo : "movie";
+    if (!cands[i].imdb || strncmp(cands[i].imdb, "tt", 2) != 0) continue;
+    if (soSerie && strcmp(tp, "series")) continue;
+    snprintf(seed.imdb, sizeof seed.imdb, "%s", cands[i].imdb);
+    snprintf(seed.tipo, sizeof seed.tipo, "%s", tp);
+    snprintf(seed.titulo, sizeof seed.titulo, "%s",
+             (cands[i].titulo && cands[i].titulo[0]) ? cands[i].titulo : cands[i].imdb);
+    if (cands[i].poster && cands[i].poster[0])
+      snprintf(seed.poster, sizeof seed.poster, "%s", cands[i].poster);
+    arte_metahub_preencher(&seed);
+    idx = cat_acrescentar(&seed);
+    if (idx >= 0) {
+      if (!strcmp(seed.tipo, "series")) {
+        if (jtOut) *jtOut = cands[i].t > 0 ? cands[i].t : 1;
+        if (jeOut) *jeOut = cands[i].e > 0 ? cands[i].e : 1;
+      }
+      return idx;
+    }
+  }
+  return -1;
+}
+
 // Monta o id que os addons esperam. Para serie e "tt1234567:temporada:episodio";
 // sem os dois numeros a resposta volta VAZIA com HTTP 200, e era por isso que o
 // addons_buscar cravava ":1:1" — o que fazia toda a serie mostrar as fontes do
@@ -1388,6 +1482,7 @@ static void trocarTela(Tela nova) {
     glem_aviso_curto(appLiveTvMotivo());
     return;
   }
+  ponteiro_ocultar();
   if(!routeOpening)routeCount=0;
   if (nova != TELA_SOCIAL) socialDoPerfil = 0;
   if (nova != TELA_CACA) cacaDoPerfil = 0;
@@ -1400,6 +1495,7 @@ static void trocarTela(Tela nova) {
   // Stop Profile updates while away; child routes retain focus for Back.
   if (tela == TELA_PERFIL) { if(routeOpening)perfil_suspender();else perfil_fechar(); }
   if (tela == TELA_ESPORTES) esportesui_fechar();
+  if (tela == TELA_DIARIO && nova != TELA_DIARIO) diarioui_fechar();
   // #318: a tela piscava e congelava logo depois de uma troca de tela
   // (Android). A linha fica para o proximo relato, com teto: as 120 primeiras
   // trocas e depois no maximo uma a cada 10 s.
@@ -1419,6 +1515,7 @@ static void trocarTela(Tela nova) {
     case TELA_AGENDA:     agendaui_iniciar();   break;
     case TELA_ESPORTES:   esportesui_iniciar(); break;
     case TELA_PERFIL:     perfil_abrir(); pedirPerfil(); diarionuvem_perguntar_se_preciso(); break;
+    case TELA_DIARIO:     if (!diarioui_aberto()) diarioui_abrir(); break;
     case TELA_AJUSTES:    ajustes_iniciar();    break;
     case TELA_DIAGNOSTICO: diagnostico_iniciar(); break;
     case TELA_LIVETV_DIAG: livetvdiag_iniciar(); break;
@@ -1474,7 +1571,10 @@ void app_desktop_preview(const char *screen) {
   }
   else if (!strcmp(screen,"guide")) { trocarTela(TELA_GUIA); }
   else if (!strcmp(screen,"sports")) { trocarTela(TELA_ESPORTES); }
-  else if (!strcmp(screen,"achievements")) { menu_definir_destino(MENU_CONQUISTAS); conquistas_abrir(); }
+  else if (!strcmp(screen,"profile") || !strcmp(screen,"perfil")) { menu_ir(MENU_PERFIL); trocarTela(TELA_PERFIL); }
+  else if (!strcmp(screen,"profile-sobre") || !strcmp(screen,"perfil-sobre")) { menu_ir(MENU_PERFIL); trocarTela(TELA_PERFIL); perfil_abrir_aba(1); }
+  else if (!strcmp(screen,"diary") || !strcmp(screen,"diario")) { menu_ir(MENU_PERFIL); ponteiro_ocultar(); diarioui_abrir(); trocarTela(TELA_DIARIO); }
+  else if (!strcmp(screen,"achievements")) { menu_definir_destino(MENU_CONQUISTAS); ponteiro_ocultar(); cqd_sincronizar_servidor(); conquistas_abrir(); }
   else if (!strcmp(screen,"collapse")) menu_desktop_alternar();
   else if (!strcmp(screen,"expand")) menu_desktop_expandir();
   else if (!strcmp(screen,"streaming")) menu_ir(MENU_STREAMING);
@@ -1497,6 +1597,7 @@ static void abrirTelaFilha(Tela nova) {
 }
 static void voltarTela(void) {
   if(routeCount && routeHistory[routeCount-1].profile==perfis_ativo()){
+    ponteiro_ocultar();
     if(tela==TELA_AJUSTES)ajustes_encerrar();
     if(tela==TELA_PERFIL)perfil_fechar();
     routeCount--;tela=routeHistory[routeCount].page;
@@ -5220,10 +5321,13 @@ int app_iniciar(const char *dirArte) {
   diario_dono(sessao_usuario());   // arquivo de outra conta nao e lido
   diario_iniciar();      // o Diario por perfil (diario.h), carregado sob demanda
   travajuntos_iniciar(); // Juntos: o episodio do player vira marca nos outros membros
+  dormiu_definir_ativo(ajustes_dormiu());
   dormiu_iniciar();      // a sessao que morreu tocando vira suspeita de sono
   farolsinal_iniciar();  // os sinais da tabela 2.2 passam a alimentar o gosto
   farolsinal_busca(mapa_detalhe_json);  // a fila de fichas usa o transporte do mapa (FAROL38B)
   travarede_iniciar();   // trava de serie: arquivo da conta, fila e ouvinte do visto
+  companion_iniciar();   // Nuvio Companion (pareamento celular + WebSocket + Web Push)
+  grupo_iniciar();       // Escolher em grupo (/v1/grupo + /grupo/ws)
   // O envio da atividade segue o nivel de privacidade (alcance) do Social: a
   // funcao e chamada agora e a cada mudanca; "nao perguntado" chega como 0.
   recomenda_ao_mudar_alcance(atividade_definir_permitido);
@@ -5301,7 +5405,8 @@ static int spotAtalho(const SDL_Event *e) {
 }
 static int spotPode(void) {
   return tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL && !player_aberto() &&
-         !spainel_aberto() && !guia_overlay_aberta();
+         !spainel_aberto() && !guia_overlay_aberta() && !companionui_aberta() &&
+         !grupoui_aberta();
 }
 // LINK EXTERNO (deeplink.h, docs/deeplink.md): o titulo/busca/reproducao que
 // outro app, o launcher ou o adb pediu. Fora do player e do detalhe de antes,
@@ -5490,7 +5595,7 @@ static int azulPodeAbrirSalvos(const SDL_Event *e) {
   if (player_aberto() || player_mini_ativo() || menu_aberto() || ctx_aberto() ||
       faixas_aberta() || episodios_aberto() || stream_folha_aberta() ||
       guia_overlay_aberta() || pessoas_aberto() || recomenda_aberta() || recenviar_aberto() ||
-      travaui_aberta())
+      travaui_aberta() || companionui_aberta() || grupoui_aberta())
     return 0;
   // So no teclado de verdade (Mac/desktop). No Android a AZUL, o CH+ e o
   // MENU/BOOKMARK CHEGAM como "s" (NuvioActivity/main.c) e o SDL pode deixar o
@@ -5501,7 +5606,7 @@ static int azulPodeAbrirSalvos(const SDL_Event *e) {
 #endif
   switch (tela) {
     case TELA_HOME: case TELA_EXPLORAR: case TELA_BUSCA: case TELA_BIBLIOTECA:
-    case TELA_PERFIL: case TELA_SOCIAL: case TELA_ADDONS: case TELA_PLUGINS:
+    case TELA_PERFIL: case TELA_DIARIO: case TELA_SOCIAL: case TELA_ADDONS: case TELA_PLUGINS:
     case TELA_AGENDA: return 1;
     default: return 0;
   }
@@ -5702,6 +5807,7 @@ static int relogioPedidoPagina(void) {
     case TELA_AGENDA: return agendaui_pediu_relogio();
     case TELA_ESPORTES: return esportesui_pediu_relogio();
     case TELA_PERFIL: return perfil_pediu_relogio();
+    case TELA_DIARIO: return diarioui_pediu_relogio();
     case TELA_SOCIAL: return amigoperfil_pediu_relogio();
     case TELA_ADDONS: return addonsui_pediu_relogio();
     case TELA_PLUGINS: return pluginsui_pediu_relogio();
@@ -5840,6 +5946,15 @@ void app_evento(const SDL_Event *e) {
   // O painel de envio do registro (Ajustes > Enviar registro, ou o "Enviar
   // agora" do painel): modal, come o teclado enquanto aberto.
   if (registro_envio_evento(e)) return;
+  if (companionui_aberta()) { companionui_evento(e); return; }
+  if (grupoui_aberta()) {
+    if (travaui_pin_ativo() || perfil_infantil_ativo() || !login_concluido() ||
+        !perfilsel_concluido() || tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL) {
+      grupoui_fechar();
+    } else if (grupoui_evento_sdl(e)) {
+      return;
+    }
+  }
   // A CENTRAL DE CONTROLE (central.h, CH+ segurado) e uma camada: aberta, come
   // o teclado todo, por cima do player, das folhas e das ilhas.
   if (central_aberta()) { central_evento(e); return; }
@@ -5874,7 +5989,7 @@ void app_evento(const SDL_Event *e) {
   // antes das Conquistas, que a chamam. Voltar fecha e devolve a tela de baixo.
   if (trilhas_aberta()) { trilhas_evento(e); return; }
   // A TELA DE CONQUISTAS (2.1), aberta pelo Perfil: tela inteira, come o teclado.
-  if (conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando()))) { conquistas_evento(e); return; }
+  if (conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel()))) { conquistas_evento(e); return; }
   // O GUIA DA 2.0 (novidades20.h) e tela inteira e come o teclado todo,
   // inclusive a AZUL (pula para o resumo). "Abrir o Guia de uso" leva a
   // Ajustes › Sobre e ajuda › Guia de uso.
@@ -6320,6 +6435,7 @@ void app_evento(const SDL_Event *e) {
     case TELA_AGENDA:     agendaui_evento(e);   break;
     case TELA_ESPORTES:   esportesui_evento(e); break;
     case TELA_PERFIL:     perfil_evento(e);     break;
+    case TELA_DIARIO:     diarioui_evento(e);   break;
     case TELA_SOCIAL:     amigoperfil_evento(e); break;
     case TELA_CACA:       cacaui_evento(e);     break;
     case TELA_ADDONS:     addonsui_evento(e);   break;
@@ -6396,9 +6512,37 @@ static void marcarAssistidoSeSolicitado(void) {
       // — ou para sempre, se o historico conhecido dizia o contrario do
       // progresso. O 2xx do Trakt (trakt.c) reescreve o mesmo valor.
       cat_historico_definir_id(c->imdb, c->tipo, !visto);
+      if (!visto && strcmp(c->tipo, "series")) {
+        diariofontes_marcar_manual(c->imdb, c->tipo[0] ? c->tipo : "movie",
+                                   0, 0, c->titulo, diariofontes_ano(c->meta),
+                                   c->poster);
+      }
     }
     printf("[app] assistido %s: %s\n", visto ? "desmarcado" : "marcado",
            c->titulo); fflush(stdout); }
+}
+
+static void retomarSonoTitulo(const char *id, int t, int e, int seg, int dur) {
+  char base[DIARIO_ID_MAX], rot[16], txt[160];
+  int idx;
+  double durReal;
+  if (!id || !id[0]) return;
+  diario_separar_id(id, base, sizeof base, NULL, NULL);
+  if (!base[0]) snprintf(base, sizeof base, "%s", id);
+  idx = cat_indice_por_imdb(base);
+  if (idx < 0) idx = cat_indice_por_imdb(id);
+  durReal = dur > 1 ? (double)dur : (seg > 0 ? (double)seg + 600.0 : 0.0);
+  if (seg > 0 && durReal > 1.0) {
+    if (idx >= 0) cat_salvar_progresso_ep(idx, (double)seg, durReal, t, e, 1);
+    else prog_gravar_local(base, t, e, (double)seg, durReal, 1);
+  }
+  if (seg > 0) {
+    dormiu_rotulo(seg, rot, sizeof rot);
+    snprintf(txt, sizeof txt, i18n("Retomada em ~%s"), rot);
+    ilha_avisar("dormiu-ok", ILHA_OK, "aj_rotate-ccw-clock", txt, 4000u, 0);
+  }
+  if (idx >= 0) abrirPorIndice(idx);
+  else desc_pedir_titulo(base);
 }
 
 static void trocaDeTituloSeSolicitada(void) {
@@ -6503,7 +6647,8 @@ static const char *homeTrailerBloqueio(void) {
       novcartao_aberto() || dicascontrole_ocupado()) return "whats-new";
   if (resolver_aberto()) return "resolver";
   if (atualizacao_aberta() || agendaviso_aberto()) return "update-notice";
-  if (recomenda_aberta() || recenviar_aberto() || travaui_aberta() || pessoas_aberto()) return "recommend";
+  if (recomenda_aberta() || recenviar_aberto() || travaui_aberta() ||
+      pessoas_aberto() || companionui_aberta() || grupoui_aberta()) return "recommend";
   if (faixas_aberta() || episodios_aberto() || stream_folha_aberta()) return "sheet";
   if (guia_overlay_aberta()) return "guide";
   if (registro_aberto()) return "log";
@@ -6534,6 +6679,7 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
   if (farolReabrir || (player_aberto() && !navegando)) player_episodio_atual(&t, &e);
   else detail_ep_foco(&t, &e);
   if (manual) consumirFolhaTocar(&t, &e);
+  if (travaui_abrir_espera(alvo, t, e)) { aguardandoFonte = 0; folhaParaTocar = 0; return; }
   if (navegando) {
     const JsMotor *m = juntos_motor();
     const CatItem *c = cat_item(alvo);
@@ -6552,7 +6698,6 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
       return;
     }
   }
-  if (travaui_abrir_espera(alvo, t, e)) { aguardandoFonte = 0; folhaParaTocar = 0; return; }
   {
     const Stream *s = stream_item(fonte);
     if (manual) {
@@ -6653,6 +6798,35 @@ static void tocarFonteEscolhida(int fonte, int manual) {
 // trocou de episodio) abre como o Reproduzir do detalhe; a fonte do convidado
 // sai da impressao do release da sala (juntosfonte), nao do automatico.
 static Uint32 juntosListaDesde;
+static int compRestritoAtual(void);
+
+static int grupoLocalizarOuAdicionar(const char *imdb, const char *titulo,
+                                     const char *poster, const char *tipo) {
+  int idx = (imdb && imdb[0]) ? cat_indice_por_imdb(imdb) : -1;
+  int i, n;
+  if (idx < 0 && titulo && titulo[0]) {
+    n = cat_n();
+    for (i = 0; i < n; i++) {
+      const CatItem *c = cat_item(i);
+      if (c && c->titulo[0] && strcasecmp(c->titulo, titulo) == 0) {
+        idx = i;
+        break;
+      }
+    }
+  }
+  if (idx < 0 && imdb && imdb[0]) {
+    CatItem novo;
+    memset(&novo, 0, sizeof novo);
+    snprintf(novo.imdb, sizeof novo.imdb, "%s", imdb);
+    snprintf(novo.titulo, sizeof novo.titulo, "%s", (titulo && titulo[0]) ? titulo : imdb);
+    snprintf(novo.tipo, sizeof novo.tipo, "%s",
+             (tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "show"))) ? "series" : "movie");
+    if (poster && poster[0]) snprintf(novo.poster, sizeof novo.poster, "%s", poster);
+    idx = cat_acrescentar(&novo);
+  }
+  return idx;
+}
+
 static void juntosAbrirEFonte(Uint32 agora) {
   char imdb[24], titulo[160], poster[512], alvo[64];
   int t, e;
@@ -6662,6 +6836,37 @@ static void juntosAbrirEFonte(Uint32 agora) {
   if (juntosui_pediu_escolher_filme()) {
     detail_fechar_seco();
     trocarTela(TELA_BUSCA);
+  }
+  if (juntosui_pediu_escolher_grupo()) {
+    if (compRestritoAtual()) {
+      if (perfil_infantil_ativo())
+        ilha_avisar("grupo:inf", ILHA_INFO, "aj_users",
+                    i18n("Disponível apenas em perfis adultos."), 3500u, 0);
+    } else {
+      grupoui_abrir();
+    }
+  }
+  {
+    char grImdb[32] = {0}, grTit[160] = {0};
+    if (grupoui_pediu_assistir_juntos(grImdb, sizeof grImdb, grTit, sizeof grTit)) {
+      const GrupoMotor *gm = grupo_motor();
+      const char *grPoster = "";
+      const char *grTipo = "movie";
+      int i, idx;
+      if (gm) {
+        for (i = 0; i < gm->nPilha; i++) {
+          if ((grImdb[0] && strcmp(gm->pilha[i].imdb, grImdb) == 0) ||
+              (!grImdb[0] && gm->vencedorIdx == i)) {
+            grPoster = gm->pilha[i].poster;
+            grTipo = gm->pilha[i].tipo == GR_TIPO_SERIES ? "series" : "movie";
+            break;
+          }
+        }
+      }
+      idx = grupoLocalizarOuAdicionar(grImdb, grTit, grPoster, grTipo);
+      if (idx >= 0 && !travaui_abrir_espera(idx, 0, 0))
+        juntosui_abrir_folha(idx, 0, 0);
+    }
   }
   if (juntos_pediu_abrir(imdb, sizeof imdb, &t, &e, titulo, sizeof titulo, poster, sizeof poster)) {
     int idx = cat_indice_por_imdb(imdb);
@@ -6677,6 +6882,7 @@ static void juntosAbrirEFonte(Uint32 agora) {
     if (idx >= 0) {
       if (travaui_abrir_espera(idx, t, e)) {
         printf("[juntos] source: blocked by series lock\n");
+        juntos_sair();
         return;
       }
       printf("[juntos] source: opening paused player\n");
@@ -6710,16 +6916,52 @@ static void juntosAbrirEFonte(Uint32 agora) {
   }
   if (juntos_escolhendo_fonte() && player_aberto() && aguardandoFonte != 2) {
     int n, i;
+    Uint32 tAgora = agora ? agora : 1;
     alvoPlayer(alvo, sizeof alvo);
     n = stream_lista_do_alvo(alvo) ? stream_n() : 0;
-    if (n > 0 && !juntosListaDesde) juntosListaDesde = agora ? agora : 1;
+    if (!juntosListaDesde) juntosListaDesde = tAgora;
     if (n > 0) {
       // juntos_escolher_fonte le a lista contigua; stream_item devolve dela.
       const Stream *base = stream_item(0);
       if (base && stream_item(n - 1) == base + (n - 1)) {
-        i = juntos_escolher_fonte(base, n, agora, juntosListaDesde);
+        i = juntos_escolher_fonte(base, n, tAgora, juntosListaDesde);
         if (i >= 0) tocarFonteEscolhida(i, 0);
       }
+    } else if (addons_estado() == ADD_VAZIO ||
+               (Uint32)(tAgora - juntosListaDesde) >= JUNTOS_FONTE_ESPERA_MS) {
+      juntos_marcar_sem_fonte();
+    }
+  }
+  if (juntos_pediu_trocar_fonte() && player_aberto()) {
+    char alvoTroca[64];
+    int atual = stream_atual();
+    alvoPlayer(alvoTroca, sizeof alvoTroca);
+    if (atual >= 0) stream_automatico_excluir(atual);
+    if (stream_lista_do_alvo(alvoTroca) && stream_n() > 0) {
+      stream_preferir(-1);
+      juntos_preferir_reserva();
+      int reserva = stream_preferida();
+      if (reserva >= 0 && reserva != atual && stream_item(reserva)) {
+        tocarFonteEscolhida(reserva, 0);
+      } else {
+        int abriuProx = 0;
+        if (stream_proxima_vod(atual) >= 0) {
+          player_voltar_a_esperar();
+          abriuProx = pedirProximaFonteVOD(atual);
+        }
+        if (!abriuProx) {
+          juntos_marcar_sem_fonte();
+          limparFonteVOD();
+          folhaParaTocar = 1;
+          nomeParaFolha();
+          stream_folha_abrir();
+        }
+      }
+    } else {
+      limparFonteVOD();
+      player_voltar_a_esperar();
+      buscarParaPlayerModo(1);
+      aguardandoFonte = 1;
     }
   }
 }
@@ -6751,6 +6993,662 @@ static void recuperarErroFonte(void) {
   }
 }
 
+static void compCopiar(char *dst, size_t n, const char *src) {
+  size_t k;
+  if (!dst || n == 0) return;
+  if (!src) { dst[0] = '\0'; return; }
+  k = strlen(src);
+  if (k >= n) k = n - 1;
+  memcpy(dst, src, k);
+  dst[k] = '\0';
+}
+
+static int compIgualSemCaso(const char *a, const char *b) {
+  unsigned char ca, cb;
+  if (!a || !b) return 0;
+  while (*a && *b) {
+    ca = (unsigned char)*a++;
+    cb = (unsigned char)*b++;
+    if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
+    if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
+    if (ca != cb) return 0;
+  }
+  return *a == *b;
+}
+
+static int compContemSemCaso(const char *hay, const char *ndl) {
+  size_t i, n;
+  if (!hay || !ndl || !ndl[0]) return 0;
+  n = strlen(ndl);
+  for (i = 0; hay[i]; i++) {
+    size_t j = 0;
+    while (j < n && hay[i + j]) {
+      unsigned char ca = (unsigned char)hay[i + j];
+      unsigned char cb = (unsigned char)ndl[j];
+      if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
+      if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
+      if (ca != cb) break;
+      j++;
+    }
+    if (j == n) return 1;
+  }
+  return 0;
+}
+
+static int compRestritoAtual(void) {
+  return tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
+         !login_concluido() || !perfilsel_concluido() ||
+         perfil_infantil_ativo() || travaui_pin_ativo();
+}
+
+static void companionPublicarEstado(void) {
+  CompEstadoTela st;
+  memset(&st, 0, sizeof st);
+  st.perfil = perfis_ativo();
+  {
+    const ContaPerfil *pa = perfis_item_ativo();
+    if (pa && pa->nome[0]) compCopiar(st.perfilNome, sizeof st.perfilNome, pa->nome);
+  }
+  st.infantil = perfil_infantil_ativo() ? 1 : 0;
+
+  if (tela == TELA_LOGIN || !login_concluido() ||
+      tela == TELA_ESCOLHA_PERFIL || !perfilsel_concluido()) {
+    st.emEscolha = 1;
+    compCopiar(st.tela, sizeof st.tela, "escolha");
+    companion_publicar_estado(&st);
+    return;
+  }
+  if (travaui_pin_ativo()) {
+    st.pinAtivo = 1;
+    compCopiar(st.tela, sizeof st.tela, "pin");
+    companion_publicar_estado(&st);
+    return;
+  }
+  if (st.infantil) {
+    compCopiar(st.tela, sizeof st.tela, "infantil");
+    companion_publicar_estado(&st);
+    return;
+  }
+
+  if (player_aberto() && !juntosui_cobre_tela())
+    compCopiar(st.tela, sizeof st.tela, "player");
+  else if (juntos_ativo())
+    compCopiar(st.tela, sizeof st.tela, "sala");
+  else if (tela == TELA_BUSCA)
+    compCopiar(st.tela, sizeof st.tela, "busca");
+  else if (detail_aberto()) {
+    const CatItem *dci = cat_item(detail_indice());
+    compCopiar(st.tela, sizeof st.tela,
+               (dci && !strcmp(dci->tipo, "series")) ? "serie" : "home");
+  } else if (grupoui_aberta()) {
+    compCopiar(st.tela, sizeof st.tela, "grupo");
+  } else {
+    compCopiar(st.tela, sizeof st.tela, "home");
+  }
+
+  if (tela == TELA_BUSCA)
+    compCopiar(st.consulta, sizeof st.consulta, busca_consulta());
+
+  if (player_aberto()) {
+    if (player_eh_canal()) {
+      compCopiar(st.titulo, sizeof st.titulo, player_titulo_canal());
+    } else {
+      const CatItem *pci = cat_item(player_indice());
+      if (pci) {
+        int ti = 0;
+        compCopiar(st.titulo, sizeof st.titulo, pci->titulo);
+        compCopiar(st.imdb, sizeof st.imdb, pci->imdb);
+        compCopiar(st.poster, sizeof st.poster, pci->poster);
+        if (!strcmp(pci->tipo, "series")) {
+          int pt = 0, pe = 0;
+          player_episodio_atual(&pt, &pe);
+          if (pt > 0 && pe > 0) snprintf(st.ep, sizeof st.ep, "T%dE%d", pt, pe);
+        }
+        if (pci->imdb[0] && trava_da_serie(pci->imdb, trava_perfil_ativo(), &ti, 1) > 0)
+          st.trava = 1;
+      }
+    }
+    if (player_com_video()) {
+      int la = faixas_legenda_ativa();
+      int nEmb = video_n_legenda();
+      int aa = video_audio_atual();
+      st.tocando = player_pausado() ? 0 : 1;
+      st.pos = (int)player_posicao_seg();
+      st.dur = (int)player_duracao_seg();
+      if (la >= 0 && la < nEmb) {
+        const VideoFaixa *lf = video_legenda(la);
+        if (lf) compCopiar(st.legenda, sizeof st.legenda, lf->rotulo[0] ? lf->rotulo : lf->idioma);
+      } else if (la >= nEmb) {
+        const Legenda *ext = addons_legenda(la - nEmb);
+        if (ext && (ext->rotulo[0] || ext->idioma[0]))
+          compCopiar(st.legenda, sizeof st.legenda, ext->rotulo[0] ? ext->rotulo : ext->idioma);
+        else if (faixas_legenda_externa_id()[0])
+          compCopiar(st.legenda, sizeof st.legenda, i18n("Externa"));
+      }
+      if (aa >= 0 && aa < video_n_audio()) {
+        const VideoFaixa *af = video_audio(aa);
+        if (af) compCopiar(st.audio, sizeof st.audio, af->rotulo[0] ? af->rotulo : af->idioma);
+      }
+    }
+  } else if (detail_aberto()) {
+    const CatItem *dci = cat_item(detail_indice());
+    if (dci) {
+      int ti = 0;
+      compCopiar(st.titulo, sizeof st.titulo, dci->titulo);
+      compCopiar(st.imdb, sizeof st.imdb, dci->imdb);
+      compCopiar(st.poster, sizeof st.poster, dci->poster);
+      if (dci->imdb[0] && trava_da_serie(dci->imdb, trava_perfil_ativo(), &ti, 1) > 0)
+        st.trava = 1;
+    }
+  }
+
+  if (juntos_ativo()) {
+    const JsMotor *jm = juntos_motor();
+    compCopiar(st.salaId, sizeof st.salaId, juntos_id());
+    if (jm) {
+      compCopiar(st.salaCod, sizeof st.salaCod, jm->sala.codigo);
+      st.salaMembros = jm->sala.n;
+      st.salaMax = jm->sala.max;
+    }
+    if (!st.titulo[0]) compCopiar(st.titulo, sizeof st.titulo, juntos_titulo());
+  }
+
+  companion_publicar_estado(&st);
+}
+
+static void compTrocarLegenda(const char *valor) {
+  int nEmb, nExt, tot, prox = -2, i;
+  if (!player_aberto() || !player_com_video()) return;
+  nEmb = video_n_legenda();
+  nExt = addons_n_legendas();
+  tot = nEmb + nExt;
+
+  if (valor && (compIgualSemCaso(valor, "off") || compIgualSemCaso(valor, "desligar") ||
+                strcmp(valor, "-1") == 0)) {
+    faixas_escolher_embutida(-1);
+    player_toast_ex(i18n("Legenda desligada"), 2200u, NULL, 0);
+    return;
+  }
+
+  if (valor && valor[0]) {
+    for (i = 0; i < nEmb && prox < 0; i++) {
+      const VideoFaixa *f = video_legenda(i);
+      if (f && (compIgualSemCaso(f->idioma, valor) || compContemSemCaso(f->rotulo, valor)))
+        prox = i;
+    }
+    for (i = 0; i < nExt && prox < 0; i++) {
+      const Legenda *lg = addons_legenda(i);
+      if (lg && (compIgualSemCaso(lg->idioma, valor) || compContemSemCaso(lg->rotulo, valor)))
+        prox = nEmb + i;
+    }
+  }
+
+  if (prox == -2) {
+    int cur = faixas_legenda_ativa();
+    prox = (cur < 0) ? 0 : cur + 1;
+    if (tot <= 0 || prox >= tot) prox = -1;
+  }
+
+  if (prox < 0 || tot <= 0) {
+    faixas_escolher_embutida(-1);
+    player_toast_ex(i18n("Legenda desligada"), 2200u, NULL, 0);
+  } else if (prox < nEmb) {
+    const VideoFaixa *f = video_legenda(prox);
+    faixas_escolher_embutida(prox);
+    if (f) player_toast_ex(f->rotulo[0] ? f->rotulo : f->idioma, 2200u, NULL, 0);
+  } else {
+    const Legenda *lg = addons_legenda(prox - nEmb);
+    if (lg && lg->url[0]) {
+      faixas_escolher_externa(lg);
+      player_toast_ex(lg->rotulo[0] ? lg->rotulo : lg->idioma, 2200u, NULL, 0);
+    } else {
+      faixas_escolher_embutida(-1);
+    }
+  }
+}
+
+static void compTrocarAudio(const char *valor) {
+  int nAud, prox = -1, i;
+  if (!player_aberto() || !player_com_video()) return;
+  nAud = video_n_audio();
+  if (nAud <= 0) return;
+
+  if (valor && valor[0]) {
+    for (i = 0; i < nAud && prox < 0; i++) {
+      const VideoFaixa *f = video_audio(i);
+      if (f && (compIgualSemCaso(f->idioma, valor) || compContemSemCaso(f->rotulo, valor)))
+        prox = i;
+    }
+  }
+  if (prox < 0) prox = (video_audio_atual() + 1) % nAud;
+
+  if (prox >= 0 && prox < nAud) {
+    const VideoFaixa *af = video_audio(prox);
+    legsync_audio_trocou();
+    video_escolher_audio(prox);
+    if (af) player_toast_ex(af->rotulo[0] ? af->rotulo : af->idioma, 2200u, NULL, 0);
+  }
+}
+
+static int compPediuSala = 0;
+static Uint32 compPediuSalaEm = 0;
+static char compUltSalaUrl[200];
+
+static void compPassoSala(Uint32 agora) {
+  if (!juntos_ativo() || !juntos_id()[0]) {
+    compPediuSala = 0;
+    compUltSalaUrl[0] = '\0';
+    return;
+  }
+  if (compPediuSala && (Uint32)(agora - compPediuSalaEm) > 10000u)
+    compPediuSala = 0;
+
+  {
+    const char *url = juntos_url_celular();
+    const char *sid = juntos_id();
+    if (url && url[0] && sid && sid[0] && strcmp(url, compUltSalaUrl) != 0) {
+      const char *p = strstr(url, sid);
+      if (p) {
+        const char *cod = p + strlen(sid);
+        if (cod[0] && (compPediuSala || companion_conectado_n() > 0)) {
+          compCopiar(compUltSalaUrl, sizeof compUltSalaUrl, url);
+          if (companion_enviar_bilhete_sala(sid, cod) && compPediuSala) {
+            compPediuSala = 0;
+            ilha_avisar("companion", ILHA_INFO, "aj_smartphone",
+                        i18n("Convite enviado ao celular."), 2500u, 0);
+          }
+        }
+      }
+    }
+  }
+}
+
+static char compResCmdImdb[COMP_IMDB_MAX];
+static int  compResCmdNota10;
+static int  compResCmdSpoiler;
+static int  compDiaCmdTotal;
+
+static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
+  if (!cmd || compRestritoAtual()) return;
+  switch (cmd->tipo) {
+    case COMP_CMD_PLAY:
+    case COMP_CMD_PAUSA:
+      if (player_aberto() && player_com_video()) {
+        int pausado = player_pausado();
+        if ((cmd->tipo == COMP_CMD_PLAY && pausado) ||
+            (cmd->tipo == COMP_CMD_PAUSA && !pausado)) {
+          SDL_Event ev;
+          memset(&ev, 0, sizeof ev);
+          ev.type = SDL_KEYDOWN;
+          ev.key.keysym.sym = SDLK_PAUSE;
+          player_evento(&ev);
+        }
+      }
+      break;
+    case COMP_CMD_SEEK_REL:
+      if (player_aberto() && player_com_video() && !player_eh_canal()) {
+        double alvo = (double)player_posicao_seg() + (double)cmd->delta;
+        if (alvo < 0.01) alvo = 0.01;
+        player_buscar_para(alvo);
+      }
+      break;
+    case COMP_CMD_SEEK:
+      if (player_aberto() && player_com_video() && !player_eh_canal()) {
+        double alvo = (double)cmd->pos;
+        if (alvo < 0.01) alvo = 0.01;
+        player_buscar_para(alvo);
+      }
+      break;
+    case COMP_CMD_LEGENDA:
+      compTrocarLegenda(cmd->valor);
+      break;
+    case COMP_CMD_AUDIO:
+      compTrocarAudio(cmd->valor);
+      break;
+    case COMP_CMD_ABRIR_BUSCA:
+      if (companionui_aberta()) companionui_fechar();
+      if (central_aberta()) central_fechar();
+      if (spainel_aberto()) spainel_fechar();
+      if (menu_aberto()) menu_fechar();
+      if (player_aberto() || player_retido()) player_encerrar();
+      if (detail_aberto()) detail_fechar_seco();
+      trocarTela(TELA_BUSCA);
+      menu_definir_destino(MENU_BUSCAR);
+      if (cmd->valor[0]) busca_definir_consulta(cmd->valor);
+      break;
+    case COMP_CMD_ASSISTIR:
+      if (!cmd->imdb[0]) {
+        if (detail_aberto() && perfilPermiteReproduzir(detail_indice())) {
+          if (companionui_aberta()) companionui_fechar();
+          if (central_aberta()) central_fechar();
+          detail_pedir_reproduzir();
+        }
+        break;
+      }
+      {
+        int k = cat_indice_por_imdb(cmd->imdb);
+        int epT = 0, epE = 0;
+        if (k >= 0 && !perfilPermiteReproduzir(k)) break;
+        if (cmd->valor[0]) sscanf(cmd->valor, "T%dE%d", &epT, &epE);
+        if (detail_aberto() && !epE) {
+          const CatItem *cur = cat_item(detail_indice());
+          if (cur && !strcmp(cur->imdb, cmd->imdb)) {
+            if (companionui_aberta()) companionui_fechar();
+            if (central_aberta()) central_fechar();
+            if (spainel_aberto()) spainel_fechar();
+            detail_pedir_reproduzir();
+            break;
+          }
+        }
+        {
+          DeepLink dl;
+          memset(&dl, 0, sizeof dl);
+          dl.tipo = DL_TOCAR;
+          compCopiar(dl.imdb, sizeof dl.imdb, cmd->imdb);
+          if (epT > 0 && epE > 0) {
+            dl.temporada = epT;
+            dl.episodio = epE;
+          }
+          if (companionui_aberta()) companionui_fechar();
+          if (central_aberta()) central_fechar();
+          deeplinkAbrir(&dl);
+        }
+      }
+      break;
+    case COMP_CMD_SALVAR:
+      {
+        int idx = cmd->imdb[0] ? cat_indice_por_imdb(cmd->imdb)
+                               : (detail_aberto() ? detail_indice()
+                                                  : (player_aberto() ? player_indice() : -1));
+        const CatItem *c = cat_item(idx);
+        if (c) {
+          int entrar = !biblioteca_na_lista(idx);
+          biblioteca_alternar_lista(idx);
+          salvos_definir(c, entrar);
+          atividade_salvo(c, entrar);
+          if (c->imdb[0] && ajustes_salvos_no_trakt())
+            trakt_watchlist(c->imdb, entrar);
+          if (c->imdb[0] && ajustes_salvos_no_simkl() && simkl_ativo())
+            simkl_lista_tipo(c->imdb, c->tipo, entrar);
+          cat_definir_na_lista(idx, entrar);
+          if (entrar && c->imdb[0]) {
+            if (ajustes_salvos_no_trakt() && trakt_ativo())
+              cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_TRAKT);
+            if (ajustes_salvos_no_simkl() && simkl_ativo())
+              cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_SIMKL);
+          }
+          {
+            const char *msg = entrar ? i18n("Salvo na biblioteca")
+                                     : i18n("Removido da biblioteca");
+            if (player_aberto() && !juntosui_cobre_tela())
+              player_toast_ex(msg, 2500u, "aj_smartphone", 0);
+            else
+              ilha_avisar("companion", ILHA_INFO, "aj_smartphone", msg, 2500u, 0);
+          }
+        }
+      }
+      break;
+    case COMP_CMD_PEDIR_SALA:
+      if (juntos_ativo() && juntos_id()[0] &&
+          (!cmd->salaId[0] || strcmp(cmd->salaId, juntos_id()) == 0)) {
+        compUltSalaUrl[0] = '\0';
+        compPediuSala = 1;
+        compPediuSalaEm = agora;
+        juntos_pedir_celular();
+      }
+      break;
+    case COMP_CMD_GRUPO_VOTAR: {
+      const GrupoMotor *gm = grupo_motor();
+      int v = cmd->delta;
+      if (cmd->valor[0]) {
+        if (strcmp(cmd->valor, "super") == 0 || strcmp(cmd->valor, "2") == 0) v = GR_VOTO_SUPER;
+        else if (strcmp(cmd->valor, "topo") == 0 || strcmp(cmd->valor, "sim") == 0 ||
+                 strcmp(cmd->valor, "like") == 0 || strcmp(cmd->valor, "1") == 0) v = GR_VOTO_TOPO;
+        else if (strcmp(cmd->valor, "passo") == 0 || strcmp(cmd->valor, "passar") == 0 ||
+                 strcmp(cmd->valor, "nao") == 0 || strcmp(cmd->valor, "-1") == 0) v = GR_VOTO_PASSO;
+      }
+      if (gm && gm->fase == GR_VOTANDO &&
+          (!cmd->salaId[0] || !gm->codigo[0] || strcasecmp(cmd->salaId, gm->codigo) == 0) &&
+          (v == GR_VOTO_PASSO || v == GR_VOTO_TOPO || v == GR_VOTO_SUPER)) {
+        const char *curImdb = (gm->cartaAtual >= 0 && gm->cartaAtual < gm->nPilha)
+                              ? gm->pilha[gm->cartaAtual].imdb : "";
+        if (!cmd->imdb[0] || (curImdb[0] && strcmp(cmd->imdb, curImdb) == 0)) {
+          grupo_votar(v);
+        } else {
+          GrupoMotor *mut = grupo_motor_mut();
+          if (mut) {
+            int euIdx = -1, cIdx = -1, i;
+            for (i = 0; i < mut->nMembros; i++) {
+              if (mut->membros[i].eu) { euIdx = i; break; }
+            }
+            if (euIdx < 0 && mut->nMembros > 0) euIdx = 0;
+            for (i = 0; i < mut->nPilha; i++) {
+              if (strcmp(mut->pilha[i].imdb, cmd->imdb) == 0) { cIdx = i; break; }
+            }
+            if (euIdx >= 0 && cIdx >= 0)
+              grupo_motor_registrar_voto_membro(mut, euIdx, cIdx, v);
+          }
+        }
+      }
+      break;
+    }
+    case COMP_CMD_GRUPO_ABRIR_SALA: {
+      char imdbSel[32] = {0}, titSel[160] = {0}, posterSel[512] = {0}, tipoSel[16] = {0};
+      const GrupoMotor *gm = grupo_motor();
+      int idx;
+      if (cmd->imdb[0]) snprintf(imdbSel, sizeof imdbSel, "%s", cmd->imdb);
+      if (cmd->valor[0]) snprintf(titSel, sizeof titSel, "%s", cmd->valor);
+      if (gm && gm->vencedorIdx >= 0 && gm->vencedorIdx < gm->nPilha) {
+        const GrupoCarta *vc = &gm->pilha[gm->vencedorIdx];
+        if (!imdbSel[0]) snprintf(imdbSel, sizeof imdbSel, "%s", vc->imdb);
+        if (!titSel[0]) snprintf(titSel, sizeof titSel, "%s", vc->titulo);
+        snprintf(posterSel, sizeof posterSel, "%s", vc->poster);
+        snprintf(tipoSel, sizeof tipoSel, "%s", vc->tipo == GR_TIPO_SERIES ? "series" : "movie");
+      }
+      if (imdbSel[0] || titSel[0]) {
+        if (grupoui_aberta()) grupoui_fechar();
+        idx = grupoLocalizarOuAdicionar(imdbSel, titSel, posterSel, tipoSel);
+        if (idx >= 0 && !travaui_abrir_espera(idx, 0, 0))
+          juntosui_abrir_folha(idx, 0, 0);
+      } else if (gm && gm->fase == GR_MATCH) {
+        grupo_pedir_assistir();
+      }
+      break;
+    }
+    case COMP_CMD_RESENHA_ATUALIZADA: {
+      char lbUsar[COMP_URL_MAX] = {0};
+      const char *msg;
+      if (cmd->imdb[0]) {
+        snprintf(compResCmdImdb, sizeof compResCmdImdb, "%s", cmd->imdb);
+        compResCmdNota10 = cmd->nota10;
+        compResCmdSpoiler = cmd->spoiler ? 1 : 0;
+        if (cmd->linkLb[0]) {
+          snprintf(lbUsar, sizeof lbUsar, "%s", cmd->linkLb);
+          diario_definir_flags(0, cmd->imdb, 0, 0, 0, DIARIO_F_REVIEW, 0);
+        } else {
+          companion_resenha_link_lb(cmd->imdb, lbUsar, sizeof lbUsar);
+        }
+        companion_definir_resenha(cmd->imdb, cmd->nota10, cmd->spoiler, lbUsar);
+        recomenda_resenhas_pedir(cmd->imdb);
+      }
+      msg = cmd->linkLb[0] ? i18n("Link do Letterboxd salvo pelo celular")
+                           : i18n("Resenha atualizada pelo celular");
+      if (player_aberto() && !juntosui_cobre_tela())
+        player_toast_ex(msg, 2500u, "aj_smartphone", 0);
+      else
+        ilha_avisar("companion", ILHA_INFO, "aj_smartphone", msg, 2500u, 0);
+      break;
+    }
+    case COMP_CMD_DIARIO_ATUALIZADO: {
+      const char *msg = i18n("Diário atualizado pelo celular");
+      if (cmd->total > 0) compDiaCmdTotal = cmd->total;
+      diarionuvem_sincronizar_agora();
+      if (cmd->imdb[0]) recomenda_resenhas_pedir(cmd->imdb);
+      {
+        int tot = diario_n_titulos(0);
+        if (compDiaCmdTotal > tot) tot = compDiaCmdTotal;
+        companion_definir_diario(tot);
+      }
+      if (player_aberto() && !juntosui_cobre_tela())
+        player_toast_ex(msg, 2500u, "aj_smartphone", 0);
+      else
+        ilha_avisar("companion", ILHA_INFO, "aj_smartphone", msg, 2500u, 0);
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+static const char *grupoFaseStr(GrupoFase f) {
+  switch (f) {
+    case GR_VOTANDO:   return "votando";
+    case GR_MATCH:     return "match";
+    case GR_DESEMPATE: return "desempate";
+    default:           return "montando";
+  }
+}
+
+static void companionSincronizarContexto(void) {
+  static int  grAtivo, grMembros = -1, grProntos = -1;
+  static char grCod[GR_CODIGO_MAX], grFase[24], grVenc[160];
+  static int  resAtivo, resNota = -1, resSpoiler = -1;
+  static char resImdb[COMP_IMDB_MAX], resLb[COMP_URL_MAX];
+  static int  diaInit, diaTotal = -1;
+  static unsigned diaGen;
+
+  if (compRestritoAtual()) {
+    if (grAtivo) {
+      companion_definir_grupo("", "", "", 0, 0);
+      grAtivo = 0; grCod[0] = grFase[0] = grVenc[0] = '\0'; grMembros = grProntos = -1;
+    }
+    if (resAtivo) {
+      companion_definir_resenha("", 0, 0, "");
+      resAtivo = 0; resImdb[0] = resLb[0] = '\0'; resNota = resSpoiler = -1;
+    }
+    if (diaInit && diaTotal != 0) {
+      companion_definir_diario(0);
+      diaTotal = 0;
+    }
+    compResCmdImdb[0] = '\0';
+    compResCmdNota10 = compResCmdSpoiler = 0;
+    compDiaCmdTotal = 0;
+    return;
+  }
+
+  /* Grupo */
+  {
+    const GrupoMotor *gm = grupo_motor();
+    if (grupoui_aberta() && gm && gm->codigo[0]) {
+      const char *fase = grupoFaseStr(gm->fase);
+      const char *venc = (gm->fase == GR_MATCH && gm->vencedorIdx >= 0 && gm->vencedorIdx < gm->nPilha)
+                         ? gm->pilha[gm->vencedorIdx].titulo : "";
+      int i, prontos = 0;
+      for (i = 0; i < gm->nMembros; i++) if (gm->membros[i].pronto) prontos++;
+      if (!grAtivo || strcmp(grCod, gm->codigo) != 0 || strcmp(grFase, fase) != 0 ||
+          strcmp(grVenc, venc) != 0 || grMembros != gm->nMembros || grProntos != prontos) {
+        companion_definir_grupo(gm->codigo, fase, venc, gm->nMembros, prontos);
+        grAtivo = 1;
+        snprintf(grCod, sizeof grCod, "%s", gm->codigo);
+        snprintf(grFase, sizeof grFase, "%s", fase);
+        snprintf(grVenc, sizeof grVenc, "%s", venc);
+        grMembros = gm->nMembros;
+        grProntos = prontos;
+      }
+    } else if (grAtivo) {
+      companion_definir_grupo("", "", "", 0, 0);
+      grAtivo = 0; grCod[0] = grFase[0] = grVenc[0] = '\0'; grMembros = grProntos = -1;
+    }
+  }
+
+  /* Resenha no detalhe / player */
+  {
+    const char *curImdb = "";
+    const CatItem *ci = NULL;
+    if (player_aberto() && !juntosui_cobre_tela()) ci = cat_item(player_indice());
+    else if (detail_aberto()) ci = cat_item(detail_indice());
+    if (ci && ci->imdb[0]) curImdb = ci->imdb;
+    if (curImdb[0]) {
+      int nota10 = reacao_nota(curImdb);
+      int spoiler = strcmp(curImdb, compResCmdImdb) == 0 ? compResCmdSpoiler : 0;
+      char lb[COMP_URL_MAX] = {0};
+      if (!nota10) {
+        DiarioTitulo dt;
+        if (diario_titulo(0, curImdb, &dt)) nota10 = dt.nota10;
+      }
+      if (!nota10 && strcmp(curImdb, compResCmdImdb) == 0) nota10 = compResCmdNota10;
+      companion_resenha_link_lb(curImdb, lb, sizeof lb);
+      if (!resAtivo || strcmp(resImdb, curImdb) != 0 || resNota != nota10 ||
+          resSpoiler != spoiler || strcmp(resLb, lb) != 0) {
+        companion_definir_resenha(curImdb, nota10, spoiler, lb);
+        resAtivo = 1;
+        snprintf(resImdb, sizeof resImdb, "%s", curImdb);
+        resNota = nota10;
+        resSpoiler = spoiler;
+        snprintf(resLb, sizeof resLb, "%s", lb);
+      }
+    } else if (resAtivo) {
+      companion_definir_resenha("", 0, 0, "");
+      resAtivo = 0; resImdb[0] = resLb[0] = '\0'; resNota = resSpoiler = -1;
+    }
+  }
+
+  /* Diario */
+  {
+    unsigned g = diario_geracao(0);
+    if (!diaInit || g != diaGen) {
+      int tot = diario_n_titulos(0);
+      if (compDiaCmdTotal > 0 && tot >= compDiaCmdTotal) compDiaCmdTotal = 0;
+      if (compDiaCmdTotal > tot) tot = compDiaCmdTotal;
+      if (!diaInit || tot != diaTotal) {
+        companion_definir_diario(tot);
+        diaTotal = tot;
+      }
+      diaGen = g;
+      diaInit = 1;
+    } else if (compDiaCmdTotal > diaTotal) {
+      companion_definir_diario(compDiaCmdTotal);
+      diaTotal = compDiaCmdTotal;
+    }
+  }
+}
+
+static void companionPasso(float dt, Uint32 agora) {
+  if (compRestritoAtual()) {
+    if (companionui_aberta()) companionui_fechar();
+    if (grupoui_aberta()) grupoui_fechar();
+  }
+
+  companion_atualizar(agora);
+  companionui_atualizar(dt, agora);
+  companionSincronizarContexto();
+  companionPublicarEstado();
+  compPassoSala(agora);
+
+  if (!compRestritoAtual()) {
+    CompConfirmacao conf;
+    CompCmd cmd;
+    if (!companionui_aberta() && !central_aberta() && !registro_aberto() &&
+        companion_pegar_confirmacao(&conf)) {
+      companionui_abrir_confirmacao(&conf);
+    }
+    while (companion_pegar_cmd(&cmd))
+      companionExecutarCmd(&cmd, agora);
+  }
+
+  if (!companionui_aberta()) {
+    char av[COMP_AVISO_MAX];
+    while (companion_pegar_aviso(av, sizeof av)) {
+      if (sessao_logada() && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
+        if (player_aberto() && !juntosui_cobre_tela())
+          player_toast_ex(av, 3000u, "aj_smartphone", 0);
+        else
+          ilha_avisar("companion", ILHA_INFO, "aj_smartphone", av, 3000u, 0);
+      }
+    }
+  }
+}
+
 void app_atualizar(float dt, Uint32 agora) {
   static int tbPlayU, tbPlayItem, tbPlayArq;
   static const char *tbPlayTit;
@@ -6767,6 +7665,8 @@ void app_atualizar(float dt, Uint32 agora) {
 #endif
   if(tela!=TELA_LOGIN && tela!=TELA_ESCOLHA_PERFIL && perfil_regra_tempo(dt)) {
     if(player_aberto() || player_mini_ativo()) { player_sair();player_encerrar();video_parar(); }
+    companionui_fechar();
+    grupoui_fechar();
     player_descartar_retido();fontevolta_esquecer("parental time limit");
     invalidarPerfil();tela=TELA_ESCOLHA_PERFIL;perfilAntes=perfis_ativo();perfilsel_iniciar();
     glem_aviso_curto(i18n("Tempo de tela esgotado para este perfil."));
@@ -6799,6 +7699,7 @@ void app_atualizar(float dt, Uint32 agora) {
   segurar_quadro(agora);
   central_atualizar(dt, agora);
   estatvivo_atualizar(agora);
+  companionPasso(dt, agora);
   // OK na vitrine da tela de descanso (descanso.h): abre o titulo, so com a
   // Home na frente. Em outra tela o OK so acordou.
   { int k = descanso_pedido_abrir();
@@ -7272,13 +8173,42 @@ void app_atualizar(float dt, Uint32 agora) {
     atomic_store_explicit(&perfilCarga, 0, memory_order_release);
   }
   if (tela == TELA_PERFIL && perfil_pediu_atualizar()) pedirPerfil();
-  if (tela == TELA_PERFIL && perfil_pediu_conquistas()) conquistas_abrir();
+  if (tela == TELA_PERFIL && perfil_pediu_conquistas()) {
+    ponteiro_ocultar();
+    cqd_sincronizar_servidor();
+    conquistas_abrir();
+  }
   { char chave[96];
     if (trilhas_pediu_conquistas(chave, sizeof chave)) {
       emblemaDaTrilha = 1;
+      ponteiro_ocultar();
+      cqd_sincronizar_servidor();
       conquistas_abrir_emblema(chave);
     } }
   if (!conquistas_aberto() || trilhas_aberta()) emblemaDaTrilha = 0;
+  { char si[24]; CacaFilme cf;
+    if (!player_visivel() && conquistas_pediu_titulo(si, sizeof si, &cf) && (si[0] || cf.tmdb > 0)) {
+      int indice = si[0] ? cat_indice_por_imdb(si) : -1;
+      const CatItem *c = indice >= 0 ? cat_item(indice) : NULL;
+      emblemaDaTrilha = 0;
+      if (indice >= 0 && podeAbrirPorIndice(c)) {
+        if (detail_aberto()) detail_volta_notar(indice);
+        abrirItemPorIndice(indice, c);
+      } else {
+        CatItem seed = {0}; char ano[12] = "";
+        if (si[0]) snprintf(seed.imdb, sizeof seed.imdb, "%s", si);
+        if (cf.poster[0]) snprintf(seed.poster, sizeof seed.poster, "%s", cf.poster);
+        if (si[0]) arte_metahub_preencher(&seed);
+        if (cf.data > 0) snprintf(ano, sizeof ano, "%ld", cf.data / 10000);
+        desc_pedir_titulo_semente(si, cf.tmdb, "movie", cf.titulo, ano, seed.poster);
+      }
+    } }
+  if (conquistas_pediu_busca()) {
+    conquistas_ocultar();
+    if (detail_aberto()) detail_fechar_seco();
+    trocarTela(TELA_BUSCA);
+    menu_definir_destino(MENU_BUSCAR);
+  }
   { CqPasso passo;
     if (trilhas_pediu_titulo(&passo)) {
       int indice = cat_indice_por_imdb_tipo(passo.imdb, "movie");
@@ -7318,8 +8248,13 @@ void app_atualizar(float dt, Uint32 agora) {
     diariofontes_passo();
     diarionuvem_passo();
     diariotrakt_passo();
+    diariosimkl_passo();
     if (ab && detail_assentado()) diariofontes_nome(ab);
     dormiu_passo();
+    if (tela == TELA_DIARIO && diarioui_pediu_sync()) {
+      diariotrakt_forcar();
+      diariosimkl_forcar();
+    }
     // pendencias de ficha, varredura e gravacao do gosto — o aquecimento e a
     // fila lenta so andam em momentoBom (sem player), como o caca_passo.
     farolsinal_passo(!player_aberto());
@@ -7459,21 +8394,132 @@ void app_atualizar(float dt, Uint32 agora) {
       if (spainel_aberto()) spainel_fechar();
       amigoperfil_abrir(pid); trocarTela(TELA_SOCIAL);
     }
+    if (tela == TELA_HOME && amigosfil_pediu_adicionar()) {
+      if (!celb_aberto() && !recenviar_aberto()) {
+        if (!recomenda_ativo() || (!recenviar_abrir_amigos() && !pessoas_abrir())) {
+          trocarTela(TELA_AJUSTES);
+          menu_definir_destino(MENU_AJUSTES);
+        }
+      }
+    }
     if (tela == TELA_PERFIL && perfil_pediu_caca()) {
-      cacaui_abrir(-1); trocarTela(TELA_CACA);
-      cacaDoPerfil = 1;
+      ponteiro_ocultar();
+      cqd_sincronizar_servidor();
+      conquistas_abrir_jornadas(-1);
+    }
+    if (tela == TELA_PERFIL && perfil_pediu_diario()) {
+      ponteiro_ocultar(); diarioui_abrir(); trocarTela(TELA_DIARIO);
     }
     if (tela == TELA_CACA && cacaui_pediu_busca()) {
       trocarTela(TELA_BUSCA); menu_definir_destino(MENU_BUSCAR);
     }
     if (tela == TELA_PERFIL && perfil_pediu_amigo(pid, sizeof pid)) {
-      amigoperfil_abrir(pid); trocarTela(TELA_SOCIAL);
+      amigoperfil_abrir(pid);
+      abrirTelaFilha(TELA_SOCIAL);
       socialDoPerfil = 1;
+    }
+    if (tela == TELA_SOCIAL && amigoperfil_pediu_juntos(pid, sizeof pid)) {
+      int jt = 0, je = 0;
+      int idxCat = acharTituloAmigo(pid, 0, &jt, &je);
+      ponteiro_ocultar();
+      if (idxCat >= 0) {
+        char amigos[1][96];
+        snprintf(amigos[0], sizeof amigos[0], "%s", pid);
+        juntosui_abrir_folha_amigos(idxCat, jt, je, (const char (*)[96])amigos, 1);
+      } else if (juntos_ativo()) {
+        if (juntos_no_player()) juntosui_sala_abriu();
+        else juntos_reentrar();
+      } else {
+        juntosui_abrir_codigo();
+      }
+    }
+    if (tela == TELA_SOCIAL && amigoperfil_pediu_trava(pid, sizeof pid)) {
+      if (!travaui_disponivel()) {
+        ilha_avisar("trava:indisp", ILHA_INFO, "aj_lock",
+                    i18n(perfil_infantil_ativo()
+                           ? "Perfil infantil não usa travas de série"
+                           : "Adicione um amigo ou perfil para travar séries"),
+                    4500u, 0);
+      } else {
+        int abriu = 0, i, n = trava_n(), ativo = trava_perfil_ativo();
+        for (i = 0; i < n && !abriu; i++) {
+          const Trava *tv = trava_i(i);
+          int k, eu;
+          if (!tv) continue;
+          eu = trava_membro_do_perfil(tv, ativo);
+          if (eu < 0 || tv->m[eu].estado == TRAVA_SAIU) continue;
+          for (k = 0; k < tv->n; k++) {
+            if (tv->m[k].estado != TRAVA_SAIU && !strcmp(tv->m[k].pessoa, pid)) {
+              ponteiro_ocultar();
+              abriu = travaui_abrir_gerenciar(tv->id);
+              break;
+            }
+          }
+        }
+        if (!abriu) {
+          int jt = 0, je = 0;
+          int idxCat = acharTituloAmigo(pid, 1, &jt, &je);
+          const CatItem *ci = idxCat >= 0 ? cat_item(idxCat) : NULL;
+          if (ci) {
+            ponteiro_ocultar();
+            abriu = travaui_abrir(ci, idxCat);
+          }
+        }
+        if (!abriu) {
+          ponteiro_ocultar();
+          trocarTela(TELA_BUSCA);
+          menu_definir_destino(MENU_BUSCAR);
+          ilha_avisar("trava:sel", ILHA_INFO, "aj_lock",
+                      i18n("Busque a série que vocês querem travar"), 4500u, 0);
+        }
+      }
     } }
   // "ABRIR A AGENDA COMPLETA" da aba Agenda do painel Social.
   if (spainel_pediu_agenda()) {
     if (spainel_aberto()) spainel_fechar();
     trocarTela(TELA_AGENDA); menu_definir_destino(MENU_AGENDA);
+  }
+  if (spainel_pediu_grupo()) {
+    if (spainel_aberto()) spainel_fechar();
+    if (compRestritoAtual()) {
+      if (perfil_infantil_ativo())
+        ilha_avisar("grupo:inf", ILHA_INFO, "aj_users",
+                    i18n("Disponível apenas em perfis adultos."), 3500u, 0);
+    } else {
+      grupoui_abrir();
+    }
+  }
+  {
+    char jimdb[64], jamigos[TRAVA_MEMBROS][96];
+    int jt = 0, je = 0, jn = 0;
+    if (travaui_pediu_juntos(jimdb, sizeof jimdb, &jt, &je, jamigos, &jn) && jimdb[0]) {
+      int ref = detail_aberto() ? detail_indice() : player_aberto() ? player_indice() : -1;
+      int idxCat = cat_indice_titulo(jimdb, ref);
+      if (idxCat < 0) {
+        CatItem seed = {0};
+        int ti = -1;
+        const Trava *tv;
+        snprintf(seed.imdb, sizeof seed.imdb, "%s", jimdb);
+        snprintf(seed.tipo, sizeof seed.tipo, "series");
+        if (trava_da_serie(jimdb, trava_perfil_ativo(), &ti, 1) > 0 && (tv = trava_i(ti)) != NULL) {
+          if (tv->titulo[0]) snprintf(seed.titulo, sizeof seed.titulo, "%s", tv->titulo);
+          if (tv->poster[0]) snprintf(seed.poster, sizeof seed.poster, "%s", tv->poster);
+        }
+        arte_metahub_preencher(&seed);
+        idxCat = cat_acrescentar(&seed);
+      }
+      if (idxCat >= 0) {
+        ponteiro_ocultar();
+        juntosui_abrir_folha_amigos(idxCat, jt, je, (const char (*)[96])jamigos, jn);
+      }
+    }
+  }
+  if (travaui_pediu_nova_trava()) {
+    ponteiro_ocultar();
+    if (spainel_aberto()) spainel_fechar();
+    if (detail_aberto()) detail_fechar_seco();
+    trocarTela(TELA_BUSCA);
+    menu_definir_destino(MENU_BUSCAR);
   }
   if (tela==TELA_HOME && home_pediu_social()) {
     trocarTela(TELA_AJUSTES);menu_definir_destino(MENU_AJUSTES);
@@ -7605,6 +8651,7 @@ void app_atualizar(float dt, Uint32 agora) {
               || (tela == TELA_AGENDA     && agendaui_quer_sair())
               || (tela == TELA_ESPORTES   && esportesui_quer_sair())
               || (tela == TELA_PERFIL      && perfil_quer_sair())
+              || (tela == TELA_DIARIO      && diarioui_quer_sair())
               || (tela == TELA_SOCIAL      && amigoperfil_quer_sair())
               || (tela == TELA_CACA        && cacaui_quer_sair())
               || (tela == TELA_AJUSTES    && ajustes_quer_sair())
@@ -7618,12 +8665,20 @@ void app_atualizar(float dt, Uint32 agora) {
       } else if ((saiuPorEsquerda || saiuPorCima) && sidebar_permitida()) {
         if (tela == TELA_BIBLIOTECA) biblioteca_retomar();
         menu_abrir();
+      } else if (tela == TELA_DIARIO) {
+        trocarTela(TELA_PERFIL);
+        menu_definir_destino(MENU_PERFIL);
       } else if (tela == TELA_CACA && cacaDoPerfil) {
         trocarTela(TELA_PERFIL);
         menu_definir_destino(MENU_PERFIL);
       } else if (tela == TELA_SOCIAL && socialDoPerfil) {
-        trocarTela(TELA_PERFIL);
-        menu_definir_destino(MENU_PERFIL);
+        if (routeCount && routeHistory[routeCount - 1].page == TELA_PERFIL &&
+            routeHistory[routeCount - 1].profile == perfis_ativo()) {
+          voltarTela();
+        } else {
+          trocarTela(TELA_PERFIL);
+          menu_definir_destino(MENU_PERFIL);
+        }
         perfil_voltar_ao_duelo();
       } else {
         voltarTela();
@@ -7714,9 +8769,16 @@ void app_atualizar(float dt, Uint32 agora) {
       case MENU_PERFIL:     trocarTela(TELA_PERFIL);     break;
 #ifdef NV_DESKTOP_UI
       case MENU_LISTAS:     trocarTela(TELA_BIBLIOTECA); biblioteca_abrir_listas(); break;
-      case MENU_CONQUISTAS: conquistas_abrir(); break;
+      case MENU_CONQUISTAS: ponteiro_ocultar(); cqd_sincronizar_servidor(); conquistas_abrir(); break;
       case MENU_FONTES:     addonsui_abrir(); trocarTela(TELA_ADDONS); break;
-      case MENU_JUNTOS:     juntosui_abrir_folha(-1, 0, 0); break;
+      case MENU_JUNTOS:
+        if (juntos_ativo()) {
+          if (juntos_no_player()) juntosui_sala_abriu();
+          else juntos_reentrar();
+        } else {
+          juntosui_abrir_codigo();
+        }
+        break;
 #endif
       case MENU_AJUSTES:    trocarTela(TELA_AJUSTES);    break;
       default:              trocarTela(TELA_HOME);       break;
@@ -7871,9 +8933,24 @@ void app_atualizar(float dt, Uint32 agora) {
       abrirPorIndice(idx);
     } else if (tela == TELA_PERFIL) {
       PerfilDestaque p;
+      char sid[DIARIO_ID_MAX];
+      int st = 0, se = 0, sseg = 0, sdur = 0;
       if (perfil_item_selecionado(&p) && p.id[0]) {
         idx = cat_indice_por_imdb(p.id);
         if (idx >= 0) abrirPorIndice(idx); else desc_pedir_titulo(p.id);
+      } else if (perfil_pediu_retomar_sono(sid, sizeof sid, &st, &se, &sseg, &sdur) && sid[0]) {
+        retomarSonoTitulo(sid, st, se, sseg, sdur);
+      }
+    } else if (tela == TELA_DIARIO) {
+      char si[24], stipo = 0;
+      char sid[DIARIO_ID_MAX];
+      int st = 0, se = 0, sseg = 0, sdur = 0;
+      if (diarioui_pediu_titulo(si, sizeof si, &stipo) && si[0]) {
+        (void)stipo;
+        idx = cat_indice_por_imdb(si);
+        if (idx >= 0) abrirPorIndice(idx); else desc_pedir_titulo(si);
+      } else if (diarioui_pediu_retomar(sid, sizeof sid, &st, &se, &sseg, &sdur) && sid[0]) {
+        retomarSonoTitulo(sid, st, se, sseg, sdur);
       }
     } else if (tela == TELA_CACA) {
       char si[24];
@@ -7956,6 +9033,16 @@ void app_atualizar(float dt, Uint32 agora) {
       if (cmpK>=0) { abrirPorIndice(cmpK); if (cmpTocar) detail_pedir_reproduzir(); }
     }
   }
+
+  { int fIdx = -1, fT = 0, fE = 0;
+    if (aguardandoFonte != 2 && travaui_pediu_reproduzir_fora(&fIdx, &fT, &fE)) {
+      if (fIdx >= 0 && abrirPorIndice(fIdx)) {
+        if (fT > 0 && fE > 0) { cwTocarT = fT; cwTocarE = fE; cwEspera = 0; cwRewatch = -1; }
+        detail_pedir_reproduzir();
+      } else {
+        (void)travaui_ultimo_liberado(NULL, NULL, NULL);
+      }
+    } }
 
   // Botoes do detalhe: quem sabe que existe player e biblioteca e o roteador,
   // nao a tela de detalhe.
@@ -8067,28 +9154,48 @@ void app_atualizar(float dt, Uint32 agora) {
         farolPendLimpar();
       }
     }
+    { int libIdx = -1, libT = 0, libE = 0;
+      if (querTocar && travaui_ultimo_liberado(&libIdx, &libT, &libE)) {
+        if (libIdx >= 0 && libIdx != detail_indice()) abrirPorIndice(libIdx);
+        if (libT > 0 && libE > 0) { cwTocarT = libT; cwTocarE = libE; }
+      } }
+    // TRAVA DE SERIE: checar antes do Assistir Juntos e da abertura do player.
+    // Quando Play veio de Continuar Assistindo/Agenda/Ilha (cwTocarT > 0 && cwTocarE > 0),
+    // verificar esse episodio com travaui_abrir_espera_ep(); caso venha de cena
+    // compartilhada (cenaPainelParaFicha), verificar com travaui_segurar_detalhe_em().
+    if (querTocar && aguardandoFonte != 2) {
+      int travaT = 0, travaE = 0, bloqueado = 0;
+      if (cwTocarT > 0 && cwTocarE > 0) {
+        travaT = cwTocarT; travaE = cwTocarE;
+        bloqueado = travaui_abrir_espera_ep(detail_indice(), travaT, travaE);
+      } else if (cenaPainelParaFicha(cat_item(detail_indice()), &travaT, &travaE) && travaE > 0) {
+        bloqueado = travaui_segurar_detalhe_em(travaT, travaE);
+      } else {
+        bloqueado = travaui_segurar_detalhe();
+      }
+      if (bloqueado) {
+        cwTocarT = cwTocarE = 0;
+        querTocar = 0;
+        travaSegurouAlvo = travaE > 0;
+      }
+    }
     const JsMotor *salaJ = juntos_motor();
     const CatItem *tituloJ = cat_item(detail_indice());
     if (querTocar && juntos_no_player() && tituloJ) {
       char alvoJ[64];
       int tJ = 0, eJ = 0;
-      detail_ep_foco(&tJ, &eJ);
-      idDoAlvo(tituloJ, alvoJ, sizeof alvoJ);
+      if (cwTocarT >= 0 && cwTocarE > 0) {
+        tJ = cwTocarT; eJ = cwTocarE;
+        cat_id_stream(detail_indice(), tJ, eJ, alvoJ, sizeof alvoJ);
+        cwTocarT = cwTocarE = 0;
+      } else {
+        detail_ep_foco(&tJ, &eJ);
+        idDoAlvo(tituloJ, alvoJ, sizeof alvoJ);
+      }
       if (salaJ && salaJ->temSala && strcmp(salaJ->sala.ep, alvoJ))
         juntos_escolher_titulo(tituloJ->imdb, tJ, eJ, tituloJ->titulo, tituloJ->poster);
       juntosui_sala_abriu();
       querTocar = 0;
-    }
-    // TRAVA DE SERIE: o episodio alvo alem do limite (quem esta a frente
-    // espera) nao toca: abre a folha de espera, que tem "Assistir mesmo assim".
-    if (querTocar && aguardandoFonte != 2) {
-      int travaT = 0, travaE = 0;
-      const CatItem *ciTrava = cat_item(detail_indice());
-      if (cwTocarT > 0 && cwTocarE > 0) {
-        travaT = cwTocarT; travaE = cwTocarE;
-      } else cenaPainelParaFicha(ciTrava, &travaT, &travaE);
-      if ((travaE > 0 ? travaui_segurar_detalhe_em(travaT, travaE)
-                      : travaui_segurar_detalhe())) { querTocar = 0; travaSegurouAlvo = travaE > 0; }
     }
     // PERFIL INFANTIL (perfilinfantil.h): so classificacao livre ou ate 10 anos.
     if (querTocar && !perfilPermiteReproduzir(detail_indice())) querTocar = 0;
@@ -9182,7 +10289,10 @@ void app_atualizar(float dt, Uint32 agora) {
   // ja tem saida pela mesma tecla.
   if (folhaParaTocar && !stream_folha_aberta()) {
     folhaParaTocar = 0;
-    if (player_aberto()) player_erro_fonte();
+    if (juntos_fase() == JF_PREPARADO) {
+      juntos_cancelar_preparo();
+      if (player_aberto()) player_encerrar();
+    } else if (player_aberto()) player_erro_fonte();
   }
 
   // SAIR DO PLAYER COLOCA O TITULO NA FRENTE DE "CONTINUAR ASSISTINDO".
@@ -9365,6 +10475,7 @@ void app_atualizar(float dt, Uint32 agora) {
     case TELA_AGENDA:     agendaui_atualizar(dt, agora);   break;
     case TELA_ESPORTES:   if (!player_aberto()) esportesui_atualizar(dt, agora); break;
     case TELA_PERFIL:     break;
+    case TELA_DIARIO:     diarioui_atualizar(dt, agora);   break;
     case TELA_AJUSTES:    ajustes_atualizar(dt, agora);    break;
     case TELA_DIAGNOSTICO: diagnostico_atualizar(dt, agora); break;
     case TELA_LIVETV_DIAG: livetvdiag_atualizar(dt, agora); break;
@@ -9388,6 +10499,7 @@ void app_atualizar(float dt, Uint32 agora) {
   recomenda_atualizar(dt, agora);
   recenviar_atualizar(dt, agora);
   travaui_atualizar(dt, agora);
+  grupoui_atualizar(dt, agora);
   pessoas_atualizar(dt, agora);
   sintro_atualizar(dt, agora);
   novidades_atualizar(dt, agora);
@@ -9495,6 +10607,7 @@ static void desenharAtrasDoPainel(void *ctx) {
       case TELA_AGENDA:     agendaui_desenhar(agora);   break;
       case TELA_ESPORTES:   esportesui_desenhar(agora); break;
       case TELA_PERFIL:     perfil_desenhar(agora);     break;
+      case TELA_DIARIO:     diarioui_desenhar(agora);   break;
       case TELA_SOCIAL:     amigoperfil_desenhar(agora);     break;
       case TELA_CACA:       cacaui_desenhar(agora);     break;
       case TELA_ADDONS:     addonsui_desenhar(agora);   break;
@@ -9712,7 +10825,8 @@ static int relogioCamadaAberta(void) {
       novidades170_aberto() || novidades180_aberto() || novidades20_aberto() || novidades201_aberto() || novidades202_aberto() || novcartao_aberto() || resolver_aberto() || telemetria_aberto() || recintro_aberto() ||
       atualizacao_aberta() || agendaviso_aberto() || avisos_cartao_aberto() ||
       glem_cartao_aberto() || recenviar_aberto() || pessoas_aberto() ||
-      recomenda_aberta() || pipintro_aberto() || diagnostico_intro_aberto() || travaui_aberta();
+      recomenda_aberta() || pipintro_aberto() || diagnostico_intro_aberto() ||
+      travaui_aberta() || companionui_aberta() || grupoui_aberta();
 }
 // FPS scenes need the Home to own the D-pad, not merely be underneath a modal.
 int app_home_recebe_teclas(void) {
@@ -9745,7 +10859,7 @@ static int relogioCabe(void) {
   if (detail_aberto() && detail_relogio_oculto()) return 0;
   if (tela == TELA_HOME) { if (!homePronta) return 0; }
   else if (tela != TELA_EXPLORAR && tela != TELA_BUSCA &&
-           tela != TELA_BIBLIOTECA && tela != TELA_PERFIL && tela != TELA_SOCIAL &&
+           tela != TELA_BIBLIOTECA && tela != TELA_PERFIL && tela != TELA_DIARIO && tela != TELA_SOCIAL &&
            tela != TELA_ADDONS && tela != TELA_PLUGINS && tela != TELA_AGENDA && tela != TELA_ESPORTES) return 0;
   // O MENU ABERTO NAO ESCONDE MAIS O RELOGIO (Glass UI, mockup "ilha" tela 1):
   // a ilha do menu nasce logo abaixo da do relogio, na mesma margem
@@ -9759,7 +10873,8 @@ static int relogioCabe(void) {
       novidades170_aberto() || novidades180_aberto() || novidades20_aberto() || novidades201_aberto() || telemetria_aberto() || recintro_aberto() ||
       atualizacao_aberta() || agendaviso_aberto() || avisos_cartao_aberto() ||
       glem_cartao_aberto() || recenviar_aberto() || travaui_aberta() || pessoas_aberto() ||
-      recomenda_aberta() || pipintro_aberto() || diagnostico_intro_aberto())
+      recomenda_aberta() || pipintro_aberto() || diagnostico_intro_aberto() ||
+      grupoui_aberta())
     return 0;
   return 1;
 }
@@ -10041,7 +11156,7 @@ void app_desenhar(Uint32 agora) {
   } else ilha_atividade_detalhes(NULL, NULL);
   if (guia_atualizando_lista()) ilha_atividade(i18n("Atualizando a lista de canais…"), -1.0f);
   if (!registro_aberto() && !player_aberto() && (sessao_logada()
-#ifdef NV_DESKTOP_UI
+#if defined(NV_DESKTOP_UI) || defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
       || uiPreview
 #endif
       ) && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
@@ -10063,8 +11178,8 @@ void app_desenhar(Uint32 agora) {
   // As Conquistas: tela inteira (ou o esmaecer de saida) e, por baixo de tudo
   // que e aviso, o aviso depois dos creditos, que nao e camada do ponteiro.
   if (!registro_aberto()) {
-    CAMADA_SE(conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando())));
-    if (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando())) conquistas_desenhar(agora);
+    CAMADA_SE(conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel())));
+    if (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel())) conquistas_desenhar(agora);
     CAMADA_SE(trilhas_aberta());
     trilhas_desenhar(agora);
     conquistas_aviso_desenhar();
@@ -10104,6 +11219,14 @@ void app_desenhar(Uint32 agora) {
   // propria: e conteudo da ilha do relogio (ilha.c, plrilha.c; desempenho.h).
   // Watch Together: rostos e reacoes no player, folha e cartao da sala.
   if (!registro_aberto() && stream_folha_anim() <= .005f) juntosui_desenhar(agora);
+  if (!registro_aberto()) {
+    CAMADA_SE(grupoui_aberta());
+    grupoui_desenhar(agora);
+  }
+  if (!registro_aberto()) {
+    CAMADA_SE(companionui_aberta());
+    companionui_desenhar(agora);
+  }
   CAMADA_SE(registro_aberto());
   registro_desenhar();
   // A ilha do relogio fica acima do painel de registro, no canto de sempre.
@@ -10141,7 +11264,8 @@ int app_central_pode(void) {
          perfilsel_concluido() && !registro_aberto() && !spot_aberto() &&
          !teclado_aberto() && !diagnostico_intro_aberto() && !novidades20_aberto() &&
          !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() &&
-         !resolver_aberto() && !comecar_aberto() && !conquistas_aberto() && !trilhas_aberta() && !dicascontrole_ocupado();
+         !resolver_aberto() && !comecar_aberto() && !conquistas_aberto() && !trilhas_aberta() &&
+         !dicascontrole_ocupado() && !companionui_aberta() && !grupoui_aberta();
 }
 
 void app_encerrar(void) {
@@ -10178,6 +11302,8 @@ void app_encerrar(void) {
   perdifio_encerrar();   // "O que eu perdi?": cancela o POST ao Gemini e junta o fio
   simkl_scrobble_drenar(3000);   // stop sem resposta fica em disco para retry
   legsync_destruir();   // F05: join dos fios do AutoSync, depois do player
+  grupo_encerrar();
+  companion_encerrar();
   discord_encerrar();   // a atividade some na hora, sem esperar o Discord notar a queda
   video_encerrar();    // solta o nome LS2 antes do processo sumir (deploy mata sem aviso)
   ajustes_encerrar();
@@ -10186,6 +11312,7 @@ void app_encerrar(void) {
   biblioteca_encerrar();
   explorar_encerrar();
   perfil_encerrar();
+  diarioui_fechar();
   busca_encerrar();
   home_encerrar();
 }

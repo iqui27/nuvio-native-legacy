@@ -1,4 +1,4 @@
-// Real rendering and key-handler regression coverage, with isolated app data.
+// Real rendering and key-handler regression coverage for Perfil 2.1, with isolated app data.
 #ifdef PF_BASELINE_FILE
 #include PF_BASELINE_FILE
 #else
@@ -12,51 +12,102 @@ static void key(SDL_Keycode k) {
   SDL_Event e = {0}; e.type=SDL_KEYDOWN; e.key.keysym.sym=k; perfil_evento(&e);
 }
 #ifndef PF_BASELINE_FILE
-static int focusId(void) {
-  return secao*100 + (secao==0?dia:secao==1?item:secao==2?amigo:0);
-}
 static void navigation(PerfilDados *d) {
-  const SDL_Keycode keys[4]={SDLK_LEFT,SDLK_RIGHT,SDLK_UP,SDLK_DOWN};
-  PfAlvo targets[48];
+  PerfilDestaque sel;
+  char amigoId[96];
+
+  // 1. Default opening focus is Month selector (Z1_MES); Down goes to single-stop Ritmo do mes.
   perfil_abrir(); perfil_definir_dados(d);
-  dia=6-d->primeiroDiaSemana; int saturday=dia; key(SDLK_RIGHT);
-  if(!pfRetrato()) assert(secao==1 && "Right from Saturday must reach Most watched, not wrap to Sunday");
-  else assert(dia==saturday && "Portrait calendar must not wrap across rows");
-  int n=alvos(targets), seen[48]={0}, paths[48][100], lengths[48]={0};
-  seen[2]=1; // Opening focus is first day.
-  for(int pass=0;pass<n;pass++) for(int from=0;from<n;from++) if(seen[from]==1) {
-    seen[from]=2;
-    for(int k=0;k<4;k++) {
-      perfil_abrir(); perfil_definir_dados(d);
-      for(int j=0;j<lengths[from];j++) key(keys[paths[from][j]]);
-      assert(focusId()==targets[from].sec*100+targets[from].index);
-      GfxRect r=targets[from].r;
-      key(keys[k]); int id=focusId(), to=-1;
-      for(int j=0;j<n;j++) if(id==targets[j].sec*100+targets[j].index) to=j;
-      assert(to>=0);
-      if(to==from) continue;
-      GfxRect t=targets[to].r;
-      float dx=t.x+t.w*.5f-r.x-r.w*.5f, dy=t.y+t.h*.5f-r.y-r.h*.5f;
-      assert(k==0?dx<0:k==1?dx>0:k==2?dy<0:dy>0);
-      if(!seen[to]) {
-        assert(lengths[from]<99);
-        memcpy(paths[to],paths[from],sizeof paths[to]);
-        lengths[to]=lengths[from]+1; paths[to][lengths[from]]=k; seen[to]=1;
-      }
-    }
-  }
-  for(int i=0;i<n;i++) assert(seen[i] && "Every drawn target must be reachable through real key events");
-  for(int i=0;i<n;i++) if(targets[i].sec>=PF_SEC_CONQ || targets[i].sec==1) {
-    perfil_abrir(); perfil_definir_dados(d);
-    for(int j=0;j<lengths[i];j++) key(keys[paths[i][j]]);
-    key(SDLK_RETURN);
-    if(secao==1) { PerfilDestaque selected; assert(perfil_item_selecionado(&selected)); assert(!strcmp(selected.id,d->destaques[targets[i].index].id)); }
-    else if(secao==PF_SEC_CACA) assert(perfil_pediu_caca());
-    else if(secao==PF_SEC_CONQ) assert(perfil_pediu_conquistas());
-    else if(secao==PF_SEC_TRAVAS) { assert(pagina2); key(SDLK_ESCAPE); assert(!pagina2 && secao==PF_SEC_TRAVAS); }
-    else if(targets[i].sec==PF_SEC_COMPARAR) { assert(modo==PF_DUELO); key(SDLK_ESCAPE); assert(modo==PF_RESUMO && secao==PF_SEC_COMPARAR); }
-  }
-  printf("PASS: %d targets reachable; every arrow follows visual direction; actions and Back retrace\n",n);
+  assert(pagAtual == 0 && !emTravas && !maisAberto && !diasFolhaAberta);
+  assert(focoZ1 == Z1_MES);
+  key(SDLK_DOWN);
+  assert(focoZ1 == Z1_RITMO && "Down from month selector must land on Ritmo do mes single stop");
+
+  // 2. OK on Ritmo do mes opens Dias ativos sheet; Escape closes it cleanly.
+  key(SDLK_RETURN);
+  assert(diasFolhaAberta && focoZ1 == Z1_RITMO);
+  key(SDLK_ESCAPE);
+  assert(!diasFolhaAberta && focoZ1 == Z1_RITMO);
+
+  // 3. Right on Ritmo do mes jumps straight to Destaques (never trapped in 31 cells).
+  key(SDLK_RIGHT);
+  assert(focoZ1 == Z1_DEST && item == 0);
+  key(SDLK_DOWN);
+  assert(focoZ1 == Z1_DEST && item == 1);
+  key(SDLK_RETURN);
+  assert(perfil_item_selecionado(&sel));
+  assert(!strcmp(sel.id, d->destaques[1].id));
+
+  // 4. Right on Destaques goes to Amigos 1-click rows; Return asks for friend without Duel.
+  key(SDLK_RIGHT);
+  assert(focoZ1 == Z1_AMIGO && amigo == 1);
+  key(SDLK_RETURN);
+  assert(perfil_pediu_amigo(amigoId, sizeof amigoId));
+  perfil_voltar_ao_duelo();
+  assert(modo == PF_RESUMO);
+
+  // 5. Down from last friend reaches Comparar com %s CTA; Return asks for friend profile,
+  //    and perfil_voltar_ao_duelo() restores focus to Z1_COMP.
+  while (focoZ1 == Z1_AMIGO) key(SDLK_DOWN);
+  assert(focoZ1 == Z1_COMP);
+  key(SDLK_RETURN);
+  assert(modo == PF_RESUMO && perfil_pediu_amigo(amigoId, sizeof amigoId));
+  focoZ1 = Z1_MES;
+  perfil_voltar_ao_duelo();
+  assert(modo == PF_RESUMO && focoZ1 == Z1_COMP);
+
+  // 6. Mais do perfil sheet: 4 unified rows (Diario, Jornadas & Conquistas, Travas, Celulares)!
+  while (focoZ1 != Z1_MAIS) key(SDLK_UP);
+  assert(focoZ1 == Z1_MAIS);
+  key(SDLK_RETURN);
+  assert(maisAberto && maisSel == 0);
+  key(SDLK_RETURN);
+  assert(!maisAberto && perfil_pediu_diario());
+
+  key(SDLK_RETURN);
+  assert(maisAberto);
+  key(SDLK_DOWN);
+  assert(maisSel == 1 && perfil_foco_conquistas());
+  key(SDLK_RETURN);
+  assert(!maisAberto && perfil_pediu_conquistas());
+
+  key(SDLK_RETURN);
+  key(SDLK_DOWN); key(SDLK_DOWN);
+  assert(maisSel == 2);
+  key(SDLK_RETURN);
+  assert(!maisAberto && emTravas && pagAtual == 0);
+  key(SDLK_ESCAPE);
+  assert(!emTravas && pagAtual == 0);
+
+  key(SDLK_RETURN);
+  key(SDLK_DOWN); key(SDLK_DOWN); key(SDLK_DOWN);
+  assert(maisSel == 3);
+  key(SDLK_DOWN);
+  assert(maisSel == 0);
+  key(SDLK_ESCAPE);
+  assert(!maisAberto && pagAtual == 0);
+
+  // 7. Page 2 (Sobre voce): segmented switch -> 2x2 grid navigation & back to Visao geral.
+  key(SDLK_LEFT); // Z1_MES
+  key(SDLK_UP);   // Z1_SEG (segIdx == 0)
+  key(SDLK_RIGHT);
+  assert(focoZ1 == Z1_SEG && segIdx == 1);
+  key(SDLK_RETURN);
+  assert(pagAtual == 1 && focoZ2 == Z2_SEG && !emTravas);
+  key(SDLK_DOWN);
+  assert(focoZ2 == Z2_HORA && horaModo == 0);
+  key(SDLK_RETURN);
+  assert(horaModo == 1);
+  key(SDLK_RIGHT);
+  assert(horaModo == 2);
+  key(SDLK_RIGHT);
+  assert(focoZ2 == Z2_CORES);
+  key(SDLK_DOWN);
+  assert(focoZ2 == Z2_SONO);
+  key(SDLK_LEFT);
+  assert(focoZ2 == Z2_PARC);
+
+  printf("PASS: Perfil 2.1 navigation, sheets, travas separation and Sobre voce verified\n");
 }
 #endif
 static void shot(const char *path,int w,int h) {
@@ -109,15 +160,15 @@ int main(int argc,char **argv) {
   snprintf(path,sizeof path,"%s-phone.png",argv[1]);shot(path,540,960);
 #ifndef PF_BASELINE_FILE
   navigation(&d);
-  secao=PF_SEC_COMPARAR;pfScroll=0;
+  focoZ1=Z1_COMP;pfScroll=0;
   snprintf(path,sizeof path,"%s-phone-friends.png",argv[1]);shot(path,540,960);
   layout_modo_definir(0);layout_tela_definir(1920,1080);
   ajustes_definir_vidro(1);perfil_abrir();perfil_definir_dados(&d);
   snprintf(path,sizeof path,"%s-tv-glass.png",argv[1]);shot(path,1920,1080);
-  secao=PF_SEC_CONQ;
+  maisAberto=1;maisSel=1;
   snprintf(path,sizeof path,"%s-tv-actions.png",argv[1]);shot(path,1920,1080);
-  secao=2;amigo=1;
-  snprintf(path,sizeof path,"%s-tv-friends.png",argv[1]);shot(path,1920,1080);
+  maisAberto=0;pagAtual=1;focoZ2=Z2_HORA;
+  snprintf(path,sizeof path,"%s-tv-sobre.png",argv[1]);shot(path,1920,1080);
 #endif
   tex_encerrar();txt_encerrar();gfx_encerrar();SDL_GL_DeleteContext(gl);SDL_DestroyWindow(win);SDL_Quit();
   return 0;

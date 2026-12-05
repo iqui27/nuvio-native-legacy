@@ -4528,26 +4528,48 @@ int rede_medir_vazao(const char *url, const char *const *cab, int segundos,
 #define OPT_CONNECT_ONLY      141
 #define OPT_HTTP_VERSION       84
 #define CURLE_AGAIN_ 81
+#define INFO_ACTIVESOCKET 5242924
 
-#include <sys/select.h>
+#ifdef _WIN32
+#include <winsock2.h>
 
-struct RedeTls { void *c; int fd; };
+struct RedeTls { void *c; SOCKET fd; };
 
-static int tlsEsperar(int fd, int escrever, int ms) {
+static int tlsEsperar(SOCKET fd, int escrever, int ms) {
   fd_set f;
   struct timeval tv;
-  if (fd < 0 || fd >= FD_SETSIZE) return -1;
+  if (fd == INVALID_SOCKET) return -1;
+  if (ms < 0) ms = 0;
   FD_ZERO(&f);
   FD_SET(fd, &f);
   tv.tv_sec = ms / 1000;
   tv.tv_usec = (ms % 1000) * 1000;
-  return select(fd + 1, escrever ? NULL : &f, escrever ? &f : NULL, NULL, &tv);
+  return select(0, escrever ? NULL : &f, escrever ? &f : NULL, NULL, &tv);
 }
+#else
+#include <poll.h>
+
+struct RedeTls { void *c; int fd; };
+
+static int tlsEsperar(int fd, int escrever, int ms) {
+  struct pollfd p;
+  if (fd < 0) return -1;
+  p.fd = fd;
+  p.events = escrever ? POLLOUT : POLLIN;
+  p.revents = 0;
+  return poll(&p, 1, ms < 0 ? 0 : ms);
+}
+#endif
 
 RedeTls *rede_tls_abrir(const char *url, int segundos) {
   RedeTls *t;
   void *c;
+#ifdef _WIN32
+  SOCKET sock = INVALID_SOCKET;
+#else
   long fd = -1;
+  int sock = -1;
+#endif
   int r;
   if (!url || !*url || !abrir() || !curl_send || !curl_recv) return NULL;
   c = curl_init();
@@ -4573,8 +4595,23 @@ RedeTls *rede_tls_abrir(const char *url, int segundos) {
      antes do CURLINFO_LASTSOCKET, e o curl_easy_send/recv do websocket
      precisam dela associada a conexao que o CONNECT_ONLY abriu. */
   r = tmdbFallback(c, curl_perform(c), url, NULL);
-  if (r == 0 && curl_getinfo) curl_getinfo(c, INFO_LASTSOCKET, &fd);
-  if (r != 0 || fd < 0) {
+#ifdef _WIN32
+  if (r == 0 && curl_getinfo) {
+    if (curl_getinfo(c, INFO_ACTIVESOCKET, &sock) != 0) sock = INVALID_SOCKET;
+    if (sock == INVALID_SOCKET) {
+      long lfd = -1;
+      curl_getinfo(c, INFO_LASTSOCKET, &lfd);
+      if (lfd >= 0) sock = (SOCKET)(uintptr_t)lfd;
+    }
+  }
+  if (r != 0 || sock == INVALID_SOCKET) {
+#else
+  if (r == 0 && curl_getinfo) {
+    curl_getinfo(c, INFO_LASTSOCKET, &fd);
+    if (fd >= 0 && fd <= INT_MAX) sock = (int)fd;
+  }
+  if (r != 0 || sock < 0) {
+#endif
     printf("[rede] tls: falhou (curl %d)\n", r);
     curl_cleanup(c);
     return NULL;
@@ -4582,7 +4619,7 @@ RedeTls *rede_tls_abrir(const char *url, int segundos) {
   t = (RedeTls *)calloc(1, sizeof *t);
   if (!t) { curl_cleanup(c); return NULL; }
   t->c = c;
-  t->fd = (int)fd;
+  t->fd = sock;
   return t;
 }
 

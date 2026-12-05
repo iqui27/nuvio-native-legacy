@@ -1,6 +1,7 @@
 // Desktop release backend. All mpv and GL calls stay on the SDL render thread.
 #ifdef NV_DESKTOP_MPV
 #include "video.h"
+#include "juntos.h"
 #include "mediaurl.h"
 #include "layout.h"
 #include "nv_ticks.h"
@@ -12,6 +13,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+
+// Weak fallback so isolated mpv smoke tests link without juntos.c.
+__attribute__((weak)) int juntos_precarregando(void) { return 0; }
 
 static mpv_handle *player;
 static mpv_render_context *renderer;
@@ -238,7 +242,7 @@ int video_tocar(const char *url) {
   }
   mpv_node node = {.u.list = &list, .format = MPV_FORMAT_NODE_ARRAY};
   if (!check(mpv_set_property_async(player, 0, "http-header-fields", MPV_FORMAT_NODE, &node))) return 0;
-  set("pause", "no"); setNumber("volume", volume); setNumber("speed", video_taxa_efetiva() / 100.0);
+  set("pause", juntos_precarregando() ? "yes" : "no"); setNumber("volume", volume); setNumber("speed", video_taxa_efetiva() / 100.0);
   const char *cmd[] = {"loadfile", url, "replace", NULL};
   awaitingStart = 1;
   active = check(mpv_command_async(player, 0, cmd));

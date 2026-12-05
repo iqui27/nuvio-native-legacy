@@ -3,6 +3,8 @@
 #include "central.h"
 #include "centrallista.h"
 #include "chsegura.h"
+#include "companion.h"
+#include "companionui.h"
 #include "ajustes.h"
 #include "anim.h"
 #include "catalogo.h"
@@ -115,6 +117,13 @@ static void gravar(void) {
 // enquanto ha o que medir. op = CC_OP_ESTAT, item = -1.
 #define CC_OP_ESTAT (-2)
 #define CC_OP_PLAYINFO (-3)
+#define CC_OP_CELULAR (-4)
+
+static int opCatalogo(const CentralItem *c) {
+  if (!c) return -1;
+  if (!strcmp(c->chave, "celular")) return CC_OP_CELULAR;
+  return ajustes_rapido_op(c->chave);
+}
 #ifdef CENTRAL_TESTE
 static int testeEstat;
 #endif
@@ -138,8 +147,8 @@ static int botoes(int *op, int *item) {
   }
   for (i = 0; i < lista.n; i++) {
     const CentralItem *c = central_catalogo(lista.item[i]);
-    int o = c ? ajustes_rapido_op(c->chave) : -1;
-    if (o < 0) continue;
+    int o = opCatalogo(c);
+    if (o == -1) continue;
     if (op) op[n] = o;
     if (item) item[n] = lista.item[i];
     n++;
@@ -153,7 +162,7 @@ static void centralPassoFoco(float dt) {
   for (i = 0; i <= n; i++) {
     float aF = i == foco ? 1.0f : 0.0f, aL = 0.0f;
     if (i < n) {
-      int lig = ajustes_rapido_ligado(op[i]);
+      int lig = op[i] == CC_OP_CELULAR ? -1 : ajustes_rapido_ligado(op[i]);
       if (previa && i == previaInverte && lig >= 0) lig = !lig;
       aL = lig == 1 ? 1.0f : 0.0f;
     }
@@ -166,7 +175,7 @@ static void centralPassoFoco(float dt) {
 static int ofertas(int *item) {
   int i, n = 0;
   for (i = 0; i < central_catalogo_n(); i++)
-    if (ajustes_rapido_op(central_catalogo(i)->chave) >= 0) item[n++] = i;
+    if (opCatalogo(central_catalogo(i)) != -1) item[n++] = i;
   return n;
 }
 
@@ -230,6 +239,20 @@ static void ativarBotao(int i) {
   if (op[i] == CC_OP_ESTAT) {
     central_fechar();
     estatvivo_abrir();
+    return;
+  }
+  if (op[i] == CC_OP_CELULAR) {
+    CompDispositivo disps[COMP_MAX_DISPOSITIVOS];
+    int nPar = companion_dispositivos(disps, COMP_MAX_DISPOSITIVOS);
+    if (nPar > 0 || companion_conectado_n() > 0) {
+      if (companion_chamar_celular("", "chamar_central"))
+        avisar(i18n("Chamando celular..."));
+      else
+        avisar(i18n("Não foi possível chamar o celular."));
+    } else {
+      central_fechar();
+      companionui_abrir_parear();
+    }
     return;
   }
   if (ajustes_rapido_passo(op[i], 1))
@@ -650,6 +673,17 @@ static void desenhaBotoes(float x, float y, float w, float h, float a) {
     if (r.y + r.h < y || r.y > y + h) continue;
     if (i < n && op[i] == CC_OP_ESTAT) botao(r, "aj_gauge", "Estatísticas", "", -1, 0.0f, animFoco[i], a);
     else if (i < n && op[i] == CC_OP_PLAYINFO) botao(r, "aj_info", "Informações de reprodução", "", -1, 0.0f, animFoco[i], a);
+    else if (i < n && op[i] == CC_OP_CELULAR) {
+      CompDispositivo disps[COMP_MAX_DISPOSITIVOS];
+      int nPar = companion_dispositivos(disps, COMP_MAX_DISPOSITIVOS);
+      int nOn = companion_conectado_n();
+      const char *sub = nOn > 0 ? "Conectado" : nPar > 0 ? "Chamar" : "Parear";
+      botao(r, "aj_smartphone", "Celular", sub, -1, 0.0f, animFoco[i], a);
+      if (nOn > 0) {
+        gfx_cor((GfxRect){ r.x + r.w - 22.0f, r.y + 14.0f, 8.0f, 8.0f },
+                0.5f, 0.24f, 0.80f, 0.45f, a);
+      }
+    }
     else if (i < n) {
       const CentralItem *c = central_catalogo(item[i]);
       int lig = ajustes_rapido_ligado(op[i]);
@@ -710,14 +744,15 @@ static void desenhaEdicao(float x, float y, float w, float h, float a) {
   GfxRecorteAnt clip = gfx_recorte_dentro(x - 8.0f, y, w + 16.0f, h);
   for (j = 0; j < m; j++) {
     const CentralItem *c = central_catalogo(it[j]);
-    int op = ajustes_rapido_op(c->chave), tem = centrallista_tem(&lista, it[j]);
+    int op = opCatalogo(c), tem = centrallista_tem(&lista, it[j]);
+    const char *rot = (op == CC_OP_CELULAR) ? c->curto : ajustes_rapido_rotulo(op);
     GfxRect r = { x, y + (float)j * passo - rolaEd, w, CC_LINHA_H };
     GfxRect ic = { r.x + r.w - 14.0f - 22.0f, r.y + (r.h - 22.0f) * 0.5f, 22, 22 };
     if (r.y + r.h < y || r.y > y + h) continue;
     if (j == focoEd) superficie(r, r.h * 0.5f, 1.0f, a);
     gfx_icone((GfxRect){ r.x + 14.0f, r.y + (r.h - 22.0f) * 0.5f, 22, 22 }, c->icone,
               0.953f, 0.949f, 0.937f, (j == focoEd ? 1.0f : 0.72f) * a);
-    { TxtLinha t = txt_linha_corta(TXT_ILHA_SUB, ajustes_rapido_rotulo(op), 243, 242, 239, 255,
+    { TxtLinha t = txt_linha_corta(TXT_ILHA_SUB, rot, 243, 242, 239, 255,
                                    r.w - 14.0f - 22.0f - 12.0f - 50.0f);
       txt_desenhar_alpha(t, r.x + 48.0f, r.y + (r.h - (float)t.h) * 0.5f, (j == focoEd ? 1.0f : 0.72f) * a); }
     if (tem) {

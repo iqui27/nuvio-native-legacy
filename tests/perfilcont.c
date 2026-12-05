@@ -32,7 +32,23 @@ int perfis_n(void) { return nLista; }
 const ContaPerfil *perfis_item(int i) { return i >= 0 && i < nLista ? &lista[i] : NULL; }
 int ajustes_cw_concluido(void) { return 90; }
 int   ajustes_cw_minimo(void)             { return 1; }
+const char *i18n(const char *s) { return s; }
 static long long relogio(void) { return agora; }
+
+static int mockEsperaPerfil, mockEsperaT, mockEsperaE;
+static char mockEsperaSerie[64], mockEsperaTitulo[160], mockEsperaQuem[96];
+
+int trava_esperando_perfil(int p, char *serie, size_t ns,
+                           char *titulo, size_t nt, char *quem, size_t nq,
+                           int *t, int *e) {
+  if (p <= 0 || p != mockEsperaPerfil) return 0;
+  if (serie && ns) snprintf(serie, ns, "%s", mockEsperaSerie);
+  if (titulo && nt) snprintf(titulo, nt, "%s", mockEsperaTitulo);
+  if (quem && nq) snprintf(quem, nq, "%s", mockEsperaQuem);
+  if (t) *t = mockEsperaT;
+  if (e) *e = mockEsperaE;
+  return 1;
+}
 
 // O catalogo conhece o que o teste disser.
 static int catConhece;
@@ -58,6 +74,8 @@ static void zerar(void) {
   perfilcont_esquecer();   // memoria e arquivo da copia
   free(arquivo); arquivo = NULL;
   prog_invalidar(); perfil = 1; catConhece = 0;
+  mockEsperaPerfil = 0; mockEsperaT = 0; mockEsperaE = 0;
+  mockEsperaSerie[0] = 0; mockEsperaTitulo[0] = 0; mockEsperaQuem[0] = 0;
   memset(lista, 0, sizeof lista);
   lista[0].indice = 1; snprintf(lista[0].nome, sizeof lista[0].nome, "Henrique");
   lista[1].indice = 2; snprintf(lista[1].nome, sizeof lista[1].nome, "Alvaro");
@@ -160,6 +178,34 @@ int main(void) {
     assert(perfilcont_de(&lista[0], &c) && !strcmp(c.poster, posterLongo));
   }
   puts("ok  continuar por perfil conserva cartaz de 1173/2000 bytes");
+
+  // T4: lembrete discreto de trava esperando o perfil, respeitando temPin.
+  zerar(); catConhece = 1;
+  gravar(1, "tt-b", 2, 4, 1500, 3000, agora + 1);
+  mockEsperaPerfil = 1; mockEsperaT = 2; mockEsperaE = 5;
+  snprintf(mockEsperaSerie, sizeof mockEsperaSerie, "tt-b");
+  snprintf(mockEsperaTitulo, sizeof mockEsperaTitulo, "Os Bichos da Mata");
+  snprintf(mockEsperaQuem, sizeof mockEsperaQuem, "Alvaro");
+  assert(perfilcont_de(&lista[0], &c));
+  assert(!strcmp(c.travaAviso, "Os Bichos da Mata \xc2\xb7 Alvaro esperando no T2E5"));
+
+  // Mesmo sem item de Continuar Assistindo, perfil aberto recebe o aviso.
+  zerar(); catConhece = 1;
+  mockEsperaPerfil = 2; mockEsperaT = 3; mockEsperaE = 1;
+  snprintf(mockEsperaSerie, sizeof mockEsperaSerie, "tt-b");
+  mockEsperaTitulo[0] = 0; // fallback pelo catalogo
+  snprintf(mockEsperaQuem, sizeof mockEsperaQuem, "Henrique");
+  assert(!perfilcont_de(&lista[1], &c));
+  assert(!strcmp(c.travaAviso, "Os Bichos da Mata \xc2\xb7 Henrique esperando no T3E1"));
+
+  // Privacidade: perfil com PIN nunca preenche travaAviso; tirando PIN, mostra.
+  mockEsperaPerfil = 3;
+  assert(!perfilcont_de(&lista[2], &c) && c.travaAviso[0] == 0);
+  lista[2].temPin = 0;
+  assert(!perfilcont_de(&lista[2], &c));
+  assert(!strcmp(c.travaAviso, "Os Bichos da Mata \xc2\xb7 Henrique esperando no T3E1"));
+  puts("ok  aviso de trava por perfil e privacidade com PIN");
+
   puts("perfilcont: tudo ok");
   return 0;
 }

@@ -23,6 +23,13 @@
 #include "ponteiro.h"
 #include "rolagemtoque.h"
 #include "telefoneui.h"
+#include "perfisessao.h"
+
+extern void diariofontes_marcar_manual(const char *id, const char *tipo,
+                                       int temporada, int episodio,
+                                       const char *titulo, int ano,
+                                       const char *poster) NV_PERFIL_OPCIONAL;
+extern int  diariofontes_ano(const char *meta) NV_PERFIL_OPCIONAL;
 #include "plrui.h"
 #include "progresso.h"
 #include "plrilha.h"
@@ -30,6 +37,7 @@
 #include "epcoment.h"
 #include "reacao.h"
 #include "movimento.h"
+#include "travaui.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 
@@ -454,7 +462,18 @@ static int aplicarVisto(int modo, int visto) {
          nomeModo(modo), visto ? "marcar" : "desmarcar", ci->imdb, vmT, vmE, mudou, ja);
   fflush(stdout);
   if (!mudou) return 0;
-  if (visto) { printf("[visto] marcado por episodios-manual pos=0 dur=0 assistido=0s id=%s n=%d\n", ci->imdb, mudou); fflush(stdout); }
+  if (visto) {
+    printf("[visto] marcado por episodios-manual pos=0 dur=0 assistido=0s id=%s n=%d\n", ci->imdb, mudou); fflush(stdout);
+    if (diariofontes_marcar_manual) {
+      int anoEp = diariofontes_ano ? diariofontes_ano(ci->meta) : 0;
+      const char *tipoEp = ci->tipo[0] ? ci->tipo : "series";
+      for (int i = 0; i < mudou; i++) {
+        diariofontes_marcar_manual(ci->imdb, tipoEp,
+                                   envio[i].temporada, envio[i].episodio,
+                                   ci->titulo, anoEp, ci->poster);
+      }
+    }
+  }
   for (int i = 0; i < mudou; i += SMK_LOTE_MAX) {
     int qtd = mudou - i;
     if (qtd > SMK_LOTE_MAX) qtd = SMK_LOTE_MAX;
@@ -1049,15 +1068,23 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
   GfxRect tr = { lx + 12.0f, y + 10.0f, 240.0f, 135.0f };
   int atual = ep->temporada == atualT && ep->episodio == atualE;
   int visto = ci ? vistoep_estado(ci->imdb, ep->temporada, ep->episodio) : -1;
+  int travQuem[8], travN = 0;
+  int travado = ci && ci->imdb[0] &&
+    travaui_segura(ci->imdb, titulo, ep->temporada, ep->episodio, travQuem, &travN);
   if (vid) gfx_cor(tr, 16.0f / 135.0f, 1, 1, 1, 0.06f * ra);
   else gfx_cor(tr, 16.0f / 135.0f, 0.125f, 0.129f, 0.153f, ra);
-  // DESFOCAR NAO ASSISTIDOS (#133): so o que o mapa afirma como visto fica
-  // nitido — e o que esta tocando agora, que a pessoa ja esta vendo.
-  if (tex && ajustes_desfocar_nao_assistidos() && !atual && visto != 1) tex = gfx_desfocado(tex, arte);
+  // TRAVA DE SERIE: nunca mostra still nitida, titulo nem sinopse quando travado.
+  if (tex && travado) {
+    GLuint tb = gfx_desfocado(tex, arte);
+    tex = tb ? tb : 0;
+  } else if (tex && ajustes_desfocar_nao_assistidos() && !atual && visto != 1) {
+    tex = gfx_desfocado(tex, arte);
+  }
   if (tex) { gfx_tex_aspect_atual = tex_aspecto(arte); gfx_rect(tr, tex, GFX_CARD, 0, 0, 0, 16.0f / 135.0f, 0, 0, 0, ra); gfx_tex_aspect_atual = 0; }
   // O PROGRESSO NA STILL: o ponto salvo deste episodio, branco; no que esta
   // tocando, no acento.
-  { char chave[96]; ProgRegistro pr;
+  if (!travado) {
+    char chave[96]; ProgRegistro pr;
     if (ci && visto != 1) {
       prog_chave(chave, sizeof chave, ci->imdb, ep->temporada, ep->episodio);
       if (prog_por_chave(chave, &pr) && pr.durSeg > 1.0 && pr.posSeg > 1.0) {
@@ -1066,8 +1093,15 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
         if (atual) ajustes_acento(&ar, &ag, &ab); else ar = ag = ab = 1.0f;
         plrui_trilho((GfxRect){ tr.x + 10.0f, tr.y + tr.h - 14.0f, tr.w - 20.0f, 4.0f }, f, ar, ag, ab, ra);
       } } }
-  // O ASSISTIDO e um disco com o check sobre a still.
-  if (visto == 1) {
+  if (travado) {
+    gfx_cor(tr, 16.0f / 135.0f, 0.04f, 0.045f, 0.06f, 0.52f * ra);
+    float dc = 44.0f;
+    GfxRect d = { tr.x + (tr.w - dc) * 0.5f, tr.y + (tr.h - dc) * 0.5f, dc, dc };
+    if (vid) gfx_vidro_chip(d, 0.5f, 0.78f, ra);
+    else gfx_cor(d, 0.5f, 0.082f, 0.086f, 0.102f, 0.92f * ra);
+    gfx_icone((GfxRect){ d.x + 12.0f, d.y + 12.0f, 20.0f, 20.0f }, "aj_lock", 1, 1, 1, 0.92f * ra);
+  } else if (visto == 1) {
+    // O ASSISTIDO e um disco com o check sobre a still.
     GfxRect d = { tr.x + tr.w - 44.0f, tr.y + 10.0f, 34.0f, 34.0f };
     if (vid) gfx_vidro_chip(d, 0.5f, 0.78f, ra);
     else gfx_cor(d, 0.5f, 0.082f, 0.086f, 0.102f, ra);
@@ -1078,22 +1112,28 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
     snprintf(num, sizeof num, i18n("Episódio %d"), ep->episodio);
     plrui_kicker(num, tx, ty, 243, 242, 239, ra * 0.42f);
     ty += 22.0f;
-    { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, ep->nome[0] ? ep->nome : num, 243, 242, 239, sel ? 255 : 224, w);
-      txt_desenhar_alpha(l, tx, ty, ra); ty += (float)l.h + 6.0f; }
-    desc_duracao_txt(ep->duracao, dur, sizeof dur);   // "45 min" -> forma do idioma da UI
-    if (atual) {
-      float ar, ag, ab;
-      ajustes_acento(&ar, &ag, &ab);
-      equalizador(tx, ty + 15.0f, ra);
-      plrui_kicker("Reproduzindo agora", tx + 22.0f, ty + 1.0f, (int)(ar * 255), (int)(ag * 255), (int)(ab * 255), ra);
+    if (travado) {
+      travaui_esperando(travQuem, travN, estado, sizeof estado);
+      { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, estado[0] ? estado : num, 243, 242, 239, sel ? 255 : 224, w);
+        txt_desenhar_alpha(l, tx, ty, ra); }
     } else {
-      if (visto == 1) snprintf(estado, sizeof estado, "%s%s%s", i18n("Assistido"), dur[0] ? " \xc2\xb7 " : "", dur);
-      else snprintf(estado, sizeof estado, "%s%s%s", ep->data, ep->data[0] && dur[0] ? " \xc2\xb7 " : "", dur);
-      txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_APOIO, estado, 243, 242, 239, 128, w), tx, ty, ra);
+      { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, ep->nome[0] ? ep->nome : num, 243, 242, 239, sel ? 255 : 224, w);
+        txt_desenhar_alpha(l, tx, ty, ra); ty += (float)l.h + 6.0f; }
+      desc_duracao_txt(ep->duracao, dur, sizeof dur);   // "45 min" -> forma do idioma da UI
+      if (atual) {
+        float ar, ag, ab;
+        ajustes_acento(&ar, &ag, &ab);
+        equalizador(tx, ty + 15.0f, ra);
+        plrui_kicker("Reproduzindo agora", tx + 22.0f, ty + 1.0f, (int)(ar * 255), (int)(ag * 255), (int)(ab * 255), ra);
+      } else {
+        if (visto == 1) snprintf(estado, sizeof estado, "%s%s%s", i18n("Assistido"), dur[0] ? " \xc2\xb7 " : "", dur);
+        else snprintf(estado, sizeof estado, "%s%s%s", ep->data, ep->data[0] && dur[0] ? " \xc2\xb7 " : "", dur);
+        txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_APOIO, estado, 243, 242, 239, 128, w), tx, ty, ra);
+      }
+      ty += 20.0f + 8.0f;
+      if (selF > 0.02f && ep->sinopse[0])
+        sinopse_bloco_corta(TXT_ILHA_APOIO, ep->sinopse, 243, 242, 239, tx, ty, w, 23.0f, ra * 0.5f * selF, 2);
     }
-    ty += 20.0f + 8.0f;
-    if (selF > 0.02f && ep->sinopse[0])
-      sinopse_bloco_corta(TXT_ILHA_APOIO, ep->sinopse, 243, 242, 239, tx, ty, w, 23.0f, ra * 0.5f * selF, 2);
   }
 }
 

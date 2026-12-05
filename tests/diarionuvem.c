@@ -13,18 +13,55 @@
 
 static int active = 1, logged;
 static ContaPerfil profiles[2] = {{.indice = 1, .primario = 1}, {.indice = 2}};
+static struct { char nome[96]; char *txt; } memArqs[256];
+static int nMemArqs;
+static IlhaModal ultModal;
+static char ultChave[64];
+static int nAvisosEx;
+
+static void memArqsZerar(void) {
+  for (int i = 0; i < nMemArqs; i++) { free(memArqs[i].txt); memArqs[i].txt = NULL; memArqs[i].nome[0] = 0; }
+  nMemArqs = 0;
+}
+
+static const char *memArqVer(const char *n) {
+  for (int i = 0; i < nMemArqs; i++) if (!strcmp(memArqs[i].nome, n)) return memArqs[i].txt;
+  return NULL;
+}
+
 int perfis_ativo(void) { return active; }
 int perfis_n(void) { return 2; }
 const ContaPerfil *perfis_item(int i) { return i >= 0 && i < 2 ? &profiles[i] : NULL; }
 const ContaPerfil *perfis_item_ativo(void) { return &profiles[active - 1]; }
-char *dados_ler(const char *n) { (void)n; return NULL; }
-int dados_gravar(const char *n, const char *c) { (void)n; (void)c; return 1; }
+char *dados_ler(const char *n) {
+  const char *s = memArqVer(n);
+  return s ? strdup(s) : NULL;
+}
+int dados_gravar(const char *n, const char *c) {
+  for (int i = 0; i < nMemArqs; i++) {
+    if (!strcmp(memArqs[i].nome, n)) {
+      free(memArqs[i].txt);
+      memArqs[i].txt = strdup(c ? c : "");
+      return 1;
+    }
+  }
+  if (nMemArqs < (int)(sizeof memArqs / sizeof memArqs[0])) {
+    snprintf(memArqs[nMemArqs].nome, sizeof memArqs[nMemArqs].nome, "%s", n);
+    memArqs[nMemArqs].txt = strdup(c ? c : "");
+    nMemArqs++;
+  }
+  return 1;
+}
 const char *i18n(const char *s) { return s; }
 int sessao_logada(void) { return logged; }
 int sessao_token_copiar(char *dst, size_t n) { snprintf(dst, n, "%s", logged ? "test" : ""); return logged; }
 char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) { (void)u; (void)s; (void)c; *st = 0; return NULL; }
 char *rede_postar_st(const char *u, int s, const char *const *c, const char *b, int *st) { (void)u; (void)s; (void)c; (void)b; *st = 0; return NULL; }
-void ilha_avisar_ex(const IlhaAvisoEx *a) { (void)a; }
+void ilha_avisar_ex(const IlhaAvisoEx *a) {
+  nAvisosEx++;
+  snprintf(ultChave, sizeof ultChave, "%s", a && a->chave ? a->chave : "");
+  if (a && a->modal) ultModal = *a->modal;
+}
 void ilha_avisar(const char *c, int t, const char *i, const char *x, unsigned ms, int k) { (void)c; (void)t; (void)i; (void)x; (void)ms; (void)k; }
 int ilha_tem(const char *c) { (void)c; return 0; }
 
@@ -62,7 +99,38 @@ int main(void) {
     assert(!strcmp(w[2].id, "kitsu:1_sX") && w[2].temporada == 0 && w[2].nota10 == 0);   // nota invalida zera
     assert(diario_nome("tt0900", t, sizeof t, &ano, NULL, 0) && !strcmp(t, "Ruptura") && ano == 2022); }
   assert(diarionuvem_ler_itens("{\"erro\":\"cofre\"}", w, 4, &mais, &ate) == -1);
+  { const char *vazio = "{\"itens\":[],\"apagados\":[],\"mais\":0,\"ate\":0,\"rev\":0}";
+    assert(diarionuvem_ler_itens(vazio, w, 4, &mais, &ate) == 0 && mais == 0 && ate == 0);
+    assert(diarionuvem_ler_itens("{\"itens\":[1]}", w, 4, &mais, &ate) == -1);
+    assert(diarionuvem_ler_itens("{\"itens\":[", w, 4, &mais, &ate) == -1);
+    assert(diarionuvem_ler_itens("{\"itens\":null}", w, 4, &mais, &ate) == -1);
+    assert(diarionuvem_ler_itens("{\"apagados\":[]}", w, 4, &mais, &ate) == -1); }
   assert(!diarionuvem_disponivel());     // sem sessao: nada sai
+  // An empty valid pull must not clear a pending local upload; malformed data stays an error.
+  {
+    Job j = {0};
+    DiarioEntrada local = {0};
+    DiarioNuvemStatus st;
+    diario_dono("empty-pull-pending");
+    active = 1; logged = 1;
+    snprintf(local.id, sizeof local.id, "tt8000");
+    local.origem = 'p'; local.quando = 1790003000; local.nota10 = 8;
+    assert(diario_adicionar(1, &local) == 1);
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
+    assert(diario_nuvem_pendentes(1) == 1);
+    j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_RESTAURAR; j.status = 200;
+    j.resp = strdup("{\"itens\":[],\"apagados\":[],\"mais\":0,\"ate\":0,\"rev\":0}");
+    tratar(&j);
+    assert(diario_n(1) == 1 && diario_nuvem_pendentes(1) == 1);
+    free(j.resp);
+    j.resp = strdup("{\"erro\":\"missing itens\"}");
+    tratar(&j);
+    diarionuvem_status(&st);
+    assert(st.erro == 1 && diario_n(1) == 1 && diario_nuvem_pendentes(1) == 1);
+    free(j.resp);
+    logged = 0;
+  }
   // Stale restore must never enter the new account's store or names cache.
   {
     Job j = {0};
@@ -106,6 +174,202 @@ int main(void) {
     assert(target == 1 ? !pending->pf[0] : !strcmp(pending->pf, "X-Nuvio-Perfil: 2"));
     jobLivre(pending); atomic_store(&ocupado, 0);
   }
+  // "Agora nao" (botao 2) persiste NAO localmente sem armar consentPendente nem apagar servidor.
+  {
+    diario_dono("agora-nao");
+    active = 1; logged = 1;
+    atomic_store(&ocupado, 0); esperarAte = 0;
+    { DiarioEntrada e = {0}; snprintf(e.id, sizeof e.id, "tt5001"); e.origem = 'p'; e.quando = 1790000000;
+      assert(diario_adicionar(1, &e) == 1); }
+    assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO_PERGUNTADO);
+    diarionuvem_acao(2);
+    assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO);
+    assert(!diario_nuvem_consent_pendente(1));
+    diarionuvem_passo();
+    usleep(10000);
+    assert(!atomic_load(&pronto) && !atomic_load(&ocupado));
+  }
+  // 409 "cofre" atualiza para NAO localmente sem rearmar consentPendente.
+  {
+    Job j = {0};
+    diario_dono("cofre-409");
+    active = 1; logged = 1;
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
+    j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_LOTE;
+    j.status = 409; j.resp = "{\"erro\":\"cofre\"}";
+    tratar(&j);
+    assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO);
+    assert(!diario_nuvem_consent_pendente(1));
+    esperarAte = 0;
+    diarionuvem_passo();
+    usleep(10000);
+    assert(!atomic_load(&pronto) && !atomic_load(&ocupado));
+  }
+  // Restore da nuvem nao marca F_NUVEM (zero re-upload) e pedirLote reduz j->n ao estourar cap.
+  {
+    Job j = {0};
+    diario_dono("restore-e-lote");
+    active = 1; logged = 1;
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
+    j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_RESTAURAR;
+    j.status = 200;
+    j.resp = "{\"itens\":[{\"chave\":\"tt6001\",\"quando\":1790000000,\"titulo\":\"Filme A\"},"
+             "{\"chave\":\"tt6001\",\"quando\":1790090000,\"flags\":1,\"titulo\":\"Filme A\"}],\"mais\":0,\"ate\":10}";
+    tratar(&j);
+    assert(diario_n(1) == 2);
+    assert(diario_nuvem_pendentes(1) == 0);
+    // Agora adiciona 100 entradas com titulos longos para estourar cap (52 KB) em pedirLote().
+    char longTitle[160];
+    memset(longTitle, '"', 159);
+    longTitle[159] = 0;
+    for (int i = 0; i < LOTE_MAX; i++) {
+      DiarioEntrada e = {0};
+      snprintf(e.id, sizeof e.id, "kitsu:12345678901234_%03u", (unsigned)i & 0xffu);
+      e.tipo = DIARIO_SERIE; e.temporada = 12; e.episodio = 345;
+      e.origem = 'p';
+      e.quando = 1790100000LL + i * 100;
+      e.tmdb = 123456789; e.cor = 0xffffff; e.seg = 12345; e.durSeg = 12345; e.dormiuSeg = 1234;
+      e.flags = 0x1ff; e.tags = 0xfff; e.nota10 = 10; e.comPerfis = 255;
+      diario_nome_definir(e.id, longTitle, 2020, "");
+      assert(diario_adicionar(1, &e) == 1);
+    }
+    assert(diario_nuvem_pendentes(1) == LOTE_MAX);
+    esperarAte = 0;
+    atomic_store(&ocupado, 0);
+    // Forca passo (esperando != ultimo ou chamando pedirLote direto).
+    pedirLote();
+    for (int i = 0; i < 1000 && !atomic_load(&pronto); i++) usleep(1000);
+    Job *pending = atomic_exchange(&pronto, NULL);
+    assert(pending && pending->tipo == J_LOTE && pending->n > 0 && pending->n < LOTE_MAX);
+    int sent = pending->n;
+    pending->status = 200; pending->resp = strdup("{\"ok\":1}");
+    tratar(pending);
+    jobLivre(pending);
+    atomic_store(&ocupado, 0);
+    assert(diario_nuvem_pendentes(1) == LOTE_MAX - sent);
+  }
+  // apagar JSON, enviar e confirmar tombstones, pull bidirecional, cursor persistido, status, sync agora e modal desligar.
+  {
+    DiarioEntrada del[2], itens[1], outDel[4];
+    char body[4096], nomeCur[96];
+    memset(del, 0, sizeof del);
+    memset(itens, 0, sizeof itens);
+    snprintf(del[0].id, sizeof del[0].id, "tt0111161"); del[0].quando = 1790000000;
+    snprintf(del[1].id, sizeof del[1].id, "tt0900"); del[1].temporada = 2; del[1].episodio = 5; del[1].quando = 1790001000;
+    snprintf(itens[0].id, sizeof itens[0].id, "tt0816692"); itens[0].origem = 's'; itens[0].quando = 1790003000;
+    assert(diarionuvem_json_lote_ex(itens, 1, del, 2, body, sizeof body) > 0);
+    assert(strstr(body, "\"origem\":\"s\"") && strstr(body, "\"apagar\":[") && strstr(body, "\"chave\":\"tt0900_s2e5\""));
+    assert(diarionuvem_json_lote_ex(NULL, 0, del, 1, body, sizeof body) > 0);
+    assert(strstr(body, "\"itens\":[]") && strstr(body, "\"apagar\":[{\"chave\":\"tt0111161\""));
+
+    const char *pullJson = "{\"itens\":[{\"chave\":\"tt7001\",\"quando\":1790000000,\"origem\":\"s\",\"titulo\":\"Novo Remoto\"}],"
+      "\"apagados\":[{\"chave\":\"tt7002\",\"quando\":1790000500},{\"chave\":\"tt0900_s1e3\",\"quando\":1790000600}],\"mais\":0,\"ate\":4200,\"rev\":9}";
+    assert(diarionuvem_ler_apagados(pullJson, outDel, 4) == 2);
+    assert(!strcmp(outDel[0].id, "tt7002") && outDel[0].quando == 1790000500 && outDel[0].temporada == 0);
+    assert(!strcmp(outDel[1].id, "tt0900") && outDel[1].temporada == 1 && outDel[1].episodio == 3);
+    assert(diarionuvem_ler_rev(pullJson) == 9);
+
+    memArqsZerar();
+    diario_dono("bidir-owner");
+    active = 1; logged = 1;
+    atomic_store(&ocupado, 0);
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
+
+    // Entradas locais: uma fica, outra sera apagada pelo pull, outra sera apagada localmente (tombstone -> push).
+    DiarioEntrada a = {0}, b = {0}, c = {0};
+    snprintf(a.id, sizeof a.id, "tt7002"); a.origem = 'p'; a.quando = 1790000500;
+    snprintf(b.id, sizeof b.id, "tt7003"); b.origem = 'p'; b.quando = 1790000700;
+    snprintf(c.id, sizeof c.id, "tt0900"); c.tipo = DIARIO_SERIE; c.temporada = 1; c.episodio = 3; c.origem = 'p'; c.quando = 1790000600;
+    assert(diario_adicionar(1, &a) == 1);
+    assert(diario_adicionar(1, &b) == 1);
+    assert(diario_adicionar(1, &c) == 1);
+    // Confirma upload inicial das 3 entradas, depois apaga tt7003 para gerar tombstone pendente.
+    { DiarioEntrada loteInit[4]; int nl = diario_nuvem_lote(1, loteInit, 4);
+      assert(nl == 3);
+      diario_nuvem_confirmar(1, loteInit, nl); }
+    assert(diario_nuvem_pendentes(1) == 0);
+    assert(diario_apagar(1, "tt7003", 0, 0, 1790000700) == 1);
+    assert(diario_nuvem_pendentes(1) == 1);
+
+    // Falha no lote marca erro e preserva tombstone.
+    pedirLote();
+    for (int i = 0; i < 1000 && !atomic_load(&pronto); i++) usleep(1000);
+    Job *pLote = atomic_exchange(&pronto, NULL);
+    assert(pLote && pLote->tipo == J_LOTE && pLote->n == 0 && pLote->nDel == 1 && strstr(pLote->corpo, "tt7003"));
+    pLote->status = 500;
+    tratar(pLote);
+    jobLivre(pLote);
+    atomic_store(&ocupado, 0);
+    DiarioNuvemStatus st;
+    diarionuvem_status(&st);
+    assert(st.disponivel == 1 && st.ligado == 1 && st.erro == 1 && st.pendentes == 1);
+
+    // Retry via sincronizar_agora envia tombstone, confirma e em seguida puxa itens + apagados.
+    diarionuvem_sincronizar_agora();
+    for (int i = 0; i < 1000 && !atomic_load(&pronto); i++) usleep(1000);
+    pLote = atomic_exchange(&pronto, NULL);
+    assert(pLote && pLote->tipo == J_LOTE && pLote->nDel == 1);
+    pLote->status = 200; pLote->resp = strdup("{\"ok\":1,\"gravadas\":0,\"apagadas\":1,\"rev\":8}");
+    tratar(pLote);
+    jobLivre(pLote);
+    atomic_store(&ocupado, 0);
+    assert(diario_nuvem_pendentes(1) == 0);
+
+    // Agora passo dispara pull imediato armado por sincronizar_agora.
+    diarionuvem_passo();
+    for (int i = 0; i < 1000 && !atomic_load(&pronto); i++) usleep(1000);
+    Job *pPull = atomic_exchange(&pronto, NULL);
+    assert(pPull && pPull->tipo == J_RESTAURAR && strstr(pPull->url, "desde=0"));
+    pPull->status = 200; pPull->resp = strdup(pullJson);
+    tratar(pPull);
+    jobLivre(pPull);
+    atomic_store(&ocupado, 0);
+    // tt7002 e tt0900:1:3 foram removidos por tombstone remoto sem criar novo tombstone pendente; tt7001 entrou.
+    assert(diario_n(1) == 1 && diario_nuvem_pendentes(1) == 0);
+    diarionuvem_status(&st);
+    assert(!st.erro && !st.sincronizando && st.revisao == 9 && st.ultimaSync > 0);
+    snprintf(nomeCur, sizeof nomeCur, "diario-sync-desde-%08x-p1.txt", diario_dono_hash());
+    assert(memArqVer(nomeCur) && strncmp(memArqVer(nomeCur), "4200 9 ", 7) == 0);
+
+    // Recarregar o mesmo dono preserva cursor e revisao em disco; pull periodico espera 15 min.
+    diario_dono("outro");
+    diario_dono("bidir-owner");
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
+    diarionuvem_status(&st);
+    assert(st.revisao == 9 && st.ultimaSync > 0);
+    ultimoPull[1] = (long long)time(NULL) - 100;
+    esperarAte = 0;
+    diarionuvem_passo();
+    usleep(10000);
+    assert(!atomic_load(&pronto) && !atomic_load(&ocupado));
+    ultimoPull[1] = (long long)time(NULL) - 901;
+    ultimoPasso = 0;
+    diarionuvem_passo();
+    for (int i = 0; i < 1000 && !atomic_load(&pronto); i++) usleep(1000);
+    pPull = atomic_exchange(&pronto, NULL);
+    assert(pPull && pPull->tipo == J_RESTAURAR && strstr(pPull->url, "desde=4200"));
+    jobLivre(pPull);
+    atomic_store(&ocupado, 0);
+
+    // Modal de desligar: apenas botao 1 desliga o cofre.
+    nAvisosEx = 0;
+    diarionuvem_pedir_desligar();
+    assert(nAvisosEx == 1 && !strcmp(ultChave, "diario-cofre-desligar"));
+    assert(ultModal.nBotoes == 2 && !strcmp(ultModal.botao[0], "Apagar da nuvem") && !strcmp(ultModal.botao[1], "Manter ligado"));
+    diarionuvem_acao_desligar(2);
+    assert(diarionuvem_ligado() == 1);
+    atomic_store(&ocupado, 1);
+    diarionuvem_acao_desligar(1);
+    assert(diarionuvem_ligado() == 0 && diario_nuvem_consent_pendente(1));
+    diarionuvem_status(&st);
+    assert(st.revisao == 0 && st.ultimaSync == 0);
+    atomic_store(&ocupado, 0);
+  }
+  memArqsZerar();
   printf("diarionuvem: ok\n");
   return 0;
 }

@@ -90,18 +90,21 @@ extern void farolgostoui_abrir_aprendeu(void) __attribute__((weak_import));
 extern void farolgostoui_abrir_zerar(void) __attribute__((weak_import));
 extern int  farolgostoui_llm_ativo(void) __attribute__((weak_import));
 extern int  farolgostoui_llm_definir(int ligado) __attribute__((weak_import));
+extern void dormiu_definir_ativo(int ligado) __attribute__((weak_import));
 #elif defined(__GNUC__) || defined(__clang__)
 extern void farolilha_definir_ativo(int ligado) __attribute__((weak));
 extern void farolgostoui_abrir_aprendeu(void) __attribute__((weak));
 extern void farolgostoui_abrir_zerar(void) __attribute__((weak));
 extern int  farolgostoui_llm_ativo(void) __attribute__((weak));
 extern int  farolgostoui_llm_definir(int ligado) __attribute__((weak));
+extern void dormiu_definir_ativo(int ligado) __attribute__((weak));
 #else
 void farolilha_definir_ativo(int ligado);
 void farolgostoui_abrir_aprendeu(void);
 void farolgostoui_abrir_zerar(void);
 int  farolgostoui_llm_ativo(void);
 int  farolgostoui_llm_definir(int ligado);
+void dormiu_definir_ativo(int ligado);
 #endif
 #if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
 extern int dvr_smb_info(char *host, size_t nhost, char *share, size_t nshare,
@@ -991,6 +994,7 @@ typedef enum {
   AJ_DVR_SMB_TESTAR,
   AJ_LEG1_FUNDO_OPAC, AJ_LEG1_ESPACO,
   AJ_SRV_GUIADO,
+  AJ_DORMIU,         // "Pegou no sono" (dormiu.h): local, ligado de fabrica.
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -2324,6 +2328,7 @@ static const Opcao OPCOES[AJ_N] = {
   NUM("Opacidade do fundo", 0, 100, 5, "%"),           // player.txt: leg_fundo_opac
   NUM("Espaçamento", VIDEO_LEG_ESPACO_MIN, VIDEO_LEG_ESPACO_MAX, 1, " px"), // player.txt: leg_espaco
   ACAO("Configurar um servidor"),
+  ESC("Pegou no sono", V_LIGA, 2),                     // local: dormiuLocal
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2766,6 +2771,7 @@ static const char *CHAVE[] = {
   "-legenda1FundoOpacidade",
   "-legenda1Espaco",
   "-srvGuiado",
+  "dormiuLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3751,6 +3757,7 @@ int ajustes_pausa_notas(void)         { return lig(AJ_PAUSA_NOTAS); }
 int ajustes_pausa_elenco(void)        { return lig(AJ_PAUSA_ELENCO); }
 int ajustes_pausa_ambiente(void)      { return lig(AJ_PAUSA_AMBIENTE); }
 int ajustes_reacao_creditos(void)     { return lig(AJ_REACAO_CREDITOS); }
+int ajustes_dormiu(void)              { return lig(AJ_DORMIU); }
 int ajustes_plr_codec(void)           { return lig(AJ_PLR_CODEC); }
 int ajustes_plr_formato_pos(void)     { int v = valor[AJ_PLR_FORMATO_POS]; return v >= 0 && v < PLR_POS_N ? v : PLR_POS_CANTO; }
 int ajustes_plr_formato(void)         { int v = valor[AJ_PLR_FORMATO]; return v >= 0 && v < PLR_FMT_N ? v : PLR_FMT_MARCAS; }
@@ -4215,6 +4222,9 @@ static void assMotorPublicar(void) {
 int ajustes_ass_motor(void) { return __atomic_load_n(&assMotorEspelho, __ATOMIC_ACQUIRE); }
 static void farolAvisosPublicar(void) {
   if (farolilha_definir_ativo) farolilha_definir_ativo(ajustes_farol_avisos());
+}
+static void dormiuPublicar(void) {
+  if (dormiu_definir_ativo) dormiu_definir_ativo(ajustes_dormiu());
 }
 static void farolGostoEspelhar(void) {
   valor[AJ_FAROL_RECOMENDAR] = farolsinal_recomendar() ? 0 : 1;
@@ -6435,6 +6445,7 @@ void ajustes_dir(const char *dir) {
     ajSombraSync();
     assMotorPublicar();
     farolAvisosPublicar();
+    dormiuPublicar();
     farolGostoEspelhar();
     return;
   }
@@ -6842,6 +6853,7 @@ void ajustes_dir(const char *dir) {
   ajSombraSync();   // o que veio do disco nao e mudanca de ninguem
   assMotorPublicar();   // o espelho do motor ASS reflete o arquivo inteiro lido
   farolAvisosPublicar();
+  dormiuPublicar();
   farolGostoEspelhar();
 }
 
@@ -7876,6 +7888,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_OCULTAR_FILMES_VISTOS: /* por perfil desta TV; fora do blob da conta */
     case AJ_BIB_HOME:       /* #507: idem */
     case AJ_REACAO_CREDITOS: /* o web nao tem a pergunta */
+    case AJ_DORMIU:          /* deteccao de sono desta TV */
     case AJ_PAUSA_COMENTARIOS: /* o web nao tem os comentarios do Trakt no painel de pausa */
     case AJ_PAUSA_NOTAS: /* nem as notas */
     case AJ_PAUSA_ELENCO: /* nem o elenco */
@@ -8211,6 +8224,7 @@ static void reaplicarEfeitosPerfil(void) {
   aplicarIdioma(AJ_AUD_LINGUA2);
   gfx_escala_ui_definir(ajustes_tamanho_ui());
   gfx_escala_txt_definir(ajustes_escala_texto());
+  dormiuPublicar();
 }
 
 // Poe em valor[] (perfil ATIVO) as chaves do perfil de `v` e grava.
@@ -9923,6 +9937,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_PLR_FORMATO_POS: return "Onde a fileira de formato aparece: embaixo do título ou no canto da tela, do lado oposto ao da hora, como era antes (Original).";
     case AJ_PLR_CODEC: return "Acrescenta o codec da faixa (E-AC-3, DTS-HD MA, TrueHD...) ao idioma e aos canais na fileira de formato. Desligado, fica só o idioma e os canais.";
     case AJ_REACAO_CREDITOS: return "Nos créditos de um filme, ou no fim de uma temporada, um cartão pequeno pergunta o que você achou. Some sozinho em 8 s. Com o Trakt ligado, a resposta vira nota lá.";
+    case AJ_DORMIU: return "Quando o vídeo para de madrugada ou sem interação por muito tempo, pergunta ao abrir o título se você pegou no sono e oferece retomar do ponto provável.";
     case AJ_PAUSA_COMENTARIOS: return "Com o painel ao pausar ligado, comentários públicos do Trakt sobre o que você está vendo passam em rodízio. Não precisa de conta; sem comentários ou sem rede, nada aparece.";
     case AJ_PAUSA_NOTAS: return "Com o painel ao pausar ligado, mostra as notas do título (IMDb, Rotten Tomatoes, Metacritic, TMDB e outras) embaixo do ano e da duração. Num episódio, só as notas do próprio episódio. Fonte sem nota não aparece.";
     case AJ_PAUSA_AMBIENTE: return "Com o painel ao pausar ligado, depois de alguns segundos a arte do título toma a tela inteira no lugar do quadro parado do filme, por baixo da ficha. Desligado, o quadro pausado continua à vista.";
@@ -10669,6 +10684,7 @@ static const char *beneficioProprio(int op) {
     case AJ_KIT_HOME: return "Importa ou gera um conjunto pronto de fileiras de coleções.";
     case AJ_PULAR_CREDITOS: return "Pula os créditos quando o marcador diz onde começam e acabam.";
     case AJ_REACAO_CREDITOS: return "Nos créditos, um cartão pequeno pergunta o que você achou.";
+    case AJ_DORMIU: return "Pergunta se você pegou no sono e sugere onde retomar.";
     case AJ_PLUGINS: return "Plugins do Nuvio entram como mais uma fonte, ao lado dos add-ons.";
     case AJ_FALHA_PROVEDORES: return "Se o vídeo não abrir, tenta os outros provedores Debrid, na ordem.";
     case AJ_FALHA_ADDONS: return "Se o vídeo não abrir, tenta os outros add-ons, na ordem escolhida.";
@@ -12239,6 +12255,11 @@ static int definirValorDireto(int op, int novo) {
   if (op == AJ_TELA_INICIAL && novo == AJ_TELA_GUIA_AO_VIVO && !ajustes_perfil_livetv(perfis_ativo())) return 0;
   if (op == AJ_DVR_SMB_ATIVO && !dvrSmbSuportado()) return 0;
   if (op == AJ_DIARIO_NUVEM) {
+    if (novo != 0 && diarionuvem_ligado()) {
+      diarionuvem_pedir_desligar();
+      valor[op] = diarionuvem_ligado() ? 0 : 1;
+      return 0;
+    }
     diarionuvem_definir(novo == 0);
     valor[op] = diarionuvem_ligado() ? 0 : 1;
     return 1;
@@ -12273,6 +12294,7 @@ static int definirValorDireto(int op, int novo) {
     valor[op] = novo;
   if (op == AJ_ASS_MOTOR) assMotorPublicar();
   if (op == AJ_FAROL_AVISOS) farolAvisosPublicar();
+  if (op == AJ_DORMIU) dormiuPublicar();
   if (novo == 0) notaLigarPar(op);
   { int ok; ajOrigem = ajOrigemDireto; ok = gravar(); ajOrigem = 0;
     if (!ok) {
@@ -12280,6 +12302,7 @@ static int definirValorDireto(int op, int novo) {
       if (op >= 0 && op < AJ_N) herdado[op] = herdadoAntes;
       if (op == AJ_ASS_MOTOR) assMotorPublicar();
       if (op == AJ_FAROL_AVISOS) farolAvisosPublicar();
+      if (op == AJ_DORMIU) dormiuPublicar();
       return 0; } } }
   if (!edPerfil && op == AJ_AJUSTES_DO_PRINCIPAL) {
     if (novo == 0) ajustes_heranca_aplicar_ativo();
@@ -13939,7 +13962,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_LINK_REUSAR: case AJ_LINK_PRAZO:
     case AJ_FONTE_PRIORIDADE: case AJ_FONTE_HDR: case AJ_FONTE_IDIOMA_AUDIO:
     case AJ_SELOS_PACOTE:
-    case AJ_REACAO_CREDITOS: case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PROXIMO_AUTO: case AJ_PULAR_CREDITOS: case AJ_SHOW_SKIP_INTRO: case AJ_SHOW_SKIP_RECAP: case AJ_SHOW_SKIP_CREDITS: case AJ_PROXIMO_CONTAGEM:
+    case AJ_REACAO_CREDITOS: case AJ_DORMIU: case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PROXIMO_AUTO: case AJ_PULAR_CREDITOS: case AJ_SHOW_SKIP_INTRO: case AJ_SHOW_SKIP_RECAP: case AJ_SHOW_SKIP_CREDITS: case AJ_PROXIMO_CONTAGEM:
     case AJ_CAPITULOS: case AJ_ANIMESKIP_ID: case AJ_PERDI: case AJ_PERDI_CHAVE:
     case AJ_FONTE_PRAZO: case AJ_TAM_MAX: case AJ_TAM_MIN: case AJ_PROPORCAO_PADRAO: case AJ_DTS_AC3:
     case AJ_FONTE_ESCOPO: case AJ_FONTE_ADDONS_PERM: case AJ_FONTE_PLUGINS_PERM: case AJ_FONTE_OUTROS:

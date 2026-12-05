@@ -54,7 +54,7 @@ static unsigned revFoco;
 static float ultX0 = -1.0f, ultAlt = 240.0f;
 static Uint32 abertoDesde;
 static char pedTitulo[24], pedPerfil[96];
-static int temTitulo, temPerfil, temAjustes;
+static int temTitulo, temPerfil, temAjustes, temAdicionar;
 // Cache do indice do catalogo do item em foco (a home pergunta varias vezes
 // por quadro e cat_indice_por_imdb varre o catalogo).
 static unsigned cacheRev = ~0u, cacheCat = ~0u;
@@ -83,7 +83,11 @@ int amigosfil_convite(void) { return socialvis_n_amigos() == 0; }
 int amigosfil_n_colunas(void) {
   int n = socialvis_n_amigos();
   if (ajustes_amigos_estilo() != 5) return n > 0 ? afNum() : 1;
+#ifndef NV_AMIGOS_POLISH
+  return n > 0 ? n + 1 : 1;
+#else
   return n > 0 ? n : 1;
+#endif
 }
 
 static float molaIlha(float *v, float x, float alvo, float dt) {
@@ -227,10 +231,31 @@ int amigosfil_tecla(SDL_Keycode k, int *coluna) {
   return 0;
 }
 
+static int abrirFluxoConvite(void) {
+  if (ajustes_amigos_estilo() == 0 && recomenda_ativo() && celb_digitar_disponivel()) {
+    celb_abrir_embutido(CELB_AMIGO, i18n("Código do amigo"));
+    return 1;
+  }
+  // O QR DO CELULAR quando o pacote tem o servidor dele; senao a tela de
+  // amigos com o codigo; sem o servico de recomendacoes, Ajustes.
+  if (recomenda_ativo() && celb_digitar_disponivel()) {
+    celb_abrir(CELB_AMIGO, i18n("Código do amigo"));
+    return 1;
+  }
+  if (recomenda_ativo() && recenviar_abrir_amigos()) return 1;
+  return 0;
+}
+
+static void acionarAdicionar(void) {
+  temAdicionar = 1;
+  if (!abrirFluxoConvite()) temAjustes = 1;
+}
+
 void amigosfil_ok(int coluna) {
   const SvAmigo *a;
   if (ajustes_amigos_estilo() != 5 && !amigosfil_convite()) {
     afMontar();
+    if (afEhAdicionar(coluna)) { acionarAdicionar(); return; }
     const SvEvento *ev = afEvento(coluna);
     const SvAmigo *am = afAmigo(coluna);
     if (ev && ev->imdb[0]) { snprintf(pedTitulo, sizeof pedTitulo, "%s", ev->imdb); temTitulo = 1; }
@@ -238,16 +263,12 @@ void amigosfil_ok(int coluna) {
     return;
   }
   if (amigosfil_convite()) {
-    if (ajustes_amigos_estilo() == 0 && recomenda_ativo() && celb_digitar_disponivel()) {
-      celb_abrir_embutido(CELB_AMIGO, i18n("Código do amigo")); return;
-    }
-    // O QR DO CELULAR quando o pacote tem o servidor dele; senao a tela de
-    // amigos com o codigo; sem o servico de recomendacoes, Ajustes.
-    if (recomenda_ativo() && celb_digitar_disponivel()) { celb_abrir(CELB_AMIGO, "Código do amigo"); return; }
-    if (recomenda_ativo() && recenviar_abrir_amigos()) return;
-    temAjustes = 1;
+    if (!abrirFluxoConvite()) temAjustes = 1;
     return;
   }
+#ifndef NV_AMIGOS_POLISH
+  if (coluna == socialvis_n_amigos()) { acionarAdicionar(); return; }
+#endif
   a = socialvis_amigo(coluna);
   if (!a) return;
   if (dentro >= 0 && dentro < a->nTit) {
@@ -273,6 +294,7 @@ int amigosfil_pediu_perfil(char *id, size_t tam) {
   return 1;
 }
 int amigosfil_pediu_ajustes(void) { int v = temAjustes; temAjustes = 0; return v; }
+int amigosfil_pediu_adicionar(void) { int v = temAdicionar; temAdicionar = 0; return v; }
 
 static float alvoScroll(int coluna, float x0, float alt) {
   float alvo, util = amigosfilDireita();
@@ -310,6 +332,9 @@ void amigosfil_atualizar(float dt, int focada, int *colunaP) {
     }
   }
   if (coluna > n) coluna = n;
+#ifdef NV_AMIGOS_POLISH
+  if (n > 0 && coluna >= n) coluna = n - 1;
+#endif
   // O codigo que o celular mandou vira pedido de vinculo.
   { char t[64];
     if (celb_pegar(CELB_AMIGO, t, sizeof t)) recomenda_vincular(t); }
@@ -319,13 +344,16 @@ void amigosfil_atualizar(float dt, int focada, int *colunaP) {
   a = socialvis_amigo(coluna);
   if (a && strcmp(a->id, focoId)) { snprintf(focoId, sizeof focoId, "%s", a->id); abertoDesde = 0; }
   if (a && dentro >= a->nTit) dentro = a->nTit - 1;
-  for (i = 0; i < n && i <= SV_AMIGOS_MAX; i++) {
-    float alvo = (focada && i == coluna) ? 1.0f : 0.0f;
-    const SvAmigo *ai = socialvis_amigo(i);
-    float alvoAbre = (alvo > 0.0f && ai && ai->nTit > 0) ? 1.0f : 0.0f;
-    fRosto[i] = red ? alvo : anim_mola(fRosto[i], (alvo > 0.0f && dentro < 0) ? 1.0f : 0.0f, dt,
-                                       NV_MOLA_FOCO);
-    abre[i] = molaIlha(&vAbre[i], abre[i], alvoAbre, dt);
+  {
+    int totalCol = amigosfil_n_colunas();
+    for (i = 0; i < totalCol && i <= SV_AMIGOS_MAX; i++) {
+      float alvo = (focada && i == coluna) ? 1.0f : 0.0f;
+      const SvAmigo *ai = (i < n) ? socialvis_amigo(i) : NULL;
+      float alvoAbre = (alvo > 0.0f && ai && ai->nTit > 0) ? 1.0f : 0.0f;
+      fRosto[i] = red ? alvo : anim_mola(fRosto[i], (alvo > 0.0f && dentro < 0) ? 1.0f : 0.0f, dt,
+                                         NV_MOLA_FOCO);
+      abre[i] = molaIlha(&vAbre[i], abre[i], alvoAbre, dt);
+    }
   }
   for (i = 0; i < SV_TIT_MAX; i++) {
     float alvo = (focada && i == dentro) ? 1.0f : 0.0f;
@@ -417,7 +445,7 @@ void amigosfil_desenhar(float x0, float y, float alt, float corte, int focada,
   if (ultX0 < 0.0f && focada) scroll = alvoScroll(coluna, x0, alt);
   ultX0 = x0; ultAlt = alt;
 #ifdef NV_TOUCH_UI
-  amigosfilToqueVincular(x0, y, alt, corte, n);
+  amigosfilToqueVincular(x0, y, alt, corte, n > 0 ? amigosfil_n_colunas() : 0);
 #endif
   if (n < 1) {
 #ifdef NV_TOUCH_UI
@@ -466,12 +494,31 @@ void amigosfil_desenhar(float x0, float y, float alt, float corte, int focada,
 #ifdef NV_TOUCH_UI
     alvoToque((GfxRect){ face.x, face.y, face.w, face.h + 64.0f }, corte, i, -1);
 #endif
-    { const char *nome = a->nome;
-      TxtLinha rep = txt_linha_corta(TXT_CAPTION, nome, 214, 212, 222, 255, AF_P - 16.0f);
-      TxtLinha foc = txt_linha_corta(TXT_CAPTION, nome, 255, 255, 255, 255, AF_P - 16.0f);
+    { char curto[64];
+      socialvis_nome_curto(a->nome, curto, sizeof curto);
+      TxtLinha rep = txt_linha_corta_bruta(TXT_CAPTION, curto, 214, 212, 222, 255, AF_P - 16.0f);
+      TxtLinha foc = txt_linha_corta_bruta(TXT_CAPTION, curto, 255, 255, 255, 255, AF_P - 16.0f);
       float nx = rx + (AF_D - (float)rep.w) * 0.5f;
       // O nome sobe com o foco do rosto, que cresce 8 %.
       svd_txt_foco(rep, foc, nx, fy + AF_D + 30.0f, svd_foco_visual(fr), 1.0f); }
   }
+#ifndef NV_AMIGOS_POLISH
+  if (n > 0 && n <= SV_AMIGOS_MAX) {
+    float rx = rostoX(n, x0, alt);
+    float fr = fRosto[n];
+    GfxRect face = { rx, fy, AF_D, AF_D };
+    if (rx <= NV_TELA_W + 40.0f && rx + AF_D >= -40.0f) {
+      svd_rosto_acao(face, "aj_user-plus", fr, 1.0f);
+#ifdef NV_TOUCH_UI
+      alvoToque((GfxRect){ face.x, face.y, face.w, face.h + 64.0f }, corte, n, -1);
+#endif
+      { const char *add = i18n("+ Adicionar");
+        TxtLinha rep = txt_linha_corta_bruta(TXT_CAPTION, add, 214, 212, 222, 255, AF_P - 16.0f);
+        TxtLinha foc = txt_linha_corta_bruta(TXT_CAPTION, add, 255, 255, 255, 255, AF_P - 16.0f);
+        float nx = rx + (AF_D - (float)rep.w) * 0.5f;
+        svd_txt_foco(rep, foc, nx, fy + AF_D + 30.0f, svd_foco_visual(fr), 1.0f); }
+    }
+  }
+#endif
 }
 

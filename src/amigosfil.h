@@ -58,6 +58,8 @@ int  amigosfil_pediu_titulo(char *imdb, size_t tam);
 int  amigosfil_pediu_perfil(char *id, size_t tam);
 // Sem o servico de recomendacoes no pacote: "+ Adicionar" leva a Ajustes.
 int  amigosfil_pediu_ajustes(void);
+// 1 uma vez quando a pessoa deu OK no card "+ Adicionar".
+int  amigosfil_pediu_adicionar(void);
 
 // Para os testes: em que cartao esta o foco (-1 = no rosto).
 int  amigosfil_dentro(void);

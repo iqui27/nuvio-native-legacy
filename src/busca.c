@@ -53,6 +53,9 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "sistexto.h"
 #include "ponteiro.h"
 #include "celbotao.h"
+#include "companion.h"
+#include "companionui.h"
+#include "ilha.h"
 #include "spotpessoa.h"
 #include "spotlight.h"
 #include "ctxlista.h"
@@ -291,7 +294,7 @@ static Uint32  okDesde = 0;
 // Foco na barra: 0 = teclado, 1 = campo, 2 = Falar (estes dois so com sistexto),
 // 3 = Digitar pelo celular (celbotao.h, onde ha servidor).
 static int     campoFoco = 0;
-static float   animFocoCampo = 0.0f, animMic = 0.0f;
+static float   animFocoCampo = 0.0f, animMic = 0.0f, animCel = 0.0f;
 
 // Minusculas como no aparelho: o campo mostra o que foi digitado, e uma consulta
 // em caixa alta le como grito. A comparacao ignora caixa de qualquer forma.
@@ -878,8 +881,29 @@ static int vozBusca(void) {
   return st_dono() == ST_BUSCA && (st_estado() == ST_OUVINDO || st_estado() == ST_PERMISSAO ||
                                    st_estado() == ST_VOZ_SISTEMA);
 }
+static int buCelDisponivel(void) {
+  if (celb_digitar_disponivel()) return 1;
+#ifdef NV_DESKTOP_UI
+  return 0;
+#else
+  return companion_disponivel() || companion_conectado_n() > 0;
+#endif
+}
+
 static void campoOk(void) {
-  if (campoFoco == 3) { st_fechar(ST_BUSCA); celb_abrir(CELB_BUSCA, "Buscar filmes e séries"); }
+  if (campoFoco == 3) {
+    CompDispositivo disps[COMP_MAX_DISPOSITIVOS];
+    st_fechar(ST_BUSCA);
+    if (companion_dispositivos(disps, COMP_MAX_DISPOSITIVOS) > 0 || companion_conectado_n() > 0) {
+      if (companion_chamar_celular("", "chamar_busca")) {
+        ilha_avisar("companion", ILHA_INFO, "aj_smartphone",
+                    i18n("Chamando celular..."), 2500u, 0);
+        return;
+      }
+    }
+    if (companion_disponivel()) companionui_abrir_parear();
+    else if (celb_digitar_disponivel()) celb_abrir(CELB_BUSCA, "Buscar filmes e séries");
+  }
   else if (campoFoco == 2) { st_voz_teclado_inicial(consulta); st_voz_iniciar(ST_BUSCA); }
   else if (buCursorApp()) campoFoco = 0;   // OK no campo volta as letras
   else st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1);
@@ -1026,7 +1050,7 @@ int busca_iniciar(void) {
   memset(animRec, 0, sizeof animRec);
   focoRec = 0; nRecLayout = 0;
   okPress = okLongo = 0; okDesde = 0;
-  campoFoco = buTecladoNativo() ? 1 : 0; animFocoCampo = animMic = 0.0f;
+  campoFoco = buTecladoNativo() ? 1 : 0; animFocoCampo = animMic = animCel = 0.0f;
 #ifdef NV_TOUCH_UI
   retTec = 0; retFiltro = 0;
 #endif
@@ -1269,7 +1293,7 @@ static void busca_evento_(const SDL_Event *e) {
       case SDLK_RIGHT:
         if (campoFoco == 1 && buCursorApp() && busca_cursor_mover(consulta, &cursorApp, 1)) return;
         if (campoFoco == 1 && st_voz_disponivel()) campoFoco = 2;
-        else if (campoFoco < 3 && celb_digitar_disponivel()) campoFoco = 3;
+        else if (campoFoco < 3 && buCelDisponivel()) campoFoco = 3;
         return;
       case SDLK_LEFT:
         // No comeco do texto, segurar ESQUERDA para ali; um novo toque sai.
@@ -1326,7 +1350,7 @@ static void busca_evento_(const SDL_Event *e) {
         if (!moverTecla(0, -1)) {
           if (st_ime_disponivel() || buCursorApp()) campoFoco = 1;
           else if (st_voz_disponivel()) campoFoco = 2;
-          else if (celb_digitar_disponivel()) campoFoco = 3;
+          else if (buCelDisponivel()) campoFoco = 3;
           else if (ajustes_menu_topo()) sair = 1;
           else pediuRelogio = 1;
         }
@@ -1646,6 +1670,21 @@ static void busca_atualizar_(float dt, Uint32 agora) {
       campoFoco = 0;
       if (temResultados()) { registrarConsulta(); painel = 1; }
     }
+    if (companion_pegar_busca(t, sizeof t)) {
+      char aparado[BU_MAX_CONSULTA];
+      size_t j = 0, w = 0;
+      while (t[j] == ' ') j++;
+      while (t[j] && w + 1 < sizeof aparado) {
+        aparado[w++] = (t[j] == '\n' || t[j] == '\t') ? ' ' : t[j];
+        j++;
+      }
+      while (w > 0 && aparado[w - 1] == ' ') w--;
+      aparado[w] = 0;
+      if (strcmp(aparado, consulta) != 0) {
+        st_fechar(ST_BUSCA);
+        busca_definir_consulta(aparado);
+      }
+    }
     r = st_ler(ST_BUSCA, t, sizeof t);
     if (r == ST_PEDE_TECLADO) { campoFoco = 1; st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1); }
     else if (r == ST_TEXTO || r == ST_FIM) {
@@ -1709,6 +1748,7 @@ static void busca_atualizar_(float dt, Uint32 agora) {
   if (painel != 0) campoFoco = 0;
   animFocoCampo = anim_mola(animFocoCampo, painel == 0 && campoFoco == 1 ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
   animMic = anim_mola(animMic, painel == 0 && campoFoco == 2 ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
+  animCel = anim_mola(animCel, painel == 0 && campoFoco == 3 ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
   if (painel != 1) ctxhold_cancelar(&holdRes);
   else if (ctxhold_passo(&holdRes, agora, 1) && menuNoResultado()) ctxhold_cancelar(&holdRes);
   if (painel == 2 && okPress && !okLongo && segurar_venceu(agora, okDesde ? okDesde : 1, "busca recentes")) {
@@ -1870,6 +1910,33 @@ static void buArte(GfxRect r, const char *url, float raioPx, float a) {
     gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
 }
 
+static GfxRect buCampoRect(void) {
+  GfxRect c = { buX(), buTopoEsq(), BU_COL_W, BU_CAMPO_H };
+  if (buCampoTopo()) {   // metade da largura, centrado sobre os resultados
+    c.w = fminf(c.w, ANC(960.0f));
+    c.x = (buX() + buDir() - c.w) * 0.5f;
+  }
+  return c;
+}
+
+static void desenharPilulaDigitando(GfxRect ref, int topoDireita) {
+  char nome[COMP_NOME_MAX], frase[128];
+  if (!companion_digitando_nome(nome, sizeof nome) || !nome[0]) return;
+  snprintf(frase, sizeof frase, i18n("%s digitando"), nome);
+  TxtLinha tl = txt_linha_corta_bruta(TXT_ILHA_HORA, frase, 243, 242, 239, 255,
+                                      fmaxf(120.0f, ref.w - 44.0f));
+  float ph = fmaxf(26.0f, (float)tl.h + 8.0f);
+  float pw = fminf(ref.w, (float)tl.w + 34.0f);
+  float px = topoDireita ? ref.x + ref.w - pw : ref.x;
+  float py = topoDireita ? ref.y + (ref.h - ph) * 0.5f
+                         : (ref.y >= ph + 10.0f ? ref.y - ph - 6.0f : ref.y + ref.h + 6.0f);
+  GfxRect pill = { px, py, pw, ph };
+  ajustes_ui_ilha(pill, ph * 0.5f, 0);
+  gfx_cor((GfxRect){ pill.x + 11.0f, pill.y + (pill.h - 7.0f) * 0.5f, 7.0f, 7.0f },
+          0.5f, 0.24f, 0.80f, 0.45f, 0.95f);
+  txt_desenhar_alpha(tl, pill.x + 24.0f, pill.y + (pill.h - (float)tl.h) * 0.5f, 0.92f);
+}
+
 #ifdef NV_TOUCH_UI
 // Retrato de telefone (mock ios-02-search): titulo, campo, chips, grade 3 colunas, teclado.
 static void retCelula(int i, float x, float y, float w, Uint32 agora, float y0, float y1) {
@@ -1936,6 +2003,7 @@ static void desenhaBuscaRetrato(Uint32 agora) {
   retMonta();
   // Titulo
   retTxt(TXT_ILHA_TITULO, 40.0f, 30.0f, i18n("Buscar"), mg, retPt(82.0f), cw - 2.0f * mg, 0, 243, 242, 239, 1.0f);
+  desenharPilulaDigitando((GfxRect){ mg, retPt(66.0f), cw - 2.0f * mg, retPt(32.0f) }, 1);
   // Campo
   ajustes_ui_ilha(c, c.h * 0.5f, 0);
   ponteiro_alvo(c.x, c.y, c.w, fmaxf(c.h, retPt(44.0f)), retCampo, NULL, 1, 0);
@@ -2050,11 +2118,12 @@ static void desenhaCampo(Uint32 agora) {
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   ajustes_ui_ilha(c, 38.0f, 0);
-  { int temIme = st_ime_disponivel(), temVoz = st_voz_disponivel(), temCel = celb_digitar_disponivel();
+  { int temIme = st_ime_disponivel(), temVoz = st_voz_disponivel(),
+        temCel = celb_digitar_disponivel(), temComp = buCelDisponivel();
     float d = c.h - 20.0f, my = c.y + 10.0f;
     float cx = c.x + c.w - 10.0f - d;
-    float mx = temCel ? cx - 10.0f - d : cx;
-    float fim = temVoz ? mx - 10.0f : temCel ? cx - 10.0f : c.x + c.w;
+    float mx = temComp ? cx - 10.0f - d : cx;
+    float fim = temVoz ? mx - 10.0f : temComp ? cx - 10.0f : c.x + c.w;
     if ((temIme || buCursorApp()) && animFocoCampo > 0.01f) {
       const float g = gfx_opacidade_grupo;
       gfx_opacidade_grupo = g * animFocoCampo;
@@ -2067,6 +2136,20 @@ static void desenhaCampo(Uint32 agora) {
     if (temCel)
       celb_botao(CELB_BUSCA, (GfxRect){ cx, my, d, d }, painel == 0 && campoFoco == 3,
                  focarCampoPonteiro, 3, 0, 1.0f);
+    else if (temComp) {
+      float k = animCel;
+      GfxRect bc = { cx, my, d, d };
+      if (ponteiro_ativo()) ponteiro_alvo(cx - 4, c.y, d + 14, c.h, focarCampoPonteiro, NULL, 3, 0);
+      buNeutro(bc, d * 0.5f, 0.08f, 1.0f - k);
+      if (k > 0.01f) buPilulaAcento(bc, d * 0.5f, k);
+      { int t = k > 0.5f ? ajustes_tinta_foco() : 220;
+        gfx_icone((GfxRect){ cx + d * 0.27f, my + d * 0.27f, d * 0.46f, d * 0.46f },
+                  "aj_smartphone", t / 255.0f, t / 255.0f, t / 255.0f, 1.0f); }
+    }
+    if (temComp && companion_conectado_n() > 0) {
+      gfx_cor((GfxRect){ cx + d - 10.0f, my + 2.0f, 8.0f, 8.0f },
+              0.5f, 0.24f, 0.80f, 0.45f, 1.0f);
+    }
     if (temVoz) {
       int ouve = vozBusca();
       float k = ouve ? 1.0f : animMic;
@@ -2523,6 +2606,7 @@ static void busca_desenhar_(Uint32 agora) {
   if (buCampoVisivel()) {   // desktop: the physical keyboard types here, no grid
     desenhaCampo(agora);
     desenhaTeclado();
+    desenharPilulaDigitando(buCampoRect(), 0);
   }
   desenhaResultados(agora);
   if (!BU_DESKTOP && !buTelefone() && !buUmaColuna() && !buResultadosPagina()) {

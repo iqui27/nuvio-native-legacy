@@ -72,6 +72,11 @@ extern int  farol_restaurar_titulo(const char *imdb) NV_PERFIL_OPCIONAL;
 extern int  farolcompara_abrir_titulos(const int *catIndices, int n,
                                        const int32_t *pontos, int tempoMin) NV_PERFIL_OPCIONAL;
 extern int  perfil_ajustes_travados(int idx) NV_PERFIL_OPCIONAL;
+extern void diariofontes_marcar_manual(const char *id, const char *tipo,
+                                       int temporada, int episodio,
+                                       const char *titulo, int ano,
+                                       const char *poster) NV_PERFIL_OPCIONAL;
+extern int  diariofontes_ano(const char *meta) NV_PERFIL_OPCIONAL;
 
 static void desfazerNaoEParaMim(const void *p) {
   const CatItem *item = p;
@@ -652,8 +657,8 @@ static void montar(void) {
     juntar("Recomendar a um amigo", OP_RECOMENDAR);
   }
   // Trava de serie na mesma TV: so serie com IMDb e conta com 2+ perfis.
-  if (!doPainel && ci->imdb[0] && !strcmp(ci->tipo, "series") && perfis_n() >= 2)
-    juntar("Travar série", OP_TRAVA);
+  if (!doPainel && ci->imdb[0] && !strcmp(ci->tipo, "series") && perfis_n() >= 2 && travaui_disponivel())
+    juntar(travaui_tem_trava(ci->imdb) ? "Gerenciar trava" : "Travar série", OP_TRAVA);
   // Por ULTIMO: e da fileira, nao do titulo. So quando a home disse qual e a
   // fileira e ela tem forma para escolher (Continuar assistindo, Top 10 e o
   // destaque ficam com o visual deles — a home nem passa a chave).
@@ -1049,8 +1054,14 @@ static void iniciarAssistido(int atual, const CatItem *ci, int soMarcar) {
       // Trakt desligado" e CTX_FALHA — o "sem o traktv nao ta dando o watched"
       // do dono. As temporadas vao junto porque desmarcar serie no Simkl sem
       // elas apagaria a serie da biblioteca de la (ver simkl.c).
+      int marcouAgora = intencao && historicoDe(ci) != 1;
       visto_titulo(ci->imdb, ci->tipo, ci->temporadas, ci->nTemporadas, intencao,
                    visto_destinos());
+      if (marcouAgora && strcmp(ci->tipo, "series") && diariofontes_marcar_manual) {
+        int ano = diariofontes_ano ? diariofontes_ano(ci->meta) : 0;
+        diariofontes_marcar_manual(ci->imdb, ci->tipo[0] ? ci->tipo : "movie",
+                                   0, 0, ci->titulo, ano, ci->poster);
+      }
       { // Local intent is durable; failed destinations retry in sync.
         // SEM TRAKT NAO HA RESPOSTA A ESPERAR (o mesmo raciocinio do "+" na
         // Lista do Nuvio, acima): o local e a verdade desta TV, aplicado agora,
@@ -2790,7 +2801,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
       case OP_RECOMENDAR: icone = "aj_users"; break;
       case OP_REWATCH: icone = "aj_rotate-ccw-clock"; break;
       case OP_DETALHES:   icone = "aj_info"; break;
-      case OP_TRAVA:      icone = "aj_link"; break;
+      case OP_TRAVA:      icone = "aj_lock"; break;
       case OP_ESTILO:     icone = "aj_rows-3"; break;
       case OP_F_MENU:     icone = "aj_rows-3"; break;
       case OP_CATEGORIA:  icone = "aj_folders"; break;
