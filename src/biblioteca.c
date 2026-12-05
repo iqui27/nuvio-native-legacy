@@ -266,9 +266,11 @@ static float bibTlK(void) { return 1.0f / gfx_escala_txt(); }
 #define BIB_ORP_NOME_Y   12.0f
 #define BIB_ORP_DESC_Y   42.0f
 #define BIB_ORP_FOLGA    NV_SP_ITEMS
-// Veu sobre a grade com o painel aberto: 42% (DESIGN.md, veu historico).
-// Sem token $veil-42 no nv_tokens.h; criar a variavel pede o OK do dono.
-#define BIB_VEU_A        0.42f
+// Veu sobre a grade com o painel aberto: o veu de Pergunta/Folha da lib.
+// Vidro: $veu-pergunta-vidro (45%); Solido: $veu-tela-solido (42%).
+static float bibVeuA(void) {
+  return (float)((ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO) & 0xFFu) / 255.0f;
+}
 
 // CARTAO DE LISTA (o modo Listas em exibicao de cartaz): CINCO por linha.
 // (1728 - 4*24)/5 = 326.4, arredondado para 326.
@@ -4602,7 +4604,7 @@ static void desenhaOrigensPilula(void) {
   if (vis < 1) vis = 1;
   anchor = focoOrigem ? origemSel : origemVisDeLogica(selected);
   start = anchor >= vis ? anchor - vis + 1 : 0;
-  gfx_cor((GfxRect){ 0, pickerY() + BIB_CHIP_H + NV_SP_IN_BADGE, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, BIB_VEU_A * p);
+  gfx_cor((GfxRect){ 0, pickerY() + BIB_CHIP_H + NV_SP_IN_BADGE, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, bibVeuA() * p);
   GfxRect panel = { right - w, top, w, cab + (float)(n - start < vis ? n - start : vis) * passo + BIB_ORP_PAD };
   gfx_opacidade_grupo *= p;
   // Material da ilha em modo modal (miolo denso, sem aro): a grade nao vaza.
