@@ -1030,6 +1030,9 @@ unsigned    ajustes_rapido_cor(int i, float *r, float *g, float *b);
 int         ajustes_rapido_cor_atual(void);
 const char *ajustes_rapido_cor_atual_nome(void);
 int         ajustes_rapido_cor_definir(int i);
+// Retrato e restauração usam o índice persistido, inclusive temas dinâmicos.
+int         ajustes_rapido_cor_retrato(void);
+int         ajustes_rapido_cor_restaurar(int tema);
 
 // Contas nativas compartilhadas (legado) ou uma copia separada por conta+perfil.
 int  ajustes_provedores_compartilhados(void);

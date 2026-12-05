@@ -66,6 +66,8 @@ extern __attribute__((weak)) int ajustes_rapido_cor_n(void);
 extern __attribute__((weak)) const char *ajustes_rapido_cor_nome(int i);
 extern __attribute__((weak)) int ajustes_rapido_cor_atual(void);
 extern __attribute__((weak)) int ajustes_rapido_cor_definir(int i);
+extern __attribute__((weak)) int ajustes_rapido_cor_retrato(void);
+extern __attribute__((weak)) int ajustes_rapido_cor_restaurar(int tema);
 
 extern __attribute__((weak)) int cat_n(void);
 extern __attribute__((weak)) const CatItem *cat_item(int i);
@@ -245,7 +247,7 @@ typedef struct {
   char        fileiraChave[32];
   // ajuste
   int         ajOp;
-  int         ajPrevCor;
+  int         ajPrevTema;
   int         ajPassosAplicados;
   char        ajChave[40];
   // sofa / familia
@@ -3137,9 +3139,11 @@ int senseacao_executar_acao(SenseResposta *resp) {
     copiarTxt(undoAtual.ajChave, sizeof undoAtual.ajChave, chave);
 
     if (op == AJ_RAPIDO_COR) {
-      int prev = ajustes_rapido_cor_atual ? ajustes_rapido_cor_atual() : 0;
+      int prevIdx = ajustes_rapido_cor_atual ? ajustes_rapido_cor_atual() : 0;
+      int prevTema = ajustes_rapido_cor_retrato && ajustes_rapido_cor_restaurar
+        ? ajustes_rapido_cor_retrato() : prevIdx;
       int nc = ajustes_rapido_cor_n ? ajustes_rapido_cor_n() : 0;
-      int alvoIdx = (prev + 1 < nc) ? prev + 1 : 0;
+      int alvoIdx = (prevIdx + 1 < nc) ? prevIdx + 1 : 0;
       if (ba->acaoAlvo[0] && ajustes_rapido_cor_nome && nc > 0) {
         char normA[32];
         dobrarAscii(ba->acaoAlvo, normA, sizeof normA);
@@ -3151,7 +3155,7 @@ int senseacao_executar_acao(SenseResposta *resp) {
       }
       if (!ajustes_rapido_cor_definir || !ajustes_rapido_cor_definir(alvoIdx)) return 0;
       undoAtual.ativa = 1;
-      undoAtual.ajPrevCor = prev;
+      undoAtual.ajPrevTema = prevTema;
       ba->acaoExecutada = 1;
       snprintf(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc("Cor alterada para %s."),
                txtLoc(ajustes_rapido_cor_nome ? ajustes_rapido_cor_nome(alvoIdx) : "nova cor"));
@@ -3265,8 +3269,12 @@ int senseacao_desfazer(void) {
     }
   } else if (u.tipo == SENSE_AC_MUDAR_AJUSTE) {
     if (u.ajOp == AJ_RAPIDO_COR) {
-      if (ajustes_rapido_cor_definir && u.ajPrevCor >= 0)
-        rev = ajustes_rapido_cor_definir(u.ajPrevCor);
+      if (u.ajPrevTema >= 0) {
+        if (ajustes_rapido_cor_retrato && ajustes_rapido_cor_restaurar)
+          rev = ajustes_rapido_cor_restaurar(u.ajPrevTema);
+        else if (ajustes_rapido_cor_definir)
+          rev = ajustes_rapido_cor_definir(u.ajPrevTema);
+      }
     } else if (u.ajPassosAplicados > 0 && ajustes_rapido_passo) {
       for (int k = 0; k < u.ajPassosAplicados; k++)
         ajustes_rapido_passo(u.ajOp, -1);

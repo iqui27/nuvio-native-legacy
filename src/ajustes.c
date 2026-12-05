@@ -15149,17 +15149,25 @@ int ajustes_rapido_cor_atual(void) {
   for (i = 0; i < 18; i++) if (corTema(i) == v) return i;
   return -1;   // um dinamico: nenhum dos dezoito
 }
+int ajustes_rapido_cor_retrato(void) { return valor[AJ_TEMA]; }
 const char *ajustes_rapido_cor_atual_nome(void) {
   int i = ajustes_rapido_cor_atual();
   if (temaEmReserva()) return V_TEMA[AJ_TEMA_SEGURO];
   return i >= 0 ? V_TEMA[corTema(i)] : V_TEMA[valor[AJ_TEMA] >= 0 && valor[AJ_TEMA] < AJ_N_TEMAS_OPC ? valor[AJ_TEMA] : 0];
 }
-int ajustes_rapido_cor_definir(int i) {
-  if (i < 0 || i >= 18) return 0;
+static int definirTemaRapido(int tema) {
   int r; ajOrigemDireto = AJLOG_CENTRAL;
-  r = definirValorDireto(AJ_TEMA, corTema(i));
+  r = definirValorDireto(AJ_TEMA, tema);
   ajOrigemDireto = AJLOG_AJUSTES;
   return r;
+}
+int ajustes_rapido_cor_definir(int i) {
+  if (i < 0 || i >= 18) return 0;
+  return definirTemaRapido(corTema(i));
+}
+int ajustes_rapido_cor_restaurar(int tema) {
+  if (tema < 0 || tema > AJ_TEMA_SEGURO) return 0;
+  return definirTemaRapido(tema);
 }
 
 // FAROL (#26): diferenca de ajustes por lista branca (farolajustes.h). A

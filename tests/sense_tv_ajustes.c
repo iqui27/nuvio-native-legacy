@@ -58,6 +58,13 @@ int main(void) {
   snprintf(txtPath, sizeof txtPath, "%s/ajustes.txt", dir);
   snprintf(tmpPath, sizeof tmpPath, "%s/ajustes.tmp", dir);
 
+  // Undo preserva o tema persistido exato, inclusive o dinamico.
+  valor[AJ_TEMA] = 12;
+  assert(ajustes_rapido_cor_retrato() == 12);
+  assert(ajustes_rapido_cor_atual() == -1);
+  assert(ajustes_rapido_cor_definir(0) == 1 && valor[AJ_TEMA] == 0);
+  assert(ajustes_rapido_cor_restaurar(12) == 1 && valor[AJ_TEMA] == 12);
+
   // 1. Round-trip de stream_definir_audio_capacidades -> stream_audio_capacidades + sensetv_avaliar real
   stream_definir_tela(0, 0);
   stream_definir_decoder4k(1, 1, 1, 1);

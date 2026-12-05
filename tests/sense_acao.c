@@ -53,6 +53,7 @@ static int mockRelogio;
 static int mockFalhaAjuste;
 static int mockDvLigado = 0; // 0=Desligado, 1=Ligado
 static int mockCorAtual = 0;
+static int mockTemaCor = 0;
 static int mockHttpChamadas = 0;
 static int mockHttpStatus = 200;
 static char mockHttpCorpo[4096];
@@ -244,14 +245,23 @@ int ajustes_rapido_passo(int op, int dir) {
 }
 int ajustes_rapido_cor_n(void) { return 3; }
 const char *ajustes_rapido_cor_nome(int i) {
-  static const char *N[3] = { "Branco", "Azul profundo", "Ciano" };
+  static const char *N[3] = { "Branco", "Azul profundo", "Verde" };
   return (i >= 0 && i < 3) ? N[i] : "";
 }
 int ajustes_rapido_cor_atual(void) { return mockCorAtual; }
 int ajustes_rapido_cor_definir(int i) {
   if (i < 0 || i >= 3) return 0;
   mockCorAtual = i;
+  mockTemaCor = i == 0 ? 0 : (i == 1 ? 16 : 7);
   return 1;
+}
+int ajustes_rapido_cor_retrato(void) { return mockTemaCor; }
+int ajustes_rapido_cor_restaurar(int tema) {
+  if (tema == 12) { mockTemaCor = tema; mockCorAtual = -1; return 1; }
+  if (tema == 0) { mockTemaCor = tema; mockCorAtual = 0; return 1; }
+  if (tema == 16) { mockTemaCor = tema; mockCorAtual = 1; return 1; }
+  if (tema == 7) { mockTemaCor = tema; mockCorAtual = 2; return 1; }
+  return 0;
 }
 
 // ------------------------------------------------------------ setup & tests --
@@ -807,11 +817,37 @@ int main(void) {
   assert(mockDvLigado == 0);
 
   mockCorAtual = 0;
+  mockTemaCor = 0;
   assert(senseacao_pedir("Mudar cor de destaque para azul") > 0);
   esperarPronto(&r);
   assert(mockCorAtual == 1 && r.temUndo);
   assert(senseacao_desfazer() == 1);
   assert(mockCorAtual == 0);
+
+  // Undo reverte uma ação, não todo o histórico.
+  assert(senseacao_pedir("Mudar cor de destaque para azul") > 0);
+  esperarPronto(&r);
+  assert(mockCorAtual == 1);
+  assert(senseacao_pedir("Mudar cor de destaque para verde") > 0);
+  esperarPronto(&r);
+  assert(mockCorAtual == 2);
+  assert(senseacao_desfazer() == 1);
+  assert(mockCorAtual == 1);
+  assert(senseacao_desfazer() == 0);
+
+  mockCorAtual = -1; // Ajustes retorna -1 para um tema dinâmico, como "Da arte".
+  mockTemaCor = 12;
+  assert(senseacao_pedir("Mudar cor de destaque para verde") > 0);
+  esperarPronto(&r);
+  assert(mockCorAtual == 2 && r.temUndo);
+  assert(senseacao_desfazer() == 1);
+  assert(mockCorAtual == -1 && mockTemaCor == 12);
+
+  assert(senseacao_pedir("Mudar cor de destaque") > 0);
+  esperarPronto(&r);
+  assert(mockCorAtual == 0 && mockTemaCor == 0);
+  assert(senseacao_desfazer() == 1);
+  assert(mockCorAtual == -1 && mockTemaCor == 12);
 
   puts("  execucao imediata + Desfazer (lista, lembrete, fileira, ajuste): ok");
 
