@@ -137,6 +137,12 @@ void sinopse_comentario(const char *autor, const char *texto, const char *data,
   leitor.posicao = posicao; leitor.total = total;
   copiar(leitor.data, sizeof leitor.data, data ? data : "");
 }
+#ifdef NV_SHOT_HOOKS
+int sinopse_shot_comentario(int *oculto) {
+  *oculto = leitor.oculto;
+  return sinopse_comentario_aberto() ? leitor.posicao : 0;
+}
+#endif
 void sinopse_abrir_ficha(const char *kicker, const char *titulo, const char *meta,
                          const char *texto, const char *credito1, const char *credito2) {
   sinopse_abrir(titulo, texto);
@@ -149,6 +155,10 @@ void sinopse_abrir_ficha(const char *kicker, const char *titulo, const char *met
 }
 int sinopse_ficha_aberta(void) { return sinopse_aberta() && leitor.ficha; }
 static void fecharPonteiro(int a, int b) { (void)a; (void)b; sinopse_fechar(); }
+static void revelarPonteiro(int a, int b) {
+  (void)a; (void)b;
+  if (sinopse_comentario_aberto()) leitor.oculto=0;
+}
 #ifdef NV_TOUCH_UI
 static int rolar(const PonteiroRolagem *e) { return sinopse_aberta() && toquerol_evento(&leitor.toque, e); }
 #endif
@@ -161,7 +171,8 @@ void sinopse_evento(const SDL_Event *e) {
     sinopse_fechar(); return;
   }
   if (leitor.comentario && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) {
-    if (leitor.oculto) leitor.oculto = 0;
+    if (e->key.repeat) return;
+    if (leitor.oculto) revelarPonteiro(0,0);
     else sinopse_fechar();
     return;
   }
@@ -388,7 +399,9 @@ void sinopse_desenhar(void) {
   }
   if (leitor.oculto) {
     TxtLinha aviso = txt_linha_corta(TXT_DET_SIN, i18n("Spoiler — OK para revelar"), 243, 242, 239, 255, texto.w);
-    txt_desenhar_alpha(aviso, texto.x + (texto.w - aviso.w) * .5f, texto.y + (texto.h - aviso.h) * .5f, 1);
+    float ax=texto.x+(texto.w-aviso.w)*.5f, ay=texto.y+(texto.h-aviso.h)*.5f;
+    txt_desenhar_alpha(aviso,ax,ay,1);
+    ponteiro_alvo(ax-16,ay-10,aviso.w+32,aviso.h+20,NULL,revelarPonteiro,0,0);
   } else {
     gfx_recorte(texto.x, texto.y, texto.w, texto.h);
     textoCompleto(estilo, texto.x, texto.y, texto.w, lead, 1);

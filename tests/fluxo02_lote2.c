@@ -15,6 +15,7 @@
 #include "logoapp.h"
 #include "metaprov.h"
 #include "musica.h"
+#include "sinopse.h"
 #include "musicaui.h"
 #include "nv_tokens.h"
 #include "ponteiro.h"
@@ -280,7 +281,46 @@ static void mover(SDL_Keycode k,int n) {
   assentar();
 }
 
+static void tocarCentro(const PonteiroAlvo *a) {
+  SDL_Event e={0};
+  e.type=SDL_FINGERDOWN; e.tfinger.touchId=1; e.tfinger.fingerId=1;
+  e.tfinger.x=(a->x+a->w*.5f)/1920; e.tfinger.y=(a->y+a->h*.5f)/1080;
+  e.tfinger.timestamp=SDL_GetTicks(); despachar(&e);
+  quadros(1);
+  e.type=SDL_FINGERUP; e.tfinger.timestamp=SDL_GetTicks(); despachar(&e);
+  assentar();
+}
+
 static int tocarAlvo(int c,float y,float h);
+static int tocarControle(int faixa,int acao);
+static int tocarRevelar(void);
+
+static PonteiroAlvo alvoLeitura(float y,float h) {
+  const PonteiroAlvo *alvos;
+  int n=ponteiro_teste_lista(&alvos);
+  for (int i=n-1;i>=0;i--) {
+    if (alvos[i].focar && alvos[i].h==h && fabsf(alvos[i].y-y)<20) return alvos[i];
+  }
+  return (PonteiroAlvo){0};
+}
+
+static void trocarEpisodioDuranteOK(void) {
+  CatEp eps[17];
+  for (int i=0;i<17;i++) eps[i]=*cat_episodio(0,i);
+  eventoTecla(SDLK_RETURN,SDL_KEYDOWN);
+  // Sem S2 E1, a coluna 1 passa de S2 E2 para S2 E3 no catálogo republicado.
+  CatEp atualizados[16];
+  memcpy(atualizados,eps,10*sizeof eps[0]);
+  memcpy(atualizados+10,eps+11,6*sizeof eps[0]);
+  cat_definir_episodios(0,atualizados,16);
+  quadro(0);
+  CONF(cat_episodio(0,11)->episodio==3,"a republicação troca S2 E2 por S2 E3 na coluna armada");
+  eventoTecla(SDLK_RETURN,SDL_KEYUP);
+  CONF(reacao_nota(ID_DADOS ":2:2")==0 && reacao_nota(ID_DADOS ":2:3")==0,
+       "republicar episódios entre KEYDOWN e KEYUP invalida a reação armada");
+  cat_definir_episodios(0,eps,17);
+  assentar();
+}
 
 static void setasDuranteEntrada(void) {
   tecla(SDLK_DOWN);
@@ -339,14 +379,26 @@ static void cheios(void) {
   CONF(detail_pediu_reproduzir() && detail_ep_foco(&temp,&ep) && temp==2 && ep==2,
        "OK na Trilha pede a reprodução real do ponto S2 E2");
   ajustes(0);
-  mover(SDLK_DOWN,2); gravar("ratings","S2 E2");
+  mover(SDLK_DOWN,2);
+  CONF(reacao_nota(ID_DADOS ":2:2")==0,"o Ratings canônico começa sem voto salvo no cartão");
+  gravar("ratings","S2 E2");
   mover(SDLK_DOWN,1); medir("Loved it","Baixo entra nas reações sem roubar o foco inicial da nota");
   gravarPng("prova","ratings-reacoes-focadas");
   mover(SDLK_RIGHT,1); medir("Liked it","Direita move o destaque entre as reações");
   mover(SDLK_UP,1); medir("S2 E2","Cima devolve o foco à nota do episódio");
+  mover(SDLK_DOWN,1); mover(SDLK_RIGHT,1);
+  trocarEpisodioDuranteOK();
+  medir("S2 E2","a nota do episódio volta a receber o foco após invalidar a reação");
   tecla(SDLK_RETURN); assentar();
   medir("Loved","OK na nota do episódio abre a reação herdada");
+  CONF(dethero_nota_aberta() && reacao_nota(ID_DADOS ":2:2")==0,
+       "OK no cartão abre o modal sem gravar voto");
   mover(SDLK_ESCAPE,1);
+  mover(SDLK_DOWN,1); mover(SDLK_RETURN,1);
+  CONF(!dethero_nota_aberta() && reacao_nota(ID_DADOS ":2:2")==dethero_nota_valor(DETHERO_NOTA_AMEI) &&
+       !reacao_nota(ID_DADOS ":2:3") && !reacao_nota(ID_DADOS),
+       "OK em Loved it grava apenas a reação do episódio, sem modal");
+  mover(SDLK_UP,1); gravarPng("prova","ratings-voto-salvo");
   CONF(tocarAlvo(DETHERO_NOTA_CURTI,810,62),"Ratings registrou o alvo tátil de Curti");
   CONF(reacao_nota(ID_DADOS ":2:2")==dethero_nota_valor(DETHERO_NOTA_CURTI) && reacao_nota(ID_DADOS)==0,
        "toque grava Curti no episódio selecionado");
@@ -388,12 +440,22 @@ static void cheios(void) {
   char criador[192], periodo[24];
   extras_ficha_creditos(ID_DADOS,criador,sizeof criador,periodo,sizeof periodo);
   CONF(!strcmp(criador,"Ronan Bennett") && !strcmp(periodo,"2025–2026"),"About recebe criador e período da ficha do TMDB");
-  extras_ficha_creditos(ID_VAZIO,criador,sizeof criador,periodo,sizeof periodo);
+  extras_ficha_creditos(ID_DADOS ":2:2",criador,sizeof criador,periodo,sizeof periodo);
+  CONF(!strcmp(criador,"Ronan Bennett") && !strcmp(periodo,"2025–2026"),"a ficha normaliza um IMDb composto");
+  extras_ficha_creditos(ID_VAZIO ":2:2",criador,sizeof criador,periodo,sizeof periodo);
   CONF(!criador[0] && !periodo[0],"a ficha do TMDB não empresta créditos a outro título");
   mover(SDLK_RETURN,1);
   mover(SDLK_RIGHT,2);
   assert(pessoa_ler(7306,"{\"name\":\"Tom Hardy\",\"biography\":\"Tom Hardy plays Harry Da Souza, the fixer caught between two London crime families.\"}","2026-12-01"));
   assentar(); gravar("cast-orbita","Tom Hardy");
+  PessoaBioResumo bio={0};
+  pessoa_bio_resumo(7306,&bio);
+  CONF(strstr(bio.texto,"Tom Hardy plays Harry")!=NULL,"o cache traz a bio do ator focado");
+  pessoa_bio_resumo(64,&bio);
+  CONF(!bio.texto[0],"trocar de ator não reutiliza a bio anterior");
+  assert(pessoa_ler(7306,"{\"name\":\"Tom Hardy\",\"biography\":\"Updated biography.\"}","2026-12-01"));
+  pessoa_bio_resumo(7306,&bio);
+  CONF(!strcmp(bio.texto,"Updated biography."),"a publicação atualiza o cache da bio");
   mover(SDLK_DOWN,1);
   mover(SDLK_RIGHT,1);
   int oficial, tempVideo;
@@ -407,13 +469,38 @@ static void cheios(void) {
   mover(SDLK_ESCAPE,1);
   medir("Official Series Trailer","Back do trailer restaura o cartão de origem");
   trailer_teste_falso(-1);
+  CONF(!musicaui_previa_disponivel(),"consultar a capacidade antes de Music não inicializa a prévia");
   mover(SDLK_DOWN,1);
+  CONF(musicaui_previa_disponivel(),"a atualização de Music prepara a capacidade da prévia");
   mover(SDLK_RIGHT,2);
   VideoSimulacao simulacao={.aceita=1,.ativaAoTocar=1,.pronto=1,.pos=12,.duracao=30};
   video_simular(&simulacao);
   tecla(SDLK_RETURN); assentar();
   CONF(musicaui_previa_em_curso(ID_DADOS,2,2) && !strcmp(video_url_atual(),PREVIA),"OK na faixa abre sua prévia no backend do player");
   gravar("music","Harrigans’ War");
+  CONF(tocarControle(2,-1) && musicaui_previa_em_curso(ID_DADOS,2,1) && !strcmp(video_url_atual(),PREVIA_ANTERIOR),
+       "Anterior por toque carrega a prévia da faixa anterior");
+  CONF(tocarControle(1,2) && musicaui_previa_em_curso(ID_DADOS,2,2) && !strcmp(video_url_atual(),PREVIA),
+       "prévia aleatória por toque carrega a outra faixa elegível");
+  simulacao.pos=30; simulacao.tocando=1;
+  video_simular(&simulacao); quadros(1);
+  CONF(!video_tocando(),"a prévia aleatória termina aos 30 s sem enfileirar outra faixa");
+  simulacao.pos=12; simulacao.tocando=0;
+  video_simular(&simulacao);
+  CONF(tocarControle(0,0) && musicaui_aberta(),"Abrir álbum por toque encaminha ao player com fila");
+  mover(SDLK_RIGHT,1); mover(SDLK_RETURN,1);
+  char primeiraPrevia[768]; snprintf(primeiraPrevia,sizeof primeiraPrevia,"%s",video_url_atual());
+  CONF(video_tocando() && (!strcmp(primeiraPrevia,PREVIA) || !strcmp(primeiraPrevia,PREVIA_ANTERIOR)),
+       "o Shuffle do álbum toca uma das prévias elegíveis");
+  simulacao.pos=30; simulacao.tocando=1;
+  video_simular(&simulacao); quadros(1);
+  simulacao.pos=12; simulacao.tocando=0;
+  video_simular(&simulacao); quadros(2);
+  CONF(video_tocando() && !strcmp(video_url_atual(),!strcmp(primeiraPrevia,PREVIA) ? PREVIA_ANTERIOR : PREVIA),
+       "o Shuffle do álbum avança para a outra prévia da fila");
+  mover(SDLK_ESCAPE,2);
+  for (int i=0;i<150 && musicaui_visivel();i++) quadros(1);
+  CONF(tocarControle(2,0) && musicaui_previa_em_curso(ID_DADOS,2,2),"o controle de reproduzir retoma uma prévia");
   mover(SDLK_DOWN,1);
   CONF(!musicaui_previa_em_curso(ID_DADOS,2,2),"sair de Music encerra a prévia");
   video_simular(NULL);
@@ -422,14 +509,53 @@ static void cheios(void) {
   mover(SDLK_RETURN,1);
   gravarPng("prova","comments-spoiler-protegido");
   medir("papaboogy","OK mantém a proteção na órbita de Comments");
+  CONF(!sinopse_aberta(),"OK na órbita não revela spoiler nem abre leitor");
+  mover(SDLK_RIGHT,3); mover(SDLK_RETURN,1);
+  eventoTecla(SDLK_RETURN,SDL_KEYDOWN);
+  eventoTecla(SDLK_RETURN,SDL_KEYDOWN); // TPK pode repetir sem marcar repeat.
+  eventoTecla(SDLK_RETURN,SDL_KEYUP);
+  assentar();
+  int protegido=0;
+  CONF(sinopse_shot_comentario(&protegido)==1 && protegido,
+       "OK sobre spoiler abre protegido mesmo com KEYDOWN repetido");
+  gravarPng("prova","comments-leitor-protegido");
   mover(SDLK_RIGHT,1);
+  CONF(sinopse_shot_comentario(&protegido)==2 && !protegido,"Direita navega do spoiler ao comentário seguinte");
+  mover(SDLK_LEFT,1);
+  CONF(sinopse_shot_comentario(&protegido)==1 && protegido,"Esquerda chega ao spoiler sem revelar o texto");
+  mover(SDLK_RETURN,1);
+  CONF(sinopse_shot_comentario(&protegido)==1 && !protegido,"OK deliberado revela apenas no leitor");
+  gravarPng("prova","comments-leitor-revelado");
+  mover(SDLK_ESCAPE,1);
+  CONF(!sinopse_aberta(),"Back do leitor devolve o foco à lista");
+  mover(SDLK_RETURN,1);
+  CONF(sinopse_shot_comentario(&protegido)==1 && protegido,"reabrir na mesma linha mantém o spoiler protegido");
+  CONF(tocarRevelar() && sinopse_shot_comentario(&protegido)==1 && !protegido,
+       "o toque no aviso do leitor revela o spoiler deliberadamente");
+  mover(SDLK_ESCAPE,1); mover(SDLK_ESCAPE,1);
+  mover(SDLK_LEFT,3); mover(SDLK_RETURN,1);
+  CONF(!sinopse_aberta(),"a revelação no leitor não se propaga à órbita");
+  mover(SDLK_RIGHT,1);
+  medir("toastedzen","Back da lista devolve o foco à órbita de Comments");
+  PonteiroAlvo comentarios=alvoLeitura(826,58);
   mover(SDLK_DOWN,1); mover(SDLK_RIGHT,1); gravar("quotes-fim","Harry Da Souza");
+  PonteiroAlvo frases=alvoLeitura(720,60);
   mover(SDLK_LEFT,2); medir("Eddie Harrigan","Quotes no início não faz wrap");
   mover(SDLK_DOWN,1); medir("Details","Details condicional permanece abaixo de Quotes");
   gravarPng("prova","details");
   mover(SDLK_UP,1); medir("Eddie Harrigan","Details devolve o foco a Quotes");
   mover(SDLK_UP,1); medir("toastedzen","Comments lembra a coluna ao voltar de Quotes");
   mover(SDLK_ESCAPE,1); medir("Continue S2:E2","Back das seções retorna ao primário");
+  // Reabra com a rolagem em zero para iniciar uma entrada real desde o hero.
+  abrir(0);
+  tecla(SDLK_DOWN); quadro(0);
+  CONF(comentarios.focar && frases.focar && detail_shot_rolagem()<.65f,
+       "a entrada começa com alvos conhecidos de Comments e Quotes da captura anterior");
+  // Entrega o foco do alvo registrado no quadro anterior, antes do KEYUP de toque.
+  if (comentarios.focar) comentarios.focar(comentarios.a,comentarios.b);
+  if (frases.focar) frases.focar(frases.a,frases.b);
+  assentar();
+  medir("S2 E2","alvos de Comments e Quotes não roubam foco durante a entrada");
 }
 
 static int tocarAlvo(int c,float y,float h) {
@@ -438,13 +564,31 @@ static int tocarAlvo(int c,float y,float h) {
   for (int i=n-1;i>=0;i--) {
     const PonteiroAlvo *a=&alvos[i];
     if (!a->focar || a->b!=c || fabsf(a->y-y)>20 || a->h!=h) continue;
-    SDL_Event e={0};
-    e.type=SDL_FINGERDOWN; e.tfinger.touchId=1; e.tfinger.fingerId=1;
-    e.tfinger.x=(a->x+a->w*.5f)/1920; e.tfinger.y=(a->y+a->h*.5f)/1080;
-    e.tfinger.timestamp=SDL_GetTicks(); despachar(&e);
-    quadros(1);
-    e.type=SDL_FINGERUP; e.tfinger.timestamp=SDL_GetTicks(); despachar(&e);
-    assentar();
+    tocarCentro(a);
+    return 1;
+  }
+  return 0;
+}
+
+static int tocarControle(int faixa,int acao) {
+  const PonteiroAlvo *alvos;
+  int n=ponteiro_teste_lista(&alvos);
+  for (int i=n-1;i>=0;i--) {
+    const PonteiroAlvo *a=&alvos[i];
+    if (a->focar || !a->ativar || a->a!=faixa || a->b!=acao || fabsf(a->y-814)>20 || a->h!=55) continue;
+    tocarCentro(a);
+    return 1;
+  }
+  return 0;
+}
+
+static int tocarRevelar(void) {
+  const PonteiroAlvo *alvos;
+  int n=ponteiro_teste_lista(&alvos);
+  for (int i=n-1;i>=0;i--) {
+    const PonteiroAlvo *a=&alvos[i];
+    if (a->focar || !a->ativar || a->y<400 || a->y>700 || fabsf(a->x+a->w*.5f-954)>2) continue;
+    tocarCentro(a);
     return 1;
   }
   return 0;

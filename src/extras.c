@@ -2278,9 +2278,11 @@ int extras_do_titulo(const char *imdb, long tmdbId) {
   pthread_mutex_unlock(&trava);
   return ok;
 }
-void extras_ficha_creditos(const char *id, char *criador, size_t nc, char *periodo, size_t np) {
+void extras_ficha_creditos(const char *imdb, char *criador, size_t nc, char *periodo, size_t np) {
+  char id[24];
+  exrId(imdb, id, sizeof id);
   pthread_mutex_lock(&trava);
-  int mesmo = id && !strcmp(id,idPedido);
+  int mesmo = id[0] && !strcmp(id,idPedido);
   snprintf(criador,nc,"%s",mesmo ? fichaCriadores : "");
   snprintf(periodo,np,"%s",mesmo ? fichaPeriodo : "");
   pthread_mutex_unlock(&trava);

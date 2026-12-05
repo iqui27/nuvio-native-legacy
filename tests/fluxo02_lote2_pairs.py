@@ -47,8 +47,8 @@ def main(lot, app, log):
     diagnostics.mkdir(exist_ok=True)
     sums = []
     for state in ("ratings-numeros", "ratings-numeros-sem-audiencia", "more-like-this", "details",
-                  "trilha-baixa-focada", "trilha-pico-focado", "ratings-reacoes-focadas",
-                  "comments-spoiler-protegido"):
+                  "trilha-baixa-focada", "trilha-pico-focado", "ratings-reacoes-focadas", "ratings-voto-salvo",
+                  "comments-spoiler-protegido", "comments-leitor-protegido", "comments-leitor-revelado"):
         source = app / f"prova-{state}.png"
         with Image.open(source) as image:
             if image.size != (1920, 1080):

@@ -36,7 +36,9 @@ void musicaui_origem(GfxRect r) { origem=r; }
 int musicaui_visivel(void) { return ui.aberta || abertura>.001f; }
 static void voltar(void) { parar(); ui.aberta=0; }
 
-static int suporta(void) {
+static int suportePrevia = -1;
+
+static int consultarSuporte(void) {
 #if defined(NV_MUSICA_SHOT)
   return 1;
 #elif defined(__APPLE__) || defined(NV_LINUX_DESKTOP) || defined(NV_TIZEN3_LITE)
@@ -44,6 +46,16 @@ static int suporta(void) {
 #else
   return video_iniciar_auto();
 #endif
+}
+void musicaui_preparar_previa(void) {
+  if (suportePrevia < 0) suportePrevia = consultarSuporte();
+}
+int musicaui_previa_disponivel(void) { return suportePrevia > 0; }
+
+static int suporta(void) {
+  // Uma ação explícita pode tentar novamente após uma falha do backend.
+  if (suportePrevia <= 0) suportePrevia = consultarSuporte();
+  return suportePrevia;
 }
 static int ocupado(void) { return player_aberto() || player_retido() || player_mini_ativo(); }
 static void parar(void) {
@@ -83,8 +95,6 @@ static void tocar(int faixa, int shuffle) {
   int k = mus_previa_iniciar(&ui.p, &ui.a, faixa, shuffle, SDL_GetTicks(), SDL_GetTicks(), 0);
   if (k >= 0) { ui.atualizada = ui.retentou = 0; ui.indisponivel[k] = 0; ui.pendente = 1; ui.mudou = SDL_GetTicks(); ui.foco = 5 + k; }
 }
-int musicaui_previa_disponivel(void) { return suporta(); }
-
 int musicaui_previa_faixa(const MusAlbum *a, const char *imdb, int temp, int faixa) {
   if (faixa<0 || faixa>=a->n || !a->faixa[faixa].previa[0]) return 0;
   if (ui.embutida && ui.temp == temp && !strcmp(ui.imdb,imdb) && ui.p.faixa == faixa) {

@@ -157,6 +157,8 @@ static int heroServidor(void);
 static int heroSpecAtivo(void);
 static int rolagemTransitando(void);
 static void rolagemAbrirAba(void);
+static int rolagemArmarReacao(int c, int acao);
+static int rolagemReacaoValida(int c);
 static void rolagemReacaoAtivar(int c, int acao);
 static void revalidarIdx(void);
 static void heroSpecFecharOverlays(void);
@@ -730,6 +732,9 @@ static int ehSerie(void);
 static int comentEp = 0;
 static unsigned char comRevelados[2][EX_COMENT_MAX];
 static int comInteiro = -1;
+static int comLeitor = -1, comLeitorEp;
+static OkGesto comLeitorGesto;
+static PessoaBioResumo bioElenco;
 static int comOculto(int i) {
   int ep=ehSerie() && comentEp;
   return i>=0 && i<EX_COMENT_MAX && !comRevelados[ep][i] &&
@@ -739,9 +744,20 @@ static void comAbrir(int i) {
   int ep=ehSerie() && comentEp;
   int n=ep ? extras_n_comentarios_ep() : extras_n_comentarios();
   if (i<0 || i>=n || i>=EX_COMENT_MAX) return;
-  if (comOculto(i)) {
-    if (!heroSpecAtivo()) comRevelados[ep][i]=1;
-  } else comInteiro=i;
+  if (comOculto(i)) comRevelados[ep][i]=1;
+  else comInteiro=i;
+}
+static void comAbrirLeitor(int ep, int i) {
+  int n=ep ? extras_n_comentarios_ep() : extras_n_comentarios();
+  if (i<0 || i>=n) return;
+  sinopse_comentario(ep ? extras_comentario_ep_usuario(i) : extras_comentario_usuario(i),
+    ep ? extras_comentario_ep_texto(i) : extras_comentario_texto(i),
+    extras_comentario_data(ep,i),
+    ep ? extras_comentario_ep_nota(i) : extras_comentario_nota(i),
+    ep ? extras_comentario_ep_curtidas(i) : extras_comentario_curtidas(i),
+    extras_comentario_respostas(ep,i),extras_comentario_spoiler(ep,i),i+1,n);
+  comLeitor=sinopse_aberta() ? i : -1;
+  comLeitorEp=ep;
 }
 // O EPISODIO DOS COMENTARIOS: o ultimo que o foco pisou na fileira de
 // episodios (temporada/numero), 0 enquanto o foco nao passou por la. O dono
@@ -1925,7 +1941,9 @@ static void abrirInterno(const HomeItem *it) {
   detmais_zerar();
   heroReiniciar();
   focoVersao = 0; epRevelaT = epRevelaE = -1;
-  memset(comRevelados,0,sizeof comRevelados); comInteiro=-1;
+  memset(comRevelados,0,sizeof comRevelados); comInteiro=comLeitor=-1;
+  comLeitorGesto=(OkGesto){0};
+  bioElenco=(PessoaBioResumo){0};
   lowerList=lowerCursor=studioBrowse=0;
   lowerEnter=lowerScroll=lowerScrollVel=lowerTarget=0;
   memset(lowerFocus,0,sizeof lowerFocus);
@@ -4007,8 +4025,11 @@ static void heroSpecAgir(int acao, const HeroAlvo *alvoGesto) {
     if (serie && !a->temEp) return;   // a nota da serie nao e deste botao
     heroSpecNotaTemEp = serie && a->temEp;
     heroSpecNotaT = a->t; heroSpecNotaE = a->e;
-    if (heroSpecNotaTemEp) snprintf(chave, sizeof chave, "%s:%d:%d", a->imdb, a->t, a->e);
-    else snprintf(chave, sizeof chave, "%s", a->imdb);
+    if (heroSpecNotaTemEp) {
+      char id[64];
+      idbase_copiar(a->imdb,id,sizeof id);
+      snprintf(chave,sizeof chave,"%s:%d:%d",id,a->t,a->e);
+    } else snprintf(chave, sizeof chave, "%s", a->imdb);
     dethero_nota_abrir(chave, a->imdb, heroSpecSaida.botao[DET_HERO_NOTA]);
   } else if (acao == ACAO_MAIS) heroSpecAbrirMais();
 }
@@ -4089,7 +4110,17 @@ static void detail_evento_(const SDL_Event *e) {
     okLimpar();
   if (musicaui_visivel()) { if (musicaui_aberta()) musicaui_evento(e); return; }
   pediuRelogio = 0;
-  if (sinopse_aberta()) { sinopse_evento(e); return; }
+  int leitorAberto=sinopse_aberta();
+  if (!leitorAberto || !sinopse_comentario_aberto()) comLeitor=-1;
+  if (okgesto_filtrar(&comLeitorGesto,e,lowerList==1 || comLeitor>=0 ? 0 : -1,0)) return;
+  if (leitorAberto) {
+    if (comLeitor>=0 && e->type==SDL_KEYDOWN &&
+        (e->key.keysym.sym==SDLK_LEFT || e->key.keysym.sym==SDLK_RIGHT)) {
+      comAbrirLeitor(comLeitorEp,comLeitor+(e->key.keysym.sym==SDLK_RIGHT ? 1 : -1));
+    } else sinopse_evento(e);
+    if (!sinopse_aberta()) comLeitor=-1;
+    return;
+  }
   // HERO [spec]: a reacao de hoje (BExHu) e a confirmacao de Start over
   // (vcR3S) comem o teclado enquanto abertas.
   if (dethero_nota_aberta()) { dethero_nota_evento(e); return; }
@@ -4123,17 +4154,8 @@ static void detail_evento_(const SDL_Event *e) {
         e->key.keysym.scancode==NV_SCANCODE_BACK) lowerList=0;
     else if (k==SDLK_DOWN && lowerCursor+1<n) lowerCursor++;
     else if (k==SDLK_UP && lowerCursor>0) lowerCursor--;
-    else if (lowerList==1 && (k==SDLK_RETURN || k==SDLK_KP_ENTER)) {
-      if (!lowerFeed() && comOculto(lowerCursor)) comAbrir(lowerCursor);
-      else {
-        int ep=lowerFeed();
-        sinopse_comentario(ep ? extras_comentario_ep_usuario(lowerCursor) : extras_comentario_usuario(lowerCursor),
-          ep ? extras_comentario_ep_texto(lowerCursor) : extras_comentario_texto(lowerCursor),"",
-          ep ? extras_comentario_ep_nota(lowerCursor) : extras_comentario_nota(lowerCursor),
-          ep ? extras_comentario_ep_curtidas(lowerCursor) : extras_comentario_curtidas(lowerCursor),0,
-          ep ? extras_comentario_ep_spoiler(lowerCursor) : 0,lowerCursor+1,n);
-      }
-    }
+    else if (lowerList==1 && !e->key.repeat && (k==SDLK_RETURN || k==SDLK_KP_ENTER))
+      comAbrirLeitor(lowerFeed(),lowerCursor);
     return;
   }
   // The shared rating island owns every event until it closes.
@@ -4342,6 +4364,11 @@ static void detail_evento_(const SDL_Event *e) {
     // A soltura de OUTRA tecla fisica de OK nao conclui este gesto.
     if (okTecla && okgesto_id(e) != okTecla) return;
     if (okBloqueadoEntrada) { okLimpar(); return; }
+    if (rolagemReacao>=0 && !rolagemReacaoValida(foco.coluna)) {
+      rolagemReacao=-1;
+      okLimpar();
+      return;
+    }
     dur = ponteiro_ok_longo() ? NV_HOLD_MS : SDL_GetTicks() - okDesceEm;
     { int armada = okAcaoArmada;
       HeroAlvo alvo = okAlvo;
@@ -4567,7 +4594,9 @@ static void detail_evento_(const SDL_Event *e) {
         if (ci) extras_pedir_comentarios_ep(ci->imdb,0,0);
       }
     } else if (foco.fileira == SEC_COMENTARIOS) {
-      comAbrir(foco.coluna-nPilulasCom());
+      int ep=ehSerie() && comentEp, c=foco.coluna-nPilulasCom();
+      if (!heroSpecAtivo()) comAbrir(c);
+      else if (!extras_comentario_spoiler(ep,c)) comAbrirLeitor(ep,c);
     } else if (foco.fileira == SEC_TRAILERS) {
       // OK num trailer. Onde ha pagina (Samsung), o trailer toca AQUI, em
       // tela cheia e com som, atras do canvas (trailer.h) — era o #82: o
@@ -4840,22 +4869,14 @@ static void detail_evento_(const SDL_Event *e) {
   if (heroSpecAtivo()) {
     int episodioNota = foco.fileira == SEC_NOTAS && rolagemColunaNumeros(foco.coluna) < 0 &&
                        rolagemTemNotasEp() && secaoN(SEC_EPISODIOS);
-    if (!episodioNota) rolagemReacao = -1;
+    if (!episodioNota || (rolagemReacao>=0 && !rolagemReacaoValida(foco.coluna))) rolagemReacao = -1;
     if (rolagemReacao >= 0 && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
       rolagemReacao = det_mover(rolagemReacao,DETHERO_NOTA_N,k==SDLK_RIGHT ? 1 : -1);
       return;
     }
     if (rolagemReacao >= 0 && k == SDLK_UP) { rolagemReacao = -1; return; }
-    if (episodioNota && k == SDLK_DOWN && rolagemReacao < 0 && !rolagemTransitando()) {
-      const CatItem *ci = cat_item(idx);
-      const CatEp *ep = cat_episodio(idx,epAbsoluto(foco.coluna));
-      if (ci && ci->imdb[0] && ep) {
-        char chave[96];
-        snprintf(chave,sizeof chave,"%s:%d:%d",ci->imdb,ep->temporada,ep->episodio);
-        rolagemReacao = dethero_nota_item(reacao_nota(chave));
-        return;
-      }
-    }
+    if (episodioNota && k == SDLK_DOWN && rolagemReacao < 0 && !rolagemTransitando() &&
+        rolagemArmarReacao(foco.coluna,-1)) return;
     if (k == SDLK_DOWN) rolagemReacao = -1;
     if (k == SDLK_LEFT || k == SDLK_RIGHT) {
       if (foco.fileira != SEC_TEMPORADAS || k == SDLK_RIGHT || foco.coluna > colTemp(0))
@@ -5215,8 +5236,10 @@ static float blocoAnt[3] = { -1.0f, -1.0f, -1.0f };   // Notas / Numeros / Progr
 
 static void detail_atualizar_(float dt, Uint32 agora) {
   if (musicaui_visivel()) { musicaui_atualizar(agora); return; }
-  if (nivel && foco.fileira == SEC_MUSICAS && !saindo) musicaui_atualizar(agora);
-  else musicaui_previa_sair();
+  if (nivel && foco.fileira == SEC_MUSICAS && !saindo) {
+    if (heroSpecAtivo() && musEstadoAtual(NULL)==MUS_PRONTO) musicaui_preparar_previa();
+    musicaui_atualizar(agora);
+  } else musicaui_previa_sair();
   heroSpecConfirmacao();
   heroSpecManterFoco();
   // A escolha do menu nativo do macOS chega aqui direto (detmais.h).
@@ -9989,7 +10012,7 @@ static float desenhaFrases(float x, float y, float a) {
 // PONTEIRO (#99). r < 0 = botao `c` do hero (nivel 0); senao secao r, coluna
 // c (nivel 1) — as mesmas variaveis que as setas mexem em detail_evento.
 static void ponteiroDetalhe(int r, int c) {
-  if (corpoSobArte()) return;
+  if (corpoSobArte() || ((r==SEC_COMENTARIOS || r==SEC_FRASES) && rolagemTransitando())) return;
 #ifdef NV_DESKTOP_UI
   // Hover updates identity without asking the document or row to scroll.
   if (ponteiro_mouse()) {
@@ -10263,7 +10286,7 @@ static void desenhaLowerList(float a) {
   float cy=clip.y;
   for (int i=0;i<n;i++) {
     int ep=lowerFeed();
-    const char *text=quotes ? seriefrases_texto(i) : (ep ? extras_comentario_ep_spoiler(i) : comOculto(i)) ? i18n("Contém spoiler · OK para ler") :
+    const char *text=quotes ? seriefrases_texto(i) : extras_comentario_spoiler(ep,i) ? i18n("Contém spoiler · OK para ler") :
       ep ? extras_comentario_ep_texto(i) : extras_comentario_texto(i);
     char credit[256];
     if (quotes) quoteCredit(i,credit,sizeof credit);

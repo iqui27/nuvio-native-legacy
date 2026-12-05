@@ -7755,6 +7755,7 @@
   { "Pré-carregar vídeo", "Preload video" },
   { "Pré-selecionado no provedor", "Pre-selected for this provider" },
   { "Prévia", "Preview" },
+  { "Prévia aleatória", "Random preview" },
   { "Prévia ao vivo", "Live preview" },
   { "Prévia ao vivo no guia", "Live preview in the guide" },
   { "Prévia bloqueada", "Preview locked" },
