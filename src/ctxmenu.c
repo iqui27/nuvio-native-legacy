@@ -1668,12 +1668,14 @@ static void ponteiroPalcoAtivar(int i, int b) {
 static void ilhaCtx(GfxRect p, float raioPx, float a) {
   const int vid = ajustes_vidro();
   float raio = raioPx / p.h;
+  // Frost uses the backdrop under the sheet, with its own shadow drawn above it.
+  if (vid) {
+    gfx_vidro_folha_com_sombra(p, raioPx, a);
+    return;
+  }
   gfx_sombra_sob((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f }, 1.0f, 0, 0.5f,
-                 0, 0, 0, .42f * a, p, raioPx, vid ? 0.0f : .98f * a);
-  // Frost on: the shared glass material alone. The old .985 opaque base under it
-  // hid the blur, so the quick menu read flat.
-  if (vid) gfx_vidro_folha(p, raio, a);
-  else gfx_cor(p, raio, .071f, .075f, .086f, .98f * a);
+                 0, 0, 0, .42f * a, p, raioPx, .98f * a);
+  gfx_cor(p, raio, .071f, .075f, .086f, .98f * a);
   if (!vid) gfx_luz_canto(p, raio, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f * a);
 }
 

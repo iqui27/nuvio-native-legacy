@@ -88,20 +88,6 @@ static void regiao_shot(const char *sufixo) {
   SDL_FreeSurface(s); free(pix);
 }
 
-// One window of the governor: GOV_JANELA frames, each `ms` long, target 16.7.
-static void janela(double ms) { int i; for (i = 0; i < 150; i++) gfx_vidro_governar(ms, 16.7); }
-
-// The workload the next governor windows see: n glasses of `area` px^2; in a
-// trial the glass is flat, in the baseline it is frosted.
-static void cena(int n, int area, int prova) {
-  gfx_vidro_com_fonte = prova ? 0 : n; gfx_vidro_chapados = prova ? n : 0; gfx_vidro_area = area;
-}
-// One window that alternates two scenes (every frame differs from the last).
-static void janela_mista(double ms, int n1, int n2) {
-  int i;
-  for (i = 0; i < 150; i++) { cena(i & 1 ? n1 : n2, 900000, 0); gfx_vidro_governar(ms, 16.7); }
-}
-
 int main(void) {
   static char dir[] = "/tmp/nuvio-vidro-qual-XXXXXX";
   char cam[700];
@@ -111,7 +97,13 @@ int main(void) {
   GLuint fbo, tex;
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
+#ifdef NV_LINUX_DESKTOP
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#endif
   SDL_Window *w = SDL_CreateWindow("vidro", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN); assert(w);
   assert(SDL_GL_CreateContext(w));
   glGenTextures(1, &tex); glBindTexture(GL_TEXTURE_2D, tex);
@@ -155,7 +147,7 @@ int main(void) {
   setenv("NUVIO_SHOT_VIDRO_QUAL", "0", 1); ajustes_teste_vidro_env();
   assert(ajustes_vidro_qualidade() == 0);
   roda(150, &t); roda(20, &t);
-  confere(cap == 1 && fonte > 0 && !gfx_vidro_degradado(), "Automatica: frost at first");
+  confere(cap == 1 && fonte > 0 && !gpun_fosco_vetado(), "Automatica: frost at first");
   {
     unsigned char p[4], first[4], second[4];
     gfx_vidro_sujar();
@@ -247,76 +239,6 @@ int main(void) {
     regiao_fundo = .05f;
     setenv("NUVIO_SHOT_VIDRO_QUAL", "0", 1); ajustes_teste_vidro_env();
   }
-  roda(1, &t);
-  for (i = 0; i < 3; i++) janela(40.0);
-  janela(16.7);
-  for (i = 0; i < 3; i++) janela(40.0);
-  confere(!gfx_vidro_degradado(), "governor: 3 janky windows, a clean one, 3 more: no drop");
-  janela(20.0);   // 20 ms < 1.5 x 16.7: not janky either
-  for (i = 0; i < 3; i++) janela(40.0);
-  confere(!gfx_vidro_degradado(), "governor: a window of normal frames resets the count");
-  janela(40.0);   // the 4th janky window in a row: starts the trial
-  confere(gfx_vidro_degradado(), "governor: 4 janky windows in a row start the smoked trial");
-  roda(1, &t);   // the switch frame may still run the capture that was queued before
-  roda(20, &t);
-  janela(8.0);   // the trial window is much faster: the drop stays
-  confere(gfx_vidro_degradado(), "governor: trial improved the frame time, the drop stays");
-  printf("depois do governador: cap<=%d pas<=%d fonte=%d chapado=%d\n", cap, pas, fonte, chapado);
-  confere(cap == 0 && pas == 0 && fonte == 0 && chapado > 0, "after the drop: smoked glass, no capture");
-
-  // Never flips back: a long run of perfect frames, and the Alta setting too
-  // (the drop is only for Automatica; Alta stays frost).
-  for (i = 0; i < 10; i++) janela(8.0);
-  roda(20, &t);
-  confere(gfx_vidro_degradado() && cap == 0 && fonte == 0, "governor: fast frames never bring the frost back");
-  setenv("NUVIO_SHOT_VIDRO_QUAL", "2", 1); ajustes_teste_vidro_env();
-  roda(20, &t);
-  confere(cap == 1 && fonte > 0, "Alta ignores the governor (frost)");
-
-  // Slowness the glass did not cause: the trial window is as slow as before, so
-  // the frost comes back and the governor stops for the session (no second trial).
-  gfx_vidro_governar_zerar();
-  setenv("NUVIO_SHOT_VIDRO_QUAL", "0", 1); ajustes_teste_vidro_env();
-  roda(20, &t);
-  for (i = 0; i < 4; i++) janela(40.0);
-  confere(gfx_vidro_degradado(), "governor: trial started");
-  roda(1, &t); roda(20, &t);
-  janela(40.0);
-  confere(!gfx_vidro_degradado(), "governor: no improvement without glass, the frost is restored");
-  roda(1, &t); roda(20, &t);
-  confere(cap == 1 && fonte > 0, "governor: frost drawn again after the failed trial");
-  for (i = 0; i < 10; i++) janela(40.0);
-  confere(!gfx_vidro_degradado(), "governor: never trips again after the trial");
-
-  // Workload changes (review P1). The governor only judges EQUIVALENT workloads.
-  // (a) baseline: 3 janky windows on a busy screen, then a 4th on another screen
-  //     does not start a trial.
-  gfx_vidro_governar_zerar();
-  cena(6, 3000000, 0);
-  for (i = 0; i < 3; i++) janela(40.0);
-  cena(2, 400000, 0);
-  janela(40.0);
-  confere(!gfx_vidro_degradado(), "governor: 3 janky windows + 1 on another screen: no trial");
-  janela(40.0); janela(40.0); janela(40.0);
-  confere(gfx_vidro_degradado(), "governor: 4 janky windows on the same screen start the trial");
-  // (b) trial interrupted by a cheaper scene: 40 -> 25 ms is not the glass.
-  cena(1, 100000, 1);
-  janela(25.0);
-  confere(!gfx_vidro_degradado(), "governor: trial on a cheaper scene is dropped, no permanent Desempenho");
-  cena(6, 3000000, 0);
-  for (i = 0; i < 6; i++) janela(40.0);
-  confere(!gfx_vidro_degradado(), "governor: at most one trial, the interrupted one ends it");
-  // (c) the reverse: trial window on a costlier scene must not end the governor.
-  cena(9, 5000000, 1);
-  janela(60.0);
-  confere(!gfx_vidro_degradado(), "governor: trial on a costlier scene is dropped");
-  cena(6, 3000000, 0);
-  for (i = 0; i < 6; i++) janela(40.0);
-  confere(!gfx_vidro_degradado(), "governor: the second interrupted trial stays ended");
-  // (d) a window that mixes scenes proves nothing: 4 of them never start a trial.
-  gfx_vidro_governar_zerar();
-  for (i = 0; i < 6; i++) janela_mista(40.0, 6, 2);
-  confere(!gfx_vidro_degradado(), "governor: windows mixing scenes never start a trial");
 
   // Interface de vidro OFF with frost kept (Alta): no glass consumes a
   // backdrop, so the zero-region fallback must not blur the full screen on
@@ -334,7 +256,6 @@ int main(void) {
 
   // Automatic ladder, rung 1: one Kawase pass less, the glass stays frosted.
   setenv("NUVIO_SHOT_VIDRO_QUAL", "0", 1); ajustes_teste_vidro_env();
-  gfx_vidro_governar_zerar();
   gpun_teste_reiniciar();
   roda(30, &t);
   { int completo = pas;
@@ -377,38 +298,30 @@ int main(void) {
     printf("rung1 zero-region init captures=%d pixel=%u,%u,%u\n", gfx_vidro_capturas, first[0], first[1], first[2]);
     confere(gfx_vidro_capturas == 1 && abs((int)first[0] - first[1]) <= 2,
             "F1c: ladder rung 1 (quality 3) pre-foreground full-screen blur when frost first appears");
-    // F3: gfx_vidro_governar has no production caller (only this test and
-    // other tests). Do not read a pass here as proof a C9 reaches the state.
-    // Force the flag at quality 0, then the ladder moves quality to 3. Smoked
-    // glass is quality 0 only, so quality 3 still frosts and must retain.
-    // The new region appears on a frame whose backdrop color is still
-    // changing, compared with a settled clean control of that same color.
-    gfx_vidro_governar_zerar();
+    // F3: quality 3 (rung 1) continues drawing frost and retains clean backdrop
+    // even while the backdrop color changes.
     gpun_teste_reiniciar();
     assert(ajustes_vidro_qualidade() == 0);
     roda(4, &t);
-    for (i = 0; i < 4; i++) janela(40.0);
-    confere(gfx_vidro_degradado(), "F3 setup: governor flag set while quality is still 0");
     gpun_relatar(60, 40, 1000.0 / 60, 1, 1);
     for (i = 0; i < 3; i++) gpun_relatar(30, 40, 1000.0 / 60, 1, 1);
-    assert(gpun_efeito_ativo(1) && ajustes_vidro_qualidade() == 3 && gfx_vidro_degradado());
+    assert(gpun_efeito_ativo(1) && ajustes_vidro_qualidade() == 3 && !gpun_fosco_vetado());
     roda(4, &t);
-    printf("F3 degraded q=3 fonte=%d chapado=%d copy=%.3f\n", fonte, chapado, copiatot);
-    confere(fonte > 0 && chapado == 0, "F3: degraded flag plus quality 3 still draws frost");
+    printf("F3 q=3 fonte=%d chapado=%d copy=%.3f\n", fonte, chapado, copiatot);
+    confere(fonte > 0 && chapado == 0, "F3: quality 3 draws frost");
     regiao_fundo = .20f;
     for (i = 0; i < 4; i++) regiao_quadro(1, p);
     regiao_quadro(1, first);
     unsigned char clean[4]; memcpy(clean, first, 4);
     for (i = 0; i < 6; i++) { regiao_fundo = .05f + i * .01f; regiao_quadro(0, p); }
     regiao_fundo = .20f;
-    regiao_quadro(1, second); regiao_shot("rung1-degraded-changing-new-region");
+    regiao_quadro(1, second); regiao_shot("rung1-changing-new-region-f3");
     printf("F3 changing new region first=%u,%u,%u clean=%u,%u,%u copy=%.3f fill=%.3f captures=%d passes=%d\n",
            second[0], second[1], second[2], clean[0], clean[1], clean[2],
            gfx_vidro_copia, gfx_vidro_fill, gfx_vidro_capturas, gfx_vidro_passadas);
     confere(abs((int)second[0] - clean[0]) <= 1 && abs((int)second[1] - clean[1]) <= 1 && abs((int)second[2] - clean[2]) <= 1,
-            "F3: degraded quality 3 retains clean backdrop on the frame a region appears while the backdrop changes");
+            "F3: quality 3 retains clean backdrop on the frame a region appears while the backdrop changes");
     regiao_fundo = .05f;
-    gfx_vidro_governar_zerar();
   }
 
   unlink(cam);

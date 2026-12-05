@@ -477,9 +477,10 @@ static int uxEvento(SDL_Keycode k) {
     }
     if (ajEmLinha(uxOp) && uxEditor == 1 && uxOp != AJ_TEMA) {
       if (k == SDLK_LEFT || k == SDLK_RIGHT) {
-        uxPendente += k == SDLK_RIGHT ? 1 : -1;
-        if (uxPendente < 0) uxPendente = 0;
-        if (uxPendente >= nValores(uxOp)) uxPendente = nValores(uxOp) - 1;
+        int n = nOpcoesLista(uxOp), idx = ajOpcoesListaIdx(uxOp, uxPendente) + (k == SDLK_RIGHT ? 1 : -1);
+        if (idx < 0) idx = 0;
+        if (idx >= n) idx = n - 1;
+        uxPendente = ajOpcoesListaVal(uxOp, idx);
         return 1;
       }
       if (k == SDLK_UP || k == SDLK_DOWN) return 1;
@@ -503,17 +504,19 @@ static int uxEvento(SDL_Keycode k) {
       else if (OPCOES[uxOp].tipo == OP_NUMERO)
         uxPendente = limita(uxOp, uxPendente + d * OPCOES[uxOp].passo);
       else {
-        int ant = uxPendente;
+        int ant = uxPendente, n = nOpcoesLista(uxOp), idx = ajOpcoesListaIdx(uxOp, uxPendente);
         if(uxOp==AJ_TEMA && uxPendente<12) {
           static const int colors[]={6,1,2,3,4,5,0,7,8,9,10,11};
           for(int i=0;i<12;i++)if(colors[i]==uxPendente) { int next=i+d;if(next>=0 && next<12)uxPendente=colors[next];return 1; }
         }
-        do uxPendente += d;
-        while ((uxOp == AJ_TEX_MB || uxOp == AJ_SALVOS_DEST) && uxPendente >= 0 && uxPendente < nValores(uxOp) &&
-               (uxOp == AJ_TEX_MB ? texAcima(uxPendente)
-                                  : !ajustes_fonte_oferecida(uxPendente, trakt_ativo(), simkl_ativo())));
-        if (uxPendente < 0) uxPendente = 0;
-        if (uxPendente >= nValores(uxOp)) uxPendente = nValores(uxOp) - 1;
+        do {
+          idx += d;
+          uxPendente = (idx >= 0 && idx < n) ? ajOpcoesListaVal(uxOp, idx) : idx;
+        } while ((uxOp == AJ_TEX_MB || uxOp == AJ_SALVOS_DEST) && idx >= 0 && idx < n &&
+                 (uxOp == AJ_TEX_MB ? texAcima(uxPendente)
+                                    : !ajustes_fonte_oferecida(uxPendente, trakt_ativo(), simkl_ativo())));
+        if (idx < 0) uxPendente = ajOpcoesListaVal(uxOp, 0);
+        else if (idx >= n) uxPendente = ajOpcoesListaVal(uxOp, n - 1);
         if (uxOp == AJ_TEX_MB && texAcima(uxPendente)) uxPendente = ant;
         else if (uxOp == AJ_SALVOS_DEST &&
                  !ajustes_fonte_oferecida(uxPendente, trakt_ativo(), simkl_ativo())) uxPendente = ant;

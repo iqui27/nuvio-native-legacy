@@ -512,7 +512,7 @@ static void guiaPainelMaterial(float x, int vidro, const char *nome) {
     { 21, "Lost", "Série · T2 E7" }, { 0, "Fallout", "Série · T1 E3" } };
   int salvo = valor[AJ_VIDRO], i;
   float y;
-  valor[AJ_VIDRO] = vidro ? 0 : 1;   // a ilha deste lado no material pedido
+  valor[AJ_VIDRO] = vidro ? (layout_tv_ativo() ? 2 : 0) : 1;   // a ilha deste lado no material pedido
   ajIlha(r, 36, 1, 0);
   ajKicker("Salvos", x + 44, r.y + 40, 1);
   { TxtLinha t = ajTxt(TXT_ILHA_TITULO, nome); txt_desenhar(t, x + 44, r.y + 63); }
