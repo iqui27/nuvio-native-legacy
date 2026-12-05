@@ -1,0 +1,82 @@
+# Prova técnica: Apple Music (MusicKit) na trilha do Nuvio
+
+**Data:** 04/12/2026  
+**Escopo:** viabilidade e protótipo Worker. Não é lote de produção.
+
+## Resultado
+
+A prova confirma o caminho servidor + celular para catálogo, prévia, salvar álbum e handoff de credencial. Não confirma reprodução integral dentro do Nuvio em nenhuma TV.
+
+- **Catálogo:** `GET /v1/catalog/{storefront}/search` e `GET /v1/catalog/{storefront}/albums/{id}?include=tracks` funcionam com developer token ES256.
+- **Prévia:** cada faixa pode trazer `attributes.previews[0].url`; o Nuvio usa URL HTTPS e limite de 30 s.
+- **Biblioteca:** `POST /v1/me/library?ids[albums]=<id>` funciona com developer token + `Music-User-Token`; resposta esperada é `202` sem corpo.
+- **Protótipo neste branch:** `POST /musica/v1/auth` cria sessão de 10 min; página `/m/` carrega MusicKit JS, chama `authorize()` e salva álbum; `GET .../auth/<id>?consume=1` entrega token uma vez à TV.
+
+## Matriz
+
+| Plataforma | Prévia Apple | Faixa completa no Nuvio | Salvar álbum |
+|---|---|---|---|
+| Android TV | **Sim**, pipeline HTTPS já existente | **Prova não feita.** MusicKit for Android é o único SDK nativo relevante; depende de SDK/licença, assinatura, integração JNI/Media3 e regras Apple. Não prometer até validar SDK, DRM, entitlement e dispositivo real. Fallback: QR ou abrir serviço compatível; Android TV não tem app Apple Music confirmado neste estudo. | **Sim via QR + MusicKit JS no celular.** Não há device flow Apple para TV. |
+| LG webOS | **Sim**, pipeline HTTPS existente | **Não** no C nativo. MusicKit JS pode autenticar em navegador, mas playback numa webview/app webOS exige validar EME/DRM e suporte Apple; FairPlay/Widevine não está provado para este app. Fallback: prévia, ou abrir app Apple Music instalado quando disponível. | **Sim via QR + celular.** |
+| Samsung Tizen | **Sim**, pipeline HTTPS existente | **Não** no C/WASM/Tizen nativo. MusicKit JS em TV exigiria validar EME/DRM, navegador e política Apple; FairPlay/Widevine não está provado. Fallback: prévia, ou abrir Apple Music instalado quando disponível. | **Sim via QR + celular.** |
+
+A coluna “Sim” de prévia significa URL de catálogo, não direito de tocar faixa completa. A disponibilidade do app Apple Music e deep link de álbum varia por modelo, região e versão de TV; testar separadamente.
+
+## Fluxo de login sem teclado
+
+1. TV resolve álbum no Worker e obtém `album.appleId`.
+2. TV chama `POST /musica/v1/auth` com `{albumId}`.
+3. Worker gera id aleatório, guarda estado `pending` no KV por **10 minutos** e devolve id.
+4. TV mostra QR curto para `/m/#auth=<id>&...`.
+5. Celular abre `/m/`, busca catálogo e carrega MusicKit JS.
+6. Página busca developer token em `GET /musica/v1/auth/<id>?config=1` e chama `MusicKit.getInstance().authorize()`.
+7. Página envia Music User Token ao Worker por `POST /musica/v1/auth/<id>`.
+8. Worker chama `POST /v1/me/library`, sem logar token, e guarda estado autorizado temporário.
+9. TV consulta `GET /musica/v1/auth/<id>` até `authorized`.
+10. TV consulta com `consume=1`; Worker apaga sessão e devolve token uma única vez. A integração nativa futura usará esse token para chamadas de biblioteca, não para reproduzir sem entitlement.
+
+**Validade:** developer token deste protótipo dura 12 h e é renovado no Worker. A Apple aceita developer tokens com validade limitada; não embutir chave `.p8` no app. Music User Token é credencial do usuário e pode expirar ou ser revogado; tratá-lo como opaco, não assumir renovação silenciosa. Se a API responder `401/403`, apagar sessão e pedir novo QR. A sessão de pareamento vence em 10 min, independente do token Apple.
+
+**Limite do protótipo:** KV não oferece consumo atômico. A entrega única deve migrar para Durable Object antes de produção. O token fica no KV apenas durante a prova, com TTL curto; nunca logar, cachear em resposta pública ou persistir em conta.
+
+## Busca do álbum
+
+1. Usar título canônico e ano do Cinemeta.
+2. Futuro lote de identidade: consultar Wikidata P406 e relações MusicBrainz por IMDb.
+3. Se existir id Apple no Wikidata (P2281) ou MusicBrainz, consultar diretamente o catálogo Apple.
+4. Só então usar busca textual `title + soundtrack`, conferindo tipo, temporada e ano.
+5. Guardar `appleId`, URL do álbum, capa e previews no KV por 30 dias. Guardar falta confirmada por 7 dias; não cachear indisponibilidade.
+
+MusicBrainz e Wikidata continuam fontes de identidade. Não são fonte de preview.
+
+## Prévias, marca e termos
+
+- Remover Deezer e iTunes Search como fontes de preview na decisão de produto. O código atual ainda mantém fallback legado; o próximo lote deve substituir essa cadeia por Apple Music catalog + MusicKit, com fallback explícito de “sem prévia” quando Apple não responder.
+- Exibir selo/link **“Ouvir no Apple Music”** junto da prévia e apontar para `album.url`/`collectionViewUrl`.
+- Manter atribuição e marca Apple Music conforme Apple Media Services Marketing Guidelines; não sugerir que Nuvio é Apple nem copiar player/experiência Apple.
+- Prévias do catálogo/iTunes têm uso promocional e não autorizam distribuição, sincronização com vídeo, download ou reprodução contínua.
+- Não enviar `.p8`, Team ID privado ou developer token persistente ao app. `APPLE_MUSIC_P8` fica somente como secret do Worker.
+- Music User Token deve trafegar apenas HTTPS, sem URL, log, QR, KV de longa duração ou memória persistida.
+
+## Código e teste da prova
+
+- Worker: `servidor/recomendacoes/src/musica.js`
+- Roteamento: `servidor/recomendacoes/src/index.js`
+- Teste: `servidor/recomendacoes/teste-musica.mjs`
+- Comando: `node servidor/recomendacoes/teste-musica.mjs`
+- Cobertura: JWT ES256, storefront/cache, fallback, criação de sessão, configuração MusicKit, `POST /v1/me/library`, expiração lógica e entrega única.
+
+Resultado em 04/12/2026: todos os checks do teste passaram. Não houve uso da conta Apple real, deploy, instalação em TV ou reprodução integral.
+
+## Plano de lotes
+
+1. **Identidade e Worker:** Wikidata/MusicBrainz por id; remover Deezer/iTunes como preview; manter cache e rate limits; adicionar testes de termos, 401/403, expiração e concorrência.
+2. **QR e celular:** gerar sessão na TV, polling e estados de erro; página MusicKit JS; salvar álbum; i18n e consentimento explícito; migrar consumo para Durable Object.
+3. **Android TV:** avaliar MusicKit for Android oficial, licença, minSdk, entitlement, DRM e integração JNI. Gate: prova em aparelho autorizado. Sem gate verde, manter prévia/QR.
+4. **LG/Tizen:** validar apenas handoff/app oficial. Não implementar playback dentro da webview sem prova documentada de EME/DRM, entitlement e termos Apple.
+5. **TVs e fallback:** testar abertura do app Apple Music por modelo/região com agentes `teste-android-tv`, `teste-lg-webos` e `teste-tizen`; nunca usar conta Apple real do dono sem autorização específica.
+6. **Produção:** revisão de segurança, retenção zero de Music User Token após uso, observabilidade sem token, marca/termos e PR separado.
+
+## Decisão ainda necessária
+
+Escolher se “Salvar álbum” no celular deve também devolver Music User Token à TV para futuras ações, ou se o Worker deve apenas salvar o álbum e descartar o token. A opção mais segura é descartar após `POST /v1/me/library`; handoff só existe se a TV realmente precisar de biblioteca futura.

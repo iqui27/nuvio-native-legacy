@@ -13,6 +13,63 @@ const resp = (o, status = 200, extra = {}) => new Response(JSON.stringify(o), {
   status, headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", ...extra },
 });
 
+// MusicKit proof flow. KV is acceptable for the short-lived prototype only;
+// production must move token handoff to a Durable Object with atomic consume.
+export const MUSIC_AUTH_TTL = 10 * 60;
+const musicAuthKey = (id) => `mus-auth:${id}`;
+const randomId = () => base64url(crypto.getRandomValues(new Uint8Array(18))).slice(0, 24);
+const tokenOk = (s) => typeof s === "string" && /^[A-Za-z0-9._~-]{20,512}$/.test(s);
+
+export async function musicAuthCreate(env, albumId = "") {
+  if (!env?.MUS) return resp({ erro: "pareamento indisponivel" }, 503);
+  const id = randomId();
+  await env.MUS.put(musicAuthKey(id), JSON.stringify({ state: "pending", albumId: String(albumId).slice(0, 64) }),
+    { expirationTtl: MUSIC_AUTH_TTL });
+  return resp({ id, expiraEm: MUSIC_AUTH_TTL, estado: "pending" });
+}
+
+export async function musicAuthConfig(env, id) {
+  if (!env?.MUS || !/^[A-Za-z0-9_-]{24}$/.test(id)) return resp({ erro: "pareamento invalido" }, 400);
+  const raw = await env.MUS.get(musicAuthKey(id));
+  if (!raw) return resp({ erro: "pareamento expirado" }, 404);
+  if (!appleConfigured(env)) return resp({ erro: "Apple Music nao configurado" }, 503);
+  try { return resp({ developerToken: await tokenApple(env, Math.floor(Date.now() / 1000)) }); }
+  catch { return resp({ erro: "Apple Music indisponivel" }, 503); }
+}
+
+export async function musicAuthSubmit(env, id, body, buscar = fetch) {
+  if (!env?.MUS || !/^[A-Za-z0-9_-]{24}$/.test(id)) return resp({ erro: "pareamento invalido" }, 400);
+  const raw = await env.MUS.get(musicAuthKey(id));
+  if (!raw) return resp({ erro: "pareamento expirado" }, 404);
+  let session; try { session = JSON.parse(raw); } catch { return resp({ erro: "pareamento invalido" }, 400); }
+  if (session.state !== "pending") return resp({ erro: "pareamento ja usado" }, 409);
+  const token = body?.musicUserToken;
+  if (!tokenOk(token)) return resp({ erro: "Music User Token invalido" }, 400);
+  const albumId = String(body?.albumId || session.albumId || "").replace(/[^0-9]/g, "").slice(0, 32);
+  if (!albumId) return resp({ erro: "album Apple ausente" }, 400);
+  try {
+    const developer = await tokenApple(env, Math.floor(Date.now() / 1000));
+    const r = await buscar(`https://api.music.apple.com/v1/me/library?ids[albums]=${encodeURIComponent(albumId)}`, {
+      method: "POST", headers: { accept: "application/json", authorization: `Bearer ${developer}`, "music-user-token": token },
+    });
+    if (!r.ok) return resp({ erro: r.status === 401 || r.status === 403 ? "Apple Music recusou autorizacao" : "Apple Music indisponivel" }, 502);
+    await env.MUS.put(musicAuthKey(id), JSON.stringify({ state: "authorized", albumId, musicUserToken: token }),
+      { expirationTtl: MUSIC_AUTH_TTL });
+    return resp({ estado: "authorized", salvo: true });
+  } catch { return resp({ erro: "Apple Music indisponivel" }, 502); }
+}
+
+export async function musicAuthPoll(env, id, consume = false) {
+  if (!env?.MUS || !/^[A-Za-z0-9_-]{24}$/.test(id)) return resp({ erro: "pareamento invalido" }, 400);
+  const raw = await env.MUS.get(musicAuthKey(id));
+  if (!raw) return resp({ erro: "pareamento expirado" }, 404);
+  let session; try { session = JSON.parse(raw); } catch { return resp({ erro: "pareamento invalido" }, 400); }
+  if (session.state !== "authorized") return resp({ estado: "pending" });
+  if (!consume) return resp({ estado: "authorized", salvo: true });
+  await env.MUS.delete(musicAuthKey(id));
+  return resp({ estado: "authorized", musicUserToken: session.musicUserToken, albumId: session.albumId });
+}
+
 export const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -178,7 +235,7 @@ async function catalogoApple(buscar, env, titulo, ano, temp, country, agora) {
     return { album: { titulo: a.name, artista: a.artistName, ano: parseInt(a.releaseDate, 10),
       genero: (a.genreNames || []).join(", "), nota: a.editorialNotes?.short || "",
       capa: https(a.artwork?.url).replace(/\{w\}|\{h\}/g, "600"), cores,
-      apple: https(a.url), appleUrl: https(a.url) }, faixas };
+      appleId: String(match.id), apple: https(a.url), appleUrl: https(a.url) }, faixas };
   } catch { return null; } // Optional provider: never log signing material or tokens.
 }
 
@@ -247,22 +304,46 @@ export async function rotaMusica(url, env, buscar = fetch, limite = null, ip = "
   } finally { state.pending.delete(chave); }
 }
 
+export async function rotaMusicaAuth(url, req, env, buscar = fetch) {
+  const m = /^\/musica\/v1\/auth(?:\/([A-Za-z0-9_-]+))?$/.exec(url.pathname);
+  if (!m) return null;
+  if (req.method === "POST" && !m[1]) {
+    let body = {}; try { body = await req.json(); } catch {}
+    return musicAuthCreate(env, body.albumId);
+  }
+  if (!m[1]) return resp({ erro: "pareamento invalido" }, 400);
+  if (req.method === "GET" && url.searchParams.get("config") === "1") return musicAuthConfig(env, m[1]);
+  if (req.method === "GET") return musicAuthPoll(env, m[1], url.searchParams.get("consume") === "1");
+  if (req.method === "POST") {
+    let body = {}; try { body = await req.json(); } catch {}
+    return musicAuthSubmit(env, m[1], body, buscar);
+  }
+  return resp({ erro: "metodo nao permitido" }, 405);
+}
+
 // Pagina do celular. O QR leva /m/#id=tt..&t=..&y=..&s=..; a pagina pergunta
 // ao proprio worker e so monta links (open.spotify.com/search nao usa API).
 export const PAGINA = `<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nuvio</title>
 <style>body{margin:0;font:16px system-ui;background:#10131a;color:#eef}main{max-width:560px;margin:auto;padding:16px}h1{font-size:20px}li{list-style:none;padding:10px 0;border-bottom:1px solid #fff2}b{display:block}small{opacity:.7}a{color:#8cf;margin-right:14px;text-decoration:none;font-size:15px}img{width:120px;border-radius:12px}</style></head>
-<body><main><h1 id="h">...</h1><div id="c"></div><ul id="l" style="padding:0"></ul></main>
+<body><main><h1 id="h">...</h1><div id="c"></div><p id="a"></p><p id="auth"></p><ul id="l" style="padding:0"></ul></main>
 <script>
 var p=new URLSearchParams(location.hash.slice(1)),q=encodeURIComponent;
+function link(label,url){var a=document.createElement("a");a.href=url;a.textContent=label;return a}
+function carregarMusickit(d){var sid=p.get("auth");if(!sid||!d.album.appleId)return;
+var b=document.createElement("button");b.textContent="Autorizar Apple Music e salvar álbum";document.getElementById("auth").appendChild(b);
+ b.onclick=function(){b.disabled=true;fetch("/musica/v1/auth/"+q(sid)+"?config=1").then(function(r){return r.json()}).then(function(c){
+  var s=document.createElement("script");s.src="https://js-cdn.music.apple.com/musickit/v3/musickit.js";s.onload=function(){return MusicKit.configure({developerToken:c.developerToken,app:{name:"Nuvio",build:"prova-musickit"}})};document.head.appendChild(s);return new Promise(function(ok){s.onload=function(){MusicKit.configure({developerToken:c.developerToken,app:{name:"Nuvio",build:"prova-musickit"}});ok(MusicKit.getInstance())}})}).then(function(m){return m.authorize()}).then(function(t){return fetch("/musica/v1/auth/"+q(sid),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({musicUserToken:t,albumId:d.album.appleId})})}).then(function(r){return r.json()}).then(function(x){b.textContent=x.salvo?"Álbum salvo na biblioteca":"Não foi possível salvar"}).catch(function(){b.textContent="Apple Music indisponível"})};}
 fetch("/musica/v1/"+q(p.get("id")||"x")+"?t="+q(p.get("t")||"")+"&y="+q(p.get("y")||"")+"&s="+q(p.get("s")||"")).then(function(r){return r.json()}).then(function(d){
 var h=document.getElementById("h"),l=document.getElementById("l");
 if(!d.faixas){h.textContent=p.get("t")||"";return}
 h.textContent=d.album.titulo;
 if(d.album.capa){var i=new Image();i.src=d.album.capa;document.getElementById("c").appendChild(i)}
+if(d.album.apple){document.getElementById("a").appendChild(link("Abrir no Apple Music",d.album.apple));}
+carregarMusickit(d);
 d.faixas.forEach(function(k){var s=q(k.titulo+" "+k.artista),li=document.createElement("li"),b=document.createElement("b");
 b.textContent=k.titulo;var sm=document.createElement("small");sm.textContent=k.artista;
 li.appendChild(b);li.appendChild(sm);
-[["Spotify","https://open.spotify.com/search/"+s],["Apple Music","https://music.apple.com/search?term="+s],["YouTube Music","https://music.youtube.com/search?q="+s]].forEach(function(x){var a=document.createElement("a");a.href=x[1];a.textContent=x[0];li.appendChild(a)});
+[["Spotify","https://open.spotify.com/search/"+s],["Apple Music","https://music.apple.com/search?term="+s],["YouTube Music","https://music.youtube.com/search?q="+s]].forEach(function(x){li.appendChild(link(x[0],x[1]))});
 l.appendChild(li)})}).catch(function(){document.getElementById("h").textContent="?"});
 </script></body></html>`;
 

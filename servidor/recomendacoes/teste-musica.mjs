@@ -3,13 +3,13 @@
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 globalThis.crypto ||= webcrypto;
-import { rotaMusica, rotaPaginaMusica, escolher, CACHE_ACHOU, CACHE_VAZIO } from "./src/musica.js";
+import { rotaMusica, rotaMusicaAuth, rotaPaginaMusica, escolher, CACHE_ACHOU, CACHE_VAZIO } from "./src/musica.js";
 
 const J = (body) => new Response(JSON.stringify(body));
 const U = (query = "", id = "tt0816692") => new URL(`https://fixture.test/musica/v1/${id}?t=Interstellar&y=2014${query}`);
 const kv = () => {
   const m = new Map(), ttl = [];
-  return { m, ttl, get: async (k) => m.get(k) ?? null, put: async (k, v, o) => { m.set(k, v); ttl.push(o.expirationTtl); } };
+  return { m, ttl, get: async (k) => m.get(k) ?? null, put: async (k, v, o) => { m.set(k, v); ttl.push(o.expirationTtl); }, delete: async (k) => { m.delete(k); } };
 };
 const album = { collectionId: 10, collectionName: "Interstellar (Original Motion Picture Soundtrack)",
   artistName: "Hans Zimmer", releaseDate: "2014-11-17", primaryGenreName: "Soundtrack",
@@ -229,3 +229,26 @@ assert.equal(page.headers.get("referrer-policy"), "no-referrer");
 const html = await page.text();
 assert.ok(["open.spotify.com/search", "music.apple.com/search", "music.youtube.com/search"].every((s) => html.includes(s)));
 console.log("ok phone page store links; all music checks passed");
+
+const authEnv = { ...appleEnv, MUS: kv() };
+const authCreate = await rotaMusicaAuth(new URL("https://fixture.test/musica/v1/auth"),
+  new Request("https://fixture.test/musica/v1/auth", { method: "POST", body: JSON.stringify({ albumId: "10" }) }), authEnv, catalog());
+assert.equal(authCreate.status, 200);
+const authId = (await authCreate.json()).id;
+assert.equal((await (await rotaMusicaAuth(new URL(`https://fixture.test/musica/v1/auth/${authId}`),
+  new Request("https://fixture.test"), authEnv, catalog())).json()).estado, "pending");
+assert.equal((await (await rotaMusicaAuth(new URL(`https://fixture.test/musica/v1/auth/${authId}?config=1`),
+  new Request("https://fixture.test"), authEnv, catalog())).json()).developerToken.split(".").length, 3);
+const userToken = "music-user-token-proof-123456789";
+let saveRequest;
+const save = async (target, options) => { saveRequest = { target, options }; return new Response(null, { status: 202 }); };
+const saved = await rotaMusicaAuth(new URL(`https://fixture.test/musica/v1/auth/${authId}`),
+  new Request("https://fixture.test", { method: "POST", body: JSON.stringify({ musicUserToken: userToken }) }), authEnv, save);
+assert.equal((await saved.json()).salvo, true);
+assert.equal(saveRequest.options.headers["music-user-token"], userToken);
+const delivered = await (await rotaMusicaAuth(new URL(`https://fixture.test/musica/v1/auth/${authId}?consume=1`),
+  new Request("https://fixture.test"), authEnv, catalog())).json();
+assert.equal(delivered.musicUserToken, userToken);
+assert.equal((await (await rotaMusicaAuth(new URL(`https://fixture.test/musica/v1/auth/${authId}?consume=1`),
+  new Request("https://fixture.test"), authEnv, catalog())).json()).erro, "pareamento expirado");
+console.log("ok MusicKit QR session, developer token config, library save and one-time token handoff");
