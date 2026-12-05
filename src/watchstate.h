@@ -10,21 +10,27 @@
 
 enum { WS_START = 1, WS_PAUSE = 2, WS_STOP = 4, WS_PLAYED = 8, WS_UNPLAYED = 16,
        WS_TODOS = 31 };
+enum { WS_PULL_ITEMS = 1, WS_PULL_WATCHED = 2, WS_PULL_WATCHLIST = 4, WS_PULL_RATINGS = 8 };
 
-#define WS_PREF_MAX 12
-#define WS_PREF_TAM 24
+#define WS_PREF_MAX   12
+#define WS_PREF_TAM   24
+#define WS_PULL_MAX   64
+#define WS_VERSAO_MAX 128
 
 // O que o manifesto de UM addon declara. Zerado = nao participa.
 typedef struct {
   int  push;                 // 1 = resource watch_state + watchState.version 2 + push{}
   int  eventos;              // mascara WS_* que o addon quer (so reproducao)
-  int  viewers;              // watchState.viewers (adiado: so 0 e empurrado, ver watchstate_aceita)
+  int  viewers;              // watchState.viewers (adiado: so 0 e aceito, ver ws_decl_aceita*)
+  int  pull;                 // 1 = resource watch_state + watchState.version 2 + pull{} ativo
+  int  pullPartes;           // mascara WS_PULL_*
+  int  pullTtlS;             // pull.ttlSeconds (padrao 300, teto 86400)
   char tipos[64];            // "|movie|series|" minusculo; vazio = qualquer tipo
   char pref[WS_PREF_MAX][WS_PREF_TAM]; int nPref;   // vazio = qualquer id
 } WsDecl;
 
-// Le o manifesto `corpo`. Sempre zera `d` antes; sem resource watch_state, sem
-// watchState.push ou com version diferente de 2 deixa push = 0.
+// Le o manifesto `corpo`. Sempre zera `d` antes; sem resource watch_state ou
+// com version diferente de 2 deixa push = 0 e pull = 0.
 void ws_decl_ler(const char *corpo, WsDecl *d);
 
 // O addon quer o evento `ev` (WS_*) de um video do tipo `tipo` ("movie" |
@@ -32,6 +38,8 @@ void ws_decl_ler(const char *corpo, WsDecl *d);
 // QUALQUER dos dois ids (W9: meta IMDb com videos Kitsu).
 int ws_decl_aceita(const WsDecl *d, int ev, const char *tipo,
                    const char *metaId, const char *videoId);
+// O addon aceita pull da metade `parte` (WS_PULL_*) sem viewers pendentes?
+int ws_decl_aceita_pull(const WsDecl *d, int parte);
 
 // ---- Evento, corpo, id, URL ------------------------------------------------
 
@@ -60,6 +68,50 @@ int ws_corpo(const WsEvento *e, char *out, size_t n);
 // {base}/watch_state/push/{tipo}/{videoId}.json, id em percent-encoding. base
 // e o manifesto sem /manifest.json. 0 se base nao e http(s) ou nao coube.
 int ws_url(const char *base, const WsEvento *e, char *out, size_t n);
+// {base}/watch_state/pull.json (com &/?since=<token> quando `since` vier).
+int ws_pull_url(const char *base, const char *since, char *out, size_t n);
+
+typedef struct {
+  char      tipo[12];            // "movie" | "series"
+  char      metaId[WS_ID_MAX];
+  char      videoId[WS_ID_MAX];
+  int       temSeason;           // 1 se season numerico >=0; 0 se null/ausente (numeracao absoluta)
+  int       season;              // >=0 quando temSeason==1; -1 caso contrario
+  int       episode;             // >0 em serie; -1 se ausente/filme
+  int       temPct;              // 1 se progressPercent veio
+  double    progressPercent;     // 0.0..100.0
+  long long posMs;               // >=0 se positionMs veio; -1 se ausente
+  long long durMs;               // >0 se durationMs veio; 0 se ausente
+  int       played;              // 1 se played:true
+  long long atS;                 // "at" em segundos Unix (0 se ausente)
+} WsPullItem;
+
+typedef struct {
+  char       versao[WS_VERSAO_MAX];
+  int        temItems;
+  WsPullItem items[WS_PULL_MAX];
+  int        nItems;
+} WsPullResp;
+
+int ws_pull_ler(const char *corpo, WsPullResp *out);
+static inline int ws_pull_pct(const WsPullItem *it) {
+  int pct;
+  if (!it) return 0;
+  if (it->played) return 100;
+  if (it->temPct) {
+    pct = (int)(it->progressPercent + 0.5);
+    if (it->progressPercent > 0.0 && pct < 1) pct = 1;
+    if (pct > 100) pct = 100;
+    return pct < 0 ? 0 : pct;
+  }
+  if (it->posMs > 0 && it->durMs > 0) {
+    pct = (int)((double)it->posMs * 100.0 / (double)it->durMs + 0.5);
+    if (pct < 1) pct = 1;
+    if (pct > 100) pct = 100;
+    return pct;
+  }
+  return 0;
+}
 
 // ---- Fila com retry --------------------------------------------------------
 

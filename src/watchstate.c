@@ -3,6 +3,7 @@
 #include "js.h"
 #include "jsw.h"
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -74,8 +75,42 @@ static void cbEvento(const char *s, void *u) {
     if (!strcmp(s, ev[i].n)) *(int *)u |= ev[i].bit;   // outros nomes: ignorados
 }
 
+static int eh_delim(char c) {
+  return !c || strchr(",}] \t\r\n", c) != NULL;
+}
+
+static int eh_bool(const char *v, int queroTrue) {
+  if (!v) return 0;
+  if (queroTrue) return !strncmp(v, "true", 4) && eh_delim(v[4]);
+  return !strncmp(v, "false", 5) && eh_delim(v[5]);
+}
+
+static int ler_ll(const char *v, long long *out) {
+  char *e = NULL;
+  long long x;
+  if (!v || (!isdigit((unsigned char)*v) && *v != '-')) return 0;
+  errno = 0;
+  x = strtoll(v, &e, 10);
+  if (errno || !e || e == v || !eh_delim(*e)) return 0;
+  *out = x;
+  return 1;
+}
+
+static int ler_dbl(const char *v, double *out) {
+  char *e = NULL;
+  double x;
+  if (!v || (!isdigit((unsigned char)*v) && *v != '-' && *v != '.')) return 0;
+  errno = 0;
+  x = strtod(v, &e);
+  if (errno || !e || e == v || !eh_delim(*e)) return 0;
+  if (x != x || x < -1e9 || x > 1e9) return 0;
+  *out = x;
+  return 1;
+}
+
 void ws_decl_ler(const char *corpo, WsDecl *d) {
-  const char *res, *fimR, *e, *ws, *fimW, *push, *fimP, *ver, *evs;
+  const char *res, *fimR, *e, *ws, *fimW, *push, *fimP, *pull, *fimPull, *ver, *evs, *vw;
+  long long vv = 0;
   int achou = 0;
   memset(d, 0, sizeof *d);
   if (!corpo) return;
@@ -109,21 +144,42 @@ void ws_decl_ler(const char *corpo, WsDecl *d) {
     } else e++;
   }
   if (!achou) return;
-  // O root decide a versao e as metades. Sem watchState{push{}} o addon nao
-  // pediu push; versao != 2 e o contrato v1/futuro, que nao misturamos.
+  // O root decide a versao e as metades. Versao != 2 e o contrato v1/futuro,
+  // que nao misturamos. Push e pull sao metades independentes.
   ws = raiz(corpo, NULL, "watchState");
   if (!ws || *ws != '{' || !(fimW = js_fim(ws))) return;
   ver = raiz(ws, fimW, "version");
-  if (!ver || atoi(ver) != 2) return;
+  if (!ler_ll(ver, &vv) || vv != 2) return;
+  vw = raiz(ws, fimW, "viewers");
+  d->viewers = eh_bool(vw, 1);
   push = raiz(ws, fimW, "push");
-  if (!push || *push != '{' || !(fimP = js_fim(push))) return;
-  evs = raiz(push, fimP, "events");
-  if (evs && *evs == '[') strings(evs, cbEvento, &d->eventos);
-  else d->eventos = WS_TODOS;     // omitido = todo evento de reproducao
-  d->eventos &= WS_TODOS;
-  { const char *vw = raiz(ws, fimW, "viewers");
-    d->viewers = vw && !strncmp(vw, "true", 4); }
-  d->push = d->eventos != 0;
+  if (push && *push == '{' && (fimP = js_fim(push))) {
+    evs = raiz(push, fimP, "events");
+    if (evs && *evs == '[') strings(evs, cbEvento, &d->eventos);
+    else d->eventos = WS_TODOS;     // omitido = todo evento de reproducao
+    d->eventos &= WS_TODOS;
+    d->push = d->eventos != 0;
+  }
+  pull = raiz(ws, fimW, "pull");
+  if (pull && *pull == '{' && (fimPull = js_fim(pull))) {
+    static const struct { const char *k; int bit; } kp[] = {
+      {"items", WS_PULL_ITEMS}, {"watched", WS_PULL_WATCHED},
+      {"watchlist", WS_PULL_WATCHLIST}, {"ratings", WS_PULL_RATINGS}
+    };
+    const char *tv;
+    long long ttl = 0;
+    size_t i;
+    for (i = 0; i < sizeof kp / sizeof *kp; i++)
+      if (eh_bool(raiz(pull, fimPull, kp[i].k), 1)) d->pullPartes |= kp[i].bit;
+    tv = raiz(pull, fimPull, "ttlSeconds");
+    if (ler_ll(tv, &ttl) && ttl > 0) d->pullTtlS = ttl > 86400 ? 86400 : (int)ttl;
+    else d->pullTtlS = 300;
+    d->pull = d->pullPartes != 0;
+  }
+}
+
+int ws_decl_aceita_pull(const WsDecl *d, int parte) {
+  return d && d->pull && !d->viewers && parte && (d->pullPartes & parte) != 0;
 }
 
 int ws_decl_aceita(const WsDecl *d, int ev, const char *tipo,
@@ -258,6 +314,124 @@ int ws_url(const char *base, const WsEvento *e, char *out, size_t n) {
   // (addonurl.h), senao o pedido sai depois da query e a config chega corrompida.
   w = nv_addon_url(out, n, base, "%s", caminho);
   return w > 0 && out && out[0];
+}
+
+int ws_pull_url(const char *base, const char *since, char *out, size_t n) {
+  static const char HEX[] = "0123456789ABCDEF";
+  size_t k;
+  int w;
+  if (!out || !n) return 0;
+  out[0] = 0;
+  if (!base || !base[0] || !limpo(base)) return 0;
+  if (strncmp(base, "https://", 8) && strncmp(base, "http://", 7)) return 0;
+  w = nv_addon_url(out, n, base, "%s", "/watch_state/pull.json");
+  if (w <= 0 || (size_t)w >= n || !out[0]) { out[0] = 0; return 0; }
+  if (!since || !since[0]) return 1;
+  if (!limpo(since)) { out[0] = 0; return 0; }
+  k = strlen(out);
+  {
+    const char *sep = strchr(out, '?') ? "&since=" : "?since=";
+    size_t ls = strlen(sep);
+    if (k + ls >= n) { out[0] = 0; return 0; }
+    memcpy(out + k, sep, ls);
+    k += ls;
+  }
+  for (const unsigned char *p = (const unsigned char *)since; *p; p++) {
+    if (isalnum(*p) || strchr("-._~", *p)) {
+      if (k + 1 >= n) { out[0] = 0; return 0; }
+      out[k++] = (char)*p;
+    } else {
+      if (k + 3 >= n) { out[0] = 0; return 0; }
+      out[k++] = '%'; out[k++] = HEX[*p >> 4]; out[k++] = HEX[*p & 15];
+    }
+  }
+  out[k] = 0;
+  return 1;
+}
+
+static const char *valor_fim(const char *p, const char *fim) {
+  if (*p == '"') {
+    for (p++; p < fim && *p; p++) {
+      if (*p == '\\' && p + 1 < fim && p[1]) p++;
+      else if (*p == '"') return p + 1;
+    }
+    return NULL;
+  }
+  if (*p == '{' || *p == '[') return js_fim(p);
+  while (p < fim && *p && !eh_delim(*p)) p++;
+  return p;
+}
+
+int ws_pull_ler(const char *corpo, WsPullResp *out) {
+  const char *r, *rEnd, *itArr, *itFim, *p;
+  if (!out) return 0;
+  memset(out, 0, sizeof *out);
+  if (!corpo) return 0;
+  r = corpo;
+  while (isspace((unsigned char)*r)) r++;
+  if (*r != '{' || !(rEnd = js_fim(r))) return 0;
+  if (js_texto_raiz_em(r, rEnd, "version", out->versao, sizeof out->versao)) {
+    if (!limpo(out->versao)) out->versao[0] = 0;
+  }
+  itArr = raiz(r, rEnd, "items");
+  if (!itArr || *itArr != '[' || !(itFim = js_fim(itArr))) return 1;
+  out->temItems = 1;
+  p = itArr + 1;
+  while (p < itFim && out->nItems < WS_PULL_MAX) {
+    const char *pe, *sv, *ev, *pv, *pmv, *dmv, *atv;
+    WsPullItem item;
+    long long tmp;
+    double dp;
+    size_t i;
+    while (p < itFim && (isspace((unsigned char)*p) || *p == ',')) p++;
+    if (p >= itFim || *p == ']') break;
+    if (*p != '{') {
+      const char *ve = valor_fim(p, itFim);
+      if (!ve || ve <= p) break;
+      p = ve;
+      continue;
+    }
+    pe = js_fim(p);
+    if (!pe || pe > itFim) break;
+    memset(&item, 0, sizeof item);
+    item.season = item.episode = -1;
+    item.posMs = -1;
+    if (js_texto_raiz_em(p, pe, "type", item.tipo, sizeof item.tipo)) {
+      for (i = 0; item.tipo[i]; i++)
+        item.tipo[i] = (char)tolower((unsigned char)item.tipo[i]);
+    }
+    js_texto_raiz_em(p, pe, "metaId", item.metaId, sizeof item.metaId);
+    js_texto_raiz_em(p, pe, "videoId", item.videoId, sizeof item.videoId);
+    if ((!strcmp(item.tipo, "movie") || !strcmp(item.tipo, "series")) &&
+        item.videoId[0] && limpo(item.videoId) && limpo(item.metaId)) {
+      if (!strcmp(item.tipo, "movie") && !item.metaId[0])
+        snprintf(item.metaId, sizeof item.metaId, "%s", item.videoId);
+      sv = raiz(p, pe, "season");
+      if (sv && strncmp(sv, "null", 4) && ler_ll(sv, &tmp) && tmp >= 0 && tmp <= 100000) {
+        item.temSeason = 1;
+        item.season = (int)tmp;
+      }
+      ev = raiz(p, pe, "episode");
+      if (ler_ll(ev, &tmp) && tmp > 0 && tmp <= 100000)
+        item.episode = (int)tmp;
+      pv = raiz(p, pe, "progressPercent");
+      if (ler_dbl(pv, &dp)) {
+        item.temPct = 1;
+        item.progressPercent = dp < 0.0 ? 0.0 : dp > 100.0 ? 100.0 : dp;
+      }
+      pmv = raiz(p, pe, "positionMs");
+      if (ler_ll(pmv, &tmp) && tmp >= 0) item.posMs = tmp;
+      dmv = raiz(p, pe, "durationMs");
+      if (ler_ll(dmv, &tmp) && tmp > 0) item.durMs = tmp;
+      item.played = eh_bool(raiz(p, pe, "played"), 1);
+      atv = raiz(p, pe, "at");
+      if (ler_ll(atv, &tmp) && tmp > 0) item.atS = tmp;
+      if (item.posMs >= 0 || item.temPct || item.played)
+        out->items[out->nItems++] = item;
+    }
+    p = pe + 1;
+  }
+  return 1;
 }
 
 // ---- Fila com retry --------------------------------------------------------

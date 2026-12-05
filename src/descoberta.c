@@ -53,6 +53,11 @@ extern __attribute__((weak)) unsigned farol_selo(void);
 #include "servidores.h"
 #include "plex.h"
 #include "descdebounce.h"
+#include "watchstate.h"
+
+__attribute__((weak)) int wsenvio_puxar_items(WsPullItem *out, int max) {
+  (void)out; (void)max; return 0;
+}
 #include "nlanc.h"
 #include <stdint.h>   /* uintptr_t: a geracao viaja no argumento do fio */
 #include <stdio.h>
@@ -3817,15 +3822,14 @@ static int montarContinuar(CatItem *saida, int max) {
   // num fio so — a mesma razao do vetor de Decl mais abaixo.
   static CatItem doTrakt[CONT_MAX], daConta[CONT_MAX];
   // Tres fontes: conta, Trakt e Simkl, cada uma com ate CONT_MAX.
-  static Cand juntos[CONT_MAX * 4];
-  // Os REMOTOS numa lista so (Trakt e Simkl), por ponteiro. E ela que a conta
-  // enfrenta abaixo: para a regra "a mesma obra entra uma vez, a mais recente
-  // ganha", Trakt e Simkl sao a mesma pergunta feita a dois servicos.
-  static CatItem *remotos[CONT_MAX * 3];
+  static Cand juntos[CONT_MAX * 5];
+  // Os REMOTOS numa lista so (Trakt, Simkl, servidores e watch_state), por ponteiro.
+  static CatItem *remotos[CONT_MAX * 4];
   // O lote do Simkl vai no HEAP e so quando e pedido: 12 CatItem sao ~190 KB,
   // e na Samsung (teto de 128 MiB do WebAssembly) nao se paga isso em BSS para
   // quem nunca vinculou o Simkl.
-  CatItem *doSimkl = NULL, *doServidor = NULL;
+  CatItem *doSimkl = NULL, *doServidor = NULL, *doWs = NULL;
+  WsPullItem *doWsRaw = NULL;
   int nT, nS = 0, nR = 0, nL, nJ = 0, i, j, fora = 0, repetidos = 0;
 
   // FONTE ESCOLHIDA EM AJUSTES (AJ_CWF_*). 0 = todas, 1 = so a conta Nuvio,
@@ -3906,6 +3910,69 @@ static int montarContinuar(CatItem *saida, int max) {
         if (achou < 0) remotos[nR++] = &doServidor[i];
         else if (instanteDaConta(&doServidor[i]) > instanteDaConta(remotos[achou]))
           remotos[achou] = &doServidor[i];
+      }
+    }
+  }
+  doWsRaw = calloc(WS_PULL_MAX, sizeof *doWsRaw);
+  if (doWsRaw) {
+    int nwr = wsenvio_puxar_items(doWsRaw, WS_PULL_MAX);
+    if (nwr > 0) doWs = calloc((size_t)nwr, sizeof *doWs);
+    if (doWs) {
+      int nw = 0;
+      for (i = 0; i < nwr; i++) {
+        const WsPullItem *wi = &doWsRaw[i];
+        CatItem *c;
+        const char *baseId;
+        char cid[48];
+        int pct, achou = -1, k, catOk, ehSerie;
+        if (wi->played) continue;
+        pct = ws_pull_pct(wi);
+        if (!emAndamento(pct)) continue;
+        ehSerie = !strcmp(wi->tipo, "series");
+        if (ehSerie && (!wi->temSeason || wi->season < 0 || wi->episode <= 0)) continue;
+        baseId = wi->metaId[0] ? wi->metaId : wi->videoId;
+        prog_content_id(cid, sizeof cid, baseId, NULL, NULL);
+        if (!cid[0]) continue;
+        c = &doWs[nw];
+        memset(c, 0, sizeof *c);
+        catOk = cat_copiar_por_id(cid, wi->tipo, c);
+        if (!catOk) {
+          snprintf(c->tipo, sizeof c->tipo, "%s", wi->tipo);
+          snprintf(c->titulo, sizeof c->titulo, "%s",
+                   i18n(ehSerie ? "Programa de TV" : "Filme"));
+        }
+        if (ehSerie) {
+          if (catOk && (c->temporada != wi->season || c->episodio != wi->episode))
+            c->nomeEpisodio[0] = 0;
+          snprintf(c->tipo, sizeof c->tipo, "series");
+          c->temporada = wi->season;
+          c->episodio = wi->episode;
+          snprintf(c->imdb, sizeof c->imdb, "%s:%d:%d", cid, wi->season, wi->episode);
+        } else {
+          snprintf(c->tipo, sizeof c->tipo, "movie");
+          snprintf(c->imdb, sizeof c->imdb, "%s", cid);
+          c->temporada = c->episodio = 0;
+        }
+        c->progresso = pct;
+        c->retomadoMs = wi->atS > 0 ? wi->atS * 1000LL : 0;
+        c->restanteMin = 0;
+        if (wi->durMs > 0) {
+          long long pos = wi->posMs >= 0 ? wi->posMs
+                                         : (long long)((double)wi->durMs * pct / 100.0);
+          long long rem = wi->durMs - pos;
+          if (rem > 0) c->restanteMin = (int)(rem / 60000.0 + 0.5);
+        }
+        for (k = 0; k < nR && achou < 0; k++)
+          if (mesmaObra(remotos[k], c)) achou = k;
+        if (achou < 0) {
+          if (nR < (int)(sizeof remotos / sizeof *remotos)) {
+            remotos[nR++] = c;
+            nw++;
+          }
+        } else if (candidatoVence(c, remotos[achou])) {
+          remotos[achou] = c;
+          nw++;
+        }
       }
     }
   }
@@ -4015,10 +4082,10 @@ static int montarContinuar(CatItem *saida, int max) {
   // "Proximos episodios" com eles. `showUnairedNextUp` desligado os tira de vez
   // (shouldShowNextUpEpisodeForContinueWatching do web): antes esta preferencia
   // tambem nao era lida por ninguem.
-  { static CwoItem cwo[CONT_MAX * 4];
-    static Cand ordenados[CONT_MAX * 4];
-    static int perm[CONT_MAX * 4];
-    static const char *futIds[CONT_MAX * 4];
+  { static CwoItem cwo[CONT_MAX * 5];
+    static Cand ordenados[CONT_MAX * 5];
+    static int perm[CONT_MAX * 5];
+    static const char *futIds[CONT_MAX * 5];
     long long agora = (long long)time(NULL) * 1000LL;
     int modo = ajustes_cw_ordem(), naoExibidos = ajustes_cw_mostrar_nao_exibidos();
     int proxFora = 0, escondidos = 0, semData = 0, principal, nFut = 0, mp, mf, w = 0;
@@ -4123,6 +4190,8 @@ static int montarContinuar(CatItem *saida, int max) {
       fflush(stdout);
       free(doSimkl);
       free(doServidor);
+      free(doWs);
+      free(doWsRaw);
       return k;
     }
   }
@@ -4167,6 +4236,8 @@ static int montarContinuar(CatItem *saida, int max) {
   // O lote do Simkl ja foi COPIADO para `saida` acima; nada mais aponta nele.
   free(doSimkl);
   free(doServidor);
+  free(doWs);
+  free(doWsRaw);
   return nJ;
 }
 

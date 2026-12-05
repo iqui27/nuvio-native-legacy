@@ -19,10 +19,13 @@ static const char *SPEC =
 
 int main(void) {
   WsDecl d;
-  // manifesto do spec: so stop/played/unplayed (nomes desconhecidos ignorados)
+  // manifesto do spec: so stop/played/unplayed + pull items (ttl 300)
   ws_decl_ler(SPEC, &d);
   OK(d.push);
   OK(d.eventos == (WS_STOP | WS_PLAYED | WS_UNPLAYED));
+  OK(d.pull && d.pullPartes == WS_PULL_ITEMS && d.pullTtlS == 300);
+  OK(ws_decl_aceita_pull(&d, WS_PULL_ITEMS));
+  OK(!ws_decl_aceita_pull(&d, WS_PULL_WATCHED));
   OK(ws_decl_aceita(&d, WS_STOP, "series", "tt0903747", "tt0903747:3:7"));
   OK(!ws_decl_aceita(&d, WS_START, "series", "tt0903747", "tt0903747:3:7"));
   OK(!ws_decl_aceita(&d, WS_PAUSE, "movie", "tt1", "tt1"));
@@ -57,7 +60,17 @@ int main(void) {
   ws_decl_ler("{\"resources\":[\"watch_state\"],\"watchState\":{\"version\":1,\"push\":{}}}", &d);
   OK(!d.push);
   ws_decl_ler("{\"resources\":[\"watch_state\"],\"watchState\":{\"version\":2,\"pull\":{\"items\":true}}}", &d);
-  OK(!d.push);
+  OK(!d.push && d.pull && d.pullPartes == WS_PULL_ITEMS && d.pullTtlS == 300);
+  OK(ws_decl_aceita_pull(&d, WS_PULL_ITEMS));
+  ws_decl_ler("{\"resources\":[\"watch_state\"],\"watchState\":{\"version\":2,"
+              "\"pull\":{\"items\":true,\"watched\":true,\"watchlist\":true,\"ratings\":true,\"ttlSeconds\":999999}}}", &d);
+  OK(!d.push && d.pull &&
+     d.pullPartes == (WS_PULL_ITEMS | WS_PULL_WATCHED | WS_PULL_WATCHLIST | WS_PULL_RATINGS) &&
+     d.pullTtlS == 86400);
+  ws_decl_ler("{\"resources\":[\"watch_state\"],\"watchState\":{\"version\":2,\"pull\":{\"items\":false,\"ttlSeconds\":60}}}", &d);
+  OK(!d.push && !d.pull && !ws_decl_aceita_pull(&d, WS_PULL_ITEMS));
+  ws_decl_ler("{\"resources\":[\"watch_state\"],\"watchState\":{\"version\":2,\"viewers\":true,\"pull\":{\"items\":true,\"ttlSeconds\":60}}}", &d);
+  OK(d.viewers && d.pull && d.pullTtlS == 60 && !ws_decl_aceita_pull(&d, WS_PULL_ITEMS));
   ws_decl_ler("{\"resources\":[\"watch_state\"]}", &d);
   OK(!d.push);
   // so eventos que nao sao de reproducao: nada a receber
