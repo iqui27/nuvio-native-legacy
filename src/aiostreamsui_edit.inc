@@ -1455,7 +1455,7 @@ static void subAcaoFontes(void) {
     }
     else if (foco < n) {
       const AioMarketplacePreset *mp = &editState.statusCat->presets[foco];
-      if (mp->disabled) { snprintf(mensagem, sizeof mensagem, "%s", i18n("Add-on desativado pela instância")); return; }
+      if (mp->disabled) { snprintf(mensagem, sizeof mensagem, "%s", i18n("Desativado pela instância")); return; }
       if (!strcasecmp(mp->type, "custom")) { startCustomAddonInput(); return; }
       char elem[1024];
       if (buildPresetAddJson(mp, mp->type, mp->name, NULL, elem, sizeof elem)) {
