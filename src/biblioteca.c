@@ -98,6 +98,7 @@
 #include "layout.h"
 #include "segurar.h"
 #include "ajustes.h"
+#include "idiomacod.h"
 #include "nlanc.h"
 #include "ctxmenu.h"
 #include "tela21.h"
@@ -223,8 +224,7 @@ static float bibTlK(void) { return 1.0f / gfx_escala_txt(); }
 #define BIB_TL_MINI_R     (9.0f * bibTlK())   // raio da miniatura
 #define BIB_TL_PAD       (16.0f * bibTlK())   // do inicio da linha ao cartaz
 #define BIB_TL_TX_GAP    (24.0f * bibTlK())   // do cartaz ao texto (prancha fAlRp)
-#define BIB_TL_TIT_Y     (27.0f * bibTlK())   // topo do titulo na linha
-#define BIB_TL_META_Y    (57.0f * bibTlK())   // topo da meta na linha
+#define BIB_TL_META_GAP   4.0f                // do titulo a meta (bloco centrado)
 #define BIB_TL_COL_GAP   (24.0f * bibTlK())   // folga antes da coluna seguinte
 #define BIB_TL_TXT_MIN   (80.0f * bibTlK())   // largura minima do titulo
 #define BIB_TL_BAR_Y     (36.0f * bibTlK())   // barra de progresso da coluna Progress
@@ -1353,6 +1353,26 @@ static int bibAnoAtual(void) {
   struct tm tmv;
   return gmtime_r(&agora, &tmv) ? tmv.tm_year + 1900 : 0;
 }
+// O PREDICADO DE FILTRO da grade (Vistos, Genero, Tipo, nao lancados), o mesmo
+// para a contagem do trilho, a do painel de origem (contaOrigem e add-ons) e a
+// propria grade: com "Ocultar" o painel diz 16 quando a grade mostra 16.
+static int bibFiltroOk(int m, const CatItem *ci, int anoAtual) {
+  if (esconderVistos && m != MODO_ASSISTIDOS && cat_visto(ci)) return 0;
+  if (!bibGeneroOk(ci->genero)) return 0;
+  if (tipo == TIPO_FILME && ehSerie(ci)) return 0;
+  if (tipo == TIPO_SERIE && !ehSerie(ci)) return 0;
+  if (anoAtual && nlanc_meta_futuro(ci->meta, anoAtual)) return 0;
+  return 1;
+}
+// Salvo local fora do catalogo: nao tem genero, entao sai com qualquer genero.
+static int bibSalvoFiltroOk(int k, const SalvoItem *sv, int anoAtual) {
+  if (generoSel) return 0;
+  if (esconderVistos && vistoFiltro(-k - 1)) return 0;
+  if (tipo == TIPO_FILME && ehSerieSalvo(sv)) return 0;
+  if (tipo == TIPO_SERIE && !ehSerieSalvo(sv)) return 0;
+  if (anoAtual && nlanc_meta_futuro(sv->meta, anoAtual)) return 0;
+  return 1;
+}
 static int contarModo(int m) {
   int n = cat_n(), total = 0, anoAtual = bibAnoAtual();
   if (n > CAT_MAX) n = CAT_MAX;
@@ -1367,21 +1387,14 @@ static int contarModo(int m) {
                                  strcmp(ci->origem, addonOrigens[origem - BIB_N_ORIG].id))) continue;
     if (bibIdJaContado(i)) continue;
     if (nContados < CAT_MAX) contados[nContados++] = i;
-    if (esconderVistos && m != MODO_ASSISTIDOS && cat_visto(ci)) continue;
-    if (!bibGeneroOk(ci->genero)) continue;
-    if (tipo == TIPO_FILME && ehSerie(ci)) continue;
-    if (tipo == TIPO_SERIE && !ehSerie(ci)) continue;
-    if (anoAtual && nlanc_meta_futuro(ci->meta, anoAtual)) continue;
+    if (!bibFiltroOk(m, ci, anoAtual)) continue;
     total++;
   }
   if (m == MODO_PARAVER && serverFilter < 0 && daOrigem(0) && origem < BIB_N_ORIG && !generoSel)
     for (int k = salvos_n() - 1; k >= 0; k--) {
       const SalvoItem *sv = salvos_item(k);
       if (!sv || !sv->id[0] || bibIdNoCatalogo(sv->id)) continue;
-      if (esconderVistos && vistoFiltro(-k - 1)) continue;
-      if (tipo == TIPO_FILME && ehSerieSalvo(sv)) continue;
-      if (tipo == TIPO_SERIE && !ehSerieSalvo(sv)) continue;
-      if (anoAtual && nlanc_meta_futuro(sv->meta, anoAtual)) continue;
+      if (!bibSalvoFiltroOk(k, sv, anoAtual)) continue;
       total++;
     }
   return total;
@@ -1426,7 +1439,7 @@ static void reconstruirFonte(int novaFonte) {
     if (!inMode) continue;
     int slot = bibSlot[i];
     unsigned bit = 1u << k;
-    if (slot < 0 || !(bibIds[slot].addons & bit)) addonOrigens[k].count++;
+    if ((slot < 0 || !(bibIds[slot].addons & bit)) && bibFiltroOk(modo, ci, anoAtual)) addonOrigens[k].count++;
     if (slot >= 0) bibIds[slot].addons |= bit;
   }
   for (int m = 0; m < MODO_LISTAS; m++) contaModo[m] = contarModo(m);
@@ -1435,7 +1448,7 @@ static void reconstruirFonte(int novaFonte) {
     const CatItem *ci = cat_item(i);
     if (!ci || !noModo(modo, ci, i) || bibIdJaContado(i)) continue;
     contados[nContados++] = i;
-    contaOrigem[ORIG_TODAS]++;
+    if (bibFiltroOk(modo, ci, anoAtual)) contaOrigem[ORIG_TODAS]++;
   }
   // Deduplicate separately per provider: another copy may carry its membership.
   for (int o = ORIG_TRAKT; o < BIB_N_ORIG; o++) {
@@ -1444,7 +1457,7 @@ static void reconstruirFonte(int novaFonte) {
       const CatItem *ci = cat_item(i);
       if (!ci || !noModo(modo, ci, i) || !daOrigem(origemBits(ci)) || bibIdJaContado(i)) continue;
       contados[nContados++] = i;
-      contaOrigem[o]++;
+      if (bibFiltroOk(modo, ci, anoAtual)) contaOrigem[o]++;
     }
     origem = saved;
   }
@@ -1511,8 +1524,7 @@ static void reconstruirFonte(int novaFonte) {
     for (int k = salvos_n() - 1; k >= 0 && nFiltro < (int)(sizeof filtro / sizeof filtro[0]); k--) {
       const SalvoItem *s = salvos_item(k);
       if (!s || !s->id[0] || bibIdNoCatalogo(s->id)) continue;
-      contaOrigem[ORIG_TODAS]++;
-      contaOrigem[ORIG_NUVIO]++;
+      if (bibSalvoFiltroOk(k, s, anoAtual)) { contaOrigem[ORIG_TODAS]++; contaOrigem[ORIG_NUVIO]++; }
       if (serverFilter >= 0 || !daOrigem(0) || origem >= BIB_N_ORIG) continue;
       totalModo++;
       locaisFora++;
@@ -3904,10 +3916,15 @@ static float linhaTabelaInicio(const CatItem *ci, GfxRect r, float v, float a, f
     gfx_tex_aspect_atual = 0.0f;
   } else bibTitleCard(ci, mini, a);
   if (!ci) return tx;
-  txt_desenhar_alpha(txt_linha_corta(v > 0.5f ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L,
-                                     ci->titulo, BIB_FG, 255, larg), tx, r.y + BIB_TL_TIT_Y, a);
+  // Titulo + meta como UM bloco centrado na linha pela altura real do texto:
+  // com a escala de texto em 100-130% a linha fixa (104) nao sobrepoe os dois.
+  TxtLinha tt = txt_linha_corta(v > 0.5f ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L,
+                                ci->titulo, BIB_FG, 255, larg);
   linhaMetaLista(ci, sub, sizeof sub);
-  txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_CAPTION, sub, BIB_FG, 255, larg), tx, r.y + BIB_TL_META_Y, a * BIB_FG66);
+  TxtLinha tm = txt_linha_corta(TXT_PAPEL_CAPTION, sub, BIB_FG, 255, larg);
+  float ty = r.y + (BIB_TL_H - ((float)tt.h + BIB_TL_META_GAP + (float)tm.h)) * 0.5f;
+  txt_desenhar_alpha(tt, tx, ty, a);
+  txt_desenhar_alpha(tm, tx, ty + (float)tt.h + BIB_TL_META_GAP, a * BIB_FG66);
   return tx;
 }
 // ASSISTIDOS EM LISTA (B1-04, iL4d8): Title | Watched on | Sources. A coluna
@@ -3931,9 +3948,11 @@ static void desenhaWatched(const CatItem *ci, float y, float f, float a) {
   if (ms > 0) {
     time_t seconds = (time_t)(ms / 1000); struct tm tmv;
     if (localtime_r(&seconds, &tmv)) {
-      char iso[16], date[64];
-      strftime(iso, sizeof iso, "%Y-%m-%d", &tmv);
-      desc_data_extenso(iso, date, sizeof date);
+      // Data curta da locale (prancha iL4d8, en: "Nov 28, 2026").
+      char date[64];
+      int idi = ajustes_idioma();
+      idioma_data_curta(idi, tmv.tm_mday, idioma_mes_curto(idi, tmv.tm_mon), tmv.tm_year + 1900,
+                        date, sizeof date);
       TxtLinha d = txt_linha(TXT_PAPEL_BODY_L, date, BIB_FG, 255);
       txt_desenhar_alpha(d, cD, y + (BIB_TL_H - (float)d.h) * 0.5f, a);
     }
@@ -4703,6 +4722,11 @@ static void desenhaCabecalho(void) {
     if(layout_desktop_ativo()) {
       GfxRect popup={right-label.w-88,BIB_FAIXA_Y+6,label.w+88,BIB_SEG_H-12};
       gfx_cor(popup,.22f,1,1,1,.07f*alpha);
+      // -> do ultimo modo foca a pilula tambem no desktop: o foco tem que aparecer.
+      { float v = anim_clamp(animPilula, 0.0f, 1.0f);
+        plrui_pilula_foco(popup, v);
+        if (v > 0.5f) { int tf = ajustes_tinta_foco();
+          label = txt_linha_corta(TXT_AJ_SEG, i18n(name), tf, tf, tf, 255, width); } }
       origemMarca((GfxRect){popup.x+12,popup.y+(popup.h-22)*.5f,22,22},icon,logo,alpha);
       txt_desenhar_alpha(label,popup.x+44,labelY,alpha);
       gfx_icone((GfxRect){right-24,popup.y+(popup.h-16)*.5f,16,16},"aj_chevron-down",.7f,.7f,.72f,alpha);

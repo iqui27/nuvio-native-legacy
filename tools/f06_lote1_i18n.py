@@ -2,6 +2,8 @@
 # Fluxo 06 · Lote 1: insere as chaves novas da Biblioteca (colunas da tabela,
 # Colecoes sem Trakt) em idioma_tab.h e nas 29 irmas, na ordem strcmp.
 # Uso: python3 tools/f06_lote1_i18n.py
+# (As traducoes de "Nada na conta TorBox" e "Envie torrents ou usenet..."
+# entraram nas tabelas para o varredura-i18n do arquivo tocado; nao sao do lote.)
 import pathlib, re, sys
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 SRC = RAIZ / "src"
@@ -72,32 +74,6 @@ NOVAS = {
     "Pripojiť Trakt", "Poveži Trakt", "Trakt csatlakoztatása", "Prijungti Trakt", "Poveži Trakt", "Poveži Trakt",
     "Свържи Trakt", "Σύνδεση Trakt", "Hubungkan Trakt", "Kết nối Trakt", "Trakt を接続", "连接 Trakt", "連結 Trakt",
     "ربط Trakt"),
-  "Nada na conta TorBox": t("Nothing in your TorBox account",
-    "Nimic în contul TorBox", "У обліковому записі TorBox нічого немає", "В аккаунте TorBox ничего нет",
-    "Rien dans le compte TorBox", "Nichts im TorBox-Konto", "Nada en la cuenta de TorBox",
-    "Niente nell'account TorBox", "Niets in je TorBox-account", "Brak zawartości na koncie TorBox",
-    "TorBox hesabında bir şey yok", "Nada na conta TorBox", "Inget i TorBox-kontot",
-    "Intet på TorBox-kontoen", "Ingenting på TorBox-kontoen", "Na účtu TorBox nic není",
-    "Na účte TorBox nič nie je", "V računu TorBox ni ničesar", "A TorBox-fiókban nincs semmi",
-    "TorBox paskyroje nieko nėra", "Ništa na TorBox računu", "Ništa na TorBox nalogu",
-    "Няма нищо в профила в TorBox", "Τίποτα στον λογαριασμό TorBox", "Tidak ada apa pun di akun TorBox",
-    "Không có gì trong tài khoản TorBox", "TorBox アカウントには何もありません", "TorBox 帐户中没有内容",
-    "TorBox 帳戶中沒有內容", "لا شيء في حساب TorBox"),
-  "Envie torrents ou usenet para a sua conta.": t("Send torrents or usenet to your account.",
-    "Trimite torrente sau usenet în contul tău.", "Надішліть торенти або usenet до свого облікового запису.",
-    "Отправьте торренты или usenet в свой аккаунт.", "Envoyez des torrents ou du usenet sur votre compte.",
-    "Sende Torrents oder Usenet an dein Konto.", "Envía torrents o usenet a tu cuenta.",
-    "Invia torrent o usenet al tuo account.", "Stuur torrents of usenet naar je account.",
-    "Wyślij torrenty lub usenet na swoje konto.", "Hesabınıza torrent veya usenet gönderin.",
-    "Envie torrents ou usenet para a sua conta.", "Skicka torrents eller usenet till ditt konto.",
-    "Send torrents eller usenet til din konto.", "Send torrenter eller usenet til kontoen din.",
-    "Pošlete torrenty nebo usenet do svého účtu.", "Pošlite torrenty alebo usenet do svojho účtu.",
-    "Pošljite torrente ali usenet v svoj račun.", "Küldj torrentet vagy usenetet a fiókodba.",
-    "Siųskite torrentus arba usenet į savo paskyrą.", "Pošaljite torrente ili usenet na svoj račun.",
-    "Pošaljite torente ili usenet na svoj nalog.", "Изпратете торенти или usenet в профила си.",
-    "Στείλτε torrent ή usenet στον λογαριασμό σας.", "Kirim torrent atau usenet ke akun Anda.",
-    "Gửi torrent hoặc usenet vào tài khoản của bạn.", "トレントまたは usenet をアカウントに送信してください。",
-    "将种子或 usenet 发送到你的帐户。", "將種子或 usenet 傳送到你的帳戶。", "أرسل التورنت أو usenet إلى حسابك."),
 }
 LINHA_TAB = '  {{ "{k}", "{v}" }},\n'
 LINHA_IRMA = '  T("{k}", "{v}"),\n'
