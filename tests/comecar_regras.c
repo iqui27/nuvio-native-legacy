@@ -16,6 +16,7 @@
 #include "gfx.h"
 #include "gl_compat.h"
 #include "idioma.h"
+#include "importar.h"
 #include "importarfluxo.h"
 #include "layout.h"
 #include "login.h"
@@ -882,6 +883,7 @@ static void regras_aio_vence(void) {
 // A fixture segura cada resposta ate o teste soltar: a ordem da corrida e
 // imposta, nao sorteada pelo relogio.
 static atomic_int srvColecao, srvDatastore, srvAio, srvAioEnviada, srvSoltaColecao, srvSoltaAio;
+static atomic_int srvAioCorridaVelha, srvAioCorridaNova, srvSoltaAioCorridaVelha, srvSoltaAioCorridaNova;
 static void srv_segurar(atomic_int *solta) { for (int i = 0; i < 1000 && !*solta; i++) SDL_Delay(10); }
 static int srvPorta;
 static void *srv_conexao(void *arg) {
@@ -900,6 +902,14 @@ static void *srv_conexao(void *arg) {
     } else if (strstr(b, "datastoreGet")) {
       corpo = "{\"result\":[{\"_id\":\"tt9000001\",\"type\":\"movie\",\"name\":\"Velho\"}]}";
       srvDatastore = 1;
+    } else if (strstr(b, "GET /corrida-aio-velha")) {
+      srvAioCorridaVelha = 1;
+      srv_segurar(&srvSoltaAioCorridaVelha);
+      corpo = "{\"addons\":[\"http://velho.test/manifest.json\"]}";
+    } else if (strstr(b, "GET /corrida-aio-nova")) {
+      srvAioCorridaNova = 1;
+      srv_segurar(&srvSoltaAioCorridaNova);
+      corpo = "{\"addons\":[\"http://novo.test/manifest.json\"]}";
     } else if (strstr(b, "GET /aio")) {
       srvAio = 1;
       srv_segurar(&srvSoltaAio);
@@ -958,6 +968,33 @@ static void srv_esperar(atomic_int *flag, const char *o) {
   if (!*flag) FALHA("servidor local: %s nao chegou", o);
 }
 
+static pthread_mutex_t aiomCorridaTrava = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t aiomCorridaCond = PTHREAD_COND_INITIALIZER;
+static int aiomCorridaEntraram, aiomCorridaConcluiram;
+static void aiom_corrida_barreira(int fase) {
+  pthread_mutex_lock(&aiomCorridaTrava);
+  if (fase == 0) {
+    aiomCorridaEntraram++;
+    pthread_cond_broadcast(&aiomCorridaCond);
+    while (aiomCorridaEntraram < 2) pthread_cond_wait(&aiomCorridaCond, &aiomCorridaTrava);
+  } else {
+    aiomCorridaConcluiram++;
+    pthread_cond_broadcast(&aiomCorridaCond);
+  }
+  pthread_mutex_unlock(&aiomCorridaTrava);
+}
+static void aiom_corrida_esperar(int entraram, int concluiram) {
+  for (int i = 0; i < 500; i++) {
+    int e, c;
+    pthread_mutex_lock(&aiomCorridaTrava);
+    e = aiomCorridaEntraram; c = aiomCorridaConcluiram;
+    pthread_mutex_unlock(&aiomCorridaTrava);
+    if (e >= entraram && c >= concluiram) return;
+    SDL_Delay(10);
+  }
+  FALHA("AIO concorrente: barreira nao alcancou %d/%d", entraram, concluiram);
+}
+
 // Stremio -> AIO com a resposta do Stremio ainda em voo. A fixture impoe as
 // duas ordens perigosas: (0) o Stremio velho publica antes da resposta da
 // AIO; (1) a AIO ja respondeu (worker pronto, resultado nao consumido) e o
@@ -1013,6 +1050,42 @@ static void regras_corrida(void) {
   corrida_uma(0);
   corrida_uma(1);
   puts("corrida: Stremio velho publicando antes e depois da AIO responder nao escreve; AIO conta 2 (duplicata fora)");
+}
+
+// AIO antiga ainda baixa depois do Back; uma sucessora termina primeiro. A
+// barreira fixa as duas threads dentro do parser para reproduzir a colisao.
+static void regras_aio_cancelar_sucessao(void) {
+  char velha[128], nova[128];
+  int antes;
+  srv_iniciar();
+  srvAioCorridaVelha = srvAioCorridaNova = 0;
+  srvSoltaAioCorridaVelha = srvSoltaAioCorridaNova = 0;
+  pthread_mutex_lock(&aiomCorridaTrava);
+  aiomCorridaEntraram = aiomCorridaConcluiram = 0;
+  pthread_mutex_unlock(&aiomCorridaTrava);
+  addons_definir_lista(NULL, 0);
+  antes = addons_n();
+  importar_aiom_teste_hook(aiom_corrida_barreira);
+  importarfluxo_teste(IMPF_AIOM, IMPF_ESPERA, "", "", 0, 0);
+  snprintf(velha, sizeof velha, "http://127.0.0.1:%d/corrida-aio-velha", srvPorta);
+  importarfluxo_teste_link_aiom(velha);
+  srv_esperar(&srvAioCorridaVelha, "GET AIO cancelada");
+  importarfluxo_cancelar();
+  importarfluxo_teste(IMPF_AIOM, IMPF_ESPERA, "", "", 0, 0);
+  snprintf(nova, sizeof nova, "http://127.0.0.1:%d/corrida-aio-nova", srvPorta);
+  importarfluxo_teste_link_aiom(nova);
+  srv_esperar(&srvAioCorridaNova, "GET AIO sucessora");
+  srvSoltaAioCorridaNova = 1;
+  aiom_corrida_esperar(1, 0);
+  srvSoltaAioCorridaVelha = 1;
+  aiom_corrida_esperar(2, 2);
+  esperar(IMPF_OK, 5000);
+  if (importarfluxo_estado() != IMPF_OK || importarfluxo_addons() != 1 ||
+      !tem_addon("novo.test") || tem_addon("velho.test") || addons_n() != antes + 1)
+    FALHA("AIO cancelada contaminou a sucessora (estado %d, add-ons %d)", importarfluxo_estado(), addons_n());
+  importar_aiom_teste_hook(NULL);
+  importarfluxo_cancelar(); apagar(); quadros(40);
+  puts("aio: cancelamento + sucessora simultâneos mantêm somente o add-on novo");
 }
 
 // O envio do celular, como o formulario da pagina: POST no endereco do QR.
@@ -1156,6 +1229,7 @@ int main(int argc, char **argv) {
   regras_aio_vence();
   regras_contagens();
   regras_corrida();
+  regras_aio_cancelar_sucessao();
   regras_aio_recebido();
   regras_nav21();
 #endif

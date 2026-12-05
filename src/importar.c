@@ -44,8 +44,25 @@ static int juntar(AddonRemoto *dst, int n, int max, const char *url, const char 
   return n + 1;
 }
 
+#ifdef AJUSTES_TESTE
+static void (*aiom_teste_hook)(int fase);
+void importar_aiom_teste_hook(void (*hook)(int fase)) { aiom_teste_hook = hook; }
+#endif
+
+static int juntar_aiom(AddonRemoto *dst, int n, int max, const char *url, const char *nome) {
+#ifdef AJUSTES_TESTE
+  void (*hook)(int) = aiom_teste_hook;
+  if (hook) hook(0);
+#endif
+  int total = juntar(dst, n, max, url, nome);
+#ifdef AJUSTES_TESTE
+  if (hook) hook(1);
+#endif
+  return total;
+}
+
 int importar_stremio_addons(const char *json, AddonRemoto *dst, int max) {
-  static char url[NV_ADDON_URL_MAX];
+  char url[NV_ADDON_URL_MAX];
   char nome[64];
   const char *p = json ? js_array(json, NULL, "addons") : NULL;
   int n = 0;
@@ -79,7 +96,7 @@ int importar_stremio_biblioteca(const char *json, ImpTitulo *dst, int max) {
 }
 
 int importar_aiom_addons(const char *txt, AddonRemoto *dst, int max) {
-  static char url[NV_ADDON_URL_MAX];
+  char url[NV_ADDON_URL_MAX];
   char nome[64];
   const char *p;
   int n = 0;
@@ -91,7 +108,7 @@ int importar_aiom_addons(const char *txt, AddonRemoto *dst, int max) {
       const char *f = p;
       nome[0] = 0;
       if (*p == '"') {
-        if (js_cadeia(p, url, sizeof url)) n = juntar(dst, n, max, url, NULL);
+        if (js_cadeia(p, url, sizeof url)) n = juntar_aiom(dst, n, max, url, NULL);
         for (f = p + 1; *f && *f != '"'; f++) if (*f == '\\' && f[1]) f++;
         if (*f) f++;
       } else if (*p == '{') {
@@ -100,7 +117,7 @@ int importar_aiom_addons(const char *txt, AddonRemoto *dst, int max) {
             js_texto(p, f, "manifestUrl", url, sizeof url) ||
             js_texto(p, f, "url", url, sizeof url)) {
           js_texto(p, f, "name", nome, sizeof nome);
-          n = juntar(dst, n, max, url, nome);
+          n = juntar_aiom(dst, n, max, url, nome);
         }
       } else break;
       p = js_prox(f);
@@ -112,7 +129,7 @@ int importar_aiom_addons(const char *txt, AddonRemoto *dst, int max) {
     if (l && l < sizeof url) {
       memcpy(url, p, l);
       url[l] = 0;
-      n = juntar(dst, n, max, url, NULL);
+      n = juntar_aiom(dst, n, max, url, NULL);
     }
     p += l;
     while (*p == '\r' || *p == '\n') p++;
