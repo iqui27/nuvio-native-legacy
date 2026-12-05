@@ -55,6 +55,20 @@
 #include "extras.h"
 #include "perfis.h"
 #include "dados.h"
+#include "addons.h"
+#include "debrid.h"
+#include "redesaude.h"
+#include "farol.h"
+#include "farolrec.h"
+#include "farolsinal.h"
+#include "sensesaude.h"
+#include "farolacha.h"
+#include "faroltexto.h"
+#include "farolconsent.h"
+#include "farolacao_rede.h"
+#include "farolacao_addon.h"
+#include "perfilinfantil.h"
+#include "seguro.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -259,7 +273,7 @@ static int nCont;            // quantas das primeiras linhas sao "Continuar"
 // (agenda.h) da tela Agenda. O id e o numero que vai para o arquivo de abas do
 // perfil: nunca renumerar, so acrescentar.
 enum { SP_ABA_SALVOS = 0, SP_ABA_ATIVIDADE = 1, SP_ABA_SOCIAL = 2, SP_ABA_AVISOS = 3,
-       SP_ABA_AGENDA = 4, SP_ABA_N = 5 };
+       SP_ABA_AGENDA = 4, SP_ABA_SENSE = 5, SP_ABA_N = 6 };
 #define SP_FOCO_ABAS (-1)
 static int aba;
 static RecItem recs[REC_MAX];
@@ -584,6 +598,283 @@ int spainel_pediu_agenda(void) {
   if (!temPedidoAgenda) return 0;
   temPedidoAgenda = 0;
   return 1;
+}
+
+// --- ABA SENSE (Generative UI + Saúde da TV) --------------------------------
+enum { SPSENSE_CH_AGORA = 0, SPSENSE_CH_CURTO, SPSENSE_CH_NAO_VI, SPSENSE_CH_SAUDE, SPSENSE_CH_N };
+#define SPSENSE_HERO_H     102.0f
+#define SPSENSE_CHIP_H      46.0f
+#define SPSENSE_PICK_H     104.0f
+#define SPSENSE_FOOT_H      56.0f
+#define SPSENSE_SAUDE_H    144.0f
+#define SPSENSE_SERV_H      64.0f
+#define SPSENSE_GOSTO_H     68.0f
+#define SPSENSE_SOFA_H      58.0f
+#define SPSENSE_CALIBRAR_H  82.0f
+#define SPSENSE_SAUDE_MAX  (ADDONS_MAX + 4)
+
+enum { SPSR_HERO = 0, SPSR_CHIPS, SPSR_RESUMO, SPSR_SERVICO, SPSR_ACOES, SPSR_GOSTO };
+typedef struct {
+  int   tipo;
+  int   servIdx;
+  float h;
+} SpSenseRow;
+
+static int senseHeroCol, senseChip, senseChipCol, senseFootCol, senseSofaCol, senseSaudeCol;
+static FarolAchado sensePicks[3];
+static int sensePickN;
+static unsigned sensePickRev;
+static unsigned sensePickSeed = 6178273u;
+static int sensePedido, sensePedidoArg;
+static int senseCmpIdx[3], senseCmpN;
+static SenseSaudeLinha senseSaude[SPSENSE_SAUDE_MAX];
+static int             senseSaudeN;
+static unsigned        senseSaudeRev;
+static time_t          senseSaudeUltTs;
+static SpSenseRow      senseSaudeRows[SPSENSE_SAUDE_MAX + 5];
+static int             senseSaudeRowsN;
+static int             senseSaudeAcoesRow = 3;
+
+static float senseAnimFoco(int row) {
+  if (row >= 0 && row < SP_MAX) return animFoco[row];
+  return (aberto && aba == SP_ABA_SENSE && row == foco) ? 1.0f : 0.0f;
+}
+
+static const char *senseSaudeEstadoChave(SenseSaudeEstado e) {
+  switch (e) {
+    case SENSE_SAUDE_OK:              return FT_SENSE_SAUDE_OK;
+    case SENSE_SAUDE_LENTO:           return FT_SENSE_SAUDE_LENTO;
+    case SENSE_SAUDE_FORA:            return FT_SENSE_SAUDE_FORA;
+    case SENSE_SAUDE_DESLIGADO:       return FT_SENSE_SAUDE_DESLIGADO;
+    case SENSE_SAUDE_NAO_CONFIGURADO: return FT_SENSE_SAUDE_NAO_CONFIGURADO;
+    case SENSE_SAUDE_OFFLINE:         return FT_SENSE_SAUDE_OFFLINE;
+    case SENSE_SAUDE_SEM_MEDIDA:
+    default:                          return FT_SENSE_SAUDE_SEM_MEDIDA;
+  }
+}
+
+static int senseTemDesfazer(void) {
+  return farolacao_rede_hdr_desligado_ativo() || farolacao_addon_isolados_n() > 0;
+}
+
+static int sensePrecisaCalibrar(void) {
+  FarolGosto m;
+  if (senseChip == SPSENSE_CH_SAUDE) return 0;
+  if (!farolsinal_recomendar() || perfil_infantil_ativo() || seguro_perfil_ativo())
+    return 0;
+  if (!farolsinal_modelo(&m)) return 0;
+  return farolrec_nivel(&m) == 0;
+}
+
+static void reconstruirSenseSaude(void) {
+  senseSaudeN = sensesaude_listar(senseSaude, SPSENSE_SAUDE_MAX, &senseSaudeRev);
+  if (senseSaudeN < 0) senseSaudeN = 0;
+  if (senseSaudeN > SPSENSE_SAUDE_MAX) senseSaudeN = SPSENSE_SAUDE_MAX;
+  senseSaudeUltTs = time(NULL);
+
+  senseSaudeRowsN = 0;
+  senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_HERO, -1, SPSENSE_HERO_H };
+  senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_CHIPS, -1, SPSENSE_CHIP_H };
+  senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_RESUMO, -1, SPSENSE_SAUDE_H };
+  for (int i = 0; i < senseSaudeN; i++)
+    senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_SERVICO, i, SPSENSE_SERV_H };
+  senseSaudeAcoesRow = senseSaudeRowsN;
+  senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_ACOES, -1, SPSENSE_FOOT_H };
+  senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_GOSTO, -1, SPSENSE_GOSTO_H };
+  if (!senseTemDesfazer() && senseSaudeCol > 1) senseSaudeCol = 1;
+}
+
+static void reconstruirSense(void) {
+  FarolAchaTipo t = senseChip == SPSENSE_CH_CURTO ? FA_CURTO
+                  : senseChip == SPSENSE_CH_NAO_VI ? FA_NAO_VI
+                  : FA_SURPRESA;
+  unsigned rev = 0;
+  if (senseChip == SPSENSE_CH_SAUDE) {
+    sensePickN = 0;
+    sensePickRev = cat_revisao();
+    reconstruirSenseSaude();
+    return;
+  }
+  sensePickN = farolacha_listar_rev(t, FAROL_ACHA_CURTO_PADRAO, sensePicks, 3, sensePickSeed, &rev);
+  sensePickRev = rev;
+}
+
+static int senseNLinhas(void) {
+  int cal;
+  if (senseChip == SPSENSE_CH_SAUDE) {
+    if (senseSaudeRowsN <= 0) reconstruirSenseSaude();
+    return senseSaudeRowsN;
+  }
+  cal = sensePrecisaCalibrar();
+  return 2 + cal + sensePickN + (sensePickN > 0 ? 1 : 0) + 1 + 1;
+}
+
+static float senseAntes(int i) {
+  if (i == 0) return 4.0f;
+  if (i == 1) return 12.0f;
+  if (i == 2) return 14.0f;
+  return 8.0f;
+}
+
+static float senseAltLinha(int i) {
+  int cal;
+  if (i == 0) return SPSENSE_HERO_H;
+  if (i == 1) return SPSENSE_CHIP_H;
+  if (senseChip == SPSENSE_CH_SAUDE) {
+    if (senseSaudeRowsN <= 0) reconstruirSenseSaude();
+    return (i >= 0 && i < senseSaudeRowsN) ? senseSaudeRows[i].h : SPSENSE_GOSTO_H;
+  }
+  cal = sensePrecisaCalibrar();
+  if (cal && i == 2) return SPSENSE_CALIBRAR_H;
+  if (i >= 2 + cal && i < 2 + cal + sensePickN) return SPSENSE_PICK_H;
+  if (sensePickN > 0 && i == 2 + cal + sensePickN) return SPSENSE_FOOT_H;
+  if (i == 2 + cal + sensePickN + (sensePickN > 0 ? 1 : 0)) return SPSENSE_SOFA_H;
+  return SPSENSE_GOSTO_H;
+}
+
+static void senseDesfazerSaude(void) {
+  if (farolacao_rede_hdr_desligado_ativo()) (void)farolacao_rede_desfazer_hdr();
+  for (int i = 0; i < addons_n(); i++) {
+    char ch[ADDONSTATS_CHAVE_N];
+    if (addons_chave_estatistica(i, ch) && farolacao_addon_isolado(ch, NULL))
+      farolacao_addon_desfazer(ch);
+  }
+}
+
+int spainel_pediu_sense(int *arg) {
+  if (!sensePedido) return 0;
+  int v = sensePedido;
+  if (arg) *arg = sensePedidoArg;
+  sensePedido = 0;
+  sensePedidoArg = 0;
+  return v;
+}
+
+int spainel_sense_comparar_indices(int *catIndices, int max) {
+  if (!catIndices || max <= 0) return 0;
+  int n = senseCmpN < max ? senseCmpN : max;
+  for (int i = 0; i < n; i++) catIndices[i] = senseCmpIdx[i];
+  return n;
+}
+
+void spainel_abrir_sense(void) {
+  spainel_ir_aba(SP_ABA_SENSE);
+}
+
+static void senseSelecionarChip(int ch) {
+  if (ch < 0 || ch >= SPSENSE_CH_N) return;
+  senseChip = ch;
+  senseChipCol = ch;
+  sensePickSeed += 2654435769u;
+  reconstruirSense();
+  scrollY = 0.0f;
+  velY = 0.0f;
+}
+
+static void okSense(void) {
+  int nl = senseNLinhas();
+  if (foco < 0 || foco >= nl) return;
+  if (foco == 0) {
+    sensePedido = senseHeroCol == 0 ? SP_SENSE_PEDIR : SP_SENSE_PERGUNTAS;
+    sensePedidoArg = senseChip;
+    aberto = 0;
+    return;
+  }
+  if (foco == 1) {
+    senseSelecionarChip(senseChipCol);
+    return;
+  }
+  if (senseChip == SPSENSE_CH_SAUDE) {
+    if (senseSaudeRowsN <= 0) reconstruirSenseSaude();
+    if (foco < 0 || foco >= senseSaudeRowsN) return;
+    {
+      int rt = senseSaudeRows[foco].tipo;
+      int si = senseSaudeRows[foco].servIdx;
+      if (rt == SPSR_SERVICO) {
+        if (si >= 0 && si < senseSaudeN &&
+            senseSaude[si].origem == SENSE_SAUDE_ADDON &&
+            senseSaude[si].quarentena && senseSaude[si].chave[0]) {
+          if (sensesaude_retomar_addon(senseSaude[si].chave))
+            reconstruirSenseSaude();
+        }
+        return;
+      }
+      if (rt == SPSR_ACOES) {
+        if (senseSaudeCol == 2 && senseTemDesfazer()) {
+          senseDesfazerSaude();
+          reconstruirSenseSaude();
+          senseSaudeCol = 0;
+          return;
+        }
+        if (senseSaudeCol == 1) {
+          sensePedido = SP_SENSE_AVALIAR_TV;
+          sensePedidoArg = 0;
+          aberto = 0;
+          return;
+        }
+      }
+      if (rt == SPSR_RESUMO || rt == SPSR_ACOES) {
+        sensePedido = SP_SENSE_DIAGNOSTICAR;
+        sensePedidoArg = 0;
+        aberto = 0;
+        return;
+      }
+    }
+    sensePedido = SP_SENSE_GOSTO;
+    sensePedidoArg = 0;
+    aberto = 0;
+    return;
+  }
+  {
+    int cal = sensePrecisaCalibrar();
+    if (cal && foco == 2) {
+      sensePedido = SP_SENSE_ESCOLHA5;
+      sensePedidoArg = 0;
+      aberto = 0;
+      return;
+    }
+    if (foco >= 2 + cal && foco < 2 + cal + sensePickN) {
+      int k = foco - (2 + cal);
+      const CatItem *ci = farolacha_item(&sensePicks[k], sensePickRev);
+      if (ci && ci->imdb[0]) {
+        snprintf(pedido, sizeof pedido, "%s", ci->imdb);
+        temPedido = 1;
+        aberto = 0;
+      } else {
+        reconstruirSense();
+      }
+      return;
+    }
+    if (sensePickN > 0 && foco == 2 + cal + sensePickN) {
+      if (senseFootCol == 0 && sensePickN >= 2) {
+        senseCmpN = 0;
+        for (int i = 0; i < sensePickN && senseCmpN < 3; i++) {
+          const CatItem *ci = farolacha_item(&sensePicks[i], sensePickRev);
+          if (ci) senseCmpIdx[senseCmpN++] = sensePicks[i].indice;
+        }
+        if (senseCmpN >= 2) {
+          sensePedido = SP_SENSE_COMPARAR;
+          sensePedidoArg = senseChip;
+          aberto = 0;
+          return;
+        }
+      }
+      sensePedido = SP_SENSE_VER_MAIS;
+      sensePedidoArg = senseChip == SPSENSE_CH_CURTO ? FA_CURTO
+                     : senseChip == SPSENSE_CH_NAO_VI ? FA_NAO_VI : FA_SURPRESA;
+      aberto = 0;
+      return;
+    }
+    if (foco == 2 + cal + sensePickN + (sensePickN > 0 ? 1 : 0)) {
+      sensePedido = (senseSofaCol == 0) ? SP_SENSE_SOFA : SP_SENSE_FAMILIA;
+      sensePedidoArg = (senseSofaCol == 1) ? 1 : 0;
+      aberto = 0;
+      return;
+    }
+  }
+  sensePedido = SP_SENSE_GOSTO;
+  sensePedidoArg = 0;
+  aberto = 0;
 }
 int spainel_visivel(void) { return aberto || entrada > 0.002f; }
 
@@ -1010,6 +1301,7 @@ static int temAtividade(void) {
 static int abaExiste(int a) {
   if (a == SP_ABA_SOCIAL) return temSocial();
   if (a == SP_ABA_ATIVIDADE) return temAtividade();
+  if (a == SP_ABA_SENSE) return 1;
   return a >= SP_ABA_SALVOS && a < SP_ABA_N;
 }
 
@@ -1018,8 +1310,8 @@ static int abaExiste(int a) {
 // por aba, na ordem da faixa. Id de aba que o arquivo nao conhece (uma versao
 // futura acrescentou uma) entra no fim, ligada; id repetido ou invalido e
 // ignorado. O arquivo e por TV de proposito: perfil e quem decide, nao a conta.
-static int abaOrdem[SP_ABA_N] = { 0, 1, 2, 3, 4 };
-static unsigned char abaLiga[SP_ABA_N] = { 1, 1, 1, 1, 1 };
+static int abaOrdem[SP_ABA_N] = { SP_ABA_SENSE, SP_ABA_SALVOS, SP_ABA_ATIVIDADE, SP_ABA_SOCIAL, SP_ABA_AVISOS, SP_ABA_AGENDA };
+static unsigned char abaLiga[SP_ABA_N] = { 1, 1, 1, 1, 1, 1 };
 static int abaPerfil = -1;
 static const char *abasArquivo(void) {
   static char nome[40];
@@ -1028,8 +1320,11 @@ static const char *abasArquivo(void) {
   return nome;
 }
 static void abasPadrao(void) {
+  static const int PADRAO[SP_ABA_N] = {
+    SP_ABA_SENSE, SP_ABA_SALVOS, SP_ABA_ATIVIDADE, SP_ABA_SOCIAL, SP_ABA_AVISOS, SP_ABA_AGENDA
+  };
   int i;
-  for (i = 0; i < SP_ABA_N; i++) { abaOrdem[i] = i; abaLiga[i] = 1; }
+  for (i = 0; i < SP_ABA_N; i++) { abaOrdem[i] = PADRAO[i]; abaLiga[i] = 1; }
 }
 static void abasCarregar(void) {
   int p = perfis_ativo(), n = 0, i;
@@ -1050,6 +1345,13 @@ static void abasCarregar(void) {
     visto[id] = 1;
     abaOrdem[n++] = id;
     abaLiga[id] = on != 0;
+  }
+  if (!visto[SP_ABA_SENSE]) {
+    if (n > 0 && n < SP_ABA_N) memmove(&abaOrdem[1], &abaOrdem[0], (size_t)n * sizeof abaOrdem[0]);
+    abaOrdem[0] = SP_ABA_SENSE;
+    abaLiga[SP_ABA_SENSE] = 1;
+    visto[SP_ABA_SENSE] = 1;
+    n++;
   }
   for (i = 0; i < SP_ABA_N; i++)
     if (!visto[i]) { abaOrdem[n++] = i; abaLiga[i] = 1; }
@@ -1096,6 +1398,7 @@ static int primeiraAba(void) {
 // Quantas linhas a aba corrente desenha. Uma funcao so para as duas, senao a
 // rolagem e o desenho divergem na primeira mudanca.
 static int nVisiveis(void) {
+  if (aba == SP_ABA_SENSE) return senseNLinhas();
   // A ABA SOCIAL TEM SEMPRE UMA LINHA A MAIS: "Adicionar um amigo".
   //
   // Vazia, ela era uma frase dizendo que nao havia nada e mais nada — o D-pad
@@ -1445,7 +1748,11 @@ static void reconstruirAgenda(void) {
 
 static const char *rotuloAba(int i);
 // O titulo que o cabecalho mostra agora (a aba aberta, ou a folha Editar).
-static const char *tituloAgora(void) { return editando ? i18n("Editar abas") : i18n(rotuloAba(aba)); }
+static const char *tituloAgora(void) {
+  if (editando) return i18n("Editar abas");
+  if (aba == SP_ABA_SENSE) return i18n(FT_SENSE_MARCA);
+  return i18n(rotuloAba(aba));
+}
 static int posNaFaixa(int id) {
   int i;
   for (i = 0; i < SP_ABA_N; i++) if (abaOrdem[i] == id) return i;
@@ -1473,6 +1780,7 @@ static void trocarAba(int nova) {
   memset(animFoco, 0, sizeof animFoco);
   editLapis = 0;
   if (aba == SP_ABA_AGENDA) { agenda_atualizar_seguidas(); reconstruirAgenda(); }
+  if (aba == SP_ABA_SENSE) { reconstruirSense(); }
   if (aba == SP_ABA_ATIVIDADE) { socialvis_atualizar(); reconstruirAtividade(); }
   if (aba == SP_ABA_SOCIAL) {
     // CONSULTA IMEDIATA ao entrar, para nao mostrar lista velha; e o selo some
@@ -1861,6 +2169,7 @@ void spainel_abrir(void) {
   fflush(stdout);
   reconstruirSocial();
   reconstruirAgenda();
+  reconstruirSense();
   // A PRIMEIRA ABA DA FAIXA DO PERFIL, nao sempre Salvos.
   { int primeira = primeiraAba();
     if (primeira != SP_ABA_SALVOS) {
@@ -1894,6 +2203,12 @@ static float topoDe(int i) {
     for (k = 0; k < i && k < nSocial; k++)
       y += socialAntes(k) + socialAlt(k) + SPS_GAP;
     return y + socialAntes(i);
+  }
+  if (aba == SP_ABA_SENSE) {
+    int k, nl = senseNLinhas();
+    y = 0.0f;
+    for (k = 0; k < i && k < nl; k++) y += senseAntes(k) + senseAltLinha(k);
+    return y + senseAntes(i);
   }
   if (aba == SP_ABA_AVISOS) return avisos_lista_y(i, foco);
   if (aba == SP_ABA_ATIVIDADE) {
@@ -2459,6 +2774,28 @@ void spainel_evento(const SDL_Event *e) {
     if (foco + d >= 0 && foco + d < nSocial && spsConta(social[foco + d].tipo)) foco += d;
     return;
   }
+  if ((k == SDLK_LEFT || k == SDLK_RIGHT) && aba == SP_ABA_SENSE && foco >= 0) {
+    int d = k == SDLK_RIGHT ? 1 : -1;
+    if (foco == 0) {
+      int nc = senseHeroCol + d;
+      if (nc >= 0 && nc <= 1) { senseHeroCol = nc; return; }
+    } else if (foco == 1) {
+      int nc = senseChipCol + d;
+      if (nc >= 0 && nc < SPSENSE_CH_N) { senseChipCol = nc; return; }
+    } else if (senseChip == SPSENSE_CH_SAUDE && foco == senseSaudeAcoesRow) {
+      int maxCol = senseTemDesfazer() ? 2 : 1;
+      int nc = senseSaudeCol + d;
+      if (nc >= 0 && nc <= maxCol) { senseSaudeCol = nc; return; }
+    } else if (senseChip != SPSENSE_CH_SAUDE && sensePickN >= 2 &&
+               foco == 2 + sensePrecisaCalibrar() + sensePickN) {
+      int nc = senseFootCol + d;
+      if (nc >= 0 && nc <= 1) { senseFootCol = nc; return; }
+    } else if (senseChip != SPSENSE_CH_SAUDE &&
+               foco == 2 + sensePrecisaCalibrar() + sensePickN + (sensePickN > 0 ? 1 : 0)) {
+      int nc = senseSofaCol + d;
+      if (nc >= 0 && nc <= 1) { senseSofaCol = nc; return; }
+    }
+  }
   if (k == SDLK_LEFT) {
     if (temAbas() && foco == SP_FOCO_ABAS && editLapis) { editLapis = 0; return; }
     if (temAbas() && foco == SP_FOCO_ABAS && proximaAba(aba, -1) != aba) {
@@ -2559,6 +2896,10 @@ void spainel_evento(const SDL_Event *e) {
       } else if (foco == nAg) { temPedidoAgenda = 1; aberto = 0; }
       return;
     }
+    if (aba == SP_ABA_SENSE) {
+      if (!e->key.repeat) okSense();
+      return;
+    }
     // ATIVIDADE E AMIGOS: titulo e amigo tem menu (OK longo); o resto decide
     // no KEYDOWN, como sempre.
     if (aba == SP_ABA_ATIVIDADE || aba == SP_ABA_SOCIAL) {
@@ -2642,6 +2983,20 @@ void spainel_atualizar(float dt, Uint32 agora) {
   // aparecer foi reconciliada com o servidor — esta ultima acontece quando a
   // pessoa respondeu SIM em outra TV e o registro deste aparelho adotou a
   // resposta. Sem ela a pergunta continuaria na tela ja respondida.
+  if (aberto && aba == SP_ABA_SENSE) {
+    if (senseChip == SPSENSE_CH_SAUDE) {
+      unsigned revNow = 0;
+      time_t agoraTs = time(NULL);
+      (void)sensesaude_listar(NULL, 0, &revNow);
+      if (senseSaudeRowsN <= 0 || revNow != senseSaudeRev || agoraTs - senseSaudeUltTs >= 60) {
+        reconstruirSenseSaude();
+        if (foco >= nVisiveis()) foco = nVisiveis() > 0 ? nVisiveis() - 1 : SP_FOCO_ABAS;
+      }
+    } else if (sensePickRev != cat_revisao()) {
+      reconstruirSense();
+      if (foco >= nVisiveis()) foco = nVisiveis() > 0 ? nVisiveis() - 1 : SP_FOCO_ABAS;
+    }
+  }
   if (aberto && (aba == SP_ABA_SOCIAL || aba == SP_ABA_ATIVIDADE)) socialvis_atualizar();
   if (aberto && agVer != agenda_versao()) {
     reconstruirAgenda();
@@ -2733,7 +3088,8 @@ void spainel_atualizar(float dt, Uint32 agora) {
     // A ALTURA DA LINHA FOCADA, e nao SP_POSTER_H sempre: na aba Social a linha
     // pode ter 84, 112 ou 138px, e usar a maior empurraria a rolagem 54px alem
     // do necessario num interruptor de 104.
-    base = topo + (aba == SP_ABA_SOCIAL ? (spsConta(social[foco].tipo) ? SPS_H_CONTAS : socialAlt(foco))
+    base = topo + (aba == SP_ABA_SENSE ? senseAltLinha(foco)
+                 : aba == SP_ABA_SOCIAL ? (spsConta(social[foco].tipo) ? SPS_H_CONTAS : socialAlt(foco))
                  : aba == SP_ABA_ATIVIDADE ? SPA_H
                  : aba == SP_ABA_AGENDA ? (foco < nAg ? SPAG_H : SPS_H_ACAO)
                  : aba == SP_ABA_AVISOS ? avisos_lista_altura_linha(foco, foco)
@@ -3387,11 +3743,13 @@ static void desenhaRecLinha(int linha, int idx, float dx, float y, float a, Uint
 #define SP_SEG_PX   12.0f   // recuo lateral de cada segmento
 #define SP_SEG_NUM   8.0f
 static const char *rotuloAba(int i) {
-  return i == SP_ABA_SALVOS ? "Salvos" : i == SP_ABA_ATIVIDADE ? "Atividade"
+  return i == SP_ABA_SENSE ? "Sense"
+       : i == SP_ABA_SALVOS ? "Salvos" : i == SP_ABA_ATIVIDADE ? "Atividade"
        : i == SP_ABA_SOCIAL ? "Amigos" : i == SP_ABA_AGENDA ? "Agenda" : "Avisos";
 }
 static const char *iconeAba(int i) {
-  return i == SP_ABA_SALVOS ? "aj_bookmark" : i == SP_ABA_ATIVIDADE ? "aj_activity"
+  return i == SP_ABA_SENSE ? "aj_sparkles"
+       : i == SP_ABA_SALVOS ? "aj_bookmark" : i == SP_ABA_ATIVIDADE ? "aj_activity"
        : i == SP_ABA_SOCIAL ? "aj_users" : i == SP_ABA_AGENDA ? "aj_calendar" : "aj_bell";
 }
 // A CONTAGEM AO LADO DO ICONE (".sg .n" do mockup), 16 px a 35 %. O que ha de
@@ -3414,7 +3772,7 @@ static int contaDaAba(int i, int *novo) {
   if (i == SP_ABA_AGENDA) return nAg;
   return 0;
 }
-static float segLargura(int i, TxtLinha *num, int cor, int comNum) {
+static float segLarguraModo(int i, TxtLinha *num, int cor, int comNum, int comTexto) {
   int novo = 0, n = comNum ? contaDaAba(i, &novo) : 0;
   char b[16];
   num->w = 0; num->h = 0; num->tex = 0;
@@ -3425,21 +3783,22 @@ static float segLargura(int i, TxtLinha *num, int cor, int comNum) {
     *num = novo ? txt_linha(TXT_ILHA_NUM, b, (int)(ar * 255), (int)(ag * 255), (int)(ab * 255), 255)
                 : txt_linha(TXT_ILHA_NUM, b, cor, cor, cor, 255);
   }
-  TxtLinha label = txt_linha(TXT_ILHA_SEG, i18n(rotuloAba(i)), cor, cor, cor, 255);
+  float baseW = comTexto ? (float)txt_linha(TXT_ILHA_SEG, i18n(rotuloAba(i)), cor, cor, cor, 255).w : 20.0f;
   float numW = num->w > 0 ? (novo ? fmaxf(22.0f, (float)num->w + 12.0f) : (float)num->w) : 0.0f;
-  return label.w + SP_SEG_PX * 2.0f + (numW > 0.0f ? SP_SEG_NUM + numW : 0.0f);
+  return baseW + SP_SEG_PX * 2.0f + (numW > 0.0f ? SP_SEG_NUM + numW : 0.0f);
 }
 #define SP_SEG_LAPIS (SP_SEG_ICO + SP_SEG_PX * 2.0f)
-// Largura da faixa. Com o titulo grande ao lado, o que sobra e o painel menos o
-// titulo: se nao cabe com todas as contagens, so a aba aberta mostra a dela.
-static float abasLargura(int todasContagens) {
+// Largura da faixa. Com 6 abas, se todos os rotulos nao couberem na largura
+// disponivel (escalas maiores / idiomas longos), a aba ativa mantem o rotulo
+// e as inativas recolhem para o icone, mantendo a faixa dentro da ilha.
+static float abasLarguraModo(int todasContagens, int todosTextos) {
   float w = SP_SEG_PAD * 2.0f - SP_SEG_VAO + SP_SEG_LAPIS + SP_SEG_VAO;
   int i;
   for (i = 0; i < SP_ABA_N; i++) {
     TxtLinha n;
     int id = abaOrdem[i];
     if (!abaNaFaixa(id)) continue;
-    w += segLargura(id, &n, 255, todasContagens || id == aba) + SP_SEG_VAO;
+    w += segLarguraModo(id, &n, 255, todasContagens || id == aba, todosTextos || id == aba) + SP_SEG_VAO;
   }
   return w;
 }
@@ -3526,6 +3885,7 @@ static float toquePainelMax(void) {
   } else if (n > 0) {
     fim = topoDe(i);
     if (aba == SP_ABA_SOCIAL) fim += socialAlt(i);
+    else if (aba == SP_ABA_SENSE) fim += senseAltLinha(i);
     else if (aba == SP_ABA_ATIVIDADE) fim += SPA_H;
     else if (aba == SP_ABA_AGENDA) fim += SPS_H_ACAO;
     else if (aba == SP_ABA_AVISOS) fim += avisos_lista_altura_linha(i, foco);
@@ -3586,27 +3946,24 @@ static void ponteiroLinhaAba(int i, int b) {
 // proposito: a cor faz parte da chave do cache de linhas de text.c.
 static void desenhaAbas(float dx, float a, float larguraDisp) {
   float ar, ag, ab, w0;
-  int pos, todas = 1;
+  int pos, todosTextos = 1, todas = 1;
   float x;
-  if (abasLargura(1) > larguraDisp) todas = 0;
-  w0 = abasLargura(todas);
+  if (abasLarguraModo(0, 1) > larguraDisp) todosTextos = 0;
+  if (!todosTextos || abasLarguraModo(1, 1) > larguraDisp) todas = 0;
+  w0 = abasLarguraModo(todas, todosTextos);
   x = SP_X + dx + SP_ABAS_X;
   ajustes_acento(&ar, &ag, &ab);
   { GfxRect caixa = { x, SP_ABAS_Y, w0, SP_ABAS_H };
     if (ajustes_vidro()) gfx_cor(caixa, 0.5f, 1, 1, 1, .06f * a);
     else gfx_cor(caixa, 0.5f, .113f, .118f, .137f, a); }
   x += SP_SEG_PAD;
-  // A PILULA DA ABA ABERTA ANDA ate a nova na mola da ilha (movimento.h); o
-  // icone e a contagem ficam no segmento. Primeiro o alvo (a posicao do
-  // segmento da aba aberta), depois a pilula, por BAIXO dos icones. Quem a
-  // move e spainel_atualizar; na primeira vez ela cola no alvo.
   { float xs = x;
     for (pos = 0; pos < SP_ABA_N; pos++) {
       int i = abaOrdem[pos];
       TxtLinha num;
       float w;
       if (!abaNaFaixa(i)) continue;
-      w = segLargura(i, &num, 255, todas || i == aba);
+      w = segLarguraModo(i, &num, 255, todas || i == aba, todosTextos || i == aba);
       if (i == aba) {
         GfxRect p;
         pilAlvoX = xs; pilAlvoW = w;
@@ -3628,12 +3985,13 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
     int ativa = !lapis && i == aba;
     int focada = foco == SP_FOCO_ABAS && (lapis ? editLapis : (ativa && !editLapis));
     int cor = focada ? ajustes_tinta_foco() : 255;
+    int mostraTxt = !lapis && (todosTextos || ativa);
     float alfaTxt = focada || ativa ? 1.0f : 0.55f;
     TxtLinha num;
-    float w, ic;
+    float w, ic, baseW = 0.0f;
     GfxRect p;
     if (!lapis && !abaNaFaixa(i)) continue;
-    w = lapis ? SP_SEG_LAPIS : segLargura(i, &num, cor, todas || ativa);
+    w = lapis ? SP_SEG_LAPIS : segLarguraModo(i, &num, cor, todas || ativa, mostraTxt);
     if (lapis) num.w = 0;
     p = (GfxRect){ x, SP_ABAS_Y + SP_SEG_PAD, w, SP_ABAS_H - SP_SEG_PAD * 2.0f };
     if (spPont) ponteiro_alvo(p.x, SP_ABAS_Y, p.w, SP_ABAS_H, ponteiroAbasFoco,
@@ -3643,12 +4001,16 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
       else { botao_luz(p, .55f, a); gfx_cor(p, 0.5f, ar, ag, ab, a); }
     }
     ic = (float)cor / 255.0f;
-    TxtLinha label = {0};
     if (lapis) gfx_icone((GfxRect){ x + SP_SEG_PX, p.y + (p.h - SP_SEG_ICO) * 0.5f, SP_SEG_ICO, SP_SEG_ICO },
                          "aj_pencil", ic, ic, ic, a * alfaTxt);
-    else {
-      label = txt_linha(TXT_ILHA_SEG, i18n(rotuloAba(i)), cor, cor, cor, 255);
+    else if (mostraTxt) {
+      TxtLinha label = txt_linha(TXT_ILHA_SEG, i18n(rotuloAba(i)), cor, cor, cor, 255);
+      baseW = (float)label.w;
       txt_desenhar_alpha(label, x + SP_SEG_PX, p.y + (p.h - label.h) * .5f, a * alfaTxt);
+    } else {
+      baseW = 20.0f;
+      gfx_icone((GfxRect){ x + SP_SEG_PX, p.y + (p.h - 20.0f) * 0.5f, 20.0f, 20.0f },
+                iconeAba(i), ic, ic, ic, a * alfaTxt);
     }
     if (num.w > 0) {
       int novo = 0, n = contaDaAba(i, &novo);
@@ -3656,7 +4018,7 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
       snprintf(b, sizeof b, "%d", n > 99 ? 99 : n);
       if (novo) {
         float pw = fmaxf(22.0f, (float)num.w + 12.0f), ph = 22.0f;
-        float px = x + SP_SEG_PX + label.w + SP_SEG_NUM;
+        float px = x + SP_SEG_PX + baseW + SP_SEG_NUM;
         float py = p.y + (p.h - ph) * 0.5f;
         if (focada || (ativa && ajustes_foco_acento())) {
           gfx_cor((GfxRect){ px, py, pw, ph }, 0.5f, ic, ic, ic, 0.20f * a);
@@ -3671,7 +4033,7 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
       } else {
         if (focada || (ativa && ajustes_foco_acento()))
           num = txt_linha(TXT_ILHA_NUM, b, cor, cor, cor, 255);
-        txt_desenhar_alpha(num, x + SP_SEG_PX + label.w + SP_SEG_NUM,
+        txt_desenhar_alpha(num, x + SP_SEG_PX + baseW + SP_SEG_NUM,
                            p.y + (p.h - num.h) * 0.5f,
                            a * (focada || (ativa && ajustes_foco_acento()) ? 0.7f : 0.45f));
       }
@@ -5040,6 +5402,389 @@ static void ponteiroTitulo(int i, int b) {
   foco = i;
 }
 
+static void ponteiroSenseFoco(int linha, int col) {
+  if (!spPontVale() || aba != SP_ABA_SENSE) return;
+  foco = linha;
+  editLapis = 0;
+  if (linha == 0) senseHeroCol = col;
+  else if (linha == 1) senseChipCol = col;
+  else if (senseChip == SPSENSE_CH_SAUDE && linha == senseSaudeAcoesRow) senseSaudeCol = col;
+  else if (senseChip != SPSENSE_CH_SAUDE && sensePickN > 0 &&
+           linha == 2 + sensePrecisaCalibrar() + sensePickN) senseFootCol = col;
+  else if (senseChip != SPSENSE_CH_SAUDE &&
+           linha == 2 + sensePrecisaCalibrar() + sensePickN + (sensePickN > 0 ? 1 : 0)) senseSofaCol = col;
+}
+
+static void desenhaSenseAurora(GfxRect p, float raioForma, float a, Uint32 agora) {
+  float ph = ajustes_animacoes_reduzidas() ? 0.0f : (float)agora * 0.0007f;
+  float dx1 = p.w * (0.22f + 0.06f * sinf(ph));
+  float dx2 = p.w * (0.78f + 0.06f * cosf(ph * 0.85f));
+  gfx_luz_canto(p, raioForma, dx1, 18.0f, p.w * 0.58f, 0.071f, 0.949f, 1.0f, 0.14f * a);
+  gfx_luz_canto(p, raioForma, dx2, 34.0f, p.w * 0.56f, 0.541f, 0.231f, 1.0f, 0.12f * a);
+  gfx_luz_canto(p, raioForma, p.w * 0.52f, 8.0f, p.w * 0.44f, 0.886f, 0.302f, 1.0f, 0.07f * a);
+}
+
+static void desenhaSense(float dx, float a, Uint32 agora) {
+  static const char *const CH_ROT[SPSENSE_CH_N] = {
+    FT_SENSE_PARA_AGORA, FT_INTENCAO_CURTO, FT_INTENCAO_NAO_VI, FT_SENSE_SAUDE_TV
+  };
+  float y = listaTopo() + SP_FOCO_AR - scrollY;
+  float lx = SP_X + dx + SP_LINHA_X, wFull = SP_LINHA_W;
+  int tf = ajustes_tinta_foco();
+  float tinta = ajustes_acento_tinta(NULL, NULL, NULL);
+  int nl = senseNLinhas(), row = 0;
+
+  gfx_recorte(SP_X + dx, listaTopo(), SP_W, SP_LISTA_BASE - listaTopo());
+  (void)agora;
+
+  // Row 0: Paired Gemini/Glass Sense hero action cards
+  { float ry = y + senseAntes(0);
+    float cw = (wFull - 12.0f) * 0.5f;
+    for (int col = 0; col < 2; col++) {
+      GfxRect r = { lx + (float)col * (cw + 12.0f), ry, cw, SPSENSE_HERO_H };
+      int foc = (foco == 0 && senseHeroCol == col);
+      float f = foc ? animFoco[0] : 0.0f;
+      if (r.y + r.h >= listaTopo() && r.y <= SP_LISTA_BASE) {
+        if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, listaTopo(), SP_LISTA_BASE,
+                                        ponteiroSenseFoco, NULL, 0, col);
+        if (ajustes_vidro()) gfx_cor(r, SP_LINHA_RAIO / r.h, 1, 1, 1, (col == 0 ? 0.09f : 0.06f) * a);
+        else gfx_cor(r, SP_LINHA_RAIO / r.h, col == 0 ? 0.12f : 0.098f, col == 0 ? 0.135f : 0.102f, col == 0 ? 0.165f : 0.118f, a);
+        if (col == 0) gfx_anel(r, SP_LINHA_RAIO / r.h, foc ? 2.0f : 1.0f, 0.071f, 0.949f, 1.0f, (foc ? 0.72f : 0.28f) * a);
+        superficieItem(r, SP_LINHA_RAIO / r.h, f, a);
+        const char *ic = col == 0 ? "aj_sparkles" : "aj_compass";
+        float ir = col == 0 ? 0.071f : 0.90f, ig = col == 0 ? 0.949f : 0.92f, ib = col == 0 ? 1.0f : 0.95f;
+        gfx_cor((GfxRect){ r.x + 18.0f, r.y + 22.0f, 40.0f, 40.0f }, 0.35f, ir, ig, ib, (col == 0 ? 0.16f : 0.09f) * a);
+        gfx_icone((GfxRect){ r.x + 27.0f, r.y + 31.0f, 22.0f, 22.0f }, ic, ir, ig, ib, a);
+        const char *tit = i18n(col == 0 ? FT_SENSE_PEDIR : FT_SENSE_TRES_PERGUNTAS);
+        const char *sub = i18n(col == 0 ? FT_SENSE_PEDIR_SUB : FT_ACHAR_O_QUE_VER);
+        txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, tit, 243, 242, 239, 255, r.w - 86.0f),
+                           r.x + 70.0f, r.y + 22.0f, a);
+        txt_desenhar_alpha(txtIlha(TXT_ILHA_HORA, sub, r.w - 86.0f),
+                           r.x + 70.0f, r.y + 56.0f, a * 0.62f);
+      }
+    }
+    y = ry + SPSENSE_HERO_H;
+  }
+
+  // Row 1: 4 Generative Context Chips
+  { float ry = y + senseAntes(1), cx = lx;
+    float chipW[SPSENSE_CH_N], soma = 0.0f, gap = 8.0f;
+    TxtLinha rep[SPSENSE_CH_N], focL[SPSENSE_CH_N];
+    for (int c = 0; c < SPSENSE_CH_N; c++) {
+      const char *rot = i18n(CH_ROT[c]);
+      rep[c] = txt_linha(TXT_ILHA_HORA, rot, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
+      focL[c] = txt_linha(TXT_ILHA_HORA, rot, tf, tf, tf, 255);
+      chipW[c] = (float)rep[c].w + 28.0f;
+      soma += chipW[c];
+    }
+    if (soma + gap * (SPSENSE_CH_N - 1) > wFull) {
+      float esc = (wFull - gap * (SPSENSE_CH_N - 1)) / (soma > 1.0f ? soma : 1.0f);
+      for (int c = 0; c < SPSENSE_CH_N; c++) chipW[c] *= esc;
+    }
+    for (int c = 0; c < SPSENSE_CH_N; c++) {
+      GfxRect r = { cx, ry, chipW[c], SPSENSE_CHIP_H };
+      int ativo = (senseChip == c), emFoco = (foco == 1 && senseChipCol == c);
+      float f = emFoco ? animFoco[1] : 0.0f, v = focoVisual(f);
+      if (r.y + r.h >= listaTopo() && r.y <= SP_LISTA_BASE) {
+        if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, listaTopo(), SP_LISTA_BASE,
+                                        ponteiroSenseFoco, NULL, 1, c);
+        if (ativo && !emFoco) {
+          gfx_cor(r, 0.5f, 0.071f, 0.949f, 1.0f, 0.16f * a);
+          gfx_anel(r, 0.5f, 1.2f, 0.071f, 0.949f, 1.0f, 0.45f * a);
+        }
+        botaoSup(r, 0.5f, f, a);
+        txt_desenhar_alpha(rep[c], r.x + (r.w - (float)rep[c].w) * 0.5f,
+                           r.y + (r.h - (float)rep[c].h) * 0.5f,
+                           a * (ativo ? 0.96f : 0.78f) * (1.0f - v));
+        txt_desenhar_alpha(focL[c], r.x + (r.w - (float)focL[c].w) * 0.5f,
+                           r.y + (r.h - (float)focL[c].h) * 0.5f, a * v);
+      }
+      cx += chipW[c] + gap;
+    }
+    y = ry + SPSENSE_CHIP_H;
+  }
+
+  row = 2;
+  if (senseChip == SPSENSE_CH_SAUDE) {
+    if (senseSaudeRowsN <= 0) { reconstruirSenseSaude(); nl = senseNLinhas(); }
+    // Row 2: Live TV & Add-ons Health Card
+    float ry = y + senseAntes(2);
+    GfxRect r = { lx, ry, wFull, SPSENSE_SAUDE_H };
+    int offline = rede_saude_offline();
+    int nAdd = addons_n();
+    int nIso = farolacao_addon_isolados_n();
+    int debSem = debrid_sem_plano();
+    int hdrOff = farolacao_rede_hdr_desligado_ativo();
+    int anyFora = 0, anyLento = 0;
+    for (int i = 0; i < senseSaudeN; i++) {
+      if (senseSaude[i].estado == SENSE_SAUDE_FORA) anyFora = 1;
+      else if (senseSaude[i].estado == SENSE_SAUDE_LENTO) anyLento = 1;
+    }
+    int problema = offline || nAdd <= 0 || nIso > 0 || debSem || hdrOff || anyFora || anyLento;
+    if (r.y + r.h >= listaTopo() && r.y <= SP_LISTA_BASE) {
+      if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, listaTopo(), SP_LISTA_BASE,
+                                      ponteiroSenseFoco, NULL, row, 0);
+      superficieCaixa(r, SP_LINHA_RAIO / r.h, senseAnimFoco(row), a);
+      float br = problema ? 0.98f : 0.25f, bg = problema ? 0.65f : 0.92f, bb = problema ? 0.28f : 0.62f;
+      gfx_cor((GfxRect){ r.x + 22.0f, r.y + 28.0f, 44.0f, 44.0f }, 0.35f, br, bg, bb, 0.16f * a);
+      gfx_icone((GfxRect){ r.x + 33.0f, r.y + 39.0f, 22.0f, 22.0f },
+                problema ? "aj_triangle-alert" : "aj_check", br, bg, bb, a);
+      const char *t1 = i18n(offline ? FT_REDE_FORA_L1
+                          : nAdd <= 0 ? FT_ADDON_NENHUM_L1
+                          : nIso > 0 ? FT_ADDON_ISOLADO
+                          : hdrOff ? FT_HDR_DESLIGADO
+                          : anyFora ? FT_SENSE_SAUDE_FORA
+                          : anyLento ? FT_SENSE_SAUDE_LENTO
+                          : FT_SENSE_TUDO_BEM);
+      char t2[192];
+      if (!problema) snprintf(t2, sizeof t2, "%s", i18n(FT_SENSE_ADDONS_OK));
+      else if (nIso > 0) snprintf(t2, sizeof t2, "%s", i18n(FT_ADDON_DE_LADO));
+      else snprintf(t2, sizeof t2, "%s", i18n(FT_SENSE_DIAGNOSTICAR));
+      txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, t1, 243, 242, 239, 255, r.w - 108.0f),
+                         r.x + 82.0f, r.y + 30.0f, a);
+      txt_desenhar_alpha(txtIlha(TXT_ILHA_SUB, t2, r.w - 108.0f), r.x + 82.0f, r.y + 68.0f, a * 0.68f);
+    }
+    y = ry + SPSENSE_SAUDE_H;
+    row++;
+
+    // Individual service rows (add-ons + debrid providers, 64 px each inside 708 px column)
+    for (int i = 0; i < senseSaudeN; i++, row++) {
+      const SenseSaudeLinha *ln = &senseSaude[i];
+      float ryS = y + senseAntes(row);
+      GfxRect sr = { lx, ryS, wFull, SPSENSE_SERV_H };
+      if (sr.y + sr.h >= listaTopo() && sr.y <= SP_LISTA_BASE) {
+        if (spPont) ponteiro_alvo_faixa(sr.x, sr.y, sr.w, sr.h, listaTopo(), SP_LISTA_BASE,
+                                        ponteiroSenseFoco, NULL, row, 0);
+        float f = senseAnimFoco(row), v = focoVisual(f);
+        superficieItem(sr, SP_LINHA_RAIO / sr.h, f, a);
+
+        float dr = 0.56f, dg = 0.62f, db = 0.72f;
+        if (ln->estado == SENSE_SAUDE_OK) { dr = 0.24f; dg = 0.90f; db = 0.58f; }
+        else if (ln->estado == SENSE_SAUDE_LENTO) { dr = 0.98f; dg = 0.72f; db = 0.22f; }
+        else if (ln->estado == SENSE_SAUDE_FORA) { dr = 0.96f; dg = 0.30f; db = 0.36f; }
+        gfx_cor((GfxRect){ sr.x + 18.0f, sr.y + (sr.h - 10.0f) * 0.5f, 10.0f, 10.0f },
+                0.5f, dr, dg, db, 0.92f * a);
+
+        int podeRetomar = (ln->origem == SENSE_SAUDE_ADDON && ln->quarentena);
+        const char *pillKey = podeRetomar ? FT_SENSE_SAUDE_RETOMAR : senseSaudeEstadoChave(ln->estado);
+        const char *pillLbl = i18n(pillKey);
+        TxtLinha tp = txt_linha(TXT_ILHA_HORA, pillLbl, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
+        float pw = (float)tp.w + 26.0f;
+        if (pw < 84.0f) pw = 84.0f;
+        if (pw > 220.0f) pw = 220.0f;
+        GfxRect pr = { sr.x + sr.w - 14.0f - pw, sr.y + (sr.h - 30.0f) * 0.5f, pw, 30.0f };
+
+        if (podeRetomar) {
+          gfx_cor(pr, 0.5f, 0.071f, 0.949f, 1.0f, (f > 0.3f ? 0.32f : 0.18f) * a);
+          gfx_anel(pr, 0.5f, 1.2f, 0.071f, 0.949f, 1.0f, 0.65f * a);
+        } else {
+          gfx_cor(pr, 0.5f, dr, dg, db, 0.16f * a);
+          gfx_anel(pr, 0.5f, 1.0f, dr, dg, db, 0.42f * a);
+        }
+        {
+          TxtLinha pt = txt_linha_corta(TXT_ILHA_HORA, pillLbl, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255, pw - 16.0f);
+          txt_desenhar_alpha(pt, pr.x + (pr.w - (float)pt.w) * 0.5f,
+                             pr.y + (pr.h - (float)pt.h) * 0.5f, a * 0.95f);
+        }
+
+        float tx = sr.x + 38.0f;
+        float tw = pr.x - tx - 14.0f;
+        if (tw < 120.0f) tw = 120.0f;
+        TxtLinha tnRep = txt_linha_corta(TXT_ILHA_ITEM, ln->nome, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255, tw);
+        TxtLinha tnFoc = txt_linha_corta(TXT_ILHA_ITEM, ln->nome, tf, tf, tf, 255, tw);
+        txt_desenhar_alpha(tnRep, tx, sr.y + 11.0f, a * (1.0f - v));
+        txt_desenhar_alpha(tnFoc, tx, sr.y + 11.0f, a * v);
+
+        char msBuf[40] = "", qBuf[48] = "", sub[160] = "";
+        if (ln->respostas > 0)
+          snprintf(msBuf, sizeof msBuf, i18n(FT_SENSE_SAUDE_MEDIANA_MS), ln->medianaMs);
+        if (podeRetomar) {
+          int hrs = (int)((ln->restamS + 3599u) / 3600u);
+          if (hrs < 1) hrs = 1;
+          snprintf(qBuf, sizeof qBuf, i18n(FT_SENSE_SAUDE_QUARENTENA_RESTA), hrs);
+        }
+        juntar(sub, sizeof sub, msBuf);
+        juntar(sub, sizeof sub, qBuf);
+        if (!sub[0])
+          snprintf(sub, sizeof sub, "%s", i18n(senseSaudeEstadoChave(ln->estado)));
+        txt_desenhar_alpha(txtIlha(TXT_ILHA_HORA, sub, tw), tx, sr.y + 37.0f, a * 0.68f);
+      }
+      y = ryS + SPSENSE_SERV_H;
+    }
+
+    // Actions row: Diagnosticar | Avaliar TV | (optional) Desfazer
+    { float ry3 = y + senseAntes(row);
+      int temDesf = senseTemDesfazer();
+      int nb = temDesf ? 3 : 2;
+      const char *keys[3] = { FT_SENSE_DIAGNOSTICAR, FT_SENSE_TV_AVALIAR, FT_ACAO_DESFAZER };
+      const char *ics[3]  = { "aj_wrench", "aj_cpu", "aj_rotate-cw" };
+      TxtLinha tls[3], tfLs[3];
+      float bws[3], somaW = 0.0f, gap = 10.0f;
+      for (int c = 0; c < nb; c++) {
+        const char *lbl = i18n(keys[c]);
+        tls[c] = txt_linha(TXT_ILHA_SEG, lbl, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
+        tfLs[c] = txt_linha(TXT_ILHA_SEG, lbl, tf, tf, tf, 255);
+        bws[c] = (float)tls[c].w + 68.0f;
+        somaW += bws[c];
+      }
+      if (somaW + gap * (float)(nb - 1) > wFull) {
+        float esc = (wFull - gap * (float)(nb - 1)) / (somaW > 1.0f ? somaW : 1.0f);
+        for (int c = 0; c < nb; c++) bws[c] *= esc;
+      }
+      float bx = lx;
+      for (int c = 0; c < nb; c++) {
+        GfxRect br = { bx, ry3, bws[c], SPSENSE_FOOT_H };
+        float f = (foco == row && senseSaudeCol == c) ? senseAnimFoco(row) : 0.0f, v = focoVisual(f);
+        if (br.y + br.h >= listaTopo() && br.y <= SP_LISTA_BASE) {
+          if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, listaTopo(), SP_LISTA_BASE,
+                                          ponteiroSenseFoco, NULL, row, c);
+          botaoSup(br, 0.5f, f, a);
+          float ci = anim_mistura(0.85f * 243.0f / 255.0f, tinta, v);
+          gfx_icone((GfxRect){ br.x + 18.0f, br.y + (br.h - 20.0f) * 0.5f, 20.0f, 20.0f }, ics[c], ci, ci, ci, a);
+          float txtW = br.w - 58.0f;
+          if (txtW < 40.0f) txtW = 40.0f;
+          if ((float)tls[c].w > txtW) {
+            const char *lbl = i18n(keys[c]);
+            TxtLinha cl = txt_linha_corta(TXT_ILHA_SEG, lbl, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255, txtW);
+            TxtLinha cf = txt_linha_corta(TXT_ILHA_SEG, lbl, tf, tf, tf, 255, txtW);
+            txt_desenhar_alpha(cl, br.x + 44.0f, br.y + (br.h - (float)cl.h) * 0.5f, a * 0.85f * (1.0f - v));
+            txt_desenhar_alpha(cf, br.x + 44.0f, br.y + (br.h - (float)cf.h) * 0.5f, a * v);
+          } else {
+            txt_desenhar_alpha(tls[c], br.x + 44.0f, br.y + (br.h - (float)tls[c].h) * 0.5f, a * 0.85f * (1.0f - v));
+            txt_desenhar_alpha(tfLs[c], br.x + 44.0f, br.y + (br.h - (float)tfLs[c].h) * 0.5f, a * v);
+          }
+        }
+        bx += bws[c] + gap;
+      }
+      y = ry3 + SPSENSE_FOOT_H;
+      row++;
+    }
+  } else {
+    if (sensePrecisaCalibrar()) {
+      float ryC = y + senseAntes(row), vC = focoVisual(senseAnimFoco(row));
+      GfxRect cr = { lx, ryC, wFull, SPSENSE_CALIBRAR_H };
+      if (cr.y + cr.h >= listaTopo() && cr.y <= SP_LISTA_BASE) {
+        if (spPont) ponteiro_alvo_faixa(cr.x, cr.y, cr.w, cr.h, listaTopo(), SP_LISTA_BASE,
+                                        ponteiroSenseFoco, NULL, row, 0);
+        superficieCaixa(cr, SP_LINHA_RAIO / cr.h, senseAnimFoco(row), a);
+        gfx_icone((GfxRect){ cr.x + 22.0f, cr.y + (cr.h - 24.0f) * 0.5f, 24.0f, 24.0f },
+                  "aj_sparkles", 0.28f, 0.86f, 0.98f, a * 0.95f);
+        {
+          float tx = cr.x + 60.0f, tw = cr.w - 84.0f;
+          nomeVerbo(i18n(FT_SENSE_ESCOLHA5_TITULO), NULL, tx, cr.y + 16.0f, tw / 0.6f, vC, a);
+          txt_desenhar_alpha(txtIlha(TXT_ILHA_SUB, i18n(FT_SENSE_ESCOLHA5_SUB), tw),
+                             tx, cr.y + 48.0f, a * 0.72f);
+        }
+      }
+      y = ryC + SPSENSE_CALIBRAR_H;
+      row++;
+    }
+    // Rows 2+cal..2+cal+sensePickN-1: Up to 3 Real Catalog Picks
+    for (int k = 0; k < sensePickN; k++) {
+      const CatItem *ci = farolacha_item(&sensePicks[k], sensePickRev);
+      float ry = y + senseAntes(row), v = focoVisual(animFoco[row]);
+      GfxRect lr = { lx, ry, wFull, SPSENSE_PICK_H };
+      if (lr.y + lr.h >= listaTopo() && lr.y <= SP_LISTA_BASE) {
+        if (spPont) ponteiro_alvo_faixa(lr.x, lr.y, lr.w, lr.h, listaTopo(), SP_LISTA_BASE,
+                                        ponteiroSenseFoco, NULL, row, 0);
+        superficieItem(lr, SP_LINHA_RAIO / lr.h, animFoco[row], a);
+        if (ci) {
+          GfxRect post = { lx + 18.0f, ry + (SPSENSE_PICK_H - 78.0f) * 0.5f, 52.0f, 78.0f };
+          capaArte(post, ci->poster[0] ? ci->poster : ci->backdrop, 8.0f, a);
+          char sub[160], dur[48] = "", nb[24] = "";
+          if (sensePicks[k].minutos > 0) snprintf(dur, sizeof dur, "%d min", sensePicks[k].minutos);
+          notaTexto(nb, sizeof nb, ci->nota);
+          sub[0] = 0;
+          juntar(sub, sizeof sub, dur[0] ? dur : ci->meta);
+          juntar(sub, sizeof sub, nb);
+          juntar(sub, sizeof sub, i18n(CH_ROT[senseChip]));
+          float tx = post.x + post.w + 18.0f, tw = lr.w - (post.x - lr.x) - post.w - 36.0f;
+          nomeVerbo(ci->titulo[0] ? ci->titulo : ci->imdb, NULL, tx, ry + 22.0f, tw / 0.6f, v, a);
+          txt_desenhar_alpha(txtIlha(TXT_ILHA_SUB, sub, tw), tx, ry + 56.0f, a * 0.64f);
+        }
+      }
+      y = ry + SPSENSE_PICK_H;
+      row++;
+    }
+
+    // Paired footer: Comparar top 3 | Ver mais
+    if (sensePickN > 0) {
+      float ryf = y + senseAntes(row), bx = lx;
+      int podeCmp = sensePickN >= 2;
+      int nb = podeCmp ? 2 : 1;
+      for (int c = 0; c < nb; c++) {
+        int col = podeCmp ? c : 1;
+        const char *lbl = i18n(col == 0 ? FT_SENSE_COMPARAR_TOP3 : FT_SENSE_VER_MAIS);
+        const char *ic = col == 0 ? "aj_scale" : "aj_compass";
+        TxtLinha tl = txt_linha(TXT_ILHA_SEG, lbl, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
+        TxtLinha tfL = txt_linha(TXT_ILHA_SEG, lbl, tf, tf, tf, 255);
+        float bw = (float)tl.w + 70.0f;
+        GfxRect br = { bx, ryf, bw, SPSENSE_FOOT_H };
+        float f = (foco == row && (!podeCmp || senseFootCol == c)) ? animFoco[row] : 0.0f, v = focoVisual(f);
+        if (br.y + br.h >= listaTopo() && br.y <= SP_LISTA_BASE) {
+          if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, listaTopo(), SP_LISTA_BASE,
+                                          ponteiroSenseFoco, NULL, row, col);
+          botaoSup(br, 0.5f, f, a);
+          float ci = anim_mistura(0.85f * 243.0f / 255.0f, tinta, v);
+          gfx_icone((GfxRect){ br.x + 20.0f, br.y + (br.h - 20.0f) * 0.5f, 20.0f, 20.0f }, ic, ci, ci, ci, a);
+          txt_desenhar_alpha(tl, br.x + 48.0f, br.y + (br.h - (float)tl.h) * 0.5f, a * 0.85f * (1.0f - v));
+          txt_desenhar_alpha(tfL, br.x + 48.0f, br.y + (br.h - (float)tfL.h) * 0.5f, a * v);
+        }
+        bx += bw + 12.0f;
+      }
+      y = ryf + SPSENSE_FOOT_H;
+      row++;
+    }
+
+    // Sofa and Family shortcuts: Quem esta no sofa? | Noite em familia
+    {
+      float rys = y + senseAntes(row), bx = lx;
+      for (int c = 0; c < 2; c++) {
+        const char *lbl = i18n(c == 0 ? FT_SENSE_SOFA_QUEM : FT_SENSE_FAMILIA_NOITE);
+        const char *ic = c == 0 ? "aj_users" : "aj_sparkles";
+        TxtLinha tl = txt_linha(TXT_ILHA_SEG, lbl, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
+        TxtLinha tfL = txt_linha(TXT_ILHA_SEG, lbl, tf, tf, tf, 255);
+        float bw = (float)tl.w + 70.0f;
+        GfxRect br = { bx, rys, bw, SPSENSE_SOFA_H };
+        float f = (foco == row && senseSofaCol == c) ? senseAnimFoco(row) : 0.0f, v = focoVisual(f);
+        if (br.y + br.h >= listaTopo() && br.y <= SP_LISTA_BASE) {
+          if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, listaTopo(), SP_LISTA_BASE,
+                                          ponteiroSenseFoco, NULL, row, c);
+          botaoSup(br, 0.5f, f, a);
+          float ci = anim_mistura(0.85f * 243.0f / 255.0f, tinta, v);
+          gfx_icone((GfxRect){ br.x + 20.0f, br.y + (br.h - 20.0f) * 0.5f, 20.0f, 20.0f }, ic, ci, ci, ci, a);
+          txt_desenhar_alpha(tl, br.x + 48.0f, br.y + (br.h - (float)tl.h) * 0.5f, a * 0.85f * (1.0f - v));
+          txt_desenhar_alpha(tfL, br.x + 48.0f, br.y + (br.h - (float)tfL.h) * 0.5f, a * v);
+        }
+        bx += bw + 12.0f;
+      }
+      y = rys + SPSENSE_SOFA_H;
+      row++;
+    }
+  }
+
+  // Final Row: Seu gosto privacy footer
+  if (row < nl) {
+    float ryg = y + senseAntes(row);
+    GfxRect gr = { lx, ryg, wFull, SPSENSE_GOSTO_H };
+    if (gr.y + gr.h >= listaTopo() && gr.y <= SP_LISTA_BASE) {
+      if (spPont) ponteiro_alvo_faixa(gr.x, gr.y, gr.w, gr.h, listaTopo(), SP_LISTA_BASE,
+                                      ponteiroSenseFoco, NULL, row, 0);
+      superficieCaixa(gr, SP_LINHA_RAIO / gr.h, senseAnimFoco(row), a);
+      gfx_icone((GfxRect){ gr.x + 22.0f, gr.y + (gr.h - 22.0f) * 0.5f, 22.0f, 22.0f },
+                "aj_sliders-horizontal", 0.9f, 0.92f, 0.96f, a * 0.88f);
+      const char *rotG = i18n(FT_SENSE_SEU_GOSTO);
+      const char *modoG = i18n(perfil_infantil_ativo() ? FT_GOSTO_LLM_SO_ESTA_TV
+                             : (farolconsent_llm_ativo() ? FT_SENSE_SERVIDOR_ATIVO : FT_GOSTO_LLM_SO_ESTA_TV));
+      TxtLinha tg = txt_linha(TXT_ILHA_SEG, rotG, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
+      TxtLinha tm = txt_linha(TXT_ILHA_HORA, modoG, 180, 225, 255, 255);
+      txt_desenhar_alpha(tg, gr.x + 56.0f, gr.y + (gr.h - (float)tg.h) * 0.5f, a * 0.92f);
+      txt_desenhar_alpha(tm, gr.x + gr.w - 24.0f - (float)tm.w, gr.y + (gr.h - (float)tm.h) * 0.5f, a * 0.85f);
+    }
+  }
+  gfx_sem_recorte();
+}
+
 static void desenhaRodape(float xp, float a) {
   const char *teclas[3], *rotulos[3];
   int n = 0;
@@ -5117,6 +5862,7 @@ static void desenharPainel(Uint32 agora) {
     if (vid) gfx_vidro_folha(p, raioForma, as);
     else gfx_cor(p, raioForma, .071f, .075f, .086f, .98f * as);
     if (!vid) gfx_luz_canto(p, raioForma, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f * as);
+    if (!editando && aba == SP_ABA_SENSE) desenhaSenseAurora(p, raioForma, as, agora);
   }
 
   // Tudo daqui para baixo fica preso ao painel: sem o recorte, a lista rolada
@@ -5128,7 +5874,12 @@ static void desenharPainel(Uint32 agora) {
   // recomenda_n() E NAO nRecs: com a pergunta de consentimento na tela a lista
   // local esta vazia de proposito, e escrever "0 recomendações" ao lado de uma
   // aba com o selo em 2 seria o painel se contradizendo em dois centimetros.
-  if (aba == SP_ABA_SOCIAL) {
+  if (aba == SP_ABA_SENSE) {
+    snprintf(buf, sizeof buf, "%s",
+             i18n(perfil_infantil_ativo() ? FT_GOSTO_LLM_SO_ESTA_TV
+                : (farolconsent_llm_ativo() ? FT_SENSE_SERVIDOR_ATIVO : FT_GOSTO_LLM_SO_ESTA_TV)));
+  }
+  else if (aba == SP_ABA_SOCIAL) {
     int n = recomenda_n(), np = recomenda_n_pedidos();
     if (np == 1) snprintf(buf, sizeof buf, "%s", i18n("1 pedido de amizade"));
     else if (np > 1) snprintf(buf, sizeof buf, i18n("%d pedidos de amizade"), np);
@@ -5207,6 +5958,11 @@ static void desenharPainel(Uint32 agora) {
     ponteiro_rolagem(toquePainelRolar);
 #endif
   if (temBarra()) desenhaBarra(x, a);
+
+  if (aba == SP_ABA_SENSE) {
+    desenhaSense(x, a, agora);
+    return;
+  }
 
   if (aba == SP_ABA_ATIVIDADE) {
     gfx_recorte(SP_X + xp, listaTopo(), SP_W, base - listaTopo());

@@ -71,8 +71,26 @@ const char *spainel_pediu_abrir(void);
 int spainel_pediu_perfil(char *id, size_t tam);
 // 1 uma vez quando a pessoa pediu a tela Agenda completa pela aba Agenda.
 int spainel_pediu_agenda(void);
+
+enum {
+  SP_SENSE_NADA = 0,
+  SP_SENSE_PEDIR,
+  SP_SENSE_PERGUNTAS,
+  SP_SENSE_VER_MAIS,
+  SP_SENSE_COMPARAR,
+  SP_SENSE_DIAGNOSTICAR,
+  SP_SENSE_GOSTO,
+  SP_SENSE_AVALIAR_TV,
+  SP_SENSE_ESCOLHA5,
+  SP_SENSE_SOFA,
+  SP_SENSE_FAMILIA
+};
+void spainel_abrir_sense(void);
+int  spainel_pediu_sense(int *arg);
+int  spainel_sense_comparar_indices(int *catIndices, int max);
+
 // Para os testes: abre direto numa aba (0 Salvos, 1 Atividade, 2 Amigos,
-// 3 Avisos), com o foco na primeira linha da lista.
+// 3 Avisos, 4 Agenda, 5 Sense), com o foco na primeira linha da lista.
 void spainel_ir_aba(int aba);
 // Testes: a aba aberta e o indice do foco (< 0: abas ou barra).
 int spainel_aba_atual(void);

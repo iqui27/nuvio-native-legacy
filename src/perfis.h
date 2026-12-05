@@ -34,6 +34,7 @@ typedef struct {
   char fundoUrl[300];
   int  primario;        // is_primary
   int  temPin;          // veio de sync_pull_profile_locks
+  int  travaConfirmada; // 1 somente quando sync_pull_profile_locks respondeu este slot
   // uses_primary_addons: source for perfis_ativo_addons().
   int  usaAddonsDoPrimario;
   int  usaPluginsDoPrimario; // Independent uses_primary_plugins server column.
@@ -146,6 +147,12 @@ typedef enum {
   PERFIL_ACAO_PIN         // travado: pedir o PIN antes
 } PerfilAcao;
 PerfilAcao perfis_acao(int i);
+
+// 1 quando sync_pull_profile_locks confirmou explicitamente o slot `indice`.
+int  perfis_trava_confirmada(int indice);
+// 1 apenas para slot existente, adulto, autorizado a personalizar, com trava
+// confirmada pela conta e sem PIN local/remoto.
+int  perfis_sofa_elegivel(int indice);
 
 // Valida o PIN de um perfil travado. BLOQUEIA.
 //

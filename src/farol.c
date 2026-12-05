@@ -29,6 +29,7 @@
 #include "farolsinal.h"
 #include "farolcompor.h"
 #include "faroltexto.h"
+#include "sensepolitica.h"
 #include "dts_tv.h"
 #include "farolacao_audio.h"
 #include "farolsonda.h"
@@ -45,6 +46,8 @@
 #include "diario.h"
 #include "salvos.h"
 #include "perfis.h"
+#include "perfisessao.h"
+#include "sessao.h"
 #include "idioma.h"
 #include "mapa.h"
 #include <limits.h>
@@ -53,6 +56,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+extern __attribute__((weak)) void desc_recompor_farol(void);
+extern __attribute__((weak)) void desc_recompor_farol_agendar(void);
 #include <time.h>
 
 // Prototipos locais (equivalente ao home_fileiras_na_tela): esses headers puxam
@@ -70,6 +76,44 @@ extern __attribute__((weak)) int32_t farolgosto_peso(const FarolGosto *g, int di
                                                      int32_t id, uint16_t dia);
 extern __attribute__((weak)) const char *mapa_tema_nome(const char *kw);
 extern __attribute__((weak)) void ilhaacao_abrir_sessao(void);
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void sensepolitica_atual(SensePoliticaSnap *snap) __attribute__((weak_import));
+extern int  sensepolitica_permite(const SensePolitica *p, const CatItem *ci) __attribute__((weak_import));
+extern int  sensepolitica_tem_restricao_dura(const SensePolitica *p) __attribute__((weak_import));
+extern int  sensepolitica_bonus_ficha(const SensePolitica *p, const CatItem *ci, const void *f) __attribute__((weak_import));
+extern int  sensepolitica_ordenar_sofa(const SensePolitica *p, const CatItem *const *it, int *idx, int n) __attribute__((weak_import));
+extern int  sensesofa_ativo(void) __attribute__((weak_import));
+extern int  sensesofa_explicacao(char *dst, size_t cap) __attribute__((weak_import));
+extern void senseregras_esquecer(void) __attribute__((weak_import));
+extern void sensebyok_esquecer_tudo(void) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak sensepolitica_atual
+#pragma weak sensepolitica_permite
+#pragma weak sensepolitica_tem_restricao_dura
+#pragma weak sensepolitica_bonus_ficha
+#pragma weak sensepolitica_ordenar_sofa
+#pragma weak sensesofa_ativo
+#pragma weak sensesofa_explicacao
+#pragma weak senseregras_esquecer
+#pragma weak sensebyok_esquecer_tudo
+extern void sensepolitica_atual(SensePoliticaSnap *snap);
+extern int  sensepolitica_permite(const SensePolitica *p, const CatItem *ci);
+extern int  sensepolitica_tem_restricao_dura(const SensePolitica *p);
+extern int  sensepolitica_bonus_ficha(const SensePolitica *p, const CatItem *ci, const void *f);
+extern int  sensepolitica_ordenar_sofa(const SensePolitica *p, const CatItem *const *it, int *idx, int n);
+extern int  sensesofa_ativo(void);
+extern int  sensesofa_explicacao(char *dst, size_t cap);
+extern void senseregras_esquecer(void);
+extern void sensebyok_esquecer_tudo(void);
+#endif
+extern __attribute__((weak)) char *dados_ler(const char *nome);
+extern __attribute__((weak)) int dados_gravar(const char *nome, const char *conteudo);
+extern __attribute__((weak)) const char *sessao_usuario(void);
+extern __attribute__((weak)) void cat_descartar_fileiras_sense(void);
+extern __attribute__((weak)) int cat_publicar_fileira_extra(const CatFileira *meta, const CatItem *novos, int nNovos);
+extern __attribute__((weak)) int cat_remover_fileira_chave(const char *chave);
+extern __attribute__((weak)) void cat_fixar_episodio_fileira(const char *chaveFil, const char *imdb, int temporada, int episodio, const char *epVid);
+extern __attribute__((weak)) void cat_desfixar_episodio_fileira(const char *chaveFil);
 int home_fileiras_na_tela(void);
 const char *app_tela_nome(void);
 int recomenda_pessoa_canonica(const char *id, char *dst, size_t tam);
@@ -558,7 +602,7 @@ static void coletarContinuar(void) {
 // itens do Continuar e o que o perfil infantil nao pode tocar saem aqui
 // (VISTO/CONTINUAR nem viram candidato; FORA_CLASS fica de flag para o motor
 // unir por chave como manda a tabela 3.1).
-static int coletarCandidatos(int infantil) {
+static int coletarCandidatos(int infantil, const SensePolitica *pol) {
   int i, n = cat_n(), ns;
   nCandAtivo = 0; nPessoaT = 0;
   coletarContinuar();
@@ -570,6 +614,7 @@ static int coletarCandidatos(int infantil) {
       pessoaGrava(ci->elenco[e].nome, ci->elenco[e].tmdb);
     if (strcmp(ci->tipo, "movie") && strcmp(ci->tipo, "series")) continue;
     if (cat_visto(ci) || emColecao(ci->imdb) || candAcha(ci->imdb) >= 0) continue;
+    if (pol && sensepolitica_permite && !sensepolitica_permite(pol, ci)) continue;
     candDeItem(ci, i, FRC_F_CATALOGO,
                infantil && !perfil_infantil_classif_ok(ci->classificacao)
                  ? FRC_FL_FORA_CLASS : 0);
@@ -595,6 +640,7 @@ static int coletarCandidatos(int infantil) {
       snprintf(tmp.imdb, sizeof tmp.imdb, "%s", s->id);
       snprintf(tmp.tipo, sizeof tmp.tipo, "%s", s->tipo);
       snprintf(tmp.titulo, sizeof tmp.titulo, "%s", s->titulo);
+      if (pol && sensepolitica_permite && !sensepolitica_permite(pol, &tmp)) continue;
       candDeItem(&tmp, -1, FRC_F_SALVO, FRC_FL_FORA_CAT | FRC_FL_TEM_IMDB);
       salvoD[nCandAtivo - 1] = (uint16_t)diaDe(s->quandoS);
     }
@@ -729,35 +775,41 @@ static int comporMontarResumo(const FarolCenaCtx *ctx, int *nCandOut, int *nAncO
 }
 
 static int popularFilDeCena(const FarolCena *cp, const FarolComporCand *sc, int nSc,
-                            int nCandRef, FarolHomeFil filOut[2]) {
+                            int nCandRef, const SensePolitica *pol,
+                            FarolHomeFil filOut[2]) {
   int p, f = 0, i;
   for (p = 0; p < cp->nPecas && f < 2; p++) {
     const FarolPeca *pc = &cp->pecas[p];
     FarolHomeFil *nf;
+    int origToNew[FAROL_ITENS_MAX];
     if (pc->tipo != FP_FILEIRA) continue;
     if (strcmp(pc->u.fileira.id, "gosto1") && strcmp(pc->u.fileira.id, "gosto2"))
       continue;
     if (pc->u.fileira.nItens < 6) continue;             // o minimo da P1
     nf = &filOut[f];
     memset(nf, 0, sizeof *nf);
+    for (i = 0; i < FAROL_ITENS_MAX; i++) origToNew[i] = -1;
     snprintf(nf->chave, sizeof nf->chave, "farol_%s", pc->u.fileira.id);
     if (!renderTextoExt(cp, &pc->u.fileira.titulo, sc, nSc,
                         nf->titulo, sizeof nf->titulo))
       snprintf(nf->titulo, sizeof nf->titulo, "%s", i18n(FT_FIL_RECOMENDADOS));
     renderTextoExt(cp, &pc->u.fileira.sub, sc, nSc, nf->sub, sizeof nf->sub);
-    for (i = 0; i < pc->u.fileira.nItens && i < FAROL_ITENS_MAX; i++) {
+    for (i = 0; i < pc->u.fileira.nItens && i < FAROL_ITENS_MAX &&
+                nf->nItens < FAROL_ITENS_MAX; i++) {
       const FarolRef *ref = &pc->u.fileira.itens[i];
-      FarolHomeItem *hi = &nf->it[i];
+      FarolHomeItem *hi;
       const char *imdb = NULL, *tipo = "movie";
       char titulo[160] = "";
       // Um so CatItem no escopo do item: `tipo` pode apontar para ci.tipo e e
       // lido depois dos ramos (antes, ci morria no fim do bloco do ramo).
       CatItem ci;
+      int temCi = 0;
       if (sc && ref->c >= 0 && ref->c < nSc) {
         imdb = sc[ref->c].imdb;
         tipo = sc[ref->c].tipo ? "series" : "movie";
         if (imdb[0] && cat_copiar_por_id(imdb, NULL, &ci) &&
             !strcmp(ci.imdb, imdb) && ci.titulo[0]) {
+          temCi = 1;
           snprintf(titulo, sizeof titulo, "%s", ci.titulo);
           if (ci.tipo[0]) tipo = ci.tipo;
         } else if (sc[ref->c].titulo[0]) {
@@ -767,14 +819,16 @@ static int popularFilDeCena(const FarolCena *cp, const FarolComporCand *sc, int 
         imdb = refC[ref->c].imdb; tipo = refC[ref->c].tipo;
         if (refC[ref->c].catIdx >= 0 &&
             cat_copiar_item(refC[ref->c].catIdx, &ci) &&
-            !strcmp(ci.imdb, imdb))
+            !strcmp(ci.imdb, imdb)) {
+          temCi = 1;
           snprintf(titulo, sizeof titulo, "%s", ci.titulo);
-        else if (refC[ref->c].titulo[0])
+        } else if (refC[ref->c].titulo[0])
           snprintf(titulo, sizeof titulo, "%s", refC[ref->c].titulo);
       } else if (ref->s[0]) {                               // "tt<digitos>"
         imdb = ref->s;
         if (cat_copiar_por_id(ref->s, NULL, &ci) &&
             !strcmp(ci.imdb, ref->s)) {
+          temCi = 1;
           snprintf(titulo, sizeof titulo, "%s", ci.titulo);
           if (ci.tipo[0]) tipo = ci.tipo;
         } else {
@@ -782,18 +836,28 @@ static int popularFilDeCena(const FarolCena *cp, const FarolComporCand *sc, int 
         }
       }
       if (!imdb || !imdb[0]) break;                     // itens sao contiguos
+      if (pol) {
+        if (temCi) {
+          if (sensepolitica_permite && !sensepolitica_permite(pol, &ci)) continue;
+        } else if (sensepolitica_tem_restricao_dura &&
+                   sensepolitica_tem_restricao_dura(pol)) {
+          continue;
+        }
+      }
+      hi = &nf->it[nf->nItens];
       snprintf(hi->imdb, sizeof hi->imdb, "%s", imdb);
       snprintf(hi->tipo, sizeof hi->tipo, "%s", tipo);
       snprintf(hi->titulo, sizeof hi->titulo, "%s", titulo);
-      nf->nItens++;
+      origToNew[i] = nf->nItens++;
     }
     if (nf->nItens < 6) continue;
     for (i = 0; i < pc->u.fileira.nMotivo; i++) {
       const FarolMotivo *mo = &pc->u.fileira.motivo[i];
-      if (mo->item < 0 || mo->item >= nf->nItens) continue;
-      if (!strcmp(mo->t.m, "FT_MOT_FORA_CURVA")) nf->it[mo->item].foraCurva = 1;
+      int dst = (mo->item >= 0 && mo->item < FAROL_ITENS_MAX) ? origToNew[mo->item] : -1;
+      if (dst < 0 || dst >= nf->nItens) continue;
+      if (!strcmp(mo->t.m, "FT_MOT_FORA_CURVA")) nf->it[dst].foraCurva = 1;
       renderTextoExt(cp, &mo->t, sc, nSc,
-                     nf->it[mo->item].motivo, sizeof nf->it[mo->item].motivo);
+                     nf->it[dst].motivo, sizeof nf->it[dst].motivo);
     }
     f++;
   }
@@ -804,6 +868,73 @@ static int popularFilDeCena(const FarolCena *cp, const FarolComporCand *sc, int 
 // Compoe, valida e ADOTA. Devolve 1 quando uma cena nova foi adotada.
 // Falhou em qualquer degrau -> 0 e quem chama decide sobre a antiga (o
 // contrato: nunca reaproveitar).
+static int comporSofaHome(const SensePolitica *pol, int nCand, FarolHomeFil filOut[2]) {
+  const CatItem *ptrs[128];
+  int idxs[128], candMap[128], bonus[128];
+  int cap = nCand < 128 ? nCand : 128;
+  int nSel = 0, i, j;
+  CatItem *tmpCat;
+  FarolHomeFil *nf;
+  char exp[128];
+
+  if (cap < 6) return 0;
+  tmpCat = malloc((size_t)cap * sizeof *tmpCat);
+  if (!tmpCat) return 0;
+  for (i = 0; i < nCand && nSel < cap; i++) {
+    if (refC[i].catIdx < 0 || !cat_copiar_item(refC[i].catIdx, &tmpCat[nSel]))
+      continue;
+    if (strcmp(tmpCat[nSel].imdb, refC[i].imdb) != 0) continue;
+    ptrs[nSel] = &tmpCat[nSel];
+    idxs[nSel] = nSel;
+    candMap[nSel] = i;
+    bonus[nSel] = sensepolitica_bonus_ficha
+                    ? sensepolitica_bonus_ficha(pol, &tmpCat[nSel], cand[i].ficha)
+                    : 0;
+    nSel++;
+  }
+  if (nSel < 6) {
+    free(tmpCat);
+    return 0;
+  }
+
+  if (!pol->infantil && pol->nPerfis >= 2 && sensepolitica_ordenar_sofa) {
+    sensepolitica_ordenar_sofa(pol, ptrs, idxs, nSel);
+  } else {
+    for (i = 1; i < nSel; i++) {
+      int k = idxs[i];
+      int bk = bonus[k];
+      j = i - 1;
+      while (j >= 0 && bonus[idxs[j]] < bk) {
+        idxs[j + 1] = idxs[j];
+        j--;
+      }
+      idxs[j + 1] = k;
+    }
+  }
+  free(tmpCat);
+
+  nf = &filOut[0];
+  memset(nf, 0, sizeof *nf);
+  snprintf(nf->chave, sizeof nf->chave, "farol_gosto1");
+  snprintf(nf->titulo, sizeof nf->titulo, "%s",
+           i18n((pol->familia && pol->nPerfis < 2)
+                  ? FT_SENSE_FAMILIA_NOITE
+                  : FT_FIL_RECOMENDADOS));
+  exp[0] = 0;
+  if (sensesofa_explicacao && sensesofa_explicacao(exp, sizeof exp))
+    snprintf(nf->sub, sizeof nf->sub, "%s", exp);
+  for (i = 0; i < nSel && nf->nItens < FAROL_ITENS_MAX; i++) {
+    int slot = idxs[i];
+    int cIdx = candMap[slot];
+    FarolHomeItem *hi = &nf->it[nf->nItens++];
+    snprintf(hi->imdb, sizeof hi->imdb, "%s", refC[cIdx].imdb);
+    snprintf(hi->tipo, sizeof hi->tipo, "%s", refC[cIdx].tipo);
+    snprintf(hi->titulo, sizeof hi->titulo, "%s", refC[cIdx].titulo);
+    if (exp[0]) snprintf(hi->motivo, sizeof hi->motivo, "%s", exp);
+  }
+  return nf->nItens >= 6 ? 1 : 0;
+}
+
 static int compor(long long agora, int perfil) {
   static struct {
     int valida, nFil; FarolHomeFil fil[2];
@@ -813,16 +944,33 @@ static int compor(long long agora, int perfil) {
   FarolGosto g;
   FarolUsoContadores uso;
   FarolCenaCtx ctx;
-  int nSem, nCand, n, rc, f = 0, fimSem;
+  SensePoliticaSnap pSnap;
+  int nSem, nCand, n, rc, f = 0, fimSem, sofaAtivo = 0, nivel;
   int nCompCand = 0, nCompAnc = 0, nLlmCand = 0;
   uint32_t hm, llmHm = 0;
 
-  if (!farolsinal_modelo(&g)) return 0;
-  if (farolrec_nivel(&g) < 1) return 0;                 // frio 0: nunca sai
+  memset(&pSnap, 0, sizeof pSnap);
+  if (sensepolitica_atual) sensepolitica_atual(&pSnap);
+  sofaAtivo = (sensesofa_ativo && sensesofa_ativo());
+  if (!farolsinal_modelo(&g)) memset(&g, 0, sizeof g);
+  nivel = farolrec_nivel(&g);
+  if (nivel < 1 && !(sofaAtivo && (pSnap.pol.familia || (pSnap.pol.nPerfis >= 2 && !pSnap.pol.infantil))))
+    return 0;                 // frio 0 sem sessao ativa do sofa: nunca sai
   memset(&nova, 0, sizeof nova);
   hm = hashModelo(&g);
+  if (sofaAtivo) {
+    hm ^= 2654435769u ^ (unsigned)pSnap.pol.familia * 17u ^ (unsigned)pSnap.pol.nPerfis * 31u;
+  }
+  {
+    const SenseRegraLivre *rl = &pSnap.pol.regras.livre;
+    hm ^= (uint32_t)pSnap.pol.regras.flags * 2654435761u;
+    hm ^= ((uint32_t)rl->ativa << 24) ^ ((uint32_t)rl->genero << 16) ^
+          ((uint32_t)rl->polaridade << 12) ^ ((uint32_t)rl->tipo << 8) ^
+          ((uint32_t)rl->maxMinutos << 3) ^ ((uint32_t)rl->maxTemporadas << 1) ^
+          (uint32_t)rl->audio;
+  }
   nSem = coletarSementes(perfil);
-  nCand = coletarCandidatos(perfil_infantil_ativo());
+  nCand = coletarCandidatos(perfil_infantil_ativo() || pSnap.pol.infantil, &pSnap.pol);
   farolsinal_uso_obter(&uso);
   memset(&ctx, 0, sizeof ctx);
   ctx.g = &g;
@@ -845,26 +993,56 @@ static int compor(long long agora, int perfil) {
   ctx.normTocadas = uso.normTocadas;
   ctx.expSeq = uso.expSeq;
 
-  if (comporMontarResumo(&ctx, &nCompCand, &nCompAnc)) {
-    farolcompor_pedir_home(&g, compCand, nCompCand, compAnc, nCompAnc,
-                           comporPessoaLookup, NULL, hm);
+  if (nivel == 1) {
+    int temSemente = 0, temGenPos = 0, gi, ci2;
+    for (ci2 = 0; ci2 < nCand; ci2++)
+      if (cand[ci2].fontes & FRC_F_SEMENTE) { temSemente = 1; break; }
+    for (gi = 0; gi < FG_GENERO_N; gi++)
+      if (g.genero[gi].id &&
+          farolgosto_peso(&g, FG_DIM_GENERO, g.genero[gi].id, ctx.dia) > 0) {
+        temGenPos = 1;
+        break;
+      }
+    if (!temSemente && temGenPos) {
+      for (ci2 = 0; ci2 < nCand; ci2++) {
+        const FarolFicha *f2 = cand[ci2].ficha;
+        int k, temNeg = 0, okGen = 0;
+        if (!(cand[ci2].fontes & FRC_F_CATALOGO) || !f2) continue;
+        for (k = 0; k < FAROL_FICHA_GEN && f2->genero[k]; k++) {
+          int32_t w = farolgosto_peso(&g, FG_DIM_GENERO, f2->genero[k], ctx.dia);
+          if (w < 0) temNeg = 1;
+          else okGen = 1;
+        }
+        if (okGen && !temNeg) cand[ci2].fontes |= FRC_F_SEMENTE;
+      }
+    }
   }
 
-  // Preferir a cena LLM ja adotada no fio principal quando valida para o gosto
-  // atual; qualquer falha/recusa cai calado para a cena deterministica (44).
-  if (farolcompor_cena_adotada(&llmCena, llmCand, &nLlmCand,
-                               FAROL_COMPOR_CAND_MAX, &llmHm) &&
-      (llmHm == 0 || llmHm == hm)) {
-    f = popularFilDeCena(&llmCena, llmCand, nLlmCand, nLlmCand, nova.fil);
-    if (f > 0) nova.comporGen = farolcompor_home_geracao();
+  // Com sessao de sofa ou familia ativa, fica estritamente local (sem LLM).
+  if (!sofaAtivo) {
+    if (comporMontarResumo(&ctx, &nCompCand, &nCompAnc)) {
+      farolcompor_pedir_home(&g, compCand, nCompCand, compAnc, nCompAnc,
+                             comporPessoaLookup, NULL, hm);
+    }
+
+    // Preferir a cena LLM ja adotada no fio principal quando valida para o gosto
+    // atual; qualquer falha/recusa cai calado para a cena deterministica (44).
+    if (farolcompor_cena_adotada(&llmCena, llmCand, &nLlmCand,
+                                 FAROL_COMPOR_CAND_MAX, &llmHm) &&
+        (llmHm == 0 || llmHm == hm)) {
+      f = popularFilDeCena(&llmCena, llmCand, nLlmCand, nLlmCand, &pSnap.pol, nova.fil);
+      if (f > 0) nova.comporGen = farolcompor_home_geracao();
+    }
+  } else if ((pSnap.pol.nPerfis >= 2 && !pSnap.pol.infantil) || pSnap.pol.familia) {
+    f = comporSofaHome(&pSnap.pol, nCand, nova.fil);
   }
 
-  if (f <= 0) {
+  if (f <= 0 && nivel >= 1) {
     n = farolcena_home(cenaJson, sizeof cenaJson, &ctx, NULL, 0);
     if (n <= 0) return 0;
     rc = farolpeca_ler(&cenaP, cenaJson, nCand);
     if (rc <= 0) return 0;
-    f = popularFilDeCena(&cenaP, NULL, 0, nCand, nova.fil);
+    f = popularFilDeCena(&cenaP, NULL, 0, nCand, &pSnap.pol, nova.fil);
   }
 
   nova.nFil = f;
@@ -910,6 +1088,8 @@ int farol_fileira(const char *chave) {
 // compor pode demorar, mas travaCena (a do motivo/desenho) fica tomada so
 // nas copias curtas — o desenho nao espera a cena inteira sair.
 static pthread_mutex_t travaCompor = PTHREAD_MUTEX_INITIALIZER;
+static void emitirUsrFileiras_(CatItem *lote, int *n, int cap,
+                               CatFileira *fils, int *nFils, int capFils);
 static void home_fileiras_(CatItem *lote, int *n, int cap,
                            CatFileira *fils, int *nFils, int capFils) {
   static struct {
@@ -1053,6 +1233,7 @@ void farol_home_fileiras(CatItem *lote, int *n, int cap,
                          CatFileira *fils, int *nFils, int capFils) {
   pthread_mutex_lock(&travaCompor);
   home_fileiras_(lote, n, cap, fils, nFils, capFils);
+  emitirUsrFileiras_(lote, n, cap, fils, nFils, capFils);
   pthread_mutex_unlock(&travaCompor);
 }
 
@@ -1191,9 +1372,12 @@ static int mesmaObraImdb(const char *a, const char *b) {
 void farol_esquecer(void) {
   limparUndoRecusa();
   invalidar();
+  farol_fileiras_usuario_esquecer();
   farol_sessao_reiniciar();
   farolcompor_trocar_perfil();
   farolconsent_esquecer();
+  if (senseregras_esquecer) senseregras_esquecer();
+  if (sensebyok_esquecer_tudo) sensebyok_esquecer_tudo();
 }
 
 // 1 quando a fileira do Farol pode estar publicada: "Recomendar nesta TV"
@@ -1232,6 +1416,27 @@ void farol_gosto_zerar(const char *dirArte) {
   __atomic_add_fetch(&seloGosto, 1, __ATOMIC_ACQ_REL);
   farolsinal_zerar_gosto();
   farolcompor_zerar_gosto();
+}
+
+static void gostoAtualizadoComum_(void) {
+  limparUndoRecusa();
+  pthread_mutex_lock(&travaCena);
+  memset(&adotada, 0, sizeof adotada);
+  perfilSaiu = -1;
+  __atomic_add_fetch(&geracaoCena, 1, __ATOMIC_RELEASE);
+  pthread_mutex_unlock(&travaCena);
+  __atomic_add_fetch(&seloGosto, 1, __ATOMIC_ACQ_REL);
+  farolcompor_trocar_perfil();
+}
+
+void farol_gosto_atualizado(void) {
+  gostoAtualizadoComum_();
+  if (desc_recompor_farol) desc_recompor_farol();
+}
+
+void farol_gosto_atualizado_fundo(void) {
+  gostoAtualizadoComum_();
+  if (desc_recompor_farol_agendar) desc_recompor_farol_agendar();
 }
 
 // "Recomendar nesta TV": ao DESLIGAR, as fileiras saem primeiro e a
@@ -1885,3 +2090,440 @@ void farol_teste_fatos(const FarolFatos *f) {
   pthread_mutex_unlock(&travaDiag);
 }
 #endif
+
+// --- Fileiras criadas pelo usuario via Nuvio Sense (Onda 2) ----------------
+typedef struct {
+  int          ativa;
+  char         chave[32];
+  char         titulo[96];
+  char         mixTag[64];
+  int          nItens;
+  FarolUsrItem it[FAROL_USR_FIL_ITENS];
+} FarolUsrFil;
+
+static pthread_mutex_t travaUsr = PTHREAD_MUTEX_INITIALIZER;
+static FarolUsrFil     usrFil[FAROL_USR_FIL_MAX];
+static int             usrPerfil = -1;
+static char            usrDono[160];
+static unsigned        usrSeq = 0;
+
+static void usrSanearCampo_(char *dst, size_t cap, const char *src) {
+  size_t w = 0;
+  if (!dst || !cap) return;
+  if (!src) { dst[0] = 0; return; }
+  for (size_t i = 0; src[i] && w + 1 < cap; i++) {
+    unsigned char c = (unsigned char)src[i];
+    if (c == '\t' || c == '\n' || c == '\r') dst[w++] = ' ';
+    else dst[w++] = (char)c;
+  }
+  dst[w] = 0;
+}
+
+// Hexadecimal mantém o identificador do dono injetivo e seguro no nome do
+// arquivo. Sem dono autenticado a TV tem um espaço local próprio.
+static void usrDonoAtual_(char *dst) {
+  static const char hex[] = "0123456789abcdef";
+  const unsigned char *p = (const unsigned char *)(sessao_usuario ? sessao_usuario() : "");
+  size_t i = 0;
+  for (; p && *p && i + 2 < sizeof usrDono; p++) {
+    dst[i++] = hex[*p >> 4];
+    dst[i++] = hex[*p & 15];
+  }
+  dst[i] = 0;
+}
+
+static void usrNomeArq_(char *dst, size_t cap) {
+  snprintf(dst, cap, "sense_rows_v2-%s-p%d.txt", usrDono[0] ? usrDono : "local", usrPerfil);
+}
+
+static void usrLimparLocked_(void) {
+  memset(usrFil, 0, sizeof usrFil);
+  usrPerfil = -1;
+  usrDono[0] = 0;
+  usrSeq = 0;
+  if (cat_descartar_fileiras_sense) cat_descartar_fileiras_sense();
+}
+
+void farol_fileiras_usuario_esquecer(void) {
+  pthread_mutex_lock(&travaUsr);
+  usrLimparLocked_();
+  pthread_mutex_unlock(&travaUsr);
+}
+
+static void usrCarregarSePrecisoLocked_(int perfil) {
+  char dono[sizeof usrDono], nome[200], *txt, *p;
+  int cur = -1;
+  usrDonoAtual_(dono);
+  if (usrPerfil == perfil && !strcmp(usrDono, dono)) return;
+  usrLimparLocked_();
+  usrPerfil = perfil;
+  snprintf(usrDono, sizeof usrDono, "%s", dono);
+  if (!dados_ler) return;
+  // Arquivos sem proprietário do formato anterior nunca são carregados.
+  usrNomeArq_(nome, sizeof nome);
+  txt = dados_ler(nome);
+  if (!txt) return;
+  p = txt;
+  while (*p) {
+    char *nl = strchr(p, '\n');
+    if (nl) *nl = 0;
+    if (!strncmp(p, "SEQ\t", 4)) {
+      unsigned long seq = strtoul(p + 4, NULL, 10);
+      if (seq <= UINT_MAX && seq > usrSeq) usrSeq = (unsigned)seq;
+    } else if (!strncmp(p, "ROW\t", 4)) {
+      char *c1 = p + 4;
+      char *c2 = strchr(c1, '\t');
+      if (c2) {
+        char *c3;
+        *c2++ = 0;
+        c3 = strchr(c2, '\t');
+        if (c3) *c3++ = 0;
+        if (!strncmp(c1, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1)) {
+          cur = -1;
+          for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+            if (!usrFil[k].ativa) {
+              cur = k;
+              usrFil[k].ativa = 1;
+              snprintf(usrFil[k].chave, sizeof usrFil[k].chave, "%s", c1);
+              snprintf(usrFil[k].titulo, sizeof usrFil[k].titulo, "%s", c2);
+              if (c3 && c3[0]) snprintf(usrFil[k].mixTag, sizeof usrFil[k].mixTag, "%s", c3);
+              unsigned v = (unsigned)strtoul(c1 + sizeof CAT_PREFIXO_SENSE_USR - 1, NULL, 10);
+              if (v >= usrSeq) usrSeq = v + 1;
+              break;
+            }
+          }
+        }
+      }
+    } else if (!strncmp(p, "ITEM\t", 5) && cur >= 0 && usrFil[cur].nItens < FAROL_USR_FIL_ITENS) {
+      FarolUsrItem *dst = &usrFil[cur].it[usrFil[cur].nItens];
+      char *cols[11] = {0};
+      char *s = p + 5;
+      int nc = 0;
+      while (nc < 11) {
+        cols[nc++] = s;
+        char *tb = strchr(s, '\t');
+        if (!tb) break;
+        *tb = 0;
+        s = tb + 1;
+      }
+      if (nc >= 3 && cols[0][0] && cols[2][0]) {
+        memset(dst, 0, sizeof *dst);
+        snprintf(dst->imdb, sizeof dst->imdb, "%s", cols[0]);
+        snprintf(dst->tipo, sizeof dst->tipo, "%s", cols[1][0] ? cols[1] : "movie");
+        snprintf(dst->titulo, sizeof dst->titulo, "%s", cols[2]);
+        if (cols[3]) snprintf(dst->poster, sizeof dst->poster, "%s", cols[3]);
+        if (cols[4]) snprintf(dst->backdrop, sizeof dst->backdrop, "%s", cols[4]);
+        if (cols[5]) snprintf(dst->genero, sizeof dst->genero, "%s", cols[5]);
+        if (cols[6]) snprintf(dst->meta, sizeof dst->meta, "%s", cols[6]);
+        if (nc >= 9 && cols[7] && cols[8]) {
+          int epT = atoi(cols[7]);
+          int epE = atoi(cols[8]);
+          if (epT >= 0 && epE > 0) {
+            dst->temporada = epT;
+            dst->episodio = epE;
+            if (nc >= 10 && cols[9]) snprintf(dst->epVid, sizeof dst->epVid, "%s", cols[9]);
+            if (nc >= 11 && cols[10]) snprintf(dst->epNome, sizeof dst->epNome, "%s", cols[10]);
+          }
+        }
+        usrFil[cur].nItens++;
+      }
+    }
+    if (!nl) break;
+    p = nl + 1;
+  }
+  free(txt);
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
+    if (usrFil[k].ativa && usrFil[k].nItens < 1) usrFil[k].ativa = 0;
+}
+
+static int usrTravar_(void) {
+  if (!nv_perfil_sessao_travar(nv_perfil_sessao_ler())) return 0;
+  pthread_mutex_lock(&travaUsr);
+  usrCarregarSePrecisoLocked_(perfis_ativo());
+  return 1;
+}
+
+static void usrDestravar_(void) {
+  pthread_mutex_unlock(&travaUsr);
+  nv_perfil_sessao_destravar();
+}
+
+static int usrGravarLocked_(void) {
+  char nome[200];
+  int ativos = 0, ok;
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
+    if (usrFil[k].ativa && usrFil[k].nItens > 0) ativos++;
+  usrNomeArq_(nome, sizeof nome);
+  if (!dados_gravar) return 0;
+  size_t cap = (size_t)ativos * (384 + FAROL_USR_FIL_ITENS * (sizeof(FarolUsrItem) + 32)) + 64;
+  char *buf = malloc(cap);
+  if (!buf) return 0;
+  size_t u = (size_t)snprintf(buf, cap, "SEQ\t%u\n", usrSeq);
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+    int w;
+    if (!usrFil[k].ativa || usrFil[k].nItens < 1) continue;
+    if (usrFil[k].mixTag[0])
+      w = snprintf(buf + u, cap - u, "ROW\t%s\t%s\t%s\n",
+                   usrFil[k].chave, usrFil[k].titulo, usrFil[k].mixTag);
+    else
+      w = snprintf(buf + u, cap - u, "ROW\t%s\t%s\n",
+                   usrFil[k].chave, usrFil[k].titulo);
+    if (w < 0 || (size_t)w >= cap - u) { free(buf); return 0; }
+    u += (size_t)w;
+    for (int i = 0; i < usrFil[k].nItens; i++) {
+      const FarolUsrItem *it = &usrFil[k].it[i];
+      if (it->episodio > 0) {
+        w = snprintf(buf + u, cap - u,
+                     "ITEM\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n",
+                     it->imdb, it->tipo, it->titulo, it->poster, it->backdrop,
+                     it->genero, it->meta, it->temporada, it->episodio,
+                     it->epVid, it->epNome);
+      } else {
+        w = snprintf(buf + u, cap - u, "ITEM\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+                     it->imdb, it->tipo, it->titulo, it->poster, it->backdrop,
+                     it->genero, it->meta);
+      }
+      if (w < 0 || (size_t)w >= cap - u) { free(buf); return 0; }
+      u += (size_t)w;
+    }
+  }
+  buf[u] = 0;
+  ok = dados_gravar(nome, buf) ? 1 : 0;
+  free(buf);
+  return ok;
+}
+
+static void usrPreencherCatItem_(const FarolUsrItem *src, CatItem *dst) {
+  int idx = cat_indice_por_imdb(src->imdb);
+  if (idx >= 0 && cat_copiar_item(idx, dst) && !strcmp(dst->imdb, src->imdb))
+    return;
+  memset(dst, 0, sizeof *dst);
+  snprintf(dst->imdb, sizeof dst->imdb, "%s", src->imdb);
+  snprintf(dst->tipo, sizeof dst->tipo, "%s", src->tipo[0] ? src->tipo : "movie");
+  snprintf(dst->titulo, sizeof dst->titulo, "%s", src->titulo);
+  snprintf(dst->poster, sizeof dst->poster, "%s", src->poster);
+  snprintf(dst->backdrop, sizeof dst->backdrop, "%s", src->backdrop);
+  snprintf(dst->genero, sizeof dst->genero, "%s", src->genero);
+  snprintf(dst->meta, sizeof dst->meta, "%s", src->meta);
+}
+
+static int usrPrepararLinha_(const char *titulo, const char *mixTag,
+                             const FarolUsrItem *itens, int n,
+                             FarolUsrFil *nova) {
+  int ni = 0;
+  if (!titulo || !titulo[0] || !itens || n < 1 || !nova) return 0;
+  memset(nova, 0, sizeof *nova);
+  nova->ativa = 1;
+  usrSanearCampo_(nova->titulo, sizeof nova->titulo, titulo);
+  if (mixTag && mixTag[0])
+    usrSanearCampo_(nova->mixTag, sizeof nova->mixTag, mixTag);
+  if (!nova->titulo[0]) return 0;
+  for (int i = 0; i < n && ni < FAROL_USR_FIL_ITENS; i++) {
+    if (!itens[i].imdb[0] || !itens[i].titulo[0]) continue;
+    usrSanearCampo_(nova->it[ni].imdb, sizeof nova->it[ni].imdb, itens[i].imdb);
+    usrSanearCampo_(nova->it[ni].tipo, sizeof nova->it[ni].tipo, itens[i].tipo[0] ? itens[i].tipo : "movie");
+    usrSanearCampo_(nova->it[ni].titulo, sizeof nova->it[ni].titulo, itens[i].titulo);
+    usrSanearCampo_(nova->it[ni].poster, sizeof nova->it[ni].poster, itens[i].poster);
+    usrSanearCampo_(nova->it[ni].backdrop, sizeof nova->it[ni].backdrop, itens[i].backdrop);
+    usrSanearCampo_(nova->it[ni].genero, sizeof nova->it[ni].genero, itens[i].genero);
+    usrSanearCampo_(nova->it[ni].meta, sizeof nova->it[ni].meta, itens[i].meta);
+    if (itens[i].episodio > 0 && itens[i].temporada >= 0) {
+      nova->it[ni].temporada = itens[i].temporada;
+      nova->it[ni].episodio = itens[i].episodio;
+      usrSanearCampo_(nova->it[ni].epVid, sizeof nova->it[ni].epVid, itens[i].epVid);
+      usrSanearCampo_(nova->it[ni].epNome, sizeof nova->it[ni].epNome, itens[i].epNome);
+    }
+    ni++;
+  }
+  if (ni < 1) return 0;
+  nova->nItens = ni;
+  return 1;
+}
+
+static void usrFixarEpisodiosRow_(const FarolUsrFil *f) {
+  if (!f || !cat_fixar_episodio_fileira) return;
+  for (int i = 0; i < f->nItens; i++) {
+    const FarolUsrItem *it = &f->it[i];
+    if (it->episodio > 0)
+      cat_fixar_episodio_fileira(f->chave, it->imdb, it->temporada,
+                                 it->episodio, it->epVid);
+  }
+}
+
+static int usrPublicarCatalogo_(const FarolUsrFil *nova) {
+  if (fil_oculta(nova->chave)) return 1;
+  if (!cat_publicar_fileira_extra) return 0;
+  CatFileira cf;
+  CatItem cat[FAROL_USR_FIL_ITENS];
+  memset(&cf, 0, sizeof cf);
+  snprintf(cf.chave, sizeof cf.chave, "%s", nova->chave);
+  snprintf(cf.titulo, sizeof cf.titulo, "%s", nova->titulo);
+  for (int i = 0; i < nova->nItens; i++)
+    usrPreencherCatItem_(&nova->it[i], &cat[i]);
+  return cat_publicar_fileira_extra(&cf, cat, nova->nItens);
+}
+
+int farol_fileira_usuario_criar(const char *titulo, const FarolUsrItem *itens,
+                                 int n, char *chaveOut, size_t chaveCap) {
+  int slot = -1, cheia;
+  FarolUsrFil nova, removida;
+  if (chaveOut && chaveCap) chaveOut[0] = 0;
+  if (seguro_perfil_ativo() || !usrPrepararLinha_(titulo, NULL, itens, n, &nova))
+    return 0;
+
+  if (!usrTravar_()) return 0;
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
+    if (!usrFil[k].ativa) { slot = k; break; }
+  snprintf(nova.chave, sizeof nova.chave, "%s%u", CAT_PREFIXO_SENSE_USR, usrSeq);
+  if (!usrPublicarCatalogo_(&nova)) {
+    usrDestravar_();
+    return 0;
+  }
+  cheia = slot < 0;
+  removida = usrFil[cheia ? 0 : slot];
+  if (cheia) {
+    memmove(usrFil, usrFil + 1, sizeof usrFil[0] * (FAROL_USR_FIL_MAX - 1));
+    slot = FAROL_USR_FIL_MAX - 1;
+  }
+  usrSeq++;
+  usrFil[slot] = nova;
+  if (!usrGravarLocked_()) {
+    if (cat_remover_fileira_chave) cat_remover_fileira_chave(nova.chave);
+    usrSeq--;
+    if (cheia) {
+      memmove(usrFil + 1, usrFil, sizeof usrFil[0] * (FAROL_USR_FIL_MAX - 1));
+      slot = 0;
+    }
+    usrFil[slot] = removida;
+    usrDestravar_();
+    return 0;
+  }
+  if (cheia && cat_remover_fileira_chave)
+    cat_remover_fileira_chave(removida.chave);
+
+  if (chaveOut && chaveCap) snprintf(chaveOut, chaveCap, "%s", nova.chave);
+  usrFixarEpisodiosRow_(&nova);
+  usrDestravar_();
+  return 1;
+}
+
+int farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
+                                         const FarolUsrItem *itens, int n,
+                                         char *chaveOut, size_t chaveCap,
+                                         int *jaExistiaOut) {
+  int slot = -1;
+  unsigned seqAntes;
+  FarolUsrFil nova;
+  if (chaveOut && chaveCap) chaveOut[0] = 0;
+  if (jaExistiaOut) *jaExistiaOut = 0;
+  if (seguro_perfil_ativo() || !usrPrepararLinha_(titulo, mixTag, itens, n, &nova))
+    return FAROL_USR_INVALIDO;
+
+  if (!usrTravar_()) return 0;
+  if (nova.mixTag[0]) {
+    for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+      if (usrFil[k].ativa && usrFil[k].nItens > 0 &&
+          !strcmp(usrFil[k].mixTag, nova.mixTag)) {
+        if (chaveOut && chaveCap)
+          snprintf(chaveOut, chaveCap, "%s", usrFil[k].chave);
+        if (jaExistiaOut) *jaExistiaOut = 1;
+        usrDestravar_();
+        return FAROL_USR_OK;
+      }
+    }
+  }
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
+    if (!usrFil[k].ativa) { slot = k; break; }
+  if (slot < 0) {
+    usrDestravar_();
+    return FAROL_USR_CHEIA;
+  }
+  seqAntes = usrSeq;
+  snprintf(nova.chave, sizeof nova.chave, "%s%u", CAT_PREFIXO_SENSE_USR, usrSeq++);
+  usrFil[slot] = nova;
+  int publicou = usrPublicarCatalogo_(&nova);
+  if (!publicou || !usrGravarLocked_()) {
+    if (publicou && cat_remover_fileira_chave) cat_remover_fileira_chave(nova.chave);
+    usrSeq = seqAntes;
+    memset(&usrFil[slot], 0, sizeof usrFil[slot]);
+    usrDestravar_();
+    return publicou ? FAROL_USR_FALHA_GRAVAR : FAROL_USR_CHEIA;
+  }
+
+  if (chaveOut && chaveCap) snprintf(chaveOut, chaveCap, "%s", nova.chave);
+  usrFixarEpisodiosRow_(&nova);
+  usrDestravar_();
+  return FAROL_USR_OK;
+}
+
+int farol_fileira_usuario_remover(const char *chave) {
+  if (!chave || !chave[0] || !usrTravar_()) return 0;
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+    if (!usrFil[k].ativa || strcmp(usrFil[k].chave, chave)) continue;
+    usrFil[k].ativa = 0;
+    if (!usrGravarLocked_()) {
+      usrFil[k].ativa = 1;
+      usrDestravar_();
+      return 0;
+    }
+    if (cat_remover_fileira_chave) cat_remover_fileira_chave(chave);
+    else if (cat_desfixar_episodio_fileira) cat_desfixar_episodio_fileira(chave);
+    usrDestravar_();
+    return 1;
+  }
+  usrDestravar_();
+  return 0;
+}
+
+int farol_fileira_usuario_n(void) {
+  int c = 0;
+  if (seguro_perfil_ativo() || !usrTravar_()) return 0;
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
+    if (usrFil[k].ativa && usrFil[k].nItens > 0) c++;
+  usrDestravar_();
+  return c;
+}
+
+int farol_fileira_usuario_ativa(const char *chave) {
+  int ok = 0;
+  if (seguro_perfil_ativo() || !chave || !chave[0] || fil_oculta(chave) || !usrTravar_()) return 0;
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+    if (usrFil[k].ativa && usrFil[k].nItens > 0 && !strcmp(usrFil[k].chave, chave)) {
+      ok = 1;
+      break;
+    }
+  }
+  usrDestravar_();
+  return ok;
+}
+
+static void emitirUsrFileiras_(CatItem *lote, int *n, int cap,
+                               CatFileira *fils, int *nFils, int capFils) {
+  if (!lote || !n || !fils || !nFils || seguro_perfil_ativo() || !usrTravar_()) return;
+
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+    CatFileira *cf;
+    int dup = 0;
+    if (!usrFil[k].ativa || usrFil[k].nItens < 1) continue;
+    if (fil_oculta(usrFil[k].chave)) continue;
+    for (int j = 0; j < *nFils; j++)
+      if (!strcmp(fils[j].chave, usrFil[k].chave)) { dup = 1; break; }
+    if (dup) continue;
+    if (*nFils >= capFils || *n >= cap) break;
+    cf = &fils[*nFils];
+    memset(cf, 0, sizeof *cf);
+    snprintf(cf->chave, sizeof cf->chave, "%s", usrFil[k].chave);
+    snprintf(cf->titulo, sizeof cf->titulo, "%s", usrFil[k].titulo);
+    cf->ini = *n;
+    cf->n = 0;
+    usrFixarEpisodiosRow_(&usrFil[k]);
+    for (int i = 0; i < usrFil[k].nItens && *n < cap; i++) {
+      usrPreencherCatItem_(&usrFil[k].it[i], &lote[*n]);
+      (*n)++;
+      cf->n++;
+    }
+    if (cf->n > 0) (*nFils)++;
+    else memset(cf, 0, sizeof *cf);
+  }
+  usrDestravar_();
+}

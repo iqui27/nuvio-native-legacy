@@ -14,6 +14,7 @@
 #include "video_dvaudio.h"
 #include "video_faixa_rotulo.h"
 #include "video_audio_mkv.h"
+#include "selotoca.h"
 #include "idioma.h"
 #include "linguas.h"
 #include "audioescolha.h"
@@ -766,6 +767,28 @@ static pthread_mutex_t travaAmostra = PTHREAD_MUTEX_INITIALIZER;
 static double posAmostra;
 static Uint64 posAmostraEm;
 static _Atomic int tocando, falhou, terminou;
+static pthread_mutex_t travaHdrObservado = PTHREAD_MUTEX_INITIALIZER;
+static unsigned hdrSessao;
+static const char *hdrObservado;
+
+static void publicarHdrObservado(unsigned origem, const char *formato) {
+  pthread_mutex_lock(&travaHdrObservado);
+  if (origem == __atomic_load_n(&sessao, __ATOMIC_ACQUIRE)) {
+    hdrSessao = origem;
+    hdrObservado = formato;
+  }
+  pthread_mutex_unlock(&travaHdrObservado);
+}
+
+const char *video_webos_hdr_observado(void) {
+  const char *formato = NULL;
+  pthread_mutex_lock(&travaHdrObservado);
+  if (hdrSessao == __atomic_load_n(&sessao, __ATOMIC_ACQUIRE) && !falhou && !terminou)
+    formato = hdrObservado;
+  pthread_mutex_unlock(&travaHdrObservado);
+  return formato;
+}
+
 static int       pronto, ligado;
 static _Atomic int ackMidia; // presenca de midia, sem ler a string entre fios
 static void ack_publicar(void);
@@ -1308,7 +1331,7 @@ static void farolUmsErro(const char *p, double posicaoS, char *erroTxt, size_t n
       farol_ev(FM_VIDEO, FE_ERRO_NATIVO, 2, fe.nativo, 0, tok); }
 }
 static int eventoPayload(const char *p, unsigned minhaSessao) {
-  if (minhaSessao != sessao) return 1;
+  if (minhaSessao != __atomic_load_n(&sessao, __ATOMIC_ACQUIRE)) return 1;
   if (!p) return 1;
   // O payload do uMS pode vir com '\n' no fim (medido na C9 em 23/09: 4370
   // das 4391 linhas "[video] ev" seguidas de uma linha vazia). Corta so no log.
@@ -1554,6 +1577,20 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
   }
 
   if (strstr(p, "videoInfo")) {
+    const char *info = js_valor_raiz_em(p, NULL, "videoInfo");
+    const char *fim = (info && *info == '{') ? js_fim(info) : NULL;
+    char hdrTipo[24];
+    if (fim && js_texto_raiz_em(info, fim, "hdrType", hdrTipo, sizeof hdrTipo)) {
+      int dv = !strcasecmp(hdrTipo, "DolbyVision") || !strcasecmp(hdrTipo, "dolby_vision");
+      const char *formato = NULL;
+      switch (selotoca_hdr(hdrTipo, dv, -1)) {
+        case FMT_DV: formato = "Dolby Vision"; break;
+        case FMT_HDR10: formato = "HDR10"; break;
+        case FMT_HDR10P: formato = "HDR10+"; break;
+        case FMT_HLG: formato = "HLG"; break;
+      }
+      publicarHdrObservado(minhaSessao, formato);
+    }
     viuVideo = 1;   // fecha o prazo do recuo de DV
     vidInfo.fps = js_num(p, NULL, "frameRate", 0);
     vidInfo.kbps = (int)(js_num(p, NULL, "bitRate", 0) / 1000);
@@ -4387,7 +4424,10 @@ static void bombearDts(void) {
   /* Load may synchronously queue videoInfo/playing before the worker publishes
    * its source metadata. Process metadata first so it cannot erase those
    * native observations on the following pump. Startup failures drain above. */
-  if (!st.prepared) return;
+  if (!st.prepared) {
+    publicarHdrObservado(__atomic_load_n(&sessao, __ATOMIC_ACQUIRE), NULL);
+    return;
+  }
   sincronizarRotaDts(&st.info);
   if (st.prepared && (st.revision != dtsRevisao || st.load_revision != dtsCargaRevisao)) {
     int initial = !dtsRevisao;
@@ -4395,6 +4435,7 @@ static void bombearDts(void) {
     int selectedSub = initial ? -1 : (video_legenda(legAtual) ? video_legenda(legAtual)->stream_index : -1);
     dtsRevisao = st.revision; dtsCargaRevisao = st.load_revision;
     if (loaded) {
+      publicarHdrObservado(__atomic_load_n(&sessao, __ATOMIC_ACQUIRE), NULL);
       pronto = 0; tocando = 0; bindPendente = 0;
       if (!st.media_id[0]) { midia[0] = 0; ackMidia = 0; }
       ack_publicar();

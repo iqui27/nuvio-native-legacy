@@ -312,9 +312,9 @@ static int recoveryStage(const char *dir, const char *stage) {
           { nh ^= (unsigned char)*p; nh *= 1099511628211ULL; }
         snprintf(ncam, sizeof ncam, "farol-notas-%08llx.txt", nh & 0xffffffffULL);
         dados_gravar(ncam, "1 123\n");
-        dados_gravar("farol-sinal-p1.txt", "FS 2 1 1 0 0\n");
+        dados_gravar("farol-sinal-p1.txt", "FS 2 1 1 0 0\nz 0 0 0 0 0 0\n");
         dados_gravar("farol-gosto-p2.txt", "FG 2 2 1 320 0 0\ng 28 512 1 320 0\n");
-        dados_gravar("farol-sinal-p2.txt", "FS 2 2 1 0 0\n");
+        dados_gravar("farol-sinal-p2.txt", "FS 3 2 1 0 0\nz 0 0 0 0 0 0\n");
         sessao_sair();
         check(!sessao_usuario()[0], "logout clears the session before forgetting");
         sync_esquecer_usuario();

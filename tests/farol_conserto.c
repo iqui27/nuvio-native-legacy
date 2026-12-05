@@ -55,7 +55,11 @@ static int inicia(FarolConserto *c, int acao, int alt) {
   uint64_t f = farolanel_seq();
   return farol_conserto_iniciar(c, acao, alt, g_t, f);
 }
-static int passo(FarolConserto *c, uint32_t t) { g_t = t; return farol_conserto_passo(c, t); }
+static int amostra(FarolConserto *c, uint32_t t, double pos) {
+  g_t = t;
+  return farol_conserto_passo(c, t, pos);
+}
+static int passo(FarolConserto *c, uint32_t t) { return amostra(c, t, -1.0); }
 
 #define A1 FAROL_A_TENTAR_DE_NOVO
 #define A2 FAROL_A_PROXIMA_FONTE
@@ -69,10 +73,10 @@ static void t_a_sucesso(void) {
   emite(T0 + 100, FE_ABRIR, 1);
   farol_ev(FM_REDE, FE_REDE_ESTADO, 0, 0, 0, "x");           // ruido de outro modulo
   emite(T0 + 1200, FE_PRONTO, 1200);
-  CK(passo(&c, T0 + 1300) == FCP_NADA);
-  CK(passo(&c, T0 + 6199) == FCP_NADA);
+  CK(amostra(&c, T0 + 1300, 42.25) == FCP_NADA);
+  CK(amostra(&c, T0 + 6199, 47.0) == FCP_NADA);
   CK(contaEv(FE_FAROL_CONSERTOU, -1) == 0);
-  CK(passo(&c, T0 + 6200) == FCP_CONSERTOU);               // exatos 5000 ms
+  CK(amostra(&c, T0 + 6200, 47.25) == FCP_CONSERTOU);               // exatos 5000 ms
   CK(contaEv(FE_FAROL_CONSERTOU, A1) == 1);
   CK(farol_conserto_estado(&c) == FCS_CONSERTOU);
   CK(strcmp(farol_conserto_texto(&c), FT_VOLTOU_A_TOCAR) == 0);
@@ -104,7 +108,8 @@ static void t_fronteira(void) {
   g_t = T0;
   CK(inicia(&c, A1, A2) == 1);
   emite(T0 + 500, FE_PRONTO, 500);
-  CK(passo(&c, T0 + 5500) == FCP_CONSERTOU);
+  CK(amostra(&c, T0 + 5500 - 5000, 42.25) == FCP_NADA);
+  CK(amostra(&c, T0 + 5500, 47.25) == FCP_CONSERTOU);
   // Evento da propria acao (PRONTO rapido) tem de ser visto: fronteira lida
   // antes da acao, iniciar depois.
   zera(&c);
@@ -113,7 +118,8 @@ static void t_fronteira(void) {
     emite(T0 + 10, FE_PRONTO, 10);                          // a acao ja produziu
     CK(farol_conserto_iniciar(&c, A1, 0, T0 + 20, f) == 1);
   }
-  CK(passo(&c, T0 + 5010) == FCP_CONSERTOU);
+  CK(amostra(&c, T0 + 5010 - 5000, 42.25) == FCP_NADA);
+  CK(amostra(&c, T0 + 5010, 47.25) == FCP_CONSERTOU);
 }
 
 static void t_b_bordas(void) {
@@ -121,8 +127,9 @@ static void t_b_bordas(void) {
   // PRONTO aos 15000: os 5 s fecham exatamente aos 20000 -> ainda vale.
   zera(&c); inicia(&c, A1, 0);
   emite(T0 + 15000, FE_PRONTO, 1);
+  CK(amostra(&c, T0 + 20000 - 5000, 42.25) == FCP_NADA);
   CK(passo(&c, T0 + 19999) == FCP_NADA);
-  CK(passo(&c, T0 + 20000) == FCP_CONSERTOU);
+  CK(amostra(&c, T0 + 20000, 47.25) == FCP_CONSERTOU);
   // PRONTO aos 15001: nao fecha dentro do prazo -> falha aos 20000.
   zera(&c); inicia(&c, A1, 0);
   emite(T0 + 15001, FE_PRONTO, 1);
@@ -153,11 +160,15 @@ static void t_b_bordas(void) {
   CK(passo(&c, T0 + 6000) == FCP_ESCALAR);
   zera(&c); inicia(&c, A1, 0);
   emite(T0 + 1000, FE_PRONTO, 1);
+  CK(amostra(&c, T0 + 1000, 42.25) == FCP_NADA);
+  CK(amostra(&c, T0 + 5999, 47.0) == FCP_NADA);
   emite(T0 + 6000, FE_ERRO_NATIVO, 3);
   CK(passo(&c, T0 + 6000) == FCP_CONSERTOU);
   // Sondagem tardia: o erro DEPOIS dos 5 s nao desfaz a confirmacao.
   zera(&c); inicia(&c, A1, 0);
   emite(T0 + 1000, FE_PRONTO, 1);
+  CK(amostra(&c, T0 + 1000, 42.25) == FCP_NADA);
+  CK(amostra(&c, T0 + 5999, 47.0) == FCP_NADA);
   emite(T0 + 9000, FE_PIPELINE_MORREU, 40);
   CK(passo(&c, T0 + 30000) == FCP_CONSERTOU);
   // Erro antes do PRONTO tambem reprova.
@@ -173,8 +184,8 @@ static void t_b_bordas(void) {
   zera(&c); inicia(&c, A1, 0);
   emite(T0 + 500, FE_PRONTO, 1);
   emite(T0 + 1500, FE_PARADO, FAROL_CONSERTO_PARADO_MS - 1);
-  CK(passo(&c, T0 + 1600) == FCP_NADA);
-  CK(passo(&c, T0 + 5500) == FCP_CONSERTOU);
+  CK(amostra(&c, T0 + 1600, 43.25) == FCP_NADA);
+  CK(amostra(&c, T0 + 5500, 47.25) == FCP_CONSERTOU);
   zera(&c); inicia(&c, A1, 0);
   emite(T0 + 500, FE_PRONTO, 1);
   emite(T0 + 1500, FE_PARADO, FAROL_CONSERTO_PARADO_MS);
@@ -183,16 +194,17 @@ static void t_b_bordas(void) {
   zera(&c); inicia(&c, A1, 0);
   emite(T0 + 1000, FE_PRONTO, 1);
   emite(T0 + 4000, FE_PRONTO, 1);
-  CK(passo(&c, T0 + 6000) == FCP_NADA);
-  CK(passo(&c, T0 + 8999) == FCP_NADA);
-  CK(passo(&c, T0 + 9000) == FCP_CONSERTOU);
+  CK(amostra(&c, T0 + 6000, 44.25) == FCP_NADA);
+  CK(amostra(&c, T0 + 8999, 47.0) == FCP_NADA);
+  CK(amostra(&c, T0 + 9000, 47.25) == FCP_CONSERTOU);
   // Anel com mais de 256 eventos entre sondagens: so o que ficou conta.
   {
     int i;
     zera(&c); inicia(&c, A1, 0);
     for (i = 0; i < 300; i++) emite(T0 + 10 + (uint32_t)i, FE_ABRIR, i);
     emite(T0 + 400, FE_PRONTO, 1);
-    CK(passo(&c, T0 + 5400) == FCP_CONSERTOU);
+    CK(amostra(&c, T0 + 5400 - 5000, 42.25) == FCP_NADA);
+    CK(amostra(&c, T0 + 5400, 47.25) == FCP_CONSERTOU);
   }
   // Virada do relogio de 32 bits no meio da observacao.
   {
@@ -200,8 +212,9 @@ static void t_b_bordas(void) {
     farolanel_zerar(); farol_conserto_cancelar(&c);
     g_t = base; inicia(&c, A1, 0);
     emite(base + 1000, FE_PRONTO, 1);                       // cruza 2^32
-    CK(passo(&c, base + 5999) == FCP_NADA);
-    CK(passo(&c, base + 6000) == FCP_CONSERTOU);
+    CK(amostra(&c, base + 1000, 42.25) == FCP_NADA);
+    CK(amostra(&c, base + 5999, 47.0) == FCP_NADA);
+    CK(amostra(&c, base + 6000, 47.25) == FCP_CONSERTOU);
   }
 }
 
@@ -218,8 +231,9 @@ static void t_c_alt(void) {
   CK(contaEv(FE_FAROL_CONSERTOU, -1) == 0);
   CK(passo(&c, T0 + 2100) == FCP_NADA);                     // erro velho nao reaparece
   emite(T0 + 3000, FE_PRONTO, 1);
-  CK(passo(&c, T0 + 7999) == FCP_NADA);
-  CK(passo(&c, T0 + 8000) == FCP_CONSERTOU);
+  CK(amostra(&c, T0 + 3000, 42.25) == FCP_NADA);
+  CK(amostra(&c, T0 + 7999, 47.0) == FCP_NADA);
+  CK(amostra(&c, T0 + 8000, 47.25) == FCP_CONSERTOU);
   CK(contaEv(FE_FAROL_CONSERTOU, A2) == 1);
   CK(contaEv(FE_FAROL_CONSERTOU, A1) == 0);
   // Prazo vencido da 1a tambem dispara a alternativa; o da 2a conta do rearme.
@@ -227,7 +241,8 @@ static void t_c_alt(void) {
   CK(passo(&c, T0 + 20000) == FCP_EXECUTAR_ALT);
   CK(passo(&c, T0 + 39999) == FCP_NADA);                    // 20000 apos o rearme
   emite(T0 + 21000, FE_PRONTO, 1);
-  CK(passo(&c, T0 + 26000) == FCP_CONSERTOU);
+  CK(amostra(&c, T0 + 26000 - 5000, 42.25) == FCP_NADA);
+  CK(amostra(&c, T0 + 26000, 47.25) == FCP_CONSERTOU);
 }
 
 static void t_d_teto(void) {
@@ -295,7 +310,7 @@ static void t_e_sem_alt(void) {
   CK(inicia(&c, -1, 0) == 0);
   CK(farol_conserto_estado(&c) == FCS_OCIOSO);
   CK(passo(&c, T0 + 90000) == FCP_NADA);
-  CK(farol_conserto_passo(NULL, T0) == FCP_NADA);
+  CK(farol_conserto_passo(NULL, T0, -1.0) == FCP_NADA);
   CK(farol_conserto_texto(NULL) == NULL);
 }
 
@@ -325,7 +340,8 @@ static void t_f_cancela(void) {
   n = contaEv(FE_FAROL_RESULTADO, -1);
   CK(inicia(&c, A1, A2) == 1);
   emite(T0 + 2000, FE_PRONTO, 1);
-  CK(passo(&c, T0 + 7000) == FCP_CONSERTOU);
+  CK(amostra(&c, T0 + 7000 - 5000, 42.25) == FCP_NADA);
+  CK(amostra(&c, T0 + 7000, 47.25) == FCP_CONSERTOU);
   CK(contaEv(FE_FAROL_RESULTADO, -1) == n);
   // Cancelar depois de escalar libera uma falha nova, com teto zerado.
   zera(&c);

@@ -10,8 +10,19 @@ void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's to
 #include "diario.h"
 #include "farolsinal.h"
 #include "farolcompor.h"
+#include "farol.h"
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((weak)) void farolcompor_esquecer(void) {}
+__attribute__((weak)) void farol_fileiras_usuario_esquecer(void) {}
+#endif
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void senseregras_esquecer(void) __attribute__((weak_import));
+extern void sensebyok_esquecer_tudo(void) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak senseregras_esquecer
+#pragma weak sensebyok_esquecer_tudo
+extern void senseregras_esquecer(void);
+extern void sensebyok_esquecer_tudo(void);
 #endif
 #include "trava.h"
 #include <time.h>
@@ -2478,6 +2489,9 @@ void sync_esquecer_usuario(void) {
   // O gosto do Farol: modelo, estado de processamento, cache de fichas e a
   // marca "notas do Trakt ja lidas" — tudo e da conta que saiu (issue 43).
   farolsinal_esquecer();
+  farol_fileiras_usuario_esquecer();
+  if (senseregras_esquecer) senseregras_esquecer();
+  if (sensebyok_esquecer_tudo) sensebyok_esquecer_tudo();
   farolcompor_esquecer();
   trava_esquecer();
   trava_definir_conta("");

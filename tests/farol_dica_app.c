@@ -349,7 +349,7 @@ void desc_episodios(int indice, int forcar) {
   (void)indice; (void)forcar; espDescEpisodios++;
 }
 int desc_elenco_precisa_pessoas(const CatItem *ci) { (void)ci; return 0; }
-static int explorar_pediu_abrir(int *idx) { (void)idx; return 0; }
+int explorar_pediu_abrir_ep(int *idx, int *t, int *e) { (void)idx; (void)t; (void)e; return 0; }
 static void detail_fechar_seco_(void) {
   if (stubDetailAberto) {
     stubDetailSaindo = 1;
@@ -520,9 +520,6 @@ static void despacharIlhaApp(int o, int qual, IlhaCartao ic) {
 /* APP_RENOVAR_LISTA */
 
 static void despacharAppHome(void) {
-  int idx = -1;
-  HomeItem it;
-  (void)idx;
 /* APP_HOME_DISPATCH */
 }
 

@@ -66,6 +66,17 @@ int  addonstats_segunda_s(const char *nome, int padraoS);
 // Mediana (ms) das amostras que responderam; 0 sem amostra.
 unsigned addonstats_mediana(const char *nome);
 
+typedef struct {
+  int      amostras;
+  int      respostas;
+  int      mudasSeguidas;
+  int      lento;
+  unsigned medianaMs;
+} AddonStatsResumo;
+
+// Copia resumo da janela de 8 amostras sob trava. Devolve 1 se ha amostras, 0 se vazio.
+int addonstats_resumo(const char *chave, unsigned limiteMs, AddonStatsResumo *out);
+
 // Arquivo de texto: uma linha por chave opaca, "chave\tms:ok ms:ok ...".
 int  addonstats_serializar(char *dst, unsigned tam);
 void addonstats_carregar(const char *texto);

@@ -77,19 +77,25 @@ static unsigned SDL_GetTicks(void) { return clock_ms; }
 static void acordar(void) {}
 static int ehCanal(void) { return 0; }
 static void memlog_evento(const char *e) { (void)e; }
+static int fundoSusp, fundoRet;
+static double fundoAlvo;
+static const char *fundoDe;
 static const char *erro_player = "";
 static const char *video_erro_texto(void) { return erro_player; }
 static int video_registro_negado(void) { return 0; }
 // FAROL6B: o erro de fonte tambem grava o FarolErro normalizado e a
 // proveniencia debrid da fonte corrente — os mesmos nomes dos estaticos de
 // player.c, com um Stream minimo (so o campo que o trecho extraido le).
-typedef struct { int debridServico; } Stream;
+typedef struct { int debridServico; uint64_t addonIdentidade; } Stream;
 static const Stream fonteFarol;
 static const char ultimaFonteUrl[] = "https://cdn.real-debrid.com/video";
 static int stream_atual(void) { return 0; }
 static const Stream *stream_item(int i) { (void)i; return &fonteFarol; }
 static FarolErro ultimoFarol;
 static int temUltimoFarol, ultimoFarolDebrid;
+static void farolErroRegistrar(const FarolErro *fe, int debrid, uint64_t addon) {
+  (void)fe; (void)debrid; (void)addon;
+}
 typedef void LSHandle;
 typedef void LSMessage;
 static const char *lsPayload(LSMessage *m) { return m; }

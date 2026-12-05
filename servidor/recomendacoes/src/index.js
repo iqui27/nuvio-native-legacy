@@ -32,6 +32,7 @@ import { resolverCanonica, canonizarEntrada, identidadesDe, rotaIdentidades, idS
          perfilExiste, RECURSO } from "./identidade.js";
 import { rotaFarolRegistro, rotaFarolConhecido, rotaFarolPagina, limparFarol, FAROL_CORPO_MAX } from "./farol.js";
 import { rotaFarolBusca, FAROL_BUSCA_CORPO_MAX } from "./farol-busca.js";
+import { rotaFarolAssistente, FAROL_ASSISTENTE_CORPO_MAX } from "./farol-assistente.js";
 import { rotaFarolCompor, rotaFarolEscolha, FAROL_COMPOR_CORPO_MAX, FAROL_ESCOLHA_CORPO_MAX } from "./farolgosto.js";
 import { rotaVaiTocar, limparVaiTocar, VAITOCAR_CORPO_MAX } from "./vtreg.js";
 
@@ -1126,11 +1127,13 @@ export default {
     let corpo = {};
     if (req.method === "POST") {
       if (rota === "/v1/farol/registro" || rota === "/v1/farol/busca" ||
-          rota === "/v1/farol/compor" || rota === "/v1/farol/escolha") {
+          rota === "/v1/farol/assistente" || rota === "/v1/farol/compor" ||
+          rota === "/v1/farol/escolha") {
         // Farol: o teto de bytes CRUS vale ANTES de materializar o corpo —
         // Content-Length honesto recusa na hora e a leitura limitada cobre
         // chunked e header mentiroso (secao 2.7 / 5.4).
         const max = rota === "/v1/farol/busca" ? FAROL_BUSCA_CORPO_MAX
+          : rota === "/v1/farol/assistente" ? FAROL_ASSISTENTE_CORPO_MAX
           : rota === "/v1/farol/compor" ? FAROL_COMPOR_CORPO_MAX
           : rota === "/v1/farol/escolha" ? FAROL_ESCOLHA_CORPO_MAX
           : FAROL_CORPO_MAX;
@@ -1179,6 +1182,9 @@ export default {
                                   : erro("metodo nao suportado", 405);
     if (rota === "/v1/farol/busca")
       return req.method === "POST" ? rotaFarolBusca(env, quemBruto, corpo, h, limitar)
+                                   : erro("metodo nao suportado", 405);
+    if (rota === "/v1/farol/assistente")
+      return req.method === "POST" ? rotaFarolAssistente(env, quemBruto, corpo, h, limitar)
                                    : erro("metodo nao suportado", 405);
     if (rota === "/v1/farol/compor")
       return req.method === "POST" ? rotaFarolCompor(env, quemBruto, corpo, h, limitar)

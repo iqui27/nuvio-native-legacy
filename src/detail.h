@@ -52,6 +52,7 @@ int  detail_assentado(void);
 int  detail_indice(void);
 // Temporada e episodio em foco (1 = ha episodio; 0 = titulo sem episodios).
 int  detail_ep_foco(int *temporada, int *episodio);
+void detail_selecionar_episodio(int temporada, int episodio);
 int  detail_pediu_reproduzir(void);   // consome o pedido
 void detail_pedir_reproduzir(void);   // arma o pedido (OK no card de retomada)
 // True while an explicit Detail-screen playback request (Play / Start Over) is pending.

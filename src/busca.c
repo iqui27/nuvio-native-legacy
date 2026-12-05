@@ -45,6 +45,20 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "ajustes.h"
 #include "catalogo.h"
 #include "perfilregras.h"
+#include "sensepolitica.h"
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void     sensepolitica_atual(SensePoliticaSnap *snap) __attribute__((weak_import));
+extern int      sensepolitica_permite(const SensePolitica *p, const CatItem *ci) __attribute__((weak_import));
+extern unsigned farol_selo(void) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak sensepolitica_atual
+#pragma weak sensepolitica_permite
+#pragma weak farol_selo
+extern void     sensepolitica_atual(SensePoliticaSnap *snap);
+extern int      sensepolitica_permite(const SensePolitica *p, const CatItem *ci);
+extern unsigned farol_selo(void);
+#endif
+static unsigned seloBuscaVisto;
 #include "descoberta.h"
 #include "buscasrec.h"
 #include "buscanorm.h"
@@ -438,7 +452,7 @@ static void montarPessoas(const char *alvo) {
 // fileiras de filme/serie que o catalogo ja tem (as mesmas da home), com a
 // mesma maquina dos resultados — foco, rolagem, abrir. A primeira leva o rotulo
 // "Populares"; a segunda, o nome do proprio catalogo.
-static void montarSugestoes(void) {
+static void montarSugestoes(const SensePolitica *pol) {
   int nCat = cat_n_fileiras(), r;
   for (r = 0; r < nCat && nFil < 2; r++) {
     const CatFileira *cf = cat_fileira(r);
@@ -448,6 +462,7 @@ static void montarSugestoes(void) {
     for (i = 0; i < cf->n && achou < BU_MAX_POR_FIL; i++) {
       const CatItem *ci = cat_item(cf->ini + i);
       if (!ci || !perfil_regra_busca(ci->classificacao) || !ci->titulo[0] || (!ci->poster[0] && !ci->backdrop[0])) continue;
+      if (pol && sensepolitica_permite && !sensepolitica_permite(pol, ci)) continue;
       if (!strcmp(ci->tipo, "channel")) continue;
       fil[nFil].itens[achou++] = cf->ini + i;
     }
@@ -492,7 +507,14 @@ static void redeDisparar(void) {
 
 static void refiltrar(void) {
   char alvo[BU_MAX_CONSULTA * 2];
+  SensePoliticaSnap pSnap;
   int anterior = -1, mesmaConsulta = !strcmp(consultaFiltrada, consulta);
+  memset(&pSnap, 0, sizeof pSnap);
+  if (sensepolitica_atual) sensepolitica_atual(&pSnap);
+  if (farol_selo) {
+    unsigned sl = farol_selo();
+    if (sl != seloBuscaVisto) { seloBuscaVisto = sl; nVelho = 0; }
+  }
   if (mesmaConsulta && painel == 1 && focoRes.fileira < nFil && !fil[focoRes.fileira].pessoas &&
       focoRes.coluna < fil[focoRes.fileira].n)
     anterior = fil[focoRes.fileira].itens[focoRes.coluna];
@@ -507,7 +529,7 @@ static void refiltrar(void) {
     if (painel == 1 && !sugestao) painel = 0;
     sugestao = 1;
     redePend = 0; nVelho = 0; redeDisparado[0] = 0;
-    montarSugestoes();
+    montarSugestoes(&pSnap.pol);
     goto montado;
   }
   sugestao = 0;
@@ -573,6 +595,7 @@ static void refiltrar(void) {
         CatItem it;
         int idx;
         if (!desc_busca_alvo_item(alvoIdx, i, &it) || !perfil_regra_busca(it.classificacao)) continue;
+        if (sensepolitica_permite && !sensepolitica_permite(&pSnap.pol, &it)) continue;
         idx = it.imdb[0] ? cat_indice_por_imdb(it.imdb) : -1;
         if (idx < 0 && it.imdb[0]) {   // ja juntado por outro alvo neste refiltrar?
           for (k = 0; k < nNovos; k++)
@@ -627,10 +650,19 @@ static void refiltrar(void) {
         memcpy(velho[nVelho].itens, fil[k].itens, sizeof velho[nVelho].itens);
       }
     } else if (nFil == fil0) {
-      for (k = 0; k < nVelho && nFil < BU_MAX_FILEIRAS; k++, nFil++) {
-        fil[nFil].titulo = velho[k].titulo; fil[nFil].origem = velho[k].origem;
-        fil[nFil].n = velho[k].n;
-        memcpy(fil[nFil].itens, velho[k].itens, sizeof velho[k].itens);
+      for (k = 0; k < nVelho && nFil < BU_MAX_FILEIRAS; k++) {
+        int m, w = 0;
+        for (m = 0; m < velho[k].n && w < BU_MAX_POR_FIL; m++) {
+          const CatItem *cv = cat_item(velho[k].itens[m]);
+          if (!cv) continue;
+          if (sensepolitica_permite && !sensepolitica_permite(&pSnap.pol, cv)) continue;
+          fil[nFil].itens[w++] = velho[k].itens[m];
+        }
+        if (w > 0) {
+          fil[nFil].titulo = velho[k].titulo; fil[nFil].origem = velho[k].origem;
+          fil[nFil].n = w;
+          nFil++;
+        }
       }
     }
   }
@@ -644,6 +676,7 @@ static void refiltrar(void) {
     for (int i = 0; i < cf->n && achou < BU_MAX_POR_FIL; i++) {
       const CatItem *ci = cat_item(cf->ini + i);
       if (!ci || !perfil_regra_busca(ci->classificacao)) continue;
+      if (sensepolitica_permite && !sensepolitica_permite(&pSnap.pol, ci)) continue;
       char titulo[320];
       normalizar(ci->titulo, titulo, sizeof titulo);
       if (strstr(titulo, alvo)) fil[nFil].itens[achou++] = cf->ini + i;
@@ -1672,7 +1705,11 @@ static void busca_atualizar_(float dt, Uint32 agora) {
   { static int ultimoCat = -1;
     spotpessoa_atualizar(agora);
     if (!sugestao && spotpessoa_geracao() != gerPessoa) refiltrar();
-    if (sugestao && cat_n() != ultimoCat) { ultimoCat = cat_n(); refiltrar(); } }
+    if (sugestao && cat_n() != ultimoCat) { ultimoCat = cat_n(); refiltrar(); }
+    if (farol_selo) {
+      unsigned sl = farol_selo();
+      if (sl != seloBuscaVisto) { seloBuscaVisto = sl; nVelho = 0; refiltrar(); }
+    } }
   { char alvo[BU_MAX_CONSULTA * 2];
     static int ultimoRemoto = -1, ultimoChegou = -1;
     normalizar(consulta, alvo, sizeof alvo);
