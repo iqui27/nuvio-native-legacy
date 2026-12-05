@@ -92,6 +92,9 @@ const char *celular_motivo(void);
 // 1 UMA VEZ, quando o texto chegou (ja sem espacos nas pontas). `dst` recebe
 // ate n-1 bytes.
 int  celular_pegar(char *dst, size_t n);
+// 1 quando o endereco vencido/bloqueado/sem rede pode ser trocado por outro
+// (e ja o marca); 0 quando algo foi recebido ou ainda esta no ar.
+int  celular_reivindicar_regen(void);
 
 // --- testes ---
 int  celular_porta(void);

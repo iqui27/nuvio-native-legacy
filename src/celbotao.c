@@ -179,8 +179,18 @@ int celb_pegar(int d, char *dst, size_t n) {
 static void regerar(void) {
   if (aberto) abrirServidor();
 }
+// Fora do diagnostico, so troca um endereco perdido: o RECEBIDO (texto ja
+// confirmado, a espera do dono pegar) nunca vira um QR novo.
+static int regerarPerdido(void) {
+  if (!aberto || !celular_reivindicar_regen()) return 0;
+  abrirServidor();
+  return 1;
+}
 static void fecharPonteiro(int a, int b) { (void)a; (void)b; celb_fechar(); }
-static void regerarPonteiro(int a, int b) { (void)a; (void)b; regerar(); }
+static void regerarPonteiro(int a, int b) {
+  (void)a; (void)b;
+  if (dono == CELB_LOG) regerar(); else regerarPerdido();
+}
 
 int celb_evento(const SDL_Event *e) {
   SDL_Keycode k;
@@ -223,7 +233,7 @@ int celb_evento(const SDL_Event *e) {
       return 1;
     }
     if (dono == CELB_LOG && celular_estado() != CEL_ESPERANDO) { nuvem = 1; logcloud_enviar(); return 1; }
-    if (dono == CELB_LOG || celular_estado() != CEL_ESPERANDO) regerar();
+    if (dono == CELB_LOG) regerar(); else regerarPerdido();
     return 1;
   }
   return 1;
@@ -233,6 +243,11 @@ int celb_evento(const SDL_Event *e) {
 // QR como TEXTURA (como login.c): a versao 3-4 tem ~1000 modulos, e um
 // retangulo por modulo por quadro custaria mais que o cartao inteiro. NEAREST:
 // modulo borrado e o jeito mais rapido de a camera nao ler.
+// Textura do QR fora do ar: o proximo desenho refaz pelo endereco.
+void celb_qr_soltar(void) {
+  if (texQr) glDeleteTextures(1, &texQr);
+  texQr = 0; texQrDe[0] = 0;
+}
 static int qrTextura(const char *u) {
   Qr q;
   int lado, x, y;
@@ -282,6 +297,17 @@ void celb_qr_desenhar_lado(const char *url, float x, float y, float lado, float 
   gfx_tex_aspect_atual = 0.0f;
   gfx_rect((GfxRect){ x + m, y + m, lado - 2 * m, lado - 2 * m }, texQr, GFX_SNAP, 0, 0.0f, 0.0f, 0.0f, 0, 0, 0, a);
 }
+// A placa e o proprio simbolo: a textura ja traz a zona de silencio de 4
+// modulos (qrTextura), sem a moldura extra de celb_qr_desenhar_lado.
+void celb_qr_desenhar_placa(const char *url, float x, float y, float lado, float raio, float a) {
+  if (!qrTextura(url)) return;
+  // GFX_SNAP nao recorta cantos: a placa arredondada e o gfx_cor e a textura
+  // (zona de silencio branca ja dentro dela) recua ate o canto caber no arco.
+  float d = ceilf(raio * 0.3f);
+  gfx_cor((GfxRect){ x, y, lado, lado }, raio / lado, 1.0f, 1.0f, 1.0f, a);
+  gfx_tex_aspect_atual = 0.0f;
+  gfx_rect((GfxRect){ x + d, y + d, lado - 2.0f * d, lado - 2.0f * d }, texQr, GFX_SNAP, 0, 0.0f, 0.0f, 0.0f, 0, 0, 0, a);
+}
 void celb_desenhar_qr_em(int d, GfxRect r, float alpha) {
   if (!celb_embutido(d)) return;
   const char *u = celular_url();
@@ -296,7 +322,8 @@ void celb_desenhar_qr_em(int d, GfxRect r, float alpha) {
 }
 static const char *FRASE_QR = "Aponte a câmera do celular. Mesma rede Wi-Fi, vale por 5 minutos.";
 static const char *msgSemQr(int est) {
-  return est == CEL_FALHOU ? "Endereço bloqueado por tentativas erradas. Aperte OK para gerar outro."
+  return est == CEL_RECEBIDO ? "Recebido"
+       : est == CEL_FALHOU ? "Endereço bloqueado por tentativas erradas. Aperte OK para gerar outro."
        : est == CEL_EXPIROU ? "O endereço expirou. Aperte OK para gerar outro."
        : "Sem rede local. Conecte a TV ao Wi-Fi e aperte OK.";
 }
@@ -466,7 +493,24 @@ float celb_embutido_altura(int d, float w, float hMax) {
   embArranjo(w, hMax, &h);
   return h;
 }
-void celb_desenhar_em(int d, GfxRect r, float alpha) {
+void celb_desenhar_em(int d, GfxRect r, float alpha) { celb_desenhar_em_aviso(d, r, alpha, NULL); }
+int celb_sem_qr(int d) {
+  int e = celular_estado();
+  return celb_embutido(d) && (e == CEL_EXPIROU || e == CEL_FALHOU || e == CEL_PARADO);
+}
+// O mesmo estado sem a instrucao de OK: para quando o OK do foco atual faz
+// outra coisa (o rodape, outro cartao).
+const char *celb_aviso_curto(int d) {
+  int e = celular_estado();
+  if (!celb_embutido(d) || e == CEL_ESPERANDO) return NULL;
+  return e == CEL_RECEBIDO ? "Recebido" : e == CEL_FALHOU ? "Endereço bloqueado por tentativas erradas."
+       : e == CEL_EXPIROU ? "O endereço expirou." : "Sem rede local.";
+}
+int celb_regerar(int d) {
+  if (!celb_embutido(d) || !regerarPerdido()) return 0;
+  return celular_estado() == CEL_ESPERANDO;
+}
+void celb_desenhar_em_aviso(int d, GfxRect r, float alpha, const char *aviso) {
   float a, h, y = r.y;
   int arr;
   const char *u, *curta;
@@ -477,7 +521,7 @@ void celb_desenhar_em(int d, GfxRect r, float alpha) {
   if (arr == CB_E_MSG) {
     // Vencido, bloqueado ou sem rede: o clique na frase gera outro, como o OK.
     if (ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, h, NULL, regerarPonteiro, 0, 0);
-    txt_bloco(TXT_BODY, i18n(msgSemQr(celular_estado())), 200, 204, 212, r.x, y, r.w, CB_LINHA_H + 6.0f, a, 3);
+    txt_bloco(TXT_BODY, i18n(aviso ? aviso : msgSemQr(celular_estado())), 200, 204, 212, r.x, y, r.w, CB_LINHA_H + 6.0f, a, 3);
     return;
   }
   u = celular_url();
