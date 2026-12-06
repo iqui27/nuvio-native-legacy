@@ -57,7 +57,15 @@
     "#define lowp\n#define mediump\n#define highp\n"
 #else
   #include <GLES2/gl2.h>
-  #define NV_GLSL_PREFIXO "precision mediump float;\n"
+  // Emuladores GLES2 sobre OpenGL desktop (ex.: YaGL GLESv2 no Tizen 10 em
+  // Windows/NVIDIA) compilam shaders sem definir GL_ES e rejeitam `precision`
+  // e qualificadores lowp/mediump/highp. Em GPUs GLES2 reais GL_ES existe.
+  #define NV_GLSL_PREFIXO \
+    "#ifdef GL_ES\n" \
+    "precision mediump float;\n" \
+    "#else\n" \
+    "#define lowp\n#define mediump\n#define highp\n" \
+    "#endif\n"
 #endif
 
 #include "perftv.h"
