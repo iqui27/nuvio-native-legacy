@@ -35,9 +35,26 @@ static int proxPostStatus = 204;
 static int proxRetryAfter;
 static const char *proxGetCorpo = "{}";
 static int atrasoGetMs;
+static long long g_relogioFixoMs;
+
+static long long realNowMs(void) {
+  struct timespec ts;
+  if (clock_gettime(CLOCK_REALTIME, &ts) == 0)
+    return (long long)ts.tv_sec * 1000LL + (long long)(ts.tv_nsec / 1000000L);
+  return (long long)time(NULL) * 1000LL;
+}
+
+long long wsenvio_agora_ms(void) {
+  long long v;
+  pthread_mutex_lock(&tr);
+  v = g_relogioFixoMs;
+  pthread_mutex_unlock(&tr);
+  return v > 0 ? v : realNowMs();
+}
 
 unsigned rede_pedido_capacidades(void) { return caps; }
 int rede_pedir(const RedePedido *p, RedeResposta *r) {
+  int postSt;
   memset(r, 0, sizeof *r);
   if (p->metodo && !strcmp(p->metodo, "GET")) {
     if (atrasoGetMs > 0) usleep((unsigned)atrasoGetMs * 1000u);
@@ -72,9 +89,10 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
     }
   }
   nPosts++;
+  postSt = proxPostStatus;
   pthread_mutex_unlock(&tr);
   r->erro = REDE_OK;
-  r->status = proxPostStatus;
+  r->status = postSt;
   return 0;
 }
 void rede_resposta_limpar(RedeResposta *r) {
@@ -146,6 +164,52 @@ static void limparGets(void) {
   nGets = 0;
   memset(ultGetUrls, 0, sizeof ultGetUrls);
   pthread_mutex_unlock(&tr);
+}
+
+static void definirPostStatus(int st) {
+  pthread_mutex_lock(&tr);
+  proxPostStatus = st;
+  pthread_mutex_unlock(&tr);
+}
+
+static int contarPosts(void) {
+  int n;
+  pthread_mutex_lock(&tr);
+  n = nPosts;
+  pthread_mutex_unlock(&tr);
+  return n;
+}
+
+static int esperarDiscoVazio(void) {
+  for (int i = 0; i < 200; i++) {
+    char *txt = dados_ler("watchstate_fila.txt");
+    if (!txt) return 1;
+    free(txt);
+    usleep(10000);
+  }
+  return 0;
+}
+
+static int esperarRetryPersistido(int itens) {
+  for (int i = 0; i < 200; i++) {
+    char *txt = dados_ler("watchstate_fila.txt");
+    if (txt) {
+      WsFila tmp = {0};
+      int ok;
+      ws_fila_carregar(&tmp, txt);
+      free(txt);
+      ok = (tmp.n == itens && tmp.it[0].tentativas >= 1 && ws_fila_proxima(&tmp) > 0);
+      ws_fila_limpar(&tmp);
+      if (ok) return 1;
+    }
+    usleep(10000);
+  }
+  return 0;
+}
+
+static long long idAtMs(const char *id) {
+  const char *p = id ? strrchr(id, '|') : NULL;
+  return p ? strtoll(p + 1, NULL, 10) : -1;
 }
 
 static void testarParserPct(void) {
@@ -284,21 +348,24 @@ static void testarPushManual(void) {
     OK(nPosts == 200 && nPostsA == 100 && nPostsB == 100);
     for (int k = 1; k <= 100; k++) OK(epSeenA[k] == 1 && epSeenB[k] == 1);
     ativos[2] = 0; sondados[2] = 0; decls[2] = (WsDecl){0}; nAddons = 2;
+    OK(esperarDiscoVazio());
   }
 
   // Codex P2: gestos rapidos no mesmo segundo (played -> unplayed -> played) nao colidem
   { WsFila f = {0};
     Seq204 seq = {0};
     char *txt = NULL;
-    long long prox;
+    long long prox, fixoMs = ((realNowMs() / 1000LL) + 5LL) * 1000LL;
     limparPosts();
-    proxPostStatus = 503;
+    definirPostStatus(503);
+    pthread_mutex_lock(&tr);
+    g_relogioFixoMs = fixoMs;
+    pthread_mutex_unlock(&tr);
     g_ouvinte("tt0111161", "movie", NULL, 0, 1);
     g_ouvinte("tt0111161", "movie", NULL, 0, 0);
     g_ouvinte("tt0111161", "movie", NULL, 0, 1);
-    esperarPosts(1);
-    usleep(50000);
-    OK(nPosts == 1);
+    OK(esperarRetryPersistido(3));
+    OK(contarPosts() == 1);
     txt = dados_ler("watchstate_fila.txt");
     OK(txt != NULL);
     if (txt) {
@@ -307,6 +374,9 @@ static void testarPushManual(void) {
     }
     OK(f.n == 3);
     if (f.n == 3) {
+      long long t0 = idAtMs(f.it[0].id), t1 = idAtMs(f.it[1].id), t2 = idAtMs(f.it[2].id);
+      OK(t0 == fixoMs && t1 == fixoMs + 1 && t2 == fixoMs + 2);
+      OK(t0 / 1000LL == t2 / 1000LL);
       OK(strstr(f.it[0].corpo, "\"event\":\"played\"") != NULL);
       OK(strstr(f.it[1].corpo, "\"event\":\"unplayed\"") != NULL);
       OK(strstr(f.it[2].corpo, "\"event\":\"played\"") != NULL);
@@ -317,8 +387,12 @@ static void testarPushManual(void) {
       OK(seq.n == 3 && seq.evs[0] == 1 && seq.evs[1] == 0 && seq.evs[2] == 1);
     }
     ws_fila_limpar(&f);
-    proxPostStatus = 204;
+    pthread_mutex_lock(&tr);
+    g_relogioFixoMs = 0;
+    pthread_mutex_unlock(&tr);
+    definirPostStatus(204);
     wsenvio_podar_addon(bases[0]);
+    OK(esperarDiscoVazio());
   }
 }
 
