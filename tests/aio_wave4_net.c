@@ -62,7 +62,9 @@ int main(int argc, char **argv) {
 
   // Create user -> session -> fetch raw -> PUT lossless patch -> DELETE session
   char *cBody = NULL; size_t cLen = 0;
-  const char initCfg[] = "{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true}],\"keepUnknown\":{\"big\":9007199254740993}}";
+  const char initCfg[] = "{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true}],"
+    "\"healthChecks\":[{\"id\":\"check1\",\"url\":\"https://addon.invalid/manifest.json\"}],"
+    "\"keepUnknown\":{\"big\":9007199254740993}}";
   assert(aio_user_create_body(initCfg, "pw-live-test", &cBody, &cLen));
   snprintf(url, sizeof url, "%s/api/v1/user", baseUrl);
   fetch("POST", url, caFile, NULL, NULL, cBody, &st, &body, NULL);
@@ -105,8 +107,10 @@ int main(int argc, char **argv) {
   assert(aio_parse_catalogs(body, rc) && rc->count >= 2);
   free(body); free(rc);
 
-  snprintf(url, sizeof url, "%s/api/v1/health-checks/test", baseUrl);
-  fetch("POST", url, caFile, "scope-w4", NULL, udReq, &st, &body, NULL);
+  char *healthReq = NULL;
+  assert(aiojson_build_health_test_body(&arena, patched, patchedLen, &healthReq, NULL));
+  snprintf(url, sizeof url, "%s/api/v1/user/health-checks/test", baseUrl);
+  fetch("POST", url, caFile, "scope-w4", NULL, healthReq, &st, &body, NULL);
   assert(st == 200 && body);
   AioHealthResult *hr = calloc(1, sizeof *hr); assert(hr);
   assert(aio_parse_health_test(body, hr) && hr->count == 1 && hr->passed == 1);

@@ -1514,8 +1514,7 @@ static int subVoltar(void);
 static void subReceber(const char *texto);
 static void subSecoes(void);
 static void openSub(int modo, int idx, int retFoco);
-static void startSubTextKbd(int kind, const char *path, const char *titulo, const char *dica,
-                            int maxLen, int secret, const char *inicial);
+static void startCustomAddonInput(void);
 static int editArrCount(const char *arrPath);
 static int editReadStr(const char *dotPath, char *dst, size_t n, const char *fallback);
 static int editCycleTriBool(const char *dotPath);
@@ -1567,6 +1566,7 @@ static void connectStart(void) {
   connectState=aiopair_state(connectUrl,sizeof connectUrl);
 }
 static void acao(void) {
+  if (entrada == 30) return;
   if(lateral) {
     if(PAINEL+foco!=pagina) previa(foco);
     lateral=0; foco=pagina==PAINEL?dashboardFoco:0; navigationCount=0;
@@ -1665,7 +1665,7 @@ static void acao(void) {
     else if(foco==n+3) openSub(SUB_FONTES_POSTERS, 0, foco);
     else if(foco==n+4) openSub(SUB_FONTES_PRESETS, 0, foco);
     else if(foco==n+5) openSub(SUB_FONTES_MARKETPLACE, 0, foco);
-    else if(foco==n+6) startSubTextKbd(25, "presets", i18n("Add-on personalizado (URL)"), i18n("Cole pelo celular. O link pessoal permanece oculto."), 512, 1, NULL);
+    else if(foco==n+6) startCustomAddonInput();
     else if(foco==n+7) campo(2);
     else mudar(editPendingCount() > 0 ? REVISAR : SERVICOS);
   } else if(pagina==FILTROS) {
@@ -1821,6 +1821,14 @@ void aioui_evento(const SDL_Event *e) {
   if(teclado_aberto()) { teclado_evento(e); return; }
   if(e->type!=SDL_KEYDOWN) return;
   SDL_Keycode k=e->key.keysym.sym;
+  if (entrada == 30) {
+    if (nv_tecla_voltar(e)) {
+      celb_fechar_dono(CELB_TECLADO);
+      entrada = subInputKind = 0;
+      mensagem[0] = 0;
+    }
+    return;
+  }
   if(connectOpen) {
     if(nv_tecla_voltar(e)) { aiopair_close(); connectOpen=0; }
     else if(k==SDLK_LEFT || k==SDLK_UP) connectFocus=0;
@@ -1908,7 +1916,7 @@ void aioui_evento(const SDL_Event *e) {
   else if((k==SDLK_RETURN || k==SDLK_KP_ENTER) && !e->key.repeat) acao();
 }
 static void receber(const char *texto) {
-  if (entrada >= 20) { subReceber(texto); entrada = 0; return; }
+  if (entrada >= 20) { subReceber(texto); entrada = subInputKind = 0; return; }
   char origem[256] = "", api[1024] = "";
   if(entrada==4) {
     if(!texto[0] || strlen(texto)>=sizeof configUuid || strspn(texto,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")!=strlen(texto)) return;
@@ -1961,7 +1969,11 @@ void aioui_atualizar(float dt,Uint32 agora) {
   if(saindo) { if(abertura<=0) encerrar(); return; }
   if(perfil!=perfis_ativo() || strcmp(usuario,sessao_usuario()) || (indice>=0 && versao!=addons_versao())) { fechar(); return; }
   if(teclado_aberto()) teclado_atualizar(dt,agora);
-  if(entrada) {
+  if (entrada == 30 && !celb_embutido(CELB_TECLADO)) {
+    entrada = subInputKind = 0;
+    mensagem[0] = 0;
+  }
+  if(entrada && entrada != 30) {
     int r=teclado_resultado();
     if(r==TECLADO_PRONTO) { receber(teclado_texto()); teclado_esquecer(); }
     else if(r==TECLADO_CANCELOU) { entrada=0; wipeBuf(configUuid,sizeof configUuid); }
@@ -1987,9 +1999,11 @@ void aioui_atualizar(float dt,Uint32 agora) {
     char texto[2048];
     int chegou = entrada == 30 ? celb_pegar(CELB_TECLADO, texto, sizeof texto) : celular_pegar(texto, sizeof texto);
     if(chegou) {
+      int phoneSubInput = entrada == 30;
+      if (phoneSubInput) mensagem[0] = 0;
       receber(texto);
       wipeBuf(texto,sizeof texto);
-      if(entrada == 3) celular_fechar();
+      if(!phoneSubInput) celular_fechar();
     }
   }
   int syncPendente = 0;
@@ -3283,12 +3297,17 @@ static void secoes(void) {
     float fim=secBotoes(ids,nomes,2);
     secLista(fim);
     if(!snap.addons) bloco(i18n("Conecte a configuração para ver addons e serviços. O manifesto não revela suas chaves."),secL+40,fim-130,secLW-80,3);
-    secTopo(serv?serv:i18n("Serviços"),i18n(serv?"Conectado":"Não configurado"),serv?aioOk:NULL,0,i18n("Debrid por torrent usa HTTPS. A regra local não altera restrições da instância."));
-    char n[16];
-    snprintf(n,sizeof n,"%d",emCache); secFato(i18n("Em cache"),n,NULL);
-    snprintf(n,sizeof n,"%d",semCache); secFato(i18n("Sem cache"),n,NULL);
-    snprintf(n,sizeof n,"%d",httpDireto); secFato(i18n("HTTP direto"),n,NULL);
-    secBotoesFatos(nLinhas()-2,nLinhas()-1);
+    if (entrada == 30) {
+      celb_desenhar_em(CELB_TECLADO, (GfxRect){secFX + NV_SP_FLOW00_INSET, secFY,
+                       secFW - 2 * NV_SP_FLOW00_INSET, INFINITY}, 1);
+    } else {
+      secTopo(serv?serv:i18n("Serviços"),i18n(serv?"Conectado":"Não configurado"),serv?aioOk:NULL,0,i18n("Debrid por torrent usa HTTPS. A regra local não altera restrições da instância."));
+      char n[16];
+      snprintf(n,sizeof n,"%d",emCache); secFato(i18n("Em cache"),n,NULL);
+      snprintf(n,sizeof n,"%d",semCache); secFato(i18n("Sem cache"),n,NULL);
+      snprintf(n,sizeof n,"%d",httpDireto); secFato(i18n("HTTP direto"),n,NULL);
+      secBotoesFatos(nLinhas()-2,nLinhas()-1);
+    }
   } else if(pagina==LINKS) {
     int row=0;
     for(int i=0;i<snap.resultados;i++) if(strcmp(snap.resultado[i].tipo,"HTTP") && strcmp(snap.resultado[i].tipo,"P2P") && strcmp(snap.resultado[i].tipo,"Desconhecido")) {

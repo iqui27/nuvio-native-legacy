@@ -2407,6 +2407,8 @@ unsigned stream_lista_geracao(void) {
   return g;
 }
 
+unsigned stream_lista_revisao(void) { return atomic_load(&folhaRevisao); }
+
 int stream_resolver_escolhida(int i, unsigned geracao, char *url, unsigned nu,
                               char *servico, unsigned ns, int *pct) {
   char infoHash[48], fontes[sizeof lista->fontes];

@@ -2,6 +2,8 @@
 #include "../src/aiostreamsui.c"
 #include <assert.h>
 static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile=1, mockLocalFilterActive;
+static int phoneAvailable, phoneServer, phoneEmbedded, phoneDraws;
+static const char *phoneText;
 int fontefalha_filtro_ativo(void) { return mockLocalFilterActive; }
 static int sidebarDrawn, sidebarHighlight, sidebarOpaque, glassEnabled;
 static int pairStarts, pairStatus=AIOPAIR_UNAVAILABLE;
@@ -133,19 +135,28 @@ void teclado_atualizar(float d,Uint32 a) { (void)d;(void)a; }
 int teclado_resultado(void) { int r=keyboardResult; keyboardResult=0; return r; }
 const char *teclado_texto(void) { return keyboardText; }
 void teclado_esquecer(void) { keyboardText=""; }
-int celular_disponivel(void) { return 0; }
-int celular_abrir(const char *t) { (void)t;return 0; }
-void celular_fechar(void) { }
-int celular_estado(void) { return CEL_PARADO; }
-int celular_pegar(char *d,size_t n) { (void)d;(void)n;return 0; }
+int celular_disponivel(void) { return phoneAvailable; }
+int celular_abrir(const char *t) { (void)t; return phoneServer = phoneAvailable; }
+void celular_fechar(void) { phoneServer = 0; }
+int celular_estado(void) { return phoneServer ? CEL_ESPERANDO : CEL_PARADO; }
+int celular_pegar(char *d,size_t n) {
+  if (!phoneServer || !phoneText) return 0;
+  snprintf(d, n, "%s", phoneText);
+  phoneText = NULL;
+  return 1;
+}
 const char *celular_url(void) { return ""; }
 float celb_qr_lado(void) { return 64; }
 void celb_qr_desenhar(const char *u,float x,float y,float a) { (void)u;(void)x;(void)y;(void)a; }
-int celb_abrir_embutido(int d, const char *t) { (void)d; (void)t; return celular_abrir(t); }
-int celb_embutido(int d) { (void)d; return 1; }
-void celb_desenhar_em(int d, GfxRect r, float a) { (void)d; (void)r; (void)a; }
-int celb_pegar(int d, char *dst, size_t n) { (void)d; int ok = celular_pegar(dst, n); if (ok) celular_fechar(); return ok; }
-void celb_fechar_dono(int d) { (void)d; celular_fechar(); }
+int celb_abrir_embutido(int d, const char *t) { assert(d == CELB_TECLADO); return phoneEmbedded = celular_abrir(t); }
+int celb_embutido(int d) { return d == CELB_TECLADO && phoneEmbedded; }
+void celb_desenhar_em(int d, GfxRect r, float a) { (void)r; (void)a; if (celb_embutido(d)) phoneDraws++; }
+void celb_fechar_dono(int d) { if (celb_embutido(d)) { phoneEmbedded = 0; celular_fechar(); } }
+int celb_pegar(int d, char *dst, size_t n) {
+  if (!celb_embutido(d) || !celular_pegar(dst, n)) return 0;
+  celb_fechar_dono(d);
+  return 1;
+}
 void gfx_transformar(float ox,float oy,float s,float dx,float dy) { (void)ox;(void)oy;(void)s;(void)dx;(void)dy; }
 void gfx_sem_transformar(void) { }
 float plrui_kicker(const char *s,float x,float y,int r,int g,int b,float a) { captureText(s);(void)x;(void)y;(void)r;(void)g;(void)b;(void)a;return 20; }
@@ -281,6 +292,257 @@ int rede_pedir(const RedePedido *p,RedeResposta *r) {
   return 0;
 }
 void rede_resposta_limpar(RedeResposta *r) { free(r->corpo); free(r->cabecalhos); }
+
+static void assertDraftString(const char *path, const char *expected) {
+  char value[256];
+  assert(editReadStr(path, value, sizeof value, NULL) && !strcmp(value, expected));
+}
+
+static void submitPhoneText(int kind, const char *text) {
+  assert(entrada == 30 && subInputKind == kind && phoneEmbedded);
+  phoneText = text;
+  aioui_atualizar(0, SDL_GetTicks());
+  assert(!entrada && !subInputKind && !phoneEmbedded && !phoneText);
+}
+
+static void testHubStatusAndPhoneEditors(void) {
+  {
+    AioStatusCatalog *legacyLimits = calloc(1, sizeof *legacyLimits);
+    AioStatusCatalog *settingsLimits = calloc(1, sizeof *settingsLimits);
+    char limitText[192] = "";
+    assert(legacyLimits && settingsLimits);
+    legacyLimits->maxAddons = 25;
+    legacyLimits->maxCatalogs = 40;
+    legacyLimits->maxFilters = 120;
+    legacyLimits->maxMergedCatalogSources = -1;
+    aioStatusLimitsText(legacyLimits, limitText, sizeof limitText);
+    assert(strstr(limitText, "add-ons:25"));
+
+    settingsLimits->maxAddons = 25;
+    settingsLimits->maxMergedCatalogSources = 7;
+    settingsLimits->maxCatalogs = settingsLimits->maxFilters = -1;
+    limitText[0] = 0;
+    aioStatusLimitsText(settingsLimits, limitText, sizeof limitText);
+    assert(strstr(limitText, "Add-ons:25") && strstr(limitText, "Fontes mescladas:7"));
+    free(legacyLimits);
+    free(settingsLimits);
+  }
+  static const char *const ids[] = {
+    "realdebrid", "alldebrid", "torbox", "premiumize", "debridlink", "easynews", "pikpak", "offcloud",
+    "easydebrid", "putio", "seedr", "debrider", "nzbdav", "altmount", "stremthru_newz", "stremio_nntp"
+  };
+  static const char *const firstCred[] = {
+    "apiKey", "apiKey", "apiKey", "apiKey", "apiKey", "username", "email", "apiKey",
+    "apiKey", "clientId", "encodedToken", "apiKey", "url", "url", "url", "servers"
+  };
+  aioui_abrir(-1);
+  mudar(FONTES);
+  editState.r0Json = strdup("{}");
+  assert(editState.r0Json);
+  editState.r0Len = strlen(editState.r0Json);
+  assert(serviceAddCount() == 16);
+  for (int i = 0; i < serviceAddCount(); i++) {
+    subEditReset();
+    openSub(SUB_FONTES_SERVICO_ADD, 0, 0);
+    foco = i; acao();
+    assert(subModo == SUB_FONTES_SERVICO_DET && subIdx == i);
+    char path[96];
+    snprintf(path, sizeof path, "services.%d.id", i);
+    assertDraftString(path, ids[i]);
+    foco = 4; acao();
+    snprintf(path, sizeof path, "services.%d.credentials.%s", i, firstCred[i]);
+    if (i == 15) {
+      assert(!entrada && mensagem[0]);
+      assert(!editPathExists(path));
+    } else {
+      assert(entrada == 20 && keyboardMasked && keyboardType == TECLADO_TIPO_SENHA);
+      keyboardText = "synthetic-tv-value"; keyboardResult = TECLADO_PRONTO;
+      aioui_atualizar(0, SDL_GetTicks());
+      assertDraftString(path, "synthetic-tv-value");
+    }
+  }
+  phoneAvailable = 1;
+  foco = 4; acao();
+  assert(!entrada && mensagem[0]);
+  snprintf(subInputPath, sizeof subInputPath, "services.15.credentials.servers");
+  entrada = 30; subInputKind = 20;
+  subReceber("synthetic-nntp-value");
+  assert(!editPathExists("services.15.credentials.servers"));
+  subEditReset();
+
+  subEditReset();
+  openSub(SUB_FONTES_POSTERS, 0, 0);
+  foco = 1; acao(); submitPhoneText(21, "synthetic-rpdb");
+  foco = 2; acao(); submitPhoneText(21, "synthetic-top-poster");
+  assertDraftString("rpdbApiKey", "synthetic-rpdb");
+  assertDraftString("topPosterApiKey", "synthetic-top-poster");
+  subEditReset();
+  openSub(SUB_FILTROS_PROXY, 0, 0);
+  foco = 2; acao(); submitPhoneText(21, "https://proxy.invalid/private");
+  foco = 3; acao(); submitPhoneText(21, "synthetic-proxy");
+  subEditReset();
+  openSub(SUB_AV_PROXY, 0, 0);
+  foco = 3; acao(); submitPhoneText(21, "https://public-proxy.invalid/private");
+  assertDraftString("proxy.url", "https://proxy.invalid/private");
+  assertDraftString("proxy.credentials", "synthetic-proxy");
+  assertDraftString("proxy.publicUrl", "https://public-proxy.invalid/private");
+
+  subEditReset();
+  openSub(SUB_FONTES_MARKETPLACE, 0, 0);
+  assert(nConteudo() == 3);
+  foco = 1; acao(); submitPhoneText(25, "https://custom.invalid/manifest.json?token=synthetic");
+  assertDraftString("presets.0.type", "custom");
+  assertDraftString("presets.0.options.url", "https://custom.invalid/manifest.json?token=synthetic");
+  assertDraftString("presets.0.options.manifestUrl", "https://custom.invalid/manifest.json?token=synthetic");
+  assert(!editPathExists("presets.0.options.resources"));
+
+  subEditReset();
+  foco = 6; acao();
+  assert(entrada == 30);
+  phoneDraws = 0; secoes(); assert(phoneDraws == 1);
+  submitPhoneText(25, "https://shortcut.invalid/manifest.json");
+  assertDraftString("presets.1.options.url", "https://shortcut.invalid/manifest.json");
+  assert(!editPathExists("presets.1.options.resources"));
+  {
+    AioMarketplacePreset emptyCustom = {0};
+    snprintf(emptyCustom.type, sizeof emptyCustom.type, "custom");
+    char customJson[512];
+    assert(buildPresetAddJson(&emptyCustom, "custom", "Custom", "https://empty.invalid/manifest.json", customJson, sizeof customJson));
+    assert(strstr(customJson, "\"manifestUrl\":\"https://empty.invalid/manifest.json\""));
+    assert(!strstr(customJson, "\"resources\""));
+  }
+
+  editState.statusCat = calloc(1, sizeof *editState.statusCat);
+  assert(editState.statusCat);
+  const char *presetCatalogStatus =
+    "{\"presets\":[{\"type\":\"aiometadata\",\"supportedResources\":[\"catalog\",\"meta\",\"subtitles\",\"addon_catalog\"],"
+    "\"options\":[{\"id\":\"server\",\"type\":\"url\"},{\"id\":\"apiKey\",\"type\":\"string\"},"
+    "{\"id\":\"pin\",\"type\":\"password\"},{\"id\":\"private\",\"type\":\"string\",\"secret\":true},"
+    "{\"id\":\"mode\",\"type\":\"select\",\"options\":[\"c0\",\"c1\",\"c2\",\"c3\",\"c4\",\"c5\",\"c6\",\"c7\","
+    "\"c8\",\"c9\",\"c10\",\"c11\",\"c12\",\"c13\",\"c14\",\"c15\",\"c16\",\"c17\",\"c18\",\"c19\","
+    "\"c20\",\"c21\",\"c22\",\"c23\",\"c24\",\"c25\",\"c26\",\"c27\",\"c28\",\"c29\",\"c30\",\"c31\"]},"
+    "{\"id\":\"resources\",\"type\":\"multi-select\",\"options\":[\"catalog\",\"meta\",\"subtitles\",\"addon_catalog\"]},"
+    "{\"id\":\"mediaTypes\",\"type\":\"multi-select\",\"options\":[\"movie\",\"series\",\"anime\"]},"
+    "{\"id\":\"tags\",\"type\":\"multi-select\",\"options\":[\"alpha\",\"beta\"]},"
+    "{\"id\":\"catalogs\",\"name\":\"Streaming Catalogs\",\"type\":\"multi-select\","
+    "\"default\":[\"movie\",\"series\"],\"options\":[\"movie\",\"series\"]}]},"
+    "{\"type\":\"custom\",\"supportedResources\":[\"subtitles\"]}]}";
+  assert(aio_status_catalog(presetCatalogStatus, editState.statusCat));
+  int catalogsOption = -1;
+  for (int i = 0; i < editState.statusCat->presets[0].nOptions; i++)
+    if (!strcmp(editState.statusCat->presets[0].options[i].id, "catalogs")) catalogsOption = i;
+  assert(catalogsOption >= 0 && editState.statusCat->presets[0].options[catalogsOption].hasDefault);
+  assert(!strcmp(editState.statusCat->presets[0].options[catalogsOption].defaultJson, "[\"movie\",\"series\"]"));
+  char presetDefaults[2048];
+  assert(buildPresetAddJson(&editState.statusCat->presets[0], "aiometadata", "AIOMetadata", NULL,
+                            presetDefaults, sizeof presetDefaults));
+  assert(strstr(presetDefaults, "\"catalogs\":[\"movie\",\"series\"]"));
+  editState.statusCat->proxyForcedFields = AIO_PROXY_FIELD_ENABLED;
+  editState.statusCat->proxyForced = 0;
+  assert(!guardProxyWritable("proxy.enabled") && guardProxyWritable("proxy.url"));
+  editState.statusCat->proxyForcedFields = AIO_PROXY_FIELD_URL;
+  assert(guardProxyWritable("proxy.enabled") && !guardProxyWritable("proxy.url"));
+  editState.statusCat->proxyForcedFields = 0;
+  assert(aio_status_catalog(
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"enabled\":null,\"id\":null,\"url\":null,"
+    "\"publicUrl\":null,\"publicIp\":null,\"credentials\":null,\"disableProxiedAddons\":false,\"proxiedServices\":null}}}}}",
+    editState.statusCat));
+  assert(editState.statusCat->proxyForcedFields == 0 && guardProxyWritable("proxy.enabled") && guardProxyWritable("proxy.url"));
+  openSub(SUB_AV_PROXY, 0, 0);
+  foco = 2; acao(); submitPhoneText(21, "https://null-status-proxy.invalid");
+  assertDraftString("proxy.url", "https://null-status-proxy.invalid");
+  subEditReset();
+  assert(aio_status_catalog(
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"disableProxiedAddons\":true}}}}}",
+    editState.statusCat));
+  assert(editState.statusCat->proxyForcedFields == AIO_PROXY_FIELD_PROXIED_ADDONS);
+  openSub(SUB_AV_PROXY, 0, 0);
+  foco = 7; acao();
+  assert(subModo == SUB_AV_PROXY);
+  subEditReset();
+  assert(aio_status_catalog(
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"disableProxiedAddons\":false}}}}}",
+    editState.statusCat));
+  assert(editState.statusCat->proxyForcedFields == 0);
+  openSub(SUB_AV_PROXY, 0, 0);
+  foco = 7; acao();
+  assert(subModo == SUB_AV_SYNC_LIST && subGrupo == 101);
+  subEditReset();
+  assert(aio_status_catalog(presetCatalogStatus, editState.statusCat));
+  openSub(SUB_FONTES_MARKETPLACE, 0, 0);
+  assert(nConteudo() == 4);
+  foco = 1; acao(); submitPhoneText(25, "https://listed.invalid/manifest.json");
+  assertDraftString("presets.2.options.resources.0", "subtitles");
+  foco = 0; acao();
+  assert(subModo == SUB_FONTES_PRESET_DET && subIdx == 3);
+  assertDraftString("presets.3.options.resources.0", "catalog");
+  assertDraftString("presets.3.options.resources.1", "meta");
+  assertDraftString("presets.3.options.resources.2", "subtitles");
+  assertDraftString("presets.3.options.resources.3", "addon_catalog");
+  assert(editSetRawPath("presets.3.options.resources",
+    "[\"meta\",\"future,resource-with-a-name-over-thirty-two-characters\",{\"future\":true}]"));
+  foco = 6; acao();
+  assertDraftString("presets.3.options.resources.0", "catalog");
+  assertDraftString("presets.3.options.resources.1", "meta");
+  assertDraftString("presets.3.options.resources.2", "future,resource-with-a-name-over-thirty-two-characters");
+  assert(editReadBool("presets.3.options.resources.3.future", 0));
+  foco = 8; acao();
+  assert(!strcmp(subInputStrVal, "string"));
+  submitPhoneText(26, "https://preset.invalid/synthetic-url");
+  assert(!subInputStrVal[0]);
+  foco = 9; acao(); submitPhoneText(26, "synthetic-api-key");
+  foco = 10; acao(); submitPhoneText(26, "synthetic-pin");
+  foco = 11; acao(); submitPhoneText(26, "synthetic-secret");
+  assertDraftString("presets.3.options.server", "https://preset.invalid/synthetic-url");
+  assertDraftString("presets.3.options.apiKey", "synthetic-api-key");
+  assertDraftString("presets.3.options.pin", "synthetic-pin");
+  assertDraftString("presets.3.options.private", "synthetic-secret");
+  assert(editSetStrPath("presets.3.options.mode", "c30"));
+  foco = 12; acao();
+  assertDraftString("presets.3.options.mode", "c31");
+  foco = 13; acao();
+  assertDraftString("presets.3.options.resources.0", "subtitles");
+  assertDraftString("presets.3.options.resources.1", "future,resource-with-a-name-over-thirty-two-characters");
+  assert(editReadBool("presets.3.options.resources.2.future", 0));
+  foco = 14; acao();
+  assertDraftString("presets.3.options.mediaTypes.0", "movie");
+  assert(editSetRawPath("presets.3.options.tags", "[\"alpha\",\"futureTag\"]"));
+  mensagem[0] = 0;
+  foco = 15; acao();
+  assert(mensagem[0] != 0);
+  assertDraftString("presets.3.options.tags.0", "alpha");
+  assertDraftString("presets.3.options.tags.1", "futureTag");
+  capturedText[0] = 0; secoes();
+  assert(!strstr(capturedText, "synthetic"));
+  scrollFoco = foco;
+  capturedText[0] = 0; secoes();
+  assert(!strstr(capturedText, "synthetic"));
+  assert(strstr(capturedText, "alpha,futureTag"));
+  foco = 11; acao();
+  celb_fechar_dono(CELB_TECLADO);
+  aioui_atualizar(0, SDL_GetTicks());
+  assert(!entrada && !subInputKind && subModo == SUB_FONTES_PRESET_DET);
+  int customIndex = findStatusPreset("custom");
+  assert(customIndex >= 0);
+  editState.statusCat->presets[customIndex].disabled = 1;
+  assert(!buildPresetAddJson(&editState.statusCat->presets[customIndex], "custom", "Custom",
+                             "https://disabled.invalid/manifest.json", presetDefaults, sizeof presetDefaults));
+  int presetCountBeforeDisabled = editArrCount("presets");
+  subEditReset(); openSub(SUB_FONTES_MARKETPLACE, 0, 0);
+  foco = customIndex; acao();
+  assert(!entrada && mensagem[0]);
+  foco = editState.statusCat->nPresets; acao();
+  assert(!entrada && mensagem[0]);
+  snprintf(subInputPath, sizeof subInputPath, "presets");
+  entrada = 30; subInputKind = 25;
+  subReceber("https://disabled.invalid/manifest.json");
+  assert(editArrCount("presets") == presetCountBeforeDisabled);
+  subEditReset();
+  phoneAvailable = 0;
+  encerrar();
+  puts("aiostreams UI: fallback services, Marketplace resources and phone input kinds 20/21/25/26 passed");
+}
+
 int main(void) {
   aioui_abrir(-1); assert(pagina==SEM);
   foco=1; acao(); assert(pagina==INSTANCIA && entrada==1);
@@ -614,6 +876,7 @@ int main(void) {
   assert(mockServerUserDelete==1 && !mockCookie[0] && authMode==AIO_AUTH_NONE);
   activeProfile=2; aioui_atualizar(0,SDL_GetTicks()+100); assert(aioui_aberto());
   aioui_atualizar(.2f,SDL_GetTicks()+300); assert(!aioui_aberto() && !base[0]);
+  testHubStatusAndPhoneEditors();
   puts("aiostreams UI: setup, masked import, P2P, navigation, 429, search, lossless write/undo and profile isolation passed");
   return 0;
 }

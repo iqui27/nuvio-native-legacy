@@ -6,7 +6,8 @@
 #include <stdio.h>
 #include <string.h>
 int main(void) {
-  AioSnapshot s = {0}; char out[4096], auth[4096];
+  static AioSnapshot s;
+  char out[4096], auth[4096];
   assert(aio_url("https://host.test/stremio/uuid/token/manifest.json?secret=yes", out, sizeof out));
   assert(!strcmp(out, "https://host.test"));
   assert(!aio_url("https://user:password@host.test/manifest.json", out, sizeof out));
@@ -151,6 +152,165 @@ int main(void) {
   assert(sc->presets[0].options[2].nChoices == 2 && !strcmp(sc->presets[0].options[2].choices[0], "quality"));
   assert(sc->maxAddons == 15 && sc->proxyForced == 1 && !strcmp(sc->forcedProxyId, "mediaflow"));
   free(sc);
+  const char *nntpStatus =
+    "{\"success\":true,\"data\":{\"services\":{\"stremio_nntp\":{\"id\":\"stremio_nntp\",\"name\":\"Stremio NNTP\","
+    "\"credentials\":[{\"id\":\"note\",\"name\":\"\",\"type\":\"alert\"},"
+    "{\"id\":\"servers\",\"name\":\"NNTP Servers\",\"type\":\"custom-nntp-servers\",\"required\":true}]}}}}";
+  AioStatusCatalog *nntpCatalog = calloc(1, sizeof *nntpCatalog); assert(nntpCatalog);
+  assert(aio_status_catalog(nntpStatus, nntpCatalog) && nntpCatalog->loaded);
+  assert(nntpCatalog->nServices == 1 && !strcmp(nntpCatalog->services[0].id, "stremio_nntp"));
+  assert(nntpCatalog->services[0].credCount == 2 && !strcmp(nntpCatalog->services[0].credKeys[1], "servers"));
+  free(nntpCatalog);
+  const char *keyOnlyStatus = "{\"success\":true,\"data\":{\"services\":{\"stremio_nntp\":{}}}}";
+  AioStatusCatalog *keyOnlyCatalog = calloc(1, sizeof *keyOnlyCatalog); assert(keyOnlyCatalog);
+  assert(aio_status_catalog(keyOnlyStatus, keyOnlyCatalog) && keyOnlyCatalog->nServices == 1);
+  assert(!strcmp(keyOnlyCatalog->services[0].id, "stremio_nntp"));
+  free(keyOnlyCatalog);
+  const char *truncatedIdsStatus =
+    "{\"success\":true,\"data\":{\"services\":{"
+    "\"stremio_nntp_catalog_key_that_is_too_long\":{},"
+    "\"torbox\":{\"id\":\"torbox_identifier_that_is_too_long_for_service_id\"}}}}";
+  AioStatusCatalog *truncatedIdsCatalog = calloc(1, sizeof *truncatedIdsCatalog); assert(truncatedIdsCatalog);
+  assert(aio_status_catalog(truncatedIdsStatus, truncatedIdsCatalog) && truncatedIdsCatalog->nServices == 0);
+  free(truncatedIdsCatalog);
+  // v2.38.1 puts the catalog under data.settings; the root services list is an inert account-data decoy.
+  const char *statusV2381 =
+    "{\"success\":true,\"data\":{\"version\":\"2.38.1\",\"tag\":\"v2.38.1\",\"channel\":\"stable\","
+    "\"commit\":\"synthetic\",\"buildTime\":\"2026-12-05T00:00:00Z\",\"commitTime\":\"2026-12-04T00:00:00Z\",\"users\":null,"
+    "\"services\":[{\"id\":\"account-only\",\"enabled\":true,\"credentials\":{\"apiKey\":\"INERT_ACCOUNT_CREDENTIAL\"}}],"
+    "\"settings\":{\"addonName\":\"Synthetic\",\"alternateDesign\":false,\"protected\":false,"
+    "\"community\":{\"formatters\":\"off\",\"templates\":\"off\",\"minAccountAge\":0},"
+    "\"oidc\":{\"enabled\":false,\"buttonLabel\":\"Synthetic\",\"autoRedirect\":false,\"localLoginEnabled\":true},"
+    "\"regexAccess\":{\"level\":\"none\",\"patterns\":[],\"urls\":[]},\"selSyncAccess\":{\"level\":\"all\",\"trustedUrls\":[]},"
+    "\"variants\":{\"access\":\"none\",\"max\":0,\"maxWork\":0},"
+    "\"healthChecks\":{\"access\":\"none\",\"max\":0,\"minTtl\":0,\"maxTimeout\":0,\"maxBytes\":0},"
+    "\"loggingSensitiveInfo\":false,\"searchApiDisabled\":false,\"nabApiDisabled\":false,\"seanimeExtensionVersion\":null,"
+    "\"metadata\":{\"tmdb\":{\"accessToken\":false,\"apiKey\":false},\"tvdb\":{\"apiKey\":false}},"
+    "\"remuxdb\":{\"enabled\":false},\"analyticsEnabled\":false,\"userAnalyticsEnabled\":false,\"configSessionsEnabled\":false,"
+    "\"forced\":{\"proxy\":{\"enabled\":true,\"id\":\"inert-forced\",\"url\":\"INERT_ENCRYPTED_URL\",\"publicUrl\":null,\"publicIp\":null,"
+    "\"credentials\":\"INERT_ENCRYPTED_CREDENTIALS\",\"disableProxiedAddons\":false,\"proxiedServices\":[\"stremio_nntp\"]}},"
+    "\"defaults\":{\"proxy\":{\"enabled\":false,\"id\":\"inert-default\",\"url\":null,\"publicUrl\":null,\"publicIp\":null,\"credentials\":null,\"proxiedServices\":null},\"timeout\":null},"
+    "\"presets\":[{\"ID\":\"preset-inert\",\"NAME\":\"Synthetic preset\",\"DESCRIPTION\":\"Inert preset metadata\","
+    "\"DISABLED\":{\"reason\":\"Inert fixture\",\"disabled\":true,\"removed\":false},"
+    "\"SUPPORTED_RESOURCES\":[\"stream\"],\"SUPPORTED_STREAM_TYPES\":[],\"SUPPORTED_SERVICES\":[\"stremio_nntp\"],"
+    "\"OPTIONS\":[{\"id\":\"example\",\"name\":\"Example\",\"description\":\"Inert option\",\"type\":\"string\",\"default\":\"inert-default\"}],"
+    "\"BUILTIN\":true,\"CATEGORY\":\"streams\"}],"
+    "\"services\":{\"stremio_nntp\":{\"id\":\"stremio_nntp\",\"name\":\"Stremio NNTP\",\"shortName\":\"SN\",\"knownNames\":[],\"signUpText\":\"\","
+    "\"credentials\":[{\"id\":\"note\",\"name\":\"Note\",\"description\":\"Inert note\",\"type\":\"alert\"},"
+    "{\"id\":\"servers\",\"name\":\"NNTP Servers\",\"description\":\"Inert server schema\",\"type\":\"custom-nntp-servers\",\"required\":true}]}},"
+    "\"limits\":{\"maxMergedCatalogSources\":7,\"maxStreamExpressions\":8,\"maxStreamExpressionsTotalCharacters\":1024,"
+    "\"maxAddons\":12,\"maxFailoverAttempts\":2,\"maxParallelAttempts\":3,\"maxBackgroundPings\":4,\"maxLinkedAccounts\":5}}}}";
+  memset(&s, 0, sizeof s);
+  aio_status(&s, statusV2381);
+  assert(s.statusPresetCount == 1 && s.statusServiceCount == 1 && s.proxyEnabled == 1 && s.proxyForced == 1);
+  AioStatusCatalog *baseline = calloc(1, sizeof *baseline); assert(baseline);
+  assert(aio_status_catalog(statusV2381, baseline) && baseline->loaded);
+  assert(!strcmp(baseline->version, "2.38.1") && !strcmp(baseline->channel, "stable"));
+  assert(baseline->nPresets == 1 && baseline->nServices == 1 && !strcmp(baseline->services[0].id, "stremio_nntp"));
+  assert(!strcmp(baseline->presets[0].type, "preset-inert") && !strcmp(baseline->presets[0].name, "Synthetic preset"));
+  assert(!strcmp(baseline->presets[0].category, "streams") && baseline->presets[0].builtin && baseline->presets[0].disabled);
+  assert(baseline->presets[0].nServices == 1 && !strcmp(baseline->presets[0].supportedServices[0], "stremio_nntp"));
+  assert(baseline->presets[0].nResources == 1 && !strcmp(baseline->presets[0].supportedResources[0], "stream"));
+  assert(baseline->presets[0].nOptions == 1 && !strcmp(baseline->presets[0].options[0].id, "example"));
+  assert(!strcmp(baseline->presets[0].options[0].defaultVal, "inert-default"));
+  assert(baseline->maxAddons == 12 && baseline->maxMergedCatalogSources == 7);
+  assert(baseline->proxyForced == 1 && baseline->proxyEnabled == 1 && baseline->defaultProxyEnabled == 0);
+  assert(!strcmp(baseline->forcedProxyId, "inert-forced") && !strcmp(baseline->defaultProxyId, "inert-default"));
+  assert(baseline->proxyForcedFields == (AIO_PROXY_FIELD_ENABLED | AIO_PROXY_FIELD_ID | AIO_PROXY_FIELD_URL |
+    AIO_PROXY_FIELD_CREDENTIALS | AIO_PROXY_FIELD_PROXIED_SERVICES));
+  assert(!strcmp(baseline->services[0].credKeys[1], "servers"));
+  free(baseline);
+  const char *proxyAllNull =
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"enabled\":null,\"id\":null,\"url\":null,"
+    "\"publicUrl\":null,\"publicIp\":null,\"credentials\":null,\"disableProxiedAddons\":false,\"proxiedServices\":null}},"
+    "\"defaults\":{\"proxy\":{\"enabled\":null,\"id\":null,\"url\":null,\"publicUrl\":null,"
+    "\"publicIp\":null,\"credentials\":null,\"proxiedServices\":null}}}}}";
+  AioStatusCatalog *proxyCatalog = calloc(1, sizeof *proxyCatalog); assert(proxyCatalog);
+  assert(aio_status_catalog(proxyAllNull, proxyCatalog) && proxyCatalog->loaded);
+  assert(proxyCatalog->proxyEnabled == -1 && proxyCatalog->proxyForced == -1 && proxyCatalog->proxyForcedFields == 0);
+  free(proxyCatalog);
+  const char *proxyEmptyServices =
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"enabled\":null,\"id\":null,\"url\":null,"
+    "\"publicUrl\":null,\"publicIp\":null,\"credentials\":null,\"disableProxiedAddons\":false,\"proxiedServices\":[]}}}}}";
+  proxyCatalog = calloc(1, sizeof *proxyCatalog); assert(proxyCatalog);
+  assert(aio_status_catalog(proxyEmptyServices, proxyCatalog) && proxyCatalog->loaded);
+  assert(proxyCatalog->proxyForcedFields == AIO_PROXY_FIELD_PROXIED_SERVICES);
+  free(proxyCatalog);
+  const char *proxyOverrides =
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"enabled\":false,\"url\":\"INERT_FORCED_URL\","
+    "\"id\":null,\"publicUrl\":null,\"publicIp\":null,\"credentials\":null,\"disableProxiedAddons\":false,\"proxiedServices\":null}},"
+    "\"defaults\":{\"proxy\":{\"enabled\":true,\"id\":\"inert-default\"}}}}}";
+  proxyCatalog = calloc(1, sizeof *proxyCatalog); assert(proxyCatalog);
+  assert(aio_status_catalog(proxyOverrides, proxyCatalog) && proxyCatalog->loaded);
+  assert(proxyCatalog->proxyEnabled == 0 && proxyCatalog->proxyForced == 0 && proxyCatalog->defaultProxyEnabled == 1);
+  assert(proxyCatalog->proxyForcedFields == (AIO_PROXY_FIELD_ENABLED | AIO_PROXY_FIELD_URL));
+  assert(!proxyCatalog->forcedProxyId[0] && !strcmp(proxyCatalog->defaultProxyId, "inert-default"));
+  free(proxyCatalog);
+  const char *proxyUrlOnly =
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"enabled\":null,\"id\":null,\"url\":\"INERT_FORCED_URL\","
+    "\"publicUrl\":null,\"publicIp\":null,\"credentials\":null,\"disableProxiedAddons\":false,\"proxiedServices\":null}},"
+    "\"defaults\":{\"proxy\":{\"enabled\":true}}}}}";
+  proxyCatalog = calloc(1, sizeof *proxyCatalog); assert(proxyCatalog);
+  assert(aio_status_catalog(proxyUrlOnly, proxyCatalog) && proxyCatalog->loaded);
+  assert(proxyCatalog->proxyEnabled == 1 && proxyCatalog->proxyForcedFields == AIO_PROXY_FIELD_URL);
+  assert(!proxyCatalog->forcedProxyId[0] && !proxyCatalog->defaultProxyId[0]);
+  free(proxyCatalog);
+  const char *proxyAddonsDisabled =
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"disableProxiedAddons\":true}}}}}";
+  proxyCatalog = calloc(1, sizeof *proxyCatalog); assert(proxyCatalog);
+  assert(aio_status_catalog(proxyAddonsDisabled, proxyCatalog) && proxyCatalog->loaded);
+  assert(proxyCatalog->proxyForcedFields == AIO_PROXY_FIELD_PROXIED_ADDONS);
+  free(proxyCatalog);
+  const char *proxyAddonsAllowed =
+    "{\"data\":{\"settings\":{\"forced\":{\"proxy\":{\"disableProxiedAddons\":false}}}}}";
+  proxyCatalog = calloc(1, sizeof *proxyCatalog); assert(proxyCatalog);
+  assert(aio_status_catalog(proxyAddonsAllowed, proxyCatalog) && proxyCatalog->loaded);
+  assert(proxyCatalog->proxyForcedFields == 0);
+  free(proxyCatalog);
+  // The status contract keeps large catalogs on the heap while honoring every
+  // parser ceiling used by production.
+  const size_t statusCap = 65536;
+  char *largeStatus = calloc(1, statusCap); assert(largeStatus);
+  size_t at = 0;
+  at += (size_t)snprintf(largeStatus + at, statusCap - at, "{\"data\":{\"presets\":[");
+  for (int i = 0; i < 140; i++) {
+    if (i) {
+      at += (size_t)snprintf(largeStatus + at, statusCap - at, ",{\"type\":\"preset-%d\"}", i);
+      continue;
+    }
+    at += (size_t)snprintf(largeStatus + at, statusCap - at,
+      "{\"type\":\"preset-0\",\"supportedServices\":[\"s0\",\"s1\",\"s2\",\"s3\",\"s4\",\"s5\",\"s6\",\"s7\",\"s8\",\"s9\",\"s10\",\"s11\",\"s12\",\"s13\",\"s14\",\"s15\",\"s16\",\"s17\",\"s18\",\"s19\",\"s20\",\"s21\",\"s22\",\"s23\"],"
+      "\"supportedResources\":[\"stream\",\"catalog\",\"meta\",\"subtitles\",\"addon_catalog\",\"r5\",\"r6\",\"r7\"],\"options\":[");
+    for (int j = 0; j < 28; j++) {
+      if (j) largeStatus[at++] = ',';
+      at += (size_t)snprintf(largeStatus + at, statusCap - at,
+        "{\"id\":\"o%d\",\"type\":\"select\",\"options\":[\"c0\",\"c1\",\"c2\",\"c3\",\"c4\",\"c5\",\"c6\",\"c7\",\"c8\",\"c9\",\"c10\",\"c11\",\"c12\",\"c13\",\"c14\",\"c15\",\"c16\",\"c17\",\"c18\",\"c19\",\"c20\",\"c21\",\"c22\",\"c23\",\"c24\",\"c25\",\"c26\",\"c27\",\"c28\",\"c29\",\"c30\",\"c31\",\"c32\"]}",
+        j);
+    }
+    at += (size_t)snprintf(largeStatus + at, statusCap - at, "]}");
+  }
+  at += (size_t)snprintf(largeStatus + at, statusCap - at, "],\"services\":[");
+  for (int i = 0; i < 52; i++) {
+    if (i) largeStatus[at++] = ',';
+    at += (size_t)snprintf(largeStatus + at, statusCap - at, "{\"id\":\"svc%d\",\"credentials\":[", i);
+    for (int j = 0; j < 10; j++) {
+      if (j) largeStatus[at++] = ',';
+      at += (size_t)snprintf(largeStatus + at, statusCap - at, "{\"id\":\"key%d\",\"name\":\"Key %d\",\"secret\":true}", j, j);
+    }
+    at += (size_t)snprintf(largeStatus + at, statusCap - at, "]}");
+  }
+  snprintf(largeStatus + at, statusCap - at, "]}}");
+  AioStatusCatalog *large = calloc(1, sizeof *large); assert(large);
+  assert(aio_status_catalog(largeStatus, large) && large->loaded);
+  assert(large->nPresets == 128 && large->presetsOmitted == 12 && !strcmp(large->presets[127].type, "preset-127"));
+  assert(large->presets[0].nServices == 24 && large->presets[0].nResources == 8);
+  assert(large->presets[0].nOptions == 24 && !strcmp(large->presets[0].options[23].id, "o23"));
+  assert(large->presets[0].options[0].nChoices == 32 && !strcmp(large->presets[0].options[0].choices[31], "c31"));
+  assert(large->nServices == 48 && large->services[0].credCount == 8);
+  assert(!strcmp(large->services[47].id, "svc47") && !strcmp(large->services[0].credKeys[7], "key7") &&
+         !strcmp(large->services[0].credLabels[7], "Key 7") && large->services[0].credSecret[7]);
+  free(large);
+  free(largeStatus);
   AioRemoteCatalogList *rc = calloc(1, sizeof *rc); assert(rc);
   assert(aio_parse_catalogs("{\"success\":true,\"data\":[{\"id\":\"top.movies\",\"type\":\"movie\",\"name\":\"Top Movies\",\"addonName\":\"Cinemeta\",\"enabled\":true,\"hideable\":true}]}", rc));
   assert(rc->ok && rc->count == 1 && !strcmp(rc->items[0].id, "top.movies") && !strcmp(rc->items[0].addonName, "Cinemeta"));
