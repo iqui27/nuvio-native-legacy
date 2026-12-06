@@ -903,10 +903,99 @@ static int is_valid_port(const char *p, const char *end) {
   }
   return port >= 1 && port <= 65535;
 }
+static int is_valid_ipv4(const char *p, const char *end) {
+  if (!p || !end || p >= end) return 0;
+  for (int seg = 0; seg < 4; seg++) {
+    if (p >= end || !isdigit((unsigned char)*p)) return 0;
+    const char *start = p;
+    unsigned val = 0;
+    while (p < end && isdigit((unsigned char)*p)) {
+      val = val * 10u + (unsigned)(*p - '0');
+      if (val > 255u) return 0;
+      p++;
+    }
+    if ((p - start) > 1 && *start == '0') return 0;
+    if (seg < 3) {
+      if (p >= end || *p != '.') return 0;
+      p++;
+    }
+  }
+  return p == end;
+}
+static int is_valid_ipv6(const char *p, const char *end) {
+  if (!p || !end || p >= end) return 0;
+  int groups = 0, compressed = 0;
+  while (p < end) {
+    if (*p == ':') {
+      if (p + 1 >= end || p[1] != ':' || compressed) return 0;
+      compressed = 1;
+      p += 2;
+      if (p == end) break;
+      if (*p == ':') return 0;
+      continue;
+    }
+    const char *g = p;
+    while (p < end && *p != ':') p++;
+    if (memchr(g, '.', (size_t)(p - g)) != NULL) {
+      if (p != end || !is_valid_ipv4(g, end)) return 0;
+      groups += 2;
+      if (groups > 8) return 0;
+      break;
+    }
+    if (p - g < 1 || p - g > 4) return 0;
+    for (const char *c = g; c < p; c++) {
+      if (!isxdigit((unsigned char)*c)) return 0;
+    }
+    if (++groups > 8) return 0;
+    if (p < end) {
+      if (p + 1 >= end) return 0;
+      if (p[1] != ':') p++;
+    }
+  }
+  return compressed ? (groups < 8) : (groups == 8);
+}
+static int decode_strict_url_json_str(const char *v, const char *end, char *buf, size_t cap,
+                                      size_t *outLenOut) {
+  if (!v || !end || !buf || cap < 2 || *v != '"' || end <= v + 2 || end[-1] != '"') return 0;
+  size_t outLen = 0;
+  const char *limit = end - 1;
+  for (const char *p = v + 1; p < limit; ) {
+    unsigned char ch = (unsigned char)*p;
+    if (ch == '\\') {
+      p++;
+      if (p >= limit) return 0;
+      if (*p == '/') {
+        ch = '/';
+        p++;
+      } else if (*p == 'u') {
+        if (p + 5 > limit) return 0;
+        unsigned cp = 0;
+        for (int k = 1; k <= 4; k++) {
+          int d = hex_val(p[k]);
+          if (d < 0) return 0;
+          cp = (cp << 4) | (unsigned)d;
+        }
+        if (cp <= 32u || cp >= 127u || cp == '\\' || cp == '"') return 0;
+        ch = (unsigned char)cp;
+        p += 5;
+      } else {
+        return 0;
+      }
+    } else {
+      if (ch <= 32u || ch >= 127u || ch == '\\' || ch == '"') return 0;
+      p++;
+    }
+    if (outLen + 1 >= cap) return 0;
+    buf[outLen++] = (char)ch;
+  }
+  buf[outLen] = 0;
+  if (outLenOut) *outLenOut = outLen;
+  return outLen > 0;
+}
 static int is_valid_bridge_endpoint_json_str(const char *v) {
   if (!v || *v != '"') return 0;
   const char *end = value_end(v);
-  if (!end || end <= v + 2) return 0;
+  if (!end || end <= v + 2 || end[-1] != '"') return 0;
   size_t rawLen = (size_t)(end - v);
   if (rawLen > 16384) return 0;
 
@@ -916,53 +1005,43 @@ static int is_valid_bridge_endpoint_json_str(const char *v) {
   char *buf = (cap <= sizeof stack) ? stack : (heap = malloc(cap));
   if (!buf) return 0;
   int ok = 0;
-  if (js_cadeia(v, buf, cap) && buf[0]) {
-    size_t prefix = !strncasecmp(buf, "https://", 8) ? 8 : !strncasecmp(buf, "http://", 7) ? 7 : 0;
+  size_t bufLen = 0;
+  if (decode_strict_url_json_str(v, end, buf, cap, &bufLen)) {
+    size_t prefix = (bufLen > 8 && !strncasecmp(buf, "https://", 8)) ? 8 :
+                    (bufLen > 7 && !strncasecmp(buf, "http://", 7)) ? 7 : 0;
     if (prefix) {
-      int badChar = 0;
-      for (const unsigned char *p = (const unsigned char *)buf; *p; p++) {
-        if (*p <= 32 || *p >= 127 || *p == '\\') { badChar = 1; break; }
-      }
-      if (!badChar) {
-        const char *auth = buf + prefix;
-        const char *authEnd = auth;
-        while (*authEnd && !strchr("/?#", *authEnd)) authEnd++;
-        if (authEnd > auth) {
-          const char *host = auth;
-          const char *at = memchr(auth, '@', (size_t)(authEnd - auth));
-          int userOk = 1;
-          if (at) {
-            if (at == auth || memchr(at + 1, '@', (size_t)(authEnd - (at + 1)))) userOk = 0;
-            host = at + 1;
-          }
-          if (userOk && host < authEnd) {
-            if (*host == '[') {
-              const char *rb = memchr(host + 1, ']', (size_t)(authEnd - (host + 1)));
-              if (rb && rb > host + 1) {
-                int hasColon = 0, v6Ok = 1;
-                for (const char *c = host + 1; c < rb; c++) {
-                  if (*c == ':') hasColon = 1;
-                  else if (!isxdigit((unsigned char)*c) && *c != '.') { v6Ok = 0; break; }
-                }
-                if (hasColon && v6Ok) {
-                  if (rb + 1 == authEnd) ok = 1;
-                  else if (rb[1] == ':' && is_valid_port(rb + 2, authEnd)) ok = 1;
-                }
+      const char *bufEnd = buf + bufLen;
+      const char *auth = buf + prefix;
+      const char *authEnd = auth;
+      while (authEnd < bufEnd && !strchr("/?#", *authEnd)) authEnd++;
+      if (authEnd > auth) {
+        const char *host = auth;
+        const char *at = memchr(auth, '@', (size_t)(authEnd - auth));
+        int userOk = 1;
+        if (at) {
+          if (at == auth || memchr(at + 1, '@', (size_t)(authEnd - (at + 1)))) userOk = 0;
+          host = at + 1;
+        }
+        if (userOk && host < authEnd) {
+          if (*host == '[') {
+            const char *rb = memchr(host + 1, ']', (size_t)(authEnd - (host + 1)));
+            if (rb && is_valid_ipv6(host + 1, rb)) {
+              if (rb + 1 == authEnd) ok = 1;
+              else if (rb[1] == ':' && is_valid_port(rb + 2, authEnd)) ok = 1;
+            }
+          } else {
+            const char *colon = memchr(host, ':', (size_t)(authEnd - host));
+            const char *hostEnd = colon ? colon : authEnd;
+            int portOk = !colon || (!memchr(colon + 1, ':', (size_t)(authEnd - (colon + 1))) &&
+                                     is_valid_port(colon + 1, authEnd));
+            if (portOk && hostEnd > host &&
+                isalnum((unsigned char)host[0]) && isalnum((unsigned char)hostEnd[-1])) {
+              int hOk = 1;
+              for (const char *c = host; c < hostEnd; c++) {
+                if (!(isalnum((unsigned char)*c) || *c == '.' || *c == '-')) { hOk = 0; break; }
+                if (*c == '.' && c + 1 < hostEnd && c[1] == '.') { hOk = 0; break; }
               }
-            } else {
-              const char *colon = memchr(host, ':', (size_t)(authEnd - host));
-              const char *hostEnd = colon ? colon : authEnd;
-              int portOk = !colon || (!memchr(colon + 1, ':', (size_t)(authEnd - (colon + 1))) &&
-                                       is_valid_port(colon + 1, authEnd));
-              if (portOk && hostEnd > host &&
-                  isalnum((unsigned char)host[0]) && isalnum((unsigned char)hostEnd[-1])) {
-                int hOk = 1;
-                for (const char *c = host; c < hostEnd; c++) {
-                  if (!(isalnum((unsigned char)*c) || *c == '.' || *c == '-')) { hOk = 0; break; }
-                  if (*c == '.' && c + 1 < hostEnd && c[1] == '.') { hOk = 0; break; }
-                }
-                ok = hOk;
-              }
+              ok = hOk;
             }
           }
         }

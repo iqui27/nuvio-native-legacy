@@ -588,10 +588,15 @@ int main(void) {
     assert(!strstr(s.detalhe[i].valor, "SYNTH_CID_321"));
   }
 
-  /* 17. Codex P2 #2 regression: invalid bridge endpoint URLs are rejected; valid HTTP(S) host:port & IPv6 accepted */
+  /* 17. Codex P2 #2 regression: invalid bridge endpoint URLs, malformed IPv6, and escaped control/NUL chars rejected */
   static const char *const kBadUrls[] = {
     "not a URL", "ftp://dav.invalid", "https://", "https://host:99999",
-    "https://bad host/a", "https://-bad.invalid", "https://a..b.invalid", "https://dav.invalid/\xC2\xA0"
+    "https://bad host/a", "https://-bad.invalid", "https://a..b.invalid", "https://dav.invalid/\xC2\xA0",
+    "https://[:]/webdav", "https://[::::]/webdav", "https://[1:2]/webdav", "https://[12345::1]/webdav",
+    "https://[::1::2]/webdav", "https://[1:2:3:4:5:6:7:8:9]/webdav", "https://[::1:]/webdav",
+    "https://[::ffff:256.0.0.1]/webdav",
+    "https://dav.invalid\\u0000:99999", "https://dav.invalid\\b", "https://dav.invalid\\f",
+    "https://dav.invalid\\u0008", "https://dav.invalid\\u001f"
   };
   for (size_t i = 0; i < sizeof kBadUrls / sizeof *kBadUrls; i++) {
     char badCfg[512];
@@ -603,22 +608,43 @@ int main(void) {
   }
   assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true,\"credentials\":{\"url\":\"not a URL\",\"apiKey\":\"AM_KEY\"}}]}", &ud) &&
          ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true,\"endpoint\":\"https://[:]/webdav\",\"apiKey\":\"AM_KEY\"}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true,\"endpoint\":\"https://dav.invalid\\u0000:99999\",\"apiKey\":\"AM_KEY\"}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
   assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"stremthru_newz\",\"enabled\":true,\"options\":{\"url\":\"https://host:0\",\"authToken\":\"ST_KEY\"}},{\"type\":\"nzbgeek\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"stremthru_newz\",\"enabled\":true,\"options\":{\"url\":\"https://[::1::2]/webdav\",\"authToken\":\"ST_KEY\"}},{\"type\":\"nzbgeek\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"stremthru_newz\",\"enabled\":true,\"options\":{\"url\":\"https://dav.invalid\\f\",\"authToken\":\"ST_KEY\"}},{\"type\":\"nzbgeek\",\"enabled\":true}]}", &ud) &&
          ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
   assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"http://nzbdav:3000\",\"apiKey\":\"DAV_KEY\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
          ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1);
   assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true,\"credentials\":{\"url\":\"https://[::1]:8443/webdav\",\"apiKey\":\"AM_KEY\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
          ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true,\"credentials\":{\"url\":\"http://[2001:db8::1]/webdav\",\"apiKey\":\"AM_KEY\"}}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"https://[2001:db8:85a3:0:0:8a2e:370:7334]:8443\",\"apiKey\":\"DAV_KEY\"}}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"stremthru_newz\",\"enabled\":true,\"credentials\":{\"url\":\"http://[::ffff:127.0.0.1]:3000\",\"authToken\":\"ST_KEY\"}}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"https:\\/\\/dav.secret.invalid\\/webdav\",\"apiKey\":\"DAV_KEY\"}}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1);
+  assertNoDiagSecret(&ud, "dav.secret.invalid");
 
   /* 18. Codex P2 #3 regression: TorBox Pro with empty apiKey and torrent-only preset -> NONE (never failure) */
   assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"plan\":\"pro\",\"credentials\":{\"apiKey\":\"\"}}],\"presets\":[{\"type\":\"torrentio\",\"enabled\":true}]}", &ud) &&
          ud.status == AIO_USENET_NONE && ud.bridgeCount == 0 && ud.unconfiguredBridgeCount == 0);
 
-  /* 19. Codex P2 #4 regression: Easynews endpoint-only in services[] -> UNCERTAIN; invalid URL -> NO_BRIDGE */
+  /* 19. Codex P2 #4 regression: Easynews endpoint-only in services[] -> UNCERTAIN; invalid URL / malformed IPv6 / control escape -> NO_BRIDGE */
   assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true,\"url\":\"https://ez.secret.invalid/manifest.json\"}]}", &ud) &&
          ud.status == AIO_USENET_UNCERTAIN && ud.uncertainBridgeCount == 1 && !strcmp(ud.bridges, "Easynews"));
   assertNoDiagSecret(&ud, "ez.secret.invalid");
   assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true,\"url\":\"not a URL\"}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.uncertainBridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true,\"url\":\"https://[:]/webdav\"}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.uncertainBridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true,\"url\":\"https://dav.invalid\\u0000:99999\"}]}", &ud) &&
          ud.status == AIO_USENET_NO_BRIDGE && ud.uncertainBridgeCount == 0);
 
   /* 20. Codex P2 #5 regression: leading whitespace in aio_configuracao payload preserves embedded config + diag */
