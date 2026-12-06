@@ -226,6 +226,7 @@ typedef struct {
   AioFormatPreview formatPreview;
   int hasFormatPreview;
   AioHealthResult *healthResult;
+  AioUsenetDiag cachedUsenetDiag;
   AioSyncResolveResult *syncResult;
   AioVariantsEvalResult *variantsResult;
   AioCommunityList *communityList;
@@ -442,10 +443,12 @@ static void editRefreshCache(void) {
   editState.cachedDiffN = 0;
   editState.cachedExcludeUncached = snap.regraUncached;
   editState.cachedCleanResults = -1;
+  memset(&editState.cachedUsenetDiag, 0, sizeof editState.cachedUsenetDiag);
   for (int i = 0; i < AIO_MAX; i++) editState.cachedPresetActive[i] = -1;
   const char *viewSrc = editState.draftJson ? editState.draftJson : editState.r0Json;
   size_t viewLen = editState.draftJson ? editState.draftLen : editState.r0Len;
   if (!viewSrc || !viewLen) return;
+  aio_diagnose_usenet(viewSrc, &editState.cachedUsenetDiag);
   if (!editState.arenaReady && !aiojson_arena_init(&editState.arena, AIOJSON_DEFAULT_ARENA_CAP)) return;
   editState.arenaReady = 1;
   aiojson_arena_reset(&editState.arena);
@@ -884,6 +887,7 @@ static void *worker(void *arg) {
                 } else if (p->op == AIO_OP_HEALTH_TEST) {
                   wHealthRes = calloc(1, sizeof *wHealthRes);
                   if (wHealthRes && !aio_parse_health_test(body, wHealthRes)) { free(wHealthRes); wHealthRes = NULL; }
+                  if (wHealthRes) aio_health_append_usenet(wHealthRes, ud);
                 } else if (p->op == AIO_OP_SYNC_RESOLVE) {
                   wSyncRes = calloc(1, sizeof *wSyncRes);
                   if (wSyncRes && !aio_parse_sync_resolve(body, wSyncRes)) { free(wSyncRes); wSyncRes = NULL; }
@@ -892,6 +896,15 @@ static void *worker(void *arg) {
                   if (wVariantsRes && !aio_parse_variants_eval(body, wVariantsRes)) { free(wVariantsRes); wVariantsRes = NULL; }
                 }
                 wipeBuf(body, strlen(body)); free(body); body = NULL;
+              }
+            } else if (p->op == AIO_OP_HEALTH_TEST) {
+              AioUsenetDiag udiag;
+              if (aio_diagnose_usenet(ud, &udiag) && udiag.status != AIO_USENET_NONE) {
+                wHealthRes = calloc(1, sizeof *wHealthRes);
+                if (wHealthRes) {
+                  wHealthRes->ok = 1;
+                  aio_health_append_usenet(wHealthRes, ud);
+                }
               }
             }
             aiojson_arena_free(&qa);
@@ -1660,7 +1673,12 @@ static void acao(void) {
       }
     }
     else if(foco==n) ajustes_definir_p2p_ligado(!ajustes_p2p_ligado());
-    else if(foco==n+1) snprintf(mensagem,sizeof mensagem,"%s",i18n("O AIOStreams suporta Usenet por provedores compatíveis. Reproduzir NZB direto exige integração."));
+    else if(foco==n+1) {
+      if (editState.cachedUsenetDiag.status != AIO_USENET_NONE && editState.cachedUsenetDiag.summary[0])
+        snprintf(mensagem, sizeof mensagem, "%s", editState.cachedUsenetDiag.summary);
+      else
+        snprintf(mensagem,sizeof mensagem,"%s",i18n("O AIOStreams suporta Usenet por provedores compatíveis. Reproduzir NZB direto exige integração."));
+    }
     else if(foco==n+2) openSub(SUB_FONTES_SERVICOS, 0, foco);
     else if(foco==n+3) openSub(SUB_FONTES_POSTERS, 0, foco);
     else if(foco==n+4) openSub(SUB_FONTES_PRESETS, 0, foco);
@@ -3275,8 +3293,17 @@ static void secoes(void) {
     int p2p=ajustes_p2p_ligado();
     SecLinha *e=secAdd(row,i18n("Serviços"),"aj_layers",NULL,i18n("P2P / torrents"),i18n(p2p?"Política local Nuvio: ligado":"Política local Nuvio: desligado"));
     e->tipo=SV_SELO; e->on=p2p; snprintf(e->val,sizeof e->val,"%s",i18n(p2p?"Ligado":"Desligado"));
-    e=secAdd(row+1,i18n("Serviços"),"aj_info",NULL,i18n("Usenet"),i18n("Compatível · Não configurado"));
+    e=secAdd(row+1,i18n("Serviços"),"aj_info",NULL,i18n("Usenet"),
+             (editState.cachedUsenetDiag.status!=AIO_USENET_NONE && editState.cachedUsenetDiag.summary[0])
+               ? editState.cachedUsenetDiag.summary : i18n("Compatível · Não configurado"));
     e->tipo=SV_SETA;
+    if (editState.cachedUsenetDiag.status == AIO_USENET_BRIDGE_OK) {
+      e->ponto = 1;
+      snprintf(e->val, sizeof e->val, "OK");
+    } else if (editState.cachedUsenetDiag.status == AIO_USENET_NO_BRIDGE) {
+      e->ponto = 2;
+      snprintf(e->val, sizeof e->val, "%s", i18n("Falha"));
+    }
     char svcSub[96], postSub[96], preSub[96], mpSub[96];
     snprintf(svcSub, sizeof svcSub, "%d %s · %s", editArrCount("services"), i18n("Serviços"), i18n("Credenciais ocultas"));
     SecLinha *eSvc = secAdd(row+2, i18n("Editor nativo"), "aj_database", NULL, i18n("Serviços e credenciais"), svcSub);

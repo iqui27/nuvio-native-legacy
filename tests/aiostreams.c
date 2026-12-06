@@ -324,6 +324,83 @@ int main(void) {
   AioHealthResult *hr = calloc(1, sizeof *hr); assert(hr);
   assert(aio_parse_health_test("{\"success\":true,\"data\":{\"results\":[{\"name\":\"Torrentio\",\"status\":\"ok\",\"elapsedMs\":38,\"ok\":true},{\"name\":\"Comet\",\"status\":\"error\",\"message\":\"Timeout\",\"ok\":false}]}}", hr));
   assert(hr->ok && hr->count == 2 && hr->passed == 1 && hr->failed == 1 && !hr->items[1].ok);
+
+  /* Usenet diagnostics and health-check merging (12 cases) */
+  AioUsenetDiag ud;
+  assert(!aio_diagnose_usenet(NULL, &ud));
+  assert(!aio_diagnose_usenet("{broken", &ud));
+  assert(!aio_diagnose_usenet("[1,2]", &ud));
+
+  /* 2. TorBox-only torrent user -> NONE, health result unchanged */
+  const char *torboxOnly = "{\"services\":[{\"id\":\"torbox\",\"enabled\":true}],\"presets\":[{\"type\":\"torrentio\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(torboxOnly, &ud) && ud.status == AIO_USENET_NONE && ud.bridgeCount == 0);
+  aio_health_append_usenet(hr, torboxOnly);
+  assert(hr->usenet.status == AIO_USENET_NONE && hr->count == 2 && hr->passed == 1 && hr->failed == 1);
+
+  /* 3. newznab without bridge -> NO_BRIDGE + appended failing check */
+  const char *newznabNoBridge = "{\"services\":[{\"id\":\"realdebrid\",\"enabled\":true}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(newznabNoBridge, &ud) && ud.status == AIO_USENET_NO_BRIDGE &&
+         ud.indexerCount == 1 && ud.bridgeCount == 0 && !strncmp(ud.summary, "!bridge", 7));
+  aio_health_append_usenet(hr, newznabNoBridge);
+  assert(hr->usenet.status == AIO_USENET_NO_BRIDGE && hr->count == 3 && hr->passed == 1 && hr->failed == 2 &&
+         !strcmp(hr->items[2].name, "Usenet (TV)") && hr->items[2].ok == 0 && hr->items[2].elapsedMs < 0);
+
+  /* 4. newznab + disabled torbox -> still NO_BRIDGE */
+  const char *newznabDisabledTb = "{\"services\":[{\"id\":\"torbox\",\"enabled\":false}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(newznabDisabledTb, &ud) && ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+
+  /* 5. newznab + enabled torbox -> BRIDGE_OK (TorBox Pro) */
+  AioHealthResult *hr2 = calloc(1, sizeof *hr2); assert(hr2);
+  assert(aio_parse_health_test("{\"success\":true,\"data\":{\"results\":[{\"name\":\"Torrentio\",\"status\":\"ok\",\"elapsedMs\":25,\"ok\":true},{\"name\":\"Comet\",\"status\":\"error\",\"message\":\"Timeout\",\"ok\":false}]}}", hr2));
+  const char *newznabTb = "{\"services\":[{\"id\":\"torbox\",\"enabled\":true}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(newznabTb, &ud) && ud.status == AIO_USENET_BRIDGE_OK && strstr(ud.bridges, "TorBox Pro"));
+  aio_health_append_usenet(hr2, newznabTb);
+  assert(hr2->usenet.status == AIO_USENET_BRIDGE_OK && hr2->passed == 2 && hr2->failed == 1 && hr2->count == 3);
+  free(hr2);
+
+  /* 6. Dedicated bridges: nzbdav, altmount, stremthru_newz */
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && strstr(ud.bridges, "NzbDAV"));
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && strstr(ud.bridges, "AltMount"));
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"stremthru_newz\",\"enabled\":true},{\"type\":\"nzbgeek\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && strstr(ud.bridges, "StremThru Newz"));
+
+  /* 7. stremio_nntp without bridge -> NO_BRIDGE */
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"stremio_nntp\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.directNntpCount == 1);
+
+  /* 8. easynews alone -> BRIDGE_OK; newznab + easynews (no NZB bridge) -> NO_BRIDGE */
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && strstr(ud.bridges, "Easynews"));
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE);
+
+  /* 9. Hybrid preset with secret newznabUrl -> NO_BRIDGE and zero secret/URL leakage */
+  const char *hybridSecret = "{\"presets\":[{\"type\":\"prowlarr\",\"enabled\":true,\"options\":{\"newznabUrl\":\"https://user:SECRET_KEY@nzb.example.com/api?apikey=TOPSECRET\"}}]}";
+  assert(aio_diagnose_usenet(hybridSecret, &ud) && ud.status == AIO_USENET_NO_BRIDGE &&
+         !strstr(ud.summary, "SECRET") && !strstr(ud.summary, "://") && !strstr(ud.indexers, "SECRET"));
+
+  /* 10. Wrapped data.userData */
+  const char *wrapped = "{\"success\":true,\"data\":{\"userData\":{\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}}}";
+  assert(aio_diagnose_usenet(wrapped, &ud) && ud.status == AIO_USENET_NO_BRIDGE && ud.indexerCount == 1);
+
+  /* 11. Disabled Usenet preset -> NONE */
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"newznab\",\"enabled\":false}]}", &ud) &&
+         ud.status == AIO_USENET_NONE);
+
+  /* 12. Full AIO_HEALTH_MAX buffer with NO_BRIDGE preserves invariant and alert */
+  AioHealthResult *hrFull = calloc(1, sizeof *hrFull); assert(hrFull);
+  hrFull->ok = 1; hrFull->count = AIO_HEALTH_MAX; hrFull->passed = AIO_HEALTH_MAX;
+  for (int i = 0; i < AIO_HEALTH_MAX; i++) {
+    snprintf(hrFull->items[i].name, sizeof hrFull->items[i].name, "Addon%d", i);
+    hrFull->items[i].ok = 1;
+  }
+  aio_health_append_usenet(hrFull, newznabNoBridge);
+  assert(hrFull->count == AIO_HEALTH_MAX && hrFull->passed + hrFull->failed == AIO_HEALTH_MAX &&
+         hrFull->failed == 1 && !strcmp(hrFull->items[AIO_HEALTH_MAX - 1].name, "Usenet (TV)"));
+  free(hrFull);
+
   free(hr);
   puts("aiostreams: URL, authentication, manifest, config, subpath/variant and search inventory passed");
   return 0;

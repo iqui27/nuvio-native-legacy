@@ -809,6 +809,259 @@ int aio_parse_health_test(const char *json, AioHealthResult *out) {
   out->ok = 1;
   return 1;
 }
+static int contains_ci(const char *hay, const char *needle) {
+  if (!hay || !needle || !*needle) return 0;
+  size_t nlen = strlen(needle);
+  for (; *hay; hay++) {
+    size_t i = 0;
+    while (i < nlen && hay[i] &&
+           tolower((unsigned char)hay[i]) == tolower((unsigned char)needle[i])) {
+      i++;
+    }
+    if (i == nlen) return 1;
+  }
+  return 0;
+}
+static int has_nonempty_str(const char *obj, const char *key) {
+  const char *v = member(obj, key);
+  if (!v || *v != '"') return 0;
+  for (v++; *v && *v != '"'; v++) {
+    if (*v == '\\' && v[1]) return 1;
+    if (!isspace((unsigned char)*v)) return 1;
+  }
+  return 0;
+}
+static void append_unique_csv(char *dst, size_t cap, const char *label) {
+  if (!dst || cap < 2 || !label || !*label) return;
+  char tok[64];
+  snprintf(tok, sizeof tok, "%s", label);
+  safe(tok);
+  char *s = tok;
+  while (*s && isspace((unsigned char)*s)) s++;
+  size_t tlen = strlen(s);
+  while (tlen > 0 && isspace((unsigned char)s[tlen - 1])) s[--tlen] = 0;
+  if (!tlen) return;
+  const char *p = dst;
+  while (*p) {
+    while (*p == ' ' || *p == ',') p++;
+    if (!*p) break;
+    const char *e = p;
+    while (*e && *e != ',') e++;
+    const char *te = e;
+    while (te > p && isspace((unsigned char)te[-1])) te--;
+    if ((size_t)(te - p) == tlen && !strncasecmp(p, s, tlen)) return;
+    p = *e ? e + 1 : e;
+  }
+  size_t dlen = strlen(dst);
+  if (dlen >= cap - 1) return;
+  if (dlen > 0) {
+    if (cap - dlen <= 3) return;
+    snprintf(dst + dlen, cap - dlen, ", %s", s);
+  } else {
+    snprintf(dst, cap, "%s", s);
+  }
+}
+int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
+  if (!out) return 0;
+  memset(out, 0, sizeof *out);
+  if (!json || !*json || !aio_json_valid(json)) return 0;
+  const char *root = json;
+  while (isspace((unsigned char)*root)) root++;
+  if (*root != '{') return 0;
+  const char *ud = member(root, "userData");
+  if (!ud || *ud != '{') {
+    const char *d = member(root, "data");
+    if (d && *d == '{') {
+      ud = member(d, "userData");
+      if (!ud || *ud != '{') ud = d;
+    }
+  }
+  if (ud && *ud == '{') root = ud;
+
+  int hasTorbox = 0, hasDedicatedBridge = 0, hasNzbBridge = 0, hasEasynews = 0;
+
+  const char *arr = member(root, "services");
+  if (arr && *arr == '[') {
+    const char *p = arr + 1;
+    while (p && *p) {
+      while (isspace((unsigned char)*p) || *p == ',') p++;
+      if (*p != '{') break;
+      const char *e = js_fim(p); if (!e || e <= p) break;
+      if (boolean(p, "enabled", 0) == 1) {
+        char sid[48] = "";
+        js_texto_raiz_em(p, e, "id", sid, sizeof sid);
+        safe_id(sid);
+        if (!strcasecmp(sid, "torbox")) {
+          hasTorbox = 1;
+          hasNzbBridge = 1;
+        } else if (!strcasecmp(sid, "nzbdav")) {
+          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
+          append_unique_csv(out->bridges, sizeof out->bridges, "NzbDAV");
+        } else if (!strcasecmp(sid, "altmount")) {
+          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
+          append_unique_csv(out->bridges, sizeof out->bridges, "AltMount");
+        } else if (!strcasecmp(sid, "stremthru_newz") || !strcasecmp(sid, "stremthru-newz")) {
+          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
+          append_unique_csv(out->bridges, sizeof out->bridges, "StremThru Newz");
+        } else if (!strcasecmp(sid, "easynews")) {
+          hasEasynews = 1;
+        } else if (!strcasecmp(sid, "stremio_nntp") || !strcasecmp(sid, "nntp")) {
+          out->directNntpCount++;
+          append_unique_csv(out->indexers, sizeof out->indexers, "NNTP");
+        }
+      }
+      p = e;
+    }
+  }
+
+  arr = member(root, "presets");
+  if (arr && *arr == '[') {
+    const char *p = arr + 1;
+    while (p && *p) {
+      while (isspace((unsigned char)*p) || *p == ',') p++;
+      if (*p != '{') break;
+      const char *e = js_fim(p); if (!e || e <= p) break;
+      if (boolean(p, "enabled", 1) != 0) {
+        char ptype[64] = "";
+        js_texto_raiz_em(p, e, "type", ptype, sizeof ptype);
+        if (!ptype[0]) js_texto_raiz_em(p, e, "id", ptype, sizeof ptype);
+        safe_id(ptype);
+        if (!strcasecmp(ptype, "nzbdav")) {
+          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
+          append_unique_csv(out->bridges, sizeof out->bridges, "NzbDAV");
+        } else if (!strcasecmp(ptype, "altmount")) {
+          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
+          append_unique_csv(out->bridges, sizeof out->bridges, "AltMount");
+        } else if (!strcasecmp(ptype, "stremthru_newz") || !strcasecmp(ptype, "stremthru-newz") ||
+                   !strcasecmp(ptype, "stremthrunewz")) {
+          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
+          append_unique_csv(out->bridges, sizeof out->bridges, "StremThru Newz");
+        } else if (contains_ci(ptype, "easynews")) {
+          hasEasynews = 1;
+        } else if (contains_ci(ptype, "nntp")) {
+          out->directNntpCount++;
+          append_unique_csv(out->indexers, sizeof out->indexers, "NNTP");
+        } else if (contains_ci(ptype, "newznab") || contains_ci(ptype, "nzbhydra") ||
+                   contains_ci(ptype, "usenet") || contains_ci(ptype, "nzbgeek") ||
+                   contains_ci(ptype, "nzbfinder") || contains_ci(ptype, "drunkenslug") ||
+                   contains_ci(ptype, "sabnzbd") || contains_ci(ptype, "nzbget")) {
+          out->indexerCount++;
+          append_unique_csv(out->indexers, sizeof out->indexers, ptype[0] ? ptype : "Newznab");
+        } else {
+          const char *opts = member(p, "options");
+          if (opts && *opts == '{') {
+            if (has_nonempty_str(opts, "nntpHost") || has_nonempty_str(opts, "nntpUrl") ||
+                has_nonempty_str(opts, "nntpServers")) {
+              out->directNntpCount++;
+              append_unique_csv(out->indexers, sizeof out->indexers, "NNTP");
+            } else if (boolean(opts, "enableUsenet", 0) == 1 || boolean(opts, "usenet", 0) == 1 ||
+                       boolean(opts, "useUsenet", 0) == 1 || has_nonempty_str(opts, "newznabUrl") ||
+                       has_nonempty_str(opts, "nzbUrl") || has_nonempty_str(opts, "nzbHydraUrl") ||
+                       has_nonempty_str(opts, "usenetUrl")) {
+              out->indexerCount++;
+              append_unique_csv(out->indexers, sizeof out->indexers, ptype[0] ? ptype : "Newznab");
+            }
+          }
+        }
+      }
+      p = e;
+    }
+  }
+
+  arr = member(root, "addons");
+  if (arr && *arr == '[') {
+    const char *p = arr + 1;
+    while (p && *p) {
+      while (isspace((unsigned char)*p) || *p == ',') p++;
+      if (*p != '{') break;
+      const char *e = js_fim(p); if (!e || e <= p) break;
+      if (boolean(p, "enabled", 1) != 0) {
+        char nm[64] = "";
+        js_texto_raiz_em(p, e, "name", nm, sizeof nm);
+        safe(nm);
+        if (contains_ci(nm, "easynews")) {
+          hasEasynews = 1;
+        } else if (contains_ci(nm, "nzbdav")) {
+          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
+          append_unique_csv(out->bridges, sizeof out->bridges, "NzbDAV");
+        } else if (contains_ci(nm, "altmount")) {
+          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
+          append_unique_csv(out->bridges, sizeof out->bridges, "AltMount");
+        } else if (contains_ci(nm, "stremthru") && contains_ci(nm, "newz")) {
+          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
+          append_unique_csv(out->bridges, sizeof out->bridges, "StremThru Newz");
+        } else if (contains_ci(nm, "nntp")) {
+          out->directNntpCount++;
+          append_unique_csv(out->indexers, sizeof out->indexers, nm[0] ? nm : "NNTP");
+        } else if (contains_ci(nm, "usenet") || contains_ci(nm, "newznab") || contains_ci(nm, "nzb")) {
+          out->indexerCount++;
+          append_unique_csv(out->indexers, sizeof out->indexers, nm[0] ? nm : "Newznab");
+        }
+      }
+      p = e;
+    }
+  }
+
+  int needsBridge = (out->indexerCount > 0 || out->directNntpCount > 0);
+  if (hasTorbox && (needsBridge || hasDedicatedBridge)) {
+    out->bridgeCount++;
+    append_unique_csv(out->bridges, sizeof out->bridges, "TorBox Pro");
+  }
+  if (needsBridge && !hasNzbBridge) {
+    out->status = AIO_USENET_NO_BRIDGE;
+    snprintf(out->summary, sizeof out->summary,
+             "!bridge [TorBox Pro|NzbDAV|AltMount|StremThru Newz]: %.80s",
+             out->indexers[0] ? out->indexers : "Usenet");
+  } else if (needsBridge && hasNzbBridge) {
+    out->status = AIO_USENET_BRIDGE_OK;
+    snprintf(out->summary, sizeof out->summary, "%.80s -> %.80s",
+             out->indexers[0] ? out->indexers : "Usenet", out->bridges);
+  } else if (hasDedicatedBridge) {
+    out->status = AIO_USENET_BRIDGE_OK;
+    snprintf(out->summary, sizeof out->summary, "%.95s", out->bridges);
+  } else if (hasEasynews) {
+    out->status = AIO_USENET_BRIDGE_OK;
+    out->bridgeCount++;
+    append_unique_csv(out->bridges, sizeof out->bridges, "Easynews");
+    snprintf(out->summary, sizeof out->summary, "Easynews (HTTP)");
+  } else {
+    out->status = AIO_USENET_NONE;
+  }
+  safe(out->indexers);
+  safe(out->bridges);
+  safe(out->summary);
+  return 1;
+}
+void aio_health_append_usenet(AioHealthResult *out, const char *userDataJson) {
+  if (!out) return;
+  memset(&out->usenet, 0, sizeof out->usenet);
+  if (!userDataJson || !aio_diagnose_usenet(userDataJson, &out->usenet)) return;
+  if (out->usenet.status == AIO_USENET_NONE) return;
+  AioHealthItem item;
+  memset(&item, 0, sizeof item);
+  snprintf(item.name, sizeof item.name, "Usenet (TV)");
+  item.ok = (out->usenet.status == AIO_USENET_BRIDGE_OK);
+  snprintf(item.status, sizeof item.status, "%s", item.ok ? "ok" : "warning");
+  snprintf(item.message, sizeof item.message, "%s", out->usenet.summary);
+  item.elapsedMs = -1;
+  if (out->count < AIO_HEALTH_MAX) {
+    out->items[out->count++] = item;
+    if (item.ok) out->passed++;
+    else out->failed++;
+  } else if (!item.ok) {
+    int slotIdx = AIO_HEALTH_MAX - 1;
+    for (int i = AIO_HEALTH_MAX - 1; i >= 0; i--) {
+      if (out->items[i].ok) { slotIdx = i; break; }
+    }
+    if (out->items[slotIdx].ok) {
+      if (out->passed > 0) out->passed--;
+    } else {
+      if (out->failed > 0) out->failed--;
+    }
+    out->items[slotIdx] = item;
+    out->failed++;
+  }
+}
 int aio_parse_sync_resolve(const char *json, AioSyncResolveResult *out) {
   if (!out) return 0;
   memset(out, 0, sizeof *out);

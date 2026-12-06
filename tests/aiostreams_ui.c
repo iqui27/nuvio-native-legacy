@@ -10,7 +10,7 @@ static int pairStarts, pairStatus=AIOPAIR_UNAVAILABLE;
 static int dashboardDrawing, summarySurfaces, dashboardLogo, cardFocus, accentHeaders, manifestLabel;
 static int catalogResets, descRepeats, nuvioPosts;
 static char lastNuvioPost[4096], mockCookie[256];
-static int mockServerUserPut, mockServerUserDelete, mockServerSessionCreate, mockServerCreateUser;
+static int mockServerUserPut, mockServerUserDelete, mockServerSessionCreate, mockServerCreateUser, mockHealthTests;
 static int mockForce429, mockConflictMode;
 static char mockServerRaw[4096];
 int anim_politica_reduzida;
@@ -245,6 +245,11 @@ int rede_pedir(const RedePedido *p,RedeResposta *r) {
     snprintf(mockCookie,sizeof mockCookie,"mock-sess-tok");
     r->cabecalhos=strdup("Set-Cookie: aiostreams.config-session=mock-sess-tok; Path=/; HttpOnly\r\n");
     r->corpo=strdup("{\"success\":true}");
+    return 0;
+  }
+  if(strstr(p->url,"/api/v1/user/health-checks/test") || strstr(p->url,"/api/v1/health-checks/test")) {
+    mockHealthTests++;
+    r->corpo=strdup("{\"success\":true,\"data\":{\"passed\":1,\"failed\":0,\"totalMs\":19,\"results\":[{\"name\":\"Torrentio\",\"status\":\"ok\",\"elapsedMs\":19,\"message\":\"200\"}]}}");
     return 0;
   }
   if(strstr(p->url,"/api/v1/user")) {
@@ -541,6 +546,145 @@ static void testHubStatusAndPhoneEditors(void) {
   phoneAvailable = 0;
   encerrar();
   puts("aiostreams UI: fallback services, Marketplace resources and phone input kinds 20/21/25/26 passed");
+}
+
+static void assertNoUsenetTestSecrets(const char *s) {
+  if (!s) return;
+  assert(!strstr(s, "SECRETTOKEN"));
+  assert(!strstr(s, "nzb.secret.internal"));
+  assert(!strstr(s, "RD_SECRET_KEY_99"));
+}
+
+static void testUsenetHealthCheck(void) {
+  activeProfile = 1;
+  mockForce429 = 0;
+  mockConflictMode = 0;
+  configDenied = 0;
+  mockDisableSessions = 0;
+  mockSearchDenied = 0;
+  mockCookie[0] = 0;
+  mockAddonsN = 0;
+  assert(addons_adicionar("AIO Usenet", "https://usenet.example.invalid/stremio/u-usenet/c2FtcGxl"));
+
+  /* Case A: Usenet newznab with secret URL, NO bridge, healthChecks present */
+  snprintf(mockServerRaw, sizeof mockServerRaw, "%s",
+    "{\"success\":true,\"data\":{\"userData\":{"
+    "\"healthChecks\":{\"enabled\":true,\"interval\":300,\"threshold\":3},"
+    "\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"RD_SECRET_KEY_99\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"instanceId\":\"n1\",\"enabled\":true,"
+    "\"options\":{\"name\":\"Indexer\",\"newznabUrl\":\"https://user:SECRETTOKEN@nzb.secret.internal/api?apikey=SECRETTOKEN\"}}"
+    "]}}}");
+  int htBefore = mockHealthTests;
+  aioui_abrir(0);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.cachedUsenetDiag.status == AIO_USENET_NO_BRIDGE);
+
+  mudar(FONTES);
+  capturedText[0] = 0; secoes();
+  int usenetRowId = -1;
+  for (int i = 0; i < secN; i++) {
+    assertNoUsenetTestSecrets(secItem[i].nome);
+    assertNoUsenetTestSecrets(secItem[i].sub);
+    if (!strcmp(secItem[i].nome, i18n("Usenet"))) {
+      assert(secItem[i].ponto == 2);
+      assert(!strcmp(secItem[i].val, i18n("Falha")));
+      assert(strstr(secItem[i].sub, "!bridge") != NULL);
+      usenetRowId = secItem[i].id;
+    }
+  }
+  assert(usenetRowId >= 0);
+  assertNoUsenetTestSecrets(capturedText);
+  foco = usenetRowId; acao();
+  assert(strstr(mensagem, "!bridge") != NULL);
+  assertNoUsenetTestSecrets(mensagem);
+
+  mudar(AVANCADO);
+  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 7; acao();
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore + 1);
+  assert(editState.healthResult && editState.healthResult->usenet.status == AIO_USENET_NO_BRIDGE);
+  assert(editState.healthResult->count == 2 && editState.healthResult->passed == 1 && editState.healthResult->failed == 1);
+  capturedText[0] = 0; secoes();
+  int foundUsenetItem = 0;
+  for (int i = 0; i < secN; i++) {
+    assertNoUsenetTestSecrets(secItem[i].nome);
+    assertNoUsenetTestSecrets(secItem[i].sub);
+    assert(!strstr(secItem[i].sub, "-1 ms"));
+    if (!strcmp(secItem[i].nome, "Usenet (TV)")) {
+      foundUsenetItem = 1;
+      assert(secItem[i].ponto == 2 && strstr(secItem[i].sub, "!bridge") != NULL);
+    }
+  }
+  assert(foundUsenetItem);
+  assertNoUsenetTestSecrets(capturedText);
+  assert(strstr(capturedText, "!bridge") != NULL);
+
+  /* Case B: Fallback when healthChecks is absent in userData, newznab without bridge */
+  snprintf(mockServerRaw, sizeof mockServerRaw, "%s",
+    "{\"success\":true,\"data\":{\"userData\":{"
+    "\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"RD_SECRET_KEY_99\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"instanceId\":\"n2\",\"enabled\":true,"
+    "\"options\":{\"newznabUrl\":\"https://user:SECRETTOKEN@nzb.secret.internal/api\"}}"
+    "]}}}");
+  htBefore = mockHealthTests;
+  aioui_abrir(0);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.cachedUsenetDiag.status == AIO_USENET_NO_BRIDGE);
+  mudar(AVANCADO);
+  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 7; acao();
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore);
+  assert(editState.healthResult && editState.healthResult->ok == 1);
+  assert(editState.healthResult->count == 1 && editState.healthResult->failed == 1);
+  assert(editState.healthResult->usenet.status == AIO_USENET_NO_BRIDGE);
+  assert(!strstr(mensagem, "HTTP"));
+  capturedText[0] = 0; secoes();
+  foundUsenetItem = 0;
+  for (int i = 0; i < secN; i++) {
+    assertNoUsenetTestSecrets(secItem[i].nome);
+    assertNoUsenetTestSecrets(secItem[i].sub);
+    assert(!strstr(secItem[i].sub, "-1 ms"));
+    if (!strcmp(secItem[i].nome, "Usenet (TV)") && secItem[i].ponto == 2) foundUsenetItem = 1;
+  }
+  assert(foundUsenetItem);
+  assertNoUsenetTestSecrets(capturedText);
+
+  /* Case C: Usenet newznab + enabled TorBox Pro bridge + healthChecks */
+  snprintf(mockServerRaw, sizeof mockServerRaw, "%s",
+    "{\"success\":true,\"data\":{\"userData\":{"
+    "\"healthChecks\":{\"enabled\":true,\"interval\":300,\"threshold\":3},"
+    "\"services\":[{\"id\":\"torbox\",\"enabled\":true}],"
+    "\"presets\":[{\"type\":\"newznab\",\"instanceId\":\"n3\",\"enabled\":true}]"
+    "}}}");
+  htBefore = mockHealthTests;
+  aioui_abrir(0);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.cachedUsenetDiag.status == AIO_USENET_BRIDGE_OK);
+  mudar(FONTES);
+  secoes();
+  int bridgeRowFound = 0;
+  for (int i = 0; i < secN; i++) {
+    if (!strcmp(secItem[i].nome, i18n("Usenet"))) {
+      bridgeRowFound = 1;
+      assert(secItem[i].ponto == 1);
+      assert(!strcmp(secItem[i].val, "OK"));
+      assert(strstr(secItem[i].sub, "TorBox Pro") != NULL);
+    }
+  }
+  assert(bridgeRowFound);
+  mudar(AVANCADO);
+  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 7; acao();
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore + 1);
+  assert(editState.healthResult && editState.healthResult->usenet.status == AIO_USENET_BRIDGE_OK);
+  assert(editState.healthResult->count == 2 && editState.healthResult->passed == 2 && editState.healthResult->failed == 0);
+  secoes();
+  encerrar();
+  mockServerRaw[0] = 0;
+  puts("aiostreams UI: Usenet health check bridge detection and redaction passed");
 }
 
 int main(void) {
@@ -877,6 +1021,7 @@ int main(void) {
   activeProfile=2; aioui_atualizar(0,SDL_GetTicks()+100); assert(aioui_aberto());
   aioui_atualizar(.2f,SDL_GetTicks()+300); assert(!aioui_aberto() && !base[0]);
   testHubStatusAndPhoneEditors();
+  testUsenetHealthCheck();
   puts("aiostreams UI: setup, masked import, P2P, navigation, 429, search, lossless write/undo and profile isolation passed");
   return 0;
 }
