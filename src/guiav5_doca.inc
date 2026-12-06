@@ -584,6 +584,14 @@ static void gd_cartoes(GfxRect d){
 static void gd_vazio_desenhar(GfxRect d){
   float y=d.y+GD_PAD+66+24;
   GuiaFonteSaude source;
+  /* Lista ainda baixando (primeira carga): esqueleto, nunca o convite para a
+   * primeira fonte, que so vale sem fonte configurada. */
+  if(guia_busca_carregando()){
+    gd_tx(GD_TITLE,i18n("Carregando canais…"),NV_C_GLASS_FG,d.x+GD_PAD,y,1200);
+    float pulse=gv_reduzir_movimento()?1:.75f+.25f*sinf((float)SDL_GetTicks()/320.0f);
+    for(int k=0;k<3;k++)gd_cor((GfxRect){d.x+GD_PAD+k*240.0f,y+91,220,56},28,NV_C_GLASS_SEG,pulse);
+    return;
+  }
   int reg=gv_reg;gv_reg=!gv_overlay();
   if(guia_fonte_saude(0,&source)){
     int on=0;for(int i=0;guia_fonte_saude(i,&source);i++)if(guia_fonte_ligada(i))on++;
