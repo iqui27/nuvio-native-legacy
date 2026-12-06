@@ -3829,7 +3829,7 @@ static int montarContinuar(CatItem *saida, int max) {
   // Tres fontes: conta, Trakt e Simkl, cada uma com ate CONT_MAX.
   static Cand juntos[CONT_MAX * 5];
   // Os REMOTOS numa lista so (Trakt, Simkl, servidores e watch_state), por ponteiro.
-  static CatItem *remotos[CONT_MAX * 4];
+  static CatItem *remotos[CONT_MAX * 3 + WS_PULL_MAX];
   // O lote do Simkl vai no HEAP e so quando e pedido: 12 CatItem sao ~190 KB,
   // e na Samsung (teto de 128 MiB do WebAssembly) nao se paga isso em BSS para
   // quem nunca vinculou o Simkl.
@@ -3923,7 +3923,9 @@ static int montarContinuar(CatItem *saida, int max) {
     doWsRaw = calloc(WS_PULL_MAX, sizeof *doWsRaw);
     if (doWsRaw) {
       int nwr = wsenvio_puxar_items(doWsRaw, WS_PULL_MAX);
-      capWs = nwr < CONT_MAX ? nwr : CONT_MAX;
+      // Process all bounded pull items before dedupe/filtering; a CONT_MAX cut
+      // here lets duplicate episodes consume slots that later works can fill.
+      capWs = nwr < WS_PULL_MAX ? nwr : WS_PULL_MAX;
       if (capWs > 0) doWs = calloc((size_t)capWs, sizeof *doWs);
       if (doWs) {
         int nw = 0;

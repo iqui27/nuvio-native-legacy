@@ -325,6 +325,40 @@ int main(void) {
     assert(!acharImdb(lote, n, "tt905"));
   }
 
-  puts("watchstate_cw: pontos 3, 4 e 5 ok");
+  /* ---- Corte por lote: episodios duplicados da mesma obra nao podem esconder a vaga 40 ---- */
+  {
+    WsPullItem ws[41] = {0};
+    int i;
+    for (i = 0; i < 2; i++) {
+      snprintf(ws[i].tipo, sizeof ws[i].tipo, "series");
+      snprintf(ws[i].metaId, sizeof ws[i].metaId, "tt9100");
+      snprintf(ws[i].videoId, sizeof ws[i].videoId, "tt9100:1:%d", 2 - i);
+      ws[i].temSeason = 1; ws[i].season = 1; ws[i].episode = 2 - i;
+      ws[i].temPct = 1; ws[i].progressPercent = 35.0 + i;
+      ws[i].atS = 1780001000LL - i;
+    }
+    for (i = 2; i < 40; i++) {
+      snprintf(ws[i].tipo, sizeof ws[i].tipo, "movie");
+      snprintf(ws[i].metaId, sizeof ws[i].metaId, "tt92%02d", i);
+      snprintf(ws[i].videoId, sizeof ws[i].videoId, "tt92%02d", i);
+      ws[i].temPct = 1; ws[i].progressPercent = 20.0 + (i % 40);
+      ws[i].atS = 1780001000LL - i;
+    }
+    snprintf(ws[40].tipo, sizeof ws[40].tipo, "movie");
+    snprintf(ws[40].metaId, sizeof ws[40].metaId, "tt9400");
+    snprintf(ws[40].videoId, sizeof ws[40].videoId, "tt9400");
+    ws[40].temPct = 1; ws[40].progressPercent = 44.0;
+    ws[40].atS = 1780001000LL - 40;
+
+    ws_cw_stub_reset();
+    ws_cw_stub_set(ws, 41);
+    traktLigado = 0;
+    simklLigado = 0;
+    fonteTeste = AJ_CWF_AMBAS;
+    n = montarContinuar(lote, CONT_MAX);
+    assert(acharImdb(lote, n, "tt9400"));
+  }
+
+  puts("watchstate_cw: pontos 3, 4, 5 e corte ok");
   return 0;
 }
