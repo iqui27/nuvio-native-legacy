@@ -168,12 +168,11 @@ int main(void) {
         "Back keeps v5 page, scroll and channel focus");
   player_encerrar();
   snprintf(screen,sizeof screen,"grade");snprintf(gv_pagina,sizeof gv_pagina,"grade");
-  gv_hh=208;guia_preview_rect(&x,&y,&w,&h);
-  CHECK(w==GV_MW*.49f&&h==GV_BASE+208+40-GV_CHIP_Y,
-        "preview follows every frame of the hero spring");
-  gv_hh=GV_HERO_H;guia_preview_rect(&x,&y,&w,&h);
-  CHECK(w==GV_MW*.49f&&h==GV_BASE+GV_HERO_H+40-GV_CHIP_Y,
-        "expanded guide exports the enlarged right frame");
+  /* The dock height (t, T4) moves only the glass dock: the video stays full screen. */
+  gd_doca_alta=1;gd_doca_p=1;guia_preview_rect(&x,&y,&w,&h);
+  CHECK(x==0&&y==0&&w==NV_TELA_W&&h==NV_TELA_H,"high dock keeps the full-screen preview");
+  gd_doca_alta=0;gd_doca_p=0;guia_preview_rect(&x,&y,&w,&h);
+  CHECK(x==0&&y==0&&w==NV_TELA_W&&h==NV_TELA_H,"low dock keeps the full-screen preview");
   /* Sports must remain usable without ESPN events or any EPG. */
   stagingZerar();
   int sports_source=sFonte(LTV_M3U,"sports-fixture","Fixture","");
