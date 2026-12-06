@@ -249,6 +249,13 @@ static void hookCicloRetomou(int unlockIdx) {
   nv_tpk_ciclo(0);
   nv_tpk_retomou();
 }
+static EGLSurface hookNovaSup;
+static void hookCicloRetomouSubstituirSup(int unlockIdx) {
+  (void)unlockIdx;
+  nv_tpk_ciclo(0);
+  nv_tpk_retomou();
+  stubSup = hookNovaSup;
+}
 static void armarHook(void (*fn)(int), int alvo) {
   __atomic_store_n(&unlockSeq, 0, __ATOMIC_RELEASE);
   __atomic_store_n(&hookAlvo, alvo, __ATOMIC_RELEASE);
@@ -649,18 +656,20 @@ int main(void) {
          "fix7: callback seguinte com drawable 0xAC corrente adota e entrega pendente");
     }
 
-    // Unlock-2 rearm right after valid cached-recovery commit blocks Lock 3 presentation.
+    // Unlock-2 rearm + surface replacement during cached recovery:
+    // fails on fix6 (dead-surface bind after unlock) and passes on fix7.
     nv_tpk_ciclo(0); nv_tpk_retomou();
-    nuiCorrente = 0; stubCorrente = 0; pendente = 1;
-    armarHook(hookCicloRetomou, 2);
+    nuiCorrente = 0; stubCorrente = 0; pendente = 1; nBindsToDeadSurface = 0;
+    hookNovaSup = (EGLSurface)0xAD;
+    armarHook(hookCicloRetomouSubstituirSup, 2);
     r = nv_tpk_quadro();
     desarmarHook();
-    ok(r == 0 && pendente == 1 && revalidarSuperficie == 1,
-       "fix7: rearme logo apos commit da recuperacao em cache bloqueia Lock 3 e preserva pendente");
-    stubSup = (EGLSurface)0xAD; stubCorrente = 1;
+    ok(r == 0 && nBindsToDeadSurface == 0 && pendente == 1 && revalidarSuperficie == 1,
+       "fix7: rearme e troca no Unlock 2 da recuperacao em cache nao religa drawable morto nem troca");
+    stubCorrente = 1;
     r = nv_tpk_quadro();
     ok(r == 1 && !pendente && sup == (EGLSurface)0xAD && revalidarSuperficie == 0,
-       "fix7: callback seguinte adota 0xAD apos rearme pre-Lock 3 da recuperacao em cache");
+       "fix7: callback seguinte adota 0xAD apos rearme e troca no Unlock 2");
   }
 #else
   // F62 (TPK40): o host recebe pedido de swap quando r>0. Sem superficie
@@ -816,6 +825,20 @@ int main(void) {
         r = nv_tpk_quadro();
         ok(r == 1 && !pendente && sup == (EGLSurface)0xB4 && revalidarSuperficie == 0,
            "TPK40 fix7: callback seguinte adota 0xB4 e entrega pendente");
+
+        // Unlock-2 rearm + surface replacement during cached recovery (NV_TPK40).
+        nv_tpk_ciclo(0); nv_tpk_retomou();
+        nuiCorrente = 0; stubCorrente = 0; pendente = 1; nBindsToDeadSurface = 0;
+        hookNovaSup = (EGLSurface)0xB5;
+        armarHook(hookCicloRetomouSubstituirSup, 2);
+        r = nv_tpk_quadro();
+        desarmarHook();
+        ok(r <= 0 && nBindsToDeadSurface == 0 && pendente == 1 && revalidarSuperficie == 1,
+           "TPK40 fix7: rearme e troca no Unlock 2 da recuperacao em cache nao religa drawable morto");
+        stubCorrente = 1;
+        r = nv_tpk_quadro();
+        ok(r == 1 && !pendente && sup == (EGLSurface)0xB5 && revalidarSuperficie == 0,
+           "TPK40 fix7: callback seguinte adota 0xB5 apos rearme e troca no Unlock 2");
       }
     }
   }
