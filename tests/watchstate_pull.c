@@ -160,6 +160,15 @@ static void testarParserPct(void) {
   OK(ws_pull_ler("{\"version\":\"empty\",\"items\":[]}", &resp) &&
      resp.temItems && resp.nItems == 0);
   OK(!ws_pull_ler("not json", &resp));
+  // JSON truncado ou malformado e rejeitado
+  OK(!ws_pull_ler("{\"version\":\"v1\",\"items\":[{\"type\":\"movie\",\"metaId\":\"tt1\",\"videoId\":\"tt1\",\"progressPercent\":50}", &resp));
+  OK(!ws_pull_ler("{\"version\":\"v1\",\"items\":[", &resp));
+  OK(!ws_pull_ler("{\"version\":\"v1\"", &resp));
+  // Objetos separados por espacos sem comer primeiro char do proximo
+  OK(ws_pull_ler("{\"items\":[ {\"type\":\"movie\",\"metaId\":\"tt1\",\"videoId\":\"tt1\",\"progressPercent\":10,\"at\":1} , "
+                 "{\"type\":\"movie\",\"metaId\":\"tt2\",\"videoId\":\"tt2\",\"progressPercent\":20,\"at\":2} ]}", &resp) &&
+     resp.temItems && resp.nItems == 2 &&
+     !strcmp(resp.items[0].videoId, "tt1") && !strcmp(resp.items[1].videoId, "tt2"));
 }
 
 static void testarPushManual(void) {
@@ -294,6 +303,31 @@ static void testarPullEControles(void) {
   OK(got == 1 && nGets == 1);
   got = wsenvio_puxar_items(out, 8);
   OK(got == 1 && nGets == 1);
+
+  // HTTP 200 com JSON truncado preserva cache valido e entra em backoff de 60s
+  wsenvio_podar_addon(bases[0]);
+  proxGetStatus = 200;
+  proxGetCorpo = "{\"version\":\"tok:good\",\"items\":[{\"type\":\"movie\",\"metaId\":\"tt8\",\"videoId\":\"tt8\",\"progressPercent\":55,\"at\":5800}]}";
+  got = wsenvio_puxar_items(out, 8);
+  OK(got == 1);
+  sleep(2);
+  proxGetStatus = 200;
+  proxGetCorpo = "{\"version\":\"bad\",\"items\":[";
+  limparGets();
+  got = wsenvio_puxar_items(out, 8);
+  OK(got == 1 && nGets == 1 && !strcmp(out[0].videoId, "tt8"));
+  got = wsenvio_puxar_items(out, 8);
+  OK(got == 1 && nGets == 1);
+
+  // Supressao aninhada nao desliga cedo
+  wsenvio_suprimir_visto(1);
+  wsenvio_suprimir_visto(1);
+  wsenvio_suprimir_visto(0);
+  limparPosts();
+  g_ouvinte("tt0111161", "movie", NULL, 0, 1);
+  usleep(50000);
+  OK(nPosts == 0);
+  wsenvio_suprimir_visto(0);
 
   // Podar geral remove restante apos desligar addon
   wsenvio_podar_addon(bases[0]);

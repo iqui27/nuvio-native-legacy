@@ -39,7 +39,7 @@ static const char *raiz(const char *ini, const char *fim, const char *chave) {
 // Strings de um array JSON (v no '['), cada uma entregue a `cb`.
 static void strings(const char *v, void (*cb)(const char *, void *), void *u) {
   const char *fim, *p;
-  if (!v || *v != '[' || !(fim = js_fim(v))) return;
+  if (!v || *v != '[' || !(fim = js_fim(v)) || fim <= v || fim[-1] != ']') return;
   for (p = v + 1; p < fim; p++) {
     if (*p == '"') {
       char s[WS_PREF_TAM];
@@ -115,14 +115,14 @@ void ws_decl_ler(const char *corpo, WsDecl *d) {
   memset(d, 0, sizeof *d);
   if (!corpo) return;
   res = raiz(corpo, NULL, "resources");
-  if (!res || *res != '[' || !(fimR = js_fim(res))) return;
+  if (!res || *res != '[' || !(fimR = js_fim(res)) || fimR <= res || fimR[-1] != ']') return;
   for (e = res + 1; e < fimR && !achou; ) {
     while (e < fimR && (isspace((unsigned char)*e) || *e == ',')) e++;
-    if (e >= fimR) break;
+    if (e >= fimR || *e == ']') break;
     if (*e == '{') {
       const char *fe = js_fim(e);
       char nome[24] = "";
-      if (!fe) break;
+      if (!fe || fe <= e || fe > fimR || fe[-1] != '}') break;
       js_texto_raiz_em(e, fe, "name", nome, sizeof nome);
       if (!strcmp(nome, "watch_state")) {
         const char *tp = raiz(e, fe, "types"), *pf = raiz(e, fe, "idPrefixes");
@@ -131,11 +131,12 @@ void ws_decl_ler(const char *corpo, WsDecl *d) {
         strings(tp ? tp : raiz(corpo, NULL, "types"), cbTipo, d);
         strings(pf ? pf : raiz(corpo, NULL, "idPrefixes"), cbPref, d);
       }
-      e = fe + 1;
+      e = fe;
     } else if (*e == '"') {   // forma curta "watch_state": herda os da raiz
       const char *a = e + 1;
-      for (e++; e < fimR && *e != '"'; e++) if (*e == '\\') e++;
-      if (!strncmp(a, "watch_state\"", 12)) {
+      for (e++; e < fimR && *e != '"'; e++) if (*e == '\\' && e + 1 < fimR) e++;
+      if (e >= fimR || *e != '"') break;
+      if ((size_t)(e - a) == 11 && !strncmp(a, "watch_state", 11)) {
         achou = 1;
         strings(raiz(corpo, NULL, "types"), cbTipo, d);
         strings(raiz(corpo, NULL, "idPrefixes"), cbPref, d);
@@ -147,13 +148,13 @@ void ws_decl_ler(const char *corpo, WsDecl *d) {
   // O root decide a versao e as metades. Versao != 2 e o contrato v1/futuro,
   // que nao misturamos. Push e pull sao metades independentes.
   ws = raiz(corpo, NULL, "watchState");
-  if (!ws || *ws != '{' || !(fimW = js_fim(ws))) return;
+  if (!ws || *ws != '{' || !(fimW = js_fim(ws)) || fimW <= ws || fimW[-1] != '}') return;
   ver = raiz(ws, fimW, "version");
   if (!ler_ll(ver, &vv) || vv != 2) return;
   vw = raiz(ws, fimW, "viewers");
   d->viewers = eh_bool(vw, 1);
   push = raiz(ws, fimW, "push");
-  if (push && *push == '{' && (fimP = js_fim(push))) {
+  if (push && *push == '{' && (fimP = js_fim(push)) && fimP > push && fimP[-1] == '}') {
     evs = raiz(push, fimP, "events");
     if (evs && *evs == '[') strings(evs, cbEvento, &d->eventos);
     else d->eventos = WS_TODOS;     // omitido = todo evento de reproducao
@@ -161,7 +162,7 @@ void ws_decl_ler(const char *corpo, WsDecl *d) {
     d->push = d->eventos != 0;
   }
   pull = raiz(ws, fimW, "pull");
-  if (pull && *pull == '{' && (fimPull = js_fim(pull))) {
+  if (pull && *pull == '{' && (fimPull = js_fim(pull)) && fimPull > pull && fimPull[-1] == '}') {
     static const struct { const char *k; int bit; } kp[] = {
       {"items", WS_PULL_ITEMS}, {"watched", WS_PULL_WATCHED},
       {"watchlist", WS_PULL_WATCHLIST}, {"ratings", WS_PULL_RATINGS}
@@ -369,12 +370,14 @@ int ws_pull_ler(const char *corpo, WsPullResp *out) {
   if (!corpo) return 0;
   r = corpo;
   while (isspace((unsigned char)*r)) r++;
-  if (*r != '{' || !(rEnd = js_fim(r))) return 0;
+  if (*r != '{' || !(rEnd = js_fim(r)) || rEnd <= r || rEnd[-1] != '}') return 0;
   if (js_texto_raiz_em(r, rEnd, "version", out->versao, sizeof out->versao)) {
     if (!limpo(out->versao)) out->versao[0] = 0;
   }
   itArr = raiz(r, rEnd, "items");
-  if (!itArr || *itArr != '[' || !(itFim = js_fim(itArr))) return 1;
+  if (!itArr || *itArr != '[') return 1;
+  itFim = js_fim(itArr);
+  if (!itFim || itFim <= itArr || itFim[-1] != ']') return 0;
   out->temItems = 1;
   p = itArr + 1;
   while (p < itFim && out->nItems < WS_PULL_MAX) {
@@ -387,12 +390,12 @@ int ws_pull_ler(const char *corpo, WsPullResp *out) {
     if (p >= itFim || *p == ']') break;
     if (*p != '{') {
       const char *ve = valor_fim(p, itFim);
-      if (!ve || ve <= p) break;
+      if (!ve || ve <= p || ve > itFim) return 0;
       p = ve;
       continue;
     }
     pe = js_fim(p);
-    if (!pe || pe > itFim) break;
+    if (!pe || pe <= p || pe > itFim || pe[-1] != '}') return 0;
     memset(&item, 0, sizeof item);
     item.season = item.episode = -1;
     item.posMs = -1;
@@ -429,7 +432,7 @@ int ws_pull_ler(const char *corpo, WsPullResp *out) {
       if (item.posMs >= 0 || item.temPct || item.played)
         out->items[out->nItems++] = item;
     }
-    p = pe + 1;
+    p = pe;
   }
   return 1;
 }

@@ -155,13 +155,14 @@ static void pullPodar(int (*ainda)(const char *addon, void *u), void *u) {
 
 void wsenvio_iniciar(void) {
   static int ouvinteLigado;
+  int ligarOuvinte = 0;
   pthread_t t;
   char *txt;
+  pthread_mutex_lock(&trava);
   if (!ouvinteLigado) {
     ouvinteLigado = 1;
-    visto_ao_marcar(aoMarcarVisto);
+    ligarOuvinte = 1;
   }
-  pthread_mutex_lock(&trava);
   if (!iniciado) {
     iniciado = 1;
     fila = calloc(1, sizeof *fila);
@@ -180,6 +181,7 @@ void wsenvio_iniciar(void) {
     } else { free(fila); fila = NULL; }
   }
   pthread_mutex_unlock(&trava);
+  if (ligarOuvinte) visto_ao_marcar(aoMarcarVisto);
 }
 
 // Poda o diario EM DISCO, com o fio ainda nao nascido.
@@ -218,7 +220,8 @@ void wsenvio_podar_addon(const char *base) {
 
 void wsenvio_suprimir_visto(int ativar) {
   pthread_mutex_lock(&trava);
-  suprimirVisto = ativar ? 1 : 0;
+  if (ativar) suprimirVisto++;
+  else if (suprimirVisto > 0) suprimirVisto--;
   pthread_mutex_unlock(&trava);
 }
 
@@ -367,23 +370,30 @@ int wsenvio_puxar_items(WsPullItem *out, int max) {
       if (r.erro == REDE_OK && r.status == 200 && r.corpo) {
         WsPullResp *resp = calloc(1, sizeof *resp);
         Destino atual;
-        if (resp && ws_pull_ler(r.corpo, resp) &&
-            destinoAtual(a->destino, &atual) && !strcmp(atual.base, a->base) &&
-            ws_decl_aceita_pull(&atual.decl, WS_PULL_ITEMS)) {
+        if (resp && ws_pull_ler(r.corpo, resp)) {
+          if (destinoAtual(a->destino, &atual) && !strcmp(atual.base, a->base) &&
+              ws_decl_aceita_pull(&atual.decl, WS_PULL_ITEMS)) {
+            pthread_mutex_lock(&pullTrava);
+            c = pullSlot(a->destino, 1);
+            if (c) {
+              int ttl = atual.decl.pullTtlS > 0 ? atual.decl.pullTtlS : 300;
+              c->valido = 1;
+              c->buscadoS = agora;
+              c->bloqueadoAteS = 0;
+              c->ttlS = ttl > 86400 ? 86400 : ttl;
+              if (resp->versao[0]) snprintf(c->versao, sizeof c->versao, "%s", resp->versao);
+              if (resp->temItems) {
+                c->nItems = resp->nItems < WS_PULL_MAX ? resp->nItems : WS_PULL_MAX;
+                if (c->nItems > 0) memcpy(c->items, resp->items, sizeof *c->items * (size_t)c->nItems);
+              }
+            }
+            pthread_mutex_unlock(&pullTrava);
+          }
+        } else if (destinoAtual(a->destino, &atual) && !strcmp(atual.base, a->base) &&
+                   ws_decl_aceita_pull(&atual.decl, WS_PULL_ITEMS)) {
           pthread_mutex_lock(&pullTrava);
           c = pullSlot(a->destino, 1);
-          if (c) {
-            int ttl = atual.decl.pullTtlS > 0 ? atual.decl.pullTtlS : 300;
-            c->valido = 1;
-            c->buscadoS = agora;
-            c->bloqueadoAteS = 0;
-            c->ttlS = ttl > 86400 ? 86400 : ttl;
-            if (resp->versao[0]) snprintf(c->versao, sizeof c->versao, "%s", resp->versao);
-            if (resp->temItems) {
-              c->nItems = resp->nItems < WS_PULL_MAX ? resp->nItems : WS_PULL_MAX;
-              if (c->nItems > 0) memcpy(c->items, resp->items, sizeof *c->items * (size_t)c->nItems);
-            }
-          }
+          if (c) c->bloqueadoAteS = agora + 60;
           pthread_mutex_unlock(&pullTrava);
         }
         free(resp);
