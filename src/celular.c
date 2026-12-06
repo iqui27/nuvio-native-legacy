@@ -292,7 +292,8 @@ int celular_pegar(char *dst, size_t n) {
 }
 
 int celular_segredo_disponivel(void) {
-  return tlsCarregar();
+  // O certificado efemero local nao autentica a TV no navegador do celular.
+  return 0;
 }
 
 void celular_teste_validade_s(int segundos) {
@@ -1110,7 +1111,7 @@ int celular_abrir_link(const char *titulo,const char *destino) {
 int celular_abrir_segredo(const char *titulo) {
   int ok;
   if (!celular_segredo_disponivel()) {
-    snprintf(motivoFalha, sizeof motivoFalha, "tls unavailable");
+    snprintf(motivoFalha, sizeof motivoFalha, "trusted TLS identity unavailable");
     return 0;
   }
   proximaSegredo = 1;

@@ -12,7 +12,6 @@
 #include "lembrete.h"
 #include "perfisessao.h"
 #include "sensepolitica.h"
-#include "qr.h"
 #include "rede.h"
 
 #include <assert.h>
@@ -24,7 +23,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 // ------------------------------------------------------------------ stubs ----
@@ -318,24 +316,6 @@ static int temBlocoFallbackLocal(const SenseResposta *r) {
   return 0;
 }
 
-static int rodarCurl(const char *args, char *out, size_t cap) {
-  char cmd[1200];
-  FILE *f;
-  size_t tot = 0;
-  int rc;
-  snprintf(cmd, sizeof cmd, "curl -sS %s 2>&1", args);
-  f = popen(cmd, "r");
-  assert(f != NULL);
-  while (tot + 1 < cap) {
-    size_t rd = fread(out + tot, 1, cap - 1 - tot, f);
-    if (!rd) break;
-    tot += rd;
-  }
-  out[tot] = 0;
-  rc = pclose(f);
-  return WIFEXITED(rc) ? WEXITSTATUS(rc) : -1;
-}
-
 // ------------------------------------------------------------------ testes ---
 static void testeArmazenamentoEIpc(void) {
   char path[512], ipcPath[512], tmpA[512], tmpB[512], buf[600];
@@ -457,82 +437,14 @@ static void testeArmazenamentoEIpc(void) {
   sensebyok_esquecer_tudo();
 }
 
-static void testeHttpsPareamento(void) {
-  Qr qr;
-  char url[128], origOk[96], origRuim[96], args[1024], out[16384], keyOut[256];
-  int porta, rc;
-
-  assert(celular_segredo_disponivel() == 1);
-  assert(celular_abrir_segredo("Chave da API") == 1);
-  snprintf(url, sizeof url, "%s", celular_url());
-  porta = celular_porta();
-  assert(strncmp(url, "https://127.0.0.1:", 18) == 0);
-  assert(porta > 0);
-  assert(qr_gerar(&qr, url) == 1 && qr.lado > 0);
-
-  // HTTP plano no mesmo socket TLS deve falhar.
-  snprintf(args, sizeof args, "--max-time 2 http://127.0.0.1:%d/teste", porta);
-  rc = rodarCurl(args, out, sizeof out);
-  assert(rc != 0);
-
-  // HTTPS GET verifica cabecalhos de seguranca e <input type=password>.
-  snprintf(args, sizeof args, "-k --max-time 3 -i %s", url);
-  rc = rodarCurl(args, out, sizeof out);
-  assert(rc == 0);
-  assert(strstr(out, "200 OK") != NULL);
-  assert(strstr(out, "Cache-Control: no-store") != NULL);
-  assert(strstr(out, "Referrer-Policy: same-origin") != NULL);
-  assert(strstr(out, "default-src 'none'") != NULL);
-  assert(strstr(out, "form-action 'self'") != NULL);
-  assert(strstr(out, "frame-ancestors 'none'") != NULL);
-  assert(strstr(out, "<input type=password") != NULL);
-  assert(strstr(out, "<script") == NULL);
-
-  // Origin HTTP (esquema errado) ou de terceiro deve retornar 403.
-  snprintf(origRuim, sizeof origRuim, "http://127.0.0.1:%d", porta);
-  snprintf(args, sizeof args, "-k --max-time 3 -o /dev/null -w '%%{http_code}' -H 'Origin: %s' --data-urlencode 't=sk-x' %s",
-           origRuim, url);
-  rc = rodarCurl(args, out, sizeof out);
-  assert(rc == 0 && strcmp(out, "403") == 0);
-
-  snprintf(args, sizeof args, "-k --max-time 3 -o /dev/null -w '%%{http_code}' -H 'Origin: https://evil.test' --data-urlencode 't=sk-x' %s",
-           url);
-  rc = rodarCurl(args, out, sizeof out);
-  assert(rc == 0 && strcmp(out, "403") == 0);
-
-  // POST valido com Origin HTTPS entrega a chave e fecha o servidor (uso unico), sem eco no HTML.
-  snprintf(origOk, sizeof origOk, "https://127.0.0.1:%d", porta);
-  snprintf(args, sizeof args, "-k --max-time 3 -i -H 'Origin: %s' --data-urlencode 't=sk-ant-tls-pareado-8811' %s",
-           origOk, url);
-  rc = rodarCurl(args, out, sizeof out);
-  assert(rc == 0);
-  assert(strstr(out, "200 OK") != NULL);
-  assert(strstr(out, "sk-ant-tls-pareado-8811") == NULL);
-  assert(celular_estado() == CEL_RECEBIDO);
-  assert(celular_pegar(keyOut, sizeof keyOut) == 1);
-  assert(strcmp(keyOut, "sk-ant-tls-pareado-8811") == 0);
-
-  // Uso unico: segunda chamada falha apos fechamento do servidor.
-  for (int i = 0; i < 40 && celular_conectado(); i++) {
-    struct timespec ts = { 0, 10000000L };
-    nanosleep(&ts, NULL);
-  }
-  snprintf(args, sizeof args, "-k --max-time 2 %s", url);
-  rc = rodarCurl(args, out, sizeof out);
-  assert(rc != 0);
-  celular_fechar();
-
-  // Expiracao curta transita para CEL_EXPIROU.
-  celular_teste_validade_s(1);
-  assert(celular_abrir_segredo("Chave da API") == 1);
-  for (int i = 0; i < 40; i++) {
-    if (celular_estado() == CEL_EXPIROU) break;
-    struct timespec ts = { 0, 100000000L };
-    nanosleep(&ts, NULL);
-  }
-  assert(celular_estado() == CEL_EXPIROU);
-  celular_teste_validade_s(0);
-  celular_fechar();
+static void testePareamentoSemIdentidade(void) {
+  assert(celular_segredo_disponivel() == 0);
+  assert(celular_abrir_segredo("Chave da API") == 0);
+  assert(celular_estado() == CEL_PARADO);
+  assert(celular_porta() == 0);
+  assert(!celular_url()[0]);
+  char recebido[SENSE_BYOK_CHAVE_MAX + 1];
+  assert(celular_pegar(recebido, sizeof recebido) == 0);
 }
 
 static void testeQuatroProvedores(void) {
@@ -797,7 +709,7 @@ int main(void) {
   assert(chmod(gDir, 0700) == 0);
 
   testeArmazenamentoEIpc();
-  testeHttpsPareamento();
+  testePareamentoSemIdentidade();
   testeQuatroProvedores();
   testeFallbacksEValidacao();
   testeEnvelopeComDozeCandidatos();
@@ -806,6 +718,6 @@ int main(void) {
   senseacao_encerrar();
   sensebyok_esquecer_tudo();
   rmdir(gDir);
-  printf("PASS: sense_byok (storage 0600, IPC, HTTPS/TLS, 4 provedores, fallbacks, cancelamento)\n");
+  printf("PASS: sense_byok (storage 0600, IPC, QR indisponivel sem identidade, 4 provedores, fallbacks, cancelamento)\n");
   return 0;
 }

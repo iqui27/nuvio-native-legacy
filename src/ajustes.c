@@ -14489,7 +14489,7 @@ static void byokEditorDesenhar(void) {
       txt_desenhar_alpha(ul, tx, ty, 0.72f);
     }
     y += qLado + 16.0f;
-  } else {
+  } else if (qrOk) {
     TxtLinha ipcTxt = txt_linha_corta(TXT_V2_18, i18n(FT_SENSE_BYOK_IPC),
                                       243, 242, 239, 150, m.w - 2 * pad);
     txt_desenhar(ipcTxt, x, y);
