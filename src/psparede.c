@@ -93,7 +93,7 @@ void psparede_registrar(void) {
   carregar();
   p = achar(perfil);
   // PIN: o que a pessoa viu e dela. A parede some, e nao fica uma velha.
-  if (!ativo || ativo->temPin) {
+  if (perfis_acesso_protegido(ativo)) {
     if (p) { *p = paredes[--nParedes]; gravar(); }
     return;
   }

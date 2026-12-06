@@ -20,14 +20,18 @@
 //      rede (e o aviso da tela, nao um crash).
 //
 //   bash tests/perfis21.sh
+#define AJUSTES_TESTE 1
 #include "perfis.h"
 #include "../src/perfisedit.c"
+#include <unistd.h>
 
 int ajustes_animacoes_reduzidas(void) { return 1; }
 int teclado_aberto(void) { return 0; }
 void teclado_atualizar(float dt, Uint32 agora) { (void)dt; (void)agora; }
 int teclado_resultado(void) { return 0; }
 const char *teclado_texto(void) { return ""; }
+void teclado_perfis_abrir(const char *nome, int max, int criando) { (void)nome; (void)max; (void)criando; }
+void teclado_evento(const SDL_Event *e) { (void)e; }
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,18 +81,64 @@ void arteesc_definir_perfil(int p) { (void)p; }
 static int addonsDoPrincipal = 1;
 int ajustes_addons_do_principal(void) { return addonsDoPrincipal; }
 
-const char *sessao_usuario(void) { return "usuario-de-teste"; }
+static pthread_mutex_t stubTrava = PTHREAD_MUTEX_INITIALIZER;
+static const char * _Atomic usuarioPtr;
+static char tokenAtual[128] = "test-token";
+static char ultimoPushToken[128];
+static char pushAtualizado[2048];
+static int recusarModo = -1; // -1 proibido, 0 renova mesma conta, 1 troca conta, 2 falha renovacao
+static int forcar401Primeiro, pushTentativas, recusas;
+
+const char *sessao_usuario(void) {
+  const char *u = atomic_load(&usuarioPtr);
+  return u ? u : "usuario-de-teste";
+}
 int sessao_identidade_local_copiar(char *usuario, size_t nUsuario, char *jwt, size_t nJwt) {
+  pthread_mutex_lock(&stubTrava);
   snprintf(usuario, nUsuario, "%s", sessao_usuario());
-  snprintf(jwt, nJwt, "test-token");
+  snprintf(jwt, nJwt, "%s", tokenAtual);
+  pthread_mutex_unlock(&stubTrava);
   return 1;
 }
-void sessao_token_recusado(const char *tok) { (void)tok; assert(0); }
+void sessao_token_recusado(const char *tok) {
+  (void)tok;
+  pthread_mutex_lock(&stubTrava);
+  recusas++;
+  if (recusarModo == 0) {
+    perfis_invalidar_token();
+    snprintf(tokenAtual, sizeof tokenAtual, "test-token-2");
+  } else if (recusarModo == 1) {
+    perfis_invalidar_sessao();
+    atomic_store(&usuarioPtr, "outra-conta");
+    snprintf(tokenAtual, sizeof tokenAtual, "other-token");
+  } else if (recusarModo == 2) {
+    perfis_invalidar_token();
+  } else {
+    pthread_mutex_unlock(&stubTrava);
+    assert(0);
+    return;
+  }
+  pthread_mutex_unlock(&stubTrava);
+}
 char *sessao_rpc(const char *funcao, const char *corpoJson, int *status);
 const char *nuvem_url(void) { return "https://exemplo.invalido"; }
 char *nuvem_rpc_com(const char *f, const char *c, const char *b, int *s) {
-  if (b) { assert(!strcmp(b, "test-token")); return sessao_rpc(f, c, s); }
-  if (s) *s = 0; return NULL;
+  if (!b) { if (s) *s = 0; return NULL; }
+  pthread_mutex_lock(&stubTrava);
+  int push = !strcmp(f, "sync_push_profiles");
+  if (push) {
+    pushTentativas++;
+    snprintf(ultimoPushToken, sizeof ultimoPushToken, "%s", b);
+    if (forcar401Primeiro) {
+      forcar401Primeiro = 0;
+      pthread_mutex_unlock(&stubTrava);
+      if (s) *s = 401;
+      return strdup("{\"message\":\"JWT expired\"}");
+    }
+  }
+  assert(!strcmp(b, tokenAtual));
+  pthread_mutex_unlock(&stubTrava);
+  return sessao_rpc(f, c, s);
 }
 
 // O "servidor" da vez. pushCorpo guarda o corpo de sync_push_profiles e
@@ -98,7 +148,31 @@ static char pushCorpo[8192];
 static char removerCorpo[256];
 // A lista que o "servidor" tem AGORA: o push anterior valeu.
 static char pushResposta[2048];
+static char locksResposta[2048];
 static int redeCaida;
+
+static void montarLocksResposta(void) {
+  const char *p = pushResposta;
+  size_t usados = 1;
+  int primeiro = 1;
+  locksResposta[0] = '[';
+  while ((p = strstr(p, "\"profile_index\":")) != NULL) {
+    int indice = atoi(p + 16);
+    int n = snprintf(locksResposta + usados, sizeof locksResposta - usados,
+                     "%s{\"profile_index\":%d,\"pin_enabled\":%s}",
+                     primeiro ? "" : ",", indice, indice == 1 ? "true" : "false");
+    if (n < 0 || (size_t)n >= sizeof locksResposta - usados) {
+      locksResposta[0] = 0;
+      return;
+    }
+    usados += (size_t)n;
+    primeiro = 0;
+    p += 16;
+  }
+  if (usados + 1 >= sizeof locksResposta) { locksResposta[0] = 0; return; }
+  locksResposta[usados++] = ']';
+  locksResposta[usados] = 0;
+}
 
 char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
   const char *r = NULL;
@@ -111,12 +185,19 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
     return strdup(pushResposta);
   } else if (!strcmp(funcao, "sync_push_profiles")) {
     snprintf(pushCorpo, sizeof pushCorpo, "%s", corpoJson ? corpoJson : "");
+    pthread_mutex_lock(&stubTrava);
+    if (pushAtualizado[0]) {
+      snprintf(pushResposta, sizeof pushResposta, "%s", pushAtualizado);
+      pushAtualizado[0] = 0;
+    }
+    pthread_mutex_unlock(&stubTrava);
     r = "[]";
   } else if (!strcmp(funcao, "sync_delete_profile_data")) {
     snprintf(removerCorpo, sizeof removerCorpo, "%s", corpoJson ? corpoJson : "");
     r = "[]";
   } else if (!strcmp(funcao, "sync_pull_profile_locks")) {
-    r = "[{\"profile_index\":1,\"pin_enabled\":true}]";
+    montarLocksResposta();
+    r = locksResposta;
   }
   return r ? strdup(r) : NULL;
 }
@@ -215,7 +296,8 @@ int main(int argc, char **argv) {
     "[{\"profile_index\":1,\"name\":\"Locked\"}]");
   assert(perfis_puxar() == 1);
   assert(perfis_item(0)->temPin);
-  aberto = fioVivo = 1;
+  aberto = 1;
+  est = PEX_SALVANDO;
   atomic_store(&pexResultado, 1);
   perfisedit_atualizar(0.016f, 0);
   assert(!perfis_pode_dispensar());
@@ -228,7 +310,7 @@ int main(int argc, char **argv) {
   snprintf(pushResposta, sizeof pushResposta,
     "[{\"profile_index\":3,\"name\":\"Open\"}]");
   assert(perfis_puxar() == 1);
-  fioVivo = 1;
+  est = PEX_SALVANDO;
   atomic_store(&pexResultado, 1);
   perfisedit_atualizar(0.016f, 0);
   assert(perfis_ativo() == 3 && perfis_pode_dispensar());
@@ -237,6 +319,102 @@ int main(int argc, char **argv) {
   redeCaida = 1;
   assert(perfis_push_lista(l, n) == -1);
   assert(perfis_remover(2) == -1);
+
+  // 7) BUG_0001: 401 token renewal keeps edit alive and exits PEX_SALVANDO;
+  //    identity switch or renewal failure also never leaves the modal stuck.
+  redeCaida = 0;
+  {
+    SDL_Event back = { .type = SDL_KEYDOWN };
+    back.key.keysym.sym = SDLK_ESCAPE;
+
+    // A) 401 -> same-account token refresh retries and returns to list.
+    pthread_mutex_lock(&stubTrava);
+    atomic_store(&usuarioPtr, "usuario-de-teste");
+    snprintf(tokenAtual, sizeof tokenAtual, "test-token");
+    ultimoPushToken[0] = 0;
+    recusarModo = 0;
+    forcar401Primeiro = 1;
+    pushTentativas = recusas = 0;
+    snprintf(pushResposta, sizeof pushResposta,
+      "[{\"profile_index\":1,\"name\":\"Henrique\",\"avatar_color_hex\":\"#1E88E5\"}]");
+    snprintf(pushAtualizado, sizeof pushAtualizado,
+      "[{\"profile_index\":1,\"name\":\"Ana Maria\",\"avatar_color_hex\":\"#1E88E5\"}]");
+    pthread_mutex_unlock(&stubTrava);
+    assert(perfis_puxar() == 1);
+    uint64_t sessAntes = perfis_sessao_geracao();
+    uint64_t idAntes = perfis_identidade_geracao();
+    aberto = 1; est = PEX_ACAO; alvo = 1; focoLista = 0;
+    salvar("Ana Maria", NULL, 0);
+    assert(est == PEX_SALVANDO);
+    perfisedit_evento(&back);
+    assert(aberto && est == PEX_SALVANDO);
+    for (int k = 0; k < 2000 && (est == PEX_SALVANDO || atomic_load(&pexFiosEmVoo)); k++) {
+      perfisedit_atualizar(0.016f, 0);
+      usleep(1000);
+    }
+    perfisedit_atualizar(0.016f, 0);
+    assert(atomic_load(&pexFiosEmVoo) == 0);
+    assert(perfis_sessao_geracao() > sessAntes && perfis_identidade_atual(idAntes));
+    assert(recusas == 1 && pushTentativas == 2 && !strcmp(ultimoPushToken, "test-token-2"));
+    assert(aberto && est == PEX_LISTA && !strcmp(perfis_item(0)->nome, "Ana Maria"));
+    perfisedit_evento(&back);
+    assert(!aberto);
+
+    // B) 401 -> account identity change closes modal without retrying as new account.
+    pthread_mutex_lock(&stubTrava);
+    snprintf(tokenAtual, sizeof tokenAtual, "test-token");
+    ultimoPushToken[0] = 0;
+    pushAtualizado[0] = 0;
+    recusarModo = 1;
+    forcar401Primeiro = 1;
+    pushTentativas = recusas = 0;
+    pthread_mutex_unlock(&stubTrava);
+    idAntes = perfis_identidade_geracao();
+    aberto = 1; est = PEX_ACAO; alvo = 1; focoLista = 0;
+    salvar("Vazado", NULL, 0);
+    for (int k = 0; k < 2000 && (aberto || atomic_load(&pexFiosEmVoo)); k++) {
+      perfisedit_atualizar(0.016f, 0);
+      usleep(1000);
+    }
+    perfisedit_atualizar(0.016f, 0);
+    assert(atomic_load(&pexFiosEmVoo) == 0);
+    assert(recusas == 1 && pushTentativas == 1 && strcmp(ultimoPushToken, "other-token") != 0);
+    assert(!perfis_identidade_atual(idAntes) && !aberto);
+
+    // C) 401 -> failed renewal (token unchanged) moves modal to PEX_ERRO, Back recovers.
+    pthread_mutex_lock(&stubTrava);
+    atomic_store(&usuarioPtr, "usuario-de-teste");
+    snprintf(tokenAtual, sizeof tokenAtual, "test-token");
+    ultimoPushToken[0] = 0;
+    recusarModo = 2;
+    forcar401Primeiro = 1;
+    pushTentativas = recusas = 0;
+    pthread_mutex_unlock(&stubTrava);
+    assert(perfis_puxar() == 1);
+    aberto = 1; est = PEX_ACAO; alvo = 1; focoLista = 0;
+    salvar("Sem Rede", NULL, 0);
+    for (int k = 0; k < 2000 && (est == PEX_SALVANDO || atomic_load(&pexFiosEmVoo)); k++) {
+      perfisedit_atualizar(0.016f, 0);
+      usleep(1000);
+    }
+    perfisedit_atualizar(0.016f, 0);
+    assert(atomic_load(&pexFiosEmVoo) == 0);
+    assert(recusas == 1 && pushTentativas == 1 && aberto && est == PEX_ERRO);
+    perfisedit_evento(&back);
+    assert(aberto && est == PEX_LISTA);
+    perfisedit_evento(&back);
+    assert(!aberto);
+
+    // D) Deferred UI-thread session invalidation leaves PEX_SALVANDO promptly.
+    pexAdiarTeste = 1;
+    aberto = 1; est = PEX_ACAO; alvo = 1; focoLista = 0;
+    salvar("Adiado", NULL, 0);
+    assert(aberto && est == PEX_SALVANDO && pexIdentidade != 0);
+    perfis_invalidar_sessao();
+    perfisedit_atualizar(0.016f, 0);
+    assert(!aberto);
+    pexAdiarTeste = 0;
+  }
 
   printf("perfis21: tudo ok\n");
   return 0;

@@ -68,6 +68,11 @@ void perfis_definir_ativo(int indice);
 uint64_t perfis_sessao_geracao(void);
 // Account boundaries invalidate workers without confirming or bypassing a PIN.
 void perfis_invalidar_sessao(void);
+// Token refresh (HTTP 401 on same account) advances sessaoGeracao for screen
+// recovery without invalidating an active edit on the same account identity.
+void perfis_invalidar_token(void);
+uint64_t perfis_identidade_geracao(void);
+int perfis_identidade_atual(uint64_t geracao);
 int perfis_sessao_atual(uint64_t geracao);
 int perfis_sessao_travar(uint64_t geracao);
 void perfis_sessao_destravar(void);
@@ -143,9 +148,14 @@ int  perfis_indice_sugerido(void);
 typedef enum {
   PERFIL_ACAO_NADA = 0,   // slot que nao existe
   PERFIL_ACAO_ENTRAR,     // pode entrar direto
-  PERFIL_ACAO_PIN         // travado: pedir o PIN antes
+  PERFIL_ACAO_PIN,        // travado: pedir o PIN antes
+  PERFIL_ACAO_BLOQUEADA   // o estado do PIN ainda nao foi confirmado
 } PerfilAcao;
 PerfilAcao perfis_acao(int i);
+// O cache so deixa de ser tratado como protegido depois de um snapshot completo.
+int perfis_acesso_protegido(const ContaPerfil *p);
+// pinConfirmado so e verdadeiro apos uma verificacao de PIN bem-sucedida.
+int perfis_entrada_autorizada(int i, int pinConfirmado);
 
 // Valida o PIN de um perfil travado. BLOQUEIA.
 //
@@ -201,6 +211,14 @@ int  perfis_push_lista(const PerfisPush *l, int n);
 
 // Apaga o perfil da conta (BLOQUEIA — fio). 1 aceito, -1 sem rede.
 int  perfis_remover(int indice);
+#ifndef __cplusplus
+#include <pthread.h>
+#include <stdatomic.h>
+// A edição usa a identidade capturada ao enviar e só publica enquanto o modal estiver ativo.
+int perfis_editar_sessao(uint64_t identidade, const char *usuario, const char *jwt,
+                         const PerfisPush *l, int n, int apagar, const atomic_uint *geracao,
+                         unsigned esperada, pthread_mutex_t *trava);
+#endif
 
 // Esquece os perfis, o dono e a escolha gravada. Chamado ao SAIR: manter a
 // escolha faria a conta seguinte comecar sincronizando o `p_profile_id` da
