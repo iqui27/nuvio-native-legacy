@@ -24,7 +24,8 @@
 // proprio KEYUP. A identidade e o scancode (o .tpk manda Return, KP_Enter e
 // Select como a mesma ACAO SDLK_RETURN, com o scancode da tecla fisica:
 // tpkteclas.c); sem scancode, a tecla (sym).
-#define OKGESTO_TECLAS 4
+// Perfis tambem retém as teclas Voltar e os dois conjuntos de dígitos.
+#define OKGESTO_TECLAS 32
 typedef struct {
   int id[OKGESTO_TECLAS];      // tecla fisica do gesto em curso (0 = livre)
   int dono[OKGESTO_TECLAS];    // a tela onde ele comecou
@@ -35,6 +36,7 @@ static inline int okgesto_tecla_ok(SDL_Keycode k) {
 }
 // Identidade fisica de um evento de OK (> 0), ou 0 se nao e OK.
 static inline int okgesto_id(const SDL_Event *e) {
+  if (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) return 0;
   SDL_Keycode k = e->key.keysym.sym;
   if (!okgesto_tecla_ok(k)) return 0;
   if (e->key.keysym.scancode != SDL_SCANCODE_UNKNOWN) return (int)e->key.keysym.scancode;

@@ -16,8 +16,8 @@
 //
 // A REDE NUNCA NO FIO DO QUADRO: push e delete BLOQUEIAM (perfis.c), entao
 // rodam num fio proprio — o mesmo molde do fio do PIN em perfilsel.c. Enquanto
-// o fio vive, o modal diz "Salvando..." e engole o teclado; sem rede, o aviso
-// e o mesmo da tela de PIN, e nada e gravado.
+// o fio vive, o modal mostra "Salvando..." e bloqueia a entrada. A falha
+// informa que a alteração não foi salva e devolve o foco à lista com OK ou Back.
 #ifndef NV_PERFISEDIT_H
 #define NV_PERFISEDIT_H
 #include <SDL2/SDL.h>
@@ -31,5 +31,11 @@ void perfisedit_atualizar(float dt, Uint32 agora);
 void perfisedit_desenhar(Uint32 agora);
 // Foco da lista, para os testes.
 int  perfisedit_foco(void);
+
+#ifdef AJUSTES_TESTE
+void perfisedit_teste_adiar(int ligado);
+void perfisedit_teste_resultado(int resultado);
+int perfisedit_teste_camada(void);
+#endif
 
 #endif

@@ -32,6 +32,8 @@ int ajustes_addons_do_principal(void);
 #include <stdatomic.h>
 
 static _Atomic uint64_t sessaoGeracao = 1;
+static _Atomic uint64_t identidadeGeracao = 1;
+static atomic_int pinEstadoConfirmado;
 static pthread_mutex_t sessaoTrava;
 static pthread_once_t sessaoUmaVez = PTHREAD_ONCE_INIT;
 static void (*sessaoAntes)(void);
@@ -46,10 +48,21 @@ uint64_t perfis_sessao_geracao(void) {
   return atomic_load_explicit(&sessaoGeracao, memory_order_acquire);
 }
 int perfis_sessao_atual(uint64_t geracao) { return geracao == perfis_sessao_geracao(); }
+uint64_t perfis_identidade_geracao(void) {
+  return atomic_load_explicit(&identidadeGeracao, memory_order_acquire);
+}
+int perfis_identidade_atual(uint64_t geracao) { return geracao == perfis_identidade_geracao(); }
 int perfis_sessao_travar(uint64_t geracao) {
   pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
   pthread_mutex_lock(&sessaoTrava);
   if (perfis_sessao_atual(geracao)) return 1;
+  pthread_mutex_unlock(&sessaoTrava);
+  return 0;
+}
+static int perfis_identidade_travar(uint64_t geracao) {
+  pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
+  pthread_mutex_lock(&sessaoTrava);
+  if (perfis_identidade_atual(geracao)) return 1;
   pthread_mutex_unlock(&sessaoTrava);
   return 0;
 }
@@ -59,10 +72,23 @@ static void sessaoAvancar(void) {
   uint64_t g = atomic_fetch_add_explicit(&sessaoGeracao, 1, memory_order_acq_rel) + 1;
   if (!g) atomic_fetch_add_explicit(&sessaoGeracao, 1, memory_order_acq_rel);
 }
+static void identidadeAvancar(void) {
+  uint64_t g = atomic_fetch_add_explicit(&identidadeGeracao, 1, memory_order_acq_rel) + 1;
+  if (!g) atomic_fetch_add_explicit(&identidadeGeracao, 1, memory_order_acq_rel);
+  sessaoAvancar();
+}
 void perfis_invalidar_sessao(void) {
   pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
   pthread_mutex_lock(&sessaoTrava);
+  identidadeAvancar();
+  atomic_store_explicit(&pinEstadoConfirmado, 0, memory_order_release);
+  pthread_mutex_unlock(&sessaoTrava);
+}
+void perfis_invalidar_token(void) {
+  pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
+  pthread_mutex_lock(&sessaoTrava);
   sessaoAvancar();
+  atomic_store_explicit(&pinEstadoConfirmado, 0, memory_order_release);
   pthread_mutex_unlock(&sessaoTrava);
 }
 
@@ -105,33 +131,44 @@ extern void sessao_token_recusado(const char *) __attribute__((weak_import));
 #endif
 typedef struct {
   uint64_t sessao;
+  uint64_t identidade;
+  int usarIdentidade;
   char usuario[80], jwt[3000];
   int legado;
+  const atomic_uint *edicao;
+  unsigned geracaoEdicao;
+  pthread_mutex_t *travaEdicao;
 } PedidoPerfis;
 static int pedidoPerfisAtual(const PedidoPerfis *p) {
-  return perfis_sessao_atual(p->sessao) && !strcmp(p->usuario, sessao_usuario());
+  int gerOk = p->usarIdentidade ? perfis_identidade_atual(p->identidade)
+                                : perfis_sessao_atual(p->sessao);
+  return gerOk && !strcmp(p->usuario, sessao_usuario()) &&
+         (!p->edicao || p->geracaoEdicao == atomic_load(p->edicao));
 }
-static char *rpcPerfis(PedidoPerfis *p, const char *funcao, int *st) {
+static char *rpcPerfisCorpo(PedidoPerfis *p, const char *funcao, const char *corpo, int *st) {
   char *r;
   int status = 0;
   if (st) *st = 0;
   if (!pedidoPerfisAtual(p) || (!p->legado && !p->jwt[0])) return NULL;
-  r = p->legado ? sessao_rpc(funcao, "{}", &status)
-                : nuvem_rpc_com(funcao, "{}", p->jwt, &status);
+  r = p->legado ? sessao_rpc(funcao, corpo, &status)
+                : nuvem_rpc_com(funcao, corpo, p->jwt, &status);
   if (!p->legado && status == 401 && pedidoPerfisAtual(p) &&
       sessao_identidade_local_copiar && sessao_token_recusado) {
     char usuario[80], jwt[3000];
     sessao_token_recusado(p->jwt);
     if (sessao_identidade_local_copiar(usuario, sizeof usuario, jwt, sizeof jwt) &&
-        !strcmp(usuario, p->usuario) && pedidoPerfisAtual(p)) {
+        !strcmp(usuario, p->usuario) && strcmp(jwt, p->jwt) && pedidoPerfisAtual(p)) {
       snprintf(p->jwt, sizeof p->jwt, "%s", jwt);
-      free(r); r = nuvem_rpc_com(funcao, "{}", p->jwt, &status);
+      free(r); r = nuvem_rpc_com(funcao, corpo, p->jwt, &status);
     }
     memset(jwt, 0, sizeof jwt);
   }
   if (!pedidoPerfisAtual(p)) { free(r); return NULL; }
   if (st) *st = status;
   return r;
+}
+static char *rpcPerfis(PedidoPerfis *p, const char *funcao, int *st) {
+  return rpcPerfisCorpo(p, funcao, "{}", st);
 }
 static void lerDono(PedidoPerfis *pedido, char destino[64]) {
   char *r;
@@ -295,17 +332,22 @@ static int avatarOficial(const char *id, char *dst, size_t tam) {
   return 0;
 }
 
+static int pedidoTravar(const PedidoPerfis *p) {
+  return p->usarIdentidade ? perfis_identidade_travar(p->identidade)
+                           : perfis_sessao_travar(p->sessao);
+}
 static int puxarPerfis(PedidoPerfis *pedido) {
   char *r;
   int st = 0;
   const char *p;
   ContaPerfil tmp[CONTA_PERFIL_MAX];
   char novoDono[64];
-  int novos, publicarCache = 0;
-  if (!perfis_sessao_travar(pedido->sessao)) return 0;
+  int novos, publicarCache = 0, snapshotPins = 0;
+  if (!pedidoTravar(pedido)) return 0;
   if (!pedidoPerfisAtual(pedido)) { perfis_sessao_destravar(); return 0; }
   memcpy(tmp, lista, sizeof tmp); novos = n;
   snprintf(novoDono, sizeof novoDono, "%s", dono);
+  atomic_store_explicit(&pinEstadoConfirmado, 0, memory_order_release);
   perfis_sessao_destravar();
 
   lerDono(pedido, novoDono);
@@ -383,34 +425,64 @@ static int puxarPerfis(PedidoPerfis *pedido) {
   // Travas: um perfil com PIN nao pode ser aberto so por estar na lista.
   r = rpcPerfis(pedido, "sync_pull_profile_locks", &st);
   if (r && st >= 200 && st < 300) {
+    int vistos[CONTA_PERFIL_MAX] = {0};
+    const char *inicio = r, *fim, *apos, *primeiro;
+    int completo = 1;
+    while (*inicio && (unsigned char)*inicio <= ' ') inicio++;
+    if (*inicio != '[') completo = 0;
+    fim = completo ? js_fim(inicio) : NULL;
+    completo = completo && fim > inicio && fim[-1] == ']';
+    apos = fim;
+    while (apos && *apos && (unsigned char)*apos <= ' ') apos++;
+    if (!apos || *apos) completo = 0;
+    if (*inicio == '[') {
+      primeiro = inicio + 1;
+      while (*primeiro && (unsigned char)*primeiro <= ' ') primeiro++;
+      if (novos == 0 && *primeiro != ']') completo = 0;
+    }
     for (p = js_raiz_array(r); p; p = js_prox(js_fim(p))) {
       const char *f = js_fim(p);
       int idx = (int)js_num(p, f, "profile_id", 0);
       char b[16];
-      int i, travado;
+      int i, travado, pinValido;
       if (!idx) idx = (int)js_num(p, f, "profile_index", 0);
       // MEDIDO: esta RPC devolve UMA LINHA POR PERFIL, com `pin_enabled` false
       // quando nao ha PIN — nao e uma lista so dos travados. Marcar todo perfil
       // que aparece aqui trancava TODOS eles, e como nenhum tem PIN nenhuma
       // digitacao seria aceita: ninguem entraria na propria conta.
-      travado = js_bruto(p, f, "pin_enabled", b, sizeof b)
-                ? (strcmp(b, "true") == 0) : 0;
+      pinValido = js_bruto(p, f, "pin_enabled", b, sizeof b) &&
+                  (!strcmp(b, "true") || !strcmp(b, "false"));
+      if (!pinValido) { completo = 0; continue; }
+      travado = strcmp(b, "true") == 0;
       for (i = 0; i < novos; i++)
-        if (tmp[i].indice == idx) tmp[i].temPin = travado;
+        if (tmp[i].indice == idx) {
+          if (vistos[i]) completo = 0;
+          tmp[i].temPin = travado;
+          vistos[i] = 1;
+        }
     }
+    for (int i = 0; i < novos; i++) if (!vistos[i]) completo = 0;
+    snapshotPins = completo;
   }
   free(r);
 
   publicarCache = 1;
 publicar:
-  if (!perfis_sessao_travar(pedido->sessao)) return 0;
-  if (!pedidoPerfisAtual(pedido)) { perfis_sessao_destravar(); return 0; }
+  if (!pedidoTravar(pedido)) return 0;
+  if (pedido->travaEdicao) pthread_mutex_lock(pedido->travaEdicao);
+  if (!pedidoPerfisAtual(pedido)) {
+    if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
+    perfis_sessao_destravar();
+    return 0;
+  }
   if(dono[0] && strcmp(dono,novoDono))admin_pin_esquecer();
   memcpy(lista, tmp, sizeof lista); n = novos;
   snprintf(dono, sizeof dono, "%s", novoDono);
+  atomic_store_explicit(&pinEstadoConfirmado, snapshotPins, memory_order_release);
   if (publicarCache) gravarCache();
   printf("[perfis] %d perfil(is), dono=%s, ativo=%d\n", n, dono, ativo);
   int quantidade = n;
+  if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
   perfis_sessao_destravar();
   return quantidade;
 }
@@ -454,6 +526,7 @@ void perfis_teste_definir(const char *const *nomes, const int *pin, int quantos,
     if(getenv("NUVIO_AJ_QUADROS"))snprintf(lista[i].corHex,sizeof lista[i].corHex,"#7B55FF");
   }
   ativo = ativo_;
+  atomic_store_explicit(&pinEstadoConfirmado, 1, memory_order_release);
 }
 #endif
 int           perfis_n(void)         { return n; }
@@ -494,6 +567,7 @@ int perfis_ativo_addons(void) {
 }
 
 void perfis_carregar_ativo(void) {
+  atomic_store_explicit(&pinEstadoConfirmado, 0, memory_order_release);
   char *b = dados_ler(ARQ_ATIVO);
   if (b) {
     int v = atoi(b);
@@ -527,7 +601,7 @@ void perfis_definir_ativo(int indice) {
   if (sessaoAntes) sessaoAntes();
   pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
   pthread_mutex_lock(&sessaoTrava);
-  sessaoAvancar();
+  identidadeAvancar();
   atomic_store_explicit(&ativo, indice, memory_order_release);
   pthread_mutex_unlock(&sessaoTrava);
   fil_definir_perfil(indice);
@@ -559,8 +633,8 @@ void perfis_exigir_escolha(void) {
 
 int perfis_sem_escolha(void) {
   if (perfil_regra_tempo(0)) return 0;
-  if (n <= 0) return 1;
-  if (n == 1) return !lista[0].temPin && !admin_perfil_pin_definido(lista[0].indice) &&
+  if (n <= 0) return atomic_load_explicit(&pinEstadoConfirmado, memory_order_acquire);
+  if (n == 1) return !perfis_acesso_protegido(&lista[0]) &&
       !(lembrarUltimo && gravado && !perfis_item_ativo());
   return 0;
 }
@@ -582,7 +656,7 @@ int perfis_pode_dispensar(void) {
   // Sem o perfil na lista nao da para saber se ele esta travado; recusar e a
   // resposta segura. Com ele, o Voltar so vale quando nao ha PIN — senao a
   // tecla de voltar seria a chave da fechadura.
-  return p && !p->temPin && !admin_perfil_pin_definido(p->indice);
+  return p && !perfis_acesso_protegido(p);
 }
 
 int perfis_indice_sugerido(void) {
@@ -594,7 +668,23 @@ int perfis_indice_sugerido(void) {
 PerfilAcao perfis_acao(int i) {
   if (i < 0 || i >= n) return PERFIL_ACAO_NADA;
   if (lista[i].indice == perfis_ativo() && perfil_regra_tempo(0)) return PERFIL_ACAO_NADA;
-  return lista[i].temPin || admin_perfil_pin_definido(lista[i].indice) ? PERFIL_ACAO_PIN : PERFIL_ACAO_ENTRAR;
+  if (!perfis_acesso_protegido(&lista[i])) return PERFIL_ACAO_ENTRAR;
+  return lista[i].temPin || admin_perfil_pin_definido(lista[i].indice)
+    ? PERFIL_ACAO_PIN : PERFIL_ACAO_BLOQUEADA;
+}
+
+int perfis_pin_snapshot_confirmado(void) {
+  return atomic_load_explicit(&pinEstadoConfirmado, memory_order_acquire);
+}
+
+int perfis_acesso_protegido(const ContaPerfil *p) {
+  return !p || !perfis_pin_snapshot_confirmado() ||
+         p->temPin || admin_perfil_pin_definido(p->indice);
+}
+
+int perfis_entrada_autorizada(int i, int pinConfirmado) {
+  if (i < 0 || i >= n) return 0;
+  return pinConfirmado || !perfis_acesso_protegido(&lista[i]);
 }
 
 static int verificarPinConta(int indice, const char *pin) {
@@ -724,12 +814,33 @@ int perfis_remover(int indice) {
   return ok ? 1 : -1;
 }
 
+int perfis_editar_sessao(uint64_t identidade, const char *usuario, const char *jwt,
+                         const PerfisPush *l, int n, int apagar, const atomic_uint *geracao,
+                         unsigned esperada, pthread_mutex_t *trava) {
+  PedidoPerfis pedido = { .identidade = identidade, .usarIdentidade = 1, .edicao = geracao,
+                         .geracaoEdicao = esperada, .travaEdicao = trava };
+  char corpo[8192];
+  const char *rpc = apagar ? "sync_delete_profile_data" : "sync_push_profiles";
+  if (apagar) snprintf(corpo, sizeof corpo, "{\"p_profile_id\":%d}", apagar);
+  else if (!perfis_push_corpo(l, n, corpo, sizeof corpo)) return 0;
+  snprintf(pedido.usuario, sizeof pedido.usuario, "%s", usuario);
+  snprintf(pedido.jwt, sizeof pedido.jwt, "%s", jwt);
+  int st;
+  char *r = rpcPerfisCorpo(&pedido, rpc, corpo, &st);
+  int ok = r && st >= 200 && st < 300;
+  free(r);
+  if (ok) puxarPerfis(&pedido);
+  memset(pedido.jwt, 0, sizeof pedido.jwt);
+  return ok;
+}
+
 void perfis_esquecer(void) {
   admin_pin_esquecer();
   trava_invalidar_autorizacoes();
   pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
   pthread_mutex_lock(&sessaoTrava);
-  sessaoAvancar();
+  identidadeAvancar();
+  atomic_store_explicit(&pinEstadoConfirmado, 0, memory_order_release);
   memset(lista, 0, sizeof lista);
   n = 0;
   dono[0] = 0;
