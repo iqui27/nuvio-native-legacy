@@ -7,6 +7,7 @@ static ContaPerfil ps[2] = {{.indice = 1}, {.indice = 2, .temPin = 1}};
 static int selecionado = 1, total = 2, pinSnapshotConhecido = 1;
 const ContaPerfil *perfis_item(int i) { return i >= 0 && i < total ? &ps[i] : NULL; }
 int perfis_n(void) { return total; }
+int perfis_pin_snapshot_confirmado(void) { return pinSnapshotConhecido; }
 uint64_t perfis_sessao_geracao(void) { return 1; }
 int perfis_sessao_atual(uint64_t g) { return g == 1; }
 int perfis_indice_livre(void) { return total < CONTA_PERFIL_MAX ? total + 1 : 0; }
@@ -81,8 +82,11 @@ int main(void) {
   puts("perfilsel toque: PIN, bloqueio durante preparo, identidade e retentativa ok");
   total = 2; concluido = 0;
   pinSnapshotConhecido = 0;
+  repetir = 0;
   escolher(0);
   assert(!concluido && selecionado == 1 && pinDe == -1);
+  assert(perfilsel_pediu_repetir());
+  assert(!perfis_pin_snapshot_confirmado() && perfis_acesso_protegido(&ps[0]));
   pinSnapshotConhecido = 1;
   escolher(0);
   assert(concluido && selecionado == 1);

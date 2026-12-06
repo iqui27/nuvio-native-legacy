@@ -152,6 +152,7 @@ typedef enum {
   PERFIL_ACAO_BLOQUEADA   // o estado do PIN ainda nao foi confirmado
 } PerfilAcao;
 PerfilAcao perfis_acao(int i);
+int perfis_pin_snapshot_confirmado(void);
 // O cache so deixa de ser tratado como protegido depois de um snapshot completo.
 int perfis_acesso_protegido(const ContaPerfil *p);
 // pinConfirmado so e verdadeiro apos uma verificacao de PIN bem-sucedida.

@@ -673,8 +673,12 @@ PerfilAcao perfis_acao(int i) {
     ? PERFIL_ACAO_PIN : PERFIL_ACAO_BLOQUEADA;
 }
 
+int perfis_pin_snapshot_confirmado(void) {
+  return atomic_load_explicit(&pinEstadoConfirmado, memory_order_acquire);
+}
+
 int perfis_acesso_protegido(const ContaPerfil *p) {
-  return !p || !atomic_load_explicit(&pinEstadoConfirmado, memory_order_acquire) ||
+  return !p || !perfis_pin_snapshot_confirmado() ||
          p->temPin || admin_perfil_pin_definido(p->indice);
 }
 

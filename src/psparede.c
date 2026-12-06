@@ -42,6 +42,16 @@ static Parede *achar(int perfil) {
   return NULL;
 }
 
+static int acessoPermitido(int indice) {
+  int i;
+  if (!perfis_pin_snapshot_confirmado()) return 0;
+  for (i = 0; i < perfis_n(); i++) {
+    const ContaPerfil *p = perfis_item(i);
+    if (p && p->indice == indice) return !perfis_acesso_protegido(p);
+  }
+  return 0;
+}
+
 static void carregar(void) {
   char *buf, *ctx = NULL, *linha;
   if (carregado) return;
@@ -87,9 +97,13 @@ void psparede_registrar(void) {
   const char *cand[PSPAREDE_MAX * 4];
   static char posters[PSPAREDE_MAX * 2][PSPAREDE_URL];
   char nova[PSPAREDE_MAX][PSPAREDE_URL];
-  const ContaPerfil *ativo = perfis_item_ativo();
-  int perfil = perfis_ativo(), nr, i, nc = 0, np = 0, k;
+  const ContaPerfil *ativo;
+  int perfil, nr, i, nc = 0, np = 0, k;
   Parede *p;
+  if (!perfis_pin_snapshot_confirmado()) return;
+  ativo = perfis_item_ativo();
+  if (!ativo) return;
+  perfil = perfis_ativo();
   carregar();
   p = achar(perfil);
   // PIN: o que a pessoa viu e dela. A parede some, e nao fica uma velha.
@@ -137,6 +151,7 @@ void psparede_registrar(void) {
 
 int psparede_n(int indice) {
   const Parede *p;
+  if (!acessoPermitido(indice)) return 0;
   carregar();
   p = achar(indice);
   return p ? p->n : 0;
@@ -144,6 +159,7 @@ int psparede_n(int indice) {
 
 const char *psparede_url(int indice, int k) {
   const Parede *p;
+  if (!acessoPermitido(indice)) return NULL;
   carregar();
   p = achar(indice);
   return p && k >= 0 && k < p->n ? p->url[k] : NULL;

@@ -206,6 +206,7 @@ static Uint32 preparandoDesde;
 static float animFoco[CONTA_PERFIL_MAX];
 static float animEntrada;        // 0..1: a tela sobe e aparece uma vez so
 static float animPin;            // 0..1: o veu e o teclado do PIN
+static int paredePendente;
 
 // Estado do PIN: -1 = nenhum perfil pedindo PIN.
 static char pin[PS_PIN_MAX + 1];
@@ -968,9 +969,8 @@ void perfilsel_iniciar(void) {
   foco = perfis_indice_sugerido();
   contN = -1;
   ambAtual = ambAnt = -1; ambT = 1.0f; ambAtualPronto = 0;
-  // A parede do perfil que estava ativo vai para o disco agora, com o catalogo
-  // dele em memoria (psparede.h).
-  psparede_registrar();
+  paredePendente = !perfis_pin_snapshot_confirmado();
+  if (!paredePendente) psparede_registrar();
   psestilos_iniciar();
   for (i = 0; i < CONTA_PERFIL_MAX; i++) animFoco[i] = (i == foco) ? 1.0f : 0.0f;
   muralAtualizarAlvosLuz();
@@ -1015,6 +1015,10 @@ static void escolher(int i) {
       if (p && perfis_entrada_autorizada(i, 0)) perfis_definir_ativo(p->indice);
       else return;
       concluido = 1;
+      return;
+    case PERFIL_ACAO_BLOQUEADA:
+      if (!perfis_pin_snapshot_confirmado() && estadoSync() != SYNC_RODANDO)
+        repetir = 1;
       return;
     default:
       return;
@@ -1249,6 +1253,12 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   int i, reduzida = ajustes_animacoes_reduzidas();
   float dtCru = dt;
   (void)agora;
+
+  if (!perfis_pin_snapshot_confirmado()) paredePendente = 1;
+  else if (paredePendente) {
+    psparede_registrar();
+    paredePendente = 0;
+  }
 
   // O MODAL DE GERENCIAR/ADICIONAR atualiza antes de qualquer guarda abaixo:
   // a mola dele e o fio da rede tem de andar mesmo com a tela "segurando"
@@ -1686,8 +1696,12 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
   txt_tracking(PERFIS_TXT(LABEL_S), kicker, GFX_TOK_BYTES(NV_C_GLASS_FG),
                cx - kw * 0.5f, topo, 0.66f * a, NV_TRACKING_FLOW00_KICKER);
   textoCentro(PERFIS_TXT(HERO), i18n("Quem está assistindo?"), topo + 34, NV_C_GLASS_FG, a);
-  textoCentro(PERFIS_TXT(BODY_L), i18n(teclado_aberto() ? "Escolha seu perfil para continuar" :
-              "Cada perfil tem sua própria lista e seu progresso."), topo + 109, NV_C_GLASS_FG_66, a);
+  const char *subtitulo = i18n(teclado_aberto() ? "Escolha seu perfil para continuar" :
+                               "Cada perfil tem sua própria lista e seu progresso.");
+  if (!teclado_aberto() && !perfis_pin_snapshot_confirmado())
+    subtitulo = i18n(estadoSync() == SYNC_RODANDO ? "Carregando os perfis da sua conta…" :
+                     "Não foi possível carregar. OK para tentar novamente.");
+  textoCentro(PERFIS_TXT(BODY_L), subtitulo, topo + 109, NV_C_GLASS_FG_66, a);
   if (!m) {
     int erro = estadoSync() == SYNC_FALHOU;
     statusPerfil(agora, topo + PS_FILA_CHEIO_DY, i18n(erro ?

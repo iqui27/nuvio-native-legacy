@@ -243,9 +243,12 @@ int main(int argc, char **argv) {
   }
   // Disk cache must retain the independent values too.
   perfis_carregar_ativo();
+  assert(!perfis_pin_snapshot_confirmado());
   assert(perfis_push_atuais(l, CONTA_PERFIL_MAX) == 3);
   assert(l[0].usaAddons == 1 && l[0].usaPlugins == 0);
   assert(l[1].usaAddons == 0 && l[1].usaPlugins == 1);
+  assert(perfis_acao(1) == PERFIL_ACAO_BLOQUEADA);
+  assert(perfis_acesso_protegido(perfis_item(1)));
 
   // A lista inteira viaja: 1, 2 e 4.
   { int ha[9] = {0}; const char *p = pushCorpo;
