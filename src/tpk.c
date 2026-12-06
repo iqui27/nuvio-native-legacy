@@ -336,7 +336,7 @@ void nv_tpk_config(int espera, int zero) { esperaMs = espera; swapZero = zero; }
 // pula ate ele devolver.
 __attribute__((visibility("default")))
 int nv_tpk_quadro(void) {
-  int r, refazSup = 0, iniciouCtx = 0, nuiEraCorrente = 0;
+  int r, refazSup = 0, iniciouCtx = 0, nuiEraCorrente = 0, validouSup = 0;
   EGLDisplay d1 = EGL_NO_DISPLAY;
   EGLSurface s1 = EGL_NO_SURFACE;
   EGLContext c1 = EGL_NO_CONTEXT;
@@ -348,21 +348,25 @@ int nv_tpk_quadro(void) {
   d1 = dpy; s1 = sup; c1 = ctx;
   geracao0 = geracaoSuperficie;
   pthread_mutex_unlock(&trava);
-  if (ctx == EGL_NO_CONTEXT) {
-    dpy = eglGetCurrentDisplay();
-    sup = eglGetCurrentSurface(EGL_DRAW);
-    ctx = eglGetCurrentContext();
-    if (dpy == EGL_NO_DISPLAY || sup == EGL_NO_SURFACE || ctx == EGL_NO_CONTEXT) {
+  if (c1 == EGL_NO_CONTEXT) {
+    EGLDisplay d0 = eglGetCurrentDisplay();
+    EGLSurface s0 = eglGetCurrentSurface(EGL_DRAW);
+    EGLContext c0 = eglGetCurrentContext();
+    if (d0 == EGL_NO_DISPLAY || s0 == EGL_NO_SURFACE || c0 == EGL_NO_CONTEXT) {
       contextoFalhou = 1;
       snprintf(erro, sizeof erro, "No current EGL display/surface/context (error 0x%x)", eglGetError());
       nv_tpk40_etapa(erro); nv_tpk40_etapa("fail egl-context");
       return -1;
     }
+    pthread_mutex_lock(&trava);
+    dpy = d0; sup = s0; ctx = c0;
+    d1 = d0; s1 = s0; c1 = c0;
+    pthread_mutex_unlock(&trava);
     iniciouCtx = 1;
     nv_tpk40_etapa("ok egl-context");
-    if (swapZero && tpkEgl.SwapInterval) tpkEgl.SwapInterval(dpy, 0);
+    if (swapZero && tpkEgl.SwapInterval) tpkEgl.SwapInterval(d0, 0);
     printf("[tpk] contexto do framework: dpy=%p sup=%p ctx=%p espera=%d swap0=%d\n",
-           dpy, sup, ctx, esperaMs, swapZero);
+           d0, s0, c0, esperaMs, swapZero);
     // A linha do FURO: quantos bits de alfa o EGL entregou de fato nesta
     // janela. A=0 -> o chuvisco do furo nao tem como virar transparencia e o
     // plano de video nunca aparece (relato: "chuvisco" por cima do video na
@@ -370,15 +374,15 @@ int nv_tpk_quadro(void) {
     { EGLint id = 0;
       EGLConfig cfg;
       EGLint n = 0, pede[] = { EGL_CONFIG_ID, 0, EGL_NONE };
-      eglQueryContext(dpy, ctx, EGL_CONFIG_ID, &id);
+      eglQueryContext(d0, c0, EGL_CONFIG_ID, &id);
       pede[1] = id;
-      if (eglChooseConfig(dpy, pede, &cfg, 1, &n) && n == 1) {
+      if (eglChooseConfig(d0, pede, &cfg, 1, &n) && n == 1) {
         EGLint R = -1, G = -1, B = -1, A = -1, surf = -1;
-        eglGetConfigAttrib(dpy, cfg, EGL_RED_SIZE, &R);
-        eglGetConfigAttrib(dpy, cfg, EGL_GREEN_SIZE, &G);
-        eglGetConfigAttrib(dpy, cfg, EGL_BLUE_SIZE, &B);
-        eglGetConfigAttrib(dpy, cfg, EGL_ALPHA_SIZE, &A);
-        eglGetConfigAttrib(dpy, cfg, EGL_SURFACE_TYPE, &surf);
+        eglGetConfigAttrib(d0, cfg, EGL_RED_SIZE, &R);
+        eglGetConfigAttrib(d0, cfg, EGL_GREEN_SIZE, &G);
+        eglGetConfigAttrib(d0, cfg, EGL_BLUE_SIZE, &B);
+        eglGetConfigAttrib(d0, cfg, EGL_ALPHA_SIZE, &A);
+        eglGetConfigAttrib(d0, cfg, EGL_SURFACE_TYPE, &surf);
         printf("[tpk] egl config id=%d R%d G%d B%d A%d surf=0x%x%s\n",
                (int)id, (int)R, (int)G, (int)B, (int)A, (int)surf,
                A > 0 ? "" : "  <<< SEM ALFA: o furo nao revela o video");
@@ -392,8 +396,8 @@ int nv_tpk_quadro(void) {
       // "chuvisco" por cima do video da Tizen 4.0.
       if (tpkEgl.QuerySurface) {
         EGLint sw = 0, sh = 0;
-        int okTam = eglQuerySurface(dpy, sup, EGL_WIDTH, &sw) &&
-                    eglQuerySurface(dpy, sup, EGL_HEIGHT, &sh);
+        int okTam = eglQuerySurface(d0, s0, EGL_WIDTH, &sw) &&
+                    eglQuerySurface(d0, s0, EGL_HEIGHT, &sh);
         printf("[tpk] superficie %dx%d (app desenha %dx%d)%s\n",
                (int)sw, (int)sh, telaW, telaH,
                (sw != telaW || sh != telaH) ? "  <<< TAMANHO ERRADO" : "");
@@ -435,7 +439,7 @@ int nv_tpk_quadro(void) {
     EGLSurface s2 = eglGetCurrentSurface(EGL_DRAW);
     EGLContext c2 = eglGetCurrentContext();
     EGLint sw = 0, sh = 0;
-    int consultaOk = 0;
+    int consultaOk = 0, usouCache = 0;
     if (d2 != EGL_NO_DISPLAY && s2 != EGL_NO_SURFACE && tpkEgl.QuerySurface &&
         eglQuerySurface(d2, s2, EGL_WIDTH, &sw) &&
         eglQuerySurface(d2, s2, EGL_HEIGHT, &sh)) {
@@ -444,10 +448,16 @@ int nv_tpk_quadro(void) {
                d1 != EGL_NO_DISPLAY && s1 != EGL_NO_SURFACE && c1 != EGL_NO_CONTEXT &&
                tpkEgl.QuerySurface &&
                eglQuerySurface(d1, s1, EGL_WIDTH, &sw) &&
-               eglQuerySurface(d1, s1, EGL_HEIGHT, &sh) &&
-               eglMakeCurrent(d1, s1, s1, c1)) {
-      d2 = d1; s2 = s1; c2 = c1;
-      consultaOk = 1;
+               eglQuerySurface(d1, s1, EGL_HEIGHT, &sh)) {
+      int podeReligar;
+      pthread_mutex_lock(&trava);
+      podeReligar = geracaoSuperficie == geracao0 && vez != VEZ_APP && !nuiCorrente;
+      pthread_mutex_unlock(&trava);
+      if (podeReligar && eglMakeCurrent(d1, s1, s1, c1)) {
+        d2 = d1; s2 = s1; c2 = c1;
+        usouCache = 1;
+        consultaOk = 1;
+      }
     }
     if (consultaOk) {
       if (d2 != d1 || s2 != s1 || (c2 != EGL_NO_CONTEXT && c2 != c1))
@@ -457,13 +467,15 @@ int nv_tpk_quadro(void) {
       // F62: se a geracao mudou durante a consulta (arme novo em outro fio),
       // esta medida e da superficie anterior — nao consome o rearme novo nem
       // publica o cache; a flag segue armada e o proximo quadro remede.
-      medidaViva = geracaoSuperficie == geracao0;
+      medidaViva = geracaoSuperficie == geracao0 && vez != VEZ_APP;
       nuiCorrente = 1;
       if (medidaViva) {
+        validouSup = 1;
         // F59: com a flag no estado 2 (pausa) ela nao se consome aqui se a
         // superficie ainda e a mesma — podemos estar num quadro da pausa, antes
-        // de o host recriar a janela.
-        if (revalidarSuperficie != 2 || s2 != sup) revalidarSuperficie = 0;
+        // de o host recriar a janela. Na recuperacao via cache (usouCache),
+        // mantem a revalidacao armada ate o host apresentar drawable corrente.
+        if (!usouCache && (revalidarSuperficie != 2 || s2 != sup)) revalidarSuperficie = 0;
         dpy = d2; sup = s2;
         if (c2 != EGL_NO_CONTEXT) ctx = c2;
         if (sw >= 640 && sh >= 360) {
@@ -513,6 +525,13 @@ int nv_tpk_quadro(void) {
     pthread_mutex_unlock(&trava);
     return r;
   }
+  if (tpkEgl.QuerySurface && revalidarSuperficie &&
+      (!validouSup || geracaoSuperficie != geracao0)) {
+    r = terminou ? -1 : 0;
+    nPulados++;
+    pthread_mutex_unlock(&trava);
+    return r;
+  }
   // F59: o bind pode ser recusado porque a superficie em cache morreu — sem
   // conferir o retorno o quadro pendente trocaria numa superficie destruida.
   if (!nuiCorrente && !eglMakeCurrent(dpy, sup, sup, ctx)) {
@@ -523,10 +542,10 @@ int nv_tpk_quadro(void) {
     return r;
   }
   nuiCorrente = 1;
-  if (medirSuperficie && !iniciouCtx && !refazSup && tpkEgl.QuerySurface) {
-    EGLDisplay dm = dpy;
-    EGLSurface sm = sup;
-    unsigned gMed = geracaoSuperficie;
+  if (medirSuperficie && !iniciouCtx && !refazSup && !revalidarSuperficie &&
+      geracaoSuperficie == geracao0 && tpkEgl.QuerySurface) {
+    EGLDisplay dm = d1;
+    EGLSurface sm = s1;
     EGLint sw = 0, sh = 0;
     pthread_mutex_unlock(&trava);
     if (eglQuerySurface(dm, sm, EGL_WIDTH, &sw) &&
@@ -534,7 +553,7 @@ int nv_tpk_quadro(void) {
         sw >= 640 && sh >= 360) {
       int mudouTam = 0;
       pthread_mutex_lock(&trava);
-      if (geracaoSuperficie == gMed && vez != VEZ_APP) {
+      if (geracaoSuperficie == geracao0 && !revalidarSuperficie && vez != VEZ_APP) {
         medirSuperficie = 0;
         if ((int)sw != telaW || (int)sh != telaH) {
           telaW = (int)sw; telaH = (int)sh;
@@ -554,7 +573,7 @@ int nv_tpk_quadro(void) {
       }
     }
     pthread_mutex_lock(&trava);
-    if (vez == VEZ_APP || (revalidarSuperficie && geracaoSuperficie != gMed)) {
+    if (vez == VEZ_APP || revalidarSuperficie || geracaoSuperficie != geracao0) {
       r = terminou ? -1 : 0;
       nPulados++;
       pthread_mutex_unlock(&trava);
@@ -600,6 +619,12 @@ int nv_tpk_quadro(void) {
       if (pthread_cond_timedwait(&mudou, &trava, &ate) != 0) break;
   }
   if (vez == VEZ_APP) {                  // passou do prazo: o app segue com o contexto
+    r = terminou ? -1 : 0;
+    nPulados++;
+    pthread_mutex_unlock(&trava);
+    return r;
+  }
+  if (tpkEgl.QuerySurface && revalidarSuperficie && geracaoSuperficie != geracao0) {
     r = terminou ? -1 : 0;
     nPulados++;
     pthread_mutex_unlock(&trava);
