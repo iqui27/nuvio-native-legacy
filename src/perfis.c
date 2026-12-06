@@ -99,6 +99,7 @@ void perfis_invalidar_sessao(void) {
   identidadeAvancar();
   atomic_store_explicit(&pinEstadoConfirmado, 0, memory_order_release);
   pthread_mutex_unlock(&sessaoTrava);
+  if (sensesofa_reavaliar) sensesofa_reavaliar();
 }
 void perfis_invalidar_token(void) {
   pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
