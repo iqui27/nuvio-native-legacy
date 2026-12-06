@@ -23,6 +23,8 @@ static int cwlocal_enfeitar_lote(CatItem *v, int n) {
   enriquecidos = w;
   return w;
 }
+static long long relogioAntigo(void) { return 1000LL; }
+static long long relogioNovo(void) { return 5000000LL; }
 static CatItem *porId(CatItem *v, int n, const char *id) {
   for (int i = 0; i < n; i++) if (!strcmp(v[i].imdb, id)) return &v[i];
   assert(0 && "local progress disappeared"); return NULL;
@@ -91,6 +93,20 @@ int main(void) {
   fonteTeste = AJ_CWF_TRAKT; traktAtivoTeste = 0; traktFalhouTeste = 1;
   n = montarContinuar(lote, 12);
   assert(n == 5 && porId(lote, n, "tt101:1:3")->progresso == 40);
+  prog_esquecer_tudo();
+  // Chicago Fire (owner's log, 29/11): S10E21 just finished; an old S10E1
+  // left in the middle must not come back as the series' card.
+  prog_definir_relogio(relogioAntigo);
+  assert(prog_gravar_local("tt202", 10, 1, 120, 300, -1));
+  assert(prog_gravar_local("tt303", 2, 4, 150, 300, -1));
+  prog_definir_relogio(relogioNovo);
+  assert(prog_gravar_local("tt202", 10, 21, 296, 300, -1));
+  // Only a FINISHED newer episode hides it: one barely opened does not.
+  assert(prog_gravar_local("tt303", 2, 5, 1, 300, -1));
+  n = continuarLocalLer(lote, 12, 0);
+  for (int i = 0; i < n; i++) assert(strncmp(lote[i].imdb, "tt202", 5));
+  assert(porId(lote, n, "tt303:2:4")->progresso == 50);
+  prog_definir_relogio(NULL);
   prog_esquecer_tudo();
   puts("cwlocal: IMDb/TMDB/Kitsu/provider cache, offline/uncached progress, base+type identity and original thresholds ok");
 }

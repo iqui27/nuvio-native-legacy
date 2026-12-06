@@ -18,6 +18,7 @@
 #include "ajustes.h"
 #include "catalogo.h"
 #include "linguas.h"
+#include "video_faixa_rotulo.h"
 #include "audioescolha.h"
 #include "plrui.h"
 #include "plrilha.h"
@@ -28,6 +29,16 @@
 #include "cacheboost.h"
 #include "velocidade.h"
 #include "faixasmkv.h"
+#include "doadorfontes.h"
+#include "audioext.h"
+#include "audioextlista.h"
+#include "audioextaddons.h"
+#include "audioextep.h"
+#include "tex_cache.h"
+#include "ctxlista.h"
+#include "streams.h"
+#include "idiomacod.h"
+#include <stdlib.h>
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 #include <stdio.h>
@@ -62,6 +73,14 @@ static int toqueAudioRolar(const PonteiroRolagem *e) {
 // escolhida ali) e lida pelo tratamento de tecla, que roda antes.
 static int visiveis = 8;
 static void ajustarRolagem(void);
+// "From another source" pages (faixas_fonte.inc).
+static void exReconstruir(void);
+static void exFechar(void);
+static void exAbrir(void);
+static int exPagAtiva(void);
+static void exEvento(const SDL_Event *e);
+static void exPasso(Uint32 agora);
+static void exEpPreparar(void);
 static float anim;
 // 0..1: a folha de legenda virando a BARRA DE ESTILO no topo (barra_desenhar).
 static float animTopo;
@@ -471,6 +490,21 @@ static int linhaDaLeg(int i);
 // where the backend has the gain (cacheboost_suportado: Android); elsewhere
 // it is drawn dimmed with "Não disponível nesta TV".
 static int volFoco;
+// THE SYNC EDITOR (owner, 07/11: set it exactly, easy with the remote): OK on
+// the Audio sync row of another version replaces the list with rows. UP/DOWN
+// pick a row, LEFT/RIGHT change it, OK confirms and closes, Back cancels and
+// puts the offset back. Every change is heard at once (live).
+enum { SED_OFFSET, SED_PASSO, SED_KAND, SED_DICA, SED_SCAN, SED_ZERAR };
+#define SED_MAXL 8
+static int sincEd, sincFoco, sincRep, sincPasso = 1, sincOrig;
+static unsigned sincAutoVisto;
+// SCAN AGAIN'S PICKER: OK on "Scan again" opens a small overlay over the
+// editor with Auto and the file's own audio tracks; OK on one keeps it for
+// this show (audioext) and runs the whole sync again with it. Back closes it.
+#define SCAN_MAX 12
+static int scanPag, scanFoco, scanN, scanRol;
+static DoaRendicao scanF[SCAN_MAX];
+static const int SED_PASSOS[] = { 10, 100, 1000, 10000, 60000, 600000 };
 static int volFocavel(void) { return cacheboost_suportado(); }
 
 // #202: SPEED ROW right below the volume, same anatomy and gesture (LEFT/RIGHT
@@ -484,6 +518,7 @@ static int velVisivel(void) { return video_velocidade_suportada() && !player_id_
 // (Android: ExoPlayer cannot change the tempo of a bitstream it does not decode).
 static int velFocavel(void) { return velVisivel() && !video_velocidade_bloqueada(); }
 
+static void extMontar(int forcar);
 void faixas_abrir(void) { faixas_abrir_em(0); }
 
 // Abre JA NA COLUNA que o botao pediu. O player tem um icone de audio e um de
@@ -492,14 +527,25 @@ void faixas_abrir(void) { faixas_abrir_em(0); }
 // botao — foi exatamente o que o dono relatou. O painel continua sendo UM so,
 // com as duas colunas lado a lado (comparar o par escolhido e o motivo dele
 // existir); o que muda e onde o foco comeca.
+void faixas_idioma_principal_atualizar(void) {
+  int n = video_n_audio(), i = video_audio_atual();
+  if (audioext_tocando() || audioext_carregando() || n <= 0) return;
+  if (i < 0 || i >= n) i = 0;
+  const VideoFaixa *f = video_audio(i);
+  audioext_idioma_principal_definir(f ? f->idioma : "");
+}
 void faixas_abrir_em(int col) {
   int n;
+  faixas_idioma_principal_atualizar();
   aberta = 1;
   modo = (col == 1) ? 1 : 0;
   coluna = modo;                 // audio -> col 0; legenda -> col 1
   ctl = -1;
-  volFoco = 0; velFoco = 0;
+  volFoco = 0; velFoco = 0; sincEd = 0; scanPag = 0;
+  exFechar();
   foco[0] = video_audio_atual();
+  exEpPreparar();
+  if (!modo) extMontar(1);
   // A legenda pode estar desligada (-1); a primeira linha da coluna e sempre
   // "Desativada", entao o indice da lista e deslocado em um.
   foco[1] = linhaDaLeg(legendaAtiva()) + 1;
@@ -575,9 +621,176 @@ static int linhaDaLeg(int i) {
   return i;
 }
 
+// FROM ANOTHER SOURCE (audioext.h): the audio sheet ends with one row that
+// opens the other sources of the same title able to lend their audio
+// (audioextlista.h), on a page inside the same island while the picture plays
+// on: a language bar (the preferred language first) and every version of the
+// language on it, the most likely to play well first. While such audio
+// plays, two rows come after the file's tracks: Audio sync (LEFT/RIGHT; its
+// OK opens the editor with Scan again) and this file's own audio. Only the webOS converter
+// plays it; the list is the source list on hand.
+enum { FXA_FAIXA = 0, FXA_SINC, FXA_ORIGINAL, FXA_ENTRADA };
+static AudioExtCand extAll[AUDIOEXT_LISTA_MAX];
+static int extAllN;
+// Per source of the list (by its index): what the add-on declared, and the
+// release label ("WEB-DL 1080p").
+static AudioExtEntrada *extEnt;
+static char (*extVersao)[40];
+static int extEntN;
+// Reading a source (stream_audioext_entrada + its version name) scans its
+// name, description and file name; with 1000+ sources every cache answer or
+// add-on batch read all of them again on the main thread and the audio tab
+// stuttered. Each entry keeps a fingerprint of the fields a revision can
+// change in place (link, cache state, size); within one source list only new
+// or changed sources are read again. Same idea as the source cards' lazy
+// parsing, here for the audio tab.
+static uint32_t *extImpressao;
+static unsigned char *extLido;
+static unsigned extCacheChave;
+static uint32_t extImpressaoDe(const Stream *s) {
+  uint32_t h = 2166136261u;
+  if (!s) return 0;
+  for (const unsigned char *p = (const unsigned char *)s->url; *p; p++) h = (h ^ *p) * 16777619u;
+  for (const unsigned char *p = (const unsigned char *)s->infoHash; *p; p++) h = (h ^ *p) * 16777619u;
+  { const int v[] = { s->foraCache, s->emCache, s->cacheNegado, s->cacheNativo, s->naoVideo, s->tsContinuo,
+                      s->notWebReady, s->addonOrdem, s->fileIdx, (int)(s->tamanhoBytes >> 20) };
+    for (size_t k = 0; k < sizeof v / sizeof *v; k++) h = (h ^ (uint32_t)v[k]) * 16777619u; }
+  return h ? h : 1;
+}
+static unsigned extGeracao, extRevisao, extAddonsVer, extVersoesVer;
+static int extListaN = -1;
+// The episode whose versions the pages list (faixas_fonte.inc): 0 = the one
+// on screen, from the player's own source list; another one, from its own
+// list asked of the add-ons (audioextep.h).
+static int exEpN;
+static int extEpVisto = -1;
+static unsigned extEpGerVisto;
+static int extFontesN(void) { return exEpN > 0 ? audioextep_n() : stream_n(); }
+static const Stream *extFonte(int i) { return exEpN > 0 ? audioextep_item(i) : stream_item(i); }
+static int extMenu(void) {
+#if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__)
+  return ajustes_audio_externo() && !player_id_canal()[0];
+#else
+  return 0;
+#endif
+}
+// The version's cut against the picture playing: -1 the same length
+// (measured this session), 1 another cut (measured, or a cut name the
+// picture does not share), 0 unknown. *seg: the measured difference.
+static int extCorte(const Stream *st, int *seg) {
+  int c = 0;
+  if (seg) *seg = 0;
+  if (!st) return 0;
+  if (exEpN <= 0 && audioext_versao_corte(video_url_atual(), st->url, &c)) {
+    if (seg) *seg = c;
+    return c > 10 || c < -10 ? 1 : -1;
+  }
+  return stream_outro_corte(st, stream_item(stream_atual())) ? 1 : 0;
+}
+static void extMontar(int forcar) {
+  int n, atual = exEpN > 0 ? -1 : stream_atual();
+  const char *urlVideo = exEpN > 0 ? "" : video_url_atual();
+  AudioExtOpcoes o;
+  if (!extMenu() || !stream_lista_do_alvo_atual()) { extAllN = 0; extListaN = -1; return; }
+  if (exEpN > 0) audioextep_estado();   // takes in the list that came back
+  n = extFontesN();
+  // A source's state changed too (marked not cached after a debrid
+  // placeholder), or Settings > Addons.
+  if (!forcar && extGeracao == stream_lista_geracao() && extListaN == n && extRevisao == stream_revisao() &&
+      extAddonsVer == audioext_addons_versao() && extEpVisto == exEpN && extEpGerVisto == audioextep_geracao() &&
+      extVersoesVer == audioext_versoes_geracao()) return;
+  extGeracao = stream_lista_geracao(); extRevisao = stream_revisao(); extAddonsVer = audioext_addons_versao();
+  extVersoesVer = audioext_versoes_geracao();
+  extEpVisto = exEpN; extEpGerVisto = audioextep_geracao();
+  extListaN = n; extAllN = 0;
+  if (n <= 0) { exReconstruir(); return; }
+  if (n > extEntN) {
+    AudioExtEntrada *e2 = realloc(extEnt, (size_t)n * sizeof *e2);
+    if (!e2) return;
+    extEnt = e2;
+    { char (*v2)[40] = realloc(extVersao, (size_t)n * sizeof *v2);
+      if (!v2) return;
+      extVersao = v2; }
+    { uint32_t *h2 = realloc(extImpressao, (size_t)n * sizeof *h2);
+      if (!h2) return;
+      extImpressao = h2; }
+    { unsigned char *l2 = realloc(extLido, (size_t)n);
+      if (!l2) return;
+      memset(l2 + extEntN, 0, (size_t)(n - extEntN));
+      extLido = l2; }
+    extEntN = n;
+  }
+  // Another source list (title, episode list, add-ons): everything is read again.
+  { unsigned chave = (unsigned)stream_lista_geracao() * 2654435761u ^ (unsigned)audioext_addons_versao() * 40503u;
+    chave ^= (unsigned)exEpN * 97u ^ (unsigned)audioextep_geracao() * 7919u;
+    if (chave != extCacheChave) { if (extLido) memset(extLido, 0, (size_t)extEntN); extCacheChave = chave; } }
+  for (int i = 0; i < n; i++) {
+    const Stream *st = extFonte(i);
+    { uint32_t h = extImpressaoDe(st);
+      if (!extLido[i] || extImpressao[i] != h) {
+        stream_audioext_entrada(st, &extEnt[i]);
+        stream_audioext_versao(st, extVersao[i], sizeof extVersao[i]);
+        extImpressao[i] = h; extLido[i] = 1;
+      } }
+    extEnt[i].atual = i == atual || (st && urlVideo && urlVideo[0] && !strcmp(st->url, urlVideo));
+    extEnt[i].foraFiltro = st && !audioext_addon_ligado(st->addonChave);
+    extEnt[i].corte = extCorte(st, NULL);
+  }
+  memset(&o, 0, sizeof o);
+  // The audio language of the account/TV; without one ("All", free), the
+  // interface language puts its own versions on top.
+  o.pref1 = ling_audio();
+  if (!o.pref1[0]) o.pref1 = idioma_iso(ajustes_idioma());
+  o.pref2 = ling_audio2();
+  o.ocultarForaCache = ajustes_audio_externo_ocultar_fora_cache();
+  // DTS conversion off: another version's DTS only on a TV that decodes it.
+  o.semDts = ajustes_dts_desligado() && !video_tv_dts();
+  o.ocultarCopias = ajustes_audio_externo_ocultar_copias();
+  o.ordemAddon = ajustes_audio_externo_ordem_addon();
+  o.casa = ling_casa;
+  extAllN = audioext_lista(extEnt, n, &o, extAll, AUDIOEXT_LISTA_MAX);
+  exReconstruir();
+}
+static int extEntradaVisivel(void) {
+  return extMenu() && (extAllN > 0 || exEpN > 0 || audioext_tocando() || audioext_carregando());
+}
+static int nExtras(void) {
+  if (!extMenu()) return 0;
+  return (audioext_tocando() ? 2 : 0) + (extEntradaVisivel() ? 1 : 0);
+}
+// Row `i` of the audio list: the file's track `*k`, one of the two rows of
+// the audio being played from another source, or the "From another source" row.
+static int tipoLinha(int i, int *k) {
+  int nA = video_n_audio();
+  if (k) *k = i;
+  if (i < nA) return FXA_FAIXA;
+  i -= nA;
+  if (extMenu() && audioext_tocando()) {
+    if (i == 0) return FXA_SINC;
+    if (i == 1) return FXA_ORIGINAL;
+    i -= 2;
+  }
+  if (k) *k = i;
+  return FXA_ENTRADA;
+}
+static const Stream *extFonteIdx(int indice) {
+  return indice >= 0 && indice < extEntN && indice < extFontesN() ? extFonte(indice) : NULL;
+}
+static const AudioExtEntrada *extEntIdx(int indice) {
+  return indice >= 0 && indice < extEntN ? &extEnt[indice] : NULL;
+}
+static int extTentativasIdx(int indice) {
+  const AudioExtEntrada *e = extEntIdx(indice);
+  return !e ? 0 : e->cache > 0 ? AUDIOEXT_TENTATIVAS : e->cache == 0 ? 1 : 0;
+}
+static int extGrandeIdx(int indice) {
+  const AudioExtEntrada *e = extEntIdx(indice);
+  return e && e->bytes > UINT64_C(20000000000);
+}
+
 static int nLinhas(int col) {
   if (col == FX_COL_ESTILO) return FX_N_ESTILO;
-  if (col == 0) { int n = video_n_audio(); return n; }
+  if (col == 0) { int n = video_n_audio(); return n + nExtras(); }
   return nLegendas() + 1;   // +1 pela linha "Desativada"
 }
 
@@ -943,7 +1156,75 @@ static void lembrarManual(int i) {
   lembrarEscolha(&e);
 }
 
+static void aplicarExterno(int tipo, int k) {
+  (void)k;
+  if (tipo == FXA_ORIGINAL) {
+    audioext_original();
+    player_toast(i18n("Back to this file's own audio…"), 2500);
+  }
+}
+// A version of the "From another source" pages: its audio now (and, from the
+// hold-OK track list, this very track of it). The other copies of the file go
+// with it as fallbacks; the version is remembered for the next episodes.
+static void extUsar(const AudioExtCand *c, const AudioExtFaixa *faixa) {
+  const Stream *st = c ? extFonteIdx(c->indice) : NULL;
+  const AudioExtEntrada *en = c ? extEntIdx(c->indice) : NULL;
+  char t[224];
+  if (!st || !en) return;
+  legsync_audio_trocou();
+  // The pick first: the series memory takes the series from the mark it sets
+  // (the first pick of an episode had none, and nothing was remembered).
+  const char *idioma = faixa && ling_tem_nome(faixa->idioma) ? faixa->idioma : c->idioma;
+  audioext_escolher(st->url, st->cabecalhos, st->rotulo, idioma);
+  // Another episode's version: kept out of the series memory (audioext.h).
+  if (exEpN > 0) audioext_episodio_outro(exEpN);
+  { AudioExtIdent id;
+    memset(&id, 0, sizeof id);
+    snprintf(id.grupo, sizeof id.grupo, "%s", st->bingeGroup);
+    snprintf(id.addon, sizeof id.addon, "%s", st->provedor);
+    audioext_nome_versao(st->rotulo, id.nome, sizeof id.nome);
+    snprintf(id.idioma, sizeof id.idioma, "%.7s", idioma);
+    id.altura = st->altura; id.codec = en->codec;
+    audioext_lembrar_serie(&id);
+    if (faixa) audioext_lembrar_faixa_serie(faixa); }
+  for (int r = 0; r < c->nReservas; r++) {
+    const Stream *rs = extFonteIdx(c->reservas[r]);
+    if (rs) audioext_reserva(rs->url, rs->cabecalhos);
+  }
+  if (faixa) audioext_definir_faixa(faixa->stream);
+  // The debrid may still answer with its placeholder clip on the first open
+  // (TorBox adds the file to the account): tried again. Said to be cached:
+  // 3 times; nothing said (a formatter without marks): once; not cached: no.
+  audioext_tentativas(extTentativasIdx(c->indice));
+  printf("[ext-audio] from another source: #%d group %d lang=%s copies=%d%s\n", c->indice, c->grupo,
+         c->idioma[0] ? c->idioma : "-", c->nReservas, faixa ? " (track picked)" : "");
+  fflush(stdout);
+  if (extGrandeIdx(c->indice) && ajustes_audio_externo_avisar_grande()) {
+    char tam[24];
+    audioext_tamanho_texto(en->bytes, tam, sizeof tam);
+    plrui_decimal(tam);
+    snprintf(t, sizeof t, i18n("Large file (%s): it is downloaded in full next to this video."), tam);
+    player_toast_ex(t, 6000, "aj_triangle-alert", 1);
+  } else player_toast(i18n("Loading the audio of the other version…"), 2500);
+}
+
 static void aplicar(void) {
+  if (coluna == 0 && tipoLinha(foco[0], NULL) != FXA_FAIXA) {
+    int k, tipo = tipoLinha(foco[0], &k);
+    aplicarExterno(tipo, k);
+    return;
+  }
+  // While another version's audio plays the rows are that file's tracks: one
+  // of them reopens with it (video_escolher_audio), nothing is remembered for
+  // this title's own tracks.
+  if (coluna == 0 && extMenu() && audioext_tocando()) {
+    if (foco[0] != video_audio_atual()) {
+      legsync_audio_trocou();
+      video_escolher_audio(foco[0]);
+      player_toast(i18n("Loading the audio of the other version…"), 2500);
+    }
+    return;
+  }
   if (coluna == 0) {
     // F06: outra faixa de audio = outras falas; a escuta em curso nao vale mais.
     if (video_audio_atual() != foco[0]) legsync_audio_trocou();
@@ -1201,6 +1482,171 @@ static int estiloTecla(SDL_Keycode k, int rep) {
   return 1;
 }
 
+// The editor's rows: offset, step, the last match's candidates, the lengths'
+// hint, Scan again, Reset. tipo[i] = SED_*, arg[i] = candidate index.
+static int sincLinhas(int *tipo, int *arg) {
+  int n = 0, km[3], kp[3], nk = audioext_kandydatos(km, kp, 3);
+  tipo[n] = SED_OFFSET; arg[n++] = 0;
+  tipo[n] = SED_PASSO; arg[n++] = 0;
+  for (int i = 0; i < nk; i++) { tipo[n] = SED_KAND; arg[n++] = i; }
+  if (audioext_dica_ms()) { tipo[n] = SED_DICA; arg[n++] = 0; }
+  // No "Match here": the sync runs by itself (subtitles, then audio); this
+  // editor is for setting the time by hand. "Scan again" runs that whole sync
+  // once more from where the picture is.
+  tipo[n] = SED_SCAN; arg[n++] = 0;
+  tipo[n] = SED_ZERAR; arg[n++] = 0;
+  return n;
+}
+// Reset: 0 ms; with another cut, where the last match put it (owner's log
+// 28/11, The Fellowship of the Ring: 0 ms is never right 50 min apart, and
+// it lost the sync until a search by hand).
+static int sincZerarAlvo(void) {
+  int ms = 0;
+  return audioext_outro_corte() && audioext_ultimo_automatico(&ms) ? ms : 0;
+}
+static void sincFmt(int ms, char *v, unsigned tam) {
+  audioext_formatar_offset(ms, v, tam, i18n("%c%u.%03u s"), i18n("%c%u min %u.%03u s"));
+}
+// An automatic result while the editor is open (the audio match landing
+// after the subtitles): it becomes what Cancel goes back to.
+static void sincSeguirAuto(void) {
+  unsigned g = audioext_auto_geracao();
+  if (g == sincAutoVisto) return;
+  sincAutoVisto = g;
+  if (sincEd && audioext_offset_ms() != sincOrig) {
+    printf("[ext-audio] sync editor: an automatic result landed, Cancel now goes back to %d ms (was %d)\n", audioext_offset_ms(), sincOrig);
+    fflush(stdout);
+    sincOrig = audioext_offset_ms();
+  }
+}
+static void sincAbrir(void) {
+  sincEd = 1; sincFoco = 0; sincRep = 0; sincOrig = audioext_offset_ms(); sincAutoVisto = audioext_auto_geracao();
+  printf("[ext-audio] sync editor: open at %d ms\n", sincOrig); fflush(stdout);
+}
+static void scanRotulo(int i, char *nome, size_t nn, char *val, size_t nv) {
+  nome[0] = val[0] = 0;
+  if (i <= 0) {
+    snprintf(nome, nn, "%s", i18n("Automático"));
+    snprintf(val, nv, "%s", i18n("The same language first"));
+    return;
+  }
+  { const DoaRendicao *r = &scanF[i - 1];
+    const char *c = r->codec;
+    snprintf(nome, nn, "%s", r->lingua[0] ? i18n(ling_nome(r->lingua)) : r->nome[0] ? r->nome : i18n("Áudio"));
+    snprintf(val, nv, "%s %s", !strcmp(c, "eac3") ? "E-AC3" : !strcmp(c, "ac3") ? "AC3" : !strcmp(c, "aac") ? "AAC" : !strcmp(c, "flac") ? "FLAC" :
+             !strcmp(c, "opus") ? "Opus" : !strcmp(c, "dts") ? "DTS" : !strcmp(c, "truehd") ? "TrueHD" : c,
+             r->canais == 6 ? "5.1" : r->canais == 8 ? "7.1" : r->canais == 2 ? "2.0" : r->canais == 1 ? "1.0" : ""); }
+}
+// The row the show's pick names (0 Auto).
+static int scanAtual(void) {
+  char l[16], c[24];
+  int ch = 0, i;
+  if (!audioext_match_faixa(l, sizeof l, c, sizeof c, &ch)) return 0;
+  for (i = 0; i < scanN; i++) if (!strcmp(scanF[i].lingua, l) && (!c[0] || !strcmp(scanF[i].codec, c)) && (!ch || scanF[i].canais == ch)) return i + 1;
+  for (i = 0; i < scanN; i++) if (!strcmp(scanF[i].lingua, l)) return i + 1;
+  return 0;
+}
+static void scanAbrir(void) {
+  scanN = doa_faixas_arquivo(scanF, SCAN_MAX);
+  scanPag = 1; scanFoco = scanAtual(); scanRol = 0;
+  printf("[ext-audio] scan again: the picker opens (%d of the file's tracks, now row %d)\n", scanN, scanFoco); fflush(stdout);
+}
+#ifdef NV_SHOT_HOOKS
+// Captures: the Scan again picker over the open sync editor, with these tracks
+// as the file's (DoaRendicao[n]).
+void faixas_shot_scan(const void *faixas, int n) {
+  if (n > SCAN_MAX) n = SCAN_MAX;
+  memcpy(scanF, faixas, sizeof *scanF * (size_t)(n > 0 ? n : 0));
+  scanN = n > 0 ? n : 0;
+  scanPag = 1; scanFoco = scanAtual(); scanRol = 0;
+}
+#endif
+static void scanTecla(SDL_Keycode k) {
+  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) { scanPag = 0; return; }
+  if (k == SDLK_UP) { if (scanFoco > 0) scanFoco--; return; }
+  if (k == SDLK_DOWN) { if (scanFoco < scanN) scanFoco++; return; }
+  if (k != SDLK_RETURN && k != SDLK_KP_ENTER) return;
+  if (scanFoco <= 0) audioext_match_definir("", "", 0);
+  else audioext_match_definir(scanF[scanFoco - 1].lingua, scanF[scanFoco - 1].codec, scanF[scanFoco - 1].canais);
+  printf("[ext-audio] sync editor: scan again from %d ms, matching against row %d\n", audioext_offset_ms(), scanFoco); fflush(stdout);
+  scanPag = 0;
+  // A scan in progress gives way to this one (owner 28/11: it could not be stopped).
+  if (audioext_dopasuj_ativo()) audioext_dopasuj_parar();
+  audioext_dopasuj_pedir();
+  player_toast(i18n("Scanning the sync again: subtitles, then about 40 s of audio"), 4000);
+  sincEd = 0; aberta = 0;
+}
+static void sincTecla(SDL_Keycode k, int repeat) {
+  int tipo[SED_MAXL], arg[SED_MAXL], n = sincLinhas(tipo, arg);
+  char v[48];
+  if (scanPag) { scanTecla(k); return; }
+  if (sincFoco >= n) sincFoco = n - 1;
+  sincSeguirAuto();
+  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) {
+    // Cancel: the offset of before comes back.
+    if (audioext_offset_ms() != sincOrig) {
+      audioext_offset_definir(sincOrig);
+      sincFmt(sincOrig, v, sizeof v);
+      char t[96]; snprintf(t, sizeof t, i18n("Sync change cancelled: %s"), v); player_toast(t, 2500);
+    }
+    printf("[ext-audio] sync editor: cancelled, back to %d ms\n", sincOrig); fflush(stdout);
+    sincEd = 0; return;
+  }
+  if (k == SDLK_UP) { if (sincFoco > 0) sincFoco--; sincRep = 0; return; }
+  if (k == SDLK_DOWN) { if (sincFoco < n - 1) sincFoco++; sincRep = 0; return; }
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    int d = k == SDLK_RIGHT ? 1 : -1;
+    sincRep = repeat ? sincRep + 1 : 0;
+    if (tipo[sincFoco] == SED_OFFSET) {
+      int passo = SED_PASSOS[sincPasso] * (sincRep >= 10 ? 10 : 1);   // held: ten steps at a time
+      audioext_offset_somar(d * passo);
+      printf("[ext-audio] sync editor: %+d ms -> %d ms\n", d * passo, audioext_offset_ms()); fflush(stdout);
+    } else if (tipo[sincFoco] == SED_PASSO) {
+      int p = sincPasso + d, np = (int)(sizeof SED_PASSOS / sizeof *SED_PASSOS);
+      if (p >= 0 && p < np) sincPasso = p;
+    }
+    return;
+  }
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    int t = tipo[sincFoco];
+    if (t == SED_KAND || t == SED_DICA) {
+      int km[3], kp[3], ms;
+      audioext_kandydatos(km, kp, 3);
+      ms = t == SED_KAND ? km[arg[sincFoco]] : audioext_dica_ms();
+      audioext_offset_definir(ms);
+      printf("[ext-audio] sync editor: %s %d -> %d ms\n", t == SED_KAND ? "candidate" : "length hint",
+             t == SED_KAND ? arg[sincFoco] + 1 : 0, ms);
+      fflush(stdout);
+      sincFoco = 0;   // back on the offset: listen, adjust, OK
+      return;
+    }
+    if (t == SED_ZERAR) {
+      int ms = sincZerarAlvo();
+      audioext_offset_definir(ms);
+      if (ms) printf("[ext-audio] sync editor: reset to the last match, %d ms (another cut)\n", ms);
+      else printf("[ext-audio] sync editor: reset\n");
+      fflush(stdout);
+      sincFoco = 0; return;
+    }
+    if (t == SED_SCAN) {
+      // Its picker overlay: which audio to match against (Auto or one of the file's tracks).
+      // Scanning: OK stops it; the offset playing stays (owner 28/11).
+      if (audioext_dopasuj_ativo()) {
+        audioext_dopasuj_parar();
+        player_toast(i18n("Escaneamento parado: o deslocamento atual fica"), 2500);
+        return;
+      }
+      scanAbrir();
+      return;
+    }
+    // OK on the offset or the step: confirmed, closed.
+    sincFmt(audioext_offset_ms(), v, sizeof v);
+    { char tt[96]; snprintf(tt, sizeof tt, i18n("Audio sync saved: %s"), v); player_toast(tt, 2500); }
+    printf("[ext-audio] sync editor: confirmed %d ms\n", audioext_offset_ms()); fflush(stdout);
+    sincEd = 0; return;
+  }
+}
+
 void faixas_evento(const SDL_Event *e) {
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo() && toquerol_navegacao(e)) {
@@ -1218,10 +1664,13 @@ void faixas_evento(const SDL_Event *e) {
     else if (r == LEGUI_ESTILO) coluna = FX_COL_ESTILO;
     return;
   }
+  // "From another source": its pages take every key (and the hold of OK).
+  if (!modo && exPagAtiva()) { exEvento(e); return; }
   if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   // ESTILO: Voltar fecha antes o controle aberto (slider, paleta, fontes).
   if (coluna == FX_COL_ESTILO && estiloTecla(k, e->key.repeat)) return;
+  if (sincEd) { sincTecla(k, e->key.repeat); return; }
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) { aberta = 0; return; }
   // F07: the volume row of the audio sheet. The change is live (no OK needed);
   // OK just closes, like Back.
@@ -1251,11 +1700,24 @@ void faixas_evento(const SDL_Event *e) {
   // Na de audio nao ha para onde ir — antes elas pulavam para a coluna de
   // legenda, que e justamente o que fazia os dois botoes do player parecerem o
   // mesmo botao.
+  if ((k == SDLK_LEFT || k == SDLK_RIGHT) && !modo && coluna == 0 && tipoLinha(foco[0], NULL) == FXA_SINC) {
+    static int rep;
+    rep = e->key.repeat ? rep + 1 : 0;   // held: 100 ms, 1 s, then 10 s
+    int passo = audioext_passo(ajustes_audio_externo_passo(), rep);
+    audioext_offset_somar(k == SDLK_RIGHT ? passo : -passo);
+    return;
+  }
   if (k == SDLK_LEFT || k == SDLK_RIGHT) return;
   if (k == SDLK_UP)    { if (foco[coluna] > 0) foco[coluna]--; ajustarRolagem(); return; }
   if (k == SDLK_DOWN)  { if (foco[coluna] < nLinhas(coluna) - 1) foco[coluna]++;
                          ajustarRolagem(); return; }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    // The sync row is live (LEFT/RIGHT); its OK opens the precise editor.
+    if (!modo && coluna == 0 && tipoLinha(foco[0], NULL) == FXA_SINC) {
+      sincAbrir(); return;
+    }
+    // "From another source": its page opens in the same island.
+    if (!modo && coluna == 0 && tipoLinha(foco[0], NULL) == FXA_ENTRADA) { exAbrir(); return; }
     aplicar(); aberta = 0; return;
   }
 }
@@ -1289,7 +1751,18 @@ static void avisarQueda(int e) {
 }
 
 void faixas_atualizar(float dt, Uint32 agora) {
+  // The series memory's pick of a later episode skips the add-ons switched off
+  // in Settings > Addons too (streams.c has no link to the settings).
+  { static int filtroPosto;
+    if (!filtroPosto) { stream_audioext_filtro_addon(audioext_addon_ligado); filtroPosto = 1; } }
   if (aberta && modo && coluna == 1) legendasui_atualizar(dt);
+  exPasso(agora);
+  // Other versions arrive with the add-ons (AIOStreams after 15-20 s): the
+  // list follows them while the sheet is open; the focus stays on its row.
+  if (aberta && !modo) {
+    extMontar(0);
+    if (foco[0] >= nLinhas(0)) foco[0] = nLinhas(0) > 0 ? nLinhas(0) - 1 : 0;
+  }
   // #202: the platform refused the speed (LG/.tpk answer after the request):
   // the row is gone and playback is back at 1x; say it once.
   if (velPedidaUi != VEL_NORMAL && !video_velocidade_suportada()) {
@@ -1511,10 +1984,164 @@ static void rostoIdioma(GfxRect r, const char *idioma, const char *icone, int se
   if (icone) {
     gfx_icone((GfxRect){ r.x + 15.0f, r.y + 15.0f, 22.0f, 22.0f }, icone, 1, 1, 1, (sel ? 1.0f : 0.7f) * a);
   } else if (idioma && idioma[0]) {
-    const char *c = ling_selo(idioma);
+    const char *c = strcmp(idioma, "?") ? ling_selo(idioma) : "?";   // "?": no language declared
     int k = sel ? 255 : 178;
     TxtLinha l = txt_linha(strlen(c) > 3 ? TXT_ILHA_APOIO : TXT_G16B, c, k, k, k, 255);
     txt_desenhar_alpha(l, r.x + (r.w - (float)l.w) * 0.5f, r.y + (r.h - (float)l.h) * 0.5f, a);
+  }
+}
+
+static void extJuntar(char *dst, size_t tam, const char *parte) {
+  if (!parte || !parte[0]) return;
+  if (dst[0]) strncat(dst, " \xc2\xb7 ", tam - strlen(dst) - 1);
+  strncat(dst, parte, tam - strlen(dst) - 1);
+}
+// What a version brings, for its row and for "Now: …": "DD+ 5.1 → AC-3 ·
+// WEB-DL 1080p · 4.2 GB · Cached". Another cut comes first (it is what may
+// be cut off otherwise). *dim = not cached (the row is dimmed).
+static void extDetalhes(int indice, const char *idioma, char *sub, size_t tam, int *dim) {
+  const Stream *st = extFonteIdx(indice);
+  const AudioExtEntrada *en = extEntIdx(indice);
+  char codec[48], t[24];
+  sub[0] = 0;
+  if (dim) *dim = 0;
+  if (!en) return;
+  // Another cut, with its difference once measured ("Another cut (−50 min)").
+  { int seg = 0;
+    if (extCorte(st, &seg) > 0) {
+      char c[64];
+      if (seg) snprintf(c, sizeof c, "%s (%s%d min)", i18n("Another cut"), seg < 0 ? "\xe2\x88\x92" : "+",
+                        (abs(seg) + 30) / 60);
+      else snprintf(c, sizeof c, "%s", i18n("Another cut"));
+      extJuntar(sub, tam, c);
+    } }
+  audioext_codec_texto(en->codec, en->canais, codec, sizeof codec);
+  // DTS, TrueHD and the others reach the TV as AC-3 5.1 or AAC stereo; DTS
+  // as it is when conversion is off and the TV decodes DTS.
+  if (audioext_converte(en->codec) &&
+      !(en->codec == AEXT_DTS && ajustes_dts_desligado() && video_tv_dts())) {
+    size_t u = strlen(codec);
+    snprintf(codec + u, sizeof codec - u, "%s%s", u ? " " : "", ajustes_dts_ac3() ? "\xe2\x86\x92 AC-3" : "\xe2\x86\x92 AAC");
+  }
+  extJuntar(sub, tam, codec);
+  if (indice < extEntN) extJuntar(sub, tam, extVersao[indice]);
+  audioext_tamanho_texto(en->bytes, t, sizeof t);
+  plrui_decimal(t);
+  extJuntar(sub, tam, t);
+  if (extGrandeIdx(indice) && ajustes_audio_externo_avisar_grande()) extJuntar(sub, tam, i18n("Large file"));
+  if (en->cache > 0) extJuntar(sub, tam, i18n("Cached"));
+  if (en->cache < 0) { extJuntar(sub, tam, i18n("Not cached")); if (dim) *dim = 1; }
+  // It also has this file's language: that one is compared, a sure match.
+  { const char *ip = audioext_idioma_principal();
+    if (st && ip[0] && !(idioma && idioma[0] && ling_casa(idioma, ip)) && stream_audio_tem(st, ip)) {
+      char m[48];
+      snprintf(m, sizeof m, i18n("+ %s for sync"), ling_selo(ip));
+      extJuntar(sub, tam, m);
+    } }
+}
+// The version now playing, by its link (the list may have grown since).
+static int extIndiceTocando(void) {
+  const char *u = audioext_url();
+  int n = stream_n();
+  if (!u || !u[0]) return -1;
+  for (int i = 0; i < n && i < extEntN; i++) { const Stream *st = stream_item(i); if (st && !strcmp(st->url, u)) return i; }
+  return -1;
+}
+static const char *extNomeIdioma(const char *idioma) {
+  return idioma && idioma[0] ? i18n(ling_nome(idioma)) : i18n("Desconhecido");
+}
+
+// A row of the audio of another source: Audio sync, this file's own audio, or "From another source" (the count and a chevron;
+// while one plays, "Now: Español · DD+ 5.1 · WEB-DL 1080p · 4.2 GB").
+static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
+  int k, tipo = tipoLinha(i, &k), ativo = 0, c = sel ? 255 : 219, cs = 122, entrada = 0;
+  char nome[112] = "", sub[224] = "", val[24] = "";
+  const char *icone = NULL, *idioma = NULL;
+  float da = a, dir = x + w - 22.0f;
+  GfxRect lr = { x, y, w, IL_LN_H };
+  if (tipo == FXA_SINC) {
+    int o = audioext_offset_ms();
+    snprintf(nome, sizeof nome, "%s", i18n("Audio sync"));
+    snprintf(sub, sizeof sub, "%s", i18n(o > 0 ? "Audio later" : o < 0 ? "Audio earlier" : "In sync with the file"));
+    audioext_formatar_offset(o, val, sizeof val, i18n("%c%u.%03u s"), i18n("%c%u min %u.%03u s"));
+    icone = "pl_audio-lines";
+  } else if (tipo == FXA_ORIGINAL) {
+    snprintf(nome, sizeof nome, "%s", i18n("This file's own audio"));
+    snprintf(sub, sizeof sub, "%s", i18n("Back to the tracks of the playing source"));
+    icone = "pl_rotate-ccw";
+  } else {
+    entrada = 1;
+    icone = "aj_layers";
+    snprintf(nome, sizeof nome, "%s", i18n("From another source"));
+    if (audioext_tocando() || audioext_carregando()) {
+      int t = extIndiceTocando();
+      char d[192] = "", q[200];
+      snprintf(q, sizeof q, "%s", extNomeIdioma(audioext_idioma()));
+      if (t >= 0) { extDetalhes(t, audioext_idioma(), d, sizeof d, NULL); extJuntar(q, sizeof q, d); }
+      snprintf(sub, sizeof sub, i18n("Now: %s"), q);
+    } else {
+      snprintf(sub, sizeof sub, "%s", i18n("Pick audio from a different version of this title"));
+      // The count only beside the explanation: "Now: …" needs the room.
+      if (extAllN > 0) snprintf(val, sizeof val, "%d", extAllN);
+    }
+  }
+  if (entrada) {
+    float yc = y + IL_LN_H * 0.5f;
+    if (sel) plrui_linha_foco(lr, 22.0f, a);
+    rostoIdioma((GfxRect){ x + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL, icone, sel, a);
+    gfx_icone((GfxRect){ dir - 24.0f, yc - 12.0f, 24.0f, 24.0f }, "pl_chevron-right", 1, 1, 1, (sel ? 1.0f : 0.55f) * a);
+    dir -= 24.0f + 10.0f;
+    if (val[0]) {
+      TxtLinha lv = txt_linha(TXT_G18R, val, 243, 242, 239, 115);
+      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, a);
+      dir -= (float)lv.w + 14.0f;
+    }
+    { float tx = x + 22.0f + 52.0f + 18.0f, tw = dir - tx;
+      TxtLinha ln = txt_linha_corta(TXT_ILHA_FORTE, nome, c, c, c - 2, 255, tw);
+      TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, cs, cs, cs - 2, 255, tw);
+      float th = (float)ln.h + 5.0f + (float)ls.h, ty = y + (IL_LN_H - th) * 0.5f;
+      txt_desenhar_alpha(ln, tx, ty, a);
+      txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, a); }
+    return;
+  }
+  if (sel) plrui_linha_foco(lr, 22.0f, a);
+  rostoIdioma((GfxRect){ x + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, sel, da);
+  if (val[0]) {
+    float yc = y + IL_LN_H * 0.5f, ar, ag, ab;
+    TxtLinha lv;
+    if (audioext_offset_ms()) {
+      ajustes_acento(&ar, &ag, &ab);
+      lv = txt_linha(TXT_ILHA_FORTE, val, (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
+    } else lv = txt_linha(TXT_ILHA_FORTE, val, c, c, c - 2, 255);
+    if (sel) {
+      GfxRect d = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f };
+      gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
+      gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, "pl_chevron-right", 1, 1, 1, a);
+      dir -= 34.0f + 10.0f;
+    }
+    { float slot = (float)txt_largura(TXT_ILHA_FORTE, "+0000 ms");
+      if (slot < (float)lv.w) slot = (float)lv.w;
+      txt_desenhar_alpha(lv, dir - slot + (slot - (float)lv.w) * 0.5f, yc - (float)lv.h * 0.5f, a);
+      dir -= slot + 10.0f; }
+    if (sel) {
+      GfxRect d = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f };
+      gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
+      gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, "pl_chevron-left", 1, 1, 1, a);
+      dir -= 34.0f;
+    }
+    dir -= 18.0f;
+  } else if (ativo) dir -= 46.0f;
+  { float tx = x + 22.0f + 52.0f + 18.0f, tw = dir - tx;
+    TxtLinha ln = txt_linha_corta(TXT_ILHA_FORTE, nome, c, c, c - 2, 255, tw);
+    TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, cs, cs, cs - 2, 255, tw);
+    float th = (float)ln.h + 5.0f + (float)ls.h, ty = y + (IL_LN_H - th) * 0.5f;
+    txt_desenhar_alpha(ln, tx, ty, da);
+    txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, da); }
+  if (ativo) {
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    gfx_icone((GfxRect){ x + w - 22.0f - 28.0f, y + (IL_LN_H - 28.0f) * 0.5f, 28.0f, 28.0f },
+              "pl_check", ar, ag, ab, a);
   }
 }
 
@@ -1522,10 +2149,11 @@ static void rostoIdioma(GfxRect r, const char *idioma, const char *icone, int se
 static void linhaLista(int col, int i, float x, float y, float w, float a) {
   int sel = col == coluna && i == foco[col] && !(col == 0 && (volFoco || velFoco));
   const char *marca = NULL, *icone = NULL, *idioma = NULL;
-  char nome[64], sub[96];
+  char nome[112], sub[96];
   int ativo;
   GfxRect lr = { x, y, w, IL_LN_H };
   nome[0] = sub[0] = 0;
+  if (!col && tipoLinha(i, NULL) != FXA_FAIXA) { linhaExterna(i, x, y, w, sel, a); return; }
   if (!col) {
     const VideoFaixa *f = video_audio(i);
     partirRotulo(f ? f->rotulo : "", nome, sizeof nome, sub, sizeof sub);
@@ -1742,8 +2370,19 @@ static void corpoLista(GfxRect c, float a) {
     float ty = y;
     txt_desenhar_alpha(t, x0 + 10.0f, ty, a);
     if (!modo) {
-      char q[32];
-      snprintf(q, sizeof q, i18n("%d faixas"), n);
+      char q[96];
+      { int na = video_n_audio();
+        /* 1 track / 2-4 (Polish "ścieżki") / the rest; the 2-4 key falls back to the plural where untranslated. */
+        const char *fq = na == 1 ? i18n("%d faixa") : i18n("%d faixas");
+        if (na % 10 >= 2 && na % 10 <= 4 && (na % 100 < 12 || na % 100 > 14)) {
+          const char *few = i18n("%d faixas (2-4)");
+          if (strcmp(few, "%d faixas (2-4)")) fq = few;
+        }
+        snprintf(q, sizeof q, fq, na); }
+      if (extMenu() && addons_busca_parcial()) {
+        strncat(q, " · ", sizeof q - strlen(q) - 1);
+        strncat(q, i18n("searching add-ons…"), sizeof q - strlen(q) - 1);
+      }
       { TxtLinha l = txt_linha(TXT_G18R, q, 243, 242, 239, 115);
         txt_desenhar_alpha(l, x0 + w - 10.0f - l.w, ty + (float)t.h - (float)l.h - 8.0f, a); }
     } else {
@@ -1810,6 +2449,12 @@ static void corpoLista(GfxRect c, float a) {
       txt_desenhar_alpha(l, x0 + 10.0f, yc - (float)l.h * 0.5f, a); }
     if (!modo && (volFoco || velFoco)) {
       const char *k[2] = { "\xe2\x86\x90 \xe2\x86\x92", "Voltar" }, *rt[2] = { "Ajustar", "Fechar" };
+      plrui_dicas(k, rt, 2, x0 + w - 10.0f, yc, 1, a);
+    } else if (!modo && tipoLinha(foco[0], NULL) == FXA_SINC) {
+      const char *k[3] = { "\xe2\x86\x90 \xe2\x86\x92", "OK", "Voltar" }, *rt[3] = { "Ajustar", "Set exactly", "Fechar" };
+      plrui_dicas(k, rt, 3, x0 + w - 10.0f, yc, 1, a);
+    } else if (!modo && tipoLinha(foco[0], NULL) == FXA_ENTRADA) {
+      const char *k[2] = { "OK", "Voltar" }, *rt[2] = { "Open", "Fechar" };
       plrui_dicas(k, rt, 2, x0 + w - 10.0f, yc, 1, a);
     } else if (!modo) {
       const char *k[2] = { "OK", "Voltar" }, *rt[2] = { "Usar esta faixa", "Fechar" };
@@ -2103,10 +2748,170 @@ static void corpoEstilo(GfxRect c, float a) {
   }
 }
 
+#define SED_LN_H 74.0f
+#define SED_LN_VAO 4.0f
+static float alturaSinc(void) {
+  int tipo[SED_MAXL], arg[SED_MAXL], n = sincLinhas(tipo, arg);
+  return IL_PAD_Y + IL_TIT_H + 14.0f + n * SED_LN_H + (n - 1) * SED_LN_VAO + 14.0f + IL_PE_H + IL_PAD_Y;
+}
+#define SCAN_LN_H 58.0f
+#define SCAN_W 470.0f
+// SCAN AGAIN PICKER: a card on the Scan again row's right side, between the
+// editor's title and its footer. With more tracks than fit, the rows are a
+// window that follows the focus (Up/Down) and a scrollbar on the card's right
+// edge shows where it is (a remux has a dozen tracks).
+static void overlayScan(GfxRect c, GfxRect linha, float a) {
+  float ar, ag, ab, x, y, h, topo = c.y + IL_PAD_Y + IL_TIT_H + 6.0f, base = c.y + c.h - IL_PAD_Y - IL_PE_H - 8.0f;
+  int atual = scanAtual(), n = scanN + 1, vis = (int)((base - topo - 14.0f - 40.0f - 12.0f) / SCAN_LN_H), fim, rolar;
+  ajustes_acento(&ar, &ag, &ab);
+  if (vis < 1) vis = 1;
+  if (vis > n) vis = n;
+  rolar = n > vis;
+  if (scanFoco < scanRol) scanRol = scanFoco;
+  else if (scanFoco >= scanRol + vis) scanRol = scanFoco - vis + 1;
+  if (scanRol > n - vis) scanRol = n - vis;
+  if (scanRol < 0) scanRol = 0;
+  h = 14.0f + 40.0f + vis * SCAN_LN_H + 12.0f;
+  x = linha.x + linha.w - SCAN_W - 8.0f;
+  y = linha.y + linha.h * 0.5f - h * 0.5f;
+  if (y + h > base) y = base - h;
+  if (y < topo) y = topo;
+  plrui_material((GfxRect){ x, y, SCAN_W, h }, 18.0f, 1, a);
+  { TxtLinha t = txt_linha(TXT_G18R, i18n("Match against"), 243, 242, 239, 160);
+    txt_desenhar_alpha(t, x + 22.0f, y + 14.0f + (40.0f - (float)t.h) * 0.5f, a); }
+  y += 14.0f + 40.0f;
+  if (rolar) {   // the scrollbar: the track, and the thumb for the rows shown
+    float th = vis * SCAN_LN_H, tx = x + SCAN_W - 12.0f;
+    gfx_cor((GfxRect){ tx, y, 4.0f, th }, 0.0f, 1, 1, 1, 0.10f * a);
+    gfx_cor((GfxRect){ tx, y + th * (float)scanRol / (float)n, 4.0f, th * (float)vis / (float)n }, 0.0f, 1, 1, 1, 0.55f * a);
+  }
+  fim = scanRol + vis;
+  for (int i = scanRol; i < fim; i++, y += SCAN_LN_H) {
+    GfxRect r = { x + 8.0f, y, SCAN_W - 16.0f - (rolar ? 12.0f : 0.0f), SCAN_LN_H };
+    int sel = i == scanFoco, cc = sel ? 255 : 219;
+    char nome[96], val[64];
+    float dir = r.x + r.w - 14.0f;
+    scanRotulo(i, nome, sizeof nome, val, sizeof val);
+    if (sel) plrui_linha_foco(r, 14.0f, a);
+    if (i == atual) {
+      gfx_icone((GfxRect){ dir - 22.0f, r.y + (SCAN_LN_H - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_check", ar, ag, ab, a);
+      dir -= 22.0f + 10.0f;
+    }
+    if (val[0]) {
+      TxtLinha l = txt_linha(TXT_G18R, val, cc, cc, cc - 2, sel ? 255 : 190);
+      txt_desenhar_alpha(l, dir - (float)l.w, r.y + (SCAN_LN_H - (float)l.h) * 0.5f, a);
+      dir -= (float)l.w + 12.0f;
+    }
+    { TxtLinha l = txt_linha_corta(TXT_ILHA_FORTE, nome, cc, cc, cc - 2, 255, dir - (r.x + 16.0f));
+      txt_desenhar_alpha(l, r.x + 16.0f, r.y + (SCAN_LN_H - (float)l.h) * 0.5f, a); }
+  }
+}
+static void corpoSinc(GfxRect c, float a) {
+  float x0 = c.x + IL_PAD_X, w = c.w - IL_PAD_X * 2.0f, y = c.y + IL_PAD_Y;
+  GfxRect linhaScan = { 0, 0, 0, 0 };
+  int tipo[SED_MAXL], arg[SED_MAXL], n = sincLinhas(tipo, arg), o = audioext_offset_ms();
+  int km[3], kp[3];
+  float ar, ag, ab;
+  ajustes_acento(&ar, &ag, &ab);
+  audioext_kandydatos(km, kp, 3);
+  sincSeguirAuto();
+  if (sincFoco >= n) sincFoco = n - 1;
+  { TxtLinha t = txt_linha(TXT_ILHA_PERGUNTA, i18n("Audio sync"), 243, 242, 239, 255);
+    txt_desenhar_alpha(t, x0 + 10.0f, y, a);
+    TxtLinha l = txt_linha(TXT_G18R, i18n(o > 0 ? "Audio later" : o < 0 ? "Audio earlier" : "In sync with the file"),
+                           243, 242, 239, 115);
+    txt_desenhar_alpha(l, x0 + w - 10.0f - l.w, y + (float)t.h - (float)l.h - 8.0f, a); }
+  y += IL_TIT_H + 14.0f;
+  for (int i = 0; i < n; i++, y += SED_LN_H + SED_LN_VAO) {
+    GfxRect r = { x0, y, w, SED_LN_H };
+    int sel = i == sincFoco, c = sel ? 255 : 219, setas = 0, marca = 0, pagina = 0;
+    char nome[96] = "", val[64] = "";
+    if (tipo[i] == SED_SCAN) linhaScan = r;
+    const char *icone = NULL;
+    switch (tipo[i]) {
+      case SED_OFFSET: snprintf(nome, sizeof nome, "%s", i18n("Offset")); sincFmt(o, val, sizeof val);
+                       icone = "pl_audio-lines"; setas = 1; break;
+      case SED_PASSO: {
+        int p = SED_PASSOS[sincPasso];
+        snprintf(nome, sizeof nome, "%s", i18n("Step"));
+        if (p < 1000) snprintf(val, sizeof val, "%d ms", p);
+        else if (p < 60000) snprintf(val, sizeof val, "%d s", p / 1000);
+        else snprintf(val, sizeof val, "%d min", p / 60000);
+        icone = "aj_move-horizontal"; setas = 1; break; }
+      case SED_KAND: {
+        char v[48];
+        sincFmt(km[arg[i]], v, sizeof v);
+        snprintf(nome, sizeof nome, i18n("Candidate %d"), arg[i] + 1);
+        snprintf(val, sizeof val, i18n("%s · %d%% sure"), v, kp[arg[i]]);
+        icone = "aj_sparkles"; marca = km[arg[i]] == o; break; }
+      case SED_DICA: {
+        char v[48];
+        sincFmt(audioext_dica_ms(), v, sizeof v);
+        snprintf(nome, sizeof nome, "%s", i18n("From the lengths"));
+        snprintf(val, sizeof val, "%s", v);
+        icone = "aj_wand"; marca = audioext_dica_ms() == o; break; }
+      case SED_SCAN: {
+        char l[16], cd[24];
+        int ch = 0;
+        snprintf(nome, sizeof nome, "%s", i18n("Scan again"));
+        if (audioext_dopasuj_ativo()) { snprintf(val, sizeof val, "%s", i18n("Escaneando… OK para parar")); pagina = 0; }
+        else if (audioext_match_faixa(l, sizeof l, cd, sizeof cd, &ch)) snprintf(val, sizeof val, i18n("Against: %s"), i18n(ling_nome(l)));
+        else snprintf(val, sizeof val, "%s", i18n("Subtitles + audio"));
+        icone = "aj_rotate-cw"; pagina = !audioext_dopasuj_ativo(); break; }
+      default: {
+        int z = sincZerarAlvo();
+        snprintf(nome, sizeof nome, "%s", i18n("Reset"));
+        if (z) sincFmt(z, val, sizeof val);   // another cut: back to the last match, shown
+        icone = "pl_rotate-ccw"; marca = o == z; break; }
+    }
+    if (sel) plrui_linha_foco(r, 18.0f, a);
+    if (icone) gfx_icone((GfxRect){ r.x + 18.0f, r.y + (SED_LN_H - 24.0f) * 0.5f, 24.0f, 24.0f }, icone, 1, 1, 1, (sel ? 1.0f : 0.7f) * a);
+    { TxtLinha l = txt_linha(TXT_ILHA_FORTE, nome, c, c, c - 2, 255);
+      txt_desenhar_alpha(l, r.x + 58.0f, r.y + (SED_LN_H - (float)l.h) * 0.5f, a); }
+    float dir = r.x + r.w - 18.0f;
+    if (pagina) {   // opens a picker: the ">" marker
+      gfx_icone((GfxRect){ dir - 22.0f, r.y + (SED_LN_H - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_chevron-right", 1, 1, 1, (sel ? 1.0f : 0.55f) * a);
+      dir -= 22.0f + 10.0f;
+    }
+    if (marca) {   // the offset now playing
+      gfx_icone((GfxRect){ dir - 22.0f, r.y + (SED_LN_H - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_check", ar, ag, ab, a);
+      dir -= 22.0f + 12.0f;
+    }
+    if (setas && sel) {
+      gfx_icone((GfxRect){ dir - 22.0f, r.y + (SED_LN_H - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_chevron-right", 1, 1, 1, a);
+      dir -= 22.0f + 8.0f;
+    }
+    if (val[0]) {
+      int destaque = tipo[i] == SED_OFFSET && o;
+      TxtLinha l = destaque ? txt_linha(TXT_ILHA_FORTE, val, (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255)
+                            : txt_linha(tipo[i] == SED_OFFSET ? TXT_ILHA_FORTE : TXT_G18R, val, c, c, c - 2, sel ? 255 : 200);
+      txt_desenhar_alpha(l, dir - (float)l.w, r.y + (SED_LN_H - (float)l.h) * 0.5f, a);
+      dir -= (float)l.w + 8.0f;
+    }
+    if (setas && sel)
+      gfx_icone((GfxRect){ dir - 22.0f, r.y + (SED_LN_H - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_chevron-left", 1, 1, 1, a);
+  }
+  if (scanPag && linhaScan.w > 0) {
+    float yc = c.y + c.h - IL_PAD_Y - IL_PE_H * 0.5f;
+    const char *k[2] = { "OK", "Voltar" };
+    const char *rt[2] = { "Scan again", "Cancel" };
+    overlayScan(c, linhaScan, a);
+    plrui_dicas(k, rt, 2, x0 + w - 10.0f, yc, 1, a);
+    return;
+  }
+  { float yc = c.y + c.h - IL_PAD_Y - IL_PE_H * 0.5f;
+    const char *k[3] = { "\xe2\x86\x90 \xe2\x86\x92", "OK", "Voltar" };
+    const char *rt[3] = { "Ajustar", "Confirm", "Cancel" };
+    plrui_dicas(k, rt, 3, x0 + w - 10.0f, yc, 1, a); }
+}
+#include "faixas_fonte.inc"
+
 static void corpoIlha(GfxRect c, float a, void *u) {
   (void)u;
   if (faixas_estilo_topo() || (!aberta && animTopo > 0.5f)) corpoEstilo(c, a);
   else if (modo) legendasui_corpo(c, a);
+  else if (sincEd) corpoSinc(c, a);
+  else if (exPagAtiva()) corpoExt(c, a);
   else corpoLista(c, a);
 }
 
@@ -2130,7 +2935,7 @@ static void faixas_desenharCorpo_(Uint32 agora) {
     { PlrIlhaPedido p;
       memset(&p, 0, sizeof p);
       p.w = est ? NV_TELA_W - 192.0f : IL_W;
-      p.h = est ? alturaEstilo() : modo ? legendasui_altura() : alturaLista(0);
+      p.h = est ? alturaEstilo() : modo ? legendasui_altura() : sincEd ? alturaSinc() : exPagAtiva() ? alturaExt() : alturaLista(0);
       p.corpo = corpoIlha;
       plrilha_pedir(&p); } }
 }

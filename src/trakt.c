@@ -1900,14 +1900,15 @@ int trakt_continuar(CatItem *saida, int max) {
     }
     consultarProximos(tar, nTar, ultLocal, cab, pedido);
     for (u = 0; ajustes_cw_proximo() && u < nUltLocal; u++) {
-      int k, ja = 0, alvo, proxT = ultLocal[u].temporada, proxE = ultLocal[u].episodio + 1;
+      int k, ja = 0, alvo, vencido = -1, proxT = ultLocal[u].temporada, proxE = ultLocal[u].episodio + 1;
       int proxTvdb = 0;
       size_t L = strlen(ultLocal[u].imdb);
       if (ultLocal[u].temporada == 0 || ultLocal[u].episodio <= 0) continue;
       for (k = 0; k < n; k++)
         if (!strncmp(saida[k].imdb, ultLocal[u].imdb, L) &&
             (saida[k].imdb[L] == 0 || saida[k].imdb[L] == ':')) { ja = 1; break; }
-      if (ja) continue;
+      // A pausa da mesma obra decide depois de se saber o proximo (abaixo).
+      if (ja) vencido = k;
       if (tarDe[u] >= 0) {
         TarefaProx *r = &tar[tarDe[u]];
         if (r->estado == 0) {
@@ -1923,8 +1924,24 @@ int trakt_continuar(CatItem *saida, int max) {
       // Episodio desconhecido (vinda de /sync/watched/shows): sem o proximo do
       // Trakt nao ha palpite possivel.
       if (ultLocal[u].temporada < 0 && !(tarDe[u] >= 0 && tar[tarDe[u]].estado == 1)) continue;
+      // A PAUSA QUE A HISTORIA JA PASSOU NAO SEGURA O "A SEGUIR" (registro do
+      // dono, 29/11, Chicago Fire): S9E13 pausado meses atras ficava em
+      // /sync/playback, S10E21 acabava de terminar, e a pausa velha bloqueava o
+      // S10E22 — que nem aparecia, enquanto a pausa caia fora mais adiante
+      // (filtrarRemoto: terminada nesta TV). Pausa mais velha que o ultimo
+      // visto, num episodio ANTERIOR ao proximo, cede o lugar a ele.
+      if (vencido >= 0) {
+        const CatItem *pz = &saida[vencido];
+        if (!(pz->temporada >= 0 && pz->episodio > 0 && pz->retomadoMs > 0 &&
+              ultLocal[u].quandoMs > pz->retomadoMs &&
+              (proxT > pz->temporada || (proxT == pz->temporada && proxE > pz->episodio))))
+          continue;
+        printf("[trakt] a seguir: pausa %s mais velha que o ultimo visto; cede o lugar a T%dE%d\n",
+               pz->imdb, proxT, proxE);
+      }
       // Pausados validos nunca cedem lugar a sugestoes de outras obras.
-      if (n < max) alvo = n++;
+      if (vencido >= 0) alvo = vencido;
+      else if (n < max) alvo = n++;
       else {
         int vel = -1;
         for (k = 0; k < n; k++)
