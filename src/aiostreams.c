@@ -822,14 +822,62 @@ static int contains_ci(const char *hay, const char *needle) {
   }
   return 0;
 }
+static int hex_val(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+  if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+  return -1;
+}
+static int is_unicode_ws(unsigned cp) {
+  return (cp >= 0x0009 && cp <= 0x000D) || cp == 0x0020 || cp == 0x0085 ||
+         cp == 0x00A0 || cp == 0x1680 || (cp >= 0x2000 && cp <= 0x200A) ||
+         cp == 0x2028 || cp == 0x2029 || cp == 0x202F || cp == 0x205F ||
+         cp == 0x3000 || cp == 0xFEFF;
+}
 static int has_nonempty_str(const char *obj, const char *key) {
   const char *v = member(obj, key);
   if (!v || *v != '"') return 0;
-  for (v++; *v && *v != '"'; v++) {
-    if (*v == '\\' && v[1]) return 1;
+  for (v++; *v && *v != '"'; ) {
+    if (*v == '\\') {
+      v++;
+      if (!*v) return 0;
+      if (*v == 't' || *v == 'n' || *v == 'r' || *v == 'f') { v++; continue; }
+      if (*v == 'u') {
+        unsigned cp = 0;
+        int k, d;
+        v++;
+        for (k = 0; k < 4; k++) {
+          if (!v[k] || (d = hex_val(v[k])) < 0) return 0;
+          cp = (cp << 4) | (unsigned)d;
+        }
+        v += 4;
+        if (is_unicode_ws(cp)) continue;
+        return 1;
+      }
+      return 1;
+    }
     if (!isspace((unsigned char)*v)) return 1;
+    v++;
   }
   return 0;
+}
+static const char *canonical_usenet_label(const char *raw, int isNntp) {
+  if (isNntp || contains_ci(raw, "nntp")) return "NNTP";
+  if (contains_ci(raw, "nzbhydra")) return "NZBHydra";
+  if (contains_ci(raw, "nzbgeek")) return "NZBGeek";
+  if (contains_ci(raw, "nzbfinder")) return "NZBFinder";
+  if (contains_ci(raw, "drunkenslug")) return "DrunkenSlug";
+  if (contains_ci(raw, "sabnzbd")) return "SABnzbd";
+  if (contains_ci(raw, "nzbget")) return "NZBGet";
+  if (contains_ci(raw, "prowlarr")) return "Prowlarr";
+  if (contains_ci(raw, "jackett")) return "Jackett";
+  if (contains_ci(raw, "torbox")) return "TorBox Search";
+  if (contains_ci(raw, "stremthru")) return "StremThru";
+  if (contains_ci(raw, "mediafusion")) return "MediaFusion";
+  if (contains_ci(raw, "comet")) return "Comet";
+  if (contains_ci(raw, "newznab")) return "Newznab";
+  if (contains_ci(raw, "nzb")) return "NZB";
+  return "Usenet";
 }
 static void append_unique_csv(char *dst, size_t cap, const char *label) {
   if (!dst || cap < 2 || !label || !*label) return;
@@ -940,26 +988,26 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
           hasEasynews = 1;
         } else if (contains_ci(ptype, "nntp")) {
           out->directNntpCount++;
-          append_unique_csv(out->indexers, sizeof out->indexers, "NNTP");
+          append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 1));
         } else if (contains_ci(ptype, "newznab") || contains_ci(ptype, "nzbhydra") ||
                    contains_ci(ptype, "usenet") || contains_ci(ptype, "nzbgeek") ||
                    contains_ci(ptype, "nzbfinder") || contains_ci(ptype, "drunkenslug") ||
                    contains_ci(ptype, "sabnzbd") || contains_ci(ptype, "nzbget")) {
           out->indexerCount++;
-          append_unique_csv(out->indexers, sizeof out->indexers, ptype[0] ? ptype : "Newznab");
+          append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 0));
         } else {
           const char *opts = member(p, "options");
           if (opts && *opts == '{') {
             if (has_nonempty_str(opts, "nntpHost") || has_nonempty_str(opts, "nntpUrl") ||
                 has_nonempty_str(opts, "nntpServers")) {
               out->directNntpCount++;
-              append_unique_csv(out->indexers, sizeof out->indexers, "NNTP");
+              append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 1));
             } else if (boolean(opts, "enableUsenet", 0) == 1 || boolean(opts, "usenet", 0) == 1 ||
                        boolean(opts, "useUsenet", 0) == 1 || has_nonempty_str(opts, "newznabUrl") ||
                        has_nonempty_str(opts, "nzbUrl") || has_nonempty_str(opts, "nzbHydraUrl") ||
                        has_nonempty_str(opts, "usenetUrl")) {
               out->indexerCount++;
-              append_unique_csv(out->indexers, sizeof out->indexers, ptype[0] ? ptype : "Newznab");
+              append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 0));
             }
           }
         }
@@ -992,10 +1040,10 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
           append_unique_csv(out->bridges, sizeof out->bridges, "StremThru Newz");
         } else if (contains_ci(nm, "nntp")) {
           out->directNntpCount++;
-          append_unique_csv(out->indexers, sizeof out->indexers, nm[0] ? nm : "NNTP");
+          append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(nm, 1));
         } else if (contains_ci(nm, "usenet") || contains_ci(nm, "newznab") || contains_ci(nm, "nzb")) {
           out->indexerCount++;
-          append_unique_csv(out->indexers, sizeof out->indexers, nm[0] ? nm : "Newznab");
+          append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(nm, 0));
         }
       }
       p = e;

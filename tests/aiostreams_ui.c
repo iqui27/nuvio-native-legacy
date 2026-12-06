@@ -10,7 +10,7 @@ static int pairStarts, pairStatus=AIOPAIR_UNAVAILABLE;
 static int dashboardDrawing, summarySurfaces, dashboardLogo, cardFocus, accentHeaders, manifestLabel;
 static int catalogResets, descRepeats, nuvioPosts;
 static char lastNuvioPost[4096], mockCookie[256];
-static int mockServerUserPut, mockServerUserDelete, mockServerSessionCreate, mockServerCreateUser, mockHealthTests;
+static int mockServerUserPut, mockServerUserDelete, mockServerSessionCreate, mockServerCreateUser, mockHealthTests, mockHealthStatus = 200;
 static int mockForce429, mockConflictMode;
 static char mockServerRaw[4096];
 int anim_politica_reduzida;
@@ -249,7 +249,9 @@ int rede_pedir(const RedePedido *p,RedeResposta *r) {
   }
   if(strstr(p->url,"/api/v1/user/health-checks/test") || strstr(p->url,"/api/v1/health-checks/test")) {
     mockHealthTests++;
-    r->corpo=strdup("{\"success\":true,\"data\":{\"passed\":1,\"failed\":0,\"totalMs\":19,\"results\":[{\"name\":\"Torrentio\",\"status\":\"ok\",\"elapsedMs\":19,\"message\":\"200\"}]}}");
+    r->status = mockHealthStatus;
+    if (mockHealthStatus >= 400) r->corpo = strdup("{\"success\":false}");
+    else r->corpo=strdup("{\"success\":true,\"data\":{\"passed\":1,\"failed\":0,\"totalMs\":19,\"results\":[{\"name\":\"Torrentio\",\"status\":\"ok\",\"elapsedMs\":19,\"message\":\"200\"}]}}");
     return 0;
   }
   if(strstr(p->url,"/api/v1/user")) {
@@ -682,6 +684,17 @@ static void testUsenetHealthCheck(void) {
   assert(editState.healthResult && editState.healthResult->usenet.status == AIO_USENET_BRIDGE_OK);
   assert(editState.healthResult->count == 2 && editState.healthResult->passed == 2 && editState.healthResult->failed == 0);
   secoes();
+
+  /* Case D: HTTP 500 when healthChecks IS present surfaces error instead of local Usenet synth */
+  mockHealthStatus = 500;
+  htBefore = mockHealthTests;
+  { SDL_Event esc = {0}; esc.type = SDL_KEYDOWN; esc.key.keysym.sym = SDLK_ESCAPE; aioui_evento(&esc); }
+  assert(subModo == SUB_AV_VARIANTS);
+  foco = 7; acao();
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(mockHealthTests == htBefore + 1 && !editState.healthResult && strstr(mensagem, "HTTP 500"));
+  mockHealthStatus = 200;
+
   encerrar();
   mockServerRaw[0] = 0;
   puts("aiostreams UI: Usenet health check bridge detection and redaction passed");

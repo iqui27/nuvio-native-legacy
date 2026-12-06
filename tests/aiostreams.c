@@ -401,6 +401,27 @@ int main(void) {
          hrFull->failed == 1 && !strcmp(hrFull->items[AIO_HEALTH_MAX - 1].name, "Usenet (TV)"));
   free(hrFull);
 
+  /* 13. Codex P1 regression: remote addon/preset names containing secrets/schemeless URLs never leak */
+  assert(aio_diagnose_usenet("{\"addons\":[{\"name\":\"Usenet apikey=SECRETTOKEN\"}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && !strcmp(ud.indexers, "Usenet") &&
+         !strstr(ud.summary, "SECRETTOKEN") && !strstr(ud.summary, "apikey"));
+  assert(aio_diagnose_usenet("{\"addons\":[{\"name\":\"newznab internal.local/tok?k=SECRETTOKEN\"}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && !strcmp(ud.indexers, "Newznab") &&
+         !strstr(ud.summary, "internal.local") && !strstr(ud.summary, "SECRETTOKEN"));
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"custom_token=SECRETTOKEN\",\"enabled\":true,\"options\":{\"newznabUrl\":\"https://nzb.invalid/api\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && !strcmp(ud.indexers, "Usenet") &&
+         !strstr(ud.summary, "SECRETTOKEN"));
+
+  /* 14. Codex P2 regression: escaped whitespace only strings do NOT trigger false positive */
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\\t\\n\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NONE && ud.indexerCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\\u0020\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NONE && ud.indexerCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\" \\t\\u0020\\u3000\\r\\n \"}}]}", &ud) &&
+         ud.status == AIO_USENET_NONE && ud.indexerCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\\u0020https://nzb.invalid/api\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.indexerCount == 1);
+
   free(hr);
   puts("aiostreams: URL, authentication, manifest, config, subpath/variant and search inventory passed");
   return 0;
