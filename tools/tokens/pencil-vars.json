@@ -1222,5 +1222,17 @@
   "v3-panel-2": {
     "type": "color",
     "value": "#1C1C21"
+  },
+  "veu-pergunta-vidro": {
+    "type": "color",
+    "value": "#00000073"
+  },
+  "veu-tela-solido": {
+    "type": "color",
+    "value": "#0000006B"
+  },
+  "veu-tela-vidro": {
+    "type": "color",
+    "value": "#0000004D"
   }
 }
