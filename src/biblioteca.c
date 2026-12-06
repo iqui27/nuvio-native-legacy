@@ -3016,7 +3016,7 @@ static void ponteiroModo(int a, int b) {
 #endif
   (void)b;
   if (estado() == EST_ITENS || a < 0 || a >= BIB_N_MODOS) return;
-  foco.fileira = BIB_FIL_MODO; foco.coluna = a; focoBotaoOrig = focoOrigem = 0;
+  foco.fileira = BIB_FIL_MODO; foco.coluna = a; focoBotaoOrig = focoOrigem = focoPilula = 0;
 }
 static void ponteiroPicker(int p, int b) {
 #ifdef NV_TOUCH_UI
@@ -4587,6 +4587,38 @@ static void desenhaOrigens(void) {
   gfx_sem_recorte(); gfx_opacidade_grupo = opacity;
 }
 
+static void ponteiroOrigensFora(int a, int b) {
+  (void)a; (void)b;
+  fecharOrigens();
+}
+#ifdef NV_TOUCH_UI
+static float origemRolagem;
+static int rolarOrigensPilula(const PonteiroRolagem *e) {
+  if (!origensOverlay()) return 0;
+  if (e->fase == PONT_ROL_INICIO) {
+    if (!e->eixoY) return 0;
+    origemRolagem = 0.0f;
+    return 1;
+  }
+  if (e->fase == PONT_ROL_MOVER || e->fase == PONT_ROL_INERCIA) {
+    float passo = BIB_ORP_PASSO * 0.65f;
+    int passos;
+    origemRolagem -= e->delta;
+    passos = (int)(origemRolagem / passo);
+    if (passos) {
+      int max = nOrigVis - 1;
+      origemRolagem -= passos * passo;
+      focoOrigem = 1;
+      origemSel += passos;
+      if (origemSel < 0) origemSel = 0;
+      if (origemSel > max) origemSel = max;
+    }
+    return 1;
+  }
+  return 1;
+}
+#endif
+
 // O PAINEL DE ORIGEM ANCORADO NA PILULA (B2-02, DWVTd). Nasce da pilula
 // (opacidade e 12 px de descida na mola do painel; reduzido: so opacidade),
 // por cima da grade, com veu de 42% sobre ela. Sem aro. Camada do topo.
@@ -4606,6 +4638,12 @@ static void desenhaOrigensPilula(void) {
   start = anchor >= vis ? anchor - vis + 1 : 0;
   gfx_cor((GfxRect){ 0, pickerY() + BIB_CHIP_H + NV_SP_IN_BADGE, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, bibVeuA() * p);
   GfxRect panel = { right - w, top, w, cab + (float)(n - start < vis ? n - start : vis) * passo + BIB_ORP_PAD };
+  ponteiro_camada();
+  ponteiro_alvo(0.0f, 0.0f, NV_TELA_W, NV_TELA_H, NULL, ponteiroOrigensFora, 0, 0);
+  ponteiro_alvo(panel.x, panel.y, panel.w, panel.h, NULL, NULL, 0, 0);
+#ifdef NV_TOUCH_UI
+  ponteiro_rolagem(rolarOrigensPilula);
+#endif
   gfx_opacidade_grupo *= p;
   // Material da ilha em modo modal (miolo denso, sem aro): a grade nao vaza.
   // Base $glass-solid sob o vidro: sem fundo capturado sob a grade o vidro
