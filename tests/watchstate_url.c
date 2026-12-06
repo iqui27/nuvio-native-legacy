@@ -34,5 +34,23 @@ int main(void) {
       ws_pull_url("https://addon.test/cfg?apikey=fixture", "v1", url, 24)) {
     puts("watchstate_url: pull invalid input failure"); return 1;
   }
+  /* Privacy (Point 6): reject cleartext HTTP except explicit loopback hosts */
+  if (!ws_base_segura("https://addon.test/cfg") ||
+      !ws_base_segura("http://127.0.0.1:7000/cfg") ||
+      !ws_base_segura("http://localhost:8080/cfg") ||
+      !ws_base_segura("http://[::1]:7000/cfg") ||
+      !ws_url("http://127.0.0.1:7000/cfg", &e, url, sizeof url) ||
+      !ws_pull_url("http://localhost:8080/cfg", "v1", url, sizeof url) ||
+      ws_base_segura("http://addon.test/cfg") ||
+      ws_base_segura("http://localhost.evil.test/cfg") ||
+      ws_base_segura("http://127.0.0.1.evil.test/cfg") ||
+      ws_base_segura("http://127.0.0.1@evil.test/cfg") ||
+      ws_base_segura("http://[::1]@evil.test/cfg") ||
+      ws_base_segura("https://") ||
+      ws_url("http://addon.test/cfg", &e, url, sizeof url) ||
+      ws_pull_url("http://addon.test/cfg", "v1", url, sizeof url) ||
+      ws_pull_url("http://localhost.evil.test/cfg", "v1", url, sizeof url)) {
+    puts("watchstate_url: cleartext http policy failure"); return 1;
+  }
   puts("watchstate_url: ok"); return 0;
 }

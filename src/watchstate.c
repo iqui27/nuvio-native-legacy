@@ -299,12 +299,32 @@ static int segmento(char *o, size_t n, size_t *k, const char *s) {
   return 1;
 }
 
+int ws_base_segura(const char *base) {
+  if (!base || !base[0] || !limpo(base)) return 0;
+  if (!strncmp(base, "https://", 8)) return base[8] != 0;
+  if (!strncmp(base, "http://", 7)) {
+    const char *h = base + 7;
+    if (!strncmp(h, "127.0.0.1", 9)) {
+      char c = h[9];
+      return c == 0 || c == ':' || c == '/' || c == '?';
+    }
+    if (!strncasecmp(h, "localhost", 9)) {
+      char c = h[9];
+      return c == 0 || c == ':' || c == '/' || c == '?';
+    }
+    if (!strncmp(h, "[::1]", 5)) {
+      char c = h[5];
+      return c == 0 || c == ':' || c == '/' || c == '?';
+    }
+  }
+  return 0;
+}
+
 int ws_url(const char *base, const WsEvento *e, char *out, size_t n) {
   char caminho[512];
   size_t k = 0;
   int w;
-  if (!valido(e) || !base || !limpo(base)) return 0;
-  if (strncmp(base, "https://", 8) && strncmp(base, "http://", 7)) return 0;
+  if (!valido(e) || !ws_base_segura(base)) return 0;
   caminho[k++] = '/';
   memcpy(caminho + k, "watch_state/push/", 17); k += 17;
   if (!segmento(caminho, sizeof caminho, &k, e->tipo) || k + 1 >= sizeof caminho) return 0;
@@ -323,8 +343,7 @@ int ws_pull_url(const char *base, const char *since, char *out, size_t n) {
   int w;
   if (!out || !n) return 0;
   out[0] = 0;
-  if (!base || !base[0] || !limpo(base)) return 0;
-  if (strncmp(base, "https://", 8) && strncmp(base, "http://", 7)) return 0;
+  if (!ws_base_segura(base)) return 0;
   w = nv_addon_url(out, n, base, "%s", "/watch_state/pull.json");
   if (w <= 0 || (size_t)w >= n || !out[0]) { out[0] = 0; return 0; }
   if (!since || !since[0]) return 1;
@@ -464,12 +483,17 @@ static void liberaItem(WsItem *i) {
 }
 static void tiraItem(WsFila *f, int k) {
   liberaItem(&f->it[k]);
-  memmove(&f->it[k], &f->it[k + 1], (size_t)(f->n - k - 1) * sizeof f->it[0]);
+  if (k + 1 < f->n)
+    memmove(&f->it[k], &f->it[k + 1], (size_t)(f->n - k - 1) * sizeof f->it[0]);
   memset(&f->it[--f->n], 0, sizeof f->it[0]);
 }
 
 void ws_fila_limpar(WsFila *f) {
+  if (!f) return;
   while (f->n) tiraItem(f, f->n - 1);
+  free(f->it);
+  f->it = NULL;
+  f->cap = 0;
 }
 
 static int mesmo(const WsItem *i, const char *addon, const char *id) {
@@ -480,7 +504,18 @@ static int mesmo(const WsItem *i, const char *addon, const char *id) {
 static int anexa(WsFila *f, const char *addon, const char *caminho, const char *id,
                  const char *corpo, long long criadoS, long long proxS, int tent) {
   WsItem *i;
+  if (!f) return 0;
   if (f->n == WS_FILA_MAX) tiraItem(f, 0);
+  if (f->n >= f->cap) {
+    int novoCap = f->cap > 0 ? f->cap * 2 : 16;
+    WsItem *nv;
+    if (novoCap > WS_FILA_MAX) novoCap = WS_FILA_MAX;
+    nv = realloc(f->it, (size_t)novoCap * sizeof *nv);
+    if (!nv) return 0;
+    memset(nv + f->cap, 0, (size_t)(novoCap - f->cap) * sizeof *nv);
+    f->it = nv;
+    f->cap = novoCap;
+  }
   i = &f->it[f->n];
   i->addon = strdup(addon); i->caminho = strdup(caminho); i->id = strdup(id); i->corpo = strdup(corpo);
   if (!i->addon || !i->caminho || !i->id || !i->corpo) { liberaItem(i); return 0; }

@@ -65,8 +65,12 @@ typedef struct {
 int ws_id(const WsEvento *e, char *out, size_t n);
 // Corpo JSON do push (campos na ordem da spec). 0 se invalido ou nao coube.
 int ws_corpo(const WsEvento *e, char *out, size_t n);
+// URL base aceita para watch_state? Exige https:// ou HTTP loopback local
+// (127.0.0.1, localhost, [::1]) para desenvolvimento/testes locais sem vazar
+// historico ou retomadas em texto claro pela rede.
+int ws_base_segura(const char *base);
 // {base}/watch_state/push/{tipo}/{videoId}.json, id em percent-encoding. base
-// e o manifesto sem /manifest.json. 0 se base nao e http(s) ou nao coube.
+// e o manifesto sem /manifest.json. 0 se base nao e segura ou nao coube.
 int ws_url(const char *base, const WsEvento *e, char *out, size_t n);
 // {base}/watch_state/pull.json (com &/?since=<token> quando `since` vier).
 int ws_pull_url(const char *base, const char *since, char *out, size_t n);
@@ -115,7 +119,7 @@ static inline int ws_pull_pct(const WsPullItem *it) {
 
 // ---- Fila com retry --------------------------------------------------------
 
-#define WS_FILA_MAX   64
+#define WS_FILA_MAX   4096
 #define WS_VIDA_S     86400      // evento mais velho que isso e descartado
 #define WS_SEGURA_S   21600      // 401/403: o backlog do addon espera 6 h
 #define WS_AUSENTE    (-1)       // destino fora da lista de agora: segura, nao descarta
@@ -128,7 +132,7 @@ typedef struct {
   long long criadoS, proxS;      // criacao e proxima tentativa (s Unix)
   int tentativas;                // falhas ate agora
 } WsItem;
-typedef struct { WsItem it[WS_FILA_MAX]; int n; } WsFila;
+typedef struct { WsItem *it; int n, cap; } WsFila;
 
 // Identidade opaca da configuracao, vinculada a conta e perfil. Nao guarda
 // credenciais; o envio resolve esta identidade na lista atual de addons.

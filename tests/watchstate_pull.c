@@ -25,7 +25,8 @@ void visto_ao_marcar(TesteVistoFn fn) { g_ouvinte = fn; }
 
 static pthread_mutex_t tr = PTHREAD_MUTEX_INITIALIZER;
 static unsigned caps = REDE_CAP_CORPO;
-static int nPosts, nGets;
+static int nPosts, nGets, nPostsA, nPostsB;
+static unsigned char epSeenA[256], epSeenB[256];
 static char ultPostUrls[16][512];
 static char ultPostCorpos[16][1024];
 static char ultGetUrls[16][512];
@@ -57,6 +58,18 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
     snprintf(ultPostCorpos[nPosts], sizeof ultPostCorpos[0], "%.*s",
              (int)p->n_corpo, p->corpo ? (const char *)p->corpo : "");
   }
+  if (p->url && strstr(p->url, "pull-a.test")) nPostsA++;
+  if (p->url && strstr(p->url, "pull-b.test")) nPostsB++;
+  if (p->corpo) {
+    const char *epStr = strstr((const char *)p->corpo, "\"episode\":");
+    if (epStr) {
+      int ep = atoi(epStr + 10);
+      if (ep > 0 && ep < 256) {
+        if (p->url && strstr(p->url, "pull-a.test")) epSeenA[ep] = 1;
+        if (p->url && strstr(p->url, "pull-b.test")) epSeenB[ep] = 1;
+      }
+    }
+  }
   nPosts++;
   pthread_mutex_unlock(&tr);
   r->erro = REDE_OK;
@@ -87,7 +100,9 @@ const char *sessao_usuario(void) { return usuario; }
 static pthread_mutex_t listaTrava = PTHREAD_MUTEX_INITIALIZER;
 static const char *bases[4] = {
   "https://pull-a.test/cfg?k=1",
-  "https://pull-v.test/cfg?k=2"
+  "https://pull-v.test/cfg?k=2",
+  "https://pull-b.test/cfg?k=3",
+  "http://plain-pull.test/cfg?k=4"
 };
 static WsDecl decls[4];
 static int ativos[4] = {1, 1, 0, 0};
@@ -117,7 +132,9 @@ static void esperarPosts(int quer) {
 
 static void limparPosts(void) {
   pthread_mutex_lock(&tr);
-  nPosts = 0;
+  nPosts = nPostsA = nPostsB = 0;
+  memset(epSeenA, 0, sizeof epSeenA);
+  memset(epSeenB, 0, sizeof epSeenB);
   memset(ultPostUrls, 0, sizeof ultPostUrls);
   memset(ultPostCorpos, 0, sizeof ultPostCorpos);
   pthread_mutex_unlock(&tr);
@@ -230,6 +247,26 @@ static void testarPushManual(void) {
   usleep(50000);
   OK(nPosts == 0);
   perfil = 1;
+
+  // Point 2: Temporada > 64 episodios nao perde eventos (80 via API + 100 x 2 addons = 200 via ouvinte)
+  { short ts[100], es[100];
+    VistoPar vp[100];
+    for (int k = 0; k < 100; k++) { ts[k] = 1; es[k] = (short)(k + 1); vp[k].temporada = 1; vp[k].episodio = (short)(k + 1); }
+    limparPosts();
+    wsenvio_marcar_visto("tt0903747", "series", ts, es, 80, 1);
+    esperarPosts(80);
+    OK(nPosts == 80 && nPostsA == 80);
+    for (int k = 1; k <= 80; k++) OK(epSeenA[k] == 1);
+
+    decls[2].push = 1; decls[2].eventos = WS_TODOS;
+    ativos[2] = 1; sondados[2] = 1; nAddons = 3;
+    limparPosts();
+    g_ouvinte("tt0903747", "series", vp, 100, 1);
+    esperarPosts(200);
+    OK(nPosts == 200 && nPostsA == 100 && nPostsB == 100);
+    for (int k = 1; k <= 100; k++) OK(epSeenA[k] == 1 && epSeenB[k] == 1);
+    ativos[2] = 0; sondados[2] = 0; decls[2] = (WsDecl){0}; nAddons = 2;
+  }
 }
 
 static void testarPullEControles(void) {
@@ -375,6 +412,24 @@ static void testarPullEControles(void) {
   wsenvio_podar();
   got = wsenvio_puxar_items(out, 8);
   OK(got == 0);
+
+  // Point 6: Addon pull em HTTP claro nao envia GET; loopback 127.0.0.1 funciona
+  decls[3].pull = 1; decls[3].pullPartes = WS_PULL_ITEMS; decls[3].pullTtlS = 60;
+  ativos[3] = 1; sondados[3] = 1; nAddons = 4;
+  limparGets();
+  proxGetStatus = 200;
+  proxGetCorpo = "{\"version\":\"tok:http\",\"items\":[{\"type\":\"movie\",\"metaId\":\"tt3\",\"videoId\":\"tt3\",\"progressPercent\":44,\"at\":7000}]}";
+  got = wsenvio_puxar_items(out, 8);
+  OK(got == 0 && nGets == 0);
+
+  bases[3] = "http://127.0.0.1:7000/cfg?k=4";
+  wsenvio_podar();
+  limparGets();
+  got = wsenvio_puxar_items(out, 8);
+  OK(got == 1 && nGets == 1 && !strcmp(out[0].videoId, "tt3"));
+  OK(strstr(ultGetUrls[0], "http://127.0.0.1:7000/cfg/watch_state/pull.json?k=4") != NULL);
+  ativos[3] = 0; sondados[3] = 0; decls[3] = (WsDecl){0}; nAddons = 2;
+  wsenvio_podar();
 }
 
 int main(void) {
