@@ -265,6 +265,7 @@ static void testarBackup(void){
   // FILME (D6/D13, como o Nuvio TV): com algo da rede, a rede vence inteira e o
   // capitulo de creditos do arquivo nao a substitui. Sem nada da rede, vale.
   { // Inception: o TheIntroDB so tem a abertura (0-38 s).
+    intro_definir_duracao(8880.0,1);   // a duracao real do filme, nao a do caso anterior
     intro_pedir_ids("tt1375666",0,0,0,0,0);assert(esperar(1)>=1);
     n=intro_trechos(v,8);assert(achar(v,n,INTRO_ABERTURA)&&!achar(v,n,INTRO_CREDITOS));
     IntroTrecho capf={8000,0,INTRO_CREDITOS,0};intro_definir_capitulos(&capf,1);

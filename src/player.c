@@ -3782,6 +3782,8 @@ static double credEfetivo(void) {
     }
   } else e.capituloUltimo = video_creditos_ultimo(duracaoSeg);
   { double ic = intro_creditos_seg();
+    if (epE > 0 && duracaoReal && ic > 1.0 && e.capitulo > 1.0 && e.capitulo < e.dur &&
+        ic != e.capitulo && intro_creditos_substitui_capitulo(e.capitulo, ic)) e.capitulo = 0.0;
     if (intro_creditos_aniskip()) e.aniskip = ic; else e.introdb = ic; }
   if (c && c->imdb[0] && epT >= 0 && epE > 0) {
     cred_viz_ler(c->imdb, epT, &e.vizInicio, &e.vizDur);

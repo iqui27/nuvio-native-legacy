@@ -122,6 +122,8 @@ int  intro_janela_ok_de(int tipo,double ini,double fim,double dur,int filme,int 
 // O cartao do proximo (player.c/posplay.c) usa o MESMO veredito do botao: 1 se
 // ha um trecho de creditos aceito comecando em `ini` (+-0.5 s).
 int  intro_creditos_aceito(double ini);
+// A alternativa aceita substitui um capitulo que comeca dentro, mas termina fora.
+int  intro_creditos_substitui_capitulo(double capitulo,double alternativa);
 
 // ONDE OS CREDITOS DE UM EPISODIO PODEM COMECAR (2.0.3). Um marcador de creditos
 // so vale se sobrar ate esta janela de episodio depois dele: 15% da duracao,
