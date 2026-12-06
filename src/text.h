@@ -224,6 +224,7 @@ typedef enum {
   TXT_M6_CAP_FORTE, // contador, selos, nome, kicker             $txt-caption-strong (16/600)
   TXT_M6_CAP,       // linha de meta curta, contagem do See all  $txt-caption (16/500)
   TXT_M6_NUM,       // relogio da pilula                         $txt-num (26/600)
+  TXT_PAPEL_FLOW00_INITIAL,   // inicial do avatar do Comecar, 88/700
   TXT_NFONTES
 } TxtEstilo;
 

@@ -290,10 +290,11 @@ void ajustes_log_vazar(void);   // imprime as rajadas de mudanca paradas (a cada
 // ajustes.c para o motivo de nao ser a paleta inteira. Branco e o padrao, que
 // e exatamente o anel que sempre existiu.
 void ajustes_acento(float *r, float *g, float *b);
-// Entrada sem perfil (Fluxo 00): 1 em volta do desenho. O destaque nao
-// escolhido (dinamico de fabrica ou reserva) vira NV_C_ACCENT e a tinta segue
-// o contraste dele; um tema fixo escolhido nao muda. Devolve o estado anterior.
-int ajustes_acento_entrada(int ligado);
+// Entrada sem perfil (Fluxo 00): usa NV_C_ACCENT no tema nao escolhido e
+// preserva os temas fixos. Comecar usa a tinta com contraste de 4,5:1 em
+// sua prancha. Passe 0 para sair. Devolve o estado anterior.
+enum { AJ_ACENTO_ENTRADA_PADRAO = 1, AJ_ACENTO_ENTRADA_COMECAR };
+int ajustes_acento_entrada(int modo);
 // 0 = tema fixo; CORVIVA_SIMPLES ("Da arte"), _GRADIENTE, _IMERSIVA,
 // _TEXTURA ou _TEXTURA_SUTIL: o destaque segue a arte do titulo em cena
 // (corviva.h). Sao LOCAIS: nao sobem para a conta e a conta nao os desfaz (ver

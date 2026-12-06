@@ -55,46 +55,67 @@ typedef struct {
   int configEmbedded;
 } AioSnapshot;
 
-#define AIO_MARKETPLACE_MAX 48
-#define AIO_PRESET_OPT_MAX 10
+#define AIO_MARKETPLACE_MAX 128
+#define AIO_PRESET_OPT_MAX 24
+#define AIO_PRESET_CHOICES_MAX 32
+#define AIO_PRESET_SERVICES_MAX 24
+#define AIO_PRESET_RESOURCES_MAX 8
+#define AIO_STATUS_SERVICES_MAX 48
+#define AIO_SERVICE_CREDENTIALS_MAX 8
 #define AIO_REMOTE_CAT_MAX 128
 #define AIO_HEALTH_MAX 48
 
 typedef struct {
   char id[64], name[64], description[144], type[20], defaultVal[64];
+  char defaultJson[256];
   int secret, required, hasMin, hasMax;
+  int hasDefault;
   double minVal, maxVal;
   int nChoices;
-  char choices[10][40];
+  char choices[AIO_PRESET_CHOICES_MAX][40];
 } AioPresetOption;
 
 typedef struct {
   char type[48], name[64], description[192], category[32];
-  char supportedServices[8][32];
+  char supportedServices[AIO_PRESET_SERVICES_MAX][32];
   int nServices;
-  char supportedResources[6][24];
+  char supportedResources[AIO_PRESET_RESOURCES_MAX][24];
   int nResources;
   AioPresetOption options[AIO_PRESET_OPT_MAX];
   int nOptions;
-  int builtin;
+  int builtin, disabled;
 } AioMarketplacePreset;
+
+enum {
+  AIO_PROXY_FIELD_ENABLED = 1u << 0,
+  AIO_PROXY_FIELD_ID = 1u << 1,
+  AIO_PROXY_FIELD_URL = 1u << 2,
+  AIO_PROXY_FIELD_PUBLIC_URL = 1u << 3,
+  AIO_PROXY_FIELD_CREDENTIALS = 1u << 4,
+  AIO_PROXY_FIELD_PUBLIC_IP = 1u << 5,
+  AIO_PROXY_FIELD_PROXIED_SERVICES = 1u << 6,
+  AIO_PROXY_FIELD_PROXIED_ADDONS = 1u << 7
+};
+#define AIO_PROXY_FIELDS_ALL ((1u << 8) - 1u)
 
 typedef struct {
   char id[32], name[48];
   int credCount;
-  char credKeys[4][32], credLabels[4][48];
-  int credSecret[4];
+  char credKeys[AIO_SERVICE_CREDENTIALS_MAX][32], credLabels[AIO_SERVICE_CREDENTIALS_MAX][48];
+  int credSecret[AIO_SERVICE_CREDENTIALS_MAX];
 } AioStatusService;
 
+// Allocate on the heap. Presets are accessed in place through pointers.
 typedef struct {
   int loaded;
   char version[40], channel[24];
-  int searchApiDisabled, allowP2P, proxyEnabled, proxyForced;
-  char forcedProxyId[48], limitsText[192];
-  int maxAddons, maxSizeBytes, maxFilters, maxCatalogs, maxMergedCatalogs;
+  int searchApiDisabled, allowP2P, proxyEnabled, proxyForced, defaultProxyEnabled;
+  unsigned int proxyForcedFields;
+  char forcedProxyId[48], defaultProxyId[48], limitsText[192];
+  int maxAddons, maxSizeBytes, maxFilters, maxCatalogs, maxMergedCatalogs, maxMergedCatalogSources;
   AioMarketplacePreset presets[AIO_MARKETPLACE_MAX];
   int nPresets, presetsOmitted;
-  AioStatusService services[24];
+  AioStatusService services[AIO_STATUS_SERVICES_MAX];
   int nServices;
 } AioStatusCatalog;
 

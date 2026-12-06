@@ -24,6 +24,7 @@ int  celular_pegar(char *d, size_t n) { (void)d; (void)n; return 0; }
 int  celular_segredo_disponivel(void) { return 0; }
 int  celular_abrir_segredo(const char *t) { (void)t; return 0; }
 void celular_teste_validade_s(int s) { (void)s; }
+int  celular_reivindicar_regen(void) { return 0; }
 int  celular_porta(void) { return 0; }
 #else
 
@@ -296,6 +297,22 @@ int celular_segredo_disponivel(void) {
 
 void celular_teste_validade_s(int segundos) {
   testeValidadeS = segundos > 0 ? segundos : 0;
+}
+
+/* REGERAR SO O QUE NAO TEM VOLTA: vencido, bloqueado ou sem rede (abertura
+ * falhou, nenhum fio), e nada recebido. Le e marca sob a mesma trava em que o
+ * fio grava o RECEBIDO: um POST ja confirmado nunca e apagado por um retry, e
+ * o fio, que so sai depois de gravar EXPIROU/FALHOU, nao aceita mais nada. */
+int celular_reivindicar_regen(void) {
+  int r = 0;
+  pthread_mutex_lock(&trava);
+  int e = atomic_load(&estado);
+  if (!temRecebido && (e == CEL_EXPIROU || e == CEL_FALHOU || (e == CEL_PARADO && !fioVivo))) {
+    atomic_store(&estado, CEL_PARADO);
+    r = 1;
+  }
+  pthread_mutex_unlock(&trava);
+  return r;
 }
 
 // --- IP da LAN ------------------------------------------------------------------
@@ -886,7 +903,13 @@ static void *servir(void *arg) {
     if (!(e == CEL_ESPERANDO || (atomic_load(&sessao) && e == CEL_RECEBIDO))) break;
     struct pollfd p[2];
     int r;
-    if (time(NULL) >= expira) { atomic_store(&estado, CEL_EXPIROU); puts("[celular] expirou"); break; }
+    if (time(NULL) >= expira) {
+      pthread_mutex_lock(&trava);
+      atomic_store(&estado, CEL_EXPIROU);
+      pthread_mutex_unlock(&trava);
+      puts("[celular] expirou");
+      break;
+    }
     p[0].fd = ouvir; p[0].events = POLLIN; p[0].revents = 0;
     p[1].fd = acorda[0]; p[1].events = POLLIN; p[1].revents = 0;
     r = poll(p, 2, 200);
@@ -917,7 +940,9 @@ static void *servir(void *arg) {
         close(c);
       }
       if (erros >= CEL_ERROS_MAX) {
+        pthread_mutex_lock(&trava);
         atomic_store(&estado, CEL_FALHOU);
+        pthread_mutex_unlock(&trava);
         puts("[celular] caminhos errados demais: servidor fechado");
         break;
       }

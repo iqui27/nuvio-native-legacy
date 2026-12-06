@@ -4579,9 +4579,9 @@ void ajustes_definir_p2p_ligado(int ligado) { int a = valor[AJ_P2P_LIGADO]; valo
 // arte para seguir, ou a reserva) e o $accent do Pencil (NV_C_ACCENT). Um tema
 // fixo escolhido continua valendo.
 static int acentoEntrada;
-int ajustes_acento_entrada(int ligado) {
+int ajustes_acento_entrada(int modo) {
   int anterior = acentoEntrada;
-  acentoEntrada = ligado != 0;
+  acentoEntrada = modo;
   return anterior;
 }
 static int acentoEntradaPadrao(void) {
@@ -4681,7 +4681,18 @@ unsigned ajustes_tinta_sobre_acento(void) {
   static float ultimo[3] = { -1, -1, -1 };
   static unsigned tinta;
   int tema = temaFixoAtual();
-  if (acentoEntradaPadrao()) return NV_C_ACCENT_INK >> 8;
+  if (acentoEntradaPadrao()) {
+    if (acentoEntrada != AJ_ACENTO_ENTRADA_COMECAR) return NV_C_ACCENT_INK >> 8;
+    static unsigned tintaEntrada;
+    static int pronta;
+    if (!pronta) {
+      float fundo[3];
+      corDeHex(NV_C_ACCENT >> 8, &fundo[0], &fundo[1], &fundo[2]);
+      tintaEntrada = escolherTintaAcento(fundo, 0);
+      pronta = 1;
+    }
+    return tintaEntrada;
+  }
   if (tema >= 0) return tintaAcentoFixo(tema);
   float fundo[3];
   ajustes_acento(&fundo[0], &fundo[1], &fundo[2]);
@@ -4703,7 +4714,8 @@ unsigned ajustes_tinta_preenchimento(int escuraLegada, int claraLegada) {
 float ajustes_acento_tinta(float *r, float *g, float *b) {
   int i = temaFixoAtual();
   ajustes_acento(r, g, b);
-  if (acentoEntradaPadrao()) return 1.0f;  // $accent-ink branco sobre o rosa do Pencil.
+  if (acentoEntradaPadrao())
+    return ajustes_tinta_sobre_acento() == (NV_C_ACCENT_INK >> 8) ? 1.0f : AJ_TINTA_ESCURA;
   // TINTA ESCURA NOS CLAROS (dono, 03/10/2026), no lugar da regra de 21/09 ("se
   // nao for branco o accent, a cor de texto tem que ser branca"), que punha
   // branco a 1,4:1 no Dourado. A familia de cada fixo esta na tabela; a de um
