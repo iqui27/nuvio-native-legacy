@@ -228,6 +228,15 @@ static void *cicloRetomarDuranteConsulta(void *arg) {
   pthread_barrier_wait(&fimConsulta);
   return NULL;
 }
+static void *substituirDuranteConsultaCache(void *arg) {
+  EGLSurface nova = *(EGLSurface *)arg;
+  pthread_barrier_wait(&inicioConsulta);
+  nv_tpk_ciclo(0);
+  nv_tpk_retomou();
+  stubSup = nova;
+  pthread_barrier_wait(&fimConsulta);
+  return NULL;
+}
 static void hookHandoffConcluido(int unlockIdx) {
   (void)unlockIdx;
   pthread_mutex_lock(&trava);
@@ -615,6 +624,43 @@ int main(void) {
     ok(r == 1 && !pendente && sup == (EGLSurface)0xAB && w == 3840 && h == 2160 &&
        medirSuperficie == 0 && revalidarSuperficie == 0,
        "F3: callback seguinte adota superficie nova e fecha tamanho 4K");
+
+    // Finding 1+2 (fix7, modern): concurrent pause/resume + drawable replacement during cached query
+    // must NOT call eglMakeCurrent on stale/dead cache nor clear revalidarSuperficie.
+    {
+      EGLSurface novoSup = (EGLSurface)0xAC;
+      nv_tpk_ciclo(0); nv_tpk_retomou();
+      nuiCorrente = 0; stubCorrente = 0; pendente = 1; nBindsToDeadSurface = 0;
+      sincronizarConsulta = 1;
+      pthread_barrier_init(&inicioConsulta, NULL, 2);
+      pthread_barrier_init(&fimConsulta, NULL, 2);
+      if (pthread_create(&outro, NULL, substituirDuranteConsultaCache, &novoSup)) return 88;
+      r = nv_tpk_quadro();
+      pthread_join(outro, NULL);
+      sincronizarConsulta = 0;
+      pthread_barrier_destroy(&inicioConsulta);
+      pthread_barrier_destroy(&fimConsulta);
+      ok(r == 0 && nBindsToDeadSurface == 0 && !nuiCorrente &&
+         pendente == 1 && revalidarSuperficie == 1,
+         "fix7: rearme e troca durante consulta em cache nao religa drawable morto nem consome pendente");
+      stubCorrente = 1;
+      r = nv_tpk_quadro();
+      ok(r == 1 && !pendente && sup == (EGLSurface)0xAC && revalidarSuperficie == 0,
+         "fix7: callback seguinte com drawable 0xAC corrente adota e entrega pendente");
+    }
+
+    // Unlock-2 rearm right after valid cached-recovery commit blocks Lock 3 presentation.
+    nv_tpk_ciclo(0); nv_tpk_retomou();
+    nuiCorrente = 0; stubCorrente = 0; pendente = 1;
+    armarHook(hookCicloRetomou, 2);
+    r = nv_tpk_quadro();
+    desarmarHook();
+    ok(r == 0 && pendente == 1 && revalidarSuperficie == 1,
+       "fix7: rearme logo apos commit da recuperacao em cache bloqueia Lock 3 e preserva pendente");
+    stubSup = (EGLSurface)0xAD; stubCorrente = 1;
+    r = nv_tpk_quadro();
+    ok(r == 1 && !pendente && sup == (EGLSurface)0xAD && revalidarSuperficie == 0,
+       "fix7: callback seguinte adota 0xAD apos rearme pre-Lock 3 da recuperacao em cache");
   }
 #else
   // F62 (TPK40): o host recebe pedido de swap quando r>0. Sem superficie
@@ -748,6 +794,29 @@ int main(void) {
       ok(r == 1 && sup == (EGLSurface)0xB3 && w == 3840 && h == 2160 &&
          medirSuperficie == 0 && revalidarSuperficie == 0,
          "TPK40 F3: callback seguinte adota superficie 4K");
+
+      // Finding 1+2 (fix7, NV_TPK40): concurrent pause/resume + replacement during cached query.
+      {
+        EGLSurface novoSup = (EGLSurface)0xB4;
+        nv_tpk_ciclo(0); nv_tpk_retomou();
+        nuiCorrente = 0; stubCorrente = 0; pendente = 1; nBindsToDeadSurface = 0;
+        sincronizarConsulta = 1;
+        pthread_barrier_init(&inicioConsulta, NULL, 2);
+        pthread_barrier_init(&fimConsulta, NULL, 2);
+        if (pthread_create(&outro, NULL, substituirDuranteConsultaCache, &novoSup)) return 88;
+        r = nv_tpk_quadro();
+        pthread_join(outro, NULL);
+        sincronizarConsulta = 0;
+        pthread_barrier_destroy(&inicioConsulta);
+        pthread_barrier_destroy(&fimConsulta);
+        ok(r <= 0 && nBindsToDeadSurface == 0 && !nuiCorrente &&
+           pendente == 1 && revalidarSuperficie == 1,
+           "TPK40 fix7: rearme e troca durante consulta em cache nao religa drawable morto");
+        stubCorrente = 1;
+        r = nv_tpk_quadro();
+        ok(r == 1 && !pendente && sup == (EGLSurface)0xB4 && revalidarSuperficie == 0,
+           "TPK40 fix7: callback seguinte adota 0xB4 e entrega pendente");
+      }
     }
   }
 #endif

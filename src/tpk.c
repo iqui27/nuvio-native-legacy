@@ -449,15 +449,9 @@ int nv_tpk_quadro(void) {
                tpkEgl.QuerySurface &&
                eglQuerySurface(d1, s1, EGL_WIDTH, &sw) &&
                eglQuerySurface(d1, s1, EGL_HEIGHT, &sh)) {
-      int podeReligar;
-      pthread_mutex_lock(&trava);
-      podeReligar = geracaoSuperficie == geracao0 && vez != VEZ_APP && !nuiCorrente;
-      pthread_mutex_unlock(&trava);
-      if (podeReligar && eglMakeCurrent(d1, s1, s1, c1)) {
-        d2 = d1; s2 = s1; c2 = c1;
-        usouCache = 1;
-        consultaOk = 1;
-      }
+      d2 = d1; s2 = s1; c2 = c1;
+      usouCache = 1;
+      consultaOk = 1;
     }
     if (consultaOk) {
       if (d2 != d1 || s2 != s1 || (c2 != EGL_NO_CONTEXT && c2 != c1))
@@ -465,9 +459,18 @@ int nv_tpk_quadro(void) {
       int medidaViva, mudouTam = 0;
       pthread_mutex_lock(&trava);
       // F62: se a geracao mudou durante a consulta (arme novo em outro fio),
-      // esta medida e da superficie anterior — nao consome o rearme novo nem
-      // publica o cache; a flag segue armada e o proximo quadro remede.
+      // esta medida e da superficie anterior — nao religa cache, nao consome
+      // o rearme novo nem publica o cache; a flag segue armada e o proximo
+      // quadro remede.
       medidaViva = geracaoSuperficie == geracao0 && vez != VEZ_APP;
+      if (usouCache) {
+        if (!medidaViva || nuiCorrente || !eglMakeCurrent(d1, s1, s1, c1)) {
+          r = terminou ? -1 : 0;
+          nPulados++;
+          pthread_mutex_unlock(&trava);
+          return r;
+        }
+      }
       nuiCorrente = 1;
       if (medidaViva) {
         validouSup = 1;
