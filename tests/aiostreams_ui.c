@@ -555,7 +555,8 @@ static void assertNoUsenetTestSecrets(const char *s) {
   static const char *const kSecrets[] = {
     "SECRETTOKEN", "nzb.secret.internal", "RD_SECRET_KEY_99",
     "TB_SECRET_API_KEY", "NZBDAV_SECRET_99", "dav.secret.invalid",
-    "EMB_NZB_SECRET", "EMB_TB_SECRET", "EMB_AM_SECRET", "emb-nzbdav.secret.invalid"
+    "EMB_NZB_SECRET", "EMB_TB_SECRET", "EMB_AM_SECRET", "emb-nzbdav.secret.invalid",
+    "SYNTH_AUTH_987", "SYNTH_USER_654", "ep.secret.invalid"
   };
   for (size_t i = 0; i < sizeof kSecrets / sizeof *kSecrets; i++) {
     assert(!strstr(s, kSecrets[i]));
@@ -892,6 +893,57 @@ static void testUsenetHealthCheck(void) {
       assert(editState.cachedUsenetDiag.status == AIO_USENET_UNCERTAIN);
       assertNoSnapshotUsenetSecrets();
     }
+  }
+
+  /* Case E5: Codex P1 + P2 #5 - Embedded manifest with leading whitespace and root credentials */
+  {
+    static const char *const kWhEmbJson =
+      " \n{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"url\":\"https://emb-nzbdav.secret.invalid\","
+      "\"aiostreamsAuth\":\"SYNTH_AUTH_987\",\"username\":\"SYNTH_USER_654\","
+      "\"endpoint\":\"https://ep.secret.invalid\"}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+    char b64[2048], embManifest[2500], embAlias[2048];
+    encodeBase64Url(kWhEmbJson, b64, sizeof b64);
+    snprintf(embManifest, sizeof embManifest, "https://emb.example.invalid/%s/manifest.json", b64);
+    assert(nv_addon_url_guardar("AIO Embedded WS", embManifest, embAlias, sizeof embAlias));
+    mockAddonsN = 0;
+    assert(addons_adicionar("AIO Embedded WS", embAlias));
+    aioui_abrir(0);
+    aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+    assert(snap.configurada == 1 && snap.configEmbedded == 1 && !editState.r0Json && !editState.draftJson);
+    assert(editState.cachedUsenetDiag.status == AIO_USENET_BRIDGE_OK);
+
+    mudar(FONTES);
+    capturedText[0] = 0; secoes();
+    assertNoSnapshotUsenetSecrets();
+
+    /* Check snapshot details mask root-level secrets and render FILTROS -> Serviços e preferências */
+    int detMaskAuth = 0, detMaskUser = 0, detMaskEp = 0;
+    for (int i = 0; i < snap.detalhes; i++) {
+      if (strstr(snap.detalhe[i].nome, "aiostreamsAuth")) {
+        assert(!strcmp(snap.detalhe[i].valor, "hidden"));
+        detMaskAuth = 1;
+      }
+      if (strstr(snap.detalhe[i].nome, "username")) {
+        assert(!strcmp(snap.detalhe[i].valor, "hidden"));
+        detMaskUser = 1;
+      }
+      if (strstr(snap.detalhe[i].nome, "endpoint")) {
+        assert(!strcmp(snap.detalhe[i].valor, "hidden"));
+        detMaskEp = 1;
+      }
+    }
+    assert(detMaskAuth && detMaskUser && detMaskEp);
+
+    mudar(FILTROS);
+    regraSelecionada = 9;
+    capturedText[0] = 0; secoes();
+    int hiddenRows = 0;
+    for (int i = 0; i < secN; i++) {
+      if (!strcmp(secItem[i].sub, i18n("Oculto"))) hiddenRows++;
+    }
+    assert(hiddenRows >= 4 && strstr(capturedText, i18n("Oculto")) != NULL);
+    assertNoSnapshotUsenetSecrets();
+    regraSelecionada = -1;
   }
 
   encerrar();

@@ -568,6 +568,67 @@ int main(void) {
   assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\xC2\xA0https://nzb.invalid/api\"}}]}", &ud) &&
          ud.status == AIO_USENET_NO_BRIDGE && ud.indexerCount == 1);
 
+  /* 16. Codex P1 regression: root-level auth/credential/endpoint keys never enter details or Usenet diag */
+  aio_configuracao(&s,
+    "{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"url\":\"https://example.invalid\","
+    "\"aiostreamsAuth\":\"SYNTH_AUTH_987\",\"username\":\"SYNTH_USER_654\","
+    "\"endpoint\":\"https://ep.secret.invalid\",\"email\":\"priv@example.invalid\","
+    "\"clientId\":\"SYNTH_CID_321\"}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}");
+  assert(s.configurada && s.usenet.status == AIO_USENET_BRIDGE_OK && !strcmp(s.usenet.bridges, "NzbDAV"));
+  assertNoDiagSecret(&s.usenet, "SYNTH_AUTH_987");
+  assertNoDiagSecret(&s.usenet, "SYNTH_USER_654");
+  assertNoDiagSecret(&s.usenet, "ep.secret.invalid");
+  assertNoDiagSecret(&s.usenet, "priv@example.invalid");
+  assertNoDiagSecret(&s.usenet, "SYNTH_CID_321");
+  for (int i = 0; i < s.detalhes; i++) {
+    assert(!strstr(s.detalhe[i].valor, "SYNTH_AUTH_987"));
+    assert(!strstr(s.detalhe[i].valor, "SYNTH_USER_654"));
+    assert(!strstr(s.detalhe[i].valor, "ep.secret.invalid"));
+    assert(!strstr(s.detalhe[i].valor, "priv@example.invalid"));
+    assert(!strstr(s.detalhe[i].valor, "SYNTH_CID_321"));
+  }
+
+  /* 17. Codex P2 #2 regression: invalid bridge endpoint URLs are rejected; valid HTTP(S) host:port & IPv6 accepted */
+  static const char *const kBadUrls[] = {
+    "not a URL", "ftp://dav.invalid", "https://", "https://host:99999",
+    "https://bad host/a", "https://-bad.invalid", "https://a..b.invalid", "https://dav.invalid/\xC2\xA0"
+  };
+  for (size_t i = 0; i < sizeof kBadUrls / sizeof *kBadUrls; i++) {
+    char badCfg[512];
+    snprintf(badCfg, sizeof badCfg,
+      "{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"%s\",\"apiKey\":\"DAV_KEY\"}}],"
+      "\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", kBadUrls[i]);
+    assert(aio_diagnose_usenet(badCfg, &ud) && ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+    assertNoDiagSecret(&ud, "DAV_KEY");
+  }
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true,\"credentials\":{\"url\":\"not a URL\",\"apiKey\":\"AM_KEY\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"stremthru_newz\",\"enabled\":true,\"options\":{\"url\":\"https://host:0\",\"authToken\":\"ST_KEY\"}},{\"type\":\"nzbgeek\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"http://nzbdav:3000\",\"apiKey\":\"DAV_KEY\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true,\"credentials\":{\"url\":\"https://[::1]:8443/webdav\",\"apiKey\":\"AM_KEY\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1);
+
+  /* 18. Codex P2 #3 regression: TorBox Pro with empty apiKey and torrent-only preset -> NONE (never failure) */
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"plan\":\"pro\",\"credentials\":{\"apiKey\":\"\"}}],\"presets\":[{\"type\":\"torrentio\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NONE && ud.bridgeCount == 0 && ud.unconfiguredBridgeCount == 0);
+
+  /* 19. Codex P2 #4 regression: Easynews endpoint-only in services[] -> UNCERTAIN; invalid URL -> NO_BRIDGE */
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true,\"url\":\"https://ez.secret.invalid/manifest.json\"}]}", &ud) &&
+         ud.status == AIO_USENET_UNCERTAIN && ud.uncertainBridgeCount == 1 && !strcmp(ud.bridges, "Easynews"));
+  assertNoDiagSecret(&ud, "ez.secret.invalid");
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true,\"url\":\"not a URL\"}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.uncertainBridgeCount == 0);
+
+  /* 20. Codex P2 #5 regression: leading whitespace in aio_configuracao payload preserves embedded config + diag */
+  aio_configuracao(&s,
+    " \n{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"https://dav.secret.invalid\",\"apiKey\":\"DAV_SECRET_KEY\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}");
+  assert(s.configurada == 1 && s.usenet.status == AIO_USENET_BRIDGE_OK && !strcmp(s.usenet.bridges, "NzbDAV"));
+  assertNoDiagSecret(&s.usenet, "DAV_SECRET_KEY");
+  assertNoDiagSecret(&s.usenet, "dav.secret.invalid");
+
   free(hr);
   puts("aiostreams: URL, authentication, manifest, config, subpath/variant and search inventory passed");
   return 0;

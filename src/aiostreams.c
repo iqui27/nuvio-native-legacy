@@ -295,11 +295,15 @@ static void summarize(char *dst,size_t n,const char *p) {
 // Only known configuration sections enter the snapshot. Nested credential containers
 // and address fields never do; URL-valued fields show presence, never their content.
 static int private_field(const char *key) {
-  const char *words[]={"password","credential","apikey","token","secret","uuid","headers","ip","host","url","accesskey","identifier","instanceid"};
+  const char *words[]={
+    "password","credential","apikey","token","secret","uuid","headers",
+    "ip","host","url","accesskey","identifier","instanceid",
+    "aiostreamsauth","username","endpoint","email","clientid"
+  };
   char lower[128]; size_t n=strlen(key); if(n>=sizeof lower) return 1;
   if(!strcmp(key,"addonLogo") || !strcmp(key,"addonBackground")) return 1;
   for(size_t i=0;i<=n;i++) lower[i]=(char)tolower((unsigned char)key[i]);
-  if(!strcmp(lower,"lock") || !strcmp(lower,"script")) return 1;
+  if(!strcmp(lower,"lock") || !strcmp(lower,"script") || !strcmp(lower,"auth")) return 1;
   for(size_t i=0;i<sizeof words/sizeof *words;i++)
     if(strstr(lower,words[i]) && (strcmp(words[i],"ip") || !strcmp(lower,"ip") || !strcmp(lower,"publicip"))) return 1;
   return 0;
@@ -402,6 +406,8 @@ static void config_details(AioSnapshot *s,const char *u) {
 }
 static int count_array(const char *a);
 void aio_configuracao(AioSnapshot *s, const char *json) {
+  const char *origJson = json;
+  if (json) while (isspace((unsigned char)*json)) json++;
   const char *u = member(member(json,"data"),"userData");
   if(!u) u=member(json,"userData");
   if(!u && (member(json,"presets") || member(json,"services") || member(json,"formatter") || member(json,"addons"))) u=json;
@@ -446,7 +452,7 @@ void aio_configuracao(AioSnapshot *s, const char *json) {
   const char *limits=member(member(u,"size"),"global");
   summarize(s->resumo[1],256,member(limits,"movies"));
   config_details(s,u);
-  aio_diagnose_usenet(json, &s->usenet);
+  aio_diagnose_usenet(origJson, &s->usenet);
 }
 static void safe_multiline(char *s) {
   if (strstr(s, "://") || strstr(s, "Bearer ") || strstr(s, "apiKey") || strstr(s, "www.")) s[0] = 0;
@@ -884,6 +890,96 @@ static int is_nonempty_json_str(const char *v) {
 static int has_nonempty_str(const char *obj, const char *key) {
   return is_nonempty_json_str(member(obj, key));
 }
+static void wipe_local(void *p, size_t n) {
+  volatile unsigned char *v = p;
+  while (n--) *v++ = 0;
+}
+static int is_valid_port(const char *p, const char *end) {
+  if (!p || !end || p >= end || end - p > 5) return 0;
+  unsigned long port = 0;
+  for (const char *c = p; c < end; c++) {
+    if (!isdigit((unsigned char)*c)) return 0;
+    port = port * 10 + (unsigned long)(*c - '0');
+  }
+  return port >= 1 && port <= 65535;
+}
+static int is_valid_bridge_endpoint_json_str(const char *v) {
+  if (!v || *v != '"') return 0;
+  const char *end = value_end(v);
+  if (!end || end <= v + 2) return 0;
+  size_t rawLen = (size_t)(end - v);
+  if (rawLen > 16384) return 0;
+
+  char stack[1024];
+  char *heap = NULL;
+  size_t cap = rawLen + 1;
+  char *buf = (cap <= sizeof stack) ? stack : (heap = malloc(cap));
+  if (!buf) return 0;
+  int ok = 0;
+  if (js_cadeia(v, buf, cap) && buf[0]) {
+    size_t prefix = !strncasecmp(buf, "https://", 8) ? 8 : !strncasecmp(buf, "http://", 7) ? 7 : 0;
+    if (prefix) {
+      int badChar = 0;
+      for (const unsigned char *p = (const unsigned char *)buf; *p; p++) {
+        if (*p <= 32 || *p >= 127 || *p == '\\') { badChar = 1; break; }
+      }
+      if (!badChar) {
+        const char *auth = buf + prefix;
+        const char *authEnd = auth;
+        while (*authEnd && !strchr("/?#", *authEnd)) authEnd++;
+        if (authEnd > auth) {
+          const char *host = auth;
+          const char *at = memchr(auth, '@', (size_t)(authEnd - auth));
+          int userOk = 1;
+          if (at) {
+            if (at == auth || memchr(at + 1, '@', (size_t)(authEnd - (at + 1)))) userOk = 0;
+            host = at + 1;
+          }
+          if (userOk && host < authEnd) {
+            if (*host == '[') {
+              const char *rb = memchr(host + 1, ']', (size_t)(authEnd - (host + 1)));
+              if (rb && rb > host + 1) {
+                int hasColon = 0, v6Ok = 1;
+                for (const char *c = host + 1; c < rb; c++) {
+                  if (*c == ':') hasColon = 1;
+                  else if (!isxdigit((unsigned char)*c) && *c != '.') { v6Ok = 0; break; }
+                }
+                if (hasColon && v6Ok) {
+                  if (rb + 1 == authEnd) ok = 1;
+                  else if (rb[1] == ':' && is_valid_port(rb + 2, authEnd)) ok = 1;
+                }
+              }
+            } else {
+              const char *colon = memchr(host, ':', (size_t)(authEnd - host));
+              const char *hostEnd = colon ? colon : authEnd;
+              int portOk = !colon || (!memchr(colon + 1, ':', (size_t)(authEnd - (colon + 1))) &&
+                                       is_valid_port(colon + 1, authEnd));
+              if (portOk && hostEnd > host &&
+                  isalnum((unsigned char)host[0]) && isalnum((unsigned char)hostEnd[-1])) {
+                int hOk = 1;
+                for (const char *c = host; c < hostEnd; c++) {
+                  if (!(isalnum((unsigned char)*c) || *c == '.' || *c == '-')) { hOk = 0; break; }
+                  if (*c == '.' && c + 1 < hostEnd && c[1] == '.') { hOk = 0; break; }
+                }
+                ok = hOk;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  wipe_local(buf, cap);
+  free(heap);
+  return ok;
+}
+static int has_any_valid_endpoint(const char *obj, const char *const *keys) {
+  if (!obj || *obj != '{' || !keys) return 0;
+  for (int i = 0; keys[i]; i++) {
+    if (is_valid_bridge_endpoint_json_str(member(obj, keys[i]))) return 1;
+  }
+  return 0;
+}
 static int has_any_nonempty_str(const char *obj, const char *const *keys) {
   if (!obj || *obj != '{' || !keys) return 0;
   for (int i = 0; keys[i]; i++) {
@@ -966,9 +1062,9 @@ static int torbox_usenet_capability(const char *svc, const char *creds, const ch
 static int classify_bridge_cfg(const char *entry, const char *creds, const char *opts,
                                const char *const *epKeys, const char *const *authKeys,
                                int allowUserPass) {
-  int hasEp = has_any_nonempty_str(creds, epKeys) ||
-              has_any_nonempty_str(opts, epKeys) ||
-              has_any_nonempty_str(entry, epKeys);
+  int hasEp = has_any_valid_endpoint(creds, epKeys) ||
+              has_any_valid_endpoint(opts, epKeys) ||
+              has_any_valid_endpoint(entry, epKeys);
   if (!hasEp) return USENET_CFG_MISSING;
 
   int hasAuth = has_any_nonempty_str(creds, authKeys) ||
@@ -999,11 +1095,12 @@ static int classify_bridge_cfg(const char *entry, const char *creds, const char 
   if (rawCred && *rawCred != '{') explicitBlankAuth = 1;
   return explicitBlankAuth ? USENET_CFG_MISSING : USENET_CFG_UNCERTAIN;
 }
-static int classify_easynews_cfg(const char *entry, const char *creds, const char *opts,
-                                 int allowUrlUncertain) {
+static int classify_easynews_cfg(const char *entry, const char *creds, const char *opts) {
   static const char *const kTokKeys[] = { "apiKey", "token", "authToken", NULL };
   static const char *const kUserPassKeys[] = { "username", "password", NULL };
-  static const char *const kUrlKeys[] = { "manifestUrl", "url", "transportUrl", NULL };
+  static const char *const kUrlKeys[] = {
+    "url", "publicUrl", "baseUrl", "endpoint", "manifestUrl", "transportUrl", NULL
+  };
   int hasUser = has_nonempty_str(creds, "username") ||
                 has_nonempty_str(opts, "username") ||
                 has_nonempty_str(entry, "username");
@@ -1023,8 +1120,10 @@ static int classify_easynews_cfg(const char *entry, const char *creds, const cha
                           has_any_present_key(entry, kUserPassKeys);
   const char *rawCred = entry ? member(entry, "credentials") : NULL;
   if (rawCred && *rawCred != '{') explicitBlankAuth = 1;
-  if (allowUrlUncertain && !explicitBlankAuth &&
-      (has_any_nonempty_str(entry, kUrlKeys) || has_any_nonempty_str(opts, kUrlKeys))) {
+  if (!explicitBlankAuth &&
+      (has_any_valid_endpoint(creds, kUrlKeys) ||
+       has_any_valid_endpoint(opts, kUrlKeys) ||
+       has_any_valid_endpoint(entry, kUrlKeys))) {
     return USENET_CFG_UNCERTAIN;
   }
   return USENET_CFG_MISSING;
@@ -1081,7 +1180,6 @@ typedef struct {
   int hasTorboxConfirmed;
   int hasTorboxUncertain;
   int hasTorboxUnconfigured;
-  int torboxExplicitProEmptyCred;
   int hasConfirmedDedicatedBridge;
   int hasConfirmedNzbBridge;
   int hasConfirmedEasynews;
@@ -1199,7 +1297,6 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
           }
           if (!hasCred) {
             acc.hasTorboxUnconfigured = 1;
-            if (cap > 0) acc.torboxExplicitProEmptyCred = 1;
           } else if (cap > 0) {
             acc.hasTorboxConfirmed = 1;
             acc.hasConfirmedNzbBridge = 1;
@@ -1216,7 +1313,7 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
           record_nzb_bridge_state(&acc, out, "StremThru Newz",
             classify_bridge_cfg(p, creds, opts, kStremthruEp, kStremthruAuth, 1));
         } else if (!strcasecmp(sid, "easynews")) {
-          record_easynews_state(&acc, out, classify_easynews_cfg(p, creds, opts, 0));
+          record_easynews_state(&acc, out, classify_easynews_cfg(p, creds, opts));
         } else if (!strcasecmp(sid, "stremio_nntp") || !strcasecmp(sid, "nntp")) {
           out->directNntpCount++;
           append_unique_csv(out->indexers, sizeof out->indexers, "NNTP");
@@ -1252,7 +1349,7 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
           record_nzb_bridge_state(&acc, out, "StremThru Newz",
             classify_bridge_cfg(p, creds, opts, kStremthruEp, kStremthruAuth, 1));
         } else if (contains_ci(ptype, "easynews")) {
-          record_easynews_state(&acc, out, classify_easynews_cfg(p, creds, opts, 1));
+          record_easynews_state(&acc, out, classify_easynews_cfg(p, creds, opts));
         } else if (contains_ci(ptype, "nntp")) {
           out->directNntpCount++;
           append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 1));
@@ -1295,7 +1392,7 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
         resolve_entry_objs(p, &creds, &opts);
 
         if (contains_ci(nm, "easynews")) {
-          record_easynews_state(&acc, out, classify_easynews_cfg(p, creds, opts, 1));
+          record_easynews_state(&acc, out, classify_easynews_cfg(p, creds, opts));
         } else if (contains_ci(nm, "nzbdav")) {
           record_nzb_bridge_state(&acc, out, "NzbDAV",
             classify_bridge_cfg(p, creds, opts, kWebdavEp, kWebdavAuth, 1));
@@ -1327,7 +1424,7 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
     out->uncertainBridgeCount++;
     append_unique_csv(acc.uncertainBridges, sizeof acc.uncertainBridges, "TorBox");
   }
-  if ((needsBridge || acc.torboxExplicitProEmptyCred) && acc.hasTorboxUnconfigured &&
+  if (needsBridge && acc.hasTorboxUnconfigured &&
       !acc.hasConfirmedNzbBridge && !acc.hasUncertainNzbBridge) {
     out->unconfiguredBridgeCount++;
     append_unique_csv(acc.unconfiguredBridges, sizeof acc.unconfiguredBridges, "TorBox");

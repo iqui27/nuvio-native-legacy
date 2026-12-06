@@ -638,7 +638,7 @@ static int manifestConfig(AioSnapshot *s, const char *manifest) {
           const char *trimmed = raw;
           while (*trimmed && isspace((unsigned char)*trimmed)) trimmed++;
           if (valid && n && aio_json_valid(raw) && *trimmed == '{') {
-            aio_configuracao(s, raw); ok = s->configurada;
+            aio_configuracao(s, trimmed); ok = s->configurada;
             if (ok) { s->configAccess = AIO_UNKNOWN; s->configEmbedded = 1; }
           }
           wipeBuf(raw, len + 1); free(raw);
