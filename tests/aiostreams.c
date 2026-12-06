@@ -473,6 +473,20 @@ int main(void) {
   assertNoDiagSecret(&ud, "st.secret.invalid");
   assertNoDiagSecret(&ud, "ST_SECRET_TOK");
 
+  /* Review regressions: invalid IPv4 is not DNS, absolute DNS trailing dot is valid, valid IPv4 stays accepted */
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"http://192.168.1.256:3000\",\"apiKey\":\"DAV_SECRET_KEY\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0 && ud.unconfiguredBridgeCount == 1);
+  assertNoDiagSecret(&ud, "192.168.1.256");
+  assertNoDiagSecret(&ud, "DAV_SECRET_KEY");
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"https://dav.example.net./webdav\",\"apiKey\":\"DAV_SECRET_KEY\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1 && strstr(ud.bridges, "NzbDAV"));
+  assertNoDiagSecret(&ud, "dav.example.net");
+  assertNoDiagSecret(&ud, "DAV_SECRET_KEY");
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"http://192.168.1.25:3000\",\"apiKey\":\"DAV_SECRET_KEY\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1 && strstr(ud.bridges, "NzbDAV"));
+  assertNoDiagSecret(&ud, "192.168.1.25");
+  assertNoDiagSecret(&ud, "DAV_SECRET_KEY");
+
   /* 7. stremio_nntp without bridge -> NO_BRIDGE */
   assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"stremio_nntp\",\"enabled\":true}]}", &ud) &&
          ud.status == AIO_USENET_NO_BRIDGE && ud.directNntpCount == 1);

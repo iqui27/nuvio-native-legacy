@@ -1034,13 +1034,20 @@ static int is_valid_bridge_endpoint_json_str(const char *v) {
             const char *hostEnd = colon ? colon : authEnd;
             int portOk = !colon || (!memchr(colon + 1, ':', (size_t)(authEnd - (colon + 1))) &&
                                      is_valid_port(colon + 1, authEnd));
+            if (hostEnd > host && hostEnd[-1] == '.') hostEnd--;
             if (portOk && hostEnd > host &&
                 isalnum((unsigned char)host[0]) && isalnum((unsigned char)hostEnd[-1])) {
-              int hOk = 1;
+              int hOk = 1, dotCount = 0, numericDotted = 1;
               for (const char *c = host; c < hostEnd; c++) {
                 if (!(isalnum((unsigned char)*c) || *c == '.' || *c == '-')) { hOk = 0; break; }
-                if (*c == '.' && c + 1 < hostEnd && c[1] == '.') { hOk = 0; break; }
+                if (*c == '.') {
+                  dotCount++;
+                  if (c + 1 < hostEnd && c[1] == '.') { hOk = 0; break; }
+                } else if (!isdigit((unsigned char)*c)) {
+                  numericDotted = 0;
+                }
               }
+              if (hOk && numericDotted && dotCount == 3 && !is_valid_ipv4(host, hostEnd)) hOk = 0;
               ok = hOk;
             }
           }
