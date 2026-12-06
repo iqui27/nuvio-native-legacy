@@ -341,9 +341,9 @@ int  addons_sondado(int i);
 //  -1 = nao da para saber (manifesto nao lido, ou sem idPrefixes).
 // `tipo` vazio nao filtra por tipo.
 int  addons_aceita_id(int i, const char *tipo, const char *id);
-// O addon `i` (ligado, manifesto lido) declara push watch_state v2? Copia a
-// declaracao para `out` e devolve 1; 0 = nao participa. Quem empurra e
-// watchstate.c, que cruza isto com tipo/ids/evento (ws_decl_aceita).
+// O addon `i` (ligado, manifesto lido) declara push ou pull watch_state v2?
+// Copia a declaracao para `out` e devolve 1; 0 = nao participa. Os
+// consumidores decidem push (ws_decl_aceita) ou pull (ws_decl_aceita_pull).
 int  addons_watchstate(int i, WsDecl *out);
 // Protege snapshots de base/identidade/declaracao com a mesma trava dos
 // escritores da lista e do manifesto. Soltar antes de rede ou wsenvio_podar.
