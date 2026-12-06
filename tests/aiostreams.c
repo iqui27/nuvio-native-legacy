@@ -421,6 +421,14 @@ int main(void) {
          ud.status == AIO_USENET_NONE && ud.indexerCount == 0);
   assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\\u0020https://nzb.invalid/api\"}}]}", &ud) &&
          ud.status == AIO_USENET_NO_BRIDGE && ud.indexerCount == 1);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\xC2\xA0\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NONE && ud.indexerCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\xE2\x80\x80\xE3\x80\x80\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NONE && ud.indexerCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\xEF\xBB\xBF\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NONE && ud.indexerCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\xC2\xA0https://nzb.invalid/api\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.indexerCount == 1);
 
   free(hr);
   puts("aiostreams: URL, authentication, manifest, config, subpath/variant and search inventory passed");

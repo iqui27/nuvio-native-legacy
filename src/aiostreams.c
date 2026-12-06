@@ -856,8 +856,27 @@ static int has_nonempty_str(const char *obj, const char *key) {
       }
       return 1;
     }
-    if (!isspace((unsigned char)*v)) return 1;
-    v++;
+    {
+      unsigned char c0 = (unsigned char)*v;
+      if (c0 >= 0xC2 && c0 <= 0xDF && ((unsigned char)v[1] & 0xC0) == 0x80) {
+        unsigned cp = ((unsigned)(c0 & 0x1F) << 6) | ((unsigned)v[1] & 0x3F);
+        v += 2;
+        if (is_unicode_ws(cp)) continue;
+        return 1;
+      }
+      if (c0 >= 0xE0 && c0 <= 0xEF &&
+          ((unsigned char)v[1] & 0xC0) == 0x80 && ((unsigned char)v[2] & 0xC0) == 0x80 &&
+          !(c0 == 0xE0 && (unsigned char)v[1] < 0xA0)) {
+        unsigned cp = ((unsigned)(c0 & 0x0F) << 12) |
+                      (((unsigned)v[1] & 0x3F) << 6) |
+                      ((unsigned)v[2] & 0x3F);
+        v += 3;
+        if (is_unicode_ws(cp)) continue;
+        return 1;
+      }
+      if (!isspace(c0)) return 1;
+      v++;
+    }
   }
   return 0;
 }
