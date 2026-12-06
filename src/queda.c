@@ -1,3 +1,6 @@
+#if defined(__linux__) && defined(__x86_64__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #include "queda.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,6 +66,11 @@ static void qdRegs(void *ctx, uintptr_t *pc, uintptr_t *lr, uintptr_t *sp, uintp
 #elif defined(__linux__) && defined(__aarch64__)
   { ucontext_t *u = ctx;
     *pc = u->uc_mcontext.pc; *lr = u->uc_mcontext.regs[30]; *sp = u->uc_mcontext.sp; *fp = u->uc_mcontext.regs[29]; }
+#elif defined(__linux__) && defined(__x86_64__) && defined(REG_RIP)
+  { ucontext_t *u = ctx;
+    *pc = (uintptr_t)u->uc_mcontext.gregs[REG_RIP];
+    *sp = (uintptr_t)u->uc_mcontext.gregs[REG_RSP];
+    *fp = (uintptr_t)u->uc_mcontext.gregs[REG_RBP]; }
 #elif defined(__APPLE__) && defined(__aarch64__)
   { ucontext_t *u = ctx;   // so para o teste no Mac
     *pc = (uintptr_t)u->uc_mcontext->__ss.__pc; *lr = (uintptr_t)u->uc_mcontext->__ss.__lr;
