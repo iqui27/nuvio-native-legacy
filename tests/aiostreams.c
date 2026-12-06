@@ -5,6 +5,13 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+static void assertNoDiagSecret(const AioUsenetDiag *d, const char *needle) {
+  assert(d && needle && *needle);
+  assert(!strstr(d->indexers, needle));
+  assert(!strstr(d->bridges, needle));
+  assert(!strstr(d->summary, needle));
+}
+
 int main(void) {
   static AioSnapshot s;
   char out[4096], auth[4096];
@@ -324,6 +331,344 @@ int main(void) {
   AioHealthResult *hr = calloc(1, sizeof *hr); assert(hr);
   assert(aio_parse_health_test("{\"success\":true,\"data\":{\"results\":[{\"name\":\"Torrentio\",\"status\":\"ok\",\"elapsedMs\":38,\"ok\":true},{\"name\":\"Comet\",\"status\":\"error\",\"message\":\"Timeout\",\"ok\":false}]}}", hr));
   assert(hr->ok && hr->count == 2 && hr->passed == 1 && hr->failed == 1 && !hr->items[1].ok);
+
+  /* Usenet diagnostics and health-check merging */
+  AioUsenetDiag ud;
+  assert(!aio_diagnose_usenet(NULL, &ud));
+  assert(!aio_diagnose_usenet("{broken", &ud));
+  assert(!aio_diagnose_usenet("[1,2]", &ud));
+
+  /* 2. TorBox-only torrent users (even Pro w/ creds) -> NONE, health result unchanged */
+  const char *torboxOnly = "{\"services\":[{\"id\":\"torbox\",\"enabled\":true}],\"presets\":[{\"type\":\"torrentio\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(torboxOnly, &ud) && ud.status == AIO_USENET_NONE && ud.bridgeCount == 0);
+  const char *torboxProTorrentOnly =
+    "{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"plan\":\"pro\",\"credentials\":{\"apiKey\":\"TB_SYNTH_SECRET\"}}],"
+    "\"presets\":[{\"type\":\"torrentio\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(torboxProTorrentOnly, &ud) && ud.status == AIO_USENET_NONE && ud.bridgeCount == 0);
+  aio_health_append_usenet(hr, torboxOnly);
+  assert(hr->usenet.status == AIO_USENET_NONE && hr->count == 2 && hr->passed == 1 && hr->failed == 1);
+
+  /* 3. newznab without bridge -> NO_BRIDGE + appended failing check */
+  const char *newznabNoBridge = "{\"services\":[{\"id\":\"realdebrid\",\"enabled\":true}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(newznabNoBridge, &ud) && ud.status == AIO_USENET_NO_BRIDGE &&
+         ud.indexerCount == 1 && ud.bridgeCount == 0 && !strncmp(ud.summary, "!bridge", 7));
+  aio_health_append_usenet(hr, newznabNoBridge);
+  assert(hr->usenet.status == AIO_USENET_NO_BRIDGE && hr->count == 3 && hr->passed == 1 && hr->failed == 2 &&
+         !strcmp(hr->items[2].name, "Usenet (TV)") && hr->items[2].ok == 0 && hr->items[2].elapsedMs < 0);
+
+  /* 4. newznab + disabled torbox -> still NO_BRIDGE */
+  const char *newznabDisabledTb = "{\"services\":[{\"id\":\"torbox\",\"enabled\":false,\"plan\":\"pro\",\"credentials\":{\"apiKey\":\"TB_SYNTH_SECRET\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(newznabDisabledTb, &ud) && ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assertNoDiagSecret(&ud, "TB_SYNTH_SECRET");
+
+  /* 5. Finding #1: TorBox must prove credentials + Usenet/Pro capability (otherwise UNCERTAIN or NO_BRIDGE) */
+  /* 5a. TorBox enabled with NO credentials + newznab -> NO_BRIDGE (never "TorBox Pro") */
+  const char *newznabTbNoCreds = "{\"services\":[{\"id\":\"torbox\",\"enabled\":true}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(newznabTbNoCreds, &ud) && ud.status == AIO_USENET_NO_BRIDGE &&
+         ud.bridgeCount == 0 && ud.unconfiguredBridgeCount == 1 && !strstr(ud.bridges, "Pro") && !strstr(ud.summary, "TorBox Pro"));
+
+  /* 5b. TorBox enabled with credentials, NO Pro/Usenet proof + newznab -> UNCERTAIN */
+  const char *newznabTbUncertain =
+    "{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"credentials\":{\"apiKey\":\"TB_SYNTH_SECRET\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(newznabTbUncertain, &ud) && ud.status == AIO_USENET_UNCERTAIN &&
+         ud.bridgeCount == 0 && ud.uncertainBridgeCount == 1 && !strcmp(ud.bridges, "TorBox") &&
+         !strstr(ud.summary, "Pro") && !strncmp(ud.summary, "?bridge", 7));
+  assertNoDiagSecret(&ud, "TB_SYNTH_SECRET");
+  AioHealthResult *hrUnc = calloc(1, sizeof *hrUnc); assert(hrUnc);
+  assert(aio_parse_health_test("{\"success\":true,\"data\":{\"results\":[{\"name\":\"Torrentio\",\"status\":\"ok\",\"elapsedMs\":15,\"ok\":true}]}}", hrUnc));
+  aio_health_append_usenet(hrUnc, newznabTbUncertain);
+  assert(hrUnc->usenet.status == AIO_USENET_UNCERTAIN && hrUnc->count == 2 && hrUnc->passed == 1 && hrUnc->failed == 1 &&
+         !strcmp(hrUnc->items[1].name, "Usenet (TV)") && hrUnc->items[1].ok == 0 && !strcmp(hrUnc->items[1].status, "uncertain"));
+  assert(!strstr(hrUnc->items[1].message, "TB_SYNTH_SECRET") && !strstr(hrUnc->items[1].message, "Pro"));
+  free(hrUnc);
+
+  /* 5c. TorBox explicitly on non-Usenet plan (essential/standard/usenet:false) -> NO_BRIDGE */
+  const char *newznabTbEssential =
+    "{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"plan\":\"essential\",\"credentials\":{\"apiKey\":\"TB_SYNTH_SECRET\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(newznabTbEssential, &ud) && ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0 && ud.uncertainBridgeCount == 0);
+  assertNoDiagSecret(&ud, "TB_SYNTH_SECRET");
+  const char *newznabTbDisabledUsenet =
+    "{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"usenet\":false,\"credentials\":{\"apiKey\":\"TB_SYNTH_SECRET\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(newznabTbDisabledUsenet, &ud) && ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+
+  /* 5d. TorBox with non-empty credentials + explicit Pro/Usenet proof -> BRIDGE_OK ("TorBox Pro") */
+  AioHealthResult *hr2 = calloc(1, sizeof *hr2); assert(hr2);
+  assert(aio_parse_health_test("{\"success\":true,\"data\":{\"results\":[{\"name\":\"Torrentio\",\"status\":\"ok\",\"elapsedMs\":25,\"ok\":true},{\"name\":\"Comet\",\"status\":\"error\",\"message\":\"Timeout\",\"ok\":false}]}}", hr2));
+  const char *newznabTbPro =
+    "{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"plan\":\"pro\",\"credentials\":{\"apiKey\":\"TB_SYNTH_SECRET\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(newznabTbPro, &ud) && ud.status == AIO_USENET_BRIDGE_OK &&
+         ud.bridgeCount == 1 && strstr(ud.bridges, "TorBox Pro"));
+  assertNoDiagSecret(&ud, "TB_SYNTH_SECRET");
+  aio_health_append_usenet(hr2, newznabTbPro);
+  assert(hr2->usenet.status == AIO_USENET_BRIDGE_OK && hr2->passed == 2 && hr2->failed == 1 && hr2->count == 3);
+  free(hr2);
+  const char *newznabTbCap =
+    "{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"capabilities\":[\"torrent\",\"usenet\"],\"credentials\":{\"apiKey\":\"TB_SYNTH_SECRET\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(newznabTbCap, &ud) && ud.status == AIO_USENET_BRIDGE_OK && strstr(ud.bridges, "TorBox Pro"));
+
+  /* 5e. TorBox plan:pro but whitespace-only apiKey -> NO_BRIDGE */
+  const char *newznabTbWsCred =
+    "{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"plan\":\"pro\",\"credentials\":{\"apiKey\":\" \\u00A0 \"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(newznabTbWsCred, &ud) && ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+
+  /* 5f. Unconfirmed TorBox alongside confirmed NzbDAV does not falsely label TorBox Pro */
+  const char *newznabTbAndDav =
+    "{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"credentials\":{\"apiKey\":\"TB_SYNTH_SECRET\"}},"
+    "{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"https://u:DAV_PASS@dav.secret.invalid\",\"apiKey\":\"DAV_KEY_1\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+  assert(aio_diagnose_usenet(newznabTbAndDav, &ud) && ud.status == AIO_USENET_BRIDGE_OK &&
+         !strcmp(ud.bridges, "NzbDAV") && !strstr(ud.bridges, "TorBox"));
+  assertNoDiagSecret(&ud, "TB_SYNTH_SECRET");
+  assertNoDiagSecret(&ud, "DAV_PASS");
+  assertNoDiagSecret(&ud, "DAV_KEY_1");
+  assertNoDiagSecret(&ud, "dav.secret.invalid");
+
+  /* 6. Finding #2: Bridges require real config; empty/whitespace counts as unconfigured, endpoint-only as UNCERTAIN */
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0 && ud.unconfiguredBridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0 && ud.unconfiguredBridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\" \xC2\xA0 \",\"apiKey\":\"\\u2000\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0 && ud.unconfiguredBridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"https://dav.secret.invalid\",\"apiKey\":\"\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0 && ud.unconfiguredBridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"apiKey\":\"DAV_KEY_ONLY\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assertNoDiagSecret(&ud, "DAV_KEY_ONLY");
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0 && ud.unconfiguredBridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"stremthru_newz\",\"enabled\":true,\"options\":{}},{\"type\":\"nzbgeek\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0 && ud.unconfiguredBridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"addons\":[{\"name\":\"NzbDAV\"}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+
+  /* Partial / endpoint-only bridges (no auth declared) -> UNCERTAIN without leaking URLs */
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"https://dav.secret.invalid/webdav\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_UNCERTAIN && ud.bridgeCount == 0 && ud.uncertainBridgeCount == 1 && !strcmp(ud.bridges, "NzbDAV"));
+  assertNoDiagSecret(&ud, "dav.secret.invalid");
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"stremthru_newz\",\"enabled\":true,\"options\":{\"manifestUrl\":\"https://st.secret.invalid/m.json\"}},{\"type\":\"nzbgeek\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_UNCERTAIN && ud.bridgeCount == 0 && ud.uncertainBridgeCount == 1);
+  assertNoDiagSecret(&ud, "st.secret.invalid");
+  assert(aio_diagnose_usenet("{\"addons\":[{\"name\":\"NzbDAV\",\"manifestUrl\":\"https://dav.secret.invalid/manifest.json\"}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_UNCERTAIN && ud.bridgeCount == 0 && ud.uncertainBridgeCount == 1);
+  assertNoDiagSecret(&ud, "dav.secret.invalid");
+
+  /* Configured bridges -> BRIDGE_OK with zero secret exposure */
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"https://dav.secret.invalid\",\"apiKey\":\"DAV_SECRET_KEY\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1 && strstr(ud.bridges, "NzbDAV"));
+  assertNoDiagSecret(&ud, "dav.secret.invalid");
+  assertNoDiagSecret(&ud, "DAV_SECRET_KEY");
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true,\"credential\":{\"url\":\"https://am.secret.invalid\",\"username\":\"amuser\",\"password\":\"AM_PASS\"}}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1 && strstr(ud.bridges, "AltMount"));
+  assertNoDiagSecret(&ud, "am.secret.invalid");
+  assertNoDiagSecret(&ud, "AM_PASS");
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"stremthru_newz\",\"enabled\":true,\"options\":{\"url\":\"https://st.secret.invalid\",\"authToken\":\"ST_SECRET_TOK\"}},{\"type\":\"nzbgeek\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1 && strstr(ud.bridges, "StremThru Newz"));
+  assertNoDiagSecret(&ud, "st.secret.invalid");
+  assertNoDiagSecret(&ud, "ST_SECRET_TOK");
+
+  /* Review regressions: invalid IPv4 is not DNS, absolute DNS trailing dot is valid, valid IPv4 stays accepted */
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"http://192.168.1.256:3000\",\"apiKey\":\"DAV_SECRET_KEY\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0 && ud.unconfiguredBridgeCount == 1);
+  assertNoDiagSecret(&ud, "192.168.1.256");
+  assertNoDiagSecret(&ud, "DAV_SECRET_KEY");
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"https://dav.example.net./webdav\",\"apiKey\":\"DAV_SECRET_KEY\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1 && strstr(ud.bridges, "NzbDAV"));
+  assertNoDiagSecret(&ud, "dav.example.net");
+  assertNoDiagSecret(&ud, "DAV_SECRET_KEY");
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"http://192.168.1.25:3000\",\"apiKey\":\"DAV_SECRET_KEY\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1 && strstr(ud.bridges, "NzbDAV"));
+  assertNoDiagSecret(&ud, "192.168.1.25");
+  assertNoDiagSecret(&ud, "DAV_SECRET_KEY");
+
+  /* 7. stremio_nntp without bridge -> NO_BRIDGE */
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"stremio_nntp\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.directNntpCount == 1);
+
+  /* 8. easynews requires real credentials: empty -> NO_BRIDGE, manifestUrl only -> UNCERTAIN, creds -> BRIDGE_OK; newznab + easynews -> NO_BRIDGE */
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0 && ud.unconfiguredBridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true,\"credentials\":{\"username\":\"u_only\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assertNoDiagSecret(&ud, "u_only");
+  assert(aio_diagnose_usenet("{\"addons\":[{\"name\":\"Easynews\",\"manifestUrl\":\"https://ez.secret.invalid/m.json\"}]}", &ud) &&
+         ud.status == AIO_USENET_UNCERTAIN && ud.bridgeCount == 0 && ud.uncertainBridgeCount == 1);
+  assertNoDiagSecret(&ud, "ez.secret.invalid");
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true,\"credentials\":{\"username\":\"ezuser\",\"password\":\"EZ_SECRET_PASS\"}}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1 && strstr(ud.bridges, "Easynews"));
+  assertNoDiagSecret(&ud, "EZ_SECRET_PASS");
+  assertNoDiagSecret(&ud, "ezuser");
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true,\"credentials\":{\"username\":\"ezuser\",\"password\":\"EZ_SECRET_PASS\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE);
+  assertNoDiagSecret(&ud, "EZ_SECRET_PASS");
+
+  /* 15. aio_configuracao populates snapshot.usenet cleanly for embedded/raw payloads without leaking secrets */
+  aio_configuracao(&s, "{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"credentials\":{\"apiKey\":\"TB_SYNTH_SECRET\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true,\"options\":{\"newznabUrl\":\"https://user:NZB_TOK@nzb.secret.invalid/api\"}}]}");
+  assert(s.configurada && s.usenet.status == AIO_USENET_UNCERTAIN && !strcmp(s.usenet.bridges, "TorBox") && !strstr(s.usenet.summary, "Pro"));
+  assertNoDiagSecret(&s.usenet, "TB_SYNTH_SECRET");
+  assertNoDiagSecret(&s.usenet, "NZB_TOK");
+  assertNoDiagSecret(&s.usenet, "nzb.secret.invalid");
+  for (int i = 0; i < s.detalhes; i++) {
+    assert(!strstr(s.detalhe[i].valor, "TB_SYNTH_SECRET"));
+    assert(!strstr(s.detalhe[i].valor, "NZB_TOK"));
+    assert(!strstr(s.detalhe[i].valor, "nzb.secret.invalid"));
+  }
+  aio_configuracao(&s, "{\"addons\":[{\"name\":\"NzbDAV\",\"url\":\"https://dav.secret.invalid\",\"apiKey\":\"DAV_ADDON_SECRET\"}]}");
+  assert(s.configurada && s.usenet.status == AIO_USENET_BRIDGE_OK && !strcmp(s.usenet.bridges, "NzbDAV"));
+  assertNoDiagSecret(&s.usenet, "DAV_ADDON_SECRET");
+  assertNoDiagSecret(&s.usenet, "dav.secret.invalid");
+  for (int i = 0; i < s.detalhes; i++) {
+    assert(!strstr(s.detalhe[i].valor, "DAV_ADDON_SECRET"));
+    assert(!strstr(s.detalhe[i].valor, "dav.secret.invalid"));
+  }
+
+  /* 9. Hybrid preset with secret newznabUrl -> NO_BRIDGE and zero secret/URL leakage */
+  const char *hybridSecret = "{\"presets\":[{\"type\":\"prowlarr\",\"enabled\":true,\"options\":{\"newznabUrl\":\"https://user:SECRET_KEY@nzb.example.com/api?apikey=TOPSECRET\"}}]}";
+  assert(aio_diagnose_usenet(hybridSecret, &ud) && ud.status == AIO_USENET_NO_BRIDGE &&
+         !strstr(ud.summary, "SECRET") && !strstr(ud.summary, "://") && !strstr(ud.indexers, "SECRET"));
+
+  /* 10. Wrapped data.userData */
+  const char *wrapped = "{\"success\":true,\"data\":{\"userData\":{\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}}}";
+  assert(aio_diagnose_usenet(wrapped, &ud) && ud.status == AIO_USENET_NO_BRIDGE && ud.indexerCount == 1);
+
+  /* 11. Disabled Usenet preset -> NONE */
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"newznab\",\"enabled\":false}]}", &ud) &&
+         ud.status == AIO_USENET_NONE);
+
+  /* 12. Full AIO_HEALTH_MAX buffer with NO_BRIDGE preserves invariant and alert */
+  AioHealthResult *hrFull = calloc(1, sizeof *hrFull); assert(hrFull);
+  hrFull->ok = 1; hrFull->count = AIO_HEALTH_MAX; hrFull->passed = AIO_HEALTH_MAX;
+  for (int i = 0; i < AIO_HEALTH_MAX; i++) {
+    snprintf(hrFull->items[i].name, sizeof hrFull->items[i].name, "Addon%d", i);
+    hrFull->items[i].ok = 1;
+  }
+  aio_health_append_usenet(hrFull, newznabNoBridge);
+  assert(hrFull->count == AIO_HEALTH_MAX && hrFull->passed + hrFull->failed == AIO_HEALTH_MAX &&
+         hrFull->failed == 1 && !strcmp(hrFull->items[AIO_HEALTH_MAX - 1].name, "Usenet (TV)"));
+  free(hrFull);
+
+  /* 13. Codex P1 regression: remote addon/preset names containing secrets/schemeless URLs never leak */
+  assert(aio_diagnose_usenet("{\"addons\":[{\"name\":\"Usenet apikey=SECRETTOKEN\"}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && !strcmp(ud.indexers, "Usenet") &&
+         !strstr(ud.summary, "SECRETTOKEN") && !strstr(ud.summary, "apikey"));
+  assert(aio_diagnose_usenet("{\"addons\":[{\"name\":\"newznab internal.local/tok?k=SECRETTOKEN\"}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && !strcmp(ud.indexers, "Newznab") &&
+         !strstr(ud.summary, "internal.local") && !strstr(ud.summary, "SECRETTOKEN"));
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"custom_token=SECRETTOKEN\",\"enabled\":true,\"options\":{\"newznabUrl\":\"https://nzb.invalid/api\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && !strcmp(ud.indexers, "Usenet") &&
+         !strstr(ud.summary, "SECRETTOKEN"));
+
+  /* 14. Codex P2 regression: escaped whitespace only strings do NOT trigger false positive */
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\\t\\n\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NONE && ud.indexerCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\\u0020\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NONE && ud.indexerCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\" \\t\\u0020\\u3000\\r\\n \"}}]}", &ud) &&
+         ud.status == AIO_USENET_NONE && ud.indexerCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\\u0020https://nzb.invalid/api\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.indexerCount == 1);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\xC2\xA0\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NONE && ud.indexerCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\xE2\x80\x80\xE3\x80\x80\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NONE && ud.indexerCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\xEF\xBB\xBF\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NONE && ud.indexerCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"torrentio\",\"enabled\":true,\"options\":{\"newznabUrl\":\"\xC2\xA0https://nzb.invalid/api\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.indexerCount == 1);
+
+  /* 16. Codex P1 regression: root-level auth/credential/endpoint keys never enter details or Usenet diag */
+  aio_configuracao(&s,
+    "{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"url\":\"https://example.invalid\","
+    "\"aiostreamsAuth\":\"SYNTH_AUTH_987\",\"username\":\"SYNTH_USER_654\","
+    "\"endpoint\":\"https://ep.secret.invalid\",\"email\":\"priv@example.invalid\","
+    "\"clientId\":\"SYNTH_CID_321\"}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}");
+  assert(s.configurada && s.usenet.status == AIO_USENET_BRIDGE_OK && !strcmp(s.usenet.bridges, "NzbDAV"));
+  assertNoDiagSecret(&s.usenet, "SYNTH_AUTH_987");
+  assertNoDiagSecret(&s.usenet, "SYNTH_USER_654");
+  assertNoDiagSecret(&s.usenet, "ep.secret.invalid");
+  assertNoDiagSecret(&s.usenet, "priv@example.invalid");
+  assertNoDiagSecret(&s.usenet, "SYNTH_CID_321");
+  for (int i = 0; i < s.detalhes; i++) {
+    assert(!strstr(s.detalhe[i].valor, "SYNTH_AUTH_987"));
+    assert(!strstr(s.detalhe[i].valor, "SYNTH_USER_654"));
+    assert(!strstr(s.detalhe[i].valor, "ep.secret.invalid"));
+    assert(!strstr(s.detalhe[i].valor, "priv@example.invalid"));
+    assert(!strstr(s.detalhe[i].valor, "SYNTH_CID_321"));
+  }
+
+  /* 17. Codex P2 #2 regression: invalid bridge endpoint URLs, malformed IPv6, and escaped control/NUL chars rejected */
+  static const char *const kBadUrls[] = {
+    "not a URL", "ftp://dav.invalid", "https://", "https://host:99999",
+    "https://bad host/a", "https://-bad.invalid", "https://a..b.invalid", "https://dav.invalid/\xC2\xA0",
+    "https://[:]/webdav", "https://[::::]/webdav", "https://[1:2]/webdav", "https://[12345::1]/webdav",
+    "https://[::1::2]/webdav", "https://[1:2:3:4:5:6:7:8:9]/webdav", "https://[::1:]/webdav",
+    "https://[::ffff:256.0.0.1]/webdav",
+    "https://dav.invalid\\u0000:99999", "https://dav.invalid\\b", "https://dav.invalid\\f",
+    "https://dav.invalid\\u0008", "https://dav.invalid\\u001f"
+  };
+  for (size_t i = 0; i < sizeof kBadUrls / sizeof *kBadUrls; i++) {
+    char badCfg[512];
+    snprintf(badCfg, sizeof badCfg,
+      "{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"%s\",\"apiKey\":\"DAV_KEY\"}}],"
+      "\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", kBadUrls[i]);
+    assert(aio_diagnose_usenet(badCfg, &ud) && ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+    assertNoDiagSecret(&ud, "DAV_KEY");
+  }
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true,\"credentials\":{\"url\":\"not a URL\",\"apiKey\":\"AM_KEY\"}}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true,\"endpoint\":\"https://[:]/webdav\",\"apiKey\":\"AM_KEY\"}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true,\"endpoint\":\"https://dav.invalid\\u0000:99999\",\"apiKey\":\"AM_KEY\"}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"stremthru_newz\",\"enabled\":true,\"options\":{\"url\":\"https://host:0\",\"authToken\":\"ST_KEY\"}},{\"type\":\"nzbgeek\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"stremthru_newz\",\"enabled\":true,\"options\":{\"url\":\"https://[::1::2]/webdav\",\"authToken\":\"ST_KEY\"}},{\"type\":\"nzbgeek\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"presets\":[{\"type\":\"stremthru_newz\",\"enabled\":true,\"options\":{\"url\":\"https://dav.invalid\\f\",\"authToken\":\"ST_KEY\"}},{\"type\":\"nzbgeek\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.bridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"http://nzbdav:3000\",\"apiKey\":\"DAV_KEY\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true,\"credentials\":{\"url\":\"https://[::1]:8443/webdav\",\"apiKey\":\"AM_KEY\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"altmount\",\"enabled\":true,\"credentials\":{\"url\":\"http://[2001:db8::1]/webdav\",\"apiKey\":\"AM_KEY\"}}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"https://[2001:db8:85a3:0:0:8a2e:370:7334]:8443\",\"apiKey\":\"DAV_KEY\"}}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"stremthru_newz\",\"enabled\":true,\"credentials\":{\"url\":\"http://[::ffff:127.0.0.1]:3000\",\"authToken\":\"ST_KEY\"}}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"https:\\/\\/dav.secret.invalid\\/webdav\",\"apiKey\":\"DAV_KEY\"}}]}", &ud) &&
+         ud.status == AIO_USENET_BRIDGE_OK && ud.bridgeCount == 1);
+  assertNoDiagSecret(&ud, "dav.secret.invalid");
+
+  /* 18. Codex P2 #3 regression: TorBox Pro with empty apiKey and torrent-only preset -> NONE (never failure) */
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"plan\":\"pro\",\"credentials\":{\"apiKey\":\"\"}}],\"presets\":[{\"type\":\"torrentio\",\"enabled\":true}]}", &ud) &&
+         ud.status == AIO_USENET_NONE && ud.bridgeCount == 0 && ud.unconfiguredBridgeCount == 0);
+
+  /* 19. Codex P2 #4 regression: Easynews endpoint-only in services[] -> UNCERTAIN; invalid URL / malformed IPv6 / control escape -> NO_BRIDGE */
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true,\"url\":\"https://ez.secret.invalid/manifest.json\"}]}", &ud) &&
+         ud.status == AIO_USENET_UNCERTAIN && ud.uncertainBridgeCount == 1 && !strcmp(ud.bridges, "Easynews"));
+  assertNoDiagSecret(&ud, "ez.secret.invalid");
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true,\"url\":\"not a URL\"}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.uncertainBridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true,\"url\":\"https://[:]/webdav\"}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.uncertainBridgeCount == 0);
+  assert(aio_diagnose_usenet("{\"services\":[{\"id\":\"easynews\",\"enabled\":true,\"url\":\"https://dav.invalid\\u0000:99999\"}]}", &ud) &&
+         ud.status == AIO_USENET_NO_BRIDGE && ud.uncertainBridgeCount == 0);
+
+  /* 20. Codex P2 #5 regression: leading whitespace in aio_configuracao payload preserves embedded config + diag */
+  aio_configuracao(&s,
+    " \n{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"https://dav.secret.invalid\",\"apiKey\":\"DAV_SECRET_KEY\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}");
+  assert(s.configurada == 1 && s.usenet.status == AIO_USENET_BRIDGE_OK && !strcmp(s.usenet.bridges, "NzbDAV"));
+  assertNoDiagSecret(&s.usenet, "DAV_SECRET_KEY");
+  assertNoDiagSecret(&s.usenet, "dav.secret.invalid");
+
   free(hr);
   puts("aiostreams: URL, authentication, manifest, config, subpath/variant and search inventory passed");
   return 0;

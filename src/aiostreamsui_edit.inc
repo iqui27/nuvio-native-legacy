@@ -370,7 +370,8 @@ static void startQueryPedidoArg(int op, const char *arg) {
   if (rateCooldownRemaining(ep, 1, SDL_GetTicks()) > 0) return;
   size_t udLen = 0;
   const char *udSrc = editViewSrc(&udLen);
-  if (!udSrc || !udLen) { udSrc = "{}"; udLen = 2; }
+  int hasUd = (udSrc && udLen > 0);
+  if (!hasUd) { udSrc = "{}"; udLen = 2; }
   pthread_mutex_lock(&trava);
   if (ocupado) { pthread_mutex_unlock(&trava); return; }
   Pedido *p = calloc(1, sizeof *p);
@@ -378,6 +379,8 @@ static void startQueryPedidoArg(int op, const char *arg) {
   p->op = op;
   p->geracao = ++geracao;
   p->authMode = authMode;
+  p->hasUserData = hasUd;
+  if (!hasUd && snap.configurada) p->fallbackUsenet = snap.usenet;
   snprintf(p->base, sizeof p->base, "%s", base);
   snprintf(p->host, sizeof p->host, "%s", host);
   snprintf(p->apiBase, sizeof p->apiBase, "%s", ep);
@@ -2436,9 +2439,12 @@ static void subSecoesCatalogosSaude(void) {
     int rows = hr ? hr->count : 1;
     if (hr) {
       for (int i = 0; i < hr->count; i++) {
-        snprintf(tmp, sizeof tmp, "%.20s · %.0f ms · %.140s", hr->items[i].status, hr->items[i].elapsedMs, hr->items[i].message);
+        if (hr->items[i].elapsedMs >= 0)
+          snprintf(tmp, sizeof tmp, "%.20s · %.0f ms · %.140s", hr->items[i].status, hr->items[i].elapsedMs, hr->items[i].message);
+        else
+          snprintf(tmp, sizeof tmp, "%.20s · %.140s", hr->items[i].status, hr->items[i].message);
         SecLinha *e = secAdd(i, i18n("Teste de saúde"), NULL, NULL, hr->items[i].name, tmp);
-        e->ponto = hr->items[i].ok ? 1 : 2;
+        e->ponto = hr->items[i].ok ? 1 : !strcmp(hr->items[i].status, "uncertain") ? 4 : 2;
       }
       snprintf(tmp, sizeof tmp, "%d OK · %d %s · %.0f ms", hr->passed, hr->failed, i18n("Falhas"), hr->totalMs);
     } else {
@@ -2451,6 +2457,15 @@ static void subSecoesCatalogosSaude(void) {
     if (hr) {
       char n[24]; snprintf(n, sizeof n, "%d/%d", hr->passed, hr->count);
       secFato("OK", n, hr->failed == 0 ? aioOk : aioWarn);
+      if (hr->usenet.status == AIO_USENET_BRIDGE_OK) {
+        secFato("Usenet", hr->usenet.bridges[0] ? hr->usenet.bridges : "OK", aioOk);
+      } else if (hr->usenet.status == AIO_USENET_UNCERTAIN) {
+        secFato("Usenet", hr->usenet.bridges[0] ? hr->usenet.bridges : i18n("Aviso"), aioWarn);
+        if (hr->usenet.summary[0]) secTexto(hr->usenet.summary, secFY, 4);
+      } else if (hr->usenet.status == AIO_USENET_NO_BRIDGE) {
+        secFato("Usenet", hr->usenet.indexers[0] ? hr->usenet.indexers : "!", aioErr);
+        if (hr->usenet.summary[0]) secTexto(hr->usenet.summary, secFY, 4);
+      }
     }
   }
 }
