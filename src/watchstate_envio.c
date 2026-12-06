@@ -25,6 +25,7 @@ static pthread_cond_t  acorda = PTHREAD_COND_INITIALIZER;
 static WsFila *fila;
 static int     iniciado;
 static int     suprimirVisto;
+static long long ultVistoMs;
 
 typedef struct {
   int        usado;
@@ -239,16 +240,25 @@ static void emitirLote(const WsEvento *evs, int nEvs);
 
 void wsenvio_marcar_visto(const char *imdb, const char *tipo,
                           const short *temps, const short *eps, int n, int visto) {
+  struct timespec ts;
   int sup, i, lim, emitidos = 0;
-  long long agoraMs;
+  long long agoraMs, ms;
   WsEvento *lote;
   if (!imdbValido(imdb) || perfis_ativo() != perfis_ativo_addons()) return;
+  if (clock_gettime(CLOCK_REALTIME, &ts) == 0)
+    ms = (long long)ts.tv_sec * 1000LL + (long long)(ts.tv_nsec / 1000000L);
+  else
+    ms = (long long)time(NULL) * 1000LL;
+  if (ms < 1000LL) ms = 1000LL;
   pthread_mutex_lock(&trava);
   sup = suprimirVisto;
+  if (!sup) {
+    if (ms <= ultVistoMs) ms = ultVistoMs + 1;
+    ultVistoMs = ms;
+  }
   pthread_mutex_unlock(&trava);
   if (sup) return;
-  agoraMs = (long long)time(NULL) * 1000LL;
-  if (agoraMs < 1000LL) agoraMs = 1000LL;
+  agoraMs = ms;
   if (n <= 0) {
     WsEvento e;
     if (tipo && tipo[0] && strcmp(tipo, "movie")) return;

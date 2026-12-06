@@ -31,6 +31,7 @@ static char ultPostUrls[16][512];
 static char ultPostCorpos[16][1024];
 static char ultGetUrls[16][512];
 static int proxGetStatus = 200;
+static int proxPostStatus = 204;
 static int proxRetryAfter;
 static const char *proxGetCorpo = "{}";
 static int atrasoGetMs;
@@ -73,7 +74,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   nPosts++;
   pthread_mutex_unlock(&tr);
   r->erro = REDE_OK;
-  r->status = 204;
+  r->status = proxPostStatus;
   return 0;
 }
 void rede_resposta_limpar(RedeResposta *r) {
@@ -199,6 +200,23 @@ static void testarParserPct(void) {
      resp.items[1].atS == 0);
 }
 
+typedef struct {
+  int n;
+  int evs[8];
+} Seq204;
+
+static int envioSeq204(const char *addon, const char *caminho, const char *corpo,
+                       int *retryAfterS, void *u) {
+  Seq204 *s = u;
+  (void)addon; (void)caminho;
+  *retryAfterS = 0;
+  if (s && s->n < 8 && corpo) {
+    if (strstr(corpo, "\"event\":\"unplayed\"")) s->evs[s->n++] = 0;
+    else if (strstr(corpo, "\"event\":\"played\"")) s->evs[s->n++] = 1;
+  }
+  return 204;
+}
+
 static void testarPushManual(void) {
   VistoPar pares[2] = {{1, 1}, {1, 2}};
   memset(decls, 0, sizeof decls);
@@ -266,6 +284,41 @@ static void testarPushManual(void) {
     OK(nPosts == 200 && nPostsA == 100 && nPostsB == 100);
     for (int k = 1; k <= 100; k++) OK(epSeenA[k] == 1 && epSeenB[k] == 1);
     ativos[2] = 0; sondados[2] = 0; decls[2] = (WsDecl){0}; nAddons = 2;
+  }
+
+  // Codex P2: gestos rapidos no mesmo segundo (played -> unplayed -> played) nao colidem
+  { WsFila f = {0};
+    Seq204 seq = {0};
+    char *txt = NULL;
+    long long prox;
+    limparPosts();
+    proxPostStatus = 503;
+    g_ouvinte("tt0111161", "movie", NULL, 0, 1);
+    g_ouvinte("tt0111161", "movie", NULL, 0, 0);
+    g_ouvinte("tt0111161", "movie", NULL, 0, 1);
+    esperarPosts(1);
+    usleep(50000);
+    OK(nPosts == 1);
+    txt = dados_ler("watchstate_fila.txt");
+    OK(txt != NULL);
+    if (txt) {
+      ws_fila_carregar(&f, txt);
+      free(txt);
+    }
+    OK(f.n == 3);
+    if (f.n == 3) {
+      OK(strstr(f.it[0].corpo, "\"event\":\"played\"") != NULL);
+      OK(strstr(f.it[1].corpo, "\"event\":\"unplayed\"") != NULL);
+      OK(strstr(f.it[2].corpo, "\"event\":\"played\"") != NULL);
+      OK(strcmp(f.it[0].id, f.it[2].id) != 0);
+      prox = ws_fila_proxima(&f);
+      OK(prox > 0);
+      OK(ws_fila_passo(&f, prox, envioSeq204, &seq) == 3 && f.n == 0);
+      OK(seq.n == 3 && seq.evs[0] == 1 && seq.evs[1] == 0 && seq.evs[2] == 1);
+    }
+    ws_fila_limpar(&f);
+    proxPostStatus = 204;
+    wsenvio_podar_addon(bases[0]);
   }
 }
 
