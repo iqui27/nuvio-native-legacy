@@ -60,6 +60,7 @@ int desktop_native_alert_result(char *text, int size) {
 #endif
 
 static Uint32 relogio = 1000;
+static Uint32 testeAgora(void) { return relogio; }
 static int falhas;
 static void check(int ok, const char *msg) {
   if (ok) return;
@@ -149,13 +150,14 @@ int main(void) {
   assert(SDL_Init(SDL_INIT_VIDEO) == 0);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
-  SDL_Window *window = SDL_CreateWindow("biborig", 0, 0, 1280, 800, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+  SDL_Window *window = SDL_CreateWindow("biborig", 0, 0, 1920, 1200, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
   assert(window);
   SDL_GLContext context = SDL_GL_CreateContext(window);
   assert(context && gfx_iniciar() && txt_iniciar("deploy/app", 1));
-  layout_janela_definir(1280, 800); layout_tela_definir(1280, 800);
-  glViewport(0, 0, 1280, 800); gfx_tamanho_alvo(1280, 800);
+  layout_janela_definir(1920, 1200); layout_tela_definir(1920, 1200);
+  glViewport(0, 0, 1920, 1200); gfx_tamanho_alvo(1920, 1200);
   ponteiro_teste_janela((int)NV_TELA_W, (int)NV_TELA_H);
+  ponteiro_teste_relogio(testeAgora);
 
   static CatItem items[8];
   for (int i = 0; i < 8; i++) {
@@ -222,16 +224,41 @@ int main(void) {
   check(max0 >= 0 && max0 < nOrigVis - 1, "T3 setup: painel já mostra todas as origens");
   if (bottom) { mouseMove(bottom->x + bottom->w * .5f, bottom->y + bottom->h * .5f); frame(3); }
   float scrollBefore = scrollY;
+  float wheelX = bottom ? bottom->x + bottom->w * .5f : 0.0f;
+  float wheelY = bottom ? bottom->y + bottom->h * .5f : 0.0f;
+  // Um entalhe comum de mouse no desktop é uma unidade SDL. Entalhes a
+  // intervalos reais de clique precisam avançar o painel sem exigir um gesto
+  // longo de trackpad.
   if (bottom) {
-    for (int i = 0; i < 8; i++) {
-      wheel(bottom->x + bottom->w * .5f, bottom->y + bottom->h * .5f, -160.0f);
-      relogio += 80; frame(2);
+    for (int i = 0; i < 3; i++) {
+      wheel(wheelX, wheelY, -1.0f);
+      frame(5);
     }
   }
+  int countNotches = 0, maxNotches = visibleOriginMax(&countNotches);
+  printf("T3A notchMax=%d initialMax=%d\n", maxNotches, max0);
+  check(maxNotches >= max0 + 2, "T3A: entalhes espaçados da roda não rolaram o painel");
+  // Completa com entalhes fortes até o fim e espera a inércia parar; depois o
+  // hover sobre uma linha acima da última não pode rebobinar o painel nem
+  // mover o alvo sob o cursor.
+  if (bottom) {
+    for (int i = 0; i < 5; i++) {
+      wheel(wheelX, wheelY, -8.0f);
+      frame(10);
+    }
+    frame(80);
+  }
   int countWheel = 0, maxWheel = visibleOriginMax(&countWheel);
-  printf("T3 nOrigVis=%d visible0=%d/%d wheelMax=%d sel=%d gridScroll=%.1f delta=%.1f\n",
-         nOrigVis, count0, max0, maxWheel, origemSel, scrollY, scrollY - scrollBefore);
+  const PonteiroAlvo *aboveBottom = target(ponteiroOrigem, maxWheel - 2, 1);
+  if (aboveBottom) {
+    mouseMove(aboveBottom->x + aboveBottom->w * .5f, aboveBottom->y + aboveBottom->h * .5f);
+    frame(3);
+  }
+  int countAfterHover = 0, maxAfterHover = visibleOriginMax(&countAfterHover);
+  printf("T3 nOrigVis=%d visible0=%d/%d wheelMax=%d hoverMax=%d sel=%d gridScroll=%.1f delta=%.1f\n",
+         nOrigVis, count0, max0, maxWheel, maxAfterHover, origemSel, scrollY, scrollY - scrollBefore);
   check(maxWheel == nOrigVis - 1, "T3: roda não alcançou a última origem");
+  check(maxAfterHover == maxWheel, "T3B: hover acima da última linha desfez a rolagem");
   check(fabsf(scrollY - scrollBefore) < 0.001f, "T3: roda moveu a grade por baixo do painel");
 
   txt_encerrar(); gfx_encerrar();
