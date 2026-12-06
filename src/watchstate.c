@@ -364,6 +364,8 @@ static const char *valor_fim(const char *p, const char *fim) {
 }
 
 int ws_pull_ler(const char *corpo, WsPullResp *out) {
+  static const long long WS_DUR_MAX_MS = 2592000000LL;  // 30 dias
+  static const long long WS_AT_MAX_S   = 4102444800LL;  // 2100-01-01
   const char *r, *rEnd, *itArr, *itFim, *p;
   if (!out) return 0;
   memset(out, 0, sizeof *out);
@@ -423,12 +425,12 @@ int ws_pull_ler(const char *corpo, WsPullResp *out) {
         item.progressPercent = dp < 0.0 ? 0.0 : dp > 100.0 ? 100.0 : dp;
       }
       pmv = raiz(p, pe, "positionMs");
-      if (ler_ll(pmv, &tmp) && tmp >= 0) item.posMs = tmp;
+      if (ler_ll(pmv, &tmp) && tmp >= 0 && tmp <= WS_DUR_MAX_MS) item.posMs = tmp;
       dmv = raiz(p, pe, "durationMs");
-      if (ler_ll(dmv, &tmp) && tmp > 0) item.durMs = tmp;
+      if (ler_ll(dmv, &tmp) && tmp > 0 && tmp <= WS_DUR_MAX_MS) item.durMs = tmp;
       item.played = eh_bool(raiz(p, pe, "played"), 1);
       atv = raiz(p, pe, "at");
-      if (ler_ll(atv, &tmp) && tmp > 0) item.atS = tmp;
+      if (ler_ll(atv, &tmp) && tmp > 0 && tmp <= WS_AT_MAX_S) item.atS = tmp;
       if (item.posMs >= 0 || item.temPct || item.played)
         out->items[out->nItems++] = item;
     }

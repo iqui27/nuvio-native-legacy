@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include "addons.h"
 #include "dados.h"
@@ -29,6 +30,7 @@ static char ultPostUrls[16][512];
 static char ultPostCorpos[16][1024];
 static char ultGetUrls[16][512];
 static int proxGetStatus = 200;
+static int proxRetryAfter;
 static const char *proxGetCorpo = "{}";
 static int atrasoGetMs;
 
@@ -44,6 +46,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
     nGets++;
     r->erro = proxGetStatus ? REDE_OK : REDE_TRANSPORTE;
     r->status = proxGetStatus;
+    r->retry_after_s = proxRetryAfter;
     if (proxGetStatus == 200 && proxGetCorpo) r->corpo = strdup(proxGetCorpo);
     pthread_mutex_unlock(&tr);
     return 0;
@@ -169,6 +172,14 @@ static void testarParserPct(void) {
                  "{\"type\":\"movie\",\"metaId\":\"tt2\",\"videoId\":\"tt2\",\"progressPercent\":20,\"at\":2} ]}", &resp) &&
      resp.temItems && resp.nItems == 2 &&
      !strcmp(resp.items[0].videoId, "tt1") && !strcmp(resp.items[1].videoId, "tt2"));
+  // Timestamps absurdos (ms / overflow) e duracoes/posicoes fora do limite sao rejeitados
+  OK(ws_pull_ler("{\"items\":[{\"type\":\"movie\",\"metaId\":\"tt3\",\"videoId\":\"tt3\","
+                 "\"progressPercent\":50,\"positionMs\":9999999999999,\"durationMs\":9999999999999,"
+                 "\"at\":999999999999999999},{\"type\":\"movie\",\"metaId\":\"tt4\",\"videoId\":\"tt4\","
+                 "\"progressPercent\":50,\"at\":1788974000000}]}", &resp) &&
+     resp.temItems && resp.nItems == 2 &&
+     resp.items[0].posMs == -1 && resp.items[0].durMs == 0 && resp.items[0].atS == 0 &&
+     resp.items[1].atS == 0);
 }
 
 static void testarPushManual(void) {
@@ -307,6 +318,7 @@ static void testarPullEControles(void) {
   // HTTP 200 com JSON truncado preserva cache valido e entra em backoff de 60s
   wsenvio_podar_addon(bases[0]);
   proxGetStatus = 200;
+  proxRetryAfter = 0;
   proxGetCorpo = "{\"version\":\"tok:good\",\"items\":[{\"type\":\"movie\",\"metaId\":\"tt8\",\"videoId\":\"tt8\",\"progressPercent\":55,\"at\":5800}]}";
   got = wsenvio_puxar_items(out, 8);
   OK(got == 1);
@@ -318,6 +330,30 @@ static void testarPullEControles(void) {
   OK(got == 1 && nGets == 1 && !strcmp(out[0].videoId, "tt8"));
   got = wsenvio_puxar_items(out, 8);
   OK(got == 1 && nGets == 1);
+
+  // `at` no futuro distante e limitado a +1 dia e 503 com Retry-After entra em backoff
+  {
+    char futJson[256];
+    long long agoraS = (long long)time(NULL);
+    snprintf(futJson, sizeof futJson,
+             "{\"version\":\"tok:fut\",\"items\":[{\"type\":\"movie\",\"metaId\":\"tt7\",\"videoId\":\"tt7\","
+             "\"progressPercent\":40,\"at\":%lld}]}", agoraS + 9999999LL);
+    wsenvio_podar_addon(bases[0]);
+    proxGetStatus = 200;
+    proxRetryAfter = 0;
+    proxGetCorpo = futJson;
+    got = wsenvio_puxar_items(out, 8);
+    OK(got == 1 && out[0].atS <= agoraS + 86400 + 5 && out[0].atS >= agoraS + 86390);
+    sleep(2);
+    proxGetStatus = 503;
+    proxRetryAfter = 120;
+    limparGets();
+    got = wsenvio_puxar_items(out, 8);
+    OK(got == 1 && nGets == 1);
+    got = wsenvio_puxar_items(out, 8);
+    OK(got == 1 && nGets == 1);
+    proxRetryAfter = 0;
+  }
 
   // Supressao aninhada nao desliga cedo
   wsenvio_suprimir_visto(1);

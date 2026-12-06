@@ -384,7 +384,13 @@ int wsenvio_puxar_items(WsPullItem *out, int max) {
               if (resp->versao[0]) snprintf(c->versao, sizeof c->versao, "%s", resp->versao);
               if (resp->temItems) {
                 c->nItems = resp->nItems < WS_PULL_MAX ? resp->nItems : WS_PULL_MAX;
-                if (c->nItems > 0) memcpy(c->items, resp->items, sizeof *c->items * (size_t)c->nItems);
+                if (c->nItems > 0) {
+                  int k;
+                  memcpy(c->items, resp->items, sizeof *c->items * (size_t)c->nItems);
+                  for (k = 0; k < c->nItems; k++) {
+                    if (c->items[k].atS > agora + 86400) c->items[k].atS = agora + 86400;
+                  }
+                }
               }
             }
             pthread_mutex_unlock(&pullTrava);
@@ -415,9 +421,10 @@ int wsenvio_puxar_items(WsPullItem *out, int max) {
         Destino atual;
         if (destinoAtual(a->destino, &atual) && !strcmp(atual.base, a->base) &&
             ws_decl_aceita_pull(&atual.decl, WS_PULL_ITEMS)) {
+          long long espera = r.retry_after_s > 60 ? (r.retry_after_s > 3600 ? 3600 : r.retry_after_s) : 60;
           pthread_mutex_lock(&pullTrava);
           c = pullSlot(a->destino, 1);
-          if (c) c->bloqueadoAteS = agora + 60;
+          if (c) c->bloqueadoAteS = agora + espera;
           pthread_mutex_unlock(&pullTrava);
         }
       }

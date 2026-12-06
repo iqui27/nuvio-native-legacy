@@ -3830,7 +3830,7 @@ static int montarContinuar(CatItem *saida, int max) {
   // quem nunca vinculou o Simkl.
   CatItem *doSimkl = NULL, *doServidor = NULL, *doWs = NULL;
   WsPullItem *doWsRaw = NULL;
-  int nT, nS = 0, nR = 0, nL, nJ = 0, i, j, fora = 0, repetidos = 0;
+  int nT, nS = 0, nR = 0, nL, nJ = 0, i, j, fora = 0, repetidos = 0, capWs = 0;
 
   // FONTE ESCOLHIDA EM AJUSTES (AJ_CWF_*). 0 = todas, 1 = so a conta Nuvio,
   // 2 = so o Trakt, 3 = so o Simkl. Existe porque quem usa a conta Nuvio e
@@ -3916,14 +3916,17 @@ static int montarContinuar(CatItem *saida, int max) {
   doWsRaw = calloc(WS_PULL_MAX, sizeof *doWsRaw);
   if (doWsRaw) {
     int nwr = wsenvio_puxar_items(doWsRaw, WS_PULL_MAX);
-    if (nwr > 0) doWs = calloc((size_t)nwr, sizeof *doWs);
+    capWs = nwr < CONT_MAX ? nwr : CONT_MAX;
+    if (capWs > 0) doWs = calloc((size_t)capWs, sizeof *doWs);
     if (doWs) {
       int nw = 0;
-      for (i = 0; i < nwr; i++) {
+      long long agoraS = (long long)time(NULL);
+      for (i = 0; i < nwr && nw < capWs; i++) {
         const WsPullItem *wi = &doWsRaw[i];
         CatItem *c;
         const char *baseId;
         char cid[48];
+        long long atS;
         int pct, achou = -1, k, catOk, ehSerie;
         if (wi->played) continue;
         pct = ws_pull_pct(wi);
@@ -3941,9 +3944,12 @@ static int montarContinuar(CatItem *saida, int max) {
           snprintf(c->titulo, sizeof c->titulo, "%s",
                    i18n(ehSerie ? "Programa de TV" : "Filme"));
         }
+        c->rewatch = 0;
         if (ehSerie) {
-          if (catOk && (c->temporada != wi->season || c->episodio != wi->episode))
+          if (catOk && (c->temporada != wi->season || c->episodio != wi->episode)) {
             c->nomeEpisodio[0] = 0;
+            c->tvdbEp = 0;
+          }
           snprintf(c->tipo, sizeof c->tipo, "series");
           c->temporada = wi->season;
           c->episodio = wi->episode;
@@ -3952,15 +3958,19 @@ static int montarContinuar(CatItem *saida, int max) {
           snprintf(c->tipo, sizeof c->tipo, "movie");
           snprintf(c->imdb, sizeof c->imdb, "%s", cid);
           c->temporada = c->episodio = 0;
+          c->nomeEpisodio[0] = 0;
+          c->tvdbEp = 0;
         }
         c->progresso = pct;
-        c->retomadoMs = wi->atS > 0 ? wi->atS * 1000LL : 0;
+        atS = wi->atS;
+        if (atS > agoraS + 86400) atS = agoraS + 86400;
+        c->retomadoMs = (atS > 0 && atS <= 4102444800LL) ? atS * 1000LL : 0;
         c->restanteMin = 0;
-        if (wi->durMs > 0) {
+        if (wi->durMs > 0 && wi->durMs <= 2592000000LL) {
           long long pos = wi->posMs >= 0 ? wi->posMs
                                          : (long long)((double)wi->durMs * pct / 100.0);
           long long rem = wi->durMs - pos;
-          if (rem > 0) c->restanteMin = (int)(rem / 60000.0 + 0.5);
+          if (rem > 0 && rem <= 2592000000LL) c->restanteMin = (int)(rem / 60000.0 + 0.5);
         }
         for (k = 0; k < nR && achou < 0; k++)
           if (mesmaObra(remotos[k], c)) achou = k;
@@ -4202,6 +4212,7 @@ static int montarContinuar(CatItem *saida, int max) {
              saida[i].episodio, saida[i].progresso, juntos[i].ms,
              juntos[i].item >= daConta && juntos[i].item < daConta + CONT_MAX ? "conta"
              : doSimkl && juntos[i].item >= doSimkl && juntos[i].item < doSimkl + CONT_MAX ? "simkl"
+             : doWs && juntos[i].item >= doWs && juntos[i].item < doWs + capWs ? "watch_state"
              : "trakt");
   }
   // O que ja foi localizado antes entra AQUI, sem rede: a fileira nao pisca em

@@ -80,6 +80,7 @@ void perfis_sessao_destravar(void) {}
 
 // addons.c pede estes ao mudar a lista; nenhum muda o que se confere aqui.
 void fontecache_vod_limpar(void) {}
+void sync_sujar_addons(const char *url) { (void)url; }
 const char *rede_ultimo_erro(void) { return ""; }
 char *rede_baixar(const char *url, int s) {
   (void)s;
