@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "بث مباشر خلف الدليل"),
   T("Ao vivo e a seguir", "مباشر والتالي"),
   T("Ao vivo em destaque", "الأضواء مباشرة"),
+  T("Ao vivo · faltam %ld min", "مباشر · متبقٍ %ld د"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Live · audio on"),
   T("Ao voltar", "عند عودته"),

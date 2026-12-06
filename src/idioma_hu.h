@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "Élő adás a műsorújság mögött"),
   T("Ao vivo e a seguir", "Élőben és következő"),
   T("Ao vivo em destaque", "Élő kiemelés"),
+  T("Ao vivo · faltam %ld min", "Élő · még %ld perc"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Élő · hang bekapcsolva"),
   T("Ao voltar", "Visszatéréskor"),

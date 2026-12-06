@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "Rehberin arkasında canlı"),
   T("Ao vivo e a seguir", "Canlı ve sıradaki"),
   T("Ao vivo em destaque", "Canlı odak"),
+  T("Ao vivo · faltam %ld min", "Canlı · %ld dk kaldı"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Canlı · ses açık"),
   T("Ao voltar", "Geri gelince"),

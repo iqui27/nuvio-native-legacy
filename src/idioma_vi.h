@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "Trực tiếp phía sau hướng dẫn"),
   T("Ao vivo e a seguir", "Trực tiếp và tiếp theo"),
   T("Ao vivo em destaque", "Nổi bật trực tiếp"),
+  T("Ao vivo · faltam %ld min", "Trực tiếp · còn %ld phút"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Trực tiếp · bật âm thanh"),
   T("Ao voltar", "Khi có lại"),

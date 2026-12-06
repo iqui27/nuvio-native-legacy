@@ -2890,8 +2890,11 @@ static void gv_cat_scroll(void){
   if(gv_cat_off>gv_cats-GV_CAT_WIN)gv_cat_off=gv_cats>GV_CAT_WIN?gv_cats-GV_CAT_WIN:0;
 }
 static const char *gv_cat_icone(const char *n){
-  if(strstr(n,"sport")||strstr(n,"Sport"))return "aj_activity";
-  if(strstr(n,"otíc")||strstr(n,"News")||strstr(n,"news"))return "aj_megaphone";
+  /* Icones da prancha (G-12/G-13): trofeu, jornal, rosto infantil, antena. */
+  if(strstr(n,"sport")||strstr(n,"Sport")||strstr(n,"SPORT")||strstr(n,"ESPORT"))return "aj_trophy";
+  if(strstr(n,"otíc")||strstr(n,"OTÍC")||strstr(n,"News")||strstr(n,"news")||strstr(n,"NEWS"))return "aj_newspaper";
+  if(strstr(n,"Kid")||strstr(n,"KID")||strstr(n,"Infant")||strstr(n,"INFANT"))return "aj_baby";
+  if(strstr(n,"Free")||strstr(n,"Abert")||strstr(n,"ABERT"))return "aj_radio-tower";
   if(strstr(n,"Film")||strstr(n,"film")||strstr(n,"Cine")||strstr(n,"Movie"))return "aj_film";
   if(strstr(n,"Adult")||strstr(n,"adult")||strstr(n,"XXX"))return "aj_eye-off";
   return "aj_tv-minimal-play";

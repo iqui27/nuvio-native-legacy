@@ -1305,6 +1305,7 @@
   T("Ao vivo atrás do guia", "Эфир за гидом"),
   T("Ao vivo e a seguir", "В эфире и далее"),
   T("Ao vivo em destaque", "Сейчас в эфире"),
+  T("Ao vivo · faltam %ld min", "В эфире · осталось %ld мин"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Прямой эфир · звук включен"),
   T("Ao voltar", "Когда вернётся"),

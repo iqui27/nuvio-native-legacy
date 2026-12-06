@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "指南后方直播中"),
   T("Ao vivo e a seguir", "正在直播与即将开始"),
   T("Ao vivo em destaque", "直播焦点"),
+  T("Ao vivo · faltam %ld min", "直播 · 剩余 %ld 分钟"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "现场·音频开启"),
   T("Ao voltar", "恢复后"),

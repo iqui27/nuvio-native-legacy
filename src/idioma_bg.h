@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "На живо зад справочника"),
   T("Ao vivo e a seguir", "На живо и следва"),
   T("Ao vivo em destaque", "На живо на фокус"),
+  T("Ao vivo · faltam %ld min", "На живо · остават %ld мин"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "На живо · аудиото е включено"),
   T("Ao voltar", "При връщане"),

@@ -251,9 +251,12 @@ static float gd_grade_x(GfxRect d){return d.x+GD_PAD+GD_COL+GD_COL_VAO;}
 static float gd_grade_fim(GfxRect d){return d.x+d.w-GD_PAD;}
 static int gd_chevron(void){return gd_doca_p<.5f&&!gv_side_open;}
 static float gd_lin_fim(GfxRect d){return d.y+d.h-12.0f-(gd_chevron()?36.0f:0.0f);}
+/* A linha focada cresce (muXrC) so com o foco na grade, na lateral ou sob folha. */
+static int gd_linha_alta(void){return gv_zone==0||gv_side_open||gv_overlay();}
 static int gd_vis(GfxRect d){
   float av=gd_lin_fim(d)-gd_lin_y(d);
-  int n=1+(int)floorf((av-GV_ROW_H_FOC)/(GV_ROW_H+GD_LIN_VAO));
+  int n=gd_linha_alta()?1+(int)floorf((av-GV_ROW_H_FOC)/(GV_ROW_H+GD_LIN_VAO))
+                       :(int)floorf((av+GD_LIN_VAO)/(GV_ROW_H+GD_LIN_VAO));
   return n<1?1:n;
 }
 
@@ -485,11 +488,16 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,int foc,EpgProg *pf,int
     unsigned tc=past&&!f?NV_C_GLASS_FG_45:NV_C_EO_TEXT;
     float bell=guia_lembrete_achar(c->id,p->ini,p->titulo)>=0&&r-l>90?30:0;
     char hi[16],hf[16],q[96];gd_hora(p->ini,hi,sizeof hi);gd_hora(p->fim,hf,sizeof hf);
-    if(f&&p->ini<=now&&now<p->fim)snprintf(q,sizeof q,i18n("Até %s · faltam %ld min"),hf,(long)((p->fim-now+59)/60));
+    int vivo=p->ini<=now&&now<p->fim;long falta=(long)((p->fim-now+59)/60);
+    if(f&&vivo)snprintf(q,sizeof q,i18n("Até %s · faltam %ld min"),hf,falta);
     else snprintf(q,sizeof q,"%s – %s",hi,hf);
-    float ty=f?cy+28:cy+9;
+    /* Texto centrado na altura real da celula; a celula ao vivo fora do foco
+     * numa linha alta ganha a terceira linha «Ao vivo · faltam N min» (G-03). */
+    int tres=vivo&&!f&&h>84.0f;
+    float bloco=tres?71.0f:50.0f,ty=y+(h-bloco)*.5f;
     gd_tx(GD_BODYL,p->titulo,tc,l+20,ty,r-l-40-bell);
     gd_tx(GD_CAP,q,NV_C_GLASS_FG_66,l+20,ty+31,r-l-40);
+    if(tres){char lv[96];snprintf(lv,sizeof lv,i18n("Ao vivo · faltam %ld min"),falta);gd_tx(GD_CAP,lv,NV_C_GLASS_FG_66,l+20,ty+52,r-l-40);}
     if(bell)gd_icone("aj_bell",r-38,cy+14,22,NV_C_GLASS_FG_88);
   }
 }
@@ -516,7 +524,7 @@ static void gd_grade(GfxRect d){
     if(i<gv_off)continue;
     GVCh *c=&gv_ch[i-gv_off];
     int foc=i==gv_lin;
-    float h=gv_mux_state(c->id,foc&&(gv_zone==0||gv_side_open||gv_overlay()),NULL,NULL,NULL);
+    float h=gv_mux_state(c->id,foc&&gd_linha_alta(),NULL,NULL,NULL);
     if(cur+h>bottom+2&&fabsf(gv_rol-(float)gv_top)<.02f)break;
     EpgProg *pf=foc?gv_prog(c):NULL;
     if(foc&&pf&&foco_grade){
@@ -718,7 +726,7 @@ static void gd_folha_fim(void){gfx_opacidade_grupo=gd_folha_og;}
 /* G-04 · Opcoes do Guia: filtros (os chips do antigo rodape), grade e fontes. */
 static int gd_filtro_cat(const char *chave){
   for(int i=0;i<gv_cats;i++){const char *ic=gv_cat_icone(gv_cat[i]);
-    if(!strcmp(chave,"sport")&&!strcmp(ic,"aj_activity"))return i;
+    if(!strcmp(chave,"sport")&&!strcmp(ic,"aj_trophy"))return i;
     if(!strcmp(chave,"film")&&!strcmp(ic,"aj_film"))return i;}
   return -1;
 }
@@ -815,12 +823,16 @@ static const int gd_canal_ids[]={1920,1922,1923,1924,1925,1926,1916};
 /* G-05 · Vincular canal EPG: fonte atual, escolha manual e mais. */
 static void gd_vincular_folha(void){
   GVCh *c=gv_canal_focado_ou_primeiro();
-  gd_folha_corpo(750,i18n("Vincular canal EPG"));
+  char disp[160],limpo[160],fn[80],buf[260];
+  if(c){guia_nome_limpo(c->nome,limpo,sizeof limpo);
+    gv_epg_nsug=epg_sugerir(limpo[0]?limpo:c->nome,gv_epg_sug,3);
+    if(!gv_epg_nsug)gv_epg_nsug=epg_sugerir(c->nome,gv_epg_sug,3);}
+  /* Altura do conteudo: as secoes seguem as sugestoes e a folha termina 24 px abaixo. */
+  float ymais=334+(gv_epg_nsug?gv_epg_nsug*80.0f:56.0f);
+  gd_folha_corpo(c?ymais+35+144+24-GD_ILHA_Y:300,i18n("Vincular canal EPG"));
   if(!c){gd_folha_fim();return;}
   float x=GD_FOLHA_X+GD_PAD,w=GD_FOLHA_W-2*GD_PAD;
-  char disp[160],limpo[160],fn[80],buf[260];
   const char *nd=gv_nome_disp(c,disp,sizeof disp);
-  guia_nome_limpo(c->nome,limpo,sizeof limpo);
   snprintf(buf,sizeof buf,i18n("%s · canal %d. Escolha de onde vem a programação deste canal."),nd,c->num);
   txt_bloco(GD_BODY,buf,GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,118,w,25,1,2);
   gd_grupo(i18n("Fonte atual"),x,184);
@@ -831,8 +843,6 @@ static void gd_vincular_folha(void){
    else snprintf(buf,sizeof buf,"%s",fn[0]?fn:i18n(trot));
    gd_linha(0,"aj_radio-tower",i18n(trot),buf,i18n("Em uso"),x,219,w);}
   gd_grupo(i18n("Escolha manual"),x,299);
-  gv_epg_nsug=epg_sugerir(limpo[0]?limpo:c->nome,gv_epg_sug,3);
-  if(!gv_epg_nsug)gv_epg_nsug=epg_sugerir(c->nome,gv_epg_sug,3);
   for(int i=0;i<3;i++){
     if(i<gv_epg_nsug){
       int ep=gv_epg_sug[i];const char *ef=epg_canal_fonte(ep);int prov=ef&&ef[0];
@@ -842,16 +852,16 @@ static void gd_vincular_folha(void){
       gd_linha(5141+i,prov?"aj_radio-tower":"aj_globe",rot,buf,NULL,x,334+i*80.0f,w);
     }else if(!i)gd_tx(GD_CAP,i18n("Nenhuma sugestão na grade carregada"),NV_C_GLASS_FG_66,x+20,356,w-40);
   }
-  gd_grupo(i18n("Mais"),x,574);
-  gd_linha(5144,"aj_rotate-ccw",i18n("Restaurar automático"),i18n("Volta para o Provedor"),NULL,x,609,w);
-  gd_linha(5145,"aj_eye-off",i18n("Desativar grade"),i18n("O canal fica sem programação"),NULL,x,689,w);
+  gd_grupo(i18n("Mais"),x,ymais);
+  gd_linha(5144,"aj_rotate-ccw",i18n("Restaurar automático"),i18n("Volta para o Provedor"),NULL,x,ymais+35,w);
+  gd_linha(5145,"aj_eye-off",i18n("Desativar grade"),i18n("O canal fica sem programação"),NULL,x,ymais+115,w);
   gd_folha_fim();
 }
 
 /* G-15 · Saude do EPG: uma linha por fonte com Recarregar e Adicionar XMLTV. */
 static void gd_saude_folha(void){
   GuiaFonteSaude f;int nf=0;while(nf<3&&guia_fonte_saude(nf,&f))nf++;
-  float H=159+(nf?nf:1)*105.0f+56+16+19+17;
+  float H=159+(nf?nf:1)*105.0f+72+19+24-GD_ILHA_Y;
   gd_folha_corpo(H,i18n("Saúde do EPG"));
   float x=GD_FOLHA_X+GD_PAD,w=GD_FOLHA_W-2*GD_PAD,y=159;
   gd_tx(GD_BODY,i18n("Provedor · Público · Manual"),NV_C_GLASS_FG_88,x,118,w);
@@ -915,8 +925,8 @@ static void gd_buscar(void){
 static void gd_busca_folha(void){
   gd_buscar();
   int n=gd_nachados;
-  float H=n?(n>gd_nach_canais&&gd_nach_canais?721.0f:641.0f):300.0f;
-  if(n&&(!gd_nach_canais||n==gd_nach_canais))H=118+64+16+35+n*80.0f+56+28;
+  /* Altura do conteudo: campo, grupos, linhas, Voz/Usar o celular e 24 px. */
+  float H=198+(gd_nach_canais?35.0f:0)+(n>gd_nach_canais?35.0f:0)+n*80.0f+(!n&&query[0]?35.0f:0)+56+24-GD_ILHA_Y;
   gd_folha_corpo(H,i18n("Buscar"));
   float x=GD_FOLHA_X+GD_PAD,w=GD_FOLHA_W-2*GD_PAD;
   GfxRect campo={x,118,w,64};

@@ -1305,6 +1305,7 @@
   T("Ao vivo atrás do guia", "Live hinter dem Programm"),
   T("Ao vivo e a seguir", "Live und danach"),
   T("Ao vivo em destaque", "Live im Fokus"),
+  T("Ao vivo · faltam %ld min", "Live · noch %ld Min."),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Live · Audio an"),
   T("Ao voltar", "Bei Rückkehr"),

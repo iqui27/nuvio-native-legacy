@@ -62,7 +62,7 @@ pipette blend spotlight paint-roller
 trophy crosshair circle contrast hexagon ribbon
 lock lock-open
 ellipsis
-hard-drive volume-2 package tag
+hard-drive volume-2 volume-x package tag radio-tower newspaper
 tv layout-grid unplug chevron-down chevron-up arrow-left arrow-right
 bug crop repeat wand-sparkles network contact gamepad-2 scale square-dashed bold terminal
 farol

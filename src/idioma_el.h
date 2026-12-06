@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "Ζωντανά πίσω από τον οδηγό"),
   T("Ao vivo e a seguir", "Ζωντανά και προσεχώς"),
   T("Ao vivo em destaque", "Ζωντανά στο επίκεντρο"),
+  T("Ao vivo · faltam %ld min", "Ζωντανά · απομένουν %ld λεπ."),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Ζωντανά · ενεργοποιημένος ήχος"),
   T("Ao voltar", "Όταν επανέλθει"),

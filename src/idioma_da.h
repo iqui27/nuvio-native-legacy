@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "Live bag guiden"),
   T("Ao vivo e a seguir", "Live og næste"),
   T("Ao vivo em destaque", "Live i fokus"),
+  T("Ao vivo · faltam %ld min", "Live · %ld min tilbage"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Live · lyd tændt"),
   T("Ao voltar", "Når den er tilbage"),

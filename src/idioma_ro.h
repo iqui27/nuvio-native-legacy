@@ -1305,6 +1305,7 @@
   T("Ao vivo atrás do guia", "Live în spatele ghidului"),
   T("Ao vivo e a seguir", "Live și în continuare"),
   T("Ao vivo em destaque", "În direct în prim-plan"),
+  T("Ao vivo · faltam %ld min", "În direct · mai sunt %ld min"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Live · audio activat"),
   T("Ao voltar", "La revenire"),

@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "Langsung di balik panduan"),
   T("Ao vivo e a seguir", "Langsung dan berikutnya"),
   T("Ao vivo em destaque", "Sorotan langsung"),
+  T("Ao vivo · faltam %ld min", "Langsung · sisa %ld mnt"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Langsung · audio aktif"),
   T("Ao voltar", "Saat kembali"),

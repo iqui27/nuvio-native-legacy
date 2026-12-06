@@ -355,6 +355,13 @@ NOVAS = {
     "Glas", "Glas", "Глас", "Φωνή", "Suara",
     "Giọng nói", "音声", "语音", "語音", "الصوت"],
   "XMLTV": ["XMLTV"] * 30,
+  "Ao vivo · faltam %ld min": [
+    "Live · %ld min left", "În direct · mai sunt %ld min", "Наживо · залишилось %ld хв", "В эфире · осталось %ld мин", "En direct · %ld min restantes",
+    "Live · noch %ld Min.", "En vivo · quedan %ld min", "In diretta · mancano %ld min", "Live · nog %ld min", "Na żywo · zostało %ld min",
+    "Canlı · %ld dk kaldı", "Em direto · faltam %ld min", "Live · %ld min kvar", "Live · %ld min tilbage", "Direkte · %ld min igjen",
+    "Živě · zbývá %ld min", "Naživo · zostáva %ld min", "V živo · še %ld min", "Élő · még %ld perc", "Tiesiogiai · liko %ld min",
+    "Uživo · još %ld min", "Uživo · još %ld min", "На живо · остават %ld мин", "Ζωντανά · απομένουν %ld λεπ.", "Langsung · sisa %ld mnt",
+    "Trực tiếp · còn %ld phút", "放送中 · 残り %ld 分", "直播 · 剩余 %ld 分钟", "直播 · 剩餘 %ld 分鐘", "مباشر · متبقٍ %ld د"],
 }
 
 def esc(s):

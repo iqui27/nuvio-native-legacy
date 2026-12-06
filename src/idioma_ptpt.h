@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "Em direto atrás do guia"),
   T("Ao vivo e a seguir", "Em direto e a seguir"),
   T("Ao vivo em destaque", "Ao vivo em destaque"),
+  T("Ao vivo · faltam %ld min", "Em direto · faltam %ld min"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Ao vivo · áudio ligado"),
   T("Ao voltar", "Ao voltar"),

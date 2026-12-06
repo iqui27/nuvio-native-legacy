@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "Uživo iza vodiča"),
   T("Ao vivo e a seguir", "Uživo i sljedeće"),
   T("Ao vivo em destaque", "Uživo u fokusu"),
+  T("Ao vivo · faltam %ld min", "Uživo · još %ld min"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Uživo · audio uključen"),
   T("Ao voltar", "Po povratku"),

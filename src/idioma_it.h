@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "Dal vivo dietro la guida"),
   T("Ao vivo e a seguir", "Dal vivo e a seguire"),
   T("Ao vivo em destaque", "Diretta in evidenza"),
+  T("Ao vivo · faltam %ld min", "In diretta · mancano %ld min"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Dal vivo · audio attivo"),
   T("Ao voltar", "Al ritorno"),

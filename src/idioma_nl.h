@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "Live achter de gids"),
   T("Ao vivo e a seguir", "Live en hierna"),
   T("Ao vivo em destaque", "Live uitgelicht"),
+  T("Ao vivo · faltam %ld min", "Live · nog %ld min"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Live · audio aan"),
   T("Ao voltar", "Bij terugkeer"),

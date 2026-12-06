@@ -1305,6 +1305,7 @@
   { "Ao vivo atrás do guia", "Live behind guide" },
   { "Ao vivo e a seguir", "Live and upcoming" },
   { "Ao vivo em destaque", "Live spotlight" },
+  { "Ao vivo · faltam %ld min", "Live · %ld min left" },
   { "Ao vivo · sem som", "Live · muted" },
   { "Ao vivo · áudio ligado", "Live · audio on" },
   { "Ao voltar", "When it returns" },

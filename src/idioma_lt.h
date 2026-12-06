@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "Tiesiogiai už vadovo"),
   T("Ao vivo e a seguir", "Tiesiogiai ir vėliau"),
   T("Ao vivo em destaque", "Tiesiogiai dėmesio centre"),
+  T("Ao vivo · faltam %ld min", "Tiesiogiai · liko %ld min"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "Tiesiogiai · garsas įjungtas"),
   T("Ao voltar", "Kai grįš"),

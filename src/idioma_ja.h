@@ -1306,6 +1306,7 @@
   T("Ao vivo atrás do guia", "番組表の背後で再生中"),
   T("Ao vivo e a seguir", "ライブと次の番組"),
   T("Ao vivo em destaque", "ライブを強調"),
+  T("Ao vivo · faltam %ld min", "放送中 · 残り %ld 分"),
   T("Ao vivo · sem som", "Live · muted"),
   T("Ao vivo · áudio ligado", "ライブ・音声オン"),
   T("Ao voltar", "復旧したら"),
