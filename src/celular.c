@@ -280,7 +280,8 @@ static void escapar(char *dst, size_t n, const char *s) {
   "border:0;background:rgba(255,255,255,.06);color:#fff;outline:0}" \
   "textarea:focus{box-shadow:0 0 0 2px var(--a)}" \
   "textarea::placeholder{color:rgba(255,255,255,.4)}" \
-  "button{font:600 18px system-ui,sans-serif;padding:16px 22px;border-radius:999px;border:0;margin-top:14px;cursor:pointer}" \
+  "button,.link{font:600 18px system-ui,sans-serif;padding:16px 22px;border-radius:999px;border:0;margin-top:14px;cursor:pointer}" \
+  ".link{display:block;text-align:center;text-decoration:none}" \
   ".ok{background:var(--a);color:var(--at);width:100%%}" \
   ".ok:active{transform:scale(.98)}" \
   ".sec{background:rgba(255,255,255,.10);color:#fff}.r{display:flex;gap:8px}" \
@@ -420,9 +421,9 @@ static const char paginaRelatorio[] =
   "</header><pre id=log>Loading snapshot...</pre><script>"
   "let lines=[],shown='';const log=document.getElementById('log'),q=document.getElementById('q');"
   "function show(){let term=q.value.toLowerCase(),a=lines.filter(x=>x.toLowerCase().includes(term));"
-  "shown=a.join('\n');log.textContent=shown;document.getElementById('count').textContent=a.length+' lines';}"
+  "shown=a.join('\\n');log.textContent=shown;document.getElementById('count').textContent=a.length+' lines';}"
   "q.oninput=show;fetch('?text=1',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.text()})"
-  ".then(t=>{lines=t.split('\n');show()}).catch(()=>{log.textContent='Snapshot unavailable. Reopen export on TV.'});"
+  ".then(t=>{lines=t.split('\\n');show()}).catch(()=>{log.textContent='Snapshot unavailable. Reopen export on TV.'});"
   "document.getElementById('copy').onclick=()=>{if(navigator.clipboard){navigator.clipboard.writeText(shown)"
   ".catch(()=>alert('Use Download .txt or select the text.'));}else alert('Use Download .txt or select the text.');};"
   "</script></html>";
@@ -757,10 +758,14 @@ falhou:
   } else {
     montarPaginas(titulo);
     if(destino) {
-      char escaped[16384], title[512], label[512];
+      char escaped[16384], title[512], label[512], cv[128];
       escapar(escaped,sizeof escaped,destino); escapar(title,sizeof title,titulo);
       escapar(label,sizeof label,i18n("Abrir no celular"));
-      snprintf(pagina,sizeof pagina,"<!doctype html><html>" CEL_ESTILO "<main><h1>%s</h1><a rel=\"noreferrer noopener\" href=\"%s\">%s</a></main></html>",title,escaped,label);
+      estiloAcento(cv, sizeof cv);
+      snprintf(pagina, sizeof pagina,
+        "<!doctype html><html lang='%s'><head><meta charset=utf-8><title>%s</title>" CEL_ESTILO "%s"
+        "</head><body><main><h1>%s</h1><a class=\"ok link\" rel=\"noreferrer noopener\" href=\"%s\">%s</a>"
+        "</main></body></html>", idioma_iso(ajustes_idioma()), title, cv, title, escaped, label);
     }
     if(proximaPagina)snprintf(pagina,sizeof pagina,"%s",proximaPagina);
     if(proximaEnviado)snprintf(pagEnviado,sizeof pagEnviado,"%s",proximaEnviado);
