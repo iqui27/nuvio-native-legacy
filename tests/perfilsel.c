@@ -163,20 +163,48 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
 static void etapaUm(void) {
   const ContaPerfil *p;
 
-  // A) Nada puxado ainda: sem perfis nao ha pergunta. E o caso de quem NAO TEM
-  //    CONTA — a lista nunca chega, e a tela nunca deve aparecer.
+  // A) Nada puxado ainda: sem snapshot dos PINs, nem um perfil vazio e confiavel.
   assert(perfis_n() == 0);
-  assert(perfis_sem_escolha() == 1);
-  assert(perfis_precisa_escolher() == 0);
+  assert(perfis_sem_escolha() == 0);
+  assert(perfis_precisa_escolher() == 1);
   assert(perfis_pode_dispensar() == 0);
   assert(perfis_acao(0) == PERFIL_ACAO_NADA);
+  assert(!perfis_entrada_autorizada(0, 0));
 
-  // B) Um perfil so, destravado: continua sem pergunta. Uma tela com uma
+  // Uma resposta vazia confirmada e diferente de nenhum sync ainda.
+  respPerfis = "[]"; respLocks = "[]";
+  assert(perfis_puxar() == 0);
+  assert(perfis_sem_escolha() == 1);
+  assert(perfis_precisa_escolher() == 0);
+
+  // B) Um perfil so, destravado e confirmado: continua sem pergunta. Uma tela com uma
   //    resposta possivel e um clique cobrado a toa a cada abertura.
   respPerfis = UM_PERFIL_JSON; respLocks = UM_LOCK_LIVRE;
   assert(perfis_puxar() == 1);
   assert(perfis_sem_escolha() == 1);
   assert(perfis_precisa_escolher() == 0);
+  assert(perfis_acao(0) == PERFIL_ACAO_ENTRAR);
+  assert(perfis_entrada_autorizada(0, 0));
+
+  // Uma falha ou resposta incompleta no endpoint de PIN não transforma ausência
+  // de confirmação em perfil livre.
+  respLocks = NULL;
+  assert(perfis_puxar() == 1);
+  assert(perfis_acao(0) == PERFIL_ACAO_BLOQUEADA);
+  assert(!perfis_sem_escolha() && perfis_precisa_escolher());
+  assert(!perfis_pode_dispensar() && !perfis_entrada_autorizada(0, 0));
+  assert(perfis_entrada_autorizada(0, 1));
+  respLocks = "[]";
+  assert(perfis_puxar() == 1);
+  assert(perfis_acao(0) == PERFIL_ACAO_BLOQUEADA);
+  respLocks = "[{\"profile_index\":1,\"pin_enabled\":false},"
+              "{\"profile_index\":1,\"pin_enabled\":true}]";
+  assert(perfis_puxar() == 1);
+  assert(perfis_acao(0) != PERFIL_ACAO_ENTRAR);
+  assert(!perfis_entrada_autorizada(0, 0));
+  respLocks = UM_LOCK_LIVRE;
+  assert(perfis_puxar() == 1);
+  assert(perfis_acao(0) == PERFIL_ACAO_ENTRAR);
 
   // C) O MESMO perfil, agora com PIN: a pergunta volta. Pular aqui seria o
   //    mesmo que desligar a trava.
@@ -186,6 +214,8 @@ static void etapaUm(void) {
   assert(perfis_sem_escolha() == 0);
   assert(perfis_precisa_escolher() == 1);
   assert(perfis_acao(0) == PERFIL_ACAO_PIN);
+  assert(!perfis_entrada_autorizada(0, 0));
+  assert(perfis_entrada_autorizada(0, 1));
   // E o Voltar nao pode servir de chave: sem escolha gravada, nao dispensa.
   assert(perfis_pode_dispensar() == 0);
 
@@ -210,6 +240,8 @@ static void etapaUm(void) {
   assert(perfis_acao(0) == PERFIL_ACAO_ENTRAR);
   assert(perfis_acao(2) == PERFIL_ACAO_PIN);
   assert(perfis_acao(3) == PERFIL_ACAO_NADA);
+  assert(!perfis_entrada_autorizada(2, 0));
+  assert(perfis_entrada_autorizada(2, 1));
 
   // E) Sem nada gravado, o cursor nasce no primeiro.
   assert(perfis_ativo() == 1 && perfis_indice_sugerido() == 0);
@@ -295,6 +327,8 @@ static void etapaDois(void) {
   // abriria sem PIN sempre que o app arrancasse sem rede — que e justamente
   // quando ninguem consegue verificar nada.
   assert(perfis_item(2)->temPin == 1);
+  assert(perfis_acao(0) == PERFIL_ACAO_BLOQUEADA);
+  assert(perfis_acao(2) == PERFIL_ACAO_PIN);
 
   // 2. A PERGUNTA VOLTA. Este e o defeito consertado: antes, perfil.txt ligava
   //    a bandeira de "ja escolheu" e a tela nunca mais aparecia.
@@ -304,7 +338,7 @@ static void etapaDois(void) {
   // Remember last profile is opt-in; it never confirms a PIN or an absent
   // profile, and it does not change the explicit chooser's list policy.
   perfis_lembrar_ultimo_configurar(1);
-  assert(perfis_precisa_escolher() == 0 && perfis_ativo() == 2);
+  assert(perfis_precisa_escolher() == 1 && perfis_ativo() == 2);
   assert(perfis_sem_escolha() == 0); // Switch profile still stays open.
   perfis_lembrar_ultimo_configurar(0);
   assert(perfis_precisa_escolher() == 1);

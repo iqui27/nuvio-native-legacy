@@ -5711,6 +5711,13 @@ static int relogioPedidoPagina(void) {
   }
 }
 
+#ifdef AJUSTES_TESTE
+void app_teste_escolha_perfil(void) {
+  tela = TELA_ESCOLHA_PERFIL;
+  perfilsel_iniciar();
+}
+#endif
+
 void app_evento(const SDL_Event *e) {
   // OK segurado no Login e um gesto so ate o KEYUP, em qualquer tela
   // (okgesto.h). PRIMEIRO de tudo: nenhum atalho ou painel abaixo pode comer
@@ -5721,6 +5728,7 @@ void app_evento(const SDL_Event *e) {
     // O Comecar segue o mesmo gesto para o OK e o Back, antes do teclado da TV
     // e do cartao do celular que ele hospeda (comecar.h).
     if (comecar_gesto(e)) return;
+    if (perfilsel_gesto(e, tela == TELA_ESCOLHA_PERFIL)) return;
     // MINIMIZED so chega aqui para soltar o gesto (main.c): nada mais o via.
     if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_MINIMIZED) return; }
   // Quem ja pegou o controle nao quer que o app troque de tela sozinho: a
