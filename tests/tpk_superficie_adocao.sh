@@ -125,8 +125,8 @@ static EGLBoolean qQueryContext(EGLDisplay d, EGLContext c, EGLint a, EGLint *v)
   (void)d; (void)c; (void)a; nQueryContext++; *v = 7; return 1;
 }
 static EGLBoolean qQuerySurface(EGLDisplay d, EGLSurface s, EGLint a, EGLint *v) {
-  (void)d; (void)s; nQuerySurface++;
-  if (!stubConsultaOk) return 0;
+  (void)d; nQuerySurface++;
+  if (!stubConsultaOk || s != stubSup) return 0;
   *v = a == EGL_WIDTH ? stubW : stubH;
   if (sincronizarConsulta && a == EGL_HEIGHT) {
     pthread_barrier_wait(&inicioConsulta);
@@ -193,6 +193,7 @@ static EGLDisplay dpy = EGL_NO_DISPLAY;
 static EGLSurface sup = EGL_NO_SURFACE;
 static EGLContext ctx = EGL_NO_CONTEXT;
 static int telaW = 1920, telaH = 1080;
+static int medirSuperficie;
 static int esperaMs = 50, swapZero;
 static unsigned nQuadros, nPulados;
 static int contextoFalhou;
@@ -316,18 +317,25 @@ int main(void) {
     pthread_t outro;
     nv_tpk_ciclo(0);
     sincronizarConsulta = 1;
+    pendente = 1;
+    stubW = 1280; stubH = 720;
     pthread_barrier_init(&inicioConsulta, NULL, 2);
     pthread_barrier_init(&fimConsulta, NULL, 2);
     if (pthread_create(&outro, NULL, retomarDuranteConsulta, NULL)) return 88;
-    nv_tpk_quadro();
+    r = nv_tpk_quadro();
     pthread_join(outro, NULL);
     sincronizarConsulta = 0;
     pthread_barrier_destroy(&inicioConsulta);
     pthread_barrier_destroy(&fimConsulta);
-    ok(revalidarSuperficie != 0, "retomada posterior a leitura EGL nao perde o rearme");
-    stubSup = (EGLSurface)0x99;
-    nv_tpk_quadro();
-    ok(sup == stubSup, "primeiro callback com handle novo readota");
+    tpk_tamanho(&w, &h);
+    ok(r == 0 && pendente == 1 && revalidarSuperficie != 0 && w == 3840 && h == 2160,
+       "retomada posterior a leitura EGL nao perde o rearme nem publica dimensoes nem faz swap");
+    stubSup = (EGLSurface)0x99; stubW = 2560; stubH = 1440;
+    r = nv_tpk_quadro();
+    tpk_tamanho(&w, &h);
+    ok(r == 1 && !pendente && sup == stubSup && w == 2560 && h == 1440,
+       "primeiro callback com handle novo readota dimensoes e fecha swap");
+    stubW = 3840; stubH = 2160;
 
     // Sem eglQuerySurface o fluxo cai no handoff de sempre.
     nv_tpk_ciclo(0);
@@ -356,6 +364,18 @@ int main(void) {
     r = nv_tpk_quadro();
     ok(r == 1 && !pendente && nuiCorrente == 1 && stubCorrente == 1,
        "quadro 1 fecha mesmo apos OnResume inicial no arranque lento");
+    ok(medirSuperficie == 1, "arranque 1x1 mantem medirSuperficie armado apos quadro 1");
+    int push0 = nPushSizeChanged, qAntes = nQuerySurface;
+    stubW = 3840; stubH = 2160;
+    r = nv_tpk_quadro();
+    tpk_tamanho(&w, &h);
+    ok(r == 0 && w == 3840 && h == 2160 && medirSuperficie == 0 &&
+       nPushSizeChanged == push0 + 1 && vpW == 3840 && vpH == 2160,
+       "mesma superficie 1x1 -> 4K readota dimensoes apos bind");
+    q0 = nQuerySurface;
+    nv_tpk_quadro();
+    ok(nQuerySurface == q0 && qAntes < q0,
+       "apos readocao 1x1 -> 4K nao remede sem novo ciclo");
 
     // Startup sw != telaW (3840x2160) with slow Frame 1 (nuiCorrente == 0).
     ctx = EGL_NO_CONTEXT; dpy = EGL_NO_DISPLAY; sup = EGL_NO_SURFACE;
@@ -386,6 +406,33 @@ int main(void) {
     r = nv_tpk_quadro();
     ok(r == 0 && sup == (EGLSurface)0xA4 && revalidarSuperficie == 0,
        "retomada apos pausa real readota superficie nova");
+
+    // Real pause + handoff-released context (!nuiCorrente, stubCorrente == 0,
+    // pending frame) must validate cached drawable and rebind instead of stalling.
+    nv_tpk_ciclo(0); nv_tpk_retomou();
+    nuiCorrente = 0; stubCorrente = 0; pendente = 1;
+    r = nv_tpk_quadro();
+    ok(r == 1 && !pendente && nuiCorrente == 1 && stubCorrente == 1 && revalidarSuperficie == 0,
+       "pausa+retomou sem rebind do host valida cache, religa e fecha swap");
+
+    nv_tpk_ciclo(0);
+    nuiCorrente = 0; stubCorrente = 0; pendente = 1;
+    r = nv_tpk_quadro();
+    ok(r == 1 && !pendente && nuiCorrente == 1 && stubCorrente == 1 && revalidarSuperficie == 2,
+       "pausa sem retomou sem rebind do host recupera handoff e preserva flag 2");
+
+    recusarBind = 1;
+    nuiCorrente = 0; stubCorrente = 0; pendente = 1;
+    r = nv_tpk_quadro();
+    ok(r == 0 && pendente == 1 && revalidarSuperficie != 0 && !nuiCorrente,
+       "bind recusado na retomada sem contexto mantem revalidacao e nao troca");
+    recusarBind = 0;
+
+    stubSup = (EGLSurface)0xA5;
+    nuiCorrente = 0; stubCorrente = 0; pendente = 1;
+    r = nv_tpk_quadro();
+    ok(r == 0 && pendente == 1 && revalidarSuperficie != 0 && nBindsToDeadSurface == 0,
+       "superficie destruida sem contexto nao tenta bind e nao troca");
   }
 #else
   // F62 (TPK40): o host recebe pedido de swap quando r>0. Sem superficie

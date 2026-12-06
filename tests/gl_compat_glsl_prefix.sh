@@ -34,16 +34,19 @@ def slice_block(start_pat, end_pat):
 
 vs = slice_block(r'^static const char \*VS =', r'^  "\}\\n";')
 fs_block = slice_block(r'^#define NV_DESF_W ', r'^\};')
+precisa = slice_block(r'^static const struct \{ int sdf, cover; \} PRECISA\[GFX_NMODOS\] =', r'^\};')
 vid = slice_block(r'^static const char \*VID_VS =', r'^  "\}\\n";\n\nstatic void vidLiberar')
 # Strip trailing function signature line from vid slice
 vid = vid[:vid.rfind("\nstatic void vidLiberar")]
 
 out = """#include <stdio.h>
 #include "gfx.h"
-""" + vs + "\n" + fs_block + "\n" + vid + """
+""" + vs + "\n" + fs_block + "\n" + precisa + "\n" + vid + """
 int main(void) {
   int n = (int)(sizeof(FS_CORPO) / sizeof(FS_CORPO[0]));
   int count = 0;
+  if (n != GFX_NMODOS) { fprintf(stderr, "FS_CORPO count %d != GFX_NMODOS %d\\n", n, GFX_NMODOS); return 1; }
+  printf("EXPECTED_MODOS=%d\\nEXPECTED_HERO=%d\\n", GFX_NMODOS, GFX_CARD_HERO);
   printf("SHADER:VS\\n%s\\n<<<END>>>\\n", VS); count++;
   printf("SHADER:VID_VS\\n%s\\n<<<END>>>\\n", VID_VS); count++;
   printf("SHADER:VID_FS\\n%s\\n<<<END>>>\\n", VID_FS); count++;
@@ -52,12 +55,13 @@ int main(void) {
   printf("SHADER:EASU_BODY\\n%s\\n<<<END>>>\\n", NV_EASU_SHADER);
   printf("SHADER:LANCZOS_BODY\\n%s\\n<<<END>>>\\n", NV_LANCZOS_SHADER);
   printf("SHADER:RCAS_BODY\\n%s\\n<<<END>>>\\n", NV_RCAS_SHADER);
-  printf("SHADER:FS_HERO\\n%s#define HERO_CARD\\n%s%s%s\\n<<<END>>>\\n",
-         FS_CABECA, FS_SDF, FS_COVER, FS_CORPO[0]); count++;
-  for (int i = 0; i < n; i++) {
-    if (!FS_CORPO[i]) continue;
-    printf("SHADER:FS_CORPO_%d\\n%s%s%s%s\\n<<<END>>>\\n",
-           i, FS_CABECA, FS_SDF, FS_COVER, FS_CORPO[i]);
+  for (int m = 0; m < GFX_NMODOS; m++) {
+    const char *corpo = FS_CORPO[m == GFX_CARD_HERO ? GFX_CARD : m];
+    if (!corpo || !corpo[0]) { fprintf(stderr, "empty FS_CORPO[%d]\\n", m); return 1; }
+    printf("SHADER:FS_MODO_%d\\n%s%s%s%s%s\\n<<<END>>>\\n",
+           m, FS_CABECA, m == GFX_CARD_HERO ? "#define HERO_CARD\\n" : "",
+           PRECISA[m].sdf ? FS_SDF : "", PRECISA[m].cover ? FS_COVER : "",
+           corpo);
     count++;
   }
   fprintf(stderr, "EXTRACTED=%d\\n", count);
@@ -77,8 +81,22 @@ import re, subprocess, sys
 with open(sys.argv[1], "r", encoding="utf-8") as f:
     raw = f.read()
 
+header_m = re.match(r'^EXPECTED_MODOS=(\d+)\nEXPECTED_HERO=(\d+)\n', raw)
+assert header_m, "missing EXPECTED_MODOS/EXPECTED_HERO header"
+expected_modos = int(header_m.group(1))
+expected_hero = int(header_m.group(2))
+raw = raw[header_m.end():]
+
 blocks = [b for b in raw.split("<<<END>>>\n") if b.strip()]
-assert len(blocks) >= 60, f"unexpected shader count: {len(blocks)}"
+by_name = dict(b.split("\n", 1) for b in blocks)
+modo_names = sorted(
+    (int(k.split("_")[-1]), k)
+    for k in by_name
+    if k.startswith("SHADER:FS_MODO_")
+)
+assert len(modo_names) == expected_modos, f"expected {expected_modos} modes, got {len(modo_names)}"
+assert [idx for idx, _ in modo_names] == list(range(expected_modos)), "missing or extra mode indices"
+assert "#define HERO_CARD\n" in by_name[f"SHADER:FS_MODO_{expected_hero}"], "hero mode missing #define HERO_CARD"
 
 def pp(src, defs):
     p = subprocess.run(
@@ -94,7 +112,6 @@ for blk in blocks:
     assert not bad, f"{name} contains forbidden #if/#elif (triggers YaGL SIGSEGV): {bad}"
 
 full_blocks = [b for b in blocks if not b.split("\n", 1)[0].endswith("_BODY")]
-by_name = dict(b.split("\n", 1) for b in blocks)
 
 # 1. Desktop-backed GLES2 wrappers without GL_ES (e.g. YaGL GLESv2): zero precision keywords allowed
 for blk in full_blocks:
@@ -108,7 +125,7 @@ for blk in full_blocks:
     name, src = blk.split("\n", 1)
     out = pp(src, ["-DGL_ES"])
     assert "precision mediump float;" in out, f"{name} missing precision mediump float under GL_ES"
-    if name.startswith("SHADER:FS_CORPO_") or name == "SHADER:FS_HERO":
+    if name.startswith("SHADER:FS_MODO_"):
         assert "varying mediump vec2 vUv;" in out, f"{name} lost mediump varying fallback"
 
 # 3. GLES2 with GL_FRAGMENT_PRECISION_HIGH
@@ -116,7 +133,7 @@ for blk in full_blocks:
     name, src = blk.split("\n", 1)
     out = pp(src, ["-DGL_ES", "-DGL_FRAGMENT_PRECISION_HIGH"])
     assert "precision mediump float;" in out, f"{name} missing precision mediump float under highp GL_ES"
-    if name.startswith("SHADER:FS_CORPO_") or name == "SHADER:FS_HERO":
+    if name.startswith("SHADER:FS_MODO_"):
         assert "varying highp vec2 vUv;" in out, f"{name} lost highp varying"
 
 # 4. Truth-table equivalence across all 8 (GL_ES, GL_FRAGMENT_PRECISION_HIGH, NV_SGSR_MEDIUMP) states
@@ -129,7 +146,7 @@ for gl_es in (False, True):
             if sgsr_med: defs.append("-DNV_SGSR_MEDIUMP")
 
             # FS_CABECA (uPar & nv_ruido)
-            cab_out = pp(by_name["SHADER:FS_CORPO_0"], defs)
+            cab_out = pp(by_name["SHADER:FS_MODO_0"], defs)
             expect_cab_hp = (not gl_es) or frag_high
             if gl_es:
                 assert ("uniform highp vec2 uPar;" in cab_out) == expect_cab_hp

@@ -72,6 +72,12 @@ static void qdRegs(void *ctx, uintptr_t *pc, uintptr_t *lr, uintptr_t *sp, uintp
     *pc = (uintptr_t)u->uc_mcontext.gregs[REG_RIP];
     *sp = (uintptr_t)u->uc_mcontext.gregs[REG_RSP];
     *fp = (uintptr_t)u->uc_mcontext.gregs[REG_RBP];
+#elif defined(__GLIBC__) && !defined(__USE_MISC)
+    // Linux x86_64 gregset_t ABI indices (used when -include precedes _GNU_SOURCE
+    // or strict POSIX/XOPEN hides gregs/__USE_MISC in sys/ucontext.h).
+    *pc = (uintptr_t)u->uc_mcontext.__gregs[16];
+    *sp = (uintptr_t)u->uc_mcontext.__gregs[15];
+    *fp = (uintptr_t)u->uc_mcontext.__gregs[10];
 #else
     // Linux x86_64 gregset_t ABI indices (used when -include precedes _GNU_SOURCE).
     *pc = (uintptr_t)u->uc_mcontext.gregs[16];
@@ -178,13 +184,14 @@ static uintptr_t qdLerHex(const char **p) {
     else return v;
   }
 }
-// "ini-fim perm desl dev inode caminho": ini, fim, exec, desl e o caminho.
-static int qdLinhaMapa(const char *s, uintptr_t *ini, uintptr_t *fim, int *exec, uintptr_t *desl, const char **cam) {
+// "ini-fim perm desl dev inode caminho": ini, fim, exec, legivel, desl e o caminho.
+static int qdLinhaMapa(const char *s, uintptr_t *ini, uintptr_t *fim, int *exec, int *livel, uintptr_t *desl, const char **cam) {
   const char *p = s;
   int campo;
   *ini = qdLerHex(&p); if (*p != '-') return 0; p++;
   *fim = qdLerHex(&p); if (*p != ' ') return 0; p++;
   *exec = p[0] && p[1] && p[2] == 'x';
+  if (livel) *livel = p[0] == 'r';
   while (*p && *p != ' ') p++;
   while (*p == ' ') p++;
   *desl = qdLerHex(&p);
@@ -251,7 +258,7 @@ static char qdPcMod[96];
 static uintptr_t qdPcRel;
 static int qdGravarReg(const char *arquivo, int sig, siginfo_t *si, void *ctx,
                        int reg, unsigned long tMs, int acrescentar, int *gerOut) {
-  uintptr_t pc, lr, sp, fp, pilhaFim = 0;
+  uintptr_t pc, lr, sp, fp, pilhaIni = 0, pilhaFim = 0;
   int fd, gerenciado = 0;
   QdLeitor l;
   qdRegs(ctx, &pc, &lr, &sp, &fp);
@@ -261,9 +268,9 @@ static int qdGravarReg(const char *arquivo, int sig, siginfo_t *si, void *ctx,
   l.fd = open("/proc/self/maps", O_RDONLY); l.n = l.i = 0;
   if (l.fd >= 0) {
     while (qdProxLinha(&l)) {
-      uintptr_t ini, fim, desl; int ex; const char *cam;
-      if (!qdLinhaMapa(qdLinha, &ini, &fim, &ex, &desl, &cam)) continue;
-      if (sp >= ini && sp < fim) pilhaFim = fim;
+      uintptr_t ini, fim, desl; int ex, rd; const char *cam;
+      if (!qdLinhaMapa(qdLinha, &ini, &fim, &ex, &rd, &desl, &cam)) continue;
+      if (rd && sp >= ini && sp < fim) { pilhaIni = ini; pilhaFim = fim; }
       if (pc >= ini && pc < fim) {
         const char *b = cam;
         size_t k;
@@ -279,14 +286,16 @@ static int qdGravarReg(const char *arquivo, int sig, siginfo_t *si, void *ctx,
   if (gerOut) *gerOut = gerenciado;
   if (gerenciado && !reg) return 0;
   qdNPilha = 0;
-  if (sp && pilhaFim && !(sp & (sizeof(uintptr_t) - 1)))
-    while (qdNPilha < QD_E_PILHA && sp + (uintptr_t)(qdNPilha + 1) * sizeof(uintptr_t) <= pilhaFim) {
+  if (sp && pilhaFim && sp >= pilhaIni && sp <= pilhaFim && !(sp & (sizeof(uintptr_t) - 1)))
+    while (qdNPilha < QD_E_PILHA &&
+           pilhaFim - sp >= (uintptr_t)(qdNPilha + 1) * sizeof(uintptr_t)) {
       qdPilhaE[qdNPilha] = ((uintptr_t *)sp)[qdNPilha]; qdNPilha++;
     }
-  // Cadeia de quadros (aarch64): [fp] = fp anterior, [fp+8] = retorno. So
-  // dentro da pilha e sempre subindo.
+  // Cadeia de quadros (aarch64/x86_64): [fp] = fp anterior, [fp+8] = retorno.
+  // So dentro do mapeamento legivel da pilha e sempre subindo (sem wrap).
   qdNQuadros = 0;
-  while (fp && pilhaFim && fp >= sp && fp + 2 * sizeof(uintptr_t) <= pilhaFim &&
+  while (fp && pilhaFim && fp >= pilhaIni && fp >= sp && fp <= pilhaFim &&
+         pilhaFim - fp >= 2 * sizeof(uintptr_t) &&
          !(fp & (sizeof(uintptr_t) - 1)) && qdNQuadros < QD_E_QUADROS) {
     uintptr_t prox = ((uintptr_t *)fp)[0], ret = ((uintptr_t *)fp)[1];
     if (!ret) break;
@@ -321,7 +330,7 @@ static int qdGravarReg(const char *arquivo, int sig, siginfo_t *si, void *ctx,
     int baseEscrita = 0;
     while (qdProxLinha(&l)) {
       uintptr_t ini, fim, desl; int ex; const char *cam;
-      if (!qdLinhaMapa(qdLinha, &ini, &fim, &ex, &desl, &cam)) continue;
+      if (!qdLinhaMapa(qdLinha, &ini, &fim, &ex, NULL, &desl, &cam)) continue;
       if (desl == 0 && cam[0] == '/') {
         size_t n = strlen(qdLinha);
         if (n < sizeof qdBase) { memcpy(qdBase, qdLinha, n + 1); baseEscrita = 0; }
@@ -330,7 +339,7 @@ static int qdGravarReg(const char *arquivo, int sig, siginfo_t *si, void *ctx,
       if (!qdCandidato(ini, fim, ex, pc, lr)) continue;
       if (qdBase[0] && !baseEscrita) {
         uintptr_t bi, bf, bd; int be; const char *bc;
-        if (qdLinhaMapa(qdBase, &bi, &bf, &be, &bd, &bc) && !strcmp(bc, cam)) {
+        if (qdLinhaMapa(qdBase, &bi, &bf, &be, NULL, &bd, &bc) && !strcmp(bc, cam)) {
           if (strcmp(qdBase, qdLinha)) { qdTexto(fd, qdBase); qdTexto(fd, "\n"); }
           baseEscrita = 1;
         }
