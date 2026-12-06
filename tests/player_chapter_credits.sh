@@ -50,7 +50,8 @@ static double player_velocidade_efetiva(void) { return 100; }
 static int idxAtual(void) { return 0; }
 static int cat_n_episodios(int i) { (void)i; return 2; }
 static int desc_episodios_carregando(int i) { (void)i; return 0; }
-double duracaoCatalogo(void) { return 1000.0; }
+static double catalogo = 1000.0;
+double duracaoCatalogo(void) { return catalogo; }
 double cred_aprendido_resto(const char *imdb) { (void)imdb; abort(); }
 #include "player-test.inc"
 
@@ -103,6 +104,33 @@ static void caso(const char *nome, double inicio, double fim, double redeIni, do
   assert(cred == esperadoIni && credFonteAtual == origem);
   assert(!antes && proximo);
 }
+// Network has only a PREVIEW (980-995 s), the file's "Credits" chapter starts
+// past the reported 1000 s. A preview times Up next but does not confirm the
+// duration: only the catalogue can, so below 80% of it the chapter stays and
+// still disproves the duration (no watched at 90%).
+static void casoPrevia(const char *nome, double catalogoSeg, int origem, double esperadoIni) {
+  const char *filtro = getenv("CASO");
+  if (filtro && strcmp(filtro, nome)) return;
+  MkvCap caps[] = {{0, "Part A"}, {600, "Part B"}, {1310, "Credits"}, {1400, "Part C"}};
+  IntroTrecho rd = {980, 995, INTRO_PREVIA, 0, 0};
+  catalogo = catalogoSeg;
+  capmkv_zerar();
+  intro_desligar();
+  intro_definir_duracao(0.0, 0);
+  intro_shot_rede(&rd, 1, &rd, 1);
+  assert(capmkv_aplicar_ger(caps, 4, capmkv_geracao()));
+  intro_definir_duracao(duracaoSeg, 0);
+  int previa = 0;
+  assert(intro_creditos_seg_previa(&previa) == 980.0 && previa);
+  double cred = credEfetivo();
+  int contradiz = cred > 1.0 && cred - duracaoSeg > intro_creditos_janela(duracaoSeg);
+  printf("RESULT %s: catálogo=%.0f início=%.0f(%s) contradiz=%d\n",
+         nome, catalogoSeg, cred, cred_fonte_nome(credFonteAtual), contradiz);
+  fflush(stdout);
+  assert(cred == esperadoIni && credFonteAtual == origem);
+  assert(contradiz == (origem == CRED_FONTE_CAPITULO));
+  catalogo = 1000.0;
+}
 int main(void) {
   caso("dentro", 940, 985, 943, 985, 0, 1, CRED_FONTE_CAPITULO, 940, 985);
   caso("folga-10s", 985, 1010, 988, 998, 0, 1, CRED_FONTE_CAPITULO, 985, 1010);
@@ -112,6 +140,9 @@ int main(void) {
   caso("termina-fora-próximo-duração-primeiro", 985, 1015, 960, 990, 1, 1, CRED_FONTE_INTRODB, 960, 990);
   caso("sem-nome-duração-tardia", 985, 1015, 960, 990, 0, 0, CRED_FONTE_INTRODB, 960, 990);
   caso("sem-alternativa", 985, 1015, 0, 0, 0, 1, CRED_FONTE_CAPITULO, 985, 0);
+  casoPrevia("prévia-catálogo-1400", 1400, CRED_FONTE_CAPITULO, 1310);
+  casoPrevia("prévia-sem-catálogo", 0, CRED_FONTE_CAPITULO, 1310);
+  casoPrevia("prévia-catálogo-1100", 1100, CRED_FONTE_INTRODB, 980);
   return 0;
 }
 C

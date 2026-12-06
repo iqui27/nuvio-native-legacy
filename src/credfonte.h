@@ -28,12 +28,15 @@ typedef struct {
   double vizInicio, vizDur;     // marcador do vizinho e a duracao dele (0 = nao ha / desconhecida)
   double aprendidoResto;        // quanto faltava quando o dono apertou Proximo (0 = nada)
   double catDur;                // catalogue runtime of this title, in s (0 = unknown); see below
+  int soPrevia;                 // introdb/aniskip is a PREVIEW start (no credits marker): it times
+                                // Up next but does not confirm the duration (see below)
 } CredEntrada;
 
 // A credits CHAPTER THAT STARTS AFTER THE FILE ENDS (Task S1E2: "Credits" at
 // 7131 s of a 3569 s file) is a bad chapter only if something confirms the
-// reported duration: a TheIntroDB/AniSkip marker inside the file, or a file at
-// least this fraction of the catalogue runtime. Otherwise it may be the
+// reported duration: a TheIntroDB/AniSkip CREDITS marker inside the file (a
+// preview, the Up next fallback, does not count), or a file at least this
+// fraction of the catalogue runtime. Otherwise it may be the
 // duration that is wrong (76955e36f: 536 s reported, credits at 1335 s) and the
 // chapter stays, so a percentage cannot finish the title.
 #define CRED_CAT_CONFIRMA 0.8

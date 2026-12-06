@@ -1252,15 +1252,17 @@ int intro_creditos_substitui_capitulo(double capitulo,double alternativa){
   }
   pthread_mutex_unlock(&trava);return r;
 }
-double intro_creditos_seg(void){
-  double s=0.0;pthread_mutex_lock(&trava);
+double intro_creditos_seg(void){return intro_creditos_seg_previa(NULL);}
+double intro_creditos_seg_previa(int *previa){
+  double s=0.0;if(previa)*previa=0;pthread_mutex_lock(&trava);
   for(int i=0;i<nTrechos;i++)
     if(trechos[i].tipo==INTRO_CREDITOS&&trechos[i].inicio>s&&valido(i))s=trechos[i].inicio;
   // SEM CREDITOS MARCADOS, a PREVIA marca o fim do episodio (AoT T1E1: so
   // "preview" aos 1432 s). E o inicio dela que vale para o cartao.
   if(s<=0.0)
     for(int i=0;i<nTrechos;i++)
-      if(trechos[i].tipo==INTRO_PREVIA&&(s<=0.0||trechos[i].inicio<s)&&valido(i))s=trechos[i].inicio;
+      if(trechos[i].tipo==INTRO_PREVIA&&(s<=0.0||trechos[i].inicio<s)&&valido(i)){
+        s=trechos[i].inicio;if(previa)*previa=1;}
   pthread_mutex_unlock(&trava);return s;
 }
 

@@ -4,9 +4,10 @@
 #include <string.h>
 
 // The reported duration is backed by something other than the player: a
-// marker that fits inside the file, or the catalogue runtime (credfonte.h).
+// credits marker that fits inside the file (not a preview), or the catalogue
+// runtime (credfonte.h).
 static int duracaoConfirmada(const CredEntrada *e) {
-  return (e->introdb > 1.0 && e->introdb < e->dur) || (e->aniskip > 1.0 && e->aniskip < e->dur) ||
+  return (!e->soPrevia && ((e->introdb > 1.0 && e->introdb < e->dur) || (e->aniskip > 1.0 && e->aniskip < e->dur))) ||
          (e->catDur > 1.0 && e->dur >= e->catDur * CRED_CAT_CONFIRMA);
 }
 

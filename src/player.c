@@ -3781,7 +3781,7 @@ static double credEfetivo(void) {
       fflush(stdout);
     }
   } else e.capituloUltimo = video_creditos_ultimo(duracaoSeg);
-  { double ic = intro_creditos_seg();
+  { double ic = intro_creditos_seg_previa(&e.soPrevia);
     if (epE > 0 && duracaoReal && ic > 1.0 && e.capitulo > 1.0 && e.capitulo < e.dur &&
         ic != e.capitulo && intro_creditos_substitui_capitulo(e.capitulo, ic)) e.capitulo = 0.0;
     if (intro_creditos_aniskip()) e.aniskip = ic; else e.introdb = ic; }
@@ -3799,8 +3799,9 @@ static double credEfetivo(void) {
       ignoradoEm = (long)e.capitulo;
       printf("[credits] mkv-chapter at %.0fs starts after the end (%.0fs): ignored, duration confirmed by %s\n",
              e.capitulo, (double)duracaoSeg,
-             e.introdb > 1.0 && e.introdb < e.dur ? "introdb" : e.aniskip > 1.0 && e.aniskip < e.dur ? "aniskip"
-                                                                                                    : "catalogue runtime");
+             e.soPrevia ? "catalogue runtime"
+             : e.introdb > 1.0 && e.introdb < e.dur ? "introdb" : e.aniskip > 1.0 && e.aniskip < e.dur ? "aniskip"
+                                                                                                  : "catalogue runtime");
       fflush(stdout);
     } }
   if (f != CRED_FONTE_NENHUMA && video_pronto() && duracaoSeg >= 120.0f &&

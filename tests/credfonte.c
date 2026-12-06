@@ -41,6 +41,16 @@ int main(void) {
     // AniSkip inside the file confirms it too.
     p.introdb = 0; p.aniskip = 3440; s = cred_escolher(&p, &f);
     assert(f == CRED_FONTE_ANISKIP && s == 3440);
+    // A PREVIEW (no credits marker) inside the file confirms nothing: the
+    // chapter stays, from TheIntroDB or AniSkip alike.
+    p.soPrevia = 1; s = cred_escolher(&p, &f);
+    assert(f == CRED_FONTE_CAPITULO && s == 7131.5 && !cred_capitulo_alem_do_fim(&p));
+    p.aniskip = 0; p.introdb = 3530; s = cred_escolher(&p, &f);
+    assert(f == CRED_FONTE_CAPITULO && s == 7131.5 && !cred_capitulo_alem_do_fim(&p));
+    // ...but the catalogue still can, and then the preview times Up next.
+    p.catDur = 3540; s = cred_escolher(&p, &f);
+    assert(f == CRED_FONTE_INTRODB && s == 3530 && cred_capitulo_alem_do_fim(&p));
+    p.soPrevia = 0; p.introdb = 0; p.catDur = 0;
     // Catalogue runtime the file matches (>= 80%): the next source decides...
     p.aniskip = 0; p.catDur = 3540; s = cred_escolher(&p, &f);
     assert(f == CRED_FONTE_NENHUMA && s == 0.0 && cred_capitulo_alem_do_fim(&p));
