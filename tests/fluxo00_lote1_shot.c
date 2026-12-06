@@ -234,14 +234,20 @@ static int faixaToken(Uint32 tok) {
 // com ela o miolo e $glass-modal sobre o desfoque. Le pixels, nao grava PNG.
 static void fallbackCartao(void) {
   LoginTeste t = base(SES_DESLOGADO);
-  int solido, vidro;
+  int solido, vidro, manual, painel;
   t.nuvem = 0;
+  ajustes_definir_vidro(1);
   gfx_definir_efeitos_minimos(1);
   comecar(t);
   solido = faixaToken(NV_C_GLASS_SOLID);
   gfx_definir_efeitos_minimos(0);
   comecar(t);
   vidro = faixaToken(NV_C_GLASS_SOLID);
+  ajustes_definir_vidro(0);
+  comecar(t);
+  manual = faixaToken(NV_C_GLASS_SOLID);
+  painel = faixaToken(NV_C_SOLID_INFO);
+  CONF(manual >= 20 && painel >= 20, "Solido com blur disponivel: cartao e painel usam tokens solidos");
   printf("fallback: faixa $glass-solid efeitos minimos=%d px, backdrop=%d px\n", solido, vidro);
   CONF(solido >= 20, "efeitos minimos: miolo do cartao em $glass-solid");
   CONF(vidro < 20, "com backdrop: miolo nao e o fallback solido");
@@ -296,6 +302,12 @@ int main(int argc, char **argv) {
     logoapp_iniciar(arte);
     login_recursos(arte); }
 
+  { const char *modo = getenv("NUVIO_LOGIN_MATERIAL");
+    int vidro = !modo || !strcmp(modo, "vidro");
+    if (!vidro && strcmp(modo, "solido")) return 2;
+    ajustes_definir_vidro(vidro);
+    CONF(ajustes_vidro() == vidro, "preferencia de material aplicada");
+    printf("material=%s efeitos_minimos=%d\n", vidro ? "vidro" : "solido", gfx_efeitos_minimos()); }
   qrEstados();
   emailEstados();
   fallbackCartao();

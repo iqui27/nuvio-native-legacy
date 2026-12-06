@@ -51,7 +51,7 @@ ctr_run --rm --platform linux/amd64 --env-file "$ENVF" \
     v=$(printf "%s" "$v" | sed "s/[\\\\\"]/\\\\&/g")
     printf "%s\n" "-D$k=\\\"$v\\\""
   done > /tmp/flags
-  FLAGS="$CFLAGS -DNV_TPK $ASS_CFLAGS -include src/tpk.h -fvisibility=hidden -Wno-unused-result $NUVIO_EXTRA_CFLAGS"
+  FLAGS="$CFLAGS -D_GNU_SOURCE -DNV_TPK $ASS_CFLAGS -include src/tpk.h -fvisibility=hidden -Wno-unused-result $NUVIO_EXTRA_CFLAGS"
   KEY=$( { cat /tmp/flags; sha256sum tools/tpk/x64.sh tools/native-objects.mk; printf "%s" "$NUVIO_SDK_ID|$FLAGS"; } | sha256sum | cut -d" " -f1)
   O="build/tpk-x64/objects/$KEY"
   SOURCES=$(ls src/*.c src/dts/*.c | grep -v "src/video_tizen.c")

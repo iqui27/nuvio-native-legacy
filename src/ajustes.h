@@ -287,10 +287,11 @@ void ajustes_log_vazar(void);   // imprime as rajadas de mudanca paradas (a cada
 // ajustes.c para o motivo de nao ser a paleta inteira. Branco e o padrao, que
 // e exatamente o anel que sempre existiu.
 void ajustes_acento(float *r, float *g, float *b);
-// Entrada sem perfil (Fluxo 00): 1 em volta do desenho. O destaque nao
-// escolhido (dinamico de fabrica ou reserva) vira NV_C_ACCENT e a tinta segue
-// o contraste dele; um tema fixo escolhido nao muda. Devolve o estado anterior.
-int ajustes_acento_entrada(int ligado);
+// Entrada sem perfil (Fluxo 00): usa NV_C_ACCENT no tema nao escolhido e
+// preserva os temas fixos. Comecar usa a tinta com contraste de 4,5:1 em
+// sua prancha. Passe 0 para sair. Devolve o estado anterior.
+enum { AJ_ACENTO_ENTRADA_PADRAO = 1, AJ_ACENTO_ENTRADA_COMECAR };
+int ajustes_acento_entrada(int modo);
 // 0 = tema fixo; CORVIVA_SIMPLES ("Da arte"), _GRADIENTE, _IMERSIVA,
 // _TEXTURA ou _TEXTURA_SUTIL: o destaque segue a arte do titulo em cena
 // (corviva.h). Sao LOCAIS: nao sobem para a conta e a conta nao os desfaz (ver
@@ -393,6 +394,51 @@ int ajustes_guia_dias(void);
 void ajustes_definir_guia_dias(int dias);
 void  ajustes_livetv_aplicar_proxy(int ligado);   // proxy de TS da Live TV (proxyts.c)
 void  ajustes_livetv_aplicar_modo(int modo);
+
+// Onda 2 / TV Pro (bloco-07): constantes e contratos congelados.
+enum { AJ_TELA_HOME = 0, AJ_TELA_GUIA_AO_VIVO = 1 };
+enum { AJ_BITSTREAM_C_TRUEHD = 0, AJ_BITSTREAM_C_DTSHD = 1, AJ_BITSTREAM_C_EAC3 = 2 };
+enum { AJ_COR_CTX_PLAYER = 0, AJ_COR_CTX_GUIA = 1 };
+enum { AJ_COR_VERMELHA = 0, AJ_COR_VERDE = 1, AJ_COR_AMARELA = 2, AJ_COR_AZUL = 3 };
+enum {
+  AJ_COR_PLR_NADA = 0,
+  AJ_COR_PLR_ESTAT = 1,
+  AJ_COR_PLR_ASPECTO = 2,
+  AJ_COR_PLR_MINI_GUIA = 3,
+  AJ_COR_PLR_FAIXAS = 4,
+  AJ_COR_PLR_CENTRAL = 5,
+  AJ_COR_PLR_N
+};
+enum {
+  AJ_COR_GUIA_NADA = 0,
+  AJ_COR_GUIA_FAVORITO = 1,
+  AJ_COR_GUIA_ESPORTES = 2,
+  AJ_COR_GUIA_MULTIVIEW = 3,
+  AJ_COR_GUIA_RECARREGAR = 4,
+  AJ_COR_GUIA_DIAG = 5,
+  AJ_COR_GUIA_N
+};
+
+int   ajustes_guia_nomes_limpos(void);
+void  ajustes_definir_guia_nomes_limpos(int v);
+int   ajustes_guia_transparente(void);
+void  ajustes_definir_guia_transparente(int v);
+int   ajustes_tela_inicial(void);
+void  ajustes_definir_tela_inicial(int v);
+int   ajustes_perfil_livetv(int perfil);
+void  ajustes_definir_perfil_livetv(int perfil, int ativo);
+int   ajustes_esportes_sem_spoiler(void);
+void  ajustes_definir_esportes_sem_spoiler(int v);
+int   ajustes_esportes_autosintonia(void);
+void  ajustes_definir_esportes_autosintonia(int v);
+int   ajustes_audio_passthrough(void);
+void  ajustes_definir_audio_passthrough(int v);
+int   ajustes_bitstream_codec(int codec);
+void  ajustes_definir_bitstream_codec(int codec, int v);
+int   ajustes_tecla_cor(int contexto, int cor);
+void  ajustes_definir_tecla_cor(int contexto, int cor, int acao);
+int   ajustes_dvr_smb_ativo(void);
+void  ajustes_definir_dvr_smb_ativo(int v);
 
 // --- LAYOUT: estrutura da home ----------------------------------------------
 int   ajustes_rail_recolhida(void);     // collapseSidebar

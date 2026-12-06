@@ -224,6 +224,7 @@ typedef enum {
   TXT_M6_CAP_FORTE, // contador, selos, nome, kicker             $txt-caption-strong (16/600)
   TXT_M6_CAP,       // linha de meta curta, contagem do See all  $txt-caption (16/500)
   TXT_M6_NUM,       // relogio da pilula                         $txt-num (26/600)
+  TXT_PAPEL_FLOW00_INITIAL,   // inicial do avatar do Comecar, 88/700
   TXT_NFONTES
 } TxtEstilo;
 
@@ -355,6 +356,11 @@ TxtLinha txt_linha_corta_familia(TxtEstilo estilo, const char *s, int r, int g,
 TxtLinha txt_linha_corta_enfase(TxtEstilo estilo, const char *s, int r, int g,
                                 int b, int a, float maxW, TxtFamilia familia,
                                 int enfase);
+#ifdef NV_TXT_ITALICO_TEST
+// Forces the app-sheared italic used with SDL_ttf < 2.0.18 (LG firmware), so
+// tests/text_largura.c can check it against any SDL_ttf.
+void txt_teste_italico_proprio(int ligado);
+#endif
 // Clip provider content verbatim, without treating it as a translation key.
 TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g,
                                int b, int a, float maxW);

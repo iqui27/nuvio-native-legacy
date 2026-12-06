@@ -57,7 +57,7 @@ int perfis_ativo(void) { return perfil; }
 int perfis_ativo_addons(void) { return perfilAddons; }
 const char *sessao_usuario(void) { return usuario; }
 
-static const char *bases[] = {"http://a.test/x", "http://b.test/x", "http://c.test/x", "http://d.test/x"};
+static const char *bases[] = {"https://a.test/x", "https://b.test/x", "https://c.test/x", "https://d.test/x"};
 static int declWs[] = {1, 0, 1, 1};   // so quem declara watch_state (b.test nao)
 static int nAddons = 4;
 static int pacoteVazio;
@@ -66,7 +66,7 @@ void addons_lista_travar(void) { pthread_mutex_lock(&listaTrava); }
 void addons_lista_destravar(void) { pthread_mutex_unlock(&listaTrava); }
 // A lista da CONTA (o que o addonsRestaurar do sync aplica): [A], que declara.
 static void restaurarConta(void) {
-  bases[0] = "http://a.test/x"; declWs[0] = 1; nAddons = 1;
+  bases[0] = "https://a.test/x"; declWs[0] = 1; nAddons = 1;
 }
 // O duble faz o que o addons_carregar DE VERDADE faz no arranque: a lista do
 // pacote (art/addons.txt, a de exemplo) SUBSTITUI a que estava valendo. Era
@@ -75,7 +75,7 @@ static void restaurarConta(void) {
 int addons_carregar(const char *dir) {
   (void)dir;
   nAddons = pacoteVazio ? 0 : 1;
-  if (!pacoteVazio) { bases[0] = "http://b.test/x"; declWs[0] = 0; }
+  if (!pacoteVazio) { bases[0] = "https://b.test/x"; declWs[0] = 0; }
   return nAddons;
 }
 int addons_n(void) { return nAddons; }
@@ -153,7 +153,7 @@ static int testarArranque(int recusa) {
     }
     pthread_mutex_lock(&tr);
     OK(nA == 1 && nB == 0 && nC == 0 && nD == 0);
-    OK(!strcmp(urlA, "http://a.test/x/watch_state/push/movie/tt0133093.json"));
+    OK(!strcmp(urlA, "https://a.test/x/watch_state/push/movie/tt0133093.json"));
     OK(strstr(corpoA, "\"event\":\"stop\"") && strstr(corpoA, "\"positionMs\":3000"));
     OK(disco == NULL);
     pthread_mutex_unlock(&tr);
@@ -176,7 +176,7 @@ static int testarUrlLonga(void) {
   WsEvento e = filme(WS_STOP, 3000);
   size_t prefixo;
   int i;
-  snprintf(base, sizeof base, "http://a.test/");
+  snprintf(base, sizeof base, "https://a.test/");
   prefixo = strlen(base);
   memset(base + prefixo, 'x', 1500 - prefixo); base[1500] = 0;
   bases[0] = base;
@@ -286,7 +286,7 @@ int main(int argc, char **argv) {
   usleep(600000);
   pthread_mutex_lock(&tr); a = nA; c = nC; d = nD;
   OK(nA == 1 && nB == 0 && nC == 1 && nD == 1);
-  OK(!strcmp(urlA, "http://a.test/x/watch_state/push/movie/tt0133093.json"));
+  OK(!strcmp(urlA, "https://a.test/x/watch_state/push/movie/tt0133093.json"));
   OK(strstr(corpoA, "\"event\":\"start\"") && strstr(corpoA, "\"videoId\":\"tt0133093\"") &&
      strstr(corpoA, "\"positionMs\":1000") && strstr(corpoA, "\"durationMs\":8160000") &&
      strstr(corpoA, "\"scope\":\"movie\"") && strstr(corpoA, "\"at\":1757441718"));
@@ -312,6 +312,23 @@ int main(int argc, char **argv) {
   pthread_mutex_lock(&tr);
   OK(nA == a + 2 && nC == c && nD == d && nB == 0);
   OK(disco && strstr(disco, "|pause|2000|") && strstr(disco, "|stop|3000|"));
+  pthread_mutex_unlock(&tr);
+
+  /* Privacy (Point 6): cleartext HTTP remote base emits nothing; loopback works */
+  bases[0] = "http://plain-a.test/x";
+  declWs[0] = 1; nAddons = 1;
+  e = filme(WS_START, 4000);
+  wsenvio_emitir(&e);
+  usleep(200000);
+  pthread_mutex_lock(&tr);
+  OK(nA == a + 2);
+  pthread_mutex_unlock(&tr);
+
+  bases[0] = "http://127.0.0.1:7000/a.test/x";
+  wsenvio_emitir(&e);
+  espera(&nA, a + 3);
+  pthread_mutex_lock(&tr);
+  OK(nA == a + 3 && !strcmp(urlA, "http://127.0.0.1:7000/a.test/x/watch_state/push/movie/tt0133093.json"));
   pthread_mutex_unlock(&tr);
 
   alarm(0);

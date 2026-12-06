@@ -29,6 +29,10 @@ fl=(-O1 -g -Isrc -DAJUSTES_TESTE -DAVISOS_TESTE_ENVIO -DRESOLVER_TESTE
 case "$("$ccbin" --version 2>/dev/null | head -n1)" in
   *clang*|*Clang*) fl+=(-Wno-macro-redefined) ;;
 esac
+if [ -n "${FAROL_SHOT_CFLAGS:-}" ]; then
+  read -r -a extra <<< "$FAROL_SHOT_CFLAGS"
+  fl+=("${extra[@]}")
+fi
 if [ "${SANITIZE:-0}" = 1 ]; then
   fl+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
 fi
@@ -61,12 +65,22 @@ fi
 objdir="$work/obj"
 mkdir -p "$objdir"
 ls src/*.c src/dts/*.c | grep -v '/main\.c$' > "$work/fontes"
+# Desktop de verdade no Mac: as funcoes desktop_native_* vivem no ObjC, com
+# os mesmos frameworks do pacote (tools/mac-pacote.sh).
+case " ${fl[*]} " in
+  *" -DNV_DESKTOP_UI "*)
+    if [ "$(uname -s)" = "Darwin" ]; then
+      echo src/desktop_mac.m >> "$work/fontes"
+      fl+=(-Wno-deprecated-declarations)
+      libs+=(-framework Cocoa -framework QuartzCore)
+    fi ;;
+esac
 export ccbin objdir
 printf '%s\0' "${fl[@]}" > "$work/flags"
 jobs="${FAROL_SHOT_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
 # shellcheck disable=SC2016
 xargs -P "$jobs" -I{} bash -c '
-  mapfile -d "" f < "$0"
+  f=(); while IFS= read -r -d "" x; do f+=("$x"); done < "$0"
   o="$objdir/$(echo "{}" | tr / _).o"
   "$ccbin" "${f[@]}" -c "{}" -o "$o"' "$work/flags" < "$work/fontes"
 fonte="${FAROL_SHOT_FONTE:-tests/farol_shot.c}"

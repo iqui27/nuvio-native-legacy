@@ -830,6 +830,7 @@ class NuvioActivity : SDLActivity() {
         val ini = SystemClock.elapsedRealtime()
         vigia?.frente(false)
         NvPlayer.pausarPeloSistema()
+        NvExtra.pararTodos()
         val msPlayer = SystemClock.elapsedRealtime() - ini
         super.onPause()
         Log.i("nuvio", "[android] pausa: ${SystemClock.elapsedRealtime() - ini} ms no fio da interface (player $msPlayer ms)")

@@ -492,6 +492,7 @@ void gfx_borrao_encerrar(void);
 // render indisponivel). Nesse caso NAO desenhe a arte nitida no lugar — o
 // ajuste existe para esconder o spoiler; pinte o fundo do card.
 GLuint gfx_desfocado(GLuint src, const char *chave);
+GLuint gfx_desfocado_tela(GLuint src, const char *chave, float raioPx);
 // Um pixel da copia desfocada (u da esquerda, v de cima). So diagnostico.
 int gfx_desfocado_px(GLuint tex, float u, float v, unsigned char rgb[3]);
 int  gfx_snap_ok(void);        // 1 quando o FBO do snapshot existe

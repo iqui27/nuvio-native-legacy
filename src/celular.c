@@ -21,6 +21,7 @@ int  celular_estado(void) { return CEL_PARADO; }
 int  celular_conectado(void) { return 0; }
 const char *celular_url(void) { return ""; }
 int  celular_pegar(char *d, size_t n) { (void)d; (void)n; return 0; }
+int  celular_reivindicar_regen(void) { return 0; }
 int  celular_porta(void) { return 0; }
 #else
 
@@ -97,6 +98,21 @@ int celular_pegar(char *dst, size_t n) {
     if (dst && n) snprintf(dst, n, "%s", recebido);
     memset(recebido, 0, sizeof recebido);
     temRecebido = 0;
+    r = 1;
+  }
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+/* REGERAR SO O QUE NAO TEM VOLTA: vencido, bloqueado ou sem rede (abertura
+ * falhou, nenhum fio), e nada recebido. Le e marca sob a mesma trava em que o
+ * fio grava o RECEBIDO: um POST ja confirmado nunca e apagado por um retry, e
+ * o fio, que so sai depois de gravar EXPIROU/FALHOU, nao aceita mais nada. */
+int celular_reivindicar_regen(void) {
+  int r = 0;
+  pthread_mutex_lock(&trava);
+  if (!temRecebido && (estado == CEL_EXPIROU || estado == CEL_FALHOU || (estado == CEL_PARADO && !fioVivo))) {
+    estado = CEL_PARADO;
     r = 1;
   }
   pthread_mutex_unlock(&trava);
@@ -264,7 +280,8 @@ static void escapar(char *dst, size_t n, const char *s) {
   "border:0;background:rgba(255,255,255,.06);color:#fff;outline:0}" \
   "textarea:focus{box-shadow:0 0 0 2px var(--a)}" \
   "textarea::placeholder{color:rgba(255,255,255,.4)}" \
-  "button{font:600 18px system-ui,sans-serif;padding:16px 22px;border-radius:999px;border:0;margin-top:14px;cursor:pointer}" \
+  "button,.link{font:600 18px system-ui,sans-serif;padding:16px 22px;border-radius:999px;border:0;margin-top:14px;cursor:pointer}" \
+  ".link{display:block;text-align:center;text-decoration:none}" \
   ".ok{background:var(--a);color:var(--at);width:100%%}" \
   ".ok:active{transform:scale(.98)}" \
   ".sec{background:rgba(255,255,255,.10);color:#fff}.r{display:flex;gap:8px}" \
@@ -404,9 +421,9 @@ static const char paginaRelatorio[] =
   "</header><pre id=log>Loading snapshot...</pre><script>"
   "let lines=[],shown='';const log=document.getElementById('log'),q=document.getElementById('q');"
   "function show(){let term=q.value.toLowerCase(),a=lines.filter(x=>x.toLowerCase().includes(term));"
-  "shown=a.join('\n');log.textContent=shown;document.getElementById('count').textContent=a.length+' lines';}"
+  "shown=a.join('\\n');log.textContent=shown;document.getElementById('count').textContent=a.length+' lines';}"
   "q.oninput=show;fetch('?text=1',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.text()})"
-  ".then(t=>{lines=t.split('\n');show()}).catch(()=>{log.textContent='Snapshot unavailable. Reopen export on TV.'});"
+  ".then(t=>{lines=t.split('\\n');show()}).catch(()=>{log.textContent='Snapshot unavailable. Reopen export on TV.'});"
   "document.getElementById('copy').onclick=()=>{if(navigator.clipboard){navigator.clipboard.writeText(shown)"
   ".catch(()=>alert('Use Download .txt or select the text.'));}else alert('Use Download .txt or select the text.');};"
   "</script></html>";
@@ -606,7 +623,13 @@ static void *servir(void *arg) {
   while (estado == CEL_ESPERANDO || (sessao && estado == CEL_RECEBIDO)) {
     struct pollfd p[2];
     int r;
-    if (time(NULL) >= expira) { estado = CEL_EXPIROU; puts("[celular] expirou"); break; }
+    if (time(NULL) >= expira) {
+      pthread_mutex_lock(&trava);
+      estado = CEL_EXPIROU;
+      pthread_mutex_unlock(&trava);
+      puts("[celular] expirou");
+      break;
+    }
     p[0].fd = ouvir; p[0].events = POLLIN; p[0].revents = 0;
     p[1].fd = acorda[0]; p[1].events = POLLIN; p[1].revents = 0;
     r = poll(p, 2, 500);
@@ -622,7 +645,9 @@ static void *servir(void *arg) {
       if (atender(c, &erros) && !sessao) { close(c); break; }
       close(c);
       if (erros >= CEL_ERROS_MAX) {
+        pthread_mutex_lock(&trava);
         estado = CEL_FALHOU;
+        pthread_mutex_unlock(&trava);
         puts("[celular] caminhos errados demais: servidor fechado");
         break;
       }
@@ -733,10 +758,14 @@ falhou:
   } else {
     montarPaginas(titulo);
     if(destino) {
-      char escaped[16384], title[512], label[512];
+      char escaped[16384], title[512], label[512], cv[128];
       escapar(escaped,sizeof escaped,destino); escapar(title,sizeof title,titulo);
       escapar(label,sizeof label,i18n("Abrir no celular"));
-      snprintf(pagina,sizeof pagina,"<!doctype html><html>" CEL_ESTILO "<main><h1>%s</h1><a rel=\"noreferrer noopener\" href=\"%s\">%s</a></main></html>",title,escaped,label);
+      estiloAcento(cv, sizeof cv);
+      snprintf(pagina, sizeof pagina,
+        "<!doctype html><html lang='%s'><head><meta charset=utf-8><title>%s</title>" CEL_ESTILO "%s"
+        "</head><body><main><h1>%s</h1><a class=\"ok link\" rel=\"noreferrer noopener\" href=\"%s\">%s</a>"
+        "</main></body></html>", idioma_iso(ajustes_idioma()), title, cv, title, escaped, label);
     }
     if(proximaPagina)snprintf(pagina,sizeof pagina,"%s",proximaPagina);
     if(proximaEnviado)snprintf(pagEnviado,sizeof pagEnviado,"%s",proximaEnviado);

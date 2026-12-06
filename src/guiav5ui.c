@@ -33,14 +33,46 @@
 #include "guialembrete.h"
 #include "segurar.h"
 #include "ltv.h"
+#include "horafmt.h"
+#include "livetv_regras.h"
 #include "esportesui.h"
 #include "esportesnoticias.h"
 #include "streams.h"
 #include "fontescanais.h"
+#include "epg.h"
+#include "dvr.h"
+#include "edremoto.h"
+#include <math.h>
+#include <unistd.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <stdio.h>
+
+static int gv_reduzir_movimento(void){return ajustes_animacoes_reduzidas()||anim_politica_reduzida;}
+static float gv_bezier_eval(float t,float x1,float y1,float x2,float y2){
+  if(t<=0.0f)return 0.0f;if(t>=1.0f)return 1.0f;
+  float u=t;
+  for(int i=0;i<6;i++){
+    float mu=1.0f-u;
+    float xu=3*mu*mu*u*x1+3*mu*u*u*x2+u*u*u;
+    float dx=3*mu*mu*x1+6*mu*u*(x2-x1)+3*u*u*(1.0f-x2);
+    if(fabsf(dx)<1e-6f)break;
+    u-=(xu-t)/dx;if(u<0.0f)u=0.0f;else if(u>1.0f)u=1.0f;
+  }
+  float mu=1.0f-u;
+  return 3*mu*mu*u*y1+3*mu*u*u*y2+u*u*u;
+}
+static float gv_ease_out(float t){return gv_bezier_eval(t,0.0f,0.0f,0.58f,1.0f);}
+static float gv_ease_in(float t){return gv_bezier_eval(t,0.42f,0.0f,1.0f,1.0f);}
+static float gv_ease_expo(float t){return gv_bezier_eval(t,0.16f,1.0f,0.3f,1.0f);}
+static float gv_ramp_ms(float cur,float dt,int ativo,float dur_ms){
+  float target=ativo?1.0f:0.0f;
+  if(gv_reduzir_movimento()||dur_ms<=0.0f)return target;
+  float step=dt*1000.0f/dur_ms;
+  if(ativo){cur+=step;return cur>1.0f?1.0f:cur;}
+  cur-=step;return cur<0.0f?0.0f:cur;
+}
 #include <string.h>
 #include <ctype.h>
 
@@ -86,10 +118,10 @@ static void mv_alts_build(void);
 /* Per-slot source key, playback controller and display state (see guiav5.h). */
 static char mv_fonte[4][24];
 static G5MvCtl mvctl;
-static int mv_disp[4], mv_extra_on[4], mv_main_req, mv_aberto;
+static int mv_disp[4], mv_extra_on[4], mv_main_req, mv_aberto, mv_ok_held;
 static Uint32 mv_born[4];
 static GVGlide mv_glide[4];   /* slot rects morph on the focus spring */
-static float gv_side,gv_side_v;
+static float gv_side,gv_side_v,gv_side_t,gv_veu_raw;
 static int gv_return_zone,gv_return_focus,gv_side_open;
 static int vod_return_focus,vod_sidebar,vod_selected_slot=-1;
 /* Keep compact references for the full provider catalog; decode only visible cards. */
@@ -188,7 +220,7 @@ static int series_count, parent_series;
 static char pin_value[96];
 static int next_focus[1024], num_focus;
 static const char *steps[]={"Tipo de fonte","Dados do provedor","Teste de conexão","Importar","Categorias","Guia de programação","Pronto"};
-static const char *titles[]={"Adicione sua fonte ao Nuvio","Dados do provedor","Teste de conexão","Escolha o que importar","Categorias","Guia de programação","Tudo pronto"};
+static const char *titles[]={"Adicione sua fonte ao Nuvio","Dados do provedor","Teste de conexão","Escolha o que importar","Categorias","Guia de programação","Pronto"};
 static const char *alphabet="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/?&=%._-+@!#$,;~()[]{}* '";
 
 static void erase(void *p,size_t n){volatile unsigned char *s=p;while(n--)*s++=0;}
@@ -206,7 +238,7 @@ static void context(void){
   sources_cancel();sources_edit[0]=0;
   gs_reset();catalog_group[0]=0;
   if(atomic_load(&busy))worker_cancel=1;
-  if(screen[0])celular_fechar();phone_stage=0;screen[0]=0;
+  if(screen[0]){if(!strcmp(screen,"edremoto-tv"))edremoto_encerrar();celular_fechar();}phone_stage=0;screen[0]=0;
   profile=p;snprintf(account,sizeof account,"%s",owner);
   worker_cancel=1;clear_catalog();erase(&draft,sizeof draft);erase(&lease,sizeof lease);committed=0;catalog_fetch_pending=0;
   memset(&rules,0,sizeof rules);rules.hide_adult=1;rules.max_age=18;group_count=0;
@@ -237,11 +269,12 @@ static int group_allowed(const char *group){
   for(int i=0;i<group_count;i++)if(!strcmp(groups[i],group))return group_on[i];
   return 1;
 }
+static const char *group_label(const char *g){return (!g||!g[0]||!strcmp(g,"Uncategorized"))?i18n("Outros"):g;}
 static void build_groups(void){
   group_count=0;
   for(int i=0;i<count;i++){
     if(adult_group(inventory[i].group))inventory[i].adult=1;
-    if(!inventory[i].group[0])snprintf(inventory[i].group,sizeof inventory[i].group,"%s","Outros");
+    if(!inventory[i].group[0])snprintf(inventory[i].group,sizeof inventory[i].group,"%s","Uncategorized");
     int g;for(g=0;g<group_count;g++)if(!strcmp(groups[g],inventory[i].group))break;
     if(g==group_count&&g<G5_GROUPS){snprintf(groups[g],sizeof groups[g],"%s",inventory[i].group);group_on[g]=!inventory[i].adult;group_totals[g]=0;group_count++;}
     if(g<G5_GROUPS)group_totals[g]++;
@@ -404,6 +437,10 @@ static int pg_igual(const char *a,const char *b){
   return !strcmp(a,b)||(!strncmp(a,"multiview-",10)&&!strncmp(b,"multiview-",10)&&!modal_tela(a)&&!modal_tela(b));
 }
 static void go(const char *name){
+  if(!strcmp(screen,"edremoto-tv")&&strcmp(name,"edremoto-tv")){
+    edremoto_encerrar();
+    celular_fechar();
+  }
   if(sources_adding&&strncmp(name,"setup-",6)&&strncmp(name,"parental-",9))sources_cancel();
   int volta=0,vfoco=0;
   if(!pg_nivel(screen)||!pg_nivel(name))pg_n=0;
@@ -463,6 +500,7 @@ void g5ui_open(const char *name){context();if(gv_is(screen)&&!gv_is(name))gv_dei
      * first allowed channel. Never reopens a stream already playing — the
      * app-side request is id-guarded. */
     if(!mv_aberto){
+      if(mv_aberto==0&&player_mini_no_guia_ativo())video_pausar(0);
       mv_main=0;mv_count=0;memset(mv_items,0,sizeof mv_items);memset(mv_fonte,0,sizeof mv_fonte);
       memset(&mvctl,0,sizeof mvctl);memset(mv_disp,0,sizeof mv_disp);memset(mv_extra_on,0,sizeof mv_extra_on);
       memset(mv_born,0,sizeof mv_born);mv_main_req=0;for(int i=0;i<4;i++)mv_glide[i].ok=0;
@@ -470,7 +508,7 @@ void g5ui_open(const char *name){context();if(gv_is(screen)&&!gv_is(name))gv_dei
       const char *noAr=player_id_canal();
       int picked=-1;
       for(int pass=0;pass<2&&picked<0;pass++)
-        for(int i=0;i<4096;i++){
+        for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
           const char *id,*title,*logo,*group,*base;
           if(!guia_canal_campos(i,&id,&title,&logo,&group,&base))continue;
           if(!g5ui_channel_allowed(id,title,group,base))continue;
@@ -488,7 +526,7 @@ void g5ui_open(const char *name){context();if(gv_is(screen)&&!gv_is(name))gv_dei
     }
     mode=!strcmp(name,"multiview-4")?4:!strcmp(name,"multiview-3")?3:2;
   }
-  if(!strcmp(name,"multiview-escolher")){mv_picker_build();query[0]=0;}
+  if(!strcmp(name,"multiview-escolher")){query[0]=0;mv_picker_build();}
   if(!strncmp(name,"setup-",6)&&!draft.live&&!draft.movies&&!draft.series){draft.live=draft.movies=draft.series=draft.epg=1;}
   if((!strcmp(name,"setup-credenciais")||!strcmp(name,"fontes-gerenciar"))&&use_saved)load_saved_credentials();
   if(!strcmp(name,"fontes-gerenciar")){sources_key[0]=0;sources_remove=-1;if(!committed)draft.epg=draft.live=draft.movies=draft.series=1;}
@@ -503,12 +541,22 @@ void g5ui_open(const char *name){context();if(gv_is(screen)&&!gv_is(name))gv_dei
 void g5ui_remove_source(void){
   char file[64];filename(file,sizeof file,"source");dados_apagar(file);clear_catalog();erase(&draft,sizeof draft);committed=0;catalog_fetch_pending=0;
 }
+static unsigned gv_edremoto_reset_seq;
+static int dvr_play_pending;
+static char dvr_play_id[96], dvr_play_title[160], dvr_play_path[512];
 void g5ui_forget(void){
-  g5ui_close();clear_catalog();erase(&lease,sizeof lease);erase(&draft,sizeof draft);committed=0;
+  g5ui_close();dvr_play_pending=0;clear_catalog();erase(&lease,sizeof lease);erase(&draft,sizeof draft);committed=0;
   for(int p=1;p<=32;p++){char file[80];const char *parts[]={"source","rules"};for(int k=0;k<2;k++){snprintf(file,sizeof file,"guiav5-%s-p%d.json",parts[k],p);dados_apagar(file);}}
   profile=-1;
 }
-void g5ui_close(void){sources_cancel();gs_reset();celular_fechar();phone_stage=0;screen[0]=0;edit=-1;worker_cancel=1;erase(draft.password,sizeof draft.password);nav=-1;}
+void g5ui_close(void){
+  if(mv_aberto){
+    video_mv_parar_todos();memset(&mvctl,0,sizeof mvctl);memset(mv_extra_on,0,sizeof mv_extra_on);
+    mv_main_req=0;mv_aberto=0;for(int i=0;i<4;i++){mv_glide[i].ok=0;mv_born[i]=0;}
+  }
+  if(!strcmp(screen,"edremoto-tv"))edremoto_encerrar();
+  sources_cancel();gs_reset();celular_fechar();phone_stage=0;screen[0]=0;edit=-1;worker_cancel=1;erase(draft.password,sizeof draft.password);nav=-1;
+}
 int g5ui_active(void){return screen[0]!=0;}
 static void persist(void){
   extern void g5ui_save_source(const char *,const char *,int,int,int,int,int);
@@ -808,7 +856,7 @@ static void wizard(void){
     int vis[G5_GROUPS],nv=cat_vis(vis);static int start;
     for(int j=0;j<nv;j++)if(focus==2+vis[j])start=j/10*10;
     if(start>=nv)start=0;
-    for(int j=start;j<nv&&j<start+10;j++){int i=vis[j];toggle(2+i,groups[i],group_on[i],474+((j-start)%2)*660,430+((j-start)/2)*76,630);}
+    for(int j=start;j<nv&&j<start+10;j++){int i=vis[j];toggle(2+i,group_label(groups[i]),group_on[i],474+((j-start)%2)*660,430+((j-start)/2)*76,630);}
     if(!group_count)label(TXT_ILHA_CORPO,i18n(atomic_load(&busy)?"Carregando…":"Nenhuma categoria"),474,450,1200,1);
     toggle(2+group_count,i18n("Ocultar conteúdo adulto"),rules.hide_adult,474,818,1250);
     button(3+group_count,i18n("Continuar"),"aj_chevron-right",474,900,300,60,0);
@@ -844,7 +892,7 @@ static void phone_screen(void){
   float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);
   panel(48,128,1824,848);
   label(TXT_V2_KICK,i18n("Configurar pelo celular"),102,166,1000,1);
-  label(TXT_ILHA_TITULO,i18n(done?"Tudo pronto":expired?"Pareamento expirado":fetch?"Importando…":phone_stage==1?"Testando conexão…":step?"Conectado à TV":"Mais fácil pelo celular."),102,207,1540,0);
+  label(TXT_ILHA_TITULO,i18n(done?"Pronto":expired?"Pareamento expirado":fetch?"Importando…":phone_stage==1?"Testando conexão…":step?"Conectado à TV":"Mais fácil pelo celular."),102,207,1540,0);
   label(TXT_ILHA_CORPO,i18n(done?"Fonte adicionada ao perfil":step>=3?"Conectado. Escolha o conteúdo e os grupos antes de importar.":step?"Use os dados enviados pelo seu provedor.":"Leia o QR e continue no celular."),102,272,1620,1);
   // Native vector scene: scan on the phone, transfer, then a populated TV.
   gfx_cor((GfxRect){110,324,82,120},.14f,.32f,.34f,.38f,1);
@@ -956,7 +1004,7 @@ static const char *vod_category(const char *name){
   const char *colon=strchr(name,':');
   if(colon){char prefix[64];size_t n=(size_t)(colon-name);if(n<sizeof prefix){memcpy(prefix,name,n);prefix[n]=0;char normalized[64];busca_normalizar(prefix,normalized,sizeof normalized);
     if(strstr(normalized,"filme")||strstr(normalized,"serie")||strstr(normalized,"movie")){name=colon+1;while(isspace((unsigned char)*name))name++;}}}
-  return *name?name:i18n("Outros");
+  return group_label(name);
 }
 static int vod_add_row(VodCatalog *v,int kind,const char *id,const char *name){
   for(int r=0;r<v->nrows;r++)if(v->rows[r].kind==kind&&!strcmp(v->rows[r].id,id))return r;
@@ -972,7 +1020,7 @@ static void vod_index_inventory(VodCatalog *v){
   for(int i=0;i<count;i++){
     G5Item *it=&inventory[i];if(it->kind==G5_LIVE)continue;
     if(!strcmp(it->source,"xtream")&&((it->kind==G5_MOVIE&&v->json[0])||(it->kind==G5_SERIES&&v->json[1])))continue;
-    int row=vod_add_row(v,it->kind,it->group,it->group[0]?it->group:i18n("Outros"));
+    int row=vod_add_row(v,it->kind,it->group,group_label(it->group));
     if(row>=0){v->refs[v->count++]=(VodRef){NULL,NULL,i,row};v->rows[row].count++;}
   }
 }
@@ -1092,7 +1140,7 @@ static void catalog(void){
     VodRow *row=&vod_data.rows[r];if(!group_allowed(row->name)||(rules.hide_adult&&adult_group(row->name)))continue;
     if(row->kind==G5_SERIES)ns+=row->count;else nm+=row->count;
   }
-  char pill[192];snprintf(pill,sizeof pill,"%s  ·  %s",draft.name[0]?draft.name:i18n("Do seu IPTV"),i18n(atomic_load(&busy)?"Atualizando…":source_loaded?"Conectado":"Não configurado"));
+  char pill[192];snprintf(pill,sizeof pill,"%s  ·  %s",draft.name[0]?draft.name:i18n("Do seu IPTV"),i18n(atomic_load(&busy)?"Carregando…":source_loaded?"Conectado":"Não configurado"));
   if(vod_size){G5Item *item=vod_item(vod_order[vod_hero]);stream_footer(item->name,draft.name[0]?draft.name:i18n("Do seu IPTV"),item->ext,1);}
   else stream_footer("",pill,"",1);
   button(803,i18n("Gerenciar fontes"),"aj_settings-2",1566,106,306,52,0);
@@ -1126,7 +1174,7 @@ static void catalog(void){
     }
     const char *s=vod_failed?"Falha na conexão":loading?"Carregando catálogo…":query[0]||!strcmp(screen,"vod-vazio")?"Nenhum resultado":"Esta fonte não tem catálogo VOD";
     label(TXT_HEADLINE,i18n(s),left,420,area,0);label(TXT_ILHA_CORPO,i18n("Seu provedor define o conteúdo disponível."),left,490,area,1);
-    button(vod_failed?810:0,i18n(vod_failed?"Tentar novamente":query[0]?"Limpar busca":"Adicionar fonte"),vod_failed?"aj_refresh-cw":"aj_plus",left,620,500,64,0);return;
+    button(vod_failed?810:0,i18n(vod_failed?"Tentar novamente":query[0]?"Limpar":"Adicionar fonte"),vod_failed?"aj_refresh-cw":"aj_plus",left,620,500,64,0);return;
   }
   if(vod_failed)button(810,i18n("Tentar novamente"),"aj_refresh-cw",left,158,280,40,0);
   if(search)button(804,query[0]?query:i18n("Buscar canais, filmes e séries"),"aj_search",left,190,area,64,1);
@@ -1251,7 +1299,7 @@ static void parental_screen(void){
     if(rules_mode){for(int i=begin;i<begin+8;i++){const char *id,*name,*logo,*group,*base;if(!guia_canal_regra_campos(i,&id,&name,&logo,&group,&base))continue;
       int on=!strcmp(rules.blocked_channel,id);for(int j=0;j<rules.channel_count;j++)on|=!strcmp(rules.blocked_channels[j],id);
       toggle(i,name,on,142,270+(i-begin)*70,1620);
-    }}else for(int i=begin;i<group_count&&i<begin+8;i++){int on=!strcmp(rules.blocked_group,groups[i]);for(int j=0;j<rules.group_count;j++)on|=!strcmp(rules.blocked_groups[j],groups[i]);toggle(i,groups[i],on,142,270+(i-begin)*70,1620);}
+    }}else for(int i=begin;i<group_count&&i<begin+8;i++){int on=!strcmp(rules.blocked_group,groups[i]);for(int j=0;j<rules.group_count;j++)on|=!strcmp(rules.blocked_groups[j],groups[i]);toggle(i,group_label(groups[i]),on,142,270+(i-begin)*70,1620);}
     button(900,i18n("Voltar"),"pl_chevron-left",142,884,280,60,0);return;
   }
   if(!strcmp(screen,"parental-canal-bloqueado")){
@@ -1323,7 +1371,7 @@ static int mv_xtream_max(void){return mv_cap("xt");}
 /* Slots of one source already filled (skip = the slot being replaced). */
 static int mv_uso(const char *key,int skip){
   int u=0;if(!key||!key[0])return 0;
-  for(int i=0;i<4;i++)if(i!=skip&&mv_items[i].id[0]&&!strcmp(mv_fonte[i],key))u++;
+  for(int i=0;i<mode;i++)if(i!=skip&&mv_items[i].id[0]&&!strcmp(mv_fonte[i],key))u++;
   return u;
 }
 static const char *mv_fonte_nome(const char *key,char *buf,size_t n){
@@ -1331,7 +1379,7 @@ static const char *mv_fonte_nome(const char *key,char *buf,size_t n){
     if(s.chave&&key&&!strcmp(s.chave,key)){snprintf(buf,n,"%s",s.nome);return buf;}}
   if(key&&!strcmp(key,"xt"))snprintf(buf,n,"%s",draft.name[0]?draft.name:"Xtream");
   else if(key&&!strcmp(key,"g5m3u"))snprintf(buf,n,"%s",draft.name[0]?draft.name:"M3U");
-  else snprintf(buf,n,"%s",key&&key[0]?key:"Live TV");
+  else snprintf(buf,n,"%s",key&&key[0]?key:i18n("TV ao vivo"));
   return buf;
 }
 /* Direct URL for the extra decoders: Xtream live, a guide M3U channel (with
@@ -1366,7 +1414,7 @@ static void mv_diagrama(int m,float x,float y,float w,float h,float alfa){
 /* Control row: kicker, segmented layout switch with mini diagrams, then the
  * global actions. No footer row — the slots own the vertical space. */
 static void mv_topo(void){
-  label(TXT_ILHA_SUB,"MULTIVIEW",48,MV_CTRL_Y+18,160,1);
+  label(TXT_ILHA_SUB,i18n("Multiview"),48,MV_CTRL_Y+18,160,1);
   float y=MV_CTRL_Y,h=56,x=228,w=3*108+8;
   if(ajustes_vidro())gfx_cor((GfxRect){x,y,w,h},.5f,1,1,1,T21_SEG_TRACK);
   else gfx_cor((GfxRect){x,y,w,h},.5f,.114f,.118f,.137f,1);
@@ -1382,29 +1430,48 @@ static void mv_topo(void){
     txt_desenhar(l,r.x+52,r.y+(r.h-(float)l.h)/2);
     if(!sem_foco){ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,id,0);reg_focus(id,r.x,r.y,r.w,r.h);}
   }
+  {const char *la=i18n("Áudio em foco · A");
+   float wa=(float)txt_linha(TXT_ILHA_CORPO,la,243,242,239,255).w+92;
+   button(807,la,"aj_volume-2",x+w+16,MV_CTRL_Y,wa,56,0);}
   {const char *l1=i18n("Limites desta TV"),*l2=i18n("Voltar ao guia");
    float w2=(float)txt_linha(TXT_ILHA_CORPO,l2,243,242,239,255).w+92;
    float w1=(float)txt_linha(TXT_ILHA_CORPO,l1,243,242,239,255).w+92;
    button(806,l2,"aj_log-out",1872-w2,MV_CTRL_Y,w2,56,0);
    button(805,l1,"aj_info",1872-w2-w1-12,MV_CTRL_Y,w1,56,0);}
 }
+static int mv_quick_audio_slot(int slot){
+  if(slot<0||slot>=mode||!mv_items[slot].id[0]||restricted(&mv_items[slot]))return 0;
+  mv_main=slot;
+  char disp[160],msg[220];
+  snprintf(msg,sizeof msg,i18n("Áudio principal: %s"),guia_nome_tela(mv_items[slot].name,disp,sizeof disp));
+  glem_aviso_curto(msg);
+  return 1;
+}
 /* The overlay of a filled slot: glass chip with channel + source, and the
  * audio badge (accent pill) on the main slot. Never pauses the video. */
 static void mv_slot_overlay(int i,G5Item *it,GfxRect r,int live){
-  char fonte[96];mv_fonte_nome(mv_fonte[i],fonte,sizeof fonte);
-  TxtLinha ln=txt_linha_corta_bruta(TXT_ILHA_NOME,restricted(it)?i18n("Conteúdo bloqueado"):it->name,243,242,239,255,r.w-160);
-  float cw=(float)ln.w+48,chh=74;
+  char fonte[96],disp[160];mv_fonte_nome(mv_fonte[i],fonte,sizeof fonte);
+  const char *ndisp=restricted(it)?i18n("Conteúdo bloqueado"):guia_nome_tela(it->name,disp,sizeof disp);
+  TxtLinha ln=txt_linha_corta_bruta(TXT_ILHA_NOME,ndisp,243,242,239,255,r.w-160);
+  TxtLinha lf=txt_linha_corta_bruta(TXT_ILHA_SUB,fonte,154,156,158,255,r.w-160);
+  float cw=fminf(r.w-40,fmaxf((float)ln.w,(float)lf.w)+48),chh=74;
   GfxRect cr={r.x+20,r.y+r.h-chh-16,cw,chh};
   plrui_material_video(cr,22,1);
   txt_desenhar(ln,cr.x+24,cr.y+12);
-  label(TXT_ILHA_SUB,fonte,cr.x+24,cr.y+46,cw-40,1);
+  txt_desenhar(lf,cr.x+24,cr.y+46);
   if(i==mv_main){
     float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);
     TxtLinha la=txt_linha_bruta(TXT_ILHA_CORPO,i18n("Áudio"),(int)(ar*255),(int)(ag*255),(int)(ab*255),255);
     GfxRect b={r.x+r.w-(float)la.w-96,r.y+18,(float)la.w+78,44};
+    plrui_material_video(b,22,1);
     gfx_cor(b,.5f,ar,ag,ab,.22f);
     gfx_icone((GfxRect){b.x+16,b.y+10,24,24},"aj_volume-2",ar,ag,ab,1);
     txt_desenhar(la,b.x+50,b.y+(44-(float)la.h)/2);
+  }else if(nav<0&&focus==i&&!sem_foco&&!restricted(it)){
+    TxtLinha la=txt_linha_bruta(TXT_ILHA_SUB,i18n("Áudio · A"),220,222,226,255);
+    GfxRect b={r.x+r.w-(float)la.w-52,r.y+18,(float)la.w+34,38};
+    plrui_material_video(b,19,1);
+    txt_desenhar(la,b.x+17,b.y+(38-(float)la.h)/2);
   }
   (void)live;
 }
@@ -1432,6 +1499,7 @@ static void mv_slot(int i){
     int disp=principal?(video_falhou()?G5_MV_ERRO:live||mvctl.slot[i].estado==G5_MV_TOCANDO?G5_MV_TOCANDO:G5_MV_ABRINDO):mv_disp[i];
     if(disp==G5_MV_SEM_FONTE||disp==G5_MV_SEM_DECODER||disp==G5_MV_ERRO){
       float cx=r.x+r.w/2,cy=r.y+r.h/2;
+      if(it&&it->poster[0]&&!restricted(it))gfx_cor(r,22/r.h,.04f,.045f,.055f,.72f);
       const char *icon=disp==G5_MV_ERRO?"aj_refresh-cw":disp==G5_MV_SEM_FONTE?"aj_lock":"aj_tv-minimal-play";
       char reason[160];
       if(disp==G5_MV_SEM_FONTE){int cap=mv_cap(mv_fonte[i]);
@@ -1442,7 +1510,7 @@ static void mv_slot(int i){
       gfx_icone((GfxRect){cx-19,cy-58,38,38},icon,.75f,.75f,.78f,1);
       mv_label_c(TXT_ILHA_CORPO,reason,cx,cy+6,r.w-160);
     }else if(disp==G5_MV_ABRINDO){
-      mv_label_c(TXT_ILHA_SUB,i18n("Abrindo…"),r.x+r.w/2,r.y+r.h-60,300);
+      mv_label_c(TXT_ILHA_SUB,i18n("Abrindo…"),r.x+r.w/2,r.y+r.h/2,300);
     }
     mv_slot_overlay(i,it,r,live||extra_live);
   }
@@ -1462,16 +1530,7 @@ static void multiview_screen(void){
 }
 /* Channel name without case and quality tags, so "Globo HD" and "globo"
  * from two sources are the same channel for Change-source. */
-static void mv_norm(const char *s,char *d,size_t n){
-  size_t i=0;for(;s[i]&&i+1<n;i++)d[i]=(char)tolower((unsigned char)s[i]);d[i]=0;
-  static const char *tags[]={" full hd"," fhd"," uhd"," 4k"," hd"," sd"," h265"," hevc",0};
-  for(;;){
-    size_t L=strlen(d);while(L&&d[L-1]==' ')d[--L]=0;
-    if(!L)break;int cut=0;
-    for(int k=0;tags[k];k++){size_t m=strlen(tags[k]);if(L>m&&!memcmp(d+L-m,tags[k],m)){d[L-m]=0;cut=1;break;}}
-    if(!cut)break;
-  }
-}
+static void mv_norm(const char *s,char *d,size_t n){nv_nome_base(s,d,n);}
 static void mv_pick_fill(MvPick *p,int guia_idx,const G5Item *inv){
   memset(p,0,sizeof *p);
   if(guia_idx>=0){
@@ -1497,15 +1556,24 @@ static void mv_pick_fill(MvPick *p,int guia_idx,const G5Item *inv){
 static void mv_picker_build(void){
   npicks=0;
   static MvPick raw[192];int nr=0;
-  for(int i=0;i<4096&&nr<160;i++){
+  static int skipped[192];int nsk=0;
+  for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL)&&nr<160;i++){
     const char *id,*title,*logo,*group,*base;
     if(!guia_canal_campos(i,&id,&title,&logo,&group,&base))continue;
     if(!g5ui_channel_allowed(id,title,group,base)||!match_query(title))continue;
+    if(!query[0]){
+      const char *fk=guia_canal_fonte(i);int same=0;
+      for(int j=0;j<nr;j++)if(!strcmp(raw[j].fonte_key,fk?fk:""))same++;
+      if(same>=48){if(nsk<192)skipped[nsk++]=i;continue;}
+    }
     mv_pick_fill(&raw[nr++],i,NULL);
   }
+  for(int s=0;s<nsk&&nr<160;s++)mv_pick_fill(&raw[nr++],skipped[s],NULL);
   for(int i=0;i<count&&nr<192;i++)
-    if(inventory[i].kind==G5_LIVE&&!restricted(&inventory[i])&&group_allowed(inventory[i].group)&&match_query(inventory[i].name))
-      mv_pick_fill(&raw[nr++],-1,&inventory[i]);
+    if(inventory[i].kind==G5_LIVE&&!restricted(&inventory[i])&&group_allowed(inventory[i].group)&&match_query(inventory[i].name)){
+      int dup=0;for(int j=0;j<nr;j++)if(!strcmp(raw[j].it.id,inventory[i].id)){dup=1;break;}
+      if(!dup)mv_pick_fill(&raw[nr++],-1,&inventory[i]);
+    }
   unsigned char done[192]={0};
   for(;;){
     int first=-1;for(int i=0;i<nr;i++)if(!done[i]){first=i;break;}
@@ -1526,7 +1594,7 @@ static void mv_alts_build(void){
   mv_nalt=0;
   if(mv_target<0||mv_target>3||!mv_items[mv_target].id[0])return;
   char want[160];mv_norm(mv_items[mv_target].name,want,sizeof want);
-  for(int i=0;i<4096&&mv_nalt<32;i++){
+  for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL)&&mv_nalt<32;i++){
     const char *id,*title,*logo,*group,*base;
     if(!guia_canal_campos(i,&id,&title,&logo,&group,&base))continue;
     if(!g5ui_channel_allowed(id,title,group,base))continue;
@@ -1623,7 +1691,7 @@ static void modal_draw(const char *s){
      * disabled, with the reason; selecting one replaces that source's slot. */
     static char ultima[140];if(strcmp(ultima,query)){snprintf(ultima,sizeof ultima,"%s",query);mv_picker_build();}
     modal(1050,128,822,848);
-    label(TXT_ILHA_SUB,"MULTIVIEW",1094,174,600,1);
+    label(TXT_ILHA_SUB,i18n("Multiview"),1094,174,600,1);
     label(TXT_TITULO2,i18n(mv_target>=0&&mv_target<mode&&mv_items[mv_target].id[0]?"Trocar canal":"Adicionar canal"),1094,214,700,0);
     button(899,query[0]?query:i18n("Buscar canal"),"aj_search",1094,284,734,64,0);
     static int start;
@@ -1659,24 +1727,36 @@ static void modal_draw(const char *s){
   if(!strcmp(s,"multiview-slot")){
     /* Per-slot actions, where the footer row used to be. */
     G5Item *it=mv_target>=0&&mv_target<4&&mv_items[mv_target].id[0]?&mv_items[mv_target]:NULL;
-    modal(630,240,660,620);
-    label(TXT_ILHA_SUB,"MULTIVIEW",678,292,560,1);
-    label(TXT_TITULO2,it?it->name:"",678,332,560,0);
-    if(it){char fonte[96];label(TXT_ILHA_CORPO,mv_fonte_nome(mv_fonte[mv_target],fonte,sizeof fonte),678,414,560,1);}
-    float y=484;
-    button(850,i18n("Trocar canal"),"aj_arrow-left-right",678,y,564,64,1);y+=82;
+    int nrows=(it?1:0)+1+(mv_nalt?1:0)+(it&&mv_target!=mv_main?1:0)+1;
+    float mh=284.0f+nrows*82.0f,my=(1080.0f-mh)*0.5f;
+    modal(630,my,660,mh);
+    label(TXT_ILHA_SUB,i18n("Multiview"),678,my+52,560,1);
+    {char disp[160];label(TXT_TITULO2,it?guia_nome_tela(it->name,disp,sizeof disp):"",678,my+92,560,0);}
+    if(it){char fonte[96];label(TXT_ILHA_CORPO,mv_fonte_nome(mv_fonte[mv_target],fonte,sizeof fonte),678,my+174,560,1);}
+    float y=my+244;
+    if(it){button(854,i18n("Tela cheia"),"aj_maximize-2",678,y,564,64,1);y+=82;}
+    button(850,i18n("Trocar canal"),"aj_list-video",678,y,564,64,1);y+=82;
     if(mv_nalt){button(851,i18n("Trocar fonte"),"aj_refresh-cw",678,y,564,64,1);y+=82;}
     if(it&&mv_target!=mv_main){button(852,i18n("Áudio principal"),"aj_volume-2",678,y,564,64,1);y+=82;}
     button(853,i18n("Remover canal"),"aj_x",678,y,564,64,1);
   }
   if(!strcmp(s,"multiview-fonte")){
     /* Same channel from another configured source, with the capacity left. */
-    modal(630,240,660,320+82*(mv_nalt>0?mv_nalt:1));
-    label(TXT_ILHA_SUB,"MULTIVIEW",678,292,560,1);
-    label(TXT_TITULO2,i18n("Trocar fonte"),678,332,560,0);
-    label(TXT_ILHA_CORPO,i18n("O mesmo canal por outra fonte configurada."),678,414,560,1);
-    float y=486;
-    for(int i=0;i<mv_nalt;i++){
+    static int alt_off;
+    int vis=mv_nalt>6?6:(mv_nalt>0?mv_nalt:1);
+    if(focus>=860&&focus<860+mv_nalt){
+      int idx=focus-860;
+      if(idx<alt_off)alt_off=idx;
+      if(idx>=alt_off+vis)alt_off=idx-vis+1;
+    }else if(focus<860)alt_off=0;
+    if(alt_off>mv_nalt-vis)alt_off=mv_nalt>vis?mv_nalt-vis:0;
+    float mh=300+82*vis,my=(1080-mh)*.5f;
+    modal(630,my,660,mh);
+    label(TXT_ILHA_SUB,i18n("Multiview"),678,my+52,560,1);
+    label(TXT_TITULO2,i18n("Trocar fonte"),678,my+92,560,0);
+    label(TXT_ILHA_CORPO,i18n("O mesmo canal por outra fonte configurada."),678,my+174,560,1);
+    float y=my+246;
+    for(int i=alt_off;i<mv_nalt&&i<alt_off+vis;i++){
       MvPick *p=&mv_alts[i];
       GfxRect r={678,y,564,64};
       int focused=nav<0&&focus==860+i&&!sem_foco;
@@ -1691,18 +1771,21 @@ static void modal_draw(const char *s){
       ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,860+i,0);reg_focus(860+i,r.x,r.y,r.w,r.h);
       y+=82;
     }
-    if(!mv_nalt)label(TXT_ILHA_CORPO,i18n("Nenhuma outra fonte tem este canal."),678,500,560,1);
+    if(!mv_nalt)label(TXT_ILHA_CORPO,i18n("Nenhuma outra fonte tem este canal."),678,my+260,560,1);
   }
   if(!strcmp(s,"multiview-limite")){
-    modal(490,235,940,650);
-    label(TXT_ILHA_SUB,"MULTIVIEW",546,288,800,1);label(TXT_TITULO2,i18n("Limites desta TV"),546,345,820,0);
+    int xt=xtream_configurado();
+    float mh=xt?650:580,my=(1080-mh)*.5f;
+    modal(490,my,940,mh);
+    label(TXT_ILHA_SUB,i18n("Multiview"),546,my+53,800,1);label(TXT_TITULO2,i18n("Limites desta TV"),546,my+110,820,0);
     char linha[192];
     snprintf(linha,sizeof linha,i18n("Esta TV decodifica até %d canal(is) ao mesmo tempo."),video_mv_max()+1);
-    label(TXT_ILHA_CORPO,linha,546,460,820,0);
-    if(xtream_configurado()){snprintf(linha,sizeof linha,i18n("Sua conta Xtream permite %d tela(s) por vez."),mv_xtream_max());label(TXT_ILHA_CORPO,linha,546,530,820,0);}
-    label(TXT_ILHA_CORPO,i18n("Listas M3U e addons não têm limite de conta."),546,600,820,1);
-    label(TXT_ILHA_CORPO,i18n("Um quadro por fonte evita bloqueio da conta."),546,660,820,1);
-    button(810,i18n("Entendi"),"aj_check",546,735,820,70,0);
+    label(TXT_ILHA_CORPO,linha,546,my+225,820,0);
+    float ly=my+295;
+    if(xt){snprintf(linha,sizeof linha,i18n("Sua conta Xtream permite %d tela(s) por vez."),mv_xtream_max());label(TXT_ILHA_CORPO,linha,546,ly,820,0);ly+=70;}
+    label(TXT_ILHA_CORPO,i18n("Listas M3U e addons não têm limite de conta."),546,ly,820,1);
+    label(TXT_ILHA_CORPO,i18n("Um quadro por fonte evita bloqueio da conta."),546,ly+60,820,1);
+    button(810,i18n("Entendi"),"aj_check",546,ly+135,820,70,0);
   }
 }
 /* The page a modal sits on, drawn still under the veil. PIN never shows a
@@ -1732,7 +1815,11 @@ static void page_draw(void){
 }
 int g5ui_draw(void){
   if(!screen[0])return 0;
-  gfx_cor((GfxRect){0,0,1920,1080},0,.045,.047,.051,1);control_count=0;num_focus=0;foco_visto=0;
+  if(gv_is(screen)&&guia_overlay_transparente())
+    gfx_cor((GfxRect){0,0,1920,1080},0,.027f,.035f,.051f,.66f);
+  else
+    gfx_cor((GfxRect){0,0,1920,1080},0,.045,.047,.051,1);
+  control_count=0;num_focus=0;foco_visto=0;
   /* New screen rises in; a modal grows over its page and, closed, shrinks and
    * fades out over the page it returns to. Same T21 ramps as the guide. */
   static char ult[48];static Uint32 ult_ms;Uint32 ms=SDL_GetTicks();
@@ -1780,15 +1867,21 @@ int g5ui_draw(void){
 /* Minha noite (minhanoite.h): the personal channel chip; guia.c relays it. */
 static int minha_noite_pedida;
 int g5ui_pediu_minha_noite(void){int p=minha_noite_pedida;minha_noite_pedida=0;return p;}
+static int livetv_diag_pedida;static char livetv_diag_canal[128];
+int g5ui_livetv_diag_requested(char *canal,size_t n){
+  int p=livetv_diag_pedida;livetv_diag_pedida=0;
+  if(p&&canal&&n){snprintf(canal,n,"%s",livetv_diag_canal);livetv_diag_canal[0]=0;}
+  return p;
+}
 static void activate(int id){
   if(id==1107){minha_noite_pedida=1;return;}
   if(id==1106){g5ui_open("multiview-2");return;}
   if(id>=1100&&id<=1105){   /* guide top bar: Grade, Cartoes, Esportes, Filmes e series, Buscar, Opcoes */
     int n=id-1100;nav=-1;
-    if(gv_is(screen)){if(n==3)g5ui_open("vod-filmes");else if(n==5)g5ui_open("fontes-gerenciar");else if(n==4)gv_go("busca");else{gv_zone=5;focus=id;gv_go(n==0?"grade":n==1?"cartoes":"esportes-ligas");}return;}
+    if(gv_is(screen)){if(n==3)g5ui_open("vod-filmes");else if(n==5){sources_options=0;gv_go("ajustes");}else if(n==4)gv_go("busca");else{gv_zone=5;focus=id;gv_go(n==0?"grade":n==1?"cartoes":"esportes-ligas");}return;}
     if(episodes_mode&&series_catalog){free(inventory);inventory=series_catalog;series_catalog=NULL;count=series_count;selected=parent_series;}episodes_mode=0;
     if(n==3){g5ui_open("vod-filmes");return;}
-    if(n==5){if(strcmp(screen,"fontes-gerenciar"))g5ui_open("fontes-gerenciar");return;}
+    if(n==5){sources_options=0;if(!strcmp(screen,"fontes-gerenciar"))gv_go("ajustes");else{gv_saida[0]=0;gv_voltar();gv_go("ajustes");}return;}
     gv_saida[0]=0;if(n<3)snprintf(gv_pagina,sizeof gv_pagina,"%s",n==0?"grade":n==1?"cartoes":"esportes-ligas");
     gv_voltar();if(n>=4)gv_go(n==4?"busca":"ajustes");else{gv_zone=5;focus=id;}return;}
   if(gv_is(screen)){focus=id;gv_activate();return;}
@@ -1896,16 +1989,22 @@ static void activate(int id){
   if(!strncmp(screen,"multiview-",10)){
     unsigned agora=SDL_GetTicks();
     if(!strcmp(screen,"multiview-slot")){
+      if(id==854&&mv_target>=0&&mv_target<4&&mv_items[mv_target].id[0]){
+        char cid[128];snprintf(cid,sizeof cid,"%s",mv_items[mv_target].id);
+        gv_voltar();guia_pedir_canal_id(cid);return;
+      }
       if(id==850){int t=mv_target;g5ui_open("multiview-escolher");mv_target=t;return;}
-      if(id==851&&mv_nalt){go("multiview-fonte");return;}
-      if(id==852&&mv_target>=0&&mv_target<4&&mv_items[mv_target].id[0]&&mv_target!=mv_main){
-        mv_main=mv_target;   /* mv_tick reopens the two slots on the right decoders */
+      if(id==851&&mv_nalt){go("multiview-fonte");focus=860;return;}
+      if(id==852&&!mv_ok_held&&mv_target>=0&&mv_target<4&&mv_items[mv_target].id[0]&&mv_target!=mv_main){
+        mv_quick_audio_slot(mv_target);   /* mv_tick reopens the two slots on the right decoders */
         pg_tras();focus=mv_target;return;
       }
       if(id==853&&mv_target>=0&&mv_target<4){
         memset(&mv_items[mv_target],0,sizeof mv_items[0]);mv_fonte[mv_target][0]=0;
         g5_mv_ctl_set(&mvctl,mv_target,"",NULL,agora);
         if(mv_target==mv_main){mv_main=0;for(int s=0;s<4;s++)if(mv_items[s].id[0]){mv_main=s;break;}}
+        int any=0;for(int s=0;s<mode;s++)if(mv_items[s].id[0]){any=1;break;}
+        if(!any&&player_mini_no_guia_ativo())player_fechar_mini();
         pg_tras();focus=mv_target;return;
       }
       return;
@@ -1922,7 +2021,7 @@ static void activate(int id){
       return;
     }
     if(!strcmp(screen,"multiview-escolher")){
-      if(id==899){input(5,i18n("Buscar canal"),query,0);return;}
+      if(id==899){input(5,"Buscar canal",query,0);return;}
       if(id>=900&&id<900+npicks){
         MvPick *p=&picks[id-900];
         if(p->header||mv_target<0||mv_target>=mode)return;
@@ -1932,7 +2031,7 @@ static void activate(int id){
           int j=-1;for(int s=0;s<4;s++)if(mv_items[s].id[0]&&!strcmp(mv_fonte[s],p->fonte_key)){j=s;break;}
           if(j<0){snprintf(message,sizeof message,"%s",i18n("Fonte no limite"));return;}
           mv_items[j]=p->it;g5_mv_ctl_set(&mvctl,j,p->it.id,p->fonte_key,agora);mv_born[j]=agora;
-          snprintf(message,sizeof message,"%s",i18n("Canal trocado no quadro dessa fonte"));
+          glem_aviso_curto(i18n("Canal trocado no quadro dessa fonte"));
           pg_tras();focus=j;return;
         }
         mv_items[mv_target]=p->it;
@@ -1956,9 +2055,17 @@ static void activate(int id){
     }
     if(id==805){go("multiview-limite");return;}
     if(id==806){gv_voltar();return;}
+    if(id==807){
+      if(!mv_ok_held){
+        int nxt=-1;
+        for(int k=1;k<=mode;k++){int s=(mv_main+k)%mode;if(mv_items[s].id[0]&&!restricted(&mv_items[s])){nxt=s;break;}}
+        if(nxt>=0)mv_quick_audio_slot(nxt);
+      }
+      return;
+    }
     if(id>=0&&id<mode){
       mv_target=id;
-      if(mv_items[id].id[0]){mv_alts_build();go("multiview-slot");}
+      if(mv_items[id].id[0]){mv_alts_build();go("multiview-slot");focus=854;}
       else g5ui_open("multiview-escolher");
       return;
     }
@@ -1967,9 +2074,25 @@ static void activate(int id){
 }
 static int g5ui_event_inner(const SDL_Event *e){
   if(!screen[0])return 0;
-  if(e->type==SDL_KEYUP&&(gv_is(screen)||gv_side_open)){gv_tecla_solta(e->key.keysym.sym);return 1;}
+  if(e->type==SDL_KEYUP){
+    if(!strncmp(screen,"multiview-",10)&&(e->key.keysym.sym==SDLK_RETURN||e->key.keysym.sym==SDLK_KP_ENTER)){
+      mv_ok_held=0;return 1;
+    }
+    if(gv_is(screen)||gv_side_open){gv_tecla_solta(e->key.keysym.sym);return 1;}
+    return 1;
+  }
   if(e->type!=SDL_KEYDOWN)return 1;
   SDL_Keycode k=e->key.keysym.sym;
+  if(!strncmp(screen,"multiview-",10)){
+    if(k==SDLK_RETURN||k==SDLK_KP_ENTER){
+      if(e->key.repeat||mv_ok_held){mv_ok_held=1;return 1;}
+    }else mv_ok_held=0;
+    if((!strcmp(screen,"multiview-2")||!strcmp(screen,"multiview-3")||!strcmp(screen,"multiview-4"))&&
+       (k==SDLK_a||k==SDLK_SPACE||k==SDLK_AUDIOPLAY||k==SDLK_m)){
+      if(!e->key.repeat&&!mv_ok_held&&focus>=0&&focus<mode)mv_quick_audio_slot(focus);
+      return 1;
+    }
+  }
   if(gv_is(screen)||gv_side_open)return gv_event(k,e->key.repeat);
   if(!strcmp(screen,"fontes-gerenciar")&&gv_arrow(k)&&nav<0){
     if(focus>=100&&focus<116&&(k==SDLK_UP||k==SDLK_DOWN)){
@@ -2016,6 +2139,11 @@ static int g5ui_event_inner(const SDL_Event *e){
   /* Multiview: every control (slots, layout chips, global chips, picker rows)
    * registers its rect while drawing; the arrows follow the spatial map. */
   if(gv_arrow(k)&&!strncmp(screen,"multiview-",10)){
+    if(!strcmp(screen,"multiview-fonte")&&(k==SDLK_UP||k==SDLK_DOWN)&&mv_nalt>0){
+      if(focus<860||focus>=860+mv_nalt)focus=860;
+      else focus=860+(focus-860+(k==SDLK_DOWN?1:-1)+mv_nalt)%mv_nalt;
+      return 1;
+    }
     if(!strcmp(screen,"multiview-escolher")&&(k==SDLK_UP||k==SDLK_DOWN)&&focus>=900&&focus<900+npicks){
       int t=focus-900+(k==SDLK_DOWN?1:-1);
       while(t>=0&&t<npicks&&picks[t].header)t+=(k==SDLK_DOWN?1:-1);
@@ -2063,6 +2191,7 @@ int g5ui_event(const SDL_Event *e){
     gv_edge_x=k==SDLK_LEFT?-6:k==SDLK_RIGHT?6:0;gv_edge_y=k==SDLK_UP?-6:k==SDLK_DOWN?6:0;
   }return handled;
 }
+static int gv_sports(void);
 void g5ui_update(void){
   context();
   if(!atomic_load(&busy)&&!strncmp(screen,"vod-",4)&&guia_catalog_refresh_revision()!=vod_refresh_revision){
@@ -2077,6 +2206,7 @@ void g5ui_update(void){
    if(mv_aberto&&!agora){   /* left Multiview: extra decoders stop at once */
      video_mv_parar_todos();memset(&mvctl,0,sizeof mvctl);memset(mv_extra_on,0,sizeof mv_extra_on);
      mv_main_req=0;for(int i=0;i<4;i++){mv_glide[i].ok=0;mv_born[i]=0;}
+     if((!gv_is(screen)||gv_sports()||!guia_preview_ligado())&&player_mini_no_guia_ativo())player_fechar_mini();
    }
    mv_aberto=agora;
    if(agora)mv_tick();}
@@ -2154,7 +2284,12 @@ void g5ui_update(void){
     if(r==TECLADO_PRONTO){const char *t=teclado_texto();
       if(field==0){use_saved=0;snprintf(draft.server,sizeof draft.server,"%s",t);}else if(field==1){use_saved=0;snprintf(draft.user,sizeof draft.user,"%s",t);}
       else if(field==2){use_saved=0;snprintf(draft.password,sizeof draft.password,"%s",t);}else if(field==3)snprintf(draft.playlist,sizeof draft.playlist,"%s",t);
-      else if(field==4){if(!*t||g5_http_url(t))snprintf(draft.xmltv,sizeof draft.xmltv,"%s",t);}
+      else if(field==4){
+        if(!*t||g5_http_url(t)){
+          snprintf(draft.xmltv,sizeof draft.xmltv,"%s",t);
+          if(strcmp(screen,"setup-epg")){draft.epg=1;g5ui_save_source(draft.playlist,draft.xmltv,draft.type,draft.live,draft.movies,draft.series,draft.epg);epg_recarregar();guia_recarregar(0);}
+        }else glem_aviso_curto(i18n("Endereço inválido"));
+      }
       else if(field==5){snprintf(query,sizeof query,"%s",t);focus=-1;}
       else if(field==6)snprintf(draft.name,sizeof draft.name,"%s",t);
       else if(field==7){snprintf(pin_value,sizeof pin_value,"%s",t);start(3);}
@@ -2163,7 +2298,6 @@ void g5ui_update(void){
           LtvPref *pref=ltv_pref(sources_edit,1);if(pref){snprintf(pref->nome,sizeof pref->nome,"%s",t);ltv_pref_gravar();}
         }
       }
-      if(field==4&&!strcmp(screen,"fontes-gerenciar")){g5ui_save_source(draft.playlist,draft.xmltv,draft.type,draft.live,draft.movies,draft.series,draft.epg);guia_recarregar(0);}
     }if(field==8)sources_edit[0]=0;teclado_esquecer();
   }
   if(!strcmp(screen,"setup-celular-tv")||(!strcmp(screen,"setup-pronto")&&phone_stage==3)){
@@ -2216,6 +2350,16 @@ void g5ui_update(void){
 }
 int g5ui_changed(void){int r=dirty;dirty=0;return r;}
 int g5ui_play(CatItem *item,char *url,size_t cap){
+  if(dvr_play_pending){
+    dvr_play_pending=0;
+    if(!dvr_play_path[0]||access(dvr_play_path,R_OK)!=0)return 0;
+    memset(item,0,sizeof *item);
+    snprintf(item->imdb,sizeof item->imdb,"dvr:%s",dvr_play_id);
+    snprintf(item->titulo,sizeof item->titulo,"%s",dvr_play_title[0]?dvr_play_title:i18n("Gravação DVR"));
+    snprintf(item->tipo,sizeof item->tipo,"movie");
+    snprintf(url,cap,"%s",dvr_play_path);
+    return 1;
+  }
   if(!playing||selected<0||selected>=count)return 0;playing=0;G5Item *it=&inventory[selected];if(!item_source_on(it)||restricted(it))return 0;
   int addon=it->source[0]=='a'&&!it->url[0];
   if(addon){const char *base=guia_vod_origem(it->source);if(!base||!base[0])return 0;url[0]=0;}
@@ -2308,9 +2452,11 @@ int g5ui_provider_epg(void){return !committed||(sources_adding?sources_saved_dra
 #define GV_SOURCE_Y 1046.0f
 #define GV_SOURCE_H 30.0f
 #define GV_GRID_BOTTOM 1044.0f
-#define GV_ROW_H 76.0f
+#define GV_ROW_H 68.0f
+#define GV_ROW_H_FOC 106.0f
 #define GV_ROW_GAP 10.0f
-#define GV_GRID_X (GV_MX + 324.0f + 8.0f)   /* celulas de programa */
+#define GV_RULER_H 44.0f
+#define GV_GRID_X (GV_MX + 340.0f + 8.0f)   /* 340 px stable EPG channel gutter */
 #define GV_GRID_W (GV_END-GV_GRID_X)
 #define GV_END (GV_MX + GV_MW)               /* borda direita do conteudo */
 
@@ -2318,7 +2464,7 @@ int g5ui_provider_epg(void){return !committed||(sources_adding?sources_saved_dra
 #define GV_PROGS 24
 typedef struct {
   char id[80], nome[140], logo[480], grupo[64], base[256];
-  int num, fav, np;
+  int num, fav, np, raw_idx;
   EpgProg p[GV_PROGS];
   /* Own titles and synopsis across the two-second cache: EPG publication
    * frees the arenas. */
@@ -2328,8 +2474,9 @@ typedef struct {
 /* gv_ch is a window of the filtered list starting at gv_off; gv_lin, gv_top
  * and gv_match count the whole filtered list, so every channel is reachable. */
 #define GV_WIN 24
-#define GV_FAV "\001fav"     /* gv_grupo: Biblioteca > Favoritos */
-static GVCh gv_ch[GV_WIN]; static int gv_n, gv_off, gv_match, gv_top, gv_total_n, gv_favs, gv_cats, gv_cats_total;
+#define GV_FAV "\001fav"        /* gv_grupo: Biblioteca > Favoritos */
+#define GV_RECENT "\002rec"     /* gv_grupo: Biblioteca > Recentes */
+static GVCh gv_ch[GV_WIN]; static int gv_n, gv_off, gv_match, gv_top, gv_total_n, gv_favs, gv_recent_n, gv_cats, gv_cats_total;
 static GVCh gv_pins[6]; static int gv_npins;
 #define GV_NCAT 30000                  /* same bound as the guide inventory */
 #define GV_CAT_WIN 8                   /* rows that fit in the sidebar */
@@ -2345,11 +2492,172 @@ static time_t gv_tfoc;      /* instante do programa em foco; 0 = agora */
 static char gv_numero[8]; static Uint32 gv_numero_desde;
 static int gv_epg_extra, gv_verif_estado;   /* folhas: 0 verificando 1 ok 2 falha */
 
+static const char *gv_nome_disp(const GVCh *c,char *buf,size_t cap){
+  if(!c)return "";
+  EdremotoCanalEdicao ed;
+  if(edremoto_obter_edicao(c->id,&ed)&&ed.nome[0])return guia_nome_tela(ed.nome,buf,cap);
+  return guia_nome_tela(c->nome,buf,cap);
+}
+
+/* Pencil Motion Trackers: tdeep (capsule 56->open 240ms ease-out / 180ms ease-in->48),
+ * muXrC (row 68->106px 240ms cubic-bezier(.16,1,.3,1) + 70ms meta + fav 35px->--fw 360ms),
+ * nDtHm (card 70->302px 280ms cubic-bezier(.16,1,.3,1) 43.2/56.8 split). */
+typedef struct{char id[80];float from_w,to_w,cur_w,name_a;Uint32 start_ms,stamp;int open;}GVTdeep;
+typedef struct{char id[80];float from_h,cur_h,meta_h,meta_a;Uint32 start_ms,stamp;int open;}GVMuxRow;
+typedef struct{char id[80];float from_w,to_w,cur_w,text_a;Uint32 start_ms,stamp;int open;}GVMuxFav;
+typedef struct{char id[80];float from_h,cur_h;Uint32 start_ms,stamp;int open;}GVNdCard;
+static GVTdeep gv_tdeep[GV_WIN+8];
+static GVMuxRow gv_mux[GV_WIN+8];
+static GVMuxFav gv_mux_fav[8];
+static GVNdCard gv_nd_card[GV_WIN+8];
+static Uint32 gv_anim_seq;
+
+static float gv_tdeep_state(const char *id,int want_open,float open_w,float *out_name_a){
+  Uint32 now=SDL_GetTicks();gv_anim_seq++;
+  GVTdeep *slot=NULL,*lru=&gv_tdeep[0];
+  for(int i=0;i<(int)(sizeof gv_tdeep/sizeof gv_tdeep[0]);i++){
+    if(!strcmp(gv_tdeep[i].id,id)){slot=&gv_tdeep[i];break;}
+    if(!gv_tdeep[i].id[0]){slot=&gv_tdeep[i];break;}
+    if(gv_tdeep[i].stamp<lru->stamp)lru=&gv_tdeep[i];
+  }
+  if(!slot)slot=lru;
+  if(strcmp(slot->id,id)){
+    snprintf(slot->id,sizeof slot->id,"%s",id);
+    slot->from_w=slot->cur_w=56.0f;
+    slot->to_w=want_open?open_w:48.0f;
+    slot->open=want_open;
+    slot->start_ms=now;
+    slot->name_a=want_open&&gv_reduzir_movimento()?1.0f:0.0f;
+  }else if(slot->open!=want_open||(want_open&&fabsf(slot->to_w-open_w)>1.0f)){
+    slot->from_w=slot->cur_w;
+    slot->to_w=want_open?open_w:48.0f;
+    slot->open=want_open;
+    slot->start_ms=now;
+  }
+  slot->stamp=gv_anim_seq;
+  float el=(float)(now-slot->start_ms);
+  if(gv_reduzir_movimento()){
+    slot->cur_w=slot->to_w;
+    slot->name_a=slot->open?1.0f:0.0f;
+  }else if(slot->open){
+    float k=gv_ease_out(fminf(el/240.0f,1.0f));
+    slot->cur_w=slot->from_w+(slot->to_w-slot->from_w)*k;
+    slot->name_a=anim_clamp((el-80.0f)/120.0f,0.0f,1.0f);
+  }else{
+    float k=gv_ease_in(fminf(el/180.0f,1.0f));
+    slot->cur_w=slot->from_w+(48.0f-slot->from_w)*k;
+    slot->name_a=anim_clamp(1.0f-el/80.0f,0.0f,1.0f);
+  }
+  if(out_name_a)*out_name_a=slot->name_a;
+  return slot->cur_w;
+}
+
+static float gv_mux_state(const char *id,int want_open,float *out_rad_px,float *out_meta_h,float *out_meta_a){
+  Uint32 now=SDL_GetTicks();gv_anim_seq++;
+  GVMuxRow *slot=NULL,*lru=&gv_mux[0];
+  for(int i=0;i<(int)(sizeof gv_mux/sizeof gv_mux[0]);i++){
+    if(!strcmp(gv_mux[i].id,id)){slot=&gv_mux[i];break;}
+    if(!gv_mux[i].id[0]){slot=&gv_mux[i];break;}
+    if(gv_mux[i].stamp<lru->stamp)lru=&gv_mux[i];
+  }
+  if(!slot)slot=lru;
+  if(strcmp(slot->id,id)){
+    snprintf(slot->id,sizeof slot->id,"%s",id);
+    slot->from_h=slot->cur_h=GV_ROW_H;
+    slot->open=want_open;
+    slot->start_ms=now;
+  }else if(slot->open!=want_open){
+    slot->from_h=slot->cur_h;
+    slot->open=want_open;
+    slot->start_ms=now;
+  }
+  slot->stamp=gv_anim_seq;
+  float target=slot->open?GV_ROW_H_FOC:GV_ROW_H;
+  float el=(float)(now-slot->start_ms);
+  if(gv_reduzir_movimento()){
+    slot->cur_h=target;
+    slot->meta_a=slot->open?1.0f:0.0f;
+  }else{
+    float k=gv_ease_expo(fminf(el/240.0f,1.0f));
+    slot->cur_h=slot->from_h+(target-slot->from_h)*k;
+    slot->meta_a=slot->open?anim_clamp((el-70.0f)/140.0f,0.0f,1.0f):anim_clamp(1.0f-el/60.0f,0.0f,1.0f);
+  }
+  float t=anim_clamp((slot->cur_h-GV_ROW_H)/(GV_ROW_H_FOC-GV_ROW_H),0.0f,1.0f);
+  slot->meta_h=24.0f*t;
+  if(out_rad_px)*out_rad_px=14.0f+2.0f*t;
+  if(out_meta_h)*out_meta_h=slot->meta_h;
+  if(out_meta_a)*out_meta_a=slot->meta_a;
+  return slot->cur_h;
+}
+
+static float gv_mux_fav_state(const char *id,int want_open,float open_w,float *out_text_a){
+  Uint32 now=SDL_GetTicks();gv_anim_seq++;
+  GVMuxFav *slot=NULL,*lru=&gv_mux_fav[0];
+  for(int i=0;i<(int)(sizeof gv_mux_fav/sizeof gv_mux_fav[0]);i++){
+    if(!strcmp(gv_mux_fav[i].id,id)){slot=&gv_mux_fav[i];break;}
+    if(!gv_mux_fav[i].id[0]){slot=&gv_mux_fav[i];break;}
+    if(gv_mux_fav[i].stamp<lru->stamp)lru=&gv_mux_fav[i];
+  }
+  if(!slot)slot=lru;
+  if(strcmp(slot->id,id)){
+    snprintf(slot->id,sizeof slot->id,"%s",id);
+    slot->from_w=slot->cur_w=35.0f;
+    slot->to_w=want_open?open_w:35.0f;
+    slot->open=want_open;
+    slot->start_ms=now;
+  }else if(slot->open!=want_open||(want_open&&fabsf(slot->to_w-open_w)>1.0f)){
+    slot->from_w=slot->cur_w;
+    slot->to_w=want_open?open_w:35.0f;
+    slot->open=want_open;
+    slot->start_ms=now;
+  }
+  slot->stamp=gv_anim_seq;
+  float target=slot->open?slot->to_w:35.0f;
+  float el=(float)(now-slot->start_ms);
+  if(gv_reduzir_movimento()){
+    slot->cur_w=target;
+    slot->text_a=slot->open?1.0f:0.0f;
+  }else{
+    float k=gv_ease_expo(fminf(el/360.0f,1.0f));
+    slot->cur_w=slot->from_w+(target-slot->from_w)*k;
+    slot->text_a=slot->open?anim_clamp((el-70.0f)/140.0f,0.0f,1.0f):anim_clamp(1.0f-el/70.0f,0.0f,1.0f);
+  }
+  if(out_text_a)*out_text_a=slot->text_a;
+  return slot->cur_w;
+}
+
+static float gv_nd_card_state(const char *id,int want_open){
+  Uint32 now=SDL_GetTicks();gv_anim_seq++;
+  GVNdCard *slot=NULL,*lru=&gv_nd_card[0];
+  for(int i=0;i<(int)(sizeof gv_nd_card/sizeof gv_nd_card[0]);i++){
+    if(!strcmp(gv_nd_card[i].id,id)){slot=&gv_nd_card[i];break;}
+    if(!gv_nd_card[i].id[0]){slot=&gv_nd_card[i];break;}
+    if(gv_nd_card[i].stamp<lru->stamp)lru=&gv_nd_card[i];
+  }
+  if(!slot)slot=lru;
+  if(strcmp(slot->id,id)){
+    snprintf(slot->id,sizeof slot->id,"%s",id);
+    slot->from_h=slot->cur_h=70.0f;
+    slot->open=want_open;
+    slot->start_ms=now;
+  }else if(slot->open!=want_open){
+    slot->from_h=slot->cur_h;
+    slot->open=want_open;
+    slot->start_ms=now;
+  }
+  slot->stamp=gv_anim_seq;
+  float target=slot->open?302.0f:70.0f;
+  float el=(float)(now-slot->start_ms);
+  if(gv_reduzir_movimento())slot->cur_h=target;
+  else slot->cur_h=slot->from_h+(target-slot->from_h)*gv_ease_expo(fminf(el/280.0f,1.0f));
+  return slot->cur_h;
+}
+
 /* Aparelho de estado: quais "screens" sao da tela principal do guia. */
 static int gv_is(const char *s){
   static const char *const ss[]={"grade","cartoes","preview","preview-grade","preview-foco",
     "preview-hero-cheio","preview-troca","dock","catchup","categorias","numero","opcoes",
-    "canal-opcoes","ajustes","pastas","epg-saude","epg-verificando","epg-adicionado","epg-falha",
+    "canal-opcoes","dvr-lista","edremoto-tv","ajustes","pastas","epg-saude","epg-verificando","epg-adicionado","epg-falha",
     "erros","vazio","fontes-erro","esportes-ligas","esportes-liga","esportes-favoritos",
     "esportes-ajustes","esportes-onde-assistir","esportes-noticias","esportes-hoje",
     "esportes-proximos","esportes-resultados","esportes-modalidades","esportes-catalogo",
@@ -2363,7 +2671,7 @@ static int gv_sheet(void){
     ||!strcmp(s,"ajustes")||!strcmp(s,"epg-verificando")||!strcmp(s,"epg-adicionado")||!strcmp(s,"epg-falha");
 }
 static int gv_sports(void){return !strncmp(screen,"esportes-",9);}
-static void gv_hora(time_t t,char *dst,size_t n){struct tm m;localtime_r(&t,&m);strftime(dst,n,"%H:%M",&m);}
+static void gv_hora(time_t t,char *dst,size_t n){struct tm m;localtime_r(&t,&m);hora_tela(dst,n,&m);}
 static int gv_past(void){return !strcmp(screen,"catchup");}
 /* Inicio da janela de 2 h da grade: meia hora corrente (duas horas antes no
  * Rever), adiantada por gv_tdesl. */
@@ -2380,35 +2688,66 @@ static int gv_filtra(const char *id,const char *cat){
 static int gv_num_de(int i){int n=guia_canal_numero(i);return n>0?n:i+1;}
 static void gv_copia(GVCh *c,int i,const char *id,const char *nome,const char *logo,const char *cat,const char *base,int progs){
   memset(c,0,sizeof *c);
+  EdremotoCanalEdicao ed;
+  const char *elogo=(edremoto_obter_edicao(id,&ed)&&ed.logo[0])?ed.logo:logo;
   snprintf(c->id,sizeof c->id,"%s",id);snprintf(c->nome,sizeof c->nome,"%s",nome);
-  snprintf(c->logo,sizeof c->logo,"%s",logo?logo:"");snprintf(c->grupo,sizeof c->grupo,"%s",cat?cat:"");
+  snprintf(c->logo,sizeof c->logo,"%s",elogo?elogo:"");snprintf(c->grupo,sizeof c->grupo,"%s",cat?cat:"");
   snprintf(c->base,sizeof c->base,"%s",base?base:"");
-  c->num=gv_num_de(i);c->fav=guia_e_favorito(id);
+  c->raw_idx=i;c->num=gv_num_de(i);c->fav=guia_e_favorito(id);
   if(!progs)return;
   time_t t0=gv_t0();
-  c->np=guia_programa_faixa(id,t0-3600,t0+6*3600,c->p,GV_PROGS);
-  if(c->np>GV_PROGS)c->np=GV_PROGS;
-  for(int k=0;k<c->np;k++){
-    snprintf(c->titulo[k],sizeof c->titulo[k],"%s",c->p[k].titulo?c->p[k].titulo:"");
-    c->p[k].titulo=c->titulo[k];
-    snprintf(c->descr[k],sizeof c->descr[k],"%s",c->p[k].desc?c->p[k].desc:"");
-    c->p[k].desc=c->descr[k];
+  EpgProg raw[GV_PROGS];
+  int raw_n=guia_programa_faixa(id,t0-3600,t0+6*3600,raw,GV_PROGS);
+  if(raw_n>GV_PROGS)raw_n=GV_PROGS;
+  for(int a=1;a<raw_n;a++){
+    EpgProg key=raw[a];int b=a-1;
+    while(b>=0&&(raw[b].ini>key.ini||(raw[b].ini==key.ini&&raw[b].fim<key.fim))){raw[b+1]=raw[b];b--;}
+    raw[b+1]=key;
   }
+  int out=0;
+  for(int k=0;k<raw_n&&out<GV_PROGS;k++){
+    if(raw[k].fim<=raw[k].ini)continue;
+    const char *tk=raw[k].titulo?raw[k].titulo:"";
+    const char *dk=raw[k].desc?raw[k].desc:"";
+    if(out>0&&raw[k].ini<c->p[out-1].fim){
+      if(!strcmp(tk,c->titulo[out-1])){
+        if(!c->descr[out-1][0]&&dk[0])snprintf(c->descr[out-1],sizeof c->descr[out-1],"%s",dk);
+        continue;
+      }
+      if(raw[k].fim<=c->p[out-1].fim)continue;
+      c->p[out-1].fim=raw[k].ini;
+      if(c->p[out-1].fim<=c->p[out-1].ini)out--;
+    }
+    c->p[out]=raw[k];
+    snprintf(c->titulo[out],sizeof c->titulo[out],"%s",tk);
+    c->p[out].titulo=c->titulo[out];
+    snprintf(c->descr[out],sizeof c->descr[out],"%s",dk);
+    c->p[out].desc=c->descr[out];
+    out++;
+  }
+  c->np=out;
 }
 /* Recolhe os canais, contagens e categorias do guia publicado. Barato: o
  * guia ja publica tudo em memoria; e refeito por tela aberta, quando a janela
  * muda e a cada 2 s (a grade EPG chega depois da lista). A lista inteira e
  * percorrida: um canal bloqueado no meio nao corta o resto. */
 static void gv_snapshot(void){
-  static Uint32 ult; static char ult_screen[48];
+  static Uint32 ult; static char ult_screen[48]; static unsigned ult_rev;
   Uint32 agora=SDL_GetTicks();
-  if(gv_n && !gv_snap_force && agora-ult<2000 && !strcmp(ult_screen,screen))return;
-  ult=agora;gv_snap_force=0;snprintf(ult_screen,sizeof ult_screen,"%s",screen);
-  gv_n=0;gv_match=0;gv_npins=0;gv_favs=0;gv_cats=0;gv_cats_total=0;gv_total_n=0;
+  unsigned rev=epg_revisao();
+  int carregando=guia_epg_carregando();
+  Uint32 interval=carregando?250:2000;
+  if(gv_n && !gv_snap_force && rev==ult_rev && agora-ult<interval && !strcmp(ult_screen,screen))return;
+  ult=agora;ult_rev=rev;gv_snap_force=0;snprintf(ult_screen,sizeof ult_screen,"%s",screen);
+  gv_n=0;gv_match=0;gv_npins=0;gv_favs=0;gv_recent_n=0;gv_cats=0;gv_cats_total=0;gv_total_n=0;
+  int rec_idx[64];gv_recent_n=guia_canais_recentes(rec_idx,64);
+  char ord_ids[64][96];int n_ord=strcmp(gv_grupo,GV_RECENT)?edremoto_ordem(ord_ids,64):0;
   const char *id,*nome,*logo,*cat,*base;
+  EdremotoCanalEdicao ed;
   for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
     if(!guia_canal_campos(i,&id,&nome,NULL,&cat,&base))continue;
     gv_total_n++;
+    int hidden=edremoto_obter_edicao(id,&ed)&&ed.oculto;
     const char *catv=(cat&&cat[0])?cat:i18n("Outros");
     {
       int g;for(g=0;g<gv_cats;g++)if(!strcmp(gv_cat[g],catv))break;
@@ -2416,14 +2755,58 @@ static void gv_snapshot(void){
       else if(g<gv_cats)gv_cat_n[g]++;
     }
     int fav=guia_e_favorito(id);
-    if(fav){gv_favs++;
+    if(fav&&!hidden){gv_favs++;
       if(gv_npins<6){guia_canal_campos(i,NULL,NULL,&logo,NULL,NULL);gv_copia(&gv_pins[gv_npins++],i,id,nome,logo,cat,base,0);}}
+    if(!strcmp(gv_grupo,GV_RECENT)||hidden)continue;
     if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(i)))continue;
     if(!gv_filtra(id,catv))continue;
-    int k=gv_match++;
-    if(k<gv_off||k>=gv_off+GV_WIN)continue;
-    guia_canal_campos(i,NULL,NULL,&logo,NULL,NULL);
-    gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
+    if(n_ord>0){
+      int in_ord=0;for(int o=0;o<n_ord;o++)if(!strcmp(id,ord_ids[o])){in_ord=1;break;}
+      if(in_ord)continue;
+    }
+    if(!n_ord){
+      int k=gv_match++;
+      if(k<gv_off||k>=gv_off+GV_WIN)continue;
+      guia_canal_campos(i,NULL,NULL,&logo,NULL,NULL);
+      gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
+    }
+  }
+  if(n_ord>0&&strcmp(gv_grupo,GV_RECENT)){
+    for(int o=0;o<n_ord;o++){
+      for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
+        if(!guia_canal_campos(i,&id,&nome,&logo,&cat,&base)||strcmp(id,ord_ids[o]))continue;
+        if(edremoto_obter_edicao(id,&ed)&&ed.oculto)break;
+        const char *catv=(cat&&cat[0])?cat:i18n("Outros");
+        if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(i)))break;
+        if(!gv_filtra(id,catv))break;
+        int k=gv_match++;
+        if(k>=gv_off&&k<gv_off+GV_WIN)gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
+        break;
+      }
+    }
+    for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
+      if(!guia_canal_campos(i,&id,&nome,&logo,&cat,&base))continue;
+      if(edremoto_obter_edicao(id,&ed)&&ed.oculto)continue;
+      int in_ord=0;for(int o=0;o<n_ord;o++)if(!strcmp(id,ord_ids[o])){in_ord=1;break;}
+      if(in_ord)continue;
+      const char *catv=(cat&&cat[0])?cat:i18n("Outros");
+      if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(i)))continue;
+      if(!gv_filtra(id,catv))continue;
+      int k=gv_match++;
+      if(k<gv_off||k>=gv_off+GV_WIN)continue;
+      gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
+    }
+  }
+  if(!strcmp(gv_grupo,GV_RECENT)){
+    for(int r=0;r<gv_recent_n;r++){
+      int idx=rec_idx[r];
+      if(!guia_canal_campos(idx,&id,&nome,&logo,&cat,&base))continue;
+      if(edremoto_obter_edicao(id,&ed)&&ed.oculto)continue;
+      if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(idx)))continue;
+      int k=gv_match++;
+      if(k<gv_off||k>=gv_off+GV_WIN)continue;
+      gv_copia(&gv_ch[gv_n++],idx,id,nome,logo,cat,base,1);
+    }
   }
   gv_cats_total=gv_cats;
   if(gv_lin>=gv_match)gv_lin=gv_match>0?gv_match-1:0;
@@ -2450,11 +2833,8 @@ static EpgProg *gv_prog(GVCh *c){
 }
 /* Selo de qualidade so quando o nome do provedor diz; nada inventado. */
 static const char *gv_quali(const char *nome){
-  if(strstr(nome,"4K")||strstr(nome,"2160")||strstr(nome,"UHD"))return "4K";
-  if(strstr(nome,"1080")||strstr(nome,"FHD"))return "FHD";
-  if(strstr(nome,"720")||strstr(nome,"HD"))return "HD";
-  if(strstr(nome," SD"))return "SD";
-  return "";
+  int h=nv_res_do_texto(nome);
+  return h>=2160?"4K":h>=1080?"FHD":h>=720?"HD":h>0?"SD":"";
 }
 static void gv_num_quali(const GVCh *c,char *dst,size_t n){
   const char *q=gv_quali(c->nome);
@@ -2475,6 +2855,7 @@ static void gv_iniciais(const char *nome,char *dst,size_t n){
 /* Folhas e modais por cima da pagina: a pagina de baixo perde o foco. */
 static int gv_overlay_nome(const char *s){
   return !strcmp(s,"numero")||!strcmp(s,"opcoes")||!strcmp(s,"canal-opcoes")
+    ||!strcmp(s,"dvr-lista")||!strcmp(s,"edremoto-tv")
     ||!strcmp(s,"ajustes")||!strcmp(s,"pastas")||!strncmp(s,"epg-",4)||!strcmp(s,"erros")
     ||!strcmp(s,"fontes-erro")||!strcmp(s,"esportes-ajustes")||!strcmp(s,"esportes-onde-assistir");
 }
@@ -2584,16 +2965,17 @@ static void gv_topbar(void){
   gv_button(1105,i18n("Opções"),"aj_sliders-horizontal",GV_X+172,GV_CHIP_Y,170,0,0);
   gv_button(1106,i18n("Multiview"),"aj_layout-dashboard",GV_X+354,GV_CHIP_Y,190,0,0);
   gv_button(1107,i18n("Minha noite"),"aj_tv-minimal-play",GV_X+556,GV_CHIP_Y,230,0,0);
-  time_t now=time(NULL);struct tm tm;localtime_r(&now,&tm);char clock[16];strftime(clock,sizeof clock,"%H:%M",&tm);
+  time_t now=time(NULL);struct tm tm;localtime_r(&now,&tm);char clock[16];hora_tela(clock,sizeof clock,&tm);
   gv_label(TXT_ILHA_NOME,clock,1826,GV_TOP_Y+12,90,0);
 }
 /* Compact source footer. IDs 1200/1203..1205 retain their existing actions. */
-static int gv_source_index(int slot){return slot==2?0:slot>=6?slot-5:-1;}
+static int gv_source_index(int slot){return slot==2?0:(slot>=6&&slot<90)?slot-5:-1;}
 static int gv_chip_tem(int i){
-  if(i==0||i==3||i==4||i==5)return 1;
+  if(i==3||i==90)return gv_total_n>0;
+  if(i==0||i==4||i==5||i==91||i==92)return 1;
   GuiaFonteSaude f;return gv_source_index(i)>=0&&guia_fonte_saude(gv_source_index(i),&f);
 }
-static int gv_chip_foc(int i){return gv_zone==4&&!gv_overlay()&&gv_chipi==i;}
+static int gv_chip_foc(int i){return !gv_overlay()&&((gv_zone==4&&gv_chipi==i)||(gv_lista()&&focus==1200+i));}
 static GVCh *gv_hero_channel(GVCh *selected);
 static float gv_source_chip(int slot,float x,int draw,float budget){
   char text[256];const char *icon=NULL;int sel=0,dot=0;
@@ -2603,9 +2985,17 @@ static float gv_source_chip(int slot,float x,int draw,float budget){
     sel=!strcmp(gv_fonte,f.chave);
     dot=!guia_fonte_ligada(index)||f.saude==LTV_SAUDE_FORA?3:
         f.deCache||f.saude!=LTV_SAUDE_OK?2:1;
-  }else if(slot==0){snprintf(text,sizeof text,"%s  %d",i18n("Todos ao vivo"),gv_total_n);sel=!gv_fonte[0];}
+  }else if(slot==0){snprintf(text,sizeof text,"%s  %d",i18n("Todos ao vivo"),gv_total_n);sel=!gv_fonte[0]&&strcmp(gv_grupo,GV_RECENT);}
   else if(slot==3){snprintf(text,sizeof text,"%s",i18n("Rever"));icon="aj_rotate-ccw-clock";sel=gv_past();}
   else if(slot==4){snprintf(text,sizeof text,"%s",i18n("Adicionar fonte"));icon="aj_plus";}
+  else if(slot==90){snprintf(text,sizeof text,"%s  %d",i18n("Canais recentes"),gv_recent_n);icon="aj_rotate-ccw-clock";sel=!strcmp(gv_grupo,GV_RECENT);}
+  else if(slot==91){
+    int ndvr=dvr_listar_agendados(NULL,0)+dvr_listar_gravacoes(NULL,0);
+    if(ndvr>0)snprintf(text,sizeof text,"%s  %d",i18n("Gravações"),ndvr);
+    else snprintf(text,sizeof text,"%s",i18n("Gravações"));
+    icon="aj_circle-dot";
+  }
+  else if(slot==92){snprintf(text,sizeof text,"%s",i18n("Editor no celular"));icon="aj_smartphone";}
   else{snprintf(text,sizeof text,"EPG");icon="aj_calendar";}
   float w;TXT_INI();w=(float)txt_largura_familia(TXT_ILHA_APOIO,text,txt_fonte_interface());TXT_FIM();
   w=w*gfx_escala_txt()+18+(dot?14:icon?22:0);
@@ -2631,10 +3021,13 @@ static int gv_chips_fit(const float *w,int n,int at,int *off,float avail,float s
 }
 static void gv_chips_row(void){
   /* Selected source stays visible; long source lists use the existing focus spring. */
-  int slots[72],n=0;slots[n++]=0;
+  int slots[74],n=0;slots[n++]=0;
   GuiaFonteSaude f;
   for(int i=0;n<69&&guia_fonte_saude(i,&f);i++)slots[n++]=i?5+i:2;
-  slots[n++]=3;slots[n++]=4;slots[n++]=5;
+  if(gv_total_n>0)slots[n++]=3;
+  slots[n++]=4;slots[n++]=5;
+  if(gv_total_n>0)slots[n++]=90;
+  slots[n++]=91;slots[n++]=92;
   if(gv_fonte[0]){
     int found=0;for(int i=0;guia_fonte_saude(i,&f);i++)if(!strcmp(gv_fonte,f.chave))found=1;
     if(!found){gv_fonte[0]=0;gv_snap_force=1;}
@@ -2642,12 +3035,12 @@ static void gv_chips_row(void){
   if(!gv_chip_tem(gv_chipi))gv_chipi=0;
   int at=0;for(int i=0;i<n;i++)if(slots[i]==gv_chipi)at=i;
   GVCh *channel=gv_hero_channel(gv_focus());
-  char source[96]="";
-  if(channel)for(int i=0;guia_fonte_saude(i,&f);i++)if(!strcmp(f.chave,gv_fonte[0]?gv_fonte:guia_canal_fonte(gv_lin))){snprintf(source,sizeof source,"%s",f.nome);break;}
+  char source[96]="",disp[160];
+  if(channel)for(int i=0;guia_fonte_saude(i,&f);i++)if(!strcmp(f.chave,gv_fonte[0]?gv_fonte:guia_canal_fonte(channel->raw_idx))){snprintf(source,sizeof source,"%s",f.nome);break;}
   float right=GV_META_R;
-  float metadata=channel?stream_footer_at(channel->nome,source,"",1,right):0;
+  float metadata=channel?stream_footer_at(gv_nome_disp(channel,disp,sizeof disp),source,"",1,right):0;
   float avail=GV_W-metadata;
-  float w[72];for(int i=0;i<n;i++)w[i]=gv_source_chip(slots[i],0,0,avail);
+  float w[74];for(int i=0;i<n;i++)w[i]=gv_source_chip(slots[i],0,0,avail);
   int end=gv_chips_fit(w,n,gv_zone==4?at:-1,&gv_source_off,avail,layout_desktop_ativo()?avail:1814);
   if(gv_source_off>0)gfx_icone((GfxRect){GV_X-24,GV_SOURCE_Y+5,20,20},"aj_chevron-left",.6f,.6f,.6f,1);
   if(end<n)gfx_icone((GfxRect){right+4,GV_SOURCE_Y+5,20,20},"aj_chevron-right",.6f,.6f,.6f,1);
@@ -2655,17 +3048,15 @@ static void gv_chips_row(void){
 }
 
 /* --- barra lateral: Biblioteca e Categorias ------------------------------ */
-/* Ordem do D-pad na lateral: 0-4 Biblioteca, 6-9 categorias, 10-11 rodape. */
-/* Lateral: Favoritos, Todos ao vivo, Suas pastas (2..4) e as categorias
- * (6..13). Vistos recentemente, Adicionados, Ordem e Mostrar/ocultar ficam
- * fora ate o guia ter esses dados. */
+/* Ordem do D-pad na lateral: 2-3 Biblioteca, 6-13 categorias. */
 #define GV_SB_N (6+GV_NCAT)
 /* gv_sb carries the absolute category index (6+i); gv_cat_off picks the
  * eight rows that are drawn. The D-pad scrolls the window under the focus. */
-static int gv_sb_tem(int idx){return (idx>=2&&idx<5)||(idx>=6&&idx<6+gv_cats);}
+static int gv_sb_tem(int idx){return (idx>=2&&idx<=4)||(idx>=6&&idx<6+gv_cats);}
 static int gv_sb_ativo(int idx){
   if(idx==2)return !strcmp(gv_grupo,GV_FAV);
   if(idx==3)return !gv_grupo[0];
+  if(idx==4)return !strcmp(gv_grupo,GV_RECENT);
   if(idx>=6&&idx<GV_SB_N)return idx-6<gv_cats&&!strcmp(gv_grupo,gv_cat[idx-6]);
   return 0;
 }
@@ -2676,9 +3067,9 @@ static void gv_cat_scroll(void){
   if(gv_cat_off>gv_cats-GV_CAT_WIN)gv_cat_off=gv_cats>GV_CAT_WIN?gv_cats-GV_CAT_WIN:0;
 }
 static GfxRect gv_sb_rect(int idx,float base){
-  float ycat=base+58+3*54+14;
-  if(idx<5)return (GfxRect){GV_X+12,base+58+(idx-2)*54,GV_SB_W-24,48};
-  return (GfxRect){GV_X+12,ycat+62+(idx-6-gv_cat_off)*50,GV_SB_W-24,44};
+  float ycat=base+54+3*48+12;
+  if(idx<5)return (GfxRect){GV_X+12,base+54+(idx-2)*48,GV_SB_W-24,44};
+  return (GfxRect){GV_X+12,ycat+58+(idx-6-gv_cat_off)*50,GV_SB_W-24,44};
 }
 static const char *gv_cat_icone(const char *n){
   if(strstr(n,"sport")||strstr(n,"Sport"))return "aj_activity";
@@ -2709,7 +3100,8 @@ static void gv_sidebar(float base){
   if(gv_side<.001f&&!gv_side_open)return;
   float side_alpha=gfx_opacidade_grupo;
   gfx_opacidade_grupo*=gv_side;
-  gfx_transformar(0,0,1,-384*(1-gv_side),0);
+  /* nDtHm: 28 px drawer slide instead of off-screen jump */
+  gfx_transformar(0,0,1,-28.0f*(1-gv_side),0);
   panel(GV_X,base,GV_SB_W,1000-base);
   if(!gv_total_n){
     gv_label(TXT_ILHA_NOME,i18n("Biblioteca"),GV_X+26,base+26,300,0);
@@ -2724,17 +3116,18 @@ static void gv_sidebar(float base){
   else gv_gside.ok=0;
   char nb[24];
   gv_label(TXT_ILHA_NOME,i18n("Biblioteca"),GV_X+26,base+20,300,0);
-  const char *nomes[]={"Favoritos","Todos ao vivo","Suas pastas"};
-  const char *icons[]={"aj_star","aj_tv-minimal-play","aj_folders"};
+  const char *nomes[]={"Favoritos","Todos ao vivo","Canais recentes"};
+  const char *icons[]={"aj_star","aj_tv-minimal-play","aj_rotate-ccw-clock"};
+  int cnts[]={gv_favs,gv_total_n,gv_recent_n};
   for(int i=0;i<3;i++){
-    const char *cnt=i==0?(snprintf(nb,sizeof nb,"%d",gv_favs),nb):i==1?(snprintf(nb,sizeof nb,"%d",gv_total_n),nb):NULL;
-    gv_side_row(2+i,icons[i],i18n(nomes[i]),cnt,1302+i,base);
+    snprintf(nb,sizeof nb,"%d",cnts[i]);
+    gv_side_row(2+i,icons[i],i18n(nomes[i]),nb,1302+i,base);
   }
-  float y=base+58+3*54+14;
+  float y=base+54+3*48+12;
   gfx_cor((GfxRect){GV_X+24,y,GV_SB_W-48,1},0,1,1,1,.08f);
   snprintf(nb,sizeof nb,"%d",gv_cats_total);
-  gv_label(TXT_ILHA_NOME,i18n("Categorias"),GV_X+26,y+16,220,0);
-  {TxtLinha l=txt_linha_bruta(TXT_ILHA_CORPO,nb,154,156,158,255);txt_desenhar(l,GV_X+GV_SB_W-28-(float)l.w,y+18);}
+  gv_label(TXT_ILHA_NOME,i18n("Categorias"),GV_X+26,y+14,220,0);
+  {TxtLinha l=txt_linha_bruta(TXT_ILHA_CORPO,nb,154,156,158,255);txt_desenhar(l,GV_X+GV_SB_W-28-(float)l.w,y+16);}
   int shown=gv_cats-gv_cat_off;if(shown>GV_CAT_WIN)shown=GV_CAT_WIN;
   for(int i=0;i<shown;i++){
     int c=i+gv_cat_off;
@@ -2742,9 +3135,9 @@ static void gv_sidebar(float base){
     gv_side_row(6+c,gv_cat_icone(gv_cat[c]),gv_cat[c],nb,1320+c,base);
   }
   /* Scroll hints when the list does not fit in the visible rows. */
-  float ycat=base+58+3*54+14;
-  if(gv_cat_off>0)gfx_icone((GfxRect){GV_X+GV_SB_W-56,ycat+36,22,22},"aj_chevron-up",.6,.6,.6,1);
-  if(gv_cat_off+GV_CAT_WIN<gv_cats)gfx_icone((GfxRect){GV_X+GV_SB_W-56,ycat+62+GV_CAT_WIN*50,22,22},"aj_chevron-down",.6,.6,.6,1);
+  float ycat=y;
+  if(gv_cat_off>0)gfx_icone((GfxRect){GV_X+GV_SB_W-56,ycat+34,22,22},"aj_chevron-up",.6,.6,.6,1);
+  if(gv_cat_off+GV_CAT_WIN<gv_cats)gfx_icone((GfxRect){GV_X+GV_SB_W-56,ycat+58+GV_CAT_WIN*50,22,22},"aj_chevron-down",.6,.6,.6,1);
   gfx_sem_transformar();gfx_opacidade_grupo=side_alpha;
 }
 
@@ -2779,19 +3172,23 @@ static GVCh *gv_hero_channel(GVCh *selected){
 static void gv_broadcast(GfxRect pv,GVCh *c,EpgProg *p,int full){
   float raio=full?0:20.0f/pv.h;
   int live=guia_preview_no_ar();
+  int behind=guia_overlay_aberta()&&guia_overlay_transparente();
   player_mini_guia_preencher(!full&&strcmp(gv_pagina,"cartoes")!=0);
   int troca=!strcmp(screen,"preview-troca");
   // Follow every frame of the native player transition, including its hole.
   if(player_janela_animando(&pv.x,&pv.y,&pv.w,&pv.h))raio=20.0f/pv.h;
   else if(player_mini_no_guia_ativo())player_mini_no_guia(pv.x,pv.y,pv.w,pv.h);
   if(live)gfx_furo_raio(pv,raio);
-  else{
+  else if(behind){
+    gfx_cor(pv,raio,.02f,.03f,.05f,.24f);
+    badge_desenhar(pv.x+16,pv.y+16,i18n("Ao vivo atrás do guia"),BADGE_REALCE_CHEIO,1);
+  }else{
     gfx_cor(pv,raio,.02f,.02f,.02f,1);
     float lado=fminf(pv.h*.44f,170);
     GfxRect logo={pv.x+(pv.w-lado)/2,pv.y+(pv.h-lado)/2-(p&&pv.h>200?16:0),lado,lado};
     if(c->logo[0])guia_logo_desenhar(c->logo,c->nome,logo,lado,lado,1,1);
     else{
-      char ini[8];gv_iniciais(c->nome,ini,sizeof ini);
+      char ini[8],disp[160];gv_iniciais(gv_nome_disp(c,disp,sizeof disp),ini,sizeof ini);
       TxtLinha t=txt_linha_bruta(TXT_V2_TIT,ini,243,242,239,255);
       txt_desenhar(t,logo.x+(logo.w-(float)t.w)/2,logo.y+(logo.h-(float)t.h)/2);
     }
@@ -2822,6 +3219,18 @@ static GfxRect gv_preview_rect(void){
   /* Owner's marked frame, scaled to the TV canvas; left card stays at GV_BASE. */
   return (GfxRect){r.x+r.w*.51f,GV_CHIP_Y,r.w*.49f,r.y+r.h+40-GV_CHIP_Y};
 }
+static int gv_proximo_apos(const char *id,const EpgProg *p,EpgProg *out){
+  time_t now=time(NULL),ref=(p&&p->ini>now)?p->ini:now;
+  for(int i=0;i<8;i++){
+    if(!guia_programa_proximo(id,ref,i,out))return 0;
+    if(!p)return 1;
+    if(out->fim<=p->fim)continue;
+    if(p->titulo&&out->titulo&&!strcmp(out->titulo,p->titulo)&&out->ini<p->fim)continue;
+    if(out->ini<=p->ini)continue;
+    return 1;
+  }
+  return 0;
+}
 static void gv_hero(float base){
   float h=gv_hh,k=anim_clamp((h-208)/(GV_HERO_H-208),0,1);
   GfxRect r={GV_MX,base,GV_MW,h};float rr=28.0f/h;
@@ -2831,18 +3240,19 @@ static void gv_hero(float base){
   if(guia_preview_no_ar())p=guia_programa_agora(c->id,time(NULL),&current)?&current:NULL;
   GfxRect pv=gv_preview_rect();
   gv_broadcast(pv,c,p,full);
-  float x=r.x+32,iw=(full?760:pv.x-r.x-64);char buf[200];
+  float x=r.x+32,iw=(full?760:pv.x-r.x-64);char buf[200],disp[160];
+  const char *ndisp=gv_nome_disp(c,disp,sizeof disp);
   int passado=p&&(p->fim<=time(NULL)||gv_past());
   if(passado)snprintf(buf,sizeof buf,"%s · %s %d",i18n("REVER"),i18n("CANAL"),c->num);
   else snprintf(buf,sizeof buf,"%s · %s %d",i18n(full?"PRÉVIA IMERSIVA":p&&p->ini>time(NULL)?"A SEGUIR":"ASSISTINDO AGORA"),i18n("CANAL"),c->num);
   float og=gfx_opacidade_grupo;
   gfx_opacidade_grupo=og*k;gv_label(TXT_ILHA_SUB,buf,x,r.y+28,iw,1);gfx_opacidade_grupo=og;
-  gv_label(TXT_ILHA_TITULO,p?p->titulo:c->nome,x,r.y+anim_mistura(26,62,k),iw,0);
+  gv_label(TXT_ILHA_TITULO,p?p->titulo:ndisp,x,r.y+anim_mistura(26,62,k),iw,0);
   float y=r.y+anim_mistura(82,124,k);char hi[8],hf[8],meta[180];
   gv_avatar(c->logo,c->nome,(GfxRect){x,y-6,40,40},1);
   float mx0=x+52;
   if(p){gv_hora(p->ini,hi,8);gv_hora(p->fim,hf,8);
-    snprintf(meta,sizeof meta,"%s · %d · %s–%s",c->nome,c->num,hi,hf);
+    snprintf(meta,sizeof meta,"%s · %d · %s–%s",ndisp,c->num,hi,hf);
     TxtLinha m=txt_linha_corta_bruta(TXT_ILHA_CORPO,meta,154,156,158,255,iw*.6f-52);txt_desenhar(m,mx0,y);
     float mx=mx0+(float)m.w+20;
     meta[0]=0;
@@ -2850,11 +3260,13 @@ static void gv_hero(float base){
     else if(p->ini<=time(NULL))snprintf(meta,sizeof meta,i18n("%ld min restantes"),(long)(p->fim-time(NULL))/60);
     if(meta[0]){TxtLinha t=txt_linha_corta_bruta(TXT_ILHA_NOME,meta,243,242,239,255,x+iw-mx);txt_desenhar(t,mx,y-2);mx+=(float)t.w+18;}
   }else{
-    snprintf(meta,sizeof meta,"%s · %d",c->nome,c->num);
+    int epgst=guia_canal_epg_estado(c->id);
+    if(epgst==-1)snprintf(meta,sizeof meta,"%s · %d · %s",ndisp,c->num,i18n("Carregando programação…"));
+    else snprintf(meta,sizeof meta,"%s · %d",ndisp,c->num);
     gv_label(TXT_ILHA_CORPO,meta,mx0,y,iw-52,1);
   }
   EpgProg next;
-  if(guia_programa_proximo(c->id,p?p->ini:time(NULL),0,&next)){
+  if(gv_proximo_apos(c->id,p,&next)){
     snprintf(buf,sizeof buf,i18n("A seguir: %s"),next.titulo);gv_label(TXT_ILHA_CORPO,buf,x,r.y+anim_mistura(126,180,k),iw,1);}
   if(p&&p->desc&&p->desc[0])
     gv_label(TXT_ILHA_CORPO,p->desc,x,r.y+anim_mistura(156,216,k),iw,1);
@@ -2874,19 +3286,25 @@ static void gv_hero_compact(float base){
   GfxRect art=gv_preview_rect();
   gv_broadcast(art,c,p,0);
   if(player_mini_no_guia_ativo())player_mini_no_guia(art.x,art.y,art.w,art.h);
-  float iw=art.x-r.x-64;char meta[180],hi[8],hf[8];
+  float iw=art.x-r.x-64;char meta[180],hi[8],hf[8],disp[160];
+  const char *ndisp=gv_nome_disp(c,disp,sizeof disp);
   gv_avatar(c->logo,c->nome,(GfxRect){r.x+32,r.y+84,40,40},1);
-  gv_label(TXT_ILHA_TITULO,p?p->titulo:c->nome,r.x+32,r.y+28,iw,0);
+  gv_label(TXT_ILHA_TITULO,p?p->titulo:ndisp,r.x+32,r.y+28,iw,0);
   if(p){gv_hora(p->ini,hi,8);gv_hora(p->fim,hf,8);
-    snprintf(meta,sizeof meta,"%s · %d · %s–%s",c->nome,c->num,hi,hf);
+    snprintf(meta,sizeof meta,"%s · %d · %s–%s",ndisp,c->num,hi,hf);
     TxtLinha m=txt_linha_corta_bruta(TXT_ILHA_CORPO,meta,154,156,158,255,iw*.6f-52);txt_desenhar(m,r.x+84,r.y+90);
     float mx=r.x+84+(float)m.w+20;
     long min=p->fim>time(NULL)?(p->fim-time(NULL))/60:0;
     snprintf(meta,sizeof meta,i18n("%ld min restantes"),min);
     TxtLinha t=txt_linha_corta_bruta(TXT_ILHA_NOME,meta,243,242,239,255,r.x+32+iw-mx);txt_desenhar(t,mx,r.y+88);mx+=(float)t.w+18;
-  }else{snprintf(meta,sizeof meta,"%s · %d",c->nome,c->num);gv_label(TXT_ILHA_CORPO,meta,r.x+84,r.y+90,iw-52,1);}
+  }else{
+    int epgst=guia_canal_epg_estado(c->id);
+    if(epgst==-1)snprintf(meta,sizeof meta,"%s · %d · %s",ndisp,c->num,i18n("Carregando programação…"));
+    else snprintf(meta,sizeof meta,"%s · %d",ndisp,c->num);
+    gv_label(TXT_ILHA_CORPO,meta,r.x+84,r.y+90,iw-52,1);
+  }
   EpgProg next;
-  if(guia_programa_proximo(c->id,time(NULL),0,&next)){
+  if(gv_proximo_apos(c->id,p,&next)){
     gv_hora(next.ini,hi,sizeof hi);
     snprintf(meta,sizeof meta,"%s · %s · %s",i18n("A SEGUIR"),hi,next.titulo);
     gv_label(TXT_ILHA_CORPO,meta,r.x+32,r.y+140,iw,1);
@@ -2897,22 +3315,60 @@ static void gv_hero_compact(float base){
 /* --- canais fixados (os favoritos, na ordem do guia) ---------------------- */
 static GVCh *gv_pin_ch(int i){return i>=0&&i<gv_npins?&gv_pins[i]:NULL;}
 static void gv_dock(float base,float heroh){
+  GVCh *sug=gv_hero_channel(gv_focus());
+  if(sug&&guia_sugerir_fixar(sug->id)){
+    float sy=base+heroh+8.0f,sw=fminf(680.0f,GV_MW*.49f);
+    GfxRect sr={GV_MX,sy,sw,34};
+    if(guia_overlay_transparente())gfx_cor(sr,.5f,.08f,.09f,.12f,.72f);
+    else if(ajustes_vidro())gfx_cor(sr,.5f,1,1,1,.08f);
+    else gfx_cor(sr,.5f,.114f,.118f,.137f,1);
+    char disp[160],msg[200];
+    snprintf(msg,sizeof msg,"%s · %s",i18n("Fixar canal recorrente?"),gv_nome_disp(sug,disp,sizeof disp));
+    float bx2=sr.x+sr.w-40.0f,bx1=bx2-92.0f;
+    gfx_icone((GfxRect){sr.x+12,sy+8,18,18},"aj_star",.949f,.765f,.282f,1);
+    gv_label(TXT_ILHA_SUB,msg,sr.x+36,sy+7,bx1-sr.x-44,0);
+    GfxRect b1={bx1,sy+3,84,28},b2={bx2,sy+3,30,28};
+    int f1=focus==1410&&!gv_overlay(),f2=focus==1411&&!gv_overlay();
+    if(f1)plrui_pilula_foco(b1,1);else gfx_cor(b1,.5f,1,1,1,.14f);
+    {TxtLinha l=txt_linha_bruta(TXT_ILHA_SUB,i18n("Fixar"),f1?20:243,f1?20:242,f1?22:239,255);txt_desenhar(l,b1.x+(b1.w-(float)l.w)/2,b1.y+(b1.h-(float)l.h)/2);}
+    if(f2)plrui_pilula_foco(b2,1);else gfx_cor(b2,.5f,1,1,1,.08f);
+    {TxtLinha l=txt_linha_bruta(TXT_ILHA_SUB,"×",f2?20:200,f2?20:200,f2?22:200,255);txt_desenhar(l,b2.x+(b2.w-(float)l.w)/2,b2.y+(b2.h-(float)l.h)/2);}
+    if(!gv_overlay()){
+      ponteiro_alvo(b1.x,b1.y,b1.w,b1.h,point_focus,point_activate,1410,0);
+      ponteiro_alvo(b2.x,b2.y,b2.w,b2.h,point_focus,point_activate,1411,0);
+    }
+  }
   if(!gv_npins)return;
-  float y=base+heroh+20;
-  gv_label(TXT_ILHA_NOME,i18n("Canais fixados"),GV_MX,y,300,0);
-  y+=44;
+  float y=base+heroh+48.0f;
+  gv_label(TXT_ILHA_NOME,i18n("Canais fixados"),GV_MX,y+8,142,0);
+  float cx=GV_MX+152.0f;
   for(int i=0;i<gv_npins;i++){
     GVCh *c=&gv_pins[i];
-    float pinw=(GV_MW-5*12)/6;
-    GfxRect r={GV_MX+i*(pinw+12),y,pinw,66};
-    int f=gv_zone==1&&gv_pin==i&&!gv_overlay();float cr,cg,cb;
+    char disp[160];const char *ndisp=gv_nome_disp(c,disp,sizeof disp);
+    TxtLinha lm=txt_linha_bruta(TXT_ILHA_CORPO,ndisp,243,242,239,255);
+    float open_w=fminf(240.0f,52.0f+(float)lm.w+16.0f);
+    int f=gv_zone==1&&gv_pin==i&&!gv_overlay();
+    float text_a=0;
+    float chipw=gv_mux_fav_state(c->id,f,open_w,&text_a);
+    if(cx+chipw>GV_END)break;
+    GfxRect r={cx,y,chipw,42};
+    float cr,cg,cb;
     if(f)plrui_pilula_foco(r,1);
-    else if(ajustes_vidro())gfx_cor(r,.5f,1,1,1,.06f);else gfx_cor(r,.5f,.114f,.118f,.137f,1);
+    else if(guia_overlay_transparente())gfx_cor(r,.5f,1,1,1,.10f);
+    else if(ajustes_vidro())gfx_cor(r,.5f,1,1,1,.06f);
+    else gfx_cor(r,.5f,.114f,.118f,.137f,1);
     gv_tinta(f,0,&cr,&cg,&cb);
-    gv_avatar(c->logo,c->nome,(GfxRect){r.x+12,y+12,42,42},f?cr:1);
-    TxtLinha l=txt_linha_corta_bruta(TXT_ILHA_CORPO,c->nome,(int)(cr*255),(int)(cg*255),(int)(cb*255),255,pinw-76);
-    txt_desenhar(l,r.x+66,y+(66-(float)l.h)/2);
+    float ax=chipw<48.0f?r.x+(chipw-24.0f)/2:r.x+8.0f;
+    gv_avatar(c->logo,c->nome,(GfxRect){ax,y+9,24,24},f?cr:1);
+    if(text_a>0.02f&&chipw>52.0f){
+      float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*text_a;
+      GfxRecorteAnt ca=gfx_recorte_dentro(r.x+36,y,chipw-44,42);
+      TxtLinha l=txt_linha_corta_bruta(TXT_ILHA_CORPO,ndisp,(int)(cr*255),(int)(cg*255),(int)(cb*255),255,chipw-46);
+      txt_desenhar(l,r.x+38,y+(42-(float)l.h)/2);
+      gfx_recorte_voltar(ca);gfx_opacidade_grupo=og;
+    }
     ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,1400+i,0);
+    cx+=chipw+8.0f;
   }
 }
 static GVCh *gv_canal_focado(void){
@@ -2921,49 +3377,84 @@ static GVCh *gv_canal_focado(void){
   return gv_focus();
 }
 static GVCh *gv_canal_focado_ou_primeiro(void){GVCh *c=gv_canal_focado();return c?c:gv_n?&gv_ch[0]:NULL;}
-/* --- grade com regua e "agora" --------------------------------------------- */
-static float gv_rows_y(float base){return base+gv_hh+20+(gv_npins?108+16:0)+38;}
+/* --- grade com regua e "agora" (IdKLF + tdeep + muXrC) ------------------- */
+static float gv_rows_y(float base){return base+gv_hh+(gv_npins?102.0f:48.0f)+GV_RULER_H;}
 static int gv_vis(float base){
-  int n=(int)((GV_GRID_BOTTOM-gv_rows_y(base)+GV_ROW_GAP)/(GV_ROW_H+GV_ROW_GAP));return n<1?1:n;
+  float avail=GV_GRID_BOTTOM-gv_rows_y(base)-(GV_ROW_H_FOC-GV_ROW_H);
+  int n=(int)((avail+GV_ROW_GAP)/(GV_ROW_H+GV_ROW_GAP));return n<1?1:n;
 }
 static float gv_px(time_t t){
   float t0=(float)gv_tbase()+gv_tmin*60.0f;
   return GV_GRID_X+((float)t-t0)/60.0f*(GV_GRID_W/120.0f);
 }
-static GfxRect gv_cel(const EpgProg *p,float y){
+static GfxRect gv_cel(const EpgProg *p,float y,float h){
   float l=fmaxf(gv_px(p->ini),GV_GRID_X)+8,r=fminf(gv_px(p->fim),GV_END+8);
-  return (GfxRect){l,y,r-l,GV_ROW_H};
+  return (GfxRect){l,y,r-l,h};
+}
+static void gv_prog_skeleton(GfxRect pr,float rr,int idx){
+  int transp=guia_overlay_transparente();
+  float pulse=gv_reduzir_movimento()?.08f:.05f+.04f*(.5f+.5f*sinf((float)SDL_GetTicks()/320.0f-(float)idx*.6f));
+  gfx_cor(pr,rr,1,1,1,transp?pulse*1.2f:pulse);
+  GfxRect b1={pr.x+24,pr.y+16,fminf(260,pr.w*.38f),14};
+  GfxRect b2={pr.x+24,pr.y+38,fminf(150,pr.w*.22f),10};
+  if(b1.w>20)gfx_cor(b1,.5f,1,1,1,pulse*1.6f);
+  if(b2.w>20)gfx_cor(b2,.5f,1,1,1,pulse*1.2f);
 }
 /* Duas passadas: fundos (pass 0) e textos (pass 1), com o foco deslizante no
  * meio, para o texto focado ficar por cima da pilula. */
-static void gv_row(float y,GVCh *c,int foc,int pass){
-  GfxRect cr={GV_MX,y,320,GV_ROW_H};float rr=20.0f/GV_ROW_H;
+static void gv_row(float y,float row_h,float rad_px,float meta_h,float meta_a,GVCh *c,int foc,int pass,float *out_cap_w,int row_i){
+  char disp[160];const char *ndisp=gv_nome_disp(c,disp,sizeof disp);
+  TxtLinha lm=txt_linha_bruta(TXT_ILHA_CORPO,ndisp,243,242,239,255);
+  float open_w=fminf(340.0f,fmaxf(148.0f,48.0f+16.0f+(float)lm.w+(c->fav?44.0f:20.0f)));
+  int cap_open=foc&&gv_zone==0&&!gv_overlay();
+  float name_a=0;
+  float cap_w=gv_tdeep_state(c->id,cap_open,open_w,&name_a);
+  if(out_cap_w)*out_cap_w=cap_w;
+  GfxRect cr={GV_MX,y,cap_w,row_h};
+  float rr=rad_px/row_h;
   time_t now=time(NULL);EpgProg *pf=foc&&gv_zone==0?gv_prog(c):NULL;
+  int transp=guia_overlay_transparente();
+  int carregando=!c->np&&guia_canal_epg_estado(c->id)==-1;
   if(!pass){
-    if(ajustes_vidro())gfx_cor(cr,rr,1,1,1,.04f);else gfx_cor(cr,rr,.071f,.075f,.086f,1);
-    if(!c->np){GfxRect pr={GV_GRID_X+8,y,GV_END-GV_GRID_X-8,GV_ROW_H};gfx_cor(pr,rr,.102f,.106f,.121f,1);}
+    if(transp)gfx_cor(cr,rr,.08f,.09f,.12f,.64f);
+    else if(ajustes_vidro())gfx_cor(cr,rr,1,1,1,.05f);
+    else gfx_cor(cr,rr,.071f,.075f,.086f,1);
+    if(!c->np){
+      GfxRect pr={GV_GRID_X+8,y,GV_END-GV_GRID_X-8,row_h};
+      if(carregando)gv_prog_skeleton(pr,rr,row_i);
+      else gfx_cor(pr,rr,.102f,.106f,.121f,transp?.62f:1);
+    }
     for(int j=0;j<c->np;j++){
-      EpgProg *p=&c->p[j];GfxRect pr=gv_cel(p,y);
+      EpgProg *p=&c->p[j];GfxRect pr=gv_cel(p,y,row_h);
       if(pr.w<=8||pr.x>=GV_END)continue;
       pr.w-=8;
       int live=p->ini<=now&&now<p->fim,past=p->fim<=now;
-      if(past)gfx_cor(pr,rr,.082f,.09f,.106f,1);
-      else if(live)gfx_cor(pr,rr,.133f,.145f,.169f,1);
-      else gfx_cor(pr,rr,.102f,.106f,.121f,1);
+      float alpha=transp?.68f:1.0f;
+      if(past)gfx_cor(pr,rr,.082f,.09f,.106f,alpha);
+      else if(live)gfx_cor(pr,rr,.133f,.145f,.169f,alpha);
+      else gfx_cor(pr,rr,.102f,.106f,.121f,alpha);
       if(live)gfx_cor((GfxRect){pr.x+14,pr.y+pr.h-6,(pr.w-28)*gv_progresso(p),3},.5f,.953f,.949f,.937f,.55f);
     }
     return;
   }
-  gv_avatar(c->logo,c->nome,(GfxRect){cr.x+14,y+12,52,52},1);
-  char num[64];gv_num_quali(c,num,sizeof num);
-  gv_label(TXT_ILHA_CORPO,c->nome,cr.x+80,y+12,c->fav?200:228,0);
-  gv_label(TXT_ILHA_SUB,num,cr.x+80,y+42,228,1);
-  if(c->fav)gfx_icone((GfxRect){cr.x+284,y+12,22,22},"aj_star",.949f,.765f,.282f,1);
+  float ax=cap_w<=60.0f?cr.x+(cap_w-34.0f)*.5f:cr.x+10.0f;
+  float asz=cap_w<=60.0f?34.0f:44.0f;
+  gv_avatar(c->logo,c->nome,(GfxRect){ax,y+(row_h-asz)*.5f,asz,asz},1);
+  if(name_a>0.02f&&cap_w>74.0f){
+    float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*name_a;
+    GfxRecorteAnt ca=gfx_recorte_dentro(cr.x+56,y,cap_w-60,row_h);
+    char num[64];gv_num_quali(c,num,sizeof num);
+    float ty=y+(row_h>84.0f?16.0f:12.0f);
+    gv_label(TXT_ILHA_CORPO,ndisp,cr.x+64,ty,cap_w-74-(c->fav?26:0),0);
+    gv_label(TXT_ILHA_SUB,num,cr.x+64,ty+28,cap_w-74,1);
+    if(c->fav)gfx_icone((GfxRect){cr.x+cap_w-32,ty,20,20},"aj_star",.949f,.765f,.282f,1);
+    gfx_recorte_voltar(ca);gfx_opacidade_grupo=og;
+  }
   if(!c->np){
-    gv_label(TXT_ILHA_CORPO,i18n("Sem programação"),GV_GRID_X+28,y+12,500,1);
+    gv_label(TXT_ILHA_CORPO,i18n(carregando?"Carregando programação…":"Sem programação"),GV_GRID_X+28,y+12,500,1);
   }
   for(int j=0;j<c->np;j++){
-    EpgProg *p=&c->p[j];GfxRect pr=gv_cel(p,y);
+    EpgProg *p=&c->p[j];GfxRect pr=gv_cel(p,y,row_h);
     if(pr.w<=8||pr.x>=GV_END)continue;
     pr.w-=8;
     if(pr.w<60)continue;   /* a sliver at the edge: no lone ellipsis */
@@ -2974,12 +3465,25 @@ static void gv_row(float y,GVCh *c,int foc,int pass){
      txt_desenhar(l,pr.x+20,y+12);}
     char hi[8],hf[8],q[32];gv_hora(p->ini,hi,8);gv_hora(p->fim,hf,8);snprintf(q,sizeof q,"%s–%s",hi,hf);
     {int t2=f?190:past?120:170;TxtLinha l=txt_linha_corta_bruta(TXT_ILHA_SUB,q,t2,t2,t2,255,pr.w-40);
-     txt_desenhar(l,pr.x+20,y+42);}
+     txt_desenhar(l,pr.x+20,y+40);}
     if(bell){float b=.85f;gfx_icone((GfxRect){pr.x+pr.w-38,y+14,22,22},"aj_bell",b,b,b,1);}
+    /* muXrC: 0 -> 24 px expanded metadata band fading in after 70 ms */
+    if(meta_h>4.0f&&meta_a>0.02f&&f&&pr.w>140){
+      float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*meta_a;
+      char srcn[64],mtxt[240];
+      int tier=guia_canal_epg_tier(c->id,srcn,sizeof srcn);
+      const char *tstr=tier==EPG_TIER_PROVEDOR?"Provedor":tier==EPG_TIER_PUBLICO?"EPG público":tier==EPG_TIER_MANUAL?"Manual":"";
+      if(p->desc&&p->desc[0])snprintf(mtxt,sizeof mtxt,"%s%s%s",tstr[0]?i18n(tstr):"",tstr[0]?" · ":"",p->desc);
+      else if(tstr[0])snprintf(mtxt,sizeof mtxt,"%s · %s",i18n("Guia"),i18n(tstr));
+      else snprintf(mtxt,sizeof mtxt,"%s",ndisp);
+      gv_label(TXT_ILHA_SUB,mtxt,pr.x+20,y+row_h-meta_h-8,pr.w-40,1);
+      gfx_opacidade_grupo=og;
+    }
   }
 }
 static void gv_grid(float base){
-  float y=gv_rows_y(base)-38;
+  float y0=gv_rows_y(base);
+  float ry_ruler=y0-GV_RULER_H;
   int vis=gv_vis(base);
   if(gv_lin<gv_top)gv_top=gv_lin;
   if(gv_lin>=gv_top+vis)gv_top=gv_lin-vis+1;
@@ -2987,88 +3491,129 @@ static void gv_grid(float base){
   if(gv_top<0)gv_top=0;
   gv_rol=anim_mola2(&gv_rol_v,gv_rol,(float)gv_top,gv_dt,T21_SCROLL);
   gv_tmin=anim_mola2(&gv_tmin_v,gv_tmin,(float)gv_tdesl,gv_dt,T21_SCROLL);
-  /* Regua: meia em meia hora, a pilula "agora" e a linha do instante. */
+  /* IdKLF / Shot-54: time-ruler lane strictly above y0 so 14:39 · agora never overlaps rows or hours */
   time_t now=time(NULL);char hh[8],agora[48];gv_hora(now,hh,8);snprintf(agora,sizeof agora,"%s · %s",hh,i18n("agora"));
   float nx=gv_px(now);
   TxtLinha al=txt_linha_bruta(TXT_ILHA_SUB,agora,18,19,22,255);
-  GfxRect pill={fmaxf(GV_GRID_X,nx-(float)al.w/2-14),y-2,(float)al.w+28,36};
+  GfxRect pill={fmaxf(GV_GRID_X,nx-(float)al.w/2-14),ry_ruler+4,(float)al.w+28,32};
   int pillv=nx>=GV_GRID_X&&nx<GV_END-20;
-  GfxRecorteAnt ant=gfx_recorte_dentro(GV_GRID_X,y-4,GV_END-GV_GRID_X,44);
+  GfxRecorteAnt ant=gfx_recorte_dentro(GV_GRID_X,ry_ruler,GV_END-GV_GRID_X,GV_RULER_H-4);
   time_t t0=gv_tbase()+(time_t)floorf(gv_tmin)*60;t0-=t0%1800;
   for(time_t t=t0;gv_px(t)<GV_END;t+=1800){
     float x=gv_px(t);char hi[8];gv_hora(t,hi,8);
     TxtLinha l=txt_linha_bruta(TXT_ILHA_SUB,hi,154,156,158,255);
     if(pillv&&x+(float)l.w>pill.x-8&&x<pill.x+pill.w+8)continue;
-    if(x>=GV_GRID_X-1)txt_desenhar(l,x,y+4);
+    if(x>=GV_GRID_X-1)txt_desenhar(l,x,ry_ruler+10);
   }
-  if(pillv){gfx_cor(pill,.5f,.953f,.949f,.937f,1);txt_desenhar(al,pill.x+14,pill.y+(36-(float)al.h)/2);}
+  if(pillv){gfx_cor(pill,.5f,.953f,.949f,.937f,1);txt_desenhar(al,pill.x+14,pill.y+(32-(float)al.h)/2);}
   gfx_recorte_voltar(ant);
-  float y0=y+38;
   float bottom=GV_GRID_BOTTOM;
-  ant=gfx_recorte_dentro(GV_MX,y0-4,GV_MW,bottom-(y0-4));
+  ant=gfx_recorte_dentro(GV_MX,y0,GV_MW,bottom-y0);
   int i0=(int)floorf(gv_rol),i1=i0+vis+1;
+  float r_y[GV_WIN+4],r_h[GV_WIN+4],r_rad[GV_WIN+4],r_mh[GV_WIN+4],r_ma[GV_WIN+4],r_cap[GV_WIN+4];
+  int r_idx[GV_WIN+4],rn=0;
+  float cur_y=y0-((gv_rol-(float)i0)*(GV_ROW_H+GV_ROW_GAP));
+  for(int i=i0;i<=i1&&rn<(int)(sizeof r_idx/sizeof r_idx[0]);i++){
+    if(i<gv_off||i>=gv_off+gv_n)continue;
+    GVCh *ch=&gv_ch[i-gv_off];
+    float rad=14.0f,mh=0,ma=0;
+    float rh=gv_mux_state(ch->id,i==gv_lin&&gv_zone==0&&!gv_overlay(),&rad,&mh,&ma);
+    r_idx[rn]=i;r_y[rn]=cur_y;r_h[rn]=rh;r_rad[rn]=rad;r_mh[rn]=mh;r_ma[rn]=ma;r_cap[rn]=48.0f;
+    rn++;
+    cur_y+=rh+GV_ROW_GAP;
+  }
+  float last=cur_y-GV_ROW_GAP;
   for(int pass=0;pass<2;pass++){
-    for(int i=i0;i<=i1;i++){
-      if(i<gv_off||i>=gv_off+gv_n)continue;
-      float ry=y0+((float)i-gv_rol)*(GV_ROW_H+GV_ROW_GAP);
-      /* Parado, so linhas inteiras; rolando, a que entra desliza pela borda. */
+    for(int k=0;k<rn;k++){
+      int i=r_idx[k];
+      float ry=r_y[k],rh=r_h[k];
       int rolando=fabsf(gv_rol-(float)gv_top)>.02f;
-      if(ry+GV_ROW_H<y0-4||ry>bottom||(!rolando&&ry+GV_ROW_H>bottom))continue;
-      gv_row(ry,&gv_ch[i-gv_off],i==gv_lin,pass);
-      if(!pass)ponteiro_alvo(GV_MX,ry,GV_MW,GV_ROW_H,point_focus,point_activate,1500+i,0);
+      if(ry+rh<y0||ry>bottom||(!rolando&&ry+rh>bottom))continue;
+      gv_row(ry,rh,r_rad[k],r_mh[k],r_ma[k],&gv_ch[i-gv_off],i==gv_lin,pass,&r_cap[k],i);
+      if(!pass)ponteiro_alvo(GV_MX,ry,GV_MW,rh,point_focus,point_activate,1500+i,0);
     }
     if(pass)continue;
     /* Foco (DESIGN 3): canal e programa ganham a superficie um degrau mais clara. */
     GVCh *fc=gv_focus();
-    if(gv_zone==0&&fc&&!gv_overlay()){
-      float fy=y0+((float)gv_lin-gv_top)*(GV_ROW_H+GV_ROW_GAP);
-      plrui_linha_foco(gv_glide(&gv_gcanal,(GfxRect){GV_MX+gv_edge_x,fy+gv_edge_y,320,GV_ROW_H}),20,1);
+    int fk=-1;for(int k=0;k<rn;k++)if(r_idx[k]==gv_lin){fk=k;break;}
+    if(gv_zone==0&&fc&&fk>=0&&!gv_overlay()){
+      float fy=r_y[fk],fh=r_h[fk],fr=r_rad[fk];
+      plrui_linha_foco(gv_glide(&gv_gcanal,(GfxRect){GV_MX+gv_edge_x,fy+gv_edge_y,r_cap[fk],fh}),fr,1);
       EpgProg *p=gv_prog(fc);
-      if(p){GfxRect pr=gv_cel(p,fy);pr.w-=8;if(pr.x<GV_END&&pr.w>8)plrui_linha_foco(gv_glide(&gv_gfoco,pr),20,1);}
+      if(p){GfxRect pr=gv_cel(p,fy,fh);pr.w-=8;if(pr.x<GV_END&&pr.w>8)plrui_linha_foco(gv_glide(&gv_gfoco,pr),fr,1);}
       else gv_gfoco.ok=0;
     }else{gv_gcanal.ok=0;gv_gfoco.ok=0;}
   }
-  if(pillv){
-    float last=y0+(fminf((float)vis,(float)(gv_match-gv_top)))*(GV_ROW_H+GV_ROW_GAP)-GV_ROW_GAP;
-    gfx_cor((GfxRect){nx-1,y0-4,3,fminf(last,GV_GRID_BOTTOM)-(y0-4)},0,.953f,.949f,.937f,.85f);
+  if(pillv&&last>y0){
+    gfx_cor((GfxRect){nx-1,y0,3,fminf(last,GV_GRID_BOTTOM)-y0},0,.953f,.949f,.937f,.85f);
   }
   gfx_recorte_voltar(ant);
 }
 
-/* --- modo cartoes ---------------------------------------------------------- */
+/* --- modo cartoes (nDtHm: 70 -> 302 px expandable accordion, 43.2/56.8) ---- */
 static void gv_cards(float base){
-  float y=base+208+20+(gv_npins?108+16:0);
-  int target=(gv_card/5>0?gv_card/5-1:0)*5;
-  gv_card_scroll=anim_mola2(&gv_card_scroll_v,gv_card_scroll,(float)target,gv_dt,T21_SCROLL);
+  float y=base+208+(gv_npins?102:20);
+  int transp=guia_overlay_transparente();
+  float target_scroll=(float)gv_card*82.0f-(GV_GRID_BOTTOM-y-302.0f)*.45f;
+  if(target_scroll<0)target_scroll=0;
+  gv_card_scroll=anim_mola2(&gv_card_scroll_v,gv_card_scroll,target_scroll,gv_dt,T21_SCROLL);
   GfxRecorteAnt clip=gfx_recorte_dentro(GV_MX-8,y-8,GV_MW+16,GV_GRID_BOTTOM-y);
+  float cur_y=y+(float)gv_off*82.0f-gv_card_scroll;
   for(int k=0;k<gv_n;k++){
-    int i=gv_off+k;GVCh *c=&gv_ch[k];float cw=(GV_MW-4*16)/5,x=GV_MX+(i%5)*(cw+16);
-    GfxRect r={x,y+((float)(i/5)-gv_card_scroll/5)*252,cw,236};float rr=20.0f/236;
-    if(r.y+r.h<y||r.y>GV_GRID_BOTTOM)continue;
+    int i=gv_off+k;GVCh *c=&gv_ch[k];
     int foc=gv_zone==6&&gv_card==i&&!gv_overlay();
+    float ch=gv_nd_card_state(c->id,foc);
+    GfxRect r={GV_MX,cur_y,GV_MW,ch};
+    cur_y+=ch+12.0f;
+    if(r.y+r.h<y||r.y>GV_GRID_BOTTOM)continue;
+    float rr=20.0f/ch;
     if(foc){r.x+=gv_edge_x;r.y+=gv_edge_y;plrui_linha_foco(r,20,1);}
-    else if(ajustes_vidro())gfx_cor(r,rr,1,1,1,.05f);else gfx_cor(r,rr,.086f,.094f,.11f,1);
-    GfxRect tile={r.x+12,r.y+12,r.w-24,112};
-    gv_avatar(c->logo,c->nome,(GfxRect){tile.x+(tile.w-112)/2,tile.y,112,112},1);
+    else if(transp)gfx_cor(r,rr,.08f,.09f,.12f,.64f);
+    else if(ajustes_vidro())gfx_cor(r,rr,1,1,1,.05f);
+    else gfx_cor(r,rr,.086f,.094f,.11f,1);
+    char disp[160];const char *ndisp=gv_nome_disp(c,disp,sizeof disp);
     const char *qs=gv_quali(c->nome);
-    if(qs[0]){TxtLinha q=txt_linha_bruta(TXT_ILHA_SUB,qs,243,242,239,255);
-      gfx_cor((GfxRect){r.x+20,r.y+22,(float)q.w+20,32},.5f,.051f,.051f,.051f,.7f);
-      txt_desenhar(q,r.x+30,r.y+22+(32-(float)q.h)/2);}
-    if(c->fav)gfx_icone((GfxRect){r.x+r.w-44,r.y+26,22,22},"aj_star",.949f,.765f,.282f,1);
-    gv_label(TXT_ILHA_NOME,c->nome,r.x+18,r.y+130,r.w-36,0);
     EpgProg *p=gv_prog(c);
-    if(p&&p->fim>time(NULL)){
-      gv_label(TXT_ILHA_CORPO,p->titulo,r.x+18,r.y+162,r.w-36,0);
-      char m2[140];
-      if(p->ini>time(NULL)){char hi[8];gv_hora(p->ini,hi,8);snprintf(m2,sizeof m2,"%s",hi);}
-      else snprintf(m2,sizeof m2,i18n("%ld min restantes"),(long)(p->fim-time(NULL))/60);
-      gv_label(TXT_ILHA_SUB,m2,r.x+18,r.y+194,r.w-36,1);
-      GfxRect bar={r.x+18,r.y+224,r.w-36,4};gfx_cor(bar,.5f,1,1,1,.16f);
-      gfx_cor((GfxRect){bar.x,bar.y,bar.w*gv_progresso(p),4},.5f,.953f,.949f,.937f,1);
-      int pi=(int)(p-c->p);EpgProg *nx=pi+1<c->np?&c->p[pi+1]:NULL;
-      (void)nx;
+    int carregando=!c->np&&guia_canal_epg_estado(c->id)==-1;
+    if(ch>=110.0f){
+      /* Expanded nDtHm card: 43.2% left info column / 56.8% right preview column */
+      float info_w=r.w*.432f,prev_w=r.w*.568f;
+      GfxRect info_r={r.x,r.y,info_w,r.h};
+      GfxRect prev_r={r.x+info_w+12.0f,r.y+12.0f,prev_w-24.0f,r.h-24.0f};
+      gv_avatar(c->logo,c->nome,(GfxRect){info_r.x+20,info_r.y+18,48,48},1);
+      gv_label(TXT_ILHA_NOME,ndisp,info_r.x+80,info_r.y+20,info_w-140,0);
+      if(c->fav)gfx_icone((GfxRect){info_r.x+info_w-44,info_r.y+22,22,22},"aj_star",.949f,.765f,.282f,1);
+      char nq[48];gv_num_quali(c,nq,sizeof nq);
+      gv_label(TXT_ILHA_SUB,nq,info_r.x+80,info_r.y+48,info_w-100,1);
+      if(p&&p->fim>time(NULL)){
+        gv_label(TXT_ILHA_TITULO,p->titulo,info_r.x+20,info_r.y+88,info_w-40,0);
+        char m2[140];
+        if(p->ini>time(NULL)){char hi[8];gv_hora(p->ini,hi,8);snprintf(m2,sizeof m2,"%s",hi);}
+        else snprintf(m2,sizeof m2,i18n("%ld min restantes"),(long)(p->fim-time(NULL))/60);
+        gv_label(TXT_ILHA_CORPO,m2,info_r.x+20,info_r.y+134,info_w-40,1);
+        GfxRect bar={info_r.x+20,info_r.y+170,info_w-40,4};gfx_cor(bar,.5f,1,1,1,.16f);
+        gfx_cor((GfxRect){bar.x,bar.y,bar.w*gv_progresso(p),4},.5f,.953f,.949f,.937f,1);
+        int pi=(int)(p-c->p);EpgProg *nx=pi+1<c->np?&c->p[pi+1]:NULL;
+        if(nx){char nxm[180],hi[8];gv_hora(nx->ini,hi,8);snprintf(nxm,sizeof nxm,"%s · %s · %s",i18n("A SEGUIR"),hi,nx->titulo);
+          gv_label(TXT_ILHA_SUB,nxm,info_r.x+20,info_r.y+190,info_w-40,1);}
+        if(p->desc&&p->desc[0])gv_label(TXT_ILHA_SUB,p->desc,info_r.x+20,info_r.y+224,info_w-40,1);
+      }else{
+        gv_label(TXT_ILHA_CORPO,i18n(carregando?"Carregando programação…":"Sem programação"),info_r.x+20,info_r.y+96,info_w-40,1);
+      }
+      gfx_cor(prev_r,16.0f/prev_r.h,.04f,.045f,.06f,transp?.55f:.9f);
+      if(c->logo[0])guia_logo_desenhar(c->logo,c->nome,(GfxRect){prev_r.x+(prev_r.w-120)/2,prev_r.y+(prev_r.h-120)/2,120,120},120,120,1,1);
+      if(p&&p->ini<=time(NULL)&&time(NULL)<p->fim)badge_desenhar(prev_r.x+16,prev_r.y+16,i18n("AO VIVO"),BADGE_REALCE_CHEIO,1);
+      if(qs[0])gv_badge(qs,prev_r.x+prev_r.w-84,prev_r.y+16);
     }else{
-      gv_label(TXT_ILHA_CORPO,i18n("Sem programação"),r.x+18,r.y+162,r.w-36,1);
+      gv_avatar(c->logo,c->nome,(GfxRect){r.x+16,r.y+13,44,44},1);
+      gv_label(TXT_ILHA_NOME,ndisp,r.x+72,r.y+14,320,0);
+      if(qs[0])gv_badge(qs,r.x+404,r.y+18);
+      if(c->fav)gfx_icone((GfxRect){r.x+r.w-44,r.y+24,20,20},"aj_star",.949f,.765f,.282f,1);
+      if(p&&p->fim>time(NULL)){
+        gv_label(TXT_ILHA_CORPO,p->titulo,r.x+490,r.y+20,r.w-680,0);
+        char m2[64];if(p->ini>time(NULL)){gv_hora(p->ini,m2,sizeof m2);}else snprintf(m2,sizeof m2,i18n("%ld min restantes"),(long)(p->fim-time(NULL))/60);
+        gv_label(TXT_ILHA_SUB,m2,r.x+r.w-180,r.y+22,124,1);
+      }else gv_label(TXT_ILHA_CORPO,i18n(carregando?"Carregando programação…":"Sem programação"),r.x+490,r.y+20,r.w-560,1);
     }
     if(r.y+r.h<=GV_GRID_BOTTOM)ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,1600+i,0);
   }
@@ -3089,12 +3634,12 @@ static void gv_vazio(void){
       if(guia_fonte_ligada(i))continue;
       if(n++<gv_empty_offset)continue;
       if(row==4)break;
-      if(!row&&focus<1700&&gv_zone!=5&&gv_zone!=4)focus=4000+i;
+      if(!row&&focus<1100&&gv_zone!=5&&gv_zone!=4)focus=4000+i;
       float y=GV_BASE+160+row++*100;
       gv_label(TXT_ILHA_NOME,source.nome,GV_MX+32,y+17,850,1);
       gv_button(4000+i,i18n("Ligar fonte"),"aj_power",GV_MX+1000,y,260,0,0);
     }
-    if(!row&&focus<1700&&gv_zone!=5&&gv_zone!=4)focus=1799;
+    if(!row&&focus<1100&&gv_zone!=5&&gv_zone!=4)focus=1799;
     float y=GV_BASE+600;
     gv_button(1799,i18n("Gerenciar fontes"),"aj_sliders-horizontal",GV_MX+10,y,340,0,0);
     if(on)gv_button(1710,i18n("Tentar novamente"),"aj_rotate-cw",GV_MX+370,y,300,0,0);
@@ -3104,9 +3649,9 @@ static void gv_vazio(void){
   }
   gv_label(TXT_TITULO2,i18n("Adicione sua primeira fonte"),GV_MX+10,GV_BASE+28,1000,0);
   gv_label(TXT_ILHA_CORPO,i18n("O Nuvio não inclui canais. Use as listas que o seu provedor entregou."),GV_MX+10,GV_BASE+94,1300,1);
-  const char *ts[]={"Lista M3U","Acesso Xtream","Guia XMLTV"};
+  const char *ts[]={"Lista M3U","Conta Xtream","Guia XMLTV"};
   const char *ds[]={"Um endereço .m3u ou .m3u8 com a sua lista de canais.","Servidor, usuário e senha do seu provedor.","Programação dos canais que você já tem."};
-  const char *bs[]={"Digitar URL","Informar acesso","Digitar URL"};
+  const char *bs[]={"Adicionar por URL…","Configurar","Adicionar por URL…"};
   const char *icons[]={"aj_link","aj_key","aj_file-text"};
   float cw=fminf(464,(GV_MW-48)/3);   /* TV: always 464 */
   for(int i=0;i<3;i++){
@@ -3204,48 +3749,74 @@ static void gv_numero_sheet(void){
     gv_label(TXT_ILHA_SUB,nn,x+20,596+k*64+17,80,1);
     gv_label(TXT_ILHA_CORPO,cnome,x+110,596+k*64+14,680,0);k++;}}
 }
+static int gv_epg_sug[3],gv_epg_nsug;
 static void gv_opcoes_sheet(void){
   gv_dim(0,.42f);
-  float x=gv_sheet_base(660,196,600,420);
+  float x=gv_sheet_base(660,128,600,720);
   GVCh *c=gv_canal_focado_ou_primeiro();
   if(!c)return;
-  gv_avatar(c->logo,c->nome,(GfxRect){x,228,60,60},1);
-  {char tt[180];snprintf(tt,sizeof tt,"%d %s",c->num,c->nome);gv_label(TXT_TITULO2,tt,x+80,226,440,0);}
+  char disp[160];const char *ndisp=gv_nome_disp(c,disp,sizeof disp);
+  gv_avatar(c->logo,c->nome,(GfxRect){x,160,60,60},1);
+  {char tt[180];snprintf(tt,sizeof tt,"%d %s",c->num,ndisp);gv_label(TXT_TITULO2,tt,x+80,158,440,0);}
   char meta[96],nq[48];gv_num_quali(c,nq,sizeof nq);snprintf(meta,sizeof meta,"%s · %s",c->grupo[0]?c->grupo:"IPTV",nq);
-  gv_label(TXT_ILHA_SUB,meta,x+80,274,440,1);
-  gv_opt(1910,"aj_star",i18n(c->fav?"Remover dos favoritos":"Adicionar aos favoritos"),NULL,x,320,536,76);
+  gv_label(TXT_ILHA_SUB,meta,x+80,206,440,1);
+  gv_opt(1910,"aj_star",i18n(c->fav?"Remover dos favoritos":"Adicionar aos favoritos"),NULL,x,252,536,74);
   {EpgProg *p=gv_prog(c);
-   gv_opt(1911,"aj_bell",i18n("Criar lembrete"),p?p->titulo:i18n("Sem programação"),x,404,536,76);}
-  gv_opt(1912,"aj_calendar",i18n("Vincular guia manualmente"),NULL,x,488,536,76);
+   gv_opt(1911,"aj_bell",i18n("Criar lembrete"),p?p->titulo:i18n("Sem programação"),x,334,536,74);}
+  gv_opt(1912,"aj_layout-dashboard",i18n("Multiview"),NULL,x,416,536,74);
+  gv_opt(1913,"aj_pencil",i18n("Nomes limpos"),i18n(ajustes_guia_nomes_limpos()?"Ativado":"Desativado"),x,498,536,74);
+  gv_opt(1914,"aj_palette",i18n("Grade transparente"),i18n(ajustes_guia_transparente()?"Ativado":"Desativado"),x,580,536,74);
+  gv_opt(1915,"aj_calendar",i18n("Vincular canal EPG"),NULL,x,662,536,74);
+  {time_t now=time(NULL);EpgProg *p=gv_prog(c),nx;
+   if((!p||p->fim<=now)&&guia_programa_proximo(c->id,now,0,&nx))p=&nx;
+   int ok_dvr=dvr_suportado(NULL,0),grav=ok_dvr&&p&&dvr_agendado(c->id,p->ini);
+   if(ok_dvr&&!p)grav=dvr_agendado(c->id,now);
+   const char *sub=!ok_dvr?i18n("Indisponível nesta TV"):(p&&p->titulo&&p->titulo[0])?p->titulo:i18n("Gravar 1h agora");
+   gv_opt(1916,"aj_circle-dot",i18n(grav?"Cancelar gravação":"Gravar programa"),sub,x,744,536,74);}
 }
 static void gv_canal_opcoes_sheet(void){
   gv_dim(0,.42f);
-  float x=gv_sheet_base(360,190,1440,680);
+  float x=gv_sheet_base(360,160,1440,740);
   GVCh *c=gv_canal_focado_ou_primeiro();
   if(!c)return;
-  {char titulo[160];snprintf(titulo,sizeof titulo,"%d %s",c->num,c->nome);
-   gv_sheet_head(x,222,titulo,i18n("Opções"));}
-  /* no channel-hide API yet: no "Ocultar canal" row */
+  char disp[160],limpo[160],fnome[80];
+  const char *ndisp=gv_nome_disp(c,disp,sizeof disp);
+  guia_nome_limpo(c->nome,limpo,sizeof limpo);
+  int tier=guia_canal_epg_tier(c->id,fnome,sizeof fnome);
+  const char *trot=tier==EPG_TIER_PROVEDOR?"Provedor":tier==EPG_TIER_PUBLICO?"EPG público":tier==EPG_TIER_MANUAL?"Manual":"Sem grade";
+  const char *ti=i18n(trot);
+  int show_f=fnome[0]&&strcmp(fnome,ti)!=0;
+  {char titulo[180],sub[140];
+   snprintf(titulo,sizeof titulo,"%d %s",c->num,ndisp);
+   snprintf(sub,sizeof sub,"%s · %s%s%s",i18n("EPG"),ti,show_f?" · ":"",show_f?fnome:"");
+   gv_sheet_head(x,192,titulo,sub);}
   const char *ops[]={"Adicionar aos favoritos","Editar nome do canal","Vincular canal EPG","Buscar logo do canal","Adicionar à pasta","Criar lembrete"};
   const char *oicons[]={"aj_star","aj_pencil","aj_calendar","aj_search","aj_folders","aj_bell"};
   static const int oids[]={1920,1922,1923,1924,1925,1926};
-  for(int i=0;i<6;i++)gv_opt(oids[i],oicons[i],i18n(i==0&&c->fav?"Remover dos favoritos":ops[i]),NULL,x,318+i*66,560,58);
+  for(int i=0;i<6;i++)gv_opt(oids[i],oicons[i],i18n(i==0&&c->fav?"Remover dos favoritos":ops[i]),NULL,x,288+i*66,560,58);
   float rx=x+620;
-  gv_label(TXT_TITULO2,i18n("Vincular guia manualmente"),rx,300,700,0);
-  GfxRect f={rx,352,700,60};gfx_cor(f,20.0f/60,.114f,.118f,.137f,1);
-  gfx_icone((GfxRect){rx+18,369,26,26},"aj_search",.6f,.6f,.6f,1);
-  gv_label(TXT_ILHA_CORPO,i18n("Buscar canais EPG:"),rx+56,370,600,1);
-  for(int i=0;i<2;i++){
-    GfxRect mr={rx,432+i*88,700,80};gfx_cor(mr,18.0f/80,.082f,.09f,.106f,1);
-    gv_label(TXT_ILHA_NOME,i==0?c->nome:i18n("Outro guia"),rx+20,mr.y+12,660,0);
-    gv_label(TXT_ILHA_SUB,i?i18n("Guia mundial · nome parecido"):i18n("XMLTV do provedor · id exato"),rx+20,mr.y+44,660,1);
+  gv_label(TXT_TITULO2,i18n("Vincular guia manualmente"),rx,288,700,0);
+  gv_epg_nsug=epg_sugerir(limpo[0]?limpo:c->nome,gv_epg_sug,3);
+  if(!gv_epg_nsug)gv_epg_nsug=epg_sugerir(c->nome,gv_epg_sug,3);
+  for(int i=0;i<3;i++){
+    if(i<gv_epg_nsug){
+      int ep=gv_epg_sug[i];
+      const char *ef=epg_canal_fonte(ep);
+      char sub[180];
+      snprintf(sub,sizeof sub,"%s · %s",i18n((ef&&ef[0])?"Provedor":"EPG público"),epg_canal_id(ep));
+      gv_opt(1927+i,"aj_calendar",epg_canal_nome(ep)[0]?epg_canal_nome(ep):epg_canal_id(ep),sub,rx,344+i*76,700,68);
+    }else{
+      GfxRect mr={rx,344+i*76,700,68};gfx_cor(mr,18.0f/68,.082f,.09f,.106f,1);
+      gv_label(TXT_ILHA_SUB,i==0&&!gv_epg_nsug?i18n("Nenhuma sugestão na grade carregada"):"",rx+20,mr.y+22,660,1);
+    }
   }
-  gv_button(1930,i18n("Usar correspondência"),"aj_check",rx,620,430,0,1);
-  gfx_cor((GfxRect){rx,692,700,1},0,1,1,1,.10f);
-  gv_label(TXT_ILHA_SUB,i18n("Limpeza do nome"),rx,708,400,1);
-  {TxtLinha l=txt_linha_corta_bruta(TXT_ILHA_CORPO,c->nome,243,242,239,255,560);txt_desenhar(l,rx,742);
-   const char *q=gv_quali(c->nome);if(q[0])gv_badge(q,rx+(float)l.w+16,736);}
-  txt_bloco(TXT_ILHA_SUB,i18n("Etiquetas do provedor viram selos. O nome original fica para casar o guia."),154,156,158,rx,790,700,26,1,2);
+  gv_button(1930,i18n("Restaurar automático"),"aj_rotate-ccw-clock",rx,584,336,tier!=EPG_TIER_MANUAL&&tier!=EPG_TIER_NENHUM,1);
+  gv_button(1931,i18n("Desativar grade"),"aj_eye-off",rx+352,584,320,0,1);
+  gfx_cor((GfxRect){rx,666,700,1},0,1,1,1,.10f);
+  gv_label(TXT_ILHA_SUB,i18n("Limpeza do nome"),rx,682,400,1);
+  {TxtLinha l=txt_linha_corta_bruta(TXT_ILHA_CORPO,limpo[0]?limpo:c->nome,243,242,239,255,560);txt_desenhar(l,rx,716);
+   const char *q=gv_quali(c->nome);if(q[0])gv_badge(q,rx+(float)l.w+16,710);}
+  txt_bloco(TXT_ILHA_SUB,i18n("Etiquetas do provedor viram selos. O nome original fica para casar o guia."),154,156,158,rx,764,700,26,1,2);
 }
 /* Options owns its list navigation and nested pickers; the guide stays behind it. */
 static int gv_aj_sub,gv_aj_source_off;
@@ -3265,7 +3836,7 @@ static void gv_aj_target(int id,GfxRect r){
   float k=gv_aj_scale();r.x*=k;r.y*=k;r.w*=k;r.h*=k;
   ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,id,0);gv_registra(id,r.x,r.y,r.w,r.h);
 }
-static const int gv_aj_ids[]={1936,1940,1942,1944,1945,1947,1948,1949,1937,1938,1939};
+static const int gv_aj_ids[]={1936,1940,1942,1944,1945,1947,1948,1949,1937,1938,1939,1959};
 static const char *gv_aj_title(int sub){
   return i18n(sub==1942?"Tamanho da prévia":sub==1944?"Quando iniciar a prévia":sub==1947?"Alcance do guia":sub==1937?"Gerenciar fontes":sub==1949?"Saúde do EPG":"Opções da grade");
 }
@@ -3328,14 +3899,15 @@ static void gv_ajustes_sheet(void){
   if(gv_reg)ponteiro_camada();
   gv_aj_target(1936,back);
   gv_aj_body=(GfxRect){x,y+124,w,h-144};
-  float end=gv_aj_sub?(gv_aj_sub==1937||gv_aj_sub==1949?852:410):980;
+  float end=gv_aj_sub?(gv_aj_sub==1937||gv_aj_sub==1949?852:gv_aj_sub==1947?476:410):1050;
   float limit=fmaxf(0,end-124-gv_aj_body.h),fy=-1;
   if(!gv_aj_sub){
-    const float rows[]={0,162,232,302,372,504,574,706,776,846,916};
-    for(int i=1;i<11;i++)if(gv_aj_ids[i]==focus)fy=rows[i];
+    const float rows[]={0,162,232,302,372,504,574,706,776,846,916,986};
+    for(int i=1;i<12;i++)if(gv_aj_ids[i]==focus)fy=rows[i];
   }else if(gv_aj_sub==1942||gv_aj_sub==1944||gv_aj_sub==1947){
     int first=gv_aj_sub==1942?1941:gv_aj_sub==1944?1943:1946;
     if(focus==first||focus==first+1)fy=194+(focus-first)*76;
+    else if(gv_aj_sub==1947&&focus==1958)fy=194+2*76;
   }else if(focus>=1985&&focus<1991)fy=194+(focus-1985)*76;
   else if(focus==1955||focus==1975)fy=688;
   else if(focus==1956||focus==1957)fy=788;
@@ -3359,12 +3931,12 @@ static void gv_ajustes_sheet(void){
     if(sub==1942||sub==1944||sub==1947){
       const char *a=sub==1942?"Cartão":sub==1944?"Ao destacar":"Um dia";
       const char *b=sub==1942?"Grande":sub==1944?"Ao selecionar":"Três dias";
-      const char *c=sub==1947?"Sete dias":NULL;
+      const char *c=sub==1947?"7 dias":NULL;
       int first=sub==1942?1941:sub==1944?1943:1946;
       gv_aj_row(first,"aj_monitor",i18n(a),NULL,NULL,-1,sel==first,x,y+194,w);
       gv_aj_row(first+1,"aj_monitor",i18n(b),NULL,NULL,-1,sel==first+1,x,y+270,w);
       if(c) gv_aj_row(1958,"aj_monitor",i18n(c),NULL,NULL,-1,sel==1958,x,y+346,w);
-      if(sub!=1942)gv_label(TXT_ILHA_SUB,i18n(sub==1947?"Menos dias usam menos memória.":"Escolha quando um vídeo começa."),x+18,y+374,w-36,1);
+      if(sub!=1942)gv_label(TXT_ILHA_SUB,i18n(sub==1947?"Menos dias usam menos memória.":"Escolha quando um vídeo começa."),x+18,y+(sub==1947?426:374),w-36,1);
     }else{
       GuiaFonteSaude source;int n=0;
       for(;n<6&&guia_fonte_saude(gv_aj_source_off+n,&source);n++){
@@ -3387,14 +3959,15 @@ static void gv_ajustes_sheet(void){
   gv_aj_row(1945,"aj_volume-2",i18n("Prévia sem som"),NULL,NULL,ajustes_guia_previa_sem_som(),0,x,y+372,w);
   gfx_cor((GfxRect){x+18,y+454,w-36,1},0,1,1,1,.08f);
   plrui_kicker(i18n("Aparência"),x+18,y+474,154,156,158,1);
-  gv_aj_row(1947,"aj_calendar-days",i18n("Alcance do guia"),i18n(epg_memoria_baixa()?"Menos dias usam menos memória. Em Automático com pouca RAM, o guia mostra só as próximas 24 horas.":"Menos dias usam menos memória."),i18n(ajustes_guia_dias()==7?"Sete dias":ajustes_guia_dias()==3?"Três dias":"Um dia"),-1,0,x,y+504,w);
-  gv_aj_row(1948,"aj_palette",i18n("Material Glass"),NULL,NULL,ajustes_vidro(),0,x,y+574,w);
+  gv_aj_row(1947,"aj_calendar-days",i18n("Alcance do guia"),i18n(epg_memoria_baixa()?"Menos dias usam menos memória. Em Automático com pouca RAM, o guia mostra só as próximas 24 horas.":"Menos dias usam menos memória."),i18n(ajustes_guia_dias()==7?"7 dias":ajustes_guia_dias()==3?"Três dias":"Um dia"),-1,0,x,y+504,w);
+  gv_aj_row(1948,"aj_palette",i18n("Interface de vidro"),NULL,NULL,ajustes_vidro(),0,x,y+574,w);
   gfx_cor((GfxRect){x+18,y+656,w-36,1},0,1,1,1,.08f);
   plrui_kicker(i18n("Guia"),x+18,y+676,154,156,158,1);
   gv_aj_row(1949,"aj_calendar",i18n("Saúde do EPG"),NULL,NULL,-1,0,x,y+706,w);
   gv_aj_row(1937,"aj_settings-2",i18n("Gerenciar fontes"),NULL,NULL,-1,0,x,y+776,w);
   gv_aj_row(1938,"aj_shield-check",i18n("Controle parental"),NULL,NULL,-1,0,x,y+846,w);
   gv_aj_row(1939,"aj_layout-dashboard",i18n("Multiview"),NULL,NULL,-1,0,x,y+916,w);
+  gv_aj_row(1959,"aj_activity",i18n("Diagnóstico da Live TV"),NULL,NULL,-1,0,x,y+986,w);
   gfx_recorte_voltar(clip);
 }
 static void gv_pastas_sheet(void){
@@ -3437,7 +4010,7 @@ static void gv_epg_saude_sheet(void){
   GuiaFonteSaude f;int n=0,nf=0;while(nf<3&&guia_fonte_saude(nf,&f))nf++;
   float yb=340+(nf?nf:1)*128+20;   /* the button row follows the sources */
   float x=gv_sheet_base(360,190,1440,yb+56+48-190);
-  gv_sheet_head(x,222,i18n("Saúde do EPG"),"");
+  gv_sheet_head(x,222,i18n("Saúde do EPG"),i18n("Provedor · Público · Manual"));
   for(;n<3&&guia_fonte_saude(n,&f);n++){
     float y=340+n*128;char t[120];
     gv_label(TXT_ILHA_NOME,f.nome,x,y,820,0);
@@ -3500,7 +4073,16 @@ static void gv_busca_resultado(const SpotTVResultado *r){
   }
   if(r->tipo==SPOT_TV_CATEGORIA){gv_filtrar(r->id,"grade");return;}
   if(r->tipo==SPOT_TV_ESPORTE){
-    gv_go("esportes-hoje");gs_start();snprintf(query,sizeof query,"%s",r->nome);return;
+    const EspEvento *hit=NULL;
+    for(int i=0;!hit&&i<esportes_eventos_n();i++){const EspEvento *e=esportes_evento(i);if(e&&!strcmp(e->id,r->id))hit=e;}
+    for(int i=0;!hit&&i<esportes_favoritos_n();i++){const EspEvento *e=esportes_favoritos_evento(i);if(e&&!strcmp(e->id,r->id))hit=e;}
+    for(int i=0;!hit&&i<esportes_catalogo_n();i++)for(int j=0;!hit&&j<esportes_catalogo_eventos_n(i);j++){
+      const EspEvento *e=esportes_catalogo_evento(i,j);if(e&&!strcmp(e->id,r->id))hit=e;
+    }
+    gs_start();
+    if(hit)gs_event_open(hit);
+    else{gv_go("esportes-hoje");snprintf(query,sizeof query,"%s",r->nome);}
+    return;
   }
   gv_filtrar("","grade");
   int pos=0;
@@ -3525,10 +4107,182 @@ static void gv_busca_abrir(void){
 
 /* --- dispatcher da tela principal ------------------------------------------ */
 static int gv_cartoes(void){return !strcmp(gv_pagina,"cartoes");}
+static size_t gv_json_esc(char *dst,size_t cap,const char *src){
+  size_t w=0;
+  if(!dst||!cap)return 0;
+  for(const char *p=src?src:"";*p&&w+6<cap;p++){
+    unsigned char ch=(unsigned char)*p;
+    if(ch=='"'||ch=='\\'){dst[w++]='\\';dst[w++]=(char)ch;}
+    else if(ch=='<'){memcpy(dst+w,"\\u003c",6);w+=6;}
+    else if(ch=='>'){memcpy(dst+w,"\\u003e",6);w+=6;}
+    else if(ch=='\n'||ch=='\r'||ch=='\t')dst[w++]=' ';
+    else if(ch>=32)dst[w++]=(char)ch;
+  }
+  dst[w]=0;
+  return w;
+}
+static void gv_edremoto_abrir(void){
+  char code[16]="";time_t exp=0;int usado=0;
+  if(!edremoto_codigo_atual(code,sizeof code,&exp,&usado)||!code[0])
+    edremoto_gerar_codigo(code,sizeof code,&exp);
+  static char ch_json[10240], base_json[10240];
+  size_t jw=0,bw=0;ch_json[jw++]='[';base_json[bw++]='[';
+  int added=0;
+  for(int i=0;added<48&&guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
+    const char *id,*nome;
+    if(!guia_canal_campos(i,&id,&nome,NULL,NULL,NULL)||!id||!id[0])continue;
+    EdremotoCanalEdicao ed,base_ed;
+    int has_base=edremoto_obter_edicao(id,&base_ed);
+    int has_ed=edremoto_obter_pendencia(id,&ed);
+    if(!has_ed&&has_base){ed=base_ed;has_ed=1;}
+    const char *cur=(has_ed&&ed.nome[0])?ed.nome:nome;
+    const char *base_cur=(has_base&&base_ed.nome[0])?base_ed.nome:nome;
+    char eid[256],enome[320],base_nome[320];
+    gv_json_esc(eid,sizeof eid,id);
+    gv_json_esc(enome,sizeof enome,cur);
+    gv_json_esc(base_nome,sizeof base_nome,base_cur);
+    if(jw+strlen(eid)+strlen(enome)+48>=sizeof ch_json)break;
+    if(bw+strlen(eid)+strlen(base_nome)+48>=sizeof base_json)break;
+    int n=snprintf(ch_json+jw,sizeof ch_json-jw,"%s{\"id\":\"%s\",\"n\":\"%s\",\"h\":%d}",
+      added?",":"",eid,enome,(has_ed&&ed.oculto)?1:0);
+    if(n>0)jw+=(size_t)n;
+    n=snprintf(base_json+bw,sizeof base_json-bw,"%s{\"id\":\"%s\",\"n\":\"%s\",\"h\":%d}",
+      added?",":"",eid,base_nome,(has_base&&base_ed.oculto)?1:0);
+    if(n>0)bw+=(size_t)n;
+    added++;
+  }
+  if(jw+2<=sizeof ch_json){ch_json[jw++]=']';ch_json[jw]=0;}
+  if(bw+2<=sizeof base_json){base_json[bw++]=']';base_json[bw]=0;}
+  static char ed_html[24576];
+  float acr, acg, acb;
+  char acento_hex[8];
+  ajustes_acento(&acr, &acg, &acb);
+  snprintf(acento_hex, sizeof acento_hex, "#%02x%02x%02x",
+           (int)(acr * 255.0f + 0.5f), (int)(acg * 255.0f + 0.5f), (int)(acb * 255.0f + 0.5f));
+  snprintf(ed_html,sizeof ed_html,
+    "<!doctype html><html lang='pt-BR'><meta charset='utf-8'>"
+    "<meta name='viewport' content='width=device-width,initial-scale=1'><title>%s</title>"
+    "<style>*{box-sizing:border-box}body{margin:0;background:#0d0e11;color:#f3f2ef;font:15px system-ui}"
+    "main{max-width:520px;margin:auto;padding:18px 18px 28px}h1{font-size:22px;margin:6px 0 8px}"
+    "p,.s{color:#a8abb2;font-size:13px;line-height:1.4}.card{background:#17191e;border-radius:14px;padding:12px;margin:10px 0}"
+    "input[type=text]{font:inherit;width:100%%;background:#22252b;color:#f3f2ef;border:1px solid #3c4048;border-radius:10px;padding:9px 11px;margin-top:4px}"
+    ".row{display:flex;gap:8px;align-items:center;margin-top:8px}.row input[type=text]{flex:1;margin:0}"
+    "button{font:inherit;border:0;border-radius:20px;padding:10px 14px;background:#252830;color:#f3f2ef;font-weight:600}"
+    "button.pri{background:#e5e9e6;color:#15171b;width:100%%;padding:13px;margin-top:12px}"
+    "button.on{background:%s;color:#15171b}label.ck{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px}"
+    "</style><main><h1>%s</h1><p>%s</p>"
+    "<div class=card><div class=s>%s</div><input id=cod type=text value='%s' maxlength=12>"
+    "<label class=ck><input id=ac type=checkbox checked> %s</label>"
+    "<div class=row><button type=button id=mb>%s</button><button type=button class=pri id=send style='margin:0;flex:1'>%s</button></div>"
+    "<div id=msg class=s style='margin-top:8px'></div></div><div id=lst></div>"
+    "<script>const $=id=>document.getElementById(id);"
+    "let ch=%s,base=%s,resetSeq=%u,mb=0,orig=ch.map(c=>({...c}));"
+    "function mv(i,d){const j=i+d;if(j<0||j>=ch.length)return;const t=ch[i];ch[i]=ch[j];ch[j]=t;draw();}"
+    "function draw(){const el=$('lst');el.replaceChildren();ch.forEach((c,i)=>{const d=document.createElement('div');d.className='card';"
+    "const r1=document.createElement('div');r1.className='row';"
+    "const inp=document.createElement('input');inp.type='text';inp.value=c.n;inp.oninput=e=>{c.n=e.target.value;};"
+    "const hd=document.createElement('button');hd.type='button';hd.textContent=c.h?'%s':'%s';if(c.h)hd.className='on';hd.onclick=()=>{c.h=c.h?0:1;draw();};"
+    "const up=document.createElement('button');up.type='button';up.textContent='^';up.onclick=()=>mv(i,-1);"
+    "const dn=document.createElement('button');dn.type='button';dn.textContent='v';dn.onclick=()=>mv(i,1);"
+    "r1.append(inp,up,dn,hd);d.append(r1);el.append(d);});}"
+    "$('mb').onclick=()=>{mb=mb?0:1;$('mb').className=mb?'on':'';};"
+    "function resetedits(){ch=base.map(c=>({...c}));orig=ch.map(c=>({...c}));mb=0;$('mb').className='';draw();$('msg').textContent='%s';}"
+    "async function sync(){try{const r=await fetch(location.pathname+'/s');if(r.ok){const s=await r.json();if(typeof s.n==='number'&&s.n!==resetSeq){resetSeq=s.n;resetedits();return 1}}}catch(e){}return 0};setInterval(sync,1000);"
+    "$('send').onclick=async()=>{if(await sync())return;const reorder=ch.some((c,idx)=>!orig[idx]||orig[idx].id!==c.id);"
+    "const edits=ch.map((c,idx)=>{const o=orig.find(x=>x.id===c.id)||{},e={id:c.id};if(c.n!==o.n)e.nome=c.n;if(!!c.h!==!!o.h)e.oculto=c.h;if(reorder)e.ordem=idx;return e;}).filter(e=>Object.keys(e).length>1);"
+    "const payload={code:$('cod').value,auto_commit:$('ac').checked?1:0,make_beautiful:mb,reset_seq:resetSeq,edits};"
+    "try{const r=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({t:JSON.stringify(payload)})});"
+    "if(r.ok){orig=ch.map(c=>({...c}));$('msg').textContent='%s';}else $('msg').textContent='%s';}catch(e){$('msg').textContent='%s';}};draw();</script></main></html>",
+    acento_hex,
+    i18n("Editor no celular"),i18n("Editor de canais"),
+    i18n("Renomeie, oculte ou reordene canais desta TV."),
+    i18n("Código válido por 48h"),code,
+    i18n("Aplicar automaticamente na TV"),
+    i18n("Embelezar nomes"),i18n("Enviar para a TV"),
+    ch_json,base_json,gv_edremoto_reset_seq,i18n("Oculto"),i18n("Visível"),i18n("Alterações descartadas"),
+    i18n("Enviado; confirme o resultado na TV."),i18n("Falha na conexão"),i18n("Falha na conexão"));
+  celular_fechar();
+  celular_sessao_opcoes(48*3600,0);
+  celular_abrir_sessao("Editor remoto",ed_html);
+  gv_go("edremoto-tv");
+}
+static void gv_dvr_sheet(void){
+  gv_dim(0,.42f);
+  float x=gv_sheet_base(240,140,1440,800);
+  char motivo[192]="";
+  int sup=dvr_suportado(motivo,sizeof motivo);
+  gv_sheet_head(x,174,i18n("Gravações e DVR"),i18n(sup?"Agendamentos locais e cópias espelhadas em SMB na rede.":"Gerencie gravações agendadas e espelhamento SMB."));
+  if(!sup){
+    gfx_cor((GfxRect){x,290,1376,200},20.0f/200,.114f,.118f,.137f,1);
+    gfx_icone((GfxRect){x+28,322,36,36},"aj_triangle-alert",.95f,.6f,.43f,1);
+    gv_label(TXT_TITULO2,i18n("Indisponível nesta TV"),x+84,316,1200,0);
+    txt_bloco(TXT_ILHA_CORPO,motivo[0]?motivo:i18n("Gravação em segundo plano indisponível neste sistema."),170,173,181,x+84,376,1220,30,1,3);
+    gv_button(2930,i18n("Voltar"),"aj_arrow-left",x,524,300,0,0);
+    return;
+  }
+  DvrAgendamento ag[8];int nag=dvr_listar_agendados(ag,8);
+  DvrGravacao grav[8];int ng=dvr_listar_gravacoes(grav,8);
+  gv_label(TXT_TITULO2,i18n("Agendamentos"),x,286,620,0);
+  int na=nag>5?5:nag;
+  for(int i=0;i<na;i++){
+    char hi[12],hf[12],sub[220];
+    gv_hora(ag[i].ini,hi,sizeof hi);gv_hora(ag[i].fim,hf,sizeof hf);
+    const char *st=ag[i].estado==DVR_AG_GRAVANDO?"Gravando":ag[i].estado==DVR_AG_CONCLUIDO?"Concluído":ag[i].estado==DVR_AG_CANCELADO?"Cancelado":ag[i].estado==DVR_AG_ERRO?"Erro":"Agendado";
+    snprintf(sub,sizeof sub,"%s · %s–%s · %s",ag[i].canalNome,hi,hf,i18n(st));
+    gv_opt(2900+i,"aj_circle-dot",ag[i].titulo[0]?ag[i].titulo:ag[i].canalNome,sub,x,340+i*84,640,74);
+  }
+  if(!na)gv_label(TXT_ILHA_CORPO,i18n("Nenhuma gravação agendada."),x,348,640,1);
+  float rx=x+680;
+  gv_label(TXT_TITULO2,i18n("Gravações salvas"),rx,286,660,0);
+  int ngr=ng>4?4:ng;
+  for(int i=0;i<ngr;i++){
+    char sub[220];
+    double mb=(double)grav[i].bytes/(1024.0*1024.0);
+    const char *smbs=grav[i].smbEstado==DVR_SMB_ENVIADO?"SMB enviado":grav[i].smbEstado==DVR_SMB_PENDENTE?"SMB pendente":grav[i].smbEstado==DVR_SMB_ERRO?"Erro SMB":"Local";
+    snprintf(sub,sizeof sub,"%.1f MB · %s",mb,i18n(smbs));
+    gv_opt(2910+i,"aj_play",grav[i].titulo[0]?grav[i].titulo:grav[i].canalNome,sub,rx,340+i*96,520,84);
+    gv_button(2920+i,i18n("Apagar"),"aj_trash-2",rx+536,340+i*96+17,160,0,1);
+  }
+  if(!ngr)gv_label(TXT_ILHA_CORPO,i18n("Nenhuma gravação salva ainda."),rx,348,660,1);
+  gv_button(2930,i18n("Voltar"),"aj_arrow-left",x,852,300,0,0);
+}
+static void gv_edremoto_sheet(void){
+  gv_dim(0,.42f);
+  float x=gv_sheet_base(240,140,1440,800);
+  gv_sheet_head(x,174,i18n("Editor remoto pelo celular"),i18n("Edite nomes, logos, ocultação e ordem dos canais no navegador sem sair da TV."));
+  char code[16]="";time_t exp=0;int usado=0;
+  edremoto_codigo_atual(code,sizeof code,&exp,&usado);
+  const char *u=celular_url();
+  if(u&&u[0]){
+    celb_qr_desenhar_lado(u,x,290,224,1);
+    gv_label(TXT_ILHA_SUB,u,x,530,620,0);
+  }else{
+    gfx_cor((GfxRect){x,290,224,224},20.0f/224,.114f,.118f,.137f,1);
+    gfx_icone((GfxRect){x+68,358,88,88},"aj_smartphone",.65f,.67f,.72f,1);
+    gv_label(TXT_ILHA_SUB,i18n("Servidor LAN aguardando interface de rede."),x,530,620,1);
+  }
+  gv_label(TXT_ILHA_SUB,i18n("Código válido por 48h"),x+252,294,380,1);
+  gv_label(TXT_V2_TIT,code[0]?code:"----",x+252,334,380,0);
+  time_t now=time(NULL);int horas=exp>now?(int)((exp-now+3599)/3600):0;
+  char rest[96];snprintf(rest,sizeof rest,i18n("Restam %d h · %s"),horas,i18n(usado?"Usado neste ciclo":"Uso único por ciclo"));
+  gv_label(TXT_ILHA_CORPO,rest,x+252,410,380,1);
+  txt_bloco(TXT_ILHA_CORPO,i18n("Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais."),154,156,158,x,582,620,30,1,3);
+  float rx=x+680;
+  int pend=edremoto_pendentes();
+  gv_label(TXT_TITULO2,i18n(celular_conectado()?"Celular conectado":"Aguardando celular"),rx,290,640,0);
+  char pmsg[96];snprintf(pmsg,sizeof pmsg,i18n("%d alterações pendentes"),pend);
+  gv_label(TXT_ILHA_CORPO,pmsg,rx,346,640,pend?0:1);
+  gv_button(2940,i18n("Aplicar alterações"),"aj_check",rx,410,480,pend>0,0);
+  gv_button(2941,i18n("Descartar pendentes"),"aj_x",rx,486,480,0,0);
+  gv_button(2942,i18n("Novo código 48h"),"aj_rotate-cw",rx,562,480,0,0);
+  gv_button(2943,i18n("Voltar"),"aj_arrow-left",rx,652,320,0,0);
+}
 static void gv_draw_sheet(int err){
   if(!strcmp(screen,"numero"))gv_numero_sheet();
   else if(!strcmp(screen,"opcoes"))gv_opcoes_sheet();
   else if(!strcmp(screen,"canal-opcoes"))gv_canal_opcoes_sheet();
+  else if(!strcmp(screen,"dvr-lista"))gv_dvr_sheet();
+  else if(!strcmp(screen,"edremoto-tv"))gv_edremoto_sheet();
   else if(!strcmp(screen,"ajustes"))gv_ajustes_sheet();
   else if(!strcmp(screen,"pastas"))gv_pastas_sheet();
   else if(!strcmp(screen,"epg-saude"))gv_epg_saude_sheet();
@@ -3561,17 +4315,22 @@ static void gv_screen(void){
   float base=err?256:GV_BASE,og=gfx_opacidade_grupo;
   gv_folha_t=t21_entrada(gv_folha_t,gv_dt,1);
   gv_pag_t=t21_entrada(gv_pag_t,gv_dt,1);
-  gv_veu_t=t21_entrada(gv_veu_t,gv_dt,ov);
+  /* nDtHm: 160 ms scrim + 280 ms cubic-bezier(.16,1,.3,1) drawer slide */
+  gv_veu_raw=gv_ramp_ms(gv_veu_raw,gv_dt,ov,160.0f);
+  gv_veu_t=gv_veu_raw;
   gv_sai_t=t21_entrada(gv_sai_t,gv_dt,0);
   int sai=gv_sai_t>0&&gv_sai[0]&&strcmp(gv_sai,screen);
   /* the closing sheet sits under a sheet opened over it, over one it returns to */
   int sai_sob=sai&&ov&&gv_npilha&&!strcmp(gv_pilha[gv_npilha-1].nome,gv_sai);
   /* Keep the hero spring while the sidebar opens and closes. */
   gv_hh=anim_mola2(&gv_hh_v,gv_hh,GV_HERO_H,gv_dt,T21_SCROLL);
-  gv_side=anim_mola2(&gv_side_v,gv_side,gv_side_open?1:0,gv_dt,T21_SCROLL);
+  if(!gv_side_open&&gv_side<=0.0f)gv_side_t=0.0f;
+  else if(gv_side_open&&gv_side>=1.0f&&gv_side_t==0.0f)gv_side_t=1.0f;
+  gv_side_t=gv_ramp_ms(gv_side_t,gv_dt,gv_side_open,280.0f);
+  gv_side=gv_reduzir_movimento()?(gv_side_open?1.0f:0.0f):gv_ease_expo(gv_side_t);
   int topo=gv_lista();   /* Tabs and content share the same focus registry. */
   gv_gfolha_visto=0;
-  gv_reg=topo;
+  gv_reg=topo&&!ov;
   if(gv_sports()&&ov)gv_reg=0;
   gv_topbar();
   if(!gv_sports())gv_chips_row();
@@ -3581,11 +4340,11 @@ static void gv_screen(void){
   gfx_opacidade_grupo=og*pa;
   if(pa<1)gfx_transformar(960,540,1,0,18*(1-pa));
   if(!gv_total_n&&!gv_sports()){
-    gv_reg=1;gv_vazio();gv_reg=0;
+    gv_reg=!ov;gv_vazio();gv_reg=0;
     gfx_sem_transformar();gfx_opacidade_grupo=og;
     gv_sidebar(base);
   }else{
-    gv_reg=topo&&gv_side_open;if(!gv_sports()||gv_side_open)gv_sidebar(base);gv_reg=0;
+    gv_reg=topo&&gv_side_open&&!ov;if(!gv_sports()||gv_side_open)gv_sidebar(base);gv_reg=0;
     int esp=!strncmp(ov?gv_pagina:screen,"esportes-",9);
     if(esp){
       if(ov){gfx_sem_transformar();gfx_opacidade_grupo=og;gv_como(gv_pagina,gv_sports_screen);}
@@ -3596,22 +4355,22 @@ static void gv_screen(void){
       else{gv_hero(base);gv_dock(base,gv_hh);gv_grid(base);}
       gfx_sem_transformar();gfx_opacidade_grupo=og;
     }
-    if(ov||sai){
-      /* Folha: um so veu e a ilha crescendo de .96 com o fade (T21); ao fechar,
-       * encolhe e some pela rampa de saida. */
-      int e2=ov?err:!strcmp(gv_sai,"fontes-erro")&&gv_fonte_falha(&falha);
-      gv_dim(e2?248:0,e2?.5f:.42f);
-      gv_sem_veu=1;
-      if(sai_sob)gv_como(gv_sai,gv_fantasma);
-      if(ov){gv_reg=1;gv_folha_em(anim_suave(gv_folha_t));gv_reg=0;}
-      if(sai&&!sai_sob)gv_como(gv_sai,gv_fantasma);
-      gv_sem_veu=0;
-    }
-    /* error strip above the veil, after the sheet: the sheet takes first focus */
-    if(err){gv_reg=1;gv_strip();gv_reg=0;}
   }
+  if(ov||sai){
+    /* Folha: um so veu e a ilha crescendo de .96 com o fade (T21); ao fechar,
+     * encolhe e some pela rampa de saida. */
+    int e2=ov?err:!strcmp(gv_sai,"fontes-erro")&&gv_fonte_falha(&falha);
+    gv_dim(e2?248:0,e2?.5f:.42f);
+    gv_sem_veu=1;
+    if(sai_sob)gv_como(gv_sai,gv_fantasma);
+    if(ov){gv_reg=1;gv_folha_em(anim_suave(gv_folha_t));gv_reg=0;}
+    if(sai&&!sai_sob)gv_como(gv_sai,gv_fantasma);
+    gv_sem_veu=0;
+  }
+  /* error strip above the veil, after the sheet: the sheet takes first focus */
+  if(err){gv_reg=1;gv_strip();gv_reg=0;}
   if(strcmp(screen,"ajustes")&&gv_lista()&&!gv_side_open&&num_focus){int ok=0;for(int i=0;i<num_focus;i++)if(next_focus[i]==focus)ok=1;
-    if(!ok){focus=next_focus[0];if(topo)for(int i=0;i<num_focus;i++)if(next_focus[i]>=2000){focus=next_focus[i];break;}}}
+    if(!ok){int sp=gv_sports();focus=next_focus[0];if(sp||(!gv_total_n&&!ov))for(int i=0;i<num_focus;i++)if(next_focus[i]>=(sp?2000:1700)){focus=next_focus[i];break;}}}
   if(gv_side_open&&ov){gv_reg=0;gv_sidebar(base);}
   if(!gv_gfolha_visto)gv_gfolha.ok=0;
 }
@@ -3653,15 +4412,16 @@ static void gv_deixa(void){
  * no agora. Folhas abertas assim ficam sobre a pagina corrente. */
 static void gv_abrir(const char *name){
   gv_npilha=0;gv_saida[0]=0;
-  if(gv_overlay_nome(name)){gv_folha_t=0;if(!strcmp(name,"ajustes")){gv_aj_sub=0;gv_gfolha.ok=0;focus=1940;}return;}
+  if(gv_overlay_nome(name)){gv_folha_t=0;gv_veu_raw=0;if(!strcmp(name,"ajustes")){gv_aj_sub=0;gv_gfolha.ok=0;focus=1940;}return;}
   snprintf(gv_pagina,sizeof gv_pagina,"%s",name);
-  gv_pag_t=0;gv_tdesl=0;gv_tfoc=0;gv_tmin=0;gv_pfoco=-1;
+  gv_pag_t=0;gv_tdesl=0;gv_tfoc=0;gv_tmin=0;gv_pfoco=-1;gv_side_t=0;
   gv_zone=!strcmp(name,"cartoes")?6:0;gv_side_open=0;gv_exit_armed=0;gv_empty_offset=0;
 }
 /* Volta um nivel: da folha para a folha de baixo, da pagina v5 para a tela do
  * guia que a abriu, ou para a pagina do guia; o foco volta para onde estava.
  * A folha que fecha encolhe e some sobre o que fica (gv_sai). */
 static void gv_voltar(void){
+  if(!strcmp(screen,"edremoto-tv"))celular_fechar();
   if(!strcmp(screen,"ajustes")&&!gv_aj_sub&&sources_options){sources_options=0;go("fontes-gerenciar");focus=204;return;}
   if(!strcmp(screen,"ajustes")&&gv_aj_sub){gv_aj_back();return;}
   int ov=gv_overlay();
@@ -3693,30 +4453,108 @@ static int gv_lembrete(GVCh *c,EpgProg *p){
 static void gv_assistir(const char *id){
   if(!id||!id[0])return;
   if(player_mini_no_guia_ativo()&&!strcmp(guia_canal_grupo_id(id),guia_canal_grupo_id(player_id_canal())))guia_pedir_canal_id(id);
-  else guia_pedir_preview_id(id);
+  else{guia_registrar_reproducao(id);guia_pedir_preview_id(id);}
 }
 static int gv_activate(void){
   GVCh *c;
   if(!strcmp(screen,"numero")){const char *id=NULL;if(gv_numero_alvo(&id,NULL)>=0){gv_numero[0]=0;gv_assistir(id);}return 1;}
+  if(focus==1410){GVCh *sc=gv_hero_channel(gv_focus());if(sc){guia_fixar_id(sc->id,1);gv_snap_force=1;}return 1;}
+  if(focus==1411){GVCh *sc=gv_hero_channel(gv_focus());if(sc)guia_sugestao_fixar_dispensar(sc->id);return 1;}
   if(!strcmp(screen,"opcoes")||!strcmp(screen,"canal-opcoes")){
     c=gv_canal_focado_ou_primeiro();
     if(!c){gv_voltar();return 1;}
     if(focus==1910||focus==1920){guia_alternar_favorito(c->id);gv_snap_force=1;gv_voltar();}
     else if(focus==1911||focus==1926){EpgProg *p=gv_prog(c);if(p&&p->ini>time(NULL))gv_lembrete(c,p);else{
         EpgProg nx;if(guia_programa_proximo(c->id,time(NULL),0,&nx)){GVCh k=*c;gv_lembrete(&k,&nx);}}gv_voltar();}
-    else if(focus==1912)gv_go("canal-opcoes");
+    else if(focus==1912){
+      GVCh sel=*c;gv_voltar();g5ui_open("multiview-2");
+      memset(&mv_items[0],0,sizeof mv_items[0]);mv_items[0].kind=G5_LIVE;mv_items[0].age=-1;
+      snprintf(mv_items[0].id,sizeof mv_items[0].id,"%s",sel.id);
+      snprintf(mv_items[0].name,sizeof mv_items[0].name,"%s",sel.nome);
+      snprintf(mv_items[0].poster,sizeof mv_items[0].poster,"%s",sel.logo);
+      snprintf(mv_items[0].group,sizeof mv_items[0].group,"%s",sel.grupo);
+      snprintf(mv_items[0].source,sizeof mv_items[0].source,"%s",sel.base);
+      const char *fk=guia_canal_fonte(sel.raw_idx);
+      snprintf(mv_fonte[0],sizeof mv_fonte[0],"%s",fk?fk:"");
+      mv_main=0;mv_count=1;mv_born[0]=SDL_GetTicks();mv_main_req=0;
+    }else if(focus==1913){
+      ajustes_definir_guia_nomes_limpos(!ajustes_guia_nomes_limpos());
+      gv_snap_force=1;
+    }else if(focus==1914){
+      ajustes_definir_guia_transparente(!ajustes_guia_transparente());
+    }else if(focus==1915){
+      gv_go("canal-opcoes");focus=gv_epg_nsug>0?1927:1930;
+    }else if(focus==1916){
+      char motivo[192]="";
+      if(!dvr_suportado(motivo,sizeof motivo)){
+        glem_aviso_curto(motivo[0]?motivo:i18n("Indisponível nesta TV"));
+      }else{
+        time_t now=time(NULL);EpgProg *p=gv_prog(c),nx;
+        if((!p||p->fim<=now)&&guia_programa_proximo(c->id,now,0,&nx))p=&nx;
+        time_t pini=p?p->ini:now,pfim=p?p->fim:now+3600;
+        const char *ptit=(p&&p->titulo&&p->titulo[0])?p->titulo:c->nome;
+        if(dvr_agendado(c->id,pini)){
+          int ok=dvr_cancelar(c->id,pini);
+          glem_aviso_curto(i18n(ok?"Gravação cancelada":"Não foi possível cancelar"));
+        }else{
+          char disp[160];const char *nd=gv_nome_disp(c,disp,sizeof disp);
+          int ok=dvr_agendar(c->id,nd[0]?nd:c->nome,ptit,pini,pfim,0);
+          glem_aviso_curto(i18n(ok?"Gravação agendada":"Não foi possível agendar a gravação"));
+        }
+        gv_voltar();
+      }
+    }else if(focus==1923){
+      focus=gv_epg_nsug>0?1927:1930;
+    }else if(focus>=1927&&focus<=1929){
+      int idx=focus-1927;
+      if(idx<gv_epg_nsug){
+        int ep=gv_epg_sug[idx];
+        guia_epg_manual_definir(c->id,epg_canal_fonte(ep),epg_canal_id(ep));
+        gv_snap_force=1;gv_voltar();
+      }
+    }else if(focus==1930){
+      guia_epg_manual_definir(c->id,NULL,NULL);gv_snap_force=1;gv_voltar();
+    }else if(focus==1931){
+      guia_epg_manual_definir(c->id,"","-");gv_snap_force=1;gv_voltar();
+    }
+    return 1;}
+  if(!strcmp(screen,"dvr-lista")){
+    if(focus>=2900&&focus<2905){
+      DvrAgendamento ag[8];int nag=dvr_listar_agendados(ag,8),idx=focus-2900;
+      if(idx<nag&&(ag[idx].estado==DVR_AG_PENDENTE||ag[idx].estado==DVR_AG_GRAVANDO)){
+        int ok=dvr_cancelar(ag[idx].canalId,ag[idx].ini);
+        glem_aviso_curto(i18n(ok?"Gravação cancelada":"Não foi possível cancelar"));
+      }
+    }else if(focus>=2910&&focus<2914){
+      DvrGravacao grav[8];int ng=dvr_listar_gravacoes(grav,8),idx=focus-2910;
+      if(idx<ng&&grav[idx].arquivoLocal[0]&&access(grav[idx].arquivoLocal,R_OK)==0){
+        snprintf(dvr_play_id,sizeof dvr_play_id,"%s",grav[idx].id);
+        snprintf(dvr_play_title,sizeof dvr_play_title,"%s",grav[idx].titulo[0]?grav[idx].titulo:grav[idx].canalNome);
+        snprintf(dvr_play_path,sizeof dvr_play_path,"%s",grav[idx].arquivoLocal);
+        dvr_play_pending=1;guia_fechar();g5ui_close();
+      }else glem_aviso_curto(i18n("Arquivo de gravação indisponível"));
+    }else if(focus>=2920&&focus<2924){
+      DvrGravacao grav[8];int ng=dvr_listar_gravacoes(grav,8),idx=focus-2920;
+      if(idx<ng){int ok=dvr_apagar_gravacao(grav[idx].id);glem_aviso_curto(i18n(ok?"Gravação apagada":"Não foi possível apagar"));}
+    }else gv_voltar();
+    return 1;}
+  if(!strcmp(screen,"edremoto-tv")){
+    if(focus==2940){int ok=edremoto_commit();gv_snap_force=1;glem_aviso_curto(i18n(ok?"Alterações aplicadas":"Sem alterações pendentes"));}
+    else if(focus==2941){char st[64];edremoto_descartar();snprintf(st,sizeof st,"{\"s\":\"reset\",\"n\":%u}",++gv_edremoto_reset_seq);celular_status(st);glem_aviso_curto(i18n("Alterações descartadas"));}
+    else if(focus==2942){gv_voltar();gv_edremoto_abrir();}
+    else gv_voltar();
     return 1;}
   if(gv_sheet()||!strncmp(screen,"epg-",4)){
     if(!strcmp(screen,"ajustes")){
       if(focus==1936){gv_voltar();return 1;}
-      if(!gv_aj_sub&&focus==1937){g5ui_open("fontes-gerenciar");return 1;}
+      if(!gv_aj_sub&&focus==1937){sources_options=0;g5ui_open("fontes-gerenciar");return 1;}
       if(!gv_aj_sub&&(focus==1942||focus==1944||focus==1947||focus==1949)){gv_aj_open(focus);return 1;}
       if(gv_aj_sub==1937||gv_aj_sub==1949){
         if(focus>=1985&&focus<1991){
           if(gv_aj_sub==1937){guia_fonte_alternar(gv_aj_source_off+focus-1985);gv_snap_force=1;}
           else epg_recarregar();
         }else if(focus==1955)g5ui_open("setup-tipo");
-        else if(focus==1975)gv_go("epg-verificando");
+        else if(focus==1975)input(4,"URL XMLTV",draft.xmltv,1);
         else if(focus==1956||focus==1957){gv_aj_source_off+=focus==1956?-6:6;focus=1985;gv_gfolha.ok=0;}
         return 1;
       }
@@ -3727,36 +4565,44 @@ static int gv_activate(void){
       else if(focus==1945)ajustes_definir_guia_previa_sem_som(!ajustes_guia_previa_sem_som());
       else if(focus==1946||focus==1947||focus==1958){ajustes_definir_guia_dias(focus==1958?7:focus==1947?3:1);gv_tdesl=0;gv_tfoc=0;gv_snap_force=1;epg_recarregar();}
       else if(focus==1948)ajustes_definir_vidro(!ajustes_vidro());
-      else if(focus==1949)gv_go("epg-saude");
-      else if(focus==1937){sources_options=0;g5ui_open("fontes-gerenciar");}
       else if(focus==1938)want_pin(1);
       else if(focus==1939)g5ui_open("multiview-2");
+      else if(focus==1959){
+        c=gv_canal_focado_ou_primeiro();
+        snprintf(livetv_diag_canal,sizeof livetv_diag_canal,"%s",c?c->id:"");
+        livetv_diag_pedida=1;
+      }
     }else if(!strcmp(screen,"pastas")){
       /* sem pastas ainda: nada a abrir */
     }else if(!strncmp(screen,"epg-",4)&&strcmp(screen,"epg-saude")){
       if(focus==1960)gv_voltar();else if(focus==1961)gv_go("epg-verificando");
     }else if(!strcmp(screen,"epg-saude")){
-      if(focus==1975)gv_go("epg-verificando");
+      if(focus==1975)input(4,"URL XMLTV",draft.xmltv,1);
       else if(focus>=1970&&focus<1973){epg_recarregar();gv_voltar();}
     }
     return 1;}
   if(!strcmp(screen,"fontes-erro")){
     if(focus>=1990&&focus<1993)gv_go("epg-verificando");
     else if(focus==1710){guia_recarregar(0);gv_voltar();}
-    else if(focus==1711)gv_go("erros");
-    else gv_voltar();return 1;}
+    else if(focus==1711){
+      c=gv_canal_focado_ou_primeiro();
+      snprintf(livetv_diag_canal,sizeof livetv_diag_canal,"%s",c?c->id:"");
+      livetv_diag_pedida=1;
+    }else gv_voltar();return 1;}
   if((!strcmp(screen,"vazio")||!gv_total_n)&&!gv_sports()&&focus>=1700){
     GuiaFonteSaude source;
     if(focus>=4000&&guia_fonte_saude(focus-4000,&source)&&!guia_fonte_ligada(focus-4000)){
       if(guia_fonte_alternar(focus-4000)){gv_snap_force=dirty=1;gv_zone=0;focus=-1;if(!strcmp(screen,"vazio"))gv_go("grade");}
     }else if(focus==1797||focus==1798){gv_empty_offset+=focus==1797?-4:4;focus=-1;}
     else if(focus==1710){guia_recarregar(0);gv_snap_force=1;}
+    else if(focus==1700||focus==1701){use_saved=0;draft.type=focus==1700?1:0;draft.live=draft.movies=draft.series=draft.epg=1;g5ui_open("setup-credenciais");}
+    else if(focus==1702){input(4,"URL XMLTV",draft.xmltv,1);}
     else g5ui_open("fontes-gerenciar");
     return 1;
   }
-  int topo=gv_sports()&&((focus>=1100&&focus<1108)||(focus>=1200&&focus<1206)||(focus>=1302&&focus<1305)||(focus>=1320&&focus<1320+gv_cats));
+  int topo=(focus>=1100&&focus<1108)||(focus>=1200&&focus<1300)||(gv_sports()&&((focus>=1302&&focus<1305)||(focus>=1320&&focus<1320+gv_cats)));
   if(topo){
-    if(focus<1108)gv_zone=5;else if(focus<1206){gv_zone=4;gv_chipi=focus-1200;}
+    if(focus<1108)gv_zone=5;else if(focus<1300){gv_zone=4;gv_chipi=focus-1200;}
     else{gv_zone=3;gv_sb=focus<1305?focus-1300:focus-1314;}
   }
   if(gv_sports()&&!topo)return gs_activate();
@@ -3767,7 +4613,7 @@ static int gv_activate(void){
     else if(id==2)gv_go("esportes-ligas");
     else if(id==3)g5ui_open("vod-filmes");
     else if(id==4)gv_go("busca");
-    else if(id==5)g5ui_open("fontes-gerenciar");
+    else if(id==5){sources_options=0;gv_go("ajustes");}
     else if(id==6)g5ui_open("multiview-2");
     else if(id==7)minha_noite_pedida=1;
     return 1;}
@@ -3782,13 +4628,16 @@ static int gv_activate(void){
       case 3:gv_tdesl=0;gv_tfoc=0;gv_snap_force=1;gv_go("catchup");gv_zone=0;break;
       case 4:g5ui_open("setup-tipo");break;
       case 5:gv_go("epg-saude");break;
+      case 90:gv_filtrar(GV_RECENT,gv_cartoes()?"cartoes":"grade");gv_zone=4;break;
+      case 91:gv_go("dvr-lista");break;
+      case 92:gv_edremoto_abrir();break;
     }return 1;}
   if(gv_zone==3){
     if(gv_overlay()){gv_voltar();gv_zone=3;}
     if(gv_sb>=6&&gv_sb-6<gv_cats)gv_filtrar(gv_cat[gv_sb-6],gv_cartoes()?"cartoes":"grade");
     else if(gv_sb==2)gv_filtrar(GV_FAV,gv_cartoes()?"cartoes":"grade");
     else if(gv_sb==3)gv_filtrar("",gv_cartoes()?"cartoes":"grade");
-    else if(gv_sb==4)gv_go("pastas");
+    else if(gv_sb==4)gv_filtrar(GV_RECENT,gv_cartoes()?"cartoes":"grade");
     return 1;}
   if(gv_zone==2){c=gv_hero_channel(gv_cartoes()?gv_canal_cartao():gv_focus());if(c)gv_assistir(c->id);return 1;}
   if(gv_zone==1){c=gv_canal_focado();if(c)gv_assistir(c->id);return 1;}
@@ -3849,6 +4698,7 @@ static void gv_mover_linha(int d){
   gv_lin=l;gv_janela();
 }
 static void gv_side_enter(void){
+  if(!gv_total_n&&!gv_sports())return;
   gv_exit_armed=0;
   if(gv_zone!=3){gv_return_zone=gv_zone;gv_return_focus=focus;}
   gv_side_open=1;gv_zone=3;if(!gv_sb_tem(gv_sb))gv_sb=3;
@@ -3859,7 +4709,7 @@ static void gv_ajustes_move(SDL_Keycode k){
 #ifdef NV_TOUCH_UI
   toquerol_limpar(&gv_aj_touch);
 #endif
-  int ids[12],n=0;
+  int ids[16],n=0;
   if(!gv_aj_sub){memcpy(ids,gv_aj_ids,sizeof gv_aj_ids);n=sizeof gv_aj_ids/sizeof *gv_aj_ids;}
   else{
     ids[n++]=1936;
@@ -3952,6 +4802,9 @@ static int gv_event(SDL_Keycode k,int repeat){
     if(strcmp(screen,"numero"))gv_go("numero");
     return 1;}
   if(!strcmp(screen,"numero")){if(ok&&!repeat)return gv_activate();return 1;}
+  if(k==SDLK_t&&!repeat&&!gv_overlay()&&!gv_sports()){
+    ajustes_definir_guia_transparente(!ajustes_guia_transparente());return 1;
+  }
   if(ok){
     if(!repeat){gv_ok_desde=SDL_GetTicks();if(!gv_ok_desde)gv_ok_desde=1;gv_ok_longo=0;}
     return 1;}
@@ -3965,7 +4818,7 @@ static int gv_event(SDL_Keycode k,int repeat){
   int grid=gv_cartoes()?6:0;
   if(k==SDLK_UP){
     if(gv_zone==0&&gv_lin>0)gv_mover_linha(-1);
-    else if(gv_zone==6&&gv_card>=5){gv_card-=5;gv_lin=gv_card;gv_janela();}
+    else if(gv_zone==6&&gv_card>0){gv_card--;gv_lin=gv_card;gv_janela();}
     else if(gv_zone==4){
       gv_zone=grid;
       if(grid==0){gv_lin=gv_top+gv_vis(GV_BASE)-1;if(gv_lin>=gv_match)gv_lin=gv_match-1;gv_janela();}
@@ -3982,18 +4835,21 @@ static int gv_event(SDL_Keycode k,int repeat){
     else if(gv_zone==2)gv_zone=gv_zona_ok(1)?1:grid;
     else if(gv_zone==1){gv_zone=grid;if(grid==0){gv_lin=gv_top;gv_janela();}}
     else if(gv_zone==0){if(gv_lin+1<gv_match)gv_mover_linha(1);else gv_zone=4;}
-    else if(gv_zone==6){if(gv_card+5<gv_match){gv_card+=5;gv_lin=gv_card;gv_janela();}else gv_zone=4;}
+    else if(gv_zone==6){if(gv_card+1<gv_match){gv_card++;gv_lin=gv_card;gv_janela();}else gv_zone=4;}
     else if(gv_zone==3){int s2=gv_sb+1;while(s2<GV_SB_N&&!gv_sb_tem(s2))s2++;if(s2<GV_SB_N)gv_sb=s2;}
     if(gv_zone==1&&gv_pin>=gv_npins)gv_pin=gv_npins-1;
     return 1;}
   if(k==SDLK_LEFT){
     if(gv_zone==0){if(!gv_tempo_passo(-1))gv_side_enter();}
-    else if(gv_zone==6){if(gv_card%5){gv_card--;gv_lin=gv_card;gv_janela();}else gv_side_enter();}
+    else if(gv_zone==6)gv_side_enter();
     else if(gv_zone==1&&gv_pin>0)gv_pin--;
     else if(gv_zone==2||(gv_zone==1&&gv_pin==0)||(gv_zone==5&&(focus==1100||focus==1104)))gv_side_enter();
     else if(gv_zone==5&&focus>1100&&focus!=1104)focus--;
     else if(gv_zone==4){
-      if(gv_chipi==2)gv_chipi=0;
+      if(gv_chipi==92)gv_chipi=91;
+      else if(gv_chipi==91)gv_chipi=gv_chip_tem(90)?90:5;
+      else if(gv_chipi==90)gv_chipi=5;
+      else if(gv_chipi==2)gv_chipi=0;
       else if(gv_chipi>=6)gv_chipi=gv_chipi==6?2:gv_chipi-1;
       else if(gv_chipi==3){gv_chipi=0;for(int i=2;gv_chip_tem(i==2?2:i+3);i++)gv_chipi=i==2?2:i+3;}
       else if(gv_chipi>3)gv_chipi--;
@@ -4002,13 +4858,17 @@ static int gv_event(SDL_Keycode k,int repeat){
   if(k==SDLK_RIGHT){
     if(gv_zone==3)gv_side_leave();
     else if(gv_zone==0)gv_tempo_passo(1);
-    else if(gv_zone==6&&gv_card%5<4&&gv_card+1<gv_match){gv_card++;gv_lin=gv_card;gv_janela();}
+    else if(gv_zone==6)return 1;
     else if(gv_zone==1&&gv_pin<gv_npins-1)gv_pin++;
     else if(gv_zone==2)gv_hbt=2;
     else if(gv_zone==5&&focus<(focus<1104?1103:1107))focus++;
     else if(gv_zone==4){
       if(gv_chipi==0)gv_chipi=gv_chip_tem(2)?2:3;
-      else if(gv_chipi==2||gv_chipi>=6){int next=gv_chipi==2?6:gv_chipi+1;gv_chipi=gv_chip_tem(next)?next:3;}
+      else if(gv_chipi==2||(gv_chipi>=6&&gv_chipi<90)){int next=gv_chipi==2?6:gv_chipi+1;gv_chipi=gv_chip_tem(next)?next:3;}
+      else if(gv_chipi==5)gv_chipi=gv_chip_tem(90)?90:91;
+      else if(gv_chipi==90)gv_chipi=91;
+      else if(gv_chipi==91)gv_chipi=92;
+      else if(gv_chipi==92)gv_chipi=92;
       else if(gv_chipi<5)gv_chipi++;
     }
     return 1;}
@@ -4034,6 +4894,16 @@ static void gv_tick(void){
     else if(SDL_GetTicks()-preview_since>=600&&strcmp(guia_preview_id(),c->id))guia_pedir_preview_id(c->id);
   }else{preview_focus[0]=0;preview_since=SDL_GetTicks();}
   if(gv_ok_desde&&!gv_ok_longo&&segurar_venceu(SDL_GetTicks(),gv_ok_desde,"guia")){gv_ok_longo=1;gv_ok_segurado();}
+  if(!strcmp(screen,"edremoto-tv")){
+    char data[CEL_CORPO_MAX+1];
+    if(celular_pegar(data,sizeof data)){
+      int auto_c=(int)js_num(data,NULL,"auto_commit",0)!=0;
+      int ok=(long)js_num(data,NULL,"reset_seq",-1)==(long)gv_edremoto_reset_seq&&edremoto_aplicar_lote(data,auto_c);
+      if(ok)gv_snap_force=1;
+      {char st[64];snprintf(st,sizeof st,"{\"s\":\"%s\",\"n\":%u}",ok?"ok":"err",gv_edremoto_reset_seq);celular_status(st);}
+      glem_aviso_curto(i18n(ok?(auto_c?"Alterações aplicadas":"Edições recebidas na fila"):"Código inválido ou sem alterações"));
+    }
+  }
   if(gv_numero[0]&&gv_numero_desde&&SDL_GetTicks()-gv_numero_desde>2000){
     const char *id=NULL;
     gv_numero_desde=0;

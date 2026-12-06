@@ -18,6 +18,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+// 1 = italic lines are drawn upright and sheared by the app, because the
+// SDL_ttf linked at run time is older than 2.0.18 and its TTF_STYLE_ITALIC
+// spaces letters wrongly (LG firmware). Set by txt_iniciar; see inclinar,
+// next to rasterLinha.
+static int italicoProprio = 0;
+
 // Quantas linhas de texto ficam guardadas ao mesmo tempo.
 //
 // 256 chegou ao limite quando a pagina de titulo passou a ter a secao de
@@ -503,6 +509,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { NV_TXT_CAPTION_STRONG_SIZE, PESO_UI(NV_TXT_CAPTION_STRONG_WEIGHT) },   // TXT_M6_CAP_FORTE
   { NV_TXT_CAPTION_SIZE, PESO_UI(NV_TXT_CAPTION_WEIGHT) },                 // TXT_M6_CAP
   { NV_TXT_NUM_SIZE, PESO_UI(NV_TXT_NUM_WEIGHT) },                         // TXT_M6_NUM
+  { NV_TXT_FLOW00_INITIAL_SIZE, PESO_UI(NV_TXT_HERO_WEIGHT) },   // TXT_PAPEL_FLOW00_INITIAL
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
@@ -521,6 +528,7 @@ static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
   { NV_TXT_OSK_GLYPH_SIZE, NV_TXT_BODY_L_WEIGHT, TXT_PAPEL_OSK_GLYPH },
   { NV_TXT_OSK_GLYPH_SIZE, NV_TXT_LABEL_WEIGHT, TXT_PAPEL_OSK_GLYPH_FOCUS },
   { NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT, TXT_PAPEL_MIN },
+  { NV_TXT_FLOW00_INITIAL_SIZE, NV_TXT_HERO_WEIGHT, TXT_PAPEL_FLOW00_INITIAL },
 };
 
 TxtEstilo txt_papel(int corpo, int peso) {
@@ -1411,6 +1419,13 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   if (escala < 0.5f) escala = 1.0f;
   escalaTxt = escala;
   if (TTF_Init() != 0) { printf("TTF_Init: %s\n", TTF_GetError()); return 0; }
+  // The SDL_ttf linked at run time (the firmware's on the LG) decides whether
+  // TTF_STYLE_ITALIC is usable: its italic spacing was fixed in 2.0.18.
+  { const SDL_version *tv = TTF_Linked_Version(); SDL_version sv; SDL_GetVersion(&sv);
+    italicoProprio = tv && SDL_VERSIONNUM(tv->major, tv->minor, tv->patch) < SDL_VERSIONNUM(2, 0, 18);
+    printf("[txt] SDL %d.%d.%d, SDL_ttf %d.%d.%d, italic %s\n", sv.major, sv.minor, sv.patch,
+           tv ? tv->major : 0, tv ? tv->minor : 0, tv ? tv->patch : 0,
+           italicoProprio ? "sheared by the app" : "TTF_STYLE_ITALIC"); }
   char base[512] = "";
   if (dirRecursos && *dirRecursos) snprintf(base, sizeof base, "%s/", dirRecursos);
   else {
@@ -1696,15 +1711,18 @@ static void estiloVolta(TTF_Font *g, TTF_Font *f, int ant) {
   if (g != f && TTF_GetFontStyle(g) != ant) TTF_SetFontStyle(g, ant);
 }
 
+// `h` (may be NULL) gets the height renderCorridas' surface will have: the
+// tallest ascent plus the deepest part below it. On SDL_ttf 2.0.14 a glyph
+// that hangs below the face's descent makes that taller than TTF_FontHeight.
 static int medirCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b, const char *s,
-                         int extra, int *w) {
+                         int extra, int *w, int *h) {
 #ifdef NV_ADDON_LAYOUT_TEST
   extern void fonte_addon_measure(void);
   fonte_addon_measure();
 #endif
   Corrida c[TXT_CORR_MAX];
-  int n = corridasDe(f, a, b, s, c, TXT_CORR_MAX), i, soma = 0;
-  if (n <= 1) { int h; return TTF_SizeUTF8(f, s, w, &h); }
+  int n = corridasDe(f, a, b, s, c, TXT_CORR_MAX), i, soma = 0, asc = 0, abaixo = 0;
+  if (n <= 1) { int ah = 0, r = TTF_SizeUTF8(f, s, w, &ah); if (h) *h = ah; return r; }
   for (i = 0; i < n; i++) {
     char pedaco[1600];
     int cw = 0, ch = 0, ant, len = c[i].fim - c[i].ini;
@@ -1716,10 +1734,16 @@ static int medirCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b, const char *s,
         if (bf) { g = bf; ex &= ~TTF_STYLE_BOLD; }
       }
       ant = estiloSoma(g, f, ex);
-      if (TTF_SizeUTF8(g, pedaco, &cw, &ch) == 0) soma += cw;
+      if (TTF_SizeUTF8(g, pedaco, &cw, &ch) == 0) {
+        int as = TTF_FontAscent(g);
+        soma += cw;
+        if (as > asc) asc = as;
+        if (ch - as > abaixo) abaixo = ch - as;
+      }
       estiloVolta(g, f, ant); }
   }
   *w = soma;
+  if (h) *h = asc + abaixo;
   return 0;
 }
 
@@ -1863,7 +1887,7 @@ static SDL_Surface *addonSurface(TxtEstilo style, const char *s, SDL_Color color
         if (f) {
           char vis[4096]; altDe(family, style, f, &a, &b);
           const char *v = visualDe(f, run, vis, sizeof vis);
-          medirCorridas(f, a, b, v, 0, &rw);
+          medirCorridas(f, a, b, v, 0, &rw, NULL);
           // Run height includes every fallback face, even during measure-only.
           Corrida c[TXT_CORR_MAX]; int nc = corridasDe(f, a, b, v, c, TXT_CORR_MAX);
           int ascent = 0, below = 0;
@@ -2109,6 +2133,71 @@ static TxtLinha linhaFamilia(TxtEstilo estilo, const char *s, int r, int g,
   return linhaCache(estilo, s, r, g, b, a, familia, enfase, NULL, NULL);
 }
 
+// ITALICO INCLINADO POR NOS, NAO PELO SDL_ttf (LG). The LG build links the
+// firmware's SDL_ttf (2.0.14 on the C2, log 29/11/2026). Its TTF_STYLE_ITALIC
+// shears the outline but places the bitmap at the UPRIGHT glyph's left edge
+// (horiBearingX), not at the sheared one's (bitmap_left), so some letters
+// land far apart and some spaces vanish: "int ricat ely made",
+// "programVisionQuest" (photos, 28/11/2026). 2.0.15 does the same. SDL_ttf
+// commit 31589bd (31/01/2019, "Lsb/Rsb positioning") places by bitmap_left;
+// first released in 2.0.18 (there is no 2.0.16 or 2.0.17).
+// Here the line is drawn upright, where the spacing is right, and the
+// finished picture is sheared by the same 12 degrees (0.207) SDL_ttf uses,
+// about the bottom row. The Outline ring (sombraSuave) is built afterwards
+// from this picture, so it follows the slant. Only when the linked SDL_ttf
+// is older than 2.0.18 (italicoProprio, set in txt_iniciar); a fixed one, as
+// bundled in the .tpk and .apk, keeps TTF_STYLE_ITALIC.
+#define TXT_INCLINA 0.207f
+
+// Columns the shear adds to a picture `h` rows tall (+1 for the column the
+// subpixel spread can reach).
+static int inclinaExtra(int h) {
+  return h > 1 ? (int)ceilf(TXT_INCLINA * (float)(h - 1)) + 1 : 0;
+}
+
+// A face that is italic already (an imported Italic/Oblique/Slanted file).
+// SDL_ttf does not shear those either; shearing again would slant it twice.
+static int faceInclinada(TTF_Font *f) {
+  const char *st = f ? TTF_FontFaceStyleName(f) : NULL;
+  return st && (SDL_strstr(st, "Italic") || SDL_strstr(st, "Oblique") ||
+                SDL_strstr(st, "Slant"));
+}
+
+// Shears `src` (ABGR8888, one colour, straight alpha) to the right, the top
+// row the most. Each row moves by a fractional amount, split between two
+// columns, so the slant has no stair steps. Takes ownership of `src`.
+static SDL_Surface *inclinar(SDL_Surface *src, SDL_Color cor) {
+  int extra = inclinaExtra(src->h), x, y;
+  SDL_Surface *out;
+  if (extra <= 0) return src;
+  out = nv_superficie(0, src->w + extra, src->h, 32, SDL_PIXELFORMAT_ABGR8888);
+  if (!out) return src;
+  SDL_FillRect(out, NULL, (Uint32)cor.r | (Uint32)cor.g << 8 | (Uint32)cor.b << 16);
+  for (y = 0; y < src->h; y++) {
+    float d = TXT_INCLINA * (float)(src->h - 1 - y);
+    int i = (int)d, wf = (int)((d - (float)i) * 256.0f + 0.5f);
+    const Uint32 *o = (const Uint32 *)((const Uint8 *)src->pixels + y * src->pitch);
+    Uint32 *dd = (Uint32 *)((Uint8 *)out->pixels + y * out->pitch);
+    if (wf >= 256) { i++; wf = 0; }
+    for (x = 0; x < src->w; x++) {
+      Uint32 sa = o[x] >> 24, a0, a1;
+      if (!sa) continue;
+      a0 = (dd[x + i] >> 24) + ((sa * (Uint32)(256 - wf)) >> 8);
+      dd[x + i] = (dd[x + i] & ((1u << 24) - 1u)) | (a0 > 255 ? 255u : a0) << 24;
+      if (wf) {
+        a1 = (dd[x + i + 1] >> 24) + ((sa * (Uint32)wf) >> 8);
+        dd[x + i + 1] = (dd[x + i + 1] & ((1u << 24) - 1u)) | (a1 > 255 ? 255u : a1) << 24;
+      }
+    }
+  }
+  SDL_FreeSurface(src);
+  return out;
+}
+
+#ifdef NV_TXT_ITALICO_TEST
+void txt_teste_italico_proprio(int ligado) { italicoProprio = ligado; }
+#endif
+
 // A superficie de uma linha ja limpa, no formato da textura.
 static SDL_Surface *rasterLinha(TxtEstilo estilo, const char *s, SDL_Color cor,
                                 TxtFamilia familia, int enfase) {
@@ -2118,6 +2207,8 @@ static SDL_Surface *rasterLinha(TxtEstilo estilo, const char *s, SDL_Color cor,
     SDL_FreeSurface(sf); return cv;
   }
   TTF_Font *fonte = fonteLegendaDe(estilo, s, familia), *alt1, *alt2;
+  const int inclina = italicoProprio && (enfase & TXT_ENF_ITALICO) && !faceInclinada(fonte);
+  if (inclina) enfase &= ~TXT_ENF_ITALICO;
   if (!fonte) return NULL;
   altDe(familia, estilo, fonte, &alt1, &alt2);
   char vis[1600];
@@ -2140,6 +2231,7 @@ static SDL_Surface *rasterLinha(TxtEstilo estilo, const char *s, SDL_Color cor,
   if (!sf) return NULL;
   SDL_Surface *cv = SDL_ConvertSurfaceFormat(sf, SDL_PIXELFORMAT_ABGR8888, 0);
   SDL_FreeSurface(sf);
+  if (cv && inclina) cv = inclinar(cv, cor);
   return cv;
 }
 
@@ -2274,6 +2366,9 @@ static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia
   }
   TTF_Font *fonte = fonteLegendaDe(estilo, s, familia);
   if (!fonte) return 0;
+  // As rasterLinha: upright + shear, same face test.
+  const int inclina = italicoProprio && (enfase & TXT_ENF_ITALICO) && !faceInclinada(fonte);
+  if (inclina) enfase &= ~TXT_ENF_ITALICO;
   altDe(familia, estilo, fonte, &a1, &a2);
   const char *v = visualDe(fonte, s, vis, sizeof vis);
   int estiloAnt, novo = 0;
@@ -2286,8 +2381,10 @@ static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia
   if (enfase) fonte = fonteComEnfase(familia, estilo, fonte, enfase, &novo);
   estiloAnt = TTF_GetFontStyle(fonte);
   if (enfase && novo != estiloAnt) TTF_SetFontStyle(fonte, novo);
-  int w = 0;
-  int ok = medirCorridas(fonte, a1, a2, v, enfaseTtf(enfase), &w);
+  int w = 0, h = 0;
+  int ok = medirCorridas(fonte, a1, a2, v, enfaseTtf(enfase), &w, &h);
+  // The shear grows with the rendered picture's real height (see medirCorridas).
+  if (inclina) w += inclinaExtra(h);
   if (enfase && novo != estiloAnt) TTF_SetFontStyle(fonte, estiloAnt);
   if (ok != 0) return 0;
   return (int)(w / ESC_T + 0.5f);

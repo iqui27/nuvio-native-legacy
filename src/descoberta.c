@@ -53,6 +53,11 @@ extern __attribute__((weak)) unsigned farol_selo(void);
 #include "servidores.h"
 #include "plex.h"
 #include "descdebounce.h"
+#include "watchstate.h"
+
+__attribute__((weak)) int wsenvio_puxar_items(WsPullItem *out, int max) {
+  (void)out; (void)max; return 0;
+}
 #include "nlanc.h"
 #include <stdint.h>   /* uintptr_t: a geracao viaja no argumento do fio */
 #include <stdio.h>
@@ -3363,6 +3368,34 @@ static ProgRegistro contRegs[PROG_MAX];
 
 // `enriquecer` = 1 paga o enfeite remoto (descEnfeitar); 0 entrega a fileira
 // crua, para a publicacao provisoria antes da rede (fioContinuar).
+static void enriquecerContinuar(CatItem *itens, int n) {
+  if (!itens || n <= 0) return;
+  CatItem *enfeitadas = malloc(sizeof *enfeitadas * (size_t)n);
+  if (enfeitadas) {
+    int i, ni, j;
+    memcpy(enfeitadas, itens, sizeof *enfeitadas * (size_t)n);
+    // A reserva exibida na rodada offline nao e um titulo resolvido.
+    // Enfeitar completa somente campos vazios; deixe-o substituir essa
+    // reserva quando a rede voltar, sem apagar a copia que a UI ja tem.
+    for (i = 0; i < n; i++)
+      if (!strcmp(enfeitadas[i].titulo,
+                  i18n(!strcmp(enfeitadas[i].tipo, "series") ? "Programa de TV" : "Filme")))
+        enfeitadas[i].titulo[0] = 0;
+    ni = descEnfeitar(enfeitadas, n);
+    for (i = 0; i < n; i++)
+      for (j = 0; j < ni; j++)
+        if (!strcmp(itens[i].imdb, enfeitadas[j].imdb) &&
+            !strcmp(itens[i].tipo, enfeitadas[j].tipo)) {
+          itens[i] = enfeitadas[j]; break;
+        }
+    free(enfeitadas);
+  }
+  for (int i = 0; i < n; i++)
+    if (!itens[i].titulo[0])
+      snprintf(itens[i].titulo, sizeof itens[i].titulo, "%s",
+               i18n(!strcmp(itens[i].tipo, "series") ? "Programa de TV" : "Filme"));
+}
+
 static int continuarLocalLer(CatItem *saida, int max, int enriquecer) {
   ProgRegistro *regs = contRegs;
   int k, i, n = 0;
@@ -3417,32 +3450,7 @@ static int continuarLocalLer(CatItem *saida, int max, int enriquecer) {
   // isso era perda de registro (#158), sobretudo kitsu/tmdb e providers
   // offline. Enriquece uma copia e reaplica por identidade; uma falha deixa
   // os metadados conhecidos (ou a reserva da UI), sem inventar arte.
-  if (n > 0 && enriquecer) {
-    CatItem *enfeitadas = malloc(sizeof *enfeitadas * (size_t)n);
-    if (enfeitadas) {
-      int ni, j;
-      memcpy(enfeitadas, saida, sizeof *enfeitadas * (size_t)n);
-      // A reserva exibida na rodada offline nao e um titulo resolvido.
-      // Enfeitar completa somente campos vazios; deixe-o substituir essa
-      // reserva quando a rede voltar, sem apagar a copia que a UI ja tem.
-      for (i = 0; i < n; i++)
-        if (!strcmp(enfeitadas[i].titulo,
-                    i18n(!strcmp(enfeitadas[i].tipo, "series") ? "Programa de TV" : "Filme")))
-          enfeitadas[i].titulo[0] = 0;
-      ni = descEnfeitar(enfeitadas, n);
-      for (i = 0; i < n; i++)
-        for (j = 0; j < ni; j++)
-          if (!strcmp(saida[i].imdb, enfeitadas[j].imdb) &&
-              !strcmp(saida[i].tipo, enfeitadas[j].tipo)) {
-            saida[i] = enfeitadas[j]; break;
-          }
-      free(enfeitadas);
-    }
-    for (i = 0; i < n; i++)
-      if (!saida[i].titulo[0])
-        snprintf(saida[i].titulo, sizeof saida[i].titulo, "%s",
-                 i18n(!strcmp(saida[i].tipo, "series") ? "Programa de TV" : "Filme"));
-  }
+  if (n > 0 && enriquecer) enriquecerContinuar(saida, n);
   if (n) printf("[desc] continuar assistindo local: %d\n", n);
   return n;
 }
@@ -3637,7 +3645,7 @@ static int filtrarRemoto(CatItem *v, int n, int (*aSeguir)(const char *),
     // aparecer como "em andamento" por alguns minutos. O desempate e por
     // instante — um registro local mais VELHO que o paused_at remoto nao
     // manda em nada.
-    { ProgRegistro r; char id[24], chave[48];
+    { ProgRegistro r; char id[48], chave[64];
       int tt = v[i].temporada, ee = v[i].episodio;
       prog_content_id(id, sizeof id, v[i].imdb, &tt, &ee);
       prog_chave(chave, sizeof chave, id, tt, ee);
@@ -3822,6 +3830,8 @@ static int contaASeguir(CatItem *lista, int n, int max, int comOutraFonte) {
 }
 
 
+static int wsNuncaASeguir(const char *id) { (void)id; return 0; }
+
 static int montarContinuar(CatItem *saida, int max) {
   // Discovery also runs for tracker-only users, without Nuvio cloud sync.
   if (contapend_reenviar) contapend_reenviar();
@@ -3829,16 +3839,15 @@ static int montarContinuar(CatItem *saida, int max) {
   // num fio so — a mesma razao do vetor de Decl mais abaixo.
   static CatItem doTrakt[CONT_MAX], daConta[CONT_MAX];
   // Tres fontes: conta, Trakt e Simkl, cada uma com ate CONT_MAX.
-  static Cand juntos[CONT_MAX * 4];
-  // Os REMOTOS numa lista so (Trakt e Simkl), por ponteiro. E ela que a conta
-  // enfrenta abaixo: para a regra "a mesma obra entra uma vez, a mais recente
-  // ganha", Trakt e Simkl sao a mesma pergunta feita a dois servicos.
-  static CatItem *remotos[CONT_MAX * 3];
+  static Cand juntos[CONT_MAX * 5];
+  // Os REMOTOS numa lista so (Trakt, Simkl, servidores e watch_state), por ponteiro.
+  static CatItem *remotos[CONT_MAX * 3 + WS_PULL_MAX];
   // O lote do Simkl vai no HEAP e so quando e pedido: 12 CatItem sao ~190 KB,
   // e na Samsung (teto de 128 MiB do WebAssembly) nao se paga isso em BSS para
   // quem nunca vinculou o Simkl.
-  CatItem *doSimkl = NULL, *doServidor = NULL;
-  int nT, nS = 0, nR = 0, nL, nJ = 0, i, j, fora = 0, repetidos = 0;
+  CatItem *doSimkl = NULL, *doServidor = NULL, *doWs = NULL;
+  WsPullItem *doWsRaw = NULL;
+  int nT, nS = 0, nR = 0, nL, nJ = 0, i, j, fora = 0, repetidos = 0, capWs = 0;
 
   // FONTE ESCOLHIDA EM AJUSTES (AJ_CWF_*). 0 = todas, 1 = so a conta Nuvio,
   // 2 = so o Trakt, 3 = so o Simkl. Existe porque quem usa a conta Nuvio e
@@ -3859,6 +3868,7 @@ static int montarContinuar(CatItem *saida, int max) {
   int querConta = fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_CONTA;
   int querTrakt = fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_TRAKT;
   int querSimkl = (fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_SIMKL) && simkl_ativo();
+  int querWs    = (fonte == AJ_CWF_AMBAS);
 
   if (max > CONT_MAX) max = CONT_MAX;
   __atomic_add_fetch(&cwGer, 1u, __ATOMIC_RELAXED);
@@ -3918,6 +3928,95 @@ static int montarContinuar(CatItem *saida, int max) {
         if (achou < 0) remotos[nR++] = &doServidor[i];
         else if (instanteDaConta(&doServidor[i]) > instanteDaConta(remotos[achou]))
           remotos[achou] = &doServidor[i];
+      }
+    }
+  }
+  if (querWs) {
+    doWsRaw = calloc(WS_PULL_MAX, sizeof *doWsRaw);
+    if (doWsRaw) {
+      int nwr = wsenvio_puxar_items(doWsRaw, WS_PULL_MAX);
+      // Process all bounded pull items before dedupe/filtering; a CONT_MAX cut
+      // here lets duplicate episodes consume slots that later works can fill.
+      capWs = nwr < WS_PULL_MAX ? nwr : WS_PULL_MAX;
+      if (capWs > 0) doWs = calloc((size_t)capWs, sizeof *doWs);
+      if (doWs) {
+        int nw = 0;
+        long long agoraS = (long long)time(NULL);
+        for (i = 0; i < nwr && nw < capWs; i++) {
+          const WsPullItem *wi = &doWsRaw[i];
+          CatItem *c;
+          const char *baseId;
+          char cid[48], chave[64];
+          ProgRegistro pr;
+          long long atS, retMs;
+          int pct, catOk, ehSerie;
+          if (wi->played) continue;
+          pct = ws_pull_pct(wi);
+          if (!emAndamento(pct)) continue;
+          ehSerie = !strcmp(wi->tipo, "series");
+          if (ehSerie && (!wi->temSeason || wi->season < 0 || wi->episode <= 0)) continue;
+          baseId = wi->metaId[0] ? wi->metaId : wi->videoId;
+          prog_content_id(cid, sizeof cid, baseId, NULL, NULL);
+          if (!cid[0]) continue;
+          atS = wi->atS;
+          if (atS > agoraS + 86400) atS = agoraS + 86400;
+          retMs = (atS > 0 && atS <= 4102444800LL) ? atS * 1000LL : 0;
+          prog_chave(chave, sizeof chave, cid, ehSerie ? wi->season : 0, ehSerie ? wi->episode : 0);
+          if (prog_por_chave(chave, &pr) && pr.durSeg > 1.0 && pr.lastWatchedMs > retMs &&
+              !emAndamento((int)(100.0 * pr.posSeg / pr.durSeg))) {
+            fora++;
+            continue;
+          }
+          c = &doWs[nw];
+          memset(c, 0, sizeof *c);
+          catOk = cat_copiar_por_id(cid, wi->tipo, c);
+          if (!catOk) c->titulo[0] = 0;
+          c->rewatch = 0;
+          if (ehSerie) {
+            if (catOk && (c->temporada != wi->season || c->episodio != wi->episode)) {
+              c->nomeEpisodio[0] = 0;
+              c->tvdbEp = 0;
+            }
+            snprintf(c->tipo, sizeof c->tipo, "series");
+            c->temporada = wi->season;
+            c->episodio = wi->episode;
+            snprintf(c->imdb, sizeof c->imdb, "%s:%d:%d", cid, wi->season, wi->episode);
+          } else {
+            snprintf(c->tipo, sizeof c->tipo, "movie");
+            snprintf(c->imdb, sizeof c->imdb, "%s", cid);
+            c->temporada = c->episodio = 0;
+            c->nomeEpisodio[0] = 0;
+            c->tvdbEp = 0;
+          }
+          c->progresso = pct;
+          c->retomadoMs = retMs;
+          c->restanteMin = 0;
+          if (wi->durMs > 0 && wi->durMs <= 2592000000LL) {
+            long long pos = wi->posMs >= 0 ? wi->posMs
+                                           : (long long)((double)wi->durMs * pct / 100.0);
+            long long rem = wi->durMs - pos;
+            if (rem > 0 && rem <= 2592000000LL) c->restanteMin = (int)(rem / 60000.0 + 0.5);
+          }
+          nw++;
+        }
+        nw = filtrarRemoto(doWs, nw, wsNuncaASeguir, &fora);
+        { int w = 0;
+          for (i = 0; i < nw; i++)
+            if (emAndamento(doWs[i].progresso)) { if (w != i) doWs[w] = doWs[i]; w++; }
+            else fora++;
+          nw = w;
+        }
+        if (nw > 0) enriquecerContinuar(doWs, nw);
+        for (i = 0; i < nw; i++) {
+          int k, achou = -1;
+          for (k = 0; k < nR && achou < 0; k++)
+            if (mesmaObra(remotos[k], &doWs[i])) achou = k;
+          if (achou < 0) {
+            if (nR < (int)(sizeof remotos / sizeof *remotos)) remotos[nR++] = &doWs[i];
+          } else if (candidatoVence(&doWs[i], remotos[achou])) {
+            remotos[achou] = &doWs[i];
+          }
+        }
       }
     }
   }
@@ -4027,10 +4126,10 @@ static int montarContinuar(CatItem *saida, int max) {
   // "Proximos episodios" com eles. `showUnairedNextUp` desligado os tira de vez
   // (shouldShowNextUpEpisodeForContinueWatching do web): antes esta preferencia
   // tambem nao era lida por ninguem.
-  { static CwoItem cwo[CONT_MAX * 4];
-    static Cand ordenados[CONT_MAX * 4];
-    static int perm[CONT_MAX * 4];
-    static const char *futIds[CONT_MAX * 4];
+  { static CwoItem cwo[CONT_MAX * 5];
+    static Cand ordenados[CONT_MAX * 5];
+    static int perm[CONT_MAX * 5];
+    static const char *futIds[CONT_MAX * 5];
     long long agora = (long long)time(NULL) * 1000LL;
     int modo = ajustes_cw_ordem(), naoExibidos = ajustes_cw_mostrar_nao_exibidos();
     int proxFora = 0, escondidos = 0, semData = 0, principal, nFut = 0, mp, mf, w = 0;
@@ -4135,6 +4234,8 @@ static int montarContinuar(CatItem *saida, int max) {
       fflush(stdout);
       free(doSimkl);
       free(doServidor);
+      free(doWs);
+      free(doWsRaw);
       return k;
     }
   }
@@ -4145,6 +4246,7 @@ static int montarContinuar(CatItem *saida, int max) {
              saida[i].episodio, saida[i].progresso, juntos[i].ms,
              juntos[i].item >= daConta && juntos[i].item < daConta + CONT_MAX ? "conta"
              : doSimkl && juntos[i].item >= doSimkl && juntos[i].item < doSimkl + CONT_MAX ? "simkl"
+             : doWs && juntos[i].item >= doWs && juntos[i].item < doWs + capWs ? "watch_state"
              : "trakt");
   }
   // O que ja foi localizado antes entra AQUI, sem rede: a fileira nao pisca em
@@ -4179,6 +4281,8 @@ static int montarContinuar(CatItem *saida, int max) {
   // O lote do Simkl ja foi COPIADO para `saida` acima; nada mais aponta nele.
   free(doSimkl);
   free(doServidor);
+  free(doWs);
+  free(doWsRaw);
   return nJ;
 }
 

@@ -366,6 +366,20 @@ static const char *uxSinonimos(int op) {
       return "seekr miniatura barra tempo previa avanco retrocesso";
     case AJ_GUIA_PREVIA_GRANDE:
       return "guia tv previa preview grande pequena tamanho hero destaque video canto";
+    case AJ_GUIA_PREVIA_DESTACAR:
+      return "guia tv previa preview iniciar destacar selecionar";
+    case AJ_GUIA_PREVIA_SOM:
+      return "guia tv previa preview som mudo audio volume";
+    case AJ_GUIA_DIAS:
+      return "guia tv alcance dias epg programacao memoria ram";
+    case AJ_LIVETV_AGRUPAR:
+      return "guia tv agrupar variantes fontes canais fhd hd sd";
+    case AJ_GUIA_ORDEM:
+      return "guia tv ordem canais categorias contas";
+    case AJ_EPG_MEMORIA:
+      return "guia tv epg programacao memoria ram automatica baixa";
+    case AJ_TIMESHIFT_LOCAL:
+      return "live tv timeshift pausar voltar pendrive usb gravar proxy ao vivo";
     case AJ_MINIATURA_RES: case AJ_PREVIA_PROVEDOR: case AJ_OPENSEEK_SERVIDOR: case AJ_OPENSEEK_PAREAR: case AJ_OPENSEEK_ESTADO:
     case AJ_OPENSEEK_COMPART: case AJ_OPENSEEK_AJ_M30: case AJ_OPENSEEK_AJ_M5: case AJ_OPENSEEK_AJ_M1: case AJ_OPENSEEK_AJ_P1: case AJ_OPENSEEK_AJ_P5: case AJ_OPENSEEK_AJ_P30: case AJ_OPENSEEK_DESFAZER: case AJ_OPENSEEK_REJEITAR:
       return "openseek convite biblioteca compartilhada convidado ajuste seekr servidor proprio miniatura barra tempo previa parear pareamento nas";
@@ -385,6 +399,37 @@ static const char *uxSinonimos(int op) {
       return "farol gosto zerar apagar limpar resetar";
     case AJ_FAROL_LLM_SO_ESTA_TV:
       return "farol gosto llm ia privacidade tv consentimento infantil";
+    case AJ_GUIA_NOMES_LIMPOS:
+      return "guia tv nomes limpos make beautiful limpar prefixos br uk hd 4k h265";
+    case AJ_GUIA_TRANSPARENTE:
+      return "guia tv transparente translucido overlay video ao vivo sobreposicao";
+    case AJ_TELA_INICIAL:
+      return "tela inicial abrir startup home guia ao vivo inicio";
+    case AJ_PERFIL_LIVETV:
+      return "perfil live tv ao vivo acesso bloquear infantil habilitar";
+    case AJ_ESPORTES_SEM_SPOILER:
+      return "esportes sem spoiler spoilers esconder placar resultado jogos";
+    case AJ_ESPORTES_AUTOSINTONIA:
+      return "esportes autosintonia troca automatica sintonia inicio jogo lembrete";
+    case AJ_AUDIO_PASSTHROUGH:
+      return "audio passthrough global hdmi bitstream receiver som barra";
+    case AJ_BITSTREAM_TRUEHD:
+      return "audio bitstream passthrough truehd dolby atmos lossless";
+    case AJ_BITSTREAM_DTSHD:
+      return "audio bitstream passthrough dtshd dts-hd ma dts:x";
+    case AJ_BITSTREAM_EAC3:
+      return "audio bitstream passthrough eac3 e-ac-3 dd+ dolby digital plus";
+    case AJ_COR_PLAYER_VERMELHA: case AJ_COR_PLAYER_VERDE:
+    case AJ_COR_PLAYER_AMARELA: case AJ_COR_PLAYER_AZUL:
+      return "tecla cor colorida controle remoto player f1 f2 f3 f4 vermelha verde amarela azul atalho";
+    case AJ_COR_GUIA_VERMELHA: case AJ_COR_GUIA_VERDE:
+    case AJ_COR_GUIA_AMARELA: case AJ_COR_GUIA_AZUL:
+      return "tecla cor colorida controle remoto guia f1 f2 f3 f4 vermelha verde amarela azul atalho";
+    case AJ_DVR_SMB_ATIVO:
+      return "dvr gravacao smb espelhamento rede nas lan android desktop webos tizen";
+    case AJ_DVR_SMB_HOST: case AJ_DVR_SMB_SHARE: case AJ_DVR_SMB_USER:
+    case AJ_DVR_SMB_PASS: case AJ_DVR_SMB_TESTAR:
+      return "dvr gravacao smb servidor nas ip compartilhamento pasta usuario senha testar lan";
     default: return "";
   }
 }
@@ -404,7 +449,7 @@ static const char *uxCaminhoAntigo(int op) {
     case AJ_JF_LIGADO: case AJ_JF_SERVIDOR: case AJ_JF_ENTRAR: case AJ_JF_SAIR:
     case AJ_EM_SERVIDOR: case AJ_EM_ENTRAR: case AJ_EM_SAIR:
     case AJ_PX_ENTRAR: case AJ_PX_SERVIDOR: case AJ_PX_SAIR:
-    case AJ_PERFIL_ATIVO: case AJ_REMEMBER_PROFILE: case AJ_AJUSTES_DO_PRINCIPAL: case AJ_SYNC: case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_AMIGOS_PERFIS: case AJ_SAIR:
+    case AJ_PERFIL_ATIVO: case AJ_REMEMBER_PROFILE: case AJ_AJUSTES_DO_PRINCIPAL: case AJ_SYNC: case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_PERFIL_LIVETV: case AJ_AMIGOS_PERFIS: case AJ_SAIR:
     case AJ_TRAKT: case AJ_SIMKL: case AJ_DISCORD: case AJ_SALVOS_DEST: case AJ_CW_FONTE: case AJ_CW_PROXIMO: case AJ_ENQUETES:
     case AJ_HIST_CONTA: case AJ_SOCIAL:
     case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS:

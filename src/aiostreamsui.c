@@ -226,6 +226,7 @@ typedef struct {
   AioFormatPreview formatPreview;
   int hasFormatPreview;
   AioHealthResult *healthResult;
+  AioUsenetDiag cachedUsenetDiag;
   AioSyncResolveResult *syncResult;
   AioVariantsEvalResult *variantsResult;
   AioCommunityList *communityList;
@@ -267,6 +268,8 @@ static AioCommunityList *entregaCommunity;
 typedef struct {
   unsigned geracao;
   int op, instalar, diagnostic, forceOverwrite, authMode, pendingSessionUpgrade, nTouched, scopePerfil;
+  int hasUserData;
+  AioUsenetDiag fallbackUsenet;
   char base[2048], host[256], apiBase[1024], id[128], tipo[32];
   char auth[2048], authOrigin[256], authApiBase[1024], scope[96], scopeUser[128], createPassword[768];
   char *r0Json, *payloadJson;
@@ -442,10 +445,15 @@ static void editRefreshCache(void) {
   editState.cachedDiffN = 0;
   editState.cachedExcludeUncached = snap.regraUncached;
   editState.cachedCleanResults = -1;
+  memset(&editState.cachedUsenetDiag, 0, sizeof editState.cachedUsenetDiag);
   for (int i = 0; i < AIO_MAX; i++) editState.cachedPresetActive[i] = -1;
   const char *viewSrc = editState.draftJson ? editState.draftJson : editState.r0Json;
   size_t viewLen = editState.draftJson ? editState.draftLen : editState.r0Len;
-  if (!viewSrc || !viewLen) return;
+  if (!viewSrc || !viewLen) {
+    if (snap.configurada) editState.cachedUsenetDiag = snap.usenet;
+    return;
+  }
+  aio_diagnose_usenet(viewSrc, &editState.cachedUsenetDiag);
   if (!editState.arenaReady && !aiojson_arena_init(&editState.arena, AIOJSON_DEFAULT_ARENA_CAP)) return;
   editState.arenaReady = 1;
   aiojson_arena_reset(&editState.arena);
@@ -627,16 +635,18 @@ static int manifestConfig(AioSnapshot *s, const char *manifest) {
             bits = (bits << 6) | (unsigned)(v - alphabet); count += 6;
             if (count >= 8) { count -= 8; raw[n++] = (char)(bits >> count); }
           }
-          if (valid && n && aio_json_valid(raw) && *raw == '{') {
-            aio_configuracao(s, raw); ok = s->configurada;
+          const char *trimmed = raw;
+          while (*trimmed && isspace((unsigned char)*trimmed)) trimmed++;
+          if (valid && n && aio_json_valid(raw) && *trimmed == '{') {
+            aio_configuracao(s, trimmed); ok = s->configurada;
             if (ok) { s->configAccess = AIO_UNKNOWN; s->configEmbedded = 1; }
           }
-          memset(raw, 0, len + 1); free(raw);
+          wipeBuf(raw, len + 1); free(raw);
         }
       }
     }
   }
-  if (expanded) { memset(expanded, 0, strlen(expanded)); free(expanded); }
+  if (expanded) { wipeBuf(expanded, strlen(expanded)); free(expanded); }
   return ok;
 }
 static int extractRawUserData(const char *body, size_t bodyLen, char **outJson, size_t *outLen,
@@ -884,6 +894,10 @@ static void *worker(void *arg) {
                 } else if (p->op == AIO_OP_HEALTH_TEST) {
                   wHealthRes = calloc(1, sizeof *wHealthRes);
                   if (wHealthRes && !aio_parse_health_test(body, wHealthRes)) { free(wHealthRes); wHealthRes = NULL; }
+                  if (wHealthRes) {
+                    if (p->hasUserData) aio_health_append_usenet(wHealthRes, ud);
+                    else aio_health_append_usenet_diag(wHealthRes, &p->fallbackUsenet);
+                  }
                 } else if (p->op == AIO_OP_SYNC_RESOLVE) {
                   wSyncRes = calloc(1, sizeof *wSyncRes);
                   if (wSyncRes && !aio_parse_sync_resolve(body, wSyncRes)) { free(wSyncRes); wSyncRes = NULL; }
@@ -892,6 +906,18 @@ static void *worker(void *arg) {
                   if (wVariantsRes && !aio_parse_variants_eval(body, wVariantsRes)) { free(wVariantsRes); wVariantsRes = NULL; }
                 }
                 wipeBuf(body, strlen(body)); free(body); body = NULL;
+              }
+            } else if (p->op == AIO_OP_HEALTH_TEST) {
+              AioUsenetDiag udiag = {0};
+              int hasDiag = p->hasUserData
+                ? (aio_diagnose_usenet(ud, &udiag) && udiag.status != AIO_USENET_NONE)
+                : (p->fallbackUsenet.status != AIO_USENET_NONE && (udiag = p->fallbackUsenet, 1));
+              if (hasDiag) {
+                wHealthRes = calloc(1, sizeof *wHealthRes);
+                if (wHealthRes) {
+                  wHealthRes->ok = 1;
+                  aio_health_append_usenet_diag(wHealthRes, &udiag);
+                }
               }
             }
             aiojson_arena_free(&qa);
@@ -1383,6 +1409,7 @@ static void startLogoutSession(void) {
   clearAuthorization();
   snap.configAccess = AIO_RESTRICTED;
   if (!snap.configEmbedded) snap.configurada = 0;
+  editRefreshCache();
   snprintf(mensagem, sizeof mensagem, "%s", i18n("Sessão encerrada neste aparelho."));
 }
 
@@ -1514,8 +1541,7 @@ static int subVoltar(void);
 static void subReceber(const char *texto);
 static void subSecoes(void);
 static void openSub(int modo, int idx, int retFoco);
-static void startSubTextKbd(int kind, const char *path, const char *titulo, const char *dica,
-                            int maxLen, int secret, const char *inicial);
+static void startCustomAddonInput(void);
 static int editArrCount(const char *arrPath);
 static int editReadStr(const char *dotPath, char *dst, size_t n, const char *fallback);
 static int editCycleTriBool(const char *dotPath);
@@ -1567,6 +1593,7 @@ static void connectStart(void) {
   connectState=aiopair_state(connectUrl,sizeof connectUrl);
 }
 static void acao(void) {
+  if (entrada == 30) return;
   if(lateral) {
     if(PAINEL+foco!=pagina) previa(foco);
     lateral=0; foco=pagina==PAINEL?dashboardFoco:0; navigationCount=0;
@@ -1660,12 +1687,17 @@ static void acao(void) {
       }
     }
     else if(foco==n) ajustes_definir_p2p_ligado(!ajustes_p2p_ligado());
-    else if(foco==n+1) snprintf(mensagem,sizeof mensagem,"%s",i18n("O AIOStreams suporta Usenet por provedores compatíveis. Reproduzir NZB direto exige integração."));
+    else if(foco==n+1) {
+      if (editState.cachedUsenetDiag.status != AIO_USENET_NONE && editState.cachedUsenetDiag.summary[0])
+        snprintf(mensagem, sizeof mensagem, "%s", editState.cachedUsenetDiag.summary);
+      else
+        snprintf(mensagem,sizeof mensagem,"%s",i18n("O AIOStreams suporta Usenet por provedores compatíveis. Reproduzir NZB direto exige integração."));
+    }
     else if(foco==n+2) openSub(SUB_FONTES_SERVICOS, 0, foco);
     else if(foco==n+3) openSub(SUB_FONTES_POSTERS, 0, foco);
     else if(foco==n+4) openSub(SUB_FONTES_PRESETS, 0, foco);
     else if(foco==n+5) openSub(SUB_FONTES_MARKETPLACE, 0, foco);
-    else if(foco==n+6) startSubTextKbd(25, "presets", i18n("Add-on personalizado (URL)"), i18n("Cole pelo celular. O link pessoal permanece oculto."), 512, 1, NULL);
+    else if(foco==n+6) startCustomAddonInput();
     else if(foco==n+7) campo(2);
     else mudar(editPendingCount() > 0 ? REVISAR : SERVICOS);
   } else if(pagina==FILTROS) {
@@ -1821,6 +1853,14 @@ void aioui_evento(const SDL_Event *e) {
   if(teclado_aberto()) { teclado_evento(e); return; }
   if(e->type!=SDL_KEYDOWN) return;
   SDL_Keycode k=e->key.keysym.sym;
+  if (entrada == 30) {
+    if (nv_tecla_voltar(e)) {
+      celb_fechar_dono(CELB_TECLADO);
+      entrada = subInputKind = 0;
+      mensagem[0] = 0;
+    }
+    return;
+  }
   if(connectOpen) {
     if(nv_tecla_voltar(e)) { aiopair_close(); connectOpen=0; }
     else if(k==SDLK_LEFT || k==SDLK_UP) connectFocus=0;
@@ -1908,7 +1948,7 @@ void aioui_evento(const SDL_Event *e) {
   else if((k==SDLK_RETURN || k==SDLK_KP_ENTER) && !e->key.repeat) acao();
 }
 static void receber(const char *texto) {
-  if (entrada >= 20) { subReceber(texto); entrada = 0; return; }
+  if (entrada >= 20) { subReceber(texto); entrada = subInputKind = 0; return; }
   char origem[256] = "", api[1024] = "";
   if(entrada==4) {
     if(!texto[0] || strlen(texto)>=sizeof configUuid || strspn(texto,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")!=strlen(texto)) return;
@@ -1961,7 +2001,11 @@ void aioui_atualizar(float dt,Uint32 agora) {
   if(saindo) { if(abertura<=0) encerrar(); return; }
   if(perfil!=perfis_ativo() || strcmp(usuario,sessao_usuario()) || (indice>=0 && versao!=addons_versao())) { fechar(); return; }
   if(teclado_aberto()) teclado_atualizar(dt,agora);
-  if(entrada) {
+  if (entrada == 30 && !celb_embutido(CELB_TECLADO)) {
+    entrada = subInputKind = 0;
+    mensagem[0] = 0;
+  }
+  if(entrada && entrada != 30) {
     int r=teclado_resultado();
     if(r==TECLADO_PRONTO) { receber(teclado_texto()); teclado_esquecer(); }
     else if(r==TECLADO_CANCELOU) { entrada=0; wipeBuf(configUuid,sizeof configUuid); }
@@ -1987,9 +2031,11 @@ void aioui_atualizar(float dt,Uint32 agora) {
     char texto[2048];
     int chegou = entrada == 30 ? celb_pegar(CELB_TECLADO, texto, sizeof texto) : celular_pegar(texto, sizeof texto);
     if(chegou) {
+      int phoneSubInput = entrada == 30;
+      if (phoneSubInput) mensagem[0] = 0;
       receber(texto);
       wipeBuf(texto,sizeof texto);
-      if(entrada == 3) celular_fechar();
+      if(!phoneSubInput) celular_fechar();
     }
   }
   int syncPendente = 0;
@@ -2101,6 +2147,7 @@ void aioui_atualizar(float dt,Uint32 agora) {
           memcpy(snap.detalhe, entrega.detalhe, sizeof snap.detalhe);
           memcpy(snap.regras, entrega.regras, sizeof snap.regras);
           memcpy(snap.resumo, entrega.resumo, sizeof snap.resumo);
+          snap.usenet = entrega.usenet;
           editRefreshCache();
           desc_repetir(); desc_remontar_fileiras();
           if (pagina == REVISAR) mudar(CONTA);
@@ -2184,6 +2231,7 @@ void aioui_atualizar(float dt,Uint32 agora) {
         }
         if((configAuth[0] || authMode != AIO_AUTH_NONE) && snap.configAccess==AIO_RESTRICTED) {
           clearAuthorization();
+          editRefreshCache();
           snprintf(mensagem,sizeof mensagem,"%s",i18n("Acesso recusado. Confira UUID e senha."));
         }
         if(!snap.valida && entregaOp != AIO_OP_CREATE_USER) snprintf(mensagem,sizeof mensagem,"%s",i18n("Manifesto indisponível, inválido ou ainda exige configuração."));
@@ -3096,7 +3144,7 @@ static void secLista(float fim) {
     if(e->preenche) e->preenche(e);
     if(e->id>=0) plrui_linha_foco((GfxRect){x,yy,w,92},22,focoDe(e->id,0));
     if(e->ponto) {
-      const float *c=e->ponto==1?aioOk:e->ponto==2?aioErr:aioTexto;
+      const float *c=e->ponto==1?aioOk:e->ponto==2?aioErr:e->ponto==4?aioWarn:aioTexto;
       gfx_cor((GfxRect){x+22,yy+20,52,52},.5f,1,1,1,.09f);
       gfx_cor((GfxRect){x+41,yy+39,14,14},.5f,c[0],c[1],c[2],e->ponto==3?.4f:1);
     } else if(e->mono) monograma(e->mono,x+22,yy+20,52);
@@ -3261,8 +3309,20 @@ static void secoes(void) {
     int p2p=ajustes_p2p_ligado();
     SecLinha *e=secAdd(row,i18n("Serviços"),"aj_layers",NULL,i18n("P2P / torrents"),i18n(p2p?"Política local Nuvio: ligado":"Política local Nuvio: desligado"));
     e->tipo=SV_SELO; e->on=p2p; snprintf(e->val,sizeof e->val,"%s",i18n(p2p?"Ligado":"Desligado"));
-    e=secAdd(row+1,i18n("Serviços"),"aj_info",NULL,i18n("Usenet"),i18n("Compatível · Não configurado"));
+    e=secAdd(row+1,i18n("Serviços"),"aj_info",NULL,i18n("Usenet"),
+             (editState.cachedUsenetDiag.status!=AIO_USENET_NONE && editState.cachedUsenetDiag.summary[0])
+               ? editState.cachedUsenetDiag.summary : i18n("Compatível · Não configurado"));
     e->tipo=SV_SETA;
+    if (editState.cachedUsenetDiag.status == AIO_USENET_BRIDGE_OK) {
+      e->ponto = 1;
+      snprintf(e->val, sizeof e->val, "OK");
+    } else if (editState.cachedUsenetDiag.status == AIO_USENET_UNCERTAIN) {
+      e->ponto = 4;
+      snprintf(e->val, sizeof e->val, "%s", i18n("Aviso"));
+    } else if (editState.cachedUsenetDiag.status == AIO_USENET_NO_BRIDGE) {
+      e->ponto = 2;
+      snprintf(e->val, sizeof e->val, "%s", i18n("Falha"));
+    }
     char svcSub[96], postSub[96], preSub[96], mpSub[96];
     snprintf(svcSub, sizeof svcSub, "%d %s · %s", editArrCount("services"), i18n("Serviços"), i18n("Credenciais ocultas"));
     SecLinha *eSvc = secAdd(row+2, i18n("Editor nativo"), "aj_database", NULL, i18n("Serviços e credenciais"), svcSub);
@@ -3283,12 +3343,17 @@ static void secoes(void) {
     float fim=secBotoes(ids,nomes,2);
     secLista(fim);
     if(!snap.addons) bloco(i18n("Conecte a configuração para ver addons e serviços. O manifesto não revela suas chaves."),secL+40,fim-130,secLW-80,3);
-    secTopo(serv?serv:i18n("Serviços"),i18n(serv?"Conectado":"Não configurado"),serv?aioOk:NULL,0,i18n("Debrid por torrent usa HTTPS. A regra local não altera restrições da instância."));
-    char n[16];
-    snprintf(n,sizeof n,"%d",emCache); secFato(i18n("Em cache"),n,NULL);
-    snprintf(n,sizeof n,"%d",semCache); secFato(i18n("Sem cache"),n,NULL);
-    snprintf(n,sizeof n,"%d",httpDireto); secFato(i18n("HTTP direto"),n,NULL);
-    secBotoesFatos(nLinhas()-2,nLinhas()-1);
+    if (entrada == 30) {
+      celb_desenhar_em(CELB_TECLADO, (GfxRect){secFX + NV_SP_FLOW00_INSET, secFY,
+                       secFW - 2 * NV_SP_FLOW00_INSET, INFINITY}, 1);
+    } else {
+      secTopo(serv?serv:i18n("Serviços"),i18n(serv?"Conectado":"Não configurado"),serv?aioOk:NULL,0,i18n("Debrid por torrent usa HTTPS. A regra local não altera restrições da instância."));
+      char n[16];
+      snprintf(n,sizeof n,"%d",emCache); secFato(i18n("Em cache"),n,NULL);
+      snprintf(n,sizeof n,"%d",semCache); secFato(i18n("Sem cache"),n,NULL);
+      snprintf(n,sizeof n,"%d",httpDireto); secFato(i18n("HTTP direto"),n,NULL);
+      secBotoesFatos(nLinhas()-2,nLinhas()-1);
+    }
   } else if(pagina==LINKS) {
     int row=0;
     for(int i=0;i<snap.resultados;i++) if(strcmp(snap.resultado[i].tipo,"HTTP") && strcmp(snap.resultado[i].tipo,"P2P") && strcmp(snap.resultado[i].tipo,"Desconhecido")) {
@@ -3653,6 +3718,7 @@ void aioui_shot(int p,const AioSnapshot *s) {
   memset(dashboardLinha,0,sizeof dashboardLinha); memset(dashboardScroll,0,sizeof dashboardScroll); memset(dashboardVel,0,sizeof dashboardVel);
   ultimaAtualizacao=time(NULL);
   aberto=1; pagina=p; snap=*s; foco=p==TITULO?2:0; lateral=0; regraSelecionada=linkSelecionado=-1; evidenciaSelecionada=0;
+  editRefreshCache();
   snprintf(host,sizeof host,"%s",hosts[0]); snprintf(apiBase,sizeof apiBase,"%s",hosts[0]); qrAtual();
 }
 #endif

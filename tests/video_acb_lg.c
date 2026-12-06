@@ -106,6 +106,7 @@ void mkvass_aceitar_imagem(int sim) { (void)sim; }
 void capmkv_zerar(void) { }
 static int dts_seek_calls;
 void dts_playback_seek(DtsPlayback *p,double t) { (void)p;(void)t;dts_seek_calls++; }
+void dts_playback_seek_internal(DtsPlayback *p,double t) { (void)p;(void)t;assert(0); }
 void dts_playback_audio(DtsPlayback *p,int stream) { (void)p;(void)stream;assert(0); }
 void dts_playback_audio_at(DtsPlayback *p,int stream,double seconds) { (void)p;(void)stream;(void)seconds;assert(0); }
 void dts_playback_subtitle(DtsPlayback *p,int stream) { (void)p;(void)stream;assert(0); }

@@ -4,7 +4,14 @@ TMPDIR="${TMPDIR%/}"
 set -eu
 cd "$(dirname "$0")/.."
 flags=()
+libs=()
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
+if [ "$(uname -s)" = Darwin ]; then flags+=(-Wl,-dead_strip)
+else
+  flags+=(-Wl,--gc-sections)
+  libs+=(-lm)
+  if pkg-config --exists sdl2 2>/dev/null; then read -r -a sdl <<< "$(pkg-config --cflags sdl2)"; flags+=("${sdl[@]}"); fi
+fi
 # Linka somente a lógica exercitada, sem inicializar SDL/AppKit nem vídeo.
 # Além de ser rápido, permite ASAN no macOS beta sem o diálogo do loader SDL.
 #
@@ -13,16 +20,10 @@ if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 # nasceu. A lista e escrita a mao, entao ela nao acompanha sozinha: o teste
 # ficou sem linkar ("_fil_unir referenced from _sincronizarFileiras") e o
 # script morria antes de rodar um caso sequer.
-if [ "$(uname -s)" = Darwin ]; then
-  cflags=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -Wno-macro-redefined)
-  libs=(-Wl,-dead_strip)
-else
-  read -r -a cflags <<< "$(pkg-config --cflags sdl2 glesv2 egl)"
-  libs=(-Wl,--gc-sections -lm -pthread)
-fi
-cc ${flags[@]+"${flags[@]}"} src/catalogo.c src/progresso.c src/focus.c src/ajustes.c src/fontefalha.c src/posterprov.c src/redeurl.c src/colecoes.c src/js.c src/catordem.c src/fileiras.c tests/dados_ler_estado_stub.c src/homefil.c src/artehero.c src/corviva.c src/cwordem.c src/cwretido.c src/curadoria.c src/buscanorm.c src/homem6.c tests/home_tex_duble.c tests/home_layout.c tests/amigosfil_stub.c tests/home_boundary_stub.c \
+cc ${flags[@]+"${flags[@]}"} src/catalogo.c src/progresso.c src/focus.c src/ajustes.c src/fontefalha.c src/posterprov.c src/redeurl.c src/colecoes.c src/js.c src/catordem.c src/fileiras.c src/homefil.c src/artehero.c src/homem6.c src/corviva.c tests/home_tex_duble.c src/cwordem.c src/cwretido.c src/curadoria.c src/buscanorm.c tests/home_layout.c tests/amigosfil_stub.c tests/dados_ler_estado_stub.c tests/home_boundary_stub.c \
   -Isrc -o ${TMPDIR:-/tmp}/nuvio-home-tests -O1 -g -ffunction-sections -fdata-sections \
-  -DCURADORIA_TESTE "${cflags[@]}" "${libs[@]}" -Wno-deprecated-declarations
+  -DCURADORIA_TESTE -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
+  -Wno-deprecated-declarations -Wno-macro-redefined ${libs[@]+"${libs[@]}"}
 # Exercise Stage's production draw step with touch ownership enabled.
 python3 - <<'PY'
 from pathlib import Path

@@ -33,7 +33,7 @@ if [ "$(uname -s)" = Darwin ] || pkg-config --exists sdl2 SDL2_image SDL2_ttf gl
   FAROL_SHOT_FONTE=tests/fluxo00_lote1_shot.c bash tests/farol_shot.sh "$saida" | tee "$log"
 else
   docker run --rm -v "$PWD":/work -v "$saida":/saida -w /work --user "$(id -u):$(id -g)" \
-    -e NUVIO_SEM_DOCKER=1 -e LIBGL_ALWAYS_SOFTWARE=1 -e HOME=/tmp nuvio-build:2.1 \
+    -e NUVIO_LOGIN_MATERIAL -e NUVIO_SEM_DOCKER=1 -e LIBGL_ALWAYS_SOFTWARE=1 -e HOME=/tmp nuvio-build:2.1 \
     bash -c 'FAROL_SHOT_FONTE=tests/fluxo00_lote1_shot.c bash tests/farol_shot.sh /saida' | tee "$log"
 fi
 grep -q '^fluxo00_lote1_shot: ok' "$log" || { echo "fluxo00_lote1_shot.sh: FALHOU"; exit 1; }

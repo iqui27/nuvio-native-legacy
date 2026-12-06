@@ -1,0 +1,4 @@
+# As tabelas irmas são sincronizadas em bloco a partir de idioma_tab.h;
+# mantê-las fora do limite de diff do Devin Review. A mestra continua analisada.
+src/idioma_*.h linguist-generated
+src/idioma_tab.h -linguist-generated

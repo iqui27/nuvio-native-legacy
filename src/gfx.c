@@ -283,6 +283,15 @@ static const char *VS =
 
 static const char *FS_CABECA =
   NV_GLSL_PREFIXO
+  // YaGL (emulador Tizen 10) trata `!` e `defined` com mesma precedencia e
+  // associatividade a esquerda em `#if`, causando SIGSEGV em `#if !defined(...)`.
+  "#ifndef GL_ES\n"
+  "#define NV_TEM_HIGHP 1\n"
+  "#else\n"
+  "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
+  "#define NV_TEM_HIGHP 1\n"
+  "#endif\n"
+  "#endif\n"
   "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
   "varying highp vec2 vUv;\n"
   "varying highp vec2 vAmb;\n"
@@ -296,7 +305,7 @@ static const char *FS_CABECA =
   "uniform float uVarre;\n"
   "uniform vec4  uVeu;     // GFX_CARD: dois veus da base (fracao, alfa)\n"
   "uniform float uDesliza;\n"
-  "#if !defined(GL_ES) || defined(GL_FRAGMENT_PRECISION_HIGH)\n"
+  "#ifdef NV_TEM_HIGHP\n"
   "uniform highp vec2 uPar;\n"
   "#else\n"
   "uniform mediump vec2 uPar;\n"
@@ -388,7 +397,7 @@ static const char *FS_CABECA =
   "  vec2 p = mod(gl_FragCoord.xy, 4.0);\n"
   "  return nv_bayer2(p * 0.5) * 0.25 + nv_bayer2(p) + 0.03125;\n"
   "}\n"
-  "#if defined(GL_FRAGMENT_PRECISION_HIGH) || !defined(GL_ES)\n"
+  "#ifdef NV_TEM_HIGHP\n"
   "float nv_ruido(){\n"
   "  highp float f = fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)));\n"
   "  return fract(52.9829189 * f);\n"
@@ -5453,7 +5462,7 @@ void gfx_borrao_encerrar(void) {
 #define NV_DESF_SRC_W 480
 #define NV_DESF_MID_H 270
 
-typedef struct { GLuint src, tex; unsigned long chave, uso; } Desf;
+typedef struct { GLuint src, tex; unsigned long chave, uso; float passo; } Desf;
 static Desf desf[NV_DESF_N];
 static GLuint desfFbo = 0, desfTmp = 0, desfTmp2 = 0, desfMid = 0;
 static int desfFalhou = 0;
@@ -5517,13 +5526,13 @@ static void desfPasso(GLuint src, GLuint dst, int w, int h, float ux, float uy) 
   gfx_rect(cheio, src, GFX_BLUR, 0, ux, uy, 0.0f, 0, 0, 0, 1.0f);
 }
 
-GLuint gfx_desfocado(GLuint src, const char *chave) {
+static GLuint desfComPasso(GLuint src, const char *chave, float passo) {
   unsigned long h = desfHash(chave);
   int i, vago = -1;
   if (!src) return 0;
   desfRelogio++;
   for (i = 0; i < NV_DESF_N; i++)
-    if (desf[i].tex && desf[i].src == src && desf[i].chave == h) {
+    if (desf[i].tex && desf[i].src == src && desf[i].chave == h && desf[i].passo == passo) {
       desf[i].uso = desfRelogio;
       return desf[i].tex;
     }
@@ -5566,8 +5575,8 @@ GLuint gfx_desfocado(GLuint src, const char *chave) {
     desfPasso(src, desfMid, NV_DESF_W, NV_DESF_MID_H, 1.0f / NV_DESF_SRC_W, 0.0f);
     desfPasso(desfMid, desfTmp, NV_DESF_W, NV_DESF_H, 0.0f, 1.0f / NV_DESF_MID_H);
     // 3-4: desfoque gaussiano, horizontal e depois vertical, no alvo 96x54.
-    desfPasso(desfTmp, desfTmp2, NV_DESF_W, NV_DESF_H, NV_DESF_PASSO / (float)NV_DESF_W, 0.0f);
-    desfPasso(desfTmp2, dst, NV_DESF_W, NV_DESF_H, 0.0f, NV_DESF_PASSO / (float)NV_DESF_H);
+    desfPasso(desfTmp, desfTmp2, NV_DESF_W, NV_DESF_H, passo / (float)NV_DESF_W, 0.0f);
+    desfPasso(desfTmp2, dst, NV_DESF_W, NV_DESF_H, 0.0f, passo / (float)NV_DESF_H);
     ARTE_FORA_FIM();
     gfx_tex_aspect_atual = aspAnt;
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fboAnt);
@@ -5579,9 +5588,19 @@ GLuint gfx_desfocado(GLuint src, const char *chave) {
   }
   desf[vago].src = src;
   desf[vago].chave = h;
+  desf[vago].passo = passo;
   desf[vago].uso = desfRelogio;
   desfGeradosQuadro++;
   return desf[vago].tex;
+}
+
+GLuint gfx_desfocado(GLuint src, const char *chave) {
+  return desfComPasso(src, chave, NV_DESF_PASSO);
+}
+
+GLuint gfx_desfocado_tela(GLuint src, const char *chave, float raioPx) {
+  // O kernel de nove taps cobre quatro passos para cada lado.
+  return desfComPasso(src, chave, raioPx * NV_DESF_W / (4.0f * NV_TELA_W));
 }
 
 // DIAGNOSTICO DE UMA VEZ (fundo.c, "Arte borrada"): um pixel da copia
