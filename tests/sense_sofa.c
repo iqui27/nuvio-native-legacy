@@ -527,10 +527,29 @@ static void testarIndicesNaoContiguosTravasEZerosAberturas(void) {
     "{\"profile_id\":8,\"pin_enabled\":false}]";
 
   mockPerfisJson = P_SP;
-  mockLocksJson = L_PARTIAL_LOCK;
+  // Sem resposta de travas, nenhum slot fica confirmado.
+  mockLocksJson = NULL;
+  mockLocksStatus = 500;
+  assert(perfis_puxar() == 3);
+  assert(!perfis_pin_snapshot_confirmado());
+  for (int i = 0; i < 3; i++) {
+    int idx = perfis_item(i)->indice;
+    assert(perfis_trava_confirmada(idx) == 0);
+    assert(perfis_sofa_elegivel(idx) == 0);
+  }
+
+  mockLocksJson = L_ALL_OK;
   mockLocksStatus = 200;
   assert(perfis_puxar() == 3);
+  assert(perfis_pin_snapshot_confirmado());
   perfis_definir_ativo(2);
+  assert(sensesofa_definir(perfis_sessao_geracao(), (1u << 1) | (1u << 4), 0));
+  assert(sensesofa_tem_combinacao());
+
+  mockLocksJson = L_PARTIAL_LOCK;
+  assert(perfis_puxar() == 3);
+  assert(!perfis_pin_snapshot_confirmado());
+  assert(!sensesofa_tem_combinacao());
 
   // Posicoes de lista 0,1,2 -> ContaPerfil.indice {2,5,8}
   assert(perfis_item(0)->indice == 2);
@@ -554,21 +573,13 @@ static void testarIndicesNaoContiguosTravasEZerosAberturas(void) {
   assert(sensesofa_participante_estado(8) == SOFA_PART_PROTEGIDO);
   assert(sensesofa_tem_combinacao() == 0);
 
-  // RPC de locks ausente inteira (status 500): TODOS os slots ficam sem confirmacao
-  mockLocksJson = NULL;
-  mockLocksStatus = 500;
-  assert(perfis_puxar() == 3);
-  for (int i = 0; i < 3; i++) {
-    int idx = perfis_item(i)->indice;
-    assert(perfis_trava_confirmada(idx) == 0);
-    assert(perfis_sofa_elegivel(idx) == 0);
-  }
-
-  // Confirma todas as travas, agora testa PIN local em 5 + interativo indices {2,5,8}
+  // Nova resposta completa recupera os perfis elegiveis sem reativar a combinacao.
   mockLocksJson = L_ALL_OK;
-  mockLocksStatus = 200;
   assert(perfis_puxar() == 3);
-  assert(perfis_sofa_elegivel(5) == 1);
+  assert(perfis_pin_snapshot_confirmado());
+  assert(!sensesofa_tem_combinacao());
+  for (int i = 0; i < 3; i++)
+    assert(perfis_sofa_elegivel(perfis_item(i)->indice));
   assert(admin_perfil_pin_definir(5, "4321") == 1);
   assert(perfis_sofa_elegivel(5) == 0);
 
