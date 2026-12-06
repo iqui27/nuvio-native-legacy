@@ -413,6 +413,7 @@ static int tipo = TIPO_TODOS;
 static int ordem = ORD_ADICIONADOS;
 static int origem = ORIG_TODAS;
 static int focoOrigem, origemSel;
+static int origemOverlayScroll, origemOverlayVis, origemOverlaySeguirFoco;
 static int origemRetorno = -1;
 static Uint32 listasPedirEm;
 static int exibicaoAntesAssistidos = -1;
@@ -2001,6 +2002,15 @@ static void alternarOrigens(void) {
   remapear(1);
 }
 
+#ifdef NV_TOUCH_UI
+static float origemRolagem;
+#endif
+static void origemRolagemAbertas(void) {
+#ifdef NV_TOUCH_UI
+  origemRolagem = 0.0f;
+#endif
+}
+
 // O painel de origem ancorado na pilula: OK abre com o foco na origem ativa;
 // OK numa linha escolhe e fecha; Back ou <- fecham. O foco volta a pilula.
 static void abrirOrigens(void) {
@@ -2008,6 +2018,9 @@ static void abrirOrigens(void) {
   origensAbertas = 1; focoOrigem = 1; focoPilula = 0; origemRetorno = -1;
   origemSel = origemVisDeLogica(origemAtual());
   if (origemSel < 0) origemSel = 0;
+  origemOverlayScroll = 0;
+  origemOverlaySeguirFoco = 1;
+  origemRolagemAbertas();
 }
 static void fecharOrigens(void) {
   origensAbertas = 0; focoOrigem = 0; focoPilula = 1; origemRetorno = -1;
@@ -2358,8 +2371,8 @@ static void biblioteca_evento_(const SDL_Event *e) {
   }
   if (focoOrigem && origensOverlay()) {
     montarOrigensVisiveis();
-    if (k == SDLK_UP) { if (origemSel > 0) origemSel--; }
-    else if (k == SDLK_DOWN) { if (origemSel < nOrigVis - 1) origemSel++; }
+    if (k == SDLK_UP) { if (origemSel > 0) { origemSel--; origemOverlaySeguirFoco = 1; } }
+    else if (k == SDLK_DOWN) { if (origemSel < nOrigVis - 1) { origemSel++; origemOverlaySeguirFoco = 1; } }
     else if (k == SDLK_LEFT) fecharOrigens();
     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
       int log = origemLogicaDeVis(origemSel);
@@ -4592,26 +4605,30 @@ static void ponteiroOrigensFora(int a, int b) {
   fecharOrigens();
 }
 #ifdef NV_TOUCH_UI
-static float origemRolagem;
 static int rolarOrigensPilula(const PonteiroRolagem *e) {
   if (!origensOverlay()) return 0;
   if (e->fase == PONT_ROL_INICIO) {
     if (!e->eixoY) return 0;
-    origemRolagem = 0.0f;
     return 1;
   }
   if (e->fase == PONT_ROL_MOVER || e->fase == PONT_ROL_INERCIA) {
-    float passo = BIB_ORP_PASSO * 0.65f;
+    float passo = BIB_ORP_PASSO * 0.35f;
     int passos;
     origemRolagem -= e->delta;
     passos = (int)(origemRolagem / passo);
     if (passos) {
-      int max = nOrigVis - 1;
+      int vis = origemOverlayVis > 0 ? origemOverlayVis : 1;
+      int max = nOrigVis > vis ? nOrigVis - vis : 0;
       origemRolagem -= passos * passo;
-      focoOrigem = 1;
-      origemSel += passos;
-      if (origemSel < 0) origemSel = 0;
-      if (origemSel > max) origemSel = max;
+      origemOverlayScroll += passos;
+      if (origemOverlayScroll < 0) origemOverlayScroll = 0;
+      if (origemOverlayScroll > max) origemOverlayScroll = max;
+      if (focoOrigem) {
+        int ultimo = origemOverlayScroll + vis - 1;
+        if (ultimo >= nOrigVis) ultimo = nOrigVis - 1;
+        if (origemSel < origemOverlayScroll) origemSel = origemOverlayScroll;
+        if (origemSel > ultimo) origemSel = ultimo;
+      }
     }
     return 1;
   }
@@ -4635,7 +4652,20 @@ static void desenhaOrigensPilula(void) {
   vis = (int)((NV_TELA_H - BIB_ORP_MARGEM - top - cab - BIB_ORP_PAD) / passo);
   if (vis < 1) vis = 1;
   anchor = focoOrigem ? origemSel : origemVisDeLogica(selected);
-  start = anchor >= vis ? anchor - vis + 1 : 0;
+  origemOverlayVis = vis;
+  {
+    int maxStart = n > vis ? n - vis : 0;
+    if (origemOverlayScroll < 0) origemOverlayScroll = 0;
+    if (origemOverlayScroll > maxStart) origemOverlayScroll = maxStart;
+    if (origemOverlaySeguirFoco) {
+      if (anchor < origemOverlayScroll) origemOverlayScroll = anchor;
+      else if (anchor >= origemOverlayScroll + vis) origemOverlayScroll = anchor - vis + 1;
+      origemOverlaySeguirFoco = 0;
+    }
+    if (origemOverlayScroll < 0) origemOverlayScroll = 0;
+    if (origemOverlayScroll > maxStart) origemOverlayScroll = maxStart;
+  }
+  start = origemOverlayScroll;
   gfx_cor((GfxRect){ 0, pickerY() + BIB_CHIP_H + NV_SP_IN_BADGE, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, bibVeuA() * p);
   GfxRect panel = { right - w, top, w, cab + (float)(n - start < vis ? n - start : vis) * passo + BIB_ORP_PAD };
   ponteiro_camada();
