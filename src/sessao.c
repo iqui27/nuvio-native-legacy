@@ -30,6 +30,13 @@ extern void farol_fileiras_usuario_esquecer(void) NV_PERFIL_OPCIONAL;
 static void invalidarPerfil(void) {
   if (perfis_invalidar_sessao) perfis_invalidar_sessao();
 }
+#if defined(__GNUC__) || defined(__clang__)
+extern void perfis_invalidar_token(void);
+__attribute__((weak)) void perfis_invalidar_token(void) { invalidarPerfil(); }
+#endif
+static void invalidarToken(void) {
+  perfis_invalidar_token();
+}
 static void identidadePerfilTravar(void) {
   uint64_t geracao;
   do { geracao = nv_perfil_sessao_ler(); } while (!nv_perfil_sessao_travar(geracao));
@@ -1243,7 +1250,7 @@ void sessao_token_recusado(const char *tok) {
   int st = 0;
   if (!tok || !*tok) return;
   pthread_mutex_lock(&tokTrava);
-  if (!strcmp(tok, acesso)) invalidarPerfil();
+  if (!strcmp(tok, acesso)) invalidarToken();
   pthread_mutex_unlock(&tokTrava);
   renovarToken(tok, 30, &st);
 }

@@ -4,13 +4,26 @@
 #include "../src/perfilsel.c"
 
 static ContaPerfil ps[2] = {{.indice = 1}, {.indice = 2, .temPin = 1}};
-static int selecionado = 1, total = 2;
+static int selecionado = 1, total = 2, pinSnapshotConhecido = 1;
 const ContaPerfil *perfis_item(int i) { return i >= 0 && i < total ? &ps[i] : NULL; }
 int perfis_n(void) { return total; }
+int perfis_pin_snapshot_confirmado(void) { return pinSnapshotConhecido; }
+uint64_t perfis_sessao_geracao(void) { return 1; }
+int perfis_sessao_atual(uint64_t g) { return g == 1; }
 int perfis_indice_livre(void) { return total < CONTA_PERFIL_MAX ? total + 1 : 0; }
 static int editorOpened, editorAdd;
 void perfisedit_abrir(int add) { editorOpened++; editorAdd = add; }
-PerfilAcao perfis_acao(int i) { return ps[i].temPin ? PERFIL_ACAO_PIN : PERFIL_ACAO_ENTRAR; }
+PerfilAcao perfis_acao(int i) {
+  if (i < 0 || i >= total) return PERFIL_ACAO_NADA;
+  if (ps[i].temPin) return PERFIL_ACAO_PIN;
+  return pinSnapshotConhecido ? PERFIL_ACAO_ENTRAR : PERFIL_ACAO_BLOQUEADA;
+}
+int perfis_acesso_protegido(const ContaPerfil *p) {
+  return !p || !pinSnapshotConhecido || p->temPin;
+}
+int perfis_entrada_autorizada(int i, int pinConfirmado) {
+  return i >= 0 && i < total && (pinConfirmado || perfis_acao(i) == PERFIL_ACAO_ENTRAR);
+}
 void perfis_definir_ativo(int i) { selecionado = i; }
 static char pinVisto[16]; static _Atomic int verificacoes;
 int perfis_verificar_pin(int i, const char *p) {
@@ -41,7 +54,17 @@ int main(void) {
   assert(atomic_load(&verificacoes) == 1 && !strcmp(pinVisto, "1230"));
   assert(atomic_load(&resultadoPin) == -1);   // stub says wrong
   eventoPin(SDLK_5); assert(strlen(pin) <= PS_PIN_LEN);  // ignored while checking
-  verificando = 0; atomic_store(&resultadoPin, 0); pin[0] = 0;
+  unsigned geracaoAntes = atomic_load(&pinGeracao);
+  eventoPin(SDLK_ESCAPE);
+  assert(!verificando && !pin[0] && pinDe == 1);
+  assert(atomic_load(&pinGeracao) != geracaoAntes && !atomic_load(&resultadoPin));
+  PinTarefa *tardia = calloc(1, sizeof *tardia);
+  assert(tardia);
+  tardia->geracao = geracaoAntes;
+  tardia->sessao = 1;
+  tardia->indice = 2;
+  fioVerificar(tardia);
+  assert(atomic_load(&verificacoes) == 1 && !atomic_load(&resultadoPin));
   // The blank cell is never focusable: down from "7" lands on "0", left from
   // "0" stays, and touch on it does nothing.
   pinFoco = 6; eventoPin(SDLK_DOWN); assert(pinFoco == PS_PIN_ZERO);
@@ -58,6 +81,16 @@ int main(void) {
   total = 0; perfisRetentar(0, 0); assert(repetir);
   puts("perfilsel toque: PIN, bloqueio durante preparo, identidade e retentativa ok");
   total = 2; concluido = 0;
+  pinSnapshotConhecido = 0;
+  repetir = 0;
+  escolher(0);
+  assert(!concluido && selecionado == 1 && pinDe == -1);
+  assert(perfilsel_pediu_repetir());
+  assert(!perfis_pin_snapshot_confirmado() && perfis_acesso_protegido(&ps[0]));
+  pinSnapshotConhecido = 1;
+  escolher(0);
+  assert(concluido && selecionado == 1);
+  concluido = 0;
   assert(nFila() == 3);
   tileAtivar(2, 0); assert(editorOpened == 1 && editorAdd);
   botaoAtivar(1, 0); assert(editorOpened == 2 && !editorAdd && fase == 1);

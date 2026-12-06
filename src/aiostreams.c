@@ -295,11 +295,15 @@ static void summarize(char *dst,size_t n,const char *p) {
 // Only known configuration sections enter the snapshot. Nested credential containers
 // and address fields never do; URL-valued fields show presence, never their content.
 static int private_field(const char *key) {
-  const char *words[]={"password","credential","apikey","token","secret","uuid","headers","ip","host","url","accesskey","identifier","instanceid"};
+  const char *words[]={
+    "password","credential","apikey","token","secret","uuid","headers",
+    "ip","host","url","accesskey","identifier","instanceid",
+    "aiostreamsauth","username","endpoint","email","clientid"
+  };
   char lower[128]; size_t n=strlen(key); if(n>=sizeof lower) return 1;
   if(!strcmp(key,"addonLogo") || !strcmp(key,"addonBackground")) return 1;
   for(size_t i=0;i<=n;i++) lower[i]=(char)tolower((unsigned char)key[i]);
-  if(!strcmp(lower,"lock") || !strcmp(lower,"script")) return 1;
+  if(!strcmp(lower,"lock") || !strcmp(lower,"script") || !strcmp(lower,"auth")) return 1;
   for(size_t i=0;i<sizeof words/sizeof *words;i++)
     if(strstr(lower,words[i]) && (strcmp(words[i],"ip") || !strcmp(lower,"ip") || !strcmp(lower,"publicip"))) return 1;
   return 0;
@@ -402,15 +406,18 @@ static void config_details(AioSnapshot *s,const char *u) {
 }
 static int count_array(const char *a);
 void aio_configuracao(AioSnapshot *s, const char *json) {
+  const char *origJson = json;
+  if (json) while (isspace((unsigned char)*json)) json++;
   const char *u = member(member(json,"data"),"userData");
   if(!u) u=member(json,"userData");
-  if(!u && (member(json,"presets") || member(json,"services") || member(json,"formatter"))) u=json;
+  if(!u && (member(json,"presets") || member(json,"services") || member(json,"formatter") || member(json,"addons"))) u=json;
   s->configAccess = AIO_FAILED;
   s->configEmbedded=0;
   s->configurada = s->servicos = s->addons = 0; memset(s->regras,0,sizeof s->regras);
   s->detalhes=s->detalhesOmitidos=0;
   memset(s->detalhe,0,sizeof s->detalhe);
   memset(s->resumo,0,sizeof s->resumo);
+  memset(&s->usenet,0,sizeof s->usenet);
   s->regraCache=s->regraUncached=-1;
   s->resolucaoObrigatoria[0]=s->resolucaoExcluida[0]=s->idiomaPreferido[0]=0;
   const char *success=member(json,"success");
@@ -445,6 +452,7 @@ void aio_configuracao(AioSnapshot *s, const char *json) {
   const char *limits=member(member(u,"size"),"global");
   summarize(s->resumo[1],256,member(limits,"movies"));
   config_details(s,u);
+  aio_diagnose_usenet(origJson, &s->usenet);
 }
 static void safe_multiline(char *s) {
   if (strstr(s, "://") || strstr(s, "Bearer ") || strstr(s, "apiKey") || strstr(s, "www.")) s[0] = 0;
@@ -808,6 +816,789 @@ int aio_parse_health_test(const char *json, AioHealthResult *out) {
   }
   out->ok = 1;
   return 1;
+}
+static int contains_ci(const char *hay, const char *needle) {
+  if (!hay || !needle || !*needle) return 0;
+  size_t nlen = strlen(needle);
+  for (; *hay; hay++) {
+    size_t i = 0;
+    while (i < nlen && hay[i] &&
+           tolower((unsigned char)hay[i]) == tolower((unsigned char)needle[i])) {
+      i++;
+    }
+    if (i == nlen) return 1;
+  }
+  return 0;
+}
+static int hex_val(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+  if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+  return -1;
+}
+static int is_unicode_ws(unsigned cp) {
+  return (cp >= 0x0009 && cp <= 0x000D) || cp == 0x0020 || cp == 0x0085 ||
+         cp == 0x00A0 || cp == 0x1680 || (cp >= 0x2000 && cp <= 0x200A) ||
+         cp == 0x2028 || cp == 0x2029 || cp == 0x202F || cp == 0x205F ||
+         cp == 0x3000 || cp == 0xFEFF;
+}
+static int is_nonempty_json_str(const char *v) {
+  if (!v || *v != '"') return 0;
+  for (v++; *v && *v != '"'; ) {
+    if (*v == '\\') {
+      v++;
+      if (!*v) return 0;
+      if (*v == 't' || *v == 'n' || *v == 'r' || *v == 'f') { v++; continue; }
+      if (*v == 'u') {
+        unsigned cp = 0;
+        int k, d;
+        v++;
+        for (k = 0; k < 4; k++) {
+          if (!v[k] || (d = hex_val(v[k])) < 0) return 0;
+          cp = (cp << 4) | (unsigned)d;
+        }
+        v += 4;
+        if (is_unicode_ws(cp)) continue;
+        return 1;
+      }
+      return 1;
+    }
+    {
+      unsigned char c0 = (unsigned char)*v;
+      if (c0 >= 0xC2 && c0 <= 0xDF && ((unsigned char)v[1] & 0xC0) == 0x80) {
+        unsigned cp = ((unsigned)(c0 & 0x1F) << 6) | ((unsigned)v[1] & 0x3F);
+        v += 2;
+        if (is_unicode_ws(cp)) continue;
+        return 1;
+      }
+      if (c0 >= 0xE0 && c0 <= 0xEF &&
+          ((unsigned char)v[1] & 0xC0) == 0x80 && ((unsigned char)v[2] & 0xC0) == 0x80 &&
+          !(c0 == 0xE0 && (unsigned char)v[1] < 0xA0)) {
+        unsigned cp = ((unsigned)(c0 & 0x0F) << 12) |
+                      (((unsigned)v[1] & 0x3F) << 6) |
+                      ((unsigned)v[2] & 0x3F);
+        v += 3;
+        if (is_unicode_ws(cp)) continue;
+        return 1;
+      }
+      if (!isspace(c0)) return 1;
+      v++;
+    }
+  }
+  return 0;
+}
+static int has_nonempty_str(const char *obj, const char *key) {
+  return is_nonempty_json_str(member(obj, key));
+}
+static void wipe_local(void *p, size_t n) {
+  volatile unsigned char *v = p;
+  while (n--) *v++ = 0;
+}
+static int is_valid_port(const char *p, const char *end) {
+  if (!p || !end || p >= end || end - p > 5) return 0;
+  unsigned long port = 0;
+  for (const char *c = p; c < end; c++) {
+    if (!isdigit((unsigned char)*c)) return 0;
+    port = port * 10 + (unsigned long)(*c - '0');
+  }
+  return port >= 1 && port <= 65535;
+}
+static int is_valid_ipv4(const char *p, const char *end) {
+  if (!p || !end || p >= end) return 0;
+  for (int seg = 0; seg < 4; seg++) {
+    if (p >= end || !isdigit((unsigned char)*p)) return 0;
+    const char *start = p;
+    unsigned val = 0;
+    while (p < end && isdigit((unsigned char)*p)) {
+      val = val * 10u + (unsigned)(*p - '0');
+      if (val > 255u) return 0;
+      p++;
+    }
+    if ((p - start) > 1 && *start == '0') return 0;
+    if (seg < 3) {
+      if (p >= end || *p != '.') return 0;
+      p++;
+    }
+  }
+  return p == end;
+}
+static int is_valid_ipv6(const char *p, const char *end) {
+  if (!p || !end || p >= end) return 0;
+  int groups = 0, compressed = 0;
+  while (p < end) {
+    if (*p == ':') {
+      if (p + 1 >= end || p[1] != ':' || compressed) return 0;
+      compressed = 1;
+      p += 2;
+      if (p == end) break;
+      if (*p == ':') return 0;
+      continue;
+    }
+    const char *g = p;
+    while (p < end && *p != ':') p++;
+    if (memchr(g, '.', (size_t)(p - g)) != NULL) {
+      if (p != end || !is_valid_ipv4(g, end)) return 0;
+      groups += 2;
+      if (groups > 8) return 0;
+      break;
+    }
+    if (p - g < 1 || p - g > 4) return 0;
+    for (const char *c = g; c < p; c++) {
+      if (!isxdigit((unsigned char)*c)) return 0;
+    }
+    if (++groups > 8) return 0;
+    if (p < end) {
+      if (p + 1 >= end) return 0;
+      if (p[1] != ':') p++;
+    }
+  }
+  return compressed ? (groups < 8) : (groups == 8);
+}
+static int decode_strict_url_json_str(const char *v, const char *end, char *buf, size_t cap,
+                                      size_t *outLenOut) {
+  if (!v || !end || !buf || cap < 2 || *v != '"' || end <= v + 2 || end[-1] != '"') return 0;
+  size_t outLen = 0;
+  const char *limit = end - 1;
+  for (const char *p = v + 1; p < limit; ) {
+    unsigned char ch = (unsigned char)*p;
+    if (ch == '\\') {
+      p++;
+      if (p >= limit) return 0;
+      if (*p == '/') {
+        ch = '/';
+        p++;
+      } else if (*p == 'u') {
+        if (p + 5 > limit) return 0;
+        unsigned cp = 0;
+        for (int k = 1; k <= 4; k++) {
+          int d = hex_val(p[k]);
+          if (d < 0) return 0;
+          cp = (cp << 4) | (unsigned)d;
+        }
+        if (cp <= 32u || cp >= 127u || cp == '\\' || cp == '"') return 0;
+        ch = (unsigned char)cp;
+        p += 5;
+      } else {
+        return 0;
+      }
+    } else {
+      if (ch <= 32u || ch >= 127u || ch == '\\' || ch == '"') return 0;
+      p++;
+    }
+    if (outLen + 1 >= cap) return 0;
+    buf[outLen++] = (char)ch;
+  }
+  buf[outLen] = 0;
+  if (outLenOut) *outLenOut = outLen;
+  return outLen > 0;
+}
+static int is_valid_bridge_endpoint_json_str(const char *v) {
+  if (!v || *v != '"') return 0;
+  const char *end = value_end(v);
+  if (!end || end <= v + 2 || end[-1] != '"') return 0;
+  size_t rawLen = (size_t)(end - v);
+  if (rawLen > 16384) return 0;
+
+  char stack[1024];
+  char *heap = NULL;
+  size_t cap = rawLen + 1;
+  char *buf = (cap <= sizeof stack) ? stack : (heap = malloc(cap));
+  if (!buf) return 0;
+  int ok = 0;
+  size_t bufLen = 0;
+  if (decode_strict_url_json_str(v, end, buf, cap, &bufLen)) {
+    size_t prefix = (bufLen > 8 && !strncasecmp(buf, "https://", 8)) ? 8 :
+                    (bufLen > 7 && !strncasecmp(buf, "http://", 7)) ? 7 : 0;
+    if (prefix) {
+      const char *bufEnd = buf + bufLen;
+      const char *auth = buf + prefix;
+      const char *authEnd = auth;
+      while (authEnd < bufEnd && !strchr("/?#", *authEnd)) authEnd++;
+      if (authEnd > auth) {
+        const char *host = auth;
+        const char *at = memchr(auth, '@', (size_t)(authEnd - auth));
+        int userOk = 1;
+        if (at) {
+          if (at == auth || memchr(at + 1, '@', (size_t)(authEnd - (at + 1)))) userOk = 0;
+          host = at + 1;
+        }
+        if (userOk && host < authEnd) {
+          if (*host == '[') {
+            const char *rb = memchr(host + 1, ']', (size_t)(authEnd - (host + 1)));
+            if (rb && is_valid_ipv6(host + 1, rb)) {
+              if (rb + 1 == authEnd) ok = 1;
+              else if (rb[1] == ':' && is_valid_port(rb + 2, authEnd)) ok = 1;
+            }
+          } else {
+            const char *colon = memchr(host, ':', (size_t)(authEnd - host));
+            const char *hostEnd = colon ? colon : authEnd;
+            int portOk = !colon || (!memchr(colon + 1, ':', (size_t)(authEnd - (colon + 1))) &&
+                                     is_valid_port(colon + 1, authEnd));
+            if (hostEnd > host && hostEnd[-1] == '.') hostEnd--;
+            if (portOk && hostEnd > host &&
+                isalnum((unsigned char)host[0]) && isalnum((unsigned char)hostEnd[-1])) {
+              int hOk = 1, dotCount = 0, numericDotted = 1;
+              for (const char *c = host; c < hostEnd; c++) {
+                if (!(isalnum((unsigned char)*c) || *c == '.' || *c == '-')) { hOk = 0; break; }
+                if (*c == '.') {
+                  dotCount++;
+                  if (c + 1 < hostEnd && c[1] == '.') { hOk = 0; break; }
+                } else if (!isdigit((unsigned char)*c)) {
+                  numericDotted = 0;
+                }
+              }
+              if (hOk && numericDotted && dotCount == 3 && !is_valid_ipv4(host, hostEnd)) hOk = 0;
+              ok = hOk;
+            }
+          }
+        }
+      }
+    }
+  }
+  wipe_local(buf, cap);
+  free(heap);
+  return ok;
+}
+static int has_any_valid_endpoint(const char *obj, const char *const *keys) {
+  if (!obj || *obj != '{' || !keys) return 0;
+  for (int i = 0; keys[i]; i++) {
+    if (is_valid_bridge_endpoint_json_str(member(obj, keys[i]))) return 1;
+  }
+  return 0;
+}
+static int has_any_nonempty_str(const char *obj, const char *const *keys) {
+  if (!obj || *obj != '{' || !keys) return 0;
+  for (int i = 0; keys[i]; i++) {
+    if (has_nonempty_str(obj, keys[i])) return 1;
+  }
+  return 0;
+}
+static int has_any_present_key(const char *obj, const char *const *keys) {
+  if (!obj || *obj != '{' || !keys) return 0;
+  for (int i = 0; keys[i]; i++) {
+    if (member(obj, keys[i]) != NULL) return 1;
+  }
+  return 0;
+}
+static int str_field_eq_ci(const char *obj, const char *key, const char *want) {
+  const char *v = member(obj, key);
+  if (!v || *v != '"' || !want) return 0;
+  char buf[64] = "";
+  if (!js_cadeia(v, buf, sizeof buf)) return 0;
+  char *s = buf;
+  while (*s && isspace((unsigned char)*s)) s++;
+  size_t len = strlen(s);
+  while (len > 0 && isspace((unsigned char)s[len - 1])) s[--len] = 0;
+  return !strcasecmp(s, want);
+}
+static int arr_field_contains_ci(const char *obj, const char *key, const char *want) {
+  const char *arr = member(obj, key);
+  if (!arr || *arr != '[' || !want) return 0;
+  const char *end = js_fim(arr);
+  if (!end) return 0;
+  for (const char *p = arr + 1; p < end - 1; ) {
+    while (p < end - 1 && (isspace((unsigned char)*p) || *p == ',')) p++;
+    if (p >= end - 1 || *p == ']') break;
+    if (*p == '"') {
+      char item[64] = "";
+      if (js_cadeia(p, item, sizeof item) && contains_ci(item, want)) return 1;
+    }
+    const char *next = value_end(p);
+    if (!next || next <= p) break;
+    p = next;
+  }
+  return 0;
+}
+enum { USENET_CFG_MISSING = 0, USENET_CFG_UNCERTAIN = 1, USENET_CFG_CONFIRMED = 2 };
+static int torbox_usenet_capability(const char *svc, const char *creds, const char *opts) {
+  const char *objs[3] = { svc, creds, opts };
+  int confirmed = 0;
+  for (int i = 0; i < 3; i++) {
+    const char *o = objs[i];
+    if (!o || *o != '{') continue;
+    if (boolean(o, "usenet", -1) == 0 || boolean(o, "enableUsenet", -1) == 0 ||
+        boolean(o, "usenetEnabled", -1) == 0 || boolean(o, "hasUsenet", -1) == 0 ||
+        boolean(o, "pro", -1) == 0 || boolean(o, "isPro", -1) == 0) {
+      return -1;
+    }
+    if (str_field_eq_ci(o, "plan", "free") || str_field_eq_ci(o, "plan", "essential") ||
+        str_field_eq_ci(o, "plan", "standard") || str_field_eq_ci(o, "plan", "basic") ||
+        str_field_eq_ci(o, "tier", "free") || str_field_eq_ci(o, "tier", "essential") ||
+        str_field_eq_ci(o, "tier", "standard") || str_field_eq_ci(o, "tier", "basic") ||
+        str_field_eq_ci(o, "subscription", "free") || str_field_eq_ci(o, "subscription", "essential") ||
+        str_field_eq_ci(o, "subscription", "standard") || str_field_eq_ci(o, "subscription", "basic")) {
+      return -1;
+    }
+    if (boolean(o, "usenet", -1) == 1 || boolean(o, "enableUsenet", -1) == 1 ||
+        boolean(o, "usenetEnabled", -1) == 1 || boolean(o, "hasUsenet", -1) == 1 ||
+        boolean(o, "pro", -1) == 1 || boolean(o, "isPro", -1) == 1 ||
+        str_field_eq_ci(o, "plan", "pro") || str_field_eq_ci(o, "plan", "torbox_pro") ||
+        str_field_eq_ci(o, "plan", "torbox-pro") ||
+        str_field_eq_ci(o, "tier", "pro") || str_field_eq_ci(o, "tier", "torbox_pro") ||
+        str_field_eq_ci(o, "tier", "torbox-pro") ||
+        str_field_eq_ci(o, "subscription", "pro") || str_field_eq_ci(o, "subscription", "torbox_pro") ||
+        str_field_eq_ci(o, "subscription", "torbox-pro") ||
+        arr_field_contains_ci(o, "capabilities", "usenet") || arr_field_contains_ci(o, "capabilities", "nzb") ||
+        arr_field_contains_ci(o, "features", "usenet") || arr_field_contains_ci(o, "features", "nzb")) {
+      confirmed = 1;
+    }
+  }
+  return confirmed ? 1 : 0;
+}
+static int classify_bridge_cfg(const char *entry, const char *creds, const char *opts,
+                               const char *const *epKeys, const char *const *authKeys,
+                               int allowUserPass) {
+  int hasEp = has_any_valid_endpoint(creds, epKeys) ||
+              has_any_valid_endpoint(opts, epKeys) ||
+              has_any_valid_endpoint(entry, epKeys);
+  if (!hasEp) return USENET_CFG_MISSING;
+
+  int hasAuth = has_any_nonempty_str(creds, authKeys) ||
+                has_any_nonempty_str(opts, authKeys) ||
+                has_any_nonempty_str(entry, authKeys);
+  const char *rawCred = entry ? member(entry, "credentials") : NULL;
+  if (!hasAuth && rawCred && *rawCred == '"' && is_nonempty_json_str(rawCred)) hasAuth = 1;
+  if (!hasAuth && allowUserPass) {
+    int hasUser = has_nonempty_str(creds, "username") ||
+                  has_nonempty_str(opts, "username") ||
+                  has_nonempty_str(entry, "username");
+    int hasPass = has_nonempty_str(creds, "password") ||
+                  has_nonempty_str(opts, "password") ||
+                  has_nonempty_str(entry, "password");
+    if (hasUser && hasPass) hasAuth = 1;
+  }
+  if (hasAuth) return USENET_CFG_CONFIRMED;
+
+  static const char *const kUserPassKeys[] = { "username", "password", NULL };
+  int explicitBlankAuth = has_any_present_key(creds, authKeys) ||
+                          has_any_present_key(opts, authKeys) ||
+                          has_any_present_key(entry, authKeys);
+  if (allowUserPass && (has_any_present_key(creds, kUserPassKeys) ||
+                        has_any_present_key(opts, kUserPassKeys) ||
+                        has_any_present_key(entry, kUserPassKeys))) {
+    explicitBlankAuth = 1;
+  }
+  if (rawCred && *rawCred != '{') explicitBlankAuth = 1;
+  return explicitBlankAuth ? USENET_CFG_MISSING : USENET_CFG_UNCERTAIN;
+}
+static int classify_easynews_cfg(const char *entry, const char *creds, const char *opts) {
+  static const char *const kTokKeys[] = { "apiKey", "token", "authToken", NULL };
+  static const char *const kUserPassKeys[] = { "username", "password", NULL };
+  static const char *const kUrlKeys[] = {
+    "url", "publicUrl", "baseUrl", "endpoint", "manifestUrl", "transportUrl", NULL
+  };
+  int hasUser = has_nonempty_str(creds, "username") ||
+                has_nonempty_str(opts, "username") ||
+                has_nonempty_str(entry, "username");
+  int hasPass = has_nonempty_str(creds, "password") ||
+                has_nonempty_str(opts, "password") ||
+                has_nonempty_str(entry, "password");
+  int hasTok = has_any_nonempty_str(creds, kTokKeys) ||
+               has_any_nonempty_str(opts, kTokKeys) ||
+               has_any_nonempty_str(entry, kTokKeys);
+  if ((hasUser && hasPass) || hasTok) return USENET_CFG_CONFIRMED;
+
+  int explicitBlankAuth = has_any_present_key(creds, kTokKeys) ||
+                          has_any_present_key(opts, kTokKeys) ||
+                          has_any_present_key(entry, kTokKeys) ||
+                          has_any_present_key(creds, kUserPassKeys) ||
+                          has_any_present_key(opts, kUserPassKeys) ||
+                          has_any_present_key(entry, kUserPassKeys);
+  const char *rawCred = entry ? member(entry, "credentials") : NULL;
+  if (rawCred && *rawCred != '{') explicitBlankAuth = 1;
+  if (!explicitBlankAuth &&
+      (has_any_valid_endpoint(creds, kUrlKeys) ||
+       has_any_valid_endpoint(opts, kUrlKeys) ||
+       has_any_valid_endpoint(entry, kUrlKeys))) {
+    return USENET_CFG_UNCERTAIN;
+  }
+  return USENET_CFG_MISSING;
+}
+static const char *canonical_usenet_label(const char *raw, int isNntp) {
+  if (isNntp || contains_ci(raw, "nntp")) return "NNTP";
+  if (contains_ci(raw, "nzbhydra")) return "NZBHydra";
+  if (contains_ci(raw, "nzbgeek")) return "NZBGeek";
+  if (contains_ci(raw, "nzbfinder")) return "NZBFinder";
+  if (contains_ci(raw, "drunkenslug")) return "DrunkenSlug";
+  if (contains_ci(raw, "sabnzbd")) return "SABnzbd";
+  if (contains_ci(raw, "nzbget")) return "NZBGet";
+  if (contains_ci(raw, "prowlarr")) return "Prowlarr";
+  if (contains_ci(raw, "jackett")) return "Jackett";
+  if (contains_ci(raw, "torbox")) return "TorBox Search";
+  if (contains_ci(raw, "stremthru")) return "StremThru";
+  if (contains_ci(raw, "mediafusion")) return "MediaFusion";
+  if (contains_ci(raw, "comet")) return "Comet";
+  if (contains_ci(raw, "newznab")) return "Newznab";
+  if (contains_ci(raw, "nzb")) return "NZB";
+  return "Usenet";
+}
+static void append_unique_csv(char *dst, size_t cap, const char *label) {
+  if (!dst || cap < 2 || !label || !*label) return;
+  char tok[64];
+  snprintf(tok, sizeof tok, "%s", label);
+  safe(tok);
+  char *s = tok;
+  while (*s && isspace((unsigned char)*s)) s++;
+  size_t tlen = strlen(s);
+  while (tlen > 0 && isspace((unsigned char)s[tlen - 1])) s[--tlen] = 0;
+  if (!tlen) return;
+  const char *p = dst;
+  while (*p) {
+    while (*p == ' ' || *p == ',') p++;
+    if (!*p) break;
+    const char *e = p;
+    while (*e && *e != ',') e++;
+    const char *te = e;
+    while (te > p && isspace((unsigned char)te[-1])) te--;
+    if ((size_t)(te - p) == tlen && !strncasecmp(p, s, tlen)) return;
+    p = *e ? e + 1 : e;
+  }
+  size_t dlen = strlen(dst);
+  if (dlen >= cap - 1) return;
+  if (dlen > 0) {
+    if (cap - dlen <= 3) return;
+    snprintf(dst + dlen, cap - dlen, ", %s", s);
+  } else {
+    snprintf(dst, cap, "%s", s);
+  }
+}
+typedef struct {
+  int hasTorboxConfirmed;
+  int hasTorboxUncertain;
+  int hasTorboxUnconfigured;
+  int hasConfirmedDedicatedBridge;
+  int hasConfirmedNzbBridge;
+  int hasConfirmedEasynews;
+  int hasUncertainDedicatedBridge;
+  int hasUncertainNzbBridge;
+  int hasUncertainEasynews;
+  char uncertainBridges[96];
+  char unconfiguredBridges[96];
+} UsenetDiagAcc;
+
+static void resolve_entry_objs(const char *p, const char **credsOut, const char **optsOut) {
+  const char *creds = member(p, "credentials");
+  if (!creds || *creds != '{') creds = member(p, "credential");
+  if (!creds || *creds != '{') creds = NULL;
+  const char *opts = member(p, "options");
+  if (!opts || *opts != '{') opts = NULL;
+  *credsOut = creds;
+  *optsOut = opts;
+}
+
+static void record_nzb_bridge_state(UsenetDiagAcc *acc, AioUsenetDiag *out,
+                                    const char *label, int st) {
+  if (st == USENET_CFG_CONFIRMED) {
+    acc->hasConfirmedDedicatedBridge = 1;
+    acc->hasConfirmedNzbBridge = 1;
+    out->bridgeCount++;
+    append_unique_csv(out->bridges, sizeof out->bridges, label);
+  } else if (st == USENET_CFG_UNCERTAIN) {
+    acc->hasUncertainDedicatedBridge = 1;
+    acc->hasUncertainNzbBridge = 1;
+    out->uncertainBridgeCount++;
+    append_unique_csv(acc->uncertainBridges, sizeof acc->uncertainBridges, label);
+  } else {
+    out->unconfiguredBridgeCount++;
+    append_unique_csv(acc->unconfiguredBridges, sizeof acc->unconfiguredBridges, label);
+  }
+}
+
+static void record_easynews_state(UsenetDiagAcc *acc, AioUsenetDiag *out, int st) {
+  if (st == USENET_CFG_CONFIRMED) {
+    acc->hasConfirmedEasynews = 1;
+  } else if (st == USENET_CFG_UNCERTAIN) {
+    acc->hasUncertainEasynews = 1;
+    out->uncertainBridgeCount++;
+    append_unique_csv(acc->uncertainBridges, sizeof acc->uncertainBridges, "Easynews");
+  } else {
+    out->unconfiguredBridgeCount++;
+    append_unique_csv(acc->unconfiguredBridges, sizeof acc->unconfiguredBridges, "Easynews");
+  }
+}
+
+int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
+  if (!out) return 0;
+  memset(out, 0, sizeof *out);
+  if (!json || !*json || !aio_json_valid(json)) return 0;
+  const char *root = json;
+  while (isspace((unsigned char)*root)) root++;
+  if (*root != '{') return 0;
+  const char *ud = member(root, "userData");
+  if (!ud || *ud != '{') {
+    const char *d = member(root, "data");
+    if (d && *d == '{') {
+      ud = member(d, "userData");
+      if (!ud || *ud != '{') ud = d;
+    }
+  }
+  if (ud && *ud == '{') root = ud;
+
+  static const char *const kWebdavEp[] = {
+    "url", "publicUrl", "webdavUrl", "baseUrl", "endpoint",
+    "nzbdavUrl", "altmountUrl", "manifestUrl", "transportUrl", NULL
+  };
+  static const char *const kWebdavAuth[] = {
+    "apiKey", "aiostreamsAuth", "authToken", "token", "storeToken", NULL
+  };
+  static const char *const kStremthruEp[] = {
+    "url", "publicUrl", "baseUrl", "endpoint", "stremthruUrl",
+    "manifestUrl", "transportUrl", NULL
+  };
+  static const char *const kStremthruAuth[] = {
+    "authToken", "apiKey", "token", "storeToken", "aiostreamsAuth", NULL
+  };
+
+  UsenetDiagAcc acc;
+  memset(&acc, 0, sizeof acc);
+
+  const char *arr = member(root, "services");
+  if (arr && *arr == '[') {
+    const char *p = arr + 1;
+    while (p && *p) {
+      while (isspace((unsigned char)*p) || *p == ',') p++;
+      if (*p != '{') break;
+      const char *e = js_fim(p); if (!e || e <= p) break;
+      if (boolean(p, "enabled", 0) == 1) {
+        char sid[48] = "";
+        js_texto_raiz_em(p, e, "id", sid, sizeof sid);
+        safe_id(sid);
+        const char *creds = NULL, *opts = NULL;
+        resolve_entry_objs(p, &creds, &opts);
+
+        if (!strcasecmp(sid, "torbox") || !strcasecmp(sid, "torbox_pro") ||
+            !strcasecmp(sid, "torbox-pro") || !strcasecmp(sid, "torbox_usenet")) {
+          static const char *const kTbCred[] = { "apiKey", "token", "authToken", NULL };
+          int hasCred = has_any_nonempty_str(creds, kTbCred) ||
+                        has_any_nonempty_str(opts, kTbCred) ||
+                        has_any_nonempty_str(p, kTbCred);
+          if (!hasCred) {
+            const char *rawCred = member(p, "credentials");
+            if (rawCred && *rawCred == '"' && is_nonempty_json_str(rawCred)) hasCred = 1;
+          }
+          int cap = torbox_usenet_capability(p, creds, opts);
+          if ((!strcasecmp(sid, "torbox_pro") || !strcasecmp(sid, "torbox-pro") ||
+               !strcasecmp(sid, "torbox_usenet")) && cap >= 0) {
+            cap = 1;
+          }
+          if (!hasCred) {
+            acc.hasTorboxUnconfigured = 1;
+          } else if (cap > 0) {
+            acc.hasTorboxConfirmed = 1;
+            acc.hasConfirmedNzbBridge = 1;
+          } else if (cap == 0) {
+            acc.hasTorboxUncertain = 1;
+          }
+        } else if (!strcasecmp(sid, "nzbdav")) {
+          record_nzb_bridge_state(&acc, out, "NzbDAV",
+            classify_bridge_cfg(p, creds, opts, kWebdavEp, kWebdavAuth, 1));
+        } else if (!strcasecmp(sid, "altmount")) {
+          record_nzb_bridge_state(&acc, out, "AltMount",
+            classify_bridge_cfg(p, creds, opts, kWebdavEp, kWebdavAuth, 1));
+        } else if (!strcasecmp(sid, "stremthru_newz") || !strcasecmp(sid, "stremthru-newz")) {
+          record_nzb_bridge_state(&acc, out, "StremThru Newz",
+            classify_bridge_cfg(p, creds, opts, kStremthruEp, kStremthruAuth, 1));
+        } else if (!strcasecmp(sid, "easynews")) {
+          record_easynews_state(&acc, out, classify_easynews_cfg(p, creds, opts));
+        } else if (!strcasecmp(sid, "stremio_nntp") || !strcasecmp(sid, "nntp")) {
+          out->directNntpCount++;
+          append_unique_csv(out->indexers, sizeof out->indexers, "NNTP");
+        }
+      }
+      p = e;
+    }
+  }
+
+  arr = member(root, "presets");
+  if (arr && *arr == '[') {
+    const char *p = arr + 1;
+    while (p && *p) {
+      while (isspace((unsigned char)*p) || *p == ',') p++;
+      if (*p != '{') break;
+      const char *e = js_fim(p); if (!e || e <= p) break;
+      if (boolean(p, "enabled", 1) != 0) {
+        char ptype[64] = "";
+        js_texto_raiz_em(p, e, "type", ptype, sizeof ptype);
+        if (!ptype[0]) js_texto_raiz_em(p, e, "id", ptype, sizeof ptype);
+        safe_id(ptype);
+        const char *creds = NULL, *opts = NULL;
+        resolve_entry_objs(p, &creds, &opts);
+
+        if (!strcasecmp(ptype, "nzbdav")) {
+          record_nzb_bridge_state(&acc, out, "NzbDAV",
+            classify_bridge_cfg(p, creds, opts, kWebdavEp, kWebdavAuth, 1));
+        } else if (!strcasecmp(ptype, "altmount")) {
+          record_nzb_bridge_state(&acc, out, "AltMount",
+            classify_bridge_cfg(p, creds, opts, kWebdavEp, kWebdavAuth, 1));
+        } else if (!strcasecmp(ptype, "stremthru_newz") || !strcasecmp(ptype, "stremthru-newz") ||
+                   !strcasecmp(ptype, "stremthrunewz")) {
+          record_nzb_bridge_state(&acc, out, "StremThru Newz",
+            classify_bridge_cfg(p, creds, opts, kStremthruEp, kStremthruAuth, 1));
+        } else if (contains_ci(ptype, "easynews")) {
+          record_easynews_state(&acc, out, classify_easynews_cfg(p, creds, opts));
+        } else if (contains_ci(ptype, "nntp")) {
+          out->directNntpCount++;
+          append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 1));
+        } else if (contains_ci(ptype, "newznab") || contains_ci(ptype, "nzbhydra") ||
+                   contains_ci(ptype, "usenet") || contains_ci(ptype, "nzbgeek") ||
+                   contains_ci(ptype, "nzbfinder") || contains_ci(ptype, "drunkenslug") ||
+                   contains_ci(ptype, "sabnzbd") || contains_ci(ptype, "nzbget")) {
+          out->indexerCount++;
+          append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 0));
+        } else if (opts) {
+          if (has_nonempty_str(opts, "nntpHost") || has_nonempty_str(opts, "nntpUrl") ||
+              has_nonempty_str(opts, "nntpServers")) {
+            out->directNntpCount++;
+            append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 1));
+          } else if (boolean(opts, "enableUsenet", 0) == 1 || boolean(opts, "usenet", 0) == 1 ||
+                     boolean(opts, "useUsenet", 0) == 1 || has_nonempty_str(opts, "newznabUrl") ||
+                     has_nonempty_str(opts, "nzbUrl") || has_nonempty_str(opts, "nzbHydraUrl") ||
+                     has_nonempty_str(opts, "usenetUrl")) {
+            out->indexerCount++;
+            append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 0));
+          }
+        }
+      }
+      p = e;
+    }
+  }
+
+  arr = member(root, "addons");
+  if (arr && *arr == '[') {
+    const char *p = arr + 1;
+    while (p && *p) {
+      while (isspace((unsigned char)*p) || *p == ',') p++;
+      if (*p != '{') break;
+      const char *e = js_fim(p); if (!e || e <= p) break;
+      if (boolean(p, "enabled", 1) != 0) {
+        char nm[64] = "";
+        js_texto_raiz_em(p, e, "name", nm, sizeof nm);
+        safe(nm);
+        const char *creds = NULL, *opts = NULL;
+        resolve_entry_objs(p, &creds, &opts);
+
+        if (contains_ci(nm, "easynews")) {
+          record_easynews_state(&acc, out, classify_easynews_cfg(p, creds, opts));
+        } else if (contains_ci(nm, "nzbdav")) {
+          record_nzb_bridge_state(&acc, out, "NzbDAV",
+            classify_bridge_cfg(p, creds, opts, kWebdavEp, kWebdavAuth, 1));
+        } else if (contains_ci(nm, "altmount")) {
+          record_nzb_bridge_state(&acc, out, "AltMount",
+            classify_bridge_cfg(p, creds, opts, kWebdavEp, kWebdavAuth, 1));
+        } else if (contains_ci(nm, "stremthru") && contains_ci(nm, "newz")) {
+          record_nzb_bridge_state(&acc, out, "StremThru Newz",
+            classify_bridge_cfg(p, creds, opts, kStremthruEp, kStremthruAuth, 1));
+        } else if (contains_ci(nm, "nntp")) {
+          out->directNntpCount++;
+          append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(nm, 1));
+        } else if (contains_ci(nm, "usenet") || contains_ci(nm, "newznab") || contains_ci(nm, "nzb")) {
+          out->indexerCount++;
+          append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(nm, 0));
+        }
+      }
+      p = e;
+    }
+  }
+
+  int needsBridge = (out->indexerCount > 0 || out->directNntpCount > 0);
+  if (acc.hasTorboxConfirmed && (needsBridge || acc.hasConfirmedDedicatedBridge)) {
+    out->bridgeCount++;
+    append_unique_csv(out->bridges, sizeof out->bridges, "TorBox Pro");
+  }
+  if (needsBridge && acc.hasTorboxUncertain && !acc.hasConfirmedNzbBridge) {
+    acc.hasUncertainNzbBridge = 1;
+    out->uncertainBridgeCount++;
+    append_unique_csv(acc.uncertainBridges, sizeof acc.uncertainBridges, "TorBox");
+  }
+  if (needsBridge && acc.hasTorboxUnconfigured &&
+      !acc.hasConfirmedNzbBridge && !acc.hasUncertainNzbBridge) {
+    out->unconfiguredBridgeCount++;
+    append_unique_csv(acc.unconfiguredBridges, sizeof acc.unconfiguredBridges, "TorBox");
+  }
+
+  if (needsBridge && acc.hasConfirmedNzbBridge) {
+    out->status = AIO_USENET_BRIDGE_OK;
+    snprintf(out->summary, sizeof out->summary, "%.80s -> %.80s",
+             out->indexers[0] ? out->indexers : "Usenet", out->bridges);
+  } else if (needsBridge && acc.hasUncertainNzbBridge) {
+    out->status = AIO_USENET_UNCERTAIN;
+    snprintf(out->bridges, sizeof out->bridges, "%s", acc.uncertainBridges);
+    snprintf(out->summary, sizeof out->summary, "?bridge [%.70s]: %.70s",
+             out->bridges[0] ? out->bridges : "Usenet",
+             out->indexers[0] ? out->indexers : "Usenet");
+  } else if (needsBridge) {
+    out->status = AIO_USENET_NO_BRIDGE;
+    if (acc.unconfiguredBridges[0]) {
+      snprintf(out->summary, sizeof out->summary, "!bridge (!config: %.48s): %.70s",
+               acc.unconfiguredBridges, out->indexers[0] ? out->indexers : "Usenet");
+    } else {
+      snprintf(out->summary, sizeof out->summary,
+               "!bridge [TorBox Pro|NzbDAV|AltMount|StremThru Newz]: %.80s",
+               out->indexers[0] ? out->indexers : "Usenet");
+    }
+  } else if (acc.hasConfirmedDedicatedBridge) {
+    out->status = AIO_USENET_BRIDGE_OK;
+    snprintf(out->summary, sizeof out->summary, "%.95s", out->bridges);
+  } else if (acc.hasConfirmedEasynews) {
+    out->status = AIO_USENET_BRIDGE_OK;
+    out->bridgeCount++;
+    append_unique_csv(out->bridges, sizeof out->bridges, "Easynews");
+    snprintf(out->summary, sizeof out->summary, "Easynews (HTTP)");
+  } else if (acc.hasUncertainDedicatedBridge || acc.hasUncertainEasynews) {
+    out->status = AIO_USENET_UNCERTAIN;
+    snprintf(out->bridges, sizeof out->bridges, "%s", acc.uncertainBridges);
+    snprintf(out->summary, sizeof out->summary, "?config [%.95s]",
+             out->bridges[0] ? out->bridges : "Usenet");
+  } else if (out->unconfiguredBridgeCount > 0) {
+    out->status = AIO_USENET_NO_BRIDGE;
+    snprintf(out->summary, sizeof out->summary, "!config [%.95s]",
+             acc.unconfiguredBridges[0] ? acc.unconfiguredBridges : "Usenet");
+  } else {
+    out->status = AIO_USENET_NONE;
+  }
+  safe(out->indexers);
+  safe(out->bridges);
+  safe(out->summary);
+  return 1;
+}
+void aio_health_append_usenet_diag(AioHealthResult *out, const AioUsenetDiag *diag) {
+  if (!out) return;
+  memset(&out->usenet, 0, sizeof out->usenet);
+  if (!diag || diag->status == AIO_USENET_NONE) return;
+  out->usenet = *diag;
+  AioHealthItem item;
+  memset(&item, 0, sizeof item);
+  snprintf(item.name, sizeof item.name, "Usenet (TV)");
+  item.ok = (out->usenet.status == AIO_USENET_BRIDGE_OK);
+  snprintf(item.status, sizeof item.status, "%s",
+           out->usenet.status == AIO_USENET_BRIDGE_OK ? "ok" :
+           out->usenet.status == AIO_USENET_UNCERTAIN ? "uncertain" : "warning");
+  snprintf(item.message, sizeof item.message, "%s", out->usenet.summary);
+  item.elapsedMs = -1;
+  if (out->count < AIO_HEALTH_MAX) {
+    out->items[out->count++] = item;
+    if (item.ok) out->passed++;
+    else out->failed++;
+  } else if (!item.ok) {
+    int slotIdx = AIO_HEALTH_MAX - 1;
+    for (int i = AIO_HEALTH_MAX - 1; i >= 0; i--) {
+      if (out->items[i].ok) { slotIdx = i; break; }
+    }
+    if (out->items[slotIdx].ok) {
+      if (out->passed > 0) out->passed--;
+    } else {
+      if (out->failed > 0) out->failed--;
+    }
+    out->items[slotIdx] = item;
+    out->failed++;
+  }
+}
+void aio_health_append_usenet(AioHealthResult *out, const char *userDataJson) {
+  if (!out) return;
+  memset(&out->usenet, 0, sizeof out->usenet);
+  AioUsenetDiag diag;
+  if (!userDataJson || !aio_diagnose_usenet(userDataJson, &diag)) return;
+  aio_health_append_usenet_diag(out, &diag);
 }
 int aio_parse_sync_resolve(const char *json, AioSyncResolveResult *out) {
   if (!out) return 0;

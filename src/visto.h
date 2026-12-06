@@ -47,8 +47,8 @@ int visto_episodios_ja(const char *imdb, const char *tipo, const VistoPar *pares
 
 // QUEM QUER SABER de cada lote de episodios OU titulo marcado/desmarcado na
 // TV (player, folha de episodios, menu do cartaz), no fio de quem chamou,
-// antes da rede. Titulo inteiro chega com pares == NULL e n == 0. Ate 4
-// ouvintes (a trava de serie, travarede.c; os sinais do Farol, farolsinal.c);
+// antes da rede. Titulo inteiro chega com pares == NULL e n == 0. Ate 8
+// ouvintes (trava de serie, Farol, watch_state);
 // NULL desliga. Ponteiro e nao chamada direta para visto.c continuar
 // compilando sozinho nos testes.
 typedef void (*VistoOuvinte)(const char *imdb, const char *tipo,

@@ -291,9 +291,9 @@ void ajustes_log_vazar(void);   // imprime as rajadas de mudanca paradas (a cada
 // e exatamente o anel que sempre existiu.
 void ajustes_acento(float *r, float *g, float *b);
 // Entrada sem perfil (Fluxo 00): usa NV_C_ACCENT no tema nao escolhido e
-// preserva os temas fixos. Comecar usa a tinta com contraste de 4,5:1 em
-// sua prancha. Passe 0 para sair. Devolve o estado anterior.
-enum { AJ_ACENTO_ENTRADA_PADRAO = 1, AJ_ACENTO_ENTRADA_COMECAR };
+// preserva os temas fixos. Comecar e Perfis exigem tinta com contraste de 4,5:1.
+// Passe 0 para sair. Devolve o estado anterior.
+enum { AJ_ACENTO_ENTRADA_PADRAO = 1, AJ_ACENTO_ENTRADA_CONTRASTE };
 int ajustes_acento_entrada(int modo);
 // 0 = tema fixo; CORVIVA_SIMPLES ("Da arte"), _GRADIENTE, _IMERSIVA,
 // _TEXTURA ou _TEXTURA_SUTIL: o destaque segue a arte do titulo em cena

@@ -283,6 +283,15 @@ static const char *VS =
 
 static const char *FS_CABECA =
   NV_GLSL_PREFIXO
+  // YaGL (emulador Tizen 10) trata `!` e `defined` com mesma precedencia e
+  // associatividade a esquerda em `#if`, causando SIGSEGV em `#if !defined(...)`.
+  "#ifndef GL_ES\n"
+  "#define NV_TEM_HIGHP 1\n"
+  "#else\n"
+  "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
+  "#define NV_TEM_HIGHP 1\n"
+  "#endif\n"
+  "#endif\n"
   "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
   "varying highp vec2 vUv;\n"
   "varying highp vec2 vAmb;\n"
@@ -296,7 +305,7 @@ static const char *FS_CABECA =
   "uniform float uVarre;\n"
   "uniform vec4  uVeu;     // GFX_CARD: dois veus da base (fracao, alfa)\n"
   "uniform float uDesliza;\n"
-  "#if !defined(GL_ES) || defined(GL_FRAGMENT_PRECISION_HIGH)\n"
+  "#ifdef NV_TEM_HIGHP\n"
   "uniform highp vec2 uPar;\n"
   "#else\n"
   "uniform mediump vec2 uPar;\n"
@@ -388,7 +397,7 @@ static const char *FS_CABECA =
   "  vec2 p = mod(gl_FragCoord.xy, 4.0);\n"
   "  return nv_bayer2(p * 0.5) * 0.25 + nv_bayer2(p) + 0.03125;\n"
   "}\n"
-  "#if defined(GL_FRAGMENT_PRECISION_HIGH) || !defined(GL_ES)\n"
+  "#ifdef NV_TEM_HIGHP\n"
   "float nv_ruido(){\n"
   "  highp float f = fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)));\n"
   "  return fract(52.9829189 * f);\n"

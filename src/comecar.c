@@ -166,7 +166,7 @@ static int cmSalvos(void) { return CM_T(salvos, salvos_n()); }
 static int cmPularAbertura(void) { return CM_T(pularAbertura, ajustes_pular_abertura()); }
 static int cmTravado(void) {
   const ContaPerfil *p = perfis_item_ativo();
-  return CM_T(infantilTravado, p && p->temPin);
+  return CM_T(infantilTravado, p && perfis_acesso_protegido(p));
 }
 static int cmInfantil(void) { return CM_T(infantil, perfil_infantil_ativo()); }
 static void cmInfantilTrocar(void) {
@@ -1233,7 +1233,7 @@ void comecar_desenhar(Uint32 agora) {
     if (esperaTeclado && teclado_aberto()) teclado_desenhar(agora);
     return;
   }
-  acentoAnterior = ajustes_acento_entrada(AJ_ACENTO_ENTRADA_COMECAR);
+  acentoAnterior = ajustes_acento_entrada(AJ_ACENTO_ENTRADA_CONTRASTE);
   login_fundo_spec_desenhar(a);
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), CM_SHADE * a);
   if (aberto) {   // a tela inteira e a camada: nada de tras recebe toque

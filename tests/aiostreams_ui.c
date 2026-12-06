@@ -10,7 +10,7 @@ static int pairStarts, pairStatus=AIOPAIR_UNAVAILABLE;
 static int dashboardDrawing, summarySurfaces, dashboardLogo, cardFocus, accentHeaders, manifestLabel;
 static int catalogResets, descRepeats, nuvioPosts;
 static char lastNuvioPost[4096], mockCookie[256];
-static int mockServerUserPut, mockServerUserDelete, mockServerSessionCreate, mockServerCreateUser;
+static int mockServerUserPut, mockServerUserDelete, mockServerSessionCreate, mockServerCreateUser, mockHealthTests, mockHealthStatus = 200;
 static int mockForce429, mockConflictMode;
 static char mockServerRaw[4096];
 int anim_politica_reduzida;
@@ -245,6 +245,13 @@ int rede_pedir(const RedePedido *p,RedeResposta *r) {
     snprintf(mockCookie,sizeof mockCookie,"mock-sess-tok");
     r->cabecalhos=strdup("Set-Cookie: aiostreams.config-session=mock-sess-tok; Path=/; HttpOnly\r\n");
     r->corpo=strdup("{\"success\":true}");
+    return 0;
+  }
+  if(strstr(p->url,"/api/v1/user/health-checks/test") || strstr(p->url,"/api/v1/health-checks/test")) {
+    mockHealthTests++;
+    r->status = mockHealthStatus;
+    if (mockHealthStatus >= 400) r->corpo = strdup("{\"success\":false}");
+    else r->corpo=strdup("{\"success\":true,\"data\":{\"passed\":1,\"failed\":0,\"totalMs\":19,\"results\":[{\"name\":\"Torrentio\",\"status\":\"ok\",\"elapsedMs\":19,\"message\":\"200\"}]}}");
     return 0;
   }
   if(strstr(p->url,"/api/v1/user")) {
@@ -541,6 +548,407 @@ static void testHubStatusAndPhoneEditors(void) {
   phoneAvailable = 0;
   encerrar();
   puts("aiostreams UI: fallback services, Marketplace resources and phone input kinds 20/21/25/26 passed");
+}
+
+static void assertNoUsenetTestSecrets(const char *s) {
+  if (!s) return;
+  static const char *const kSecrets[] = {
+    "SECRETTOKEN", "nzb.secret.internal", "RD_SECRET_KEY_99",
+    "TB_SECRET_API_KEY", "NZBDAV_SECRET_99", "dav.secret.invalid",
+    "EMB_NZB_SECRET", "EMB_TB_SECRET", "EMB_AM_SECRET", "emb-nzbdav.secret.invalid",
+    "SYNTH_AUTH_987", "SYNTH_USER_654", "ep.secret.invalid"
+  };
+  for (size_t i = 0; i < sizeof kSecrets / sizeof *kSecrets; i++) {
+    assert(!strstr(s, kSecrets[i]));
+  }
+}
+
+static void assertNoUsenetDiagSecrets(const AioUsenetDiag *d) {
+  assert(d);
+  assertNoUsenetTestSecrets(d->indexers);
+  assertNoUsenetTestSecrets(d->bridges);
+  assertNoUsenetTestSecrets(d->summary);
+}
+
+static void assertNoSnapshotUsenetSecrets(void) {
+  assertNoUsenetDiagSecrets(&snap.usenet);
+  assertNoUsenetDiagSecrets(&editState.cachedUsenetDiag);
+  for (int i = 0; i < snap.detalhes; i++) assertNoUsenetTestSecrets(snap.detalhe[i].valor);
+  for (int i = 0; i < secN; i++) {
+    assertNoUsenetTestSecrets(secItem[i].nome);
+    assertNoUsenetTestSecrets(secItem[i].val);
+    assertNoUsenetTestSecrets(secItem[i].sub);
+  }
+  assertNoUsenetTestSecrets(capturedText);
+  assertNoUsenetTestSecrets(mensagem);
+  if (editState.healthResult) {
+    assertNoUsenetDiagSecrets(&editState.healthResult->usenet);
+    for (int i = 0; i < editState.healthResult->count; i++) {
+      assertNoUsenetTestSecrets(editState.healthResult->items[i].name);
+      assertNoUsenetTestSecrets(editState.healthResult->items[i].message);
+    }
+  }
+}
+
+static void encodeBase64Url(const char *rawStr, char *encoded, size_t cap) {
+  const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const unsigned char *raw = (const unsigned char *)rawStr;
+  size_t len = strlen(rawStr), at = 0;
+  assert(cap > ((len + 2) / 3) * 4);
+  for (size_t i = 0; i < len; i += 3) {
+    unsigned a = raw[i], b = i + 1 < len ? raw[i + 1] : 0, c = i + 2 < len ? raw[i + 2] : 0;
+    encoded[at++] = alphabet[a >> 2];
+    encoded[at++] = alphabet[((a & 3) << 4) | (b >> 4)];
+    if (i + 1 < len) encoded[at++] = alphabet[((b & 15) << 2) | (c >> 6)];
+    if (i + 2 < len) encoded[at++] = alphabet[c & 63];
+  }
+  encoded[at] = 0;
+}
+
+static void testUsenetHealthCheck(void) {
+  activeProfile = 1;
+  mockForce429 = 0;
+  mockConflictMode = 0;
+  configDenied = 0;
+  mockDisableSessions = 0;
+  mockSearchDenied = 0;
+  mockCookie[0] = 0;
+  mockAddonsN = 0;
+  assert(addons_adicionar("AIO Usenet", "https://usenet.example.invalid/stremio/u-usenet/c2FtcGxl"));
+
+  /* Case A: Usenet newznab with secret URL, NO bridge, healthChecks present */
+  snprintf(mockServerRaw, sizeof mockServerRaw, "%s",
+    "{\"success\":true,\"data\":{\"userData\":{"
+    "\"healthChecks\":{\"enabled\":true,\"interval\":300,\"threshold\":3},"
+    "\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"RD_SECRET_KEY_99\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"instanceId\":\"n1\",\"enabled\":true,"
+    "\"options\":{\"name\":\"Indexer\",\"newznabUrl\":\"https://user:SECRETTOKEN@nzb.secret.internal/api?apikey=SECRETTOKEN\"}}"
+    "]}}}");
+  int htBefore = mockHealthTests;
+  aioui_abrir(0);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.cachedUsenetDiag.status == AIO_USENET_NO_BRIDGE);
+
+  mudar(FONTES);
+  capturedText[0] = 0; secoes();
+  int usenetRowId = -1;
+  for (int i = 0; i < secN; i++) {
+    assertNoUsenetTestSecrets(secItem[i].nome);
+    assertNoUsenetTestSecrets(secItem[i].sub);
+    if (!strcmp(secItem[i].nome, i18n("Usenet"))) {
+      assert(secItem[i].ponto == 2);
+      assert(!strcmp(secItem[i].val, i18n("Falha")));
+      assert(strstr(secItem[i].sub, "!bridge") != NULL);
+      usenetRowId = secItem[i].id;
+    }
+  }
+  assert(usenetRowId >= 0);
+  assertNoUsenetTestSecrets(capturedText);
+  foco = usenetRowId; acao();
+  assert(strstr(mensagem, "!bridge") != NULL);
+  assertNoUsenetTestSecrets(mensagem);
+
+  mudar(AVANCADO);
+  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 7; acao();
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore + 1);
+  assert(editState.healthResult && editState.healthResult->usenet.status == AIO_USENET_NO_BRIDGE);
+  assert(editState.healthResult->count == 2 && editState.healthResult->passed == 1 && editState.healthResult->failed == 1);
+  capturedText[0] = 0; secoes();
+  int foundUsenetItem = 0;
+  for (int i = 0; i < secN; i++) {
+    assertNoUsenetTestSecrets(secItem[i].nome);
+    assertNoUsenetTestSecrets(secItem[i].sub);
+    assert(!strstr(secItem[i].sub, "-1 ms"));
+    if (!strcmp(secItem[i].nome, "Usenet (TV)")) {
+      foundUsenetItem = 1;
+      assert(secItem[i].ponto == 2 && strstr(secItem[i].sub, "!bridge") != NULL);
+    }
+  }
+  assert(foundUsenetItem);
+  assertNoUsenetTestSecrets(capturedText);
+  assert(strstr(capturedText, "!bridge") != NULL);
+
+  /* Case B: Fallback when healthChecks is absent in userData, newznab without bridge */
+  snprintf(mockServerRaw, sizeof mockServerRaw, "%s",
+    "{\"success\":true,\"data\":{\"userData\":{"
+    "\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"RD_SECRET_KEY_99\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"instanceId\":\"n2\",\"enabled\":true,"
+    "\"options\":{\"newznabUrl\":\"https://user:SECRETTOKEN@nzb.secret.internal/api\"}}"
+    "]}}}");
+  htBefore = mockHealthTests;
+  aioui_abrir(0);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.cachedUsenetDiag.status == AIO_USENET_NO_BRIDGE);
+  mudar(AVANCADO);
+  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 7; acao();
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore);
+  assert(editState.healthResult && editState.healthResult->ok == 1);
+  assert(editState.healthResult->count == 1 && editState.healthResult->failed == 1);
+  assert(editState.healthResult->usenet.status == AIO_USENET_NO_BRIDGE);
+  assert(!strstr(mensagem, "HTTP"));
+  capturedText[0] = 0; secoes();
+  foundUsenetItem = 0;
+  for (int i = 0; i < secN; i++) {
+    assertNoUsenetTestSecrets(secItem[i].nome);
+    assertNoUsenetTestSecrets(secItem[i].sub);
+    assert(!strstr(secItem[i].sub, "-1 ms"));
+    if (!strcmp(secItem[i].nome, "Usenet (TV)") && secItem[i].ponto == 2) foundUsenetItem = 1;
+  }
+  assert(foundUsenetItem);
+  assertNoUsenetTestSecrets(capturedText);
+
+  /* Case C1: Finding #1 - TorBox enabled with apiKey, NO Pro proof -> UNCERTAIN (not TorBox Pro) */
+  snprintf(mockServerRaw, sizeof mockServerRaw, "%s",
+    "{\"success\":true,\"data\":{\"userData\":{"
+    "\"healthChecks\":{\"enabled\":true,\"interval\":300,\"threshold\":3},"
+    "\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"credentials\":{\"apiKey\":\"TB_SECRET_API_KEY\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"instanceId\":\"n3\",\"enabled\":true}]"
+    "}}}");
+  htBefore = mockHealthTests;
+  aioui_abrir(0);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.cachedUsenetDiag.status == AIO_USENET_UNCERTAIN);
+  mudar(FONTES);
+  capturedText[0] = 0; secoes();
+  int uncRowFound = 0;
+  for (int i = 0; i < secN; i++) {
+    if (!strcmp(secItem[i].nome, i18n("Usenet"))) {
+      uncRowFound = 1;
+      assert(secItem[i].ponto == 4);
+      assert(!strcmp(secItem[i].val, i18n("Aviso")));
+      assert(strstr(secItem[i].sub, "?bridge") != NULL);
+      assert(!strstr(secItem[i].sub, "TorBox Pro"));
+    }
+  }
+  assert(uncRowFound);
+  assertNoSnapshotUsenetSecrets();
+  mudar(AVANCADO);
+  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 7; acao();
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore + 1);
+  assert(editState.healthResult && editState.healthResult->usenet.status == AIO_USENET_UNCERTAIN);
+  assert(editState.healthResult->count == 2 && editState.healthResult->passed == 1 && editState.healthResult->failed == 1);
+  assert(!editState.healthResult->items[1].ok && !strcmp(editState.healthResult->items[1].status, "uncertain"));
+  capturedText[0] = 0; secoes();
+  int uncHealthRow = 0;
+  for (int i = 0; i < secN; i++) {
+    if (!strcmp(secItem[i].nome, "Usenet (TV)")) {
+      uncHealthRow = 1;
+      assert(secItem[i].ponto == 4 && !strstr(secItem[i].sub, "TorBox Pro"));
+    }
+  }
+  assert(uncHealthRow);
+  assertNoSnapshotUsenetSecrets();
+
+  /* Case C2: Finding #1 - TorBox enabled with apiKey + explicit Pro plan -> BRIDGE_OK (TorBox Pro) */
+  snprintf(mockServerRaw, sizeof mockServerRaw, "%s",
+    "{\"success\":true,\"data\":{\"userData\":{"
+    "\"healthChecks\":{\"enabled\":true,\"interval\":300,\"threshold\":3},"
+    "\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"plan\":\"pro\",\"credentials\":{\"apiKey\":\"TB_SECRET_API_KEY\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"instanceId\":\"n3\",\"enabled\":true}]"
+    "}}}");
+  htBefore = mockHealthTests;
+  aioui_abrir(0);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.cachedUsenetDiag.status == AIO_USENET_BRIDGE_OK);
+  mudar(FONTES);
+  capturedText[0] = 0; secoes();
+  int bridgeRowFound = 0;
+  for (int i = 0; i < secN; i++) {
+    if (!strcmp(secItem[i].nome, i18n("Usenet"))) {
+      bridgeRowFound = 1;
+      assert(secItem[i].ponto == 1);
+      assert(!strcmp(secItem[i].val, "OK"));
+      assert(strstr(secItem[i].sub, "TorBox Pro") != NULL);
+    }
+  }
+  assert(bridgeRowFound);
+  assertNoSnapshotUsenetSecrets();
+  mudar(AVANCADO);
+  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 7; acao();
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore + 1);
+  assert(editState.healthResult && editState.healthResult->usenet.status == AIO_USENET_BRIDGE_OK);
+  assert(editState.healthResult->count == 2 && editState.healthResult->passed == 2 && editState.healthResult->failed == 0);
+  capturedText[0] = 0; secoes();
+  assertNoSnapshotUsenetSecrets();
+
+  /* Case D: HTTP 500 when healthChecks IS present surfaces error instead of local Usenet synth */
+  mockHealthStatus = 500;
+  htBefore = mockHealthTests;
+  { SDL_Event esc = {0}; esc.type = SDL_KEYDOWN; esc.key.keysym.sym = SDLK_ESCAPE; aioui_evento(&esc); }
+  assert(subModo == SUB_AV_VARIANTS);
+  foco = 7; acao();
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(mockHealthTests == htBefore + 1 && !editState.healthResult && strstr(mensagem, "HTTP 500"));
+  mockHealthStatus = 200;
+
+  /* Case C3: Finding #2 - Enabled bridge with empty config -> NO_BRIDGE vs configured bridge -> BRIDGE_OK */
+  snprintf(mockServerRaw, sizeof mockServerRaw, "%s",
+    "{\"success\":true,\"data\":{\"userData\":{"
+    "\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]"
+    "}}}");
+  aioui_abrir(0);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.cachedUsenetDiag.status == AIO_USENET_NO_BRIDGE && editState.cachedUsenetDiag.bridgeCount == 0);
+
+  snprintf(mockServerRaw, sizeof mockServerRaw, "%s",
+    "{\"success\":true,\"data\":{\"userData\":{"
+    "\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"https://dav.secret.invalid\",\"apiKey\":\"NZBDAV_SECRET_99\"}}],"
+    "\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]"
+    "}}}");
+  aioui_abrir(0);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.cachedUsenetDiag.status == AIO_USENET_BRIDGE_OK && editState.cachedUsenetDiag.bridgeCount == 1);
+  mudar(FONTES); capturedText[0] = 0; secoes();
+  assertNoSnapshotUsenetSecrets();
+
+  /* Case E: Finding #3 - Read-only embedded base64url manifest (no r0Json/draftJson) */
+  mockServerRaw[0] = 0;
+  static const struct {
+    const char *json;
+    int expectedStatus;
+    int expectedDot;
+    const char *expectedVal;
+    const char *expectedSubFrag;
+    const char *forbiddenFrag;
+  } kEmbCases[] = {
+    {
+      "{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"credentials\":{\"url\":\"https://emb-nzbdav.secret.invalid\",\"apiKey\":\"EMB_NZB_SECRET\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}",
+      AIO_USENET_BRIDGE_OK, 1, "OK", "NzbDAV", NULL
+    },
+    {
+      "{\"services\":[{\"id\":\"torbox\",\"enabled\":true,\"credentials\":{\"apiKey\":\"EMB_TB_SECRET\"}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}",
+      AIO_USENET_UNCERTAIN, 4, "Aviso", "?bridge", "TorBox Pro"
+    },
+    {
+      "{\"services\":[{\"id\":\"altmount\",\"enabled\":true,\"credentials\":{}}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}",
+      AIO_USENET_NO_BRIDGE, 2, "Falha", "!bridge", NULL
+    }
+  };
+  for (size_t k = 0; k < sizeof kEmbCases / sizeof *kEmbCases; k++) {
+    char b64[2048], embManifest[2500], embAlias[2048];
+    encodeBase64Url(kEmbCases[k].json, b64, sizeof b64);
+    snprintf(embManifest, sizeof embManifest, "https://emb.example.invalid/%s/manifest.json", b64);
+    assert(nv_addon_url_guardar("AIO Embedded", embManifest, embAlias, sizeof embAlias));
+    mockAddonsN = 0;
+    assert(addons_adicionar("AIO Embedded", embAlias));
+    aioui_abrir(0);
+    aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+    assert(snap.configEmbedded == 1 && snap.configurada == 1);
+    assert(!editState.r0Json && !editState.draftJson);
+    assert(editState.cachedUsenetDiag.status == kEmbCases[k].expectedStatus);
+
+    mudar(FONTES);
+    capturedText[0] = 0; secoes();
+    int foundRow = 0;
+    for (int i = 0; i < secN; i++) {
+      if (!strcmp(secItem[i].nome, i18n("Usenet"))) {
+        foundRow = 1;
+        assert(secItem[i].ponto == kEmbCases[k].expectedDot);
+        assert(!strcmp(secItem[i].val, i18n(kEmbCases[k].expectedVal)));
+        assert(strstr(secItem[i].sub, kEmbCases[k].expectedSubFrag) != NULL);
+        if (kEmbCases[k].forbiddenFrag) assert(!strstr(secItem[i].sub, kEmbCases[k].forbiddenFrag));
+      }
+    }
+    assert(foundRow);
+    assertNoSnapshotUsenetSecrets();
+
+    /* Health Check from SUB_AV_VARIANTS preserves read-only embedded diagnosis without r0Json */
+    mudar(AVANCADO);
+    foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+    foco = 7; acao();
+    aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+    assert(subModo == SUB_SAUDE_TESTE);
+    assert(editState.healthResult && editState.healthResult->usenet.status == kEmbCases[k].expectedStatus);
+    assert(editState.healthResult->count == 1);
+    if (kEmbCases[k].expectedStatus == AIO_USENET_BRIDGE_OK) {
+      assert(editState.healthResult->passed == 1 && editState.healthResult->failed == 0 && editState.healthResult->items[0].ok == 1);
+    } else {
+      assert(editState.healthResult->passed == 0 && editState.healthResult->failed == 1 && editState.healthResult->items[0].ok == 0);
+    }
+    capturedText[0] = 0; secoes();
+    int foundHealthItem = 0;
+    for (int i = 0; i < secN; i++) {
+      if (!strcmp(secItem[i].nome, "Usenet (TV)")) {
+        foundHealthItem = 1;
+        assert(secItem[i].ponto == kEmbCases[k].expectedDot);
+      }
+    }
+    assert(foundHealthItem);
+    assertNoSnapshotUsenetSecrets();
+
+    if (k == 1) {
+      /* Logout preserves read-only embedded Usenet diagnosis and reveals no secret */
+      startLogoutSession();
+      waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+      assert(snap.configEmbedded == 1 && snap.configurada == 1);
+      assert(editState.cachedUsenetDiag.status == AIO_USENET_UNCERTAIN);
+      assertNoSnapshotUsenetSecrets();
+    }
+  }
+
+  /* Case E5: Codex P1 + P2 #5 - Embedded manifest with leading whitespace and root credentials */
+  {
+    static const char *const kWhEmbJson =
+      " \n{\"services\":[{\"id\":\"nzbdav\",\"enabled\":true,\"url\":\"https://emb-nzbdav.secret.invalid\","
+      "\"aiostreamsAuth\":\"SYNTH_AUTH_987\",\"username\":\"SYNTH_USER_654\","
+      "\"endpoint\":\"https://ep.secret.invalid\"}],\"presets\":[{\"type\":\"newznab\",\"enabled\":true}]}";
+    char b64[2048], embManifest[2500], embAlias[2048];
+    encodeBase64Url(kWhEmbJson, b64, sizeof b64);
+    snprintf(embManifest, sizeof embManifest, "https://emb.example.invalid/%s/manifest.json", b64);
+    assert(nv_addon_url_guardar("AIO Embedded WS", embManifest, embAlias, sizeof embAlias));
+    mockAddonsN = 0;
+    assert(addons_adicionar("AIO Embedded WS", embAlias));
+    aioui_abrir(0);
+    aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+    assert(snap.configurada == 1 && snap.configEmbedded == 1 && !editState.r0Json && !editState.draftJson);
+    assert(editState.cachedUsenetDiag.status == AIO_USENET_BRIDGE_OK);
+
+    mudar(FONTES);
+    capturedText[0] = 0; secoes();
+    assertNoSnapshotUsenetSecrets();
+
+    /* Check snapshot details mask root-level secrets and render FILTROS -> Serviços e preferências */
+    int detMaskAuth = 0, detMaskUser = 0, detMaskEp = 0;
+    for (int i = 0; i < snap.detalhes; i++) {
+      if (strstr(snap.detalhe[i].nome, "aiostreamsAuth")) {
+        assert(!strcmp(snap.detalhe[i].valor, "hidden"));
+        detMaskAuth = 1;
+      }
+      if (strstr(snap.detalhe[i].nome, "username")) {
+        assert(!strcmp(snap.detalhe[i].valor, "hidden"));
+        detMaskUser = 1;
+      }
+      if (strstr(snap.detalhe[i].nome, "endpoint")) {
+        assert(!strcmp(snap.detalhe[i].valor, "hidden"));
+        detMaskEp = 1;
+      }
+    }
+    assert(detMaskAuth && detMaskUser && detMaskEp);
+
+    mudar(FILTROS);
+    regraSelecionada = 9;
+    capturedText[0] = 0; secoes();
+    int hiddenRows = 0;
+    for (int i = 0; i < secN; i++) {
+      if (!strcmp(secItem[i].sub, i18n("Oculto"))) hiddenRows++;
+    }
+    assert(hiddenRows >= 4 && strstr(capturedText, i18n("Oculto")) != NULL);
+    assertNoSnapshotUsenetSecrets();
+    regraSelecionada = -1;
+  }
+
+  encerrar();
+  mockServerRaw[0] = 0;
+  puts("aiostreams UI: Usenet health check bridge detection and redaction passed");
 }
 
 int main(void) {
@@ -877,6 +1285,7 @@ int main(void) {
   activeProfile=2; aioui_atualizar(0,SDL_GetTicks()+100); assert(aioui_aberto());
   aioui_atualizar(.2f,SDL_GetTicks()+300); assert(!aioui_aberto() && !base[0]);
   testHubStatusAndPhoneEditors();
+  testUsenetHealthCheck();
   puts("aiostreams UI: setup, masked import, P2P, navigation, 429, search, lossless write/undo and profile isolation passed");
   return 0;
 }

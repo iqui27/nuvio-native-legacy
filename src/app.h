@@ -30,6 +30,9 @@ typedef enum {
 
 int  app_iniciar(const char *dirArte);
 void app_evento(const SDL_Event *e);
+#ifdef AJUSTES_TESTE
+void app_teste_escolha_perfil(void);
+#endif
 void app_atualizar(float dt, Uint32 agora);
 void app_desenhar(Uint32 agora);
 int  app_quer_sair(void);

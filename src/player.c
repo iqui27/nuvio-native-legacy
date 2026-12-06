@@ -128,6 +128,7 @@ extern __attribute__((weak)) const FarolVeredito *farol_veredito(void);
 extern __attribute__((weak)) void farol_sessao_reiniciar(void);
 extern __attribute__((weak)) void farol_registrar_acao(int acao);
 extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
+__attribute__((weak)) void wsenvio_suprimir_visto(int ativar) { (void)ativar; }
 extern __attribute__((weak)) const char *farolregra_acao_texto(int acao);
 extern __attribute__((weak)) void farolacao_fonte_encerrar(void);
 #include "farolacao_rede.h"
@@ -4092,6 +4093,7 @@ static void fecharSessao(int manter, int trocaFonte) {
         // O stop do scrobble ja fecha o visto no Simkl (e cai no historico
         // sozinho se falhar): mandar o historico de novo seria pedido em dobro.
         if (simklScr == SCR_STOP) dest &= ~VISTO_SIMKL;
+        wsenvio_suprimir_visto(1);
         if (epT >= 0 && epE > 0) {
           if (reassistindo || vistoep_estado(ci->imdb, epT, epE) != 1) {
             VistoPar par = { (short)epT, (short)epE };
@@ -4100,6 +4102,7 @@ static void fecharSessao(int manter, int trocaFonte) {
         } else if (strcmp(ci->tipo, "series")) {
           visto_titulo(ci->imdb, ci->tipo, NULL, 0, 1, dest);
         }
+        wsenvio_suprimir_visto(0);
       }
       if (assistiu && epT >= 0 && epE > 0) vistoep_definir(ci->imdb, epT, epE, 1);
       // A sessao anota o que foi revisto (selo "Nx") ou onde parou a meio.

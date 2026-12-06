@@ -1,9 +1,23 @@
+// Pure #ifdef/#ifndef equivalent of (!defined(GL_ES) || (defined(GL_FRAGMENT_PRECISION_HIGH) && !defined(NV_SGSR_MEDIUMP)))
+// to avoid YaGL's `#if !defined(...)` preprocessor bug.
+#define NV_UP_HP_DEF \
+"#ifndef GL_ES\n" \
+"#define NV_UP_HP 1\n" \
+"#else\n" \
+"#ifdef GL_FRAGMENT_PRECISION_HIGH\n" \
+"#ifndef NV_SGSR_MEDIUMP\n" \
+"#define NV_UP_HP 1\n" \
+"#endif\n" \
+"#endif\n" \
+"#endif\n"
+
 // Original implementation: integer prescale followed by a one-destination-pixel transition.
 // uPar = inverse source size; uFoco = integer scale, supplied by C.
 // No derivatives; no-highp GLES2 compiles only the bilinear fallback.
 #define NV_SHARP_BILINEAR_SHADER \
+NV_UP_HP_DEF \
 "void main() {\n" \
-"#if !defined(GL_ES) || (defined(GL_FRAGMENT_PRECISION_HIGH) && !defined(NV_SGSR_MEDIUMP))\n" \
+"#ifdef NV_UP_HP\n" \
 "  highp vec2 uv = vec2(vUv.x,1.0-vUv.y);\n" \
 "  highp vec2 pixel = uv/uPar;\n" \
 "  highp vec2 seam = floor(pixel+0.5);\n" \
@@ -20,7 +34,8 @@
 // 12-tap Lanczos-like kernel, deringed to the nearest 2x2. Keep bilinear alpha.
 // uPar = source size in texels. No-highp GLES2 compiles only bilinear.
 #define NV_EASU_SHADER \
-"#if !defined(GL_ES) || (defined(GL_FRAGMENT_PRECISION_HIGH) && !defined(NV_SGSR_MEDIUMP))\n" \
+NV_UP_HP_DEF \
+"#ifdef NV_UP_HP\n" \
 "#ifdef GL_ES\nprecision highp float;\n#endif\n" \
 "highp vec2 eD;\n" \
 "vec3 eT(highp vec2 b, vec2 o) { return texture2D(uTex,(b+o+0.5)*eD).rgb; }\n" \
@@ -85,7 +100,8 @@
 
 // Lanczos-2 (a = 2), separable 4x4 texel-center taps. uPar = source size.
 #define NV_LANCZOS_SHADER \
-"#if !defined(GL_ES) || (defined(GL_FRAGMENT_PRECISION_HIGH) && !defined(NV_SGSR_MEDIUMP))\n" \
+NV_UP_HP_DEF \
+"#ifdef NV_UP_HP\n" \
 "#ifdef GL_ES\nprecision highp float;\n#endif\n" \
 "vec4 lzW(float f) {\n" \
 "  vec4 x = max(abs(vec4(f+1.0,f,1.0-f,2.0-f))*3.14159265,1e-5);\n" \
@@ -114,7 +130,8 @@
 // FSR 1 RCAS at output resolution, without the optional denoise.
 // uPar = inverse texture size; uFoco = sharpness (1 = AMD's 0-stop maximum).
 #define NV_RCAS_SHADER \
-"#if !defined(GL_ES) || (defined(GL_FRAGMENT_PRECISION_HIGH) && !defined(NV_SGSR_MEDIUMP))\n" \
+NV_UP_HP_DEF \
+"#ifdef NV_UP_HP\n" \
 "#ifdef GL_ES\nprecision highp float;\n#endif\n" \
 "void main() {\n" \
 "  highp vec2 uv = vec2(vUv.x,1.0-vUv.y);\n" \

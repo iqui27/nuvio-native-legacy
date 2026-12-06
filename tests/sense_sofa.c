@@ -536,17 +536,20 @@ static void testarIndicesNaoContiguosTravasEZerosAberturas(void) {
   assert(perfis_item(0)->indice == 2);
   assert(perfis_item(1)->indice == 5);
   assert(perfis_item(2)->indice == 8);
-  assert(perfis_trava_confirmada(2) == 1 && perfis_sofa_elegivel(2) == 1);
+  assert(perfis_trava_confirmada(2) == 0 && perfis_sofa_elegivel(2) == 0);
   assert(perfis_trava_confirmada(5) == 0 && perfis_sofa_elegivel(5) == 0);
-  assert(perfis_trava_confirmada(8) == 1 && perfis_sofa_elegivel(8) == 0);
+  assert(perfis_trava_confirmada(8) == 0 && perfis_sofa_elegivel(8) == 0);
+  assert(perfis_acao(0) == PERFIL_ACAO_BLOQUEADA);
   assert(perfis_acao(2) == PERFIL_ACAO_PIN);
 
-  // Selecionar {2, 5, 8} NAO pode abrir arquivo nem de 5 (nao confirmado) nem de 8 (PIN remoto)
+  // Uma resposta parcial bloqueia a combinacao inteira.
   resetarAberturas();
   assert(sensesofa_definir(perfis_sessao_geracao(),
                            (1u << 1) | (1u << 4) | (1u << 7), 0) == 1);
+  assert(openCountSlot[2] == 0);
   assert(openCountSlot[5] == 0);
   assert(openCountSlot[8] == 0);
+  assert(sensesofa_participante_estado(2) == SOFA_PART_PROTEGIDO);
   assert(sensesofa_participante_estado(5) == SOFA_PART_PROTEGIDO);
   assert(sensesofa_participante_estado(8) == SOFA_PART_PROTEGIDO);
   assert(sensesofa_tem_combinacao() == 0);

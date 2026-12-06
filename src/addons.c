@@ -2261,7 +2261,8 @@ int addons_aceita_id(int i, const char *tipo, const char *id) {
 }
 
 int addons_watchstate(int i, WsDecl *out) {
-  if (i < 0 || i >= nAddon || !addon[i].ativo || !addon[i].ws.push) return 0;
+  if (!out || i < 0 || i >= nAddon || !addon[i].ativo ||
+      (!addon[i].ws.push && !addon[i].ws.pull)) return 0;
   *out = addon[i].ws;
   return 1;
 }
