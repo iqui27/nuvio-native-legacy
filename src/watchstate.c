@@ -301,21 +301,30 @@ static int segmento(char *o, size_t n, size_t *k, const char *s) {
 
 int ws_base_segura(const char *base) {
   if (!base || !base[0] || !limpo(base)) return 0;
-  if (!strncmp(base, "https://", 8)) return base[8] != 0;
-  if (!strncmp(base, "http://", 7)) {
-    const char *h = base + 7;
-    if (!strncmp(h, "127.0.0.1", 9)) {
-      char c = h[9];
-      return c == 0 || c == ':' || c == '/' || c == '?';
+  if (!strncasecmp(base, "https://", 8)) {
+    const char *h = base + 8;
+    return h[0] != 0 && h[0] != '/' && h[0] != '?' && h[0] != '#' &&
+           h[0] != '\\' && h[0] != ' ';
+  }
+  if (!strncasecmp(base, "http://", 7)) {
+    const char *h = base + 7, *p = NULL;
+    if (!strncmp(h, "127.0.0.1", 9)) p = h + 9;
+    else if (!strncasecmp(h, "localhost", 9)) p = h + 9;
+    else if (!strncmp(h, "[::1]", 5)) p = h + 5;
+    else return 0;
+    if (*p == ':') {
+      unsigned port = 0;
+      int nd = 0;
+      p++;
+      if (*p < '1' || *p > '9') return 0;
+      while (*p >= '0' && *p <= '9') {
+        if (nd < 6) port = port * 10u + (unsigned)(*p - '0');
+        nd++;
+        p++;
+      }
+      if (nd > 5 || port > 65535u) return 0;
     }
-    if (!strncasecmp(h, "localhost", 9)) {
-      char c = h[9];
-      return c == 0 || c == ':' || c == '/' || c == '?';
-    }
-    if (!strncmp(h, "[::1]", 5)) {
-      char c = h[5];
-      return c == 0 || c == ':' || c == '/' || c == '?';
-    }
+    return *p == 0 || *p == '/' || *p == '?';
   }
   return 0;
 }
