@@ -94,8 +94,9 @@ int main(void) {
   CHECK(preview && !strcmp(it.imdb, "channel-b") && !pediuCanal, "first OK requests preview only");
   float x,y,w,h;
   guia_preview_rect(&x,&y,&w,&h);
-  CHECK(x == GV_MX+GV_MW-358 && y == GV_BASE+16 && w == 330 && h == 176,
-        "Cards native window matches the drawn preview");
+  /* Fluxo 05 Lote 1: o video fica sempre em cena, em tela cheia, sob a dock. */
+  CHECK(x == 0 && y == 0 && w == NV_TELA_W && h == NV_TELA_H,
+        "Cards native window matches the drawn full-screen preview");
   /* Simulate the app accepting that request using the real player state. */
   player_mini_no_guia(x, y, w, h);
   player_manter_mini();
@@ -126,27 +127,31 @@ int main(void) {
   gv_lin=0;gv_snap_force=1;gv_snapshot();
   CHECK(!strcmp(gv_ch[0].logo,"https://logos.invalid/channel-a.png")&&!gv_ch[1].logo[0],
         "playlist logo URL reaches v5 snapshot and missing logo keeps fallback");
-  saw_channel_a=saw_channel_b=0;gv_hero(GV_BASE);
+  saw_channel_a=saw_channel_b=0;gd_heroi(1);
   CHECK(saw_channel_b&&!saw_channel_a,"card and preview describe the same playing channel despite grid focus");
   float px,py,pw,ph;guia_preview_rect(&px,&py,&pw,&ph);
-  CHECK(px==GV_MX+GV_MW*.51f&&py==GV_CHIP_Y&&pw==GV_MW*.49f,
-        "Grade preview occupies the owner's marked right frame");
+  CHECK(px==0&&py==0&&pw==NV_TELA_W&&ph==NV_TELA_H,
+        "Grade preview fills the screen under the dock");
   VideoSimulacao sized=sim;sized.largura=720;sized.altura=576;video_simular(&sized);
   guia_preview_rect(&px,&py,&pw,&ph);
-  CHECK(pw==GV_MW*.49f&&ph==GV_BASE+gv_hh+40-GV_CHIP_Y,
+  CHECK(pw==NV_TELA_W&&ph==NV_TELA_H,
         "Grade frame stays fixed across source aspect changes");
   video_simular(&sim);
   gv_zone=2;gv_activate();
   CHECK(guia_pediu_restaurar(),"OK on the playing card restores its channel rather than selected row");
   /* Pointer selection must update the zone before the next remote key. */
-  gv_zone=0;gv_lin=1;point_focus(1202,0);gv_event(SDLK_RIGHT,0);gv_event(SDLK_UP,0);
-  CHECK(gv_zone==0&&gv_lin==1,"source footer Up restores grid after pointer focus");
+  /* The source footer moved to Options (G-04): pointer on a grid row then Up. */
+  gv_zone=0;gv_lin=1;point_focus(1501,0);gv_event(SDLK_UP,0);
+  CHECK(gv_zone==0&&gv_lin==0,"pointer focus on a row, then Up walks the grid");
   gv_zone=0;gv_top=0;gv_lin=0;gv_npins=1;
   const int up[]={1,5,5},down[]={5,1,0};
   for(unsigned i=0;i<3;i++){gv_event(SDLK_UP,0);CHECK(gv_zone==up[i],"Up follows grid, pins, actions, tabs");}
   for(unsigned i=0;i<3;i++){gv_event(SDLK_DOWN,0);CHECK(gv_zone==down[i],"Down retraces tabs, actions, pins, grid");}
+  /* The favourites row stays reachable without pins: «All N» opens the library. */
   gv_npins=0;gv_zone=0;gv_event(SDLK_UP,0);
-  CHECK(gv_zone==5&&focus==1104,"Up skips absent pinned row");
+  CHECK(gv_zone==1&&gv_pin==0,"Up reaches the favourites row even without pins");
+  gv_event(SDLK_UP,0);
+  CHECK(gv_zone==5&&focus==1104,"Up from favourites reaches Search");
   gv_zone=0;gv_npins=1;
   for(int i=0;i<3;i++)gv_event(SDLK_UP,0);
   for(int i=0;i<3;i++){gv_event(SDLK_ESCAPE,0);CHECK(gv_zone==down[i],"Back retraces the vertical focus chain");}
