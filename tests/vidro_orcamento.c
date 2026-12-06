@@ -141,7 +141,13 @@ static void orcamentoCtx(void) {
   }
   gfx_tex_esquecer(0);
   perftv_enabled = 1;
-  for (int i = 0; i < 3; i++) quadroCtx(0, altura, arte[0], 1.0f, .5f);
+  for (int i = 0; i < 3; i++) {
+    quadroCtx(0, altura, arte[0], 1.0f, .5f);
+    // First appearance may use one slot per panel because neither has a
+    // previous-frame neighbor yet. Refresh once after that first frame so the
+    // cache under test has the same shared capture layout as the fresh blur.
+    if (!i) gfx_vidro_sujar();
+  }
   for (int i = 1; i <= 8; i++) {
     // Motion below the precision of the draw hash still grows the raw read box.
     quadroCtx(i / 8192.0f, altura, arte[0], 1.0f, .5f);
