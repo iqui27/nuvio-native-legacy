@@ -268,6 +268,8 @@ static AioCommunityList *entregaCommunity;
 typedef struct {
   unsigned geracao;
   int op, instalar, diagnostic, forceOverwrite, authMode, pendingSessionUpgrade, nTouched, scopePerfil;
+  int hasUserData;
+  AioUsenetDiag fallbackUsenet;
   char base[2048], host[256], apiBase[1024], id[128], tipo[32];
   char auth[2048], authOrigin[256], authApiBase[1024], scope[96], scopeUser[128], createPassword[768];
   char *r0Json, *payloadJson;
@@ -447,7 +449,10 @@ static void editRefreshCache(void) {
   for (int i = 0; i < AIO_MAX; i++) editState.cachedPresetActive[i] = -1;
   const char *viewSrc = editState.draftJson ? editState.draftJson : editState.r0Json;
   size_t viewLen = editState.draftJson ? editState.draftLen : editState.r0Len;
-  if (!viewSrc || !viewLen) return;
+  if (!viewSrc || !viewLen) {
+    if (snap.configurada) editState.cachedUsenetDiag = snap.usenet;
+    return;
+  }
   aio_diagnose_usenet(viewSrc, &editState.cachedUsenetDiag);
   if (!editState.arenaReady && !aiojson_arena_init(&editState.arena, AIOJSON_DEFAULT_ARENA_CAP)) return;
   editState.arenaReady = 1;
@@ -630,16 +635,18 @@ static int manifestConfig(AioSnapshot *s, const char *manifest) {
             bits = (bits << 6) | (unsigned)(v - alphabet); count += 6;
             if (count >= 8) { count -= 8; raw[n++] = (char)(bits >> count); }
           }
-          if (valid && n && aio_json_valid(raw) && *raw == '{') {
+          const char *trimmed = raw;
+          while (*trimmed && isspace((unsigned char)*trimmed)) trimmed++;
+          if (valid && n && aio_json_valid(raw) && *trimmed == '{') {
             aio_configuracao(s, raw); ok = s->configurada;
             if (ok) { s->configAccess = AIO_UNKNOWN; s->configEmbedded = 1; }
           }
-          memset(raw, 0, len + 1); free(raw);
+          wipeBuf(raw, len + 1); free(raw);
         }
       }
     }
   }
-  if (expanded) { memset(expanded, 0, strlen(expanded)); free(expanded); }
+  if (expanded) { wipeBuf(expanded, strlen(expanded)); free(expanded); }
   return ok;
 }
 static int extractRawUserData(const char *body, size_t bodyLen, char **outJson, size_t *outLen,
@@ -887,7 +894,10 @@ static void *worker(void *arg) {
                 } else if (p->op == AIO_OP_HEALTH_TEST) {
                   wHealthRes = calloc(1, sizeof *wHealthRes);
                   if (wHealthRes && !aio_parse_health_test(body, wHealthRes)) { free(wHealthRes); wHealthRes = NULL; }
-                  if (wHealthRes) aio_health_append_usenet(wHealthRes, ud);
+                  if (wHealthRes) {
+                    if (p->hasUserData) aio_health_append_usenet(wHealthRes, ud);
+                    else aio_health_append_usenet_diag(wHealthRes, &p->fallbackUsenet);
+                  }
                 } else if (p->op == AIO_OP_SYNC_RESOLVE) {
                   wSyncRes = calloc(1, sizeof *wSyncRes);
                   if (wSyncRes && !aio_parse_sync_resolve(body, wSyncRes)) { free(wSyncRes); wSyncRes = NULL; }
@@ -898,12 +908,15 @@ static void *worker(void *arg) {
                 wipeBuf(body, strlen(body)); free(body); body = NULL;
               }
             } else if (p->op == AIO_OP_HEALTH_TEST) {
-              AioUsenetDiag udiag;
-              if (aio_diagnose_usenet(ud, &udiag) && udiag.status != AIO_USENET_NONE) {
+              AioUsenetDiag udiag = {0};
+              int hasDiag = p->hasUserData
+                ? (aio_diagnose_usenet(ud, &udiag) && udiag.status != AIO_USENET_NONE)
+                : (p->fallbackUsenet.status != AIO_USENET_NONE && (udiag = p->fallbackUsenet, 1));
+              if (hasDiag) {
                 wHealthRes = calloc(1, sizeof *wHealthRes);
                 if (wHealthRes) {
                   wHealthRes->ok = 1;
-                  aio_health_append_usenet(wHealthRes, ud);
+                  aio_health_append_usenet_diag(wHealthRes, &udiag);
                 }
               }
             }
@@ -1396,6 +1409,7 @@ static void startLogoutSession(void) {
   clearAuthorization();
   snap.configAccess = AIO_RESTRICTED;
   if (!snap.configEmbedded) snap.configurada = 0;
+  editRefreshCache();
   snprintf(mensagem, sizeof mensagem, "%s", i18n("Sessão encerrada neste aparelho."));
 }
 
@@ -2133,6 +2147,7 @@ void aioui_atualizar(float dt,Uint32 agora) {
           memcpy(snap.detalhe, entrega.detalhe, sizeof snap.detalhe);
           memcpy(snap.regras, entrega.regras, sizeof snap.regras);
           memcpy(snap.resumo, entrega.resumo, sizeof snap.resumo);
+          snap.usenet = entrega.usenet;
           editRefreshCache();
           desc_repetir(); desc_remontar_fileiras();
           if (pagina == REVISAR) mudar(CONTA);
@@ -2216,6 +2231,7 @@ void aioui_atualizar(float dt,Uint32 agora) {
         }
         if((configAuth[0] || authMode != AIO_AUTH_NONE) && snap.configAccess==AIO_RESTRICTED) {
           clearAuthorization();
+          editRefreshCache();
           snprintf(mensagem,sizeof mensagem,"%s",i18n("Acesso recusado. Confira UUID e senha."));
         }
         if(!snap.valida && entregaOp != AIO_OP_CREATE_USER) snprintf(mensagem,sizeof mensagem,"%s",i18n("Manifesto indisponível, inválido ou ainda exige configuração."));
@@ -3128,7 +3144,7 @@ static void secLista(float fim) {
     if(e->preenche) e->preenche(e);
     if(e->id>=0) plrui_linha_foco((GfxRect){x,yy,w,92},22,focoDe(e->id,0));
     if(e->ponto) {
-      const float *c=e->ponto==1?aioOk:e->ponto==2?aioErr:aioTexto;
+      const float *c=e->ponto==1?aioOk:e->ponto==2?aioErr:e->ponto==4?aioWarn:aioTexto;
       gfx_cor((GfxRect){x+22,yy+20,52,52},.5f,1,1,1,.09f);
       gfx_cor((GfxRect){x+41,yy+39,14,14},.5f,c[0],c[1],c[2],e->ponto==3?.4f:1);
     } else if(e->mono) monograma(e->mono,x+22,yy+20,52);
@@ -3300,6 +3316,9 @@ static void secoes(void) {
     if (editState.cachedUsenetDiag.status == AIO_USENET_BRIDGE_OK) {
       e->ponto = 1;
       snprintf(e->val, sizeof e->val, "OK");
+    } else if (editState.cachedUsenetDiag.status == AIO_USENET_UNCERTAIN) {
+      e->ponto = 4;
+      snprintf(e->val, sizeof e->val, "%s", i18n("Aviso"));
     } else if (editState.cachedUsenetDiag.status == AIO_USENET_NO_BRIDGE) {
       e->ponto = 2;
       snprintf(e->val, sizeof e->val, "%s", i18n("Falha"));
@@ -3699,6 +3718,7 @@ void aioui_shot(int p,const AioSnapshot *s) {
   memset(dashboardLinha,0,sizeof dashboardLinha); memset(dashboardScroll,0,sizeof dashboardScroll); memset(dashboardVel,0,sizeof dashboardVel);
   ultimaAtualizacao=time(NULL);
   aberto=1; pagina=p; snap=*s; foco=p==TITULO?2:0; lateral=0; regraSelecionada=linkSelecionado=-1; evidenciaSelecionada=0;
+  editRefreshCache();
   snprintf(host,sizeof host,"%s",hosts[0]); snprintf(apiBase,sizeof apiBase,"%s",hosts[0]); qrAtual();
 }
 #endif

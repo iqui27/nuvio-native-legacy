@@ -404,13 +404,14 @@ static int count_array(const char *a);
 void aio_configuracao(AioSnapshot *s, const char *json) {
   const char *u = member(member(json,"data"),"userData");
   if(!u) u=member(json,"userData");
-  if(!u && (member(json,"presets") || member(json,"services") || member(json,"formatter"))) u=json;
+  if(!u && (member(json,"presets") || member(json,"services") || member(json,"formatter") || member(json,"addons"))) u=json;
   s->configAccess = AIO_FAILED;
   s->configEmbedded=0;
   s->configurada = s->servicos = s->addons = 0; memset(s->regras,0,sizeof s->regras);
   s->detalhes=s->detalhesOmitidos=0;
   memset(s->detalhe,0,sizeof s->detalhe);
   memset(s->resumo,0,sizeof s->resumo);
+  memset(&s->usenet,0,sizeof s->usenet);
   s->regraCache=s->regraUncached=-1;
   s->resolucaoObrigatoria[0]=s->resolucaoExcluida[0]=s->idiomaPreferido[0]=0;
   const char *success=member(json,"success");
@@ -445,6 +446,7 @@ void aio_configuracao(AioSnapshot *s, const char *json) {
   const char *limits=member(member(u,"size"),"global");
   summarize(s->resumo[1],256,member(limits,"movies"));
   config_details(s,u);
+  aio_diagnose_usenet(json, &s->usenet);
 }
 static void safe_multiline(char *s) {
   if (strstr(s, "://") || strstr(s, "Bearer ") || strstr(s, "apiKey") || strstr(s, "www.")) s[0] = 0;
@@ -834,8 +836,7 @@ static int is_unicode_ws(unsigned cp) {
          cp == 0x2028 || cp == 0x2029 || cp == 0x202F || cp == 0x205F ||
          cp == 0x3000 || cp == 0xFEFF;
 }
-static int has_nonempty_str(const char *obj, const char *key) {
-  const char *v = member(obj, key);
+static int is_nonempty_json_str(const char *v) {
   if (!v || *v != '"') return 0;
   for (v++; *v && *v != '"'; ) {
     if (*v == '\\') {
@@ -879,6 +880,154 @@ static int has_nonempty_str(const char *obj, const char *key) {
     }
   }
   return 0;
+}
+static int has_nonempty_str(const char *obj, const char *key) {
+  return is_nonempty_json_str(member(obj, key));
+}
+static int has_any_nonempty_str(const char *obj, const char *const *keys) {
+  if (!obj || *obj != '{' || !keys) return 0;
+  for (int i = 0; keys[i]; i++) {
+    if (has_nonempty_str(obj, keys[i])) return 1;
+  }
+  return 0;
+}
+static int has_any_present_key(const char *obj, const char *const *keys) {
+  if (!obj || *obj != '{' || !keys) return 0;
+  for (int i = 0; keys[i]; i++) {
+    if (member(obj, keys[i]) != NULL) return 1;
+  }
+  return 0;
+}
+static int str_field_eq_ci(const char *obj, const char *key, const char *want) {
+  const char *v = member(obj, key);
+  if (!v || *v != '"' || !want) return 0;
+  char buf[64] = "";
+  if (!js_cadeia(v, buf, sizeof buf)) return 0;
+  char *s = buf;
+  while (*s && isspace((unsigned char)*s)) s++;
+  size_t len = strlen(s);
+  while (len > 0 && isspace((unsigned char)s[len - 1])) s[--len] = 0;
+  return !strcasecmp(s, want);
+}
+static int arr_field_contains_ci(const char *obj, const char *key, const char *want) {
+  const char *arr = member(obj, key);
+  if (!arr || *arr != '[' || !want) return 0;
+  const char *end = js_fim(arr);
+  if (!end) return 0;
+  for (const char *p = arr + 1; p < end - 1; ) {
+    while (p < end - 1 && (isspace((unsigned char)*p) || *p == ',')) p++;
+    if (p >= end - 1 || *p == ']') break;
+    if (*p == '"') {
+      char item[64] = "";
+      if (js_cadeia(p, item, sizeof item) && contains_ci(item, want)) return 1;
+    }
+    const char *next = value_end(p);
+    if (!next || next <= p) break;
+    p = next;
+  }
+  return 0;
+}
+enum { USENET_CFG_MISSING = 0, USENET_CFG_UNCERTAIN = 1, USENET_CFG_CONFIRMED = 2 };
+static int torbox_usenet_capability(const char *svc, const char *creds, const char *opts) {
+  const char *objs[3] = { svc, creds, opts };
+  int confirmed = 0;
+  for (int i = 0; i < 3; i++) {
+    const char *o = objs[i];
+    if (!o || *o != '{') continue;
+    if (boolean(o, "usenet", -1) == 0 || boolean(o, "enableUsenet", -1) == 0 ||
+        boolean(o, "usenetEnabled", -1) == 0 || boolean(o, "hasUsenet", -1) == 0 ||
+        boolean(o, "pro", -1) == 0 || boolean(o, "isPro", -1) == 0) {
+      return -1;
+    }
+    if (str_field_eq_ci(o, "plan", "free") || str_field_eq_ci(o, "plan", "essential") ||
+        str_field_eq_ci(o, "plan", "standard") || str_field_eq_ci(o, "plan", "basic") ||
+        str_field_eq_ci(o, "tier", "free") || str_field_eq_ci(o, "tier", "essential") ||
+        str_field_eq_ci(o, "tier", "standard") || str_field_eq_ci(o, "tier", "basic") ||
+        str_field_eq_ci(o, "subscription", "free") || str_field_eq_ci(o, "subscription", "essential") ||
+        str_field_eq_ci(o, "subscription", "standard") || str_field_eq_ci(o, "subscription", "basic")) {
+      return -1;
+    }
+    if (boolean(o, "usenet", -1) == 1 || boolean(o, "enableUsenet", -1) == 1 ||
+        boolean(o, "usenetEnabled", -1) == 1 || boolean(o, "hasUsenet", -1) == 1 ||
+        boolean(o, "pro", -1) == 1 || boolean(o, "isPro", -1) == 1 ||
+        str_field_eq_ci(o, "plan", "pro") || str_field_eq_ci(o, "plan", "torbox_pro") ||
+        str_field_eq_ci(o, "plan", "torbox-pro") ||
+        str_field_eq_ci(o, "tier", "pro") || str_field_eq_ci(o, "tier", "torbox_pro") ||
+        str_field_eq_ci(o, "tier", "torbox-pro") ||
+        str_field_eq_ci(o, "subscription", "pro") || str_field_eq_ci(o, "subscription", "torbox_pro") ||
+        str_field_eq_ci(o, "subscription", "torbox-pro") ||
+        arr_field_contains_ci(o, "capabilities", "usenet") || arr_field_contains_ci(o, "capabilities", "nzb") ||
+        arr_field_contains_ci(o, "features", "usenet") || arr_field_contains_ci(o, "features", "nzb")) {
+      confirmed = 1;
+    }
+  }
+  return confirmed ? 1 : 0;
+}
+static int classify_bridge_cfg(const char *entry, const char *creds, const char *opts,
+                               const char *const *epKeys, const char *const *authKeys,
+                               int allowUserPass) {
+  int hasEp = has_any_nonempty_str(creds, epKeys) ||
+              has_any_nonempty_str(opts, epKeys) ||
+              has_any_nonempty_str(entry, epKeys);
+  if (!hasEp) return USENET_CFG_MISSING;
+
+  int hasAuth = has_any_nonempty_str(creds, authKeys) ||
+                has_any_nonempty_str(opts, authKeys) ||
+                has_any_nonempty_str(entry, authKeys);
+  const char *rawCred = entry ? member(entry, "credentials") : NULL;
+  if (!hasAuth && rawCred && *rawCred == '"' && is_nonempty_json_str(rawCred)) hasAuth = 1;
+  if (!hasAuth && allowUserPass) {
+    int hasUser = has_nonempty_str(creds, "username") ||
+                  has_nonempty_str(opts, "username") ||
+                  has_nonempty_str(entry, "username");
+    int hasPass = has_nonempty_str(creds, "password") ||
+                  has_nonempty_str(opts, "password") ||
+                  has_nonempty_str(entry, "password");
+    if (hasUser && hasPass) hasAuth = 1;
+  }
+  if (hasAuth) return USENET_CFG_CONFIRMED;
+
+  static const char *const kUserPassKeys[] = { "username", "password", NULL };
+  int explicitBlankAuth = has_any_present_key(creds, authKeys) ||
+                          has_any_present_key(opts, authKeys) ||
+                          has_any_present_key(entry, authKeys);
+  if (allowUserPass && (has_any_present_key(creds, kUserPassKeys) ||
+                        has_any_present_key(opts, kUserPassKeys) ||
+                        has_any_present_key(entry, kUserPassKeys))) {
+    explicitBlankAuth = 1;
+  }
+  if (rawCred && *rawCred != '{') explicitBlankAuth = 1;
+  return explicitBlankAuth ? USENET_CFG_MISSING : USENET_CFG_UNCERTAIN;
+}
+static int classify_easynews_cfg(const char *entry, const char *creds, const char *opts,
+                                 int allowUrlUncertain) {
+  static const char *const kTokKeys[] = { "apiKey", "token", "authToken", NULL };
+  static const char *const kUserPassKeys[] = { "username", "password", NULL };
+  static const char *const kUrlKeys[] = { "manifestUrl", "url", "transportUrl", NULL };
+  int hasUser = has_nonempty_str(creds, "username") ||
+                has_nonempty_str(opts, "username") ||
+                has_nonempty_str(entry, "username");
+  int hasPass = has_nonempty_str(creds, "password") ||
+                has_nonempty_str(opts, "password") ||
+                has_nonempty_str(entry, "password");
+  int hasTok = has_any_nonempty_str(creds, kTokKeys) ||
+               has_any_nonempty_str(opts, kTokKeys) ||
+               has_any_nonempty_str(entry, kTokKeys);
+  if ((hasUser && hasPass) || hasTok) return USENET_CFG_CONFIRMED;
+
+  int explicitBlankAuth = has_any_present_key(creds, kTokKeys) ||
+                          has_any_present_key(opts, kTokKeys) ||
+                          has_any_present_key(entry, kTokKeys) ||
+                          has_any_present_key(creds, kUserPassKeys) ||
+                          has_any_present_key(opts, kUserPassKeys) ||
+                          has_any_present_key(entry, kUserPassKeys);
+  const char *rawCred = entry ? member(entry, "credentials") : NULL;
+  if (rawCred && *rawCred != '{') explicitBlankAuth = 1;
+  if (allowUrlUncertain && !explicitBlankAuth &&
+      (has_any_nonempty_str(entry, kUrlKeys) || has_any_nonempty_str(opts, kUrlKeys))) {
+    return USENET_CFG_UNCERTAIN;
+  }
+  return USENET_CFG_MISSING;
 }
 static const char *canonical_usenet_label(const char *raw, int isNntp) {
   if (isNntp || contains_ci(raw, "nntp")) return "NNTP";
@@ -928,6 +1077,62 @@ static void append_unique_csv(char *dst, size_t cap, const char *label) {
     snprintf(dst, cap, "%s", s);
   }
 }
+typedef struct {
+  int hasTorboxConfirmed;
+  int hasTorboxUncertain;
+  int hasTorboxUnconfigured;
+  int torboxExplicitProEmptyCred;
+  int hasConfirmedDedicatedBridge;
+  int hasConfirmedNzbBridge;
+  int hasConfirmedEasynews;
+  int hasUncertainDedicatedBridge;
+  int hasUncertainNzbBridge;
+  int hasUncertainEasynews;
+  char uncertainBridges[96];
+  char unconfiguredBridges[96];
+} UsenetDiagAcc;
+
+static void resolve_entry_objs(const char *p, const char **credsOut, const char **optsOut) {
+  const char *creds = member(p, "credentials");
+  if (!creds || *creds != '{') creds = member(p, "credential");
+  if (!creds || *creds != '{') creds = NULL;
+  const char *opts = member(p, "options");
+  if (!opts || *opts != '{') opts = NULL;
+  *credsOut = creds;
+  *optsOut = opts;
+}
+
+static void record_nzb_bridge_state(UsenetDiagAcc *acc, AioUsenetDiag *out,
+                                    const char *label, int st) {
+  if (st == USENET_CFG_CONFIRMED) {
+    acc->hasConfirmedDedicatedBridge = 1;
+    acc->hasConfirmedNzbBridge = 1;
+    out->bridgeCount++;
+    append_unique_csv(out->bridges, sizeof out->bridges, label);
+  } else if (st == USENET_CFG_UNCERTAIN) {
+    acc->hasUncertainDedicatedBridge = 1;
+    acc->hasUncertainNzbBridge = 1;
+    out->uncertainBridgeCount++;
+    append_unique_csv(acc->uncertainBridges, sizeof acc->uncertainBridges, label);
+  } else {
+    out->unconfiguredBridgeCount++;
+    append_unique_csv(acc->unconfiguredBridges, sizeof acc->unconfiguredBridges, label);
+  }
+}
+
+static void record_easynews_state(UsenetDiagAcc *acc, AioUsenetDiag *out, int st) {
+  if (st == USENET_CFG_CONFIRMED) {
+    acc->hasConfirmedEasynews = 1;
+  } else if (st == USENET_CFG_UNCERTAIN) {
+    acc->hasUncertainEasynews = 1;
+    out->uncertainBridgeCount++;
+    append_unique_csv(acc->uncertainBridges, sizeof acc->uncertainBridges, "Easynews");
+  } else {
+    out->unconfiguredBridgeCount++;
+    append_unique_csv(acc->unconfiguredBridges, sizeof acc->unconfiguredBridges, "Easynews");
+  }
+}
+
 int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
   if (!out) return 0;
   memset(out, 0, sizeof *out);
@@ -945,7 +1150,23 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
   }
   if (ud && *ud == '{') root = ud;
 
-  int hasTorbox = 0, hasDedicatedBridge = 0, hasNzbBridge = 0, hasEasynews = 0;
+  static const char *const kWebdavEp[] = {
+    "url", "publicUrl", "webdavUrl", "baseUrl", "endpoint",
+    "nzbdavUrl", "altmountUrl", "manifestUrl", "transportUrl", NULL
+  };
+  static const char *const kWebdavAuth[] = {
+    "apiKey", "aiostreamsAuth", "authToken", "token", "storeToken", NULL
+  };
+  static const char *const kStremthruEp[] = {
+    "url", "publicUrl", "baseUrl", "endpoint", "stremthruUrl",
+    "manifestUrl", "transportUrl", NULL
+  };
+  static const char *const kStremthruAuth[] = {
+    "authToken", "apiKey", "token", "storeToken", "aiostreamsAuth", NULL
+  };
+
+  UsenetDiagAcc acc;
+  memset(&acc, 0, sizeof acc);
 
   const char *arr = member(root, "services");
   if (arr && *arr == '[') {
@@ -958,20 +1179,44 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
         char sid[48] = "";
         js_texto_raiz_em(p, e, "id", sid, sizeof sid);
         safe_id(sid);
-        if (!strcasecmp(sid, "torbox")) {
-          hasTorbox = 1;
-          hasNzbBridge = 1;
+        const char *creds = NULL, *opts = NULL;
+        resolve_entry_objs(p, &creds, &opts);
+
+        if (!strcasecmp(sid, "torbox") || !strcasecmp(sid, "torbox_pro") ||
+            !strcasecmp(sid, "torbox-pro") || !strcasecmp(sid, "torbox_usenet")) {
+          static const char *const kTbCred[] = { "apiKey", "token", "authToken", NULL };
+          int hasCred = has_any_nonempty_str(creds, kTbCred) ||
+                        has_any_nonempty_str(opts, kTbCred) ||
+                        has_any_nonempty_str(p, kTbCred);
+          if (!hasCred) {
+            const char *rawCred = member(p, "credentials");
+            if (rawCred && *rawCred == '"' && is_nonempty_json_str(rawCred)) hasCred = 1;
+          }
+          int cap = torbox_usenet_capability(p, creds, opts);
+          if ((!strcasecmp(sid, "torbox_pro") || !strcasecmp(sid, "torbox-pro") ||
+               !strcasecmp(sid, "torbox_usenet")) && cap >= 0) {
+            cap = 1;
+          }
+          if (!hasCred) {
+            acc.hasTorboxUnconfigured = 1;
+            if (cap > 0) acc.torboxExplicitProEmptyCred = 1;
+          } else if (cap > 0) {
+            acc.hasTorboxConfirmed = 1;
+            acc.hasConfirmedNzbBridge = 1;
+          } else if (cap == 0) {
+            acc.hasTorboxUncertain = 1;
+          }
         } else if (!strcasecmp(sid, "nzbdav")) {
-          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
-          append_unique_csv(out->bridges, sizeof out->bridges, "NzbDAV");
+          record_nzb_bridge_state(&acc, out, "NzbDAV",
+            classify_bridge_cfg(p, creds, opts, kWebdavEp, kWebdavAuth, 1));
         } else if (!strcasecmp(sid, "altmount")) {
-          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
-          append_unique_csv(out->bridges, sizeof out->bridges, "AltMount");
+          record_nzb_bridge_state(&acc, out, "AltMount",
+            classify_bridge_cfg(p, creds, opts, kWebdavEp, kWebdavAuth, 1));
         } else if (!strcasecmp(sid, "stremthru_newz") || !strcasecmp(sid, "stremthru-newz")) {
-          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
-          append_unique_csv(out->bridges, sizeof out->bridges, "StremThru Newz");
+          record_nzb_bridge_state(&acc, out, "StremThru Newz",
+            classify_bridge_cfg(p, creds, opts, kStremthruEp, kStremthruAuth, 1));
         } else if (!strcasecmp(sid, "easynews")) {
-          hasEasynews = 1;
+          record_easynews_state(&acc, out, classify_easynews_cfg(p, creds, opts, 0));
         } else if (!strcasecmp(sid, "stremio_nntp") || !strcasecmp(sid, "nntp")) {
           out->directNntpCount++;
           append_unique_csv(out->indexers, sizeof out->indexers, "NNTP");
@@ -993,18 +1238,21 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
         js_texto_raiz_em(p, e, "type", ptype, sizeof ptype);
         if (!ptype[0]) js_texto_raiz_em(p, e, "id", ptype, sizeof ptype);
         safe_id(ptype);
+        const char *creds = NULL, *opts = NULL;
+        resolve_entry_objs(p, &creds, &opts);
+
         if (!strcasecmp(ptype, "nzbdav")) {
-          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
-          append_unique_csv(out->bridges, sizeof out->bridges, "NzbDAV");
+          record_nzb_bridge_state(&acc, out, "NzbDAV",
+            classify_bridge_cfg(p, creds, opts, kWebdavEp, kWebdavAuth, 1));
         } else if (!strcasecmp(ptype, "altmount")) {
-          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
-          append_unique_csv(out->bridges, sizeof out->bridges, "AltMount");
+          record_nzb_bridge_state(&acc, out, "AltMount",
+            classify_bridge_cfg(p, creds, opts, kWebdavEp, kWebdavAuth, 1));
         } else if (!strcasecmp(ptype, "stremthru_newz") || !strcasecmp(ptype, "stremthru-newz") ||
                    !strcasecmp(ptype, "stremthrunewz")) {
-          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
-          append_unique_csv(out->bridges, sizeof out->bridges, "StremThru Newz");
+          record_nzb_bridge_state(&acc, out, "StremThru Newz",
+            classify_bridge_cfg(p, creds, opts, kStremthruEp, kStremthruAuth, 1));
         } else if (contains_ci(ptype, "easynews")) {
-          hasEasynews = 1;
+          record_easynews_state(&acc, out, classify_easynews_cfg(p, creds, opts, 1));
         } else if (contains_ci(ptype, "nntp")) {
           out->directNntpCount++;
           append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 1));
@@ -1014,20 +1262,17 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
                    contains_ci(ptype, "sabnzbd") || contains_ci(ptype, "nzbget")) {
           out->indexerCount++;
           append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 0));
-        } else {
-          const char *opts = member(p, "options");
-          if (opts && *opts == '{') {
-            if (has_nonempty_str(opts, "nntpHost") || has_nonempty_str(opts, "nntpUrl") ||
-                has_nonempty_str(opts, "nntpServers")) {
-              out->directNntpCount++;
-              append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 1));
-            } else if (boolean(opts, "enableUsenet", 0) == 1 || boolean(opts, "usenet", 0) == 1 ||
-                       boolean(opts, "useUsenet", 0) == 1 || has_nonempty_str(opts, "newznabUrl") ||
-                       has_nonempty_str(opts, "nzbUrl") || has_nonempty_str(opts, "nzbHydraUrl") ||
-                       has_nonempty_str(opts, "usenetUrl")) {
-              out->indexerCount++;
-              append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 0));
-            }
+        } else if (opts) {
+          if (has_nonempty_str(opts, "nntpHost") || has_nonempty_str(opts, "nntpUrl") ||
+              has_nonempty_str(opts, "nntpServers")) {
+            out->directNntpCount++;
+            append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 1));
+          } else if (boolean(opts, "enableUsenet", 0) == 1 || boolean(opts, "usenet", 0) == 1 ||
+                     boolean(opts, "useUsenet", 0) == 1 || has_nonempty_str(opts, "newznabUrl") ||
+                     has_nonempty_str(opts, "nzbUrl") || has_nonempty_str(opts, "nzbHydraUrl") ||
+                     has_nonempty_str(opts, "usenetUrl")) {
+            out->indexerCount++;
+            append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(ptype, 0));
           }
         }
       }
@@ -1046,17 +1291,20 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
         char nm[64] = "";
         js_texto_raiz_em(p, e, "name", nm, sizeof nm);
         safe(nm);
+        const char *creds = NULL, *opts = NULL;
+        resolve_entry_objs(p, &creds, &opts);
+
         if (contains_ci(nm, "easynews")) {
-          hasEasynews = 1;
+          record_easynews_state(&acc, out, classify_easynews_cfg(p, creds, opts, 1));
         } else if (contains_ci(nm, "nzbdav")) {
-          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
-          append_unique_csv(out->bridges, sizeof out->bridges, "NzbDAV");
+          record_nzb_bridge_state(&acc, out, "NzbDAV",
+            classify_bridge_cfg(p, creds, opts, kWebdavEp, kWebdavAuth, 1));
         } else if (contains_ci(nm, "altmount")) {
-          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
-          append_unique_csv(out->bridges, sizeof out->bridges, "AltMount");
+          record_nzb_bridge_state(&acc, out, "AltMount",
+            classify_bridge_cfg(p, creds, opts, kWebdavEp, kWebdavAuth, 1));
         } else if (contains_ci(nm, "stremthru") && contains_ci(nm, "newz")) {
-          hasDedicatedBridge = 1; hasNzbBridge = 1; out->bridgeCount++;
-          append_unique_csv(out->bridges, sizeof out->bridges, "StremThru Newz");
+          record_nzb_bridge_state(&acc, out, "StremThru Newz",
+            classify_bridge_cfg(p, creds, opts, kStremthruEp, kStremthruAuth, 1));
         } else if (contains_ci(nm, "nntp")) {
           out->directNntpCount++;
           append_unique_csv(out->indexers, sizeof out->indexers, canonical_usenet_label(nm, 1));
@@ -1070,27 +1318,58 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
   }
 
   int needsBridge = (out->indexerCount > 0 || out->directNntpCount > 0);
-  if (hasTorbox && (needsBridge || hasDedicatedBridge)) {
+  if (acc.hasTorboxConfirmed && (needsBridge || acc.hasConfirmedDedicatedBridge)) {
     out->bridgeCount++;
     append_unique_csv(out->bridges, sizeof out->bridges, "TorBox Pro");
   }
-  if (needsBridge && !hasNzbBridge) {
-    out->status = AIO_USENET_NO_BRIDGE;
-    snprintf(out->summary, sizeof out->summary,
-             "!bridge [TorBox Pro|NzbDAV|AltMount|StremThru Newz]: %.80s",
-             out->indexers[0] ? out->indexers : "Usenet");
-  } else if (needsBridge && hasNzbBridge) {
+  if (needsBridge && acc.hasTorboxUncertain && !acc.hasConfirmedNzbBridge) {
+    acc.hasUncertainNzbBridge = 1;
+    out->uncertainBridgeCount++;
+    append_unique_csv(acc.uncertainBridges, sizeof acc.uncertainBridges, "TorBox");
+  }
+  if ((needsBridge || acc.torboxExplicitProEmptyCred) && acc.hasTorboxUnconfigured &&
+      !acc.hasConfirmedNzbBridge && !acc.hasUncertainNzbBridge) {
+    out->unconfiguredBridgeCount++;
+    append_unique_csv(acc.unconfiguredBridges, sizeof acc.unconfiguredBridges, "TorBox");
+  }
+
+  if (needsBridge && acc.hasConfirmedNzbBridge) {
     out->status = AIO_USENET_BRIDGE_OK;
     snprintf(out->summary, sizeof out->summary, "%.80s -> %.80s",
              out->indexers[0] ? out->indexers : "Usenet", out->bridges);
-  } else if (hasDedicatedBridge) {
+  } else if (needsBridge && acc.hasUncertainNzbBridge) {
+    out->status = AIO_USENET_UNCERTAIN;
+    snprintf(out->bridges, sizeof out->bridges, "%s", acc.uncertainBridges);
+    snprintf(out->summary, sizeof out->summary, "?bridge [%.70s]: %.70s",
+             out->bridges[0] ? out->bridges : "Usenet",
+             out->indexers[0] ? out->indexers : "Usenet");
+  } else if (needsBridge) {
+    out->status = AIO_USENET_NO_BRIDGE;
+    if (acc.unconfiguredBridges[0]) {
+      snprintf(out->summary, sizeof out->summary, "!bridge (!config: %.48s): %.70s",
+               acc.unconfiguredBridges, out->indexers[0] ? out->indexers : "Usenet");
+    } else {
+      snprintf(out->summary, sizeof out->summary,
+               "!bridge [TorBox Pro|NzbDAV|AltMount|StremThru Newz]: %.80s",
+               out->indexers[0] ? out->indexers : "Usenet");
+    }
+  } else if (acc.hasConfirmedDedicatedBridge) {
     out->status = AIO_USENET_BRIDGE_OK;
     snprintf(out->summary, sizeof out->summary, "%.95s", out->bridges);
-  } else if (hasEasynews) {
+  } else if (acc.hasConfirmedEasynews) {
     out->status = AIO_USENET_BRIDGE_OK;
     out->bridgeCount++;
     append_unique_csv(out->bridges, sizeof out->bridges, "Easynews");
     snprintf(out->summary, sizeof out->summary, "Easynews (HTTP)");
+  } else if (acc.hasUncertainDedicatedBridge || acc.hasUncertainEasynews) {
+    out->status = AIO_USENET_UNCERTAIN;
+    snprintf(out->bridges, sizeof out->bridges, "%s", acc.uncertainBridges);
+    snprintf(out->summary, sizeof out->summary, "?config [%.95s]",
+             out->bridges[0] ? out->bridges : "Usenet");
+  } else if (out->unconfiguredBridgeCount > 0) {
+    out->status = AIO_USENET_NO_BRIDGE;
+    snprintf(out->summary, sizeof out->summary, "!config [%.95s]",
+             acc.unconfiguredBridges[0] ? acc.unconfiguredBridges : "Usenet");
   } else {
     out->status = AIO_USENET_NONE;
   }
@@ -1099,16 +1378,18 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
   safe(out->summary);
   return 1;
 }
-void aio_health_append_usenet(AioHealthResult *out, const char *userDataJson) {
+void aio_health_append_usenet_diag(AioHealthResult *out, const AioUsenetDiag *diag) {
   if (!out) return;
   memset(&out->usenet, 0, sizeof out->usenet);
-  if (!userDataJson || !aio_diagnose_usenet(userDataJson, &out->usenet)) return;
-  if (out->usenet.status == AIO_USENET_NONE) return;
+  if (!diag || diag->status == AIO_USENET_NONE) return;
+  out->usenet = *diag;
   AioHealthItem item;
   memset(&item, 0, sizeof item);
   snprintf(item.name, sizeof item.name, "Usenet (TV)");
   item.ok = (out->usenet.status == AIO_USENET_BRIDGE_OK);
-  snprintf(item.status, sizeof item.status, "%s", item.ok ? "ok" : "warning");
+  snprintf(item.status, sizeof item.status, "%s",
+           out->usenet.status == AIO_USENET_BRIDGE_OK ? "ok" :
+           out->usenet.status == AIO_USENET_UNCERTAIN ? "uncertain" : "warning");
   snprintf(item.message, sizeof item.message, "%s", out->usenet.summary);
   item.elapsedMs = -1;
   if (out->count < AIO_HEALTH_MAX) {
@@ -1128,6 +1409,13 @@ void aio_health_append_usenet(AioHealthResult *out, const char *userDataJson) {
     out->items[slotIdx] = item;
     out->failed++;
   }
+}
+void aio_health_append_usenet(AioHealthResult *out, const char *userDataJson) {
+  if (!out) return;
+  memset(&out->usenet, 0, sizeof out->usenet);
+  AioUsenetDiag diag;
+  if (!userDataJson || !aio_diagnose_usenet(userDataJson, &diag)) return;
+  aio_health_append_usenet_diag(out, &diag);
 }
 int aio_parse_sync_resolve(const char *json, AioSyncResolveResult *out) {
   if (!out) return 0;

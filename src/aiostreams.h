@@ -30,6 +30,25 @@ typedef struct {
   AioEvidenceKind kind;
   AioPoint point[AIO_POINTS_MAX];
 } AioEvidencia;
+typedef enum {
+  AIO_USENET_NONE = 0,
+  AIO_USENET_BRIDGE_OK = 1,
+  AIO_USENET_NO_BRIDGE = 2,
+  AIO_USENET_UNCERTAIN = 3
+} AioUsenetStatus;
+
+typedef struct {
+  int status;
+  int indexerCount;
+  int bridgeCount;
+  int uncertainBridgeCount;
+  int unconfiguredBridgeCount;
+  int directNntpCount;
+  char indexers[128];
+  char bridges[96];
+  char summary[192];
+} AioUsenetDiag;
+
 typedef struct {
   AioCapability manifestAccess, searchAccess, configAccess, analyticsAccess;
   int valida, requerida, configurada, recursos, catalogos, servicos, addons;
@@ -53,6 +72,7 @@ typedef struct {
   AioItem servico[32], addon[AIO_MAX];
   AioResultado resultado[AIO_MAX];
   int configEmbedded;
+  AioUsenetDiag usenet;
 } AioSnapshot;
 
 #define AIO_MARKETPLACE_MAX 128
@@ -134,22 +154,6 @@ typedef struct {
   char name[512], description[1536];
 } AioFormatPreview;
 
-typedef enum {
-  AIO_USENET_NONE = 0,
-  AIO_USENET_BRIDGE_OK = 1,
-  AIO_USENET_NO_BRIDGE = 2
-} AioUsenetStatus;
-
-typedef struct {
-  int status;
-  int indexerCount;
-  int bridgeCount;
-  int directNntpCount;
-  char indexers[128];
-  char bridges[96];
-  char summary[192];
-} AioUsenetDiag;
-
 typedef struct {
   char name[96], status[24], message[192];
   int ok;
@@ -210,6 +214,7 @@ int aio_parse_format_preview(const char *json, AioFormatPreview *out);
 int aio_parse_health_test(const char *json, AioHealthResult *out);
 int aio_diagnose_usenet(const char *json, AioUsenetDiag *out);
 void aio_health_append_usenet(AioHealthResult *out, const char *userDataJson);
+void aio_health_append_usenet_diag(AioHealthResult *out, const AioUsenetDiag *diag);
 int aio_parse_sync_resolve(const char *json, AioSyncResolveResult *out);
 int aio_parse_variants_eval(const char *json, AioVariantsEvalResult *out);
 int aio_parse_community_list(const char *json, AioCommunityList *out);
