@@ -185,6 +185,7 @@ int main(int argc,char **argv){
   assert(ajustes_idioma()==1);   /* en: as pranchas estao em ingles */
   context();
   gd_vivo_fixture=fundo!=NULL;
+  ajustes_definir_guia_previa_sem_som(1);   /* as pranchas mostram a previa sem som */
   semear(1,0);
 
   if(quer("eg21Y")){base("grade");captura(w,dir,"eg21Y");}
