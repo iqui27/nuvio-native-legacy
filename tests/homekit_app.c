@@ -52,6 +52,9 @@ int addons_n(void) { return 0; }
 const char *addons_base(int i) { (void)i; return ""; }
 const char *addons_id_manifesto(int i) { (void)i; return ""; }
 const char *addons_base_por_id(const char *id) { (void)id; return ""; }
+unsigned addons_versao(void) { return 0; }
+int addons_travar_lista(unsigned versao, int perfil) { (void)versao; (void)perfil; return 1; }
+void addons_destravar_lista(void) {}
 void addons_catalogo_chave(const char *id, const char *base, const char *tipo,
                            const char *catalogo, char *dst, unsigned tam) {
   (void)base; snprintf(dst, tam, "%s_%s_%s", id, tipo, catalogo);

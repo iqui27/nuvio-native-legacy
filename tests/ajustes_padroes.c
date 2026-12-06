@@ -19,6 +19,10 @@ static int reportedDesktop(int display, SDL_DisplayMode *mode) {
 #include <unistd.h>
 
 int main(void) {
+  char dir[1024], path[1200];
+  snprintf(dir, sizeof dir, "%s/nuvio-perfauto-XXXXXX", nvt_dir());
+  assert(mkdtemp(dir));
+  setenv("NUVIO_DADOS", dir, 1); dados_iniciar(dir);
   for (int i = 0; i < AJ_N; i++)
     for (int j = i + 1; CHAVE[i][0] != '-' && j < AJ_N; j++)
       assert(strcmp(CHAVE[i], CHAVE[j]));
@@ -438,10 +442,6 @@ int main(void) {
   assert(!strcmp(V_HOME_LAYOUT[HOME_LAYOUT_DINAMICA], "Dinâmica"));
   assert(!strcmp(i18n(V_HOME_LAYOUT[HOME_LAYOUT_DINAMICA]), "Dynamic"));
   // Legacy manual choices migrate once; later choices survive repeated loads.
-  char dir[1024], path[1200];
-  snprintf(dir, sizeof dir, "%s/nuvio-perfauto-XXXXXX", nvt_dir());
-  assert(mkdtemp(dir));
-  setenv("NUVIO_DADOS", dir, 1); dados_iniciar(dir);
   snprintf(path, sizeof path, "%s/ajustes.txt", dir);
   FILE *f = fopen(path, "w"); assert(f);
   for (unsigned i = 0; i < sizeof automatic / sizeof *automatic; i++) {
