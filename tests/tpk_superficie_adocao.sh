@@ -337,6 +337,55 @@ int main(void) {
     pendente = 1;
     ok(nv_tpk_quadro() == 1 && !pendente, "sem simbolo QuerySurface: handoff antigo funciona");
     tpkEgl.QuerySurface = qQuerySurface;
+
+    // Startup OnResume() during slow Frame 1 (GLView 1x1 surface, nuiCorrente == 0,
+    // no prior nv_tpk_ciclo(0)) must not arm revalidation and trap Frame 1.
+    ctx = EGL_NO_CONTEXT; dpy = EGL_NO_DISPLAY; sup = EGL_NO_SURFACE;
+    nuiCorrente = 1; revalidarSuperficie = 0; pausouSuperficie = 0;
+    pendente = 0; vez = VEZ_NUI; appEsperando = 0; telaW = 1920; telaH = 1080;
+    stubSup = (EGLSurface)0xA1; stubW = 1; stubH = 1;
+    stubCorrente = 1; stubConsultaOk = 1;
+    r = nv_tpk_quadro();
+    ok(r == 0 && sup == (EGLSurface)0xA1 && revalidarSuperficie == 0,
+       "arranque 1x1 nao arma revalidacao");
+    vez = VEZ_APP; nuiCorrente = 0; stubCorrente = 0;
+    nv_tpk_retomou();
+    ok(revalidarSuperficie == 0,
+       "OnResume inicial sem pausa previa nao arma revalidacao");
+    vez = VEZ_NUI; pendente = 1;
+    r = nv_tpk_quadro();
+    ok(r == 1 && !pendente && nuiCorrente == 1 && stubCorrente == 1,
+       "quadro 1 fecha mesmo apos OnResume inicial no arranque lento");
+
+    // Startup sw != telaW (3840x2160) with slow Frame 1 (nuiCorrente == 0).
+    ctx = EGL_NO_CONTEXT; dpy = EGL_NO_DISPLAY; sup = EGL_NO_SURFACE;
+    nuiCorrente = 1; revalidarSuperficie = 0; pausouSuperficie = 0;
+    pendente = 0; vez = VEZ_NUI; appEsperando = 0; telaW = 1920; telaH = 1080;
+    stubSup = (EGLSurface)0xA2; stubW = 3840; stubH = 2160;
+    stubCorrente = 1; stubConsultaOk = 1;
+    r = nv_tpk_quadro();
+    tpk_tamanho(&w, &h);
+    ok(r == 0 && w == 3840 && h == 2160 && revalidarSuperficie == 0,
+       "arranque 4K adota tamanho sem armar revalidacao");
+    nuiCorrente = 0; stubCorrente = 0; pendente = 1;
+    r = nv_tpk_quadro();
+    ok(r == 1 && !pendente && nuiCorrente == 1 && stubCorrente == 1,
+       "arranque 4K entrega quadro 1 mesmo sem rebind do host");
+
+    // Pause whose handle swaps during pause still revalidates on OnResume().
+    nv_tpk_ciclo(0);
+    stubSup = (EGLSurface)0xA3;
+    r = nv_tpk_quadro();
+    ok(r == 0 && sup == (EGLSurface)0xA3 &&
+       revalidarSuperficie == 0 && pausouSuperficie == 1,
+       "troca de handle na pausa limpa revalidarSuperficie mas mantem pausouSuperficie");
+    stubSup = (EGLSurface)0xA4;
+    nv_tpk_retomou();
+    ok(revalidarSuperficie == 1 && pausouSuperficie == 0,
+       "OnResume apos pausa real arma revalidacao");
+    r = nv_tpk_quadro();
+    ok(r == 0 && sup == (EGLSurface)0xA4 && revalidarSuperficie == 0,
+       "retomada apos pausa real readota superficie nova");
   }
 #else
   // F62 (TPK40): o host recebe pedido de swap quando r>0. Sem superficie

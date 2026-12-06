@@ -181,6 +181,10 @@ static int cicloTirar(Uint32 *tipo) {
 // consome a flag e publica o cache se a geracao nao mudou — comparacao e
 // consumo na mesma secao critica.
 static int revalidarSuperficie;
+// Tracks an actual background pause (nv_tpk_ciclo(0)) so initial startup
+// OnResume() cannot arm surface revalidation while nuiCorrente == 0 and trap
+// GLView/DALi in else if (refazSup) before eglMakeCurrent re-binds.
+static int pausouSuperficie;
 static unsigned geracaoSuperficie;
 static void appEsperaVez(int entregou) {
   pthread_mutex_lock(&trava);
@@ -397,8 +401,6 @@ int nv_tpk_quadro(void) {
         if (sw >= 640 && sh >= 360 && ((int)sw != telaW || (int)sh != telaH)) {
           pthread_mutex_lock(&trava);
           telaW = (int)sw; telaH = (int)sh;
-          revalidarSuperficie = 1;
-          geracaoSuperficie++;
           pthread_mutex_unlock(&trava);
           printf("[tpk] tela adotada da superficie: %dx%d\n", telaW, telaH);
         }
@@ -612,7 +614,7 @@ void nv_tpk_ciclo(int memoria) {
   cicloEmpurrar(memoria ? SDL_APP_LOWMEMORY : SDL_APP_WILLENTERBACKGROUND);
   // #754/F59: voltar do 2o plano remede o EGL; o 2 so se consome com a
   // superficie trocada ou depois da retomada, nunca num quadro da pausa.
-  if (!memoria) { revalidarSuperficie = 2; geracaoSuperficie++; }
+  if (!memoria) { pausouSuperficie = 1; revalidarSuperficie = 2; geracaoSuperficie++; }
   pthread_cond_broadcast(&mudou);
   pthread_mutex_unlock(&trava);
 }
@@ -627,8 +629,11 @@ void nv_tpk_retomou(void) {
   // flag na superficie antiga, o primeiro quadro da volta ainda readota.
   // F62: a geracao sobe junto — um quadro em voo que mediu antes deste arme
   // nao pode consumi-lo com a medida da superficie anterior.
-  revalidarSuperficie = 1;
-  geracaoSuperficie++;
+  if (pausouSuperficie || revalidarSuperficie) {
+    pausouSuperficie = 0;
+    revalidarSuperficie = 1;
+    geracaoSuperficie++;
+  }
   pthread_cond_broadcast(&mudou);
   pthread_mutex_unlock(&trava);
 }
