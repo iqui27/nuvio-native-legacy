@@ -127,8 +127,10 @@ int main(void) {
   gv_lin=0;gv_snap_force=1;gv_snapshot();
   CHECK(!strcmp(gv_ch[0].logo,"https://logos.invalid/channel-a.png")&&!gv_ch[1].logo[0],
         "playlist logo URL reaches v5 snapshot and missing logo keeps fallback");
+  /* Fluxo 05 (atlas JVCsq, camada «Focused broadcast», G-03): the hero over the
+   * video describes the focused cell, not the stream behind the dock. */
   saw_channel_a=saw_channel_b=0;gd_heroi(1);
-  CHECK(saw_channel_b&&!saw_channel_a,"card and preview describe the same playing channel despite grid focus");
+  CHECK(saw_channel_a&&!saw_channel_b,"hero describes the focused row while another channel plays");
   float px,py,pw,ph;guia_preview_rect(&px,&py,&pw,&ph);
   CHECK(px==0&&py==0&&pw==NV_TELA_W&&ph==NV_TELA_H,
         "Grade preview fills the screen under the dock");
