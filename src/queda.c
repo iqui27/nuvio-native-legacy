@@ -66,11 +66,19 @@ static void qdRegs(void *ctx, uintptr_t *pc, uintptr_t *lr, uintptr_t *sp, uintp
 #elif defined(__linux__) && defined(__aarch64__)
   { ucontext_t *u = ctx;
     *pc = u->uc_mcontext.pc; *lr = u->uc_mcontext.regs[30]; *sp = u->uc_mcontext.sp; *fp = u->uc_mcontext.regs[29]; }
-#elif defined(__linux__) && defined(__x86_64__) && defined(REG_RIP)
+#elif defined(__linux__) && defined(__x86_64__)
   { ucontext_t *u = ctx;
+#ifdef REG_RIP
     *pc = (uintptr_t)u->uc_mcontext.gregs[REG_RIP];
     *sp = (uintptr_t)u->uc_mcontext.gregs[REG_RSP];
-    *fp = (uintptr_t)u->uc_mcontext.gregs[REG_RBP]; }
+    *fp = (uintptr_t)u->uc_mcontext.gregs[REG_RBP];
+#else
+    // Linux x86_64 gregset_t ABI indices (used when -include precedes _GNU_SOURCE).
+    *pc = (uintptr_t)u->uc_mcontext.gregs[16];
+    *sp = (uintptr_t)u->uc_mcontext.gregs[15];
+    *fp = (uintptr_t)u->uc_mcontext.gregs[10];
+#endif
+  }
 #elif defined(__APPLE__) && defined(__aarch64__)
   { ucontext_t *u = ctx;   // so para o teste no Mac
     *pc = (uintptr_t)u->uc_mcontext->__ss.__pc; *lr = (uintptr_t)u->uc_mcontext->__ss.__lr;
