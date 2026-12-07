@@ -682,6 +682,28 @@ static GfxRect pilulaRect;
 // deslocamento horizontal que as celulas desenham durante a troca.
 static float vistaMs = 1000.0f, bibDesloc;
 static int vistaTipo;
+// B0-M1 transicao 2 (cartaz <-> lista): o MORPH GEOMETRICO por titulo. O item
+// ancora e o ULTIMO com foco na grade, identificado pela chave estavel (id
+// IMDb, contrato qywW8): ele so guia a posicao — o foco continua no seletor
+// de vista. A arte viaja do retangulo no cartaz ao da miniatura (e o inverso)
+// em 260 ms, sem desaparecer; as demais celulas so cruzam fade. Reduzido:
+// sem morph, so o fade de 120 ms. morphOk sinaliza que o destino foi
+// encontrado no primeiro quadro da vista nova.
+static char ancoraImdb[40];
+static int morphAtivo, morphOk, morphAlvoKind;
+static GLuint morphTex;
+static float morphAspecto;
+static GfxRect morphDe, morphPara;
+static CatItem morphItem;
+// Setas da grade durante o assentamento de 260 ms: ficam em fila, uma por
+// quadro depois que assenta (contrato: "com D-pad repetido, as setas ficam em
+// fila ate assentar, em 260 ms").
+static int filaSeta[8], nFilaSeta;
+static float bibEase(float t);
+static GfxRect morphRectEm(float t);
+static GfxRect rectArteCelula(const BibTransitionCell *cell);
+static float morphTAtual(void);
+static GLuint bibPoster(const CatItem *ci, float largura, const char **url);
 static float animOrig = 1, velOrig, animBotaoOrig, flipDe = 1;
 static float flipOffset[CAT_MAX + SALVOS_MAX][2];
 static const char *arquivoPref(void) {
@@ -1168,7 +1190,43 @@ static void remapear(int preservar) {
   memset(animFoco, 0, sizeof animFoco); memset(revArte, 0, sizeof revArte);
   ondaArmada = nVistaAnterior == 0; ondaEm = 0;
   animVista = 0;
+  // Continuidade da reversao: se a reversao da troca chega com o morph ainda
+  // em voo, a partida e o retangulo INTERPOLADO AGORA, nunca o repouso — o
+  // poster nao salta. Guardado aqui porque vistaMs reinicia nesta funcao.
+  int contAtivo = morphAtivo && morphOk && vistaTipo == 2 && vistaMs < 260.0f;
+  GfxRect contRect = contAtivo ? morphRectEm(morphTAtual()) : (GfxRect){0, 0, 0, 0};
   vistaTipo = temAberta ? 0 : vistaModo != modo ? 1 : vistaExibicao != exibicao ? 2 : 0;
+  // Arma o morph da transicao 2: so na troca cartaz <-> lista, nunca no modo
+  // reduzido e so com o item ancora presente na vista que sai. O destino e
+  // medido no primeiro quadro da vista nova.
+  morphAtivo = 0;
+  if (vistaTipo != 2) nFilaSeta = 0;
+  if (vistaTipo == 2 && layout_tv_ativo() && modo != MODO_LISTAS &&
+      !ajustes_animacoes_reduzidas() && ancoraImdb[0]) {
+    for (int i = 0; i < nVistaAnterior; i++) {
+      const BibTransitionCell *cell = &vistaAnterior[i];
+      if ((cell->kind == 0 || cell->kind == 1) &&
+          !strcmp(cell->item.imdb, ancoraImdb)) {
+        morphAtivo = 1; morphOk = 0;
+        morphItem = cell->item;
+        morphAlvoKind = exibicaoAnterior == VIS_CARTAZ ? 1 : 0;
+        // Inicio no repouso da celula, com a escala do foco que a captura
+        // tinha (a pose congelada no momento da troca).
+        GfxRect repouso = rectArteCelula(cell);
+        if (cell->kind == 0) {
+          float esc = 1.0f + BIB_FOCO_ESCALA * cell->focus;
+          float bw = repouso.w * esc, bh = repouso.h * esc;
+          repouso = (GfxRect){ repouso.x - (bw - repouso.w) * 0.5f,
+                               repouso.y - (bh - repouso.h) * 0.5f, bw, bh };
+        }
+        // Reversao em pleno voo: cada OK alterna a vista, entao um morph
+        // anterior ainda no ar e sempre na direcao contraria — a partida e o
+        // retangulo interpolado agora, com continuidade geometrica total.
+        morphDe = contAtivo ? contRect : repouso;
+        break;
+      }
+    }
+  }
   vistaMs = 0.0f;
 }
 
@@ -1265,6 +1323,44 @@ static float vistaNovaA(void) {
 static float vistaNovaX(void) {
   return !ajustes_animacoes_reduzidas() && vistaTipo == 1
        ? 24.0f * (1.0f - bibEase((vistaMs - 60.0f) / 220.0f)) : 0.0f;
+}
+// ---------------- B0-M1 transicao 2: morph geometrico por titulo -------------
+static int celulaEmFoco(void);
+// Registra o imdb do ultimo item com foco na grade de titulos. Roda todo
+// quadro: quando a troca de vista chega (com o foco ja no seletor) a ancora
+// ainda e o ultimo cartaz/linha focado.
+static void ancoraObservar(void) {
+  if (temAberta || modo == MODO_LISTAS || estado() == EST_LISTAS) return;
+  int i = celulaEmFoco();
+  if (i < 0 || i >= nCelulas) return;
+  CatItem tmp;
+  const CatItem *ci = itemFiltro(filtro[i], &tmp);
+  if (ci && ci->imdb[0]) snprintf(ancoraImdb, sizeof ancoraImdb, "%s", ci->imdb);
+}
+static float morphTAtual(void) { return anim_clamp(vistaMs / 260.0f, 0.0f, 1.0f); }
+// O retangulo em voo num instante: posicao e tamanho interpolam com a curva
+// cubic-bezier(0.2, 0, 0, 1) da prancha, no relogio inteiro de 260 ms.
+static GfxRect morphRectEm(float t) {
+  float e = bibEase(t);
+  return (GfxRect){ morphDe.x + (morphPara.x - morphDe.x) * e,
+                    morphDe.y + (morphPara.y - morphDe.y) * e,
+                    morphDe.w + (morphPara.w - morphDe.w) * e,
+                    morphDe.h + (morphPara.h - morphDe.h) * e };
+}
+// A arte do item ancora some das duas vistas durante o morph: ela e desenhada
+// UMA vez, em voo, pela camada do morph. Textos, badges de foco de linha e o
+// resto da linha/celula continuam no fade normal das vistas.
+static int morphSuprime(const CatItem *ci) {
+  return morphAtivo && morphOk && morphTex && vistaTipo == 2 && vistaMs < 260.0f &&
+         ci && ci->imdb[0] && !strcmp(ci->imdb, ancoraImdb);
+}
+// Retangulo da arte de uma celula capturada: o cartaz inteiro (kind 0/2) ou
+// so a miniatura dentro da linha (kind 1/3 — os textos nao participam).
+static GfxRect rectArteCelula(const BibTransitionCell *cell) {
+  if (cell->kind == 0 || cell->kind == 2) return cell->rect;
+  return (GfxRect){ bibX() + BIB_TL_PAD,
+                    cell->rect.y + (BIB_TL_H - BIB_TL_MINI_H) * 0.5f,
+                    BIB_TL_MINI_W, BIB_TL_MINI_H };
 }
 static int vistoFiltro(int v) {
   if (v >= 0) return cat_visto(cat_item(v));
@@ -1702,6 +1798,8 @@ void biblioteca_abrir_sessao(void) {
   bibVistosRev = ~trakt_vistos_revisao();
   fonte = FONTE_TRAKT;
   nVistaAtual = nVistaAnterior = 0;
+  ancoraImdb[0] = 0;
+  morphAtivo = nFilaSeta = 0;
   animTela = 0;
   pedido = -1; sair = 0; pediuRelogio = 0; temAberta = 0;
   okDesde = 0;
@@ -2451,6 +2549,14 @@ static void biblioteca_evento_(const SDL_Event *e) {
     // a tela — o movimento inverso do que levou ate la.
     if (!temAberta && origensAbertas && origensOverlay()) fecharOrigens();
     else if (!temAberta && modo == MODO_LISTAS) { listasPedirEm = 0; modo = MODO_PARAVER; focoOrigem = 0; reconstruir(); animTela = 0; }
+    else if (!temAberta && layout_tv_ativo() && vistaTipo == 2 &&
+             vistaMs < (ajustes_animacoes_reduzidas() ? 120.0f : 260.0f)) {
+      // B0-M1 T2 (qywW8): Back durante a troca cartaz <-> lista CONCLUI a
+      // transicao — a vista nova assume e o foco continua no seletor. A
+      // tela nao sai; o proximo Back, ja assentado, sai normal.
+      vistaMs = 260.0f;
+      nFilaSeta = 0;
+    }
     else if (!temAberta) sair = 1;
     else if (ordemPega >= 0) ordemPega = -1;       // solta; a edicao continua
     else if (edModo != ED_NADA) sairEdicao();
@@ -2458,6 +2564,14 @@ static void biblioteca_evento_(const SDL_Event *e) {
     return;
   }
 
+  // O seletor e a primeira fileira também esperam a transição. OK continua
+  // disponível para reverter e Back para concluir.
+  if (!temAberta && layout_tv_ativo() && modo != MODO_LISTAS && vistaTipo == 2 &&
+      vistaMs < 260.0f && !ajustes_animacoes_reduzidas() &&
+      (k == SDLK_RIGHT || k == SDLK_LEFT || k == SDLK_DOWN || k == SDLK_UP)) {
+    if (nFilaSeta < (int)(sizeof filaSeta / sizeof filaSeta[0])) filaSeta[nFilaSeta++] = k;
+    return;
+  }
   if (navigationMove(k)) return;
   if (estado() == EST_ITENS) { eventoAberta(k); return; }
   if (focoPainel) {
@@ -2565,6 +2679,17 @@ static void biblioteca_evento_(const SDL_Event *e) {
     return;
   }
   if (foco.fileira == BIB_FIL_PICK) {
+    const int primeiroSeletorVista = modo == MODO_ASSISTIDOS ? 3 : 4;
+    if (layout_tv_ativo() && modo != MODO_LISTAS && pickSel >= primeiroSeletorVista &&
+        vistaTipo == 2 && vistaMs < (ajustes_animacoes_reduzidas() ? 120.0f : 260.0f) &&
+        (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) {
+      if (!e->key.repeat) {
+        alternarExibicao();
+        pickSel = primeiroSeletorVista + (exibicao == VIS_LISTA);
+        foco.coluna = pickSel;
+      }
+      return;
+    }
     if (pickSel < pickMin()) { pickSel = pickMin(); foco.coluna = pickSel; }   // phone: Sort/Filter chips are hidden
     if (k == SDLK_RIGHT && pickSel < bibNPicks() - 1) { pickSel++; foco.coluna = pickSel; return; }
     if (k == SDLK_LEFT  && pickSel > pickMin()) { pickSel--; foco.coluna = pickSel; return; }
@@ -2766,6 +2891,18 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
   animTela = anim_mola(animTela, sair ? 0 : 1, dt, NV_MOLA_TELA);
   animVista = anim_rampa(animVista, 1, dt, 160);
   vistaMs = fminf(vistaMs + dt * 1000.0f, 5000.0f);
+  ancoraObservar();
+  // Fila de setas do assentamento da troca de vista (B0-M1 T2): uma por
+  // quadro, na ordem em que chegaram, depois que a vista assentou.
+  if (nFilaSeta && vistaMs >= 260.0f) {
+    SDL_Event seta = {0};
+    seta.type = SDL_KEYDOWN;
+    seta.key.keysym.sym = filaSeta[0];
+    memmove(filaSeta, filaSeta + 1, (--nFilaSeta) * sizeof *filaSeta);
+    biblioteca_evento_(&seta);
+  }
+  // A troca nao e mais de vista: esvazia a fila sem aplicar.
+  if (nFilaSeta && vistaTipo != 2) nFilaSeta = 0;
   animFonteCab = anim_rampa(animFonteCab, 1, dt, 240);
   animEstado = anim_mola(animEstado, estadoFoco && (estadoFalhou() || estadoConectar()), dt, NV_MOLA_FOCO);
   animListaTab = anim_mola(animListaTab, foco.fileira == BIB_FIL_PICK && !focoBotaoOrig ? pickSel : listaTab, dt, NV_MOLA_FOCO);
@@ -3708,32 +3845,37 @@ static void desenhaCartaz(const CatItem *ci, GfxRect base, float f, float a,
     ? bibPoster(ci, BIB_CARD_W * (1.0f + BIB_FOCO_ESCALA), &arte) : 0;
   // Arte chegando esvanece sobre o esqueleto (revela.h), como na home.
   float aArte = rv ? revela_arte(rv, tex != 0, agora) : 1.0f;
-  if (f > 0.01f)
-    gfx_rect((GfxRect){ card.x - 50.0f, card.y + 22.0f - 50.0f, card.w + 100.0f, card.h + 100.0f }, 0,
-             GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, .55f * f * a);
-  if (tex) {
-    if (aArte < 0.999f)
-      gfx_cor(card, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G,
-              NV_COR_ESQUELETO_B, a);
-    gfx_tex_aspect_atual = tex_aspecto(arte);
-    gfx_rect(card, tex, GFX_CARD, f, 0.0f, 0.0f, raio, 0, 0, 0, a * aArte);
-    gfx_tex_aspect_atual = 0.0f;
-  } else {
-    // Esqueleto VISIVEL, o mesmo da home: #2C2C2C. Placeholder do tom do fundo
-    // le como card quebrado, nao como carregando. Com a luz passando enquanto
-    // a arte ainda pode chegar.
-    if (arte && !tex_falhou(arte) && tex_aspecto(arte) <= .85f)
-      gfx_esqueleto(card, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G,
-                    NV_COR_ESQUELETO_B, a);
-    else bibTitleCard(ci, card, a);
+  // MORPH (B0-M1 T2): a arte do titulo ancora viaja na camada propria; aqui
+  // ela e os acessorios colados nela (sombra, badges, selo) nao desenham.
+  // O titulo/meta em texto continuam no fade da vista.
+  if (!morphSuprime(ci)) {
+    if (f > 0.01f)
+      gfx_rect((GfxRect){ card.x - 50.0f, card.y + 22.0f - 50.0f, card.w + 100.0f, card.h + 100.0f }, 0,
+               GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, .55f * f * a);
+    if (tex) {
+      if (aArte < 0.999f)
+        gfx_cor(card, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G,
+                NV_COR_ESQUELETO_B, a);
+      gfx_tex_aspect_atual = tex_aspecto(arte);
+      gfx_rect(card, tex, GFX_CARD, f, 0.0f, 0.0f, raio, 0, 0, 0, a * aArte);
+      gfx_tex_aspect_atual = 0.0f;
+    } else {
+      // Esqueleto VISIVEL, o mesmo da home: #2C2C2C. Placeholder do tom do fundo
+      // le como card quebrado, nao como carregando. Com a luz passando enquanto
+      // a arte ainda pode chegar.
+      if (arte && !tex_falhou(arte) && tex_aspecto(arte) <= .85f)
+        gfx_esqueleto(card, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G,
+                      NV_COR_ESQUELETO_B, a);
+      else bibTitleCard(ci, card, a);
+    }
+    // GFX_CARD owns the configured poster border, as in Home.
+    bibSourceBadges(ci, card, a);
+    // Selo de assistido: o da Home (badges_selo_visto), no cartaz JA ESCALADO,
+    // entao acompanha o foco de 1.08. Salvo local fora do catalogo chega como
+    // CatItem temporario com imdb/tipo: o historico responde igual.
+    if (ci && ajustes_selo_visto() && cat_visto(ci))
+      badges_selo_visto(card.x, card.y, card.w, a * aArte);
   }
-  // GFX_CARD owns the configured poster border, as in Home.
-  bibSourceBadges(ci, card, a);
-  // Selo de assistido: o da Home (badges_selo_visto), no cartaz JA ESCALADO,
-  // entao acompanha o foco de 1.08. Salvo local fora do catalogo chega como
-  // CatItem temporario com imdb/tipo: o historico responde igual.
-  if (ci && ajustes_selo_visto() && cat_visto(ci))
-    badges_selo_visto(card.x, card.y, card.w, a * aArte);
   if (ci && bibFone()) {
     // Phone: 11 pt semibold title, 9.5 pt dim "year · type" under it (mock).
     float pt = bibPt(), ty = base.y + base.h + 8.0f * pt;
@@ -4048,11 +4190,15 @@ static float linhaTabelaInicio(const CatItem *ci, GfxRect r, float v, float a, f
   GLuint tex = bibPoster(ci, BIB_TL_MINI_W, &arte);
   float tx = mini.x + mini.w + BIB_TL_TX_GAP, larg = fmaxf(BIB_TL_TXT_MIN, limite - tx - BIB_TL_COL_GAP);
   char sub[96];
-  if (tex) {
-    gfx_tex_aspect_atual = tex_aspecto(arte);
-    gfx_rect(mini, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, raioPx(BIB_TL_MINI_R, mini.w, mini.h), 0, 0, 0, a);
-    gfx_tex_aspect_atual = 0.0f;
-  } else bibTitleCard(ci, mini, a);
+  // MORPH (B0-M1 T2): a miniatura do titulo ancora nao desenha — a arte viaja
+  // na camada do morph; o titulo e a meta seguem no fade da vista.
+  if (!morphSuprime(ci)) {
+    if (tex) {
+      gfx_tex_aspect_atual = tex_aspecto(arte);
+      gfx_rect(mini, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, raioPx(BIB_TL_MINI_R, mini.w, mini.h), 0, 0, 0, a);
+      gfx_tex_aspect_atual = 0.0f;
+    } else bibTitleCard(ci, mini, a);
+  }
   if (!ci) return tx;
   // Titulo + meta como UM bloco centrado na linha pela altura real do texto:
   // com a escala de texto em 100-130% a linha fixa (104) nao sobrepoe os dois.
@@ -5368,6 +5514,26 @@ static void desenhaVistaAnterior(Uint32 agora) {
   bibDesloc = 0.0f;
   modo = currentMode; exibicao = currentView;
 }
+// A camada do morph (B0-M1 transicao 2): a arte do titulo ancora desenhada
+// UMA vez, em voo entre o cartaz e a miniatura, por cima das duas vistas que
+// cruzam fade. Nao desenha antes do retangulo de destino ser medido, depois
+// do assentamento (260 ms) ou no modo reduzido. Os textos nao viajam: ficam
+// nos fades das vistas, como na prancha.
+static void desenhaMorph(void) {
+  if (!morphAtivo || !morphOk || vistaTipo != 2 || ajustes_animacoes_reduzidas()) return;
+  float t = morphTAtual();
+  if (t >= 1.0f) return;
+  GfxRect r = morphRectEm(t);
+  if (!morphTex) return;
+  float raioDe = morphAlvoKind == 1 ? 14.0f : BIB_TL_MINI_R;
+  float raioPara = morphAlvoKind == 1 ? BIB_TL_MINI_R : 14.0f;
+  float raio = raioPx(raioDe + (raioPara - raioDe) * t, r.w, r.h);
+  gfx_recorte(0, anteriorClipY, NV_TELA_W, BIB_GRADE_BASE - anteriorClipY);
+  gfx_tex_aspect_atual = morphAspecto;
+  gfx_rect(r, morphTex, GFX_CARD, 0.0f, 0.0f, 0.0f, raio, 0, 0, 0, 1.0f);
+  gfx_tex_aspect_atual = 0.0f;
+  gfx_sem_recorte();
+}
 
 static void desenhaTrilha(Uint32 agora) {
   int selected = celulaEmFoco();
@@ -5456,6 +5622,13 @@ static void biblioteca_desenhar_(Uint32 agora) {
     desenhaResumo();
     gfx_escala_sair(headerScale); }
   if (origensNaGrade()) desenhaOrigens();
+  morphTex = 0;
+  if (morphAtivo && vistaMs < 260.0f) {
+    const char *arte = NULL;
+    morphTex = bibPoster(&morphItem, BIB_CARD_W * (1.0f + BIB_FOCO_ESCALA), &arte);
+    if (morphTex) morphAspecto = tex_aspecto(arte);
+    else morphAtivo = 0;
+  }
   desenhaVistaAnterior(agora);
   nVistaAtual = 0; vistaModo = modo; vistaExibicao = exibicao;
 
@@ -5601,6 +5774,15 @@ static void biblioteca_desenhar_(Uint32 agora) {
             const CatItem *item = itemFiltro(filtro[i], &tmp);
             if (item) cell->item = *item;
           }
+          // MORPH: o primeiro quadro da vista nova mede o retangulo de
+          // destino da arte ancora (kind 1 = miniatura na linha, 0 = cartaz).
+          // Sem encontro, o morph cancela e a troca fica so no fade.
+          if (morphAtivo && !morphOk && vistaTipo == 2 && cell->kind == morphAlvoKind &&
+              (cell->kind == 0 || cell->kind == 1) &&
+              !strcmp(cell->item.imdb, ancoraImdb)) {
+            morphPara = rectArteCelula(cell);
+            morphOk = 1;
+          }
         }
         if (ac <= 0.005f) continue;
 
@@ -5654,6 +5836,8 @@ static void biblioteca_desenhar_(Uint32 agora) {
   tex_pedido_fora(0);
   gfx_sem_recorte();
   bibDesloc = 0.0f;
+  desenhaMorph();
+  if (!morphOk) morphAtivo = 0;
   if (listasMinhas()) desenhaPainelLista();
   if (teclado_aberto()) teclado_desenhar(agora);
   gfx_borda_foco_atual = 1.0f;
