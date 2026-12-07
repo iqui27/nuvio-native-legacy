@@ -21,6 +21,7 @@
 #define NV_DEBRID_H
 
 #include <stdint.h>
+#include <time.h>
 
 // IDs estaveis para a ordem e o orcamento locais de cada servico. Acrescentar
 // novos servicos no fim: estes numeros podem ficar nos ajustes do aparelho.
@@ -49,6 +50,7 @@ typedef struct {
   int temporada, episodio;
   uint64_t sessao;
   unsigned busca;
+  unsigned geracaoConta[DEBRID_N];
   int conta;   // 1 = account call (tbabrir.c): a new search does not void it, a new session does
 } DebridContexto;
 void debrid_contexto_capturar(DebridContexto *contexto);
@@ -70,6 +72,9 @@ void debrid_esquecer(void);       // logout (a chave local, digitada na TV, fica
 // de debrid_definir_chave, mais "alldebrid"/"all-debrid" — servico que o app
 // web oficial nao tem, entao so chega por aqui.
 void debrid_definir_chave_local(const char *servico, const char *chave);
+// Instala a credencial obtida por vinculo somente na geracao que o iniciou.
+// Em sucesso, atualiza *geracao para acompanhar a chave instalada.
+int debrid_definir_chave_local_se_atual(int servico, const char *chave, unsigned *geracao);
 // De onde vem a chave em uso: 0 nenhuma, 1 conta, 2 digitada nesta TV.
 int  debrid_origem(const char *servico);
 // "····abcd" (so os 4 ultimos) ou "" sem chave. Devolve `dst`.
@@ -80,9 +85,25 @@ const char *debrid_chave_mascarada(const char *servico, char *dst, unsigned n);
 // `msg` e sempre uma chave de i18n; premium com vencimento traz a data
 // dd/mm/aaaa em `data` (quem mostra usa "premium até %s").
 int  debrid_testar_alldebrid(char *msg, unsigned n, char *data, unsigned nd);
-// Mesmo contrato para RD/TB/PM; cache por chave de 5 min, inclusive falhas.
+// Mesmo contrato para RD/TB/PM/AD; cache de 5 min, inclusive falhas.
 // BLOQUEIA: usar num fio. Tambem alimenta os avisos de conta antes de resolver.
 int  debrid_testar_conta(int servico, char *msg, unsigned n, char *data, unsigned nd);
+
+typedef enum {
+  DEBRID_CONTA_DESCONHECIDA = 0, DEBRID_CONTA_PREMIUM, DEBRID_CONTA_SEM_PLANO, DEBRID_CONTA_RECUSADA
+} DebridEstadoConta;
+typedef struct {
+  DebridEstadoConta estado;
+  time_t tempoExpiracao, consultadoEm;
+  int diasRestantes;       // dias arredondados para cima, saturados em INT_MAX
+  int expirandoEmBreve;    // ate 7 dias positivos
+  int expirado;
+  char data[16], msg[64];  // dd/mm/aaaa quando conhecida, e chave i18n
+} DebridStatusConta;
+// Le a ultima consulta desta chave/sessao, sem rede nem espera por trava.
+// O relogio atual determina o vencimento, inclusive entre consultas.
+int debrid_status_cache(int servico, DebridStatusConta *out);
+int debrid_aviso_expiracao(int servico, DebridStatusConta *out);
 
 // Episodio alvo da proxima resolucao (0,0 = filme). Serve para escolher o
 // arquivo certo dentro de um torrent de temporada inteira.
@@ -220,7 +241,7 @@ int   debrid_cache_lote(int servico, const char (*hashes)[48], int n, signed cha
 // `servico` is DEBRID_AD or DEBRID_RD. Nothing here goes to the log with a URL.
 //   debrid_conta_disponivel: 1 = a key that can use the API, 0 = none,
 //                            -1 = the account has no plan for the API.
-//   debrid_conta_geracao:    changes with the service's effective key.
+//   debrid_conta_geracao:    changes with the effective key or account session.
 //   debrid_conta_achar:      BLOCKS. The hash's item in the account (AD
 //                            magnet/status, RD torrents list). 1 = `id`
 //                            filled, *pronto = ready/downloaded; 0 = not in
