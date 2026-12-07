@@ -2,6 +2,7 @@
 #ifndef NV_AIOSTREAMS_H
 #define NV_AIOSTREAMS_H
 #include <stddef.h>
+#include "aiojson.h"
 #define AIO_MAX 128
 #define AIO_CATALOG_MAX 512 // Independent of Home request limits.
 #define AIO_DETAIL_MAX 2048
@@ -241,6 +242,32 @@ int aio_transporte_permite_edicao(void);
 int aio_user_create_body(const char *configJson, const char *password, char **outBody, size_t *outLen);
 int aio_session_response_valid(const char *json);
 int aio_user_created_info(const char *json, char *uuidOut, size_t nUuid);
+
+typedef struct {
+  size_t adicionados, atualizados;
+  size_t preservados; // Mesmo valor, ou o template anterior ja tinha esse valor.
+  size_t conflitos;   // Mudanca concorrente, remocao local ou tipo incompativel.
+  size_t bloqueados;  // Campo/subarvore protegida pela politica de importacao.
+} AioTemplateMergeReport;
+
+// Recebe objetos userData e templates JA resolvidos, sem envelopes. anterior
+// deve ser a versao confiavel aplicada antes (NULL/0 na primeira aplicacao).
+// Preserva os campos fora do template. Percorre objetos existentes e conta
+// cada adicao inteira, substituicao inteira ou decisao num campo terminal uma
+// vez. Arrays sao atomicos. Substitui apenas valores de mesmo tipo que ainda
+// sejam identicos byte a byte ao anterior. Credenciais, servicos, overrides,
+// metadados de conta/template e presets existentes ficam sob controle local.
+// Em config filha (parentConfig), campos ausentes podem ser herdados e ficam
+// protegidos contra adicoes.
+// Conflitos devolvem um candidato com as mudancas seguras e os valores locais.
+// out pode aliasar atual. O JSON de saida inclui os segredos originais: use
+// somente como config. Em erro, out fica intacto e os resultados opcionais
+// outLen/report ficam zerados. O temporario usa AIOJSON_DEFAULT_ARENA_CAP.
+AioJsonErr aio_template_merge(const char *atual, size_t atualLen,
+                              const char *anterior, size_t anteriorLen,
+                              const char *templ, size_t templLen,
+                              char *out, size_t cap, size_t *outLen,
+                              AioTemplateMergeReport *report);
 
 #ifdef NV_SHOT_HOOKS
 void aio_shot(const AioSnapshot *s);
