@@ -28,6 +28,25 @@ valid_serial() {
   [[ "$1" != -* && "$1" =~ ^[A-Za-z0-9._:-]+$ ]]
 }
 
+valid_ipv4() {
+  local host="$1" octet
+  [[ "$host" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  local -a octets
+  IFS=. read -r -a octets <<< "$host"
+  for octet in "${octets[@]}"; do
+    [ "$octet" = "${octet#0}" ] || [ "$octet" = 0 ] || return 1
+    [ "$octet" -le 255 ] || return 1
+  done
+}
+
+valid_hostname() {
+  [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]]
+}
+
+valid_dotted_hostname() {
+  [[ "$1" == *.* && ! "$1" =~ ^[0-9.]+$ ]] && valid_hostname "$1"
+}
+
 normalize_target() {
   local target="$1" host port
   [ -n "$target" ] || die "alvo vazio"
@@ -35,24 +54,19 @@ normalize_target() {
   if [[ "$target" =~ ^([^:]+):([0-9]+)$ ]]; then
     host="${BASH_REMATCH[1]}"; port=$((10#${BASH_REMATCH[2]}))
     [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "porta invalida: $target"
-    [[ "$host" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] && {
-      local octet
-      IFS=. read -r -a octets <<< "$host"
-      for octet in "${octets[@]}"; do [ "$octet" -le 255 ] || die "host invalido: $target"; done
-    }
+    if [[ "$host" =~ ^[0-9.]+$ ]]; then
+      valid_ipv4 "$host" || die "host invalido: $target"
+    else
+      valid_hostname "$host" || die "host invalido: $target"
+    fi
     printf '%s:%d\n' "$host" "$port"
-  elif [[ "$target" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
-    local octet
-    IFS=. read -r -a octets <<< "$target"
-    for octet in "${octets[@]}"; do
-      [ "$octet" = "${octet#0}" ] || [ "$octet" = 0 ] || die "host invalido: $target"
-      [ "$octet" -le 255 ] || die "host invalido: $target"
-    done
+  elif valid_ipv4 "$target"; then
     printf '%s:26101\n' "$target"
   elif [[ "$target" == *.* ]]; then
-    [[ "$target" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]] ||
-      die "host invalido: $target"
-    printf '%s\n' "$target"
+    valid_dotted_hostname "$target" || die "host invalido: $target"
+    printf '%s:26101\n' "$target"
+  elif [[ "$target" == *:* ]]; then
+    die "alvo invalido: $target"
   else
     printf '%s\n' "$target"
   fi
@@ -65,7 +79,21 @@ is_network_target() {
 serial_status() {
   local serial="$1" rows
   rows="$("$SDB" devices)"
-  awk -F '\t' -v s="$serial" '$1 == s && $2 == "device" { found = 1 } END { exit !found }' <<<"$rows"
+  awk -v s="$serial" 'NF >= 2 && $1 == s && $2 == "device" { found = 1 } END { exit !found }' <<<"$rows"
+}
+
+connect_target() {
+  local fail_die="${1:-1}" out resolved
+  if ! out="$("$SDB" connect "$TARGET" 2>&1)"; then
+    [ "$fail_die" -eq 0 ] || die "nao conectou em $TARGET"
+    return 0
+  fi
+  if ! serial_status "$TARGET"; then
+    resolved="$(printf '%s\n' "$out" | sed -nE 's/.*connected to ([^[:space:]]+).*/\1/p' | tail -n 1)"
+    if [ -n "$resolved" ] && valid_serial "$resolved" && serial_status "$resolved"; then
+      TARGET="$resolved"
+    fi
+  fi
 }
 
 TARGET=
@@ -95,7 +123,7 @@ fi
 
 SDB="$(find_sdb)"
 if [ -z "$TARGET" ] && [ "$COMMAND" = check ]; then
-  mapfile -t online < <("$SDB" devices | awk -F '\t' '$2 == "device" { print $1 }')
+  mapfile -t online < <("$SDB" devices | awk 'NF >= 2 && $2 == "device" { print $1 }')
   [ "${#online[@]}" -eq 1 ] || die "informe -s serial ou um alvo ip:porta"
   TARGET="${online[0]}"
 fi
@@ -109,14 +137,14 @@ case "$COMMAND" in
   devices) exec "$SDB" devices ;;
   check)
     if is_network_target "$TARGET"; then
-      "$SDB" connect "$TARGET" >/dev/null 2>&1 || die "nao conectou em $TARGET"
+      connect_target 1
     fi
     serial_status "$TARGET" || die "alvo offline ou ausente: $TARGET"
     printf '%s\n' "$TARGET"
     ;;
   log|diag)
     if is_network_target "$TARGET"; then
-      "$SDB" connect "$TARGET" >/dev/null 2>&1 || true
+      connect_target 0
     fi
     serial_status "$TARGET" || die "alvo offline ou ausente: $TARGET"
     if [ "$COMMAND" = diag ]; then

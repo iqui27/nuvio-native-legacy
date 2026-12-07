@@ -74,4 +74,6 @@ if grep -qE '/usr/local/bin/(gcc|g\+\+|ar|ranlib|objdump|readelf|strip)' tools/t
 fi
 grep -q 'NUVIO_TPK_HOST=arm-webos-linux-gnueabi' tools/tpk/Dockerfile.gcc14
 grep -q 'NUVIO_TPK_CROSS_PREFIX=arm-webos-linux-gnueabi-' tools/tpk/Dockerfile.gcc14
+grep -q 'CPPFLAGS="-I/opt/nuvio-zlib/include"' tools/tpk/Dockerfile.gcc14
+grep -q 'FLAGS="\$CFLAGS \${CPPFLAGS:-}' tools/tpk.sh
 echo 'PASS: selecao SDK GCC 14, isolamento de cache e limite GLIBC_2.30'
