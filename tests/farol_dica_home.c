@@ -36,6 +36,7 @@ Uint32 SDL_GetTicks(void) { return fakeTicks; }
 static int stubPerfil = 1;
 static int stubRecomendar = 1;
 static int stubSeguro = 0;
+static int stubSofaAtivo = 0;
 static long long stubAgoraS = 1767225600LL + 300LL * 86400LL + 36000LL;
 static int stubOrigemChamou = 0;
 static char stubOrigemImdb[64];
@@ -48,6 +49,7 @@ int perfis_sessao_atual(uint64_t s) { return s == 1; }
 int perfis_sessao_travar(uint64_t s) { return s == 1; }
 void perfis_sessao_destravar(void) {}
 int perfil_infantil_ativo(void) { return 0; }
+int sensesofa_ativo(void) { return stubSofaAtivo; }
 const char *desc_chave_tmdb(void) { return ""; }
 const char *desc_tmdb_idioma(void) { return "pt-BR"; }
 int mapa_recomendacoes_tmdb(const char *id, long tmdb, int serie,
@@ -414,6 +416,17 @@ int main(void) {
   sincronizarFileiras();
   r1 = acharFileira("farol_gosto1");
   assert(fileiras[r1].temDica == 1 && fileiras[r1].dicaFocavel == 1);
+  focoHero = 0; foco.fileira = r1; foco.coluna = 0;
+  stubSofaAtivo = 1;
+  teclaCurta(SDLK_RETURN);
+  assert(home_pediu_abrir() == 0 && home_pediu_tocar() == 0);
+  sincronizarFileiras();
+  r1 = acharFileira("farol_gosto1");
+  assert(r1 >= 0 && fileiras[r1].temDica == 0 && fileiras[r1].n == 6);
+  stubSofaAtivo = 0;
+  sincronizarFileiras();
+  r1 = acharFileira("farol_gosto1");
+  assert(r1 >= 0 && fileiras[r1].temDica == 1 && fileiras[r1].n == 7);
   focoHero = 0; foco.fileira = r1; foco.coluna = 0;
   // Pressao longa OK bloqueada no cartao de dica (nao abre ctx_abrir(-1))
   assert(foco_pode_pressao_longa() == 0);

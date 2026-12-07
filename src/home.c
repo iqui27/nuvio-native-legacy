@@ -33,6 +33,11 @@
 #include "faroldica.h"   // cartao de dica P2 como coluna 0 da fileira Farol (48)
 #include "farolsinal.h"  // farolsinal_origem: o Play mede a recomendacao
 #include "sensesofa.h"
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern int sensesofa_ativo(void) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak sensesofa_ativo
+#endif
 extern __attribute__((weak)) int cf_precisa_migrar(void);
 extern __attribute__((weak)) int cf_migrar_legado(int temKitDisco);
 extern __attribute__((weak)) void farol_registrar_vista(const char *chaveFil);
@@ -243,6 +248,10 @@ static int       dicaSalva;
 static int       homeOculta, heroOcultoAntes;
 static Uint32    backDesde;
 static int       backPressionando, backLongDisparado, backConsumirSoltura;
+
+static int sofaAtivoNaHome(void) {
+  return sensesofa_ativo && sensesofa_ativo();
+}
 
 static void dicaSincronizarCache(void) {
   unsigned g = faroldica_geracao();
@@ -3066,7 +3075,7 @@ static void home_evento_(const SDL_Event *e) {
       if (foco.fileira < 0 || foco.fileira >= nFileiras) return;
       // Cartao de dica do Farol (P2, coluna 0): executa a acao tipada.
       if (fileiraNoDica(&fileiras[foco.fileira], foco.coluna)) {
-        if (dur >= NV_HOLD_MS || sensesofa_ativo()) return;
+        if (dur >= NV_HOLD_MS || sofaAtivoNaHome()) return;
         dicaSincronizarCache();
         if (dicaCache.ativa && dicaCache.focavel) {
           FarolDicaExec ex = faroldica_executar(&dicaCache);
@@ -3176,7 +3185,7 @@ static void home_evento_(const SDL_Event *e) {
       if (backPressionando) {
         Uint32 dur = backDesde ? SDL_GetTicks() - backDesde : 0;
         backPressionando = 0; backLongDisparado = 0; backDesde = 0;
-        if (noDica && dur >= NV_HOLD_MS && !sensesofa_ativo()) {
+        if (noDica && dur >= NV_HOLD_MS && !sofaAtivoNaHome()) {
           faroldica_dispensar();
           dicaSincronizarCache();
           return;
@@ -3487,7 +3496,7 @@ static void sincronizarFileiras(void) {
   unsigned assistiuRev = home_assistiu_passo(SDL_GetTicks());
   static unsigned ultAssistiuRev;
   int nCat = cat_n_fileiras(), r, destino = 0;
-  int sofaAtivo = sensesofa_ativo();
+  int sofaAtivo = sofaAtivoNaHome();
   int assin = assinaturaPrefs(sofaAtivo);
   // #392: reservas expiram em 30 s, mesmo sem nova resposta da rede.
   // ponytail: resposta depois do prazo pode mover CW; usar o fim da rodada
@@ -4459,7 +4468,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
   if (backPressionando) {
     int noDica = !focoHero && foco.fileira >= 0 && foco.fileira < nFileiras &&
                  fileiraNoDica(&fileiras[foco.fileira], foco.coluna);
-    if (!noDica || sensesofa_ativo()) {
+    if (!noDica || sofaAtivoNaHome()) {
       backPressionando = 0; backDesde = 0;
     } else if (!backLongDisparado && backDesde && agora - backDesde >= NV_HOLD_MS) {
       backLongDisparado = 1;
@@ -10478,7 +10487,7 @@ int home_farol_alvo(const HomeItem *it, HomeFarolAlvo *out) {
   FarolDica d;
   const CatItem *ci = (it && it->indice >= 0) ? cat_item(it->indice) : NULL;
   int ok = it && out &&
-           !sensesofa_ativo() &&
+           !sofaAtivoNaHome() &&
            perfis_sessao_atual(farolAlvoPend.sessao) &&
            farolAlvoPend.catRev == cat_revisao() &&
            farolAlvoPend.dicaGer == faroldica_geracao() &&
