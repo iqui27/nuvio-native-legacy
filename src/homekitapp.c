@@ -375,6 +375,7 @@ static int reconciliarLote(void *contexto) {
       for (int p = 0; p < a->nPastas; p++) if (paresPastas[p] >= 0) {
         int indiceAntes = a->inicio + p;
         int indiceDepois = b->inicio + paresPastas[p];
+        if (pastasAntesMapeadas[indiceAntes] || pastasDepoisMapeadas[indiceDepois]) continue;
         const char *id = anterior->idPasta[indiceAntes];
         if (!strcmp(id, novo->idPasta[indiceDepois]) && idPastaUnico(anterior, id) && idPastaUnico(novo, id))
           gravacoes->paresPorId |= 1u << pastas;

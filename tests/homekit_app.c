@@ -2334,6 +2334,20 @@ static void pinoComIdEstavelSobreviveMovida(void) {
   assert(!ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_legado:kit_0_0"));
 }
 
+static void idsEstaveisCapacidadeNaoDuplicam(void) {
+  char kit[4096];
+  int uso = snprintf(kit, sizeof kit, "[{\"title\":\"Alfa\",\"folders\":[");
+  for (int i = 0; i < 16; i++)
+    uso += snprintf(kit + uso, sizeof kit - (size_t)uso, "%s{\"id\":\"p%d\",\"title\":\"Pasta %d\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":%d}]}",
+                    i ? "," : "", i, i, i + 1);
+  snprintf(kit + uso, sizeof kit - (size_t)uso, "]}]");
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  assert(cf_alternar(col_folder(0)));
+  assert(cf_fixada("kit_0_0"));
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  assert(cf_fixada("kit_0_0") && !cf_fixada("kit_0_1"));
+}
+
 int main(int argc, char **argv) {
   dados_iniciar(NULL);
   fil_definir_perfil(1);
@@ -2414,6 +2428,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "pino-segue-id-explicito-adicionado")) pinoSegueIdExplicitoAdicionadoNoMesmoGrupo();
   else if (argc == 2 && !strcmp(argv[1], "pino-renomeado-fonte-compartilhada")) pinoRenomeadoComFonteCompartilhada();
   else if (argc == 2 && !strcmp(argv[1], "pino-id-estavel-movido")) pinoComIdEstavelSobreviveMovida();
+  else if (argc == 2 && !strcmp(argv[1], "ids-estaveis-capacidade")) idsEstaveisCapacidadeNaoDuplicam();
   else if (argc == 2 && !strcmp(argv[1], "migrar-falha")) migrarComFalha();
   else if (argc == 2 && !strcmp(argv[1], "migrar-origem-pendente")) aguardarOrigemLegada();
   else if (argc == 2 && !strcmp(argv[1], "migrar-troca-perfil-sem-vazamento")) migrarTrocaPerfilSemVazamento();
