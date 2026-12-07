@@ -97,6 +97,42 @@ int main(int argc, char **argv) {
   assert(gpun_fosco_vetado());
   testRenderer = "Different GPU"; gpun_iniciar(1920, 1080);
   assert(!gpun_fosco_vetado());
+
+  // Failed trials stay boot-scoped: restart on stored state must re-try step 1.
+  testRenderer = "Mali-G52";
+  fresh();
+  reports(3, 30); assert(gpun_degrau() == 1 && gpun_em_teste());
+  reports(1, 30); // Step 1 fails gain check -> reverted and skipped this boot only.
+  assert(gpun_degrau() == 0 && !gpun_efeito_ativo(1));
+  assert(!strstr(gravado, "semGanho="));
+  gpun_iniciar(1920, 1080);
+  reports(1, 60);
+  reports(3, 30);
+  assert(gpun_degrau() == 1 && gpun_em_teste());
+
+  // 720p UI on a 2160p drawable must preserve material vetoes across 720p restarts
+  // while keeping native 2160p sessions separate.
+  gravado[0] = 0;
+  gpun_iniciar_alvo(3840, 2160, 1, 0);
+  reports(1, 60);
+  for (int step = 1; step <= 4; step++) {
+    reports(3, 30);
+    reports(3, 34);
+  }
+  assert(gpun_fosco_vetado() && gpun_vidro_vetado());
+  assert(strstr(gravado, "alvoH=720"));
+  gpun_iniciar_alvo(3840, 2160, 1, 0);
+  assert(gpun_fosco_vetado() && gpun_vidro_vetado());
+  for (int k = 1; k < GPUN_VETO_ARRANQUES; k++) gpun_iniciar_alvo(3840, 2160, 1, 0);
+  assert(!gpun_fosco_vetado() && !gpun_vidro_vetado());
+  // Re-populate 720p vetoes and verify a native 2160p restart ignores them.
+  gpun_iniciar_alvo(3840, 2160, 1, 0);
+  reports(1, 60);
+  for (int step = 1; step <= 4; step++) { reports(3, 30); reports(3, 34); }
+  assert(strstr(gravado, "alvoH=720"));
+  gpun_iniciar_alvo(3840, 2160, 0, 0);
+  assert(!gpun_fosco_vetado() && !gpun_vidro_vetado());
+
   puts("gpunivel_escada: ok");
   return 0;
 }

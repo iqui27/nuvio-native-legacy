@@ -1425,6 +1425,15 @@ static int erroAcaoExecutavel(int acao) {
     case FAROL_A_FONTE_SEM_DV:
     case FAROL_A_FONTE_SEM_DTS:
     case FAROL_A_FONTE_MENOR:
+    case FAROL_A_FONTE_OUTRO_FORMATO:
+    case FAROL_A_CONVERTER_AUDIO:
+    case FAROL_A_TROCAR_FAIXA:
+    case FAROL_A_ALIVIAR_REABRIR:
+    case FAROL_A_RECONECTAR_REDE:
+    case FAROL_A_LIMPAR_CACHE:
+    case FAROL_A_BUFFER_MAIOR:
+    case FAROL_A_DESLIGAR_HDR:
+    case FAROL_A_ISOLAR_ADDON:
     case FAROL_A_PLAYER_EXTERNO:
     case FAROL_A_ABRIR_DEBRID:
     case FAROL_A_RECONECTAR_DEBRID:
@@ -1452,16 +1461,25 @@ static const char *erroFarolChave(void) {
 }
 static const char *erroFarolIcone(int acao) {
   switch (acao) {
-    case FAROL_A_PROXIMA_FONTE:     return "pl_skip-forward";
-    case FAROL_A_FONTE_SEM_DV:      return "pl_eye-off";
-    case FAROL_A_FONTE_SEM_DTS:     return "pl_audio-lines";
-    case FAROL_A_FONTE_MENOR:       return "pl_layers";
-    case FAROL_A_PLAYER_EXTERNO:    return "aj_external-link";
+    case FAROL_A_PROXIMA_FONTE:       return "pl_skip-forward";
+    case FAROL_A_FONTE_SEM_DV:        return "pl_eye-off";
+    case FAROL_A_FONTE_SEM_DTS:       return "pl_audio-lines";
+    case FAROL_A_FONTE_MENOR:         return "pl_layers";
+    case FAROL_A_FONTE_OUTRO_FORMATO: return "pl_layers";
+    case FAROL_A_CONVERTER_AUDIO:
+    case FAROL_A_TROCAR_FAIXA:        return "pl_audio-lines";
+    case FAROL_A_ALIVIAR_REABRIR:     return "aj_wrench";
+    case FAROL_A_RECONECTAR_REDE:     return "aj_wifi";
+    case FAROL_A_LIMPAR_CACHE:        return "aj_rotate-cw";
+    case FAROL_A_BUFFER_MAIOR:        return "aj_volume-2";
+    case FAROL_A_DESLIGAR_HDR:        return "pl_eye-off";
+    case FAROL_A_ISOLAR_ADDON:        return "aj_pause";
+    case FAROL_A_PLAYER_EXTERNO:      return "aj_external-link";
     case FAROL_A_ABRIR_DEBRID:
-    case FAROL_A_RECONECTAR_DEBRID: return "aj_key";
-    case FAROL_A_TENTAR_DE_NOVO:    return "aj_rotate-cw";
-    case FAROL_A_ENVIAR_REGISTRO:   return "aj_send";
-    default:                        return NULL;
+    case FAROL_A_RECONECTAR_DEBRID:   return "aj_key";
+    case FAROL_A_TENTAR_DE_NOVO:      return "aj_rotate-cw";
+    case FAROL_A_ENVIAR_REGISTRO:     return "aj_send";
+    default:                          return NULL;
   }
 }
 static const char *erroBotaoChave(int i) {
@@ -1484,7 +1502,8 @@ static void erroExecutarFarol(void) {
   int acao = erroFarolAcao;
   if (acao == FAROL_A_NENHUMA) return;
   if (acao == FAROL_A_PROXIMA_FONTE || acao == FAROL_A_FONTE_SEM_DV ||
-      acao == FAROL_A_FONTE_SEM_DTS || acao == FAROL_A_FONTE_MENOR) {
+      acao == FAROL_A_FONTE_SEM_DTS || acao == FAROL_A_FONTE_MENOR ||
+      acao == FAROL_A_FONTE_OUTRO_FORMATO) {
     if (farolacao_fonte_executar && farolacao_fonte_executar(acao, 0)) {
       if (farol_sessao_reiniciar) farol_sessao_reiniciar();
       player_voltar_a_esperar();
@@ -1863,11 +1882,32 @@ void player_definir_resolvedor_variante(int (*fn)(const char *id, char *url, siz
   avVarResolverTeste = fn;
 }
 
-static void erroFonteSemFailover(void) {
+void player_registrar_erro_farol_silencioso(void) {
 #ifdef NV_ANDROID
   int erroFalhou = video_falhou();
   int erroIdentificado = erroFalhou ? video_erro_identificado() : 0;
 #endif
+  const char *err = video_erro_texto();
+  int http = 0, causa = fontesonda_causa(err, &http);
+  FarolErro fe;
+  char cs[24];
+  const Stream *st = stream_item(stream_atual());
+  farolerro_ler(NV_FAROL_PLAT, err,
+                video_registro_negado() ? -1027 : 0, &fe);
+  ultimoFarol = fe;
+  temUltimoFarol = 1;
+  ultimoFarolDebrid = (st && st->debridServico > 0) || fontesonda_host_debrid(ultimaFonteUrl);
+  farol_ev(FM_PLAYER, FE_ERRO_FONTE, 2, causa, http,
+           farolcod_anel(&fe, NV_FAROL_PLAT, cs, sizeof cs));
+  farolErroRegistrar(&ultimoFarol, ultimoFarolDebrid,
+                     st ? st->addonIdentidade : 0);
+#ifdef NV_ANDROID
+  if (erroFalhou && !erroIdentificado)
+    ultimoFarolTentativa = 0;
+#endif
+}
+
+static void erroFonteSemFailover(void) {
 #ifdef NV_TPK
   // O fluxo DTS/TrueHD convertido nao fica tocando atras do cartao de erro (e da
   // tela inicial depois dele). So convertendo: o resto segue como antes.
@@ -1890,25 +1930,7 @@ static void erroFonteSemFailover(void) {
   // FAROL: a causa classificada e o codigo normalizado; nunca a URL nem o titulo.
   // Ao anel so vai cod da lista fechada (farolcod_anel): um nome recortado de
   // texto livre, ex. dentro de uma URL, chegaria como token valido.
-  { const char *err = video_erro_texto();
-    int http = 0, causa = fontesonda_causa(err, &http);
-    FarolErro fe; char cs[24];
-    const Stream *st;
-    farolerro_ler(NV_FAROL_PLAT, err,
-                  video_registro_negado() ? -1027 : 0, &fe);
-    st = stream_item(stream_atual());
-    ultimoFarol = fe; temUltimoFarol = 1;
-    ultimoFarolDebrid = (st && st->debridServico > 0) || fontesonda_host_debrid(ultimaFonteUrl);
-    farol_ev(FM_PLAYER, FE_ERRO_FONTE, 2, causa, http,
-             farolcod_anel(&fe, NV_FAROL_PLAT, cs, sizeof cs)); }
-  { const Stream *st = stream_item(stream_atual());
-    farolErroRegistrar(&ultimoFarol, ultimoFarolDebrid,
-                       st ? st->addonIdentidade : 0);
-#ifdef NV_ANDROID
-    if (erroFalhou && !erroIdentificado)
-      ultimoFarolTentativa = 0;
-#endif
-  }
+  player_registrar_erro_farol_silencioso();
   erroCausaDoPlayer();
 }
 void player_erro_fonte(void) {
@@ -8908,7 +8930,7 @@ static void erroDicaExibida(char *dst, size_t cap) {
 }
 static float alturaErro(void) {
   TxtLinha t = txt_linha(TXT_ILHA_PERGUNTA, "Ag", 0, 0, 0, 255);
-  float h = 18.0f + 4.0f;
+  float h = 18.0f + 4.0f + (erroFarolAcao != FAROL_A_NENHUMA ? 26.0f : 0.0f);
   const char *tit = erroTitulo[0] ? erroTitulo : "Não foi possível abrir a fonte";
   char dica[360];
   erroDicaExibida(dica, sizeof dica);
@@ -8924,6 +8946,13 @@ static void corpoErro(GfxRect r, float a, void *u) {
   int n = erroBotoesN();
   (void)u;
   erroDicaExibida(dica, sizeof dica);
+  if (erroFarolAcao != FAROL_A_NENHUMA) {
+    gfx_cor((GfxRect){ x - 2.0f, y + 3.0f, 12.0f, 12.0f }, 0.5f, 0.541f, 0.231f, 1.0f, 0.38f * a);
+    gfx_cor((GfxRect){ x, y + 5.0f, 8.0f, 8.0f }, 0.5f, 0.071f, 0.949f, 1.0f, 0.95f * a);
+    txt_desenhar_alpha(txt_linha_corta(TXT_MINI, i18n(FT_SENSE_MARCA), 178, 232, 255, 255, w - 20.0f),
+                       x + 16.0f, y, a);
+    y += 26.0f;
+  }
   y += txt_bloco_corta(TXT_ILHA_PERGUNTA, tit, 243, 242, 239, x, y, w, (float)t.h + 7.0f, a, 3);
   y += 14.0f;
   y += txt_bloco_corta(TXT_ILHA_TEXTO, dica, 158, 157, 155, x, y, w, 30.0f, a, 4);

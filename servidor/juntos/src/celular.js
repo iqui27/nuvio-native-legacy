@@ -178,11 +178,16 @@ let ws = null, sala = null, eu = "", offset = 0, melhorRtt = 1e9, tentativa = 0,
 // /j/<sala 32 hex><codigo 8>: o codigo e de uso unico; depois, a chave de sessao.
 const m0 = location.pathname.match(/^\\/j\\/([0-9a-f]{32})([0-9A-Z]{8})\\/?$/);
 const salaId = m0 ? m0[1] : "";
-let codigo = m0 ? m0[2] : "";
+const codigo = m0 ? m0[2] : "";
 const guardada = (() => { try { return JSON.parse(sessionStorage.getItem("juntos") || "null"); } catch { return null; } })();
-if (guardada && guardada.s === salaId && guardada.c === codigo) codigo = "";   // recarregou a aba: usa a chave
+let chave = guardada && guardada.s === salaId && guardada.c === codigo && /^[0-9a-f]{36}$/.test(guardada.k) ? guardada.k : "";
 
 function aviso(t) { $("aviso").textContent = t || ""; }
+function encerrar(t) {
+  acabou = true;
+  aviso(t);
+  if (chave) try { sessionStorage.removeItem("juntos"); } catch {}
+}
 (function textos() {
   $("pedir").textContent = T.pedirPausa;
   document.querySelector('[data-pulo="-30"]').textContent = T.voltar30;
@@ -207,21 +212,17 @@ function aviso(t) { $("aviso").textContent = t || ""; }
 
 function conectar() {
   if (acabou) return;
-  let qs;
-  if (salaId && codigo) qs = "s=" + salaId + "&c=" + codigo;
-  else if (guardada && guardada.s === salaId && guardada.k) qs = "s=" + salaId + "&k=" + guardada.k;
-  else { aviso(T.invalido); return; }
-  const usado = codigo;
-  codigo = "";
-  aviso(tentativa ? T.caiu : T.conectando);
+  if (!codigo) { aviso(T.invalido); return; }
+  const qs = "s=" + salaId + (chave ? "&k=" + chave : "&c=" + codigo);
+  if (!tentativa) aviso(T.conectando);
   ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?" + qs);
-  ws.onopen = () => { tentativa = 0; aviso(""); for (let i = 0; i < 6; i++) setTimeout(ping, i * 200); };
-  ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } receber(m, usado); };
+  ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } receber(m); };
   ws.onclose = (e) => {
     if (acabou) return;
-    if (e.code === 4401 || e.code === 4403 || e.code === 4001) { aviso(T.invalido); try { sessionStorage.removeItem("juntos"); } catch {} return; }
-    if (e.code === 4409) { aviso(T.cheia); return; }
-    if (e.code === 4410) { aviso(T.fim); return; }
+    if (e.code === 4401 || e.code === 4403 || e.code === 4001) { encerrar(T.invalido); return; }
+    if (e.code === 4409) { encerrar(T.cheia); return; }
+    if (e.code === 4410) { encerrar(T.fim); return; }
+    aviso(T.caiu);
     tentativa++;
     setTimeout(conectar, Math.min(30000, 1000 * 2 ** Math.min(tentativa, 5)));
   };
@@ -251,7 +252,14 @@ function linha(texto, de) {
   $("mensagens").scrollTop = $("mensagens").scrollHeight;
 }
 
-function receber(m, usado) {
+let ultChat = 0;
+function chat(c) {
+  if (c.id <= ultChat) return;
+  ultChat = c.id;
+  linha(c.txt, nome(c.de));
+}
+
+function receber(m) {
   switch (m.t) {
     case "pong": {
       const rtt = performance.now() - m.c;
@@ -260,15 +268,18 @@ function receber(m, usado) {
     }
     case "sessao":
       eu = m.id;
-      try { sessionStorage.setItem("juntos", JSON.stringify({ s: salaId, k: m.k, c: usado || (guardada && guardada.c) || "" })); } catch {}
+      chave = m.k;
+      try { sessionStorage.setItem("juntos", JSON.stringify({ s: salaId, k: chave, c: codigo })); } catch {}
+      tentativa = 0; melhorRtt = 1e9; aviso("");
+      for (let i = 0; i < 6; i++) setTimeout(ping, i * 200);
       $("form").hidden = !m.chat; $("chatOff").hidden = !!m.chat;
       break;
-    case "historico": for (const c of m.itens) linha(c.txt, nome(c.de)); break;
+    case "historico": for (const c of m.itens) chat(c); break;
     case "sala": sala = m; desenhar(); break;
     case "membro":
       if (sala) { const i = sala.membros.findIndex((x) => x.id === m.id); if (i >= 0) { sala.membros[i] = { ...sala.membros[i], ...m }; desenhar(); } }
       break;
-    case "chat": linha(m.txt, nome(m.de)); break;
+    case "chat": chat(m); break;
     case "reacao": linha(nome(m.de) + " · " + (T.reac[m.k] || ""), ""); break;
     case "frase": linha(T.fr[m.k] || "", nome(m.de)); break;
     case "aviso": if (T.aviso[m.k]) linha(fmt(T.aviso[m.k], nome(m.quem) || m.nome || ""), ""); break;
@@ -276,8 +287,8 @@ function receber(m, usado) {
       if (m.k === "so_anfitriao") aviso(fmt(T.soAnf, nome(m.anf) || T.anfitriao));
       else if (m.k === "rapido") aviso(T.rapido);
       break;
-    case "fim": acabou = true; aviso(T.fim); try { sessionStorage.removeItem("juntos"); } catch {} break;
-    case "erro": if (m.k === "fim") { acabou = true; aviso(T.fim); } break;
+    case "fim": encerrar(T.fim); break;
+    case "erro": if (m.k === "fim") encerrar(T.fim); break;
   }
 }
 

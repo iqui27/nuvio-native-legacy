@@ -162,6 +162,7 @@ static struct {
   int       qualEntrou;
   int       qualBloqueada;
   int       cenaManual;       // 1 quando alimentado por faroldetalhe_teste_json
+  int       ocultarQualidade; // 1 quando a faixa Vai Tocar ja exibe a qualidade da fonte
   int       idiomaMedido;
   int       seloLembrado;
   AnimBorda borda;
@@ -757,6 +758,7 @@ static void fd_consumir_cena_locked(const FarolCena *c, const FdResolCtx *rc) {
       } else if (pc->tipo == FP_INFO && nInfo == 0) {
         for (i = 0; i < pc->u.info.nItens && nInfo < FAROL_INFO_MAX; i++) {
           const FarolInfoItem *it = &pc->u.info.itens[i];
+          if (S.ocultarQualidade && it->k == FP_INFO_QUALIDADE) continue;
           if (fd_render_texto(c, &it->l, rc, info[nInfo].texto,
                               sizeof info[0].texto)) {
             info[nInfo].k = it->k;
@@ -766,6 +768,13 @@ static void fd_consumir_cena_locked(const FarolCena *c, const FdResolCtx *rc) {
         }
       }
     }
+  }
+
+  // Sem "Por que" no bloco e sobrando so FP_INFO_ONDE, evita card fraco redundante.
+  if (nPorque == 0 && nInfo > 0) {
+    int todosOnde = 1;
+    for (i = 0; i < nInfo; i++) if (info[i].k != FP_INFO_ONDE) todosOnde = 0;
+    if (todosOnde) nInfo = 0;
   }
 
   // Resumo sem spoiler (issue 57): logo abaixo da linha retomada, so se ela
@@ -949,6 +958,13 @@ void faroldetalhe_fechar(void) {
   S.retTentou = 0;
   memset(&S.borda, 0, sizeof S.borda);
   memset(&S.snap, 0, sizeof S.snap);
+  S.ocultarQualidade = 0;
+  FD_UNLOCK();
+}
+
+void faroldetalhe_ocultar_qualidade(int ocultar) {
+  FD_LOCK();
+  S.ocultarQualidade = ocultar ? 1 : 0;
   FD_UNLOCK();
 }
 
@@ -1423,6 +1439,7 @@ void faroldetalhe_atualizar(int catIndice, int epTemp, int epNum,
   }
   sig = fd_fnv(sig, &nSems, sizeof nSems);
   sig = fd_fnv(sig, &nFontesApp, sizeof nFontesApp);
+  sig = fd_fnv(sig, &S.ocultarQualidade, sizeof S.ocultarQualidade);
   if (nFontesApp > 0) sig = fd_fnv(sig, fontesApp, (size_t)nFontesApp * sizeof fontesApp[0]);
   sig = fd_fnv(sig, &capsApp, sizeof capsApp);
   sig = fd_fnv(sig, &nTemps, sizeof nTemps);
@@ -1527,8 +1544,8 @@ void faroldetalhe_atualizar(int catIndice, int epTemp, int epNum,
     }
 
     det.alvoRef = strncmp(ciCopia.imdb, "tt", 2) == 0 ? ciCopia.imdb : NULL;
-    det.fontes = (!S.qualBloqueada && nFontesApp > 0) ? fontesApp : NULL;
-    det.nFontes = (!S.qualBloqueada && nFontesApp > 0) ? nFontesApp : 0;
+    det.fontes = (!S.ocultarQualidade && !S.qualBloqueada && nFontesApp > 0) ? fontesApp : NULL;
+    det.nFontes = (!S.ocultarQualidade && !S.qualBloqueada && nFontesApp > 0) ? nFontesApp : 0;
     det.caps = capsApp;
     det.temps = nTemps > 0 ? temps : NULL;
     det.nTemps = nTemps;
@@ -1651,11 +1668,14 @@ void faroldetalhe_desenhar(float x, float y, float larg, float a,
 
   plrui_material((GfxRect){ x, y, larg, h }, FD_RAIO, 0, aCard);
 
-  // Um unico ponto de luz do Farol no bloco inteiro (PLANO-GOSTO 4.2).
+  // Um unico ponto de luz prismatico do Sense no bloco inteiro (PLANO-GOSTO 4.2).
   ajustes_acento(&ar, &ag, &ab);
   yKick = y + FD_PAD_Y;
-  gfx_cor((GfxRect){ x + FD_PAD_X, yKick + (FD_KICK_H - 10.0f) * 0.5f, 10.0f, 10.0f },
-          0.5f, ar, ag, ab, aCard);
+  {
+    float dy = yKick + (FD_KICK_H - 10.0f) * 0.5f;
+    gfx_cor((GfxRect){ x + FD_PAD_X, dy, 10.0f, 10.0f }, 0.5f, ar, ag, ab, 0.90f * aCard);
+    gfx_cor((GfxRect){ x + FD_PAD_X + 2.0f, dy + 2.0f, 6.0f, 6.0f }, 0.5f, 0.07f, 0.95f, 1.00f, 0.72f * aCard);
+  }
   plrui_kicker(sn.nPorque > 0 ? FT_PORQUE_TITULO : FT_NOME,
                x + FD_PAD_X + 18.0f, yKick + 2.0f, 168, 172, 180, aCard);
 

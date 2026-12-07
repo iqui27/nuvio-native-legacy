@@ -27,6 +27,7 @@
 #include "diario.h"
 #include "progresso.h"
 #include "salvos.h"
+#include "senseregras.h"
 // Relogio simulado de SDL_GetTicks() para testar hold de Voltar sem sleep!
 static Uint32 fakeTicks = 1000u;
 #include "../src/home.c"
@@ -36,6 +37,7 @@ Uint32 SDL_GetTicks(void) { return fakeTicks; }
 static int stubPerfil = 1;
 static int stubRecomendar = 1;
 static int stubSeguro = 0;
+static int stubSofaAtivo = 0;
 static long long stubAgoraS = 1767225600LL + 300LL * 86400LL + 36000LL;
 static int stubOrigemChamou = 0;
 static char stubOrigemImdb[64];
@@ -48,6 +50,9 @@ int perfis_sessao_atual(uint64_t s) { return s == 1; }
 int perfis_sessao_travar(uint64_t s) { return s == 1; }
 void perfis_sessao_destravar(void) {}
 int perfil_infantil_ativo(void) { return 0; }
+int perfil_infantil(int p) { (void)p; return 0; }
+int perfil_ajustes_travados(int p) { (void)p; return 0; }
+int sensesofa_ativo(void) { return stubSofaAtivo; }
 const char *desc_chave_tmdb(void) { return ""; }
 const char *desc_tmdb_idioma(void) { return "pt-BR"; }
 int mapa_recomendacoes_tmdb(const char *id, long tmdb, int serie,
@@ -212,6 +217,9 @@ void gfx_vidro_ou_solido(GfxRect r, float ra, float d, float a,
                          float cr, float cg, float cb, float ca) {
   (void)r; (void)ra; (void)d; (void)a; (void)cr; (void)cg; (void)cb; (void)ca;
 }
+void gfx_vidro_elevacao(GfxRect r, float f, float a) {
+  (void)r; (void)f; (void)a;
+}
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) {
   (void)r; (void)n; (void)cr; (void)cg; (void)cb; (void)ca;
 }
@@ -273,7 +281,7 @@ static void montarCatalogoLongosSemFarol(void) {
   cat_definir_tudo(it, 6, fils, 1);
 }
 
-static void montarCatalogoComFarol(void) {
+static void montarCatalogoComGeneroDaDica(const char *genero) {
   CatItem it[18];
   CatFileira fils[3];
   int i;
@@ -285,6 +293,7 @@ static void montarCatalogoComFarol(void) {
     snprintf(it[i].titulo, sizeof it[i].titulo, "Titulo %d", i);
     strcpy(it[i].meta, "2024 · 95 min");
   }
+  snprintf(it[3].genero, sizeof it[3].genero, "%s", genero);
   // Fileira 0: farol_gosto1 (6 itens: 0..5)
   strcpy(fils[0].chave, "farol_gosto1");
   strcpy(fils[0].titulo, "Para quem gosta de Drama");
@@ -301,6 +310,10 @@ static void montarCatalogoComFarol(void) {
   strcpy(fils[2].tipo, "movie");
   fils[2].ini = 12; fils[2].n = 6;
   cat_definir_tudo(it, 18, fils, 3);
+}
+
+static void montarCatalogoComFarol(void) {
+  montarCatalogoComGeneroDaDica("Filme  ·  Horror");
 }
 
 static int acharFileira(const char *chave) {
@@ -412,8 +425,58 @@ int main(void) {
   r1 = acharFileira("farol_gosto1");
   assert(fileiras[r1].temDica == 1 && fileiras[r1].dicaFocavel == 1);
   focoHero = 0; foco.fileira = r1; foco.coluna = 0;
+  stubSofaAtivo = 1;
+  teclaCurta(SDLK_RETURN);
+  assert(home_pediu_abrir() == 0 && home_pediu_tocar() == 0);
+  sincronizarFileiras();
+  r1 = acharFileira("farol_gosto1");
+  assert(r1 >= 0 && fileiras[r1].temDica == 0 && fileiras[r1].n == 6);
+  stubSofaAtivo = 0;
+  sincronizarFileiras();
+  r1 = acharFileira("farol_gosto1");
+  assert(r1 >= 0 && fileiras[r1].temDica == 1 && fileiras[r1].n == 7);
+  {
+    SenseRegras regra = {.flags = SR_F_SEM_TERROR};
+    assert(senseregras_gravar(stubPerfil, 1, &regra) == 1);
+    sincronizarFileiras();
+    r1 = acharFileira("farol_gosto1");
+    assert(r1 >= 0 && fileiras[r1].temDica == 0 && fileiras[r1].n == 6);
+    regra.flags = 0;
+    assert(senseregras_gravar(stubPerfil, 1, &regra) == 1);
+    sincronizarFileiras();
+    r1 = acharFileira("farol_gosto1");
+    assert(r1 >= 0 && fileiras[r1].temDica == 1 && fileiras[r1].n == 7);
+
+    montarCatalogoComGeneroDaDica("Filme  ·  Action");
+    regra.flags = SR_F_SEM_TERROR;
+    assert(senseregras_gravar(stubPerfil, 1, &regra) == 1);
+    sincronizarFileiras();
+    r1 = acharFileira("farol_gosto1");
+    assert(r1 >= 0 && fileiras[r1].temDica == 1);
+    unsigned geracao = faroldica_geracao();
+
+    montarCatalogoComFarol();
+    assert(faroldica_geracao() == geracao);
+    assert(faroldica_executar(&dicaCache).tipo == FD_EXEC_NADA);
+    sincronizarFileiras();
+    r1 = acharFileira("farol_gosto1");
+    assert(r1 >= 0 && fileiras[r1].temDica == 0 && fileiras[r1].n == 6);
+
+    montarCatalogoComGeneroDaDica("Filme  ·  Action");
+    assert(faroldica_geracao() == geracao);
+    sincronizarFileiras();
+    r1 = acharFileira("farol_gosto1");
+    assert(r1 >= 0 && fileiras[r1].temDica == 1);
+    regra.flags = 0;
+    assert(senseregras_gravar(stubPerfil, 1, &regra) == 1);
+  }
+  focoHero = 0; foco.fileira = r1; foco.coluna = 0;
   // Pressao longa OK bloqueada no cartao de dica (nao abre ctx_abrir(-1))
   assert(foco_pode_pressao_longa() == 0);
+  teclaDown(SDLK_RETURN);
+  fakeTicks += NV_HOLD_MS;
+  teclaUp(SDLK_RETURN);
+  assert(home_pediu_abrir() == 0 && home_pediu_tocar() == 0 && dicaSalva == 0);
   stubOrigemChamou = 0;
   teclaCurta(SDLK_RETURN);
   assert(home_pediu_abrir() == 1);

@@ -231,12 +231,11 @@ static void cartaz(int idx,float x,float y,float w,float h,int foco) {
   snprintf(ci.poster,sizeof ci.poster,"%s",c->poster);
   float f=focoCred[idx];
   GfxRect zoom=foco_zoom(r,f);
-  // Optional "Foco no cartaz" border, drawn exactly like the Home poster row.
-  if(f>.01f&&ajustes_borda_foco()){
-    float raio=ajustes_raio_poster_px()/zoom.h,menor=zoom.w<zoom.h?zoom.w:zoom.h,ar,ag,ab;ajustes_acento(&ar,&ag,&ab);
-    if(ajustes_vidro())gfx_vidro_cartao(zoom,raio,f,alpha*e);
-    else gfx_cor((GfxRect){zoom.x-NV_ANEL_FOCO,zoom.y-NV_ANEL_FOCO,zoom.w+2*NV_ANEL_FOCO,zoom.h+2*NV_ANEL_FOCO},
-      (raio*menor+NV_ANEL_FOCO)/(menor+2*NV_ANEL_FOCO),ar,ag,ab,f*alpha*e);
+  // Unified 2.1 focus (#852): elevation on TV, accent ring on Desktop keyboard.
+  if (f > .01f) {
+    gfx_vidro_elevacao(zoom, f, alpha * e);
+    if (layout_desktop_ativo() && !ponteiro_mouse())
+      foco_anel(zoom, ajustes_raio_poster_px() / zoom.h, f, alpha * e);
   }
   home_vitrine_cartao(&ci,zoom,zoom,alpha*e,0,f);
   if (layout_desktop_ativo() && aba==1)

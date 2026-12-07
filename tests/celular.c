@@ -45,6 +45,8 @@ int main(void) {
   assert(celular_abrir_link("External","https://example.invalid/?a=1&b=2"));
   snprintf(a,sizeof a,"'%s'",celular_url());
   assert(curl(a)==200 && strstr(saida,"href=\"https://example.invalid/?a=1&amp;b=2\"") && !strstr(saida,"<textarea"));
+  assert(strstr(saida, "radial-gradient(90%") && strstr(saida, "--a:#f58c33"));
+  assert(strstr(saida, "class=\"ok link\"") && strstr(saida, "rel=\"noreferrer noopener\""));
   celular_fechar();
   assert(celular_abrir("Chave do Seekr"));
   u = celular_url();

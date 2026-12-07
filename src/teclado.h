@@ -85,11 +85,14 @@ enum { TECLADO_TIPO_TEXTO = 0, TECLADO_TIPO_EMAIL, TECLADO_TIPO_SENHA };
 void teclado_tipo(int tipo);
 void teclado_abrir_fluxo00(int tipo, const char *titulo, const char *dica, int max,
                           const char *alfabeto, const char *inicial);
+void teclado_perfis_abrir(const char *nome, int max, int criando);
 int teclado_credencial_ime(void);
 int teclado_fluxo00_ativo(void);
 // Senha: pontos (1) ou texto (0). Quem abre pode comecar mostrando; quem
 // fecha le o que a pessoa escolheu.
 void teclado_mascarar(int liga);
+// Modo segredo estrito (BYOK): sem revelacao de caracteres, sem ditado e sem IME/historico.
+void teclado_segredo(int liga);
 // Depois de teclado_abrir_com: o texto que chega do CELULAR ou do teclado do
 // sistema mantem os caracteres fora do ASCII (n, acentos, emoji) inteiros, em vez
 // de descarta-los. Para a regex: "Espa(ñ|n)ol|🇪🇸" sem eles virava

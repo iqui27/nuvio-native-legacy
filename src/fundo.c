@@ -366,7 +366,7 @@ static void frost(GfxRect r, float raioPx, float a) {
   float c[12], rr = raioPx / r.h;
   frostLuzes(c);
   gfx_cor(r, rr, 0.043f, 0.047f, 0.055f, a);   // #0B0C0E
-  gfx_rect(r, 0, GFX_VEU_CSS, 1.0f, 1.0f, 0.70f, rr, 0.082f, 0.086f, 0.102f, a);   // #15161A em cima
+  gfx_rect(r, 0, GFX_VEU_CSS, 1.0f, 1.0f, 0.70f, 0.0f, 0.082f, 0.086f, 0.102f, a);   // #15161A em cima
   gfx_luz_canto(r, rr, r.w * 0.14f, r.h * 0.08f, r.h * 1.05f, c[0], c[1], c[2], c[9] * a);
   gfx_luz_canto(r, rr, r.w * 0.92f, r.h * 0.96f, r.h * 0.90f, c[3], c[4], c[5], c[10] * a);
   gfx_luz_canto(r, rr, r.w * 0.70f, r.h * 0.30f, r.h * 0.60f, c[6], c[7], c[8], c[11] * a);

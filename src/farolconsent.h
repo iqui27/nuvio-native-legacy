@@ -1,7 +1,7 @@
 // FAROLCONSENT — consentimento explicito por perfil para o compositor LLM
 // (PLANO-GOSTO.md §2.4, §5.3, §6 issue 53, §7 decisao 2).
 //
-// Modulo puro: sem SDL, sem rede, sem _Thread_local.
+// Modulo puro: sem SDL, sem rede, sem armazenamento por thread.
 //
 // Tres estados por perfil (mesmo padrao de REC_APARECER_* em src/recomenda.h):
 //   - FAROL_CONSENT_NAO_PERGUNTADO (0): padrao seguro, LLM desligado.

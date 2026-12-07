@@ -3,6 +3,7 @@
 #include "farolsinal.h"
 #include "js.h"
 #include "perfis.h"
+#include "perfisessao.h"
 #include "rede.h"
 #include "trakt.h"
 #include "dados.h"
@@ -12,6 +13,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+extern __attribute__((weak)) int farolsinal_importacao_pode(
+    int perfil, FarolNotaOrigem origem, unsigned long long contaSig,
+    char *cursorOut, size_t cursorCap, int *completoOut);
+extern __attribute__((weak)) int farolsinal_importar_notas(
+    int perfil, uint64_t sessao, const FarolNotaSync *itens, int n);
+extern __attribute__((weak)) int farolsinal_importacao_marcar(
+    int perfil, uint64_t sessao, FarolNotaOrigem origem,
+    unsigned long long contaSig, const char *cursor, int completo);
+extern __attribute__((weak)) void farol_gosto_atualizado_fundo(void);
 
 #define VOLTA_S       (6 * 3600)
 #define PAGINAS_MAX   20
@@ -135,7 +146,80 @@ int diariotrakt_ler_vistos(const char *json, int series, DiarioEntrada *v, int m
 static _Atomic int vivo;
 static long long proxima[CONTA_PERFIL_MAX + 1];
 
-typedef struct { int perfil; unsigned dono; long long cursor; } Volta;
+static unsigned long long traktContaSig(const char *aut) {
+  unsigned long long h = 1469598103934665603ULL;
+  if (!aut || !aut[0]) return 0;
+  for (const unsigned char *p = (const unsigned char *)aut; *p; p++) {
+    h ^= *p;
+    h *= 1099511628211ULL;
+  }
+  return h ? h : 1ULL;
+}
+
+static int traktLerNotasArray(const char *json, FarolNotaSync **out, int *outN,
+                              char *maxIso, size_t maxIsoCap) {
+  const char *q = json, *arrEnd, *p;
+  FarolNotaSync *v = NULL;
+  int n = 0, cap = 0;
+  long long agora = (long long)time(NULL);
+  *out = NULL; *outN = 0;
+  if (maxIso && maxIsoCap) maxIso[0] = 0;
+  if (!q) return 0;
+  while (*q && (unsigned char)*q <= ' ') q++;
+  if (*q != '[') return 0;
+  arrEnd = js_fim(q);
+  if (!arrEnd || arrEnd[-1] != ']') return 0;
+  {
+    const char *tail = arrEnd;
+    while (*tail && (unsigned char)*tail <= ' ') tail++;
+    if (*tail) return 0;
+  }
+  for (p = js_raiz_array(q); p && p < arrEnd; p = js_prox(js_fim(p))) {
+    const char *f = js_fim(p), *o, *fo;
+    char tipo[16], imdb[24], quando[48];
+    int nota, tmdb = 0;
+    FarolNotaSync it;
+    if (!f || f > arrEnd) { free(v); return 0; }
+    if (!js_texto(p, f, "type", tipo, sizeof tipo)) continue;
+    memset(&it, 0, sizeof it);
+    if (!strcmp(tipo, "movie")) { it.tipo = DIARIO_FILME; o = bloco(p, f, "movie", &fo); }
+    else if (!strcmp(tipo, "show")) { it.tipo = DIARIO_SERIE; o = bloco(p, f, "show", &fo); }
+    else continue;
+    nota = (int)js_num(p, f, "rating", 0);
+    if (nota < 1 || nota > 10 || !o || !fo) continue;
+    idsDe(o, fo, imdb, sizeof imdb, &tmdb);
+    if (!imdb[0]) {
+      if (tmdb <= 0) continue;
+      snprintf(it.id, sizeof it.id, "tmdb:%d", tmdb);
+    } else {
+      snprintf(it.id, sizeof it.id, "%s", imdb);
+    }
+    it.tmdb = (long)tmdb;
+    it.nota = (int8_t)nota;
+    it.origem = FSIN_ORIG_TRAKT;
+    it.quando = agora;
+    if (js_texto(p, f, "rated_at", quando, sizeof quando)) {
+      long long ms = js_ms_iso(quando);
+      if (ms > 0) {
+        it.quando = ms / 1000;
+        if (maxIso && maxIsoCap && strcmp(quando, maxIso) > 0)
+          snprintf(maxIso, maxIsoCap, "%s", quando);
+      }
+    }
+    if (n == cap) {
+      int nCap = cap ? cap * 2 : 64;
+      FarolNotaSync *nv = realloc(v, sizeof *nv * (size_t)nCap);
+      if (!nv) { free(v); return 0; }
+      v = nv; cap = nCap;
+    }
+    v[n++] = it;
+  }
+  *out = v;
+  *outN = n;
+  return 1;
+}
+
+typedef struct { int perfil; unsigned dono; long long cursor; uint64_t sessao; } Volta;
 
 static long long lerCursor(int p) {
   char n[40], *b;
@@ -193,7 +277,43 @@ static void *fio(void *u) {
   // Trakt — nunca no da UI (issue 43, PLANO-GOSTO 1.3). A marca so grava
   // quando o perfil que pediu ainda e o residente; rede caida nao marca e a
   // volta seguinte tenta de novo.
-  if (farolsinal_trakt_quer()) {
+  if (farolsinal_importacao_pode && farolsinal_importar_notas &&
+      farolsinal_importacao_marcar) {
+    unsigned long long sig = traktContaSig(aut);
+    int comp = 0;
+    char impCur[48] = "";
+    if (sig && vt->dono == diario_dono_geracao() &&
+        nv_perfil_sessao_atual(vt->sessao) &&
+        farolsinal_importacao_pode(vt->perfil, FSIN_ORIG_TRAKT, sig,
+                                   impCur, sizeof impCur, &comp) &&
+        !comp) {
+      char *c = rede_baixar_com("https://api.trakt.tv/sync/ratings", 30, cab);
+      if (vt->dono != diario_dono_geracao() ||
+          !nv_perfil_sessao_atual(vt->sessao)) {
+        free(c);
+        goto fim;
+      }
+      if (c) {
+        FarolNotaSync *itens = NULL;
+        int nItens = 0;
+        char maxIso[48] = "";
+        int valido = traktLerNotasArray(c, &itens, &nItens, maxIso, sizeof maxIso);
+        free(c);
+        if (valido && vt->dono == diario_dono_geracao() &&
+            nv_perfil_sessao_atual(vt->sessao)) {
+          if (farolsinal_importar_notas(vt->perfil, vt->sessao, itens, nItens) &&
+              vt->dono == diario_dono_geracao() &&
+              nv_perfil_sessao_atual(vt->sessao)) {
+            if (farolsinal_importacao_marcar(vt->perfil, vt->sessao,
+                                             FSIN_ORIG_TRAKT, sig, maxIso, 1) &&
+                farol_gosto_atualizado_fundo)
+              farol_gosto_atualizado_fundo();
+          }
+        }
+        free(itens);
+      }
+    }
+  } else if (farolsinal_trakt_quer()) {
     char *c = rede_baixar_com("https://api.trakt.tv/sync/ratings", 30, cab);
     if (vt->dono != diario_dono_geracao()) { free(c); goto fim; }
     if (c) { farolsinal_trakt_notas(vt->perfil, c); free(c); }
@@ -230,6 +350,7 @@ void diariotrakt_passo(void) {
   vt->perfil = p;
   vt->dono = diario_dono_geracao();
   vt->cursor = lerCursor(p);
+  vt->sessao = nv_perfil_sessao_ler();
   if (!atomic_compare_exchange_strong(&vivo, &z, 1)) { free(vt); return; }
   if (pthread_create(&t, NULL, fio, vt)) { atomic_store(&vivo, 0); free(vt); return; }
   pthread_detach(t);

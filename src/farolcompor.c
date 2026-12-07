@@ -1,5 +1,5 @@
 // FAROLCOMPOR — cliente assincrono POST /v1/farol/compor e adocao segura na UI.
-// Ver src/farolcompor.h. Sem SDL, sem _Thread_local, sem log de titulo/perfil/token/URL.
+// Ver src/farolcompor.h. Sem SDL, sem armazenamento por thread, sem log de titulo/perfil/token/URL.
 #include "farolcompor.h"
 #define FarolMotivo FarolRecMotivo
 #include "farolrec.h"

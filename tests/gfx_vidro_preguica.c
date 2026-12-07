@@ -2,6 +2,7 @@
 // the first frame: until then a glass panel is a flat surface (never empty), and
 // after the link the program in use must be right.
 #include "gfx.h"
+#include "ajustes.h"
 #include <SDL2/SDL.h>
 #include <assert.h>
 #include <stdio.h>
@@ -22,8 +23,14 @@ int main(void) {
   unsigned char px[4];
   int failed = 0;
   assert(SDL_Init(SDL_INIT_VIDEO) == 0);
+#ifdef NV_LINUX_DESKTOP
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#endif
   window = SDL_CreateWindow("Glass lazy link", SDL_WINDOWPOS_UNDEFINED,
                             SDL_WINDOWPOS_UNDEFINED, 1920, 1080,
                             SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
@@ -43,7 +50,8 @@ int main(void) {
     gfx_vidro((GfxRect){ 100, 100, 600, 400 }, 0.1f, GFX_VIDRO_BARRA, 0.0f, 0.0f, 1.0f);
     pixel(400, 1080 - 300, px);   // inside the glass: scrim must darken the backdrop
     int vidro = px[0] < fundo - 40;
-    int linkou = programas() == antes + (pass ? 1 : 0);
+    int esperados = ajustes_vidro_fosco() ? 2 : 1;
+    int linkou = programas() == antes + (pass ? esperados : 0);
     gfx_cor((GfxRect){ 1000, 100, 600, 400 }, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f);
     pixel(1300, 1080 - 300, px);   // the solid red square drawn right after the glass
     int ok = vidro && linkou && px[0] > 250 && px[1] < 5 && px[2] < 5 && glGetError() == GL_NO_ERROR;

@@ -1316,6 +1316,15 @@ void stream_definir_audio_capacidades(int truehd, int dts, int dtshd, int eac3, 
   pthread_mutex_unlock(&autoExclTrava);
   atomic_fetch_add(&folhaRevisao, 1);
 }
+void stream_audio_capacidades(int *truehd, int *dts, int *dtshd, int *eac3, int *ac3) {
+  pthread_mutex_lock(&autoExclTrava);
+  if (truehd) *truehd = audioCap[0];
+  if (dts) *dts = audioCap[1];
+  if (dtshd) *dtshd = audioCap[2];
+  if (eac3) *eac3 = audioCap[3];
+  if (ac3) *ac3 = audioCap[4];
+  pthread_mutex_unlock(&autoExclTrava);
+}
 int stream_incompat_padrao(int regra) {
   incompatPlataforma();
   pthread_mutex_lock(&autoExclTrava);
@@ -8960,6 +8969,22 @@ static int ehDts(const Stream *s) {
                badges_bit("a-dtshdma") | badges_bit("a-dtsx"))) != 0;
 }
 
+static int ehHevc(const Stream *s) {
+  return (s->badges & badges_bit("co-x265")) != 0;
+}
+
+static int ehAv1(const Stream *s) {
+  return s->av1 > 0 || (s->badges & badges_bit("co-av1")) != 0;
+}
+
+static int ehMkv(const Stream *s) {
+  if (s->mp4 > 0) return 0;
+  return strstr(s->container, "mkv") || strstr(s->container, "MKV") ||
+         strstr(s->container, "matroska") || strstr(s->container, "Matroska") ||
+         strstr(s->arquivo, ".mkv") || strstr(s->arquivo, ".MKV") ||
+         strstr(s->url, ".mkv") || strstr(s->url, ".MKV") ? 1 : 0;
+}
+
 // Snapshot para as acoes de fonte do Farol: ORD() e a ordem de preferencia da
 // folha; a atual entra sempre (as demais cabem em max-1). `ok` = o automatico
 // poderia tocar a fonte (nada de excluida, fora de cache, aviso, decoder,
@@ -8987,6 +9012,10 @@ int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
                             !foraDoAuto(i) && grupoDe(i) >= 0);
     l->dv = (unsigned char)ehDv(s);
     l->dts = (unsigned char)ehDts(s);
+    l->hdr = (unsigned char)ehHdr(s);
+    l->hevc = (unsigned char)ehHevc(s);
+    l->av1 = (unsigned char)ehAv1(s);
+    l->mkv = (unsigned char)ehMkv(s);
   }
   pthread_mutex_unlock(&verTrava);
   return q;

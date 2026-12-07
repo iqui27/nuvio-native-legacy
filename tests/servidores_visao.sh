@@ -10,7 +10,7 @@ cc tests/servidores_visao.c -Isrc -o "$work/test" -O1 -g \
   -Wno-deprecated-declarations -Wno-macro-redefined
 "$work/test"
 cc src/catalogo.c src/progresso.c src/focus.c src/ajustes.c src/posterprov.c \
-  src/redeurl.c src/colecoes.c src/js.c src/catordem.c src/fileiras.c \
+  src/redeurl.c src/colecoes.c src/js.c src/catordem.c src/fileiras.c tests/dados_ler_estado_stub.c \
   src/artehero.c src/cwordem.c src/cwretido.c src/colfileiras.c \
   src/buscanorm.c src/homem6.c tests/home_tex_duble.c tests/servidores_hero.c tests/amigosfil_stub.c -Isrc -o "$work/hero" -O1 -g \
   -ffunction-sections -fdata-sections -Wl,-dead_strip \

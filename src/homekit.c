@@ -5,7 +5,7 @@
 #include <string.h>
 #include <strings.h>
 
-void hk_grupo_id(int g, char *dst, unsigned n) { snprintf(dst, n, "kit_home_%d", g); }
+void hk_grupo_id(int g, char *dst, unsigned n) { snprintf(dst, n, HK_GRUPO_PREFIXO "%d", g); }
 
 int hk_url_valida(const char *url) {
   const char *h;
@@ -67,7 +67,10 @@ static int lerFonte(const char *s, const char *se, ColSource *a, HkKit *k,
     a->tmdbId = (long)js_num(s, se, "tmdbId", 0.0);
     js_texto(s, se, "mediaType", a->midia, sizeof a->midia);
     js_texto(s, se, "sortBy", a->ordenar, sizeof a->ordenar);
-    if (!js_bruto(s, se, "filters", a->filtros, sizeof a->filtros) || a->filtros[0] != '{') a->filtros[0] = 0;
+    if (!js_bruto(s, se, "filters", a->filtros, sizeof a->filtros) ||
+        a->filtros[0] != '{' || strlen(a->filtros) >= sizeof a->filtros - 1 ||
+        !completo(a->filtros))
+      a->filtros[0] = 0;
     if (a->tmdbId < 0) { k->pulFonte++; return 0; }
     if (!a->title[0]) snprintf(a->title, sizeof a->title, "%s", a->tmdbTipo[0] ? a->tmdbTipo : "TMDB");
     snprintf(a->prov, sizeof a->prov, "tmdb");
@@ -95,6 +98,11 @@ static int lerFonte(const char *s, const char *se, ColSource *a, HkKit *k,
   if (!a->type[0] || !a->catId[0]) { k->pulFonte++; return 0; }
   if (!a->addonId[0] || (addon_instalado && !addon_instalado(a->addonId))) { k->pulAddon++; return 0; }
   return 1;
+}
+
+static void lerId(const char *p, const char *fim, char id[96]) {
+  id[0] = 0;
+  if (!js_texto_raiz_em(p, fim, "id", id, 96) || strlen(id) >= 95) id[0] = 0;
 }
 
 static void lerColecao(const char *c, const char *ce, HkKit *k, int (*addon_instalado)(const char *id)) {
@@ -140,11 +148,15 @@ static void lerColecao(const char *c, const char *ce, HkKit *k, int (*addon_inst
       if (lerFonte(s, se, &fontes[v->nSources], k, addon_instalado)) v->nSources++;
     }
     if (!v->title[0] || !v->nSources) { k->pulPasta++; continue; }
+    lerId(p, pe, k->idPasta[i]);
     k->grupoDe[i] = g;
     k->nPastas++;
     entrou = 1;
   }
-  if (entrou) k->nGrupos = g + 1;
+  if (entrou) {
+    lerId(c, ce, k->idGrupo[g]);
+    k->nGrupos = g + 1;
+  }
 }
 
 HkResultado hk_ler(const char *json, HkKit *k, int (*addon_instalado)(const char *id)) {
@@ -233,6 +245,7 @@ char *hk_serializar(const HkKit *k) {
       if (primeiraPasta) {
         poeS(&o, primeiraCol ? "{\"title\":" : ",{\"title\":");
         poeTexto(&o, v->group);
+        campo(&o, "id", k->idGrupo[g]);
         campo(&o, "backdropImageUrl", v->groupBackdrop);
         poeS(&o, ",\"folders\":[");
         primeiraCol = 0;
@@ -240,6 +253,7 @@ char *hk_serializar(const HkKit *k) {
       poeS(&o, primeiraPasta ? "{\"title\":" : ",{\"title\":");
       primeiraPasta = 0;
       poeTexto(&o, v->title);
+      campo(&o, "id", k->idPasta[i]);
       campo(&o, "coverImageUrl", v->cover);
       campo(&o, "heroBackdropUrl", v->hero);
       campo(&o, "titleLogoUrl", v->logo);
@@ -256,7 +270,7 @@ char *hk_serializar(const HkKit *k) {
           if (a->tmdbId) campoNum(&o, "tmdbId", a->tmdbId);
           campo(&o, "mediaType", a->midia);
           campo(&o, "sortBy", a->ordenar);
-          if (a->filtros[0] == '{') { poeS(&o, ",\"filters\":"); poeS(&o, a->filtros); }
+          if (a->filtros[0] == '{' && completo(a->filtros)) { poeS(&o, ",\"filters\":"); poeS(&o, a->filtros); }
         } else if (!strcmp(a->prov, "trakt")) {
           campoNum(&o, "traktListId", a->traktLista);
           campo(&o, "mediaType", a->midia);

@@ -30,6 +30,9 @@ typedef enum {
 
 int  app_iniciar(const char *dirArte);
 void app_evento(const SDL_Event *e);
+#ifdef AJUSTES_TESTE
+void app_teste_escolha_perfil(void);
+#endif
 void app_atualizar(float dt, Uint32 agora);
 void app_desenhar(Uint32 agora);
 int  app_quer_sair(void);
@@ -59,6 +62,9 @@ void app_abrir_titulo(const char *imdb);
 void app_minha_noite(int oferta);   // oferta=1: so abre a folha do OK
 // Porta de teste "sessao:abrir" (main.c): a Sessao pelo celular (salaui.h).
 void app_abrir_sessao_sala(void);
+// Abre o Nuvio Sense overlay (com iniciarOuvindo=1 ou submetendo `frase`).
+void app_abrir_sense(const char *frase, int iniciarOuvindo);
+void app_abrir_byok_editor(void);
 #ifdef NV_DESKTOP_UI
 void app_desktop_preview(const char *screen);
 #endif

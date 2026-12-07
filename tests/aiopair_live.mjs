@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { AioPair, phonePage } from '../servidor/recomendacoes/src/aiopair.js';
+import { AioPair, routeAioPair } from '../servidor/recomendacoes/src/aiopair.js';
 const [binary,dir]=process.argv.slice(2),options={key:fs.readFileSync(dir+'/key.pem'),cert:fs.readFileSync(dir+'/cert.pem')};
 let pair,instanceOrigin,pairOrigin,instanceRequests=0;
 const instance=https.createServer(options,(req,res)=>{
@@ -16,7 +16,8 @@ const instance=https.createServer(options,(req,res)=>{
 const service=https.createServer(options,async(req,res)=>{
   const chunks=[];for await(const c of req)chunks.push(c);
   if(!pair)pair=new AioPair({storage:{setAlarm(){}}});
-  const r=await pair.fetch(new Request(pairOrigin+req.url,{method:req.method,body:Buffer.concat(chunks)}));
+  const r=await routeAioPair(new Request(pairOrigin+req.url,{method:req.method,
+    body:req.method==='POST'?Buffer.concat(chunks):undefined}),{AIOPAIR:{idFromName:id=>id,get:()=>pair}});
   res.writeHead(r.status,Object.fromEntries(r.headers));res.end(await r.text());
 });
 await new Promise(r=>instance.listen(0,'127.0.0.1',r));await new Promise(r=>service.listen(0,'127.0.0.1',r));
@@ -29,14 +30,15 @@ try {
   const pairing=new URL(fs.readFileSync(dir+'/url','utf8'));
   const elements=Object.fromEntries(['#form','#status','#origin','#uuid','#password'].map(s=>[s,{value:'',querySelector:()=>({disabled:false})}]));
   async function fetchLocal(url,opt={}) {
-    const u=new URL(url,pairOrigin);assert.ok(u.origin===pairOrigin||u.origin===instanceOrigin);
+    const u=new URL(url,pairing);assert.ok(u.origin===pairOrigin||u.origin===instanceOrigin);
     assert.equal(u.search,'');
     return new Promise((resolve,reject)=>{const req=https.request(u,{method:opt.method||'GET',headers:opt.headers,ca:options.cert},res=>{
       const chunks=[];res.on('data',b=>chunks.push(b));res.on('end',()=>resolve(new Response(Buffer.concat(chunks),{status:res.statusCode})));});req.on('error',reject);req.end(opt.body);});
   }
   const context={location:{hash:pairing.hash,pathname:'/aio/'},history:{replaceState(){}},document:{querySelector:s=>elements[s]},
     URL,AbortSignal,TextEncoder,setTimeout:()=>1,fetch:fetchLocal,btoa:s=>Buffer.from(s,'binary').toString('base64'),unescape,encodeURIComponent};
-  vm.createContext(context);vm.runInContext(phonePage().match(/<script>([\s\S]*)<\/script>/)[1],context);
+  const page=await fetchLocal(pairing);assert.equal(page.status,200);
+  vm.createContext(context);vm.runInContext((await page.text()).match(/<script>([\s\S]*)<\/script>/)[1],context);
   for(let i=0;i<40&&!elements['#origin'].textContent;i++)await new Promise(r=>setTimeout(r,50));
   assert.equal(elements['#origin'].textContent,instanceOrigin);
   elements['#uuid'].value='sample-uuid';elements['#password'].value='synthetic-password';

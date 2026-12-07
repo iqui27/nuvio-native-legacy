@@ -1,5 +1,5 @@
 // Coletor do aparelho e do cliente do Farol — ver farolperfil.h (issue 8).
-// Sem SDL, sem rede, sem dados.h, sem alocacao dinamica, sem _Thread_local.
+// Sem SDL, sem rede, sem dados.h, sem alocacao dinamica, sem armazenamento por thread.
 #include "farolperfil.h"
 #include <ctype.h>
 #include <errno.h>
