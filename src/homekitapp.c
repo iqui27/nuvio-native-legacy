@@ -211,9 +211,19 @@ static int mesmoCriterio(const HkLinha *a, const HkLinha *b, int passe) {
 }
 
 static void parearLinhas(const HkLinha *antes, int na, const HkLinha *depois, int nd, int *pares) {
+  static const int passesGrupos[] = { PAREAR_ID, PAREAR_IDS_PASTAS, PAREAR_CONTEUDO, PAREAR_FONTES,
+                                      PAREAR_TITULO, PAREAR_FONTES_COM_ID_PASTA, PAREAR_SO_FONTES };
+  // Em pastas, a fonte exata vale mais que um titulo reutilizado; sem isso
+  // duas pastas que trocam de fonte prendem os pares fracos uma da outra.
+  static const int passesPastas[] = { PAREAR_ID, PAREAR_CONTEUDO, PAREAR_FONTES,
+                                      PAREAR_SO_FONTES, PAREAR_TITULO };
   int usados[HK_PASTAS_MAX] = {0};
+  int grupos = na > 0 && antes[0].ehGrupo;
+  const int *ordem = grupos ? passesGrupos : passesPastas;
+  int nPasses = (int)((grupos ? sizeof passesGrupos : sizeof passesPastas) / sizeof ordem[0]);
   for (int i = 0; i < na; i++) pares[i] = -1;
-  for (int passe = PAREAR_ID; passe <= PAREAR_SO_FONTES; passe++) {
+  for (int passada = 0; passada < nPasses; passada++) {
+    int passe = ordem[passada];
     for (int i = 0; i < na; i++) {
       int par = -1, candidatos = 0;
       if (pares[i] >= 0) continue;
