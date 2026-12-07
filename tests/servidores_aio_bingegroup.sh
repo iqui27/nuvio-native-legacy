@@ -32,6 +32,6 @@ fi
   src/jellyfin.c src/plex.c src/servidores.c src/srvidx.c src/rede.c src/redeurl.c \
   src/js.c src/jsw.c src/srvcache.c src/srvsetup_net.c src/playinfo.c \
   src/badges.c src/fontefiltro.c src/fonteauto.c src/fontenota.c src/vazao.c src/linguas.c \
-  src/streamfit.c src/fontefalha.c src/limpa.c src/dobra.c src/addonmodo.c src/focus.c src/vaitocar.c \
+  src/streamfit.c src/fontefalha.c src/farolacao_fonte.c src/limpa.c src/dobra.c src/addonmodo.c src/focus.c src/vaitocar.c \
   -lz -lm -o "$dir/teste"
 "$dir/teste"
