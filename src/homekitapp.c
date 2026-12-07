@@ -222,24 +222,31 @@ static void parearLinhas(const HkLinha *antes, int na, const HkLinha *depois, in
   const int *ordem = grupos ? passesGrupos : passesPastas;
   int nPasses = (int)((grupos ? sizeof passesGrupos : sizeof passesPastas) / sizeof ordem[0]);
   for (int i = 0; i < na; i++) pares[i] = -1;
-  for (int passada = 0; passada < nPasses; passada++) {
-    int passe = ordem[passada];
-    for (int i = 0; i < na; i++) {
-      int par = -1, candidatos = 0;
-      if (pares[i] >= 0) continue;
-      for (int j = 0; j < nd; j++) if (!usados[j] && mesmoCriterio(&antes[i], &depois[j], passe)) {
-        par = j;
-        candidatos++;
+  // Um par por titulo pode desambiguar a fonte compartilhada de outra linha;
+  // refaz os criterios fortes ate nao restar nenhum par novo.
+  int mudou;
+  do {
+    mudou = 0;
+    for (int passada = 0; passada < nPasses; passada++) {
+      int passe = ordem[passada];
+      for (int i = 0; i < na; i++) {
+        int par = -1, candidatos = 0;
+        if (pares[i] >= 0) continue;
+        for (int j = 0; j < nd; j++) if (!usados[j] && mesmoCriterio(&antes[i], &depois[j], passe)) {
+          par = j;
+          candidatos++;
+        }
+        if (candidatos != 1) continue;
+        candidatos = 0;
+        for (int k = 0; k < na; k++)
+          if (pares[k] < 0 && mesmoCriterio(&antes[k], &depois[par], passe)) candidatos++;
+        if (candidatos != 1) continue;
+        pares[i] = par;
+        usados[par] = 1;
+        mudou = 1;
       }
-      if (candidatos != 1) continue;
-      candidatos = 0;
-      for (int k = 0; k < na; k++)
-        if (pares[k] < 0 && mesmoCriterio(&antes[k], &depois[par], passe)) candidatos++;
-      if (candidatos != 1) continue;
-      pares[i] = par;
-      usados[par] = 1;
     }
-  }
+  } while (mudou);
 }
 
 static void linhasGrupos(const HkKit *k, HkLinha *linhas) {

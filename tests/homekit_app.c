@@ -2273,6 +2273,51 @@ static void pinoSegueFonteQuandoOutraPastaTrocaFontes(void) {
   assert(!ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_legado:kit_0_0"));
 }
 
+static void pinoRenomeadoComFonteCompartilhada(void) {
+  const char *cache = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Antiga", "2")) "]";
+  const char *antes =
+      "[{\"title\":\"Alfa\",\"folders\":[{\"title\":\"Antiga\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]},"
+      "{\"title\":\"Outra\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]";
+  const char *depois =
+      "[{\"title\":\"Alfa\",\"folders\":[{\"title\":\"Outra\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":2}]},"
+      "{\"title\":\"Renomeada\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]";
+  assert(dados_gravar(arquivo, antes));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tAntiga\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_0_0\n"));
+  assert(dados_gravar("fileirasui-p1.txt", "ordem 1\nhero colpin_kit_0_0\n"
+      "linha colpin_kit_0_0\t1\t3\t2\t0\tAntiga\nlinha last_added\t0\t0\t0\t0\tRecentes\n"));
+  assert(colfileiras_receber_cache(cache) == 1);
+  recarregarPerfil();
+  assert(homekit_aplicar_json(depois) == HK_OK);
+  assert(colfileiras_receber("{\"collections\":[]}") == 0);
+  assert(!cf_precisa_migrar() && cf_fixada("kit_0_1") && !cf_fixada("kit_0_0"));
+  assert(!strcmp(fil_hero_fonte(), "colpin_kit_0_1") && ov_ativa("colpin_kit_0_1"));
+  assert(!ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_legado:kit_0_0"));
+}
+
+static void pinoComIdEstavelSobreviveMovida(void) {
+  const char *cache = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Movel", "2")) "]";
+  const char *antes =
+      "[{\"title\":\"A\",\"folders\":[{\"id\":\"estavel\",\"title\":\"Movel\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]},"
+      "{\"title\":\"H\",\"folders\":[{\"title\":\"Anonima\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]},"
+      "{\"title\":\"Outra\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":2}]}]}]";
+  const char *depois =
+      "[{\"title\":\"H\",\"folders\":[{\"title\":\"Outra\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":2}]},"
+      "{\"id\":\"estavel\",\"title\":\"Movel\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]";
+  assert(dados_gravar(arquivo, antes));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tMovel\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_0_0\n"));
+  assert(dados_gravar("fileirasui-p1.txt", "ordem 1\nhero colpin_kit_0_0\n"
+      "linha colpin_kit_0_0\t1\t3\t2\t0\tMovel\nlinha last_added\t0\t0\t0\t0\tRecentes\n"));
+  assert(colfileiras_receber_cache(cache) == 1);
+  recarregarPerfil();
+  assert(homekit_aplicar_json(depois) == HK_OK);
+  assert(colfileiras_receber("{\"collections\":[]}") == 0);
+  assert(!cf_precisa_migrar() && cf_fixada("kit_0_1") && !cf_fixada("kit_0_0"));
+  assert(!strcmp(fil_hero_fonte(), "colpin_kit_0_1") && ov_ativa("colpin_kit_0_1"));
+  assert(!ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_legado:kit_0_0"));
+}
+
 int main(int argc, char **argv) {
   dados_iniciar(NULL);
   fil_definir_perfil(1);
@@ -2350,6 +2395,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "pino-nao-segue-duplicata-ambigua")) pinoNaoSegueDuplicataAmbigua();
   else if (argc == 2 && !strcmp(argv[1], "pino-fonte-com-titulo-reutilizado")) pinoSegueFonteQuandoTituloEhReutilizado();
   else if (argc == 2 && !strcmp(argv[1], "pino-fonte-trocada-com-outra-pasta")) pinoSegueFonteQuandoOutraPastaTrocaFontes();
+  else if (argc == 2 && !strcmp(argv[1], "pino-renomeado-fonte-compartilhada")) pinoRenomeadoComFonteCompartilhada();
   else if (argc == 2 && !strcmp(argv[1], "migrar-falha")) migrarComFalha();
   else if (argc == 2 && !strcmp(argv[1], "migrar-origem-pendente")) aguardarOrigemLegada();
   else if (argc == 2 && !strcmp(argv[1], "migrar-troca-perfil-sem-vazamento")) migrarTrocaPerfilSemVazamento();
