@@ -183,7 +183,7 @@ static void carregarSemTrava(void) {
       int us = atoi(campo(&p));
       int ponte = atoi(campo(&p));
       if (ponte < STREAM_USENET_NENHUMA || ponte > STREAM_USENET_STREMTHRU)
-        ponte = STREAM_USENET_GENERICA;
+        ponte = us ? STREAM_USENET_GENERICA : STREAM_USENET_NENHUMA;
       e->s.usenetPonte = ponte;
       e->s.usenet = (us != 0 || ponte != STREAM_USENET_NENHUMA) ? 1 : 0;
     }
