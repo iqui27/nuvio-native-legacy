@@ -56,6 +56,7 @@ if [ "$#" -eq 0 ]; then
     pasta-alheia-reutiliza-id \
     pasta-alheia-homonima-reutiliza-id \
     conta-renomeada-apos-remover-kit \
+    pino-sem-titulo-reordenado recuperar-kit-fora-de-ordem \
     addon-removido-mantem-pin fonte-conta-removida-antes-migracao \
     remover-kit-preserva-fileira-legada fixar-kit-com-legado-pendente-isola-fileiras \
     mesclar-fileira-padrao-migracao reinstalar-kit-corrompido-legado \

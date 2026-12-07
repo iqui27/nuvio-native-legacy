@@ -456,13 +456,23 @@ static int cfDestinoConfere(const CfFixa *fixa, const ColFolder *pasta) {
   return !strcmp(fontes, fixa->fontesKit);
 }
 
+static const ColFolder *cfBuscarDestinoUnico(const CfFixa *fixa, const ColFolder *pastas, int n) {
+  const ColFolder *encontrada = NULL;
+  if (!fixa->fontesKit[0]) return NULL;
+  for (int i = 0; i < n; i++) {
+    if (!cfDestinoConfere(fixa, &pastas[i])) continue;
+    if (encontrada) return NULL;
+    encontrada = &pastas[i];
+  }
+  return encontrada;
+}
+
 static int cfReconciliarDestino(CfFixa *fixa, const FilRemapeamento *mapa, const CfKitAnterior *anterior,
                                  const ColFolder *novas, int nNovas, unsigned paresPorId, int removendo) {
   if (!idSinteticoKit(fixa->id) || !strcmp(fixa->destinoKit, "-")) return 0;
   int temDestino = fixa->destinoKit[0] != 0;
   const char *origem = temDestino ? fixa->destinoKit : fixa->id;
   const char *titulo = temDestino ? fixa->tituloKit : fixa->titulo;
-  if (!temDestino && !titulo[0]) return 0;
   if (anterior->estado == CF_KIT_AUSENTE && !(removendo && temDestino)) return 0;
   if (anterior->estado == CF_KIT_ILEGIVEL && !temDestino) return 0;
   const ColFolder *pasta = cfPastaPorId(anterior->pastas, anterior->n, origem);
@@ -478,7 +488,12 @@ static int cfReconciliarDestino(CfFixa *fixa, const FilRemapeamento *mapa, const
       if (destino && !(paresPorId & (1u << j)) && cfFontesKit(destino) != cfFontesKit(pasta)) destino = NULL;
       break;
     }
-  } else if (temDestino ? !removendo : !cfTituloConfere(cfPastaPorId(novas, nNovas, origem), titulo)) {
+  } else if (temDestino) {
+    if (!removendo) {
+      destino = cfBuscarDestinoUnico(fixa, novas, nNovas);
+      if (!destino) return 0;
+    }
+  } else if (!cfTituloConfere(cfPastaPorId(novas, nNovas, origem), titulo)) {
     // Uma reinstalacao divergente conserva o ultimo destino conhecido.
     return 0;
   }
