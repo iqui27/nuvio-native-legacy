@@ -287,6 +287,10 @@ const char *extras_relacionado_imdb(int i);
 // caminho sem esquema — o https e acrescentado aqui.
 const char *extras_relacionado_poster(int i);
 #ifdef NV_SHOT_HOOKS
+// Publica, sem rede, o que o fio publicaria para `id`: temporadas, trailers e a
+// contagem de episodios (vistos/exibidos), sem marcar episodio nenhum visto.
+void extras_shot_titulo(const char *id, const int *numTemps, int nTemp, const char *const *trailers,
+                        int nTr, int nVistos, int exibidos);
 void extras_shot_relacionados(const char *const *titulo, const char *const *ano,
                               const char *const *poster, int n);
 void extras_shot_relacionados_ids(const char *const *titulo, const char *const *ano,

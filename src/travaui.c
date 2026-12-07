@@ -61,6 +61,14 @@ static int confirmarApagar;
 static char aviso[200];
 // Folha de espera
 static int espT, espE, espQuem[TRAVA_MEMBROS], espN, espComPin;
+// A IDENTIDADE DA ESPERA aberta pela pagina do titulo: o id do titulo e o ciclo
+// da pagina (detail_ciclo) de quando a trava segurou. "Assistir mesmo assim" so
+// vale para ESSA pagina; a liberacao sai com ela (travaui_pediu_liberacao).
+static char espImdb[64];
+static unsigned espCiclo;
+static int libTem, libT, libE;
+static char libImdb[64];
+static unsigned libCiclo;
 static int pinEstado, pinPos;
 static char pin[5];
 // O pedido de PIN no fio
@@ -307,6 +315,8 @@ int travaui_abrir_espera(int idxCat, int t, int e) {
   idx = idxCat;
   if (!travaui_segura(serie, idxCat, t, e, espQuem, &espN)) return 0;
   espT = t; espE = e;
+  snprintf(espImdb, sizeof espImdb, "%s", ci->imdb);
+  espCiclo = detail_aberto() && detail_indice() == idxCat ? detail_ciclo() : 0;
   espComPin = membrosComPin(com, TRAVA_MEMBROS) > 0;
   comecar(TU_ESPERA);
   linha = R_ACOES; coluna = 0;
@@ -439,13 +449,39 @@ static void conferirPin(void) {
 
 static void assistirMesmoAssim(void) {
   if (identidadeMudou()) { fechar(); return; }
+  // ESPERA DE UMA PAGINA QUE JA NAO E ESTA (outra ficha abriu, ou a mesma em
+  // outro ciclo): libera o episodio da trava, mas nenhum pedido sai para a
+  // pagina de agora — ele tocaria o titulo errado.
+  if (espCiclo && !player_aberto()) {
+    const CatItem *ci = detail_aberto() ? cat_item(detail_indice()) : NULL;
+    if (!ci || detail_ciclo() != espCiclo || strcmp(ci->imdb, espImdb)) {
+      printf("[trava] assistir mesmo assim: a pagina mudou, nada toca (%s T%dE%d)\n", espImdb, espT, espE);
+      fechar();
+      return;
+    }
+  }
   liberar(serie, espT, espE);
   printf("[trava] assistir mesmo assim: %s T%dE%d\n", serie, espT, espE);
   fechar();
   // A pagina do titulo esta com o foco no mesmo episodio (ou no botao que o
-  // aponta): o pedido de reproduzir passa agora pelo gate liberado.
+  // aponta): o pedido de reproduzir passa agora pelo gate liberado, e a
+  // liberacao (id, T/E, ciclo) diz ao roteador de QUE espera ele veio.
   if (player_aberto()) { retomarIdx = idx; retomarT = espT; retomarE = espE; }
-  else if (detail_aberto()) detail_pedir_reproduzir();
+  else if (detail_aberto()) {
+    snprintf(libImdb, sizeof libImdb, "%s", espImdb);
+    libT = espT; libE = espE; libCiclo = espCiclo; libTem = 1;
+    detail_pedir_reproduzir();
+  }
+}
+int travaui_pediu_liberacao(char *imdb, size_t n, int *t, int *e, unsigned *ciclo) {
+  int v = libTem;
+  libTem = 0;
+  if (!v) return 0;
+  if (imdb && n) snprintf(imdb, n, "%s", libImdb);
+  if (t) *t = libT;
+  if (e) *e = libE;
+  if (ciclo) *ciclo = libCiclo;
+  return 1;
 }
 
 static void acao(int k) {

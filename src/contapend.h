@@ -97,6 +97,12 @@ void contapend_chutar(void);
 // que o gesto derruba a entrada e devolve 0.
 int  contapend_visto_oculto(const char *imdb, int temporada, int episodio,
                             long long remotoMs);
+// O mesmo, com o tipo da LINHA (content_type ja normalizado: "movie"/"series";
+// vazio/NULL = desconhecido, julga contra qualquer entrada como antes). O
+// titulo do filme so e julgado (e so reescreve) a entrada do filme; o da serie,
+// a da serie. Episodio e sempre serie.
+int  contapend_visto_oculto_tipo(const char *imdb, const char *tipo, int temporada,
+                                 int episodio, long long remotoMs);
 int  contapend_lista_oculta(const char *imdb, long long remotoMs);
 // 1 quando ha um '+' de lista ainda no jornal deste perfil. Confirmacoes
 // posteriores ao inicio do pull tambem protegem contra o snapshot antigo.
