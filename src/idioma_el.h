@@ -4225,7 +4225,7 @@
   T("Fichas", "Λεπτομέρειες τίτλου"),
   T("Fichas dos títulos", "Φύλλα τίτλων"),
   T("Ficção científica", "Επιστημονική φαντασία"),
-  T("Ficção científica e Fantasia", "Επιστημονική φαντασία και φαντασία"),
+  T("Ficção científica e Fantasia", "Sci-fi και φαντασία"),
   T("Fila de imagens", "Ουρά εικόνων"),
   T("Fila de texturas", "Ουρά υφών"),
   T("Fileira", "Σειρά"),

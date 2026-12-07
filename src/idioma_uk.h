@@ -4224,7 +4224,7 @@
   T("Fichas", "Деталі заголовка"),
   T("Fichas dos títulos", "Титульні аркуші"),
   T("Ficção científica", "Наукова фантастика"),
-  T("Ficção científica e Fantasia", "Наукова фантастика й фентезі"),
+  T("Ficção científica e Fantasia", "Фантастика й фентезі"),
   T("Fila de imagens", "Черга зображень"),
   T("Fila de texturas", "Черга текстур"),
   T("Fileira", "Ряд"),
