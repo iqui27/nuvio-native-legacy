@@ -33,14 +33,19 @@ const ColFolder *cf_buscar_pasta_qualificada(const char *pinId);
 // Executa a reconciliacao sob cfTrava -> trava de dados, apos a de fileiras.
 int cf_lote_executar(int (*fn)(void *), void *contexto);
 int cf_precisa_migrar(void);
+enum { CF_KIT_AUSENTE, CF_KIT_LEGIVEL, CF_KIT_ILEGIVEL };
 // temKitDisco: 0 ausente, 1 presente, 2 ilegivel. < 0 consulta o arquivo sob a trava de dados.
 int cf_migrar_legado(int temKitDisco);
 // Sob as travas de colecoes, fileiras, fixacoes e dados, com o kit anterior do disco.
 int cf_migrar_legado_no_lote(int perfil, int temKitDisco, const ColFolder *pastasKit, int nPastasKit);
+typedef struct {
+  const ColFolder *pastas;
+  int n, estado;
+} CfKitAnterior;
 // Chamado apos a migracao sob as mesmas travas. Preserva a memoria se falhar.
-int cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
-                            const char *const *depois, int n, int gravarSempre,
-                            DadosPersistir persistir, void *contexto);
+int cf_reconciliar_kit(const FilRemapeamento *mapa, const CfKitAnterior *anterior,
+                       const ColFolder *novas, int nNovas, unsigned paresPorId, int removendo,
+                       DadosPersistir persistir, void *contexto);
 int          cf_fixada(const char *pinId);
 int          cf_fixada_pasta(const ColFolder *pasta);
 int          cf_alternar(const ColFolder *pasta);   // devolve o estado NOVO

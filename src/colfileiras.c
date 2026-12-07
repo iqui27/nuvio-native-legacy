@@ -47,16 +47,15 @@ void colfileiras_contexto(void) {
   if (fil_conta_dono(sessao_usuario()) && col_tem_conta()) col_esquecer_perfil();
 }
 
-int colfileiras_receber(const char *json) {
+static int receber(const char *json, int fresco) {
   colfileiras_contexto();
   // Resolve pending pins against the current snapshot before a fresh reply can
   // remove their account folder and make a homonymous Kit folder look valid.
   // Validate early only on this rare legacy path; normal syncs validate once.
-  int tentouMigrarAntes = 0;
-  if (col_tem_conta() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado &&
+  int migracaoAnteriorOk = 1;
+  if (fresco && col_conta_fresca() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado &&
       cf_precisa_migrar() && col_resposta_valida(json)) {
-    tentouMigrarAntes = 1;
-    cf_migrar_legado(-1);
+    migracaoAnteriorOk = cf_migrar_legado(-1);
   }
   unsigned rev = col_revisao();
   int cap = 0, n = 0;
@@ -84,11 +83,11 @@ int colfileiras_receber(const char *json) {
     for (int j = 0; j < f->nSources && n < cap; j++)
       if (chaveFonte(&f->sources[j], antes[n])) n++;
   }
-  int r = col_definir_json(json);
+  int r = fresco ? col_definir_json(json) : col_definir_json_cache(json);
   if (col_tem_conta()) geracaoCol = fil_perfil_geracao();
-  // Otherwise use the account view before add-on pruning can remove a folder's
-  // only source; on a valid reply this is the newly applied snapshot.
-  if (!tentouMigrarAntes && col_tem_conta() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado &&
+  // A resposta nova pode resolver os pinos que o snapshot anterior deixou
+  // pendentes. Faz isso antes que a poda de addons remova a ultima fonte.
+  if (fresco && migracaoAnteriorOk && col_conta_fresca() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado &&
       cf_precisa_migrar())
     cf_migrar_legado(-1);
   // Todo reimport (inclusive o mesmo JSON em cache) respeita a desinstalacao.
@@ -110,6 +109,9 @@ int colfileiras_receber(const char *json) {
   free(antes);
   return r;
 }
+
+int colfileiras_receber(const char *json) { return receber(json, 1); }
+int colfileiras_receber_cache(const char *json) { return receber(json, 0); }
 
 void colfileiras_sincronizar(void) {
   colfileiras_contexto();

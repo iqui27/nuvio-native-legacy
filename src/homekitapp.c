@@ -155,7 +155,8 @@ static int mesmasFontes(const ColFolder *a, const ColFolder *b) {
         strcmp(f->base, g->base) || strcmp(f->type, g->type) ||
         strcmp(f->catId, g->catId) || strcmp(f->genre, g->genre) ||
         strcmp(f->tmdbTipo, g->tmdbTipo) || f->tmdbId != g->tmdbId ||
-        f->traktLista != g->traktLista || strcmp(f->midia, g->midia) ||
+        f->traktLista != g->traktLista || f->traktPropria != g->traktPropria ||
+        strcmp(f->midia, g->midia) ||
         strcmp(f->ordenar, g->ordenar) || strcmp(f->ordem, g->ordem) ||
         strcmp(f->filtros, g->filtros)) return 0;
   }
@@ -211,25 +212,42 @@ static int mesmoCriterio(const HkLinha *a, const HkLinha *b, int passe) {
 }
 
 static void parearLinhas(const HkLinha *antes, int na, const HkLinha *depois, int nd, int *pares) {
+  static const int passesGrupos[] = { PAREAR_ID, PAREAR_IDS_PASTAS, PAREAR_CONTEUDO, PAREAR_FONTES,
+                                      PAREAR_TITULO, PAREAR_FONTES_COM_ID_PASTA, PAREAR_SO_FONTES };
+  // Em pastas, a fonte exata vale mais que um titulo reutilizado; sem isso
+  // duas pastas que trocam de fonte prendem os pares fracos uma da outra.
+  static const int passesPastas[] = { PAREAR_ID, PAREAR_CONTEUDO, PAREAR_FONTES,
+                                      PAREAR_SO_FONTES, PAREAR_TITULO };
   int usados[HK_PASTAS_MAX] = {0};
+  int grupos = na > 0 && antes[0].ehGrupo;
+  const int *ordem = grupos ? passesGrupos : passesPastas;
+  int nPasses = (int)((grupos ? sizeof passesGrupos : sizeof passesPastas) / sizeof ordem[0]);
   for (int i = 0; i < na; i++) pares[i] = -1;
-  for (int passe = PAREAR_ID; passe <= PAREAR_SO_FONTES; passe++) {
-    for (int i = 0; i < na; i++) {
-      int par = -1, candidatos = 0;
-      if (pares[i] >= 0) continue;
-      for (int j = 0; j < nd; j++) if (!usados[j] && mesmoCriterio(&antes[i], &depois[j], passe)) {
-        par = j;
-        candidatos++;
+  // Um par por titulo pode desambiguar a fonte compartilhada de outra linha;
+  // refaz os criterios fortes ate nao restar nenhum par novo.
+  int mudou;
+  do {
+    mudou = 0;
+    for (int passada = 0; passada < nPasses; passada++) {
+      int passe = ordem[passada];
+      for (int i = 0; i < na; i++) {
+        int par = -1, candidatos = 0;
+        if (pares[i] >= 0) continue;
+        for (int j = 0; j < nd; j++) if (!usados[j] && mesmoCriterio(&antes[i], &depois[j], passe)) {
+          par = j;
+          candidatos++;
+        }
+        if (candidatos != 1) continue;
+        candidatos = 0;
+        for (int k = 0; k < na; k++)
+          if (pares[k] < 0 && mesmoCriterio(&antes[k], &depois[par], passe)) candidatos++;
+        if (candidatos != 1) continue;
+        pares[i] = par;
+        usados[par] = 1;
+        mudou = 1;
       }
-      if (candidatos != 1) continue;
-      candidatos = 0;
-      for (int k = 0; k < na; k++)
-        if (pares[k] < 0 && mesmoCriterio(&antes[k], &depois[par], passe)) candidatos++;
-      if (candidatos != 1) continue;
-      pares[i] = par;
-      usados[par] = 1;
     }
-  }
+  } while (mudou);
 }
 
 static void linhasGrupos(const HkKit *k, HkLinha *linhas) {
@@ -260,6 +278,8 @@ static int idPastaUnico(const HkKit *k, const char *id) {
 
 typedef struct {
   const HkKit *novo;
+  CfKitAnterior anterior;
+  unsigned paresPorId;
   int perfil;
   const FilRemapeamento *mapas;
   int nMapas;
@@ -288,8 +308,8 @@ static int reconciliarFixadas(void *contexto, const DadosGravacao *fileiras) {
   HkGravacoes *h = contexto;
   h->fileiras = fileiras;
   const FilRemapeamento *pastas = &h->mapas[1];
-  return cf_reconciliar_prefixo("kit_", pastas->antes, pastas->depois, pastas->n,
-                                !h->novo, gravarLote, h);
+  return cf_reconciliar_kit(pastas, &h->anterior, h->novo ? h->novo->pastas : NULL,
+                           h->novo ? h->novo->nPastas : 0, h->paresPorId, !h->novo, gravarLote, h);
 }
 
 static int reconciliarLote(void *contexto) {
@@ -302,24 +322,45 @@ static int reconciliarLote(void *contexto) {
   int mesmoKit = fil_kit_corresponde(gravacoes->perfil, json, tam);
   int kitLegivel = json && !(mesmoKit && kitCorrompido) && lerKit(json, tam, &kitLeitura);
   int corrompido = novo && json && !kitLegivel;
-  int tinhaKitDisco = json != NULL;
-  int temAnterior = json && !corrompido;
-  const ColFolder *pastasAnterior = kitLegivel ? kitLeitura.pastas : (corrompido ? novo->pastas : NULL);
-  int nPastasAnterior = kitLegivel ? kitLeitura.nPastas : (corrompido ? novo->nPastas : 0);
+  gravacoes->anterior = (CfKitAnterior){
+    kitLegivel ? kitLeitura.pastas : (corrompido ? novo->pastas : NULL),
+    kitLegivel ? kitLeitura.nPastas : (corrompido ? novo->nPastas : 0),
+    kitLegivel ? CF_KIT_LEGIVEL : (json ? CF_KIT_ILEGIVEL : CF_KIT_AUSENTE)
+  };
   free(json);
   if (gravacoes->perfil != perfis_ativo() ||
-      !cf_migrar_legado_no_lote(gravacoes->perfil, tinhaKitDisco, pastasAnterior, nPastasAnterior)) return 0;
+      !cf_migrar_legado_no_lote(gravacoes->perfil, gravacoes->anterior.estado,
+                               gravacoes->anterior.pastas, gravacoes->anterior.n)) return 0;
   const char *grupoAntes[HK_GRUPOS_MAX], *grupoDepois[HK_GRUPOS_MAX];
   const char *pastaAntes[HK_PASTAS_MAX], *pastaDepois[HK_PASTAS_MAX];
   int grupos = 0, pastas = 0;
-  if (novo && temAnterior) {
+  if (novo && kitLegivel) {
     const HkKit *anterior = &kitLeitura;
     HkLinha antes[HK_GRUPOS_MAX], depois[HK_GRUPOS_MAX];
     int pares[HK_GRUPOS_MAX];
     int pastasAntesMapeadas[HK_PASTAS_MAX] = {0};
     int pastasDepoisMapeadas[HK_PASTAS_MAX] = {0};
+    int depoisDe[HK_PASTAS_MAX], posicaoPar[HK_PASTAS_MAX];
+    for (int i = 0; i < HK_PASTAS_MAX; i++) depoisDe[i] = posicaoPar[i] = -1;
     linhasGrupos(anterior, antes);
     linhasGrupos(novo, depois);
+    for (int i = 0; i < anterior->nPastas; i++) {
+      const char *id = anterior->idPasta[i];
+      if (pastasAntesMapeadas[i] || !idPastaUnico(anterior, id)) continue;
+      int j = -1, candidatos = 0;
+      for (int k = 0; k < novo->nPastas; k++) if (!strcmp(id, novo->idPasta[k])) {
+        j = k;
+        candidatos++;
+      }
+      if (candidatos != 1 || pastasDepoisMapeadas[j] || !idPastaUnico(novo, id)) continue;
+      pastaAntes[pastas] = anterior->pastas[i].id + sizeof "kit_" - 1;
+      gravacoes->paresPorId |= 1u << pastas;
+      posicaoPar[i] = pastas;
+      depoisDe[i] = j;
+      pastaDepois[pastas++] = novo->pastas[j].id + sizeof "kit_" - 1;
+      pastasAntesMapeadas[i] = 1;
+      pastasDepoisMapeadas[j] = 1;
+    }
     parearLinhas(antes, anterior->nGrupos, depois, novo->nGrupos, pares);
     for (int i = 0; i < anterior->nGrupos; i++) {
       if (pares[i] < 0) continue;
@@ -334,24 +375,51 @@ static int reconciliarLote(void *contexto) {
       for (int p = 0; p < a->nPastas; p++) if (paresPastas[p] >= 0) {
         int indiceAntes = a->inicio + p;
         int indiceDepois = b->inicio + paresPastas[p];
+        if (pastasAntesMapeadas[indiceAntes] || pastasDepoisMapeadas[indiceDepois]) continue;
+        const char *id = anterior->idPasta[indiceAntes];
+        if (!strcmp(id, novo->idPasta[indiceDepois]) && idPastaUnico(anterior, id) && idPastaUnico(novo, id))
+          gravacoes->paresPorId |= 1u << pastas;
         pastaAntes[pastas] = pa[p].chave;
+        posicaoPar[indiceAntes] = pastas;
+        depoisDe[indiceAntes] = indiceDepois;
         pastaDepois[pastas++] = pb[paresPastas[p]].chave;
         pastasAntesMapeadas[indiceAntes] = 1;
         pastasDepoisMapeadas[indiceDepois] = 1;
       }
     }
+    // Sem ID explicito, uma assinatura de fontes so e identidade quando e
+    // unica dos dois lados. Isso cobre grupo renomeado/expandido sem deixar
+    // uma pasta alheia com ID proprio ou uma duplicata herdar o pino.
     for (int i = 0; i < anterior->nPastas; i++) {
-      const char *id = anterior->idPasta[i];
-      if (pastasAntesMapeadas[i] || !idPastaUnico(anterior, id)) continue;
+      int parFraco = 0;
+      if (pastasAntesMapeadas[i]) {
+        int atual = depoisDe[i];
+        parFraco = atual >= 0 && !(gravacoes->paresPorId & (1u << posicaoPar[i])) &&
+                   !mesmasFontes(&anterior->pastas[i], &novo->pastas[atual]);
+        if (!parFraco || anterior->idPasta[i][0]) continue;
+      } else if (anterior->idPasta[i][0]) continue;
+      int repetidas = 0;
+      for (int k = 0; k < anterior->nPastas; k++)
+        if (!anterior->idPasta[k][0] && mesmasFontes(&anterior->pastas[i], &anterior->pastas[k])) repetidas++;
+      if (repetidas != 1) continue;
       int j = -1, candidatos = 0;
-      for (int k = 0; k < novo->nPastas; k++) if (!strcmp(id, novo->idPasta[k])) {
-        j = k;
+      for (int k = 0; k < novo->nPastas; k++) {
+        if (novo->idPasta[k][0] || !mesmasFontes(&anterior->pastas[i], &novo->pastas[k])) continue;
         candidatos++;
+        if (!pastasDepoisMapeadas[k]) j = k;
       }
-      if (candidatos != 1 || pastasDepoisMapeadas[j] || !idPastaUnico(novo, id)) continue;
-      pastaAntes[pastas] = anterior->pastas[i].id + sizeof "kit_" - 1;
-      pastaDepois[pastas++] = novo->pastas[j].id + sizeof "kit_" - 1;
-      pastasAntesMapeadas[i] = 1;
+      if (candidatos != 1 || j < 0) continue;
+      if (parFraco) {
+        pastasDepoisMapeadas[depoisDe[i]] = 0;
+        pastaDepois[posicaoPar[i]] = novo->pastas[j].id + sizeof "kit_" - 1;
+        depoisDe[i] = j;
+      } else {
+        pastaAntes[pastas] = anterior->pastas[i].id + sizeof "kit_" - 1;
+        posicaoPar[i] = pastas;
+        depoisDe[i] = j;
+        pastaDepois[pastas++] = novo->pastas[j].id + sizeof "kit_" - 1;
+        pastasAntesMapeadas[i] = 1;
+      }
       pastasDepoisMapeadas[j] = 1;
     }
   } else if (corrompido) {
@@ -418,6 +486,7 @@ HkResultado homekit_aplicar_json(const char *json) {
   perfilLido = p;
   guardarNome();
   ignorados = pulAddon + pulFonte + pulPasta + pulArte;
+  if (cf_precisa_migrar()) cf_migrar_legado(CF_KIT_LEGIVEL);
   colfileiras_sincronizar();
   printf("[kit] kit de Home importado: %d pastas em %d fileiras; fora: %d addon, %d fonte, %d pasta, %d arte\n",
          kit->nPastas, kit->nGrupos, pulAddon, pulFonte, pulPasta, pulArte);
