@@ -24,9 +24,17 @@ if [ "$(uname -s)" = Darwin ]; then
 else
   flags+=(-ldl -Wl,--gc-sections)
 fi
-if [ "${SANITIZE:-${NV_SANITIZERS:-0}}" = 1 ]; then
+runner=()
+if [ "${TSAN:-0}" = 1 ] || [ "${SANITIZE:-0}" = thread ]; then
+  flags+=(-fsanitize=thread -fno-omit-frame-pointer)
+  if [ "$(uname -s)" = Linux ] && command -v setarch >/dev/null 2>&1 &&
+     setarch "$(uname -m)" -R true 2>/dev/null; then
+    runner=(setarch "$(uname -m)" -R)
+  fi
+  export TSAN_OPTIONS="halt_on_error=1:exitcode=66${TSAN_OPTIONS:+:$TSAN_OPTIONS}"
+elif [ "${SANITIZE:-${NV_SANITIZERS:-0}}" = 1 ]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
 fi
 "$cc" "${flags[@]}" tests/mdblist_tab_invalidation.c src/extras.c src/notasfontes.c src/js.c \
   -o "$dir/teste"
-"$dir/teste"
+"${runner[@]+"${runner[@]}"}" "$dir/teste"

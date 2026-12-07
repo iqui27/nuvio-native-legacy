@@ -7,6 +7,7 @@
 #undef rede_baixar_st_retry
 #include "stub_perfisessao.h"
 #include <assert.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -188,6 +189,160 @@ static void populateFictMdbTab(const LstLista *items, int count) {
   assert(tabs[LST_TAB_MDB].fioVivo == 0);
 }
 
+static unsigned readTabGenLocked(int tabIdx) {
+  unsigned g;
+  pthread_mutex_lock(&trava);
+  g = tabs[tabIdx].geracao;
+  pthread_mutex_unlock(&trava);
+  return g;
+}
+
+typedef struct {
+  _Atomic int *stop;
+  LstLista mdbA;
+  LstLista mdbB;
+  LstLista mdbPool[2];
+  LstLista traktEntry;
+} TsanStressCtx;
+
+static void *tsanPreviewWorker(void *arg) {
+  TsanStressCtx *ctx = arg;
+  CatItem one[1];
+  CatItem two[2];
+  memset(one, 0, sizeof one);
+  memset(two, 0, sizeof two);
+  snprintf(one[0].imdb, sizeof one[0].imdb, "tt0003001");
+  snprintf(one[0].titulo, sizeof one[0].titulo, "Fict Worker Title");
+  snprintf(one[0].poster, sizeof one[0].poster, "https://poster.invalid/w1.jpg");
+  two[0] = one[0];
+  snprintf(two[1].imdb, sizeof two[1].imdb, "tt0003002");
+  snprintf(two[1].titulo, sizeof two[1].titulo, "Fict Worker Title B");
+  snprintf(two[1].poster, sizeof two[1].poster, "https://poster.invalid/w2.jpg");
+
+  for (int i = 0; i < 4000 && !atomic_load(ctx->stop); i++) {
+    LstPrevia pv;
+    const CatItem *src = (i & 1) ? two : one;
+    int cnt = (i & 1) ? 2 : 1;
+    lst_previa_registrar(&ctx->mdbA, src, cnt);
+    lst_previa_resumo(&ctx->mdbA, (i & 1) ? "Fict note odd" : "Fict note even", i % 5);
+    if (lst_previa(&ctx->mdbA, &pv)) {
+      assert(pv.n >= 1 && pv.n <= 2);
+      assert(pv.poster[0][0] != '\0');
+      for (int k = pv.n; k < 4; k++) assert(pv.poster[k][0] == '\0');
+      assert(!strcmp(pv.titulo, "Fict Worker Title"));
+    }
+    lst_previa_registrar(&ctx->mdbB, one, 1);
+    (void)lst_lista(0);
+    (void)lst_aviso();
+  }
+  return NULL;
+}
+
+static void *tsanInvalidatorWorker(void *arg) {
+  TsanStressCtx *ctx = arg;
+  for (int i = 0; i < 4000 && !atomic_load(ctx->stop); i++) {
+    switch (i % 5) {
+      case 0: extras_definir_chave("fict-tsan-a"); break;
+      case 1: extras_definir_chave("fict-tsan-b"); break;
+      case 2: extras_definir_chave(""); break;
+      case 3: extras_abrir_sessao(); break;
+      case 4: lst_invalidar_mdblist(); break;
+    }
+  }
+  return NULL;
+}
+
+static void *tsanPublisherReaderWorker(void *arg) {
+  TsanStressCtx *ctx = arg;
+  for (int i = 0; i < 4000 && !atomic_load(ctx->stop); i++) {
+    pthread_mutex_lock(&trava);
+    unsigned g = ++tabs[LST_TAB_MDB].geracao;
+    tabs[LST_TAB_MDB].fioVivo++;
+    pthread_mutex_unlock(&trava);
+    (void)publicarMdbTab(g, 0, ctx->mdbPool, 2, 1, 0, 200);
+    (void)lst_n();
+    (void)lst_carregando();
+    const char *av = lst_aviso();
+    assert(av != NULL);
+    assert(strlen(av) < 160);
+    const LstLista *p0 = lst_lista(0);
+    if (p0) {
+      char snapId[sizeof p0->colId];
+      snprintf(snapId, sizeof snapId, "%s", p0->colId);
+      const LstLista *p1 = lst_lista(1);
+      (void)p1;
+      assert(!strcmp(p0->colId, snapId));
+      assert(p0->fonte == LST_MDB);
+    }
+  }
+  return NULL;
+}
+
+static void *tsanTraktObserverWorker(void *arg) {
+  TsanStressCtx *ctx = arg;
+  for (int i = 0; i < 4000 && !atomic_load(ctx->stop); i++) {
+    LstPrevia pvTrakt;
+    assert(lst_previa(&ctx->traktEntry, &pvTrakt));
+    assert(pvTrakt.n == 1 && pvTrakt.vistos == 2);
+    assert(!strcmp(pvTrakt.titulo, "Fictional Movie"));
+    assert(!strcmp(pvTrakt.nota, "Trakt curator"));
+    assert(!strcmp(pvTrakt.poster[0], "https://poster.invalid/1.jpg"));
+    for (int k = 1; k < 4; k++) assert(pvTrakt.poster[k][0] == '\0');
+
+    LstPrevia pvMdb;
+    if (lst_previa(&ctx->mdbA, &pvMdb)) {
+      assert(pvMdb.n >= 1 && pvMdb.n <= 2);
+      assert(pvMdb.poster[0][0] != '\0');
+      for (int k = pvMdb.n; k < 4; k++) assert(pvMdb.poster[k][0] == '\0');
+    }
+  }
+  return NULL;
+}
+
+static void *tsanFullClearWorker(void *arg) {
+  TsanStressCtx *ctx = arg;
+  for (int i = 0; i < 2000 && !atomic_load(ctx->stop); i++) {
+    lst_previa_limpar();
+  }
+  return NULL;
+}
+
+static void *tsanClearPreviewWorker(void *arg) {
+  TsanStressCtx *ctx = arg;
+  CatItem items[2];
+  memset(items, 0, sizeof items);
+  snprintf(items[0].imdb, sizeof items[0].imdb, "tt0004001");
+  snprintf(items[0].titulo, sizeof items[0].titulo, "Fict PhaseB");
+  snprintf(items[0].poster, sizeof items[0].poster, "https://poster.invalid/b1.jpg");
+  snprintf(items[1].imdb, sizeof items[1].imdb, "tt0004002");
+  snprintf(items[1].titulo, sizeof items[1].titulo, "Fict PhaseB Two");
+  snprintf(items[1].poster, sizeof items[1].poster, "https://poster.invalid/b2.jpg");
+
+  for (int i = 0; i < 2000 && !atomic_load(ctx->stop); i++) {
+    LstPrevia pv;
+    lst_previa_registrar(&ctx->mdbA, items, (i & 1) ? 2 : 1);
+    lst_previa_resumo(&ctx->mdbA, "PhaseB note", i % 3);
+    if (lst_previa(&ctx->mdbA, &pv)) {
+      assert(pv.n >= 1 && pv.n <= 2);
+      for (int k = pv.n; k < 4; k++) assert(pv.poster[k][0] == '\0');
+    }
+    lst_previa_registrar(&ctx->traktEntry, items, 1);
+    lst_previa_resumo(&ctx->traktEntry, "Trakt phaseB", 1);
+    if (lst_previa(&ctx->traktEntry, &pv)) {
+      assert(pv.n == 1 && !pv.poster[1][0]);
+    }
+  }
+  return NULL;
+}
+
+static void *tsanClearInvalidatorWorker(void *arg) {
+  TsanStressCtx *ctx = arg;
+  for (int i = 0; i < 2000 && !atomic_load(ctx->stop); i++) {
+    lst_invalidar_mdblist();
+  }
+  return NULL;
+}
+
 int main(void) {
   LstLista fict[2] = {
     mkFictMdb("1001", "Fictional A"),
@@ -354,7 +509,86 @@ int main(void) {
   assert(tabs[LST_TAB_TRAKT].geracao == traktGer);
   assert(lst_previa(&traktEntry, &pv) && pv.vistos == 2);
 
+  // 5b. Slot reuse cleanliness, zero-poster overwrite, and monotonic lst_esquecer() generation
+  CatItem threeItems[3];
+  memset(threeItems, 0, sizeof threeItems);
+  snprintf(threeItems[0].titulo, sizeof threeItems[0].titulo, "Fict Three");
+  snprintf(threeItems[0].poster, sizeof threeItems[0].poster, "https://poster.invalid/3a.jpg");
+  snprintf(threeItems[1].poster, sizeof threeItems[1].poster, "https://poster.invalid/3b.jpg");
+  snprintf(threeItems[2].poster, sizeof threeItems[2].poster, "https://poster.invalid/3c.jpg");
+  lst_previa_registrar(&fict[0], threeItems, 3);
+  memset(&pv, 0, sizeof pv);
+  assert(lst_previa(&fict[0], &pv) && pv.n == 3 && pv.poster[2][0] != '\0');
+
+  lst_previa_registrar(&fict[0], prevItems, 1);
+  memset(&pv, 0, sizeof pv);
+  assert(lst_previa(&fict[0], &pv) && pv.n == 1 &&
+         pv.poster[0][0] != '\0' && pv.poster[1][0] == '\0' && pv.poster[2][0] == '\0');
+
+  CatItem emptyPoster = {0};
+  snprintf(emptyPoster.titulo, sizeof emptyPoster.titulo, "Fict No Poster");
+  lst_previa_registrar(&fict[0], &emptyPoster, 1);
+  memset(&pv, 0, sizeof pv);
+  assert(!lst_previa(&fict[0], &pv) && pv.n == 0);
+  assert(lst_previa(&traktEntry, &pv) && pv.n == 1 && pv.vistos == 2);
+
+  unsigned gerBeforeForget = readTabGenLocked(LST_TAB_MDB);
   lst_esquecer();
-  puts("mdblist_tab_invalidation: PASS (key change, removal, fallback, session reset, late gen discard, trakt isolation)");
+  assert(readTabGenLocked(LST_TAB_MDB) == gerBeforeForget + 1);
+  assert(!lst_previa(&traktEntry, &pv));
+
+  // 6. Multi-threaded TSan stress on previas[] cache, MDBList invalidation,
+  //    Trakt preservation, and per-thread lst_lista()/lst_aviso() buffers.
+  pthread_mutex_lock(&trava);
+  fonteAtual = LST_TAB_TRAKT;
+  pthread_mutex_unlock(&trava);
+  assert(lst_ler_trakt(traktJson, 0) == 1);
+  lst_previa_registrar(&traktEntry, prevItems, 1);
+  lst_previa_resumo(&traktEntry, "Trakt curator", 2);
+  pthread_mutex_lock(&trava);
+  fonteAtual = LST_TAB_MDB;
+  pthread_mutex_unlock(&trava);
+
+  _Atomic int stopFlag = 0;
+  TsanStressCtx ctx = {
+    .stop = &stopFlag,
+    .mdbA = fict[0],
+    .mdbB = fict[1],
+    .mdbPool = { fict[0], fict[1] },
+    .traktEntry = traktEntry
+  };
+  unsigned mdbGerBeforeStress = readTabGenLocked(LST_TAB_MDB);
+  unsigned traktGerBeforeStress = readTabGenLocked(LST_TAB_TRAKT);
+
+  pthread_t tPrev, tInv, tPub, tObs;
+  assert(pthread_create(&tPrev, NULL, tsanPreviewWorker, &ctx) == 0);
+  assert(pthread_create(&tInv, NULL, tsanInvalidatorWorker, &ctx) == 0);
+  assert(pthread_create(&tPub, NULL, tsanPublisherReaderWorker, &ctx) == 0);
+  assert(pthread_create(&tObs, NULL, tsanTraktObserverWorker, &ctx) == 0);
+  pthread_join(tPrev, NULL);
+  pthread_join(tInv, NULL);
+  pthread_join(tPub, NULL);
+  pthread_join(tObs, NULL);
+
+  assert(readTabGenLocked(LST_TAB_MDB) > mdbGerBeforeStress);
+  assert(readTabGenLocked(LST_TAB_TRAKT) == traktGerBeforeStress);
+  pthread_mutex_lock(&trava);
+  fonteAtual = LST_TAB_TRAKT;
+  pthread_mutex_unlock(&trava);
+  assert(lst_n() == 1 && lst_lista(0) && !strcmp(lst_lista(0)->titulo, "Fictional Trakt"));
+  assert(lst_previa(&traktEntry, &pv) && pv.n == 1 && pv.vistos == 2 &&
+         !strcmp(pv.nota, "Trakt curator"));
+
+  // Phase 6B: full clear (lst_previa_limpar) racing with preview ops & lst_invalidar_mdblist
+  pthread_t tClrA, tClrB, tClrC;
+  assert(pthread_create(&tClrA, NULL, tsanClearPreviewWorker, &ctx) == 0);
+  assert(pthread_create(&tClrB, NULL, tsanClearInvalidatorWorker, &ctx) == 0);
+  assert(pthread_create(&tClrC, NULL, tsanFullClearWorker, &ctx) == 0);
+  pthread_join(tClrA, NULL);
+  pthread_join(tClrB, NULL);
+  pthread_join(tClrC, NULL);
+
+  lst_esquecer();
+  puts("mdblist_tab_invalidation: PASS (key change, removal, fallback, session reset, late gen discard, trakt isolation, previas tsan stress)");
   return 0;
 }

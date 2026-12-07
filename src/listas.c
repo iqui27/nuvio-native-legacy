@@ -344,6 +344,9 @@ int lst_alternar_home(const LstLista *l) {
   return fixas[i].naHome;
 }
 
+static void previaLimparTravado(void);
+static void previaLimparFonteTravado(int fonte);
+
 void lst_iniciar(void) {
   if (perfilLido != perfis_ativo()) lst_previa_limpar();
   fixasLidas = 0;
@@ -353,13 +356,16 @@ void lst_iniciar(void) {
 
 void lst_esquecer(void) {
   pthread_mutex_lock(&trava);
-  memset(tabs, 0, sizeof tabs);
+  for (int i = 0; i <= LST_TAB_N; i++) {
+    unsigned ger = tabs[i].geracao + 1;
+    memset(&tabs[i], 0, sizeof tabs[i]);
+    tabs[i].geracao = ger ? ger : 1;
+  }
   fonteAtual = LST_TAB_TRAKT;
   trilhasN = -1;
-  for (int i = 0; i <= LST_TAB_N; i++) tabs[i].geracao++;
+  previaLimparTravado();
   pthread_mutex_unlock(&trava);
   nFixas = 0; fixasLidas = 0; perfilLido = -1;
-  lst_previa_limpar();
   col_extra_definir(NULL, 0);
 }
 
@@ -522,9 +528,13 @@ static int lerVetor(const char *json, int envelope, LstLista *dst, int max) {
 }
 
 int lst_ler_trakt(const char *json, int envelope) {
+  int n;
+  pthread_mutex_lock(&trava);
   LstFonteTab *tab = &tabs[fonteAtual];
-  tab->n = lerVetor(json, envelope, tab->v, LST_MAX);
-  return tab->n;
+  n = lerVetor(json, envelope, tab->v, LST_MAX);
+  tab->n = n;
+  pthread_mutex_unlock(&trava);
+  return n;
 }
 
 // --- AS LISTAS DO DONO, FORA DA TABELA DA TELA --------------------------------
@@ -808,12 +818,14 @@ static void montarMdbAviso(const char *msg) {
 
 int lst_teste_mdblist_listas(const char *json) {
   LstFonteTab *tab = &tabs[LST_TAB_MDB];
+  int n;
   pthread_mutex_lock(&trava);
   fonteAtual = LST_TAB_MDB;
-  tab->n = lerVetorMdblist(json, tab->v, LST_MAX);
+  n = lerVetorMdblist(json, tab->v, LST_MAX);
+  tab->n = n;
   tab->aviso[0] = 0;
   pthread_mutex_unlock(&trava);
-  return tab->n;
+  return n;
 }
 
 static int montarFixadas(void) {
@@ -1190,8 +1202,6 @@ void lst_pedir(int fonte) {
   disparar(PED_TRAKT_MINHAS);
 }
 
-static void previaLimparFonte(int fonte);
-
 void lst_invalidar_trakt(void) {
   pthread_mutex_lock(&trava);
   tabs[LST_TAB_TRAKT].n = 0;
@@ -1206,8 +1216,8 @@ void lst_invalidar_mdblist(void) {
   tab->aviso[0] = 0;
   tab->fioVivo = 0;
   tab->geracao++;
+  previaLimparFonteTravado(LST_MDB);
   pthread_mutex_unlock(&trava);
-  previaLimparFonte(LST_MDB);
 }
 
 void lst_buscar(const char *termo) {
@@ -1306,44 +1316,94 @@ int lst_n(void) {
 // MESMA expressao sao normais em quem desenha e comparam duas listas — com um
 // slot so, os dois ponteiros apontariam para a segunda. Nao e teoria: foi o que
 // o teste apanhou. O valor vale ate a QUINTA chamada seguinte.
+// Armazenamento por fio via pthread_key_t (evita PT_TLS no Tizen 4/5).
+typedef struct {
+  LstLista anel[4];
+  int vez;
+  char aviso[160];
+} LstFioBuf;
+static pthread_key_t lstFioKey;
+static pthread_once_t lstFioOnce = PTHREAD_ONCE_INIT;
+static int lstFioKeyOk;
+static void lstFioCriar(void) { lstFioKeyOk = pthread_key_create(&lstFioKey, free) == 0; }
+static LstFioBuf *lstFioBuf(void) {
+  pthread_once(&lstFioOnce, lstFioCriar);
+  if (!lstFioKeyOk) return NULL;
+  LstFioBuf *b = pthread_getspecific(lstFioKey);
+  if (!b) {
+    b = calloc(1, sizeof *b);
+    if (b && pthread_setspecific(lstFioKey, b)) { free(b); b = NULL; }
+  }
+  return b;
+}
 const LstLista *lst_lista(int i) {
-  static LstLista anel[4];
-  static int vez;
+  LstFioBuf *b = lstFioBuf();
   const LstLista *r = NULL;
+  if (!b) return NULL;
   pthread_mutex_lock(&trava);
   if (i >= 0 && i < tabs[fonteAtual].n) {
-    anel[vez] = tabs[fonteAtual].v[i];
-    r = &anel[vez];
-    vez = (vez + 1) & 3;
+    b->anel[b->vez] = tabs[fonteAtual].v[i];
+    r = &b->anel[b->vez];
+    b->vez = (b->vez + 1) & 3;
   }
   pthread_mutex_unlock(&trava);
   return r;
 }
 const char *lst_aviso(void) {
-  static char copia[160];
+  LstFioBuf *b = lstFioBuf();
+  if (!b) return "";
   pthread_mutex_lock(&trava);
-  snprintf(copia, sizeof copia, "%s", tabs[fonteAtual].aviso);
+  snprintf(b->aviso, sizeof b->aviso, "%s", tabs[fonteAtual].aviso);
   pthread_mutex_unlock(&trava);
-  return copia;
+  return b->aviso;
 }
 
 // Bounded to 24 opened lists (about 52 KB of URLs), cleared with the profile.
+// All reads, writes, and clears synchronize on `trava` alongside `tabs[]`.
 static struct { int fonte; long id; char chave[96]; LstPrevia arte; } previas[24];
 static unsigned previaVez;
 static const char *previaChave(const LstLista *l) {
   return (l->fonte == LST_NUVIO || l->fonte == LST_SERVIDOR || l->fonte == LST_MDB)
          ? l->colId : l->estado;
 }
-void lst_previa_limpar(void) { memset(previas, 0, sizeof previas); previaVez = 0; }
-static void previaLimparFonte(int fonte) {
+static int previaAcharTravado(int fonte, long id, const char *chave) {
   for (int i = 0; i < 24; i++)
-    if (previas[i].fonte == fonte) memset(&previas[i], 0, sizeof previas[i]);
+    if (previas[i].arte.n && previas[i].fonte == fonte && previas[i].id == id &&
+        !strcmp(previas[i].chave, chave))
+      return i;
+  return -1;
+}
+static void previaLimparTravado(void) {
+  memset(previas, 0, sizeof previas);
+  previaVez = 0;
+}
+void lst_previa_limpar(void) {
+  pthread_mutex_lock(&trava);
+  previaLimparTravado();
+  pthread_mutex_unlock(&trava);
+}
+static void previaLimparFonteTravado(int fonte) {
+  for (int i = 0; i < 24; i++)
+    if (previas[i].fonte == fonte &&
+        (previas[i].arte.n || previas[i].chave[0] || previas[i].id))
+      memset(&previas[i], 0, sizeof previas[i]);
 }
 int lst_previa(const LstLista *l, LstPrevia *out) {
+  int fonte, achou = 0;
+  long id;
+  char chave[96];
   if (!l || !out) return 0;
-  for (int i = 0; i < 24; i++)
-    if (previas[i].arte.n && previas[i].fonte == l->fonte && previas[i].id == l->traktId &&
-        !strcmp(previas[i].chave, previaChave(l))) { *out = previas[i].arte; return 1; }
+  fonte = l->fonte;
+  id = l->traktId;
+  snprintf(chave, sizeof chave, "%s", previaChave(l));
+  pthread_mutex_lock(&trava);
+  { int slot = previaAcharTravado(fonte, id, chave);
+    if (slot >= 0) {
+      *out = previas[slot].arte;
+      achou = 1;
+    } }
+  pthread_mutex_unlock(&trava);
+  if (achou) return 1;
   memset(out, 0, sizeof *out);
   for (int i = 0; i < 4; i++) if (l->capas[i][0])
     snprintf(out->poster[out->n++], sizeof out->poster[0], "%s", l->capas[i]);
@@ -1351,26 +1411,54 @@ int lst_previa(const LstLista *l, LstPrevia *out) {
   return out->n > 0;
 }
 void lst_previa_registrar(const LstLista *l, const CatItem *v, int n) {
+  int fonte;
+  long id;
+  char chave[96];
+  LstPrevia novo;
   if (!l || !v || n <= 0) return;
-  int slot = -1;
-  for (int i = 0; i < 24; i++)
-    if (previas[i].arte.n && previas[i].fonte == l->fonte && previas[i].id == l->traktId &&
-        !strcmp(previas[i].chave, previaChave(l))) { slot = i; break; }
-  if (slot < 0) slot = previaVez++ % 24;
-  previas[slot].fonte = l->fonte; previas[slot].id = l->traktId;
-  snprintf(previas[slot].chave, sizeof previas[slot].chave, "%s", previaChave(l));
-  LstPrevia *p = &previas[slot].arte; p->n = 0; p->vistos = -1; p->nota[0] = 0;
-  snprintf(p->titulo, sizeof p->titulo, "%s", v[0].titulo);
-  for (int i = 0; i < n && p->n < 4; i++) if (v[i].poster[0])
-    snprintf(p->poster[p->n++], sizeof p->poster[0], "%s", v[i].poster);
+  fonte = l->fonte;
+  id = l->traktId;
+  snprintf(chave, sizeof chave, "%s", previaChave(l));
+  memset(&novo, 0, sizeof novo);
+  novo.vistos = -1;
+  snprintf(novo.titulo, sizeof novo.titulo, "%s", v[0].titulo);
+  for (int i = 0; i < n && novo.n < 4; i++) if (v[i].poster[0])
+    snprintf(novo.poster[novo.n++], sizeof novo.poster[0], "%s", v[i].poster);
+  pthread_mutex_lock(&trava);
+  { int slot = previaAcharTravado(fonte, id, chave);
+    if (!novo.n) {
+      if (slot >= 0) memset(&previas[slot], 0, sizeof previas[slot]);
+    } else {
+      if (slot < 0) {
+        for (int i = 0; i < 24; i++)
+          if (!previas[i].arte.n) { slot = i; break; }
+        if (slot < 0) slot = (int)(previaVez++ % 24);
+      }
+      memset(&previas[slot], 0, sizeof previas[slot]);
+      previas[slot].fonte = fonte;
+      previas[slot].id = id;
+      snprintf(previas[slot].chave, sizeof previas[slot].chave, "%s", chave);
+      previas[slot].arte = novo;
+    } }
+  pthread_mutex_unlock(&trava);
 }
 void lst_previa_resumo(const LstLista *l, const char *nota, int vistos) {
-  for (int i = 0; l && i < 24; i++)
-    if (previas[i].arte.n && previas[i].fonte == l->fonte && previas[i].id == l->traktId &&
-        !strcmp(previas[i].chave, previaChave(l))) {
-      snprintf(previas[i].arte.nota, sizeof previas[i].arte.nota, "%s", nota ? nota : "");
-      previas[i].arte.vistos = vistos;
-    }
+  int fonte;
+  long id;
+  char chave[96];
+  char notaCopia[sizeof previas[0].arte.nota];
+  if (!l) return;
+  fonte = l->fonte;
+  id = l->traktId;
+  snprintf(chave, sizeof chave, "%s", previaChave(l));
+  snprintf(notaCopia, sizeof notaCopia, "%s", nota ? nota : "");
+  pthread_mutex_lock(&trava);
+  { int slot = previaAcharTravado(fonte, id, chave);
+    if (slot >= 0) {
+      snprintf(previas[slot].arte.nota, sizeof previas[slot].arte.nota, "%s", notaCopia);
+      previas[slot].arte.vistos = vistos;
+    } }
+  pthread_mutex_unlock(&trava);
 }
 
 #endif
