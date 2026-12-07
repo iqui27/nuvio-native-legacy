@@ -416,14 +416,6 @@ static void diagnostico_cancelar_vazao(void) {}
 static void aquecerAoAbrirTitulo(void) {}
 static void aquecerQuandoChegarem(void) {}
 static void prepararAoAbrir(void) {}
-static int mnArmado;
-static Uint32 mnArmadoEm;
-static void player_passivo_armar(void) {}
-static void mnAoAbrirPlayer(int passivo) { (void)passivo; }
-static void cenas_armar(const char *imdb, int t, int e, int seg, int dur) {
-  (void)imdb; (void)t; (void)e; (void)seg; (void)dur;
-}
-static int cenas_aplicar_ao_abrir(void) { return 0; }
 static int aguardandoFonte = 0;
 static int autoEsperaN = 0, stalkerRenovando = 0;
 static int preparoEspera = 0, preparoLembradaPlay = -1, fonteEscolhida = -2, fonteFalha = 0;
