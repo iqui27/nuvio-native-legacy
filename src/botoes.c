@@ -6,14 +6,6 @@
 #include "layout.h"
 #include "ponteiro.h"
 
-static int semAro;
-void botao_pilula_sem_aro(GfxRect r, const char *rotulo, const char *icone,
-                         float foco, int primario, int alinhar, float a) {
-  semAro = 1;
-  botao_pilula(r, rotulo, icone, foco, primario, alinhar, a);
-  semAro = 0;
-}
-
 // Superficie de repouso do primario: o cinza do painel flutuante (0.055/0.058/
 // 0.068) um degrau acima, tingido para o azul do mesmo jeito. Nunca #000 nem
 // cinza neutro puro — sobre o painel translucido o neutro puro sai esverdeado.
@@ -110,8 +102,10 @@ unsigned botao_superficie_rgb(GfxRect r, float foco, float a) {
   return foco >= 0.5f ? ajustes_tinta_preenchimento(18, 255) : GFX_CINZA_RGB(BT_TEXTO_REP);
 }
 
-void botao_pilula(GfxRect r, const char *rotulo, const char *icone,
-                  float foco, int primario, int alinhar, float a) {
+enum PilulaEstilo { PILULA_PADRAO, PILULA_SEM_ARO, PILULA_PLANA };
+static void desenharPilula(GfxRect r, const char *rotulo, const char *icone,
+                          float foco, int primario, int alinhar, float a,
+                          enum PilulaEstilo estilo) {
   float fr, fg, fb;
   ajustes_acento(&fr, &fg, &fb);
   int emFoco = foco >= 0.5f;
@@ -122,10 +116,12 @@ void botao_pilula(GfxRect r, const char *rotulo, const char *icone,
   float temIcone = (icone && icone[0]) ? 1.0f : 0.0f;
   float grupo, x0, padx = primario ? BOTAO_PAD_X : BOTAO_PAD_X2;
 
-  if (semAro) {
+  if (estilo != PILULA_PADRAO) {
     if (vidro) gfx_vidro_painel_sem_aro(r, raio, 0.55f, a);
     else gfx_cor(r, raio, BT_REP_R, BT_REP_G, BT_REP_B, a);
-    plrui_pilula_foco(r, foco * a);
+    if (estilo == PILULA_PLANA) {
+      if (foco * a > 0.002f) gfx_cor(r, raio, fr, fg, fb, foco * a);
+    } else plrui_pilula_foco(r, foco * a);
   } else if (vidro) {
     // O mesmo vidro nos dois tamanhos: a hierarquia continua sendo a altura
     // (72 x 56) e a lavagem do realce so vai no primario. O foco e a pilula
@@ -166,6 +162,19 @@ void botao_pilula(GfxRect r, const char *rotulo, const char *icone,
     x0 += BOTAO_ICONE + BOTAO_ICONE_GAP;
   }
   txt_desenhar_alpha(l, x0, r.y + (r.h - (float)l.h) * 0.5f, a);
+}
+
+void botao_pilula(GfxRect r, const char *rotulo, const char *icone,
+                  float foco, int primario, int alinhar, float a) {
+  desenharPilula(r, rotulo, icone, foco, primario, alinhar, a, PILULA_PADRAO);
+}
+void botao_pilula_sem_aro(GfxRect r, const char *rotulo, const char *icone,
+                         float foco, int primario, int alinhar, float a) {
+  desenharPilula(r, rotulo, icone, foco, primario, alinhar, a, PILULA_SEM_ARO);
+}
+void botao_pilula_plana(GfxRect r, const char *rotulo, const char *icone,
+                       float foco, int primario, int alinhar, float a) {
+  desenharPilula(r, rotulo, icone, foco, primario, alinhar, a, PILULA_PLANA);
 }
 
 void botao_disco(GfxRect r, const char *icone, float foco, float a) {

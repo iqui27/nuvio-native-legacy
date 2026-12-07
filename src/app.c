@@ -5089,6 +5089,18 @@ static void perfilAbrirSessao(int antes) {
   sync_abrir_sessao(antes);
   cat_cache_substituido();
   cat_ler_cache(perfilDirArte);
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+  // A troca de perfil limpa o catálogo. Sem descoberta no preview, use os
+  // dados do pacote quando não houver cache com fileiras para este perfil.
+  if (uiPreview && cat_n_fileiras() == 0) {
+    if (cat_n() == 0) cat_carregar(perfilDirArte);
+    if (cat_n() > 0) {
+      CatFileira local = { .chave = "preview_catalog", .n = cat_n() };
+      snprintf(local.titulo, sizeof local.titulo, "%s", i18n("Catálogo"));
+      cat_republicar_fileiras(&local, 1);
+    }
+  }
+#endif
   debrid_abrir_sessao(perfis_sessao_geracao());
   ajustes_provedores_abrir_sessao();
   trocarSalvosDePerfil();
