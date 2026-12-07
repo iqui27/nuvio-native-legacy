@@ -143,8 +143,18 @@ int main(void) {
   CHECK(guia_pediu_restaurar(),"OK on the playing card restores its channel rather than selected row");
   /* Pointer selection must update the zone before the next remote key. */
   /* The source footer moved to Options (G-04): pointer on a grid row then Up. */
-  gv_zone=0;gv_lin=1;point_focus(1501,0);gv_event(SDLK_UP,0);
+  gv_zone=0;gv_lin=1;point_focus(GD_ID_LINHA+1,0);gv_event(SDLK_UP,0);
   CHECK(gv_zone==0&&gv_lin==0,"pointer focus on a row, then Up walks the grid");
+  /* Devin Review #983: row pointer IDs never land on a control ID. */
+  CHECK(GD_ID_LINHA>5199&&GD_ID_CARTAO>GD_ID_LINHA+G5_CAP,"grid and Cards pointer IDs stay clear of control IDs");
+  gv_zone=0;gv_lin=0;focus=1710;gv_activate();
+  CHECK(!strcmp(screen,"grade")&&gv_zone==0,"error-strip action ignored without the strip on screen");
+  /* Devin Review #983: an Options filter reads the choice before closing. */
+  gv_grupo[0]=0;gv_go("opcoes");focus=5101;gv_activate();
+  CHECK(!strcmp(screen,"grade")&&!strcmp(gv_grupo,GV_FAV),"Options Favorites filter applies the chosen filter");
+  gv_grupo[0]=0;gv_go("opcoes");focus=5100;gv_activate();
+  CHECK(!gv_grupo[0],"Options Live filter clears the filter");
+  gv_snap_force=1;gv_snapshot();
   gv_zone=0;gv_top=0;gv_lin=0;gv_npins=1;
   const int up[]={1,5,5},down[]={5,1,0};
   for(unsigned i=0;i<3;i++){gv_event(SDLK_UP,0);CHECK(gv_zone==up[i],"Up follows grid, pins, actions, tabs");}
