@@ -16,6 +16,7 @@ const char *addons_id_manifesto(int i) { (void)i; return ""; }
 int addons_travar_lista(unsigned v, int p) { (void)v; (void)p; return 0; }
 void addons_destravar_lista(void) {}
 const char *sessao_usuario(void) { return "account-home"; }
+int sensesofa_ativo(void) { return 0; }
 // Stub do mesmo porteiro de tests/home_layout.c: a regra mora em descoberta.c,
 // que nao entra nesta montagem sem rede.
 

@@ -1958,6 +1958,171 @@ static void downloadSobContencao(void) {
   assert(homekit_consumir_aviso(aviso, sizeof aviso) && !strcmp(aviso, erro));
 }
 
+static void cacheColecoesNaoDecideOrigem(void) {
+  const char *legado = "kit_0_0\tUma\n";
+  assert(dados_gravar(arquivo, kitLegado));
+  assert(dados_gravar("colfixada.txt", legado));
+  const char *empate = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Uma", "2")) "]";
+  // A ausencia de uma pasta numa copia nao prova que o pino veio do kit.
+  assert(colfileiras_receber_cache("{\"collections\":[]}") == 0);
+  recarregarPerfil();
+  assert(cf_precisa_migrar() && cf_fixada("kit_0_0"));
+  verificarTexto("colfixada.txt", legado);
+  assert(colfileiras_receber_cache(empate) == 1);
+  col_arte_conta(1);
+  assert(cf_migrar_legado(-1) && cf_precisa_migrar());
+  verificarTexto("colfixada.txt", legado);
+  // Mesmo sem mudar o JSON, a resposta da rede confirma o pino da conta.
+  assert(colfileiras_receber(empate) == 1);
+  assert(!cf_precisa_migrar() && cf_fixada("conta:kit_0_0") && !cf_fixada("kit_0_0"));
+}
+
+static void removerKitOfflinePreservaEmpate(void) {
+  const char *contaJson = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Uma", "2")) "]";
+  const char *pendente = "colpin_legado:kit_0_0", *conta = "colpin_conta:kit_0_0";
+  assert(dados_gravar(arquivo, kitLegado));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tUma\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_0_0\n"));
+  assert(dados_gravar("fileirasui-p1.txt", "ordem 1\nhero colpin_kit_0_0\n"
+      "linha colpin_kit_0_0\t1\t3\t2\t0\tUma\nlinha last_added\t0\t0\t0\t0\tRecentes\n"
+      "visibilidade colpin_kit_0_0\n"));
+  assert(colfileiras_receber_cache(contaJson) == 1);
+  recarregarPerfil();
+  assert(homekit_tem() && cf_precisa_migrar());
+  assert(homekit_remover());
+  verificarTexto("colfixada.txt", "#cf2\n\t#kit:-\nlegado:kit_0_0\tUma\n");
+  assert(ov_ativa(pendente) && !strcmp(fil_hero_fonte(), pendente));
+  assert(colfileiras_receber(contaJson) == 1);
+  verificarFixacaoDaConta("conta:kit_0_0", conta, "Uma");
+  assert(fil_tipo(conta) == FIL_TIPO_COLECAO && !strcmp(fil_hero_fonte(), conta));
+  assert(ov_ativa(conta) && !ov_ativa(pendente));
+}
+
+static void trocarKitOfflineSegueDestino(int recuperar, int renomear) {
+  const char *cache = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Uma", "2")) "]";
+  const char *fresca = recuperar
+      ? "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Outra conta", "3")) "]"
+      : "[" GRUPO("conta", "Conta", PASTA("c1", "Outra conta", "3")) "]";
+  const char *titulo = renomear ? "Renomeada" : "Uma";
+  char trocado[512];
+  snprintf(trocado, sizeof trocado,
+      "[{\"title\":\"Beta\",\"folders\":[{\"title\":\"Outra\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":5}]}]},"
+      "{\"title\":\"Alfa\",\"folders\":[{\"title\":\"%s\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]", titulo);
+  assert(dados_gravar(arquivo, kitLegado));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tUma\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_0_0\n"));
+  assert(dados_gravar("fileirasui-p1.txt", "ordem 1\nhero colpin_kit_0_0\n"
+      "linha colpin_kit_0_0\t1\t3\t2\t0\tUma\nlinha last_added\t0\t0\t0\t0\tRecentes\n"
+      "visibilidade colpin_kit_0_0\n"));
+  assert(colfileiras_receber_cache(cache) == 1);
+  recarregarPerfil();
+  assert(homekit_tem() && cf_precisa_migrar());
+  if (renomear) {
+    const char renomeado[] =
+        "[{\"title\":\"Alfa\",\"folders\":[{\"title\":\"Renomeada\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]";
+    assert(homekit_aplicar_json(renomeado) == HK_OK);
+    assert(cf_precisa_migrar());
+    recarregarPerfil();
+  }
+  assert(homekit_aplicar_json(trocado) == HK_OK);
+  assert(cf_precisa_migrar());
+  assert(ov_ativa("colpin_legado:kit_0_0") && !strcmp(fil_hero_fonte(), "colpin_legado:kit_0_0"));
+  recarregarPerfil();
+  assert(cf_precisa_migrar());
+  if (!recuperar && !renomear) {
+    col_esquecer_perfil();
+    assert(!cf_fixada("kit_1_1") && ov_ativa("colpin_legado:kit_0_0"));
+  }
+  if (recuperar) {
+    assert(dados_gravar(arquivo, "[{"));
+    recarregarPerfil();
+    assert(!homekit_tem());
+  }
+  assert(colfileiras_receber(fresca) == 1);
+  if (recuperar) {
+    assert(cf_precisa_migrar());
+    if (recuperar >= 2) {
+      char incorreto[512];
+      snprintf(incorreto, sizeof incorreto,
+        "[{\"title\":\"Beta\",\"folders\":[{\"title\":\"Outra\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":5}]}]},"
+        "{\"title\":\"Alfa\",\"folders\":[{\"title\":\"%s\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":8}]}]}]", recuperar == 3 ? titulo : "Alheia");
+      assert(homekit_aplicar_json(incorreto) == HK_OK);
+      assert(cf_migrar_legado(-1));
+      assert(cf_precisa_migrar() && !cf_fixada("kit_1_1"));
+      assert(ov_ativa("colpin_legado:kit_0_0"));
+    }
+    assert(homekit_aplicar_json(trocado) == HK_OK);
+    assert(cf_migrar_legado(-1));
+  }
+  verificarTexto("colfixada.txt", renomear ? "#cf2\nkit_1_1\tRenomeada\n" : "#cf2\nkit_1_1\tUma\n");
+  assert(!cf_precisa_migrar() && cf_fixada("kit_1_1") && !cf_fixada("kit_0_0"));
+  assert(!strcmp(fil_hero_fonte(), "colpin_kit_1_1") && ov_ativa("colpin_kit_1_1"));
+  const char *chave = "colpin_kit_1_1";
+  assert(fil_oculta(chave) && fil_tipo(chave) == FIL_TIPO_COLECAO);
+  assert(!ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_legado:kit_0_0"));
+}
+
+static void reimportarKitMantemFixacaoOffline(void) {
+  assert(dados_gravar(arquivo, kitLegado));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\n"));
+  recarregarPerfil();
+  assert(homekit_tem() && cf_precisa_migrar() && cf_fixada("kit_0_0"));
+  assert(homekit_aplicar_json(kitLegado) == HK_OK);
+  recarregarPerfil();
+  assert(homekit_tem() && cf_fixada("kit_0_0"));
+}
+
+static void recuperarKitIlegivelPreservaPinoSemPar(void) {
+  const char *pendente = "colpin_legado:kit_9_0", *conta = "colpin_conta:kit_9_0";
+  for (int sincronizou = 0; sincronizou <= 1; sincronizou++) {
+    col_esquecer_perfil();
+    if (sincronizou) assert(colfileiras_receber("{\"collections\":[]}") == 0);
+    assert(dados_gravar(arquivo, "[{"));
+    assert(dados_gravar("colfixada.txt", "kit_9_0\tPasta da conta\n"));
+    assert(dados_gravar("ocultavistos.txt", "colpin_kit_9_0\n"));
+    assert(dados_gravar("fileirasui-p1.txt", "hero colpin_kit_9_0\n"
+        "linha colpin_kit_9_0\t0\t3\t2\t0\tPasta da conta\n"));
+    recarregarPerfil();
+    assert(!homekit_tem() && cf_precisa_migrar());
+    assert(homekit_aplicar_json(kitLegado) == HK_OK);
+    assert(cf_n() == 1 && cf_precisa_migrar() && ov_ativa(pendente));
+    assert(!strcmp(fil_hero_fonte(), pendente));
+    assert(colfileiras_receber("[" GRUPO("conta", "Conta", PASTA("kit_9_0", "Pasta da conta", "2")) "]") == 1);
+    assert(cf_fixada("conta:kit_9_0") && !cf_precisa_migrar());
+    assert(!strcmp(fil_hero_fonte(), conta) && ov_ativa(conta));
+  }
+}
+
+static void terceiroReutilizaId(int homonima) {
+  const char *conta = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Minha conta", "2")) "]";
+  char nova[512];
+  snprintf(nova, sizeof nova, "[{\"title\":\"Beta\",\"folders\":[{\"title\":\"%s\","
+      "\"sources\":[{\"provider\":\"trakt\",\"traktListId\":5}]}]}]", homonima ? "Minha conta" : "Outra");
+  assert(dados_gravar(arquivo, kitLegado)); // "Uma", mesmo ID posicional.
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tMinha conta\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_0_0\n"));
+  recarregarPerfil();
+  assert(colfileiras_receber_cache(conta) == 1);
+  assert(homekit_aplicar_json(nova) == HK_OK);
+  assert(colfileiras_receber("{\"collections\":[]}") == 0);
+  assert(!cf_fixada("kit_0_0") && !ov_ativa("colpin_kit_0_0"));
+  assert(colfileiras_receber(conta) == 1);
+  assert(cf_fixada("conta:kit_0_0") && ov_ativa("colpin_conta:kit_0_0"));
+}
+
+static void contaRenomeadaAposRemoverKit(void) {
+  const char *cache = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Uma", "2")) "]";
+  const char *nova = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Renomeada", "2")) "]";
+  assert(dados_gravar(arquivo, kitLegado));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tUma\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_0_0\n"));
+  recarregarPerfil();
+  assert(colfileiras_receber_cache(cache) == 1);
+  assert(homekit_remover());
+  assert(colfileiras_receber(nova) == 1);
+  assert(!cf_precisa_migrar() && cf_fixada("conta:kit_0_0") && ov_ativa("colpin_conta:kit_0_0"));
+}
+
 int main(int argc, char **argv) {
   dados_iniciar(NULL);
   fil_definir_perfil(1);
@@ -2015,6 +2180,19 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "migrar-colisao-empate")) migrarColisaoLegada("Uma", "Uma", 0);
   else if (argc == 2 && !strcmp(argv[1], "addon-removido-mantem-pin")) addonRemovidoPreservaIdentidadePin();
   else if (argc == 2 && !strcmp(argv[1], "fonte-conta-removida-antes-migracao")) fonteContaRemovidaAntesMigracao();
+  else if (argc == 2 && !strcmp(argv[1], "cache-nao-decide-origem")) cacheColecoesNaoDecideOrigem();
+  else if (argc == 2 && !strcmp(argv[1], "remover-kit-offline-preserva-empate")) removerKitOfflinePreservaEmpate();
+  else if (argc == 2 && !strcmp(argv[1], "trocar-kit-offline-segue-destino")) trocarKitOfflineSegueDestino(0, 0);
+  else if (argc == 2 && !strcmp(argv[1], "recuperar-kit-offline-segue-destino")) trocarKitOfflineSegueDestino(1, 0);
+  else if (argc == 2 && !strcmp(argv[1], "renomear-e-trocar-kit-offline")) trocarKitOfflineSegueDestino(0, 1);
+  else if (argc == 2 && !strcmp(argv[1], "renomear-e-recuperar-kit-offline")) trocarKitOfflineSegueDestino(1, 1);
+  else if (argc == 2 && !strcmp(argv[1], "reinstalar-kit-apos-recuperacao-divergente")) trocarKitOfflineSegueDestino(2, 0);
+  else if (argc == 2 && !strcmp(argv[1], "reinstalar-kit-apos-recuperacao-homonima")) trocarKitOfflineSegueDestino(3, 0);
+  else if (argc == 2 && !strcmp(argv[1], "reimportar-kit-mantem-fixacao-offline")) reimportarKitMantemFixacaoOffline();
+  else if (argc == 2 && !strcmp(argv[1], "recuperar-kit-ilegivel-preserva-pino")) recuperarKitIlegivelPreservaPinoSemPar();
+  else if (argc == 2 && !strcmp(argv[1], "pasta-alheia-reutiliza-id")) terceiroReutilizaId(0);
+  else if (argc == 2 && !strcmp(argv[1], "pasta-alheia-homonima-reutiliza-id")) terceiroReutilizaId(1);
+  else if (argc == 2 && !strcmp(argv[1], "conta-renomeada-apos-remover-kit")) contaRenomeadaAposRemoverKit();
   else if (argc == 2 && !strcmp(argv[1], "migrar-falha")) migrarComFalha();
   else if (argc == 2 && !strcmp(argv[1], "migrar-origem-pendente")) aguardarOrigemLegada();
   else if (argc == 2 && !strcmp(argv[1], "migrar-troca-perfil-sem-vazamento")) migrarTrocaPerfilSemVazamento();

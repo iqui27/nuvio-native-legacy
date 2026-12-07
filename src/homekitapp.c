@@ -260,6 +260,8 @@ static int idPastaUnico(const HkKit *k, const char *id) {
 
 typedef struct {
   const HkKit *novo;
+  CfKitAnterior anterior;
+  unsigned paresPorId;
   int perfil;
   const FilRemapeamento *mapas;
   int nMapas;
@@ -288,8 +290,8 @@ static int reconciliarFixadas(void *contexto, const DadosGravacao *fileiras) {
   HkGravacoes *h = contexto;
   h->fileiras = fileiras;
   const FilRemapeamento *pastas = &h->mapas[1];
-  return cf_reconciliar_prefixo("kit_", pastas->antes, pastas->depois, pastas->n,
-                                !h->novo, gravarLote, h);
+  return cf_reconciliar_kit(pastas, &h->anterior, h->novo ? h->novo->pastas : NULL,
+                           h->novo ? h->novo->nPastas : 0, h->paresPorId, !h->novo, gravarLote, h);
 }
 
 static int reconciliarLote(void *contexto) {
@@ -302,17 +304,19 @@ static int reconciliarLote(void *contexto) {
   int mesmoKit = fil_kit_corresponde(gravacoes->perfil, json, tam);
   int kitLegivel = json && !(mesmoKit && kitCorrompido) && lerKit(json, tam, &kitLeitura);
   int corrompido = novo && json && !kitLegivel;
-  int tinhaKitDisco = json != NULL;
-  int temAnterior = json && !corrompido;
-  const ColFolder *pastasAnterior = kitLegivel ? kitLeitura.pastas : (corrompido ? novo->pastas : NULL);
-  int nPastasAnterior = kitLegivel ? kitLeitura.nPastas : (corrompido ? novo->nPastas : 0);
+  gravacoes->anterior = (CfKitAnterior){
+    kitLegivel ? kitLeitura.pastas : (corrompido ? novo->pastas : NULL),
+    kitLegivel ? kitLeitura.nPastas : (corrompido ? novo->nPastas : 0),
+    kitLegivel ? CF_KIT_LEGIVEL : (json ? CF_KIT_ILEGIVEL : CF_KIT_AUSENTE)
+  };
   free(json);
   if (gravacoes->perfil != perfis_ativo() ||
-      !cf_migrar_legado_no_lote(gravacoes->perfil, tinhaKitDisco, pastasAnterior, nPastasAnterior)) return 0;
+      !cf_migrar_legado_no_lote(gravacoes->perfil, gravacoes->anterior.estado,
+                               gravacoes->anterior.pastas, gravacoes->anterior.n)) return 0;
   const char *grupoAntes[HK_GRUPOS_MAX], *grupoDepois[HK_GRUPOS_MAX];
   const char *pastaAntes[HK_PASTAS_MAX], *pastaDepois[HK_PASTAS_MAX];
   int grupos = 0, pastas = 0;
-  if (novo && temAnterior) {
+  if (novo && kitLegivel) {
     const HkKit *anterior = &kitLeitura;
     HkLinha antes[HK_GRUPOS_MAX], depois[HK_GRUPOS_MAX];
     int pares[HK_GRUPOS_MAX];
@@ -334,6 +338,9 @@ static int reconciliarLote(void *contexto) {
       for (int p = 0; p < a->nPastas; p++) if (paresPastas[p] >= 0) {
         int indiceAntes = a->inicio + p;
         int indiceDepois = b->inicio + paresPastas[p];
+        const char *id = anterior->idPasta[indiceAntes];
+        if (!strcmp(id, novo->idPasta[indiceDepois]) && idPastaUnico(anterior, id) && idPastaUnico(novo, id))
+          gravacoes->paresPorId |= 1u << pastas;
         pastaAntes[pastas] = pa[p].chave;
         pastaDepois[pastas++] = pb[paresPastas[p]].chave;
         pastasAntesMapeadas[indiceAntes] = 1;
@@ -350,6 +357,7 @@ static int reconciliarLote(void *contexto) {
       }
       if (candidatos != 1 || pastasDepoisMapeadas[j] || !idPastaUnico(novo, id)) continue;
       pastaAntes[pastas] = anterior->pastas[i].id + sizeof "kit_" - 1;
+      gravacoes->paresPorId |= 1u << pastas;
       pastaDepois[pastas++] = novo->pastas[j].id + sizeof "kit_" - 1;
       pastasAntesMapeadas[i] = 1;
       pastasDepoisMapeadas[j] = 1;
@@ -418,6 +426,7 @@ HkResultado homekit_aplicar_json(const char *json) {
   perfilLido = p;
   guardarNome();
   ignorados = pulAddon + pulFonte + pulPasta + pulArte;
+  if (cf_precisa_migrar()) cf_migrar_legado(CF_KIT_LEGIVEL);
   colfileiras_sincronizar();
   printf("[kit] kit de Home importado: %d pastas em %d fileiras; fora: %d addon, %d fonte, %d pasta, %d arte\n",
          kit->nPastas, kit->nGrupos, pulAddon, pulFonte, pulPasta, pulArte);
