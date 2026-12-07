@@ -92,9 +92,9 @@ int extras_fonte_percentual(int fonte) {
 }
 
 void extras_definir_chave(const char *chave) {
-  if (!chave || !*chave) return;
-  snprintf(mdbChave, sizeof mdbChave, "%s", chave);
-  printf("[extras] mdblist: chave da conta\n");
+  if (!chave) return;
+  snprintf(mdbChave, sizeof mdbChave, "%s", *chave ? chave : mdbChavePacote);
+  if (*chave) printf("[extras] mdblist: chave da conta\n");
   fflush(stdout);
 }
 
@@ -667,19 +667,6 @@ static int fonteDe(const char *fonte) {
   return -1;
 }
 
-static void amostraCorpo(const char *corpo, char *dst, unsigned tam) {
-  unsigned i, n = 0;
-  if (!dst || !tam) return;
-  dst[0] = 0;
-  if (!corpo) return;
-  for (i = 0; corpo[i] && n + 1 < tam && n < 120; i++) {
-    unsigned char c = (unsigned char)corpo[i];
-    if (c == '\n' || c == '\r' || c == '\t') c = ' ';
-    dst[n++] = (char)c;
-  }
-  dst[n] = 0;
-}
-
 static int publicarMdbNota(const char *id, int fonte, int cru, long tmdbId,
                            int serie) {
   if (fonte < 0 || fonte >= EX_NFONTES || cru <= 0) return 0;
@@ -1050,18 +1037,14 @@ static void *buscar(void *arg) {
   // mdblist_enabled corta a CONSULTA — as notas que o app tem por conta
   // propria (Trakt direto, IMDb do catalogo) nao dependem desta chave.
   if (parte != 0 && mdbChave[0] && ajustes_mdblist_ligado()) {
-    char u[300], amostra[128];
+    char u[300];
     int status = 0, pedidas = 0, comNota = 0;
     snprintf(u, sizeof u, "https://api.mdblist.com/imdb/%s/%s?apikey=%s",
              serie ? "show" : "movie", id, mdbChave);
     corpo = rede_baixar_st(u, 12, NULL, &status);
     if (corpo) {
       comNota = aplicarMdblist(id, corpo, tmdbId, serie, &pedidas);
-      if (!comNota) {
-        amostraCorpo(corpo, amostra, sizeof amostra);
-        printf("[extras] %s: mdblist http=%d sem nota corpo=%s\n",
-               id, status, amostra);
-      }
+      if (!comNota) printf("[extras] %s: mdblist http=%d sem nota\n", id, status);
       free(corpo);
     } else {
       printf("[extras] %s: mdblist http=%d sem resposta\n", id, status);
@@ -2856,12 +2839,7 @@ static void *lacoResumo(void *ignorado) {
             comNota++;
           }
         }
-        if (!comNota && !cortado) {
-          char amostra[128];
-          amostraCorpo(corpo, amostra, sizeof amostra);
-          printf("[extras] %s: mdblist http=%d sem nota corpo=%s\n",
-                 id, status, amostra);
-        }
+        if (!comNota && !cortado) printf("[extras] %s: mdblist http=%d sem nota\n", id, status);
         free(corpo);
       } else if (!cortado) {
         printf("[extras] %s: mdblist http=%d sem resposta\n", id, status);

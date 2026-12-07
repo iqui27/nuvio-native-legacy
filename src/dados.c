@@ -1124,7 +1124,7 @@ int dados_gravar_leve(const char *nome, const char *conteudo) {
   return ok;
 }
 
-char *dados_ler_bytes(const char *nome, size_t *tam, DadosLerEstado *estado) {
+char *dados_ler_bytes_ate(const char *nome, size_t max, size_t *tam, DadosLerEstado *estado) {
   char caminho[600];
   char *buf = NULL;
   if (tam) *tam = 0;
@@ -1144,7 +1144,7 @@ char *dados_ler_bytes(const char *nome, size_t *tam, DadosLerEstado *estado) {
   struct stat st;
   if (fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode) && fseek(f, 0, SEEK_END) == 0) {
     long n = ftell(f);
-    if (n >= 0 && (uintmax_t)n < SIZE_MAX && fseek(f, 0, SEEK_SET) == 0) {
+    if (n >= 0 && (uintmax_t)n <= max && (uintmax_t)n < SIZE_MAX && fseek(f, 0, SEEK_SET) == 0) {
       buf = malloc((size_t)n + 1);
       if (buf) {
         if (fread(buf, 1, (size_t)n, f) != (size_t)n || ferror(f)) {
@@ -1162,6 +1162,10 @@ char *dados_ler_bytes(const char *nome, size_t *tam, DadosLerEstado *estado) {
 fim:
   destravarArquivo(lote);
   return buf;
+}
+
+char *dados_ler_bytes(const char *nome, size_t *tam, DadosLerEstado *estado) {
+  return dados_ler_bytes_ate(nome, SIZE_MAX, tam, estado);
 }
 
 char *dados_ler_estado(const char *nome, DadosLerEstado *estado) {

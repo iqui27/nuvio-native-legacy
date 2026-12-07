@@ -38,6 +38,8 @@ static const char *ROT_FONTE[BIB_N_FONTES] =
 typedef int (*BibliotecaOrigens)(int index, const char **name, const char **sub, int *count);
 static BibliotecaOrigens serverRows;
 static int lst_carregando(void) { return 0; }
+static int trakt_ativo(void) { return 0; }
+static int simkl_ativo(void) { return 0; }
 enum { LST_TRAKT = 0, LST_SIMKL, LST_NUVIO, LST_SERVIDOR, LST_MDB, LST_FONTE_N };
 '''
 code += function('static const char *rotuloOrigem(int indice, int listas)') + '\n'
@@ -108,6 +110,8 @@ static const ColFolder *collection = &folderUnico;
 static int source, vitTudo, vitMulti, ranked, foco, scrollY, velY, orderN,
            servidorN, servidorLidos, celLay, semFonte, lay, vitLin0pag;
 static char vitTudoBase[NV_ADDON_URL_MAX], catalogId[96];
+static char vtBase[NV_ADDON_URL_MAX], vtTipo[24];
+static int genAtivo;
 static int servidorAtivo, servidorOrdem, servidorGenero;
 static char servidorGeneros[8][64];
 static int temChaveMdb;
