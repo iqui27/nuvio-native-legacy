@@ -3,12 +3,14 @@
 #include "jsw.h"
 #include "rede.h"
 
+#include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 
 #define INTERVALO_MS 5000u
 #define PRAZO_INICIAL_MS 600000u
@@ -217,6 +219,37 @@ static int lerUrl(int q, const char *data, const char *campo, char *out, size_t 
   return lerTexto(data, campo, out, n) && urlVerificacao(q, out);
 }
 
+static int isoUtc(const char *iso, long long *msOut) {
+  size_t n = strlen(iso);
+  if (n < 19 || n > 63) return 0;
+  for (int i = 0; i < 19; i++) {
+    char c = iso[i];
+    if (i == 4 || i == 7) { if (c != '-') return 0; }
+    else if (i == 10) { if (c != 'T' && c != ' ') return 0; }
+    else if (i == 13 || i == 16) { if (c != ':') return 0; }
+    else if (c < '0' || c > '9') return 0;
+  }
+  int mes = (iso[5] - '0') * 10 + (iso[6] - '0');
+  int dia = (iso[8] - '0') * 10 + (iso[9] - '0');
+  int h = (iso[11] - '0') * 10 + (iso[12] - '0');
+  int m = (iso[14] - '0') * 10 + (iso[15] - '0');
+  int s = (iso[17] - '0') * 10 + (iso[18] - '0');
+  if (mes < 1 || mes > 12 || dia < 1 || dia > 31 || h > 23 || m > 59 || s > 60) return 0;
+  const char *p = iso + 19;
+  if (*p == '.') {
+    p++;
+    if (*p < '0' || *p > '9') return 0;
+    while (*p >= '0' && *p <= '9') p++;
+  }
+  if (strcmp(p, "Z") && strcmp(p, "z") && strcmp(p, "+00:00") &&
+      strcmp(p, "+0000") && strcmp(p, "-00:00"))
+    return 0;
+  long long ms = js_ms_iso(iso);
+  if (ms <= 0) return 0;
+  *msOut = ms;
+  return 1;
+}
+
 static int inicio(DebridAuth *a, const char *json, uint64_t agora) {
   int q = a->servico;
   DebridAuthStatus *s = &a->publico;
@@ -234,6 +267,30 @@ static int inicio(DebridAuth *a, const char *json, uint64_t agora) {
     snprintf(s->urlVerificacao, sizeof s->urlVerificacao, "%s", opcional);
   else snprintf(s->urlVerificacao, sizeof s->urlVerificacao, "%s", url);
   uint64_t validade = duracao(data, "expires_in");
+  if (!validade && q == DEBRID_TB) {
+    const char *fim = js_fim(data);
+    if (fim && js_tem(data, fim, "expires_at") && !literal(data, "expires_at", "null")) {
+      char iso[64];
+      long long expMs = 0;
+      if (!js_texto_raiz_em(data, fim, "expires_at", iso, sizeof iso) || !isoUtc(iso, &expMs))
+        return 0;
+      time_t wall = time(NULL);
+      if (wall > 0 && (long long)wall <= LLONG_MAX / 1000LL) {
+        long long wallMs = (long long)wall * 1000LL;
+        if (expMs <= wallMs) {
+          concluir(a, DEBRID_AUTH_EXPIRADO);
+          return 1;
+        }
+        uint64_t diff = (uint64_t)(expMs - wallMs);
+        uint64_t teto = (uint64_t)UINT32_MAX * 1000ULL;
+        validade = diff > teto ? teto : diff;
+      } else {
+        validade = PRAZO_INICIAL_MS;
+      }
+    } else {
+      validade = PRAZO_INICIAL_MS;
+    }
+  }
   if (!validade) return 0;
   a->intervalo = duracao(data, "interval");
   if (!a->intervalo) a->intervalo = INTERVALO_MS;

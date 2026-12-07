@@ -90,6 +90,10 @@ static void sucesso(int q) {
   assert(debrid_auth_passo(a, 1000) == DEBRID_AUTH_AGUARDANDO);
   assert(debrid_auth_status(a, &s) == DEBRID_AUTH_AGUARDANDO);
   assert(s.codigo[0] && s.urlVerificacao[0] && s.urlQr[0]);
+  if (q == DEBRID_TB) {
+    assert(!strcmp(s.urlQr, "https://torbox.app/oauth/device?app=Nuvio"));
+    assert(s.proximaConsultaEmMs >= 6000 && s.expiraEmMs > 1000);
+  }
   assert(debrid_auth_passo(a, 1001) == DEBRID_AUTH_AGUARDANDO);
   assert(debrid_auth_passo(a, 6500) == DEBRID_AUTH_AGUARDANDO); /* pending */
   assert(!debrid_auth_credencial_copiar(a, &c));
@@ -168,6 +172,19 @@ static void qrEBackoff(void) {
   assert(debrid_auth_status(a, &s) == DEBRID_AUTH_AGUARDANDO && s.proximaConsultaEmMs >= 30500);
   assert(debrid_auth_passo(a, 30000) == DEBRID_AUTH_AGUARDANDO);
   assert(debrid_auth_passo(a, 32000) == DEBRID_AUTH_VINCULADO);
+  debrid_auth_liberar(a);
+
+  a = criar(DEBRID_TB, "no_expiry");
+  assert(debrid_auth_passo(a, 1000) == DEBRID_AUTH_AGUARDANDO);
+  assert(debrid_auth_status(a, &s) == DEBRID_AUTH_AGUARDANDO && s.expiraEmMs >= 601000);
+  debrid_auth_liberar(a);
+
+  a = criar(DEBRID_TB, "past_expiry");
+  assert(debrid_auth_passo(a, 1000) == DEBRID_AUTH_EXPIRADO);
+  debrid_auth_liberar(a);
+
+  a = criar(DEBRID_TB, "bad_expiry");
+  assert(debrid_auth_passo(a, 1000) == DEBRID_AUTH_ERRO);
   debrid_auth_liberar(a);
   debrid_definir_chave_local("torbox", "");
 }

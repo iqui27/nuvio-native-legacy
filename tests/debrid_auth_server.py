@@ -4,6 +4,7 @@ import ssl
 import sys
 import threading
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -64,10 +65,15 @@ class Server(BaseHTTPRequestHandler):
                                       'expires_in': timeout, 'user_url': url}})
         if case == 'longqr':
             url += 'A' * 140
-        complete = url + '&code=123456'
-        self.respond(200, {'success': True, 'error': None, 'data': {'device_code': code, 'code': '123456',
-                          'interval': 5, 'expires_in': timeout, 'verification_url': url,
-                          'verification_url_complete': complete, 'friendly_verification_url': 'https://tor.box/link'}})
+        tb_data = {'device_code': code, 'code': '123456', 'interval': 0,
+                   'verification_url': url, 'friendly_verification_url': 'https://tor.box/link'}
+        if case == 'past_expiry':
+            tb_data['expires_at'] = (datetime.now(timezone.utc) - timedelta(seconds=30)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        elif case == 'bad_expiry':
+            tb_data['expires_at'] = 'not-a-timestamp'
+        elif case != 'no_expiry':
+            tb_data['expires_at'] = (datetime.now(timezone.utc) + timedelta(seconds=timeout)).isoformat()
+        self.respond(200, {'success': True, 'error': None, 'data': tb_data})
 
     def poll(self, service, device):
         assert device.startswith('fixture-secret-device-')
@@ -155,6 +161,8 @@ class Server(BaseHTTPRequestHandler):
                 for stopped in ('timeout', 'cancel', 'generation', 'badurl'):
                     assert COUNTS[('poll', service, stopped)] == 0
             assert COUNTS[('start', 'tb', 'rate')] == COUNTS[('poll', 'tb', 'rate')] == 2
+            for edge in ('past_expiry', 'bad_expiry', 'no_expiry'):
+                assert COUNTS[('start', 'tb', edge)] == 1 and COUNTS[('poll', 'tb', edge)] == 0
             assert COUNTS[('poll', 'tb', 'inflightcancel')] == COUNTS[('poll', 'tb', 'inflightprofile')] == 1
             assert COUNTS[('token', 'fixture-secret-device-success')] == 1
             assert COUNTS[('token', 'fixture-secret-rd-refresh')] == 1
