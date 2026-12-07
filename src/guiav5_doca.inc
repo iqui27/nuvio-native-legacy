@@ -17,6 +17,9 @@
  * (1100..5199). A Grade chega a G5_CAP canais, entao 1500+i colidia com
  * Cartoes (1650), a faixa da dock (1710/1711), o vazio (1700..1799)... */
 #define GD_ID_LINHA 100000
+/* Folha que fecha (gv_fantasma): desenha, mas nao registra alvo de ponteiro. */
+static int gd_sem_ponteiro;
+#define ponteiro_alvo(...) (gd_sem_ponteiro?(void)0:ponteiro_alvo(__VA_ARGS__))
 #define GD_ID_CARTAO 200000
 #define GD_TOPO_BAIXA 451.0f
 #define GD_TOPO_FAIXA 456.0f
@@ -596,8 +599,16 @@ static int gd_tiles(GdTile *t,int cap){
   }
   return n;
 }
+/* Colunas de categorias que cabem ao lado da lista (3 na TV; menos em
+ * retrato). Desenho e navegacao usam a mesma conta. */
+static int gd_cart_cols(GfxRect d){
+  float av=d.w-2*GD_PAD;int c=3;
+  while(c>1&&av-24-(c*277.0f-12)<560.0f)c--;
+  return c;
+}
 static void gd_cartoes(GfxRect d){
-  float y=d.y+134,lx=d.x+GD_PAD,lw=924;
+  int nc=gd_cart_cols(d);
+  float y=d.y+134,lx=d.x+GD_PAD,lw=d.w-2*GD_PAD-24-(nc*277.0f-12);
   int foco=gv_zone==6&&!gv_overlay()&&!gv_side_open;
   for(int k=0;k<4&&k<gv_n;k++){
     int i=gv_off+k;GVCh *c=&gv_ch[k];
@@ -620,7 +631,8 @@ static void gd_cartoes(GfxRect d){
   GdTile t[6];int nt=gd_tiles(t,6);
   float tx0=lx+lw+24;
   for(int k=0;k<nt;k++){
-    GfxRect r={tx0+(k%3)*277.0f,y+(k/3)*162.0f,265,150};
+    GfxRect r={tx0+(k%nc)*277.0f,y+(k/nc)*162.0f,265,150};
+    if(r.y+r.h>d.y+d.h-12)break;
     int f=foco&&!gd_cart_lado&&gv_card==k;
     if(f)plrui_linha_foco(gv_foco_folha(r),NV_R_TILE,1);
     gd_icone(t[k].icone,r.x+16,r.y+16,28,NV_C_GLASS_FG);
@@ -1066,6 +1078,14 @@ static void gd_ilha_passo(float t,int abrindo){
   if(gv_reduzir_movimento()){gd_ilha_k=1;gd_ilha_a=anim_clamp(t,0,1);return;}
   if(abrindo){gd_ilha_k=gv_ease_expo(t);gd_ilha_a=anim_clamp((t-.35f)/.4f,0,1);}
   else{gd_ilha_k=1-gv_ease_in(1-t);gd_ilha_a=anim_clamp((t-.5f)/.5f,0,1);}
+}
+/* Back no meio da abertura: o ponto da curva de fechamento (1-ease_in) com a
+ * mesma forma que a abertura (expo) tinha em t. Sem salto de posicao. */
+static float gd_ilha_inverso(float t){
+  if(gv_reduzir_movimento())return anim_clamp(t,0,1);
+  float alvo=1-gv_ease_expo(anim_clamp(t,0,1)),lo=0,hi=1;
+  for(int i=0;i<24;i++){float m=(lo+hi)*.5f;if(gv_ease_in(m)<alvo)lo=m;else hi=m;}
+  return 1-(lo+hi)*.5f;
 }
 static void gd_ilha_desenhar(const char *s){
   if(!strcmp(s,"numero"))gd_ircanal();

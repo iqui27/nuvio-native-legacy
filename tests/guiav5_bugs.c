@@ -158,6 +158,17 @@ int main(void) {
   gv_grupo[0]=0;gv_go("opcoes");focus=5100;gv_activate();
   CHECK(!gv_grupo[0],"Options Live filter clears the filter");
   gv_snap_force=1;gv_snapshot();
+  /* Codex #983: Back mid-opening reverses from the island's current shape. */
+  gv_go("opcoes");gv_folha_t=.3f;gd_ilha_passo(gv_folha_t,1);{float k0=gd_ilha_k;
+   gv_voltar();gd_ilha_passo(gv_sai_t,0);
+   CHECK(fabsf(gd_ilha_k-k0)<.01f&&gv_sai_t<1,"Back mid-opening keeps the island shape");}
+  gv_sai_t=0;gv_sai[0]=0;
+  /* Codex #983: Cards columns fit the dock width in portrait and on TV. */
+  CHECK(gd_cart_cols((GfxRect){48,574,1824,458})==3,"TV dock keeps three category columns");
+  CHECK(gd_cart_cols((GfxRect){48,574,984,458})<3,"narrow dock drops category columns");
+  /* Codex #983: the preview lock clears when the guide reopens. */
+  snprintf(gv_prev_trava,sizeof gv_prev_trava,"%s","channel-a");gv_abrir("grade");
+  CHECK(!gv_prev_trava[0],"reopening the guide clears the preview lock");
   gv_zone=0;gv_top=0;gv_lin=0;gv_npins=1;
   const int up[]={1,5,5},down[]={5,1,0};
   for(unsigned i=0;i<3;i++){gv_event(SDLK_UP,0);CHECK(gv_zone==up[i],"Up follows grid, pins, actions, tabs");}
