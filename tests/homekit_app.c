@@ -1138,6 +1138,62 @@ static void migrarColisaoLegada(const char *tituloConta, const char *tituloSalvo
   assert(pasta && pasta->extra == esperaKit);
 }
 
+static int temPastaConta(const char *id) {
+  for (int i = 0; i < col_n(); i++) {
+    const ColFolder *f = col_folder(i);
+    if (f && !f->extra && !strcmp(f->id, id)) return 1;
+  }
+  return 0;
+}
+
+static void addonRemovidoPreservaIdentidadePin(void) {
+  const char *ids[] = {"gone.addon"};
+  const char *bases[] = {"https://gone.invalid"};
+  const char *feed = "[" GRUPO("conta", "Conta",
+      "{\"id\":\"kit_0_0\",\"title\":\"Pasta da conta\",\"sources\":[{\"addonId\":\"gone.addon\",\"addonBaseUrl\":\"https://gone.invalid\",\"type\":\"movie\",\"catalogId\":\"list\"}]},"
+      PASTA("keep", "Manter", "1")) "]";
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  assert(fil_podar_catalogos(ids, bases, 1, 1) >= 0);
+  assert(colfileiras_receber(feed) == 2);
+  assert(temPastaConta("kit_0_0"));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tPasta da conta\n"));
+  cf_definir_perfil(2);
+  cf_definir_perfil(1);
+  assert(cf_precisa_migrar() && cf_fixada("conta:kit_0_0"));
+
+  assert(fil_podar_catalogos(NULL, NULL, 0, 1) >= 0);
+  assert(colfileiras_receber(feed) == 2);
+  assert(!temPastaConta("kit_0_0"));
+  assert(cf_fixada("conta:kit_0_0") && !cf_fixada("kit_0_0"));
+  assert(fil_podar_catalogos(ids, bases, 1, 1) >= 0);
+  assert(colfileiras_receber(feed) == 2);
+  assert(temPastaConta("kit_0_0"));
+  assert(cf_fixada("conta:kit_0_0") && !cf_fixada("kit_0_0"));
+  puts("homekit_app: addon removido nao transfere o pin da conta para o kit homonimo");
+}
+
+static void fonteContaRemovidaAntesMigracao(void) {
+  const char *antes = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Pasta da conta", "9") "," PASTA("keep", "Manter", "1")) "]";
+  const char *depois = "[" GRUPO("conta", "Conta", PASTA("keep", "Manter", "1")) "]";
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  assert(colfileiras_receber(antes) == 2);
+  assert(temPastaConta("kit_0_0"));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tPasta da conta\n"));
+  cf_definir_perfil(2);
+  cf_definir_perfil(1);
+  assert(cf_precisa_migrar());
+  assert(cf_fixada("conta:kit_0_0") && !cf_fixada("kit_0_0"));
+
+  assert(colfileiras_receber(depois) == 1);
+  assert(!temPastaConta("kit_0_0"));
+  assert(!cf_precisa_migrar());
+  assert(cf_fixada("conta:kit_0_0") && !cf_fixada("kit_0_0"));
+  assert(colfileiras_receber(antes) == 2);
+  assert(temPastaConta("kit_0_0"));
+  assert(cf_fixada("conta:kit_0_0") && !cf_fixada("kit_0_0"));
+  puts("homekit_app: pasta removida do snapshot nao transfere o pin da conta para kit homonimo");
+}
+
 static void aguardarOrigemLegada(void) {
   assert(dados_gravar(arquivo, kit));
   const char *legado = "kit_77_0\tIndefinida\nkit_favoritos\tFavoritos\n";
@@ -1957,6 +2013,8 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "migrar-colisao-kit")) migrarColisaoLegada("Conta Zero", "Uma", 1);
   else if (argc == 2 && !strcmp(argv[1], "migrar-colisao-conta")) migrarColisaoLegada("Conta Zero", "Conta Zero", 0);
   else if (argc == 2 && !strcmp(argv[1], "migrar-colisao-empate")) migrarColisaoLegada("Uma", "Uma", 0);
+  else if (argc == 2 && !strcmp(argv[1], "addon-removido-mantem-pin")) addonRemovidoPreservaIdentidadePin();
+  else if (argc == 2 && !strcmp(argv[1], "fonte-conta-removida-antes-migracao")) fonteContaRemovidaAntesMigracao();
   else if (argc == 2 && !strcmp(argv[1], "migrar-falha")) migrarComFalha();
   else if (argc == 2 && !strcmp(argv[1], "migrar-origem-pendente")) aguardarOrigemLegada();
   else if (argc == 2 && !strcmp(argv[1], "migrar-troca-perfil-sem-vazamento")) migrarTrocaPerfilSemVazamento();
