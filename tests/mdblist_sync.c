@@ -219,6 +219,50 @@ int main(int argc, char **argv) {
   assert(dados_gravar("mdblist-fila-p1.json", "{\"versao\":1,\"versao\":1}"));
   ger = abrir("nuvio-account-one", 1, 9);
   assert(mdblist_sync_enfileirar(ger, &filme).estado == MDB_DISCO);
+  assert(mdblist_sync_apikey(ger, "repaired-apikey-test").estado == MDB_OK);
+  ger = mdblist_sync_geracao();
+  assert(mdblist_sync_enfileirar(ger, &filme).estado == MDB_OK);
+  assert(mdblist_sync_apikey(ger, APIKEY).estado == MDB_OK);
+  ger = mdblist_sync_geracao();
+
+  MdbEvento sc = {.operacao = MDB_SCROBBLE_START, .midia = MDB_EPISODIO,
+                  .ids = {.tvdb = 81189, .tmdb = 45}, .temporada = 1, .episodio = 2, .progresso = 1000};
+  assert(mdblist_sync_enfileirar(ger, &sc).estado == MDB_OK);
+  sc.operacao = MDB_SCROBBLE_PAUSE; sc.progresso = 4500;
+  assert(mdblist_sync_enfileirar(ger, &sc).estado == MDB_OK);
+  sc.operacao = MDB_SCROBBLE_STOP; sc.progresso = 9500;
+  assert(mdblist_sync_enfileirar(ger, &sc).estado == MDB_OK);
+  assert(mdblist_sync_enviar(ger).estado == MDB_OK);
+  assert(mdblist_sync_enviar(ger).estado == MDB_VAZIO);
+
+  /* Queue full (255 watchlist + 1 scrobble) still coalesces that media's scrobble. */
+  MdbEvento fill = {.operacao = MDB_ADD_WATCHLIST, .midia = MDB_FILME};
+  for (int i = 1; i < MDB_FILA_MAX; i++) {
+    fill.ids = (MdbIds){.tmdb = 1000 + i};
+    assert(mdblist_sync_enfileirar(ger, &fill).estado == MDB_OK);
+  }
+  sc.operacao = MDB_SCROBBLE_START; sc.progresso = 2000;
+  assert(mdblist_sync_enfileirar(ger, &sc).estado == MDB_OK);
+  sc.operacao = MDB_SCROBBLE_PAUSE; sc.progresso = 5000;
+  assert(mdblist_sync_enfileirar(ger, &sc).estado == MDB_OK);
+  fill.ids = (MdbIds){.tmdb = 9999};
+  assert(mdblist_sync_enfileirar(ger, &fill).estado == MDB_CHEIO);
+  mdblist_sync_logout();
+  ger = abrir("nuvio-account-one", 1, 10);
+
+  filme.operacao = MDB_ADD_WATCHLIST; filme.quando[0] = 0;
+  filme.ids = (MdbIds){.tmdb = 410};
+  assert(mdblist_sync_enfileirar(ger, &filme).estado == MDB_OK);
+  MdbResultado gone = mdblist_sync_enviar(ger);
+  assert(gone.estado == MDB_HTTP && gone.http == 410);
+  assert(mdblist_sync_enviar(ger).estado == MDB_VAZIO);
+
+  filme.ids = (MdbIds){.tmdb = 42900};
+  assert(mdblist_sync_enfileirar(ger, &filme).estado == MDB_OK);
+  MdbResultado cap = mdblist_sync_enviar(ger);
+  assert(cap.estado == MDB_AGUARDAR && cap.http == 429);
+  assert(cap.tentar_em <= (long long)time(NULL) + 86405);
+
   mdblist_sync_logout();
   puts("mdblist_sync: ok");
   return 0;

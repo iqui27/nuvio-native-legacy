@@ -31,6 +31,7 @@
 #define MDB_JSON_MAX (1024u * 1024u)
 #define MDB_DIARIO_MAX (128u * 1024u)
 #define MDB_RETRY_MAX 3600
+#define MDB_RETRY_AFTER_MAX 86400
 #define MDB_PADRAO_429 60
 #define MDB_PKCE_VIDA 600
 #define MDB_AUTH_VIDA_MAX (366 * 86400)
@@ -55,6 +56,8 @@ typedef struct {
 typedef struct {
   unsigned long long ger;
   NvPerfilSessao sessao;
+  int perfil;
+  char conta[65];
   RedeJob *job;
 } Trabalho;
 
@@ -360,17 +363,25 @@ static void nomeArquivo(char out[48], int perfil, const char *tipo) {
   snprintf(out, 48, "mdblist-%s-p%d.json", tipo, perfil);
 }
 
-static int gravar(const char *tipo, const Jsw *w) {
+static int gravarPara(int perfil, const char *tipo, const Jsw *w) {
   char nome[48];
-  nomeArquivo(nome, ctx.perfil, tipo);
+  nomeArquivo(nome, perfil, tipo);
   const char *s = jsw_texto_final(w);
   return s && w->n <= MDB_DIARIO_MAX && dados_gravar(nome, s);
 }
 
-static void envelope(Jsw *w) {
+static int gravar(const char *tipo, const Jsw *w) {
+  return gravarPara(ctx.perfil, tipo, w);
+}
+
+static void envelopePara(Jsw *w, const char *conta) {
   jsw_obj_ini(w);
   jsw_ci(w, "versao", 1);
-  jsw_cs(w, "conta", ctx.conta);
+  jsw_cs(w, "conta", conta);
+}
+
+static void envelope(Jsw *w) {
+  envelopePara(w, ctx.conta);
 }
 
 static int gravarFila(const Fila *fila, unsigned pular) {
@@ -405,37 +416,47 @@ static int limparFila(void) {
   static const Fila vazia;
   if (!gravarFila(&vazia, 0)) return 0;
   memset(&ctx.fila, 0, sizeof ctx.fila);
+  ctx.discoOk = 1;
   return 1;
 }
 
-static int gravarToken(const Token *tk) {
+static int gravarTokenPara(int perfil, const char *conta, const Token *tk) {
   Jsw w;
   jsw_iniciar(&w);
-  envelope(&w);
+  envelopePara(&w, conta);
   jsw_cs(&w, "acesso", tk->acesso);
   jsw_cs(&w, "refresh", tk->refresh);
   jsw_cs(&w, "cliente", tk->cliente);
   jsw_cs(&w, "vinculo", tk->vinculo);
   jsw_ci(&w, "expira", tk->expira);
   jsw_obj_fim(&w);
-  int ok = gravar("oauth", &w);
+  int ok = gravarPara(perfil, "oauth", &w);
   if (w.p) apagarMemoria(w.p, w.n);
   jsw_livre(&w);
   return ok;
 }
 
-static int diario(const char *tipo, AioJsonArena *arena, AioJsonDoc *d, char **texto, size_t *n) {
+static int gravarToken(const Token *tk) {
+  return gravarTokenPara(ctx.perfil, ctx.conta, tk);
+}
+
+static int diarioPara(int perfil, const char *conta, const char *tipo,
+                      AioJsonArena *arena, AioJsonDoc *d, char **texto, size_t *n) {
   char nome[48], dono[65];
   DadosLerEstado st;
   int64_t versao;
-  nomeArquivo(nome, ctx.perfil, tipo);
+  nomeArquivo(nome, perfil, tipo);
   *texto = dados_ler_bytes_ate(nome, MDB_DIARIO_MAX, n, &st);
   if (st == DADOS_LER_AUSENTE) return 0;
   if (st != DADOS_LER_OK) return -1;
   if (!json(arena, d, *texto, *n) ||
       !inteiro(d, d->root, "versao", 1, 1, &versao) ||
       !textoJson(aiojson_obj_get(d->root, "conta"), dono, sizeof dono) || !vinculoValido(dono)) return -1;
-  return !strcmp(ctx.conta, dono);
+  return !strcmp(conta, dono);
+}
+
+static int diario(const char *tipo, AioJsonArena *arena, AioJsonDoc *d, char **texto, size_t *n) {
+  return diarioPara(ctx.perfil, ctx.conta, tipo, arena, d, texto, n);
 }
 
 static int lerEvento(const AioJsonDoc *d, const AioJsonNode *no, MdbEvento *e) {
@@ -499,6 +520,19 @@ static int lerToken(const AioJsonDoc *d, Token *tk) {
       !inteiro(d, o, "expira", 1, INT64_MAX, &expira)) return 0;
   tk->expira = expira;
   return 1;
+}
+
+static int oauthNoDiscoCorresponde(int perfil, const char *conta, const Token *tk) {
+  AioJsonArena a = {0}; AioJsonDoc d;
+  char *s = NULL; size_t n = 0;
+  Token disco = {0};
+  int ok = diarioPara(perfil, conta, "oauth", &a, &d, &s, &n) > 0 &&
+           lerToken(&d, &disco) && !strcmp(disco.vinculo, tk->vinculo);
+  apagarMemoria(&disco, sizeof disco);
+  if (a.buf) apagarMemoria(a.buf, a.used);
+  aiojson_arena_free(&a);
+  if (s) { apagarMemoria(s, n); free(s); }
+  return ok;
 }
 
 static void carregarToken(void) {
@@ -595,7 +629,9 @@ MdbResultado mdblist_sync_apikey(unsigned long long ger, const char *chave) {
   if (!chave || (*chave && !textoSeguro(chave, MDB_KEY_TAM))) return estado(MDB_INVALIDO);
   if (!travarAtual(ger)) return estado(MDB_SESSAO);
   MdbEstado resultado = MDB_OK;
-  if (strcmp(ctx.apikey, chave)) {
+  int mudou = strcmp(ctx.apikey, chave) != 0;
+  int trocouChave = ctx.apikey[0] && mudou;
+  if (mudou) {
     // If a request is using the old key, invalidate its result as well.
     if (ctx.apikey[0] && !ctx.token.acesso[0]) invalidar();
     apagarMemoria(ctx.apikey, sizeof ctx.apikey);
@@ -603,7 +639,8 @@ MdbResultado mdblist_sync_apikey(unsigned long long ger, const char *chave) {
     ctx.vinculoChave[0] = 0;
     if (*chave) identidade(chave, ctx.vinculoChave);
   }
-  if (!ctx.token.acesso[0] && *chave && ctx.fila.n && strcmp(ctx.fila.vinculo, ctx.vinculoChave)) {
+  if (!ctx.token.acesso[0] && *chave &&
+      ((ctx.fila.n && strcmp(ctx.fila.vinculo, ctx.vinculoChave)) || (trocouChave && !ctx.discoOk))) {
     // The account returned a different key, so the former destination can
     // no longer receive this backlog. Publish the discard before accepting work.
     if (!limparFila()) resultado = MDB_DISCO;
@@ -635,7 +672,7 @@ static MdbResultado iniciar(unsigned long long ger, Trabalho *t) {
   else {
     t->job = rede_job_criar(ctx.grupo);
     if (!t->job) r = estado(MDB_REDE);
-    else { ctx.ocupado = 1; t->ger = ger; t->sessao = ctx.sessao; }
+    else { ctx.ocupado = 1; t->ger = ger; t->sessao = ctx.sessao; t->perfil = ctx.perfil; memcpy(t->conta, ctx.conta, sizeof t->conta); }
   }
   destravar();
   return r;
@@ -684,6 +721,7 @@ static MdbResultado pedido(Trabalho *t, const char *rota, const char *query,
   if (!travarAtual(t->ger)) return estado(MDB_SESSAO);
   if (resp->status == 429 || (resp->status == 503 && resp->retry_after_s > 0)) {
     int atraso = resp->retry_after_s > 0 ? resp->retry_after_s : MDB_PADRAO_429;
+    if (atraso > MDB_RETRY_AFTER_MAX) atraso = MDB_RETRY_AFTER_MAX;
     r = (MdbResultado){MDB_AGUARDAR, resp->status, agora() + atraso};
     if (r.tentar_em > ctx.fila.limiteEm) ctx.fila.limiteEm = r.tentar_em;
     if (ctx.discoOk) gravarFila(&ctx.fila, 0); // Mantem o freio em memoria mesmo sem escrita.
@@ -718,26 +756,58 @@ static MdbResultado oauthPedido(Trabalho *t, const char *rota, const char *clien
   return r;
 }
 
-static int tokenResposta(const RedeResposta *resp, Token *tk) {
+static int scopeTemWrite(const char *s) {
+  for (;;) {
+    while (*s == ' ') s++;
+    if (!*s) return 0;
+    size_t n = strcspn(s, " ");
+    if (n == 5 && !strncmp(s, "write", 5)) return 1;
+    s += n;
+  }
+}
+
+static int tokenResposta(const RedeResposta *resp, Token *tk, int exigirRefresh) {
   AioJsonArena a = {0}; AioJsonDoc d;
+  Token proximo = *tk;
   char tipo[16], scope[128];
   int64_t expira;
   int ok = json(&a, &d, resp->corpo, resp->n_corpo) &&
     textoJson(aiojson_obj_get(d.root, "token_type"), tipo, sizeof tipo) && !strcasecmp(tipo, "Bearer") &&
-    textoJson(aiojson_obj_get(d.root, "scope"), scope, sizeof scope) && !strcmp(scope, "write") &&
-    textoJson(aiojson_obj_get(d.root, "access_token"), tk->acesso, sizeof tk->acesso) && bearerValido(tk->acesso) &&
-    textoJson(aiojson_obj_get(d.root, "refresh_token"), tk->refresh, sizeof tk->refresh) &&
-    textoSeguro(tk->refresh, sizeof tk->refresh) &&
+    textoJson(aiojson_obj_get(d.root, "access_token"), proximo.acesso, sizeof proximo.acesso) &&
+    bearerValido(proximo.acesso) &&
     inteiro(&d, d.root, "expires_in", 1, MDB_AUTH_VIDA_MAX, &expira);
-  if (ok) tk->expira = agora() + expira;
+  if (ok) {
+    const AioJsonNode *sc = aiojson_obj_get(d.root, "scope");
+    if (sc && (!textoJson(sc, scope, sizeof scope) || !scopeTemWrite(scope))) ok = 0;
+  }
+  if (ok) {
+    const AioJsonNode *rf = aiojson_obj_get(d.root, "refresh_token");
+    if (rf) ok = textoJson(rf, proximo.refresh, sizeof proximo.refresh) && textoSeguro(proximo.refresh, sizeof proximo.refresh);
+    else if (exigirRefresh || !proximo.refresh[0]) ok = 0;
+  }
+  if (ok) { proximo.expira = agora() + expira; *tk = proximo; }
+  apagarMemoria(&proximo, sizeof proximo);
   if (a.buf) apagarMemoria(a.buf, a.used);
   aiojson_arena_free(&a);
   return ok;
 }
 
 static MdbResultado publicarToken(Trabalho *t, MdbResultado r, const Token *tk, int novo) {
-  if (!travarAtual(t->ger)) return estado(MDB_SESSAO);
-  if (novo && ctx.fila.n && !limparFila()) r.estado = MDB_DISCO;
+  if (!travarAtual(t->ger)) {
+    if (!novo) {
+      NvPerfilSessao sessao = nv_perfil_sessao_ler();
+      if (nv_perfil_sessao_travar(sessao)) {
+        pthread_mutex_lock(&trava);
+        if (ctx.sessao == sessao && ctx.perfil > 0 && ctx.perfil != t->perfil &&
+            !strcmp(ctx.conta, t->conta) && oauthNoDiscoCorresponde(t->perfil, t->conta, tk))
+          (void)gravarTokenPara(t->perfil, t->conta, tk);
+        pthread_mutex_unlock(&trava);
+        nv_perfil_sessao_destravar();
+      }
+    }
+    return estado(MDB_SESSAO);
+  }
+  if (novo && (ctx.fila.n || !ctx.discoOk) && !limparFila()) r.estado = MDB_DISCO;
   ctx.token = *tk; // A rotacao ja ocorreu no servidor, mesmo se o disco falhar.
   if (novo) apagarMemoria(&ctx.pkce, sizeof ctx.pkce);
   if (!gravarToken(tk)) r.estado = MDB_DISCO;
@@ -750,7 +820,7 @@ static MdbResultado renovar(Trabalho *t, Token *tk) {
   MdbResultado r = oauthPedido(t, MDB_TOKEN, tk->cliente, "refresh_token", "refresh_token", tk->refresh,
                                 NULL, NULL, &resp);
   if (r.estado == MDB_OK) {
-    if (!tokenResposta(&resp, tk)) r.estado = MDB_FORMATO;
+    if (!tokenResposta(&resp, tk, 0)) r.estado = MDB_FORMATO;
     else r = publicarToken(t, r, tk, 0);
   } else if (r.estado == MDB_HTTP && (r.http == 400 || r.http == 401 || r.http == 403)) {
     // An OAuth error does not reject the queued sync mutation.
@@ -831,7 +901,7 @@ MdbResultado mdblist_oauth_trocar_codigo(unsigned long long ger, const char *cod
     identidade(fluxo.state, tk.vinculo);
     r = oauthPedido(&t, MDB_TOKEN, fluxo.cliente, "authorization_code", "code", code, &fluxo, NULL, &resp);
     if (r.estado == MDB_OK) {
-      if (!tokenResposta(&resp, &tk)) r.estado = MDB_FORMATO;
+      if (!tokenResposta(&resp, &tk, 1)) r.estado = MDB_FORMATO;
       else r = publicarToken(&t, r, &tk, 1);
     }
     apagarMemoria(&tk, sizeof tk);
@@ -1129,6 +1199,7 @@ MdbResultado mdblist_sync_enfileirar(unsigned long long ger, const MdbEvento *ev
   if (!travarAtual(ger)) return estado(MDB_SESSAO);
   MdbEstado e = MDB_OK;
   const char *vinculo = vinculoAtual();
+  if (!ctx.discoOk) ctx.discoOk = carregarFila();
   if (!ctx.discoOk) e = MDB_DISCO;
   else if (!*vinculo) e = MDB_SEM_CREDENCIAL;
   else if (ctx.fila.n && strcmp(vinculo, ctx.fila.vinculo)) e = MDB_DISCO;
@@ -1139,14 +1210,26 @@ MdbResultado mdblist_sync_enfileirar(unsigned long long ger, const MdbEvento *ev
     if (!scrobble(item.operacao)) item.progresso = 0;
     if (item.operacao != MDB_MARCAR_VISTO && item.operacao != MDB_MARCAR_DROPPED) item.quando[0] = 0;
     if (duplicado(&item)) e = MDB_DUPLICADO;
-    else if (ctx.fila.n == MDB_FILA_MAX) e = MDB_CHEIO;
     else {
-      if (!ctx.fila.n) strcpy(ctx.fila.vinculo, vinculo);
-      ctx.fila.itens[ctx.fila.n++] = item;
-      if (!gravarFila(&ctx.fila, 0)) {
-        ctx.fila.n--;
-        if (!ctx.fila.n) ctx.fila.vinculo[0] = 0;
-        e = MDB_DISCO;
+      Fila proxima = ctx.fila;
+      if (scrobble(item.operacao)) {
+        unsigned dst = 0;
+        for (unsigned i = 0; i < proxima.n; i++) {
+          const MdbEvento *p = &proxima.itens[i];
+          if (scrobble(p->operacao) && eventoMesmaMidia(p, &item)) {
+            if (i == 0) { proxima.falhas = 0; proxima.tentarEm = 0; }
+            continue;
+          }
+          proxima.itens[dst++] = *p;
+        }
+        proxima.n = dst;
+      }
+      if (proxima.n == MDB_FILA_MAX) e = MDB_CHEIO;
+      else {
+        if (!proxima.n) strcpy(proxima.vinculo, vinculo);
+        proxima.itens[proxima.n++] = item;
+        if (!gravarFila(&proxima, 0)) e = MDB_DISCO;
+        else ctx.fila = proxima;
       }
     }
   }
@@ -1201,7 +1284,8 @@ static MdbEstado validarEnvio(const RedeResposta *resp, MdbOperacao op) {
 
 static MdbResultado registrarEnvio(MdbResultado r) {
   if (r.estado == MDB_OK || r.estado == MDB_RECUSADO ||
-      (r.estado == MDB_HTTP && (r.http == 400 || r.http == 404 || r.http == 422))) {
+      (r.estado == MDB_HTTP && r.http >= 400 && r.http < 500 &&
+       r.http != 401 && r.http != 403 && r.http != 408 && r.http != 429)) {
     unsigned falhas = ctx.fila.falhas;
     long long anterior = ctx.fila.tentarEm;
     ctx.fila.falhas = 0;
@@ -1215,14 +1299,16 @@ static MdbResultado registrarEnvio(MdbResultado r) {
     ctx.fila.n--;
     memmove(ctx.fila.itens, ctx.fila.itens + 1, ctx.fila.n * sizeof ctx.fila.itens[0]);
   } else if (r.estado == MDB_REDE || r.estado == MDB_FORMATO ||
-             (r.estado == MDB_HTTP && (r.http >= 500 || r.http == 401 || r.http == 403 || r.http == 408))) {
+             r.estado == MDB_SEM_CREDENCIAL || r.estado == MDB_HTTP) {
+    MdbEstado orig = r.estado;
     if (ctx.fila.falhas < 16) ctx.fila.falhas++;
     unsigned atraso = 30u << (ctx.fila.falhas > 8 ? 7 : ctx.fila.falhas - 1);
-    if (atraso > MDB_RETRY_MAX || r.http == 401 || r.http == 403) atraso = MDB_RETRY_MAX;
+    if (atraso > MDB_RETRY_MAX || r.http == 401 || r.http == 403 || orig == MDB_SEM_CREDENCIAL)
+      atraso = MDB_RETRY_MAX;
     ctx.fila.tentarEm = agora() + atraso;
     gravarFila(&ctx.fila, 0);
-    r.estado = MDB_AGUARDAR;
     r.tentar_em = ctx.fila.tentarEm;
+    if (orig != MDB_SEM_CREDENCIAL) r.estado = MDB_AGUARDAR;
   }
   return r;
 }
@@ -1233,6 +1319,7 @@ MdbResultado mdblist_sync_enviar(unsigned long long ger) {
   if (r.estado != MDB_OK) return r;
   MdbEvento e;
   if (!travarAtual(ger)) return terminar(&t, estado(MDB_SESSAO));
+  if (!ctx.discoOk) ctx.discoOk = carregarFila();
   if (!ctx.discoOk) r.estado = MDB_DISCO;
   else if (!ctx.fila.n) r.estado = MDB_VAZIO;
   else if (strcmp(vinculoAtual(), ctx.fila.vinculo)) r.estado = MDB_SEM_CREDENCIAL;

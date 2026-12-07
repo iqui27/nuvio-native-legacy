@@ -160,7 +160,12 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 assert grant == 'refresh_token' and form == {'refresh_token': refresh}
                 renewals += 1
-                access, refresh = f'mock-access-secret-{renewals}', f'mock-refresh+&secret-{renewals}'
+                access = f'mock-access-secret-{renewals}'
+                if renewals == 1:
+                    self.reply(200, {'access_token': access, 'token_type': 'Bearer',
+                                     'scope': 'read write', 'expires_in': 2592000})
+                    return
+                refresh = f'mock-refresh+&secret-{renewals}'
             self.reply(200, {'access_token': access, 'refresh_token': refresh, 'token_type': 'Bearer',
                              'scope': 'write', 'expires_in': 2592000})
         elif path == '/oauth/introspect/':
@@ -197,6 +202,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(401, {'error': 'expired'})
             assert renewals == 2 and auth == 'Bearer mock-access-secret-2'
             return self.reply(200, {'added': 1, 'existing': 0, 'not_found': 0})
+        if url.path == '/scrobble/stop' and payload.get('show', {}).get('ids', {}).get('tmdb') == 45:
+            return self.reply(200, {'action': 'stop', 'progress': payload['progress']})
+        if title == 410:
+            return self.reply(410, {'error': 'gone'})
+        if title == 42900:
+            return self.reply(429, {'error': key}, {'Retry-After': '99999999'})
         if title in (42, 43, 44):
             assert url.path == '/watchlist/items/add'
             if title == 42:
