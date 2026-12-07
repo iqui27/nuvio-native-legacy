@@ -494,9 +494,13 @@ static int itemDeEx(const PxConta *c, const char *ini, const char *fim, CatItem 
   else if (!strcmp(tipo, "collection")) copiar(it->tipo, sizeof it->tipo, "group");
   else if (!strcmp(tipo, "playlist")) copiar(it->tipo, sizeof it->tipo, "list");
   else return 0;
+  txtRaiz(ini, fim, "editionTitle", it->servidorEdicao, sizeof it->servidorEdicao);
   guidsDe(ini, fim, imdb, &tmdb, NULL);
-  if (canonico && it->tipo[0] != 'g' && it->tipo[0] != 'l' && imdb[0]) copiar(it->imdb, sizeof it->imdb, imdb);
-  else if (canonico && it->tipo[0] != 'g' && it->tipo[0] != 'l' && tmdb > 0) snprintf(it->imdb, sizeof it->imdb, "tmdb:%ld", tmdb);
+  // Editions can share an IMDb/TMDB GUID and still have distinct ratingKeys.
+  if (canonico && !it->servidorEdicao[0] && it->tipo[0] != 'g' && it->tipo[0] != 'l' && imdb[0])
+    copiar(it->imdb, sizeof it->imdb, imdb);
+  else if (canonico && !it->servidorEdicao[0] && it->tipo[0] != 'g' && it->tipo[0] != 'l' && tmdb > 0)
+    snprintf(it->imdb, sizeof it->imdb, "tmdb:%ld", tmdb);
   else if (!jfid_montar_p(JFID_PREFIXO_PLEX, it->imdb, sizeof it->imdb, c->servidorId, rk)) return 0;
   txtRaiz(ini, fim, "title", it->titulo, sizeof it->titulo);
   txtRaiz(ini, fim, "summary", it->sinopse, sizeof it->sinopse);
@@ -870,6 +874,7 @@ int px_ler_fontes(const PxConta *c, const char *rk, const char *corpo, size_t n,
                   const signed char *direto, PxPlayback *out) {
   const char *ai, *af, *p, *mi, *mf;
   double durItem;
+  char edicao[sizeof out->sessao[0].edicao] = "";
   int idx = 0, nInfo;
   PxMidiaInfo info[PX_FONTES_MAX];
   JfBackend b = jellyfin_backend();
@@ -883,14 +888,25 @@ int px_ler_fontes(const PxConta *c, const char *rk, const char *corpo, size_t n,
   af = depoisElemento(p);
   if (!af || !blocoRaiz(p, af, "Media", &mi, &mf)) return PX_ERR_FORMATO;
   durItem = numRaiz(p, af, "duration", 0);
+  txtRaiz(p, af, "editionTitle", edicao, sizeof edicao);
   p = mi + 1;
   while (out->n < PX_FONTES_MAX && (p = elemento(p, mf)) != NULL) {
     const char *f = depoisElemento(p), *pi, *pf, *q;
-    char key[400] = "", cont[16] = "", nomeV[96] = "";
+    char key[400] = "", cont[16] = "", nomeV[160], midiaId[sizeof out->sessao[0].midiaId] = "";
     double dur, tam;
     int k;
     if (!f) break;
     if (*p != '{') { p = f; idx++; continue; }
+    const char *midia = valorRaiz(p, f, "id");
+    if (midia && *midia == '"') txtRaiz(p, f, "id", midiaId, sizeof midiaId);
+    else if (midia) {
+      size_t digitos = strspn(midia, "0123456789");
+      if (digitos && digitos < sizeof midiaId && strchr(" \r\t\n,}", midia[digitos])) {
+        memcpy(midiaId, midia, digitos);
+        midiaId[digitos] = 0;
+      }
+    }
+    if (!soDigitos(midiaId, sizeof midiaId - 1)) midiaId[0] = 0;
     dur = numRaiz(p, f, "duration", durItem);
     txtRaiz(p, f, "container", cont, sizeof cont);
     key[0] = 0; tam = 0; q = NULL;
@@ -898,7 +914,8 @@ int px_ler_fontes(const PxConta *c, const char *rk, const char *corpo, size_t n,
       const char *qf = depoisElemento(q);
       if (qf) { txtRaiz(q, qf, "key", key, sizeof key); tam = numRaiz(q, qf, "size", 0); }
     }
-    snprintf(nomeV, sizeof nomeV, "Plex · v%d", idx + 1);
+    if (edicao[0]) snprintf(nomeV, sizeof nomeV, "%s · v%d", edicao, idx + 1);
+    else snprintf(nomeV, sizeof nomeV, "Plex · v%d", idx + 1);
     // Only server-relative part keys are accepted: the key is pasted into the
     // stream URL together with the token.
     if (strncmp(key, "/library/parts/", 15) || strpbrk(key, " \"'<>\\\r\n") ) { p = f; idx++; continue; }
@@ -921,6 +938,8 @@ int px_ler_fontes(const PxConta *c, const char *rk, const char *corpo, size_t n,
       memset(sp, 0, sizeof *sp);
       memset(s, 0, sizeof *s);
       copiar(sp->ratingKey, sizeof sp->ratingKey, rk);
+      copiar(sp->midiaId, sizeof sp->midiaId, midiaId);
+      copiar(sp->edicao, sizeof sp->edicao, edicao);
       sp->midia = idx;
       sp->metodo = metodo;
       sp->duracaoMs = dur > 0 ? (long long)dur : 0;

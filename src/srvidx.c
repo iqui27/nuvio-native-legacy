@@ -411,15 +411,19 @@ static void vistoArquivo(char *dst, size_t tam, int perfil, const char *tipoSrv)
 
 // Diario por servidor (tag): trocar de servidor do mesmo tipo nao apaga nem
 // mistura as marcas pendentes de outro.
-static void vistoArquivoTag(char *dst, size_t tam, int perfil, const char *tipoSrv, const char *tag) {
-  char t[25];
+static void vistoTag(const char *tag, char t[SRV_VISTO_TAG_MAX + 1]) {
   int j = 0;
-  if (tag) for (int i = 0; tag[i] && j < 24; i++) {
+  if (tag) for (int i = 0; tag[i] && j < SRV_VISTO_TAG_MAX; i++) {
     char c = tag[i];
     if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') t[j++] = c;
   }
   t[j] = 0;
-  if (j) snprintf(dst, tam, "srvvisto-p%d-%s-%s.txt", perfil, tipoSrv, t);
+}
+
+static void vistoArquivoTag(char *dst, size_t tam, int perfil, const char *tipoSrv, const char *tag) {
+  char t[SRV_VISTO_TAG_MAX + 1];
+  vistoTag(tag, t);
+  if (t[0]) snprintf(dst, tam, "srvvisto-p%d-%s-%s.txt", perfil, tipoSrv, t);
   else vistoArquivo(dst, tam, perfil, tipoSrv);
 }
 
@@ -430,26 +434,26 @@ static void vistoTagsArquivo(char *dst, size_t tam, int perfil, const char *tipo
   snprintf(dst, tam, "srvvisto-p%d-%s-tags.txt", perfil, tipoSrv);
 }
 static void vistoTagsLembrar(int perfil, const char *tipoSrv, const char *tag) {
-  char nome[64], t[25];
-  int j = 0;
-  for (int i = 0; tag && tag[i] && j < 24; i++) {
-    char c = tag[i];
-    if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') t[j++] = c;
-  }
-  t[j] = 0;
-  if (!j) return;
+  char nome[96], t[SRV_VISTO_TAG_MAX + 1];
+  vistoTag(tag, t);
+  if (!t[0]) return;
   vistoTagsArquivo(nome, sizeof nome, perfil, tipoSrv);
   char *txt = dados_ler(nome);
   if (txt) {
-    if (strstr(txt, t)) { free(txt); return; }
-    size_t cap = strlen(txt) + 32;
+    size_t len = strlen(t);
+    for (const char *p = txt; *p;) {
+      size_t n = strcspn(p, "\n");
+      if (n == len && !memcmp(p, t, n)) { free(txt); return; }
+      p += n + (p[n] == '\n');
+    }
+    size_t cap = strlen(txt) + len + 2;
     char *nv = malloc(cap);
     if (!nv) { free(txt); return; }
     snprintf(nv, cap, "%s%s\n", txt, t);
     dados_gravar_leve(nome, nv);
     free(nv); free(txt);
   } else {
-    char nv[32];
+    char nv[SRV_VISTO_TAG_MAX + 2];
     snprintf(nv, sizeof nv, "%s\n", t);
     dados_gravar_leve(nome, nv);
   }
@@ -491,7 +495,7 @@ void srvvisto_remover_idx(SrvVistoEnt *v, int *n, int i) {
 }
 
 int srvvisto_gravar(int perfil, const char *tipoSrv, const char *tag, const SrvVistoEnt *v, int n) {
-  char nome[64], *buf;
+  char nome[96], *buf;
   size_t cap, k;
   int ok;
   if (perfil < 0 || !tipoSrv || !tipoSrv[0] || !tag || !tag[0]) return 0;
@@ -517,13 +521,14 @@ int srvvisto_gravar(int perfil, const char *tipoSrv, const char *tag, const SrvV
 }
 
 int srvvisto_carregar(int perfil, const char *tipoSrv, const char *tag, SrvVistoEnt *out, int max) {
-  char nome[64], *txt, ft[64];
+  char nome[96], *txt, ft[64];
   int n = 0;
   const char *p;
   if (perfil < 0 || !tipoSrv || !tipoSrv[0] || !tag || !tag[0] || !out || max <= 0) return 0;
   vistoArquivoTag(nome, sizeof nome, perfil, tipoSrv, tag);
   txt = dados_ler(nome);
   if (!txt) {
+    if (strchr(tag, '-')) return 0; // a user-scoped journal never inherits a legacy queue
     // Diario legado (pre-tag): as marcas pendentes gravadas antes do upgrade
     // continuam valendo para a mesma tag do servidor.
     vistoArquivo(nome, sizeof nome, perfil, tipoSrv);
@@ -577,8 +582,8 @@ void srvvisto_apagar(int perfil, const char *tipoSrv) {
     for (const char *p = txt; *p;) {
       const char *eol = strchr(p, '\n');
       size_t len = eol ? (size_t)(eol - p) : strlen(p);
-      char tag[25];
-      if (len > 24) len = 24;
+      char tag[SRV_VISTO_TAG_MAX + 1];
+      if (len > SRV_VISTO_TAG_MAX) len = SRV_VISTO_TAG_MAX;
       memcpy(tag, p, len); tag[len] = 0;
       if (tag[0]) srvvisto_apagar_tag(perfil, tipoSrv, tag);
       p = eol ? eol + 1 : p + strlen(p);
@@ -589,7 +594,7 @@ void srvvisto_apagar(int perfil, const char *tipoSrv) {
 }
 
 void srvvisto_apagar_tag(int perfil, const char *tipoSrv, const char *tag) {
-  char nome[64];
+  char nome[96];
   if (perfil < 0 || !tipoSrv || !tipoSrv[0]) return;
   vistoArquivoTag(nome, sizeof nome, perfil, tipoSrv, tag);
   dados_apagar(nome);
