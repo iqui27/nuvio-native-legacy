@@ -43,6 +43,7 @@
 #include "dvr.h"
 #include "edremoto.h"
 #include "menu.h"
+#include "idiomacod.h"
 #include <math.h>
 #include <unistd.h>
 #include <pthread.h>
@@ -1878,7 +1879,7 @@ static void activate(int id){
   if(id==1106){g5ui_open("multiview-2");return;}
   if(id>=1100&&id<=1105){   /* guide top bar: Grade, Cartoes, Esportes, Filmes e series, Buscar, Opcoes */
     int n=id-1100;nav=-1;
-    if(gv_is(screen)){if(n==3)g5ui_open("vod-filmes");else if(n==5){sources_options=0;gv_go("ajustes");}else if(n==4)gv_go("busca");else{gv_zone=5;focus=id;gv_go(n==0?"grade":n==1?"cartoes":"esportes-ligas");}return;}
+    if(gv_is(screen)){if(n==3)g5ui_open("vod-filmes");else if(n==5){sources_options=0;gv_go("opcoes");focus=5100;}else if(n==4){query[0]=0;gv_go("busca-tv");focus=5150;}else{gv_zone=5;focus=id;gv_go(n==0?"grade":n==1?"cartoes":"esportes-ligas");}return;}
     if(episodes_mode&&series_catalog){free(inventory);inventory=series_catalog;series_catalog=NULL;count=series_count;selected=parent_series;}episodes_mode=0;
     if(n==3){g5ui_open("vod-filmes");return;}
     if(n==5){sources_options=0;if(!strcmp(screen,"fontes-gerenciar"))gv_go("ajustes");else{gv_saida[0]=0;gv_voltar();gv_go("ajustes");}return;}
@@ -2439,7 +2440,7 @@ int g5ui_provider_epg(void){return !committed||(sources_adding?sources_saved_dra
  * ========================================================================== */
 /* Desktop: start right of the native sidebar, like Home/Explore; TV keeps 48..1872. */
 #define GV_X (layout_desktop_ativo()?ajustes_conteudo_x():48.0f)
-#define GV_W (layout_desktop_ativo()?NV_TELA_W-48.0f-GV_X:1824.0f)
+#define GV_W (layout_desktop_ativo()?NV_TELA_W-48.0f-GV_X:NV_TELA_W-96.0f)   /* TV: 1824 */
 #define GV_SB_W 360.0f
 #define GV_MX (GV_X+384.0f*gv_side)
 #define GV_MW (GV_W-384.0f*gv_side)
@@ -3548,6 +3549,11 @@ static void gv_go(const char *name){
     snprintf(gv_pagina,sizeof gv_pagina,"%s",name);gv_npilha=0;
   }
   go(name);
+  if(!strcmp(name,"opcoes")){gd_aj_rolar=gd_aj_rolar_v=0;memset(gd_op_h,0,sizeof gd_op_h);gd_op_fim=0;
+#ifdef NV_TOUCH_UI
+    toquerol_limpar(&gd_op_touch);
+#endif
+  }
   if(!strcmp(name,"ajustes")){gv_aj_sub=0;gv_aj_scroll=0;gv_gfolha.ok=0;
 #ifdef NV_TOUCH_UI
     toquerol_limpar(&gv_aj_touch);
@@ -3614,23 +3620,42 @@ static void gv_assistir(const char *id){
   if(player_mini_no_guia_ativo()&&!strcmp(guia_canal_grupo_id(id),guia_canal_grupo_id(player_id_canal())))guia_pedir_canal_id(id);
   else{guia_registrar_reproducao(id);guia_pedir_preview_id(id);}
 }
+/* Ir para canal: OK e os 2 s confirmam pelo mesmo caminho. A linha destacada
+ * passa a ser o canal escolhido quando ele esta na janela da grade; senao a
+ * previa automatica fica travada ate o proximo movimento de foco, para nao
+ * pedir de volta o canal anterior 600 ms depois. */
+static int gv_prev_trava_lin=-1;
+static void gv_numero_confirmar(void){
+  const char *id=NULL;int alvo=gv_numero_alvo(&id,NULL);
+  char escolhido[96]="";if(alvo>=0&&id)snprintf(escolhido,sizeof escolhido,"%s",id);
+  gv_numero[0]=0;gv_numero_desde=0;
+  if(!strcmp(screen,"numero"))gv_voltar();
+  if(!escolhido[0])return;
+  int achou=0;
+  for(int k=0;k<gv_n;k++)if(!strcmp(gv_ch[k].id,escolhido)){gv_lin=gv_off+k;gv_zone=gv_cartoes()?gv_zone:0;gv_janela();achou=1;break;}
+  gv_prev_trava_lin=achou?-1:gv_lin;
+  gv_assistir(escolhido);
+}
 static int gv_activate(void){
   GVCh *c;
-  if(!strcmp(screen,"numero")){const char *id=NULL;int t=gv_numero_alvo(&id,NULL);gv_numero[0]=0;gv_numero_desde=0;gv_voltar();if(t>=0)gv_assistir(id);return 1;}
-  if(focus==1410){GVCh *sc=gd_canal_heroi();if(sc){guia_fixar_id(sc->id,1);gv_snap_force=1;}gv_zone=0;return 1;}
-  if(focus==1411){GVCh *sc=gd_canal_heroi();if(sc)guia_sugestao_fixar_dispensar(sc->id);gv_zone=0;return 1;}
+  if(!strcmp(screen,"numero")){gv_numero_confirmar();return 1;}
+  /* Smart Pin: so a partir da faixa, e no canal que a faixa nomeia. */
+  if((focus==1410||focus==1411)&&gv_is(screen)&&!gv_overlay()&&gv_zone==7&&gd_faixa()==1){
+    GVCh *sc=gd_sugerido();
+    if(sc){if(focus==1410)guia_fixar_id(sc->id,1);else guia_sugestao_fixar_dispensar(sc->id);gv_snap_force=1;}
+    gv_zone=0;focus=-1;return 1;}
   if(focus==1415&&!gv_overlay()){ajustes_definir_guia_previa_sem_som(!ajustes_guia_previa_sem_som());return 1;}
-  if(gv_is(screen)&&!gv_overlay()&&gv_zone==7&&(focus==1710||focus==1711)){
+  if(gv_is(screen)&&!gv_overlay()&&gv_zone==7&&gd_faixa()==2&&(focus==1710||focus==1711)){
     if(focus==1710){guia_recarregar(0);gv_snap_force=1;}
     else{c=gv_canal_focado_ou_primeiro();snprintf(livetv_diag_canal,sizeof livetv_diag_canal,"%s",c?c->id:"");livetv_diag_pedida=1;}
     return 1;}
   if(!strcmp(screen,"opcoes")){
     if(focus>=5100&&focus<=5105){
-      int sport=gd_filtro_cat("sport"),film=gd_filtro_cat("film");
+      int filtro=focus,sport=gd_filtro_cat("sport"),film=gd_filtro_cat("film");
       gv_voltar();
-      if(focus==5102){gv_tdesl=0;gv_tfoc=0;gv_snap_force=1;gv_go("catchup");gv_zone=0;return 1;}
+      if(filtro==5102){gv_tdesl=0;gv_tfoc=0;gv_snap_force=1;gv_go("catchup");gv_zone=0;return 1;}
       gv_fonte[0]=0;
-      const char *g=focus==5101?GV_FAV:focus==5103?GV_RECENT:focus==5104&&sport>=0?gv_cat[sport]:focus==5105&&film>=0?gv_cat[film]:"";
+      const char *g=filtro==5101?GV_FAV:filtro==5103?GV_RECENT:filtro==5104&&sport>=0?gv_cat[sport]:filtro==5105&&film>=0?gv_cat[film]:"";
       char grupo[64];snprintf(grupo,sizeof grupo,"%s",g);
       gv_filtrar(grupo,gv_cartoes()?"cartoes":"grade");return 1;}
     if(focus==5110){gd_doca_alta=!gd_doca_alta;return 1;}
@@ -3898,10 +3923,10 @@ static void gv_point_focus(int id){
   if(id>=1100&&id<=1107)gv_zone=5;
   else if(id==1314)gv_zone=2;
   else if(id>=1400&&id<=1406){gv_zone=1;gv_pin=id==1406?gv_npins:id-1400;}
-  else if(id==1410||id==1411||id==1710||id==1711){gv_zone=7;focus=id;}
+  else if(((id==1410||id==1411)&&gd_faixa()==1)||((id==1710||id==1711)&&gd_faixa()==2)){gv_zone=7;focus=id;}
   else if(id>=1650&&id<1656){gv_zone=6;gd_cart_lado=0;gv_card=id-1650;}
-  else if(!gv_cartoes()&&id>=1500&&id<1500+gv_match){gv_zone=0;gv_lin=id-1500;gv_janela();}
-  else if(id>=1600&&id<1600+gv_match){gv_zone=6;gd_cart_lado=1;gd_cart_lin=gv_lin=id-1600;}
+  else if(!gv_cartoes()&&id>=GD_ID_LINHA&&id<GD_ID_LINHA+gv_match){gv_zone=0;gv_lin=id-GD_ID_LINHA;gv_janela();}
+  else if(gv_cartoes()&&id>=GD_ID_CARTAO&&id<GD_ID_CARTAO+gv_match){gv_zone=6;gd_cart_lado=1;gd_cart_lin=gv_lin=id-GD_ID_CARTAO;}
 }
 static int gv_event(SDL_Keycode k,int repeat){
   int ok=k==SDLK_RETURN||k==SDLK_KP_ENTER;
@@ -3927,13 +3952,16 @@ static int gv_event(SDL_Keycode k,int repeat){
         if(focus<1104){focus=1104;return 1;}
         gv_zone=gv_zona_ok(1)?1:gv_cartoes()?6:0;return 1;
       }
-      if(gv_zone==7){gv_zone=0;return 1;}
+      if(gv_zone==7){gv_zone=0;focus=-1;return 1;}
       if(gv_zone==2){gv_zone=gv_zona_ok(1)?1:gv_cartoes()?6:0;return 1;}
       if(gv_zone==1){gv_zone=gv_cartoes()?6:0;return 1;}
     }
     guia_fechar();g5ui_close();return 1;}
   if(gv_lista()){
     if(gv_sports()&&gv_arrow(k)&&gs_arrow(k,repeat))return 1;
+    /* Folha aberta: as setas andam so entre os controles dela (o fundo nao se
+     * registra com folha aberta); sem vizinho, o foco fica onde esta. */
+    if(gv_overlay()&&!gv_sports()&&gv_arrow(k)){nav_spatial(k);return 1;}
     if(gv_zone==5&&k==SDLK_DOWN&&gv_return_focus>=1700){gv_zone=gv_return_zone;focus=gv_return_focus;return 1;}
     if(focus>=1100&&focus<=1107){
       if(k==SDLK_LEFT||k==SDLK_RIGHT){int next=focus+(k==SDLK_LEFT?-1:1);if(next<1100)gv_side_enter();else if(next<=1107)focus=next;return 1;}
@@ -4009,8 +4037,8 @@ static int gv_event(SDL_Keycode k,int repeat){
     if(focus!=f1&&focus!=f2)focus=f1;
     if(k==SDLK_LEFT){if(focus==f2)focus=f1;else gv_side_enter();}
     else if(k==SDLK_RIGHT){if(focus==f1)focus=f2;}
-    else if(k==SDLK_UP)gv_zone=1;
-    else if(k==SDLK_DOWN){gv_zone=0;gv_lin=gv_top;gv_janela();}
+    else if(k==SDLK_UP){gv_zone=1;focus=-1;}
+    else if(k==SDLK_DOWN){gv_zone=0;focus=-1;gv_lin=gv_top;gv_janela();}
     return 1;}
   if(k==SDLK_UP){
     if(gv_zone==0&&gv_lin>0)gv_mover_linha(-1);
@@ -4063,7 +4091,8 @@ static void gv_tecla_solta(SDL_Keycode k){
 static void gv_tick(void){
   static char preview_focus[80];static Uint32 preview_since;
   GVCh *c=gv_focus();
-  if(!gv_overlay()&&!gv_sports()&&(gv_zone==0||gv_zone==6)&&c&&guia_preview_ligado()&&ajustes_guia_previa_destacar()){
+  if(gv_prev_trava_lin>=0&&gv_prev_trava_lin!=gv_lin)gv_prev_trava_lin=-1;
+  if(gv_prev_trava_lin<0&&!gv_overlay()&&!gv_sports()&&(gv_zone==0||gv_zone==6)&&c&&guia_preview_ligado()&&ajustes_guia_previa_destacar()){
     if(strcmp(preview_focus,c->id)){snprintf(preview_focus,sizeof preview_focus,"%s",c->id);preview_since=SDL_GetTicks();}
     else if(SDL_GetTicks()-preview_since>=600&&strcmp(guia_preview_id(),c->id))guia_pedir_preview_id(c->id);
   }else{preview_focus[0]=0;preview_since=SDL_GetTicks();}
@@ -4079,10 +4108,6 @@ static void gv_tick(void){
     }
   }
   if(gv_numero[0]&&gv_numero_desde&&SDL_GetTicks()-gv_numero_desde>2000){
-    const char *id=NULL;
-    gv_numero_desde=0;
-    int alvo=gv_numero_alvo(&id,NULL);gv_numero[0]=0;
-    if(!strcmp(screen,"numero"))gv_voltar();
-    if(alvo>=0)gv_assistir(id);
+    gv_numero_confirmar();
   }
 }

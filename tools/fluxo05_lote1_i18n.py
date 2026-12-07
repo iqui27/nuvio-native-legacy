@@ -25,27 +25,27 @@ NOVAS = {
     "%d naplánováno · %d uloženo", "%d naplánované · %d uložené", "%d načrtovanih · %d shranjenih", "%d ütemezve · %d mentve", "%d suplanuota · %d išsaugota",
     "%d zakazano · %d sačuvano", "%d zakazano · %d sačuvano", "%d насрочени · %d запазени", "%d προγραμματισμένες · %d αποθηκευμένες", "%d terjadwal · %d tersimpan",
     "%d đã lên lịch · %d đã lưu", "予約 %d 件 · 保存 %d 件", "已预约 %d · 已保存 %d", "已預約 %d · 已儲存 %d", "%d مجدولة · %d محفوظة"],
-  "%d canais": [
-    "%d channels", "%d canale", "%d каналів", "%d каналов", "%d chaînes",
-    "%d Sender", "%d canales", "%d canali", "%d zenders", "%d kanałów",
-    "%d kanal", "%d canais", "%d kanaler", "%d kanaler", "%d kanaler",
-    "%d kanálů", "%d kanálov", "%d kanalov", "%d csatorna", "%d kanalai",
-    "%d kanala", "%d kanala", "%d канала", "%d κανάλια", "%d saluran",
-    "%d kênh", "%d チャンネル", "%d 个频道", "%d 個頻道", "%d قنوات"],
-  "%d canais · sincronizado há %ld min": [
-    "%d channels · synced %ld min ago", "%d canale · sincronizat acum %ld min", "%d каналів · синхронізовано %ld хв тому", "%d каналов · синхронизировано %ld мин назад", "%d chaînes · synchronisé il y a %ld min",
-    "%d Sender · vor %ld Min. synchronisiert", "%d canales · sincronizado hace %ld min", "%d canali · sincronizzato %ld min fa", "%d zenders · %ld min geleden gesynchroniseerd", "%d kanałów · zsynchronizowano %ld min temu",
-    "%d kanal · %ld dk önce eşitlendi", "%d canais · sincronizado há %ld min", "%d kanaler · synkad för %ld min sedan", "%d kanaler · synkroniseret for %ld min siden", "%d kanaler · synkronisert for %ld min siden",
-    "%d kanálů · synchronizováno před %ld min", "%d kanálov · synchronizované pred %ld min", "%d kanalov · sinhronizirano pred %ld min", "%d csatorna · %ld perce szinkronizálva", "%d kanalai · sinchronizuota prieš %ld min",
-    "%d kanala · sinhronizirano prije %ld min", "%d kanala · sinhronizovano pre %ld min", "%d канала · синхронизирано преди %ld мин", "%d κανάλια · συγχρονίστηκε πριν %ld λεπ.", "%d saluran · disinkronkan %ld mnt lalu",
-    "%d kênh · đồng bộ %ld phút trước", "%d チャンネル · %ld 分前に同期", "%d 个频道 · %ld 分钟前同步", "%d 個頻道 · %ld 分鐘前同步", "%d قنوات · مزامنة قبل %ld د"],
-  "%d de %d com guia · %s": [
-    "%d of %d with guide · %s", "%d din %d cu ghid · %s", "%d з %d з програмою · %s", "%d из %d с программой · %s", "%d sur %d avec guide · %s",
-    "%d von %d mit Programm · %s", "%d de %d con guía · %s", "%d su %d con guida · %s", "%d van %d met gids · %s", "%d z %d z programem · %s",
-    "%d / %d rehberli · %s", "%d de %d com guia · %s", "%d av %d med guide · %s", "%d af %d med guide · %s", "%d av %d med guide · %s",
-    "%d z %d s programem · %s", "%d z %d s programom · %s", "%d od %d z vodnikom · %s", "%d / %d műsorral · %s", "%d iš %d su gidu · %s",
-    "%d od %d s vodičem · %s", "%d od %d sa vodičem · %s", "%d от %d с програма · %s", "%d από %d με οδηγό · %s", "%d dari %d dengan panduan · %s",
-    "%d/%d có lịch · %s", "%d / %d 件に番組表 · %s", "%d/%d 有节目单 · %s", "%d/%d 有節目表 · %s", "%d من %d مع دليل · %s"],
+  "%s canais": [
+    "%s channels", "%s canale", "%s каналів", "%s каналов", "%s chaînes",
+    "%s Sender", "%s canales", "%s canali", "%s zenders", "%s kanałów",
+    "%s kanal", "%s canais", "%s kanaler", "%s kanaler", "%s kanaler",
+    "%s kanálů", "%s kanálov", "%s kanalov", "%s csatorna", "%s kanalai",
+    "%s kanala", "%s kanala", "%s канала", "%s κανάλια", "%s saluran",
+    "%s kênh", "%s チャンネル", "%s 个频道", "%s 個頻道", "%s قنوات"],
+  "%s canais · sincronizado há %ld min": [
+    "%s channels · synced %ld min ago", "%s canale · sincronizat acum %ld min", "%s каналів · синхронізовано %ld хв тому", "%s каналов · синхронизировано %ld мин назад", "%s chaînes · synchronisé il y a %ld min",
+    "%s Sender · vor %ld Min. synchronisiert", "%s canales · sincronizado hace %ld min", "%s canali · sincronizzato %ld min fa", "%s zenders · %ld min geleden gesynchroniseerd", "%s kanałów · zsynchronizowano %ld min temu",
+    "%s kanal · %ld dk önce eşitlendi", "%s canais · sincronizado há %ld min", "%s kanaler · synkad för %ld min sedan", "%s kanaler · synkroniseret for %ld min siden", "%s kanaler · synkronisert for %ld min siden",
+    "%s kanálů · synchronizováno před %ld min", "%s kanálov · synchronizované pred %ld min", "%s kanalov · sinhronizirano pred %ld min", "%s csatorna · %ld perce szinkronizálva", "%s kanalai · sinchronizuota prieš %ld min",
+    "%s kanala · sinhronizirano prije %ld min", "%s kanala · sinhronizovano pre %ld min", "%s канала · синхронизирано преди %ld мин", "%s κανάλια · συγχρονίστηκε πριν %ld λεπ.", "%s saluran · disinkronkan %ld mnt lalu",
+    "%s kênh · đồng bộ %ld phút trước", "%s チャンネル · %ld 分前に同期", "%s 个频道 · %ld 分钟前同步", "%s 個頻道 · %ld 分鐘前同步", "%s قنوات · مزامنة قبل %ld د"],
+  "%s de %s com guia · %s": [
+    "%s of %s with guide · %s", "%s din %s cu ghid · %s", "%s з %s з програмою · %s", "%s из %s с программой · %s", "%s sur %s avec guide · %s",
+    "%s von %s mit Programm · %s", "%s de %s con guía · %s", "%s su %s con guida · %s", "%s van %s met gids · %s", "%s z %s z programem · %s",
+    "%s / %s rehberli · %s", "%s de %s com guia · %s", "%s av %s med guide · %s", "%s af %s med guide · %s", "%s av %s med guide · %s",
+    "%s z %s s programem · %s", "%s z %s s programom · %s", "%s od %s z vodnikom · %s", "%s / %s műsorral · %s", "%s iš %s su gidu · %s",
+    "%s od %s s vodičem · %s", "%s od %s sa vodičem · %s", "%s от %s с програма · %s", "%s από %s με οδηγό · %s", "%s dari %s dengan panduan · %s",
+    "%s/%s có lịch · %s", "%s / %s 件に番組表 · %s", "%s/%s 有节目单 · %s", "%s/%s 有節目表 · %s", "%s من %s مع دليل · %s"],
   "%s · %s – %s · ao vivo": [
     "%s · %s – %s · live", "%s · %s – %s · în direct", "%s · %s – %s · наживо", "%s · %s – %s · в эфире", "%s · %s – %s · en direct",
     "%s · %s – %s · live", "%s · %s – %s · en vivo", "%s · %s – %s · in diretta", "%s · %s – %s · live", "%s · %s – %s · na żywo",
@@ -312,13 +312,13 @@ NOVAS = {
     "Uloženo", "Uložené", "Shranjeno", "Mentve", "Išsaugota",
     "Sačuvano", "Sačuvano", "Запазена", "Αποθηκευμένη", "Tersimpan",
     "Đã lưu", "保存済み", "已保存", "已儲存", "محفوظة"],
-  "Todos %d": [
-    "All %d", "Toate %d", "Усі %d", "Все %d", "Tous %d",
-    "Alle %d", "Todos %d", "Tutti %d", "Alle %d", "Wszystkie %d",
-    "Tümü %d", "Todos %d", "Alla %d", "Alle %d", "Alle %d",
-    "Vše %d", "Všetky %d", "Vsi %d", "Mind %d", "Visi %d",
-    "Svi %d", "Svi %d", "Всички %d", "Όλα %d", "Semua %d",
-    "Tất cả %d", "すべて %d", "全部 %d", "全部 %d", "الكل %d"],
+  "Todos %s": [
+    "All %s", "Toate %s", "Усі %s", "Все %s", "Tous %s",
+    "Alle %s", "Todos %s", "Tutti %s", "Alle %s", "Wszystkie %s",
+    "Tümü %s", "Todos %s", "Alla %s", "Alle %s", "Alle %s",
+    "Vše %s", "Všetky %s", "Vsi %s", "Mind %s", "Visi %s",
+    "Svi %s", "Svi %s", "Всички %s", "Όλα %s", "Semua %s",
+    "Tất cả %s", "すべて %s", "全部 %s", "全部 %s", "الكل %s"],
   "Todos os canais": [
     "All channels", "Toate canalele", "Усі канали", "Все каналы", "Toutes les chaînes",
     "Alle Sender", "Todos los canales", "Tutti i canali", "Alle zenders", "Wszystkie kanały",
@@ -362,6 +362,12 @@ NOVAS = {
     "Živě · zbývá %ld min", "Naživo · zostáva %ld min", "V živo · še %ld min", "Élő · még %ld perc", "Tiesiogiai · liko %ld min",
     "Uživo · još %ld min", "Uživo · još %ld min", "На живо · остават %ld мин", "Ζωντανά · απομένουν %ld λεπ.", "Langsung · sisa %ld mnt",
     "Trực tiếp · còn %ld phút", "放送中 · 残り %ld 分", "直播 · 剩余 %ld 分钟", "直播 · 剩餘 %ld 分鐘", "مباشر · متبقٍ %ld د"],
+  "Rever (guia)": ["Catch-up", "Reluare", "Перегляд", "Повтор", "Replay", "Zurückschauen", "Ver de nuevo", "Rivedi", "Terugkijken", "Powtórka", "Tekrar izle", "Rever", "Se igen", "Se igen", "Se igjen", "Zpětně", "Spätne", "Za nazaj", "Visszanézés", "Žiūrėti vėl", "Ponovno", "Ponovo", "Повторно", "Ξανά", "Tonton ulang", "Xem lại", "見逃し", "回看", "回看", "إعادة المشاهدة"],
+  "Filmes e séries (guia)": ["Movies & shows", "Filme și seriale", "Фільми та серіали", "Фильмы и сериалы", "Films et séries", "Filme und Serien", "Películas y series", "Film e serie TV", "Films en series", "Filmy i seriale", "Filmler ve diziler", "Filmes e séries", "Filmer och serier", "Film og serier", "Filmer og serier", "Filmy a seriály", "Filmy a seriály", "Filmi in serije", "Filmek és sorozatok", "Filmai ir serialai", "Filmovi i serije", "Filmovi i serije", "Филми и сериали", "Ταινίες και σειρές", "Film dan serial", "Phim lẻ và phim bộ", "映画とシリーズ", "电影和剧集", "電影和劇集", "الأفلام والمسلسلات"],
+  "Canais e programas (guia)": ["Channels and programs", "Canale și emisiuni", "Канали та передачі", "Каналы и передачи", "Chaînes et programmes", "Sender und Sendungen", "Canales y programas", "Canali e programmi", "Zenders en programma's", "Kanały i programy", "Kanallar ve programlar", "Canais e programas", "Kanaler och program", "Kanaler og programmer", "Kanaler og programmer", "Kanály a pořady", "Kanály a relácie", "Kanali in oddaje", "Csatornák és műsorok", "Kanalai ir laidos", "Kanali i emisije", "Kanali i emisije", "Канали и предавания", "Κανάλια και προγράμματα", "Saluran dan acara", "Kênh và chương trình", "チャンネルと番組", "频道和节目", "頻道和節目", "القنوات والبرامج"],
+  "1 dia": ["1 day", "1 zi", "1 день", "1 день", "1 jour", "1 Tag", "1 día", "1 giorno", "1 dag", "1 dzień", "1 gün", "1 dia", "1 dag", "1 dag", "1 dag", "1 den", "1 deň", "1 dan", "1 nap", "1 diena", "1 dan", "1 dan", "1 ден", "1 ημέρα", "1 hari", "1 ngày", "1日", "1天", "1天", "يوم واحد"],
+  "3 dias": ["3 days", "3 zile", "3 дні", "3 дня", "3 jours", "3 Tage", "3 días", "3 giorni", "3 dagen", "3 dni", "3 gün", "3 dias", "3 dagar", "3 dage", "3 dager", "3 dny", "3 dni", "3 dni", "3 nap", "3 dienos", "3 dana", "3 dana", "3 дни", "3 ημέρες", "3 hari", "3 ngày", "3日", "3天", "3天", "3 أيام"],
+  "%s · %d%% de correspondência": ["%s · %d%% match", "%s · potrivire %d%%", "%s · збіг %d%%", "%s · совпадение %d%%", "%s · correspondance %d %%", "%s · %d %% Übereinstimmung", "%s · coincidencia del %d%%", "%s · corrispondenza %d%%", "%s · %d%% overeenkomst", "%s · zgodność %d%%", "%s · %%%d eşleşme", "%s · %d%% de correspondência", "%s · %d %% matchning", "%s · %d %% match", "%s · %d %% treff", "%s · shoda %d %%", "%s · zhoda %d %%", "%s · ujemanje %d %%", "%s · %d%%-os egyezés", "%s · atitikimas %d %%", "%s · podudarnost %d%%", "%s · podudarnost %d%%", "%s · съвпадение %d%%", "%s · αντιστοιχία %d%%", "%s · cocok %d%%", "%s · khớp %d%%", "%s · 一致度 %d%%", "%s · 匹配度 %d%%", "%s · 符合度 %d%%", "%s · تطابق %d%%"],
 }
 
 def esc(s):

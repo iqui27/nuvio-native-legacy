@@ -879,6 +879,8 @@ void gfx_vidro_pilula_cheia(GfxRect r, float raio, float foco, float a);
 // Tinta do texto sobre a superficie de vidro: escura sobre a pilula branca do
 // foco, clara (235) no resto.
 int  gfx_vidro_tinta(float foco);
+// 1 = o vidro do quadro desfoca o fundo; 0 = chapado (o fundo passa nitido).
+int  gfx_vidro_fosco_efetivo(void);
 unsigned gfx_vidro_tinta_rgb(float foco);
 #define GFX_CINZA_RGB(tom) ((unsigned)(tom) * 65793u)
 #define GFX_RGB_BYTES(rgb) (int)(((rgb) >> 16) & 255u), (int)(((rgb) >> 8) & 255u), (int)((rgb) & 255u)

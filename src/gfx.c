@@ -5049,6 +5049,13 @@ void gfx_vidro_pilula_cheia(GfxRect r, float raio, float foco, float a) {
 }
 // Texto sobre a pilula cheia: a tinta que contrasta com o realce (escura sobre
 // realce claro, branca sobre escuro); fora do foco, o cinza claro de sempre.
+// 1 quando o vidro deste quadro desfoca o fundo de verdade; 0 no chapado
+// (efeitos minimos, sem fosco, captura, mini, giro): ai o fundo passa nitido
+// pelo scrim e quem desenha uma folha opaca precisa cobri-lo.
+int gfx_vidro_fosco_efetivo(void) {
+  return ajustes_vidro() && ajustes_vidro_fosco() && vidroFrost() && !efeitosMinimos &&
+         !snapAtivo && !miniAtiva && !giroOn;
+}
 int gfx_vidro_tinta(float foco) {
   if (layout_desktop_ativo() || foco < 0.5f) return 235;
   return ajustes_acento_tinta(NULL, NULL, NULL) < 0.5f ? 20 : 255;
