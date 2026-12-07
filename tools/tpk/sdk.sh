@@ -25,7 +25,7 @@ if [ "${NUVIO_TPK_GCC14:-0}" = 1 ]; then
   TPK_OBJDUMP=arm-webos-linux-gnueabi-objdump
   TPK_READELF=arm-webos-linux-gnueabi-readelf
   TPK_ZLIB=/opt/nuvio-zlib/lib/libz.a
-  TPK_EXEC=(qemu-arm -L /opt/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot)
+  TPK_EXEC=(qemu-arm-static -L /opt/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot)
 fi
 if [ "$NUVIO_CTR" = container ]; then
   if [ "${NUVIO_TPK_GCC14:-0}" = 1 ]; then

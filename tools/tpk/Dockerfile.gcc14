@@ -21,15 +21,13 @@ RUN case "$TARGETARCH" in \
     && tar -xzf /tmp/sdk.tar.gz -C /opt \
     && rm -f /tmp/sdk.tar.gz \
     && /opt/arm-webos-linux-gnueabi_sdk-buildroot/relocate-sdk.sh
-RUN for tool in gcc g++ ar ranlib objdump readelf strip; do \
-      ln -s "/opt/arm-webos-linux-gnueabi_sdk-buildroot/bin/arm-webos-linux-gnueabi-$tool" "/usr/local/bin/$tool"; \
-    done
+ENV PATH=/opt/arm-webos-linux-gnueabi_sdk-buildroot/bin:$PATH
 RUN curl -fsSL "$ZLIB_URL" -o /tmp/zlib.tar.gz \
     && echo "$ZLIB_SHA256  /tmp/zlib.tar.gz" | sha256sum -c - \
     && mkdir -p /tmp/zlib \
     && tar -xzf /tmp/zlib.tar.gz -C /tmp/zlib --strip-components=1 \
     && cd /tmp/zlib \
-    && CFLAGS="-fPIC" CC=arm-webos-linux-gnueabi-gcc AR=arm-webos-linux-gnueabi-ar \
+    && CFLAGS="-O2 -fPIC -march=armv7-a -mfloat-abi=softfp -mfpu=neon" CC=arm-webos-linux-gnueabi-gcc AR=arm-webos-linux-gnueabi-ar \
        RANLIB=arm-webos-linux-gnueabi-ranlib \
        ./configure --static --prefix=/opt/nuvio-zlib \
     && make -j"$(nproc)" \
@@ -39,15 +37,18 @@ COPY check-glibc.sh /usr/local/bin/nuvio-check-glibc
 RUN chmod 0755 /usr/local/bin/nuvio-check-glibc
 
 ENV NUVIO_TPK_CROSS=1 \
+    NUVIO_TPK_HOST=arm-webos-linux-gnueabi \
+    NUVIO_TPK_CROSS_PREFIX=arm-webos-linux-gnueabi- \
     NUVIO_SYSROOT=/opt/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot \
-    PATH=/opt/arm-webos-linux-gnueabi_sdk-buildroot/bin:$PATH \
     CC=arm-webos-linux-gnueabi-gcc \
     CXX=arm-webos-linux-gnueabi-g++ \
     AR=arm-webos-linux-gnueabi-ar \
     RANLIB=arm-webos-linux-gnueabi-ranlib \
     OBJDUMP=arm-webos-linux-gnueabi-objdump \
     READELF=arm-webos-linux-gnueabi-readelf \
+    STRIP=arm-webos-linux-gnueabi-strip \
     PKG_CONFIG_LIBDIR=/opt/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot/usr/lib/pkgconfig:/opt/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot/usr/share/pkgconfig \
+    CPPFLAGS="-I/opt/nuvio-zlib/include" \
     CFLAGS="-O2 -fPIC -march=armv7-a -mfloat-abi=softfp -mfpu=neon" \
     CXXFLAGS="-O2 -fPIC -march=armv7-a -mfloat-abi=softfp -mfpu=neon" \
     LDFLAGS="--sysroot=/opt/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot" \

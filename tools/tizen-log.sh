@@ -33,7 +33,5 @@ echo "conectado. Gravando em $SAIDA — use a TV normalmente, Ctrl+C para parar.
 if [ "$MODO" = "tudo" ]; then
   "$SDB_HELPER" -s "$SERIAL" log 2>&1 | tee "$SAIDA"
 else
-  "$SDB_HELPER" -s "$SERIAL" log 2>&1 | grep --line-buffered -E \
-    "NV-DIAG|NV-ERRO|\[arranque\]|\[mem\]|\[fios\]|\[tex\]|\[video\]|\[dados\]|\[t\]|\[desc\]|FPS=|Aborted|RuntimeError|OOM" \
-    | tee "$SAIDA"
+  "$SDB_HELPER" -s "$SERIAL" diag 2>&1 | tee "$SAIDA"
 fi

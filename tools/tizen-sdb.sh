@@ -58,13 +58,16 @@ normalize_target() {
   fi
 }
 
+is_network_target() {
+  [[ "$1" =~ :[0-9]+$ || "$1" == *.* ]]
+}
+
 serial_status() {
   local serial="$1" rows
   rows="$("$SDB" devices)"
-  grep -qE "^${serial}"$'\t'"device([[:space:]]|$)" <<<"$rows"
+  awk -F '\t' -v s="$serial" '$1 == s && $2 == "device" { found = 1 } END { exit !found }' <<<"$rows"
 }
 
-SDB="$(find_sdb)"
 TARGET=
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -82,6 +85,15 @@ if [ -z "$TARGET" ] && [ "$#" -gt 0 ] && [ "$1" != devices ]; then
 fi
 COMMAND="${1:-check}"
 [ "$#" -le 1 ] || die "argumentos extras"
+case "$COMMAND" in
+  devices|check|log|diag) ;;
+  *) usage; exit 2 ;;
+esac
+if [ "$COMMAND" != devices ] && [ "$COMMAND" != check ] && [ -z "$TARGET" ]; then
+  usage; exit 2
+fi
+
+SDB="$(find_sdb)"
 if [ -z "$TARGET" ] && [ "$COMMAND" = check ]; then
   mapfile -t online < <("$SDB" devices | awk -F '\t' '$2 == "device" { print $1 }')
   [ "${#online[@]}" -eq 1 ] || die "informe -s serial ou um alvo ip:porta"
@@ -91,21 +103,30 @@ if [ "$COMMAND" != devices ] && [ -z "$TARGET" ]; then
   usage; exit 2
 fi
 
+DIAG_FILTER='NV-DIAG|NV-ERRO|\[arranque\]|\[mem\]|\[fios\]|\[tex\]|\[video\]|\[dados\]|\[t\]|\[desc\]|FPS=|Aborted|RuntimeError|OOM'
+
 case "$COMMAND" in
   devices) exec "$SDB" devices ;;
   check)
-    if [[ "$TARGET" == *:* && "$TARGET" =~ :[0-9]+$ ]]; then
+    if is_network_target "$TARGET"; then
       "$SDB" connect "$TARGET" >/dev/null 2>&1 || die "nao conectou em $TARGET"
     fi
     serial_status "$TARGET" || die "alvo offline ou ausente: $TARGET"
     printf '%s\n' "$TARGET"
     ;;
   log|diag)
-    [ "$COMMAND" = diag ] && mode=diag || mode=log
-    "$SDB" connect "$TARGET" >/dev/null 2>&1 || true
+    if is_network_target "$TARGET"; then
+      "$SDB" connect "$TARGET" >/dev/null 2>&1 || true
+    fi
     serial_status "$TARGET" || die "alvo offline ou ausente: $TARGET"
-    if [ "$mode" = diag ]; then
-      exec "$SDB" -s "$TARGET" dlog
+    if [ "$COMMAND" = diag ]; then
+      set +e
+      "$SDB" -s "$TARGET" dlog 2>&1 | grep --line-buffered -E "$DIAG_FILTER"
+      rc=("${PIPESTATUS[@]}")
+      set -e
+      [ "${rc[0]}" -eq 0 ] || exit "${rc[0]}"
+      [ "${rc[1]}" -le 1 ] || exit "${rc[1]}"
+      exit 0
     fi
     exec "$SDB" -s "$TARGET" dlog
     ;;

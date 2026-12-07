@@ -61,7 +61,7 @@ if [ "$TARGET" = tpk ]; then
   set -- --cc="$CC"
   if [ "${NUVIO_TPK_CROSS:-0}" = 1 ]; then
     set -- "$@" --enable-cross-compile --arch=arm --target-os=linux \
-      --cross-prefix=arm-linux-gnueabi-
+      --cross-prefix="${NUVIO_TPK_CROSS_PREFIX:-arm-linux-gnueabi-}"
   fi
 else
   # DV path: TrueHD conversion and fixed DV audio (AAC/AC-3) decode TrueHD,

@@ -5,8 +5,11 @@ file=${1:?usage: check-glibc.sh FILE}
 readelf_bin=${READELF:-readelf}
 versions=$("$readelf_bin" -V "$file" 2>/dev/null) ||
   { echo "check-glibc: readelf failed for $file" >&2; exit 2; }
-bad=$(printf '%s\n' "$versions" | grep -oE 'GLIBC_[0-9]+\.[0-9]+([.][0-9]+)?' | awk -F'[_.]' '
-  { if (NF != 3 || ($2 + 0) > 2 || (($2 + 0) == 2 && ($3 + 0) > 30)) print }
+bad=$({ printf '%s\n' "$versions" | grep -oE 'GLIBC_[0-9]+\.[0-9]+([.][0-9]+)?' || true; } | awk -F'[_.]' '
+  {
+    maj = $2 + 0; min = $3 + 0; pat = (NF >= 4 ? $4 + 0 : 0)
+    if (NF < 3 || NF > 4 || maj > 2 || (maj == 2 && (min > 30 || (min == 30 && pat > 0)))) print
+  }
 ' | sort -u)
 [ -z "$bad" ] || {
   echo "check-glibc: $file requires unsupported versions: $bad" >&2
