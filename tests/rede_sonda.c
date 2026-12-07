@@ -34,7 +34,10 @@ int main(int argc, char **argv) {
     assert(!strcmp(mime, "application/json") && corpo == 7 && !stream_url_serve(url, NULL));
     snprintf(url, sizeof url, "%s/video", argv[1]);
     assert(rede_url_final_tipo(url, 2, NULL, fim, sizeof fim, &http, mime, sizeof mime, &corpo));
-    assert(!strcmp(mime, "video/mp4") && corpo == 64 && stream_url_serve(url, NULL)); }
+    assert(!strcmp(mime, "video/mp4") && corpo == 64 && stream_url_serve(url, NULL));
+    snprintf(url, sizeof url, "%s/nzb", argv[1]);
+    assert(rede_url_final_tipo(url, 2, NULL, fim, sizeof fim, &http, mime, sizeof mime, &corpo));
+    assert(!strcmp(mime, "application/x-nzb") && !stream_url_serve(url, NULL)); }
   snprintf(url, sizeof url, "%s/partial", argv[1]);
   assert(rede_url_final_cab(url, 2, NULL, fim, sizeof fim, &http) && http == 206);
   snprintf(url, sizeof url, "%s/redirect", argv[1]);
