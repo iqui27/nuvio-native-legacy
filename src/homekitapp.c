@@ -362,6 +362,27 @@ static int reconciliarLote(void *contexto) {
       pastasAntesMapeadas[i] = 1;
       pastasDepoisMapeadas[j] = 1;
     }
+    // Sem ID explicito, uma assinatura de fontes so e identidade quando e
+    // unica dos dois lados. Isso cobre grupo renomeado/expandido sem deixar
+    // uma pasta alheia com ID proprio ou uma duplicata herdar o pino.
+    for (int i = 0; i < anterior->nPastas; i++) {
+      if (pastasAntesMapeadas[i] || anterior->idPasta[i][0]) continue;
+      int repetidas = 0;
+      for (int k = 0; k < anterior->nPastas; k++)
+        if (!anterior->idPasta[k][0] && mesmasFontes(&anterior->pastas[i], &anterior->pastas[k])) repetidas++;
+      if (repetidas != 1) continue;
+      int j = -1, candidatos = 0;
+      for (int k = 0; k < novo->nPastas; k++) {
+        if (novo->idPasta[k][0] || !mesmasFontes(&anterior->pastas[i], &novo->pastas[k])) continue;
+        candidatos++;
+        if (!pastasDepoisMapeadas[k]) j = k;
+      }
+      if (candidatos != 1 || j < 0) continue;
+      pastaAntes[pastas] = anterior->pastas[i].id + sizeof "kit_" - 1;
+      pastaDepois[pastas++] = novo->pastas[j].id + sizeof "kit_" - 1;
+      pastasAntesMapeadas[i] = 1;
+      pastasDepoisMapeadas[j] = 1;
+    }
   } else if (corrompido) {
     HkLinha linhas[HK_GRUPOS_MAX];
     linhasGrupos(novo, linhas);

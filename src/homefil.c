@@ -456,17 +456,6 @@ static int cfDestinoConfere(const CfFixa *fixa, const ColFolder *pasta) {
   return !strcmp(fontes, fixa->fontesKit);
 }
 
-static const ColFolder *cfBuscarMesmasFontesUnica(const ColFolder *origem, const ColFolder *pastas, int n) {
-  const ColFolder *encontrada = NULL;
-  uint64_t fontes = cfFontesKit(origem);
-  for (int i = 0; i < n; i++) {
-    if (cfFontesKit(&pastas[i]) != fontes) continue;
-    if (encontrada) return NULL;
-    encontrada = &pastas[i];
-  }
-  return encontrada;
-}
-
 static const ColFolder *cfBuscarDestinoUnico(const CfFixa *fixa, const ColFolder *pastas, int n) {
   const ColFolder *encontrada = NULL;
   if (!fixa->fontesKit[0]) return NULL;
@@ -499,7 +488,6 @@ static int cfReconciliarDestino(CfFixa *fixa, const FilRemapeamento *mapa, const
       if (destino && !(paresPorId & (1u << j)) && cfFontesKit(destino) != cfFontesKit(pasta)) destino = NULL;
       break;
     }
-    if (!destino) destino = cfBuscarMesmasFontesUnica(pasta, novas, nNovas);
   } else if (temDestino) {
     if (!removendo) {
       destino = cfBuscarDestinoUnico(fixa, novas, nNovas);
