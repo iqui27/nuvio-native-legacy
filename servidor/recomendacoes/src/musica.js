@@ -13,61 +13,217 @@ const resp = (o, status = 200, extra = {}) => new Response(JSON.stringify(o), {
   status, headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", ...extra },
 });
 
-// MusicKit proof flow. KV is acceptable for the short-lived prototype only;
-// production must move token handoff to a Durable Object with atomic consume.
+// MusicKit proof flow. Credential handoff requires the MUSICA_PAIR Durable
+// Object: one object per pairing session serializes state transitions in its
+// private transactional storage, so only one consume can win and the state
+// survives runtime eviction/restart. Without that storage the phone can still
+// save the album, but the worker discards the Music User Token and never
+// offers handoff.
 export const MUSIC_AUTH_TTL = 10 * 60;
 const musicAuthKey = (id) => `mus-auth:${id}`;
 const randomId = () => base64url(crypto.getRandomValues(new Uint8Array(18))).slice(0, 24);
 const tokenOk = (s) => typeof s === "string" && /^[A-Za-z0-9._~-]{20,512}$/.test(s);
+const authResp = (o, status = 200) => resp(o, status, { "cache-control": "no-store" });
+const authIdOk = (id) => /^[A-Za-z0-9_-]{24}$/.test(id);
+
+export class MusicaPair {
+  constructor(ctx) { this.ctx = ctx; }
+  async alarm() { try { await this.ctx?.storage?.delete?.("session"); } catch {} }
+  async tx(fn) {
+    const storage = this.ctx?.storage;
+    if (!storage?.transaction) throw new Error("durable storage unavailable");
+    return storage.transaction(fn);
+  }
+  async vivoTxn(txn) {
+    const s = await txn.get("session");
+    if (!s) return null;
+    if (Date.now() >= s.expires) {
+      await txn.delete("session");
+      return null;
+    }
+    return s;
+  }
+  async txResp(fn) {
+    try {
+      const [obj, status = 200] = await this.tx(fn);
+      return authResp(obj, status);
+    } catch {
+      return authResp({ erro: "armazenamento duravel indisponivel" }, 503);
+    }
+  }
+  async fetch(req) {
+    if (req.method !== "POST") return authResp({ erro: "metodo nao permitido" }, 405);
+    let body = {}; try { body = await req.json(); } catch { return authResp({ erro: "json invalido" }, 400); }
+    const albumId = String(body.albumId || "").slice(0, 64);
+    if (body.op === "create") {
+      let expires = 0;
+      const out = await this.txResp(async (txn) => {
+        if (await this.vivoTxn(txn)) return [{ erro: "pareamento ja existe" }, 409];
+        const session = { state: "pending", albumId, musicUserToken: "", expires: Date.now() + MUSIC_AUTH_TTL * 1000 };
+        await txn.put("session", session);
+        expires = session.expires;
+        return [{ estado: "pending", handoff: true }];
+      });
+      if (expires) try { await this.ctx?.storage?.setAlarm?.(expires); } catch {}
+      return out;
+    }
+    if (body.op === "status") {
+      return this.txResp(async (txn) => {
+        const s = await this.vivoTxn(txn);
+        if (!s) return [{ erro: "pareamento expirado" }, 404];
+        return [{ estado: s.state, albumId: s.albumId, handoff: true }];
+      });
+    }
+    if (body.op === "beginSubmit") {
+      return this.txResp(async (txn) => {
+        const s = await this.vivoTxn(txn);
+        if (!s) return [{ erro: "pareamento expirado" }, 404];
+        if (s.state !== "pending") return [{ erro: "pareamento ja usado", estado: s.state }, 409];
+        s.state = "saving";
+        await txn.put("session", s);
+        return [{ estado: "saving" }];
+      });
+    }
+    if (body.op === "finishSubmit") {
+      return this.txResp(async (txn) => {
+        const s = await this.vivoTxn(txn);
+        if (!s) return [{ erro: "pareamento expirado" }, 404];
+        if (s.state !== "saving") return [{ erro: "pareamento ja usado", estado: s.state }, 409];
+        if (body.ok === true && tokenOk(body.musicUserToken)) {
+          s.state = "authorized";
+          s.musicUserToken = body.musicUserToken;
+          await txn.put("session", s);
+          return [{ estado: "authorized", handoff: true }];
+        }
+        s.state = "pending";
+        s.musicUserToken = "";
+        await txn.put("session", s);
+        return [{ estado: "pending" }];
+      });
+    }
+    if (body.op === "consume") {
+      return this.txResp(async (txn) => {
+        const s = await this.vivoTxn(txn);
+        if (!s) return [{ erro: "pareamento expirado" }, 404];
+        if (s.state !== "authorized") return [{ erro: "pareamento indisponivel para consumo", estado: s.state }, 409];
+        // A leitura, a remocao do token e a transicao ficam na mesma transacao
+        // transacional do Durable Object; por isso duas entregas nao podem vencer.
+        const token = s.musicUserToken;
+        s.musicUserToken = "";
+        s.state = "delivered";
+        await txn.put("session", s);
+        return [{ estado: "delivered", musicUserToken: token, albumId: s.albumId }];
+      });
+    }
+    return authResp({ erro: "operacao invalida" }, 400);
+  }
+}
+
+async function pairCall(env, id, op, extra = {}) {
+  const stub = env.MUSICA_PAIR.get(env.MUSICA_PAIR.idFromName(id));
+  const r = await stub.fetch(new Request("https://musica.pair/" + op, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op, ...extra }),
+  }));
+  let body = {}; try { body = await r.json(); } catch {}
+  return { r, body };
+}
+
+async function musicAuthState(env, id) {
+  if (!authIdOk(id)) return { erro: "pareamento invalido", status: 400 };
+  let doExpirou = false;
+  if (env?.MUSICA_PAIR) {
+    try {
+      const st = await pairCall(env, id, "status");
+      if (st.r.ok) return { modo: "do", session: st.body };
+      doExpirou = st.r.status === 404;
+    } catch {}
+  }
+  if (!env?.MUS) return doExpirou ? { erro: "pareamento expirado", status: 404 }
+                                   : { erro: "pareamento indisponivel", status: 503 };
+  const raw = await env.MUS.get(musicAuthKey(id));
+  if (!raw) return { erro: "pareamento expirado", status: 404 };
+  try { return { modo: "kv", session: JSON.parse(raw) }; }
+  catch { return { erro: "pareamento invalido", status: 400 }; }
+}
 
 export async function musicAuthCreate(env, albumId = "") {
-  if (!env?.MUS) return resp({ erro: "pareamento indisponivel" }, 503);
+  const limpo = String(albumId || "").slice(0, 64);
   const id = randomId();
-  await env.MUS.put(musicAuthKey(id), JSON.stringify({ state: "pending", albumId: String(albumId).slice(0, 64) }),
+  if (env?.MUSICA_PAIR) {
+    try {
+      const created = await pairCall(env, id, "create", { albumId: limpo });
+      if (created.r.ok) return authResp({ id, expiraEm: MUSIC_AUTH_TTL, estado: "pending", handoff: true });
+    } catch {}
+  }
+  if (!env?.MUS) return authResp({ erro: "pareamento indisponivel" }, 503);
+  await env.MUS.put(musicAuthKey(id), JSON.stringify({ state: "pending", albumId: limpo, handoff: false }),
     { expirationTtl: MUSIC_AUTH_TTL });
-  return resp({ id, expiraEm: MUSIC_AUTH_TTL, estado: "pending" });
+  return authResp({ id, expiraEm: MUSIC_AUTH_TTL, estado: "pending", handoff: false });
 }
 
 export async function musicAuthConfig(env, id) {
-  if (!env?.MUS || !/^[A-Za-z0-9_-]{24}$/.test(id)) return resp({ erro: "pareamento invalido" }, 400);
-  const raw = await env.MUS.get(musicAuthKey(id));
-  if (!raw) return resp({ erro: "pareamento expirado" }, 404);
-  if (!appleConfigured(env)) return resp({ erro: "Apple Music nao configurado" }, 503);
-  try { return resp({ developerToken: await tokenApple(env, Math.floor(Date.now() / 1000)) }); }
-  catch { return resp({ erro: "Apple Music indisponivel" }, 503); }
+  const found = await musicAuthState(env, id);
+  if (found.erro) return authResp({ erro: found.erro }, found.status);
+  if (!appleConfigured(env)) return authResp({ erro: "Apple Music nao configurado" }, 503);
+  try { return authResp({ developerToken: await tokenApple(env, Math.floor(Date.now() / 1000)) }); }
+  catch { return authResp({ erro: "Apple Music indisponivel" }, 503); }
 }
 
 export async function musicAuthSubmit(env, id, body, buscar = fetch) {
-  if (!env?.MUS || !/^[A-Za-z0-9_-]{24}$/.test(id)) return resp({ erro: "pareamento invalido" }, 400);
-  const raw = await env.MUS.get(musicAuthKey(id));
-  if (!raw) return resp({ erro: "pareamento expirado" }, 404);
-  let session; try { session = JSON.parse(raw); } catch { return resp({ erro: "pareamento invalido" }, 400); }
-  if (session.state !== "pending") return resp({ erro: "pareamento ja usado" }, 409);
+  const found = await musicAuthState(env, id);
+  if (found.erro) return authResp({ erro: found.erro }, found.status);
+  const session = found.session;
+  if (session.state !== "pending" && session.estado !== "pending") return authResp({ erro: "pareamento ja usado" }, 409);
   const token = body?.musicUserToken;
-  if (!tokenOk(token)) return resp({ erro: "Music User Token invalido" }, 400);
+  if (!tokenOk(token)) return authResp({ erro: "Music User Token invalido" }, 400);
   const albumId = String(body?.albumId || session.albumId || "").replace(/[^0-9]/g, "").slice(0, 32);
-  if (!albumId) return resp({ erro: "album Apple ausente" }, 400);
+  if (!albumId) return authResp({ erro: "album Apple ausente" }, 400);
+  const handoff = found.modo === "do";
+  if (handoff) {
+    const begin = await pairCall(env, id, "beginSubmit");
+    if (!begin.r.ok) return authResp({ erro: "pareamento ja usado" }, 409);
+  }
   try {
     const developer = await tokenApple(env, Math.floor(Date.now() / 1000));
     const r = await buscar(`https://api.music.apple.com/v1/me/library?ids[albums]=${encodeURIComponent(albumId)}`, {
       method: "POST", headers: { accept: "application/json", authorization: `Bearer ${developer}`, "music-user-token": token },
     });
-    if (!r.ok) return resp({ erro: r.status === 401 || r.status === 403 ? "Apple Music recusou autorizacao" : "Apple Music indisponivel" }, 502);
-    await env.MUS.put(musicAuthKey(id), JSON.stringify({ state: "authorized", albumId, musicUserToken: token }),
+    if (!r.ok) {
+      if (handoff) await pairCall(env, id, "finishSubmit", { ok: false });
+      return authResp({ erro: r.status === 401 || r.status === 403 ? "Apple Music recusou autorizacao" : "Apple Music indisponivel" }, 502);
+    }
+    if (handoff) {
+      const done = await pairCall(env, id, "finishSubmit", { ok: true, musicUserToken: token });
+      if (!done.r.ok) return authResp({ erro: "pareamento indisponivel" }, 503);
+      return authResp({ estado: "authorized", salvo: true, handoff: true });
+    }
+    await env.MUS.put(musicAuthKey(id), JSON.stringify({ state: "authorized", albumId, handoff: false }),
       { expirationTtl: MUSIC_AUTH_TTL });
-    return resp({ estado: "authorized", salvo: true });
-  } catch { return resp({ erro: "Apple Music indisponivel" }, 502); }
+    return authResp({ estado: "authorized", salvo: true, handoff: false });
+  } catch {
+    if (handoff) try { await pairCall(env, id, "finishSubmit", { ok: false }); } catch {}
+    return authResp({ erro: "Apple Music indisponivel" }, 502);
+  }
 }
 
 export async function musicAuthPoll(env, id, consume = false) {
-  if (!env?.MUS || !/^[A-Za-z0-9_-]{24}$/.test(id)) return resp({ erro: "pareamento invalido" }, 400);
-  const raw = await env.MUS.get(musicAuthKey(id));
-  if (!raw) return resp({ erro: "pareamento expirado" }, 404);
-  let session; try { session = JSON.parse(raw); } catch { return resp({ erro: "pareamento invalido" }, 400); }
-  if (session.state !== "authorized") return resp({ estado: "pending" });
-  if (!consume) return resp({ estado: "authorized", salvo: true });
-  await env.MUS.delete(musicAuthKey(id));
-  return resp({ estado: "authorized", musicUserToken: session.musicUserToken, albumId: session.albumId });
+  const found = await musicAuthState(env, id);
+  if (found.erro) return authResp({ erro: found.erro }, found.status);
+  const session = found.session;
+  const estado = session.estado || session.state;
+  const handoff = found.modo === "do";
+  if (estado !== "authorized") {
+    if (consume && estado === "delivered") return authResp({ erro: "credencial ja entregue", estado, handoff }, 409);
+    return authResp({ estado, handoff });
+  }
+  if (!consume) return authResp({ estado: "authorized", salvo: true, handoff });
+  if (!handoff) return authResp({ erro: "entrega de credencial desabilitada", estado: "authorized", salvo: true, handoff: false }, 409);
+  const taken = await pairCall(env, id, "consume");
+  if (!taken.r.ok) {
+    if (taken.body?.estado === "delivered") return authResp({ erro: "credencial ja entregue", estado: "delivered", handoff: true }, 409);
+    return authResp({ erro: taken.body?.erro || "pareamento indisponivel" }, taken.r.status);
+  }
+  return authResp({ estado: "authorized", musicUserToken: taken.body.musicUserToken, albumId: taken.body.albumId, handoff: true });
 }
 
 export const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
@@ -304,21 +460,47 @@ export async function rotaMusica(url, env, buscar = fetch, limite = null, ip = "
   } finally { state.pending.delete(chave); }
 }
 
+async function authJson(req, max = 2048) {
+  const cl = Number(req.headers.get("content-length"));
+  if (Number.isFinite(cl) && cl > max) return { erro: "corpo grande", status: 413 };
+  if (!req.body) return { body: {} };
+  const leitor = req.body.getReader();
+  const partes = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await leitor.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      try { await leitor.cancel(); } catch {}
+      return { erro: "corpo grande", status: 413 };
+    }
+    partes.push(value);
+  }
+  const buf = new Uint8Array(total);
+  let o = 0;
+  for (const p of partes) { buf.set(p, o); o += p.length; }
+  try { return { body: JSON.parse(new TextDecoder().decode(buf) || "{}") }; }
+  catch { return { erro: "json invalido", status: 400 }; }
+}
+
 export async function rotaMusicaAuth(url, req, env, buscar = fetch) {
   const m = /^\/musica\/v1\/auth(?:\/([A-Za-z0-9_-]+))?$/.exec(url.pathname);
   if (!m) return null;
   if (req.method === "POST" && !m[1]) {
-    let body = {}; try { body = await req.json(); } catch {}
-    return musicAuthCreate(env, body.albumId);
+    const lido = await authJson(req);
+    if (lido.erro) return authResp({ erro: lido.erro }, lido.status);
+    return musicAuthCreate(env, lido.body.albumId);
   }
-  if (!m[1]) return resp({ erro: "pareamento invalido" }, 400);
+  if (!m[1]) return authResp({ erro: "pareamento invalido" }, 400);
   if (req.method === "GET" && url.searchParams.get("config") === "1") return musicAuthConfig(env, m[1]);
   if (req.method === "GET") return musicAuthPoll(env, m[1], url.searchParams.get("consume") === "1");
   if (req.method === "POST") {
-    let body = {}; try { body = await req.json(); } catch {}
-    return musicAuthSubmit(env, m[1], body, buscar);
+    const lido = await authJson(req);
+    if (lido.erro) return authResp({ erro: lido.erro }, lido.status);
+    return musicAuthSubmit(env, m[1], lido.body, buscar);
   }
-  return resp({ erro: "metodo nao permitido" }, 405);
+  return authResp({ erro: "metodo nao permitido" }, 405);
 }
 
 // Pagina do celular. O QR leva /m/#id=tt..&t=..&y=..&s=..; a pagina pergunta

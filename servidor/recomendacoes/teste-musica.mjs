@@ -3,13 +3,43 @@
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 globalThis.crypto ||= webcrypto;
-import { rotaMusica, rotaMusicaAuth, rotaPaginaMusica, escolher, CACHE_ACHOU, CACHE_VAZIO } from "./src/musica.js";
+import { rotaMusica, rotaMusicaAuth, rotaPaginaMusica, escolher, CACHE_ACHOU, CACHE_VAZIO, MusicaPair } from "./src/musica.js";
 
 const J = (body) => new Response(JSON.stringify(body));
 const U = (query = "", id = "tt0816692") => new URL(`https://fixture.test/musica/v1/${id}?t=Interstellar&y=2014${query}`);
 const kv = () => {
   const m = new Map(), ttl = [];
   return { m, ttl, get: async (k) => m.get(k) ?? null, put: async (k, v, o) => { m.set(k, v); ttl.push(o.expirationTtl); }, delete: async (k) => { m.delete(k); } };
+};
+const pairStorage = () => {
+  const m = new Map();
+  let queue = Promise.resolve();
+  const copia = (v) => v == null ? v : JSON.parse(JSON.stringify(v));
+  const storage = {
+    m,
+    setAlarm: async () => {},
+    get: async (k) => copia(m.get(k)),
+    put: async (k, v) => { m.set(k, copia(v)); },
+    delete: async (k) => { m.delete(k); },
+    transaction(fn) {
+      const run = queue.then(() => fn(storage));
+      queue = run.catch(() => {});
+      return run;
+    },
+  };
+  return storage;
+};
+const pairNs = () => {
+  const objects = new Map();
+  return {
+    objects,
+    idFromName: (name) => name,
+    get: (name) => {
+      if (!objects.has(name)) objects.set(name, new MusicaPair({ storage: pairStorage() }));
+      const object = objects.get(name);
+      return { fetch: (req) => object.fetch(req) };
+    },
+  };
 };
 const album = { collectionId: 10, collectionName: "Interstellar (Original Motion Picture Soundtrack)",
   artistName: "Hans Zimmer", releaseDate: "2014-11-17", primaryGenreName: "Soundtrack",
@@ -230,25 +260,85 @@ const html = await page.text();
 assert.ok(["open.spotify.com/search", "music.apple.com/search", "music.youtube.com/search"].every((s) => html.includes(s)));
 console.log("ok phone page store links; all music checks passed");
 
-const authEnv = { ...appleEnv, MUS: kv() };
-const authCreate = await rotaMusicaAuth(new URL("https://fixture.test/musica/v1/auth"),
-  new Request("https://fixture.test/musica/v1/auth", { method: "POST", body: JSON.stringify({ albumId: "10" }) }), authEnv, catalog());
-assert.equal(authCreate.status, 200);
-const authId = (await authCreate.json()).id;
-assert.equal((await (await rotaMusicaAuth(new URL(`https://fixture.test/musica/v1/auth/${authId}`),
-  new Request("https://fixture.test"), authEnv, catalog())).json()).estado, "pending");
-assert.equal((await (await rotaMusicaAuth(new URL(`https://fixture.test/musica/v1/auth/${authId}?config=1`),
-  new Request("https://fixture.test"), authEnv, catalog())).json()).developerToken.split(".").length, 3);
+const authEnv = { ...appleEnv, MUS: kv(), MUSICA_PAIR: pairNs() };
+const authPost = (path, body) => new Request("https://fixture.test" + path, { method: "POST", body: JSON.stringify(body) });
+const authGet = (path) => new Request("https://fixture.test" + path);
+const consumeAuth = (env, id) => rotaMusicaAuth(new URL(`https://fixture.test/musica/v1/auth/${id}?consume=1`), authGet("/"), env, catalog());
+const createAuth = async (env) => {
+  const r = await rotaMusicaAuth(new URL("https://fixture.test/musica/v1/auth"), authPost("/musica/v1/auth", { albumId: "10" }), env, catalog());
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.equal(r.status, 200);
+  const body = await r.json();
+  return { r, id: body.id, body };
+};
+const submitAuth = (env, id, token, upstream) => rotaMusicaAuth(new URL(`https://fixture.test/musica/v1/auth/${id}`),
+  authPost("/", { musicUserToken: token }), env, upstream);
+
+const { body: authCreated, id: authId } = await createAuth(authEnv);
+assert.equal(authCreated.handoff, true);
+const pending = await rotaMusicaAuth(new URL(`https://fixture.test/musica/v1/auth/${authId}`), authGet("/"), authEnv, catalog());
+assert.equal(pending.headers.get("cache-control"), "no-store");
+assert.equal((await pending.json()).estado, "pending");
+const config = await rotaMusicaAuth(new URL(`https://fixture.test/musica/v1/auth/${authId}?config=1`), authGet("/"), authEnv, catalog());
+assert.equal(config.headers.get("cache-control"), "no-store");
+assert.equal((await config.json()).developerToken.split(".").length, 3);
 const userToken = "music-user-token-proof-123456789";
 let saveRequest;
 const save = async (target, options) => { saveRequest = { target, options }; return new Response(null, { status: 202 }); };
-const saved = await rotaMusicaAuth(new URL(`https://fixture.test/musica/v1/auth/${authId}`),
-  new Request("https://fixture.test", { method: "POST", body: JSON.stringify({ musicUserToken: userToken }) }), authEnv, save);
-assert.equal((await saved.json()).salvo, true);
+const saved = await submitAuth(authEnv, authId, userToken, save);
+assert.equal(saved.headers.get("cache-control"), "no-store");
+assert.deepEqual(await saved.json(), { estado: "authorized", salvo: true, handoff: true });
 assert.equal(saveRequest.options.headers["music-user-token"], userToken);
-const delivered = await (await rotaMusicaAuth(new URL(`https://fixture.test/musica/v1/auth/${authId}?consume=1`),
-  new Request("https://fixture.test"), authEnv, catalog())).json();
+const deliveredR = await consumeAuth(authEnv, authId);
+assert.equal(deliveredR.headers.get("cache-control"), "no-store");
+const delivered = await deliveredR.json();
 assert.equal(delivered.musicUserToken, userToken);
-assert.equal((await (await rotaMusicaAuth(new URL(`https://fixture.test/musica/v1/auth/${authId}?consume=1`),
-  new Request("https://fixture.test"), authEnv, catalog())).json()).erro, "pareamento expirado");
-console.log("ok MusicKit QR session, developer token config, library save and one-time token handoff");
+assert.equal(delivered.handoff, true);
+const second = await consumeAuth(authEnv, authId);
+assert.equal(second.status, 409);
+assert.equal((await second.json()).erro, "credencial ja entregue");
+
+const { id: raceId } = await createAuth(authEnv);
+await submitAuth(authEnv, raceId, userToken, save);
+const race = await Promise.all([consumeAuth(authEnv, raceId), consumeAuth(authEnv, raceId)]);
+const raceBodies = [];
+for (const r of race) raceBodies.push(await r.json());
+assert.equal(raceBodies.filter((x) => x.musicUserToken === userToken).length, 1, "exactly one concurrent consume receives the credential");
+assert.equal(raceBodies.filter((x) => x.erro === "credencial ja entregue").length, 1);
+
+const { id: submitRaceId } = await createAuth(authEnv);
+let upstreamSaves = 0;
+const slowSave = async () => { upstreamSaves++; await new Promise((ok) => setTimeout(ok, 20)); return new Response(null, { status: 202 }); };
+const submitRace = await Promise.all([
+  submitAuth(authEnv, submitRaceId, userToken, slowSave),
+  submitAuth(authEnv, submitRaceId, userToken, slowSave),
+]);
+assert.deepEqual(submitRace.map((x) => x.status).sort(), [200, 409]);
+assert.equal(upstreamSaves, 1, "beginSubmit admits only one library save");
+const raceStored = authEnv.MUSICA_PAIR.objects.get(raceId).ctx.storage.m.get("session");
+assert.equal(raceStored.state, "delivered");
+assert.equal(raceStored.musicUserToken, "", "durable session keeps delivery state without keeping the token");
+const expiringStorage = pairStorage();
+const expiring = new MusicaPair({ storage: expiringStorage });
+await expiring.fetch(new Request("https://pair.test", { method: "POST", body: JSON.stringify({ op: "create", albumId: "10" }) }));
+const expiringSession = await expiringStorage.get("session");
+expiringSession.expires = Date.now() - 1;
+await expiringStorage.put("session", expiringSession);
+const expired = await expiring.fetch(new Request("https://pair.test", { method: "POST", body: JSON.stringify({ op: "status" }) }));
+assert.equal(expired.status, 404);
+assert.equal(await expiringStorage.get("session"), undefined);
+
+const fallbackEnv = { ...appleEnv, MUS: kv() };
+const { body: fallbackCreated, id: fallbackId } = await createAuth(fallbackEnv);
+assert.equal(fallbackCreated.handoff, false);
+const fallbackSave = await submitAuth(fallbackEnv, fallbackId, userToken, save);
+assert.deepEqual(await fallbackSave.json(), { estado: "authorized", salvo: true, handoff: false });
+assert.ok(![...fallbackEnv.MUS.m.values()].some((x) => x.includes(userToken)), "KV fallback never stores the user token");
+const fallbackConsume = await consumeAuth(fallbackEnv, fallbackId);
+assert.equal(fallbackConsume.status, 409);
+assert.equal((await fallbackConsume.json()).erro, "entrega de credencial desabilitada");
+const tooBig = await rotaMusicaAuth(new URL("https://fixture.test/musica/v1/auth"),
+  authPost("/musica/v1/auth", { albumId: "1".repeat(3000) }), authEnv, catalog());
+assert.equal(tooBig.status, 413);
+assert.equal(tooBig.headers.get("cache-control"), "no-store");
+console.log("ok MusicKit QR session, no-store, transactional one-time handoff, concurrent consume invariant and safe no-DO fallback");

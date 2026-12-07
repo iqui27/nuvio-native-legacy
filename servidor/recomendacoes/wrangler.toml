@@ -2,6 +2,16 @@ name = "nuvio-recomendacoes"
 main = "src/index.js"
 compatibility_date = "2026-09-01"
 
+# MusicKit proof: short-lived pairing inbox. Required only for credential
+# handoff; without it the phone can save the album but the token is discarded.
+[[durable_objects.bindings]]
+name = "MUSICA_PAIR"
+class_name = "MusicaPair"
+
+[[migrations]]
+tag = "v1-musica-pair"
+new_sqlite_classes = ["MusicaPair"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "nuvio-recomendacoes"
