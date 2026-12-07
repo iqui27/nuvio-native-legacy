@@ -3,6 +3,7 @@
 #define NV_VIDEO_APPLE_UTIL_H
 
 #include "video.h"
+#include "video_reconexao.h"
 #include <ctype.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -89,6 +90,15 @@ static inline NvAppleRect nv_apple_source_frame(int sx, int sy, int sw, int sh,
 
 static inline unsigned nv_apple_bufferando_ms(Uint64 since, Uint64 now) {
   return (since && now >= since) ? (unsigned)(now - since) : 0u;
+}
+
+static inline int nv_apple_recon_pode_expirar(int ready, int pendingSeek,
+                                              int paused, int buffering) {
+  return !ready || pendingSeek || (!paused && buffering);
+}
+
+static inline int nv_apple_recon_visivel(const NvReconexao *r, int ready) {
+  return (r && nv_recon_ativa(r) && (r->pendente || !ready)) ? r->tentativa : 0;
 }
 
 static inline int nv_apple_sub_ext(const char *ini, const char *fim) {

@@ -83,6 +83,20 @@ int main(void) {
   assert(!nv_recon_erro(&rec, 1, 46000u, 70.0));
   assert(!nv_recon_ativa(&rec));
 
+  /* Ready playback must hide reconnect state and suppress timeout expiration. */
+  nv_recon_zerar(&rec);
+  assert(nv_recon_erro(&rec, 1, 1000u, 50.0));
+  assert(nv_apple_recon_visivel(&rec, 0) == 1);
+  assert(nv_apple_recon_pode_expirar(0, 0, 0, 0) == 1);
+  assert(nv_recon_vencida(&rec, 4000u));
+  assert(nv_apple_recon_visivel(&rec, 0) == 1);
+  assert(nv_apple_recon_visivel(&rec, 1) == 0);
+  assert(nv_apple_recon_pode_expirar(1, 0, 0, 0) == 0);
+  assert(nv_apple_recon_pode_expirar(1, 0, 1, 0) == 0);
+  assert(nv_apple_recon_pode_expirar(1, 0, 1, 1) == 0);
+  assert(nv_apple_recon_pode_expirar(1, 1, 1, 0) == 1);
+  assert(nv_apple_recon_pode_expirar(1, 0, 0, 1) == 1);
+
   puts("video_apple_contract: ok");
   return 0;
 }

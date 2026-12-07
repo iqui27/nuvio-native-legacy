@@ -67,6 +67,10 @@ static int pendingPlay;
 static int desiredVolume = 100;
 static int desiredSpeed = 100;
 static int speedRejected;
+static int appliedEffectiveRate;
+static CGRect lastDestFrame;
+static CGRect lastSrcFrame;
+static int lastUseCrop = -1;
 static int pendingReconnection;
 static int reconnectionActive;
 static NvReconexao recon;
@@ -190,6 +194,10 @@ static void clearPlayer(void) {
   audioGroup = nil; audioOptions = nil;
   subtitleGroup = nil; subtitleOptions = nil;
   player = nil; item = nil; asset = nil;
+  appliedEffectiveRate = 0;
+  lastDestFrame = CGRectZero;
+  lastSrcFrame = CGRectZero;
+  lastUseCrop = -1;
 }
 
 #if TARGET_OS_IPHONE
@@ -226,6 +234,7 @@ static NSView *appleHostView(void) {
 static void syncLayerGeometry(void) {
   runOnMainAsync(^{
     if (!playerLayer || !s.active) return;
+    int reattached = 0;
     if (!videoContainerLayer) {
       videoContainerLayer = [CALayer layer];
       videoContainerLayer.masksToBounds = YES;
@@ -235,9 +244,11 @@ static void syncLayerGeometry(void) {
       videoContainerLayer.backgroundColor = NSColor.clearColor.CGColor;
 #endif
       [videoContainerLayer addSublayer:playerLayer];
+      reattached = 1;
     } else if (playerLayer.superlayer != videoContainerLayer) {
       [playerLayer removeFromSuperlayer];
       [videoContainerLayer addSublayer:playerLayer];
+      reattached = 1;
     }
 #if TARGET_OS_IPHONE
     UIWindow *win = appleKeyWindow();
@@ -253,10 +264,12 @@ static void syncLayerGeometry(void) {
       if (videoContainerLayer.superlayer != host.layer) {
         [videoContainerLayer removeFromSuperlayer];
         [host.layer insertSublayer:videoContainerLayer below:glView.layer];
+        reattached = 1;
       }
     } else if (videoContainerLayer.superlayer != host.layer) {
       [videoContainerLayer removeFromSuperlayer];
       [host.layer insertSublayer:videoContainerLayer atIndex:0];
+      reattached = 1;
     }
     CGSize hostSize = host.bounds.size;
     int flipped = 1;
@@ -272,6 +285,7 @@ static void syncLayerGeometry(void) {
     if (videoContainerLayer.superlayer != host.layer) {
       [videoContainerLayer removeFromSuperlayer];
       [host.layer insertSublayer:videoContainerLayer atIndex:0];
+      reattached = 1;
     }
     CGSize hostSize = host.bounds.size;
     int flipped = host.isFlipped ? 1 : 0;
@@ -282,11 +296,20 @@ static void syncLayerGeometry(void) {
     int useCrop = 0;
     NvAppleRect src = nv_apple_source_frame(cropX, cropY, cropW, cropH,
                                             s.width, s.height, dest.w, dest.h, &useCrop);
+    CGRect destFrame = CGRectMake(dest.x, dest.y, dest.w, dest.h);
+    CGRect srcFrame = CGRectMake(src.x, src.y, src.w, src.h);
+    if (!reattached && CGRectEqualToRect(destFrame, lastDestFrame) &&
+        CGRectEqualToRect(srcFrame, lastSrcFrame) && useCrop == lastUseCrop) {
+      return;
+    }
+    lastDestFrame = destFrame;
+    lastSrcFrame = srcFrame;
+    lastUseCrop = useCrop;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    videoContainerLayer.frame = CGRectMake(dest.x, dest.y, dest.w, dest.h);
+    videoContainerLayer.frame = destFrame;
     playerLayer.videoGravity = useCrop ? AVLayerVideoGravityResize : AVLayerVideoGravityResizeAspect;
-    playerLayer.frame = CGRectMake(src.x, src.y, src.w, src.h);
+    playerLayer.frame = srcFrame;
     [CATransaction commit];
   });
 }
@@ -319,12 +342,10 @@ static void syncPresentationSize(void) {
 
 static void applyPlayRate(void) {
   if (!player) return;
-  if (speedRejected) {
-    player.rate = 1.0f;
-    return;
-  }
-  float r = video_taxa_efetiva() / 100.0f;
-  player.rate = r > 0.0f ? r : 1.0f;
+  int eff = speedRejected ? 100 : video_taxa_efetiva();
+  float r = eff > 0 ? eff / 100.0f : 1.0f;
+  player.rate = r;
+  appliedEffectiveRate = eff > 0 ? eff : 100;
 }
 
 static void fillTrackList(AVMediaSelectionGroup *group, int audioTracks) {
@@ -631,6 +652,10 @@ int video_tocar(const char *url) {
 void video_bombear(void) {
   if (!s.active) return;
   syncLayerGeometry();
+  if (player && s.ready && !s.paused && !pendingPlay && !s.failed && !s.ended) {
+    int eff = speedRejected ? 100 : video_taxa_efetiva();
+    if (eff != appliedEffectiveRate) applyPlayRate();
+  }
   if (reconnectionActive) {
     unsigned now = (unsigned)nv_ticks64();
     if (s.playing && !s.buffering && !s.paused) nv_recon_progresso(&recon, s.pos);
@@ -642,7 +667,8 @@ void video_bombear(void) {
       if (!openSource(urlCopy, 1)) handlePlaybackError(nil, "Reconnect failed");
       return;
     }
-    if (nv_recon_expirou(&recon, now)) {
+    if (nv_apple_recon_pode_expirar(s.ready, pendingSeek, s.paused, s.buffering) &&
+        nv_recon_expirou(&recon, now)) {
       handlePlaybackError(nil, "Reconnect timeout");
       return;
     }
@@ -677,6 +703,7 @@ void video_pausar(int pause) {
   if (pause) {
     s.paused = 1;
     pendingPlay = 0;
+    appliedEffectiveRate = 0;
     setBuffering(0);
     if (player) [player pause];
   } else {
@@ -757,7 +784,7 @@ int video_recarregar(void) {
   return openSource(url, 1);
 }
 
-int video_reconectando(void) { return nv_recon_ativa(&recon) ? recon.tentativa : 0; }
+int video_reconectando(void) { return nv_apple_recon_visivel(&recon, s.ready); }
 int video_tocando(void) { return s.playing && !s.buffering && !s.failed; }
 int video_iniciando(void) { return s.active && !s.ready && !s.failed; }
 int video_fonte_tocou(void) { return s.played; }
@@ -823,7 +850,12 @@ void video_velocidade_recusada(void) {
   speedRejected = 1;
   desiredSpeed = 100;
   s.speed = 100;
-  if (player && s.ready && !s.paused && !pendingPlay) player.rate = 1.0f;
+  if (player && s.ready && !s.paused && !pendingPlay) {
+    player.rate = 1.0f;
+    appliedEffectiveRate = 100;
+  } else {
+    appliedEffectiveRate = 0;
+  }
 }
 
 int video_velocidade_bloqueada(void) { return 0; }
