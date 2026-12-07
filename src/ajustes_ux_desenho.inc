@@ -160,8 +160,9 @@ static void ajIlhaMaterial(GfxRect r, float raioPx, float a, int modal, int pagi
     if (f.w > 0.0f && f.h > 0.0f) gfx_ambiente_descarregar_fora(&f, 1);
   }
   if (!pagina) ajIlhaSombra(r, raioPx, (ajVid() ? 0.36f : 0.45f) * a, !ajVid() && a >= 0.999f);
-  if (ajVid()) {
-    // Teste do vidro: opacidade (78% = 0.80/0.86 de sempre) e fosco.
+  if (layout_tv_ativo()) {
+    gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+  } else if (ajVid()) {
     gfx_vidro_material(r, raio, modal ? GFX_VIDRO_DENS_MODAL : GFX_VIDRO_DENS, a);
   } else {
     gfx_cor_painel(r, raio, 0.082f, 0.086f, 0.102f, a);
@@ -178,7 +179,9 @@ static void ajIlhaMiolo(GfxRect r, float raioPx, float miolo) {
   if (ajTelaCheia()) raioPx = 0.0f;
   float raio = raioPx / r.h;
   if (!ajTelaCheia()) ajIlhaSombra(r, raioPx, ajVid() ? 0.36f : 0.45f, !ajVid());
-  if (ajVid()) {
+  if (layout_tv_ativo()) {
+    gfx_material_tv(r, raio, GFX_MAT_MODAL, 1);
+  } else if (ajVid()) {
     gfx_vidro_material(r, raio, miolo, 1);
   } else gfx_cor_painel(r, raio, 0.082f, 0.086f, 0.102f, 1);
 }
@@ -502,7 +505,10 @@ static int ajTipo(int op) {
 static const char *ajRotSeg(int op, int i) {
   static char b[3][96];
   char *p;
-  snprintf(b[i % 3], sizeof b[0], "%s", i18n(OPCOES[op].valores[i]));
+  if (op == AJ_VIDRO && ajVidroTvModo())
+    snprintf(b[i % 3], sizeof b[0], "%s", i18n(i == 1 ? "Sólido" : "Automática"));
+  else
+    snprintf(b[i % 3], sizeof b[0], "%s", i18n(OPCOES[op].valores[i]));
   p = strstr(b[i % 3], " (");
   if (p && p != b[i % 3] && op != AJ_AMPLIAR_UI) *p = 0;
   return b[i % 3];
@@ -514,7 +520,7 @@ static int ajSegmentada(int op) {
   if (op < 0 || ajIptvMenu(op) || ajTipo(op) != AJL_ESC || op == AJ_LEG_LINGUA || op == AJ_LEG_LINGUA2 || op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2 || op == AJ_FUNDO ||
       op == AJ_INTERFACE_MODO /* o seletor com alvos proprios permite sair de TV usando so o toque */ ||
       op == AJ_LOGO_APP /* abre o seletor com miniaturas de 64 px, como o icone do app */) return 0;
-  n = nValores(op);
+  n = nOpcoesLista(op);
   if (n < 2 || n > 3 || !OPCOES[op].valores) return 0;
   // O segmentado so fica na linha se o nome da opcao cabe ao lado dele;
   // senao a escolha abre no editor.
@@ -522,7 +528,7 @@ static int ajSegmentada(int op) {
   // triEditorBlade -> ajEmLinha -> ajSegmentada while editor depth is computed.
   if (triBladeLayout()) {
     char vb[96]; float vw = 0.0f; int i;
-    for (i = 0; i < n; i++) { uxValorTexto(op, i, vb, sizeof vb); vw = fmaxf(vw, (float)txt_largura(TXT_AJ_VALOR, vb)); }
+    for (i = 0; i < n; i++) { uxValorTexto(op, ajOpcoesListaVal(op, i), vb, sizeof vb); vw = fmaxf(vw, (float)txt_largura(TXT_AJ_VALOR, vb)); }
     return 88.0f + (float)txt_largura(TXT_V2_SEG, rotuloOpcao(op)) + 24.0f + vw + 51.0f <= triBladeLargura() - 58.0f;
   }
   { float w = aj2SegLargura(op, n);
@@ -571,8 +577,8 @@ static int ajEditandoLinha(int op) {
 }
 #ifdef NV_TOUCH_UI
 static void ajToqueInlineValor(int v, int op) {
-  if (!ajPontInline || !ajEditandoLinha(op) || v < 0 || v >= nValores(op)) return;
-  uxPendente = v; uxRodape = 0;
+  if (!ajPontInline || !ajEditandoLinha(op) || v < 0 || v >= nOpcoesLista(op)) return;
+  uxPendente = ajOpcoesListaVal(op, v); uxRodape = 0;
 }
 #endif
 static void ajToqueConfirmar(int a, int b) {
@@ -1134,8 +1140,8 @@ static float ajSeg(const char *const *rot, const char *const *num, int n, int se
                    float x, float yc, float h, float a) {
   float w = ajSegLargura(rot, num, n), ih = h - 10.0f;
   int i;
-  if (ajVid()) gfx_vidro_folha((GfxRect){ x, yc - h * 0.5f, w, h }, 0.5f, a);
-  else ajNeutro((GfxRect){ x, yc - h * 0.5f, w, h }, h * 0.5f, 0.06f, 0.114f, 0.118f, 0.137f, a);
+  if (ajVid()) gfx_material_tv((GfxRect){ x, yc - h * 0.5f, w, h }, 0.5f, GFX_MAT_CONTROLE, a);
+  else ajNeutro((GfxRect){ x, yc - h * 0.5f, w, h }, h * 0.5f, 0.06f, 0.110f, 0.114f, 0.133f, a);
   x += 5.0f;
   for (i = 0; i < n; i++) {
     int ac = i == sel && ed;
@@ -1345,8 +1351,8 @@ static float aj2SegLargura(int op, int n) {
 static float aj2Seg(int op, int n, int sel, int ed, float xDir, float yc, float a) {
   float w = aj2SegLargura(op, n), h = 63.0f, ih = h - 10.0f, x = xDir - w;
   int i;
-  if (ajVid()) gfx_vidro_folha((GfxRect){ x, yc - h * 0.5f, w, h }, 0.5f, a);
-  else ajNeutro((GfxRect){ x, yc - h * 0.5f, w, h }, h * 0.5f, 0.06f, 0.114f, 0.118f, 0.137f, a);
+  if (ajVid()) gfx_material_tv((GfxRect){ x, yc - h * 0.5f, w, h }, 0.5f, GFX_MAT_CONTROLE, a);
+  else ajNeutro((GfxRect){ x, yc - h * 0.5f, w, h }, h * 0.5f, 0.06f, 0.110f, 0.114f, 0.133f, a);
   x += 5.0f;
   { float pos = ajMov(op, sel), left = x, pw = 0, off = 0;
     int lo = (int)floorf(pos), hi;
@@ -1407,7 +1413,8 @@ static void aj2MiniFundo(int modo, float x, float y, float w, float a);
 // Os tres cartoes do Fundo dentro da linha em foco: a tela de Ajustes em
 // miniatura em cada fundo, a escolhida em superficie com o check.
 static void aj2CartoesFundo(GfxRect ln, float y, float a) {
-  static const char *const N[3] = { "Arte", "Arte borrada", "Frost" };
+  static const char *const N_PADRAO[3] = { "Arte", "Arte borrada", "Frost" };
+  const char *const *N = layout_tv_ativo() ? V_FUNDO_TV : N_PADRAO;
   int i, sel = ajEditandoLinha(AJ_FUNDO) ? uxPendente : valor[AJ_FUNDO];
   float gap = 16.0f, cw = (ln.w - 60.0f - 2 * gap) / 3.0f;
   y += 4.0f;
@@ -1476,9 +1483,9 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
   } else
 #endif
   if ((tipo == AJL_TOG && ed) || ((!aj2TemInsp() || ajRetrato()) && ajSegmentada(op) && !ajOrdenada(op) && !desligada && (ed || emFoco))) {
-    int n = nValores(op);
+    int n = nOpcoesLista(op);
     if (n > 3) n = 3;
-    cauda = aj2Seg(op, n, ed ? uxPendente : uxValorAtual(op), ed, xDir, yc, aTx);
+    cauda = aj2Seg(op, n, ajOpcoesListaIdx(op, ed ? uxPendente : uxValorAtual(op)), ed, xDir, yc, aTx);
   } else if (tipo == AJL_TOG && desligada) {
     // Apagada: o estado escrito, sem pilula (mockup v3, tela 03).
     TxtLinha t = ajTxt(TXT_V2_24, lig(op) ? "Ligado" : "Desligado");
@@ -1541,9 +1548,8 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
     // Palco (mockup claude-c): escolhas curtas mostram o valor ROLANDO e os
     // PIPS da posicao na propria linha (o palco nao tem controle nenhum).
     if (triBladeLayout() && ajSegmentada(op) && !ajOrdenada(op) && !desligada) {
-      int pn = nValores(op), pv = uxValorAtual(op), p_;
+      int pn = nOpcoesLista(op), pv = ajOpcoesListaIdx(op, (ed && uxOp == op) ? uxPendente : uxValorAtual(op)), p_;
       if (pn > 5) pn = 5;
-      if (ed && uxOp == op) pv = uxPendente;
       // O pip da posicao cresce em pilula quando o valor rola (mesma mola).
       float g = emFoco && triRolOp == op ? triRolF : 1.0f, px = x - 6.0f;
       for (p_ = pn - 1; p_ >= 0; p_--) {

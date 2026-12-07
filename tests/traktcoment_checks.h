@@ -2,15 +2,15 @@
 static int trakt_checks(void) {
   const char *mode = getenv("NUVIO_TRAKT_CHECK");
   int failures = 0;
-  if (!strcmp(mode, "vidro")) {
+  if (!strcmp(mode, "vidro") || !strcmp(mode, "vidro-frost")) {
+    int frostOnly = !strcmp(mode, "vidro-frost");
     // Per-frame glass cost of the Trakt row (8 cards, scrolling, focus cycling) vs a normal row
     // (8 studio cards, same focus drive). area = glass-shader px^2; sampled = glass with a backdrop read.
     static const char *rows[2] = { "trakt", "studios" };
     static const char *nome[9] = { "captures", "passes", "fill", "copy", "sampled", "flat", "rects", "uploads", "area" };
     double c[2][9] = {{0}};
     abrir(1, 1, SEC_COMENTARIOS, 0);
-    gfx_vidro_governar_zerar();
-    for (int row = 0; row < 2; row++)
+    for (int row = 0; row < (frostOnly ? 1 : 2); row++)
       for (int frame = 0; frame < 120; frame++) {
         scrollSec[SEC_COMENTARIOS] = (float)(frame % 90) * 40;
         foco.coluna = (frame / 10) % 8;
@@ -24,14 +24,17 @@ static int trakt_checks(void) {
                         gfx_vidro_com_fonte, gfx_vidro_chapados, gfx_n_rect, txt_rasterizadas - up,
                         gfx_vidro_area };
         for (int k = 0; k < 9; k++) c[row][k] += v[k] / 90.0;
-        // The real governor entry point, fed fast frames (1 ms vs a 16.7 ms
-        // target): any timing-driven fallback would show up as degraded=1.
-        gfx_vidro_governar(1.0, 16.7);
       }
-    for (int row = 0; row < 2; row++) {
+    for (int row = 0; row < (frostOnly ? 1 : 2); row++) {
       printf("%s row per frame:", rows[row]);
       for (int k = 0; k < 9; k++) printf(" %s=%.1f", nome[k], c[row][k]);
       printf("\n");
+    }
+    if (frostOnly) {
+      failures = c[0][4] <= 0 || gpun_fosco_vetado();
+      printf("%s: Trakt cards retain sampled frosted backdrop\n", failures ? "FAIL" : "PASS");
+      printf("quality=%d vetoed=%d\n", ajustes_vidro_qualidade(), gpun_fosco_vetado());
+      return failures ? 1 : 0;
     }
     // Frost is required, so raw glass area (~4x the smaller studio cards) is
     // not the gate. The gates are the TOTAL row cost: shared-backdrop capture
@@ -44,9 +47,9 @@ static int trakt_checks(void) {
     // Zero sampled panels means the cards went flat and the capture gates
     // above measured nothing (the gfx_vidro_chip regression this catches).
     if (c[0][4] <= 0) { failures = 1; printf("FAIL: trakt cards lost the frosted backdrop read\n"); }
-    // The governor must not have smoked the glass (frames here are fast, quality Automatica).
-    printf("governor: quality=%d degraded=%d\n", ajustes_vidro_qualidade(), gfx_vidro_degradado());
-    if (gfx_vidro_degradado()) failures = 1;
+    else puts("PASS: Trakt cards retain sampled frosted backdrop");
+    printf("quality=%d vetoed=%d\n", ajustes_vidro_qualidade(), gpun_fosco_vetado());
+    if (gpun_fosco_vetado()) failures = 1;
   } else if (!strcmp(mode, "series")) {
     // Reopen after choosing episode comments on the previous title.
     comentEp = 1;
