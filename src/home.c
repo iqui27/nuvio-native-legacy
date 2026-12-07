@@ -237,11 +237,11 @@ typedef struct {
   int pilhaN, pilhaStackN, pilhaUsaItens;
 } Fileira;
 
-// Cache local da dica ativa (issue 48): atualizado apenas quando a geracao
-// atomica faroldica_geracao() ou o dia faroldica_dia_atual() mudam — zero
-// trava e zero copia por quadro.
+// Cache local da dica ativa (issue 48): invalida por geracao, dia ou mudanca
+// no catalogo, pois os metadados do alvo podem mudar sua elegibilidade.
 static FarolDica dicaCache;
 static unsigned  dicaCacheGer = ~0u;
+static unsigned  dicaCacheItensRev = ~0u;
 static int       dicaCacheDia = -1;
 static unsigned  dicaCenaGer  = ~0u;
 static int       dicaSalva;
@@ -255,11 +255,13 @@ static int sofaAtivoNaHome(void) {
 
 static void dicaSincronizarCache(void) {
   unsigned g = faroldica_geracao();
+  unsigned itensRev = cat_revisao_conteudo();
   int dia = faroldica_dia_atual();
-  if (g == dicaCacheGer && dia == dicaCacheDia) return;
-  dicaSalva = 0;
+  if (g == dicaCacheGer && dia == dicaCacheDia && itensRev == dicaCacheItensRev) return;
+  if (g != dicaCacheGer || dia != dicaCacheDia) dicaSalva = 0;
   if (!faroldica_atual(&dicaCache)) memset(&dicaCache, 0, sizeof dicaCache);
   dicaCacheGer = g;
+  dicaCacheItensRev = itensRev;
   dicaCacheDia = dia;
 }
 
@@ -10609,7 +10611,8 @@ void home_abrir_sessao(void) {
   okHold = 0.0f;
   backDesde = 0; backPressionando = backLongDisparado = backConsumirSoltura = 0;
   memset(&dicaCache, 0, sizeof dicaCache);
-  dicaCacheGer = ~0u; dicaCacheDia = -1; dicaCenaGer = ~0u; dicaSalva = 0;
+  dicaCacheGer = ~0u; dicaCacheItensRev = ~0u;
+  dicaCacheDia = -1; dicaCenaGer = ~0u; dicaSalva = 0;
   faroldica_esquecer();
   home_retomar_esquecer();
   nFileiras = nStreamBarra = nProxHome = 0;

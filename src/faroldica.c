@@ -617,6 +617,7 @@ int faroldica_adotar_fatos(const FarolDicaFato *fatos, int nFatos,
   FarolDicaFato elig[FD_FATOS_MAX];
   FarolGosto gFake;
   FarolCenaCtx ctx;
+  FarolCena cena;
   char json[FAROL_CENA_MAX + 1];
   int i, nElig = 0, perfil, dia;
   long long agora;
@@ -650,8 +651,22 @@ int faroldica_adotar_fatos(const FarolDicaFato *fatos, int nFatos,
   ctx.perfil = perfil;
   ctx.feita = agora;
   ctx.valeS = 86400;
-  if (farolcena_home(json, sizeof json, &ctx, elig, nElig) <= 0) return 0;
-  return faroldica_adotar_cena_json(json, 0, NULL, NULL, NULL);
+  while (nElig > 0) {
+    if (farolcena_home(json, sizeof json, &ctx, elig, nElig) <= 0 ||
+        farolpeca_ler(&cena, json, 0) <= 0 ||
+        cena.nPecas != 1 || cena.pecas[0].tipo != FP_DICA)
+      return 0;
+    if (faroldica_adotar_cena(&cena, 0, NULL, NULL, NULL)) return 1;
+
+    // A cota so e registrada na adocao; se a dica foi barrada, tenta
+    // as demais na mesma ordem de prioridade da cena.
+    for (i = 0; i < nElig; i++)
+      if (!strcmp(elig[i].id, cena.pecas[0].u.dica.id)) break;
+    if (i == nElig) return 0;
+    nElig--;
+    memmove(&elig[i], &elig[i + 1], (size_t)(nElig - i) * sizeof elig[0]);
+  }
+  return 0;
 }
 
 // -------------------------------------------- coleta de fatos locais -------

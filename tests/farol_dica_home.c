@@ -281,7 +281,7 @@ static void montarCatalogoLongosSemFarol(void) {
   cat_definir_tudo(it, 6, fils, 1);
 }
 
-static void montarCatalogoComFarol(void) {
+static void montarCatalogoComGeneroDaDica(const char *genero) {
   CatItem it[18];
   CatFileira fils[3];
   int i;
@@ -293,7 +293,7 @@ static void montarCatalogoComFarol(void) {
     snprintf(it[i].titulo, sizeof it[i].titulo, "Titulo %d", i);
     strcpy(it[i].meta, "2024 · 95 min");
   }
-  strcpy(it[3].genero, "Filme  ·  Horror");
+  snprintf(it[3].genero, sizeof it[3].genero, "%s", genero);
   // Fileira 0: farol_gosto1 (6 itens: 0..5)
   strcpy(fils[0].chave, "farol_gosto1");
   strcpy(fils[0].titulo, "Para quem gosta de Drama");
@@ -310,6 +310,10 @@ static void montarCatalogoComFarol(void) {
   strcpy(fils[2].tipo, "movie");
   fils[2].ini = 12; fils[2].n = 6;
   cat_definir_tudo(it, 18, fils, 3);
+}
+
+static void montarCatalogoComFarol(void) {
+  montarCatalogoComGeneroDaDica("Filme  ·  Horror");
 }
 
 static int acharFileira(const char *chave) {
@@ -442,6 +446,29 @@ int main(void) {
     sincronizarFileiras();
     r1 = acharFileira("farol_gosto1");
     assert(r1 >= 0 && fileiras[r1].temDica == 1 && fileiras[r1].n == 7);
+
+    montarCatalogoComGeneroDaDica("Filme  ·  Action");
+    regra.flags = SR_F_SEM_TERROR;
+    assert(senseregras_gravar(stubPerfil, 1, &regra) == 1);
+    sincronizarFileiras();
+    r1 = acharFileira("farol_gosto1");
+    assert(r1 >= 0 && fileiras[r1].temDica == 1);
+    unsigned geracao = faroldica_geracao();
+
+    montarCatalogoComFarol();
+    assert(faroldica_geracao() == geracao);
+    assert(faroldica_executar(&dicaCache).tipo == FD_EXEC_NADA);
+    sincronizarFileiras();
+    r1 = acharFileira("farol_gosto1");
+    assert(r1 >= 0 && fileiras[r1].temDica == 0 && fileiras[r1].n == 6);
+
+    montarCatalogoComGeneroDaDica("Filme  ·  Action");
+    assert(faroldica_geracao() == geracao);
+    sincronizarFileiras();
+    r1 = acharFileira("farol_gosto1");
+    assert(r1 >= 0 && fileiras[r1].temDica == 1);
+    regra.flags = 0;
+    assert(senseregras_gravar(stubPerfil, 1, &regra) == 1);
   }
   focoHero = 0; foco.fileira = r1; foco.coluna = 0;
   // Pressao longa OK bloqueada no cartao de dica (nao abre ctx_abrir(-1))
