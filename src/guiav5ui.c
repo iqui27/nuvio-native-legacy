@@ -44,6 +44,12 @@
 #include "edremoto.h"
 #include "menu.h"
 #include "idiomacod.h"
+/* Folha que fecha (gv_fantasma): desenha, mas nao registra alvo de ponteiro.
+ * Definido antes de qualquer funcao deste arquivo e dos .inc que ele inclui
+ * (Esportes, evento, doca), para valer em gv_button, gv_opt e nas folhas
+ * antigas tambem. */
+static int gd_sem_ponteiro;
+#define ponteiro_alvo(...) (gd_sem_ponteiro?(void)0:ponteiro_alvo(__VA_ARGS__))
 #include <math.h>
 #include <unistd.h>
 #include <pthread.h>

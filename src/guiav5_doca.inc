@@ -17,9 +17,6 @@
  * (1100..5199). A Grade chega a G5_CAP canais, entao 1500+i colidia com
  * Cartoes (1650), a faixa da dock (1710/1711), o vazio (1700..1799)... */
 #define GD_ID_LINHA 100000
-/* Folha que fecha (gv_fantasma): desenha, mas nao registra alvo de ponteiro. */
-static int gd_sem_ponteiro;
-#define ponteiro_alvo(...) (gd_sem_ponteiro?(void)0:ponteiro_alvo(__VA_ARGS__))
 #define GD_ID_CARTAO 200000
 #define GD_TOPO_BAIXA 451.0f
 #define GD_TOPO_FAIXA 456.0f
