@@ -6,9 +6,10 @@
 // audio...). Esta maquina confirma se o video VOLTOU a tocar de verdade, lendo
 // o anel de eventos (farolanel) a partir da fronteira da acao:
 //
-//   - sucesso  : FE_PRONTO e, depois dele, FAROL_CONSERTO_ANDANDO_MS (5 s) de
-//                video andando — sem novo FE_ERRO_FONTE / FE_ERRO_NATIVO /
-//                FE_PIPELINE_MORREU nem FE_PARADO prolongado — tudo DENTRO do
+//   - sucesso  : primeiro quadro (ou nova amostra após troca de faixa) e
+//                FAROL_CONSERTO_ANDANDO_MS (5 s) com avanço da posição nativa.
+//                Sem novo FE_ERRO_FONTE, FE_ERRO_NATIVO, FE_PIPELINE_MORREU
+//                ou FE_PARADO prolongado. Tudo dentro do
 //                prazo total de FAROL_CONSERTO_PRAZO_MS (20 s) contado desde
 //                farol_conserto_iniciar. Registra FE_FAROL_CONSERTOU.
 //   - falha    : novo erro, ou prazo vencido sem a confirmacao completa.
@@ -35,7 +36,7 @@
 //   aplicar(acao);
 //   farol_conserto_iniciar(&c, acao, acaoAlt, agoraMs, f);
 //   ... a cada quadro/tick:
-//   switch (farol_conserto_passo(&c, agoraMs)) {
+//   switch (farol_conserto_passo(&c, agoraMs, posicaoNativa)) {
 //     case FCP_CONSERTOU:   mostrar(farol_conserto_texto(&c)); break;
 //     case FCP_EXECUTAR_ALT: aplicar(farol_conserto_acao(&c)); break; // ja armada
 //     case FCP_ESCALAR:     oferecer_registro_tecnico(); break;
@@ -77,8 +78,11 @@ typedef struct {
   int      acaoAlt;      // FAROL_A_* alternativa ainda disponivel (0 = nenhuma)
   uint32_t inicioMs;     // relogio de iniciar (ou do rearme da alternativa)
   uint64_t proxSeq;      // proximo evento do anel a processar
-  int      pronto;       // 1 = viu FE_PRONTO desde o inicio
-  uint32_t prontoMs;     // t_ms do FE_PRONTO mais recente
+  int      pronto;       // primeiro quadro ou nova amostra após a troca de faixa
+  uint32_t prontoMs;     // início da janela de observação da reprodução
+  int      amostrou;    // há uma posição de referência para comparar
+  double   posPronto, posUlt;
+  uint32_t ultAvancoMs;
 } FarolConserto;
 
 // Arma a observacao de `acao` (FAROL_A_*, valida e != ENVIAR_REGISTRO) aplicada
@@ -91,9 +95,9 @@ typedef struct {
 int farol_conserto_iniciar(FarolConserto *c, int acao, int acaoAlt,
                            uint32_t agoraMs, uint64_t fronteiraSeq);
 
-// Avanca a maquina com os eventos novos do anel e o relogio `agoraMs`. Cada
-// resultado diferente de FCP_NADA sai UMA vez. Barato (uma copia do anel).
-int  farol_conserto_passo(FarolConserto *c, uint32_t agoraMs);
+// Processa os eventos novos e a posição nativa do vídeo em reprodução, ou -1
+// se indisponível. Cada resultado diferente de FCP_NADA sai uma única vez.
+int  farol_conserto_passo(FarolConserto *c, uint32_t agoraMs, double pos);
 
 // Descarta a observacao e a falha em curso (Voltar, outro titulo/perfil). Nao
 // registra nada no anel e nao deixa escalada tardia.
@@ -106,5 +110,10 @@ int  farol_conserto_acoes(const FarolConserto *c);    // acoes gastas na falha
 // Texto da fala: FT_VOLTOU_A_TOCAR ao consertar, FT_OBSERVANDO_VIDEO enquanto
 // observa, NULL nos demais. Literal de faroltexto.h (quem desenha aplica i18n).
 const char *farol_conserto_texto(const FarolConserto *c);
+
+// 1 = acao executavel nos bastidores pelo auto-heal; 0 = requer entrada da pessoa.
+int         farol_conserto_acao_automatica(int acao);
+// Frase pronta do Nuvio Sense anunciando o que foi resolvido automaticamente.
+const char *farol_conserto_frase_acao(int acao);
 
 #endif

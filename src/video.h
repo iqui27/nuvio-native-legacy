@@ -575,6 +575,8 @@ int  video_tem_atmos(void);
 // (video_definir_dv) nao entra aqui de proposito: ver o comentario em video.c.
 int  video_tem_dolby_vision(void);
 const char *video_hdr(void);   // hdrType cru: "none", "HDR10", "DolbyVision"...
+// Formato que o uMS reportou para o fluxo atual, nao um teste do painel. NULL se desconhecido.
+const char *video_webos_hdr_observado(void);
 // Dimensoes do QUADRO decodificado, do videoInfo. Sao elas que dao a proporcao
 // usada pelos modos de zoom do player.
 int  video_largura(void);

@@ -31,6 +31,22 @@ int ajustes_addons_do_principal(void);
 #include <pthread.h>
 #include <stdatomic.h>
 
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void sensesofa_reavaliar(void) __attribute__((weak_import));
+extern void senseregras_apagar_perfil(int) __attribute__((weak_import));
+extern void senseregras_esquecer(void) __attribute__((weak_import));
+extern void sensebyok_esquecer_tudo(void) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak sensesofa_reavaliar
+#pragma weak senseregras_apagar_perfil
+#pragma weak senseregras_esquecer
+#pragma weak sensebyok_esquecer_tudo
+extern void sensesofa_reavaliar(void);
+extern void senseregras_apagar_perfil(int);
+extern void senseregras_esquecer(void);
+extern void sensebyok_esquecer_tudo(void);
+#endif
+
 static _Atomic uint64_t sessaoGeracao = 1;
 static _Atomic uint64_t identidadeGeracao = 1;
 static atomic_int pinEstadoConfirmado;
@@ -83,6 +99,7 @@ void perfis_invalidar_sessao(void) {
   identidadeAvancar();
   atomic_store_explicit(&pinEstadoConfirmado, 0, memory_order_release);
   pthread_mutex_unlock(&sessaoTrava);
+  if (sensesofa_reavaliar) sensesofa_reavaliar();
 }
 void perfis_invalidar_token(void) {
   pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
@@ -90,6 +107,7 @@ void perfis_invalidar_token(void) {
   sessaoAvancar();
   atomic_store_explicit(&pinEstadoConfirmado, 0, memory_order_release);
   pthread_mutex_unlock(&sessaoTrava);
+  if (sensesofa_reavaliar) sensesofa_reavaliar();
 }
 
 #define ARQ_ATIVO "perfil.txt"
@@ -125,9 +143,15 @@ void perfis_lembrar_ultimo_configurar(int ligado) { lembrarUltimo = ligado != 0;
 // optional session helpers; Mach-O needs weak_import for an absent provider.
 extern int sessao_identidade_local_copiar(char *, size_t, char *, size_t) __attribute__((weak_import));
 extern void sessao_token_recusado(const char *) __attribute__((weak_import));
+extern int perfil_infantil(int) __attribute__((weak_import));
+extern int farolconsent_estado_perfil(int) __attribute__((weak_import));
 #elif defined(__GNUC__) || defined(__clang__)
 #pragma weak sessao_identidade_local_copiar
 #pragma weak sessao_token_recusado
+#pragma weak perfil_infantil
+#pragma weak farolconsent_estado_perfil
+extern int perfil_infantil(int);
+extern int farolconsent_estado_perfil(int);
 #endif
 typedef struct {
   uint64_t sessao;
@@ -423,6 +447,8 @@ static int puxarPerfis(PedidoPerfis *pedido) {
   free(r);
 
   // Travas: um perfil com PIN nao pode ser aberto so por estar na lista.
+  // O Sofa so participa depois de confirmar a lista inteira de travas.
+  for (int i = 0; i < novos; i++) tmp[i].travaConfirmada = 0;
   r = rpcPerfis(pedido, "sync_pull_profile_locks", &st);
   if (r && st >= 200 && st < 300) {
     int vistos[CONTA_PERFIL_MAX] = {0};
@@ -462,6 +488,8 @@ static int puxarPerfis(PedidoPerfis *pedido) {
         }
     }
     for (int i = 0; i < novos; i++) if (!vistos[i]) completo = 0;
+    if (completo)
+      for (int i = 0; i < novos; i++) tmp[i].travaConfirmada = 1;
     snapshotPins = completo;
   }
   free(r);
@@ -484,6 +512,7 @@ publicar:
   int quantidade = n;
   if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
   perfis_sessao_destravar();
+  if (sensesofa_reavaliar) sensesofa_reavaliar();
   return quantidade;
 }
 
@@ -523,6 +552,7 @@ void perfis_teste_definir(const char *const *nomes, const int *pin, int quantos,
     snprintf(lista[i].nome, sizeof lista[i].nome, "%s", nomes[i]);
     lista[i].primario = i == 0;
     lista[i].temPin = pin ? pin[i] : 0;
+    lista[i].travaConfirmada = 1;
     if(getenv("NUVIO_AJ_QUADROS"))snprintf(lista[i].corHex,sizeof lista[i].corHex,"#7B55FF");
   }
   ativo = ativo_;
@@ -622,6 +652,7 @@ void perfis_definir_ativo(int indice) {
   snprintf(linha, sizeof linha, "%d\n", indice);
   dados_gravar(ARQ_ATIVO, linha);
   printf("[perfis] perfil ativo: %d\n", indice);
+  if (sensesofa_reavaliar) sensesofa_reavaliar();
 }
 
 void perfis_manter_ativo(void) { escolhido = 1; }
@@ -685,6 +716,41 @@ int perfis_acesso_protegido(const ContaPerfil *p) {
 int perfis_entrada_autorizada(int i, int pinConfirmado) {
   if (i < 0 || i >= n) return 0;
   return pinConfirmado || !perfis_acesso_protegido(&lista[i]);
+}
+
+int perfis_trava_confirmada(int indice) {
+  int i, ok = 0;
+  if (indice <= 0) return 0;
+  pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
+  pthread_mutex_lock(&sessaoTrava);
+  for (i = 0; i < n; i++) {
+    if (lista[i].indice == indice) {
+      ok = lista[i].travaConfirmada != 0;
+      break;
+    }
+  }
+  pthread_mutex_unlock(&sessaoTrava);
+  return ok;
+}
+
+int perfis_sofa_elegivel(int indice) {
+  int pos = -1, ok = 0, i;
+  if (indice <= 0) return 0;
+  pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
+  pthread_mutex_lock(&sessaoTrava);
+  for (i = 0; i < n; i++) {
+    if (lista[i].indice == indice) { pos = i; break; }
+  }
+  if (pos >= 0 && lista[pos].travaConfirmada &&
+      perfis_acao(pos) == PERFIL_ACAO_ENTRAR) {
+    ok = 1;
+    if (perfil_infantil && perfil_infantil(indice)) ok = 0;
+    if (ok && farolconsent_estado_perfil &&
+        farolconsent_estado_perfil(indice) == 0)
+      ok = 0;
+  }
+  pthread_mutex_unlock(&sessaoTrava);
+  return ok;
 }
 
 static int verificarPinConta(int indice, const char *pin) {
@@ -811,6 +877,7 @@ int perfis_remover(int indice) {
   jsw_livre(&w);
   ok = r && st >= 200 && st < 300;
   free(r);
+  if (ok && senseregras_apagar_perfil) senseregras_apagar_perfil(indice);
   return ok ? 1 : -1;
 }
 
@@ -854,4 +921,7 @@ void perfis_esquecer(void) {
   // de escolha da proxima conta abrir mostrando a familia da conta passada.
   dados_apagar(ARQ_LISTA);
   printf("[perfis] perfis esquecidos (saiu da conta)\n");
+  if (senseregras_esquecer) senseregras_esquecer();
+  if (sensebyok_esquecer_tudo) sensebyok_esquecer_tudo();
+  if (sensesofa_reavaliar) sensesofa_reavaliar();
 }

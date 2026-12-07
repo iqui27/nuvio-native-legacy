@@ -6,6 +6,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void sensesofa_reavaliar(void) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak sensesofa_reavaliar
+extern void sensesofa_reavaliar(void);
+#endif
+
 static const char ARQ[] = "perfil-infantil.txt"; // storage filename
 //    // "1,3\n": profile_index marcados
 #define MAXP 32
@@ -57,6 +64,7 @@ int perfil_infantil_definir(int idx, int ligado) {
   if (antes == ligado) return 1;
   marcado[idx] = ligado;
   if (!gravar()) { marcado[idx] = antes; return 0; }
+  if (sensesofa_reavaliar) sensesofa_reavaliar();
   return 1;
 }
 
@@ -110,4 +118,5 @@ void perfil_infantil_esquecer(void) {
   memset(travado, 0, sizeof travado);
   travadoLido = 1;
   dados_apagar(ARQ_TRAVA);
+  if (sensesofa_reavaliar) sensesofa_reavaliar();
 }

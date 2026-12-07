@@ -1,0 +1,33 @@
+// NUVIO SENSE OVERLAY — Glass UI + Generative UI (Onda 2).
+//
+// Abre direto ao segurar CH+ (ou via atalhos / IPC "sense"), mostra o palco
+// translúcido com aurora prismática, entrada por voz/teclado/chips e renderiza
+// blocos dinâmicos de Generative UI (texto, ficha, títulos, comparar e ações
+// imediatas com Desfazer em 1 clique).
+// Sem armazenamento por thread; zero logs de frase, título, perfil ou token.
+#ifndef NV_SENSEUI_H
+#define NV_SENSEUI_H
+
+#include <SDL2/SDL.h>
+#include <stddef.h>
+#include "senseacao.h"
+
+void senseui_abrir(int iniciarOuvindo);
+void senseui_abrir_frase(const char *frase);
+void senseui_abrir_pedido(SensePedidoLocal pedido);
+void senseui_fechar(void);
+int  senseui_aberto(void);
+
+void senseui_evento(const SDL_Event *e);
+void senseui_atualizar(float dt, Uint32 agora);
+void senseui_desenhar(Uint32 agora);
+
+// Consumidores one-shot lidos por app.c a cada quadro:
+int  senseui_pediu_central(void);
+int  senseui_pediu_titulo(char *imdbOut, size_t cap, int *catIdxOut);
+int  senseui_pediu_titulo_ep(char *imdbOut, size_t cap, int *catIdxOut,
+                             int *tempOut, int *epOut);
+int  senseui_pediu_comparar(int *catIndices, int max);
+int  senseui_pediu_tela(char *telaOut, size_t cap);
+
+#endif

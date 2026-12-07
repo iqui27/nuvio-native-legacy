@@ -352,7 +352,7 @@ void desc_episodios(int indice, int forcar) {
   (void)indice; (void)forcar; espDescEpisodios++;
 }
 int desc_elenco_precisa_pessoas(const CatItem *ci) { (void)ci; return 0; }
-static int explorar_pediu_abrir(int *idx) { (void)idx; return 0; }
+int explorar_pediu_abrir_ep(int *idx, int *t, int *e) { (void)idx; (void)t; (void)e; return 0; }
 static void detail_fechar_seco_(void) {
   if (stubDetailAberto) {
     stubDetailSaindo = 1;
@@ -416,14 +416,6 @@ static void diagnostico_cancelar_vazao(void) {}
 static void aquecerAoAbrirTitulo(void) {}
 static void aquecerQuandoChegarem(void) {}
 static void prepararAoAbrir(void) {}
-static int mnArmado;
-static Uint32 mnArmadoEm;
-static void player_passivo_armar(void) {}
-static void mnAoAbrirPlayer(int passivo) { (void)passivo; }
-static void cenas_armar(const char *imdb, int t, int e, int seg, int dur) {
-  (void)imdb; (void)t; (void)e; (void)seg; (void)dur;
-}
-static int cenas_aplicar_ao_abrir(void) { return 0; }
 static int aguardandoFonte = 0;
 static int autoEsperaN = 0, stalkerRenovando = 0;
 static int preparoEspera = 0, preparoLembradaPlay = -1, fonteEscolhida = -2, fonteFalha = 0;
@@ -537,9 +529,6 @@ static void despacharIlhaApp(int o, int qual, IlhaCartao ic) {
 /* APP_RENOVAR_LISTA */
 
 static void despacharAppHome(void) {
-  int idx = -1;
-  HomeItem it;
-  (void)idx;
 /* APP_HOME_DISPATCH */
 }
 

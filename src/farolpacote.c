@@ -1,5 +1,5 @@
 // Montador do pacote FarolRegistro v1 — ver farolpacote.h (issue 11).
-// Sem SDL, sem rede, sem dados.h, sem alocacao dinamica, sem _Thread_local.
+// Sem SDL, sem rede, sem dados.h, sem alocacao dinamica, sem armazenamento por thread.
 #include "farolpacote.h"
 #include "farolnativo.h"
 #include "faroltexto.h"

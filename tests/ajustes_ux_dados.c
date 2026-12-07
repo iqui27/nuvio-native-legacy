@@ -367,7 +367,8 @@ static void artePorSubmenu(void) {
       assert(n < 40);
       int sharedOk = (s == AJS_REPRODUCAO && (n == 22 || n == 18 || n == 19)) ||
                      (s == AJS_TVAOVIVO && n == 19) ||
-                     (s == AJS_CONTAS && (n == 28 || n == 23));
+                     (s == AJS_CONTAS && (n == 28 || n == 23)) ||
+                     (s == AJS_SOBRE && g == 1 && n == AJ_ARTE_SEC[s][0]);
       assert(!visto[n] || sharedOk);
       visto[n] = 1;
     }

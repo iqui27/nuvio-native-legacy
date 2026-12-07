@@ -55,6 +55,9 @@ float gfx_escala_ui(void) { return 1.0f; }
 int partes_disponivel(void) { return 0; }
 
 int debrid_ativo(void) { return 1; }
+void debrid_dica_fonte(const char *h, int i, const char *a, const char *f) {
+  (void)h; (void)i; (void)a; (void)f;
+}
 int p2p_ativo(void) { return 0; }
 const char *debrid_servico_nome(int s) { return s == 0 ? "Real-Debrid" : s == 1 ? "TorBox" : ""; }
 int debrid_servico_por_nome(const char *n) { (void)n; return 0; }

@@ -735,6 +735,29 @@ def teste_ux_busca_indice_nao_e_tela(tmp):
     print("ok  uxIndiceAcrescentar/uxContem: índice de busca não gera falso positivo")
 
 
+def teste_comandos_busca_sense_nao_sao_rotulos(tmp):
+    repo = novo_repo(tmp)
+    base = commit_fixture(repo)
+    alvo = repo / "src/senseacao.c"
+    comandos = ("buscar ", "quero ver ", "quero assistir ")
+    parser = (
+        "static const char *consultaSemComandoBusca(const char *consulta) {\n"
+        "  static const char *const comandos[] = {"
+        + ", ".join(f'"{s}"' for s in comandos) + "};\n"
+        "  return consulta;\n}\n")
+    alvo.write_text(parser, encoding="utf-8")
+    st, _dt, detail = audit(repo, base)
+    assert st == "PASS", detail
+
+    for corpo in ('txt_linha(0, "{s}");',
+                  'char buf[64]; snprintf(buf, sizeof buf, "%s", "{s}"); txt_linha(0, buf);'):
+        ui = "".join('  { ' + corpo.replace("{s}", s) + ' }\n' for s in comandos)
+        alvo.write_text(parser.replace("  return consulta;", ui + "  return consulta;"), encoding="utf-8")
+        st, _dt, detail = audit(repo, base)
+        assert st == "FAIL" and all(repr(s) in detail for s in comandos), detail
+    print("ok  Sense: os comandos de busca continuam sendo sinalizados quando exibidos")
+
+
 with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_negcache(os.path.join(tmp, "neg"))
     teste_novidades_aninhado(os.path.join(tmp, "nov"))
@@ -760,6 +783,7 @@ with tempfile.TemporaryDirectory(prefix="varredura-includes-") as tmp:
     teste_diferencial_preexistente_em_path_unicode(os.path.join(tmp, "diff-unicode"))
     teste_diff_hex_prosa_e_tabelas_idioma(os.path.join(tmp, "diff-hex"))
     teste_ux_busca_indice_nao_e_tela(os.path.join(tmp, "ux-busca"))
+    teste_comandos_busca_sense_nao_sao_rotulos(os.path.join(tmp, "sense-busca"))
 
 print("varredura_includes: tudo ok")
 PY

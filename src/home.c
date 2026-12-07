@@ -32,6 +32,12 @@
 #include "farol.h"       // fileiras do Farol: ponto de luz, motivo (45)
 #include "faroldica.h"   // cartao de dica P2 como coluna 0 da fileira Farol (48)
 #include "farolsinal.h"  // farolsinal_origem: o Play mede a recomendacao
+#include "sensesofa.h"
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern int sensesofa_ativo(void) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak sensesofa_ativo
+#endif
 extern __attribute__((weak)) int cf_precisa_migrar(void);
 extern __attribute__((weak)) int cf_migrar_legado(int temKitDisco);
 extern __attribute__((weak)) void farol_registrar_vista(const char *chaveFil);
@@ -231,11 +237,11 @@ typedef struct {
   int pilhaN, pilhaStackN, pilhaUsaItens;
 } Fileira;
 
-// Cache local da dica ativa (issue 48): atualizado apenas quando a geracao
-// atomica faroldica_geracao() ou o dia faroldica_dia_atual() mudam — zero
-// trava e zero copia por quadro.
+// Cache local da dica ativa (issue 48): invalida por geracao, dia ou mudanca
+// no catalogo, pois os metadados do alvo podem mudar sua elegibilidade.
 static FarolDica dicaCache;
 static unsigned  dicaCacheGer = ~0u;
+static unsigned  dicaCacheItensRev = ~0u;
 static int       dicaCacheDia = -1;
 static unsigned  dicaCenaGer  = ~0u;
 static int       dicaSalva;
@@ -243,13 +249,19 @@ static int       homeOculta, heroOcultoAntes;
 static Uint32    backDesde;
 static int       backPressionando, backLongDisparado, backConsumirSoltura;
 
+static int sofaAtivoNaHome(void) {
+  return sensesofa_ativo && sensesofa_ativo();
+}
+
 static void dicaSincronizarCache(void) {
   unsigned g = faroldica_geracao();
+  unsigned itensRev = cat_revisao_conteudo();
   int dia = faroldica_dia_atual();
-  if (g == dicaCacheGer && dia == dicaCacheDia) return;
-  dicaSalva = 0;
+  if (g == dicaCacheGer && dia == dicaCacheDia && itensRev == dicaCacheItensRev) return;
+  if (g != dicaCacheGer || dia != dicaCacheDia) dicaSalva = 0;
   if (!faroldica_atual(&dicaCache)) memset(&dicaCache, 0, sizeof dicaCache);
-  dicaCacheGer = faroldica_geracao();
+  dicaCacheGer = g;
+  dicaCacheItensRev = itensRev;
   dicaCacheDia = dia;
 }
 
@@ -3065,7 +3077,7 @@ static void home_evento_(const SDL_Event *e) {
       if (foco.fileira < 0 || foco.fileira >= nFileiras) return;
       // Cartao de dica do Farol (P2, coluna 0): executa a acao tipada.
       if (fileiraNoDica(&fileiras[foco.fileira], foco.coluna)) {
-        if (dur >= NV_HOLD_MS) return;
+        if (dur >= NV_HOLD_MS || sofaAtivoNaHome()) return;
         dicaSincronizarCache();
         if (dicaCache.ativa && dicaCache.focavel) {
           FarolDicaExec ex = faroldica_executar(&dicaCache);
@@ -3175,7 +3187,7 @@ static void home_evento_(const SDL_Event *e) {
       if (backPressionando) {
         Uint32 dur = backDesde ? SDL_GetTicks() - backDesde : 0;
         backPressionando = 0; backLongDisparado = 0; backDesde = 0;
-        if (noDica && dur >= NV_HOLD_MS) {
+        if (noDica && dur >= NV_HOLD_MS && !sofaAtivoNaHome()) {
           faroldica_dispensar();
           dicaSincronizarCache();
           return;
@@ -3337,7 +3349,7 @@ static int filsAplicadas = -1;
 // "Continuar assistindo" em Ajustes so valia depois que a rede trocasse o
 // catalogo — a comparacao de `nCat` saia cedo e a fileira continuava na tela.
 static int prefsAplicadas = -1;
-static int assinaturaPrefs(void) {
+static int assinaturaPrefs(int sofaAtivo) {
   return (ajustes_cw_ligado() ? 1 : 0)
        | (ajustes_cw_estilo() << 1)
        | (ajustes_posteres_deitados() ? 8 : 0)
@@ -3355,7 +3367,8 @@ static int assinaturaPrefs(void) {
        | (ajustes_bib_home() ? 1 << 14 : 0)
        // O M6 (homem6.h) tambem depende do desktop e do telefone: a forma
        // efetiva das fileiras muda com ele (m6TipoEfetivo).
-       | (m6_ativo() ? 1 << 15 : 0);
+       | (m6_ativo() ? 1 << 15 : 0)
+       | (sofaAtivo ? 1 << 16 : 0);
 }
 
 // A PRIMEIRA FILEIRA DE CATALOGO VIRA VITRINE (cartoes 16:9 grandes) so quando
@@ -3485,7 +3498,8 @@ static void sincronizarFileiras(void) {
   unsigned assistiuRev = home_assistiu_passo(SDL_GetTicks());
   static unsigned ultAssistiuRev;
   int nCat = cat_n_fileiras(), r, destino = 0;
-  int assin = assinaturaPrefs();
+  int sofaAtivo = sofaAtivoNaHome();
+  int assin = assinaturaPrefs(sofaAtivo);
   // #392: reservas expiram em 30 s, mesmo sem nova resposta da rede.
   // ponytail: resposta depois do prazo pode mover CW; usar o fim da rodada
   // de descoberta se for preciso esperar catalogos por mais tempo.
@@ -4233,12 +4247,12 @@ static void sincronizarFileiras(void) {
   // fileira do Farol visivel e elegivel na Home (normalmente farol_gosto1).
   // A cota so e gasta quando ja existe fileira elegivel visivel; na virada do
   // dia com a mesma geracao de cena, a dica vencida e invalidada sem recompor.
-  dicaSincronizarCache();
+  if (!sofaAtivo) dicaSincronizarCache();
   for (r = 0; r < destino; r++) {
     fileiras[r].temDica = 0;
     fileiras[r].dicaFocavel = 0;
   }
-  {
+  if (!sofaAtivo) {
     int rDica = -1;
     for (r = 0; r < destino; r++) {
       if (fileiraElegivelDica(&fileiras[r])) { rDica = r; break; }
@@ -4259,7 +4273,7 @@ static void sincronizarFileiras(void) {
       }
     }
   }
-  ultDicaRev = faroldica_geracao();
+  ultDicaRev = sofaAtivo ? dicaRev : dicaCacheGer;
   nFileiras = destino;
   heroSetRev = 0; // Row contents can change without changing either count.
   retomarAplicada = retomarRev;
@@ -4456,7 +4470,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
   if (backPressionando) {
     int noDica = !focoHero && foco.fileira >= 0 && foco.fileira < nFileiras &&
                  fileiraNoDica(&fileiras[foco.fileira], foco.coluna);
-    if (!noDica) {
+    if (!noDica || sofaAtivoNaHome()) {
       backPressionando = 0; backDesde = 0;
     } else if (!backLongDisparado && backDesde && agora - backDesde >= NV_HOLD_MS) {
       backLongDisparado = 1;
@@ -10475,6 +10489,7 @@ int home_farol_alvo(const HomeItem *it, HomeFarolAlvo *out) {
   FarolDica d;
   const CatItem *ci = (it && it->indice >= 0) ? cat_item(it->indice) : NULL;
   int ok = it && out &&
+           !sofaAtivoNaHome() &&
            perfis_sessao_atual(farolAlvoPend.sessao) &&
            farolAlvoPend.catRev == cat_revisao() &&
            farolAlvoPend.dicaGer == faroldica_geracao() &&
@@ -10596,7 +10611,8 @@ void home_abrir_sessao(void) {
   okHold = 0.0f;
   backDesde = 0; backPressionando = backLongDisparado = backConsumirSoltura = 0;
   memset(&dicaCache, 0, sizeof dicaCache);
-  dicaCacheGer = ~0u; dicaCacheDia = -1; dicaCenaGer = ~0u; dicaSalva = 0;
+  dicaCacheGer = ~0u; dicaCacheItensRev = ~0u;
+  dicaCacheDia = -1; dicaCenaGer = ~0u; dicaSalva = 0;
   faroldica_esquecer();
   home_retomar_esquecer();
   nFileiras = nStreamBarra = nProxHome = 0;

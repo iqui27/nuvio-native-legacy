@@ -20,6 +20,7 @@ farol_home_fileiras(CatItem *lote, int *n, int cap,
                     CatFileira *fils, int *nFils, int capFils);
 extern __attribute__((weak)) int farol_ativo(void);
 extern __attribute__((weak)) unsigned farol_selo(void);
+extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 #include "homeestado.h"
 #include "sessao.h"
 #include "colecoes.h"
@@ -3165,7 +3166,8 @@ static int fileiraPodeSerPreservada(const CatFileira *f) {
     return cf_fixada(f->chave + sizeof CF_PREFIXO - 1);
   // Fileiras do Farol ("farol_*") sao recalculadas pelo compositor a cada
   // volta; uma falha dele nao reanexa a fileira anterior.
-  if (!strncmp(f->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) return 0;
+  if (!strncmp(f->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1) ||
+      !strncmp(f->chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1)) return 0;
   return !servidores_chave_fileira(f->chave) && homeestado_contexto_valido() &&
          homeestado_tem_fileira(f->chave);
 }
@@ -3202,6 +3204,23 @@ static void posicionarFarolPadrao(CatFileira *fil, int n) {
       para = n - 1 < 5 ? n - 1 : 5;
     }
     memmove(fil + para + 1, fil + para, sizeof *fil * (size_t)(n - 1 - para));
+    fil[para] = f;
+  }
+  // Fileiras de usuario criadas pelo Nuvio Sense ("sense_usr_*"): sem lugar
+  // salvo no snapshot, entram logo apos as recomendacoes / Continuar assistindo.
+  for (int u = 0; u < n; u++) {
+    int i, para = 0;
+    CatFileira f;
+    if (strncmp(fil[u].chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1)) continue;
+    if (homeestado_contexto_valido() && homeestado_ordem_fileira(fil[u].chave) >= 0) continue;
+    for (i = 0; i < n; i++) {
+      if (!strcmp(fil[i].chave, "continue_watching") ||
+          !strcmp(fil[i].chave, "farol_gosto1"))
+        if (i + 1 > para) para = i + 1;
+    }
+    if (u <= para) continue;
+    f = fil[u];
+    memmove(fil + para + 1, fil + para, sizeof *fil * (size_t)(u - para));
     fil[para] = f;
   }
 }
@@ -4474,6 +4493,9 @@ static int podarFarol(const CatFileira *fils, int nf, CatFileira *saida) {
     if (!strncmp(fils[k].chave, CAT_PREFIXO_FAROL,
                  sizeof CAT_PREFIXO_FAROL - 1) &&
         (!ativo || fils[k].farolSelo != selo))
+      continue;
+    if (!strncmp(fils[k].chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1) &&
+        !(farol_fileira_usuario_ativa && farol_fileira_usuario_ativa(fils[k].chave)))
       continue;
     saida[w++] = fils[k];
   }
@@ -6025,7 +6047,7 @@ static void *montar(void *u) {
   // em cima, ja recusa reanexar a chave farol_ antiga. Nao gasta o limite:
   // o teto conta so Decl de add-on; o teto das farol_ e CAT_FIL_MAX (com a
   // vaga do Continuar em voo preservada, como acima).
-  GARANTE(FAROL_HOME_ITENS);
+  GARANTE(FAROL_HOME_ITENS + FAROL_USR_FIL_MAX * FAROL_USR_FIL_ITENS);
   if (farol_home_fileiras)
     farol_home_fileiras(lote, &n, cap, filsLote, &nFilsLote,
                         nContinuar ? CAT_FIL_MAX : CAT_FIL_MAX - 1);
@@ -6385,7 +6407,95 @@ int desc_sessao_aberta(void) {
   return aberta;
 }
 
-void desc_sessao_passo(void) { descTentarAbertura(); }
+static int farolRecomporPend;   // só via __atomic_*; clang recusa _Atomic nesses builtins.
+
+void desc_recompor_farol_agendar(void) {
+  __atomic_store_n(&farolRecomporPend, 1, __ATOMIC_RELEASE);
+}
+
+void desc_recompor_farol(void) {
+  int catN, nf, n = 0, cap, nFilsLote = 0;
+  CatItem *lote = NULL;
+  uint8_t *inFarol = NULL, *inOutro = NULL;
+  int *remap = NULL;
+  CatFileira *filsLote = NULL;
+
+  if (!descSessaoAtual()) return;
+  if (desc_montando()) {
+    __atomic_store_n(&farolRecomporPend, 1, __ATOMIC_RELEASE);
+    return;
+  }
+
+  catN = cat_n();
+  nf = cat_n_fileiras();
+  if (catN <= 0 || nf <= 0) return;
+
+  cap = catN + FAROL_HOME_ITENS + FAROL_USR_FIL_MAX * FAROL_USR_FIL_ITENS + 32;
+  lote = calloc((size_t)cap, sizeof *lote);
+  inFarol = calloc((size_t)catN, 1);
+  inOutro = calloc((size_t)catN, 1);
+  remap = malloc(sizeof(int) * (size_t)catN);
+  filsLote = calloc(CAT_FIL_MAX, sizeof *filsLote);
+  if (!lote || !inFarol || !inOutro || !remap || !filsLote) goto out;
+
+  for (int i = 0; i < catN; i++) remap[i] = -1;
+  for (int r = 0; r < nf; r++) {
+    const CatFileira *cf = cat_fileira(r);
+    int ehFarol;
+    if (!cf) continue;
+    ehFarol = !strncmp(cf->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1);
+    for (int j = 0; j < cf->n; j++) {
+      int idx = cf->ini + j;
+      if (idx >= 0 && idx < catN) {
+        if (ehFarol) inFarol[idx] = 1;
+        else inOutro[idx] = 1;
+      }
+    }
+  }
+
+  for (int i = 0; i < catN && n < cap; i++) {
+    if (inFarol[i] && !inOutro[i]) continue;
+    if (cat_copiar_item(i, &lote[n])) remap[i] = n++;
+  }
+
+  for (int r = 0; r < nf && nFilsLote < CAT_FIL_MAX; r++) {
+    const CatFileira *cf = cat_fileira(r);
+    CatFileira f;
+    if (!cf) continue;
+    if (!strncmp(cf->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) continue;
+    f = *cf;
+    if (f.n > 0) {
+      if (f.ini < 0 || f.ini >= catN || remap[f.ini] < 0) continue;
+      f.ini = remap[f.ini];
+      if (f.ini + f.n > n) f.n = n - f.ini;
+      if (f.n <= 0) continue;
+    } else {
+      f.ini = 0;
+    }
+    filsLote[nFilsLote++] = f;
+  }
+
+  if (farol_home_fileiras)
+    farol_home_fileiras(lote, &n, cap, filsLote, &nFilsLote, CAT_FIL_MAX);
+  ordenarPorSnapshot(filsLote, nFilsLote);
+  nFileirasMontadas = podarFarol(filsLote, nFilsLote, filsMontadas);
+  publicarMontagem(lote, n, filsMontadas, nFileirasMontadas);
+
+out:
+  free(lote);
+  free(inFarol);
+  free(inOutro);
+  free(remap);
+  free(filsLote);
+}
+
+void desc_sessao_passo(void) {
+  descTentarAbertura();
+  if (__atomic_load_n(&farolRecomporPend, __ATOMIC_ACQUIRE) && !desc_montando()) {
+    if (__atomic_exchange_n(&farolRecomporPend, 0, __ATOMIC_ACQ_REL))
+      desc_recompor_farol();
+  }
+}
 
 void desc_sessao_preparada(void) {
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
@@ -6472,6 +6582,8 @@ void desc_remontar_fileiras(void) {
         if (achou && nFarol < CAT_FIL_MAX) farolFils[nFarol++] = fixa;
         continue;
       }
+      if (!strncmp(fixa.chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1) &&
+          !(farol_fileira_usuario_ativa && farol_fileira_usuario_ativa(fixa.chave))) continue;
       if (nOut < CAT_FIL_MAX) saidaFil[nOut++] = fixa;
     }
   }
@@ -6617,9 +6729,13 @@ void desc_remontar_fileiras(void) {
          nOut, nFileirasMontadas,
          engolidas ? " (algumas engolidas por colecao)" : "");
   fflush(stdout);
-  nFileirasMontadas = nOut;
-  memcpy(filsMontadas, saidaFil, sizeof(CatFileira) * (size_t)nOut);
-  DESC_PUBLICAR(cat_republicar_fileiras(saidaFil, nOut));
+  if (nv_perfil_sessao_travar(montagemSessao)) {
+    nOut = podarFarol(saidaFil, nOut, saidaFil);
+    nFileirasMontadas = nOut;
+    memcpy(filsMontadas, saidaFil, sizeof(CatFileira) * (size_t)nOut);
+    cat_republicar_fileiras(saidaFil, nOut);
+    nv_perfil_sessao_destravar();
+  }
 
   // A VAGA QUE A COLECAO LIBEROU TEM DE SER PREENCHIDA, e so a rede tem com que.
   //

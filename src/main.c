@@ -394,7 +394,7 @@ static void remapCanal(SDL_Event *e) {
 // (central.h); o toque curto volta por entregarCh.
 static int teclaCh(const SDL_Event *e) {
   if (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) return 0;
-#if defined(NV_ANDROID) || defined(NV_TPK) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
+#if defined(NV_ANDROID) || defined(NV_TPK) || defined(__APPLE__) || defined(__EMSCRIPTEN__) || defined(NV_LINUX_DESKTOP)
   if (e->key.keysym.sym == SDLK_F7) return 1;
 #endif
   return e->key.keysym.scancode == (SDL_Scancode)NV_SCANCODE_CH_UP;
@@ -524,6 +524,7 @@ static long tamanhoDe(const char *caminho) {
 
 // KEYUP adiado de uma tecla segurada.
 static Uint32 soltarEm = 0;
+static Uint32 soltarPulsoEm = 0;
 static SDL_Keycode soltarTecla = 0;
 
 // RELOGIO DO QUADRO (row 30 do mapa): `pior=` e `swap=` mediam o tempo entre
@@ -543,11 +544,23 @@ static void teclasInjetadas(void (*entregar)(const SDL_Event *)) {
     soltarMouseEm = 0;
     ponteiro_evento(&soltarMouse, entregar);
   }
+  if (soltarEm && soltarPulsoEm && SDL_GetTicks() >= soltarPulsoEm && SDL_GetTicks() < soltarEm) {
+    SDL_Event rep; SDL_zero(rep);
+    rep.type = SDL_KEYDOWN; rep.key.state = SDL_PRESSED; rep.key.repeat = 1;
+    rep.key.keysym.sym = soltarTecla;
+    if (soltarTecla == SDLK_PAGEUP) rep.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_CH_UP;
+    if (getenv("NV_CAPTURA")) SDL_PushEvent(&rep);
+    else if (!(teclaCh(&rep) && central_tecla(&rep, !app_zap_ativo() && app_central_pode()))) entregar(&rep);
+    soltarPulsoEm = SDL_GetTicks() + 180u;
+  }
   if (soltarEm && SDL_GetTicks() >= soltarEm) {
     SDL_Event up; SDL_zero(up);
-    up.type = SDL_KEYUP; up.key.keysym.sym = soltarTecla;
-    entregar(&up);
+    up.type = SDL_KEYUP; up.key.state = SDL_RELEASED; up.key.keysym.sym = soltarTecla;
+    if (soltarTecla == SDLK_PAGEUP) up.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_CH_UP;
+    if (getenv("NV_CAPTURA")) SDL_PushEvent(&up);
+    else if (!(teclaCh(&up) && central_tecla(&up, !app_zap_ativo() && app_central_pode()))) entregar(&up);
     soltarEm = 0;
+    soltarPulsoEm = 0;
   }
   static time_t bloqueadoKey;
   if (!pedidoNovo(capturePath("/tmp/nuvio-key"), &bloqueadoKey)) return;
@@ -557,7 +570,7 @@ static void teclasInjetadas(void (*entregar)(const SDL_Event *)) {
   // descanso entrava 2 min depois da ultima tecla DE VERDADE, no meio de uma
   // medida feita so por este arquivo. Nao engole a tecla (consumivel = 0).
   esmaecer_entrada(SDL_GetTicks(), 0);
-  char linha[32];
+  char linha[256];
   while (fgets(linha, sizeof linha, f)) {
     char *fim = linha + strlen(linha);
     while (fim > linha && (fim[-1] == '\n' || fim[-1] == '\r' || fim[-1] == ' ')) *--fim = 0;
@@ -604,6 +617,9 @@ static void teclasInjetadas(void (*entregar)(const SDL_Event *)) {
     if (dp && !strncmp(linha, "abrir:", 6)) { app_abrir_titulo(dp + 1); continue; }
     // "farol" abre o Farol de qualquer lugar (resolver.h). Porta de teste.
     if (!strcmp(linha, "farol")) { resolver_abrir(); continue; }
+    if (!strcmp(linha, "sense")) { app_abrir_sense(NULL, 1); continue; }
+    if (dp && !strncmp(linha, "sense:", 6)) { app_abrir_sense(dp + 1, 0); continue; }
+    if (!strcmp(linha, "byok:abrir")) { app_abrir_byok_editor(); continue; }
     // "minhanoite" sintoniza o canal pessoal (minhanoite.h) de qualquer tela,
     // pelo mesmo caminho do chip do guia.
     if (!strcmp(linha, "minhanoite")) { app_minha_noite(0); continue; }
@@ -702,14 +718,25 @@ static void teclasInjetadas(void (*entregar)(const SDL_Event *)) {
     SDL_Keycode k = codigoDaTecla(linha);
     if (!k) continue;
     SDL_Event e; SDL_zero(e);
-    e.type = SDL_KEYDOWN; e.key.keysym.sym = k;
-    if (getenv("NV_CAPTURA")) SDL_PushEvent(&e); else entregar(&e);
+    e.type = SDL_KEYDOWN; e.key.state = SDL_PRESSED; e.key.keysym.sym = k;
+    if (k == SDLK_PAGEUP) e.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_CH_UP;
+    if (k == SDLK_s) e.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_BLUE;
+    if (getenv("NV_CAPTURA")) SDL_PushEvent(&e);
+    else if (!(teclaCh(&e) && central_tecla(&e, !app_zap_ativo() && app_central_pode()))) entregar(&e);
 
     // O par KEYUP existe porque parte da interface so decide quando a tecla
     // SOBE — o toque curto contra a pressao longa do OK, por exemplo. Mandar
     // so o KEYDOWN deixava essas acoes mudas.
-    if (segurar) { soltarEm = SDL_GetTicks() + NV_HOLD_MS + 120; soltarTecla = k; }
-    else { e.type = SDL_KEYUP; if (getenv("NV_CAPTURA")) SDL_PushEvent(&e); else entregar(&e); }
+    if (segurar) {
+      Uint32 agoraT = SDL_GetTicks();
+      soltarEm = agoraT + (k == SDLK_PAGEUP ? 820u : (NV_HOLD_MS + 120u));
+      soltarPulsoEm = (k == SDLK_PAGEUP || k == SDLK_F7) ? (agoraT + 180u) : 0;
+      soltarTecla = k;
+    } else {
+      e.type = SDL_KEYUP; e.key.state = SDL_RELEASED;
+      if (getenv("NV_CAPTURA")) SDL_PushEvent(&e);
+      else if (!(teclaCh(&e) && central_tecla(&e, !app_zap_ativo() && app_central_pode()))) entregar(&e);
+    }
   }
   fclose(f);
   consomeOuBloqueia(capturePath("/tmp/nuvio-key"), &bloqueadoKey);
@@ -2114,7 +2141,7 @@ int main(int argc, char **argv) {
       }
 #endif
 #ifdef NV_DESKTOP_RELEASE
-      if (desktop_event(&e, win, texto_sistema_aberto() || teclado_aberto() || !strcmp(app_tela_nome(), "busca"))) continue;
+      if (desktop_event(&e, win, texto_sistema_aberto() || teclado_aberto() || !strcmp(app_tela_nome(), "busca") || !strcmp(app_tela_nome(), "sense"))) continue;
 #endif
 #ifdef NV_DESKTOP_UI
       // Returning the pointer to content also returns keyboard ownership.
@@ -2270,7 +2297,8 @@ int main(int argc, char **argv) {
       if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE)
         e.key.keysym.sym = SDLK_AC_BACK;
 #ifdef NV_LINUX_DESKTOP
-      if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_BACKSPACE)
+      if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_BACKSPACE &&
+          strcmp(app_tela_nome(), "sense") != 0)
         e.key.keysym.sym = SDLK_AC_BACK;
 #endif
 #endif

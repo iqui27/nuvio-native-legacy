@@ -34,6 +34,7 @@ typedef struct {
   char fundoUrl[300];
   int  primario;        // is_primary
   int  temPin;          // veio de sync_pull_profile_locks
+  int  travaConfirmada; // 1 somente quando este slot pertence ao snapshot completo
   // uses_primary_addons: source for perfis_ativo_addons().
   int  usaAddonsDoPrimario;
   int  usaPluginsDoPrimario; // Independent uses_primary_plugins server column.
@@ -157,6 +158,12 @@ int perfis_pin_snapshot_confirmado(void);
 int perfis_acesso_protegido(const ContaPerfil *p);
 // pinConfirmado so e verdadeiro apos uma verificacao de PIN bem-sucedida.
 int perfis_entrada_autorizada(int i, int pinConfirmado);
+
+// 1 quando sync_pull_profile_locks confirmou o snapshot com o slot `indice`.
+int  perfis_trava_confirmada(int indice);
+// 1 apenas para slot existente, adulto, autorizado a personalizar, com trava
+// confirmada pela conta e sem PIN local/remoto.
+int  perfis_sofa_elegivel(int indice);
 
 // Valida o PIN de um perfil travado. BLOQUEIA.
 //

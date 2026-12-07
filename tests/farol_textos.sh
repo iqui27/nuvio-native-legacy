@@ -1,5 +1,5 @@
 #!/bin/bash
-# Farol: toda fala FT_* e chave da mestra, tem traducao nao vazia nas 29 irmas,
+# Farol: toda fala FT_* e chave da mestra e existe nas 29 tabelas de idioma,
 # cabe em 2 linhas de 62 caracteres e foge da lista "nunca diz" do ALMA.
 # O C cobre chave, largura, a lista proibida e a aceitacao pelo filtro
 # faroltexto_aceita() (issue 35); o python cobre as irmas e o
@@ -22,6 +22,8 @@ definidos = dict(re.findall(
     r'#define\s+(FT_\w+)\s+"((?:[^"\\]|\\.)*)"', fonte))
 assert definidos, "faroltexto.h sem defines"
 chaves = set(definidos.values())
+chaves_ar = {"Digitar na TV", "Fixar na Home", "Mais recente",
+             "Página anterior", "Página seguinte"}
 
 # Prova que toda constante FT_* usada no codigo fonte existe em src/faroltexto.h
 # (excluindo o enum FarolTipo de farolredator.h e o vetor interno FT_PROIBIDAS).
@@ -65,23 +67,25 @@ if sobras:
 
 ingles = {pt: en for _, pt, en in idiomas.ler_mestra()}
 falhas = 0
-for pt in sorted(chaves):
+for pt in sorted(chaves | chaves_ar):
     if pt not in ingles or not ingles[pt].strip():
         print("FALHOU: idioma_tab.h sem a chave %r" % (pt,)); falhas += 1
 for cod in idiomas.IDIOMAS:
     valores = {pt: v for _, pt, v in idiomas.ler_irma(cod)}
-    for pt in chaves:
+    for pt in sorted(chaves | chaves_ar):
         val = valores.get(pt)
         if val is None:
             print("FALHOU: idioma_%s.h sem a chave %r" % (cod, pt)); falhas += 1
         elif not val.strip():
             print("FALHOU: idioma_%s.h chave %r vazia" % (cod, pt)); falhas += 1
+        elif cod == "ar" and pt in chaves_ar and not re.search(idiomas.ESCRITA[cod], val):
+            print("FALHOU: idioma_ar.h %r sem tradução árabe" % (pt,)); falhas += 1
         elif cod in idiomas.ESCRITA and not re.search(idiomas.ESCRITA[cod], val) \
              and val not in idiomas.VERBATIM and val != pt and val != ingles.get(pt, ""):
             print("FALHOU: idioma_%s.h %r sem a escrita da lingua" % (cod, pt)); falhas += 1
 if falhas:
     print("farol_textos: %d falha(s) nas irmas" % falhas); sys.exit(1)
-print("farol_textos: %d chaves traduzidas em %d idiomas; 0 marcadores pendentes" % (len(chaves), len(idiomas.IDIOMAS)))
+print("farol_textos: %d chaves em %d idiomas; 0 marcadores pendentes" % (len(chaves | chaves_ar), len(idiomas.IDIOMAS)))
 PY
 python3 tools/idiomas.py
 echo "farol_textos: tudo ok"

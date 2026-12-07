@@ -4,6 +4,7 @@
 #include "farolanel.h"
 #include "farolregra.h"
 #include "faroltexto.h"
+#include <math.h>
 #include <stddef.h>
 
 static int acaoValida(int a) {
@@ -29,19 +30,39 @@ int farol_conserto_iniciar(FarolConserto *c, int acao, int acaoAlt,
   c->inicioMs = agoraMs;
   c->proxSeq = fronteiraSeq;
   c->pronto = 0;
-  c->prontoMs = 0;
+  c->amostrou = 0;
   return 1;
 }
 
 static int dif(uint32_t a, uint32_t b) { return (int32_t)(a - b); }
 
-// 1 se o video ja andou o tempo todo apos o ultimo FE_PRONTO sem sair do prazo.
-static int andouTudo(const FarolConserto *c) {
-  return c->pronto &&
-         dif(c->prontoMs + FAROL_CONSERTO_ANDANDO_MS, c->inicioMs) <= FAROL_CONSERTO_PRAZO_MS;
+static int andouTudo(const FarolConserto *c, uint32_t agoraMs) {
+  return c->pronto && c->amostrou &&
+         dif(agoraMs, c->prontoMs) >= FAROL_CONSERTO_ANDANDO_MS &&
+         dif(agoraMs, c->inicioMs) <= FAROL_CONSERTO_PRAZO_MS &&
+         c->posUlt - c->posPronto >= 2.0 &&
+         dif(agoraMs, c->ultAvancoMs) >= 0 && dif(agoraMs, c->ultAvancoMs) <= 2000;
 }
 
-int farol_conserto_passo(FarolConserto *c, uint32_t agoraMs) {
+static void observarPosicao(FarolConserto *c, uint32_t agoraMs, double pos) {
+  if (!c->pronto) {
+    // Trocar a faixa em reprodução pode manter o mesmo pipeline.
+    if (c->acao != FAROL_A_TROCAR_FAIXA) return;
+    c->pronto = 1;
+    c->prontoMs = agoraMs;
+  }
+  if (!c->amostrou || pos < c->posUlt) {
+    if (c->amostrou) c->prontoMs = agoraMs;
+    c->amostrou = 1;
+    c->ultAvancoMs = agoraMs;
+    c->posPronto = c->posUlt = pos;
+  } else if (pos > c->posUlt) {
+    c->posUlt = pos;
+    c->ultAvancoMs = agoraMs;
+  }
+}
+
+int farol_conserto_passo(FarolConserto *c, uint32_t agoraMs, double pos) {
   FarolEvento ev[FAROL_ANEL_N];
   uint64_t seqFim = 0, base;
   int i, n, falhou = 0, ok = 0;
@@ -56,12 +77,22 @@ int farol_conserto_passo(FarolConserto *c, uint32_t agoraMs) {
     if (e->mod == FM_FAROL) continue;
     // O video ja andava os 5 s antes deste evento? Entao o que vem depois nao
     // desfaz a confirmacao.
-    if (andouTudo(c) && dif(e->t_ms, c->prontoMs) >= FAROL_CONSERTO_ANDANDO_MS) { ok = 1; break; }
+    if (c->acao != FAROL_A_TROCAR_FAIXA && c->amostrou) {
+      uint32_t confirmouEm = c->prontoMs + FAROL_CONSERTO_ANDANDO_MS;
+      if (dif(c->ultAvancoMs, confirmouEm) > 0) confirmouEm = c->ultAvancoMs;
+      if (dif(e->t_ms, confirmouEm) >= 0 && andouTudo(c, confirmouEm)) { ok = 1; break; }
+    }
     if (dif(e->t_ms, c->inicioMs) > FAROL_CONSERTO_PRAZO_MS) { falhou = 1; break; }
     switch (e->ev) {
+      case FE_ABRIR:
+        if (c->acao != FAROL_A_TROCAR_FAIXA) c->pronto = c->amostrou = 0;
+        break;
       case FE_PRONTO:
-        c->pronto = 1;
-        c->prontoMs = e->t_ms;
+        if (c->acao != FAROL_A_TROCAR_FAIXA) {
+          c->pronto = 1;
+          c->prontoMs = e->t_ms;
+          c->amostrou = 0;
+        }
         break;
       case FE_ERRO_FONTE:
       case FE_ERRO_NATIVO:
@@ -75,10 +106,12 @@ int farol_conserto_passo(FarolConserto *c, uint32_t agoraMs) {
         break;
     }
   }
-  if (!falhou && !ok) {
-    if (andouTudo(c) && dif(agoraMs, c->prontoMs) >= FAROL_CONSERTO_ANDANDO_MS) ok = 1;
-    else if (dif(agoraMs, c->inicioMs) >= FAROL_CONSERTO_PRAZO_MS) falhou = 1;
+  if (!falhou && !ok && isfinite(pos) && pos >= 0.0 &&
+      dif(agoraMs, c->inicioMs) <= FAROL_CONSERTO_PRAZO_MS) {
+    observarPosicao(c, agoraMs, pos);
+    ok = andouTudo(c, agoraMs);
   }
+  if (!ok && dif(agoraMs, c->inicioMs) >= FAROL_CONSERTO_PRAZO_MS) falhou = 1;
   if (ok) {
     farol_registrar_consertou(c->acao);
     c->estado = FCS_CONSERTOU;
@@ -95,7 +128,7 @@ int farol_conserto_passo(FarolConserto *c, uint32_t agoraMs) {
     c->inicioMs = agoraMs;
     c->proxSeq = seqFim;      // so o que a alternativa produzir daqui em diante
     c->pronto = 0;
-    c->prontoMs = 0;
+    c->amostrou = 0;
     return FCP_EXECUTAR_ALT;
   }
   c->estado = FCS_ESCALOU;
@@ -113,7 +146,7 @@ void farol_conserto_cancelar(FarolConserto *c) {
   c->inicioMs = 0;
   c->proxSeq = 0;
   c->pronto = 0;
-  c->prontoMs = 0;
+  c->amostrou = 0;
 }
 
 int farol_conserto_estado(const FarolConserto *c) { return c ? c->estado : FCS_OCIOSO; }
@@ -125,4 +158,53 @@ const char *farol_conserto_texto(const FarolConserto *c) {
   if (c->estado == FCS_CONSERTOU) return FT_VOLTOU_A_TOCAR;
   if (c->estado == FCS_OBSERVANDO) return FT_OBSERVANDO_VIDEO;
   return NULL;
+}
+
+int farol_conserto_acao_automatica(int acao) {
+  switch (acao) {
+    case FAROL_A_PROXIMA_FONTE:
+    case FAROL_A_FONTE_SEM_DV:
+    case FAROL_A_FONTE_SEM_DTS:
+    case FAROL_A_FONTE_MENOR:
+    case FAROL_A_FONTE_OUTRO_FORMATO:
+    case FAROL_A_TROCAR_FAIXA:
+    case FAROL_A_CONVERTER_AUDIO:
+    case FAROL_A_ALIVIAR_REABRIR:
+    case FAROL_A_RECONECTAR_REDE:
+    case FAROL_A_LIMPAR_CACHE:
+    case FAROL_A_BUFFER_MAIOR:
+    case FAROL_A_DESLIGAR_HDR:
+    case FAROL_A_ISOLAR_ADDON:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+const char *farol_conserto_frase_acao(int acao) {
+  switch (acao) {
+    case FAROL_A_PROXIMA_FONTE:
+    case FAROL_A_FONTE_SEM_DV:
+    case FAROL_A_FONTE_SEM_DTS:
+    case FAROL_A_FONTE_MENOR:
+      return FT_SENSE_AUTO_TROCOU_FONTE;
+    case FAROL_A_FONTE_OUTRO_FORMATO:
+      return FT_SENSE_AUTO_OUTRO_FORMATO;
+    case FAROL_A_TROCAR_FAIXA:
+    case FAROL_A_CONVERTER_AUDIO:
+      return FT_SENSE_AUTO_AUDIO;
+    case FAROL_A_ALIVIAR_REABRIR:
+      return FT_SENSE_AUTO_MEMORIA;
+    case FAROL_A_RECONECTAR_REDE:
+    case FAROL_A_LIMPAR_CACHE:
+      return FT_SENSE_AUTO_REDE;
+    case FAROL_A_BUFFER_MAIOR:
+      return FT_SENSE_AUTO_BUFFER;
+    case FAROL_A_DESLIGAR_HDR:
+      return FT_SENSE_AUTO_HDR;
+    case FAROL_A_ISOLAR_ADDON:
+      return FT_SENSE_AUTO_ADDON;
+    default:
+      return FT_SENSE_AUTO_RESOLVIDO;
+  }
 }
