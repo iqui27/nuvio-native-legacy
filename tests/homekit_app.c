@@ -2171,6 +2171,25 @@ static void recuperarKitForaDeOrdemSegueAssinatura(void) {
   assert(!ov_ativa("colpin_kit_1_1") && !ov_ativa("colpin_legado:kit_0_0"));
 }
 
+
+static void pinoSemTituloSobreviveGrupoRenomeado(void) {
+  const char *depois =
+      "[{\"title\":\"Alfa renomeada\",\"folders\":[{\"title\":\"Uma\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]},"
+      "{\"title\":\"Nova\",\"sources\":[{\"provider\":\"trakt\",\"traktListId\":3}]}]}]";
+  assert(dados_gravar(arquivo, kitLegado));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_0_0\n"));
+  assert(dados_gravar("fileirasui-p1.txt", "ordem 1\nhero colpin_kit_0_0\n"
+      "linha colpin_kit_0_0\t1\t3\t2\t0\tUma\nlinha last_added\t0\t0\t0\t0\tRecentes\n"));
+  recarregarPerfil();
+  assert(homekit_tem() && cf_precisa_migrar());
+  assert(homekit_aplicar_json(depois) == HK_OK);
+  assert(cf_precisa_migrar());
+  assert(colfileiras_receber("{\"collections\":[]}") == 0);
+  assert(!cf_precisa_migrar() && cf_fixada("kit_0_0"));
+  assert(!strcmp(fil_hero_fonte(), "colpin_kit_0_0") && ov_ativa("colpin_kit_0_0"));
+}
+
 int main(int argc, char **argv) {
   dados_iniciar(NULL);
   fil_definir_perfil(1);
@@ -2243,6 +2262,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "conta-renomeada-apos-remover-kit")) contaRenomeadaAposRemoverKit();
   else if (argc == 2 && !strcmp(argv[1], "pino-sem-titulo-reordenado")) pinoSemTituloSeguePastaReordenada();
   else if (argc == 2 && !strcmp(argv[1], "recuperar-kit-fora-de-ordem")) recuperarKitForaDeOrdemSegueAssinatura();
+  else if (argc == 2 && !strcmp(argv[1], "pino-sem-titulo-grupo-renomeado")) pinoSemTituloSobreviveGrupoRenomeado();
   else if (argc == 2 && !strcmp(argv[1], "migrar-falha")) migrarComFalha();
   else if (argc == 2 && !strcmp(argv[1], "migrar-origem-pendente")) aguardarOrigemLegada();
   else if (argc == 2 && !strcmp(argv[1], "migrar-troca-perfil-sem-vazamento")) migrarTrocaPerfilSemVazamento();
