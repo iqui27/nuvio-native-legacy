@@ -15,6 +15,10 @@ from pathlib import Path
 import sys
 
 app = Path('src/app.c').read_text()
+job_start = app.index('  } else if (tipo == FJOB_FALHA) {')
+job_end = app.index('  } else if (tipo == FJOB_STALKER) {', job_start)
+if 'senseTentarAutoHealEsgotamento(job->falhaEstado, motivo)' not in app[job_start:job_end]:
+    raise SystemExit('FJOB_FALHA exhaustion must reach Sense auto-heal')
 start = app.index('static FarolConserto senseConserto;')
 end = app.index('// WATCH TOGETHER:', start)
 startTroca = app.index('  if (aguardandoFonte != 2 && stream_farol_troca_escolheu(&fonte))')
