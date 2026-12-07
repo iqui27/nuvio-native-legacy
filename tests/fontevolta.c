@@ -6,10 +6,14 @@
 #include <string.h>
 #include <unistd.h>
 
-static int sondaOk, sondaChamadas;
+static int sondaOk, sondaChamadas, sondaPrazoChamadas, sondaPrazoVisto;
 static char sondaUrl[4096];
 static int sondaFalsa(const char *url, const char *cab) {
   (void)cab; sondaChamadas++; snprintf(sondaUrl, sizeof sondaUrl, "%s", url); return sondaOk;
+}
+static int sondaPrazoFalsa(const char *url, const char *cab, int prazoS) {
+  (void)cab; sondaPrazoChamadas++; sondaPrazoVisto = prazoS;
+  snprintf(sondaUrl, sizeof sondaUrl, "%s", url); return sondaOk;
 }
 static int esperarConferencia(void) {
   int i, e = FV_CONFERINDO;
@@ -86,7 +90,22 @@ int main(void) {
   assert(esperarConferencia() == FV_OK && sondaChamadas == 1 && !strcmp(sondaUrl, s.url));
   sondaOk = 0; fontevolta_conferir(s.url, s.cabecalhos);
   assert(esperarConferencia() == FV_FALHOU);
-  puts("ok conferencia em fio proprio: 200 serve, 4xx/aviso nao");
+  fontevolta_definir_sonda_prazo(sondaPrazoFalsa);
+  sondaOk = 1;
+  fontevolta_conferir_fonte(&s);
+  assert(esperarConferencia() == FV_OK && sondaPrazoChamadas == 1 && sondaPrazoVisto == 5);
+  { Stream us = fonte("https://bridge.example/play.mkv");
+    snprintf(us.nzbUrl, sizeof us.nzbUrl, "https://index.example/secret.nzb");
+    us.usenet = 1;
+    us.usenetPonte = STREAM_USENET_NZBDAV;
+    fontevolta_guardar("tt-us", "conta-a", 1, &us, 0, t0);
+    assert(fontevolta_pegar("tt-us", "conta-a", 1, t0, &g));
+    assert(g.usenet == 1 && g.usenetPonte == STREAM_USENET_NZBDAV && !g.nzbUrl[0]);
+    fontevolta_conferir_fonte(&g);
+    assert(esperarConferencia() == FV_OK && sondaPrazoChamadas == 2 && sondaPrazoVisto == 25);
+  }
+  fontevolta_definir_sonda_prazo(NULL);
+  puts("ok conferencia em fio proprio: 200 serve, 4xx/aviso nao, usenet usa 25s sem vazar nzbUrl");
 
   // O vigia.
   { FontevoltaSinais g0 = {0};

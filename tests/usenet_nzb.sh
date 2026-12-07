@@ -20,3 +20,6 @@ compiler=${CC:-clang}
 "$compiler" "${flags[@]}" "${link[@]}" tests/usenet_nzb.c src/naovideo.c src/stream_parse.c \
   src/cachemarca.c src/dobra.c src/fontefiltro.c src/linguas.c src/js.c "$tmp/badges.o" -o "$tmp/test"
 "$tmp/test"
+"$compiler" "${flags[@]}" "${link[@]}" -Wno-unused-function -Wno-misleading-indentation \
+  tests/addons_usenet_extras.c -pthread -o "$tmp/test-extras"
+"$tmp/test-extras"

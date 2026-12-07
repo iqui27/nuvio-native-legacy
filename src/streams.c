@@ -2248,17 +2248,22 @@ static int verificarUma(int i, Conferencia *c) {
 // segue os redirecionamentos com um GET de 64 bytes e recusa o endereco de
 // aviso do debrid e a playlist sem segmento. 5 s e nao 10: quem chama ja esta
 // tocando a URL em paralelo e so quer saber cedo se ela morreu.
-int stream_url_serve(const char *url, const char *cabecalhos) {
+int stream_url_serve_prazo(const char *url, const char *cabecalhos, int prazoS) {
   uint64_t sessao = nv_perfil_sessao_ler();
   char fim[NV_MEDIA_URL_MAX], mime[96];
   long corpo = -1;
+  int segundos = prazoS > 0 ? prazoS : 5;
   if (!url || !*url) return 0;
-  if (!resolverUrl(url, cabecalhos, 5, fim, sizeof fim, mime, sizeof mime, &corpo)) return 0;
+  if (!resolverUrl(url, cabecalhos, segundos, fim, sizeof fim, mime, sizeof mime, &corpo)) return 0;
   if (naovideo_mime(mime, fim, corpo)) return 0;
   if (enderecoDeAviso(fim)) return 0;
   if (playlistVazia(fim, cabecalhos)) return 0;
   if (stream_cdn_lembrar) stream_cdn_lembrar(url, fim, cabecalhos, sessao);
   return 1;
+}
+
+int stream_url_serve(const char *url, const char *cabecalhos) {
+  return stream_url_serve_prazo(url, cabecalhos, 5);
 }
 
 // fonteauto_primeira nao sabe de lista trocada: depois de uma conferencia

@@ -29,6 +29,7 @@ static double retomada;
 #define player_carregando teste_carregando
 #define player_definir_retomada_fonte teste_retomada
 #define fontevolta_conferir teste_conferir
+#define fontevolta_conferir_fonte(s) teste_conferir((s)->url, (s)->cabecalhos)
 #define player_definir_fonte teste_definir_fonte
 #define player_aberto teste_player_aberto
 #define player_indice teste_player_indice
@@ -37,6 +38,7 @@ static double retomada;
 #define perfis_ativo teste_perfis_ativo
 #include "../src/app.c"
 #undef fontevolta_conferir
+#undef fontevolta_conferir_fonte
 #undef player_definir_fonte
 #undef player_aberto
 #undef player_indice

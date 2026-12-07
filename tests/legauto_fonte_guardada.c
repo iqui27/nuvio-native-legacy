@@ -1,8 +1,10 @@
 // Retomar real de app.c: fonte fora da lista conserva o release e os extras.
 #define fontevolta_conferir teste_conferir
+#define fontevolta_conferir_fonte(s) teste_conferir((s)->url, (s)->cabecalhos)
 #include "../src/app.c"
 #include "stub_m3u.h"
 #undef fontevolta_conferir
+#undef fontevolta_conferir_fonte
 #include "../src/legauto.c"
 #include <assert.h>
 

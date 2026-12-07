@@ -453,6 +453,7 @@ int stream_fonte_estado(int indice);
 int  stream_urls_para_aquecer(char dst[][256], int max);
 // Conferencia de uma URL avulsa, sem lista (bloqueia; chamar de fio proprio).
 int  stream_url_serve(const char *url, const char *cabecalhos);
+int  stream_url_serve_prazo(const char *url, const char *cabecalhos, int prazoS);
 // Ganchos do endereco final (cdnlink.h): quando a verificacao (ou
 // stream_url_serve) resolve uma URL que serve, chama isto com a original e o
 // endereco final, para o .tpk entregar o link do CDN ao player sem pedir de
