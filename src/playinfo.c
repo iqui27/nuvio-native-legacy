@@ -27,6 +27,13 @@ static void safe(char *dst, size_t n, const char *s) {
   for (char *p = dst; *p; p++) if ((unsigned char)*p < 32) *p = ' ';
 }
 
+static int methodEq(const char *m, const char *name) {
+  size_t n;
+  if (!m) return 0;
+  n = strlen(name);
+  return !strncmp(m, name, n) && (m[n] == 0 || m[n] == '|');
+}
+
 void playinfo_model(PlayInfo *m, const Stream *s, const VideoStats *stats,
                     const VideoInfo *info, int width, int height, const char *hdr,
                     const VideoFaixa *audio, const VideoFaixa *subtitle,
@@ -34,14 +41,14 @@ void playinfo_model(PlayInfo *m, const Stream *s, const VideoStats *stats,
   int server = s && (!strncmp(s->bingeGroup, "jellyfin|", 9) ||
       !strncmp(s->bingeGroup, "emby|", 5) || !strncmp(s->bingeGroup, "plex|", 5));
   const char *method = server ? strchr(s->bingeGroup, '|') + 1 : "";
-  int original = !server || !strcmp(method, "DirectPlay");
+  int original = !server || methodEq(method, "DirectPlay");
   memset(m, 0, sizeof *m);
   for (int i = 0; i < PI_N; i++) snprintf(m->value[i], sizeof m->value[i], "—");
 #define V(i) m->value[i], sizeof m->value[i]
   if (!server) snprintf(m->value[PI_MODE], sizeof m->value[PI_MODE], "Direct");
-  else if (!strcmp(method, "DirectPlay")) snprintf(m->value[PI_MODE], sizeof m->value[PI_MODE], "Direct Play");
-  else if (!strcmp(method, "DirectStream")) snprintf(m->value[PI_MODE], sizeof m->value[PI_MODE], "Direct Stream");
-  else if (!strcmp(method, "Transcode")) snprintf(m->value[PI_MODE], sizeof m->value[PI_MODE], "Transcoding");
+  else if (methodEq(method, "DirectPlay")) snprintf(m->value[PI_MODE], sizeof m->value[PI_MODE], "Direct Play");
+  else if (methodEq(method, "DirectStream")) snprintf(m->value[PI_MODE], sizeof m->value[PI_MODE], "Direct Stream");
+  else if (methodEq(method, "Transcode")) snprintf(m->value[PI_MODE], sizeof m->value[PI_MODE], "Transcoding");
   if (s) {
     const char *file = s->arquivo;
     safe(V(PI_SOURCE), s->provedor);

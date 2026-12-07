@@ -1809,8 +1809,19 @@ static int lerPlaybackInfo(const JfConta *c, const char *itemLimpo, const char *
       if (metodo == JF_METODO_DIRETO && originalSize > 0 && originalSize < (double)UINT64_MAX)
         s->tamanhoBytes = (uint64_t)originalSize;
       if (mb > 0 && mb < (double)LONG_MAX) s->tamanhoMB = (long)mb;
-      snprintf(s->bingeGroup, sizeof s->bingeGroup, "%s|%s", c->tipo == JF_TIPO_EMBY ? "emby" : "jellyfin",
-               jellyfin_metodo_nome(metodo));
+      {
+        int prefLen = snprintf(s->bingeGroup, sizeof s->bingeGroup, "%s|%s",
+                               c->tipo == JF_TIPO_EMBY ? "emby" : "jellyfin",
+                               jellyfin_metodo_nome(metodo));
+        if (versao.bingeGroup[0] && prefLen > 0 && (size_t)prefLen + 2 < sizeof s->bingeGroup) {
+          size_t cap = sizeof s->bingeGroup - (size_t)prefLen - 2;
+          size_t len = strlen(versao.bingeGroup);
+          if (len > cap) len = cap;
+          s->bingeGroup[prefLen++] = '|';
+          memcpy(s->bingeGroup + prefLen, versao.bingeGroup, len);
+          s->bingeGroup[(size_t)prefLen + len] = 0;
+        }
+      }
       if (blocoRaiz(p, f, "MediaStreams", &msi, &msf))
         descreverFonte(msi, msf, s, metodo, versao.nome[0] ? versao.nome : nomeF, cont, nomeSrv);
       else
@@ -1819,7 +1830,6 @@ static int lerPlaybackInfo(const JfConta *c, const char *itemLimpo, const char *
         snprintf(s->descricao, sizeof s->descricao, "%s%s%s", versao.nome,
                  versao.descricao[0] ? "\n" : "", versao.descricao);
       else if (versao.descricao[0]) copiar(s->descricao, sizeof s->descricao, versao.descricao);
-      if (versao.bingeGroup[0]) copiar(s->bingeGroup, sizeof s->bingeGroup, versao.bingeGroup);
       out->n++;
     }
     p = f;

@@ -66,7 +66,8 @@ void testar_aio_protocolo(const char *root) {
   assert(!strcmp(play->sessao[0].versao.id, "stable-first") && !strcmp(play->sessao[0].fonteId, ITEM));
   assert(!strcmp(play->sessao[0].versao.nome, "Version One") &&
          !strcmp(play->sessao[0].versao.descricao, "Release notes") &&
-         !strcmp(play->fonte[0].bingeGroup, "fixture|1080p"));
+         !strcmp(play->sessao[0].versao.bingeGroup, "fixture|1080p") &&
+         !strcmp(play->fonte[0].bingeGroup, "jellyfin|DirectPlay|fixture|1080p"));
   assert(!play->fonte[1].arquivo[0] && !strstr(play->fonte[1].url, "/mnt/private"));
   assert(!strstr(play->fonte[2].url, "ApiKey=") && !strstr(play->fonte[2].url, "api_key=") &&
          !strcmp(play->fonte[2].url, "https://cdn.example/video.mp4?signature=valid"));
@@ -81,6 +82,9 @@ void testar_aio_protocolo(const char *root) {
   JfPlaybackOpcoes opts = {.refresh = 1, .inicio = 8};
   assert(jf_playbackinfo_ex(&c, NULL, ITEM, JF_BACKEND_HOST, &opts, play) == JF_OK && play->n == 2 && !play->mais);
   assert(!strcmp(play->sessao[0].versao.id, "release-8"));
+  assert(jf_playbackinfo(&plain, NULL, ITEM, JF_BACKEND_HOST, play) == JF_OK && play->n == 8 && play->mais);
+  assert(!strcmp(play->sessao[0].versao.bingeGroup, "fixture|1080p") &&
+         !strcmp(play->fonte[0].bingeGroup, "emby|DirectPlay|fixture|1080p"));
   char external[150] = "https://cdn.example/video.mp4?signature=valid";
   jf_anexar_apikey(&c, external, sizeof external);
   assert(!strcmp(external, "https://cdn.example/video.mp4?signature=valid"));
