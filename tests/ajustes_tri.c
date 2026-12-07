@@ -115,10 +115,32 @@ int main(void) {
     assert(lig(AJ_AVANCADAS));
     triContar(AJS_HOME, &nOpOn, &nAvOn);
     assert(nOpOn == nOpOff && nAvOn > 0);
-    // Dependency-gated OPCA rows in Aparência also appear when glass is active.
+    // TV keeps the normal appearance controls but hides advanced glass tuning.
     { int v0 = valor[AJ_VIDRO], nApOp = 0, nApAv = 0;
       valor[AJ_VIDRO] = 0; triContar(AJS_APARENCIA, &nApOp, &nApAv);
-      assert(nApOp > 0 && nApAv > 0);
+      assert(nApOp > 0);
+      if (layout_tv_ativo()) {
+        assert(ajOpcaoDisponivel(AJ_TEMA) && ajOpcaoDisponivel(AJ_FUNDO) && ajOpcaoDisponivel(AJ_VIDRO));
+        assert(nOpcoesLista(AJ_VIDRO) == 2);
+        assert(!ajOpcaoDisponivel(AJ_VIDRO_OPAC));
+        assert(!ajOpcaoDisponivel(AJ_VIDRO_FOSCO));
+        assert(!ajOpcaoDisponivel(AJ_VIDRO_QUALIDADE));
+        assert(nApAv == 0);
+        int modoMobile = layout_modo_mobile();
+        layout_modo_definir(1);
+        assert(layout_modo_mobile() && !layout_tv_ativo());
+        assert(ajOpcaoDisponivel(AJ_VIDRO_OPAC));
+        assert(ajOpcaoDisponivel(AJ_VIDRO_FOSCO));
+        assert(ajOpcaoDisponivel(AJ_VIDRO_QUALIDADE));
+        triContar(AJS_APARENCIA, &nApOp, &nApAv);
+        assert(nApOp > 0 && nApAv > 0);
+        layout_modo_definir(modoMobile);
+        assert(layout_tv_ativo());
+        triContar(AJS_APARENCIA, &nApOp, &nApAv);
+        assert(nApOp > 0 && nApAv == 0);
+      } else {
+        assert(nApOp > 0 && nApAv > 0);
+      }
       valor[AJ_VIDRO] = v0; }
     key(SDLK_RETURN); assert(!lig(AJ_AVANCADAS));
   }

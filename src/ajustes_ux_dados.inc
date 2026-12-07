@@ -28,6 +28,7 @@ static int uxValorAtual(int op) {
   if (ajLegendaPrincipal(op)) return ajLegendaValor(op);
   if (ajFalhaBackend(op)) return ajFalhaValor(op);
   if (op == AJ_SEEKR_LIGADO && !previaCredencial()) return 1;
+  if (op == AJ_VIDRO && ajVidroTvModo()) return valor[op] == 1 ? 1 : 2;
   return op == AJ_FIL_LIMITE ? fil_limite_gravado() : valor[op];
 }
 
@@ -146,6 +147,10 @@ static void uxValorTexto(int op, int v, char *buf, size_t tam) {
     texValorTexto(v, t, sizeof t);
     uxTextoCopiar(buf, tam, t);
     return;
+  } else if (op == AJ_VIDRO && ajVidroTvModo()) {
+    texto = i18n(v == 1 ? "Sólido" : "Automática");
+  } else if (op == AJ_FUNDO && layout_tv_ativo()) {
+    texto = i18n(V_FUNDO_TV[(v >= 0 && v < 3) ? v : 0]);
   } else if (o->valores && o->n > 0) {
     /* Nao resolve Automatico nem o modo seguro: mostra o que foi salvo. */
     if (v < 0 || v >= o->n) v = 0;
@@ -352,7 +357,7 @@ static const char *uxSinonimos(int op) {
     case AJ_TRAILER_AUDIO: return "trailer trailers audio idioma dublado dublagem original";
     case AJ_TRAILER_QUAL: return "trailer trailers qualidade resolucao definicao";
     case AJ_TRAILER_ASPECTO: return "trailer trailers formato proporcao zoom tarja";
-    case AJ_VIDRO: return "lento lenta lentidao travando trava desempenho vidro blur transparencia";
+    case AJ_VIDRO: return "lento lenta lentidao travando trava desempenho vidro blur transparencia material solido translucido automatico";
     case AJ_RESOLUCAO: return "lento lenta lentidao travando desempenho resolucao 4k 1080p 720p";
     case AJ_QUALIDADE_IMG: return "lento lenta lentidao travando desempenho imagem cartaz poster memoria ram";
     case AJ_FIL_LIMITE: case AJ_ITENS_FILEIRA:
@@ -626,10 +631,10 @@ int ajustes_buscar(const char *consulta, AjusteBuscaResultado *resultados, int c
       uxIndiceAcrescentar(indice, sizeof indice, ajudaOpcao(op));
       uxIndiceAcrescentar(indice, sizeof indice, i18n(ajudaOpcao(op)));
       if (OPCOES[op].tipo == OP_ESCOLHA) {
-        int n = op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2 || op == AJ_LEG_LINGUA || op == AJ_LEG_LINGUA2 ? ling_opcao_n() : nValores(op);
+        int n = op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2 || op == AJ_LEG_LINGUA || op == AJ_LEG_LINGUA2 ? ling_opcao_n() : nOpcoesLista(op);
         for (j = 0; j < n; j++) {
           char texto[160];
-          uxValorTexto(op, j, texto, sizeof texto);
+          uxValorTexto(op, op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2 || op == AJ_LEG_LINGUA || op == AJ_LEG_LINGUA2 ? j : ajOpcoesListaVal(op, j), texto, sizeof texto);
           uxIndiceAcrescentar(indice, sizeof indice, texto);
         }
       }

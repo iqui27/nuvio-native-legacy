@@ -7049,9 +7049,13 @@ static void trilhoTemporadas(float y, float a) {
 static void cartaoVidro(GfxRect r, float f, float a) {
   float raio = 24.0f / r.h;
   if (!ajustes_vidro()) return;
-  gfx_cor(r, raio, 1, 1, 1, 0.07f * a);
-  gfx_vidro_aro(r, raio, 1.0f, 1, 1, 1, 0.12f * a);
-  gfx_vidro_luz(r, raio, a);
+  if (layout_tv_ativo()) {
+    gfx_material_tv(r, raio, GFX_MAT_CONTROLE, a);
+  } else {
+    gfx_cor(r, raio, 1, 1, 1, 0.07f * a);
+    gfx_vidro_aro(r, raio, 1.0f, 1, 1, 1, 0.12f * a);
+    gfx_vidro_luz(r, raio, a);
+  }
   if (f > 0.005f) {   // B2 focus: ink fill #F3F2EF + the ring
     gfx_cor(r, raio, 0.953f, 0.949f, 0.937f, f * a);
     plrui_linha_foco(r, 24.0f, f * a);
@@ -7337,7 +7341,7 @@ static void desenhaEpisodioEm(GfxRect r, int c, float f, float a, Uint32 agora, 
   if (!ep4a && (!epModerno() || detalheRetrato())) veuEpisodio(th,a);
   if (epModerno() && !resumo) gfx_cor(th, raioTh, 0, 0, 0, .30f * (1 - anim_clamp(f, 0, 1)) * a);
   // vidro: aro fino na miniatura em repouso; a que esta em foco sobe sem fio
-  if (ajustes_vidro()) gfx_vidro_aro(th, raioTh, 1.5f, 1, 1, 1, 0.14f * (ep4a ? 1.0f - anim_clamp(f, 0, 1) : 1.0f) * a);
+  if (!layout_tv_ativo() && ajustes_vidro()) gfx_vidro_aro(th, raioTh, 1.5f, 1, 1, 1, 0.14f * (ep4a ? 1.0f - anim_clamp(f, 0, 1) : 1.0f) * a);
 
   // A mesma fonte que o menu modifica: desconhecido (-1) nao recebe selo.
   // A lavagem e leve para preservar a arte; texto e estado sao desenhados depois.
@@ -7948,7 +7952,11 @@ static void moldura(GfxRect r, float raio, float a) {
   // SUPERFICIE ESCURA TINGIDA, um degrau acima do fundo. O cinza #2D2D2D da
   // primeira versao competia com os graficos e fazia esta aba parecer um modal
   // separado; o navy quase-preto mantem a hierarquia sem virar uma placa.
-  if (ajustes_vidro()) { gfx_vidro_painel(r, raio, 0.5f, a); return; }
+  if (ajustes_vidro()) {
+    if (layout_tv_ativo()) gfx_material_tv(r, raio, GFX_MAT_ILHA, a);
+    else gfx_vidro_painel(r, raio, 0.5f, a);
+    return;
+  }
   gfx_cor(r, raio, 0.082f, 0.094f, 0.118f, 0.92f * a);
   // SEM FIO DE CONTORNO. Havia aqui um anel branco a 14% que existia para
   // "fechar" o cartao sobre a arte de fundo — o dono mandou tirar em 16/09
@@ -8223,10 +8231,9 @@ static void desenhaEstudio(float x, float y, int i, float f, float a) {
   // Sem anel o foco nao pode ser so o crescimento de 6 % num cartao de logo:
   // sobe para a superficie clara neutra das linhas em foco (plrui_linha_foco),
   // sem acento, sem halo.
-  if (!ajustes_vidro()) foco_anel(r0, raio, f, a);
+  foco_anel(r0, raio, f, a);
   moldura(r, 14.0f, a);
   if (!ajustes_borda_foco() && f > 0.01f) plrui_linha_foco(r, 14.0f, f * a);
-  if (ajustes_vidro()) foco_anel(r0, raio, f, a);
   // Logo pedido pela largura com que o cartao desenha (h=52, w<=204; cap 256
   // com a folga cobrindo o crescimento do foco) — o 640 unico decodificava um
   // wordmark inteiro para 52 px de altura. Ver tests/artemenor.c.
@@ -9617,7 +9624,7 @@ static void desenhaPessoa(float a) {
     toquerol_vincular(&toquePessoa, (GfxRect){x0, topo, NV_TELA_W - x0, area}, gfx_escala(),
                      0, ((n + pessoaColunas() - 1) / pessoaColunas()) * (PES_CARD_H + 92.0f) - area, 1, &toquePessoaOffset);
     ponteiro_rolagem(toquePessoaRolar);
-    gfx_recorte(x0, topo, NV_TELA_W - x0, area);
+    gfx_recorte(x0 - 16.0f, topo - 16.0f, NV_TELA_W - x0 + 32.0f, area + 16.0f);
 #endif
     for (i = 0; i < n; i++) {
       int col = i % pessoaColunas(), lin = i / pessoaColunas();

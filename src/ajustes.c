@@ -1194,6 +1194,7 @@ static int cacheSeekExiste(void) {
 }
 // Indice gravado em fundoLocal (ajustes_fundo).
 static const char *V_FUNDO[] = { "Arte", "Arte borrada", "Frost" };
+static const char *const V_FUNDO_TV[] = { "Arte", "Arte borrada", "Luz ambiente" };
 static const char *V_VIDRO_OPAC[] = { "60%", "70%", "78%", "86%", "92%" };
 static const char *V_VIDRO_FOSCO[] = { "Desligado", "Ligado", "Automático" };
 // R4: segunda legenda. 0 = No topo (como sempre); 1 = empilhada logo acima da
@@ -3006,6 +3007,7 @@ static int gravar(void);
 static int dePerfil(int i);
 static int perfilGravarVetor(int perfil, const int *v);
 static int perfilLerVetor(int perfil, int *v, char *tem);
+static void perfilMigrarContorno21(int perfil);
 static int limita(int op, int v);
 // 2.1: sessao de edicao dos ajustes de OUTRO perfil (ver ajustes_edicao_iniciar).
 static int edPerfil;
@@ -3935,12 +3937,16 @@ int ajustes_cor_viva(void) {
 int ajustes_cor_logo(void) { return lig(AJ_COR_LOGO); }
 // Lida por todo desenho de painel/pilula/foco (uma comparacao): so o visual
 // muda, nenhum layout, e desligada nada do desenho antigo e tocado.
+static int glassEnvOpac, glassEnvFosco, glassEnvQual;
 #ifdef NV_VIDRO_TESTE
 // So nas capturas (tests/vidro_shots.sh): liga o vidro sem passar pelo arquivo.
 int ajustes_vidro(void) { return 1; }
 #else
 int ajustes_vidro(void) {
-  return (lig(AJ_VIDRO) || (valor[AJ_VIDRO] == 2 && !gpun_efeito_ativo(4))) && !SEGURO;
+  if (layout_tv_ativo())
+    return valor[AJ_VIDRO] != 1 &&
+           (glassEnvOpac || glassEnvFosco || glassEnvQual || !gpun_vidro_vetado()) && !SEGURO;
+  return (lig(AJ_VIDRO) || (valor[AJ_VIDRO] == 2 && !gpun_vidro_vetado())) && !SEGURO;
 }
 int ajustes_fundo(void) {
 #ifdef NV_TIZEN3_LITE
@@ -4017,27 +4023,39 @@ int ajustes_foco_acento(void) { return lig(AJ_FOCO_ACENTO); }
 float ajustes_vidro_opacidade(void) {
   static const float F[] = { 0.60f, 0.70f, 0.78f, 0.86f, 0.92f };
   int v = valor[AJ_VIDRO_OPAC];
+  if (layout_tv_ativo() && !glassEnvOpac) return 0.78f;
   return v >= 0 && v < 5 ? F[v] : 0.60f;
 }
 int ajustes_vidro_fosco(void) {
+  if (layout_tv_ativo() && !glassEnvFosco) return !gpun_fosco_vetado();
   return valor[AJ_VIDRO_FOSCO] == 1 || (valor[AJ_VIDRO_FOSCO] == 2 && !gpun_fosco_vetado());
 }
 int ajustes_efeitos_automaticos(void) {
+  if (layout_tv_ativo()) {
+    int vauto = valor[AJ_VIDRO] != 1;
+    int qauto = glassEnvQual ? (valor[AJ_VIDRO_QUALIDADE] == 0 && vauto) : vauto;
+    int fauto = glassEnvFosco ? (valor[AJ_VIDRO_FOSCO] == 2) : vauto;
+    return (qauto ? 1 : 0) | (fauto ? 2 : 0) |
+           (valor[AJ_ANIM] == 2 ? 4 : 0) | (vauto ? 8 : 0);
+  }
   return ((valor[AJ_VIDRO_QUALIDADE] == 0 && valor[AJ_VIDRO] != 1) ? 1 : 0) |
          (valor[AJ_VIDRO_FOSCO] == 2 ? 2 : 0) |
          (valor[AJ_ANIM] == 2 ? 4 : 0) | (valor[AJ_VIDRO] == 2 ? 8 : 0);
 }
 float ajustes_suavizar_degrades(void) { return valor[AJ_SUAVIZAR_DEGRADES] == 2 ? 0.0f : valor[AJ_SUAVIZAR_DEGRADES] == 1 ? 2.0f : 1.0f; }
-int ajustes_vidro_qualidade(void) { return valor[AJ_VIDRO_QUALIDADE] == 1 ? 1 : valor[AJ_VIDRO_QUALIDADE] == 2 ? 2 : gpun_efeito_ativo(1) ? 3 : 0; }   // 0 Automatica, 1 Desempenho, 2 Alta, 3 Automatica in the ladder's one-pass blur
+int ajustes_vidro_qualidade(void) {
+  if (layout_tv_ativo() && !glassEnvQual) return gpun_efeito_ativo(1) ? 3 : 0;
+  return valor[AJ_VIDRO_QUALIDADE] == 1 ? 1 : valor[AJ_VIDRO_QUALIDADE] == 2 ? 2 : gpun_efeito_ativo(1) ? 3 : 0;
+}   // 0 Automatica, 1 Desempenho, 2 Alta, 3 Automatica in the ladder's one-pass blur
 // Capturas do teste do vidro: NUVIO_SHOT_VIDRO_OPAC=60|70|78|86|92 e
 // NUVIO_SHOT_VIDRO_FOSCO=1 e NUVIO_SHOT_VIDRO_QUAL=0|1|2 (sem gravar nada). INTENCIONAL no release: so os
 // tests/*_shot.c e ajustes_teste_ux_captura a chamam; nenhum caminho de src/ chega aqui na TV.
 void ajustes_teste_vidro_env(void) {
   const char *o = getenv("NUVIO_SHOT_VIDRO_OPAC"), *f = getenv("NUVIO_SHOT_VIDRO_FOSCO"), *q = getenv("NUVIO_SHOT_VIDRO_QUAL");
-  if (o && *o) { int n = atoi(o); valor[AJ_VIDRO_OPAC] = n <= 60 ? 0 : n <= 70 ? 1 : n <= 78 ? 2 : n <= 86 ? 3 : 4; }
-  if (f && *f) valor[AJ_VIDRO_FOSCO] = atoi(f) ? 1 : 0;
-  if (q && *q) valor[AJ_VIDRO_QUALIDADE] = atoi(q) == 1 ? 1 : atoi(q) == 2 ? 2 : 0;   // 0 Auto, 1 Desempenho, 2 Alta
-  if ((o && *o) || (f && *f) || (q && *q)) valor[AJ_VIDRO] = 0;   // o teste e do vidro: liga
+  if (o && *o) { int n = atoi(o); glassEnvOpac = 1; valor[AJ_VIDRO_OPAC] = n <= 60 ? 0 : n <= 70 ? 1 : n <= 78 ? 2 : n <= 86 ? 3 : 4; }
+  if (f && *f) { glassEnvFosco = 1; valor[AJ_VIDRO_FOSCO] = atoi(f) ? 1 : 0; }
+  if (q && *q) { glassEnvQual = 1; valor[AJ_VIDRO_QUALIDADE] = atoi(q) == 1 ? 1 : atoi(q) == 2 ? 2 : 0; }   // 0 Auto, 1 Desempenho, 2 Alta
+  if ((o && *o) || (f && *f) || (q && *q)) valor[AJ_VIDRO] = layout_tv_ativo() ? 2 : 0;   // o teste e do vidro: liga
 }
 int ajustes_relogio_ligado(void) { return lig(AJ_RELOGIO); }
 int ajustes_relogio_pos(void) { return valor[AJ_RELOGIO_POS]; }
@@ -4115,10 +4133,25 @@ static int ajLayoutSelecionavel(void) { return !telefoneui_ativo(); }
 #ifdef NV_DESKTOP_UI
 #include "ajustes_desktop.inc"
 #endif
+static int ajVidroTvModo(void) { return layout_tv_ativo(); }
+static int nValores(int op);
+static int nOpcoesLista(int op) {
+  return (op == AJ_VIDRO && ajVidroTvModo()) ? 2 : nValores(op);
+}
+static int ajOpcoesListaVal(int op, int idx) {
+  return (op == AJ_VIDRO && ajVidroTvModo()) ? (idx == 1 ? 1 : 2) : idx;
+}
+static int ajOpcoesListaIdx(int op, int v) {
+  return (op == AJ_VIDRO && ajVidroTvModo()) ? (v == 1 ? 1 : 0) : v;
+}
 static int ajOpcaoDisponivel(int op) {
 #ifdef NV_DESKTOP_UI
   if (ajDesktopOculta(op)) return 0;
 #endif
+  if (layout_tv_ativo() &&
+      (op == AJ_VIDRO_OPAC || op == AJ_VIDRO_FOSCO ||
+       op == AJ_VIDRO_QUALIDADE || op == AJ_BORDA_FOCO))
+    return 0;
   // These controls use active-profile stores rather than the edited value array.
   if (edPerfil && (ajFalhaBackend(op) || op == AJ_PROVEDORES_ESCOPO || op == AJ_FILTROS_FONTES ||
                    op == AJ_FALHA_PROVEDOR_ORDEM || op == AJ_FALHA_ADDON_ORDEM ||
@@ -4459,7 +4492,12 @@ void ajustes_definir_ocultar_filmes_vistos(int ligado) {
   AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
 }
 static void riscoNotar(int op, int antes);
-void ajustes_definir_vidro(int ligado) { int a = valor[AJ_VIDRO]; valor[AJ_VIDRO] = ligado ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); riscoNotar(AJ_VIDRO, a); }
+void ajustes_definir_vidro(int ligado) {
+  int a = valor[AJ_VIDRO];
+  valor[AJ_VIDRO] = ligado ? (layout_tv_ativo() ? 2 : 0) : 1;
+  AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+  riscoNotar(AJ_VIDRO, a);
+}
 #ifdef __EMSCRIPTEN__
 // .wgt: o navegador nao abre socket TCP/UDP (motor impossivel) e o P2P fica
 // escondido la (ajustes_ux_tela.inc), inclusive o do servidor Stremio
@@ -5194,7 +5232,7 @@ int ajustes_meta_so_cinemeta(void)    { return lig(AJ_DET_SO_CINEMETA); }
 int   ajustes_expandir_poster(void)   { return lig(AJ_EXPANDIR); }
 float ajustes_expandir_poster_atraso(void) { return (float)valor[AJ_EXPANDIR_ATRASO]; }
 int   ajustes_navegacao_horizontal_rapida(void) { return lig(AJ_NAV_RAPIDA); }
-int   ajustes_borda_foco(void) { return layout_desktop_ativo() ? 0 : lig(AJ_BORDA_FOCO); }
+int   ajustes_borda_foco(void) { return (layout_desktop_ativo() || layout_tv_ativo()) ? 0 : lig(AJ_BORDA_FOCO); }
 
 int   ajustes_profundidade(void)      { return lig(AJ_PROF); }
 float ajustes_profundidade_borda(void)     { return valor[AJ_PROF_BORDA] / 100.0f; }
@@ -6433,6 +6471,11 @@ void ajustes_dir(const char *dir) {
     memoriaMigrar();
     if (valor[AJ_TEX_MB] > 0) tex_definir_orcamento_mb(ajustes_tex_mb());
 #endif
+    // Fresh install already starts with Contorno Off (1); mark it so subsequent
+    // explicit enables survive restarts.
+    { char *mc = dados_ler("contorno-21.txt");
+      if (mc) free(mc);
+      else dados_gravar("contorno-21.txt", "1\n"); }
     gfx_escala_ui_definir(ajustes_tamanho_ui());
     gfx_escala_txt_definir(ajustes_escala_texto());
     interfaceAplicar();
@@ -6543,8 +6586,8 @@ void ajustes_dir(const char *dir) {
     // The on/off chapters toggle before the kinds sheet (0 = On, 1 = Off).
     if (!strcmp(chave, "chaptersLocal")) { capAntigo = v; continue; }
     if (!strcmp(chave, "chaptersKindsLocal")) viuCapTipos = 1;
-    // Outline is aesthetic: migrate its removed Automatic value to On.
-    if (!strcmp(chave, "vidroContornoLocal") && v == 2) v = 0;
+    // Outline is aesthetic and defaults Off in 2.1: map removed Automatic (2) to Off (1).
+    if (!strcmp(chave, "vidroContornoLocal") && v == 2) v = 1;
     if (!strcmp(chave, "legenda2OpacidadeLocal")) {
       if (v >= 0 && v <= 4) leg2OpacidadeAntiga = v;
       continue;
@@ -6790,6 +6833,22 @@ void ajustes_dir(const char *dir) {
       }
       dados_gravar("ampliarUi-206.txt", "1\n");
       gravar();
+    } }
+  // MIGRACAO UNICA (2.1, P0-1): legacy 2.0 saves wrote vidroContornoLocal 0 or 2.
+  // Switch Contorno do vidro once to Desligado (1) across main & profile files,
+  // preserving AJ_VIDRO so upgrading users never lose glass.
+  { char *m = dados_ler("contorno-21.txt");
+    if (m) free(m);
+    else {
+      int mudou = valor[AJ_VIDRO_CONTORNO] != 1;
+      if (mudou) {
+        valor[AJ_VIDRO_CONTORNO] = 1;
+        printf("[ajustes] contorno do vidro -> Desligado (migracao unica da 2.1)\n");
+      }
+      for (int p = 1; p <= CONTA_PERFIL_MAX; p++)
+        perfilMigrarContorno21(p);
+      dados_gravar("contorno-21.txt", "1\n");
+      if (mudou) gravar();
     } }
 #ifdef NV_TEX_MB_FIXO
   memoriaMigrar();
@@ -8018,6 +8077,57 @@ static int perfilGravarVetor(int perfil, const int *v) {
   return dados_gravar(nome, buf);
 }
 
+// Rewrite only an existing vidroContornoLocal != 1 line in old profile files;
+// leave absent keys unpopulated so TV choices keep taking precedence.
+static void perfilMigrarContorno21(int perfil) {
+  char nome[32], *t;
+  if (perfil <= 0) return;
+  nomePerfil(nome, sizeof nome, perfil);
+  t = dados_ler(nome);
+  if (!t) return;
+  size_t len = strlen(t), cap = len + 64, p = 0;
+  char *out = malloc(cap);
+  if (!out) { free(t); return; }
+  int alterou = 0;
+  for (const char *l = t; l && *l; ) {
+    const char *fim = strchr(l, '\n');
+    size_t nlin = fim ? (size_t)(fim - l) + 1 : strlen(l);
+    char linha[128], chave[64];
+    int x = -1;
+    size_t cp = nlin < sizeof linha - 1 ? nlin : sizeof linha - 1;
+    memcpy(linha, l, cp);
+    linha[cp] = 0;
+    if (sscanf(linha, "%63s %d", chave, &x) == 2 &&
+        !strcmp(chave, CHAVE[AJ_VIDRO_CONTORNO]) && x != 1) {
+      const char *sub = fim ? "vidroContornoLocal 1\n" : "vidroContornoLocal 1";
+      size_t slen = strlen(sub);
+      if (p + slen + 1 > cap) {
+        size_t ncap = p + slen + 64;
+        char *grown = realloc(out, ncap);
+        if (!grown) { free(out); free(t); return; }
+        out = grown; cap = ncap;
+      }
+      memcpy(out + p, sub, slen);
+      p += slen;
+      alterou = 1;
+    } else {
+      if (p + nlin + 1 > cap) {
+        size_t ncap = p + nlin + 64;
+        char *grown = realloc(out, ncap);
+        if (!grown) { free(out); free(t); return; }
+        out = grown; cap = ncap;
+      }
+      memcpy(out + p, l, nlin);
+      p += nlin;
+    }
+    l = fim ? fim + 1 : NULL;
+  }
+  out[p] = 0;
+  if (alterou) dados_gravar(nome, out);
+  free(out);
+  free(t);
+}
+
 // Le a copia do perfil: tem[i] = 1 para cada chave dePerfil presente e v[i] o
 // valor (limitado). Devolve 0 quando nao ha arquivo.
 static int perfilLerVetor(int perfil, int *v, char *tem) {
@@ -8042,6 +8152,7 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
     } else if (sscanf(l, "%63s %d", chave, &x) == 2)
       for (i = 0; i < AJ_N; i++) {
         if (!dePerfil(i) || strcmp(CHAVE[i], chave)) continue;
+        if (i == AJ_VIDRO_CONTORNO && x == 2) x = 1;
         if (i == AJ_COLECAO_EXIBICAO && (x < VT_LAY_AUTO || x >= VT_LAY_N)) x = VT_LAY_AUTO;
         v[i] = i == AJ_TEMA && x == AJ_TEMA_SEGURO ? x : limita(i, x);
         tem[i] = 1;
@@ -8850,6 +8961,7 @@ static const char *rotuloNovo(int op) {
     case AJ_ABRIR_TOCANDO: return "Abrir tocando";
     case AJ_TMDB_IDIOMA: return "Idioma dos dados do título";
     case AJ_HERO_FUNDO: return "Imagem de fundo do destaque";
+    case AJ_VIDRO: return layout_tv_ativo() ? "Material da interface" : NULL;
     case AJ_GRAD_CLASSICO: return "Realce antigo no cartaz em foco";
     case AJ_LARGURA_DP: return "Largura do cartaz";
     case AJ_RAIO_DP: return "Cantos do cartaz";
@@ -9395,7 +9507,8 @@ static int inativa(int op) {
     case AJ_AMPLIAR_UI: return !gpun_upscale_suportado() || !ampliarUiVale();
     case AJ_AMPLIACAO_ALGO: case AJ_AMPLIACAO_NITIDEZ:
       return !ampliarUiVale() || !ajustes_ampliar_app() || !gpun_ampliacao_ativa();
-    case AJ_VIDRO_CONTORNO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE: return !lig(AJ_VIDRO);
+    case AJ_VIDRO_CONTORNO: return valor[AJ_VIDRO] == 1;
+    case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE: return !lig(AJ_VIDRO);
     case AJ_RAIL:         return ajustes_rail_moderna();
     case AJ_MENU_TOPO:    return ajustes_home_layout() == HOME_LAYOUT_DINAMICA;
     case AJ_RAIL_BLUR:    return !ajustes_rail_moderna();
@@ -9768,7 +9881,10 @@ static const char *ajudaOpcaoTv(int op) {
       if (!ajustes_ampliar_app()) return "Só vale com a resolução em 1080p ou 720p: o app amplia a interface para a tela (usa mais GPU). Na Automática e na 4K quem amplia é a TV. Reinicie o app depois de mudar.";
       return "Sem ampliação ativa nesta sessão. Escolha 720p ou 1080p abaixo da saída da TV e reinicie o app. O vídeo não muda.";
     }
-    if (op == AJ_VIDRO_CONTORNO) return "Ative a interface de vidro para ajustar o contorno.";
+    if (op == AJ_VIDRO_CONTORNO)
+      return layout_tv_ativo()
+        ? "Escolha Automática em Material da interface para ajustar o contorno."
+        : "Ative a interface de vidro para ajustar o contorno.";
     if (op == AJ_VIDRO_OPAC || op == AJ_VIDRO_FOSCO || op == AJ_VIDRO_QUALIDADE) return "Ative a interface de vidro para ajustar o vidro.";
     if (op == AJ_RAIL) return "Desative a barra lateral moderna para escolher entre recolhida e fixa.";
     if (op == AJ_MENU_TOPO) return "No layout Dinâmica o menu já fica no alto da tela.";
@@ -10197,7 +10313,10 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_VIDRO_OPAC: return "Teste: quanto os painéis de vidro deixam a arte aparecer. O valor do meio é o de hoje; menos é mais transparente, mais é mais escuro e fácil de ler.";
     case AJ_VIDRO_QUALIDADE: return "Quanto o vidro custa na GPU desta TV. Automática (padrão): vidro fosco com desfoque; se a TV engasgar, passa sozinha ao vidro esfumaçado até reiniciar o app. Desempenho: vidro esfumaçado em todo lugar, sem desfoque. Alta: sempre o desfoque. Vale só nesta TV.";
     case AJ_VIDRO_FOSCO: return "Teste: põe a arte borrada atrás de cada painel de vidro, como um vidro jateado. Onde não há arte borrada, o vidro fica como sempre.";
-    case AJ_FUNDO: return "O que fica atrás dos painéis. Arte: a imagem do título, nítida. Arte borrada: a imagem do título desfocada. Frost: superfície fosca tingida pela cor de destaque. Com a interface de vidro desligada os painéis são opacos e o efeito é pequeno.";
+    case AJ_FUNDO:
+      return layout_tv_ativo()
+        ? "O que aparece atrás dos painéis. Arte: a imagem do título, nítida. Arte borrada: a imagem do título desfocada. Luz ambiente: superfície suave tingida pela cor de destaque. Em Sólido os painéis são opacos."
+        : "O que fica atrás dos painéis. Arte: a imagem do título, nítida. Arte borrada: a imagem do título desfocada. Frost: superfície fosca tingida pela cor de destaque. Com a interface de vidro desligada os painéis são opacos e o efeito é pequeno.";
     case AJ_P2P_LIGADO:
       if (!lig(AJ_P2P_LIGADO)) return "Ligando, libera conexão P2P, testes de servidor e armazenamento em disco suportado.";
       // Com o motor neste pacote o aviso diz o que a TV passa a fazer (baixar
@@ -10261,12 +10380,14 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_MURAL_TITULOS: return "Ligado (padrão): cada ladrilho do Mural mostra o nome do título. Desligado: o nome fica só no painel da direita. Vale só nesta TV.";
     case AJ_HOME_LAYOUT: return "Moderna: destaque atrás das fileiras. Padrão: destaque num banner no topo. Dinâmica: estilo Apple TV, com destaques grandes e Top 10.";
     case AJ_VIDRO:
+      if (layout_tv_ativo())
+        return "Automática adapta os painéis entre vidro fosco, vidro translúcido ou sólido para manter a fluidez da TV. Sólido usa painéis opacos em toda a interface.";
       if (!lig(AJ_VIDRO)) return "Ligando, libera opções de contorno, opacidade, vidro fosco e qualidade de render.";
       return "Painéis, botões e menus viram ilhas translúcidas que deixam a arte aparecer. Desligado, as mesmas ilhas ficam opacas. Só muda o visual; nada muda de lugar.";
     case AJ_PROVEDORES_ESCOPO: return "Define onde valem as chaves Debrid locais desta TV, os filtros de fontes e os limites/ordem de failover (não altera chaves da conta Nuvio). Compartilhada divide neste aparelho; Separada guarda uma cópia deste perfil.";
     case AJ_AJUSTES_DO_PRINCIPAL: return "Ligado, este perfil secundário usa a mesma personalização local do perfil principal e herda ajustes ainda não salvos. Desligado, mantém apenas os ajustes próprios deste perfil.";
     case AJ_ADDONS_PRINCIPAL: return "Os outros perfis desta conta usam os addons do perfil principal. Desligado, cada perfil usa os seus — a não ser que a conta já diga para usar os do principal.";
-    case AJ_VIDRO_CONTORNO: return "O contorno das linhas e dos cartões, inclusive o do foco.";
+    case AJ_VIDRO_CONTORNO: return "Traço sutil opcional na borda dos painéis, controles e linhas em foco (desligado por padrão). Cartazes nunca recebem contorno.";
     case AJ_NT_EP: return "Qual nota aparece nos cartões de episódio. Como na linha do título segue os interruptores de Notas (IMDb, Trakt, TMDB). Só nesta TV.";
     case AJ_ARTE_TOM: return "Vívido mantém as cores da arte. Claro usa tons pastel da mesma cor, com texto contrastante. Só nesta TV.";
     case AJ_COR_LOGO: return "Com um tema dinâmico, a cor sai do logo do título em vez da arte de fundo. Logo branco ou preto usa a arte.";
@@ -10534,6 +10655,13 @@ static const char *ajudaOpcao(int op) {
       ? "Não disponível nesta TV: a GPU dela não aguenta decodificar vídeo por baixo da Home (fica a arte). O trailer da página do título continua pelo botão."
       : "Não disponível nesta sessão: o modo seguro desligou os trailers da Home depois de uma queda. Saia do modo seguro em Ajustes › Esta TV.";
     snprintf(b, sizeof b, "%s\n%s", i18n(aviso), i18n(base));
+    return b;
+  }
+  if (layout_tv_ativo() && op == AJ_VIDRO && valor[AJ_VIDRO] != 1 &&
+      (gpun_fosco_vetado() || gpun_vidro_vetado())) {
+    snprintf(b, sizeof b, "%s\n%s",
+             i18n("Nesta TV o material está usando um modo mais leve automaticamente para manter a fluidez."),
+             i18n(base));
     return b;
   }
   if (gpun_efeitos_automaticos() &&
@@ -11243,6 +11371,7 @@ typedef struct {
 static int nvFileiras(int v) { return v > FIL_LIMITE_VIGIADO ? v : 0; }
 static int nvItens(int v)    { return v > 0 ? v : 0; }
 static int nvLigado(int v)   { return v == 0; }        // V_LIGA: 0 = Ligado
+static int nvVidro(int v)    { return v != 1; }        // 0 = Ligado, 2 = Automatica (1 = Solido)
 static int nvModo(int v)     { return v != 0; }        // V_FOCO_TRAILER: 0 = Desligado
 static int nv4k(int v)       { return v == RES_4K; }
 static int nvImersiva(int v) { return v == AJ_TEMA_IMERSIVA; }
@@ -11252,7 +11381,7 @@ static const Risco RISCOS[] = {
   { AJ_FIL_LIMITE,     "fileirasLimite",  nvFileiras },
   { AJ_ITENS_FILEIRA,  "itensFileira",    nvItens },
   { AJ_RESOLUCAO,      "resolucao4k",     nv4k },
-  { AJ_VIDRO,          "vidro",           nvLigado },
+  { AJ_VIDRO,          "vidro",           nvVidro },
   { AJ_TEMA,           "temaImersivo",    nvImersiva },
   { AJ_HERO_TRAILER,   "trailerDestaque", nvLigado },
   { AJ_FOCO_TRAILER,   "trailerCartaz",   nvModo },
@@ -11311,6 +11440,8 @@ static void riscoRotulo(int op, int v, char *dst, size_t tam) {
   const Opcao *o = &OPCOES[op];
   if (op == AJ_FIL_LIMITE && fil_limite_ilimitado(v)) snprintf(dst, tam, "%s", i18n("Ilimitado"));
   else if (op == AJ_FIL_LIMITE) snprintf(dst, tam, "%d", v);
+  else if (op == AJ_VIDRO && layout_tv_ativo()) snprintf(dst, tam, "%s", i18n(v == 1 ? "Sólido" : "Automática"));
+  else if (op == AJ_FUNDO && layout_tv_ativo() && v >= 0 && v < 3) snprintf(dst, tam, "%s", i18n(V_FUNDO_TV[v]));
   else if (o->tipo == OP_ESCOLHA && v >= 0 && v < o->n) snprintf(dst, tam, "%s", i18n(o->valores[v]));
   else snprintf(dst, tam, "%d", v);
 }
@@ -11344,7 +11475,7 @@ void ajustes_seguro_iniciar(int caiu) {
     for (k = 0; k < N_RISCOS; k++) if (!strcmp(RISCOS[k].chave, m->chave)) break;
     if (k < N_RISCOS) {
       char nome[80], novo[48], ant[48];
-      snprintf(nome, sizeof nome, "%s", i18n(OPCOES[RISCOS[k].op].rotulo));
+      snprintf(nome, sizeof nome, "%s", i18n(rotuloOpcao(RISCOS[k].op)));
       riscoRotulo(RISCOS[k].op, m->novo, novo, sizeof novo);
       riscoRotulo(RISCOS[k].op, m->ant, ant, sizeof ant);
       snprintf(id, sizeof id, "seguro:%d:%s", d->sessao, m->chave);
@@ -11383,6 +11514,7 @@ static void mudarValor(int op, int dir);
 // O valor a que `dir` levaria `op`, sem aplicar. Espelha mudarValor.
 static int passoAdiante(int op, int dir) {
   const Opcao *o = &OPCOES[op];
+  if (op == AJ_VIDRO && ajVidroTvModo()) return valor[op] == 1 ? 2 : 1;
   if (op == AJ_XTREAM_CONEXOES) return (xtream_conexoes_modo() + (dir > 0 ? 1 : 2)) % 3;
   if (op == AJ_FIL_LIMITE) return fil_limite_passo(valor[op], dir);   // Android: 40 -> Ilimitado
   // Valores antigos (passos de 10) ficam intactos ate a primeira seta.
@@ -12240,6 +12372,7 @@ static int definirValorDireto(int op, int novo) {
   int posicaoAntes = valor[AJ_LEG2_POSICAO];
   if (op == AJ_LEG2_POS) valor[AJ_LEG2_POSICAO] = 0;
   if (op == AJ_VIDRO_FOSCO && novo == 2) gpun_fosco_reiniciar();
+  if (op == AJ_VIDRO && novo != 1 && (valor[op] == 1 || gpun_fosco_vetado() || gpun_vidro_vetado())) gpun_fosco_reiniciar();
   if (op == AJ_PERFIL_INFANTIL) return pfMudarInfantil(novo == 0);
   if (op == AJ_PERFIL_LIVETV && (perfil_infantil_ativo() || perfil_ajustes_travados(perfis_ativo()))) return 0;
   if (op == AJ_TELA_INICIAL && novo == AJ_TELA_GUIA_AO_VIVO && !ajustes_perfil_livetv(perfis_ativo())) return 0;
@@ -13510,6 +13643,11 @@ static const char *textoValor(int op) {
     return v > 0 && v <= selospacote_n() ? selospacote_nome(v - 1) : "Do Nuvio";
   }
   if (op == AJ_URL_LISTA) return urlNomeValor(valor[op]);
+  if (op == AJ_VIDRO && ajVidroTvModo()) return valor[op] == 1 ? "Sólido" : "Automática";
+  if (op == AJ_FUNDO && layout_tv_ativo()) {
+    int v = valor[op];
+    return V_FUNDO_TV[(v >= 0 && v < 3) ? v : 0];
+  }
   // FORA DO INTERVALO NAO LE FORA DO VETOR.
   //
   // Esta linha era `return o->valores[valor[op]]`, sem conferir nada, e foi o
@@ -14295,7 +14433,7 @@ int ajustes_teste_familia_previa(int op) {
 // As capturas do #202 escolhem tema e vidro sem arquivo de ajustes.
 void ajustes_teste_tema(int tema, int vidro) {
   if (tema >= 0 && tema < AJ_N_TEMAS_OPC) valor[AJ_TEMA] = tema;
-  valor[AJ_VIDRO] = vidro ? 0 : 1;
+  valor[AJ_VIDRO] = vidro ? (layout_tv_ativo() ? 2 : 0) : 1;
 }
 
 // OS QUADROS DO MOCKUP (ajustes-mockup.html), um por id, para a captura lado
