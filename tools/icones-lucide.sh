@@ -67,12 +67,19 @@ tv layout-grid unplug chevron-down chevron-up arrow-left arrow-right
 bug crop repeat wand-sparkles network contact gamepad-2 scale square-dashed bold terminal
 farol
 mail mail-warning qr-code server-off timer-off circle-alert loader-circle
+smile list-plus check-check layout-template thumbs-down
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e
 # baixado e passa pela mesma rasterizacao. "farol" e o icone do Farol na ilha
 # (issue 20, ilhasinais.c): a lanterna, a torre com a faixa, a base e os raios.
-LOCAIS="farol"
+# "smile" e do Lucide 1.48.0, mas a arvore icons/ da tag nao tem o arquivo (so
+# o pacote lucide-static@1.48.0 publica icons/smile.svg): o SVG guardado veio
+# de la, sem editar, e nao e baixado de novo.
+LOCAIS="farol smile"
+# A linha "smile list-plus check-check layout-template thumbs-down" e do FLUXO
+# 02 (hero do titulo e "Mais opcoes", 30/11): o circular Avaliar, "Adicionar a
+# uma lista", "Marcar como assistido", "Estilo da pagina" e o "Nao e pra mim".
 # A linha que comeca em "clock" e da ILHA DO RELOGIO (02/10, mockup aprovado em design/ilha):
 # os icones dos avisos (alerta, wifi, debrid baixando, Trakt desconectado...) e
 # dos botoes dos modais (Depois, Salvar, Reconectar).

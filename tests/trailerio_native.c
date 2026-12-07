@@ -6,6 +6,7 @@
 #include "video.h"
 #include <assert.h>
 #include <stdlib.h>
+#include <string.h>
 
 static const char id[] = "tt33764258";
 static const char mp4[] = "https://video.example.net/trailer.mp4";
@@ -17,7 +18,9 @@ static int request, result, cancels, opens, stops, active, playing, failed, ende
 static int appleDone, imdbDone, mp4Mode, appleOpens, imdbOpens;
 static const char *appleUrl, *imdbUrl;
 static double position, duration;
-static int seeks;
+static int seeks, emVoo;     // emVoo: the .tpk host has not acked the seek yet
+static double pedido;        // the last seek target asked of the host
+static const char imdbNome[] = "IMDb Trailer";
 static float uiScale = 1.0f, drawScale = 1.0f;
 static float barX, barY, barW, barScale;
 static GfxRect pauseButton;
@@ -75,7 +78,8 @@ void video_pausar(int p) { playing = !p; }
 double video_pos(void) { return position; }
 double video_duracao(void) { return duration; }
 double video_buffer_fim(void) { return duration; }
-void video_buscar(double seconds) { seeks++; position = seconds; }
+// In flight (.tpk), the host keeps reporting the OLD position until the ack.
+void video_buscar(double seconds) { seeks++; pedido = seconds; if (!emVoo) position = seconds; }
 void video_volume(int volume) { (void)volume; }
 void video_janela(int x, int y, int w, int h) {
   assert(x == 0 && y == 0 && w == 1920 && h == 1080);
@@ -88,6 +92,7 @@ int video_janela_pronta(void) { return 1; }
 #endif
 #ifdef NV_TPK
 static int tpkTrailer;
+int video_busca_em_voo(void) { return emVoo; }
 int video_recorte_fonte_trailer(void) { return 0; }
 int video_tpk_cartao_cover(void) { return 0; }
 void video_tpk_cartao_marcar(int sim) { (void)sim; }
@@ -117,8 +122,10 @@ void video_parar(void) {
 #endif
 }
 const char *trailerapple_url(const char *imdbId) { assert(!strcmp(imdbId, id)); return appleUrl; }
+// The full-screen frame (ZnzeM) asks the IMDb answer for the trailer's name.
 const char *trailerimdb_url(const char *imdbId, const char **name) {
-  assert(!strcmp(imdbId, id) && !name);
+  assert(!strcmp(imdbId, id));
+  if (name) *name = imdbUrl ? imdbNome : NULL;
   return imdbUrl;
 }
 int trailerapple_respondeu(const char *imdbId) { assert(!strcmp(imdbId, id)); return appleDone; }
@@ -183,7 +190,7 @@ int main(void) {
   duration = 26.0;
   assert(trailer_evento(&left) && seeks == 1 && position == 0.0);
   assert(trailer_evento(&left) && seeks == 1 && position == 0.0);
-  assert(trailer_evento(&right) && seeks == 2 && position == 5.0 && playing);
+  assert(trailer_evento(&right) && seeks == 2 && position == 10.0 && playing);
   trailer_osd_desenhar("Test", 1.0f);
   assert(bars == 1 && buttons == 0);
 #ifdef NV_WEBOS
@@ -203,12 +210,25 @@ int main(void) {
   trailer_osd_desenhar("Test", 1.0f);
   assert(bars == 3);
 #endif
-  assert(trailer_evento(&right) && seeks == 3 && position == 10.0 && !playing);
+  assert(trailer_evento(&right) && seeks == 3 && position == 20.0 && !playing);
   position = 23.0;
   assert(trailer_evento(&right) && seeks == 4 && position == duration);
   right.key.repeat = 1;
   position = 10.0;
   assert(trailer_evento(&right) && seeks == 4 && position == 10.0);
+#ifdef NV_TPK
+  // Two quick presses before the host acks: the second stacks on the pending
+  // target (4 -> 14 -> 24), not on the stale position (which would ask 14 twice).
+  right.key.repeat = 0;
+  position = 4.0;
+  emVoo = 1;
+  assert(trailer_evento(&right) && seeks == 5 && pedido == 14.0 && position == 4.0);
+  assert(trailer_evento(&right) && seeks == 6 && pedido == 24.0);
+  assert(trailer_posicao() == 24.0);
+  emVoo = 0;
+  position = 10.0;
+  right.key.repeat = 1;
+#endif
   assert(trailer_evento(&ok) && !trailer_pausado() && playing);
   ticks += 3002;
   trailer_osd_desenhar("Test", 1.0f);
@@ -294,16 +314,22 @@ int main(void) {
     const int a0 = appleOpens, i0 = imdbOpens, o0 = opens;
     assert(trailer_abrir_trailerio(id, "movie", tela, 1, 1));
     trailer_atualizar(++ticks);
+    char nome[96];
+    int k = 0;
     assert(imdbOpens == i0 + 1 && appleOpens == a0 && mp4Mode && !request);
+    // The frame names what plays NOW, on every fallback step (Automatic).
+    assert(trailer_fonte_tocando(nome, sizeof nome, &k) == TRF_IMDB && !strcmp(nome, imdbNome) && k < 0);
     failed = 1;
     trailer_atualizar(++ticks);
     assert(appleOpens == a0 + 1 && imdbOpens == i0 + 1 && !mp4Mode && !request);
+    assert(trailer_fonte_tocando(nome, sizeof nome, &k) == TRF_APPLE && !nome[0]);
     failed = 1;
     trailer_atualizar(++ticks);
     assert(request && !active);
     result = 1;
     trailer_atualizar(++ticks);
     assert(opens == o0 + 1 && !request);
+    assert(trailer_fonte_tocando(nome, sizeof nome, &k) == TRF_TRAILERIO && !nome[0]);
     assert(trailer_evento(&back) && !trailer_aberto());
 
     assert(trailer_abrir_trailerio(id, "movie", tela, 0, 1));
@@ -322,9 +348,12 @@ int main(void) {
     // Apple TV first (webOS, Android): the same trailer keeps playing.
     trailerfonte_definir_imdb_primeiro_cheia(0);
     trailer_abrir(apple, tela, 0, 0);
+    assert(trailer_fonte_tocando(NULL, 0, NULL) == -1);   // the direct path: its caller names it
     assert(trailer_abrir_trailerio(id, "movie", tela, 1, 1));
     trailer_atualizar(++ticks);
     assert(appleOpens == a0 + 4 && imdbOpens == i0 + 2 && trailer_cheia() && trailer_com_som());
+    // PROMOTED (the autoplay keeps playing): the frame still knows the source.
+    assert(trailer_fonte_tocando(nome, sizeof nome, &k) == TRF_APPLE);
     assert(trailer_evento(&back) && !trailer_aberto());
     // The Trailerio setting never keeps an Apple TV or IMDb trailer.
     trailer_abrir(apple, tela, 0, 0);

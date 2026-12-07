@@ -16,11 +16,14 @@
 #include "trailerapple.h"
 #include "trailerimdb.h"
 #include "salto.h"
-// Trailer seek step: trailers last 1-3 minutes, so left/right moves 5 s here.
-// The player's own step (SALTO_SEG) stays 10 s.
-#define TRAILER_SALTO_SEG 5.0
-#include <math.h>
 #endif
+#include "detrotulo.h"
+#include <math.h>
+// Trailer seek step (Fluxo 02, ZnzeM): left/right move 10 s on every native
+// target, playing or paused, and stop at 0:00 and at the end.
+#define TRAILER_SALTO_SEG 10.0
+// How long the full-screen frame stays after a key (seek, pause/resume).
+#define TRAILER_OSD_MS 3000u
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,11 +46,41 @@ static int    dono;       // TRAILER_DONO_* (trailer.h)
 static int    noCartao;   // trailer_no_cartao: quadro inteiro encaixado no .tpk
 static char   donoImdb[32];
 static int    falso;      // trailer_teste_falso: 0 off, 1 open without image, 2 playing
+static Uint32 osdAte;     // the full-screen frame shows until here (0 = hidden)
+// Seek target not yet confirmed by the host (< 0 = none). On the .tpk the host
+// keeps answering the OLD position until SetPlayPositionAsync lands, so two
+// quick presses must stack on the pending target, not both on the stale pos.
+static double buscaAlvo = -1.0;
+// O alvo pendente SO enquanto ha busca no ar: sem voo, a busca que o deixou ja
+// foi confirmada e ele morre aqui (senao um voo que nao e nosso — a reabertura
+// do .tpk — herdaria um alvo velho). -1 = nenhum.
+static double buscaPendente(void) {
+#ifdef NV_TPK
+  if (buscaAlvo >= 0.0 && video_busca_em_voo()) return buscaAlvo;
+#endif
+  buscaAlvo = -1.0;
+  return -1.0;
+}
+// O QUE ESTA TOCANDO DE FATO (a moldura ZnzeM): a fonte efetiva (TRF_*, -1 =
+// nao se sabe), o nome que ELA da ao video e o cartao k quando a fonte e o
+// proprio video do cartao. Publicado onde o video abre: no caminho direto por
+// quem abriu (trailer_definir_fonte), no Automatico nativo (Trailerio) a cada
+// fonte que o fallback tenta.
+static int tocaFonte = -1, tocaK = -1;
+static char tocaNome[96];
+void trailer_definir_fonte(int fonte, const char *nome, int k) {
+  tocaFonte = fonte; tocaK = k;
+  snprintf(tocaNome, sizeof tocaNome, "%s", nome ? nome : "");
+}
+int trailer_fonte_tocando(char *nome, size_t n, int *k) {
+  if (nome && n) snprintf(nome, n, "%s", tocaNome);
+  if (k) *k = tocaK;
+  return tocaFonte;
+}
 #ifdef NV_TRAILERIO
 enum { TIO_INATIVO, TIO_PRIMARIOS, TIO_CONSULTANDO, TIO_ABRINDO, TIO_TOCANDO };
 static int tioEstado, tioFonte, tioProximoProvedor;
 static char tioId[32], tioTipo[8];
-static Uint32 tioOsdAte;
 static TrailerioLista *tioLista;
 // Full-screen order of the two primaries, as trailerfonte_ordem_cheia: on the
 // .tpk the Trailer button (with sound) tries IMDb before Apple TV, whose
@@ -486,6 +519,14 @@ int trailer_abrir_trailerio(const char *id, const char *tipo, GfxRect r, int som
     int mesmo = tioEstado != TIO_INATIVO ? !strcmp(tioId, id)
               : fonteAtual[0] && ((a && !strcmp(fonteAtual, a)) || (m && !strcmp(fonteAtual, m)));
     if (mesmo) {
+      // PROMOVIDO o video que ja toca (autoplay): a moldura precisa saber qual
+      // e. Pelo Trailerio a fonte ja foi publicada quando abriu; pelo caminho
+      // direto (autoplay de detail.c) publica-se aqui pela URL que toca.
+      if (tioEstado == TIO_INATIVO) {
+        const char *nm = NULL;
+        if (m && !strcmp(fonteAtual, m)) { (void)trailerimdb_url(id, &nm); trailer_definir_fonte(TRF_IMDB, nm, -1); }
+        else if (a && !strcmp(fonteAtual, a)) trailer_definir_fonte(TRF_APPLE, NULL, -1);
+      }
       if (comSom != som) volumePendente = 1;
       rect = naTela(r); cheia = 1; comSom = som;
       video_janela((int)rect.x, (int)rect.y, (int)rect.w, (int)rect.h);
@@ -534,6 +575,9 @@ static void tioConsultarPrimarios(void) {
       video_definir_dv(0);
       video_definir_mp4(!apple);
       if (video_tocar(url)) {
+        const char *nm = NULL;
+        if (!apple) (void)trailerimdb_url(tioId, &nm);
+        trailer_definir_fonte(apple ? TRF_APPLE : TRF_IMDB, nm, -1);
         tioFonteAberta();
         return;
       }
@@ -556,6 +600,7 @@ static void trailerioProximaFonte(void) {
     const TrailerioFonte *fonte = &tioLista->fontes[tioFonte++];
     tioEstado = TIO_ABRINDO;
     if (video_tocar_trailerio(fonte->url, fonte->hls)) {
+      trailer_definir_fonte(TRF_TRAILERIO, NULL, -1);
       tioFonteAberta();
       return;
     }
@@ -574,6 +619,7 @@ void trailer_abrir(const char *fonte, GfxRect r, int som, int modoCheia) {
 #ifdef NV_TRAILERIO
   if (tioEstado != TIO_INATIVO) trailer_fechar();
 #endif
+  trailer_definir_fonte(-1, NULL, -1);   // quem abriu diz qual e (detail.c)
   r = naTela(r);
   // SAMSUNG E SEMPRE MUDO, tambem em tela cheia (dono, 22/09/2026: "trailer
   // fica mudo"). A trava fica AQUI, no unico caminho ate o elemento, e nao so
@@ -665,13 +711,14 @@ void trailer_fechar(void) {
     tioLista = NULL;
     tioEstado = TIO_INATIVO;
     tioProximoProvedor = 0;
-    tioOsdAte = 0;
+    osdAte = 0;
   }
 #else
   video_parar();
 #endif
 #endif
-  aberto = 0; cheia = 0;
+  aberto = 0; cheia = 0; osdAte = 0; buscaAlvo = -1.0;
+  trailer_definir_fonte(-1, NULL, -1);
   __atomic_store_n(&previewHome, 0, __ATOMIC_RELEASE);
   fonteAtual[0] = 0;
 #ifndef __EMSCRIPTEN__
@@ -783,19 +830,24 @@ int trailer_evento(const SDL_Event *e) {
   k = e->key.keysym.sym;
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || k == SDLK_DELETE ||
       e->key.keysym.scancode == NV_SCANCODE_BACK) { trailer_fechar(); return 1; }
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+#ifndef __EMSCRIPTEN__
 #ifdef NV_TRAILERIO
-  if (tioEstado == TIO_TOCANDO && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
-    const double dur = video_duracao(), pos = video_pos();
-    if (!e->key.repeat && isfinite(dur) && dur > 0.0 && isfinite(pos)) {
-      double alvo = pos + (k == SDLK_RIGHT ? TRAILER_SALTO_SEG : -TRAILER_SALTO_SEG);
-      if (alvo < 0.0) alvo = 0.0;
-      if (alvo > dur) alvo = dur;
-      if (alvo != pos) video_buscar(alvo);
-      tioOsdAte = (SDL_GetTicks() + 3000u) | 1u;
-    }
+    if (tioEstado != TIO_INATIVO && tioEstado != TIO_TOCANDO) return 1;
+#endif
+    { const double dur = video_duracao();
+      double pos = video_pos();
+#ifdef NV_TPK
+      if (buscaPendente() >= 0.0) pos = buscaAlvo;
+#endif
+      if (!e->key.repeat && isfinite(dur) && dur > 0.0 && isfinite(pos)) {
+        const double alvo = det_trailer_busca(pos, dur, k == SDLK_RIGHT ? 1 : -1, TRAILER_SALTO_SEG);
+        if (alvo != pos) { video_buscar(alvo); buscaAlvo = alvo; }
+        osdAte = (SDL_GetTicks() + TRAILER_OSD_MS) | 1u;
+      } }
+#endif
     return 1;
   }
-#endif
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
 #ifdef __EMSCRIPTEN__
     trailer_js_cmd(trailer_js_pausado() ? "playVideo" : "pauseVideo");
@@ -805,6 +857,7 @@ int trailer_evento(const SDL_Event *e) {
 #endif
     pausado = !pausado;
     video_pausar(pausado);
+    osdAte = (SDL_GetTicks() + TRAILER_OSD_MS) | 1u;
 #endif
     return 1;
   }
@@ -812,6 +865,7 @@ int trailer_evento(const SDL_Event *e) {
 }
 
 void trailer_atualizar(Uint32 agora) {
+  (void)buscaPendente();   // o voo terminou: o alvo dele morre
   (void)agora;
 #ifdef __EMSCRIPTEN__
   // TRANSICAO DO ESTADO como o C a ve (-1 criado, 1 tocando, 3 buffering,
@@ -856,7 +910,7 @@ void trailer_atualizar(Uint32 agora) {
     if (tioProximoProvedor && (falhou || (tioEstado == TIO_ABRINDO && terminou))) {
       video_parar();
       video_definir_mp4(0);
-      tioOsdAte = 0;
+      osdAte = 0;
       tioEstado = TIO_PRIMARIOS;
       tioConsultarPrimarios();
       return;
@@ -904,14 +958,23 @@ int trailer_pausado(void) {
 int trailer_medidor_esconde(void) {
   return trailer_aberto() && trailer_tocando() && !trailer_pausado();
 }
+// A posicao que a moldura mostra: o alvo da busca ainda no ar, senao o host.
+double trailer_posicao(void) {
+  double p = buscaPendente();
+  return p >= 0.0 ? p : video_pos();
+}
+int trailer_osd_visivel(void) {
+  if (osdAte && (Sint32)(SDL_GetTicks() - osdAte) >= 0) osdAte = 0;
+  if (trailer_pausado()) return 1;
+  if (!aberto || !cheia) return 0;
+#ifdef NV_TRAILERIO
+  if (tioEstado != TIO_INATIVO && tioEstado != TIO_TOCANDO) return 0;
+#endif
+  return osdAte != 0;
+}
 void trailer_osd_desenhar(const char *titulo, float a) {
   const int emPausa = trailer_pausado();
-  int mostrar = emPausa;
-#ifdef NV_TRAILERIO
-  if (tioOsdAte && (Sint32)(SDL_GetTicks() - tioOsdAte) >= 0) tioOsdAte = 0;
-  mostrar |= tioEstado == TIO_TOCANDO && tioOsdAte != 0;
-#endif
-  if (!mostrar || a < 0.01f) return;
+  if (!trailer_osd_visivel() || a < 0.01f) return;
   double pos = video_pos(), dur = video_duracao();
 #ifdef NV_WEBOS
   ESCALA_INI();

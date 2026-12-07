@@ -433,7 +433,12 @@ void video_parar(void) {}
 void video_pausar(int p) { (void)p; }
 int  video_pausa_confirmada(void) { return 0; }
 void video_volume(int pct) { (void)pct; }
-void video_buscar(double s) { (void)s; }
+// Com buscaMove, o video simulado vai aonde a busca mandou (preso em 0 e na
+// duracao): as capturas provam a busca de 10 s pela posicao. Sem ele, mudo.
+void video_buscar(double s) {
+  if (!SIM.buscaMove || SIM.duracao <= 0.0) return;
+  SIM.pos = s < 0.0 ? 0.0 : s > SIM.duracao ? SIM.duracao : s;
+}
 void video_janela(int x,int y,int w,int h) { (void)x;(void)y;(void)w;(void)h; }
 // Coto que FALTAVA: a funcao existia so no ramo do aparelho, entao o build do
 // Mac quebrava no link com "_video_janela_fonte, referenced from

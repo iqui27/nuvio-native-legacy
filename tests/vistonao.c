@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
 
   contapend_relogio(relogio);
   contapend_sem_fio(1);
-  contalib_filtros(contapend_lista_oculta, contapend_visto_oculto);
+  contalib_filtros(contapend_lista_oculta, contapend_visto_oculto_tipo);
 #ifdef TEM_VISTONAO
   vistonao_relogio(relogio);
   vistoep_lapides(vistonao_barra, vistonao_gesto);   // o que app.c liga

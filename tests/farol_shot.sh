@@ -26,6 +26,9 @@ export NUVIO_DADOS
 ccbin="${CC:-cc}"
 fl=(-O1 -g -Isrc -DAJUSTES_TESTE -DAVISOS_TESTE_ENVIO -DRESOLVER_TESTE
     -Wall -Wextra -Wno-deprecated-declarations)
+# FAROL_SHOT_DEFS (opcional): defines a mais para o build inteiro, ex.
+# "-DNV_SHOT_HOOKS" (os ganchos de captura dos modulos). Vazio = o de sempre.
+if [ -n "${FAROL_SHOT_DEFS:-}" ]; then read -r -a extra <<< "$FAROL_SHOT_DEFS"; fl+=("${extra[@]}"); fi
 case "$("$ccbin" --version 2>/dev/null | head -n1)" in
   *clang*|*Clang*) fl+=(-Wno-macro-redefined) ;;
 esac

@@ -88,10 +88,19 @@ typedef struct {
 
 typedef struct {
   char id[24];
-  char tipo[8];
+  char tipo[8];               // "movie" | "series" pelo content_type; "" = sem tipo (legado)
   int  temporada, episodio;   // 0 quando a linha e do TITULO inteiro
   long long vistoMs;
 } ContaVisto;
+
+// Bits de cat_tipos_do_id (catalogo.c): as copias do id no catalogo.
+#define CONTALIB_TIPO_FILME 1   // alguma copia "movie"
+#define CONTALIB_TIPO_OUTRO 2   // alguma copia serie ou de tipo incerto ("anime", vazio)
+int cat_tipos_do_id(const char *id);
+// O tipo efetivo de uma linha de visto: episodio = "series"; titulo = o
+// content_type; titulo sem ele = "movie" so sem copia serie/incerta do id no
+// catalogo, senao NULL (ambigua: nao marca nem filme nem serie).
+const char *contalib_tipo_linha(const ContaVisto *v);
 
 // Le a resposta de `sync_pull_library`. Devolve quantos itens entraram.
 //
@@ -152,8 +161,10 @@ int contalib_vistos_do_titulo(const char *id, int *desmarcados);
 // Filtros do jornal da conta (contapend.h), ligados por app.c: 1 = a linha
 // remota fica de fora porque a pessoa tirou/desmarcou o item nesta TV depois
 // dela. NULL desliga (os testes deste modulo nao ligam).
+// O filtro de visto recebe o TIPO da linha (contalib_tipo_linha): o titulo do
+// filme e o da serie de mesmo id sao julgados cada um pela entrada da sua obra.
 void contalib_filtros(int (*lista)(const char *id, long long ms),
-                      int (*visto)(const char *id, int t, int e, long long ms));
+                      int (*visto)(const char *id, const char *tipo, int t, int e, long long ms));
 
 void contalib_esquecer(void);
 
