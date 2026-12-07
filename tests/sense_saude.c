@@ -403,6 +403,8 @@ static void testDebridsReaisEContratos(void) {
   debrid_definir_chave("alldebrid", "ad-key-1");
   assert(debrid_testar_alldebrid(msg, sizeof msg, dt, sizeof dt) == 1);
   assert(debrid_saude_copiar(DEBRID_AD, &ds) && ds.amostras == 1 && ds.respostas == 1);
+  // AllDebrid shares the unified 300s account-check cache with debrid_testar_conta.
+  mockAgora += 301;
   mockAdBadKey = 1;
   assert(debrid_testar_alldebrid(msg, sizeof msg, dt, sizeof dt) == 0);
 

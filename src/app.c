@@ -2595,6 +2595,27 @@ static void cancelarFonteSeSaiu(void) {
   }
 }
 
+static int motivoDebridExpiracao(char *motivo, size_t n) {
+  int proxima = -1;
+  DebridStatusConta aviso, primeiro = {0};
+  for (int q = 0; q < DEBRID_N; q++) {
+    if (!debrid_aviso_expiracao(q, &aviso)) continue;
+    if (aviso.expirado) {
+      snprintf(motivo, n, "%s", i18n("Sua conta de debrid expirou — renove o plano em seu provedor"));
+      return 1;
+    }
+    if (aviso.data[0] && (proxima < 0 || aviso.tempoExpiracao < primeiro.tempoExpiracao)) {
+      proxima = q;
+      primeiro = aviso;
+    }
+  }
+  if (proxima < 0) return 0;
+  char vencimento[96];
+  snprintf(vencimento, sizeof vencimento, i18n("premium até %s"), primeiro.data);
+  snprintf(motivo, n, "%s · %s", debrid_servico_nome(proxima), vencimento);
+  return 1;
+}
+
 // NENHUMA FONTE, COM A CAUSA NO CARTAO (issue #112). Antes daqui saia sempre
 // o cartao generico: "Nao foi possivel abrir a fonte / Abra Fontes para
 // escolher outra opcao" — num canal cuja lista veio vazia, nada foi aberto e
@@ -2646,6 +2667,8 @@ static void erroSemFonte(void) {
   else if (canal)
     player_erro_fonte_motivo(i18n("Nenhuma fonte deste canal abriu agora"),
         i18n("Escolha outro canal no guia ou tente de novo mais tarde."));
+  else if (motivoDebridExpiracao(motivo, sizeof motivo))
+    player_erro_fonte_motivo(i18n("Não foi possível abrir a fonte"), motivo);
   else player_erro_fonte();
 }
 
