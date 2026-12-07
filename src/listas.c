@@ -927,6 +927,43 @@ static void carregarCapas(LstLista *v, int n, const ListaTarefa *t) {
   pthread_mutex_unlock(&trava);
 }
 
+static int publicarMdbTab(unsigned geracao, uint64_t sessao, const LstLista *parsed,
+                          int count, int temCorpo, int semChave, int statusHttp) {
+  LstFonteTab *tab = &tabs[LST_TAB_MDB];
+  int publicado = 0;
+  if (!perfis_sessao_travar(sessao)) {
+    pthread_mutex_lock(&trava);
+    if (geracao == tab->geracao && tab->fioVivo > 0) tab->fioVivo--;
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  pthread_mutex_lock(&trava);
+  if (geracao == tab->geracao) {
+    if (temCorpo) {
+      memset(tab->v, 0, sizeof tab->v);
+      if (count > LST_MAX) count = LST_MAX;
+      if (count < 0) count = 0;
+      tab->n = count;
+      if (count && parsed) memcpy(tab->v, parsed, sizeof *parsed * (size_t)count);
+      tab->aviso[0] = 0;
+      if (!tab->n) snprintf(tab->aviso, sizeof tab->aviso,
+                            "Você ainda não criou listas no MDBList");
+      publicado = 1;
+    } else if (!tab->n) {
+      const char *why = semChave
+        ? "Este pacote não tem a chave do MDBList"
+        : statusHttp == 401 ? "A chave do MDBList foi recusada"
+        : "Não foi possível carregar listas. Verifique a conexão e tente novamente.";
+      snprintf(tab->aviso, sizeof tab->aviso, "%s", why);
+      publicado = 1;
+    }
+    if (tab->fioVivo > 0) tab->fioVivo--;
+  }
+  pthread_mutex_unlock(&trava);
+  perfis_sessao_destravar();
+  return publicado;
+}
+
 static void *fioListas(void *u) {
   ListaTarefa *t = u;
   LstFonteTab *tab = &tabs[t->tab];
@@ -958,9 +995,11 @@ static void *fioListas(void *u) {
   }
   if (qual == PED_MDB_MINHAS) {
     LstLista *parsed = NULL;
-    int count = 0;
-    if (!t->chave[0]) montarMdbAviso("Este pacote não tem a chave do MDBList");
-    else if (perfis_sessao_atual(t->sessao)) {
+    int count = 0, atual;
+    pthread_mutex_lock(&trava);
+    atual = t->geracao == tab->geracao;
+    pthread_mutex_unlock(&trava);
+    if (atual && t->chave[0] && perfis_sessao_atual(t->sessao)) {
       snprintf(url, sizeof url,
                "https://api.mdblist.com/lists/user?apikey=%s", t->chave);
       corpo = rede_baixar_st_retry(url, 15, NULL, &st, NULL);
@@ -968,31 +1007,7 @@ static void *fioListas(void *u) {
       parsed = corpo ? calloc(LST_MAX, sizeof *parsed) : NULL;
       count = parsed ? lerVetorMdblist(corpo, parsed, LST_MAX) : 0;
     }
-    if (!perfis_sessao_travar(t->sessao)) {
-      pthread_mutex_lock(&trava);
-      if (t->geracao == tab->geracao && tab->fioVivo > 0) tab->fioVivo--;
-      pthread_mutex_unlock(&trava);
-    } else {
-      pthread_mutex_lock(&trava);
-      if (t->geracao == tab->geracao) {
-        if (corpo) {
-          tab->n = count;
-          if (count) memcpy(tab->v, parsed, sizeof *parsed * (size_t)count);
-          tab->aviso[0] = 0;
-          if (!tab->n) snprintf(tab->aviso, sizeof tab->aviso,
-                                "Você ainda não criou listas no MDBList");
-        } else if (!tab->n) {
-          const char *why = !t->chave[0]
-            ? "Este pacote não tem a chave do MDBList"
-            : st == 401 ? "A chave do MDBList foi recusada"
-            : "Não foi possível carregar listas. Verifique a conexão e tente novamente.";
-          snprintf(tab->aviso, sizeof tab->aviso, "%s", why);
-        }
-        if (tab->fioVivo > 0) tab->fioVivo--;
-      }
-      pthread_mutex_unlock(&trava);
-      perfis_sessao_destravar();
-    }
+    publicarMdbTab(t->geracao, t->sessao, parsed, count, corpo != NULL, !t->chave[0], st);
     free(parsed);
     free(corpo);
     memset(t, 0, sizeof *t);
@@ -1158,10 +1173,9 @@ void lst_pedir(int fonte) {
   if (tab == LST_TAB_NUVIO)      { montarNuvio(); return; }
   if (tab == LST_TAB_SIMKL)      { montarSimkl(); return; }
   if (tab == LST_TAB_MDB) {
-    int pronta, semChave;
+    int pronta, semChave = !extras_mdblist_tem_chave();
     pthread_mutex_lock(&trava);
     pronta = tabs[LST_TAB_MDB].n > 0 || tabs[LST_TAB_MDB].fioVivo;
-    semChave = !extras_mdblist_tem_chave();
     pthread_mutex_unlock(&trava);
     if (pronta) return;
     if (semChave) { montarMdbAviso("Este pacote não tem a chave do MDBList"); return; }
@@ -1176,10 +1190,24 @@ void lst_pedir(int fonte) {
   disparar(PED_TRAKT_MINHAS);
 }
 
+static void previaLimparFonte(int fonte);
+
 void lst_invalidar_trakt(void) {
   pthread_mutex_lock(&trava);
   tabs[LST_TAB_TRAKT].n = 0;
   pthread_mutex_unlock(&trava);
+}
+
+void lst_invalidar_mdblist(void) {
+  pthread_mutex_lock(&trava);
+  LstFonteTab *tab = &tabs[LST_TAB_MDB];
+  memset(tab->v, 0, sizeof tab->v);
+  tab->n = 0;
+  tab->aviso[0] = 0;
+  tab->fioVivo = 0;
+  tab->geracao++;
+  pthread_mutex_unlock(&trava);
+  previaLimparFonte(LST_MDB);
 }
 
 void lst_buscar(const char *termo) {
@@ -1307,6 +1335,10 @@ static const char *previaChave(const LstLista *l) {
          ? l->colId : l->estado;
 }
 void lst_previa_limpar(void) { memset(previas, 0, sizeof previas); previaVez = 0; }
+static void previaLimparFonte(int fonte) {
+  for (int i = 0; i < 24; i++)
+    if (previas[i].fonte == fonte) memset(&previas[i], 0, sizeof previas[i]);
+}
 int lst_previa(const LstLista *l, LstPrevia *out) {
   if (!l || !out) return 0;
   for (int i = 0; i < 24; i++)
