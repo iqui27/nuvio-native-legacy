@@ -55,7 +55,7 @@ int main(void) {
   for (int i = 0; i < 20; i++) gpun_relatar(60, 40, 1000.0 / 60, 1, 1);
   assert(gpun_fosco_vetado() && gpun_degrau() == 0 && gpun_nivel() == 0);
   assert(strcmp(ajudaOpcao(AJ_VIDRO), ajudaOpcaoBase(AJ_VIDRO)));
-  valor[AJ_VIDRO_FOSCO] = 1;
+  if (layout_tv_ativo()) valor[AJ_VIDRO] = 1; else valor[AJ_VIDRO_FOSCO] = 1;
   assert(!strcmp(ajudaOpcao(AJ_VIDRO), ajudaOpcaoBase(AJ_VIDRO)));
   // Automatic resolution says what it really draws, in every language.
   memcpy(valor, valorPadrao, sizeof valor);

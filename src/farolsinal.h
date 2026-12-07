@@ -118,9 +118,10 @@ void farolsinal_mais_assim(const CatItem *ci);
 // "Nao e para mim": -2,0 e o titulo entra no anel de recusados (sai de todas
 // as pecas — issue 41 le farolgosto_recusado). Uma vez por titulo.
 void farolsinal_recusar(const CatItem *ci);
-// Desfaz a recusa: devolve o que a recusa tirou. O anel de recusados nao tem
-// "desrecusar" (e um anel), mas a dimensao volta.
+// Desfaz a recusa: devolve o que a recusa tirou.
 void farolsinal_desfazer_recusa(const CatItem *ci);
+int      farolsinal_recusado_imdb(const char *imdb);
+unsigned farolsinal_recusa_rev(void);
 // O titulo apareceu numa fileira do Farol: marca no anel de mostrados (a
 // recusa passiva — mostrado 3 vezes sem abrir — e da issue 41/45, aqui so a
 // marcacao). Sem delta.

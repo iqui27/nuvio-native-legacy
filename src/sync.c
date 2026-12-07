@@ -11,8 +11,13 @@ void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's to
 #include "farolsinal.h"
 #include "farolcompor.h"
 #include "farol.h"
+#include "faroldica.h"
+#include "homekitapp.h"
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((weak)) void farolcompor_esquecer(void) {}
+__attribute__((weak)) void farol_esquecer(void) {}
+__attribute__((weak)) void faroldica_esquecer_disco(void) {}
+__attribute__((weak)) void homekit_esquecer_disco(void) {}
 __attribute__((weak)) void farol_fileiras_usuario_esquecer(void) {}
 #endif
 #if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
@@ -2493,6 +2498,9 @@ void sync_esquecer_usuario(void) {
   if (senseregras_esquecer) senseregras_esquecer();
   if (sensebyok_esquecer_tudo) sensebyok_esquecer_tudo();
   farolcompor_esquecer();
+  farol_esquecer();
+  faroldica_esquecer_disco();
+  homekit_esquecer_disco();
   trava_esquecer();
   trava_definir_conta("");
   // O jornal da conta sai da MEMORIA; o arquivo (por usuario, so ids) fica

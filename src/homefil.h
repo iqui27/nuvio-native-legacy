@@ -2,6 +2,8 @@
 #ifndef NV_HOMEFIL_H
 #define NV_HOMEFIL_H
 #include "colecoes.h"
+#include "dados.h"
+#include "fileiras.h"
 
 // --- "vistos ocultos" por fileira (#366) --------------------------------------
 #define OV_MAX 128
@@ -10,17 +12,43 @@ int      ov_alternar(const char *chave);      // devolve o estado NOVO
 unsigned ov_revisao(void);
 void     ov_definir_perfil(int perfil);
 void     ov_esquecer(void);
+// Chamado dentro do lote de reconciliacao; o callback persiste o override junto aos demais arquivos.
+int ov_reconciliar_lote(int perfil, const FilRemapeamento *mapas, int n,
+                        DadosPersistir persistir, void *contexto);
 
 // --- colecao fixada: vira fileira propria -------------------------------------
-// Chave da fileira de uma pasta fixada: "colpin_<id da pasta>".
+// Chave da fileira de uma pasta fixada: "colpin_<id qualificado>".
 #define CF_MAX 16
 #define CF_PREFIXO "colpin_"
-int          cf_fixada(const char *pastaId);
+#define CF_CONTA_ESC "conta:"
+#define CF_ID_MAX (sizeof ((ColFolder *)0)->id + sizeof CF_CONTA_ESC - 1)
+int cf_pasta_de_kit(const ColFolder *pasta);
+int cf_pin_id_pasta(const ColFolder *pasta, char *dst, size_t tam);
+int cf_chave_pasta(const ColFolder *pasta, char *dst, size_t tam);
+void cf_decodificar_pin_id(const char *pinId, const char **idOut, int *ehKitOut);
+// Na leitura legada, um ID cru presente no arquivo tem precedencia.
+const ColFolder *cf_buscar_pasta(const char *pinId);
+// Chaves produzidas por cf_id() e cf_pin_id_pasta() ja tem origem explicita.
+const ColFolder *cf_buscar_pasta_qualificada(const char *pinId);
+// Executa a reconciliacao sob cfTrava -> trava de dados, apos a de fileiras.
+int cf_lote_executar(int (*fn)(void *), void *contexto);
+int cf_precisa_migrar(void);
+// temKitDisco: 0 ausente, 1 presente, 2 ilegivel. < 0 consulta o arquivo sob a trava de dados.
+int cf_migrar_legado(int temKitDisco);
+// Sob as travas de colecoes, fileiras, fixacoes e dados, com o kit anterior do disco.
+int cf_migrar_legado_no_lote(int perfil, int temKitDisco, const ColFolder *pastasKit, int nPastasKit);
+// Chamado apos a migracao sob as mesmas travas. Preserva a memoria se falhar.
+int cf_reconciliar_prefixo(const char *prefixo, const char *const *antes,
+                            const char *const *depois, int n, int gravarSempre,
+                            DadosPersistir persistir, void *contexto);
+int          cf_fixada(const char *pinId);
+int          cf_fixada_pasta(const ColFolder *pasta);
 int          cf_alternar(const ColFolder *pasta);   // devolve o estado NOVO
 unsigned     cf_revisao(void);
 int          cf_n(void);
+int          cf_id(int i, char *dst, unsigned tam);
 const ColFolder *cf_pasta(int i);   // NULL se a conta nao a trouxe mais
-const char  *cf_titulo(int i);
+void         cf_titulo(int i, char *dst, unsigned tam);
 // Titulos das janelas locais, na ordem das fontes e dos catalogos, sem
 // duplicatas. 0 se alguma fonte nao esta disponivel ou exige consulta propria:
 // a Home conserva o atalho para "Ver tudo", sem buscar dados novos.

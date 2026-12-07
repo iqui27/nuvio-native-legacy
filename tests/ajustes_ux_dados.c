@@ -742,7 +742,9 @@ int main(void) {
   assert(indiceResultado(AJ_LAYOUT_AJUSTES, ajustes_buscar("lista", resultados, AJ_N)) >= 0);
   // #334: limite de espaco do P2P, local, Automatico por padrao.
   assert(AJ_P2P_LIMITE == AJ_LAYOUT_AJUSTES + 1 && AJ_P2P_DESTINO == AJ_P2P_LIMITE + 1 && AJ_FONTE_ORDEM_ADDON == AJ_DIRECT_CACHE_USB + 1);
-  assert(AJ_SRV_GUIADO == AJ_N - 1 && !strcmp(CHAVE[AJ_SRV_GUIADO], "-srvGuiado"));
+  assert(AJ_SRV_GUIADO == AJ_CASA_AJUDAR + 1 && !strcmp(CHAVE[AJ_SRV_GUIADO], "-srvGuiado"));
+  assert(AJ_KIT_HOME_REMOVER == AJ_SRV_GUIADO + 1 && !strcmp(CHAVE[AJ_KIT_HOME_REMOVER], "-kitHomeRemover"));
+  assert(OPCOES[AJ_KIT_HOME_REMOVER].tipo == OP_ACAO && valorPadrao[AJ_KIT_HOME_REMOVER] == 0);
   assert(!strcmp(CHAVE[AJ_P2P_LIMITE], "p2pLimiteLocal") && OPCOES[AJ_P2P_LIMITE].n == 5);
   assert(valorPadrao[AJ_P2P_LIMITE] == 0 && ajustes_p2p_limite_mb() == 0);
   assert(somenteDesteAparelho(AJ_P2P_LIMITE) && (dePerfil(AJ_P2P_LIMITE) == (escopoDe(AJ_P2P_LIMITE) == ESC_PERFIL_CONTA || escopoDe(AJ_P2P_LIMITE) == ESC_PERFIL_LOCAL)));

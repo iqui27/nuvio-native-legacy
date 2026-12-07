@@ -163,12 +163,12 @@ static void ajDesenharInspetor(void) {
       // fundo escuro (a arte por tras pode ser clara). No Palco o estagio nao
       // tem controle nenhum: os pips moram na linha (mockup claude-c).
       if (op >= 0 && ajSegmentada(op) && !inativa(op) && !triBladeLayout()) {
-        int n = nValores(op);
+        int n = nOpcoesLista(op);
         float bx = x + w - 26.0f, by = y + (ph > 0 && ph < caixa ? ph : caixa) - 26.0f - 31.5f, sw;
         if (n > 3) n = 3;
         sw = aj2SegLargura(op, n);
         gfx_cor((GfxRect){ bx - sw - 6.0f, by - 37.5f, sw + 12.0f, 75.0f }, 0.5f, 0, 0, 0, 0.45f);
-        aj2Seg(op, n, ed ? uxPendente : uxValorAtual(op), ed, bx, by, 1);
+        aj2Seg(op, n, ajOpcoesListaIdx(op, ed ? uxPendente : uxValorAtual(op)), ed, bx, by, 1);
       }
       if (ph > 0) y += ph;
     } }
@@ -1049,7 +1049,7 @@ static int ajPontEdVale(void) { return uxEditor == 1 && uxOp >= 0 && !uxRestaura
 static void ajPontEdRodape(int a, int b) { (void)a; (void)b; if (ajPontEdVale() && uxTemPadrao(uxOp)) uxRodape = 1; }
 static void ajPontEdValor(int i, int b) {
   (void)b;
-  if (!ajPontEdVale() || i < 0 || i >= nValores(uxOp) || (!uxRodape && uxPendente == i)) return;
+  if (!ajPontEdVale() || i < 0 || i >= nValores(uxOp) || (uxOp == AJ_VIDRO && ajVidroTvModo() && i == 0) || (!uxRodape && uxPendente == i)) return;
   if (uxOp == AJ_TEX_MB && texAcima(i)) return;
   if (uxOp == AJ_SALVOS_DEST && !ajustes_fonte_oferecida(i, trakt_ativo(), simkl_ativo())) return;
   uxRodape = 0; uxPendente = i;
@@ -1236,7 +1236,7 @@ static void aj2EditorNumero(GfxRect m) {
 }
 static void aj2EditorEscolha(GfxRect m) {
   const Opcao *o = &OPCOES[uxOp];
-  int n = nValores(uxOp), i, primeiro, vis;
+  int n = nOpcoesLista(uxOp), penIdx = ajOpcoesListaIdx(uxOp, uxPendente), i, primeiro, vis;
   float y, lx, lw, pw = 520.0f, y0;
   float passo=100.0f;
   if(uxOp==AJ_GUIA_CATEGORIAS) {
@@ -1249,7 +1249,7 @@ static void aj2EditorEscolha(GfxRect m) {
   lx = m.x + 52; lw = pw > 0 ? m.w - 104 - pw - 56 : m.w - 104;
   vis = (int)((aj2EditorBase(m) - y) / passo);
   if (vis < (uxOp==AJ_GUIA_CATEGORIAS?1:3)) vis = uxOp==AJ_GUIA_CATEGORIAS?1:3;
-  primeiro = uxPendente - vis / 2;
+  primeiro = penIdx - vis / 2;
   if (primeiro + vis > n) primeiro = n - vis;
   if (primeiro < 0) primeiro = 0;
 #ifdef NV_TOUCH_UI
@@ -1266,57 +1266,58 @@ static void aj2EditorEscolha(GfxRect m) {
 #ifdef NV_TOUCH_UI
     if (ajTelaCheia() && (y + passo - 4 < y0 || y >= aj2EditorBase(m))) { y += passo; continue; }
 #endif
+    int val = ajOpcoesListaVal(uxOp, i);
     // Servico desligado nao e oferta, e so linha de ponteiro: como o valor nao
     // aparece na lista do editor, clicar nele nao pode dar passo algum.
-    if (uxOp == AJ_SALVOS_DEST && !ajustes_fonte_oferecida(i, trakt_ativo(), simkl_ativo())) { y += 100; continue; }
+    if (uxOp == AJ_SALVOS_DEST && !ajustes_fonte_oferecida(val, trakt_ativo(), simkl_ativo())) { y += 100; continue; }
     char t[160];
-    int foco = !uxRodape && i == uxPendente;
+    int foco = !uxRodape && val == uxPendente;
     GfxRect r = { lx, y, lw, passo-4.0f };
     int fv;
-    uxValorTexto(uxOp, i, t, sizeof t);
+    uxValorTexto(uxOp, val, t, sizeof t);
     // Acima do que a RAM desta TV suporta: o rotulo fica puro e apagado, com o motivo a direita.
-    if (uxOp == AJ_TEX_MB && texAcima(i)) snprintf(t, sizeof t, "%s", i18n(o->valores[i]));
+    if (uxOp == AJ_TEX_MB && texAcima(val)) snprintf(t, sizeof t, "%s", i18n(o->valores[val]));
     if (ajPontEditor) {
-      PonteiroFn ac = uxOp == AJ_TEX_MB && texAcima(i) ? NULL : ajPontEdValor;
+      PonteiroFn ac = uxOp == AJ_TEX_MB && texAcima(val) ? NULL : ajPontEdValor;
       PonteiroFn ativar = uxOp==AJ_GUIA_CATEGORIAS || uxOp==AJ_IPTV_CONTA || ajIptvMenu(uxOp) ? ajIptvToqueEscolher : NULL;
 #ifdef NV_TOUCH_UI
       if (ajTelaCheia())
-        ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, y0, aj2EditorBase(m), ac, ativar, i, 0);
+        ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, y0, aj2EditorBase(m), ac, ativar, val, 0);
       else
 #endif
-        ponteiro_alvo(r.x, r.y, r.w, r.h, ac, ativar, i, 0);
+        ponteiro_alvo(r.x, r.y, r.w, r.h, ac, ativar, val, 0);
     }
     if (foco) ajFocoLinha(r, 28, 1, 1);
-    if(uxOp==AJ_GUIA_CATEGORIAS && i<uxNCategorias) {
+    if(uxOp==AJ_GUIA_CATEGORIAS && val<uxNCategorias) {
       // A dedicated trailing checkbox cannot overlap the two text lines.
       float textoX=r.x+30,limite=fmaxf(1,r.w-104);
       TxtLinha nome=ajTxtC(TXT_V2_ROT,t,limite);
-      TxtLinha conta=ajTxtC(TXT_V2_24,uxCategorias[i].conta,limite);
+      TxtLinha conta=ajTxtC(TXT_V2_24,uxCategorias[val].conta,limite);
       float yy=r.y+(r.h-nome.h-conta.h-4)*0.5f;
       txt_desenhar_alpha(nome,textoX,yy,foco?1.0f:0.88f);
       txt_desenhar_alpha(conta,textoX,yy+nome.h+4,0.55f);
       GfxRect box={r.x+r.w-56,r.y+(r.h-26)*0.5f,26,26};
       gfx_anel_fora(box,0.18f,0,2,0.65f,0.67f,0.72f,0.75f);
-      if(uxCategorias[i].oculta) {
+      if(uxCategorias[val].oculta) {
         float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);
         gfx_cor(box,0.18f,ar,ag,ab,1);
         ajIconeT("aj_check",box.x,box.y,26,1);
       }
       y+=passo;continue;
     }
-    fv = marcaDoValor(uxOp, o->valores && i < o->n ? o->valores[i] : NULL);
+    fv = marcaDoValor(uxOp, o->valores && val < o->n ? o->valores[val] : NULL);
     if (fv >= 0) marca_formato((FormatoMarca)fv, r.x + 30, r.y + 26, 44, 1, 1, 1, foco ? 0.9f : 0.6f);
     else {
       float textoX = r.x + 30;
       if (uxOp == AJ_ICONE_APP) {
-        iconeapp_desenhar(i, (GfxRect){r.x + 24, r.y + 16, 64, 64}, 1, foco ? 1.0f : 0.7f);
+        iconeapp_desenhar(val, (GfxRect){r.x + 24, r.y + 16, 64, 64}, 1, foco ? 1.0f : 0.7f);
         textoX = r.x + 110;
       }
       if (uxOp == AJ_LOGO_APP) {
-        logoapp_miniatura(i, (GfxRect){r.x + 24, r.y + 16, 64, 64}, 1, foco ? 1.0f : 0.7f);
+        logoapp_miniatura(val, (GfxRect){r.x + 24, r.y + 16, 64, 64}, 1, foco ? 1.0f : 0.7f);
         textoX = r.x + 110;
       }
-      int indisp = uxOp == AJ_TEX_MB && texAcima(i);
+      int indisp = uxOp == AJ_TEX_MB && texAcima(val);
       TxtLinha l = ajTxtC(TXT_V2_ROT, t, lw - 210 - (textoX - r.x));
       txt_desenhar_alpha(l, textoX, r.y + (96 - l.h) * 0.5f, indisp ? 0.4f : foco ? 1.0f : 0.88f);
       if (indisp) {
@@ -1324,12 +1325,12 @@ static void aj2EditorEscolha(GfxRect m) {
         TxtLinha m;
         float mx = r.x + r.w - 30;
         snprintf(mot, sizeof mot, i18n("acima do máximo desta TV (%d MB)"), tex_teto_ram_mb());
-        m = ajTxtC(TXT_V2_28, mot, r.w - 60 - (textoX - r.x) - l.w - 24 - (i == uxOriginal ? 200 : 0));
-        if (i == uxOriginal) mx -= 170;
+        m = ajTxtC(TXT_V2_28, mot, r.w - 60 - (textoX - r.x) - l.w - 24 - (val == uxOriginal ? 200 : 0));
+        if (val == uxOriginal) mx -= 170;
         txt_desenhar_alpha(m, mx - m.w, r.y + (96 - m.h) * 0.5f, 0.5f);
       }
     }
-    if (uxOp!=AJ_GUIA_CATEGORIAS && i == uxOriginal && uxOp!=AJ_IPTV_ACOES && uxOp!=AJ_IPTV_EXCLUIR && (!ajIptvGerenciador(uxOp) || ajIptvDoTipo(ajIptvTipo(uxOp),i)==iptv_conta_indice())) {
+    if (uxOp!=AJ_GUIA_CATEGORIAS && val == uxOriginal && uxOp!=AJ_IPTV_ACOES && uxOp!=AJ_IPTV_EXCLUIR && (!ajIptvGerenciador(uxOp) || ajIptvDoTipo(ajIptvTipo(uxOp),val)==iptv_conta_indice())) {
       TxtLinha s = ajTxt(TXT_V2_28, "Salvo");
       float sx = r.x + r.w - 30 - s.w;
       txt_desenhar_alpha(s, sx, r.y + (96 - s.h) * 0.5f, 0.55f);

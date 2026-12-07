@@ -4,6 +4,7 @@ static const char *ajVisualIcone(int op) {
   switch (op) {
     case AJ_COLECAO_EXIBICAO: return "aj_layout-dashboard";
     case AJ_KIT_HOME: return "aj_layout-dashboard";
+    case AJ_KIT_HOME_REMOVER: return "aj_trash-2";
     case AJ_HOME_LAYOUT: return "aj_layout-dashboard";
     case AJ_LANDSCAPE: return "aj_layout-dashboard";
     case AJ_HERO: return "aj_layout-dashboard";

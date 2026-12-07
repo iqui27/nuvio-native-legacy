@@ -28,6 +28,8 @@ float gfx_tex_aspect_atual, gfx_opacidade_grupo = 1.0f;
 int gfx_hdr_output;
 static int leves = -1;
 void gfx_definir_efeitos_leves(int l) { leves = l; }
+static int gpun_teste_link;
+int  gfx_link_ocorreu(void) { int r = gpun_teste_link; gpun_teste_link = 0; return r; }
 static int minimos = -1;
 static int targetW, targetH;
 void gfx_definir_efeitos_minimos(int m) { minimos = m; }

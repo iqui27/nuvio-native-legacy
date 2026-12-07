@@ -4,6 +4,7 @@
 #include "cwordem_home.c"
 #undef main
 #include "../src/colfileiras.h"
+#include "../src/homekitapp.h"
 
 static Uint32 ticks = 1000;
 Uint32 SDL_GetTicks(void) { return ticks; }
@@ -21,7 +22,38 @@ const char *sessao_usuario(void) { return "account-home"; }
 #define GRUPO(id,pasta) "{\"id\":\"" id "\",\"title\":\"Same title\",\"folders\":[{\"id\":\"" pasta "\",\"title\":\"Folder\",\"sources\":[{\"addonBaseUrl\":\"https://collection.invalid\",\"type\":\"movie\",\"catalogId\":\"" pasta "\"}]}]}"
 static const char *duas = "{\"collections\":[" GRUPO("c1","f1") "," GRUPO("c2","f2") "]}";
 
+static void removerKitPublicado(void) {
+  static const char kit[] = "[{\"title\":\"Kit\",\"folders\":[{\"title\":\"Lista\","
+      "\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]";
+  static CatItem item;
+  static CatFileira filas[2];
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  assert(cf_alternar(col_folder(0)));
+  const ColFolder outra = { .id = "outra", .title = "Outra" };
+  assert(cf_alternar(&outra));
+  snprintf(item.imdb, sizeof item.imdb, "tt123");
+  snprintf(item.tipo, sizeof item.tipo, "movie");
+  snprintf(filas[0].chave, sizeof filas[0].chave, "colpin_kit_0_0");
+  snprintf(filas[1].chave, sizeof filas[1].chave, "colpin_outra");
+  for (int i = 0; i < 2; i++) {
+    snprintf(filas[i].titulo, sizeof filas[i].titulo, "Lista %d", i + 1);
+    filas[i].n = 1;
+  }
+  cat_definir_tudo(&item, 1, filas, 2);
+  sincronizarFileiras();
+  assert(naHome("colpin_kit_0_0") && naHome("colpin_outra"));
+  assert(homekit_remover());
+  sincronizarFileiras();
+  assert(!naHome("colpin_kit_0_0") && naHome("colpin_outra"));
+  assert(cf_alternar(&outra) == 0);
+  cat_definir_tudo(NULL, 0, NULL, 0);
+  fil_esquecer();
+  puts("colfileiras_home: remocao do kit retira a fileira publicada");
+}
+
 int main(void) {
+  dados_iniciar(NULL);
+  removerKitPublicado();
   fil_definir_limite(3);
   assert(ajustes_shot_valor("continueWatchingEnabled", 0));
   assert(colfileiras_receber(duas) == 2);

@@ -25,6 +25,7 @@
 
 #define HK_VERSAO       1
 #define HK_CORPO_MAX    (256 * 1024)   // bytes do JSON baixado
+#define HK_GRUPO_PREFIXO "kit_home_"
 #define HK_GRUPOS_MAX   4              // colecoes do kit = fileiras na Home
 #define HK_PASTAS_MAX   16             // pastas, somando todas as colecoes
 #define HK_FONTES_PASTA 8
@@ -35,12 +36,15 @@ typedef enum {
   HK_ERR_JSON,     // nao e JSON completo, ou nao tem colecoes
   HK_ERR_VERSAO,   // nuvioKit maior que o que este app entende
   HK_ERR_VAZIO,    // tem a forma, mas nenhuma pasta com fonte utilizavel
-  HK_ERR_GRANDE    // passa de HK_CORPO_MAX
+  HK_ERR_GRANDE,   // passa de HK_CORPO_MAX
+  HK_ERR_SALVAR    // falha ao reservar as pastas ou gravar o kit
 } HkResultado;
 
 typedef struct {
   char nome[96], autor[64];
   int nGrupos, nPastas;
+  // IDs do export, usados so para reconciliar as chaves locais entre kits.
+  char idGrupo[HK_GRUPOS_MAX][96], idPasta[HK_PASTAS_MAX][96];
   // pastas[i].sources aponta para fontes[i]: a struct NAO pode ser copiada com
   // memcpy/atribuicao (o ponteiro ficaria apontando para a copia velha).
   ColFolder pastas[HK_PASTAS_MAX];

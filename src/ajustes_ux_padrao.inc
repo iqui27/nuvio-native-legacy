@@ -453,3 +453,4 @@
   0, /* senseByokChave (acao: editor local privado 0600) */
   0, /* senseByokApagar (acao: remover chave local) */
   0, /* Configurar um servidor · Guiado: acao */
+  0, /* Remover kit de Home: acao */

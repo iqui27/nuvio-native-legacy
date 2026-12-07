@@ -239,6 +239,7 @@ static void testarCtxMenuGostoECompara(void) {
   // 2) "Nao e para mim" + remocao imediata + Desfazer via ilhaacao_feita.
   farol_recomendar_definir(1, NULL);
   montarCatalogoComFarol();
+  ctx_fileira("farol_gosto1", "Para você");
   assert(farolContem("tt0000102"));
   abrirCtx(9); // "Filme Dois" em farol_gosto1
   teclaCtx(SDLK_DOWN, 0); // 1: Assistido
@@ -285,14 +286,69 @@ static void testarCtxMenuGostoECompara(void) {
   farol_gosto_zerar(NULL);
   esperarFiosSinal();
   montarCatalogoComFarol();
+  ctx_fileira("farol_gosto1", "Para você");
+
+  // "Nao e para mim" disponivel tambem em "porque_assistiu".
+  ctx_fileira("porque_assistiu", "Porque você assistiu");
+  abrirCtx(0); // tt0000101
+  teclaCtx(SDLK_DOWN, 0); // 1: Assistido
+  teclaCtx(SDLK_DOWN, 0); // 2: Mais assim
+  teclaCtx(SDLK_DOWN, 0); // 3: Nao e para mim
+  teclaCtx(SDLK_RETURN, 0);
+  assert(farolsinal_modelo(&g));
+  assert(farolgosto_recusado(&g, mapa_hash_titulo("tt0000101")) == 1);
+  ilhaacao_botao(1);
+  avancarIlha(7000);
+
+  // Undo de recusa preserva a posicao da fileira e itens avulsos fora de fileiras.
+  {
+    CatItem lote3[25];
+    CatFileira fils3[3];
+    int j, achouExtra = 0;
+    memset(lote3, 0, sizeof lote3);
+    memset(fils3, 0, sizeof fils3);
+    for (j = 0; j < 8; j++) {
+      lote3[j] = *cat_item(j);
+      lote3[8 + j] = *cat_item(8 + j);
+      lote3[16 + j] = *cat_item(j);
+    }
+    lote3[24] = mkItem("tt0000999", "Watchlist Avulso", "movie", "Drama", "Dir Z", "2024");
+    snprintf(fils3[0].chave, sizeof fils3[0].chave, "populares");
+    fils3[0].ini = 0; fils3[0].n = 8;
+    snprintf(fils3[1].chave, sizeof fils3[1].chave, "farol_gosto1");
+    fils3[1].ini = 8; fils3[1].n = 8;
+    fils3[1].farolSelo = farol_selo();
+    snprintf(fils3[2].chave, sizeof fils3[2].chave, "em_alta");
+    fils3[2].ini = 16; fils3[2].n = 8;
+    cat_definir_tudo(lote3, 25, fils3, 3);
+    ctx_fileira("farol_gosto1", "Para você");
+    abrirCtx(9);
+    teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
+    teclaCtx(SDLK_RETURN, 0);
+    assert(!farolContem("tt0000102"));
+    ilhaacao_botao(1);
+    assert(farolContem("tt0000102"));
+    assert(cat_n_fileiras() == 3);
+    assert(!strcmp(cat_fileira(1)->chave, "farol_gosto1"));
+    for (j = 0; j < cat_n(); j++) {
+      const CatItem *ci = cat_item(j);
+      if (ci && !strcmp(ci->imdb, "tt0000999")) achouExtra = 1;
+    }
+    assert(achouExtra == 1);
+    avancarIlha(7000);
+    farol_gosto_zerar(NULL);
+    esperarFiosSinal();
+    montarCatalogoComFarol();
+  }
 
   // 3) "Comparar com...": ate 3 distintos, limpa em troca de perfil/logout.
+  // Fora de fileiras de recomendacao, "Nao e para mim" nao aparece (Comparar sobe 1 slot).
+  ctx_fileira("populares", "Populares");
   ctx_comparar_limpar();
   abrirCtx(0); // tt0000101
   teclaCtx(SDLK_DOWN, 0);
   teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0); // 4: Comparar com...
+  teclaCtx(SDLK_DOWN, 0); // 3: Comparar com...
   teclaCtx(SDLK_RETURN, 0);
   assert(ctx_comparar_contar() == 1);
   assert(!farolcompara_aberto());
@@ -300,7 +356,7 @@ static void testarCtxMenuGostoECompara(void) {
   // Repetido nao conta nem abre.
   abrirCtx(0);
   teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
+  teclaCtx(SDLK_DOWN, 0);
   teclaCtx(SDLK_RETURN, 0);
   assert(ctx_comparar_contar() == 1);
   assert(!farolcompara_aberto());
@@ -308,7 +364,7 @@ static void testarCtxMenuGostoECompara(void) {
   // 2o distinto -> abre P4 com 2 colunas.
   abrirCtx(1); // tt0000102
   teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
+  teclaCtx(SDLK_DOWN, 0);
   teclaCtx(SDLK_RETURN, 0);
   assert(ctx_comparar_contar() == 2);
   assert(farolcompara_aberto());
@@ -316,17 +372,28 @@ static void testarCtxMenuGostoECompara(void) {
   farolcompara_fechar();
   esperarComparaFios();
 
-  // 3o distinto (serie tem OP_REWATCH em 2 -> Comparar com... em 5) -> abre P4 com 3 colunas.
+  // 3o distinto (serie tem OP_REWATCH em 2, sem Nao e para mim -> Comparar em 4) -> P4 com 3 colunas.
   abrirCtx(2); // tt0000103
   teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
   teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0);
   teclaCtx(SDLK_RETURN, 0);
   assert(ctx_comparar_contar() == 3);
   assert(farolcompara_aberto());
   assert(farolcompara_n_colunas() == 3);
   farolcompara_fechar();
   esperarComparaFios();
+
+  // Cancelar comparacao limpa a selecao e permite recomecar.
+  abrirCtx(0);
+  teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
+  teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0); // 4: Cancelar comparacao
+  teclaCtx(SDLK_RETURN, 0);
+  assert(ctx_comparar_contar() == 0);
+  abrirCtx(0); // re-seleciona 1 para validar limpeza no logout
+  teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
+  teclaCtx(SDLK_DOWN, 0);
+  teclaCtx(SDLK_RETURN, 0);
+  assert(ctx_comparar_contar() == 1);
 
   // Troca de perfil / logout limpa a selecao.
   ctx_abrir_sessao();
@@ -624,6 +691,7 @@ static void testarTravaParental(void) {
   farol_gosto_zerar(NULL);
   esperarFiosSinal();
   montarCatalogoComFarol();
+  ctx_fileira("farol_gosto1", "Para você");
 
   assert(perfil_infantil_definir(1, 1));
   assert(perfil_ajustes_travar(1, 1));
@@ -684,6 +752,7 @@ static void testarBuscaDeepLinkLimpaAlvo(void) {
   farol_gosto_zerar(NULL);
   esperarFiosSinal();
   montarCatalogoComFarol();
+  ctx_fileira("farol_gosto1", "Para você");
 
   cBus = *cat_item(8); // tt0000101 ("Filme Um") na fileira farol_gosto1
   farolsinal_uso_obter(&uAntes);
