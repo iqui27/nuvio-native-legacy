@@ -57,7 +57,7 @@ if [ "$#" -eq 0 ]; then
     pasta-alheia-homonima-reutiliza-id \
     conta-renomeada-apos-remover-kit \
     pino-sem-titulo-reordenado recuperar-kit-fora-de-ordem pino-sem-titulo-grupo-renomeado \
-    pino-nao-segue-id-explicito-alheio pino-nao-segue-duplicata-ambigua pino-fonte-com-titulo-reutilizado pino-fonte-trocada-com-outra-pasta pino-renomeado-fonte-compartilhada \
+    pino-nao-segue-id-explicito-alheio pino-segue-id-explicito-adicionado pino-nao-segue-duplicata-ambigua pino-fonte-com-titulo-reutilizado pino-fonte-trocada-com-outra-pasta pino-renomeado-fonte-compartilhada pino-id-estavel-movido \
     addon-removido-mantem-pin fonte-conta-removida-antes-migracao \
     remover-kit-preserva-fileira-legada fixar-kit-com-legado-pendente-isola-fileiras \
     mesclar-fileira-padrao-migracao reinstalar-kit-corrompido-legado \

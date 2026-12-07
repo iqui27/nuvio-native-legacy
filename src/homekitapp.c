@@ -155,7 +155,8 @@ static int mesmasFontes(const ColFolder *a, const ColFolder *b) {
         strcmp(f->base, g->base) || strcmp(f->type, g->type) ||
         strcmp(f->catId, g->catId) || strcmp(f->genre, g->genre) ||
         strcmp(f->tmdbTipo, g->tmdbTipo) || f->tmdbId != g->tmdbId ||
-        f->traktLista != g->traktLista || strcmp(f->midia, g->midia) ||
+        f->traktLista != g->traktLista || f->traktPropria != g->traktPropria ||
+        strcmp(f->midia, g->midia) ||
         strcmp(f->ordenar, g->ordenar) || strcmp(f->ordem, g->ordem) ||
         strcmp(f->filtros, g->filtros)) return 0;
   }
@@ -343,6 +344,23 @@ static int reconciliarLote(void *contexto) {
     for (int i = 0; i < HK_PASTAS_MAX; i++) depoisDe[i] = posicaoPar[i] = -1;
     linhasGrupos(anterior, antes);
     linhasGrupos(novo, depois);
+    for (int i = 0; i < anterior->nPastas; i++) {
+      const char *id = anterior->idPasta[i];
+      if (pastasAntesMapeadas[i] || !idPastaUnico(anterior, id)) continue;
+      int j = -1, candidatos = 0;
+      for (int k = 0; k < novo->nPastas; k++) if (!strcmp(id, novo->idPasta[k])) {
+        j = k;
+        candidatos++;
+      }
+      if (candidatos != 1 || pastasDepoisMapeadas[j] || !idPastaUnico(novo, id)) continue;
+      pastaAntes[pastas] = anterior->pastas[i].id + sizeof "kit_" - 1;
+      gravacoes->paresPorId |= 1u << pastas;
+      posicaoPar[i] = pastas;
+      depoisDe[i] = j;
+      pastaDepois[pastas++] = novo->pastas[j].id + sizeof "kit_" - 1;
+      pastasAntesMapeadas[i] = 1;
+      pastasDepoisMapeadas[j] = 1;
+    }
     parearLinhas(antes, anterior->nGrupos, depois, novo->nGrupos, pares);
     for (int i = 0; i < anterior->nGrupos; i++) {
       if (pares[i] < 0) continue;
@@ -367,23 +385,6 @@ static int reconciliarLote(void *contexto) {
         pastasAntesMapeadas[indiceAntes] = 1;
         pastasDepoisMapeadas[indiceDepois] = 1;
       }
-    }
-    for (int i = 0; i < anterior->nPastas; i++) {
-      const char *id = anterior->idPasta[i];
-      if (pastasAntesMapeadas[i] || !idPastaUnico(anterior, id)) continue;
-      int j = -1, candidatos = 0;
-      for (int k = 0; k < novo->nPastas; k++) if (!strcmp(id, novo->idPasta[k])) {
-        j = k;
-        candidatos++;
-      }
-      if (candidatos != 1 || pastasDepoisMapeadas[j] || !idPastaUnico(novo, id)) continue;
-      pastaAntes[pastas] = anterior->pastas[i].id + sizeof "kit_" - 1;
-      gravacoes->paresPorId |= 1u << pastas;
-      posicaoPar[i] = pastas;
-      depoisDe[i] = j;
-      pastaDepois[pastas++] = novo->pastas[j].id + sizeof "kit_" - 1;
-      pastasAntesMapeadas[i] = 1;
-      pastasDepoisMapeadas[j] = 1;
     }
     // Sem ID explicito, uma assinatura de fontes so e identidade quando e
     // unica dos dois lados. Isso cobre grupo renomeado/expandido sem deixar
