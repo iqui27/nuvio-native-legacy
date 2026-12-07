@@ -3,6 +3,7 @@
 #define NV_HOMEFIL_H
 #include "colecoes.h"
 #include "dados.h"
+#include "fileiras.h"
 
 // --- "vistos ocultos" por fileira (#366) --------------------------------------
 #define OV_MAX 128
@@ -11,6 +12,9 @@ int      ov_alternar(const char *chave);      // devolve o estado NOVO
 unsigned ov_revisao(void);
 void     ov_definir_perfil(int perfil);
 void     ov_esquecer(void);
+// Chamado dentro do lote de reconciliacao; o callback persiste o override junto aos demais arquivos.
+int ov_reconciliar_lote(int perfil, const FilRemapeamento *mapas, int n,
+                        DadosPersistir persistir, void *contexto);
 
 // --- colecao fixada: vira fileira propria -------------------------------------
 // Chave da fileira de uma pasta fixada: "colpin_<id qualificado>".

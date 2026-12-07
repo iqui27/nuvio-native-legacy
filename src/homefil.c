@@ -89,6 +89,75 @@ static void ovSerializar(const OvEstado *v, char *buf, size_t tam) {
     uso += (size_t)snprintf(buf + uso, tam - uso, "%s\n", v->chaves[i]);
 }
 
+static void ovRemover(OvEstado *v, int i) {
+  v->n--;
+  if (i < v->n)
+    memmove(v->chaves[i], v->chaves[i + 1], (size_t)(v->n - i) * OV_CHAVE);
+}
+
+static int ovAplicarMapas(OvEstado *v, const FilRemapeamento *mapas, int n, int *mudou) {
+  for (int i = 0; i < v->n;) {
+    const char *chave = v->chaves[i];
+    int m;
+    for (m = 0; m < n; m++) {
+      if (!mapas[m].prefixo || !mapas[m].antes || !mapas[m].depois || mapas[m].n < 0) return 0;
+      size_t prefixo = strlen(mapas[m].prefixo);
+      if (!strncmp(chave, mapas[m].prefixo, prefixo)) break;
+    }
+    if (m == n) { i++; continue; }
+    const FilRemapeamento *mapa = &mapas[m];
+    size_t prefixo = strlen(mapa->prefixo);
+    int j;
+    for (j = 0; j < mapa->n; j++) if (!strcmp(chave + prefixo, mapa->antes[j])) break;
+    if (j == mapa->n) {
+      ovRemover(v, i);
+      *mudou = 1;
+      continue;
+    }
+    char destino[OV_CHAVE];
+    int tam = snprintf(destino, sizeof destino, "%s%s", mapa->prefixo, mapa->depois[j]);
+    if (tam < 0 || (size_t)tam >= sizeof destino) return 0;
+    if (strcmp(chave, destino)) {
+      int existente = ovIndice(v, destino);
+      if (existente >= 0 && existente != i) {
+        ovRemover(v, i);
+        *mudou = 1;
+        continue;
+      }
+      snprintf(v->chaves[i], OV_CHAVE, "%s", destino);
+      *mudou = 1;
+    }
+    i++;
+  }
+  return 1;
+}
+
+int ov_reconciliar_lote(int p, const FilRemapeamento *mapas, int n,
+                        DadosPersistir persistir, void *contexto) {
+  if (p < 1 || n < 0 || (n && !mapas) || !persistir) return 0;
+  OvEstado novo = {0};
+  if (!ovCarregar(p, &novo)) return 0;
+  int mudou = 0;
+  if (!ovAplicarMapas(&novo, mapas, n, &mudou)) return 0;
+  char nome[64], buf[OV_TXT_MAX];
+  DadosGravacao gravacao;
+  const DadosGravacao *salvar = NULL;
+  if (mudou) {
+    ovNome(nome, sizeof nome, p);
+    ovSerializar(&novo, buf, sizeof buf);
+    gravacao = (DadosGravacao){ nome, buf };
+    salvar = &gravacao;
+  }
+  if (!persistir(contexto, salvar)) return 0;
+  int cacheMudou = ov.perfil != p || ov.n != novo.n ||
+      memcmp(ov.chaves, novo.chaves, (size_t)novo.n * OV_CHAVE) != 0;
+  if (cacheMudou) {
+    ov = novo;
+    ovRev++;
+  }
+  return 1;
+}
+
 typedef struct {
   const char *chave;
   int ligar, perfil;

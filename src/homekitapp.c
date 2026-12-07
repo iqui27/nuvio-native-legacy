@@ -250,27 +250,45 @@ static void linhasPastas(const HkKit *k, const HkLinha *grupo, HkLinha *linhas) 
   }
 }
 
+static int idPastaUnico(const HkKit *k, const char *id) {
+  if (!id[0]) return 0;
+  int encontrados = 0;
+  for (int i = 0; i < k->nPastas; i++)
+    if (!strcmp(k->idPasta[i], id) && ++encontrados > 1) return 0;
+  return encontrados == 1;
+}
+
 typedef struct {
   const HkKit *novo;
   int perfil;
-  FilRemapeamento pastas;
+  const FilRemapeamento *mapas;
+  int nMapas;
   const DadosGravacao *kit, *fileiras;
+  const DadosGravacao *fixadas;
 } HkGravacoes;
 
-static int gravarLote(void *contexto, const DadosGravacao *fixadas) {
+static int gravarDadosLote(void *contexto, const DadosGravacao *vistos) {
   const HkGravacoes *h = contexto;
-  DadosGravacao gravacoes[3];
+  DadosGravacao gravacoes[4];
   int n = 0;
   if (h->fileiras) gravacoes[n++] = *h->fileiras;
-  if (fixadas) gravacoes[n++] = *fixadas;
+  if (h->fixadas) gravacoes[n++] = *h->fixadas;
+  if (vistos) gravacoes[n++] = *vistos;
   gravacoes[n++] = *h->kit;
   return dados_gravar_lote(gravacoes, n);
+}
+
+static int gravarLote(void *contexto, const DadosGravacao *fixadas) {
+  HkGravacoes *h = contexto;
+  h->fixadas = fixadas;
+  return ov_reconciliar_lote(h->perfil, h->mapas, h->nMapas, gravarDadosLote, h);
 }
 
 static int reconciliarFixadas(void *contexto, const DadosGravacao *fileiras) {
   HkGravacoes *h = contexto;
   h->fileiras = fileiras;
-  return cf_reconciliar_prefixo("kit_", h->pastas.antes, h->pastas.depois, h->pastas.n,
+  const FilRemapeamento *pastas = &h->mapas[1];
+  return cf_reconciliar_prefixo("kit_", pastas->antes, pastas->depois, pastas->n,
                                 !h->novo, gravarLote, h);
 }
 
@@ -298,6 +316,8 @@ static int reconciliarLote(void *contexto) {
     const HkKit *anterior = &kitLeitura;
     HkLinha antes[HK_GRUPOS_MAX], depois[HK_GRUPOS_MAX];
     int pares[HK_GRUPOS_MAX];
+    int pastasAntesMapeadas[HK_PASTAS_MAX] = {0};
+    int pastasDepoisMapeadas[HK_PASTAS_MAX] = {0};
     linhasGrupos(anterior, antes);
     linhasGrupos(novo, depois);
     parearLinhas(antes, anterior->nGrupos, depois, novo->nGrupos, pares);
@@ -312,9 +332,27 @@ static int reconciliarLote(void *contexto) {
       linhasPastas(novo, b, pb);
       parearLinhas(pa, a->nPastas, pb, b->nPastas, paresPastas);
       for (int p = 0; p < a->nPastas; p++) if (paresPastas[p] >= 0) {
+        int indiceAntes = a->inicio + p;
+        int indiceDepois = b->inicio + paresPastas[p];
         pastaAntes[pastas] = pa[p].chave;
         pastaDepois[pastas++] = pb[paresPastas[p]].chave;
+        pastasAntesMapeadas[indiceAntes] = 1;
+        pastasDepoisMapeadas[indiceDepois] = 1;
       }
+    }
+    for (int i = 0; i < anterior->nPastas; i++) {
+      const char *id = anterior->idPasta[i];
+      if (pastasAntesMapeadas[i] || !idPastaUnico(anterior, id)) continue;
+      int j = -1, candidatos = 0;
+      for (int k = 0; k < novo->nPastas; k++) if (!strcmp(id, novo->idPasta[k])) {
+        j = k;
+        candidatos++;
+      }
+      if (candidatos != 1 || pastasDepoisMapeadas[j] || !idPastaUnico(novo, id)) continue;
+      pastaAntes[pastas] = anterior->pastas[i].id + sizeof "kit_" - 1;
+      pastaDepois[pastas++] = novo->pastas[j].id + sizeof "kit_" - 1;
+      pastasAntesMapeadas[i] = 1;
+      pastasDepoisMapeadas[j] = 1;
     }
   } else if (corrompido) {
     HkLinha linhas[HK_GRUPOS_MAX];
@@ -332,7 +370,8 @@ static int reconciliarLote(void *contexto) {
     { "collection_" HK_GRUPO_PREFIXO, grupoAntes, grupoDepois, grupos },
     { CF_PREFIXO "kit_", pastaAntes, pastaDepois, pastas }
   };
-  gravacoes->pastas = mapas[1];
+  gravacoes->mapas = mapas;
+  gravacoes->nMapas = 2;
   return fil_reconciliar_prefixos(mapas, 2, mesmoKit, !novo, reconciliarFixadas, gravacoes);
 }
 

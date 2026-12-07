@@ -195,7 +195,9 @@ static void colecoesComIdPastaMisto(void) {
 
 static void pastaMoveEntreColecoes(void) {
   const char *streaming = "collection_kit_home_0", *highlights = "collection_kit_home_1";
-  const char *antes = "[" GRUPO("", "Streaming", LEGADO("Netflix", "1") "," PASTA("weekly", "Weekly", "42")) ","
+  const char *weeklyAntes = "colpin_kit_0_1", *weeklyDepois = "colpin_kit_1_2";
+  const char *semPar = "colpin_kit_0_2";
+  const char *antes = "[" GRUPO("", "Streaming", LEGADO("Netflix", "1") "," PASTA("weekly", "Weekly", "42") "," PASTA("gone", "Gone", "99")) ","
                           GRUPO("", "Highlights", LEGADO("Outros", "2")) "]";
   const char *depois = "[" GRUPO("", "Streaming", LEGADO("Netflix", "1")) ","
                            GRUPO("", "Highlights", LEGADO("Outros", "2") "," PASTA("weekly", "Weekly", "42")) "]";
@@ -203,14 +205,22 @@ static void pastaMoveEntreColecoes(void) {
   fil_registrar(streaming, "Streaming", "", "", -1);
   fil_remover(homefil_indice(streaming));
   assert(cf_alternar(col_folder(0)));
+  assert(cf_alternar(col_folder(1)));
+  fil_registrar(weeklyAntes, "Weekly", "", "", -1);
+  assert(fil_remover(homefil_indice(weeklyAntes)));
+  assert(ov_alternar(weeklyAntes) && ov_ativa(weeklyAntes));
+  assert(ov_alternar(semPar) && ov_ativa(semPar));
   assert(fil_oculta(streaming) && !fil_oculta(highlights) && cf_fixada("kit_0_0"));
+  assert(fil_oculta(weeklyAntes) && cf_fixada("kit_0_1"));
 
   assert(homekit_aplicar_json(depois) == HK_OK);
   assert(fil_oculta(streaming));
   assert(!fil_oculta(highlights));
-  assert(cf_fixada("kit_0_0"));
+  assert(cf_fixada("kit_0_0") && cf_fixada("kit_1_2"));
+  assert(!fil_oculta(weeklyAntes) && fil_oculta(weeklyDepois));
+  assert(!ov_ativa(weeklyAntes) && ov_ativa(weeklyDepois) && !ov_ativa(semPar));
   assert(cf_pasta(0) && !strcmp(cf_pasta(0)->title, "Netflix"));
-  puts("homekit_app: mover uma pasta entre colecoes preserva as preferencias das duas");
+  puts("homekit_app: mover uma pasta entre colecoes preserva pin, fileira e vistos ocultos");
 }
 
 static void colecaoRenomeadaComIds(int invertida, int idCompartilhado) {
@@ -279,8 +289,8 @@ static void falhaAoGravar(const char *nomeTmp) {
                           GRUPO("", "Highlights", PASTA("archive", "Archive", "2")) "]";
   const char *depois = "[" GRUPO("", "Highlights", PASTA("archive", "Archive", "2")) ","
                            GRUPO("", "Streaming", PASTA("weekly", "Weekly", "1")) "]";
-  const char *nomes[] = { arquivo, "fileirasui-p1.txt", "colfixada.txt" };
-  char *originais[3];
+  const char *nomes[] = { arquivo, "fileirasui-p1.txt", "colfixada.txt", "ocultavistos.txt" };
+  char *originais[4];
   char tmp[600];
   assert(homekit_aplicar_json(antes) == HK_OK);
   assert(cf_alternar(col_folder(0)));
@@ -289,8 +299,10 @@ static void falhaAoGravar(const char *nomeTmp) {
   fil_registrar("colpin_kit_0_0", "Weekly", "", "", -1);
   fil_remover(homefil_indice("colpin_kit_0_0"));
   fil_gravar_registro();
+  assert(ov_alternar("colpin_kit_0_0") && ov_ativa("colpin_kit_0_0"));
   unsigned revisaoFil = fil_revisao(), revisaoCf = cf_revisao(), revisaoCol = col_revisao();
-  for (int i = 0; i < 3; i++) {
+  unsigned revisaoOv = ov_revisao();
+  for (int i = 0; i < 4; i++) {
     originais[i] = dados_ler(nomes[i]);
     assert(originais[i]);
   }
@@ -299,13 +311,15 @@ static void falhaAoGravar(const char *nomeTmp) {
   HkResultado r = homekit_aplicar_json(depois);
   fprintf(stderr, "homekit_app: falha em %s devolveu %d (esperado %d)\n", nomeTmp, r, HK_ERR_SALVAR);
   assert(r == HK_ERR_SALVAR);
-  assert(fil_revisao() == revisaoFil && cf_revisao() == revisaoCf && col_revisao() == revisaoCol);
+  assert(fil_revisao() == revisaoFil && cf_revisao() == revisaoCf &&
+         col_revisao() == revisaoCol && ov_revisao() == revisaoOv);
   assert(col_folder(0)->sources[0].traktLista == 1);
   assert(cf_fixada("kit_0_0") && !cf_fixada("kit_1_1"));
   assert(fil_oculta(streaming) && !fil_oculta(highlights));
   assert(fil_oculta("colpin_kit_0_0") && !fil_oculta("colpin_kit_1_1"));
+  assert(ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_kit_1_1"));
   assert(rmdir(tmp) == 0);
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < 4; i++) {
     char *atual = dados_ler(nomes[i]);
     assert(atual && !strcmp(atual, originais[i]));
     free(atual);
@@ -320,10 +334,12 @@ static void falhaAoGravar(const char *nomeTmp) {
   assert(cf_pasta(0) && cf_pasta(0)->sources[0].traktLista == 1);
   assert(fil_oculta(streaming) && !fil_oculta(highlights));
   assert(fil_oculta("colpin_kit_0_0") && !fil_oculta("colpin_kit_1_1"));
+  assert(ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_kit_1_1"));
   assert(homekit_aplicar_json(depois) == HK_OK);
   assert(cf_fixada("kit_1_1") && !cf_fixada("kit_0_0"));
   assert(fil_oculta(highlights) && !fil_oculta(streaming));
   assert(fil_oculta("colpin_kit_1_1") && !fil_oculta("colpin_kit_0_0"));
+  assert(!ov_ativa("colpin_kit_0_0") && ov_ativa("colpin_kit_1_1"));
   puts("homekit_app: falha de gravacao preserva kit e preferencias apos releitura e permite reimportar");
 }
 
@@ -1902,6 +1918,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "gravar")) falhaAoGravar("kit-home-p1.json.tmp");
   else if (argc == 2 && !strcmp(argv[1], "gravar-fileiras")) falhaAoGravar("fileirasui-p1.txt.tmp");
   else if (argc == 2 && !strcmp(argv[1], "gravar-fixadas")) falhaAoGravar("colfixada.txt.tmp");
+  else if (argc == 2 && !strcmp(argv[1], "gravar-ocultavistos")) falhaAoGravar("ocultavistos.txt.tmp");
   else if (argc == 2 && !strcmp(argv[1], "alternar-fixacao")) falhaAoAlternarFixacao();
   else if (argc == 2 && !strcmp(argv[1], "reservar-fixadas")) falhaAoGravar("colfixada.txt.kit-bak");
   else if (argc == 2 && !strcmp(argv[1], "interromper-reserva")) interromperGravacao(APOS_RESERVAS);

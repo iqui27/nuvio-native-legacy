@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <unistd.h>
 #include "../src/admin.h"
+#include "../src/homekitapp.h"
 #include "../src/perfilinfantil.h"
 
 static int tem(const char *t, int op) {
@@ -487,6 +488,19 @@ static void gate(void) {
   perfis_teste_definir(nomes, NULL, 3, 1);
 }
 
+static void kitRemoverEscopo(void) {
+  static const char json[] =
+      "[{\"id\":\"grupo\",\"title\":\"Grupo\",\"folders\":[{\"id\":\"pasta\",\"title\":\"Pasta\","
+      "\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]";
+  int perfilEmEdicao = edPerfil;
+  assert(homekit_aplicar_json(json) == HK_OK && homekit_tem());
+  edPerfil = 2;
+  assert(!ajOpcaoDisponivel(AJ_KIT_HOME_REMOVER));
+  edPerfil = 0;
+  assert(ajOpcaoDisponivel(AJ_KIT_HOME_REMOVER));
+  edPerfil = perfilEmEdicao;
+}
+
 static void infantil(void) {
   perfil_infantil_esquecer();
   assert(!perfil_ajustes_travados(2));
@@ -531,6 +545,7 @@ int main(void) {
   setenv("NUVIO_DADOS", dir, 1);
   dados_iniciar(dir);
   ajustes_dir(dir);
+  kitRemoverEscopo();
   escopos();
   blobIgnoraLocal();
   migracao();

@@ -33,7 +33,7 @@ ${CC:-cc} "${flags[@]}" src/homekitapp.c src/homekit.c src/colfileiras.c src/col
 if [ "$#" -eq 0 ]; then
   set -- preferencias id-explicito homonimas ids-pastas ids-pastas-mistos pasta-movida \
     migrar-ids-p1-p2 migrar-ids-p2-p1 migrar-id-compartilhado ambiguas \
-    renomear-id-unico renomear-id-empatado gravar gravar-fileiras gravar-fixadas alternar-fixacao reservar-fixadas \
+    renomear-id-unico renomear-id-empatado gravar gravar-fileiras gravar-fixadas gravar-ocultavistos alternar-fixacao reservar-fixadas \
     interromper-reserva interromper-limpeza interromper-publicacao remover-fileiras-bloqueadas \
     concorrer-diario concorrer-diario-tmp concorrer-reservas perfil-lote-fixadas \
     perfil-lote-fixadas-bloqueadas perfil-lote-fileiras perfil-lote-kit capacidade concorrencia download \
