@@ -6956,7 +6956,10 @@ static int senseTentarAutoHeal(int motivo) {
 static int senseTentarAutoHealEsgotamento(int estado, int motivo) {
   if (estado != FONTEFALHA_FIM || !motivo || aguardandoFonte != 2) return 0;
   aguardandoFonte = 0;
-  if (senseTentarAutoHeal(motivo)) return 1;
+  if (senseTentarAutoHeal(motivo)) {
+    fonteVODDesde = SDL_GetTicks() | 1u;
+    return 1;
+  }
   aguardandoFonte = 2;
   return 0;
 }

@@ -38,6 +38,7 @@ const char *i18n(const char *s) { return s; }
 void ilhaacao_feita(const void *a) { (void)a; }
 
 static uint32_t gAgora = 1000;
+static Uint32 fonteVODDesde;
 static uint32_t relogioTeste(void) { return gAgora; }
 
 static void testa_acao_automatica_e_frases(void) {
@@ -326,6 +327,8 @@ static void testa_autoheal_apos_exaurir_fontes(void) {
   videoAmostra = 42.0;
   videoAtivo = 1;
   aguardandoFonte = 2;
+  fonteVODDesde = 1;
+  gAgora = 50000;
   geracaoFonte = 10;
   fonteTrocada = 0;
   acaoPrincipal = FAROL_A_PROXIMA_FONTE;
@@ -333,13 +336,13 @@ static void testa_autoheal_apos_exaurir_fontes(void) {
   int paradasAntes = nParadas;
 
   assert(!senseTentarAutoHealEsgotamento(FONTEFALHA_ESPERAR, 1));
-  assert(aguardandoFonte == 2 && !fonteTrocada && nParadas == paradasAntes);
+  assert(aguardandoFonte == 2 && !fonteTrocada && nParadas == paradasAntes && fonteVODDesde == 1);
   playerAberto = 0;
   assert(!senseTentarAutoHealEsgotamento(FONTEFALHA_FIM, 1));
-  assert(aguardandoFonte == 2 && !fonteTrocada && nParadas == paradasAntes);
+  assert(aguardandoFonte == 2 && !fonteTrocada && nParadas == paradasAntes && fonteVODDesde == 1);
   playerAberto = 1;
   assert(senseTentarAutoHealEsgotamento(FONTEFALHA_FIM, 1));
-  assert(aguardandoFonte == 0 && fonteTrocada);
+  assert(aguardandoFonte == 0 && fonteTrocada && fonteVODDesde == (gAgora | 1u));
   despacharTrocaFonte();
   assert(nParadas == paradasAntes + 1 && videoAtivo && posAberta == 42.0);
 
