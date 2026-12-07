@@ -646,6 +646,7 @@ static Uint32 fonteManualDesde;   // OK na folha de Fontes: prazo ate o primeiro
 static FonteFalhaSessao *fonteFalha;
 static unsigned fonteFalhaLista;
 static int fonteFalhaEsperando, fonteFalhaN;
+static int fonteFalhaAutoHealMotivo;
 static int fonteFalhaManual = -1;
 static double fonteFalhaPos = -1.0;
 static int vodRenovou;
@@ -660,6 +661,7 @@ static Uint32 antPreDesde;
 static void limparFonteVOD(void);
 static int tocarParteGuardada(void);   // partes.h, mais abaixo
 static int senseTentarAutoHeal(int motivo);
+static int senseTentarAutoHealEsgotamento(int estado, int motivo);
 static void senseAvancarConserto(Uint32 agora);
 static void senseCancelarConserto(void);
 static int farolExecutarAcaoApp(int acao, int persistir);
@@ -944,6 +946,7 @@ static void limparFontePendente(void) {
 static void limparFonteVOD(void) {
   fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
   fonteFalhaEsperando = fonteFalhaN = 0;
+  fonteFalhaAutoHealMotivo = 0;
   fonteFalhaManual = -1;
   fonteFalhaPos = -1.0; fonteFalhaLista = 0;
   vodRenovou = 0; vodRenovandoDesde = 0;
@@ -1073,6 +1076,7 @@ static int pedirFonteJob(int tipo, unsigned geracao, const char *id, int renovan
 static int iniciarPoliticaFonte(int preferida, int manual) {
   FonteFalhaConfig cfg;
   unsigned disponiveis = 0;
+  fonteFalhaAutoHealMotivo = 0;
   fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
   fontefalha_config(&cfg);
   for (int servico = 0; servico < DEBRID_N; servico++)
@@ -2329,6 +2333,12 @@ static void processarFonteJob(void) {
       else fonteEscolhida = resultado >= 0 &&
              stream_falha_aplicar_sessao(resultado, job->listaGeracao, job->servico, url, job->sessaoPerfil)
                                ? resultado : -1;
+      if (!fonteFalhaEsperando) {
+        int motivo = fonteFalhaAutoHealMotivo;
+        fonteFalhaAutoHealMotivo = 0;
+        if (fonteEscolhida < 0)
+          (void)senseTentarAutoHealEsgotamento(job->falhaEstado, motivo);
+      }
     } else if (geracao == fontePedidoGeracao &&
                geracao == atomic_load_explicit(&stalkerGeracao, memory_order_acquire) &&
                aguardandoFonte == 2) {
@@ -3259,9 +3269,10 @@ static void vigiarAntecipada(void) {
 }
 // Pede a verificacao da proxima candidata automatica, com a sessao do player
 // aberta. 0 quando nem deu para pedir (ja mostrou o erro).
-static int pedirProximaFonteVOD(int depoisDe) {
+static int pedirProximaFonteVOD(int depoisDe, int motivo) {
   unsigned geracao = novaGeracaoFonte();
   juntos_preferir_reserva();
+  fonteFalhaAutoHealMotivo = fonteFalha ? motivo : 0;
   aguardandoFonte = 2;
   fontePedidoGeracao = geracao;
   fonteEscolhida = -2;
@@ -4384,7 +4395,7 @@ static void tentarProximaFonteVOD(void) {
     if (!tem) { fonteVODAutomatica = 0; return; }
     player_voltar_a_esperar();
     player_toast(i18n("Fonte fora do cache: o debrid começa a baixar. Se tocar um aviso curto, tente de novo em alguns minutos."), 7000);
-    (void)pedirProximaFonteVOD(atual);
+    (void)pedirProximaFonteVOD(atual, 0);
     return;
   }
   // Rede caiu com o video andando: a mesma fonte esta sendo recarregada
@@ -4463,7 +4474,7 @@ static void tentarProximaFonteVOD(void) {
     guardarPosicaoFonteFalha();
     if (fonteFalhaPos >= 0.0) player_definir_retomada_fonte(fonteFalhaPos);
     player_voltar_a_esperar();
-    if (pedirProximaFonteVOD(atual)) {
+    if (pedirProximaFonteVOD(atual, motivo)) {
       player_toast(i18n("Fonte falhou, tentando a próxima"), 3000);
       player_definir_tentativa(fontefalha_tentativas(fonteFalha) + 1, fontefalha_teto(fonteFalha));
       printf("[fonte] failover: fonte %d falhou (motivo=%d); verificando rota seguinte\n", atual, motivo);
@@ -4518,7 +4529,7 @@ static void tentarProximaFonteVOD(void) {
     return;
   }
   player_voltar_a_esperar();
-  if (!pedirProximaFonteVOD(atual)) return;
+  if (!pedirProximaFonteVOD(atual, 0)) return;
   player_toast(i18n("Fonte falhou, tentando a próxima"), 3000);
   player_definir_tentativa(fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
   printf("[fonte] automatico VOD descartou %d; verificando proxima (%d/%d)\n",
@@ -6942,6 +6953,17 @@ static int senseTentarAutoHeal(int motivo) {
   return 1;
 }
 
+static int senseTentarAutoHealEsgotamento(int estado, int motivo) {
+  if (estado != FONTEFALHA_FIM || !motivo || aguardandoFonte != 2) return 0;
+  aguardandoFonte = 0;
+  if (senseTentarAutoHeal(motivo)) {
+    fonteVODDesde = SDL_GetTicks() | 1u;
+    return 1;
+  }
+  aguardandoFonte = 2;
+  return 0;
+}
+
 // WATCH TOGETHER: o titulo que a sala pediu (convidado entrando, ou a sala
 // trocou de episodio) abre como o Reproduzir do detalhe; a fonte do convidado
 // sai da impressao do release da sala (juntosfonte), nao do automatico.
@@ -8875,7 +8897,7 @@ void app_atualizar(float dt, Uint32 agora) {
         printf("[fonte] primeira da lista nao serviu; conferindo a seguinte (%d/%d)\n",
                fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
         player_definir_tentativa(fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
-        (void)pedirProximaFonteVOD(stream_atual());
+        (void)pedirProximaFonteVOD(stream_atual(), 0);
       }
       // AS REGRAS DE AUTO-PLAY NAO DEIXARAM NENHUMA (#202: so add-ons
       // permitidos sem "usar os outros", ou regex exigida que nada casa): a
@@ -9188,7 +9210,7 @@ void app_atualizar(float dt, Uint32 agora) {
     else if (p == AGP_PROXIMA && player_aberto()) {
       int atual = stream_atual();
       if (atual >= 0) stream_automatico_excluir(atual);
-      player_voltar_a_esperar(); (void)pedirProximaFonteVOD(atual);
+      player_voltar_a_esperar(); (void)pedirProximaFonteVOD(atual, 0);
     } else if (p == AGP_REPETIR && player_aberto()) {
       int atual = stream_atual();
       const Stream *s = stream_item(atual);
@@ -9255,7 +9277,7 @@ void app_atualizar(float dt, Uint32 agora) {
         printf("[fonte] duracao: descartou %d; tentando proxima (%s)\n",
                atual, pedido == 2 ? "automatico" : "OK");
         player_voltar_a_esperar();
-        (void)pedirProximaFonteVOD(atual);
+        (void)pedirProximaFonteVOD(atual, 0);
       } else if (pedido == 1) {
         nomeParaFolha(); stream_folha_abrir();
       }

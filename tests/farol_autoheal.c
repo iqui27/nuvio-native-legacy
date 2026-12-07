@@ -11,6 +11,7 @@
 #include "farol.h"
 #include "resolverregra.h"
 #include "faroltexto.h"
+#include "fontefalha.h"
 
 void farol_registrar_acao(int acao) { (void)acao; }
 void farol_registrar_resultado(int acao, int ok) { (void)acao; (void)ok; }
@@ -37,6 +38,7 @@ const char *i18n(const char *s) { return s; }
 void ilhaacao_feita(const void *a) { (void)a; }
 
 static uint32_t gAgora = 1000;
+static Uint32 fonteVODDesde;
 static uint32_t relogioTeste(void) { return gAgora; }
 
 static void testa_acao_automatica_e_frases(void) {
@@ -169,6 +171,7 @@ static void testa_loop_conserto(void) {
 static int videoAtivo, nParadas, trocas, acaoPrincipal, acaoAlternativa;
 static double fonteFalhaPos, videoAmostra = 42.0, posAberta;
 static int fonteVODAutomatica, folhaParaTocar, aguardandoFonte;
+static int playerAberto = 1;
 static FarolRegra regra;
 static FarolVeredito veredito = { .regra = &regra };
 
@@ -180,7 +183,7 @@ static double video_pos(void) { return videoAtivo ? videoAmostra : -1.0; }
 static double video_pos_amostra(Uint64 *ms) { (void)ms; return videoAmostra; }
 static int video_tocando(void) { return videoAtivo; }
 static double player_posicao_seg(void) { return 17.0; }
-static int player_aberto(void) { return 1; }
+static int player_aberto(void) { return playerAberto; }
 static int player_retido(void) { return 0; }
 static const char *player_id_canal(void) { return ""; }
 static int player_indice(void) { return 7; }
@@ -319,6 +322,36 @@ static void testa_troca_fonte_observa_posicao(void) {
   }
 }
 
+static void testa_autoheal_apos_exaurir_fontes(void) {
+  farolanel_zerar();
+  videoAmostra = 42.0;
+  videoAtivo = 1;
+  aguardandoFonte = 2;
+  fonteVODDesde = 1;
+  gAgora = 50000;
+  geracaoFonte = 10;
+  fonteTrocada = 0;
+  acaoPrincipal = FAROL_A_PROXIMA_FONTE;
+  acaoAlternativa = FAROL_A_NENHUMA;
+  int paradasAntes = nParadas;
+
+  assert(!senseTentarAutoHealEsgotamento(FONTEFALHA_ESPERAR, 1));
+  assert(aguardandoFonte == 2 && !fonteTrocada && nParadas == paradasAntes && fonteVODDesde == 1);
+  playerAberto = 0;
+  assert(!senseTentarAutoHealEsgotamento(FONTEFALHA_FIM, 1));
+  assert(aguardandoFonte == 2 && !fonteTrocada && nParadas == paradasAntes && fonteVODDesde == 1);
+  playerAberto = 1;
+  assert(senseTentarAutoHealEsgotamento(FONTEFALHA_FIM, 1));
+  assert(aguardandoFonte == 0 && fonteTrocada && fonteVODDesde == (gAgora | 1u));
+  despacharTrocaFonte();
+  assert(nParadas == paradasAntes + 1 && videoAtivo && posAberta == 42.0);
+
+  senseCancelarConserto();
+  aguardandoFonte = 0;
+  geracaoFonte = 0;
+  fonteTrocada = 0;
+}
+
 int main(void) {
   testa_acao_automatica_e_frases();
   testa_bypass_outro_formato();
@@ -329,6 +362,7 @@ int main(void) {
   testa_despacho_app();
   testa_faixa_parada_vence();
   testa_troca_fonte_observa_posicao();
+  testa_autoheal_apos_exaurir_fontes();
   printf("farol_autoheal: ok\n");
   return 0;
 }
