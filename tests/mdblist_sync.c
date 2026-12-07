@@ -257,6 +257,28 @@ int main(int argc, char **argv) {
   assert(gone.estado == MDB_HTTP && gone.http == 410);
   assert(mdblist_sync_enviar(ger).estado == MDB_VAZIO);
 
+  /* In-flight head scrobble must not be dropped or displace follow-up items. */
+  assert(unlink(argv[3]) == 0);
+  MdbEvento st777 = {.operacao = MDB_SCROBBLE_START, .midia = MDB_FILME,
+                     .ids = {.tmdb = 777}, .progresso = 1000};
+  MdbEvento wl778 = {.operacao = MDB_ADD_WATCHLIST, .midia = MDB_FILME, .ids = {.tmdb = 778}};
+  assert(mdblist_sync_enfileirar(ger, &st777).estado == MDB_OK);
+  assert(mdblist_sync_enfileirar(ger, &wl778).estado == MDB_OK);
+  EmVoo job777 = { .ger = ger };
+  pthread_t fio777;
+  assert(pthread_create(&fio777, NULL, envio_lento, &job777) == 0);
+  for (int i = 0; i < 150 && access(argv[3], F_OK); i++) usleep(20000);
+  assert(access(argv[3], F_OK) == 0);
+  st777.operacao = MDB_SCROBBLE_PAUSE; st777.progresso = 5000;
+  assert(mdblist_sync_enfileirar(ger, &st777).estado == MDB_OK);
+  st777.operacao = MDB_SCROBBLE_STOP; st777.progresso = 9500;
+  assert(mdblist_sync_enfileirar(ger, &st777).estado == MDB_OK);
+  pthread_join(fio777, NULL);
+  assert(job777.resultado.estado == MDB_OK);
+  assert(mdblist_sync_enviar(ger).estado == MDB_OK);
+  assert(mdblist_sync_enviar(ger).estado == MDB_OK);
+  assert(mdblist_sync_enviar(ger).estado == MDB_VAZIO);
+
   filme.ids = (MdbIds){.tmdb = 42900};
   assert(mdblist_sync_enfileirar(ger, &filme).estado == MDB_OK);
   MdbResultado cap = mdblist_sync_enviar(ger);

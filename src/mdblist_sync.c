@@ -65,7 +65,7 @@ static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static struct {
   unsigned long long ger;
   NvPerfilSessao sessao;
-  int perfil, ocupado, discoOk;
+  int perfil, ocupado, enviando, discoOk;
   char conta[65], apikey[MDB_KEY_TAM], vinculoChave[65];
   RedeGrupo *grupo;
   Token token;
@@ -303,8 +303,14 @@ static int mesmaFamilia(MdbOperacao a, MdbOperacao b) {
   return (scrobble(a) && scrobble(b)) || (a / 2 == b / 2 && !scrobble(a) && !scrobble(b));
 }
 
+static int eventoIgual(const MdbEvento *a, const MdbEvento *b) {
+  return a->operacao == b->operacao && eventoMesmaMidia(a, b) &&
+         a->progresso == b->progresso && !strcmp(a->quando, b->quando);
+}
+
 static int duplicado(const MdbEvento *e) {
-  for (unsigned i = ctx.fila.n; i > 0; i--) {
+  unsigned minimo = ctx.enviando ? 1u : 0u;
+  for (unsigned i = ctx.fila.n; i > minimo; i--) {
     const MdbEvento *p = &ctx.fila.itens[i - 1];
     if (!eventoMesmaMidia(p, e) || !mesmaFamilia(p->operacao, e->operacao)) continue;
     return p->operacao == e->operacao && p->progresso == e->progresso && !strcmp(p->quando, e->quando);
@@ -494,6 +500,8 @@ static int carregarFila(void) {
         !inteiro(&d, d.root, "limite_em", 0, INT64_MAX, &limite) ||
         !inteiro(&d, d.root, "falhas", 0, 16, &falhas)) ok = -1;
     else {
+      long long tetoLimite = agora() + MDB_RETRY_AFTER_MAX;
+      if (limite > tetoLimite) limite = tetoLimite;
       ctx.fila.tentarEm = tentar;
       ctx.fila.limiteEm = limite;
       ctx.fila.falhas = (unsigned)falhas;
@@ -549,11 +557,13 @@ static void invalidar(void) {
   if (ctx.grupo) rede_grupo_avancar(ctx.grupo);
   if (++ctx.ger == 0) ++ctx.ger;
   ctx.ocupado = 0;
+  ctx.enviando = 0;
 }
 
 static void limparContexto(void) {
   invalidar();
   ctx.perfil = 0;
+  ctx.enviando = 0;
   ctx.discoOk = 0;
   ctx.conta[0] = 0;
   apagarMemoria(ctx.apikey, sizeof ctx.apikey);
@@ -1213,8 +1223,9 @@ MdbResultado mdblist_sync_enfileirar(unsigned long long ger, const MdbEvento *ev
     else {
       Fila proxima = ctx.fila;
       if (scrobble(item.operacao)) {
-        unsigned dst = 0;
-        for (unsigned i = 0; i < proxima.n; i++) {
+        unsigned inicio = (ctx.enviando && proxima.n > 0) ? 1u : 0u;
+        unsigned dst = inicio;
+        for (unsigned i = inicio; i < proxima.n; i++) {
           const MdbEvento *p = &proxima.itens[i];
           if (scrobble(p->operacao) && eventoMesmaMidia(p, &item)) {
             if (i == 0) { proxima.falhas = 0; proxima.tentarEm = 0; }
@@ -1282,7 +1293,8 @@ static MdbEstado validarEnvio(const RedeResposta *resp, MdbOperacao op) {
   return e;
 }
 
-static MdbResultado registrarEnvio(MdbResultado r) {
+static MdbResultado registrarEnvio(MdbResultado r, const MdbEvento *enviado) {
+  if (!ctx.fila.n || !eventoIgual(&ctx.fila.itens[0], enviado)) return r;
   if (r.estado == MDB_OK || r.estado == MDB_RECUSADO ||
       (r.estado == MDB_HTTP && r.http >= 400 && r.http < 500 &&
        r.http != 401 && r.http != 403 && r.http != 408 && r.http != 429)) {
@@ -1317,14 +1329,14 @@ MdbResultado mdblist_sync_enviar(unsigned long long ger) {
   Trabalho t;
   MdbResultado r = iniciar(ger, &t);
   if (r.estado != MDB_OK) return r;
-  MdbEvento e;
+  MdbEvento e = {0};
   if (!travarAtual(ger)) return terminar(&t, estado(MDB_SESSAO));
   if (!ctx.discoOk) ctx.discoOk = carregarFila();
   if (!ctx.discoOk) r.estado = MDB_DISCO;
   else if (!ctx.fila.n) r.estado = MDB_VAZIO;
   else if (strcmp(vinculoAtual(), ctx.fila.vinculo)) r.estado = MDB_SEM_CREDENCIAL;
   else if (ctx.fila.tentarEm > agora()) r = (MdbResultado){MDB_AGUARDAR, 0, ctx.fila.tentarEm};
-  else e = ctx.fila.itens[0];
+  else { e = ctx.fila.itens[0]; ctx.enviando = 1; }
   destravar();
   if (r.estado == MDB_OK) {
     Jsw w;
@@ -1338,7 +1350,7 @@ MdbResultado mdblist_sync_enviar(unsigned long long ger) {
       limparResposta(&resp);
     } else r.estado = MDB_REDE;
     jsw_livre(&w);
-    if (travarAtual(ger)) { r = registrarEnvio(r); destravar(); }
+    if (travarAtual(ger)) { ctx.enviando = 0; r = registrarEnvio(r, &e); destravar(); }
   }
   return terminar(&t, r);
 }

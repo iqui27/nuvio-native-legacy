@@ -63,6 +63,7 @@ retry_body = None
 retried = 0
 slow = 0
 revoked = []
+inflight_events = []
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
@@ -196,6 +197,7 @@ class Handler(BaseHTTPRequestHandler):
         assert self.headers['Content-Type'] == 'application/json'
         payload = json.loads(wire)
         title = payload.get('movies', [{}])[0].get('ids', {}).get('tmdb')
+        movie_scrobble = payload.get('movie', {}).get('ids', {}).get('tmdb')
         if auth and title == 44:
             if not reauth:
                 reauth = True
@@ -204,9 +206,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {'added': 1, 'existing': 0, 'not_found': 0})
         if url.path == '/scrobble/stop' and payload.get('show', {}).get('ids', {}).get('tmdb') == 45:
             return self.reply(200, {'action': 'stop', 'progress': payload['progress']})
+        if movie_scrobble == 777:
+            action = url.path.rsplit('/', 1)[1]
+            inflight_events.append(f'{action}:777')
+            if action == 'start':
+                in_flight.touch()
+                time.sleep(1.5)
+            return self.reply(200, {'action': action, 'progress': payload['progress']})
+        if title == 778 and url.path == '/watchlist/items/add':
+            inflight_events.append('watchlist:778')
+            return self.reply(200, {'added': 1, 'existing': 0, 'not_found': 0})
         if title == 410:
             return self.reply(410, {'error': 'gone'})
         if title == 42900:
+            assert inflight_events == ['start:777', 'watchlist:778', 'stop:777']
             return self.reply(429, {'error': key}, {'Retry-After': '99999999'})
         if title in (42, 43, 44):
             assert url.path == '/watchlist/items/add'
