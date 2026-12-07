@@ -147,8 +147,11 @@ int main(void) {
   CHECK(gv_zone==0&&gv_lin==0,"pointer focus on a row, then Up walks the grid");
   /* Devin Review #983: row pointer IDs never land on a control ID. */
   CHECK(GD_ID_LINHA>5199&&GD_ID_CARTAO>GD_ID_LINHA+G5_CAP,"grid and Cards pointer IDs stay clear of control IDs");
-  gv_zone=0;gv_lin=0;focus=1710;gv_activate();
-  CHECK(!strcmp(screen,"grade")&&gv_zone==0,"error-strip action ignored without the strip on screen");
+  /* Stale strip focus (zone 7) with no strip on screen: OK does nothing. */
+  {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
+  gv_zone=7;gv_lin=0;focus=1710;gv_activate();
+  {CatItem none;CHECK(!strcmp(screen,"grade")&&!guia_pediu_preview(&none)&&!guia_pediu_restaurar(),"error-strip action ignored without the strip on screen");}
+  gv_zone=0;
   /* Devin Review #983: an Options filter reads the choice before closing. */
   gv_grupo[0]=0;gv_go("opcoes");focus=5101;gv_activate();
   CHECK(!strcmp(screen,"grade")&&!strcmp(gv_grupo,GV_FAV),"Options Favorites filter applies the chosen filter");
