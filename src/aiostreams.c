@@ -308,6 +308,7 @@ static int private_field(const char *key) {
     if(strstr(lower,words[i]) && (strcmp(words[i],"ip") || !strcmp(lower,"ip") || !strcmp(lower,"publicip"))) return 1;
   return 0;
 }
+
 static void detail_text(AioSnapshot *s,int group,const char *name,const char *text) {
   if(s->detalhes>=AIO_DETAIL_MAX) { s->detalhesOmitidos++; return; }
   if(strlen(name)>=sizeof s->detalhe[0].nome) { s->detalhesOmitidos++; return; }
@@ -2222,4 +2223,157 @@ int aio_user_created_info(const char *json, char *uuidOut, size_t nUuid) {
     if (!isalnum(c) && c != '-' && c != '_') { uuidOut[0] = 0; return 0; }
   }
   return 1;
+}
+
+static int template_key_protected(const AioJsonMember *m) {
+  static const char *const keys[] = {
+    "key", "services", "debrid", "proxy", "parentConfig", "variants",
+    "activeVariants", "autoVariants", "linkedAccounts", "appliedTemplates"
+  };
+  if (strlen(m->key) != m->keyLen || private_field(m->key) || aiojson_path_is_secret(m->key))
+    return 1;
+  if (contains_ci(m->key, "override")) return 1;
+  for (size_t i = 0; i < sizeof keys / sizeof *keys; i++)
+    if (!strcasecmp(m->key, keys[i])) return 1;
+  return 0;
+}
+
+// instanceId is a public identity within a stored preset. It is still a
+// private field anywhere else, including in a preset's options.
+static int template_has_protected(const AioJsonNode *v, int preset) {
+  if (v->type == AIOJSON_OBJECT) {
+    for (const AioJsonMember *m = v->u.obj.first; m; m = m->next) {
+      if (preset && m->keyLen == sizeof "instanceId" - 1 && !strcmp(m->key, "instanceId") &&
+          m->val->type == AIOJSON_STRING) continue;
+      if (template_key_protected(m) || !strcasecmp(m->key, "presets") ||
+          template_has_protected(m->val, 0)) return 1;
+    }
+  } else if (v->type == AIOJSON_ARRAY) {
+    for (const AioJsonElem *e = v->u.arr.first; e; e = e->next)
+      if (template_has_protected(e->val, preset && e->val->type == AIOJSON_OBJECT)) return 1;
+  }
+  return 0;
+}
+
+typedef struct {
+  AioJsonArena arena;
+  AioJsonDoc atual, anterior, templ;
+  AioJsonPatchList patches;
+  AioTemplateMergeReport report;
+  int inherited;
+} TemplateMerge;
+
+static int template_value_unchanged(const TemplateMerge *m, const AioJsonNode *atual,
+                                    const AioJsonNode *anterior) {
+  size_t len = atual->end - atual->start;
+  return anterior && len == anterior->end - anterior->start &&
+         !memcmp(m->atual.src + atual->start, m->anterior.src + anterior->start, len);
+}
+
+// Ao acrescentar uma subarvore inteira, nao importe campos protegidos
+// escondidos sob uma chave aparentemente inofensiva.
+static int template_new_member(const AioJsonMember *field, const AioJsonNode *atual,
+                                const AioJsonNode *anterior) {
+  return !template_key_protected(field) && !aiojson_obj_get(atual, field->key) &&
+         !aiojson_obj_get(anterior, field->key) &&
+         !template_has_protected(field->val, !strcmp(field->key, "presets") &&
+                                 field->val->type == AIOJSON_ARRAY);
+}
+
+static int template_merge_object(TemplateMerge *m, const AioJsonNode *atual,
+                                 const AioJsonNode *anterior, const AioJsonNode *templ) {
+  size_t addedBytes = 0;
+  for (const AioJsonMember *field = templ->u.obj.first; field; field = field->next) {
+    const AioJsonNode *novo = field->val;
+    const AioJsonNode *local = aiojson_obj_get(atual, field->key);
+    const AioJsonNode *base = aiojson_obj_get(anterior, field->key);
+    if (template_key_protected(field) || (local && !strcasecmp(field->key, "presets"))) {
+      m->report.bloqueados++;
+    } else if (local && local->type == AIOJSON_OBJECT && novo->type == AIOJSON_OBJECT &&
+               (!base || base->type == AIOJSON_OBJECT) && novo->u.obj.count) {
+      if (!template_merge_object(m, local, base, novo)) return 0;
+    } else if (aiojson_equal(&m->atual, local, &m->templ, novo) ||
+               aiojson_equal(&m->anterior, base, &m->templ, novo)) {
+      m->report.preservados++;
+    } else if (!local && !base) {
+      // Raw userData omits inherited values, so absence alone cannot
+      // establish that an addition is safe in a child configuration.
+      if (m->inherited || !template_new_member(field, atual, anterior)) {
+        m->report.bloqueados++;
+      } else {
+        addedBytes += novo->end - field->keyStart + 1;
+        m->report.adicionados++;
+      }
+    } else if (template_has_protected(novo, 0) || (local && template_has_protected(local, 0))) {
+      m->report.bloqueados++;
+    } else if (local && local->type == novo->type && local->type != AIOJSON_OBJECT &&
+               template_value_unchanged(m, local, base)) {
+      if (!aiojson_patch_splice(&m->patches, local->start, local->end,
+                                m->templ.src + novo->start, novo->end - novo->start)) return 0;
+      m->report.atualizados++;
+    } else {
+      m->report.conflitos++;
+    }
+  }
+  if (!addedBytes) return 1;
+
+  // Um splice por objeto, porque insercoes distintas no mesmo offset colidem.
+  char *added = aiojson_arena_alloc(&m->arena, addedBytes, 1);
+  if (!added) return 0;
+  const AioJsonMember *last = atual->u.obj.last;
+  size_t offset = last ? last->val->end : atual->start + 1;
+  size_t n = 0;
+  for (const AioJsonMember *field = templ->u.obj.first; field; field = field->next) {
+    if (!template_new_member(field, atual, anterior)) continue;
+    if (last || n) added[n++] = ',';
+    size_t len = field->val->end - field->keyStart;
+    memcpy(added + n, m->templ.src + field->keyStart, len);
+    n += len;
+  }
+  return aiojson_patch_splice(&m->patches, offset, offset, added, n);
+}
+
+static AioJsonErr template_parse(AioJsonArena *arena, const char *json, size_t len, AioJsonDoc *doc) {
+  if (len >= AIOJSON_DEFAULT_ARENA_CAP) return AIOJSON_ERR_LIMIT;
+  AioJsonErr err = aiojson_parse(arena, json, len, doc);
+  if (err == AIOJSON_OK && doc->root->type != AIOJSON_OBJECT) return AIOJSON_ERR_SHAPE;
+  return err;
+}
+
+AioJsonErr aio_template_merge(const char *atual, size_t atualLen,
+                              const char *anterior, size_t anteriorLen,
+                              const char *templ, size_t templLen,
+                              char *out, size_t cap, size_t *outLen,
+                              AioTemplateMergeReport *report) {
+  if (outLen) *outLen = 0;
+  if (report) memset(report, 0, sizeof *report);
+  if (!atual || !templ || !out || (!anterior && anteriorLen)) return AIOJSON_ERR_ARG;
+
+  TemplateMerge m = {0};
+  if (!aiojson_arena_init(&m.arena, AIOJSON_DEFAULT_ARENA_CAP)) return AIOJSON_ERR_LIMIT;
+  AioJsonErr err = template_parse(&m.arena, atual, atualLen, &m.atual);
+  if (err == AIOJSON_OK && anterior) err = template_parse(&m.arena, anterior, anteriorLen, &m.anterior);
+  if (err == AIOJSON_OK) err = template_parse(&m.arena, templ, templLen, &m.templ);
+
+  char *merged = NULL;
+  size_t len = atualLen;
+  if (err == AIOJSON_OK) {
+    const AioJsonNode *parent = aiojson_obj_get(m.atual.root, "parentConfig");
+    m.inherited = parent && parent->type != AIOJSON_NULL;
+    if (!template_merge_object(&m, m.atual.root, m.anterior.root, m.templ.root))
+      err = AIOJSON_ERR_LIMIT;
+  }
+  if (err == AIOJSON_OK && m.patches.count)
+    err = aiojson_apply(&m.arena, &m.atual, &m.patches, &merged, &len);
+  if (err == AIOJSON_OK && len >= cap) err = AIOJSON_ERR_LIMIT;
+  if (err == AIOJSON_OK) {
+    memmove(out, merged ? merged : atual, len);
+    out[len] = '\0';
+    if (outLen) *outLen = len;
+    if (report) *report = m.report;
+  }
+  aiojson_patch_free(&m.patches);
+  if (m.arena.buf && m.arena.used) memset(m.arena.buf, 0, m.arena.used);
+  aiojson_arena_free(&m.arena);
+  return err;
 }
