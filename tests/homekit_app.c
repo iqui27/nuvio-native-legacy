@@ -1751,6 +1751,18 @@ static void reimportarKitCorrompido(void) {
   verificarGravacao(1);
 }
 
+static void ocultarVistosReordenaKit(void) {
+  const char *antes = "[" GRUPO("a", "Alfa", PASTA("p1", "Uma", "1") "," PASTA("p2", "Duas", "2")) "]";
+  const char *depois = "[" GRUPO("a", "Alfa", PASTA("p2", "Duas", "2") "," PASTA("p1", "Uma", "1")) "]";
+  assert(homekit_aplicar_json(antes) == HK_OK);
+  assert(ov_alternar("colpin_kit_0_0") && ov_ativa("colpin_kit_0_0"));
+  assert(ov_alternar("colpin_kit_0_1") && ov_ativa("colpin_kit_0_1"));
+  assert(homekit_aplicar_json(depois) == HK_OK);
+  recarregarPerfil();
+  assert(ov_ativa("colpin_kit_0_0") && ov_ativa("colpin_kit_0_1"));
+  puts("homekit_app: reordenar pastas preserva ocultar vistos");
+}
+
 static void ocultarComGravacaoBloqueada(int vistos) {
   prepararGravacao();
   assert(ov_alternar("antes"));
@@ -1973,6 +1985,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "reimportar-cache-antigo")) alterarCacheAntigo(1, 0);
   else if (argc == 2 && !strcmp(argv[1], "ler-apos-nul")) lerAposNul();
   else if (argc == 2 && !strcmp(argv[1], "kit-corrompido")) reimportarKitCorrompido();
+  else if (argc == 2 && !strcmp(argv[1], "ocultar-vistos-reordena-kit")) ocultarVistosReordenaKit();
   else if (argc == 2 && !strcmp(argv[1], "ocultar-fileira-bloqueada")) ocultarComGravacaoBloqueada(0);
   else if (argc == 2 && !strcmp(argv[1], "ocultar-vistos-bloqueado")) ocultarComGravacaoBloqueada(1);
   else if (argc == 2 && !strcmp(argv[1], "download-contencao")) downloadSobContencao();

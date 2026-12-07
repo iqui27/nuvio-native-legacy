@@ -96,39 +96,39 @@ static void ovRemover(OvEstado *v, int i) {
 }
 
 static int ovAplicarMapas(OvEstado *v, const FilRemapeamento *mapas, int n, int *mudou) {
-  for (int i = 0; i < v->n;) {
+  OvEstado resultado = { .perfil = v->perfil };
+  for (int i = 0; i < v->n; i++) {
     const char *chave = v->chaves[i];
+    const char *destino = chave;
+    char remapeado[OV_CHAVE];
     int m;
     for (m = 0; m < n; m++) {
       if (!mapas[m].prefixo || !mapas[m].antes || !mapas[m].depois || mapas[m].n < 0) return 0;
       size_t prefixo = strlen(mapas[m].prefixo);
       if (!strncmp(chave, mapas[m].prefixo, prefixo)) break;
     }
-    if (m == n) { i++; continue; }
-    const FilRemapeamento *mapa = &mapas[m];
-    size_t prefixo = strlen(mapa->prefixo);
-    int j;
-    for (j = 0; j < mapa->n; j++) if (!strcmp(chave + prefixo, mapa->antes[j])) break;
-    if (j == mapa->n) {
-      ovRemover(v, i);
-      *mudou = 1;
-      continue;
-    }
-    char destino[OV_CHAVE];
-    int tam = snprintf(destino, sizeof destino, "%s%s", mapa->prefixo, mapa->depois[j]);
-    if (tam < 0 || (size_t)tam >= sizeof destino) return 0;
-    if (strcmp(chave, destino)) {
-      int existente = ovIndice(v, destino);
-      if (existente >= 0 && existente != i) {
-        ovRemover(v, i);
+    if (m < n) {
+      const FilRemapeamento *mapa = &mapas[m];
+      size_t prefixo = strlen(mapa->prefixo);
+      int j;
+      for (j = 0; j < mapa->n; j++) if (!strcmp(chave + prefixo, mapa->antes[j])) break;
+      if (j == mapa->n) {
         *mudou = 1;
         continue;
       }
-      snprintf(v->chaves[i], OV_CHAVE, "%s", destino);
-      *mudou = 1;
+      int tam = snprintf(remapeado, sizeof remapeado, "%s%s", mapa->prefixo, mapa->depois[j]);
+      if (tam < 0 || (size_t)tam >= sizeof remapeado) return 0;
+      destino = remapeado;
+      if (strcmp(chave, destino)) *mudou = 1;
     }
-    i++;
+    if (ovIndice(&resultado, destino) >= 0) {
+      *mudou = 1;
+      continue;
+    }
+    snprintf(resultado.chaves[resultado.n++], OV_CHAVE, "%s", destino);
   }
+  if (resultado.n != v->n) *mudou = 1;
+  *v = resultado;
   return 1;
 }
 
