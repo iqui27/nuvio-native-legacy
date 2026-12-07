@@ -342,10 +342,18 @@ static void testarParsers(void) {
   {
     const char editions[] = "{\"MediaContainer\":{\"Metadata\":["
         "{\"ratingKey\":\"151\",\"type\":\"movie\",\"editionTitle\":\"Theatrical\",\"Guid\":[{\"id\":\"imdb://tt0000101\"}]} ,"
-        "{\"ratingKey\":\"152\",\"type\":\"movie\",\"editionTitle\":\"Extended\",\"Guid\":[{\"id\":\"imdb://tt0000101\"}]}]}}";
-    assert(px_ler_itens(&c, editions, sizeof editions - 1, it, 8, NULL) == 2);
+        "{\"ratingKey\":\"152\",\"type\":\"movie\",\"editionTitle\":\"Extended\",\"Guid\":[{\"id\":\"imdb://tt0000101\"}]},"
+        "{\"ratingKey\":\"153\",\"type\":\"movie\",\"editionTitle\":\"Director's Cut\",\"Guid\":[{\"id\":\"imdb://tt0000153\"}]},"
+        "{\"ratingKey\":\"154\",\"type\":\"movie\",\"editionTitle\":\"IMAX\",\"Guid\":[{\"id\":\"tmdb://5154\"}]},"
+        "{\"ratingKey\":\"155\",\"type\":\"movie\",\"Guid\":[{\"id\":\"tmdb://5155\"}]},"
+        "{\"ratingKey\":\"156\",\"type\":\"movie\",\"editionTitle\":\"Extended\",\"Guid\":[{\"id\":\"tmdb://5155\"}]}]}}";
+    assert(px_ler_itens(&c, editions, sizeof editions - 1, it, 8, NULL) == 6);
     assert(!strcmp(it[0].imdb, "px:01234567.151") && !strcmp(it[0].servidorEdicao, "Theatrical"));
     assert(!strcmp(it[1].imdb, "px:01234567.152") && !strcmp(it[1].servidorEdicao, "Extended"));
+    assert(!strcmp(it[2].imdb, "tt0000153") && !strcmp(it[2].servidorEdicao, "Director's Cut"));
+    assert(!strcmp(it[3].imdb, "tmdb:5154") && !strcmp(it[3].servidorEdicao, "IMAX"));
+    assert(!strcmp(it[4].imdb, "px:01234567.155") && !it[4].servidorEdicao[0]);
+    assert(!strcmp(it[5].imdb, "px:01234567.156") && !strcmp(it[5].servidorEdicao, "Extended"));
   }
 
   // --- the matching index: imdb + tmdb + tvdb, the show is typed 's', the artist skipped
