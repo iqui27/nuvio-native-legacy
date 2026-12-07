@@ -49,12 +49,19 @@ void colfileiras_contexto(void) {
 
 int colfileiras_receber(const char *json) {
   colfileiras_contexto();
+  // Resolve pending pins against the current snapshot before a fresh reply can
+  // remove their account folder and make a homonymous Kit folder look valid.
+  // Validate early only on this rare legacy path; normal syncs validate once.
+  int tentouMigrarAntes = 0;
+  if (col_tem_conta() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado &&
+      cf_precisa_migrar() && col_resposta_valida(json)) {
+    tentouMigrarAntes = 1;
+    cf_migrar_legado(-1);
+  }
   unsigned rev = col_revisao();
   int cap = 0, n = 0;
-  // SEM VALIDAR DUAS VEZES. col_definir_json valida a resposta inteira antes de
-  // mexer em qualquer coisa; validar aqui tambem dobrava o custo do ciclo de
-  // sync (tests/sync_aplicar_perf.sh: a validacao era metade do tempo). Resposta
-  // invalida nao muda col_revisao(), e entao `antes` simplesmente nao e usado.
+  // col_definir_json validates the response on the normal path. Only the rare
+  // pending-migration path above validates early, before it can change pins.
   // The removal diff compares the previous snapshot with this one; a previous
   // snapshot from another profile says nothing about this profile's rows.
   int mesmoPerfil = col_tem_conta() && geracaoCol == fil_perfil_geracao();
@@ -79,6 +86,11 @@ int colfileiras_receber(const char *json) {
   }
   int r = col_definir_json(json);
   if (col_tem_conta()) geracaoCol = fil_perfil_geracao();
+  // Otherwise use the account view before add-on pruning can remove a folder's
+  // only source; on a valid reply this is the newly applied snapshot.
+  if (!tentouMigrarAntes && col_tem_conta() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado &&
+      cf_precisa_migrar())
+    cf_migrar_legado(-1);
   // Todo reimport (inclusive o mesmo JSON em cache) respeita a desinstalacao.
   if (colDoPerfil() && fil_addon_ausente && col_podar_fontes_addon)
     col_podar_fontes_addon(fil_addon_ausente);
@@ -96,8 +108,6 @@ int colfileiras_receber(const char *json) {
     if (!existe) fil_colecao_catalogo_removido(antes[i]);
   }
   free(antes);
-  if (col_tem_conta() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado && cf_precisa_migrar())
-    cf_migrar_legado(-1);
   return r;
 }
 
