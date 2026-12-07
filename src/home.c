@@ -259,7 +259,7 @@ static void dicaSincronizarCache(void) {
   if (g == dicaCacheGer && dia == dicaCacheDia) return;
   dicaSalva = 0;
   if (!faroldica_atual(&dicaCache)) memset(&dicaCache, 0, sizeof dicaCache);
-  dicaCacheGer = faroldica_geracao();
+  dicaCacheGer = g;
   dicaCacheDia = dia;
 }
 
@@ -4271,7 +4271,7 @@ static void sincronizarFileiras(void) {
       }
     }
   }
-  ultDicaRev = faroldica_geracao();
+  ultDicaRev = sofaAtivo ? dicaRev : dicaCacheGer;
   nFileiras = destino;
   heroSetRev = 0; // Row contents can change without changing either count.
   retomarAplicada = retomarRev;

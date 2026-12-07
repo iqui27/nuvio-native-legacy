@@ -19,6 +19,7 @@ extern int         perfil_infantil(int idx) __attribute__((weak_import));
 extern int         perfil_ajustes_travados(int idx) __attribute__((weak_import));
 extern int         seguro_perfil_ativo(void) __attribute__((weak_import));
 extern const char *i18n(const char *s) __attribute__((weak_import));
+extern void        faroldica_regras_atualizadas(void) __attribute__((weak_import));
 #elif defined(__GNUC__) || defined(__clang__)
 #pragma weak dados_dir
 #pragma weak perfis_ativo
@@ -27,6 +28,7 @@ extern const char *i18n(const char *s) __attribute__((weak_import));
 #pragma weak perfil_ajustes_travados
 #pragma weak seguro_perfil_ativo
 #pragma weak i18n
+#pragma weak faroldica_regras_atualizadas
 extern const char *dados_dir(void);
 extern int         perfis_ativo(void);
 extern int         perfis_sessao_atual(uint64_t geracao);
@@ -34,6 +36,7 @@ extern int         perfil_infantil(int idx);
 extern int         perfil_ajustes_travados(int idx);
 extern int         seguro_perfil_ativo(void);
 extern const char *i18n(const char *s);
+extern void        faroldica_regras_atualizadas(void);
 #endif
 
 static const char *srTr(const char *s) {
@@ -282,6 +285,7 @@ int senseregras_gravar(int perfil, uint64_t sessao, const SenseRegras *nova) {
   pthread_mutex_unlock(&srMx);
 
   if (!ok) remove(tmp);
+  else if (faroldica_regras_atualizadas) faroldica_regras_atualizadas();
   return ok;
 }
 

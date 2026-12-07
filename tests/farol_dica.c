@@ -16,6 +16,7 @@
 #include "salvos.h"
 #include "perfis.h"
 #include "seguro.h"
+#include "senseregras.h"
 #include "idioma.h"
 #include <assert.h>
 #include <pthread.h>
@@ -41,6 +42,9 @@ static void definirAgora(long long s) {
 }
 
 int perfis_ativo(void) { return __atomic_load_n(&stubPerfil, __ATOMIC_ACQUIRE); }
+int perfis_sessao_atual(uint64_t geracao) { return geracao == 1; }
+int perfil_infantil(int p) { (void)p; return 0; }
+int perfil_ajustes_travados(int p) { (void)p; return 0; }
 static void definirPerfil(int p) {
   __atomic_store_n(&stubPerfil, p, __ATOMIC_RELEASE);
   salvos_perfil(p);
@@ -547,6 +551,55 @@ static void testeConcorrencia(void) {
   pthread_join(t2, NULL);
 }
 
+static void testeRegrasDicaEmCache(void) {
+  const char *cena =
+    "{\"v\":1,\"tela\":\"home\",\"pecas\":[{\"t\":\"dica\",\"id\":\"d_regra_cache\","
+    "\"l1\":{\"m\":\"FT_DICA_CURTO\",\"a\":[\"c0\"]},"
+    "\"acao\":{\"tipo\":\"abrir\",\"alvo\":\"c0\"},\"icone\":\"aj_farol\"}]}";
+  const char *imdb[] = {"tt0000001"};
+  const char *tipo[] = {"movie"};
+  const char *titulo[] = {"Filme de Teste"};
+  CatItem item = {0};
+  SenseRegras regra = {.flags = SR_F_SEM_TERROR};
+  FarolDica cache;
+  unsigned geracao;
+
+  faroldica_teste_reiniciar();
+  faroldica_teste_relogio(relogioFake);
+  faroldica_esquecer_disco();
+  definirPerfil(8);
+  definirAgora(1767225600LL + 210LL * 86400LL + 36000LL);
+  strcpy(item.imdb, imdb[0]);
+  strcpy(item.tipo, tipo[0]);
+  strcpy(item.titulo, titulo[0]);
+  strcpy(item.genero, "Filme  ·  Horror");
+  cat_definir(&item, 1);
+
+  assert(faroldica_adotar_cena_json(cena, 1, imdb, tipo, titulo) == 1);
+  assert(faroldica_atual(&cache) == 1 && !strcmp(cache.alvo, imdb[0]));
+  assert(faroldica_executar(&cache).ok == 1);
+  geracao = faroldica_geracao();
+  assert(senseregras_gravar(8, 1, &regra) == 1);
+  assert(faroldica_atual(NULL) == 0);
+  assert(faroldica_geracao() != geracao);
+  assert(faroldica_executar(&cache).tipo == FD_EXEC_NADA);
+  assert(faroldica_adotar_cena_json(cena, 1, imdb, tipo, titulo) == 0);
+
+  regra.flags = 0;
+  assert(senseregras_gravar(8, 1, &regra) == 1);
+  assert(faroldica_atual(&cache) == 1 && faroldica_executar(&cache).ok == 1);
+
+  regra.flags = SR_F_SEM_TERROR;
+  assert(senseregras_gravar(8, 1, &regra) == 1);
+  definirAgora(1767225600LL + 211LL * 86400LL + 36000LL);
+  cat_definir(NULL, 0);
+  assert(faroldica_adotar_cena_json(cena, 1, imdb, tipo, titulo) == 0);
+  strcpy(item.genero, "Filme  ·  Action");
+  cat_definir(&item, 1);
+  assert(faroldica_adotar_cena_json(cena, 1, imdb, tipo, titulo) == 1);
+  assert(faroldica_atual(&cache) == 1 && faroldica_executar(&cache).ok == 1);
+}
+
 int main(void) {
   const char *tmp = getenv("TMPDIR");
   char dir[256];
@@ -624,6 +677,7 @@ int main(void) {
   }
 
   testeConcorrencia();
+  testeRegrasDicaEmCache();
 
   limparDir(dir);
   puts("farol_dica (nucleo): ok");

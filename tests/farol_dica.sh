@@ -23,6 +23,7 @@ cd "$(dirname "$0")/.."
 CC_BIN="${CC:-cc}"
 SAN="${SANITIZE:-0}"
 flags=()
+politica_srcs=(src/sensepolitica.c src/senseregras.c)
 if [ "$SAN" = 1 ]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
 elif [ "$SAN" = thread ]; then
@@ -40,6 +41,7 @@ trap 'rm -rf "$work"' EXIT
 "$CC_BIN" ${flags[@]+"${flags[@]}"} -DNV_FAROLDICA_PURO -DNV_MAPA_PURO \
   tests/farol_dica.c \
   src/faroldica.c src/farolcena.c src/farolpeca.c src/faroltexto.c \
+  "${politica_srcs[@]}" \
   src/farolrec.c src/farolgosto.c src/farolficha.c src/farolinfo.c \
   src/farolacha.c src/avisodisp.c src/catalogo.c src/progresso.c \
   src/salvos.c src/diario.c src/diarionomes.c src/dados.c src/js.c src/mapa.c \
@@ -74,7 +76,7 @@ if [ "$SAN" != thread ]; then
 
   "$CC_BIN" ${flags[@]+"${flags[@]}"} -DNV_MAPA_PURO -DCURADORIA_TESTE \
     -ffunction-sections -fdata-sections "${gc_flags[@]}" \
-    tests/farol_dica_home.c "${home_srcs[@]}" \
+    tests/farol_dica_home.c "${home_srcs[@]}" "${politica_srcs[@]}" \
     -Isrc "${sdl_inc[@]}" -O1 -g -pthread -lm \
     -Wall -Wno-deprecated-declarations -Wno-unused-function \
     -o "$bin2"

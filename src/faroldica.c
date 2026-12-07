@@ -20,6 +20,7 @@
 #include "salvos.h"
 #include "perfis.h"
 #include "seguro.h"
+#include "sensepolitica.h"
 #include "idioma.h"
 #include "mapa.h"
 #include <pthread.h>
@@ -27,6 +28,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void sensepolitica_atual(SensePoliticaSnap *snap) __attribute__((weak_import));
+extern int sensepolitica_permite(const SensePolitica *p, const CatItem *ci) __attribute__((weak_import));
+extern int sensepolitica_tem_restricao_dura(const SensePolitica *p) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak sensepolitica_atual
+#pragma weak sensepolitica_permite
+#pragma weak sensepolitica_tem_restricao_dura
+#endif
 
 #ifndef NV_FAROLDICA_PURO
 #include "ajustes.h"
@@ -90,6 +101,10 @@ static int perfilAtivo(void) {
 
 static void bumpGeracao(void) {
   __atomic_add_fetch(&dicaGeracao, 1u, __ATOMIC_ACQ_REL);
+}
+
+void faroldica_regras_atualizadas(void) {
+  bumpGeracao();
 }
 
 unsigned faroldica_geracao(void) {
@@ -487,6 +502,17 @@ static int resolverAlvo(int perfil, const FarolPeca *pc,
   return 1;
 }
 
+static int alvoPermitido(const FarolDica *d) {
+  SensePoliticaSnap snap;
+  CatItem ci;
+  if (!d->alvo[0] || !sensepolitica_atual || !sensepolitica_permite ||
+      !sensepolitica_tem_restricao_dura) return 1;
+  sensepolitica_atual(&snap);
+  if (!sensepolitica_tem_restricao_dura(&snap.pol)) return 1;
+  return cat_copiar_por_id(d->alvo, d->alvoTipo, &ci) &&
+         sensepolitica_permite(&snap.pol, &ci);
+}
+
 // ------------------------------------------------ adocao a partir da cena --
 static int adotarPecaDica(const FarolCena *cena, const FarolPeca *pc,
                           int nCand, const char *const *candImdb,
@@ -539,6 +565,7 @@ static int adotarPecaDica(const FarolCena *cena, const FarolPeca *pc,
       return 0;
   }
 
+  if (!alvoPermitido(&nova)) return 0;
   nova.ativa = 1;
   cotaRegistrar(perfil, dia, nova.id);
 
@@ -899,6 +926,7 @@ int faroldica_atual(FarolDica *out) {
     bumpGeracao();
     return 0;
   }
+  if (!alvoPermitido(&snap)) return 0;
   if (out) *out = snap;
   return 1;
 }
@@ -1017,6 +1045,7 @@ FarolDicaExec faroldica_executar(const FarolDica *d) {
   if (d->perfil != perfilAtivo() || d->dia != diaDe(agoraS())) return res;
   if (faroldica_dispensada(d->id)) return res;
   if (!faroldica_acao_disponivel(d->acao)) return res;
+  if (!alvoPermitido(d)) return res;
 
   switch (d->acao) {
     case FP_ACAO_ABRIR: {

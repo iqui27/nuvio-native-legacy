@@ -27,6 +27,7 @@
 #include "diario.h"
 #include "progresso.h"
 #include "salvos.h"
+#include "senseregras.h"
 // Relogio simulado de SDL_GetTicks() para testar hold de Voltar sem sleep!
 static Uint32 fakeTicks = 1000u;
 #include "../src/home.c"
@@ -49,6 +50,8 @@ int perfis_sessao_atual(uint64_t s) { return s == 1; }
 int perfis_sessao_travar(uint64_t s) { return s == 1; }
 void perfis_sessao_destravar(void) {}
 int perfil_infantil_ativo(void) { return 0; }
+int perfil_infantil(int p) { (void)p; return 0; }
+int perfil_ajustes_travados(int p) { (void)p; return 0; }
 int sensesofa_ativo(void) { return stubSofaAtivo; }
 const char *desc_chave_tmdb(void) { return ""; }
 const char *desc_tmdb_idioma(void) { return "pt-BR"; }
@@ -290,6 +293,7 @@ static void montarCatalogoComFarol(void) {
     snprintf(it[i].titulo, sizeof it[i].titulo, "Titulo %d", i);
     strcpy(it[i].meta, "2024 · 95 min");
   }
+  strcpy(it[3].genero, "Filme  ·  Horror");
   // Fileira 0: farol_gosto1 (6 itens: 0..5)
   strcpy(fils[0].chave, "farol_gosto1");
   strcpy(fils[0].titulo, "Para quem gosta de Drama");
@@ -427,6 +431,18 @@ int main(void) {
   sincronizarFileiras();
   r1 = acharFileira("farol_gosto1");
   assert(r1 >= 0 && fileiras[r1].temDica == 1 && fileiras[r1].n == 7);
+  {
+    SenseRegras regra = {.flags = SR_F_SEM_TERROR};
+    assert(senseregras_gravar(stubPerfil, 1, &regra) == 1);
+    sincronizarFileiras();
+    r1 = acharFileira("farol_gosto1");
+    assert(r1 >= 0 && fileiras[r1].temDica == 0 && fileiras[r1].n == 6);
+    regra.flags = 0;
+    assert(senseregras_gravar(stubPerfil, 1, &regra) == 1);
+    sincronizarFileiras();
+    r1 = acharFileira("farol_gosto1");
+    assert(r1 >= 0 && fileiras[r1].temDica == 1 && fileiras[r1].n == 7);
+  }
   focoHero = 0; foco.fileira = r1; foco.coluna = 0;
   // Pressao longa OK bloqueada no cartao de dica (nao abre ctx_abrir(-1))
   assert(foco_pode_pressao_longa() == 0);
