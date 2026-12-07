@@ -182,6 +182,7 @@ P2P_VOL=""
 [ -n "$NV_P2P_DIR" ] && P2P_VOL="-v $NV_P2P_DIR:/p2p"
 ctr_run --rm --platform "$TPK_PLATFORM" --env-file "$ENVF" $P2P_VOL $DTS_VOL \
   -e NUVIO_TPK_SAIDA="$SAIDA" -e NUVIO_BUILD_JOBS="${NUVIO_BUILD_JOBS:-6}" \
+  -e NUVIO_TPK_ZLIB="$TPK_ZLIB" \
   -e NUVIO_SDK_ID="$(ctr_image_inspect "$TPK_IMAGE"):$CACHE:$NV_P2P_DIR" \
   -e NUVIO_P2P_MOTOR="${NV_P2P_DIR:+1}" -e NV_TPK40_DTS_EXPERIMENTAL="${NV_TPK40_DTS_EXPERIMENTAL:-}" \
   -e NUVIO_EXTRA_CFLAGS="${NUVIO_EXTRA_CFLAGS:-}" -e NV_TPK_SEM_ASS="${NV_TPK_SEM_ASS:-}" \
@@ -227,7 +228,7 @@ ctr_run --rm --platform "$TPK_PLATFORM" --env-file "$ENVF" $P2P_VOL $DTS_VOL \
   KEY=$( { cat /tmp/flags; sha256sum tools/tpk.sh tools/native-objects.mk; printf "%s" "$NUVIO_SDK_ID|$FLAGS|$P2P_CFLAGS|$DTS_CFLAGS|${NV_TPK40_DTS_EXPERIMENTAL:-}"; } | sha256sum | cut -d" " -f1)
   O="$NUVIO_TPK_SAIDA/objects/$KEY/common"; O40="$NUVIO_TPK_SAIDA/objects/$KEY/tpk40"
   SOURCES=$(ls src/*.c src/dts/*.c | grep -v "src/video_tizen.c")
-  make -s -f tools/native-objects.mk -j "$NUVIO_BUILD_JOBS" CC=gcc OBJDIR="$O" SOURCES="$SOURCES" \
+  make -s -f tools/native-objects.mk -j "$NUVIO_BUILD_JOBS" CC="${CC:-gcc}" OBJDIR="$O" SOURCES="$SOURCES" \
     NATIVE_FLAGS="$FLAGS $P2P_CFLAGS $DTS_CFLAGS @/tmp/flags -I/deps/include -I/deps/include/SDL2" MOTOR_FLAGS=-D_GNU_SOURCE
   # Preserva a ordem original de link (basename alfabetico), inclusive dts/.
   ORDER=$(for f in $SOURCES; do echo "$(basename "$f") $f"; done | sort | cut -d" " -f2)
@@ -238,21 +239,23 @@ ctr_run --rm --platform "$TPK_PLATFORM" --env-file "$ENVF" $P2P_VOL $DTS_VOL \
   # sistema (API nativa publica do Tizen). libwebp tambem estatica (o Tizen nao
   # a expoe a apps; o SDL_image decodifica WebP com ela). curl e libjpeg continuam
   # por dlopen em execucao, como na LG (rede.c, jpegrapido.c, webp.c).
-  gcc -shared -o /work/$NUVIO_TPK_SAIDA/libnuvio.so $OBJECTS -Wl,--no-undefined \
+  "${CC:-gcc}" -shared -o /work/$NUVIO_TPK_SAIDA/libnuvio.so $OBJECTS -Wl,--no-undefined \
     -Wl,-soname,libnuvio.so -Wl,--exclude-libs,ALL \
-    -L/deps/lib -lSDL2_ttf -lSDL2_image -lwebpdemux -lwebp -lsharpyuv -lSDL2 $ASS_LIBS $DTS_LIBS /usr/lib/arm-linux-gnueabi/libz.a \
+    -L/deps/lib -lSDL2_ttf -lSDL2_image -lwebpdemux -lwebp -lsharpyuv -lSDL2 $ASS_LIBS $DTS_LIBS "$NUVIO_TPK_ZLIB" \
     -lGLESv2 -ldl -lpthread -lm -lrt
   echo "  $(ls -la /work/$NUVIO_TPK_SAIDA/libnuvio.so | awk "{print \$5}") bytes"
   if [ -n "$DTS_LIBS" ]; then echo "  DTS/TrueHD -> AC3: FFmpeg ligado (avcodec $(sed -n "s/^#define LIBAVCODEC_VERSION_MAJOR *//p" /dts/include/libavcodec/version_major.h))"
   else echo "  DTS/TrueHD -> AC3: SEM FFmpeg (NV_TPK_SEM_DTS=1): DTS/TrueHD seguem mudos"; fi
-  objdump -T /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep -oE "GLIBC_[0-9.]+" | sort -uV | tail -1 | sed "s/^/  glibc minima: /"
-  objdump -p /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep NEEDED
-  objdump -T /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep -E " nv_tpk_" | awk "{print \"  exporta \" \$NF}"
+  "$OBJDUMP" -T /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep -oE "GLIBC_[0-9.]+" | sort -uV | tail -1 | sed "s/^/  glibc minima: /"
+  sh /work/tools/tpk/check-glibc.sh /work/$NUVIO_TPK_SAIDA/libnuvio.so
+  "$OBJDUMP" -p /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep NEEDED
+  "$OBJDUMP" -T /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep -E " nv_tpk_" | awk "{print \"  exporta \" \$NF}"
+  "$READELF" -V /work/$NUVIO_TPK_SAIDA/libnuvio.so >/dev/null
   # Todo [DllImport("libnuvio.so")] do host tem de estar EXPORTADO (-fvisibility=hidden
   # esconde o que nao leva visibility("default"): EntryPointNotFoundException em
   # "apps-init" em 8 TVs da 1.7.4).
   for f in $(grep -rhoE "DllImport\(\"libnuvio.so\"\)\] static extern [a-z]+ nv_[a-z0-9_]+" tizen-tpk/*.cs tizen-tpk/NuvioTpk40/*.cs | awk "{print \$NF}" | sort -u); do
-    objdump -T /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep -qE " $f\$" || { echo "libnuvio.so nao exporta $f (falta visibility default?)" >&2; exit 1; }
+    "$OBJDUMP" -T /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep -qE " $f\$" || { echo "libnuvio.so nao exporta $f (falta visibility default?)" >&2; exit 1; }
   done
 
   echo "[1b/3] libnuvio-tpk40.so (Tizen 4/5: -DNV_TPK40, sem TLS, com DT_HASH)"
@@ -269,35 +272,35 @@ ctr_run --rm --platform "$TPK_PLATFORM" --env-file "$ENVF" $P2P_VOL $DTS_VOL \
     [ -n "$DTS_LIBS" ] || { echo "Experimental TPK40 requires FFmpeg" >&2; exit 1; }
     DTS40_CFLAGS="$DTS_CFLAGS -DNV_TPK40_DTS_EXPERIMENTAL"; DTS40_LIBS="$DTS_LIBS"
   fi
-  make -s -f tools/native-objects.mk -j "$NUVIO_BUILD_JOBS" CC=gcc OBJDIR="$O40" SOURCES="$SOURCES40" \
+  make -s -f tools/native-objects.mk -j "$NUVIO_BUILD_JOBS" CC="${CC:-gcc}" OBJDIR="$O40" SOURCES="$SOURCES40" \
     NATIVE_FLAGS="$FLAGS -DNV_TPK40 $DTS40_CFLAGS @/tmp/flags -I/deps/include -I/deps/include/SDL2"
   OBJ40=""
   for f in $ORDER; do
     if printf "%s\n" "$SOURCES40" | grep -qxF "$f"; then OBJ40="$OBJ40 $O40/${f%.c}.o"; else OBJ40="$OBJ40 $O/${f%.c}.o"; fi
   done
-  gcc -shared -o /work/$NUVIO_TPK_SAIDA/libnuvio-tpk40.so $OBJ40 -Wl,--no-undefined \
+  "${CC:-gcc}" -shared -o /work/$NUVIO_TPK_SAIDA/libnuvio-tpk40.so $OBJ40 -Wl,--no-undefined \
     -Wl,-soname,libnuvio.so -Wl,--exclude-libs,ALL -Wl,--hash-style=both \
-    -L/deps/lib -lSDL2_ttf -lSDL2_image -lwebpdemux -lwebp -lsharpyuv -lSDL2 $ASS_LIBS $DTS40_LIBS /usr/lib/arm-linux-gnueabi/libz.a \
+    -L/deps/lib -lSDL2_ttf -lSDL2_image -lwebpdemux -lwebp -lsharpyuv -lSDL2 $ASS_LIBS $DTS40_LIBS "$NUVIO_TPK_ZLIB" \
     -lGLESv2 -ldl -lpthread -lm -lrt
   echo "  $(ls -la /work/$NUVIO_TPK_SAIDA/libnuvio-tpk40.so | awk "{print \$5}") bytes"
   # CONFERENCIA que o carregador de ELF do host exige (ele recusa o contrario):
   L40=/work/$NUVIO_TPK_SAIDA/libnuvio-tpk40.so
-  if readelf -lW "$L40" | grep -qE "^\s*TLS\s"; then
+  if "$READELF" -lW "$L40" | grep -qE "^\s*TLS\s"; then
     echo "libnuvio-tpk40.so tem segmento PT_TLS: sobrou _Thread_local em algum lugar" >&2; exit 1; fi
-  if readelf -rW "$L40" | grep -qE "R_ARM_TLS_"; then
-    echo "libnuvio-tpk40.so tem relocacao de TLS:" >&2; readelf -rW "$L40" | grep -E "R_ARM_TLS_" | head >&2; exit 1; fi
-  if readelf -sW --dyn-syms "$L40" | grep -q "__tls_get_addr"; then
+  if "$READELF" -rW "$L40" | grep -qE "R_ARM_TLS_"; then
+    echo "libnuvio-tpk40.so tem relocacao de TLS:" >&2; "$READELF" -rW "$L40" | grep -E "R_ARM_TLS_" | head >&2; exit 1; fi
+  if "$READELF" -sW --dyn-syms "$L40" | grep -q "__tls_get_addr"; then
     echo "libnuvio-tpk40.so ainda chama __tls_get_addr" >&2; exit 1; fi
-  if ! readelf -dW "$L40" | grep -qE "\(HASH\)"; then
+  if ! "$READELF" -dW "$L40" | grep -qE "\(HASH\)"; then
     echo "libnuvio-tpk40.so sem DT_HASH (o link ignorou --hash-style=both?)" >&2; exit 1; fi
   echo "  sem PT_TLS, sem R_ARM_TLS_*, sem __tls_get_addr, com DT_HASH: ok"
-  readelf -rW "$L40" | grep -oE "R_ARM_[A-Z0-9_]+" | sort | uniq -c | sed "s/^/  reloc /"
-  objdump -T "$L40" | grep -E " nv_tpk" | awk "{print \"  exporta \" \$NF}"
+  "$READELF" -rW "$L40" | grep -oE "R_ARM_[A-Z0-9_]+" | sort | uniq -c | sed "s/^/  reloc /"
+  "$OBJDUMP" -T "$L40" | grep -E " nv_tpk" | awk "{print \"  exporta \" \$NF}"
   # Todo [DllImport("libnuvio.so")] do host tem de estar EXPORTADO (-fvisibility=hidden
   # esconde o que nao leva visibility("default"): EntryPointNotFoundException em
   # "apps-init" em 8 TVs da 1.7.4).
   for f in $(grep -rhoE "DllImport\(\"libnuvio.so\"\)\] static extern [a-z]+ nv_[a-z0-9_]+" tizen-tpk/*.cs tizen-tpk/NuvioTpk40/*.cs | awk "{print \$NF}" | sort -u); do
-    objdump -T "$L40" | grep -qE " $f\$" || { echo "libnuvio-tpk40.so nao exporta $f (falta visibility default?)" >&2; exit 1; }
+    "$OBJDUMP" -T "$L40" | grep -qE " $f\$" || { echo "libnuvio-tpk40.so nao exporta $f (falta visibility default?)" >&2; exit 1; }
   done
 '
 
@@ -319,6 +322,7 @@ for p in $PACOTES; do
     # Motor P2P (6+): a .so ao lado da libnuvio.so, aberta por dlopen.
     [ -n "$NV_P2P_DIR" ] && cp "$NV_P2P_DIR/libnuvio_engine.so" "$H/lib/"
   fi
+  sh /work/tools/tpk/check-glibc.sh "$L40"
   cp -R "$ARTE" "$H/res/art"
   # Versao EMPACOTADA para a auto-atualizacao (tizen-tpk/Carga.cs): o host so
   # aplica uma libnuvio.so encenada em data/ se ela for mais nova que isto.

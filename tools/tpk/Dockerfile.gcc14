@@ -1,0 +1,56 @@
+# Opt-in Samsung TPK toolchain. The default Debian buster images remain the
+# compatibility baseline for existing builds.
+FROM debian:bookworm-slim
+
+ARG TARGETARCH
+ARG ZLIB_URL=https://zlib.net/fossils/zlib-1.3.1.tar.gz
+ARG ZLIB_SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+
+RUN apt-get update -qq && apt-get install -y --no-install-recommends \
+      ca-certificates curl file xz-utils make gcc g++ pkg-config \
+      autoconf automake libtool python3 cmake ninja-build qemu-user-static \
+    && rm -rf /var/lib/apt/lists/*
+RUN case "$TARGETARCH" in \
+      amd64) SDK_URL=https://github.com/openlgtv/buildroot-nc4/releases/download/webos-a38c582/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz; SDK_SHA256=04ad3311b48b4557a7002aef56ae2e167478e8e129f37daac04649bddf813616 ;; \
+      arm64) SDK_URL=https://github.com/openlgtv/buildroot-nc4/releases/download/webos-a38c582/arm-webos-linux-gnueabi_sdk-buildroot-aarch64.tar.gz; SDK_SHA256=566f9f4fa53338b5fca3d97f495571c58af9b4c11bcdcb477fe51c7518a571c2 ;; \
+      *) echo "unsupported build architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "$SDK_URL" -o /tmp/sdk.tar.gz \
+    && echo "$SDK_SHA256  /tmp/sdk.tar.gz" | sha256sum -c - \
+    && mkdir -p /opt \
+    && tar -xzf /tmp/sdk.tar.gz -C /opt \
+    && rm -f /tmp/sdk.tar.gz \
+    && /opt/arm-webos-linux-gnueabi_sdk-buildroot/relocate-sdk.sh
+RUN for tool in gcc g++ ar ranlib objdump readelf strip; do \
+      ln -s "/opt/arm-webos-linux-gnueabi_sdk-buildroot/bin/arm-webos-linux-gnueabi-$tool" "/usr/local/bin/$tool"; \
+    done
+RUN curl -fsSL "$ZLIB_URL" -o /tmp/zlib.tar.gz \
+    && echo "$ZLIB_SHA256  /tmp/zlib.tar.gz" | sha256sum -c - \
+    && mkdir -p /tmp/zlib \
+    && tar -xzf /tmp/zlib.tar.gz -C /tmp/zlib --strip-components=1 \
+    && cd /tmp/zlib \
+    && CFLAGS="-fPIC" CC=arm-webos-linux-gnueabi-gcc AR=arm-webos-linux-gnueabi-ar \
+       RANLIB=arm-webos-linux-gnueabi-ranlib \
+       ./configure --static --prefix=/opt/nuvio-zlib \
+    && make -j"$(nproc)" \
+    && make install \
+    && rm -rf /tmp/zlib /tmp/zlib.tar.gz
+COPY check-glibc.sh /usr/local/bin/nuvio-check-glibc
+RUN chmod 0755 /usr/local/bin/nuvio-check-glibc
+
+ENV NUVIO_TPK_CROSS=1 \
+    NUVIO_SYSROOT=/opt/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot \
+    PATH=/opt/arm-webos-linux-gnueabi_sdk-buildroot/bin:$PATH \
+    CC=arm-webos-linux-gnueabi-gcc \
+    CXX=arm-webos-linux-gnueabi-g++ \
+    AR=arm-webos-linux-gnueabi-ar \
+    RANLIB=arm-webos-linux-gnueabi-ranlib \
+    OBJDUMP=arm-webos-linux-gnueabi-objdump \
+    READELF=arm-webos-linux-gnueabi-readelf \
+    PKG_CONFIG_LIBDIR=/opt/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot/usr/lib/pkgconfig:/opt/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot/usr/share/pkgconfig \
+    CFLAGS="-O2 -fPIC -march=armv7-a -mfloat-abi=softfp -mfpu=neon" \
+    CXXFLAGS="-O2 -fPIC -march=armv7-a -mfloat-abi=softfp -mfpu=neon" \
+    LDFLAGS="--sysroot=/opt/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot" \
+    NUVIO_TPK_ZLIB=/opt/nuvio-zlib/lib/libz.a
+
+WORKDIR /work
