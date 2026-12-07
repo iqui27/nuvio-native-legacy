@@ -25,6 +25,7 @@ void desc_sinopse_hero(const int *idx, int n) { (void)idx; (void)n; }
 void desc_ocultar_vistos_atualizar(void) {}
 #include "../src/cwordem.h"
 
+#ifndef NV_TEST_DADOS_REAL
 char *dados_ler(const char *nome) { (void)nome; return NULL; }
 int   dados_gravar(const char *nome, const char *c) { (void)nome; (void)c; return 1; }
 int   dados_gravar_leve(const char *nome, const char *c) { (void)nome; (void)c; return 1; }
@@ -33,6 +34,7 @@ char *dados_caminho(char *dst, unsigned tam, const char *nome) {
 }
 int   dados_apagar(const char *nome) { (void)nome; return 1; }
 void  dados_marcar_sujo(int leve) { (void)leve; }
+#endif
 const char *ling_legenda(void) { return ""; }
 const char *ling_audio(void) { return ""; }
 const char *ling_audio2(void) { return ""; }

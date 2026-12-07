@@ -305,6 +305,7 @@ int  cat_home_fresca_valida(long long agora, int validadeS);
 // nunca as publica do disco (so aparecem quando a volta as reentrega), e a
 // home precomputada nunca as reaproveita.
 #define CAT_PREFIXO_FAROL "farol_"
+#define CAT_PREFIXO_SENSE_USR "sense_usr_"
 // Tira da tela e do cache em disco do perfil ATUAL as fileiras cuja chave
 // comeca com `prefixo`; o resto do snapshot fica. Os itens nao saem do vetor.
 // Chamar antes de a identidade mudar (saida da conta), senao a gravacao vai
@@ -346,6 +347,14 @@ int cat_indice_por_imdb(const char *imdb);
 // Para fios que precisam reaproveitar metadados sem guardar cat_item().
 // Prefere a copia com poster; 0 quando o titulo ainda nao esta no catalogo.
 int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida);
+// A serie confirmada da obra `id` com o id canonico do titulo (a copia de id
+// exato antes da copia do Continuar assistindo "tt..:T:E", que sai reduzida).
+int cat_copiar_serie_canonica(const char *id, CatItem *saida);
+// Um instantaneo coerente do titulo `indice` (se ainda e `id` do `tipo`) e dos
+// T/E da faixa dele, sob as duas travas, sem I/O. 0 = o slot nao e mais esse
+// titulo (outro id, ou o mesmo id com outro tipo).
+int cat_titulo_episodios_copiar(int indice, const char *id, const char *tipo, CatItem *item,
+                                short (*te)[2], int cap, int *nEps);
 // Como a busca por IMDb, mas exige um tipo certo (movie/series/show).
 // Nao reutiliza uma copia de filme para um pedido de serie do mesmo id.
 int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo);
@@ -363,6 +372,8 @@ int cat_indice_vivo(int indice, const char *imdb);
 // Same, for a title the caller is reopening from a copy taken before closing
 // the player: if it left the catalog meanwhile the copy goes back in. -1 only
 // when that fails; never pass -1 to player_abrir, it wraps to another title.
+// Identity is id base + TYPE: a same-id movie never stands in for the series
+// (strict match first, then an uncertain type; two certain types never mix).
 int cat_indice_reabrir(int indice, const CatItem *copia);
 
 // Acrescenta um titulo ao FIM e devolve o indice, ou -1. Para o titulo que veio
@@ -445,6 +456,11 @@ int cat_historico_definir_se_geracao(const char *imdb, const char *tipo,
                                      int visto, unsigned long long geracao);
 
 void cat_salvar_progresso(int indice, double posSeg, double durSeg);
+// O mesmo pela IDENTIDADE (id + tipo), sem slot: o arquivo pelo id (fora da
+// trava; servidor pessoal so na memoria) e o espelho em todas as copias do
+// titulo sob uma so trava de publicacao. 1 = gravou.
+int cat_salvar_progresso_id(const char *imdb, const char *tipo, double posSeg, double durSeg,
+                            int temporada, int episodio, int tocou);
 // `tocou`: ver ProgRegistro (progresso.h).
 int cat_salvar_progresso_ep(int indice, double posSeg, double durSeg, int temporada, int episodio,
                              int tocou);
@@ -578,6 +594,11 @@ void cat_trocar_continuar(const CatItem *lista, int qtd);
 // entao sobe a contagem. Os itens nao se movem, entao as janelas continuam
 // validas o tempo todo.
 void cat_republicar_fileiras(const CatFileira *fils, int nNovas);
+// Publica (ou substitui pela mesma chave) uma fileira extra sem perder o lote
+// publicado da rede; remove exatamente uma chave da tela (sem apagar outras).
+int  cat_publicar_fileira_extra(const CatFileira *meta, const CatItem *novos, int nNovos);
+int  cat_remover_fileira_chave(const char *chave);
+void cat_descartar_fileiras_sense(void);
 
 // Assinatura do que a home desenha (fileiras + identidade dos itens). A
 // descoberta compara a do candidato com a da tela e SO publica se mudou.
@@ -677,5 +698,13 @@ int           cat_episodio_tvdb_qualquer(int indiceItem, const char *id, int t, 
 int           cat_episodio_existe_final(int indiceItem, const char *id, int t, int e);
 int           cat_episodio_por_tvdb(int indiceItem, const char *id, int tvdb,
                                     int *t, int *e);
+
+// Episodios fixados por fileira de usuario (Onda 3 Lote F2 — Mixes reais):
+// nao altera sizeof(CatItem) e sobrevive ao cat_definir_tudo() da Home.
+void cat_fixar_episodio_fileira(const char *chaveFil, const char *imdb,
+                                int temporada, int episodio, const char *epVid);
+void cat_desfixar_episodio_fileira(const char *chaveFil);
+int  cat_episodio_fixado_item(int indice, int *temporada, int *episodio,
+                              char *vidOut, size_t vidCap);
 
 #endif

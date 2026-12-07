@@ -25,8 +25,17 @@ extern int rede_deve_parar(void) __attribute__((weak));
 #else
 #include "perfis.h"
 #endif
+extern void farol_fileiras_usuario_esquecer(void) NV_PERFIL_OPCIONAL;
+
 static void invalidarPerfil(void) {
   if (perfis_invalidar_sessao) perfis_invalidar_sessao();
+}
+#if defined(__GNUC__) || defined(__clang__)
+extern void perfis_invalidar_token(void);
+__attribute__((weak)) void perfis_invalidar_token(void) { invalidarPerfil(); }
+#endif
+static void invalidarToken(void) {
+  perfis_invalidar_token();
 }
 static void identidadePerfilTravar(void) {
   uint64_t geracao;
@@ -187,6 +196,7 @@ static void lerJwt(const char *token) {
     identidadePerfilTravar();
     invalidarPerfil();
     snprintf(sub, sizeof sub, "%s", s);
+    if (farol_fileiras_usuario_esquecer) farol_fileiras_usuario_esquecer();
     nv_perfil_sessao_destravar();
   }
   expiraEm = exp;
@@ -363,7 +373,10 @@ static void limpar(void) {
   acesso[0] = renovar[0] = sub[0] = 0;
   anonima = 0;
   expiraEm = 0;
-  if (mudou) nv_perfil_sessao_destravar();
+  if (mudou) {
+    if (farol_fileiras_usuario_esquecer) farol_fileiras_usuario_esquecer();
+    nv_perfil_sessao_destravar();
+  }
 }
 
 // ---------------------------------------------------------------- respostas
@@ -1237,7 +1250,7 @@ void sessao_token_recusado(const char *tok) {
   int st = 0;
   if (!tok || !*tok) return;
   pthread_mutex_lock(&tokTrava);
-  if (!strcmp(tok, acesso)) invalidarPerfil();
+  if (!strcmp(tok, acesso)) invalidarToken();
   pthread_mutex_unlock(&tokTrava);
   renovarToken(tok, 30, &st);
 }

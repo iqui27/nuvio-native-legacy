@@ -319,5 +319,8 @@
 #define NV_C_V3_OK                      0x4CC38AFFu  // $v3-ok
 #define NV_C_V3_PANEL                   0x16161AFFu  // $v3-panel
 #define NV_C_V3_PANEL_2                 0x1C1C21FFu  // $v3-panel-2
+#define NV_C_VEU_PERGUNTA_VIDRO         0x00000073u  // $veu-pergunta-vidro
+#define NV_C_VEU_TELA_SOLIDO            0x0000006Bu  // $veu-tela-solido
+#define NV_C_VEU_TELA_VIDRO             0x0000004Du  // $veu-tela-vidro
 
 #endif

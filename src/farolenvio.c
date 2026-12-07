@@ -1,5 +1,5 @@
 // Envio do registro do Farol — ver farolenvio.h.
-// Sem SDL, sem _Thread_local (NV_TPK40), sem log de token/URL/corpo.
+// Sem SDL, sem armazenamento por thread (NV_TPK40), sem log de token/URL/corpo.
 #include "farolenvio.h"
 #include "dados.h"
 #include "farol.h"

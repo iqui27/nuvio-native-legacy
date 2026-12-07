@@ -1316,6 +1316,15 @@ void stream_definir_audio_capacidades(int truehd, int dts, int dtshd, int eac3, 
   pthread_mutex_unlock(&autoExclTrava);
   atomic_fetch_add(&folhaRevisao, 1);
 }
+void stream_audio_capacidades(int *truehd, int *dts, int *dtshd, int *eac3, int *ac3) {
+  pthread_mutex_lock(&autoExclTrava);
+  if (truehd) *truehd = audioCap[0];
+  if (dts) *dts = audioCap[1];
+  if (dtshd) *dtshd = audioCap[2];
+  if (eac3) *eac3 = audioCap[3];
+  if (ac3) *ac3 = audioCap[4];
+  pthread_mutex_unlock(&autoExclTrava);
+}
 int stream_incompat_padrao(int regra) {
   incompatPlataforma();
   pthread_mutex_lock(&autoExclTrava);
@@ -5252,6 +5261,8 @@ void stream_folha_item(int indice) {
     stream_filtro_atualizar();
   }
 }
+static unsigned marcaFolha;
+void stream_folha_marca(unsigned marca) { marcaFolha = marca; }
 void stream_folha_nome(const char *nome) {
   snprintf(nomeFolha, sizeof nomeFolha, "%s", nome ? nome : "");
 }
@@ -6469,7 +6480,7 @@ static float ptAnim, ptRol, ptRolAlvo;
 static PartesLista ptL;
 static char  ptProv[96];
 static int   ptEscolhaFonte = -1, ptEscolhaK = -1;
-static unsigned ptEscolhaGeracao;
+static unsigned ptEscolhaGeracao, ptEscolhaMarca;
 static PartesLista ptEscolhaL;
 #define PT_LINHA_H 84.0f
 #define PT_JAN_H   440.0f
@@ -6656,7 +6667,7 @@ static int partesEvento(const SDL_Event *e) {
       int f = ln->idx;
       if (!partes_lista_copiar(&ptEscolhaL, &ptL)) return 1;
       ptEscolhaFonte = ptFonte; ptEscolhaK = f;
-      ptEscolhaGeracao = listaGeracao;
+      ptEscolhaGeracao = listaGeracao; ptEscolhaMarca = marcaFolha;
       printf("[partes] file %d of %d picked in the files list (%s)\n", f + 1, ptL.n,
              ptL.arq[f].tipo == PARTE_EP ? "part" : ptL.arq[f].tipo == PARTE_ESPECIAL ? "special" : "extra");
       fflush(stdout);
@@ -6674,6 +6685,19 @@ static void ponteiroPartesFora(int a, int b) {
   ptAberto = 0; ptAirOcupado = 0; ptAirItem = 0; ptAirUsenet = 0; ptAirMsg[0] = 0;
 }
 int stream_partes_escolheu(int *fonte, PartesLista *l, int *k) {
+  return stream_partes_escolheu_marca(fonte, l, k, NULL);
+}
+#ifdef NV_SHOT_HOOKS
+int stream_shot_partes_escolher(int fonte, const PartesLista *l, int k) {
+  if (!l || fonte < 0 || fonte >= n || k < 0 || k >= l->n || !partes_lista_copiar(&ptEscolhaL, l)) return 0;
+  ptEscolhaFonte = fonte; ptEscolhaK = k;
+  ptEscolhaGeracao = listaGeracao; ptEscolhaMarca = marcaFolha;
+  ptAberto = 0; aberta = 0;   // a escolha fecha a modal e a folha (PR_ARQ)
+  return 1;
+}
+#endif
+int stream_partes_escolheu_marca(int *fonte, PartesLista *l, int *k, unsigned *marca) {
+  if (marca) *marca = 0;
   if (ptEscolhaFonte < 0) return 0;
   if (ptEscolhaGeracao != listaGeracao || ptEscolhaFonte >= n) {
     ptEscolhaFonte = -1;
@@ -6684,6 +6708,7 @@ int stream_partes_escolheu(int *fonte, PartesLista *l, int *k) {
   if (fonte) *fonte = ptEscolhaFonte;
   if (l && !partes_lista_copiar(l, &ptEscolhaL)) { ptEscolhaFonte = -1; return 0; }
   if (k) *k = ptEscolhaK;
+  if (marca) *marca = ptEscolhaMarca;
   ptEscolhaFonte = -1;
   return 1;
 }
@@ -8960,6 +8985,22 @@ static int ehDts(const Stream *s) {
                badges_bit("a-dtshdma") | badges_bit("a-dtsx"))) != 0;
 }
 
+static int ehHevc(const Stream *s) {
+  return (s->badges & badges_bit("co-x265")) != 0;
+}
+
+static int ehAv1(const Stream *s) {
+  return s->av1 > 0 || (s->badges & badges_bit("co-av1")) != 0;
+}
+
+static int ehMkv(const Stream *s) {
+  if (s->mp4 > 0) return 0;
+  return strstr(s->container, "mkv") || strstr(s->container, "MKV") ||
+         strstr(s->container, "matroska") || strstr(s->container, "Matroska") ||
+         strstr(s->arquivo, ".mkv") || strstr(s->arquivo, ".MKV") ||
+         strstr(s->url, ".mkv") || strstr(s->url, ".MKV") ? 1 : 0;
+}
+
 // Snapshot para as acoes de fonte do Farol: ORD() e a ordem de preferencia da
 // folha; a atual entra sempre (as demais cabem em max-1). `ok` = o automatico
 // poderia tocar a fonte (nada de excluida, fora de cache, aviso, decoder,
@@ -8987,6 +9028,10 @@ int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
                             !foraDoAuto(i) && grupoDe(i) >= 0);
     l->dv = (unsigned char)ehDv(s);
     l->dts = (unsigned char)ehDts(s);
+    l->hdr = (unsigned char)ehHdr(s);
+    l->hevc = (unsigned char)ehHevc(s);
+    l->av1 = (unsigned char)ehAv1(s);
+    l->mkv = (unsigned char)ehMkv(s);
   }
   pthread_mutex_unlock(&verTrava);
   return q;

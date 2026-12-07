@@ -128,6 +128,7 @@ typedef struct {
   uint8_t   restoDuracao[FG_DURACAO_N];
 } FarolGosto;
 #pragma pack(pop)
+_Static_assert(sizeof(FarolGosto) <= 6144, "FarolGosto acima do teto de 6 KB");
 
 // Capacidade do buffer de farolgosto_escrever. O texto normal fica em poucos
 // KB (o plano mira <= 8 KB); o teto cobre o pior caso com todos os vetores

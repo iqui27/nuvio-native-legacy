@@ -144,17 +144,18 @@ void botao_pilula(GfxRect r, const char *rotulo, const char *icone,
     if (emFoco && layout_desktop_ativo()) tinta = GFX_CINZA_RGB(ajustes_tinta_foco());
   } else {
     botao_luz(r, foco, a);
-    // O miolo so existe na medida do foco; em repouso e o contorno. A
-    // espessura do anel esta em fracao da ALTURA (o SDF normaliza por ela):
-    // 1,5 px em 56 px.
-    // (23/09) Em repouso tambem ha miolo: a superficie escura dos circulares
-    // vizinhos (BT_REP), um pouco translucida. So contorno sumia sobre arte
-    // clara e colorida — "Play from beginning" ilegivel sobre o One Piece.
-    gfx_cor(r, raio, anim_mistura(BT_REP_R, fr, foco),
-            anim_mistura(BT_REP_G, fg, foco), anim_mistura(BT_REP_B, fb, foco),
-            (0.82f + 0.18f * foco) * a);
-    if (!gfx_vidro_sem_aro && foco < 0.99f)
-      gfx_anel(r, raio, 1.5f, 1, 1, 1, 0.22f * (1.0f - foco) * a);
+    if (layout_tv_ativo()) {
+      gfx_cor(r, raio, anim_mistura(0.110f, fr, foco),
+              anim_mistura(0.114f, fg, foco), anim_mistura(0.133f, fb, foco), a);
+      if (ajustes_vidro_contorno() && !gfx_vidro_sem_aro && foco < 0.99f)
+        gfx_anel(r, raio, 1.0f, 1, 1, 1, 0.18f * (1.0f - foco) * a);
+    } else {
+      gfx_cor(r, raio, anim_mistura(BT_REP_R, fr, foco),
+              anim_mistura(BT_REP_G, fg, foco), anim_mistura(BT_REP_B, fb, foco),
+              (0.82f + 0.18f * foco) * a);
+      if (!gfx_vidro_sem_aro && foco < 0.99f)
+        gfx_anel(r, raio, 1.5f, 1, 1, 1, 0.22f * (1.0f - foco) * a);
+    }
   }
 
   l = txt_linha(TXT_DET_BOTAO, rotulo, GFX_RGB_BYTES(tinta), 255);

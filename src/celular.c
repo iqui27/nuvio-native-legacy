@@ -21,6 +21,9 @@ int  celular_estado(void) { return CEL_PARADO; }
 int  celular_conectado(void) { return 0; }
 const char *celular_url(void) { return ""; }
 int  celular_pegar(char *d, size_t n) { (void)d; (void)n; return 0; }
+int  celular_segredo_disponivel(void) { return 0; }
+int  celular_abrir_segredo(const char *t) { (void)t; return 0; }
+void celular_teste_validade_s(int s) { (void)s; }
 int  celular_reivindicar_regen(void) { return 0; }
 int  celular_porta(void) { return 0; }
 #else
@@ -30,6 +33,7 @@ int ajustes_idioma(void);   // ajustes.h puxa SDL; so o idioma interessa aqui
 #include "idiomacod.h"
 #include <arpa/inet.h>
 #include <ctype.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
@@ -57,7 +61,7 @@ int ajustes_idioma(void);   // ajustes.h puxa SDL; so o idioma interessa aqui
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t fio;
 static int fioVivo, ouvir = -1, acorda[2] = { -1, -1 }, porta;
-static volatile int estado = CEL_PARADO;
+static atomic_int estado = CEL_PARADO;
 static char token[CEL_TOKEN_N + 1], url[96], hostLan[64], hostLocal[64], origem[96];
 static char recebido[CEL_CORPO_MAX + 1];
 static int  temRecebido;
@@ -84,24 +88,216 @@ static char statusTxt[16384];
 /* Next session only (celular_sessao_opcoes): its own lifetime, and whether the
  * page may load https images (posters). Both reset when the server closes. */
 static int proximaValidade, proximaImagens, imagens;
+static int proximaSegredo, segredo, testeValidadeS;
+
+static void zerarBytes(void *p, size_t n) {
+  volatile unsigned char *vp = (volatile unsigned char *)p;
+  if (!vp || !n) return;
+  while (n--) *vp++ = 0;
+}
+
+// --- TLS efemero sob demanda (dlopen OpenSSL 1.1 / 3.x) ----------------------
+typedef struct CelTls {
+  int carregado, disponivel;
+  void *hCrypto, *hSsl;
+  void *(*evp_pkey_ctx_new_id)(int id, void *e);
+  void (*evp_pkey_ctx_free)(void *ctx);
+  int  (*evp_pkey_keygen_init)(void *ctx);
+  int  (*evp_pkey_ctx_ctrl_str)(void *ctx, const char *type, const char *value);
+  int  (*evp_pkey_keygen)(void *ctx, void **ppkey);
+  void (*evp_pkey_free)(void *pkey);
+  const void *(*evp_sha256)(void);
+  void *(*x509_new)(void);
+  void (*x509_free)(void *x);
+  int  (*x509_set_version)(void *x, long version);
+  void *(*x509_get_serialNumber)(void *x);
+  int  (*asn1_integer_set)(void *a, long v);
+  void *(*x509_gmtime_adj)(void *s, long adj);
+  void *(*x509_get_notBefore)(void *x);
+  void *(*x509_get_notAfter)(void *x);
+  int  (*x509_set_pubkey)(void *x, void *pkey);
+  void *(*x509_get_subject_name)(void *x);
+  int  (*x509_name_add_entry_by_txt)(void *name, const char *field, int type,
+                                     const unsigned char *bytes, int len, int loc, int set);
+  int  (*x509_set_issuer_name)(void *x, void *name);
+  int  (*x509_sign)(void *x, void *pkey, const void *md);
+  const void *(*tls_server_method)(void);
+  void *(*ssl_ctx_new)(const void *meth);
+  void (*ssl_ctx_free)(void *ctx);
+  int  (*ssl_ctx_use_certificate)(void *ctx, void *x);
+  int  (*ssl_ctx_use_privatekey)(void *ctx, void *pkey);
+  void *(*ssl_new)(void *ctx);
+  void (*ssl_free)(void *ssl);
+  int  (*ssl_set_fd)(void *ssl, int fd);
+  int  (*ssl_accept)(void *ssl);
+  int  (*ssl_read)(void *ssl, void *buf, int num);
+  int  (*ssl_write)(void *ssl, const void *buf, int num);
+  int  (*ssl_shutdown)(void *ssl);
+  int  (*ssl_get_error)(const void *ssl, int ret);
+} CelTls;
+
+static CelTls tlsApi;
+static void *tlsCtx;
+
+static void *dlSymQualquer(void *h, const char *const *nomes) {
+  void *p = NULL;
+  for (int i = 0; nomes[i] && !p; i++) p = dlsym(h, nomes[i]);
+  return p;
+}
+
+static int tlsCarregar(void) {
+  static const char *const CRYPTOS[] = {
+#ifdef __APPLE__
+    "libcrypto.3.dylib",
+    "/opt/homebrew/opt/openssl@3/lib/libcrypto.3.dylib",
+    "/usr/local/opt/openssl@3/lib/libcrypto.3.dylib",
+    "libcrypto.1.1.dylib",
+#endif
+    "libcrypto.so.3", "libcrypto.so.1.1", "libcrypto.so", NULL
+  };
+  static const char *const SSLS[] = {
+#ifdef __APPLE__
+    "libssl.3.dylib",
+    "/opt/homebrew/opt/openssl@3/lib/libssl.3.dylib",
+    "/usr/local/opt/openssl@3/lib/libssl.3.dylib",
+    "libssl.1.1.dylib",
+#endif
+    "libssl.so.3", "libssl.so.1.1", "libssl.so", NULL
+  };
+  static const char *const NB_SYMS[] = { "X509_getm_notBefore", "X509_get_notBefore", NULL };
+  static const char *const NA_SYMS[] = { "X509_getm_notAfter", "X509_get_notAfter", NULL };
+  static const char *const METH_SYMS[] = { "TLS_server_method", "SSLv23_server_method", NULL };
+
+  if (tlsApi.carregado) return tlsApi.disponivel;
+  tlsApi.carregado = 1;
+  for (int i = 0; CRYPTOS[i] && !tlsApi.hCrypto; i++)
+    tlsApi.hCrypto = dlopen(CRYPTOS[i], RTLD_NOW | RTLD_GLOBAL);
+  for (int i = 0; SSLS[i] && !tlsApi.hSsl; i++)
+    tlsApi.hSsl = dlopen(SSLS[i], RTLD_NOW | RTLD_LOCAL);
+  if (!tlsApi.hCrypto) tlsApi.hCrypto = tlsApi.hSsl;
+  if (!tlsApi.hCrypto || !tlsApi.hSsl) return 0;
+
+  *(void **)(&tlsApi.evp_pkey_ctx_new_id) = dlsym(tlsApi.hCrypto, "EVP_PKEY_CTX_new_id");
+  *(void **)(&tlsApi.evp_pkey_ctx_free) = dlsym(tlsApi.hCrypto, "EVP_PKEY_CTX_free");
+  *(void **)(&tlsApi.evp_pkey_keygen_init) = dlsym(tlsApi.hCrypto, "EVP_PKEY_keygen_init");
+  *(void **)(&tlsApi.evp_pkey_ctx_ctrl_str) = dlsym(tlsApi.hCrypto, "EVP_PKEY_CTX_ctrl_str");
+  *(void **)(&tlsApi.evp_pkey_keygen) = dlsym(tlsApi.hCrypto, "EVP_PKEY_keygen");
+  *(void **)(&tlsApi.evp_pkey_free) = dlsym(tlsApi.hCrypto, "EVP_PKEY_free");
+  *(void **)(&tlsApi.evp_sha256) = dlsym(tlsApi.hCrypto, "EVP_sha256");
+  *(void **)(&tlsApi.x509_new) = dlsym(tlsApi.hCrypto, "X509_new");
+  *(void **)(&tlsApi.x509_free) = dlsym(tlsApi.hCrypto, "X509_free");
+  *(void **)(&tlsApi.x509_set_version) = dlsym(tlsApi.hCrypto, "X509_set_version");
+  *(void **)(&tlsApi.x509_get_serialNumber) = dlsym(tlsApi.hCrypto, "X509_get_serialNumber");
+  *(void **)(&tlsApi.asn1_integer_set) = dlsym(tlsApi.hCrypto, "ASN1_INTEGER_set");
+  *(void **)(&tlsApi.x509_gmtime_adj) = dlsym(tlsApi.hCrypto, "X509_gmtime_adj");
+  *(void **)(&tlsApi.x509_get_notBefore) = dlSymQualquer(tlsApi.hCrypto, NB_SYMS);
+  *(void **)(&tlsApi.x509_get_notAfter) = dlSymQualquer(tlsApi.hCrypto, NA_SYMS);
+  *(void **)(&tlsApi.x509_set_pubkey) = dlsym(tlsApi.hCrypto, "X509_set_pubkey");
+  *(void **)(&tlsApi.x509_get_subject_name) = dlsym(tlsApi.hCrypto, "X509_get_subject_name");
+  *(void **)(&tlsApi.x509_name_add_entry_by_txt) = dlsym(tlsApi.hCrypto, "X509_NAME_add_entry_by_txt");
+  *(void **)(&tlsApi.x509_set_issuer_name) = dlsym(tlsApi.hCrypto, "X509_set_issuer_name");
+  *(void **)(&tlsApi.x509_sign) = dlsym(tlsApi.hCrypto, "X509_sign");
+
+  *(void **)(&tlsApi.tls_server_method) = dlSymQualquer(tlsApi.hSsl, METH_SYMS);
+  *(void **)(&tlsApi.ssl_ctx_new) = dlsym(tlsApi.hSsl, "SSL_CTX_new");
+  *(void **)(&tlsApi.ssl_ctx_free) = dlsym(tlsApi.hSsl, "SSL_CTX_free");
+  *(void **)(&tlsApi.ssl_ctx_use_certificate) = dlsym(tlsApi.hSsl, "SSL_CTX_use_certificate");
+  *(void **)(&tlsApi.ssl_ctx_use_privatekey) = dlsym(tlsApi.hSsl, "SSL_CTX_use_PrivateKey");
+  *(void **)(&tlsApi.ssl_new) = dlsym(tlsApi.hSsl, "SSL_new");
+  *(void **)(&tlsApi.ssl_free) = dlsym(tlsApi.hSsl, "SSL_free");
+  *(void **)(&tlsApi.ssl_set_fd) = dlsym(tlsApi.hSsl, "SSL_set_fd");
+  *(void **)(&tlsApi.ssl_accept) = dlsym(tlsApi.hSsl, "SSL_accept");
+  *(void **)(&tlsApi.ssl_read) = dlsym(tlsApi.hSsl, "SSL_read");
+  *(void **)(&tlsApi.ssl_write) = dlsym(tlsApi.hSsl, "SSL_write");
+  *(void **)(&tlsApi.ssl_shutdown) = dlsym(tlsApi.hSsl, "SSL_shutdown");
+  *(void **)(&tlsApi.ssl_get_error) = dlsym(tlsApi.hSsl, "SSL_get_error");
+
+  tlsApi.disponivel =
+    tlsApi.evp_pkey_ctx_new_id && tlsApi.evp_pkey_ctx_free &&
+    tlsApi.evp_pkey_keygen_init && tlsApi.evp_pkey_ctx_ctrl_str &&
+    tlsApi.evp_pkey_keygen && tlsApi.evp_pkey_free && tlsApi.evp_sha256 &&
+    tlsApi.x509_new && tlsApi.x509_free && tlsApi.x509_set_version &&
+    tlsApi.x509_get_serialNumber && tlsApi.asn1_integer_set &&
+    tlsApi.x509_gmtime_adj && tlsApi.x509_get_notBefore && tlsApi.x509_get_notAfter &&
+    tlsApi.x509_set_pubkey && tlsApi.x509_get_subject_name &&
+    tlsApi.x509_name_add_entry_by_txt && tlsApi.x509_set_issuer_name &&
+    tlsApi.x509_sign && tlsApi.tls_server_method && tlsApi.ssl_ctx_new &&
+    tlsApi.ssl_ctx_free && tlsApi.ssl_ctx_use_certificate &&
+    tlsApi.ssl_ctx_use_privatekey && tlsApi.ssl_new && tlsApi.ssl_free &&
+    tlsApi.ssl_set_fd && tlsApi.ssl_accept && tlsApi.ssl_read &&
+    tlsApi.ssl_write && tlsApi.ssl_shutdown && tlsApi.ssl_get_error;
+  return tlsApi.disponivel;
+}
+
+static void *criarTlsCtxEphemeral(void) {
+  void *pctx = NULL, *pkey = NULL, *cert = NULL, *ctx = NULL;
+  const void *meth;
+  if (!tlsCarregar()) return NULL;
+  pctx = tlsApi.evp_pkey_ctx_new_id(408 /* EVP_PKEY_EC */, NULL);
+  if (!pctx) goto erro;
+  if (tlsApi.evp_pkey_keygen_init(pctx) <= 0 ||
+      tlsApi.evp_pkey_ctx_ctrl_str(pctx, "ec_paramgen_curve", "prime256v1") <= 0 ||
+      tlsApi.evp_pkey_keygen(pctx, &pkey) <= 0 || !pkey) goto erro;
+  cert = tlsApi.x509_new();
+  if (!cert) goto erro;
+  if (!tlsApi.x509_set_version(cert, 2) ||
+      !tlsApi.asn1_integer_set(tlsApi.x509_get_serialNumber(cert), 1) ||
+      !tlsApi.x509_gmtime_adj(tlsApi.x509_get_notBefore(cert), 0) ||
+      !tlsApi.x509_gmtime_adj(tlsApi.x509_get_notAfter(cert), 86400) ||
+      !tlsApi.x509_set_pubkey(cert, pkey)) goto erro;
+  {
+    void *nome = tlsApi.x509_get_subject_name(cert);
+    if (!nome ||
+        !tlsApi.x509_name_add_entry_by_txt(nome, "CN", 0x1001 /* MBSTRING_ASC */,
+                                           (const unsigned char *)"nuvio.local", -1, -1, 0) ||
+        !tlsApi.x509_set_issuer_name(cert, nome) ||
+        tlsApi.x509_sign(cert, pkey, tlsApi.evp_sha256()) <= 0) goto erro;
+  }
+  meth = tlsApi.tls_server_method();
+  if (!meth) goto erro;
+  ctx = tlsApi.ssl_ctx_new(meth);
+  if (!ctx ||
+      tlsApi.ssl_ctx_use_certificate(ctx, cert) != 1 ||
+      tlsApi.ssl_ctx_use_privatekey(ctx, pkey) != 1) {
+    if (ctx) tlsApi.ssl_ctx_free(ctx);
+    ctx = NULL;
+  }
+erro:
+  if (cert) tlsApi.x509_free(cert);
+  if (pkey) tlsApi.evp_pkey_free(pkey);
+  if (pctx) tlsApi.evp_pkey_ctx_free(pctx);
+  return ctx;
+}
 
 int celular_disponivel(void) { return 1; }
-int celular_estado(void) { return estado; }
+int celular_estado(void) { return atomic_load(&estado); }
 int celular_conectado(void) { return atomic_load(&conectado); }
 int celular_porta(void) { return porta; }
-const char *celular_url(void) { return estado == CEL_ESPERANDO || (sessao && estado == CEL_RECEBIDO) ? url : ""; }
+const char *celular_url(void) {
+  int e = atomic_load(&estado);
+  return e == CEL_ESPERANDO || (atomic_load(&sessao) && e == CEL_RECEBIDO) ? url : "";
+}
 
 int celular_pegar(char *dst, size_t n) {
   int r = 0;
   pthread_mutex_lock(&trava);
   if (temRecebido) {
     if (dst && n) snprintf(dst, n, "%s", recebido);
-    memset(recebido, 0, sizeof recebido);
+    zerarBytes(recebido, sizeof recebido);
     temRecebido = 0;
     r = 1;
   }
   pthread_mutex_unlock(&trava);
   return r;
+}
+
+int celular_segredo_disponivel(void) {
+  // O certificado efemero local nao autentica a TV no navegador do celular.
+  return 0;
+}
+
+void celular_teste_validade_s(int segundos) {
+  testeValidadeS = segundos > 0 ? segundos : 0;
 }
 
 /* REGERAR SO O QUE NAO TEM VOLTA: vencido, bloqueado ou sem rede (abertura
@@ -111,8 +307,9 @@ int celular_pegar(char *dst, size_t n) {
 int celular_reivindicar_regen(void) {
   int r = 0;
   pthread_mutex_lock(&trava);
-  if (!temRecebido && (estado == CEL_EXPIROU || estado == CEL_FALHOU || (estado == CEL_PARADO && !fioVivo))) {
-    estado = CEL_PARADO;
+  int e = atomic_load(&estado);
+  if (!temRecebido && (e == CEL_EXPIROU || e == CEL_FALHOU || (e == CEL_PARADO && !fioVivo))) {
+    atomic_store(&estado, CEL_PARADO);
     r = 1;
   }
   pthread_mutex_unlock(&trava);
@@ -280,7 +477,8 @@ static void escapar(char *dst, size_t n, const char *s) {
   "border:0;background:rgba(255,255,255,.06);color:#fff;outline:0}" \
   "textarea:focus{box-shadow:0 0 0 2px var(--a)}" \
   "textarea::placeholder{color:rgba(255,255,255,.4)}" \
-  "button{font:600 18px system-ui,sans-serif;padding:16px 22px;border-radius:999px;border:0;margin-top:14px;cursor:pointer}" \
+  "button,.link{font:600 18px system-ui,sans-serif;padding:16px 22px;border-radius:999px;border:0;margin-top:14px;cursor:pointer}" \
+  ".link{display:block;text-align:center;text-decoration:none}" \
   ".ok{background:var(--a);color:var(--at);width:100%%}" \
   ".ok:active{transform:scale(.98)}" \
   ".sec{background:rgba(255,255,255,.10);color:#fff}.r{display:flex;gap:8px}" \
@@ -345,49 +543,119 @@ static void montarPaginas(const char *titulo) {
     idioma_iso(lang), cel, cv, usado);
 }
 
-// --- HTTP -----------------------------------------------------------------------
+static void montarPaginaSegredo(const char *titulo) {
+  char t[256], h1[256], enviar[128], fim[384], usado[384], cel[128], cv[128];
+  int lang = ajustes_idioma();
+  estiloAcento(cv, sizeof cv);
+  escapar(t, sizeof t, i18n(titulo && *titulo ? titulo : "Chave da API"));
+  escapar(cel, sizeof cel, i18n("Chave da API"));
+  escapar(h1, sizeof h1, i18n("Fica só nesta TV. Nunca sobe para a conta."));
+  escapar(enviar, sizeof enviar, i18n("Enviar para a TV"));
+  escapar(fim, sizeof fim, i18n("Enviado. Confira na TV."));
+  escapar(usado, sizeof usado, i18n("Este endereço expirou ou já foi usado. Gere outro na TV."));
+  snprintf(pagina, sizeof pagina,
+    "<!doctype html><html lang='%s'><head><meta charset=utf-8><title>%s</title>" CEL_ESTILO "%s"
+    "<style>input[type=password]{display:block;width:100%%;font:19px ui-monospace,monospace;padding:16px;"
+    "border-radius:18px;border:0;background:rgba(255,255,255,.06);color:#fff;outline:0}"
+    "input[type=password]:focus{box-shadow:0 0 0 2px var(--a)}</style>"
+    "</head><body><main>" CEL_MARCA "<h1>%s</h1><p>%s</p>"
+    "<form method=post action='/%s' accept-charset=utf-8>"
+    "<input type=password name=t id=t maxlength=512 autocomplete=off autocapitalize=off autocorrect=off "
+    "spellcheck=false autofocus>"
+    "<button class=ok>%s</button></form></main></body></html>",
+    idioma_iso(lang), cel, cv, t, h1, token, enviar);
+  snprintf(pagEnviado, sizeof pagEnviado,
+    "<!doctype html><html lang='%s'><head><meta charset=utf-8><title>%s</title>" CEL_ESTILO "%s"
+    "</head><body><main class=v><div class=c>&#10003;</div>" CEL_MARCA
+    "<h1>%s</h1></main></body></html>",
+    idioma_iso(lang), cel, cv, fim);
+  snprintf(pagUsado, sizeof pagUsado,
+    "<!doctype html><html lang='%s'><head><meta charset=utf-8><title>%s</title>" CEL_ESTILO "%s"
+    "</head><body><main>" CEL_MARCA "<h1>%s</h1></main></body></html>",
+    idioma_iso(lang), cel, cv, usado);
+}
+
+// --- HTTP / HTTPS ---------------------------------------------------------------
 static long agoraMs(void) {
   struct timeval tv;
   gettimeofday(&tv, NULL);
   return tv.tv_sec * 1000L + tv.tv_usec / 1000;
 }
 
-// Espera `fd` ficar legivel ate `prazo` (ms absolutos), acordando no pipe de
-// parada. 1 = legivel; 0 = prazo, parada ou erro.
-static int esperar(int fd, long prazo) {
+// Espera `fd` ficar legivel (eventos = POLLIN ou POLLOUT) ate `prazo` (ms absolutos).
+static int esperarEv(int fd, short eventos, long prazo) {
   for (;;) {
     struct pollfd p[2];
     long falta = prazo - agoraMs();
     int r;
     if (falta <= 0) return 0;
-    p[0].fd = fd; p[0].events = POLLIN; p[0].revents = 0;
+    p[0].fd = fd; p[0].events = eventos; p[0].revents = 0;
     p[1].fd = acorda[0]; p[1].events = POLLIN; p[1].revents = 0;
     r = poll(p, 2, (int)(falta > 500 ? 500 : falta));
     if (r < 0 && errno == EINTR) continue;
     if (r < 0 || (p[1].revents & POLLIN)) return 0;
-    if (p[0].revents & (POLLIN | POLLHUP | POLLERR)) return 1;
+    if (p[0].revents & (eventos | POLLHUP | POLLERR | POLLNVAL)) return 1;
   }
 }
 
-static int enviarTudo(int c, const char *b, size_t n) {
-  while (n) {
-    ssize_t w = send(c, b, n, MSG_NOSIGNAL);
-    if (w < 0 && errno == EINTR) continue;
-    if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-      struct pollfd p[2] = {{c, POLLOUT, 0}, {acorda[0], POLLIN, 0}};
-      long left = envioPrazo - agoraMs();
-      if (left <= 0 || poll(p, 2, left > 250 ? 250 : (int)left) < 0 ||
-          p[1].revents || (p[0].revents & (POLLERR | POLLHUP | POLLNVAL))) return 0;
+static int esperar(int fd, long prazo) {
+  return esperarEv(fd, POLLIN, prazo);
+}
+
+static ssize_t receberCanal(int c, void *ssl, char *buf, size_t cap, long prazo) {
+  if (!ssl) {
+    if (!esperar(c, prazo)) return 0;
+    return recv(c, buf, cap, 0);
+  }
+  for (;;) {
+    int n = tlsApi.ssl_read(ssl, buf, (int)cap);
+    if (n > 0) return n;
+    int err = tlsApi.ssl_get_error(ssl, n);
+    if (err == 2 /* WANT_READ */) {
+      if (!esperarEv(c, POLLIN, prazo)) return 0;
       continue;
     }
-    if (w <= 0) return 0;
+    if (err == 3 /* WANT_WRITE */) {
+      if (!esperarEv(c, POLLOUT, prazo)) return 0;
+      continue;
+    }
+    return -1;
+  }
+}
+
+static int enviarTudo(int c, void *ssl, const char *b, size_t n) {
+  while (n) {
+    ssize_t w;
+    if (!ssl) {
+      w = send(c, b, n, MSG_NOSIGNAL);
+      if (w < 0 && errno == EINTR) continue;
+      if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        struct pollfd p[2] = {{c, POLLOUT, 0}, {acorda[0], POLLIN, 0}};
+        long left = envioPrazo - agoraMs();
+        if (left <= 0 || poll(p, 2, left > 250 ? 250 : (int)left) < 0 ||
+            p[1].revents || (p[0].revents & (POLLERR | POLLHUP | POLLNVAL))) return 0;
+        continue;
+      }
+      if (w <= 0) return 0;
+    } else {
+      int r = tlsApi.ssl_write(ssl, b, (int)(n > 16384 ? 16384 : n));
+      if (r <= 0) {
+        int err = tlsApi.ssl_get_error(ssl, r);
+        if (err == 2 || err == 3) {
+          if (!esperarEv(c, err == 2 ? POLLIN : POLLOUT, envioPrazo)) return 0;
+          continue;
+        }
+        return 0;
+      }
+      w = r;
+    }
     b += w; n -= (size_t)w;
   }
   return 1;
 }
 
-static void responder(int c, int cod, const char *corpo) {
-  char cab[640];
+static void responder(int c, void *ssl, int cod, const char *corpo) {
+  char cab[768];
   const char *txt = cod == 200 ? "OK" : cod == 403 ? "Forbidden" : cod == 404 ? "Not Found"
                   : cod == 405 ? "Method Not Allowed" : cod == 410 ? "Gone"
                   : cod == 413 ? "Payload Too Large" : "Bad Request";
@@ -397,11 +665,13 @@ static void responder(int c, int cod, const char *corpo) {
     "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\n"
     "X-Frame-Options: DENY\r\n"
     "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; %s"
-    "script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'\r\n"
-    "%sConnection: close\r\n\r\n", cod, txt, n, imagens ? "img-src https:; " : "",
+    "%sform-action 'self'; frame-ancestors 'none'\r\n"
+    "%sConnection: close\r\n\r\n", cod, txt, n,
+    imagens ? "img-src https:; " : "",
+    segredo ? "" : "script-src 'unsafe-inline'; connect-src 'self'; ",
     cod == 405 ? (relatorio ? "Allow: GET, HEAD\r\n" : "Allow: GET, HEAD, POST\r\n") : "");
-  enviarTudo(c, cab, (size_t)k);
-  if (n) enviarTudo(c, corpo, n);
+  enviarTudo(c, ssl, cab, (size_t)k);
+  if (n) enviarTudo(c, ssl, corpo, n);
 }
 
 /* No log data is interpolated into HTML or script. textContent prevents XSS.
@@ -420,9 +690,9 @@ static const char paginaRelatorio[] =
   "</header><pre id=log>Loading snapshot...</pre><script>"
   "let lines=[],shown='';const log=document.getElementById('log'),q=document.getElementById('q');"
   "function show(){let term=q.value.toLowerCase(),a=lines.filter(x=>x.toLowerCase().includes(term));"
-  "shown=a.join('\n');log.textContent=shown;document.getElementById('count').textContent=a.length+' lines';}"
+  "shown=a.join('\\n');log.textContent=shown;document.getElementById('count').textContent=a.length+' lines';}"
   "q.oninput=show;fetch('?text=1',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.text()})"
-  ".then(t=>{lines=t.split('\n');show()}).catch(()=>{log.textContent='Snapshot unavailable. Reopen export on TV.'});"
+  ".then(t=>{lines=t.split('\\n');show()}).catch(()=>{log.textContent='Snapshot unavailable. Reopen export on TV.'});"
   "document.getElementById('copy').onclick=()=>{if(navigator.clipboard){navigator.clipboard.writeText(shown)"
   ".catch(()=>alert('Use Download .txt or select the text.'));}else alert('Use Download .txt or select the text.');};"
   "</script></html>";
@@ -433,7 +703,7 @@ static void responderRelatorio(int c, int text, int download, int head) {
   long length;
   if (text || download) {
     if (fseek(relatorio, 0, SEEK_END) || (length = ftell(relatorio)) < 0 ||
-        fseek(relatorio, 0, SEEK_SET)) { responder(c, 400, NULL); return; }
+        fseek(relatorio, 0, SEEK_SET)) { responder(c, NULL, 400, NULL); return; }
   } else length = (long)strlen(paginaRelatorio);
   n = (size_t)snprintf(cab, sizeof cab,
     "HTTP/1.1 200 OK\r\nContent-Type: %s; charset=utf-8\r\nContent-Length: %ld\r\n"
@@ -442,9 +712,9 @@ static void responderRelatorio(int c, int text, int download, int head) {
     "style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'\r\n"
     "%sConnection: close\r\n\r\n", text || download ? "text/plain" : "text/html", length,
     download ? "Content-Disposition: attachment; filename=\"nuvio-diagnostics.txt\"\r\n" : "");
-  if (!enviarTudo(c, cab, n) || head) return;
-  if (!text && !download) { enviarTudo(c, paginaRelatorio, (size_t)length); return; }
-  while ((n = fread(b, 1, sizeof b, relatorio))) if (!enviarTudo(c, b, n)) break;
+  if (!enviarTudo(c, NULL, cab, n) || head) return;
+  if (!text && !download) { enviarTudo(c, NULL, paginaRelatorio, (size_t)length); return; }
+  while ((n = fread(b, 1, sizeof b, relatorio))) if (!enviarTudo(c, NULL, b, n)) break;
 }
 
 // Valor do cabecalho `nome` (sem diferenciar caixa) em `cab`, copiado para dst.
@@ -502,28 +772,27 @@ static void aparar(char *s) {
 }
 
 // Atende UMA conexao. 1 = recebeu o texto (o servidor pode fechar).
-static int atender(int c, int *erros) {
+static int atender(int c, void *ssl, int *erros) {
   static char cab[CEL_CAB_MAX + 1], corpo[CEL_CORPO_MAX * 3 + 1];
   char metodo[8], caminho[128], host[96], orig[128], tam[24], tipo[96];
   long prazo = agoraMs() + CEL_PRAZO_MS, cl;
-  size_t n = 0, fimCab, temCorpo;
+  size_t n = 0, fimCab, temCorpo = 0;
   char *sep;
-  int r, download = 0, text = 0;
+  int r = 0, download = 0, text = 0;
   envioPrazo = agoraMs() + 30000;
   memset(cab, 0, sizeof cab);
   for (;;) {
     ssize_t k;
-    if (n >= CEL_CAB_MAX) { responder(c, 400, NULL); return 0; }
-    if (!esperar(c, prazo)) return 0;
-    k = recv(c, cab + n, CEL_CAB_MAX - n, 0);
-    if (k <= 0) return 0;
+    if (n >= CEL_CAB_MAX) { responder(c, ssl, 400, NULL); goto limpar; }
+    k = receberCanal(c, ssl, cab + n, CEL_CAB_MAX - n, prazo);
+    if (k <= 0) goto limpar;
     n += (size_t)k; cab[n] = 0;
     if ((sep = strstr(cab, "\r\n\r\n")) != NULL) break;
   }
   fimCab = (size_t)(sep - cab) + 4;
   temCorpo = n - fimCab;
   *sep = 0;   // cab agora e so a linha do pedido + cabecalhos
-  if (sscanf(cab, "%7s %127s", metodo, caminho) != 2) { responder(c, 400, NULL); return 0; }
+  if (sscanf(cab, "%7s %127s", metodo, caminho) != 2) { responder(c, ssl, 400, NULL); goto limpar; }
 
   // HOST E ORIGIN: so o endereco do QR (ou o 127.0.0.1 dos testes). Um site
   // aberto no celular que tentasse falar com a TV por outro nome (rebinding)
@@ -531,107 +800,121 @@ static int atender(int c, int *erros) {
   if (!cabecalho(cab, "Host", host, sizeof host) ||
       (strcmp(host, hostLan) && strcmp(host, hostLocal))) {
     puts("[celular] recusado: Host de fora");
-    responder(c, 403, pagUsado);
-    return 0;
+    responder(c, ssl, 403, pagUsado);
+    goto limpar;
   }
   if (cabecalho(cab, "Origin", orig, sizeof orig)) {
     char o2[96];
-    snprintf(o2, sizeof o2, "http://%s", hostLocal);
+    snprintf(o2, sizeof o2, "%s://%s", segredo ? "https" : "http", hostLocal);
     // "Referrer-Policy: same-origin" (e nao no-referrer) e o que faz o
     // navegador mandar o Origin de verdade no POST do formulario: com
     // no-referrer o Chrome manda "Origin: null" e o envio era recusado
     // (medido no Chrome, 02/10).
     if (strcmp(orig, origem) && strcmp(orig, o2)) {
       puts("[celular] recusado: Origin de fora");
-      responder(c, 403, pagUsado);
-      return 0;
+      responder(c, ssl, 403, pagUsado);
+      goto limpar;
     }
   }
   { char *q = strchr(caminho, '?'); if (q) { download = !strcmp(q, "?download=1"); text = !strcmp(q, "?text=1"); *q = 0; } }
-  if (sessao && !relatorio) {
+  if (sessao && !relatorio && !segredo) {
     char cam[CEL_TOKEN_N + 4];
     snprintf(cam, sizeof cam, "/%s/s", token);
     if (!strcmp(caminho, cam)) {
       char s[sizeof statusTxt];
-      if (strcmp(metodo, "GET") && strcmp(metodo, "HEAD")) { responder(c, 405, NULL); return 0; }
+      if (strcmp(metodo, "GET") && strcmp(metodo, "HEAD")) { responder(c, ssl, 405, NULL); goto limpar; }
       if (metodo[0] == 'G') atomic_store(&conectado, 1);
       pthread_mutex_lock(&trava);
       snprintf(s, sizeof s, "%s", statusTxt);
       pthread_mutex_unlock(&trava);
-      responder(c, 200, metodo[0] == 'G' ? s : NULL);
-      return 0;
+      responder(c, ssl, 200, metodo[0] == 'G' ? s : NULL);
+      goto limpar;
     }
   }
   if (caminho[0] != '/' || strcmp(caminho + 1, token)) {
     if (strcmp(caminho, "/favicon.ico")) (*erros)++;
-    responder(c, 404, NULL);
-    return 0;
+    responder(c, ssl, 404, NULL);
+    goto limpar;
   }
   if (relatorio) {
-    if (strcmp(metodo, "GET") && strcmp(metodo, "HEAD")) { responder(c, 405, NULL); return 0; }
+    if (strcmp(metodo, "GET") && strcmp(metodo, "HEAD")) { responder(c, ssl, 405, NULL); goto limpar; }
     responderRelatorio(c, text, download, !strcmp(metodo, "HEAD"));
-    return 0;
+    goto limpar;
   }
   if (!strcmp(metodo, "GET") || !strcmp(metodo, "HEAD")) {
     // Sem IP de quem pediu: so que a pagina chegou ao celular. E esta linha
     // que diz, no log de uma LG/Samsung, se a rede da TV deixa entrar.
     if (metodo[0] == 'G') { atomic_store(&conectado, 1); puts("[celular] pagina aberta"); }
-    responder(c, 200, metodo[0] == 'G' ? pagina : NULL);
-    return 0;
+    responder(c, ssl, 200, metodo[0] == 'G' ? pagina : NULL);
+    goto limpar;
   }
-  if (strcmp(metodo, "POST")) { responder(c, 405, NULL); return 0; }
+  if (strcmp(metodo, "POST")) { responder(c, ssl, 405, NULL); goto limpar; }
 
   // POST: tamanho declarado, dentro do teto, e corpo de formulario.
-  if (!cabecalho(cab, "Content-Length", tam, sizeof tam)) { responder(c, 400, pagUsado); return 0; }
+  if (!cabecalho(cab, "Content-Length", tam, sizeof tam)) { responder(c, ssl, 400, pagUsado); goto limpar; }
   cl = strtol(tam, NULL, 10);
   // Urlencoded triplica no pior caso (%XX); o teto e do texto DECODIFICADO.
-  if (cl < 0 || cl > CEL_CORPO_MAX * 3) { responder(c, 413, NULL); return 0; }
+  if (cl < 0 || cl > CEL_CORPO_MAX * 3) { responder(c, ssl, 413, NULL); goto limpar; }
   if (cabecalho(cab, "Content-Type", tipo, sizeof tipo) &&
-      strncasecmp(tipo, "application/x-www-form-urlencoded", 33)) { responder(c, 400, NULL); return 0; }
+      strncasecmp(tipo, "application/x-www-form-urlencoded", 33)) { responder(c, ssl, 400, NULL); goto limpar; }
   if (temCorpo > (size_t)cl) temCorpo = (size_t)cl;
   memcpy(corpo, cab + fimCab, temCorpo);
   while ((long)temCorpo < cl) {
-    ssize_t k;
-    if (!esperar(c, prazo)) return 0;
-    k = recv(c, corpo + temCorpo, (size_t)cl - temCorpo, 0);
-    if (k <= 0) return 0;
+    ssize_t k = receberCanal(c, ssl, corpo + temCorpo, (size_t)cl - temCorpo, prazo);
+    if (k <= 0) goto limpar;
     temCorpo += (size_t)k;
   }
   corpo[temCorpo] = 0;
   pthread_mutex_lock(&trava);
   if(temRecebido){
-    pthread_mutex_unlock(&trava);memset(corpo,0,temCorpo);
-    responder(c,409,NULL);return 0;
+    pthread_mutex_unlock(&trava);
+    responder(c,ssl,409,NULL);goto limpar;
   }
   campoT(corpo, recebido, sizeof recebido);
-  aparar(recebido);
+  if (!segredo) aparar(recebido);
   r = recebido[0] != 0;
   temRecebido = r;
-  if (r) estado = CEL_RECEBIDO;
-  // NUNCA o texto: so o tamanho (campos de chave).
-  printf("[celular] recebido %zu bytes\n", strlen(recebido));
+  if (r) atomic_store(&estado, CEL_RECEBIDO);
+  if (!segredo) printf("[celular] recebido %zu bytes\n", strlen(recebido));
   pthread_mutex_unlock(&trava);
-  memset(corpo, 0, temCorpo);
-  responder(c, 200, r ? pagEnviado : pagina);
+  responder(c, ssl, 200, r ? pagEnviado : pagina);
+limpar:
+  zerarBytes(cab, sizeof cab);
+  zerarBytes(corpo, sizeof corpo);
   return r;
+}
+
+static int tlsAceitarComPrazo(void *ssl, int c, long prazo) {
+  for (;;) {
+    int r = tlsApi.ssl_accept(ssl);
+    if (r == 1) return 1;
+    int err = tlsApi.ssl_get_error(ssl, r);
+    if (err == 2 || err == 3) {
+      if (!esperarEv(c, err == 2 ? POLLIN : POLLOUT, prazo)) return 0;
+      continue;
+    }
+    return 0;
+  }
 }
 
 static void *servir(void *arg) {
   int erros = 0;
   (void)arg;
-  while (estado == CEL_ESPERANDO || (sessao && estado == CEL_RECEBIDO)) {
+  for (;;) {
+    int e = atomic_load(&estado);
+    if (!(e == CEL_ESPERANDO || (atomic_load(&sessao) && e == CEL_RECEBIDO))) break;
     struct pollfd p[2];
     int r;
     if (time(NULL) >= expira) {
       pthread_mutex_lock(&trava);
-      estado = CEL_EXPIROU;
+      atomic_store(&estado, CEL_EXPIROU);
       pthread_mutex_unlock(&trava);
       puts("[celular] expirou");
       break;
     }
     p[0].fd = ouvir; p[0].events = POLLIN; p[0].revents = 0;
     p[1].fd = acorda[0]; p[1].events = POLLIN; p[1].revents = 0;
-    r = poll(p, 2, 500);
+    r = poll(p, 2, 200);
     if (r < 0 && errno == EINTR) continue;
     if (r < 0 || (p[1].revents & POLLIN)) break;
     if (p[0].revents & POLLIN) {
@@ -641,11 +924,26 @@ static void *servir(void *arg) {
 #ifdef SO_NOSIGPIPE
       { int um = 1; setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &um, sizeof um); }
 #endif
-      if (atender(c, &erros) && !sessao) { close(c); break; }
-      close(c);
+      if (segredo && tlsCtx) {
+        void *ssl = tlsApi.ssl_new(tlsCtx);
+        int fim = 0;
+        if (ssl) {
+          tlsApi.ssl_set_fd(ssl, c);
+          if (tlsAceitarComPrazo(ssl, c, agoraMs() + CEL_PRAZO_MS)) {
+            fim = atender(c, ssl, &erros);
+            tlsApi.ssl_shutdown(ssl);
+          }
+          tlsApi.ssl_free(ssl);
+        }
+        close(c);
+        if (fim) break;
+      } else {
+        if (atender(c, NULL, &erros) && !sessao) { close(c); break; }
+        close(c);
+      }
       if (erros >= CEL_ERROS_MAX) {
         pthread_mutex_lock(&trava);
-        estado = CEL_FALHOU;
+        atomic_store(&estado, CEL_FALHOU);
         pthread_mutex_unlock(&trava);
         puts("[celular] caminhos errados demais: servidor fechado");
         break;
@@ -661,21 +959,24 @@ void celular_fechar(void) {
     pthread_join(fio, NULL);
     fioVivo = 0;
   }
+  if (tlsCtx) { tlsApi.ssl_ctx_free(tlsCtx); tlsCtx = NULL; }
   if (relatorio) { fclose(relatorio); relatorio = NULL; }
   if (ouvir >= 0) { close(ouvir); ouvir = -1; }
   if (acorda[0] >= 0) { close(acorda[0]); close(acorda[1]); acorda[0] = acorda[1] = -1; }
   pthread_mutex_lock(&trava);
-  memset(recebido, 0, sizeof recebido);
+  zerarBytes(recebido, sizeof recebido);
   temRecebido = 0;
   statusTxt[0] = 0;
   pthread_mutex_unlock(&trava);
   sessao = 0;
+  segredo = 0;
   imagens = 0;
   atomic_store(&conectado, 0);
-  memset(token, 0, sizeof token);
+  zerarBytes(token, sizeof token);
+  zerarBytes(pagina, sizeof pagina);
   url[0] = 0;
   porta = 0;
-  estado = CEL_PARADO;
+  atomic_store(&estado, CEL_PARADO);
 }
 
 int celular_abrir_pagina(const char *titulo,const char *html,const char *enviado) {
@@ -709,13 +1010,20 @@ static int abrir(const char *titulo,const char *destino,const char *snapshot) {
   socklen_t tam = sizeof a;
   char ip[48];
   int um = 1;
+  int ehSeg = proximaSegredo && !destino && !snapshot;
+  proximaSegredo = 0;
   celular_fechar();
   motivoFalha[0] = 0;
-  if (!ipLan(ip, sizeof ip)) { printf("[celular] sem IP de rede local: %s\n", motivoFalha); return 0; }
+  if (ehSeg) {
+    tlsCtx = criarTlsCtxEphemeral();
+    if (!tlsCtx) { snprintf(motivoFalha, sizeof motivoFalha, "tls unavailable"); return 0; }
+    segredo = 1;
+  }
+  if (!ipLan(ip, sizeof ip)) { printf("[celular] sem IP de rede local: %s\n", motivoFalha); celular_fechar(); return 0; }
   if ((snapshot && tokenValido(tokenFixo)) || (lanFixoAtivo && tokenValido(tokenFixo)))
     snprintf(token, sizeof token, "%s", tokenFixo);
-  else if (!gerarToken()) { snprintf(motivoFalha, sizeof motivoFalha, "no random source"); return 0; }
-  if (pipe(acorda)) { acorda[0] = acorda[1] = -1; snprintf(motivoFalha, sizeof motivoFalha, "pipe errno %d", errno); return 0; }
+  else if (!gerarToken()) { snprintf(motivoFalha, sizeof motivoFalha, "no random source"); celular_fechar(); return 0; }
+  if (pipe(acorda)) { acorda[0] = acorda[1] = -1; snprintf(motivoFalha, sizeof motivoFalha, "pipe errno %d", errno); celular_fechar(); return 0; }
   ouvir = socket(AF_INET, SOCK_STREAM, 0);
   if (ouvir < 0) { snprintf(motivoFalha, sizeof motivoFalha, "socket errno %d", errno); celular_fechar(); return 0; }
   setsockopt(ouvir, SOL_SOCKET, SO_REUSEADDR, &um, sizeof um);
@@ -749,26 +1057,32 @@ falhou:
   porta = ntohs(a.sin_port);
   snprintf(hostLan, sizeof hostLan, "%s:%d", ip, porta);
   snprintf(hostLocal, sizeof hostLocal, "127.0.0.1:%d", porta);
-  snprintf(origem, sizeof origem, "http://%s", hostLan);
-  snprintf(url, sizeof url, "http://%s/%s", hostLan, token);
+  snprintf(origem, sizeof origem, "%s://%s", segredo ? "https" : "http", hostLan);
+  snprintf(url, sizeof url, "%s://%s/%s", segredo ? "https" : "http", hostLan, token);
   if (snapshot) {
     relatorio = fopen(snapshot, "rb");
     if (!relatorio) { snprintf(motivoFalha, sizeof motivoFalha, "log copy unreadable (errno %d)", errno); celular_fechar(); return 0; }
+  } else if (segredo) {
+    montarPaginaSegredo(titulo);
   } else {
     montarPaginas(titulo);
     if(destino) {
-      char escaped[16384], title[512], label[512];
+      char escaped[16384], title[512], label[512], cv[128];
       escapar(escaped,sizeof escaped,destino); escapar(title,sizeof title,titulo);
       escapar(label,sizeof label,i18n("Abrir no celular"));
-      snprintf(pagina,sizeof pagina,"<!doctype html><html>" CEL_ESTILO "<main><h1>%s</h1><a rel=\"noreferrer noopener\" href=\"%s\">%s</a></main></html>",title,escaped,label);
+      estiloAcento(cv, sizeof cv);
+      snprintf(pagina, sizeof pagina,
+        "<!doctype html><html lang='%s'><head><meta charset=utf-8><title>%s</title>" CEL_ESTILO "%s"
+        "</head><body><main><h1>%s</h1><a class=\"ok link\" rel=\"noreferrer noopener\" href=\"%s\">%s</a>"
+        "</main></body></html>", idioma_iso(ajustes_idioma()), title, cv, title, escaped, label);
     }
     if(proximaPagina)snprintf(pagina,sizeof pagina,"%s",proximaPagina);
     if(proximaEnviado)snprintf(pagEnviado,sizeof pagEnviado,"%s",proximaEnviado);
     proximaPagina=proximaEnviado=NULL;
   }
-  expira = time(NULL) + (snapshot ? CEL_VALIDADE_RELATORIO_S : CEL_VALIDADE_S);
-  estado = CEL_ESPERANDO;
-  sessao = snapshot ? 0 : proximaSessao;
+  expira = time(NULL) + (snapshot ? CEL_VALIDADE_RELATORIO_S : (testeValidadeS > 0 ? testeValidadeS : CEL_VALIDADE_S));
+  atomic_store(&estado, CEL_ESPERANDO);
+  atomic_store(&sessao, snapshot ? 0 : proximaSessao);
   if (sessao) {
     if (proximaValidade) expira = time(NULL) + proximaValidade;
     imagens = proximaImagens;
@@ -797,5 +1111,17 @@ int celular_abrir_link(const char *titulo,const char *destino) {
   if(p==end || memchr(p,'@',end-p)) return 0;
   for(const unsigned char *q=(const unsigned char *)destino;*q;q++) if(*q<=32 || *q==127 || *q=='\\') return 0;
   return abrir(titulo,destino,NULL);
+}
+
+int celular_abrir_segredo(const char *titulo) {
+  int ok;
+  if (!celular_segredo_disponivel()) {
+    snprintf(motivoFalha, sizeof motivoFalha, "trusted TLS identity unavailable");
+    return 0;
+  }
+  proximaSegredo = 1;
+  ok = abrir(titulo, NULL, NULL);
+  proximaSegredo = 0;
+  return ok;
 }
 #endif

@@ -380,6 +380,7 @@ int main(void) {
   bombearDts();
   assert(pump_read==3 && video_pronto() && video_tocando() && video_decoder_anunciou());
   assert(!strcmp(vidHdr,"HDR10") && exported_windows>0 && !bindPendente);
+  assert(video_webos_hdr_observado() && !strcmp(video_webos_hdr_observado(),"HDR10"));
   bombearDts();
   assert(video_pronto() && video_tocando() && video_decoder_anunciou());
   assert(!strcmp(vidHdr,"HDR10"));
@@ -402,7 +403,7 @@ int main(void) {
   memset(urlAtual,'a',NV_MEDIA_URL_MAX-1);memcpy(urlAtual,"https://fixture.invalid/",24);
   urlAtual[NV_MEDIA_URL_MAX-2]='z';urlAtual[NV_MEDIA_URL_MAX-1]=0;
   snprintf(vidHdr,sizeof vidHdr,"DolbyVision");
-  pump_status.revision=3;
+  pump_status.revision=3;pump_status.load_revision=3;
   pump_status.info.n_tracks=1;pump_status.info.audio_stream=9;
   pump_status.info.tracks[0]=(DtsTrack){.kind=DTS_AUDIO,.stream_index=9,.channels=6};
   strcpy(pump_status.info.tracks[0].codec,"ac3");
@@ -412,6 +413,28 @@ int main(void) {
   assert(dvMemOrd==0);
   urlAtual[NV_MEDIA_URL_MAX-2]='y';assert(strcmp(dvMemUrl,urlAtual));
   urlAtual[NV_MEDIA_URL_MAX-2]='z';dtsModoDv=0;
+
+  assert(!video_webos_hdr_observado());
+  eventoPayload("{\"sourceInfo\":{\"hdrType\":\"DolbyVision\"}}",sessao);
+  assert(!video_webos_hdr_observado());
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"DolbyVision\"}}",sessao-1);
+  assert(!video_webos_hdr_observado());
+  eventoPayload("{\"videoInfo\":{\"other\":{\"hdrType\":\"DolbyVision\"}}}",sessao);
+  assert(!video_webos_hdr_observado());
+  eventoPayload("{\"videoInfo\": { \"hdrType\": \"DolbyVision\" }}",sessao);
+  assert(video_webos_hdr_observado() && !strcmp(video_webos_hdr_observado(),"Dolby Vision"));
+  dvPedido=1;
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"HDR10\"}}",sessao);
+  assert(video_webos_hdr_observado() && !strcmp(video_webos_hdr_observado(),"HDR10"));
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"none\"}}",sessao);
+  assert(!video_webos_hdr_observado());
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"HDR10\"}}",sessao);
+  eventoPayload("{\"endOfStream\":{}}",sessao);
+  assert(!video_webos_hdr_observado());
+  terminou=0;
+  dtsSessao=NULL;
+  pararSessao();
+  assert(!video_webos_hdr_observado());
   puts("webOS ACB dispatch snapshot, stale generations, deferred VIDEO/MSE transitions, overrides and failed-init retry, early webOS 6 exported-window events and replacement pipeline tests passed");
   return 0;
 }

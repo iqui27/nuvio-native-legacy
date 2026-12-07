@@ -42,9 +42,50 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "idiomacod.h"
 #include "layout.h"
 #include "focoprof.h"
+#include "faroltexto.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+
+enum { EX_FA_CURTO = 0, EX_FA_NAO_VI = 1, EX_FA_RETOMAR = 2, EX_FA_SURPRESA = 3 };
+
+extern int  farolconsent_deve_perguntar(void) __attribute__((weak));
+extern int  perfil_infantil_ativo(void) __attribute__((weak));
+extern void farolconsentui_abrir(void) __attribute__((weak));
+extern int  farolconsentui_aberto(void) __attribute__((weak));
+extern void farolconsentui_evento(const SDL_Event *e) __attribute__((weak));
+extern void farolconsentui_atualizar(float dt) __attribute__((weak));
+extern void farolconsentui_desenhar(float ox, float oy, float a) __attribute__((weak));
+extern void farolachaui_abrir(int tipo, int maxMin, unsigned semente) __attribute__((weak));
+extern void farolachaui_definir_expandido(int ativo) __attribute__((weak));
+extern int  farolachaui_evento(const SDL_Event *e, int *pediuVoltar, int *pediuAbrir) __attribute__((weak));
+extern void farolachaui_atualizar(float dt, Uint32 agora) __attribute__((weak));
+extern void farolachaui_desenhar(float ox, float oy, float alpha, Uint32 agora) __attribute__((weak));
+extern int  farolachaui_pediu_voz(void) __attribute__((weak));
+extern int  farolachaui_pediu_comparar(int *catIndices, int max) __attribute__((weak));
+extern int  farolachaui_consumir_escolha(int *catIdxOut, char *imdbOut, size_t imdbCap,
+                                         char *tipoOut, size_t tipoCap) __attribute__((weak));
+extern void farolachaui_abrir_mix(int mixTipo, unsigned semente) __attribute__((weak));
+extern int  farolachaui_consumir_escolha_ep(int *catIdxOut, char *imdbOut, size_t imdbCap,
+                                            char *tipoOut, size_t tipoCap,
+                                            int *tempOut, int *epOut) __attribute__((weak));
+extern void farolescolhaui_abrir(void) __attribute__((weak));
+extern void farolescolhaui_fechar(void) __attribute__((weak));
+extern int  farolescolhaui_evento(const SDL_Event *e, int *pediuSair, int *pediuAbrir) __attribute__((weak));
+extern void farolescolhaui_atualizar(float dt, Uint32 agora) __attribute__((weak));
+extern void farolescolhaui_desenhar(float ox, float oy, float alpha, Uint32 agora) __attribute__((weak));
+extern int  farolescolhaui_pediu_fechar(void) __attribute__((weak));
+extern int  farolescolhaui_foco(void) __attribute__((weak));
+extern int  farolescolhaui_resultado_indice(int i) __attribute__((weak));
+extern int  farolvozui_disponivel(void) __attribute__((weak));
+extern int  farolvozui_abrir(int voltaFase) __attribute__((weak));
+extern void farolvozui_fechar(void) __attribute__((weak));
+extern int  farolvozui_ativo(void) __attribute__((weak));
+extern void farolvozui_evento(const SDL_Event *e, int *pediuVoltar, int *abriuAchados) __attribute__((weak));
+extern void farolvozui_atualizar(float dt, Uint32 agora, int *abriuAchados, int *pediuVoltar) __attribute__((weak));
+extern void farolvozui_desenhar(float ox, float oy, float alpha, Uint32 agora) __attribute__((weak));
+extern int  farolcompara_abrir_titulos(const int *catIndices, int n,
+                                       const int32_t *pontos, int tempoMin) __attribute__((weak));
 
 #ifdef NV_TOUCH_UI
 static float explorarDireita(void) {
@@ -60,11 +101,14 @@ static float explorarDireita(void) {
 #define EX_TEX_LARG     220.0f
 #define EX_TRILHA_MAX   12
 
-// Grade de climas.
+// Grade de climas e faixa do Nuvio Sense.
 #define EX_CL_COLS      4
-#define EX_CL_H         250.0f
-#define EX_CL_GAP       18.0f
-#define EX_CL_TOPO      212.0f
+#define EX_CL_H         226.0f
+#define EX_CL_GAP       16.0f
+#define EX_CL_TOPO      282.0f
+#define EX_DOCK_Y       196.0f
+#define EX_DOCK_H       68.0f
+#define EX_DOCK_N       6
 
 // Clima aberto: duas fileiras de cartazes.
 #define EX_CA_W         200.0f
@@ -81,7 +125,7 @@ static float explorarDireita(void) {
 #define EX_VZ_GAP       12.0f
 #define EX_VZ_LINHA     196.0f
 
-enum { MODO_CLIMAS = 0, MODO_CLIMA, MODO_VIZ };
+enum { MODO_CLIMAS = 0, MODO_CLIMA, MODO_VIZ, MODO_SENSE_ACHAR, MODO_SENSE_ESCOLHA, MODO_SENSE_VOZ };
 enum { ORIGEM_NADA = 0, ORIGEM_CLIMA, ORIGEM_DETALHE };
 
 typedef struct {
@@ -98,8 +142,10 @@ typedef struct {
 } ExPasso;
 
 static int modo;
-static int sair, pediuAbrir, pediuIndice, abrindo, pediuRelogio;
+static int sair, pediuAbrir, pediuIndice, pediuEpT, pediuEpE, abrindo, pediuRelogio;
 static float tempo, entrada, focoT;
+static int exDockFoco = -1, exSenseConsentPend, exSenseConsentArg;
+static float exDockAnim[EX_DOCK_N];
 
 static MapaClimas climas;
 static unsigned climasRev;
@@ -553,18 +599,118 @@ static void subir(void) {
 
 // --- eventos --------------------------------------------------------------------
 
+static void entrarModoSense(int modoSense, int arg) {
+  pediuRelogio = 0;
+  if (modoSense == EX_SENSE_PEDIR) {
+    if (farolvozui_disponivel && farolvozui_disponivel() && farolvozui_abrir && farolvozui_abrir(0)) {
+      trocarModo(MODO_SENSE_VOZ);
+      return;
+    }
+    if (farolescolhaui_abrir) {
+      farolescolhaui_abrir();
+      if (farolescolhaui_pediu_fechar && farolescolhaui_pediu_fechar()) {
+        trocarModo(MODO_CLIMAS);
+        return;
+      }
+      trocarModo(MODO_SENSE_ESCOLHA);
+    }
+  } else if (modoSense == EX_SENSE_PERGUNTAS) {
+    if (farolescolhaui_abrir) {
+      farolescolhaui_abrir();
+      if (farolescolhaui_pediu_fechar && farolescolhaui_pediu_fechar()) {
+        trocarModo(MODO_CLIMAS);
+        return;
+      }
+      trocarModo(MODO_SENSE_ESCOLHA);
+    }
+  } else if (modoSense == EX_SENSE_ACHAR) {
+    if (farolachaui_abrir && farolachaui_definir_expandido) {
+      int tipo = (arg >= EX_FA_CURTO && arg <= EX_FA_SURPRESA) ? arg : EX_FA_CURTO;
+      farolachaui_abrir(tipo, 0, 0);
+      farolachaui_definir_expandido(1);
+      trocarModo(MODO_SENSE_ACHAR);
+    }
+  } else if (modoSense == EX_SENSE_MIXES) {
+    if (farolachaui_abrir_mix && farolachaui_definir_expandido) {
+      farolachaui_abrir_mix(arg, 0);
+      farolachaui_definir_expandido(1);
+      trocarModo(MODO_SENSE_ACHAR);
+    }
+  }
+}
+
+static void verificarPendenciaConsent(void) {
+  int pend = exSenseConsentPend, arg = exSenseConsentArg;
+  if (!pend) return;
+  if (farolconsentui_aberto && farolconsentui_aberto()) return;
+  exSenseConsentPend = 0;
+  exSenseConsentArg = 0;
+  if (!(farolconsent_deve_perguntar && farolconsent_deve_perguntar() == 1))
+    entrarModoSense(pend, arg);
+}
+
+static void ativarDockSense(int idx) {
+  if (idx == 0) explorar_abrir_sense(EX_SENSE_PEDIR, 0);
+  else if (idx == 1) explorar_abrir_sense(EX_SENSE_PERGUNTAS, 0);
+  else if (idx == 2) explorar_abrir_sense(EX_SENSE_ACHAR, EX_FA_CURTO);
+  else if (idx == 3) explorar_abrir_sense(EX_SENSE_ACHAR, EX_FA_NAO_VI);
+  else if (idx == 4) explorar_abrir_sense(EX_SENSE_ACHAR, EX_FA_SURPRESA);
+  else if (idx == 5) explorar_abrir_sense(EX_SENSE_MIXES, 0);
+}
+
+static void abrirEscolhaSense(int catIdx, const char *imdb, const char *tipo) {
+  (void)tipo;
+  if (catIdx >= 0) {
+    pediuIndice = catIdx;
+    pediuAbrir = 1;
+  } else if (imdb && imdb[0]) {
+    desc_pedir_titulo(imdb);
+  }
+}
+
 static int ehOk(SDL_Keycode k) { return k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE; }
 
 static void eventoClimas(SDL_Keycode k) {
   int cols = EX_CL_COLS;
+  int tel = 0;
 #ifdef NV_TOUCH_UI
   cols = climaColunas();
+  tel = telefoneui_ativo();
 #endif
+  if (!tel && exDockFoco >= 0) {
+    if (k == SDLK_LEFT) {
+      if (exDockFoco == 0) { sair = 1; return; }
+      exDockFoco--;
+    } else if (k == SDLK_RIGHT) {
+      if (exDockFoco + 1 < EX_DOCK_N) exDockFoco++;
+    } else if (k == SDLK_UP) {
+      if (ajustes_menu_topo()) sair = 1; else pediuRelogio = 1;
+      return;
+    } else if (k == SDLK_DOWN) {
+      exDockFoco = -1;
+      focoT = 0.0f;
+      return;
+    } else if (ehOk(k)) {
+      ativarDockSense(exDockFoco);
+      return;
+    }
+    return;
+  }
   int col = clFoco % cols;
-  if (climas.n <= 0) { if (k == SDLK_LEFT) sair = 1; else if (k == SDLK_UP) pediuRelogio = 1; return; }
+  if (climas.n <= 0) {
+    if (k == SDLK_UP && !tel) { exDockFoco = 0; return; }
+    if (k == SDLK_LEFT) sair = 1;
+    else if (k == SDLK_UP) pediuRelogio = 1;
+    return;
+  }
   if (k == SDLK_LEFT)  { if (col == 0) { sair = 1; return; } clFoco--; }
   else if (k == SDLK_RIGHT) { if (col < cols - 1 && clFoco + 1 < climas.n) clFoco++; }
-  else if (k == SDLK_UP)    { if (clFoco >= cols) clFoco -= cols; else if (ajustes_menu_topo()) sair = 1; else pediuRelogio = 1; }
+  else if (k == SDLK_UP) {
+    if (clFoco >= cols) clFoco -= cols;
+    else if (!tel) { exDockFoco = clFoco < EX_DOCK_N ? clFoco : EX_DOCK_N - 1; focoT = 0.0f; return; }
+    else if (ajustes_menu_topo()) sair = 1;
+    else pediuRelogio = 1;
+  }
   else if (k == SDLK_DOWN)  {
     if (clFoco + cols < climas.n) clFoco += cols;
     else if ((clFoco / cols) < (climas.n - 1) / cols) clFoco = climas.n - 1;
@@ -645,6 +791,66 @@ void explorar_evento(const SDL_Event *e) {
 #endif
   SDL_Keycode k;
   k = e->key.keysym.sym;
+  if (farolconsentui_aberto && farolconsentui_aberto()) {
+    if (farolconsentui_evento) farolconsentui_evento(e);
+    verificarPendenciaConsent();
+    return;
+  }
+  if (modo == MODO_SENSE_ACHAR) {
+    int pv = 0, pa = 0;
+    if (farolachaui_evento) farolachaui_evento(e, &pv, &pa);
+    if (farolachaui_pediu_comparar) {
+      int idxs[3], nc = farolachaui_pediu_comparar(idxs, 3);
+      if (nc >= 2 && farolcompara_abrir_titulos)
+        farolcompara_abrir_titulos(idxs, nc, NULL, 0);
+    }
+    if (farolachaui_pediu_voz && farolachaui_pediu_voz()) {
+      if (farolvozui_disponivel && farolvozui_disponivel() && farolvozui_abrir && farolvozui_abrir(0))
+        trocarModo(MODO_SENSE_VOZ);
+    } else if (pa && (farolachaui_consumir_escolha_ep || farolachaui_consumir_escolha)) {
+      int ci = -1, ept = 0, epe = 0; char im[64] = "", tp[16] = "";
+      int okEsc = farolachaui_consumir_escolha_ep
+        ? farolachaui_consumir_escolha_ep(&ci, im, sizeof im, tp, sizeof tp, &ept, &epe)
+        : farolachaui_consumir_escolha(&ci, im, sizeof im, tp, sizeof tp);
+      if (okEsc) {
+        pediuEpT = ept;
+        pediuEpE = epe;
+        abrirEscolhaSense(ci, im, tp);
+        trocarModo(MODO_CLIMAS);
+      }
+    } else if (pv) {
+      trocarModo(MODO_CLIMAS);
+    }
+    return;
+  }
+  if (modo == MODO_SENSE_ESCOLHA) {
+    int pv = 0, pa = 0;
+    if (farolescolhaui_evento) farolescolhaui_evento(e, &pv, &pa);
+    if (farolescolhaui_pediu_fechar && farolescolhaui_pediu_fechar()) {
+      trocarModo(MODO_CLIMAS);
+      return;
+    }
+    if (pa && farolescolhaui_foco && farolescolhaui_resultado_indice) {
+      int fi = farolescolhaui_foco();
+      int ci = fi >= 0 ? farolescolhaui_resultado_indice(fi) : -1;
+      if (ci >= 0) abrirEscolhaSense(ci, NULL, NULL);
+      trocarModo(MODO_CLIMAS);
+      return;
+    }
+    if (pv) trocarModo(MODO_CLIMAS);
+    return;
+  }
+  if (modo == MODO_SENSE_VOZ) {
+    int pv = 0, pa = 0;
+    if (farolvozui_evento) farolvozui_evento(e, &pv, &pa);
+    if (pa && farolachaui_definir_expandido) {
+      farolachaui_definir_expandido(1);
+      trocarModo(MODO_SENSE_ACHAR);
+    } else if (pv) {
+      trocarModo(MODO_CLIMAS);
+    }
+    return;
+  }
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE) {
     if (e->key.repeat) return;
     if (modo == MODO_VIZ) subir();
@@ -662,9 +868,15 @@ void explorar_evento(const SDL_Event *e) {
 // PONTEIRO (#99). Mesmas variaveis das setas; o OK do clique segue o caminho
 // de sempre (abrir clima, puxar o fio, descer pela toca). So zera a animacao
 // do foco quando ele de fato troca.
+static void ponteiroDockSense(int i, int b) {
+  (void)b;
+  if (modo != MODO_CLIMAS || i < 0 || i >= EX_DOCK_N || exDockFoco == i) return;
+  exDockFoco = i;
+}
 static void ponteiroClimas(int i, int b) {
   (void)b;
-  if (modo != MODO_CLIMAS || i < 0 || i >= climas.n || i == clFoco) return;
+  if (modo != MODO_CLIMAS || i < 0 || i >= climas.n || (i == clFoco && exDockFoco < 0)) return;
+  exDockFoco = -1;
   clFoco = i; focoT = 0.0f;
 }
 static void ponteiroClima(int linha, int col) {
@@ -821,9 +1033,11 @@ static float climaConteudoTelefone(const MapaClima *c, float x, float y, float w
   return y-inicio;
 }
 
+static float exClTopo(void);
+
 static int climaGradeTelefone(GfxRect *cards) {
   int cols=climaColunas(), linhas=(climas.n+cols-1)/cols;
-  float x=ajustes_conteudo_x(), w=(EX_DIR-x-EX_CL_GAP*(cols-1))/cols, y=EX_CL_TOPO;
+  float x=ajustes_conteudo_x(), w=(EX_DIR-x-EX_CL_GAP*(cols-1))/cols, y=exClTopo();
   for(int l=0;l<linhas;l++) {
     float h=384;
     for(int c=0;c<cols && l*cols+c<climas.n;c++)
@@ -839,7 +1053,7 @@ static void climasRetomarFoco(void) {
   if (toquerol_livre(&toqueCl) && telefoneui_ativo() && climas.n>0) {
     GfxRect cards[MAPA_CLIMA_N]; climaGradeTelefone(cards);
     int cols=climaColunas(), col=clFoco%cols, escolhido=clFoco;
-    float melhor=1e9f, centro=(EX_CL_TOPO+NV_TELA_H-80)*.5f;
+    float melhor=1e9f, centro=(exClTopo()+NV_TELA_H-80)*.5f;
     for(int i=col;i<climas.n;i+=cols) {
       float d=fabsf(cards[i].y-clRolar+cards[i].h*.5f-centro);
       if(d<melhor) { melhor=d; escolhido=i; }
@@ -851,7 +1065,7 @@ static void climasRetomarFoco(void) {
 
 static void desenharClimasTelefone(void) {
   GfxRect cards[MAPA_CLIMA_N]; int n=climaGradeTelefone(cards);
-  float x=ajustes_conteudo_x(), baixo=NV_TELA_H-80;
+  float x=ajustes_conteudo_x(), baixo=NV_TELA_H-80, topo=exClTopo();
   desenharTitulo(i18n("Escolha um clima e puxe o fio de uma história"));
   if(n<=0 || cat_n()<=0) {
     txt_bloco(TXT_TITULO3,i18n("Os climas aparecem quando o catálogo carregar"),236,238,244,x,500,EX_DIR-x,58,1,0);
@@ -859,19 +1073,19 @@ static void desenharClimasTelefone(void) {
   }
   float max=fmaxf(0,cards[n-1].y+cards[n-1].h-baixo);
   if(!toquerol_livre(&toqueCl) && clFoco>=0 && clFoco<n) {
-    if(cards[clFoco].y-clRolar<EX_CL_TOPO)clRolar=cards[clFoco].y-EX_CL_TOPO;
+    if(cards[clFoco].y-clRolar<topo)clRolar=cards[clFoco].y-topo;
     if(cards[clFoco].y+cards[clFoco].h-clRolar>baixo)clRolar=cards[clFoco].y+cards[clFoco].h-baixo;
   }
   clRolar=anim_clamp(clRolar,0,max);
-  toquerol_vincular(&toqueCl,(GfxRect){x-10,EX_CL_TOPO-10,EX_DIR-x+20,baixo-EX_CL_TOPO+10},gfx_escala(),0,max,1,&clRolar);
+  toquerol_vincular(&toqueCl,(GfxRect){x-10,topo-10,EX_DIR-x+20,baixo-topo+10},gfx_escala(),0,max,1,&clRolar);
   ponteiro_rolagem(toqueExplorarRolar);
-  gfx_recorte(x-10,EX_CL_TOPO-10,EX_DIR-x+20,baixo-EX_CL_TOPO+10);
+  gfx_recorte(x-10,topo-10,EX_DIR-x+20,baixo-topo+10);
   for(int i=0;i<n;i++) {
     float e=ajustes_animacoes_reduzidas() ? 1 : suave((entrada-.04f*i)/.45f);
     float f=i==clFoco ? focoT : 0;
     GfxRect r=cards[i]; r.y+=18*(1-e)-clRolar;
-    if(e<=.01f || r.y+r.h<EX_CL_TOPO-10 || r.y>=baixo)continue;
-    float y0=fmaxf(r.y,EX_CL_TOPO-10), y1=fminf(r.y+r.h,baixo);
+    if(e<=.01f || r.y+r.h<topo-10 || r.y>=baixo)continue;
+    float y0=fmaxf(r.y,topo-10), y1=fminf(r.y+r.h,baixo);
     if(y1>y0)ponteiro_alvo(r.x,y0,r.w,y1-y0,ponteiroClimas,NULL,i,0);
     if(i==clFoco)r=crescer(r,.03f*f);
     painelComFoco(r,18/r.h,f,e);
@@ -880,6 +1094,77 @@ static void desenharClimasTelefone(void) {
   gfx_sem_recorte();
 }
 #endif
+
+static float exClTopo(void) {
+#ifdef NV_TOUCH_UI
+  if (telefoneui_ativo()) return 212.0f;
+#endif
+  return EX_CL_TOPO;
+}
+
+static void desenharDockSense(float x0) {
+  static const char *const ROOTS[EX_DOCK_N] = {
+    FT_SENSE_PEDIR, FT_SENSE_TRES_PERGUNTAS,
+    FT_INTENCAO_CURTO, FT_INTENCAO_NAO_VI, FT_INTENCAO_SURPRESA,
+    FT_SENSE_MIX_TITULO
+  };
+  static const char *const ICONS[EX_DOCK_N] = {
+    "aj_sparkles", "aj_compass", NULL, NULL, NULL, NULL
+  };
+  float wTotal = EX_DIR - x0, px = x0 + 132.0f, avail = wTotal - 148.0f;
+  float pw[EX_DOCK_N], soma = 0.0f, gap = 10.0f, padX = 18.0f;
+  float e = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.35f);
+  int i, tf = ajustes_tinta_foco();
+  GfxRect dock = { x0, EX_DOCK_Y, wTotal, EX_DOCK_H };
+  if (e <= 0.01f) return;
+
+  painel(dock, 18.0f / dock.h, 0.92f * e);
+  {
+    float bx = dock.x + 22.0f, bw = (dock.w - 44.0f) * 0.25f;
+    gfx_cor((GfxRect){ bx,            dock.y + 1.0f, bw, 2.0f }, 0.0f, 0.07f, 0.95f, 1.00f, 0.80f * e);
+    gfx_cor((GfxRect){ bx + bw,       dock.y + 1.0f, bw, 2.0f }, 0.0f, 0.24f, 0.55f, 1.00f, 0.80f * e);
+    gfx_cor((GfxRect){ bx + bw * 2.0f,dock.y + 1.0f, bw, 2.0f }, 0.0f, 0.61f, 0.36f, 1.00f, 0.80f * e);
+    gfx_cor((GfxRect){ bx + bw * 3.0f,dock.y + 1.0f, bw, 2.0f }, 0.0f, 0.89f, 0.30f, 1.00f, 0.80f * e);
+  }
+  gfx_cor((GfxRect){ dock.x + 22.0f, dock.y + (dock.h - 8.0f) * 0.5f, 8.0f, 8.0f },
+          0.5f, 0.07f, 0.95f, 1.00f, 0.92f * e);
+  txt_tracking(TXT_CAPTION2, i18n(FT_NOME), 232, 238, 248, dock.x + 38.0f, dock.y + 23.0f, e, 2.4f);
+
+  for (i = 0; i < EX_DOCK_N; i++) {
+    TxtLinha l = txt_linha(TXT_CAPTION, i18n(ROOTS[i]), 235, 238, 245, 255);
+    pw[i] = (float)l.w + padX * 2.0f + (ICONS[i] ? 26.0f : 0.0f);
+    soma += pw[i];
+  }
+  if (soma + gap * (EX_DOCK_N - 1) > avail && soma > 1.0f) {
+    float k = (avail - gap * (EX_DOCK_N - 1)) / soma;
+    for (i = 0; i < EX_DOCK_N; i++) pw[i] *= k;
+  }
+  for (i = 0; i < EX_DOCK_N; i++) {
+    float f = exDockAnim[i], ph = 42.0f;
+    GfxRect pr = { px, dock.y + (dock.h - ph) * 0.5f, pw[i], ph };
+    int emFoco = (exDockFoco == i);
+    const char *lbl = i18n(ROOTS[i]);
+    TxtLinha tl = txt_linha_corta(TXT_CAPTION, lbl,
+                                  emFoco ? tf : 235, emFoco ? tf : 238, emFoco ? tf : 245,
+                                  255, pr.w - (ICONS[i] ? 44.0f : 20.0f));
+    ponteiro_alvo(pr.x, pr.y, pr.w, pr.h, ponteiroDockSense, NULL, i, 0);
+    if (i == 0 && !emFoco) {
+      gfx_cor(pr, 0.5f, 0.07f, 0.95f, 1.00f, 0.14f * e);
+      gfx_anel(pr, 0.5f, 1.0f, 0.07f, 0.95f, 1.00f, 0.40f * e);
+    }
+    painelComFoco(pr, 0.5f, f, e);
+    if (ICONS[i]) {
+      float ix = pr.x + 14.0f, iy = pr.y + (pr.h - 18.0f) * 0.5f;
+      if (emFoco) gfx_icone((GfxRect){ ix, iy, 18.0f, 18.0f }, ICONS[i], tf / 255.0f, tf / 255.0f, tf / 255.0f, e);
+      else if (i == 0) gfx_icone((GfxRect){ ix, iy, 18.0f, 18.0f }, ICONS[i], 0.07f, 0.95f, 1.00f, e);
+      else gfx_icone((GfxRect){ ix, iy, 18.0f, 18.0f }, ICONS[i], 0.92f, 0.94f, 0.97f, 0.90f * e);
+      txt_desenhar_alpha(tl, pr.x + 38.0f, pr.y + (pr.h - (float)tl.h) * 0.5f, e);
+    } else {
+      txt_desenhar_alpha(tl, pr.x + (pr.w - (float)tl.w) * 0.5f, pr.y + (pr.h - (float)tl.h) * 0.5f, e);
+    }
+    px += pw[i] + gap;
+  }
+}
 
 static void desenharClimas(void) {
 #ifdef NV_TOUCH_UI
@@ -890,6 +1175,7 @@ static void desenharClimas(void) {
   int i, tr, tg, tb;
   tintaAcento(&tr, &tg, &tb);
   desenharTitulo(i18n("Escolha um clima e puxe o fio de uma história"));
+  desenharDockSense(x0);
   if (climas.n <= 0 || cat_n() <= 0) {
     TxtLinha v = txt_linha(TXT_TITULO3, i18n("Os climas aparecem quando o catálogo carregar"), 236, 238, 244, 255);
     txt_desenhar(v, (NV_TELA_W - v.w) * 0.5f, 500.0f);
@@ -899,13 +1185,14 @@ static void desenharClimas(void) {
     const MapaClima *c = &climas.c[i];
     int col = i % EX_CL_COLS, lin = i / EX_CL_COLS, k;
     float e = ajustes_animacoes_reduzidas() ? 1.0f : suave((entrada - 0.04f * (float)i) / 0.45f);
-    float f = i == clFoco ? focoT : 0.0f, a = e;
+    int focClima = (exDockFoco < 0 && i == clFoco);
+    float f = focClima ? focoT : 0.0f, a = e;
     GfxRect r = { x0 + col * (w + EX_CL_GAP), EX_CL_TOPO + lin * (EX_CL_H + EX_CL_GAP) + 18.0f * (1.0f - e), w, EX_CL_H };
     float raio = 18.0f / EX_CL_H, ty;
     char s[96];
     if (a <= 0.01f) continue;
     ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroClimas, NULL, i, 0);
-    if (i == clFoco) r = crescer(r, 0.03f * f);
+    if (focClima) r = crescer(r, 0.03f * f);
     painelComFoco(r, raio, f, a);
     ty = r.y + 20.0f;
     ty += txt_bloco_corta(TXT_HEADLINE, i18n(mapa_clima_nome(c->id)), 246, 246, 248, r.x + 24.0f, ty,
@@ -1481,13 +1768,17 @@ void explorar_iniciar(void) {
   exPaginaRestaurar=0;exPaginaDesejada=0;
   clRolar=0; toqueCl=(ToqueRolagem){0};
 #endif
-  sair = pediuAbrir = abrindo = pediuRelogio = 0;
+  sair = pediuAbrir = abrindo = pediuRelogio = pediuEpT = pediuEpE = 0;
   tempo = 0.0f;
   memset(&climas, 0, sizeof climas);
   climasRev = 0;
   climasCat = 0;
   clFoco = 0;
   clAberto = -1;
+  exDockFoco = -1;
+  exSenseConsentPend = 0;
+  exSenseConsentArg = 0;
+  for (int i = 0; i < EX_DOCK_N; i++) exDockAnim[i] = 0.0f;
   nTrilha = 0;
   origem = ORIGEM_NADA;
   trocarModo(MODO_CLIMAS);
@@ -1526,15 +1817,61 @@ void explorar_abrir_titulo_fio(const MapaObra *o, const char *temaFio, int temaE
   explorar_abrir_titulo_selo(o, temaFio, temaEhGenero, 0);
 }
 
+void explorar_abrir_sense(int modoSense, int arg) {
+  exDockFoco = (modoSense == EX_SENSE_PEDIR) ? 0
+             : (modoSense == EX_SENSE_PERGUNTAS) ? 1
+             : (modoSense == EX_SENSE_MIXES) ? 5
+             : (arg == EX_FA_NAO_VI ? 3 : arg == EX_FA_SURPRESA ? 4 : 2);
+  if ((modoSense == EX_SENSE_PEDIR || modoSense == EX_SENSE_PERGUNTAS) &&
+      farolconsent_deve_perguntar && farolconsent_deve_perguntar() == 1 &&
+      !(perfil_infantil_ativo && perfil_infantil_ativo()) && farolconsentui_abrir) {
+    exSenseConsentPend = modoSense;
+    exSenseConsentArg = arg;
+    farolconsentui_abrir();
+    return;
+  }
+  exSenseConsentPend = 0;
+  exSenseConsentArg = 0;
+  entrarModoSense(modoSense, arg);
+}
+
 void explorar_encerrar(void) {
   pediuRelogio = 0;
   pediuAbrir = 0;
+  pediuEpT = 0;
+  pediuEpE = 0;
   sair = 0;
+  exDockFoco = -1;
+  exSenseConsentPend = 0;
+  exSenseConsentArg = 0;
+  if (farolescolhaui_fechar) farolescolhaui_fechar();
+  if (farolvozui_fechar) farolvozui_fechar();
 }
 
 void explorar_atualizar(float dt, Uint32 agora) {
   int reduzida = ajustes_animacoes_reduzidas();
   (void)agora;
+  if (farolconsentui_atualizar) farolconsentui_atualizar(dt);
+  verificarPendenciaConsent();
+  for (int i = 0; i < EX_DOCK_N; i++) {
+    float alvo = (modo == MODO_CLIMAS && exDockFoco == i) ? 1.0f : 0.0f;
+    exDockAnim[i] = reduzida ? alvo : anim_mola(exDockAnim[i], alvo, dt, 14.0f);
+  }
+  if (modo == MODO_SENSE_ACHAR && farolachaui_atualizar) farolachaui_atualizar(dt, agora);
+  else if (modo == MODO_SENSE_ESCOLHA) {
+    if (farolescolhaui_atualizar) farolescolhaui_atualizar(dt, agora);
+    if (farolescolhaui_pediu_fechar && farolescolhaui_pediu_fechar())
+      trocarModo(MODO_CLIMAS);
+  } else if (modo == MODO_SENSE_VOZ && farolvozui_atualizar) {
+    int abriu = 0, voltar = 0;
+    farolvozui_atualizar(dt, agora, &abriu, &voltar);
+    if (abriu && farolachaui_definir_expandido) {
+      farolachaui_definir_expandido(1);
+      trocarModo(MODO_SENSE_ACHAR);
+    } else if (voltar) {
+      trocarModo(MODO_CLIMAS);
+    }
+  }
   // A copia PRIMEIRO: catalogo trocado dispara climaFundir dentro dela, que ja
   // re-resolve e republica os indices — a copia chega conferida. climasRevisar
   // depois so varre de novo se a revisao andou na fresta (CATREVB: antes eram
@@ -1592,9 +1929,17 @@ void explorar_desenhar(Uint32 agora) {
 #endif
   (void)agora;
   desenharFundo();
-  if (modo == MODO_CLIMAS) desenharClimas();
+  if (modo == MODO_SENSE_ACHAR || modo == MODO_SENSE_ESCOLHA || modo == MODO_SENSE_VOZ) {
+    gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0.036f, 0.041f, 0.058f, 0.88f);
+    if (modo == MODO_SENSE_ACHAR && farolachaui_desenhar) farolachaui_desenhar(0.0f, 0.0f, 1.0f, agora);
+    else if (modo == MODO_SENSE_ESCOLHA && farolescolhaui_desenhar) farolescolhaui_desenhar(0.0f, 0.0f, 1.0f, agora);
+    else if (modo == MODO_SENSE_VOZ && farolvozui_desenhar) farolvozui_desenhar(0.0f, 0.0f, 1.0f, agora);
+  }
+  else if (modo == MODO_CLIMAS) desenharClimas();
   else if (modo == MODO_CLIMA) desenharClima();
   else desenharViz();
+  if (farolconsentui_aberto && farolconsentui_aberto() && farolconsentui_desenhar)
+    farolconsentui_desenhar(0.0f, 0.0f, 1.0f);
 }
 
 int explorar_quer_sair(void) {
@@ -1605,10 +1950,18 @@ int explorar_quer_sair(void) {
 
 int explorar_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 
-int explorar_pediu_abrir(int *indice) {
+int explorar_pediu_abrir_ep(int *indice, int *temporada, int *episodio) {
   if (!pediuAbrir) return 0;
   pediuAbrir = 0;
   if (indice) *indice = pediuIndice;
+  if (temporada) *temporada = pediuEpT;
+  if (episodio) *episodio = pediuEpE;
+  pediuEpT = 0;
+  pediuEpE = 0;
   if (farolsinal_uso_limpar_alvo) farolsinal_uso_limpar_alvo(NULL);
   return 1;
+}
+
+int explorar_pediu_abrir(int *indice) {
+  return explorar_pediu_abrir_ep(indice, NULL, NULL);
 }

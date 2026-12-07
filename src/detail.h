@@ -27,6 +27,13 @@ void detail_fechar(void);
 // Fecha sem a mola de saida (o player saiu para a home: ilha_minimizar).
 void detail_fechar_seco(void);
 int  detail_relogio_oculto(void);  // 1 no carrossel de titulos (cartao com vizinhos), ainda sem esticar: a ilha do relogio some
+// 1 com um modal do hero [spec] aberto: a ilha do relogio fica sob o veu.
+int  detail_cobre_ilha(void);
+// O gesto de OK do hero [spec] armado: a tecla fisica (okgesto_id; 0 = nenhum).
+// O despacho comum (app_evento) cancela com detail_ok_cancelar quando outra
+// tecla chega com o OK descido, e engole essa tecla ate o KEYUP dela.
+int  detail_ok_tecla_armada(void);
+void detail_ok_cancelar(void);
 int  detail_pediu_social(void);   // sempre 0 desde #407 (CIMA no topo nao abre Salvos/Avisos; AZUL/CH+ abre)
 int  detail_pediu_menu(void);   // 1 uma vez: ESQUERDA na borda pediu o menu lateral (a pagina NAO fecha; Voltar e quem sai)
 int  detail_pediu_relogio(void);      // CIMA no hero pediu a ilha do relogio, uma vez
@@ -52,6 +59,7 @@ int  detail_assentado(void);
 int  detail_indice(void);
 // Temporada e episodio em foco (1 = ha episodio; 0 = titulo sem episodios).
 int  detail_ep_foco(int *temporada, int *episodio);
+void detail_selecionar_episodio(int temporada, int episodio);
 int  detail_pediu_reproduzir(void);   // consome o pedido
 void detail_pedir_reproduzir(void);   // arma o pedido (OK no card de retomada)
 // True while an explicit Detail-screen playback request (Play / Start Over) is pending.
@@ -74,14 +82,44 @@ void detail_trilha_notar(void);
 // detail_pediu_marcar, que e "adicionar a lista" — o olho caia no mesmo `else`
 // do botao de fontes e nunca marcou nada.
 int  detail_pediu_assistido(void);
+// O mesmo pedido com a identidade do titulo (id, tipo); 0 sem pedido valido.
+int  detail_pediu_assistido_alvo(char *imdb, size_t n, char *tipo, size_t nt);
+// O mesmo, com a INTENCAO fixada no gesto: *marcar = 1 marcar, 0 desmarcar
+// (-1 = sem intencao, chamador legado). O roteador aplica esse valor.
+int  detail_pediu_assistido_intencao(char *imdb, size_t n, char *tipo, size_t nt, int *marcar);
+// A OBRA da pagina aberta (id + tipo da abertura, a confirmacao serie dela, ou
+// a serie de mesmo id que mudou de slot; nunca o filme homonimo). 0 sem pagina.
+int  detail_copia_obra(CatItem *saida);
 int  detail_pediu_amigos(char *imdb, size_t tam); // OK na ilha de amigos: o imdb do titulo, uma vez
 int  detail_pediu_marcar(void);       // botao "+"
 // The Detail actions the iOS vertical bar carries (the bar morphs per screen):
 // the same requests the on-screen buttons and the "More" island make.
 enum { DETAIL_BARRA_FONTES, DETAIL_BARRA_TRAILER, DETAIL_BARRA_VISTO, DETAIL_BARRA_LISTA };
 void detail_acao_barra(int acao);
+#ifdef NV_SHOT_HOOKS
+// Capturas: o que tem o foco AGORA na pagina, como a pessoa o ve (rotulo ja
+// traduzido; "" quando nada e focavel: leitor, trailer em tela cheia, transicao;
+// "#ilha-relogio" com o foco na ilha do relogio, que nao e da pagina).
+// Le o estado de producao; nao muda nada.
+void detail_shot_foco(char *dst, size_t n);
+// O instantaneo do More (id + tipo da obra e o T/E apresentado); 0 sem ele.
+int  detail_shot_mais_snap(char *id, size_t n, char *tipo, size_t nt, int *t, int *e);
+// A etiqueta que o circular de assistido do hero mostra AGORA (ja traduzida).
+void detail_shot_etiqueta_assistido(char *dst, size_t n);
+#endif
 int  detail_fonte_servidor(void); // consumes requested provider; -1 ordinary Sources
 int  detail_pediu_fontes_ep(int *temporada, int *episodio);
+// O alvo travado do ultimo pedido de reproducao da confirmacao do hero [spec]
+// (Start over / Resume): id do titulo, T/E (0/0 no filme) e o ciclo da pagina
+// (detail_ciclo) em que foi pedido. 1 uma vez; 0 sem alvo (pedido sem trava).
+int  detail_pediu_alvo_travado(char *imdb, size_t n, int *t, int *e, unsigned *ciclo);
+// O mesmo, com o TIPO da obra do pedido (o da copia que a confirmacao mostrou).
+int  detail_pediu_alvo_travado_obra(char *imdb, size_t n, char *tipo, size_t nt, int *t, int *e,
+                                    unsigned *ciclo);
+// A obra (id + tipo) do pedido na pagina AGORA: o slot da pagina se ainda e
+// ela; senao a mesma obra realocada (a pagina passa a apontar para la); -1 se
+// ela nao esta mais no catalogo (o pedido cai; nunca o homonimo de outro tipo).
+int  detail_ancorar_obra(const char *imdb, const char *tipo);
 int  detail_pediu_fontes(void);       // OK segurado, ou o botao "..."
 // O episodio travado junto com o pedido de fontes (toque no card com
 // "Escolher a fonte ao reproduzir", ou "Fontes deste episodio" no menu).

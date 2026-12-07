@@ -11,6 +11,7 @@
 
 static char *arquivo, *snapshot;
 static int perfil = 1;
+static int pinSnapshotConhecido = 1;
 static long long agora = 1757000000000LL;
 static ContaPerfil lista[4];
 static int nLista;
@@ -30,6 +31,9 @@ int dados_apagar(const char *nome) {
 int perfis_ativo(void) { return perfil; }
 int perfis_n(void) { return nLista; }
 const ContaPerfil *perfis_item(int i) { return i >= 0 && i < nLista ? &lista[i] : NULL; }
+int perfis_acesso_protegido(const ContaPerfil *p) {
+  return !p || !pinSnapshotConhecido || p->temPin;
+}
 int ajustes_cw_concluido(void) { return 90; }
 int   ajustes_cw_minimo(void)             { return 1; }
 static long long relogio(void) { return agora; }
@@ -80,6 +84,9 @@ int main(void) {
   gravar(1, "tt-c", 0, 0, 5700, 6000, agora + 9000);
   perfil = 2;
   assert(perfilcont_de(&lista[0], &c));
+  pinSnapshotConhecido = 0;
+  assert(!perfilcont_de(&lista[0], &c));
+  pinSnapshotConhecido = 1;
   assert(c.serie && c.t == 2 && c.e == 4);
   assert(!strcmp(c.titulo, "Os Bichos da Mata") && !strcmp(c.epNome, "A toca"));
   assert(!strcmp(c.poster, "http://x/b.jpg"));

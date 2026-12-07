@@ -1,9 +1,22 @@
 // Cliente assincrono da busca por frase do Farol — ver farolbusca.h.
-// Sem SDL, sem _Thread_local (compativel com NV_TPK40), sem log de frase/token/URL.
+// Sem SDL, sem armazenamento por thread (compativel com NV_TPK40), sem log de frase/token/URL.
 #include "farolbusca.h"
 #include "catalogo.h"
 #include "farolacha.h"
+#include "sensepolitica.h"
 extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void sensepolitica_atual(SensePoliticaSnap *snap) __attribute__((weak_import));
+extern int  sensepolitica_permite(const SensePolitica *p, const CatItem *ci) __attribute__((weak_import));
+extern int  sensepolitica_tem_restricao_dura(const SensePolitica *p) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak sensepolitica_atual
+#pragma weak sensepolitica_permite
+#pragma weak sensepolitica_tem_restricao_dura
+extern void sensepolitica_atual(SensePoliticaSnap *snap);
+extern int  sensepolitica_permite(const SensePolitica *p, const CatItem *ci);
+extern int  sensepolitica_tem_restricao_dura(const SensePolitica *p);
+#endif
 #include "faroltexto.h"
 #include "idbase.h"
 #include "perfilinfantil.h"
@@ -626,13 +639,21 @@ static int itemInfantilPermitido(const CatItem *c, int infantil) {
          perfil_infantil_classif_ok(c->classificacao);
 }
 
+static int itemPoliticaPermitido(const CatItem *c, int infantil,
+                                 const SensePolitica *pol) {
+  if (!itemInfantilPermitido(c, infantil)) return 0;
+  if (pol && sensepolitica_permite && !sensepolitica_permite(pol, c)) return 0;
+  return 1;
+}
+
 static int filtrarAchadosInfantis(const FarolAchado *ach, int nAch, unsigned rev,
-                                    int infantil, FarolBuscaItem *out, int max) {
+                                    int infantil, const SensePolitica *pol,
+                                    FarolBuscaItem *out, int max) {
   int i, k = 0;
   for (i = 0; i < nAch && k < max; i++) {
     const CatItem *c = farolacha_item(&ach[i], rev);
     if (!c) return -1;
-    if (!itemInfantilPermitido(c, infantil)) continue;
+    if (!itemPoliticaPermitido(c, infantil, pol)) continue;
     preencherItemDeCat(&out[k++], ach[i].indice, c, NULL,
                        ach[i].minutos, ach[i].motivo);
   }
@@ -642,12 +663,18 @@ static int filtrarAchadosInfantis(const FarolAchado *ach, int nAch, unsigned rev
 int farolbusca_resolver(FarolBuscaItem *out, int max, unsigned *revisaoOut) {
   FarolBuscaInfo info;
   FarolBuscaResp resp;
+  SensePoliticaSnap pSnap;
   unsigned semente;
-  int tentativa;
+  int tentativa, restrDura;
   int infantil = perfil_infantil_ativo() ? 1 : 0;
 
   if (revisaoOut) *revisaoOut = cat_revisao();
   if (!out || max < 1) return 0;
+
+  memset(&pSnap, 0, sizeof pSnap);
+  if (sensepolitica_atual) sensepolitica_atual(&pSnap);
+  restrDura = infantil ||
+              (sensepolitica_tem_restricao_dura && sensepolitica_tem_restricao_dura(&pSnap.pol));
 
   pthread_mutex_lock(&trava);
   info = estadoAtual;
@@ -667,12 +694,11 @@ int farolbusca_resolver(FarolBuscaItem *out, int max, unsigned *revisaoOut) {
                                      resp.ids[i].tipo, nCat);
         const CatItem *c = idx >= 0 ? cat_item(idx) : NULL;
         if (c) {
-          if (!itemInfantilPermitido(c, infantil)) continue;
+          if (!itemPoliticaPermitido(c, infantil, &pSnap.pol)) continue;
           preencherItemDeCat(&out[k++], idx, c, &resp.ids[i], 0, 0);
         } else {
-          // R2: no perfil infantil nunca devolve item fora do catalogo
-          // (sem classificacao segura confirmada).
-          if (infantil) continue;
+          // Sem confirmacao no catalogo vivo, restricao dura ou infantil omite.
+          if (restrDura) continue;
           preencherItemForaCat(&out[k++], &resp.ids[i]);
         }
       }
@@ -690,22 +716,22 @@ int farolbusca_resolver(FarolBuscaItem *out, int max, unsigned *revisaoOut) {
   // guardar indices entre quadros (toda chamada revalida cat_revisao()).
   for (tentativa = 0; tentativa < 3; tentativa++) {
     FarolAchado ach[64];
-    int lim = infantil ? 64 : (max < FAROL_BUSCA_IDS_MAX ? max : FAROL_BUSCA_IDS_MAX);
+    int lim = restrDura ? 64 : (max < FAROL_BUSCA_IDS_MAX ? max : FAROL_BUSCA_IDS_MAX);
     unsigned rev = 0;
     int nAch, k = 0;
     const char *gen = info.local.genero[0] ? info.local.genero : NULL;
 
     nAch = farolacha_listar_genero(info.local.intencao, info.local.maxMin,
                                    gen, ach, lim, semente, &rev);
-    k = filtrarAchadosInfantis(ach, nAch, rev, infantil, out, max);
+    k = filtrarAchadosInfantis(ach, nAch, rev, infantil, &pSnap.pol, out, max);
     if (k == 0 && gen) {
       nAch = farolacha_listar_rev(info.local.intencao, info.local.maxMin,
                                   ach, lim, semente, &rev);
-      k = filtrarAchadosInfantis(ach, nAch, rev, infantil, out, max);
+      k = filtrarAchadosInfantis(ach, nAch, rev, infantil, &pSnap.pol, out, max);
     }
     if (k == 0 && info.local.intencao != FA_SURPRESA) {
       nAch = farolacha_listar_rev(FA_SURPRESA, 0, ach, lim, semente, &rev);
-      k = filtrarAchadosInfantis(ach, nAch, rev, infantil, out, max);
+      k = filtrarAchadosInfantis(ach, nAch, rev, infantil, &pSnap.pol, out, max);
     }
     if (k >= 0 && cat_revisao() == rev) {
       if (revisaoOut) *revisaoOut = rev;
@@ -730,10 +756,16 @@ const CatItem *farolbusca_item(const FarolBuscaItem *it, unsigned revisao) {
 }
 
 int farolbusca_abrir_item(const FarolBuscaItem *it) {
-  int idx = -1, tentativa;
+  int idx = -1, tentativa, restrDura;
   int infantil = perfil_infantil_ativo() ? 1 : 0;
+  SensePoliticaSnap pSnap;
   CatItem novo;
   if (!it || (!it->imdb[0] && it->tmdb <= 0)) return -1;
+
+  memset(&pSnap, 0, sizeof pSnap);
+  if (sensepolitica_atual) sensepolitica_atual(&pSnap);
+  restrDura = infantil ||
+              (sensepolitica_tem_restricao_dura && sensepolitica_tem_restricao_dura(&pSnap.pol));
 
   // Sempre re-resolve pela identidade contra o catalogo vivo sob cat_revisao()
   // (nunca confia num indice de quadro anterior).
@@ -741,9 +773,9 @@ int farolbusca_abrir_item(const FarolBuscaItem *it) {
     unsigned rev = cat_revisao();
     int nCat = cat_n();
     int cand = procurarNoCatalogo(it->imdb, it->tmdb, it->tipo, nCat);
-    if (cand >= 0 && infantil) {
+    if (cand >= 0) {
       const CatItem *c = cat_item(cand);
-      if (!itemInfantilPermitido(c, 1)) {
+      if (!itemPoliticaPermitido(c, infantil, &pSnap.pol)) {
         if (cat_revisao() == rev) return -1;
         continue;
       }
@@ -755,9 +787,9 @@ int farolbusca_abrir_item(const FarolBuscaItem *it) {
   }
   if (idx >= 0) return idx;
 
-  // R2: no perfil infantil, nunca acrescenta nem abre item fora do catalogo
-  // sem classificacao segura confirmada.
-  if (infantil) return -1;
+  // R2 / restricao dura: nunca acrescenta nem abre item fora do catalogo
+  // sem conformidade comprovada.
+  if (restrDura) return -1;
 
   // Fora do catalogo: cartaz minimo pelo id (contrato de busca_pediu_abrir).
   memset(&novo, 0, sizeof novo);
@@ -772,8 +804,14 @@ int farolbusca_abrir_item(const FarolBuscaItem *it) {
 }
 
 int farolbusca_selecionar(const FarolBuscaItem *it) {
+  SensePoliticaSnap pSnap;
+  int infantil = perfil_infantil_ativo() ? 1 : 0, restrDura;
   if (!it || (!it->imdb[0] && it->tmdb <= 0)) return 0;
-  if (perfil_infantil_ativo()) {
+  memset(&pSnap, 0, sizeof pSnap);
+  if (sensepolitica_atual) sensepolitica_atual(&pSnap);
+  restrDura = infantil ||
+              (sensepolitica_tem_restricao_dura && sensepolitica_tem_restricao_dura(&pSnap.pol));
+  if (restrDura) {
     int tentativa, permitido = 0;
     if (!it->noCatalogo) return 0;
     for (tentativa = 0; tentativa < 3; tentativa++) {
@@ -781,7 +819,7 @@ int farolbusca_selecionar(const FarolBuscaItem *it) {
       int nCat = cat_n();
       int idx = procurarNoCatalogo(it->imdb, it->tmdb, it->tipo, nCat);
       const CatItem *c = idx >= 0 ? cat_item(idx) : NULL;
-      int ok = itemInfantilPermitido(c, 1);
+      int ok = c && itemPoliticaPermitido(c, infantil, &pSnap.pol);
       if (cat_revisao() == rev) {
         permitido = ok;
         break;

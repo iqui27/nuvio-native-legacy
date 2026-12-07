@@ -575,6 +575,8 @@ int  video_tem_atmos(void);
 // (video_definir_dv) nao entra aqui de proposito: ver o comentario em video.c.
 int  video_tem_dolby_vision(void);
 const char *video_hdr(void);   // hdrType cru: "none", "HDR10", "DolbyVision"...
+// Formato que o uMS reportou para o fluxo atual, nao um teste do painel. NULL se desconhecido.
+const char *video_webos_hdr_observado(void);
 // Dimensoes do QUADRO decodificado, do videoInfo. Sao elas que dao a proporcao
 // usada pelos modos de zoom do player.
 int  video_largura(void);
@@ -656,6 +658,7 @@ typedef struct {
   int tocando, iniciando;   // video_tocando / video_iniciando
   int dvCandidato;          // video_dv_candidato
   VideoDvFase dvFase;       // video_dv_fase
+  int buscaMove;            // 1: video_buscar move `pos` (0 = o coto mudo de sempre)
 } VideoSimulacao;
 // Capturas/testes: o que video_dv_tela e video_dv_recusar receberam (contagem
 // de chamadas e ultimo valor), para provar o mudo e a escolha do HDR10.

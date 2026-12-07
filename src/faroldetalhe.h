@@ -84,5 +84,6 @@ void  faroldetalhe_teste_fontes(const char *alvo,
                                 const FarolInfoFonte *f, int n,
                                 const FarolInfoCaps *caps);
 int   faroldetalhe_teste_json(const char *json, int nCand, Uint32 agoraMs);
+void  faroldetalhe_ocultar_qualidade(int ocultar);
 
 #endif

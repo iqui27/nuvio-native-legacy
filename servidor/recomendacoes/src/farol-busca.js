@@ -370,7 +370,7 @@ export function validarFiltroLlm(bruto) {
   return { ok: true, status: 200, filtro: { generos, duracao_max, decada, parecido_com, tipo } };
 }
 
-async function hmacHex(sal, texto) {
+export async function hmacHex(sal, texto) {
   const enc = new TextEncoder();
   const chave = await crypto.subtle.importKey(
     "raw", enc.encode(sal), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -378,7 +378,7 @@ async function hmacHex(sal, texto) {
   return [...new Uint8Array(sig)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-async function perfilInfantilNoBanco(env, id) {
+export async function perfilInfantilNoBanco(env, id) {
   try {
     const r = await env.DB.prepare("SELECT 1 AS ok FROM sala_infantil WHERE pessoa = ?").bind(id).first();
     return Boolean(r?.ok);
@@ -468,7 +468,7 @@ async function chamarLlm(cfg, pedido, fetchFn) {
   return validarFiltroLlm(texto);
 }
 
-async function tmdbGet(env, caminho, params, fetchFn) {
+export async function tmdbGet(env, caminho, params, fetchFn) {
   const qs = new URLSearchParams({ ...params, api_key: env.TMDB_KEY });
   const r = await fetchFn(`${TMDB_BASE}${caminho}?${qs.toString()}`, {
     headers: { accept: "application/json", "user-agent": UA },

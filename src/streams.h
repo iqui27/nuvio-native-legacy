@@ -193,6 +193,10 @@ void stream_folha_nome(const char *nome);
 // Indice no catalogo do conteudo da folha (-1: canal ou nenhum), para a logo
 // do titulo no lugar do nome (Ajustes > Texto das fontes > Logo do titulo).
 void stream_folha_item(int indice);
+// A GERACAO DA FOLHA que quem abre fixou com a identidade dela (app.c: id,
+// tipo, T/E). A escolha em "Arquivos desta fonte" a leva de volta
+// (stream_partes_escolheu_marca) para ser conferida antes da entrega.
+void stream_folha_marca(unsigned marca);
 // Folha de um CANAL ao vivo: a resolucao e o codec saem do nome (UHD/FHD/HD/SD,
 // H.265...) e entram no agrupamento e nos selos. Define tambem o contexto da
 // busca ANTES da selecao: canais ignoram filtros e regras de filme/episodio.
@@ -446,6 +450,7 @@ void stream_capacidades(int *hdr,int *dv,int *hevc,int *av1);
 void stream_definir_decoder4k(int hevc, int avc, int vp9, int av1);
 // Effective playback support: decode, conversion or passthrough. -1 unknown.
 void stream_definir_audio_capacidades(int truehd, int dts, int dtshd, int eac3, int ac3);
+void stream_audio_capacidades(int *truehd, int *dts, int *dtshd, int *eac3, int *ac3);
 int stream_incompat_padrao(int regra);
 // Erro Media3 no automatico: nao repetir tamanho/codec nesta lista. `renderer`
 // diz de onde veio o erro: 0 video, 1 audio, 2 desconhecido. Erros de audio

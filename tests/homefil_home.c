@@ -13,6 +13,7 @@ int main(int argc, char **argv) {
   static CatItem items[9];
   CatFileira rows[3] = {0};
   assert(argc == 2);
+  dados_iniciar(NULL);
   homeCom(HOME_LAYOUT_MODERNA, 1);
   fil_definir_limite(3);
   for (int i = 0; i < 3; i++) {
@@ -95,7 +96,7 @@ int main(int argc, char **argv) {
     ColSource *s = col_folder(0)->sources;
     snprintf(s[0].catId, sizeof s[0].catId, "missing");
     cf_definir_perfil(2); cf_definir_perfil(1);
-    assert(cf_alternar(col_folder(0)));
+    assert(cf_fixada("pin"));
     sincronizarFileiras();
     f = &fileiras[row("colpin_pin")];
     assert(f->tipo == FILEIRA_CATALOGOS && f->n == 1);

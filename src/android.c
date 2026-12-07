@@ -6,9 +6,11 @@
 #include "tvhome.h"
 #include "ajustes.h"
 #include "perfis.h"
+#include "admin.h"
 #include "perfilinfantil.h"
 #include "sessao.h"
 #include "proximo.h"
+#include "cwordem.h"
 #include "jsw.h"
 #include <time.h>
 #include <SDL2/SDL.h>
@@ -684,7 +686,7 @@ void android_etapa(const char *nome) {
 void android_quadro(void) { __atomic_add_fetch(&quadrosFeitos, 1, __ATOMIC_RELAXED); }
 
 /* SDL thread only. Coalesce progress saves and asynchronous Home refreshes. */
-void android_tv_home(int ready) {
+static void tvHomeAtualizar(int ready, int forcar) {
   static Uint32 last;
   static int supported = -1, previousProfile = -1;
   static char *previous;
@@ -693,9 +695,13 @@ void android_tv_home(int ready) {
   static TvHomeItem items[TVHOME_MAX];
   if (supported == 0) return;
   Uint32 now = SDL_GetTicks();
-  int profile = ready && sessao_logada() && ajustes_tv_home() && !perfil_infantil_ativo()
-                  ? perfis_ativo() : 0;
-  if (previousProfile == profile && now - last < 2000) return;
+  int ativo = perfis_ativo();
+  const ContaPerfil *cp = perfis_item_ativo();
+  int temPin = (cp && cp->temPin) || admin_perfil_pin_definido(ativo);
+  int profile = ready && sessao_logada() && ajustes_tv_home() &&
+                  ajustes_cw_ligado() && !perfil_infantil_ativo() && !temPin
+                  ? ativo : 0;
+  if (!forcar && previousProfile == profile && now - last < 2000) return;
   last = now;
   JNIEnv *env = SDL_AndroidGetJNIEnv();
   jobject act = env ? SDL_AndroidGetActivity() : NULL;
@@ -709,19 +715,26 @@ void android_tv_home(int ready) {
   int count = profile ? prog_ler(records, PROG_MAX) : 0;
   int cardCount = profile ? cat_copiar_fileira("continue_watching", cards, TVHOME_MAX, NULL) : 0;
   if (cardCount < 0) cardCount = 0;
-  /* Resolve completed anchors using the same next-episode policy as Home. */
+  int kept = 0, proximo = ajustes_cw_proximo();
+  /* Resolve completed anchors and align filters with Home Continue Watching. */
   for (int i = 0; i < cardCount; i++) {
-    CatItem *c = &cards[i];
-    if (c->progresso < ajustes_cw_concluido()) continue;
-    int idx = cat_indice_titulo(c->imdb, cat_indice_por_imdb(c->imdb));
-    ProxSugestao next;
-    if (idx >= 0 && prox_seguinte(c, cat_episodio(idx, 0), cat_n_episodios(idx),
-        ajustes_cw_concluido(), (long long)time(NULL) * 1000, &next)) {
-      c->temporada = next.temporada; c->episodio = next.episodio; c->progresso = 0;
-      snprintf(c->nomeEpisodio, sizeof c->nomeEpisodio, "%s", next.nome);
+    CatItem c = cards[i];
+    if (cwo_e_futuro(c.imdb)) continue;
+    if (c.progresso >= ajustes_cw_concluido()) {
+      if (!proximo) continue;
+      int idx = cat_indice_titulo(c.imdb, cat_indice_por_imdb(c.imdb));
+      ProxSugestao next;
+      if (idx >= 0 && prox_seguinte(&c, cat_episodio(idx, 0), cat_n_episodios(idx),
+          ajustes_cw_concluido(), (long long)time(NULL) * 1000, &next)) {
+        c.temporada = next.temporada; c.episodio = next.episodio; c.progresso = 0;
+        snprintf(c.nomeEpisodio, sizeof c.nomeEpisodio, "%s", next.nome);
+      }
+    } else if (!proximo && c.progresso == 0 && !strcmp(c.tipo, "series")) {
+      continue;
     }
+    cards[kept++] = c;
   }
-  int n = tvhome_select(records, count, cards, cardCount, profile,
+  int n = tvhome_select(records, count, cards, kept, profile,
                          ajustes_cw_minimo(), ajustes_cw_concluido(), items, TVHOME_MAX);
   Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w);
   jsw_ci(&w, "profile", profile);
@@ -756,6 +769,9 @@ done:
   if (cls) (*env)->DeleteLocalRef(env, cls);
   (*env)->DeleteLocalRef(env, act);
 }
+
+void android_tv_home(int ready) { tvHomeAtualizar(ready, 0); }
+void android_tv_home_agora(int ready) { tvHomeAtualizar(ready, 1); }
 
 JNIEXPORT jstring JNICALL
 Java_space_nuvio_nativelegacy_NuvioActivity_nativeEtapa(JNIEnv *env, jobject act) {

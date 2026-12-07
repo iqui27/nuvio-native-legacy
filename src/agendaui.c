@@ -1754,20 +1754,18 @@ static void cabecalhoIlha(const AgC1 *L) {
 // esvanecendo para o neutro (branco a 12%) — o degrade do mockup em faixas.
 // Segue o DOCUMENTO: o acento e o comeco da agenda (hoje), nao o topo da ilha.
 static void fioC1(const AgC1 *L, float y0, float y1) {
-  float ar, ag, ab, x = L->lsX + P(18) - P(1.5f), passo = P(8), y, gr;
+  float ar, ag, ab, x = L->lsX + P(18) - P(1.5f), gr, yMid;
+  if (y1 <= y0) return;
   ajustes_acento(&ar, &ag, &ab);
   gr = (y1 - y0) * 0.4f;
   if (gr > P(420)) gr = P(420);
   if (gr < 1.0f) gr = 1.0f;
-  for (y = y0; y < y1; y += passo) {
-    float h = y + passo > y1 ? y1 - y : passo;
-    float t = (y - y0) / gr;
-    if (y + h < L->lsY || y > L->lsY + L->lsH) continue;
-    if (t > 1.0f) t = 1.0f;
-    gfx_cor((GfxRect){ x, y, P(3), h }, 0.0f,
-            ar + (1.0f - ar) * t, ag + (1.0f - ag) * t, ab + (1.0f - ab) * t,
-            1.0f - 0.88f * t);
-  }
+  yMid = y0 + gr;
+  if (yMid > y1) yMid = y1;
+  gfx_rect((GfxRect){ x, y0, P(3), yMid - y0 }, 0, GFX_VEU_CSS, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.12f);
+  gfx_rect((GfxRect){ x, y0, P(3), yMid - y0 }, 0, GFX_VEU_CSS, 1.0f, 1.0f, 1.0f, 0.0f, ar, ag, ab, 1.0f);
+  if (y1 > yMid)
+    gfx_cor((GfxRect){ x, yMid, P(3), y1 - yMid }, 0.0f, 1.0f, 1.0f, 1.0f, 0.12f);
 }
 
 // O PONTO de cada linha no fio: 14 px, miolo #2a2d33 e aro de 3 a 35%; o da

@@ -7,6 +7,13 @@
 #include <time.h>
 #include <unistd.h>
 
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void sensesofa_reavaliar(void) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak sensesofa_reavaliar
+extern void sensesofa_reavaliar(void);
+#endif
+
 #define ARQ "admin-pin.txt"   // "v1 <sal hex 32> <hash hex 64>\n"
 #define VOLTAS 4096
 
@@ -79,10 +86,22 @@ static int perfilArquivo(int profile,char file[48]) {
   snprintf(file,48,"profile-pin-%d.txt",profile);return 1;
 }
 int admin_perfil_pin_definido(int profile) { char file[48];return perfilArquivo(profile,file) && definidoArquivo(file); }
-int admin_perfil_pin_definir(int profile,const char *pin) { char file[48];return perfilArquivo(profile,file) && definirArquivo(file,pin); }
+int admin_perfil_pin_definir(int profile,const char *pin) {
+  char file[48];
+  if (!perfilArquivo(profile,file) || !definirArquivo(file,pin)) return 0;
+  if (sensesofa_reavaliar) sensesofa_reavaliar();
+  return 1;
+}
 int admin_perfil_pin_conferir(int profile,const char *pin) { char file[48];return perfilArquivo(profile,file) && conferirArquivo(file,pin); }
-void admin_perfil_pin_remover(int profile) { char file[48];if(perfilArquivo(profile,file))dados_apagar(file); }
+void admin_perfil_pin_remover(int profile) {
+  char file[48];
+  if (perfilArquivo(profile,file)) {
+    dados_apagar(file);
+    if (sensesofa_reavaliar) sensesofa_reavaliar();
+  }
+}
 void admin_pin_esquecer(void) {
   dados_apagar(ARQ);
   for(int p=1;p<=32;p++) { char file[48];perfilArquivo(p,file);dados_apagar(file); }
+  if (sensesofa_reavaliar) sensesofa_reavaliar();
 }

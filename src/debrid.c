@@ -133,6 +133,53 @@ static void tbPlanoConsultar(void) {
 }
 #endif
 
+typedef struct {
+  int      n;
+  unsigned ms[DEBRID_SAUDE_JANELA];
+  uint8_t  ok[DEBRID_SAUDE_JANELA];
+} SaudeObs;
+static SaudeObs saudeObs[SN];
+
+static void saudeZerar(int q) {
+  if (q >= 0 && q < SN) memset(&saudeObs[q], 0, sizeof saudeObs[q]);
+}
+
+static unsigned long saudeAgoraMs(void) {
+  struct timespec ts;
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+  return (unsigned long)ts.tv_sec * 1000ul + (unsigned long)(ts.tv_nsec / 1000000ul);
+}
+
+static void saudeEmpurrar(int q, unsigned ms, int ok) {
+  SaudeObs *s;
+  if (q < 0 || q >= SN) return;
+  s = &saudeObs[q];
+  if (s->n >= DEBRID_SAUDE_JANELA) {
+    memmove(s->ms, s->ms + 1, sizeof s->ms[0] * (DEBRID_SAUDE_JANELA - 1));
+    memmove(s->ok, s->ok + 1, sizeof s->ok[0] * (DEBRID_SAUDE_JANELA - 1));
+    s->n = DEBRID_SAUDE_JANELA - 1;
+  }
+  s->ms[s->n] = ms > 600000u ? 600000u : ms;
+  s->ok[s->n] = ok ? 1 : 0;
+  s->n++;
+}
+
+static int adStatusSintetico(int st, const char *r);
+static int contem(const char *r, const char *s);
+static int saudeHttpOk(int q, int st, const char *r) {
+  if (!r || st <= 0 || st >= 500 || st == 408 || st == 429 || st == 401) return 0;
+  if (debrid_eh_sem_plano(st, r)) return 0;
+  if (q == SAD && adStatusSintetico(st, r) >= 400) return 0;
+  if (r && (strstr(r, "BAD_TOKEN") || strstr(r, "Invalid API key") ||
+            strstr(r, "Invalid API Key") || strstr(r, "Not logged in") ||
+            strstr(r, "AUTH_ERROR") || strstr(r, "NO_AUTH")))
+    return 0;
+  if (st == 403 && r && !contem(r, "not cached") && !contem(r, "not_cached") &&
+      !contem(r, "uncached") && !strchr(r, '{'))
+    return 0;
+  return 1;
+}
+
 const char *debrid_servico_nome(int q) { return q >= 0 && q < SN ? nomeServ[q] : ""; }
 const char *debrid_servico_id(int q) { return q >= 0 && q < SN ? idServ[q] : ""; }
 // Um resultado negativo vencido precisa chegar ao resolvedor para ser reconsultado.
@@ -254,6 +301,7 @@ static void efetiva(int q) {
       if (k[0]) tbPlanoConsultar();
 #endif
     }
+    saudeZerar(q);
   }
   snprintf(chave[q], sizeof chave[q], "%s", k);
   pthread_mutex_unlock(&contaMutex);
@@ -298,6 +346,9 @@ void debrid_abrir_sessao(uint64_t sessao) {
     atomic_store(&recusado[q], 0); atomic_store(&semPlano[q], 0); atomic_store(&avisado[q], 0);
     efetiva(q);
   }
+  pthread_mutex_lock(&contaMutex);
+  for (q = 0; q < SN; q++) saudeZerar(q);
+  pthread_mutex_unlock(&contaMutex);
   pthread_mutex_unlock(&chaveTrava);
 }
 
@@ -392,6 +443,7 @@ void debrid_esquecer(void) {
     atomic_store(&avisado[q], 0);
     pthread_mutex_lock(&contaMutex);
     contaConsultada[q] = contaAte[q] = 0; contaEstado[q] = 0;
+    saudeZerar(q);
     pthread_mutex_unlock(&contaMutex);
     efetiva(q);
   }
@@ -618,24 +670,57 @@ static void magnetMontar(const char *h, int fileIdx, const char *hashDica, char 
 // aceita ?apikey= por compatibilidade e diz em texto que o cabecalho existe
 // justamente para a chave NAO entrar em registro de servidor nem em Referer.
 // A unica excecao e o requestdl do TorBox, mais abaixo.
+static void saudeRegistrar(int q, unsigned ms, int ok, const char *cred, uint64_t sessReq, int checarCtx) {
+  const DebridContexto *c = checarCtx ? contextoDoFio() : NULL;
+  if (!cred || !cred[0] || q < 0 || q >= SN) return;
+  pthread_mutex_lock(&chaveTrava);
+  if (atomic_load(&habilitado) && sessReq == sessaoAtual &&
+      (!checarCtx || contextoValeSemTrava(c))) {
+    pthread_mutex_lock(&contaMutex);
+    if (!strcmp(chave[q], cred)) saudeEmpurrar(q, ms, ok);
+    pthread_mutex_unlock(&contaMutex);
+  }
+  pthread_mutex_unlock(&chaveTrava);
+}
+
 static char *get_auth(const char *base, const char *rota, int qual, int *st) {
-  char url[900], auth[260];
+  char url[900], auth[260], cred[200], *res;
   const char *cab[2];
+  const DebridContexto *ctx = contextoDoFio();
+  int codigo = 0;
+  unsigned long t0, dt;
   if (!contextoVale()) { if (st) *st = 0; return NULL; }
+  snprintf(cred, sizeof cred, "%s", chaveDoFio(qual));
   snprintf(url, sizeof url, "%s/%s", base, rota);
-  snprintf(auth, sizeof auth, "Authorization: Bearer %s", chaveDoFio(qual));
+  snprintf(auth, sizeof auth, "Authorization: Bearer %s", cred);
   cab[0] = auth; cab[1] = NULL;
-  return rede_baixar_st(url, 15, cab, st);
+  t0 = saudeAgoraMs();
+  res = rede_baixar_st(url, 15, cab, &codigo);
+  dt = saudeAgoraMs() - t0;
+  if (st) *st = codigo;
+  if (contextoVale() && ctx)
+    saudeRegistrar(qual, (unsigned)dt, saudeHttpOk(qual, codigo, res), cred, ctx->sessao, 1);
+  return res;
 }
 static char *post_form(const char *base, const char *rota, int qual,
                        const char *corpo, int *st) {
-  char url[900], auth[260];
+  char url[900], auth[260], cred[200], *res;
   const char *cab[3];
+  const DebridContexto *ctx = contextoDoFio();
+  int codigo = 0;
+  unsigned long t0, dt;
   if (!contextoVale()) { if (st) *st = 0; return NULL; }
+  snprintf(cred, sizeof cred, "%s", chaveDoFio(qual));
   snprintf(url, sizeof url, "%s/%s", base, rota);
-  snprintf(auth, sizeof auth, "Authorization: Bearer %s", chaveDoFio(qual));
+  snprintf(auth, sizeof auth, "Authorization: Bearer %s", cred);
   cab[0] = auth; cab[1] = "Content-Type: application/x-www-form-urlencoded"; cab[2] = NULL;
-  return rede_postar_st(url, 15, cab, corpo, st);
+  t0 = saudeAgoraMs();
+  res = rede_postar_st(url, 15, cab, corpo, &codigo);
+  dt = saudeAgoraMs() - t0;
+  if (st) *st = codigo;
+  if (contextoVale() && ctx)
+    saudeRegistrar(qual, (unsigned)dt, saudeHttpOk(qual, codigo, res), cred, ctx->sessao, 1);
+  return res;
 }
 static int ok2xx(const char *r, int st) { return r && st >= 200 && st < 300; }
 
@@ -1107,8 +1192,19 @@ static char *tbCriarCom(const char *chaveTB, const char *magnet, int soCache, in
   return rede_postar_st(url, 15, cab, corpo, st);
 }
 static char *tb_criar(const char *magnet, int soCache, int *st) {
+  const DebridContexto *ctx = contextoDoFio();
+  char cred[200], *res;
+  int codigo = 0;
+  unsigned long t0, dt;
   if (!contextoVale()) { if (st) *st = 0; return NULL; }
-  return tbCriarCom(chaveDoFio(STB), magnet, soCache, st);
+  snprintf(cred, sizeof cred, "%s", chaveDoFio(STB));
+  t0 = saudeAgoraMs();
+  res = tbCriarCom(cred, magnet, soCache, &codigo);
+  dt = saudeAgoraMs() - t0;
+  if (st) *st = codigo;
+  if (contextoVale() && ctx)
+    saudeRegistrar(STB, (unsigned)dt, saudeHttpOk(STB, codigo, res), cred, ctx->sessao, 1);
+  return res;
 }
 
 // PRONTO PARA requestdl? Em cache o mylist ja vem com download_finished (ou
@@ -1663,17 +1759,21 @@ int debrid_testar_conta(int q, char *msg, unsigned n, char *data, unsigned nd) {
     char *r, b[64] = "", status[32] = "", k[200], auth[260];
     const char *cab[] = { auth, "Content-Type: application/x-www-form-urlencoded", NULL };
     int st = 0, plano = -2;
+    unsigned long t0, dt;
     snprintf(k, sizeof k, "%s", chave[q]);
     snprintf(auth, sizeof auth, "Authorization: Bearer %s", k);
     pthread_mutex_unlock(&contaMutex);
+    t0 = saudeAgoraMs();
     if (q == SPM) {
       char enc[600], corpo[620];
       urlenc(enc, sizeof enc, k);
       snprintf(corpo, sizeof corpo, "apikey=%s", enc);
       r = rede_postar_st(PM "/account/info", 15, cab, corpo, &st);
     } else r = rede_baixar_st(q == SRD ? RD "/user" : TB "/user/me?settings=false", 15, cab, &st);
+    dt = saudeAgoraMs() - t0;
     if (st == 401 || (r && (strstr(r, "BAD_TOKEN") || strstr(r, "Invalid API key")
         || strstr(r, "Invalid API Key") || strstr(r, "Not logged in")))) e = 3;
+    else if (debrid_eh_sem_plano(st, r)) e = 2;
     else if (ok2xx(r, st)) {
       if (q == SRD && js_texto(r, NULL, "type", status, sizeof status)
           && js_tem(r, NULL, "premium") && js_texto(r, NULL, "expiration", b, sizeof b)) {
@@ -1694,6 +1794,7 @@ int debrid_testar_conta(int q, char *msg, unsigned n, char *data, unsigned nd) {
         }
       }
     }
+    int httpOk = ok2xx(r, st);
     free(r);
     pthread_mutex_lock(&contaMutex);
     // A pessoa pode trocar a chave ou sair da conta durante a consulta.
@@ -1703,6 +1804,7 @@ int debrid_testar_conta(int q, char *msg, unsigned n, char *data, unsigned nd) {
       if (msg && n) snprintf(msg, n, "sem resposta válida");
       return 0;
     }
+    saudeEmpurrar(q, (unsigned)dt, (httpOk && e == 1));
     contaConsultada[q] = agora; contaAte[q] = ate; contaEstado[q] = e;
     if (q == STB) {
       // A failed check keeps a plan already read (a network blip is not a downgrade).
@@ -1914,15 +2016,17 @@ int debrid_resolver_escolhido(const char *infoHash, int fileIdx, char *url,
 // sai "sem chave".
 static int contaEntrar(DebridContexto *c);
 static void contaSair(int aberto);
-static int tbChave(char *dst, size_t n) {
+static int tbChaveSessao(char *dst, size_t n, uint64_t *sess) {
   int ok;
   if (!atomic_load(&habilitado)) { if (dst && n) dst[0] = 0; return 0; }
   pthread_mutex_lock(&chaveTrava);
   snprintf(dst, n, "%s", chave[STB]);
   ok = dst[0] != 0;
+  if (sess) *sess = sessaoAtual;
   pthread_mutex_unlock(&chaveTrava);
   return ok;
 }
+static int tbChave(char *dst, size_t n) { return tbChaveSessao(dst, n, NULL); }
 
 int debrid_tb_disponivel(void) {
   char k[200];
@@ -1931,10 +2035,13 @@ int debrid_tb_disponivel(void) {
 }
 
 char *debrid_tb_mylist(int usenet, int id, int pagina, int fresco, int *st) {
-  char url[300], auth[260], k[200];
+  char url[300], auth[260], k[200], *r;
   const char *cab[2];
+  uint64_t sessReq = 0;
+  int codigo = 0;
+  unsigned long t0, dt;
   if (st) *st = 0;
-  if (!tbChave(k, sizeof k)) return NULL;
+  if (!tbChaveSessao(k, sizeof k, &sessReq)) return NULL;
   if (id > 0)
     snprintf(url, sizeof url, TB "/%s/mylist?id=%d%s", usenet ? "usenet" : "torrents", id,
              fresco ? "&bypass_cache=true" : "");
@@ -1943,7 +2050,12 @@ char *debrid_tb_mylist(int usenet, int id, int pagina, int fresco, int *st) {
              pagina * DEBRID_TB_PAGINA, DEBRID_TB_PAGINA, fresco ? "&bypass_cache=true" : "");
   snprintf(auth, sizeof auth, "Authorization: Bearer %s", k);
   cab[0] = auth; cab[1] = NULL;
-  return rede_baixar_st(url, 20, cab, st);
+  t0 = saudeAgoraMs();
+  r = rede_baixar_st(url, 20, cab, &codigo);
+  dt = saudeAgoraMs() - t0;
+  if (st) *st = codigo;
+  saudeRegistrar(STB, (unsigned)dt, saudeHttpOk(STB, codigo, r), k, sessReq, 0);
+  return r;
 }
 
 // O requestdl leva o token NA QUERY (ver resolverTB): esta URL nunca vai para
@@ -1952,14 +2064,19 @@ int debrid_tb_link(int usenet, int id, int arquivo, char *url, unsigned n) {
   char u[1200], k[200];
   const char *cab[1];
   char *r; int st = 0, ok;
+  uint64_t sessReq = 0;
+  unsigned long t0, dt;
   if (url && n) url[0] = 0;
-  if (!url || n == 0 || id <= 0 || arquivo < 0 || !tbChave(k, sizeof k)) return 0;
+  if (!url || n == 0 || id <= 0 || arquivo < 0 || !tbChaveSessao(k, sizeof k, &sessReq)) return 0;
   cab[0] = NULL;
   if (usenet)
     snprintf(u, sizeof u, TB "/usenet/requestdl?token=%s&usenet_id=%d&file_id=%d&redirect=false", k, id, arquivo);
   else
     snprintf(u, sizeof u, TB "/torrents/requestdl?token=%s&torrent_id=%d&file_id=%d&redirect=false", k, id, arquivo);
+  t0 = saudeAgoraMs();
   r = rede_baixar_st(u, 15, cab, &st);
+  dt = saudeAgoraMs() - t0;
+  saudeRegistrar(STB, (unsigned)dt, saudeHttpOk(STB, st, r), k, sessReq, 0);
   ok = ok2xx(r, st) && js_texto_raiz(r, "data", url, n) && !strncmp(url, "http", 4);
   if (!ok) {
     // O texto do proprio TorBox (sem chave nem URL): "error"/"detail" dizem se
@@ -2464,4 +2581,81 @@ int debrid_conta_link(int q, const char *id, const char *arquivo, uint64_t bytes
                 : rdLinkDoItem(id, arquivo, bytes, fileIdx, url, n, &sumiu) == 1;
   contaSair(aberto);
   return ok && url[0];
+}
+
+static int cmpDebridMs(const void *a, const void *b) {
+  unsigned x = *(const unsigned *)a, y = *(const unsigned *)b;
+  return (x > y) - (x < y);
+}
+
+int debrid_saude_copiar(int servico, DebridSaude *out) {
+  unsigned v[DEBRID_SAUDE_JANELA];
+  int k = 0;
+  if (out) memset(out, 0, sizeof *out);
+  if (!out || servico < 0 || servico >= SN) return 0;
+
+  pthread_mutex_lock(&chaveTrava);
+  pthread_mutex_lock(&contaMutex);
+  out->servico = servico;
+  out->configurado = chave[servico][0] != 0;
+  {
+    const SaudeObs *s = &saudeObs[servico];
+    int seg = 0;
+    out->amostras = s->n;
+    for (int i = 0; i < s->n && i < DEBRID_SAUDE_JANELA; i++) {
+      out->janelaMs[i] = s->ms[i];
+      out->janelaOk[i] = s->ok[i];
+      if (s->ok[i]) {
+        v[k++] = s->ms[i];
+        out->respostas++;
+      }
+    }
+    for (int i = s->n - 1; i >= 0 && !s->ok[i]; i--) seg++;
+    out->falhasSeguidas = seg;
+  }
+  {
+    int sp = atomic_load(&semPlano[servico]);
+    int ce = contaEstado[servico];
+    int rec = atomic_load(&recusado[servico]);
+    out->contaRecusada = (sp == 2 || ce == 3 || rec == 401);
+    out->semPlano = (sp == 1 || ce == 2);
+  }
+  pthread_mutex_unlock(&contaMutex);
+  pthread_mutex_unlock(&chaveTrava);
+
+  if (k > 0) {
+    qsort(v, (size_t)k, sizeof v[0], cmpDebridMs);
+    out->medianaMs = v[k / 2];
+  }
+  return 1;
+}
+
+int debrid_saude_lento(const DebridSaude *s, unsigned limiteMs) {
+  int acima = 0;
+  if (!s || s->amostras < 3 || limiteMs == 0) return 0;
+  for (int i = 0; i < s->amostras && i < DEBRID_SAUDE_JANELA; i++) {
+    if (!s->janelaOk[i] || s->janelaMs[i] > limiteMs) acima++;
+  }
+  return acima * 3 >= s->amostras * 2;
+}
+
+void debrid_saude_registrar_teste(int servico, unsigned ms, int ok, int contaRecusada, int semPlanoArg) {
+  if (servico < 0 || servico >= SN) return;
+  pthread_mutex_lock(&chaveTrava);
+  pthread_mutex_lock(&contaMutex);
+  if (ok < 0) saudeZerar(servico);
+  else saudeEmpurrar(servico, ms, ok);
+  if (contaRecusada) {
+    atomic_store(&semPlano[servico], 2);
+    contaEstado[servico] = 3;
+  } else if (semPlanoArg) {
+    atomic_store(&semPlano[servico], 1);
+    contaEstado[servico] = 2;
+  } else if (ok != 0) {
+    atomic_store(&semPlano[servico], 0);
+    contaEstado[servico] = ok > 0 ? 1 : 0;
+    atomic_store(&recusado[servico], 0);
+  }
+  pthread_mutex_unlock(&contaMutex);
+  pthread_mutex_unlock(&chaveTrava);
 }

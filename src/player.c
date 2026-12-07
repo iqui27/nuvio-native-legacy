@@ -128,6 +128,7 @@ extern __attribute__((weak)) const FarolVeredito *farol_veredito(void);
 extern __attribute__((weak)) void farol_sessao_reiniciar(void);
 extern __attribute__((weak)) void farol_registrar_acao(int acao);
 extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
+__attribute__((weak)) void wsenvio_suprimir_visto(int ativar) { (void)ativar; }
 extern __attribute__((weak)) const char *farolregra_acao_texto(int acao);
 extern __attribute__((weak)) void farolacao_fonte_encerrar(void);
 #include "farolacao_rede.h"
@@ -892,7 +893,16 @@ static double duracaoTexto(const char *s) {
 }
 static int credFonteAtual;
 static int retomadaAplicada, retomarPct;
+#ifdef NV_SHOT_HOOKS
+// Capturas (Fluxo 02): o ponto de retomada que esta abertura vai aplicar (%%
+// do episodio; 0 = do inicio). So le.
+int player_shot_retomada_pct(void) { return retomarPct; }
+#endif
 static double retomarFonteSeg = -1.0;
+#ifdef NV_SHOT_HOOKS
+// Capturas: o ponto (s) do arquivo que a fonte desta abertura vai buscar (-1 = nenhum).
+double player_shot_retomada_fonte(void) { return retomarFonteSeg; }
+#endif
 // BASE DO VISTO (#205): o registro do ponto retomado, lido UMA vez por episodio
 // (baseT/baseE) e nunca no fechamento — reler contaria de novo o que a
 // suspensao (player_suspender) ja gravou. baseDur 0 = retomada so pelo
@@ -1424,6 +1434,15 @@ static int erroAcaoExecutavel(int acao) {
     case FAROL_A_FONTE_SEM_DV:
     case FAROL_A_FONTE_SEM_DTS:
     case FAROL_A_FONTE_MENOR:
+    case FAROL_A_FONTE_OUTRO_FORMATO:
+    case FAROL_A_CONVERTER_AUDIO:
+    case FAROL_A_TROCAR_FAIXA:
+    case FAROL_A_ALIVIAR_REABRIR:
+    case FAROL_A_RECONECTAR_REDE:
+    case FAROL_A_LIMPAR_CACHE:
+    case FAROL_A_BUFFER_MAIOR:
+    case FAROL_A_DESLIGAR_HDR:
+    case FAROL_A_ISOLAR_ADDON:
     case FAROL_A_PLAYER_EXTERNO:
     case FAROL_A_ABRIR_DEBRID:
     case FAROL_A_RECONECTAR_DEBRID:
@@ -1451,16 +1470,25 @@ static const char *erroFarolChave(void) {
 }
 static const char *erroFarolIcone(int acao) {
   switch (acao) {
-    case FAROL_A_PROXIMA_FONTE:     return "pl_skip-forward";
-    case FAROL_A_FONTE_SEM_DV:      return "pl_eye-off";
-    case FAROL_A_FONTE_SEM_DTS:     return "pl_audio-lines";
-    case FAROL_A_FONTE_MENOR:       return "pl_layers";
-    case FAROL_A_PLAYER_EXTERNO:    return "aj_external-link";
+    case FAROL_A_PROXIMA_FONTE:       return "pl_skip-forward";
+    case FAROL_A_FONTE_SEM_DV:        return "pl_eye-off";
+    case FAROL_A_FONTE_SEM_DTS:       return "pl_audio-lines";
+    case FAROL_A_FONTE_MENOR:         return "pl_layers";
+    case FAROL_A_FONTE_OUTRO_FORMATO: return "pl_layers";
+    case FAROL_A_CONVERTER_AUDIO:
+    case FAROL_A_TROCAR_FAIXA:        return "pl_audio-lines";
+    case FAROL_A_ALIVIAR_REABRIR:     return "aj_wrench";
+    case FAROL_A_RECONECTAR_REDE:     return "aj_wifi";
+    case FAROL_A_LIMPAR_CACHE:        return "aj_rotate-cw";
+    case FAROL_A_BUFFER_MAIOR:        return "aj_volume-2";
+    case FAROL_A_DESLIGAR_HDR:        return "pl_eye-off";
+    case FAROL_A_ISOLAR_ADDON:        return "aj_pause";
+    case FAROL_A_PLAYER_EXTERNO:      return "aj_external-link";
     case FAROL_A_ABRIR_DEBRID:
-    case FAROL_A_RECONECTAR_DEBRID: return "aj_key";
-    case FAROL_A_TENTAR_DE_NOVO:    return "aj_rotate-cw";
-    case FAROL_A_ENVIAR_REGISTRO:   return "aj_send";
-    default:                        return NULL;
+    case FAROL_A_RECONECTAR_DEBRID:   return "aj_key";
+    case FAROL_A_TENTAR_DE_NOVO:      return "aj_rotate-cw";
+    case FAROL_A_ENVIAR_REGISTRO:     return "aj_send";
+    default:                          return NULL;
   }
 }
 static const char *erroBotaoChave(int i) {
@@ -1483,7 +1511,8 @@ static void erroExecutarFarol(void) {
   int acao = erroFarolAcao;
   if (acao == FAROL_A_NENHUMA) return;
   if (acao == FAROL_A_PROXIMA_FONTE || acao == FAROL_A_FONTE_SEM_DV ||
-      acao == FAROL_A_FONTE_SEM_DTS || acao == FAROL_A_FONTE_MENOR) {
+      acao == FAROL_A_FONTE_SEM_DTS || acao == FAROL_A_FONTE_MENOR ||
+      acao == FAROL_A_FONTE_OUTRO_FORMATO) {
     if (farolacao_fonte_executar && farolacao_fonte_executar(acao, 0)) {
       if (farol_sessao_reiniciar) farol_sessao_reiniciar();
       player_voltar_a_esperar();
@@ -1862,11 +1891,32 @@ void player_definir_resolvedor_variante(int (*fn)(const char *id, char *url, siz
   avVarResolverTeste = fn;
 }
 
-static void erroFonteSemFailover(void) {
+void player_registrar_erro_farol_silencioso(void) {
 #ifdef NV_ANDROID
   int erroFalhou = video_falhou();
   int erroIdentificado = erroFalhou ? video_erro_identificado() : 0;
 #endif
+  const char *err = video_erro_texto();
+  int http = 0, causa = fontesonda_causa(err, &http);
+  FarolErro fe;
+  char cs[24];
+  const Stream *st = stream_item(stream_atual());
+  farolerro_ler(NV_FAROL_PLAT, err,
+                video_registro_negado() ? -1027 : 0, &fe);
+  ultimoFarol = fe;
+  temUltimoFarol = 1;
+  ultimoFarolDebrid = (st && st->debridServico > 0) || fontesonda_host_debrid(ultimaFonteUrl);
+  farol_ev(FM_PLAYER, FE_ERRO_FONTE, 2, causa, http,
+           farolcod_anel(&fe, NV_FAROL_PLAT, cs, sizeof cs));
+  farolErroRegistrar(&ultimoFarol, ultimoFarolDebrid,
+                     st ? st->addonIdentidade : 0);
+#ifdef NV_ANDROID
+  if (erroFalhou && !erroIdentificado)
+    ultimoFarolTentativa = 0;
+#endif
+}
+
+static void erroFonteSemFailover(void) {
 #ifdef NV_TPK
   // O fluxo DTS/TrueHD convertido nao fica tocando atras do cartao de erro (e da
   // tela inicial depois dele). So convertendo: o resto segue como antes.
@@ -1889,25 +1939,7 @@ static void erroFonteSemFailover(void) {
   // FAROL: a causa classificada e o codigo normalizado; nunca a URL nem o titulo.
   // Ao anel so vai cod da lista fechada (farolcod_anel): um nome recortado de
   // texto livre, ex. dentro de uma URL, chegaria como token valido.
-  { const char *err = video_erro_texto();
-    int http = 0, causa = fontesonda_causa(err, &http);
-    FarolErro fe; char cs[24];
-    const Stream *st;
-    farolerro_ler(NV_FAROL_PLAT, err,
-                  video_registro_negado() ? -1027 : 0, &fe);
-    st = stream_item(stream_atual());
-    ultimoFarol = fe; temUltimoFarol = 1;
-    ultimoFarolDebrid = (st && st->debridServico > 0) || fontesonda_host_debrid(ultimaFonteUrl);
-    farol_ev(FM_PLAYER, FE_ERRO_FONTE, 2, causa, http,
-             farolcod_anel(&fe, NV_FAROL_PLAT, cs, sizeof cs)); }
-  { const Stream *st = stream_item(stream_atual());
-    farolErroRegistrar(&ultimoFarol, ultimoFarolDebrid,
-                       st ? st->addonIdentidade : 0);
-#ifdef NV_ANDROID
-    if (erroFalhou && !erroIdentificado)
-      ultimoFarolTentativa = 0;
-#endif
-  }
+  player_registrar_erro_farol_silencioso();
   erroCausaDoPlayer();
 }
 void player_erro_fonte(void) {
@@ -1988,12 +2020,227 @@ double player_regra_retomada_inicial(double posSalva, double durSalva,
   // arredondamento e dado velho/novo: espera a duracao do pipeline.
   return fabs(pct - percentual) < 1.0 ? posSalva : 0.0;
 }
-void player_do_inicio(void) {
+// O PARCIAL DA REASSISTIDA NA SAIDA. Numa sessao comecada do inicio (Start
+// over), o parcial ANTERIOR do mesmo episodio fica ate ser ultrapassado: sair
+// aos 15% depois de recomecar um parcial de 40% nao o reduz (a confirmacao
+// promete isso). O parcial anterior e o que o player retomaria (o mesmo criterio
+// de entrada: rewatch_parcial_de, mesmo T/E, qualquer % > 0). Sessao retomada
+// normal grava a posicao real, como sempre.
+void player_rewatch_parcial_saida(const char *imdb, int t, int e, int pct, int doInicio) {
+  int rt = 0, re = 0, rp = 0;
+  if (!imdb || !imdb[0]) return;
+  if (doInicio && rewatch_parcial_de(imdb, &rt, &re, &rp) && rt == t && re == e && rp > 0 && pct < rp) {
+    printf("[rewatch] do inicio: parcial %d%% de T%dE%d guardado (saiu em %d%%)\n", rp, t, e, pct);
+    fflush(stdout);
+    return;
+  }
+  rewatch_parcial(imdb, t, e, pct);
+}
+// O PONTO ANTIGO DO START OVER (sessao normal, nao reassistida): ao comecar do
+// inicio, a posicao salva do titulo/episodio fica guardada aqui e NENHUM ponto
+// de persistencia (ticks de 30 s, pausa, busca, saida, suspensao, conta e
+// Trakt/Simkl) grava uma posicao menor que ela. Passou dela, vale a real. O
+// alvo e o titulo/episodio da sessao: outro episodio (proximo) nao herda.
+// Fora de uma sessao do inicio, nada muda.
+// SO O START OVER CONFIRMADO (player_recomecar) arma o guarda: a API legada
+// player_do_inicio (Minha Noite passiva, cenas, partes, sala do Juntos) so abre
+// sem retomar — a sessao dela grava o ponto novo, mesmo abaixo do antigo.
+static int recomecoPedido;
+// `frac` = o ponto antigo como fracao (o que se compara); `pos`/`dur` = os
+// segundos do registro local, quando o ponto vem dele (0 no ponto so do
+// catalogo: o percentual dele nao vira segundos por duracao estimada).
+static struct { int ativo, t, e; double pos, dur, frac; char imdb[64]; } recomeco;
+// O PONTO QUE O RESUME OFERECERIA PELO CATALOGO (o mesmo criterio de
+// player_definir_episodio): o progresso do item, so do episodio dele (ou o
+// do TVDB igual), abaixo do concluido. 0 = nenhum.
+static int retomadaCatalogoPct(const CatItem *c, int t, int e) {
+  if (!c || canalSessao || c->progresso <= 0 || c->progresso >= ajustes_cw_concluido()) return 0;
+  if (strcmp(c->tipo, "series") || (t == c->temporada && e == c->episodio) ||
+      (c->tvdbEp > 0 && cat_episodio_tvdb && cat_episodio_tvdb(idxAtual(), c->imdb, t, e) == c->tvdbEp))
+    return c->progresso;
+  return 0;
+}
+static void recomecoArmar(void) {
+  const CatItem *c = item();
+  ProgRegistro r;
+  char chave[48];
+  int serie, pct;
+  char id[sizeof recomeco.imdb];
+  memset(&recomeco, 0, sizeof recomeco);
+  if (!c || !c->imdb[0]) return;
+  serie = !strcmp(c->tipo, "series");
+  // A copia do Continuar assistindo carrega o episodio no id ("<id>:T:E"): o
+  // ponto antigo e o do TITULO, entao o sufixo do episodio que toca sai.
+  snprintf(id, sizeof id, "%s", c->imdb);
+  if (serie) {
+    char suf[32];
+    size_t l = strlen(id), k = (size_t)snprintf(suf, sizeof suf, ":%d:%d", epT, epE);
+    if (l > k && !strcmp(id + l - k, suf)) id[l - k] = 0;
+  }
+  prog_chave(chave, sizeof chave, id, serie ? epT : 0, serie ? epE : 0);
+  // O PONTO ANTIGO E O QUE O RETOMAR ESCOLHERIA (player_definir_episodio e a
+  // preparacao): o percentual do catalogo (que ja preferiu o remoto mais novo
+  // ao registro local velho) e os segundos locais SO quando batem com ele
+  // (player_regra_retomada_inicial, o criterio de Android e da TV). Local 20%
+  // com o remoto mais novo em 60%: o guarda e 60%, nunca os 20% locais.
+  pct = retomadaCatalogoPct(c, epT, epE);
+  if (prog_por_chave(chave, &r) && r.durSeg > 1.0 && r.posSeg > 0.0 && r.posSeg < r.durSeg &&
+      (pct <= 0 || player_regra_retomada_inicial(r.posSeg, r.durSeg, pct, ajustes_cw_concluido()) > 0.0)) {
+    // Catalogo sem ponto deste episodio: o registro local e o unico ponto (o
+    // comportamento de antes, que so protege mais).
+    printf("[player] Start over: ponto antigo de %s guardado (%.0f de %.0f s)\n", chave, r.posSeg, r.durSeg);
+    recomeco.pos = r.posSeg; recomeco.dur = r.durSeg; recomeco.frac = r.posSeg / r.durSeg;
+  } else if (pct > 0) {
+    // PELO CATALOGO (conta/Trakt sem registro local, ou o registro local nao e
+    // o ponto vigente): o percentual que o Resume ofereceria; a comparacao usa
+    // so a duracao real do video.
+    printf("[player] Start over: ponto antigo de %s pelo catalogo guardado (%d%%)\n", chave, pct);
+    recomeco.frac = pct / 100.0;
+  } else {
+    printf("[player] Start over: %s sem ponto antigo (chave %s)\n", c->imdb, chave);
+    fflush(stdout);
+    return;
+  }
+  fflush(stdout);
+  recomeco.ativo = 1; recomeco.t = serie ? epT : 0; recomeco.e = serie ? epE : 0;
+  snprintf(recomeco.imdb, sizeof recomeco.imdb, "%s", id);
+}
+// 1 = esta posicao (desta sessao) NAO pode ser persistida: ainda esta antes do
+// ponto antigo do Start over. Passou dele, o guarda se desfaz.
+static int recomecoSegura(double pos, double dur) {
+  const CatItem *c = item();
+  int serie;
+  if (!recomeco.ativo || sessaoRewatch || !c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
+  serie = !strcmp(c->tipo, "series");
+  if ((serie ? epT : 0) != recomeco.t || (serie ? epE : 0) != recomeco.e) return 0;
+  // Fracao contra fracao: a duracao do arquivo novo pode diferir da gravada.
+  // O ponto so do catalogo (sem segundos) so compara com a duracao REAL.
+  if (dur > 1.0 && (recomeco.dur > 1.0 || duracaoReal) && recomeco.frac > 0.0 && pos / dur > recomeco.frac) {
+    printf("[player] do inicio: passou do ponto antigo (%.0f%%), a posicao real vale\n", 100.0 * recomeco.frac);
+    fflush(stdout);
+    recomeco.ativo = 0;
+    return 0;
+  }
+  return 1;
+}
+#ifdef NV_SHOT_HOOKS
+int player_shot_recomeco(double *pos, double *dur) {
+  if (pos) *pos = recomeco.pos;
+  if (dur) *dur = recomeco.dur;
+  return recomeco.ativo;
+}
+int player_shot_recomeco_segura(double pos, double dur) { return recomecoSegura(pos, dur); }
+// Capturas: o checkpoint local (o de 30 s tocando), com as guardas de sempre.
+static void gravarProgressoParcial(int conta, const char *porque);
+void player_shot_checkpoint(void) { gravarProgressoParcial(0, "shot"); }
+double player_shot_recomeco_frac(void) { return recomeco.ativo ? recomeco.frac : -1.0; }
+// Capturas: a sessao aberta passa a ter TOCADO a fonte `url` ate `pos` de
+// `dur` (o que a reproducao real deixaria), para a SAIDA REAL
+// (player_encerrar -> fecharSessao) decidir o que grava.
+void player_shot_tocou(const char *url, double pos, double dur) {
+  // A fonte da sessao e a que o video tem agora: abre-a no backend (o video
+  // simulado aceita) para fontePrincipal() reconhecer a sessao como a dona.
+  if (url && url[0]) video_tocar(url);
+  comVideo = 1;
+  snprintf(fonteSessao, sizeof fonteSessao, "%s", video_url_atual());
+  trailerSessao = trailer_geracao();
+  duracaoSeg = (float)dur; duracaoReal = 1;
+  posSeg = (float)pos;
+  assistidoSeg = pos;
+  esperandoFonte = 0; erroFonte = 0;
+}
+#endif
+// Abrir sem retomar: o comum da API legada e do Start over.
+static void semRetomar(void) {
   retomarFonteSeg = -1.0;
   semRetomada = 1; retomarPct = 0; baseTocou = 0;
 #ifdef NV_ANDROID
   retomarSeg = 0.0;
 #endif
+}
+// API LEGADA (Minha Noite, cenas, partes, Juntos): so abre sem retomar. Nao
+// arma guarda nenhum — nem o do progresso normal, nem o do parcial da
+// reassistida (a saida grava o ponto novo, mesmo abaixo do antigo).
+void player_do_inicio(void) { semRetomar(); }
+// START OVER CONFIRMADO: abre do inicio E guarda o ponto antigo. Sessao normal:
+// o ponto do progresso (recomeco). Reassistida: o parcial anterior dela, que a
+// saida (player_rewatch_parcial_saida) so troca depois de ultrapassado.
+void player_recomecar(void) {
+  semRetomar();
+  recomecoPedido = 1;
+  if (!sessaoRewatch) recomecoArmar();
+  else memset(&recomeco, 0, sizeof recomeco);
+}
+static int partesVirt(double *vp, double *vd, int *ultima);
+// O PARCIAL ANTERIOR DA REASSISTIDA (o que o player retomaria: mesmo T/E,
+// qualquer % > 0) e o guarda dele: so o Start over confirmado o arma.
+static int recomecoRewatchPct(void) {
+  const CatItem *c = item();
+  int rt = 0, re = 0, rp = 0;
+  if (!recomecoPedido || !sessaoRewatch || !c || !c->imdb[0]) return 0;
+  return rewatch_parcial_de(c->imdb, &rt, &re, &rp) && rt == epT && re == epE && rp > 0 ? rp : 0;
+}
+// A posicao de AGORA conta: passou do ponto antigo, o guarda ja se desfaz aqui
+// (o mesmo recomecoSegura de todos os pontos de persistencia). Na reassistida,
+// o guarda e o do parcial anterior (em %, como a saida o compara).
+// O GUARDA DO PONTO DO ARQUIVO (partes.h): UM contrato so para o checkpoint de
+// 60 s (app.c), a troca de parte (app.c) e a saida (fecharSessao). Sessao
+// normal: recomecoSegura (a mesma obra e o mesmo T/E do ponto antigo; passou
+// dele, cai). Reassistida: o parcial anterior dela, em %, como a saida da
+// reassistida o compara. `temPos` 0 = ainda sem posicao real (o guarda vale
+// se e desta sessao).
+static int recomecoGuardaArquivo(double vp, double vd, int temPos) {
+  const CatItem *c;
+  int serie;
+  if (!recomecoPedido) return 0;
+  if (sessaoRewatch) {
+    int rp = recomecoRewatchPct();
+    return rp > 0 && (!temPos || !(vd > 1.0) || (int)(vp * 100.0 / vd) < rp);
+  }
+  if (!recomeco.ativo) return 0;
+  if (temPos) return recomecoSegura(vp, vd);
+  c = item();
+  if (!c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
+  serie = !strcmp(c->tipo, "series");
+  return (serie ? epT : 0) == recomeco.t && (serie ? epE : 0) == recomeco.e;
+}
+int player_recomeco_ativo(void) {
+  int temPos;
+  double vp = posSeg, vd = duracaoSeg;
+  if ((!aberto && !mini) || !recomecoPedido) return 0;
+  temPos = comVideo && duracaoReal && isfinite(posSeg) && posSeg >= 1.0f && duracaoSeg > 1.0f;
+  if (temPos) partesVirt(&vp, &vd, NULL);
+  return recomecoGuardaArquivo(vp, vd, temPos);
+}
+// START OVER QUE MANTEVE O PONTO DO ARQUIVO (app.c, tocarParteGuardada: o
+// guarda armado, a escolha normal abriu OUTRA fonte) : enquanto o guarda vale,
+// o ponto do arquivo fica para o Retomar. Passou do ponto antigo (ou concluiu),
+// o progresso geral anda alem dele e o ponto do arquivo, velho, sai — senao o
+// Retomar reabriria o arquivo ABAIXO do progresso real. A sessao que toca o
+// proprio arquivo (partes_arquivo_de) grava o ponto dele e nao passa aqui.
+static void alvoStream(char *dst, unsigned tam);
+static void arquivoAntigoSoltar(double vp, double vd, int concluiu) {
+  PartesPonto pt;
+  char a[64];
+  if (!recomecoPedido) return;
+  alvoStream(a, sizeof a);
+  if (!a[0] || partes_arquivo_de(a, NULL) || !partes_ponto_pegar(a, sessao_usuario(), perfis_ativo(), &pt)) return;
+  if (!concluiu && (!video_pronto() || !(posSeg > 1.0f) || recomecoGuardaArquivo(vp, vd, 1))) return;
+  partes_ponto_esquecer(a, sessao_usuario(), perfis_ativo());
+  printf("[partes] do inicio: passou do ponto antigo em outra fonte (%.0f s): o ponto do arquivo (%.0f s) sai\n",
+         vp, pt.pos);
+  fflush(stdout);
+}
+// A sessao aberta TOCOU de fato (video com duracao real, posicao andou e houve
+// tempo assistido): `pos` e onde ela esta. Antes disso (abrindo, esperando a
+// fonte, erro antes do primeiro quadro), 0.
+int player_tocou_real(double *pos) {
+  if (pos) *pos = 0.0;
+  if ((!aberto && !mini) || ehCanal() || !comVideo || !duracaoReal || !isfinite(posSeg) || posSeg < 1.0f ||
+      assistidoSeg <= 0.0)
+    return 0;
+  if (pos) *pos = (double)posSeg;
+  return 1;
 }
 // Entra no programa onde a grade esta (fracao da duracao), sem retomada e sem
 // registro. So vale em filme/episodio ja aberto; canal ao vivo nao passa aqui.
@@ -2058,12 +2305,11 @@ void player_definir_episodio(int t, int e) {
     scrobbleTvdbCapturado = cat_episodio_tvdb_qualquer(idxAtual(), c->imdb, t, e);
   audioTitulo();
   retomarPct = 0;
+  // Start over confirmado: o ponto antigo e o do episodio que ela de fato toca.
+  if (recomecoPedido && semRetomada && !sessaoRewatch) recomecoArmar();
   // !canalSessao: canal nao tem retomada, e se o indice ja foi remapeado o
   // "progresso" lido ali seria de outro titulo qualquer.
-  if (c && !canalSessao && !semRetomada && c->progresso > 0 && c->progresso < ajustes_cw_concluido() &&
-      (strcmp(c->tipo,"series") || (t==c->temporada && e==c->episodio) ||
-       (c->tvdbEp > 0 && cat_episodio_tvdb &&
-        cat_episodio_tvdb(idxAtual(), c->imdb, t, e) == c->tvdbEp))) retomarPct=c->progresso;
+  if (!semRetomada && retomadaCatalogoPct(c, t, e) > 0) retomarPct = c->progresso;
   if (sessaoRewatch && c && !semRetomada) {
     int rt=0,re=0,rp=0;
     retomarPct = rewatch_parcial_de(c->imdb,&rt,&re,&rp) && rt==t && re==e ? rp : 0;
@@ -2939,6 +3185,9 @@ void player_abrir(int indiceCatalogo, const char *url) {
   memset(&zapEst, 0, sizeof zapEst); bannerAV = 0.0f; botaoAV = 0; infoAV = 0; pedRecarregar = 0; pedUltimo = 0; pedNumero = 0; ltv_dig_limpar(&digitosCanal);
   avLat0 = -1.0; avAtraso = 0.0; avPausaDesde = 0;
   retomadaAplicada=0; semRetomada=0; retomarFonteSeg = -1.0; baseT = baseE = -1;
+  // O ponto antigo do Start over so vale para a sessao que o armou (a troca de
+  // fonte o rearma por player_recomecar, que app.c repete com a intencao).
+  memset(&recomeco, 0, sizeof recomeco); recomecoPedido = 0;
   sessaoPassiva = sessaoMinhaNoite = 0;
   abertoEm = SDL_GetTicks(); medirAbertura = 1; tocouMedido = 0; loadEm = 0;
 #ifdef NV_ANDROID
@@ -3959,7 +4208,15 @@ static void fecharSessao(int manter, int trocaFonte) {
       const PartesLista *sl = partes_sessao_de(alvoA) ? partes_sessao_lista() : NULL;
       int k = partes_sessao_indice(), nx = sl ? partes_seguinte(sl, k) : -1;
       if (assistiu) partes_ponto_esquecer(alvoA, sessao_usuario(), perfis_ativo());
-      else if (nx >= 0 && sl && pt.arquivo == sl->arq[k].id && duracaoSeg > 1.0f &&
+      // START OVER, O MESMO CONTRATO DO CHECKPOINT E DA TROCA DE PARTE
+      // (recomecoGuardaArquivo, com a posicao do titulo: a virtual no filme em
+      // partes; na reassistida, o parcial anterior dela): antes do ponto
+      // antigo, o ponto do ARQUIVO tambem fica — senao o Retomar priorizaria o
+      // arquivo no ponto baixo. Passou do ponto, o guarda cai e a saida grava.
+      else if (recomecoGuardaArquivo(posG, durG, video_pronto() && posSeg > 1.0f && durG > 1.0)) {
+        printf("[partes] do inicio: saiu em %.0f s, o ponto do arquivo fica\n", (double)posG);
+        fflush(stdout);
+      } else if (nx >= 0 && sl && pt.arquivo == sl->arq[k].id && duracaoSeg > 1.0f &&
                posSeg >= duracaoSeg - 3.0f) {
         // Saiu no fim de uma parte do meio: o Retomar abre a SEGUINTE do inicio.
         pt.arquivo = sl->arq[nx].id; pt.pos = 0;
@@ -3971,7 +4228,7 @@ static void fecharSessao(int manter, int trocaFonte) {
         pt.pos = posSeg;
         partes_ponto_guardar(alvoA, sessao_usuario(), perfis_ativo(), &pt);
       }
-    } }
+    } else if (!jaRetido && comVideo && !sessaoPassiva && !ehCanal()) arquivoAntigoSoltar(posG, durG, assistiu); }
   // Concluido e concluido: o registro leva o "alcancado tocando" que o selo
   // de visto do catalogo (cat_visto) le, como o markAsCompleted do oficial.
   if (assistiu) chegou = 1;
@@ -3997,14 +4254,21 @@ static void fecharSessao(int manter, int trocaFonte) {
     // fontes de marcador sao lidas na mesma ordem de ofertaProximo: o capitulo
     // do Matroska descreve ESTA copia, o TheIntroDB descreve o lancamento.
     float pos = assistiu ? durG : posG;
+    // START OVER: antes do ponto antigo, nada sobrescreve o ponto (recomecoSegura).
+    int segura = !assistiu && recomecoSegura(pos, durG);
+    if (segura) {
+      printf("[player] do inicio: saiu em %.0f s, o ponto antigo (%.0f s, %.0f%%) fica\n", (double)pos, recomeco.pos,
+             100.0 * recomeco.frac);
+      fflush(stdout);
+    }
     // Pelo indice CORRENTE do titulo, nao pelo guardado: depois de uma
     // republicacao o guardado grava o progresso no titulo errado.
     const CatItem *ci = item();
     int ia = ci ? cat_indice_por_imdb_tipo(ci->imdb, ci->tipo) : -1;
-    if (ia >= 0) {
+    if (ia >= 0 && !segura) {
       home_registrar_retorno(ia, pos, durG);
       ilhacart_player_saiu(ia, pos, durG, epT, epE);
-    } else {
+    } else if (ia < 0) {
       printf("[player] progresso local ignorado: sem copia do tipo %s para %s\n",
              ci ? ci->tipo : "", ci ? ci->imdb : "");
       fflush(stdout);
@@ -4020,7 +4284,11 @@ static void fecharSessao(int manter, int trocaFonte) {
     if (assistiu && ci && epE == 0 && strcmp(ci->tipo, "series"))
       cqd_concluir_local(ci->imdb);
     // A reprise tem seu proprio parcial: nao pisa na retomada normal.
-    if (ia >= 0 && !sessaoRewatch) cat_salvar_progresso_ep(ia, pos, durG, epT, epE, chegou);
+    // ARQUIVO E ESPELHO PELA IDENTIDADE DA SESSAO (o itemFixo: id + tipo),
+    // nunca pelo indice `ia`: entre esta resolucao e a trava do catalogo uma
+    // republicacao poe outra obra no slot, e o indice levava o espelho para
+    // ela enquanto o arquivo ia para o titulo certo. `ia` so diz que ha copia.
+    if (ia >= 0 && !sessaoRewatch && !segura) cat_salvar_progresso_id(ci->imdb, ci->tipo, pos, durG, epT, epE, chegou);
     // E tambem para o Trakt, que e de onde o "continue assistindo" vem: gravar
     // so aqui deixaria este app discordando dos outros aparelhos do dono.
     // Personal-server items stay private: no Trakt, friends feed or social
@@ -4030,12 +4298,12 @@ static void fecharSessao(int manter, int trocaFonte) {
       int simklScr;
       idTrakt(ci, id, sizeof id);
       // Trakt also completes by percentage, so an invalid duration cannot be sent.
-      if (!trocaFonte && !duracaoContradita) {
+      if (!trocaFonte && !duracaoContradita && !segura) {
         scrobbleTrakt(SCR_EV_SAIU, ci, pos, durG, assistidoSeg, assistiu);
       }
       // Simkl (#459): mesmo scrobble, independente de o Trakt estar ligado.
       // Sem vinculo, id fora do IMDb ou guarda recusando: SCR_NADA.
-      simklScr = trocaFonte ? SCR_NADA : simkl_scrobble(SCR_EV_SAIU, id, pos, durG, assistidoSeg, assistiu);
+      simklScr = trocaFonte || segura ? SCR_NADA : simkl_scrobble(SCR_EV_SAIU, id, pos, durG, assistidoSeg, assistiu);
       // "ASSISTIU" para os amigos, so quando CONCLUIU e so se ela ligou a
       // atividade (ou os "vistos recentemente" do perfil). Largar aos 8% nao
       // assistiu nada — e nao chega a lugar nenhum.
@@ -4070,6 +4338,7 @@ static void fecharSessao(int manter, int trocaFonte) {
         // O stop do scrobble ja fecha o visto no Simkl (e cai no historico
         // sozinho se falhar): mandar o historico de novo seria pedido em dobro.
         if (simklScr == SCR_STOP) dest &= ~VISTO_SIMKL;
+        wsenvio_suprimir_visto(1);
         if (epT >= 0 && epE > 0) {
           if (reassistindo || vistoep_estado(ci->imdb, epT, epE) != 1) {
             VistoPar par = { (short)epT, (short)epE };
@@ -4078,13 +4347,17 @@ static void fecharSessao(int manter, int trocaFonte) {
         } else if (strcmp(ci->tipo, "series")) {
           visto_titulo(ci->imdb, ci->tipo, NULL, 0, 1, dest);
         }
+        wsenvio_suprimir_visto(0);
       }
       if (assistiu && epT >= 0 && epE > 0) vistoep_definir(ci->imdb, epT, epE, 1);
       // A sessao anota o que foi revisto (selo "Nx") ou onde parou a meio.
       if (reassistindo && epT >= 0 && epE > 0) {
         if (assistiu) rewatch_registrar(ci->imdb, epT, epE);
         else if (durG > 0.0f)
-          rewatch_parcial(ci->imdb, epT, epE, (int)(posSeg * 100.0f / durG));
+          // So o Start over confirmado guarda o parcial anterior; a API
+          // legada (player_do_inicio: Minha Noite, cenas, partes, Juntos)
+          // abre sem retomar e grava o ponto novo.
+          player_rewatch_parcial_saida(ci->imdb, epT, epE, (int)(posSeg * 100.0f / durG), recomecoPedido);
         sync_sujar_progresso();
       }
       // E para a CONTA. Trakt e conta sao dois destinos diferentes: nem todo
@@ -4230,6 +4503,12 @@ static void gravarProgressoParcial(int conta, const char *porque) {
       (!partesAtiva() && player_duracao_suspeita((double)duracaoSeg, duracaoCatalogo())))
     return;
   if (parcialPos >= 0.0 && fabs(posSeg - parcialPos) < (conta ? 0.5 : PLR_PARCIAL_LIMIAR_S)) return;
+  // START OVER: os checkpoints (30 s, pausa, busca, fundo) nao gravam antes do
+  // ponto antigo — nem local, nem conta, nem Trakt/Simkl.
+  { double vp = posSeg, vd = duracaoSeg;
+    partesVirt(&vp, &vd, NULL);
+    if (recomecoSegura(vp, vd)) return;
+    arquivoAntigoSoltar(vp, vd, 0); }
   ia = cat_indice_por_imdb_tipo(ci->imdb, ci->tipo);
   if (ia < 0) {
     printf("[player] progresso parcial ignorado: sem copia do tipo %s para %s\n", ci->tipo, ci->imdb);
@@ -4243,7 +4522,9 @@ static void gravarProgressoParcial(int conta, const char *porque) {
   if (cred > 1.0 && cred - duracaoSeg > intro_creditos_janela(duracaoSeg)) chegou = 0;
   { double vp = posSeg, vd = duracaoSeg;
     if (partesVirt(&vp, &vd, NULL)) chegou = 0;   // o visto e so da saida da ultima parte
-    if (!cat_salvar_progresso_ep(ia, vp, vd, epT, epE, chegou)) return; }
+    // Pela identidade da sessao, como a saida (cat_salvar_progresso_id): o
+    // indice resolvido acima nao e relido depois da resolucao.
+    if (!cat_salvar_progresso_id(ci->imdb, ci->tipo, vp, vd, epT, epE, chegou)) return; }
   dados_sincronizar_logo();
   if (conta) {
     sync_sujar_progresso();
@@ -7394,8 +7675,12 @@ void player_atualizar(float dt, Uint32 agora) {
       if (tocouS >= PLR_SCR_TOCOU_S) {
         { double sp = posSeg, sd = duracaoSeg;
           partesVirt(&sp, &sd, NULL);
-          scrobbleTrakt(SCR_EV_TOCANDO, cs, sp, sd, assistidoSeg, 0);
-          simkl_scrobble(SCR_EV_TOCANDO, id, sp, sd, assistidoSeg, 0); }
+          // START OVER: Trakt/Simkl retomam pelo ultimo scrobble; antes do
+          // ponto antigo, nenhum sai (recomecoSegura).
+          if (!recomecoSegura(sp, sd)) {
+            scrobbleTrakt(SCR_EV_TOCANDO, cs, sp, sd, assistidoSeg, 0);
+            simkl_scrobble(SCR_EV_TOCANDO, id, sp, sd, assistidoSeg, 0);
+          } }
         wsTocando();
       }
       parcialRelogio += dt;
@@ -7416,8 +7701,10 @@ void player_atualizar(float dt, Uint32 agora) {
         else snprintf(id, sizeof id, "%s", cs->imdb);
         { double sp = posSeg, sd = duracaoSeg;
           partesVirt(&sp, &sd, NULL);
-          scrobbleTrakt(SCR_EV_PAUSOU, cs, sp, sd, assistidoSeg, 0);
-          simkl_scrobble(SCR_EV_PAUSOU, id, sp, sd, assistidoSeg, 0); }
+          if (!recomecoSegura(sp, sd)) {
+            scrobbleTrakt(SCR_EV_PAUSOU, cs, sp, sd, assistidoSeg, 0);
+            simkl_scrobble(SCR_EV_PAUSOU, id, sp, sd, assistidoSeg, 0);
+          } }
         if (!saindo) wsPausou();
         parcialPausa = 1;
       }
@@ -8905,7 +9192,7 @@ static void erroDicaExibida(char *dst, size_t cap) {
 }
 static float alturaErro(void) {
   TxtLinha t = txt_linha(TXT_ILHA_PERGUNTA, "Ag", 0, 0, 0, 255);
-  float h = 18.0f + 4.0f;
+  float h = 18.0f + 4.0f + (erroFarolAcao != FAROL_A_NENHUMA ? 26.0f : 0.0f);
   const char *tit = erroTitulo[0] ? erroTitulo : "Não foi possível abrir a fonte";
   char dica[360];
   erroDicaExibida(dica, sizeof dica);
@@ -8921,6 +9208,13 @@ static void corpoErro(GfxRect r, float a, void *u) {
   int n = erroBotoesN();
   (void)u;
   erroDicaExibida(dica, sizeof dica);
+  if (erroFarolAcao != FAROL_A_NENHUMA) {
+    gfx_cor((GfxRect){ x - 2.0f, y + 3.0f, 12.0f, 12.0f }, 0.5f, 0.541f, 0.231f, 1.0f, 0.38f * a);
+    gfx_cor((GfxRect){ x, y + 5.0f, 8.0f, 8.0f }, 0.5f, 0.071f, 0.949f, 1.0f, 0.95f * a);
+    txt_desenhar_alpha(txt_linha_corta(TXT_MINI, i18n(FT_SENSE_MARCA), 178, 232, 255, 255, w - 20.0f),
+                       x + 16.0f, y, a);
+    y += 26.0f;
+  }
   y += txt_bloco_corta(TXT_ILHA_PERGUNTA, tit, 243, 242, 239, x, y, w, (float)t.h + 7.0f, a, 3);
   y += 14.0f;
   y += txt_bloco_corta(TXT_ILHA_TEXTO, dica, 158, 157, 155, x, y, w, 30.0f, a, 4);
