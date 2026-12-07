@@ -489,9 +489,9 @@ int main(void) {
     assert(valor[AJ_VIDRO_CONTORNO] == (outline == 2 ? 1 : outline));
     assert(OPCOES[AJ_VIDRO_CONTORNO].n == 2);
   }
-  // A fresh load keeps the enabled outline default.
+  // A fresh load records the migration to the disabled outline default.
   unlink(path); ajustes_dir(dir);
-  assert(ajustes_vidro_contorno());
+  assert(!ajustes_vidro_contorno());
   for (unsigned i = 0; i < sizeof automatic / sizeof *automatic; i++)
     assert(valor[automatic[i]] == valorPadrao[automatic[i]]);
   assert(definirValorDireto(AJ_ANIM, 1) && gravar());
