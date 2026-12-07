@@ -322,6 +322,8 @@ static int reconciliarLote(void *contexto) {
     int pares[HK_GRUPOS_MAX];
     int pastasAntesMapeadas[HK_PASTAS_MAX] = {0};
     int pastasDepoisMapeadas[HK_PASTAS_MAX] = {0};
+    int depoisDe[HK_PASTAS_MAX], posicaoPar[HK_PASTAS_MAX];
+    for (int i = 0; i < HK_PASTAS_MAX; i++) depoisDe[i] = posicaoPar[i] = -1;
     linhasGrupos(anterior, antes);
     linhasGrupos(novo, depois);
     parearLinhas(antes, anterior->nGrupos, depois, novo->nGrupos, pares);
@@ -342,6 +344,8 @@ static int reconciliarLote(void *contexto) {
         if (!strcmp(id, novo->idPasta[indiceDepois]) && idPastaUnico(anterior, id) && idPastaUnico(novo, id))
           gravacoes->paresPorId |= 1u << pastas;
         pastaAntes[pastas] = pa[p].chave;
+        posicaoPar[indiceAntes] = pastas;
+        depoisDe[indiceAntes] = indiceDepois;
         pastaDepois[pastas++] = pb[paresPastas[p]].chave;
         pastasAntesMapeadas[indiceAntes] = 1;
         pastasDepoisMapeadas[indiceDepois] = 1;
@@ -358,6 +362,8 @@ static int reconciliarLote(void *contexto) {
       if (candidatos != 1 || pastasDepoisMapeadas[j] || !idPastaUnico(novo, id)) continue;
       pastaAntes[pastas] = anterior->pastas[i].id + sizeof "kit_" - 1;
       gravacoes->paresPorId |= 1u << pastas;
+      posicaoPar[i] = pastas;
+      depoisDe[i] = j;
       pastaDepois[pastas++] = novo->pastas[j].id + sizeof "kit_" - 1;
       pastasAntesMapeadas[i] = 1;
       pastasDepoisMapeadas[j] = 1;
@@ -366,7 +372,13 @@ static int reconciliarLote(void *contexto) {
     // unica dos dois lados. Isso cobre grupo renomeado/expandido sem deixar
     // uma pasta alheia com ID proprio ou uma duplicata herdar o pino.
     for (int i = 0; i < anterior->nPastas; i++) {
-      if (pastasAntesMapeadas[i] || anterior->idPasta[i][0]) continue;
+      int parFraco = 0;
+      if (pastasAntesMapeadas[i]) {
+        int atual = depoisDe[i];
+        parFraco = atual >= 0 && !(gravacoes->paresPorId & (1u << posicaoPar[i])) &&
+                   !mesmasFontes(&anterior->pastas[i], &novo->pastas[atual]);
+        if (!parFraco || anterior->idPasta[i][0]) continue;
+      } else if (anterior->idPasta[i][0]) continue;
       int repetidas = 0;
       for (int k = 0; k < anterior->nPastas; k++)
         if (!anterior->idPasta[k][0] && mesmasFontes(&anterior->pastas[i], &anterior->pastas[k])) repetidas++;
@@ -378,9 +390,17 @@ static int reconciliarLote(void *contexto) {
         if (!pastasDepoisMapeadas[k]) j = k;
       }
       if (candidatos != 1 || j < 0) continue;
-      pastaAntes[pastas] = anterior->pastas[i].id + sizeof "kit_" - 1;
-      pastaDepois[pastas++] = novo->pastas[j].id + sizeof "kit_" - 1;
-      pastasAntesMapeadas[i] = 1;
+      if (parFraco) {
+        pastasDepoisMapeadas[depoisDe[i]] = 0;
+        pastaDepois[posicaoPar[i]] = novo->pastas[j].id + sizeof "kit_" - 1;
+        depoisDe[i] = j;
+      } else {
+        pastaAntes[pastas] = anterior->pastas[i].id + sizeof "kit_" - 1;
+        posicaoPar[i] = pastas;
+        depoisDe[i] = j;
+        pastaDepois[pastas++] = novo->pastas[j].id + sizeof "kit_" - 1;
+        pastasAntesMapeadas[i] = 1;
+      }
       pastasDepoisMapeadas[j] = 1;
     }
   } else if (corrompido) {
