@@ -138,7 +138,9 @@ int  ctx_abrir_listas_item(const CatItem *titulo);
 // fez, as capas dos primeiros itens e a arte da pasta quando a fonte tem) e as
 // acoes que existem de verdade: abrir, fixar na Biblioteca e levar para a Home.
 // `l` e COPIADA. Comeca a baixar os itens (lst_abrir) para ter o que mostrar.
-void ctx_abrir_lista(const LstLista *l);
+// A âncora vem em pixels da tela. Largura zero mantém o menu centralizado.
+void ctx_abrir_lista(const LstLista *l, GfxRect ancora,
+                    void (*desenharOrigem)(const LstLista *, float));
 // 1 UMA vez quando a pessoa escolheu "Abrir lista"; quem abriu faz o resto.
 int  ctx_pediu_lista(void);
 // 1 UMA vez quando o menu fixou/desafixou ou ligou/desligou a Home, para a

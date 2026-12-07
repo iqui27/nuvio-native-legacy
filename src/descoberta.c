@@ -4923,8 +4923,36 @@ typedef struct {
   int nWl, nCol;
   int pronto, largado;
   NvPerfilSessao sessao;
+  unsigned montagem;
 } ListasTrakt;
 static pthread_mutex_t listasTrava = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+  NvPerfilSessao sessao;
+  unsigned long long credencial, pedido;
+  unsigned ultimoOk, montagem;
+  int aguardaCatalogo, falhaHttp;
+  DescWatchlistEstado estado;
+} watchlist;
+
+DescWatchlistEstado desc_watchlist_estado(unsigned *ultimoOk, unsigned long long *pedido,
+                                         int *falhaHttp) {
+  NvPerfilSessao sessao = descSessao();
+  unsigned long long credencial = trakt_credencial_geracao();
+  DescWatchlistEstado estado = DESC_WATCHLIST_INATIVA;
+  if (ultimoOk) *ultimoOk = 0;
+  if (pedido) *pedido = 0;
+  if (falhaHttp) *falhaHttp = 0;
+  pthread_mutex_lock(&listasTrava);
+  if (watchlist.sessao == sessao && watchlist.credencial == credencial) {
+    estado = watchlist.estado;
+    if (ultimoOk) *ultimoOk = watchlist.ultimoOk;
+    if (pedido) *pedido = watchlist.pedido;
+    if (falhaHttp) *falhaHttp = watchlist.falhaHttp;
+  }
+  pthread_mutex_unlock(&listasTrava);
+  return estado;
+}
+
 
 static void listasLiberar(ListasTrakt *j) {
   if (!j) return;
@@ -4943,10 +4971,59 @@ static int listaGuardada(CatItem *v, int max, int fonte, int colecao) {
   return n;
 }
 
-static CatItem *listaBuscar(const char *qual, int *n) {
+// A resposta da rede termina antes de os itens ficarem disponiveis na grade.
+static void watchlistPublicar(unsigned montagem) {
+  NvPerfilSessao sessao = descSessao();
+  if (!nv_perfil_sessao_travar(sessao)) return;
+  unsigned long long credencial = trakt_credencial_geracao();
+  pthread_mutex_lock(&listasTrava);
+  if (watchlist.aguardaCatalogo && montagem == montagemGeracao &&
+      watchlist.montagem == montagem && watchlist.sessao == sessao &&
+      watchlist.credencial == credencial) {
+    watchlist.aguardaCatalogo = 0;
+    watchlist.estado = DESC_WATCHLIST_OK;
+    watchlist.ultimoOk = SDL_GetTicks();
+  }
+  pthread_mutex_unlock(&listasTrava);
+  nv_perfil_sessao_destravar();
+}
+
+static CatItem *listaBuscar(const char *qual, int *n, unsigned montagem) {
   CatItem *v = NULL, *menor;
+  NvPerfilSessao sessao = descSessao();
+  unsigned long long credencial = 0, pedido = 0;
+  if (!strcmp(qual, "watchlist") && trakt_ativo() && nv_perfil_sessao_travar(sessao)) {
+    credencial = trakt_credencial_geracao();
+    pthread_mutex_lock(&listasTrava);
+    if (montagemGeracao == montagem) {
+      if (watchlist.sessao != sessao || watchlist.credencial != credencial)
+        watchlist.ultimoOk = 0;
+      watchlist.sessao = sessao;
+      watchlist.credencial = credencial;
+      pedido = ++watchlist.pedido;
+      watchlist.montagem = montagem;
+      watchlist.aguardaCatalogo = 0;
+      watchlist.falhaHttp = 0;
+      watchlist.estado = DESC_WATCHLIST_CARREGANDO;
+    }
+    pthread_mutex_unlock(&listasTrava);
+    nv_perfil_sessao_destravar();
+  }
   *n = trakt_lista_cresc(qual, &v, LISTA_TRAKT_MAX);
   int accepted = *n >= 0;
+  if (pedido && nv_perfil_sessao_travar(sessao)) {
+    unsigned long long atual = trakt_credencial_geracao();
+    pthread_mutex_lock(&listasTrava);
+    if (pedido == watchlist.pedido && atual == credencial && montagem == montagemGeracao) {
+      watchlist.aguardaCatalogo = accepted;
+      if (!accepted) {
+        watchlist.falhaHttp = *n == TRAKT_LISTA_FALHA_HTTP;
+        watchlist.estado = DESC_WATCHLIST_FALHOU;
+      }
+    }
+    pthread_mutex_unlock(&listasTrava);
+    nv_perfil_sessao_destravar();
+  }
   if (*n < 0 && descSessaoAtual()) {
     free(v);
     v = malloc(sizeof *v * (size_t)LISTA_TRAKT_MAX);
@@ -4979,8 +5056,8 @@ static void *fioListas(void *u) {
   int nw = 0, nc = 0;
   CatItem *wl = NULL, *col = NULL;
   if (descSessaoVincular(j->sessao)) {
-    wl = listaBuscar("watchlist", &nw);
-    if (descSessaoAtual()) col = listaBuscar("collection", &nc);
+    wl = listaBuscar("watchlist", &nw, j->montagem);
+    if (descSessaoAtual()) col = listaBuscar("collection", &nc, j->montagem);
   }
   pthread_mutex_lock(&listasTrava);
   if (j->largado) {
@@ -4995,11 +5072,12 @@ static void *fioListas(void *u) {
 }
 
 // NULL se nem o fio deu para criar: montar() busca no fim, no proprio fio.
-static ListasTrakt *listasLargar(void) {
+static ListasTrakt *listasLargar(unsigned montagem) {
   ListasTrakt *j = calloc(1, sizeof *j);
   pthread_t t;
   if (!j) return NULL;
   j->sessao = descSessao();
+  j->montagem = montagem;
   if (pthread_create(&t, NULL, fioListas, j) != 0) { free(j); return NULL; }
   pthread_detach(t);
   return j;
@@ -5050,6 +5128,7 @@ static void publicarParcial(CatItem **lote, int *cap, int n,
     }
   }
   publicarMontagem(*lote, n + extra, fils, nf);
+  if (extra) watchlistPublicar(j->montagem);
   parcialNaTela = 1;
 }
 
@@ -5216,7 +5295,7 @@ static void *montar(void *u) {
   cargaFase(1);
   maniLargar();
   // E a watchlist/colecao do Trakt tambem: ver ListasTrakt.
-  listas = listasLargar();
+  listas = listasLargar(minhaGeracao);
   // VOLTA CONDENADA PARA AQUI, e nao no fim. desc_repetir (credencial, idioma,
   // addons depois de a lista ser lida) troca montagemGeracao, e uma volta com a
   // geracao velha ja estava destinada ao descarte do fim — so que chegava la
@@ -5234,6 +5313,7 @@ static void *montar(void *u) {
         listasNaTela = 1; \
         if (listas->nWl) descCatMesclar(listas->wl, listas->nWl); \
         if (listas->nCol) descCatMesclar(listas->col, listas->nCol); \
+        watchlistPublicar(minhaGeracao); \
         marco("listas do trakt na tela"); \
       } else if (n == nPublicado || n == 0) { \
         /* So com o lote igual ao que esta na tela: o rabo de rascunho nao \
@@ -5982,7 +6062,7 @@ static void *montar(void *u) {
     GARANTE(TRAKT_LISTA_MAX);
     for (int t = 0; t < 2; t++) {
       int count = 0;
-      CatItem *saved = listaBuscar(t ? "collection" : "watchlist", &count);
+      CatItem *saved = listaBuscar(t ? "collection" : "watchlist", &count, minhaGeracao);
       GARANTE(count);
       if (count <= cap - n && count > 0) {
         memcpy(lote + n, saved, sizeof *saved * (size_t)count);
@@ -6177,6 +6257,7 @@ static void *montar(void *u) {
       marco("catalogo da rede igual ao da tela: nao republicado");
       printf("[desc] catalogo montado com %d titulos, igual ao que esta na tela; mantido\n", n);
     }
+    watchlistPublicar(minhaGeracao);
     DESC_PUBLICAR(cat_cache_substituido());
     // Volta com todas as fileiras da rede: a home precomputada vale de novo
     // por NV_HOME_PRE_VALIDADE_S. Servida do snapshot, mantem o horario antigo.
@@ -6275,6 +6356,8 @@ static void *montar(void *u) {
         printf("[desc] cache descartado: conta/perfil/addons mudou durante a montagem\n");
     }
   } else {
+    // Uma watchlist vazia tambem conclui a carga, mesmo sem novo catalogo.
+    if (fonteIntacta(&ctxIni)) watchlistPublicar(minhaGeracao);
     printf("[desc] nada veio da rede; segue o catalogo do pacote\n");
   }
   fflush(stdout);

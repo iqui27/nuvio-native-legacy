@@ -73,6 +73,7 @@
 #include "salvos.h"
 #include "artemetahub.h"
 #include "extras.h"
+#include "srvsetup.h"
 #include "detail.h"
 #include "badges.h"
 #include "listas.h"
@@ -301,6 +302,11 @@ static float bibVeuA(void) {
 #define BIB_LC_H        292.0f
 #define BIB_LC_PASSO    430.0f
 #define BIB_LC_LINHA    320.0f
+#define BIB_LC_TV_INSET  16.0f
+#define BIB_LC_TV_GAP    24.0f
+#define BIB_LC_TV_LINHA 340.0f
+#define BIB_LC_TV_TOPO  272.0f
+#define BIB_LC_TV_FOCO    0.05f
 // 16 e nao 20, e o numero saiu de uma CONTA, nao de gosto: a linha de apoio e
 // ancorada na BASE do cartao para formar coluna com a dos vizinhos, e com pad 20
 // mais duas linhas de titulo (2x32 de entrelinha) o bloco de cima invadia essa
@@ -505,6 +511,8 @@ static float bibColaTv(void) {
        + (modo == MODO_ANDAMENTO ? BIB_BARRA_ESPACO : 0.0f);
 }
 static int listaTab;
+static int focoListaPendente;
+static char listaBusca[TECLADO_MAX + 1];
 #ifdef NV_TPK
 // TorBox so ocupa a aba 4 quando a conta responde (torboxbib_disponivel); sem
 // ela ha 4 abas e os controles Procurar/+Nova lista ficam nos indices 4 e 5.
@@ -615,7 +623,7 @@ typedef struct {
   LstLista lista;
   GfxRect rect;
   float focus, alpha;
-  int kind;
+  int kind, indice;
 } BibTransitionCell;
 static BibTransitionCell vistaAtual[BIB_TRANSITION_CELLS], vistaAnterior[BIB_TRANSITION_CELLS];
 static int nVistaAtual, nVistaAnterior, modoAnterior, exibicaoAnterior, vistaModo, vistaExibicao;
@@ -789,7 +797,9 @@ static int estado(void) {
 #define BIB_LM_H       78.0f
 #define BIB_LM_PASSO   82.0f
 #define BIB_LM_PAINEL 624.0f
-static int listasMinhas(void) { return modo == MODO_LISTAS && !temAberta && listaTab == 0; }
+static int bibTv(void) { return !layout_desktop_ativo() && !layout_modo_mobile(); }
+static int listasTv(void) { return bibTv() && modo == MODO_LISTAS && !temAberta; }
+static int listasMinhas(void) { return modo == MODO_LISTAS && !temAberta && listaTab == 0 && !bibTv(); }
 // At large text scales the panel gives way so the rows keep ~380 for their titles.
 static float bibDireita(void);
 static float bibX(void);
@@ -846,8 +856,10 @@ static int origensNaGrade(void) { return temOrigens() && !origensIos() && bibRet
 // TV/paisagem: a origem e a pilula da direita, e o painel dela flutua sobre a grade.
 static int origensOverlay(void) { return temOrigens() && !origensIos() && !bibRetrato(); }
 static int modoLinha(void);
+static float bibRel(void);
 static float bibX(void) {
   if (bibGradeIos()) return bibGradeIosX();
+  if (listasTv()) return paginaX() + BIB_LC_TV_INSET * bibRel();
   if (temAberta && aberta.fonte == LST_TRAKT && !trilha) return paginaX() + 560;
   if (botaoOrigens() && modoLinha()) return paginaX() + ANC(364.0f) * animOrig;
   return paginaX() + (origensNaGrade() ? (modo == MODO_LISTAS ? 364.0f : ANC(364.0f)) : 0.0f);
@@ -866,6 +878,7 @@ static float bibW(void) {
   if (temAberta && aberta.fonte == LST_TRAKT && !trilha)
     return fmaxf(320, bibDireita() - bibX() - 448);
   if (listasMinhas()) return bibDireita() - bibX() - lmPainel() - 36;
+  if (listasTv()) return bibDireita() - bibX() - BIB_LC_TV_INSET * bibRel();
   return bibDireita() - bibX();
 }
 // O TOPO (modos, chips, botoes, titulo, resumo e selo) NASCE A 120% E ACOMPANHA
@@ -984,6 +997,7 @@ static int colunasCartaz(void) {
   return n < 1 ? 1 : n > bibColunasMax() ? bibColunasMax() : n;
 }
 static int colunasLista(void) {
+  if (listasTv()) return 4;
 #ifdef NV_TOUCH_UI
   if (NV_TELA_W < NV_TELA_H) {
     int n = (int)((bibW() + BIB_LC_PASSO - BIB_LC_W) / BIB_LC_PASSO);
@@ -992,10 +1006,13 @@ static int colunasLista(void) {
 #endif
   return BIB_LC_COLS;
 }
+static float espacoCartaoLista(void) {
+  return listasTv() ? ANC(BIB_LC_TV_GAP) : BIB_LC_PASSO - BIB_LC_W;
+}
 static float larguraCartaoLista(void) {
   int n = colunasLista();
-  float w = (bibW() - (n - 1) * (BIB_LC_PASSO - BIB_LC_W)) / n;
-  return w < BIB_LC_W ? w : BIB_LC_W;
+  float w = (bibW() - (n - 1) * espacoCartaoLista()) / n;
+  return listasTv() ? w : fminf(w, BIB_LC_W);
 }
 // A PAGINA DA LISTA (design/2.1/listas.html 6B). Uma lista do Trakt aberta nao e
 // uma grade de cartazes: tem dono, descricao, ordem (`rank`) e nota do curador
@@ -1017,7 +1034,7 @@ static int colunas(void) {
   return estado() == EST_LISTAS ? colunasLista() : colunasCartaz();
 }
 static float passoColuna(void) {
-  return estado() == EST_LISTAS ? larguraCartaoLista() + (BIB_LC_PASSO - BIB_LC_W)
+  return estado() == EST_LISTAS ? larguraCartaoLista() + espacoCartaoLista()
                                 : (bibW() + BIB_CARD_GAP) / (float)colunasCartaz();
 }
 // A ALTURA DA LINHA E A DA ROLAGEM: alturaLinha/passoLinha sao a UNICA fonte
@@ -1028,7 +1045,7 @@ static float alturaLinha(void) {
   if (modoLinha())
     return estado() == EST_LISTAS ? (listasMinhas() ? BIB_LM_H : BIB_LL_H)
          : paginaLista() ? BIB_LIN_H : BIB_TL_H;
-  if (estado() == EST_LISTAS) return BIB_LC_H;
+  if (estado() == EST_LISTAS) return listasTv() ? ANC(BIB_LC_H) : BIB_LC_H;
   // poster + 10 + o titulo em ate duas linhas (o focado abre a segunda)
   return BIB_POSTER_H + BIB_COLA;
 }
@@ -1036,10 +1053,11 @@ static float passoLinha(void) {
   if (modoLinha())
     return estado() == EST_LISTAS ? (listasMinhas() ? BIB_LM_PASSO : BIB_LL_PASSO)
          : paginaLista() ? BIB_LIN_PASSO : BIB_TL_PASSO;
-  if (estado() == EST_LISTAS) return BIB_LC_LINHA;
+  if (estado() == EST_LISTAS) return listasTv() ? ANC(BIB_LC_TV_LINHA) : BIB_LC_LINHA;
   return BIB_LINHA_PASSO;
 }
 static float gradeY(void) {
+  if (listasTv()) return ANC(BIB_LC_TV_TOPO);
   // A tabela de titulos comeca mais baixo para caber o cabecalho de colunas
   // (mockup: etiqueta em ~395, primeira linha em ~433).
   if (modoLinha() && estado() == EST_TITULOS) return ANC(BIB_GRADE_Y_TITULOS + BIB_TL_CAB);
@@ -1125,6 +1143,31 @@ static int contarCelulas(void) {
 // refaz o mapa, senao a grade de 5 andaria com a navegacao de 6.
 static int ncMapa = 0;
 static int bibNPicks(void);
+static DescWatchlistEstado bibWatchlist;
+static unsigned bibWatchlistOk;
+static int bibWatchlistFalhaHttp;
+static unsigned long long bibWatchlistPedido;
+static int bibWatchlistEstavaVisivel;
+static float bibWatchlistRevela = 1.0f;
+static Uint32 bibWatchlistRevelaEm;
+static int bibWatchlistPendente;
+static int bibWatchlistVisivel(void) {
+  return bibTv() && !temAberta && modo == MODO_PARAVER && trakt_ativo()
+      && (origem == ORIG_TODAS || origem == ORIG_TRAKT) && serverFilter < 0;
+}
+static int bibWatchlistCarregando(void) {
+  return bibWatchlistVisivel() && bibWatchlist == DESC_WATCHLIST_CARREGANDO && !totalModo;
+}
+static int bibWatchlistFalhou(void) {
+  return bibWatchlistVisivel() && bibWatchlist == DESC_WATCHLIST_FALHOU;
+}
+
+// O catálogo informa se o servidor está conectado, sem contar suas listas.
+static int listaSemServidor(int f) {
+  const char *nome, *sub;
+  int qtd;
+  return f >= FONTE_PLEX && serverRows && serverRows(f - FONTE_PLEX, &nome, &sub, &qtd) && qtd < 0;
+}
 static int estadoFalhou(void) {
   if (nCelulas) return 0;
   if (estado() == EST_ITENS)
@@ -1137,6 +1180,20 @@ static int estadoFalhou(void) {
 // Colecoes sem Trakt (B1-05, BLanG): o vazio e uma causa, com a acao que resolve.
 static int estadoConectar(void) {
   return !temAberta && modo == MODO_COLECOES && nCelulas == 0 && !trakt_ativo();
+}
+enum { LISTA_VAZIA_NENHUMA, LISTA_VAZIA_MDB, LISTA_VAZIA_SERVIDOR,
+       LISTA_VAZIA_BUSCA, LISTA_VAZIA_REPETIR, LISTA_VAZIA_FONTES };
+static int listaVazia(void) {
+  if (!listasTv() || nCelulas || listasPedirEm || lst_carregando() || listaTab >= 3)
+    return LISTA_VAZIA_NENHUMA;
+  if (fonte == FONTE_MDBLIST && !extras_mdblist_tem_chave()) return LISTA_VAZIA_MDB;
+  if (listaSemServidor(fonte)) return LISTA_VAZIA_SERVIDOR;
+  if (estadoFalhou()) return LISTA_VAZIA_REPETIR;
+  if (fonte == FONTE_PUB && listaBusca[0]) return LISTA_VAZIA_BUSCA;
+  return LISTA_VAZIA_FONTES;
+}
+static int estadoAcionavel(void) {
+  return bibWatchlistFalhou() || listaVazia() || estadoFalhou() || estadoConectar();
 }
 static int pagVistos = 0, pagProximo = -1;   // first unwatched item, for "Continuar"
 static void contarVistos(void) {
@@ -1830,6 +1887,8 @@ static void atualizarFonte(void) {
 // Pede a fonte escolhida ao modulo de listas. Cada uma custa no maximo UM
 // pedido de rede (ver listas.h).
 static void pedirFonte(void) {
+  listaBusca[0] = 0;
+  focoListaPendente = listasTv();
   if (listaTab == 3) { lst_pedir_trilhas(); remapear(0); return; }
 #ifdef NV_TPK
   if (listaTab == 4 && torboxbib_disponivel()) { torboxbib_ui_entrar(); remapear(0); return; }
@@ -1848,6 +1907,16 @@ static void pedirFonte(void) {
 
 static int iniciado;
 void biblioteca_abrir_sessao(void) {
+  focoListaPendente = 0;
+  listaBusca[0] = 0;
+  bibWatchlist = DESC_WATCHLIST_INATIVA;
+  bibWatchlistOk = 0;
+  bibWatchlistFalhaHttp = 0;
+  bibWatchlistPedido = 0;
+  bibWatchlistEstavaVisivel = 0;
+  bibWatchlistPendente = 0;
+  bibWatchlistRevela = 1.0f;
+  bibWatchlistRevelaEm = 0;
   free(bibVistos);
   bibVistos = NULL;
   nBibVistos = nFiltro = nCelulas = 0;
@@ -2285,9 +2354,11 @@ static void fecharOrigens(void) {
 // Desce do trilho (ou da pilula) para os chips; em Colecoes sem Trakt o unico
 // alvo e o botao "Connect Trakt".
 static void descerDosModos(void) {
-  if (estadoConectar()) { estadoFoco = 1; return; }
+  if (estadoConectar() || bibWatchlistFalhou() || listaVazia()) { estadoFoco = 1; return; }
   if (modo == MODO_LISTAS && listasPedirEm) { listasPedirEm = 0; pedirFonte(); }
-  foco.fileira = BIB_FIL_PICK; pickSel = pickMin(); foco.coluna = pickSel;
+  foco.fileira = BIB_FIL_PICK;
+  pickSel = listasTv() ? BIB_N_LISTA_TAB : pickMin();
+  foco.coluna = pickSel;
 }
 // Skip chips only when the system bar supplies replacement controls.
 static int pickMin(void) { return bibControlesSistema() && modo != MODO_LISTAS && estado() != EST_ITENS ? bibViewStart() : 0; }
@@ -2372,6 +2443,10 @@ static void okNaCelula(int i) {
 // SEGURAR OK NUMA CELULA: o menu de contexto. Cartaz de titulo/item = o MESMO
 // menu do cartaz da home (ctxmenu.c); cartao de lista = o menu da lista, com o
 // resumo do que tem nela.
+static GfxRect cartaoListaTvArte(GfxRect r, float f);
+static void desenhaOrigemMenuLista(const LstLista *l, float a);
+static GfxRect ctxListaOrigem;
+static float ctxListaOrigemFoco;
 static void menuNaCelula(int i) {
   if (i < 0 || i >= nCelulas || edModo != ED_NADA) return;
 #ifdef NV_TPK
@@ -2379,7 +2454,24 @@ static void menuNaCelula(int i) {
 #endif
   if (estado() == EST_LISTAS) {
     const LstLista *l = lst_lista(i);
-    if (l) { ctxListaIdx = i; ctx_abrir_lista(l); }
+    if (l) {
+      GfxRect ancora = {0};
+      if (listasTv() && !modoLinha()) {
+        for (int j = 0; j < nVistaAtual; j++) {
+          const BibTransitionCell *cell = &vistaAtual[j];
+          if (cell->indice != i || cell->kind != 2) continue;
+          ctxListaOrigem = cell->rect;
+          ctxListaOrigemFoco = cell->focus;
+          ancora = cartaoListaTvArte(ctxListaOrigem, ctxListaOrigemFoco);
+          const float escala = gfx_escala();
+          ancora = (GfxRect){ancora.x * escala, ancora.y * escala,
+                            ancora.w * escala, ancora.h * escala};
+          break;
+        }
+      }
+      ctxListaIdx = i;
+      ctx_abrir_lista(l, ancora, ancora.w > 0.0f ? desenhaOrigemMenuLista : NULL);
+    }
     return;
   }
   { int idx = indiceDaCelula(i);
@@ -2519,6 +2611,14 @@ static void aplicarModo(int novo, int imediato) {
   foco.coluna = modo;
 }
 
+static void abrirBuscaListas(void) {
+  tecPara = TEC_BUSCA;
+  teclado_abrir_com("Procurar listas públicas", "Listas de qualquer pessoa no Trakt",
+                    TECLADO_MAX, ALFA_TEXTO, NULL);
+  teclado_aceitar_utf8(1);
+  teclado_permitir_vazio(1);
+}
+
 static void biblioteca_evento_(const SDL_Event *e) {
   pediuRelogio = 0;
   // O TECLADO DA BUSCA E MODAL: enquanto ele esta na tela, ele fica com TODAS
@@ -2577,16 +2677,42 @@ static void biblioteca_evento_(const SDL_Event *e) {
   }
   if (e->type != SDL_KEYDOWN) return;
   SDL_Keycode k = e->key.keysym.sym;
-  if (estadoFoco && (estadoFalhou() || estadoConectar())) {
+  if (bibWatchlistCarregando() && (k == SDLK_DOWN || k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) return;
+  if (estadoFoco && estadoAcionavel() && !focoOrigem && !focoPilula) {
+    int vazio = listaVazia();
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
-      if (estadoConectar()) pediuTrakt = 1;
-      else if (temAberta) lst_abrir(&aberta, abertaMidia); else pedirFonte();
-      estadoFoco = 0; return;
+      if (bibWatchlistFalhou()) {
+        bibWatchlistPendente = 1;
+        bibWatchlist = DESC_WATCHLIST_CARREGANDO;
+        foco.fileira = BIB_FIL_MODO; foco.coluna = modo;
+        desc_repetir_silencioso();
+      } else if (vazio == LISTA_VAZIA_SERVIDOR) srvsetup_abrir(fonte - FONTE_PLEX);
+      else if (vazio == LISTA_VAZIA_MDB) {
+        dizer("Adicione a chave do MDBList na sua conta Nuvio pelo celular.");
+      } else if (vazio == LISTA_VAZIA_BUSCA) abrirBuscaListas();
+      else if (vazio == LISTA_VAZIA_FONTES) { estadoFoco = 0; abrirOrigens(); }
+      else if (estadoConectar()) pediuTrakt = 1;
+      else if (temAberta) lst_abrir(&aberta, abertaMidia);
+      else if (listaBusca[0] && fonte == FONTE_PUB) {
+        lst_buscar(listaBusca);
+        focoListaPendente = listasTv();
+        remapear(0);
+      } else pedirFonte();
+      if (!vazio || vazio == LISTA_VAZIA_REPETIR) estadoFoco = 0;
+      return;
     }
-    if (k == SDLK_UP || nv_tecla_voltar(e)) { estadoFoco = 0; return; }
+    if (bibWatchlistFalhou()) {
+      if (nv_tecla_voltar(e)) { sair = 1; return; }
+      if (!totalModo) return;
+    }
+    if (k == SDLK_UP || nv_tecla_voltar(e)) {
+      estadoFoco = 0;
+      if (vazio) { foco.fileira = BIB_FIL_PICK; foco.coluna = pickSel; }
+      return;
+    }
     return;
   }
-  if (k == SDLK_DOWN && (estadoFalhou() || estadoConectar()) && !focoOrigem &&
+  if (k == SDLK_DOWN && estadoAcionavel() && !focoOrigem &&
       (temAberta || foco.fileira == BIB_FIL_PICK)) { estadoFoco = 1; return; }
   // Retrace the source-to-tabs edge before normal page Back handling.
   if (!temAberta && !focoOrigem && foco.fileira == BIB_FIL_MODO && origemRetorno >= 0) {
@@ -2626,6 +2752,11 @@ static void biblioteca_evento_(const SDL_Event *e) {
       vistaMs < 260.0f && !ajustes_animacoes_reduzidas() &&
       (k == SDLK_RIGHT || k == SDLK_LEFT || k == SDLK_DOWN || k == SDLK_UP)) {
     if (nFilaSeta < (int)(sizeof filaSeta / sizeof filaSeta[0])) filaSeta[nFilaSeta++] = k;
+    return;
+  }
+  if (listasTv() && (k == SDLK_MENU || k == SDLK_APPLICATION) &&
+      !focoOrigem && !focoPainel && !focoPilula && celulaEmFoco() >= 0) {
+    if (!e->key.repeat) menuNaCelula(celulaEmFoco());
     return;
   }
   if (navigationMove(k)) return;
@@ -2748,6 +2879,21 @@ static void biblioteca_evento_(const SDL_Event *e) {
       return;
     }
     if (pickSel < pickMin()) { pickSel = pickMin(); foco.coluna = pickSel; }   // phone: Sort/Filter chips are hidden
+    if (listasTv() && (k == SDLK_RIGHT || k == SDLK_LEFT)) {
+      const int busca = BIB_N_LISTA_TAB, nova = busca + 1;
+      if (k == SDLK_RIGHT) {
+        if (pickSel == busca) pickSel = 0;
+        else if (pickSel == busca - 1) pickSel = nova;
+        else if (pickSel != nova) pickSel++;
+      } else if (pickSel == busca) {
+        foco.fileira = BIB_FIL_MODO; foco.coluna = modo;
+        return;
+      } else if (pickSel == nova) pickSel = busca - 1;
+      else if (pickSel == 0) pickSel = busca;
+      else pickSel--;
+      foco.coluna = pickSel;
+      return;
+    }
     if (k == SDLK_RIGHT && pickSel < bibNPicks() - 1) { pickSel++; foco.coluna = pickSel; return; }
     if (k == SDLK_LEFT  && pickSel > pickMin()) { pickSel--; foco.coluna = pickSel; return; }
     if (k == SDLK_LEFT && botaoOrigens() && !pickMin()) { focoBotaoOrig = 1; return; }
@@ -2772,11 +2918,8 @@ static void biblioteca_evento_(const SDL_Event *e) {
           }
           foco.fileira = BIB_FIL_PICK; foco.coluna = pickSel;
         } else if (pickSel == BIB_N_LISTA_TAB) {
-          tecPara = TEC_BUSCA; fonte = FONTE_PUB; listaTab = 2;
-          teclado_abrir_com("Procurar listas públicas", "Listas de qualquer pessoa no Trakt",
-                            TECLADO_MAX, ALFA_TEXTO, NULL);
-          teclado_aceitar_utf8(1);
-          teclado_permitir_vazio(1);
+          abrirBuscaListas();
+          if (!bibTv()) { fonte = FONTE_PUB; listaTab = 2; }
         } else if (!trakt_ativo()) dizer("Conecte sua conta do Trakt em Ajustes para editar listas");
         else {
           tecPara = TEC_NOVA;
@@ -2817,8 +2960,11 @@ static void biblioteca_evento_(const SDL_Event *e) {
   }
   else if (k == SDLK_DOWN) focus_mover_grade(&foco, 0, 1);
   else if (k == SDLK_UP) {
-    if (foco.fileira == BIB_FIL_GRADE) { faixaNoPicker = 1; subirParaFaixa(); }
-    else focus_mover_grade(&foco, 0, -1);
+    if (foco.fileira == BIB_FIL_GRADE) {
+      if (listasTv()) pickSel = BIB_N_LISTA_TAB + (foco.coluna >= (colunas() + 1) / 2);
+      faixaNoPicker = 1;
+      subirParaFaixa();
+    } else focus_mover_grade(&foco, 0, -1);
   }
 }
 
@@ -2828,7 +2974,11 @@ static void biblioteca_evento_(const SDL_Event *e) {
 // disparam aqui; o resultado volta em pollEscrita.
 static void tecladoPronto(int para, const char *txt) {
   int ok = 0;
-  if (para == TEC_BUSCA) { lst_buscar(txt); remapear(0); return; }
+  if (para == TEC_BUSCA) {
+    fonte = FONTE_PUB; listaTab = 2;
+    snprintf(listaBusca, sizeof listaBusca, "%s", txt);
+    lst_buscar(txt); focoListaPendente = listasTv(); remapear(0); return;
+  }
   if (para == TEC_NOVA) {
     if (!txt[0]) { dizer("Dê um nome à lista"); return; }
     ok = lstesc_criar(txt, "", 1);
@@ -2922,9 +3072,16 @@ void biblioteca_abrir_listas(void) {
 }
 
 static void biblioteca_atualizar_(float dt, Uint32 agora) {
+  unsigned long long pedidoWatchlist = 0;
+  int tv = bibTv();
+  // OK só é publicado após o catálogo. Consulte o estado antes da revisão.
+  DescWatchlistEstado watchlistAtual = tv
+      ? desc_watchlist_estado(&bibWatchlistOk, &pedidoWatchlist, &bibWatchlistFalhaHttp)
+      : DESC_WATCHLIST_INATIVA;
   if (!temAberta && modo != MODO_LISTAS &&
       (bibVistosRev != trakt_vistos_revisao() ||
-       (modo == MODO_ASSISTIDOS && bibCatalogoRev != cat_revisao_itens())))
+       ((modo == MODO_ASSISTIDOS || bibWatchlistVisivel()) &&
+        bibCatalogoRev != cat_revisao_itens())))
     reconstruirFonte(ajustes_fonte_biblioteca(), 1);
   static int listasAuth;
   int auth = trakt_ativo() && !trakt_recusada();
@@ -2961,7 +3118,7 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
   // A troca nao e mais de vista: esvazia a fila sem aplicar.
   if (nFilaSeta && vistaTipo != 2) nFilaSeta = 0;
   animFonteCab = anim_rampa(animFonteCab, 1, dt, 240);
-  animEstado = anim_mola(animEstado, estadoFoco && (estadoFalhou() || estadoConectar()), dt, NV_MOLA_FOCO);
+  animEstado = anim_mola(animEstado, estadoFoco && estadoAcionavel() && !focoOrigem, dt, NV_MOLA_FOCO);
   animListaTab = anim_mola(animListaTab, foco.fileira == BIB_FIL_PICK && !focoBotaoOrig ? pickSel : listaTab, dt, NV_MOLA_FOCO);
   if (modo == MODO_LISTAS && !temAberta && listaTab == 3) lst_pedir_trilhas();
 #ifdef NV_TPK
@@ -3014,6 +3171,47 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
   // A GRADE CRESCE SOZINHA quando a rede entrega mais. Sem remapear, as linhas
   // novas existem no modulo e o foco nao alcanca nenhuma delas.
   if (contarCelulas() != nCelulas || colunas() != ncMapa) remapear(1);
+  if (tv) {
+    DescWatchlistEstado anterior = bibWatchlist;
+    if (!bibWatchlistPendente || pedidoWatchlist != bibWatchlistPedido ||
+        watchlistAtual != DESC_WATCHLIST_FALHOU) {
+      bibWatchlistPendente = 0;
+      bibWatchlist = watchlistAtual;
+    }
+    int visivel = bibWatchlistVisivel();
+    if (visivel && (!bibWatchlistEstavaVisivel || bibWatchlist != anterior) && !focoOrigem) {
+      if (bibWatchlist == DESC_WATCHLIST_FALHOU) {
+        foco.fileira = BIB_FIL_MODO; foco.coluna = modo;
+        focoPilula = 0; estadoFoco = 1;
+      } else if (bibWatchlistCarregando()) {
+        foco.fileira = BIB_FIL_MODO; foco.coluna = modo;
+        focoPilula = 0; estadoFoco = 0;
+      }
+    }
+    bibWatchlistPedido = pedidoWatchlist;
+    bibWatchlistEstavaVisivel = visivel;
+    if (bibWatchlistCarregando()) {
+      bibWatchlistRevela = 0.0f;
+      bibWatchlistRevelaEm = 0;
+    } else if (visivel && bibWatchlist == DESC_WATCHLIST_OK && bibWatchlistRevela < 1.0f) {
+      // O modo reduzido mantém este fade, sem as molas da revelação normal.
+      const int reduzida = ajustes_animacoes_reduzidas() || anim_politica_reduzida;
+      if (!bibWatchlistRevelaEm) bibWatchlistRevelaEm = agora;
+      bibWatchlistRevela = anim_clamp((float)(agora - bibWatchlistRevelaEm) /
+                                   (reduzida ? 120.0f : 160.0f), 0.0f, 1.0f);
+    } else {
+      bibWatchlistRevela = 1.0f;
+      bibWatchlistRevelaEm = 0;
+    }
+  }
+  if (focoListaPendente && (!listasTv() || (!lst_carregando() && !listasPedirEm && !focoOrigem))) {
+    focoListaPendente = 0;
+    if (listasTv()) {
+      focoPilula = focoBotaoOrig = 0;
+      if (nCelulas) { foco.fileira = BIB_FIL_GRADE; foco.coluna = 0; }
+      else if (listaVazia()) estadoFoco = 1;
+    }
+  }
 
   for (int a = 0; a < BIB_N_MODOS; a++) {
     float alvo = (estado() != EST_ITENS && foco.fileira == BIB_FIL_MODO && !focoPilula && !estadoFoco
@@ -3028,7 +3226,7 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
   animOrig = mov_mola_assenta(&velOrig, animOrig, (float)origensAbertas, dt, MOV_MODAL_W, MOV_MODAL_Z);
   for (int p = 0; p < (int)(sizeof animPick / sizeof animPick[0]); p++) {
     float alvo = (foco.fileira == (estado() == EST_ITENS ? 0 : BIB_FIL_PICK)
-                  && foco.coluna == p && !focoCont && !focoBotaoOrig) ? 1.0f : 0.0f;
+                  && foco.coluna == p && !focoCont && !focoBotaoOrig && (!bibTv() || !estadoFoco)) ? 1.0f : 0.0f;
     animPick[p] = anim_mola(animPick[p], alvo, dt,
                             alvo > animPick[p] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   }
@@ -3268,6 +3466,8 @@ static void txtEsc(TxtLinha l, float x, float y, float esc, float a) {
 static void textoModo(int a, char *num, size_t n) {
   int v = a == MODO_LISTAS ? lst_n() : contaModo[a];
   num[0] = 0;
+  if (bibWatchlistCarregando() || (bibWatchlistFalhou() && !totalModo)) return;
+  if (a == MODO_LISTAS && listasTv() && (lst_carregando() || listasPedirEm)) return;
   if (v > 0) snprintf(num, n, "%d", v);   // 0 = modo sem numero (decisao 5)
 }
 // Contagem de cada aba para o plrui_seg (-1 = sem numero).
@@ -3479,6 +3679,10 @@ static void pickerTexto(int p, const char **rot, const char **val) {
 // "Esconder assistidos" ligado: icone check (18) + vao (8) antes do rotulo.
 static int pickerPonto(int p) { (void)p; return 0; }   // F06 L1: selecao sem superficie nem marca
 static float pickerLarguraNat(int p) {
+  if (listasTv() && p >= BIB_N_LISTA_TAB) {
+    const char *rotulo = p == BIB_N_LISTA_TAB ? "Buscar" : "Nova lista";
+    return txt_linha(TXT_PAPEL_BODY_L, rotulo, BIB_FG, 255).w + 74.0f;
+  }
   if (modo == MODO_LISTAS) return txt_linha(TXT_AJ_SEG, p < BIB_N_LISTA_TAB ? ROT_LISTA_TAB[p] : p == BIB_N_LISTA_TAB ? "Procurar" : "+ Nova lista", 243, 242, 239, 255).w + 44;
   if (modo != MODO_LISTAS && p >= bibViewStart()) return BIB_VIS_W;
   const char *rot, *val;
@@ -3536,6 +3740,12 @@ static float pickerX(int p) {
     return hdrDir() - BIB_VIS_TW + 5.0f + (float)(p - bibViewStart()) * (BIB_VIS_W + 4.0f);
   float x = hdrX() + (bibFaixaQuebra() ? 0.0f : larguraSeletor() + BIB_FAIXA_GAP * 2.0f + 1.0f);
   int i;
+  if (listasTv()) {
+    const int busca = BIB_N_LISTA_TAB;
+    if (p == busca) return bibX() / bibRel();
+    if (p == busca + 1) return hdrDir() - pickerLargura(p);
+    x = bibX() / bibRel() + pickerLargura(busca) + BIB_FAIXA_GAP + 5.0f;
+  }
   if (botaoOrigens()) x += larguraBotaoOrig() + BIB_FAIXA_GAP;
   for (i = 0; i < p; i++) x += pickerLargura(i) + (modo == MODO_LISTAS && i < BIB_N_LISTA_TAB - 1 ? 4 : modo == MODO_LISTAS ? BIB_FAIXA_GAP : BIB_CHIP2_GAP_ENTRE);
   return x;
@@ -3567,6 +3777,19 @@ static void desenhaPicker(int p, float f) {
   ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroPicker, NULL, p, 0);
   if (modo == MODO_LISTAS) {
     if (p < BIB_N_LISTA_TAB) return; // The shared segmented control owns labels and focus.
+    if (listasTv()) {
+      const int busca = p == BIB_N_LISTA_TAB;
+      const int tinta = v > .5f ? ajustes_tinta_foco() : BIB_FG_R;
+      const float cor = tinta / 255.0f;
+      TxtLinha label = txt_linha(TXT_PAPEL_BODY_L, busca ? "Buscar" : "Nova lista",
+                                  tinta, tinta, tinta, 255);
+      plrui_botao_repouso(r, 1.0f - v);
+      bibFocoPlano(r, 0.5f, v);
+      gfx_icone((GfxRect){r.x + 22.0f, r.y + (r.h - 20.0f) * .5f, 20.0f, 20.0f},
+                busca ? "aj_search" : "aj_plus", cor, cor, cor, 1.0f);
+      txt_desenhar(label, r.x + 52.0f, r.y + (r.h - label.h) * .5f);
+      return;
+    }
     plrui_botao_repouso(r, 1);
     if (listaTab == p) plrui_linha_foco(r, .5f, 1 - v);
     if (p >= BIB_N_LISTA_TAB) bibFocoPlano(r, 0.5f, v);
@@ -3693,31 +3916,62 @@ static const char *seloCaixaAlta(const char *chave) {
 #define BIB_VZ_ICONE     32.0f
 #define BIB_VZ_GAP       NV_SP_BLOCKS
 #define BIB_VZ_CENTRO_Y 600.0f    // centro do bloco na prancha (1920x1080)
-static void desenhaConectar(const char *causa) {
+static void desenhaAcaoCentral(const char *causa, const char *acao, const char *icone,
+                              const char *iconeAcao, float centroY) {
   float hs = gfx_escala();
   gfx_escala_sair(bibHS());
-  const char *label = i18n("Conectar Trakt");
+  const char *label = i18n(acao);
   TxtLinha t = txt_linha(TXT_PAPEL_TITLE, causa, BIB_FG, 255);
-  float bw = botao_largura(label, "aj_link", 1), cx = (hdrX() + hdrDir()) * 0.5f;
+  float bw = botao_largura(label, iconeAcao, 1), cx = (hdrX() + hdrDir()) * 0.5f;
   float altura = BIB_VZ_CIRCULO + BIB_VZ_GAP + (float)t.h + BIB_VZ_GAP + BOTAO_H_SECUNDARIO;
-  float y = BIB_VZ_CENTRO_Y / bibHS() - altura * 0.5f;
+  float y = centroY / bibHS() - altura * 0.5f;
   GfxRect circ = { cx - BIB_VZ_CIRCULO * 0.5f, y, BIB_VZ_CIRCULO, BIB_VZ_CIRCULO };
   gfx_cor(circ, 0.5f, (float)((NV_C_GLASS_CHIP >> 24) & 0xFFu) / 255.0f,
           (float)((NV_C_GLASS_CHIP >> 16) & 0xFFu) / 255.0f, (float)((NV_C_GLASS_CHIP >> 8) & 0xFFu) / 255.0f,
           (float)(NV_C_GLASS_CHIP & 0xFFu) / 255.0f);
   gfx_icone((GfxRect){ cx - BIB_VZ_ICONE * 0.5f, y + (BIB_VZ_CIRCULO - BIB_VZ_ICONE) * 0.5f, BIB_VZ_ICONE, BIB_VZ_ICONE },
-            "aj_library", BIB_FG_R / 255.0f, BIB_FG_G / 255.0f, BIB_FG_B / 255.0f, BIB_FG66);
+            icone, BIB_FG_R / 255.0f, BIB_FG_G / 255.0f, BIB_FG_B / 255.0f, BIB_FG66);
   y += BIB_VZ_CIRCULO + BIB_VZ_GAP;
   txt_desenhar(t, cx - (float)t.w * 0.5f, y);
   y += (float)t.h + BIB_VZ_GAP;
   GfxRect button = { cx - bw * 0.5f, y, bw, BOTAO_H_SECUNDARIO };
-  botao_pilula_plana(button, label, "aj_link", animEstado, 1, 0, 1);
+  botao_pilula_plana(button, label, iconeAcao, animEstado, 1, 0, 1);
   ponteiro_alvo(button.x, button.y, button.w, button.h, ponteiroRetry, NULL, 0, 0);
   gfx_escala_sair(hs);
 }
 // Estado vazio: 46/500 branco e 28/400 rgb(179,179,179), centrado na largura
 // util. Uma grade em branco parece tela quebrada.
 static void desenhaVazio(void) {
+  if (bibWatchlistFalhou() && !totalModo) {
+    const char *causa = bibWatchlistFalhaHttp ? "Serviço indisponível" : "Sem conexão com a internet.";
+    const char *icone = bibWatchlistFalhaHttp ? "aj_circle-alert" : "aj_wifi-off";
+    desenhaAcaoCentral(i18n(causa), "Tentar novamente", icone, "aj_rotate-cw", BIB_VZ_CENTRO_Y);
+    return;
+  }
+  int vazio = listaVazia();
+  if (vazio) {
+    char causa[TECLADO_MAX + 100];
+    const char *texto = causa, *acao, *icone, *iconeAcao;
+    if (vazio == LISTA_VAZIA_MDB) {
+      texto = i18n("Sua conta do MDBList não está conectada.");
+      acao = "Conectar MDBList"; icone = "aj_unlink"; iconeAcao = "aj_link";
+    } else if (vazio == LISTA_VAZIA_SERVIDOR) {
+      snprintf(causa, sizeof causa, i18n("Nenhum servidor %s configurado."), rotuloOrigem(fonte, 1));
+      acao = "Configurar servidor"; icone = "aj_server-off"; iconeAcao = "aj_settings";
+    } else if (vazio == LISTA_VAZIA_BUSCA) {
+      snprintf(causa, sizeof causa, i18n("Nenhuma lista pública encontrada para “%s”."), listaBusca);
+      acao = "Buscar outro termo"; icone = iconeAcao = "aj_search";
+    } else if (vazio == LISTA_VAZIA_REPETIR) {
+      texto = i18n(lst_aviso());
+      acao = "Tentar novamente"; icone = "aj_wifi-off"; iconeAcao = "aj_rotate-cw";
+    } else {
+      const char *aviso = lst_aviso();
+      texto = i18n(aviso[0] ? aviso : "Nenhuma lista nesta fonte.");
+      acao = "Fontes"; icone = "aj_library"; iconeAcao = "aj_layers";
+    }
+    desenhaAcaoCentral(texto, acao, icone, iconeAcao, 560.0f);
+    return;
+  }
   const char *l1, *l2, *dica = "↑ Voltar aos filtros   ·   Voltar: menu";
   int kind = T21_EMPTY;
   if (estado() == EST_ITENS) {
@@ -3779,7 +4033,10 @@ static void desenhaVazio(void) {
           ? "O que você termina de ver fica registrado aqui."
           : "Abra um filme ou série e escolha Adicionar à lista para guardar.";
   }
-  if (estadoConectar()) { desenhaConectar(l1); return; }
+  if (estadoConectar()) {
+    desenhaAcaoCentral(l1, "Conectar Trakt", "aj_library", "aj_link", BIB_VZ_CENTRO_Y);
+    return;
+  }
   float y = fmaxf(gradeY(), ANC(360 - bibSubida()));
   GfxRect panel = {bibX(), y, fminf(bibW(), 1240), fminf(440, ANC(T21_SAFE_B) - y)};
   t21_estado(panel, kind, "menu_library", l1, l2, NULL, SDL_GetTicks() * .001f, 1);
@@ -4466,7 +4723,77 @@ static void desenhaLinhaTorbox(int i, float y, float f, float a) {
 }
 #endif
 
-static void desenhaCartaoLista(const LstLista *l, GfxRect r, float f, float a) {
+static GfxRect cartaoListaTvArte(GfxRect r, float f) {
+  const float escala = 1.0f + BIB_LC_TV_FOCO * f;
+  const float h = r.w * 9.0f / 16.0f;
+  return (GfxRect){r.x - (escala - 1) * r.w * .5f, r.y - (escala - 1) * h * .5f,
+                   r.w * escala, h * escala};
+}
+static void desenhaCartaoListaTv(const LstLista *l, int indice, GfxRect r, float f, float a) {
+  GfxRect arte = cartaoListaTvArte(r, f);
+  if (f > .01f && !gfx_efeitos_minimos())
+    gfx_sombra_caixa(arte, 20, 0, 16, 36, (unsigned)(a * f * 180));
+
+  LstPrevia previa;
+  lst_previa(l, &previa);
+  // Arte de fallback das quatro faixas da prancha de Listas da Biblioteca.
+  char mosaico[80];
+  snprintf(mosaico, sizeof mosaico, "deploy/app/art/listas/mosaico-%u.png",
+           (unsigned)indice % 8 + 1);
+  GLuint fallback = bibArte(mosaico, arte.w);
+  float faixa = arte.w * .25f;
+  for (int k = 0; k < 4; k++) {
+    float x = arte.x + k * faixa;
+    float w = faixa - (k == 3 ? 0 : 2);
+    const char *capa = k < previa.n ? previa.poster[k] : l->capas[k];
+    GLuint tex = capa[0] ? tex_obter_larg(capa, faixa) : 0;
+    GfxRecorteAnt recorte = gfx_recorte_dentro(x, arte.y, w, arte.h);
+    if (tex) {
+      // Os recortes interiores seguem retos. Só as extremidades têm raio.
+      GfxRect poster = {x, arte.y, w, arte.h};
+      if (k == 0) poster.w += 20;
+      if (k == 3) { poster.x -= 20; poster.w += 20; }
+      gfx_arte_cover(poster, tex, tex_aspecto(capa), k == 0 || k == 3 ? 20 : 0, 0, a);
+    } else if (fallback) {
+      gfx_arte_cover(arte, fallback, 16.0f / 9.0f, 20, 0, a);
+    } else {
+      plrui_material_s(arte, 20, 0, a, 1);
+    }
+    gfx_recorte_voltar(recorte);
+  }
+
+  int fixada = lst_fixada(l);
+  float y = arte.y + arte.h + 10.0f;
+  TxtLinha titulo = txt_linha_corta(f > .5f ? TXT_ILHA_ITEM : TXT_CAPTION, l->titulo,
+                                  243, 242, 239, 255, arte.w - (fixada ? 26 : 0));
+  txt_desenhar_alpha(titulo, arte.x, y, a);
+  if (fixada)
+    gfx_icone((GfxRect){arte.x + arte.w - 18, y + (titulo.h - 18) * .5f, 18, 18},
+              "aj_pin", .67f, .67f, .67f, a);
+
+  const char *origem = l->fonte == LST_TRAKT ? "Trakt" : l->fonte == LST_SIMKL ? "Simkl"
+                     : l->fonte == LST_MDB ? "MDBList" : l->fonte == LST_SERVIDOR
+                       ? i18n("Servidores pessoais") : "Nuvio";
+  char sub[220], info[280];
+  subtituloLista(l, sub, sizeof sub);
+  if (sub[0]) snprintf(info, sizeof info, "%s · %s", origem, sub);
+  else snprintf(info, sizeof info, "%s", origem);
+  txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_CAPTION, info, 171, 171, 171, 255, arte.w),
+                     arte.x, y + titulo.h + 2.0f, a);
+}
+
+// O cartão que abriu o menu continua visível sobre o véu da grade.
+static void desenhaOrigemMenuLista(const LstLista *l, float a) {
+  if (!listasTv()) return;
+  TXT_INI();
+  desenhaCartaoListaTv(l, ctxListaIdx, ctxListaOrigem, ctxListaOrigemFoco, a);
+  TXT_FIM();
+}
+static void desenhaCartaoLista(const LstLista *l, int indice, GfxRect r, float f, float a) {
+  if (bibTv()) {
+    if (l) desenhaCartaoListaTv(l, indice, r, f, a);
+    return;
+  }
   if (!telefoneui_ativo()) {
     if (!l) return;
     gfx_vidro_sem_aro = 1;
@@ -4807,7 +5134,19 @@ static void origemDados(int i, const char **name, const char **description, int 
     if (i < 0 || i >= BIB_N_FONTES) return;
     *description = listSub[i]; *icon = listIcons[i];
     if (i >= FONTE_PLEX) *logo = logos[i - FONTE_PLEX];
-    if (i == fonte && !lst_carregando()) *count = nCelulas;
+    if (i == fonte && !lst_carregando() && !listasPedirEm) *count = nCelulas;
+    else if (listasTv()) {
+      switch (i) {
+        case FONTE_TRAKT: if (trakt_ativo()) *count = lst_n_fonte(LST_TRAKT); break;
+        case FONTE_SIMKL: *count = lst_n_fonte(LST_SIMKL); break;
+        case FONTE_MDBLIST: if (extras_mdblist_tem_chave()) *count = lst_n_fonte(LST_MDB); break;
+        case FONTE_NUVIO: *count = lst_n_fonte(LST_NUVIO); break;
+        case FONTE_FIXADAS: *count = lst_n_fixadas(); break;
+        case FONTE_PLEX: case FONTE_JELLYFIN: case FONTE_EMBY:
+          if (!listaSemServidor(i)) *count = lst_n_servidor(i - FONTE_PLEX);
+          break;
+      }
+    }
   } else if (i >= 0 && i < BIB_N_ORIG) {
     *description = sub[i]; *count = contaOrigem[i];
     if (((i == ORIG_TRAKT && !trakt_ativo()) || (i == ORIG_SIMKL && !simkl_ativo())) && contaOrigem[i] == 0) {
@@ -4954,15 +5293,18 @@ static int rolarOrigensPilula(const PonteiroRolagem *e) {
 // por cima da grade, com veu de 42% sobre ela. Sem aro. Camada do topo.
 static void desenhaOrigensPilula(void) {
   float p = anim_clamp(animOrig, 0.0f, 1.0f), opacity = gfx_opacidade_grupo;
-  float w = BIB_ORP_W, cab = BIB_ORP_CAB, passo = BIB_ORP_PASSO, right = pilulaRect.x + pilulaRect.w;
-  float top = pilulaRect.y + pilulaRect.h + BIB_ORP_DESCE
-            - (ajustes_animacoes_reduzidas() ? 0.0f : (1.0f - p) * BIB_ORP_ENTRA);
+  const int listaTv = modo == MODO_LISTAS && !layout_desktop_ativo() && !layout_modo_mobile();
+  float w = BIB_ORP_W, cab = listaTv ? 60.0f : BIB_ORP_CAB, passo = BIB_ORP_PASSO;
+  float right = listaTv ? NV_TELA_W - BIB_ORP_MARGEM : pilulaRect.x + pilulaRect.w;
+  float top = listaTv ? BIB_ORP_MARGEM + cab : pilulaRect.y + pilulaRect.h;
+  top += BIB_ORP_DESCE - (ajustes_animacoes_reduzidas() ? 0.0f : (1.0f - p) * BIB_ORP_ENTRA);
   int n, vis, start, selected = origemAtual(), anchor;
   if (p <= 0.002f || pilulaRect.w <= 0.0f) return;
   montarOrigensVisiveis();
   n = nOrigVis;
   if (right < w + BIB_ORP_MARGEM) right = w + BIB_ORP_MARGEM;
   vis = (int)((NV_TELA_H - BIB_ORP_MARGEM - top - cab - BIB_ORP_PAD) / passo);
+  if (listaTv && vis > 8) vis = 8;
   if (vis < 1) vis = 1;
   anchor = focoOrigem ? origemSel : origemVisDeLogica(selected);
   origemOverlayVis = vis;
@@ -4979,8 +5321,14 @@ static void desenhaOrigensPilula(void) {
     if (origemOverlayScroll > maxStart) origemOverlayScroll = maxStart;
   }
   start = origemOverlayScroll;
-  gfx_cor((GfxRect){ 0, pickerY() + BIB_CHIP_H + NV_SP_IN_BADGE, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, bibVeuA() * p);
-  GfxRect panel = { right - w, top, w, cab + (float)(n - start < vis ? n - start : vis) * passo + BIB_ORP_PAD };
+  float veuY = listaTv ? 0.0f : pickerY() + BIB_CHIP_H + NV_SP_IN_BADGE;
+  gfx_cor((GfxRect){0, veuY, NV_TELA_W, NV_TELA_H - veuY}, 0, 0, 0, 0, bibVeuA() * p);
+  const int rolagem = listaTv && n > vis;
+  const float parcial = rolagem ? fminf(passo * .60f,
+      fmaxf(0.0f, NV_TELA_H - BIB_ORP_MARGEM - top - cab - vis * passo - BIB_ORP_PAD)) : 0.0f;
+  const float alturaLinhas = fminf(n, vis) * passo + parcial;
+  GfxRect panel = {right - w, top, w, listaTv ? cab + alturaLinhas + BIB_ORP_PAD
+      : cab + (float)(n - start < vis ? n - start : vis) * passo + BIB_ORP_PAD};
   ponteiro_camada();
   ponteiro_alvo(0.0f, 0.0f, NV_TELA_W, NV_TELA_H, NULL, ponteiroOrigensFora, 0, 0);
   ponteiro_alvo(panel.x, panel.y, panel.w, panel.h, NULL, NULL, 0, 0);
@@ -4995,24 +5343,42 @@ static void desenhaOrigensPilula(void) {
           (float)((NV_C_GLASS_SOLID >> 24) & 0xFFu) / 255.0f, (float)((NV_C_GLASS_SOLID >> 16) & 0xFFu) / 255.0f,
           (float)((NV_C_GLASS_SOLID >> 8) & 0xFFu) / 255.0f, 1.0f);
   plrui_material(panel, NV_R_PANEL, 1, 1.0f);
-  txt_desenhar_alpha(txt_linha(TXT_PAPEL_CAPTION, "Origem", BIB_FG, 255), panel.x + BIB_ORP_ROT_X, panel.y + BIB_ORP_ROT_Y, BIB_FG66);
-  for (int i = start; i < n && i < start + vis; i++) {
+  txt_desenhar_alpha(txt_linha(TXT_PAPEL_CAPTION, listaTv ? "Fontes" : "Origem", BIB_FG, 255), panel.x + BIB_ORP_ROT_X, panel.y + BIB_ORP_ROT_Y, BIB_FG66);
+  if (listaTv) {
+    float inset = BIB_ORP_PAD * 2.0f;
+    gfx_cor((GfxRect){panel.x + inset, panel.y + cab - 8.0f, w - inset * 2.0f, 1.0f},
+            0.0f, 1.0f, 1.0f, 1.0f, .08f);
+  }
+  GfxRecorteAnt recorte = {0};
+  if (rolagem) recorte = gfx_recorte_dentro(panel.x, panel.y + cab, panel.w, alturaLinhas);
+  for (int i = start; i < n && i < start + vis + (parcial > 0.0f); i++) {
     const char *name, *description, *icon, *logo; int count;
     int log = origVis[i], escolhida;
     origemDados(log, &name, &description, &count, &icon, &logo);
-    GfxRect row = { panel.x + BIB_ORP_PAD, panel.y + cab + (float)(i - start) * passo, w - BIB_ORP_PAD * 2.0f, BIB_ORP_LIN_H };
+    GfxRect row = { panel.x + BIB_ORP_PAD, panel.y + cab + (float)(i - start) * passo, w - BIB_ORP_PAD * (listaTv ? 3.0f : 2.0f),
+                    listaTv ? 76.0f : BIB_ORP_LIN_H };
     float foc = i < 64 ? animOrigem[i] : 0.0f, tx = row.x + BIB_ORP_TX;
     int muted = modo != MODO_LISTAS && count < 0 && description && !strcmp(description, "Não configurado");
     TxtLinha ct = {0};
     escolhida = selected == log;
-    ponteiro_alvo(row.x, row.y, row.w, row.h, ponteiroOrigem, NULL, i, 0);
-    plrui_linha_foco(row, T21_R_ROW, foc);
+    if (!rolagem || i < start + vis)
+      ponteiro_alvo(row.x, row.y, row.w, row.h, ponteiroOrigem, NULL, i, 0);
+    if (listaTv) {
+      if (foc > .002f)
+        gfx_cor(row, T21_R_ROW / row.h, 1.0f, 1.0f, 1.0f,
+                foc * (NV_C_GLASS_ROW_FOCUS & 255u) / 255.0f);
+      static const char *const icones[] = {"aj_list", "aj_tv", "aj_database", "aj_sparkles",
+                                           "aj_pin", "aj_globe", "aj_server", "aj_server", "aj_server"};
+      _Static_assert(sizeof icones / sizeof *icones == BIB_N_FONTES, "icones cobre todas as fontes");
+      if (log >= 0 && log < BIB_N_FONTES) { icon = icones[log]; logo = NULL; }
+    } else plrui_linha_foco(row, T21_R_ROW, foc);
     origemMarca((GfxRect){ row.x + BIB_ORP_ICONE_X, row.y + (row.h - BIB_ORP_ICONE) * 0.5f, BIB_ORP_ICONE, BIB_ORP_ICONE }, icon, logo,
                 muted && foc <= 0.5f ? 0.6f : 1.0f);
     // Contagem 0 = sem numero (decisao 5): o mesmo do trilho de modos.
     if (count > 0) {
       char num[16]; snprintf(num, sizeof num, "%d", count);
-      ct = txt_linha(TXT_PAPEL_BODY_L, num, BIB_FG, 255);
+      ct = txt_linha(listaTv && escolhida ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L,
+                     num, BIB_FG, 255);
       txt_desenhar_alpha(ct, row.x + row.w - BIB_ORP_FOLGA - (float)ct.w, row.y + (row.h - (float)ct.h) * 0.5f, 1.0f);
     }
     txt_desenhar_alpha(txt_linha_corta(escolhida ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L, i18n(name), BIB_FG, 255,
@@ -5020,6 +5386,26 @@ static void desenhaOrigensPilula(void) {
                        tx, row.y + BIB_ORP_NOME_Y, muted && foc <= 0.5f ? BIB_FG66 : 1.0f);
     txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_CAPTION, i18n(description), BIB_FG, 255, row.x + row.w - tx - BIB_ORP_FOLGA),
                        tx, row.y + BIB_ORP_DESC_Y, BIB_FG66);
+  }
+  if (rolagem) {
+    const float fade = fmaxf(parcial, 24.0f);
+    const float fim = panel.y + cab + alturaLinhas;
+    const float pos[] = {0.0f, 1.0f};
+    const unsigned transparente = NV_C_GLASS_SOLID & (~0u << 8);
+    const unsigned baixo[] = {transparente, NV_C_GLASS_SOLID};
+    const unsigned alto[] = {NV_C_GLASS_SOLID, transparente};
+    if (start > 0)
+      gfx_degrade((GfxRect){panel.x, panel.y + cab, panel.w, 24.0f}, 0, 0, 2, pos, alto);
+    if (start + vis < n)
+      gfx_degrade((GfxRect){panel.x, fim - fade, panel.w, fade}, 0, 0, 2, pos, baixo);
+    gfx_recorte_voltar(recorte);
+    float trilho = (float)vis * passo;
+    // Limite da prancha s4pn8 para distinguir as duas extremidades do trilho.
+    float peg = fminf(trilho * vis / n, 500.0f);
+    float x = panel.x + panel.w - 14.0f, y = panel.y + cab;
+    gfx_cor((GfxRect){x, y, 4.0f, trilho}, 2.0f / trilho, .95f, .95f, .95f, .12f);
+    gfx_cor((GfxRect){x, y + (trilho - peg) * start / (n - vis), 4.0f, peg},
+            2.0f / peg, .95f, .95f, .95f, BIB_FG66);
   }
   gfx_opacidade_grupo = opacity;
 }
@@ -5140,6 +5526,25 @@ static void desenhaCabecalho(void) {
     }
     float x = hdrDir();
     char status[96];
+    if (bibWatchlistCarregando()) return;
+    if (bibWatchlistFalhou()) {
+      if (totalModo && bibWatchlistOk) {
+        unsigned minutos = (SDL_GetTicks() - bibWatchlistOk) / 60000u;
+        snprintf(status, sizeof status,
+                 i18n(minutos >= 60 ? "Trakt · última sincronização há %u h"
+                                   : "Trakt · última sincronização há %u min"),
+                 minutos >= 60 ? minutos / 60 : minutos);
+      } else snprintf(status, sizeof status, "%s",
+                      i18n(totalModo ? "Trakt · cópia salva" : "Offline"));
+      TxtLinha aviso = txt_linha(TXT_ILHA_APOIO, status, BIB_FG, 255);
+      gfx_icone((GfxRect){x - aviso.w - 24, resumoY() + (aviso.h - 18) * .5f, 18, 18},
+                "aj_circle-alert",
+                ((NV_C_STATUS_YELLOW >> 24) & 255u) / 255.0f,
+                ((NV_C_STATUS_YELLOW >> 16) & 255u) / 255.0f,
+                ((NV_C_STATUS_YELLOW >> 8) & 255u) / 255.0f, 1);
+      txt_desenhar(aviso, x - aviso.w, resumoY());
+      return;
+    }
     // "sincronizado ha 3 min" do mockup. Trakt/Simkl chegam pelo ciclo de
     // descoberta, a conta pelo sync.c: vale o instante mais recente dos dois.
     // Sem instante (nada terminou nesta sessao) nao ha linha: "ha 0 min"
@@ -5234,6 +5639,11 @@ static void desenhaCabecalho(void) {
 
 // Resumo a direita da barra de modos, e o recado da ultima acao quando houver.
 static void desenhaResumo(void) {
+  if (bibWatchlistCarregando()) {
+    plrui_material_plano((GfxRect){hdrX(), resumoY(), 320, 20}, 8, 1);
+    return;
+  }
+  if (bibWatchlistFalhou() && !totalModo) return;
   if (paginaLista() && !trilha) return;
   // Phone: the count lives on the title row; only a status note still shows.
   if (bibFone() && !temAberta && modo != MODO_LISTAS && !(recadoAte > 0.0f && recado[0])) return;
@@ -5245,7 +5655,19 @@ static void desenhaResumo(void) {
              i18n(nCelulas == 1 ? "título" : "títulos"),
              i18n(lst_itens_carregando() ? "Carregando" : "Voltar: lista de listas"));
   } else if (modo == MODO_LISTAS) {
-    resumo[0] = 0;   // the kicker replaces the "N listas" subtitle (mock)
+    resumo[0] = 0;
+    if (listasTv()) {
+      const ContaPerfil *pf = perfis_item_ativo();
+      if (fonte == FONTE_PUB && listaBusca[0])
+        snprintf(resumo, sizeof resumo, i18n("Busca “%s” · Públicas"), listaBusca);
+      else if (nCelulas)
+        snprintf(resumo, sizeof resumo, i18n(nCelulas == 1 ? "%d lista" : "%d listas"), nCelulas);
+      else snprintf(resumo, sizeof resumo, "%s", rotuloOrigem(fonte, 1));
+      if (!(fonte == FONTE_PUB && listaBusca[0]) && pf && pf->nome[0]) {
+        size_t k = strlen(resumo);
+        snprintf(resumo + k, sizeof resumo - k, " · %s %s", i18n("perfil"), pf->nome);
+      }
+    }
   } else {
     // "48 títulos para ver" do mockup: um formato por aba, inteiro na tabela
     // (a chave e o portugues da string toda; ver issue #3).
@@ -5564,7 +5986,7 @@ static void desenhaVistaAnterior(Uint32 agora) {
     float a = alpha * cell->alpha;
     if (cell->kind == 0) desenhaCartaz(&cell->item, cell->rect, cell->focus, a, NULL, agora);
     else if (cell->kind == 1) desenhaLinhaTitulo(&cell->item, -1, cell->rect.y, cell->focus, a);
-    else if (cell->kind == 2) desenhaCartaoLista(&cell->lista, cell->rect, cell->focus, a);
+    else if (cell->kind == 2) desenhaCartaoLista(&cell->lista, cell->indice, cell->rect, cell->focus, a);
     else desenhaLinhaLista(&cell->lista, cell->rect.y, cell->focus, a);
   }
   gfx_sem_recorte();
@@ -5643,6 +6065,38 @@ static void desenhaTrilha(Uint32 agora) {
   txt_desenhar(txt_linha(TXT_HERO_META, progress, 220, 222, 228, 255), about.x + 28, noteY + noteH - 34);
 }
 
+static void desenhaWatchlistEsqueleto(void) {
+  float inicio = gradeY();
+  gfx_recorte(0, inicio, NV_TELA_W, BIB_GRADE_BASE - inicio);
+  for (int r = 0; r < 2; r++) {
+    for (int c = 0; c < colunas(); c++) {
+      float x = bibX() + c * passoColuna(), y = inicio + r * passoLinha();
+      if (modoLinha()) {
+        plrui_material_plano((GfxRect){x, y, bibW(), alturaLinha()}, 20, 1);
+      } else {
+        plrui_material_plano((GfxRect){x, y, BIB_CARD_W, BIB_POSTER_H}, 20, 1);
+        plrui_material_plano((GfxRect){x, y + BIB_POSTER_H + 12, BIB_CARD_W * .7f, 20}, 8, 1);
+      }
+    }
+  }
+  gfx_sem_recorte();
+}
+
+static void desenhaWatchlistAviso(void) {
+  const char *label = i18n("Tentar novamente");
+  float w = botao_largura(label, "aj_rotate-cw", 1);
+  GfxRect botao = {hdrDir() - w, pickerY(), w, BOTAO_H_SECUNDARIO};
+  TxtLinha aviso = txt_linha(TXT_PAPEL_BODY_L, "Não foi possível sincronizar com o Trakt. Exibindo sua última Biblioteca sincronizada.", BIB_FG, 255);
+  txt_desenhar(aviso, hdrX() + 40, botao.y + (botao.h - aviso.h) * .5f);
+  gfx_icone((GfxRect){hdrX(), botao.y + (botao.h - 24) * .5f, 24, 24},
+            "aj_wifi-off",
+                ((NV_C_STATUS_YELLOW >> 24) & 255u) / 255.0f,
+                ((NV_C_STATUS_YELLOW >> 16) & 255u) / 255.0f,
+                ((NV_C_STATUS_YELLOW >> 8) & 255u) / 255.0f, 1);
+  botao_pilula_plana(botao, label, "aj_rotate-cw", animEstado, 1, 0, 1);
+  ponteiro_alvo(botao.x, botao.y, botao.w, botao.h, ponteiroRetry, NULL, 0, 0);
+}
+
 static void biblioteca_desenhar_(Uint32 agora) {
   int linhas, r, c, nc = colunas();
   float passoC, passoL, gy, gcy;
@@ -5673,12 +6127,19 @@ static void biblioteca_desenhar_(Uint32 agora) {
           pickerX(0) - 5, pickerY() - 1, 1, 1);
       }
       // Colecoes sem Trakt (BLanG): sem chips, so a causa e a acao.
-      if (!estadoConectar()) for (int p = 0; p < bibNPicks(); p++)  desenhaPicker(p, animPick[p]);
+      if (bibWatchlistFalhou() && totalModo) desenhaWatchlistAviso();
+      if (!estadoConectar() && !bibWatchlistFalhou())
+        for (int p = 0; p < bibNPicks(); p++) desenhaPicker(p, animPick[p]);
       if (botaoOrigens()) desenhaBotaoOrig();
     }
     desenhaResumo();
     gfx_escala_sair(headerScale); }
   if (origensNaGrade()) desenhaOrigens();
+  if (bibWatchlistCarregando()) {
+    desenhaWatchlistEsqueleto();
+    gfx_borda_foco_atual = 1.0f;
+    return;
+  }
   morphTex = 0;
   if (morphAtivo && vistaMs < 260.0f) {
     const char *arte = NULL;
@@ -5734,6 +6195,8 @@ static void biblioteca_desenhar_(Uint32 agora) {
   // the grid origin (284): art scrolls up close to the buttons, no black band.
   gcy = gy - 18.0f * bibRel();
   vistaClipY = gcy;
+  float opacidade = gfx_opacidade_grupo;
+  if (bibWatchlistVisivel()) gfx_opacidade_grupo *= bibWatchlistRevela;
   gfx_recorte(0.0f, gcy, NV_TELA_W, BIB_GRADE_BASE - gcy);
   { int lin0 = passoL > 0.0f ? (int)(scrollY / passoL) : 0;
 
@@ -5764,7 +6227,10 @@ static void biblioteca_desenhar_(Uint32 agora) {
       float topo = gy + r * passoL - scrollY;
       float a;
       if (r == 0) {
-        float gTopo = passe == 1 && !modoLinha() ? gy - BIB_POSTER_H * BIB_FOCO_ESCALA * 0.5f : gy;
+        float gTopo = gy;
+        if (passe == 1 && !modoLinha())
+          gTopo -= listasTv() ? larguraCartaoLista() * 9.0f / 16.0f * BIB_LC_TV_FOCO * .5f
+                              : BIB_POSTER_H * BIB_FOCO_ESCALA * .5f;
         gfx_recorte(0.0f, gTopo, NV_TELA_W, BIB_GRADE_BASE - gTopo);
       }
       if (!flip && (topo - BIB_POSTER_H * BIB_FOCO_ESCALA * .5f >= BIB_GRADE_BASE ||
@@ -5806,7 +6272,7 @@ static void biblioteca_desenhar_(Uint32 agora) {
           GfxRect ra = modoLinha()
             ? (GfxRect){ bibX(), topo, bibW(), alturaLinha() }
             : estado() == EST_LISTAS
-              ? (GfxRect){ bibX() + c * passoC, topo, larguraCartaoLista(), BIB_LC_H }
+              ? (GfxRect){ bibX() + c * passoC, topo, larguraCartaoLista(), alturaLinha() }
               : (GfxRect){ bibX() + c * passoC + fx, topo + fy, BIB_CARD_W, BIB_POSTER_H };
           ponteiro_alvo_faixa(ra.x, ra.y, ra.w, ra.h, gy, BIB_GRADE_BASE, ponteiroCelula, NULL, i, 0);
         }
@@ -5819,13 +6285,13 @@ static void biblioteca_desenhar_(Uint32 agora) {
         if (!temAberta && nVistaAtual < BIB_TRANSITION_CELLS) {
           BibTransitionCell *cell = &vistaAtual[nVistaAtual++];
           cell->rect = (GfxRect){bibX() + c * passoC, ty, BIB_CARD_W, BIB_POSTER_H};
-          cell->focus = f; cell->alpha = ac;
+          cell->focus = f; cell->alpha = ac; cell->indice = i;
           cell->kind = modoLinha() ? 1 : 0;
           if (estado() == EST_LISTAS) {
             const LstLista *list = lst_lista(i);
             if (list) cell->lista = *list;
             cell->kind = modoLinha() ? 3 : 2;
-            cell->rect.w = larguraCartaoLista(); cell->rect.h = BIB_LC_H;
+            cell->rect.w = larguraCartaoLista(); cell->rect.h = alturaLinha();
           } else {
             CatItem tmp;
             const CatItem *item = itemFiltro(filtro[i], &tmp);
@@ -5863,8 +6329,8 @@ static void biblioteca_desenhar_(Uint32 agora) {
             desenhaLinhaLista(l, ty, f, ac);
             if (i == celulaEmFoco()) barraHold((GfxRect){ bibX(), ty, bibW(), alturaLinha() }, ac);
           } else {
-            GfxRect rc = { bibX() + c * passoC, ty, larguraCartaoLista(), BIB_LC_H };
-            desenhaCartaoLista(l, rc, f, ac);
+            GfxRect rc = { bibX() + c * passoC, ty, larguraCartaoLista(), alturaLinha() };
+            desenhaCartaoLista(l, i, rc, f, ac);
             if (i == celulaEmFoco()) barraHold(rc, ac);
           }
           continue;
@@ -5892,9 +6358,19 @@ static void biblioteca_desenhar_(Uint32 agora) {
   }
   tex_pedido_fora(0);
   gfx_sem_recorte();
+  if (listasTv() && linhas > 0 && gy + (linhas - 1) * passoL - scrollY + alturaLinha() > BIB_GRADE_BASE) {
+    const float faixa = ANC(80.0f);
+    const float stops[] = {0.0f, 1.0f};
+    const unsigned fundo = ((unsigned)(NV_COR_FUNDO_R * 255.0f + .5f) << 24)
+                         | ((unsigned)(NV_COR_FUNDO_G * 255.0f + .5f) << 16)
+                         | ((unsigned)(NV_COR_FUNDO_B * 255.0f + .5f) << 8);
+    const unsigned cores[] = {fundo, fundo | 255u};
+    gfx_degrade((GfxRect){0, BIB_GRADE_BASE - faixa, NV_TELA_W, faixa}, 0, 0, 2, stops, cores);
+  }
   bibDesloc = 0.0f;
   desenhaMorph();
   if (!morphOk) morphAtivo = 0;
+  gfx_opacidade_grupo = opacidade;
   if (listasMinhas()) desenhaPainelLista();
   if (teclado_aberto()) teclado_desenhar(agora);
   gfx_borda_foco_atual = 1.0f;

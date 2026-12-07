@@ -427,6 +427,7 @@ static SDL_Keycode codigoDaTecla(const char *nome) {
   // "guia" abre o Guia de TV de qualquer lugar (F10, roteado em app.c). Ver la
   // por que uma porta direta vale mais que navegar ate ele por setas.
   if (!strcmp(nome, "guia"))  return SDLK_F10;
+  if (!strcmp(nome, "menu"))  return SDLK_MENU;
   // "ch+" / "ch-": o zapping (PageUp/PageDown sao o CH+/CH- de teclado).
   if (!strcmp(nome, "ch+"))   return SDLK_PAGEUP;
   if (!strcmp(nome, "ch-"))   return SDLK_PAGEDOWN;

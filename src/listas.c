@@ -52,7 +52,9 @@ static int trilhasN = -1;
 // ler um pedido que a pessoa ja trocou.
 enum { PED_NADA = 0, PED_TRAKT_MINHAS, PED_TRAKT_BUSCA, PED_SIMKL_ITENS, PED_SERVIDORES,
        PED_MDB_MINHAS };
-enum { LST_TAB_SERVIDOR = LST_TAB_N };
+enum { LST_TAB_SERVIDOR = LST_TAB_N, LST_N_SERVIDORES = 3 };
+static int servidorTab = -1;
+static int nListasServidor[LST_N_SERVIDORES];
 static char termoBusca[96];
 
 // --------------------------------------------------------------- fixadas
@@ -361,6 +363,8 @@ void lst_esquecer(void) {
     memset(&tabs[i], 0, sizeof tabs[i]);
     tabs[i].geracao = ger ? ger : 1;
   }
+  memset(nListasServidor, 0, sizeof nListasServidor);
+  servidorTab = -1;
   fonteAtual = LST_TAB_TRAKT;
   trilhasN = -1;
   previaLimparTravado();
@@ -874,7 +878,7 @@ typedef struct {
   uint64_t sessao;
   int qual, tab;
   char termo[96], aut[200], chave[200];
-  int provider, profile;
+  int provider;
 } ListaTarefa;
 
 typedef struct {
@@ -997,12 +1001,19 @@ static void *fioListas(void *u) {
         snprintf(l->autor, sizeof l->autor, "%s", t->provider == 0 ? "Plex" : t->provider == 1 ? "Jellyfin" : "Emby"); n++;
       }
     }
-    free(items); pthread_mutex_lock(&trava);
-    if (t->geracao == tab->geracao && t->profile == perfis_ativo()) {
-      memcpy(tab->v, lists, (size_t)n * sizeof *lists); tab->n = n; tab->aviso[0] = 0;
-      if (tab->fioVivo > 0) tab->fioVivo--;
+    free(items);
+    if (perfis_sessao_travar(t->sessao)) {
+      pthread_mutex_lock(&trava);
+      if (t->geracao == tab->geracao) {
+        memcpy(tab->v, lists, (size_t)n * sizeof *lists);
+        tab->n = n;
+        tab->aviso[0] = 0;
+        tab->fioVivo = 0;
+        nListasServidor[t->provider] = n;
+      }
+      pthread_mutex_unlock(&trava);
+      perfis_sessao_destravar();
     }
-    pthread_mutex_unlock(&trava);
     memset(t, 0, sizeof *t); free(t); return NULL;
   }
   if (qual == PED_MDB_MINHAS) {
@@ -1248,20 +1259,25 @@ int lst_servidor_entrar(const CatItem *item) {
 void lst_pedir_servidores(int provider, int collections) {
   ListaTarefa *t;
   uint64_t sessao;
-  if (provider < 0 || provider > 2) return;
+  if (provider < 0 || provider >= LST_N_SERVIDORES) return;
   sessao = perfis_sessao_geracao();
   t = calloc(1, sizeof *t);
   if (!t || !perfis_sessao_travar(sessao)) { free(t); return; }
   t->qual = PED_SERVIDORES; t->sessao = sessao; t->tab = LST_TAB_SERVIDOR;
-  t->provider = provider; t->profile = perfis_ativo();
+  t->provider = provider;
   (void)collections;
   pthread_mutex_lock(&trava);
   fonteAtual = LST_TAB_SERVIDOR;
-  { LstFonteTab *tab = &tabs[t->tab];
-    t->geracao = ++tab->geracao;
-    tab->aviso[0] = 0; tab->fioVivo++;
-    enfileirar(t);
+  LstFonteTab *tab = &tabs[t->tab];
+  if (servidorTab != provider) {
+    // A tabela tem um único dono. Os totais das outras fontes ficam separados.
+    servidorTab = provider;
+    tab->n = 0;
   }
+  t->geracao = ++tab->geracao;
+  tab->aviso[0] = 0;
+  tab->fioVivo = 1;
+  enfileirar(t);
   pthread_mutex_unlock(&trava);
   perfis_sessao_destravar();
 }
@@ -1309,6 +1325,33 @@ int lst_n(void) {
   int v;
   pthread_mutex_lock(&trava); v = tabs[fonteAtual].n; pthread_mutex_unlock(&trava);
   return v;
+}
+int lst_n_fonte(LstFonte fonte) {
+  if (fonte == LST_SIMKL)
+    return simklauth_token()[0] ? (int)(sizeof SMK / sizeof SMK[0]) : 0;
+  int tab;
+  switch (fonte) {
+    case LST_TRAKT: tab = LST_TAB_TRAKT; break;
+    case LST_MDB: tab = LST_TAB_MDB; break;
+    case LST_NUVIO: tab = LST_TAB_NUVIO; break;
+    default: return 0;
+  }
+  pthread_mutex_lock(&trava);
+  int n = tabs[tab].n;
+  if (fonte == LST_TRAKT && !n) n = nMinhas;
+  pthread_mutex_unlock(&trava);
+  return n;
+}
+int lst_n_servidor(int provider) {
+  if (provider < 0 || provider >= LST_N_SERVIDORES) return 0;
+  pthread_mutex_lock(&trava);
+  int n = nListasServidor[provider];
+  pthread_mutex_unlock(&trava);
+  return n;
+}
+int lst_n_fixadas(void) {
+  lerFixas();
+  return nFixas;
 }
 // COPIA, e nao ponteiro para a tabela: o fio de rede troca `tabela` inteira sob
 // trava, e um ponteiro cru viveria ate o proximo lote chegar no meio de um
