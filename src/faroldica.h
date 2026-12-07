@@ -107,6 +107,10 @@ int faroldica_adotar_fatos(const FarolDicaFato *fatos, int nFatos, int nivelFrio
 // avisodisp e aplica a cota 1/dia/perfil. `candImdb`/`candTipo`/`candTitulo`
 // podem ser NULL quando nCand == 0 ou todas as refs sao "tt...".
 // Devolve 1 se adotou, 0 caso contrario.
+int faroldica_adotar_cena(const FarolCena *cena, int nCand,
+                          const char *const *candImdb,
+                          const char *const *candTipo,
+                          const char *const *candTitulo);
 int faroldica_adotar_cena_json(const char *json, int nCand,
                                const char *const *candImdb,
                                const char *const *candTipo,

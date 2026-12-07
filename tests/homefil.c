@@ -52,10 +52,11 @@ int dados_gravar(const char *n, const char *c) {
 // fileiras.c nao entra: so o que homefil usa.
 int fil_n(void) { return 0; }
 const char *fil_chave(int i) { (void)i; return ""; }
-void fil_remover(int i) { (void)i; }
+int fil_remover(int i) { (void)i; return 1; }
 int fil_mover(int i, int d) { (void)d; return i; }
 int fil_oculta(const char *chave) { (void)chave; return 0; }
-void fil_alternar(int i) { (void)i; }
+void fil_mostrar(const char *chave) { (void)chave; }
+int fil_kit_corresponde(int p, const char *json, size_t tam) { (void)p; (void)json; (void)tam; return 0; }
 // colecoes.c idem
 static ColFolder pastas[2];
 int col_n(void) { return 2; }
@@ -109,10 +110,13 @@ int main(int argc, char **argv) {
   snprintf(pastas[0].title, sizeof pastas[0].title, "Saga");
   assert(!cf_fixada("pasta1") && cf_n() == 0);
   assert(cf_alternar(&pastas[0]) == 1 && cf_fixada("pasta1") && cf_n() == 1);
-  assert(cf_pasta(0) == &pastas[0] && !strcmp(cf_titulo(0), "Saga"));
+  char titulo[128];
+  cf_titulo(0, titulo, sizeof titulo);
+  assert(cf_pasta(0) == &pastas[0] && !strcmp(titulo, "Saga"));
   assert(cf_itens(&pastas[0], NULL, 0) == 0);          // ambar: sem dado
   pastas[0].id[0] = 0;                                  // conta nao a trouxe mais
-  assert(cf_pasta(0) == NULL && !strcmp(cf_titulo(0), "Saga"));
+  cf_titulo(0, titulo, sizeof titulo);
+  assert(cf_pasta(0) == NULL && !strcmp(titulo, "Saga"));
   snprintf(pastas[0].id, sizeof pastas[0].id, "pasta1");
   assert(cf_alternar(&pastas[0]) == 0 && cf_n() == 0);
   assert(homefil_ocultar("x") == 0 && homefil_mover("x", 1) == 0);

@@ -91,7 +91,7 @@ static void setup(int split, int glass) {
           getenv("NV_HEROIS_TEMA") ? atoi(getenv("NV_HEROIS_TEMA")) : 0,
           getenv("NV_HEROIS_BACKGROUND") ? atoi(getenv("NV_HEROIS_BACKGROUND")) : 0);
   fclose(f); ajustes_dir(getenv("NUVIO_DADOS"));
-  assert(ajustes_borda_foco());
+  assert(!ajustes_borda_foco());
   memset(fileiras, 0, sizeof fileiras);
   nFileiras = 2; focoHero = 0; foco.fileira = foco.coluna = 0;
   fileiras[0].tipo = split ? FILEIRA_HEROI_DIVIDIDO : FILEIRA_HEROI;

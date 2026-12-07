@@ -10,8 +10,14 @@ void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's to
 #include "diario.h"
 #include "farolsinal.h"
 #include "farolcompor.h"
+void farol_esquecer(void);
+void faroldica_esquecer_disco(void);
+void homekit_esquecer_disco(void);
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((weak)) void farolcompor_esquecer(void) {}
+__attribute__((weak)) void farol_esquecer(void) {}
+__attribute__((weak)) void faroldica_esquecer_disco(void) {}
+__attribute__((weak)) void homekit_esquecer_disco(void) {}
 #endif
 #include "trava.h"
 #include <time.h>
@@ -2479,6 +2485,9 @@ void sync_esquecer_usuario(void) {
   // marca "notas do Trakt ja lidas" — tudo e da conta que saiu (issue 43).
   farolsinal_esquecer();
   farolcompor_esquecer();
+  farol_esquecer();
+  faroldica_esquecer_disco();
+  homekit_esquecer_disco();
   trava_esquecer();
   trava_definir_conta("");
   // O jornal da conta sai da MEMORIA; o arquivo (por usuario, so ids) fica

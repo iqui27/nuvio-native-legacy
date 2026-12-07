@@ -991,6 +991,7 @@ typedef enum {
   AJ_DVR_SMB_TESTAR,
   AJ_LEG1_FUNDO_OPAC, AJ_LEG1_ESPACO,
   AJ_SRV_GUIADO,
+  AJ_KIT_HOME_REMOVER,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -2325,6 +2326,7 @@ static const Opcao OPCOES[AJ_N] = {
   NUM("Opacidade do fundo", 0, 100, 5, "%"),           // player.txt: leg_fundo_opac
   NUM("Espaçamento", VIDEO_LEG_ESPACO_MIN, VIDEO_LEG_ESPACO_MAX, 1, " px"), // player.txt: leg_espaco
   ACAO("Configurar um servidor"),
+  ACAO("Remover kit de Home"),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2767,6 +2769,7 @@ static const char *CHAVE[] = {
   "-legenda1FundoOpacidade",
   "-legenda1Espaco",
   "-srvGuiado",
+  "-kitHomeRemover",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3399,7 +3402,7 @@ int ajustes_foco_no_indice(void) { return focoIndice; }
 static int sairArmado;
 static int pedeConfirmacao(int op) {
   return op == AJ_SAIR || op == AJ_IPTV_REMOVER || op == AJ_STALKER_LIMPAR || op == AJ_XTREAM_LIMPAR || op == AJ_M3U_LIMPAR || op == AJ_JF_SAIR ||
-         op == AJ_EM_SAIR || op == AJ_PX_SAIR;
+         op == AJ_EM_SAIR || op == AJ_PX_SAIR || op == AJ_KIT_HOME_REMOVER;
 }
 
 // --- folha "Ordenar e ativar fileiras" --------------------------------------
@@ -4145,6 +4148,7 @@ static int ajOpcoesListaIdx(int op, int v) {
   return (op == AJ_VIDRO && ajVidroTvModo()) ? (v == 1 ? 1 : 0) : v;
 }
 static int ajOpcaoDisponivel(int op) {
+  if (op == AJ_MENU_ESPORTES && foraDestaPlataforma(op)) return 0;
 #ifdef NV_DESKTOP_UI
   if (ajDesktopOculta(op)) return 0;
 #endif
@@ -4189,6 +4193,7 @@ static int ajOpcaoDisponivel(int op) {
   if(ajIptvGerenciador(op))return 1;
   if(op==AJ_IPTV_ORDEM)return iptv_contas(NULL,0)>0;
   if (op == AJ_FALHA_ADDON_LIMITE) return faAddonEditar[0] != 0;
+  if (op == AJ_KIT_HOME_REMOVER) return !edPerfil && homekit_tem();
   if (op == AJ_HDR_INTERFACE) return 0;
   if ((op == AJ_AMPLIACAO_ALGO || op == AJ_AMPLIACAO_NITIDEZ) && !ajOpcaoDisponivel(AJ_AMPLIAR_UI)) return 0;
   if (op == AJ_LEG_ASS_PESO && !AJ_ASS_PESO_AQUI) return 0;   // .tpk/.tpk40, sem libass: ver AJ_ASS_PESO_AQUI
@@ -5232,7 +5237,7 @@ int ajustes_meta_so_cinemeta(void)    { return lig(AJ_DET_SO_CINEMETA); }
 int   ajustes_expandir_poster(void)   { return lig(AJ_EXPANDIR); }
 float ajustes_expandir_poster_atraso(void) { return (float)valor[AJ_EXPANDIR_ATRASO]; }
 int   ajustes_navegacao_horizontal_rapida(void) { return lig(AJ_NAV_RAPIDA); }
-int   ajustes_borda_foco(void) { return (layout_desktop_ativo() || layout_tv_ativo()) ? 0 : lig(AJ_BORDA_FOCO); }
+int   ajustes_borda_foco(void) { return 0; }
 
 int   ajustes_profundidade(void)      { return lig(AJ_PROF); }
 float ajustes_profundidade_borda(void)     { return valor[AJ_PROF_BORDA] / 100.0f; }
@@ -8630,7 +8635,9 @@ static int foraDestaPlataforma(int op) {
   if (op == AJ_DEBRID_RD_TESTAR || op == AJ_DEBRID_TB_TESTAR ||
       op == AJ_DEBRID_PM_TESTAR || op == AJ_DEBRID_AD_TESTAR) return 1;
 #ifndef NV_TOUCH_UI
-  if (op == AJ_INTERFACE_MODO) return 1;
+  if (op == AJ_INTERFACE_MODO || op == AJ_MENU_ESPORTES) return 1;
+#else
+  if (op == AJ_MENU_ESPORTES && !layout_modo_mobile()) return 1;
 #endif
 #ifndef NV_ANDROID
   if (op == AJ_TV_HOME || op == AJ_PLAYER_EXTERNO || op == AJ_PLAYER_ANIME) return 1;   // #501: so ha outro player no Android
@@ -8640,6 +8647,8 @@ static int foraDestaPlataforma(int op) {
   if (op == AJ_DESCOBRIR) return 1;
   // #509: um so interruptor de som; AJ_DET_TRAILER_SOM fica so para a migracao.
   if (op == AJ_DET_TRAILER_SOM) return 1;
+  // 2.1: focus border retired in favor of scale + elevation (#852).
+  if (op == AJ_BORDA_FOCO) return 1;
 // Esconder so onde o YouTube nao chega de jeito nenhum: VIDAA mt (iframe
 // bloqueado pelo COEP), Android e o preview de mesa — sem lancador.
 #if (defined(NV_VIDAA) && defined(NV_UM_FIO)) || defined(NV_ANDROID) || \
@@ -9452,7 +9461,7 @@ static const char *textoLeitura(int op) {
     return sairArmado != op ? ""
          : sync_servidor_fora() ? i18n("Servidor da conta fora do ar: OK de novo sai mesmo assim")
          : i18n("OK de novo para sair");
-  if (op == AJ_IPTV_REMOVER || op == AJ_STALKER_LIMPAR || op == AJ_XTREAM_LIMPAR || op == AJ_M3U_LIMPAR)
+  if (op == AJ_IPTV_REMOVER || op == AJ_STALKER_LIMPAR || op == AJ_XTREAM_LIMPAR || op == AJ_M3U_LIMPAR || op == AJ_KIT_HOME_REMOVER)
     return sairArmado == op ? i18n("OK de novo para remover") : "";
   if (op == AJ_MDB_CHAVE) {
     // A chave chega pela CONTA (sync.c -> extras_definir_chave) ou pelo
@@ -9773,6 +9782,8 @@ static int visivelSemMaisDep(int i, int depAlternavel) {
   if (TELA[i].tipo == IT_OPC) {
     int op = TELA[i].op;
     if (!ajOpcaoDisponivel(op) || !ajIptvLinhaVisivel(op)) return 0;
+    if (op == AJ_MENU_ESPORTES && !layout_modo_mobile()) return 0;
+    // #205: o fundo so existe no layout Dinamica; a cor, so com o fundo "Cor".
     if ((op == AJ_FUNDO_DIN || op == AJ_FUNDO_DIN_COR) && ajustes_home_layout() != HOME_LAYOUT_DINAMICA) return 0;
     if (op == AJ_FUNDO_DIN_COR && ajustes_fundo_din() != 1) return 0;
     if ((op == AJ_PERFIL_PESQ || op == AJ_PERFIL_EDITAR || op == AJ_AMIGOS_PERFIS) && !recomenda_ativo()) return 0;
@@ -10423,6 +10434,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_ESPACO_TITULOS: return "O espaço horizontal entre os cartazes de uma fileira da Home.";
     case AJ_TUNNELING: return "Sincronização de áudio e vídeo por hardware. Pode melhorar a reprodução em alguns aparelhos Android TV. Vale a partir do próximo vídeo.";
     case AJ_KIT_HOME: return "Um kit é um conjunto pronto de fileiras de coleções, feito por alguém e publicado num link. Ele só acrescenta fileiras à Home deste perfil nesta TV: não instala addon nem muda ajuste. Fonte de addon que você não tem fica de fora. Endereço vazio remove o kit.";
+    case AJ_KIT_HOME_REMOVER: return "Pede o OK duas vezes. Remove o Kit de Home deste perfil nesta TV.";
     case AJ_BARRAS_PRETAS: return "Pinta de preto a área fora do vídeo (tarjas). Útil em HDR/Dolby Vision quando o fundo vaza cor. Vale no player Android TV.";
     case AJ_ASS_MOTOR: return "Motor de legendas ASS desta TV. Ligado usa o motor novo (libass NEON); Desligado volta ao motor anterior. Vale para arquivos com legenda ASS/SSA.";
     case AJ_TV_HOME: return "Mostra Continuar assistindo e o canal Nuvio no Android TV. Perfis infantis ficam ocultos. Desligar remove os itens publicados. Vale só nesta TV.";
@@ -12960,6 +12972,11 @@ static void eventoTela(const SDL_Event *e) {
     // O primeiro OK so arma (ver pedeConfirmacao); o segundo age.
     if (pedeConfirmacao(focoOp) && sairArmado != focoOp) { sairArmado = focoOp; return; }
     sairArmado = 0;
+    if (focoOp == AJ_KIT_HOME_REMOVER) {
+      if (homekit_remover()) uxNotificar("Kit de Home removido.");
+      else uxNotificar("Não foi possível agora. Tente novamente.");
+      return;
+    }
     if(focoOp==AJ_IPTV_REMOVER) {
       IptvConta c;
       if(iptv_conta_remover(&c)) {
@@ -13091,8 +13108,9 @@ static void eventoTela(const SDL_Event *e) {
     if (focoOp == AJ_KIT_HOME) {
       if (homekit_baixando()) return;
       stCampo = focoOp;
+      homekit_limpar_erro();
       teclado_abrir_com("Kit de Home", "O link do JSON do kit (https://…). Vazio remove o kit.",
-                        NV_HK_URL_MAX - 1, SP_ALFA_URL, NULL);
+                        NV_HK_URL_MAX - 1, SP_ALFA_URL, homekit_url()[0] ? homekit_url() : NULL);
       if (homekit_tem()) teclado_permitir_vazio(1);
       return;
     }

@@ -215,6 +215,7 @@ int menu_ocupado(Uint32 agora) {
 }
 
 static int   pediuTrocar = 0;
+static int   pediuRelogio = 0;
 static int   aberto  = 0;
 static int   destino = MENU_INICIO;
 #ifdef NV_DESKTOP_UI
@@ -500,6 +501,7 @@ void menu_abrir(void) {
   // item faria o usuario ler que ja mudou de tela.
   linha = mostra(destino) ? destino : MENU_INICIO;
   aberto = 1;
+  pediuRelogio = 0;
   buscaOk = buscaLongo = 0;
   sobre = semRail = 0;   // abertura comum; menu_abrir_sobre liga depois
 }
@@ -577,6 +579,7 @@ void menu_ir(int d) {
 }
 
 int menu_pediu_trocar(void) { int p = pediuTrocar; pediuTrocar = 0; return p; }
+int menu_pediu_relogio(void) { int p = pediuRelogio; pediuRelogio = 0; return p; }
 int menu_pediu_colecao(void) { int c = pediuColecao; pediuColecao = -1; return c; }
 int menu_pediu_spotlight(void) { int p = pediuSpot; pediuSpot = 0; return p; }
 
@@ -811,8 +814,8 @@ static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, fl
     // dele que o piso de leitura do app a 3 m ainda aceita para uma frase.
     int emFoco = foco > 0.5f;
     int c = emFoco ? 255 : 243;
-    TxtLinha nome = txt_linha_corta(TXT_BODY, p ? p->nome : "Sua conta", c, c - (emFoco ? 0 : 1),
-                                    c - (emFoco ? 0 : 4), 255, txMax);
+    TxtLinha nome = txt_linha_corta_bruta(TXT_BODY, p ? p->nome : i18n("Sua conta"), c, c - (emFoco ? 0 : 1),
+                                          c - (emFoco ? 0 : 4), 255, txMax);
     TxtLinha acao = txt_linha_corta(TXT_CAPTION2, "Trocar de perfil", 243, 242, 239, 255, txMax);
     float alto = nome.h + MK(2.0f) + acao.h, y0 = cy - alto * 0.5f;
     txt_desenhar_alpha(nome, tx, y0, aTexto);
@@ -1022,8 +1025,8 @@ static int tvAtivo(void) { return ajustes_home_layout() == HOME_LAYOUT_DINAMICA;
 
 // Ordem do original: Inicio, Busca, Explorar... (o resto segue a ordem do app).
 static const int TV_ORDEM[MENU_N] = {
-  MENU_INICIO, MENU_BUSCAR, MENU_EXPLORAR, MENU_GUIA, MENU_ESPORTES, MENU_AGENDA,
-  MENU_BIBLIOTECA, MENU_SERVIDORES, MENU_PERFIL, MENU_AJUSTES
+  MENU_INICIO, MENU_BUSCAR, MENU_EXPLORAR, MENU_GUIA, MENU_ESPORTES, MENU_BIBLIOTECA,
+  MENU_AGENDA, MENU_SERVIDORES, MENU_PERFIL, MENU_AJUSTES
 #ifdef NV_DESKTOP_UI
   , MENU_LISTAS, MENU_CONQUISTAS, MENU_FONTES, MENU_JUNTOS, MENU_STREAMING
 #endif
@@ -1398,20 +1401,20 @@ static void desktopDesenhar(void) {
     if (d == MENU_RODAPE) {
       const ContaPerfil *p = perfis_item_ativo();
       tvAvatar((GfxRect){34, y + (r.h - 30) * .5f, 30, 30}, 1);
-      rot = p ? p->nome : "Sua conta";
+      rot = p ? p->nome : i18n("Sua conta");
     } else {
       if (d >= MENU_ST0) {
         const ColFolder *p = col_folder(pastas[d - MENU_ST0]);
         rot = p ? p->title : "";
         tvCirculoPasta(p, 48, y + r.h * .5f, 1);
       } else {
-        rot = tvRotulo(d);
+        rot = i18n(tvRotulo(d));
         float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
         iconeTraco(d, 48, y + r.h * .5f, 27, ar, ag, ab, 1);
       }
     }
     if (!collapsed) {
-      TxtLinha l = txt_linha_corta(TXT_HERO_META, i18n(rot), c, c, c, 255, w - 104);
+      TxtLinha l = txt_linha_corta_bruta(TXT_HERO_META, rot, c, c, c, 255, w - 104);
       txt_desenhar_alpha(l, 90, y + (r.h - l.h) * .5f,reveal);
       if (d==MENU_RODAPE) {
         TxtLinha chevron=txt_linha(TXT_DET_META2,"›",c,c,c,255);
@@ -1575,8 +1578,8 @@ static void tvDesenhar(void) {
       tvAvatar(av, ac);
       tvRelogio(hora, sizeof hora);
       rel = txt_linha(TXT_DET_META2, hora, cRel, cRel, cRel, 255);
-      nome = txt_linha_corta(TXT_PG_RELOGIO, p ? p->nome : "Sua conta", c, c, c, 255,
-                             Q.x + Q.w - 24.0f - rel.w - 16.0f - (Q.x + TV_PAD_X + TV_ROT_X));
+      nome = txt_linha_corta_bruta(TXT_PG_RELOGIO, p ? p->nome : i18n("Sua conta"), c, c, c, 255,
+                                   Q.x + Q.w - 24.0f - rel.w - 16.0f - (Q.x + TV_PAD_X + TV_ROT_X));
       txt_desenhar_alpha(nome, Q.x + TV_PAD_X + TV_ROT_X, cyCab - nome.h * 0.5f, ac);
       txt_desenhar_alpha(rel, Q.x + Q.w - 24.0f - rel.w, cyCab - rel.h * 0.5f, ac);
       if (aberto && ponteiro_ativo() && cyCab - TV_PILULA_H * 0.5f >= Q.y - 1.0f)
@@ -1623,14 +1626,14 @@ static void tvDesenhar(void) {
         if (d < MENU_ST0) {
           tvChip(ccx, cy, f, ac);
           tvIcone(d, ccx, cy, f, ac);
-          rot = tvRotulo(d);
+          rot = i18n(tvRotulo(d));
         } else {
           const ColFolder *pf = col_folder(pastas[d - MENU_ST0]);
           tvCirculoPasta(pf, ccx, cy, ac);
           rot = pf ? pf->title : "";
         }
-        { TxtLinha l = txt_linha_corta(TXT_TV_ROTULO, rot, 255, 255, 255, 255,
-                                       pill.w - TV_ROT_X - 16.0f);
+        { TxtLinha l = txt_linha_corta_bruta(TXT_TV_ROTULO, rot, 255, 255, 255, 255,
+                                             pill.w - TV_ROT_X - 16.0f);
           float ink = anim_mistura(235.0f, TINTA_FOCO, limita01(f)) / 255.0f;
           txt_desenhar_tom(l, pill.x + TV_ROT_X, cy - l.h * 0.5f, ink, ink, ink, ac); } }
       ac = ac0;
@@ -1712,6 +1715,7 @@ static void topoMover(int dir) {
   for (k = 0; k < n; k++) if (ordem[k] == linha) p = k;
   p += dir;
   if (p >= 0 && p < n) linha = ordem[p];
+  else if (p >= n && ajustes_relogio_ligado()) { pediuRelogio = 1; aberto = 0; }
 }
 
 static const char *topoRotulo(int i) {

@@ -5,6 +5,7 @@
 //   bash tests/bibhome.sh
 #include <assert.h>
 #include "../src/home.c"
+#include "../src/biblioteca.h"
 
 static Uint32 relogio = 1000;
 static void quadro(void) { relogio += 16; home_atualizar(0.016f, relogio); }
@@ -156,6 +157,13 @@ int main(void) {
     assert(!strcmp(cat_item(b.itens[1])->imdb, "tt713"));
     assert(!strcmp(cat_item(b.itens[2])->imdb, "tt712"));
   }
+
+  assert(fil_origem_de("library") == FIL_ORIGEM_APP);
+  biblioteca_iniciar();
+  biblioteca_abrir_da_home(ajustes_fonte_biblioteca(), FIL_ORD_AZ, 1);
+  { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE;
+    biblioteca_evento(&e); }
+  assert(biblioteca_quer_sair() == 1);
 
   assert(ajustes_shot_valor("libraryRowLocal", 1) && !ajustes_bib_home());
   quadro();

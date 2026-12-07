@@ -270,6 +270,12 @@ const char *desc_genero_pt(const char *g) {
     { "War",         "Guerra" },        { "Western",     "Faroeste" },
     { "Kids",        "Infantil" },      { "Soap",        "Novela" },
     { "Adult",       "Adulto" },
+    { "Action & Adventure", "Ação e Aventura" },
+    { "Sci-Fi & Fantasy",   "Ficção científica e Fantasia" },
+    { "TV Movie",           "Telefilme" },
+    { "War & Politics",     "Guerra e Política" },
+    { "Reality",            "Reality" },
+    { "Talk",               "Talk show" },
   };
   size_t i;
   if (!g || !*g) return "";
@@ -1675,9 +1681,19 @@ static int lerCatalogoHome(const char *base, const char *tipo, const char *id,
 // As fixadas moram em homefil.c. Quem liga a descoberta sem homefil.c (os
 // fixtures da montagem) fica com "nenhuma fixada", o comportamento de antes;
 // no app homefil.c entra e estes fracos nao valem (mesma regra de catalogo.c).
+__attribute__((weak)) int cf_precisa_migrar(void) { return 0; }
+__attribute__((weak)) int cf_migrar_legado(int temKitDisco) { (void)temKitDisco; return 0; }
 __attribute__((weak)) int cf_n(void) { return 0; }
-__attribute__((weak)) const ColFolder *cf_pasta(int i) { (void)i; return NULL; }
+__attribute__((weak)) int cf_id(int i, char *dst, unsigned tam) { (void)i; if (dst && tam) dst[0] = 0; return 0; }
 __attribute__((weak)) int cf_fixada(const char *pastaId) { (void)pastaId; return 0; }
+__attribute__((weak)) void cf_decodificar_pin_id(const char *pinId, const char **idOut, int *ehKitOut) {
+  *idOut = pinId;
+  *ehKitOut = 0;
+}
+__attribute__((weak)) int col_copiar_pasta_origem(const char *id, int deKit, ColFolder *dst, ColSource *fontes) {
+  (void)id; (void)deKit; (void)dst; (void)fontes;
+  return 0;
+}
 // A fonte de uma colecao carrega `genre` quando a pasta aponta para UM dos
 // generos do catalogo. cf_itens() devolve 0 para ela (nunca apresenta outro
 // genero como se fosse o da pasta) e a Home mostrava o card da pasta; a
@@ -1698,7 +1714,7 @@ __attribute__((weak)) int cf_fixada(const char *pastaId) { (void)pastaId; return
 // static: montar() roda num fio so; o buffer soma ~1 MB e nao vai pra pilha.
 // `novas`/`nNovas`/`novosItens` sao as fileiras do lote que montar() acabou
 // de buscar (a janela sem genero sai da mesma remessa, nao da volta anterior).
-// `pasta` e uma COPIA (col_copiar_pasta): a rede leva segundos e o sync pode
+// `pasta` e uma COPIA (col_copiar_pasta_origem): a rede leva segundos e o sync pode
 // refazer as pastas no meio. `mortas` sao as bases que ja calaram nesta volta:
 // uma base fora do ar custa UM timeout de 8 s por montagem, nao um por pasta.
 #define COLPIN_MORTAS 8
@@ -1949,7 +1965,7 @@ static int dentroDeColecaoVisivelBase(const char *base, const char *tipo,
   char chaveGrupo[192];
   if (!base || !base[0]) return 0;
   f = col_por_catalogo(base, tipo, id);
-  if (!f) return 0;
+  if (!f || f->extra) return 0;
   col_chave_pasta(f, chaveGrupo, sizeof chaveGrupo);
   if (fil_oculta(chaveGrupo) || (catordem_oculta(chaveGrupo, chaveGrupo) && !fil_adicionada_na_tv(chaveGrupo))) return 0;
   return 1;
@@ -2515,12 +2531,8 @@ static int aceitaSkip(const char *p, const char *f) {
 // Xperience sozinho declara 605, mas os que a cota deixa passar sao os que a
 // conta pode citar, e o anel gira em vez de recusar.
 #define NOMECAT_MAX 512
-// `base` aqui e so IDENTIDADE (nunca vira pedido) e fica em 300: 512 entradas
-// com NV_ADDON_URL_MAX custariam ~900 KB. Por isso a comparacao e por PREFIXO
-// (nomeCatBase): com strcmp, a base cortada de um addon de URL longa nunca
-// casava com a inteira e o nome do catalogo dele nunca era achado (#201).
-static struct { char base[300], tipo[8], id[96], nome[96], extras[768], generos[768]; } nomeCat[NOMECAT_MAX];
-#define nomeCatBase(i, b) (!strncmp(nomeCat[i].base, (b), sizeof nomeCat[i].base - 1))
+static struct { char base[NV_ADDON_URL_MAX], tipo[8], id[96], nome[96], extras[768], generos[768]; } nomeCat[NOMECAT_MAX];
+#define nomeCatBase(i, b) (!strcmp(nomeCat[i].base, (b)))
 static int nNomeCat, nomeCatProx;
 static pthread_mutex_t nomeCatTrava = PTHREAD_MUTEX_INITIALIZER;
 // Junta os `options` do extra `genre` DESTE catalogo em `dst`, separados por
@@ -2628,7 +2640,7 @@ static void catalogoExtras(const char *base, const char *tipo, const char *id,
 }
 static void registrarNomeCatalogo(const char *base, const char *tipo, const char *id, const char *nome) {
   int i;
-  if (!base || !nome || !nome[0]) return;
+  if (!base || strlen(base) >= NV_ADDON_URL_MAX || !nome || !nome[0]) return;
   pthread_mutex_lock(&nomeCatTrava);
   for (i = 0; i < nNomeCat; i++)
     if (nomeCatBase(i, base) && !strcmp(nomeCat[i].tipo, tipo) && !strcmp(nomeCat[i].id, id)) break;
@@ -5139,6 +5151,7 @@ static void *montar(void *u) {
   // posicoes do catalogo nessa fileira, entao a ordem aqui e o que define o
   // que aparece la — e o historico tem de ganhar das recomendacoes.
   marco("montar: inicio");
+  int forcada = 0;
   nManiFalhouVolta = 0; nPendSnap = 0; homeNaoFrescasVolta = 0;     // ver salvarSnapshot
   // LIMPEZA UNICA DO #197 (fileiras.c, fil_migrar_197). So com a ordem da conta
   // na mao: ela e a prova de escolha que a limpeza usa; sem ela, fica para a
@@ -5525,8 +5538,9 @@ static void *montar(void *u) {
       int pedidos = 0, responderam = 0, vazios = 0, duplicados = 0;
       int cursor = 0, rodadas = 0;
       int servidasPre = 0;
+      forcada = __atomic_load_n(&homeForcarRede, __ATOMIC_ACQUIRE);
       const int servirPre =
-          !__atomic_exchange_n(&homeForcarRede, 0, __ATOMIC_ACQ_REL) &&
+          !forcada &&
           cat_home_fresca_valida((long long)time(NULL), NV_HOME_PRE_VALIDADE_S);
       homeNaoFrescasVolta = 0;
       // Zera POR CICLO. Um contador que so cresce diria, na terceira volta, um
@@ -5824,23 +5838,24 @@ static void *montar(void *u) {
       // aqui, depois dos catalogos e do alimento do destaque, porque as fontes
       // sem genero da pasta leem as janelas que o laco acabou de publicar em
       // fil[]/lote — e nao as da tela, que ainda sao as da volta anterior.
-      // A pasta vai COPIADA sob a trava (col_copiar_pasta) antes da rede; troca
+      // A pasta vai COPIADA sob a trava antes da rede; troca
       // de perfil no meio condena a volta (CONDENADA) e nada disto publica.
       // Fileira escondida pela pessoa nao faz pedido nenhum.
+      if (cf_precisa_migrar()) cf_migrar_legado(-1);
       { int ncf = cf_n(), nMortas = 0;
         static ColSource fontesCopia[COL_SOURCE_MAX];
         static CatItem uni[DESC_ITENS_POR_FILEIRA];
         static char mortas[COLPIN_MORTAS][sizeof fontesCopia[0].base];
         static ColFolder copia;
         for (int cf = 0; cf < ncf && nFil < CAT_FIL_MAX; cf++) {
-          const ColFolder *ref = cf_pasta(cf);
           ColFolder *pasta = &copia;
-          char id[sizeof copia.id], chave[sizeof CF_PREFIXO + sizeof copia.id];
-          int got;
-          if (!ref) continue;
-          snprintf(id, sizeof id, "%s", ref->id);
-          if (!col_copiar_pasta(id, &copia, fontesCopia)) continue;
-          snprintf(chave, sizeof chave, "%s%s", CF_PREFIXO, copia.id);
+          char pinId[CF_ID_MAX], chave[sizeof CF_PREFIXO - 1 + CF_ID_MAX];
+          const char *rawId;
+          int ehKit, got;
+          if (!cf_id(cf, pinId, sizeof pinId)) continue;
+          cf_decodificar_pin_id(pinId, &rawId, &ehKit);
+          if (!col_copiar_pasta_origem(rawId, ehKit, &copia, fontesCopia)) continue;
+          snprintf(chave, sizeof chave, CF_PREFIXO "%s", pinId);
           if (fil_oculta(chave)) continue;
           got = colpinItens(pasta, uni, DESC_ITENS_POR_FILEIRA, fil, nFil, lote,
                             mortas, &nMortas);
@@ -5851,7 +5866,7 @@ static void *montar(void *u) {
           if (got <= 0) break;
           CatFileira *f = &fil[nFil++];
           memset(f, 0, sizeof *f);
-          snprintf(f->chave,  sizeof f->chave,  "%s%s", CF_PREFIXO, pasta->id);
+          snprintf(f->chave,  sizeof f->chave,  "%s", chave);
           snprintf(f->titulo, sizeof f->titulo, "%s", pasta->title);
           memcpy(lote + n, uni, sizeof(CatItem) * (size_t)got);
           f->ini = n; f->n = got;
@@ -6214,6 +6229,7 @@ static void *montar(void *u) {
           salvarSnapshot(filsMontadas, nFileirasMontadas, estadoSalvo);
       }
     }
+    if (forcada) __atomic_store_n(&homeForcarRede, 0, __ATOMIC_RELEASE);
     // Grava so o resultado COMPLETO, nao as publicacoes parciais: um cache
     // com tres fileiras faria a proxima abertura nascer pela metade e so
     // completar quando a rede respondesse — exatamente o que o cache existe
@@ -6411,6 +6427,7 @@ int desc_catalogos_fora(void) { return catalogosFora; }
 // da ordem, senao a uniao as jogaria para o fim como chaves desconhecidas.
 void desc_remontar_fileiras(void) {
   if (!nv_perfil_sessao_atual(montagemSessao)) return;
+  if (cf_precisa_migrar()) cf_migrar_legado(-1);
   static CatFileira saidaFil[CAT_FIL_MAX];
   const char *chaves[CAT_FIL_MAX];
   int idxCat[CAT_FIL_MAX], ordem[CAT_FIL_MAX], antes[CAT_FIL_MAX];
@@ -6425,16 +6442,37 @@ void desc_remontar_fileiras(void) {
   // republicava o que a memoria guardava (revisao FAROL45 r1). Nem quando
   // o carimbo e de antes do ultimo "Zerar o gosto": a epoca anda no reset
   // e a fileira montada antes dele fica morta (FAROL45C).
+  // 1. fileiras fixas (Continuar, social, colecoes fixadas); farol_* entra com
+  // indices ao vivo do catalogo e vai para seus slots depois dos catalogos.
+  CatFileira farolFils[CAT_FIL_MAX];
+  int nFarol = 0;
   {
     const int ativoFarol = farol_ativo && farol_ativo();
     const unsigned seloFarol = farol_selo ? farol_selo() : 0;
-    for (i = 0; i < nFileirasMontadas && nOut < CAT_FIL_MAX; i++) {
-      const CatFileira *fixa = &filsMontadas[i];
-      if (!fixa->base[0] && !strncmp(fixa->chave, CF_PREFIXO, sizeof CF_PREFIXO - 1) &&
-          !cf_fixada(fixa->chave + sizeof CF_PREFIXO - 1)) continue;
-      if (!strncmp(fixa->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1) &&
-          (!ativoFarol || fixa->farolSelo != seloFarol)) continue;
-      if (!fixa->base[0]) saidaFil[nOut++] = filsMontadas[i];
+    int liveNF = cat_n_fileiras();
+    for (i = 0; i < nFileirasMontadas; i++) {
+      CatFileira fixa = filsMontadas[i];
+      if (fixa.base[0]) continue;
+      if (!strncmp(fixa.chave, CF_PREFIXO, sizeof CF_PREFIXO - 1) &&
+          !cf_fixada(fixa.chave + sizeof CF_PREFIXO - 1)) continue;
+      if (!strncmp(fixa.chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) {
+        int r, achou = 0;
+        if (!ativoFarol || fixa.farolSelo != seloFarol || fil_oculta(fixa.chave)) continue;
+        for (r = 0; r < liveNF; r++) {
+          const CatFileira *cf = cat_fileira(r);
+          if (cf && !strcmp(cf->chave, fixa.chave) &&
+              cf->farolSelo == seloFarol && cf->n > 0) {
+            fixa.ini = cf->ini;
+            fixa.n = cf->n;
+            fixa.farolSelo = cf->farolSelo;
+            achou = 1;
+            break;
+          }
+        }
+        if (achou && nFarol < CAT_FIL_MAX) farolFils[nFarol++] = fixa;
+        continue;
+      }
+      if (nOut < CAT_FIL_MAX) saidaFil[nOut++] = fixa;
     }
   }
 
@@ -6523,8 +6561,50 @@ void desc_remontar_fileiras(void) {
 
   teto = fil_limite() + nOut;
   if (teto < 1 || teto > CAT_FIL_MAX) teto = CAT_FIL_MAX;
-  for (k = 0; k < nCat && nOut < teto && nOut < CAT_FIL_MAX; k++)
+  for (k = 0; k < nCat && nOut < teto && nOut + nFarol < CAT_FIL_MAX; k++)
     saidaFil[nOut++] = filsMontadas[idxCat[ordem[k]]];
+  for (i = 0; i < nFarol && nOut < CAT_FIL_MAX; i++)
+    saidaFil[nOut++] = farolFils[i];
+  if (nFarol > 0) {
+    if (homeestado_contexto_valido()) {
+      char fChaves[CAT_FIL_MAX][sizeof saidaFil[0].chave];
+      int fOrd[CAT_FIL_MAX], nf = 0, a, b;
+      for (i = 0; i < nOut; i++) {
+        if (!strncmp(saidaFil[i].chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) {
+          int pos = homeestado_ordem_fileira(saidaFil[i].chave);
+          if (pos >= 0 && nf < CAT_FIL_MAX) {
+            snprintf(fChaves[nf], sizeof fChaves[nf], "%s", saidaFil[i].chave);
+            fOrd[nf] = pos;
+            nf++;
+          }
+        }
+      }
+      for (a = 1; a < nf; a++) {
+        char tc[sizeof fChaves[0]];
+        int tp = fOrd[a];
+        memcpy(tc, fChaves[a], sizeof tc);
+        b = a - 1;
+        while (b >= 0 && fOrd[b] > tp) {
+          memcpy(fChaves[b + 1], fChaves[b], sizeof fChaves[b + 1]);
+          fOrd[b + 1] = fOrd[b];
+          b--;
+        }
+        memcpy(fChaves[b + 1], tc, sizeof fChaves[b + 1]);
+        fOrd[b + 1] = tp;
+      }
+      for (a = 0; a < nf; a++) {
+        int de = -1, para = fOrd[a] < nOut - 1 ? fOrd[a] : nOut - 1;
+        for (i = 0; i < nOut; i++) if (!strcmp(saidaFil[i].chave, fChaves[a])) { de = i; break; }
+        if (de >= 0 && de != para) {
+          CatFileira f = saidaFil[de];
+          memmove(saidaFil + de, saidaFil + de + 1, sizeof *saidaFil * (size_t)(nOut - de - 1));
+          memmove(saidaFil + para + 1, saidaFil + para, sizeof *saidaFil * (size_t)(nOut - 1 - para));
+          saidaFil[para] = f;
+        }
+      }
+    }
+    posicionarFarolPadrao(saidaFil, nOut);
+  }
 
   // #327: a fileira so do destaque fica, fora da conta do limite.
   if (heroAlimChave[0] && nOut < CAT_FIL_MAX) {

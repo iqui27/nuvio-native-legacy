@@ -835,14 +835,10 @@ int main(int argc, char **argv) {
       f = fopen(cam, "w"); assert(f);
       fprintf(f, "bordaFocoCartaz 0\n"); fclose(f);   // V_LIGA: 0 = Ligado
       ajustes_dir(dados_dir()); }
-    assert(ajustes_borda_foco());
+    assert(!ajustes_borda_foco());
     ajustes_acento(&anelC[0], &anelC[1], &anelC[2]);
     anelN = 0; fluxoCartaz(5, vtInicio(), 1, 6000);
-    assert(anelN == 1);
-    assert(fabsf(anelRect.x - (c.x - NV_ANEL_FOCO)) < 0.01f &&
-           fabsf(anelRect.y - (c.y - NV_ANEL_FOCO)) < 0.01f &&
-           fabsf(anelRect.w - (c.w + 2 * NV_ANEL_FOCO)) < 0.01f &&
-           fabsf(anelRect.h - (c.h + 2 * NV_ANEL_FOCO)) < 0.01f); }
+    assert(anelN == 0); }
   foco = 6; vertudo_atualizar(1.0f / 60.0f, 9000);
   assert(fluxoPos > 5.0f && fluxoPos < 6.0f);   // desliza, nao salta
 

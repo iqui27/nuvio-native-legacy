@@ -165,8 +165,13 @@ typedef struct { int64_t de, para; } Ali;
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  condPed = PTHREAD_COND_INITIALIZER;
+static unsigned recusaRev;
 #define TRAVA()  pthread_mutex_lock(&trava)
 #define DTRAVA() pthread_mutex_unlock(&trava)
+
+static void tocarRecusaRev(void) {
+  __atomic_add_fetch(&recusaRev, 1u, __ATOMIC_RELEASE);
+}
 
 static struct {
   int    ligado;                    // ouvintes registrados / modulo acordado
@@ -1074,6 +1079,7 @@ static void fioTrocaPerfil(void) {
     if (bF) { farolficha_ler_mem(&S.fc, bF, nBF); S.fc.sujo = 0; }
     S.fcLido = 1;
     S.trocando = 0;
+    tocarRecusaRev();
   }
   pthread_cond_broadcast(&condTroca);
   DTRAVA();
@@ -1600,6 +1606,7 @@ void farolsinal_recusar(const CatItem *ci) {
   if (S.rec && avulso(ci, K_RECUSA, 0, FG_D_REPROVOU)) {
     farolgosto_recusar(&S.g, mapa_hash_titulo(ci->imdb));
     S.sujo = 1;
+    tocarRecusaRev();
     if (!infantilAtivo()) {
       S.uso.recusas = satInc(S.uso.recusas);
       S.usoSujo = 1;
@@ -1615,6 +1622,7 @@ void farolsinal_desfazer_recusa(const CatItem *ci) {
   if (desfazAvulso(ci, K_RECUSA, 0)) {
     farolgosto_desrecusar(&S.g, mapa_hash_titulo(ci->imdb));
     S.sujo = 1;
+    tocarRecusaRev();
     if (!infantilAtivo() && S.rec) {
       S.uso.recusas = satDec(S.uso.recusas);
       S.usoSujo = 1;
@@ -2597,6 +2605,7 @@ void farolsinal_esquecer(void) {
   if (caminho("farol-notas.txt", cam, sizeof cam)) remove(cam);
   if (caminho("farol-fichas.bin", cam, sizeof cam)) remove(cam);
   farolgosto_iniciar(&S.g, (uint16_t)S.perfil);
+  tocarRecusaRev();
   farolficha_cache_iniciar(&S.fc);
   S.nCred = S.nPend = S.nObra = S.obraProx = S.nAli = 0;
   S.nPed = S.nTempChk = S.nOri = S.oriProx = 0;
@@ -2637,6 +2646,7 @@ void farolsinal_zerar_gosto(void) {
     if (caminho(nome, cam, sizeof cam)) remove(cam);
   }
   farolgosto_iniciar(&S.g, (uint16_t)S.perfil);
+  tocarRecusaRev();
   S.nCred = S.nPend = S.nObra = S.obraProx = S.nAli = 0;
   S.nPed = S.nTempChk = S.nOri = S.oriProx = 0;
   memset(&S.uso, 0, sizeof S.uso);
@@ -2669,6 +2679,7 @@ int farolsinal_teste_trabalho(void) {
 void farolsinal_teste_zera(void) {
   TRAVA();
   memset(&S.g, 0, sizeof S.g);
+  tocarRecusaRev();
   S.perfil = 0; S.rec = 1; S.cur = 0; S.curSeq = 0;
   S.curRest = 0; S.varDe = 0; S.varCur = 0; S.varSeq = 0;
   S.varrer = 0; S.varGer++; S.nVarId = 0; S.largadaVarrida = 0;
@@ -2682,6 +2693,21 @@ void farolsinal_teste_zera(void) {
   S.trocando = S.pendTroca = S.diaFrio = S.recarrega = 0; S.esqGer++;
   fioMorre = 0;                          // "reboot" tambem do fio lento
   DTRAVA();
+}
+
+unsigned farolsinal_recusa_rev(void) {
+  return __atomic_load_n(&recusaRev, __ATOMIC_ACQUIRE);
+}
+
+int farolsinal_recusado_imdb(const char *imdb) {
+  uint32_t h;
+  int r;
+  if (!imdb || !imdb[0]) return 0;
+  h = mapa_hash_titulo(imdb);
+  if (!h || !prontoLeve()) return 0;
+  r = farolgosto_recusado(&S.g, h);
+  DTRAVA();
+  return r;
 }
 
 uint16_t farolsinal_dia_atual(void) {

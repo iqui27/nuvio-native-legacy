@@ -13,7 +13,7 @@ fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-cwthumb.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 cc src/catalogo.c src/progresso.c src/focus.c src/ajustes.c src/ajlog.c src/posterprov.c \
-  src/redeurl.c src/colecoes.c src/js.c src/metaprov.c src/catordem.c src/fileiras.c src/homefil.c \
+  src/redeurl.c src/colecoes.c src/js.c src/metaprov.c src/catordem.c src/fileiras.c tests/dados_ler_estado_stub.c src/homefil.c \
   src/artehero.c src/cwordem.c src/cwretido.c src/fonteregra.c src/regexjs.c \
   src/buscanorm.c src/homem6.c tests/home_tex_duble.c tests/cwthumb_home.c tests/amigosfil_stub.c tests/home_boundary_stub.c \
   -Isrc -DNV_SHOT_HOOKS -o "$work/test" -O1 -g -ffunction-sections -fdata-sections \

@@ -435,7 +435,8 @@ static GfxRect detalheEscala(GfxRect r,float f,float escala) {
 // C.13: every tile takes the user's "Foco no cartaz" (focoprof.h). On: the
 // mock's spring growth plus the white ring; off: no ring, the shared 6 %.
 static float detalheFocoEscala(float escala) {
-  return layout_desktop_ativo() ? .025f : ajustes_borda_foco() ? escala : FOCO_ZOOM;
+  (void)escala;
+  return layout_desktop_ativo() ? .025f : FOCO_ZOOM;
 }
 static GfxRect detalheFoco(GfxRect r,float raio,float f,float escala,float a) {
   r=detalheEscala(r,f,detalheFocoEscala(escala));
@@ -8233,7 +8234,7 @@ static void desenhaEstudio(float x, float y, int i, float f, float a) {
   // sem acento, sem halo.
   foco_anel(r0, raio, f, a);
   moldura(r, 14.0f, a);
-  if (!ajustes_borda_foco() && f > 0.01f) plrui_linha_foco(r, 14.0f, f * a);
+  if (f > 0.01f) plrui_linha_foco(r, 14.0f, f * a);
   // Logo pedido pela largura com que o cartao desenha (h=52, w<=204; cap 256
   // com a folga cobrindo o crescimento do foco) — o 640 unico decodificava um
   // wordmark inteiro para 52 px de altura. Ver tests/artemenor.c.
