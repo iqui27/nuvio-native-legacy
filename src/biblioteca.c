@@ -2686,6 +2686,7 @@ static void biblioteca_evento_(const SDL_Event *e) {
       if (!e->key.repeat) {
         alternarExibicao();
         pickSel = primeiroSeletorVista + (exibicao == VIS_LISTA);
+        foco.fileira = BIB_FIL_PICK;
         foco.coluna = pickSel;
       }
       return;
