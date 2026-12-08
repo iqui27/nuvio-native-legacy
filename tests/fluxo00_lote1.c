@@ -108,6 +108,22 @@ int teclado_resultado(void) {
 const char *teclado_texto(void) { return ""; }
 void teclado_esquecer(void) {}
 const char *i18n(const char *texto) { return texto; }
+int layout_modo_mobile(void) { return 0; }
+int ajustes_animacoes_reduzidas(void) { return 0; }
+int gfx_transformado(void) { return 0; }
+int parear_codigo_d64(const char *s) {
+  if (!s || strlen(s) != 9 || s[4] != '-') return 0;
+  for (int i = 0; i < 4; i++)
+    if (s[i] < 'A' || s[i] > 'Z' || s[5 + i] < '0' || s[5 + i] > '9') return 0;
+  return 1;
+}
+int parear_rede_d64_restante(void) { return -1; }
+void sessao_convidado_comecar(void) { estado = SES_CONVIDADO_PEDINDO; }
+void sessao_convidado_cancelar(void) { if (estado == SES_CONVIDADO_PEDINDO) estado = SES_DESLOGADO; }
+void boot_atualizar(float dt, int red) { (void)dt; (void)red; }
+int boot_ativo(void) { return 0; }
+int boot_painel_liberado(void) { return 1; }
+void boot_pular(void) {}
 
 static void teclaR(SDL_Keycode k, int repetida) {
   SDL_Event e = { .key = { .type = SDL_KEYDOWN, .repeat = (Uint8)repetida, .keysym.sym = k } };

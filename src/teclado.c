@@ -908,7 +908,7 @@ static int colunasDe(int f) {
 #ifdef AJUSTES_TESTE
 int teclado_teste_colunas(void) { return nCols; }
 char teclado_teste_glifo(void) {
-  if (!aberto || !ehChar(fileira) || coluna < 0 || coluna >= nCel[camada][fileira]) return 0;
+  if (!teclado_aberto() || !ehChar(fileira) || coluna < 0 || coluna >= nCel[camada][fileira]) return 0;
   return teCaixa(celula[camada][fileira][coluna]);
 }
 #endif

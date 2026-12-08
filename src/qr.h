@@ -9,7 +9,7 @@
 // sem errar. O QR deixou de ser enfeite e virou o unico jeito de a pessoa
 // entrar — por isso ele entrou na Fase A.
 //
-// ESCOPO DE PROPOSITO ESTREITO: modo BYTE, correcao L, versoes 1 a 6 (ate 41x41
+// ESCOPO DE PROPOSITO ESTREITO: modo BYTE, correção L/Q/H, versões 1 a 6 (ate 41x41
 // modulos, 134 bytes de dados). A partir da versao 7 o simbolo passa a exigir
 // um bloco de informacao de versao com o proprio BCH, e nada aqui precisa
 // disso: a URL de login tem ~55 caracteres e cabe na versao 4. Menos codigo,
@@ -30,6 +30,8 @@ typedef struct {
 
 // Codifica `texto`. Devolve 1 em sucesso; 0 quando o texto nao cabe na versao 6
 // (mais de 134 bytes) ou e vazio.
+typedef enum { QR_L, QR_Q, QR_H } QrNivel;
+int qr_gerar_nivel(Qr *q, const char *texto, QrNivel nivel);
 int qr_gerar(Qr *q, const char *texto);
 
 static inline int qr_modulo(const Qr *q, int x, int y) {

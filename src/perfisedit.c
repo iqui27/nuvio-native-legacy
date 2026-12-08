@@ -557,3 +557,11 @@ void perfisedit_desenhar(Uint32 agora) {
   desenharNivel(agora, anim * op);
   if (fabsf(dx) > 0.05f) gfx_sem_transformar();
 }
+
+#ifdef AJUSTES_TESTE
+void perfisedit_teste_motion(float *a, float *np, int *dir) {
+  if (a) *a = anim;
+  if (np) *np = nivelP;
+  if (dir) *dir = nivelSentido;
+}
+#endif

@@ -1319,3 +1319,14 @@ void comecar_desenhar(Uint32 agora) {
   if (esperaTeclado && teclado_aberto()) teclado_desenhar(agora);
   ajustes_acento_entrada(acentoAnterior);
 }
+
+#ifdef AJUSTES_TESTE
+void comecar_teste_motion(float *ent, float *tempo, float *sai, int *ant, int *dir, int *back) {
+  if (ent) *ent = entrada;
+  if (tempo) *tempo = tempoPasso;
+  if (sai) *sai = tempoSaida;
+  if (ant) *ant = passoAnterior;
+  if (dir) *dir = sentido;
+  if (back) *back = fechouBack;
+}
+#endif

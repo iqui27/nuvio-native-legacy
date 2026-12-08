@@ -1865,6 +1865,20 @@ void perfilsel_lote4_teste_foco(int *slot, int *camada, int *tecla, int *previa,
   *previa = previaAtual;
   *digitos = (int)strlen(pin);
 }
+void perfilsel_teste_motion(float *tempo, float *ent, float *f0, float *borda,
+                            float *pinVeu, float *pinCard, float *pinPt0,
+                            float *tremor, float *prevOp, float *prevY) {
+  if (tempo) *tempo = perfilTempo;
+  if (ent) *ent = animEntrada;
+  if (f0) *f0 = animFoco[0];
+  if (borda) *borda = perfilBorda.x;
+  if (pinVeu) *pinVeu = animPin;
+  if (pinCard) *pinCard = pinCartao;
+  if (pinPt0) *pinPt0 = pinPontos[0];
+  if (tremor) *tremor = pinTremor;
+  if (prevOp) *prevOp = previaOp[0];
+  if (prevY) *prevY = previaY[0].x;
+}
 #endif
 
 #ifdef NV_PERFILSEL_TEST
