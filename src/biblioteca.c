@@ -1168,23 +1168,25 @@ static void remapear(int preservar) {
     cols[ini + r] = resto > nc ? nc : resto;
   }
   focus_iniciar(&foco, ini + linhas, cols);
-  if (preservar && fAntes < ini + linhas) {
+  if (preservar) {
     int alvoLinha = focoPreservadoCelula >= 0 && focoPreservadoCelula < nCelulas
                   ? ini + focoPreservadoCelula / nc : -1;
     if (alvoLinha >= 0 && alvoLinha < ini + linhas) {
       foco.fileira = alvoLinha;
       foco.coluna = focoPreservadoCelula % nc;
-    } else {
+      // NAO ZERA AS ANIMACOES quando o foco e preservado. remapear(1) e chamado a
+      // CADA quadro em que a rede acrescenta itens; zerar ali fazia a mola do
+      // cartaz focado recomecar a cada pagina que chegava, e o foco piscava
+      // enquanto a lista carregava.
+      return;
+    }
+    if (fAntes < ini + linhas) {
       foco.fileira = fAntes;
       foco.coluna = cAntes < foco.nColunas[fAntes] ? cAntes
                                                    : foco.nColunas[fAntes] - 1;
       if (foco.coluna < 0) foco.coluna = 0;
+      return;
     }
-    // NAO ZERA AS ANIMACOES quando o foco e preservado. remapear(1) e chamado a
-    // CADA quadro em que a rede acrescenta itens; zerar ali fazia a mola do
-    // cartaz focado recomecar a cada pagina que chegava, e o foco piscava
-    // enquanto a lista carregava.
-    return;
   }
   if (!temAberta && nVistaAtual) {
     memcpy(vistaAnterior, vistaAtual, nVistaAtual * sizeof *vistaAtual);
