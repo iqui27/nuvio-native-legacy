@@ -2759,15 +2759,18 @@ static void gv_snapshot(void){
   gv_cats_total=gv_cats;
   if(gv_lin>=gv_match)gv_lin=gv_match>0?gv_match-1:0;
   if(!strcmp(gv_pagina,"cartoes")){
-    if(gv_match>0&&gv_off>=gv_match){
-      /* Cartoes nao recentra a janela a cada movimento, mas um filtro que
-       * encolheu nao pode deixar o inicio depois do ultimo canal. */
-      gv_off=gv_match>GV_WIN?gv_match-GV_WIN:0;
-      gv_lin=gd_cart_lin=gv_match-1;
-      gv_snap_force=1;gv_snapshot();return;
-    }
     if(gd_cart_lin<0)gd_cart_lin=0;
     else if(gd_cart_lin>=gv_match)gd_cart_lin=gv_match>0?gv_match-1:0;
+    if(gv_match>0&&gv_off>=gv_match){
+      /* Recuperacao de janela invalida: como Cartoes desenha so quatro canais
+       * do topo, o inicio tambem precisa deixar o foco entre essas linhas. */
+      int foco=gd_cart_lin<gv_match?gd_cart_lin:gv_match-1;
+      int off=foco-3;
+      if(off<0)off=0;
+      else if(off>gv_match-1)off=gv_match-1;
+      gv_off=off;gv_lin=gd_cart_lin=foco;
+      gv_snap_force=1;gv_snapshot();return;
+    }
   }
 }
 /* Mantem o foco dentro da janela copiada (recentra e refaz a copia). */
@@ -3640,7 +3643,7 @@ static void gv_voltar(void){
 /* Novo filtro (chip ou lateral): a grade recomeca no primeiro canal. */
 static void gv_filtrar(const char *grupo,const char *pagina){
   snprintf(gv_grupo,sizeof gv_grupo,"%s",grupo);gv_prev_trava[0]=0;
-  gv_lin=gv_top=gv_off=gv_card=0;gv_card_scroll=0;gv_rol=0;gv_tdesl=0;gv_tfoc=0;gv_snap_force=1;gv_snapshot();
+  gv_lin=gv_top=gv_off=gv_card=gd_cart_lin=0;gv_card_scroll=0;gv_rol=0;gv_tdesl=0;gv_tfoc=0;gv_snap_force=1;gv_snapshot();
   gv_zone=gv_cartoes()&&!strcmp(pagina,"cartoes")?6:0;gv_side_open=0;
   gv_go(pagina);
 }

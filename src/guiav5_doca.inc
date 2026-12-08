@@ -633,13 +633,14 @@ static void gd_cart_revelar(void){
  * acumulado guarda os pixels menores que uma linha entre os eventos. */
 static float gd_cart_wheel;
 static int gd_cart_rolar(const PonteiroRolagem *e){
-  if(!gv_cartoes()||!e||!e->eixoY)return 0;
+  if(!gv_cartoes()||gv_overlay()||gv_side_open||!e||!e->eixoY)return 0;
   GfxRect d=gd_doca();int nc=gd_cart_cols(d),rows=gd_cart_rows(d),nt=gd_tile_count();
   int total_rows=(nt+nc-1)/nc,max=total_rows-rows;if(max<0)max=0;
   float lx=d.x+GD_PAD,lw=d.w-2*GD_PAD-24-(nc*277.0f-12),tx0=lx+lw+24;
   GfxRect area={tx0,d.y+134,d.x+d.w-GD_PAD-tx0,rows*162.0f-12};
   if(e->fase==PONT_ROL_INICIO){
-    gd_cart_wheel=0;
+    /* O saldo fracionado continua valido entre sequencias: passos discretos
+     * da roda chegam separados e nao podem zerar uns aos outros. */
     return max>0&&e->x>=area.x&&e->x<area.x+area.w&&e->y>=area.y&&e->y<area.y+area.h;
   }
   if(e->fase==PONT_ROL_MOVER||e->fase==PONT_ROL_INERCIA){
