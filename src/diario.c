@@ -6,18 +6,21 @@
 // achada por hash. 5 mil entradas ~ 240 KB; o teto de 20 mil ~ 1 MB, e so
 // perfis CONSULTADOS ficam carregados.
 //
-// DEPENDENCIAS DE PROPOSITO MINIMAS: dados_* (disco) e perfis_ativo(). Nada de
-// SDL, rede ou conta aqui: as fontes moram em diariofontes.c e o cofre em
-// diarionuvem.c, para este arquivo ser testado sozinho no Mac.
+// DEPENDENCIAS DE PROPOSITO MINIMAS: dados_* (disco), perfis_ativo() e jsw
+// (exportacao). As fontes moram em diariofontes.c e o cofre em diarionuvem.c.
 #include "diario.h"
 #include "dados.h"
+#include "jsw.h"
 #include "perfis.h"
+#include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #define NPERFIS (CONTA_PERFIL_MAX + 1)   // 1..8; o 0 nao e usado
 #define EV_MAX  64
@@ -189,24 +192,69 @@ int diario_ler_linha(const char *s, DiarioEntrada *e) {
   return 1;
 }
 
-static void csvCampo(char **p, char *fim, const char *s) {
-  int aspas = s && strpbrk(s, ",\"\n\r") != NULL;
-  if (*p >= fim) return;
-  if (aspas && *p < fim) *(*p)++ = '"';
-  for (; s && *s && *p < fim; s++) {
-    if (*s == '"') { *(*p)++ = '"'; if (*p >= fim) break; }
-    *(*p)++ = *s;
+typedef struct {
+  char *p, *fim;
+  int erro;
+} CsvLinha;
+
+static void csvByte(CsvLinha *l, char c) {
+  if (l->p < l->fim) *l->p++ = c;
+  else l->erro = 1;
+}
+
+static int csvFormula(const char *s) {
+  // Planilhas podem ignorar espacos e controles antes da formula.
+  for (; *s && ((unsigned char)*s <= ' ' || *s == '\x7f'); s++) {
+    if (strchr("\t\r\n", *s)) return 1;
   }
-  if (aspas && *p < fim) *(*p)++ = '"';
+  return *s && strchr("=+-@", *s) != NULL;
+}
+
+static void csvCampo(CsvLinha *l, const char *s, int textoLivre) {
+  int aspas, prefixo;
+  if (!s) return;
+  aspas = strpbrk(s, ",\"\n\r") != NULL;
+  prefixo = textoLivre && csvFormula(s);
+  if (aspas) csvByte(l, '"');
+  if (prefixo) csvByte(l, '\'');
+  for (; *s && !l->erro; s++) {
+    unsigned char c = (unsigned char)*s;
+    if (c == '"') csvByte(l, '"');
+    if ((c < ' ' && c != '\r' && c != '\n') || c == 0x7f) c = ' ';
+    csvByte(l, (char)c);
+  }
+  if (aspas) csvByte(l, '"');
+}
+
+static int idNumerico(const char *s) {
+  return *s && s[strspn(s, "0123456789")] == 0;
+}
+
+static int idImdb(const char *id) {
+  return id[0] == 't' && id[1] == 't' && idNumerico(id + 2);
+}
+
+static void idExportacao(const DiarioEntrada *e, char id[DIARIO_ID_MAX + 1]) {
+  memcpy(id, e->id, DIARIO_ID_MAX);
+  id[DIARIO_ID_MAX] = 0;
+}
+
+static int dataExportacao(long long quando, int utc, char *dst, size_t tam) {
+  time_t q = (time_t)quando;
+  struct tm t;
+  if (quando <= 0 || (long long)q != quando) return 0;
+  if (!(utc ? gmtime_r(&q, &t) : localtime_r(&q, &t))) return 0;
+  if (t.tm_year > 8099) return 0;
+  return strftime(dst, tam, utc ? "%Y-%m-%dT%H:%M:%SZ" : "%Y-%m-%d", &t) != 0;
 }
 
 // Formato do importador do Letterboxd (letterboxd.com/about/importing-data):
 // imdbID e tmdbID casam o filme sem depender do titulo.
 size_t diario_csv_letterboxd(const DiarioEntrada *e, const char *titulo, int ano,
                              int cabecalho, char *dst, size_t tam) {
-  char buf[1024], *p = buf, *fim = buf + sizeof buf - 2;
-  char tmp[64], tags[256];
-  int i, n;
+  CsvLinha l;
+  char tmp[64], tags[256], id[DIARIO_ID_MAX + 1];
+  int i, n = 0;
   static const char *nomeTag[DIARIO_TAG_N] = {
     "visual", "soundtrack", "acting", "screenplay", "ending", "slow pace",
     "cried", "laughed a lot", "scary", "want to rewatch", "overrated", "underrated" };
@@ -215,37 +263,257 @@ size_t diario_csv_letterboxd(const DiarioEntrada *e, const char *titulo, int ano
     n = snprintf(dst, tam, "Title,Year,imdbID,tmdbID,WatchedDate,Rating10,Rewatch,Tags\n");
     if (n < 0 || (size_t)n >= tam) return 0;
     if (!e) return (size_t)n;
-    dst += n; tam -= (size_t)n;
-  } else n = 0;
-  if (!e) return 0;
-  csvCampo(&p, fim, titulo ? titulo : ""); *p++ = ',';
-  if (ano > 0) { snprintf(tmp, sizeof tmp, "%d", ano); csvCampo(&p, fim, tmp); }
-  *p++ = ',';
-  if (!strncmp(e->id, "tt", 2)) csvCampo(&p, fim, e->id);
-  *p++ = ',';
-  if (e->tmdb > 0) { snprintf(tmp, sizeof tmp, "%d", e->tmdb); csvCampo(&p, fim, tmp); }
-  *p++ = ',';
-  if (e->quando > 0) {
-    time_t q = (time_t)e->quando; struct tm tmv;
-    localtime_r(&q, &tmv);
-    strftime(tmp, sizeof tmp, "%Y-%m-%d", &tmv);
-    csvCampo(&p, fim, tmp);
   }
-  *p++ = ',';
-  if (e->nota10) { snprintf(tmp, sizeof tmp, "%u", (unsigned)e->nota10); csvCampo(&p, fim, tmp); }
-  *p++ = ',';
-  csvCampo(&p, fim, (e->flags & DIARIO_F_REVER) ? "true" : "false");
-  *p++ = ',';
+  if (!e) return 0;
+  l = (CsvLinha){dst + n, dst + tam - 1, 0};
+  csvCampo(&l, titulo, 1);
+  csvByte(&l, ',');
+  if (ano > 0) { snprintf(tmp, sizeof tmp, "%d", ano); csvCampo(&l, tmp, 0); }
+  csvByte(&l, ',');
+  idExportacao(e, id);
+  if (idImdb(id)) csvCampo(&l, id, 0);
+  csvByte(&l, ',');
+  if (e->tmdb > 0) { snprintf(tmp, sizeof tmp, "%d", e->tmdb); csvCampo(&l, tmp, 0); }
+  else if (!strncmp(id, "tmdb:", 5) && idNumerico(id + 5)) csvCampo(&l, id + 5, 0);
+  csvByte(&l, ',');
+  if (dataExportacao(e->quando, 0, tmp, sizeof tmp)) csvCampo(&l, tmp, 0);
+  csvByte(&l, ',');
+  if (e->nota10 && e->nota10 <= 10) {
+    snprintf(tmp, sizeof tmp, "%u", (unsigned)e->nota10);
+    csvCampo(&l, tmp, 0);
+  }
+  csvByte(&l, ',');
+  csvCampo(&l, (e->flags & DIARIO_F_REVER) ? "true" : "false", 0);
+  csvByte(&l, ',');
   tags[0] = 0;
   for (i = 0; i < DIARIO_TAG_N; i++) if (e->tags & (1u << i)) {
     size_t l = strlen(tags);
     snprintf(tags + l, sizeof tags - l, "%s%s", l ? ", " : "", nomeTag[i]);
   }
-  csvCampo(&p, fim, tags);
-  *p++ = '\n'; *p = 0;
-  if ((size_t)(p - buf) >= tam) return 0;
-  memcpy(dst, buf, (size_t)(p - buf) + 1);
-  return (size_t)n + (size_t)(p - buf);
+  csvCampo(&l, tags, 0);
+  csvByte(&l, '\n');
+  *l.p = 0;
+  return l.erro ? 0 : (size_t)(l.p - dst);
+}
+
+static int exportarArquivo(const char *destino, const void *lote, size_t n,
+                           int (*gravar)(FILE *, const void *, size_t)) {
+  static const char padrao[] = ".nuvio-diario.XXXXXX";
+  const char *barra;
+  size_t dir;
+  char *tmp;
+  int fd, ok = 0;
+  FILE *f = NULL;
+  if (!destino || !*destino || (n && !lote)) return 0;
+  barra = strrchr(destino, '/');
+  dir = barra ? (size_t)(barra - destino) + 1 : 0;
+  if (dir > SIZE_MAX - sizeof padrao) return 0;
+  tmp = malloc(dir + sizeof padrao);
+  if (!tmp) return 0;
+  memcpy(tmp, destino, dir);
+  memcpy(tmp + dir, padrao, sizeof padrao);
+  fd = mkstemp(tmp);
+  if (fd >= 0) {
+    if (fchmod(fd, 0600) == 0) f = fdopen(fd, "wb");
+    if (f) {
+      ok = gravar(f, lote, n) && fflush(f) == 0 && fsync(fd) == 0;
+      if (fclose(f) != 0) ok = 0;
+      if (ok) ok = rename(tmp, destino) == 0;
+    } else {
+      close(fd);
+    }
+    if (!ok) unlink(tmp);
+  }
+  free(tmp);
+  return ok;
+}
+
+static int csvComReview(FILE *f, char *buf, size_t tam, size_t linha,
+                        const char *review, int cabecalho) {
+  CsvLinha l;
+  if (!linha) return 0;
+  // Troca o LF da API de linha pela coluna Review e o CRLF do arquivo.
+  l = (CsvLinha){buf + linha - 1, buf + tam - 1, 0};
+  csvByte(&l, ',');
+  csvCampo(&l, cabecalho ? "Review" : review, !cabecalho);
+  csvByte(&l, '\r');
+  csvByte(&l, '\n');
+  linha = (size_t)(l.p - buf);
+  return !l.erro && fwrite(buf, 1, linha, f) == linha;
+}
+
+static int gravarCsv(FILE *f, const void *lote, size_t n) {
+  const DiarioLinhaExportacao *v = lote;
+  char cabecalho[96], *buf = NULL;
+  size_t cap = 0;
+  size_t linha = diario_csv_letterboxd(NULL, NULL, 0, 1, cabecalho, sizeof cabecalho);
+  int ok = csvComReview(f, cabecalho, sizeof cabecalho, linha, NULL, 1);
+  for (size_t i = 0; ok && i < n; i++) {
+    const DiarioLinhaExportacao *item = &v[i];
+    size_t titulo, review, tam;
+    if (item->entrada.tipo == DIARIO_SERIE || item->entrada.flags & DIARIO_F_PARCIAL) continue;
+    titulo = item->titulo ? strlen(item->titulo) : 0;
+    review = item->review ? strlen(item->review) : 0;
+    // Ate dois bytes por byte de texto (aspas dobradas), mais campos fixos.
+    if (titulo > (SIZE_MAX - 512) / 2 || review > (SIZE_MAX - 512) / 2 - titulo) {
+      ok = 0;
+      break;
+    }
+    tam = 512 + 2 * (titulo + review);
+    if (tam > cap) {
+      char *novo = realloc(buf, tam);
+      if (!novo) { ok = 0; break; }
+      buf = novo;
+      cap = tam;
+    }
+    linha = diario_csv_letterboxd(&item->entrada, item->titulo, item->ano, 0, buf, cap);
+    ok = csvComReview(f, buf, cap, linha, item->review, 0);
+  }
+  free(buf);
+  return ok;
+}
+
+int diario_exportar_csv(const char *destino, const DiarioLinhaExportacao *lote, size_t n) {
+  return exportarArquivo(destino, lote, n, gravarCsv);
+}
+
+static const char *idSimkl(const char *id, const char **valor, int *anime) {
+  static const struct { const char *nome; int anime; } campos[] = {
+    {"tmdb", 0}, {"tvdb", 0}, {"simkl", 0},
+    {"mal", 1}, {"anidb", 1}, {"anilist", 1}, {"kitsu", 1}
+  };
+  const char *dois = strchr(id, ':');
+  if (!dois || !idNumerico(dois + 1)) return NULL;
+  for (size_t i = 0; i < sizeof campos / sizeof *campos; i++) {
+    size_t tam = strlen(campos[i].nome);
+    if ((size_t)(dois - id) != tam || memcmp(campos[i].nome, id, tam)) continue;
+    *valor = dois + 1;
+    *anime = campos[i].anime;
+    return campos[i].nome;
+  }
+  return NULL;
+}
+
+enum { SIMKL_FILME, SIMKL_SERIE, SIMKL_ANIME };
+
+static void jsonSimklEntrada(Jsw *w, const DiarioEntrada *e, int categoria) {
+  char id[DIARIO_ID_MAX + 1], data[32], tmdb[32];
+  const char *chave, *valor = NULL;
+  long long simkl = 0;
+  int anime = 0;
+  int filme = e->tipo == DIARIO_FILME || !e->tipo;
+  if (e->flags & DIARIO_F_PARCIAL || (!filme && e->tipo != DIARIO_SERIE)) return;
+  if (e->temporada < 0 || e->episodio < 0) return;
+  idExportacao(e, id);
+  chave = idSimkl(id, &valor, &anime);
+  if (categoria != (anime ? SIMKL_ANIME : filme ? SIMKL_FILME : SIMKL_SERIE)) return;
+  if (idImdb(id)) { chave = "imdb"; valor = id; }
+  if (chave && !strcmp(chave, "simkl")) {
+    errno = 0;
+    simkl = strtoll(valor, NULL, 10);
+    chave = NULL;
+    if (errno == ERANGE || simkl < 1) simkl = 0;
+  }
+  if (!chave && !simkl && e->tmdb <= 0) return;
+
+  jsw_obj_ini(w);
+  jsw_chave(w, "ids");
+  jsw_obj_ini(w);
+  if (chave) {
+    errno = 0;
+    long long idNumericoValor = strtoll(valor, NULL, 10);
+    if (errno == 0 && idNumericoValor > 0 &&
+        strcmp(chave, "imdb") != 0) jsw_ci(w, chave, idNumericoValor);
+    else jsw_cs(w, chave, valor);
+  }
+  if (simkl) jsw_ci(w, "simkl", simkl);
+  if (e->tmdb > 0 && (!chave || strcmp(chave, "tmdb"))) {
+    (void)tmdb;
+    jsw_ci(w, "tmdb", e->tmdb);
+  }
+  jsw_obj_fim(w);
+  if (e->nota10 && e->nota10 <= 10) jsw_ci(w, "rating", e->nota10);
+  if (e->flags & DIARIO_F_REVER) jsw_cb(w, "is_rewatch", 1);
+  int temData = dataExportacao(e->quando, 1, data, sizeof data);
+  if (!filme && (e->temporada || e->episodio)) {
+    jsw_chave(w, "seasons");
+    jsw_arr_ini(w);
+    jsw_obj_ini(w);
+    jsw_ci(w, "number", e->temporada);
+    if (e->episodio) {
+      jsw_chave(w, "episodes");
+      jsw_arr_ini(w);
+      jsw_obj_ini(w);
+      jsw_ci(w, "number", e->episodio);
+      if (temData) jsw_cs(w, "watched_at", data);
+      jsw_obj_fim(w);
+      jsw_arr_fim(w);
+    }
+    jsw_obj_fim(w);
+    jsw_arr_fim(w);
+    if (!e->episodio && temData) jsw_cs(w, "watched_at", data);
+  } else {
+    if (!filme || anime) jsw_cs(w, "status", "completed");
+    if (temData) jsw_cs(w, "watched_at", data);
+  }
+  jsw_obj_fim(w);
+}
+
+static void jsonBackupEntrada(Jsw *w, const DiarioEntrada *e) {
+  char id[DIARIO_ID_MAX + 1], tipo[] = {e->tipo, 0}, origem[] = {e->origem, 0};
+  idExportacao(e, id);
+  // Lista fechada de campos do DiarioEntrada. Sem acesso a dados da conta,
+  // sessao, fontes ou configuracoes. A marca interna de sync fica na loja.
+  jsw_obj_ini(w);
+  jsw_cs(w, "id", id);
+  jsw_cs(w, "tipo", tipo);
+  jsw_cs(w, "origem", origem);
+  jsw_ci(w, "temporada", e->temporada);
+  jsw_ci(w, "episodio", e->episodio);
+  jsw_ci(w, "quando", e->quando);
+  jsw_ci(w, "seg", e->seg);
+  jsw_ci(w, "hora", e->hora);
+  jsw_ci(w, "nota10", e->nota10);
+  jsw_ci(w, "comPerfis", e->comPerfis);
+  jsw_ci(w, "flags", e->flags & ~F_NUVEM);
+  jsw_ci(w, "tags", e->tags);
+  jsw_ci(w, "tmdb", e->tmdb);
+  jsw_ci(w, "cor", e->cor);
+  jsw_ci(w, "dormiuSeg", e->dormiuSeg);
+  jsw_ci(w, "durSeg", e->durSeg);
+  jsw_obj_fim(w);
+}
+
+static int gravarJson(FILE *f, const void *lote, size_t n) {
+  static const char *const categorias[] = { [SIMKL_FILME] = "movies",
+    [SIMKL_SERIE] = "shows", [SIMKL_ANIME] = "anime" };
+  const DiarioEntrada *v = lote;
+  Jsw w;
+  int ok;
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  for (size_t c = 0; c < sizeof categorias / sizeof *categorias; c++) {
+    jsw_chave(&w, categorias[c]);
+    jsw_arr_ini(&w);
+    for (size_t i = 0; i < n && !w.erro; i++) jsonSimklEntrada(&w, &v[i], (int)c);
+    jsw_arr_fim(&w);
+  }
+  jsw_chave(&w, "nuvio_diario");
+  jsw_obj_ini(&w);
+  jsw_ci(&w, "version", 1);
+  jsw_chave(&w, "entries");
+  jsw_arr_ini(&w);
+  for (size_t i = 0; i < n && !w.erro; i++) jsonBackupEntrada(&w, &v[i]);
+  jsw_arr_fim(&w);
+  jsw_obj_fim(&w);
+  jsw_obj_fim(&w);
+  ok = jsw_texto_final(&w) && fwrite(w.p, 1, w.n, f) == w.n;
+  jsw_livre(&w);
+  return ok;
+}
+
+int diario_exportar_json(const char *destino, const DiarioEntrada *lote, size_t n) {
+  return exportarArquivo(destino, lote, n, gravarJson);
 }
 
 // --------------------------------------------------------------- interno

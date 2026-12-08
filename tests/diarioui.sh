@@ -141,12 +141,13 @@ $CC -Isrc $SDL_FLAGS $NUVEM_FLAG -Wall -Wextra -Werror -O2 -c src/diarioui.c -o 
 $CC -Isrc $SDL_FLAGS $NUVEM_FLAG -DNV_DIARIOUI_TEST -Wall -Wextra -Werror $SAN -c src/diarioui.c -o "$TMP/diarioui_test_u.o"
 $CC -Isrc $SDL_FLAGS $NUVEM_FLAG -DNV_DIARIOUI_TEST -Wall -Wextra -Werror $SAN -c tests/diarioui.c -o "$TMP/tests_diarioui.o"
 $CC -Isrc -Wall -Wextra -Wno-format-truncation $SAN -c src/diario.c -o "$TMP/diario.o"
+$CC -Isrc -Wall -Wextra $SAN -c src/jsw.c -o "$TMP/jsw.o"
 $CC -Isrc -Wall -Wextra $SAN -c src/diarionomes.c -o "$TMP/diarionomes.o"
 $CC -Isrc -Wall -Wextra $SAN -c src/corviva.c -o "$TMP/corviva.o"
 $CC -Isrc -Wall -Wextra $SAN -c src/dormiu.c -o "$TMP/dormiu.o"
 
 $CC $SAN "$TMP/tests_diarioui.o" "$TMP/diarioui_test_u.o" \
-  "$TMP/diario.o" "$TMP/diarionomes.o" "$TMP/corviva.o" "$TMP/dormiu.o" \
+  "$TMP/diario.o" "$TMP/jsw.o" "$TMP/diarionomes.o" "$TMP/corviva.o" "$TMP/dormiu.o" \
   -o "$TMP/diarioui_test" -pthread -lm
 
 "$TMP/diarioui_test"

@@ -254,7 +254,25 @@ int  diario_ler_linha(const char *linha, DiarioEntrada *e);
 void diario_separar_id(const char *src, char *id, size_t tam, int *t, int *e);
 // Linha do CSV de importacao do Letterboxd (imdbID, tmdbID, WatchedDate,
 // Rating10, Rewatch, Tags). Cabecalho incluso quando `cabecalho`.
+// Devolve 0 quando o buffer nao comporta a linha completa.
 size_t diario_csv_letterboxd(const DiarioEntrada *e, const char *titulo, int ano,
                              int cabecalho, char *dst, size_t tam);
+
+typedef struct {
+  DiarioEntrada entrada;
+  const char *titulo;       // texto UTF-8 opcional
+  int ano;                 // 0 = desconhecido
+  const char *review;       // texto UTF-8 opcional, fornecido pelo chamador
+} DiarioLinhaExportacao;
+
+// Preservam a ordem do lote em cada lista. n == 0 aceita lote NULL.
+// Devolvem 1 apos substituir o destino atomicamente (0600), ou 0 em falha.
+// CSV Letterboxd com CRLF: somente filmes completos. Controles ASCII em
+// campos de texto viram espacos, exceto CR/LF, preservados entre aspas.
+int diario_exportar_csv(const char *destino, const DiarioLinhaExportacao *lote, size_t n);
+// JSON UTF-8: movies/shows/anime no formato de /sync/history do Simkl,
+// mais nuvio_diario (version: 1, entries: todas as entradas, inclusive
+// parciais ou sem ID reconhecido pelo Simkl). Somente dados do lote.
+int diario_exportar_json(const char *destino, const DiarioEntrada *lote, size_t n);
 
 #endif
