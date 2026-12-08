@@ -85,9 +85,9 @@ int m6_ativo(void) {
   if (telefoneui_ativo()) return 0;
 #endif
   int l = ajustes_home_layout();
-  if (l != HOME_LAYOUT_MODERNA && l != HOME_LAYOUT_PADRAO) return 0;
-  return 1;
+  return l == HOME_LAYOUT_MODERNA || l == HOME_LAYOUT_PADRAO || l == HOME_LAYOUT_DINAMICA;
 }
+int m6_dinamica(void) { return m6_ativo() && ajustes_home_layout() == HOME_LAYOUT_DINAMICA; }
 int m6_padrao(void) { return ajustes_home_layout() == HOME_LAYOUT_PADRAO; }
 
 // --- medidas -----------------------------------------------------------------
@@ -120,6 +120,13 @@ static const M6Medida MED[M6_N] = {
   [M6_Q43_P]     = { 540, 405, 572, 429, 405, 429, 580, NV_R_CONTAINER, 44 },
   // Pôster grande P (saEGY): 276x368 -> 293x390, +310.
   [M6_PG_P]      = { 276, 368, 293, 390, 368, 390, 310, NV_R_CONTAINER, 44 },
+  // Catálogo da Dinâmica. O passo reserva 24 px além do crescimento.
+  [M6_PAIS_L]    = { 642, 361, 681, 383, 361, 383, 686, NV_R_CARD, 44 },
+  [M6_Q43_M]    = { 658, 494, 697, 524, 494, 524, 702, NV_R_CONTAINER, 44 },
+  [M6_Q43_G]    = { 750, 562, 795, 596, 562, 596, 798, NV_R_CONTAINER, 44 },
+  [M6_PG_M]     = { 324, 432, 343, 458, 432, 458, 360, NV_R_CONTAINER, 44 },
+  [M6_PG_G]     = { 360, 480, 382, 509, 480, 509, 397, NV_R_CONTAINER, 44 },
+  [M6_DESTAQUE] = { 662, 372, 702, 394, 372, 394, 707, NV_R_CONTAINER, 44 },
   // Retomar agora (GgRmS): 680x178 -> 721x189, cartao unico.
   [M6_RETOMAR]   = { 680, 178, 721, 189, 178, 189, 720, NV_R_CARD, 44 },
 };
@@ -194,6 +201,16 @@ void m6_hero_veus(GfxRect hero) {
     const unsigned cor[3] = { NV_C_FLOW00_HERO_SCRIM_OPEN, NV_C_FLOW00_HERO_SCRIM_90,
                               NV_C_BG_NEUTRAL };
     gfx_degrade(hero, 0.0f, 0, 3, pos, cor); }
+}
+
+void m6_veu_dinamica(float y, float alfa) {
+  const float pos[] = {0.0f, .30f, .62f, 1.0f};
+  const unsigned cor[] = {NV_C_FLOW00_HERO_SCRIM_OPEN, NV_C_FLOW00_HERO_SCRIM_65,
+                          NV_C_FLOW00_HERO_SCRIM_95, NV_C_FLOW00_HERO_SCRIM_95};
+  const float grupo = gfx_opacidade_grupo;
+  gfx_opacidade_grupo *= alfa;
+  gfx_degrade((GfxRect){0, y + 360.0f, NV_TELA_W, 720.0f}, 0, 0, 4, pos, cor);
+  gfx_opacidade_grupo = grupo;
 }
 
 void m6_veu_fileiras(void) {
@@ -742,8 +759,9 @@ void m6_cartao(const M6Cartao *k) {
     case M6_PAIS_M: paisLogo(k, 1); break;
     case M6_PAIS_P: paisLogo(k, 0); break;
     case M6_LINHA: linha(k); break;
-    case M6_Q43_P: q43(k); break;
-    case M6_PG_P: pgp(k); break;
+    case M6_Q43_P: case M6_Q43_M: case M6_Q43_G: q43(k); break;
+    case M6_PG_P: case M6_PG_M: case M6_PG_G: pgp(k); break;
+    case M6_PAIS_L: case M6_DESTAQUE: q43(k); break;
     case M6_RETOMAR: retomar(k); break;
     default: poster(k, capa); break;
   }
@@ -812,7 +830,7 @@ void m6_aviso_fim(float yTopo, const char *linha1, const char *linha2, float alf
 // --- hero fixo ----------------------------------------------------------------
 void m6_hero_coluna(const M6Hero *h) {
   if (!h || h->alfa <= 0.003f) return;
-  float a = h->alfa, x = M6_X, y = 64.0f;
+  float a = h->alfa, x = M6_X, y = 64.0f + h->y;
   // Logo 380x120 (contain, a esquerda) ou o titulo em texto.
   if (h->logo) logoEm(h->logo, h->logoAsp, h->logoEscuro, (GfxRect){ x, y, 380.0f, 120.0f }, 1, a);
   else if (h->item) tituloFallback(h->item->titulo, x, y + 20.0f, 760.0f, 2, TXT_G52B, 60.0f, a);
@@ -846,12 +864,12 @@ void m6_hero_coluna(const M6Hero *h) {
   txtEm(lt, bt.x + (bt.w - (float)lt.w) * 0.5f, bt.y + (bt.h - (float)lt.h) * 0.5f, a);
 }
 
-void m6_pager(int n, int atual, float alfa) {
+void m6_pager(int n, int atual, float alfa, float y) {
   // z1MXH: 1596,488; setas 18 $glass-fg-66, pontos 6 $glass-fg-45 a cada 14,
   // o atual 22x6 $glass-fg, $r-flow00-dot.
   if (n < 2 || alfa <= 0.003f) return;
   if (n > 10) n = 10;
-  float x = 1596.0f, y = 488.0f;
+  float x = 1596.0f;
   gfx_icone((GfxRect){ x, y, 18.0f, 18.0f }, "pl_chevron-left",
             canal(NV_C_GLASS_FG_66, 24), canal(NV_C_GLASS_FG_66, 16), canal(NV_C_GLASS_FG_66, 8),
             canal(NV_C_GLASS_FG_66, 0) * alfa);

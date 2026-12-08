@@ -1,6 +1,6 @@
 #ifndef NV_HOMEM6_H
 #define NV_HOMEM6_H
-// FLUXO 01 · M6 — fileiras da Home nos layouts de HERO FIXO (Moderna e Padrao).
+// FLUXO 01 · M6 — fileiras da Home de TV.
 //
 // Fonte: atlas v44Kg2 do componentes2.lib.pen (secoes 03 Moderna Kp9hi, 04
 // Padrao ycTHB e 09 Catalogo BR579) e docs/fluxos/fluxo01/efeitos-fundo.md.
@@ -37,6 +37,7 @@ typedef enum {
   M6_LINHA,       // Linha do tempo: poster sobre o eixo dos anos
   M6_Q43_P,       // Destaque 4:3 P
   M6_PG_P,        // Pôster grande P com a ficha na base
+  M6_PAIS_L, M6_Q43_M, M6_Q43_G, M6_PG_M, M6_PG_G, M6_DESTAQUE,
   M6_RETOMAR,     // Retomar agora: faixa unica deitada
   M6_N
 } M6Estilo;
@@ -72,6 +73,7 @@ typedef struct {
 #define M6_BRILHO_LY    1.22f
 
 int  m6_ativo(void);
+int  m6_dinamica(void);
 int  m6_padrao(void);   // Padrao: hero em faixa de 528 px e sem veu de fileiras
 const M6Medida *m6_medida(M6Estilo e);
 M6Medida m6_medida_escala(M6Estilo e, float escala);
@@ -85,7 +87,8 @@ int  m6_colunas_antes_de_rolar_escala(M6Estilo e, float escala);
 
 // --- camadas de fundo (efeitos-fundo.md §2 e §3) ---------------------------
 void m6_hero_veus(GfxRect hero);     // veu lateral (270°) + veu base (180°)
-void m6_veu_fileiras(void);          // Moderna: 0,420 1920x660 (Ri2qY)
+void m6_veu_fileiras(void);
+void m6_veu_dinamica(float y, float alfa);          // Moderna: 0,420 1920x660 (Ri2qY)
 
 // --- cabecalho (pdPvm / XsfgY) ---------------------------------------------
 // `contador` NULL = sem contador. `focado`: pilula $flow00-media-label-scrim.
@@ -153,10 +156,10 @@ typedef struct {
   const char *sinopse;   // NULL: o ajuste da sinopse esta desligado
   int semNota;           // o ajuste das notas desligado: sem o selo IMDb
   int focoBotao;         // o foco esta no hero (View title)
-  float alfa;
+  float alfa, y;
 } M6Hero;
 void m6_hero_coluna(const M6Hero *h);
-void m6_pager(int n, int atual, float alfa);
+void m6_pager(int n, int atual, float alfa, float y);
 // Arte do hero em cover no retangulo do layout (tela inteira ou faixa).
 GfxRect m6_hero_rect(void);
 
