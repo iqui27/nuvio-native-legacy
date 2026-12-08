@@ -104,6 +104,9 @@ void intro_definir_capitulos_marcas(const double *v,int n);
 // Segundo em que os creditos comecam, ou 0 quando nao ha marcador. Serve ao
 // posplay.c, que precisa do INSTANTE e nao de "estou dentro".
 double intro_creditos_seg(void);
+// The same, and *previa = 1 when it is the preview fallback (no credits marker):
+// good for Up next, not proof of the duration (credfonte.h, soPrevia).
+double intro_creditos_seg_previa(int *previa);
 // 1 se os trechos (e o marcador acima) vieram do AniSkip; 0 = TheIntroDB.
 int intro_creditos_aniskip(void);
 // Duracao real da midia (0 = desconhecida) e se e filme: base da guarda de
@@ -122,6 +125,8 @@ int  intro_janela_ok_de(int tipo,double ini,double fim,double dur,int filme,int 
 // O cartao do proximo (player.c/posplay.c) usa o MESMO veredito do botao: 1 se
 // ha um trecho de creditos aceito comecando em `ini` (+-0.5 s).
 int  intro_creditos_aceito(double ini);
+// A alternativa aceita substitui um capitulo que comeca dentro, mas termina fora.
+int  intro_creditos_substitui_capitulo(double capitulo,double alternativa);
 
 // ONDE OS CREDITOS DE UM EPISODIO PODEM COMECAR (2.0.3). Um marcador de creditos
 // so vale se sobrar ate esta janela de episodio depois dele: 15% da duracao,
