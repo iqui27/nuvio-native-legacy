@@ -329,7 +329,7 @@ static void nomeArquivoMidia(const char *caminho, char *dst, size_t cap) {
   if (!dst || !cap) return;
   dst[0] = 0;
   if (!caminho) return;
-  fim = caminho + strcspn(caminho, "?#");
+  fim = caminho + (urlHttp(caminho) ? strcspn(caminho, "?#") : strlen(caminho));
   while (fim > caminho && (fim[-1] == '/' || fim[-1] == '\\')) fim--;
   for (ini = fim; ini > caminho && ini[-1] != '/' && ini[-1] != '\\'; ini--) {}
   if (fim <= ini) return;

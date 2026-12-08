@@ -10,7 +10,7 @@ CHILD_TOKEN = "aio-fixture-child"
 def sources():
     return [dict(Id=ITEM if i == 0 else "version-%d" % i, SupportsDirectPlay=True,
                  Container="mp4", Protocol="File" if i == 1 else "Http",
-                 Path={1: "/mnt/private/movie.mp4",
+                 Path={1: "/mnt/private/movie#1?.mkv",
                        2: "https://cdn.example/video.mp4?ApiKey=private&signature=valid&%61pi_key=private"}.get(i),
                  aiostreams={"id": "stable-first" if i == 0 else "release-%d" % i,
                              "name": "Version One" if i == 0 else "Other version",
