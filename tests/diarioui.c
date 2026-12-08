@@ -216,6 +216,7 @@ void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance,
 void gfx_vidro(GfxRect r, float raio, int tipo, float cinza, float dens, float a) {
   (void)r; (void)raio; (void)tipo; (void)cinza; (void)dens; (void)a;
 }
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
 void gfx_vidro_cobrir(void) {}
 void gfx_vidro_elevacao(GfxRect r, float foco, float a) { (void)r; (void)foco; (void)a; }
 void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio,

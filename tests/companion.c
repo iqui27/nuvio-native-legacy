@@ -1206,6 +1206,7 @@ void gfx_contorno(GfxRect r, float raio, float cr, float cg, float cb, float ca,
 }
 void gfx_vidro_painel(GfxRect r, float raio, float dens, float alpha) { (void)r; (void)raio; (void)dens; (void)alpha; }
 void gfx_vidro_painel_sem_aro(GfxRect r, float raio, float dens, float alpha) { (void)r; (void)raio; (void)dens; (void)alpha; }
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) {
   (void)r; (void)nome; (void)cr; (void)cg; (void)cb; (void)ca;
 }

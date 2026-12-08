@@ -399,6 +399,7 @@ int perfil_infantil_ativo(void) { return stubInfantilAtivo; }
 int perfis_verificar_pin(int p, const char *v) { (void)p; return v && atoi(v) == stubPinEsperado; }
 int detail_aberto(void) { return stubDetailAberto; }
 int detail_indice(void) { return stubDetailIdx; }
+unsigned detail_ciclo(void) { return 1u; }
 int detail_ep_foco(int *t, int *e) { if (t) *t = 1; if (e) *e = 3; return stubDetailAberto; }
 void detail_pedir_reproduzir(void) {}
 int player_aberto(void) { return stubPlayerAberto; }

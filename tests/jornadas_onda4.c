@@ -303,6 +303,7 @@ void gfx_vidro_aro(GfxRect r, float ra, float e, float cr, float cg, float cb, f
 void gfx_vidro_pilula_cheia(GfxRect r, float ra, float f, float a) {
   (void)r; (void)ra; (void)f; (void)a;
 }
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) {
   (void)ox; (void)oy; (void)s; (void)dx; (void)dy;
 }
