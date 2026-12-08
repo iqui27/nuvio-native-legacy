@@ -3654,6 +3654,19 @@ static void gv_numero_confirmar(void){
     for(int k=0;k<gv_n&&k<4;k++)if(!strcmp(gv_ch[k].id,escolhido)){
       gd_cart_lado=1;gd_cart_lin=gv_lin=gv_off+k;gv_zone=6;achou=1;break;}
   }else for(int k=0;k<gv_n;k++)if(!strcmp(gv_ch[k].id,escolhido)){gv_lin=gv_off+k;gv_zone=0;gv_janela();achou=1;break;}
+  /* Fora da janela copiada (GV_WIN linhas): procura pagina a pagina na lista
+   * filtrada e leva o foco ate o canal. Captura 5f30363d7: com 381 canais o
+   * 102 sintonizava mas a Grade ficava na linha 0. */
+  if(!achou&&gv_match>gv_n){int off0=gv_off,pos=-1;
+    for(int o=0;o<gv_match&&pos<0;o+=GV_WIN){gv_off=o;gv_snap_force=1;gv_snapshot();
+      for(int k=0;k<gv_n;k++)if(!strcmp(gv_ch[k].id,escolhido)){pos=o+k;break;}}
+    if(pos>=0){
+      if(gv_cartoes()){gv_off=pos;gd_cart_lado=1;gd_cart_lin=gv_lin=pos;gv_zone=6;}
+      else{gv_off=pos-GV_WIN/3<0?0:pos-GV_WIN/3;gv_lin=pos;gv_zone=0;}
+      achou=1;
+    }else gv_off=off0;
+    gv_snap_force=1;gv_snapshot();
+  }
   gv_prev_trava[0]=0;
   if(!achou){GVCh *f=gv_focus();if(f)snprintf(gv_prev_trava,sizeof gv_prev_trava,"%s",f->id);}
   gv_assistir(escolhido);

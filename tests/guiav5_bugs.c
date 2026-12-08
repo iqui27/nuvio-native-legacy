@@ -286,6 +286,18 @@ int main(void) {
   CHECK(focus==-1,"loading empty guide parks focus on no control (was Options)");
   estado=G_PRONTO;fioVivo=0;recarregarPend=0;gv_screen();
   CHECK(focus==1700,"empty guide focuses M3U list once the body appears");
+  /* App capture 6dbf5beff: «102» with 381 channels tuned the channel but the
+   * Grid stayed on row 0, because only the copied window was searched. */
+  stagingZerar();{int f=sFonte(LTV_M3U,"many","Many","");
+   for(int i=0;i<40;i++){char id[32],nm[32];snprintf(id,sizeof id,"many-%d",i);snprintf(nm,sizeof nm,"Many %d",i);
+    GCru c={0};c.id=id;c.nome=nm;c.grupo="News";c.logo=c.desc=c.epgId=c.tvgNome=c.url=c.ua=c.ref="";
+    sGrupoInfo(f,c.grupo,1);sCanalAdd(f,&c);sLtvF[f].total++;}}
+  adotarStaging();estado=G_PRONTO;gv_grupo[0]=0;gv_fonte[0]=0;
+  snprintf(screen,sizeof screen,"grade");snprintf(gv_pagina,sizeof gv_pagina,"grade");
+  gv_off=0;gv_lin=0;gv_zone=0;gv_snap_force=1;gv_snapshot();
+  snprintf(gv_numero,sizeof gv_numero,"35");gv_numero_confirmar();
+  {GVCh *f=gv_focus();CHECK(gv_lin==34&&f&&!strcmp(f->id,"many-34"),"go to channel beyond the copied window moves the Grid focus");}
+  {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
   SDL_Quit();
   return failures ? 1 : 0;
 }
