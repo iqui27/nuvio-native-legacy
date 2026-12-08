@@ -32,6 +32,11 @@ assert dts_values and dts_values.group(2).strip() == '"Original", "Estéreo (AAC
 assert re.search(r'ESC\("DTS convertido em",\s*V_DTS_SAIDA,\s*N_DTS_SAIDA\)', src)
 assert '"dtsLgLocal"' in src and '"dtsTpkLocal"' in src
 
+# Night mode must see the original multichannel PCM before the stereo matrix;
+# otherwise its centre-dialogue boost is lost when both options are enabled.
+player = (ROOT / "android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt").read_text()
+assert 'arrayOf(r.noite, stereoDownmixProcessor(), r.proc)' in player
+
 enum_start = src.index("typedef enum {")
 enum_end = src.index("} OpcaoId;", enum_start) + len("} OpcaoId;")
 enum = src[enum_start:enum_end]

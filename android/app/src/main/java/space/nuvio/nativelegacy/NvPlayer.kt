@@ -1647,7 +1647,7 @@ object NvPlayer {
                     AudioSyncSink(DefaultAudioSink.Builder(context).setEnableFloatOutput(false)
                         .setEnableAudioTrackPlaybackParams(false)
                         .setAudioProcessors(if (r.stereoDownmix)
-                            arrayOf(stereoDownmixProcessor(), r.noite, r.proc)
+                            arrayOf(r.noite, stereoDownmixProcessor(), r.proc)
                         else arrayOf(r.noite, r.proc)).build(), r.tap,
                         { r.velocidadePcm || r.stereoDownmix }, { r.adotado })
             }.setExtensionRendererMode(if (!preparando && preferirFfmpegAudio)
