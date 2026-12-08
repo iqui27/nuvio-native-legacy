@@ -629,7 +629,42 @@ static void gd_cart_revelar(void){
   if(row<s)gv_card_scroll=(float)row;
   else if(row>=s+rows)gv_card_scroll=(float)(row-rows+1);
 }
+/* Trackpad/desktop: rola as linhas de categorias em passos de uma linha. O
+ * acumulado guarda os pixels menores que uma linha entre os eventos. */
+static float gd_cart_wheel;
+static int gd_cart_rolar(const PonteiroRolagem *e){
+  if(!gv_cartoes()||!e||!e->eixoY)return 0;
+  GfxRect d=gd_doca();int nc=gd_cart_cols(d),rows=gd_cart_rows(d),nt=gd_tile_count();
+  int total_rows=(nt+nc-1)/nc,max=total_rows-rows;if(max<0)max=0;
+  float lx=d.x+GD_PAD,lw=d.w-2*GD_PAD-24-(nc*277.0f-12),tx0=lx+lw+24;
+  GfxRect area={tx0,d.y+134,d.x+d.w-GD_PAD-tx0,rows*162.0f-12};
+  if(e->fase==PONT_ROL_INICIO){
+    gd_cart_wheel=0;
+    return max>0&&e->x>=area.x&&e->x<area.x+area.w&&e->y>=area.y&&e->y<area.y+area.h;
+  }
+  if(e->fase==PONT_ROL_MOVER||e->fase==PONT_ROL_INERCIA){
+    gd_cart_wheel+=e->delta;
+    int passos=(int)(gd_cart_wheel/162.0f);
+    if(!passos)return 1;
+    gd_cart_wheel-=passos*162.0f;
+    int s=(int)gv_card_scroll,ns=s-passos;
+    if(ns<0)ns=0;else if(ns>max)ns=max;
+    if(ns==s){gd_cart_wheel=0;return 1;}
+    gv_card_scroll=(float)ns;
+    if(gv_zone==6&&!gd_cart_lado){
+      int row=gv_card/nc,col=gv_card%nc;
+      if(row<ns)row=ns;
+      else if(row>=ns+rows)row=ns+rows-1;
+      int card=row*nc+col;
+      if(card>=nt)card=nt-1;
+      if(card>=0)gv_card=card;
+    }
+    return 1;
+  }
+  return e->fase==PONT_ROL_SOLTAR||e->fase==PONT_ROL_FIM||e->fase==PONT_ROL_CANCELAR;
+}
 static void gd_cartoes(GfxRect d){
+  ponteiro_rolagem(gd_cart_rolar);
   int nc=gd_cart_cols(d);
   float y=d.y+134,lx=d.x+GD_PAD,lw=d.w-2*GD_PAD-24-(nc*277.0f-12);
   int foco=gv_zone==6&&!gv_overlay()&&!gv_side_open;

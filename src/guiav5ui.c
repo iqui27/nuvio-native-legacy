@@ -2493,6 +2493,8 @@ static char gv_fonte[LTV_CHAVE]; /* Stable source selection; empty means all liv
 static char gv_grupo[64];   /* filtro de categoria ("Todos ao vivo" quando vazio) */
 static int gv_zone, gv_lin, gv_pin, gv_sb, gv_chipi, gv_card;
 static float gv_card_scroll;
+/* Cartoes (guiav5_doca.inc): lado 0 = categorias, 1 = lista de canais. */
+static int gd_cart_lado,gd_cart_lin;
 static char gv_foco_manter[80];   /* canal cuja linha nao pode trocar de id na proxima republicacao */
 static int gv_tdesl;        /* grade adiantada, em minutos (passos de 30) */
 static time_t gv_tfoc;      /* instante do programa em foco; 0 = agora */
@@ -2756,6 +2758,17 @@ static void gv_snapshot(void){
   }
   gv_cats_total=gv_cats;
   if(gv_lin>=gv_match)gv_lin=gv_match>0?gv_match-1:0;
+  if(!strcmp(gv_pagina,"cartoes")){
+    if(gv_match>0&&gv_off>=gv_match){
+      /* Cartoes nao recentra a janela a cada movimento, mas um filtro que
+       * encolheu nao pode deixar o inicio depois do ultimo canal. */
+      gv_off=gv_match>GV_WIN?gv_match-GV_WIN:0;
+      gv_lin=gd_cart_lin=gv_match-1;
+      gv_snap_force=1;gv_snapshot();return;
+    }
+    if(gd_cart_lin<0)gd_cart_lin=0;
+    else if(gd_cart_lin>=gv_match)gd_cart_lin=gv_match>0?gv_match-1:0;
+  }
 }
 /* Mantem o foco dentro da janela copiada (recentra e refaz a copia). */
 static void gv_janela(void){
@@ -2958,8 +2971,6 @@ static int gv_proximo_apos(const char *id,const EpgProg *p,EpgProg *out){
   return 0;
 }
 /* --- canais fixados (os favoritos, na ordem do guia) ---------------------- */
-/* Cartoes (guiav5_doca.inc): 0 = categorias, 1 = lista de canais. */
-static int gd_cart_lado,gd_cart_lin;
 /* Ir para canal fora da janela: canal da linha cuja previa automatica fica
  * travada ate o foco mudar de canal (ou o Guia reabrir/filtrar). */
 static char gv_prev_trava[80];
