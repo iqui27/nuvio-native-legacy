@@ -2680,7 +2680,7 @@ static void gv_snapshot(void){
   ult=agora;ult_rev=rev;gv_snap_force=0;snprintf(ult_screen,sizeof ult_screen,"%s",screen);
   gv_n=0;gv_match=0;gv_npins=0;gv_favs=0;gv_recent_n=0;gv_cats=0;gv_cats_total=0;gv_total_n=0;
   int rec_idx[64];gv_recent_n=guia_canais_recentes(rec_idx,64);
-  int manter_pos=-1;
+  int manter_pos=-1,copiar_de_novo=0;
   char ord_ids[64][96];int n_ord=strcmp(gv_grupo,GV_RECENT)?edremoto_ordem(ord_ids,64):0;
   const char *id,*nome,*logo,*cat,*base;
   EdremotoCanalEdicao ed;
@@ -2753,11 +2753,21 @@ static void gv_snapshot(void){
     }
   }
   if(gv_foco_manter[0]){
-    if(manter_pos>=0)gv_lin=manter_pos;
+    if(manter_pos>=0){
+      gv_lin=manter_pos;
+      int cartoes=!strcmp(gv_pagina,"cartoes");
+      int dentro=cartoes?manter_pos>=gv_off&&manter_pos<gv_off+4:manter_pos>=gv_off&&manter_pos<gv_off+GV_WIN;
+      if(cartoes)gd_cart_lin=manter_pos;
+      if(!dentro){
+        gv_off=manter_pos-(cartoes?3:GV_WIN/3);if(gv_off<0)gv_off=0;
+        copiar_de_novo=1;
+      }
+    }
     gv_foco_manter[0]=0;
   }
   gv_cats_total=gv_cats;
   if(gv_lin>=gv_match)gv_lin=gv_match>0?gv_match-1:0;
+  if(copiar_de_novo){gv_snap_force=1;gv_snapshot();return;}
   if(!strcmp(gv_pagina,"cartoes")){
     if(gd_cart_lin<0)gd_cart_lin=0;
     else if(gd_cart_lin>=gv_match)gd_cart_lin=gv_match>0?gv_match-1:0;
@@ -3696,8 +3706,10 @@ static void gv_numero_confirmar(void){
     gv_snap_force=1;gv_snapshot();
   }
   gv_prev_trava[0]=0;
-  if(!achou){GVCh *f=gv_focus();if(f){snprintf(gv_prev_trava,sizeof gv_prev_trava,"%s",f->id);snprintf(gv_foco_manter,sizeof gv_foco_manter,"%s",f->id);gv_snap_force=1;}}
+  if(achou)snprintf(gv_foco_manter,sizeof gv_foco_manter,"%s",escolhido);
+  else{GVCh *f=gv_focus();if(f){snprintf(gv_prev_trava,sizeof gv_prev_trava,"%s",f->id);snprintf(gv_foco_manter,sizeof gv_foco_manter,"%s",f->id);gv_snap_force=1;}}
   gv_assistir(escolhido);
+  if(achou){gv_snap_force=1;gv_snapshot();}
 }
 static int gv_activate(void){
   GVCh *c;
