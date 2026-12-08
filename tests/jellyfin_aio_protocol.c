@@ -68,8 +68,9 @@ void testar_aio_protocolo(const char *root) {
          !strcmp(play->sessao[0].versao.descricao, "Release notes") &&
          !strcmp(play->sessao[0].versao.bingeGroup, "fixture|1080p") &&
          !strcmp(play->fonte[0].bingeGroup, "jellyfin|DirectPlay|fixture|1080p"));
-  assert(!play->fonte[1].arquivo[0] && !strstr(play->fonte[1].url, "/mnt/private"));
-  assert(!strstr(play->fonte[2].url, "ApiKey=") && !strstr(play->fonte[2].url, "api_key=") &&
+  assert(!strcmp(play->fonte[1].arquivo, "movie.mp4") && !strstr(play->fonte[1].url, "/mnt/private"));
+  assert(!strcmp(play->fonte[2].arquivo, "video.mp4") &&
+         !strstr(play->fonte[2].url, "ApiKey=") && !strstr(play->fonte[2].url, "api_key=") &&
          !strcmp(play->fonte[2].url, "https://cdn.example/video.mp4?signature=valid"));
   JfSessaoPlay selected = play->sessao[0], resolved;
   assert(jf_aio_resolver_fonte(&c, NULL, JF_BACKEND_HOST, &selected, &resolved) == JF_OK);

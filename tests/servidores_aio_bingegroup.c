@@ -198,6 +198,9 @@ static void checkServerKind(int tipo, const char *srvPrefix) {
   assert(!strcmp(pbAio->fonte[1].bingeGroup, expectedDs));
   assert(!strcmp(pbAio->fonte[2].bingeGroup, expectedTc));
   assert(!strcmp(pbBase->fonte[0].bingeGroup, expectedBaseDp));
+  assert(!strcmp(pbAio->fonte[0].arquivo, "Movie.1080p.mkv"));
+  assert(strstr(pbAio->fonte[0].descricao, "H264") && strstr(pbAio->fonte[0].descricao, "AAC") &&
+         strstr(pbAio->fonte[0].descricao, "Notes"));
 
   for (int i = 0; i < 3; i++) {
     assert(ehServidor(&pbAio->fonte[i]));

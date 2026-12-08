@@ -323,6 +323,22 @@ static void lerUrl(const char *ini, const char *fim, const char *chave, char *ds
   if (!txtCompleto(ini, fim, chave, dst, cap) || !urlHttp(dst)) dst[0] = 0;
 }
 
+static void nomeArquivoMidia(const char *caminho, char *dst, size_t cap) {
+  const char *fim, *ini;
+  size_t n;
+  if (!dst || !cap) return;
+  dst[0] = 0;
+  if (!caminho) return;
+  fim = caminho + strcspn(caminho, "?#");
+  while (fim > caminho && (fim[-1] == '/' || fim[-1] == '\\')) fim--;
+  for (ini = fim; ini > caminho && ini[-1] != '/' && ini[-1] != '\\'; ini--) {}
+  if (fim <= ini) return;
+  n = (size_t)(fim - ini);
+  if (n >= cap) n = cap - 1;
+  memcpy(dst, ini, n);
+  dst[n] = 0;
+}
+
 void jf_ler_aio(const char *corpo, size_t n, JfAio *out) {
   static const char *const nomes[JF_AIO_FEATURES] = {
     "users", "history", "playedUpTo", "dropped", "refreshVersions", "versions",
@@ -1749,7 +1765,7 @@ static int lerPlaybackInfo(const JfConta *c, const char *itemLimpo, const char *
   p = ai + 1;
   while ((p = elemento(p, af)) != NULL) {
     const char *f = depoisElemento(p), *msi, *msf;
-    char fid[64] = "", cont[32] = "", nomeF[160] = "", tr[4096] = "", path[4096] = "";
+    char fid[64] = "", cont[32] = "", nomeF[160] = "", tr[4096] = "", path[4096] = "", caminho[4096] = "";
     int direto, stream, transc;
     JfFonte versao = {0};
     if (!f || f > af) break;
@@ -1761,6 +1777,7 @@ static int lerPlaybackInfo(const JfConta *c, const char *itemLimpo, const char *
     direto = boolRaiz(p, f, "SupportsDirectPlay", 0);
     stream = boolRaiz(p, f, "SupportsDirectStream", 0);
     transc = txtCompleto(p, f, "TranscodingUrl", tr, sizeof tr);
+    txtCompleto(p, f, "Path", caminho, sizeof caminho);
     if (jf_aio_tem(c, JF_AIO_VERSIONS) && blocoObjeto(p, f, "aiostreams", &msi, &msf)) {
       txtCompleto(msi, msf, "id", versao.id, sizeof versao.id);
       txtRaiz(msi, msf, "name", versao.nome, sizeof versao.nome);
@@ -1801,6 +1818,7 @@ static int lerPlaybackInfo(const JfConta *c, const char *itemLimpo, const char *
       memcpy(s->url, sp->url, strlen(sp->url) + 1);
       copiar(s->provedor, sizeof s->provedor, nomeSrv);
       s->fileIdx = -1;
+      nomeArquivoMidia(caminho, s->arquivo, sizeof s->arquivo);
       copiar(s->container, sizeof s->container, cont);
       s->mp4 = metodo == JF_METODO_DIRETO && (!strcmp(cont, "mp4") || !strcmp(cont, "m4v"));
       // Display the original copy size; HLS playback bytes stay unknown.
@@ -1826,10 +1844,20 @@ static int lerPlaybackInfo(const JfConta *c, const char *itemLimpo, const char *
         descreverFonte(msi, msf, s, metodo, versao.nome[0] ? versao.nome : nomeF, cont, nomeSrv);
       else
         copiar(s->rotulo, sizeof s->rotulo, metodo == JF_METODO_DIRETO ? "Direct play" : modoHls(s->url));
-      if (versao.nome[0] && (!s->descricao[0] || versao.descricao[0]))
-        snprintf(s->descricao, sizeof s->descricao, "%s%s%s", versao.nome,
-                 versao.descricao[0] ? "\n" : "", versao.descricao);
-      else if (versao.descricao[0]) copiar(s->descricao, sizeof s->descricao, versao.descricao);
+      if (versao.descricao[0]) {
+        if (!s->descricao[0]) {
+          if (versao.nome[0]) snprintf(s->descricao, sizeof s->descricao, "%s\n%s", versao.nome, versao.descricao);
+          else copiar(s->descricao, sizeof s->descricao, versao.descricao);
+        } else {
+          size_t nd = strlen(s->descricao);
+          if (nd + 1 < sizeof s->descricao) {
+            s->descricao[nd++] = '\n';
+            s->descricao[nd] = 0;
+            copiar(s->descricao + nd, sizeof s->descricao - nd, versao.descricao);
+          }
+        }
+      } else if (versao.nome[0] && !s->descricao[0])
+        copiar(s->descricao, sizeof s->descricao, versao.nome);
       out->n++;
     }
     p = f;
