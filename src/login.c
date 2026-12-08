@@ -865,7 +865,8 @@ static unsigned loginRgbHex(float r, float g, float b) {
 static void loginAcentoFocado(float ar, float ag, float ab, int principal,
                               float *r, float *g, float *b) {
   *r = ar; *g = ag; *b = ab;
-  if (!principal && loginRgbHex(ar, ag, ab) == (NV_C_ACCENT >> 8)) {
+  if (!principal && tintaFocoLogin() == GFX_CINZA_RGB(255) &&
+      loginRgbHex(ar, ag, ab) == (NV_C_ACCENT >> 8)) {
     *r = ((LG_ACCENT_SECUNDARIO >> 24) & 255u) / 255.0f;
     *g = ((LG_ACCENT_SECUNDARIO >> 16) & 255u) / 255.0f;
     *b = ((LG_ACCENT_SECUNDARIO >> 8) & 255u) / 255.0f;
