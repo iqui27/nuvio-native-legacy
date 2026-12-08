@@ -767,50 +767,71 @@ static void ajcT_enviarLog(int op) {
 // quando o valor muda (instantaneo com movimento reduzido). O vocabulario e o
 // das demais previas: cartaz abstrato, barras de texto, vidro.
 
+// O cabecalho do hero de MobLand (Kfdu2) nas quatro versoes: o wordmark
+// vermelho como bloco capital, a linha de meta com o selo ambar do ano, o
+// Continue na cor de acento com os botoes redondos e a trilha de progresso.
+static void ajcT_heroMob(int meta) {
+  int i;
+  static const char *ACAO[4] = { "aj_plus", "aj_check", "aj_list-video", "aj_rotate-ccw" };
+  ajc_ret(30, 88, 176, 34, 4, 0.85f, 0.15f, 0.12f, 0.95f);
+  ajc_ret(30, 128, 112, 5, 2, 0.85f, 0.15f, 0.12f, 0.55f);
+  if (meta) {
+    ajc_ret(30, 146, 14, 12, 3, 0.64f, 0.50f, 0.22f, 0.95f);
+    ajc_barra(52, 148, 118, 0.34f);
+    ajc_barra(178, 148, 92, 0.20f);
+    ajc_icone("aj_star", 30, 172, 11, 0.9f);
+    ajc_barra(40, 174, 44, 0.5f);
+    ajc_acento_ret(30, 198, 128, 34, 17, 0.92f);
+    ajc_icone("aj_play", 52, 215, 13, 0.95f);
+    ajc_barra(68, 208, 62, 0.8f);
+    for (i = 0; i < 4; i++) {
+      ajc_vidro(172 + i * 48, 198, 34, 34, 17, 0.9f);
+      ajc_icone(ACAO[i], 189 + i * 48, 215, 15, 0.8f);
+    }
+  }
+}
+
 static void ajcT_paginaEstiloMini(int estilo, float alfa) {
   int i;
   float a0;
   ajc_sub(30, 26, 0.90f);
   a0 = C.a;
   C.a = a0 * alfa;
-  ajc_cartaz(0, 0, 640, 360, 2, 1);
+  // Fundo do hero: o verde-floresta escuro da arte de MobLand (matiz verde),
+  // com uma luz quente entrando da direita — a cena dos personagens — e o veu
+  // de base que separa o conteudo do fundo.
+  ajc_cartaz(0, 0, 640, 360, 6, 1);
+  ajc_luz(0, 0, 640, 360, 0, 620, 60, 420, 0.92f, 0.86f, 0.68f, 0.16f);
   ajc_veu(0, 0, 440, 360, 2, 0.72f);
   ajc_veu(0, 150, 640, 210, 0, 0.66f);
   if (estilo == 0) {
     // ORBITA: hero completo e a orbita de episodios embaixo.
-    ajc_ret(30, 96, 190, 28, 8, 1, 1, 1, 0.92f);
-    ajc_barras(30, 140, 250, 2, 1);
-    ajc_acento_ret(30, 196, 120, 30, 15, 0.85f);
+    ajcT_heroMob(1);
     for (i = 0; i < 4; i++) ajc_cartaz(30 + i * 152, 258, 138, 78, 3 + i, 0.9f);
     ajc_foco(30 + 152, 258, 138, 78, 10, 0.9f);
   } else if (estilo == 1) {
     // TABS: hero erguido e a barra de chips na base.
-    ajc_ret(30, 66, 190, 28, 8, 1, 1, 1, 0.92f);
-    ajc_barras(30, 110, 250, 2, 1);
-    ajc_acento_ret(30, 166, 120, 30, 15, 0.85f);
-    ajc_vidro(30, 300, 460, 40, 20, 0.95f);
-    ajc_acento_ret(40, 306, 92, 28, 14, 0.9f);
-    for (i = 0; i < 5; i++) ajc_ret(142 + i * 70, 312, 56, 16, 8, 1, 1, 1, 0.30f);
+    ajcT_heroMob(1);
+    ajc_vidro(30, 306, 460, 40, 20, 0.95f);
+    ajc_acento_ret(40, 312, 92, 28, 14, 0.9f);
+    for (i = 0; i < 5; i++) ajc_ret(142 + i * 70, 318, 56, 16, 8, 1, 1, 1, 0.30f);
   } else if (estilo == 2) {
     // PALCO: migalha no topo, o episodio protagonista ao centro e o seletor
     // de secoes na base — uma secao por vez.
     ajc_vidro(24, 18, 180, 26, 13, 0.8f);
     ajc_barra(40, 26, 110, 0.6f);
-    ajc_painel(150, 88, 340, 128, 12, 0.95f);
-    ajc_cartaz(150, 88, 200, 128, 4, 1);
-    ajc_barra(366, 104, 100, 0.7f);
-    ajc_barras(366, 122, 96, 2, 0.8f);
-    ajc_progresso(366, 196, 108, 0.5f, 0.9f);
-    ajc_cartaz(24, 112, 108, 62, 3, 0.7f);
-    ajc_cartaz(508, 112, 108, 62, 5, 0.7f);
-    for (i = 0; i < 4; i++) ajc_cartaz(30 + i * 152, 250, 138, 78, 2 + i, 0.55f);
+    ajcT_heroMob(0);
+    ajc_painel(222, 70, 340, 128, 12, 0.95f);
+    ajc_cartaz(222, 70, 200, 128, 4, 1);
+    ajc_barra(438, 104, 100, 0.7f);
+    ajc_barras(438, 122, 96, 2, 0.8f);
+    ajc_progresso(438, 196, 108, 0.5f, 0.9f);
+    for (i = 0; i < 4; i++) ajc_cartaz(30 + i * 152, 222, 138, 78, 2 + i, 0.55f);
     ajc_barra(30, 342, 60, 0.5f);
     for (i = 0; i < 6; i++) ajc_ret(104 + i * 62, 346, 48, 8, 4, 1, 1, 1, i ? 0.22f : 0.7f);
   } else {
     // VITRINE: hero com os cartoes ricos de previa na base.
-    ajc_ret(30, 60, 190, 28, 8, 1, 1, 1, 0.92f);
-    ajc_barras(30, 104, 250, 2, 1);
-    ajc_acento_ret(30, 160, 120, 30, 15, 0.85f);
+    ajcT_heroMob(1);
     for (i = 0; i < 5; i++) {
       ajc_vidro(30 + i * 122, 262, 112, 72, 10, 0.9f);
       if (i == 1 || i == 3) ajc_cartaz(30 + i * 122 + 66, 266, 42, 40, 3 + i, 0.8f);
@@ -836,9 +857,9 @@ static void ajcT_paginaEstilo(void) {
   f = ajc_reduzido() ? 1.0f : anim_clamp((ajc_t() - tTroca) / 0.18f, 0.0f, 1.0f);
   if (f < 0.999f && deOnde != paraOnde) ajcT_paginaEstiloMini(deOnde, 1.0f - f);
   ajcT_paginaEstiloMini(paraOnde, f < 0.999f && deOnde != paraOnde ? f : 1.0f);
-  // Rotulo do estilo em cena, como a tarja de valor das demais previas.
-  { static const char *NOMES[4] = { "Órbita", "Abas", "Palco", "Vitrine" };
-    ajcT_txtc(NOMES[paraOnde], 24, 1, 320 - ajcLargura(NOMES[paraOnde], 24, 1) * 0.5f, 318, 243, 242, 239, 0.85f); }
+  // P-01 (Kfdu2): sem o rótulo do estilo dentro da prévia — ele colidia com o
+  // cartão da órbita na base da moldura. O nome do estilo já está na linha da
+  // opção e no descritivo abaixo da prévia.
 }
 
 static int ajcNovaTitulo(int sec, int op) {

@@ -400,6 +400,15 @@ static void comentarioTvDesenhar(void) {
   }
   // CORPO: o texto inteiro (revelado) ou a chamada de spoiler com a pilula.
   GfxRect corpo = { cx, y + 300.0f, cw, 220.0f };
+  if (leitor.spoiler0 && !leitor.oculto) {
+    // C-05 (uChfo): com o spoiler revelado a tarja "Spoilers · revelado" e a
+    // pilula "Marcar como útil" dividem a faixa de baixo. O corpo sobe e o
+    // recorte cabe a tarja com folga: 3 linhas cheias em repouso e o resto
+    // rola, sem colidir com a tarja, a pilula ou a paginacao. O retangulo de
+    // 220 segue servindo aos comentarios comuns (C-01/C-02).
+    corpo.y = y + 232.0f;
+    corpo.h = 160.0f;
+  }
   if (leitor.oculto) {
     txt_desenhar_alpha(txt_linha_bruta(txt_papel(34, 700), i18n("Este comentário contém spoilers."),
         GFX_TOK_BYTES(NV_C_GLASS_FG), 255), cx, y + 300.0f, 1);
@@ -428,7 +437,7 @@ static void comentarioTvDesenhar(void) {
     if (leitor.spoiler0) {
       txt_desenhar_alpha(txt_linha_bruta(txt_papel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
           i18n("Spoilers · revelado"), GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255),
-          cx, y + h - 200.0f, GFX_TOK_A(NV_C_GLASS_FG_66));
+          cx, y + h - 190.0f, GFX_TOK_A(NV_C_GLASS_FG_66));
       TxtLinha rot = txt_linha_bruta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT),
                                      i18n("Marcar como útil"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       pilulaAcento((GfxRect){ cx, y + h - 96.0f - 64.0f, 22.0f + 14.0f + rot.w + 56.0f, 64.0f },
@@ -489,8 +498,11 @@ static void fraseTvDesenhar(void) {
   txt_desenhar_alpha(txt_linha_bruta(txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT),
       i18n("Frases memoráveis"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255), cx, y + 56.0f, 1);
   cabecalhoAcoes(x + w - pad, y + 52.0f, 1);
-  { float cr, cg, cb;
-    ajustes_acento(&cr, &cg, &cb);
+  { // C-03 (x22br): as aspas da frase sao douradas (a mesma cor da nota do
+    // leitor), nao na cor de acento da interface.
+    float cr = ((NV_C_GOLD >> 24) & 0xff) / 255.0f;
+    float cg = ((NV_C_GOLD >> 16) & 0xff) / 255.0f;
+    float cb = ((NV_C_GOLD >> 8) & 0xff) / 255.0f;
     gfx_icone((GfxRect){ cx, y + 220.0f, 48.0f, 48.0f }, "aj_quote", cr, cg, cb, 1);
   }
   // A frase ocupa o centro do painel: bloco em 44/400, no maximo 4 linhas.

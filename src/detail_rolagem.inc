@@ -157,6 +157,10 @@ static void rolagemLogo(float a) {
 static void rolagemAbas(float y, float a) {
   const int n=N_ABAS_ROLAGEM-!ehSerie();
   float largura[N_ABAS_ROLAGEM], total=12+(n-1)*NV_SP_ICON_LABEL;
+  // B-03/B-04 (nGLkT): a ilha "Mais opções" sobe por cima da página — a barra
+  // de abas sai de cena enquanto ela está visível (abertura, aberta e saída),
+  // como nas pranchas; o mesmo portão do botão More do hero (maisOculto).
+  if (detmais_visivel() >= .003f) return;
   for (int c=0; c<n; c++) {
     largura[c]=txt_largura(ROL_TXT(LABEL),rolagemRotulo(rolagemSecaoDaAba(c)))+2*NV_SP_BLOCKS;
     total+=largura[c];
@@ -203,7 +207,9 @@ static void rolagemVazio(int r, const CatItem *ci, float y, float a) {
       titulo = i18n("Ainda não há frases de %s");
       texto = i18n("As frases aparecem quando a comunidade salva uma fala de um episódio."); icone = "aj_quote"; break;
     default:
-      titulo = i18n("Ainda não há músicas para %s");
+      // B-05 (EPUjR): a manchete vazia de Músicas usa a mesma chave do palco
+      // (D-05/palcoVazio): "No music listed for MobLand yet".
+      titulo = i18n("Ainda não há músicas listadas para %s");
       texto = i18n("As faixas aparecem quando o TMDB ou um dos seus addons as lista."); icone = "aj_music"; break;
   }
   float cx = NV_TELA_W*.5f;
@@ -488,7 +494,7 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
   if (r == SEC_MUSICAS && musEstadoAtual(&mus) != MUS_PRONTO) return;
   int tocando = r == SEC_MUSICAS && musicaui_previa_em_curso(ci->imdb,musTemp(),c);
   int focoReacao = r==SEC_NOTAS && rolagemReacao>=0 && rolagemReacaoValida(c);
-  char meta[256], id[24], titulo[300];
+  char meta[256], id[96], titulo[300];
   for (int lado=2; lado>=0; lado--) for (int i=(int)centro-3; i<=(int)centro+3; i++) {
     if (i<0 || i>=n || (i == c ? lado != 0 : lado != (fabsf(i-centro) > 1.5f ? 2 : 1))) continue;
     float f = i == c && secaoAlvo(r) ? animFoco[r][i] : 0;

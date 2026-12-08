@@ -10741,6 +10741,10 @@ static void estiloBarraAbas(float a) {
   // S-01/S-03 (pWA1G/eMZh8): na vitrine a barra são os 7 cartões ricos com
   // prévia, não os chips de texto — eles substituem o chip como um todo.
   if (estiloVitrine()) { vitrineCartoes(a); return; }
+  // B-03/B-04 (nGLkT): a ilha "Mais opções" sobe por cima da página — a barra
+  // fixa de abas sai de cena enquanto ela está visível (abertura, aberta e
+  // saída), como nas pranchas; o mesmo portão do botão More do hero.
+  if (detmais_visivel() >= .003f) return;
   const int n = N_ABAS_ROLAGEM - !ehSerie();
   float largura[N_ABAS_ROLAGEM], total = 12 + (n - 1) * NV_SP_ICON_LABEL;
   for (int c = 0; c < n; c++) {
