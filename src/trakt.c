@@ -1747,7 +1747,60 @@ static int filmesLerPagina(const char *corpo, FilmesVistos *v) {
   return *filmesPula(p + 1) ? -1 : objetos;
 }
 
-static int filmesAplicar(const FilmesVistos *v, HistoricoPedido pedido) {
+// Sob travaCred, depois de uma resposta COMPLETA de /sync/watched/movies.
+// A projeção é a parte que a Biblioteca usa para títulos fora do catálogo;
+// acrescentar sem reconciliar deixava nela um filme cuja única reprodução
+// tinha sido removida do Trakt. O mapa compartilhado do catálogo não é
+// reescrito aqui: ele também acumula prova local e de outras fontes.
+static void vistosReconciliarFilmes(const FilmesVistos *v) {
+  static int presentes[VISTOS_BALDES];
+  int completo = 1, mudou = 0, w = 0;
+  memset(presentes, 0, sizeof presentes);
+  for (size_t i = 0; i < v->n; i++) {
+    unsigned h = 0;
+    for (const unsigned char *p = (const unsigned char *)v->titulos[i].imdb; *p; p++)
+      h = h * 33u + *p;
+    h %= VISTOS_BALDES;
+    int inserido = 0;
+    for (int probe = 0; probe < VISTOS_BALDES; probe++, h = (h + 1) % VISTOS_BALDES) {
+      if (!presentes[h]) { presentes[h] = (int)i + 1; inserido = 1; break; }
+      if (!strcmp(v->titulos[presentes[h] - 1].imdb, v->titulos[i].imdb)) { inserido = 1; break; }
+    }
+    if (!inserido) completo = 0;
+  }
+  if (!completo) return;
+  for (int r = 0; r < nVistos; r++) {
+    const TraktVisto *velho = &vistos[r];
+    int manter = 1;
+    if (!velho->serie) {
+      unsigned h = 0;
+      manter = 0;
+      for (const unsigned char *p = (const unsigned char *)velho->imdb; *p; p++)
+        h = h * 33u + *p;
+      h %= VISTOS_BALDES;
+      for (int probe = 0; presentes[h] && probe < VISTOS_BALDES;
+           probe++, h = (h + 1) % VISTOS_BALDES)
+        if (!strcmp(v->titulos[presentes[h] - 1].imdb, velho->imdb)) { manter = 1; break; }
+    }
+    if (!manter) { mudou = 1; continue; }
+    if (w != r) vistos[w] = vistos[r];
+    w++;
+  }
+  if (!mudou) return;
+  nVistos = w;
+  memset(vistosIndice, 0, sizeof vistosIndice);
+  for (int i = 0; i < nVistos; i++) {
+    unsigned h = (unsigned)vistos[i].serie;
+    for (const unsigned char *p = (const unsigned char *)vistos[i].imdb; *p; p++)
+      h = h * 33u + *p;
+    h %= VISTOS_BALDES;
+    while (vistosIndice[h]) h = (h + 1) % VISTOS_BALDES;
+    vistosIndice[h] = i + 1;
+  }
+  vistosMudou();
+}
+
+static int filmesAplicar(const FilmesVistos *v, HistoricoPedido pedido, int reconciliar) {
   int atual;
   if (!pedidoTravar(pedido)) return 0;
   atual = 1;
@@ -1755,6 +1808,7 @@ static int filmesAplicar(const FilmesVistos *v, HistoricoPedido pedido) {
     atual = cat_historico_definir_se_geracao(v->titulos[i].imdb, "movie", 1, pedido.mapa);
     if (atual) vistosGuardar(&v->titulos[i], pedido);
   }
+  if (atual && reconciliar) vistosReconciliarFilmes(v);
   pedidoDestravar();
   if (atual && v->n) {
     printf("[visto] marcado por trakt-importacao pos=0 dur=0 assistido=0s n=%zu filmes (sem reproducao local)\n", v->n);
@@ -1767,7 +1821,7 @@ int trakt_ler_filmes_vistos(const char *corpo) {
   FilmesVistos v = {0};
   HistoricoPedido pedido = historicoPedido();
   int n = filmesLerPagina(corpo, &v);
-  if (n >= 0) { if (filmesAplicar(&v, pedido)) n = (int)v.n; else n = -1; }
+  if (n >= 0) { if (filmesAplicar(&v, pedido, 0)) n = (int)v.n; else n = -1; }
   free(v.titulos);
   return n;
 }
@@ -1804,7 +1858,7 @@ static void carregarFilmesVistos(const char *const *cab, HistoricoPedido pedido)
     pagina++;
   }
   free(anterior);
-  if (ok && filmesAplicar(&v, pedido)) {
+  if (ok && filmesAplicar(&v, pedido, 1)) {
     if (pedidoTravar(pedido)) {
     if (ativ[0]) {
       snprintf(filmesAtiv, sizeof filmesAtiv, "%s", ativ);

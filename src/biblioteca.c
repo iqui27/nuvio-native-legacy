@@ -583,6 +583,10 @@ static unsigned bibVistosRev, bibCatalogoRev;
 static int bibVistosFiltrados[TRAKT_VISTOS_MAX];
 static int nBibVistosFiltrados;
 static int nBibVistosFora;
+// Identidade do foco capturada antes de reconstruir `filtro`; a posição nova
+// é procurada depois da ordenação. Coordenada continua sendo o fallback.
+static char focoPreservadoId[sizeof ((CatItem *)0)->imdb];
+static int focoPreservadoValido, focoPreservadoSerie, focoPreservadoCelula = -1;
 static const TraktVisto *bibVistoFiltro(int v) {
   int i = -v - SALVOS_MAX - 1;
   return i >= 0 && i < nBibVistos ? &bibVistos[i] : NULL;
@@ -1165,10 +1169,17 @@ static void remapear(int preservar) {
   }
   focus_iniciar(&foco, ini + linhas, cols);
   if (preservar && fAntes < ini + linhas) {
-    foco.fileira = fAntes;
-    foco.coluna = cAntes < foco.nColunas[fAntes] ? cAntes
-                                                 : foco.nColunas[fAntes] - 1;
-    if (foco.coluna < 0) foco.coluna = 0;
+    int alvoLinha = focoPreservadoCelula >= 0 && focoPreservadoCelula < nCelulas
+                  ? ini + focoPreservadoCelula / nc : -1;
+    if (alvoLinha >= 0 && alvoLinha < ini + linhas) {
+      foco.fileira = alvoLinha;
+      foco.coluna = focoPreservadoCelula % nc;
+    } else {
+      foco.fileira = fAntes;
+      foco.coluna = cAntes < foco.nColunas[fAntes] ? cAntes
+                                                   : foco.nColunas[fAntes] - 1;
+      if (foco.coluna < 0) foco.coluna = 0;
+    }
     // NAO ZERA AS ANIMACOES quando o foco e preservado. remapear(1) e chamado a
     // CADA quadro em que a rede acrescenta itens; zerar ali fazia a mola do
     // cartaz focado recomecar a cada pagina que chegava, e o foco piscava
@@ -1421,6 +1432,17 @@ static int bibOrigemBits(const CatItem *ci, int m) {
     return (bits < 0 ? 0 : bits) | CAT_FONTE_TRAKT;
   return bits;
 }
+static int ehPalavraDeTipo(const char *seg);
+// A ficha do catálogo manda quando tem gênero de verdade. "Filme"/"Programa
+// de TV" é só o tipo embutido pela importação da watchlist, então nesse caso
+// o gênero vindo do histórico Trakt continua valendo para o mesmo IMDb+tipo.
+static const char *bibGeneroEfetivo(const CatItem *ci) {
+  const TraktVisto *v;
+  if (!ci) return "";
+  if (ci->genero[0] && !ehPalavraDeTipo(ci->genero)) return ci->genero;
+  v = bibVistoCatalogo(ci);
+  return v && v->genero[0] ? v->genero : ci->genero;
+}
 static int daOrigem(int fontes) {
   if (origem == ORIG_TODAS || origem >= BIB_N_ORIG) return 1;
   if (fontes < 0) return 0;
@@ -1494,7 +1516,7 @@ static int bibAnoAtual(void) {
 // propria grade: com "Ocultar" o painel diz 16 quando a grade mostra 16.
 static int bibFiltroOk(int m, const CatItem *ci, int anoAtual) {
   if (esconderVistos && m != MODO_ASSISTIDOS && cat_visto(ci)) return 0;
-  if (!bibGeneroOk(ci->genero)) return 0;
+  if (!bibGeneroOk(bibGeneroEfetivo(ci))) return 0;
   if (tipo == TIPO_FILME && ehSerie(ci)) return 0;
   if (tipo == TIPO_SERIE && !ehSerie(ci)) return 0;
   if (anoAtual && nlanc_meta_futuro(ci->meta, anoAtual)) return 0;
@@ -1559,8 +1581,38 @@ static int contarModo(int m) {
   return total;
 }
 
+static void focoPreservarCapturar(int preservar) {
+  focoPreservadoValido = 0;
+  focoPreservadoCelula = -1;
+  focoPreservadoId[0] = 0;
+  if (!preservar || estado() != EST_TITULOS || foco.fileira < gradeIni()) return;
+  int i = (foco.fileira - gradeIni()) * colunas() + foco.coluna;
+  if (i < 0 || i >= nFiltro) return;
+  CatItem tmp;
+  const CatItem *ci = itemFiltro(filtro[i], &tmp);
+  if (!ci || !ci->imdb[0]) return;
+  salvos_id_titulo(ci->imdb, focoPreservadoId, sizeof focoPreservadoId);
+  focoPreservadoSerie = ehSerie(ci);
+  focoPreservadoValido = focoPreservadoId[0] != 0;
+}
+
+static void focoPreservarLocalizar(void) {
+  focoPreservadoCelula = -1;
+  if (!focoPreservadoValido) return;
+  for (int i = 0; i < nFiltro; i++) {
+    CatItem tmp;
+    const CatItem *ci = itemFiltro(filtro[i], &tmp);
+    if (!ci || ehSerie(ci) != focoPreservadoSerie) continue;
+    if (salvos_mesmo_titulo(ci->imdb, focoPreservadoId)) {
+      focoPreservadoCelula = i;
+      return;
+    }
+  }
+}
+
 // Refaz a lista visivel de TITULOS (modos Salvos e Coleção).
 static void reconstruirFonte(int novaFonte, int preservar) {
+  focoPreservarCapturar(preservar);
   fonteSalvos = novaFonte;
   if (modo != MODO_PARAVER) incluirAndamentoHome = 0;
   unsigned rev = trakt_vistos_revisao();
@@ -1676,7 +1728,7 @@ static void reconstruirFonte(int novaFonte, int preservar) {
     if (nContados < CAT_MAX) contados[nContados++] = i;
     totalModo++;
     if (esconderVistos && modo != MODO_ASSISTIDOS && cat_visto(ci)) continue;
-    if (!bibGeneroOk(ci->genero)) continue;   // Assistidos tambem tem Genero (prancha iL4d8)
+    if (!bibGeneroOk(bibGeneroEfetivo(ci))) continue;   // Assistidos tambem tem Genero (prancha iL4d8)
     if (tipo == TIPO_FILME && ehSerie(ci)) { exclTipo++; continue; }
     if (tipo == TIPO_SERIE && !ehSerie(ci)) { exclTipo++; continue; }
     // Mesmo criterio da Home: so ano futuro conhecido; sem meta permanece.
@@ -1748,7 +1800,9 @@ static void reconstruirFonte(int novaFonte, int preservar) {
       for (int i = 0; i < nFiltro; i++) filtro[i] = chaves[i].indice;
     }
   }
+  focoPreservarLocalizar();
   remapear(preservar);
+  focoPreservadoCelula = -1;
   // Uma linha por montagem, nao por quadro: distingue filtro de janela/rolagem.
   // As fontes remotas ja chegam fundidas em naLista; nao somar seus logs.
   printf("[biblioteca] perfil=%d modo=%d tipo=%d ocultar=%d exibicao=%d "

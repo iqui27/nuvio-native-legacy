@@ -2928,31 +2928,85 @@ int cat_mesclar_listas(const CatItem *v, int qtd) {
   return novos;
 }
 
+// Escolhe a vaga de uma inserção manual quando o vetor já está no teto. A
+// primeira escolha é uma vaga extra vazia; depois o último item fora de
+// fileiras e, por fim, o último item da última fileira — cuja janela é
+// encurtada para o título novo não herdar uma fileira que não é dele. Isto
+// mantém CAT_MAX como teto de segurança sem transformar um catálogo cheio em
+// beco sem saída para abrir um título importado.
+static int vagaParaAcrescentarLocked(int *fileiraEncurtada) {
+  int i, r, fora = -1, fim = -1, fimFileira = -1;
+  if (fileiraEncurtada) *fileiraEncurtada = -1;
+  for (i = n - 1; i >= 0; i--) {
+    int emFileira = 0, vaga = vagaExtra(&itens[i]);
+    for (r = 0; r < nFils; r++) {
+      if (i < fils[r].ini || i >= fils[r].ini + fils[r].n) continue;
+      emFileira = 1;
+      if (fim < 0 && i == fils[r].ini + fils[r].n - 1) {
+        fim = i; fimFileira = r;
+      }
+      break;
+    }
+    if (vaga && !emFileira) return i;
+    if (!vaga && !emFileira && fora < 0) fora = i;
+  }
+  if (fora >= 0) return fora;
+  if (fim >= 0) {
+    if (fileiraEncurtada) *fileiraEncurtada = fimFileira;
+    return fim;
+  }
+  return -1;
+}
+
 int cat_acrescentar(const CatItem *item) {
   CatItem *novo;
-  int novoN;
+  int novoN, destino, substituindo = 0, encurtar = -1;
   if (!item) return -1;
   // Mesma regra de cat_acrescentar_lote: `n` so com a trava.
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
-  if (n < 1 || n >= CAT_MAX) { pthread_mutex_unlock(&pubTrava); return -1; }
-  novoN = n + 1;
+  if (n < 1) { novoN = 1; destino = 0; }
+  else {
+    int vaga = vagaParaAcrescentarLocked(&encurtar);
+    if (vaga >= 0 && vagaExtra(&itens[vaga])) {
+      novoN = n; destino = vaga; substituindo = 1;
+    } else if (n < CAT_MAX) {
+      novoN = n + 1; destino = n;
+    } else if (vaga >= 0) {
+      novoN = n; destino = vaga; substituindo = 1;
+    } else { pthread_mutex_unlock(&pubTrava); return -1; }
+  }
   novo = malloc(sizeof(CatItem) * (size_t)novoN);
   if (!novo) { pthread_mutex_unlock(&pubTrava); return -1; }
-  memcpy(novo, itens, sizeof(CatItem) * (size_t)n);
-  memcpy(&novo[n], item, sizeof(CatItem));
+  if (n > 0) memcpy(novo, itens, sizeof(CatItem) * (size_t)n);
+  memcpy(&novo[destino], item, sizeof(CatItem));
   aposentar(itens);
   __atomic_store_n(&itens, novo, __ATOMIC_RELEASE);
   nAlocado = novoN;
   pthread_mutex_lock(&epTrava);
   garantirFaixas(nAlocado);
+  if (substituindo && destino < nFaixas) {
+    epIni[destino] = epQtd[destino] = 0;
+    epVersaoSobe();
+  }
   pthread_mutex_unlock(&epTrava);
+  if (substituindo) {
+    itensSense[destino] = 0;
+    if (encurtar >= 0 && encurtar < nFils) {
+      fils[encurtar].n--;
+      if (!fils[encurtar].n && !fils[encurtar].estado) {
+        memmove(fils + encurtar, fils + encurtar + 1,
+                sizeof fils[0] * (size_t)(nFils - encurtar - 1));
+        nFils--;
+      }
+    }
+  }
   __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
   mudou();
-  if (novo[novoN - 1].poster[0]) arte_reserva_registrar(novo[novoN - 1].poster, novo[novoN - 1].imdb, 1);
-  if (novo[novoN - 1].backdrop[0]) arte_reserva_registrar(novo[novoN - 1].backdrop, novo[novoN - 1].imdb, 0);
+  if (item->poster[0]) arte_reserva_registrar(item->poster, item->imdb, 1);
+  if (item->backdrop[0]) arte_reserva_registrar(item->backdrop, item->imdb, 0);
   pthread_mutex_unlock(&pubTrava);
-  return novoN - 1;
+  return destino;
 }
 
 void cat_definir(const CatItem *lista, int qtd) {
