@@ -3675,9 +3675,12 @@ static void gv_numero_confirmar(void){
   if(!escolhido[0])return;
   int achou=0;
   if(gv_cartoes()){
-    /* Cartoes: so as 4 primeiras linhas da janela estao na tela. */
-    for(int k=0;k<gv_n&&k<4;k++)if(!strcmp(gv_ch[k].id,escolhido)){
-      gd_cart_lado=1;gd_cart_lin=gv_lin=gv_off+k;gv_zone=6;focus=-1;achou=1;break;}
+    /* Cartoes desenha so quatro linhas do topo; um achado abaixo delas ainda
+     * precisa mover a janela para virar uma linha visivel. */
+    for(int k=0;k<gv_n;k++)if(!strcmp(gv_ch[k].id,escolhido)){
+      int pos=gv_off+k;
+      if(k>=4){gv_off=pos-3;if(gv_off<0)gv_off=0;gv_snap_force=1;gv_snapshot();}
+      gd_cart_lado=1;gd_cart_lin=gv_lin=pos;gv_zone=6;focus=-1;achou=1;break;}
   }else for(int k=0;k<gv_n;k++)if(!strcmp(gv_ch[k].id,escolhido)){gv_lin=gv_off+k;gv_zone=0;gv_janela();achou=1;break;}
   /* Fora da janela copiada (GV_WIN linhas): procura pagina a pagina na lista
    * filtrada e leva o foco ate o canal. Captura 5f30363d7: com 381 canais o
