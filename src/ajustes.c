@@ -1020,6 +1020,9 @@ typedef enum {
   AJ_SRV_GUIADO,
   AJ_KIT_HOME_REMOVER,
   AJ_DET_PROG_TRILHA,
+  // Fluxo 02 · P-01 (Kfdu2): o estilo da pagina de detalhe do titulo na TV.
+  // 0 Orbit (padrao) · 1 Tabs · 2 Stage · 3 Showcase. Por aparelho/perfil.
+  AJ_PAGINA_ESTILO,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1732,6 +1735,7 @@ static const char *V_CONEXOES[] = { "Automático", "Ligado", "Desligado" };
 static const char *V_GUIA_FONTE[] = { "Todas as fontes", "Xtream", "M3U", "Stalker", "Addons" };
 static const char *V_AUTO_LIGA[] = { "Ligado", "Desligado", "Automático" };
 static const char *V_DET_PROG[] = { "Barras", "Trilha" };
+static const char *V_PAGINA_ESTILO[] = { "Órbita", "Abas", "Palco", "Vitrine" };
 static const Opcao OPCOES[AJ_N] = {
   ESC("Qualidade máxima",           V_QUALIDADE, 4),
   ESC("Dolby Vision",               V_LIGA, 2),
@@ -2363,6 +2367,7 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Configurar um servidor"),
   ACAO("Remover kit de Home"),
   ESC("Progresso da temporada", V_DET_PROG, 2),
+  ESC("Estilo de página", V_PAGINA_ESTILO, 4),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2811,6 +2816,7 @@ static const char *CHAVE[] = {
   "-srvGuiado",
   "-kitHomeRemover",
   "detalheProgressoTrilhaLocal",
+  "paginaEstiloLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -4955,6 +4961,8 @@ int ajustes_data_completa(void)       { return lig(AJ_DET_DATA_CHEIA); }
 int ajustes_detalhe_elenco_visto(void) { return lig(AJ_DET_ELENCO_VISTO); }
 int ajustes_detalhe_topo(void) { return valor[AJ_DET_TOPO] >= 0 && valor[AJ_DET_TOPO] < 3 ? valor[AJ_DET_TOPO] : 0; }
 int ajustes_detalhe_progresso_trilha(void) { return valor[AJ_DET_PROG_TRILHA] == 1; }
+// PAGINA_ESTILO_ORBITA/TABS/PALCO/VITRINE de ajustes.h.
+int ajustes_pagina_estilo(void) { return valor[AJ_PAGINA_ESTILO]; }
 float ajustes_detalhe_veu(void)       { int v = valor[AJ_DET_VEU]; return (v < 0 ? 0 : v > 100 ? 100 : v) / 100.0f; }
 int   ajustes_trailer_auto(void)      {
 #ifdef NV_TIZEN3_LITE
@@ -7857,6 +7865,7 @@ int ajustes_aplicar_blob(const char *json) {
 // que uma chave a menos.
 static int somenteDesteAparelho(int op) {
   if (op == AJ_DET_PROG_TRILHA) return 1;
+  if (op == AJ_PAGINA_ESTILO) return 1;
   if (ajLegendaPrincipal(op) || ajLegendaSecundaria(op)) return 1;
   if (op >= AJ_FALHA_PROVEDORES && op < AJ_N) return 1;
   if (op == AJ_ICONE_APP || op == AJ_LOGO_APP || op == AJ_ABERTURA) return 1;

@@ -455,3 +455,4 @@
   0, /* Configurar um servidor · Guiado: acao */
   0, /* Remover kit de Home: acao */
   0, /* Progresso da temporada: barras */
+  0, /* Estilo de página: Órbita */

@@ -188,6 +188,9 @@ static int detalheRetratoFone(void) {
 }
 static int heroServidor(void);
 static int heroSpecAtivo(void);
+static int estiloPalco(void);
+static int estiloTabs(void);
+static int estiloVitrine(void);
 static int rolagemTransitando(void);
 static void rolagemAbrirAba(void);
 static int rolagemArmarReacao(int c, int acao);
@@ -1918,8 +1921,21 @@ static void desenhaArteDetalhe(GfxRect alvo, GLuint tex, const char *arte,
     gfx_cor(alvo, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, alpha);
     return;
   }
+  // STAGE (Fluxo 02, Lote 5 · iqYfG): a arte do titulo fica emoldurada —
+  // margens de 48/96 e cantos redondos, com a interface sentada dentro. O
+  // palco RESPIRA a cada 12 s (a moldura oscila alguns pixels); no movimento
+  // reduzido a moldura e estatica (Lote 6).
+  if (!poster && estiloPalco()) {
+    float respirar = (ajustes_animacoes_reduzidas() || anim_politica_reduzida) ? 0.0f
+                     : sinf((float)(SDL_GetTicks() % 12000u) * (float)(M_PI * 2.0 / 12000.0)) * 6.0f;
+    alvo.x += 96.0f + respirar * 0.5f;
+    alvo.y += 48.0f;
+    alvo.w -= 192.0f + respirar;
+    alvo.h -= 96.0f;
+  }
   gfx_tex_aspect_atual = tex_aspecto(arte);
   if (!poster) {
+    float raioPalco = estiloPalco() ? 48.0f / fmaxf(alvo.h, 1.0f) : 0.0f;
     // uFoco = forca da vinheta: cai com a rolagem (pg) e pelo ajuste
     // "Escurecimento do fundo" (0 = arte limpa).
     float veu = heroSpecAtivo() ? 0.0f : (1.0f - pg) * ajustes_detalhe_veu();
@@ -1930,12 +1946,12 @@ static void desenhaArteDetalhe(GfxRect alvo, GLuint tex, const char *arte,
     if (trailerFade > 0.005f && trailer_aberto() && !trailer_cheia()) {
       gfx_furo(alvo);
       if (trailerFade < 0.995f)
-        gfx_rect(alvo, tex, GFX_DETALHE, veu, 0, 0, 0.0f, 0, 0, 0, alpha * (1.0f - trailerFade));
+        gfx_rect(alvo, tex, GFX_DETALHE, veu, 0, 0, raioPalco, 0, 0, 0, alpha * (1.0f - trailerFade));
       // No modo cinema o bloco de texto saiu: o veu sai junto (fica 15%,
       // para o logo pequeno do canto nao flutuar sobre uma cena clara).
       gfx_rect(alvo, 0, GFX_DETALHE, veu * (1.0f - 0.85f * trailercinema_t(&trailerCinema)), 1.0f, 0, 0.0f, 0, 0, 0, alpha * trailerFade);
     } else
-      gfx_rect(alvo, tex, GFX_DETALHE, veu, 0, 1, 0.0f, 0, 0, 0, alpha);
+      gfx_rect(alvo, tex, GFX_DETALHE, veu, 0, 1, raioPalco, 0, 0, 0, alpha);
   } else {
     float ap = gfx_tex_aspect_atual > 0.05f ? gfx_tex_aspect_atual : (2.0f / 3.0f);
     float h = alvo.h * 0.90f, w = h * ap, maxW = alvo.w * 0.42f;
@@ -3391,6 +3407,21 @@ static int heroSpecAtivo(void) {
 #endif
   return !detalheRetrato() && !heroServidor() && !layout_desktop_ativo() && (!carro || carCheia);
 }
+// OS ESTILOS DE PAGINA (Fluxo 02, Lote 5 · P-01 Kfdu2): Orbit (0) e a base —
+// tudo nela ja existe. Tabs (1), Stage (2) e Showcase (3) entram so com o que
+// difere do A: a cadeia de Back, o cartaz da arte e o primeiro foco. A opcao
+// vem do perfil (Settings › Page style, "paginaEstiloLocal") e so se aplica
+// a pagina de TV [spec]; fora dela o valor e ignorado.
+static int paginaEstilo(void) {
+  if (!heroSpecAtivo()) return PAGINA_ESTILO_ORBITA;
+  int v = ajustes_pagina_estilo();
+  return v >= PAGINA_ESTILO_TABS && v <= PAGINA_ESTILO_VITRINE ? v : PAGINA_ESTILO_ORBITA;
+}
+// Stage: o palco emoldurado na tela (iqYfG — margens de 48/96, cantos da arte
+// redondos; a interface senta dentro da moldura a partir de x 160).
+static int estiloPalco(void) { return paginaEstilo() == PAGINA_ESTILO_PALCO; }
+static int estiloTabs(void) { return paginaEstilo() == PAGINA_ESTILO_TABS; }
+static int estiloVitrine(void) { return paginaEstilo() == PAGINA_ESTILO_VITRINE; }
 static int rolagemTransitando(void) { return rolagemDoHero && rolagemEntrada < .99f; }
 
 static int acoesAgrupadas(void) {
@@ -4914,9 +4945,21 @@ static void detail_evento_(const SDL_Event *e) {
     else if (faroldetalhe_focado()) { faroldetalhe_focar(0); botao = 0; }
 
     else if (nivel && heroSpecAtivo()) {
-      foco.colunaLembrada[foco.fileira] = foco.coluna;
-      nivel = botao = rolagemDoHero = 0;
-      rolagemAba = rolagemReacao = -1;
+      // A CADEIA DE BACK DE CADA ESTILO (Fluxo 02, Lote 5): Tabs e Showcase
+      // sobem item -> barra de abas -> hero -> fora; Orbit e Stage vao direto
+      // ao hero (no palco, Cima de qualquer fileira volta a ele).
+      if ((estiloTabs() || estiloVitrine()) && foco.fileira != SEC_ABAS_INFO) {
+        foco.colunaLembrada[foco.fileira] = foco.coluna;
+        foco.fileira = SEC_ABAS_INFO;
+        foco.coluna = foco.colunaLembrada[SEC_ABAS_INFO];
+        if (foco.coluna >= secaoColunas(SEC_ABAS_INFO)) foco.coluna = secaoColunas(SEC_ABAS_INFO) - 1;
+        if (foco.coluna < 0) foco.coluna = 0;
+        rolagemAba = rolagemReacao = -1;
+      } else {
+        foco.colunaLembrada[foco.fileira] = foco.coluna;
+        nivel = botao = rolagemDoHero = 0;
+        rolagemAba = rolagemReacao = -1;
+      }
     }
     else if (carro && carCheia) carCheia = 0;   // tela cheia no topo -> cartao
     else if (trilhaVolta == nVolta) {
@@ -4951,6 +4994,15 @@ static void detail_evento_(const SDL_Event *e) {
         int alvo = foco.colunaLembrada[r];
         if (alvo >= secaoColunas(r)) alvo = secaoColunas(r) - 1;
         if (alvo < 0) alvo = 0;
+      // SHOWCASE (Lote 5 · L3G4Tb): a entrada em Episodes cai no PROXIMO A
+      // VER, nao no episodio lembrado — a vitrine sempre abre no que falta.
+      if (estiloVitrine() && r == SEC_EPISODIOS) {
+        const CatItem *ci = cat_item(idx);
+        for (int q = 0; q < epVisiveis(); q++) {
+          const CatEp *ep = cat_episodio(idx, epAbsoluto(q));
+          if (ep && ci && vistoep_estado(ci->imdb, ep->temporada, ep->episodio) != 1) { alvo = q; break; }
+        }
+      }
         foco.fileira = r; foco.coluna = alvo; nivel = 1;
         rolagemDestino = topoSec[r];
         rolagemDoHero = rolagemDestino > 0 && scrollY < 1 && !anim_politica_reduzida;
@@ -5102,6 +5154,16 @@ static void detail_evento_(const SDL_Event *e) {
       // Antes de assentar em Episodes, Cima desfaz a entrada do hero.
       // A pílula só é o passo anterior depois que Episodes assentou.
       else if ((rolagemTransitando() && foco.fileira == SEC_EPISODIOS) || !moverFileira(-1)) {
+        // Tabs e Showcase (Lote 5): Cima da primeira secao para na barra de
+        // abas, um degrau antes do hero — o mesmo degrau do Back.
+        if ((estiloTabs() || estiloVitrine()) && foco.fileira != SEC_ABAS_INFO) {
+          foco.colunaLembrada[foco.fileira] = foco.coluna;
+          foco.fileira = SEC_ABAS_INFO;
+          foco.coluna = foco.colunaLembrada[SEC_ABAS_INFO];
+          if (foco.coluna >= secaoColunas(SEC_ABAS_INFO)) foco.coluna = secaoColunas(SEC_ABAS_INFO) - 1;
+          if (foco.coluna < 0) foco.coluna = 0;
+          return;
+        }
         foco.colunaLembrada[foco.fileira] = foco.coluna;
         nivel = botao = rolagemDoHero = 0;
       }
@@ -7040,9 +7102,36 @@ static void heroSpec(float a, float desloc) {
   d.maisOculto = detmais_visivel() >= .003f;
   { int move = desloc != 0.0f && !gfx_transformado();
     if (move) gfx_transformar(0, 0, 1, 0, desloc);
+    // STAGE: o bloco do hero senta DENTRO da moldura (x 160 contra 120) — o
+    // deslocamento horizontal e constante e entra na mesma transformacao.
+    float dxPalco = estiloPalco() ? 40.0f : 0.0f;
+    int moveX = dxPalco != 0.0f && !gfx_transformado();
+    if (moveX) gfx_transformar(0, 0, 1, dxPalco, 0);
     dethero_desenhar(&d, a, &heroSpecSaida);
+    if (moveX) gfx_sem_transformar();
     if (move) gfx_sem_transformar(); }
-  for (b = 0; b < DET_HERO_N; b++) heroSpecSaida.botao[b].y += desloc;
+  // STAGE (iqYfG): o andamento do episodio e o chip grudado no primario —
+  // "S2:E2 · 22m" em vidro, no lugar da linha de progresso de baixo.
+  if (estiloPalco() && a > 0.3f && d.progressoPct >= 0.0f) {
+    GfxRect prim = heroSpecSaida.botao[DET_HERO_CONTINUAR];
+    if (prim.w > 0.0f) {
+      int tt = 0, ee = 0;
+      char rot[48], chip[160];
+      rot[0] = 0;
+      if (heroSpecEpisodio(&tt, &ee)) heroSpecEpRotulo(rot, sizeof rot, tt, ee);
+      snprintf(chip, sizeof chip, "%s%s%s", rot, rot[0] ? " · " : "", falta);
+      TxtLinha cl = txt_linha_corta_bruta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT),
+                                          chip, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 320.0f);
+      GfxRect pilula = { prim.x + prim.w + 4.0f, prim.y, cl.w + 2.0f * NV_SP_BLOCKS, prim.h };
+      gfx_cor(pilula, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * a);
+      txt_desenhar_alpha(cl, pilula.x + NV_SP_BLOCKS, pilula.y + (pilula.h - cl.h) * 0.5f,
+                         a * GFX_TOK_A(NV_C_GLASS_FG_88));
+    }
+  }
+  for (b = 0; b < DET_HERO_N; b++) {
+    heroSpecSaida.botao[b].y += desloc;
+    if (estiloPalco()) heroSpecSaida.botao[b].x += 40.0f;
+  }
   maisAncora = heroSpecSaida.botao[DET_HERO_MAIS];
   if (a > 0.3f)
     for (b = 0; b < n; b++) {
@@ -10559,6 +10648,33 @@ static void desenhaLowerList(float a) {
 #include "homem6.h"
 #include "detail_rolagem.inc"
 
+// A BARRA DE ABAS DO ESTILO TABS (Fluxo 02, Lote 5 · xVVYl/RYnu5): os mesmos
+// chips da linha "Sobre", ancorados na BASE do hero enquanto o foco esta nele
+// (nivel 0). Depois que a rolagem entra, a linha canonica dentro do documento
+// assume — a barra fixa e so a ponte entre o hero e a primeira secao. Toque
+// e foco usam a propria fileira SEC_ABAS_INFO, que ja existe.
+static void estiloBarraAbas(float a) {
+  if ((!estiloTabs() && !estiloVitrine()) || nivel || rolagemTransitando()) return;
+  const int n = N_ABAS_ROLAGEM - !ehSerie();
+  float largura[N_ABAS_ROLAGEM], total = 12 + (n - 1) * NV_SP_ICON_LABEL;
+  for (int c = 0; c < n; c++) {
+    largura[c] = txt_largura(ROL_TXT(LABEL), rolagemRotulo(rolagemSecaoDaAba(c))) + 2 * NV_SP_BLOCKS;
+    total += largura[c];
+  }
+  float escala = fminf(1, ROL_W / total);
+  float y = NV_TELA_H - NV_SP_TV_SAFE - 68.0f;
+  rolagemCor((GfxRect){ ROL_X, y, total * escala, 68 }, NV_R_PILL, NV_C_GLASS_SEG, a);
+  float x = ROL_X + 6;
+  for (int c = 0; c < n; c++) {
+    GfxRect chip = { x, y + 6, largura[c] * escala, 56 };
+    const char *s = rolagemRotulo(rolagemSecaoDaAba(c));
+    TxtLinha l = txt_linha_corta_bruta(ROL_TXT(LABEL), s, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, chip.w - 12);
+    txt_desenhar_alpha(l, chip.x + (chip.w - l.w) / 2, chip.y + (chip.h - l.h) / 2, a * GFX_TOK_A(NV_C_GLASS_FG_62));
+    ponteiro_alvo(chip.x, chip.y, chip.w, chip.h, ponteiroDetalhe, NULL, SEC_ABAS_INFO, c);
+    x += chip.w + NV_SP_ICON_LABEL;
+  }
+}
+
 static void desenhaSecao(int r, float a, Uint32 agora) {
   if (corpoSobArte()) return;
   if (heroSpecAtivo() && desenhaRolagem(r, a)) return;
@@ -11351,6 +11467,10 @@ static void detail_desenhar_(Uint32 agora) {
   maisDesenhar();
   reacaoPendente(s);
   if (amtui_aberta()) { ponteiro_camada(); amtui_desenhar(agora); }
+  // Tabs e Showcase: a barra de abas/entradas fixa na base do hero. No hero
+  // (nivel 0) ela e a ponte para as secoes; depois da entrada, a linha
+  // canonica dentro do documento assume.
+  if ((estiloTabs() || estiloVitrine()) && heroSpecAtivo()) estiloBarraAbas(a2);
   heroSpecOverlays();
   if (sinopse_aberta()) sinopse_desenhar();
 }
