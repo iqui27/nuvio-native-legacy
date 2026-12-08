@@ -3538,7 +3538,12 @@ static void gv_screen(void){
     gv_sem_veu=0;
   }
   if(strcmp(screen,"ajustes")&&gv_lista()&&!gv_side_open&&num_focus){int ok=0;for(int i=0;i<num_focus;i++)if(next_focus[i]==focus)ok=1;
-    if(!ok){int sp=gv_sports();focus=next_focus[0];if(sp||(!gv_total_n&&!ov))for(int i=0;i<num_focus;i++)if(next_focus[i]>=(sp?2000:1700)){focus=next_focus[i];break;}}}
+    if(!ok){int sp=gv_sports(),alvo=next_focus[0];
+      if(sp||(!gv_total_n&&!ov)){int achou=0;for(int i=0;i<num_focus;i++)if(next_focus[i]>=(sp?2000:1700)){alvo=next_focus[i];achou=1;break;}
+        /* Guia vazio no 1o quadro: o corpo (Lista M3U...) ainda nao se
+         * registrou; sem isso o foco caia em Opcoes e ficava la. */
+        if(!achou&&!sp&&gv_zone!=5)alvo=-1;}
+      focus=alvo;}}
   if(!gv_gfolha_visto)gv_gfolha.ok=0;
   (void)err;
 }

@@ -277,6 +277,15 @@ int main(void) {
     found[0]+=!strcmp(item->name,"List A title");found[1]+=!strcmp(item->name,"List B title");
   }
   CHECK(found[0]==1&&found[1]==1,"lazy publication keeps both lists with identical item IDs");
+  /* App capture aacbf0a35: the empty guide opened with focus on Options,
+   * because its body was not registered on the first frame. */
+  stagingZerar();adotarStaging();estado=G_PRONTO;
+  snprintf(screen,sizeof screen,"grade");gv_abrir("grade");gv_snap_force=1;gv_snapshot();
+  /* First frames: the list is still loading, so only the skeleton is drawn. */
+  estado=G_BAIXANDO;gv_zone=0;focus=-1;gv_screen();
+  CHECK(focus==-1,"loading empty guide parks focus on no control (was Options)");
+  estado=G_PRONTO;fioVivo=0;recarregarPend=0;gv_screen();
+  CHECK(focus==1700,"empty guide focuses M3U list once the body appears");
   SDL_Quit();
   return failures ? 1 : 0;
 }
