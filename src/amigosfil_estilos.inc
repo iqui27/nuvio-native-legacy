@@ -108,21 +108,20 @@ static float afRaio(GfxRect r) {
 }
 // The Home card focus: accent ring outside the card, or 6% growth with the border off.
 static void afFocar(GfxRect *r, float raio, float f, int foco) {
-  if (ajustes_borda_foco()) {
-    svd_aro_foco(*r, raio, f, 1.0f);
-    if (foco) afFoco = (GfxRect){r->x - NV_ANEL_FOCO, r->y - NV_ANEL_FOCO, r->w + 2 * NV_ANEL_FOCO, r->h + 2 * NV_ANEL_FOCO};
-  } else {
-    float esc = 1.0f + (layout_desktop_ativo() ? .025f : .06f) * f;
-    r->x -= r->w * (esc - 1) * .5f; r->y -= r->h * (esc - 1) * .5f;
-    r->w *= esc; r->h *= esc;
-    if (foco) afFoco = *r;
+  float esc = 1.0f + (layout_desktop_ativo() ? .025f : .06f) * f;
+  r->x -= r->w * (esc - 1) * .5f; r->y -= r->h * (esc - 1) * .5f;
+  r->w *= esc; r->h *= esc;
+  if (f > 0.01f) {
+    gfx_vidro_elevacao(*r, f, 1.0f);
+    if (layout_desktop_ativo() && !ponteiro_mouse()) foco_anel(*r, raio, f, 1.0f);
   }
+  if (foco) afFoco = *r;
 }
 static void afLegenda(int i, GfxRect r, float alpha) {
   const SvAmigo *a = afAmigo(i);
   const SvEvento *e = afEvento(i);
   char linha[256], status[160];
-  snprintf(linha, sizeof linha, "%s%s%s", a->nome, e ? " " : "", e ? socialvis_verbo(e) : "");
+  snprintf(linha, sizeof linha, "%s%s%s", a->nome, e ? " " : "", e ? socialvis_verbo_curto(e) : "");
   if (ajustes_amigos_estilo() == 4 && e) {
     linha[0] = 0;
     for (int k = 0; k < socialvis_n_amigos(); k++) {
@@ -183,7 +182,7 @@ static void afCartao(int i, GfxRect r, int foco, Uint32 agora) {
       gfx_foco_placa(r, raio, f, 1);
     }
     svd_rosto((GfxRect){r.x + 16, r.y + (r.h - 48) * .5f, 48, 48}, a, 0, 1, agora);
-    snprintf(linha, sizeof linha, "%s%s%s", a->nome, e ? " " : "", e ? socialvis_verbo(e) : "");
+    snprintf(linha, sizeof linha, "%s%s%s", a->nome, e ? " " : "", e ? socialvis_verbo_curto(e) : "");
     afTexto(linha, base.x + 82, base.y + 6, base.w - 96, TXT_CAPTION, 1);
     if (e) {
       socialvis_ep(e, ep, sizeof ep);
@@ -312,7 +311,7 @@ static void afAtualizar(float dt, int focada, int *colunaP) {
       ) {
     GfxRect r = afRect(c, ultX0, 0);
     float alvo = scroll;
-    float folga = ajustes_borda_foco() ? NV_ANEL_FOCO : r.w * .03f;
+    float folga = fmaxf(NV_ANEL_FOCO, r.w * .03f);
     float dir = ajustes_amigos_estilo() == 3 ? afDetalheX(ultX0) - 16 : amigosfilDireita() - folga;
     float left = ultX0 + (ajustes_amigos_estilo() == 3 ? 144 : folga);
     if (r.x - alvo < left) alvo = r.x - left;
@@ -358,7 +357,8 @@ static void afDesenhar(float x0, float y, float corte, int focada, int coluna, U
     dir = afDetalheX(x0) - 16;
   }
   float left = x0 + (ajustes_amigos_estilo() == 3 ? 132 : -12);
-  gfx_recorte(left, fmaxf(corte, y - 16), dir - left + 12, NV_TELA_H - fmaxf(corte, y - 16));
+  float dirClip = ajustes_amigos_estilo() == 3 ? dir : NV_TELA_W;
+  gfx_recorte(left, fmaxf(corte, y - 16), dirClip - left + 12, NV_TELA_H - fmaxf(corte, y - 16));
   for (int i = 0; i < afN; i++) {
     GfxRect r = afRect(i, x0 - scroll, y);
     if (ajustes_amigos_estilo() == 1 && i == afVivos()) {
@@ -366,7 +366,7 @@ static void afDesenhar(float x0, float y, float corte, int focada, int coluna, U
       svd_superficie(panel, afRaio(panel), 0, 1);
       afTexto(i18n("Assistiu recentemente"), r.x + 16, y + 16, r.w - 32, TXT_CAPTION2, .6f);
     }
-    if (r.x + r.w < x0 || r.x > dir) continue;
+    if (r.x + r.w < x0 || r.x > dirClip) continue;
 #ifdef NV_TOUCH_UI
     alvoToque(r, corte, i, -1);
 #endif

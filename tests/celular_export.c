@@ -20,6 +20,7 @@ int main(void) {
   snprintf(local, sizeof local, "http://127.0.0.1:%d/%s", celular_porta(), tok);
   snprintf(args, sizeof args, "'%s'", local);
   assert(curl(args) == 200 && strstr(saida, "Download .txt") && strstr(saida, "textContent"));
+  assert(strstr(saida, "join('\\n')") && strstr(saida, "split('\\n')"));
   assert(!strstr(saida, "DO_NOT_EXPORT") && !strstr(saida, "wallMs=5000"));
   snprintf(args, sizeof args, "'%s?text=1'", local);
   assert(curl(args) == 200 && strstr(saida, "wallMs=5000") && strstr(saida, "pos=32.125"));

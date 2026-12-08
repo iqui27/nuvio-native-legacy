@@ -1,0 +1,63 @@
+#!/bin/bash
+export TMPDIR="${TMPDIR:-/tmp}"
+TMPDIR="${TMPDIR%/}"
+# Testes de UI, foco, ponteiro, paginacao, recorte e i18n (DE/AR) do Bloco 10 Onda 3.
+#   bash tests/sense_onda3_ui.sh
+#   SANITIZE=1 bash tests/sense_onda3_ui.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+for f in src/senseui.c src/senseui.h src/senseacao.c src/senseacao.h \
+         src/sensemix.c src/sensemix.h src/farolachaui.c src/farolachaui.h; do
+  if grep -n '_Thread_local' "$f"; then
+    echo "sense_onda3_ui: FALHA (_Thread_local encontrado em $f)" >&2
+    exit 1
+  fi
+  if grep -nE '\b(printf|fprintf|puts|fputs|syslog|NSLog|__android_log|LOGD|nv_log)[[:space:]]*\(' "$f" \
+       | grep -vE '^[0-9]+:[[:space:]]*//'; then
+    echo "sense_onda3_ui: FALHA (log encontrado em $f)" >&2
+    exit 1
+  fi
+done
+
+sdl=()
+if command -v pkg-config >/dev/null && pkg-config --exists sdl2; then
+  read -r -a sdl <<< "$(pkg-config --cflags sdl2)"
+elif [ -d /opt/homebrew/include/SDL2 ]; then
+  sdl=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+elif [ -d /usr/include/SDL2 ]; then
+  sdl=(-I/usr/include/SDL2)
+fi
+
+san="${SANITIZE:-0}"
+strict_flags=(-std=gnu11 -O1 -g -DRESOLVER_TESTE -Isrc "${sdl[@]}"
+              -Wall -Wextra -Werror -Wno-deprecated-declarations)
+base_flags=(-std=gnu11 -O1 -g -DRESOLVER_TESTE -Isrc "${sdl[@]}"
+            -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations)
+if [ "$san" = "1" ]; then
+  strict_flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+  base_flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+fi
+
+work="$(mktemp -d "$TMPDIR/nuvio-sense-onda3-ui.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+cc "${strict_flags[@]}" -c src/senseui.c -o "$work/senseui.o"
+cc "${strict_flags[@]}" -c src/farolachaui.c -o "$work/farolachaui.o"
+cc "${strict_flags[@]}" -c src/senseacao.c -o "$work/senseacao.o"
+cc "${strict_flags[@]}" -c src/sensemix.c -o "$work/sensemix.o"
+cc "${strict_flags[@]}" -c src/sensepolitica.c -o "$work/sensepolitica.o"
+cc "${strict_flags[@]}" -c src/senseregras.c -o "$work/senseregras.o"
+cc "${strict_flags[@]}" -c src/sensetv.c -o "$work/sensetv.o"
+cc "${strict_flags[@]}" -c src/sensesofa.c -o "$work/sensesofa.o"
+cc "${strict_flags[@]}" -c tests/sense_onda3_ui.c -o "$work/test.o"
+
+cc "${base_flags[@]}" \
+  "$work/test.o" "$work/senseui.o" "$work/farolachaui.o" "$work/senseacao.o" \
+  "$work/sensemix.o" "$work/sensepolitica.o" "$work/senseregras.o" \
+  "$work/sensetv.o" "$work/sensesofa.o" \
+  src/farolacha.c src/faroltexto.c src/idioma.c src/js.c \
+  -pthread -lm -o "$work/sense_onda3_ui"
+
+"$work/sense_onda3_ui"
+echo "sense_onda3_ui: tudo ok (SANITIZE=$san)"

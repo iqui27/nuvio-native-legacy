@@ -132,6 +132,8 @@ static Uint64 nv_ticks64(void) { return now; }
 static unsigned SDL_GetTicks(void) { return (unsigned)now; }
 static int memQuadroPendente, comVideo = 1, prontoAnel, retomarPct, medirAbertura, tocando, pronto;
 static unsigned loadEm, abertoEm;
+static int suspenso, retomando, retDesistiu, retDurMs;
+static double retAlvo;
 static int ehCanal(void) { return 0; }
 static void memlog_evento(const char *s) { (void)s; }
 static enum { FM_PLAYER, FE_PRONTO } types __attribute__((unused));

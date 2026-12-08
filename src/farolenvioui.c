@@ -1,5 +1,5 @@
 // FAROL — telas 4, 5, 6 e estados §3.3 do envio do registro (issue 22).
-// Zero _Thread_local; zero log com URL/token/titulo/perfil.
+// Zero armazenamento por thread; zero log com URL/token/titulo/perfil.
 #include "farolenvioui.h"
 #include "farolvai.h"
 #include "farol.h"

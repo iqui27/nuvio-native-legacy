@@ -4,5 +4,6 @@
 // Does not push anything to the account or overwrite personal row choices.
 void colfileiras_sincronizar(void);
 int colfileiras_receber(const char *json);
+int colfileiras_receber_cache(const char *json);
 void colfileiras_contexto(void);
 #endif

@@ -362,11 +362,10 @@ static int triListaEvento(SDL_Keycode k) {
   // desligado, que a gravacao recusa, e o OK prendia a linha nele (Trakt nunca
   // voltava para Nuvio). O editor so oferece os servicos ligados.
   if (uxOk(k) && triBladeLayout() && focoOp >= 0 && !inativa(focoOp) && !soLeitura(focoOp) &&
-      ajSegmentada(focoOp) && !ajOrdenada(focoOp) && nValores(focoOp) <= 3 && focoOp != AJ_LAYOUT_AJUSTES &&
+      ajSegmentada(focoOp) && !ajOrdenada(focoOp) && nOpcoesLista(focoOp) <= 3 && focoOp != AJ_LAYOUT_AJUSTES &&
       focoOp != AJ_GUIA && focoOp != AJ_SALVOS_DEST) {
-    int n = nValores(focoOp), next = uxValorAtual(focoOp) + 1;
-    if (next >= n) next = 0;
-    uxOp = focoOp; uxOriginal = uxValorAtual(focoOp); uxPendente = next;
+    int n = nOpcoesLista(focoOp), next = (ajOpcoesListaIdx(focoOp, uxValorAtual(focoOp)) + 1) % n;
+    uxOp = focoOp; uxOriginal = uxValorAtual(focoOp); uxPendente = ajOpcoesListaVal(focoOp, next);
     uxAplicar(); return 1;
   }
   if (k == SDLK_UP || k == SDLK_DOWN) {

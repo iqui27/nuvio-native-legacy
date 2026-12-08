@@ -20,9 +20,11 @@
 #include <SDL2/SDL.h>
 #include "farolacha.h"
 
-#define FAROL_ACHA_UI_MAX      3
-#define FAROL_ACHA_FOCO_VOLTAR (-1)
-#define FAROL_ACHA_FOCO_VOZ    (-2)
+#define FAROL_ACHA_UI_MAX      12
+#define FAROL_ACHA_FOCO_VOLTAR   (-1)
+#define FAROL_ACHA_FOCO_VOZ      (-2)
+#define FAROL_ACHA_FOCO_COMPARAR (-3)
+#define FAROL_ACHA_FOCO_REF_BASE (-10)
 
 // Pedido parametrizado para abrir a Tela 7 (gancho limpo para #31 e #50).
 typedef struct {
@@ -33,6 +35,7 @@ typedef struct {
   const char   *l1Override;      // NULL = monta pela regra de honestidade
   const char   *l2Override;      // NULL = monta pela regra de honestidade
   unsigned      semente;         // 0 = gera semente automatica
+  int           expandido;       // 0 = 3 cartazes (legado/Resolver), 1 = palco 12 + Refinar + Comparar
 } FarolAchaAbrir;
 
 // Pedido completo com a identidade exibida do cartaz selecionado na Tela 7,
@@ -86,5 +89,13 @@ unsigned      farolachaui_semente(void);
 int           farolachaui_em_fallback(void);
 const char   *farolachaui_l1(void);
 const char   *farolachaui_l2(void);
+void          farolachaui_definir_expandido(int ativo);
+int           farolachaui_pediu_comparar(int *catIndices, int max);
+int           farolachaui_consumir_escolha(int *catIdxOut, char *imdbOut, size_t imdbCap,
+                                           char *tipoOut, size_t tipoCap);
+void          farolachaui_abrir_mix(int mixTipo, unsigned semente);
+int           farolachaui_consumir_escolha_ep(int *catIdxOut, char *imdbOut, size_t imdbCap,
+                                              char *tipoOut, size_t tipoCap,
+                                              int *tempOut, int *epOut);
 
 #endif

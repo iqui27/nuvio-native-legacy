@@ -10,6 +10,73 @@
 #include <stdio.h>
 #include <string.h>
 
+static int aio_bool(const AioJsonNode *obj, const char *key) {
+  const AioJsonNode *v = aiojson_obj_get(obj, key);
+  int b = 0;
+  return v && aiojson_node_bool(v, &b) && b;
+}
+
+static int aio_exclusao_cache_global(const AioJsonNode *obj, const char *flag,
+                                    const char *const scopes[3]) {
+  if (!aio_bool(obj, flag)) return 0;
+  for (size_t i = 0; i < 3; i++) {
+    const AioJsonNode *v = aiojson_obj_get(obj, scopes[i]);
+    if (v && (v->type != AIOJSON_ARRAY || v->u.arr.count)) return 0;
+  }
+  return 1;
+}
+
+static int aio_tipos_sobrepostos(const AioJsonNode *obj) {
+  const AioJsonNode *required = aiojson_obj_get(obj, "requiredStreamTypes");
+  const AioJsonNode *excluded = aiojson_obj_get(obj, "excludedStreamTypes");
+  if (!required || !excluded || required->type != AIOJSON_ARRAY || excluded->type != AIOJSON_ARRAY)
+    return 0;
+  for (const AioJsonElem *r = required->u.arr.first; r; r = r->next) {
+    if (r->val->type != AIOJSON_STRING || !r->val->u.str.len) continue;
+    for (const AioJsonElem *e = excluded->u.arr.first; e; e = e->next) {
+      if (e->val->type == AIOJSON_STRING && r->val->u.str.len == e->val->u.str.len &&
+          !memcmp(r->val->u.str.text, e->val->u.str.text, r->val->u.str.len)) return 1;
+    }
+  }
+  return 0;
+}
+
+static int aio_presets_desligados(const AioJsonNode *obj) {
+  const AioJsonNode *presets = aiojson_obj_get(obj, "presets");
+  if (!presets || presets->type != AIOJSON_ARRAY || !presets->u.arr.count) return 0;
+  for (const AioJsonElem *e = presets->u.arr.first; e; e = e->next) {
+    const AioJsonNode *enabled = aiojson_obj_get(e->val, "enabled");
+    int b;
+    if (!enabled || !aiojson_node_bool(enabled, &b) || b) return 0;
+  }
+  return 1;
+}
+
+unsigned int farolacao_addon_aio_diagnosticar(AioJsonErr mergeError,
+                                            const AioTemplateMergeReport *report,
+                                            const AioJsonNode *userData) {
+  if (mergeError != AIOJSON_OK)
+    return mergeError == AIOJSON_ERR_LIMIT || mergeError == AIOJSON_ERR_DEPTH ?
+           FAAD_AIO_MERGE_LIMITE : FAAD_AIO_MERGE_INVALIDO;
+  unsigned int bits = 0;
+  if (report) {
+    if (report->conflitos) bits |= FAAD_AIO_MERGE_CONFLITO;
+    if (report->bloqueados) bits |= FAAD_AIO_MERGE_PROTEGIDO;
+  }
+  static const char *const scopesCached[] = {
+    "excludeCachedFromAddons", "excludeCachedFromServices", "excludeCachedFromStreamTypes"
+  };
+  static const char *const scopesUncached[] = {
+    "excludeUncachedFromAddons", "excludeUncachedFromServices", "excludeUncachedFromStreamTypes"
+  };
+  if (aio_exclusao_cache_global(userData, "excludeCached", scopesCached) &&
+      aio_exclusao_cache_global(userData, "excludeUncached", scopesUncached))
+    bits |= FAAD_AIO_CACHE_EXCLUSAO_DUPLA;
+  if (aio_tipos_sobrepostos(userData)) bits |= FAAD_AIO_TIPOS_SOBREPOSTOS;
+  if (aio_presets_desligados(userData)) bits |= FAAD_AIO_PRESETS_DESLIGADOS;
+  return bits;
+}
+
 int farolacao_addon_isolar_entre(const char *chave, const char (*fontes)[ADDONSTATS_CHAVE_N], int nFontes) {
   int rc;
   farol_registrar_acao(FAROL_A_ISOLAR_ADDON);

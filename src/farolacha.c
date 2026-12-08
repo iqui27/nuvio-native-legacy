@@ -4,10 +4,27 @@
 #include "farolacha.h"
 #include "cacavisto.h"
 #include "faroltexto.h"
+#include "sensepolitica.h"
 #include <ctype.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void sensepolitica_atual(SensePoliticaSnap *snap) __attribute__((weak_import));
+extern int  sensepolitica_permite(const SensePolitica *p, const CatItem *ci) __attribute__((weak_import));
+extern int  sensepolitica_bonus(const SensePolitica *p, const CatItem *ci) __attribute__((weak_import));
+extern int  sensepolitica_ordenar_sofa(const SensePolitica *p, const CatItem *const *it, int *idx, int n) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak sensepolitica_atual
+#pragma weak sensepolitica_permite
+#pragma weak sensepolitica_bonus
+#pragma weak sensepolitica_ordenar_sofa
+extern void sensepolitica_atual(SensePoliticaSnap *snap);
+extern int  sensepolitica_permite(const SensePolitica *p, const CatItem *ci);
+extern int  sensepolitica_bonus(const SensePolitica *p, const CatItem *ci);
+extern int  sensepolitica_ordenar_sofa(const SensePolitica *p, const CatItem *const *it, int *idx, int n);
+#endif
 
 #define FA_PROG_JANELA 256
 #define FA_SORT_CACHE  256
@@ -434,15 +451,27 @@ static uint32_t sorteioObra(const CatItem *c, FarolAchaTipo t, unsigned semente)
   return misturar32(h);
 }
 
-static uint32_t pontosModo(const CatItem *c, FarolAchaTipo t, uint32_t sorteio) {
+static uint32_t pontosModo(const CatItem *c, FarolAchaTipo t, uint32_t sorteio,
+                           const SensePolitica *pol) {
   uint32_t base, bonus = 0;
-  if (t == FA_SURPRESA || t == FA_RETOMAR) return sorteio;
+  int polB = 0;
+  if (pol &&
+      (pol->familia || pol->nPerfis >= 2 || pol->regras.flags || pol->regras.livre.ativa) &&
+      sensepolitica_bonus)
+    polB = sensepolitica_bonus(pol, c);
+  if (polB < 0) polB = 0;
+  if (polB > 520) polB = 520;
+  if (t == FA_SURPRESA || t == FA_RETOMAR) {
+    if (!polB) return sorteio;
+    return (sorteio >> 1) + ((uint32_t)polB << 20);
+  }
   base = sorteio >> 1; // [0, 2^31): a semente decide, nota/salvo so desempatam de leve
   if (c->nota > 0) {
     int nt = c->nota > 100 ? 100 : c->nota;
     bonus += (uint32_t)nt << 19; // ate ~52M (~2,4% da faixa)
   }
   if (c->naLista) bonus += 1u << 24;
+  if (polB > 0) bonus += ((uint32_t)polB << 20);
   return base + bonus;
 }
 
@@ -458,7 +487,7 @@ typedef struct {
 
 static CandInfo extrairCand(const FarolAchado *a, FarolAchaTipo t,
                             unsigned semente, const uint32_t *sortCache,
-                            int pos) {
+                            int pos, const SensePolitica *pol) {
   CandInfo ci;
   const CatItem *c = cat_item(a->indice);
   memset(&ci, 0, sizeof ci);
@@ -471,7 +500,7 @@ static CandInfo extrairCand(const FarolAchado *a, FarolAchaTipo t,
     ci.sorteio = (pos >= 0 && pos < FA_SORT_CACHE)
                    ? sortCache[pos]
                    : sorteioObra(c, t, semente);
-    ci.pontos = pontosModo(c, t, ci.sorteio);
+    ci.pontos = pontosModo(c, t, ci.sorteio, pol);
   }
   return ci;
 }
@@ -585,6 +614,24 @@ int farolacha_listar_genero(FarolAchaTipo t, int maxMin, const char *genero,
     uint32_t sortCache[FA_SORT_CACHE];
     int limCurto = maxMin > 0 ? maxMin : FAROL_ACHA_CURTO_PADRAO;
     int i, k = 0;
+    SensePoliticaSnap pSnap;
+    const SensePolitica *pol = NULL;
+    FarolAchado sofaPool[64];
+    int usarSofaPool = 0;
+    int capEfetivo = max;
+    FarolAchado *dstOut = out;
+
+    memset(&pSnap, 0, sizeof pSnap);
+    if (sensepolitica_atual) {
+      sensepolitica_atual(&pSnap);
+      pol = &pSnap.pol;
+      if (!pSnap.pol.infantil && pSnap.pol.nPerfis >= 2 &&
+          sensepolitica_ordenar_sofa && max < 64) {
+        usarSofaPool = 1;
+        capEfetivo = 64;
+        dstOut = sofaPool;
+      }
+    }
 
     if (nCat <= 0) {
       if (cat_revisao() == rev) {
@@ -608,6 +655,7 @@ int farolacha_listar_genero(FarolAchaTipo t, int maxMin, const char *genero,
       CandInfo novo;
 
       if (!itemElegivelBase(c)) continue;
+      if (pol && sensepolitica_permite && !sensepolitica_permite(pol, c)) continue;
       if (!itemTemGenero(c, genero)) continue;
 
       durMeta = farolacha_minutos_meta(c->meta);
@@ -655,48 +703,48 @@ int farolacha_listar_genero(FarolAchaTipo t, int maxMin, const char *genero,
       novo.temPoster = c->poster[0] != '\0';
       novo.retomadoMs = c->retomadoMs;
       novo.sorteio = sorteioObra(c, t, semente);
-      novo.pontos = pontosModo(c, t, novo.sorteio);
+      novo.pontos = pontosModo(c, t, novo.sorteio, pol);
 
       for (p = 0; p < k; p++) {
-        const CatItem *ce = cat_item(out[p].indice);
+        const CatItem *ce = cat_item(dstOut[p].indice);
         if (ce && mesmaObra(c, ce)) { posExistente = p; break; }
       }
 
       if (posExistente >= 0) {
-        CandInfo atual = extrairCand(&out[posExistente], t, semente,
-                                     sortCache, posExistente);
+        CandInfo atual = extrairCand(&dstOut[posExistente], t, semente,
+                                     sortCache, posExistente, pol);
         if (!copiaMelhorDaMesmaObra(&novo, &atual, t)) continue;
-        out[posExistente] = novo.a;
+        dstOut[posExistente] = novo.a;
         if (posExistente < FA_SORT_CACHE) sortCache[posExistente] = novo.sorteio;
         p = posExistente;
         while (p > 0) {
-          CandInfo ant = extrairCand(&out[p - 1], t, semente, sortCache, p - 1);
+          CandInfo ant = extrairCand(&dstOut[p - 1], t, semente, sortCache, p - 1, pol);
           if (!candMelhor(&novo, &ant, t)) break;
-          trocarVaga(out, sortCache, p, p - 1, novo.sorteio, ant.sorteio);
+          trocarVaga(dstOut, sortCache, p, p - 1, novo.sorteio, ant.sorteio);
           p--;
         }
         while (p + 1 < k) {
-          CandInfo prox = extrairCand(&out[p + 1], t, semente, sortCache, p + 1);
+          CandInfo prox = extrairCand(&dstOut[p + 1], t, semente, sortCache, p + 1, pol);
           if (!candMelhor(&prox, &novo, t)) break;
-          trocarVaga(out, sortCache, p, p + 1, novo.sorteio, prox.sorteio);
+          trocarVaga(dstOut, sortCache, p, p + 1, novo.sorteio, prox.sorteio);
           p++;
         }
         continue;
       }
 
-      if (k == max) {
-        CandInfo pior = extrairCand(&out[k - 1], t, semente, sortCache, k - 1);
+      if (k == capEfetivo) {
+        CandInfo pior = extrairCand(&dstOut[k - 1], t, semente, sortCache, k - 1, pol);
         if (!candMelhor(&novo, &pior, t)) continue;
         p = k - 1;
       } else {
         p = k++;
       }
-      out[p] = novo.a;
+      dstOut[p] = novo.a;
       if (p < FA_SORT_CACHE) sortCache[p] = novo.sorteio;
       while (p > 0) {
-        CandInfo ant = extrairCand(&out[p - 1], t, semente, sortCache, p - 1);
+        CandInfo ant = extrairCand(&dstOut[p - 1], t, semente, sortCache, p - 1, pol);
         if (!candMelhor(&novo, &ant, t)) break;
-        trocarVaga(out, sortCache, p, p - 1, novo.sorteio, ant.sorteio);
+        trocarVaga(dstOut, sortCache, p, p - 1, novo.sorteio, ant.sorteio);
         p--;
       }
     }
@@ -704,15 +752,32 @@ int farolacha_listar_genero(FarolAchaTipo t, int maxMin, const char *genero,
     if (cat_revisao() == rev) {
       int nFim = cat_n(), ok = 1;
       for (i = 0; i < k; i++)
-        if (out[i].indice < 0 || out[i].indice >= nFim || !cat_item(out[i].indice))
+        if (dstOut[i].indice < 0 || dstOut[i].indice >= nFim || !cat_item(dstOut[i].indice))
           { ok = 0; break; }
       if (ok) {
+        if (usarSofaPool) {
+          if (k > 1 && pol && sensepolitica_ordenar_sofa) {
+            const CatItem *ptrs[64];
+            int idxs[64], m;
+            for (m = 0; m < k; m++) {
+              ptrs[m] = cat_item(dstOut[m].indice);
+              idxs[m] = m;
+            }
+            sensepolitica_ordenar_sofa(pol, ptrs, idxs, k);
+            if (k > max) k = max;
+            for (m = 0; m < k; m++) out[m] = dstOut[idxs[m]];
+          } else {
+            int m;
+            if (k > max) k = max;
+            for (m = 0; m < k; m++) out[m] = dstOut[m];
+          }
+        }
         if (revisaoOut) *revisaoOut = rev;
         return k;
       }
     }
     // O catalogo trocou no meio da leitura: descarta os indices desta volta.
-    if (k > 0) memset(out, 0, sizeof(*out) * (size_t)k);
+    if (k > 0) memset(dstOut, 0, sizeof(*dstOut) * (size_t)k);
   }
 
   if (revisaoOut) *revisaoOut = cat_revisao();

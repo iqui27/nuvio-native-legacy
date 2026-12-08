@@ -23,6 +23,7 @@ cd "$(dirname "$0")/.."
 CC_BIN="${CC:-cc}"
 SAN="${SANITIZE:-0}"
 flags=()
+politica_srcs=(src/sensepolitica.c src/senseregras.c)
 if [ "$SAN" = 1 ]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
 elif [ "$SAN" = thread ]; then
@@ -40,9 +41,10 @@ trap 'rm -rf "$work"' EXIT
 "$CC_BIN" ${flags[@]+"${flags[@]}"} -DNV_FAROLDICA_PURO -DNV_MAPA_PURO \
   tests/farol_dica.c \
   src/faroldica.c src/farolcena.c src/farolpeca.c src/faroltexto.c \
+  "${politica_srcs[@]}" \
   src/farolrec.c src/farolgosto.c src/farolficha.c src/farolinfo.c \
   src/farolacha.c src/avisodisp.c src/catalogo.c src/progresso.c \
-  src/salvos.c src/diario.c src/diarionomes.c src/dados.c src/js.c src/mapa.c \
+  src/salvos.c src/diario.c src/diarionomes.c src/jsw.c src/dados.c src/js.c src/mapa.c \
   -Isrc -O1 -g -pthread -lm \
   -Wall -Wno-deprecated-declarations -Wno-unused-function \
   -o "$bin1"
@@ -64,7 +66,7 @@ if [ "$SAN" != thread ]; then
     src/faroldica.c src/farolcena.c src/farolpeca.c src/faroltexto.c
     src/farolrec.c src/farolgosto.c src/farolficha.c src/farolinfo.c
     src/farolacha.c src/avisodisp.c src/catalogo.c src/progresso.c
-    src/salvos.c src/diario.c src/diarionomes.c src/dados.c src/js.c src/mapa.c
+    src/salvos.c src/diario.c src/diarionomes.c src/jsw.c src/dados.c src/js.c src/mapa.c
     src/homeassistiu.c
     src/focus.c src/posterprov.c src/redeurl.c
     src/colecoes.c src/catordem.c src/fileiras.c src/homefil.c
@@ -74,7 +76,7 @@ if [ "$SAN" != thread ]; then
 
   "$CC_BIN" ${flags[@]+"${flags[@]}"} -DNV_MAPA_PURO -DCURADORIA_TESTE \
     -ffunction-sections -fdata-sections "${gc_flags[@]}" \
-    tests/farol_dica_home.c "${home_srcs[@]}" \
+    tests/farol_dica_home.c "${home_srcs[@]}" "${politica_srcs[@]}" \
     -Isrc "${sdl_inc[@]}" -O1 -g -pthread -lm \
     -Wall -Wno-deprecated-declarations -Wno-unused-function \
     -o "$bin2"
@@ -118,9 +120,10 @@ rl_ini = app.index('static void renovarListaDoPlayer(void) {')
 rl_fim = app.index('\n// RETOMAR PELA FONTE', rl_ini)
 renovar_fn = app[rl_ini:rl_fim]
 
-d_ini = app.index('    if (tela == TELA_HOME && home_pediu_abrir()) {')
+d_ini = app.index('    int idx = -1, eT = 0, eE = 0;',
+                  app.index('// Pedidos de abrir um titulo, vindos de qualquer tela.'))
 d_fim = app.index('    } else if (tela == TELA_BUSCA && busca_pediu_pessoa(&pedPessoa)) {', d_ini)
-dispatch_blk = app[d_ini:d_fim] + '    }\n'
+dispatch_blk = app[d_ini:d_fim].replace('    SpotPedido pedPessoa;\n', '') + '    }\n'
 
 dd_ini = app.index('  { DeepLink dl;')
 dd_fim = app.index('\n  // Da pagina do titulo', dd_ini)

@@ -187,6 +187,32 @@ unsigned addonstats_mediana(const char *nome) {
   return m;
 }
 
+int addonstats_resumo(const char *chave, unsigned limiteMs, AddonStatsResumo *out) {
+  Reg *r;
+  unsigned v[ADDONSTATS_JANELA];
+  int k = 0;
+  if (!out) return 0;
+  memset(out, 0, sizeof *out);
+  if (!chave || !*chave) return 0;
+  pthread_mutex_lock(&trava);
+  r = achar(chave, 0);
+  if (r && r->n > 0) {
+    out->amostras = r->n;
+    out->mudasSeguidas = mudoSeg(r);
+    out->lento = lento(r, limiteMs);
+    for (int i = 0; i < r->n; i++) {
+      if (r->ok[i]) v[k++] = r->ms[i];
+    }
+    out->respostas = k;
+  }
+  pthread_mutex_unlock(&trava);
+  if (k > 0) {
+    qsort(v, (size_t)k, sizeof v[0], cmpU);
+    out->medianaMs = v[k / 2];
+  }
+  return out->amostras > 0 ? 1 : 0;
+}
+
 int addonstats_serializar(char *dst, unsigned tam) {
   unsigned usado = 0;
   int i, j;

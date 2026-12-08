@@ -8,11 +8,17 @@ if [ -n "${BIB_REV:-}" ]; then
   git show "$BIB_REV:src/biblioteca.c" > "$tmp/biblioteca.c"
   flags+=("-DBIB_FONTE=\"$tmp/biblioteca.c\"")
 fi
+if [ "$(uname -s)" = Darwin ]; then
+  cflags=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+  libs=(-Wl,-dead_strip)
+else
+  read -r -a cflags <<< "$(pkg-config --cflags sdl2 glesv2 egl)"
+  libs=(-Wl,--gc-sections -lm -pthread)
+fi
 for plat in tv android; do
   def=(); [ "$plat" = android ] && def=(-DNV_ANDROID)
-  cc ${flags[@]+"${flags[@]}"} ${def[@]+"${def[@]}"} tests/biblioteca_filtro.c src/salvos.c src/focus.c \
-    -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-    -O1 -g -ffunction-sections -fdata-sections -Wl,-dead_strip -o "$tmp/teste"
+  ${CC:-cc} "${flags[@]}" "${def[@]}" tests/biblioteca_filtro.c src/salvos.c src/focus.c src/buscanorm.c \
+    -Isrc -O1 -g -ffunction-sections -fdata-sections "${cflags[@]}" "${libs[@]}" -o "$tmp/teste"
   "$tmp/teste" | tee "$tmp/log"
   if [ "${BIB_EXIGIR_LOG:-1}" = 1 ]; then
     if ! grep -q 'modo=0 tipo=0 ocultar=1 .*total=130 .*excl_meta=0 grade=130' "$tmp/log" ||

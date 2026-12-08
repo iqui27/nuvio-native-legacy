@@ -578,10 +578,10 @@ int main(void) {
   if (!en_de("Resolver um problema")) {
     printf("FALHOU: \"Resolver um problema\" sumiu da mestra\n"); falhas++;
   }
-  // O nome proprio responde como chave tambem (Beacon na mestra).
+  // O nome proprio responde como chave tambem (Sense na mestra).
   const char *en = en_de(FT_NOME);
-  if (!en || strcmp(en, "Beacon") != 0) {
-    printf("FALHOU: FT_NOME nao responde \"Beacon\" (responde \"%s\")\n",
+  if (!en || strcmp(en, "Sense") != 0) {
+    printf("FALHOU: FT_NOME nao responde \"Sense\" (responde \"%s\")\n",
            en ? en : "(sem chave)"); falhas++;
   }
 

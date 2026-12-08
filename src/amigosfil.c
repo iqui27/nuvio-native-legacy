@@ -21,6 +21,8 @@ static void desktopSocialMenu(int index,int unused) {
 #define NV_TXT_TELA   // called inside home's text-scale layer: NV_TELA_W/H = virtual screen (escala.h)
 #include "escala.h"
 #include "layout.h"
+#include "focoprof.h"
+#include "ponteiro.h"
 #include "idioma.h"
 #include "rolagemtoque.h"
 #include <stdio.h>
@@ -360,11 +362,9 @@ static void desenhaConvite(float x0, float y, float alt, int focada, Uint32 agor
   if (w > 1180.0f) w = 1180.0f;
   r = (GfxRect){ x0, y + 12.0f, w, h };
   if (f > 0.01f) {
-    float ar, ag, ab;
-    GfxRect b = { r.x - NV_ANEL_FOCO, r.y - NV_ANEL_FOCO, r.w + 2 * NV_ANEL_FOCO, r.h + 2 * NV_ANEL_FOCO };
-    ajustes_acento(&ar, &ag, &ab);
-    if (ajustes_vidro()) gfx_vidro_cartao(r, raio, f, 1.0f);
-    else gfx_cor(b, (26.0f + NV_ANEL_FOCO) / b.h, ar, ag, ab, f);
+    r = foco_zoom(r, f);
+    gfx_vidro_elevacao(r, f, 1.0f);
+    if (layout_desktop_ativo() && !ponteiro_mouse()) foco_anel(r, raio, f, 1.0f);
   }
   if (ajustes_vidro()) gfx_vidro_folha(r, raio, 1.0f);
   else gfx_cor(r, raio, 0.155f, 0.15f, 0.185f, 0.96f);
@@ -381,11 +381,11 @@ static void desenhaConvite(float x0, float y, float alt, int focada, Uint32 agor
               "mais", 0.85f, 0.84f, 0.88f, 1.0f); }
   tx = r.x + 34.0f + 2.0f * 58.0f + 96.0f + 40.0f;
   tw = r.x + r.w - tx - (cel ? bd + 64.0f : 40.0f);
-  { TxtLinha t1 = txt_linha_corta(TXT_TITULO3, "Adicione amigos", 246, 246, 250, 255, tw);
+  { TxtLinha t1 = txt_linha_corta(TXT_TITULO3, i18n("Adicione amigos"), 246, 246, 250, 255, tw);
     float yy = r.y + 30.0f;
     txt_desenhar(t1, tx, yy);
     yy += (float)t1.h + 8.0f;
-    yy += txt_bloco(TXT_CAPTION, "Veja o que eles estão assistindo e troquem recomendações.",
+    yy += txt_bloco(TXT_CAPTION, i18n("Veja o que eles estão assistindo e troquem recomendações."),
                     200, 198, 210, tx, yy, tw, 30.0f, 1.0f, 2) + 10.0f;
     { float yOk = r.y + r.h - 30.0f - 30.0f;
     { char linha[160];

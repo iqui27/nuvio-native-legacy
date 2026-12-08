@@ -1,5 +1,6 @@
 // "Mais opcoes" da pagina do titulo — ver detmais.h.
 #include "detmais.h"
+#include "faroltexto.h"
 #include "desktop_native.h"
 #include "detail_acoes.h"
 #include "ajustes.h"
@@ -36,7 +37,7 @@
 
 // okArmado: a tecla fisica (okgesto_id) do OK descido na ilha; okLinha a
 // linha focada nesse KEYDOWN.
-static int aberto, n, foco, okArmado, okLinha;
+static int aberto, n, foco, rol, okArmado, okLinha;
 // A ACAO escolhida no menu NATIVO do macOS (detmais_escolha_nativa), entregue
 // direto a quem abriu (detmais_pediu_nativa): sem par de Return sintetico, que
 // o filtro de teclado/ponteiro poderia descartar. -1 = nenhuma.
@@ -57,13 +58,13 @@ void detmais_abrir(const int disp[DMAIS_N]) {
   n = 0;
   for (i = 0; i < DMAIS_N; i++) if (disp && disp[i]) linhas[n++] = i;
   if (!n) return;
-  aberto = 1; foco = 0; okArmado = 0; nativaPend = -1;
+  aberto = 1; foco = 0; rol = 0; okArmado = 0; nativaPend = -1;
   for (i = 0; i < DMAIS_N; i++) focoAnim[i] = 0.0f;
 }
 void detmais_fechar(void) { aberto = 0; okArmado = 0; }
 void detmais_soltar_ok(void) { okArmado = 0; }
 void detmais_zerar(void) {
-  detmais_fechar(); vis = visV = content = contentV = 0.0f;
+  detmais_fechar(); rol = 0; vis = visV = content = contentV = 0.0f;
   temOrigem = 0; tickAnt = 0;
 }
 int detmais_aberto(void) { return aberto; }
@@ -97,6 +98,9 @@ const char *detmais_rotulo(int acao) {
     case DMAIS_LEMBRAR:    return "Lembrar-me";
     case DMAIS_JUNTOS:     return "Assistir Juntos";
     case DMAIS_TRAVAR:     return "Travar série";
+    case DMAIS_COMPARAR:   return FT_COMPARAR_COM;
+    case DMAIS_MAIS_ASSIM: return FT_MAIS_ASSIM;
+    case DMAIS_NAO_PARA_MIM: return FT_NAO_E_PARA_MIM;
   }
   return "";
 }
@@ -123,8 +127,31 @@ const char *detmais_icone(int acao) {
     case DMAIS_LEMBRAR:    return "aj_bell";
     case DMAIS_JUNTOS:     return "aj_users";
     case DMAIS_TRAVAR:     return "aj_lock";
+    case DMAIS_COMPARAR:   return "aj_scale";
+    case DMAIS_MAIS_ASSIM: return "aj_thumbs-up";
+    case DMAIS_NAO_PARA_MIM: return "aj_x";
   }
   return "";
+}
+
+static float alturaMenu(void) {
+  float h = DM_PAD * 2.0f + (float)n * DM_LINHA + (float)(n > 0 ? n - 1 : 0) * DM_GAP;
+  float maxH = NV_TELA_H - DM_BORDA * 2.0f;
+  return h < maxH ? h : maxH;
+}
+static int linhasVisiveis(void) {
+  float livre = alturaMenu() - DM_PAD * 2.0f + DM_GAP;
+  int v = (int)(livre / (DM_LINHA + DM_GAP));
+  if (v < 1) v = 1;
+  return v < n ? v : n;
+}
+static void focoVisivel(void) {
+  int v = linhasVisiveis(), maxRol = n - v;
+  if (maxRol <= 0) { rol = 0; return; }
+  if (foco < rol) rol = foco;
+  else if (foco >= rol + v) rol = foco - v + 1;
+  if (rol < 0) rol = 0;
+  else if (rol > maxRol) rol = maxRol;
 }
 
 int detmais_evento(const SDL_Event *e) {
@@ -157,15 +184,16 @@ int detmais_evento(const SDL_Event *e) {
   if (okArmado && (k == SDLK_UP || k == SDLK_DOWN)) return -1;   // o OK descido segura a linha
   if (k == SDLK_UP && foco > 0) foco--;
   else if (k == SDLK_DOWN && foco + 1 < n) foco++;
-  else if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
-           k == SDLK_DELETE || k == SDLK_LEFT ||
-           e->key.keysym.scancode == NV_SCANCODE_BACK) detmais_fechar();
+  if (k == SDLK_UP || k == SDLK_DOWN) focoVisivel();
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
+      k == SDLK_DELETE || k == SDLK_LEFT ||
+      e->key.keysym.scancode == NV_SCANCODE_BACK) detmais_fechar();
   return -1;
 }
 
 GfxRect detmais_caixa(GfxRect anc) {
   GfxRect r;
-  float h = DM_PAD * 2.0f + (float)n * DM_LINHA + (float)(n > 0 ? n - 1 : 0) * DM_GAP;
+  float h = alturaMenu();
   r.w = DM_W; r.h = h;
   r.x = anc.x;
   if (r.x + r.w > NV_TELA_W - DM_BORDA) r.x = NV_TELA_W - DM_BORDA - r.w;
@@ -176,7 +204,7 @@ GfxRect detmais_caixa(GfxRect anc) {
   return r;
 }
 
-static void ptrFocar(int a, int b) { (void)b; if (aberto && a >= 0 && a < n) foco = a; }
+static void ptrFocar(int a, int b) { (void)b; if (aberto && a >= 0 && a < n) { foco = a; focoVisivel(); } }
 static void ptrFora(int a, int b) { (void)a; (void)b; detmais_fechar(); }
 
 static void pintar(GfxRect anc, float a, float p, float pc, int focoAnimado);
@@ -299,8 +327,10 @@ static void pintar(GfxRect anc, float a, float p, float pc, int focoAnimado) {
   }
   if (pc <= 0.002f) return;
   gfx_recorte(r.x, r.y, r.w, r.h);
-  for (i = 0; i < n; i++) {
-    GfxRect l = { fim.x + DM_PAD, fim.y + DM_PAD + (float)i * (DM_LINHA + DM_GAP),
+  { int visLinhas = linhasVisiveis();
+  focoVisivel();
+  for (i = rol; i < n && i < rol + visLinhas; i++) {
+    GfxRect l = { fim.x + DM_PAD, fim.y + DM_PAD + (float)(i - rol) * (DM_LINHA + DM_GAP),
                   fim.w - DM_PAD * 2.0f, DM_LINHA };
     float f = aberto && focoAnimado ? focoAnim[i] : (i == foco ? 1.0f : 0.0f);
     unsigned cor = f >= 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_66;
@@ -315,6 +345,6 @@ static void pintar(GfxRect anc, float a, float p, float pc, int focoAnimado) {
     // As linhas so recebem o ponteiro com a ilha pronta (a mesma condicao do
     // teclado e do foco observado): o primeiro foco de YZKiZ fica na 1a linha.
     if (detmais_pronto()) ponteiro_alvo(l.x, l.y, l.w, l.h, ptrFocar, NULL, i, 0);
-  }
+  } }
   gfx_sem_recorte();
 }

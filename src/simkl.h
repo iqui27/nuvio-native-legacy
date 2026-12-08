@@ -52,6 +52,7 @@
 #ifndef NV_SIMKL_H
 #define NV_SIMKL_H
 #include "catalogo.h"
+#include "farolsinal.h"
 #include "perfildados.h"
 #include "vistoep.h"
 #include <stddef.h>
@@ -130,6 +131,12 @@ typedef struct {
 // (fica o mais novo). ATE 24 titulos por chamada — e a fileira do amigo, nao
 // um arquivo.
 int simkl_ler_vistos(const char *json, SimklVisto *dst, int max);
+
+// Helpers puros (Onda 3 B) para detectar alteracao de rated_at em /sync/activities
+// e extrair notas pessoais de /sync/ratings (-1 em JSON invalido/truncado).
+int simkl_atividades_notas_mudaram(const char *velho, const char *novo);
+int simkl_ler_notas(const char *json, FarolNotaSync *dst, int max,
+                    char *maisNovaOut, size_t maisNovaCap);
 
 // O visto de OUTRO perfil desta conta, LENDO O ARQUIVO DO PERFIL PEDIDO
 // (simkl-p<N>.txt) sem copiar o token para o perfil ativo nem mexer no estado

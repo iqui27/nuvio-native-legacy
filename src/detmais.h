@@ -22,15 +22,14 @@
 #include <SDL2/SDL.h>
 #include "gfx.h"
 
-// Ordem FIXA das linhas = a da prancha YZKiZ (Fluxo 02, Lote 1): Sources for
-// S2:E2, Add to a list, Play from the beginning, Rewatch from the start (ou
-// End rewatch), Mark as watched, Read synopsis, More like this, Recommend to a
-// friend, Change artwork, Page style. As do fim sao as linhas de antes que a
-// prancha nao tem: no hero [spec] o Trailer e o Rate viraram circulares e nao
-// entram aqui; o resto continua onde o hero legado (retrato, servidor) as usa.
+// Ordem FIXA das linhas = a da prancha YZKiZ (Fluxo 02, Lote 1), com as
+// acoes Sense/Farol preservadas depois de "Mais assim": a prancha manda a
+// ordem do miolo; as recomendacoes integradas continuam disponiveis sem
+// remover o contrato novo do hero.
 enum { DMAIS_FONTES = 0, DMAIS_LISTA, DMAIS_INICIO, DMAIS_REWATCH, DMAIS_REWATCH_FIM,
        DMAIS_VISTO, DMAIS_VISTO_SAI, DMAIS_SINOPSE, DMAIS_EXPLORAR, DMAIS_RECOMENDAR,
        DMAIS_ARTE, DMAIS_ESTILO,
+       DMAIS_COMPARAR, DMAIS_MAIS_ASSIM, DMAIS_NAO_PARA_MIM,
        DMAIS_TRAILER, DMAIS_NOTA, DMAIS_LEMBRAR, DMAIS_JUNTOS, DMAIS_TRAVAR, DMAIS_TRILHA,
        DMAIS_N };
 

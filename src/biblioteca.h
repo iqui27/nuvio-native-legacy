@@ -14,11 +14,14 @@ void biblioteca_retomar(void);
 void biblioteca_acao_barra(int); // iPhone: 10 = Ordenar, 11 = Filtrar (barra do sistema)
 void biblioteca_abrir_listas(void);
 void biblioteca_abrir_sessao(void); // foco/fonte transitorios; conserva preferencias
+void biblioteca_abrir_da_home(int fonteAjuste, int ordemFil, int ocultarVistos);
 void biblioteca_evento(const SDL_Event *e);
 void biblioteca_atualizar(float dt, Uint32 agora);
 void biblioteca_desenhar(Uint32 agora);
 int  biblioteca_quer_sair(void);   // 1 quando o Back deve fechar a tela
 int  biblioteca_pediu_relogio(void);
+// OK em "Connect Trakt" no vazio de Colecoes: o app abre Ajustes no Trakt.
+int  biblioteca_pediu_trakt(void);
 void biblioteca_encerrar(void);
 // Headless navigation checks: actual row/column and selected action.
 void biblioteca_teste_foco(int *fileira, int *coluna, int *acao);

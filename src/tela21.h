@@ -78,7 +78,7 @@ static inline void t21_inicio(float *x, float *w) {
 // Opaque, rimless card (seat cards over artwork); t21_ilha's solid branch.
 static inline void t21_ilha_solida(GfxRect r, float raioPx, float a) {
   if (r.w <= 0 || r.h <= 0 || a <= .002f) return;
-  float raio = raioPx / fminf(r.w, r.h);
+  float raio = raioPx / r.h;
   gfx_sombra_sob((GfxRect){r.x - 16, r.y - 4, r.w + 32, r.h + 30},
                 1, 0, .5f, 0, 0, 0, .36f * a, r, raioPx, a);
   gfx_cor(r, raio, .071f, .075f, .086f, .98f * a);
@@ -87,8 +87,11 @@ static inline void t21_ilha_solida(GfxRect r, float raioPx, float a) {
 }
 
 static inline void t21_ilha(GfxRect r, float raioPx, float a) {
-  if (ajustes_vidro() && r.w > 0 && r.h > 0 && a > .002f) { plrui_material(r, raioPx, 0, a); return; }
-  t21_ilha_solida(r, raioPx, a);
+  if (r.w <= 0 || r.h <= 0 || a <= .002f) return;
+  float raio = raioPx / r.h;
+  gfx_sombra_sob((GfxRect){r.x - 16, r.y - 4, r.w + 32, r.h + 30},
+                1, 0, .5f, 0, 0, 0, .36f * a, r, raioPx, a);
+  gfx_material_tv(r, raio, GFX_MAT_ILHA, a);
 }
 
 static inline void t21_ilha_folha(GfxRect r, float raioPx, float a) {
@@ -96,14 +99,7 @@ static inline void t21_ilha_folha(GfxRect r, float raioPx, float a) {
   float raio = raioPx / r.h;
   gfx_sombra_sob((GfxRect){r.x - 16, r.y - 4, r.w + 32, r.h + 30},
                 1, 0, .5f, 0, 0, 0, .36f * a, r, raioPx, a);
-  if (ajustes_vidro()) {
-    // Glass first, so it blurs the real backdrop; then the mock body
-    // (--glass rgba(14,15,18,.91)) over it: art behind never beats the text.
-    gfx_vidro(r, raio, GFX_VIDRO_ILHA, .06f, GFX_VIDRO_DENS_MODAL * gfx_vidro_opacidade(), a);
-    gfx_cor(r, raio, .055f, .059f, .071f, .91f * a);
-  } else gfx_cor(r, raio, .071f, .075f, .086f, .98f * a);
-  gfx_luz_canto(r, raio, r.w * .22f, -r.h * .40f, fmaxf(r.w, r.h) * .62f,
-                1, 1, 1, .04f * a);
+  gfx_material_tv(r, raio, GFX_MAT_MODAL, a);
 }
 
 // Text in approved fixed panel geometry still follows the user's text scale.

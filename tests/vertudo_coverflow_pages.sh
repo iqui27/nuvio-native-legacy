@@ -18,16 +18,16 @@ code = r'''
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#define VT_MAX 32
+#define VT_UI_MAX 32
 #define VT_LAY_FLUXO 2
 typedef struct { char imdb[64], tipo[8]; long tmdb; int year; } CatItem;
 typedef struct { char id[64], tipo[8]; long tmdb; } VtChave;
-static CatItem items[VT_MAX];
+static CatItem items[VT_UI_MAX];
 static int n, done, lay=VT_LAY_FLUXO, foco, focoLembrado=-1;
-static int order[VT_MAX], orderN=-1, celLay=-1, celN, hold;
+static int order[VT_UI_MAX], orderN=-1, celLay=-1, celN, hold;
 static unsigned revision, gradeRevisao;
 static int gradeRevisaoValida, fluxoPendente;
-static VtChave focoChave, fluxoChaves[VT_MAX];
+static VtChave focoChave, fluxoChaves[VT_UI_MAX];
 static int fluxoChavesN;
 static int nItens(void) { return n; }
 static unsigned desc_vertudo_revisao(void) { return revision; }

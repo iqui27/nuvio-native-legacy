@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <fcntl.h>
+#include <stdint.h>
 #include <time.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -155,6 +156,25 @@ int main(void) {
     assert(!strncmp(b, "sinal=0x", 8) && strstr(b, "addr=0x10")); }
   assert(queda_relatar(arq));
   assert(access(arq, F_OK) != 0);              // lido uma vez so
+#if defined(__linux__) && defined(__x86_64__)
+  // Optimized/non-frame-pointer x86_64 binaries may hold an arbitrary RBP value
+  // (e.g. -8 -> fp + 2*word overflows). The handler must not double-fault.
+  f = fork();
+  if (f == 0) {
+    queda_armar(arq);
+    __asm__ __volatile__("movq $-8, %%rbp\n\tmovl $1, (%0)"
+                         :
+                         : "r"((uintptr_t)0x28)
+                         : "memory");
+    _exit(0);
+  }
+  waitpid(f, &st, 0);
+  assert(WIFSIGNALED(st));
+  { FILE *g = fopen(arq, "rb"); char b[256] = ""; assert(g); fread(b, 1, sizeof b - 1, g); fclose(g);
+    assert(!strncmp(b, "sinal=0x", 8) && strstr(b, "addr=0x28")); }
+  assert(queda_relatar(arq));
+  assert(access(arq, F_OK) != 0);
+#endif
   // Relato com mapa: o endereco vira modulo+deslocamento.
   { FILE *g = fopen(arq, "wb");
     fputs("sinal=0xb codigo=0x1 addr=0x0 pc=0x10234 lr=0x76f01010 sp=0x7e000000\n"

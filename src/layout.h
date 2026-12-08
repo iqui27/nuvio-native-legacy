@@ -100,6 +100,9 @@ static inline int layout_desktop_ativo(void) {
   return 0;
 #endif
 }
+static inline int layout_tv_ativo(void) {
+  return !layout_desktop_ativo() && !layout_modo_mobile();
+}
 
 // System insets per edge (start, top, end, bottom) in layout units: the iOS
 // vertical bar, the under-display camera, the home indicator. Art may run
