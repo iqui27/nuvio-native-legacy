@@ -905,6 +905,9 @@ static void heroTrailerMarcarTocou(const char *imdb) {
 //      home (heroAutoDesligado, zerado quando as fileiras voltam a aparecer
 //      depois de uma ausencia). Avancar continua so reiniciando os relogios 3 e 4.
 static int heroAutoDesligado;
+// Trava do harness de provas (home_teste_carrossel_parado): igual ao desligado
+// mas ninguem rearma — o reentra em render lento devolvia o carrossel.
+static int heroTesteParado;
 static char   heroTrailerYoutubeId[16];
 static int heroTrailerSegurando(Uint32 agora);
 static int heroTrailerTocando(void);
@@ -4847,6 +4850,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
     } else if (alvo < 0 && agora >= heroTrocaEm && !m6HeroParado &&
                (!focoHero || agora - heroUltTecla >= HOME_HERO_OCIO_MS) &&
                !heroAutoDesligado &&
+               !heroTesteParado &&
                // Com o trailer tocando, preparando ou ainda dentro da janela
                // finita de fonte, o carrossel espera. Se o ajuste for desligado
                // ou o prazo vencer, heroTrailerSegurando libera a rotacao no
@@ -4893,6 +4897,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
       const int seg = heroTrailerSegurando(agora);
       const int tocando = heroTrailerTocando();
       if (alvo < 0 && heroDesejado < 0 && !heroAutoDesligado && janela && !m6HeroParado &&
+          !heroTesteParado &&
           (!focoHero || agora + NV_HERO_PRE_MS - heroUltTecla >= HOME_HERO_OCIO_MS) &&
           (!seg || !tocando)) {
         int total = heroNLista();
@@ -10872,7 +10877,16 @@ float home_scroll_y_dbg(void) { return scrollY; }
 // de heroAutoDesligado da seta esquerda) sem navegar. As capturas em repouso
 // nao podem cair no meio de um deslize — duas artes abertas na emenda leem
 // como costura vertical na prova.
-void home_teste_carrossel_parado(int parado) { heroAutoDesligado = parado ? 1 : 0; }
+//
+// heroAutoDesligado NAO BASTA: no software rendering cada quadro passa de 1,5
+// s de relogio, o reentra lê isso como "voltou de outra tela" a cada poucos
+// quadros e rearma o carrossel — o Widow's Bay que invadia o ORRNq (que so
+// aceita o Fallout da posicao inicial). A trava propria do harness ninguem
+// rearma.
+void home_teste_carrossel_parado(int parado) {
+  heroTesteParado = parado ? 1 : 0;
+  heroAutoDesligado = parado ? 1 : 0;
+}
 int home_brilhos_ativos(int r, float outAlfa[4]) {
   if (outAlfa) for (int i = 0; i < 4; i++) outAlfa[i] = 0.0f;
   if (r < 0 || r >= nFileiras || r >= MAX_FIL) return 0;

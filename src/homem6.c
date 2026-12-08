@@ -421,11 +421,17 @@ static void selo(GfxRect cartao, float dir, const char *txt, float a) {
 // "1h 26min left" / "18min left" (CvhTB: temporada/episodio desce para o subtitulo).
 static void textoRestam(const CatItem *ci, char *out, size_t n) {
   int h = ci->restanteMin / 60, m = ci->restanteMin % 60;
+  char resto[64];
   out[0] = 0;
   if (ci->restanteMin <= 0) return;
-  if (h && m) snprintf(out, n, i18n("%dh %dmin Restantes"), h, m);
-  else if (h) snprintf(out, n, i18n("%dh Restantes"), h);
-  else snprintf(out, n, i18n("%dmin Restantes"), m);
+  resto[0] = 0;
+  if (h && m) snprintf(resto, sizeof resto, i18n("%dh %dmin Restantes"), h, m);
+  else if (h) snprintf(resto, sizeof resto, i18n("%dh Restantes"), h);
+  else snprintf(resto, sizeof resto, i18n("%dmin Restantes"), m);
+  // OcDC2/j1iCL: em serie o selo abre com "S1E1 ·" antes do tempo que falta.
+  if (m6_dinamica() && !strcmp(ci->tipo, "series") && ci->temporada > 0 && ci->episodio > 0)
+    snprintf(out, n, "S%dE%d \xc2\xb7 %s", ci->temporada, ci->episodio, resto);
+  else snprintf(out, n, "%s", resto);
 }
 
 // --- os estilos ---------------------------------------------------------------
@@ -561,7 +567,9 @@ static void paisagem(const M6Cartao *k) {
       selo(r, 18.0f, rest, a);
       unsigned corTit = k->arte ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
       TxtLinha t = txtTokCorta(TXT_M6_LABEL, ci->titulo, corTit, tw);
-      if (ci->temporada > 0 && ci->episodio > 0) {
+      // Dinamica (OcDC2/j1iCL): o "S1E1 ·" ja mora no selo de tempo, entao a
+      // linha "Season x · Episode y" embaixo do titulo nao se repete.
+      if (ci->temporada > 0 && ci->episodio > 0 && !m6_dinamica()) {
         char tTemp[48], tEp[48], sub[112];
         snprintf(tTemp, sizeof tTemp, i18n("Temporada %d"), ci->temporada);
         snprintf(tEp, sizeof tEp, i18n("Episódio %d"), ci->episodio);
