@@ -547,7 +547,8 @@ void teclado_segredo(int liga) {
 int  teclado_mascarado(void) { return mascarar; }
 
 const char *teclado_alfabeto(void) { return ALFABETO; }
-int teclado_aberto(void) { return aberto; }
+static int fechandoFluxo00;
+int teclado_aberto(void) { return aberto || fechandoFluxo00; }
 int teclado_foco_campo(void) { return fileira < 0 ? coluna + 1 : 0; }
 int teclado_camada(void) { return camada; }
 int teclado_foco_tipo(void) {
@@ -563,6 +564,7 @@ const char *teclado_texto(void) { return texto; }
 void teclado_esquecer(void) { volatile char *p = texto; size_t k = sizeof texto; while (k--) *p++ = 0; n = 0; cursorApp = -1; }
 
 int teclado_resultado(void) {
+  if (fechandoFluxo00) return TECLADO_NADA;
   int r = resultado;
   resultado = TECLADO_NADA;
   return r;
@@ -657,6 +659,7 @@ static void abrirCom(const char *titulo, const char *dica, int max,
   fileira = 0; coluna = 0; colunaAntes = 0;
   voltaF = voltaC = 0; barraAntes = -1;
   medido = 0;
+  fechandoFluxo00 = 0;
   resultado = TECLADO_NADA;
   confirmarVazio = 0;
   maxN = max > 0 && max <= TECLADO_LONGO ? max : TECLADO_MAX;
@@ -775,6 +778,12 @@ static int teNativo(void) {
 static int teNativo(void) { return 0; }
 #endif
 static void fechar(int r) {
+#ifndef NV_DESKTOP_UI
+  fechandoFluxo00 = fluxo00 && !imeCredencial && anim >= 0.01f;
+#ifdef NV_TOUCH_UI
+  if (teTelefoneIme()) fechandoFluxo00 = 0;
+#endif
+#endif
   if (imeCredencial) anim = 0.0f;
   aberto = 0;
   pendIme = imeCredencial = 0;
@@ -1306,6 +1315,12 @@ static void teclado_atualizar_(float dt, Uint32 agora) {
     // .tpk com "Teclado: Do sistema": Voltar no teclado da Samsung fecha a modal,
     // em vez de mostrar a grade do app (que nesse ajuste fica desligada).
     else if (r == ST_CANCELOU && !voz && st_teclado_so_sistema()) fechar(TECLADO_CANCELOU);
+  }
+  if (fechandoFluxo00) {
+    float ms = ajustes_animacoes_reduzidas() ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_EXIT_MS;
+    anim = fmaxf(0.0f, anim - fmaxf(0.0f, dt) * 1000.0f / ms);
+    if (anim <= 0.0001f) { anim = 0; fechandoFluxo00 = 0; }
+    return;
   }
   { float alvo = (aberto && celb_embutido(CELB_TECLADO)) ? 1.0f : 0.0f;
     animQr = ajustes_animacoes_reduzidas() ? alvo : anim_mola(animQr, alvo, dt, NV_MOLA_TELA); }
@@ -2021,7 +2036,7 @@ static float teSpecRodape(float x, float base, float largura, float a) {
 }
 
 static void teSpecDesenharTecla(int f, int c, GfxRect r, float a, float ar, float ag, float ab) {
-  int foco = aberto && fileira == f && coluna == c;
+  int foco = fileira == f && coluna == c;
   int caractere = ehChar(f) && c < nCel[camada][f];
   int modificador = ehCamadas(f) ? teclaCam[c] : -1;
   int ligado = (modificador == TE_K_CAIXA && caixa) || (modificador == TE_K_SINAIS && camada);
@@ -2083,7 +2098,7 @@ static float teSpecDica(float x, float y, float largura, float a) {
 
 static void teSpecDesenhar(void) {
   if (imeCredencial || anim < 0.01f) return;
-  float a = anim_suave(anim), esq = semCel || perfilNome ? TE_SPEC_CRED_W : TE_SPEC_NOME_W;
+  float a = fechandoFluxo00 && ajustes_animacoes_reduzidas() ? anim : anim_suave(anim), esq = semCel || perfilNome ? TE_SPEC_CRED_W : TE_SPEC_NOME_W;
   float gradeH = teSpecTecla(nFileiras - 1, 0).y + TE_SPEC_TECLA;
   float pad = NV_SP_FLOW00_PANEL, w = esq + NV_SP_COLUMNS + teSpecGradeW() + 2 * pad, h = gradeH + 2 * pad;
   float anterior = gfx_escala();
@@ -2094,7 +2109,7 @@ static void teSpecDesenhar(void) {
   GfxRect p = { (telaW - w) * 0.5f, (telaH - h) * 0.5f, w, h };
   float raio = NV_R_ISLAND, ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
-  if (aberto && ponteiro_ativo()) {
+  if (teclado_aberto() && ponteiro_ativo()) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, telaW, telaH, NULL, NULL, 0, 0);
   }

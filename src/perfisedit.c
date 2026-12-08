@@ -47,6 +47,9 @@ static int focoLista, direto;
 static char nomeNovo[64];
 static int tecladoPara, corNova;
 static float anim, animFocoCor[PEX_COR_TOTAL];
+static float nivelP, nivelV;
+static int nivelSentido, desenhaAntigo;
+static struct { PEXEstado est; int foco, alvo, cor; } nivelAtual, nivelAnterior;
 
 typedef struct {
   PerfisPush lista[CONTA_PERFIL_MAX];
@@ -106,6 +109,8 @@ void perfisedit_abrir(int adicionar) {
   alvo = -1;
   tecladoPara = 0;
   anim = 0;
+  nivelP = 1; nivelV = 0;
+  nivelAtual.est = PEX_LISTA;
   corNova = 0;
   nomeNovo[0] = 0;
   memset(animFocoCor, 0, sizeof animFocoCor);
@@ -315,7 +320,16 @@ void perfisedit_atualizar(float dt, Uint32 agora) {
   atenderTeclado();
   if (!aberto) return;
   int reduzida = ajustes_animacoes_reduzidas();
-  anim = anim_reduzida(anim_mola(anim, 1, dt, NV_MOTION_VEIL_K), 1, reduzida);
+  if (nivelAtual.est != est) {
+    nivelAnterior = nivelAtual;
+    nivelSentido = est > nivelAtual.est ? 1 : -1;
+    nivelP = nivelV = 0;
+  }
+  nivelAtual.est = est;
+  nivelAtual.foco = foco; nivelAtual.alvo = alvo; nivelAtual.cor = corNova;
+  float fade = fmaxf(0, dt) * 1000 / NV_MOTION_FADE_REDUCED_MS;
+  nivelP = reduzida ? fminf(1, nivelP + fade) : anim_mola2(&nivelV, nivelP, 1, dt, NV_MOTION_GLIDE_W);
+  anim = reduzida ? fminf(1, anim + fade) : anim_mola(anim, 1, dt, NV_MOTION_VEIL_K);
   for (int i = 0; i < PEX_COR_TOTAL; i++) {
     float destino = est == PEX_COR && foco == i ? 1 : 0;
     animFocoCor[i] = anim_reduzida(anim_mola(animFocoCor[i], destino, dt, NV_MOTION_FOCUS_K), destino, reduzida);
@@ -396,7 +410,7 @@ static void desenharLinhas(GfxRect painel, int linhas, float linhaH, float gap, 
     txt_desenhar_alpha(t, tx, r.y + (r.h - t.h) * 0.5f, a);
     if (protegido)
       perfis_ui_selo_pin(tx + t.w + NV_SP_ITEMS, r.y + r.h * 0.5f, 1, a);
-    ponteiro_alvo(r.x, r.y, r.w, r.h, lista ? focarLista : focarAcao, NULL, i, 0);
+    if (!desenhaAntigo && !gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, lista ? focarLista : focarAcao, NULL, i, 0);
   }
 }
 
@@ -435,7 +449,7 @@ static void desenharCores(GfxRect painel, float a) {
       perfis_ui_icone((GfxRect){ cx - glifo * 0.5f, cy - glifo * 0.5f, glifo, glifo },
                        "aj_check", NV_C_GLASS_FG, a);
     }
-    ponteiro_alvo(r.x, r.y, r.w, r.h, focarCor, NULL, i, 0);
+    if (!desenhaAntigo && !gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, focarCor, NULL, i, 0);
   }
   perfis_ui_hint(x, painel.y + painel.h - PEX_PAD - NV_TXT_BODY_SIZE, "Voltar", "Voltar", 0, a);
 }
@@ -468,21 +482,11 @@ static void desenharConfirma(GfxRect painel, float a) {
     TxtLinha t = txt_linha_corta_bruta(PERFIS_TXT(LABEL), i18n(i == 0 ? "Cancelar" : "Remover"),
                                       GFX_RGB_BYTES(tinta), 255, w - 2 * NV_SP_ITEMS);
     perfis_ui_texto(t, r, a);
-    ponteiro_alvo(r.x, r.y, r.w, r.h, focarConfirma, NULL, i, 0);
+    if (!desenhaAntigo && !gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, focarConfirma, NULL, i, 0);
   }
 }
 
-void perfisedit_desenhar(Uint32 agora) {
-  if (!aberto || anim < 0.004f) return;
-  if (teclado_aberto()) {
-    teclado_desenhar(agora);
-    return;
-  }
-  float a = anim;
-  ponteiro_camada();
-  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
-  perfis_ui_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, NV_C_BG_NEUTRAL, 0.72f * a);
-
+static void desenharNivel(Uint32 agora, float a) {
   float w = fminf(PEX_LARG, NV_TELA_W - 2 * NV_SP_ITEMS);
   int linhas = est == PEX_ACAO ? (podeRemover() ? 3 : 2) : perfis_n() + podeAdicionar();
   float gap = NV_SP_BLOCKS, linhaH = PEX_LINHA_H;
@@ -527,4 +531,29 @@ void perfisedit_desenhar(Uint32 agora) {
     perfis_ui_hint(painel.x + PEX_PAD, painel.y + h - PEX_PAD - NV_TXT_BODY_SIZE,
                   "Voltar", est == PEX_LISTA ? "Fechar" : "Voltar à lista", 0, a);
   }
+}
+
+void perfisedit_desenhar(Uint32 agora) {
+  if (!aberto || anim < 0.004f) return;
+  if (teclado_aberto()) { teclado_desenhar(agora); return; }
+  ponteiro_camada();
+  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
+  perfis_ui_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, NV_C_BG_NEUTRAL, 0.72f * anim);
+  int red = ajustes_animacoes_reduzidas();
+  float old = red ? 1 - nivelP : fmaxf(0, 1 - 2.5f * nivelP);
+  float op = red ? nivelP : anim_clamp((nivelP - 0.25f) / 0.75f, 0, 1);
+  if (old > 0.001f && nivelAnterior.est != est) {
+    PEXEstado e = est;
+    int f = foco, d = alvo, c = corNova;
+    est = nivelAnterior.est; foco = nivelAnterior.foco;
+    alvo = nivelAnterior.alvo; corNova = nivelAnterior.cor;
+    desenhaAntigo = 1;
+    desenharNivel(agora, anim * old);
+    desenhaAntigo = 0;
+    est = e; foco = f; alvo = d; corNova = c;
+  }
+  float dx = red ? 0 : nivelSentido * NV_MOTION_ENTER_DY * (1 - nivelP);
+  if (fabsf(dx) > 0.05f) gfx_transformar(0, 0, 1, dx, 0);
+  desenharNivel(agora, anim * op);
+  if (fabsf(dx) > 0.05f) gfx_sem_transformar();
 }

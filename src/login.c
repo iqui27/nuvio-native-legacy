@@ -86,6 +86,24 @@ static int senhaVisivel;         // "Mostrar" na senha (campo e modal)
 static int saiu;                 // Exit sem servidor: sai UMA vez
 static float pulso;
 static AnimBorda bordaH, bordaV;
+static float entradaTempo, troca, trocaVel, painelW, painelH, painelVW, painelVH;
+static float sucessoTempo, saida;
+static float codigoOp, codigoChegada, codigoVel;
+static char codigoAnterior[16], codigoMostrado[16];
+static int telaMotion, telaAnterior;
+static int medirPainel, somenteConteudo, vidroMotion, conteudoAntigo;
+static float entradaColuna[3];
+static GfxRect painelAlvo;
+
+enum { LV_EMAIL_MOTION = LV_EXPIRADO + 1 };
+
+static float glideTempo(float t) {
+  float x = NV_MOTION_GLIDE_W * fmaxf(0.0f, t);
+  return 1.0f - (1.0f + x) * expf(-x);
+}
+static float fadeReduzido(float t) {
+  return anim_clamp(t * 1000.0f / NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f);
+}
 
 // O e-mail: minusculas (o servidor compara sem caixa), digitos e o que um
 // endereco usa. A senha: todo ASCII imprimivel, com espaco — e a senha que a
@@ -453,7 +471,13 @@ static int gerarTexQr(void) {
 
 void login_iniciar(void) {
   int i;
-  pulso = 0.0f;
+  pulso = entradaTempo = sucessoTempo = saida = 0.0f;
+  painelW = painelH = painelVW = painelVH = trocaVel = 0.0f;
+  troca = codigoOp = codigoChegada = 1.0f;
+  codigoVel = 0.0f;
+  codigoAnterior[0] = codigoMostrado[0] = 0;
+  telaMotion = telaAnterior = -1;
+  painelAlvo = (GfxRect){0};
   modo = LG_QR; foco = LE_EMAIL; focoQr = QF_EMAIL; vistaAnt = -1; campoAberto = -1;
   aviso[0] = 0; esperando = 0; mostrarErroEmail = 0; saiu = 0;
   senhaVisivel = 0;
@@ -543,7 +567,11 @@ static void eventoQr(SDL_Keycode k, int ok, int voltar) {
       // NOVO CODIGO: quem ditou errado, ou desconfia que o codigo vazou, troca
       // na hora. Durante a renovacao o OK nao pede outro.
       if (renovando == 1) break;
-      if (lgRenovar()) { renovando = 1; renovandoDesde = SDL_GetTicks(); }
+      if (lgRenovar()) {
+        snprintf(codigoAnterior, sizeof codigoAnterior, "%s", codigoMostrado);
+        codigoMostrado[0] = 0;
+        renovando = 1; renovandoDesde = SDL_GetTicks();
+      }
       break;
     case QF_RETRY: lgComecar(); break;
     default: break;
@@ -554,6 +582,7 @@ void login_evento(const SDL_Event *e) {
   SDL_Keycode k;
   int ok, voltar;
   if (teclado_aberto() || campoAberto >= 0) { teclado_evento(e); return; }
+  if (lgLogada()) return;
   if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   // OK RETIDO NUNCA REPETE, em nenhuma camada.
@@ -580,12 +609,30 @@ void login_atualizar(float dt, Uint32 agora) {
                       ajustes_login_codigo());
   }
   qrResolver();
+  dt = anim_clamp(dt, 0.0f, 0.05f);
+  int red = ajustes_animacoes_reduzidas();
   if (lgCodigo()[0] || lgEstado() != SES_AGUARDANDO)
     renovando = 0;
   else if (renovando == 1 &&
            (lgRedeFalhou() || (int32_t)(agora - renovandoDesde) > 20000))
     renovando = 2;
-  pulso += dt;
+  pulso = fmodf(pulso + dt, NV_MOTION_BREATHE_MS / 1000.0f);
+  entradaTempo += dt;
+  if (lgLogada()) {
+    sucessoTempo += dt;
+    float t = fmaxf(0.0f, sucessoTempo - 0.360f);
+    saida = anim_clamp(t * 1000.0f / (red ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_EXIT_MS), 0, 1);
+  } else sucessoTempo = saida = 0.0f;
+  if (lgCodigo()[0] && strcmp(codigoMostrado, lgCodigo())) {
+    snprintf(codigoMostrado, sizeof codigoMostrado, "%s", lgCodigo());
+    codigoChegada = codigoAnterior[0] ? 0.0f : 1.0f;
+    codigoVel = 0.0f;
+  }
+  codigoOp = red ? anim_clamp(codigoOp + (renovando == 1 ? -1 : 1) * dt * 1000.0f /
+                              NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f) :
+             anim_mola(codigoOp, renovando == 1 ? 0.0f : 1.0f, dt, NV_MOTION_FOCUS_K);
+  codigoChegada = red ? fminf(1, codigoChegada + dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS) :
+                  anim_mola2(&codigoVel, codigoChegada, 1, dt, NV_MOTION_GLIDE_W);
   anim_borda_passo(&bordaH, dt, 0);
   anim_borda_passo(&bordaV, dt, 0);
   teclado_atualizar(dt, agora);
@@ -626,6 +673,19 @@ void login_atualizar(float dt, Uint32 agora) {
   if ((int)v != vistaAnt) {
     focoQr = focoInicial(v);
     vistaAnt = (int)v;
+  }
+  int visual = modo == LG_EMAIL && lgNuvem() && !lgLogada() ? LV_EMAIL_MOTION : (int)v;
+  if (visual != telaMotion) {
+    telaAnterior = telaMotion;
+    telaMotion = visual;
+    troca = telaAnterior < 0 ? 1.0f : 0.0f;
+    trocaVel = 0.0f;
+  }
+  troca = red ? fminf(1, troca + dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS) :
+          anim_mola2(&trocaVel, troca, 1, dt, NV_MOTION_GLIDE_W);
+  if (painelAlvo.w > 0.0f) {
+    painelW = anim_mola2_reduzida(&painelVW, painelW, painelAlvo.w, dt, NV_MOTION_GLIDE_W, red);
+    painelH = anim_mola2_reduzida(&painelVH, painelH, painelAlvo.h, dt, NV_MOTION_GLIDE_W, red);
   }
   if (focoQr >= 0 && !alvoExiste(focoQr)) focoQr = focoInicial(v);
   for (i = 0; i < LE_N; i++)
@@ -698,7 +758,7 @@ static void cta(GfxRect r, const char *rot, const char *icone, float k, int foca
   int cr, cg, cb;
   unsigned tinta = tintaFocoLogin();
   TxtLinha l;
-  if (focar) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, NULL, alvo, 0);
+  if (focar && !conteudoAntigo && !gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, NULL, alvo, 0);
   r.x += deslocX(focado); r.y += deslocY(focado);
   ajustes_acento(&ar, &ag, &ab);
   loginAcentoFocado(ar, ag, ab, principal, &fr, &fg, &fb);
@@ -751,7 +811,10 @@ static int cartao(GfxRect c) {
   gfx_rect(s, 0, GFX_SOMBRA, 1.0f, 2.0f * LG_SOMBRA_BLUR, 0, ((float)NV_R_ISLAND + LG_SOMBRA_BLUR) / s.h,
            GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW));
   vidro = ajustes_vidro() && backdropDesfocado(c, (float)NV_R_ISLAND, 1.0f);
+  float grupo = gfx_opacidade_grupo;
+  gfx_opacidade_grupo = 1;
   desenharVeus();
+  gfx_opacidade_grupo = grupo;
   corRet(c, (float)NV_R_ISLAND, vidro ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, 1.0f);
   aro(c, (float)NV_R_ISLAND, NV_C_GLASS_DIVIDER, 1.0f);
   return vidro;
@@ -786,7 +849,7 @@ static float cabecalho(float x, float y, float larg, const char *kicker, const c
     }
     y += caixa + (float)NV_SP_BUTTONS;
   }
-  if (desenhar) linha(LG_TXT(DISPLAY), LG_CAIXA(DISPLAY, LG_LEAD_AUTO), "Entrar na sua conta",
+  if (desenhar && !somenteConteudo) linha(LG_TXT(DISPLAY), LG_CAIXA(DISPLAY, LG_LEAD_AUTO), "Entrar na sua conta",
                       NV_C_GLASS_FG, x, y, larg, 1, 1.0f);
   y += LG_CAIXA(DISPLAY, LG_LEAD_AUTO);
   if (sub) {
@@ -887,7 +950,8 @@ static void desenharSemServidor(void) {
   float h = LG_PAD + hCab + LG_GAP + hBloco + LG_GAP + LG_CTA_H + LG_GAP + hDica + LG_PAD, x, y;
   GfxRect c = cartaoCentrado(LG_CARTAO_W, h);
   in = c.w - 2.0f * LG_PAD;
-  int vidro = cartao(c);
+  if (medirPainel) { painelAlvo = c; return; }
+  int vidro = vidroMotion;
   x = c.x + LG_PAD; y = c.y + LG_PAD;
   y += cabecalho(x, y, in, "BEM-VINDO", NULL, 1) + LG_GAP;
   y += blocoEstado(x, y, in, "aj_server-off", 1, "O login não está disponível",
@@ -920,7 +984,8 @@ static void desenharEstadoQr(LgVista v) {
       (n ? LG_GAP + n * LG_CTA_H + (n - 1) * (float)NV_SP_BUTTONS : 0.0f) + LG_PAD;
   c = cartaoCentrado(LG_CARTAO_W, h);
   in = c.w - 2.0f * LG_PAD;
-  int vidro = cartao(c);
+  if (medirPainel) { painelAlvo = c; return; }
+  int vidro = vidroMotion;
   x = c.x + LG_PAD; y = c.y + LG_PAD;
   y += cabecalho(x, y, in, NULL, NULL, 1) + LG_GAP;
   y += blocoEstado(x, y, in, icone, erro, msg, NULL, NULL, giro, 1, vidro);
@@ -959,7 +1024,9 @@ static void colunaQr(float x, float y, float larg, int vidro) {
     GfxRect r = { cx - lado * 0.5f, y + recuo, lado, lado };
     corRet(papel, (float)NV_R_CONTAINER, NV_C_QR_PAPER, 1.0f);
     gfx_tex_aspect_atual = 0.0f;   // 1:1, sem recorte
+    GfxRecorteAnt recorte = gfx_recorte_dentro(r.x, r.y, r.w, r.h * entradaColuna[1]);
     gfx_rect(r, texQr, GFX_SNAP, 0, 0.0f, 0.0f, 0.0f, 0, 0, 0, 1.0f);
+    gfx_recorte_voltar(recorte);
   } else {
     // gn4Wi: a placa de vidro no lugar do papel, com o aviso. Nenhum alvo
     // invisivel: a pilula do e-mail continua sendo o unico.
@@ -982,10 +1049,10 @@ static void colunaQr(float x, float y, float larg, int vidro) {
   { TxtLinha l = txt_linha(LG_TXT(CAPTION), "Aguardando a autorização…", GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
     float ponto = 2.0f * (float)NV_R_FLOW00_DOT, gap = (float)NV_SP_IN_BADGE;
     float total = ponto + gap + l.w, xx = cx - total * 0.5f;
-    float a = anim_politica_reduzida ? 1.0f : 0.70f + 0.30f * (0.5f + 0.5f * cosf(pulso * 3.14159f));
+    float a = ajustes_animacoes_reduzidas() ? 0.85f : 0.65f + 0.20f * sinf(pulso * 6.2831853f * 1000.0f / NV_MOTION_BREATHE_MS);
     corRet((GfxRect){ xx, y + (LG_CAIXA_CAPTION - ponto) * 0.5f, ponto, ponto }, (float)NV_R_FLOW00_DOT,
-           NV_C_GLASS_MUT, a);
-    txt_desenhar_alpha(l, xx + ponto + gap, y + (LG_CAIXA_CAPTION - l.h) * 0.5f, a); }
+           NV_C_GLASS_FG, a);
+    txt_desenhar_alpha(l, xx + ponto + gap, y + (LG_CAIXA_CAPTION - l.h) * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_55)); }
   y += LG_CAIXA_CAPTION + (float)NV_SP_ITEMS;
   cta((GfxRect){ x, y, larg, LG_CTA_H }, "Entrar com e-mail e senha", "aj_mail",
       animFocoQr[QF_EMAIL], focoQr == QF_EMAIL, 0, 1.0f, ptFocoQr, QF_EMAIL);
@@ -1005,18 +1072,16 @@ static float desenharCodigoAjuda(float x, float y, float larg, int desenhar) {
   y += paragrafo(LG_TXT(BODY_L), leadL, "Diga estes números para a pessoa:", NV_C_GLASS_MUT, x, y, larg, 0, a, 2);
   y += (float)NV_SP_BLOCKS;
   if (desenhar) {
-    if (cod[0] || renovando == 2) {
-      // Os numeros nao sao texto traduzivel. "--- ---" quando a renovacao falhou.
-      const char *s = cod[0] ? cod : "--- ---";
-      unsigned cor = cod[0] ? NV_C_GLASS_FG : NV_C_GLASS_MUT;
-      // l0neOt: $txt-hero com $tracking-flow00-code.
+    const char *s = cod[0] ? cod : renovando == 1 ? codigoAnterior : "--- ---";
+    if (s[0] && codigoOp > 0.0f) {
+      unsigned cor = cod[0] || renovando == 1 ? NV_C_GLASS_FG : NV_C_GLASS_MUT;
       TxtLinha l = txt_linha_bruta(LG_TXT(HERO), s, GFX_TOK_BYTES(cor), 255);
-      txt_tracking(LG_TXT(HERO), s, GFX_TOK_BYTES(cor), x, y + (caixaCod - l.h) * 0.5f, 1.0f,
-                   (float)NV_TRACKING_FLOW00_CODE);
-    } else {
-      // A renovacao esta em andamento; os numeros ficam ocultos ate a resposta.
-      linha(LG_TXT(TITLE), caixaCod, "Gerando um código novo…", NV_C_GLASS_MUT, x, y, larg, 0, 1.0f);
+      float dy = ajustes_animacoes_reduzidas() ? 0 : (1 - codigoChegada) * NV_SP_IN_BADGE;
+      txt_tracking(LG_TXT(HERO), s, GFX_TOK_BYTES(cor), x, y + (caixaCod - l.h) * 0.5f + dy,
+                   codigoOp * codigoChegada, (float)NV_TRACKING_FLOW00_CODE);
     }
+    if (renovando == 1)
+      linha(LG_TXT(TITLE), caixaCod, "Gerando um código novo…", NV_C_GLASS_MUT, x, y, larg, 0, 1 - codigoOp);
   }
   y += caixaCod + (float)NV_SP_BLOCKS;
   if (renovando == 2) {
@@ -1061,16 +1126,23 @@ static void desenharAguardando(void) {
   c = cartaoCentrado(w, LG_PAD + hCab + LG_GAP + hCorpo + LG_PAD);
   in = c.w - 2.0f * LG_PAD;
   if (!largo) colW = in;
-  int vidro = cartao(c);
+  if (medirPainel) { painelAlvo = c; return; }
+  int vidro = vidroMotion;
   x = c.x + LG_PAD; y = c.y + LG_PAD;
-  y += cabecalho(x, y, in, NULL, sub, 1) + LG_GAP;
-  colunaQr(x, y + (hCorpo - hCol) * 0.5f, colW, vidro);
+  float grupo = gfx_opacidade_grupo;
+  float dyQr = (1 - entradaColuna[1]) * NV_MOTION_ENTER_DY * 0.5f;
+  float dyDir = (1 - entradaColuna[2]) * NV_MOTION_ENTER_DY * 0.5f;
+  gfx_opacidade_grupo = grupo * entradaColuna[1];
+  y += cabecalho(x, y + dyQr, in, NULL, sub, 1) + LG_GAP;
+  colunaQr(x, y + dyQr + (hCorpo - hCol) * 0.5f, colW, vidro);
+  gfx_opacidade_grupo = grupo * entradaColuna[2];
   if (largo) {
     float xd = x + LG_COL_QR_W + (float)NV_SP_FLOW00_QR_COLUMNS;
-    corRet((GfxRect){ xd, y + LG_PAD, (float)NV_BORDER_FLOW00_HAIRLINE, hCorpo - 2.0f * LG_PAD }, 0.0f,
+    corRet((GfxRect){ xd, y + LG_PAD + dyDir, (float)NV_BORDER_FLOW00_HAIRLINE, hCorpo - 2.0f * LG_PAD }, 0.0f,
            NV_C_GLASS_DIVIDER, 1.0f);
-    desenharCodigoAjuda(x + xDir, y + (hCorpo - hDir) * 0.5f, in - xDir, 1);
+    desenharCodigoAjuda(x + xDir, y + dyDir + (hCorpo - hDir) * 0.5f, in - xDir, 1);
   }
+  gfx_opacidade_grupo = grupo;
 }
 
 // --- modo e-mail (P4iOpp e variantes) ----------------------------------------
@@ -1088,10 +1160,10 @@ static void campo(float x, float y, float larg, int i, const char *rotulo, const
   int editando = ime == i;
   float k = ime < 0 ? animFoco[i] : (float)editando, ar, ag, ab;
   GfxRect cx = { x, y + LG_CAIXA_ROTULO + (float)NV_SP_IN_BADGE, larg, LG_CAMPO_H };
-  linha(LG_TXT(LABEL), LG_CAIXA_ROTULO, rotulo,
+  linha(LG_TXT(BODY_L), LG_CAIXA_ROTULO, rotulo,
         editando || campoFocado(i) || (i == LE_SENHA && campoFocado(LE_MOSTRAR)) ? NV_C_GLASS_FG : NV_C_GLASS_FG_66,
         x, y, larg, 0, 1.0f);
-  if (!teclado_aberto()) {
+  if (!teclado_aberto() && !conteudoAntigo && !gfx_transformado()) {
     ponteiro_alvo(cx.x, y, cx.w, cx.h + (cx.y - y), ptFocoEmail, NULL, i, 0);
     cx.x += deslocX(foco == i); cx.y += deslocY(foco == i);
   }
@@ -1157,7 +1229,7 @@ static void mostrar(float xCampo, float yCampo, float larg, int ime) {
   GfxRect b = { cx.x + cx.w - (float)NV_SP_BUTTONS - bw, cx.y + (LG_CAMPO_H - LG_MOSTRAR_H) * 0.5f,
                 bw, LG_MOSTRAR_H };
   TxtLinha l;
-  if (!teclado_aberto()) {
+  if (!teclado_aberto() && !conteudoAntigo && !gfx_transformado()) {
     ponteiro_alvo(b.x, b.y, b.w, b.h, ptFocoEmail, NULL, LE_MOSTRAR, 0);
     b.x += deslocX(foco == LE_MOSTRAR); b.y += deslocY(foco == LE_MOSTRAR);
   }
@@ -1210,7 +1282,10 @@ static void desenharEmail(void) {
   int ctasFocaveis = ime < 0;
   int sobGrade = ime < 0 && teclado_fluxo00_ativo();
   GfxRect c;
-  if (sobGrade && !email[0] && campoAberto == LE_EMAIL) return;
+  if (sobGrade && !email[0] && campoAberto == LE_EMAIL) {
+    if (medirPainel) painelAlvo = (GfxRect){0};
+    return;
+  }
   if (temAviso) hErro = linhaErro(0, 0, in, aviso, "aj_circle-alert", 1, 0);
   else if (temFalha) hErro = linhaErro(0, 0, in, falha, iconeErro(lgClasse()), 0, 0);
   h = LG_PAD + cabecalho(0, 0, in, "BEM-VINDO DE VOLTA", sub, 0) + LG_GAP +
@@ -1222,7 +1297,7 @@ static void desenharEmail(void) {
     alfaEntrar = alfaQr = GFX_TOK_A(NV_C_GLASS_FG_32);
   }
   in = c.w - 2.0f * LG_PAD;
-  cartao(c);
+  if (medirPainel) { painelAlvo = c; return; }
   if (sobGrade) return;
   x = c.x + LG_PAD; y = c.y + LG_PAD;
   y += cabecalho(x, y, in, "BEM-VINDO DE VOLTA", sub, 1) + LG_GAP;
@@ -1253,31 +1328,78 @@ static void desenharEmail(void) {
   }
 }
 
+static void loginConteudo(int visual) {
+  switch (visual) {
+    case LV_EMAIL_MOTION: desenharEmail(); break;
+    case LV_SEM_SERVIDOR: desenharSemServidor(); break;
+    case LV_AGUARDANDO: desenharAguardando(); break;
+    default: desenharEstadoQr((LgVista)visual); break;
+  }
+}
+
 void login_desenhar(Uint32 agora) {
-  LgVista v;
+  int red = ajustes_animacoes_reduzidas();
+  int visual = telaMotion >= 0 ? telaMotion : (int)vista();
   int acentoAnterior = ajustes_acento_entrada(1);
+  float grupo = gfx_opacidade_grupo;
   desenharArte();
-  // A tela inteira e a camada: nada de tras recebe toque.
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
   qrResolver();
-  if (modo == LG_EMAIL && lgNuvem()) {
-    desenharEmail();
-  } else {
-    v = vista();
-    switch (v) {
-      case LV_SEM_SERVIDOR: desenharSemServidor(); break;
-      case LV_AGUARDANDO: desenharAguardando(); break;
-      default: desenharEstadoQr(v); break;
+  medirPainel = 1;
+  loginConteudo(visual);
+  medirPainel = 0;
+  if (painelAlvo.w > 0.0f) {
+    if (red || painelW <= 0) { painelW = painelAlvo.w; painelH = painelAlvo.h; }
+    float p = red ? fadeReduzido(entradaTempo) : glideTempo(entradaTempo);
+    float sai = red ? saida : anim_saida(saida);
+    float dy = red ? 0 : (1 - p - sai * 0.5f) * NV_MOTION_ENTER_DY;
+    float op = grupo * p * (1 - sai);
+    GfxRect painel = cartaoCentrado(painelW, painelH);
+    if (visual == LV_EMAIL_MOTION && teclado_credencial_ime()) painel.y = painelAlvo.y;
+    painel.y += dy;
+    /* Halo e vinheta pertencem ao fundo e permanecem durante o fade do painel. */
+    gfx_opacidade_grupo = op;
+    vidroMotion = cartao(painel);
+    gfx_opacidade_grupo = grupo;
+    for (int i = 0; i < 3; i++)
+      entradaColuna[i] = red ? 1 : glideTempo(entradaTempo - i * NV_MOTION_STAGGER_MS / 1000.0f);
+    float ant = red ? 1 - troca : fmaxf(0, 1 - 2.5f * troca);
+    float atual = red ? troca : anim_clamp((troca - 0.25f) / 0.75f, 0, 1);
+    somenteConteudo = 1;
+    if (telaAnterior >= 0 && telaAnterior != LV_EMAIL_MOTION && ant > 0.001f) {
+      gfx_opacidade_grupo = op * ant;
+      conteudoAntigo = 1;
+      gfx_recorte(painel.x, painel.y, painel.w, painel.h);
+      loginConteudo(telaAnterior);
+      gfx_sem_recorte();
+      conteudoAntigo = 0;
     }
+    gfx_opacidade_grupo = op * atual;
+    float desloc = dy + (red ? 0 : (1 - troca) * NV_MOTION_ENTER_DY * 0.5f);
+    if (fabsf(desloc) > 0.05f) gfx_transformar(0, 0, 1, 0, desloc);
+    if (visual != LV_EMAIL_MOTION) gfx_recorte(painel.x, painel.y - desloc, painel.w, painel.h);
+    loginConteudo(visual);
+    if (visual != LV_EMAIL_MOTION) gfx_sem_recorte();
+    if (fabsf(desloc) > 0.05f) gfx_sem_transformar();
+    somenteConteudo = 0;
+    gfx_opacidade_grupo = op;
+    float kicker = visual == LV_EMAIL_MOTION || visual == LV_SEM_SERVIDOR ?
+                   LG_CAIXA(LABEL_S, LG_LEAD_AUTO) + NV_SP_BUTTONS : 0;
+    if (!(visual == LV_EMAIL_MOTION && !teclado_credencial_ime() && teclado_fluxo00_ativo()))
+      linha(LG_TXT(DISPLAY), LG_CAIXA(DISPLAY, LG_LEAD_AUTO), "Entrar na sua conta", NV_C_GLASS_FG,
+            painel.x + LG_PAD, painel.y + LG_PAD + kicker, painel.w - 2 * LG_PAD, 1, 1);
+    gfx_opacidade_grupo = grupo;
   }
   desenharVeus();
+  if (saida > 0.0f && !red)
+    gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.35f * anim_saida(saida));
   desenharLogo(1.0f);
   if (modo == LG_EMAIL && lgNuvem()) teclado_desenhar(agora);
   ajustes_acento_entrada(acentoAnterior);
 }
 
-int login_concluido(void) { return sessao_logada(); }
+int login_concluido(void) { return lgLogada() && saida >= 1.0f; }
 
 #ifdef AJUSTES_TESTE
 void login_teste_estado(const LoginTeste *t) {
