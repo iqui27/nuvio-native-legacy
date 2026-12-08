@@ -1,8 +1,10 @@
 // Retomar real de app.c: fonte fora da lista conserva o release e os extras.
 #define fontevolta_conferir teste_conferir
+#define fontevolta_conferir_fonte teste_conferir_fonte
 #include "../src/app.c"
 #include "stub_m3u.h"
 #undef fontevolta_conferir
+#undef fontevolta_conferir_fonte
 #include "../src/legauto.c"
 #include <assert.h>
 
@@ -28,6 +30,7 @@ int fontevolta_pegar(const char *alvo, const char *conta, int perfil, Uint32 ago
   *s = guardada; return 1;
 }
 void teste_conferir(const char *u, const char *c) { (void)u; (void)c; }
+void teste_conferir_fonte(const Stream *s) { teste_conferir(s ? s->url : "", s ? s->cabecalhos : ""); }
 void marco(const char *s) { (void)s; }
 void stream_definir_atual(int i) { indiceFonte = i; }
 int stream_atual(void) { return indiceFonte; }

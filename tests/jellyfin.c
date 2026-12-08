@@ -1,6 +1,7 @@
 // F11 Jellyfin: protocol + integration against tests/jellyfin_server.py.
 // No external provider, no real server, never prints tokens or passwords.
 #include "jellyfin.h"
+#include "plex.h"
 #include "idbase.h"
 #include "srvidx.h"
 #include <assert.h>
@@ -47,6 +48,10 @@ int dados_gravar_leve(const char *nome, const char *conteudo) {
 void dados_fs_travar(void) {}
 void dados_fs_liberar(void) {}
 // The index feeds the catalogue watched history (issue #617): record it.
+int plex_tem(const char *id, const char *tipo, SrvAchado *info) {
+  (void)id; (void)tipo; (void)info;
+  return 0;
+}
 static int nHistVistos, nHistDesmarcados;
 static char histId[8][16], unmarkId[8][16];
 static long long histMs[8];
@@ -712,7 +717,7 @@ static void testarIntegracao(void) {
     assert(jellyfin_marcar_visto("tt0001009", "movie", NULL, 0, 1) > 0);
     dormir(200);
     assert(jellyfin_visto_pendentes() >= 1);
-    dados_caminho(jpath, sizeof jpath, "srvvisto-p1-jf.txt");
+    dados_caminho(jpath, sizeof jpath, "srvvisto-p1-jf-0f1e2d3c.txt");
     assert(stat(jpath, &js) == 0);
     perfilAtivo = 2; jellyfin_perfil_trocou();
     perfilAtivo = 1; jellyfin_perfil_trocou();
@@ -835,6 +840,8 @@ static void testarReinicio(const char *modo) {
   printf("restart %s ok\n", modo);
 }
 
+void testar_aio_protocolo(const char *root);
+
 int main(int argc, char **argv) {
   assert(argc == 3 || argc == 4);
   snprintf(raiz, sizeof raiz, "%s", argv[1]);
@@ -843,7 +850,8 @@ int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   jellyfin_backend_definir(JF_BACKEND_HOST);
   if (argc == 4) {
-    testarReinicio(argv[3]);
+    if (!strcmp(argv[3], "aio")) testar_aio_protocolo(argv[1]);
+    else testarReinicio(argv[3]);
     jellyfin_encerrar();
     return 0;
   }
