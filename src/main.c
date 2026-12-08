@@ -2204,6 +2204,17 @@ int main(int argc, char **argv) {
         // o mesmo predicado decide, antes do descarte dos avisos de janela.
         if (okgesto_perdeu_foco(&e))
           app_evento(&e);
+#ifdef NV_ANDROID
+        // A recreated Android surface has no presented buffer yet; the first
+        // bare frame on it must be swapped even when its hole is unchanged.
+        if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
+            e.window.event == SDL_WINDOWEVENT_RESIZED ||
+            e.window.event == SDL_WINDOWEVENT_SHOWN ||
+            e.window.event == SDL_WINDOWEVENT_RESTORED) {
+          ultimoNu = 0;
+          ultimoFuro = 0;
+        }
+#endif
         if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST || e.window.event == SDL_WINDOWEVENT_HIDDEN) {
 #ifdef NV_WEBOS
           if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) protetorFocoPerdido();
@@ -2273,7 +2284,14 @@ int main(int argc, char **argv) {
         fflush(stdout);
       }
       player_ciclo_evento(e.type);
-      if (e.type == SDL_APP_DIDENTERFOREGROUND) { atualizacao_retomou(); quadroc_suspendeu(&quadroRel); }
+      if (e.type == SDL_APP_DIDENTERFOREGROUND) {
+        atualizacao_retomou();
+        quadroc_suspendeu(&quadroRel);
+#ifdef NV_ANDROID
+        ultimoNu = 0;
+        ultimoFuro = 0;
+#endif
+      }
 #ifdef NV_WEBOS
       if (e.type == SDL_APP_WILLENTERBACKGROUND || e.type == SDL_APP_DIDENTERBACKGROUND)
         player_webos_janela(1, "app to background");

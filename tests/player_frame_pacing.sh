@@ -44,6 +44,13 @@ assert 'swapInt.ult = 0.0;' in s
 assert 'SDL_Delay(16);' in s
 assert 'ultimoNu = player_aberto() && !playerUi;' in s
 assert 'ultimoFuro = gfx_furo_assin;' in s
+assert 'A recreated Android surface has no presented buffer yet' in s
+assert 'e.window.event == SDL_WINDOWEVENT_SHOWN ||' in s
+assert 'e.window.event == SDL_WINDOWEVENT_RESTORED) {' in s
+window_reset = s.index('A recreated Android surface has no presented buffer yet')
+assert s.index('ultimoNu = 0;', window_reset) < s.index('if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST', window_reset)
+foreground = s.index('if (e.type == SDL_APP_DIDENTERFOREGROUND) {')
+assert 'ultimoNu = 0;' in s[foreground:foreground + 500]
 skip = s.index('if (player_skip_present(')
 swap = s.index('SDL_GL_SwapWindow(win);', skip)
 mark = s.index('swapint_marca(&swapInt', skip)
