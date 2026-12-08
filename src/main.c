@@ -2063,6 +2063,11 @@ int main(int argc, char **argv) {
   int    txtNQuadro = 0, piorTxtN = 0;
   int quadros = 0, janks = 0; double pior = 0;
   int playerUiPrevious = 0;
+  int quadrosPulados = 0;   // player_skip_present (Android)
+#ifdef NV_ANDROID
+  int ultimoNu = 0;
+  unsigned ultimoFuro = 0;
+#endif
 #ifndef NV_SEM_WEBOS
   int sourceLoadingVsyncFailed = 0;   // only the webOS source-wait pacing reads it
 #endif
@@ -2642,41 +2647,54 @@ int main(int argc, char **argv) {
       playerUiPrevious = playerClockUi;
     }
     if (!nvPrimeiroQuadroFeito) arranque_etapa("primeiro SwapWindow");
-    SDL_GL_SwapWindow(win);
+#ifdef NV_ANDROID
+    if (player_skip_present(player_aberto(), playerUi, ultimoNu, gfx_furo_assin, ultimoFuro)) {
+      quadrosPulados++;
+      swapInt.ult = 0.0;   // the next swap after a skipped run is not an interval
+      SDL_Delay(16);
+    } else
+#endif
+    {
+      SDL_GL_SwapWindow(win);
 #ifdef NV_DESKTOP_MPV
-    video_desktop_swap();
+      video_desktop_swap();
 #endif
 #if defined(NV_DESKTOP_UI) && defined(__APPLE__)
-    ctx_desktop_menu();
+      ctx_desktop_menu();
 #endif
 #ifndef __EMSCRIPTEN__
-    { unsigned wait = player_frame_wait(playerClockUi, SDL_GetTicks() - frameStarted);
+      { unsigned wait = player_frame_wait(playerClockUi, SDL_GetTicks() - frameStarted);
 #ifdef NV_DESKTOP_UI
-      SDL_DisplayMode display;
-      int hz = SDL_GetCurrentDisplayMode(SDL_GetWindowDisplayIndex(win), &display) == 0 && display.refresh_rate > 0 ? display.refresh_rate : 60;
-      // Foreground swaps already wait for display refresh. Only background
-      // proof runs disable vsync and need a software frame deadline.
-      if (!playerUi) {
-        unsigned target = 1000u / hz, elapsed = SDL_GetTicks() - frameStarted;
-        wait = getenv("NV_CAPTURA") && elapsed < target ? target - elapsed : 0;
-      }
-      if (getenv("NUVIO_DESKTOP_FRAME_LOG")) {
-        static Uint64 previous; static unsigned frames, dropped;
-        Uint64 now=SDL_GetPerformanceCounter();
-        double interval=previous ? (now-previous)*1000.0/SDL_GetPerformanceFrequency() : 0;
-        previous=now;
-        if (nv_desktop_scroll_active || (Sint32)(SDL_GetTicks()-nv_desktop_wheel_until)<0) {
-          frames++; if(interval>1500.0/hz) dropped+=(unsigned)(interval*hz/1000.0+.5)-1;
-          printf("[desktop-scroll] frame=%u interval_ms=%.3f refresh_hz=%d dropped=%u work_ms=%u wait_ms=%u\n",frames,interval,hz,dropped,SDL_GetTicks()-frameStarted,wait);
-          fflush(stdout);
+        SDL_DisplayMode display;
+        int hz = SDL_GetCurrentDisplayMode(SDL_GetWindowDisplayIndex(win), &display) == 0 && display.refresh_rate > 0 ? display.refresh_rate : 60;
+        // Foreground swaps already wait for display refresh. Only background
+        // proof runs disable vsync and need a software frame deadline.
+        if (!playerUi) {
+          unsigned target = 1000u / hz, elapsed = SDL_GetTicks() - frameStarted;
+          wait = getenv("NV_CAPTURA") && elapsed < target ? target - elapsed : 0;
         }
-      }
+        if (getenv("NUVIO_DESKTOP_FRAME_LOG")) {
+          static Uint64 previous; static unsigned frames, dropped;
+          Uint64 now=SDL_GetPerformanceCounter();
+          double interval=previous ? (now-previous)*1000.0/SDL_GetPerformanceFrequency() : 0;
+          previous=now;
+          if (nv_desktop_scroll_active || (Sint32)(SDL_GetTicks()-nv_desktop_wheel_until)<0) {
+            frames++; if(interval>1500.0/hz) dropped+=(unsigned)(interval*hz/1000.0+.5)-1;
+            printf("[desktop-scroll] frame=%u interval_ms=%.3f refresh_hz=%d dropped=%u work_ms=%u wait_ms=%u\n",frames,interval,hz,dropped,SDL_GetTicks()-frameStarted,wait);
+            fflush(stdout);
+          }
+        }
 #endif
-      if (wait) SDL_Delay(wait); }
+        if (wait) SDL_Delay(wait); }
 #else
-    (void)frameStarted;
+      (void)frameStarted;
 #endif
-    swapint_marca(&swapInt, (double)SDL_GetPerformanceCounter() * 1000.0 / perFreq);
+      swapint_marca(&swapInt, (double)SDL_GetPerformanceCounter() * 1000.0 / perFreq);
+#ifdef NV_ANDROID
+      ultimoNu = player_aberto() && !playerUi;
+      ultimoFuro = gfx_furo_assin;
+#endif
+    }
 #ifdef NV_ANDROID
     android_quadro();   // todo quadro apresentado, de qualquer tela (vigia #266)
 #endif
@@ -2757,8 +2775,10 @@ int main(int argc, char **argv) {
           setlocale(LC_NUMERIC, "C");
         } }
       { double sMed, sPior; int sN = swapint_colher(&swapInt, &sMed, &sPior);
-        if (sN > 0) printf("[swap] periodo=%.2fms med=%.2fms pior=%.1fms n=%d limite-jank=%.1fms\n",
-                           swapint_periodo(&swapInt), sMed, sPior, sN, swapint_limite_jank(&swapInt)); }
+        if (sN > 0) printf("[swap] periodo=%.2fms med=%.2fms pior=%.1fms n=%d limite-jank=%.1fms pulados=%d\n",
+                           swapint_periodo(&swapInt), sMed, sPior, sN, swapint_limite_jank(&swapInt), quadrosPulados);
+        else if (quadrosPulados) printf("[swap] n=0 pulados=%d (video sem nada por cima)\n", quadrosPulados);
+        quadrosPulados = 0; }
       printf("FPS=%.1f pior=%.1fms janks=%d | pior-quadro: texto %.1fms em %d linhas"
              " | gpu-cache=%d %.1fMB tela=%d/%.1fMB fila-tex=%d tex-despejos=%d(q=%d) disco-direto=%d neg-arte=%d"
              " | despejos=%d | cache-arte=%ld/%ldB hit=%ld miss=%ld grav=%ld err=%ld essenciais=%ld/%ld"
