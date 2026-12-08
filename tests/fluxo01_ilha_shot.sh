@@ -36,9 +36,12 @@ if [[ -n "${NUVIO_SEM_DOCKER:-}" ]] || [[ $(uname -s) == Darwin ]] || ! command 
   FAROL_SHOT_CFLAGS="-Wl,--wrap=SDL_GetTicks -Wl,--wrap=time" \
     bash tests/farol_shot.sh "$tmp" | tee "$tmp/log"
 else
+  # Os wraps do relogio deterministico sao obrigatorios; FAROL_SHOT_CFLAGS de
+  # fora entra junto (padrao: o dialeto C do resto da base).
+  shot_cflags="${FAROL_SHOT_CFLAGS:--std=gnu11} -Wl,--wrap=SDL_GetTicks -Wl,--wrap=time"
   docker run --rm -v "$PWD":/work -v "$tmp":/saida -w /work --user "$(id -u):$(id -g)" \
     -e FAROL_SHOT_FONTE=tests/fluxo01_ilha_shot.c -e FAROL_SHOT_DEFS=-DNV_SHOT_HOOKS \
-    -e FAROL_SHOT_CFLAGS="-Wl,--wrap=SDL_GetTicks -Wl,--wrap=time" \
+    -e FAROL_SHOT_CFLAGS="$shot_cflags" \
     -e LIBGL_ALWAYS_SOFTWARE=1 -e HOME=/tmp \
     nuvio-build:2.1 bash tests/farol_shot.sh /saida | tee "$tmp/log"
 fi

@@ -6023,7 +6023,7 @@ static void abrirExplorarSelo(int seloTipo, const char *seloFio, int32_t seloId)
 static int relogioCabe(void);
 static int relogioCamadaAberta(void);
 static struct {
-  int ativo, okArmado, detalhe, colecao, mobile;
+  int ativo, okArmado, azulArmado, detalhe, colecao, mobile;
   SDL_Keycode devolverTecla;
   Tela tela;
   NvPerfilSessao sessao;
@@ -6064,6 +6064,7 @@ static int relogioFocoPermitido(void) {
 }
 static void relogioFocoLimpar(void) {
   relogioFoco.ativo = 0;
+  relogioFoco.azulArmado = 0;
   ilha_relogio_focar(0);
   // Um OK ja pressionado continua nosso ate soltar, mesmo se outra camada
   // aparecer: a soltura nao pode confirmar uma escolha nessa nova camada.
@@ -6130,6 +6131,25 @@ static int relogioFocoEvento(const SDL_Event *e) {
   if (e->key.keysym.scancode == NV_SCANCODE_BACK || k == SDLK_DELETE ||
       k == SDLK_AC_BACK || k == SDLK_BACKSPACE) k = SDLK_ESCAPE;
   ok = okgesto_id(e);
+  // TOQUE CURTO DE AZUL/CH+ NA TV: o mesmo gesto do OK no relogio — o KEYDOWN
+  // arma (app_evento, na chamada de relogioFocoPedir + ilha_ok_armar) e o
+  // KEYUP solta e aciona a ilha. Antes disto o KEYUP caia na limpeza final e
+  // o toque curto nunca abria o modal nem acionava o aviso da vez.
+  { int azul = (k == SDLK_s || k == SDLK_PAGEUP) ? (int)k
+             : e->key.keysym.scancode == NV_SCANCODE_BLUE ? NV_SCANCODE_BLUE
+             : e->key.keysym.scancode == NV_SCANCODE_CH_UP ? NV_SCANCODE_CH_UP : 0;
+    if (azul && relogioFoco.azulArmado) {
+      if (e->type == SDL_KEYUP && azul == relogioFoco.azulArmado) {
+        int acionar = relogioFoco.ativo && relogioFocoPermitido();
+        int acaoIlha = acionar ? ilha_ok_soltar() : ILHA_OK_CONSUMIDO;
+        relogioFoco.azulArmado = 0;
+        if (!acionar || ilha_modal_aberto() || acaoIlha != ILHA_OK_CONSUMIDO)
+          relogioFocoLimpar();
+        if (acionar) relogioFocoAcionar(acaoIlha);
+        return 1;
+      }
+      if (e->type == SDL_KEYDOWN) return 1;   // repete segurando: nosso
+    } }
   if (ok && relogioFoco.okArmado) {
     if (e->type == SDL_KEYUP && ok == relogioFoco.okArmado) {
       int acionar = relogioFoco.ativo && relogioFocoPermitido();
@@ -6378,7 +6398,14 @@ void app_evento(const SDL_Event *e) {
   if (layout_tv_ativo() && e->type == SDL_KEYDOWN && !e->key.repeat &&
       (e->key.keysym.sym == SDLK_s || e->key.keysym.sym == SDLK_PAGEUP ||
        e->key.keysym.scancode == NV_SCANCODE_BLUE || e->key.keysym.scancode == NV_SCANCODE_CH_UP) &&
-      ilha_ok_tem_acao() && relogioFocoPedir(1)) return;
+      ilha_ok_tem_acao() && relogioFocoPedir(1)) {
+    // Mesmo gesto do OK no relogio: armado aqui, solto no KEYUP por
+    // relogioFocoEvento — um toque curto abre o modal/aciona o aviso.
+    relogioFoco.azulArmado = e->key.keysym.sym == SDLK_s || e->key.keysym.sym == SDLK_PAGEUP
+                           ? (int)e->key.keysym.sym : e->key.keysym.scancode;
+    ilha_ok_armar();
+    return;
+  }
   // A CENTRAL DE AVISOS vem logo depois do painel de log: com o toast na tela
   // AZUL/CH+ abrem a lista, e com a lista aberta ela come o teclado. Fora
   // desses dois estados ela nao toca em nada (ver avisos.h).

@@ -2,6 +2,7 @@
 #include "fluxo00_shot_common.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "app.h"
 #include "avisos.h"
 #include "catalogo.h"
 #include "ctxmenu.h"
@@ -205,6 +206,12 @@ static IlhaModal modal(const char *titulo, const char *texto, const char *icone,
   return m;
 }
 
+static void botoesIcones(IlhaModal *m, const char *i0, const char *i1, const char *i2) {
+  if (i0) snprintf(m->botaoIcone[0], sizeof m->botaoIcone[0], "%s", i0);
+  if (i1) snprintf(m->botaoIcone[1], sizeof m->botaoIcone[1], "%s", i1);
+  if (i2) snprintf(m->botaoIcone[2], sizeof m->botaoIcone[2], "%s", i2);
+}
+
 static void aviso(const IlhaAvisoEx *e, const char *idPilula, const char *idModal) {
   ilha_avisar_ex(e);
   assentar();
@@ -225,11 +232,18 @@ static void avisos(void) {
                           "aj_link-2-off", ILHA_ERRO, "Reconnect", "Later", NULL);
   ilha_avisar_ex(&(IlhaAvisoEx){.chave = "grupo", .tipo = ILHA_INFO, .grupo = 1, .texto = "A new notice"});
   ilha_avisar("espera", ILHA_INFO, NULL, "An update is available", 9000, 0);
-  assentar(); ilha_relogio_focar(1); ilha_ok_armar();
+  // O aviso da central nao volta a fila quando o erro fura (ele ja apareceu):
+  // para o "+2" do mockup K8uny esperam dois AVULSOS, entao vai mais um.
+  ilha_avisar("espera2", ILHA_INFO, NULL, "Another notice waiting", 9000, 0);
+  assentar(); ilha_ok_armar();
   aviso(&(IlhaAvisoEx){.chave = "trakt", .tipo = ILHA_ERRO, .texto = "Trakt disconnected", .ms = 9000,
                        .icone = "aj_link-2-off", .modal = &trakt}, "K8uny", NULL);
+  // K8uny sai em REPOUSO (sem o aro branco de foco, so a borda vermelha e o
+  // "+2"); o foco chega depois da captura, para o gtohH com os dois aneis.
+  ilha_relogio_focar(1);
   assert(!strcmp(ilha_aviso_vez(), "trakt") && ilha_relogio_focado());
   assert(ilha_ok_soltar() == ILHA_OK_CONSUMIDO && !ilha_modal_aberto());
+  passo(84);
   capturar("gtohH", "Ilha");
   abrirOk(); capturar("iY79x", "Ilha");
   teclaModal(SDLK_RIGHT); assentar(); capturar("mW7s5", "Ilha");
@@ -259,11 +273,22 @@ static void avisos(void) {
   IlhaModal amizade = modal("Maya", "Maya wants to be your friend. Accept to see what she is watching.",
                             NULL, ILHA_ACENTO, "Accept", "Decline", NULL);
   snprintf(amizade.rostoNome, sizeof amizade.rostoNome, "Maya");
+  // seYOT do Pencil: bio, chips de genero e a nota de rodape.
+  snprintf(amizade.chips[0], sizeof amizade.chips[0], "Sci-Fi");
+  snprintf(amizade.chips[1], sizeof amizade.chips[1], "Drama");
+  snprintf(amizade.chips[2], sizeof amizade.chips[2], "Thriller");
+  snprintf(amizade.rodape, sizeof amizade.rodape, "Declining doesn't notify the person.");
   aviso(&(IlhaAvisoEx){.chave = "av:amizade", .texto = "Maya wants to be your friend", .tipo = ILHA_ACENTO,
                        .rostoNome = "Maya", .modal = &amizade}, NULL, "seYOT");
   cena(social);
-  IlhaModal rec = modal("Past Lives", "Maya recommended this title.", NULL, ILHA_ACENTO, "View", "Later", "Dismiss");
+  // kP22I do Pencil: 2o botao "+ Save" (nunca "Later"), avatar+tempo na
+  // coluna e a citacao com a barra lateral esquerda.
+  IlhaModal rec = modal("Past Lives", "Maya recommended this title.", NULL, ILHA_ACENTO, "View", "Save", "Dismiss");
   snprintf(rec.arte, sizeof rec.arte, "%s", social); rec.salvos = 1;
+  snprintf(rec.rostoNome, sizeof rec.rostoNome, "Maya");
+  snprintf(rec.linha, sizeof rec.linha, "Maya · 2 h ago");
+  snprintf(rec.fala, sizeof rec.fala, "\"You'll love this one. Watched it twice already.\"");
+  botoesIcones(&rec, "aj_eye", "aj_plus", "aj_x");
   aviso(&(IlhaAvisoEx){.chave = "av:rec", .texto = "Maya recommended Past Lives", .tipo = ILHA_ACENTO,
                        .capa = poster, .modal = &rec}, NULL, "kP22I");
   cena(clara);
@@ -275,6 +300,38 @@ static void avisos(void) {
 }
 
 static void sequencias(void) {
+  // TOQUE CURTO de AZUL/CH+ (KEYDOWN -> KEYUP pelo despacho real de
+  // app_evento): arma no descer, solta no subir e aciona a ilha. Antes do
+  // conserto o KEYUP caia na limpeza do foco e o toque nunca abria o modal
+  // do cartao nem acionava o aviso/ponto da vez.
+  cena(azul);
+  { IlhaCartao vivo = cartao(ILHA_VIVO, 0);
+    ilha_cartao(ILHA_VIVO, &vivo);
+    assentar();
+    assert(ilha_ok_tem_acao());
+    SDL_Event ev = tecla(SDL_KEYDOWN, SDLK_s);
+    app_evento(&ev);
+    assert(!ilha_modal_aberto());
+    ev.type = SDL_KEYUP;
+    app_evento(&ev);
+    assert(ilha_modal_aberto());
+    ilha_modal_fechar(1); assentar();
+    // O toque abriu o modal e devolveu o foco: nada fica preso no relogio.
+    assert(!ilha_relogio_focado());
+  }
+  // O mesmo gesto num aviso interativo (o ponto/acao da vez): entrega a acao.
+  { ilha_avisar_ex(&(IlhaAvisoEx){.chave = "atalho-acao", .tipo = ILHA_ACENTO,
+                                  .texto = "Interactive notice", .ms = 9000u, .acao = 1});
+    assentar();
+    assert(ilha_ok_tem_acao());
+    SDL_Event ev = tecla(SDL_KEYDOWN, SDLK_PAGEUP);
+    app_evento(&ev);
+    ev.type = SDL_KEYUP;
+    app_evento(&ev);
+    char chave[80];
+    assert(ilha_aviso_pediu(chave, sizeof chave) == 1 && !strcmp(chave, "atalho-acao"));
+  }
+
   cena(nevoa);
   IlhaModal diario = modal("Keep your diary in your account?", "Your diary can follow you to other TVs on this account.",
                            "aj_book-open", ILHA_ACENTO, "Keep", "Not now", NULL);
@@ -287,6 +344,7 @@ static void sequencias(void) {
   cena(escura);
   IlhaModal player = modal("Where to play?", "You can change this in Settings.", "aj_circle-play", ILHA_ACENTO,
                             "Internal", "External", NULL);
+  botoesIcones(&player, "aj_play", NULL, NULL);
   aviso(&(IlhaAvisoEx){.chave = "extplayer:pergunta", .tipo = ILHA_ACENTO, .texto = player.titulo,
                        .modal = &player, .ms = 60000u, .abrir = 1}, "txs4z", "we30g");
 
@@ -325,7 +383,8 @@ static void sequencias(void) {
   ilha_avisar("enquete:erro", ILHA_ERRO, NULL, "Couldn't send your vote. Try again.", 6000u, 0);
   assentar(); capturar("uuB6R", "Ilha, fixture de falha de voto");
   cena(clara);
-  IlhaModal feito = modal("Done", "You won't receive polls anymore", "check", ILHA_OK, "Undo", "OK", NULL);
+  // bcpkd do Pencil: confirmacao limpa, sem ladrilho de icone a esquerda.
+  IlhaModal feito = modal("Done", "You won't receive polls anymore", NULL, ILHA_OK, "Undo", "OK", NULL);
   aviso(&(IlhaAvisoEx){.chave = "enquete:optout", .tipo = ILHA_OK, .texto = feito.texto,
                        .modal = &feito, .ms = 6000u}, "b0sC2", "bcpkd");
 
@@ -334,6 +393,10 @@ static void sequencias(void) {
                             "Join", "Not now", "Don't get invites from this person");
   snprintf(juntos.arte, sizeof juntos.arte, "%s", azul);
   snprintf(juntos.rostoNome, sizeof juntos.rostoNome, "Maya");
+  // s6Y67 do Pencil: o avatar junto de "Maya · now" na coluna (fora da
+  // miniatura) e o botao Join com o icone de pessoas.
+  snprintf(juntos.linha, sizeof juntos.linha, "Maya · now");
+  botoesIcones(&juntos, "aj_users", NULL, NULL);
   aviso(&(IlhaAvisoEx){.chave = "juntos:convite", .tipo = ILHA_ACENTO, .texto = juntos.texto,
                        .rostoNome = "Maya", .capa = poster, .modal = &juntos, .ms = 12000u}, "Bibyq", "s6Y67");
 
@@ -430,6 +493,14 @@ static void contextos(void) {
   atividade = AT_NADA;
   ilha_avisar_ex(&(IlhaAvisoEx){.chave = "atualizacao", .tipo = ILHA_OK, .icone = "check",
     .texto = "You're on the latest version (2.1.0)", .kicker = "Up to date", .ms = 6000u});
+  ajustes_encerrar();
+  // O caminho da referencia dRqQn e Settings > About > Updates: a tela
+  // reabre ja em Sobre e ajuda com o foco na linha da atualizacao, que e o
+  // mais fundo que o caminho vai neste runtime (o v2 da ilha fica por cima).
+  { extern void ajustes_abrir_opcao(int op);
+    extern int ajustes_teste_op_atualizar(void);
+    ajustes_abrir_opcao(ajustes_teste_op_atualizar()); }
+  assert(ajustes_iniciar());
   assentar(); direita(); capturar("dRqQn", "Ajustes e aviso de versão da Ilha");
   ajustes_encerrar();
 
@@ -437,6 +508,9 @@ static void contextos(void) {
   menu_abrir_sobre(1); assentar(); direita();
   capturar("HUC6c", "Sidebar e Ilha, renderers de produção");
   menu_fechar(); assentar(); direita();
+  menu_sobre();   // libera o "sobre" da camada como em producao: sem ele a
+                  // rail recolhida fica suprimida na captura seguinte
+  passo(16);      // o frame da captura e o DEPOIS do latch limpo
   capturar("j7XW5r", "Rail em repouso e Ilha, renderers da base");
   const char *dir = getenv("NUVIO_DADOS");
   assert(dados_gravar("ajustes.txt", "idioma 1\nmenuTopoLocal 1\nescalaTextoVersaoLocal 1\nescalaTextoLocal 2\n"));
@@ -513,8 +587,11 @@ static void atividadeEVoos(void) {
   ilhaacao_feita(&feito);
   passo(16); capturar("motion-acao-000", "Movimento");
   for (int i = 0; i < 4; i++) passo(60);
-  capturar("vJ3a8", "Ilha, capa em voo");
   for (int i = 0; i < 3; i++) passo(60);
+  // A pílula assenta a largura na mola da Ilha (~430 ms); a captura de
+  // paridade vai aqui, com a frase e o "(OK) opens" inteiros, o slot do
+  // ícone preenchido e a capa ainda no voo (78 % do percurso).
+  capturar("vJ3a8", "Ilha, capa em voo");
   capturar("motion-acao-436", "Movimento");
   assentar(); abrirOk(); capturar("KwGrm", "Ilha");
   teclaModal(SDLK_RETURN);
@@ -642,13 +719,16 @@ int main(int argc, char **argv) {
   const char *dados = getenv("NUVIO_DADOS"); assert(dados);
   dados_iniciar(dados);
   assert(dados_gravar("aparencia-20.txt", "1\n"));
-  assert(dados_gravar("ajustes.txt", "idioma 1\nescalaTextoVersaoLocal 1\nescalaTextoLocal 2\n"));
+  // collapseSidebar 1 = "Fixa": a rail de ícones fica na tela em repouso,
+  // como na referência j7XW5r do lote (rail ao lado da pílula do relógio).
+  assert(dados_gravar("ajustes.txt", "idioma 1\nescalaTextoVersaoLocal 1\nescalaTextoLocal 2\ncollapseSidebar 1\n"));
   assert(dados_gravar("perfis.txt", "1\t0\t1\t0\t#4831A1\tMaya\t\t\t0\n2\t1\t0\t0\t#1E88E5\tJake\t\t\t0\n"));
   assert(dados_gravar("perfil.txt", "1\n"));
   perfis_carregar_ativo();
   ajustes_dir(dados);
   layout_modo_definir(0);
   assert(layout_tv_ativo() && ajustes_idioma() == 1);
+  app_shot_sessao_pronta();   // roteador real da ilha: logado, perfil, Home pronta
   layout_tela_definir(SHOT_W, SHOT_H);
   shot = fluxo00_shot_iniciar("Ilha TV");
   gfx_escala_ui_definir(1.f); gfx_escala_txt_definir(1.f);
