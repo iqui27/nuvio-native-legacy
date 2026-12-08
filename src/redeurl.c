@@ -4,22 +4,48 @@
 #include <strings.h>
 #include <ctype.h>
 
-// SO ESTA FUNCAO, e num arquivo proprio de proposito.
-//
-// Ela e a redacao de credencial dos logs (ver rede.h) e nao toca em rede
-// nenhuma: nao ha socket, nao ha curl, nao ha dlopen, nao ha estado. O resto de
-// rede.c tem tudo isso.
-//
-// O QUE ISSO CONSERTA: tests/debrid.sh finge o transporte (define os seus
-// proprios rede_postar_st e rede_baixar_st) e por isso NAO PODE linkar rede.c —
-// os simbolos colidiriam. Enquanto esta funcao morava la, o teste simplesmente
-// nao linkava, e a alternativa obvia — um stub no teste — seria a pior das
-// saidas: o unico lugar onde debrid.c esconde o segmento /d/<chave>/ do link do
-// Real-Debrid passaria a ser codigo que o teste NAO exercita, e uma regressao
-// que vazasse a chave no log sairia verde.
-//
-// Quem linka src/*.c (Mac, ARM, Tizen — os tres fazem glob) nao percebe
-// diferenca: e a mesma funcao, no mesmo cabecalho.
+/* Normalise scheme, host and port without copying path or query secrets.
+ * Userinfo, control characters and non-HTTP schemes are rejected. */
+int rede_http_origem(const char *u, char *dst, size_t cap, int *tls) {
+  const char *p, *fim, *host, *hostFim, *porta = NULL;
+  size_t n, i;
+  unsigned port;
+  if (!u || (n = strnlen(u, 4096)) >= 4096) return 0;
+  for (i = 0; i < n; i++) if ((unsigned char)u[i] <= 32 || u[i] == '\\' || (unsigned char)u[i] == 127) return 0;
+  if (!strncasecmp(u, "https://", 8)) { *tls = 1; p = u + 8; port = 443; }
+  else if (!strncasecmp(u, "http://", 7)) { *tls = 0; p = u + 7; port = 80; }
+  else return 0;
+  fim = p + strcspn(p, "/?#"); host = p;
+  if (p == fim || memchr(p, '@', (size_t)(fim - p))) return 0;
+  if (*p == '[') {
+    hostFim = memchr(p, ']', (size_t)(fim - p));
+    if (!hostFim) return 0;
+    hostFim++;
+    if (hostFim != fim) { if (*hostFim != ':') return 0; porta = hostFim + 1; }
+  } else {
+    hostFim = memchr(p, ':', (size_t)(fim - p));
+    if (hostFim) porta = hostFim + 1; else hostFim = fim;
+    for (p = host; p < hostFim; p++)
+      if (!isalnum((unsigned char)*p) && *p != '.' && *p != '-' && *p != '_') return 0;
+  }
+  if (host == hostFim) return 0;
+  if (porta) {
+    if (porta == fim) return 0;
+    port = 0;
+    for (p = porta; p < fim; p++) {
+      if (!isdigit((unsigned char)*p) || port > 6553) return 0;
+      port = port * 10 + (unsigned)(*p - '0');
+    }
+    if (!port || port > 65535) return 0;
+  }
+  n = (size_t)(hostFim - host);
+  if (n + 16 >= cap) return 0;
+  memcpy(dst, *tls ? "https://" : "http://", *tls ? 8 : 7);
+  i = *tls ? 8 : 7;
+  for (p = host; p < hostFim; p++) dst[i++] = (char)tolower((unsigned char)*p);
+  snprintf(dst + i, cap - i, ":%u", port);
+  return 1;
+}
 const char *rede_url_publica(const char *url, char *dst, unsigned tam) {
   const char *e, *h, *at = NULL, *p;
   unsigned n;

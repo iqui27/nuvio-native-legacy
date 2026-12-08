@@ -15,7 +15,9 @@
 #include "jsw.h"
 #include "perfis.h"
 #include "srvidx.h"
+#include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 
 // catalogue.c's watched history (issue #617: the server's UserData.Played
 // lands here so the watched badge reads it); tests stub it.
@@ -181,7 +183,7 @@ static int jfPedidoInterrompido(void *u) {
 static int pedirCancel(const JfConta *c, const char *base, RedeJob *job, const char *metodo,
                        const char *caminho, const char *corpo, const char *operacao,
                        unsigned prazo, RedeResposta *r, int (*cancelado)(void *), void *cancelCtx,
-                       size_t maxBytes) {
+                       size_t maxBytes, int seguir) {
   char url[2048], auth[512 + JF_TOKEN_MAX], tokh[32 + JF_TOKEN_MAX];
   const char *cabs[5];
   int k = 0, emby = c && c->tipo == JF_TIPO_EMBY;
@@ -222,7 +224,7 @@ static int pedirCancel(const JfConta *c, const char *base, RedeJob *job, const c
   p.n_corpo = corpo ? strlen(corpo) : 0;
   p.prazo_ms = prazo ? prazo : JF_PRAZO_MS;
   p.max_bytes = maxBytes ? maxBytes : JF_CORPO_MAX;
-  p.seguir = 1;
+  p.seguir = seguir;
   p.mesmo_host = 1;   // a redirect never takes this request to another machine
   p.job = job;
   p.parar = cancelado;
@@ -250,37 +252,118 @@ static int pedirCancel(const JfConta *c, const char *base, RedeJob *job, const c
   printf("\n");
   apagarSegredo(url, sizeof url);   // may carry nothing secret, but cheap
   fflush(stdout);
-  if (r->erro == REDE_CANCELADO || r->erro == REDE_GERACAO) { rede_resposta_limpar(r); return JF_ERR_CANCELADO; }
-  if (r->erro == REDE_INDISPONIVEL) { rede_resposta_limpar(r); return JF_ERR_INDISPONIVEL; }
-  if (r->erro == REDE_LIMITE_CORPO && maxBytes) { rede_resposta_limpar(r); return JF_ERR_CORPO_TETO; }
-  if (r->erro != REDE_OK) { rede_resposta_limpar(r); return JF_ERR_REDE; }
-  if (r->status == 401 || r->status == 403) { rede_resposta_limpar(r); return JF_ERR_AUTH; }
-  if (r->status < 200 || r->status >= 300) {
-    int s = r->status;
-    rede_resposta_limpar(r);
-    return s == 404 ? JF_ERR_EXPIRADO : JF_ERR_HTTP;
-  }
-  return JF_OK;
+  int e, retry = r->retry_after_s;
+  if (r->erro == REDE_CANCELADO || r->erro == REDE_GERACAO) e = JF_ERR_CANCELADO;
+  else if (r->erro == REDE_INDISPONIVEL) e = JF_ERR_INDISPONIVEL;
+  else if (r->erro == REDE_LIMITE_CORPO && maxBytes) e = JF_ERR_CORPO_TETO;
+  else if (r->erro != REDE_OK) e = JF_ERR_REDE;
+  else if (r->status == 401 || r->status == 403) e = JF_ERR_AUTH;
+  else if (r->status == 404) e = JF_ERR_EXPIRADO;
+  else if (r->status == 429 && !seguir) e = JF_ERR_LIMITE;
+  else if (r->status < 200 || r->status >= 300) e = JF_ERR_HTTP;
+  else return JF_OK;
+  if (r->corpo) apagarSegredo(r->corpo, r->n_corpo);
+  rede_resposta_limpar(r);
+  r->retry_after_s = retry;
+  return e;
 }
 
 static int pedir(const JfConta *c, const char *base, RedeJob *job, const char *metodo,
                  const char *caminho, const char *corpo, const char *operacao,
                  unsigned prazo, RedeResposta *r) {
-  return pedirCancel(c, base, job, metodo, caminho, corpo, operacao, prazo, r, NULL, NULL, 0);
+  return pedirCancel(c, base, job, metodo, caminho, corpo, operacao, prazo, r, NULL, NULL, 0, 1);
 }
 
 // ----------------------------------------------------------- server/login
+static int blocoObjeto(const char *ini, const char *fim, const char *chave,
+                       const char **bi, const char **bf) {
+  return blocoRaiz(ini, fim, chave, bi, bf) && **bi == '{' && *bf <= fim;
+}
+
+static int literalJson(const char *v, const char *fim, const char *literal) {
+  size_t n = strlen(literal);
+  return v && (size_t)(fim - v) >= n && !memcmp(v, literal, n) &&
+         (fim == v + n || strchr(" \r\n\t,}", v[n]));
+}
+
+static int boolAio(const char *ini, const char *fim, const char *chave, int padrao) {
+  const char *v = valorRaiz(ini, fim, chave);
+  if (literalJson(v, fim, "true")) return 1;
+  if (literalJson(v, fim, "false")) return 0;
+  return padrao;
+}
+
+static int urlHttp(const char *url) {
+  char origem[300];
+  int tls;
+  if (!rede_http_origem(url, origem, sizeof origem, &tls) || strpbrk(url, "\"<>")) return 0;
+  const char *host = origem + (tls ? 8 : 7);
+  if (*host != '[') return 1;
+  const char *fim = strchr(host, ']');
+  const char *zona = strchr(host, '%');
+  const char *endereco = zona && zona < fim ? zona : fim;
+  return endereco && memchr(host, ':', (size_t)(endereco - host)) &&
+         strspn(host + 1, "0123456789abcdef:.") == (size_t)(endereco - host - 1);
+}
+
+static int txtCompleto(const char *ini, const char *fim, const char *chave, char *dst, size_t cap) {
+  const char *v = valorRaiz(ini, fim, chave);
+  if (!v || *v != '"') return 0;
+  for (const char *p = v + 1; p < fim && (size_t)(p - v) <= cap; p++) {
+    if (*p == '"') return js_cadeia(v, dst, cap);
+    if (*p == '\\') {
+      if (fim - p < 2 || (fim - p >= 6 && !memcmp(p, "\\u0000", 6))) return 0;
+      p++;
+    }
+  }
+  return 0;
+}
+
+static void lerUrl(const char *ini, const char *fim, const char *chave, char *dst, size_t cap) {
+  if (!txtCompleto(ini, fim, chave, dst, cap) || !urlHttp(dst)) dst[0] = 0;
+}
+
+void jf_ler_aio(const char *corpo, size_t n, JfAio *out) {
+  static const char *const nomes[JF_AIO_FEATURES] = {
+    "users", "history", "playedUpTo", "dropped", "refreshVersions", "versions",
+    "genreRequired", "fillers", "parties", "reports"
+  };
+  const char *ai, *af, *bi, *bf;
+  memset(out, 0, sizeof *out);
+  out->conhecido = 1;
+  if (!corpo || !blocoObjeto(corpo, corpo + n, "aiostreams", &ai, &af)) return;
+  lerUrl(ai, af, "logo", out->logo, sizeof out->logo);
+  lerUrl(ai, af, "configureUrl", out->configureUrl, sizeof out->configureUrl);
+  out->pinSignIn = boolAio(ai, af, "pinSignIn", 0);
+  out->personal = boolAio(ai, af, "personal", 0);
+  if (blocoObjeto(ai, af, "version", &bi, &bf)) {
+    txtRaiz(bi, bf, "tag", out->version.tag, sizeof out->version.tag);
+    txtRaiz(bi, bf, "channel", out->version.channel, sizeof out->version.channel);
+    txtRaiz(bi, bf, "commit", out->version.commit, sizeof out->version.commit);
+  }
+  if (blocoObjeto(ai, af, "features", &bi, &bf)) {
+    for (int i = 0; i < JF_AIO_FEATURES; i++) {
+      double v = numRaiz(bi, bf, nomes[i], 0);
+      if (v >= 1 && v <= UINT32_MAX && v == (unsigned)v) out->features[i] = (unsigned)v;
+    }
+  }
+}
+
+int jf_aio_tem(const JfConta *c, JfAioFeature feature) {
+  return c && (unsigned)feature < JF_AIO_FEATURES && c->aio.features[feature] == 1u;
+}
+
 int jf_publico(const char *base, RedeJob *job, JfConta *c) {
   RedeResposta r;
   char id[64] = "", nome[96] = "", ver[24] = "", prod[64] = "";
-  int e = pedir(c, base, job, "GET", "/System/Info/Public", NULL, "server check", 0, &r);
+  JfConta publico = {.tipo = c->tipo};
+  int e = pedir(&publico, base, job, "GET", "/System/Info/Public", NULL, "server check", 0, &r);
   if (e == JF_ERR_EXPIRADO) return JF_ERR_FORMATO;   // 404: not this kind of server root
   if (e) return e;
   txtRaiz(r.corpo, r.corpo + r.n_corpo, "Id", id, sizeof id);
   txtRaiz(r.corpo, r.corpo + r.n_corpo, "ServerName", nome, sizeof nome);
   txtRaiz(r.corpo, r.corpo + r.n_corpo, "Version", ver, sizeof ver);
   txtRaiz(r.corpo, r.corpo + r.n_corpo, "ProductName", prod, sizeof prod);
-  rede_resposta_limpar(&r);
   {
     char limpo[40];
     // The two servers answer the same route and each also answers the other's
@@ -289,14 +372,19 @@ int jf_publico(const char *base, RedeJob *job, JfConta *c) {
     // instead of silently signing in against the wrong contract.
     { char *q; for (q = prod; *q; q++) if (*q >= 'A' && *q <= 'Z') *q = (char)(*q + 32);
       if (c->tipo == JF_TIPO_EMBY ? strstr(prod, "jellyfin") != NULL : strstr(prod, "emby") != NULL)
-        return JF_ERR_FORMATO; }
-    if (!jfid_hex_limpo(id, limpo, 32) || strlen(limpo) < JFID_TAG) return JF_ERR_FORMATO;
-    if (strcmp(c->servidorId, limpo)) c->playback = (SrvPlayback){0};
+        { rede_resposta_limpar(&r); return JF_ERR_FORMATO; } }
+    if (!jfid_hex_limpo(id, limpo, 32) || strlen(limpo) < JFID_TAG) {
+      rede_resposta_limpar(&r);
+      return JF_ERR_FORMATO;
+    }
+    if (strcmp(c->servidorId, limpo)) { c->playback = (SrvPlayback){0}; c->aioUsuarioLegado[0] = 0; }
     copiar(c->servidorId, sizeof c->servidorId, limpo);
   }
-  copiar(c->base, sizeof c->base, base);
+  if (c->base != base) copiar(c->base, sizeof c->base, base);
   copiar(c->servidorNome, sizeof c->servidorNome, nome);
   copiar(c->versao, sizeof c->versao, ver);
+  jf_ler_aio(r.corpo, r.n_corpo, &c->aio);
+  rede_resposta_limpar(&r);
   return JF_OK;
 }
 
@@ -427,6 +515,123 @@ int jf_autenticar_senha(JfConta *c, RedeJob *job, const char *usuario, char *sen
   return e;
 }
 
+static int contaAutenticada(const JfConta *c) {
+  return c && c->base[0] && c->token[0] && c->usuarioId[0];
+}
+
+int jf_ler_aio_usuarios(const JfConta *c, const char *corpo, size_t nCorpo,
+                        JfAioUsuario *out, int max) {
+  if (!c || !corpo || !out || max <= 0) return JF_ERR_ENTRADA;
+  const char *p = corpo + strspn(corpo, " \t\r\n"), *fim;
+  if (p >= corpo + nCorpo || *p != '[' || !(fim = js_fim(p)) || fim > corpo + nCorpo)
+    return JF_ERR_FORMATO;
+  int n = 0;
+  for (p = elemento(p + 1, fim); p; p = elemento(p, fim)) {
+    const char *ini = p, *ui, *uf;
+    p = depoisElemento(p);
+    if (!p || p > fim) return JF_ERR_FORMATO;
+    if (*ini != '{' || !blocoObjeto(ini, p, "user", &ui, &uf)) continue;
+    JfAioUsuario u = {0};
+    char id[64], needs[32];
+    if (!txtCompleto(ui, uf, "Id", id, sizeof id) || !jfid_hex_limpo(id, u.id, 32)) continue;
+    u.hidden = boolAio(ini, p, "hidden", -1);
+    if (u.hidden < 0 || (u.hidden && strcmp(u.id, c->usuarioId))) continue;
+    const char *need = valorRaiz(ini, p, "needs");
+    if (literalJson(need, p, "null")) u.needs = JF_AIO_NENHUM;
+    else if (txtCompleto(ini, p, "needs", needs, sizeof needs)) {
+      if (!strcmp(needs, "pin")) u.needs = JF_AIO_PIN;
+      else if (!strcmp(needs, "password")) u.needs = JF_AIO_SENHA;
+      else if (!strcmp(needs, "password-pin")) u.needs = JF_AIO_SENHA_PIN;
+      else continue;
+    } else continue;
+    txtRaiz(ui, uf, "Name", u.nome, sizeof u.nome);
+    lerUrl(ini, p, "avatar", u.avatar, sizeof u.avatar);
+    if (u.hidden) {
+      memset(out, 0, sizeof *out * (size_t)n);
+      out[0] = u;
+      return 1;
+    }
+    if (n < max) out[n++] = u;
+  }
+  return n;
+}
+
+static int pedirAio(const JfConta *c, RedeJob *job, const char *metodo, const char *caminho,
+                    const char *corpo, const char *operacao, RedeResposta *r) {
+  return pedirCancel(c, c->base, job, metodo, caminho, corpo, operacao, 0, r, NULL, NULL, 0, 0);
+}
+
+int jf_aio_usuarios(const JfConta *c, RedeJob *job, JfAioUsuario *out, int max) {
+  RedeResposta r;
+  if (!jf_aio_tem(c, JF_AIO_USERS)) return JF_ERR_FEATURE;
+  if (!contaAutenticada(c) || !out || max <= 0) return JF_ERR_ENTRADA;
+  int e = pedirAio(c, job, "GET", "/AIOStreams/Users", NULL, "AIO users", &r);
+  if (e) return e;
+  int n = jf_ler_aio_usuarios(c, r.corpo, r.n_corpo, out, max);
+  rede_resposta_limpar(&r);
+  return n;
+}
+
+int jf_aio_token(const JfConta *c, RedeJob *job, const char *id, char *senha,
+                 JfConta *out, int *retryAfter) {
+  size_t n = senha ? strlen(senha) : 0;
+  int e = JF_ERR_ENTRADA;
+  char limpo[40];
+  Jsw w;
+  jsw_iniciar(&w);
+  if (retryAfter) *retryAfter = 0;
+  if (out && out != c) apagarSegredo(out, sizeof *out);
+  if (!jf_aio_tem(c, JF_AIO_USERS)) e = JF_ERR_FEATURE;
+  else if (out && out != c && contaAutenticada(c) && senha && n <= 256 && jfid_hex_limpo(id, limpo, 32)) {
+    // Allocate the worst-case escaped body before copying any secret so the
+    // JSON writer never reallocates a buffer containing a password or PIN.
+    w.cap = sizeof limpo + 32 + 6 * n;
+    w.p = malloc(w.cap);
+    if (w.p) {
+      jsw_obj_ini(&w);
+      jsw_cs(&w, "UserId", limpo);
+      jsw_cs(&w, "Pw", senha);
+      jsw_obj_fim(&w);
+      e = JF_OK;
+    } else e = JF_ERR_REDE;
+  }
+  if (senha) apagarSegredo(senha, n);
+  if (e) return e;
+  RedeResposta r;
+  e = pedirAio(c, job, "POST", "/AIOStreams/Token", jsw_texto_final(&w), "AIO switch user", &r);
+  apagarSegredo(w.p, w.cap);
+  jsw_livre(&w);
+  if (e) {
+    if (retryAfter && e == JF_ERR_LIMITE) *retryAfter = r.retry_after_s;
+    return e;
+  }
+  char servidor[64] = "", sid[40];
+  int temServidor = txtRaiz(r.corpo, r.corpo + r.n_corpo, "ServerId", servidor, sizeof servidor);
+  e = lerAutenticacao(out, &r);
+  rede_resposta_limpar(&r);
+  if (!e && (strcmp(out->usuarioId, limpo) ||
+      (strcmp(c->usuarioId, limpo) && !strcmp(out->token, c->token)) ||
+      (temServidor && (!jfid_hex_limpo(servidor, sid, 32) || strcmp(sid, c->servidorId)))))
+    e = JF_ERR_FORMATO;
+  if (!e && rede_job_estado(job) != REDE_OK) e = JF_ERR_CANCELADO;
+  if (!e) {
+    JfConta conta = *c;
+    memcpy(conta.token, out->token, sizeof conta.token);
+    copiar(conta.usuarioId, sizeof conta.usuarioId, out->usuarioId);
+    copiar(conta.usuarioNome, sizeof conta.usuarioNome, out->usuarioNome);
+    if (strcmp(c->usuarioId, conta.usuarioId)) {
+      if (!conta.aioUsuarioLegado[0])
+        copiar(conta.aioUsuarioLegado, sizeof conta.aioUsuarioLegado, c->usuarioId);
+      conta.bibliotecas[0] = 0;
+      apagarSegredo(conta.connectUser, sizeof conta.connectUser);
+      apagarSegredo(conta.connectKey, sizeof conta.connectKey);
+    }
+    *out = conta;
+    apagarSegredo(&conta, sizeof conta);
+  } else apagarSegredo(out, sizeof *out);
+  return e;
+}
+
 int jf_sair(const JfConta *c, RedeJob *job) {
   RedeResposta r;
   int e = pedir(c, c->base, job, "POST", "/Sessions/Logout", "{}", "sign out", 5000, &r);
@@ -447,6 +652,41 @@ static void imagem(const JfConta *c, const char *item, const char *tipo, const c
 
 static const char *prefixoId(const JfConta *c) {
   return c->tipo == JF_TIPO_EMBY ? JFID_PREFIXO_EMBY : JFID_PREFIXO;
+}
+
+static int itemPrivado(const JfConta *c, const char *privado, char item[JFID_ITEM + 1]) {
+  char tag[JFID_TAG + 1];
+  if (!contaAutenticada(c) || !jfid_partes_p(prefixoId(c), privado, tag, item)) return JF_ERR_ENTRADA;
+  return strncmp(c->servidorId, tag, JFID_TAG) ? JF_ERR_OUTRO_SERVIDOR : JF_OK;
+}
+
+int jf_aio_played_up_to(const JfConta *c, RedeJob *job, const char *episodio) {
+  char item[JFID_ITEM + 1], caminho[80];
+  RedeResposta r;
+  if (!jf_aio_tem(c, JF_AIO_PLAYED_UP_TO)) return JF_ERR_FEATURE;
+  int e = itemPrivado(c, episodio, item);
+  if (e) return e;
+  snprintf(caminho, sizeof caminho, "/AIOStreams/PlayedUpTo/%s", item);
+  e = pedirAio(c, job, "POST", caminho, NULL, "AIO played up to", &r);
+  if (e) return e;
+  e = r.status == 204 ? JF_OK : JF_ERR_FORMATO;
+  rede_resposta_limpar(&r);
+  return e;
+}
+
+void jf_ler_user_data(const char *corpo, size_t n, JfUserData *out) {
+  *out = (JfUserData){-1, -1, -1};
+  if (!corpo) return;
+  const char *fim = corpo + n;
+  out->played = (signed char)boolAio(corpo, fim, "Played", -1);
+  out->favorite = (signed char)boolAio(corpo, fim, "IsFavorite", -1);
+  out->likes = (signed char)boolAio(corpo, fim, "Likes", -1);
+}
+
+static void lerUserDataItem(const char *ini, const char *fim, JfUserData *out) {
+  const char *bi, *bf;
+  if (blocoObjeto(ini, fim, "UserData", &bi, &bf)) jf_ler_user_data(bi, (size_t)(bf - bi), out);
+  else jf_ler_user_data(NULL, 0, out);
 }
 
 // ProviderIds of one item. The key spelling varies ("Imdb", "IMDB", "imdb"
@@ -533,7 +773,8 @@ static int itemDeEx(const JfConta *c, const char *ini, const char *fim, CatItem 
       copiar(it->backdropCatalogo, sizeof it->backdropCatalogo, it->backdrop);
     }
   }
-  if (blocoRaiz(ini, fim, "UserData", &bi, &bf)) {
+  lerUserDataItem(ini, fim, &it->servidorUserData);
+  if (blocoObjeto(ini, fim, "UserData", &bi, &bf)) {
     char data[64] = "";
     double pct = numRaiz(bi, bf, "PlayedPercentage", 0);
     double pos = numRaiz(bi, bf, "PlaybackPositionTicks", 0);
@@ -577,9 +818,13 @@ int jf_ler_bibliotecas(const char *corpo, size_t nCorpo, JfBiblioteca *out, int 
         // Mixed libraries have no CollectionType; catalog servers use boxsets/mixed.
         if (jfid_hex_limpo(id, limpo, 32) && (!strcmp(col, "movies") || !strcmp(col, "tvshows") ||
                                               !strcmp(col, "boxsets") || !strcmp(col, "mixed") || !col[0])) {
+          const char *bi, *bf;
+          memset(&out[n], 0, sizeof out[n]);
           copiar(out[n].id, sizeof out[n].id, limpo);
           copiar(out[n].nome, sizeof out[n].nome, nome);
           copiar(out[n].tipo, sizeof out[n].tipo, strcmp(col, "tvshows") ? "movie" : "series");
+          if (blocoObjeto(p, f, "aiostreams", &bi, &bf))
+            out[n].genreRequired = boolAio(bi, bf, "genreRequired", 0);
           n++;
         }
       }
@@ -632,16 +877,91 @@ int jf_ler_itens(const JfConta *c, const char *corpo, size_t n, CatItem *out, in
 
 static int jf_itensEx(const JfConta *c, RedeJob *job, const char *bib, int inicio, int limite,
              CatItem *out, int max, int *total, int *raw);
+
+static int urlComponente(const char *valor, char *out, size_t cap) {
+  size_t n = 0;
+  const unsigned char *p = (const unsigned char *)(valor ? valor : "");
+  for (; *p; p++) {
+    if (n + 3 >= cap) return 0;
+    if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+        (*p >= '0' && *p <= '9') || *p == '-' || *p == '_' || *p == '.' || *p == '~')
+      out[n++] = (char)*p;
+    else {
+      snprintf(out + n, cap - n, "%%%02X", *p);
+      n += 3;
+    }
+  }
+  out[n] = 0;
+  return 1;
+}
+
+static int itensDaBiblioteca(const JfConta *c, RedeJob *job, const char *bib,
+                             const char *genero, const char *busca, int order, int colecoes,
+                             int inicio, int limite, CatItem *out, int max, int *total, int *raw) {
+  RedeResposta r;
+  char caminho[1536], limpo[40], raiz[96], genre[385], search[385];
+  if (total) *total = 0;
+  if (!jfid_hex_limpo(bib, limpo, 32) || inicio < 0 || limite <= 0 ||
+      !urlComponente(genero, genre, sizeof genre) || !urlComponente(busca, search, sizeof search))
+    return JF_ERR_ENTRADA;
+  if (limite > 100) limite = 100;
+  if (c->tipo == JF_TIPO_EMBY) snprintf(raiz, sizeof raiz, "/Users/%s/Items?", c->usuarioId);
+  else snprintf(raiz, sizeof raiz, "/Items?userId=%s&", c->usuarioId);
+  snprintf(caminho, sizeof caminho,
+           "%sParentId=%s&Recursive=true&IncludeItemTypes=%s"
+           "&SortBy=%s&SortOrder=%s&Genres=%s&Fields=Overview,Genres,ProviderIds"
+           "&EnableImageTypes=Primary,Backdrop,Logo&ImageTypeLimit=1&EnableUserData=true"
+           "&StartIndex=%d&Limit=%d%s%s", raiz, limpo, colecoes ? "Movie,Series,BoxSet" : "Movie,Series",
+           (const char *[]){"DateCreated,SortName", "SortName", "ProductionYear,SortName", "CommunityRating,SortName"}[order],
+           order == 1 ? "Ascending" : "Descending", genre, inicio, limite, search[0] ? "&SearchTerm=" : "", search);
+  int e = pedir(c, c->base, job, "GET", caminho, NULL, "library items", JF_PRAZO_LISTA_MS, &r);
+  if (e) return e;
+  int n = jf_ler_itensEx(c, r.corpo, r.n_corpo, out, max, total, raw);
+  rede_resposta_limpar(&r);
+  return n;
+}
+
+int jf_generos(const JfConta *c, RedeJob *job, const char *biblioteca, JfGenero *out, int max) {
+  char id[40], caminho[160];
+  RedeResposta r;
+  if (!jf_aio_tem(c, JF_AIO_GENRE_REQUIRED)) return JF_ERR_FEATURE;
+  if (!contaAutenticada(c) || !jfid_hex_limpo(biblioteca, id, 32) || !out || max <= 0)
+    return JF_ERR_ENTRADA;
+  snprintf(caminho, sizeof caminho, "/Genres?ParentId=%s&UserId=%s", id, c->usuarioId);
+  int e = pedirAio(c, job, "GET", caminho, NULL, "library genres", &r), n = 0;
+  if (e) return e;
+  const char *ai, *af;
+  if (!blocoRaiz(r.corpo, r.corpo + r.n_corpo, "Items", &ai, &af) || *ai != '[') n = JF_ERR_FORMATO;
+  else for (const char *p = ai + 1; n < max && (p = elemento(p, af)); ) {
+    const char *f = depoisElemento(p);
+    if (!f || f > af) break;
+    JfGenero g = {0};
+    char bruto[64];
+    if (*p == '{' && txtCompleto(p, f, "Name", g.nome, sizeof g.nome) &&
+        txtCompleto(p, f, "Id", bruto, sizeof bruto) && jfid_hex_limpo(bruto, g.id, 32)) out[n++] = g;
+    p = f;
+  }
+  rede_resposta_limpar(&r);
+  return n;
+}
+
+int jf_itens_filtrar(const JfConta *c, RedeJob *job, const JfBiblioteca *bib, const char *genero,
+                     const char *busca, int inicio, int limite, CatItem *out, int max, int *total) {
+  if (!contaAutenticada(c) || !bib || !out || max <= 0 ||
+      (bib->genreRequired && (!genero || !*genero))) return JF_ERR_ENTRADA;
+  if (bib->genreRequired && !jf_aio_tem(c, JF_AIO_GENRE_REQUIRED)) return JF_ERR_FEATURE;
+  return itensDaBiblioteca(c, job, bib->id, genero, busca, 0, 1, inicio, limite, out, max, total, NULL);
+}
+
 int jf_itens(const JfConta *c, RedeJob *job, const char *bib, int inicio, int limite,
              CatItem *out, int max, int *total) {
   return jf_itensEx(c, job, bib, inicio, limite, out, max, total, NULL);
 }
 static int jf_itensEx(const JfConta *c, RedeJob *job, const char *bib, int inicio, int limite,
              CatItem *out, int max, int *total, int *raw) {
-  RedeResposta r;
-  char caminho[1024], limpo[40], raiz[96], library[40], genre[385] = "";
-  int n, e, order = 0;
-  if (total) *total = 0;
+  char library[40];
+  const char *genero = NULL;
+  int order = 0;
   // Internal pager suffix: library|sort|genre. Only a fixed sort and an
   // encoded genre reach the server; credentials remain in the request headers.
   const char *filter = bib ? strchr(bib, '|') : NULL;
@@ -649,32 +969,9 @@ static int jf_itensEx(const JfConta *c, RedeJob *job, const char *bib, int inici
     size_t len = (size_t)(filter - bib);
     if (!len || len >= sizeof library || filter[1] < '0' || filter[1] > '3' || filter[2] != '|') return JF_ERR_ENTRADA;
     memcpy(library, bib, len); library[len] = 0; bib = library; order = filter[1] - '0';
-    const unsigned char *s = (const unsigned char *)filter + 3; size_t pos = 0;
-    for (; *s && pos + 3 < sizeof genre; s++) {
-      if ((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '-' || *s == '_')
-        genre[pos++] = (char)*s;
-      else { snprintf(genre + pos, sizeof genre - pos, "%%%02X", *s); pos += 3; }
-    }
-    if (*s) return JF_ERR_ENTRADA;
-    genre[pos] = 0;
+    genero = filter + 3;
   }
-  if (!jfid_hex_limpo(bib, limpo, 32) || inicio < 0 || limite <= 0) return JF_ERR_ENTRADA;
-  if (limite > 100) limite = 100;
-  // Emby takes the user in the path; Jellyfin 10.9+ in the query.
-  if (c->tipo == JF_TIPO_EMBY) snprintf(raiz, sizeof raiz, "/Users/%s/Items?", c->usuarioId);
-  else snprintf(raiz, sizeof raiz, "/Items?userId=%s&", c->usuarioId);
-  snprintf(caminho, sizeof caminho,
-           "%sParentId=%s&Recursive=true&IncludeItemTypes=Movie,Series"
-           "&SortBy=%s&SortOrder=%s&Genres=%s&Fields=Overview,Genres,ProviderIds"
-           "&EnableImageTypes=Primary,Backdrop,Logo&ImageTypeLimit=1&EnableUserData=true"
-           "&StartIndex=%d&Limit=%d", raiz, limpo,
-           (const char *[]){"DateCreated,SortName", "SortName", "ProductionYear,SortName", "CommunityRating,SortName"}[order],
-           order == 1 ? "Ascending" : "Descending", genre, inicio, limite);
-  e = pedir(c, c->base, job, "GET", caminho, NULL, "library items", JF_PRAZO_LISTA_MS, &r);
-  if (e) return e;
-  n = jf_ler_itensEx(c, r.corpo, r.n_corpo, out, max, total, raw);
-  rede_resposta_limpar(&r);
-  return n;
+  return itensDaBiblioteca(c, job, bib, genero, NULL, order, 0, inicio, limite, out, max, total, raw);
 }
 
 int jf_ler_detalhe(const JfConta *c, const char *corpo, size_t nCorpo, CatItem *out) {
@@ -709,16 +1006,20 @@ int jf_ler_detalhe(const JfConta *c, const char *corpo, size_t nCorpo, CatItem *
   return JF_OK;
 }
 
-static int jf_detalhe_cancelavel(const JfConta *c, RedeJob *job, const char *itemId, CatItem *out,
-                                 int (*cancelado)(void *), void *cancelCtx) {
-  RedeResposta r;
+static int pedirItem(const JfConta *c, RedeJob *job, const char *itemId, RedeResposta *r,
+                     int (*cancelado)(void *), void *cancelCtx) {
   char caminho[200], limpo[40];
-  int e;
   if (!jfid_hex_limpo(itemId, limpo, 32)) return JF_ERR_ENTRADA;
   // Emby has no /Items/{id}?userId=; the per-user item route exists on both.
   if (c->tipo == JF_TIPO_EMBY) snprintf(caminho, sizeof caminho, "/Users/%s/Items/%s", c->usuarioId, limpo);
   else snprintf(caminho, sizeof caminho, "/Items/%s?userId=%s", limpo, c->usuarioId);
-  e = pedirCancel(c, c->base, job, "GET", caminho, NULL, "item", 0, &r, cancelado, cancelCtx, 0);
+  return pedirCancel(c, c->base, job, "GET", caminho, NULL, "item", 0, r, cancelado, cancelCtx, 0, 1);
+}
+
+static int jf_detalhe_cancelavel(const JfConta *c, RedeJob *job, const char *itemId, CatItem *out,
+                                 int (*cancelado)(void *), void *cancelCtx) {
+  RedeResposta r;
+  int e = pedirItem(c, job, itemId, &r, cancelado, cancelCtx);
   if (e) return e;
   e = cancelado && cancelado(cancelCtx) ? JF_ERR_CANCELADO : jf_ler_detalhe(c, r.corpo, r.n_corpo, out);
   rede_resposta_limpar(&r);
@@ -727,6 +1028,24 @@ static int jf_detalhe_cancelavel(const JfConta *c, RedeJob *job, const char *ite
 
 int jf_detalhe(const JfConta *c, RedeJob *job, const char *itemId, CatItem *out) {
   return jf_detalhe_cancelavel(c, job, itemId, out, NULL, NULL);
+}
+
+int jf_aio_dropped(const JfConta *c, RedeJob *job, const char *serie, int dropped) {
+  char item[JFID_ITEM + 1], caminho[128], tipo[24] = "";
+  RedeResposta r;
+  if (!jf_aio_tem(c, JF_AIO_DROPPED)) return JF_ERR_FEATURE;
+  int e = itemPrivado(c, serie, item);
+  if (e) return e;
+  e = pedirItem(c, job, item, &r, NULL, NULL);
+  if (e) return e;
+  txtRaiz(r.corpo, r.corpo + r.n_corpo, "Type", tipo, sizeof tipo);
+  rede_resposta_limpar(&r);
+  if (strcmp(tipo, "Series")) return JF_ERR_ENTRADA;
+  snprintf(caminho, sizeof caminho, "/UserItems/%s/Rating?userId=%s&Likes=%s",
+           item, c->usuarioId, dropped ? "false" : "true");
+  e = pedirAio(c, job, "POST", caminho, NULL, "AIO series rating", &r);
+  if (!e) rede_resposta_limpar(&r);
+  return e;
 }
 
 int jf_ler_episodios(const JfConta *c, const char *corpo, size_t nCorpo, CatEp *out, int max) {
@@ -748,6 +1067,11 @@ int jf_ler_episodios(const JfConta *c, const char *corpo, size_t nCorpo, CatEp *
         if (jfid_hex_limpo(id, el, 32) && t >= 0 && ix > 0 && t < 1000 && ix < 100000 &&
             jfid_montar_p(prefixoId(c), ep->vid, sizeof ep->vid, c->servidorId, el)) {
           ep->temporada = (int)t; ep->episodio = (int)ix;
+          lerUserDataItem(p, f, &ep->servidorUserData);
+          if (blocoObjeto(p, f, "aiostreams", &ti, &tf)) {
+            ep->filler = (unsigned char)boolAio(ti, tf, "filler", 0);
+            ep->recap = (unsigned char)boolAio(ti, tf, "recap", 0);
+          }
           txtRaiz(p, f, "Name", ep->nome, sizeof ep->nome);
           txtRaiz(p, f, "Overview", ep->sinopse, sizeof ep->sinopse);
           tk = numRaiz(p, f, "RunTimeTicks", 0);
@@ -819,7 +1143,7 @@ static int jf_episodios_preparar(const JfConta *c, RedeJob *job, const char *ser
              "&ImageTypeLimit=1&EnableUserData=true&StartIndex=%d&Limit=%d",
              limpo, c->usuarioId, inicio, limite);
     e = pedirCancel(c, c->base, job, "GET", caminho, NULL, "episodes", JF_PRAZO_LISTA_MS, &r,
-                    cancelado, cancelCtx, direto ? DIRETO_MAX : 0);
+                    cancelado, cancelCtx, direto ? DIRETO_MAX : 0, 1);
     if (e == JF_ERR_CORPO_TETO && direto && limite > 1) {
       paginaLimite = limite / 2;
       continue;
@@ -1178,13 +1502,22 @@ int jf_apikey_moderna(const JfConta *c) {
   return maior > 10 || (maior == 10 && menor >= 8);
 }
 
+static int mesmoServidorUrl(const JfConta *c, const char *url) {
+  char servidor[300], midia[300];
+  int tls;
+  return rede_http_origem(c->base, servidor, sizeof servidor, &tls) &&
+         rede_http_origem(url, midia, sizeof midia, &tls) && !strcmp(servidor, midia);
+}
+
 // Appends the token to a player URL, or renames a token the server already
 // put there (a 10.x TranscodingUrl may say "api_key=") to the name this server
 // reads. Never logged: the caller wipes and never prints these URLs.
 void jf_anexar_apikey(const JfConta *c, char *url, size_t tam) {
+  if (!c || !c->token[0] || !url || strchr(url, '#') || !mesmoServidorUrl(c, url)) return;
   const char *nome = jf_apikey_moderna(c) ? "ApiKey" : "api_key", *velho = jf_apikey_moderna(c) ? "api_key=" : "ApiKey=";
   char *p;
   size_t n = strlen(url);
+  if (n >= tam) return;
   for (p = url; (p = strstr(p, velho)) != NULL; p++) {
     if (p == url || (p[-1] != '?' && p[-1] != '&')) continue;
     // "api_key" and "ApiKey" differ in length: shift the tail.
@@ -1197,7 +1530,10 @@ void jf_anexar_apikey(const JfConta *c, char *url, size_t tam) {
   }
   if (strstr(url, "?api_key=") || strstr(url, "&api_key=") || strstr(url, "?ApiKey=") || strstr(url, "&ApiKey="))
     return;
-  snprintf(url + n, tam - n, "%s%s=%s", strchr(url, '?') ? "&" : "?", nome, c->token);
+  char token[3 * JF_TOKEN_MAX];
+  if (urlComponente(c->token, token, sizeof token) && n + strlen(nome) + strlen(token) + 2 < tam)
+    snprintf(url + n, tam - n, "%s%s=%s", strchr(url, '?') ? "&" : "?", nome, token);
+  apagarSegredo(token, sizeof token);
 }
 
 // Capability flags are eligibility, not the negotiated conversion. Only
@@ -1349,69 +1685,151 @@ int jf_ler_legendas(const JfConta *c, const char *item, const char *fonte,
   return n;
 }
 
-// Parses a PlaybackInfo answer. `itemLimpo` is the (hex) item id asked for.
-int jf_ler_playbackinfo(const JfConta *c, const char *itemLimpo, const char *corpo, size_t nCorpo,
-                        JfPlayback *out) {
+static int chaveMidia(const char *ini, const char *fim) {
+  char nome[8];
+  size_t n = 0;
+  for (const char *p = ini; p < fim && *p != '='; p++) {
+    unsigned char ch = (unsigned char)*p;
+    if (ch == '%' && fim - p >= 3 && isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])) {
+      char hex[] = {p[1], p[2], 0};
+      ch = (unsigned char)strtoul(hex, NULL, 16);
+      p += 2;
+    }
+    if (!ch || n == sizeof nome - 1) return 0;
+    nome[n++] = (char)tolower(ch);
+  }
+  nome[n] = 0;
+  return !strcmp(nome, "apikey") || !strcmp(nome, "api_key");
+}
+
+// Inspect parameters before any cross-origin request. For a server-supplied
+// absolute URL, copy its public parameters and discard Jellyfin auth keys.
+static int parametrosPublicos(const char *url, char *out) {
+  const char *p = url + strcspn(url, "?#");
+  int limpo = 1, primeiro = 1;
+  if (out) {
+    memcpy(out, url, (size_t)(p - url));
+    out += p - url;
+  }
+  while (*p == '?' || *p == '&' || *p == ';') {
+    const char *ini = p + 1;
+    p = ini + strcspn(ini, "&;#");
+    if (chaveMidia(ini, p)) limpo = 0;
+    else if (out && p != ini) {
+      *out++ = primeiro ? '?' : ini[-1];
+      memcpy(out, ini, (size_t)(p - ini));
+      out += p - ini;
+      primeiro = 0;
+    }
+  }
+  if (out) *out = 0;
+  return limpo;
+}
+
+static int urlMidiaAbsoluta(const JfConta *c, const char *url, char *out, size_t cap) {
+  if (!urlHttp(url) || strlen(url) >= cap || strchr(url, '#')) return 0;
+  if (mesmoServidorUrl(c, url)) copiar(out, cap, url);
+  else {
+    parametrosPublicos(url, out);
+    if (c->token[0] && strstr(out, c->token)) return 0;
+  }
+  return 1;
+}
+
+static int lerPlaybackInfo(const JfConta *c, const char *itemLimpo, const char *corpo, size_t nCorpo,
+                            const JfPlaybackOpcoes *opts, JfPlayback *out) {
   char sessao[64] = "";
   const char *ai, *af, *p, *pre = jf_prefixo(c), *nomeSrv = jf_tipo_nome(c->tipo);
+  int pular = opts ? opts->inicio : 0;
   memset(out, 0, sizeof *out);
-  txtRaiz(corpo, corpo + nCorpo, "PlaySessionId", sessao, sizeof sessao);
-  if (!blocoRaiz(corpo, corpo + nCorpo, "MediaSources", &ai, &af)) return JF_ERR_FORMATO;
+  if (!corpo || !blocoRaiz(corpo, corpo + nCorpo, "MediaSources", &ai, &af) ||
+      *ai != '[' || af > corpo + nCorpo) return JF_ERR_FORMATO;
+  txtCompleto(corpo, corpo + nCorpo, "PlaySessionId", sessao, sizeof sessao);
+  if (!fonteIdValido(sessao)) sessao[0] = 0;
   p = ai + 1;
-  while (out->n < JF_FONTES_MAX && (p = elemento(p, af)) != NULL) {
+  while ((p = elemento(p, af)) != NULL) {
     const char *f = depoisElemento(p), *msi, *msf;
-    char fid[64] = "", cont[32] = "", nomeF[160] = "", tr[1536] = "";
-    int direto, stream, transc, k;
-    if (!f) break;
+    char fid[64] = "", cont[32] = "", nomeF[160] = "", tr[4096] = "", path[4096] = "";
+    int direto, stream, transc;
+    JfFonte versao = {0};
+    if (!f || f > af) break;
     if (*p != '{') { p = f; continue; }
-    txtRaiz(p, f, "Id", fid, sizeof fid);
+    if (!txtCompleto(p, f, "Id", fid, sizeof fid) || !fonteIdValido(fid) ||
+        (opts && opts->fonteId && strcmp(opts->fonteId, fid))) { p = f; continue; }
     txtRaiz(p, f, "Container", cont, sizeof cont);
     txtRaiz(p, f, "Name", nomeF, sizeof nomeF);
     direto = boolRaiz(p, f, "SupportsDirectPlay", 0);
     stream = boolRaiz(p, f, "SupportsDirectStream", 0);
-    transc = txtRaiz(p, f, "TranscodingUrl", tr, sizeof tr) && tr[0] == '/';
-    if (!fonteIdValido(fid)) { p = f; continue; }
-    for (k = 0; k < 2 && out->n < JF_FONTES_MAX; k++) {
-      JfSessaoPlay *sp = &out->sessao[out->n];
-      Stream *s = &out->fonte[out->n];
-      int metodo;
+    transc = txtCompleto(p, f, "TranscodingUrl", tr, sizeof tr);
+    if (jf_aio_tem(c, JF_AIO_VERSIONS) && blocoObjeto(p, f, "aiostreams", &msi, &msf)) {
+      txtCompleto(msi, msf, "id", versao.id, sizeof versao.id);
+      txtRaiz(msi, msf, "name", versao.nome, sizeof versao.nome);
+      const char *desc = valorRaiz(msi, msf, "description");
+      if (desc && *desc == '"') js_cadeia_linhas(desc, versao.descricao, sizeof versao.descricao);
+      txtCompleto(msi, msf, "bingeGroup", versao.bingeGroup, sizeof versao.bingeGroup);
+      lerUrl(p, f, "Path", path, sizeof path);
+    }
+    for (int k = 0; k < 2; k++) {
       if (k == 0 && !direto) continue;
       // A compatible server may ignore client flags. Enforce Direct Play-only locally.
       if (k == 1 && (!transc || c->playback.direto ||
           (!stream && !boolRaiz(p, f, "SupportsTranscoding", 1)))) continue;
-      metodo = k == 0 ? JF_METODO_DIRETO : (stream ? JF_METODO_STREAM : JF_METODO_TRANSCODE);
+      int metodo = k == 0 ? JF_METODO_DIRETO : (stream ? JF_METODO_STREAM : JF_METODO_TRANSCODE);
+      char url[sizeof out->sessao[0].url];
+      if (metodo == JF_METODO_DIRETO) {
+        if (!path[0] || !urlMidiaAbsoluta(c, path, url, sizeof url))
+          snprintf(url, sizeof url,
+                   "%s%s/Videos/%s/stream?static=true&MediaSourceId=%s&PlaySessionId=%s&DeviceId=%s",
+                   c->base, pre, itemLimpo, fid, sessao, c->dispositivoId);
+      } else if (tr[0] == '/' && tr[1] != '/') {
+        const char *raiz = c->tipo == JF_TIPO_EMBY && strncmp(tr, "/emby/", 6) ? "/emby" : "";
+        if (snprintf(url, sizeof url, "%s%s%s", c->base, raiz, tr) >= (int)sizeof url || !urlHttp(url)) continue;
+      } else if (!urlMidiaAbsoluta(c, tr, url, sizeof url)) continue;
+      if (pular) { pular--; continue; }
+      if (out->n == JF_FONTES_MAX) { out->mais = 1; return JF_OK; }
+      JfSessaoPlay *sp = &out->sessao[out->n];
+      Stream *s = &out->fonte[out->n];
       memset(sp, 0, sizeof *sp);
       memset(s, 0, sizeof *s);
       copiar(sp->itemId, sizeof sp->itemId, itemLimpo);
       copiar(sp->fonteId, sizeof sp->fonteId, fid);
       copiar(sp->sessaoId, sizeof sp->sessaoId, sessao);
       sp->metodo = metodo;
-      if (metodo == JF_METODO_DIRETO)
-        snprintf(sp->url, sizeof sp->url,
-                 "%s%s/Videos/%s/stream?static=true&MediaSourceId=%s&PlaySessionId=%s&DeviceId=%s",
-                 c->base, pre, itemLimpo, fid, sessao, c->dispositivoId);
-      else if (c->tipo == JF_TIPO_EMBY && strncmp(tr, "/emby/", 6))
-        // Emby's TranscodingUrl is relative to the /emby API root.
-        snprintf(sp->url, sizeof sp->url, "%s/emby%s", c->base, tr);
-      else
-        snprintf(sp->url, sizeof sp->url, "%s%s", c->base, tr);
+      sp->versao = versao;
+      copiar(sp->url, sizeof sp->url, url);
       jf_anexar_apikey(c, sp->url, sizeof sp->url);
-      copiar(s->url, sizeof s->url, sp->url);
+      memcpy(s->url, sp->url, strlen(sp->url) + 1);
       copiar(s->provedor, sizeof s->provedor, nomeSrv);
       s->fileIdx = -1;
-      txtRaiz(p, f, "Path", s->arquivo, sizeof s->arquivo);
       copiar(s->container, sizeof s->container, cont);
       s->mp4 = metodo == JF_METODO_DIRETO && (!strcmp(cont, "mp4") || !strcmp(cont, "m4v"));
-      s->tamanhoBytes = metodo == JF_METODO_DIRETO ? (uint64_t)numRaiz(p, f, "Size", 0) : 0;
       // Display the original copy size; HLS playback bytes stay unknown.
       double originalSize = numRaiz(p, f, "Size", 0);
-      s->tamanhoMB = originalSize > 0 ? (long)(originalSize / (1024u * 1024u)) : 0;
-      snprintf(s->bingeGroup, sizeof s->bingeGroup, "%s|%s", c->tipo == JF_TIPO_EMBY ? "emby" : "jellyfin",
-               jellyfin_metodo_nome(metodo));
+      double mb = originalSize / (1024u * 1024u);
+      if (metodo == JF_METODO_DIRETO && originalSize > 0 && originalSize < (double)UINT64_MAX)
+        s->tamanhoBytes = (uint64_t)originalSize;
+      if (mb > 0 && mb < (double)LONG_MAX) s->tamanhoMB = (long)mb;
+      {
+        int prefLen = snprintf(s->bingeGroup, sizeof s->bingeGroup, "%s|%s",
+                               c->tipo == JF_TIPO_EMBY ? "emby" : "jellyfin",
+                               jellyfin_metodo_nome(metodo));
+        if (versao.bingeGroup[0] && prefLen > 0 && (size_t)prefLen + 2 < sizeof s->bingeGroup) {
+          size_t cap = sizeof s->bingeGroup - (size_t)prefLen - 2;
+          size_t len = strlen(versao.bingeGroup);
+          if (len > cap) len = cap;
+          s->bingeGroup[prefLen++] = '|';
+          memcpy(s->bingeGroup + prefLen, versao.bingeGroup, len);
+          s->bingeGroup[(size_t)prefLen + len] = 0;
+        }
+      }
       if (blocoRaiz(p, f, "MediaStreams", &msi, &msf))
-        descreverFonte(msi, msf, s, metodo, nomeF, cont, nomeSrv);
+        descreverFonte(msi, msf, s, metodo, versao.nome[0] ? versao.nome : nomeF, cont, nomeSrv);
       else
         copiar(s->rotulo, sizeof s->rotulo, metodo == JF_METODO_DIRETO ? "Direct play" : modoHls(s->url));
+      if (versao.nome[0] && (!s->descricao[0] || versao.descricao[0]))
+        snprintf(s->descricao, sizeof s->descricao, "%s%s%s", versao.nome,
+                 versao.descricao[0] ? "\n" : "", versao.descricao);
+      else if (versao.descricao[0]) copiar(s->descricao, sizeof s->descricao, versao.descricao);
       out->n++;
     }
     p = f;
@@ -1419,18 +1837,32 @@ int jf_ler_playbackinfo(const JfConta *c, const char *itemLimpo, const char *cor
   return JF_OK;
 }
 
-int jf_playbackinfo(const JfConta *c, RedeJob *job, const char *itemId, JfBackend b, JfPlayback *out) {
+int jf_ler_playbackinfo(const JfConta *c, const char *itemLimpo, const char *corpo, size_t nCorpo,
+                        JfPlayback *out) {
+  return lerPlaybackInfo(c, itemLimpo, corpo, nCorpo, NULL, out);
+}
+
+int jf_playbackinfo_ex(const JfConta *c, RedeJob *job, const char *itemId, JfBackend b,
+                       const JfPlaybackOpcoes *opts, JfPlayback *out) {
   RedeResposta r;
   char caminho[200], limpo[40], perfil[2048];
   Jsw w;
   int e;
   memset(out, 0, sizeof *out);
   if (!jfid_hex_limpo(itemId, limpo, 32)) return JF_ERR_ENTRADA;
+  if (opts && (opts->inicio < 0 || (opts->fonteId && (!fonteIdValido(opts->fonteId) ||
+      opts->inicio || opts->fresh || opts->refresh)))) return JF_ERR_ENTRADA;
+  if (opts && ((opts->fresh && !jf_aio_tem(c, JF_AIO_VERSIONS)) ||
+      (opts->refresh && !jf_aio_tem(c, JF_AIO_REFRESH_VERSIONS)))) return JF_ERR_FEATURE;
   int bitrate = srv_playback_bitrate(c->playback, JF_TAXA_MAX);
   if (!perfilDispositivo(b, bitrate, perfil, sizeof perfil)) return JF_ERR_INDISPONIVEL;
   jsw_iniciar(&w);
   jsw_obj_ini(&w);
   jsw_cs(&w, "UserId", c->usuarioId);
+  if (opts && opts->fonteId) jsw_cs(&w, "MediaSourceId", opts->fonteId);
+  if (opts && opts->fresh) jsw_cb(&w, "Fresh", 1);
+  if (opts && opts->refresh) jsw_cb(&w, "Refresh", 1);
+  if (opts && opts->inicio && jf_aio_tem(c, JF_AIO_VERSIONS)) jsw_cb(&w, "AllVersions", 1);
   jsw_chave(&w, "DeviceProfile"); jsw_bruto(&w, perfil);
   jsw_ci(&w, "MaxStreamingBitrate", bitrate);
   // ALWAYS FROM 0. A transcode started at StartTimeTicks restarts the
@@ -1450,9 +1882,59 @@ int jf_playbackinfo(const JfConta *c, RedeJob *job, const char *itemId, JfBacken
         : JF_ERR_ENTRADA;
   jsw_livre(&w);
   if (e) return e;
-  e = jf_ler_playbackinfo(c, limpo, r.corpo, r.n_corpo, out);
+  e = lerPlaybackInfo(c, limpo, r.corpo, r.n_corpo, opts, out);
   apagarSegredo(r.corpo, r.n_corpo);   // TranscodingUrl may embed the token
   rede_resposta_limpar(&r);
+  return e;
+}
+
+int jf_playbackinfo(const JfConta *c, RedeJob *job, const char *itemId, JfBackend b, JfPlayback *out) {
+  JfPlaybackOpcoes opts = {.fresh = jf_aio_tem(c, JF_AIO_VERSIONS)};
+  return jf_playbackinfo_ex(c, job, itemId, b, &opts, out);
+}
+
+static int seguirMidiaAio(const char *url, void *usuario) {
+  const JfConta *c = usuario;
+  return urlHttp(url) && (mesmoServidorUrl(c, url) ||
+         (parametrosPublicos(url, NULL) && (!c->token[0] || !strstr(url, c->token))));
+}
+
+int jf_aio_resolver_fonte(const JfConta *c, RedeJob *job, JfBackend b,
+                          const JfSessaoPlay *selecionada, JfSessaoPlay *out) {
+  if (out && out != selecionada) apagarSegredo(out, sizeof *out);
+  if (!jf_aio_tem(c, JF_AIO_VERSIONS)) return JF_ERR_FEATURE;
+  if (!contaAutenticada(c) || !selecionada || !out || !selecionada->versao.id[0])
+    return JF_ERR_ENTRADA;
+  JfPlaybackOpcoes opts = {.fonteId = selecionada->fonteId};
+  JfPlayback *play = malloc(sizeof *play);
+  if (!play) return JF_ERR_REDE;
+  int e = jf_playbackinfo_ex(c, job, selecionada->itemId, b, &opts, play);
+  int k = 0;
+  if (!e) {
+    for (; k < play->n; k++)
+      if (play->sessao[k].metodo == selecionada->metodo &&
+          !strcmp(play->sessao[k].versao.id, selecionada->versao.id)) break;
+    if (k == play->n) e = JF_ERR_EXPIRADO;
+  }
+  if (!e) {
+    JfSessaoPlay *s = &play->sessao[k];
+    RedePedido p = {.metodo = "HEAD", .url = s->url, .job = job, .seguir = 1,
+      .tls_pessoal = mesmoServidorUrl(c, s->url), .rebaixar_midia = 1,
+      .aceitar_redirect = seguirMidiaAio, .redirect_usuario = (void *)c};
+    RedeResposta r;
+    rede_pedir(&p, &r);
+    if (r.erro == REDE_CANCELADO || r.erro == REDE_GERACAO || rede_job_estado(job) != REDE_OK)
+      e = JF_ERR_CANCELADO;
+    else if (r.erro != REDE_OK) e = JF_ERR_REDE;
+    else if (r.status < 200 || r.status >= 300) e = JF_ERR_HTTP;
+    else {
+      copiar(s->urlFinal, sizeof s->urlFinal, r.final);
+      *out = *s;
+    }
+    rede_resposta_limpar(&r);
+  }
+  apagarSegredo(play, sizeof *play);
+  free(play);
   return e;
 }
 
@@ -1588,7 +2070,7 @@ typedef struct JfInst {
   // Matching index (srvidx.h) of the connected server, this profile only.
   const char *idxTipo;            // file kind: "jf" / "em"
   SrvIdx idx;
-  char idxTag[JFID_TAG + 1];      // server the index belongs to ("" none loaded)
+  char idxTag[SRV_VISTO_TAG_MAX + 1]; // server, plus user for AIO switches
   struct { char serie[SRVIDX_ITEM]; unsigned long long ms; } eps[JF_EPS_BUSCADOS];
   int nEps;
   SrvVistoEnt vistoPend[SRV_VISTO_MAX];
@@ -1720,6 +2202,7 @@ static int gravarConta(JfInst *I, const JfConta *c, int perfil) {
   linha(txt, sizeof txt, &k, "playDirect", c->playback.direto ? "1" : "0");
   linha(txt, sizeof txt, &k, "playBitrate", bitrate);
   linha(txt, sizeof txt, &k, "playHls", c->hlsVisto ? "1" : "0");
+  linha(txt, sizeof txt, &k, "aioLegacyUser", c->aioUsuarioLegado);
   linha(txt, sizeof txt, &k, "connectUser", c->connectUser);
   linha(txt, sizeof txt, &k, "connectKey", c->connectKey);
   if (k >= sizeof txt) { apagarSegredo(txt, sizeof txt); return 0; }
@@ -1855,8 +2338,11 @@ static int vistoLocalRecenteLocked(const JfInst *I, const char *item, unsigned l
 // Under I->trava. The index always belongs to the connected server: another
 // server (or none) drops it and loads that server's file, if any.
 static void idxConferirLocked(JfInst *I) {
-  char tag[JFID_TAG + 1];
-  snprintf(tag, sizeof tag, "%.8s", I->conta.servidorId);
+  char tag[SRV_VISTO_TAG_MAX + 1];
+  if (I->conta.aioUsuarioLegado[0] && I->conta.servidorId[0] && I->conta.usuarioId[0] &&
+      strcmp(I->conta.aioUsuarioLegado, I->conta.usuarioId))
+    snprintf(tag, sizeof tag, "%.8s-%.32s", I->conta.servidorId, I->conta.usuarioId);
+  else snprintf(tag, sizeof tag, "%.8s", I->conta.servidorId);
   if (!strcmp(tag, I->idxTag)) return;
   srvidx_limpar(&I->idx);
   I->nEps = 0;
@@ -1902,6 +2388,7 @@ static void carregarLocked(JfInst *I) {
     I->conta.playback = srv_playback_ler(direct, bitrate, JF_TAXA_MAX);
     I->conta.hlsVisto = !strcmp(playHls, "1");
     I->hlsVisto = I->conta.hlsVisto;
+    lerCampo(txt, "aioLegacyUser", I->conta.aioUsuarioLegado, sizeof I->conta.aioUsuarioLegado);
     lerCampo(txt, "connectUser", I->conta.connectUser, sizeof I->conta.connectUser);
     lerCampo(txt, "connectKey", I->conta.connectKey, sizeof I->conta.connectKey);
     for (char *p = I->conta.bibliotecas; *p; p++) if (*p == ',') *p = '\n';
@@ -1933,7 +2420,7 @@ static void soltarSnapshotLocked(JfInst *I, int manterPlayback) {
     if (manterPlayback && I->sessoes[i].ativo && I->sessoes[i].iniciado) {
       I->sessoes[i].geracao = I->geracao; continue;
     }
-    apagarSegredo(I->sessoes[i].s.url, sizeof I->sessoes[i].s.url);
+    apagarSegredo(&I->sessoes[i].s, sizeof I->sessoes[i].s);
     I->sessoes[i].ativo = 0;
   }
   // Queued reports own their original account. Opening another profile
@@ -2613,7 +3100,7 @@ fim:
 // fetched on demand (consultar) and survive a rebuild.
 static void indexar(JfInst *I, const Tarefa *t, RedeJob *j, const JfConta *c, const JfBiblioteca *libs, int nl) {
   SrvIdx novo;
-  char tag[JFID_TAG + 1], *txt = NULL;
+  char tag[SRV_VISTO_TAG_MAX + 1], *txt = NULL;
   long long marca;
   unsigned long long snapSeq;
   int nAtual, totalTodos = -1, total = 0, inicio, vistos, e = JF_OK, incremental, passada, perfil = -1;
@@ -2810,6 +3297,15 @@ static void tarefaBibliotecas(JfInst *I, const Tarefa *t) {
     if (e == JF_OK) {
       pthread_mutex_lock(&I->trava);
       if (aindaVale(I, t, j)) { I->conta = c; gravarConta(I, &c, I->perfilLido); }
+      pthread_mutex_unlock(&I->trava);
+    }
+  }
+  if (e == JF_OK && !c.aio.conhecido) {
+    JfConta publico = {.tipo = c.tipo};
+    if (jf_publico(c.base, j, &publico) == JF_OK && !strcmp(c.servidorId, publico.servidorId)) {
+      c.aio = publico.aio;
+      pthread_mutex_lock(&I->trava);
+      if (aindaVale(I, t, j)) I->conta.aio = c.aio;
       pthread_mutex_unlock(&I->trava);
     }
   }
@@ -3015,7 +3511,7 @@ static void *trabalharRel(void *u) {
     RedeJob *j = NULL;
     SrvVistoEnt ent;
     int e, perfil = -1, temVisto = 0;
-    char tag[JFID_TAG + 1] = "", serieLookup[SRVIDX_ITEM] = "";
+    char tag[SRV_VISTO_TAG_MAX + 1] = "", serieLookup[SRVIDX_ITEM] = "";
     pthread_mutex_lock(&I->trava);
     for (;;) {
       unsigned long long agora = agoraMs(), proxMin = 0;
@@ -3362,7 +3858,7 @@ static void jfi_reproducao_tick(JfInst *I, const char *url, double pos, double d
       for (i = 0; i < JF_SESSOES; i++)
         if (&I->sessoes[i] != s && I->sessoes[i].ativo && I->sessoes[i].iniciado) {
           relatarLocked(I, JF_REL_FIM, &I->sessoes[i], I->sessoes[i].ultPos);
-          apagarSegredo(I->sessoes[i].s.url, sizeof I->sessoes[i].s.url);
+          apagarSegredo(&I->sessoes[i].s, sizeof I->sessoes[i].s);
           I->sessoes[i].ativo = 0;
         }
       s->iniciado = 1; s->pausado = 0; s->ultimoMs = agora;
@@ -3387,7 +3883,7 @@ static void jfi_reproducao_fim(JfInst *I, const char *url, double pos, double du
   s = sessaoDaUrlLocked(I, url);
   if (s) {
     if (s->iniciado) relatarLocked(I, JF_REL_FIM, s, pos);
-    apagarSegredo(s->s.url, sizeof s->s.url);
+    apagarSegredo(&s->s, sizeof s->s);
     s->ativo = 0;
   }
   pthread_mutex_unlock(&I->trava);
@@ -3506,7 +4002,7 @@ static void epsMarcarLocked(JfInst *I, const char *serie) {
 // fetch-on-demand the source lookup does. Returns episodes filled, 0 none or
 // not a series the server has, -1 cancelled/request failed.
 static int jfi_episodios(JfInst *I, const char *id, SrvEp *out, int max) {
-  char item[SRVIDX_ITEM], tag[JFID_TAG + 1];
+  char item[SRVIDX_ITEM], tag[SRV_VISTO_TAG_MAX + 1];
   JfConta c;
   RedeJob *j = NULL;
   SrvIdx eps;
@@ -3594,7 +4090,7 @@ static int jfi_episodios(JfInst *I, const char *id, SrvEp *out, int max) {
 // the current generation. No index hit: no request at all.
 static int jfi_consultar(JfInst *I, const char *id, const char *tipo, const char *titulo, int ano,
                          int (*cancelado)(void *), void *ctx, Stream **saida) {
-  char item[SRVIDX_ITEM] = "", serieItem[SRVIDX_ITEM] = "", tag[JFID_TAG + 1];
+  char item[SRVIDX_ITEM] = "", serieItem[SRVIDX_ITEM] = "", tag[SRV_VISTO_TAG_MAX + 1];
   JfConta c;
   RedeJob *j = NULL;
   JfPlayback *pb = NULL;
@@ -3883,17 +4379,56 @@ int jf_setup_aceitar(int emby, const JfConta *c, int perfil, unsigned generation
     int mesmoServidor = I->conta.servidorId[0] && !strcmp(I->conta.servidorId, c->servidorId);
     JfConta gravar = *c;
     gravar.hlsVisto = mesmoServidor ? (c->hlsVisto || I->hlsVisto) : 0;
-    if (!gravarConta(I, &gravar, perfil)) { pthread_mutex_unlock(&I->trava); return 0; }
+    if (!gravarConta(I, &gravar, perfil)) {
+      apagarSegredo(&gravar, sizeof gravar);
+      pthread_mutex_unlock(&I->trava);
+      return 0;
+    }
     int mesmaConta = !selectionChanged && !strcmp(I->conta.servidorId, gravar.servidorId) &&
       !strcmp(I->conta.base, gravar.base) && !strcmp(I->conta.usuarioId, gravar.usuarioId) && !strcmp(I->conta.token, gravar.token);
+    if (gravar.aioUsuarioLegado[0] && strcmp(I->conta.usuarioId, gravar.usuarioId)) relatoriosDescartarLocked(I);
     avancarComPlaybackLocked(I, mesmaConta); I->conta = gravar;
     I->hlsVisto = gravar.hlsVisto;
     if (selectionChanged) { srvidx_limpar(&I->idx); I->idxTag[0] = 0; srvidx_apagar(perfil, I->idxTipo); I->idxVersao++; }
     idxConferirLocked(I);
     definirEstadoLocked(I, JF_EST_CONECTADO, c->servidorNome);
     enfileirarLocked(I, T_BIBLIOTECAS, "", ""); ok = 1;
+    apagarSegredo(&gravar, sizeof gravar);
   }
   pthread_mutex_unlock(&I->trava); return ok;
+}
+
+int jf_aio_trocar_usuario(int emby, const char *id, char *senha, int *retryAfter) {
+  JfInst *I = emby ? &instEm : &instJf;
+  JfConta c = {0}, nova;
+  RedeJob *j = NULL;
+  garantir(I);
+  pthread_mutex_lock(&I->trava);
+  conferirPerfilLocked(I);
+  int perfil = I->perfilLido;
+  unsigned geracao = I->geracao;
+  int e = JF_ERR_ENTRADA;
+  if (I->estado == JF_EST_CONECTADO) {
+    e = JF_ERR_REDE;
+    if (I->grupo && (j = rede_job_criar(I->grupo))) c = I->conta;
+  }
+  pthread_mutex_unlock(&I->trava);
+  if (!j) {
+    if (retryAfter) *retryAfter = 0;
+    if (senha) apagarSegredo(senha, strlen(senha));
+    return e;
+  }
+  e = jf_aio_token(&c, j, id, senha, &nova, retryAfter);
+  if (e == JF_OK && !jf_setup_aceitar(emby, &nova, perfil, geracao)) {
+    pthread_mutex_lock(&I->trava);
+    e = geracao != I->geracao || perfil != perfis_ativo() || rede_job_estado(j) != REDE_OK
+        ? JF_ERR_CANCELADO : JF_ERR_REDE;
+    pthread_mutex_unlock(&I->trava);
+  }
+  apagarSegredo(&c, sizeof c);
+  apagarSegredo(&nova, sizeof nova);
+  rede_job_soltar(j);
+  return e;
 }
 
 // ====================================================== public API (2 kinds)

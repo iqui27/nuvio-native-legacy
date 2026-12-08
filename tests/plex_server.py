@@ -64,7 +64,7 @@ EPISODES = [
 
 
 def media_for(rk):
-    return {"ratingKey": rk, "duration": 7200000, "Media": [
+    return {"ratingKey": rk, "duration": 7200000, "editionTitle": "Director’s Cut", "Media": [
         {"id": 501, "duration": 7200000, "bitrate": 8000, "width": 1920, "height": 1080, "audioChannels": 6,
          "audioCodec": "eac3", "videoCodec": "hevc", "videoResolution": "1080", "container": "mkv",
          "Part": [{"id": 901, "key": "/library/parts/901/1700000000/file.mkv", "duration": 7200000,
@@ -242,7 +242,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(fail)
             dirs = [
                 {"key": "1", "type": "movie", "title": "Movies"},
-                {"key": "2", "type": "show", "title": "Shows"},
+                {"key": "2", "type": "show", "title": "TV Shows"},
                 {"key": "3", "type": "artist", "title": "Music"}]
             for i in range(n_extra):
                 dirs.append({"key": str(10 + i), "type": "movie", "title": "Extra %d" % i})

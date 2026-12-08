@@ -240,6 +240,12 @@ static int ehServidor(const Stream *s) {
   return !strncmp(s->bingeGroup, "jellyfin|", 9) || !strncmp(s->bingeGroup, "emby|", 5) ||
          !strncmp(s->bingeGroup, "plex|", 5);
 }
+static int metodoServidorIgual(const char *m, const char *nome) {
+  size_t tam;
+  if (!m) return 0;
+  tam = strlen(nome);
+  return !strncmp(m, nome, tam) && (m[tam] == 0 || m[tam] == '|');
+}
 #define ORD(k) (exib ? exib[k] : (k))
 #define AUTO_EXCL_MAX 32
 static int automaticasExcluidas[AUTO_EXCL_MAX];
@@ -1765,7 +1771,8 @@ static long pontosDoAlvo(const Stream *s, const char *alvo) {
   // Direct stream > Transcode, depois a qualidade.
   if (ehServidor(s)) {
     const char *m = strchr(s->bingeGroup, '|');
-    p += 10000000L + (m && !strcmp(m + 1, "DirectPlay") ? 3000000L : m && !strcmp(m + 1, "DirectStream") ? 2000000L : 0);
+    p += 10000000L + (m && metodoServidorIgual(m + 1, "DirectPlay") ? 3000000L :
+                      m && metodoServidorIgual(m + 1, "DirectStream") ? 2000000L : 0);
     if (!cabeNoTeto(s)) p += 1000000;   // sem teto de qualidade para a copia de casa
   }
   return p;

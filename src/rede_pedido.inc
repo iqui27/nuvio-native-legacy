@@ -174,49 +174,6 @@ static int pedidoProgresso(void *u, long long total, long long agora,
   return pedidoParar(c);
 }
 
-/* Normalize scheme/host/default port without copying path/query secrets.
- * Accept explicit IPv6 and DNS ASCII/punycode. Userinfo/control characters,
- * ambiguous authorities and non-HTTP protocols are rejected before I/O. */
-static int pedidoOrigem(const char *u, char *dst, size_t cap, int *tls) {
-  const char *p, *fim, *host, *hostFim, *porta = NULL;
-  size_t n, i;
-  unsigned port;
-  if (!u || (n = strnlen(u, 4096)) >= 4096) return 0;
-  for (i = 0; i < n; i++) if ((unsigned char)u[i] <= 32 || u[i] == '\\' || (unsigned char)u[i] == 127) return 0;
-  if (!strncasecmp(u, "https://", 8)) { *tls = 1; p = u + 8; port = 443; }
-  else if (!strncasecmp(u, "http://", 7)) { *tls = 0; p = u + 7; port = 80; }
-  else return 0;
-  fim = p + strcspn(p, "/?#"); host = p;
-  if (p == fim || memchr(p, '@', (size_t)(fim - p))) return 0;
-  if (*p == '[') {
-    hostFim = memchr(p, ']', (size_t)(fim - p));
-    if (!hostFim) return 0;
-    hostFim++;
-    if (hostFim != fim) { if (*hostFim != ':') return 0; porta = hostFim + 1; }
-  } else {
-    hostFim = memchr(p, ':', (size_t)(fim - p));
-    if (hostFim) porta = hostFim + 1; else hostFim = fim;
-    for (p = host; p < hostFim; p++)
-      if (!isalnum((unsigned char)*p) && *p != '.' && *p != '-' && *p != '_') return 0;
-  }
-  if (host == hostFim) return 0;
-  if (porta) {
-    if (porta == fim) return 0;
-    port = 0;
-    for (p = porta; p < fim; p++) {
-      if (!isdigit((unsigned char)*p) || port > 6553) return 0;
-      port = port * 10 + (unsigned)(*p - '0');
-    }
-    if (!port || port > 65535) return 0;
-  }
-  n = (size_t)(hostFim - host);
-  if (n + 16 >= cap) return 0;
-  memcpy(dst, *tls ? "https://" : "http://", *tls ? 8 : 7);
-  i = *tls ? 8 : 7;
-  for (p = host; p < hostFim; p++) dst[i++] = (char)tolower((unsigned char)*p);
-  snprintf(dst + i, cap - i, ":%u", port);
-  return 1;
-}
 /* Two normalised origins ("scheme://host:port") name the same host. */
 static int pedidoMesmoHost(const char *a, const char *b) {
   const char *ha = strstr(a, "://"), *hb = strstr(b, "://"), *fa, *fb;
@@ -413,7 +370,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   c.head = !strcmp(metodo, "HEAD");
   c.tetoCorpo = p->max_bytes ? p->max_bytes : REDE_CORPO_PADRAO;
   c.tetoCab = p->max_cabecalhos ? p->max_cabecalhos : REDE_CAB_PADRAO;
-  if (!pedidoMetodo(metodo) || !pedidoOrigem(p->url, origem, sizeof origem, &tls) ||
+  if (!pedidoMetodo(metodo) || !rede_http_origem(p->url, origem, sizeof origem, &tls) ||
       c.tetoCorpo > REDE_CORPO_MAXIMO || c.tetoCab > REDE_CAB_MAXIMO ||
       p->prazo_ms > 300000 || (p->n_corpo && !p->corpo) ||
       p->n_corpo > REDE_CORPO_PADRAO || ((c.head || !strcmp(metodo, "GET")) && p->n_corpo) ||
@@ -479,7 +436,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
     { /* #290: servidor pessoal so na propria origem (ver tls_pessoal em rede.h). */
       char aqui[300];
       int tlsAqui = 0, pessoal = p->tls_pessoal &&
-        pedidoOrigem(url, aqui, sizeof aqui, &tlsAqui) && tlsAqui && !strcmp(aqui, origemPessoal);
+        rede_http_origem(url, aqui, sizeof aqui, &tlsAqui) && tlsAqui && !strcmp(aqui, origemPessoal);
       PEDIDO_OPT(OPT_SSL_VERIFYPEER, pessoal ? 0L : 1L);
       PEDIDO_OPT(OPT_SSL_VERIFYHOST, pessoal ? 0L : 2L);
     }
@@ -554,10 +511,13 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
     }
     {
       char novaOrigem[300]; int novoTls;
-      if (!pedidoOrigem(destino, novaOrigem, sizeof novaOrigem, &novoTls) || (tls && !novoTls && !p->rebaixar_midia)) {
+      if (!rede_http_origem(destino, novaOrigem, sizeof novaOrigem, &novoTls) || (tls && !novoTls && !p->rebaixar_midia)) {
         r->erro = REDE_REDIRECT; break;
       }
-      if (p->mesmo_host && !pedidoMesmoHost(origem, novaOrigem)) { r->erro = REDE_REDIRECT; break; }
+      if ((p->mesmo_host && !pedidoMesmoHost(origem, novaOrigem)) ||
+          (p->aceitar_redirect && !p->aceitar_redirect(destino, p->redirect_usuario))) {
+        r->erro = REDE_REDIRECT; break;
+      }
       /* 303 converts to GET (except HEAD); 301/302 only convert POST. */
       if ((r->status == 303 && !c.head) || ((r->status == 301 || r->status == 302) && !strcmp(metodo, "POST"))) {
         metodo = "GET"; corpo = NULL; nCorpo = 0;

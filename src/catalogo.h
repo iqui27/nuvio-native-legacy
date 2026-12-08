@@ -45,6 +45,10 @@
 #define CAT_ELENCO_MAX 12
 
 typedef struct {
+  signed char played, favorite, likes; // -1 = absent/null, 0 = false, 1 = true
+} CatServidorUserData;
+
+typedef struct {
   char backdrop[512];
   // Variantes de arte preservadas para o hero. `backdrop` continua sendo a
   // arte efetiva do catalogo, enquanto estas tres guardam as origens quando
@@ -174,6 +178,8 @@ typedef struct {
   // Mudar o tamanho invalida o cache em disco sozinho (ver sizeof(CatItem)).
   char origem[96];
   int ranking; // Posicao original no catalogo, antes dos filtros.
+  CatServidorUserData servidorUserData;
+  char servidorEdicao[128]; // Plex edition on this server item
 } CatItem;
 
 // Um episodio de serie. Vem de art/episodios.txt, gerado a partir do campo
@@ -217,6 +223,8 @@ typedef struct {
   // CatEp nao tem dump binario; o cache de metadata guarda o JSON original.
   char dataIso[32];
   int  tvdbEp; // exact episode identity published by metadata; 0 = unproven
+  CatServidorUserData servidorUserData;
+  unsigned char filler, recap;
 } CatEp;
 // Called after a server response arrives; the caller owns the returned array.
 typedef CatEp *(*CatEpPreparar)(void *ctx, int capacidade);
